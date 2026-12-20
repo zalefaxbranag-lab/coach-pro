@@ -1,0 +1,229 @@
+// @ts-check
+/**
+ * Relecture d'un import, côte à côte : à gauche les lignes du document d'origine (numérotées), à droite le programme
+ * structuré (mêmes composants que l'éditeur, tout est modifiable). Toucher un exercice surligne sa ligne d'origine ;
+ * toucher une ligne montre ce qu'elle est devenue. Les lignes non comprises restent en texte, à leur place.
+ * Téléphone : onglets « Structuré » / « Original ».
+ */
+import { html, useMemo, useRef, useState, useEffect } from "../../lib/html.js";
+import { Button, IconButton, AiBadge, Badge, Notice, TopBar, Field, Select, Segmented, Tabs } from "../../ui/components.js";
+import { Icon } from "../../ui/icons.js";
+import { Sheet } from "../../ui/sheet.js";
+import { useConfirm } from "../../ui/screen.js";
+import { haptic } from "../../lib/haptics.js";
+import { plural } from "../../lib/format.js";
+import { GOALS } from "../../domain/program.js";
+import { sourceIndex, countItems } from "./editor-model.js";
+import { useWidth, TextField } from "./editor-fields.js";
+import { Plan, ProgramHead, IssuesBox } from "./editor-plan.js";
+import { useWorkspace, useLocal } from "./editor-workspace.js";
+import { useWord, quote } from "./programs-bits.js";
+
+/** @typedef {import("../../lib/types.js").Program} Program */
+/** @typedef {{ id: string, lines: string[], at: number[], sessionId: string|null, blockId: string|null }} Kept */
+/** @typedef {{ draft: Program, lines: string[], kept: Kept[], label: 'ia'|'exemple', fileName: string, edited?: boolean }} Review */
+
+const WIDE = 860;
+const LEVEL_OPTS = [
+  { value: "essentiel", label: "Essentiel" }, { value: "complet", label: "Complet" },
+  { value: "expert", label: "Expert" }, { value: "tous", label: "Tous" },
+];
+
+/** « l. 4 », « l. 4–6 ». @param {number[]} at */
+function lineLabel(at) {
+  if (!at.length) return "";
+  const a = Math.min(...at) + 1, b = Math.max(...at) + 1;
+  return a === b ? `l. ${a}` : `l. ${a}–${b}`;
+}
+
+/**
+ * @param {{ review: Review, onChange: (draft: Program) => void, onSave: (program: Program) => void, onRestart: () => void, back: () => void }} props
+ */
+export function ReviewStep({ review, onChange, onSave, onRestart, back }) {
+  const confirm = useConfirm();
+  const rootRef = useRef(/** @type {HTMLElement|null} */ (null));
+  const width = useWidth(rootRef);
+  const wide = width >= WIDE;
+  const [draft, local] = useLocal(review.draft);
+  const draftApi = useMemo(() => ({
+    get: () => local.get(),
+    set: (/** @type {Program} */ p) => local.set(p),
+    edit: (/** @type {(p: Program) => Program} */ fn) => { const cur = local.get(); const n = fn(cur); if (n && n !== cur) local.set(n); return n; },
+  }), []);
+  useEffect(() => { if (draft !== review.draft) onChange(draft); }, [draft]);
+
+  const lines = review.lines;
+  const idx = useMemo(() => sourceIndex(draft, lines), [draft, lines]);
+  /** Ligne → id du bloc où elle est gardée telle quelle (ou « notes:… »). */
+  const keptAt = useMemo(() => {
+    /** @type {Map<number, string>} */
+    const m = new Map();
+    for (const k of review.kept) for (const a of k.at) if (a >= 0) m.set(a, k.id);
+    return m;
+  }, [review.kept]);
+  const keptIds = useMemo(() => new Set(review.kept.map(k => k.id)), [review.kept]);
+  const marks = useMemo(() => {
+    /** @type {Map<string, string>} */
+    const m = new Map();
+    for (const [id, at] of idx.byNode) if (id !== draft.id) m.set(id, keptIds.has(id) ? `gardé tel quel · ${lineLabel(at)}` : lineLabel(at));
+    for (const id of keptIds) if (!m.has(id) && !id.startsWith("notes:")) m.set(id, "gardé tel quel");
+    return m;
+  }, [idx, keptIds, draft.id]);
+
+  const [focus, setFocus] = useState(/** @type {{ lines: number[], ids: string[] }|null} */ (null));
+  const hl = useMemo(() => (focus ? new Set(focus.ids) : null), [focus]);
+  const ws = useWorkspace({ program: draft, draft: draftApi, wide: false, marks, hl, rootRef });
+  const [tab, setTab] = useState(/** @type {'structure'|'original'} */ ("structure"));
+  const [saveOpen, setSaveOpen] = useState(false);
+
+  // Un élément choisi dans la structure → ses lignes d'origine.
+  const selId = ws.sel && ws.sel.kind !== "program" ? ws.sel.id : "";
+  useEffect(() => { if (selId) setFocus({ lines: idx.byNode.get(selId) || [], ids: [selId] }); }, [selId]);
+
+  /** Une ligne touchée → ce qu'elle est devenue. @param {number} k */
+  const onLine = k => {
+    haptic("tick");
+    const kept = keptAt.get(k);
+    const ids = kept && !kept.startsWith("notes:") ? [kept] : (idx.byLine.get(k) || []).filter(id => id !== draft.id);
+    setFocus({ lines: [k], ids });
+    if (kept && kept.startsWith("notes:") || (!ids.length && (idx.byLine.get(k) || []).includes(draft.id))) {
+      ws.act.select("program", draft.id);
+      return;
+    }
+    if (!ids.length) return;
+    if (!wide) setTab("structure");
+    const target = ids[ids.length - 1];
+    setTimeout(() => ws.act.show(target), 30);
+  };
+
+  const c = countItems(draft);
+  const nKept = review.kept.reduce((n, k) => n + k.lines.length, 0);
+  const stats = [plural(draft.sessions.length, "séance"), `${plural(c.items, "exercice")}${c.items ? `, dont ${c.linked} ${c.linked > 1 ? "reliés" : "relié"} à la bibliothèque` : ""}`,
+    nKept ? `${plural(nKept, "ligne")} ${nKept > 1 ? "gardées" : "gardée"} en texte` : ""].filter(Boolean).join(" · ");
+
+  const leave = async () => {
+    const ok = await confirm({ title: "Abandonner cet import ?", text: "Le programme lu n'est pas encore enregistré.", confirmLabel: "Abandonner", cancelLabel: "Rester", danger: true });
+    if (ok) back();
+  };
+  const restart = async () => {
+    const ok = await confirm({ title: "Recommencer avec un autre document ?", text: "Ce programme lu sera oublié.", confirmLabel: "Recommencer", cancelLabel: "Rester", danger: true });
+    if (ok) onRestart();
+  };
+
+  const head = html`<div class="cb-rv-head">
+    <div class="hstack wrap" style="--gap:8px">
+      ${review.label === "exemple" ? html`<${Badge} tone="info" icon="sparkles">Exemple<//>` : html`<${AiBadge} label="Rédigé par l'IA, à relire" />`}
+      <span class="small sub">${stats}</span>
+    </div>
+    ${review.label === "exemple"
+      ? html`<${Notice} tone="info" icon="info">Programme d'exemple : il montre ce que ton copilote fait d'un document. Rien n'a été envoyé.<//>`
+      : nKept > 0 && html`<${Notice} tone="ai" icon="sparkles">${nKept > 1 ? `${nKept} lignes n'ont pas été comprises : elles restent en texte, à leur place.` : "1 ligne n'a pas été comprise : elle reste en texte, à sa place."} Rien n'est inventé.<//>`}
+  </div>`;
+
+  const original = html`<${OriginalPane} lines=${lines} focusLines=${focus ? focus.lines : NO_LINES} keptAt=${keptAt}
+    linked=${idx.byLine} onLine=${onLine} visible=${wide || tab === "original"} title=${review.fileName} />`;
+  const structure = html`<div class="cb-rv-struct" onKeyDown=${ws.onPlanKey}>
+    <${ProgramHead} p=${draft} act=${ws.act} selected=${false} />
+    <${IssuesBox} issues=${ws.issues} act=${ws.act} />
+    <${Plan} ...${ws.planProps} />
+  </div>`;
+
+  return html`
+    <div class=${`scroll cb-rv${wide ? " is-wide" : ""}`} ref=${rootRef}>
+      <${TopBar} title="Relecture" onBack=${leave}
+        right=${!wide && html`<${IconButton} icon="rotate-ccw" label="Recommencer avec un autre document" onClick=${restart} />`} />
+      ${wide
+        ? html`<div class="cb-rv-top">${head}</div>
+          <div class="cb-rv-cols">
+            <section class="cb-rv-col cb-rv-orig" aria-label="Document d'origine">${original}</section>
+            <section class="cb-rv-col" aria-label="Programme structuré"><div class="cb-rv-col-in">${structure}</div></section>
+          </div>`
+        : html`<div class="page cb-rv-page">
+            ${head}
+            <div class="cb-rv-tabs">
+              <${Tabs} label="Vue" active=${tab} onSelect=${(/** @type {any} */ t) => setTab(t)}
+                tabs=${[{ id: "structure", label: "Structuré" }, { id: "original", label: "Original", count: lines.length }]} />
+            </div>
+            ${tab === "structure" ? structure : original}
+          </div>`}
+      <div class="cb-bar">
+        <div class="cb-bar-in">
+          ${wide && html`<${Button} kind="ghost" icon="rotate-ccw" onClick=${restart}>Recommencer<//>`}
+          <${Button} kind="primary" icon="check" onClick=${() => setSaveOpen(true)}>Enregistrer comme modèle<//>
+        </div>
+      </div>
+    </div>
+    ${ws.sheets}
+    <${SaveSheet} open=${saveOpen} onClose=${() => setSaveOpen(false)} draft=${draft}
+      onSave=${(/** @type {Program} */ p) => { setSaveOpen(false); onSave(p); }} />`;
+}
+/** @type {number[]} */
+const NO_LINES = [];
+
+/**
+ * Lignes du document d'origine.
+ * @param {{ lines: string[], focusLines: number[], keptAt: Map<number, string>, linked: Map<number, string[]>, onLine: (k: number) => void, visible: boolean, title: string }} props
+ */
+function OriginalPane({ lines, focusLines, keptAt, linked, onLine, visible, title }) {
+  const listRef = useRef(/** @type {HTMLOListElement|null} */ (null));
+  const first = focusLines.length ? Math.min(...focusLines) : -1;
+  useEffect(() => {
+    if (!visible || first < 0) return;
+    const el = listRef.current?.querySelector(`[data-line="${first}"]`);
+    if (el) { try { el.scrollIntoView({ block: "center", behavior: "smooth" }); } catch { el.scrollIntoView(); } }
+  }, [first, visible]);
+  const on = new Set(focusLines);
+  return html`<div class="cb-src-wrap">
+    <div class="cb-src-head">
+      <${Icon} name="file-text" />
+      <span class="clamp1 strong small">${title || "Document"}</span>
+      <span class="xs muted tnum none">${plural(lines.length, "ligne")}</span>
+    </div>
+    ${lines.length
+      ? html`<ol class="cb-src" ref=${listRef}>
+          ${lines.map((l, k) => {
+            const kept = keptAt.has(k);
+            const has = kept || linked.has(k);
+            const cls = `cb-src-line${on.has(k) ? " is-hl" : ""}${kept ? " is-kept" : has ? " is-linked" : ""}`;
+            const body = html`<span class="cb-src-n tnum" aria-hidden="true">${k + 1}</span>
+              <span class="cb-src-t wrap-any">${l}</span>
+              ${kept && html`<span class="cb-src-tag">gardé tel quel</span>`}`;
+            return html`<li key=${k} data-line=${k}>
+              ${has
+                ? html`<button type="button" class=${cls} aria-current=${on.has(k) ? "true" : undefined} aria-label=${`Ligne ${k + 1} : ${l}`} onClick=${() => onLine(k)}>${body}</button>`
+                : html`<div class=${cls}>${body}</div>`}
+            </li>`;
+          })}
+        </ol>`
+      : html`<p class="sub small cb-src-none">Le texte d'origine n'est pas disponible pour ce document.</p>`}
+  </div>`;
+}
+
+/**
+ * Dernière vérification avant d'enregistrer : nom, objectif, niveau.
+ * @param {{ open: boolean, onClose: () => void, draft: Program, onSave: (p: Program) => void }} props
+ */
+function SaveSheet({ open, onClose, draft, onSave }) {
+  const { words } = useWord();
+  const [name, setName] = useState(draft.name);
+  const [goal, setGoal] = useState(draft.goal);
+  const [level, setLevel] = useState(draft.level);
+  useEffect(() => { if (open) { setName(draft.name); setGoal(draft.goal); setLevel(draft.level); } }, [open]);
+  const submit = () => onSave({ ...draft, name: name.trim() || "Programme importé", goal, level });
+  return html`<${Sheet} open=${open} onClose=${onClose} title="Enregistrer comme modèle"
+    footer=${html`<${Button} kind="secondary" onClick=${onClose}>Retour<//><${Button} kind="primary" icon="check" onClick=${submit}>Enregistrer<//>`}>
+    <div class="stack cb-sv" style="--gap:16px">
+      <p class="sub small" style="margin:0">Il rejoint ${quote("Mes programmes")}. Tu pourras l'assigner à tes ${words} juste après.</p>
+      <${Field} label="Nom du programme">
+        <${TextField} value=${name} label="Nom du programme" maxLength=${120} onChange=${setName} onEnter=${submit} />
+      <//>
+      <${Field} label="Objectif">
+        <${Select} value=${goal} label="Objectif" options=${GOALS.map(g => ({ value: g.id, label: g.label }))} onChange=${setGoal} />
+      <//>
+      <div class="field" role="group" aria-labelledby="cb-sv-level">
+        <span class="label" id="cb-sv-level">Niveau</span>
+        <${Segmented} value=${level} options=${LEVEL_OPTS} label="Niveau" onChange=${setLevel} />
+      </div>
+    </div>
+  <//>`;
+}

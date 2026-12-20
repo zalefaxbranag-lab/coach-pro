@@ -1,0 +1,387 @@
+// @ts-check
+/**
+ * Panneaux d'édition de l'éditeur de programme : programme, séance, bloc, exercice.
+ * Affichés dans la colonne de droite sur ordinateur, dans une feuille sur téléphone (mêmes composants).
+ * Chaque champ écrit tout de suite dans le brouillon ; rien n'est enregistré dans le monde avant « Enregistrer ».
+ */
+import { html, useMemo } from "../../lib/html.js";
+import { Icon } from "../../ui/icons.js";
+import { Button, IconButton, Field, Select, Segmented, TextArea, Chip, Notice } from "../../ui/components.js";
+import { GOALS, BLOCK_TYPES, describeItem, estimateMinutes, fmtSec } from "../../domain/program.js";
+import { getExercise, searchExercises, alternativesFor, REGIONS, EQUIPMENT } from "../../domain/exercises.js";
+import { plural, cap } from "../../lib/format.js";
+import { NumField, DurationField, RepsField, DaysField, TextField, spreadDays } from "./editor-fields.js";
+import { findPath, isChained, letterOf, itemMoves } from "./editor-model.js";
+import { blockLabel } from "./editor-plan.js";
+import { useWord, leMot, auMot, quote } from "./programs-bits.js";
+
+/** @typedef {import("../../lib/types.js").Program} Program */
+/** @typedef {import("../../lib/types.js").Session} Session */
+/** @typedef {import("../../lib/types.js").Block} Block */
+/** @typedef {import("../../lib/types.js").Item} Item */
+/** @typedef {import("./editor-workspace.js").Act} Act */
+/** @typedef {import("./editor-workspace.js").Sel} Sel */
+
+const LEVEL_OPTS = [
+  { value: "essentiel", label: "Essentiel" }, { value: "complet", label: "Complet" },
+  { value: "expert", label: "Expert" }, { value: "tous", label: "Tous" },
+];
+const REST_PRESETS = [30, 45, 60, 90, 120, 180];
+
+/** Groupe de contrôles avec un intitulé (pas un <label> : il déclencherait le premier bouton). @param {{ label: any, hint?: any, children?: any, id?: string }} p */
+function Group({ label, hint, children, id }) {
+  return html`<div class="field cb-group" role="group" aria-labelledby=${id}>
+    <span class="label" id=${id}>${label}</span>
+    ${children}
+    ${hint && html`<span class="hint">${hint}</span>`}
+  </div>`;
+}
+
+/** Titre d'un panneau. @param {Program} p @param {Sel} sel */
+export function panelTitle(p, sel) {
+  if (sel.kind === "program") return "Réglages du programme";
+  const path = findPath(p, sel.id);
+  if (!path) return "Élément retiré";
+  if (sel.kind === "session") return path.session.name || `Séance ${letterOf(path.s)}`;
+  if (sel.kind === "block" && path.block) return path.block.type === "texte" ? "Consigne" : `Bloc ${blockLabel(path.block.type)}`;
+  if (sel.kind === "item" && path.item) return path.item.name;
+  return "Modifier";
+}
+
+/**
+ * Panneau de l'élément sélectionné.
+ * @param {{ program: Program, sel: Sel, act: Act, wide: boolean }} props
+ */
+export function NodePanel({ program, sel, act, wide }) {
+  if (sel.kind === "program") return html`<${Panel} wide=${wide} crumb="Programme" title="Réglages du programme"><${ProgramPanel} p=${program} act=${act} /><//>`;
+  const path = findPath(program, sel.id);
+  if (!path) return html`<div class="cb-panel"><p class="sub">Cet élément a été retiré.</p></div>`;
+  const sName = path.session.name || `Séance ${letterOf(path.s)}`;
+  if (sel.kind === "session") {
+    const s = path.session;
+    const n = program.sessions.length;
+    return html`<${Panel} wide=${wide} crumb=${`Séance ${letterOf(path.s)}`} title=${sName} issue=${act.issueOf(s.id)}
+      actions=${html`<${Actions} wide=${wide} what="la séance" up=${path.s > 0} down=${path.s < n - 1}
+        onUp=${() => act.moveSession(s.id, -1)} onDown=${() => act.moveSession(s.id, 1)}
+        onCopy=${() => act.duplicateSession(s.id)} onDelete=${() => act.removeSession(s.id)} />`}>
+      <${SessionPanel} s=${s} act=${act} />
+    <//>`;
+  }
+  if (sel.kind === "block" && path.block) {
+    const b = path.block;
+    const k = path.b, n = path.session.blocks.length;
+    return html`<${Panel} wide=${wide} crumb=${sName} title=${b.type === "texte" ? "Consigne" : `Bloc ${blockLabel(b.type)}`} issue=${act.issueOf(b.id)}
+      actions=${html`<${Actions} wide=${wide} what="le bloc" up=${k > 0} down=${k < n - 1}
+        onUp=${() => act.moveBlock(b.id, -1)} onDown=${() => act.moveBlock(b.id, 1)}
+        onCopy=${() => act.duplicateBlock(b.id)} onDelete=${() => act.removeBlock(b.id)} />`}>
+      <${BlockPanel} b=${b} act=${act} />
+    <//>`;
+  }
+  if (sel.kind === "item" && path.item && path.block) {
+    const it = path.item, b = path.block;
+    const mv = itemMoves(program, it.id);
+    return html`<${Panel} wide=${wide} crumb=${`${sName} · ${b.type === "series" ? "Séries" : blockLabel(b.type)}`} title=${it.name} issue=${act.issueOf(it.id)}
+      actions=${html`<${Actions} wide=${wide} what="l'exercice" up=${mv.up} down=${mv.down}
+        onUp=${() => act.moveItem(it.id, -1)} onDown=${() => act.moveItem(it.id, 1)}
+        onCopy=${() => act.duplicateItem(it.id)} onDelete=${() => act.removeItem(it.id)} />`}>
+      <${ItemPanel} it=${it} b=${b} act=${act} />
+    <//>`;
+  }
+  return null;
+}
+
+/** @param {{ wide: boolean, crumb: string, title: string, issue?: string, actions?: any, children?: any }} p */
+function Panel({ wide, crumb, title, issue, actions, children }) {
+  return html`<div class="cb-panel">
+    ${wide && html`<div class="cb-panel-head">
+      <div class="grow">
+        <div class="eyebrow clamp1">${crumb}</div>
+        <h2 class="h2 wrap-any cb-panel-title">${title}</h2>
+      </div>
+      ${actions && html`<div class="cb-panel-acts">${actions}</div>`}
+    </div>`}
+    <div class="cb-panel-body">
+      ${issue && html`<div class="cb-panel-issue"><${Notice} tone="warn" icon="triangle-alert">${issue}<//></div>`}
+      ${children}
+    </div>
+    ${!wide && actions && html`<div class="cb-panel-foot">${actions}</div>`}
+  </div>`;
+}
+
+/**
+ * Monter, descendre, dupliquer, supprimer.
+ * @param {{ wide: boolean, what: string, up: boolean, down: boolean, onUp: () => void, onDown: () => void, onCopy: () => void, onDelete: () => void }} p
+ */
+function Actions({ wide, what, up, down, onUp, onDown, onCopy, onDelete }) {
+  return html`<div class="cb-acts" role="group" aria-label="Actions">
+    <${IconButton} icon="chevron-up" kind="filled" label=${`Monter ${what}`} disabled=${!up} onClick=${onUp} />
+    <${IconButton} icon="chevron-down" kind="filled" label=${`Descendre ${what}`} disabled=${!down} onClick=${onDown} />
+    <${IconButton} icon="copy" kind="filled" label=${`Dupliquer ${what}`} onClick=${onCopy} />
+    ${wide
+      ? html`<${IconButton} icon="trash-2" kind="filled" class="cb-del" label=${`Supprimer ${what}`} onClick=${onDelete} />`
+      : html`<${Button} kind="danger-soft" size="s" icon="trash-2" class="cb-del-btn" onClick=${onDelete}>Supprimer<//>`}
+  </div>`;
+}
+
+/* ================= Programme ================= */
+
+/** @param {{ p: Program, act: Act }} props */
+function ProgramPanel({ p, act }) {
+  const { word } = useWord();
+  const sc = p.schedule;
+  const fixe = sc.mode === "fixe";
+  const src = p.source;
+  return html`<div class="stack cb-fields" style="--gap:18px">
+    <${Field} label="Nom du programme">
+      <${TextField} value=${p.name} label="Nom du programme" maxLength=${120} onChange=${v => act.patchProgram({ name: v })} />
+    <//>
+    <${Field} label="Objectif">
+      <${Select} value=${p.goal} label="Objectif" options=${GOALS.map(g => ({ value: g.id, label: g.label }))} onChange=${v => act.patchProgram({ goal: v })} />
+    <//>
+    <${Group} label="Niveau" id="cb-g-level" hint=${p.level === "tous" ? `Convient à tous : l'app adapte les détails au niveau de chaque ${word}.` : null}>
+      <${Segmented} value=${p.level} options=${LEVEL_OPTS} label="Niveau" onChange=${v => act.patchProgram({ level: v })} />
+    <//>
+    <${Group} label="Planning" id="cb-g-plan" hint=${fixe ? "Les séances tombent ces jours-là, dans l'ordre." : `${cap(leMot(word))} choisit ses jours ; l'app garde le rythme.`}>
+      <${Segmented} value=${sc.mode} label="Type de planning"
+        options=${[{ value: "fixe", label: "Jours fixes", icon: "calendar" }, { value: "souple", label: "Souple", icon: "repeat" }]}
+        onChange=${v => act.patchProgram({ schedule: v === "fixe"
+          ? { mode: "fixe", days: spreadDays(sc.mode === "souple" ? sc.perWeek : 3) }
+          : { mode: "souple", perWeek: sc.mode === "fixe" ? Math.max(1, sc.days.length) : 3 } })} />
+      <div class="mt8">
+        ${sc.mode === "fixe"
+          ? html`<${DaysField} value=${sc.days} onChange=${days => act.patchProgram({ schedule: { mode: "fixe", days } })} />`
+          : html`<${NumField} label="Séances par semaine" unit="par semaine" value=${sc.perWeek} min=${1} max=${7} step=${1} decimals=${0}
+              onChange=${v => act.patchProgram({ schedule: { mode: "souple", perWeek: v || 1 } })} />`}
+      </div>
+    <//>
+    <${Group} label="Durée du cycle" id="cb-g-weeks" hint="Facultatif. Laisse vide pour un programme sans fin prévue.">
+      <${NumField} label="Durée du cycle en semaines" unit="semaines" value=${p.weeks} min=${1} max=${104} step=${1} decimals=${0}
+        allowEmpty=${true} from=${8} onChange=${v => act.patchProgram({ weeks: v })} />
+    <//>
+    <${Field} label="Notes du programme" hint=${`${(p.notes || "").length} / 4 000`}>
+      <${TextArea} value=${p.notes || ""} rows=${4} maxLength=${4000} label="Notes du programme"
+        placeholder="Consignes générales, échauffement, conseils…" onInput=${v => act.patchProgram({ notes: v })} />
+    <//>
+    ${src && src.kind !== "manuel" && html`<p class="xs muted cb-source">
+      <${Icon} name=${src.kind === "import" ? "file-up" : "clipboard-list"} />
+      <span class="wrap-any">${src.kind === "import" ? `Importé de ${quote(src.title || "document")}` : `Copie du modèle ${quote(src.title || p.name)} de la bibliothèque`}</span>
+    </p>`}
+  </div>`;
+}
+
+/* ================= Séance ================= */
+
+/** @param {{ s: Session, act: Act }} props */
+function SessionPanel({ s, act }) {
+  const est = estimateMinutes(s);
+  const set = typeof s.minutes === "number" && s.minutes > 0;
+  return html`<div class="stack cb-fields" style="--gap:18px">
+    <${Field} label="Nom de la séance">
+      <${TextField} value=${s.name} label="Nom de la séance" maxLength=${80} onChange=${v => act.patchSession(s.id, { name: v })} />
+    <//>
+    <${Field} label="Objectif de la séance" hint="Facultatif. Exemple : haut du corps, cardio doux.">
+      <${TextField} value=${s.focus || ""} label="Objectif de la séance" maxLength=${80} placeholder="Haut du corps"
+        onChange=${v => act.patchSession(s.id, { focus: v })} />
+    <//>
+    <${Group} label="Durée" id="cb-g-smin" hint=${set ? (est ? `Fixée par toi. Estimation d'après le contenu : ${est} min.` : "Fixée par toi.") : est ? `Estimée d'après le contenu : ${est} min. Tu peux la fixer.` : "Ajoute des exercices pour l'estimer, ou fixe-la."}>
+      <${NumField} label="Durée de la séance en minutes" unit="min" value=${set ? s.minutes : null} placeholder=${est ? String(est) : "—"}
+        min=${5} max=${600} step=${5} decimals=${0} allowEmpty=${true} from=${est || 45} onChange=${v => act.patchSession(s.id, { minutes: v })} />
+    <//>
+    <${Field} label="Notes de la séance" hint=${`${(s.notes || "").length} / 2 000`}>
+      <${TextArea} value=${s.notes || ""} rows=${3} maxLength=${2000} label="Notes de la séance" placeholder="Échauffement, conseils…"
+        onInput=${v => act.patchSession(s.id, { notes: v })} />
+    <//>
+    <${Button} kind="secondary" icon="plus" onClick=${() => act.addBlock(s.id, s.blocks.length ? s.blocks[s.blocks.length - 1].id : null)}>Ajouter un bloc<//>
+  </div>`;
+}
+
+/* ================= Bloc ================= */
+
+/** @param {{ b: Block, act: Act }} props */
+function BlockPanel({ b, act }) {
+  const t = BLOCK_TYPES.find(x => x.type === b.type);
+  const rounds = (/** @type {string} */ label, /** @type {string} */ hint) => html`<${Group} label=${label} id="cb-g-rounds" hint=${hint}>
+    <${NumField} label=${label} value=${b.rounds} min=${1} max=${100} step=${1} decimals=${0} allowEmpty=${true} from=${3}
+      onChange=${v => act.patchBlock(b.id, { rounds: v })} />
+  <//>`;
+  const rest = (/** @type {string} */ label) => html`<${Group} label=${label} id="cb-g-brest">
+    <${DurationField} label=${label} value=${b.restSec} onChange=${v => act.patchBlock(b.id, { restSec: v })} />
+    <${RestPresets} value=${b.restSec} onPick=${v => act.patchBlock(b.id, { restSec: v })} />
+  <//>`;
+  const minutes = (/** @type {string} */ label, /** @type {boolean} */ empty) => html`<${Group} label=${label} id="cb-g-bmin">
+    <${NumField} label=${label} unit="min" value=${b.minutes} min=${1} max=${180} step=${1} decimals=${1} allowEmpty=${empty} from=${10}
+      onChange=${v => act.patchBlock(b.id, { minutes: v })} />
+  <//>`;
+  return html`<div class="stack cb-fields" style="--gap:18px">
+    <${Field} label="Type de bloc" hint=${t ? t.hint : ""}>
+      <${Select} value=${b.type} label="Type de bloc" options=${BLOCK_TYPES.map(x => ({ value: x.type, label: x.label }))}
+        onChange=${v => act.setBlockType(b.id, v)} />
+    <//>
+    ${b.type === "texte" && html`<${Field} label="Consigne" hint=${`${(b.text || "").length} / 4 000`}>
+      <${TextArea} value=${b.text || ""} rows=${6} maxLength=${4000} label="Consigne" placeholder="Écris la consigne telle que tu la donnerais."
+        onInput=${v => act.patchBlock(b.id, { text: v })} />
+    <//>`}
+    ${(b.type === "superset" || b.type === "circuit") && html`${rounds("Tours", "Nombre de passages sur tous les exercices du bloc.")}${rest("Repos après chaque tour")}`}
+    ${b.type === "intervalles" && html`${rounds("Répétitions", "L'effort se règle sur chaque exercice (durée ou distance).")}${rest("Récupération entre deux efforts")}`}
+    ${(b.type === "emom" || b.type === "amrap") && minutes("Durée totale", false)}
+    ${b.type === "mobilite" && html`${minutes("Durée (facultative)", true)}`}
+    ${b.type === "series" && html`<p class="small sub">Chaque exercice a ses séries, ses répétitions et son repos.</p>`}
+    ${b.type !== "texte" && html`<div class="stack" style="--gap:8px">
+      <div class="small strong">${b.items.length ? plural(b.items.length, "exercice") : "Aucun exercice"}</div>
+      <${Button} kind="secondary" icon="plus" onClick=${() => act.addItem(b.id)}>Ajouter un exercice<//>
+    </div>`}
+    ${b.sourceText && html`<${Origin} text=${b.sourceText} />`}
+  </div>`;
+}
+
+/** @param {{ value: number|undefined, onPick: (v: number) => void }} p */
+function RestPresets({ value, onPick }) {
+  return html`<div class="cb-presets" role="group" aria-label="Repos courants">
+    ${REST_PRESETS.map(v => html`<button type="button" key=${v} class="cb-preset tnum" aria-pressed=${String(value === v)}
+      onClick=${() => onPick(v)}>${fmtSec(v)}</button>`)}
+  </div>`;
+}
+
+/** @param {{ text: string }} p */
+function Origin({ text }) {
+  return html`<div class="cb-origin">
+    <div class="xs muted strong">Ligne d'origine</div>
+    <div class="small pre wrap-any">${text}</div>
+  </div>`;
+}
+
+/* ================= Exercice ================= */
+
+/** @param {Item} it */
+const volumeMode = it => (typeof it.m === "number" ? "m" : typeof it.sec === "number" && !Array.isArray(it.reps) ? "sec" : "reps");
+/** @param {Item} it */
+const loadMode = it => (typeof it.pct === "number" ? "pct" : typeof it.kg === "number" ? "kg" : "none");
+/** @param {Item} it */
+const effortMode = it => (typeof it.rpe === "number" ? "rpe" : typeof it.rir === "number" ? "rir" : "none");
+
+/** @param {{ it: Item, b: Block, act: Act }} props */
+function ItemPanel({ it, b, act }) {
+  const { word } = useWord();
+  const ex = getExercise(it.exerciseId);
+  const chained = isChained(b.type);
+  const vm = volumeMode(it), lm = loadMode(it), em = effortMode(it);
+  const showSets = !chained || typeof it.sets === "number";
+  const showRest = b.type === "series" || b.type === "mobilite" || typeof it.restSec === "number";
+  const region = ex ? (REGIONS.find(r => r.id === ex.region) || { label: "" }).label : "";
+  const equip = ex ? ex.equipment.map(e => (EQUIPMENT.find(x => x.id === e) || { label: "" }).label).filter(Boolean).slice(0, 3).join(", ") : "";
+  const suggestions = useMemo(() => (ex ? [] : searchExercises(it.name, 3)), [ex, it.name]);
+  const alts = Array.isArray(it.alternatives) ? it.alternatives : [];
+  const altSugg = useMemo(() => (ex ? alternativesFor(ex.id, [], 8).filter(a => !alts.includes(a.id)).slice(0, 4) : []), [ex, alts]);
+  const kgStep = ex && ex.incrementKg ? Math.max(0.5, ex.incrementKg) : 2.5;
+  const summary = describeItem(it);
+  /** @param {Record<string, any>} patch */
+  const patch = patch => act.patchItem(it.id, patch);
+  return html`<div class="stack cb-fields" style="--gap:18px">
+    <div class="stack" style="--gap:8px">
+      <${Field} label="Exercice">
+        <${TextField} value=${it.name} label="Nom de l'exercice" maxLength=${120} onChange=${v => patch({ name: v })} />
+      <//>
+      ${ex
+        ? html`<div class="cb-link is-on">
+            <${Icon} name="badge-check" />
+            <div class="grow stack" style="--gap:2px">
+              <span class="small"><span class="strong">Bibliothèque :</span> ${ex.name}</span>
+              ${(region || equip) && html`<span class="xs muted">${[region, equip].filter(Boolean).join(" · ")}</span>`}
+              ${ex.name !== it.name && html`<button type="button" class="link xs cb-link-act" onClick=${() => patch({ name: ex.name })}>Reprendre le nom ${quote(ex.name)}</button>`}
+            </div>
+            <${Button} kind="ghost" size="s" onClick=${() => act.pickExercise("replace", it.id)}>Changer<//>
+          </div>`
+        : html`<div class="cb-link">
+            <${Icon} name="circle-help" />
+            <div class="grow stack" style="--gap:6px">
+              <span class="small">Exercice libre. Relié à la bibliothèque, il profite du suivi des charges et des alternatives.</span>
+              <div class="cb-sugg" role="group" aria-label="Relier à la bibliothèque">
+                ${suggestions.map(s => html`<${Chip} key=${s.id} icon="plus" onClick=${() => patch({ exerciseId: s.id })} label=${`Relier à ${s.name}`}>${s.name}<//>`)}
+                <${Chip} icon="search" onClick=${() => act.pickExercise("link", it.id)}>Chercher<//>
+              </div>
+            </div>
+          </div>`}
+    </div>
+
+    <${Group} label="Volume" id="cb-g-vol" hint=${summary ? `En bref : ${summary}` : "Rien de précisé pour l'instant."}>
+      <${Segmented} value=${vm} label="Type de volume"
+        options=${[{ value: "reps", label: "Répétitions" }, { value: "sec", label: "Durée" }, { value: "m", label: "Distance" }]}
+        onChange=${v => patch(v === "reps" ? { reps: it.reps || [8, 12], sec: undefined, m: undefined }
+          : v === "sec" ? { sec: it.sec || 30, reps: undefined, m: undefined }
+          : { m: it.m || 200, reps: undefined, sec: undefined })} />
+      <div class="cb-vol">
+        ${showSets && html`<div class="cb-sub">
+          <span class="cb-sub-l">Séries</span>
+          <${NumField} label="Séries" value=${it.sets} min=${1} max=${20} step=${1} decimals=${0} allowEmpty=${true} from=${3}
+            onChange=${v => patch({ sets: v })} />
+        </div>`}
+        ${vm === "reps" && html`<div class="cb-sub">
+          <span class="cb-sub-l">Répétitions</span>
+          <${RepsField} value=${it.reps} onChange=${v => patch({ reps: v })} />
+        </div>`}
+        ${vm === "sec" && html`<div class="cb-sub">
+          <span class="cb-sub-l">Durée</span>
+          <${DurationField} label="Durée de l'effort" value=${it.sec} onChange=${v => patch({ sec: v })} />
+        </div>`}
+        ${vm === "m" && html`<div class="cb-sub">
+          <span class="cb-sub-l">Distance</span>
+          <${NumField} label="Distance en mètres" unit="m" value=${it.m} min=${1} max=${100000} step=${50} decimals=${0}
+            allowEmpty=${true} from=${200} onChange=${v => patch({ m: v })} />
+        </div>`}
+        ${chained && !showSets && html`<p class="xs muted">Les tours se règlent sur le bloc.</p>`}
+      </div>
+    <//>
+
+    <${Group} label="Charge" id="cb-g-load">
+      <${Segmented} value=${lm} label="Type de charge"
+        options=${[{ value: "none", label: "Aucune" }, { value: "kg", label: "kg" }, { value: "pct", label: "% du max" }]}
+        onChange=${v => patch(v === "none" ? { kg: undefined, pct: undefined }
+          : v === "kg" ? { kg: it.kg ?? (ex && ex.load !== "charge" ? 5 : 20), pct: undefined }
+          : { pct: it.pct ?? 70, kg: undefined })} />
+      ${lm === "kg" && html`<${NumField} label="Charge en kilos" unit="kg" value=${it.kg} min=${0} max=${1000} step=${kgStep} decimals=${2}
+        onChange=${v => patch({ kg: v ?? 0 })} />`}
+      ${lm === "pct" && html`<${NumField} label="Pourcentage du maximum" unit="%" value=${it.pct} min=${1} max=${150} step=${5} decimals=${0}
+        onChange=${v => patch({ pct: v ?? 70 })} />`}
+    <//>
+
+    <${Group} label="Effort" id="cb-g-eff" hint=${em === "rir" ? "RIR : répétitions gardées en réserve à la fin de la série." : em === "rpe" ? "RPE : effort ressenti, de 1 (très facile) à 10 (maximal)." : null}>
+      <${Segmented} value=${em} label="Repère d'effort"
+        options=${[{ value: "none", label: "Aucun" }, { value: "rir", label: "RIR" }, { value: "rpe", label: "RPE" }]}
+        onChange=${v => patch(v === "none" ? { rir: undefined, rpe: undefined } : v === "rir" ? { rir: it.rir ?? 2, rpe: undefined } : { rpe: it.rpe ?? 8, rir: undefined })} />
+      ${em === "rir" && html`<${NumField} label="RIR" value=${it.rir} min=${0} max=${10} step=${1} decimals=${0} onChange=${v => patch({ rir: v ?? 0 })} />`}
+      ${em === "rpe" && html`<${NumField} label="RPE" value=${it.rpe} min=${1} max=${10} step=${0.5} decimals=${1} onChange=${v => patch({ rpe: v ?? 8 })} />`}
+    <//>
+
+    ${showRest && html`<${Group} label="Repos entre les séries" id="cb-g-rest">
+      <${DurationField} label="Repos entre les séries" value=${it.restSec} onChange=${v => patch({ restSec: v })} />
+      <${RestPresets} value=${it.restSec} onPick=${v => patch({ restSec: v })} />
+    <//>`}
+
+    <${Field} label="Tempo" hint="Facultatif. Exemple : 3-1-1-0 (descente, pause, montée, pause).">
+      <${TextField} value=${it.tempo || ""} label="Tempo" maxLength=${16} placeholder="3-1-1-0" onChange=${v => patch({ tempo: v })} />
+    <//>
+
+    <${Field} label=${`Note pour ${leMot(word)}`} hint=${`${(it.note || "").length} / 500`}>
+      <${TextArea} value=${it.note || ""} rows=${2} maxLength=${500} label=${`Note pour ${leMot(word)}`} placeholder="Un repère technique, une sensation à chercher…"
+        onInput=${v => patch({ note: v })} />
+    <//>
+
+    <${Group} label="Alternatives" id="cb-g-alt" hint=${`Proposées ${auMot(word)} si le matériel manque ou si une zone est à ménager.`}>
+      ${alts.length > 0 && html`<div class="cb-alts">
+        ${alts.map(a => html`<span class="cb-alt" key=${a}>
+          <span class="clamp1">${getExercise(a)?.name || a}</span>
+          <button type="button" class="cb-alt-x" aria-label=${`Retirer ${getExercise(a)?.name || a}`}
+            onClick=${() => patch({ alternatives: alts.filter(x => x !== a).length ? alts.filter(x => x !== a) : undefined })}><${Icon} name="x" /></button>
+        </span>`)}
+      </div>`}
+      <div class="cb-sugg">
+        ${alts.length < 10 && altSugg.map(a => html`<${Chip} key=${a.id} icon="plus" label=${`Ajouter ${a.name} en alternative`}
+          onClick=${() => patch({ alternatives: [...alts, a.id] })}>${a.name}<//>`)}
+        ${alts.length < 10 && html`<${Chip} icon="search" onClick=${() => act.pickExercise("alt", it.id)}>Chercher<//>`}
+      </div>
+    <//>
+
+    ${it.sourceText && html`<${Origin} text=${it.sourceText} />`}
+  </div>`;
+}
+

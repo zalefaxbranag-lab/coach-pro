@@ -1,0 +1,544 @@
+// @ts-check
+/**
+ * Brouillon d'un programme (éditeur et relecture d'import) : opérations pures et immuables.
+ * - Les ids des séances, blocs et exercices existants ne changent JAMAIS (la progression des élèves s'y accroche) ;
+ *   seuls les éléments ajoutés ou dupliqués reçoivent un id neuf (fabrique `mkId`, injectable pour les tests).
+ * - Une opération sans effet renvoie le même objet (même référence) : les composants mémorisés ne se redessinent pas.
+ * - Contrôles lisibles du brouillon (`reviewDraft`) et rapprochement avec les lignes d'origine d'un document importé
+ *   (`sourceIndex`, `keepUnmapped`).
+ */
+import { uid } from "../../lib/ids.js";
+import { validateProgram, newSession, newBlock, newItem, itemsOf, sessionMinutes } from "../../domain/program.js";
+import { getExercise, defaultPrescription, normText } from "../../domain/exercises.js";
+
+/** @typedef {import("../../lib/types.js").Program} Program */
+/** @typedef {import("../../lib/types.js").Session} Session */
+/** @typedef {import("../../lib/types.js").Block} Block */
+/** @typedef {import("../../lib/types.js").Item} Item */
+/** @typedef {Block["type"]} BlockType */
+/** @typedef {(prefix: string) => string} MkId */
+/** @typedef {{ session: Session, block?: Block, item?: Item, s: number, b: number, i: number }} Path */
+/** @typedef {{ id: string, level: 'warn'|'error', sessionId?: string, blockId?: string, itemId?: string, text: string }} Issue */
+
+/** @type {MkId} */
+const defaultMkId = prefix => uid(prefix);
+
+/* ================= Petits outils ================= */
+
+/** Copie profonde (données JSON). @template T @param {T} v @returns {T} */
+const deep = v => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
+
+/**
+ * Applique un patch ; une valeur vide (undefined, null, "", NaN) retire la clé. Même objet si rien ne change.
+ * @template T @param {T} obj @param {Record<string, any>} patch @returns {T}
+ */
+export function patchOf(obj, patch) {
+  /** @type {any} */
+  const out = { ...obj };
+  let changed = false;
+  for (const [k, v] of Object.entries(patch || {})) {
+    const empty = v === undefined || v === null || v === "" || (typeof v === "number" && !Number.isFinite(v));
+    if (empty) {
+      if (k in out) { delete out[k]; changed = true; }
+    } else if (out[k] !== v) {
+      out[k] = v; changed = true;
+    }
+  }
+  return changed ? out : obj;
+}
+
+/** map qui renvoie le même tableau si rien ne change. @template T @param {T[]} arr @param {(x: T, i: number) => T} fn @returns {T[]} */
+function mapSame(arr, fn) {
+  /** @type {T[]|null} */
+  let out = null;
+  for (let i = 0; i < arr.length; i++) {
+    const n = fn(arr[i], i);
+    if (n !== arr[i]) { if (!out) out = arr.slice(); out[i] = n; }
+  }
+  return out || arr;
+}
+/** @param {Program} p @param {(s: Session, i: number) => Session} fn @returns {Program} */
+const withSessions = (p, fn) => { const sessions = mapSame(p.sessions, fn); return sessions === p.sessions ? p : { ...p, sessions }; };
+/** @param {Session} s @param {(b: Block, i: number) => Block} fn @returns {Session} */
+const withBlocks = (s, fn) => { const blocks = mapSame(s.blocks, fn); return blocks === s.blocks ? s : { ...s, blocks }; };
+/** @param {Block} b @param {(it: Item, i: number) => Item} fn @returns {Block} */
+const withItems = (b, fn) => { const items = mapSame(b.items, fn); return items === b.items ? b : { ...b, items }; };
+
+/** Échange un élément avec son voisin. @template T @param {T[]} arr @param {number} i @param {number} dir */
+function swap(arr, i, dir) {
+  const j = i + dir;
+  if (i < 0 || j < 0 || j >= arr.length) return arr;
+  const out = arr.slice();
+  const t = out[i]; out[i] = out[j]; out[j] = t;
+  return out;
+}
+/** Insère après l'index i. @template T @param {T[]} arr @param {number} i @param {T} x */
+const insertAfter = (arr, i, x) => [...arr.slice(0, i + 1), x, ...arr.slice(i + 1)];
+
+/** Lettre de séance : A … Z puis 27, 28… @param {number} i */
+export const letterOf = i => (i < 26 ? String.fromCharCode(65 + i) : String(i + 1));
+
+/* ================= Lecture ================= */
+
+/**
+ * Où se trouve un élément (séance, bloc ou exercice) dans le programme.
+ * @param {Program} p @param {string|null|undefined} id @returns {Path|null}
+ */
+export function findPath(p, id) {
+  if (!p || !id) return null;
+  for (let s = 0; s < p.sessions.length; s++) {
+    const session = p.sessions[s];
+    if (session.id === id) return { session, s, b: -1, i: -1 };
+    for (let b = 0; b < session.blocks.length; b++) {
+      const block = session.blocks[b];
+      if (block.id === id) return { session, block, s, b, i: -1 };
+      for (let i = 0; i < block.items.length; i++) if (block.items[i].id === id) return { session, block, item: block.items[i], s, b, i };
+    }
+  }
+  return null;
+}
+
+/** Durée moyenne des séances, arrondie à 5 min (0 si aucune). @param {Program} p */
+export function averageMinutes(p) {
+  const mins = (p && Array.isArray(p.sessions) ? p.sessions : []).map(s => sessionMinutes(s)).filter(m => m > 0);
+  if (!mins.length) return 0;
+  return Math.max(5, Math.round(mins.reduce((a, b) => a + b, 0) / mins.length / 5) * 5);
+}
+
+/** Nombre d'exercices (et reliés à la bibliothèque). @param {Program} p */
+export function countItems(p) {
+  let items = 0, linked = 0;
+  for (const s of p.sessions) for (const it of itemsOf(s)) { items++; if (it.exerciseId && getExercise(it.exerciseId)) linked++; }
+  return { items, linked };
+}
+
+/** Le bloc enchaîne-t-il ses exercices (pas de séries par exercice) ? @param {BlockType} t */
+export const isChained = t => t === "superset" || t === "circuit" || t === "emom" || t === "amrap" || t === "intervalles";
+
+/* ================= Programme ================= */
+
+/** @param {Program} p @param {Record<string, any>} patch */
+export const patchProgram = (p, patch) => patchOf(p, patch);
+
+/* ================= Séances ================= */
+
+/** Premier nom libre « Séance A », « Séance B »… @param {Program} p */
+export function nextSessionName(p) {
+  const used = new Set(p.sessions.map(s => s.name.trim().toLowerCase()));
+  for (let i = 0; i < 60; i++) { const n = `Séance ${letterOf(i)}`; if (!used.has(n.toLowerCase())) return n; }
+  return `Séance ${p.sessions.length + 1}`;
+}
+/** @param {Program} p @param {string} sid @param {Record<string, any>} patch */
+export const patchSession = (p, sid, patch) => withSessions(p, s => (s.id === sid ? patchOf(s, patch) : s));
+/** @param {Program} p @param {string} sid @param {-1|1} dir */
+export function moveSession(p, sid, dir) {
+  const sessions = swap(p.sessions, p.sessions.findIndex(s => s.id === sid), dir);
+  return sessions === p.sessions ? p : { ...p, sessions };
+}
+/** @param {Program} p @param {string} sid */
+export function removeSession(p, sid) {
+  const sessions = p.sessions.filter(s => s.id !== sid);
+  return sessions.length === p.sessions.length ? p : { ...p, sessions };
+}
+/** Séance vide ajoutée à la fin. @param {Program} p @param {MkId} [mkId] @returns {{program: Program, id: string}} */
+export function addSession(p, mkId = defaultMkId) {
+  const s = newSession({ id: mkId("ses"), name: nextSessionName(p) });
+  return { program: { ...p, sessions: [...p.sessions, s] }, id: s.id };
+}
+/** Copie d'un bloc avec des ids neufs. @param {Block} b @param {MkId} mkId @returns {Block} */
+function cloneBlock(b, mkId) {
+  const c = deep(b);
+  return { ...c, id: mkId("blk"), items: c.items.map(it => ({ ...it, id: mkId("itm") })) };
+}
+/** Duplique une séance (ids neufs), placée juste après. @param {Program} p @param {string} sid @param {MkId} [mkId] @returns {{program: Program, id: string|null}} */
+export function duplicateSession(p, sid, mkId = defaultMkId) {
+  const i = p.sessions.findIndex(s => s.id === sid);
+  if (i < 0) return { program: p, id: null };
+  const src = p.sessions[i];
+  /** @type {Session} */
+  const copy = { ...deep(src), id: mkId("ses"), name: `${src.name} (copie)`.slice(0, 80), blocks: src.blocks.map(b => cloneBlock(b, mkId)) };
+  return { program: { ...p, sessions: insertAfter(p.sessions, i, copy) }, id: copy.id };
+}
+
+/* ================= Blocs ================= */
+
+/** @param {Program} p @param {string} bid @param {Record<string, any>} patch */
+export const patchBlock = (p, bid, patch) => withSessions(p, s => withBlocks(s, b => (b.id === bid ? patchOf(b, patch) : b)));
+/** @param {Program} p @param {string} bid @param {-1|1} dir */
+export function moveBlock(p, bid, dir) {
+  return withSessions(p, s => {
+    const blocks = swap(s.blocks, s.blocks.findIndex(b => b.id === bid), dir);
+    return blocks === s.blocks ? s : { ...s, blocks };
+  });
+}
+/** @param {Program} p @param {string} bid */
+export function removeBlock(p, bid) {
+  return withSessions(p, s => {
+    const blocks = s.blocks.filter(b => b.id !== bid);
+    return blocks.length === s.blocks.length ? s : { ...s, blocks };
+  });
+}
+/** @param {Program} p @param {string} bid @param {MkId} [mkId] @returns {{program: Program, id: string|null}} */
+export function duplicateBlock(p, bid, mkId = defaultMkId) {
+  let id = null;
+  const program = withSessions(p, s => {
+    const i = s.blocks.findIndex(b => b.id === bid);
+    if (i < 0) return s;
+    const copy = cloneBlock(s.blocks[i], mkId);
+    id = copy.id;
+    return { ...s, blocks: insertAfter(s.blocks, i, copy) };
+  });
+  return { program, id };
+}
+/**
+ * Nouveau bloc dans une séance : après `afterId`, sinon en tête (`first`), sinon à la fin.
+ * @param {Program} p @param {string} sid @param {BlockType} type
+ * @param {{afterId?: string|null, first?: boolean, patch?: Partial<Block>, mkId?: MkId}} [o]
+ * @returns {{program: Program, id: string|null}}
+ */
+export function addBlock(p, sid, type, o = {}) {
+  const mk = o.mkId || defaultMkId;
+  const block = newBlock(type, { ...(o.patch || {}), id: mk("blk") });
+  let hit = false;
+  const program = withSessions(p, s => {
+    if (s.id !== sid) return s;
+    hit = true;
+    const i = o.afterId ? s.blocks.findIndex(b => b.id === o.afterId) : -1;
+    if (i >= 0) return { ...s, blocks: insertAfter(s.blocks, i, block) };
+    return { ...s, blocks: o.first ? [block, ...s.blocks] : [...s.blocks, block] };
+  });
+  return hit ? { program, id: block.id } : { program: p, id: null };
+}
+/**
+ * Change le type d'un bloc en gardant ses exercices ; ajoute les réglages par défaut du nouveau type s'ils manquent.
+ * @param {Program} p @param {string} bid @param {BlockType} type
+ */
+export function setBlockType(p, bid, type) {
+  const defaults = newBlock(type, { id: "x" });
+  return withSessions(p, s => withBlocks(s, b => {
+    if (b.id !== bid || b.type === type) return b;
+    /** @type {Block} */
+    const next = { ...b, type };
+    for (const k of /** @type {const} */ (["rounds", "minutes", "restSec"])) if (next[k] === undefined && defaults[k] !== undefined) next[k] = defaults[k];
+    if (type === "texte" && next.text === undefined) next.text = "";
+    return next;
+  }));
+}
+
+/* ================= Exercices ================= */
+
+/**
+ * Consigne de départ d'un exercice ajouté à la main, adaptée au bloc : dans un superset, un circuit, un EMOM ou un AMRAP,
+ * les tours et le repos se règlent sur le bloc ; dans des intervalles, un effort de 30 s.
+ * @param {string|undefined} exerciseId @param {BlockType} blockType
+ * @returns {Partial<Item>}
+ */
+export function startPrescription(exerciseId, blockType) {
+  /** @type {Partial<Item>} */
+  const pre = { ...defaultPrescription(exerciseId) };
+  if (blockType === "intervalles") {
+    const ex = getExercise(exerciseId);
+    return ex && ex.unit === "m" ? { m: 200 } : { sec: 30 };
+  }
+  if (isChained(blockType)) { delete pre.sets; delete pre.restSec; }
+  if (blockType === "mobilite") delete pre.restSec;
+  return pre;
+}
+/**
+ * Nouvel exercice : de la bibliothèque (id) ou libre (nom). Les alternatives prévues par la bibliothèque sont reprises.
+ * @param {{ exerciseId?: string, name?: string }} what @param {BlockType} blockType @param {MkId} [mkId] @returns {Item}
+ */
+export function makeItem(what, blockType, mkId = defaultMkId) {
+  const ex = getExercise(what.exerciseId);
+  const id = mkId("itm");
+  if (ex) {
+    const alts = ex.alternatives.slice(0, 3);
+    return newItem(ex.id, { ...startPrescription(ex.id, blockType), ...(alts.length ? { alternatives: alts } : {}), id });
+  }
+  // Exercice libre : jamais relié d'office à la bibliothèque (le coach l'a voulu hors bibliothèque).
+  return newItem("", { ...startPrescription(undefined, blockType), name: String(what.name || "").trim().slice(0, 120) || "Exercice", id });
+}
+/** @param {Program} p @param {string} iid @param {Record<string, any>} patch */
+export const patchItem = (p, iid, patch) => withSessions(p, s => withBlocks(s, b => withItems(b, it => (it.id === iid ? patchOf(it, patch) : it))));
+/** @param {Program} p @param {string} bid @param {Item} item @param {string|null} [afterId] */
+export function addItem(p, bid, item, afterId = null) {
+  return withSessions(p, s => withBlocks(s, b => {
+    if (b.id !== bid) return b;
+    const i = afterId ? b.items.findIndex(x => x.id === afterId) : -1;
+    return { ...b, items: i >= 0 ? insertAfter(b.items, i, item) : [...b.items, item] };
+  }));
+}
+/**
+ * Remet un exercice à sa place (annulation d'une suppression). Faux si le bloc n'existe plus.
+ * @param {Program} p @param {string} bid @param {number} index @param {Item} item @returns {Program|false}
+ */
+export function insertItemAt(p, bid, index, item) {
+  if (findPath(p, item.id)) return p;
+  let hit = false;
+  const program = withSessions(p, s => withBlocks(s, b => {
+    if (b.id !== bid) return b;
+    hit = true;
+    const i = Math.max(0, Math.min(b.items.length, index));
+    return { ...b, items: [...b.items.slice(0, i), item, ...b.items.slice(i)] };
+  }));
+  return hit ? program : false;
+}
+/** @param {Program} p @param {string} iid */
+export function removeItem(p, iid) {
+  return withSessions(p, s => withBlocks(s, b => {
+    const items = b.items.filter(x => x.id !== iid);
+    return items.length === b.items.length ? b : { ...b, items };
+  }));
+}
+/** @param {Program} p @param {string} iid @param {MkId} [mkId] @returns {{program: Program, id: string|null}} */
+export function duplicateItem(p, iid, mkId = defaultMkId) {
+  const path = findPath(p, iid);
+  if (!path || !path.item || !path.block) return { program: p, id: null };
+  const copy = { ...deep(path.item), id: mkId("itm") };
+  return { program: addItem(p, path.block.id, copy, iid), id: copy.id };
+}
+/**
+ * Monte ou descend un exercice. Au bord de son bloc, il passe dans le bloc voisin de la même séance (sauf un bloc de
+ * texte) : au bout du bloc précédent, ou au début du suivant.
+ * @param {Program} p @param {string} iid @param {-1|1} dir
+ */
+export function moveItem(p, iid, dir) {
+  const path = findPath(p, iid);
+  if (!path || !path.item || !path.block) return p;
+  const { session, block, item, i } = path;
+  const j = i + dir;
+  if (j >= 0 && j < block.items.length) return withSessions(p, s => withBlocks(s, b => (b.id === block.id ? { ...b, items: swap(b.items, i, dir) } : b)));
+  // Bloc voisin (on saute les blocs de texte)
+  let k = path.b + dir;
+  while (k >= 0 && k < session.blocks.length && session.blocks[k].type === "texte") k += dir;
+  if (k < 0 || k >= session.blocks.length) return p;
+  const target = session.blocks[k];
+  return withSessions(p, s => {
+    if (s.id !== session.id) return s;
+    return {
+      ...s,
+      blocks: s.blocks.map(b => {
+        if (b.id === block.id) return { ...b, items: b.items.filter(x => x.id !== iid) };
+        if (b.id === target.id) return { ...b, items: dir < 0 ? [...b.items, /** @type {Item} */ (item)] : [/** @type {Item} */ (item), ...b.items] };
+        return b;
+      }),
+    };
+  });
+}
+/** Peut-on monter / descendre cet exercice ? @param {Program} p @param {string} iid */
+export function itemMoves(p, iid) {
+  const path = findPath(p, iid);
+  if (!path || !path.block) return { up: false, down: false };
+  const others = (/** @type {number} */ dir) => { for (let k = path.b + dir; k >= 0 && k < path.session.blocks.length; k += dir) if (path.session.blocks[k].type !== "texte") return true; return false; };
+  return { up: path.i > 0 || others(-1), down: path.i < path.block.items.length - 1 || others(1) };
+}
+
+/* ================= Duplication d'un modèle ================= */
+
+/**
+ * Copie d'un modèle (bibliothèque ou programme du coach) qui devient un programme du coach : id neuf, version 1.
+ * Les ids des séances, blocs et exercices sont gardés (un élève qui change de copie garde sa progression).
+ * @param {Program} t @param {{ id: string, now: number, name?: string }} o @returns {Program}
+ */
+export function duplicateProgram(t, { id, now, name }) {
+  const c = deep(t);
+  delete c.clientId; delete c.templateId; delete c.templateVersion;
+  const library = !!(t.source && t.source.kind === "bibliotheque");
+  c.source = library ? { kind: "bibliotheque", title: t.name } : { ...(t.source || { kind: "manuel" }) };
+  return { ...c, id, name: (name || t.name).slice(0, 120), version: 1, updatedAt: now };
+}
+
+/* ================= Contrôles ================= */
+
+const FIELD_TEXT = /** @type {Record<string, string>} */ ({
+  name: "nom manquant", reps: "fourchette de répétitions à corriger", sets: "nombre de séries à corriger", sec: "durée à corriger",
+  m: "distance à corriger", restSec: "repos à corriger", pct: "pourcentage à corriger", rpe: "RPE à corriger", "kg/rir": "charge ou RIR à corriger",
+  alternatives: "alternatives à corriger", type: "type de bloc inconnu", nombres: "réglages du bloc à corriger", items: "exercices illisibles", blocks: "blocs illisibles",
+});
+/** @param {Session|undefined} s @param {number} i */
+const sName = (s, i) => (s && s.name) || `Séance ${letterOf(i)}`;
+
+/**
+ * Points à vérifier dans un brouillon, en français, rattachés à leur élément. Mélange la validation du domaine
+ * (structure) et des contrôles de bon sens (séance vide, exercice sans consigne chiffrée…). Rien n'empêche
+ * d'enregistrer : ce sont des signalements.
+ * @param {Program} p @returns {Issue[]}
+ */
+export function reviewDraft(p) {
+  /** @type {Issue[]} */
+  const out = [];
+  const seen = new Set();
+  /** @param {Issue} x */
+  const push = x => { if (!seen.has(x.id)) { seen.add(x.id); out.push(x); } };
+  // 1) Validation structurelle (rare : l'éditeur garde la structure saine)
+  for (const raw of validateProgram(p)) {
+    const m = raw.match(/^séance (\d+)(?: bloc (\d+))?(?: exercice (\d+))?(?:\.(.+?))?(?: en double.*)?$/);
+    if (m) {
+      const si = Number(m[1]) - 1, bi = m[2] ? Number(m[2]) - 1 : -1, ii = m[3] ? Number(m[3]) - 1 : -1;
+      const s = p.sessions[si], b = s && bi >= 0 ? s.blocks[bi] : undefined, it = b && ii >= 0 ? b.items[ii] : undefined;
+      const field = m[4] || "";
+      const what = it ? `${sName(s, si)}, ${it.name || `exercice ${ii + 1}`}` : b ? `${sName(s, si)}, bloc ${bi + 1}` : sName(s, si);
+      push({ id: `v:${raw}`, level: "error", sessionId: s && s.id, blockId: b && b.id, itemId: it && it.id, text: `${what} : ${FIELD_TEXT[field] || "à corriger"}.` });
+      continue;
+    }
+    if (raw === "name") push({ id: "v:name", level: "error", text: "Le programme n'a pas de nom." });
+    else if (raw.startsWith("schedule")) push({ id: "v:schedule", level: "error", text: "Planning à corriger : choisis au moins un jour, ou un nombre de séances par semaine." });
+    else if (raw === "goal" || raw === "level") push({ id: `v:${raw}`, level: "error", text: raw === "goal" ? "Choisis un objectif." : "Choisis un niveau." });
+  }
+  // 2) Bon sens
+  if (!p.sessions.length) push({ id: "s:none", level: "warn", text: "Ajoute au moins une séance." });
+  p.sessions.forEach((s, si) => {
+    const sn = sName(s, si);
+    if (!s.blocks.length) { push({ id: `s:${s.id}:vide`, level: "warn", sessionId: s.id, text: `${sn} est vide : ajoute un exercice.` }); return; }
+    for (const b of s.blocks) {
+      if (b.type === "texte") {
+        if (!(b.text || "").trim()) push({ id: `b:${b.id}:texte`, level: "warn", sessionId: s.id, blockId: b.id, text: `${sn} : consigne vide.` });
+        continue;
+      }
+      if (!b.items.length) { push({ id: `b:${b.id}:vide`, level: "warn", sessionId: s.id, blockId: b.id, text: `${sn} : bloc sans exercice.` }); continue; }
+      if (b.type === "superset" && b.items.length < 2) push({ id: `b:${b.id}:ss`, level: "warn", sessionId: s.id, blockId: b.id, text: `${sn} : un superset enchaîne au moins deux exercices.` });
+      for (const it of b.items) {
+        const volume = !!(it.sets || it.reps || it.sec || it.m);
+        if (b.type === "mobilite" ? false : !volume) {
+          push({ id: `i:${it.id}:vol`, level: "warn", sessionId: s.id, blockId: b.id, itemId: it.id, text: `${it.name} : ${isChained(b.type) ? "répétitions ou durée" : "séries et répétitions"} à préciser.` });
+        }
+      }
+    }
+  });
+  return out;
+}
+
+/* ================= Import : lignes d'origine ================= */
+
+/** @param {string} s */
+const norm = s => normText(s);
+
+/**
+ * Lignes d'origine de chaque élément (séance, bloc, exercice) et éléments de chaque ligne, dans l'ordre du document
+ * (une ligne répétée est rattachée à l'occurrence qui suit la précédente).
+ * @param {Program} p @param {string[]} lines
+ * @returns {{ byNode: Map<string, number[]>, byLine: Map<number, string[]> }}
+ */
+export function sourceIndex(p, lines) {
+  const normLines = (Array.isArray(lines) ? lines : []).map(l => norm(l));
+  /** @type {Map<string, number[]>} */
+  const byNode = new Map();
+  /** @type {Map<number, string[]>} */
+  const byLine = new Map();
+  let cursor = 0;
+  /**
+   * @param {string} id @param {string|undefined} text
+   * @param {'loose'|'head'|'strict'} [mode] loose : la ligne contient le texte (ou l'inverse) ; head : la ligne commence
+   *   par le texte (titre de séance « SÉANCE A - Force ») ; strict : égalité seulement.
+   * @param {boolean} [keep] ne pas avancer dans le document (éléments du programme lui-même)
+   */
+  const link = (id, text, mode = "loose", keep = false) => {
+    if (!text) return;
+    for (const piece of String(text).split("\n")) {
+      const n = norm(piece);
+      if (!n) continue;
+      let cands = [];
+      for (let k = 0; k < normLines.length; k++) if (normLines[k] === n) cands.push(k);
+      if (!cands.length && mode === "head") {
+        for (let k = 0; k < normLines.length; k++) if (normLines[k].startsWith(`${n} `)) cands.push(k);
+      }
+      if (!cands.length && mode === "loose" && n.length >= 6) {
+        for (let k = 0; k < normLines.length; k++) {
+          const l = normLines[k];
+          if (l.length >= 6 && (l.includes(n) || n.includes(l))) cands.push(k);
+        }
+      }
+      if (!cands.length) continue;
+      const k = cands.find(x => x >= cursor) ?? cands[0];
+      if (!keep) cursor = k;
+      const a = byNode.get(id) || [];
+      if (!a.includes(k)) a.push(k);
+      byNode.set(id, a);
+      const b = byLine.get(k) || [];
+      if (!b.includes(id)) b.push(id);
+      byLine.set(k, b);
+    }
+  };
+  // Le programme lui-même : ses notes (en-tête du document), sans avancer dans le document.
+  link(p.id, p.notes, "strict", true);
+  for (const s of p.sessions) {
+    link(s.id, s.name, "head");
+    for (const b of s.blocks) {
+      link(b.id, b.sourceText);
+      if (b.type === "texte") link(b.id, b.text);
+      for (const it of b.items) link(it.id, it.sourceText || it.name, it.sourceText ? "loose" : "strict");
+    }
+  }
+  return { byNode, byLine };
+}
+
+/**
+ * Garde dans le programme les lignes que l'IA n'a pas comprises (« rien n'est inventé, rien n'est perdu ») : chaque
+ * groupe de lignes devient un bloc de texte, placé dans la séance où il se trouvait dans le document (après l'élément
+ * de la ligne précédente) ; ce qui précède la première séance rejoint les notes du programme.
+ * @param {Program} p @param {string[]} lines @param {string[]} unmapped @param {MkId} [mkId]
+ * @returns {{ program: Program, kept: { id: string, lines: string[], at: number[], sessionId: string|null, blockId: string|null }[] }}
+ */
+export function keepUnmapped(p, lines, unmapped, mkId = defaultMkId) {
+  const src = Array.isArray(lines) ? lines : [];
+  const list = (Array.isArray(unmapped) ? unmapped : []).filter(u => typeof u === "string" && u.trim());
+  if (!list.length) return { program: p, kept: [] };
+  const idx = sourceIndex(p, src);
+  const normLines = src.map(l => norm(l));
+  // Position de chaque ligne non comprise dans le document (dans l'ordre, une occurrence chacune)
+  const used = new Set();
+  /** @type {{ text: string, at: number }[]} */
+  const located = [];
+  let cursor = 0;
+  for (const u of list) {
+    const n = norm(u);
+    let k = -1;
+    for (let x = cursor; x < normLines.length; x++) if (!used.has(x) && normLines[x] === n) { k = x; break; }
+    if (k < 0) for (let x = 0; x < normLines.length; x++) if (!used.has(x) && normLines[x] === n) { k = x; break; }
+    if (k >= 0) { used.add(k); cursor = k; }
+    located.push({ text: u.trim(), at: k });
+  }
+  // Élément d'ancrage : celui de la ligne rattachée la plus proche avant
+  /** @param {number} at @returns {{ sessionId: string|null, blockId: string|null }} */
+  const anchorOf = at => {
+    if (at < 0) return { sessionId: p.sessions.length ? p.sessions[p.sessions.length - 1].id : null, blockId: null };
+    for (let k = at - 1; k >= 0; k--) {
+      const ids = idx.byLine.get(k);
+      if (!ids) continue;
+      const path = findPath(p, ids[ids.length - 1]);
+      if (path) return { sessionId: path.session.id, blockId: path.block ? path.block.id : null };
+    }
+    return { sessionId: null, blockId: null };
+  };
+  // Regroupe les lignes consécutives qui ont le même ancrage
+  /** @type {{ lines: string[], at: number[], sessionId: string|null, blockId: string|null }[]} */
+  const groups = [];
+  for (const u of located.sort((a, b) => (a.at < 0 ? 1e9 : a.at) - (b.at < 0 ? 1e9 : b.at))) {
+    const a = anchorOf(u.at);
+    const last = groups[groups.length - 1];
+    if (last && last.sessionId === a.sessionId && last.blockId === a.blockId && (u.at < 0 || last.at[last.at.length - 1] === u.at - 1 || last.at[last.at.length - 1] < 0)) {
+      last.lines.push(u.text); last.at.push(u.at);
+    } else groups.push({ lines: [u.text], at: [u.at], ...a });
+  }
+  let program = p;
+  /** @type {{ id: string, lines: string[], at: number[], sessionId: string|null, blockId: string|null }[]} */
+  const kept = [];
+  /** @type {string[]} */
+  const notes = [];
+  // Dernier bloc gardé pour un même ancrage : le groupe suivant se place après lui (ordre du document)
+  /** @type {Map<string, string>} */
+  const chain = new Map();
+  for (const g of groups) {
+    if (!g.sessionId) { notes.push(g.lines.join("\n")); kept.push({ id: `notes:${kept.length}`, ...g, blockId: null }); continue; }
+    const key = `${g.sessionId}|${g.blockId || ""}|${g.at[0] < 0 ? "fin" : ""}`;
+    const afterId = chain.get(key) || g.blockId;
+    const text = g.lines.join("\n");
+    const r = addBlock(program, g.sessionId, "texte", { afterId, first: !afterId && g.at[0] >= 0, patch: { text, sourceText: text }, mkId });
+    if (!r.id) continue;
+    program = r.program;
+    chain.set(key, r.id);
+    kept.push({ id: r.id, ...g, blockId: r.id });
+  }
+  if (notes.length) program = { ...program, notes: [program.notes || "", ...notes].filter(Boolean).join("\n\n").slice(0, 4000) };
+  return { program, kept };
+}
