@@ -32,7 +32,7 @@ else { toast(r.error.message); useFallback(); }      // message français, à af
 |---|---|---|
 | `dictee` | `{ text ≤ 2000 car., ctx: DicteeCtx }` | `{ actions: Action[] (brutes → `validateActions`), reply: string }` |
 | `question` | `{ text ≤ 1500 car., ctx: QuestionCtx }` | `{ reply: string, toCoach: boolean }` |
-| `brouillon` | `{ intent: 'repondre'\|'relancer'\|'feliciter'\|'bilan', ctx: BrouillonCtx }` | `{ text: string }` (≤ 60 mots) |
+| `brouillon` | `{ intent: 'repondre'\|'relancer'\|'feliciter'\|'bilan', ctx: BrouillonCtx }` | `{ text: string }` (≤ 60 mots, 70 pour un bilan) |
 | `resume_bilan` | `{ metrics: CheckinMetrics, answers: Checkin["answers"], firstName }` | `{ text: string }` (3 phrases) |
 | `import` | `{ kind:'pdf'\|'image'\|'texte', data, mediaType?, name? }` | `{ program: Program, lines: string[], unmapped: string[] }` |
 
