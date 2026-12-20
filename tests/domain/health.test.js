@@ -8,7 +8,7 @@ test("7 questions oui/non, maison, au tutoiement", () => {
   assert.equal(new Set(HEALTH_IDS).size, 7);
   for (const q of HEALTH_QUESTIONS) {
     assert.match(q.id, /^[a-z_]+$/);
-    assert.ok(q.text.endsWith(" ?"), q.text);
+    assert.ok(q.text.endsWith("\u00a0?"), `espace insécable avant « ? » : ${q.text}`);
     assert.ok(!/\bvous\b|\bvotre\b/i.test(q.text + (q.hint || "")), "tutoiement");
     assert.ok(q.text.length <= 90, `trop long : ${q.text}`);
   }

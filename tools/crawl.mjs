@@ -1,6 +1,7 @@
 // Robot de parcours : ouvre chaque écran de la démo (accueil, coach, élève, solo, présentation, invitation), en
 // iPhone (393×852) et en grand écran (1440×900), clair et sombre. Relève les erreurs JavaScript, les débordements
 // horizontaux, les textes suspects (undefined, NaN…), les cibles trop petites, les textes tronqués dans les boutons,
+// les zones de tap agrandies qui prendraient le tap d'un autre contrôle,
 // puis (iPhone clair) clique chaque bouton sûr de chaque écran en repartant de la démo de départ.
 // L'IA est coupée (le relais est bloqué) : ce sont les replis locaux qui tournent.
 // Usage : NODE_PATH=/usr/local/lib/node_modules_global node tools/crawl.mjs [--quick] [--no-click] [--out dossier] [--only coach|eleve|...]
@@ -53,7 +54,7 @@ async function audit(page) {
   return page.evaluate(SUSPICIOUS_SRC => {
     const SUSP = new RegExp(SUSPICIOUS_SRC);
     const vw = innerWidth, vh = innerHeight;
-    const out = { overflow: [], suspicious: [], small: [], clipped: [], brokenImg: [] };
+    const out = { overflow: [], suspicious: [], small: [], clipped: [], brokenImg: [], stolen: [] };
     const vis = el => (el.checkVisibility ? el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) : true);
     const desc = el => {
       const t = (el.getAttribute("aria-label") || el.innerText || el.getAttribute("title") || "").trim().replace(/\s+/g, " ").slice(0, 60);
@@ -78,8 +79,30 @@ async function audit(page) {
     }
     const text = root.innerText || "";
     for (const line of text.split("\n")) if (SUSP.test(line)) out.suspicious.push(line.trim().slice(0, 120));
-    for (const el of root.querySelectorAll("button, a[href], [role=button], [role=tab], [role=switch], input:not([type=hidden]), select, textarea")) {
+    const CTRL = "button, a[href], [role=button], [role=tab], [role=switch], [role=checkbox], input:not([type=hidden]), select, textarea";
+    for (const el of root.querySelectorAll(CTRL)) {
       if (!vis(el) || el.closest(".sr-only")) continue;
+      // Un tap sur la partie visible d'un contrôle doit lui revenir, jamais à la zone agrandie (pseudo-élément) d'un voisin.
+      const rr = el.getBoundingClientRect();
+      // parties du contrôle réellement visibles : hors des conteneurs qui le coupent (défilement), rien à vérifier
+      const clips = [];
+      for (let p = el.parentElement; p && p !== document.documentElement; p = p.parentElement) {
+        const s = getComputedStyle(p);
+        if (s.overflowX !== "visible" || s.overflowY !== "visible") clips.push(p.getBoundingClientRect());
+      }
+      const inBox = (r, x, y, m = 0) => x >= r.left - m && x <= r.right + m && y >= r.top - m && y <= r.bottom + m;
+      for (const [fx, fy] of [[.5, .5], [.15, .5], [.85, .5], [.5, .15], [.5, .85]]) {
+        const x = rr.left + rr.width * fx, y = rr.top + rr.height * fy;
+        if (!rr.width || !rr.height || x < 0 || y < 0 || x >= vw || y >= vh) continue;
+        if (clips.some(c => !inBox(c, x, y, -1))) continue;
+        const hit = document.elementFromPoint(x, y);
+        if (!hit || el.contains(hit)) continue;
+        const other = hit.closest(CTRL);
+        if (!other || other === el || other.contains(el)) continue;
+        if (inBox(other.getBoundingClientRect(), x, y, 1)) continue; // recouvrement réel (feuille, barre collante)
+        out.stolen.push(`${desc(other)} prend le tap de ${desc(el)}`);
+        break;
+      }
       const r0 = el.getBoundingClientRect();
       const b = { width: r0.width, height: r0.height, top: r0.top, bottom: r0.bottom };
       if (!b.width || !b.height || b.bottom < 0 || b.top > vh) continue;
@@ -259,7 +282,7 @@ for (const ctxDef of CONTEXTS) {
   report.totals.screens += rec.screens.length;
   report.totals.clicks += rec.clicks;
   report.totals.errors += rec.errors.length;
-  report.totals.issues += rec.screens.reduce((a, s) => a + s.overflow.length + s.suspicious.length + s.brokenImg.length, 0) + rec.clickIssues.length;
+  report.totals.issues += rec.screens.reduce((a, s) => a + s.overflow.length + s.suspicious.length + s.brokenImg.length + s.stolen.length, 0) + rec.clickIssues.length;
   await ctx.close();
 }
 
@@ -275,7 +298,7 @@ for (const [name, rec] of Object.entries(report.contexts)) {
   const errs = [...new Map(rec.errors.map(e => [`${e.where}|${e.text.split("\n")[0]}`, e])).values()];
   if (errs.length) { lines.push("", "Erreurs JS :"); for (const e of errs.slice(0, 40)) lines.push(`- ${e.where} : ${e.text.split("\n").slice(0, 3).join(" | ")}`); }
   for (const s of rec.screens) {
-    const bad = [...s.overflow.map(x => `débordement : ${x}`), ...s.suspicious.map(x => `texte suspect : ${x}`), ...s.brokenImg.map(x => `image cassée : ${x}`)];
+    const bad = [...s.overflow.map(x => `débordement : ${x}`), ...s.suspicious.map(x => `texte suspect : ${x}`), ...s.brokenImg.map(x => `image cassée : ${x}`), ...s.stolen.map(x => `tap volé : ${x}`)];
     const soft = [...s.small.map(x => `petite cible : ${x}`), ...s.clipped.map(x => `texte tronqué : ${x}`)];
     if (bad.length || soft.length) { lines.push("", `### ${s.route}`); for (const b of bad) lines.push(`- ❌ ${b}`); for (const b of soft.slice(0, 8)) lines.push(`- ⚠️ ${b}`); }
   }

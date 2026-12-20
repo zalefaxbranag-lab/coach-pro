@@ -37,15 +37,7 @@
 .cb-savebar-btns .btn.ghost { padding: 0 10px; flex: none; }
 .cb-savebar-btns .btn.primary { flex: 1 1 auto; }
 
-/* Cibles tactiles d'au moins 44 px dans ces vues (les petits boutons du système en font 36 à 40). */
-@media (pointer: coarse) {
-  :is(.cb-programs, .cb-ed, .cb-ro, .cb-import, .cb-rv, .cb-assign, .cb-panel, .cb-picker, .cb-savebar, .cb-bar) .btn.s { min-height: 44px; }
-  :is(.cb-ed, .cb-ro, .cb-rv, .cb-assign, .cb-panel, .cb-programs) .icon-btn::after { content: ""; position: absolute; inset: -2px; }
-  :is(.cb-ed, .cb-rv, .cb-panel) .icon-btn.s::after { inset: -5px; }
-  :is(.cb-filters, .cb-sugg, .cb-rv-tabs) .chip { position: relative; }
-  :is(.cb-filters, .cb-sugg) .chip::after { content: ""; position: absolute; inset: -4px 0; }
-  :is(.cb-panel, .cb-sv) .seg button { min-height: 44px; }
-}
+/* Cibles tactiles : les zones de 44 px des boutons, puces et segments partagés sont dans styles.css. */
 
 /* ================= Programmes ================= */
 .cb-programs { container: cbprog / inline-size; }

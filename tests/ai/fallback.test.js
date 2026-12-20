@@ -161,9 +161,9 @@ test("import d'exemple : programme v4 valide, chaque exercice relié à une lign
   assert.notEqual(sampleImport(1_766_000_000_001).program.id, r.program.id);
 });
 
-test("réponse automatique : transmise au coach ; en solo, rien n'est transmis", () => {
+test("réponse automatique : propose de transmettre au coach ; en solo, rien n'est transmis", () => {
   assert.deepEqual(localAnswer("Je peux remplacer le rameur par du vélo ?", { coachFirstName: "Léa" }), {
-    reply: "Je ne peux pas te répondre tout de suite : je transmets ta question à Léa, qui te répondra directement.",
+    reply: "Je ne peux pas te répondre pour le moment. Transmets ta question à Léa : tu auras sa réponse dans le fil.",
     toCoach: true, label: "réponse automatique",
   });
   const solo = localAnswer("Je peux remplacer le rameur ?", {});

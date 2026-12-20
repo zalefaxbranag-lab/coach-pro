@@ -515,7 +515,7 @@ const DRAFTS = {
     p => `${p.hi("Coucou")}, tout va bien de ton côté ? Une séance courte cette semaine pour reprendre le fil, ça te dirait ?`,
   ],
   feliciter: [
-    p => `${p.hi("Bravo")} ! ${p.fact ? `${cap(p.fact)} : c'est du solide.` : "Ta régularité cette semaine, c'est du solide."} On continue sur cette lancée 💪`,
+    p => `${p.hi("Bravo")} ! ${p.fact ? `${cap(p.fact)}, c'est du solide.` : "Ta régularité cette semaine, c'est du solide."} On continue sur cette lancée.`,
     p => `${p.hi("Chapeau")} ! ${p.fact ? `${cap(p.fact)}, ton travail paie.` : "Ton travail paie."} Garde ce rythme.`,
   ],
   bilan: [
@@ -648,7 +648,7 @@ export function sampleImport(now = Date.now()) {
 /* ═══════════════════════ Question : réponse automatique ═══════════════════════ */
 
 /**
- * Réponse sans IA à une question de l'élève : elle est transmise au coach (`toCoach:true`).
+ * Réponse sans IA à une question de l'élève : elle propose de la transmettre au coach (`toCoach:true`, l'élève la transmet d'un geste).
  * Sans prénom de coach (mode solo), rien n'est transmis : `toCoach:false`.
  * Signal grave : `{ danger:true, kind }` (afficher l'écran d'arrêt).
  * @param {unknown} text
@@ -661,5 +661,5 @@ export function localAnswer(text, ctx = {}) {
   const coach = clean(isObj(ctx) ? ctx.coachFirstName : "", 40);
   if (d) return { reply: "", toCoach: !!coach, label, danger: true, kind: d.kind };
   if (!coach) return { reply: "Je ne peux pas te répondre pour le moment : l'IA n'est pas disponible. Réessaie un peu plus tard.", toCoach: false, label };
-  return { reply: `Je ne peux pas te répondre tout de suite : je transmets ta question à ${coach}, qui te répondra directement.`, toCoach: true, label };
+  return { reply: `Je ne peux pas te répondre pour le moment. Transmets ta question à ${coach} : tu auras sa réponse dans le fil.`, toCoach: true, label };
 }

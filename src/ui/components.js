@@ -227,10 +227,12 @@ export function Stepper({ value, onChange, step = 1, min = 0, max = 9999, unit, 
   const [text, setText] = useState(show(value));
   const focused = useRef(false);
   useEffect(() => { if (!focused.current) setText(show(value)); }, [value]);
-  const clamp = (/** @type {number} */ v) => Math.min(max, Math.max(min, Math.round(v / (step < 1 ? step : 1)) * (step < 1 ? step : 1)));
+  // Décimales utiles : celles du pas et de la valeur (2,5 kg depuis 50 → 52,5 ; 1 depuis 52,5 → 53,5), 3 au plus.
+  const places = (/** @type {number} */ x) => Math.min(3, (String(x).split(".")[1] || "").length);
   const bump = (/** @type {number} */ d) => {
     const base = Number.isFinite(value) ? /** @type {number} */ (value) : 0;
-    const v = clamp(Math.round((base + d) * 1000) / 1000);
+    const q = 10 ** Math.max(places(step), places(base));
+    const v = Math.min(max, Math.max(min, Math.round((base + d) * q) / q));
     haptic("tick"); setText(show(v)); onChange(v);
   };
   const commit = () => {

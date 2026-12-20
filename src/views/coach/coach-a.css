@@ -2,14 +2,7 @@
    Grand écran : requêtes de conteneur (@container screen), jamais la fenêtre. Aucune position fixe.
    Espacements 4/8/12/16/20/24/32, rayons 12/16/22, chiffres en tabular-nums, couleurs par jetons (clair et sombre). */
 
-/* ---------- Cibles tactiles ≥ 44 px dans nos écrans (certains composants partagés sont plus petits) ---------- */
-.ca-scope .icon-btn:not(.l) { width: 44px; height: 44px; border-radius: 12px; }
-.ca-scope .back-btn { height: 44px; }
-.ca-scope .btn.s { min-height: 44px; }
-.ca-scope .seg button { min-height: 44px; }
-.ca-scope .chips { padding: 4px 2px; margin: -4px -2px; }
-.ca-scope .chip { position: relative; }
-.ca-scope .chip::before { content: ""; position: absolute; inset: -4px 0; }
+/* ---------- Cibles tactiles : les zones de 44 px des composants partagés sont dans styles.css ---------- */
 .ca-tap { min-height: 44px; }
 .ca-scope ul.list, .ca-scope ol.list { margin: 0; padding: 0; list-style: none; }
 .ca-clist, .ca-agenda, .ca-sessions, .ca-yes, .ca-notes, .ca-habits, .ca-sets, .ca-items, .ca-prs, .ca-pains, .ca-kinds,

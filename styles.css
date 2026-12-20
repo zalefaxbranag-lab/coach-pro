@@ -259,12 +259,12 @@ button.row:active, a.row:active { background: var(--surface-3); }
 .chip svg { width: 16px; height: 16px; }
 .chip[aria-pressed="true"] { background: var(--text); color: var(--bg); border-color: var(--text); }
 .chip .n { font-variant-numeric: tabular-nums; opacity: .7; }
-.chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 2px; margin: -2px; }
+.chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 5px 2px; margin: -5px -2px; } /* place pour la zone de tap des puces */
 .chips::-webkit-scrollbar { display: none; }
 
 /* ---------- Contrôles ---------- */
 .seg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px; padding: 3px; background: var(--surface-3); border-radius: 13px; }
-.seg button { border: 0; background: transparent; border-radius: 10px; min-height: 36px; padding: 0 10px; font-weight: 620; font-size: 14px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: inline-flex; align-items: center; justify-content: center; gap: 6px; transition: background var(--dur), color var(--dur); }
+.seg button { border: 0; background: transparent; border-radius: 10px; min-height: 36px; padding: 0 10px; font-weight: 620; font-size: 14px; color: var(--text-2); white-space: nowrap; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; transition: background var(--dur), color var(--dur); }
 .seg button svg { width: 16px; height: 16px; flex: none; }
 .seg button[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
 .toggle { position: relative; width: 51px; height: 31px; flex: none; border-radius: 999px; border: 0; background: var(--surface-3); transition: background var(--dur); padding: 0; }
@@ -360,7 +360,7 @@ button.row:active, a.row:active { background: var(--surface-3); }
 .toasts { position: absolute; left: 0; right: 0; bottom: calc(var(--tab-h) + var(--safe-b) + 12px); z-index: 90; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; padding: 0 12px; }
 .screen.no-tabs .toasts { bottom: calc(var(--safe-b) + 16px); }
 /* Feuille ouverte : les toasts passent en haut, pour ne jamais couvrir ses boutons (un « Annuler » de toast confondu avec celui de la feuille) */
-.screen:has(.sheet) > .toasts { top: calc(var(--safe-t) + 10px); bottom: auto; }
+.screen:has(.sheet) > .toasts, .screen:has(.sb-composer) > .toasts { top: calc(var(--safe-t) + 10px); bottom: auto; } /* ni sur une feuille, ni sur une zone de saisie */
 @container screen (min-width: 900px) { .toasts { bottom: 24px; } }
 .toast { pointer-events: auto; display: flex; align-items: center; gap: 12px; max-width: min(520px, 100%); min-height: 50px; padding: 8px 8px 8px 16px; border-radius: 16px; background: #12141A; color: #F2F4F8; box-shadow: 0 12px 34px rgba(0,0,0,.28); font-size: 14.5px; animation: toastin 220ms var(--ease); }
 :root[data-theme="dark"] .toast { background: #F2F4F8; color: #12141A; }
@@ -504,3 +504,15 @@ button.demo-ribbon::after { content: ""; position: absolute; inset: -9px -4px; }
 
 /* ---------- Champ en erreur : bordure rouge en plus du message ---------- */
 .field:has(> .error) :is(input, textarea, select) { border-color: var(--danger); box-shadow: 0 0 0 1px var(--danger); }
+
+/* ---------- Zones de tap d'au moins 44 px (recommandation Apple), sans changer le dessin ----------
+   Un pseudo-élément absolu part de l'intérieur de la bordure : les marges tiennent compte des bordures (1 px, 2 px). */
+.icon-btn::after { content: ""; position: absolute; inset: -3px; }
+.icon-btn.s::after { inset: -6px; }
+.btn.s::after { content: ""; position: absolute; inset: -5px 0; }
+.chip, .back-btn, .check, .toast button, .seg button { position: relative; }
+.chip::before { content: ""; position: absolute; inset: -5px 0; }
+.back-btn::after { content: ""; position: absolute; inset: -2px 0; }
+.toast button::after { content: ""; position: absolute; inset: -4px 0; }
+.check::after { content: ""; position: absolute; inset: -10px; }
+.seg button::after { content: ""; position: absolute; inset: -7px -1.5px; }

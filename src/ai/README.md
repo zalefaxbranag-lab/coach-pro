@@ -116,7 +116,7 @@ Le relais ne stocke ni ne journalise aucun contenu ; le traitement par le modèl
 | `autoSummary(metrics, answers, firstName)` | `{ text, label }` (3 phrases déterministes) | « résumé automatique » |
 | `templateDraft(intent, ctx: BrouillonCtx, variant?)` | `{ text, label }` | « modèle » |
 | `sampleImport(now?)` | `{ program, lines, unmapped, label }` (programme d'exemple réaliste) | « exemple » |
-| `localAnswer(text, ctx: QuestionCtx)` | `{ reply, toCoach, label, danger?:true, kind? }` (« je transmets à {coach} » ; sans prénom de coach, mode solo : `toCoach:false`, rien n'est transmis) | « réponse automatique » |
+| `localAnswer(text, ctx: QuestionCtx)` | `{ reply, toCoach, label, danger?:true, kind? }` (« Transmets ta question à {coach} » : `toCoach:true` veut dire « proposer de transmettre », l'élève transmet d'un geste, jamais automatiquement ; sans prénom de coach, mode solo : `toCoach:false`, rien n'est proposé) | « réponse automatique » |
 
 Étiquettes IA à l'écran : « Rédigé par l'IA » / « Brouillon IA » ; côté élève « l'assistant de {prénom du coach} »,
 côté coach « ton copilote » ; jamais « coach ».

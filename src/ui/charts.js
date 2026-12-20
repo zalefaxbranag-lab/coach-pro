@@ -1,12 +1,13 @@
 // @ts-check
 /* Graphiques SVG sans dépendance : une seule échelle, traits fins, infobulle au survol et au toucher, tableau
    accessible caché. Les textes utilisent les couleurs de texte, jamais la couleur de la série. */
-import { html, useState, useRef, useEffect, useMemo } from "../lib/html.js";
+import { html, useState, useRef, useLayoutEffect, useMemo } from "../lib/html.js";
 
 /** Largeur réelle d'un élément (ResizeObserver). @param {{current: Element|null}} ref @param {number} [initial] */
 export function useWidth(ref, initial = 320) {
   const [w, setW] = useState(initial);
-  useEffect(() => {
+  // Mesure avant l'affichage : pas de premier dessin à la mauvaise largeur.
+  useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return undefined;
     // clientWidth : taille de mise en page, insensible aux transformations (cadre « téléphone » mis à l'échelle).
