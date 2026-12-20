@@ -14,6 +14,7 @@ import {
   BLOCK_TYPES,
   isFn,
   line,
+  MODEL_SCHEMAS,
   OUTPUT_SCHEMAS,
   para,
   parseInput,
@@ -29,7 +30,7 @@ import { abortedCostUsd, type Budget, BUDGET_MESSAGE, costUsd, monthlyCap, type 
  * Haiku 5.5 : pas de repli côté serveur ; un refus renvoie le code « refused ».
  */
 export const MODELS: Readonly<Record<Fn, ModelChoice>> = Object.freeze({
-  import: { model: "claude-opus-5-5", effort: "high" },
+  import: { model: "claude-opus-5-5", effort: "medium" },
   question: { model: "claude-opus-5-5", effort: "medium" },
   dictee: { model: "claude-opus-5-5", effort: "low" },
   brouillon: { model: "claude-opus-5-5", effort: "low" },
@@ -54,7 +55,7 @@ export const FALLBACK_BETA = "server-side-fallback-2026-07-01";
 
 /** Réglages fixes par fonction : sortie maximale, délai (inférieur à celui de l'app : 120 s import, 30 s sinon). */
 export const FN_CONFIG: Readonly<Record<Fn, { maxTokens: number; timeoutMs: number; stream: boolean; cache: boolean }>> = Object.freeze({
-  import: { maxTokens: 32000, timeoutMs: 115_000, stream: true, cache: false },
+  import: { maxTokens: 32000, timeoutMs: 140_000, stream: true, cache: false },
   dictee: { maxTokens: 6000, timeoutMs: 27_000, stream: false, cache: true },
   question: { maxTokens: 6000, timeoutMs: 27_000, stream: false, cache: true },
   brouillon: { maxTokens: 4000, timeoutMs: 27_000, stream: false, cache: false },
@@ -123,6 +124,7 @@ export const MESSAGES: Readonly<Record<ErrorCode, string>> = Object.freeze({
   bad_request: "Demande incomplète. Mets l'app à jour ou réessaie.",
 });
 const SLOW = "L'IA met trop de temps à répondre. Réessaie dans un instant.";
+const SLOW_IMPORT = "L'IA met trop de temps à lire ce document. Réessaie, ou importe-le en plusieurs parties.";
 
 export const ALLOWED_ORIGIN = "https://zalefaxbranag-lab.github.io";
 const LOCAL_ORIGIN = /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/;
@@ -250,7 +252,7 @@ export function buildRequest(p: ParsedInput, choice: ModelChoice): AIRequest {
     max_tokens: cfg.maxTokens,
     system: [system],
     messages: [{ role: "user", content: buildUserContent(p) }],
-    output_config: { effort: choice.effort, format: { type: "json_schema", schema: OUTPUT_SCHEMAS[p.fn] } },
+    output_config: { effort: choice.effort, format: { type: "json_schema", schema: MODEL_SCHEMAS[p.fn] } },
   };
   if (SERVER_FALLBACK_MODELS.has(choice.model)) {
     body.betas = [FALLBACK_BETA];
@@ -472,6 +474,22 @@ function cleanLines(arr: unknown[]): string[] {
 
 const SEP = (s: string) => normalize(s);
 
+/** Jours de la semaine comme un planning les écrit (en-tête de tableau) : repris quand le rythme fixe est compris. */
+const WEEK_WORDS = [
+  "lundi mardi mercredi jeudi vendredi samedi dimanche",
+  "lun mar mer jeu ven sam dim",
+  "l m m j v s d",
+  "monday tuesday wednesday thursday friday saturday sunday",
+  "mon tue wed thu fri sat sun",
+].join("\n");
+
+/** Durée d'une séance comme un document l'écrit : « 50 min », « 50 minutes », « 1h15 », « 1 h 15 ». */
+function durationWords(m: number): string {
+  const h = Math.floor(m / 60), r = m % 60;
+  const hours = !h ? "" : r ? `${h}h${String(r).padStart(2, "0")} ${r}` : `${h}h heure heures`;
+  return `${m} min minutes mn ${hours}`;
+}
+
 function setIf<T extends object, K extends keyof T>(o: T, k: K, v: T[K] | undefined | "") {
   if (v !== undefined && v !== "") o[k] = v;
 }
@@ -570,8 +588,12 @@ export function normalizeImport(raw: RawImport, input: ImportInput, now: number,
     }
   }
   const pieces: string[] = [program.name, program.notes ?? ""];
+  // Ce qui est repris en champ (durée, planning, nombre de semaines) compte comme repris.
+  if (program.weeks) pieces.push(`${program.weeks} semaines`);
+  if (schedule.mode === "fixe") pieces.push(WEEK_WORDS);
   for (const s of sessions) {
     pieces.push(s.name, s.focus ?? "", s.notes ?? "");
+    if (s.minutes) pieces.push(durationWords(s.minutes));
     for (const b of s.blocks) {
       pieces.push(b.text ?? "", b.sourceText ?? "");
       for (const it of b.items) pieces.push(it.sourceText ?? "", it.name, it.note ?? "");
@@ -580,11 +602,17 @@ export function normalizeImport(raw: RawImport, input: ImportInput, now: number,
   pieces.push(...unmapped);
   const hay = ` ${SEP(pieces.join("\n"))} `;
   const tokens = new Set(hay.split(" "));
+  const title = SEP(program.name);
   for (const l of srcLines) {
     const n = SEP(l);
     if (!n || hay.includes(` ${n} `)) continue;
     const toks = n.split(" ").filter((t) => t.length >= 2);
     if (toks.length && toks.filter((t) => tokens.has(t)).length / toks.length >= 0.8) continue;
+    // Ligne de titre : le nom du programme en entier, plus 4 mots inconnus au plus (« Programme d'entraînement de Karim — « … » »).
+    if (title.includes(" ") && ` ${n} `.includes(` ${title} `)) {
+      const rest = ` ${n} `.replace(` ${title} `, " ").split(" ").filter((t) => (t.length >= 2 || /^\d$/.test(t)) && !tokens.has(t));
+      if (rest.length <= 4) continue;
+    }
     if (!seen.has(n)) {
       seen.add(n);
       unmapped.push(l);
@@ -607,6 +635,8 @@ export interface LogEntry {
   usd?: number;
   /** Dépense du mois lue avant l'appel (null : compteur injoignable ; absent : pas de compteur). */
   spent?: number | null;
+  /** Erreur de l'API du modèle : statut, type et message tronqué (jamais le contenu de la demande). */
+  detail?: string;
 }
 export interface HandlerDeps {
   getEnv(name: string): string | undefined;
@@ -621,6 +651,18 @@ export interface HandlerDeps {
   timeouts?: Partial<Record<Fn, number>>;
   /** Compteur de dépense du mois (index.ts : en base). Absent ou null : pas de plafond appliqué. */
   budget?: Budget | null;
+}
+
+/** Résumé d'une erreur de l'API pour le journal : statut, type, message tronqué ; longues suites base64 masquées. */
+export function errorDetail(err: unknown): string | undefined {
+  if (!err || typeof err !== "object") return undefined;
+  const e = err as { status?: unknown; error?: { error?: { type?: unknown } }; message?: unknown; name?: unknown };
+  const status = typeof e.status === "number" ? String(e.status) : "";
+  const apiType = e.error && typeof e.error === "object" && e.error.error && typeof e.error.error.type === "string" ? e.error.error.type : "";
+  const type = apiType || (typeof e.name === "string" ? e.name : "");
+  const msg = typeof e.message === "string" ? e.message.replace(/[A-Za-z0-9+/=_-]{40,}/g, "…").replace(/\s+/g, " ").trim().slice(0, 300) : "";
+  const s = [status, type, msg].filter(Boolean).join(" ");
+  return s || undefined;
 }
 
 /** Classement d'une erreur par son statut HTTP (sans le SDK). */
@@ -663,12 +705,14 @@ export function createHandler(deps: HandlerDeps): (req: Request, info?: ServeInf
     let fn: Fn | "-" = "-";
     let usd = 0;
     let spent: number | null | undefined;
+    let detail: string | undefined;
     const origin = req.headers.get("origin");
     const done = (res: Response, code: LogCode): Response => {
       try {
         const entry: LogEntry = { fn, ms: Math.max(0, Math.round(now() - t0)), code };
         if (usd > 0) entry.usd = usd;
         if (spent !== undefined) entry.spent = spent;
+        if (detail) entry.detail = detail;
         log(entry);
       } catch {
         /* journal indisponible : sans effet sur la réponse */
@@ -759,14 +803,15 @@ export function createHandler(deps: HandlerDeps): (req: Request, info?: ServeInf
       } catch (err) {
         // Coupé en route (délai dépassé, appli fermée) : les jetons déjà produits sont facturés, on les estime.
         if (timedOut || ctl.signal.aborted) await charge(abortedCostUsd(request.model, request.max_tokens));
-        if (timedOut) return fail("upstream", SLOW);
+        detail = errorDetail(err);
+        if (timedOut) return fail("upstream", fn === "import" ? SLOW_IMPORT : SLOW);
         return fail(classify(err));
       } finally {
         clearTimeout(timer);
         req.signal?.removeEventListener("abort", onClientGone);
       }
       await charge(costUsd(message.model ?? request.model, message.usage));
-      if (timedOut) return fail("upstream", SLOW);
+      if (timedOut) return fail("upstream", fn === "import" ? SLOW_IMPORT : SLOW);
       const out = interpretMessage(parsed.input, message, now(), randomId);
       if (!out.ok) return fail(out.code, out.message);
       return done(json(200, { ok: true, result: out.result }, origin), out.result.danger ? "danger" : "ok");

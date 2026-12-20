@@ -163,10 +163,10 @@ function levelOf(v: unknown): Level {
   return typeof v === "string" && (LEVELS as readonly string[]).includes(v) ? (v as Level) : "complet";
 }
 
-function freeText(v: unknown, max: number, what: string): { ok: true; text: string } | { ok: false; res: InputResult } {
-  if (typeof v !== "string") return { ok: false, res: bad(`${what} manquant.`) };
+function freeText(v: unknown, max: number, what: { missing: string; empty: string }): { ok: true; text: string } | { ok: false; res: InputResult } {
+  if (typeof v !== "string") return { ok: false, res: bad(what.missing) };
   const t = para(v, Number.MAX_SAFE_INTEGER);
-  if (!t) return { ok: false, res: bad(`${what} vide.`) };
+  if (!t) return { ok: false, res: bad(what.empty) };
   if (t.length > max) return { ok: false, res: tooLarge(`Ce texte est trop long (${fmtInt(max)} caractères au plus).`) };
   return { ok: true, text: t };
 }
@@ -260,14 +260,14 @@ export function parseInput(fn: Fn, input: unknown): InputResult {
   if (!o) return bad("Données manquantes.");
   switch (fn) {
     case "dictee": {
-      const t = freeText(o.text, INPUT_LIMITS.dicteeText, "Texte");
+      const t = freeText(o.text, INPUT_LIMITS.dicteeText, { missing: "Texte manquant.", empty: "Texte vide." });
       if (!t.ok) return t.res;
       const ctx = dicteeCtx(o.ctx);
       if (ctxTooBig(ctx)) return tooLarge("Contexte trop volumineux.");
       return { ok: true, input: { fn, value: { text: t.text, ctx } } };
     }
     case "question": {
-      const t = freeText(o.text, INPUT_LIMITS.questionText, "Question");
+      const t = freeText(o.text, INPUT_LIMITS.questionText, { missing: "Question manquante.", empty: "Question vide." });
       if (!t.ok) return t.res;
       const c = isObj(o.ctx) ? o.ctx : {};
       const ctx: QuestionInput["ctx"] = { firstName: line(c.firstName, 40), coachFirstName: line(c.coachFirstName, 40), level: levelOf(c.level) };
@@ -467,6 +467,38 @@ export const OUTPUT_SCHEMAS: Readonly<Record<Fn, JsonSchema>> = Object.freeze({
     },
     ["lines", "program", "unmapped"],
   ),
+});
+
+const absentHint = (s: JsonSchema): string =>
+  s.type === "string" ? "chaîne vide si non écrit" : s.type === "integer" || s.type === "number" ? "-1 si non écrit" : s.type === "object" ? "-1 partout si non écrit" : "";
+
+/**
+ * Variante stricte d'un schéma : chaque champ facultatif devient obligatoire, avec une valeur « non écrit »
+ * (-1 pour un nombre, chaîne vide pour un texte). La grammaire reste simple (l'API refuse « Schema is too complex »
+ * au-delà de quelques champs facultatifs imbriqués) ; toute sortie stricte reste valide pour le schéma d'origine.
+ */
+export function strictSchema(s: JsonSchema): JsonSchema {
+  const out: JsonSchema = { ...s };
+  if (s.items) out.items = strictSchema(s.items);
+  if (s.anyOf) out.anyOf = s.anyOf.map(strictSchema);
+  if (s.properties) {
+    const req = new Set(s.required ?? []);
+    const props: Record<string, JsonSchema> = {};
+    for (const [k, p] of Object.entries(s.properties)) {
+      const q = strictSchema(p);
+      const hint = req.has(k) ? "" : absentHint(q);
+      props[k] = hint ? { ...q, description: q.description ? `${q.description} ; ${hint}` : hint } : q;
+    }
+    out.properties = props;
+    out.required = Object.keys(props);
+  }
+  return out;
+}
+
+/** Schémas envoyés au modèle : l'import en variante stricte (« non écrit » = -1 ou ""), les autres tels quels. */
+export const MODEL_SCHEMAS: Readonly<Record<Fn, JsonSchema>> = Object.freeze({
+  ...OUTPUT_SCHEMAS,
+  import: strictSchema(OUTPUT_SCHEMAS.import),
 });
 
 /** Nombre de champs facultatifs et d'unions d'un schéma (limites de l'API : 24 et 16). */

@@ -1,7 +1,7 @@
 // IA — client du relais (src/ai/relay.js) : ne rejette jamais, erreurs en français, aucun appel réseau inutile.
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { callAI, aiAvailable, resetAIAvailability, ERROR_MESSAGES, AI_LIMITS, AI_FNS, AI_TIMEOUTS, SLOW_MESSAGE, ABORT_MESSAGE } from "../../src/ai/relay.js";
+import { callAI, aiAvailable, resetAIAvailability, ERROR_MESSAGES, AI_LIMITS, AI_FNS, AI_TIMEOUTS, SLOW_MESSAGE, SLOW_IMPORT_MESSAGE, ABORT_MESSAGE, UNREACHABLE_MESSAGE } from "../../src/ai/relay.js";
 import { RELAY_URL, FLAGS } from "../../src/config.js";
 import { checkVocabulary } from "../../src/ai/safety.js";
 
@@ -122,7 +122,7 @@ test("tailles contrôlées avant l'envoi, avec les limites et messages du relais
   assert.deepEqual(await callAI("import", { kind: "pdf", data: b64(8 * 1024 * 1024 + 1) }), { ok: false, error: { code: "too_large", message: "Ce PDF est trop lourd (8 Mo au plus)." } });
   assert.deepEqual(await callAI("import", { kind: "image", data: `data:image/jpeg;base64,${b64(5 * 1024 * 1024 + 1)}` }), { ok: false, error: { code: "too_large", message: "Cette image est trop lourde (5 Mo au plus)." } });
   assert.deepEqual(await callAI("dictee", { text: "  \n ", ctx: {} }), { ok: false, error: { code: "bad_request", message: "Texte vide." } });
-  assert.deepEqual(await callAI("question", {}), { ok: false, error: { code: "bad_request", message: "Question manquant." } });
+  assert.deepEqual(await callAI("question", {}), { ok: false, error: { code: "bad_request", message: "Question manquante." } });
   assert.deepEqual(await callAI("import", { kind: "heic", data: "x" }), { ok: false, error: { code: "bad_request", message: "Type de document inconnu." } });
   assert.deepEqual(await callAI("brouillon", null), { ok: false, error: { code: "bad_request", message: "Données manquantes." } });
   assert.equal(calls.length, 0);
@@ -172,12 +172,18 @@ test("not_configured : l'IA reste indisponible 10 minutes, sans nouvel appel", a
 });
 
 test("réseau coupé → offline ; délai dépassé → message dédié ; jamais d'exception", async () => {
+  // Téléphone en ligne, relais injoignable : pas de « Pas de connexion » mensonger.
   stubFetch(() => Promise.reject(new TypeError("Failed to fetch")));
-  assert.deepEqual(await callAI("dictee", DICTEE), { ok: false, error: { code: "offline", message: ERROR_MESSAGES.offline } });
+  assert.deepEqual(await callAI("dictee", DICTEE), { ok: false, error: { code: "offline", message: UNREACHABLE_MESSAGE } });
+  assert.equal(UNREACHABLE_MESSAGE, "L'assistant n'est pas joignable pour l'instant.");
+  // La connexion tombe pendant l'appel (navigateur hors ligne) : « Pas de connexion ».
+  stubFetch(() => { setOnline(false); return Promise.reject(new TypeError("Failed to fetch")); });
+  assert.deepEqual(await callAI("question", { text: "Une question ?" }), { ok: false, error: { code: "offline", message: ERROR_MESSAGES.offline } });
+  setOnline(true);
   stubFetch(hang);
   assert.deepEqual(await callAI("dictee", DICTEE, { timeoutMs: 20 }), { ok: false, error: { code: "upstream", message: SLOW_MESSAGE } });
   stubFetch(() => ({ status: 200, ok: true, text: async () => { throw new Error("flux coupé"); } }));
-  assert.equal((await callAI("dictee", DICTEE)).error?.code, "offline");
+  assert.deepEqual(await callAI("dictee", DICTEE), { ok: false, error: { code: "offline", message: UNREACHABLE_MESSAGE } });
   globalThis.fetch = /** @type {any} */ (() => { throw new Error("synchrone"); });
   assert.equal((await callAI("dictee", DICTEE)).ok, false);
   const cyclic = /** @type {any} */ ({ metrics: {}, answers: {} });
@@ -200,11 +206,11 @@ test("annulation : aborted:true, rien à afficher", async () => {
 });
 
 test("délais par défaut : 30 s, et 120 s pour l'import", async t => {
-  assert.deepEqual(AI_TIMEOUTS, { import: 120_000, other: 30_000 });
+  assert.deepEqual(AI_TIMEOUTS, { import: 150_000, other: 30_000 });
   t.mock.timers.enable({ apis: ["setTimeout"] });
   stubFetch(hang);
   const flush = () => new Promise(r => setImmediate(r));
-  for (const [fn, input, ms] of [["question", { text: "Une question ?" }, 30_000], ["import", { kind: "texte", data: "Squat 4x8" }, 120_000]]) {
+  for (const [fn, input, ms] of [["question", { text: "Une question ?" }, 30_000], ["import", { kind: "texte", data: "Squat 4x8" }, 150_000]]) {
     let done = null;
     const p = callAI(/** @type {string} */ (fn), input).then(r => (done = r));
     await flush();
@@ -213,13 +219,14 @@ test("délais par défaut : 30 s, et 120 s pour l'import", async t => {
     assert.equal(done, null, `${fn} : pas encore expiré`);
     t.mock.timers.tick(1);
     await p;
-    assert.deepEqual(done, { ok: false, error: { code: "upstream", message: SLOW_MESSAGE } }, fn);
+    assert.deepEqual(done, { ok: false, error: { code: "upstream", message: fn === "import" ? SLOW_IMPORT_MESSAGE : SLOW_MESSAGE } }, fn);
   }
 });
 
 test("constantes publiques", () => {
   assert.deepEqual([...AI_FNS], ["import", "dictee", "question", "brouillon", "resume_bilan"]);
   assert.deepEqual(Object.keys(ERROR_MESSAGES).sort(), ["bad_request", "not_configured", "offline", "rate_limited", "refused", "too_large", "upstream"]);
-  for (const m of [...Object.values(ERROR_MESSAGES), SLOW_MESSAGE, ABORT_MESSAGE]) assert.ok(checkVocabulary(m).ok, m);
+  for (const m of [...Object.values(ERROR_MESSAGES), SLOW_MESSAGE, SLOW_IMPORT_MESSAGE, ABORT_MESSAGE, UNREACHABLE_MESSAGE]) assert.ok(checkVocabulary(m).ok, m);
+  assert.match(ERROR_MESSAGES.offline, /^Pas de connexion/);
   assert.ok(Object.isFrozen(ERROR_MESSAGES) && Object.isFrozen(AI_LIMITS));
 });

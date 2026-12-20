@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { ERROR_MESSAGES, AI_LIMITS, AI_TIMEOUTS, AI_FNS, SLOW_MESSAGE } from "../../src/ai/relay.js";
+import { ERROR_MESSAGES, AI_LIMITS, AI_TIMEOUTS, AI_FNS, SLOW_MESSAGE, SLOW_IMPORT_MESSAGE } from "../../src/ai/relay.js";
 import { ZONE_IDS } from "../../src/domain/zones.js";
 import { BLOCK_TYPES, GOALS, LEVELS, validateProgram, repairProgram } from "../../src/domain/program.js";
 
@@ -18,6 +18,7 @@ test("mêmes messages d'erreur et mêmes limites des deux côtés", { skip }, ()
   assert.ok(offline, "offline n'existe que dans l'app");
   assert.deepEqual(rest, { ...H.MESSAGES });
   assert.ok(read("relay/coachpro-ai/handler.ts").includes(JSON.stringify(SLOW_MESSAGE)), "même message de délai dépassé");
+  assert.ok(read("relay/coachpro-ai/handler.ts").includes(JSON.stringify(SLOW_IMPORT_MESSAGE)), "même message de délai dépassé pendant un import");
   for (const k of /** @type {const} */ (["dicteeText", "questionText", "importText", "pdfBytes", "imageBytes"])) assert.equal(AI_LIMITS[k], Sc.INPUT_LIMITS[k], k);
   assert.deepEqual([...AI_FNS].sort(), [...Sc.FNS].sort());
 });
@@ -60,6 +61,7 @@ test("import normalisé par le relais : programme v4 valide, relié à la biblio
     "A2 Rowing barre 3 x 10",
     "EMOM 10 min : 5 pompes",
     "Retour au calme : marche 5 min",
+    "Gainage planche 3 x 45 s",
     "Bien s'hydrater",
   ];
   const raw = {
@@ -85,7 +87,8 @@ test("import normalisé par le relais : programme v4 valide, relié à la biblio
   assert.deepEqual(validateProgram(out.program), []);
   assert.deepEqual(out.program.schedule, { mode: "fixe", days: [1, 3, 5] });
   assert.deepEqual(out.program.source, { kind: "import", title: "programme.txt", lines });
-  assert.deepEqual(out.unmapped, ["Bien s'hydrater", lines[0]], "rien de perdu : le titre (6 semaines, 3 séances) reste à relire");
+  // Rien de perdu : la ligne que le modèle n'a pas reprise reste à relire ; le titre, déjà repris (nom, 6 semaines, 3 jours), n'y va pas.
+  assert.deepEqual(out.unmapped, ["Bien s'hydrater", "Gainage planche 3 x 45 s"]);
   const linked = repairProgram(out.program, { linkExercises: true });
   assert.deepEqual(validateProgram(linked), []);
   const ids = linked.sessions[0].blocks.flatMap(b => b.items.map(i => i.exerciseId));

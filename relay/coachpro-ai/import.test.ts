@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { normalizeImport, type RawImport, splitLines } from "./handler.ts";
-import { boundedData, cleanBase64, type ImportInput, line, para, parseInput, sniff } from "./schemas.ts";
+import { boundedData, cleanBase64, type ImportInput, line, MODEL_SCHEMAS, OUTPUT_SCHEMAS, para, parseInput, schemaStats, sniff, validate } from "./schemas.ts";
 import { buildUserContent, dataJson, documentText } from "./prompts.ts";
 
 const NOW = 1_766_000_000_000;
@@ -50,6 +50,44 @@ test("bornes : un nombre hors limites disparaît, il n'est jamais ramené dans l
   assert.equal(b.rounds, undefined);
   assert.equal(b.restSec, 90);
   assert.equal(program.sessions[0].minutes, undefined);
+});
+
+test("sortie stricte du modèle : -1 et chaîne vide = non écrit ; 0 écrit gardé pour RIR et repos", () => {
+  const item = (over: Record<string, unknown>) => ({
+    name: "", sourceText: "", sets: -1, reps: { min: -1, max: -1 }, sec: -1, m: -1, kg: -1, pct: -1, rir: -1, rpe: -1, tempo: "", restSec: -1, note: "", ...over,
+  });
+  const strict = {
+    lines: ["Squat 4x6", "Pompes 3 x max, RIR 0, sans repos"],
+    unmapped: [],
+    program: {
+      name: "Prog", goal: "force", level: "tous", schedule: { mode: "souple", days: [], perWeek: 2 }, weeks: -1, notes: "",
+      sessions: [{
+        name: "A", focus: "", minutes: -1, notes: "",
+        blocks: [{
+          type: "series", rounds: -1, minutes: -1, restSec: -1, text: "", sourceText: "",
+          items: [
+            item({ name: "Squat", sourceText: "Squat 4x6", sets: 4, reps: { min: 6, max: 6 } }),
+            item({ name: "Pompes", sourceText: "Pompes 3 x max, RIR 0, sans repos", sets: 3, rir: 0, restSec: 0, note: "max" }),
+          ],
+        }],
+      }],
+    },
+  };
+  assert.equal(validate(MODEL_SCHEMAS.import, strict), null, "conforme au schéma envoyé");
+  assert.equal(validate(OUTPUT_SCHEMAS.import, strict), null, "conforme au schéma d'origine");
+  assert.deepEqual(schemaStats(MODEL_SCHEMAS.import), { optional: 0, unions: 0 });
+  const kg = MODEL_SCHEMAS.import.properties!.program.properties!.sessions.items!.properties!.blocks.items!.properties!.items.items!.properties!.kg;
+  assert.match(kg.description ?? "", /-1 si non écrit/);
+  const input: ImportInput = { kind: "pdf", data: "", name: "p.pdf" };
+  const { program, unmapped } = normalizeImport(strict as unknown as RawImport, input, NOW, rid);
+  const s = program.sessions[0], b = s.blocks[0];
+  assert.deepEqual(b.items[0], { id: "prg-imp-x9-s1-b1-i1", name: "Squat", sets: 4, reps: [6, 6], sourceText: "Squat 4x6" });
+  assert.deepEqual(b.items[1], { id: "prg-imp-x9-s1-b1-i2", name: "Pompes", sets: 3, rir: 0, restSec: 0, note: "max", sourceText: "Pompes 3 x max, RIR 0, sans repos" });
+  assert.deepEqual(Object.keys(b).sort(), ["id", "items", "type"]);
+  assert.deepEqual(Object.keys(s).sort(), ["blocks", "id", "name"]);
+  assert.equal(program.weeks, undefined);
+  assert.equal(program.notes, undefined);
+  assert.deepEqual(unmapped, []);
 });
 
 test("blocs et séances vides retirés ; rien d'exploitable → une séance « texte » avec les lignes", () => {
@@ -114,6 +152,51 @@ test("rien de perdu : lignes absentes du résultat ajoutées à unmapped, sans d
   assert.equal(lines.length, 5);
   // « 4 x 8 » couvert à plus de 80 % par les mots déjà présents.
   assert.deepEqual(unmapped, ["Note illisible", "Hydratation : 2 L par jour"]);
+});
+
+// Cas réel (programme de 2 pages) : ces 3 lignes revenaient « non comprises » alors que l'import les avait reprises.
+const KARIM = [
+  "Programme de Karim — « Force & condition 10 semaines »",
+  "Lundi Mardi Mercredi Jeudi Vendredi Samedi Dimanche",
+  "Séance C — Conditionnement (50 min)",
+  "Rameur fractionné 8 × 250 m",
+  "Séance longue — Endurance (1 h 30)",
+  "Corde à sauter 5 min chaque matin",
+  "Programme de Karim — « Force & condition 10 semaines » : ajouter 3 séries de tirage menton par jour",
+].join("\n");
+function karim(mode: "fixe" | "souple", minutes = true) {
+  return raw({
+    name: "Force & condition 10 semaines",
+    weeks: 10,
+    notes: "Dimanche : Repos (marche 20 min)",
+    schedule: { mode, days: [1, 2, 4, 6], perWeek: 4 },
+    sessions: [
+      {
+        name: "Séance C",
+        focus: "Conditionnement",
+        ...(minutes ? { minutes: 50 } : {}),
+        blocks: [{ type: "series", items: [{ name: "Rameur fractionné", sourceText: "Rameur fractionné 8 × 250 m", sets: 8, m: 250 }] }],
+      },
+      { name: "Séance longue", focus: "Endurance", ...(minutes ? { minutes: 90 } : {}), blocks: [{ type: "texte", items: [], text: "Vélo en zone 2" }] },
+    ],
+  });
+}
+
+test("rien de perdu : titre, jours du planning et durée d'une séance déjà repris ne sont pas « non compris »", () => {
+  const { unmapped } = normalizeImport(karim("fixe"), texte(KARIM), NOW, rid);
+  // Restent : une vraie ligne non reprise, et le titre suivi d'une consigne que l'import n'a pas reprise.
+  assert.deepEqual(unmapped, [
+    "Corde à sauter 5 min chaque matin",
+    "Programme de Karim — « Force & condition 10 semaines » : ajouter 3 séries de tirage menton par jour",
+  ]);
+});
+
+test("rien de perdu : sans rythme fixe ni durée comprise, le planning et la durée restent signalés", () => {
+  const { unmapped } = normalizeImport(karim("souple", false), texte(KARIM), NOW, rid);
+  assert.ok(unmapped.includes("Lundi Mardi Mercredi Jeudi Vendredi Samedi Dimanche"));
+  assert.ok(unmapped.includes("Séance C — Conditionnement (50 min)"));
+  assert.ok(unmapped.includes("Séance longue — Endurance (1 h 30)"));
+  assert.ok(!unmapped.includes("Programme de Karim — « Force & condition 10 semaines »"));
 });
 
 test("PDF ou photo : lignes renvoyées par le modèle, nettoyées", () => {

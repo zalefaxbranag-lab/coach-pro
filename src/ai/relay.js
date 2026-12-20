@@ -10,7 +10,11 @@ import { detectDangerIn, freeTexts } from "./safety.js";
 
 /** @typedef {import("./safety.js").DangerKind} DangerKind */
 /** @typedef {'import'|'dictee'|'question'|'brouillon'|'resume_bilan'} AIFn */
-/** @typedef {'offline'|'not_configured'|'rate_limited'|'too_large'|'refused'|'upstream'|'bad_request'} AIErrorCode */
+/**
+ * `offline` : le relais n'a pas pu être joint (réseau). Message « Pas de connexion » seulement si le navigateur se dit
+ * hors ligne ; sinon le téléphone est en ligne et seul le relais manque : `UNREACHABLE_MESSAGE`.
+ * @typedef {'offline'|'not_configured'|'rate_limited'|'too_large'|'refused'|'upstream'|'bad_request'} AIErrorCode
+ */
 /** @typedef {{ code:AIErrorCode, message:string, aborted?:true }} AIError */
 /**
  * Résultat d'un appel : `{ ok:true, result }` ou `{ ok:false, error }` (un seul type objet, lisible sans narrowing strict).
@@ -31,7 +35,7 @@ export const AI_LIMITS = Object.freeze({
 });
 
 /** Délais par défaut (ms) : l'import d'un document est long, le reste court. */
-export const AI_TIMEOUTS = Object.freeze({ import: 120_000, other: 30_000 });
+export const AI_TIMEOUTS = Object.freeze({ import: 150_000, other: 30_000 });
 
 /** Message par défaut de chaque code d'erreur (le relais peut en envoyer un plus précis). */
 export const ERROR_MESSAGES = Object.freeze(/** @type {Readonly<Record<AIErrorCode, string>>} */ ({
@@ -45,6 +49,10 @@ export const ERROR_MESSAGES = Object.freeze(/** @type {Readonly<Record<AIErrorCo
 }));
 /** Délai dépassé (code `upstream`). */
 export const SLOW_MESSAGE = "L'IA met trop de temps à répondre. Réessaie dans un instant.";
+/** Délai dépassé pendant un import (document long) : même texte que le relais. */
+export const SLOW_IMPORT_MESSAGE = "L'IA met trop de temps à lire ce document. Réessaie, ou importe-le en plusieurs parties.";
+/** Relais injoignable alors que le téléphone est en ligne (code `offline`) : pas de « Pas de connexion » mensonger. */
+export const UNREACHABLE_MESSAGE = "L'assistant n'est pas joignable pour l'instant.";
 /** Annulation par l'utilisateur (code `upstream`, `aborted:true`) : rien à afficher. */
 export const ABORT_MESSAGE = "Demande annulée.";
 
@@ -105,7 +113,7 @@ function precheck(fn, input) {
   const long = (/** @type {number} */ max) => fail("too_large", `Ce texte est trop long (${fmtInt(max)} caractères au plus).`);
   if (fn === "dictee" || fn === "question") {
     const what = fn === "dictee" ? "Texte" : "Question";
-    if (typeof input.text !== "string") return fail("bad_request", `${what} manquant.`);
+    if (typeof input.text !== "string") return fail("bad_request", what === "Question" ? "Question manquante." : `${what} manquant.`);
     const t = para(input.text);
     if (!t) return fail("bad_request", `${what} vide.`);
     const max = fn === "dictee" ? AI_LIMITS.dicteeText : AI_LIMITS.questionText;
@@ -204,8 +212,8 @@ async function call(fn, input, opts) {
   }, ms);
   const onAbort = () => ctl.abort();
   if (signal) signal.addEventListener("abort", onAbort, { once: true });
-  /** Échec réseau : annulé, trop long, ou pas de connexion. */
-  const lost = () => (signal && signal.aborted ? aborted() : timedOut ? fail("upstream", SLOW_MESSAGE) : fail("offline"));
+  /** Échec réseau : annulé, trop long, pas de connexion (navigateur hors ligne) ou relais injoignable. */
+  const lost = () => (signal && signal.aborted ? aborted() : timedOut ? fail("upstream", f === "import" ? SLOW_IMPORT_MESSAGE : SLOW_MESSAGE) : fail("offline", isOffline() ? undefined : UNREACHABLE_MESSAGE));
   try {
     /** @type {Response} */
     let res;
@@ -236,7 +244,7 @@ async function call(fn, input, opts) {
       const slow = res.status === 504 || res.status === 408;
       const code = slow || res.status === 503 ? "upstream" : codeForStatus(res.status);
       if (code === "not_configured") offUntil = Date.now() + OFF_MS;
-      return fail(code, slow ? SLOW_MESSAGE : undefined);
+      return fail(code, slow ? (f === "import" ? SLOW_IMPORT_MESSAGE : SLOW_MESSAGE) : undefined);
     }
     if (data.ok === false) {
       const e = isObj(data.error) ? data.error : {};

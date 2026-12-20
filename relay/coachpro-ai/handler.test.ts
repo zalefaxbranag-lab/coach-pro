@@ -5,6 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  errorDetail,
   type AIClient,
   type AIMessage,
   type AIRequest,
@@ -22,7 +23,7 @@ import {
   originAllowed,
   parseModelJson,
 } from "./handler.ts";
-import { FNS, type JsonSchema, OUTPUT_SCHEMAS, schemaStats, validate } from "./schemas.ts";
+import { FNS, type JsonSchema, MODEL_SCHEMAS, OUTPUT_SCHEMAS, schemaStats, validate } from "./schemas.ts";
 import { SYSTEM_PROMPTS } from "./prompts.ts";
 
 const SITE = "https://zalefaxbranag-lab.github.io";
@@ -289,7 +290,7 @@ test("demandes mal formées : bad_request avec un message en français, sans app
     [req("dictee", null), /Données manquantes/],
     [req("dictee", { ctx: {} }), /Texte manquant/],
     [req("dictee", { text: "   " }), /Texte vide/],
-    [req("question", { text: 3 }), /Question manquant/],
+    [req("question", { text: 3 }), /Question manquante\./],
     [req("brouillon", { intent: "insulter", ctx: {} }), /Intention inconnue/],
     [req("resume_bilan", { firstName: "Léa" }), /Chiffres du bilan manquants/],
     [req("import", { kind: "docx", data: "x" }), /Type de document inconnu/],
@@ -474,7 +475,8 @@ test("import texte : flux, effort high, programme v4 normalisé, lignes non plac
   const { result } = await read(res);
   const [c] = s.calls;
   assert.equal(c.stream, true);
-  assert.equal(c.body.output_config.effort, "high");
+  assert.equal(c.body.output_config.effort, "medium");
+  assert.equal(c.body.output_config.format.schema, MODEL_SCHEMAS.import, "variante stricte envoyée au modèle");
   assert.equal(c.body.max_tokens, FN_CONFIG.import.maxTokens);
   assert.equal(c.opts?.timeout, FN_CONFIG.import.timeoutMs);
   const t = c.body.messages[0].content[0];
@@ -575,7 +577,7 @@ test("Haiku 5.5 : ni bêta ni repli côté serveur", async () => {
 
 test("table MODELS : Opus 5.5 partout, efforts choisis", () => {
   assert.deepEqual(MODELS, {
-    import: { model: "claude-opus-5-5", effort: "high" },
+    import: { model: "claude-opus-5-5", effort: "medium" },
     question: { model: "claude-opus-5-5", effort: "medium" },
     dictee: { model: "claude-opus-5-5", effort: "low" },
     brouillon: { model: "claude-opus-5-5", effort: "low" },
@@ -629,6 +631,13 @@ test("délai dépassé : la requête au modèle est annulée, upstream « trop d
   assert.equal(res.status, 502);
   assert.match((await read(res)).error.message, /trop de temps/);
   assert.equal(signal?.aborted, true);
+});
+
+test("délai dépassé pendant un import : message propre au document long", async () => {
+  const s = setup((_b, opts) => new Promise<AIMessage>((_, rej) => opts?.signal?.addEventListener("abort", () => rej(new Error("aborted")))), { timeouts: { import: 20 } });
+  const res = await s.handle(req("import", { kind: "texte", data: "Squat 4x8" }));
+  assert.equal(res.status, 502);
+  assert.equal((await read(res)).error.message, "L'IA met trop de temps à lire ce document. Réessaie, ou importe-le en plusieurs parties.");
 });
 
 test("client parti : la requête au modèle est annulée", async () => {
@@ -734,10 +743,15 @@ test("schémas de sortie compatibles avec les sorties structurées", () => {
   };
   for (const fn of FNS) {
     walk(OUTPUT_SCHEMAS[fn], fn);
-    const st = schemaStats(OUTPUT_SCHEMAS[fn]);
+    walk(MODEL_SCHEMAS[fn], `modèle ${fn}`);
+    const st = schemaStats(MODEL_SCHEMAS[fn]);
     assert.ok(st.optional <= 24, `${fn} : ${st.optional} champs facultatifs`);
     assert.ok(st.unions <= 16, `${fn} : ${st.unions} unions`);
+    if (fn !== "import") assert.equal(MODEL_SCHEMAS[fn], OUTPUT_SCHEMAS[fn], `${fn} : schéma envoyé tel quel`);
   }
+  // L'import imbrique séances → blocs → exercices : sa variante envoyée au modèle n'a aucun champ facultatif
+  // (l'API répondait « 400 Schema is too complex » avec 21 champs facultatifs).
+  assert.deepEqual(schemaStats(MODEL_SCHEMAS.import), { optional: 0, unions: 0 });
   assert.equal(validate(OUTPUT_SCHEMAS.dictee, DICTEE_OUT), null);
   assert.equal(validate(OUTPUT_SCHEMAS.question, QUESTION_OUT), null);
   assert.equal(validate(OUTPUT_SCHEMAS.import, IMPORT_OUT), null);
@@ -751,4 +765,18 @@ test("outils de texte : limitWords, limitEmojis", () => {
   assert.equal(limitEmojis("Bravo 💪🔥 et 👍🏽 !", 1), "Bravo 💪 et !");
   assert.equal(limitEmojis("👨‍👩‍👧 famille 😀 🇫🇷", 1), "👨‍👩‍👧 famille");
   assert.equal(limitEmojis("Séance 1 : 12 × 10 kg ©", 0), "Séance 1 : 12 × 10 kg ©");
+});
+
+test("journal : errorDetail résume l'erreur de l'API sans contenu de la demande", () => {
+  const e = Object.assign(new Error("400 {\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"output_config.format.schema: trop complexe\"}}"), {
+    status: 400,
+    error: { type: "error", error: { type: "invalid_request_error", message: "output_config.format.schema: trop complexe" } },
+  });
+  const d = errorDetail(e) ?? "";
+  assert.ok(d.startsWith("400 invalid_request_error "), d);
+  assert.ok(d.includes("trop complexe"), d);
+  assert.equal(errorDetail(new Error("x " + "QUJD".repeat(40))), "Error x …");
+  assert.ok((errorDetail(new Error("y".repeat(900))) ?? "").length <= 310);
+  assert.equal(errorDetail(null), undefined);
+  assert.equal(errorDetail("chaîne"), undefined);
 });
