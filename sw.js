@@ -3,7 +3,7 @@
    même origine (zalefaxbranag-lab.github.io) a les siens : on n'y touche jamais. Si un autre service worker vide nos
    caches, on se replie sur le réseau et on remet en cache au passage. */
 // <precache> (écrit par tools/sw-manifest.mjs : ne pas modifier à la main)
-const BUILD = "895e5d050b5e";
+const BUILD = "6919ff8e97d8";
 const FILES = [
   "./",
   "fonts/inter-tight.woff2",
@@ -22,15 +22,19 @@ const FILES = [
   "src/boot.js",
   "src/config.js",
   "src/demo/live.js",
+  "src/demo/meals.js",
   "src/demo/personas.js",
+  "src/demo/programs.js",
   "src/demo/simulate.js",
   "src/domain/exercises.js",
   "src/domain/health.js",
+  "src/domain/howto.js",
   "src/domain/nutrition.js",
   "src/domain/program.js",
   "src/domain/templates.js",
   "src/domain/zones.js",
   "src/engine/agenda.js",
+  "src/engine/alerts.js",
   "src/engine/autopilot.js",
   "src/engine/checkin.js",
   "src/engine/commands.js",
@@ -62,6 +66,7 @@ const FILES = [
   "src/lib/types.js",
   "src/lib/update.js",
   "src/theme-early.js",
+  "src/ui/app-overlays.js",
   "src/ui/charts.js",
   "src/ui/components.js",
   "src/ui/icon-data.js",
@@ -182,6 +187,8 @@ const FILES = [
 const CACHE = `elan1-${BUILD}`;
 const KNOWN = new Set(FILES.map(f => new URL(f, self.registration.scope).href));
 const INDEX = new URL("index.html", self.registration.scope).href;
+/** Les seules adresses servies comme l'app (avec ou sans « ?… »). */
+const APP_PAGES = new Set([self.registration.scope, INDEX]);
 
 self.addEventListener("install", event => {
   event.waitUntil(precache());
@@ -218,18 +225,24 @@ self.addEventListener("fetch", event => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin || !url.href.startsWith(self.registration.scope)) return; // IA, etc. : réseau
-  if (req.mode === "navigate") { event.respondWith(page(req)); return; }
+  if (req.mode === "navigate") {
+    // Seules la racine du scope et index.html sont l'app. Toute autre page publiée sous le scope (docs, icône ouverte
+    // seule) va au réseau, sans cache : elle ne remplace jamais l'app, et l'app ne la masque jamais.
+    if (APP_PAGES.has(url.origin + url.pathname)) event.respondWith(page());
+    return;
+  }
   event.respondWith(asset(req, url));
 });
 
-/** Pages : l'app (index.html) depuis le cache, sinon le réseau. */
-async function page(req) {
+/** L'app : index.html depuis le cache ; sinon le réseau, et on ne range qu'un vrai index.html (HTML, sans redirection). */
+async function page() {
   const cache = await caches.open(CACHE);
   const hit = await cache.match(INDEX);
   if (hit) return hit;
   try {
-    const res = await fetch(req);
-    if (res.ok) cache.put(INDEX, res.clone()).catch(() => {});
+    const res = await fetch(INDEX, { cache: "reload" });
+    const html = (res.headers.get("Content-Type") || "").includes("text/html");
+    if (res.ok && !res.redirected && html) cache.put(INDEX, res.clone()).catch(() => {});
     return res;
   } catch {
     return new Response("<!doctype html><meta charset=utf-8><title>Élan</title><p style='font-family:system-ui;padding:24px'>Hors ligne. Ouvre l'app une fois avec Internet pour l'installer sur cet appareil.</p>",

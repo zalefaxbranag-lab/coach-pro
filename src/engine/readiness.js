@@ -73,7 +73,7 @@ export function readinessMode(readiness, rules, opts = {}) {
   const sleep = readiness && readiness.sleep, energy = readiness && readiness.energy;
   const solicited = !!pain && (!Array.isArray(opts.zones) || opts.zones.includes(pain.zone));
   if (sleep === 1 && energy === 1) {
-    return { mode: "legere", why: "Nuit difficile et peu d'énergie : séance légère aujourd'hui (marche, mobilité). Tu peux passer outre.", pain, painActive: !!pain && pain.score > 0 };
+    return { mode: "legere", why: "Nuit difficile et peu d'énergie : séance légère aujourd'hui (marche, mobilité). Tu peux faire la séance normale quand même.", pain, painActive: !!pain && pain.score > 0 };
   }
   if (pain && pain.score >= R.painThreshold && solicited) {
     return { mode: "prudente", why: `Douleur ${zoneAu(pain.zone)} (${pain.score}/10) : séance prudente. Une série de moins, et les exercices qui sollicitent ${zoneLe(pain.zone)} sont remplacés.`, pain, painActive: true };
@@ -87,7 +87,7 @@ export function readinessMode(readiness, rules, opts = {}) {
       pain, painActive: true,
     };
   }
-  if (!readiness) return { mode: "normale", why: "Séance normale. Fais ton bilan de forme pour l'adapter à ta journée.", pain: null };
+  if (!readiness) return { mode: "normale", why: "Séance normale. Remplis ta forme du jour (20 s) pour l'adapter à ta journée.", pain: null };
   if (sleep === 1 || energy === 1) return { mode: "normale", why: "Forme moyenne : séance normale, garde un peu de marge sur les dernières séries.", pain: null };
   return { mode: "normale", why: "Bonne forme : séance normale.", pain: null };
 }

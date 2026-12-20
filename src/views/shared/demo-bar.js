@@ -1,10 +1,12 @@
 // @ts-check
 /* Bandeau « Démo — données fictives », toujours visible en démo, et son menu : changer d'espace ou d'élève,
-   scénario en direct, nom de la démo, repartir de zéro. */
+   scénario en direct, nom de la démo, repartir de zéro. Pendant le direct, l'espace coach montre à côté la pastille
+   du direct (LivePill : où en est Julie, pause, étape suivante), sans changer la hauteur du bandeau. */
 import { html, useState } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { store, useWorld } from "../../lib/store.js";
 import { FLAGS } from "../../config.js";
+import * as LIVE from "../../demo/live.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { List, Row, Avatar, Badge, SectionHead, Notice } from "../../ui/components.js";
@@ -12,21 +14,36 @@ import { useConfirm, useToast } from "../../ui/screen.js";
 import { haptic } from "../../lib/haptics.js";
 import { makeDemo } from "./spaces.js";
 import { PersonalizeSheet } from "./personalize.js";
-import { LiveControls } from "./live-controls.js";
+import { LiveControls, LivePill, liveStudent } from "./live-controls.js";
 import { useWindowWidth } from "./window.js";
 
+/** @typedef {import("../../lib/types.js").World} World */
+
 const LEVEL = { essentiel: "Essentiel", complet: "Complet", expert: "Expert" };
+
+/**
+ * Ce que montre le bandeau (pur) : direct en cours ou non, et la pastille du direct, seulement dans l'espace coach
+ * (dans l'app élève, c'est la séance de Julie elle-même qui avance).
+ * @param {World} w @param {'coach'|'eleve'} where @param {number} now
+ * @returns {{ live: boolean, pill: boolean }}
+ */
+export function demoTopOf(w, where, now) {
+  const live = LIVE.liveState(w, now).running;
+  return { live, pill: live && where === "coach" && !!liveStudent(w) };
+}
 
 /** @param {{ where: 'coach'|'eleve' }} props */
 export function DemoTop({ where }) {
   const w = useWorld();
   const [open, setOpen] = useState(false);
-  const live = !!w.live?.running;
-  return html`<div class="demo-top">
+  const { live, pill } = demoTopOf(w, where, Date.now());
+  // « · en direct » s'efface sur téléphone quand la pastille est là : elle le dit déjà (coach-c.css).
+  return html`<div class=${pill ? "demo-top with-live" : "demo-top"}>
     <button type="button" class="demo-ribbon" aria-haspopup="dialog" onClick=${() => { haptic("tap"); setOpen(true); }}>
-      <i class=${live ? "live" : ""} aria-hidden="true"></i>${live ? "Démo · en direct" : "Démo · données fictives"}
+      <i class=${live ? "live" : ""} aria-hidden="true"></i>${live ? html`<span>Démo<span class="dr-more"> · en direct</span></span>` : "Démo · données fictives"}
       <${Icon} name="chevron-down" class="ico" />
     </button>
+    ${pill && html`<${LivePill} />`}
   </div>
   <${DemoMenu} open=${open} onClose=${() => setOpen(false)} where=${where} />`;
 }
@@ -68,7 +85,7 @@ export function DemoMenu({ open, onClose, where }) {
           <${Row} icon="dumbbell" tone="info" title="Je m'entraîne seul" sub="Quitter la démo : tes vraies données" chevron onClick=${() => go("/solo")} />
         <//>
       </div>
-      ${FLAGS.live && html`<div><${SectionHead} title="Scénario en direct" /><${LiveControls} /></div>`}
+      ${FLAGS.live && html`<div><${SectionHead} title="Scénario en direct" /><${LiveControls} onLaunched=${onClose} /></div>`}
       <div>
         <${SectionHead} title="Démo" />
         <${List}>

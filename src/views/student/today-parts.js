@@ -5,7 +5,7 @@ import { html, useState } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
-import { kg as fmtKg, num, plural } from "../../lib/format.js";
+import { cap, kg as fmtKg, num, plural } from "../../lib/format.js";
 import { fmtAgo, fmtTime } from "../../lib/dates.js";
 import * as E from "../../engine/index.js";
 import { Button, Card, IconButton, Input, Notice, ProgressBar } from "../../ui/components.js";
@@ -20,6 +20,9 @@ import { modeBadge } from "./session.js";
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
 
 const cx = (/** @type {any[]} */ ...a) => a.filter(Boolean).join(" ");
+
+/** Le même libellé partout pour la dictée (en-tête et carte d'Aujourd'hui, carte Repas). */
+export const DICTATE = "Dis-moi ce que tu as fait";
 
 /* ================= Mots de la forme ================= */
 
@@ -111,7 +114,8 @@ export function ReadinessQuick({ base, me, plan }) {
 export function Receipts({ me, w, now }) {
   const toast = useToast();
   const [all, setAll] = useState(false);
-  // « Journée recalculée » : la carte Repas montre déjà le reste du jour, et l'annuler ne changerait rien.
+  // « Journée recalculée » reste cachée : c'est un verdict du jour (« il te reste… », « objectif dépassé ») que
+  // l'élève ne doit voir qu'en mode « macros », sur la carte Repas (K6) ; l'annuler ne changerait rien.
   const list = E.receiptsFor(w, me.id, now).filter(r => r.decision.kind !== "journee_recalculee");
   if (!list.length) return null;
   const shown = all ? list : list.slice(0, 3);
@@ -191,6 +195,76 @@ export function WeighCard({ me, w, today }) {
 
 /* ================= Repas ================= */
 
+/**
+ * @typedef {{ label: string, value: string }} MealLine
+ * @typedef {{ label: string, value: string, ratio: number, aria: string }} MealBar
+ * @typedef {{ perMeal: 'rien'|'kcal'|'macros', lines: MealLine[], bars: MealBar[], note: string, why: string }} MealsSummary
+ */
+
+/**
+ * Ce que la carte Repas montre, selon le mode nutrition choisi par le coach (K6). Jamais de cible inventée ni de
+ * verdict du jour :
+ * - « habitudes » : aucun chiffre ;
+ * - « calories » : total du jour, et moyenne des 7 derniers jours face à la cible (jamais « Reste … ») ;
+ * - « macros » : énergie et protéines du jour face à la cible, et le reste du jour.
+ * Sans cible (ni fixée par le coach, ni calculable), seulement les totaux et la raison (`why`).
+ * @param {import("../../engine/nutrition.js").DayNutrition} n @param {number} count repas notés aujourd'hui
+ * @returns {MealsSummary}
+ */
+export function mealsSummary(n, count) {
+  const t = n.target;
+  /** @type {MealLine[]} */
+  const lines = [];
+  /** @type {MealBar[]} */
+  const bars = [];
+  if (n.mode !== "calories" && n.mode !== "macros") return { perMeal: "rien", lines, bars, note: "", why: n.why };
+  if (n.mode === "calories") {
+    let note = "";
+    if (count > 0) lines.push({ label: "Aujourd'hui", value: `${num(n.eaten.kcal, 0)} kcal` });
+    const wk = n.week;
+    if (wk && wk.days > 0 && typeof wk.kcalAvg === "number") {
+      if (t) bars.push({ label: "Moyenne de la semaine", value: `${num(wk.kcalAvg, 0)} / ${num(t.kcal, 0)} kcal`, ratio: wk.kcalAvg / t.kcal, aria: "Moyenne de la semaine face à ta cible" });
+      else lines.push({ label: "Moyenne de la semaine", value: `${num(wk.kcalAvg, 0)} kcal` });
+      if (wk.days < 7) note = `Sur les 7 derniers jours : ${plural(wk.days, "jour noté", "jours notés")}.`;
+    } else note = "La moyenne de la semaine se calcule avec les jours où tu notes tes repas.";
+    return { perMeal: "kcal", lines, bars, note, why: n.why };
+  }
+  if (!t) {
+    if (count > 0) lines.push({ label: "Aujourd'hui", value: `${num(n.eaten.kcal, 0)} kcal · ${num(n.eaten.protein, 0)} g de protéines` });
+    return { perMeal: "macros", lines, bars, note: "", why: n.why };
+  }
+  bars.push({ label: "Énergie", value: `${num(n.eaten.kcal, 0)} / ${num(t.kcal, 0)} kcal`, ratio: n.eaten.kcal / t.kcal, aria: "Calories mangées" });
+  if (t.protein) bars.push({ label: "Protéines", value: `${num(n.eaten.protein, 0)} / ${num(t.protein, 0)} g`, ratio: n.eaten.protein / t.protein, aria: "Protéines mangées" });
+  return { perMeal: "macros", lines, bars, note: macrosNote(n), why: n.why };
+}
+
+/**
+ * Mode « macros » : ce qui reste aujourd'hui, sans « 0 g de protéines » quand une cible est déjà atteinte.
+ * @param {import("../../engine/nutrition.js").DayNutrition} n
+ */
+export function macrosNote(n) {
+  const t = n.target;
+  if (!t) return "";
+  if (n.over > 0) return `${num(n.over, 0)} kcal au-dessus de ta cible du jour.`;
+  const kcal = n.left.kcal > 0 ? `${num(n.left.kcal, 0)} kcal` : "";
+  const prot = t.protein && n.left.protein > 0 ? `${num(n.left.protein, 0)} g de protéines` : "";
+  if (kcal && prot) return `Reste ${kcal} et ${prot} aujourd'hui.`;
+  if (kcal) return t.protein ? `Reste ${kcal} aujourd'hui. Protéines : cible atteinte.` : `Reste ${kcal} aujourd'hui.`;
+  if (prot) return `Énergie : cible atteinte. Reste ${prot} aujourd'hui.`;
+  return "Cibles du jour atteintes.";
+}
+
+/** Sous-ligne d'un repas : chiffres seulement si le mode en montre. @param {import("../../lib/types.js").Meal} m @param {MealsSummary['perMeal']} per @param {string} [tz] */
+export function mealSubline(m, per, tz) {
+  const time = typeof m.at === "number" ? fmtTime(m.at, tz) : "";
+  if (per === "rien") return time;
+  const kcal = typeof m.kcal === "number" ? `${num(m.kcal, 0)} kcal` : "";
+  const prot = per === "macros" && typeof m.protein === "number" ? `${num(m.protein, 0)} g de protéines` : "";
+  const nums = [kcal, prot].filter(Boolean);
+  const tail = nums.length ? [...nums, m.by === "ia" ? "estimé" : ""] : ["sans estimation"];
+  return cap([time, ...tail].filter(Boolean).join(" · "));
+}
+
 /** @param {{ base: string, me: Client, w: World, plan: TodayPlan }} p */
 export function MealsCard({ base, me, w, plan }) {
   const nav = useNav();
@@ -199,6 +273,8 @@ export function MealsCard({ base, me, w, plan }) {
   const n = plan.nutrition;
   const day = E.daysOf(w, me.id)[plan.date];
   const meals = day && Array.isArray(day.meals) ? day.meals : [];
+  const sum = n ? mealsSummary(n, meals.length) : null;
+  const tz = E.tzOf(me);
   const add = () => {
     const t = text.trim();
     if (!t) return;
@@ -220,22 +296,19 @@ export function MealsCard({ base, me, w, plan }) {
     <div class="section-head"><h2 class="h3" id="sa-meals-h">Repas</h2><span class="small muted">${plural(meals.length, "repas", "repas")}</span></div>
     <${Card}>
       <div class="stack" style="--gap:12px">
-        ${n && html`<div class="stack" style="--gap:10px">
-          <div class="sa-macro">
-            <div class="between"><span class="small strong">Énergie</span><span class="small tnum">${num(n.eaten.kcal, 0)} / ${num(n.kcal, 0)} kcal</span></div>
-            <${ProgressBar} value=${n.kcal ? n.eaten.kcal / n.kcal : 0} tone=${n.over > 0 ? "warn" : "accent"} label="Calories mangées" />
-          </div>
-          <div class="sa-macro">
-            <div class="between"><span class="small strong">Protéines</span><span class="small tnum">${num(n.eaten.protein, 0)} / ${num(n.protein, 0)} g</span></div>
-            <${ProgressBar} value=${n.protein ? n.eaten.protein / n.protein : 0} tone="ok" label="Protéines mangées" />
-          </div>
-          <div class="small sub">${n.over > 0 ? `${num(n.over, 0)} kcal au-dessus de ta cible : rien de grave, demain est un autre jour.` : `Reste ${num(n.left.kcal, 0)} kcal et ${num(n.left.protein, 0)} g de protéines.`}</div>
-          <div class="xs muted">${n.why}</div>
+        ${sum && (sum.lines.length > 0 || sum.bars.length > 0 || sum.note || sum.why) && html`<div class="stack" style="--gap:10px">
+          ${sum.lines.map(l => html`<div class="between" key=${l.label}><span class="small strong">${l.label}</span><span class="small tnum">${l.value}</span></div>`)}
+          ${sum.bars.map((b, i) => html`<div class="sa-macro" key=${b.label}>
+            <div class="between"><span class="small strong">${b.label}</span><span class="small tnum">${b.value}</span></div>
+            <${ProgressBar} value=${b.ratio} tone=${i === 0 ? "accent" : "ok"} label=${b.aria} />
+          </div>`)}
+          ${sum.note && html`<div class="small sub">${sum.note}</div>`}
+          ${sum.why && html`<div class="xs muted">${sum.why}</div>`}
         </div>`}
         ${meals.length > 0 && html`<div class="list plain sa-meals">
           ${meals.map(m => html`<div class="row" key=${m.id}>
             <span class="grow stack" style="--gap:2px"><span class="title clamp2 wrap-any">${m.label}</span>
-              <span class="subline tnum">${[typeof m.kcal === "number" ? `${num(m.kcal, 0)} kcal` : "", typeof m.protein === "number" ? `${num(m.protein, 0)} g de protéines` : "", m.by === "ia" ? "estimé" : ""].filter(Boolean).join(" · ") || "Sans estimation"}</span></span>
+              <span class="subline tnum">${mealSubline(m, sum ? sum.perMeal : "rien", tz)}</span></span>
             <${IconButton} icon="trash-2" label=${`Retirer ${m.label}`} onClick=${() => remove(m.id, m.label)} />
           </div>`)}
         </div>`}
@@ -243,7 +316,7 @@ export function MealsCard({ base, me, w, plan }) {
           <${Input} value=${text} onInput=${setText} placeholder="Ex. : poulet, riz, haricots verts" label="Noter un repas" onEnter=${add} enterKeyHint="send" maxLength=${300} />
           <${Button} icon="plus" onClick=${add} disabled=${!text.trim()}>Noter<//>
         </div>
-        <${Button} kind="soft" icon="mic" block onClick=${() => nav.go(`${base}/dicter`)}>Dicter ma journée<//>
+        <${Button} kind="soft" icon="mic" block onClick=${() => nav.go(`${base}/dicter`)}>${DICTATE}<//>
       </div>
     <//>
   </section>`;

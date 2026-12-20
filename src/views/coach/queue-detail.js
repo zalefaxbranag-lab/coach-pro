@@ -7,7 +7,7 @@ import { haptic } from "../../lib/haptics.js";
 import { fmtDM, fmtClock } from "../../lib/dates.js";
 import { signed, eur } from "../../lib/format.js";
 import { store } from "../../lib/store.js";
-import { clientOf, agendaFor, draftFor, todayFor } from "../../engine/index.js";
+import { clientOf, agendaFor, draftFor, todayFor, doneOf, programProgress, todayOf } from "../../engine/index.js";
 import { Avatar, Button, Status } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
@@ -16,8 +16,8 @@ import { MiniTrends } from "./client-trends.js";
 import { ThreadList } from "./client-thread.js";
 import { useReply, sendForCard, CardContext } from "./queue-reply.js";
 import { stateOf, fullName, firstNameOf } from "./queue-data.js";
-import { metaOf, visibleActions, isWriting, intentOf, actionToast, LEVEL_LABEL, withoutLabel, asSeenBy } from "./queue-logic.js";
-import { decisionOfCard, openPath } from "./queue-card.js";
+import { metaOf, visibleActions, isWriting, intentOf, actionToast, LEVEL_LABEL, withoutLabel, asSeenBy, detailWithout, progressText, withProgress, sameText, keepUnits, deNom } from "./queue-logic.js";
+import { decisionsOfCard, openPath } from "./queue-card.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Card} Card */
@@ -35,6 +35,11 @@ export function QueuePreview({ w, card, now, base }) {
   if (!c) return null;
   const st = stateOf(w, c.id, now);
   const live = st.label === "En séance";
+  // Avancement du programme (« Semaine 1 sur 6 ») à la place du compteur du moteur, comme dans la fiche.
+  const detail = keepUnits(withProgress(detailWithout(st.detail, st.sentence), progressText(programProgress(w, c.id, now), todayOf(c, now))));
+  // L'état répète la carte choisie (même phrase à droite) : on ne garde que le statut et le détail.
+  const sentence = withoutLabel(st.sentence, st.label);
+  const same = sameText(sentence, card.title);
   const planIcon = !plan ? "dumbbell" : plan.kind === "faite" ? "circle-check" : plan.kind === "repos" ? "moon" : "dumbbell";
   const planTone = !plan ? "" : plan.kind === "repos" ? "neutral" : plan.kind === "faite" ? "ok" : "";
   return html`<div class="ca-prev stack" style="--gap:16px">
@@ -47,15 +52,18 @@ export function QueuePreview({ w, card, now, base }) {
       <${Button} kind="secondary" iconRight="chevron-right" onClick=${() => { haptic("tap"); nav.go(`${base}/eleve/${encodeURIComponent(c.id)}`); }}>Ouvrir la fiche<//>
     </div>
     <div class=${`card pad ca-state t-${st.tone}`}>
-      <div class="between" style="align-items:flex-start"><p class="ca-state-s wrap-any">${withoutLabel(st.sentence, st.label)}</p><${Status} tone=${st.tone} icon=${st.icon} label=${st.label} /></div>
-      ${st.detail && html`<p class="small sub wrap-any">${st.detail}</p>`}
+      <div class="between" style="align-items:flex-start">
+        ${same ? html`<p class="small sub wrap-any ca-state-d">${detail || "Voir le détail à droite."}</p>` : html`<p class="ca-state-s wrap-any">${sentence}</p>`}
+        <${Status} tone=${st.tone} icon=${st.icon} label=${st.label} />
+      </div>
+      ${!same && detail && html`<p class="small sub wrap-any">${detail}</p>`}
     </div>
     ${live ? html`<div class="card pad"><${LiveSession} w=${w} client=${c} now=${now} limit=${5} /></div>`
       : plan && html`<div class="ca-plan">
           <span class=${`tile ${planTone}`} aria-hidden="true"><${Icon} name=${planIcon} /></span>
           <div class="grow stack" style="--gap:2px">
             <span class="strong clamp2">${plan.kind === "faite" ? `Séance faite aujourd'hui : ${plan.name || "séance"}` : plan.kind === "seance" ? `Prévu aujourd'hui : ${plan.name || "séance"}` : plan.sick ? "Malade : repos aujourd'hui" : "Repos aujourd'hui"}</span>
-            ${plan.kind === "seance" && html`<span class="small sub">${plan.setsDone ? `${plan.setsDone} séries sur ${plan.setsPlanned}` : `${plan.setsPlanned} séries prévues`}</span>`}
+            ${plan.kind === "seance" && html`<span class="small sub">${plan.setsDone ? doneOf(plan.setsDone, plan.setsPlanned, "série") : `${plan.setsPlanned} ${plan.setsPlanned > 1 ? "séries prévues" : "série prévue"}`}</span>`}
           </div>
         </div>`}
     ${ag && html`<div class="stack" style="--gap:8px"><span class="ca-h4">Cette semaine</span><${WeekStrip} ag=${ag} /></div>`}
@@ -93,7 +101,7 @@ function BilanDetail({ w, card }) {
       const c = clientOf(w, chk.clientId);
       const m = chk.metrics || /** @type {any} */ ({});
       const k = (c && c.consent) || /** @type {any} */ ({});
-      const bits = [m.planned ? `${m.done} sur ${m.planned} séances` : `${m.done || 0} séance${(m.done || 0) > 1 ? "s" : ""}`];
+      const bits = [m.planned ? doneOf(m.done || 0, m.planned) : `${m.done || 0} séance${(m.done || 0) > 1 ? "s" : ""}`];
       if (k.corps !== false && Number.isFinite(m.weightAvg) && Number.isFinite(m.weightPrevAvg)) bits.push(`poids ${signed(Math.round((m.weightAvg - m.weightPrevAvg) * 10) / 10)} kg`);
       if (Array.isArray(m.prs) && m.prs.length) bits.push(`${m.prs.length} record${m.prs.length > 1 ? "s" : ""}`);
       return html`<li key=${chk.id} class="row">
@@ -116,11 +124,13 @@ export function QueueContext({ w, card, now, base, onAction }) {
   const others = acts.filter(a => a !== writer);
   const c = clientOf(w, card.clientId);
   const first = (c && c.firstName) || "ton élève";
+  // Une décision : son « pourquoi » est dans le détail juste en dessous, une seule fois.
+  const hasDetail = card.type === "decision" && decisionsOfCard(w, card).length > 0;
   return html`<div class="ca-ctxcol stack" style="--gap:14px">
     <div class="stack" style="--gap:6px">
       <div class="hstack" style="--gap:8px"><${Status} tone=${meta.tone} icon=${meta.icon} label=${meta.label} /></div>
       <h2 class="h3 wrap-any ca-ctx-title">${card.title}</h2>
-      ${card.type !== "question" && html`<p class="small sub wrap-any" style="margin:0">${card.why}</p>`}
+      ${card.type !== "question" && !hasDetail && html`<p class="small sub wrap-any" style="margin:0">${card.why}</p>`}
     </div>
     ${card.type === "decision" && html`<${DecisionDetail} w=${w} card=${card} />`}
     ${card.type === "bilan" && html`<${BilanDetail} w=${w} card=${card} />`}
@@ -136,7 +146,7 @@ export function QueueContext({ w, card, now, base, onAction }) {
     </div>`}
     ${card.type === "activite" && card.ref && card.ref.kind === "paiement" && html`<p class="xs muted">${eur(card.ref.amount)} · échéance du ${fmtDM(card.ref.date)}</p>`}
     ${card.type !== "bilan" && html`<button type="button" class="ca-link" onClick=${() => onAction(card, { id: "ouvrir", label: "Ouvrir" })}>
-      ${openPath(card, base).includes("/bilans") ? "Ouvrir le bilan" : `Tout voir dans la fiche de ${first}`}</button>`}
+      ${openPath(card, base).includes("/bilans") ? "Ouvrir le bilan" : `Tout voir dans la fiche ${deNom(first)}`}</button>`}
   </div>`;
 }
 
@@ -173,5 +183,5 @@ export function NothingSelected({ empty = false, bilans = 0 }) {
   if (!empty) return html`<div class="ca-nosel"><${Icon} name="inbox" /><span class="small sub">Choisis un sujet à gauche pour voir l'élève et répondre sans quitter la file.</span></div>`;
   return html`<div class="ca-nosel"><${Icon} name="circle-check" />
     <span class="strong">${bilans ? "Plus aucun sujet en attente." : "Rien à ouvrir pour l'instant."}</span>
-    <span class="small sub">${bilans ? `Il reste ${bilans > 1 ? `${bilans} bilans` : "un bilan"} à valider : « Commencer », à gauche.` : "Les nouveaux sujets arriveront ici, au fil de la journée."}</span></div>`;
+    <span class="small sub">${bilans ? `Il reste ${bilans > 1 ? `${bilans} bilans` : "un bilan"} à valider : ouvre le bandeau des bilans, à gauche.` : "Les nouveaux sujets arriveront ici, au fil de la journée."}</span></div>`;
 }

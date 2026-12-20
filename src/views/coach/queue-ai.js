@@ -2,18 +2,23 @@
 /* Ton copilote, côté coach : brouillons (repondre, relancer, feliciter, bilan) et résumé de bilan, par le relais IA,
    avec repli local étiqueté (« modèle », « résumé automatique »). On n'envoie que le strict nécessaire
    (src/ai/README.md §2) : prénoms, faits que l'élève partage, derniers messages. Jamais : nom de famille, âge,
-   questionnaire santé, cycle, photos, notes privées, forfait ou paiements, identifiants. */
+   questionnaire santé, cycle, photos, notes privées, forfait ou paiements, identifiants.
+   Bilans : le copilote part tout seul, et le bilan suivant se prépare pendant qu'on lit celui-ci (réponses gardées
+   en mémoire le temps de la session, jamais sur le disque). */
 import { useState, useRef, useEffect } from "../../lib/html.js";
 import { detectDangerIn, freeTexts, COACH_DANGER_NOTE } from "../../ai/safety.js";
-import { clientOf, daysOf, programFor, todayOf, metrics, agendaFor, dayWord } from "../../engine/index.js";
+import { FLAGS } from "../../config.js";
+import { clientOf, daysOf, programFor, todayOf, metrics, agendaFor, dayWord, checkinDecisions, doneOf } from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
 import { zoneLabel } from "../../domain/zones.js";
-import { mondayOf } from "../../lib/dates.js";
+import { mondayOf, addDays, fmtDM } from "../../lib/dates.js";
 import { kg as fmtKg, num, signed } from "../../lib/format.js";
-import { trimFacts, cut } from "./queue-logic.js";
+import { trimFacts, cut, answerWord, shareableMetrics, prTxt, decisionFact, lightWeeks, lightOf, summaryMetrics, checkinNotes } from "./queue-logic.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Card} Card */
+/** @typedef {import("../../lib/types.js").Client} Client */
+/** @typedef {import("../../lib/types.js").Checkin} Checkin */
 /** @typedef {{ coachFirstName: string, clientFirstName: string, facts: string[], lastMessages: {from:'coach'|'eleve', text:string}[] }} BrouillonCtx */
 
 export { COACH_DANGER_NOTE };
@@ -23,8 +28,65 @@ export { COACH_DANGER_NOTE };
 let relayP = null;
 /** @type {Promise<any>|null} */
 let fallbackP = null;
-const loadRelay = () => relayP || (relayP = import("../../ai/relay.js").catch(() => null));
+/** Module du relais une fois chargé (pour savoir sans attendre si l'IA est coupée). @type {any} */
+let relayMod = null;
+const loadRelay = () => relayP || (relayP = import("../../ai/relay.js").then(R => (relayMod = R)).catch(() => null));
 const loadFallback = () => fallbackP || (fallbackP = import("../../ai/fallback.js").catch(() => null));
+
+/** Le copilote peut-il partir maintenant ? Faux si l'IA est coupée, hors ligne ou indisponible depuis peu. */
+export function copilotOn() {
+  if (!FLAGS.ai) return false;
+  try { return relayMod && typeof relayMod.aiAvailable === "function" ? !!relayMod.aiAvailable() : true; } catch { return true; }
+}
+
+/* Réponses du copilote gardées en mémoire : deux demandes identiques n'en font qu'une, et un bilan ouvert trouve son
+   brouillon déjà prêt. Une demande ratée n'est pas gardée (la suivante réessaie). */
+/** @type {Map<string, Promise<any>>} */
+const memo = new Map();
+/** @type {Map<string, any>} */
+const memoDone = new Map();
+const MEMO_MAX = 24;
+/** @param {string} fn @param {any} input */
+const memoKey = (fn, input) => { try { return `${fn}|${JSON.stringify(input)}`; } catch { return ""; } };
+
+/**
+ * Demande partagée au copilote (sans annulation : un autre écran peut l'attendre). Ne rejette jamais.
+ * @param {'brouillon'|'resume_bilan'} fn @param {any} input @returns {Promise<any>}
+ */
+export function askCopilot(fn, input) {
+  const k = memoKey(fn, input);
+  const hit = k ? memo.get(k) : undefined;
+  if (hit) return hit;
+  const p = loadRelay()
+    .then(R => (R && typeof R.callAI === "function" ? R.callAI(fn, input, { timeoutMs: 20000 }) : null))
+    .catch(() => null)
+    .then(r => {
+      if (k && r && r.ok) memoDone.set(k, r);
+      else if (k) memo.delete(k);
+      return r;
+    });
+  if (k) {
+    memo.set(k, p);
+    while (memo.size > MEMO_MAX) {
+      const old = /** @type {string} */ (memo.keys().next().value);
+      memo.delete(old);
+      memoDone.delete(old);
+    }
+  }
+  return p;
+}
+
+/** Réponse déjà prête du copilote pour cette demande (texte), sinon "". @param {'brouillon'|'resume_bilan'} fn @param {any} input */
+export function readyCopilot(fn, input) {
+  const r = memoDone.get(memoKey(fn, input));
+  return r && r.ok && r.result && !r.result.danger && typeof r.result.text === "string" ? r.result.text.trim() : "";
+}
+
+/** Prépare une demande en avance (rien si l'IA est coupée ou si les textes de l'élève contiennent un signal grave). @param {'brouillon'|'resume_bilan'} fn @param {any} input */
+export function prefetchCopilot(fn, input) {
+  if (!copilotOn() || dangerIn(fn, input)) return;
+  void askCopilot(fn, input);
+}
 
 /** Nom lisible d'un exercice. @param {string} id */
 export const exName = id => (getExercise(id) || { name: "" }).name || "exercice";
@@ -50,6 +112,10 @@ export function lastMessagesFor(w, clientId, now) {
 export function copilotFacts(w, clientId, now, card) {
   const c = clientOf(w, clientId);
   if (!c) return [];
+  if (card && card.type === "bilan" && card.ref && typeof card.ref.checkinId === "string") {
+    const chk = (Array.isArray(w.checkins) ? w.checkins : []).find(x => x && x.id === card.ref.checkinId && x.clientId === clientId);
+    if (chk) return bilanFacts(w, chk, c, now);
+  }
   const consent = c.consent || /** @type {any} */ ({});
   const facts = [];
   if (card && card.type !== "activite" && !(card.ref && card.ref.kind === "sante")) {
@@ -72,7 +138,7 @@ export function copilotFacts(w, clientId, now, card) {
   }
   const program = programFor(w, clientId);
   const m = metrics(c, daysOf(w, clientId), mondayOf(today), today, { program, today, viewer: "coach", names: exName });
-  if (m.planned > 0) facts.push(`cette semaine : ${m.done} ${m.done > 1 ? "séances faites" : "séance faite"} sur ${m.planned} prévues`);
+  if (m.planned > 0) facts.push(`cette semaine : ${doneOf(m.done, m.planned)}`);
   for (const p of m.prs.slice(-2)) facts.push(`record ${p.name.toLowerCase()} : ${[p.kg ? fmtKg(p.kg) : "", p.reps ? `${p.reps} répétitions` : ""].filter(Boolean).join(", ")}`);
   if (consent.forme !== false) {
     if (Number.isFinite(m.readinessAvg)) facts.push(`forme moyenne de la semaine : ${num(/** @type {number} */ (m.readinessAvg), 1)} sur 3`);
@@ -84,6 +150,86 @@ export function copilotFacts(w, clientId, now, card) {
     facts.push(`poids moyen sur 7 jours : ${fmtKg(Math.round(/** @type {number} */ (m.weightAvg) * 10) / 10)}${d !== null ? ` (${signed(Math.round(d * 10) / 10)} kg en une semaine)` : ""}`);
   }
   return trimFacts(facts);
+}
+
+/** Réponses chiffrées du bilan, dans l'ordre d'affichage. */
+const ANSWER_KEYS = /** @type {const} */ (["energy", "sleep", "stress", "hunger"]);
+/** @param {unknown} v @returns {v is number} */
+const isN = v => typeof v === "number" && Number.isFinite(v);
+/** Première lettre en minuscule (« Squat barre » → « squat barre »). @param {string} s */
+const low = s => String(s || "").replace(/^\p{Lu}(?=\p{Ll})/u, x => x.toLowerCase());
+
+/**
+ * Faits d'un bilan, en clair, pour le brouillon du copilote (12 au plus, 200 caractères chacun) : les mots de l'élève
+ * (victoire, difficulté), chaque décision validée par le coach à cet instant (aucune ligne sinon), puis les chiffres
+ * clés de la semaine, limités à ce qu'il partage. Le relais en tire 3 phrases : fait marquant chiffré avec la victoire,
+ * réponse à la difficulté, décisions validées (sinon la suite).
+ * @param {World} w @param {Checkin} chk @param {Client} c @param {number} now @returns {string[]}
+ */
+export function bilanFacts(w, chk, c, now) {
+  const first = c.firstName || "l'élève";
+  const m = shareableMetrics(chk.metrics || /** @type {any} */ ({}), c);
+  const a = /** @type {any} */ (chk.answers || {});
+  const facts = [];
+  if (typeof a.win === "string" && a.win.trim()) facts.push(`Victoire écrite par ${first} : « ${cut(a.win, 140)} »`);
+  if (typeof a.hard === "string" && a.hard.trim()) facts.push(`Difficulté écrite par ${first} : « ${cut(a.hard, 140)} »`);
+  for (const d of checkinDecisions(w, chk)) if (d.status === "approuvee" || d.status === "appliquee") facts.push(decisionFact(d));
+  // Observations du moteur pour le coach (`checkin.notes`, ex. apport noté bien sous la cible) : celles sur les repas
+  // seulement si l'élève partage sa nutrition.
+  const foodShared = !c.consent || c.consent.nutrition !== false;
+  for (const n of checkinNotes(chk)) if (foodShared || !/kcal|apport|repas|calorie|protéine/i.test(n)) facts.push(`À vérifier (observation de l'app pour le coach) : ${cut(n, 150)}`);
+  if (isN(m.planned) && m.planned > 0) facts.push(`Séances de la semaine : ${doneOf(isN(m.done) ? m.done : 0, m.planned)}`);
+  else if (isN(m.done) && m.done > 0) facts.push(`Séances de la semaine : ${m.done > 1 ? `${m.done} séances faites` : "1 séance faite"}`);
+  for (const p of m.prs.slice(0, 2)) facts.push(`Record de la semaine : ${low(p.name)} ${prTxt(p)}`);
+  if (isN(m.weightAvg)) {
+    const d = isN(m.weightPrevAvg) ? Math.round((m.weightAvg - m.weightPrevAvg) * 10) / 10 : null;
+    facts.push(`Poids moyen de la semaine : ${fmtKg(Math.round(m.weightAvg * 10) / 10)}${d === null ? "" : d === 0 ? " (stable)" : ` (${signed(d)} kg en une semaine)`}`);
+  }
+  const pain = m.pains.slice().sort((x, y) => y.score - x.score)[0];
+  if (pain) facts.push(`Douleur notée : ${zoneLabel(pain.zone).toLowerCase()}, ${pain.score} sur 10`);
+  const words = ANSWER_KEYS.map(k => answerWord(k, a[k])).filter(Boolean).map(x => `${/** @type {any} */ (x).label.toLowerCase()} ${/** @type {any} */ (x).word}`);
+  if (words.length) facts.push(`Réponses au bilan : ${words.join(", ")}`);
+  const light = lightWeeks(w.decisions || [], c.id);
+  if (light.has(chk.week)) facts.push("Semaine allégée cette semaine-là (prévue)");
+  if (isN(m.tonnage) && m.tonnage > 0 && isN(m.tonnagePrev) && m.tonnagePrev > 0) {
+    const pct = Math.round(((m.tonnage - m.tonnagePrev) / m.tonnagePrev) * 100);
+    const after = light.has(addDays(chk.week, -7)) ? " (la semaine d'avant était allégée)" : "";
+    facts.push(pct === 0 ? `Volume soulevé stable${after}` : `Volume soulevé ${pct > 0 ? "en hausse" : "en baisse"} de ${Math.abs(pct)} %${after}`);
+  }
+  if (c.goal && c.goal.label) facts.push(`Objectif : ${c.goal.label}`);
+  const ag = agendaFor(w, c.id, now);
+  if (ag && ag.next) facts.push(`Prochaine séance ${dayWord(ag.next.date, todayOf(c, now))} : ${ag.next.name}`);
+  facts.push(`Bilan de la semaine du ${fmtDM(chk.week)}`);
+  return trimFacts(facts);
+}
+
+/**
+ * Carte « bilan » minimale pour le contexte du copilote (le bilan n'est pas forcément une carte de la file).
+ * @param {Checkin} chk @returns {Card}
+ */
+export const bilanCard = chk => /** @type {Card} */ (/** @type {any} */ ({
+  id: `c-bilan-${chk.id}`, clientId: chk.clientId, type: "bilan", title: "", why: "", actions: [], ref: { checkinId: chk.id },
+}));
+
+/**
+ * Demandes au copilote pour un bilan (brouillon et résumé), identiques à l'ouverture et à la préparation en avance.
+ * @param {World} w @param {Checkin} chk @param {Client} c @param {number} now
+ */
+export function bilanRequests(w, chk, c, now) {
+  const first = c.firstName || "";
+  return {
+    draft: { intent: /** @type {'bilan'} */ ("bilan"), ctx: brouillonCtx(w, c.id, now, bilanCard(chk)) },
+    summary: { metrics: summaryMetrics(shareableMetrics(chk.metrics || /** @type {any} */ ({}), c), lightOf(w.decisions || [], c.id, chk.week)), answers: chk.answers || {}, firstName: first },
+  };
+}
+
+/** Prépare en avance le brouillon et le résumé d'un bilan. @param {World} w @param {Checkin} chk @param {number} now */
+export function prefetchBilan(w, chk, now) {
+  const c = clientOf(w, chk.clientId);
+  if (!c || !copilotOn()) return;
+  const q = bilanRequests(w, chk, c, now);
+  prefetchCopilot("brouillon", q.draft);
+  prefetchCopilot("resume_bilan", q.summary);
 }
 
 /**
@@ -109,8 +255,9 @@ export const dangerIn = (fn, input) => detectDangerIn(freeTexts(fn, input));
  */
 
 /**
- * Appel du copilote, annulable. `local` donne le repli (texte) quand l'IA ne répond pas.
- * @returns {{ st: CopilotState, run: (fn: 'brouillon'|'resume_bilan', input: any, local: (F: any) => string) => Promise<void>, cancel: () => void }}
+ * Appel du copilote, annulable. `local` donne le repli (texte) quand l'IA ne répond pas. `opts.shared` : demande
+ * partagée et gardée en mémoire (passage automatique des bilans) ; annuler cesse seulement d'attendre.
+ * @returns {{ st: CopilotState, run: (fn: 'brouillon'|'resume_bilan', input: any, local: (F: any) => string, opts?: { shared?: boolean }) => Promise<void>, cancel: () => void }}
  */
 export function useCopilot() {
   const [st, setSt] = useState(/** @type {CopilotState} */ ({ status: "idle", text: "", note: "" }));
@@ -120,18 +267,23 @@ export function useCopilot() {
   /** @param {CopilotState} s */
   const set = s => { if (alive.current) setSt(s); };
 
-  /** @param {'brouillon'|'resume_bilan'} fn @param {any} input @param {(F: any) => string} local */
-  const run = async (fn, input, local) => {
+  /** @param {'brouillon'|'resume_bilan'} fn @param {any} input @param {(F: any) => string} local @param {{ shared?: boolean }} [opts] */
+  const run = async (fn, input, local, opts = {}) => {
     if (dangerIn(fn, input)) { set({ status: "danger", text: "", note: COACH_DANGER_NOTE }); return; }
     ac.current?.abort();
     const ctl = new AbortController();
     ac.current = ctl;
     set({ status: "loading", text: "", note: "" });
-    const R = await loadRelay();
     /** @type {any} */
     let r = null;
-    if (R && typeof R.callAI === "function") {
-      try { r = await R.callAI(fn, input, { signal: ctl.signal }); } catch { r = null; }
+    if (opts.shared) {
+      const stop = new Promise(res => ctl.signal.addEventListener("abort", () => res(null), { once: true }));
+      r = await Promise.race([askCopilot(fn, input), stop]);
+    } else {
+      const R = await loadRelay();
+      if (R && typeof R.callAI === "function") {
+        try { r = await R.callAI(fn, input, { signal: ctl.signal }); } catch { r = null; }
+      }
     }
     if (ac.current !== ctl) return; // une autre demande a pris la main
     if (ctl.signal.aborted || (r && !r.ok && r.error && r.error.aborted)) { set({ status: "idle", text: "", note: "" }); return; }

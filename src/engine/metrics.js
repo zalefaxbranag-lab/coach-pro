@@ -5,7 +5,7 @@
  * de données reste `undefined`. Vue du coach : ce que l'élève ne partage pas est retiré.
  */
 import { scheduleOf } from "./agenda.js";
-import { isNum, roundTo, mean, dn, kn, wdn, mondayDn, isKey, logsOf, setsOf, countsForAgenda, programStart } from "./util.js";
+import { isNum, roundTo, mean, dn, kn, wdn, mondayDn, isKey, logsOf, setsOf, countsForAgenda, programStart, awaitingInvite, hasCounted } from "./util.js";
 import { painOf } from "./readiness.js";
 import { isRecordSet } from "./progression.js";
 
@@ -24,7 +24,12 @@ import { isRecordSet } from "./progression.js";
  *   weightAvg?:number, weightPrevAvg?:number, weightSlope?:number, weightLast?:number, weighIns:number,
  *   readinessAvg?:number, sleepAvg?:number, energyAvg?:number, readinessDays:number,
  *   pains:{zone:string, score:number, date:string, note?:string}[], loggedDays:number, mealsDays:number, kcalAvg?:number,
- *   proteinAvg?:number, rpeAvg?:number, habitsRate?:number, lastActivityAt:number|null, freeSets:number }} Metrics
+ *   proteinAvg?:number, rpeAvg?:number, habitsRate?:number, lastActivityAt:number|null, freeSets:number,
+ *   deload?:boolean, prevDeload?:boolean }} Metrics
+ * deload / prevDeload : une séance de semaine allégée dans la période / dans la période d'avant (le volume se compare
+ * alors à une semaine plus légère, ou l'est lui-même).
+ * prs : au plus un record par exercice (sa meilleure série de la période), dans l'ordre des dates, les PRS_MAX plus
+ * récents seulement : « 3 records » se lit, « 9 records » noie l'information.
  */
 
 /**
@@ -64,6 +69,10 @@ export function weightAvgOf(days, from, to) {
 
 /** @type {FreeLog[]} */
 const NO_FREE = Object.freeze(/** @type {any} */ ([]));
+/** Records listés au plus dans une période (un par exercice). */
+export const PRS_MAX = 5;
+/** Valeur d'un record pour garder le meilleur d'un exercice : la charge d'abord, puis les répétitions, puis les secondes. @param {{kg?:number, reps?:number, sec?:number}} p */
+const prScore = p => (isNum(p.kg) ? p.kg * 1e6 : 0) + (isNum(p.reps) ? p.reps * 1e3 : 0) + (isNum(p.sec) ? p.sec : 0);
 /**
  * Séries hors programme d'une journée (`day.free`, notées par `logFreeSet`), entrées valides seulement.
  * @param {Day|undefined} d @returns {FreeLog[]}
@@ -101,7 +110,9 @@ export function lastEntryAt(d) {
 }
 
 /**
- * Séances prévues sur une période (jours ≤ `today` ; aujourd'hui compte seulement si une séance y est faite).
+ * Séances prévues sur une période (jours ≤ `today` ; aujourd'hui compte seulement si une séance y est faite). Les jours
+ * d'avant le programme en cours se jugent avec le rythme du programme d'avant (`client.pastPrograms`) ; sans lui, ils
+ * sont neutres (une séance faite compte comme prévue, rien n'est manqué).
  * @param {Client} client @param {Program|null|undefined} program @param {Record<string, Day>} days
  * @param {string} from @param {string} to @param {string} [today]
  * @returns {{planned:number, missed:string[]}}
@@ -113,34 +124,65 @@ export function plannedIn(client, program, days, from, to, today) {
   let b = dn(to);
   const t = today ? dn(today) : b + 1;
   if (b > t) b = t;
-  const active = !client.status || client.status === "actif";
+  const active = (!client.status || client.status === "actif") && !awaitingInvite(client, days);
   if (!active || !program || !Array.isArray(program.sessions) || !program.sessions.length || b < a0) return { planned: 0, missed: [] };
   let planned = 0;
+  /** @type {string[]} */
   const missed = [];
-  // Avant l'assignation du programme : jours neutres (une séance faite compte comme prévue, rien n'est manqué).
+  /** Jours [lo, hi] jugés avec un rythme. @param {ReturnType<typeof scheduleOf>} s @param {number} lo @param {number} hi */
+  const judge = (s, lo, hi) => {
+    if (s.mode === "fixe") {
+      for (let d = lo; d <= hi; d++) {
+        if (!s.days.includes(wdn(d))) continue;
+        const day = days[kn(d)];
+        if (day && day.sick) continue;
+        const done = hasCounted(day);
+        if (d === t && !done) continue;
+        planned++;
+        if (!done && d < t) missed.push(kn(d));
+      }
+      return;
+    }
+    // souple : n séances par semaine, au prorata des jours de la période dans chaque semaine ; les séances faites
+    // comptent comme prévues (jusqu'à n) : jamais « 1 faite sur 0 prévue » le jour d'arrivée.
+    const per = s.perWeek || 3;
+    for (let w = mondayDn(lo); w <= hi; w += 7) {
+      const x = Math.max(w, lo), y = Math.min(w + 6, hi);
+      let len = y - x + 1, did = 0;
+      for (let d = x; d <= y; d++) {
+        const day = days[kn(d)];
+        if (day && day.sick) len--;
+        if (hasCounted(day)) did++;
+      }
+      planned += Math.max(len > 0 ? Math.round((per * len) / 7) : 0, Math.min(per, did));
+    }
+  };
+  /** Jours neutres (une séance faite compte comme prévue, rien n'est manqué). @param {number} lo @param {number} hi */
+  const neutral = (lo, hi) => { for (let d = lo; d <= hi; d++) if (hasCounted(days[kn(d)])) planned++; };
+  // Avant le programme en cours : le rythme des programmes d'avant (`client.pastPrograms`, K7), sinon jours neutres.
   const ps = programStart(client, program);
   const a = ps.key ? Math.max(a0, dn(ps.key)) : a0;
-  for (let d = a0; d < a && d <= b; d++) if (logsOf(days[kn(d)]).some(countsForAgenda)) planned++;
-  if (sc.mode === "fixe") {
-    for (let d = a; d <= b; d++) {
-      if (!sc.days.includes(wdn(d))) continue;
-      const day = days[kn(d)];
-      if (day && day.sick) continue;
-      const done = logsOf(day).some(countsForAgenda);
-      if (d === t && !done) continue;
-      planned++;
-      if (!done && d < t) missed.push(kn(d));
-    }
-  } else {
-    // souple : n séances par semaine, au prorata des jours de la période dans chaque semaine
-    for (let w = mondayDn(a); w <= b; w += 7) {
-      const lo = Math.max(w, a), hi = Math.min(w + 6, b);
-      let len = hi - lo + 1;
-      for (let d = lo; d <= hi; d++) if (days[kn(d)] && days[kn(d)].sick) len--;
-      if (len > 0) planned += Math.round(((sc.perWeek || 3) * len) / 7);
-    }
+  let d = a0;
+  for (const e of pastProgramsOf(client)) {
+    const lo = Math.max(d, dn(e.from)), hi = Math.min(a - 1, b, dn(e.to));
+    if (hi < lo) continue;
+    neutral(d, lo - 1);
+    judge(scheduleOf(/** @type {any} */ ({ schedule: e.schedule })), lo, hi);
+    d = hi + 1;
   }
+  neutral(d, Math.min(a - 1, b));
+  if (a <= b) judge(sc, a, b);
   return { planned, missed };
+}
+
+/**
+ * Programmes d'avant d'un élève (K7), valides et rangés par date de début.
+ * @param {Client} client @returns {{programId:string, from:string, to:string, schedule:any}[]}
+ */
+function pastProgramsOf(client) {
+  const list = Array.isArray(client.pastPrograms) ? client.pastPrograms : [];
+  return list.filter(e => e && isKey(e.from) && isKey(e.to) && e.from <= e.to && e.schedule && typeof e.schedule === "object")
+    .sort((x, y) => (x.from < y.from ? -1 : x.from > y.from ? 1 : 0));
 }
 
 /**
@@ -159,12 +201,12 @@ export function metrics(client, days, from, to, opts = {}) {
   const showFood = !coachView || consent.nutrition !== false;
   const { planned, missed } = plannedIn(client, opts.program || null, D, from, to, opts.today);
   let done = 0, abandoned = 0, byCoach = 0, sets = 0, tonnage = 0, loggedDays = 0, mealsDays = 0, readinessDays = 0, freeSets = 0;
-  /** @type {Metrics["prs"]} */
-  const prs = [];
+  /** @type {Map<string, Metrics["prs"][number]>} */
+  const bestPr = new Map();
   /** @type {Metrics["pains"]} */
   const pains = [];
   const rpes = [], sleeps = [], energies = [], forms = [], kcals = [], prots = [];
-  let habitsDone = 0, habitsTotal = 0, lastAt = 0;
+  let habitsDone = 0, habitsTotal = 0, lastAt = 0, deload = false, prevDeload = false;
   for (let d = a; d <= b; d++) {
     const key = kn(d), day = D[key];
     if (!day) continue;
@@ -175,6 +217,7 @@ export function metrics(client, days, from, to, opts = {}) {
       if (l.status === "faite") { done++; if (l.by === "coach") byCoach++; if (isNum(l.rpe) && l.rpe >= 1 && l.rpe <= 10) rpes.push(l.rpe); }
       else if (l.status === "abandonnee" && setsOf(l).length) abandoned++;
       if (!countsForAgenda(l)) continue;
+      if (l.deload === true) deload = true;
       for (const s of setsOf(l)) {
         sets++;
         if (isNum(s.kg) && s.kg > 0 && isNum(s.reps) && s.reps > 0) tonnage += s.kg * s.reps;
@@ -184,7 +227,8 @@ export function metrics(client, days, from, to, opts = {}) {
           if (isNum(s.kg)) p.kg = s.kg;
           if (isNum(s.reps)) p.reps = s.reps;
           if (isNum(s.sec)) p.sec = s.sec;
-          prs.push(p);
+          const cur = bestPr.get(s.exerciseId);
+          if (!cur || prScore(p) >= prScore(cur)) bestPr.set(s.exerciseId, p);
         }
       }
     }
@@ -208,17 +252,26 @@ export function metrics(client, days, from, to, opts = {}) {
       for (const v of Object.values(day.habits)) { habitsTotal++; if (v === true) habitsDone++; }
     }
   }
-  // Tonnage de la période précédente (même longueur)
+  // Tonnage de la période précédente : mêmes jours de la semaine d'avant pour une semaine en cours (lundi → samedi
+  // comparé à lundi → samedi), sinon la période de même longueur juste avant.
   let tonnagePrev = 0;
-  for (let d = a - (b - a + 1); d < a; d++) {
-    for (const l of logsOf(D[kn(d)])) if (countsForAgenda(l)) for (const s of setsOf(l)) if (isNum(s.kg) && s.kg > 0 && isNum(s.reps) && s.reps > 0) tonnagePrev += s.kg * s.reps;
+  const back = Math.max(7, b - a + 1);
+  for (let d = a - back; d <= b - back; d++) {
+    for (const l of logsOf(D[kn(d)])) {
+      if (!countsForAgenda(l)) continue;
+      if (l.deload === true) prevDeload = true;
+      for (const s of setsOf(l)) if (isNum(s.kg) && s.kg > 0 && isNum(s.reps) && s.reps > 0) tonnagePrev += s.kg * s.reps;
+    }
   }
+  const prs = [...bestPr.values()].sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : 0)).slice(-PRS_MAX);
   /** @type {Metrics} */
   const m = {
     from, to, planned, done, adherence: planned > 0 ? roundTo(Math.min(1, done / planned), 3) : 1, missed, sessions: done, abandoned, byCoach,
     sets, tonnage: Math.round(tonnage), tonnagePrev: Math.round(tonnagePrev), prs, weighIns: 0, readinessDays, pains,
     loggedDays, mealsDays: showFood ? mealsDays : 0, lastActivityAt: lastAt || null, freeSets,
   };
+  if (deload) m.deload = true;
+  if (prevDeload) m.prevDeload = true;
   if (showBody) {
     const wsAll = weighIns(D, kn(b - 13), to);
     const inRange = wsAll.filter(p => p.d >= a);
@@ -435,7 +488,7 @@ export function sessionList(days, limit = 50) {
       let tonnage = 0;
       for (const s of sets) if (isNum(s.kg) && isNum(s.reps)) tonnage += s.kg * s.reps;
       const minutes = isNum(l.endedAt) && isNum(l.startedAt) ? Math.max(1, Math.round((l.endedAt - l.startedAt) / 60000)) : undefined;
-      out.push({ date: key, log: l, name: l.name, sets: sets.length, tonnage: Math.round(tonnage), prs: sets.filter(isRecordSet).length, minutes });
+      out.push({ date: key, log: l, name: l.name, sets: sets.length, tonnage: Math.round(tonnage), prs: new Set(sets.filter(isRecordSet).map(s => s.exerciseId)).size, minutes });
       if (out.length >= limit) return out;
     }
   }

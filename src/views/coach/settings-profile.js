@@ -1,7 +1,7 @@
 // @ts-check
 /* Profil du coach : prénom, nom et carte professionnelle (facultative, non vérifiée en démo). Le nom et la couleur sont
    aussi gardés pour la démo (régénérée chaque jour à ce nom). */
-import { html, useState, useEffect } from "../../lib/html.js";
+import { html, useSeeded } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import * as E from "../../engine/index.js";
 import { clean } from "../../lib/format.js";
@@ -45,14 +45,10 @@ export function updateCoach(label, patch) {
 /** @param {{ open: boolean, onClose: () => void, coach: Coach }} props */
 export function ProfileSheet({ open, onClose, coach }) {
   const toast = useToast();
-  const [first, setFirst] = useState("");
-  const [last, setLast] = useState("");
-  const [card, setCard] = useState("");
-  const [error, setError] = useState("");
-  useEffect(() => {
-    if (!open) return;
-    setFirst(coach.firstName || ""); setLast(coach.lastName || ""); setCard(coach.proCard || ""); setError("");
-  }, [open]);
+  const [first, setFirst] = useSeeded(open, () => coach.firstName || "");
+  const [last, setLast] = useSeeded(open, () => coach.lastName || "");
+  const [card, setCard] = useSeeded(open, () => coach.proCard || "");
+  const [error, setError] = useSeeded(open, () => "");
   const save = () => {
     const f = clean(first, 40);
     if (!f) { setError(nb("Ton prénom est nécessaire : tes élèves le voient partout.")); return; }

@@ -5,7 +5,7 @@
  */
 import { getExercise } from "../domain/exercises.js";
 import { fmtTime, dayName, fmtDM } from "../lib/dates.js";
-import { plural } from "../lib/format.js";
+import { plural, eur } from "../lib/format.js";
 import { fmtKg, num, secTxt } from "./util.js";
 import { gap, wdn, dn, isNum, dayKeyOf } from "./util.js";
 
@@ -37,6 +37,15 @@ export const SeanceNom = name => { const s = seanceNom(name); return s[0].toUppe
 export function jourTxt(key, ref) {
   const n = Math.abs(gap(ref, key));
   return n < 7 ? dayName(wdn(dn(key))) : `le ${fmtDM(key)}`;
+}
+
+/** « 150 € en retard de 12 jours » : la seule formule d'un paiement en retard. @param {number} amount @param {number} days */
+export const lateTxt = (amount, days) => `${eur(amount)} en retard de ${plural(Math.max(1, Math.round(days)), "jour")}`;
+
+/** « de mardi » (moins d'une semaine d'écart), sinon « du 8 déc. ». @param {string} key @param {string} ref */
+export function deJour(key, ref) {
+  const n = Math.abs(gap(ref, key));
+  return n < 7 ? `de ${dayName(wdn(dn(key)))}` : `du ${fmtDM(key)}`;
 }
 
 /** Élision devant une voyelle ou un h : « d'Antoine », « de Thomas ». @param {string} first */

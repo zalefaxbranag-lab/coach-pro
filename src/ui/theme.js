@@ -33,11 +33,69 @@ export function luminance(hex) {
   const ch = [n >> 16, (n >> 8) & 255, n & 255].map(v => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; });
   return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
 }
-/** Applique la couleur du coach ; l'encre (texte sur l'accent) est blanche ou presque noire selon le contraste. @param {string|null|undefined} color */
+/** Contraste WCAG entre deux couleurs « #RRGGBB » (1 à 21). @param {string} a @param {string} b */
+export function contrast(a, b) {
+  const x = luminance(a), y = luminance(b);
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}
+/** Mélange sRGB, comme `color-mix(in srgb, a p, b)`. @param {string} a @param {string} b @param {number} p 0..1 */
+export function mixHex(a, b, p) {
+  const x = parseInt(a.slice(1), 16), y = parseInt(b.slice(1), 16);
+  const ch = [16, 8, 0].map(s => Math.round(((x >> s) & 255) * p + ((y >> s) & 255) * (1 - p)));
+  return `#${ch.map(v => v.toString(16).padStart(2, "0")).join("")}`.toUpperCase();
+}
+const INK_DARK = "#0E1117";
+// Fonds de styles.css sur lesquels s'écrit le texte couleur d'accent (clair : --bg, --surface-3 ; sombre : --bg, --surface, --surface-3).
+const LIGHT = ["#F2F3F6", "#EBEDF2"], DARK = ["#0A0B0F", "#14161C", "#252934"];
+/**
+ * Plus grande part d'accent (en %, de `from` vers le bas, par pas de 2) mélangée à `other` qui reste lisible
+ * (≥ 4,5:1) sur tous les `grounds`.
+ * @param {string} c @param {string} other @param {number} from @param {string[]} grounds
+ */
+export function readableMix(c, other, from, grounds) {
+  for (let p = from; p > 20; p -= 2) {
+    const t = mixHex(c, other, p / 100);
+    if (grounds.every(g => contrast(t, g) >= 4.5)) return p;
+  }
+  return 20;
+}
+/**
+ * Couleurs dérivées de l'accent, toutes lisibles (WCAG AA) :
+ * - `--accent-ink` : texte sur l'accent, blanc ou presque noir, celui qui contraste le plus (Émeraude, Corail et Rose
+ *   passent en encre sombre) ;
+ * - `--accent-fill` : fond plein sous cette encre (boutons principaux, pastilles), ≥ 4,5:1 avec elle ;
+ * - `--accent-deep` : fin des dégradés (cartes « héros », logo), plus sombre sous une encre blanche, l'accent même sous
+ *   une encre sombre (sinon l'encre sombre se perd dans le coin foncé) ;
+ * - `--accent-light` / `--accent-glow` : début du dégradé des cartes « héros » et halo de leur coin : éclaircis sous une
+ *   encre sombre, ni l'un ni l'autre sous une encre blanche (le fond plein, aucun halo), qui y perdrait son contraste ;
+ * - `--accent-veil` : voile des pastilles posées sur ces cartes, à l'opposé de l'encre (assombrit sous le blanc, éclaircit
+ *   sous l'encre sombre) : le texte de la pastille garde au moins le contraste de la carte ;
+ * - `--accent-mix` / `--accent-mix-d` : part d'accent du texte couleur d'accent (`--accent-text`), en clair et en
+ *   sombre, pour qu'il reste ≥ 4,5:1 sur les fonds de l'app, accent pâle compris.
+ * @param {string} c
+ */
+export function accentVars(c) {
+  const white = contrast(c, "#FFFFFF") >= contrast(c, INK_DARK);
+  const ink = white ? "#FFFFFF" : INK_DARK;
+  // Fond plein sous l'encre (boutons, pastilles) : l'accent, foncé (ou éclairci) juste assez pour 4,5:1 si besoin
+  // (Bleu : 4,499 → à peine foncé ; une couleur libre de valeur moyenne : un peu plus).
+  let fill = c;
+  for (let p = 98; contrast(fill, ink) < 4.5 && p >= 50; p -= 2) fill = mixHex(c, white ? "#000000" : "#FFFFFF", p / 100);
+  return {
+    "--accent-ink": ink,
+    "--accent-fill": fill,
+    "--accent-deep": white ? mixHex(c, "#000000", 0.72) : c,
+    "--accent-light": white ? fill : mixHex(fill, "#FFFFFF", 0.86),
+    "--accent-glow": white ? "transparent" : "rgba(255, 255, 255, .22)",
+    "--accent-veil": white ? "rgba(0, 0, 0, .14)" : "rgba(255, 255, 255, .26)",
+    "--accent-mix": `${readableMix(c, "#000000", 80, [...LIGHT, mixHex(c, LIGHT[0], 0.11)])}%`,
+    "--accent-mix-d": `${readableMix(c, "#FFFFFF", 62, [...DARK, mixHex(c, DARK[1], 0.17)])}%`,
+  };
+}
+/** Applique la couleur du coach et ses couleurs dérivées (`accentVars`). @param {string|null|undefined} color */
 export function applyAccent(color) {
   const c = isHex(color) ? /** @type {string} */ (color) : DEFAULT_ACCENT;
   const root = document.documentElement.style;
   root.setProperty("--accent", c);
-  // Contraste avec le blanc ≥ 3:1 (gros texte et boutons) → encre blanche, sinon encre sombre.
-  root.setProperty("--accent-ink", (1.05 / (luminance(c) + 0.05)) >= 3 ? "#FFFFFF" : "#0E1117");
+  for (const [k, v] of Object.entries(accentVars(c))) root.setProperty(k, v);
 }

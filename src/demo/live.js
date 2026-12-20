@@ -2,12 +2,16 @@
 /**
  * Scénario en direct de la démo : Julie fait sa séance pendant que le coach regarde. Dix étapes rejouables, et
  * chacune ne fait qu'appeler les commandes du moteur : forme du jour, début de séance, une série, douleur au genou à
- * 2 min (l'exercice est remplacé par l'alternative prévue par le coach, la carte Sécurité passe en tête de file),
- * séries sur l'exercice de remplacement, fin de séance (RPE et note), message au coach.
+ * 2 min de scénario (30 s à ×4 ; l'exercice est remplacé par l'alternative prévue par le coach, la carte Sécurité passe en
+ * tête de file), séries sur l'exercice de remplacement, fin de séance (effort et note), message au coach. Le tout dure
+ * 10 min de scénario, soit 2 min 30 à ×4.
  *
  * Pur et déterministe : l'horloge vient toujours de l'appelant (`now`). État dans `world.live` :
- * `{ running, step, startedAt, speed, elapsed?, pausedAt? }` — `step` = nombre d'étapes jouées ; `elapsed` = temps du
- * scénario (ms à ×1) déjà écoulé à l'instant `startedAt`. Le scénario avance de (now − startedAt) × speed, sauf en pause.
+ * `{ running, step, startedAt, speed, elapsed?, pausedAt?, cursor? }` — `step` = nombre d'étapes jouées ; `elapsed` =
+ * temps du scénario (ms à ×1) déjà écoulé à l'instant `startedAt`. Le scénario avance de (now − startedAt) × speed,
+ * sauf en pause. `cursor` = la série que Julie fait en ce moment, pour que la vue de séance suive le direct :
+ * `{ logId, itemId, exerciseId, setIndex }` (`setIndex` = séries déjà notées sur cet exercice ; `exerciseId` = l'exercice
+ * réellement fait, remplacement compris), ou null hors séance (avant le début, après la fin).
  */
 import * as C from "../engine/commands.js";
 import { todayFor } from "../engine/session.js";
@@ -20,7 +24,9 @@ import { daysOf, todayOf, clientOf, isNum, openLog, logsOf, setsOf, num, secTxt 
  * @typedef {{ id:string, label:string, result:string, delayMs:number, apply:(w: World, now: number) => World }} LiveStep
  * `label` : ce qui va se passer ; `result` : ce qui s'est passé ; `delayMs` : attente avant l'étape, à ×1.
  */
-/** @typedef {{ running:boolean, step:number, startedAt:number, speed:number, elapsed?:number, pausedAt?:number }} LiveRun */
+/** @typedef {{logId:string, itemId:string, exerciseId:string, setIndex:number}} LiveCursor */
+/** @typedef {{ running:boolean, step:number, startedAt:number, speed:number, elapsed?:number, pausedAt?:number,
+ *   cursor?:LiveCursor|null }} LiveRun */
 
 const KNEE = "genou";
 
@@ -38,20 +44,33 @@ function openOf(w, id, now) {
 }
 
 /**
- * Série suivante, aux valeurs prévues : on finit l'exercice commencé ; sinon, tant que le genou va bien, l'exercice qui
- * le sollicite (c'est lui que la douleur fera remplacer) ; sinon le premier exercice restant. L'échauffement est passé.
+ * Exercice de la série suivante : on finit l'exercice commencé ; sinon, tant que le genou va bien, l'exercice qui le
+ * sollicite (c'est lui que la douleur fera remplacer) ; sinon le premier exercice restant. L'échauffement est passé.
  * @param {World} w @param {number} now
  */
-function nextSet(w, now) {
+function upNext(w, now) {
   const id = julieId(w);
   const log = id ? openOf(w, id, now) : null;
   const plan = log && id ? todayFor(w, id, now) : null;
-  if (!id || !log || !plan) return w;
+  if (!id || !log || !plan) return null;
   const left = plan.items.filter(it => it.sets.length > it.done);
   const main = left.filter(it => it.blockType !== "mobilite");
   const pool = main.length ? main : left;
   const it = pool.find(x => x.done > 0) || pool.find(x => x.zones.includes(KNEE)) || pool[0];
-  if (!it) return w;
+  return it ? { id, log, it } : null;
+}
+
+/** La série que Julie fait en ce moment (null hors séance). @param {World} w @param {number} now @returns {LiveCursor|null} */
+function cursorOf(w, now) {
+  const n = upNext(w, now);
+  return n ? { logId: n.log.id, itemId: n.it.itemId, exerciseId: n.it.exerciseId || "", setIndex: n.it.done } : null;
+}
+
+/** Série suivante, aux valeurs prévues (voir `upNext`). @param {World} w @param {number} now */
+function nextSet(w, now) {
+  const n = upNext(w, now);
+  if (!n) return w;
+  const { id, log, it } = n;
   const ps = it.sets[Math.min(it.done, it.sets.length - 1)] || { set: it.done + 1 };
   /** @type {Record<string, unknown>} */
   const a = { clientId: id, logId: log.id, itemId: it.itemId, feel: it.done === 0 ? "facile" : "correct" };
@@ -80,16 +99,16 @@ export const LIVE_STEPS = Object.freeze([
     id: "douleur", label: "Douleur au genou", result: "Douleur au genou (6/10) : exercice remplacé, carte Sécurité en tête de ta file.", delayMs: 65000,
     apply: forJulie((w, id, now) => C.reportPain(w, { clientId: id, zone: KNEE, score: 6, note: "Ça tire dans le genou à la descente, sur la deuxième série." }, now)),
   },
-  { id: "serie_2", label: "Reprise sur l'exercice de remplacement", result: "Série notée sur l'exercice de remplacement.", delayMs: 40000, apply: nextSet },
-  { id: "serie_3", label: "Série suivante", result: "Série notée.", delayMs: 40000, apply: nextSet },
-  { id: "serie_4", label: "Encore une série", result: "Série notée.", delayMs: 40000, apply: nextSet },
-  { id: "serie_5", label: "Dernière série du direct", result: "Dernière série notée.", delayMs: 40000, apply: nextSet },
+  { id: "serie_2", label: "Reprise sur l'exercice de remplacement", result: "Série notée sur l'exercice de remplacement.", delayMs: 70000, apply: nextSet },
+  { id: "serie_3", label: "Série suivante", result: "Série notée.", delayMs: 80000, apply: nextSet },
+  { id: "serie_4", label: "Encore une série", result: "Série notée.", delayMs: 80000, apply: nextSet },
+  { id: "serie_5", label: "Dernière série du direct", result: "Dernière série notée.", delayMs: 80000, apply: nextSet },
   {
-    id: "fin", label: "Fin de séance : RPE et note", result: "Séance terminée : RPE 7 et une note pour toi.", delayMs: 40000,
+    id: "fin", label: "Fin de séance : effort et note", result: "Séance terminée : effort 7/10 et une note pour toi.", delayMs: 110000,
     apply: forJulie((w, id, now) => C.finishSession(w, { clientId: id, rpe: 7, note: "Genou sensible à la descente. L'exercice de remplacement est bien passé." }, now)),
   },
   {
-    id: "message", label: "Julie t'écrit", result: "Message reçu.", delayMs: 20000,
+    id: "message", label: "Julie t'écrit", result: "Message reçu.", delayMs: 60000,
     apply: forJulie((w, id, now) => C.sendMessage(w, { clientId: id, from: "eleve", kind: "texte", text: "Merci pour l'alternative ! Si le genou tire encore à la prochaine séance, je fais comment ?" }, now)),
   },
 ]);
@@ -126,7 +145,7 @@ function play(i, w, t) {
 export function startLive(world, now, speed = 1) {
   const r = runOf(world);
   if (!world || !isNum(now) || !julieId(world) || (r && r.running && r.step < TOTAL)) return world;
-  return withLive(world, { running: true, step: 0, startedAt: now, speed: speedOf(speed), elapsed: 0 });
+  return withLive(world, { running: true, step: 0, startedAt: now, speed: speedOf(speed), elapsed: 0, cursor: null });
 }
 
 /**
@@ -144,7 +163,8 @@ export function tickLive(world, now) {
     step++;
   }
   if (step === r.step) return world;
-  return withLive(w, { ...r, step, running: step < TOTAL });
+  const last = Math.min(now, Math.max(r.startedAt, Math.round(r.startedAt + (DUE[step - 1] - el) / sp)));
+  return withLive(w, { ...r, step, running: step < TOTAL, cursor: cursorOf(w, last) });
 }
 
 /**
@@ -164,7 +184,7 @@ export function stepLive(world, now) {
   const w = play(r.step, world, now);
   const step = r.step + 1;
   /** @type {LiveRun} */
-  const next = { ...r, step, running: step < TOTAL, elapsed: Math.max(clock(r, now), DUE[r.step]), startedAt: now };
+  const next = { ...r, step, running: step < TOTAL, elapsed: Math.max(clock(r, now), DUE[r.step]), startedAt: now, cursor: cursorOf(w, now) };
   if (isNum(r.pausedAt)) next.pausedAt = now;
   return withLive(w, next);
 }

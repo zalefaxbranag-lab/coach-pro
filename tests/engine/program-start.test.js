@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as E from "../../src/engine/index.js";
 import { simulate, demoCoach } from "../../src/demo/simulate.js";
-import { tsAt } from "../../src/lib/dates.js";
+import { tsAt, addDays } from "../../src/lib/dates.js";
 
 /** @typedef {import("../../src/lib/types.js").World} World */
 
@@ -61,7 +61,8 @@ function world(start) {
   const t = tsAt(start, 6, 0, TZ);
   /** @type {World} */
   const w = { v: 1, ns: "test", createdAt: t, coach: demoCoach(), clients: [], programs: [], days: {}, messages: [], checkins: [], decisions: [], cards: {}, me: { clientId: null } };
-  return fixed(E.addClient(w, { firstName: "Alex", level: "complet", timezone: TZ, id: "alex", templateId: "tpl-fullbody-debutant" }, t), t);
+  const added = E.addClient(w, { firstName: "Alex", level: "complet", timezone: TZ, id: "alex", templateId: "tpl-fullbody-debutant" }, t);
+  return fixed(E.acceptInvite(added, { code: /** @type {any} */ (added.clients[0].invite).code }, t), t);
 }
 /** Jours fixes lundi, mercredi, vendredi. @param {World} w @param {number} t */
 function fixed(w, t) {
@@ -94,7 +95,7 @@ test("assignation un jour où une séance est déjà faite : la journée reste f
   assert.ok(ag);
   assert.equal(ag.today.kind, "faite", "la séance du matin reste faite");
   assert.equal(ag.today.logId, oldDone.id);
-  assert.equal(E.canStartSession(w, "alex", at + 60000).ok, false, "une séance par jour");
+  assert.equal(E.canStartSession(w, "alex", at + 60000).second, true, "une deuxième séance est signalée (K10)");
   assert.deepEqual(ag.next, { date: "2026-11-11", sessionId: p.sessions[0].id, name: p.sessions[0].name });
   assert.deepEqual(ag.days.filter(d => d.status === "manquee"), []);
   assert.equal(ag.days.filter(d => d.status === "faite").length, 4, "l'historique reste celui de l'ancien programme");
@@ -119,7 +120,7 @@ test("assignation le matin d'un jour d'entraînement, rien de fait : la séance 
   assert.equal(ag.days.find(d => d.date === "2026-11-02")?.status, "faite");
 });
 
-test("réassignation du même programme : nouvelle copie, la rotation repart de la A, l'historique reste fait", () => {
+test("réassignation du même programme : nouvelle copie, la rotation repart de la séance du jour, l'historique reste fait", () => {
   let w = world("2026-11-02");
   const first = E.programFor(w, "alex");
   assert.ok(first);
@@ -134,7 +135,10 @@ test("réassignation du même programme : nouvelle copie, la rotation repart de 
   const ag = E.agendaFor(w2, "alex", at);
   assert.ok(ag);
   assert.equal(ag.next?.date, "2026-11-11");
-  assert.equal(ag.next?.sessionId, p.sessions[0].id, "on repart de la A");
+  // Rythme fixe, 3 séances sur 3 jours (lundi, mercredi, vendredi) : le premier jour d'entraînement reçoit la séance de
+  // son jour (demande 7) ; mercredi → la deuxième de la liste, puis vendredi la troisième, lundi la première.
+  assert.equal(ag.next?.sessionId, p.sessions[1].id, "mercredi : la séance du mercredi");
+  assert.deepEqual(ag.days.filter(d => d.kind === "seance" && d.date >= "2026-11-11").slice(0, 3).map(d => d.sessionId), [p.sessions[1].id, p.sessions[2].id, p.sessions[0].id]);
   assert.equal(ag.days.filter(d => d.status === "faite").length, 4);
   assert.deepEqual(ag.days.filter(d => d.status === "manquee"), []);
   // Même instant, deux fois : deux copies distinctes, la dernière est la bonne.
@@ -177,7 +181,10 @@ test("mondes enregistrés sans date d'assignation : repli sur l'arrivée de l'é
   const w = simulate({ seed: 20261220, now: NOW });
   /** @type {World} */
   const legacy = { ...w, programs: w.programs.map(p => { /** @type {any} */ const x = { ...p }; delete x.assignedAt; return x; }) };
-  for (const c of w.clients) {
+  // Élèves dont le programme date de l'arrivée (les autres en sont à leur deuxième cycle, commencé plus tard).
+  const first = w.clients.filter(c => !c.pastPrograms);
+  assert.ok(first.length >= 5, `${first.length} élèves`);
+  for (const c of first) {
     for (const t of [NOW, NOW + 3 * 86400000]) {
       assert.deepEqual(E.agendaFor(legacy, c.id, t), E.agendaFor(w, c.id, t), c.id);
       assert.deepEqual(E.todayFor(legacy, c.id, t), E.todayFor(w, c.id, t), c.id);
@@ -188,18 +195,28 @@ test("mondes enregistrés sans date d'assignation : repli sur l'arrivée de l'é
   assert.equal(assignedAt(E.programFor(w2, "anne")), NOW);
 });
 
-test("démo : programmes datés de l'invitation, simulate déterministe", () => {
+test("démo : programmes datés de l'invitation ou du début du cycle, simulate déterministe", () => {
   const a = simulate({ seed: 20261220, now: NOW });
   const b = simulate({ seed: 20261220, now: NOW });
   assert.equal(JSON.stringify(a), JSON.stringify(b));
+  let cycles = 0;
   for (const c of a.clients) {
     const p = E.programFor(a, c.id);
     assert.ok(p, c.id);
     const at = assignedAt(p);
     assert.equal(typeof at, "number", `${c.id} : date d'assignation`);
-    assert.ok(E.todayOf(c, at) <= c.since, `${c.id} : programme assigné au plus tard à l'arrivée`);
     assert.ok(at <= NOW);
+    const past = c.pastPrograms || [];
+    if (!past.length) { assert.ok(E.todayOf(c, at) <= c.since, `${c.id} : programme assigné au plus tard à l'arrivée`); continue; }
+    // Deuxième cycle : le premier, assigné avec l'invitation, a été suivi de l'arrivée à la veille du nouveau.
+    cycles++;
+    assert.equal(past.length, 1, c.id);
+    const prev = a.programs.find(x => x.id === past[0].programId);
+    assert.ok(prev && prev.clientId === c.id && E.todayOf(c, assignedAt(prev)) <= c.since, `${c.id} : premier cycle dès l'arrivée`);
+    assert.equal(past[0].from, c.since, c.id);
+    assert.equal(addDays(past[0].to, 1), E.todayOf(c, at), `${c.id} : le cycle en cours prend la suite`);
   }
+  assert.ok(cycles >= 8, `${cycles} élèves à leur deuxième cycle`);
   const t2 = NOW + 5 * 86400000 + 3 * 3600000;
   assert.equal(JSON.stringify(simulate({ seed: 7, now: t2 })), JSON.stringify(simulate({ seed: 7, now: t2 })));
 });

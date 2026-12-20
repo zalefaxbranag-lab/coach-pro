@@ -1,39 +1,39 @@
 // @ts-check
 /* Fiche élève : tout ce que le coach doit savoir d'un coup d'œil (état, aujourd'hui en direct, semaine, tendances,
-   programme, fil, santé, activité, notes). Téléphone : onglets collants ; grand écran : deux colonnes. */
+   programme, fil, santé, activité, notes). Téléphone : quatre onglets collants (Aujourd'hui, Programme, Fil, Dossier) ;
+   grand écran : deux colonnes avec toutes les sections. */
 import { html, useState, useEffect, useMemo, useRef } from "../../lib/html.js";
 import { store, useWorld } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
-import { clientOf, coachViewed, markSeen, setClientStatus, logSessionForClient, sessionInProgress, coachCycleView, programFor } from "../../engine/index.js";
+import { fmtAgo } from "../../lib/dates.js";
+import { cap } from "../../lib/format.js";
+import { clientOf, coachViewed, markSeen, setClientStatus, sessionInProgress, coachCycleView, programFor, daysOf, todayOf, programProgress } from "../../engine/index.js";
 import { TopBar, IconButton, Avatar, Badge, Status, Notice, Button, Empty, Tabs, LinkButton } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { useClock, stateOf, useWide, fullName, queueOf, reducedMotion } from "./queue-data.js";
-import { LEVEL_LABEL, FORMAT_LABEL, monthYear, withoutLabel } from "./queue-logic.js";
-import { TodaySection, WeekSection } from "./client-today.js";
+import { LEVEL_LABEL, FORMAT_LABEL, monthYear, withoutLabel, detailWithout, FICHE_TABS, ficheTab, progressText, withProgress, extraTags, keepUnits, deNom } from "./queue-logic.js";
+import { TodaySection, WeekSection, LogSessionSheet } from "./client-today.js";
 import { TrendsSection } from "./client-trends.js";
 import { ProgramSection } from "./client-program.js";
 import { ThreadSection } from "./client-thread.js";
 import { HealthSection } from "./client-health.js";
-import { ActivitySection, NotesSection } from "./client-admin.js";
+import { ActivitySection, NotesSection, NutritionSection } from "./client-admin.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
 
-const TABS = [
-  { id: "aujourdhui", label: "Aujourd'hui" },
-  { id: "semaine", label: "Semaine" },
-  { id: "tendances", label: "Tendances" },
-  { id: "programme", label: "Programme" },
-  { id: "fil", label: "Fil" },
-  { id: "sante", label: "Santé" },
-  { id: "activite", label: "Activité" },
-  { id: "notes", label: "Notes" },
-];
+/** Toutes les sections (grand écran : deux colonnes ; téléphone : rangées dans les quatre onglets). @type {Record<string, string>} */
+const SECTIONS = {
+  aujourdhui: "Aujourd'hui", semaine: "Semaine", tendances: "Tendances", programme: "Programme",
+  fil: "Fil", sante: "Santé", nutrition: "Nutrition", activite: "Activité et paiements", notes: "Notes privées",
+};
 const LEFT = ["aujourdhui", "semaine", "tendances", "programme"];
-const RIGHT = ["fil", "sante", "activite", "notes"];
+const RIGHT = ["fil", "sante", "nutrition", "activite", "notes"];
+/** Onglet du téléphone → ses sections, dans l'ordre. @type {Record<string, string[]>} */
+const IN_TAB = { aujourdhui: ["aujourdhui", "semaine"], programme: ["programme", "tendances"], fil: ["fil"], dossier: ["sante", "nutrition", "activite", "notes"] };
 
 /** Périmètres partagés, pour « vu par ton coach ». @param {Client} c */
 function sharedScopes(c) {
@@ -84,10 +84,11 @@ function Fiche({ w, client, now, base }) {
   const toast = useToast();
   const rootRef = useRef(/** @type {HTMLDivElement|null} */ (null));
   const wide = useWide(rootRef);
-  const start = TABS.some(t => t.id === nav.params.tab) ? nav.params.tab : "aujourdhui";
-  const [tab, setTab] = useState(start);
+  const start = ficheTab(nav.params.tab);
+  const [tab, setTab] = useState(start.tab);
   const [menu, setMenu] = useState(false);
-  const [focusKey, setFocusKey] = useState(start === "fil" ? 1 : 0);
+  const [logOpen, setLogOpen] = useState(false);
+  const [focusKey, setFocusKey] = useState(start.tab === "fil" ? 1 : 0);
   // Grand titre façon iOS : le nom ne passe dans la barre du haut qu'une fois le grand nom sorti de l'écran.
   const nameRef = useRef(/** @type {HTMLDivElement|null} */ (null));
   const [barName, setBarName] = useState(false);
@@ -98,32 +99,33 @@ function Fiche({ w, client, now, base }) {
     io.observe(el);
     return () => io.disconnect();
   }, []);
-  // L'onglet actif reste visible dans la rangée défilante (ex. ouverture directe sur « Notes »).
+  // Lien direct vers une section rangée dans un onglet (« ?tab=sante ») : on la montre.
   useEffect(() => {
-    const root = rootRef.current;
-    const chip = root && /** @type {HTMLElement|null} */ (root.querySelector('.ca-ftabs [aria-pressed="true"]'));
-    const row = chip && /** @type {HTMLElement|null} */ (chip.closest(".chips"));
-    if (!chip || !row || row.scrollWidth <= row.clientWidth) return;
-    const r = row.getBoundingClientRect(), c = chip.getBoundingClientRect();
-    if (c.left >= r.left + 12 && c.right <= r.right - 12) return;
-    row.scrollTo({ left: row.scrollLeft + (c.left - r.left) - (r.width - c.width) / 2, behavior: reducedMotion() ? "auto" : "smooth" });
-  }, [tab, wide]);
+    if (!start.section) return undefined;
+    const t = setTimeout(() => {
+      const el = rootRef.current && rootRef.current.querySelector(`#ca-sec-${start.section}`);
+      if (el) try { el.scrollIntoView({ block: "start", behavior: reducedMotion() ? "auto" : "smooth" }); } catch { /* rien */ }
+    }, 120);
+    return () => clearTimeout(t);
+  }, []);
   const id = client.id;
   const first = client.firstName || "Ton élève";
   const name = fullName(client);
   const state = stateOf(w, id, now);
   const live = !!sessionInProgress(w, id, now);
   const cycle = coachCycleView(w, id, now);
-  const k = client.consent || /** @type {any} */ ({});
   const notShared = notSharedText(client);
   const paused = client.status === "en_pause" || client.status === "termine";
+  // Invité qui n'a pas encore ouvert son lien (K11 : statut du moteur, sinon invitation sans arrivée ni saisie).
+  const waiting = client.status !== "termine" && (state.label === "Invitation envoyée"
+    || (!!client.invite && !Number.isFinite(client.invite.joinedAt) && !Object.keys(daysOf(w, id) || {}).length));
   const pendingQ = useMemo(() => queueOf(w, now).find(c => c.clientId === id && c.type === "question"), [w, id, Math.floor(now / 60000)]);
   const unseen = useMemo(() => (w.messages || []).filter(m => m && m.clientId === id && m.from === "eleve" && !m.seenAt && m.at <= now).length, [w.messages, id, now]);
 
   // Ouverture : « vu par ton coach » (une fois) et messages lus.
   useEffect(() => {
     const t = Date.now();
-    store.update(`Fiche de ${first} ouverte`, x => coachViewed(x, { clientId: id, scopes: sharedScopes(client) }, t), { undoable: false });
+    store.update(`Fiche ${deNom(first)} ouverte`, x => coachViewed(x, { clientId: id, scopes: sharedScopes(client) }, t), { undoable: false });
   }, [id]);
   const seenOnce = useRef(false);
   useEffect(() => {
@@ -132,56 +134,58 @@ function Fiche({ w, client, now, base }) {
     seenOnce.current = true;
     if (!unseen || (!firstRun && !(wide || tab === "fil"))) return;
     const t = Date.now();
-    store.update(`Messages de ${first} lus`, x => markSeen(x, { clientId: id, by: "coach" }, t), { undoable: false });
+    store.update(`Messages ${deNom(first)} lus`, x => markSeen(x, { clientId: id, by: "coach" }, t), { undoable: false });
   }, [unseen, tab, wide]);
 
   /** @param {string} t */
   const select = t => { setTab(t); haptic("tick"); };
   const write = () => { haptic("tap"); setTab("fil"); setFocusKey(x => x + 1); };
+  const invite = () => { setMenu(false); haptic("tap"); nav.go(`${base}/inviter?eleve=${encodeURIComponent(id)}`); };
 
-  const setStatus = (/** @type {'actif'|'en_pause'} */ s) => {
+  /** @param {'actif'|'en_pause'|'termine'} s */
+  const setStatus = s => {
     setMenu(false);
-    const token = store.update(s === "actif" ? `Reprise du suivi de ${first}` : `Pause du suivi de ${first}`, x => setClientStatus(x, { clientId: id, status: s }, Date.now()));
+    const label = s === "actif" ? `Reprise du suivi ${deNom(first)}` : s === "termine" ? `Fin du suivi ${deNom(first)}` : `Pause du suivi ${deNom(first)}`;
+    const token = store.update(label, x => setClientStatus(x, { clientId: id, status: s }, Date.now()));
     if (!token) return;
     haptic("success");
-    toast(s === "actif" ? `Suivi de ${first} repris.` : `Suivi de ${first} en pause : rien de prévu, aucune relance.`, { tone: "ok", undo: () => store.revert(token) });
+    const msg = s === "actif" ? `Suivi ${deNom(first)} repris.` : s === "termine" ? `Suivi ${deNom(first)} terminé : son historique reste consultable.` : `Suivi ${deNom(first)} en pause : rien de prévu, aucune relance.`;
+    toast(msg, { tone: "ok", undo: () => store.revert(token) });
   };
-  const logLive = () => {
-    setMenu(false);
-    const t = Date.now();
-    const token = store.update(`Séance en présentiel de ${first}`, x => logSessionForClient(x, { clientId: id }, t));
-    if (!token) { toast("Pas de séance à noter aujourd'hui (déjà faite ou pas de programme).", { tone: "danger" }); return; }
-    haptic("success");
-    toast(`Séance en présentiel notée pour ${first}.`, { tone: "ok", undo: () => store.revert(token) });
-  };
-  const canLog = (client.format === "presentiel" || client.format === "hybride") && !!programFor(w, id) && !paused;
-  const wa = `https://wa.me/?text=${encodeURIComponent(`Bonjour ${first}, `)}`;
+  const canLog = (client.format === "presentiel" || client.format === "hybride") && !!programFor(w, id) && !paused && !waiting;
+  const openLog = () => { setMenu(false); haptic("tap"); setLogOpen(true); };
+  // Nom provisoire (K11, « Nouvel élève ») : jamais repris dans une phrase ni dans un message.
+  const provisional = !!client.provisionalName;
+  const who = provisional ? "ton élève" : first;
+  const wa = `https://wa.me/?text=${encodeURIComponent(provisional ? "Bonjour, " : `Bonjour ${first}, `)}`;
 
-  /** @param {string} sid */
-  const show = sid => wide || tab === sid;
-  /** @param {string} sid @param {any} body */
-  const section = (sid, body) => {
-    if (!show(sid)) return null;
-    const t = TABS.find(x => x.id === sid);
-    return html`<section key=${sid} class="ca-sec" id=${`ca-sec-${sid}`} aria-labelledby=${`ca-h-${sid}`}>
-      <h2 class=${`ca-sec-h${wide ? "" : " sr-only"}`} id=${`ca-h-${sid}`}>${t ? t.label : ""}</h2>
-      ${body}
-    </section>`;
-  };
+  /** @type {Record<string, () => any>} */
   const bodies = {
-    aujourdhui: () => html`<${TodaySection} w=${w} client=${client} now=${now} />`,
+    aujourdhui: () => html`<${TodaySection} w=${w} client=${client} now=${now} waiting=${waiting} />`,
     semaine: () => html`<${WeekSection} w=${w} client=${client} now=${now} />`,
     tendances: () => html`<${TrendsSection} w=${w} client=${client} now=${now} />`,
     programme: () => html`<${ProgramSection} w=${w} client=${client} base=${base} now=${now} />`,
     fil: () => html`<${ThreadSection} w=${w} client=${client} now=${now} focusKey=${focusKey} />`,
     sante: () => html`<${HealthSection} w=${w} client=${client} now=${now} />`,
+    nutrition: () => html`<${NutritionSection} w=${w} client=${client} now=${now} />`,
     activite: () => html`<${ActivitySection} w=${w} client=${client} now=${now} />`,
     notes: () => html`<${NotesSection} w=${w} client=${client} now=${now} />`,
   };
   /** @param {string} sid */
-  const render = sid => (show(sid) ? section(sid, /** @type {any} */ (bodies)[sid]()) : null);
+  const render = sid => {
+    if (waiting && (sid === "semaine" || sid === "tendances")) return null;
+    // Sur téléphone, le titre de la première section d'un onglet est celui de l'onglet.
+    const hidden = !wide && sid === tab;
+    return html`<section key=${sid} class="ca-sec" id=${`ca-sec-${sid}`} aria-labelledby=${`ca-h-${sid}`}>
+      <h2 class=${`ca-sec-h${hidden ? " sr-only" : ""}`} id=${`ca-h-${sid}`}>${SECTIONS[sid] || ""}</h2>
+      ${bodies[sid]()}
+    </section>`;
+  };
   const flagged = client.health && client.health.flagged && !client.health.coachAck;
-  const tabs = TABS.map(t => ({ ...t, count: t.id === "fil" && pendingQ ? (pendingQ.ref && Array.isArray(pendingQ.ref.messageIds) ? pendingQ.ref.messageIds.length : 1) : t.id === "sante" && flagged ? 1 : null }));
+  const tabs = FICHE_TABS.map(t => ({ ...t, count: t.id === "fil" && pendingQ ? (pendingQ.ref && Array.isArray(pendingQ.ref.messageIds) ? pendingQ.ref.messageIds.length : 1) : t.id === "dossier" && flagged ? 1 : null }));
+  // Avancement du programme (K7, `E.programProgress` dès que le moteur l'exporte) : « Semaine 6 sur 8 ».
+  const prog = waiting ? null : programProgress(w, id, now);
+  const detail = keepUnits(withProgress(detailWithout(state.detail, state.sentence), progressText(prog, todayOf(client, now))));
 
   return [html`<div class=${`scroll ca-scope ca-fiche${barName ? " ca-bar-name" : ""}`} ref=${rootRef} key="fiche">
     <${TopBar} title=${name} fallback=${`${base}/eleves`}
@@ -195,21 +199,30 @@ function Fiche({ w, client, now, base }) {
           ${client.goal && client.goal.label && html`<p class="sub wrap-any ca-goal"><${Icon} name="target" class="ca-inline" />${client.goal.label}</p>`}
           <div class="ca-chips">
             <${Badge} tone="accent">${LEVEL_LABEL[client.level] || "Essentiel"}<//>
-            ${client.since && monthYear(client.since) && html`<span class="ca-pill">Suivi depuis ${monthYear(client.since)}</span>`}
+            ${client.since && monthYear(client.since) && !waiting && html`<span class="ca-pill">Suivi depuis ${monthYear(client.since)}</span>`}
             ${client.format && html`<span class="ca-pill">${FORMAT_LABEL[client.format] || ""}</span>`}
-            ${(client.tags || []).slice(0, 4).map(t => html`<span key=${t} class="ca-pill">${t}</span>`)}
+            ${extraTags(client).map(t => html`<span key=${t} class="ca-pill">${cap(t)}</span>`)}
           </div>
+          ${canLog && html`<div class="ca-fhead-acts"><${Button} kind="secondary" icon="users" onClick=${openLog}>Séance faite avec moi<//></div>`}
         </div>
       </header>
 
-      <div class=${`card pad ca-state t-${state.tone}`}>
-        <div class="between" style="align-items:flex-start">
-          <p class="ca-state-s wrap-any">${withoutLabel(state.sentence, state.label)}</p>
-          <${Status} tone=${state.tone} icon=${state.icon} label=${state.label} />
-        </div>
-        ${state.detail && html`<p class="small sub wrap-any">${state.detail}</p>`}
-        ${cycle && html`<p class="xs muted ca-cycle"><${Icon} name="circle-dot" class="ca-inline" />${cycle.label}</p>`}
-      </div>
+      ${waiting ? html`<div class="card pad ca-state t-info ca-invite-wait">
+          <div class="between" style="align-items:flex-start">
+            <p class="ca-state-s wrap-any">Invitation envoyée, pas encore ouverte.</p>
+            <${Status} tone="info" icon="send" label="En attente" />
+          </div>
+          <p class="small sub wrap-any">${client.invite && Number.isFinite(client.invite.sentAt) ? `Envoyée ${fmtAgo(client.invite.sentAt, now)}. ` : ""}Rien n'est prévu avant son arrivée : son programme démarre quand ${who} ouvre le lien.${provisional ? " Nom provisoire : son prénom s'affichera dès son arrivée." : ""}</p>
+          <div class="ca-row-acts"><${Button} kind="primary" icon="share-2" onClick=${invite}>Revoir le QR / renvoyer<//></div>
+        </div>`
+      : html`<div class=${`card pad ca-state t-${state.tone}`}>
+          <div class="between" style="align-items:flex-start">
+            <p class="ca-state-s wrap-any">${withoutLabel(state.sentence, state.label)}</p>
+            <${Status} tone=${state.tone} icon=${state.icon} label=${state.label} />
+          </div>
+          ${detail && html`<p class="small sub wrap-any">${detail}</p>`}
+          ${cycle && html`<p class="xs muted ca-cycle"><${Icon} name="circle-dot" class="ca-inline" />${cycle.label}</p>`}
+        </div>`}
 
       ${paused && html`<${Notice} tone="info" icon="moon" title=${client.status === "termine" ? "Suivi terminé" : "Suivi en pause"}
         action=${html`<${Button} kind="secondary" icon="play" onClick=${() => setStatus("actif")}>Reprendre le suivi<//>`}>
@@ -219,23 +232,29 @@ function Fiche({ w, client, now, base }) {
 
       ${!wide && html`<div class="ca-ftabs"><${Tabs} label="Sections de la fiche" tabs=${tabs} active=${tab} onSelect=${select} /></div>`}
 
-      <div class="ca-fcols">
-        <div class="ca-fcol">${(wide ? LEFT : [tab]).filter(s => LEFT.includes(s)).map(render)}</div>
-        <div class="ca-fcol">${(wide ? RIGHT : [tab]).filter(s => RIGHT.includes(s)).map(render)}</div>
-      </div>
+      ${wide ? html`<div class="ca-fcols">
+          <div class="ca-fcol">${LEFT.map(render)}</div>
+          <div class="ca-fcol">${RIGHT.map(render)}</div>
+        </div>`
+      : html`<div class="ca-fcols"><div class="ca-fcol">${(IN_TAB[tab] || IN_TAB.aujourdhui).map(render)}</div></div>`}
     </div>
   </div>`,
   menu && html`<div key="menu" class="ca-scope"><${Sheet} open=${true} onClose=${() => setMenu(false)} title=${first}>
     <div class="list plain ca-menu ca-scope">
-      ${client.status === "actif" || !client.status
-        ? html`<button type="button" class="row" onClick=${() => setStatus("en_pause")}><span class="tile neutral" aria-hidden="true"><${Icon} name="pause" /></span><span class="grow title">Mettre en pause le suivi</span></button>`
-        : html`<button type="button" class="row" onClick=${() => setStatus("actif")}><span class="tile ok" aria-hidden="true"><${Icon} name="play" /></span><span class="grow title">Reprendre le suivi</span></button>`}
-      ${canLog && html`<button type="button" class="row" onClick=${logLive}><span class="tile" aria-hidden="true"><${Icon} name="users" /></span>
-        <span class="grow stack" style="--gap:2px"><span class="title">Noter une séance en présentiel</span><span class="subline">La séance du jour, faite avec toi.</span></span></button>`}
+      ${canLog && html`<button type="button" class="row" onClick=${openLog}><span class="tile" aria-hidden="true"><${Icon} name="users" /></span>
+        <span class="grow stack" style="--gap:2px"><span class="title">Séance faite avec moi</span><span class="subline">Noter une séance en présentiel, charges et effort compris.</span></span></button>`}
+      ${client.invite && html`<button type="button" class="row" onClick=${invite}><span class="tile" aria-hidden="true"><${Icon} name="share-2" /></span>
+        <span class="grow stack" style="--gap:2px"><span class="title">Revoir l'invitation</span><span class="subline">${waiting ? "QR code et lien à renvoyer." : "Son QR code et son lien d'invitation."}</span></span></button>`}
       <button type="button" class="row" onClick=${() => { setMenu(false); nav.go(`${base}/programme/${encodeURIComponent((programFor(w, client.id) || { id: "" }).id)}`); }} disabled=${!programFor(w, client.id)}>
         <span class="tile" aria-hidden="true"><${Icon} name="pencil" /></span><span class="grow title">Modifier son programme</span></button>
-      <div class="ca-menu-link"><${LinkButton} href=${wa} kind="secondary" block=${true} icon="external-link" label=${`Continuer sur WhatsApp avec ${first} (nouvel onglet)`}>Continuer sur WhatsApp<//></div>
-      <p class="xs muted ca-menu-note">WhatsApp s'ouvre sans numéro : choisis ${first} dans tes contacts.</p>
+      ${waiting ? null : client.status === "actif" || !client.status
+        ? html`<button type="button" class="row" onClick=${() => setStatus("en_pause")}><span class="tile neutral" aria-hidden="true"><${Icon} name="pause" /></span><span class="grow title">Mettre en pause le suivi</span></button>`
+        : html`<button type="button" class="row" onClick=${() => setStatus("actif")}><span class="tile ok" aria-hidden="true"><${Icon} name="play" /></span><span class="grow title">Reprendre le suivi</span></button>`}
+      ${client.status !== "termine" && html`<button type="button" class="row" onClick=${() => setStatus("termine")}><span class="tile neutral" aria-hidden="true"><${Icon} name="circle-x" /></span>
+        <span class="grow stack" style="--gap:2px"><span class="title">Terminer le suivi</span><span class="subline">${waiting ? "Pour une invitation qui n'a plus lieu d'être. Annulable juste après." : "Son historique reste consultable. Annulable juste après."}</span></span></button>`}
+      <div class="ca-menu-link"><${LinkButton} href=${wa} kind="secondary" block=${true} icon="external-link" label=${`Continuer sur WhatsApp avec ${who} (nouvel onglet)`}>Continuer sur WhatsApp<//></div>
+      <p class="xs muted ca-menu-note">WhatsApp s'ouvre sans numéro : choisis ${who} dans tes contacts.</p>
     </div>
-  <//></div>`];
+  <//></div>`,
+  logOpen && html`<div key="log" class="ca-scope"><${LogSessionSheet} w=${w} clientId=${id} now=${now} onClose=${() => setLogOpen(false)} /></div>`];
 }

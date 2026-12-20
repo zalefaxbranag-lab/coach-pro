@@ -4,15 +4,15 @@
  * Affichés dans la colonne de droite sur ordinateur, dans une feuille sur téléphone (mêmes composants).
  * Chaque champ écrit tout de suite dans le brouillon ; rien n'est enregistré dans le monde avant « Enregistrer ».
  */
-import { html, useMemo } from "../../lib/html.js";
+import { html, useMemo, useState } from "../../lib/html.js";
 import { Icon } from "../../ui/icons.js";
 import { Button, IconButton, Field, Select, Segmented, TextArea, Chip, Notice } from "../../ui/components.js";
 import { GOALS, BLOCK_TYPES, describeItem, estimateMinutes, fmtSec } from "../../domain/program.js";
-import { getExercise, searchExercises, alternativesFor, REGIONS, EQUIPMENT } from "../../domain/exercises.js";
+import { getExercise, searchExercises, alternativesFor, isPerHand, REGIONS, EQUIPMENT } from "../../domain/exercises.js";
 import { plural, cap } from "../../lib/format.js";
 import { NumField, DurationField, RepsField, DaysField, TextField, spreadDays } from "./editor-fields.js";
-import { findPath, isChained, letterOf, itemMoves } from "./editor-model.js";
-import { blockLabel } from "./editor-plan.js";
+import { findPath, isChained, letterOf, itemMoves, demoLinkOf, weekPlan, weekPlanParts, DAY_LONG } from "./editor-model.js";
+import { blockLabel, WeekText } from "./editor-plan.js";
 import { useWord, leMot, auMot, quote } from "./programs-bits.js";
 
 /** @typedef {import("../../lib/types.js").Program} Program */
@@ -60,7 +60,10 @@ export function NodePanel({ program, sel, act, wide }) {
   if (sel.kind === "session") {
     const s = path.session;
     const n = program.sessions.length;
-    return html`<${Panel} wide=${wide} crumb=${`Séance ${letterOf(path.s)}`} title=${sName} issue=${act.issueOf(s.id)}
+    // Rythme fixe calé sur la semaine : le jour de la séance (comme dans le plan) plutôt que sa lettre.
+    const plan = weekPlan(program);
+    const day = plan && plan.kind === "jours" ? plan.dayOf[path.s] : 0;
+    return html`<${Panel} wide=${wide} crumb=${day ? DAY_LONG[day - 1] : `Séance ${letterOf(path.s)}`} title=${sName} issue=${act.issueOf(s.id)}
       actions=${html`<${Actions} wide=${wide} what="la séance" up=${path.s > 0} down=${path.s < n - 1}
         onUp=${() => act.moveSession(s.id, -1)} onDown=${() => act.moveSession(s.id, 1)}
         onCopy=${() => act.duplicateSession(s.id)} onDelete=${() => act.removeSession(s.id)} />`}>
@@ -130,6 +133,7 @@ function ProgramPanel({ p, act }) {
   const { word } = useWord();
   const sc = p.schedule;
   const fixe = sc.mode === "fixe";
+  const week = weekPlanParts(p);
   const src = p.source;
   return html`<div class="stack cb-fields" style="--gap:18px">
     <${Field} label="Nom du programme">
@@ -141,7 +145,7 @@ function ProgramPanel({ p, act }) {
     <${Group} label="Niveau" id="cb-g-level" hint=${p.level === "tous" ? `Convient à tous : l'app adapte les détails au niveau de chaque ${word}.` : null}>
       <${Segmented} value=${p.level} options=${LEVEL_OPTS} label="Niveau" onChange=${v => act.patchProgram({ level: v })} />
     <//>
-    <${Group} label="Planning" id="cb-g-plan" hint=${fixe ? "Les séances tombent ces jours-là, dans l'ordre." : `${cap(leMot(word))} choisit ses jours ; l'app garde le rythme.`}>
+    <${Group} label="Planning" id="cb-g-plan" hint=${fixe ? (week ? html`<${WeekText} week=${week} />` : "Les séances tombent ces jours-là, dans l'ordre.") : `${cap(leMot(word))} choisit ses jours ; l'app garde le rythme.`}>
       <${Segmented} value=${sc.mode} label="Type de planning"
         options=${[{ value: "fixe", label: "Jours fixes", icon: "calendar" }, { value: "souple", label: "Souple", icon: "repeat" }]}
         onChange=${v => act.patchProgram({ schedule: v === "fixe"
@@ -259,6 +263,23 @@ const loadMode = it => (typeof it.pct === "number" ? "pct" : typeof it.kg === "n
 /** @param {Item} it */
 const effortMode = it => (typeof it.rpe === "number" ? "rpe" : typeof it.rir === "number" ? "rir" : "none");
 
+/**
+ * Lien vers la démo du coach (contrat K4) : « youtu.be/… » est complété à l'enregistrement ; un lien qui ne peut pas
+ * l'être est signalé quand le coach quitte le champ (pas pendant qu'il tape).
+ * @param {{ value: string, word: string, onChange: (v: string) => void }} p
+ */
+function DemoLinkField({ value, word, onChange }) {
+  const [left, setLeft] = useState(false);
+  const bad = !!value.trim() && !demoLinkOf(value);
+  return html`<div class="cb-demo" onFocusIn=${() => setLeft(false)} onFocusOut=${() => setLeft(true)}>
+    <${Field} label="Lien vers ta démo (YouTube, Instagram…)"
+      error=${bad && left ? "Ce lien est incomplet : copie-le en entier depuis l'appli, il commence par https://" : undefined}
+      hint=${`Facultatif. ${cap(leMot(word))} l'ouvre depuis sa séance, sous l'exercice.`}>
+      <${TextField} value=${value} label="Lien vers ta démo" maxLength=${300} placeholder="https://youtu.be/…" onChange=${onChange} />
+    <//>
+  </div>`;
+}
+
 /** @param {{ it: Item, b: Block, act: Act }} props */
 function ItemPanel({ it, b, act }) {
   const { word } = useWord();
@@ -332,13 +353,13 @@ function ItemPanel({ it, b, act }) {
       </div>
     <//>
 
-    <${Group} label="Charge" id="cb-g-load">
+    <${Group} label="Charge" id="cb-g-load" hint=${lm === "kg" && isPerHand(it.exerciseId) ? "Par main : c'est le poids de chaque haltère (ou kettlebell)." : null}>
       <${Segmented} value=${lm} label="Type de charge"
         options=${[{ value: "none", label: "Aucune" }, { value: "kg", label: "kg" }, { value: "pct", label: "% du max" }]}
         onChange=${v => patch(v === "none" ? { kg: undefined, pct: undefined }
           : v === "kg" ? { kg: it.kg ?? (ex && ex.load !== "charge" ? 5 : 20), pct: undefined }
           : { pct: it.pct ?? 70, kg: undefined })} />
-      ${lm === "kg" && html`<${NumField} label="Charge en kilos" unit="kg" value=${it.kg} min=${0} max=${1000} step=${kgStep} decimals=${2}
+      ${lm === "kg" && html`<${NumField} label=${isPerHand(it.exerciseId) ? "Charge en kilos, par main" : "Charge en kilos"} unit=${isPerHand(it.exerciseId) ? "kg par main" : "kg"} value=${it.kg} min=${0} max=${1000} step=${kgStep} decimals=${2}
         onChange=${v => patch({ kg: v ?? 0 })} />`}
       ${lm === "pct" && html`<${NumField} label="Pourcentage du maximum" unit="%" value=${it.pct} min=${1} max=${150} step=${5} decimals=${0}
         onChange=${v => patch({ pct: v ?? 70 })} />`}
@@ -365,6 +386,8 @@ function ItemPanel({ it, b, act }) {
       <${TextArea} value=${it.note || ""} rows=${2} maxLength=${500} label=${`Note pour ${leMot(word)}`} placeholder="Un repère technique, une sensation à chercher…"
         onInput=${v => patch({ note: v })} />
     <//>
+
+    <${DemoLinkField} value=${it.videoUrl || ""} word=${word} onChange=${v => patch({ videoUrl: v.trim() ? v : undefined })} />
 
     <${Group} label="Alternatives" id="cb-g-alt" hint=${`Proposées ${auMot(word)} si le matériel manque ou si une zone est à ménager.`}>
       ${alts.length > 0 && html`<div class="cb-alts">

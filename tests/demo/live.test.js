@@ -141,3 +141,59 @@ test("réinitialiser remet Julie et la file comme avant le direct, sans toucher 
   const again = tickLive(startLive(r, t, 1), t + 3600000);
   assert.equal(liveState(again, t + 3600000).done, true);
 });
+
+test("à ×4 : douleur vers 30 s, tout le direct en 2 min 30", () => {
+  const due = LIVE_STEPS.reduce((acc, s) => { acc.push((acc.length ? acc[acc.length - 1] : 0) + s.delayMs); return acc; }, /** @type {number[]} */ ([]));
+  const pain = LIVE_STEPS.findIndex(s => s.id === "douleur");
+  assert.equal(due[pain] / 4, 30000, "douleur à 30 s");
+  assert.equal(due[due.length - 1] / 4, 150000, "fin du direct à 2 min 30");
+  // Et pour de vrai, à ×4 : rien avant, tout après.
+  const w = startLive(BASE, NOW, 4);
+  assert.equal(liveState(tickLive(w, NOW + 29999), NOW + 29999).step, pain);
+  assert.equal(liveState(tickLive(w, NOW + 30000), NOW + 30000).step, pain + 1);
+  assert.equal(liveState(tickLive(w, NOW + 149999), NOW + 149999).done, false);
+  assert.equal(liveState(tickLive(w, NOW + 150000), NOW + 150000).done, true);
+});
+
+test("world.live.cursor : la série en cours, pour que la vue de séance suive le direct", () => {
+  let w = startLive(BASE, NOW, 1);
+  assert.equal(/** @type {any} */ (w).live.cursor, null, "pas encore en séance");
+  let t = NOW;
+  /** @type {any[]} */
+  const seen = [];
+  for (let i = 0; i < LIVE_STEPS.length; i++) {
+    t += /** @type {number} */ (nextLiveDelay(w, t));
+    w = tickLive(w, t);
+    const cur = /** @type {any} */ (w).live.cursor;
+    const id = LIVE_STEPS[i].id;
+    if (id === "forme" || id === "fin" || id === "message") { assert.equal(cur, null, `${id} : hors séance`); continue; }
+    assert.ok(cur, `${id} : une série en cours`);
+    const log = julieLog(w, t);
+    assert.equal(cur.logId, log && log.id);
+    const plan = E.todayFor(w, "julie", t);
+    const it = plan && plan.items.find(x => x.itemId === cur.itemId);
+    assert.ok(it, `${id} : l'exercice est dans la séance`);
+    assert.equal(cur.exerciseId, it.exerciseId, `${id} : exercice réellement fait`);
+    assert.equal(cur.setIndex, it.done, `${id} : séries déjà notées`);
+    assert.ok(it.sets.length > it.done, `${id} : il reste des séries à faire`);
+    assert.notEqual(it.blockType, "mobilite", `${id} : ni échauffement ni mobilité`);
+    seen.push({ id, ...cur, zones: it.zones });
+  }
+  // Avant la douleur : l'exercice qui sollicite le genou ; après : le remplaçant, plus le genou.
+  const before = seen.find(x => x.id === "serie_1"), after = seen.find(x => x.id === "douleur");
+  assert.ok(before && before.zones.includes("genou"));
+  assert.ok(after && !after.zones.includes("genou") && after.exerciseId !== before.exerciseId, JSON.stringify(seen));
+  // L'étape suivante (« ⏭ ») tient le curseur à jour elle aussi ; la réinitialisation l'efface avec le direct.
+  const s = stepLive(stepLive(startLive(BASE, NOW, 4), NOW + 1000), NOW + 2000);
+  assert.equal(/** @type {any} */ (s).live.cursor.setIndex, 0);
+  assert.ok(!("live" in resetLive(s, BASE)));
+});
+
+test("fin du direct : « effort 7/10 » dans le fil, jamais « RPE »", () => {
+  const w = tickLive(startLive(BASE, NOW, 4), NOW + 3600000);
+  const fin = LIVE_STEPS.find(s => s.id === "fin");
+  assert.ok(fin && /effort 7\/10/.test(fin.result) && !/RPE/.test(`${fin.label} ${fin.result}`));
+  const thread = w.messages.filter(m => m.clientId === "julie" && m.at >= NOW).map(m => m.text || "").join(" | ");
+  assert.match(thread, /effort 7\/10/);
+  assert.doesNotMatch(thread, /RPE/);
+});

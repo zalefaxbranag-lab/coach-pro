@@ -15,7 +15,7 @@ import { detectDanger } from "../../ai/safety.js";
 import { Button, Notice, TextArea, TopBar, Stat } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useStopScreen } from "../../ui/screen.js";
-import { RPE_SIMPLE, rpeWord, sessionRecords, tonnage, minutesSince, clock, countRecords } from "./session-plan.js";
+import { RPE_SIMPLE, rpeWord, sessionRecords, tonnage, minutesSince, clock, countRecords, alertView, finishGate } from "./session-plan.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -98,6 +98,10 @@ export function FinishView({ mode, me, w, plan, log, onBack, onDone }) {
     const danger = text ? detectDanger(text) : null;
     const at = Date.now();
     const v = voice;
+    // Le moteur refuse de terminer une séance sans aucune série notée : retour à la séance, où « Terminer » propose
+    // « Reprendre » ou « Abandonner la séance » (rien n'est perdu de ce qui a été écrit ici tant qu'on n'a pas validé).
+    const gate = finishGate(store.get(), me.id, at, log.id);
+    if (gate.kind !== "ok") { toast(gate.title, { icon: "info" }); onBack(); return; }
     setSaving(true);
     const token = store.update("Séance terminée", x => {
       let n = E.finishSession(x, { clientId: me.id, logId: log.id, rpe: rpe ?? undefined, note: text || undefined }, at);
@@ -113,15 +117,17 @@ export function FinishView({ mode, me, w, plan, log, onBack, onDone }) {
     if (danger) stop(danger.kind);
   };
 
+  // Essentiel : pas de tuile « Records — Pas cette fois » à chaque séance sans record.
+  const noRecTile = level === "essentiel" && prs === 0;
   const rpeOptions = level === "essentiel" ? RPE_SIMPLE : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => ({ value: n, label: String(n) }));
   return html`<div class="sa-run">
     <div class="scroll">
       <${TopBar} title="Fin de séance" onBack=${onBack} />
       <div class="page sa-finish">
-        <div class="kpis">
+        <div class=${cx("kpis", noRecTile && "three")}>
           <div class="card pad"><${Stat} k="Durée" v=${fmtDuration(mins)} /></div>
           <div class="card pad"><${Stat} k="Séries" v=${html`${sets.length}<span class="sa-of"> / ${planned}</span>`} /></div>
-          <div class="card pad"><${Stat} k="Records" v=${prs ? String(prs) : "—"} sub=${prs ? "" : "Pas cette fois"} /></div>
+          ${!noRecTile && html`<div class="card pad"><${Stat} k="Records" v=${prs ? String(prs) : "—"} sub=${prs ? "" : "Pas cette fois"} /></div>`}
           ${level === "expert"
             ? html`<div class="card pad"><${Stat} k="Tonnage" v=${`${num(tonnage(sets), 0)} kg`} /></div>`
             : html`<div class="card pad"><${Stat} k="Exercices" v=${html`${exTouched}<span class="sa-of"> / ${Math.max(exPlanned, exTouched)}</span>`} /></div>`}
@@ -194,10 +200,11 @@ export function Congrats({ base, mode, me, w, logId, date }) {
 }
 
 /**
- * Séance déjà faite (ou arrêtée) aujourd'hui : ce qui a été fait, et pourquoi on n'en recommence pas une.
- * @param {{ base: string, me: Client, w: World, log: SessionLog, date: string, reason: string }} p
+ * Séance déjà faite (ou arrêtée) aujourd'hui : ce qui a été fait. `reason` : pourquoi on n'en recommence pas une (vide
+ * si une autre séance reste possible) ; `more` : proposer d'en choisir une autre dans Séances.
+ * @param {{ base: string, me: Client, w: World, log: SessionLog, date: string, reason: string, more?: boolean }} p
  */
-export function DoneToday({ base, me, log, reason }) {
+export function DoneToday({ base, me, log, reason, more }) {
   const nav = useNav();
   const sets = log.sets || [];
   const mins = log.endedAt ? Math.max(1, Math.round((log.endedAt - log.startedAt) / 60000)) : null;
@@ -208,10 +215,41 @@ export function DoneToday({ base, me, log, reason }) {
         <div class="hstack"><span class="sa-alldone-ico" aria-hidden="true"><${Icon} name=${log.status === "faite" ? "badge-check" : "circle-pause"} /></span>
           <div class="grow"><h2 class="h2">${log.status === "faite" ? "Séance faite" : "Séance arrêtée en route"}</h2>
             <div class="sub tnum">${[log.name, mins ? fmtDuration(mins) : "", plural(sets.length, "série"), level === "expert" && tonnage(sets) ? `${num(tonnage(sets), 0)} kg soulevés` : ""].filter(Boolean).join(" · ")}</div></div></div>
-        ${typeof log.rpe === "number" && html`<p class="small sub mt8">Effort ressenti : ${log.rpe}/10 · ${rpeWord(log.rpe)}</p>`}
+        ${typeof log.rpe === "number" && html`<p class="small sub mt8">Effort ressenti : ${level === "expert" ? `${log.rpe}/10 · ${rpeWord(log.rpe)}` : rpeWord(log.rpe)}</p>`}
       </div>
       <${Records} log=${log} />
-      <${Notice} icon="bed">${reason}<//>
+      ${reason ? html`<${Notice} icon="bed">${reason}<//>` : html`<${Notice} icon="bed">Récupère bien : c'est aussi là que tu progresses.<//>`}
+      <${Button} kind="secondary" block icon="arrow-left" onClick=${() => nav.go(base, { replace: true })}>Retour à Aujourd'hui<//>
+      ${more && html`<${Button} kind="ghost" block icon="list" onClick=${() => nav.go(`${base}/seances`)}>Faire une autre séance<//>`}
+    </div>
+  </div>`;
+}
+
+/**
+ * Après une alerte de sécurité (bouton rouge de « J'ai mal », ou note qui décrit un signe grave) : la séance est
+ * arrêtée, le coach a l'alerte, l'écran d'arrêt peut être rouvert. Jamais « Continuer la séance ».
+ * @param {{ base: string, me: Client, w: World, today: TodayPlan, coach: import("../../lib/types.js").Coach|null }} p
+ */
+export function StoppedToday({ base, me, w, today, coach }) {
+  const nav = useNav();
+  const stop = useStopScreen();
+  const day = E.daysOf(w, me.id)[today.date];
+  const alert = E.alertsOf(day).slice(-1)[0];
+  const logs = day && Array.isArray(day.sessions) ? day.sessions : [];
+  const log = logs.find(l => l && /** @type {any} */ (l).stopReason) || null;
+  const v = alertView({ kind: alert ? alert.kind : "autre", stopped: !!log, coach: coach ? coach.firstName : null, why: today.agenda.today.why });
+  const sets = log && Array.isArray(log.sets) ? log.sets : [];
+  const mins = log && log.endedAt ? Math.max(1, Math.round((log.endedAt - log.startedAt) / 60000)) : null;
+  return html`<div class="scroll"><${TopBar} title="Séance du jour" fallback=${base} />
+    <div class="page stack" style="--gap:16px">
+      <div class="card pad-l sa-donetoday" role="status">
+        <div class="hstack"><span class="sa-alldone-ico danger" aria-hidden="true"><${Icon} name="shield-alert" /></span>
+          <div class="grow"><h2 class="h2">${v.title}</h2>
+            ${log && html`<div class="sub tnum">${[log.name, mins ? fmtDuration(mins) : "", sets.length ? plural(sets.length, "série") : ""].filter(Boolean).join(" · ")}</div>`}</div></div>
+        ${v.sent && html`<p class="strong mt12">${v.sent}</p>`}
+        ${v.text && html`<p class="sub sa-p mt8">${v.text}</p>`}
+      </div>
+      <${Button} kind="danger-soft" block icon="phone" onClick=${() => stop(v.screen)}>${v.again}<//>
       <${Button} kind="secondary" block icon="arrow-left" onClick=${() => nav.go(base, { replace: true })}>Retour à Aujourd'hui<//>
     </div>
   </div>`;

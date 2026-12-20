@@ -20,10 +20,17 @@ export const eur = n => {
 };
 /** 85 % @param {number} ratio 0..1 */
 export const pct = ratio => (Number.isFinite(ratio) ? `${Math.round(ratio * 100)} %` : "—");
-/** −0,4 / +1,2 (signe typographique) @param {number} n @param {number} [dec] */
-export const signed = (n, dec = 1) => (Number.isFinite(n) ? `${n > 0 ? "+" : n < 0 ? "−" : "±"}${fmt(0, dec).format(Math.abs(n))}` : "—");
-/** pluriel simple : plural(3, "séance") → « 3 séances » @param {number} n @param {string} one @param {string} [many] */
-export const plural = (n, one, many) => `${fmt(0, 0).format(n)} ${n > 1 || n === 0 ? many ?? `${one}s` : one}`;
+/** −0,4 / +1,2 / ±0 (signe typographique, choisi d'après le nombre affiché : 0,04 donne « ±0 ») @param {number} n @param {number} [dec] */
+export const signed = (n, dec = 1) => {
+  if (!Number.isFinite(n)) return "—";
+  const t = fmt(0, dec).format(Math.abs(n));
+  return `${!/[1-9]/.test(t) ? "±" : n > 0 ? "+" : "−"}${t}`;
+};
+/** pluriel simple : plural(3, "séance") → « 3 séances » ; accordé au nombre affiché (1,4 → « 1 séance »). @param {number} n @param {string} one @param {string} [many] */
+export const plural = (n, one, many) => {
+  const t = fmt(0, 0).format(n), v = Math.abs(Number(t.replace(/[^\d]/g, "")));
+  return `${t} ${v > 1 || v === 0 ? many ?? `${one}s` : one}`;
+};
 /** Mot sans le nombre. @param {number} n @param {string} one @param {string} [many] */
 export const pluralWord = (n, one, many) => (n > 1 || n === 0 ? many ?? `${one}s` : one);
 /** Liste « a, b et c ». @param {string[]} items */

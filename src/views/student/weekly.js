@@ -64,9 +64,9 @@ export function WeeklyView({ base, mode = "demo" }) {
     const to = addDays(cur.week, 6) < today ? addDays(cur.week, 6) : today;
     const m = program ? E.metrics(c, days, cur.week, to, { program, today, viewer: "eleve" }) : null;
     const records = m ? new Set(m.prs.map(p => p.exerciseId)).size : 0;
-    // Mêmes règles que le moteur : pas de bilan pour une semaine d'avant l'arrivée, et le premier bilan vient après
-    // au moins 6 jours de suivi.
-    const ready = (/** @type {string} */ wk) => !c.since || (diffDays(wk, c.since) <= 6 && diffDays(c.since, E.dueOf(c, wk)) >= 6);
+    // Règle du moteur : pas de bilan pour une semaine d'avant l'arrivée, et le premier bilan vient après au moins
+    // 6 jours de suivi.
+    const ready = (/** @type {string} */ wk) => E.checkinOpen(c, wk);
     const tooNew = !chk && !ready(cur.week);
     let first = addDays(cur.week, 7);
     for (let i = 0; i < 4 && !ready(first); i++) first = addDays(first, 7);

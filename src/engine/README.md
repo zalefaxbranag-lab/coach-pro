@@ -48,8 +48,13 @@ Ces signatures sont figées. On peut **ajouter** des champs aux retours, jamais 
   pas par le moteur. Pour « N séances sur M » : `E.doneOf(done, planned, unit?)` (« 2 séances sur 3 » ; au-delà du prévu, jamais
   « 2 séances sur 1 » mais « 2 séances faites (1 prévue) » ; `unit = 'série'` possible).
 - **Durées** : `E.secTxt(sec)` → « 45 s », « 1 min 05 », « 1 min 30 », « 20 min », « 1 h 30 ». Toute durée produite
-  par le moteur ou le direct passe par là (« Tiens 20 min par série. », « Tenu 1 min 30 à chaque série la dernière
-  fois : vise 1 min 35. »), jamais « 1 200 s ».
+  par le moteur ou le direct passe par là (« Tiens 20 min par série. »), jamais « 1 200 s ». Une durée **visée** est
+  ronde (S-P2-7) : `E.roundSec(sec, how?)` (pas de 5 s sous la minute, de 15 s jusqu'à 10 min, d'une minute au-delà ;
+  `how` : `"near"` par défaut, `"down"`, `"next"` = strictement au-dessus). Gainage tenu : le palier rond suivant
+  (« Tenu 46 s à chaque série la dernière fois : vise 50 s. », 56 s → « vise 1 min », 1 min → « vise 1 min 15 »,
+  1 min 30 → « vise 1 min 45 ») ; en maintien, le temps tenu arrondi (58 s ou 1 min 01 → « Vise 1 min par série. ») ;
+  la durée écrite par le coach reste telle quelle (« Tiens 42 s par série. »). Une mesure (« Tenu 46 s ») n'est jamais
+  arrondie.
 - **Mobilité** : exercice de la région `mobilite` (mobilité, étirement, respiration, équilibre) ou exercice placé dans
   un bloc `mobilite` → consigne fixe (`kind:'prevu'`, jamais de hausse, jamais « Ralentis la descente pour corser ») :
   « En douceur, dans une amplitude confortable. », « Étire en douceur, sans douleur. », « Respire lentement, sans
@@ -60,7 +65,10 @@ Ces signatures sont figées. On peut **ajouter** des champs aux retours, jamais 
   Au-delà de 12 h, elle n'est plus proposée (et la journée suivante reprend normalement).
 - **Début de programme** : `assignProgram` pose `program.assignedAt` (instant). Avant ce jour (fuseau de l'élève),
   rien n'est jugé avec ce programme : une séance faite reste « faite », les autres jours sont « repos », jamais
-  « manquée » ; la rotation part de la première séance (A) ce jour-là ; l'assiduité ne compte rien avant.
+  « manquée » ; l'assiduité ne compte rien avant. **Rotation au départ** : rythme fixe avec autant de séances que de
+  jours (ou un multiple), chaque jour garde sa séance quel que soit le jour d'attribution (séances A, C, B, D sur lundi,
+  mardi, jeudi, samedi, attribuées un mercredi : jeudi B, samedi D, lundi A, mardi C) ; sinon (rythme souple, ou 4
+  séances sur 3 jours) la rotation part de la première séance (A).
   `updateProgram` et `propagateTemplate` gardent `assignedAt`. Monde plus ancien sans ce champ : repli sur
   `client.since` (arrivée de l'élève).
 - **Premier bilan** : un bilan hebdomadaire n'est créé qu'après au moins **6 jours de suivi** (de `client.since` au
@@ -79,14 +87,18 @@ Ces signatures sont figées. On peut **ajouter** des champs aux retours, jamais 
 | `agendaFor(world, clientId, now)` | raccourci de `agenda` |
 | `todayPlan(client, program, days, rules, now, opts?)` | `TodayPlan` (ci-dessous) ; `opts: {decisions, sessionId?, mode?, coachName?, solo?}` |
 | `todayFor(world, clientId, now, opts?)` | `TodayPlan \| null` (raccourci, `opts: {sessionId?, mode?}`) |
-| `canStartSession(world, clientId, now, sessionId?)` | `{ok:boolean, why:string}` (« Séance déjà faite aujourd'hui. ») |
+| `canStartSession(world, clientId, now, sessionId?)` | `{ok:boolean, second?:true, why:string}` (voir K10, §6) |
+| `canFinishSession(world, clientId, now, logId?)` | `{ok:true, why:""}` ; `{ok:false, reason:'none', why:"Aucune séance en cours."}` ; `{ok:false, reason:'empty', why:"Tu n'as noté aucune série. Reprends la séance pour les noter, ou abandonne-la : elle ne comptera pas."}` (aucune série notée alors que la séance a des exercices à noter : `finishSession` refuse, proposer Reprendre ou `abandonSession`) |
 | `sessionInProgress(world, clientId, now)` | `{log, date, setsDone, setsPlanned, name, startedAt} \| null` : séance ouverte du jour, ou celle d'hier commencée il y a moins de 12 h |
 | `nextTarget(history, item, rules, opts?)` | `{kg?, reps?, sec?, m?, why, kind, increase}` ; `opts: {exercise?, hold?, coachName?, block?}` (`block` = type du bloc : `'mobilite'` → consigne de mobilité) |
 | `alternativeFor(item, avoidZones, taken?)` | `{ex, byCoach, soft?} \| null` : alternative du coach, sinon de la bibliothèque, sinon une mobilité douce (`soft:true`) ; jamais un exercice de `taken` (déjà dans la séance ou déjà choisi) |
 | `painOf(readiness)` | `{zone, score, note?} \| null` (douleur du jour, note comprise) |
 | `recordable(exerciseId)` / `isRecordSet(set)` | un record n'a de sens que pour un exercice de la bibliothèque chargé ou compté en répétitions (pas mobilité, étirement, respiration, cardio, gainage tenu) ; `isRecordSet` = `set.pr` sur un tel exercice (filtre aussi les marques anciennes) |
+| `mainItemsOf(session)` | `Set<itemId>` : exercices principaux, les seuls où une série peut être un record (blocs de séries seulement : les deux premiers exercices à record, plus squat, soulevé de terre, développés couché et militaire à toute place ; jamais circuit, superset, EMOM, AMRAP, intervalles, mobilité) |
 | `readinessMode(readiness, rules, opts?)` | `{mode:'normale'\|'prudente'\|'legere'\|'repos', why}` ; `opts: {sick?, zones?}` |
-| `metrics(client, days, from, to, opts?)` | `Metrics` ; `opts: {program, today, viewer:'coach'\|'eleve'}` (vue coach : consentements appliqués) ; `freeSets` = séries hors programme de la période |
+| `metrics(client, days, from, to, opts?)` | `Metrics` ; `opts: {program, today, viewer:'coach'\|'eleve'}` (vue coach : consentements appliqués) ; `freeSets` = séries hors programme de la période ; `prs` : au plus un record par exercice (sa meilleure série de la période), les `PRS_MAX` (5) plus récents, dans l'ordre des dates ; `tonnagePrev`, `deload` / `prevDeload` (semaine allégée) |
+| `autoSummary(client, metrics, today)` | résumé du bilan en phrases courtes : forme du jour en mots (« Forme du jour plutôt bonne / correcte / plutôt basse en moyenne. »), jamais « /3 » |
+| `streakWeeks(agenda)` | semaines d'affilée sans séance manquée (au moins 2 séances faites) ; une séance manquée cette semaine, absence en présentiel comprise, remet à 0 |
 | `nutritionFor(client, days, today, opts?)` | `{kcal, protein, floorKcal, eaten:{kcal,protein}, left:{kcal,protein}, over, why, meals, byCoach, estimated}` ; `opts: {program?, coachName?}` |
 | `clientState(world, clientId, now)` | `{tone, label, icon, sentence, detail, lastActivityAt}` (ci-dessous) |
 | `receiptsFor(world, clientId, now, opts?)` | reçus de décisions des 7 derniers jours : `{decision, canUndo, text}[]` ; `opts.by: 'eleve'` (défaut) ou `'coach'` |
@@ -97,12 +109,17 @@ Ces signatures sont figées. On peut **ajouter** des champs aux retours, jamais 
 | `checkinDecisions(world, checkin)` | `Decision[]` des propositions du bilan (`checkin.proposals` = ids de décisions) |
 | `weeklyCheckin(client, program, days, weekStart, rules, now, opts?)` | `{week, from, to, due, metrics:CheckinMetrics, proposals, summary:{text, by:'auto'}, notes}` (calcul pur, sans écrire) |
 | `queue(world, now, opts?)` | `Card[]` triées (§4) ; `opts.all` : toutes les cartes, masquées comprises (faites, repoussées), sans plafond — pour retrouver une carte précise |
+| `decisionSentence(world, checkin)` | `string` : phrase des ajustements validés (approuvés ou appliqués) d'un bilan, « » s'il n'y en a pas : « Je baisse ta cible à 2 350 kcal par jour (−150) à partir de demain. », « La semaine prochaine sera allégée : une série de moins et des charges −10 %, pour bien récupérer. », « J'ajoute une série sur tes exercices principaux la semaine prochaine. » ; deux : une phrase (« …, et la semaine prochaine sera allégée (une série de moins, charges −10 %). ») |
 | `allClear(world, now)` | `{clientId, sentence, tone, icon}[]` : élèves actifs sans carte (« Tout roule ») |
 | `draftFor(world, cardOrRef, now)` | `string` : brouillon déterministe à afficher avec l'étiquette « modèle » (§4) |
 | `autopilot(world, from, to)` | `{count, byKind:[{kind, label, n}], minutesSaved, minutesLabel, text, label:'estimation'}` ; `from`/`to` en ms (ou clés de jour) |
 | `templatesOf(world)` | modèles : bibliothèque intégrée + programmes du coach sans `clientId` |
-| `assignedTo(world, templateId)` | `Client[]` dont le programme est une copie de ce modèle |
-| `propagationPreview(world, templateId)` | `{clientId, firstName, changes:{kind,label}[]}[]` (« Appliquer à ces 12 élèves ? ») |
+| `assignedTo(world, templateId)` | `Client[]` dont le programme en cours, ou la copie en attente (cycle suivant, `client.nextProgram`), est une copie de ce modèle ; jamais un ancien programme (`client.pastPrograms`) |
+| `propagationPreview(world, templateId)` | `{clientId, firstName, changes:{kind,label}[], programIds:string[], pending?:true}[]` (« Appliquer à ces 12 élèves ? ») : une entrée par élève ; `programIds` = copies touchées (en cours puis en attente) ; `pending: true` = seule la copie en attente l'est (« prochain programme ») ; seulement les copies en retard sur le modèle et ce que le modèle a changé |
+| `programProgress(world, clientId, now)` / `progressOf(client, program, today)` | `{week, weeks, startedOn, endsOn, daysLeft, over, next?} \| null` (K7, §6) |
+| `blockLabel(type, level, minutes?)` | nom d'un type de bloc pour un niveau (S-P2-3, `src/domain/program.js`, réexporté) : élève « Chaque minute · 10 min », « Max de tours · 12 min », « Consigne » ; Expert et coach (`"expert"`) : « EMOM 10 min », « AMRAP 12 min » ; autres types : leur nom (« Circuit », « Mobilité · 8 min ») |
+| `describeBlock(block, level?)` | description d'un bloc (défaut `"expert"`), avec `blockLabel` pour EMOM et AMRAP |
+| `roundSec(sec, how?)` | durée visée ronde (§1, Durées) |
 
 Séries pour les graphiques (`metrics.js`) : `exerciseSeries(days, exerciseId)` → `{date, kg, reps, sec, pr}[]`
 (meilleure série du jour ; `pr` seulement si `recordable`), `weightSeries(days, from, to)` → `{date, kg?, avg7?}[]`,
@@ -143,6 +160,15 @@ bibliothèque, ses séries entrent dans `exerciseSeries` et `exercisesOf`.
   substitutions: [{ itemId, from, to, toName, why }], removed: [{ itemId, name, why }],
   setsPlanned, setsDone, nutrition?: DayNutrition /* Complet et Expert */, agenda }
 ```
+**Exercice remplacé** (douleur, ou choix de l'élève avec `substituteItem`) : `sets`, `target`, `restSec`, `rir` sont ceux
+du **nouvel** exercice (S-P2-9, `replacementItem(item, exercise, block)` dans `session.js`). Même unité et même famille
+(mobilité ou non) : la prescription du coach, sans charge ni consigne écrite (`note`). Sinon, la prescription par défaut
+du nouvel exercice (`defaultPrescription`) : un étirement tenu → « 1 × 30 s » (plus les « 8 répétitions · Par côté » de
+l'exercice remplacé), un gainage dynamique → répétitions ; d'un cardio à l'autre, le même temps d'effort, en valeurs
+rondes (6 × 200 m de rameur → 6 × 55 s de vélo, 8 × 30 s de vélo → 8 × 100 m de rameur). Le nombre de séries du coach
+est gardé ; une mobilité qui remplace un exercice d'une autre famille : 2 séries et 30 s de repos au plus, hors bloc
+enchaîné (superset, circuit, EMOM, AMRAP : tours et repos du bloc). Pas de vidéo du coach sur un exercice remplacé
+(`sub` présent).
 
 ### clientState
 `tone: 'ok'|'info'|'warn'|'danger'`, `icon` parmi `circle-check, info, triangle-alert, shield-alert, flame, trophy,
@@ -164,8 +190,8 @@ depuis 3 jours. », « Tout roule : 4 séances sur 4 cette semaine. ». `detail`
 | `removeSet` | `{clientId, logId, itemId, set, date?}` | retire une série (renumérote) |
 | `substituteItem` | `{clientId, itemId, toExerciseId:string\|null, why?, logId?}` | remplace (ou retire si `null`) un exercice pour aujourd'hui + décision logistique |
 | `reportPain` | `{clientId, zone, score:0..10, note?}` | « J'ai mal » : douleur du jour avec sa note (gardée quel que soit le score ; sans nouvelle note, celle de la même zone reste) ; ≥ seuil du coach → séance prudente, exercices de la zone remplacés par l'alternative du coach, sinon de la bibliothèque, sinon une mobilité douce (jamais deux fois le même remplaçant ni un exercice déjà dans la séance), sinon retirés ; message `app` dans le fil, carte Sécurité (la note y est citée) |
-| `finishSession` | `{clientId, logId?, rpe?:1..10, note?}` | séance `faite` + décisions de progression (appliquées ou proposées selon les règles) |
-| `abandonSession` | `{clientId, logId?}` | séance `abandonnee` |
+| `finishSession` | `{clientId, logId?, rpe?:1..10, note?}` | séance `faite` + décisions de progression (appliquées ou proposées selon les règles) ; message « Séance faite : Haut A, 12 séries en 48 min, effort 7/10. 2 records ! » (consigne seule : « Séance faite : Marche, 30 min. »). Aucune série notée alors qu'il y a des exercices à noter → **même monde** (voir `canFinishSession`) |
+| `abandonSession` | `{clientId, logId?}` | séance `abandonnee` : ne compte pour rien (ni assiduité, ni records), une autre séance peut commencer |
 | `logFreeSet` | `{clientId, name, sets:[{reps?, kg?, sec?, m?}], exerciseId?, date?, by?:'eleve'\|'coach', id?}` | séries hors programme (dictée, exercice en plus) dans `day.free` : nom de 1 à 60 caractères, 1 à 10 séries toutes mesurées (reps 1–1000, sec 1–36000 ou m 1–100000 ; kg 0–500), `exerciseId` de la bibliothèque ou rien, `date` ≤ 7 jours ; événement « Hors programme : Pompes au sol, 3 séries. » dans le fil. Aucune séance commencée ni comptée |
 | `removeFreeSet` | `{clientId, freeId, date?}` | retire l'entrée, son événement du fil et les réactions à cet événement |
 
@@ -200,9 +226,10 @@ Coach
 | `validateCheckin` | `{checkinId, reply?:{kind:'texte'\|'vocal', text?, blobId?, sec?}, ai?}` | bilan `valide` + message du coach dans le fil |
 | `ackHealth` | `{clientId}` | « Vu avec l'élève » sur le questionnaire santé (`health.coachAck`) |
 | `cardDone` / `cardLater` | `{cardId}` / `{cardId, until?}` | carte faite / repoussée à demain 4 h (fuseau du coach) |
-| `assignProgram` | `{templateId, clientIds, id?}` | copie liée par élève (`assignedAt` = `now`, voir « Début de programme » §1), remplace le programme à partir de la prochaine séance, message `app` à l'élève |
-| `propagateTemplate` | `{templateId, clientIds?}` | nouvelle version du modèle appliquée, réglages propres gardés (charges, alternatives, jours) |
-| `updateProgram` | `{program}` | enregistre (réparé) un programme ou un modèle, `version + 1` |
+| `assignProgram` | `{templateId, clientIds, id?, start?:'maintenant'\|'apres_actuel'\|'AAAA-MM-JJ'}` | copie liée par élève (`assignedAt` = `now`, voir « Début de programme » §1), remplace le programme à partir de la prochaine séance, message `app` à l'élève ; `start` différé : voir K7 (§6). L'ancien programme passe dans `client.pastPrograms` (`{programId, from, to, schedule}`, 8 au plus : ses jours restent jugés avec son rythme, `metrics().planned` compris) |
+| `startNextProgramNow` / `cancelNextProgram` | `{clientId}` | cycle en attente : commencé tout de suite / annulé (K7, §6) |
+| `propagateTemplate` | `{templateId, clientIds?}` | nouvelle version du modèle appliquée au programme en cours **et à la copie en attente** (cycle suivant), réglages propres gardés (charges, alternatives, jours ; durée, nom et notes tant que le modèle ne les a pas changés, voir « Propagation d'un modèle ») ; message par élève (copie en attente : « Ton prochain programme (« Haut / Bas », dès le 28 déc.) a été modifié. ») |
+| `updateProgram` | `{program}` | enregistre (réparé) un programme ou un modèle, `version + 1`. Message à l'élève : programme en cours → « Ton programme a été modifié par Léa : … » ; copie en attente → « Ton prochain programme (« X », dès le 27 déc.) a été modifié. » ; ancien programme → aucun message |
 | `markPaid` / `addPayment` | `{clientId, paymentId}` / `{clientId, amount, date?, label?, status?, id?}` | paiements marqués à la main |
 | `setBilling` | `{clientId, formula?, price?, sessionsTotal?, sessionsUsed?, start?, nextDue?}` | formule |
 | `addNote` / `removeNote` | `{clientId, text, id?}` / `{clientId, noteId}` | notes privées (jamais visibles par l'élève) |
@@ -239,7 +266,7 @@ Card = { id, clientId, type, rank, title, why, at, actions: [{ id, label, primar
 | 4 | `decrochage` | « Thomas n'a rien noté depuis 3 jours » | `relancer`*, `ouvrir`, `plus_tard` | `{lastActivityAt, missed}` |
 | 5 | `decision` | « Antoine : −150 kcal par jour ? » | `approuver`*, `refuser`, `ouvrir` | `{decisionId}` ou `{decisionIds}` |
 | 6 | `bravo` | « Karim a battu un record » | `feliciter`*, `vu` | `{kind:'record'\|'regularite', exerciseId?, kg?, reps?, weeks?}` |
-| 7 | `activite` | « Forfait de Sophie : 2 séances restantes » / « Paiement en retard : Thomas » | `paye`* ou `relancer`*, `vu`, `plus_tard` | `{kind:'forfait'\|'paiement', paymentId?, remaining?}` |
+| 7 | `activite` | « Forfait de Sophie : 2 séances restantes » / « Paiement en retard : Thomas » / « Sophie n'est pas venue vendredi » / « Programme d'Émilie terminé dans 6 jours » / « Julie a arrêté son suivi » / « Lucas a rejoint ton suivi » | `paye`* ou `relancer`*, `noter`*, `decompter`, `nouveau_cycle`*, `prolonger`, `vu`, `plus_tard` | `{kind:'forfait'\|'paiement'\|'absence'\|'fin_programme'\|'depart'\|'arrivee', …}` (§6) |
 
 (* = `primary`). `why` est toujours rempli (« Douleur signalée pendant la séance, au-dessus de ton seuil (4).
 Exercice remplacé : Squat goblet → pont fessier, l'alternative que tu as prévue. » ; avec une note : « … Julie précise :
@@ -257,7 +284,17 @@ n'est pas dans la file ou si l'action ne s'applique pas).
 - `ouvrir` : ne change rien (navigation de l'UI).
 
 **Brouillons** : `draftFor(world, card, now) → string` pour `repondre`, `relancer`, `feliciter` (personnel, varié,
-jamais générique). Pour la réponse à un bilan : `draftFor(world, {type:'bilan', clientId, ref:{checkinId}}, now)`.
+jamais générique). Pour la réponse à un bilan : `draftFor(world, {type:'bilan', clientId, ref:{checkinId}}, now)`, en
+**trois phrases** : (1) le fait marquant chiffré, avec la victoire citée (« Belle semaine, Inès : 3 séances sur 3, et
+« Je dors mieux » : ça fait plaisir. ») ; (2) la réponse à la difficulté, introduite par l'élève (« Tu m'as écrit « Le
+poids ne bouge plus depuis deux semaines » : c'est fréquent à ce stade, et on ne change pas tout pour autant. »), sinon
+la gêne de la semaine ou ce que disent les chiffres ; (3) `decisionSentence` mot pour mot s'il y a un ajustement validé,
+sinon le cap (« Je garde le cap pour la semaine prochaine. »). Avec un ajustement validé, la phrase (2) ne dit jamais
+qu'on ne change rien : « …c'est fréquent à ce stade, on ajuste une seule chose. Je baisse ta cible à 2 350 kcal par
+jour (−150) à partir de demain. » (« on ajuste deux choses » s'il y en a deux), « Tu es exactement sur le bon rythme :
+on ajuste une seule chose. ». Chaque phrase a au moins deux tournures, alternées d'une semaine à l'autre : jamais la
+même phrase deux semaines de suite. Pas de mot sur le poids si l'objectif n'est pas le poids ou si le corps n'est pas
+partagé.
 
 **En-tête** : `autopilot(world, weekStartMs, now)` → « Ce que l'app a géré pour toi » ; `allClear(world, now)` →
 liste « Tout roule (12) ».
@@ -270,12 +307,26 @@ liste « Tout roule (12) ».
   `coachName` = « Prénom Nom »), 18 élèves, 12 semaines vécues jour par jour par le moteur, dates relatives à `now`,
   `me.clientId` = Julie. Même graine + même `now` → même monde.
 - `PERSONAS` (`personas.js`) : les 18 profils (id, prénom, âge, niveau, objectif, format, formule, programme…).
-- État de départ : 5 à 8 cartes (Sécurité, Question, Bilan, Décrochage, Décision, Bravo, Activité), 11 à 13 élèves
-  « Tout roule ». Julie a une séance prévue aujourd'hui, pas encore commencée, sans douleur.
+- Programmes du coach (`programs.js`, « Mes programmes ») : `coachPrograms(today, tz)` → 3 programmes sans élève,
+  bâtis sur la bibliothèque (mêmes séances, blocs et exercices, ids compris ; `source: { kind: "bibliotheque", title }`)
+  avec le nom, la durée, le niveau, les notes et une consigne par séance du coach, modifiés pour la dernière fois avant
+  l'arrivée de leurs premiers élèves : « Full body progressif » (Thomas, Émilie, Mehdi), « Haut / Bas 4 jours »
+  (Sarah, Lucas, Hugo), « Forme et équilibre » (Martine, Sophie, Anne). Les 9 autres élèves, dont Julie (« Full body
+  débutant »), suivent une copie d'un modèle de la bibliothèque. `COACH_PROGRAM_IDS` : leurs ids. Mémo du dernier jour
+  demandé (mêmes objets d'un appel à l'autre, à ne pas modifier) : le monde rendu en reçoit des copies (`copyProgram`).
+  Textes au tutoiement, sans le prénom du coach.
+- État de départ : **9 cartes au plus, une par fonction montrée**, Sécurité d'abord : Sécurité (Nina, questionnaire
+  santé), Question (Inès), « 5 bilans à valider » (Antoine, Thomas, Karim, Inès, Émilie ; le 6e, celui d'Hugo, est
+  déjà validé et répondu), Décrochage (Thomas), Décision (Antoine, −150 kcal), Bravo (Karim, 2 records), absence en
+  présentiel (Sophie, vendredi), fin de programme (Émilie, dans 6 jours), paiement en retard (Thomas, 150 €, 12 jours) ;
+  aucun élève n'a deux cartes du même type ; 11 à 13 élèves « Tout roule ». Julie a une séance prévue aujourd'hui, pas
+  encore commencée, sans douleur.
 - « Ce que Léa voit » : chaque élève actif a un `coachViewed` (seulement les périmètres qu'il partage), la veille au
   soir entre 18 h et 21 h 30 dans son fuseau ; plus tôt pour Thomas (il y a 4 jours), Gérard (3) et Mehdi (5).
-- Rapide : ≈ 120 à 150 ms par appel dans Node une fois le code chaud, 0,3 à 0,5 s au tout premier appel
-  (compilation). Ne pas l'appeler à chaque rendu : une fois au chargement de la démo. `tests/demo/perf.test.js` mesure
+- Rapide : ≈ 105 à 140 ms de calcul par appel dans Node une fois le code chaud (meilleur essai ≈ 105 à 120 ms),
+  0,3 à 0,5 s au tout premier appel (compilation). Ne pas l'appeler à chaque rendu : une fois au chargement de la
+  démo. Les mémos du moteur (copie de modèle par `cloneForClient`, index de jours, records) sont des caches de
+  fonctions pures : ils ne changent jamais le résultat. `tests/demo/perf.test.js` mesure
   le temps CPU du fil principal (`process.threadCpuUsage`, insensible aux autres fichiers de test lancés en
   parallèle) sur 9 essais (jusqu'à 3 lots) : le meilleur essai doit tenir dans le budget de 150 ms (c'est lui qui
   attrape une vraie régression) et la médiane sous 300 ms (marge pour la charge de la suite complète).
@@ -295,10 +346,194 @@ liveState(world, now?) → { running, paused, step, total:10, speed, done, label
 `step` = étapes déjà jouées ; `label` = ce qui vient de se passer (« Série notée · Presse à cuisses : 10 × 61 kg. »),
 ou l'invitation à lancer ; `next` = l'étape suivante et le temps restant à la vitesse choisie. Avant le lancement,
 `setLiveSpeed` retient la vitesse (`world.live = {running:false, step:0, speed}`). `world.live` porte aussi
-`elapsed` (temps du scénario à ×1 à l'instant `startedAt`) et `pausedAt` en pause.
+`elapsed` (temps du scénario à ×1 à l'instant `startedAt`), `pausedAt` en pause, et **`cursor`** : la série que Julie
+fait en ce moment, pour que la vue de séance suive le direct : `{ logId, itemId, exerciseId, setIndex }` (`setIndex` =
+séries déjà notées sur cet exercice ; `exerciseId` = l'exercice réellement fait, remplacement compris ; jamais
+l'échauffement ni la mobilité), ou `null` hors séance (avant le début, après la fin).
 L'UI : garder `base = store.get()` au démarrage ; minuteur `setTimeout(nextLiveDelay(w, Date.now()))` (ou
 `setInterval` 500 ms) qui fait `store.update("Direct", w => LIVE.tickLive(w, now), { undoable:false })`.
-Étapes (à ×1, ≈ 5 min 40) : forme du jour (5 s) → début de séance (15 s) → première série (55 s) → **4e étape,
-douleur au genou à 2 min** (exercices du genou remplacés par l'alternative du coach, carte Sécurité de Julie en tête
-de file) → 4 séries, d'abord sur l'exercice de remplacement → fin de séance (RPE 7 + note) → message de Julie (carte
-Question).
+Étapes (10 min de scénario à ×1, 2 min 30 à ×4) : forme du jour → début de séance → première série → **4e étape,
+douleur au genou à 2 min de scénario (30 s à ×4)** (exercices du genou remplacés par l'alternative du coach, carte
+Sécurité de Julie en tête de file) → 4 séries, d'abord sur l'exercice de remplacement → fin de séance (« effort 7/10 »
++ note, jamais « RPE ») → message de Julie (carte Question).
+
+---
+
+## 6. Contrats de la V1 (K1–K13)
+
+Formes exactes des retours ; un test par contrat dans `tests/engine/contracts.test.js`.
+
+### K1. Alerte malaise
+`E.reportAlert(world, { clientId, kind, note?, logId? }, now)`
+- `kind` : `"coeur" | "malaise" | "respiration" | "idees_noires" | "autre"` (= `DangerKind`). `note` : texte ≤ 500 car.
+- Range `{ id, at, kind, note?, logId? }` dans `world.days[clientId][jour].alerts` (`E.alertsOf(day)` les lit).
+- Séance ouverte → `status: "abandonnee"`, `endedAt: now`, `stopReason: kind`. Aucun remplacement, aucune douleur.
+- Avec coach : message `{ from: "app", kind: "evenement", text, ref: { type: "alerte", id: <alert.id>, label: E.ALERT_LABELS[kind] } }`,
+  ex. « Malaise signalé pendant la séance : séance arrêtée. Alerte transmise à Léa. Note de Julie : « … » » (idées noires : + 3114).
+- Carte : `type: "securite"`, id `c-sec-alert-<alert.id>`, **`top: true`** (en tête de toute la file), titre « Julie a signalé un malaise »,
+  actions `repondre` (« Écrire », principale) · `vu` (« Vu avec Julie ») · `ouvrir` ;
+  `ref: { kind: "alerte", alertId, alertKind, date, logId?, note? }`. Visible le jour même et le lendemain, quel que soit le consentement « forme ».
+- `E.clientState` → `label: "Sécurité"` tant que la carte n'est pas faite.
+- Ce jour-là : `agenda.today = { kind: "repos", alert: true, why }` (physique : « Séance arrêtée : pas d'autre séance aujourd'hui.
+  Avant de reprendre, demande l'avis d'un médecin. » ; idées noires : 3114) ; `E.canStartSession` → `{ ok: false }` après une alerte physique.
+- Solo : alerte rangée + séance arrêtée, aucun message.
+- `E.ALERT_LABELS` : `{ coeur: "Douleur à la poitrine", malaise: "Malaise", respiration: "Souffle difficile", idees_noires: "Idées noires", autre: "Signe inquiétant" }` ; `E.ALERT_KINDS`.
+
+### K2. Arrêter le suivi
+- `E.leaveCoach(world, { clientId }, now)` → `client.status = "termine"`, `endedBy: "eleve"`, `endedAt: now`, événement « Julie a arrêté son suivi. ».
+  Déjà terminé ou pas de coach → même monde.
+- Carte (14 jours) : `type: "activite"`, id `c-act-left-<clientId>-<endedAt>`, titre « Julie a arrêté son suivi »,
+  actions `vu` (principale) · `ouvrir` ; `ref: { kind: "depart", endedAt }`. Statut : « Julie a arrêté son suivi. ».
+- `E.soloWorldFrom(world, clientId, now)` → `World | null` (fonction pure) :
+  `{ v: 1, ns: "solo", createdAt: now, coach: null, clients: [moi], programs: [son programme], days: { [id]: ses journées },
+  messages: [], checkins: [], decisions: [], cards: {}, me: { clientId }, assistant?, appVersion? }`.
+  `moi` : profil gardé (objectifs, cible `targets`, cycle, santé, consentements sans `lastCoachView`), `status: "actif"`, `format: "distance"`,
+  `notes: []`, `tags: []`, facturation remise à zéro ; **retirés** : `invite` (donc `invite.welcome`, K12), `endedBy`, `endedAt`,
+  `provisionalName`, `coachDays`. Programme : `clientId` gardé, sans `templateId` / `templateVersion` / `templateItems` / `templateHead`.
+  Journées : tout (séances, séries, repas, poids, forme, cycle, alertes) sauf la `note` écrite par le coach sur une séance qu'il a notée.
+
+### K3. Envoi groupé
+`E.broadcast(world, { clientIds, text }, now)` : un message `{ from: "coach", kind: "texte", text, broadcast: true }` par élève **actif**
+(inconnus, en pause, terminés : ignorés ; doublons : une fois). 1 à 200 ids, texte 1 à 2000 caractères (après nettoyage) ; sinon,
+ou aucun destinataire actif, ou pas de coach → même monde. Un message `broadcast` ne ferme pas une carte Question.
+
+### K4. Vidéo d'exercice
+- `item.videoUrl` : `https://` seulement, ≤ 300 caractères, sans espace ni identifiants ; sinon retiré par `repairProgram`.
+- `videoUrlOf(v) → string` (`src/domain/program.js`) : l'URL nettoyée, ou `""` si invalide.
+- Gardé par `cloneForClient` / `E.assignProgram`, `E.updateProgram`, `E.propagateTemplate` (le lien de l'élève reste s'il n'y en a pas dans le modèle).
+- `diffPrograms` : « Séance A : Squat goblet, lien de démo ajouté » (ou « modifié », « retiré »).
+
+### K5. Champs du coach
+`E.setCoach(world, { replyDelay?, revenueBefore? }, now)`
+- `replyDelay` : 1–60 caractères ; `null` ou `""` l'efface. `E.replyHoursOf(coach) → number | null` (« sous 24 h en semaine » → 24, « 2 jours » → 48).
+- `revenueBefore` : `{ "2026": 21000 }` (année 2000–2100 → € 0–1 000 000, arrondi au centime) ; fusionné avec l'existant ; une année à `null` est effacée.
+- Carte Question : `ref.replyDelay` (texte) et `ref.replyBy` (instant limite = 1er message + heures) quand un délai est réglé.
+- Démo : Léa `replyDelay: "sous 24 h en semaine"`, `revenueBefore: { "<année en cours>": 21000 }`.
+
+### K6. Mode nutrition
+- `client.nutrition` : `"aucune" | "habitudes" | "calories" | "macros"`. **Lire avec `E.nutritionModeOf(client)`** : champ absent →
+  `"aucune"` en Essentiel, `"habitudes"` sinon ; ancien objet `{ kcal, protein }` → `"calories"`. `E.NUTRITION_MODES`.
+- Cible fixée par le coach : `client.targets = { kcal, protein }` (lue avec `E.coachTargetsOf(client)` ; l'ancien objet `client.nutrition` est encore lu).
+- `E.updateClient(world, { clientId, nutrition })` (`null` : retour au défaut) ; `{ clientId, targets: { kcal 800–8000, protein 0–500 } }` ou `targets: null`.
+  La forme `{ clientId, patch: { … } }` marche aussi. Valeur invalide ou rien à changer → même monde.
+- `E.nutritionFor(world, clientId, now, date?)` → **`null` en mode « aucune »**, sinon :
+```js
+{
+  mode,                        // "habitudes" | "calories" | "macros"
+  date,                        // jour affiché
+  list: Meal[],                // repas du jour
+  meals: number,               // NOMBRE de repas du jour (= list.length)
+  eaten: { kcal, protein },    // total du jour
+  target: { kcal, protein /* null si inconnue */, floorKcal, byCoach, refKg? } | null,
+                               // null : ni fixée par le coach, ni calculable (poids récent ET taille ET année de naissance ET sexe F/M)
+  week: { from, to, days, kcalAvg, proteinAvg } | null,   // mode "calories" seulement : 7 jours finissant HIER, days = jours avec repas chiffrés
+  left: { kcal, protein },     // mode "macros" seulement (0 sinon) : reste du jour
+  over: number,                // mode "macros" seulement (0 sinon) : kcal au-dessus de la cible
+  missing: string[],           // "poids" | "taille" | "âge" | "sexe" (ce qui manque au calcul)
+  why: string,                 // « Léa suit tes repas et tes habitudes, sans chiffres. » / « Cible fixée par Léa : 2 620 kcal par jour, en moyenne sur la semaine. »
+                               // / « Pas encore de cible chiffrée : il manque une pesée récente et ta taille. Léa peut aussi la fixer. »
+  // compatibilité, à ne plus utiliser : kcal, protein, floorKcal, byCoach, estimated (0 sans cible)
+}
+```
+  Affichage : « habitudes » → aucun chiffre ; « calories » → total du jour + `week.kcalAvg` face à `target.kcal`, jamais « Reste » ni verdict ;
+  « macros » → `left` / `over` permis. `plan.nutrition` (todayFor) : même objet, absent en mode « aucune ».
+- Décisions « calories » : seulement en mode `calories` / `macros`, avec poids partagé et objectif perte ou prise ; approuvées, elles écrivent
+  `client.targets` (annulables). Bilan : repas notés ≥ 5 jours et moyenne < 85 % de la cible → pas de baisse, observation
+  « Apport noté bien sous la cible (1 379 / 2 620 kcal) : vérifier avec Antoine avant de baisser. », à la fin de `checkin.summary.text`
+  et dans **`checkin.notes: string[]`** (nouveau champ facultatif).
+- `logMeal` ne crée une « journée recalculée » qu'en mode `macros` avec une cible.
+
+### K7. Fin de programme
+- `E.programProgress(world, clientId, now)` → `{ week, weeks, startedOn, endsOn, daysLeft, over } | null`
+  (null : élève inconnu, pas de programme, programme sans `weeks`, invitation pas encore ouverte).
+  `startedOn` = jour d'assignation (jamais avant l'arrivée) ; `endsOn` = `startedOn + weeks × 7 − 1` ; `week` ∈ [1, weeks] ;
+  `daysLeft` = jours après aujourd'hui jusqu'à `endsOn` (0 le dernier jour et après) ; `over` = aujourd'hui > `endsOn`.
+  Aussi `E.progressOf(client, program, today)` (forme pure).
+- Carte quand `daysLeft <= 7` ou `over` : `type: "activite"`, id `c-act-fin-<programId>-<endsOn>`, titres
+  « Programme de Julie terminé dans 7 jours » · « … terminé demain » · « … se termine aujourd'hui » · « … terminé hier » · « … terminé depuis 5 jours »
+  (« Programme d'Antoine … ») ; why « Full body débutant : semaine 8 sur 8, fin le 27 déc. Prépare la suite : un nouveau cycle, ou 4 semaines de plus. » ;
+  actions `[{ id: "nouveau_cycle", label: "Nouveau cycle", primary: true }, { id: "prolonger", label: "Prolonger de 4 semaines" }, { id: "plus_tard", label: "Plus tard" }]` ;
+  `ref: { kind: "fin_programme", programId, templateId?, endsOn, daysLeft, over, week, weeks, assignPath }`,
+  `assignPath = "#/coach/assigner/<templateId || programId>?eleve=<clientId>&cycle=1"` (encodé).
+- `E.resolveCard(w, cardId, "prolonger", now)` : `weeks + 4` (≤ 104), `version + 1`, événement « Full body débutant prolongé de 4 semaines par Léa : fin le 24 janv. »,
+  carte faite (la nouvelle échéance donne un autre id). `"nouveau_cycle"` → **même monde** (la vue navigue vers `assignPath`).
+  Nouveau programme assigné → autre `programId` → la carte disparaît.
+- **Nouveau cycle à début différé** : `E.assignProgram(world, { templateId, clientIds, id?, start? }, now)` ;
+  `start` absent ou `"maintenant"` : comme avant (tout de suite) ; `"apres_actuel"` : commence le lendemain de `endsOn` du
+  programme en cours (tout de suite s'il n'a pas de `weeks` ou s'il est déjà fini) ; une date `"AAAA-MM-JJ"` : ce jour-là
+  (tout de suite si ce n'est pas dans le futur). Toute autre valeur → **même monde**.
+  Différé : la copie est créée tout de suite (`assignedAt` = ce jour-là à 4 h), l'élève **garde son programme** et reçoit
+  `client.nextProgram = { programId, startsOn }` ; un cycle déjà en attente est remplacé (sa copie retirée) ; un
+  assignProgram immédiat efface `nextProgram`. Message à l'élève : « Nouveau programme de Léa : Haut / Bas (4 séances par
+  semaine). Il prend la suite de ton programme actuel le 28 déc. » (date choisie : « Il commence le 4 janv. »).
+  Le jour `startsOn`, **`E.syncWorld`** (et `E.startNextProgram(world, clientId, now)`, exporté) bascule :
+  `programId = nextProgram.programId`, `nextProgram` supprimé, événement « Haut / Bas commence aujourd'hui. ».
+  Tant qu'un cycle est en attente : **pas de carte ni de statut « fin de programme »**, et `E.programProgress` ajoute
+  `next: { programId, name, startsOn }`.
+- `E.cancelNextProgram(world, { clientId }, now)` (commande, aussi dans `E.COMMANDS`) : retire `client.nextProgram` et sa
+  copie jamais commencée ; événement « Le programme Haut / Bas prévu le 28 déc. est annulé. ». Rien en attente → même monde.
+  La carte « fin de programme » revient si la fin est dans 7 jours ou moins.
+- `E.startNextProgramNow(world, { clientId }, now)` (commande, aussi dans `E.COMMANDS`) : bascule tout de suite —
+  `programId` = la copie, `nextProgram` supprimé, copie **redatée** (`assignedAt = now` : semaine 1 dès aujourd'hui, des
+  séances prévues tout de suite) ; événement « Haut / Bas commence aujourd'hui. ». Rien en attente → même monde.
+- Démo : programmes dimensionnés pour que la plupart des élèves soient en cours ; Émilie finit dans 6 jours (carte visible au départ).
+
+### K8. Absence en présentiel
+- Élève `format: "presentiel"`, ou `"hybride"` les jours `client.coachDays: number[]` (1 = lundi … 7 = dimanche, via `E.updateClient(w, { clientId, coachDays })`, `null` l'efface).
+- Jours fixes seulement : séance prévue non faite → jamais décalée, aucun événement ni décision, la rotation n'avance pas (la même séance
+  attend le prochain rendez-vous) ; jour d'agenda `{ status: "manquee", absent: true, sessionId, name }`.
+- Carte (7 derniers jours, pas les jours « malade ») : `type: "activite"`, id `c-act-abs-<clientId>-<date>`, titres
+  « Sophie n'est pas venue vendredi » / « Gérard n'est pas venu hier » / sexe X : « Sam : pas de séance notée vendredi » ;
+  actions `noter` (principale : « Elle est venue : noter la séance » / « Il est venu : noter la séance » / « Séance faite : la noter »),
+  `decompter` (« Décompter du forfait » si forfait, « Facturer la séance » si paiement à la séance > 0 €, absente sinon), `vu` (« Vu ») ;
+  `ref: { kind: "absence", date, sessionId, sessionName }`. La carte Décrochage ignore ces jours.
+- `E.resolveCard(…, "decompter")` : forfait `sessionsUsed + 1`, ou paiement « en attente » id `pay_abs_<clientId>_<date>` ; une seule fois, carte faite.
+  `"noter"` → même monde : la vue ouvre « Séance faite avec moi » à `ref.date` → `E.logSessionForClient(w, { clientId, date })` (la carte disparaît).
+
+### K9. Temps gagné
+- `E.SAVED_MINUTES` (gelé) : `{ seance_decalee: 3, seance_sautee: 2, rattrapage_propose: 3, seance_retiree: 3, seance_express: 4,
+  exercice_remplace: 4, exercice_retire: 3, hausse_charge: 2, baisse_charge: 2, bilan_prepare: 10 }` — `journee_recalculee` n'y est pas.
+- `E.autopilot(world, from, to)` (instants ou jours) → `{ count, minutes, breakdown: [{ kind, label, count, minutesEach, minutes }], byKind,
+  minutesSaved /* = minutes */, minutesLabel, text, label: "estimation" }` ; `breakdown` trié par minutes décroissantes, `label` sans nombre
+  (« séances décalées »), `minutes = Σ breakdown[].minutes`.
+
+### K10. Deuxième séance le même jour
+`E.canStartSession(world, clientId, now, sessionId?)` :
+```js
+{ ok: true, why: "" }                                                     // séance possible
+{ ok: true, second: true, why: "Deuxième séance aujourd'hui ? Léa le verra." } // une séance déjà comptée aujourd'hui (« Troisième… », solo : « Deuxième séance aujourd'hui ? »)
+{ ok: false, why: "Une séance est déjà en cours." }                       // ou : pas de programme, séance introuvable, alerte physique du jour
+```
+`second` n'existe que s'il vaut `true`. `E.startSession` accepte la 2e séance : sans `sessionId`, c'est la **suivante** du programme
+(pas celle déjà faite). Agenda : jour `{ status: "faite", count: 2 }` (`count` seulement au-delà d'une) ; chaque séance avance la rotation.
+`E.logSessionForClient` (coach) refuse toujours un jour déjà noté.
+
+### K11. Invitation sans prénom
+- `E.addClient(world, { firstName: "", … }, now)` : `firstName` doit être une chaîne (vide permise ; absent → même monde).
+  Vide → « Nouvel élève » (« Nouvel élève 2 »…, ou « Nouveau client » / « Nouvel athlète » selon le mot du coach) et `provisionalName: true`.
+  Rien d'inventé : `sex: "X"` par défaut, pas de `birthYear` s'il n'est pas donné. Accepte aussi `nutrition` (mode) et `coachDays`.
+- `E.acceptInvite(world, { code, firstName? }, now)` : `invite.joinedAt` (la 1re fois), remplace le nom **seulement s'il est provisoire**
+  (supprime `provisionalName`), `me.clientId`. 1re arrivée avec coach : événement « Lucas a rejoint le suivi de Léa. » et carte
+  `c-act-joined-<clientId>-<joinedAt>` (3 jours, `ref: { kind: "arrivee", joinedAt }`, titre « Lucas a rejoint ton suivi »).
+- Avant l'arrivée (`E.awaitingInvite(client, days?)` : invitation sans `joinedAt` et aucune séance notée) : `clientState` →
+  `{ tone: "info", label: "Invitation envoyée", icon: "clock", sentence: "Invitation envoyée, pas encore ouverte." }`,
+  `agenda.today = { kind: "repos", waiting: true, why: "Invitation envoyée, pas encore ouverte : rien n'est prévu avant l'arrivée." }`,
+  aucun jour « prévu », aucune carte. Le programme commence le jour de l'arrivée.
+
+### K13. Pastille du cycle
+`E.setCycleSettings(world, { clientId, showOnHome: boolean }, now)` → `client.cycle.showOnHome` (absent = faux). Rien ne change ou
+valeur non booléenne → même monde. Le cycle ne change jamais le plan.
+
+### Propagation d'un modèle (C-P1-8)
+`E.propagationPreview(world, templateId)` → `[]` tant que `modèle.version <= copie.templateVersion` ; sinon seulement ce qui a changé dans
+le modèle (un exercice que l'élève a réglé lui-même et que le modèle n'a pas touché reste tel quel). `programme.templateItems` (empreinte par exercice) est posé à l'assignation.
+`programme.templateHead` (`{ name, weeks, notes }`, C-P2-10) : empreinte du nom, de la durée (en clair, « 0 » sans durée) et des
+notes du modèle, posée à la copie (`cloneForClient`) et remise à jour à chaque application. À l'application, pour chacun de ces
+trois champs : le modèle l'a changé depuis (empreinte différente) → la valeur du modèle (listée : « Durée : 12 semaines →
+10 semaines », « Nom : … », « Notes du programme modifiées ») ; sinon la valeur de l'élève reste (durée prolongée de 4 semaines,
+nom ou notes écrits pour lui), et n'est pas listée. Copie plus ancienne, sans empreinte : la durée de l'élève reste, le nom et
+les notes du modèle sont repris (comme avant). `headSig(programme)` (domain/program.js) calcule l'empreinte.
+
+### Divers livrés
+- `checkin.notes?: string[]` (voir K6). `Card.top?: boolean` (K1). `Message.broadcast?: true` (K3).
+- `E.progressOf`, `E.awaitingInvite`, `E.replyHoursOf`, `E.targetFor`, `E.weekIntake`, `E.coachTargetsOf` exportés.

@@ -5,9 +5,13 @@ import * as E from "../../src/engine/index.js";
 import { cloneForClient } from "../../src/domain/program.js";
 import { getTemplate } from "../../src/domain/templates.js";
 import { tsAt, addDays } from "../../src/lib/dates.js";
-import { applyActions, applyActionsReport, actionExerciseName } from "../../src/views/student/dictation-apply.js";
-import { byKind, unclear, unclearLines } from "../../src/views/student/dictation-text.js";
+import { applyActions, applyActionsReport, actionExerciseName, NO_SETS } from "../../src/views/student/dictation-apply.js";
+import { allRejected, byKind, unclear, unclearLines, painNote, mealFigures, showMealNumbers, MEAL_MARGIN, DUR_MAX, durScale, durField, durFromField, durHint, switchScale } from "../../src/views/student/dictation-text.js";
 import { validateActions } from "../../src/ai/actions.js";
+import { localDictee } from "../../src/ai/fallback.js";
+import { dicteeCtx } from "../../src/views/student/dictation-ctx.js";
+import { simulate } from "../../src/demo/simulate.js";
+import { DEMO_SEED } from "../../src/config.js";
 
 const TZ = "Europe/Paris";
 const TODAY = "2026-12-21"; // lundi
@@ -70,14 +74,47 @@ test("série sans itemId : correspondance par exercice puis par nom", () => {
   assert.deepEqual(logs(byName.world)[0].sets.map(s => s.exerciseId), ["rowing-barre", "rowing-barre"]);
 });
 
-test("série hors séance : rien n'est inventé, la séance n'est pas commencée", () => {
-  const w = world();
+test("série hors séance : notée hors programme, la séance n'est pas commencée", () => {
+  const w = deepFreeze(world());
   const r = applyActionsReport(w, CTX, [{ type: "serie", exerciseId: "course", exercise: "Course à pied", m: 5000 }], NOW);
-  assert.equal(r.applied.length, 0);
-  assert.equal(r.skipped.length, 1);
-  assert.match(r.skipped[0].why, /^Course à pied : pas dans ta séance du jour\.$/);
-  assert.equal(r.world, w, "monde inchangé (même référence)");
+  assert.equal(r.skipped.length, 0);
+  assert.deepEqual(r.applied.map(a => [a.link, a.free]), [["seances", true]]);
   assert.equal(r.started, null);
+  assert.equal(logs(r.world).length, 0, "aucune séance commencée pour rien");
+  const [free] = today(r.world).free;
+  assert.deepEqual([free.name, free.exerciseId, free.sets, free.by], ["Course à pied", "course", [{ m: 5000 }], "eleve"]);
+  assert.equal(E.freeList(r.world.days.julie).length, 1);
+  const ev = r.world.messages.filter(m => m.from === "app" && m.ref && m.ref.type === "serie");
+  assert.equal(ev.length, 1, "un événement « Hors programme » dans le fil");
+});
+
+test("moment 5 : « squat 80 kilos, 3 séries de 8 » est noté même sans squat dans la séance (Julie)", () => {
+  const w = deepFreeze(world({ template: "tpl-fullbody-debutant" }));
+  assert.ok(!E.todayFor(w, "julie", NOW).items.some(i => i.exerciseId === "squat"), "pas de squat barre dans la séance");
+  const r = applyActionsReport(w, CTX, [{ type: "serie", exerciseId: "squat", exercise: "Squat barre", sets: 3, reps: 8, kg: 80 }], NOW);
+  assert.equal(r.skipped.length, 0, JSON.stringify(r.skipped));
+  assert.equal(r.applied[0].free, true);
+  const [free] = today(r.world).free;
+  assert.equal(free.name, "Squat barre");
+  assert.deepEqual(free.sets, [{ reps: 8, kg: 80 }, { reps: 8, kg: 80 }, { reps: 8, kg: 80 }]);
+  assert.equal(logs(r.world).length, 0);
+  // La courbe du squat voit la série (progrès)
+  assert.equal(E.exerciseSeries(r.world.days.julie, "squat").length, 1);
+  // Même chose un jour de repos, et le lendemain de la date d'analyse (série datée du jour dicté)
+  const y = addDays(TODAY, -1);
+  const r2 = applyActionsReport(w, { clientId: "julie", date: y }, [{ type: "serie", exercise: "Squat", sets: 3, reps: 8, kg: 80 }], NOW);
+  assert.equal(r2.applied.length, 1);
+  assert.equal(r2.world.days.julie[y].free.length, 1);
+});
+
+test("série hors programme : nom inconnu gardé tel quel, plus de 10 séries en deux entrées", () => {
+  const w = world();
+  const r = applyActionsReport(w, CTX, [{ type: "serie", exercise: "Slackline", sets: 12, sec: 30 }], NOW);
+  assert.equal(r.applied.length, 1);
+  const list = today(r.world).free;
+  assert.deepEqual(list.map(e => [e.name, e.sets.length, e.exerciseId]), [["Slackline", 10, undefined], ["Slackline", 2, undefined]]);
+  const long = applyActionsReport(w, CTX, [{ type: "serie", exercise: "x".repeat(80), reps: 5 }], NOW);
+  assert.equal(today(long.world).free[0].name.length, 60, "nom coupé à 60 caractères");
 });
 
 test("série sans répétitions ni durée : rapportée, rien noté", () => {
@@ -103,18 +140,27 @@ test("séance faite : termine la séance en cours (effort et note), sinon la not
   const mine = r.world.messages.filter(m => m.from === "eleve");
   assert.equal(mine.length, 1);
   assert.equal(mine[0].text, "Dure mais bien.");
-  // Sans séance en cours : la séance du jour est notée comme faite
-  const solo = applyActionsReport(w, CTX, [{ type: "seance_faite", rpe: 6 }], NOW);
-  assert.equal(solo.applied.length, 1);
-  assert.equal(logs(solo.world)[0].status, "faite");
+  // Sans aucune série (rien en cours) : rien n'est noté, on dit ce qui manque (une séance vide ne compte pas).
+  const empty = applyActionsReport(w, CTX, [{ type: "seance_faite", rpe: 6 }], NOW);
+  assert.equal(empty.world, w);
+  assert.equal(empty.finished, false);
+  assert.equal(empty.skipped[0].why, NO_SETS);
+  // Séance ouverte sans série : jamais « Séance arrêtée » quand l'élève dit l'avoir faite.
+  const opened = E.startSession(w, { clientId: "julie" }, NOW);
+  const stillOpen = applyActionsReport(opened, CTX, [{ type: "seance_faite", rpe: 6 }], NOW + 60000);
+  assert.equal(stillOpen.world, opened);
+  assert.equal(logs(stillOpen.world)[0].status, "en_cours");
   // Deuxième fois : déjà notée
-  const again = applyActionsReport(solo.world, CTX, [{ type: "seance_faite", rpe: 6 }], NOW + 60000);
-  assert.equal(again.world, solo.world);
+  const again = applyActionsReport(r.world, CTX, [{ type: "seance_faite", rpe: 6 }], NOW + 60000);
+  assert.equal(again.world, r.world);
   assert.match(again.skipped[0].why, /déjà notée/);
-  // Une série après une séance finie : rapportée
-  const late = applyActionsReport(solo.world, CTX, [{ type: "serie", exerciseId: "squat", exercise: "Squat", reps: 5, kg: 80 }], NOW + 60000);
-  assert.equal(late.world, solo.world);
-  assert.match(late.skipped[0].why, /déjà finie/);
+  // Une série après une séance finie : une série en plus (hors programme), jamais une deuxième séance
+  const late = applyActionsReport(r.world, CTX, [{ type: "serie", exerciseId: "squat", exercise: "Squat", reps: 5, kg: 80 }], NOW + 60000);
+  assert.equal(late.skipped.length, 0);
+  assert.equal(late.applied[0].free, true);
+  assert.equal(logs(late.world).length, 1, "pas de deuxième séance");
+  assert.deepEqual(logs(late.world)[0], logs(r.world)[0], "séance finie inchangée");
+  assert.equal(today(late.world).free.length, 1);
 });
 
 test("forme : fusion avec la saisie du jour ; une douleur passe par reportPain", () => {
@@ -137,6 +183,46 @@ test("forme : fusion avec la saisie du jour ; une douleur passe par reportPain",
   const twice = applyActionsReport(hurt.world, CTX, [{ type: "forme", pain: { zone: "genou", score: 6 } }], NOW + 60000);
   assert.equal(twice.world, hurt.world);
   assert.equal(twice.skipped.length, 1);
+});
+
+test("douleur dictée : les mots de l'élève sur la zone sont gardés avec elle (note)", () => {
+  const text = "Squat 3 séries de 5 à 60, bien dormi, mal au genou droit en descendant les escaliers 6/10, midi riz poulet";
+  const r = applyActionsReport(world(), { ...CTX, text }, [{ type: "forme", pain: { zone: "genou", score: 6 } }], NOW);
+  assert.deepEqual(today(r.world).readiness.pain, { zone: "genou", score: 6, note: "mal au genou droit en descendant les escaliers 6/10" });
+  // Une note venue de l'action passe avant le texte
+  const r2 = applyActionsReport(world(), { ...CTX, text }, [{ type: "forme", pain: { zone: "genou", score: 6, note: "Ça tire" } }], NOW);
+  assert.equal(today(r2.world).readiness.pain.note, "Ça tire");
+  // Sans texte : pas de note
+  const r3 = applyActionsReport(world(), CTX, [{ type: "forme", pain: { zone: "genou", score: 3 } }], NOW);
+  assert.deepEqual(today(r3.world).readiness.pain, { zone: "genou", score: 3 });
+});
+
+test("mots de la douleur : la phrase qui nomme la zone, de préférence avec « mal », jamais « mal dormi »", () => {
+  assert.equal(painNote("Mal dormi. Le dos tire un peu, 4 sur 10. Rowing pour le dos 3x10", "bas_dos"), "Le dos tire un peu");
+  assert.equal(painNote("rowing dos 3x10, dos raide 6,5 sur 10", "bas_dos"), "dos raide 6,5 sur 10", "décimale gardée");
+  assert.equal(painNote("Épaule gauche sensible au développé", "epaule"), "Épaule gauche sensible au développé");
+  assert.equal(painNote("mal dormi, genou ok", "genou"), "genou ok", "zone nommée sans mot de douleur : gardée");
+  assert.equal(painNote("rien à voir", "genou"), "");
+  assert.equal(painNote("mal au genou", "orteil"), "", "zone inconnue");
+  assert.equal(painNote(/** @type {any} */ (null), "genou"), "");
+  assert.ok(painNote(`mal au genou ${"très ".repeat(80)}`, "genou").length <= 200);
+});
+
+test("repas estimé : chiffres avec leur marge, seulement si l'élève voit les chiffres", () => {
+  assert.equal(mealFigures({ kcal: 237.4, protein: 15 }, true), `≈ 237 kcal · 15 g de protéines · ${MEAL_MARGIN}`);
+  assert.equal(mealFigures({ kcal: 1240 }, true), `≈ 1\u202f240 kcal · ${MEAL_MARGIN}`);
+  assert.equal(mealFigures({ kcal: 240 }, false), "");
+  assert.equal(mealFigures({}, true), "");
+  assert.equal(mealFigures(null, true), "");
+  // Mode nutrition (K6) : chiffres en « calories » et « macros » seulement ; sans réglage, « habitudes » ou « aucune ».
+  assert.equal(showMealNumbers({ level: "complet" }), false);
+  assert.equal(showMealNumbers({ level: "essentiel" }), false);
+  assert.equal(showMealNumbers({ level: "essentiel", nutrition: "calories" }), true);
+  assert.equal(showMealNumbers({ level: "expert", nutrition: "macros" }), true);
+  assert.equal(showMealNumbers({ level: "expert", nutrition: "habitudes" }), false);
+  assert.equal(showMealNumbers({ level: "expert", nutrition: "aucune" }), false);
+  assert.equal(showMealNumbers({ level: "complet", nutrition: { kcal: 2000, protein: 120 } }), true, "ancienne cible chiffrée");
+  assert.equal(showMealNumbers(null), false);
 });
 
 test("douleur puis série de l'exercice remplacé : la série garde l'exercice fait", () => {
@@ -284,4 +370,78 @@ test("« Pas compris » : des mots simples, jamais le jargon du validateur", () 
   assert.equal(unclear({ why: "message vide" }), "", "rien à montrer");
   assert.equal(unclear({ raw: { type: "x", text: "a".repeat(200) }, why: "type d'action inconnu" }).length <= 66, true, "texte venu de l'IA coupé");
   assert.deepEqual(unclearLines([{ why: "type d'action inconnu" }, { why: "action illisible" }]), ["une partie de ton texte"], "sans doublon");
+});
+
+test("démo de Julie : une série dictée d'un exercice absent de sa séance (squat) est notée hors programme", () => {
+  const now = tsAt("2026-12-21", 18, 0, TZ);
+  const w = deepFreeze(simulate({ seed: DEMO_SEED, now }));
+  const id = w.me.clientId;
+  const plan = E.todayFor(w, id, now);
+  assert.ok(!(plan.items || []).some(i => i.exerciseId === "squat"), "pas de squat barre dans la séance du jour");
+  const ctx = /** @type {any} */ (dicteeCtx(w, id, now));
+  // Chaîne réelle sans IA : analyse locale → validateur → application.
+  const text = "squat 80 kilos, 3 séries de 8";
+  const l = localDictee(text, ctx);
+  const v = validateActions(l.actions, ctx);
+  assert.deepEqual(v.ok.map(a => a.type), ["serie"]);
+  const r = applyActionsReport(w, { clientId: id, date: ctx.date, text }, v.ok, now);
+  assert.equal(r.skipped.length, 0, JSON.stringify(r.skipped));
+  assert.deepEqual(r.applied.map(a => [a.link, a.free]), [["seances", true]]);
+  const day = r.world.days[id][ctx.date];
+  assert.equal(day.free.length, 1);
+  assert.deepEqual([day.free[0].name, day.free[0].exerciseId, day.free[0].sets.length], ["Squat barre", "squat", 3]);
+  assert.ok(!(day.sessions || []).some(s => s.status === "en_cours"), "aucune séance commencée pour rien");
+
+  // Séance du jour en cours : le squat est noté à part, la séance ne bouge pas.
+  const started = E.startSession(w, { clientId: id }, now);
+  const log0 = started.days[id][ctx.date].sessions.find(s => s.status === "en_cours");
+  assert.ok(log0);
+  const r2 = applyActionsReport(started, { clientId: id, date: ctx.date, text }, v.ok, now + 60_000);
+  const day2 = r2.world.days[id][ctx.date];
+  assert.equal(day2.free.length, 1);
+  assert.equal(day2.sessions.find(s => s.id === log0.id).sets.length, log0.sets.length, "séries de la séance inchangées");
+});
+
+test("analyse locale : ce qu'elle écarte elle-même s'affiche dans « Pas compris »", () => {
+  const ctx = { firstName: "Julie", coachFirstName: "Léa", level: "complet", date: TODAY, habits: [], zones: ["genou"] };
+  const l = localDictee("squat barre 3 séries", /** @type {any} */ (ctx));
+  const v = validateActions(l.actions, /** @type {any} */ (ctx));
+  assert.deepEqual(v.ok, []);
+  assert.deepEqual(unclearLines(allRejected(l, v)), ["Squat barre (répétitions ou durée ?)"]);
+  assert.deepEqual(allRejected({ rejected: [{ why: "a" }, null, { raw: 1 }] }, { rejected: [{ why: "b" }] }).map(x => x.why), ["a", "b"]);
+  assert.deepEqual(allRejected(null, undefined), []);
+});
+
+test("durée d'une série : saisie en secondes pour un effort court, en minutes au-delà, lisible (« 2 h 30 »)", () => {
+  // Échelle proposée : gainage en secondes, footing et vélo en minutes.
+  assert.equal(durScale(45), "s");
+  assert.equal(durScale(150), "s");
+  assert.equal(durScale(180), "min");
+  assert.equal(durScale(9000), "min");
+  assert.equal(durScale(undefined), "s");
+  // Nombre du champ : jamais 9000 secondes à lire.
+  assert.equal(durField(9000, "min"), 150);
+  assert.equal(durField(2700, "min"), 45);
+  assert.equal(durField(45, "s"), 45);
+  assert.equal(durField(20, "min"), 1, "1 min au moins");
+  assert.equal(durField(NaN, "s"), 30);
+  // Retour en secondes, borné de 1 s à 6 h (la validation des actions accepte jusqu'à 21600 s).
+  assert.equal(DUR_MAX, 21600);
+  assert.equal(durFromField(165, "min"), 9900);
+  assert.equal(durFromField(400, "min"), DUR_MAX);
+  assert.equal(durFromField(0, "s"), 1);
+  assert.equal(durFromField(40, "s"), 40);
+  assert.equal(validateActions([{ type: "serie", exercise: "Vélo", sets: 1, sec: DUR_MAX }], /** @type {any} */ ({ date: TODAY })).ok.length, 1);
+  // Rappel lisible seulement quand le nombre seul ne suffit pas.
+  assert.equal(durHint(9000, "min"), "2 h 30");
+  assert.equal(durHint(2700, "min"), "");
+  assert.equal(durHint(615, "min"), "10 min 15 s");
+  assert.equal(durHint(90, "s"), "1 min 30 s");
+  assert.equal(durHint(40, "s"), "");
+  assert.equal(durHint(undefined, "s"), "");
+  // Changer d'échelle garde le nombre lu (« 10 » en secondes → 10 minutes), et revient en arrière sans perte.
+  assert.deepEqual(switchScale(10, "s"), { scale: "min", sec: 600 });
+  assert.deepEqual(switchScale(600, "min"), { scale: "s", sec: 10 });
+  assert.deepEqual(switchScale(switchScale(9000, "min").sec, "s"), { scale: "min", sec: 9000 });
+  assert.deepEqual(switchScale(21600, "s"), { scale: "min", sec: DUR_MAX }, "borné à 6 h");
 });

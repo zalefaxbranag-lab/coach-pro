@@ -13,10 +13,10 @@ import {
   answerWord, withoutLabel, speaksToStudent, asSeenBy, roundMin, splitCount, checkinOrder, savedMinutes, fmtElapsed,
   fmtChrono, nextCheckinDay, groupBy, cut, trimFacts, safe,
 } from "../../src/views/coach/queue-logic.js";
-import { shareableMetrics, checkinKpis, prTxt, bilanTemplateFacts } from "../../src/views/coach/checkin-step.js";
+import { shareableMetrics, checkinKpis, prTxt } from "../../src/views/coach/checkin-step.js";
 import { plainText, templateOr } from "../../src/views/coach/queue-ai.js";
 import * as FALLBACK from "../../src/ai/fallback.js";
-import { periodStart, dayTitle, detailEntries, namesLine, undoable } from "../../src/views/coach/autopilot.js";
+import { periodStart, dayTitle, detailEntries, detailList, namesLine, undoable } from "../../src/views/coach/autopilot.js";
 import { receiptsFor } from "../../src/engine/index.js";
 
 const BAD = /\bNaN\b|undefined|\bnull\b|\[object Object\]|Invalid Date/;
@@ -115,9 +115,10 @@ test("bilans : ordre, temps gagné, chrono", () => {
   assert.deepEqual(checkinOrder(pending, cards, null), ["k3", "k2", "k1"]);
   assert.deepEqual(checkinOrder(pending, cards, "k1"), ["k1", "k3", "k2"]);
   assert.deepEqual(checkinOrder(/** @type {any} */ (null), cards, null), []);
-  assert.equal(savedMinutes(3, 6 * 60000), 55);
-  assert.equal(savedMinutes(0, 1000), 0);
-  assert.equal(savedMinutes(1, 60 * 60000), 0);
+  // Barème unique du moteur (E.SAVED_MINUTES.bilan_prepare) : aucune constante dans la vue.
+  assert.equal(savedMinutes(3, 10), 30);
+  assert.equal(savedMinutes(0, 10), 0);
+  assert.equal(savedMinutes(2, NaN), 0);
   assert.equal(fmtElapsed(30000), "moins d'une minute");
   assert.equal(fmtElapsed(125000), "2 min 05 s");
   assert.equal(fmtElapsed(3 * 3600000 + 60000), "3 h 01");
@@ -151,11 +152,6 @@ test("bilans du monde de démo : chiffres lisibles, consentement respecté", () 
   assert.equal(m.readinessAvg, undefined);
   assert.equal(m.mealsDays, undefined);
   assert.ok(!checkinKpis(m, c).some(k => k.key === "poids" || k.key === "forme"));
-  const tf = bilanTemplateFacts(/** @type {any} */ ({ answers: { energy: 2, sleep: 3, stress: 3, hunger: 2 } }), { done: 4, planned: 5, prs: [{}, {}] });
-  assert.deepEqual(tf, ["4 séances sur 5 et 2 records", "énergie basse cette semaine"]);
-  const txt = templateOr(FALLBACK, "bilan", { clientFirstName: "Antoine", facts: tf }, "", 0);
-  assert.match(txt, /Point fort : 4 séances sur 5 et 2 records\. À surveiller : énergie basse cette semaine\./);
-  assert.deepEqual(bilanTemplateFacts(/** @type {any} */ ({}), {}), []);
   assert.equal(prTxt(/** @type {any} */ ({ kg: 80, reps: 5 })), "80 kg × 5");
   assert.equal(prTxt(/** @type {any} */ ({})), "nouveau record");
 });
@@ -184,12 +180,19 @@ test("géré pour toi : période, jours, routine regroupée", () => {
   const auto = autopilot(WORLD, from, NOW);
   assert.ok(auto.count > 0);
   assert.doesNotMatch(auto.text, BAD);
-  const list = WORLD.decisions.filter(d => d.at >= from && d.at <= NOW && (d.family === "logistique" || d.family === "progression")).sort((a, b) => b.at - a.at);
+  const list = detailList(WORLD.decisions, from, NOW);
+  assert.ok(list.length > 0);
+  assert.ok(!list.some(d => d.kind === "journee_recalculee"), "les journées recalculées ne sont pas montrées");
   const entries = detailEntries(list, d => dayKey(d.at, tz));
   const total = entries.reduce((s, e) => s + (e.group ? e.group.length : 1), 0);
   assert.equal(total, list.length);
-  assert.ok(entries.length < list.length, "la routine est regroupée");
-  for (const e of entries) if (e.group) assert.ok(e.kind === "journee_recalculee" || e.kind === "bilan_prepare");
+  for (const e of entries) if (e.group) assert.equal(e.kind, "bilan_prepare");
+  // La routine (bilans préparés) est regroupée par jour.
+  const t = tsAt("2026-12-14", 9, 0, tz);
+  const mk2 = (/** @type {string} */ id, /** @type {string} */ kind, /** @type {number} */ at) => /** @type {any} */ ({ id, kind, at, status: "appliquee", family: "logistique" });
+  const routine = detailEntries([mk2("a", "bilan_prepare", t + 3), mk2("b", "seance_decalee", t + 2), mk2("c", "bilan_prepare", t + 1)], d => dayKey(d.at, tz));
+  assert.equal(routine.length, 2);
+  assert.equal(routine[0].group && routine[0].group.length, 2);
   // « Annuler » ici et dans la fiche suivent la même règle que le moteur.
   for (const c of WORLD.clients) for (const r of receiptsFor(WORLD, c.id, NOW, { by: "coach" })) assert.equal(undoable(WORLD, r.decision, NOW), r.canUndo, r.decision.id);
   assert.equal(namesLine(["Antoine", "Karim", "Antoine"]), "Antoine et Karim");

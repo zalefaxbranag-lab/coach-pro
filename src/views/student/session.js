@@ -16,10 +16,10 @@ import { describeBlock, findItem } from "../../domain/program.js";
 import { getExercise } from "../../domain/exercises.js";
 import { Button, Card, Badge, Notice, Empty, TopBar, Status } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
-import { useToast } from "../../ui/screen.js";
+import { useToast, useConfirm } from "../../ui/screen.js";
 import { targetText, prescText } from "./session-plan.js";
 import { Running } from "./session-run.js";
-import { Congrats, DoneToday } from "./session-end.js";
+import { Congrats, DoneToday, StoppedToday } from "./session-end.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -61,7 +61,9 @@ export function SessionRunner({ base, mode }) {
   // Séance en cours : elle prime (une seule par jour).
   if (today.inProgress && today.log) {
     if (id !== "aujourdhui" && id !== today.log.sessionId) return html`<${OtherInProgress} base=${base} name=${today.log.name} />`;
-    return html`<${Running} base=${base} mode=${mode} me=${me} w=${w} plan=${today}
+    // Direct de la démo : la série que l'élève fait en ce moment (`world.live.cursor`), pour que l'écran la suive.
+    const live = w.live && w.live.cursor && w.live.cursor.logId === today.log.id ? w.live.cursor : null;
+    return html`<${Running} base=${base} mode=${mode} me=${me} w=${w} plan=${today} cursor=${live}
       onFinished=${(/** @type {string} */ logId, /** @type {string} */ date) => setPhase({ kind: "done", logId, date })} />`;
   }
   return html`<${BeforeStart} base=${base} mode=${mode} me=${me} w=${w} id=${id} today=${today} now=${planNow} />`;
@@ -83,6 +85,7 @@ function OtherInProgress({ base, name }) {
 function BeforeStart({ base, mode, me, w, id, today, now }) {
   const nav = useNav();
   const toast = useToast();
+  const confirm = useConfirm();
   const [override, setOverride] = useState(/** @type {'normale'|null} */ (null));
   const chosen = id !== "aujourdhui" ? id : undefined;
   const plan = useMemo(() => (chosen || override ? E.todayFor(w, me.id, now, { sessionId: chosen, mode: override || undefined }) : today), [w, me.id, now, chosen, override, today]);
@@ -91,9 +94,15 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
   const coach = w.coach;
   const level = me.level || "essentiel";
 
-  // Déjà faite aujourd'hui : on montre ce qui a été fait.
+  // Alerte de sécurité aujourd'hui (K1) : séance arrêtée, le coach est prévenu ; jamais « Continuer la séance ».
+  if (today.agenda.today.alert && (!chosen || !check.ok)) {
+    return html`<${StoppedToday} base=${base} me=${me} w=${w} today=${today} coach=${mode === "demo" ? coach : null} />`;
+  }
+  // Déjà faite aujourd'hui : on montre ce qui a été fait (une autre séance reste possible, choisie dans Séances).
   const doneLog = today.log && today.log.status !== "en_cours" ? today.log : null;
-  if (!check.ok && doneLog) return html`<${DoneToday} base=${base} me=${me} w=${w} log=${doneLog} date=${today.date} reason=${check.why} />`;
+  if (doneLog && (!check.ok || !chosen)) {
+    return html`<${DoneToday} base=${base} me=${me} w=${w} log=${doneLog} date=${today.date} reason=${check.ok ? "" : check.why} more=${check.ok} />`;
+  }
   if (!check.ok || !plan) {
     const noProgram = !program || !program.sessions || !program.sessions.length;
     return html`<div class="scroll"><${TopBar} title="Séance" fallback=${base} /><div class="page">
@@ -118,7 +127,14 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
     </div></div>`;
   }
 
-  const start = () => {
+  const start = async () => {
+    // Deuxième séance dans la journée : permise, avec une question douce (« Deuxième séance aujourd'hui ? Léa le verra. »).
+    if (check.second) {
+      const why = check.why || "Deuxième séance aujourd'hui ?";
+      const q = why.indexOf("? ");
+      const ok = await confirm({ title: q > 0 ? why.slice(0, q + 1) : why, text: q > 0 ? why.slice(q + 2) : undefined, confirmLabel: "C'est parti", cancelLabel: "Pas maintenant" });
+      if (!ok) return;
+    }
     const at = Date.now();
     const sid = plan.sessionId;
     const mode = override || undefined;
@@ -155,7 +171,7 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
           ${canOverride && html`<${Button} kind="secondary" size="s" icon="zap" onClick=${() => setOverride("normale")}>Faire la séance normale quand même<//>`}
           ${override && html`<${Notice} tone="info" title="Séance normale, comme tu l'as choisi">Écoute tes sensations : tu peux alléger à tout moment.<//>`}
           ${!readinessDone && !plan.sick && html`<${Notice} tone="info" icon="activity" title="Ta forme du jour adapte la séance"
-              action=${html`<${Button} kind="soft" size="s" icon="activity" onClick=${() => nav.go(`${base}/forme`)}>Faire mon bilan (20 s)<//>`}>
+              action=${html`<${Button} kind="soft" size="s" icon="activity" onClick=${() => nav.go(`${base}/forme`)}>Remplir ma forme (20 s)<//>`}>
             Sommeil, énergie, douleur : trois touches.<//>`}
           ${plan.deload && html`<${Notice} tone="info" icon="waves" title="Semaine allégée">Charges et volume un peu plus bas cette semaine : c'est voulu.<//>`}
           ${(plan.substitutions.length > 0 || plan.removed.length > 0) && html`<${Notice} tone="warn" icon="repeat" title="Adaptée pour aujourd'hui">
@@ -193,7 +209,8 @@ export function PreBlock({ block, level, progItem, cues }) {
   if (block.type === "texte") {
     return html`<div class="sa-pre-text"><${Icon} name="info" size=${18} /><span class="pre wrap-any">${block.text}</span></div>`;
   }
-  const head = block.type === "series" ? "" : describeBlock(/** @type {any} */ ({ ...block, items: block.items.map(i => progItem(i.itemId) || {}) }));
+  // En-tête selon le niveau de l'élève : « Circuit · 3 tours », « Chaque minute · 10 min » (« EMOM 10 min » en Expert).
+  const head = block.type === "series" ? "" : describeBlock(/** @type {any} */ ({ ...block, items: block.items.map(i => progItem(i.itemId) || {}) }), level);
   return html`<div class="list sa-pre-block">
     ${head && html`<div class="sa-pre-head"><${Icon} name=${block.type === "mobilite" ? "person-standing" : block.type === "intervalles" ? "timer" : "layers"} size=${16} />${head}</div>`}
     ${block.items.map(it => html`<div class="row" key=${it.itemId}>

@@ -94,27 +94,70 @@ test("18 élèves, 12 semaines, références et dates cohérentes, rien dans le 
   for (const ck of W.checkins) assert.ok(ck.week <= TODAY, ck.id);
 });
 
-test("file de départ : 5 à 8 cartes variées, Sécurité d'abord ; 11 à 13 élèves « Tout roule »", () => {
-  const q = E.queue(W, NOW);
-  assert.ok(q.length >= 5 && q.length <= 8, `${q.length} cartes`);
-  assert.equal(q[0].type, "securite");
-  const types = new Set(q.map(c => c.type));
-  for (const t of ["securite", "question", "bilan", "decrochage", "bravo", "activite"]) assert.ok(types.has(/** @type {any} */ (t)), `carte ${t}`);
-  for (let i = 1; i < q.length; i++) assert.ok(q[i - 1].rank <= q[i].rank, "cartes rangées");
-  const ok = E.allClear(W, NOW);
-  assert.ok(ok.length >= 11 && ok.length <= 13, `${ok.length} élèves sans rien à faire`);
+/** Bilans laissés à valider au départ : cinq profils contrastés (C-P1-3) ; celui d'Hugo est déjà traité (historique). */
+const FIVE = ["antoine", "thomas", "karim", "ines", "emilie"];
+
+/**
+ * Ce que montre la file de départ : une carte par fonction de l'app (9 au plus). Chaque fonction montrée en démo a sa
+ * carte : sécurité, question d'un élève, bilans groupés, décrochage, décision à valider, record, absence en présentiel,
+ * fin de programme, paiement en retard. D'où 9 cartes et pas 8 : en retirer une cacherait une fonction.
+ * @type {[string, (c:any) => boolean][]}
+ */
+const SHOWN = [
+  ["sécurité", c => c.type === "securite"],
+  ["question", c => c.type === "question"],
+  ["bilans groupés", c => c.type === "bilan" && Array.isArray(c.ref && c.ref.checkinIds)],
+  ["décrochage", c => c.type === "decrochage"],
+  ["décision", c => c.type === "decision"],
+  ["bravo", c => c.type === "bravo"],
+  ["absence en présentiel", c => c.type === "activite" && c.ref && c.ref.kind === "absence"],
+  ["fin de programme", c => c.type === "activite" && c.ref && c.ref.kind === "fin_programme"],
+  ["paiement", c => c.type === "activite" && c.ref && !!c.ref.paymentId],
+];
+
+/**
+ * La file de départ d'un monde de démo : 9 cartes au plus, une par fonction montrée (voir SHOWN), Sécurité d'abord,
+ * « 5 bilans à valider », la décision −150 kcal d'Antoine, la fin de programme d'Émilie, l'absence de Sophie, le
+ * paiement de Thomas ; jamais deux cartes du même type pour un élève ; 11 à 13 élèves « Tout roule ».
+ * @param {World} w @param {number} now @param {string} iso
+ */
+function checkStart(w, now, iso) {
+  const q = E.queue(w, now);
+  assert.ok(q.length >= 5 && q.length <= 9, `${iso} : ${q.length} cartes`);
+  assert.equal(q[0].type, "securite", iso);
+  for (const [name, is] of SHOWN) assert.equal(q.filter(is).length, 1, `${iso} : une carte ${name}`);
+  const pairs = q.map(c => `${c.clientId}|${c.type}`);
+  assert.equal(new Set(pairs).size, pairs.length, `${iso} : deux cartes du même type pour un élève (${pairs.join(", ")})`);
+  for (let i = 1; i < q.length; i++) assert.ok(q[i - 1].rank <= q[i].rank, `${iso} : cartes rangées`);
+  const bilans = q.filter(c => c.type === "bilan");
+  assert.equal(bilans.length, 1, `${iso} : une seule carte pour les bilans`);
+  assert.equal(bilans[0].title, "5 bilans à valider", iso);
+  const ids = /** @type {string[]} */ (bilans[0].ref.checkinIds);
+  assert.deepEqual(ids.map(id => /** @type {any} */ (w.checkins.find(k => k.id === id)).clientId).sort(), [...FIVE].sort(), iso);
+  const abs = q.find(c => c.ref && c.ref.kind === "absence");
+  assert.ok(abs && abs.clientId === "sophie", `${iso} : absence de Sophie`);
+  const pay = q.find(c => c.ref && c.ref.paymentId);
+  assert.ok(pay && pay.clientId === "thomas", `${iso} : paiement de Thomas`);
+  // Le bilan d'Hugo est traité : validé, avec une réponse, dans l'historique.
+  const hugo = w.checkins.filter(k => k.clientId === "hugo").pop();
+  assert.ok(hugo && hugo.status === "valide" && w.messages.some(m => m.clientId === "hugo" && m.from === "coach" && m.at >= /** @type {number} */ (hugo.validatedAt) - 60000),
+    `${iso} : bilan d'Hugo traité (${hugo && hugo.status})`);
+  const dec = q.find(c => c.type === "decision");
+  assert.ok(dec && dec.clientId === "antoine" && /−150 kcal/.test(dec.title), `${iso} : ${dec && dec.title}`);
+  const fin = q.filter(c => c.ref && c.ref.kind === "fin_programme");
+  assert.deepEqual(fin.map(c => c.clientId), ["emilie"], `${iso} : une seule fin de programme, celle d'Émilie`);
+  const ok = E.allClear(w, now);
+  assert.ok(ok.length >= 11 && ok.length <= 13, `${iso} : ${ok.length} élèves sans rien à faire`);
   const withCard = new Set(q.map(c => c.clientId));
-  for (const c of ok) assert.ok(!withCard.has(c.id), `${c.id} : tout roule et une carte à la fois`);
+  for (const c of ok) assert.ok(!withCard.has(c.id), `${iso} : ${c.id} : tout roule et une carte à la fois`);
+}
+
+test("file de départ : 9 cartes au plus, une par fonction montrée, Sécurité d'abord ; 11 à 13 élèves « Tout roule »", () => {
+  checkStart(W, NOW, "départ");
   // Même chose à d'autres jours et heures (la démo se recalcule à l'ouverture).
   for (const iso of ["2026-12-21T06:00:00Z", "2026-12-23T19:30:00Z", "2026-12-26T21:00:00Z", "2027-01-05T09:00:00Z", "2026-06-15T09:00:00Z", "2026-03-29T08:00:00Z"]) {
     const now = Date.parse(iso);
-    const w = simulate({ now });
-    const qq = E.queue(w, now);
-    assert.ok(qq.length >= 5 && qq.length <= 8, `${iso} : ${qq.length} cartes`);
-    assert.equal(qq[0].type, "securite", iso);
-    assert.ok(new Set(qq.map(c => c.type)).size >= 5, `${iso} : cartes variées`);
-    const n = E.allClear(w, now).length;
-    assert.ok(n >= 11 && n <= 13, `${iso} : ${n} « Tout roule »`);
+    checkStart(simulate({ now }), now, iso);
   }
 });
 

@@ -8,6 +8,7 @@
 .sb-chat-id { display: flex; flex-direction: column; gap: 1px; }
 .sb-chat-name { margin: 0; font-family: var(--font-display); font-size: 17px; font-weight: 700; letter-spacing: -.012em; line-height: 1.2; }
 .sb-chat-sub { font-size: 12.5px; color: var(--text-3); line-height: 1.3; }
+.sb-chat-sub svg { display: inline-block; width: 12px; height: 12px; vertical-align: -1px; margin-right: 4px; }
 
 .sb-msgs-wrap { flex: 1 1 auto; min-height: 0; position: relative; display: flex; flex-direction: column; }
 .sb-scroll { scroll-padding-top: 12px; }
@@ -158,6 +159,8 @@ button.sb-pill::after { content: ""; position: absolute; inset: -9px -4px; }
 .sb-answer-t { margin-top: 10px; font-size: 15px; line-height: 1.5; color: var(--text); overflow-wrap: anywhere; }
 .sb-fwd-ghost .btn { margin-left: -14px; }
 .sb-sent-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; }
+/* Gestes proposés sous une réponse (prévenir le coach d'un malaise, noter une douleur). */
+.sb-answer-acts { display: flex; flex-wrap: wrap; gap: 8px; }
 .sb-sent-row .btn { padding: 0 8px; margin-right: -8px; }
 .sb-forward { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 10px 10px 10px 12px; border-radius: 14px; background: var(--accent-soft); }
 .sb-suggest-box { display: flex; flex-direction: column; gap: 10px; margin: 16px 0 4px; }
@@ -255,3 +258,21 @@ button.sb-pill::after { content: ""; position: absolute; inset: -9px -4px; }
   .sb-picker, .sb-fresh, .sb-done-ico, .sb-sent-ico, .sb-rec-dot.on, .sb-undo { animation: none; }
   .sb-assist, .sb-key, .sb-voice-play, .sb-picker button { transition: none; }
 }
+
+/* Dictée : corriger une ligne avant de la noter (feuille) */
+.sb-field { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; }
+.sb-field-k { font-weight: 620; }
+.sb-edit .seg { margin: 2px 0; }
+.sb-dur-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: -8px; min-height: 36px; }
+.sb-dur-row .btn { margin-left: auto; margin-right: -6px; color: var(--accent-text); }
+.sb-dict .row > .icon-btn { margin-right: -4px; color: var(--text-3); }
+
+
+/* Démo d'un autre jour, gardée parce que modifiée (spaces.js, DemoAge) : sous la barre de démo, dans le flux de l'écran,
+   sans rien recouvrir. */
+.sb-demo-age { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 12px; margin: 0 12px 8px; padding: 8px 10px 8px 14px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line-2); position: relative; z-index: 24; }
+.sb-demo-age-t { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; font-weight: 620; color: var(--text); }
+.sb-demo-age-t svg { width: 16px; height: 16px; flex: none; color: var(--accent-text); }
+.sb-demo-age-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.sb-demo-age + .space-body { --safe-t: 0px; }
+@container screen (min-width: 900px) { .sb-demo-age { align-self: center; width: min(760px, calc(100% - 24px)); margin: 0 0 8px; } }

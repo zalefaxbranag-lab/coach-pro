@@ -7,6 +7,7 @@ import { BLOCK_TYPES, GOALS, LEVELS, describeItem, describeBlock, programSummary
 import { TEMPLATES } from "../../src/domain/templates.js";
 import { HEALTH_QUESTIONS, HEALTH_NOTICE, HEALTH_INTRO, HEALTH_OK } from "../../src/domain/health.js";
 import { FOODS, parseMeal } from "../../src/domain/nutrition.js";
+import { howTo } from "../../src/domain/howto.js";
 
 const FORBIDDEN = /\b(trait(?:er|é|ée|és|ées|ement|ements|ons|ez|ent|e|es)?|soign\w*|guéri\w*|guerir|guerison|rééduc\w*|reeduc\w*|diagnost\w*|thérap\w*|therap\w*|patients?|patiente?s?|ordonnances?|prescri\w*)\b/i;
 
@@ -15,6 +16,7 @@ function visibleTexts() {
   /** @type {string[]} */
   const out = [];
   for (const e of EXERCISES) out.push(e.name, ...e.aliases, e.cue || "");
+  for (const e of EXERCISES) { const h = howTo(e.id); if (h) out.push(...h.steps, h.mistake, h.why); }
   for (const x of [...EQUIPMENT, ...REGIONS, ...ZONES, ...GOALS, ...LEVELS]) out.push(x.label);
   for (const b of BLOCK_TYPES) out.push(b.label, b.hint);
   for (const t of TEMPLATES) {

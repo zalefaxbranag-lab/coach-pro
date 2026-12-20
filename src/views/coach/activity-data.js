@@ -20,12 +20,21 @@ import { coachTzOf, todayOf, programFor, scheduleOf } from "../../engine/index.j
  */
 /** @typedef {{ ym: string, paid: number, expected: number }} MonthBar */
 /** @typedef {{ id: string, amount: number, label: string, short: string, ratio: number, near: boolean, passed: boolean }} ThresholdState */
+/**
+ * Rythme et projection (centimes) : `perMonth` moyenne des derniers mois pleins notés dans l'app (3 au plus) ;
+ * `endOfYear` total estimé au 31 décembre ; `target` prochain seuil non dépassé ; `reachOn` jour estimé où il est
+ * atteint cette année (sinon null) ; `nextYear` total estimé sur l'année suivante, `reachNextOn` jour estimé (ou null).
+ * @typedef {{ perMonth: number, months: number, endOfYear: number, target: ThresholdState|null, reachOn: string|null,
+ *   nextYear: number, reachNextOn: string|null }} Projection
+ */
 
 /** Seuils indicatifs 2026 (prestations de services). Montants en euros. */
 export const THRESHOLDS = [
   { id: "tva", amount: 37500, label: "Franchise en base de TVA", short: "Franchise de TVA" },
   { id: "micro", amount: 83600, label: "Plafond micro-entreprise", short: "Plafond micro" },
 ];
+/** Mois pleins pris pour le rythme (les plus récents). */
+export const RHYTHM_MONTHS = 3;
 /** Alerte (ambre) à partir de 80 % d'un seuil. */
 export const ALERT_RATIO = 0.8;
 /** En attente depuis plus de 7 jours : en retard (même règle que la file « À traiter »). */
@@ -132,6 +141,8 @@ export function activityOf(w, now) {
   const clients = (Array.isArray(w.clients) ? w.clients : []).filter(c => c && typeof c.id === "string");
 
   let paidMonth = 0, paidPrev = 0, dueMonth = 0, lateTotal = 0, forecast = 0, ytd = 0;
+  /** Premier mois avec un paiement encaissé noté dans l'app (le rythme ne compte que les mois pleins après lui). */
+  let firstYm = "";
   /** @type {Map<string, number>} */
   const paidByMonth = new Map();
   /** @type {LateItem[]} */
@@ -151,6 +162,7 @@ export function activityOf(w, now) {
       const amount = cents(p.amount);
       if (p.status === "paye") {
         const m = ymOf(p.date);
+        if (!firstYm || m < firstYm) firstYm = m;
         paidByMonth.set(m, (paidByMonth.get(m) || 0) + amount);
         if (p.date >= from && p.date <= to) paidMonth += amount;
         if (p.date >= prevFrom && p.date <= prevTo) paidPrev += amount;
@@ -203,9 +215,12 @@ export function activityOf(w, now) {
     const m = addMonths(ym, -i);
     months.push({ ym: m, paid: paidByMonth.get(m) || 0, expected: i === 0 ? expected : 0 });
   }
+  // Jauge des seuils : ce que le coach a encaissé cette année avant l'app (qu'il déclare), plus ce qui y est noté.
+  const before = revenueBefore(w, year);
+  const total = before + ytd;
   /** @type {ThresholdState[]} */
   const thresholds = THRESHOLDS.map(t => {
-    const ratio = ytd / (t.amount * 100);
+    const ratio = total / (t.amount * 100);
     return { ...t, ratio, near: ratio >= ALERT_RATIO && ratio < 1, passed: ratio >= 1 };
   });
   return {
@@ -213,8 +228,58 @@ export function activityOf(w, now) {
     paidMonth, paidPrev, expected, lateTotal,
     active: activeNow.length, activePrev,
     sessions: sessionsDone(w, from, today), sessionsPrev: sessionsDone(w, prevFrom, prevTo),
-    months, ytd, thresholds, late, forfaits, rows,
+    months, ytd, before, total, thresholds, projection: projectionOf(paidByMonth, firstYm, ym, today, total, thresholds), late, forfaits, rows,
   };
+}
+
+/**
+ * Déjà encaissé dans l'année avant l'app, déclaré par le coach (`coach.revenueBefore`, en euros), en centimes.
+ * @param {World} w @param {string} year
+ */
+export function revenueBefore(w, year) {
+  const rb = w && w.coach ? /** @type {any} */ (w.coach).revenueBefore : null;
+  const v = rb && typeof rb === "object" ? rb[year] : 0;
+  return typeof v === "number" && Number.isFinite(v) && v > 0 ? cents(v) : 0;
+}
+
+/**
+ * Rythme des derniers mois pleins notés dans l'app, et ce qu'il donne d'ici la fin de l'année (rien d'inventé :
+ * null tant qu'il n'y a pas un mois plein de recul). Les seuils repartent de zéro au 1er janvier.
+ * @param {Map<string, number>} paidByMonth centimes encaissés par mois @param {string} firstYm premier mois noté
+ * @param {string} ym mois en cours @param {string} today @param {number} total centimes de l'année (avant + dans l'app)
+ * @param {ThresholdState[]} thresholds @returns {Projection|null}
+ */
+export function projectionOf(paidByMonth, firstYm, ym, today, total, thresholds) {
+  if (!firstYm) return null;
+  /** @type {number[]} */
+  const full = [];
+  for (let i = 1; i <= RHYTHM_MONTHS; i++) { const m = addMonths(ym, -i); if (m > firstYm) full.push(paidByMonth.get(m) || 0); }
+  if (!full.length) return null;
+  const perMonth = Math.round(full.reduce((n, x) => n + x, 0) / full.length);
+  if (!(perMonth > 0)) return null;
+  const perDay = (perMonth * 12) / 365;
+  const year = Number(today.slice(0, 4));
+  const daysLeft = Math.max(0, diffDays(today, `${year}-12-31`));
+  const target = thresholds.find(t => !t.passed) || null;
+  let reachOn = null, reachNextOn = null;
+  if (target) {
+    const need = Math.ceil((target.amount * 100 - total) / perDay);
+    if (need <= daysLeft) reachOn = addDays(today, Math.max(0, need));
+    else {
+      const next = Math.ceil((target.amount * 100) / perDay);
+      if (next <= 365) reachNextOn = addDays(`${year + 1}-01-01`, next - 1);
+    }
+  }
+  return { perMonth, months: full.length, endOfYear: Math.round(total + perDay * daysLeft), target, reachOn, nextYear: perMonth * 12, reachNextOn };
+}
+
+/** « début novembre », « mi-novembre », « fin novembre » (avec l'année si elle diffère). @param {string} key @param {string} [year] année en cours */
+export function aroundText(key, year) {
+  const d = Number(key.slice(8, 10));
+  const m = monthName(ymOf(key));
+  const y = key.slice(0, 4);
+  const when = d <= 10 ? `début ${m}` : d <= 20 ? `mi-${m}` : `fin ${m}`;
+  return year && y !== year ? `${when} ${y}` : when;
 }
 
 /* ---------------- Export CSV ---------------- */

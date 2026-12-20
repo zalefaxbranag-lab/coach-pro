@@ -20,6 +20,7 @@ import { sharedPlan } from "./session.js";
 import { rulesOf, clientOf, daysOf, programFor, tzOf, at, shift, isNum, findSessionAny, sessionItems, logsOf, setsOf, todayOf } from "./util.js";
 import { SeanceNom, laSeance, jourTxt, kgTxt, low } from "./words.js";
 import { arr, addDecision, addMessage, decisionOf, patchDecision } from "./ops.js";
+import { coachTargetsOf } from "./nutrition.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Decision} Decision */
@@ -119,7 +120,7 @@ export function progressionDecisions(world, clientId, date, logId, now) {
   const days = daysOf(world, clientId);
   const day = days[date];
   const log = logsOf(day).find(l => l.id === logId);
-  if (!log || log.status !== "faite" || (log.mode && log.mode !== "normale") || log.by === "coach") return world;
+  if (!log || log.status !== "faite" || (log.mode && log.mode !== "normale") || log.by === "coach" || log.deload === true) return world;
   const R = rulesOf(world);
   const session = findSessionAny(world, clientId, log.sessionId);
   if (!session) return world;
@@ -199,8 +200,10 @@ export function applyEffects(w, d, now) {
     const floor = isNum(data.floorKcal) ? data.floorKcal : 0;
     const kcal = Math.max(floor, Math.round(data.to));
     const c = clientOf(w, d.clientId);
-    const protein = isNum(data.protein) ? data.protein : c && c.nutrition && isNum(c.nutrition.protein) ? c.nutrition.protein : 0;
-    w = setClient(w, d.clientId, { nutrition: { kcal, protein } });
+    const cur = coachTargetsOf(c);
+    const protein = isNum(data.protein) ? data.protein : cur && cur.protein ? cur.protein : 0;
+    // Cible fixée par le coach : `targets` (l'ancien objet rangé dans `nutrition` devient le mode « calories »).
+    w = setClient(w, d.clientId, x => { const n = /** @type {any} */ ({ ...x, targets: { kcal, protein } }); if (x.nutrition && typeof x.nutrition === "object") n.nutrition = "calories"; return n; });
     return addMessage(w, { clientId: d.clientId, from: "app", at: now, kind: "evenement", text: `Nouvel objectif validé${coach ? ` par ${coach}` : ""} : ${num(kcal, 0)} kcal${protein ? ` et ${num(protein, 0)} g de protéines` : ""} par jour.` }, now);
   }
   if (d.kind === "volume" && Array.isArray(data.items)) {
@@ -228,7 +231,12 @@ export function revertEffects(w, d) {
   const data = d.data || {};
   if (d.kind === "calories") {
     const before = data.before && isNum(data.before.kcal) ? { kcal: data.before.kcal, protein: isNum(data.before.protein) ? data.before.protein : 0 } : undefined;
-    return setClient(w, d.clientId, c => { const n = { ...c }; if (before) n.nutrition = before; else delete n.nutrition; return n; });
+    return setClient(w, d.clientId, c => {
+      const n = /** @type {any} */ ({ ...c });
+      if (before) n.targets = before; else delete n.targets;
+      if (n.nutrition && typeof n.nutrition === "object") n.nutrition = "calories";
+      return n;
+    });
   }
   if (d.kind === "volume" && Array.isArray(data.items)) {
     const p = arr(w.programs).find(x => x && x.id === data.programId);
@@ -309,7 +317,7 @@ export function canUndo(world, d, now, by = "eleve") {
     return [now, next].some(t => planSig(world, c, t, data.sessionId, data.itemId) !== planSig(after, c, t, data.sessionId, data.itemId));
   }
   if (d.kind === "calories") {
-    const n = (/** @type {World} */ w) => JSON.stringify((clientOf(w, c.id) || {}).nutrition || null);
+    const n = (/** @type {World} */ w) => JSON.stringify(coachTargetsOf(clientOf(w, c.id)));
     return n(world) !== n(after);
   }
   return setsSig(world, data.programId) !== setsSig(after, data.programId); // volume

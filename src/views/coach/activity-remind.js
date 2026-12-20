@@ -1,8 +1,9 @@
 // @ts-check
 /* Feuille « Relancer » (paiement en retard) et « Proposer le renouvellement » (forfait presque fini) : un message poli,
    prérempli par un modèle (jamais par l'IA : rien d'argent ne part vers l'IA), modifiable, envoyé dans le fil de
-   discussion de l'élève. La carte « À traiter » qui correspond est marquée faite, pour ne pas relancer deux fois. */
-import { html, useState, useEffect } from "../../lib/html.js";
+   discussion de l'élève, ou par WhatsApp / SMS s'il n'ouvre plus l'app. La carte « À traiter » qui correspond est
+   marquée faite, pour ne pas relancer deux fois. */
+import { html, useSeeded } from "../../lib/html.js";
 import { store, useWorld, logError } from "../../lib/store.js";
 import * as E from "../../engine/index.js";
 import { eur, plural, cleanText } from "../../lib/format.js";
@@ -10,6 +11,7 @@ import { fmtDM } from "../../lib/dates.js";
 import { haptic } from "../../lib/haptics.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Button, Badge, TextArea, Avatar } from "../../ui/components.js";
+import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { nb } from "./activity-data.js";
 
@@ -83,13 +85,25 @@ export function sendRemind(w, t, text, now) {
   return E.sendMessage(w, { clientId: t.client.id, from: "coach", kind: "texte", text }, now);
 }
 
+/**
+ * Relance envoyée hors de l'app (WhatsApp, SMS) : la carte de la file est marquée faite, comme une relance dans
+ * l'app (« Relancé le … », pas de deuxième rappel). Même monde s'il n'y a pas de carte.
+ * @param {World} w @param {RemindTarget} t @param {number} now @returns {World}
+ */
+export function markRemindedOutside(w, t, now) {
+  const card = cardFor(w, t, now);
+  return card ? E.cardDone(w, { cardId: card.id }, now) : w;
+}
+
+/** Liens WhatsApp et SMS avec le message (le coach choisit le contact). @param {string} text */
+export const outsideLinks = text => ({ whatsapp: `https://wa.me/?text=${encodeURIComponent(text)}`, sms: `sms:?&body=${encodeURIComponent(text)}` });
+
 /** @param {{ target: RemindTarget|null, onClose: () => void }} props */
 export function RemindSheet({ target, onClose }) {
   const w = useWorld();
   const toast = useToast();
-  const [text, setText] = useState("");
   const key = target ? `${target.kind}:${target.client.id}:${target.kind === "paiement" ? target.payment.id : ""}` : "";
-  useEffect(() => { if (target) setText(draftOf(store.get(), target, Date.now())); }, [key]);
+  const [text, setText] = useSeeded(key, () => (target ? draftOf(store.get(), target, Date.now()) : ""));
   if (!target) return html`<${Sheet} open=${false} onClose=${onClose} />`;
   const c = target.client;
   const name = `${c.firstName} ${c.lastName}`.trim();
@@ -110,6 +124,16 @@ export function RemindSheet({ target, onClose }) {
     onClose();
     toast(`Message envoyé à ${c.firstName}.`, { tone: "ok", undo: () => store.revert(token) });
   };
+  /** Le message part par WhatsApp ou SMS : la relance est notée (annulable). @param {string} via */
+  const outside = via => {
+    const now = Date.now();
+    const t = target;
+    const token = store.update(`Relance de ${c.firstName} par ${via}`, x => markRemindedOutside(x, t, now));
+    haptic("tap");
+    onClose();
+    if (token) toast(`Relance de ${c.firstName} notée (${via}).`, { tone: "ok", undo: () => store.revert(token) });
+  };
+  const links = outsideLinks(clean);
   // Le monde peut changer pendant que la feuille est ouverte (direct de la démo) : l'élève doit toujours exister.
   const exists = w.clients.some(x => x.id === c.id);
   return html`<${Sheet} open=${true} onClose=${onClose} title=${title}
@@ -130,6 +154,18 @@ export function RemindSheet({ target, onClose }) {
         </div>
         <${TextArea} value=${text} onInput=${setText} rows=${6} maxLength=${1000} label="Message" onSubmit=${send} />
         <span class="hint">Il arrive dans votre fil de discussion, dans l'app de ${c.firstName}. Modifie-le à ta façon.</span>
+      </div>
+      <div class="stack cc-remind-out" style="--gap:8px">
+        <span class="small muted">${nb("Ou envoie le même message hors de l'app :")}</span>
+        ${clean && exists
+          ? html`<div class="grid2">
+              <a class="btn secondary" href=${links.whatsapp} target="_blank" rel="noopener noreferrer" onClick=${() => outside("WhatsApp")}><${Icon} name="message-circle" />WhatsApp</a>
+              <a class="btn secondary" href=${links.sms} onClick=${() => outside("SMS")}><${Icon} name="message-square-text" />SMS</a>
+            </div>`
+          : html`<div class="grid2">
+              <${Button} kind="secondary" icon="message-circle" disabled=${true}>WhatsApp<//>
+              <${Button} kind="secondary" icon="message-square-text" disabled=${true}>SMS<//>
+            </div>`}
       </div>
     </div>
   <//>`;

@@ -6,14 +6,15 @@
 import { signed } from "../lib/format.js";
 import { fmtKg } from "./util.js";
 import { zoneLabel } from "../domain/zones.js";
-import { agenda } from "./agenda.js";
+import { agenda, progressOf } from "./agenda.js";
 import { metrics, lastEntryAt, rapidLoss } from "./metrics.js";
 import { painOf, zoneAu, longPain } from "./readiness.js";
 import { sessionInProgress } from "./session.js";
-import { rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, dn, kn, gap, shift, mondayDn, logsOf, setsOf, countsForAgenda, isNum, roundTo, dayWord, dayKeyOf } from "./util.js";
-import { seanceNom, doneOf } from "./words.js";
+import { rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, dn, kn, gap, shift, mondayDn, logsOf, setsOf, countsForAgenda, isNum, roundTo, dayWord, dayKeyOf, awaitingInvite, endDot } from "./util.js";
+import { seanceNom, doneOf, deNom, low, lateTxt } from "./words.js";
 import { arr } from "./ops.js";
 import { isRecordSet } from "./progression.js";
+import { alertsOf, alertTitle } from "./alerts.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -41,10 +42,15 @@ export function lastActivityAt(world, c, now) {
   return last > 0 && last <= now ? last : last > now ? now : null;
 }
 
-/** Semaines d'affilée sans séance manquée (semaines pleines, au moins 2 séances faites). @param {import("./agenda.js").Agenda} ag */
+/**
+ * Semaines d'affilée sans séance manquée (semaines pleines, au moins 2 séances faites), jusqu'à aujourd'hui : une
+ * séance manquée cette semaine (absence en présentiel comprise) remet le compte à zéro.
+ * @param {import("./agenda.js").Agenda} ag
+ */
 export function streakWeeks(ag) {
   const t = dn(ag.date);
   const lastMon = mondayDn(t) - 7;
+  if (ag.days.some(d => dn(d.date) >= lastMon + 7 && dn(d.date) < t && d.status === "manquee" && !d.sick)) return 0;
   let n = 0;
   for (let w = lastMon; w >= lastMon - 7 * 8; w -= 7) {
     const days = ag.days.filter(d => dn(d.date) >= w && dn(d.date) < w + 7);
@@ -74,7 +80,13 @@ export function clientState(world, clientId, now) {
   /** @param {ClientState["tone"]} tone @param {string} label @param {ClientState["icon"]} icon @param {string} sentence @returns {ClientState} */
   const out = (tone, label, icon, sentence) => ({ tone, label, icon, sentence, detail, lastActivityAt: last });
   if (c.status === "en_pause") return out("info", "En pause", "moon", `Suivi en pause : rien de prévu pour ${first}.`);
-  if (c.status === "termine") return out("info", "Terminé", "moon", `Suivi terminé avec ${first}.`);
+  if (c.status === "termine") return out("info", "Terminé", "moon", c.endedBy === "eleve" ? `${first} a arrêté son suivi.` : `Suivi terminé avec ${first}.`);
+  if (awaitingInvite(c, days)) return out("info", "Invitation envoyée", "clock", "Invitation envoyée, pas encore ouverte.");
+  // Alerte signalée par l'élève (K1) : « Sécurité » tant que la carte n'est pas traitée, quel que soit le consentement.
+  for (const date of [today, shift(today, -1)]) {
+    const al = alertsOf(days[date]).filter(x => !(world.cards && world.cards[`c-sec-alert-${x.id}`] && isNum(world.cards[`c-sec-alert-${x.id}`].done))).pop();
+    if (al) return out("danger", "Sécurité", "shield-alert", `${alertTitle(al.kind, first)} ${date === today ? "aujourd'hui" : "hier"}.`);
+  }
   const live = sessionInProgress(world, c.id, now);
   if (live) return out("info", "En séance", "dumbbell", `${first} est en séance : ${doneOf(live.setsDone, live.setsPlanned, "série")}.`);
   // Sécurité
@@ -88,8 +100,9 @@ export function clientState(world, clientId, now) {
     if (lp) return out("warn", "À surveiller", "triangle-alert", `${first} signale une douleur ${zoneAu(lp.zone)} depuis plus de 7 jours.`);
   }
   if (consent.corps !== false && rapidLoss(days, today)) return out("danger", "Sécurité", "shield-alert", `${first} perd plus de 1 % de son poids par semaine.`);
-  // Nouvel élève
-  if (c.since && gap(c.since, today) < 3) return out("info", "Nouveau", "info", `${first} a rejoint ton suivi ${dayWord(c.since, today)}.`);
+  // Nouvel élève : arrivé (invitation ouverte) il y a moins de 3 jours
+  const joined = c.invite && isNum(c.invite.joinedAt) ? dayKeyOf(c.invite.joinedAt, tzOf(c)) : c.since;
+  if (joined && gap(joined, today) < 3 && gap(joined, today) >= 0) return out("info", "Nouveau", "info", endDot(`${first} a rejoint ton suivi ${dayWord(joined, today)}`));
   // Décrochage
   const lastDay = last ? dayKeyOf(last, tzOf(c)) : null;
   const silent = lastDay ? gap(lastDay, today) : c.since ? gap(c.since, today) : 0;
@@ -99,9 +112,27 @@ export function clientState(world, clientId, now) {
     if (missed.length || (ag.schedule.mode === "souple" && silent >= 4)) return out("warn", "À relancer", "triangle-alert", `${first} n'a rien noté depuis ${silent} jours.`);
   }
   // Question sans réponse
-  const lastCoach = arr(world.messages).reduce((m, x) => (x && x.clientId === c.id && x.from === "coach" && x.at <= now ? Math.max(m, x.at) : m), 0);
+  const lastCoach = arr(world.messages).reduce((m, x) => (x && x.clientId === c.id && x.from === "coach" && !x.broadcast && x.at <= now ? Math.max(m, x.at) : m), 0);
   const waiting = arr(world.messages).find(x => x && x.clientId === c.id && x.from === "eleve" && x.at > lastCoach && x.at <= now && x.kind !== "reaction" && !isAck(x.text));
   if (waiting) return out("warn", "Question", "clock", `${first} attend ta réponse.`);
+  // Sujets ouverts (C-P2-8) : passent avant « Record » et « Tout roule ».
+  const props = arr(world.decisions).filter(d => d && d.clientId === c.id && d.status === "proposee");
+  const strat = props.find(d => d.family !== "progression");
+  if (strat) return out("info", "À valider", "clock", `${first} : ${low(strat.title)}, à valider.`);
+  if (props.length) return out("info", "À valider", "clock", props.length > 1 ? `${props.length} hausses de charge à valider.` : "Hausse de charge à valider.");
+  if (arr(world.checkins).some(k => k && k.clientId === c.id && k.status === "a_valider")) return out("info", "Bilan", "clock", `Bilan ${deNom(first)} à valider.`);
+  const late = c.billing ? arr(c.billing.payments).find(p => p && p.status !== "paye" && typeof p.date === "string" && (p.status === "en_retard" || gap(p.date, today) > 7)) : null;
+  if (late) return out("warn", "Paiement", "triangle-alert", `${lateTxt(late.amount, gap(late.date, today))}.`);
+  if (ag && program && (c.format === "presentiel" || c.format === "hybride")) {
+    const abs = ag.days.filter(d => d.absent && !d.sick && d.date < today && gap(d.date, today) <= 7 && !(world.cards && world.cards[`c-act-abs-${c.id}-${d.date}`] && isNum(world.cards[`c-act-abs-${c.id}-${d.date}`].done))).pop();
+    if (abs) return out("warn", "Absence", "triangle-alert", endDot(`Séance en présentiel non notée ${dayWord(abs.date, today)}`));
+  }
+  const pp = program && !c.nextProgram ? progressOf(c, program, today) : null;
+  if (pp && (pp.over || pp.daysLeft <= 7)) {
+    const since = gap(pp.endsOn, today);
+    return out("info", "Fin de programme", "clock", pp.over ? `Programme terminé ${since === 1 ? "hier" : `depuis ${since} jours`}.`
+      : pp.daysLeft === 0 ? "Programme : dernier jour aujourd'hui." : `Programme terminé ${pp.daysLeft === 1 ? "demain" : `dans ${pp.daysLeft} jours`}.`);
+  }
   if (!ag) return out("info", "Sans programme", "info", `${first} attend son programme.`);
   // Bravo
   for (const date of [today, shift(today, -1)]) {

@@ -1,6 +1,6 @@
 // @ts-check
 /* « Ta démo à ton nom » : en 10 secondes, prénom, nom et couleur du coach. La démo est régénérée à ce nom. */
-import { html, useState, useEffect } from "../../lib/html.js";
+import { html, useEffect, useSeeded } from "../../lib/html.js";
 import { ACCENTS, DEFAULT_ACCENT } from "../../config.js";
 import { clean, initials } from "../../lib/format.js";
 import { logError } from "../../lib/store.js";
@@ -15,15 +15,10 @@ import { haptic } from "../../lib/haptics.js";
 /** @param {{ open: boolean, onClose: () => void, onDone: () => void, title?: string }} props */
 export function PersonalizeSheet({ open, onClose, onDone, title = "Ta démo à ton nom" }) {
   const toast = useToast();
-  const [first, setFirst] = useState("");
-  const [last, setLast] = useState("");
-  const [color, setColor] = useState(DEFAULT_ACCENT);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    if (!open) return;
-    const p = demoProfile();
-    setFirst(p?.firstName || ""); setLast(p?.lastName || ""); setColor(p?.color || DEFAULT_ACCENT); setBusy(false);
-  }, [open]);
+  const [first, setFirst] = useSeeded(open, () => demoProfile()?.firstName || "");
+  const [last, setLast] = useSeeded(open, () => demoProfile()?.lastName || "");
+  const [color, setColor] = useSeeded(open, () => demoProfile()?.color || DEFAULT_ACCENT);
+  const [busy, setBusy] = useSeeded(open, () => false);
   // Aperçu en direct de la couleur ; on revient à la couleur d'avant si on ferme sans valider.
   useEffect(() => { if (open) applyAccent(color); }, [open, color]);
   const close = () => { applyAccent(demoProfile()?.color || DEFAULT_ACCENT); onClose(); };

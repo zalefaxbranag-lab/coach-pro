@@ -25,12 +25,87 @@ const fallback = {
   stop: () => {},
 };
 
+/* Règle : un toast ne masque jamais une barre d'action collée en bas de l'écran. Toute barre collée en bas
+   (position sticky ou fixed, ancrée par le bas) est trouvée seule ; les vues peuvent aussi marquer une rangée d'actions
+   du contenu avec `data-toast-clear`. Le toast se pose 10 px au-dessus de la plus haute ; en haut de l'écran si elle
+   est trop haute. Le conteneur et la bulle laissent passer les taps (pointer-events: none) : un bouton recouvert un
+   instant reste utilisable ; seuls les boutons de la bulle (Annuler, Voir) prennent les taps. */
+/** Barres connues (zone de saisie, barres d'enregistrement, dock de séance) et rangées marquées par les vues. */
+const BOTTOM_BARS = ".sb-composer, .cb-bar, .cb-savebar, .cc-inv-cta, .sa-dock, [data-toast-clear]";
+/** Jamais des barres à éviter : les toasts, la barre d'onglets (déjà prise en compte), l'en-tête, les feuilles et calques. */
+const NOT_BARS = ".toasts, .tabbar, .topbar, .sidebar, .sheet, .sheet-backdrop, .tab-guard";
+/**
+ * Barres collées en bas que rien ne déclare : on sonde juste au-dessus du bas de l'écran (ou de la barre d'onglets) et
+ * on remonte de l'élément touché à l'écran, à la recherche d'un élément sticky/fixed ancré par le bas.
+ * @param {Element} screen @param {DOMRect} sr @returns {Set<Element>}
+ */
+function stuckAtBottom(screen, sr) {
+  /** @type {Set<Element>} */
+  const found = new Set();
+  const doc = screen.ownerDocument;
+  if (!doc || typeof doc.elementsFromPoint !== "function" || typeof getComputedStyle !== "function") return found;
+  const tabs = screen.querySelector(".tabbar")?.getBoundingClientRect();
+  const floor = tabs && tabs.height > 0 && tabs.top > sr.top + sr.height / 2 ? tabs.top : sr.bottom;
+  /** @type {Set<Element>} */
+  const seen = new Set();
+  for (const fx of [0.2, 0.5, 0.8]) {
+    for (const dy of [6, 24]) {
+      for (const hit of doc.elementsFromPoint(sr.left + sr.width * fx, floor - dy)) {
+        for (let e = /** @type {Element|null} */ (hit); e && e !== screen; e = e.parentElement) {
+          if (seen.has(e)) break;
+          seen.add(e);
+          if (e.matches(NOT_BARS)) break;
+          const cs = getComputedStyle(e);
+          if ((cs.position === "sticky" || cs.position === "fixed") && cs.bottom !== "auto") { found.add(e); break; }
+        }
+      }
+    }
+  }
+  return found;
+}
+/**
+ * Hauteur à laisser libre sous les toasts : du bas de l'écran au haut de la plus haute barre du bas visible (0 : aucune).
+ * @param {HTMLElement} box conteneur `.toasts`, enfant direct de `.screen` @returns {number}
+ */
+export function toastClearance(box) {
+  const screen = box.parentElement;
+  if (!screen) return 0;
+  const sr = screen.getBoundingClientRect();
+  const bars = new Set([...screen.querySelectorAll(BOTTOM_BARS), ...stuckAtBottom(screen, sr)]);
+  let clear = 0;
+  for (const el of bars) {
+    if (el.closest(".screen") !== screen || el.closest(".sheet")) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1 || r.top < sr.top + sr.height / 2 || r.top >= sr.bottom) continue;
+    clear = Math.max(clear, sr.bottom - r.top);
+  }
+  return clear > 0 ? Math.round(clear + 10) : 0;
+}
+
+/** Écrans affichés (le plus récent en dernier) : les messages de l'app elle-même y passent. @type {{api: ScreenApi, el: () => HTMLElement|null}[]} */
+const hosts = [];
+/** Messages arrivés quand aucun écran n'était affiché (chargement). @type {{text: string, opts: ToastOpts}[]} */
+let queued = [];
+/**
+ * Toast venu de l'app et non d'une vue (stockage, mise à jour) : dans l'écran le plus récent (en mode présentation,
+ * celui du coach plutôt que le téléphone), ou dès qu'un écran s'affiche.
+ * @param {string} text @param {ToastOpts} [opts]
+ */
+export function appToast(text, opts = {}) {
+  const h = [...hosts].reverse().find(x => !x.el()?.closest(".phone")) || hosts[hosts.length - 1];
+  if (h) return h.api.toast(text, opts);
+  queued = [...queued.filter(q => q.text !== text), { text, opts }].slice(-2);
+  return "";
+}
+
 /** @param {{ class?: string, noTabs?: boolean, children?: any }} props */
 export function Screen({ class: cls = "", noTabs = false, children }) {
   const [toasts, setToasts] = useState(/** @type {(ToastOpts & {id: string, text: string})[]} */ ([]));
   const [dialog, setDialog] = useState(/** @type {(ConfirmOpts & {resolve: (v: boolean) => void})|null} */ (null));
   const [stop, setStop] = useState(/** @type {StopKind|null} */ (null));
   const timers = useRef(new Map());
+  const root = useRef(/** @type {HTMLDivElement|null} */ (null));
+  const box = useRef(/** @type {HTMLDivElement|null} */ (null));
   /** @type {ScreenApi} */
   const api = useMemo(() => {
     /** @type {ScreenApi} */
@@ -58,11 +133,66 @@ export function Screen({ class: cls = "", noTabs = false, children }) {
     return a;
   }, []);
   useEffect(() => () => { for (const t of timers.current.values()) clearTimeout(t); }, []);
+  // Messages de l'app (stockage, mise à jour) : cet écran les affiche tant qu'il est le plus récent.
+  useEffect(() => {
+    const me = { api, el: () => root.current };
+    hosts.push(me);
+    const q = queued;
+    queued = [];
+    for (const x of q) api.toast(x.text, x.opts);
+    return () => { const i = hosts.indexOf(me); if (i >= 0) hosts.splice(i, 1); };
+  }, []);
+  // Toasts posés juste au-dessus des barres du bas (zone de saisie, enregistrement…), mesurées à chaque apparition.
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return undefined;
+    let raf = 0, rewatch = false;
+    const measure = () => {
+      const c = toastClearance(el);
+      if (c) el.style.setProperty("--toast-clear", `${c}px`); else el.style.removeProperty("--toast-clear");
+    };
+    // Tant qu'un toast est affiché : une barre qui grandit (dock de séance, zone de saisie sur plusieurs lignes) ou
+    // un écran qui change dessous (toast lancé juste avant une navigation, barre qui apparaît) le fait se replacer.
+    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => later(false)) : null;
+    const screenChanges = new MutationObserver(() => later(true));
+    const observe = () => {
+      ro?.disconnect();
+      if (ro && el.parentElement) for (const b of el.parentElement.querySelectorAll(BOTTOM_BARS)) ro.observe(b);
+    };
+    /** Remesure à l'image suivante (au plus une fois par image). @param {boolean} bars revoir aussi la liste des barres */
+    const later = bars => {
+      rewatch = rewatch || bars;
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        const again = rewatch;
+        rewatch = false;
+        if (!el.childElementCount) return;
+        measure();
+        if (again) observe();
+      });
+    };
+    const place = () => {
+      if (!el.childElementCount) { ro?.disconnect(); screenChanges.disconnect(); el.style.removeProperty("--toast-clear"); return; }
+      measure();
+      observe();
+      if (el.parentElement) screenChanges.observe(el.parentElement, { childList: true, subtree: true });
+    };
+    const mo = new MutationObserver(place); // avant l'affichage : pas de saut
+    mo.observe(el, { childList: true });
+    const onResize = () => later(false);
+    addEventListener("resize", onResize);
+    return () => {
+      mo.disconnect(); ro?.disconnect(); screenChanges.disconnect();
+      removeEventListener("resize", onResize);
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, []);
   /** @param {boolean} v */
   const close = v => { dialog?.resolve(v); setDialog(null); };
-  return html`<div class=${`screen${noTabs ? " no-tabs" : ""}${cls ? ` ${cls}` : ""}`}>
+  return html`<div class=${`screen${noTabs ? " no-tabs" : ""}${cls ? ` ${cls}` : ""}`} ref=${root}>
     <${Ctx.Provider} value=${api}>${children}<//>
-    <div class="toasts" role="status" aria-live="polite">
+    <div class="toasts" role="status" aria-live="polite" ref=${box}>
       ${toasts.map(t => html`<${ToastView} key=${t.id} t=${t} api=${api} />`)}
     </div>
     <${Sheet} open=${!!dialog} onClose=${() => close(false)} title=${dialog?.title || ""}

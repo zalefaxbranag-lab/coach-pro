@@ -10,12 +10,15 @@ import * as E from "../../engine/index.js";
 import { sessionMinutes } from "../../domain/program.js";
 import { Button, Card, Empty, PageHead, ProgressBar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
-import { SessionPreviewSheet, HistorySheet } from "./sessions-sheets.js";
-import { countRecords } from "./session-plan.js";
+import { SessionPreviewSheet, HistorySheet, FreeSheet } from "./sessions-sheets.js";
+import { countRecords, setText } from "./session-plan.js";
 
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../lib/types.js").Program} Program */
 /** @typedef {ReturnType<typeof E.sessionList>[number]} HistEntry */
+/** @typedef {ReturnType<typeof E.freeList>[number]} FreeEntry */
+/** Une ligne d'historique : une séance, ou des séries hors programme (dictées, notées hors séance). */
+/** @typedef {{ kind: 'seance', at: number, h: HistEntry } | { kind: 'libre', at: number, f: FreeEntry }} HistRow */
 
 const cx = (/** @type {any[]} */ ...a) => a.filter(Boolean).join(" ");
 
@@ -35,6 +38,7 @@ export function SessionsView({ base, mode }) {
   const now = useNow(60000);
   const [preview, setPreview] = useState(/** @type {string|null} */ (null));
   const [hist, setHist] = useState(/** @type {HistEntry|null} */ (null));
+  const [free, setFree] = useState(/** @type {FreeEntry|null} */ (null));
   const [more, setMore] = useState(false);
   const me = w.clients.find(c => c.id === w.me.clientId) || null;
   if (!me) {
@@ -46,8 +50,10 @@ export function SessionsView({ base, mode }) {
   const today = E.todayOf(me, now);
   const ag = program && program.sessions.length ? E.agendaFor(w, me.id, now) : null;
   const history = E.sessionList(days, 60);
+  const frees = E.freeList(days, 60);
+  const rows = mergeHistory(history, frees);
   const coach = mode === "demo" ? w.coach : null;
-  const shown = more ? history : history.slice(0, 8);
+  const shown = more ? rows : rows.slice(0, 8);
   /** @param {string} date */
   const histOf = date => history.find(h => h.date === date && h.log.status !== "en_cours") || null;
 
@@ -77,7 +83,7 @@ export function SessionsView({ base, mode }) {
               <div class="sa-sess-main">
                 <section class="section" aria-labelledby="sa-week-h">
                   <div class="section-head"><h2 class="h3" id="sa-week-h">Cette semaine</h2>
-                    <span class="small muted tnum">${done} sur ${Math.max(planned, done)} ${planned > 1 ? "séances" : "séance"}</span></div>
+                    <span class="small muted tnum">${planned > 0 ? E.doneOf(done, planned) : done > 0 ? plural(done, "séance faite", "séances faites") : ""}</span></div>
                   <${Card} class="sa-weekcard">
                     <div class="sa-week" role="list" aria-label="Jours de la semaine">
                       ${week.map(d => {
@@ -140,21 +146,30 @@ export function SessionsView({ base, mode }) {
 
               <div class="sa-sess-side">
                 <section class="section" aria-labelledby="sa-hist-h">
-                  <div class="section-head"><h2 class="h3" id="sa-hist-h">Historique</h2>${history.length > 0 && html`<span class="small muted tnum">${plural(history.length, "séance")}</span>`}</div>
-                  ${history.length
+                  <div class="section-head"><h2 class="h3" id="sa-hist-h">Historique</h2>${rows.length > 0 && html`<span class="small muted tnum">${[history.length ? plural(history.length, "séance") : "", frees.length ? `${frees.length} hors programme` : ""].filter(Boolean).join(" · ")}</span>`}</div>
+                  ${rows.length
                     ? html`<div class="list">
-                        ${shown.map(h => html`<button type="button" class="row" key=${h.log.id} onClick=${() => setHist(h)}>
-                          <span class=${cx("tile", h.log.status === "faite" ? "ok" : h.log.status === "en_cours" ? "info" : "neutral")} aria-hidden="true">
-                            <${Icon} name=${h.log.status === "faite" ? "circle-check" : h.log.status === "en_cours" ? "circle-play" : "circle-pause"} /></span>
-                          <span class="grow stack" style="--gap:2px">
-                            <span class="title clamp1">${h.name}</span>
-                            <span class="subline tnum clamp1">${histLine(h, today)}</span>
-                          </span>
-                          ${countRecords(h.log.sets) > 0 && html`<span class="sa-pr sm"><${Icon} name="trophy" />${countRecords(h.log.sets) > 1 ? `${countRecords(h.log.sets)} records` : "Record"}</span>`}
-                          <${Icon} name="chevron-right" class="chev" />
-                        </button>`)}
+                        ${shown.map(r => r.kind === "libre"
+                          ? html`<button type="button" class="row" key=${`libre:${r.f.entry.id}`} onClick=${() => setFree(r.f)}>
+                              <span class="tile neutral" aria-hidden="true"><${Icon} name="dumbbell" /></span>
+                              <span class="grow stack" style="--gap:2px">
+                                <span class="title clamp1">${r.f.name}</span>
+                                <span class="subline tnum clamp2">${freeLine(r.f, today)}</span>
+                              </span>
+                              <${Icon} name="chevron-right" class="chev" />
+                            </button>`
+                          : html`<button type="button" class="row" key=${r.h.log.id} onClick=${() => setHist(r.h)}>
+                              <span class=${cx("tile", r.h.log.status === "faite" ? "ok" : r.h.log.status === "en_cours" ? "info" : "neutral")} aria-hidden="true">
+                                <${Icon} name=${r.h.log.status === "faite" ? "circle-check" : r.h.log.status === "en_cours" ? "circle-play" : "circle-pause"} /></span>
+                              <span class="grow stack" style="--gap:2px">
+                                <span class="title clamp1">${r.h.name}</span>
+                                <span class="subline tnum clamp2">${histLine(r.h, today)}</span>
+                              </span>
+                              ${countRecords(r.h.log.sets) > 0 && html`<span class="sa-pr sm"><${Icon} name="trophy" />${countRecords(r.h.log.sets) > 1 ? `${countRecords(r.h.log.sets)} records` : "Record"}</span>`}
+                              <${Icon} name="chevron-right" class="chev" />
+                            </button>`)}
                       </div>
-                      ${history.length > 8 && html`<${Button} kind="ghost" block class="mt8" onClick=${() => setMore(!more)}>${more ? "Voir moins" : `Voir tout (${history.length})`}<//>`}`
+                      ${rows.length > 8 && html`<${Button} kind="ghost" block class="mt8" onClick=${() => setMore(!more)}>${more ? "Voir moins" : `Voir tout (${rows.length})`}<//>`}`
                     : html`<${Card}><${Empty} icon="dumbbell" title="Pas encore de séance" text="Tes séances apparaîtront ici, avec tes séries et tes records." /><//>`}
                 </section>
               </div>
@@ -163,7 +178,31 @@ export function SessionsView({ base, mode }) {
     </div>
     ${preview && html`<${SessionPreviewSheet} base=${base} me=${me} w=${w} sessionId=${preview} now=${now} onClose=${() => setPreview(null)} />`}
     ${hist && html`<${HistorySheet} base=${base} me=${me} w=${w} entry=${hist} mode=${mode} onClose=${() => setHist(null)} />`}
+    ${free && html`<${FreeSheet} me=${me} entry=${free} onClose=${() => setFree(null)} />`}
   <//>`;
+}
+
+/**
+ * Séances et séries hors programme dans un seul historique, la plus récente d'abord (par jour, puis par heure).
+ * @param {HistEntry[]} history @param {FreeEntry[]} frees @returns {HistRow[]}
+ */
+export function mergeHistory(history, frees) {
+  /** @type {(HistRow & {date: string})[]} */
+  const rows = [
+    ...history.map(h => ({ kind: /** @type {const} */ ("seance"), date: h.date, at: h.log.startedAt || 0, h })),
+    ...frees.map(f => ({ kind: /** @type {const} */ ("libre"), date: f.date, at: f.at || 0, f })),
+  ];
+  rows.sort((a, b) => (a.date === b.date ? b.at - a.at : a.date < b.date ? 1 : -1));
+  return rows;
+}
+
+/** Une ligne hors programme : « Hier · Hors programme · 3 × 8 × 80 kg ». @param {FreeEntry} f @param {string} today */
+function freeLine(f, today) {
+  const when = diffDays(f.date, today) <= 6 ? cap(fmtDayRel(f.date, today)) : fmtShort(f.date);
+  const sets = f.entry.sets;
+  const same = sets.length > 1 && sets.every(x => setText(x) === setText(sets[0]));
+  const what = same ? `${sets.length} × ${setText(sets[0])}` : sets.length === 1 ? setText(sets[0]) : plural(sets.length, "série");
+  return [when, "hors programme", what].filter(Boolean).join(" · ");
 }
 
 /** Une ligne d'historique : « Hier · 42 min · 17 séries » / « Arrêtée en route ». @param {HistEntry} h @param {string} today */

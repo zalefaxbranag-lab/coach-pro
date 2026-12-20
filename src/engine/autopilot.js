@@ -10,19 +10,35 @@ import { arr } from "./ops.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 
-/** Libellés (un, plusieurs) et minutes estimées par type de décision ou de tâche. */
-const KINDS = {
-  seance_decalee: ["séance décalée", "séances décalées", 3],
-  seance_sautee: ["séance réorganisée", "séances réorganisées", 2],
-  rattrapage_propose: ["rattrapage proposé", "rattrapages proposés", 3],
-  seance_retiree: ["séance retirée", "séances retirées", 3],
-  seance_express: ["séance express proposée", "séances express proposées", 4],
-  exercice_remplace: ["exercice remplacé", "exercices remplacés", 4],
-  exercice_retire: ["exercice retiré", "exercices retirés", 3],
-  journee_recalculee: ["journée recalculée", "journées recalculées", 5],
-  hausse_charge: ["charge ajustée", "charges ajustées", 2],
-  baisse_charge: ["charge allégée", "charges allégées", 2],
-  bilan_prepare: ["bilan préparé", "bilans préparés", 10],
+/**
+ * Barème unique du temps gagné (minutes par décision ou par tâche), exporté pour les vues : rien d'autre ne compte.
+ * Seul ce qu'un coach ferait vraiment à la main est compté : replanifier une séance, remplacer un exercice, ajuster une
+ * charge, préparer un bilan. Les « journées recalculées » (portions après un repas) ne comptent pas.
+ */
+export const SAVED_MINUTES = Object.freeze({
+  seance_decalee: 3,
+  seance_sautee: 2,
+  rattrapage_propose: 3,
+  seance_retiree: 3,
+  seance_express: 4,
+  exercice_remplace: 4,
+  exercice_retire: 3,
+  hausse_charge: 2,
+  baisse_charge: 2,
+  bilan_prepare: 10,
+});
+/** Libellés (un, plusieurs) par type compté. */
+const LABELS = {
+  seance_decalee: ["séance décalée", "séances décalées"],
+  seance_sautee: ["séance réorganisée", "séances réorganisées"],
+  rattrapage_propose: ["rattrapage proposé", "rattrapages proposés"],
+  seance_retiree: ["séance retirée", "séances retirées"],
+  seance_express: ["séance express proposée", "séances express proposées"],
+  exercice_remplace: ["exercice remplacé", "exercices remplacés"],
+  exercice_retire: ["exercice retiré", "exercices retirés"],
+  hausse_charge: ["charge ajustée", "charges ajustées"],
+  baisse_charge: ["charge allégée", "charges allégées"],
+  bilan_prepare: ["bilan préparé", "bilans préparés"],
 };
 
 /** @param {World} w @param {number|string} v @param {boolean} end */
@@ -33,9 +49,17 @@ function toTs(w, v, end) {
 }
 
 /**
- * Résumé de ce que l'app a géré entre `from` et `to` (instants en ms, ou clés de jour incluses).
+ * @typedef {{ kind:string, label:string, count:number, minutesEach:number, minutes:number }} SavedLine
+ * `label` : le nom, sans le nombre, accordé (« séances décalées ») ; `minutes` = `count × minutesEach`.
+ */
+
+/**
+ * Résumé de ce que l'app a géré entre `from` et `to` (instants en ms, ou clés de jour incluses), avec le temps gagné
+ * calculé sur `SAVED_MINUTES` (une estimation, toujours libellée comme telle).
+ * `breakdown` : le détail du calcul, par type (minutes décroissantes). `byKind` et `minutesSaved` : anciens noms.
  * @param {World} world @param {number|string} from @param {number|string} to
- * @returns {{count:number, byKind:{kind:string, label:string, n:number}[], minutesSaved:number, minutesLabel:string, text:string, label:'estimation'}}
+ * @returns {{count:number, minutes:number, breakdown:SavedLine[], byKind:{kind:string, label:string, n:number}[],
+ *   minutesSaved:number, minutesLabel:string, text:string, label:'estimation'}}
  */
 export function autopilot(world, from, to) {
   const a = toTs(world, from, false), b = toTs(world, to, true);
@@ -45,7 +69,7 @@ export function autopilot(world, from, to) {
     if (!d || !isNum(d.at) || d.at < a || d.at > b) continue;
     if (d.family !== "logistique" && d.family !== "progression") continue;
     if (d.status !== "appliquee" && d.status !== "approuvee") continue;
-    if (!(d.kind in KINDS)) continue;
+    if (!(d.kind in SAVED_MINUTES) || d.kind === "bilan_prepare") continue;
     counts.set(d.kind, (counts.get(d.kind) || 0) + 1);
   }
   // Bilans préparés automatiquement (chiffres + résumé), qu'ils soient validés ou non.
@@ -56,14 +80,20 @@ export function autopilot(world, from, to) {
     if (t >= a && t <= b) bilans++;
   }
   if (bilans) counts.set("bilan_prepare", bilans);
-  const byKind = [...counts.entries()]
-    .map(([kind, n]) => { const k = /** @type {any} */ (KINDS)[kind]; return { kind, n, label: `${n} ${n > 1 ? k[1] : k[0]}`, min: n * k[2] }; })
-    .sort((x, y) => y.n - x.n || (x.kind < y.kind ? -1 : 1));
-  const minutesSaved = byKind.reduce((s, k) => s + k.min, 0);
-  const count = byKind.reduce((s, k) => s + k.n, 0);
+  /** @type {SavedLine[]} */
+  const breakdown = [...counts.entries()]
+    .map(([kind, n]) => {
+      const each = /** @type {any} */ (SAVED_MINUTES)[kind];
+      const l = /** @type {any} */ (LABELS)[kind];
+      return { kind, label: n > 1 ? l[1] : l[0], count: n, minutesEach: each, minutes: n * each };
+    })
+    .sort((x, y) => y.minutes - x.minutes || y.count - x.count || (x.kind < y.kind ? -1 : 1));
+  const minutes = breakdown.reduce((s, k) => s + k.minutes, 0);
+  const count = breakdown.reduce((s, k) => s + k.count, 0);
+  const byKind = breakdown.map(k => ({ kind: k.kind, label: `${k.count} ${k.label}`, n: k.count })).sort((x, y) => y.n - x.n || (x.kind < y.kind ? -1 : 1));
   const text = count ? `${joinFr(byKind.slice(0, 3).map(k => k.label))}.` : "Rien à gérer pour l'instant.";
   return {
-    count, byKind: byKind.map(({ kind, label, n }) => ({ kind, label, n })), minutesSaved,
-    minutesLabel: minutesSaved ? `≈ ${fmtDuration(minutesSaved)} gagnées (estimation)` : "", text, label: "estimation",
+    count, minutes, breakdown, byKind, minutesSaved: minutes,
+    minutesLabel: minutes ? `≈ ${fmtDuration(minutes)} gagnées (estimation)` : "", text, label: "estimation",
   };
 }

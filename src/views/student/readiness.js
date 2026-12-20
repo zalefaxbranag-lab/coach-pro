@@ -1,13 +1,14 @@
 // @ts-check
 /* Forme du jour (`…/forme`) : trois questions à grosses touches (sommeil, énergie, douleur). La séance du jour
    s'adapte aussitôt (moteur) et l'écran dit ce qui change, avec la raison. « Je suis malade » met la journée au repos.
-   Préremplissage : paramètres `?sommeil=&energie=&douleur=1` (widget d'Aujourd'hui) ou forme déjà notée. */
-import { html, useState } from "../../lib/html.js";
+   Préremplissage : paramètres `?sommeil=&energie=&douleur=1` (widget d'Aujourd'hui), `?douleur=1&zone=genou` (bouton
+   « Noter une douleur » de l'assistant) ou forme déjà notée. */
+import { html, useEffect, useRef, useState } from "../../lib/html.js";
 import { store, useWorld, useNow } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import * as E from "../../engine/index.js";
-import { ZONES } from "../../domain/zones.js";
+import { ZONES, isZone } from "../../domain/zones.js";
 import { detectDanger } from "../../ai/safety.js";
 import { Button, Chip, Empty, Notice, TextArea, TopBar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
@@ -24,6 +25,14 @@ const cx = (/** @type {any[]} */ ...a) => a.filter(Boolean).join(" ");
 
 /** Entier 1..3 depuis un paramètre d'URL, sinon null. @param {string|undefined} v */
 const p13 = v => { const n = Number(v); return Number.isInteger(n) && n >= 1 && n <= 3 ? n : null; };
+
+/**
+ * Zone à présélectionner depuis l'URL (`?douleur=1&zone=genou`, envoyé par « Noter une douleur » de l'assistant) :
+ * l'id d'une zone connue, sinon null (zone inconnue ou absente, ou pas de `douleur=1`).
+ * @param {Record<string, string>|null|undefined} q
+ * @returns {string|null}
+ */
+export const zoneParam = q => (q && q.douleur === "1" && isZone(q.zone) ? q.zone : null);
 
 /** @param {{ base: string, mode: 'demo'|'solo' }} props */
 export function ReadinessView({ base, mode }) {
@@ -54,8 +63,10 @@ function ReadinessForm({ base, mode, me, plan, top }) {
   const [sleepH, setSleepH] = useState(/** @type {number|null} */ (r && typeof r.sleepH === "number" ? r.sleepH : null));
   const [energy, setEnergy] = useState(/** @type {number|null} */ (p13(q.energie) || (r ? r.energy : null)));
   const [pain, setPain] = useState(/** @type {boolean|null} */ (q.douleur === "1" ? true : r ? !!(r.pain && r.pain.score > 0) : null));
-  const [zone, setZone] = useState(/** @type {string|null} */ (r && r.pain ? r.pain.zone : null));
-  const [score, setScore] = useState(/** @type {number|null} */ (r && r.pain ? r.pain.score : null));
+  // Zone venue de l'assistant : cochée d'office. L'intensité déjà notée ne vaut que pour la même zone.
+  const asked = zoneParam(q);
+  const [zone, setZone] = useState(/** @type {string|null} */ (asked || (r && r.pain ? r.pain.zone : null)));
+  const [score, setScore] = useState(/** @type {number|null} */ (r && r.pain && (!asked || r.pain.zone === asked) ? r.pain.score : null));
   const [note, setNote] = useState("");
   const [result, setResult] = useState(/** @type {Result|null} */ (null));
   const healthZones = (me.health && Array.isArray(me.health.zones) ? me.health.zones : []).map(z => z.zone);
@@ -72,16 +83,19 @@ function ReadinessForm({ base, mode, me, plan, top }) {
     const z = zone, sc = score, s = sleep, e = energy, h = sleepH;
     const date = plan.date;
     const token = store.update("Forme du jour", x => {
+      // Signe grave dans la note (poitrine, malaise…) : une alerte au coach (K1), pas une douleur de zone.
       let n = E.saveReadiness(x, {
-        clientId: me.id, sleep: s, energy: e, pain: pain && z && sc !== null ? { zone: z, score: sc } : null,
+        clientId: me.id, sleep: s, energy: e, pain: !danger && pain && z && sc !== null ? { zone: z, score: sc } : null,
         ...(typeof h === "number" ? { sleepH: h } : {}),
       }, at);
+      if (danger) return E.reportAlert(n, { clientId: me.id, kind: danger.kind, note: text }, at);
       if (n !== x && text && coach && pain && z) {
         n = E.sendMessage(n, { clientId: me.id, from: "eleve", kind: "texte", text,
           ref: { type: "alerte", id: `pain_${date}_${z}`, label: `Douleur ${E.zoneAu(z)}` } }, at);
       }
       return n;
-    });
+    }, { undoable: !danger });
+    if (danger) { stop(danger.kind); nav.go(base, { replace: true }); return; }
     if (!token) { toast("Forme non enregistrée. Réessaie.", { tone: "danger" }); return; }
     haptic("success");
     const after = E.todayFor(token, me.id, at);
@@ -95,7 +109,6 @@ function ReadinessForm({ base, mode, me, plan, top }) {
     setResult({ mode: after ? after.mode : plan.mode, modeWhy: after ? after.modeWhy : "", kind: after ? after.kind : plan.kind, changes, coachAware,
       consult: after ? after.consult : undefined });
     toast("Forme enregistrée.", { icon: "activity", undo: () => { const ok = store.revert(token); if (ok) setResult(null); return ok; } });
-    if (danger) stop(danger.kind);
   };
 
   const sick = async () => {
@@ -108,6 +121,17 @@ function ReadinessForm({ base, mode, me, plan, top }) {
     nav.go(base, { replace: true });
     toast("Repos aujourd'hui. Prends soin de toi.", { icon: "heart", undo: () => store.revert(token) });
   };
+
+  // Venue pour noter une douleur (« Oui » d'Aujourd'hui, assistant), sommeil et énergie déjà connus : la question
+  // douleur s'affiche d'emblée, sans avoir à faire défiler.
+  const painRef = useRef(/** @type {HTMLElement|null} */ (null));
+  const jump = useRef(q.douleur === "1" && !!sleep && !!energy);
+  useEffect(() => {
+    const el = painRef.current;
+    if (!jump.current || !el) return;
+    jump.current = false;
+    el.scrollIntoView({ block: "start" });
+  }, []);
 
   if (result) return html`<${ResultView} base=${base} result=${result} coach=${coach} onEdit=${() => setResult(null)} top=${top} />`;
 
@@ -130,7 +154,7 @@ function ReadinessForm({ base, mode, me, plan, top }) {
         <${NumField} value=${sleepH} onChange=${setSleepH} step=${0.5} min=${0} max=${16} unit="h" label="Heures de sommeil" decimals=${1} from=${7} placeholder="—" />
       </div>
       ${choices({ id: "sa-rq-energy", title: "Ton énergie ?", opts: ENERGY, value: energy, onPick: setEnergy })}
-      <section class="sa-rq" aria-labelledby="sa-rq-pain">
+      <section class="sa-rq" aria-labelledby="sa-rq-pain" ref=${painRef}>
         <h2 class="sa-rq-t" id="sa-rq-pain">Une douleur ?</h2>
         <div class="sa-rq-opts two" role="group" aria-labelledby="sa-rq-pain">
           <button type="button" class="choice" aria-pressed=${String(pain === false)} onClick=${() => { haptic("tick"); setPain(false); }}><${Icon} name="circle-check" /><span>Aucune</span></button>

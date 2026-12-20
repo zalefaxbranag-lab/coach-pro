@@ -29,6 +29,28 @@ export function frSpace(text) {
   return typeof text === "string" ? text.replace(/ ([!?:;»])/g, "\u00a0$1").replace(/« /g, "«\u00a0") : "";
 }
 
+/**
+ * Annonces de l'app dans le fil de l'élève, sans jargon : « RPE 7 » (texte du moteur) devient « effort 7/10 ».
+ * @param {unknown} text @returns {string}
+ */
+export function plainEvent(text) {
+  return typeof text === "string" ? text.replace(/\bRPE\s+(\d+(?:[.,]\d+)?)(?:\s*\/\s*10)?/g, "effort $1/10") : "";
+}
+
+/** Mot du coach pour ses élèves, au pluriel. @type {Record<string, string>} */
+const WORDS = { "élève": "élèves", client: "clients", "athlète": "athlètes" };
+
+/**
+ * Mention d'un envoi groupé du coach (K3, `message.broadcast`) en tête de la bulle : « À tous les élèves de Léa »
+ * (« clients », « athlètes » selon le mot du coach). L'élève sait que ce message n'est pas que pour lui.
+ * @param {{ firstName?: unknown, word?: unknown }|null|undefined} coach @returns {string}
+ */
+export function groupLabel(coach) {
+  const who = coach && typeof coach.word === "string" && WORDS[coach.word] ? WORDS[coach.word] : "élèves";
+  const name = coach && typeof coach.firstName === "string" ? coach.firstName.trim() : "";
+  return name ? `À tous les ${who} de ${name}` : `À tous les ${who} de ton coach`;
+}
+
 /** Écart maximal entre deux bulles d'un même groupe. */
 export const GROUP_GAP_MS = 10 * 60 * 1000;
 /** Émojis proposés pour réagir à un message du coach. */

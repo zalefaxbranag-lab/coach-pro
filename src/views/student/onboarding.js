@@ -8,18 +8,20 @@
 import { html, useEffect, useMemo, useRef, useState } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { store, useWorld } from "../../lib/store.js";
+import { isUnavailable } from "../../lib/idb.js";
 import * as E from "../../engine/index.js";
 import { Badge, Button, Card, Chip, Empty, Input, Notice } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
+import { UNAVAILABLE_LEAD } from "../../ui/app-overlays.js";
 import { haptic } from "../../lib/haptics.js";
 import { applyAccent } from "../../ui/theme.js";
 import { saveSoloAccent, soloAccent } from "../shared/spaces.js";
 import { APP_NAME, ACCENTS, DEFAULT_ACCENT, VERSION } from "../../config.js";
-import { HEALTH_INTRO, HEALTH_NOTICE, HEALTH_OK, isFlagged } from "../../domain/health.js";
+import { HEALTH_IDS, HEALTH_INTRO, HEALTH_NOTICE, HEALTH_OK, isFlagged } from "../../domain/health.js";
 import { GOALS, programSummary, sessionMinutes, itemsOf } from "../../domain/program.js";
 import { initials, clean, cap, plural } from "../../lib/format.js";
-import { dayName, weekday } from "../../lib/dates.js";
+import { dayName, fmtDayRel, weekday } from "../../lib/dates.js";
 import { FlowFrame, Chrono, StepTitle, BigChoice } from "./onboarding-flow.js";
 import { HealthQuestions, allAnswered, answeredCount } from "./health-questions.js";
 import { ScopeRow } from "./privacy-rows.js";
@@ -29,6 +31,7 @@ import {
   SOLO_HEALTH_NOTICE,
 } from "./onboarding-solo.js";
 import { agree, fmtChrono, lowerFirst, NB } from "./settings-words.js";
+import { welcomeOf } from "../shared/invite-link.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -39,25 +42,73 @@ import { agree, fmtChrono, lowerFirst, NB } from "./settings-words.js";
 const remaining = answers => 7 - answeredCount(answers);
 
 /**
- * Première séance prévue : aujourd'hui si c'est un jour de séance, sinon la prochaine.
- * @param {World} w @param {Client} me @param {number} now
- * @returns {{ when: string, name: string, minutes: number, exercises: number }|null}
+ * Première séance, telle que l'accueil la montrera ensuite (jamais « Aujourd'hui » un jour de repos) : aujourd'hui si
+ * c'est un jour de séance (« quand tu veux » si elle est facultative), sinon la prochaine, avec son jour (`when` :
+ * « Lundi 21 » ; `rel` : « demain », « lundi », comme l'accueil l'écrit : « Prévue demain »). Élève invité pas encore
+ * arrivé : l'agenda tel qu'il sera à son arrivée (le programme commence ce jour-là). `why` : la phrase de l'accueil quand
+ * la séance du jour est facultative (« Prévue demain, mais tu peux la faire dès aujourd'hui. »), sinon "".
+ * @param {World} w0 @param {Client} me0 @param {number} now
+ * @returns {{ when: string, rel: string, today: boolean, why: string, name: string, minutes: number, exercises: number }|null}
  */
-function firstSession(w, me, now) {
+export function firstSession(w0, me0, now) {
+  let w = w0, me = me0;
+  // Invitation pas encore ouverte (K11) : rien n'est prévu avant l'arrivée. On regarde l'agenda juste après l'arrivée.
+  if (me.invite && !me.invite.joinedAt) {
+    const joined = E.acceptInvite(w0, { code: me.invite.code }, now);
+    const after = joined !== w0 ? joined.clients.find(c => c.id === me0.id) : null;
+    if (!after) return null;
+    w = joined; me = after;
+  }
   const program = w.programs.find(p => p.id === me.programId);
   const ag = program ? E.agendaFor(w, me.id, now) : null;
   if (!program || !ag) return null;
   const today = E.todayOf(me, now);
-  /** @type {{date: string, sessionId?: string, name?: string}|null} */
+  /** @type {{date: string, sessionId?: string, name?: string, optional?: boolean}|null} */
   let pick = null;
-  if (ag.today && ag.today.kind === "seance") pick = { date: today, sessionId: ag.today.sessionId, name: ag.today.name };
-  else if (ag.next) pick = ag.next;
+  // Première séance possible dès aujourd'hui (nouvel élève) : la phrase du moteur, celle que l'accueil affichera
+  // (« Prévue demain, mais tu peux la faire dès aujourd'hui. »).
+  let why = "";
+  if (ag.today && ag.today.kind === "seance") {
+    pick = { date: today, sessionId: ag.today.sessionId, name: ag.today.name, optional: !!ag.today.optional };
+    if (ag.today.optional && typeof ag.today.why === "string") why = ag.today.why;
+  } else if (ag.next) pick = ag.next;
   if (!pick) return null;
   const s = program.sessions.find(x => x.id === pick?.sessionId);
   const name = pick.name || (s && s.name) || "";
   if (!name) return null;
-  const when = pick.date === today ? "Aujourd'hui" : `${cap(dayName(weekday(pick.date)))} ${Number(pick.date.slice(8, 10))}`;
-  return { when, name, minutes: s ? sessionMinutes(s) : 0, exercises: s ? itemsOf(s).length : 0 };
+  const isToday = pick.date === today;
+  const when = isToday ? (pick.optional ? "Quand tu veux, dès aujourd'hui" : "Aujourd'hui") : `${cap(dayName(weekday(pick.date)))} ${Number(pick.date.slice(8, 10))}`;
+  return { when, rel: fmtDayRel(pick.date, today), today: isToday, why, name, minutes: s ? sessionMinutes(s) : 0, exercises: s ? itemsOf(s).length : 0 };
+}
+
+/**
+ * L'arrivée de l'élève invité, en un seul changement du monde (pur) : prénom, santé, partage, mot de bienvenue du
+ * coach (K12 : son premier message, posté avant l'arrivée, une seule fois), puis l'invitation acceptée. Invitation
+ * refusée (code inconnu) : même monde, rien d'enregistré.
+ * @param {World} w0 @param {{ clientId: string, firstName: string, answers: Record<string, boolean>,
+ *   share: Record<string, boolean> }} a @param {number} now @returns {World}
+ */
+export function joinWorld(w0, a, now) {
+  let x = w0;
+  const c = x.clients.find(k => k.id === a.clientId);
+  if (!c || !c.invite) return w0;
+  const clientId = c.id;
+  const first = clean(a.firstName, 40);
+  if (first && first !== c.firstName) x = E.updateClient(x, { clientId, patch: { firstName: first } }, now);
+  x = E.answerHealth(x, { clientId, answers: a.answers }, now);
+  for (const s of TOGGLE_SCOPES) x = E.setConsent(x, { clientId, scope: s, value: !!a.share[s] }, now);
+  x = E.setConsent(x, { clientId, scope: "cycle", value: "rien" }, now);
+  const welcome = c.invite.joinedAt ? "" : welcomeOf(c);
+  const thread = x.messages.filter(m => m && m.clientId === clientId);
+  const already = !!welcome && thread.some(m => m.from === "coach" && m.text === welcome);
+  if (welcome && !already) {
+    // Écrit par le coach avec l'invitation : il ouvre le fil, avant les annonces déjà posées (nouveau programme…).
+    const oldest = thread.reduce((t, m) => (Number.isFinite(m.at) && m.at < t ? m.at : t), Infinity);
+    x = E.sendMessage(x, { clientId, from: "coach", kind: "texte", text: welcome }, oldest <= now ? oldest - 1 : now);
+  }
+  const joined = E.acceptInvite(x, first ? { code: c.invite.code, firstName: first } : { code: c.invite.code }, now);
+  const after = joined.clients.find(k => k.id === clientId);
+  return after && after.invite && after.invite.joinedAt && joined.me.clientId === clientId ? joined : w0;
 }
 
 /* ================================================================================================================
@@ -75,7 +126,9 @@ export function JoinFlow({ base, clientId }) {
   const t0 = useRef(Date.now());
   const [step, setStep] = useState(0);
   const [dir, setDir] = useState(1);
-  const [name, setName] = useState(me ? me.firstName : "");
+  // Prénom provisoire (« Nouvel élève », invitation sans prénom) : champ vide, l'élève écrit le sien.
+  const provisional = !!me && me.provisionalName === true;
+  const [name, setName] = useState(me && !provisional ? me.firstName : "");
   const [answers, setAnswers] = useState(/** @type {Record<string, boolean>} */ ({}));
   const [share, setShare] = useState(() => consentPreset(me ? me.level : undefined));
   const [sec, setSec] = useState(0);
@@ -106,20 +159,10 @@ export function JoinFlow({ base, clientId }) {
 
   const finish = () => {
     if (saving) return;
-    const code = me.invite ? me.invite.code : "";
     setSaving(true);
     const now = Date.now();
-    const first = clean(name, 40);
-    store.update("Bienvenue", w0 => {
-      let x = w0;
-      const c = x.clients.find(k => k.id === clientId);
-      if (!c) return w0;
-      if (first && first !== c.firstName) x = E.updateClient(x, { clientId, patch: { firstName: first } }, now);
-      x = E.answerHealth(x, { clientId, answers }, now);
-      for (const s of TOGGLE_SCOPES) x = E.setConsent(x, { clientId, scope: s, value: !!share[s] }, now);
-      x = E.setConsent(x, { clientId, scope: "cycle", value: "rien" }, now);
-      return E.acceptInvite(x, { code }, now);
-    }, { undoable: false });
+    const firstName = clean(name, 40);
+    store.update("Bienvenue", w0 => joinWorld(w0, { clientId, firstName, answers, share }, now), { undoable: false });
     const after = store.get().clients.find(c => c.id === clientId);
     if (after && after.invite && after.invite.joinedAt) {
       haptic("success");
@@ -155,7 +198,7 @@ export function JoinFlow({ base, clientId }) {
     const ok = !!clean(name, 40);
     body = html`
       <${StepTitle}>Comment <span class="sc-nowrap">veux-tu</span> qu'on <span class="sc-nowrap">t'appelle${NB}?</span><//>
-      <p class="sc-lead">${Coach} a créé ton espace sous ce prénom. Tu peux le changer.</p>
+      <p class="sc-lead">${provisional ? `${Coach} le verra dans ton suivi.` : `${Coach} a créé ton espace sous ce prénom. Tu peux le changer.`}</p>
       <${Input} value=${name} onInput=${setName} maxLength=${40} label="Ton prénom" placeholder="Ton prénom"
         autoComplete="given-name" enterKeyHint="next" onEnter=${() => ok && next()} class="sc-big-input" />
       <p class="sc-note"><${Icon} name="lock" />Pas d'e-mail ni de mot de passe${NB}: ton espace est déjà prêt.</p>`;
@@ -195,10 +238,11 @@ export function JoinFlow({ base, clientId }) {
         <p class="sc-lead">Bienvenue, ${firstName}. ${Coach} a tout préparé.</p>
       </div>
       <div class="sc-first">
-        <div class="eyebrow">Ta première séance</div>
+        <div class="eyebrow">${first ? "Ta première séance, quand tu veux" : "Ta première séance"}</div>
         ${first
-          ? html`<div class="sc-first-t wrap-any">${first.when} · ${first.name}</div>
-            <div class="sc-first-s">${[first.minutes ? `${first.minutes} min` : "", first.exercises ? plural(first.exercises, "exercice") : ""].filter(Boolean).join(" · ")}</div>`
+          ? html`<div class="sc-first-t wrap-any">${first.name}</div>
+            <div class="sc-first-s">${[first.today ? "" : `Prévue ${first.rel}`, first.minutes ? `${first.minutes} min` : "", first.exercises ? plural(first.exercises, "exercice") : ""].filter(Boolean).join(" · ")}</div>
+            ${first.why && html`<div class="sc-first-s">${first.why}</div>`}`
           : html`<div class="sc-first-t">${Coach} la prépare en ce moment.</div>`}
       </div>
       <p class="sc-note"><${Icon} name="eye" />${Coach} voit${NB}: ${lowerFirst(sharedSummary({ ...share, seances: true, cycle: "rien" }))}. Le reste est privé.</p>
@@ -223,6 +267,8 @@ const RHYTHM = [
   { n: 5, sub: "Si tu t'entraînes déjà beaucoup." },
   { n: 6, sub: "Pour les plus habitués." },
 ];
+/** Réponses santé complètes pour un aperçu (les manquantes à « non » : l'aperçu ne s'en sert pas). @param {Record<string, boolean>} a */
+const fullAnswers = a => Object.fromEntries(HEALTH_IDS.map(id => [id, a[id] === true]));
 /** Fuseau de l'appareil (sinon celui par défaut du moteur). */
 function deviceTz() { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined; } catch { return undefined; } }
 
@@ -253,6 +299,15 @@ export function SoloOnboarding({ base }) {
     ? recommendTemplates({ goal, level, days, equipment: equipmentOf(preset, extras) })
     : []), [goal, level, days, preset, extras]);
   const chosen = proposals.find(p => p.template.id === picked) || proposals[0] || null;
+  // Aperçu de la dernière étape : la vraie première séance du monde qui va naître (pas « Aujourd'hui » un jour de repos).
+  const previewFirst = useMemo(() => {
+    if (step !== last || !chosen || !goal || !level || !days) return null;
+    const now = Date.now();
+    const draft = buildSoloWorld({ firstName: clean(name, 40) || "Moi", goal, level, days, answers: fullAnswers(answers),
+      templateId: chosen.template.id, timezone: deviceTz(), equipment: equipmentOf(preset, extras) }, now);
+    const me = draft ? draft.clients[0] : null;
+    return draft && me ? firstSession(draft, me, now) : null;
+  }, [step, chosen, goal, level, days, preset, extras]);
 
   /** @param {number} n */
   const go = n => {
@@ -271,7 +326,7 @@ export function SoloOnboarding({ base }) {
     const now = Date.now();
     const world = buildSoloWorld({
       firstName: clean(name, 40), goal, level, days, answers, templateId: chosen.template.id,
-      timezone: deviceTz(), appVersion: VERSION,
+      timezone: deviceTz(), appVersion: VERSION, equipment: equipmentOf(preset, extras),
     }, now);
     if (!world) {
       setCreating(false);
@@ -283,9 +338,11 @@ export function SoloOnboarding({ base }) {
     try {
       await store.init(world);
       nav.go(base, { replace: true });
-    } catch {
+    } catch (e) {
       setCreating(false);
-      toast("Le stockage du téléphone n'a pas répondu. Réessaie.", { tone: "danger" });
+      // Stockage refusé (navigation privée…) : réessayer n'y changerait rien ; même phrase que le reste de l'app.
+      if (isUnavailable(e)) toast(`${UNAVAILABLE_LEAD} : ton espace solo ne peut pas y être créé.`, { tone: "danger", duration: 9000 });
+      else toast("Le stockage du téléphone n'a pas répondu. Réessaie.", { tone: "danger" });
     }
   };
 
@@ -375,7 +432,7 @@ export function SoloOnboarding({ base }) {
       </div>`;
     footer = html`<${Button} kind="primary" size="l" block disabled=${!chosen} onClick=${next}>Choisir ce programme<//>`;
   } else {
-    const first = chosen ? chosen.template.sessions[0] : null;
+    const first = previewFirst;
     body = html`
       <${StepTitle}>Ta couleur<//>
       <p class="sc-lead">Pour que l'app te ressemble. Tu pourras la changer dans Moi.</p>
@@ -387,9 +444,11 @@ export function SoloOnboarding({ base }) {
         </button>`)}
       </div>
       <div class="card hero sc-preview" aria-hidden="true">
-        <div class="eyebrow">Aujourd'hui</div>
-        <div class="h2 clamp1">${first ? first.name : "Ta première séance"}</div>
-        <div class="sub small">${chosen ? `${chosen.template.name} · ${chosen.summary}` : ""}</div>
+        <div class="eyebrow">Ta première séance, quand tu veux</div>
+        <div class="h2 clamp1">${first ? first.name : chosen ? chosen.template.sessions[0]?.name || "" : ""}</div>
+        <div class="sub small">${first && first.why ? first.why
+          : first && !first.today ? `Prévue ${first.rel}${chosen ? ` · ${chosen.template.name}` : ""}`
+          : chosen ? `${chosen.template.name} · ${chosen.summary}` : ""}</div>
         <span class="sc-preview-btn"><${Icon} name="play" />Commencer</span>
       </div>`;
     footer = html`<${Button} kind="primary" size="l" block loading=${creating} iconRight="arrow-right" onClick=${create}>C'est parti<//>`;
@@ -421,10 +480,22 @@ function ProposalCard({ p, best, selected, onSelect }) {
     ${p.reasons.length > 0 && html`<span class="sc-prop-why">
       ${p.reasons.map(r => html`<span key=${r}><${Icon} name="check" />${r}</span>`)}
     </span>`}
+    ${p.swaps.length > 0 && html`<span class="sc-prop-swap"><${Icon} name="repeat" />${swapLine(p.swaps)}</span>`}
     ${p.missing.length > 0 && html`<span class="sc-prop-miss"><${Icon} name="info" />${`${p.need} ${p.need > 1 ? "exercices" : "exercice"} sur ${p.total} ${p.need > 1 ? "demandent" : "demande"} aussi${NB}: ${p.missing.map(q => lowerFirst(equipLabel(q))).join(", ")}.`}</span>`}
     <span class="sc-prop-sessions">
       ${sessions.map(s => html`<span key=${s.id} class="sc-prop-chip clamp1">${s.name}</span>`)}
       ${t.sessions.length > sessions.length && html`<span class="sc-prop-chip">+${t.sessions.length - sessions.length}</span>`}
     </span>
   </button>`;
+}
+
+/**
+ * Une ligne pour dire ce qui change avec ton matériel : « Adapté à ton matériel : Presse à cuisses → Squat goblet,
+ * et 3 autres exercices. »
+ * @param {import("./onboarding-solo.js").Swap[]} swaps
+ */
+function swapLine(swaps) {
+  const [a] = swaps;
+  const more = swaps.length - 1;
+  return `Adapté à ton matériel${NB}: ${a.fromName} → ${a.toName}${more > 0 ? `, et ${plural(more, "autre exercice", "autres exercices")}` : ""}.`;
 }

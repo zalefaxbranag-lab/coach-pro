@@ -409,7 +409,7 @@ export const TEMPLATES = [
         ]),
         blk("emom", { minutes: 10 }, [it("burpees", R(1, [8, 8], { note: "Minutes impaires." })), it("gainage-planche", { sec: 30, note: "Minutes paires." })]),
       ]),
-      ses("AMRAP et gainage", "Endurance musculaire", [
+      ses("Circuit et gainage", "Endurance musculaire", [
         blk("mobilite", { minutes: 5 }, [it("high-knees", { sets: 1, sec: 30 }), it("mobilite-hanches", R(1, [6, 6], { note: PAR_COTE })), it("cercles-epaules", R(1, [10, 10]))]),
         blk("amrap", { minutes: 12 }, [
           it("fentes-arriere", R(1, [10, 10], { note: "En alternant les jambes." })),

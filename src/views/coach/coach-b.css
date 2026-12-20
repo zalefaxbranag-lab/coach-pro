@@ -91,6 +91,9 @@
 .cb-stack { display: inline-flex; align-items: center; flex: none; padding-left: 2px; }
 .cb-stack .avatar { --sz: 24px; font-size: 9.5px; box-shadow: 0 0 0 2px var(--surface); }
 .cb-stack > * + * { margin-left: -7px; }
+/* Élève « à venir » (cycle suivant prévu, K7) : après les autres, en retrait ; même taille. */
+.cb-stack-later { display: inline-flex; border-radius: 999px; background: var(--surface); box-shadow: 0 0 0 2px var(--surface); }
+.cb-stack-later .avatar { opacity: .45; }
 .cb-stack-more { position: relative; display: inline-grid; place-items: center; min-width: 24px; height: 24px; padding: 0 5px; border-radius: 999px; background: var(--surface-3); color: var(--text-2); font-size: 11px; font-weight: 700; box-shadow: 0 0 0 2px var(--surface); }
 .cb-who { display: flex; align-items: center; gap: 8px; padding: 0 4px; min-width: 0; }
 
@@ -121,6 +124,15 @@
 .cb-ed.is-wide .cb-phead-btn-t { display: inline; }
 .cb-phead-btn[aria-current="true"] { background: var(--accent); color: var(--accent-ink); }
 .cb-phead-notes { margin: 0; white-space: pre-line; }
+.cb-phead-notes-box { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+.cb-more { position: relative; padding: 2px 0; font-weight: 620; }
+.cb-more::after { content: ""; position: absolute; inset: -12px -10px; }
+/* Semaine en rythme fixe : « Lun : Séance A · Mar : Séance C · … » ; chaque morceau reste d'un seul tenant. */
+.cb-week { margin: 0; display: flex; align-items: flex-start; gap: 8px; color: var(--text); font-weight: 560; }
+.cb-week svg { width: 16px; height: 16px; flex: none; margin-top: 2px; color: var(--accent-text); }
+.cb-week-t { min-width: 0; }
+.cb-week-p { white-space: nowrap; }
+.cb-week .sub { font-weight: 450; }
 
 /* Points à vérifier */
 .cb-issue-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
@@ -138,6 +150,7 @@
 @media (hover: hover) { .cb-ses-toggle:hover { background: var(--surface-2); } }
 .cb-ses-toggle .chev { width: 18px; height: 18px; color: var(--text-3); flex: none; }
 .cb-letter { width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; flex: none; background: var(--accent); color: var(--accent-ink); font-family: var(--font-display); font-weight: 760; font-size: 16px; }
+.cb-letter.is-day { font-size: 12.5px; letter-spacing: -.01em; }
 .cb-ses-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .cb-ses-name { font-family: var(--font-display); font-weight: 700; font-size: 16.5px; letter-spacing: -.01em; }
 .cb-ses-facts { font-size: 13px; color: var(--text-2); white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
@@ -156,6 +169,8 @@
 @media (hover: hover) { button.cb-blk-head:hover { background: var(--surface-3); } }
 .cb-blk-head[aria-current="true"] { background: var(--accent-soft); color: var(--accent-text); }
 @media (pointer: coarse) { button.cb-blk-head { min-height: 44px; } }
+button.cb-blk-head { position: relative; }
+button.cb-blk-head::after { content: ""; position: absolute; inset: -4px 0; } /* 36 → 44 px de zone de tap à la souris, sans changer le dessin (marge du bloc, écart de 4 px) */
 .cb-items { display: flex; flex-direction: column; gap: 4px; }
 .cb-blk.is-chain > .cb-items { margin-left: 15px; padding-left: 8px; border-left: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); }
 .cb-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 54px; padding: 8px 10px 8px 12px; border: 0; border-radius: 12px; background: var(--surface); color: inherit; text-align: left; box-shadow: inset 0 0 0 1px var(--line); transition: background var(--dur), box-shadow var(--dur); }
@@ -166,6 +181,8 @@
 .cb-item-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .cb-item-name { font-weight: 620; font-size: 15px; }
 .cb-item-desc { font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.cb-item-note { font-size: 12.5px; line-height: 1.35; color: var(--text-2); overflow-wrap: anywhere; white-space: pre-line; }
+.cb-chunk { white-space: nowrap; }
 .cb-item .chev { width: 16px; height: 16px; flex: none; color: var(--text-3); }
 .cb-blk-texte { background: transparent; padding: 0; border: 1px dashed var(--line-2); }
 .cb-text-row { display: flex; align-items: flex-start; gap: 10px; width: 100%; min-height: 44px; padding: 10px 12px; border: 0; border-radius: 15px; background: none; color: var(--text-2); font-size: 14px; text-align: left; }
@@ -247,6 +264,9 @@
 .cb-prop > .row + .row::before { left: 54px; }
 .cb-check-row { align-items: flex-start; }
 .cb-check-row > .check { margin-top: 2px; }
+/* Copie touchée quand ce n'est pas le programme en cours : « Prochain programme, dès le lundi 28 déc. » (K7). */
+.cb-prop-when { display: flex; align-items: flex-start; gap: 6px; font-size: 13.5px; font-weight: 560; color: var(--text); }
+.cb-prop-when svg { width: 14px; height: 14px; flex: none; margin-top: 2px; color: var(--accent-text); }
 .cb-changes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .cb-changes li { display: flex; align-items: flex-start; gap: 10px; font-size: 14.5px; }
 .cb-changes svg { width: 16px; height: 16px; margin-top: 2px; flex: none; color: var(--accent-text); }
@@ -282,6 +302,18 @@
 .cb-read-name { max-width: 100%; }
 .cb-read-steps { align-self: stretch; margin: 6px 0 2px; text-align: left; }
 .cb-read-card > .btn { margin-top: 4px; }
+.cb-read-wait { margin: 0; }
+.cb-read-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 4px; }
+.cb-read-note { margin: 0; }
+/* Lecture qui continue derrière l'exemple */
+.cb-bg { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; width: 100%; padding: 10px 12px 10px 14px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line-2); }
+.cb-bg.ok { background: var(--ok-bg); border-color: transparent; }
+.cb-bg.danger { background: var(--danger-bg); border-color: transparent; }
+.cb-bg-name { min-width: 0; }
+.cb-bg-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent); animation: cb-pulse 1.4s ease-in-out infinite alternate; }
+@keyframes cb-pulse { to { box-shadow: 0 0 0 7px color-mix(in srgb, var(--accent) 6%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .cb-bg-dot { animation: none; } }
+.cb-done > .cb-bg { margin-bottom: 8px; }
 
 /* Fin d'import */
 .cb-done { display: flex; flex-direction: column; align-items: center; gap: 10px; padding-top: 40px; max-width: 520px; }
@@ -359,3 +391,29 @@ div.cb-src-line { color: var(--text-2); }
 .cb-as-hint { margin: 0; text-align: center; }
 .cb-as-cols { display: grid; grid-template-columns: minmax(0, 1fr) 360px; align-items: start; gap: 28px; padding-top: 20px; }
 .cb-as-side { position: sticky; top: calc(var(--top-h) + var(--safe-t) + 16px); }
+
+/* Assigner : nouveau cycle (K7) */
+.cb-as-lead { margin: 0 0 -6px; color: var(--text-2); font-size: 15px; line-height: 1.45; }
+.cb-as-lead strong { color: var(--text); font-weight: 680; }
+
+/* Assigner : quand commencer (K7, début différé) — boutons radio dans une liste */
+.cb-when > .row + .row::before { left: 52px; }
+.cb-when-row { align-items: flex-start; min-height: 64px; padding-block: 13px; }
+.cb-when-row.is-on { background: var(--accent-soft); }
+.cb-when-row .title { line-height: 1.3; }
+.cb-when-row .subline { display: block; line-height: 1.4; }
+.cb-radio { flex: none; width: 24px; height: 24px; margin: 0 2px; border-radius: 50%; border: 2px solid var(--line-2); background: var(--surface); display: grid; place-items: center; transition: border-color var(--dur); }
+.cb-radio::after { content: ""; width: 12px; height: 12px; border-radius: 50%; background: var(--accent); transform: scale(0); transition: transform 160ms var(--ease); }
+.cb-when-row.is-on .cb-radio { border-color: var(--accent); }
+.cb-when-row.is-on .cb-radio::after { transform: scale(1); }
+.cb-when-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* Cycle suivant déjà prévu (K7) : éditeur (programme en cours, copie en attente) et fiche élève */
+.cb-next { display: flex; flex-direction: column; gap: 10px; padding: 12px 12px 12px 14px; }
+.cb-next-head { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
+.cb-next-text { padding-top: 1px; }
+.cb-next-text .strong { line-height: 1.3; }
+.cb-next-head > .btn { flex: none; }
+.cb-next-acts { display: flex; flex-wrap: wrap; gap: 8px; padding-left: 50px; }
+/* Téléphone : boutons alignés sous l'icône, sans leur icône, pour tenir sur une ligne (« Démarrer maintenant », « Annuler ce cycle »). */
+@media (max-width: 430px) { .cb-next-acts { padding-left: 0; } .cb-next-acts .btn svg { display: none; } }

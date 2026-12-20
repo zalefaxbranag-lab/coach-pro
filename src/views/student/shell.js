@@ -1,6 +1,7 @@
 // @ts-check
 /* Coquille de l'app élève (démo et solo) : onglets, routes, barrière d'erreur par écran. Un élève invité qui n'a pas
-   encore rejoint voit l'accueil (JoinFlow) ; pendant une séance guidée, les onglets s'effacent. */
+   encore rejoint voit l'accueil (JoinFlow) ; un élève dont le suivi est terminé, l'écran de fin (EndedView) ;
+   pendant une séance guidée, les onglets s'effacent. */
 import { html, useEffect } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { useWorld } from "../../lib/store.js";
@@ -14,7 +15,7 @@ import { ProgressView } from "./progress.js";
 import { ThreadView } from "./thread.js";
 import { AssistantView } from "./assistant.js";
 import { WeeklyView } from "./weekly.js";
-import { StudentSettings } from "./settings.js";
+import { StudentSettings, EndedView } from "./settings.js";
 import { PrivacyView } from "./privacy.js";
 import { CycleView } from "./cycle.js";
 import { HealthView } from "./health.js";
@@ -34,6 +35,12 @@ export function StudentShell({ base, mode }) {
   if (mode === "demo" && me.invite && !me.invite.joinedAt) {
     return html`<div class="shell"><div class="shell-main">
       <${ErrorBoundary} key=${`join-${me.id}`} where="eleve:accueil"><${JoinFlow} base=${base} clientId=${me.id} /><//>
+    </div></div>`;
+  }
+  // Suivi terminé (K2) : plus d'app de suivi, l'historique continue dans l'espace solo.
+  if (mode === "demo" && me.status === "termine") {
+    return html`<div class="shell"><div class="shell-main">
+      <${ErrorBoundary} key=${`fin-${me.id}`} where="eleve:fin"><${EndedView} /><//>
     </div></div>`;
   }
   const rest = nav.path.startsWith(base) ? nav.path.slice(base.length) : "";

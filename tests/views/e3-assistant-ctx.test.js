@@ -1,0 +1,120 @@
+// Assistant hors IA (K16) : une suggestion n'est montrée que si la réponse automatique y répond vraiment.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { answersLocally } from "../../src/views/student/assistant-ctx.js";
+import { localAnswer } from "../../src/ai/fallback.js";
+
+const CTX = { firstName: "Julie", coachFirstName: "Léa", level: /** @type {const} */ ("complet"), goal: "Reprendre", planToday: "Repos", recent: [] };
+const SORRY = "Je ne peux pas te répondre pour le moment. Transmets ta question à Léa : tu auras sa réponse dans le fil.";
+
+test("K16 : excuse générique, vide ou sécurité → suggestion masquée ; vraie réponse → montrée", () => {
+  /** @param {Record<string, any>} known */
+  const fake = known => /** @param {string} q */ q => known[q] || { reply: SORRY, toCoach: true, label: "réponse automatique" };
+  const answer = fake({
+    "Combien de repos entre les séries ?": { reply: "Aujourd'hui : 90 s entre les séries de squat.", toCoach: false },
+    "Je ressens une gêne au genou": { reply: "", danger: true, kind: "douleur" },
+    "Vide ?": { reply: "   " },
+    "Marqué générique": { reply: "Autre texte", generic: true },
+    "Marqué connu": { reply: SORRY, known: true },
+  });
+  assert.equal(answersLocally(answer, "Combien de repos entre les séries ?", CTX), true);
+  assert.equal(answersLocally(answer, "Je peux remplacer le squat ?", CTX), false);
+  assert.equal(answersLocally(answer, "Je ressens une gêne au genou", CTX), false);
+  assert.equal(answersLocally(answer, "Vide ?", CTX), false);
+  assert.equal(answersLocally(answer, "Marqué générique", CTX), false);
+  assert.equal(answersLocally(answer, "Marqué connu", CTX), true);
+  assert.equal(answersLocally(() => null, "Combien de repos entre les séries ?", null), false);
+});
+
+test("K16 : avec la vraie réponse automatique, jamais d'exception ; une question sans rapport n'est jamais « connue »", () => {
+  for (const q of ["Je peux remplacer le squat ?", "Combien de repos entre les séries ?", "J'ai raté ma séance, je fais quoi ?", "Je ressens une gêne au genou"]) {
+    assert.equal(typeof answersLocally(localAnswer, q, CTX), "boolean", q);
+    assert.equal(typeof answersLocally(localAnswer, q, { ...CTX, coachFirstName: "" }), "boolean", q);
+  }
+  assert.equal(answersLocally(localAnswer, "Quelle est la capitale du Pérou ?", CTX), false);
+});
+
+test("réponse automatique : le plan du jour, la règle de séance ratée, le rythme et le matériel restent sur le téléphone", async () => {
+  const E = await import("../../src/engine/index.js");
+  const { simulate } = await import("../../src/demo/simulate.js");
+  const { DEMO_SEED } = await import("../../src/config.js");
+  const { tsAt } = await import("../../src/lib/dates.js");
+  const { questionCtx, localCtx } = await import("../../src/views/student/assistant-ctx.js");
+  const now = tsAt("2026-12-21", 9, 0, "Europe/Paris");
+  const w0 = simulate({ seed: DEMO_SEED, now });
+  const id = w0.me.clientId;
+  const w = { ...w0, clients: w0.clients.map(c => (c.id === id ? { ...c, equipment: ["halteres", "banc"] } : c)) };
+  const q = questionCtx(w, id, now);
+  const l = localCtx(w, id, now);
+  assert.ok(q && l);
+  if (!q || !l) return;
+  // Ce qui part à l'IA ne change pas : aucun des champs du téléphone.
+  for (const k of ["plan", "missed", "schedule", "equipment"]) assert.equal(k in q, false, k);
+  assert.deepEqual({ ...l, plan: undefined, missed: undefined, schedule: undefined, equipment: undefined }, { ...q, plan: undefined, missed: undefined, schedule: undefined, equipment: undefined });
+  const plan = E.todayFor(w, id, now);
+  assert.equal(l.plan?.name, plan.name);
+  assert.equal(l.plan?.items.length, plan.items.length);
+  for (const it of l.plan?.items || []) {
+    assert.deepEqual(Object.keys(it).filter(k => !["name", "exerciseId", "restSec", "alternatives"].includes(k)), [], "rien d'autre que nom, exercice, repos, alternatives");
+  }
+  assert.equal(l.missed, E.rulesOf(w).missed);
+  assert.equal(l.schedule, E.programFor(w, id)?.schedule.mode);
+  assert.deepEqual(l.equipment, ["halteres", "banc"]);
+  assert.equal("equipment" in /** @type {any} */ (localCtx(w0, id, now)), false, "sans matériel noté : rien");
+  // La réponse automatique s'en sert : le repos prévu aujourd'hui.
+  const withRest = (l.plan?.items || []).find(it => typeof it.restSec === "number" && it.restSec > 0);
+  if (withRest) assert.match(localAnswer(`Combien de repos pour ${withRest.name} ?`, l).reply, new RegExp(withRest.name.replace(/[()]/g, ".")));
+  assert.equal(localCtx(w, "personne", now), null);
+});
+
+test("gestes sous la réponse : douleur à noter, malaise à signaler ; rien pour un message de sécurité", async () => {
+  const { answerExtras } = await import("../../src/views/student/assistant-ctx.js");
+  assert.deepEqual(answerExtras({ reply: "x", pain: { zone: "genou" } }), { pain: { zone: "genou" } });
+  assert.deepEqual(answerExtras({ reply: "x", pain: { zone: null } }), { pain: { zone: null } });
+  assert.deepEqual(answerExtras({ reply: "x", pain: { zone: "<b>" } }), { pain: { zone: null } });
+  assert.deepEqual(answerExtras({ reply: "x", alert: "malaise" }), { alert: "malaise" });
+  assert.deepEqual(answerExtras({ reply: "x", alert: "panique" }), {});
+  assert.deepEqual(answerExtras({ reply: "", danger: true, kind: "coeur", pain: { zone: "genou" } }), {});
+  assert.deepEqual(answerExtras(null), {});
+  // Avec la vraie réponse automatique : une gêne au genou propose de la noter.
+  assert.deepEqual(answerExtras(localAnswer("Je ressens une gêne au genou", CTX)), { pain: { zone: "genou" } });
+  assert.deepEqual(answerExtras(localAnswer("Combien de repos entre les séries ?", CTX)), {});
+  // Tête qui tourne, vertiges, nausée : réponse connue + bouton « Prévenir Léa » (jamais automatique) ; en solo, le
+  // geste est le même côté réponse, mais l'écran ne montre aucun bouton coach (`onAlert` nul) et `alertWorld` ne fait rien.
+  for (const q of ["J'ai la tête qui tourne", "j'ai des vertiges depuis ce matin", "Nausée après la séance"]) {
+    const r = localAnswer(q, CTX);
+    assert.equal(r.known, true, q);
+    assert.deepEqual(answerExtras(r), { alert: "malaise" }, q);
+  }
+  assert.equal(localAnswer("J'ai la tête qui tourne", { ...CTX, coachFirstName: "" }).toCoach, false, "solo : rien à transmettre");
+});
+
+test("« Prévenir Léa » (K1) : alerte rangée, séance en cours arrêtée, événement dans le fil, une seule fois", async () => {
+  const E = await import("../../src/engine/index.js");
+  const { simulate } = await import("../../src/demo/simulate.js");
+  const { DEMO_SEED } = await import("../../src/config.js");
+  const { tsAt } = await import("../../src/lib/dates.js");
+  const { pushAssistant } = await import("../../src/lib/store.js");
+  const { alertWorld } = await import("../../src/views/student/assistant-ctx.js");
+  const now = tsAt("2026-12-21", 18, 30, "Europe/Paris");
+  const w0 = simulate({ seed: DEMO_SEED, now });
+  const id = w0.me.clientId;
+  const started = E.startSession(w0, { clientId: id }, now - 20 * 60_000);
+  const q = "J'ai la tête qui tourne depuis la deuxième série";
+  const w = pushAssistant(started, id, /** @type {any} */ ({ id: "as-1", at: now, q, a: "Arrête l'effort.", alert: "malaise" }));
+  const n = alertWorld(w, id, /** @type {any} */ ((w.assistant || {})[id].find(t => t.id === "as-1")), now);
+  assert.notEqual(n, w);
+  const day = n.days[id][E.todayOf(/** @type {any} */ (E.clientOf(n, id)), now)];
+  const [alert] = E.alertsOf(day);
+  assert.equal(alert.kind, "malaise");
+  assert.equal(alert.note, q);
+  assert.ok(day.sessions.some(s => s.status === "abandonnee"), "séance en cours arrêtée");
+  assert.ok(n.messages.some(m => m.clientId === id && m.from === "app" && m.ref && m.ref.type === "alerte"), "événement dans le fil");
+  const turn = /** @type {any} */ ((n.assistant || {})[id].find(t => t.id === "as-1"));
+  assert.equal(turn.alertAt, now);
+  assert.equal(alertWorld(n, id, turn, now + 1000), n, "déjà prévenu : rien de plus");
+  assert.equal(alertWorld(w, id, { id: "as-1", q, alert: "panique" }, now), w, "type inconnu");
+  assert.equal(alertWorld(w, id, { id: "as-1", q }, now), w, "rien à signaler");
+  const solo = { ...w, coach: null };
+  assert.equal(alertWorld(solo, id, { id: "as-1", q, alert: "malaise" }, now), solo, "solo : pas de coach à prévenir");
+});

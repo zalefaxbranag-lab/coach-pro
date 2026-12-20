@@ -6,7 +6,7 @@
 import { html, useState } from "../../lib/html.js";
 import { store, useWorld, useNow } from "../../lib/store.js";
 import * as E from "../../engine/index.js";
-import { Button, Choices, Empty, Notice, SectionHead, Segmented, TopBar } from "../../ui/components.js";
+import { Button, Choices, Empty, Notice, SectionHead, Segmented, Toggle, TopBar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useToast } from "../../ui/screen.js";
@@ -109,6 +109,14 @@ export function CycleView({ base }) {
     const t = Date.now();
     store.update("Cycle régulier", x => E.setCycleSettings(x, { clientId: me.id, regular: reg }, t));
   };
+  // Pastille sur l'accueil (K13) : non par défaut, le cycle reste dans cet écran.
+  const onHome = !!(cy && cy.showOnHome === true);
+  /** @param {boolean} on */
+  const setHome = on => {
+    const t = Date.now();
+    const token = store.update(on ? "Cycle sur l'accueil" : "Cycle retiré de l'accueil", x => E.setCycleSettings(x, { clientId: me.id, showOnHome: on }, t));
+    if (token) toast(on ? "Le jour de ton cycle s'affiche sur l'accueil." : "Ton cycle n'apparaît plus sur l'accueil.", { icon: on ? "eye" : "eye-off", undo: () => store.revert(token) });
+  };
   /** @param {boolean} erase */
   const disable = erase => {
     const t = Date.now();
@@ -206,6 +214,13 @@ export function CycleView({ base }) {
               options=${[{ value: "oui", label: "Oui" }, { value: "non", label: "Non" }]} onChange=${(/** @type {string} */ v) => setReg(v === "oui")} />
           </div>
           <p class="xs muted">${cy && cy.regular ? "Une estimation de la date de tes prochaines règles s'affiche." : "Pas d'estimation de date : seulement tes notes."}</p>
+          <div class="sc-set sc-set-sep">
+            <span class="sc-set-l">Afficher sur l'accueil</span>
+            <${Toggle} checked=${onHome} label="Afficher le jour du cycle sur l'accueil" onChange=${setHome} />
+          </div>
+          <p class="xs muted">${onHome
+            ? (info.day ? `Une pastille « Cycle · J${info.day} » en haut de ton accueil.` : "Une pastille avec le jour de ton cycle, en haut de ton accueil.")
+            : "Rien sur ton accueil : ton cycle reste dans cet écran."}</p>
         </div>
         <div class="mt12"><${Button} kind="danger-soft" block icon="pause" onClick=${() => setOffOpen(true)}>Désactiver le suivi<//></div>
       </section>

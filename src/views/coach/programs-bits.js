@@ -1,18 +1,26 @@
 // @ts-check
 /**
  * Petits morceaux partagés par les écrans Programmes, Éditeur, Import et Assignation (lot D2) :
- * libellés d'objectif et de niveau, icône d'objectif, pile d'avatars, chiffres d'un programme, `memo` léger.
+ * libellés d'objectif et de niveau, icône d'objectif, pile d'avatars, chiffres d'un programme, `memo` léger,
+ * et le cycle suivant déjà prévu pour un élève (K7 : `NextCycle`, aussi pour la fiche élève).
  */
-import { html, h } from "../../lib/html.js";
-import { Avatar } from "../../ui/components.js";
+import { html, h, useRef, useEffect } from "../../lib/html.js";
+import { useNav } from "../../lib/nav.js";
+import { Avatar, Button } from "../../ui/components.js";
+import { Icon } from "../../ui/icons.js";
+import { useToast, useConfirm } from "../../ui/screen.js";
 import { GOALS, LEVELS, sessionMinutes, itemsOf } from "../../domain/program.js";
 import { getTemplate } from "../../domain/templates.js";
-import { plural } from "../../lib/format.js";
-import { useWorld } from "../../lib/store.js";
+import { plural, cap } from "../../lib/format.js";
+import { dayName, fmtDM, fmtShort, isKey, weekday } from "../../lib/dates.js";
+import { haptic } from "../../lib/haptics.js";
+import { store, useWorld } from "../../lib/store.js";
+import * as E from "../../engine/index.js";
 import { wordPlural } from "./shell.js";
 
 /** @typedef {import("../../lib/types.js").Program} Program */
 /** @typedef {import("../../lib/types.js").Client} Client */
+/** @typedef {import("../../lib/types.js").World} World */
 
 /** Icône de chaque objectif. */
 export const GOAL_ICON = /** @type {Record<string, string>} */ ({
@@ -47,6 +55,11 @@ export const approxMin = m => `\u2248\u00a0${m}\u00a0min`;
 export const quote = s => `\u00ab\u00a0${s}\u00a0\u00bb`;
 /** « à l'élève », « au client ». @param {string} word */
 export const auMot = word => (VOWEL.test(word) ? `à l'${word}` : `au ${word}`);
+/** « de Julie », « d'Émilie » : élision devant une voyelle ou un h, comme le moteur. @param {string} first */
+export function deNom(first) {
+  const f = (first || "").trim();
+  return /^[aeiouyhàâäéèêëîïôöùûüœæ]/i.test(f) ? `d'${f}` : `de ${f}`;
+}
 
 /** Chiffres d'un programme : séances, exercices, durée moyenne d'une séance (min, 0 si inconnue). @param {Program} p */
 export function programFacts(p) {
@@ -64,17 +77,263 @@ export function programFacts(p) {
 }
 
 /**
- * Pile d'avatars (3 au plus, puis « +n »). Purement décorative : le texte à côté dit le nombre.
- * @param {{ people: Client[], max?: number }} p
+ * Pile d'avatars (3 au plus, puis « +n »). Purement décorative : le texte à côté dit le nombre. `later` : élèves
+ * « à venir » (cycle suivant, K7), après les autres et en retrait ; même taille.
+ * @param {{ people: Client[], later?: Client[], max?: number }} p
  */
-export function AvatarStack({ people, max = 3 }) {
-  if (!people.length) return null;
-  const shown = people.slice(0, max);
-  const more = people.length - shown.length;
+export function AvatarStack({ people, later = NO_ONE, max = 3 }) {
+  const all = later.length ? [...people, ...later] : people;
+  if (!all.length) return null;
+  const shown = all.slice(0, max);
+  const more = all.length - shown.length;
   return html`<span class="cb-stack" aria-hidden="true">
-    ${shown.map(c => html`<${Avatar} key=${c.id} person=${c} size="s" />`)}
+    ${shown.map((c, i) => (i < people.length ? html`<${Avatar} key=${c.id} person=${c} size="s" />`
+      : html`<span key=${c.id} class="cb-stack-later"><${Avatar} person=${c} size="s" /></span>`))}
     ${more > 0 && html`<span class="cb-stack-more tnum">+${more}</span>`}
   </span>`;
+}
+/** @type {Client[]} */
+const NO_ONE = [];
+
+/* ---------- Cycle suivant déjà prévu (K7) ---------- */
+
+/** « lundi 28 déc. » @param {string} key */
+export const dayLabel = key => `${dayName(weekday(key))} ${fmtDM(key)}`;
+/** Point final, sauf après une date abrégée (« 28 déc. ») ou une ponctuation : jamais « déc.. ». @param {string} s */
+export const dot = s => (/[.!?…]$/.test(s) ? s : `${s}.`);
+
+/**
+ * Cycle suivant déjà prévu pour un élève (K7, `client.nextProgram`) : l'élève, la copie en attente, son jour de début
+ * et le programme en cours ; null s'il n'y en a pas.
+ * @param {World} w @param {string} clientId
+ * @returns {{ client: Client, program: Program, startsOn: string, current: Program|null }|null}
+ */
+export function nextCycleOf(w, clientId) {
+  const client = E.clientOf(w, clientId);
+  const nx = client && client.nextProgram;
+  if (!client || !nx || typeof nx.programId !== "string" || !isKey(nx.startsOn)) return null;
+  const program = (w.programs || []).find(p => !!p && p.id === nx.programId) || null;
+  return program ? { client, program, startsOn: nx.startsOn, current: E.programFor(w, client.id) } : null;
+}
+
+/* ---------- Modèle modifié, appliqué aux élèves (aperçu `E.propagationPreview`, K7) ---------- */
+
+/** @typedef {{ clientId: string, firstName: string, pending?: boolean, programIds?: string[] }} Touched */
+
+/**
+ * Quelle copie de l'élève change, quand ce n'est pas seulement son programme en cours. Seule la copie en attente
+ * (`pending`, cycle suivant) : « Prochain programme, dès le lundi 28 déc. » — le programme en cours ne bouge pas.
+ * Les deux : « Programme en cours, et le prochain dès le lundi 28 déc. ». Sinon "".
+ * @param {World} w @param {Touched} entry
+ */
+export function propagationWhere(w, entry) {
+  const nx = entry ? nextCycleOf(w, entry.clientId) : null;
+  // « dès le dimanche 27 déc. » d'un seul tenant : la ligne se coupe avant, jamais entre le jour et la date.
+  const when = nx ? `dès le ${dayLabel(nx.startsOn)}`.replace(/ /g, "\u00a0") : "";
+  if (entry && entry.pending) return when ? `Prochain programme, ${when}` : "Prochain programme";
+  if (entry && Array.isArray(entry.programIds) && entry.programIds.length > 1) return when ? `Programme en cours, et le prochain ${when}` : "Programme en cours et le prochain";
+  return "";
+}
+
+/**
+ * En-tête de la feuille « Appliquer à… ? » : réglages gardés, et quand l'effet arrive (prochaine séance, ou rien sur le
+ * programme en cours quand seule la copie en attente change).
+ * @param {Touched[]} preview
+ */
+export function propagationNote(preview) {
+  const n = preview.length, later = preview.filter(e => e && e.pending).length, many = n > 1;
+  const keep = `${many ? "Leurs" : "Ses"} réglages propres sont gardés (charges, alternatives, jours).`;
+  if (!later) return `${keep} Effet à partir de ${many ? "leur" : "sa"} prochaine séance.`;
+  if (later === n) return `${keep} ${many ? "Leur" : "Son"} programme en cours ne change pas.`;
+  return `${keep} Effet à leur prochaine séance, ou au début du prochain programme quand c'est indiqué.`;
+}
+
+/**
+ * Toast après l'application : à qui, et quand l'effet arrive.
+ * @param {Touched[]} preview @param {string[]} ids élèves cochés @param {string} [word]
+ */
+export function appliedText(preview, ids, word) {
+  const chosen = preview.filter(e => e && ids.includes(e.clientId));
+  const later = chosen.filter(e => e.pending).length;
+  if (!chosen.length) return "Appliqué.";
+  if (chosen.length === 1) {
+    const who = deNom(chosen[0].firstName);
+    return later ? `Appliqué au prochain programme ${who}.` : `Appliqué au programme ${who}. Effet à sa prochaine séance.`;
+  }
+  const who = studentsLabel(chosen.length, word);
+  if (later === chosen.length) return `Appliqué au prochain programme de ${who}.`;
+  return `Appliqué à ${who}. Effet à leur prochaine séance${later ? ", ou au début de leur prochain programme" : ""}.`;
+}
+
+/* ---------- Qui suit un modèle : « suivi » ou « à venir » (K7) ---------- */
+
+/**
+ * Élèves d'un modèle. `following` : son programme en cours en vient (compté une seule fois, même avec une copie en
+ * attente du même modèle). `upcoming` : seule sa copie en attente (cycle suivant) en vient ; `startsOn` : le premier
+ * jour où l'un d'eux le commence. Élèves au suivi terminé exclus. `E.assignedTo` reste la liste de la propagation.
+ * @typedef {{ following: Client[], upcoming: Client[], startsOn: string }} Follow
+ */
+
+/** Personne. @type {Follow} */
+export const NO_FOLLOW = { following: NO_ONE, upcoming: NO_ONE, startsOn: "" };
+
+/** Élèves de chaque modèle (`Follow` par id de modèle), en un passage. @param {World} w @returns {Map<string, Follow>} */
+export function followersByTemplate(w) {
+  /** @type {Map<string, Follow>} */
+  const out = new Map();
+  /** @param {string} id @returns {Follow} */
+  const of = id => {
+    let f = out.get(id);
+    if (!f) { f = { following: [], upcoming: [], startsOn: "" }; out.set(id, f); }
+    return f;
+  };
+  for (const c of w.clients || []) {
+    if (!c || c.status === "termine") continue;
+    const cur = E.programFor(w, c.id);
+    const curT = cur && cur.templateId ? cur.templateId : "";
+    if (curT) of(curT).following.push(c);
+    const nx = nextCycleOf(w, c.id);
+    const nxT = nx && nx.program.templateId ? nx.program.templateId : "";
+    if (!nx || !nxT || nxT === curT) continue;
+    const f = of(nxT);
+    f.upcoming.push(c);
+    if (!f.startsOn || nx.startsOn < f.startsOn) f.startsOn = nx.startsOn;
+  }
+  return out;
+}
+
+/** Élèves d'un seul modèle. @param {World} w @param {string} templateId @returns {Follow} */
+export const followersOf = (w, templateId) => followersByTemplate(w).get(templateId) || NO_FOLLOW;
+
+/**
+ * Le compteur d'un modèle : « Suivi par 2 élèves · 1 à venir », « Suivi par 2 élèves », « À venir pour 1 élève, dès le
+ * dim. 27 déc. » (date d'un seul tenant), « À venir pour 2 élèves » ; "" quand personne (chaque écran garde son texte).
+ * @param {Follow} f @param {string} [word]
+ */
+export function followText(f, word) {
+  const n = f.following.length, m = f.upcoming.length;
+  if (n) return `Suivi par ${studentsLabel(n, word)}${m ? ` · ${m}\u00a0à\u00a0venir` : ""}`;
+  if (!m) return "";
+  const when = m === 1 && isKey(f.startsOn) ? `, ${`dès le ${fmtShort(f.startsOn)}`.replace(/ /g, "\u00a0")}` : "";
+  return `À venir pour ${studentsLabel(m, word)}${when}`;
+}
+
+/**
+ * Supprimer un modèle : ce que deviennent les copies des élèves (elles restent). "" quand personne n'en a.
+ * « 2 élèves le suivent, 1 va le commencer : leurs copies restent, rien ne change de leur côté. »
+ * @param {Follow} f @param {string} [word]
+ */
+export function removeCopiesText(f, word) {
+  const n = f.following.length, m = f.upcoming.length;
+  if (!n && !m) return "";
+  const who = [
+    n ? `${studentsLabel(n, word)} le ${n > 1 ? "suivent" : "suit"}` : "",
+    m ? `${n ? m : studentsLabel(m, word)} ${m > 1 ? "vont" : "va"} le commencer` : "",
+  ].filter(Boolean).join(", ");
+  return n + m > 1 ? `${who} : leurs copies restent, rien ne change de leur côté.` : `${who} : sa copie reste, rien ne change de son côté.`;
+}
+
+/**
+ * Sous-titre de « Supprimer ce programme » : « Les 2 élèves qui le suivent gardent leur copie. » ; null quand personne.
+ * @param {Follow} f @param {string} [word] @returns {string|null}
+ */
+export function removeRowSub(f, word) {
+  const n = f.following.length, m = f.upcoming.length, all = n + m;
+  if (!all) return null;
+  const verb = n && m ? "le suivent ou vont le commencer" : n ? (all > 1 ? "le suivent" : "le suit") : all > 1 ? "vont le commencer" : "va le commencer";
+  return all > 1 ? `Les ${studentsLabel(all, word)} qui ${verb} gardent leur copie.` : `${cap(leMot(word || "élève"))} qui ${verb} garde sa copie.`;
+}
+
+/**
+ * Démarrer tout de suite, ou annuler après confirmation, le cycle prévu d'un élève (K7). Chaque action est un seul
+ * changement, avec Annuler dans le toast. `warn` s'ajoute au texte de la confirmation (modifications non enregistrées
+ * qui seront perdues…) ; `onCancelled` suit une annulation (l'éditeur de la copie annulée quitte son écran).
+ * @param {string} clientId @param {{ warn?: string, onCancelled?: () => void }} [o]
+ */
+export function useNextCycle(clientId, o = {}) {
+  const w = useWorld();
+  const toast = useToast();
+  const confirm = useConfirm();
+  const next = nextCycleOf(w, clientId);
+  const start = () => {
+    const x = nextCycleOf(store.get(), clientId);
+    if (!x) return;
+    const now = Date.now();
+    const token = store.update(`Cycle démarré : ${x.program.name}`, v => E.startNextProgramNow(v, { clientId }, now));
+    if (!token) { toast("Rien n'a changé : réessaie dans un instant.", { tone: "info" }); return; }
+    haptic("success");
+    toast(`${quote(x.program.name)} commence aujourd'hui pour ${x.client.firstName}.`, { tone: "ok", undo: () => store.revert(token) });
+  };
+  const cancel = async () => {
+    const x = nextCycleOf(store.get(), clientId);
+    if (!x) return;
+    const keep = x.current ? `${x.client.firstName} garde ${quote(x.current.name)} et reçoit un message.` : `${x.client.firstName} reçoit un message.`;
+    const ok = await confirm({
+      title: "Annuler le cycle prévu ?",
+      text: `${dot(`${quote(x.program.name)} ne commencera pas le ${dayLabel(x.startsOn)}`)} ${keep}${o.warn ? ` ${o.warn}` : ""}`,
+      confirmLabel: "Annuler ce cycle", cancelLabel: "Garder", danger: true,
+    });
+    if (!ok) return;
+    const now = Date.now();
+    const token = store.update(`Cycle annulé : ${x.program.name}`, v => E.cancelNextProgram(v, { clientId }, now));
+    if (!token) { toast("Rien n'a changé : réessaie dans un instant.", { tone: "info" }); return; }
+    haptic("warn");
+    toast(x.current ? `Cycle annulé. ${x.client.firstName} garde ${quote(x.current.name)}.` : "Cycle annulé.", { undo: () => store.revert(token) });
+    o.onCancelled?.();
+  };
+  return { next, start, cancel };
+}
+
+/** Cycles prévus dont la carte a déjà été montrée au retour de « Prévoir » (`clientId:programId`). */
+const SHOWN_NEXT = new Set();
+
+/**
+ * Carte du cycle suivant déjà prévu (K7) : « Ensuite : Haut / Bas, dès le lundi 28 déc. », avec « Voir » (l'éditeur
+ * de ce programme), « Démarrer maintenant » et « Annuler » (avec confirmation). Rien s'il n'y en a pas.
+ * Pour la fiche élève et l'éditeur du programme en cours. `base` : racine de l'espace coach (« /coach »).
+ * @param {{ clientId: string, base: string }} props
+ */
+export function NextCycle({ clientId, base }) {
+  const nav = useNav();
+  const { next, start, cancel } = useNextCycle(clientId);
+  const ref = useRef(/** @type {HTMLElement|null} */ (null));
+  // Retour de « Prévoir le nouveau cycle » (`&suite=1`) : la carte est montrée tout de suite, au-dessus du toast.
+  // Une seule fois par cycle prévu : revenir sur l'onglet plus tard ne fait plus défiler.
+  const key = next ? `${clientId}:${next.program.id}` : "";
+  const show = nav.params.suite === "1" && !!next && !SHOWN_NEXT.has(key);
+  useEffect(() => {
+    if (!show) return undefined;
+    const t = setTimeout(() => {
+      const el = ref.current;
+      if (!el) return;
+      SHOWN_NEXT.add(key);
+      const r = el.getBoundingClientRect();
+      const box = (el.closest(".scroll") || document.documentElement).getBoundingClientRect();
+      const bottom = Math.min(box.bottom, document.documentElement.clientHeight) - 120; // place du toast
+      if (r.top >= Math.max(0, box.top) && r.bottom <= bottom) return;
+      let smooth = true;
+      try { smooth = !matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { /* rien */ }
+      try { el.scrollIntoView({ block: "center", behavior: smooth ? "smooth" : "auto" }); } catch { /* rien */ }
+    }, 160);
+    return () => clearTimeout(t);
+  }, [show]);
+  if (!next) return null;
+  const { client, program, startsOn, current } = next;
+  return html`<section ref=${ref} class="card cb-next" aria-label=${`Cycle suivant ${deNom(client.firstName)}`}>
+    <div class="cb-next-head">
+      <span class="tile" aria-hidden="true"><${Icon} name="calendar-clock" /></span>
+      <div class="grow stack cb-next-text" style="--gap:2px">
+        <span class="strong wrap-any">Ensuite : ${program.name}, dès le ${dayLabel(startsOn)}</span>
+        ${current && html`<span class="small sub wrap-any">${client.firstName} termine d'abord ${quote(current.name)}.</span>`}
+      </div>
+      <${Button} kind="ghost" size="s" iconRight="chevron-right" label=${`Voir le programme ${program.name}`}
+        onClick=${() => nav.go(`${base}/programme/${encodeURIComponent(program.id)}`)}>Voir<//>
+    </div>
+    <div class="cb-next-acts">
+      <${Button} kind="secondary" size="s" icon="play" onClick=${start}>Démarrer maintenant<//>
+      <${Button} kind="ghost" size="s" label="Annuler le cycle prévu" onClick=${cancel}>Annuler<//>
+    </div>
+  </section>`;
 }
 
 /**

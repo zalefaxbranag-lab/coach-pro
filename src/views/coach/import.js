@@ -4,6 +4,8 @@
  * (IA réelle via le relais) → relecture côte à côte → « Enregistrer comme modèle » → assigner ou ouvrir dans l'éditeur.
  * Rien d'inventé : ce qui n'est pas compris reste en texte, à sa place. Lecture annulable ; repli honnête sur
  * un exemple (libellé « exemple ») quand l'IA est indisponible. Les étapes tiennent dans un seul écran.
+ * Attente honnête : seules les étapes vraiment finies sont cochées (« 4 séances trouvées » arrive avec la réponse),
+ * et l'exemple se regarde pendant la lecture, qui continue : un bandeau prévient quand le document est lu.
  */
 import { html, useState, useRef, useEffect } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
@@ -11,12 +13,12 @@ import { store, useWorld } from "../../lib/store.js";
 import { setBusy } from "../../lib/busy.js";
 import { haptic } from "../../lib/haptics.js";
 import { uid } from "../../lib/ids.js";
-import { plural } from "../../lib/format.js";
-import { Button, Choices, Notice, TopBar, Field } from "../../ui/components.js";
+import { plural, joinFr } from "../../lib/format.js";
+import { Button, Choices, Notice, TopBar, Field, Status } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import * as E from "../../engine/index.js";
-import { callAI, aiAvailable } from "../../ai/relay.js";
+import { callAI, aiAvailable, AI_TIMEOUTS } from "../../ai/relay.js";
 import { sampleImport } from "../../ai/fallback.js";
 import { newProgram } from "../../domain/program.js";
 import { getTemplate } from "../../domain/templates.js";
@@ -30,15 +32,31 @@ import { toBase64, photoToJpeg, isPdf, isImage, fmtBytes, MAX_PDF, MAX_TEXT, MAX
 /** @typedef {import("./import-review.js").Review} Review */
 /** @typedef {{ kind: 'pdf'|'image'|'texte', data: string, mediaType?: string, name?: string }} ImportInput */
 /** @typedef {{ code: string, message: string }} ImportError */
+/** @typedef {{ sessions: number, items: number, linked: number }} Found */
 /** @typedef {{ step: 'source', error?: ImportError|null, retry?: ImportInput|null, text?: string, mode?: 'pdf'|'image'|'texte'|null }
- *   | { step: 'reading', name: string, kind: 'pdf'|'image'|'texte', startedAt: number }
+ *   | { step: 'reading', name: string, kind: 'pdf'|'image'|'texte', startedAt: number, prepared: boolean, found?: Found|null }
  *   | { step: 'review', review: Review }
  *   | { step: 'done', programId: string, sessions: number, linked: number, kept: number, name: string }} State */
+/**
+ * Lecture qui continue pendant que le coach regarde l'exemple.
+ * @typedef {{ name: string, kind: 'pdf'|'image'|'texte', startedAt: number, status: 'reading'|'ready'|'error',
+ *   res?: any, error?: ImportError, retry?: ImportInput|null }} Background
+ */
 
 /** L'import en cours survit à un changement d'onglet (relecture non enregistrée, écran de fin). @type {State|null} */
 let KEEP = null;
 
-const STEPS = ["Je lis le document", "Je repère les séances", "Je relie les exercices à la bibliothèque"];
+/** Le temps de lire ce qui a été trouvé avant d'ouvrir la relecture. */
+const FOUND_MS = 900;
+/** Délai au bout duquel l'app abandonne, annoncé dès le début de la lecture, sans l'arrondir (150 s : « 2 min 30 »). */
+const MAX_WAIT = (() => {
+  const sec = Math.round(AI_TIMEOUTS.import / 1000), m = Math.floor(sec / 60), r = sec % 60;
+  return r ? `${m}\u00a0min\u00a0${String(r).padStart(2, "0")}` : `${m}\u00a0minutes`;
+})();
+/** Étape de lecture : en cours, puis finie. */
+const READ = { pdf: ["Lecture du document", "Document lu"], image: ["Lecture de la photo", "Photo lue"], texte: ["Lecture du texte", "Texte lu"] };
+/** Ce que la réponse contient vraiment. @param {Review} review @returns {Found} */
+const foundOf = review => ({ sessions: review.draft.sessions.length, ...countItems(review.draft) });
 /** Titre de l'alerte selon l'erreur (le message détaille quoi faire). @type {Record<string, string>} */
 const ERR_TITLE = { too_large: "Fichier trop lourd", file_type: "Fichier non pris en charge", file_read: "Fichier illisible", danger: "Import arrêté" };
 
@@ -51,13 +69,23 @@ export function ImportView({ base }) {
   const acRef = useRef(/** @type {AbortController|null} */ (null));
   /** Dernier document envoyé : après une annulation, le texte collé revient tel quel. */
   const lastRef = useRef(/** @type {ImportInput|null} */ (null));
+  /** Pause « séances trouvées » avant la relecture. */
+  const foundRef = useRef(/** @type {any} */ (null));
+  /** Lecture qui continue derrière l'exemple. */
+  const bgRef = useRef(/** @type {Background|null} */ (null));
+  const [bg, setBgState] = useState(/** @type {Background|null} */ (null));
   const { words } = useWord();
 
   /** @param {State} s */
   const go = s => { KEEP = s.step === "source" && !s.text ? null : s; setSt(s); };
+  /** @param {Background|null} b */
+  const setBg = b => { bgRef.current = b; setBgState(b); };
+  const stopFound = () => { if (foundRef.current) { clearTimeout(foundRef.current); foundRef.current = null; } };
   useEffect(() => () => {
     // On quitte l'écran pendant la lecture : on l'annule (rien ne reste en suspens).
     if (acRef.current) { acRef.current.abort(); acRef.current = null; }
+    stopFound();
+    bgRef.current = null;
     setBusy("import", false);
   }, []);
 
@@ -66,13 +94,26 @@ export function ImportView({ base }) {
    * (`repairProgram(…, { linkExercises: true })`) avant tout affichage et tout enregistrement.
    * @param {{ program: Program, lines: string[], unmapped: string[] }} r @param {'ia'|'exemple'} label @param {string} fileName
    */
-  const toReview = (r, label, fileName) => {
-    go({ step: "review", review: importDraft(r, label, fileName) });
+  const toReview = (r, label, fileName) => showReview(importDraft(r, label, fileName));
+  /** @param {Review} review */
+  const showReview = review => {
+    stopFound();
+    go({ step: "review", review });
     setBusy("import-review", true);
   };
 
   /** Retour au choix de la source : le texte collé n'est jamais perdu. @param {ImportInput|null} input @returns {State} */
   const backTo = input => (input && input.kind === "texte" ? { step: "source", text: input.data, mode: "texte" } : { step: "source" });
+
+  /**
+   * La lecture a échoué : sur l'écran de départ, ou dans le bandeau si le coach regarde l'exemple.
+   * @param {ImportError} error @param {ImportInput|null} retry @param {ImportInput|null} input
+   */
+  const failed = (error, retry, input) => {
+    const b = bgRef.current;
+    if (b) { setBg({ ...b, status: "error", error, retry }); return; }
+    go({ step: "source", error, retry, text: input && input.kind === "texte" ? input.data : "", mode: input ? input.kind : null });
+  };
 
   /** @param {ImportInput} input @param {string} name @param {AbortController|null} [own] lecture déjà commencée (photo réduite) */
   const run = async (input, name, own = null) => {
@@ -80,9 +121,13 @@ export function ImportView({ base }) {
     let ac = own;
     if (!ac || acRef.current !== ac) {
       if (acRef.current) acRef.current.abort();
+      stopFound();
+      setBg(null);
       ac = new AbortController();
       acRef.current = ac;
-      setSt({ step: "reading", name, kind: input.kind, startedAt: Date.now() });
+      setSt({ step: "reading", name, kind: input.kind, startedAt: Date.now(), prepared: true });
+    } else {
+      setSt(s => (s.step === "reading" ? { ...s, prepared: true } : s));
     }
     setBusy("import", true);
     const r = await callAI("import", input, { signal: ac.signal });
@@ -90,21 +135,66 @@ export function ImportView({ base }) {
     acRef.current = null;
     setBusy("import", false);
     if (!r.ok) {
-      if (r.error.aborted) { go(backTo(input)); toast("Lecture annulée.", { duration: 2200 }); return; }
+      if (r.error.aborted) {
+        if (bgRef.current) { setBg(null); return; }
+        go(backTo(input)); toast("Lecture annulée.", { duration: 2200 }); return;
+      }
       haptic("warn");
-      const message = r.error.code === "not_configured" ? "Ton copilote n'est pas disponible pour le moment." : r.error.message;
-      go({ step: "source", error: { code: r.error.code, message }, retry: input, text: input.kind === "texte" ? input.data : "", mode: input.kind });
+      // « Indisponible » générique : dit avec le mot du coach ; un motif précis du relais (plafond du mois) reste lisible.
+      const generic = r.error.code === "not_configured" && (!r.error.message || /n'est pas disponible pour le moment/.test(r.error.message));
+      const message = generic ? "Ton copilote n'est pas disponible pour le moment." : r.error.message;
+      failed({ code: r.error.code, message }, input, input);
       return;
     }
     const res = /** @type {any} */ (r.result);
     if (res && res.danger) {
-      go({ step: "source", error: { code: "danger", message: "Ce document évoque un signe grave pour la santé : ton copilote ne le met pas en forme. Saisis ce programme toi-même." } });
+      failed({ code: "danger", message: "Ce document évoque un signe grave pour la santé : ton copilote ne le met pas en forme. Saisis ce programme toi-même." }, null, null);
       return;
     }
-    if (!res || !res.program) { go({ step: "source", error: { code: "upstream", message: "L'IA n'a pas répondu correctement. Réessaie dans un instant." }, retry: input }); return; }
+    if (!res || !res.program) { failed({ code: "upstream", message: "L'IA n'a pas répondu correctement. Réessaie dans un instant." }, input, input); return; }
     haptic("success");
-    toReview(res, "ia", name);
+    const b = bgRef.current;
+    if (b) {
+      setBg({ ...b, status: "ready", res });
+      toast(`${b.kind === "image" ? "Ta photo est lue" : b.kind === "texte" ? "Ton texte est lu" : "Ton document est lu"}.`, { tone: "ok", action: { label: "Voir", onClick: () => openBg() } });
+      return;
+    }
+    // Étape visible et vraie : ce qui a été trouvé, un court instant, puis la relecture.
+    const review = importDraft(res, "ia", name);
+    setSt(s => (s.step === "reading" ? { ...s, found: foundOf(review) } : s));
+    stopFound();
+    foundRef.current = setTimeout(() => { foundRef.current = null; showReview(review); }, FOUND_MS);
   };
+
+  /** Pendant la lecture : voir l'exemple, la lecture continue derrière. */
+  const peek = () => {
+    if (st.step !== "reading" || !acRef.current || st.found) return;
+    haptic("tap");
+    setBg({ name: st.name, kind: st.kind, startedAt: st.startedAt, status: "reading" });
+    toReview(sampleImport(Date.now()), "exemple", "Exemple de programme");
+  };
+  /** Le document lu derrière l'exemple : on l'ouvre. */
+  const openBg = () => {
+    const b = bgRef.current;
+    if (!b || b.status !== "ready") return;
+    setBg(null);
+    haptic("tap");
+    toReview(b.res, "ia", b.name);
+  };
+  const cancelBg = () => {
+    const ac = acRef.current;
+    acRef.current = null;
+    if (ac) ac.abort();
+    setBusy("import", false);
+    setBg(null);
+    toast("Lecture annulée.", { duration: 2200 });
+  };
+  const retryBg = () => {
+    const b = bgRef.current;
+    setBg(null);
+    if (b && b.retry) run(b.retry, b.retry.name || b.name);
+  };
+  const banner = bg && html`<${BgBanner} bg=${bg} onOpen=${openBg} onCancel=${cancelBg} onRetry=${retryBg} onClose=${() => setBg(null)} />`;
 
   /** @param {File|null|undefined} file @param {'pdf'|'image'} kind */
   const fromFile = async (file, kind) => {
@@ -127,7 +217,9 @@ export function ImportView({ base }) {
     if (acRef.current) acRef.current.abort();
     const ac = new AbortController();
     acRef.current = ac;
-    setSt({ step: "reading", name: file.name || "Photo", kind: "image", startedAt: Date.now() });
+    stopFound();
+    setBg(null);
+    setSt({ step: "reading", name: file.name || "Photo", kind: "image", startedAt: Date.now(), prepared: false });
     setBusy("import", true);
     try {
       const img = await photoToJpeg(file, 2000);
@@ -137,6 +229,7 @@ export function ImportView({ base }) {
       if (acRef.current !== ac) return;
       acRef.current = null;
       setBusy("import", false);
+      if (bgRef.current) { setBg({ ...bgRef.current, status: "error", error: { code: "file_read", message: PHOTO_UNREADABLE }, retry: null }); return; }
       go({ step: "source", mode: "image", error: { code: "file_read", message: PHOTO_UNREADABLE } });
     }
   };
@@ -157,6 +250,7 @@ export function ImportView({ base }) {
     const ac = acRef.current;
     acRef.current = null;
     if (ac) ac.abort();
+    stopFound();
     setBusy("import", false);
     go(backTo(lastRef.current));
     toast("Lecture annulée.", { duration: 2200 });
@@ -180,19 +274,26 @@ export function ImportView({ base }) {
 
   if (st.step === "review") {
     const review = st.review;
-    return html`<${ReviewStep} key=${review.draft.id} review=${review} onSave=${save} onRestart=${restart} back=${toPrograms}
+    return html`<${ReviewStep} key=${review.draft.id} review=${review} onSave=${save} onRestart=${restart} back=${toPrograms} banner=${banner}
+      sent=${bg ? (bg.status === "reading" ? "reading" : "done") : null}
       onChange=${(/** @type {Program} */ d) => { if (KEEP && KEEP.step === "review") KEEP = { step: "review", review: { ...review, draft: d, edited: true } }; }} />`;
   }
-  if (st.step === "reading") return html`<${Reading} name=${st.name} kind=${st.kind} startedAt=${st.startedAt} onCancel=${cancel} />`;
+  if (st.step === "reading") {
+    return html`<${Reading} name=${st.name} kind=${st.kind} startedAt=${st.startedAt} prepared=${st.prepared} found=${st.found || null}
+      onCancel=${cancel} onPeek=${peek} />`;
+  }
   if (st.step === "done") {
     const d = st;
-    const facts = [plural(d.sessions, "séance"), `${plural(d.linked, "exercice")} ${d.linked > 1 ? "reliés" : "relié"} à la bibliothèque`, `${plural(d.kept, "ligne")} ${d.kept > 1 ? "gardées" : "gardée"} en texte`];
+    // « 0 ligne gardée » n'apporte rien : la mention n'apparaît que s'il y en a.
+    const facts = [plural(d.sessions, "séance"), `${plural(d.linked, "exercice")} ${d.linked > 1 ? "reliés" : "relié"} à la bibliothèque`,
+      d.kept ? `${plural(d.kept, "ligne")} ${d.kept > 1 ? "gardées" : "gardée"} en texte` : ""].filter(Boolean);
     return html`<div class="scroll">
       <${TopBar} title="Programme enregistré" fallback=${`${base}/programmes`} onBack=${toPrograms} />
       <div class="page cb-done">
+        ${banner}
         <div class="cb-done-ico" aria-hidden="true"><${Icon} name="circle-check" /></div>
         <h2 class="h2 wrap-any text-center">${d.name}</h2>
-        <p class="sub text-center">${facts[0]}, ${facts[1]}, ${facts[2]}.</p>
+        <p class="sub text-center">${joinFr(facts)}.</p>
         <p class="small muted text-center">Il est dans ${quote("Mes programmes")}. Assigne-le en un geste à un ou plusieurs ${words}.</p>
         <div class="stack cb-done-acts" style="--gap:10px">
           <${Button} kind="primary" size="l" block icon="users" onClick=${() => { KEEP = null; nav.go(`${base}/assigner/${encodeURIComponent(d.programId)}`); }}>Assigner à des ${words}<//>
@@ -202,7 +303,7 @@ export function ImportView({ base }) {
       </div>
     </div>`;
   }
-  return html`<${Source} base=${base} st=${st} onFile=${fromFile} onText=${fromText} onSample=${sample}
+  return html`<${Source} base=${base} st=${st} banner=${banner} onFile=${fromFile} onText=${fromText} onSample=${sample}
     onRetry=${() => { if (st.retry) run(st.retry, st.retry.name || "Document"); }}
     onClear=${() => go({ step: "source", text: st.text, mode: st.mode })}
     onText2=${(/** @type {string} */ text, /** @type {any} */ mode) => { KEEP = { step: "source", text, mode }; }}
@@ -217,10 +318,10 @@ export function ImportView({ base }) {
 /**
  * Étape 1 : choisir la source.
  * @param {{ base: string, st: { error?: ImportError|null, retry?: ImportInput|null, text?: string, mode?: 'pdf'|'image'|'texte'|null },
- *   onFile: (f: File|null|undefined, kind: 'pdf'|'image') => void, onText: (t: string) => void, onSample: () => void,
+ *   banner?: any, onFile: (f: File|null|undefined, kind: 'pdf'|'image') => void, onText: (t: string) => void, onSample: () => void,
  *   onRetry: () => void, onClear: () => void, onManual: () => void, onText2: (t: string, mode: any) => void }} props
  */
-function Source({ base, st, onFile, onText, onSample, onRetry, onClear, onManual, onText2 }) {
+function Source({ base, st, banner, onFile, onText, onSample, onRetry, onClear, onManual, onText2 }) {
   const { words } = useWord();
   const [mode, setMode] = useState(/** @type {'pdf'|'image'|'texte'|null} */ (st.mode || null));
   const [text, setText] = useState(st.text || "");
@@ -257,12 +358,15 @@ function Source({ base, st, onFile, onText, onSample, onRetry, onClear, onManual
   const n = text.length;
   const retryable = err && st.retry && ["offline", "rate_limited", "upstream", "bad_request"].includes(err.code);
   const fallbackOk = err && ["offline", "not_configured", "rate_limited", "upstream", "refused"].includes(err.code);
+  /** « Essayer avec l'exemple » n'apparaît qu'une fois : dans l'alerte quand elle le propose, sinon en bas. */
+  const sampleInNotice = (!available && !err) || !!fallbackOk;
   return html`<div class=${`scroll cb-import${drag ? " is-drag" : ""}`}
       onDragOver=${(/** @type {DragEvent} */ e) => { if (e.dataTransfer && [...(e.dataTransfer.types || [])].includes("Files")) { e.preventDefault(); setDrag(true); } }}
       onDragLeave=${(/** @type {DragEvent} */ e) => { if (e.currentTarget === e.target) setDrag(false); }}
       onDrop=${onDrop}>
     <${TopBar} title="Importer" fallback=${`${base}/programmes`} />
     <div class="page cb-import-page">
+      ${banner}
       <div class="cb-import-intro">
         <h2 class="h2">Apporte ton programme</h2>
         <p class="sub">PDF, photo ou texte collé : ton copilote le met en forme, tu relis, c'est prêt. Rien n'est inventé.</p>
@@ -304,11 +408,11 @@ function Source({ base, st, onFile, onText, onSample, onRetry, onClear, onManual
         <${Button} kind="primary" block icon="scan-text" disabled=${!text.trim()} onClick=${() => onText(text)}>Lire le texte<//>
       </div>`}
 
-      <div class="cb-import-more">
-        <${Button} kind="ghost" icon="sparkles" onClick=${onSample}>Essayer avec un exemple<//>
-      </div>
+      ${!sampleInNotice && html`<div class="cb-import-more">
+        <${Button} kind="ghost" icon="sparkles" onClick=${onSample}>Essayer avec l'exemple<//>
+      </div>`}
 
-      <${Notice} tone="neutral" icon="lock">Le document est lu par l'IA (Anthropic, hors UE) puis oublié. N'importe pas de données de santé.<//>
+      <${Notice} tone="neutral" icon="lock">Le document passe par l'IA d'Anthropic (États-Unis), qui peut le garder jusqu'à 30 jours sans s'en servir pour apprendre. Rien n'est enregistré sans ta relecture. N'importe pas de données de santé.<//>
 
       <ol class="cb-how" aria-label="Comment ça marche">
         <li><span class="cb-how-n">1</span><span>Ton copilote lit le document et le découpe en séances.</span></li>
@@ -320,34 +424,88 @@ function Source({ base, st, onFile, onText, onSample, onRetry, onClear, onManual
   </div>`;
 }
 
-/**
- * Étape 2 : lecture en cours (vivante, annulable).
- * @param {{ name: string, kind: 'pdf'|'image'|'texte', startedAt: number, onCancel: () => void }} props
- */
-function Reading({ name, kind, startedAt, onCancel }) {
+/** « 12 s », « 1 min 05 ». @param {number} sec */
+const clock = sec => (sec < 60 ? `${sec} s` : `${Math.floor(sec / 60)} min ${String(sec % 60).padStart(2, "0")}`);
+
+/** Secondes écoulées depuis `startedAt`, rafraîchies deux fois par seconde. @param {number} startedAt */
+function useElapsed(startedAt) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 500); return () => clearInterval(t); }, []);
-  const sec = Math.max(0, Math.floor((now - startedAt) / 1000));
-  const step = sec < 5 ? 0 : sec < 14 ? 1 : 2;
+  return Math.max(0, Math.floor((now - startedAt) / 1000));
+}
+
+/**
+ * Étape 2 : lecture en cours (vivante, annulable). Honnête : une étape n'est cochée que lorsqu'elle est vraiment
+ * finie ; « séances trouvées » arrive avec la réponse, chiffres réels. L'exemple se regarde pendant l'attente.
+ * @param {{ name: string, kind: 'pdf'|'image'|'texte', startedAt: number, prepared: boolean, found: Found|null,
+ *   onCancel: () => void, onPeek: () => void }} props
+ */
+function Reading({ name, kind, startedAt, prepared, found, onCancel, onPeek }) {
+  const sec = useElapsed(startedAt);
+  /** @typedef {{ label: string, state: 'done'|'cur'|'todo' }} Step */
+  /** @type {Step[]} */
+  const prep = kind === "image" ? [{ label: prepared ? "Photo préparée sur ton téléphone" : "Préparation de la photo", state: prepared ? "done" : "cur" }] : [];
+  /** @type {Step[]} */
+  const steps = [
+    ...prep,
+    { label: READ[kind][found ? 1 : 0], state: found ? "done" : prepared ? "cur" : "todo" },
+    { label: found ? (found.sessions ? `${plural(found.sessions, "séance trouvée", "séances trouvées")}` : "Aucune séance trouvée") : "Séances trouvées", state: found ? "done" : "todo" },
+    { label: found ? `${found.linked} exercice${found.linked > 1 ? "s" : ""} sur ${found.items} relié${found.linked > 1 ? "s" : ""} à la bibliothèque` : "Exercices reliés à la bibliothèque", state: found ? "done" : "todo" },
+  ];
   return html`<div class="scroll">
     <${TopBar} title="Lecture" back=${false} />
-    <div class="page cb-reading" aria-busy="true">
+    <div class="page cb-reading" aria-busy=${found ? "false" : "true"}>
       <div class="cb-read-card card">
-        <div class="cb-read-ico" aria-hidden="true"><${Icon} name=${kind === "image" ? "camera" : kind === "texte" ? "clipboard-list" : "file-text"} /><span class="cb-read-scan"></span></div>
-        <div class="eyebrow">Ton copilote lit</div>
+        <div class="cb-read-ico" aria-hidden="true"><${Icon} name=${kind === "image" ? "camera" : kind === "texte" ? "clipboard-list" : "file-text"} />${!found && html`<span class="cb-read-scan"></span>`}</div>
+        <div class="eyebrow">${found ? "C'est lu" : "Ton copilote lit"}</div>
         <div class="h3 clamp1 cb-read-name">${name}</div>
         <ol class="live-steps cb-read-steps" aria-live="polite">
-          ${STEPS.map((s, i) => html`<li key=${i} class=${i < step ? "done" : i === step ? "cur" : ""}>
-            <span class="mk">${i < step ? html`<${Icon} name="check" size=${14} stroke=${3} />` : i + 1}</span>
-            <span>${s}${i === step ? "…" : ""}</span>
+          ${steps.map((x, i) => html`<li key=${i} class=${x.state === "done" ? "done" : x.state === "cur" ? "cur" : ""}>
+            <span class="mk">${x.state === "done" ? html`<${Icon} name="check" size=${14} stroke=${3} />` : i + 1}</span>
+            <span>${x.label}${x.state === "cur" ? "…" : ""}</span>
           </li>`)}
         </ol>
-        <div class="cb-read-time small muted tnum">${sec < 60 ? `${sec} s` : `${Math.floor(sec / 60)} min ${String(sec % 60).padStart(2, "0")}`}</div>
-        ${sec >= 25 && html`<p class="small sub text-center" style="margin:0">Un long document peut demander jusqu'à 2 minutes.</p>`}
-        <${Button} kind="secondary" icon="x" onClick=${onCancel}>Annuler<//>
+        ${!found && html`<div class="cb-read-time small muted tnum">${clock(sec)}</div>
+          <p class="small sub text-center cb-read-wait">Selon sa longueur, la lecture peut prendre jusqu'à ${MAX_WAIT}.</p>
+          <div class="cb-read-acts">
+            <${Button} kind="secondary" icon="sparkles" onClick=${onPeek}>Voir l'exemple en attendant<//>
+            <${Button} kind="ghost" icon="x" onClick=${onCancel}>Annuler<//>
+          </div>
+          <p class="xs muted text-center cb-read-note">La lecture continue pendant que tu regardes l'exemple.</p>`}
       </div>
-      <p class="xs muted text-center">Le document est lu par l'IA (Anthropic, hors UE) puis oublié.</p>
+      <p class="xs muted text-center">Le document passe par l'IA d'Anthropic (États-Unis), qui peut le garder jusqu'à 30 jours sans s'en servir pour apprendre.</p>
     </div>
+  </div>`;
+}
+
+/**
+ * Bandeau de la lecture qui continue derrière l'exemple : en cours (annulable), prête (« Voir »), ou échouée.
+ * @param {{ bg: Background, onOpen: () => void, onCancel: () => void, onRetry: () => void, onClose: () => void }} props
+ */
+function BgBanner({ bg, onOpen, onCancel, onRetry, onClose }) {
+  const sec = useElapsed(bg.startedAt);
+  if (bg.status === "ready") {
+    return html`<div class="cb-bg ok" role="status">
+      <${Status} tone="ok" label=${READ[bg.kind][1]} />
+      <span class="small grow cb-bg-name clamp1">${bg.name}</span>
+      <${Button} kind="primary" size="s" icon="arrow-right" onClick=${onOpen}>Voir<//>
+    </div>`;
+  }
+  if (bg.status === "error") {
+    const err = bg.error;
+    return html`<div class="cb-bg danger" role="alert">
+      <${Status} tone="danger" label="Lecture interrompue" />
+      <span class="small grow cb-bg-name">${err ? err.message : "La lecture n'a pas abouti."}</span>
+      <div class="hstack" style="--gap:6px">
+        ${bg.retry && html`<${Button} kind="secondary" size="s" icon="rotate-ccw" onClick=${onRetry}>Réessayer<//>`}
+        <${Button} kind="ghost" size="s" onClick=${onClose}>Fermer<//>
+      </div>
+    </div>`;
+  }
+  return html`<div class="cb-bg" role="status">
+    <span class="cb-bg-dot" aria-hidden="true"></span>
+    <span class="small grow cb-bg-name"><span class="strong">${READ[bg.kind][0]} en cours</span> · <span class="tnum">${clock(sec)}</span></span>
+    <${Button} kind="ghost" size="s" icon="x" onClick=${onCancel}>Annuler<//>
   </div>`;
 }
 

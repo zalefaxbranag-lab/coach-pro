@@ -1,0 +1,547 @@
+{
+ "program": {
+  "id": "prg-imp-922d5a1f6f",
+  "name": "Force & condition 10 semaines",
+  "goal": "force",
+  "level": "tous",
+  "schedule": {
+   "mode": "fixe",
+   "days": [
+    1,
+    2,
+    4,
+    6
+   ]
+  },
+  "sessions": [
+   {
+    "id": "prg-imp-922d5a1f6f-s1",
+    "name": "Séance A",
+    "blocks": [
+     {
+      "id": "prg-imp-922d5a1f6f-s1-b1",
+      "type": "series",
+      "items": [
+       {
+        "id": "prg-imp-922d5a1f6f-s1-b1-i1",
+        "name": "Squat barre",
+        "sets": 5,
+        "reps": [
+         5,
+         5
+        ],
+        "pct": 75,
+        "restSec": 180,
+        "note": "Gainage fort, descendre à la parallèle",
+        "sourceText": "Squat barre 5 × 5 75 % du max 3 min Gainage fort, descendre à la parallèle"
+       },
+       {
+        "id": "prg-imp-922d5a1f6f-s1-b1-i2",
+        "name": "Soulevé de terre",
+        "sets": 4,
+        "reps": [
+         5,
+         5
+        ],
+        "rir": 2,
+        "restSec": 180,
+        "note": "Barre collée aux jambes",
+        "sourceText": "Soulevé de terre 4 × 5 RIR 2 3 min Barre collée aux jambes"
+       }
+      ]
+     },
+     {
+      "id": "prg-imp-922d5a1f6f-s1-b2",
+      "type": "superset",
+      "items": [
+       {
+        "id": "prg-imp-922d5a1f6f-s1-b2-i1",
+        "name": "Fentes bulgares",
+        "sets": 3,
+        "reps": [
+         8,
+         8
+        ],
+        "kg": 12,
+        "note": "par jambe ; 2 haltères de 12 kg ; Enchaîner avec A2",
+        "sourceText": "A1 Fentes bulgares 3 × 8 par jambe 2 haltères de 12 kg — Enchaîner avec A2"
+       },
+       {
+        "id": "prg-imp-922d5a1f6f-s1-b2-i2",
+        "name": "Leg curl nordique",
+        "sets": 3,
+        "reps": [
+         6,
+         6
+        ],
+        "tempo": "3-0-1-0",
+        "restSec": 90,
+        "note": "90 s après A2 ; Contrôler la descente",
+        "sourceText": "A2 Leg curl nordique 3 × 6 Tempo 3-0-1-0 90 s après A2 Contrôler la descente"
+       }
+      ],
+      "restSec": 90
+     },
+     {
+      "id": "prg-imp-922d5a1f6f-s1-b3",
+      "type": "series",
+      "items": [
+       {
+        "id": "prg-imp-922d5a1f6f-s1-b3-i1",
+        "name": "Mollets debout",
+        "sets": 4,
+        "reps": [
+         12,
+         15
+        ],
+        "rpe": 8,
+        "restSec": 60,
+        "note": "Pause 2 s en bas",
+        "sourceText": "Mollets debout 4 × 12-15 RPE 8 60 s Pause 2 s en bas"
+       }
+      ]
+     },
+     {
+      "id": "prg-imp-922d5a1f6f-s1-b4",
+      "type": "circuit",
+      "items": [
+       {
+        "id": "prg-imp-922d5a1f6f-s1-b4-i1",
+        "name": "Planche",
+        "sec": 45,
+        "sourceText": "Planche 45 s"
+       },
+       {
+        "id": "prg-imp-922d5a1f6f-s1-b4-i2",
+        "name": "Planche latérale",
+        "sec": 30,
+        "note": "par côté",
+        "sourceText": "Planche latérale 30 s par côté"
+       },
+       {
+        "id": "prg-imp-922d5a1f6f-s1-b4-i3",
+        "name": "Dead bug",
+        "reps": [
+         10,
+         10
+        ],
+        "note": "par côté",
+        "sourceText": "Dead bug 10 par côté"
+       }
+      ],
+      "rounds": 3,
+      "restSec": 60,
+      "sourceText": "Finisher gainage — circuit 3 tours, 60 s de repos en fin de tour"
+     }
+    ],
+    "focus": "Force bas du corps",
+    "minutes": 75
+   },
+   {
+    "id": "prg-imp-922d5a1f6f-s2",
+    "name": "Séance B",
+    "blocks": [
+     {
+      "id": "prg-imp-922d5a1f6f-s2-b1",
+      "type": "series",
+      "items": [
+       {
+        "id": "prg-imp-922d5a1f6f-s2-b1-i1",
+        "name": "Développé couché",
+        "sets": 5,
+        "reps": [
+         5,
+         5
+        ],
+        "pct": 75,
+        "restSec": 180,
+        "note": "Omoplates serrées",
+        "sourceText": "Développé couché 5 × 5 75 % du max 3 min Omoplates serrées"
+       },
+       {
+        "id": "prg-imp-922d5a1f6f-s2-b1-i2",
+        "name": "Tractions lestées",
+        "sets": 4,
+        "reps": [
+         6,
+         6
+        ],
+        "kg": 10,
+        "restSec": 150,
+        "note": "+10 kg ; Menton au-dessus de la barre",
+        "sourceText": "Tractions lestées 4 × 6 +10 kg 2 min 30 Menton au-dessus de la barre"
+       }
+      ]
+     },
+     {
+      "id": "prg-imp-922d5a1f6f-s2-b2",
+      "type": "superset",
+      "items": [
+       {
+        "id": "prg-imp-922d5a1f6f-s2-b2-i1",
+        "name": "Développé militaire haltères",
+        "sets": 3,
+        "reps": [
+         10,
+         10
+        ],
+        "kg": 14,
+        "note": "2 × 14 kg ; Superset avec B2",
+        "sourceText": "B1 Développé militaire haltères 3 × 10 2 × 14 kg — Superset avec B2"
+       },
+       {
+        "id": "prg-imp-922d5a1f6f-s2-b2-i2",
+        "name": "Rowing poulie basse",
+        "sets": 3,
+        "reps": [
+         12,
+         12
+        ],
+        "rpe": 8,
+        "restSec": 90,
+        "note": "Coudes le long du corps",
+        "sourceText": "B2 Rowing poulie basse 3 × 12 RPE 8 90 s Coudes le long du corps"
+       }
+      ],
+      "restSec": 90
+     },
+     {
+      "id": "prg-imp-922d5a1f6f-s2-b3",
+      "type": "series",
+      "items": [
+       {
+        "id": "prg-imp-922d5a1f6f-s2-b3-i1",
+        "name": "Dips",
+        "sets": 3,
+        "restSec": 120,
+        "note": "max ; Poids du corps ; Arrêter à 1 répétition de l'échec",
+        "sourceText": "Dips 3 × max Poids du corps 2 min Arrêter à 1 répétition de l'échec"
+       }
+      ]
+     },
+     {
+      "id": "prg-imp-922d5a1f6f-s2-b4",
+      "type": "emom",
+      "items": [
+       {
+        "id": "prg-imp-922d5a1f6f-s2-b4-i1",
+        "name": "pompes",
+        "reps": [
+         8,
+         8
+        ],
+        "note": "Minutes impaires",
+        "sourceText": "Minutes impaires 8 pompes"
+       },
+       {
+        "id": "prg-imp-922d5a1f6f-s2-b4-i2",
+        "name": "rowing TRX",
+        "reps": [
+         6,
+         6
+        ],
+        "note": "Minutes paires",
+        "sourceText": "Minutes paires 6 rowing TRX"
+       }
+      ],
+      "minutes": 10,
+      "sourceText": "EMOM 10 minutes"
+     }
+    ],
+    "focus": "Force haut du corps",
+    "minutes": 70
+   },
+   {
+    "id": "prg-imp-922d5a1f6f-s3",
+    "name": "Séance C",
+    "blocks": [
+     {
+      "id": "prg-imp-922d5a1f6f-s3-b1",
+      "type": "intervalles",
+      "items": [
+       {
+        "id": "prg-imp-922d5a1f6f-s3-b1-i1",
+        "name": "Rameur fractionné",
+        "m": 250,
+        "restSec": 90,
+        "note": "à allure rapide ; 90 s entre les répétitions",
+        "sourceText": "Rameur fractionné 8 × 250 m à allure rapide 90 s entre les répétitions"
+       }
+      ],
+      "rounds": 8,
+      "restSec": 90
+     },
+     {
+      "id": "prg-imp-922d5a1f6f-s3-b2",
+      "type": "amrap",
+      "items": [
+       {
+        "id": "prg-imp-922d5a1f6f-s3-b2-i1",
+        "name": "kettlebell swings",
+        "reps": [
+         10,
+         10
+        ],
+        "kg": 24,
+        "sourceText": "AMRAP 12 minutes 10 kettlebell swings 24 kg · 8 burpees · 12 box jumps —"
+       },
+       {
+        "id": "prg-imp-922d5a1f6f-s3-b2-i2",
+        "name": "burpees",
+        "reps": [
+         8,
+         8
+        ],
+        "sourceText": "AMRAP 12 minutes 10 kettlebell swings 24 kg · 8 burpees · 12 box jumps —"
+       },
+       {
+        "id": "prg-imp-922d5a1f6f-s3-b2-i3",
+        "name": "box jumps",
+        "reps": [
+         12,
+         12
+        ],
+        "sourceText": "AMRAP 12 minutes 10 kettlebell swings 24 kg · 8 burpees · 12 box jumps —"
+       }
+      ],
+      "minutes": 12
+     },
+     {
+      "id": "prg-imp-922d5a1f6f-s3-b3",
+      "type": "texte",
+      "items": [],
+      "minutes": 20,
+      "text": "Vélo 20 min en zone 2 (on peut parler) —",
+      "sourceText": "Vélo 20 min en zone 2 (on peut parler) —"
+     },
+     {
+      "id": "prg-imp-922d5a1f6f-s3-b4",
+      "type": "mobilite",
+      "items": [
+       {
+        "id": "prg-imp-922d5a1f6f-s3-b4-i1",
+        "name": "pigeon",
+        "sourceText": "Mobilité 10 min : pigeon, fente basse, étirement des pectoraux contre un mur —"
+       },
+       {
+        "id": "prg-imp-922d5a1f6f-s3-b4-i2",
+        "name": "fente basse",
+        "sourceText": "Mobilité 10 min : pigeon, fente basse, étirement des pectoraux contre un mur —"
+       },
+       {
+        "id": "prg-imp-922d5a1f6f-s3-b4-i3",
+        "name": "étirement des pectoraux contre un mur",
+        "sourceText": "Mobilité 10 min : pigeon, fente basse, étirement des pectoraux contre un mur —"
+       }
+      ],
+      "minutes": 10,
+      "sourceText": "Mobilité 10 min : pigeon, fente basse, étirement des pectoraux contre un mur —"
+     }
+    ],
+    "focus": "Conditionnement",
+    "minutes": 50
+   },
+   {
+    "id": "prg-imp-922d5a1f6f-s4",
+    "name": "Séance D",
+    "blocks": [
+     {
+      "id": "prg-imp-922d5a1f6f-s4-b1",
+      "type": "series",
+      "items": [
+       {
+        "id": "prg-imp-922d5a1f6f-s4-b1-i1",
+        "name": "Presse à cuisses",
+        "sets": 4,
+        "reps": [
+         10,
+         12
+        ],
+        "rir": 2,
+        "restSec": 120,
+        "note": "Amplitude complète",
+        "sourceText": "Presse à cuisses 4 × 10-12 RIR 2 2 min Amplitude complète"
+       },
+       {
+        "id": "prg-imp-922d5a1f6f-s4-b1-i2",
+        "name": "Développé incliné haltères",
+        "sets": 4,
+        "reps": [
+         8,
+         10
+        ],
+        "kg": 22,
+        "tempo": "3-1-1-0",
+        "restSec": 120,
+        "note": "2 × 22 kg",
+        "sourceText": "Développé incliné haltères 4 × 8-10 2 × 22 kg 2 min Tempo 3-1-1-0"
+       },
+       {
+        "id": "prg-imp-922d5a1f6f-s4-b1-i3",
+        "name": "Tirage vertical prise serrée",
+        "sets": 4,
+        "reps": [
+         10,
+         10
+        ],
+        "rpe": 8,
+        "restSec": 90,
+        "sourceText": "Tirage vertical prise serrée 4 × 10 RPE 8 90 s"
+       },
+       {
+        "id": "prg-imp-922d5a1f6f-s4-b1-i4",
+        "name": "Hip thrust",
+        "sets": 3,
+        "reps": [
+         12,
+         12
+        ],
+        "kg": 100,
+        "restSec": 90,
+        "note": "Pause 1 s en haut",
+        "sourceText": "Hip thrust 3 × 12 100 kg 90 s Pause 1 s en haut"
+       },
+       {
+        "id": "prg-imp-922d5a1f6f-s4-b1-i5",
+        "name": "Élévations latérales",
+        "sets": 3,
+        "reps": [
+         15,
+         20
+        ],
+        "kg": 8,
+        "restSec": 60,
+        "note": "2 × 8 kg ; Dernière série dégressive",
+        "sourceText": "Élévations latérales 3 × 15-20 2 × 8 kg 60 s Dernière série dégressive"
+       },
+       {
+        "id": "prg-imp-922d5a1f6f-s4-b1-i6",
+        "name": "Curl incliné",
+        "sets": 3,
+        "reps": [
+         12,
+         12
+        ],
+        "kg": 10,
+        "restSec": 60,
+        "note": "2 × 10 kg",
+        "sourceText": "Curl incliné 3 × 12 2 × 10 kg 60 s"
+       },
+       {
+        "id": "prg-imp-922d5a1f6f-s4-b1-i7",
+        "name": "Extension triceps à la poulie",
+        "sets": 3,
+        "reps": [
+         12,
+         15
+        ],
+        "rir": 1,
+        "restSec": 60,
+        "sourceText": "Extension triceps à la poulie 3 × 12-15 RIR 1 60 s"
+       }
+      ]
+     }
+    ],
+    "focus": "Hypertrophie corps complet",
+    "minutes": 65
+   }
+  ],
+  "version": 1,
+  "updatedAt": 1797800656656,
+  "source": {
+   "kind": "import",
+   "title": "programme-karim.pdf",
+   "lines": [
+    "Programme de Karim — « Force & condition 10 semaines »",
+    "Coach : Léa Martin · Objectif : gagner en force et en condition physique · Durée : 10 semaines · 4 séances par semaine",
+    "Lundi Mardi Mercredi Jeudi Vendredi Samedi Dimanche",
+    "Séance A Séance C Repos Séance B Repos Séance D Repos (marche 30 min)",
+    "Échauffement commun (12 min) : 5 min de rameur facile, rotations de hanches et d'épaules, 2 séries de montée progressive sur le premier exercice.",
+    "Progression : semaines 1 à 4, ajouter 2,5 kg par semaine sur les exercices principaux si toutes les répétitions sont faites. Semaine 5 : décharge (volume réduit de 40 %, mêmes charges). Semaines 6 à 10 : repartir des charges de la semaine 4.",
+    "RIR = répétitions en réserve. RPE = effort ressenti sur 10. Tempo : descente-pause-montée-pause.",
+    "Séance A — Force bas du corps (75 min)",
+    "Squat barre 5 × 5 75 % du max 3 min Gainage fort, descendre à la parallèle",
+    "Soulevé de terre 4 × 5 RIR 2 3 min Barre collée aux jambes",
+    "A1 Fentes bulgares 3 × 8 par jambe 2 haltères de 12 kg — Enchaîner avec A2",
+    "A2 Leg curl nordique 3 × 6 Tempo 3-0-1-0 90 s après A2 Contrôler la descente",
+    "Mollets debout 4 × 12-15 RPE 8 60 s Pause 2 s en bas",
+    "Finisher gainage — circuit 3 tours, 60 s de repos en fin de tour",
+    "Planche 45 s",
+    "Planche latérale 30 s par côté",
+    "Dead bug 10 par côté",
+    "Séance B — Force haut du corps (70 min)",
+    "Développé couché 5 × 5 75 % du max 3 min Omoplates serrées",
+    "Tractions lestées 4 × 6 +10 kg 2 min 30 Menton au-dessus de la barre",
+    "B1 Développé militaire haltères 3 × 10 2 × 14 kg — Superset avec B2",
+    "B2 Rowing poulie basse 3 × 12 RPE 8 90 s Coudes le long du corps",
+    "Dips 3 × max Poids du corps 2 min Arrêter à 1 répétition de l'échec",
+    "EMOM 10 minutes",
+    "Minutes impaires 8 pompes",
+    "Minutes paires 6 rowing TRX",
+    "Séance C — Conditionnement (50 min)",
+    "Rameur fractionné 8 × 250 m à allure rapide 90 s entre les répétitions",
+    "AMRAP 12 minutes 10 kettlebell swings 24 kg · 8 burpees · 12 box jumps —",
+    "Vélo 20 min en zone 2 (on peut parler) —",
+    "Mobilité 10 min : pigeon, fente basse, étirement des pectoraux contre un mur —",
+    "Séance D — Hypertrophie corps complet (65 min)",
+    "Presse à cuisses 4 × 10-12 RIR 2 2 min Amplitude complète",
+    "Développé incliné haltères 4 × 8-10 2 × 22 kg 2 min Tempo 3-1-1-0",
+    "Tirage vertical prise serrée 4 × 10 RPE 8 90 s",
+    "Hip thrust 3 × 12 100 kg 90 s Pause 1 s en haut",
+    "Élévations latérales 3 × 15-20 2 × 8 kg 60 s Dernière série dégressive",
+    "Curl incliné 3 × 12 2 × 10 kg 60 s",
+    "Extension triceps à la poulie 3 × 12-15 RIR 1 60 s",
+    "Bien noter les charges à chaque séance dans l'app. En cas de douleur articulaire, remplacer l'exercice et me prévenir."
+   ]
+  },
+  "weeks": 10,
+  "notes": "Coach : Léa Martin · Objectif : gagner en force et en condition physique · Durée : 10 semaines · 4 séances par semaine\nDimanche : Repos (marche 30 min)\nÉchauffement commun (12 min) : 5 min de rameur facile, rotations de hanches et d'épaules, 2 séries de montée progressive sur le premier exercice.\nProgression : semaines 1 à 4, ajouter 2,5 kg par semaine sur les exercices principaux si toutes les répétitions sont faites. Semaine 5 : décharge (volume réduit de 40 %, mêmes charges). Semaines 6 à 10 : repartir des charges de la semaine 4.\nRIR = répétitions en réserve. RPE = effort ressenti sur 10. Tempo : descente-pause-montée-pause.\nBien noter les charges à chaque séance dans l'app. En cas de douleur articulaire, remplacer l'exercice et me prévenir."
+ },
+ "lines": [
+  "Programme de Karim — « Force & condition 10 semaines »",
+  "Coach : Léa Martin · Objectif : gagner en force et en condition physique · Durée : 10 semaines · 4 séances par semaine",
+  "Lundi Mardi Mercredi Jeudi Vendredi Samedi Dimanche",
+  "Séance A Séance C Repos Séance B Repos Séance D Repos (marche 30 min)",
+  "Échauffement commun (12 min) : 5 min de rameur facile, rotations de hanches et d'épaules, 2 séries de montée progressive sur le premier exercice.",
+  "Progression : semaines 1 à 4, ajouter 2,5 kg par semaine sur les exercices principaux si toutes les répétitions sont faites. Semaine 5 : décharge (volume réduit de 40 %, mêmes charges). Semaines 6 à 10 : repartir des charges de la semaine 4.",
+  "RIR = répétitions en réserve. RPE = effort ressenti sur 10. Tempo : descente-pause-montée-pause.",
+  "Séance A — Force bas du corps (75 min)",
+  "Squat barre 5 × 5 75 % du max 3 min Gainage fort, descendre à la parallèle",
+  "Soulevé de terre 4 × 5 RIR 2 3 min Barre collée aux jambes",
+  "A1 Fentes bulgares 3 × 8 par jambe 2 haltères de 12 kg — Enchaîner avec A2",
+  "A2 Leg curl nordique 3 × 6 Tempo 3-0-1-0 90 s après A2 Contrôler la descente",
+  "Mollets debout 4 × 12-15 RPE 8 60 s Pause 2 s en bas",
+  "Finisher gainage — circuit 3 tours, 60 s de repos en fin de tour",
+  "Planche 45 s",
+  "Planche latérale 30 s par côté",
+  "Dead bug 10 par côté",
+  "Séance B — Force haut du corps (70 min)",
+  "Développé couché 5 × 5 75 % du max 3 min Omoplates serrées",
+  "Tractions lestées 4 × 6 +10 kg 2 min 30 Menton au-dessus de la barre",
+  "B1 Développé militaire haltères 3 × 10 2 × 14 kg — Superset avec B2",
+  "B2 Rowing poulie basse 3 × 12 RPE 8 90 s Coudes le long du corps",
+  "Dips 3 × max Poids du corps 2 min Arrêter à 1 répétition de l'échec",
+  "EMOM 10 minutes",
+  "Minutes impaires 8 pompes",
+  "Minutes paires 6 rowing TRX",
+  "Séance C — Conditionnement (50 min)",
+  "Rameur fractionné 8 × 250 m à allure rapide 90 s entre les répétitions",
+  "AMRAP 12 minutes 10 kettlebell swings 24 kg · 8 burpees · 12 box jumps —",
+  "Vélo 20 min en zone 2 (on peut parler) —",
+  "Mobilité 10 min : pigeon, fente basse, étirement des pectoraux contre un mur —",
+  "Séance D — Hypertrophie corps complet (65 min)",
+  "Presse à cuisses 4 × 10-12 RIR 2 2 min Amplitude complète",
+  "Développé incliné haltères 4 × 8-10 2 × 22 kg 2 min Tempo 3-1-1-0",
+  "Tirage vertical prise serrée 4 × 10 RPE 8 90 s",
+  "Hip thrust 3 × 12 100 kg 90 s Pause 1 s en haut",
+  "Élévations latérales 3 × 15-20 2 × 8 kg 60 s Dernière série dégressive",
+  "Curl incliné 3 × 12 2 × 10 kg 60 s",
+  "Extension triceps à la poulie 3 × 12-15 RIR 1 60 s",
+  "Bien noter les charges à chaque séance dans l'app. En cas de douleur articulaire, remplacer l'exercice et me prévenir."
+ ],
+ "unmapped": [
+  "Programme de Karim — « Force & condition 10 semaines »",
+  "Lundi Mardi Mercredi Jeudi Vendredi Samedi Dimanche",
+  "Séance C — Conditionnement (50 min)"
+ ]
+}

@@ -3,22 +3,25 @@
  * Moteur Élan : point d'entrée unique pour les écrans. Tout est pur (voir README.md).
  */
 import { TEMPLATES } from "../domain/templates.js";
-import { agenda } from "./agenda.js";
-import { clientOf, daysOf, programFor, rulesOf } from "./util.js";
+import { agenda, progressOf } from "./agenda.js";
+import { clientOf, daysOf, programFor, rulesOf, todayOf, isNum, awaitingInvite } from "./util.js";
 import { arr } from "./ops.js";
 
-export { ENGINE_VERSION, DEFAULT_RULES, DEFAULT_TZ, normRules, rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, coachTzOf, dayWord, secTxt } from "./util.js";
-export { agenda, scheduleOf, AGENDA_KINDS, weekdayName } from "./agenda.js";
+export { ENGINE_VERSION, DEFAULT_RULES, DEFAULT_TZ, normRules, rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, coachTzOf, dayWord, secTxt, roundSec, replyHoursOf, awaitingInvite } from "./util.js";
+export { agenda, scheduleOf, AGENDA_KINDS, weekdayName, progressOf } from "./agenda.js";
 export { todayPlan, todayFor, sessionInProgress, alternativeFor, zonesOf } from "./session.js";
-export { nextTarget, itemHistory, incrementFor, recordable, isRecordSet } from "./progression.js";
+// Libellés de blocs par niveau (S-P2-3) : EMOM et AMRAP en mots hors Expert. Définis avec les programmes.
+export { blockLabel, describeBlock } from "../domain/program.js";
+export { nextTarget, itemHistory, incrementFor, recordable, isRecordSet, mainItemsOf } from "./progression.js";
 export { readinessMode, painOf, longPain, zoneAu, zoneLe, zoneDu } from "./readiness.js";
-export { metrics, rapidLoss, plannedIn, exerciseSeries, weightSeries, weeklyAdherence, exercisesOf, recordsOf, sessionList, freeList, freeOf } from "./metrics.js";
-export { nutritionFor, baseTargets } from "./nutrition.js";
-export { weeklyCheckin, currentCheckin, dueOf, checkinId } from "./checkin.js";
-export { queue, allClear, draftFor, MAX_CARDS } from "./queue.js";
-export { clientState, lastActivityAt } from "./state.js";
+export { metrics, rapidLoss, plannedIn, exerciseSeries, weightSeries, weeklyAdherence, exercisesOf, recordsOf, sessionList, freeList, freeOf, PRS_MAX } from "./metrics.js";
+export { nutritionFor, baseTargets, nutritionModeOf, coachTargetsOf, targetFor, weekIntake, NUTRITION_MODES } from "./nutrition.js";
+export { alertsOf, ALERT_LABELS, ALERT_KINDS } from "./alerts.js";
+export { weeklyCheckin, currentCheckin, dueOf, checkinId, checkinOpen, autoSummary } from "./checkin.js";
+export { queue, allClear, draftFor, decisionSentence, MAX_CARDS } from "./queue.js";
+export { clientState, lastActivityAt, streakWeeks } from "./state.js";
 export { receiptsFor, canUndo } from "./decisions.js";
-export { autopilot } from "./autopilot.js";
+export { autopilot, SAVED_MINUTES } from "./autopilot.js";
 export { cycleInfo, coachCycleView } from "./cycle.js";
 export { doneOf } from "./words.js";
 export {
@@ -27,8 +30,9 @@ export {
   submitCheckin, validateCheckin, setConsent, coachViewed, answerHealth, ackHealth, addZone, removeZone, acceptInvite,
   approveDecision, refuseDecision, undoDecision, cardDone, cardLater, assignProgram, propagateTemplate, updateProgram,
   markPaid, addPayment, setBilling, addNote, removeNote, setClientStatus, updateClient, addClient, logSessionForClient,
-  setCoachRules, setCoach, syncWorld, tick, resolveCard, COMMANDS, run, canStartSession, propagationPreview, templateOf,
+  setCoachRules, setCoach, syncWorld, tick, resolveCard, COMMANDS, run, canStartSession, canFinishSession, propagationPreview, templateOf,
   prepareCheckin, inviteCode, clearCycleDays, unreact, logFreeSet, removeFreeSet,
+  reportAlert, leaveCoach, soloWorldFrom, broadcast, startNextProgram, cancelNextProgram, startNextProgramNow,
 } from "./commands.js";
 
 /** @typedef {import("../lib/types.js").World} World */
@@ -40,6 +44,22 @@ export function agendaFor(world, clientId, now) {
   if (!c) return null;
   const opts = { decisions: world.decisions, coachName: world.coach ? world.coach.firstName : undefined, solo: !world.coach };
   return agenda(c, programFor(world, clientId), daysOf(world, clientId), rulesOf(world), now, opts);
+}
+
+/**
+ * Avancement du programme en cours d'un élève (K7) : `{ week, weeks, startedOn, endsOn, daysLeft, over, next? }`, ou
+ * null (élève inconnu, pas de programme, programme sans durée, invitation pas encore ouverte). `next` : cycle suivant
+ * déjà assigné avec un début différé, `{ programId, name, startsOn }`.
+ * @param {World} world @param {string} clientId @param {number} now
+ */
+export function programProgress(world, clientId, now) {
+  const c = clientOf(world, clientId);
+  if (!c || !isNum(now) || awaitingInvite(c, daysOf(world, clientId))) return null;
+  const pp = progressOf(c, programFor(world, clientId), todayOf(c, now));
+  // Cycle suivant déjà assigné, en attente de son jour (K7) : son nom et sa date de début.
+  const nx = c.nextProgram;
+  const np = nx ? arr(world.programs).find(p => p && p.id === nx.programId) : null;
+  return pp && nx && np ? { ...pp, next: { programId: np.id, name: np.name, startsOn: nx.startsOn } } : pp;
 }
 
 /** Bilans à valider, du plus ancien au plus récent. @param {World} world @param {number} [now] @returns {Checkin[]} */
@@ -61,7 +81,16 @@ export function templatesOf(world) {
   return [...TEMPLATES, ...arr(world && world.programs).filter(p => p && !p.clientId)];
 }
 
-/** Élèves dont le programme courant est une copie de ce modèle. @param {World} world @param {string} templateId */
+/**
+ * Élèves dont le programme en cours, ou la copie en attente (cycle suivant à début différé, K7), est une copie de ce
+ * modèle. Jamais pour un ancien programme.
+ * @param {World} world @param {string} templateId
+ */
 export function assignedTo(world, templateId) {
-  return arr(world && world.clients).filter(c => { const p = programFor(world, c.id); return !!p && p.templateId === templateId; });
+  return arr(world && world.clients).filter(c => {
+    const p = programFor(world, c.id);
+    if (p && p.templateId === templateId) return true;
+    const id = c.nextProgram && c.nextProgram.programId;
+    return !!id && arr(world.programs).some(x => x && x.id === id && x.clientId === c.id && x.templateId === templateId);
+  });
 }

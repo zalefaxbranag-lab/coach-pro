@@ -7,8 +7,10 @@ import {
   patchOf, findPath, averageMinutes, countItems, isChained, nextSessionName, patchSession, moveSession, removeSession,
   addSession, duplicateSession, patchBlock, moveBlock, removeBlock, duplicateBlock, addBlock, setBlockType,
   startPrescription, makeItem, patchItem, addItem, removeItem, duplicateItem, moveItem, itemMoves, duplicateProgram,
-  reviewDraft, sourceIndex, keepUnmapped, letterOf,
+  reviewDraft, sourceIndex, keepUnmapped, letterOf, demoLinkOf, fixDemoLinks, sameContent, programToSave,
+  weekPlan, weekPlanParts, weekPlanText, DAY_SHORT,
 } from "../../src/views/coach/editor-model.js";
+import { readFileSync } from "node:fs";
 
 /** Fabrique d'ids prévisible. */
 function ids() {
@@ -171,6 +173,17 @@ test("duplicateProgram : copie de la bibliothèque, ids internes gardés, modèl
   assert.notEqual(t.sessions[0].name, "Changé", "copie profonde");
 });
 
+test("duplicateProgram : la copie d'un élève devient un programme à part, sans ses empreintes de copie", () => {
+  const t = getTemplate("tpl-haut-bas");
+  assert.ok(t);
+  const own = /** @type {any} */ ({ ...JSON.parse(JSON.stringify(t)), id: "prg-eleve", clientId: "c1", templateId: "tpl-haut-bas", templateVersion: 3,
+    assignedAt: 500, templateItems: { x: "abc" }, templateHead: { name: "n1", weeks: "8", notes: "n2" } });
+  const c = /** @type {any} */ (duplicateProgram(own, { id: "prg-neuf", now: 2000 }));
+  for (const k of ["clientId", "templateId", "templateVersion", "assignedAt", "templateItems", "templateHead"]) assert.equal(c[k], undefined, k);
+  assert.deepEqual(validateProgram(c), []);
+  assert.equal(own.templateHead.weeks, "8", "la copie de l'élève n'est pas modifiée");
+});
+
 test("reviewDraft : signalements lisibles rattachés à leur élément", () => {
   const p = sample();
   assert.deepEqual(reviewDraft(p), []);
@@ -216,6 +229,25 @@ function imported() {
   }));
   return { p, lines };
 }
+
+test("lien vers la démo du coach (K4) : complété, vérifié, gardé à l'enregistrement", () => {
+  assert.equal(demoLinkOf("https://youtu.be/abc123"), "https://youtu.be/abc123");
+  assert.equal(demoLinkOf("  youtu.be/abc123 "), "https://youtu.be/abc123", "collé sans https:// : complété");
+  assert.equal(demoLinkOf("www.instagram.com/reel/xyz/"), "https://www.instagram.com/reel/xyz/");
+  assert.equal(demoLinkOf("http://exemple.fr/video"), "https://exemple.fr/video", "http devient https");
+  for (const bad of ["", "   ", "youtube", "javascript:alert(1)", "ftp://exemple.fr/v", `https://exemple.fr/${"a".repeat(300)}`, "https://exemple .fr", 42, null]) {
+    assert.equal(demoLinkOf(bad), "", String(bad).slice(0, 30));
+  }
+  const p = patchItem(patchItem(sample(), "i1", { videoUrl: "youtu.be/squat" }), "i3", { videoUrl: "pas un lien" });
+  assert.deepEqual(reviewDraft(p).filter(x => x.id.endsWith(":video")).map(x => x.itemId), ["i3"], "seul le lien invalide est signalé");
+  const fixed = fixDemoLinks(p);
+  assert.equal(findPath(fixed, "i1")?.item?.videoUrl, "https://youtu.be/squat");
+  assert.ok(!("videoUrl" in /** @type {any} */ (findPath(fixed, "i3")?.item)), "invalide : retiré, comme le ferait le moteur");
+  assert.equal(validateProgram(fixed).length, 0);
+  const plain = sample();
+  assert.equal(fixDemoLinks(plain), plain, "même objet sans lien");
+  assert.equal(repairProgram(fixed).sessions[0].blocks[0].items[0].videoUrl, "https://youtu.be/squat", "gardé par la normalisation du domaine");
+});
 
 test("sourceIndex : chaque élément retrouve sa ligne d'origine, et inversement", () => {
   const { p, lines } = imported();
@@ -282,4 +314,332 @@ test("import d'exemple : chaque ligne du document est reliée à un élément ou
   assert.deepEqual(orphans, [r.lines[0]], "seul le titre du document reste sans élément");
   const { items, linked: n } = countItems(program);
   assert.ok(items >= 15 && n >= items - 3, `${n} exercices reliés sur ${items}`);
+});
+
+test("assigner (K7) : un programme d'élève sert de source, dupliqué puis assigné en un seul changement", async () => {
+  const { simulate } = await import("../../src/demo/simulate.js");
+  const E = await import("../../src/engine/index.js");
+  const { sourceOf, assignFrom } = await import("../../src/views/coach/assign.js");
+  const now = Date.parse("2026-12-20T09:00:00Z");
+  const w = simulate({ seed: 20261220, now });
+  const [julie, other] = w.clients.filter(c => E.programFor(w, c.id));
+  const own = /** @type {any} */ (E.programFor(w, julie.id));
+  assert.equal(sourceOf(w, "tpl-haut-bas")?.id, "tpl-haut-bas", "modèle de la bibliothèque");
+  assert.equal(sourceOf(w, own.id), own, "programme d'élève");
+  assert.equal(sourceOf(w, "inconnu"), null);
+  const n = assignFrom(w, own, [julie.id, other.id], "prg_cycle2", now);
+  const copy = /** @type {any} */ (E.templateOf(n, "prg_cycle2"));
+  assert.ok(copy && !copy.clientId, "copie rangée dans « Mes programmes »");
+  assert.equal(copy.name, own.name);
+  for (const c of [julie, other]) {
+    const p = /** @type {any} */ (E.programFor(n, c.id));
+    assert.equal(p.templateId, "prg_cycle2", `${c.firstName} suit la copie`);
+    assert.equal(p.sessions.length, own.sessions.length);
+  }
+  assert.ok(n.programs.some(p => p.id === own.id), "l'ancien programme reste dans son historique");
+  assert.deepEqual(assignFrom(w, own, [julie.id, other.id], "prg_cycle2", now), n, "rejouable (annuler, rejouer)");
+  assert.equal(assignFrom(w, own, [], "prg_x", now), w, "personne de choisi : rien ne change");
+  const t = /** @type {any} */ (sourceOf(w, "tpl-haut-bas"));
+  assert.deepEqual(assignFrom(w, t, [julie.id], "inutile", now), E.assignProgram(w, { templateId: "tpl-haut-bas", clientIds: [julie.id] }, now), "modèle : assignation directe");
+});
+
+test("assigner (K7) : commencer à la fin du programme actuel (l'élève garde le sien) ou le remplacer tout de suite", async () => {
+  const { simulate } = await import("../../src/demo/simulate.js");
+  const E = await import("../../src/engine/index.js");
+  const { addDays } = await import("../../src/lib/dates.js");
+  const { sourceOf, assignFrom, laterOf } = await import("../../src/views/coach/assign.js");
+  const now = Date.parse("2026-12-20T09:00:00Z");
+  const w = simulate({ seed: 20261220, now });
+  const [a, b] = w.clients.filter(c => { const pp = E.programProgress(w, c.id, now); return !!pp && !pp.over; });
+  const pa = /** @type {any} */ (E.programProgress(w, a.id, now)), pb = /** @type {any} */ (E.programProgress(w, b.id, now));
+  // Qui peut attendre la fin de son programme : ceux dont le programme en cours a une fin à venir.
+  assert.deepEqual(laterOf(w, [a.id, b.id, "personne"], now).map(l => [l.id, l.startsOn]), [[a.id, addDays(pa.endsOn, 1)], [b.id, addDays(pb.endsOn, 1)]]);
+  const invited = E.addClient(w, { firstName: "Zoé", level: "complet", goal: { type: "force", label: "Force" }, templateId: "tpl-haut-bas", id: "zoe" }, now);
+  assert.deepEqual(laterOf(invited, ["zoe"], now), [], "invitée pas encore arrivée : elle commence tout de suite");
+
+  const t = /** @type {any} */ (sourceOf(w, "tpl-force-5x5"));
+  const before = /** @type {any} */ (E.programFor(w, a.id));
+  // À la fin du programme actuel : il le garde, le nouveau attend son jour.
+  const n = assignFrom(w, t, [a.id], "inutile", now, [a.id]);
+  const ca = /** @type {any} */ (E.clientOf(n, a.id));
+  assert.equal(/** @type {any} */ (E.programFor(n, a.id)).id, before.id, "programme actuel gardé");
+  assert.equal(ca.nextProgram.startsOn, addDays(pa.endsOn, 1));
+  const pp = /** @type {any} */ (E.programProgress(n, a.id, now));
+  assert.deepEqual(pp.next, { programId: ca.nextProgram.programId, name: t.name, startsOn: ca.nextProgram.startsOn });
+  assert.ok(n.messages.some(m => m.clientId === a.id && /Il prend la suite de ton programme actuel le/.test(m.text)), "l'élève est prévenu de la date");
+  assert.deepEqual(assignFrom(w, t, [a.id], "inutile", now, [a.id]), n, "rejouable (annuler, rejouer)");
+  // Tout de suite : comme avant, et un cycle prévu est remplacé.
+  const m = assignFrom(n, t, [a.id], "inutile", now + 60_000, []);
+  assert.notEqual(/** @type {any} */ (E.programFor(m, a.id)).id, before.id);
+  assert.equal(/** @type {any} */ (E.clientOf(m, a.id)).nextProgram, undefined);
+  assert.ok(!m.programs.some(p => p.id === ca.nextProgram.programId), "la copie qui attendait est retirée");
+  // Plusieurs élèves : chacun selon son cas.
+  const mix = assignFrom(w, t, [a.id, b.id], "inutile", now, [a.id]);
+  assert.ok(/** @type {any} */ (E.clientOf(mix, a.id)).nextProgram);
+  assert.equal(/** @type {any} */ (E.clientOf(mix, b.id)).nextProgram, undefined);
+  assert.equal(/** @type {any} */ (E.programFor(mix, b.id)).templateId, t.id);
+  assert.deepEqual(assignFrom(w, t, [b.id], "inutile", now, [a.id]), E.assignProgram(w, { templateId: t.id, clientIds: [b.id] }, now), "seulement les élèves choisis");
+  // Programme d'un élève comme source : dupliqué, puis prévu à la fin du programme actuel.
+  const d = assignFrom(w, before, [b.id], "prg_cycle3", now, [b.id]);
+  const cb = /** @type {any} */ (E.clientOf(d, b.id));
+  assert.ok(E.templateOf(d, "prg_cycle3"));
+  assert.equal(/** @type {any} */ (E.programFor(d, b.id)).id, /** @type {any} */ (E.programFor(w, b.id)).id);
+  assert.equal(/** @type {any} */ (d.programs.find(p => p.id === cb.nextProgram.programId)).templateId, "prg_cycle3");
+});
+
+test("cycle suivant prévu (K7) : lu pour la carte « Ensuite », démarré ou annulé par le moteur", async () => {
+  const { simulate } = await import("../../src/demo/simulate.js");
+  const E = await import("../../src/engine/index.js");
+  const { sourceOf, assignFrom } = await import("../../src/views/coach/assign.js");
+  const { nextCycleOf, dayLabel } = await import("../../src/views/coach/programs-bits.js");
+  const now = Date.parse("2026-12-20T09:00:00Z");
+  const w = simulate({ seed: 20261220, now });
+  const c = /** @type {any} */ (w.clients.find(x => { const pp = E.programProgress(w, x.id, now); return !!pp && !pp.over; }));
+  const before = /** @type {any} */ (E.programFor(w, c.id));
+  assert.equal(nextCycleOf(w, c.id), null, "rien de prévu");
+  const n = assignFrom(w, /** @type {any} */ (sourceOf(w, "tpl-haut-bas")), [c.id], "inutile", now, [c.id]);
+  const x = /** @type {any} */ (nextCycleOf(n, c.id));
+  assert.equal(x.program.name, "Haut / Bas");
+  assert.equal(x.current.id, before.id);
+  assert.equal(x.startsOn, /** @type {any} */ (E.clientOf(n, c.id)).nextProgram.startsOn);
+  assert.equal(dayLabel("2026-12-28"), "lundi 28 déc.");
+  assert.equal(nextCycleOf(n, "personne"), null);
+  assert.equal(nextCycleOf({ ...n, programs: n.programs.filter(p => p.id !== x.program.id) }, c.id), null, "copie introuvable : pas de carte");
+  // « Démarrer maintenant » : le cycle devient son programme, semaine 1 dès aujourd'hui.
+  const later = now + 3_600_000;
+  const started = E.startNextProgramNow(n, { clientId: c.id }, later);
+  assert.equal(nextCycleOf(started, c.id), null);
+  assert.equal(/** @type {any} */ (E.programFor(started, c.id)).id, x.program.id);
+  assert.equal(/** @type {any} */ (E.programProgress(started, c.id, later)).week, 1);
+  // « Annuler » : il garde son programme, la copie en attente disparaît.
+  const cancelled = E.cancelNextProgram(n, { clientId: c.id }, later);
+  assert.equal(nextCycleOf(cancelled, c.id), null);
+  assert.equal(/** @type {any} */ (E.programFor(cancelled, c.id)).id, before.id);
+  assert.ok(!cancelled.programs.some(p => p.id === x.program.id));
+  assert.ok(cancelled.messages.some(m => m.clientId === c.id && /Haut \/ Bas prévu le .* est annulé/.test(m.text)));
+});
+
+test("éditeur : enregistrer un brouillon ne remet jamais un ancien jour de début (« Démarrer maintenant » pendant l'édition)", async () => {
+  const { simulate } = await import("../../src/demo/simulate.js");
+  const E = await import("../../src/engine/index.js");
+  const { sourceOf, assignFrom } = await import("../../src/views/coach/assign.js");
+  const now = Date.parse("2026-12-20T09:00:00Z");
+  const w = simulate({ seed: 20261220, now });
+  const c = /** @type {any} */ (w.clients.find(x => { const pp = E.programProgress(w, x.id, now); return !!pp && !pp.over; }));
+  const n = assignFrom(w, /** @type {any} */ (sourceOf(w, "tpl-haut-bas")), [c.id], "inutile", now, [c.id]);
+  const pid = /** @type {any} */ (E.clientOf(n, c.id)).nextProgram.programId;
+  const draft = /** @type {any} */ ({ ...n.programs.find(p => p.id === pid), name: "Haut / Bas (Julie)" }); // ouvert avant le démarrage
+  const started = E.startNextProgramNow(n, { clientId: c.id }, now + 60_000);
+  const fresh = /** @type {any} */ (started.programs.find(p => p.id === pid));
+  assert.notEqual(fresh.assignedAt, draft.assignedAt, "le démarrage a redaté la copie");
+  assert.equal(sameContent(draft, { ...fresh, name: draft.name }), true, "seul le jour de début diffère : rien de modifié");
+  const toSave = /** @type {any} */ (programToSave(draft));
+  assert.equal("assignedAt" in toSave, false);
+  assert.equal(toSave.name, "Haut / Bas (Julie)");
+  const saved = E.updateProgram(started, { program: toSave }, now + 120_000);
+  const after = /** @type {any} */ (saved.programs.find(p => p.id === pid));
+  assert.equal(after.assignedAt, fresh.assignedAt, "le jour de début du monde est gardé");
+  assert.equal(after.name, "Haut / Bas (Julie)");
+  assert.equal(/** @type {any} */ (E.programProgress(saved, c.id, now + 120_000)).week, 1);
+  assert.equal(/** @type {any} */ (programToSave({ ...draft, name: "  " })).name, "Programme sans nom");
+});
+
+test("charges par main : « 12 kg par main » pour un exercice aux haltères, rien d'autre ne change", async () => {
+  const { perHandText } = await import("../../src/views/coach/editor-plan.js");
+  const { isPerHand } = await import("../../src/domain/exercises.js");
+  assert.equal(isPerHand("fentes-marchees"), true);
+  assert.equal(perHandText("3 × 10 · 12 kg · repos 1 min 30", "fentes-marchees"), "3 × 10 · 12 kg par main · repos 1 min 30");
+  assert.equal(perHandText("3 × 10 · 12,5 kg", "developpe-couche-halteres"), "3 × 10 · 12,5 kg par main");
+  assert.equal(perHandText("4 × 6 · 60 kg", "squat"), "4 × 6 · 60 kg", "barre : charge totale");
+  assert.equal(perHandText("3 × 10 · 75 % du max", "fentes-marchees"), "3 × 10 · 75 % du max");
+  assert.equal(perHandText("3 × 10 · 12 kg", undefined), "3 × 10 · 12 kg");
+});
+
+/* ---------- Semaine en rythme fixe : ce que la relecture et l'éditeur affichent = ce que l'agenda fera ---------- */
+
+/** Programme de Karim tel que l'IA l'a lu (fixture de coach-b-import), séances rangées dans `order`. @param {string[]} [order] */
+function karimProgram(order) {
+  const p = JSON.parse(readFileSync(new URL("./coach-b-import-karim.json", import.meta.url), "utf8")).program;
+  return order ? { ...p, sessions: order.map(n => p.sessions.find((/** @type {any} */ s) => s.name === n)) } : p;
+}
+
+test("semaine en rythme fixe : « Lun : Séance A · Mar : Séance C · … » seulement quand chaque séance a son jour", () => {
+  const v7 = karimProgram(["Séance A", "Séance C", "Séance B", "Séance D"]);
+  assert.equal(weekPlanText(v7), "Lun : Séance A · Mar : Séance C · Jeu : Séance B · Sam : Séance D");
+  assert.deepEqual(weekPlan(v7), { kind: "jours", days: [1, 2, 4, 6], dayOf: [1, 2, 4, 6] });
+  assert.equal(weekPlanText(karimProgram()), "Lun : Séance A · Mar : Séance B · Jeu : Séance C · Sam : Séance D");
+  // Jours dans le désordre ou en double : triés comme le moteur
+  assert.equal(weekPlanText({ ...v7, schedule: { mode: "fixe", days: [6, 1, 4, 2, 2] } }), "Lun : Séance A · Mar : Séance C · Jeu : Séance B · Sam : Séance D");
+  // Un multiple : une semaine sur deux
+  const eight = { ...v7, sessions: [...v7.sessions, ...v7.sessions.map((/** @type {any} */ s) => ({ ...s, id: `${s.id}-2`, name: `${s.name} bis` }))] };
+  assert.equal(weekPlanText(eight), "Lun : Séance A / Séance A bis · Mar : Séance C / Séance C bis · Jeu : Séance B / Séance B bis · Sam : Séance D / Séance D bis (une semaine sur deux)");
+  // Pas un multiple : l'ordre de rotation, sans jours
+  const three = { ...v7, sessions: v7.sessions.slice(0, 3) };
+  assert.deepEqual(weekPlan(three), { kind: "ordre", days: [1, 2, 4, 6] });
+  assert.equal(weekPlanText(three), "Séances enchaînées dans l'ordre : Séance A, Séance C, Séance B — 4 jours par semaine (lun · mar · jeu · sam)");
+  assert.equal(weekPlanText({ ...v7, sessions: v7.sessions.slice(0, 1), schedule: { mode: "fixe", days: [1, 4] } }), "Toujours la même séance : Séance A — 2 jours par semaine (lun · jeu)");
+  // Rythme souple ou sans séance : rien
+  assert.equal(weekPlan({ ...v7, schedule: { mode: "souple", perWeek: 3 } }), null);
+  assert.equal(weekPlanText({ ...v7, sessions: [] }), "");
+  assert.equal(weekPlanParts({ ...v7, schedule: { mode: "souple", perWeek: 3 } }), null);
+});
+
+test("semaine en rythme fixe : l'affichage dit la même chose que l'agenda, même pour un départ un mercredi", async () => {
+  const E = await import("../../src/engine/index.js");
+  const { simulate } = await import("../../src/demo/simulate.js");
+  const { DEMO_SEED } = await import("../../src/config.js");
+  const { tsAt, weekday } = await import("../../src/lib/dates.js");
+  const v7 = karimProgram(["Séance A", "Séance C", "Séance B", "Séance D"]);
+  const shown = new Set(/** @type {{ parts: string[] }} */ (weekPlanParts(v7)).parts);
+  for (const start of ["2026-12-21", "2026-12-23", "2026-12-26"]) {
+    const now = tsAt(start, 10, 0, "Europe/Paris");
+    let w = simulate({ seed: DEMO_SEED, now });
+    w = E.updateProgram(w, { program: { ...v7, id: "prg-karim", updatedAt: now } }, now);
+    w = E.assignProgram(w, { templateId: "prg-karim", clientIds: ["emilie"] }, now);
+    const planned = E.agendaFor(w, "emilie", now).days.filter(d => d.date >= start && d.kind === "seance").slice(0, 8);
+    assert.equal(planned.length, 8);
+    for (const d of planned) assert.ok(shown.has(`${DAY_SHORT[weekday(d.date) - 1]} : ${d.name}`), `départ le ${start} : ${d.date} ${d.name}`);
+    if (start === "2026-12-23") assert.deepEqual(planned.slice(0, 4).map(d => d.name), ["Séance B", "Séance D", "Séance A", "Séance C"], "jeudi B, samedi D, lundi A, mardi C");
+  }
+});
+
+test("lignes d'origine : une séance est reliée à son titre, pas à la ligne de planning qui commence par son nom", () => {
+  const r = JSON.parse(readFileSync(new URL("./coach-b-import-karim.json", import.meta.url), "utf8"));
+  const idx = sourceIndex(r.program, r.lines);
+  assert.deepEqual(r.program.sessions.map((/** @type {any} */ s) => (idx.byNode.get(s.id) || []).map(k => r.lines[k].slice(0, 9))), [["Séance A "], ["Séance B "], ["Séance C "], ["Séance D "]]);
+  assert.equal(idx.byLine.get(r.lines.findIndex((/** @type {string} */ l) => l.startsWith("Séance A Séance C"))), undefined);
+});
+
+test("modèle modifié (K7) : une copie en attente est dite « Prochain programme, dès le … », le programme en cours ne bouge pas", async () => {
+  const E = await import("../../src/engine/index.js");
+  const { simulate } = await import("../../src/demo/simulate.js");
+  const { DEMO_SEED } = await import("../../src/config.js");
+  const { propagationWhere, propagationNote, appliedText, dayLabel } = await import("../../src/views/coach/programs-bits.js");
+  const now = Date.parse("2026-12-20T09:00:00Z");
+  let w = simulate({ seed: DEMO_SEED, now });
+  w = E.updateProgram(w, { program: { ...karimProgram(), id: "prg-karim", updatedAt: now } }, now);
+  // Émilie : cycle suivant prévu à la fin de son programme (copie en attente). Hugo : le suit tout de suite.
+  w = E.assignProgram(w, { templateId: "prg-karim", clientIds: ["emilie"], start: "apres_actuel" }, now);
+  w = E.assignProgram(w, { templateId: "prg-karim", clientIds: ["hugo"] }, now);
+  const current = /** @type {any} */ (E.programFor(w, "emilie"));
+  const startsOn = /** @type {any} */ (E.clientOf(w, "emilie")).nextProgram.startsOn;
+  assert.notEqual(current.templateId, "prg-karim", "son programme en cours vient d'ailleurs");
+  // Le coach modifie le modèle.
+  const t = /** @type {any} */ (E.templateOf(w, "prg-karim"));
+  const later = now + 3_600_000;
+  w = E.updateProgram(w, { program: { ...t, sessions: t.sessions.map((/** @type {any} */ s, /** @type {number} */ i) => (i ? s : { ...s, name: "Séance A force" })) } }, later);
+  const preview = E.propagationPreview(w, "prg-karim");
+  const emilie = /** @type {any} */ (preview.find(e => e.clientId === "emilie")), hugo = /** @type {any} */ (preview.find(e => e.clientId === "hugo"));
+  assert.equal(emilie.pending, true);
+  const nb = (/** @type {string} */ x) => x.replace(/\u00a0/g, " ");
+  assert.equal(nb(propagationWhere(w, emilie)), `Prochain programme, dès le ${dayLabel(startsOn)}`);
+  assert.equal(propagationWhere(w, emilie), "Prochain programme, dès\u00a0le\u00a0dimanche\u00a027\u00a0déc.", "la date ne se coupe pas");
+  assert.equal(propagationWhere(w, hugo), "", "programme en cours seulement : rien à préciser");
+  // Ce que la feuille annonce est vrai : le programme en cours d'Émilie reste tel quel, sa copie en attente change.
+  const applied = E.propagateTemplate(w, { templateId: "prg-karim", clientIds: ["emilie"] }, later + 1);
+  assert.deepEqual(E.programFor(applied, "emilie"), current);
+  assert.equal(/** @type {any} */ (applied.programs.find(p => p.id === emilie.programIds[0])).sessions[0].name, "Séance A force");
+  // En-tête de la feuille et toast, selon les copies touchées.
+  const keep = "réglages propres sont gardés (charges, alternatives, jours).";
+  assert.equal(propagationNote([emilie]), `Ses ${keep} Son programme en cours ne change pas.`);
+  assert.equal(propagationNote([hugo]), `Ses ${keep} Effet à partir de sa prochaine séance.`);
+  assert.equal(propagationNote([hugo, { ...hugo, clientId: "x" }]), `Leurs ${keep} Effet à partir de leur prochaine séance.`);
+  assert.equal(propagationNote([emilie, hugo]), `Leurs ${keep} Effet à leur prochaine séance, ou au début du prochain programme quand c'est indiqué.`);
+  assert.equal(appliedText(preview, ["emilie"]), "Appliqué au prochain programme d'Émilie.");
+  assert.equal(appliedText(preview, ["hugo"]), "Appliqué au programme d'Hugo. Effet à sa prochaine séance.");
+  assert.equal(appliedText(preview, ["emilie", "hugo"]), "Appliqué à 2 élèves. Effet à leur prochaine séance, ou au début de leur prochain programme.");
+  assert.equal(appliedText(preview, ["emilie", "hugo"], "client"), "Appliqué à 2 clients. Effet à leur prochaine séance, ou au début de leur prochain programme.");
+  // Programme en cours et cycle suivant du même modèle : les deux changent, et la feuille le dit.
+  w = E.assignProgram(w, { templateId: "prg-karim", clientIds: ["hugo"], start: "apres_actuel" }, later + 2);
+  w = E.updateProgram(w, { program: { ...E.templateOf(w, "prg-karim"), name: "Force & condition" } }, later + 3);
+  const both = /** @type {any} */ (E.propagationPreview(w, "prg-karim").find(e => e.clientId === "hugo"));
+  assert.equal(both.programIds.length, 2);
+  assert.equal(nb(propagationWhere(w, both)), `Programme en cours, et le prochain dès le ${dayLabel(/** @type {any} */ (E.clientOf(w, "hugo")).nextProgram.startsOn)}`);
+});
+
+test("nouveau cycle prévu ou lancé depuis la fiche : retour sur l'onglet Programme de l'élève, sinon la liste", async () => {
+  const { afterAssign } = await import("../../src/views/coach/assign.js");
+  const { ficheTab } = await import("../../src/views/coach/queue-logic.js");
+  assert.equal(afterAssign("/coach", true, ["emilie"], "emilie"), "/coach/eleve/emilie?tab=programme", "« Lancer »");
+  assert.equal(afterAssign("/coach", true, ["emilie"], "emilie", true), "/coach/eleve/emilie?tab=programme&suite=1", "« Prévoir » : la carte « Ensuite » est montrée");
+  assert.equal(ficheTab(new URLSearchParams("tab=programme&suite=1").get("tab")).tab, "programme", "la fiche ouvre bien cet onglet");
+  assert.equal(afterAssign("/coach", true, ["zoé d"], "zoé d"), `/coach/eleve/${encodeURIComponent("zoé d")}?tab=programme`);
+  // Autres cas inchangés : assignation ordinaire, plusieurs élèves, autre élève coché, pas d'élève du cycle.
+  assert.equal(afterAssign("/coach", false, ["emilie"], "emilie"), "/coach/programmes");
+  assert.equal(afterAssign("/coach", false, ["emilie"], "emilie", true), "/coach/programmes");
+  assert.equal(afterAssign("/coach", true, ["emilie", "julie"], "emilie"), "/coach/programmes");
+  assert.equal(afterAssign("/coach", true, ["julie"], "emilie"), "/coach/programmes");
+  assert.equal(afterAssign("/coach", true, ["emilie"], ""), "/coach/programmes");
+});
+
+test("qui suit un modèle (K7) : « suivi » (programme en cours) ou « à venir » (seule la copie en attente), chacun compté une fois", async () => {
+  const E = await import("../../src/engine/index.js");
+  const { simulate } = await import("../../src/demo/simulate.js");
+  const { DEMO_SEED } = await import("../../src/config.js");
+  const { followersOf, followersByTemplate, followText, removeCopiesText, removeRowSub } = await import("../../src/views/coach/programs-bits.js");
+  const now = Date.parse("2026-12-20T09:00:00Z");
+  const ids = (/** @type {any[]} */ list) => list.map(c => c.id);
+  const nb = (/** @type {string} */ x) => x.replace(/\u00a0/g, " ");
+  let w = simulate({ seed: DEMO_SEED, now });
+  w = E.updateProgram(w, { program: { ...karimProgram(), id: "prg-karim", updatedAt: now } }, now);
+  // Aucun élève : chaque écran garde son propre texte.
+  let f = followersOf(w, "prg-karim");
+  assert.deepEqual([f.following, f.upcoming, f.startsOn], [[], [], ""]);
+  assert.equal(followText(f), "");
+  assert.equal(removeCopiesText(f), "");
+  assert.equal(removeRowSub(f), null);
+  // À venir seulement : Émilie commencera à la fin de son programme actuel.
+  w = E.assignProgram(w, { templateId: "prg-karim", clientIds: ["emilie"], start: "apres_actuel" }, now);
+  f = followersOf(w, "prg-karim");
+  assert.deepEqual([ids(f.following), ids(f.upcoming), f.startsOn], [[], ["emilie"], "2026-12-27"]);
+  assert.equal(followText(f), "À venir pour 1 élève, dès\u00a0le\u00a0dim.\u00a027\u00a0déc.", "date d'un seul tenant");
+  assert.equal(nb(followText(f, "client")), "À venir pour 1 client, dès le dim. 27 déc.");
+  assert.equal(removeCopiesText(f), "1 élève va le commencer : sa copie reste, rien ne change de son côté.");
+  assert.equal(removeRowSub(f), "L'élève qui va le commencer garde sa copie.");
+  w = E.assignProgram(w, { templateId: "prg-karim", clientIds: ["julie"], start: "apres_actuel" }, now);
+  f = followersOf(w, "prg-karim");
+  assert.deepEqual([ids(f.upcoming).sort(), f.startsOn], [["emilie", "julie"], "2026-12-27"], "le premier jour de début");
+  assert.equal(followText(f), "À venir pour 2 élèves", "plusieurs : sans date");
+  // Suivis et à venir : Hugo le suit tout de suite.
+  w = E.assignProgram(w, { templateId: "prg-karim", clientIds: ["hugo"] }, now);
+  f = followersOf(w, "prg-karim");
+  assert.deepEqual([ids(f.following), f.upcoming.length], [["hugo"], 2]);
+  assert.equal(followText(f), "Suivi par 1 élève · 2\u00a0à\u00a0venir");
+  assert.equal(nb(followText(f, "client")), "Suivi par 1 client · 2 à venir");
+  assert.equal(removeCopiesText(f), "1 élève le suit, 2 vont le commencer : leurs copies restent, rien ne change de leur côté.");
+  assert.equal(removeRowSub(f), "Les 3 élèves qui le suivent ou vont le commencer gardent leur copie.");
+  // En cours et en attente du même modèle : compté une seule fois, en suivi.
+  w = E.assignProgram(w, { templateId: "prg-karim", clientIds: ["hugo"], start: "apres_actuel" }, now + 60_000);
+  assert.ok(/** @type {any} */ (E.clientOf(w, "hugo")).nextProgram, "Hugo a aussi son cycle suivant prévu");
+  f = followersOf(w, "prg-karim");
+  assert.deepEqual([ids(f.following), f.upcoming.length], [["hugo"], 2]);
+  assert.equal(nb(followText(f)), "Suivi par 1 élève · 2 à venir");
+  // Même liste que la propagation (`E.assignedTo`), sans les suivis terminés.
+  assert.deepEqual([...ids(f.following), ...ids(f.upcoming)].sort(), ids(E.assignedTo(w, "prg-karim").filter(c => c.status !== "termine")).sort());
+  const ended = { ...w, clients: w.clients.map(c => (c.id === "julie" ? { ...c, status: /** @type {const} */ ("termine") } : c)) };
+  assert.deepEqual(ids(followersOf(/** @type {any} */ (ended), "prg-karim").upcoming), ["emilie"], "suivi terminé : plus compté");
+  // Suivis seulement : texte inchangé.
+  w = E.updateProgram(w, { program: { ...karimProgram(), id: "prg-deux", name: "Deux", updatedAt: now } }, now);
+  w = E.assignProgram(w, { templateId: "prg-deux", clientIds: ["lucas", "paul"] }, now);
+  f = followersOf(w, "prg-deux");
+  assert.equal(followText(f), "Suivi par 2 élèves");
+  assert.equal(removeCopiesText(f), "2 élèves le suivent : leurs copies restent, rien ne change de leur côté.");
+  assert.equal(removeRowSub(f), "Les 2 élèves qui le suivent gardent leur copie.");
+  const one = { following: [f.following[0]], upcoming: [], startsOn: "" };
+  assert.equal(removeCopiesText(one), "1 élève le suit : sa copie reste, rien ne change de son côté.");
+  assert.equal(removeRowSub(one), "L'élève qui le suit garde sa copie.");
+  assert.equal(removeRowSub(one, "client"), "Le client qui le suit garde sa copie.");
+  // Parcours K7 d'Émilie : nouveau cycle du programme qu'elle suit (« Full body progressif », un programme du coach
+  // dans la démo, C-P2-10) → elle reste comptée une fois, en suivi.
+  const w0 = simulate({ seed: DEMO_SEED, now });
+  const tid = /** @type {string} */ (E.programFor(w0, "emilie")?.templateId);
+  assert.equal(tid, "prg_coach_fullbody");
+  const before = followersOf(w0, tid);
+  assert.ok(before.following.length > 1 && ids(before.following).includes("emilie"));
+  const k7 = E.assignProgram(w0, { templateId: tid, clientIds: ["emilie"], start: "apres_actuel" }, now);
+  assert.ok(/** @type {any} */ (E.clientOf(k7, "emilie")).nextProgram, "cycle suivant prévu");
+  const after = followersOf(k7, tid);
+  assert.deepEqual([ids(after.following), after.upcoming.length], [ids(before.following), 0]);
+  assert.equal(followText(after), `Suivi par ${before.following.length} élèves`);
+  assert.deepEqual(followersByTemplate(k7).get(tid), after, "même calcul pour la liste des programmes");
 });

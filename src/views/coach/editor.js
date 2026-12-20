@@ -12,7 +12,7 @@ import { useNav } from "../../lib/nav.js";
 import { store, useWorld, removeProgram } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { uid } from "../../lib/ids.js";
-import { plural, cap } from "../../lib/format.js";
+import { plural } from "../../lib/format.js";
 import { APP_NAME } from "../../config.js";
 import { Button, IconButton, Empty, Notice, TopBar, Row, List } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
@@ -21,13 +21,14 @@ import { useToast, useConfirm } from "../../ui/screen.js";
 import * as E from "../../engine/index.js";
 import { getTemplate } from "../../domain/templates.js";
 import { programSummary } from "../../domain/program.js";
-import { duplicateProgram } from "./editor-model.js";
+import { duplicateProgram, programToSave, sameContent } from "./editor-model.js";
 import { useWidth } from "./editor-fields.js";
 import { Plan, ProgramHead, IssuesBox } from "./editor-plan.js";
 import { NodePanel } from "./editor-panels.js";
 import { PropagateSheet } from "./editor-sheets.js";
 import { useWorkspace, useLocal } from "./editor-workspace.js";
-import { goalLabel, levelLabel, programFacts, AvatarStack, studentsLabel, leMot, quote, approxMin } from "./programs-bits.js";
+import { goalLabel, levelLabel, programFacts, AvatarStack, quote, approxMin, NextCycle, nextCycleOf, useNextCycle, dayLabel, deNom, dot,
+  propagationWhere, appliedText, followersOf, followText, removeCopiesText, removeRowSub, NO_FOLLOW } from "./programs-bits.js";
 import { wordPlural } from "./shell.js";
 
 /** @typedef {import("../../lib/types.js").Program} Program */
@@ -39,13 +40,6 @@ const DRAFTS = new Map();
 
 /** Largeur (px) à partir de laquelle l'éditeur passe en deux colonnes. */
 const WIDE = 860;
-
-/** Même contenu (version et date ignorées). @param {Program} a @param {Program} b */
-function sameContent(a, b) {
-  if (a === b) return true;
-  const strip = (/** @type {Program} */ p) => JSON.stringify({ ...p, version: 0, updatedAt: 0 });
-  return strip(a) === strip(b);
-}
 
 /** @param {string} path */
 function idFromPath(path) {
@@ -81,7 +75,9 @@ function LibraryView({ base, t }) {
   const word = w.coach?.word;
   const words = wordPlural(word);
   const rootRef = useRef(/** @type {HTMLElement|null} */ (null));
-  const followers = useMemo(() => E.assignedTo(w, t.id).filter(c => c.status !== "termine"), [w, t.id]);
+  // Suivi (programme en cours) ou à venir (cycle suivant prévu, K7) : « Suivi par 2 élèves · 1 à venir ».
+  const follow = useMemo(() => followersOf(w, t.id), [w, t.id]);
+  const followed = followText(follow, word);
   const [collapsed, setCollapsed] = useState(/** @type {Set<string>} */ (new Set()));
   const f = programFacts(t);
   /** @type {Act} */
@@ -111,8 +107,8 @@ function LibraryView({ base, t }) {
         <p class="sub small cb-facts">${facts.join(" · ")}</p>
         ${t.notes && html`<p class="small pre wrap-any cb-ro-notes">${t.notes}</p>`}
         <div class="cb-ro-who small">
-          ${followers.length
-            ? html`<${AvatarStack} people=${followers} /><span>Suivi par ${studentsLabel(followers.length, word)}</span>`
+          ${followed
+            ? html`<${AvatarStack} people=${follow.following} later=${follow.upcoming} /><span>${followed}</span>`
             : html`<span class="muted">Aucun ${word || "élève"} ne le suit pour l'instant.</span>`}
         </div>
       </div>
@@ -193,8 +189,19 @@ function EditView({ base, saved }) {
     const x = E.propagationPreview(w, saved.templateId).find(p => p.clientId === client.id);
     return x ? x.changes : [];
   }, [w, client, saved.templateId, tpl]);
-  const followers = useMemo(() => (saved.clientId ? [] : E.assignedTo(w, id).filter(c => c.status !== "termine")), [w, id, saved.clientId]);
+  // Suivi (programme en cours) ou à venir (cycle suivant prévu, K7) ; la propagation garde `E.assignedTo`.
+  const follow = useMemo(() => (saved.clientId ? NO_FOLLOW : followersOf(w, id)), [w, id, saved.clientId]);
+  const followed = followText(follow, word);
   const isTemplate = !saved.clientId;
+  // Cycle suivant (K7) : cette copie est-elle le programme en cours de l'élève, son cycle prévu, ou un ancien programme ?
+  const pending = client ? nextCycleOf(w, client.id) : null;
+  const isNext = !!pending && pending.program.id === id;
+  const active = client ? E.programFor(w, client.id) : null;
+  const isOld = !!client && !isNext && (!active || active.id !== id);
+  const nextActs = useNextCycle(client ? client.id : "", {
+    warn: dirty ? "Tes modifications non enregistrées seront perdues." : "",
+    onCancelled: () => { local.set(null); DRAFTS.delete(id); if (client) nav.go(`${base}/eleve/${encodeURIComponent(client.id)}`, { replace: true }); },
+  });
 
   const [prop, setProp] = useState(/** @type {{ preview: any[], then?: (() => void)|null }|null} */ (null));
   const [menu, setMenu] = useState(false);
@@ -204,19 +211,23 @@ function EditView({ base, saved }) {
   const save = (o = {}) => {
     const cur = local.get();
     if (!cur || sameContent(cur, savedRef.current)) { local.set(null); DRAFTS.delete(id); o.then?.(); return; }
-    const now = Date.now();
-    const program = { ...cur, name: (cur.name || "").trim() || "Programme sans nom" };
+    const at = Date.now();
+    // Le jour de début reste celui du monde (`updateProgram` le garde) : jamais celui, peut-être dépassé, du brouillon.
+    const program = programToSave(cur);
     const nIssues = ws.issues.length;
-    const token = store.update("Programme enregistré", x => E.updateProgram(x, { program }, now));
+    const token = store.update("Programme enregistré", x => E.updateProgram(x, { program }, at));
     local.set(null);
     DRAFTS.delete(id);
     if (!token) { toast("Rien à enregistrer.", { duration: 2000 }); o.then?.(); return; }
     haptic("success");
-    const msg = client ? `Enregistré. ${client.firstName} voit ces changements à sa prochaine séance.`
+    const msg = client && isNext && pending ? dot(`Enregistré. ${client.firstName} commencera cette version le ${dayLabel(pending.startsOn)}`)
+      : client && isOld ? "Enregistré."
+      : client ? `Enregistré. ${client.firstName} voit ces changements à sa prochaine séance.`
       : nIssues ? `Programme enregistré. ${nIssues > 1 ? `${nIssues} points` : "1 point"} à vérifier.` : "Programme enregistré.";
     toast(msg, { tone: "ok", undo: () => store.revert(token) });
     if (isTemplate) {
-      const preview = E.propagationPreview(token, id);
+      // Copie en attente seule (cycle suivant, K7) : « Prochain programme, dès le … » à côté de l'élève.
+      const preview = E.propagationPreview(token, id).map(e => ({ ...e, where: propagationWhere(token, e) }));
       if (preview.length) { setProp({ preview, then: o.then || null }); return; }
     }
     o.then?.();
@@ -265,7 +276,7 @@ function EditView({ base, saved }) {
     const token = store.update("Modèle appliqué", x => E.propagateTemplate(x, { templateId: id, clientIds: ids }, now));
     if (token) {
       haptic("success");
-      toast(`Appliqué à ${studentsLabel(ids.length, word)}. Effet à leur prochaine séance.`, { tone: "ok", undo: () => store.revert(token) });
+      toast(appliedText(prop ? prop.preview : [], ids, word), { tone: "ok", undo: () => store.revert(token) });
     }
     then?.();
   };
@@ -276,7 +287,7 @@ function EditView({ base, saved }) {
     const now = Date.now();
     const token = store.update("Changements du modèle repris", x => E.propagateTemplate(x, { templateId: /** @type {string} */ (saved.templateId), clientIds: [client.id] }, now));
     setShowChanges(false);
-    if (token) { haptic("success"); toast(`Programme de ${client.firstName} mis à jour.`, { tone: "ok", undo: () => store.revert(token) }); }
+    if (token) { haptic("success"); toast(`Programme ${deNom(client.firstName)} mis à jour.`, { tone: "ok", undo: () => store.revert(token) }); }
   };
   const duplicate = () => {
     setMenu(false);
@@ -291,11 +302,9 @@ function EditView({ base, saved }) {
   };
   const remove = async () => {
     setMenu(false);
-    const n = followers.length;
     const ok = await confirm({
       title: "Supprimer ce programme ?",
-      text: n > 1 ? `${studentsLabel(n, word)} le suivent : leurs copies restent, rien ne change de leur côté.`
-        : n ? `1 ${word || "élève"} le suit : sa copie reste, rien ne change de son côté.` : `Il disparaît de ${quote("Mes programmes")}.`,
+      text: removeCopiesText(follow, word) || `Il disparaît de ${quote("Mes programmes")}.`,
       confirmLabel: "Supprimer", danger: true,
     });
     if (!ok) return;
@@ -309,21 +318,38 @@ function EditView({ base, saved }) {
 
   const banners = html`
     ${restored && dirty && html`<${Notice} tone="info" icon="undo-2">Tes modifications non enregistrées ont été gardées.<//>`}
-    ${client && html`<div class="card cb-copy">
-      <span class="tile" aria-hidden="true"><${Icon} name="user" /></span>
+    ${client && isNext && pending && html`<section class="card cb-next" aria-label=${`Prochain cycle ${deNom(client.firstName)}`}>
+      <div class="cb-next-head">
+        <span class="tile" aria-hidden="true"><${Icon} name="calendar-clock" /></span>
+        <div class="grow stack cb-next-text" style="--gap:2px">
+          <span class="strong wrap-any">Prochain cycle ${deNom(client.firstName)}, dès le ${dayLabel(pending.startsOn)}</span>
+          <span class="small sub wrap-any">${pending.current ? `Il prend la suite de ${quote(pending.current.name)}. ` : ""}Tes changements ne touchent que ${client.firstName}.</span>
+        </div>
+        <${Button} kind="ghost" size="s" onClick=${() => nav.go(`${base}/eleve/${encodeURIComponent(client.id)}`)}>Fiche<//>
+      </div>
+      <div class="cb-next-acts">
+        <${Button} kind="secondary" size="s" icon="play" onClick=${nextActs.start}>Démarrer maintenant<//>
+        <${Button} kind="ghost" size="s" onClick=${nextActs.cancel}>Annuler ce cycle<//>
+      </div>
+    </section>`}
+    ${client && !isNext && html`<div class="card cb-copy">
+      <span class="tile" aria-hidden="true"><${Icon} name=${isOld ? "rotate-ccw" : "user"} /></span>
       <div class="grow stack" style="--gap:2px">
-        <div class="strong clamp1">Programme de ${client.firstName}</div>
-        <div class="small sub wrap-any">${tpl ? `Copie de ${quote(tpl.name)}. Tes changements ne touchent que ${client.firstName}.` : `Copie d'un modèle qui n'existe plus. Tes changements ne touchent que ${client.firstName}.`}</div>
+        <div class="strong clamp1">${isOld ? "Ancien programme" : "Programme"} ${deNom(client.firstName)}</div>
+        <div class="small sub wrap-any">${isOld
+          ? (active ? `${client.firstName} suit maintenant ${quote(active.name)}. Celui-ci reste dans son historique.` : `${client.firstName} n'a plus de programme en cours. Celui-ci reste dans son historique.`)
+          : tpl ? `Copie de ${quote(tpl.name)}. Tes changements ne touchent que ${client.firstName}.` : `Copie d'un modèle qui n'existe plus. Tes changements ne touchent que ${client.firstName}.`}</div>
       </div>
       <${Button} kind="ghost" size="s" onClick=${() => nav.go(`${base}/eleve/${encodeURIComponent(client.id)}`)}>Fiche<//>
     </div>`}
+    ${client && !isNext && !isOld && html`<${NextCycle} clientId=${client.id} base=${base} />`}
     ${client && tplChanges.length > 0 && html`<${Notice} tone="info" icon="sparkles" title="Le modèle a changé depuis cette copie"
       action=${html`<${Button} kind="soft" size="s" onClick=${() => setShowChanges(true)}>Voir les ${plural(tplChanges.length, "changement")}<//>`}>
-      Tu peux reprendre ses changements en gardant les réglages propres de ${client.firstName}.
+      Tu peux reprendre ses changements en gardant les réglages propres ${deNom(client.firstName)}.
     <//>`}
-    ${isTemplate && followers.length > 0 && html`<div class="cb-who small">
-      <${AvatarStack} people=${followers} />
-      <span class="sub">Suivi par ${studentsLabel(followers.length, word)}</span>
+    ${isTemplate && followed && html`<div class="cb-who small">
+      <${AvatarStack} people=${follow.following} later=${follow.upcoming} />
+      <span class="sub">${followed}</span>
     </div>`}`;
 
   const selIsProgram = !ws.sel || ws.sel.kind === "program";
@@ -366,17 +392,17 @@ function EditView({ base, saved }) {
     <${Sheet} open=${menu} onClose=${() => setMenu(false)} title=${current.name || "Programme"}>
       <${List} plain=${true}>
         ${isTemplate && html`<${Row} icon="users" title=${`Assigner à des ${words}`} onClick=${() => { setMenu(false); assign(); }} />`}
-        ${client && html`<${Row} icon="user" title=${`Voir la fiche de ${client.firstName}`} onClick=${() => { setMenu(false); nav.go(`${base}/eleve/${encodeURIComponent(client.id)}`); }} />`}
+        ${client && html`<${Row} icon="user" title=${`Voir la fiche ${deNom(client.firstName)}`} onClick=${() => { setMenu(false); nav.go(`${base}/eleve/${encodeURIComponent(client.id)}`); }} />`}
         ${isTemplate && html`<${Row} icon="copy" title="Dupliquer ce programme" sub=${dirty ? "Enregistre d'abord tes modifications." : `La copie rejoint ${quote("Mes programmes")}.`}
           onClick=${dirty ? undefined : duplicate} />`}
         ${isTemplate && html`<${Row} icon="trash-2" tone="danger" title="Supprimer ce programme"
-          sub=${followers.length > 1 ? `Les ${studentsLabel(followers.length, word)} qui le suivent gardent leur copie.` : followers.length ? `${cap(leMot(word || "élève"))} qui le suit garde sa copie.` : null} onClick=${remove} />`}
+          sub=${removeRowSub(follow, word)} onClick=${remove} />`}
       <//>
     <//>
     <${Sheet} open=${showChanges} onClose=${() => setShowChanges(false)} title="Changements du modèle"
       footer=${html`<${Button} kind="secondary" onClick=${() => setShowChanges(false)}>Plus tard<//><${Button} kind="primary" onClick=${takeTemplate}>Reprendre ces changements<//>`}>
       <div class="stack" style="--gap:10px">
-        <p class="sub small" style="margin:0">${client ? `Les réglages propres de ${client.firstName} sont gardés` : "Les réglages propres sont gardés"} (charges, alternatives, jours). Effet à sa prochaine séance.</p>
+        <p class="sub small" style="margin:0">${client ? `Les réglages propres ${deNom(client.firstName)} sont gardés` : "Les réglages propres sont gardés"} (charges, alternatives, jours). Effet à sa prochaine séance.</p>
         <ul class="cb-changes">${tplChanges.map((c, i) => html`<li key=${i}><${Icon} name=${c.kind === "ajout" ? "plus" : c.kind === "retrait" ? "minus" : "pencil"} /><span class="wrap-any">${c.label}</span></li>`)}</ul>
       </div>
     <//>`;

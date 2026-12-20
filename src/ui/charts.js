@@ -172,7 +172,7 @@ export function BarChart({ bars, max, height = 140, fmt = v => String(v), label,
  */
 export function WeekDots({ days }) {
   const style = {
-    faite: "background:var(--ok);border-color:var(--ok);color:#fff",
+    faite: "background:var(--ok);border-color:var(--ok);color:var(--ok-ink)",
     manquee: "background:transparent;border-color:var(--danger);color:var(--danger)",
     prevue: "background:transparent;border-color:var(--line-2);color:var(--text-2)",
     repos: "background:var(--surface-3);border-color:transparent;color:var(--text-3)",

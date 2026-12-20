@@ -2,9 +2,18 @@
 /* Logique pure du lot « À traiter » (sans DOM ni Preact) : métadonnées des cartes, temps estimé, recherche,
    libellés, regroupements. Testée par node (tests/views/coach-d1.test.js). */
 
+import { fmtDuration, calendarKey, weekday, fmtDM, fmtShort, addDays } from "../../lib/dates.js";
+import { num, joinFr, kg as fmtKg } from "../../lib/format.js";
+import { replyHoursOf } from "../../engine/index.js";
+
 /** @typedef {import("../../lib/types.js").Card} Card */
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../lib/types.js").Checkin} Checkin */
+/** @typedef {import("../../lib/types.js").Decision} Decision */
+/** @typedef {import("../../lib/types.js").CheckinMetrics} CheckinMetrics */
+
+/** Plusieurs élèves : « élèves », « clients », « athlètes » (même règle que la coquille, sans import circulaire). @param {string|undefined} word */
+export const wordPlural = word => `${word || "élève"}s`;
 
 /**
  * Type de carte → libellé, icône, ton, temps estimé (secondes).
@@ -62,6 +71,31 @@ export function effortLabel(subjects, seconds) {
   return `${subjects} ${subjects > 1 ? "sujets" : "sujet"} · ${aboutMinutes(seconds)}`;
 }
 
+/**
+ * Ordre de la file : la sécurité et les questions d'abord, puis le bandeau des bilans, puis le reste (ordre du moteur
+ * conservé dans chaque partie). Quand le parcours des bilans est proposé (`hero`), les cartes de bilan disparaissent.
+ * @param {Card[]} cards @param {boolean} hero @returns {{ top: Card[], rest: Card[] }}
+ */
+export function splitQueue(cards, hero) {
+  const list = (Array.isArray(cards) ? cards : []).filter(c => c && !(hero && c.type === "bilan"));
+  const urgent = (/** @type {Card} */ c) => c.type === "securite" || c.type === "question";
+  return { top: list.filter(urgent), rest: list.filter(c => !urgent(c)) };
+}
+
+/** Temps d'un parcours de bilans (1,5 min chacun), arrondi à la minute : « ≈ 9 min ». @param {number} n */
+export const bilansMinutes = n => (Number.isFinite(n) && n > 0 ? Math.max(1, Math.round((n * CARD_META.bilan.sec) / 60)) : 0);
+
+/**
+ * Ligne « Ce que l'app a géré » sous le titre de la file : « ≈ 4 h gagnées cette semaine », sinon le nombre
+ * d'ajustements, sinon rien.
+ * @param {number} minutes déjà arrondies par le moteur @param {number} count
+ */
+export function savedLine(minutes, count) {
+  if (Number.isFinite(minutes) && minutes > 0) return `≈ ${fmtDuration(minutes)} gagnées cette semaine`;
+  if (Number.isFinite(count) && count > 0) return `${count} ${count > 1 ? "ajustements faits" : "ajustement fait"} pour toi cette semaine`;
+  return "";
+}
+
 /* ---------------- Actions des cartes ---------------- */
 
 /**
@@ -86,20 +120,307 @@ export const isWriting = actionId => actionId === "repondre" || actionId === "re
 /** Intention du brouillon pour une action. @param {string} actionId @returns {'repondre'|'relancer'|'feliciter'} */
 export const intentOf = actionId => (actionId === "relancer" ? "relancer" : actionId === "feliciter" ? "feliciter" : "repondre");
 
-/** Toast après une action (texte court). @param {Card} card @param {string} actionId @param {string} first */
-export function actionToast(card, actionId, first) {
+/**
+ * Toast après une action (texte court). Pour une décision approuvée, le toast dit l'effet (`decs` : décisions de la
+ * carte, lues AVANT l'action).
+ * @param {Card} card @param {string} actionId @param {string} first @param {Decision[]} [decs]
+ */
+export function actionToast(card, actionId, first, decs) {
   switch (actionId) {
     case "repondre": return `Réponse envoyée à ${first}.`;
     case "relancer": return card.type === "activite" ? `Rappel envoyé à ${first}.` : `Relance envoyée à ${first}.`;
     case "feliciter": return `Bravo envoyé à ${first}.`;
     case "vu": return card.type === "question" ? "Marqué comme lu." : card.type === "securite" ? `Noté : vu avec ${first}.` : `Noté pour ${first}.`;
-    case "approuver": return card.ref && Array.isArray(card.ref.decisionIds) ? "Hausses approuvées." : "Approuvé.";
-    case "refuser": return card.ref && Array.isArray(card.ref.decisionIds) ? "Hausses refusées." : "Refusé : rien ne change.";
+    case "approuver": return approvedToast(Array.isArray(decs) ? decs : [], first, !!(card.ref && Array.isArray(card.ref.decisionIds)));
+    case "refuser": return card.ref && Array.isArray(card.ref.decisionIds) ? `Hausses refusées : rien ne change pour ${first}.` : `Refusé : rien ne change pour ${first}.`;
     case "paye": return "Paiement marqué payé.";
     case "plus_tard": return "Reporté à demain.";
     case "remplacer": return "Exercice changé.";
+    case "prolonger": return `Programme ${deNom(first)} prolongé de 4 semaines.`;
+    case "decompter": {
+      const act = (Array.isArray(card.actions) ? card.actions : []).find(x => x && x.id === "decompter");
+      return act && /^factur/i.test(act.label) ? `Séance ${deNom(first)} facturée : le paiement est dans son activité.` : `Séance décomptée du forfait ${deNom(first)}.`;
+    }
     default: return "C'est fait.";
   }
+}
+
+/** « Squat barre : 60 kg → 62,5 kg » → « squat barre 60 kg → 62,5 kg ». @param {string} title */
+const flatTitle = title => {
+  const t = String(title || "").replace(/\s:\s/, " ").trim();
+  return /^[A-ZÀ-Ý][a-zà-ÿ]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t;
+};
+
+/**
+ * Ce que change une décision approuvée, en une phrase : « Antoine passe à 2 470 kcal par jour. Message envoyé dans
+ * son fil. », « Une série de plus pour Julie : squat goblet et presse à cuisses, dès sa prochaine séance. »
+ * @param {Decision[]} decs @param {string} first @param {boolean} [group] carte de plusieurs hausses
+ */
+export function approvedToast(decs, first, group = false) {
+  const list = (Array.isArray(decs) ? decs : []).filter(Boolean);
+  if (group || list.length > 1) {
+    const n = list.length;
+    return n > 1 ? `${n} hausses validées pour ${first}, dès ses prochaines séances.` : `Hausses validées pour ${first}, dès ses prochaines séances.`;
+  }
+  const d = list[0];
+  if (!d) return `Approuvé pour ${first}.`;
+  const data = /** @type {any} */ (d.data || {});
+  const isN = (/** @type {unknown} */ v) => typeof v === "number" && Number.isFinite(v);
+  if (d.kind === "calories" && isN(data.to)) {
+    const to = Math.max(isN(data.floorKcal) ? data.floorKcal : 0, Math.round(data.to));
+    return `${first} passe à ${num(to, 0)} kcal par jour. Message envoyé dans son fil.`;
+  }
+  if (d.kind === "volume" && Array.isArray(data.items) && data.items.length) {
+    const names = data.items.slice(0, 3).map((/** @type {any} */ i) => flatTitle(String(i && i.name || ""))).filter(Boolean);
+    return `Une série de plus pour ${first}${names.length ? ` : ${joinFr(names)}` : ""}, dès sa prochaine séance.`;
+  }
+  if (d.kind === "semaine_allegee" && typeof data.week === "string" && /^\d{4}-\d{2}-\d{2}$/.test(data.week)) {
+    return `Semaine allégée pour ${first} à partir du lundi ${fmtDM(data.week)}.`;
+  }
+  if ((d.kind === "hausse_charge" || d.kind === "baisse_charge") && isN(data.toKg)) {
+    return `Validé pour ${first} : ${flatTitle(d.title)}, dès sa prochaine séance.`;
+  }
+  return `Approuvé pour ${first} : ${flatTitle(d.title)}.`;
+}
+
+/* ---------------- Délai de réponse promis (cartes Question) ---------------- */
+
+/**
+ * Heures promises dans « sous 24 h en semaine », « sous 2 jours », « dans la journée » (null si le texte n'en donne
+ * pas). Même lecture que le moteur (`E.replyHoursOf`), bornée à 2 semaines.
+ * @param {unknown} text
+ */
+export function replyHours(text) {
+  const n = replyHoursOf(/** @type {any} */ ({ replyDelay: typeof text === "string" ? text : "" }));
+  return typeof n === "number" && Number.isFinite(n) && n >= 1 && n <= 336 ? n : null;
+}
+
+/**
+ * Échéance de réponse : `at` + les heures promises, sans compter samedi et dimanche quand le délai dit « en semaine ».
+ * @param {number} at @param {string} text @param {string} tz @returns {number|null}
+ */
+export function replyDeadline(at, text, tz) {
+  const h = replyHours(text);
+  if (!h || !Number.isFinite(at)) return null;
+  if (!/semaine|ouvr/i.test(String(text))) return at + h * 3600000;
+  const H = 3600000;
+  let t = at, left = h;
+  for (let i = 0; left > 0 && i < 24 * 21; i++) {
+    if (weekday(calendarKey(t, tz)) <= 5) left--;
+    t += H;
+  }
+  return left > 0 ? null : t;
+}
+
+/** Durée courte : « 35 min », « 4 h », « 3 jours ». @param {number} ms */
+function span(ms) {
+  const m = Math.max(1, Math.floor(ms / 60000));
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  if (h < 48) return `${h} h`;
+  return `${Math.floor(h / 24)} jours`;
+}
+
+/**
+ * Rappel du délai promis sur une carte Question (K5) : départ = premier message sans réponse (`ref.replyBy` du moteur
+ * moins le délai), sinon l'heure de la carte ; texte du délai : `ref.replyDelay`, sinon celui du coach.
+ * @param {Card} card @param {unknown} coachDelay @param {number} now @param {string} tz
+ */
+export function questionDue(card, coachDelay, now, tz) {
+  if (!card || card.type !== "question") return null;
+  const ref = /** @type {any} */ (card.ref || {});
+  const delay = typeof ref.replyDelay === "string" && ref.replyDelay.trim() ? ref.replyDelay : coachDelay;
+  const h = replyHours(delay);
+  const from = typeof ref.replyBy === "number" && Number.isFinite(ref.replyBy) && h ? ref.replyBy - h * 3600000 : card.at;
+  return replyDue(from, delay, now, tz);
+}
+
+/**
+ * Rappel du délai promis sur une question : « tu réponds sous 24 h · reste 4 h », « … · en retard de 2 h ».
+ * Texte libre du coach sans heures : « tu réponds dans la journée ». Rien sans délai réglé. « en semaine » : samedi
+ * et dimanche ne comptent pas.
+ * @param {number} at arrivée de la question @param {unknown} delay `coach.replyDelay` @param {number} now @param {string} tz
+ * @returns {{ text: string, tone: 'neutral'|'warn'|'danger' }|null}
+ */
+export function replyDue(at, delay, now, tz) {
+  const raw = typeof delay === "string" ? delay.replace(/\s+/g, " ").trim() : "";
+  if (!raw || !Number.isFinite(at) || !Number.isFinite(now)) return null;
+  const due = replyDeadline(at, raw, tz);
+  const h = replyHours(raw);
+  const diff = due === null ? 0 : due - now;
+  // « en semaine » reste écrit quand le week-end allonge l'attente (« sous 24 h en semaine · reste 32 h »).
+  const stretched = due !== null && !!h && diff > h * 3600000;
+  const promise = due === null || stretched ? raw : raw.replace(/\s*(?:en semaine|les jours ouvrés|jours ouvrés)\s*$/i, "").trim() || raw;
+  const base = `tu réponds ${promise}`;
+  if (due === null) return { text: base, tone: "neutral" };
+  if (diff < 0) return { text: `${base} · en retard de ${span(-diff)}`, tone: "danger" };
+  return { text: `${base} · reste ${span(diff)}`, tone: diff < 2 * 3600000 ? "warn" : "neutral" };
+}
+
+/* ---------------- Fiche élève ---------------- */
+
+/** Onglets de la fiche sur téléphone : quatre, le reste est rangé dedans (aucune fonction perdue). */
+export const FICHE_TABS = [
+  { id: "aujourdhui", label: "Aujourd'hui" },
+  { id: "programme", label: "Programme" },
+  { id: "fil", label: "Fil" },
+  { id: "dossier", label: "Dossier" },
+];
+/** Anciennes sections (liens « ?tab=sante »…) → onglet qui les contient. @type {Record<string, string>} */
+const TAB_OF = { semaine: "aujourdhui", tendances: "programme", sante: "dossier", activite: "dossier", notes: "dossier", reglages: "dossier" };
+
+/**
+ * Onglet à ouvrir pour un paramètre `?tab=` (nouveaux et anciens noms), et la section à montrer dedans.
+ * @param {unknown} param @returns {{ tab: string, section: string|null }}
+ */
+export function ficheTab(param) {
+  const p = typeof param === "string" ? param : "";
+  if (FICHE_TABS.some(t => t.id === p)) return { tab: p, section: null };
+  if (Object.prototype.hasOwnProperty.call(TAB_OF, p)) return { tab: TAB_OF[p], section: p };
+  return { tab: "aujourdhui", section: null };
+}
+
+/** « Rien noté aujourd'hui : forme, poids et repas » (vide si tout est noté). @param {string[]} parts */
+export function nothingLine(parts) {
+  const p = (Array.isArray(parts) ? parts : []).filter(x => typeof x === "string" && x);
+  return p.length ? `Rien noté aujourd'hui : ${joinFr(p)}.` : "";
+}
+
+/**
+ * Détail de l'état sans ce que la phrase dit déjà : phrase « 2 séances sur 3 cette semaine. », détail
+ * « Semaine 13 · 2 séances sur 3 · poids +0,2 kg/sem. » → « Semaine 13 · poids +0,2 kg/sem. ».
+ * @param {string} detail @param {string} sentence
+ */
+export function detailWithout(detail, sentence) {
+  const s = foldText(sentence);
+  return String(detail || "").split(" · ").map(x => x.trim()).filter(x => x && !s.includes(foldText(x))).join(" · ");
+}
+
+/** Au-delà, le nom du cycle suivant ne tient plus avec la date sur une ligne d'iPhone : « un nouveau cycle ». */
+const NEXT_NAME_MAX = 24;
+
+/**
+ * La suite déjà prévue (K7, `next` de `E.programProgress`) : « ensuite « Haut / Bas » dès le lun. 28 déc. »,
+ * « … dès demain » ; "" sans cycle prévu.
+ * @param {{ name?: string, startsOn?: string }|null|undefined} nx @param {string} [today]
+ */
+function nextText(nx, today) {
+  const on = nx && typeof nx.startsOn === "string" && /^\d{4}-\d{2}-\d{2}$/.test(nx.startsOn) ? nx.startsOn : "";
+  if (!on) return "";
+  // « lun. 28 déc. » ne se coupe pas en fin de ligne.
+  const when = today && on === addDays(today, 1) ? "dès demain" : today && on <= today ? "dès aujourd'hui" : `dès le ${fmtShort(on).replace(/ /g, "\u00a0")}`;
+  const name = String((nx && nx.name) || "").trim();
+  return `ensuite ${name && name.length <= NEXT_NAME_MAX ? `«\u00a0${name}\u00a0»` : "un nouveau cycle"} ${when}`;
+}
+
+/**
+ * Avancement du programme (K7, forme de `E.programProgress`) en clair : « Semaine 6 sur 8 », « Semaine 8 sur 8 :
+ * dernière semaine », « Programme terminé aujourd'hui », « Programme terminé depuis 3 semaines ». "" sans durée.
+ * Cycle suivant déjà prévu (`p.next`) : la fin dit la suite, « Semaine 8 sur 8 : ensuite « Haut / Bas » dès le
+ * lun. 28 déc. » ; pas avec `withNext` à false (la carte du cycle suivant est juste à côté).
+ * @param {{ week: number, weeks: number, daysLeft: number, over: boolean, endsOn?: string, next?: { name?: string, startsOn?: string } }|null|undefined} p
+ * @param {string} [today] @param {boolean} [withNext]
+ */
+export function progressText(p, today, withNext = true) {
+  if (!p || !Number.isFinite(p.weeks) || p.weeks <= 0 || !Number.isFinite(p.week)) return "";
+  const nx = withNext ? nextText(p.next, today) : "";
+  if (p.over) {
+    const since = p.endsOn && today && /^\d{4}-\d{2}-\d{2}$/.test(p.endsOn) ? Math.round((Date.parse(`${today}T12:00:00Z`) - Date.parse(`${p.endsOn}T12:00:00Z`)) / 86400000) : NaN;
+    const done = !Number.isFinite(since) || since <= 0 ? "Programme terminé" : since === 1 ? "Programme terminé hier"
+      : since < 14 ? `Programme terminé depuis ${since} jours` : `Programme terminé depuis ${Math.floor(since / 7)} semaines`;
+    return nx ? `${done} : ${nx}` : done;
+  }
+  if (p.daysLeft === 0) return `Programme : dernier jour aujourd'hui${nx ? `, ${nx}` : ""}`;
+  if (p.week >= p.weeks) return `Semaine ${p.weeks} sur ${p.weeks} : ${nx || "dernière semaine"}`;
+  return `Semaine ${p.week} sur ${p.weeks}`;
+}
+
+/**
+ * Fin de programme à préparer (K7, fiche élève) : 7 jours ou moins, ou déjà dépassée. Elle colore la barre
+ * d'avancement et montre « Nouveau cycle ». Un cycle suivant déjà prévu (`client.nextProgram`) règle la fin : rien
+ * à signaler, même si le programme actuel est fini (sa carte suffit). Même règle que la file « À traiter ».
+ * @param {{ over: boolean, daysLeft: number }|null|undefined} prog forme de `E.programProgress`
+ * @param {{ nextProgram?: unknown }|null|undefined} client
+ */
+export function cycleEnding(prog, client) {
+  if (!prog || (client && client.nextProgram)) return false;
+  return prog.over === true || (Number.isFinite(prog.daysLeft) && prog.daysLeft <= 7);
+}
+
+/**
+ * Deux phrases disent-elles la même chose (casse, espaces, guillemets et point final ignorés) ?
+ * @param {unknown} a @param {unknown} b
+ */
+export function sameText(a, b) {
+  const n = (/** @type {unknown} */ s) => String(s || "").normalize("NFC").toLowerCase().replace(/[\s\u00a0\u202f]+/g, " ").replace(/[.!…\s]+$/u, "").trim();
+  const x = n(a);
+  return !!x && x === n(b);
+}
+
+/**
+ * Détail de l'état avec l'avancement du programme à la place de « Semaine 13 » (compteur sans fin du moteur).
+ * @param {string} detail @param {string} progress @returns {string}
+ */
+export function withProgress(detail, progress) {
+  if (!progress) return String(detail || "");
+  const rest = String(detail || "").split(" · ").map(x => x.trim()).filter(x => x && !/^Semaine \d+( sur \d+)?$/.test(x));
+  return [progress, ...rest].join(" · ");
+}
+
+/**
+ * Nombre et unité sur la même ligne : l'espace entre « ±0 » et « kg/sem. », « 7,3 » et « h » devient insécable
+ * (sur iPhone, « ±0 » finissait seul en fin de ligne).
+ * @param {unknown} s @returns {string}
+ */
+export function keepUnits(s) {
+  return String(s ?? "").replace(/(\d) (kg|g|h|min|s|kcal|t|km|m|%)(?=$|[\s/.,;:)·])/g, "$1\u00a0$2");
+}
+
+const ELIDE = /^[aeiouyhàâäéèêëîïôöùûüœæ]/i;
+/** Élision devant un prénom : « d'Antoine », « d'Inès », « de Thomas ». @param {unknown} first */
+export function deNom(first) {
+  const f = String(first ?? "").trim();
+  return ELIDE.test(f) ? `d'${f}` : `de ${f}`;
+}
+/** « qu'Émilie », « que Julie ». @param {unknown} first */
+export function queNom(first) {
+  const f = String(first ?? "").trim();
+  return ELIDE.test(f) ? `qu'${f}` : `que ${f}`;
+}
+
+/* ---------------- Élèves ---------------- */
+
+/** Libellé court d'un sujet ouvert (carte de la file) pour la liste des élèves. @param {Card} card */
+function topicMeta(card) {
+  const kind = card.ref && /** @type {any} */ (card.ref).kind;
+  if (card.type === "activite") {
+    if (kind === "paiement") return { tone: "warn", icon: "wallet", label: "Paiement" };
+    if (kind === "forfait") return { tone: "info", icon: "wallet", label: "Forfait" };
+    if (kind === "fin_programme") return { tone: "accent", icon: "calendar-clock", label: "Fin de cycle" };
+    if (kind === "absence") return { tone: "warn", icon: "calendar-x", label: "Absence" };
+    return { tone: "neutral", icon: "circle-dot", label: "À voir" };
+  }
+  if (card.type === "decrochage") return { tone: "warn", icon: "clock", label: "À relancer" };
+  const m = metaOf(card.type);
+  return { tone: m.tone, icon: m.icon, label: m.label };
+}
+
+/**
+ * Statut affiché d'un élève dans la liste : un sujet ouvert dans la file prime sur un état positif (« Tout roule »,
+ * « Régulier », « Record »…) ; l'alerte, la question, la relance ou la séance en direct du moteur restent.
+ * @template {{ tone: string, label: string, icon: string, sentence: string }} S
+ * @param {S} st @param {Card[]} cards cartes de l'élève, dans l'ordre de la file
+ * @returns {S}
+ */
+export function topicState(st, cards) {
+  const list = (Array.isArray(cards) ? cards : []).filter(Boolean);
+  if (!st || !list.length) return st;
+  if (st.tone === "danger" || st.tone === "warn" || st.label === "En séance") return st;
+  const top = list.slice().sort((a, b) => (a.rank || 9) - (b.rank || 9))[0];
+  const m = topicMeta(top);
+  const grouped = top.ref && Array.isArray(/** @type {any} */ (top.ref).clientIds);
+  const sentence = grouped ? "Bilan de la semaine à valider." : String(top.title || "").trim().replace(/([^.!?…])$/, "$1.");
+  return { ...st, tone: m.tone, icon: m.icon, label: m.label, sentence: sentence || st.sentence };
 }
 
 /* ---------------- Recherche ---------------- */
@@ -126,6 +447,26 @@ export const searchFields = c => [c.firstName, c.lastName, c.goal && c.goal.labe
 export const LEVEL_LABEL = { essentiel: "Essentiel", complet: "Complet", expert: "Expert" };
 /** @type {Record<string, string>} */
 export const FORMAT_LABEL = { distance: "À distance", presentiel: "En présentiel", hybride: "Hybride" };
+
+/**
+ * Étiquettes du coach à montrer sous le nom : 4 au plus, sans répéter le format déjà affiché (« hybride »).
+ * @param {{ tags?: string[], format?: string }} client @returns {string[]}
+ */
+export function extraTags(client) {
+  const norm = (/** @type {string} */ s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/^(a |en )/, "").trim();
+  const fmt = client && client.format ? /** @type {Record<string,string>} */ (FORMAT_LABEL)[client.format] || "" : "";
+  const seen = new Set(fmt ? [norm(fmt), norm(String(client.format))] : []);
+  const out = [];
+  for (const t of Array.isArray(client && client.tags) ? /** @type {string[]} */ (client.tags) : []) {
+    if (typeof t !== "string" || !t.trim()) continue;
+    const k = norm(t);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(t.trim());
+    if (out.length === 4) break;
+  }
+  return out;
+}
 /** @type {Record<string, string>} */
 export const FORMULA_LABEL = { mensuel: "Abonnement mensuel", forfait: "Forfait de séances", seance: "À la séance" };
 /** @type {Record<string, {label:string, tone:'ok'|'info'|'danger', icon:string}>} */
@@ -169,8 +510,11 @@ export function answerWord(key, v) {
 export function withoutLabel(sentence, label) {
   const s = String(sentence || "");
   const l = String(label || "").trim();
-  if (!l || !s.toLowerCase().startsWith(`${l.toLowerCase()} : `)) return s;
-  const rest = s.slice(l.length + 3).trim();
+  // « Tout roule : 4 séances… » et « Invitation envoyée, pas encore ouverte. » (le statut le dit déjà)
+  const low = s.toLowerCase(), head = l.toLowerCase();
+  const sep = low.startsWith(`${head} : `) ? 3 : low.startsWith(`${head}, `) ? 2 : 0;
+  if (!l || !sep) return s;
+  const rest = s.slice(l.length + sep).trim();
   return rest ? rest.charAt(0).toUpperCase() + rest.slice(1) : s;
 }
 
@@ -188,6 +532,16 @@ export function asSeenBy(text, first) {
   return `Expliqué à ${first || "ton élève"} : «\u00a0${t}\u00a0»`;
 }
 
+/**
+ * Minutes gagnées d'un résultat de `E.autopilot` : `minutes` (barème unique du moteur), sinon l'ancien `minutesSaved`.
+ * @param {any} auto @returns {number}
+ */
+export function savedOf(auto) {
+  if (!auto || typeof auto !== "object") return 0;
+  const m = typeof auto.minutes === "number" ? auto.minutes : auto.minutesSaved;
+  return typeof m === "number" && Number.isFinite(m) && m > 0 ? m : 0;
+}
+
 /** Minutes gagnées arrondies à 5 (c'est une estimation : pas de fausse précision). @param {number} m */
 export const roundMin = m => (Number.isFinite(m) && m > 0 ? Math.max(5, Math.round(m / 5) * 5) : 0);
 
@@ -198,6 +552,31 @@ export function splitCount(label) {
 }
 
 /* ---------------- Bilans ---------------- */
+
+/**
+ * Chiffres d'un bilan limités à ce que l'élève partage avec son coach (le moteur le fait déjà ; double sécurité
+ * avant d'afficher ou d'envoyer au copilote).
+ * @param {CheckinMetrics} m @param {Client} c @returns {CheckinMetrics}
+ */
+export function shareableMetrics(m, c) {
+  const consent = (c && c.consent) || /** @type {any} */ ({});
+  const src = m || /** @type {any} */ ({});
+  /** @type {CheckinMetrics} */
+  const out = { ...src, missed: Array.isArray(src.missed) ? src.missed : [], prs: Array.isArray(src.prs) ? src.prs : [], pains: Array.isArray(src.pains) ? src.pains : [] };
+  if (consent.corps === false) { delete out.weightAvg; delete out.weightPrevAvg; delete out.weightSlope; }
+  if (consent.forme === false) { delete out.readinessAvg; out.pains = []; }
+  if (consent.nutrition === false) { delete out.mealsDays; delete out.kcalAvg; delete out.proteinAvg; }
+  return out;
+}
+
+/** « 80 kg × 5 », « 12 répétitions », « 60 kg ». @param {{kg?:number, reps?:number}} p */
+export function prTxt(p) {
+  const isN = (/** @type {unknown} */ v) => typeof v === "number" && Number.isFinite(v);
+  if (isN(p.kg) && /** @type {number} */ (p.kg) > 0 && isN(p.reps)) return `${fmtKg(/** @type {number} */ (p.kg))} × ${p.reps}`;
+  if (isN(p.kg) && /** @type {number} */ (p.kg) > 0) return fmtKg(/** @type {number} */ (p.kg));
+  if (isN(p.reps)) return `${p.reps} ${/** @type {number} */ (p.reps) > 1 ? "répétitions" : "répétition"}`;
+  return "nouveau record";
+}
 
 /**
  * Ordre du parcours des bilans : d'abord les élèves avec une carte de sécurité, puis en décrochage, puis l'ordre du
@@ -217,13 +596,93 @@ export function checkinOrder(pending, cards, firstId) {
 }
 
 /**
- * Temps gagné par le parcours : 20 min par bilan fait à la main, moins le temps passé. Arrondi à 5 min, jamais négatif.
- * @param {number} n @param {number} elapsedMs @returns {number} minutes
+ * Temps gagné par les bilans validés : `each` minutes par bilan préparé (barème unique du moteur,
+ * `E.SAVED_MINUTES.bilan_prepare`, le même que « Ce que l'app a géré »). 0 sans barème.
+ * @param {number} n @param {number} each @returns {number} minutes
  */
-export function savedMinutes(n, elapsedMs) {
-  if (!Number.isFinite(n) || n <= 0) return 0;
-  const spent = Number.isFinite(elapsedMs) && elapsedMs > 0 ? elapsedMs / 60000 : 0;
-  return Math.max(0, Math.round((n * 20 - spent) / 5) * 5);
+export function savedMinutes(n, each) {
+  if (!Number.isFinite(n) || n <= 0 || !Number.isFinite(each) || each <= 0) return 0;
+  return Math.round(n * each);
+}
+
+/**
+ * Décision validée par le coach, en clair pour le copilote :
+ * « Décision validée par le coach : calories 2 620 → 2 470 kcal par jour ».
+ * @param {Decision} d @returns {string}
+ */
+export function decisionFact(d) {
+  const data = /** @type {any} */ ((d && d.data) || {});
+  const isN = (/** @type {unknown} */ v) => typeof v === "number" && Number.isFinite(v);
+  const head = "Décision validée par le coach : ";
+  if (d.kind === "calories" && isN(data.from) && isN(data.to)) {
+    const to = Math.max(isN(data.floorKcal) ? data.floorKcal : 0, Math.round(data.to));
+    return `${head}calories ${num(Math.round(data.from), 0)} → ${num(to, 0)} kcal par jour`;
+  }
+  if (d.kind === "volume" && Array.isArray(data.items) && data.items.length) {
+    const items = data.items.slice(0, 3).map((/** @type {any} */ i) => {
+      const name = flatTitle(String((i && i.name) || "")) || "exercice";
+      return i && isN(i.from) && isN(i.to) ? `${name} ${i.from} → ${i.to} séries` : name;
+    });
+    return `${head}une série de plus : ${joinFr(items)}`;
+  }
+  if (d.kind === "semaine_allegee" && typeof data.week === "string" && /^\d{4}-\d{2}-\d{2}$/.test(data.week)) {
+    return `${head}semaine allégée à partir du lundi ${fmtDM(data.week)} (une série de moins, charges un peu plus légères)`;
+  }
+  return `${head}${flatTitle(d.title) || "proposition approuvée"}`;
+}
+
+/**
+ * Semaines allégées validées pour un élève (lundis), d'après les décisions « semaine_allegee » approuvées.
+ * @param {Decision[]} decisions @param {string} clientId @returns {Set<string>}
+ */
+export function lightWeeks(decisions, clientId) {
+  const out = new Set();
+  for (const d of Array.isArray(decisions) ? decisions : []) {
+    if (!d || d.clientId !== clientId || d.kind !== "semaine_allegee") continue;
+    if (d.status !== "approuvee" && d.status !== "appliquee") continue;
+    const wk = d.data && /** @type {any} */ (d.data).week;
+    if (typeof wk === "string") out.add(wk);
+  }
+  return out;
+}
+
+/**
+ * Semaine allégée validée : la semaine du bilan (`week`) ou celle d'avant (`prev`).
+ * @param {Decision[]} decisions @param {string} clientId @param {string} week lundi de la semaine du bilan
+ * @returns {{ week: boolean, prev: boolean }}
+ */
+export function lightOf(decisions, clientId, week) {
+  const set = lightWeeks(decisions, clientId);
+  const prev = typeof week === "string" && /^\d{4}-\d{2}-\d{2}$/.test(week) ? addDays(week, -7) : "";
+  return { week: set.has(week), prev: !!prev && set.has(prev) };
+}
+
+/**
+ * Chiffres envoyés au résumé du bilan (copilote ou résumé automatique).
+ * - Semaine allégée d'après les décisions du coach (`light`, même si les séances ne sont pas marquées allégées) :
+ *   `deload` (cette semaine) ou `prevDeload` (celle d'avant), pour que le résumé dise pourquoi le volume change,
+ *   et plus de `tonnagePrev` : aucune comparaison en % (un « +91 % » sans contexte trompe).
+ * - La forme du jour reste : le résumé l'écrit en mots (« forme du jour correcte en moyenne »). Sans elle, il
+ *   affirmait « pas de suivi de forme » à côté de la tuile « Forme de la semaine : Correcte ».
+ * @param {CheckinMetrics} m @param {{ week?: boolean, prev?: boolean }} [light] @returns {CheckinMetrics}
+ */
+export function summaryMetrics(m, light = {}) {
+  /** @type {Record<string, any>} */
+  const out = { ...(m || {}) };
+  if (light.week) out.deload = true;
+  if (light.prev) out.prevDeload = true;
+  if (out.deload === true || out.prevDeload === true) delete out.tonnagePrev;
+  return /** @type {CheckinMetrics} */ (out);
+}
+
+/**
+ * Observations du moteur sur un bilan (`checkin.notes`, K6 : « Apport noté bien sous la cible (1 379 / 2 620 kcal) :
+ * vérifier avec Antoine avant de baisser. »), nettoyées : 3 au plus, 240 caractères chacune.
+ * @param {Checkin|null|undefined} chk @returns {string[]}
+ */
+export function checkinNotes(chk) {
+  const raw = chk && Array.isArray(/** @type {any} */ (chk).notes) ? /** @type {unknown[]} */ (/** @type {any} */ (chk).notes) : [];
+  return raw.filter(n => typeof n === "string" && n.trim()).map(n => cut(/** @type {string} */ (n).replace(/\s+/g, " ").trim(), 240)).slice(0, 3);
 }
 
 /** Durée d'un parcours : « 4 min 20 s », « moins d'une minute ». @param {number} ms */

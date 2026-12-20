@@ -2,35 +2,44 @@
 /* Accueil : trois portes (coach, élève, solo) + le mode présentation sur grand écran. Aucune inscription. */
 import { html, useState, useEffect } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
+import { logError } from "../../lib/store.js";
 import { APP_NAME, APP_TAGLINE, VERSION, FLAGS, DEFAULT_ACCENT } from "../../config.js";
 import { Icon } from "../../ui/icons.js";
-import { Segmented, Notice } from "../../ui/components.js";
+import { Button, Segmented, Notice } from "../../ui/components.js";
 import { themePref, setThemePref, applyAccent } from "../../ui/theme.js";
 import { haptic } from "../../lib/haptics.js";
-import { demoProfile, hasDemo, soloAccent } from "./spaces.js";
+import { demoProfile, soloAccent, storedSpaces } from "./spaces.js";
 import { PersonalizeSheet } from "./personalize.js";
 import { useWindowWidth } from "./window.js";
 
 export function Entry() {
   const nav = useNav();
   const width = useWindowWidth();
-  const [demo, setDemo] = useState(/** @type {boolean|null} */ (null));
-  const [solo, setSolo] = useState(false);
+  // Espaces déjà rangés ici : null le temps de lire ; « error » si le stockage n'a pas répondu, ce qui n'est pas une
+  // absence : on le dit (avec « Réessayer ») sans rien proposer qui recréerait une démo par-dessus l'existante.
+  const [found, setFound] = useState(/** @type {{ demo: boolean, solo: boolean }|null|'error'} */ (null));
+  const [check, setCheck] = useState(0);
   const [perso, setPerso] = useState(false);
   const [theme, setTheme] = useState(themePref());
   const profile = demoProfile();
   useEffect(() => { applyAccent(profile?.color || DEFAULT_ACCENT); }, []);
   useEffect(() => {
     let alive = true;
-    hasDemo().then(v => { if (alive) setDemo(v); });
-    import("../../lib/idb.js").then(m => m.idbKeys("worlds")).then(k => { if (alive) setSolo((/** @type {any[]} */ (k) || []).includes("solo")); }).catch(() => {});
+    setFound(null);
+    storedSpaces()
+      .then(k => { if (alive) setFound({ demo: k.includes("demo"), solo: k.includes("solo") }); })
+      .catch(e => { logError("accueil-espaces", e); if (alive) setFound("error"); });
     return () => { alive = false; };
-  }, []);
+  }, [check]);
+  const known = found === "error" ? null : found;
+  const demo = !!known?.demo, solo = !!known?.solo;
   const coachName = profile ? profile.firstName : "Léa";
   const wide = width >= 1100;
   /** @param {string} to */
   const go = to => { haptic("tap"); nav.go(to); };
-  const enterCoach = () => { haptic("tap"); if (demo && profile) nav.go("/coach"); else setPerso(true); };
+  // Démo à créer à ton nom seulement si la lecture a réussi ; sinon l'espace coach lit lui-même ce qui est rangé (sur une
+  // erreur, il le dit et ne recrée ni n'efface rien).
+  const enterCoach = () => { haptic("tap"); if (!known || (demo && profile)) nav.go("/coach"); else setPerso(true); };
   return html`<div class="scroll">
     <main class="entry">
       <div class="hstack" style="--gap:12px">
@@ -42,8 +51,12 @@ export function Entry() {
       </div>
       <div class="stack" style="--gap:10px">
         <h1 class="h1">Tes élèves suivis de près, sans y passer tes soirées.</h1>
-        <p class="lead">Programmes, bilans du lundi, messages et suivi des paiements au même endroit. Tes élèves ont leur app, à tes couleurs.</p>
+        <p class="lead">Programmes, bilans de la semaine, messages et suivi des paiements au même endroit. Tes élèves ont leur app, à tes couleurs.</p>
       </div>
+      ${found === "error" && html`<${Notice} tone="warn" icon="triangle-alert" title="Le stockage de l'appareil n'a pas répondu"
+        action=${html`<${Button} kind="secondary" size="s" icon="rotate-ccw" onClick=${() => setCheck(c => c + 1)}>Réessayer<//>`}>
+        Impossible de savoir si ta démo ou ton entraînement solo y sont déjà enregistrés. Rien n'a été effacé.
+      <//>`}
       <div class="stack" style="--gap:10px">
         <button type="button" class="door primary" onClick=${enterCoach}>
           <span class="tile"><${Icon} name="clipboard-list" /></span>

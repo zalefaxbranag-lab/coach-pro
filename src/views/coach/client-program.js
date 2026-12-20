@@ -1,13 +1,16 @@
 // @ts-check
-/* Fiche élève : « Programme » (séances dépliables, mise à jour depuis le modèle, modifier pour l'élève). */
+/* Fiche élève : « Programme » (avancement, cycle suivant prévu, séances dépliables, mise à jour depuis le modèle,
+   modifier pour l'élève). */
 import { html, useState, useMemo } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtShort, dayKey, fmtDuration } from "../../lib/dates.js";
-import { programFor, templateOf, propagateTemplate, propagationPreview, tzOf } from "../../engine/index.js";
+import { programFor, templateOf, propagateTemplate, propagationPreview, tzOf, todayOf, programProgress } from "../../engine/index.js";
 import { describeItem, describeBlock, programSummary, sessionMinutes } from "../../domain/program.js";
-import { Button, Notice, Empty } from "../../ui/components.js";
+import { Button, Notice, Empty, ProgressBar } from "../../ui/components.js";
+import { progressText, cycleEnding, deNom } from "./queue-logic.js";
+import { NextCycle, nextCycleOf } from "./programs-bits.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 
@@ -45,6 +48,20 @@ function SessionItem({ s, open, onToggle }) {
 }
 
 /**
+ * Avancement du programme (K7) et ce qu'il montre : `newCycle` (fin à 7 jours ou moins, ou dépassée) affiche
+ * « Nouveau cycle » et met la barre en alerte (ton « warn », classe `end`) ; `card` : la carte du cycle suivant prévu,
+ * qui règle la fin (ni alerte ni bouton, même si le programme actuel est fini). Recalculé du monde à chaque rendu :
+ * annuler le cycle prévu fait revenir le bouton.
+ * @param {World} w @param {Client} client @param {number} now
+ * @returns {{ prog: ReturnType<typeof programProgress>, newCycle: boolean, tone: "warn"|"accent", card: boolean }}
+ */
+export function programEnd(w, client, now) {
+  const prog = programFor(w, client.id) ? programProgress(w, client.id, now) : null;
+  const newCycle = cycleEnding(prog, client);
+  return { prog, newCycle, tone: newCycle ? "warn" : "accent", card: !!nextCycleOf(w, client.id) };
+}
+
+/**
  * Section « Programme ».
  * @param {{ w: World, client: Client, base: string, now: number }} props
  */
@@ -57,31 +74,43 @@ export function ProgramSection({ w, client, base, now }) {
   const t = p && p.templateId ? templateOf(w, p.templateId) : null;
   const newer = !!t && (t.version || 1) > (p && p.templateVersion ? p.templateVersion : 0);
   const changes = useMemo(() => (newer && t ? (propagationPreview(w, t.id).find(x => x.clientId === client.id) || { changes: [] }).changes : []), [w, newer, t && t.id, client.id]);
+  // Avancement (K7) : « Semaine 6 sur 8 », fin proche ou dépassée, sauf si le cycle suivant est déjà prévu.
+  const { prog, newCycle: ending, tone, card } = programEnd(w, client, now);
+  // La suite prévue n'est pas redite ici : la carte du cycle suivant est juste dessous.
+  const progTxt = progressText(prog, todayOf(client, now), false);
   if (!p) {
+    // Pas encore de programme, mais un cycle prévu (début à une date choisie) : sa carte, pas « Choisir un programme ».
+    if (card) return html`<${NextCycle} clientId=${client.id} base=${base} />`;
     return html`<${Empty} icon="clipboard-list" title=${`${first} n'a pas encore de programme`} text="Choisis un modèle de ta bibliothèque et adapte-le en deux minutes."
       action=${html`<${Button} kind="primary" icon="plus" onClick=${() => nav.go(`${base}/programmes`)}>Choisir un programme<//>`} />`;
   }
   const update = () => {
     if (!t) return;
     const at = Date.now();
-    const token = store.update(`Mise à jour du programme de ${first}`, x => propagateTemplate(x, { templateId: t.id, clientIds: [client.id] }, at));
+    const token = store.update(`Mise à jour du programme ${deNom(first)}`, x => propagateTemplate(x, { templateId: t.id, clientIds: [client.id] }, at));
     if (!token) { toast("Le programme est déjà à jour.", { tone: "ok" }); return; }
     haptic("success");
-    toast(`Programme de ${first} mis à jour.`, { tone: "ok", undo: () => store.revert(token) });
+    toast(`Programme ${deNom(first)} mis à jour.`, { tone: "ok", undo: () => store.revert(token) });
   };
   return html`<div class="stack" style="--gap:14px">
     <div class="card pad flat">
       <div class="between" style="align-items:flex-start">
         <div class="stack grow" style="--gap:2px">
           <span class="strong wrap-any">${p.name}</span>
-          <span class="small sub">${programSummary(p)}${p.weeks ? ` · ${p.weeks} semaines` : ""}</span>
+          <span class="small sub">${programSummary(p)}${p.weeks && !progTxt ? ` · ${p.weeks} semaines` : ""}</span>
           <span class="xs muted">Version ${p.version || 1} · modifié le ${fmtShort(dayKey(p.updatedAt || now, tzOf(client)))}${t ? ` · d'après «\u00a0${t.name}\u00a0»` : ""}</span>
         </div>
       </div>
+      ${progTxt && html`<div class=${`stack ca-prog${ending ? " end" : ""}`} style="--gap:6px">
+        <div class="between small"><span class="strong">${progTxt}</span>${prog && !prog.over && Number.isFinite(prog.daysLeft) && prog.daysLeft > 0 && html`<span class="xs muted tnum ca-nw">${prog.daysLeft > 1 ? `${prog.daysLeft} jours restants` : "1 jour restant"}</span>`}</div>
+        <${ProgressBar} value=${prog.over ? 1 : Math.min(1, prog.week / prog.weeks)} tone=${tone} label=${progTxt} />
+      </div>`}
       <div class="ca-row-acts mt12">
+        ${ending && html`<${Button} kind="primary" icon="repeat" onClick=${() => nav.go(`${base}/assigner/${encodeURIComponent(p.templateId || p.id)}?eleve=${encodeURIComponent(client.id)}&cycle=1`)}>Nouveau cycle<//>`}
         <${Button} kind="secondary" icon="pencil" onClick=${() => nav.go(`${base}/programme/${encodeURIComponent(p.id)}`)}>Modifier pour ${first}<//>
       </div>
     </div>
+    <${NextCycle} clientId=${client.id} base=${base} />
     ${newer && t && html`<${Notice} tone="info" icon="layers" title="Nouvelle version du modèle"
         action=${html`<${Button} kind="primary" icon="repeat" onClick=${update}>Mettre à jour<//>`}>
       « ${t.name} » a changé${changes.length ? ` : ${changes.slice(0, 2).map(c => c.label).join(", ")}${changes.length > 2 ? "…" : ""}` : ""}. Les charges et réglages propres à ${first} sont gardés.

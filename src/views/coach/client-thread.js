@@ -90,6 +90,7 @@ function Bubble({ m, tz, first }) {
       ${m.text && html`<p class="pre wrap-any">${m.text}</p>`}
     </div>
     <div class="ca-meta">
+      ${mine && m.broadcast && html`<span class="ca-bcast"><${Icon} name="users" />Message à plusieurs</span>`}
       ${mine && m.ai && html`<${AiBadge} label="Copilote" />`}
       <span class="tnum">${time}</span>
       ${mine && m.seenAt ? html`<span class="ca-seen"><${Icon} name="check" />Vu</span>` : null}

@@ -9,24 +9,27 @@ import { getExercise } from "../domain/exercises.js";
 import { isZone } from "../domain/zones.js";
 import { HEALTH_IDS, isFlagged } from "../domain/health.js";
 import { parseMeal } from "../domain/nutrition.js";
-import { cloneForClient, repairProgram, diffPrograms, findItem } from "../domain/program.js";
+import { cloneForClient, repairProgram, diffPrograms, findItem, itemSig } from "../domain/program.js";
 import { getTemplate } from "../domain/templates.js";
 import { setClient, setDay, upsertProgram, setCardState, upsertCheckin, setCoach as storeSetCoach } from "../lib/store.js";
 import { clean, cleanText } from "../lib/format.js";
 import { fmtDM } from "../lib/dates.js";
 import { hash } from "../lib/rng.js";
-import { sharedPlan, alternativeFor, zonesOf } from "./session.js";
-import { bestsBeforeSet, beatsRecord, isRecordSet } from "./progression.js";
-import { nutritionFor } from "./nutrition.js";
-import { weeklyCheckin, currentCheckin, checkinId, dueOf } from "./checkin.js";
+import { sharedPlan, alternativeFor, zonesOf, isDeloadWeek } from "./session.js";
+import { bestsBeforeSet, beatsRecord, isRecordSet, mainItemsOf, addBestLog } from "./progression.js";
+import { nutritionFor, nutritionModeOf, isNutritionMode, NUTRITION_MODES } from "./nutrition.js";
+import { weeklyCheckin, currentCheckin, checkinId, checkinOpen } from "./checkin.js";
 import { zoneAu, painOf } from "./readiness.js";
 import { syncAgendaDecisions, progressionDecisions, substitutionDecision, dayRecalcDecision, proposalDecision, applyEffects, revertEffects } from "./decisions.js";
 import { queue, draftFor } from "./queue.js";
+import { progressOf, scheduleOf } from "./agenda.js";
 import {
   normRules, rulesOf, isNum, clientOf, daysOf, programFor, todayOf, tzOf, coachTzOf, at, shift, gap, dn, wdn, isKey,
-  cleanId, findSessionAny, sessionItems, logsOf, setsOf, openLog, countsForAgenda, validTz, dayKeyOf, logDays, num, LIVE_MS,
+  cleanId, findSessionAny, sessionItems, logsOf, setsOf, openLog, countsForAgenda, validTz, dayKeyOf, logDays, num, LIVE_MS, endDot,
+  programStart,
 } from "./util.js";
 import { arr, newId, addMessage, decisionOf, patchDecision } from "./ops.js";
+import { ALERT_LABELS, alertsOf, alertEventText, isAlertKind, physicalAlert } from "./alerts.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -60,7 +63,7 @@ const inRange = (v, lo, hi) => isNum(v) && v >= lo && v <= hi;
 /** @param {unknown} v @param {number} lo @param {number} hi @returns {v is number} */
 const intIn = (v, lo, hi) => Number.isInteger(v) && /** @type {number} */ (v) >= lo && /** @type {number} */ (v) <= hi;
 /** @param {number} v @param {number} step */
-const snap = (v, step) => Math.round(v / step) * step;
+const snap = (v, step) => Math.round(Math.round(v / step) * step * 1000) / 1000; // 63,8 reste 63.8 (pas 63.800000000000004)
 /** Jour visé : `date` (passé récent) sinon aujourd'hui. @param {Client} c @param {number} now @param {unknown} date @param {number} [back] */
 function dateArg(c, now, date, back = 60) {
   const today = todayOf(c, now);
@@ -143,12 +146,16 @@ function appendSets(w, c, open, list, now) {
   const session = findSessionAny(w, c.id, log.sessionId);
   if (!session) return w;
   const items = new Map(sessionItems(session).map(it => [it.id, it]));
+  const mains = mainItemsOf(session); // records : exercices principaux seulement
   const subs = new Map(arr(log.subs).map(s => [s.itemId, s]));
   const days = daysOf(w, c.id);
   /** @type {Map<string, any>} */
   const bests = new Map();
   const sets = setsOf(log).slice();
   let last = sets.reduce((m, s) => Math.max(m, isNum(s.at) ? s.at : 0), 0);
+  /** Séries déjà notées par exercice de séance (numéro de la suivante). @type {Map<string, number>} */
+  const nth = new Map();
+  for (const x of sets) nth.set(x.itemId, (nth.get(x.itemId) || 0) + 1);
   for (const raw of list) {
     if (!raw || typeof raw !== "object" || typeof raw.itemId !== "string") return w;
     const it = items.get(raw.itemId);
@@ -162,18 +169,20 @@ function appendSets(w, c, open, list, now) {
     let t = isNum(raw.at) && raw.at <= now + 60000 && raw.at >= (isNum(log.startedAt) ? log.startedAt - 60000 : 0) ? raw.at : now;
     if (t < last) t = last; // ordre chronologique
     last = t;
+    const k = (nth.get(it.id) || 0) + 1;
+    nth.set(it.id, k);
     /** @type {SetLog} */
-    const s = { itemId: it.id, set: sets.filter(x => x.itemId === it.id).length + 1, at: t, ...f };
+    const s = { itemId: it.id, set: k, at: t, ...f };
     if (exId) s.exerciseId = exId;
     if (exId && ((f.kg && f.reps) || f.reps || f.sec)) {
       let b = bests.get(exId);
       if (!b) { b = bestsBeforeSet(days, date, exId, t); bests.set(exId, b); }
-      if (beatsRecord(s, b)) s.pr = true;
+      if (mains.has(it.id) && beatsRecord(s, b)) s.pr = true;
       const kg = s.kg || 0, reps = s.reps || 0, sec = s.sec || 0;
       if (kg > b.kg) { b.kg = kg; b.repsAtKg = reps; } else if (kg === b.kg && reps > b.repsAtKg) b.repsAtKg = reps;
       if (kg === 0 && reps > b.reps) b.reps = reps;
       if (sec > b.sec) b.sec = sec;
-      b.logs.add(log.id);
+      addBestLog(b.logs, log.id);
     }
     sets.push(s);
   }
@@ -217,9 +226,10 @@ export const setSick = cmd((w, a, now) => {
 /* ================= Élève : séance ================= */
 
 /**
- * Peut-on commencer une séance maintenant ? (une seule séance par jour)
+ * Peut-on commencer une séance maintenant ? Une deuxième séance dans la journée est permise : elle est signalée
+ * (`second: true`) pour que la vue demande « Deuxième séance aujourd'hui ? Léa le verra. ».
  * @param {World} w @param {string} clientId @param {number} now @param {string} [sessionId]
- * @returns {{ok:boolean, why:string}}
+ * @returns {{ok:boolean, why:string, second?:true}}
  */
 export function canStartSession(w, clientId, now, sessionId) {
   const c = clientOf(w, clientId);
@@ -229,7 +239,13 @@ export function canStartSession(w, clientId, now, sessionId) {
   if (sessionId && !p.sessions.some(s => s && s.id === sessionId)) return { ok: false, why: "Séance introuvable dans ton programme." };
   if (findOpen(w, c, now)) return { ok: false, why: "Une séance est déjà en cours." };
   const day = daysOf(w, clientId)[todayOf(c, now)];
-  if (logsOf(day).some(countsForAgenda)) return { ok: false, why: "Séance déjà faite aujourd'hui. Une seule par jour : repose-toi." };
+  if (alertsOf(day).some(x => physicalAlert(x.kind))) return { ok: false, why: "Séance arrêtée après ton signalement : pas d'autre séance aujourd'hui." };
+  const done = logsOf(day).filter(countsForAgenda).length;
+  if (done) {
+    const nth = done === 1 ? "Deuxième" : done === 2 ? "Troisième" : `${done + 1}e`;
+    const coach = coachName(w);
+    return { ok: true, second: true, why: coach ? `${nth} séance aujourd'hui ? ${coach === "ton coach" ? "Ton coach" : coach} le verra.` : `${nth} séance aujourd'hui ?` };
+  }
   return { ok: true, why: "" };
 }
 
@@ -242,7 +258,9 @@ export const startSession = cmd((w, a, now) => {
   const R = rulesOf(w);
   const base = { decisions: w.decisions, coachName: w.coach ? w.coach.firstName : undefined, solo: !w.coach };
   let plan = sharedPlan(c, program, days, R, now, { ...base, sessionId: a.sessionId, mode: a.mode });
-  let sid = a.sessionId || plan.sessionId || (plan.agenda.next && plan.agenda.next.sessionId) || program.sessions[0].id;
+  // Deuxième séance de la journée (K10) : la suivante du programme, pas celle déjà faite.
+  const again = !a.sessionId && !!plan.log && plan.log.status !== "en_cours";
+  let sid = a.sessionId || (again && plan.agenda.next ? plan.agenda.next.sessionId : plan.sessionId) || (plan.agenda.next && plan.agenda.next.sessionId) || program.sessions[0].id;
   if (sid !== plan.sessionId || plan.mode === "repos") plan = sharedPlan(c, program, days, R, now, { ...base, sessionId: sid, mode: a.mode || (plan.mode === "repos" ? "legere" : undefined) });
   if (!plan.sessionId) return w;
   const today = todayOf(c, now);
@@ -255,6 +273,7 @@ export const startSession = cmd((w, a, now) => {
   const mode = plan.mode === "repos" ? "legere" : plan.mode;
   /** @type {SessionLog} */
   const log = { id, sessionId: plan.sessionId, name: plan.name || "Séance", mode, status: "en_cours", startedAt: now, sets: [], by: "eleve", subs };
+  if (plan.deload) log.deload = true; // semaine allégée : jamais une référence pour la suite
   let n = setDay(w, c.id, today, d => ({ ...d, sessions: [...logsOf(d), log] }));
   const coach = coachName(w);
   for (const s of subs) {
@@ -309,7 +328,7 @@ export const updateSet = cmd((w, a, now) => {
   /** @type {SetLog} */
   const s = { itemId: cur.itemId, set: cur.set, at: cur.at, ...fields };
   if (cur.exerciseId) s.exerciseId = cur.exerciseId;
-  if (s.exerciseId) {
+  if (s.exerciseId && mainItemsOf(findSessionAny(w, c.id, f.log.sessionId)).has(s.itemId)) {
     const b = bestsBeforeSet(daysOf(w, c.id), f.date, s.exerciseId, s.at, cur);
     if (beatsRecord(s, b)) s.pr = true;
   }
@@ -404,13 +423,35 @@ export const reportPain = cmd((w, a, now) => {
   return addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text, ref: { type: "alerte", id: `pain_${today}_${a.zone}`, label: `Douleur ${zoneAu(a.zone)}` } }, now);
 });
 
+/**
+ * La séance en cours peut-elle être terminée (« faite ») ? Refus net quand rien n'est noté alors qu'il y avait des
+ * exercices à noter (`reason: "empty"`) : une séance « faite » mais vide ne compterait pour rien. La vue propose alors
+ * « Reprendre » (rien à faire) ou « Abandonner la séance » (`abandonSession` : elle ne compte ni dans l'assiduité, ni dans
+ * le tonnage, ni dans les records, et la séance prévue reste à faire). Une séance légère sans exercice à noter (marche,
+ * vélo) se termine sans série. `reason: "none"` : aucune séance en cours.
+ * @param {World} w @param {string} clientId @param {number} now @param {string} [logId]
+ * @returns {{ok:true, why:""} | {ok:false, reason:"none"|"empty", why:string}}
+ */
+export function canFinishSession(w, clientId, now, logId) {
+  const c = clientOf(w, clientId);
+  const open = c ? findOpen(w, c, now, logId) : null;
+  if (!c || !open) return { ok: false, reason: "none", why: "Aucune séance en cours." };
+  if (!setsOf(open.log).length && loggable(w, c.id, open.log)) {
+    return { ok: false, reason: "empty", why: "Tu n'as noté aucune série. Reprends la séance pour les noter, ou abandonne-la : elle ne comptera pas." };
+  }
+  return { ok: true, why: "" };
+}
+
 export const finishSession = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
   if (!c) return w;
   const open = findOpen(w, c, now, a.logId);
   if (!open) return w;
   if (a.rpe !== undefined && a.rpe !== null && !inRange(a.rpe, 1, 10)) return w;
+  // Rien de noté alors qu'il y avait des exercices à noter : refus (même monde), voir `canFinishSession`.
+  if (!canFinishSession(w, c.id, now, open.log.id).ok) return w;
   const note = cleanText(a.note, 1000);
+  const sets = setsOf(open.log);
   let n = setLog(w, c.id, open.date, open.log.id, l => {
     /** @type {SessionLog} */
     const x = { ...l, status: "faite", endedAt: Math.max(now, l.startedAt || now) };
@@ -419,14 +460,25 @@ export const finishSession = cmd((w, a, now) => {
     return x;
   });
   n = progressionDecisions(n, c.id, open.date, open.log.id, now);
-  const sets = setsOf(open.log);
   const min = Math.max(1, Math.round((now - (open.log.startedAt || now)) / 60000));
-  const prs = sets.filter(isRecordSet).length;
-  const text = `Séance faite : ${open.log.name}, ${num(sets.length, 0)} ${sets.length > 1 ? "séries" : "série"} en ${num(min, 0)} min${isNum(a.rpe) ? `, RPE ${Math.round(a.rpe)}` : ""}.${prs ? ` ${prs > 1 ? `${prs} records` : "Un record"} !` : ""}`;
+  const prs = new Set(sets.filter(isRecordSet).map(s => s.exerciseId)).size; // un record par exercice au plus
+  const done = sets.length ? `${num(sets.length, 0)} ${sets.length > 1 ? "séries" : "série"} en ${num(min, 0)} min` : `${num(min, 0)} min`;
+  const text = `Séance faite : ${open.log.name}, ${done}${isNum(a.rpe) ? `, effort ${Math.round(a.rpe)}/10` : ""}.${prs ? ` ${prs > 1 ? `${prs} records` : "Un record"} !` : ""}`;
   n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text, ref: { type: "seance", id: open.log.id, label: open.log.name } }, now);
   if (note) n = addMessage(n, { clientId: c.id, from: "eleve", at: now, kind: "texte", text: note, ref: { type: "seance", id: open.log.id, label: open.log.name } }, now);
   return n;
 });
+
+/**
+ * La séance avait-elle des exercices à noter (blocs gardés selon le mode, exercices retirés exclus) ?
+ * @param {World} w @param {string} clientId @param {SessionLog} log
+ */
+function loggable(w, clientId, log) {
+  const session = findSessionAny(w, clientId, log.sessionId);
+  if (!session) return true;
+  const removed = new Set(arr(log.subs).filter(s => s && !s.to).map(s => s.itemId));
+  return arr(session.blocks).some(b => b && (log.mode !== "legere" || b.type === "mobilite") && arr(b.items).some(it => it && !removed.has(it.id)));
+}
 
 export const abandonSession = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
@@ -434,6 +486,41 @@ export const abandonSession = cmd((w, a, now) => {
   const open = findOpen(w, c, now, a.logId);
   if (!open) return w;
   return setLog(w, c.id, open.date, open.log.id, l => ({ ...l, status: "abandonnee", endedAt: Math.max(now, l.startedAt || now) }));
+});
+
+/* ================= Élève : alerte de sécurité (K1) ================= */
+
+/**
+ * L'élève signale un signe grave (bouton « J'ai un malaise, prévenir Léa ») : `{ clientId, kind, note?, logId?, id? }`,
+ * `kind` parmi `coeur | malaise | respiration | idees_noires | autre`, note de 500 caractères au plus.
+ * - Range `{ id, at, kind, note?, logId? }` dans `day.alerts` du jour de l'élève.
+ * - Arrête la séance ouverte (`status: "abandonnee"`, `stopReason: kind`), sans remplacement d'exercice ni douleur.
+ * - Avec un coach : événement dans le fil (`ref.type: "alerte"`) ; la carte Sécurité et le statut « Sécurité » en
+ *   découlent, quel que soit le consentement « forme ». Solo : l'alerte et l'arrêt de la séance seulement.
+ */
+export const reportAlert = cmd((w, a, now) => {
+  const c = clientOf(w, a.clientId);
+  if (!c || !isAlertKind(a.kind)) return w;
+  if (a.logId !== undefined && a.logId !== null && typeof a.logId !== "string") return w;
+  if (a.note !== undefined && a.note !== null && typeof a.note !== "string") return w;
+  const note = cleanText(a.note, 500);
+  const today = todayOf(c, now);
+  const days = daysOf(w, c.id);
+  const open = findOpen(w, c, now); // la séance ouverte, quelle qu'elle soit : c'est elle qu'on arrête
+  const known = (/** @type {string} */ id) => [today, shift(today, -1)].some(k => logsOf(days[k]).some(l => l.id === id));
+  const logId = open ? open.log.id : typeof a.logId === "string" && known(a.logId) ? a.logId : "";
+  const taken = (/** @type {string} */ id) => Object.values(days).some(d => alertsOf(d).some(x => x.id === id));
+  const id = newId(a.id, "alert", c.id, now, taken);
+  /** @type {import("../lib/types.js").Alert} */
+  const alert = { id, at: now, kind: a.kind };
+  if (note) alert.note = note;
+  if (logId) alert.logId = logId;
+  let n = setDay(w, c.id, today, d => ({ ...d, alerts: [...alertsOf(d), alert] }));
+  if (open) n = setLog(n, c.id, open.date, open.log.id, l => ({ ...l, status: "abandonnee", endedAt: Math.max(now, l.startedAt || now), stopReason: a.kind }));
+  const coach = coachName(n);
+  if (!coach) return n;
+  const text = alertEventText(a.kind, !!open, coach, c.firstName || "ton élève", note);
+  return addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text, ref: { type: "alerte", id, label: ALERT_LABELS[a.kind] } }, now);
 });
 
 /* ================= Élève : séries hors programme ================= */
@@ -538,9 +625,10 @@ export const logMeal = cmd((w, a, now) => {
   if (isNum(protein)) meal.protein = Math.round(protein);
   if (text && text !== label) meal.text = text;
   let n = setDay(w, c.id, date, d => ({ ...d, meals: [...arr(d.meals), meal] }));
-  if ((c.level === "complet" || c.level === "expert") && date === todayOf(c, now) && isNum(meal.kcal)) {
-    const nu = nutritionFor(c, daysOf(n, c.id), date, { program: programFor(n, c.id) });
-    if (nu.meals >= 2 || nu.over > 0) n = dayRecalcDecision(n, c.id, date, nu, now);
+  // Reste du jour recalculé seulement en mode « macros » avec une cible (K6) : ailleurs, aucun verdict quotidien.
+  if (nutritionModeOf(c) === "macros" && date === todayOf(c, now) && isNum(meal.kcal)) {
+    const nu = /** @type {import("./nutrition.js").DayNutrition} */ (nutritionFor(c, daysOf(n, c.id), date, { program: programFor(n, c.id) }));
+    if (nu.target && (nu.meals >= 2 || nu.over > 0)) n = dayRecalcDecision(n, c.id, date, nu, now);
   }
   return n;
 });
@@ -575,6 +663,10 @@ export const logCycle = cmd((w, a, now) => {
   return setDay(w, c.id, date, d => ({ ...d, cycle: cy }));
 });
 
+/**
+ * Réglages du suivi du cycle : `{ clientId, enabled?, regular?, share?: 'rien'|'phase', showOnHome? }`.
+ * `showOnHome` (défaut false) : pastille « Cycle · J19 » sur l'accueil de l'élève. Rien ne change : même monde.
+ */
 export const setCycleSettings = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
   if (!c) return w;
@@ -583,7 +675,10 @@ export const setCycleSettings = cmd((w, a, now) => {
   if (a.enabled !== undefined) { if (typeof a.enabled !== "boolean") return w; next.enabled = a.enabled; }
   if (a.regular !== undefined) { if (typeof a.regular !== "boolean") return w; next.regular = a.regular; }
   if (a.share !== undefined) { if (a.share !== "rien" && a.share !== "phase") return w; next.share = a.share; }
+  if (a.showOnHome !== undefined) { if (typeof a.showOnHome !== "boolean") return w; next.showOnHome = a.showOnHome; }
   if (!next.enabled) next.share = "rien";
+  const same = c.cycle && Object.keys({ ...cur, ...next }).every(k => /** @type {any} */ (cur)[k] === /** @type {any} */ (next)[k]);
+  if (same && c.consent && c.consent.cycle === next.share) return w;
   return setClient(w, c.id, x => ({ ...x, cycle: next, consent: { ...x.consent, cycle: next.share, grantedAt: now } }));
 });
 
@@ -637,6 +732,27 @@ export const sendMessage = cmd((w, a, now) => {
   if (a.ai === true && a.from === "coach") m.ai = true;
   if (a.toCoach === true && a.from === "eleve") m.toCoach = true;
   return addMessage(w, m, now);
+});
+
+/**
+ * Envoi groupé du coach (K3) : un message texte par élève actif, marqué `broadcast: true` (il ne vaut pas réponse à
+ * une question en attente). `{ clientIds: string[] (1 à 200), text (1 à 2000 caractères) }`. Élèves inconnus, en pause
+ * ou terminés : ignorés. Aucun destinataire actif, liste ou texte hors limites : même monde.
+ */
+export const broadcast = cmd((w, a, now) => {
+  if (!w.coach || !Array.isArray(a.clientIds) || !a.clientIds.length || a.clientIds.length > 200 || typeof a.text !== "string") return w;
+  const text = cleanText(a.text, 4000);
+  if (!text || text.length > 2000) return w;
+  let n = w;
+  const seen = new Set();
+  for (const id of a.clientIds) {
+    if (typeof id !== "string" || seen.has(id)) continue;
+    seen.add(id);
+    const c = clientOf(n, id);
+    if (!c || (c.status && c.status !== "actif")) continue;
+    n = addMessage(n, { clientId: c.id, from: "coach", at: now, kind: "texte", text, broadcast: true }, now);
+  }
+  return n;
 });
 
 export const react = cmd((w, a, now) => {
@@ -695,8 +811,7 @@ export function prepareCheckin(w, clientId, now, weekArg) {
   const cur = currentCheckin(c, today);
   const week = weekArg || cur.week;
   if (gap(week, today) < 0 || gap(week, today) > 20) return w;
-  if (c.since && gap(week, c.since) > 6) return w;
-  if (c.since && gap(c.since, dueOf(c, week)) < 6) return w; // premier bilan après au moins 6 jours de suivi
+  if (!checkinOpen(c, week)) return w; // pas de semaine d'avant l'arrivée ; premier bilan après au moins 6 jours de suivi
   const id = checkinId(c.id, week);
   if (arr(w.checkins).some(x => x && x.id === id)) return w;
   if (!weekArg && gap(cur.due, today) > 6) return w;
@@ -709,6 +824,7 @@ export function prepareCheckin(w, clientId, now, weekArg) {
   }
   /** @type {Checkin} */
   const chk = { id, clientId: c.id, week, metrics: wc.metrics, summary: wc.summary, proposals: ids, status: "a_valider" };
+  if (wc.notes.length) chk.notes = wc.notes;
   return upsertCheckin({ ...n, checkins: arr(n.checkins) }, chk);
 }
 
@@ -732,7 +848,7 @@ export const submitCheckin = cmd((w, a, now) => {
   if (!existed) return upsertCheckin(n, /** @type {Checkin} */ ({ ...chk, answers, submittedAt: now })); // chiffres de l'instant
   const program = programFor(n, c.id);
   const wc = weeklyCheckin(c, program, daysOf(n, c.id), week, rulesOf(n), now, { decisions: n.decisions });
-  return upsertCheckin(n, /** @type {Checkin} */ ({ ...chk, answers, metrics: wc.metrics, summary: wc.summary, submittedAt: now }));
+  return upsertCheckin(n, /** @type {Checkin} */ ({ ...chk, answers, metrics: wc.metrics, summary: wc.summary, ...(wc.notes.length ? { notes: wc.notes } : {}), submittedAt: now }));
 });
 
 export const validateCheckin = cmd((w, a, now) => {
@@ -825,13 +941,34 @@ export const removeZone = cmd((w, a) => {
   return setClient(w, c.id, x => ({ ...x, health: { ...x.health, zones: x.health.zones.filter(z => z && z.zone !== a.zone) } }));
 });
 
+/**
+ * L'élève ouvre son invitation : `{ code, firstName? }`. Pose `invite.joinedAt` (la première fois), remplace le nom
+ * provisoire (« Nouvel élève ») par `firstName`, et `world.me.clientId` devient cet élève. À la première arrivée, avec
+ * un coach : événement « Lucas a rejoint le suivi de Léa. » (la carte « Lucas a rejoint ton suivi » en découle).
+ */
 export const acceptInvite = cmd((w, a, now) => {
   const code = clean(a.code, 12).toUpperCase().replace(/\s/g, "");
   if (code.length !== 6) return w;
+  if (a.firstName !== undefined && a.firstName !== null && typeof a.firstName !== "string") return w;
   const c = arr(w.clients).find(x => x && x.invite && x.invite.code === code);
   if (!c || !c.invite) return w;
-  const joined = c.invite.joinedAt ? w : setClient(w, c.id, x => ({ ...x, invite: { ...x.invite, joinedAt: now } }));
-  return joined.me && joined.me.clientId === c.id ? joined : { ...joined, me: { clientId: c.id } };
+  const first = clean(a.firstName, 40);
+  const rename = !!first && !!c.provisionalName;
+  const fresh = !isNum(c.invite.joinedAt);
+  let n = w;
+  if (fresh || rename) {
+    n = setClient(n, c.id, x => {
+      /** @type {any} */
+      const y = { ...x, invite: fresh ? { ...x.invite, joinedAt: now } : x.invite };
+      if (rename) { y.firstName = first; delete y.provisionalName; }
+      return y;
+    });
+  }
+  if (fresh && n.coach) {
+    const name = rename ? first : c.firstName;
+    n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: `${name} a rejoint le suivi de ${coachName(n)}.` }, now);
+  }
+  return n.me && n.me.clientId === c.id ? n : { ...n, me: { clientId: c.id } };
 });
 
 /* ================= Décisions ================= */
@@ -889,6 +1026,23 @@ function rythme(p) {
   return "à ton rythme";
 }
 
+/**
+ * Jour où commence un programme assigné avec `start` (K7) : null = tout de suite ; undefined = option invalide.
+ * « apres_actuel » : le lendemain de la fin du programme en cours (tout de suite s'il n'a pas de fin connue ou est fini) ;
+ * une date (AAAA-MM-JJ) : ce jour-là (tout de suite si elle n'est pas dans le futur).
+ * @param {World} w @param {Client} c @param {unknown} start @param {number} now @returns {string|null|undefined}
+ */
+function startKeyOf(w, c, start, now) {
+  if (start === undefined || start === null || start === "maintenant") return null;
+  const today = todayOf(c, now);
+  if (start === "apres_actuel") {
+    const pp = progressOf(c, programFor(w, c.id), today);
+    return pp && !pp.over ? shift(pp.endsOn, 1) : null;
+  }
+  if (typeof start === "string" && isKey(start)) return start > today ? start : null;
+  return undefined;
+}
+
 export const assignProgram = cmd((w, a, now) => {
   const t = typeof a.templateId === "string" ? templateOf(w, a.templateId) : null;
   if (!t || !Array.isArray(a.clientIds) || !a.clientIds.length) return w;
@@ -897,41 +1051,162 @@ export const assignProgram = cmd((w, a, now) => {
   for (const cid of a.clientIds) {
     const c = clientOf(n, cid);
     if (!c) continue;
+    const startKey = startKeyOf(n, c, a.start, now);
+    if (startKey === undefined) return w; // option de début inconnue : rien ne change
     const exists = (/** @type {string} */ x) => arr(n.programs).some(p => p && p.id === x);
     const wanted = cleanId(a.id) ? (a.clientIds.length > 1 ? `${a.id}_${cid}` : a.id) : null;
     const id = newId(wanted, "prg", cid, now, exists);
     // Copie datée : son planning commence à l'assignation (les jours d'avant ne sont jamais « manqués » pour elle).
+    // Début différé : daté du jour choisi (4 h), et l'élève garde son programme jusque-là (`nextProgram`, voir syncWorld).
+    const from = startKey ? at(startKey, 4, 0, tzOf(c)) : now;
     /** @type {Program} */
-    const copy = /** @type {any} */ ({ ...cloneForClient(t, { clientId: cid, id, now }), assignedAt: now });
-    n = upsertProgram({ ...n, programs: arr(n.programs) }, copy);
-    n = setClient(n, cid, { programId: id });
-    const text = coach ? `Nouveau programme de ${coach} : ${copy.name} (${rythme(copy)}). Il commence à ta prochaine séance.` : `Ton programme : ${copy.name} (${rythme(copy)}). Il commence à ta prochaine séance.`;
+    const copy = /** @type {any} */ ({ ...cloneForClient(t, { clientId: cid, id, now }), assignedAt: from });
+    // Un cycle déjà en attente est remplacé (sa copie, jamais commencée, est retirée).
+    const queued = c.nextProgram && typeof c.nextProgram.programId === "string" ? c.nextProgram.programId : null;
+    const programs = arr(n.programs).filter(p => !(queued && p && p.id === queued && p.id !== c.programId));
+    n = upsertProgram({ ...n, programs }, copy);
+    const old = programFor(n, cid);
+    n = setClient(n, cid, x => {
+      const { nextProgram, ...rest } = x;
+      return startKey ? { ...x, nextProgram: { programId: id, startsOn: startKey } } : { ...withPast(rest, old, shift(todayOf(x, now), -1)), programId: id };
+    });
+    const when = !startKey ? "Il commence à ta prochaine séance."
+      : endDot(a.start === "apres_actuel" ? `Il prend la suite de ton programme actuel le ${fmtDM(startKey)}` : `Il commence le ${fmtDM(startKey)}`);
+    const text = coach ? `Nouveau programme de ${coach} : ${copy.name} (${rythme(copy)}). ${when}` : `Ton programme : ${copy.name} (${rythme(copy)}). ${when}`;
     n = addMessage(n, { clientId: cid, from: "app", at: now, kind: "evenement", text }, now);
   }
   return n;
 });
 
-/** Aperçu de l'application d'un modèle à ses copies : changements par élève. @param {World} w @param {string} templateId */
+/**
+ * Programme quitté (K7) : ses jours suivis (de son début à `lastDay` inclus) et son rythme rejoignent
+ * `client.pastPrograms` (8 au plus), pour juger l'assiduité des semaines d'avant le nouveau programme. Rien si l'élève
+ * n'avait pas de programme ou ne l'a suivi aucun jour.
+ * @param {Client} c @param {Program|null} old @param {string} lastDay
+ */
+function withPast(c, old, lastDay) {
+  const from = old ? programStart(c, old).key : null;
+  if (!old || !from || !isKey(lastDay) || lastDay < from) return c;
+  const keep = arr(c.pastPrograms).filter(e => e && isKey(e.to) && e.to < from);
+  return { ...c, pastPrograms: [...keep, { programId: old.id, from, to: lastDay, schedule: scheduleOf(old) }].slice(-8) };
+}
+
+/**
+ * Cycle suivant (K7) : le jour venu, le programme en attente (`client.nextProgram`) devient le programme de l'élève.
+ * Appelé par `syncWorld` ; sans effet avant le jour prévu.
+ * @param {World} w @param {string} clientId @param {number} now
+ */
+export function startNextProgram(w, clientId, now) {
+  const c = clientOf(w, clientId);
+  const nx = c && c.nextProgram;
+  if (!c || !nx || typeof nx.programId !== "string" || !isKey(nx.startsOn) || !isNum(now) || todayOf(c, now) < nx.startsOn) return w;
+  const prog = arr(w.programs).find(p => p && p.id === nx.programId);
+  const old = programFor(w, c.id);
+  let n = setClient(w, c.id, x => { const { nextProgram, ...rest } = x; return prog ? { ...withPast(rest, old, shift(nx.startsOn, -1)), programId: prog.id } : rest; });
+  if (prog) n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: `${prog.name} commence aujourd'hui.` }, now);
+  return n;
+}
+
+/** Cycle en attente d'un élève (K7) : l'élève et la copie, ou null. @param {World} w @param {unknown} clientId */
+function queuedOf(w, clientId) {
+  const c = typeof clientId === "string" ? clientOf(w, clientId) : null;
+  const nx = c && c.nextProgram;
+  if (!c || !nx || typeof nx.programId !== "string" || !isKey(nx.startsOn)) return null;
+  const prog = arr(w.programs).find(p => p && p.id === nx.programId) || null;
+  return { c, nx, prog };
+}
+
+/**
+ * Annule le cycle en attente (K7) : `nextProgram` retiré, sa copie (jamais commencée) aussi ; l'élève est prévenu
+ * (« Le programme Haut / Bas prévu le 28 déc. est annulé. »). Rien en attente : même monde.
+ */
+export const cancelNextProgram = cmd((w, a, now) => {
+  const q = queuedOf(w, a.clientId);
+  if (!q) return w;
+  const { c, nx, prog } = q;
+  let n = setClient(w, c.id, x => { const { nextProgram, ...rest } = x; return rest; });
+  if (prog && prog.id !== c.programId) n = { ...n, programs: arr(n.programs).filter(p => !(p && p.id === prog.id)) };
+  if (prog) n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: `Le programme ${prog.name} prévu le ${fmtDM(nx.startsOn)} est annulé.` }, now);
+  return n;
+});
+
+/**
+ * Lance tout de suite le cycle en attente (K7) : il devient le programme de l'élève, daté de maintenant (son planning
+ * commence aujourd'hui, l'élève n'attend pas la date prévue) ; événement « Haut / Bas commence aujourd'hui. ».
+ * Rien en attente (ou copie introuvable) : même monde.
+ */
+export const startNextProgramNow = cmd((w, a, now) => {
+  const q = queuedOf(w, a.clientId);
+  if (!q || !q.prog) return w;
+  const { c, prog } = q;
+  const old = programFor(w, c.id);
+  let n = upsertProgram(w, /** @type {Program} */ ({ ...prog, assignedAt: now }));
+  n = setClient(n, c.id, x => { const { nextProgram, ...rest } = x; return { ...withPast(rest, old, shift(todayOf(x, now), -1)), programId: prog.id }; });
+  return addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: `${prog.name} commence aujourd'hui.` }, now);
+});
+
+/**
+ * Aperçu de l'application d'un modèle à ses copies : changements par élève. Seulement les copies en retard sur le modèle
+ * (`modèle.version > copie.templateVersion`), et seulement ce que le modèle a changé : les réglages propres de l'élève
+ * (charges, alternatives, séries ajoutées par une décision validée…) ne sont jamais listés ni écrasés.
+ * Une entrée par élève : le programme en cours et la copie en attente (cycle suivant, K7) comptent, jamais un ancien
+ * programme. `programIds` : les copies touchées ; `pending: true` : seule la copie en attente l'est ; `changes` : ceux
+ * de la première copie touchée (le programme en cours s'il l'est).
+ * @param {World} w @param {string} templateId
+ */
 export function propagationPreview(w, templateId) {
   const t = templateOf(w, templateId);
   if (!t) return [];
+  /** @type {{clientId:string, firstName:string, changes:ReturnType<typeof diffPrograms>, programIds:string[], pending?:true}[]} */
   const out = [];
   for (const c of arr(w.clients)) {
-    const p = programFor(w, c.id);
-    if (!p || p.templateId !== templateId) continue;
-    const next = mergeTemplate(t, p, 0);
-    const changes = diffPrograms(p, next);
-    if (changes.length) out.push({ clientId: c.id, firstName: c.firstName, changes });
+    // Programme en cours d'abord, puis la copie en attente (cycle suivant, K7) : une entrée par élève.
+    const touched = copiesOf(w, c).filter(x => x.program.templateId === templateId && behind(t, x.program))
+      .map(x => ({ ...x, changes: diffPrograms(x.program, mergeTemplate(t, x.program, 0)) })).filter(x => x.changes.length);
+    if (!touched.length) continue;
+    /** @type {(typeof out)[number]} */
+    const e = { clientId: c.id, firstName: c.firstName, changes: touched[0].changes, programIds: touched.map(x => x.program.id) };
+    if (touched.every(x => x.pending)) e.pending = true;
+    out.push(e);
   }
   return out;
 }
 
 /**
+ * Copies de programme d'un élève qu'un modèle peut toucher : le programme en cours, puis la copie en attente (cycle
+ * suivant à début différé, K7). Jamais un ancien programme.
+ * @param {World} w @param {Client} c @returns {{program:Program, pending:boolean}[]}
+ */
+function copiesOf(w, c) {
+  /** @type {{program:Program, pending:boolean}[]} */
+  const out = [];
+  const cur = programFor(w, c.id);
+  if (cur) out.push({ program: cur, pending: false });
+  const nx = pendingOf(w, c);
+  if (nx && (!cur || nx.id !== cur.id)) out.push({ program: nx, pending: true });
+  return out;
+}
+/** Copie en attente d'un élève (cycle suivant, K7), ou null. @param {World} w @param {Client} c @returns {Program|null} */
+function pendingOf(w, c) {
+  const id = c && c.nextProgram && c.nextProgram.programId;
+  return (id && arr(w.programs).find(p => p && p.id === id && p.clientId === c.id)) || null;
+}
+/** « Ton prochain programme (« Force », dès le 27 déc.) a été modifié. » @param {Client} c @param {Program} p */
+const nextChanged = (c, p) => `Ton prochain programme (« ${p.name} »${c.nextProgram ? `, dès le ${fmtDM(c.nextProgram.startsOn)}` : ""}) a été modifié.`;
+
+/** Champs d'en-tête qu'une copie peut avoir à elle (voir `templateHead`). */
+const HEAD_KEYS = /** @type {const} */ (["name", "weeks", "notes"]);
+
+/**
  * Nouvelle version d'une copie élève à partir du modèle, en gardant ses réglages propres (jours, charges, alternatives).
+ * Nom, durée et notes : ceux de l'élève tant que le modèle n'a pas changé ce champ depuis la copie (empreinte
+ * `templateHead`) : une durée prolongée (K7) ou un nom donné pour lui restent les siens. Copie ancienne, sans
+ * empreinte : le nom et les notes du modèle, la durée de l'élève (un cycle en cours ne change pas de fin à l'aveugle).
  * @param {Program} t @param {Program} old @param {number} now @returns {Program}
  */
 function mergeTemplate(t, old, now) {
   const fresh = cloneForClient(t, { clientId: old.clientId || "", id: old.id, now: now || old.updatedAt });
+  const base = /** @type {Record<string, string>|undefined} */ (old.templateItems);
   const sessions = fresh.sessions.map(s => ({
     ...s,
     blocks: s.blocks.map(b => ({
@@ -939,15 +1214,31 @@ function mergeTemplate(t, old, now) {
       items: b.items.map(it => {
         const f = findItem(old, it.id);
         if (!f) return it;
+        // Exercice que le modèle n'a pas changé depuis la copie : la version de l'élève est gardée telle quelle.
+        if (base && base[it.id] && base[it.id] === itemSig(it)) return f.item;
         const x = { ...it };
         if (isNum(f.item.kg)) x.kg = f.item.kg;
         if (Array.isArray(f.item.alternatives) && f.item.alternatives.length) x.alternatives = f.item.alternatives;
+        if (!x.videoUrl && f.item.videoUrl) x.videoUrl = f.item.videoUrl;
         return x;
       }),
     })),
   }));
-  return keepAssigned(old, { ...fresh, sessions, schedule: old.schedule || fresh.schedule, version: old.version || 1, templateVersion: t.version });
+  /** @type {any} */
+  const next = { ...fresh, sessions, schedule: old.schedule || fresh.schedule, version: old.version || 1, templateVersion: t.version };
+  const head = /** @type {Record<string, string>|undefined} */ (old.templateHead);
+  const cur = /** @type {Record<string, string>} */ (fresh.templateHead || {});
+  for (const k of HEAD_KEYS) {
+    const mine = head && typeof head[k] === "string" ? head[k] === cur[k] : k === "weeks";
+    if (!mine) continue;
+    const v = /** @type {any} */ (old)[k];
+    if (v === undefined || v === null || v === "") delete next[k];
+    else next[k] = v;
+  }
+  return keepAssigned(old, next);
 }
+/** Copie en retard sur son modèle ? (version du modèle plus récente que celle de la copie) @param {Program} t @param {Program} p */
+const behind = (t, p) => (t.version || 1) > (isNum(p.templateVersion) ? p.templateVersion : 0);
 /**
  * Garde la date d'assignation d'une copie quand elle est réécrite (modifiée ou mise à jour depuis son modèle).
  * @param {Program|null|undefined} old @param {Program} next @returns {Program}
@@ -965,14 +1256,17 @@ export const propagateTemplate = cmd((w, a, now) => {
   const coach = coachName(w);
   for (const c of arr(w.clients)) {
     if (only && !only.has(c.id)) continue;
-    const p = programFor(n, c.id);
-    if (!p || p.templateId !== t.id) continue;
-    const next = mergeTemplate(t, p, now);
-    const changes = diffPrograms(p, next);
-    if (!changes.length) continue;
-    n = upsertProgram(n, { ...next, version: (p.version || 1) + 1, updatedAt: now });
-    const what = `${changes.length > 1 ? `${changes.length} changements` : "1 changement"} (${changes[0].label}). Effet à ta prochaine séance.`;
-    n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: coach ? `Programme mis à jour par ${coach} : ${what}` : `Ton programme a été mis à jour : ${what}` }, now);
+    // Le programme en cours et la copie en attente (cycle suivant) ; jamais un ancien programme.
+    for (const { program: p, pending } of copiesOf(n, c)) {
+      if (p.templateId !== t.id || !behind(t, p)) continue;
+      const next = mergeTemplate(t, p, now);
+      const changes = diffPrograms(p, next);
+      if (!changes.length) continue;
+      n = upsertProgram(n, { ...next, version: (p.version || 1) + 1, updatedAt: now });
+      const what = `${changes.length > 1 ? `${changes.length} changements` : "1 changement"} (${changes[0].label}). Effet à ta prochaine séance.`;
+      const text = pending ? nextChanged(c, next) : coach ? `Programme mis à jour par ${coach} : ${what}` : `Ton programme a été mis à jour : ${what}`;
+      n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text }, now);
+    }
   }
   return n;
 });
@@ -986,11 +1280,16 @@ export const updateProgram = cmd((w, a, now) => {
   const next = keepAssigned(old, { ...p, version: old ? (old.version || 1) + 1 : Math.max(1, p.version || 1), updatedAt: now });
   if (old && old.clientId && !next.clientId) next.clientId = old.clientId;
   let n = upsertProgram({ ...w, programs: arr(w.programs) }, next);
-  if (old && next.clientId && clientOf(n, next.clientId)) {
+  const c = old && next.clientId ? clientOf(n, next.clientId) : null;
+  // Message à l'élève : pour son programme en cours, ou pour la copie en attente (cycle suivant, K7) ; rien pour un
+  // ancien programme (gardé pour l'historique) ni pour une copie qui n'est plus la sienne.
+  const pending = !!c && !!c.nextProgram && c.nextProgram.programId === next.id && c.programId !== next.id;
+  if (old && c && (c.programId === next.id || pending)) {
     const ch = diffPrograms(old, next);
     const coach = coachName(w);
-    const text = coach ? `Ton programme a été modifié par ${coach} : ${ch.length > 1 ? `${ch.length} changements` : ch[0].label}. Effet à ta prochaine séance.` : "Ton programme a été mis à jour.";
-    if (ch.length) n = addMessage(n, { clientId: next.clientId, from: "app", at: now, kind: "evenement", text }, now);
+    const text = pending ? nextChanged(c, next)
+      : coach ? `Ton programme a été modifié par ${coach} : ${ch.length > 1 ? `${ch.length} changements` : ch[0].label}. Effet à ta prochaine séance.` : "Ton programme a été mis à jour.";
+    if (ch.length) n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text }, now);
   }
   return n;
 });
@@ -1054,15 +1353,92 @@ export const setClientStatus = cmd((w, a) => {
   return setClient(w, c.id, { status: a.status });
 });
 
+/**
+ * L'élève arrête son suivi (K2) : `status: "termine"`, `endedBy: "eleve"`, `endedAt`, événement « Julie a arrêté son
+ * suivi. » dans le fil ; la carte Activité du coach en découle. Déjà terminé, ou pas de coach : même monde.
+ * Pour continuer seul, l'app construit ensuite son monde solo avec `soloWorldFrom`.
+ */
+export const leaveCoach = cmd((w, a, now) => {
+  const c = clientOf(w, a.clientId);
+  if (!c || !w.coach || c.status === "termine") return w;
+  const n = setClient(w, c.id, x => ({ ...x, status: /** @type {const} */ ("termine"), endedBy: /** @type {const} */ ("eleve"), endedAt: now }));
+  return addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: `${c.firstName || "L'élève"} a arrêté son suivi.` }, now);
+});
+
+/**
+ * Monde solo d'un élève qui continue sans coach (K2) : son profil, son programme courant (qui devient le sien), toutes
+ * ses journées (séances, séries, repas, poids, forme, cycle), ses réponses santé et ses échanges privés avec
+ * l'assistant. Jamais : notes du coach, paiements, facturation, autres élèves, fil avec le coach, bilans, décisions,
+ * cartes, brouillons, invitation. Fonction pure ; null si l'élève est inconnu.
+ * @param {World} world @param {string} clientId @param {number} now @returns {World|null}
+ */
+export function soloWorldFrom(world, clientId, now) {
+  const c = world && clientOf(world, clientId);
+  if (!c || !isNum(now)) return null;
+  const today = todayOf(c, now);
+  const p = programFor(world, c.id);
+  /** @type {Program|null} */
+  let program = null;
+  if (p) {
+    const { templateId, templateVersion, templateItems, templateHead, ...own } = /** @type {any} */ (p);
+    program = { ...own, clientId: c.id };
+  }
+  const { invite, notes, billing, tags, endedBy, endedAt, provisionalName, coachDays, format, targets, ...rest } = /** @type {any} */ (c);
+  const h = c.health || { answers: {}, date: "", flagged: false, zones: [] };
+  /** @type {any} */
+  const health = { answers: { ...(h.answers || {}) }, date: h.date || "", flagged: !!h.flagged, zones: arr(h.zones).map(z => ({ ...z })) };
+  const { lastCoachView, ...consent } = /** @type {any} */ (c.consent || {});
+  /** @type {any} */
+  const me = {
+    ...rest, status: "actif", format: "distance", programId: program ? program.id : "", health, consent: { ...consent, grantedAt: now },
+    billing: { formula: "mensuel", price: 0, start: today, payments: [] }, notes: [], tags: [],
+  };
+  // Cible chiffrée fixée par le coach : elle reste à l'élève, qui la voit déjà.
+  if (targets) me.targets = { ...targets };
+  const mine = world.assistant && Array.isArray(world.assistant[c.id]) ? world.assistant[c.id].filter(t => t && typeof t.id === "string").map(t => ({ ...t })) : [];
+  /** @type {World} */
+  const out = {
+    v: 1, ns: "solo", createdAt: now, coach: null, clients: [me], programs: program ? [program] : [],
+    days: { [c.id]: ownDays(daysOf(world, c.id)) }, messages: [], checkins: [], decisions: [], cards: {}, me: { clientId: c.id },
+  };
+  if (mine.length) out.assistant = { [c.id]: mine };
+  if (world.appVersion) out.appVersion = world.appVersion;
+  return out;
+}
+
+/**
+ * Journées de l'élève pour son monde solo : tout est gardé, sauf la note écrite par le coach sur une séance qu'il a
+ * notée en présentiel. @param {Record<string, Day>} days @returns {Record<string, Day>}
+ */
+function ownDays(days) {
+  /** @type {Record<string, Day>} */
+  const out = {};
+  for (const [k, d] of Object.entries(days || {})) {
+    if (!d || typeof d !== "object") continue;
+    const logs = logsOf(d);
+    out[k] = logs.some(l => l.by === "coach" && l.note) ? { ...d, sessions: logs.map(l => { if (l.by !== "coach" || !l.note) return l; const { note, ...x } = l; return x; }) } : d;
+  }
+  return out;
+}
+
 const GOALS = ["remise_en_forme", "perte_de_poids", "prise_de_muscle", "force", "course", "sante_bien_etre", "performance"];
 
+/**
+ * Fiche de l'élève, par le coach : `{ clientId, patch: { … } }`, ou les mêmes champs directement à côté de `clientId`
+ * (`{ clientId, nutrition: "macros" }`). Champs : firstName, lastName, level, goal, weekly, habits, tags, timezone,
+ * heightCm, format, birthYear, sex, `nutrition` (mode K6 : « aucune » | « habitudes » | « calories » | « macros » ;
+ * null : défaut du niveau), `targets` (cible fixée par le coach : `{ kcal 800–8000, protein 0–500 }`, null l'efface),
+ * `coachDays` (hybride : jours 1–7 des séances en présentiel, K8 ; null l'efface). Une valeur invalide : même monde.
+ */
 export const updateClient = cmd((w, a) => {
   const c = clientOf(w, a.clientId);
-  const p = a.patch;
+  const p = a.patch && typeof a.patch === "object" ? a.patch : a;
   if (!c || !p || typeof p !== "object") return w;
   /** @type {any} */
   const o = {};
-  if (p.firstName !== undefined) { const v = clean(p.firstName, 40); if (!v) return w; o.firstName = v; }
+  /** @type {string[]} */
+  const drop = [];
+  if (p.firstName !== undefined) { const v = clean(p.firstName, 40); if (!v) return w; o.firstName = v; if (/** @type {any} */ (c).provisionalName) drop.push("provisionalName"); }
   if (p.lastName !== undefined) o.lastName = clean(p.lastName, 60);
   if (p.level !== undefined) { if (!["essentiel", "complet", "expert"].includes(p.level)) return w; o.level = p.level; }
   if (p.goal !== undefined) {
@@ -1072,9 +1448,30 @@ export const updateClient = cmd((w, a) => {
   }
   if (p.weekly !== undefined) { if (!p.weekly || !intIn(p.weekly.day, 1, 7)) return w; o.weekly = { day: p.weekly.day }; }
   if (p.habits !== undefined) { if (!Array.isArray(p.habits)) return w; o.habits = p.habits.map((/** @type {unknown} */ h) => clean(h, 60)).filter(Boolean).slice(0, 8); }
+  /** @param {any} t */
+  const targetsOf = t => (inRange(t && t.kcal, 800, 8000) && (t.protein === undefined || t.protein === null || inRange(t.protein, 0, 500)) ? { kcal: Math.round(t.kcal), protein: isNum(t.protein) ? Math.round(t.protein) : 0 } : null);
   if (p.nutrition !== undefined) {
-    if (p.nutrition === null) o.nutrition = undefined;
-    else { if (!inRange(p.nutrition.kcal, 800, 8000) || !inRange(p.nutrition.protein, 0, 500)) return w; o.nutrition = { kcal: Math.round(p.nutrition.kcal), protein: Math.round(p.nutrition.protein) }; }
+    if (p.nutrition === null) drop.push("nutrition");
+    else if (isNutritionMode(p.nutrition)) o.nutrition = p.nutrition;
+    else if (typeof p.nutrition === "object") {
+      // Ancienne forme : une cible chiffrée. Elle devient `targets`, et le mode passe aux chiffres s'il n'y était pas.
+      const t = targetsOf(p.nutrition);
+      if (!t) return w;
+      o.targets = t;
+      const m = nutritionModeOf(c);
+      o.nutrition = m === "macros" ? "macros" : "calories";
+    } else return w;
+  }
+  if (p.targets !== undefined) {
+    if (p.targets === null) drop.push("targets");
+    else { const t = targetsOf(p.targets); if (!t) return w; o.targets = t; }
+  }
+  if (p.coachDays !== undefined) {
+    if (p.coachDays === null) drop.push("coachDays");
+    else {
+      if (!Array.isArray(p.coachDays) || p.coachDays.some((/** @type {unknown} */ d) => !intIn(d, 1, 7))) return w;
+      o.coachDays = [...new Set(/** @type {number[]} */ (p.coachDays))].sort((x, y) => x - y);
+    }
   }
   if (p.tags !== undefined) { if (!Array.isArray(p.tags)) return w; o.tags = p.tags.map((/** @type {unknown} */ t) => clean(t, 30)).filter(Boolean).slice(0, 12); }
   if (p.timezone !== undefined) { if (!validTz(p.timezone)) return w; o.timezone = p.timezone; }
@@ -1082,8 +1479,10 @@ export const updateClient = cmd((w, a) => {
   if (p.format !== undefined) { if (!["distance", "presentiel", "hybride"].includes(p.format)) return w; o.format = p.format; }
   if (p.birthYear !== undefined) { if (!intIn(p.birthYear, 1920, 2015)) return w; o.birthYear = p.birthYear; }
   if (p.sex !== undefined) { if (!["F", "M", "X"].includes(p.sex)) return w; o.sex = p.sex; }
-  if (!Object.keys(o).length) return w;
-  return setClient(w, c.id, x => { const n = { ...x, ...o }; if ("nutrition" in o && o.nutrition === undefined) delete n.nutrition; return n; });
+  const cur = /** @type {any} */ (c);
+  const changed = Object.keys(o).some(k => JSON.stringify(cur[k]) !== JSON.stringify(o[k])) || drop.some(k => k in cur);
+  if (!changed) return w;
+  return setClient(w, c.id, x => { const n = /** @type {any} */ ({ ...x, ...o }); for (const k of drop) delete n[k]; return n; });
 });
 
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -1099,9 +1498,22 @@ export function inviteCode(seed) {
   return out;
 }
 
+/**
+ * Nouvel élève invité. Prénom vide : nom neutre provisoire (« Nouvel élève », « Nouvel élève 2 »… selon le mot du
+ * coach), marqué `provisionalName: true`, remplacé quand l'élève ouvre son invitation (`acceptInvite`).
+ * Rien n'est inventé : sans année de naissance ni sexe donnés, les champs restent vides (sexe « X » = non précisé).
+ */
 export const addClient = cmd((w, a, now) => {
-  const first = clean(a.firstName, 40);
-  if (!first) return w;
+  // `firstName` est attendu (chaîne, vide permise : nom provisoire) ; sans lui, l'appel est invalide (même monde).
+  if (typeof a.firstName !== "string") return w;
+  let first = clean(a.firstName, 40);
+  const provisional = !first;
+  if (provisional) {
+    const word = w.coach && w.coach.word === "client" ? "Nouveau client" : w.coach && w.coach.word === "athlète" ? "Nouvel athlète" : "Nouvel élève";
+    const names = new Set(arr(w.clients).map(x => x && x.firstName));
+    first = word;
+    for (let k = 2; names.has(first); k++) first = `${word} ${k}`;
+  }
   const tz = validTz(a.timezone) ? a.timezone : coachTzOf(w);
   const slug = first.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 12) || "eleve";
   const id = newId(a.id, "cli", slug, now, x => arr(w.clients).some(c => c && c.id === x));
@@ -1113,7 +1525,7 @@ export const addClient = cmd((w, a, now) => {
   /** @type {Client} */
   const c = {
     id, firstName: first, lastName: clean(a.lastName, 60), hue: hash(id) % 360,
-    birthYear: intIn(a.birthYear, 1920, 2015) ? a.birthYear : 1990, sex: ["F", "M", "X"].includes(a.sex) ? a.sex : "X",
+    sex: ["F", "M", "X"].includes(a.sex) ? a.sex : "X",
     format: ["distance", "presentiel", "hybride"].includes(a.format) ? a.format : "distance",
     invite: { code, sentAt: now }, level, goal: { type: goalType, label: clean(a.goal && a.goal.label, 120) || "Reprendre en douceur" },
     since: today, timezone: tz, status: "actif", programId: "",
@@ -1122,6 +1534,10 @@ export const addClient = cmd((w, a, now) => {
     billing: { formula: "mensuel", price: 0, start: today, payments: [] }, notes: [], tags: [], weekly: { day: 1 },
   };
   if (inRange(a.heightCm, 100, 250)) c.heightCm = Math.round(a.heightCm);
+  if (intIn(a.birthYear, 1920, 2015)) c.birthYear = a.birthYear;
+  if (isNutritionMode(a.nutrition)) c.nutrition = a.nutrition;
+  if (Array.isArray(a.coachDays) && a.coachDays.length && a.coachDays.every((/** @type {unknown} */ d) => intIn(d, 1, 7))) c.coachDays = [...new Set(/** @type {number[]} */ (a.coachDays))].sort((x, y) => x - y);
+  if (provisional) /** @type {any} */ (c).provisionalName = true;
   let n = { ...w, clients: [...arr(w.clients), c] };
   if (typeof a.templateId === "string" && templateOf(n, a.templateId)) n = assignProgram(n, { templateId: a.templateId, clientIds: [id] }, now);
   return n;
@@ -1148,6 +1564,7 @@ export const logSessionForClient = cmd((w, a, now) => {
   const id = newId(a.id, "log", c.id, now, x => logIdTaken(w, c.id, x));
   /** @type {SessionLog} */
   const log = { id, sessionId: session.id, name: session.name, mode: "normale", status: "en_cours", startedAt: start, sets: [], by: "coach", subs: [] };
+  if (isDeloadWeek(w.decisions, c.id, date)) log.deload = true;
   if (isNum(a.rpe)) log.rpe = Math.round(a.rpe);
   const note = cleanText(a.note, 1000);
   if (note) log.note = note;
@@ -1175,6 +1592,13 @@ export const setCoachRules = cmd((w, a) => {
   return storeSetCoach(w, { rules: next });
 });
 
+/**
+ * Profil du coach : `{ firstName?, lastName?, color?, word?, proCard?, replyDelay?, revenueBefore? }`.
+ * - `replyDelay` : délai de réponse annoncé aux élèves, 1 à 60 caractères (« sous 24 h en semaine ») ; `null` ou "" l'efface.
+ * - `revenueBefore` : € déjà encaissés dans l'année avant Élan, par année (`{ "2026": 21000 }`, 0 à 1 000 000) ; une
+ *   année à `null` est effacée, les autres années sont gardées.
+ * Une valeur invalide : même monde.
+ */
 export const setCoach = cmd((w, a) => {
   if (!w.coach) return w;
   /** @type {any} */
@@ -1184,8 +1608,33 @@ export const setCoach = cmd((w, a) => {
   if (a.color !== undefined) { if (typeof a.color !== "string" || !/^#[0-9a-f]{6}$/i.test(a.color)) return w; o.brand = { ...(w.coach.brand || {}), color: a.color }; }
   if (a.word !== undefined) { if (!["élève", "client", "athlète"].includes(a.word)) return w; o.word = a.word; }
   if (a.proCard !== undefined) o.proCard = clean(a.proCard, 40);
-  return Object.keys(o).length ? storeSetCoach(w, o) : w;
+  if (a.replyDelay !== undefined) {
+    if (a.replyDelay === null || a.replyDelay === "") o.replyDelay = undefined;
+    else { if (typeof a.replyDelay !== "string") return w; const v = clean(a.replyDelay, 200); if (!v || v.length > 60) return w; o.replyDelay = v; }
+  }
+  if (a.revenueBefore !== undefined) {
+    if (!a.revenueBefore || typeof a.revenueBefore !== "object" || Array.isArray(a.revenueBefore)) return w;
+    /** @type {Record<string, number>} */
+    const rev = { ...(/** @type {any} */ (w.coach).revenueBefore || {}) };
+    const entries = Object.entries(a.revenueBefore);
+    if (!entries.length) return w;
+    for (const [y, v] of entries) {
+      if (!/^\d{4}$/.test(y) || +y < 2000 || +y > 2100) return w;
+      if (v === null) { delete rev[y]; continue; }
+      if (!inRange(v, 0, 1000000)) return w;
+      rev[y] = Math.round(/** @type {number} */ (v) * 100) / 100;
+    }
+    o.revenueBefore = rev;
+  }
+  const keys = Object.keys(o);
+  if (!keys.length) return w;
+  const cur = /** @type {any} */ (w.coach);
+  if (keys.every(k => JSON.stringify(cur[k]) === JSON.stringify(o[k]))) return w;
+  const n = storeSetCoach(w, o);
+  if ("replyDelay" in o && o.replyDelay === undefined && n.coach) { const { replyDelay, ...rest } = /** @type {any} */ (n.coach); return { ...n, coach: rest }; }
+  return n;
 });
+
 
 /* ================= Synchronisation ================= */
 
@@ -1200,6 +1649,7 @@ export function syncWorld(world, now) {
     let w = world;
     for (const c of arr(world.clients)) {
       if (!c || (c.status && c.status !== "actif")) continue;
+      w = startNextProgram(w, c.id, now);
       w = syncAgendaDecisions(w, c.id, now);
       w = prepareCheckin(w, c.id, now);
     }
@@ -1264,6 +1714,38 @@ export function resolveCard(world, cardId, actionId, now, payload) {
         for (const id of ids) w = (actionId === "approuver" ? approveDecision : refuseDecision)(w, { decisionId: id }, now);
         return w === world ? world : done(w);
       }
+      case "prolonger": {
+        // Fin de programme (K7) : 4 semaines de plus, l'élève est prévenu dans le fil.
+        if (ref.kind !== "fin_programme") return world;
+        const prog = programFor(world, card.clientId);
+        if (!prog || prog.id !== ref.programId || !isNum(prog.weeks)) return world;
+        const weeks = Math.min(104, Math.round(prog.weeks) + 4);
+        if (weeks === prog.weeks) return world;
+        let w = upsertProgram(world, { ...prog, weeks, version: (prog.version || 1) + 1, updatedAt: now });
+        const c = clientOf(w, card.clientId);
+        const pp = c ? progressOf(c, programFor(w, card.clientId), todayOf(c, now)) : null;
+        const coach = coachName(world);
+        const end = pp ? ` : fin le ${fmtDM(pp.endsOn)}` : "";
+        w = addMessage(w, { clientId: card.clientId, from: "app", at: now, kind: "evenement", text: endDot(coach ? `${prog.name} prolongé de 4 semaines par ${coach}${end}` : `${prog.name} prolongé de 4 semaines${end}`) }, now);
+        return done(w);
+      }
+      case "nouveau_cycle":
+      case "noter":
+        // La vue ouvre l'écran voulu (nouveau cycle à assigner, « Séance faite avec moi ») : rien ne change ici.
+        return world;
+      case "decompter": {
+        // Absence en présentiel (K8) : séance décomptée du forfait, ou facturée à la séance.
+        if (ref.kind !== "absence" || typeof ref.date !== "string") return world;
+        const st = world.cards && world.cards[card.id];
+        if (st && isNum(st.done)) return world; // déjà décomptée : jamais deux fois
+        const c = clientOf(world, card.clientId);
+        const b = c && c.billing;
+        if (!c || !b) return world;
+        let w = world;
+        if (b.formula === "forfait") w = setClient(world, c.id, x => ({ ...x, billing: { ...x.billing, sessionsUsed: Math.min(500, (x.billing.sessionsUsed || 0) + 1) } }));
+        else if (b.formula === "seance" && b.price > 0) w = addPayment(world, { clientId: c.id, amount: b.price, date: ref.date, label: `Séance du ${fmtDM(ref.date)} (absence)`, id: `pay_abs_${c.id}_${ref.date}` }, now);
+        return w === world ? world : done(w);
+      }
       case "paye": {
         if (!ref.paymentId) return world;
         const w = markPaid(world, { clientId: card.clientId, paymentId: ref.paymentId }, now);
@@ -1304,7 +1786,7 @@ export const COMMANDS = Object.freeze({
   logFreeSet, removeFreeSet,
   approveDecision, refuseDecision, undoDecision, cardDone, cardLater, assignProgram, propagateTemplate, updateProgram,
   markPaid, addPayment, setBilling, addNote, removeNote, setClientStatus, updateClient, addClient, logSessionForClient,
-  setCoachRules, setCoach,
+  setCoachRules, setCoach, reportAlert, leaveCoach, broadcast, cancelNextProgram, startNextProgramNow,
 });
 
 /**

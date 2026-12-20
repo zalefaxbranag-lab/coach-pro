@@ -18,7 +18,11 @@ import { num, joinFr, clean, cleanText, parseNum } from "../lib/format.js";
 /** @typedef {'facile'|'correct'|'dur'} Feel */
 /** @typedef {{ type:'serie', itemId?:string, exerciseId?:string, exercise:string, sets?:number, reps?:number, kg?:number, sec?:number, m?:number, feel?:Feel, rir?:number }} SerieAction */
 /** @typedef {{ type:'seance_faite', rpe?:number, note?:string }} SeanceFaiteAction */
-/** @typedef {{ type:'forme', sleep?:1|2|3, energy?:1|2|3, sleepH?:number, pain?:{ zone:string, score:number } }} FormeAction */
+/**
+ * `pain.note` : les mots de l'élève sur cette douleur (« mal au genou droit en descendant les escaliers 6/10 »),
+ * gardés avec elle ; l'analyse locale les donne, sinon l'application les reprend du texte dicté.
+ * @typedef {{ type:'forme', sleep?:1|2|3, energy?:1|2|3, sleepH?:number, pain?:{ zone:string, score:number, note?:string } }} FormeAction
+ */
 /** @typedef {{ type:'repas', label:string, kcal?:number, protein?:number }} RepasAction */
 /** @typedef {{ type:'poids', kg:number }} PoidsAction */
 /** @typedef {{ type:'habitude', id:string, done:boolean }} HabitudeAction */
@@ -28,7 +32,7 @@ import { num, joinFr, clean, cleanText, parseNum } from "../lib/format.js";
 
 /** Bornes acceptées (au-delà : action ou champ refusé, jamais ramené dans les bornes). */
 export const ACTION_BOUNDS = Object.freeze({
-  sets: [1, 20], reps: [1, 200], kg: [0, 500], sec: [1, 7200], m: [1, 100000], rir: [0, 10], rpe: [1, 10],
+  sets: [1, 20], reps: [1, 200], kg: [0, 500], sec: [1, 21600], m: [1, 100000], rir: [0, 10], rpe: [1, 10],
   sleepH: [0, 16], painScore: [0, 10], weight: [25, 350], kcal: [0, 5000], protein: [0, 400],
 });
 /** Nombre maximal d'actions retenues pour une dictée. */
@@ -73,7 +77,8 @@ const sessionItems = ctx => (ctx.session && Array.isArray(ctx.session.items) ? c
 
 /**
  * Valide des actions brutes (IA ou analyse locale) contre le contexte de la dictée.
- * Types inconnus, valeurs hors bornes, habitudes ou zones inconnues : refusés avec la raison (en français).
+ * Types inconnus, valeurs hors bornes, habitudes ou zones inconnues, série sans répétitions, durée ni distance (une
+ * charge seule ne se note pas) : refusés avec la raison (en français).
  * @param {unknown} raw  liste d'actions brutes
  * @param {DicteeCtx} [ctx]
  * @returns {{ ok:Action[], rejected:Rejected[] }}
@@ -119,8 +124,10 @@ function validateOne(a, ctx) {
       };
       const bad = Object.entries(nums).filter(([, v]) => v === null).map(([k]) => k);
       if (bad.length) return { action: null, why: [`${exercise} : ${joinFr(bad.map(k => FIELD_WORDS[k]))} hors limites`] };
-      if (nums.reps === undefined && nums.kg === undefined && nums.sec === undefined && nums.m === undefined) {
-        return { action: null, why: [`${exercise} : aucune répétition, charge, durée ou distance`] };
+      // Une série se mesure en répétitions, en durée ou en distance : une charge seule (« squat 80 kilos ») ne peut pas
+      // être notée, l'aperçu ne la promet donc pas.
+      if (nums.reps === undefined && nums.sec === undefined && nums.m === undefined) {
+        return { action: null, why: [`${exercise} : aucune répétition, durée ou distance`] };
       }
       /** @type {SerieAction} */
       const s = { type: "serie", exercise };
@@ -163,7 +170,10 @@ function validateOne(a, ctx) {
         const score = field(p, "score", B.painScore, true);
         if (typeof p.zone !== "string" || !zonesOf(ctx).has(p.zone)) why.push("douleur : zone inconnue");
         else if (score === null || score === undefined) why.push("douleur : note hors limites (0 à 10)");
-        else f.pain = { zone: p.zone, score };
+        else {
+          const note = typeof p.note === "string" ? clean(p.note, 200) : "";
+          f.pain = note ? { zone: p.zone, score, note } : { zone: p.zone, score };
+        }
       }
       const any = f.sleep !== undefined || f.energy !== undefined || f.sleepH !== undefined || f.pain !== undefined;
       return { action: any ? f : null, why: any || why.length ? why : ["forme : rien à enregistrer"] };
@@ -239,9 +249,10 @@ const ZONE_AU = {
 /** « au genou », « à l'épaule » ; zone inconnue : « (libellé) ». @param {string} zone */
 export const zoneAu = zone => ZONE_AU[zone] || `(${zoneLabel(zone).toLowerCase()})`;
 
-/** Prescription d'une série : « 4 × 8 à 60 kg », « 3 × 45 s », « 5 km », « 20 répétitions ». @param {SerieAction} s */
+/** Prescription d'une série : « 4 × 8 à 60 kg », « 3 × 45 s », « 5 km », « 5 km en 30 min », « 20 répétitions ». @param {SerieAction} s */
 function serieText(s) {
-  const unit = s.sec !== undefined ? durationText(s.sec) : s.m !== undefined ? distanceText(s.m) : s.reps !== undefined ? String(s.reps) : "";
+  const unit = s.sec !== undefined && s.m !== undefined ? `${distanceText(s.m)} en ${durationText(s.sec)}`
+    : s.sec !== undefined ? durationText(s.sec) : s.m !== undefined ? distanceText(s.m) : s.reps !== undefined ? String(s.reps) : "";
   let t;
   if (s.sets !== undefined && unit) t = `${s.sets} × ${unit}`;
   else if (s.reps !== undefined && s.sec === undefined && s.m === undefined) t = `${s.reps} ${s.reps > 1 ? "répétitions" : "répétition"}`;

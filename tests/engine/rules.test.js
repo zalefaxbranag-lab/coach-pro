@@ -21,6 +21,7 @@ function world(start, rules = {}, extra = {}) {
   /** @type {World} */
   let w = { v: 1, ns: "test", createdAt: t, coach: demoCoach(undefined, undefined, rules), clients: [], programs: [], days: {}, messages: [], checkins: [], decisions: [], cards: {}, me: { clientId: null } };
   w = E.addClient(w, { firstName: "Alex", level: "complet", timezone: TZ, id: "alex", templateId: "tpl-fullbody-debutant", ...extra }, t);
+  w = E.acceptInvite(w, { code: /** @type {any} */ (w.clients[0].invite).code }, t);
   const p = E.programFor(w, "alex");
   assert.ok(p);
   return E.updateProgram(w, { program: { ...p, schedule: { mode: "fixe", days: [1, 3, 5] } } }, t);
@@ -151,7 +152,7 @@ test("séance ratée : décalée par une décision logistique appliquée, annula
 });
 
 test("planchers : jamais sous le métabolisme de base ; perte rapide → ralentir, proposé au coach", () => {
-  let w = world("2026-11-02", {}, { goal: { type: "perte_de_poids" }, heightCm: 165, birthYear: 1985, sex: "F" });
+  let w = world("2026-11-02", {}, { goal: { type: "perte_de_poids" }, heightCm: 165, birthYear: 1985, sex: "F", nutrition: "calories" });
   w = E.logWeight(w, { clientId: "alex", kg: 70 }, T("2026-11-02", 8));
   const c = E.clientOf(w, "alex");
   assert.ok(c);
@@ -181,7 +182,8 @@ test("planchers : jamais sous le métabolisme de base ; perte rapide → ralenti
   assert.ok(q.some(x => x.type === "decision" && x.ref && /** @type {any} */ (x.ref).decisionId === cal[0].id));
   // Le coach approuve : l'objectif change, l'élève est prévenue.
   const ok = E.approveDecision(w, { decisionId: cal[0].id }, now + 60000);
-  assert.equal(E.clientOf(ok, "alex")?.nutrition?.kcal, cal[0].data.to);
+  assert.equal(E.clientOf(ok, "alex")?.targets?.kcal, cal[0].data.to);
+  assert.equal(E.clientOf(ok, "alex")?.nutrition, "calories", "le mode reste celui choisi par le coach");
   assert.ok(ok.messages.some(m => m.from === "app" && /Nouvel objectif validé par Léa/.test(m.text || "")));
 });
 

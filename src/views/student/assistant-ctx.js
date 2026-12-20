@@ -6,6 +6,7 @@
  * Pur (l'instant arrive en argument).
  */
 import * as E from "../../engine/index.js";
+import { setAssistant } from "../../lib/store.js";
 import { addDays, diffDays, weekday, dayName } from "../../lib/dates.js";
 import { num } from "../../lib/format.js";
 
@@ -87,4 +88,94 @@ export function questionCtx(w, clientId, now) {
     planToday: planSentence(E.todayFor(w, clientId, now)),
     recent: facts.slice(0, 10).map(f => f.text),
   };
+}
+
+/**
+ * @typedef {{ name: string, exerciseId?: string, restSec?: number, alternatives?: string[] }} LocalPlanItem
+ * @typedef {QuestionCtx & { plan: { kind: string, name: string, items: LocalPlanItem[] }|null,
+ *   missed: 'decaler'|'sauter'|'rattraper_weekend', schedule?: 'fixe'|'souple', equipment?: string[] }} LocalCtx
+ */
+
+/**
+ * Contexte de la réponse automatique, calculée sur le téléphone : celui de la question, plus le plan du jour
+ * (exercices, repos, alternatives prévues), la règle de séance ratée, le rythme du programme et le matériel.
+ * JAMAIS envoyé à l'IA (vie privée) : seulement pour `localAnswer`.
+ * @param {World} w @param {string} clientId @param {number} now @returns {LocalCtx|null}
+ */
+export function localCtx(w, clientId, now) {
+  const base = questionCtx(w, clientId, now);
+  const c = E.clientOf(w, clientId);
+  if (!base || !c) return null;
+  const plan = /** @type {any} */ (E.todayFor(w, clientId, now));
+  /** @type {LocalPlanItem[]} */
+  const items = [];
+  for (const it of plan && Array.isArray(plan.items) ? plan.items.slice(0, 30) : []) {
+    if (!it || typeof it.name !== "string") continue;
+    /** @type {LocalPlanItem} */
+    const x = { name: it.name };
+    if (typeof it.exerciseId === "string") x.exerciseId = it.exerciseId;
+    if (isNum(it.restSec)) x.restSec = it.restSec;
+    if (Array.isArray(it.alternatives)) x.alternatives = it.alternatives.filter((/** @type {unknown} */ a) => typeof a === "string");
+    items.push(x);
+  }
+  const program = E.programFor(w, clientId);
+  const mode = program && program.schedule ? program.schedule.mode : undefined;
+  /** @type {LocalCtx} */
+  const ctx = {
+    ...base,
+    plan: plan ? { kind: String(plan.kind || ""), name: String(plan.name || ""), items } : null,
+    missed: E.rulesOf(w).missed, // en solo aussi : la règle par défaut s'applique
+  };
+  if (mode === "fixe" || mode === "souple") ctx.schedule = mode;
+  if (Array.isArray(c.equipment)) ctx.equipment = c.equipment.filter(x => typeof x === "string");
+  return ctx;
+}
+
+/** Question sans rapport : ce que la réponse automatique dit quand elle ne sait pas. */
+const UNRELATED = "zzz";
+
+/**
+ * La réponse automatique (hors IA) répond-elle vraiment à cette question (K16) ? Non si elle ne fait que s'excuser
+ * (même réponse qu'à une question sans rapport), si elle est vide, ou si c'est un message de sécurité. Sert à ne
+ * montrer, IA injoignable, que les suggestions qui ont une vraie réponse sur le téléphone.
+ * @param {(text: string, ctx: any) => any} answer  `localAnswer` @param {string} q @param {QuestionCtx|null} ctx
+ */
+export function answersLocally(answer, q, ctx) {
+  const c = ctx || {};
+  const r = answer(q, c);
+  if (!r || r.danger || typeof r.reply !== "string" || !r.reply.trim() || r.generic === true) return false;
+  if (r.known === true) return true;
+  const g = answer(UNRELATED, c);
+  return !(g && typeof g.reply === "string" && g.reply.trim() === r.reply.trim());
+}
+
+/**
+ * Ce que la réponse automatique propose en plus de son texte, rangé avec l'échange : noter une gêne (`pain`, avec la
+ * zone si elle est dite : bouton « Noter une douleur ») ; prévenir le coach d'un malaise (`alert`, contrat K1 :
+ * bouton « Prévenir … »). Rien pour un message de sécurité (écran d'arrêt).
+ * @param {any} r réponse de `localAnswer` @returns {{ pain?: { zone: string|null }, alert?: string }}
+ */
+export function answerExtras(r) {
+  /** @type {{ pain?: { zone: string|null }, alert?: string }} */
+  const out = {};
+  if (!r || typeof r !== "object" || r.danger) return out;
+  if (r.pain && typeof r.pain === "object") {
+    const z = r.pain.zone;
+    out.pain = { zone: typeof z === "string" && /^[a-z_]{2,24}$/.test(z) ? z : null };
+  }
+  if (typeof r.alert === "string" && /** @type {readonly string[]} */ (E.ALERT_KINDS).includes(r.alert)) out.alert = r.alert;
+  return out;
+}
+
+/**
+ * Prévenir le coach du malaise décrit dans une question (K1) : l'alerte (séance en cours arrêtée, événement dans le
+ * fil, carte Sécurité chez le coach), puis l'heure de l'envoi sur l'échange. Même monde si ce n'est pas possible
+ * (pas de coach, rien à signaler, déjà fait).
+ * @param {World} w @param {string} clientId @param {any} turn échange de l'assistant (`alert`, `alertAt`) @param {number} now
+ * @returns {World}
+ */
+export function alertWorld(w, clientId, turn, now) {
+  if (!w.coach || !turn || typeof turn.id !== "string" || typeof turn.alert !== "string" || typeof turn.alertAt === "number") return w;
+  const n = E.reportAlert(w, { clientId, kind: turn.alert, note: typeof turn.q === "string" ? turn.q : "" }, now);
+  return n === w ? w : setAssistant(n, clientId, turn.id, /** @type {any} */ ({ alertAt: now }));
 }

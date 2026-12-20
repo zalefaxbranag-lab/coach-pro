@@ -29,29 +29,73 @@ export function match(pattern, path) {
   }
   return out;
 }
-const hashPath = () => (location.hash.startsWith("#/") ? location.hash.slice(1) : "/");
+/**
+ * Parent logique d'un chemin, quand « Retour » n'a pas d'entrée de l'app derrière lui : l'accueil de l'espace
+ * (« /coach/eleve/julie » → « /coach »), sinon la racine.
+ * @param {string} path @param {string} [root]
+ */
+export function parentOf(path, root = "/") {
+  const seg = path.split("?")[0].split("/").filter(Boolean);
+  return seg.length >= 2 ? `/${seg[0]}` : root;
+}
+
+/**
+ * Historique de l'onglet. Le rang de chaque entrée de l'app est rangé dans `history.state` (`elanNav`) : il survit aux
+ * retours du navigateur (glisser depuis le bord, bouton Android), aux rechargements et aux liens tapés à la main.
+ * « Retour » ne fait `history.back()` que si une entrée de l'app est derrière : il ne quitte jamais l'app (page
+ * précédente de l'onglet, about:blank) ; sinon il remplace l'entrée par le repli. Une entrée sans rang (hash changé
+ * hors de l'app) compte comme la première : au pire on perd un pas de retour, jamais l'app.
+ * @param {{ location: { hash: string }, history: Pick<History, "state"|"pushState"|"replaceState"|"back"> }} win
+ * @param {() => void} onChange appelé après chaque changement d'entrée ou de rang
+ */
+export function hashHistory(win, onChange) {
+  const h = win.history;
+  const here = () => (win.location.hash.startsWith("#/") ? win.location.hash.slice(1) : "/");
+  const state = () => (h.state && typeof h.state === "object" ? h.state : {});
+  const stamp = (/** @type {number} */ n) => { try { h.replaceState({ ...state(), elanNav: n }, ""); } catch { /* rien */ } };
+  let index = typeof state().elanNav === "number" ? state().elanNav : 0;
+  if (state().elanNav !== index) stamp(index);
+  return {
+    get index() { return index; },
+    path: here,
+    /** À chaque `popstate` / `hashchange`. */
+    sync() {
+      const n = state().elanNav;
+      if (typeof n === "number") index = n; else { index = 0; stamp(0); }
+      onChange();
+    },
+    /** @param {string} to @param {boolean} [replace] */
+    go(to, replace = false) {
+      if (here() !== to) {
+        if (replace) h.replaceState({ ...state(), elanNav: index }, "", `#${to}`);
+        else { h.pushState({ elanNav: index + 1 }, "", `#${to}`); index += 1; }
+      }
+      onChange();
+    },
+    /** @param {string} fallback */
+    back(fallback) {
+      if (index > 0) h.back(); // `popstate` suivra
+      else this.go(fallback, true);
+    },
+  };
+}
 
 /** Navigation liée à l'URL (app principale). @param {{root?: string, children?: any}} props */
 export function HashNav({ root = "/", children }) {
-  const [path, setPath] = useState(hashPath());
-  const [depth, setDepth] = useState(0);
+  const [, setTick] = useState(0);
+  const [ctl] = useState(() => hashHistory(window, () => setTick(t => t + 1)));
   useEffect(() => {
-    const on = () => setPath(hashPath());
+    const on = () => ctl.sync();
+    addEventListener("popstate", on);
     addEventListener("hashchange", on);
-    return () => removeEventListener("hashchange", on);
+    return () => { removeEventListener("popstate", on); removeEventListener("hashchange", on); };
   }, []);
-  const { path: p, params } = parse(path);
+  const { path: p, params } = parse(ctl.path());
   /** @type {Nav} */
   const nav = {
-    path: p, params, root, canBack: depth > 0,
-    go(to, opts = {}) {
-      if (opts.replace) { history.replaceState(null, "", `#${to}`); setPath(to); }
-      else { location.hash = to; setDepth(d => d + 1); }
-      scrollTo({ top: 0 });
-    },
-    back(fallback) {
-      if (depth > 0) { setDepth(d => d - 1); history.back(); } else nav.go(fallback || root, { replace: true });
-    },
+    path: p, params, root, canBack: ctl.index > 0,
+    go(to, opts = {}) { ctl.go(to, !!opts.replace); scrollTo({ top: 0 }); },
+    back(fallback) { ctl.back(fallback || parentOf(p, root)); },
   };
   return html`<${NavCtx.Provider} value=${nav}>${children}<//>`;
 }

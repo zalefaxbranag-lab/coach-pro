@@ -11,7 +11,7 @@ import { ErrorBoundary, Button } from "../../ui/components.js";
 import { CoachShell } from "../coach/shell.js";
 import { StudentShell } from "../student/shell.js";
 import { Space } from "./spaces.js";
-import { LiveBar } from "./live-controls.js";
+import { LiveBar, LiveFollow, Presenting } from "./live-controls.js";
 import { pickStudent } from "./demo-bar.js";
 import { useWindowWidth } from "./window.js";
 
@@ -84,8 +84,11 @@ function Stage() {
         <div class="phone" style=${`transform:scale(${scale});transform-origin:top left`}>
           <div class="glass">
             <${Screen}>
-              <${MemoryNav} start="/eleve" key=${student?.id || "aucun"}>
-                <${ErrorBoundary} where="presentation:eleve"><${StudentShell} base="/eleve" mode="demo" /><//>
+              <${Presenting.Provider} value=${true}>
+                <${MemoryNav} start="/eleve" key=${student?.id || "aucun"}>
+                  <${LiveFollow} base="/eleve" />
+                  <${ErrorBoundary} where="presentation:eleve"><${StudentShell} base="/eleve" mode="demo" /><//>
+                <//>
               <//>
             <//>
           </div>

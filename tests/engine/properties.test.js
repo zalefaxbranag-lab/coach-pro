@@ -148,10 +148,18 @@ function check(i, k, W) {
     if (!(m.adherence >= 0 && m.adherence <= 1)) say(`assiduité ${m.adherence}`);
   }
 
-  // 4. Planchers caloriques : jamais de cible sous le métabolisme de base estimé.
+  // 4. Planchers caloriques : jamais de cible sous le métabolisme de base estimé ; aucun chiffre hors des modes chiffrés
+  // (K6), et aucune cible inventée : sans cible du coach, il faut poids, taille, âge et sexe.
   for (const key of [...keys.slice(-21), today]) {
     const n = E.nutritionFor(c, days, key, { program });
-    if (!(n.kcal >= n.floorKcal) || !(n.floorKcal >= 800)) say(`cible ${n.kcal} kcal, plancher ${n.floorKcal} le ${key}`);
+    if (!n) { say(`nutrition absente le ${key}`); continue; }
+    const chiffre = n.mode === "calories" || n.mode === "macros";
+    if (n.target) {
+      if (!(n.target.kcal >= n.target.floorKcal) || !(n.target.floorKcal >= 800)) say(`cible ${n.target.kcal} kcal, plancher ${n.target.floorKcal} le ${key}`);
+      if (!chiffre) say(`cible chiffrée en mode ${n.mode} le ${key}`);
+      if (!n.target.byCoach && n.missing.length) say(`cible calculée sans ${n.missing.join(", ")} le ${key}`);
+    } else if (chiffre && !n.missing.length) say(`mode ${n.mode} sans cible ni manque le ${key}`);
+    if (n.mode !== "macros" && (n.left.kcal || n.left.protein || n.over)) say(`« reste » hors du mode macros le ${key}`);
     walk(n, () => {}, (x, path) => { if (!Number.isFinite(x) || x < 0) say(`nutrition ${path} = ${x} le ${key}`); });
   }
 

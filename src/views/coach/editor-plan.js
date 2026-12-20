@@ -4,13 +4,13 @@
  * Chaque rangée est un bouton (sélection = panneau d'édition à droite, ou feuille sur téléphone).
  * Composants mémorisés : une frappe dans un exercice ne redessine que sa séance.
  */
-import { html, useRef, useEffect, useLayoutEffect } from "../../lib/html.js";
+import { html, useRef, useEffect, useLayoutEffect, useState } from "../../lib/html.js";
 import { Icon } from "../../ui/icons.js";
 import { IconButton } from "../../ui/components.js";
 import { describeItem, describeBlock, sessionMinutes, itemsOf, programSummary, BLOCK_TYPES } from "../../domain/program.js";
-import { getExercise } from "../../domain/exercises.js";
+import { getExercise, isPerHand } from "../../domain/exercises.js";
 import { plural } from "../../lib/format.js";
-import { letterOf, isChained } from "./editor-model.js";
+import { letterOf, isChained, weekPlan, weekPlanParts, DAY_SHORT, DAY_LONG } from "./editor-model.js";
 import { goalLabel, levelLabel, memo, approxMin } from "./programs-bits.js";
 
 /** @typedef {import("../../lib/types.js").Program} Program */
@@ -29,10 +29,17 @@ export const blockLabel = t => (BLOCK_TYPES.find(b => b.type === t) || { label: 
 
 /**
  * En-tête du programme : nom (modifiable sur place), objectif, niveau, planning ; ouvre les réglages.
- * @param {{ p: Program, act: Act, selected: boolean, readOnly?: boolean, nameRef?: any }} props
+ * Rythme fixe : la semaine en une ligne (« Lun : Séance A · Mar : Séance C · … », ou l'ordre de rotation).
+ * Notes : deux lignes et « Lire tout » quand elles sont longues ; en entier d'emblée avec `fullNotes` (relecture d'import).
+ * @param {{ p: Program, act: Act, selected: boolean, readOnly?: boolean, nameRef?: any, fullNotes?: boolean }} props
  */
-export function ProgramHead({ p, act, selected, readOnly, nameRef }) {
-  const facts = [goalLabel(p.goal), levelLabel(p.level), programSummary(p), p.weeks ? plural(p.weeks, "semaine") : ""].filter(Boolean);
+export function ProgramHead({ p, act, selected, readOnly, nameRef, fullNotes }) {
+  const [more, setMore] = useState(!!fullNotes);
+  const notes = (p.notes || "").trim();
+  const long = notes.length > 140 || notes.split("\n").length > 2;
+  const notesId = `cb-notes-${p.id}`;
+  const week = weekPlanParts(p);
+  const facts = [goalLabel(p.goal), levelLabel(p.level), week ? "" : programSummary(p), p.weeks ? plural(p.weeks, "semaine") : ""].filter(Boolean);
   return html`<div class=${`card cb-phead${selected ? " is-sel" : ""}`}>
     <div class="cb-phead-row">
       ${readOnly
@@ -43,8 +50,34 @@ export function ProgramHead({ p, act, selected, readOnly, nameRef }) {
         onClick=${() => act.select("program", p.id)}><${Icon} name="sliders-horizontal" /><span class="cb-phead-btn-t">Réglages</span></button>`}
     </div>
     <p class="sub small cb-facts">${facts.join(" · ")}</p>
-    ${p.notes && html`<p class="small sub clamp2 cb-phead-notes wrap-any">${p.notes}</p>`}
+    ${week && html`<${WeekLine} week=${week} />`}
+    ${notes && html`<div class="cb-phead-notes-box">
+      <p class=${`small sub cb-phead-notes wrap-any${long && !more ? " clamp2" : ""}`} id=${notesId}>${notes}</p>
+      ${long && html`<button type="button" class="link small cb-more" aria-expanded=${String(more)} aria-controls=${notesId}
+        onClick=${() => setMore(!more)}>${more ? "Réduire" : "Lire tout"}</button>`}
+    </div>`}
   </div>`;
+}
+
+/**
+ * Semaine en rythme fixe : chaque « Lun : Séance A » reste d'un seul tenant (le retour à la ligne se fait entre eux).
+ * @param {{ week: { parts: string[], note: string, byDay: boolean } }} props
+ */
+export function WeekLine({ week }) {
+  return html`<p class="small cb-week">
+    <${Icon} name="calendar" />
+    <span class="cb-week-t"><${WeekText} week=${week} /></span>
+  </p>`;
+}
+
+/**
+ * Le texte de la semaine (`weekPlanParts`), morceau par morceau : chaque « Lun : Séance A » d'un seul tenant.
+ * @param {{ week: { parts: string[], note: string, byDay: boolean } }} props
+ */
+export function WeekText({ week }) {
+  return html`${week.byDay
+    ? week.parts.map((x, k) => html`${k ? " · " : ""}<span class="cb-week-p">${x}</span>`)
+    : week.parts[0]}${week.note && html`<span class="sub">${week.byDay ? ` (${week.note})` : ` — ${week.note}`}</span>`}`;
 }
 
 /**
@@ -81,19 +114,23 @@ function TitleField({ value, act, nameRef }) {
  */
 export function Plan({ program, act, selId, selSession, open, extKeys, readOnly }) {
   const n = program.sessions.length;
+  // Rythme fixe calé sur la semaine : chaque séance montre son jour à la place de sa lettre.
+  const plan = weekPlan(program);
+  const dayOf = plan && plan.kind === "jours" ? plan.dayOf : null;
   return html`<div class="cb-plan">
-    ${program.sessions.map((s, i) => html`<${PlanSession} key=${s.id} s=${s} index=${i} act=${act}
+    ${program.sessions.map((s, i) => html`<${PlanSession} key=${s.id} s=${s} index=${i} act=${act} day=${dayOf ? dayOf[i] : 0}
       open=${open(s.id)} selId=${selSession === s.id ? selId : ""} extKey=${extKeys.get(s.id) || ""} readOnly=${!!readOnly} />`)}
     ${!n && html`<div class="card cb-empty-plan"><p class="sub small">Ce programme n'a pas encore de séance.</p></div>`}
-    ${!readOnly && html`<button type="button" class="cb-add cb-add-ses" onClick=${() => act.addSession()}>
+    ${!readOnly && html`<button type="button" class="cb-add cb-add-ses" data-toast-clear onClick=${() => act.addSession()}>
       <${Icon} name="plus" />Ajouter une séance</button>`}
   </div>`;
 }
 
 /**
- * @param {{ s: Session, index: number, act: Act, open: boolean, selId: string, extKey: string, readOnly: boolean }} props
+ * `day` : jour de la séance (1 = lundi) en rythme fixe calé sur la semaine, sinon 0 (sa lettre).
+ * @param {{ s: Session, index: number, day: number, act: Act, open: boolean, selId: string, extKey: string, readOnly: boolean }} props
  */
-const PlanSession = memo(function PlanSession({ s, index, act, open, selId, readOnly }) {
+const PlanSession = memo(function PlanSession({ s, index, day, act, open, selId, readOnly }) {
   const mins = sessionMinutes(s);
   const count = itemsOf(s).length;
   const facts = [s.focus || "", mins ? approxMin(mins) : "", plural(count, "exercice")].filter(Boolean).join(" · ");
@@ -104,9 +141,9 @@ const PlanSession = memo(function PlanSession({ s, index, act, open, selId, read
     <div class="cb-ses-head">
       <button type="button" class="cb-ses-toggle" aria-expanded=${String(open)} aria-controls=${bodyId}
         onClick=${() => act.toggle(s.id)} data-nav="1">
-        <span class="cb-letter" aria-hidden="true">${letterOf(index)}</span>
+        <span class=${`cb-letter${day ? " is-day" : ""}`} aria-hidden="true">${day ? DAY_SHORT[day - 1] : letterOf(index)}</span>
         <span class="cb-ses-text">
-          <span class="cb-ses-name clamp1">${s.name}</span>
+          <span class="cb-ses-name clamp1">${day ? html`<span class="sr-only">${DAY_LONG[day - 1]} : </span>` : null}${s.name}</span>
           <span class="cb-ses-facts clamp1">${facts}</span>
         </span>
         ${issue && html`<span class="cb-warn" title=${issue}><${Icon} name="triangle-alert" /><span class="sr-only">${issue}</span></span>`}
@@ -157,7 +194,7 @@ function PlanBlock({ b, act, selId, readOnly, issue, mark }) {
         </button>`}
     <div class="cb-items">
       ${b.items.map(it => html`<${PlanItem} key=${it.id} it=${it} act=${act} selected=${selId === it.id} readOnly=${readOnly}
-        issue=${act.issueOf(it.id)} mark=${act.markOf(it.id)} hl=${act.isHl(it.id)} />`)}
+        free=${b.type === "mobilite"} issue=${act.issueOf(it.id)} mark=${act.markOf(it.id)} hl=${act.isHl(it.id)} />`)}
     </div>
     ${!readOnly && html`<button type="button" class="cb-add cb-add-item" onClick=${() => act.addItem(b.id)}>
       <${Icon} name="plus" />Ajouter un exercice</button>`}
@@ -165,16 +202,38 @@ function PlanBlock({ b, act, selId, readOnly, issue, mark }) {
 }
 
 /**
- * @param {{ it: Item, act: Act, selected: boolean, readOnly: boolean, issue: string, mark: string, hl: boolean }} props
+ * Charge d'un exercice aux haltères (ou kettlebells) : « 12 kg par main ». Seule la partie « 12 kg » du résumé change.
+ * @param {string} desc résumé de `describeItem` (« 3 × 10 · 12 kg · repos 1 min 30 ») @param {string|undefined} exerciseId
  */
-function PlanItem({ it, act, selected, readOnly, issue, mark, hl }) {
-  const desc = describeItem(it);
+export const perHandText = (desc, exerciseId) =>
+  exerciseId && isPerHand(exerciseId) ? desc.split(" · ").map(p => (/^\d+(?:[.,]\d+)?\s?kg$/.test(p) ? `${p} par main` : p)).join(" · ") : desc;
+
+/**
+ * Résumé d'un exercice en morceaux insécables (« tempo 3-1-1-0 », « repos 1 min 30 ») : le retour à la ligne se fait
+ * entre deux morceaux, jamais au milieu.
+ * @param {{ desc: string }} props
+ */
+function Chunks({ desc }) {
+  return desc.split(" · ").map((x, k) => html`${k ? " · " : ""}<span class="cb-chunk">${x}</span>`);
+}
+
+/**
+ * `free` : exercice d'un bloc de mobilité (la durée est celle du bloc : rien « à préciser »).
+ * @param {{ it: Item, act: Act, selected: boolean, readOnly: boolean, free?: boolean, issue: string, mark: string, hl: boolean }} props
+ */
+function PlanItem({ it, act, selected, readOnly, free, issue, mark, hl }) {
+  const desc = perHandText(describeItem(it), it.exerciseId);
   const linked = !!(it.exerciseId && getExercise(it.exerciseId));
   const alts = readOnly && Array.isArray(it.alternatives) ? it.alternatives.map(a => getExercise(a)?.name).filter(Boolean) : [];
+  // La note se lit dans le plan : « par jambe », « Minutes impaires », « max », « 2 × 14 kg »… (rien n'est coupé).
+  const note = typeof it.note === "string" ? it.note.trim() : "";
   const body = html`
     <span class="cb-item-main">
-      <span class="cb-item-name clamp1">${it.name}</span>
-      <span class=${`cb-item-desc clamp1${desc ? "" : " muted"}`}>${desc || (readOnly ? "Libre" : "À préciser")}</span>
+      <span class="cb-item-name">${it.name}</span>
+      ${desc
+        ? html`<span class="cb-item-desc"><${Chunks} desc=${desc} /></span>`
+        : !free && html`<span class="cb-item-desc muted">${readOnly ? "Libre" : "À préciser"}</span>`}
+      ${note && html`<span class="cb-item-note">${note}</span>`}
       ${alts.length > 0 && html`<span class="cb-item-alts xs muted clamp1">ou : ${alts.join(", ")}</span>`}
     </span>
     ${mark && html`<span class="cb-mark">${mark}</span>`}
@@ -182,7 +241,7 @@ function PlanItem({ it, act, selected, readOnly, issue, mark, hl }) {
     ${issue && html`<span class="cb-warn" title=${issue}><${Icon} name="triangle-alert" /><span class="sr-only">${issue}</span></span>`}`;
   if (readOnly) return html`<div class="cb-item is-ro" data-node=${it.id}>${body}</div>`;
   return html`<button type="button" class=${`cb-item${hl ? " is-hl" : ""}`} aria-current=${selected ? "true" : undefined} data-node=${it.id} data-nav="1"
-    onClick=${() => act.select("item", it.id)} aria-label=${`${it.name}${desc ? ` : ${desc}` : ""}`}>
+    onClick=${() => act.select("item", it.id)} aria-label=${`${it.name}${desc ? ` : ${desc}` : ""}${note ? `. ${note}` : ""}`}>
     ${body}
     <${Icon} name="chevron-right" class="chev" />
   </button>`;

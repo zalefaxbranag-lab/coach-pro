@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   BLOCK_TYPES, newProgram, newSession, newBlock, newItem, repairProgram, validateProgram, cloneForClient, diffPrograms,
-  describeItem, describeBlock, sessionMinutes, estimateMinutes, programSummary, itemsOf, findItem, fmtSec,
+  describeItem, describeBlock, blockLabel, sessionMinutes, estimateMinutes, programSummary, itemsOf, findItem, fmtSec,
 } from "../../src/domain/program.js";
 import { TEMPLATES, getTemplate } from "../../src/domain/templates.js";
 import { rng } from "../../src/lib/rng.js";
@@ -213,6 +213,26 @@ test("describeBlock", () => {
   assert.equal(describeBlock({ id: "b", type: "mobilite", minutes: 5, items: [] }), "Mobilité · 5 min");
   assert.equal(describeBlock({ id: "b", type: "texte", text: "…", items: [] }), "Consigne");
   assert.equal(describeBlock(undefined), "");
+});
+
+test("blockLabel : EMOM et AMRAP en mots pour un élève, en sigles en Expert (et pour le coach)", () => {
+  assert.equal(blockLabel("emom", "complet", 10), "Chaque minute · 10 min");
+  assert.equal(blockLabel("amrap", "essentiel", 12), "Max de tours · 12 min");
+  assert.equal(blockLabel("emom", "essentiel"), "Chaque minute");
+  assert.equal(blockLabel("amrap", undefined), "Max de tours", "niveau inconnu : en mots");
+  assert.equal(blockLabel("emom", "expert", 10), "EMOM 10 min");
+  assert.equal(blockLabel("amrap", "expert", 12), "AMRAP 12 min");
+  assert.equal(blockLabel("amrap", "expert"), "AMRAP");
+  assert.equal(blockLabel("mobilite", "complet", 8), "Mobilité · 8 min");
+  assert.equal(blockLabel("circuit", "complet"), "Circuit");
+  assert.equal(blockLabel("texte", "complet"), "Consigne");
+  assert.equal(blockLabel("inconnu", "complet"), "Bloc");
+  assert.equal(blockLabel("emom", "complet", 0), "Chaque minute", "durée nulle : sans durée");
+  // describeBlock : sigles par défaut (écrans du coach), mots pour un élève hors Expert.
+  assert.equal(describeBlock({ id: "b", type: "emom", minutes: 12, items: [] }, "complet"), "Chaque minute · 12 min");
+  assert.equal(describeBlock({ id: "b", type: "amrap", minutes: 10, items: [] }, "essentiel"), "Max de tours · 10 min");
+  assert.equal(describeBlock({ id: "b", type: "amrap", minutes: 10, items: [] }, "expert"), "AMRAP 10 min");
+  for (const lvl of ["essentiel", "complet"]) for (const t of BLOCK_TYPES) assert.doesNotMatch(blockLabel(t.type, lvl, 10), /EMOM|AMRAP/, `${lvl} ${t.type}`);
 });
 
 test("programSummary", () => {

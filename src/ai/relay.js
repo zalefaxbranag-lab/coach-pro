@@ -172,7 +172,7 @@ function checkResult(fn, r) {
  * Ordre : fonction connue → signal grave (local, sans réseau) → IA activée → en ligne → tailles → relais.
  * @param {AIFn|string} fn
  * @param {unknown} input
- * @param {AIOptions} [opts]  signal : annulation (résultat `aborted:true`) ; timeoutMs : délai (120 s import, 30 s sinon)
+ * @param {AIOptions} [opts]  signal : annulation (résultat `aborted:true`) ; timeoutMs : délai (AI_TIMEOUTS : 150 s pour un import, 30 s sinon)
  * @returns {Promise<AIResult>}
  */
 export async function callAI(fn, input, opts = {}) {

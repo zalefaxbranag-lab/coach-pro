@@ -1,6 +1,8 @@
 // @ts-check
 /* Rédaction d'une réponse du coach : modèle prérempli (« modèle »), réécriture par ton copilote (« Brouillon IA »,
-   annulable, repli local), ou note vocale. Partagé par la file, la fiche élève et le parcours des bilans. */
+   annulable, repli local), ou note vocale. Partagé par la file, la fiche élève et le parcours des bilans.
+   Bilans (`auto`) : le copilote écrit tout seul dès l'ouverture, sans écraser ce que le coach a tapé ; hors IA, le
+   modèle du moteur. Un seul bouton « Réécrire ». */
 import { html, useState, useEffect, useMemo, useRef } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
@@ -12,8 +14,8 @@ import { Sheet } from "../../ui/sheet.js";
 import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
 import { VoiceRecorder, VoicePlayer, canRecord } from "./client-voice.js";
-import { useCopilot, brouillonCtx, dangerIn, templateOr, COACH_DANGER_NOTE } from "./queue-ai.js";
-import { actionToast, intentOf } from "./queue-logic.js";
+import { useCopilot, brouillonCtx, dangerIn, templateOr, copilotOn, readyCopilot, COACH_DANGER_NOTE } from "./queue-ai.js";
+import { actionToast, intentOf, deNom } from "./queue-logic.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Card} Card */
@@ -25,34 +27,74 @@ import { actionToast, intentOf } from "./queue-logic.js";
  * @param {{ w: World, clientId: string, now: number, intent: 'repondre'|'relancer'|'feliciter'|'bilan', draft: string,
  *   card?: Card|null, aiAllowed?: boolean, sendLabel?: string, onSend: (p: ReplyPayload) => boolean,
  *   extraFacts?: string[], placeholder?: string, rows?: number, voice?: boolean, label?: string, submit?: () => void,
- *   hideDangerNote?: boolean, templateFacts?: string[], variant?: number }} o
+ *   hideDangerNote?: boolean, templateFacts?: string[], variant?: number, auto?: boolean, ctxKey?: string }} o
  * `submit` remplace l'envoi du raccourci ⌘/Ctrl+Entrée (bilans : « Valider et suivant »). `hideDangerNote` : l'écran
  * affiche déjà l'avertissement de signal grave plus haut (pas de doublon). `templateFacts` et `variant` : faits et
- * tournure du modèle local quand le copilote ne répond pas (bilans : point fort, point à surveiller).
+ * tournure du modèle local quand le copilote ne répond pas. `auto` : le copilote part seul (bilans), repli sur `draft`
+ * (modèle du moteur). `ctxKey` : ce qui change le contexte en cours de route (décisions validées d'un bilan) ; tant
+ * que le coach n'a rien tapé, le brouillon se réécrit avec.
  */
 export function useReply(o) {
-  const ctx = useMemo(() => brouillonCtx(o.w, o.clientId, o.now, o.card || null, o.extraFacts), [o.clientId, o.card && o.card.id]);
+  const ctx = useMemo(() => brouillonCtx(o.w, o.clientId, o.now, o.card || null, o.extraFacts), [o.clientId, o.card && o.card.id, o.ctxKey || ""]);
   const alarm = useMemo(() => !!dangerIn("brouillon", { intent: o.intent, ctx }), [ctx]);
-  const [text, setText] = useState(alarm ? "" : o.draft || "");
-  const [origin, setOrigin] = useState(/** @type {'modele'|'ia'|'libre'} */ (alarm || !o.draft ? "libre" : "modele"));
-  const [aiText, setAiText] = useState("");
-  const [recording, setRecording] = useState(false);
-  const cop = useCopilot();
   const aiOn = FLAGS.ai && o.aiAllowed !== false && !alarm;
+  const auto = !!o.auto && aiOn;
+  const input = { intent: o.intent, ctx };
+  // Brouillon déjà prêt (préparé en avance) : affiché tout de suite, sans attente ; sinon champ vide le temps que
+  // le copilote écrive ; hors IA, le modèle.
+  const init = useMemo(() => {
+    const ready = auto ? readyCopilot("brouillon", input) : "";
+    const waits = auto && !ready && copilotOn();
+    if (alarm) return { text: "", origin: /** @type {'modele'|'ia'|'libre'} */ ("libre"), ai: "" };
+    if (ready) return { text: ready, origin: /** @type {'modele'|'ia'|'libre'} */ ("ia"), ai: ready };
+    if (waits || !o.draft) return { text: "", origin: /** @type {'modele'|'ia'|'libre'} */ ("libre"), ai: "" };
+    return { text: o.draft, origin: /** @type {'modele'|'ia'|'libre'} */ ("modele"), ai: "" };
+  }, []);
+  const [text, setText] = useState(init.text);
+  const [origin, setOrigin] = useState(init.origin);
+  const [aiText, setAiText] = useState(init.ai);
+  const [recording, setRecording] = useState(false);
+  const touched = useRef(false);
+  const asked = useRef(/** @type {'auto'|'user'|null} */ (null));
+  const cop = useCopilot();
+
+  // Passage automatique : à l'ouverture, puis quand le contexte change (décision validée), tant que rien n'est tapé.
+  // Hors IA, le modèle du moteur suit les mêmes changements.
+  useEffect(() => {
+    if (!o.auto || alarm || touched.current) return;
+    const ready = auto ? readyCopilot("brouillon", input) : "";
+    if (ready) { cop.cancel(); setText(ready); setOrigin("ia"); setAiText(ready); return; }
+    if (!auto || !copilotOn()) { setText(o.draft || ""); setOrigin(o.draft ? "modele" : "libre"); return; }
+    asked.current = "auto";
+    cop.run("brouillon", input, () => o.draft || "", { shared: true });
+  }, [ctx, o.draft]);
 
   useEffect(() => {
-    if (cop.st.status === "done") { setText(cop.st.text); setOrigin("ia"); setAiText(cop.st.text); haptic("success"); }
-    else if (cop.st.status === "fallback" && cop.st.text) { setText(cop.st.text); setOrigin("modele"); }
-    else if (cop.st.status === "danger") { setText(""); setOrigin("libre"); }
+    const st = cop.st;
+    if (st.status === "done") {
+      if (asked.current === "auto" && touched.current) return;
+      setText(st.text); setOrigin("ia"); setAiText(st.text);
+      if (asked.current === "user") haptic("success");
+    } else if (st.status === "fallback") {
+      if (asked.current === "auto" && touched.current) return;
+      if (st.text) { setText(st.text); setOrigin("modele"); }
+    } else if (st.status === "danger") { setText(""); setOrigin("libre"); }
   }, [cop.st]);
 
   const rewrite = () => {
     haptic("tap");
+    touched.current = false;
+    asked.current = "user";
     const intent = o.intent;
     const local = o.templateFacts && o.templateFacts.length ? { ...ctx, facts: o.templateFacts } : ctx;
-    cop.run("brouillon", { intent, ctx }, F => templateOr(F, intent, local, o.draft || "", o.variant ?? 1));
+    cop.run("brouillon", input, F => (o.auto ? o.draft || "" : templateOr(F, intent, local, o.draft || "", o.variant ?? 1)));
   };
-  const backToModel = () => { cop.cancel(); setText(o.draft || ""); setOrigin(o.draft ? "modele" : "libre"); setAiText(""); };
+  const backToModel = () => { cop.cancel(); touched.current = true; setText(o.draft || ""); setOrigin(o.draft ? "modele" : "libre"); setAiText(""); };
+  /** Annuler l'écriture en cours : le modèle prend la place d'un champ resté vide. */
+  const stop = () => {
+    cop.cancel();
+    if (!text.trim()) { setText(o.draft || ""); setOrigin(o.draft ? "modele" : "libre"); }
+  };
 
   /** @param {ReplyPayload} p */
   const deliver = p => {
@@ -69,6 +111,7 @@ export function useReply(o) {
   const loading = cop.st.status === "loading";
   const showDanger = alarm || cop.st.status === "danger";
   const badge = origin === "ia" ? html`<${AiBadge} label="Brouillon IA" />` : origin === "modele" ? html`<${Badge} icon="file-text">modèle<//>` : null;
+  const waiting = loading && !text.trim();
 
   const body = recording
     ? html`<${VoiceRecorder} onCancel=${() => setRecording(false)} onDone=${(/** @type {{blobId: string, sec: number}} */ r) => deliver({ blobId: r.blobId, sec: r.sec })}
@@ -76,15 +119,16 @@ export function useReply(o) {
     : html`<div class="ca-reply stack" style="--gap:8px">
       ${showDanger && !o.hideDangerNote && html`<${Notice} tone="danger" icon="shield-alert">${COACH_DANGER_NOTE}<//>`}
       ${(badge || aiOn) && html`<div class="ca-reply-tools">
-        <span class="hstack" style="--gap:6px">${badge}${origin === "ia" && html`<button type="button" class="ca-link" onClick=${backToModel}>Revenir au modèle</button>`}</span>
+        <span class="hstack" style="--gap:6px">${!loading && badge}${!loading && origin === "ia" && o.draft && html`<button type="button" class="ca-link" onClick=${backToModel}>Revenir au modèle</button>`}</span>
         ${aiOn && (loading
           ? html`<span class="hstack ca-ai-wait" role="status"><${Icon} name="loader-circle" class="spin" /><span class="small">Ton copilote écrit…</span>
-              <button type="button" class="btn ghost ca-tap" onClick=${cop.cancel}>Annuler</button></span>`
-          : html`<button type="button" class="btn soft ca-tap ca-ai-btn" onClick=${rewrite}><${Icon} name="sparkles" />${text.trim() ? "Réécrire avec le copilote" : "Écrire avec le copilote"}</button>`)}
+              <button type="button" class="btn ghost ca-tap" onClick=${stop}>Annuler</button></span>`
+          : html`<button type="button" class="btn soft ca-tap ca-ai-btn" aria-label=${text.trim() ? "Réécrire avec ton copilote" : "Écrire avec ton copilote"} onClick=${rewrite}><${Icon} name="sparkles" />${text.trim() ? "Réécrire" : "Écrire avec ton copilote"}</button>`)}
       </div>`}
-      <${TextArea} value=${text} rows=${o.rows || 5} label=${o.label || "Ton message"} placeholder=${o.placeholder || "Écris ta réponse…"}
-        onInput=${(/** @type {string} */ v) => { setText(v); if (origin !== "libre") setOrigin("libre"); }} onSubmit=${o.submit || sendText} />
-      ${cop.st.status === "fallback" && html`<p class="xs muted ca-note" role="status">${cop.st.note} ${cop.st.text ? "Modèle proposé à la place." : ""}</p>`}
+      <${TextArea} value=${text} rows=${o.rows || 5} label=${o.label || "Ton message"}
+        placeholder=${waiting ? "Ton copilote prépare ta réponse…" : o.placeholder || "Écris ta réponse…"}
+        onInput=${(/** @type {string} */ v) => { touched.current = true; if (loading && asked.current === "auto") cop.cancel(); setText(v); if (origin !== "libre") setOrigin("libre"); }} onSubmit=${o.submit || sendText} />
+      ${cop.st.status === "fallback" && asked.current !== "auto" && html`<p class="xs muted ca-note" role="status">${cop.st.note} ${cop.st.text ? "Modèle proposé à la place." : ""}</p>`}
     </div>`;
 
   const startVoice = () => { cop.cancel(); haptic("tap"); setRecording(true); };
@@ -105,7 +149,7 @@ const sheetTitle = (actionId, first) => (actionId === "relancer" ? `Relancer ${f
  */
 export function sendForCard(card, actionId, p, first) {
   const now = Date.now();
-  const label = actionId === "relancer" ? `Relance de ${first}` : actionId === "feliciter" ? `Bravo à ${first}` : `Réponse à ${first}`;
+  const label = actionId === "relancer" ? `Relance ${deNom(first)}` : actionId === "feliciter" ? `Bravo à ${first}` : `Réponse à ${first}`;
   return store.update(label, w => {
     const n = resolveCard(w, card.id, actionId, now, p);
     if (n !== w) return n;
@@ -141,7 +185,8 @@ export function ReplySheet({ w, card, actionId, now, draft, onClose, onDone }) {
   const c = clientOf(w, card.clientId);
   const first = (c && c.firstName) || "ton élève";
   const toast = useToast();
-  const aiAllowed = card.type !== "activite" && !(card.ref && card.ref.kind === "sante");
+  // Jamais de brouillon IA pour un paiement ou une alerte de sécurité : le modèle du moteur, ou les mots du coach.
+  const aiAllowed = card.type !== "activite" && card.type !== "securite";
   const r = useReply({
     w, clientId: card.clientId, now, intent: intentOf(actionId), draft, card, aiAllowed,
     sendLabel: "Envoyer", label: `Message à ${first}`,

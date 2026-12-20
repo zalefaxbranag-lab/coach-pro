@@ -19,7 +19,7 @@ else { toast(r.error.message); useFallback(); }      // message français, à af
 
 - `callAI(fn, input, opts?) → Promise<AIResult>` ; ne rejette jamais.
   `fn` : `'import' | 'dictee' | 'question' | 'brouillon' | 'resume_bilan'` ; `opts` : `{ signal?: AbortSignal, timeoutMs?: number }`.
-  Délai par défaut : **120 s pour `import`, 30 s pour les autres**.
+  Délai par défaut : **150 s pour `import`, 30 s pour les autres** (le relais abandonne avant : 140 s et 27 s).
 - `AIResult` = `{ ok:true, result }` | `{ ok:false, error:{ code, message, aborted?:true } }` (typé `{ ok:boolean, result?, error? }`
   pour rester lisible sans narrowing strict). Les tailles sont contrôlées avant l'envoi (mêmes limites et messages que
   le relais) ; le résultat est vérifié selon `fn` (forme inattendue → `upstream`).
@@ -44,7 +44,7 @@ else { toast(r.error.message); useFallback(); }      // message français, à af
 
 | code | message par défaut | conduite |
 |---|---|---|
-| `offline` | Pas de connexion. L'IA reviendra quand tu seras en ligne. | repli local |
+| `offline` | Pas de connexion. L'IA reviendra quand tu seras en ligne. (Réseau présent mais relais injoignable : « L'assistant n'est pas joignable pour l'instant. », `UNREACHABLE_MESSAGE`.) | repli local |
 | `not_configured` | L'assistant IA n'est pas disponible pour le moment. | repli local ; `aiAvailable()` reste faux 10 min |
 | `rate_limited` | Beaucoup de demandes d'un coup. Réessaie dans quelques minutes. | repli local |
 | `too_large` | C'est trop long pour l'IA. Raccourcis le texte ou choisis un fichier plus léger. | laisser corriger |
@@ -94,7 +94,7 @@ Le relais ne stocke ni ne journalise aucun contenu ; le traitement par le modèl
   30 actions au plus (`ACTION_BOUNDS`, `MAX_ACTIONS`). Niveau `essentiel` : kcal, protéines et RIR retirés.
 - `Action` validée :
   `{type:'serie', itemId?, exerciseId?, exercise, sets?, reps?, kg?, sec?, m?, feel?:'facile'|'correct'|'dur', rir?}` ·
-  `{type:'seance_faite', rpe?, note?}` · `{type:'forme', sleep?:1|2|3, energy?:1|2|3, sleepH?, pain?:{zone, score}}` ·
+  `{type:'seance_faite', rpe?, note?}` · `{type:'forme', sleep?:1|2|3, energy?:1|2|3, sleepH?, pain?:{zone, score, note?}}` ·
   `{type:'repas', label, kcal?, protein?}` · `{type:'poids', kg}` · `{type:'habitude', id, done}` · `{type:'note_coach', text}`.
 - `describeAction(action, ctx?) → string` : reçu (« Squat : 4 × 8 à 60 kg », « Forme : bien dormi, énergie moyenne »,
   « Repas : bol de riz poulet · 650 kcal », « Poids : 72,5 kg »).
@@ -112,17 +112,19 @@ Le relais ne stocke ni ne journalise aucun contenu ; le traitement par le modèl
 
 | fonction | retour | libellé |
 |---|---|---|
-| `localDictee(text, ctx: DicteeCtx)` | `{ actions (déjà validées), reply, label, danger?:true, kind? }` | « analyse locale » |
+| `localDictee(text, ctx: DicteeCtx)` | `{ actions (déjà validées), rejected?: { raw, why }[], reply, label, danger?:true, kind? }` (`rejected` : refusées par `validateActions`, « Squat barre : aucune répétition, durée ou distance », puis chaque morceau resté sans place, tel que dit, `{ raw: { text }, why: "texte non reconnu" }` ; tout est à montrer comme « pas compris », et une réponse « une partie n'a pas été comprise » a toujours de quoi le montrer ; `pain.note` : les mots de l'élève sur la douleur, côté et circonstances compris) | « analyse locale » |
 | `autoSummary(metrics, answers, firstName)` | `{ text, label }` (3 phrases déterministes) | « résumé automatique » |
 | `templateDraft(intent, ctx: BrouillonCtx, variant?)` | `{ text, label }` | « modèle » |
 | `sampleImport(now?)` | `{ program, lines, unmapped, label }` (programme d'exemple réaliste) | « exemple » |
-| `localAnswer(text, ctx: QuestionCtx)` | `{ reply, toCoach, label, danger?:true, kind? }` (« Transmets ta question à {coach} » : `toCoach:true` veut dire « proposer de transmettre », l'élève transmet d'un geste, jamais automatiquement ; sans prénom de coach, mode solo : `toCoach:false`, rien n'est proposé) | « réponse automatique » |
+| `localAnswer(text, ctx: AnswerCtx)` | `{ reply, toCoach, label, known?:true, generic?:true, pain?:{ zone:string\|null }, alert?:'malaise', danger?:true, kind? }` (`known` : vraie réponse, calculée sur le téléphone ; `generic` : excuse, la question n'est pas comprise ; `pain` : proposer de noter la gêne (forme du jour, « J'ai mal »), zone si elle est dite ; `alert:'malaise'` : symptômes de malaise à l'effort (tête qui tourne, nausée, vision trouble…), consigne fixe d'arrêt, proposer de prévenir le coach, jamais automatiquement ; `danger` : écran d'arrêt, avant tout le reste. `toCoach:true` veut dire « proposer de transmettre » : l'élève transmet d'un geste, jamais automatiquement ; sans prénom de coach, mode solo : `toCoach:false`, rien n'est proposé) | « réponse automatique » |
+
+`AnswerCtx` = `QuestionCtx` + champs lus sur le téléphone seulement (jamais envoyés à l'IA), tous facultatifs : `plan: { kind, name, items: [{ name, exerciseId, restSec, alternatives /* ids prévus par le coach */ }] }` (séance du jour, ex. `E.todayFor`), `missed: 'decaler'|'sauter'|'rattraper_weekend'` (règle de séance ratée), `schedule: 'fixe'|'souple'` (rythme du programme), `equipment: string[]` (matériel de l'élève). Sans eux, les réponses restent justes mais générales. Questions reconnues : remplacer ou retirer un exercice, repos entre les séries, séance ratée, gêne ou douleur, malaise à l'effort.
 
 Étiquettes IA à l'écran : « Rédigé par l'IA » / « Brouillon IA » ; côté élève « l'assistant de {prénom du coach} »,
 côté coach « ton copilote » ; jamais « coach ».
 
 `localDictee` reconnaît, sans réseau : séries (« squat 4x8 à 60 », « 3 séries de 12 pompes », « gainage 3 fois 45
-secondes », « 20 minutes de vélo », « course 5 km », ressenti « facile » et RIR), séance terminée (« séance finie, effort
+secondes », « 20 minutes de vélo », « course 5 km », « j'ai couru 5 km en 30 minutes », « footing de 40 min », « 8 km en courant », ressenti « facile », RIR et « RPE 8 » lu comme 2 répétitions en réserve ; la dictée coupée par le téléphone, « Squat, 80 kilos. 3 séries de 8. », est recollée), séance terminée (« séance finie, effort
 7 »), pesée (« pesée 72,5 »), sommeil et énergie (« mal dormi, crevé », « dormi 7h30 »), douleur notée sur 10 avec une
 zone connue (« mal au genou 6/10 » ; sans note : message au coach), repas (`parseMeal`, seulement s'il est sûr),
 habitudes du contexte (« 9000 pas », « oublié les étirements »), message au coach (« dis à mon coach que… »). Prudence :

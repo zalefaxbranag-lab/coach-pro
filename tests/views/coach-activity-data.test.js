@@ -6,7 +6,7 @@ import { tsAt } from "../../src/lib/dates.js";
 import { toCSV } from "../../src/lib/csv.js";
 import {
   addMonths, monthEnd, monthLabel, monthShort, frDate, isLate, statusOf, daysLate, forfaitOf, activityOf, paymentRows, slug, cents,
-  THRESHOLDS,
+  THRESHOLDS, projectionOf, aroundText, revenueBefore,
 } from "../../src/views/coach/activity-data.js";
 
 const TZ = "Europe/Paris";
@@ -171,4 +171,81 @@ test("monde vide ou abîmé : aucun plantage, aucun NaN", () => {
   const empty = activityOf(/** @type {any} */ ({ ...world(), clients: [] }), NOW);
   assert.equal(empty.active, 0);
   assert.ok(Number.isFinite(empty.thresholds[1].ratio));
+});
+
+test("relance hors de l'app (WhatsApp, SMS) : notée comme une relance, liens avec le message", async () => {
+  const { markRemindedOutside, remindersSent, outsideLinks, draftOf } = await import("../../src/views/coach/activity-remind.js");
+  const w = /** @type {any} */ (world());
+  const bruno = w.clients.find((/** @type {any} */ c) => c.id === "b");
+  const payment = bruno.billing.payments.find((/** @type {any} */ p) => p.id === "b12");
+  const t = /** @type {any} */ ({ kind: "paiement", client: bruno, payment, daysLate: 15 });
+  assert.deepEqual(remindersSent(w, NOW), {});
+  const n = markRemindedOutside(w, t, NOW);
+  assert.notEqual(n, w);
+  assert.deepEqual(remindersSent(n, NOW), { b12: NOW }, "« Relancé le … » comme une relance dans l'app");
+  assert.equal(E.queue(n, NOW).some(c => c.type === "activite" && c.ref && c.ref.paymentId === "b12"), false, "la carte quitte la file");
+  assert.equal(n.messages.length, w.messages.length, "rien d'envoyé dans le fil");
+  const alice = w.clients.find((/** @type {any} */ c) => c.id === "a");
+  assert.equal(markRemindedOutside(w, /** @type {any} */ ({ kind: "paiement", client: alice, payment: alice.billing.payments[0], daysLate: 0 }), NOW), w, "sans carte : même monde");
+  const text = draftOf(w, t, NOW);
+  const l = outsideLinks(text);
+  assert.ok(l.whatsapp.startsWith("https://wa.me/?text="));
+  assert.equal(decodeURIComponent(l.whatsapp.slice("https://wa.me/?text=".length)), text);
+  assert.equal(decodeURIComponent(l.sms.slice("sms:?&body=".length)), text);
+});
+
+test("seuils : déjà encaissé avant l'app compté dans la jauge, alerte à 80 %", () => {
+  const w = /** @type {any} */ (world());
+  assert.equal(revenueBefore(w, "2026"), 0);
+  const base = activityOf(w, NOW);
+  assert.equal(base.before, 0);
+  assert.equal(base.total, base.ytd);
+  w.coach.revenueBefore = { "2026": 21000, "2025": 30000 };
+  const a = activityOf(w, NOW);
+  assert.equal(a.before, 2100000, "21 000 € déclarés pour 2026 (l'année 2025 ne compte pas)");
+  assert.equal(a.ytd, 95000, "noté dans l'app : inchangé");
+  assert.equal(a.total, 2195000);
+  assert.ok(Math.abs(a.thresholds[0].ratio - 21950 / 37500) < 1e-9, "jauge = avant + dans l'app");
+  assert.equal(a.thresholds[0].near, false);
+  w.coach.revenueBefore = { "2026": 29000 };
+  assert.equal(activityOf(w, NOW).thresholds[0].near, false, "29 950 € sur 37 500 € : 79,9 %");
+  w.coach.revenueBefore = { "2026": 29100 };
+  const b = activityOf(w, NOW);
+  assert.equal(b.thresholds[0].near, true, "30 050 € sur 37 500 € : 80 %, alerte");
+  w.coach.revenueBefore = { "2026": "beaucoup" };
+  assert.equal(activityOf(w, NOW).before, 0, "valeur abîmée : ignorée");
+  // Écrit comme la feuille « Déjà encaissé en 2026 avant Élan » l'écrit (contrat K5), puis effacé.
+  const set = E.setCoach(world(), { revenueBefore: { "2026": 1234.5 } }, NOW);
+  assert.equal(activityOf(set, NOW).before, 123450);
+  const erased = E.setCoach(set, { revenueBefore: { "2026": null } }, NOW);
+  assert.equal(activityOf(erased, NOW).before, 0, "effacé");
+});
+
+test("projection : rythme des mois pleins, fin d'année, seuil atteint ou non", () => {
+  const ths = (/** @type {number} */ total) => THRESHOLDS.map(t => { const ratio = total / (t.amount * 100); return { ...t, ratio, near: ratio >= 0.8 && ratio < 1, passed: ratio >= 1 }; });
+  // Démo : 21 000 € avant l'app, 9 390 € notés depuis fin septembre ; octobre et novembre sont les mois pleins.
+  const months = new Map([["2026-09", 187500], ["2026-10", 269500], ["2026-11", 351000], ["2026-12", 131000]]);
+  const total = 2100000 + 939000;
+  const p = projectionOf(months, "2026-09", "2026-12", "2026-12-20", total, ths(total));
+  assert.ok(p);
+  assert.equal(p.perMonth, 310250, "≈ 3 100 €/mois (octobre, novembre ; septembre commencé en cours de mois)");
+  assert.equal(p.months, 2);
+  assert.equal(p.target?.id, "tva");
+  assert.equal(p.reachOn, null, "pas atteint d'ici le 31 décembre");
+  assert.equal(Math.round(p.endOfYear / 10000) * 100, 31500, "environ 31 500 € fin 2026");
+  assert.equal(p.nextYear, 3723000, "environ 37 200 € sur 2027");
+  assert.equal(p.reachNextOn, null, "sous la franchise en 2027");
+  // Rythme plus soutenu en septembre : seuil atteint dans l'année.
+  const q = projectionOf(new Map([["2026-06", 400000], ["2026-07", 400000], ["2026-08", 400000]]), "2026-01", "2026-09", "2026-09-15", 3000000, ths(3000000));
+  assert.ok(q);
+  assert.equal(q.reachOn, "2026-11-12", "750 € de plus par jour : 58 jours après le 15 septembre");
+  assert.equal(aroundText(/** @type {string} */ (q.reachOn), "2026"), "mi-novembre");
+  // Pas un mois plein de recul : pas de projection (rien d'inventé).
+  assert.equal(projectionOf(new Map([["2026-12", 50000]]), "2026-12", "2026-12", "2026-12-20", 50000, ths(50000)), null);
+  assert.equal(projectionOf(new Map(), "", "2026-12", "2026-12-20", 0, ths(0)), null);
+  assert.equal(aroundText("2027-03-02", "2026"), "début mars 2027");
+  assert.equal(aroundText("2026-08-25", "2026"), "fin août");
+  // Les deux seuils dépassés : plus de cible.
+  const r = projectionOf(months, "2026-09", "2026-12", "2026-12-20", 9000000, ths(9000000));
+  assert.equal(r?.target, null);
 });

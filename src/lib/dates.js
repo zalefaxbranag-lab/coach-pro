@@ -128,19 +128,31 @@ export function fmtTime(ts, tz) {
   const p = partsIn(ts, tz);
   return `${p.h} h ${pad(p.mi)}`;
 }
-/** Ancienneté : « à l'instant », « il y a 12 min », « il y a 3 h », « hier », « il y a 4 j ». @param {number} ts @param {number} now */
-export function fmtAgo(ts, now) {
+/** @type {string|undefined} */
+let devTz;
+/** Fuseau de l'appareil (repli : Paris). */
+function deviceTz() {
+  if (!devTz) try { devTz = Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Paris"; } catch { devTz = "Europe/Paris"; }
+  return devTz;
+}
+/**
+ * Ancienneté : « à l'instant », « il y a 12 min », « il y a 3 h », « hier », « il y a 4 j ». Les jours se comptent au
+ * calendrier (fuseau `tz`, celui de l'appareil par défaut) : lundi 20 h vu mercredi 8 h, c'est « il y a 2 j », pas
+ * « hier ». La veille reste en heures tant qu'il y a moins de 12 h (« il y a 3 h » à 1 h du matin).
+ * @param {number} ts @param {number} now @param {string} [tz]
+ */
+export function fmtAgo(ts, now, tz) {
   const s = Math.max(0, Math.round((now - ts) / 1000));
   if (s < 45) return "à l'instant";
   const mi = Math.round(s / 60);
   if (mi < 60) return `il y a ${mi} min`;
-  const h = Math.round(mi / 60);
-  if (h < 24) return `il y a ${h} h`;
-  const d = Math.round(h / 24);
+  const h = Math.min(23, Math.round(mi / 60));
+  const zone = tz || deviceTz();
+  const d = diffDays(calendarKey(ts, zone), calendarKey(now, zone));
+  if (d <= 0 || (d === 1 && mi < 12 * 60)) return `il y a ${h} h`;
   if (d === 1) return "hier";
   if (d < 30) return `il y a ${d} j`;
-  const mo = Math.round(d / 30);
-  return `il y a ${mo} mois`;
+  return `il y a ${Math.round(d / 30)} mois`;
 }
 /** Durée « 45 min », « 1 h 10 ». @param {number} min */
 export function fmtDuration(min) {

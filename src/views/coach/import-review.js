@@ -5,7 +5,7 @@
  * toucher une ligne montre ce qu'elle est devenue. Les lignes non comprises restent en texte, à leur place.
  * Téléphone : onglets « Structuré » / « Original ».
  */
-import { html, useMemo, useRef, useState, useEffect } from "../../lib/html.js";
+import { html, useMemo, useRef, useState, useEffect, useSeeded } from "../../lib/html.js";
 import { Button, IconButton, AiBadge, Badge, Notice, TopBar, Field, Select, Segmented, Tabs } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { Sheet } from "../../ui/sheet.js";
@@ -37,9 +37,12 @@ function lineLabel(at) {
 }
 
 /**
- * @param {{ review: Review, onChange: (draft: Program) => void, onSave: (program: Program) => void, onRestart: () => void, back: () => void }} props
+ * `banner` : bandeau de la lecture qui continue pendant que le coach regarde l'exemple ; `sent` : où en est l'envoi du
+ * vrai document (« reading » en cours, « done » lu ou interrompu, absent : rien n'est parti).
+ * @param {{ review: Review, onChange: (draft: Program) => void, onSave: (program: Program) => void, onRestart: () => void, back: () => void,
+ *   banner?: any, sent?: 'reading'|'done'|null }} props
  */
-export function ReviewStep({ review, onChange, onSave, onRestart, back }) {
+export function ReviewStep({ review, onChange, onSave, onRestart, back, banner, sent }) {
   const confirm = useConfirm();
   const rootRef = useRef(/** @type {HTMLElement|null} */ (null));
   const width = useWidth(rootRef);
@@ -111,19 +114,20 @@ export function ReviewStep({ review, onChange, onSave, onRestart, back }) {
   };
 
   const head = html`<div class="cb-rv-head">
+    ${banner || null}
     <div class="hstack wrap" style="--gap:8px">
       ${review.label === "exemple" ? html`<${Badge} tone="info" icon="sparkles">Exemple<//>` : html`<${AiBadge} label="Rédigé par l'IA, à relire" />`}
       <span class="small sub">${stats}</span>
     </div>
     ${review.label === "exemple"
-      ? html`<${Notice} tone="info" icon="info">Programme d'exemple : il montre ce que ton copilote fait d'un document. Rien n'a été envoyé.<//>`
+      ? html`<${Notice} tone="info" icon="info">Programme d'exemple : il montre ce que ton copilote fait d'un document.${sent === "reading" ? " Ton document est lu pendant ce temps." : sent ? "" : " Rien n'a été envoyé."}<//>`
       : nKept > 0 && html`<${Notice} tone="ai" icon="sparkles">${nKept > 1 ? `${nKept} lignes n'ont pas été comprises : elles restent en texte, à leur place.` : "1 ligne n'a pas été comprise : elle reste en texte, à sa place."} Rien n'est inventé.<//>`}
   </div>`;
 
   const original = html`<${OriginalPane} lines=${lines} focusLines=${focus ? focus.lines : NO_LINES} keptAt=${keptAt}
     linked=${idx.byLine} onLine=${onLine} visible=${wide || tab === "original"} title=${review.fileName} />`;
   const structure = html`<div class="cb-rv-struct" onKeyDown=${ws.onPlanKey}>
-    <${ProgramHead} p=${draft} act=${ws.act} selected=${false} />
+    <${ProgramHead} p=${draft} act=${ws.act} selected=${false} fullNotes=${true} />
     <${IssuesBox} issues=${ws.issues} act=${ws.act} />
     <${Plan} ...${ws.planProps} />
   </div>`;
@@ -205,10 +209,9 @@ function OriginalPane({ lines, focusLines, keptAt, linked, onLine, visible, titl
  */
 function SaveSheet({ open, onClose, draft, onSave }) {
   const { words } = useWord();
-  const [name, setName] = useState(draft.name);
-  const [goal, setGoal] = useState(draft.goal);
-  const [level, setLevel] = useState(draft.level);
-  useEffect(() => { if (open) { setName(draft.name); setGoal(draft.goal); setLevel(draft.level); } }, [open]);
+  const [name, setName] = useSeeded(open, () => draft.name);
+  const [goal, setGoal] = useSeeded(open, () => draft.goal);
+  const [level, setLevel] = useSeeded(open, () => draft.level);
   const submit = () => onSave({ ...draft, name: name.trim() || "Programme importé", goal, level });
   return html`<${Sheet} open=${open} onClose=${onClose} title="Enregistrer comme modèle"
     footer=${html`<${Button} kind="secondary" onClick=${onClose}>Retour<//><${Button} kind="primary" icon="check" onClick=${submit}>Enregistrer<//>`}>

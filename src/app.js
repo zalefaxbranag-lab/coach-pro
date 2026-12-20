@@ -12,20 +12,33 @@ import { Entry } from "./views/shared/entry.js";
 import { Legal } from "./views/shared/legal.js";
 import { Presentation } from "./views/shared/presentation.js";
 import { DemoTop } from "./views/shared/demo-bar.js";
-import { Space } from "./views/shared/spaces.js";
+import { Space, DemoAge } from "./views/shared/spaces.js";
 import { CoachShell } from "./views/coach/shell.js";
 import { StudentShell } from "./views/student/shell.js";
 import { SoloOnboarding } from "./views/student/onboarding.js";
 import { InviteLanding } from "./views/shared/invite-link.js";
 import { registerSW } from "./lib/update.js";
+import { TabGuard, usePassive, installAppAlerts } from "./ui/app-overlays.js";
 
 /** @param {HTMLElement} root */
 export function start(root) {
   applyTheme();
   watchSystemTheme();
   installErrorLog();
-  render(html`<${HashNav} root="/"><${Router} /><//>`, root);
+  installAppAlerts();
+  render(html`<${HashNav} root="/"><${App} /><//>`, root);
   registerSW();
+}
+
+/** Routes qui affichent un espace : un seul onglet l'écrit à la fois (src/lib/store.js). */
+const SPACE_ROUTES = new Set(["coach", "eleve", "solo", "presentation"]);
+
+/** L'app ; figée sous « Ouvert dans un autre onglet » quand un autre onglet écrit l'espace affiché. */
+function App() {
+  const nav = useNav();
+  const passive = usePassive();
+  const lock = passive && SPACE_ROUTES.has(nav.path.split("/")[1] || "");
+  return html`<div class="app-main" inert=${lock || undefined}><${Router} /></div>${lock && html`<${TabGuard} />`}`;
 }
 
 function Router() {
@@ -40,11 +53,13 @@ function Router() {
   else if (seg === "coach") {
     content = html`<${Space} ns="demo"><${Screen}>
       <${DemoTop} where="coach" />
+      <${DemoAge} where="coach" />
       <div class="space-body"><${CoachShell} base="/coach" /></div>
     <//><//>`;
   } else if (seg === "eleve") {
     content = html`<${Space} ns="demo"><${Screen}>
       <${DemoTop} where="eleve" />
+      <${DemoAge} where="eleve" />
       <div class="space-body"><${StudentShell} base="/eleve" mode="demo" /></div>
     <//><//>`;
   } else if (seg === "solo") {

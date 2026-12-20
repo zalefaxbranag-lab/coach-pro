@@ -5,9 +5,13 @@ import * as E from "../../src/engine/index.js";
 import { HEALTH_IDS } from "../../src/domain/health.js";
 import { TEMPLATES } from "../../src/domain/templates.js";
 import { tsAt } from "../../src/lib/dates.js";
+import { getTemplate } from "../../src/domain/templates.js";
+import { isFeasible } from "../../src/domain/exercises.js";
+import { itemsOf } from "../../src/domain/program.js";
 import {
-  recommendTemplates, equipmentOf, equipmentFit, buildSoloWorld, withPerWeek, EXPERIENCE, GOAL_ICON, EQUIP_CHOICES,
+  recommendTemplates, equipmentOf, equipmentFit, buildSoloWorld, withPerWeek, adaptToEquipment, EXPERIENCE, GOAL_ICON, EQUIP_CHOICES,
 } from "../../src/views/student/onboarding-solo.js";
+import { firstSession } from "../../src/views/student/onboarding.js";
 
 const TZ = "Europe/Paris";
 const NOW = tsAt("2026-12-20", 10, 0, TZ);
@@ -132,4 +136,108 @@ test("rythme choisi à l'accueil : seulement pour un programme souple, immuable"
   assert.equal(withPerWeek(w, "moi", 0), w);
   assert.equal(withPerWeek(w, "moi", 8), w);
   assert.equal(withPerWeek(w, "personne", 3), w);
+});
+
+/* ---------- S-P1-10 : programme adapté au matériel déclaré ---------- */
+
+/** @param {any} p */
+const itemsOfProgram = p => p.sessions.flatMap(/** @param {any} s */ s => s.blocks.flatMap(/** @param {any} b */ b => b.items));
+
+test("matériel : exercices infaisables remplacés par une alternative faisable, sans doublon, programme d'origine intact", () => {
+  const t = getTemplate("tpl-fullbody-debutant");
+  assert.ok(t);
+  if (!t) return;
+  const snap = JSON.stringify(t);
+  const have = equipmentOf("halteres");
+  const a = adaptToEquipment(t, have);
+  assert.equal(JSON.stringify(t), snap, "le modèle n'est jamais modifié");
+  assert.ok(a.swaps.length >= 2, "haltères à la maison : presse, machine… remplacées");
+  for (const s of a.swaps) {
+    assert.equal(isFeasible(s.from, have), false, s.from);
+    assert.equal(isFeasible(s.to, have), true, s.to);
+    assert.ok(s.fromName && s.toName && !/undefined/.test(s.fromName + s.toName));
+  }
+  // Chaque exercice du programme adapté est faisable, sauf ceux qui n'ont aucune alternative faisable (comptés dans need).
+  const items = itemsOfProgram(a.program);
+  assert.equal(items.filter(/** @param {any} it */ it => it.exerciseId && !isFeasible(it.exerciseId, have)).length, a.need);
+  assert.equal(a.total, items.filter(/** @param {any} it */ it => it.exerciseId).length);
+  // Pas deux fois le même exercice dans une séance à cause d'un remplacement.
+  for (const s of a.program.sessions) {
+    const ids = itemsOf(s).map(it => it.exerciseId).filter(Boolean);
+    assert.equal(new Set(ids).size, ids.length, `${s.name} : ${ids.join(", ")}`);
+  }
+  // Un exercice remplacé ne garde ni charge chiffrée, ni consigne de l'ancien exercice ; mêmes séries.
+  const before = new Map(itemsOfProgram(t).map(/** @param {any} it */ it => [it.id, it]));
+  for (const s of a.swaps) {
+    const it = items.find(/** @param {any} x */ x => x.id === s.itemId);
+    assert.ok(it);
+    assert.equal(it.exerciseId, s.to);
+    assert.equal(it.kg, undefined);
+    assert.equal(it.pct, undefined);
+    assert.equal(it.note, undefined);
+    assert.equal(it.sets, before.get(s.itemId).sets);
+    assert.ok(it.reps || it.sec || it.m, `${it.name} : une prescription`);
+    for (const alt of it.alternatives || []) assert.ok(isFeasible(alt, have) && alt !== it.exerciseId);
+  }
+  // Salle complète : rien à changer, même programme.
+  const gym = adaptToEquipment(t, equipmentOf("salle"));
+  assert.equal(gym.program, t);
+  assert.deepEqual(gym.swaps, []);
+  assert.equal(gym.need, 0);
+});
+
+test("matériel : les propositions disent ce qui est adapté, le monde solo reçoit le programme adapté et le matériel", () => {
+  const want = { goal: /** @type {const} */ ("remise_en_forme"), level: /** @type {const} */ ("essentiel"), days: 3, equipment: equipmentOf("halteres") };
+  const r = recommendTemplates(want);
+  const p = r.find(x => x.template.id === "tpl-fullbody-debutant") || r[0];
+  assert.ok(p.swaps.length > 0);
+  assert.deepEqual(recommendTemplates({ ...want, equipment: equipmentOf("salle") }).flatMap(x => x.swaps), []);
+
+  const w = buildSoloWorld({ ...base, goal: "remise_en_forme", level: "essentiel", templateId: p.template.id, equipment: [...equipmentOf("halteres"), "fusee", "halteres"] }, NOW);
+  assert.ok(w);
+  if (!w) return;
+  const me = /** @type {any} */ (w.clients[0]);
+  assert.deepEqual(me.equipment, equipmentOf("halteres"), "matériel connu seulement, sans doublon");
+  const prog = w.programs.find(x => x.id === me.programId);
+  assert.ok(prog);
+  const ids = new Set(itemsOfProgram(prog).map(/** @param {any} it */ it => it.exerciseId));
+  for (const s of p.swaps) {
+    assert.ok(ids.has(s.to), `${s.toName} dans le programme`);
+    assert.ok(!ids.has(s.from) || itemsOfProgram(p.template).filter(/** @param {any} it */ it => it.exerciseId === s.from).length > 1, `${s.fromName} remplacé`);
+  }
+  // Sans matériel déclaré : programme du modèle tel quel, pas de champ matériel.
+  const plain = buildSoloWorld({ ...base, goal: "remise_en_forme", level: "essentiel", templateId: p.template.id }, NOW);
+  const meP = /** @type {any} */ (plain?.clients[0]);
+  assert.equal(meP.equipment, undefined);
+  const progP = plain?.programs.find(x => x.id === meP.programId);
+  assert.deepEqual(itemsOfProgram(progP).map(/** @param {any} it */ it => it.exerciseId), itemsOfProgram(p.template).map(/** @param {any} it */ it => it.exerciseId));
+});
+
+test("aperçu de l'accueil solo : première séance vraie (jamais « Aujourd'hui » un jour de repos)", () => {
+  const input = { ...base, goal: /** @type {const} */ ("remise_en_forme"), level: /** @type {const} */ ("essentiel"), templateId: "tpl-fullbody-debutant" };
+  const sunday = tsAt("2026-12-20", 10, 0, TZ);
+  const w = buildSoloWorld(input, sunday);
+  assert.ok(w);
+  if (!w) return;
+  const ag = E.agendaFor(w, "moi", sunday);
+  const f = firstSession(w, w.clients[0], sunday);
+  assert.ok(f);
+  if (ag && ag.today.kind === "seance") {
+    assert.equal(f?.today, true);
+    // Facultative aujourd'hui : la même phrase que l'écran « Aujourd'hui » (sinon rien de plus à dire).
+    assert.equal(f?.why, ag.today.optional ? ag.today.why : "");
+  } else {
+    assert.equal(f?.why, "");
+    assert.equal(f?.today, false);
+    assert.match(f?.when || "", /^(Lundi|Mardi|Mercredi|Jeudi|Vendredi|Samedi|Dimanche) \d{1,2}$/);
+  }
+  assert.ok(f && f.name && f.minutes > 0 && f.exercises > 0);
+  const monday = tsAt("2026-12-21", 10, 0, TZ);
+  const wm = buildSoloWorld(input, monday);
+  assert.ok(wm);
+  if (!wm) return;
+  const fm = firstSession(wm, wm.clients[0], monday);
+  const agm = E.agendaFor(wm, "moi", monday);
+  assert.equal(fm?.today, !!agm && agm.today.kind === "seance");
+  if (fm?.today) assert.match(fm.when, /^(Aujourd'hui|Quand tu veux, dès aujourd'hui)$/);
 });

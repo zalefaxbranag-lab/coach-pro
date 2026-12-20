@@ -2,19 +2,20 @@
 /* Activité (onglet coach) : l'argent du mois d'un coup d'œil, puis ce qui demande un geste (paiements en retard,
    forfaits à renouveler), les revenus des derniers mois, les seuils (franchise de TVA, plafond micro), le détail par
    élève et l'export CSV. Tout est calculé depuis le monde (activity-data.js) : rien n'est écrit en dur. */
-import { html, useState, useMemo } from "../../lib/html.js";
+import { html, useState, useMemo, useSeeded } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { store, useWorld, useNow, logError } from "../../lib/store.js";
 import * as E from "../../engine/index.js";
-import { eur, plural, cap, num } from "../../lib/format.js";
+import { eur, plural, cap, num, parseNum } from "../../lib/format.js";
 import { fmtDM, fmtDayRel, fmtAgo } from "../../lib/dates.js";
 import { toCSV, saveText } from "../../lib/csv.js";
 import { haptic } from "../../lib/haptics.js";
 import { APP_NAME } from "../../config.js";
-import { PageHead, SectionHead, Card, Stat, Button, Avatar, Status, Chip, Chips, List, Row, Notice, Empty, ProgressBar } from "../../ui/components.js";
+import { PageHead, SectionHead, Card, Stat, Button, Avatar, Status, Chip, Chips, List, Row, Notice, Empty, ProgressBar, Field, Input } from "../../ui/components.js";
+import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
-import { activityOf, paymentRows, monthLabel, monthShort, monthName, slug, nb } from "./activity-data.js";
+import { activityOf, paymentRows, monthLabel, monthShort, monthName, slug, nb, aroundText } from "./activity-data.js";
 import { RevenueChart } from "./activity-chart.js";
 import { RemindSheet, remindersSent } from "./activity-remind.js";
 
@@ -55,7 +56,7 @@ function priceText(r) {
 const keep = s => s.replace(/(\d) (?=[€\p{L}])/gu, "$1\u00a0");
 /** Échéance d'une ligne : un retard prime sur la prochaine échéance. @param {ClientRow} r @param {string} today */
 function dueText(r, today) {
-  if (r.late.length) return keep(`Due depuis le ${dm(r.late[0].payment.date)}`);
+  if (r.late.length) return keep(`Impayé depuis le ${dm(r.late[0].payment.date)}`);
   if (r.nextDue) return keep(cap(rel(r.nextDue, today)));
   return r.formula === "seance" ? "À chaque séance" : r.formula === "forfait" ? "Au renouvellement" : "Non prévue";
 }
@@ -65,7 +66,7 @@ function rowSub(r, today) {
   if (r.formula === "forfait") return keep(`Forfait · ${price}${r.forfait ? ` · ${r.forfait.used}/${r.forfait.total} séances` : ""}`);
   if (r.formula === "seance") return keep(`À la séance · ${price}`);
   if (r.formula !== "mensuel") return "Formule non renseignée";
-  const due = r.late.length ? `due depuis le ${dm(r.late[0].payment.date)}` : r.nextDue ? `échéance ${rel(r.nextDue, today)}` : "";
+  const due = r.late.length ? `impayé depuis le ${dm(r.late[0].payment.date)}` : r.nextDue ? `échéance ${rel(r.nextDue, today)}` : "";
   return keep(`${r.price == null ? price : `${price}/mois`}${due ? ` · ${due}` : ""}`);
 }
 /** @param {ClientRow} r */
@@ -89,6 +90,7 @@ export function ActivityView({ base }) {
   const now = useNow(60000);
   const [filter, setFilter] = useState(/** @type {'tous'|'retard'|'forfaits'} */ ("tous"));
   const [remind, setRemind] = useState(/** @type {RemindTarget|null} */ (null));
+  const [beforeOpen, setBeforeOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const a = activityOf(w, now);
   const sent = useMemo(() => (a.late.length ? remindersSent(w, now) : {}), [w, now, a.late.length]);
@@ -148,7 +150,7 @@ export function ActivityView({ base }) {
         </section>
         <section class="section" aria-labelledby="cc-seuils">
           <${SectionHead} id="cc-seuils" title="Seuils" />
-          <${Thresholds} a=${a} />
+          <${Thresholds} a=${a} onBefore=${() => setBeforeOpen(true)} />
         </section>
       </div>
     </div>
@@ -174,7 +176,47 @@ export function ActivityView({ base }) {
       <${Notice} icon="info">${nb("Encaissement en ligne (carte, prélèvement), relances automatiques et factures conformes : dans la prochaine version.")}<//>
     </section>
     <${RemindSheet} target=${remind} onClose=${() => setRemind(null)} />
+    <${BeforeSheet} open=${beforeOpen} year=${a.year} before=${a.before} onClose=${() => setBeforeOpen(false)} />
   </div></div>`;
+}
+
+/**
+ * « Déjà encaissé en 2026 avant Élan » : ce que le coach a encaissé cette année avant de noter ses paiements dans
+ * l'app. Il compte pour la jauge des seuils (contrat K5, `revenueBefore`).
+ * @param {{ open: boolean, year: string, before: number, onClose: () => void }} p
+ */
+function BeforeSheet({ open, year, before, onClose }) {
+  const toast = useToast();
+  const [text, setText] = useSeeded(open, () => (before > 0 ? num(Math.round(before) / 100, 2).replace(/\u202f|\u00a0/g, " ") : ""));
+  const [error, setError] = useSeeded(open, () => "");
+  const title = `Déjà encaissé en ${year} avant ${APP_NAME}`;
+  /** @param {number|null} euros null : effacer */
+  const commit = euros => {
+    const now = Date.now();
+    const token = store.update(euros == null ? "Montant d'avant effacé" : "Montant d'avant noté", x => E.setCoach(x, { revenueBefore: { [year]: euros } }, now));
+    onClose();
+    if (!token) return;
+    haptic("success");
+    toast(euros == null ? "Montant effacé." : nb(`${eur(euros)} comptés pour ${year}.`), { tone: "ok", undo: () => store.revert(token) });
+  };
+  const save = () => {
+    const t = text.trim();
+    if (!t) { if (before > 0) commit(null); else onClose(); return; }
+    const v = parseNum(t.replace(/\s|€/g, ""));
+    if (!Number.isFinite(v) || v < 0 || v > 1000000) { setError("Indique un montant en euros, entre 0 et 1 000 000."); return; }
+    commit(Math.round(v * 100) / 100);
+  };
+  return html`<${Sheet} open=${open} onClose=${onClose} title=${title}
+    footer=${html`${before > 0 && html`<${Button} kind="ghost" onClick=${() => commit(null)}>Effacer<//>`}
+      <${Button} kind="secondary" onClick=${onClose}>Annuler<//>
+      <${Button} kind="primary" icon="check" onClick=${save}>Enregistrer<//>`}>
+    <div class="stack" style="--gap:12px">
+      <p class="small sub cc-before-lead">${nb(`Ce que tu as encaissé depuis le 1er janvier ${year}, avant de suivre tes paiements dans ${APP_NAME}. Il compte pour les seuils, pas dans tes revenus par mois.`)}</p>
+      <${Field} label="Montant en euros" error=${error} hint="Ton comptable ou ton relevé URSSAF te le donne.">
+        <${Input} value=${text} onInput=${v => { setText(v); if (error) setError(""); }} inputMode="decimal" placeholder="21 000" label="Montant en euros" onEnter=${save} autoFocus=${true} />
+      <//>
+    </div>
+  <//>`;
 }
 
 /** Les quatre chiffres du mois, comparés à la même période du mois dernier (ton neutre). @param {{ a: Activity, words: string }} p */
@@ -273,24 +315,47 @@ function Revenue({ a }) {
   <//>`;
 }
 
-/** Chiffre d'affaires de l'année face aux seuils (indicatifs), ton neutre, alerte ambre à 80 %. @param {{ a: Activity }} p */
-function Thresholds({ a }) {
+/** Première lettre en minuscule, sigles gardés : « franchise de TVA ». @param {string} s */
+const lc1 = s => (s ? s[0].toLowerCase() + s.slice(1) : s);
+/** Montant arrondi à la centaine : « 3 100 € ». @param {number} c centimes */
+const about = c => eur(Math.round(c / 10000) * 100);
+
+/**
+ * Chiffre d'affaires de l'année face aux seuils (indicatifs) : déjà encaissé avant l'app + noté dans l'app, rythme et
+ * projection, ton neutre, alerte ambre à 80 %.
+ * @param {{ a: Activity, onBefore: () => void }} p
+ */
+function Thresholds({ a, onBefore }) {
   const ts = a.thresholds;
   const scale = ts[ts.length - 1].amount * 100;
-  const fill = Math.min(1, a.ytd / scale);
+  const fillBefore = Math.min(1, a.before / scale);
+  const fill = Math.min(1, a.total / scale);
   const near = ts.find(t => t.near);
   const passed = ts.filter(t => t.passed);
   const alert = !!near || passed.length > 0;
   const next = ts.find(t => !t.passed);
+  const what = (/** @type {{ id: string }} */ t) => (t.id === "tva" ? "la franchise de TVA" : "le plafond micro-entreprise");
+  const pr = a.projection;
+  const nextYear = String(Number(a.year) + 1);
   return html`<${Card}>
     <div class="between cc-rev-head">
       <div class="stack" style="--gap:2px">
         <span class="xs muted">Chiffre d'affaires ${a.year}, encaissé depuis le 1er janvier</span>
-        <span class="mid-num">${money(a.ytd)}</span>
+        <span class="mid-num">${money(a.total)}</span>
       </div>
     </div>
-    <div class="cc-gauge mt16" role="img" aria-label=${`${money(a.ytd)} encaissés en ${a.year}. ${ts.map(t => `${t.label} : ${eur(t.amount)}, atteinte à ${Math.round(t.ratio * 100)} %`).join(". ")}.`}>
-      <div class=${`cc-gauge-track${alert ? " warn" : ""}`}><i style=${`width:${(fill * 100).toFixed(2)}%`}></i></div>
+    <div class="cc-before">
+      ${a.before > 0
+        ? html`<span class="small sub">${nb(`dont ${money(a.before)} avant ${APP_NAME} et ${money(a.ytd)} notés dans ${APP_NAME}`)}</span>
+          <${Button} kind="ghost" size="s" icon="pencil" class="cc-before-edit" onClick=${onBefore} label=${`Modifier le montant encaissé en ${a.year} avant ${APP_NAME}`}>Modifier<//>`
+        : html`<span class="small sub">${nb(`Déjà encaissé en ${a.year} avant ${APP_NAME} ?`)}</span>
+          <${Button} kind="secondary" size="s" icon="plus" class="cc-before-edit" onClick=${onBefore}>Indiquer<//>`}
+    </div>
+    <div class="cc-gauge mt16" role="img" aria-label=${`${money(a.total)} encaissés en ${a.year}${a.before > 0 ? `, dont ${money(a.before)} avant ${APP_NAME}` : ""}. ${ts.map(t => `${t.label} : ${eur(t.amount)}, atteinte à ${Math.round(t.ratio * 100)} %`).join(". ")}.`}>
+      <div class=${`cc-gauge-track${alert ? " warn" : ""}`}>
+        <i style=${`width:${(fill * 100).toFixed(2)}%`}></i>
+        ${a.before > 0 && html`<i class="cc-gauge-before" style=${`width:${(fillBefore * 100).toFixed(2)}%`}></i>`}
+      </div>
       ${ts.map(t => {
         const at = (t.amount * 100) / scale;
         return html`<span key=${t.id} class=${`cc-tick${at >= 0.999 ? " end" : ""}${t.passed ? " passed" : ""}`} style=${`left:${(at * 100).toFixed(2)}%`}>
@@ -298,12 +363,20 @@ function Thresholds({ a }) {
         </span>`;
       })}
     </div>
+    ${a.before > 0 && html`<div class="chart-legend cc-gauge-legend" aria-hidden="true">
+      <span><i class=${`sw cc-sw-before${alert ? " warn" : ""}`}></i>Avant ${APP_NAME}</span><span><i class=${`sw cc-sw-app${alert ? " warn" : ""}`}></i>Noté dans ${APP_NAME}</span>
+    </div>`}
     <p class="small cc-gauge-text">${next
-      ? html`Encore <b class="tnum">${eur(Math.max(0, next.amount - Math.round(a.ytd) / 100))}</b> avant ${next.id === "tva" ? "la franchise de TVA" : "le plafond micro-entreprise"}.`
+      ? html`Encore <b class="tnum">${eur(Math.max(0, next.amount - Math.round(a.total) / 100))}</b> avant ${what(next)}.`
       : html`Les deux seuils sont dépassés.`}</p>
-    ${alert && html`<div class="mt12"><${Notice} tone="warn" title=${near ? `Tu approches du seuil : ${near.short.toLowerCase()} (${Math.round(near.ratio * 100)} %)` : `Seuil dépassé : ${passed[passed.length - 1].short.toLowerCase()}`}>
+    ${pr && pr.target && html`<p class="small cc-gauge-text cc-proj">${pr.reachOn
+      ? html`À ce rythme (≈${"\u00a0"}${about(pr.perMonth)}/mois), <b class="tnum">${eur(pr.target.amount)}</b> atteints vers ${aroundText(pr.reachOn, a.year)}.`
+      : html`À ce rythme (≈${"\u00a0"}${about(pr.perMonth)}/mois), environ <b class="tnum">${about(pr.endOfYear)}</b> fin ${a.year}. ${pr.reachNextOn
+        ? html`En ${nextYear}, ${eur(pr.target.amount)} seraient atteints vers ${aroundText(pr.reachNextOn, nextYear)}.`
+        : html`Sur ${nextYear} : environ ${about(pr.nextYear)}, ${pr.nextYear >= pr.target.amount * 90 ? "juste " : ""}sous ${what(pr.target)}.`}`}</p>`}
+    ${alert && html`<div class="mt12"><${Notice} tone="warn" title=${near ? `Tu approches du seuil : ${lc1(near.short)} (${Math.round(near.ratio * 100)} %)` : `Seuil dépassé : ${lc1(passed[passed.length - 1].short)}`}>
       Parles-en à ton comptable pour anticiper (TVA, statut).<//></div>`}
-    <p class="xs muted mt12 cc-note"><${Icon} name="info" size=${14} />Seuils indicatifs ${a.year} (prestations de services), à vérifier avec ton comptable. Calculé sur les paiements notés dans ${APP_NAME}.</p>
+    <p class="xs muted mt12 cc-note"><${Icon} name="info" size=${14} />${nb(`Seuils indicatifs ${a.year} (prestations de services), à vérifier avec ton comptable. Calculé sur les paiements notés dans ${APP_NAME}${a.before > 0 ? " et le montant d'avant que tu as indiqué" : ""}${pr ? `, rythme des ${pr.months > 1 ? `${pr.months} derniers mois pleins` : "dernier mois plein"}` : ""}.`)}</p>
   <//>`;
 }
 

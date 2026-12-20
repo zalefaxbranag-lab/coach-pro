@@ -5,14 +5,13 @@ import { html, useState, useEffect, useMemo, useRef } from "../../lib/html.js";
 import { useWorld } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
-import { dayKey, fmtLong, mondayOf, tsAt, fmtDuration } from "../../lib/dates.js";
+import { dayKey, fmtLong, mondayOf, tsAt } from "../../lib/dates.js";
 import { cap } from "../../lib/format.js";
 import { autopilot, allClear, sessionInProgress, clientOf, coachTzOf } from "../../engine/index.js";
-import { PageHead, Avatar, Button, Empty, Collapsible } from "../../ui/components.js";
+import { PageHead, Avatar, Empty, Collapsible } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
-import { wordPlural } from "./shell.js";
 import { useClock, queueOf, pendingOf, minuteOf, useWide } from "./queue-data.js";
-import { effortOf, effortLabel, splitCount, roundMin, withoutLabel } from "./queue-logic.js";
+import { effortOf, effortLabel, roundMin, withoutLabel, wordPlural, splitQueue, bilansMinutes, savedLine, savedOf } from "./queue-logic.js";
 import { QueueCard, useCardActions } from "./queue-card.js";
 import { QueuePreview, QueueContext, NothingSelected } from "./queue-detail.js";
 
@@ -30,7 +29,9 @@ export function QueueView({ base }) {
   const cards = queueOf(w, now);
   const pending = pendingOf(w, now);
   const hero = pending.length > 0;
-  const list = hero ? cards.filter(c => c.type !== "bilan") : cards;
+  // Ordre affiché : sécurité et questions, bandeau des bilans, puis le reste.
+  const parts = splitQueue(cards, hero);
+  const list = [...parts.top, ...parts.rest];
   const effort = effortOf(cards, pending.length);
   const tz = coachTzOf(w);
   const today = dayKey(now, tz);
@@ -85,22 +86,28 @@ export function QueueView({ base }) {
   };
 
   const long = cap(fmtLong(today));
+  const saved = savedLine(roundMin(savedOf(auto)), auto.count);
+  /** @param {Card[]} group @param {string} key */
+  const cardList = (group, key) => group.length > 0 && html`<div class="ca-cards" role="list" key=${key}
+      aria-label=${key === "top" ? "Sécurité et questions" : "Autres sujets"} onKeyDown=${onKey}>
+    ${group.map(card => html`<div role="listitem" key=${card.id}><${QueueCard} w=${w} card=${card} now=${now} live=${live.has(card.clientId)}
+      selected=${wide && selected !== null && selected.id === card.id} fresh=${isFresh(card.id)} enter=${isFresh(card.id)}
+      leaving=${actions.leaving.has(card.id)} compact=${wide} onOpen=${open} onAction=${actions.run} /></div>`)}
+  </div>`;
   return [html`<div class="ca-q ca-scope" ref=${rootRef} key="q">
     <div class="scroll ca-q-list">
       <div class="page">
         <${PageHead} eyebrow=${long} title=${`Bonjour ${(coach && coach.firstName) || ""}`.trim()} />
         <p class="ca-effort tnum">${effortLabel(effort.subjects, effort.seconds)}</p>
+        ${saved && html`<button type="button" class="ca-saved-line" onClick=${() => { haptic("tap"); nav.go(`${base}/gere`); }}
+            aria-label=${`Ce que l'app a géré pour toi : ${saved}, estimation. Voir le détail`}>
+          <${Icon} name="zap" /><span class="tnum">${saved}</span><${Icon} name="chevron-right" class="chev" />
+        </button>`}
 
-        <${AutopilotCard} auto=${auto} onOpen=${() => { haptic("tap"); nav.go(`${base}/gere`); }} />
-
-        ${hero && html`<${HeroBilans} w=${w} n=${pending.length} ids=${pending.map(p => p.clientId)} onStart=${() => { haptic("tap"); nav.go(`${base}/bilans`); }} />`}
-
-        ${list.length ? html`<div class="ca-cards" role="list" aria-label="Sujets à traiter" onKeyDown=${onKey}>
-          ${list.map(card => html`<div role="listitem" key=${card.id}><${QueueCard} w=${w} card=${card} now=${now} live=${live.has(card.clientId)}
-            selected=${wide && selected !== null && selected.id === card.id} fresh=${isFresh(card.id)} enter=${isFresh(card.id)}
-            leaving=${actions.leaving.has(card.id)} compact=${wide} onOpen=${open} onAction=${actions.run} /></div>`)}
-        </div>`
-        : !hero && html`<div class="card pad-l ca-done-all">
+        ${cardList(parts.top, "top")}
+        ${hero && html`<${BilansBar} w=${w} n=${pending.length} ids=${pending.map(p => p.clientId)} onStart=${() => { haptic("tap"); nav.go(`${base}/bilans`); }} />`}
+        ${cardList(parts.rest, "rest")}
+        ${!list.length && !hero && html`<div class="card pad-l ca-done-all">
           <${Empty} icon="circle-check" title="Tout est à jour."
             text=${active ? `${active} ${active > 1 ? wordPlural(word) : word} ${active > 1 ? "suivent" : "suit"} leur plan.` : "Invite ton premier élève pour commencer."}
             action=${html`<button type="button" class="ca-link" onClick=${() => nav.go(`${base}/gere`)}>Voir ce que l'app a géré</button>`} />
@@ -130,43 +137,19 @@ export function QueueView({ base }) {
 }
 
 /**
- * « Ce que l'app a géré pour toi » : trois chiffres et le temps gagné (estimation).
- * @param {{ auto: ReturnType<typeof autopilot>, onOpen: () => void }} props
- */
-function AutopilotCard({ auto, onOpen }) {
-  const figs = auto.byKind.slice(0, 3).map(b => ({ kind: b.kind, ...splitCount(b.label) }));
-  const min = roundMin(auto.minutesSaved);
-  return html`<button type="button" class="card ca-auto" onClick=${onOpen}
-      aria-label=${`Ce que l'app a géré pour toi cette semaine : ${auto.count ? auto.text : "rien pour l'instant."}${min ? ` Environ ${fmtDuration(min)} gagnées, estimation.` : ""}`}>
-    <span class="ca-auto-top">
-      <span class="tile" aria-hidden="true"><${Icon} name="zap" /></span>
-      <span class="grow stack" style="--gap:1px">
-        <span class="strong">Ce que l'app a géré pour toi</span>
-        <span class="xs muted">${auto.count ? "Cette semaine, sans toi" : "Rien à gérer pour l'instant cette semaine"}</span>
-      </span>
-      <${Icon} name="chevron-right" class="chev" />
-    </span>
-    ${min > 0 && html`<span class="ca-auto-saved" aria-hidden="true"><span class="ca-auto-min tnum">≈ ${fmtDuration(min)}</span><span class="small sub">gagnées</span><span class="badge">estimation</span></span>`}
-    ${figs.length > 0 && html`<span class="ca-auto-figs" aria-hidden="true">
-      ${figs.map(f => html`<span key=${f.kind} class="ca-fig"><span class="mid-num">${f.n}</span><span class="xs sub clamp2">${f.words}</span></span>`)}
-    </span>`}
-  </button>`;
-}
-
-/**
- * Carte héros : les bilans de la semaine à valider.
+ * Bandeau des bilans de la semaine, sur une ligne : « 6 bilans à valider · ≈ 9 min › ».
  * @param {{ w: World, n: number, ids: string[], onStart: () => void }} props
  */
-function HeroBilans({ w, n, ids, onStart }) {
-  const people = [...new Set(ids)].slice(0, 5).map(id => clientOf(w, id)).filter(Boolean);
-  const min = Math.max(1, Math.round(n * 1.5));
-  return html`<section class="card hero pad-l ca-hero" aria-labelledby="ca-hero-t">
-    <div class="eyebrow" id="ca-hero-t">Bilans de la semaine</div>
-    <div class="ca-hero-line"><span class="big-num">${n}</span><span class="ca-hero-txt">à valider · ≈ ${fmtDuration(min)}</span></div>
-    <p class="sub ca-hero-p">Chiffres, résumé et brouillon de réponse sont prêts. Tu relis, tu ajustes, tu valides.</p>
-    <div class="ca-hero-foot">
-      <span class="ca-faces" aria-hidden="true">${people.map(c => html`<${Avatar} key=${c && c.id} person=${c} size="s" />`)}</span>
-      <${Button} kind="inverse" size="l" iconRight="arrow-right" onClick=${onStart}>Commencer<//>
-    </div>
-  </section>`;
+function BilansBar({ w, n, ids, onStart }) {
+  const people = [...new Set(ids)].slice(0, 3).map(id => clientOf(w, id)).filter(Boolean);
+  const min = bilansMinutes(n);
+  const label = `${n} ${n > 1 ? "bilans" : "bilan"} à valider`;
+  return html`<button type="button" class="card ca-bilans" onClick=${onStart}
+      aria-label=${`${label}, environ ${min} min. Commencer les bilans de la semaine`}>
+    <span class="tile" aria-hidden="true"><${Icon} name="clipboard-list" /></span>
+    <span class="ca-bilans-txt" aria-hidden="true"><span class="strong tnum">${label}</span><span class="ca-bilans-min tnum"> · ≈ ${min} min</span></span>
+    <span class="ca-faces" aria-hidden="true">${people.map(c => html`<${Avatar} key=${c && c.id} person=${c} size="s" />`)}</span>
+    <span class="ca-bilans-go" aria-hidden="true">Commencer</span>
+    <${Icon} name="chevron-right" class="chev" />
+  </button>`;
 }

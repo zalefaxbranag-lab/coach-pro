@@ -209,11 +209,11 @@ export function Select({ value, options, onChange, label }) {
     ${options.map((o, i) => html`<option key=${i} value=${String(i)}>${o.label}</option>`)}
   </select>`;
 }
-/** @param {{ value: string, onInput: (v: string) => void, placeholder?: string, label?: string }} p */
-export function SearchInput({ value, onInput, placeholder = "Rechercher", label = "Rechercher" }) {
+/** @param {{ value: string, onInput: (v: string) => void, placeholder?: string, label?: string, autoFocus?: boolean }} p */
+export function SearchInput({ value, onInput, placeholder = "Rechercher", label = "Rechercher", autoFocus }) {
   return html`<div class="search">
     <${Icon} name="search" />
-    <${Input} value=${value} onInput=${onInput} placeholder=${placeholder} label=${label} type="search" enterKeyHint="search" />
+    <${Input} value=${value} onInput=${onInput} placeholder=${placeholder} label=${label} type="search" enterKeyHint="search" autoFocus=${autoFocus} />
   </div>`;
 }
 

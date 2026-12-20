@@ -8,7 +8,7 @@ import { plural, num, kg as fmtKg, signed, cap } from "../../lib/format.js";
 import { fmtDayRel, fmtDM, fmtShort, addDays, diffDays, mondayOf } from "../../lib/dates.js";
 import * as E from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
-import { Card, Chip, Empty, PageHead, Button } from "../../ui/components.js";
+import { Card, Chip, Empty, PageHead, Button, Select } from "../../ui/components.js";
 import { BarChart, LineChart } from "../../ui/charts.js";
 import { Icon } from "../../ui/icons.js";
 import { LoadChart } from "./progress-chart.js";
@@ -148,8 +148,13 @@ function Loads({ exercises, days, level }) {
     <div class="section-head"><h2 class="h3" id="sa-loads-h">${cur.metric === "kg" ? "Charges" : "Tes exercices"}</h2></div>
     <${Card}>
       <div class="stack" style="--gap:12px">
-        <div class="chips sa-load-chips" role="group" aria-label="Exercice">
-          ${list.map(x => html`<${Chip} key=${x.exerciseId} pressed=${x.exerciseId === cur.exerciseId} onClick=${() => setSel(x.exerciseId)}>${x.name}<//>`)}
+        <div class=${list.length > 4 ? "sa-load-pick many" : "sa-load-pick"}>
+          <div class="chips sa-load-chips" role="group" aria-label="Exercice">
+            ${list.map(x => html`<${Chip} key=${x.exerciseId} pressed=${x.exerciseId === cur.exerciseId} onClick=${() => setSel(x.exerciseId)}>${x.name}<//>`)}
+          </div>
+          ${list.length > 4 && html`<div class="sa-load-select">
+            <${Select} value=${cur.exerciseId} options=${list.map(x => ({ value: x.exerciseId, label: x.name }))} onChange=${(/** @type {string} */ v) => setSel(v)} label="Exercice" />
+          </div>`}
         </div>
         <div class="sa-load-head">
           <div class="stack" style="--gap:2px">
@@ -177,7 +182,7 @@ function Regularity({ adherence, today }) {
     return {
       label: String(Number(a.week.slice(8))),
       value: a.done,
-      sub: `sur ${a.planned}${cur ? ", semaine en cours" : ""}`,
+      sub: `${a.done > a.planned ? `${a.planned} ${a.planned > 1 ? "prévues" : "prévue"}` : `sur ${a.planned}`}${cur ? ", semaine en cours" : ""}`,
       tone: a.planned > 0 && a.done >= a.planned ? "ok" : a.done > 0 ? "accent" : "muted",
       full: `Semaine du ${fmtShort(a.week)}`,
     };
@@ -190,7 +195,7 @@ function Regularity({ adherence, today }) {
           ${streak > 0
             ? html`<span class="sa-streak"><${Icon} name="flame" /><span><b class="tnum">${plural(streak, "semaine")}</b> d'affilée, tout fait</span></span>`
             : html`<span class="small sub">Chaque semaine complète compte : la série démarre à la prochaine.</span>`}
-          ${planned4 > 0 && html`<span class="small muted tnum">${done4} sur ${planned4} séances en 4 semaines</span>`}
+          ${planned4 > 0 && html`<span class="small muted tnum">${E.doneOf(done4, planned4)} en 4 semaines</span>`}
         </div>
         <div class="sa-clip"><${BarChart} bars=${bars} height=${130} fmt=${(/** @type {number} */ v) => plural(v, "séance")} label="Séances faites par semaine, sur 12 semaines" /></div>
         <div class="chart-legend" aria-hidden="true">

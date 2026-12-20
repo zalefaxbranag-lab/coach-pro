@@ -1,10 +1,12 @@
 // @ts-check
 /* « Ma façon de coacher » : les règles que l'app applique seule, pour chaque élève, à la place du coach. Chaque réglage
    est expliqué en une phrase concrète qui change avec la valeur choisie ; chaque changement s'annule depuis le toast. */
-import { html } from "../../lib/html.js";
+import { html, useState, useEffect } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import * as E from "../../engine/index.js";
-import { Segmented, Stepper } from "../../ui/components.js";
+import { clean } from "../../lib/format.js";
+import { haptic } from "../../lib/haptics.js";
+import { Segmented, Stepper, Input, Chip, Chips } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
 import { nb } from "./activity-data.js";
 
@@ -47,6 +49,22 @@ export function ruleTexts(r, word) {
   };
   for (const k of /** @type {(keyof typeof t)[]} */ (Object.keys(t))) t[k] = nb(t[k] || "");
   return t;
+}
+
+/** Délais de réponse courants, proposés d'un geste. */
+export const REPLY_PRESETS = ["dans la journée", "sous 24 h en semaine", "sous 48 h"];
+
+/**
+ * Effet du délai de réponse annoncé (contrat K5), en une phrase.
+ * @param {string} delay texte du coach (« sous 24 h en semaine »), ou « » @param {number|null} hours délai lu en heures
+ * @param {string} word
+ */
+export function replyText(delay, hours, word) {
+  const the = theWord(word);
+  const d = clean(delay, 60);
+  if (!d) return nb(`Rien n'est annoncé : ${the} ne sait pas quand attendre ta réponse.`);
+  const shown = d[0].toLowerCase() + d.slice(1);
+  return nb(`Dans votre fil, sous ton nom, ${the} lit « Répond ${shown} ». ${hours ? "Chaque question en attente te montre le temps qui reste." : "Chaque question en attente te rappelle ta promesse."}`);
 }
 
 /** @param {{ world: World }} props */
@@ -105,7 +123,37 @@ export function RulesCard({ world }) {
         options=${[{ value: "saisies", label: "Saisies seulement" }, { value: "saisies_questions", label: "Saisies et questions" }]}
         onChange=${(/** @type {CoachRules['assistant']} */ v) => change({ assistant: v }, v === "saisies" ? "L'assistant s'en tient aux saisies." : "L'assistant répond aussi aux questions pratiques.")} />
     <//>
+    <${ReplyRule} world=${world} word=${word} />
   </div>`;
+}
+
+/** Délai de réponse annoncé (contrat K5) : texte libre, 60 caractères au plus ; vide, il est retiré. @param {{ world: World, word: string }} p */
+function ReplyRule({ world, word }) {
+  const toast = useToast();
+  const coach = world.coach;
+  const current = coach && typeof coach.replyDelay === "string" ? coach.replyDelay : "";
+  const [draft, setDraft] = useState(current);
+  useEffect(() => { setDraft(current); }, [current]);
+  /** @param {string} raw */
+  const save = raw => {
+    const v = clean(raw, 60);
+    if (v === current) { setDraft(current); return; }
+    const now = Date.now();
+    const token = store.update(v ? "Délai de réponse" : "Délai de réponse retiré", w => E.setCoach(w, { replyDelay: v || null }, now));
+    if (!token) { setDraft(current); return; }
+    haptic("success");
+    toast(nb(v ? `Tu annonces : je réponds ${v}.` : "Plus aucun délai annoncé."), { tone: "ok", undo: () => store.revert(token) });
+  };
+  return html`<${Rule} title="Délai de réponse" text=${replyText(current, E.replyHoursOf(coach), word)}>
+    <div class="cc-reply">
+      <span class="cc-reply-pre" aria-hidden="true">Je réponds</span>
+      <${Input} value=${draft} onInput=${setDraft} onEnter=${() => save(draft)} onBlur=${() => save(draft)} maxLength=${60}
+        placeholder="sous 24 h en semaine" label="Je réponds : délai annoncé dans votre fil" enterKeyHint="done" />
+    </div>
+    <${Chips} label="Délais courants">
+      ${REPLY_PRESETS.map(p => html`<${Chip} key=${p} pressed=${clean(current, 60) === p} onClick=${() => { setDraft(p); save(p); }}>${p}<//>`)}
+    <//>
+  <//>`;
 }
 
 /** Un réglage : titre, contrôle, phrase d'effet (annoncée quand elle change). @param {{ title: string, text: string, children?: any }} p */

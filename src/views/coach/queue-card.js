@@ -5,26 +5,58 @@ import { store } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtAgo } from "../../lib/dates.js";
-import { clientOf, resolveCard, draftFor, todayFor } from "../../engine/index.js";
+import { clientOf, resolveCard, draftFor, todayFor, programFor, coachTzOf } from "../../engine/index.js";
 import { alternativesFor, getExercise } from "../../domain/exercises.js";
 import { zoneLabel } from "../../domain/zones.js";
 import { Avatar, Badge, Status, Notice, Empty } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
-import { metaOf, visibleActions, isWriting, actionToast, cut } from "./queue-logic.js";
+import { metaOf, visibleActions, isWriting, actionToast, cut, questionDue, keepUnits, deNom } from "./queue-logic.js";
 import { firstNameOf, reducedMotion } from "./queue-data.js";
 import { ReplySheet } from "./queue-reply.js";
+import { LogSessionSheet } from "./client-today.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Card} Card */
 /** @typedef {Card["actions"][number]} CardAction */
+
+/**
+ * « tu réponds sous 24 h en semaine, reste 27 h » : une virgule plutôt qu'un point médian (sur iPhone la ligne se
+ * coupe, et « · reste 27 h » commençait la deuxième ligne) ; le reste ne se coupe jamais. @param {string} t
+ */
+function dueText(t) {
+  const i = t.lastIndexOf(" · ");
+  if (i < 0) return keepUnits(t);
+  return html`${keepUnits(t.slice(0, i))}, <span class="ca-nw">${keepUnits(t.slice(i + 3))}</span>`;
+}
 
 /** Décision liée à une carte (règle, données), ou null. @param {World} w @param {Card} card */
 export function decisionOfCard(w, card) {
   const ref = card.ref || {};
   const id = ref.decisionId || (Array.isArray(ref.decisionIds) ? ref.decisionIds[0] : null);
   return id ? (w.decisions || []).find(d => d && d.id === id) || null : null;
+}
+
+/** Toutes les décisions d'une carte (une, ou plusieurs hausses). @param {World} w @param {Card} card */
+export function decisionsOfCard(w, card) {
+  const ref = card.ref || {};
+  const ids = Array.isArray(ref.decisionIds) ? ref.decisionIds : ref.decisionId ? [ref.decisionId] : [];
+  return (w.decisions || []).filter(d => d && ids.includes(d.id));
+}
+
+/**
+ * « Nouveau cycle » d'une carte de fin de programme : l'écran d'assignation, élève présélectionné.
+ * @param {World} w @param {Card} card @param {string} base @returns {string|null}
+ */
+export function newCyclePath(w, card, base) {
+  // Chemin du contrat (K7 : `ref.assignPath` = « #/coach/assigner/… ») ramené à la base de l'espace ; sinon, calculé ici.
+  const ap = card.ref && typeof /** @type {any} */ (card.ref).assignPath === "string" ? /** @type {any} */ (card.ref).assignPath : "";
+  const m = /^#?\/coach(\/assigner\/[^\s]+)$/.exec(ap);
+  if (m) return `${base}${m[1]}`;
+  const p = programFor(w, card.clientId);
+  if (!p) return null;
+  return `${base}/assigner/${encodeURIComponent(p.templateId || p.id)}?eleve=${encodeURIComponent(card.clientId)}&cycle=1`;
 }
 
 /** Lien de l'action « ouvrir » d'une carte. @param {Card} card @param {string} base */
@@ -44,6 +76,7 @@ export function useCardActions({ w, now, base }) {
   const toast = useToast();
   const [reply, setReply] = useState(/** @type {{card: Card, actionId: string, draft: string}|null} */ (null));
   const [swap, setSwap] = useState(/** @type {Card|null} */ (null));
+  const [logFor, setLogFor] = useState(/** @type {{card: Card, date: string}|null} */ (null));
   const [leaving, setLeaving] = useState(/** @type {Set<string>} */ (new Set()));
 
   /** @param {string} id @param {boolean} on */
@@ -53,10 +86,11 @@ export function useCardActions({ w, now, base }) {
   const resolveNow = (card, actionId, payload) => {
     const t = Date.now();
     const first = firstNameOf(w, card.clientId);
+    const decs = card.type === "decision" ? decisionsOfCard(w, card) : [];
     const token = store.update(`${metaOf(card.type).label} : ${first}`, x => resolveCard(x, card.id, actionId, t, payload));
     if (!token) { toast("Cette carte vient de changer. Rien n'a été modifié.", { tone: "danger" }); return null; }
     haptic("success");
-    toast(actionToast(card, actionId, first), { tone: "ok", undo: () => store.revert(token) });
+    toast(actionToast(card, actionId, first, decs), { tone: "ok", undo: () => store.revert(token) });
     return token;
   };
   /** Sortie de la carte puis écriture (sans animation si l'utilisateur préfère). @param {Card} card @param {() => void} fn */
@@ -71,6 +105,8 @@ export function useCardActions({ w, now, base }) {
     if (isWriting(a.id)) { setReply({ card, actionId: a.id, draft: draftFor(w, card, Date.now()) }); return; }
     if (a.id === "remplacer") { setSwap(card); return; }
     if (a.id === "ouvrir") { nav.go(openPath(card, base)); return; }
+    if (a.id === "nouveau_cycle") { const to = newCyclePath(w, card, base); if (to) nav.go(to); else nav.go(`${base}/programmes`); return; }
+    if (a.id === "noter") { setLogFor({ card, date: card.ref && typeof card.ref.date === "string" ? card.ref.date : "" }); return; }
     leaveThen(card, () => { resolveNow(card, a.id); });
   };
 
@@ -78,7 +114,9 @@ export function useCardActions({ w, now, base }) {
     ${reply && html`<${ReplySheet} key=${`${reply.card.id}:${reply.actionId}`} w=${w} card=${reply.card} actionId=${reply.actionId} now=${now}
       draft=${reply.draft} onClose=${() => setReply(null)} onDone=${() => setReply(null)} />`}
     ${swap && html`<${SwapSheet} w=${w} card=${swap} now=${now} onClose=${() => setSwap(null)}
-      onPick=${(/** @type {{itemId: string, toExerciseId: string}} */ p) => { const c = swap; setSwap(null); leaveThen(c, () => { resolveNow(c, "remplacer", p); }); }} />`}`;
+      onPick=${(/** @type {{itemId: string, toExerciseId: string}} */ p) => { const c = swap; setSwap(null); leaveThen(c, () => { resolveNow(c, "remplacer", p); }); }} />`}
+    ${logFor && html`<${LogSessionSheet} w=${w} clientId=${logFor.card.clientId} date=${logFor.date} now=${now} onClose=${() => setLogFor(null)}
+      onDone=${() => setLogFor(null)} />`}`;
   return { run, leaving, sheets };
 }
 
@@ -93,7 +131,7 @@ function SwapSheet({ w, card, now, onClose, onPick }) {
   const items = plan ? plan.items.filter(it => it.exerciseId && it.done < it.sets.length) : [];
   const hit = zone ? items.filter(it => Array.isArray(it.zones) && it.zones.includes(zone)) : [];
   const list = (hit.length ? hit : items).slice(0, 4);
-  return html`<${Sheet} open=${true} onClose=${onClose} title=${`Changer l'exercice de ${first}`}>
+  return html`<${Sheet} open=${true} onClose=${onClose} title=${`Changer l'exercice ${deNom(first)}`}>
     <div class="stack ca-scope" style="--gap:14px">
       ${zone && html`<p class="small sub" style="margin:0">Alternatives qui ménagent ${zoneLabel(zone).toLowerCase()}. ${first} voit le changement tout de suite dans sa séance.</p>`}
       ${!list.length && html`<${Empty} icon="dumbbell" title="Plus d'exercice à changer" text="La séance est presque finie : écris-lui plutôt un mot." />`}
@@ -132,7 +170,10 @@ export function QueueCard({ w, card, now, live, selected, fresh, leaving, enter,
     setClipped(el.scrollHeight > el.clientHeight + 2);
   }, [card.why, more, compact]);
   const dec = card.type === "decision" ? decisionOfCard(w, card) : null;
-  const acts = visibleActions(card);
+  const all = visibleActions(card);
+  const later = !compact ? all.find(a => a.id === "plus_tard") || null : null;
+  const acts = all.filter(a => a !== later);
+  const due = card.type === "question" ? questionDue(card, w.coach && /** @type {any} */ (w.coach).replyDelay, now, coachTzOf(w)) : null;
   const titleId = `ca-q-${card.id}`;
   const cls = ["ca-qwrap", enter && "ca-enter", leaving && "ca-leave"].filter(Boolean).join(" ");
   const subject = (c && c.firstName) || "l'élève";
@@ -146,25 +187,24 @@ export function QueueCard({ w, card, now, live, selected, fresh, leaving, enter,
               <${Status} tone=${meta.tone} icon=${meta.icon} label=${meta.label} />
               ${fresh && html`<${Badge} tone="solid">Nouveau<//>`}
               <span class="ca-qage xs tnum">${fmtAgo(card.at, now)}</span>
+              ${later && html`<button type="button" disabled=${leaving} class="ca-later"
+                aria-label=${`${later.label} : revient demain`} onClick=${() => onAction(card, later)}><${Icon} name="clock" /></button>`}
             </div>
             <h2 class="ca-qtitle" id=${titleId}>
               <button type="button" class="ca-hit" onClick=${() => onOpen(card)} aria-current=${selected ? "true" : undefined}
-                aria-label=${`${card.title}. ${compact ? "Afficher le détail" : `Ouvrir la fiche de ${subject}`}`}>${card.title}</button>
+                aria-label=${`${card.title}. ${compact ? "Afficher le détail" : `Ouvrir la fiche ${deNom(subject)}`}`}>${card.title}</button>
             </h2>
             <p ref=${whyRef} class=${`ca-qwhy wrap-any${more ? "" : " clamp2"}`}>${card.why}</p>
             ${(clipped || more) && html`<button type="button" class="ca-link ca-more" aria-expanded=${String(more)}
               onClick=${() => { setMore(!more); haptic("tick"); }}>${more ? "voir moins" : "voir plus"}</button>`}
             ${dec && dec.rule && html`<p class="ca-rule"><${Icon} name="sliders-horizontal" /><span>${dec.rule}</span></p>`}
+            ${due && html`<p class=${`ca-due t-${due.tone}`}><${Icon} name=${due.tone === "danger" ? "triangle-alert" : "clock"} /><span>${dueText(due.text)}</span></p>`}
           </div>
         </div>
         ${acts.length > 0 && !compact && html`<div class="ca-acts" role="group" aria-label=${`Actions pour ${cut(card.title, 60)}`}>
-          ${acts.map(a => (a.id === "plus_tard"
-            // « Plus tard » en icône (comme le report d'un e-mail) : les actions tiennent sur une ligne.
-            ? html`<button type="button" key=${a.id} disabled=${leaving} class="btn ghost ca-act ca-later"
-                aria-label=${`${a.label} : revient demain`} title=${`${a.label} : revient demain`} onClick=${() => onAction(card, a)}><${Icon} name="clock" /></button>`
-            : html`<button type="button" key=${a.id} disabled=${leaving}
-                class=${`btn ${a.primary ? "primary" : "secondary"} ca-act`}
-                onClick=${() => onAction(card, a)}>${a.label}</button>`))}
+          ${acts.map(a => html`<button type="button" key=${a.id} disabled=${leaving}
+              class=${`btn ${a.primary ? "primary" : "secondary"} ca-act`}
+              onClick=${() => onAction(card, a)}>${a.label}</button>`)}
         </div>`}
       </article>
     </div>

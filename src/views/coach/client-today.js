@@ -1,19 +1,23 @@
 // @ts-check
 /* Fiche élève : « Aujourd'hui » (séance en direct, forme, poids, repas, habitudes) et « Semaine » (agenda et reçus
    des décisions, annulables). Tout respecte ce que l'élève partage. */
-import { html, useMemo } from "../../lib/html.js";
+import { html, useMemo, useState } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
-import { fmtTime, fmtAgo, fmtDuration, dayShort, weekday, fmtShort } from "../../lib/dates.js";
-import { kg as fmtKg, num, plural } from "../../lib/format.js";
-import { todayFor, sessionInProgress, daysOf, tzOf, agendaFor, receiptsFor, undoDecision, dayWord, weightSeries } from "../../engine/index.js";
+import { fmtTime, fmtAgo, fmtDuration, dayShort, weekday, fmtShort, fmtDayRel, tsAt } from "../../lib/dates.js";
+import { kg as fmtKg, num, plural, eur } from "../../lib/format.js";
+import {
+  todayFor, sessionInProgress, daysOf, tzOf, agendaFor, receiptsFor, undoDecision, dayWord, weightSeries, doneOf, clientOf, nutritionModeOf,
+  programFor, todayOf, logSessionForClient,
+} from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
 import { zoneLabel } from "../../domain/zones.js";
-import { Badge, Status, ProgressBar, Notice, Empty } from "../../ui/components.js";
+import { Badge, Status, ProgressBar, Notice, Empty, Button, Stepper, Check, Chips, Chip } from "../../ui/components.js";
 import { WeekDots } from "../../ui/charts.js";
+import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
-import { asSeenBy } from "./queue-logic.js";
+import { asSeenBy, nothingLine, keepUnits, deNom } from "./queue-logic.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -51,8 +55,8 @@ export function LiveSession({ w, client, now, limit = 6 }) {
       <span class="xs muted tnum">depuis ${fmtTime(live.startedAt, tzOf(client))}</span>
     </div>
     <div class="stack mt8" style="--gap:6px">
-      <${ProgressBar} value=${ratio} tone="ok" label=${`${live.setsDone} séries sur ${live.setsPlanned}`} />
-      <span class="xs tnum sub">${live.setsDone} ${live.setsDone > 1 ? "séries" : "série"} sur ${live.setsPlanned}</span>
+      <${ProgressBar} value=${ratio} tone="ok" label=${doneOf(live.setsDone, live.setsPlanned, "série")} />
+      <span class="xs tnum sub">${doneOf(live.setsDone, live.setsPlanned, "série")}</span>
     </div>
     ${sets.length > 0 && html`<ol class="ca-sets" aria-label="Dernières séries">
       ${sets.map(s => {
@@ -105,10 +109,21 @@ const FormLine = ({ icon, label, tone }) => html`<span class=${`ca-form${tone ? 
 export const NotShared = ({ text }) => html`<${Notice} icon="lock">${text}<//>`;
 
 /**
- * Section « Aujourd'hui ».
- * @param {{ w: World, client: Client, now: number }} props
+ * Section « Aujourd'hui ». `waiting` : invitation pas encore ouverte, rien n'est prévu avant son arrivée.
+ * @param {{ w: World, client: Client, now: number, waiting?: boolean }} props
  */
-export function TodaySection({ w, client, now }) {
+export function TodaySection({ w, client, now, waiting = false }) {
+  if (!waiting) return html`<${TodayBody} w=${w} client=${client} now=${now} />`;
+  const f = (!client.provisionalName && client.firstName) || "ton élève";
+  return html`<div class="ca-plan">
+    <span class="tile neutral" aria-hidden="true"><${Icon} name="send" /></span>
+    <div class="grow stack" style="--gap:2px"><span class="strong">Rien de prévu avant son arrivée</span>
+      <span class="small sub">Sa première séance l'attend dès ${/^[aeiouyhàâäéèêëîïôöùûü]/i.test(f) ? "qu'" : "que "}${f} ouvre l'invitation.</span></div>
+  </div>`;
+}
+
+/** @param {{ w: World, client: Client, now: number }} props */
+function TodayBody({ w, client, now }) {
   const plan = useMemo(() => todayFor(w, client.id, now), [w, client.id, Math.floor(now / 60000)]);
   const live = sessionInProgress(w, client.id, now);
   const days = daysOf(w, client.id);
@@ -118,14 +133,12 @@ export function TodaySection({ w, client, now }) {
   const first = client.firstName || "Ton élève";
   const logs = day && Array.isArray(day.sessions) ? day.sessions.filter(l => l && l.status !== "en_cours") : [];
   const done = logs.filter(l => (l.sets || []).length || l.status === "faite");
-  const nothing = !day || (!day.readiness && !(day.sessions || []).length && !day.weight && !(day.meals || []).length && !(day.habits && Object.keys(day.habits).length));
   const r = day && day.readiness;
   const series = useMemo(() => (consent.corps !== false && date ? weightSeries(days, date, date) : []), [w, client.id, date]);
   const avg7 = series.length ? series[series.length - 1].avg7 : undefined;
   const nut = plan && plan.nutrition;
   const habits = Array.isArray(client.habits) ? client.habits : [];
   const showFood = consent.nutrition !== false;
-  const level = client.level || "essentiel";
 
   /** @type {any} */
   let session = null;
@@ -150,42 +163,41 @@ export function TodaySection({ w, client, now }) {
     </div>`;
   }
 
+  // Ce qui n'est pas partagé est dit une fois, en haut de la fiche ; ce qui n'est pas noté tient sur une ligne.
+  const formOn = consent.forme !== false, bodyOn = consent.corps !== false, foodOn = showFood && nutritionModeOf(client) !== "aucune";
+  const habitsOn = habits.length > 0 && showFood;
+  const hasForm = formOn && !!r;
+  const hasWeight = bodyOn && !!(day && day.weight);
+  const hasMeals = foodOn && !!nut && (mealCount(nut) > 0 || (nut.mode === "calories" && !!nut.week && nut.week.days > 0));
+  const habitsNoted = habitsOn && !!day && !!day.habits && habits.some(h => /** @type {any} */ (day.habits)[h] !== undefined);
+  const empty = nothingLine([formOn && !hasForm ? "forme" : "", bodyOn && !hasWeight ? "poids" : "", foodOn && !hasMeals ? "repas" : "", habitsOn && !habitsNoted ? "habitudes" : ""]);
+
+  const formTile = hasForm && r && html`<div class="card pad flat ca-tile">
+    <div class="ca-tile-h"><${Icon} name="battery-medium" /><span>Forme du jour</span></div>
+    <div class="stack" style="--gap:6px">
+      <${FormLine} icon="moon" label=${`${["Mauvaise nuit", "Nuit correcte", "Bonne nuit"][r.sleep - 1] || "Nuit"}${Number.isFinite(r.sleepH) ? ` (${num(/** @type {number} */ (r.sleepH), 1)}\u00a0h)` : ""}`} tone=${r.sleep === 1 ? "warn" : ""} />
+      <${FormLine} icon="zap" label=${["Énergie basse", "Énergie moyenne", "Énergie haute"][r.energy - 1] || "Énergie"} tone=${r.energy === 1 ? "warn" : ""} />
+      <${FormLine} icon=${r.pain && r.pain.score > 0 ? "triangle-alert" : "circle-check"} label=${r.pain && r.pain.score > 0 ? `Douleur : ${zoneLabel(r.pain.zone).toLowerCase()}, ${r.pain.score}/10` : "Aucune douleur"} tone=${r.pain && r.pain.score > 0 ? "danger" : "ok"} />
+    </div>
+  </div>`;
+  const weightTile = hasWeight && day && day.weight && html`<div class="card pad flat ca-tile">
+    <div class="ca-tile-h"><${Icon} name="scale" /><span>Poids</span></div>
+    <div class="stack" style="--gap:2px"><span class="mid-num">${fmtKg(day.weight.kg)}</span>
+      <span class="xs muted">${Number.isFinite(avg7) ? keepUnits(`moyenne 7 jours : ${fmtKg(Math.round(/** @type {number} */ (avg7) * 10) / 10)}`) : `pesée de ${fmtTime(day.weight.at, tzOf(client))}`}</span></div>
+  </div>`;
+
   return html`<div class="stack" style="--gap:12px">
     ${session}
     ${plan && plan.substitutions.length > 0 && !live && html`<div class="stack" style="--gap:4px">
       ${plan.substitutions.map(s => html`<p key=${s.itemId} class="ca-sub xs"><${Icon} name="repeat" /><span>${asSeenBy(s.why, client.firstName)}</span></p>`)}
     </div>`}
-    ${nothing && html`<p class="small muted ca-empty-line"><${Icon} name="clock" />Pas encore de saisie aujourd'hui.</p>`}
-    <div class="ca-grid2">
-      <div class="card pad flat ca-tile">
-        <div class="ca-tile-h"><${Icon} name="battery-medium" /><span>Forme du jour</span></div>
-        ${consent.forme === false ? html`<p class="small muted"><${Icon} name="lock" class="ca-inline" />${first} ne partage pas sa forme du jour.</p>`
-          : r ? html`<div class="stack" style="--gap:6px">
-            <${FormLine} icon="moon" label=${`${["Mauvaise nuit", "Nuit correcte", "Bonne nuit"][r.sleep - 1] || "Nuit"}${Number.isFinite(r.sleepH) ? ` (${num(/** @type {number} */ (r.sleepH), 1)} h)` : ""}`} tone=${r.sleep === 1 ? "warn" : ""} />
-            <${FormLine} icon="zap" label=${["Énergie basse", "Énergie moyenne", "Énergie haute"][r.energy - 1] || "Énergie"} tone=${r.energy === 1 ? "warn" : ""} />
-            <${FormLine} icon=${r.pain && r.pain.score > 0 ? "triangle-alert" : "circle-check"} label=${r.pain && r.pain.score > 0 ? `Douleur : ${zoneLabel(r.pain.zone).toLowerCase()}, ${r.pain.score}/10` : "Aucune douleur"} tone=${r.pain && r.pain.score > 0 ? "danger" : "ok"} />
-          </div>` : html`<p class="small muted">Pas de bilan de forme aujourd'hui.</p>`}
-      </div>
-      <div class="card pad flat ca-tile">
-        <div class="ca-tile-h"><${Icon} name="scale" /><span>Poids</span></div>
-        ${consent.corps === false ? html`<p class="small muted"><${Icon} name="lock" class="ca-inline" />${first} ne partage pas son poids.</p>`
-          : day && day.weight ? html`<div class="stack" style="--gap:2px"><span class="mid-num">${fmtKg(day.weight.kg)}</span>
-              <span class="xs muted">${Number.isFinite(avg7) ? `moyenne 7 jours : ${fmtKg(Math.round(/** @type {number} */ (avg7) * 10) / 10)}` : `pesée de ${fmtTime(day.weight.at, tzOf(client))}`}</span></div>`
-          : html`<p class="small muted">Pas de pesée aujourd'hui.</p>`}
-      </div>
-    </div>
-    ${level !== "essentiel" && html`<div class="card pad flat ca-tile">
+    ${empty && html`<p class="small muted ca-empty-line"><${Icon} name="clock" />${empty}</p>`}
+    ${formTile && weightTile ? html`<div class="ca-grid2">${formTile}${weightTile}</div>` : formTile || weightTile}
+    ${hasMeals && nut && html`<div class="card pad flat ca-tile">
       <div class="ca-tile-h"><${Icon} name="utensils" /><span>Repas</span></div>
-      ${!showFood ? html`<p class="small muted"><${Icon} name="lock" class="ca-inline" />${first} ne partage pas ses repas.</p>`
-        : nut && nut.meals > 0 ? html`<div class="stack" style="--gap:8px">
-          <div class="stack" style="--gap:4px"><div class="between xs"><span>Énergie</span><span class="tnum">${num(nut.eaten.kcal, 0)} / ${num(nut.kcal, 0)} kcal</span></div>
-            <${ProgressBar} value=${nut.kcal ? nut.eaten.kcal / nut.kcal : 0} tone=${nut.over > 0 ? "warn" : "accent"} label="Énergie du jour" /></div>
-          <div class="stack" style="--gap:4px"><div class="between xs"><span>Protéines</span><span class="tnum">${num(nut.eaten.protein, 0)} / ${num(nut.protein, 0)} g</span></div>
-            <${ProgressBar} value=${nut.protein ? nut.eaten.protein / nut.protein : 0} tone="ok" label="Protéines du jour" /></div>
-          <span class="xs muted">${plural(nut.meals, "repas", "repas")} noté${nut.meals > 1 ? "s" : ""}${nut.estimated ? " · cibles estimées" : ""}</span>
-        </div>` : html`<p class="small muted">Pas de repas noté aujourd'hui.</p>`}
+      <${MealsBody} nut=${nut} />
     </div>`}
-    ${habits.length > 0 && showFood && html`<div class="card pad flat ca-tile">
+    ${habitsNoted && html`<div class="card pad flat ca-tile">
       <div class="ca-tile-h"><${Icon} name="circle-check" /><span>Habitudes</span></div>
       <ul class="ca-habits">
         ${habits.map(h => {
@@ -198,6 +210,164 @@ export function TodaySection({ w, client, now }) {
       </ul>
     </div>`}
   </div>`;
+}
+
+/** Nombre de repas notés (`meals` : nombre, ou liste dans les anciennes formes). @param {any} nut */
+const mealCount = nut => (Array.isArray(nut.list) ? nut.list.length : Array.isArray(nut.meals) ? nut.meals.length : Number.isFinite(nut.meals) ? nut.meals : 0);
+
+/**
+ * Repas du jour selon le mode choisi par le coach (K6), d'après le moteur, jamais de cible inventée :
+ * « habitudes » sans chiffres ; « calories » total du jour et moyenne 7 jours face à la cible, sans « reste » ni
+ * verdict du jour ; « macros » énergie et protéines du jour face à la cible.
+ * @param {{ nut: any }} props
+ */
+function MealsBody({ nut }) {
+  const isN = (/** @type {unknown} */ v) => typeof v === "number" && Number.isFinite(v) && v > 0;
+  const eaten = nut.eaten || {};
+  const n = mealCount(nut);
+  const t = nut.target && isN(nut.target.kcal) ? nut.target : null;
+  const meals = html`<span class="xs muted">${n ? `${plural(n, "repas", "repas")} noté${n > 1 ? "s" : ""} aujourd'hui` : "Aucun repas noté aujourd'hui"}</span>`;
+  if (nut.mode === "habitudes") return html`<div class="stack" style="--gap:4px">${meals}</div>`;
+  if (nut.mode === "calories") {
+    const wk = nut.week && isN(nut.week.kcalAvg) ? nut.week : null;
+    return html`<div class="stack" style="--gap:8px">
+      ${isN(eaten.kcal) && html`<div class="between xs"><span>Aujourd'hui</span><span class="tnum">${num(eaten.kcal, 0)} kcal</span></div>`}
+      ${wk && html`<div class="stack" style="--gap:4px"><div class="between xs"><span>Moyenne sur 7 jours</span>
+          <span class="tnum">${num(wk.kcalAvg, 0)}${t ? ` / ${num(t.kcal, 0)}` : ""} kcal</span></div>
+        ${t && html`<${ProgressBar} value=${wk.kcalAvg / t.kcal} tone="accent" label="Moyenne de la semaine face à la cible" />`}
+        <span class="xs muted">${plural(wk.days, "jour noté", "jours notés")} sur 7</span></div>`}
+      ${!t && html`<span class="xs muted">Pas encore de cible chiffrée.</span>`}
+      ${meals}
+    </div>`;
+  }
+  if (!t) return html`<div class="stack" style="--gap:4px">${isN(eaten.kcal) ? html`<span class="small tnum">${num(eaten.kcal, 0)} kcal notées aujourd'hui</span>` : null}<span class="xs muted">Pas encore de cible chiffrée.</span>${meals}</div>`;
+  const protT = isN(t.protein) ? t.protein : null;
+  return html`<div class="stack" style="--gap:8px">
+    <div class="stack" style="--gap:4px"><div class="between xs"><span>Énergie</span><span class="tnum">${num(eaten.kcal || 0, 0)} / ${num(t.kcal, 0)} kcal</span></div>
+      <${ProgressBar} value=${(eaten.kcal || 0) / t.kcal} tone=${nut.over > 0 ? "warn" : "accent"} label="Énergie du jour" /></div>
+    ${protT && html`<div class="stack" style="--gap:4px"><div class="between xs"><span>Protéines</span><span class="tnum">${num(eaten.protein || 0, 0)} / ${num(protT, 0)} g</span></div>
+      <${ProgressBar} value=${(eaten.protein || 0) / protT} tone="ok" label="Protéines du jour" /></div>`}
+    ${meals}
+  </div>`;
+}
+
+/* ---------------- « Séance faite avec moi » (présentiel) ---------------- */
+
+/** Mot de l'effort ressenti (échelle 1 à 10). @param {number} v */
+export const effortWord = v => (v <= 4 ? "facile" : v <= 6 ? "modéré" : v <= 8 ? "dur" : v === 9 ? "très dur" : "maximal");
+
+/**
+ * Séances notables pour une date : celle prévue par l'agenda, sinon la première du programme.
+ * @param {World} w @param {string} clientId @param {string} date @param {number} now @returns {string}
+ */
+function plannedSessionId(w, clientId, date, now) {
+  const p = programFor(w, clientId);
+  if (!p || !Array.isArray(p.sessions) || !p.sessions.length) return "";
+  const ag = agendaFor(w, clientId, now);
+  const d = ag ? ag.days.find(x => x.date === date && x.sessionId) : null;
+  return (d && d.sessionId) || p.sessions[0].id;
+}
+
+/**
+ * Feuille « Séance faite avec moi » : la séance prévue ce jour-là, cochée telle quelle ; le coach ajuste séries,
+ * répétitions, charges et effort, puis note (forfait décompté ou paiement à la séance, comme le dit la feuille).
+ * @param {{ w: World, clientId: string, date?: string, now: number, onClose: () => void, onDone?: () => void }} props
+ */
+export function LogSessionSheet({ w, clientId, date, now, onClose, onDone }) {
+  const toast = useToast();
+  const client = clientOf(w, clientId);
+  const program = programFor(w, clientId);
+  const tz = client ? tzOf(client) : "Europe/Paris";
+  const today = client ? todayOf(client, now) : "";
+  const day = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : today;
+  const [sid, setSid] = useState(() => plannedSessionId(w, clientId, day, now));
+  const at = day === today ? now : tsAt(day, 12, 0, tz);
+  const plan = useMemo(() => (sid ? todayFor(w, clientId, at, { sessionId: sid }) : null), [sid, clientId, day]);
+  const items = plan ? plan.items.filter(it => it.sets.length > 0) : [];
+  /** @typedef {{ on: boolean, sets: number, reps: number|null, kg: number|null, sec: number|null }} Row */
+  const init = () => /** @type {Record<string, Row>} */ (Object.fromEntries(items.map(it => {
+    const s0 = it.sets[0] || /** @type {any} */ ({});
+    return [it.itemId, { on: true, sets: it.sets.length, reps: Number.isFinite(s0.reps) ? s0.reps : null, kg: Number.isFinite(s0.kg) && s0.kg > 0 ? s0.kg : null, sec: Number.isFinite(s0.sec) ? s0.sec : null }];
+  })));
+  const [rows, setRows] = useState(init);
+  const [rowsFor, setRowsFor] = useState(sid);
+  const [open, setOpen] = useState(/** @type {string|null} */ (null));
+  const [rpe, setRpe] = useState(7);
+  if (rowsFor !== sid) { setRowsFor(sid); setRows(init()); setOpen(null); }
+  if (!client || !program) return null;
+  const first = client.firstName || "ton élève";
+  const b = client.billing || /** @type {any} */ ({});
+  const total = Number.isFinite(b.sessionsTotal) ? b.sessionsTotal : 0;
+  const used = Number.isFinite(b.sessionsUsed) ? b.sessionsUsed : 0;
+  const effect = b.formula === "forfait" && total > 0 ? `1 séance décomptée du forfait (${used + 1} sur ${total} après celle-ci).`
+    : b.formula === "seance" && b.price > 0 ? `Un paiement de ${eur(b.price)} est créé (séance à l'unité).` : "";
+  /** @param {string} id @param {Partial<Row>} patch */
+  const edit = (id, patch) => setRows(x => ({ ...x, [id]: { ...x[id], ...patch } }));
+  const chosen = items.filter(it => rows[it.itemId] && rows[it.itemId].on);
+  const when = day === today ? "aujourd'hui" : fmtDayRel(day, today);
+
+  const save = () => {
+    /** @type {any[]} */
+    const sets = [];
+    for (const it of chosen) {
+      const r = rows[it.itemId];
+      for (let i = 0; i < Math.max(1, r.sets); i++) {
+        /** @type {any} */
+        const s = { itemId: it.itemId };
+        if (r.reps !== null) s.reps = r.reps;
+        if (r.kg !== null) s.kg = r.kg;
+        if (r.sec !== null) s.sec = r.sec;
+        if (s.reps === undefined && s.sec === undefined) s.reps = 1;
+        sets.push(s);
+      }
+    }
+    const t = Date.now();
+    /** @type {any} */
+    const args = { clientId, sessionId: sid, rpe, sets };
+    if (day !== today) args.date = day;
+    const token = store.update(`Séance en présentiel ${deNom(first)}`, x => logSessionForClient(x, args, t));
+    if (!token) { toast(`Rien n'a été noté : une séance est déjà notée ${when} pour ${first}.`, { tone: "danger" }); return; }
+    haptic("success");
+    toast(`Séance notée pour ${first}${effect ? ` · ${effect.replace(/\.$/, "")}` : ""}.`, { tone: "ok", undo: () => store.revert(token) });
+    if (onDone) onDone(); else onClose();
+  };
+
+  return html`<${Sheet} open=${true} onClose=${onClose} title="Séance faite avec moi"
+      footer=${html`<${Button} kind="secondary" onClick=${onClose}>Annuler<//><${Button} kind="primary" icon="check" disabled=${!chosen.length} onClick=${save}>Noter la séance<//>`}>
+    <div class="stack ca-scope ca-log" style="--gap:14px">
+      <p class="small sub" style="margin:0">${first}, ${when}${day !== today ? ` (${fmtShort(day)})` : ""}. Coche ce qui a été fait, ajuste si besoin.</p>
+      ${program.sessions.length > 1 && html`<${Chips} label="Séance">
+        ${program.sessions.map(se => html`<${Chip} key=${se.id} pressed=${se.id === sid} onClick=${() => setSid(se.id)}>${se.name}<//>`)}
+      <//>`}
+      ${!items.length ? html`<${Notice} icon="dumbbell">Cette séance n'a pas d'exercice à noter.<//>`
+        : html`<ul class="ca-log-list">
+          ${items.map(it => {
+            const r = rows[it.itemId];
+            if (!r) return null;
+            const sum = [`${r.sets} × ${r.sec !== null && r.reps === null ? `${r.sec} s` : r.reps ?? "—"}`, r.kg !== null ? fmtKg(r.kg) : ""].filter(Boolean).join(" · ");
+            const isOpen = open === it.itemId;
+            return html`<li key=${it.itemId} class=${`ca-log-item${r.on ? "" : " off"}`}>
+              <div class="ca-log-row">
+                <${Check} checked=${r.on} onChange=${(/** @type {boolean} */ v) => edit(it.itemId, { on: v })} label=${`${it.name} : fait`} />
+                <span class="grow stack" style="--gap:1px;min-width:0"><span class="small strong clamp1">${it.name}</span><span class="xs sub tnum">${sum}</span></span>
+                ${r.on && html`<button type="button" class="btn ghost ca-tap" aria-expanded=${String(isOpen)} onClick=${() => { haptic("tick"); setOpen(isOpen ? null : it.itemId); }}>${isOpen ? "OK" : "Ajuster"}</button>`}
+              </div>
+              ${r.on && isOpen && html`<div class="ca-log-edit">
+                <label class="ca-log-f"><span class="xs muted">Séries</span><${Stepper} value=${r.sets} min=${1} max=${10} step=${1} decimals=${0} label=${`${it.name} : séries`} onChange=${(/** @type {number} */ v) => edit(it.itemId, { sets: v })} /></label>
+                ${r.reps !== null && html`<label class="ca-log-f"><span class="xs muted">Répétitions</span><${Stepper} value=${r.reps} min=${1} max=${100} step=${1} decimals=${0} label=${`${it.name} : répétitions`} onChange=${(/** @type {number} */ v) => edit(it.itemId, { reps: v })} /></label>`}
+                ${r.sec !== null && r.reps === null && html`<label class="ca-log-f"><span class="xs muted">Durée</span><${Stepper} value=${r.sec} min=${5} max=${3600} step=${5} decimals=${0} unit="s" label=${`${it.name} : durée en secondes`} onChange=${(/** @type {number} */ v) => edit(it.itemId, { sec: v })} /></label>`}
+                ${r.kg !== null && html`<label class="ca-log-f"><span class="xs muted">Charge</span><${Stepper} value=${r.kg} min=${0} max=${500} step=${2.5} decimals=${2} unit="kg" label=${`${it.name} : charge en kilos`} onChange=${(/** @type {number} */ v) => edit(it.itemId, { kg: v })} /></label>`}
+              </div>`}
+            </li>`;
+          })}
+        </ul>`}
+      <div class="ca-log-effort">
+        <span class="stack" style="--gap:1px"><span class="small strong">Effort ressenti</span><span class="xs muted">${rpe}/10 : ${effortWord(rpe)}</span></span>
+        <${Stepper} value=${rpe} min=${1} max=${10} step=${1} decimals=${0} label="Effort ressenti sur 10" onChange=${(/** @type {number} */ v) => setRpe(v)} />
+      </div>
+      ${effect && html`<p class="xs muted" style="margin:0"><${Icon} name="wallet" class="ca-inline" />${effect}</p>`}
+    </div>
+  <//>`;
 }
 
 /** Statut d'un jour d'agenda en mots + icône + ton. @param {import("../../engine/agenda.js").AgendaDay} d */

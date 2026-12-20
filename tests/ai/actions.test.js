@@ -46,10 +46,23 @@ test("série : une valeur hors bornes refuse toute l'action (jamais ramenée dan
   assert.match(why1({ type: "serie", exercise: "Squat", sets: 21, reps: 5, kg: 501 }), /séries et charge hors limites/);
   assert.match(why1({ type: "serie", exercise: "Squat", reps: 8.5 }), /répétitions hors limites/);
   assert.match(why1({ type: "serie", exercise: "Course", m: 0 }), /distance hors limites/);
-  assert.match(why1({ type: "serie", exercise: "Gainage", sec: 7201 }), /durée hors limites/);
-  assert.match(why1({ type: "serie", exercise: "Squat", sets: 4 }), /aucune répétition, charge, durée ou distance/);
+  assert.match(why1({ type: "serie", exercise: "Gainage", sec: 21601 }), /durée hors limites/);
+  assert.match(why1({ type: "serie", exercise: "Squat", sets: 4 }), /^Squat : aucune répétition, durée ou distance$/);
   assert.equal(why1({ type: "serie", reps: 5 }), "exercice manquant");
   assert.deepEqual(ACTION_BOUNDS.reps, [1, 200]);
+});
+
+test("série : jamais sans répétitions, durée ni distance (l'aperçu ne promet que ce qui sera noté)", () => {
+  // « squat 80 kilos » : une charge seule ne se note pas → refusée, avec une raison que la vue sait dire.
+  assert.equal(why1({ type: "serie", exercise: "Squat barre", kg: 80 }), "Squat barre : aucune répétition, durée ou distance");
+  assert.equal(why1({ type: "serie", exercise: "Squat barre", sets: 3, kg: 80, feel: "facile" }), "Squat barre : aucune répétition, durée ou distance");
+  assert.equal(why1({ type: "serie", itemId: "it-squat", exercise: "", kg: 80, rir: 2 }), "Squat barre : aucune répétition, durée ou distance", "nom repris de la séance");
+  assert.deepEqual(ok1({ type: "serie", exercise: "Squat barre", reps: 8, kg: 80 }), { type: "serie", exercise: "Squat barre", exerciseId: "squat", reps: 8, kg: 80 });
+  assert.deepEqual(ok1({ type: "serie", exercise: "Gainage planche", sec: 45 }), { type: "serie", exercise: "Gainage planche", exerciseId: "gainage-planche", sec: 45 });
+  assert.deepEqual(ok1({ type: "serie", exercise: "Course à pied", m: 5000, kg: 0 }), { type: "serie", exercise: "Course à pied", exerciseId: "course", kg: 0, m: 5000 });
+  // Une série acceptée a toujours de quoi être notée (règle de dictation-apply : reps, sec ou m).
+  const many = [{ type: "serie", exercise: "Squat", kg: 60 }, { type: "serie", exercise: "Squat", sets: 2 }, { type: "serie", exercise: "Squat", reps: 5, kg: 60 }];
+  for (const a of validateActions(many, CTX).ok) assert.ok("reps" in a || "sec" in a || "m" in a, JSON.stringify(a));
 });
 
 test("niveau essentiel : ni kcal, ni protéines, ni répétitions en réserve", () => {
@@ -75,6 +88,13 @@ test("forme : échelles 1 à 3, sommeil 0 à 16 h, douleur avec zone du contexte
   const anyZone = validateActions([{ type: "forme", pain: { zone: "cheville", score: 2 } }], { ...CTX, zones: [] });
   assert.equal(anyZone.ok.length, 1, "sans zones dans le contexte : toutes les zones connues");
   assert.ok(ZONE_IDS.includes("cheville"));
+  // Les mots de l'élève sur la douleur (analyse locale) restent avec elle : du texte, nettoyé, 200 caractères au plus.
+  assert.deepEqual(ok1({ type: "forme", pain: { zone: "genou", score: 6, note: "  mal au genou droit\nen descendant les escaliers 6/10 " } }),
+    { type: "forme", pain: { zone: "genou", score: 6, note: "mal au genou droit en descendant les escaliers 6/10" } });
+  assert.equal(/** @type {any} */ (ok1({ type: "forme", pain: { zone: "genou", score: 6, note: "a".repeat(500) } })).pain.note.length, 200);
+  for (const note of [42, "", "   ", { x: 1 }, null]) {
+    assert.deepEqual(ok1({ type: "forme", pain: { zone: "genou", score: 6, note } }), { type: "forme", pain: { zone: "genou", score: 6 } }, String(note));
+  }
 });
 
 test("poids, habitude, séance faite, note au coach", () => {
@@ -103,6 +123,8 @@ test("describeAction : reçus lisibles, sans vocabulaire interdit", () => {
     [{ type: "serie", exercise: "Squat barre", sets: 4, reps: 8, kg: 60, feel: "facile", rir: 2 }, "Squat barre : 4 × 8 à 60 kg (facile, 2 en réserve)"],
     [{ type: "serie", exercise: "Gainage", sets: 3, sec: 45 }, "Gainage : 3 × 45 s"],
     [{ type: "serie", exercise: "Course à pied", m: 5000 }, "Course à pied : 5 km"],
+    [{ type: "serie", exercise: "Course à pied", m: 10000, sec: 3300 }, "Course à pied : 10 km en 55 min"],
+    [{ type: "serie", exercise: "Rameur", m: 2000, sec: 510 }, "Rameur : 2 km en 8 min 30 s"],
     [{ type: "serie", exercise: "Vélo", sec: 5400 }, "Vélo : 1 h 30"],
     [{ type: "serie", exercise: "Pompes", reps: 20 }, "Pompes : 20 répétitions"],
     [{ type: "serie", exercise: "Squat", kg: 100 }, "Squat : 100 kg"],

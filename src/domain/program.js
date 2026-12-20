@@ -113,10 +113,6 @@ function safeJson(v) {
     return String(typeof v);
   }
 }
-/** Copie profonde (données JSON uniquement). @template T @param {T} v @returns {T} */
-function deep(v) {
-  return v === undefined ? v : JSON.parse(JSON.stringify(v));
-}
 /** Nombre à la française : 62,5. @param {number} n */
 const fr = n => String(Math.round(n * 100) / 100).replace(".", ",");
 /** « 45 s », « 1 min 30 », « 2 min », « 1 h 05 ». @param {number} sec */
@@ -190,7 +186,26 @@ function repairItem(raw, fallbackId, ctx) {
   if (alts.length) it.alternatives = alts;
   const src = para(r.sourceText, 1000);
   if (src) it.sourceText = src;
+  const video = videoUrlOf(r.videoUrl);
+  if (video) it.videoUrl = video;
   return it;
+}
+
+/**
+ * Lien vers la démo d'un exercice (YouTube, Instagram…) : `https://` seulement, 300 caractères au plus, sans espace ;
+ * sinon chaîne vide (le champ est alors retiré).
+ * @param {unknown} v @returns {string}
+ */
+export function videoUrlOf(v) {
+  if (typeof v !== "string") return "";
+  const s = v.trim();
+  if (!s || s.length > 300 || !/^https:\/\/[^\s/?#]+\.[^\s/?#]+/i.test(s) || /[\s\u0000-\u001f\u007f<>"]/.test(s)) return "";
+  try {
+    const u = new URL(s);
+    return u.protocol === "https:" && !!u.hostname && !u.username && !u.password ? s : "";
+  } catch {
+    return "";
+  }
 }
 
 /** @param {unknown} raw @param {string} fallbackId @param {Ctx} ctx @returns {Block} */
@@ -271,7 +286,8 @@ function repairUnsafe(p, link) {
   const r = isObj(p) ? p : Array.isArray(p) ? { sessions: p } : typeof p === "string" ? { name: "", sessions: [p] } : {};
   /** @type {Ctx} */
   const ctx = { used: new Set(), link };
-  const pid = idOf(r.id, `prg-${hash(safeJson(p)).toString(36)}`, ctx);
+  // Repli dérivé du contenu, calculé seulement sans id lisible (sérialiser tout le programme coûte cher).
+  const pid = idOf(r.id, line(r.id, 80) ? "" : `prg-${hash(safeJson(p)).toString(36)}`, ctx);
   const sessions = flat(r.sessions).slice(0, LIMITS.sessions).map((s, i) => repairSession(s, i, pid, ctx));
   /** @type {Program} */
   const out = {
@@ -303,7 +319,59 @@ function repairUnsafe(p, link) {
   if (tv != null) out.templateVersion = tv;
   const clientId = line(r.clientId, 80);
   if (clientId) out.clientId = clientId;
+  if (isObj(r.templateItems)) {
+    /** @type {Record<string, string>} */
+    const ti = {};
+    let k = 0;
+    for (const [id, sig] of Object.entries(r.templateItems)) {
+      if (k++ >= LIMITS.sessions * LIMITS.blocks) break;
+      const i = line(id, 80), v = line(sig, 16);
+      if (i && v) ti[i] = v;
+    }
+    if (Object.keys(ti).length) out.templateItems = ti;
+  }
+  if (isObj(r.templateHead)) {
+    /** @type {NonNullable<Program["templateHead"]>} */
+    const th = {};
+    for (const k of /** @type {const} */ (["name", "weeks", "notes"])) {
+      const v = line(r.templateHead[k], 16);
+      if (v) th[k] = v;
+    }
+    if (Object.keys(th).length) out.templateHead = th;
+  }
   return out;
+}
+
+/**
+ * Empreinte d'un exercice tel que le modèle le prescrit (sans la charge ni les alternatives, réglages propres à
+ * l'élève) : sert à savoir si le modèle a changé cet exercice depuis la copie.
+ * @param {Item} it @returns {string}
+ */
+export function itemSig(it) {
+  if (!isObj(it)) return "";
+  const { kg, alternatives, sourceText, id, ...rest } = /** @type {any} */ (it);
+  return hash(safeJson(rest)).toString(36);
+}
+/**
+ * Empreintes de tous les exercices d'un programme, par id (gardées dans la copie d'un élève : `templateItems`).
+ * @param {Program} p @returns {Record<string, string>}
+ */
+export function templateSig(p) {
+  /** @type {Record<string, string>} */
+  const out = {};
+  for (const s of isObj(p) && Array.isArray(p.sessions) ? p.sessions : []) for (const it of itemsOf(s)) out[it.id] = itemSig(it);
+  return out;
+}
+/**
+ * Empreinte de l'en-tête d'un modèle (nom, durée, notes), gardée dans la copie d'un élève (`templateHead`) : sert à
+ * savoir si le modèle a changé l'un d'eux depuis la copie. Sinon, la valeur de l'élève (durée prolongée, nom ou notes
+ * écrits pour lui) est gardée quand le modèle est appliqué. La durée est gardée en clair (« 0 » : sans durée).
+ * @param {Program} p @returns {{ name:string, weeks:string, notes:string }}
+ */
+export function headSig(p) {
+  const r = /** @type {any} */ (isObj(p) ? p : {});
+  const weeks = typeof r.weeks === "number" && Number.isFinite(r.weeks) ? r.weeks : 0;
+  return { name: hash(String(r.name || "")).toString(36), weeks: String(weeks), notes: hash(String(r.notes || "")).toString(36) };
 }
 
 /**
@@ -446,15 +514,38 @@ export function newItem(exerciseIdOrName, patch = {}) {
 /* ================= Copie liée ================= */
 
 /**
+ * Modèle réparé (en JSON), empreintes de ses exercices et de son en-tête, par objet modèle. Les modèles ne se modifient
+ * pas sur place (bibliothèque partagée, monde immuable : un changement crée un nouvel objet) ; garde-fou en plus :
+ * version, date, liste des séances, nom, durée et notes doivent être les mêmes.
+ * @type {WeakMap<object, { version:unknown, updatedAt:unknown, sessions:unknown, name:unknown, weeks:unknown, notes:unknown,
+ *   json:string, sig:Record<string, string>, head:{ name:string, weeks:string, notes:string } }>}
+ */
+const CLONE_BASE = new WeakMap();
+
+/**
  * Copie profonde d'un modèle pour un élève. Les ids des séances, blocs et exercices sont conservés
- * (c'est ce qui permet d'appliquer plus tard les changements du modèle).
+ * (c'est ce qui permet d'appliquer plus tard les changements du modèle). La copie garde l'empreinte de chaque exercice
+ * (`templateItems`) et de l'en-tête du modèle (`templateHead` : nom, durée, notes).
  * @param {Program} template
  * @param {{ clientId:string, id?:string, now?:number }} opts
  * @returns {Program}
  */
 export function cloneForClient(template, { clientId, id, now } = /** @type {any} */ ({})) {
-  const base = repairProgram(template);
-  const copy = deep(base);
+  // Réparer un modèle coûte cher : fait une fois par objet modèle, puis chaque copie part du JSON gardé.
+  const t = /** @type {any} */ (template);
+  let hit = isObj(t) ? CLONE_BASE.get(t) : undefined;
+  if (!hit || hit.version !== t.version || hit.updatedAt !== t.updatedAt || hit.sessions !== t.sessions
+    || hit.name !== t.name || hit.weeks !== t.weeks || hit.notes !== t.notes) {
+    const fixed = repairProgram(template);
+    const o = isObj(t) ? t : {};
+    hit = { version: o.version, updatedAt: o.updatedAt, sessions: o.sessions, name: o.name, weeks: o.weeks, notes: o.notes,
+      json: JSON.stringify(fixed), sig: templateSig(fixed), head: headSig(fixed) };
+    if (isObj(t)) CLONE_BASE.set(t, hit);
+  }
+  /** @type {Program} */
+  const copy = JSON.parse(hit.json);
+  const base = { id: copy.id, version: copy.version, updatedAt: copy.updatedAt };
+  const sig = { ...hit.sig };
   copy.id = line(id, 80) || `${base.id}-${line(clientId, 60) || "eleve"}`;
   copy.templateId = base.id;
   copy.templateVersion = base.version;
@@ -463,6 +554,9 @@ export function cloneForClient(template, { clientId, id, now } = /** @type {any}
   else delete copy.clientId;
   copy.version = 1;
   copy.updatedAt = typeof now === "number" && Number.isFinite(now) && now >= 0 ? now : base.updatedAt;
+  if (Object.keys(sig).length) copy.templateItems = sig;
+  else delete copy.templateItems;
+  copy.templateHead = { ...hit.head };
   return copy;
 }
 
@@ -507,12 +601,33 @@ export function describeItem(item) {
 const tours = n => `${n} ${n > 1 ? "tours" : "tour"}`;
 
 /**
- * En-tête lisible d'un bloc : « Superset · 3 tours », « EMOM 12 min », « AMRAP 10 min »,
- * « Intervalles 8 × 30 s / 30 s ».
- * @param {Block} block
+ * Nom d'un type de bloc pour un niveau d'élève, avec la durée si elle est donnée. Les sigles EMOM et AMRAP en Expert
+ * seulement ; sinon des mots : « Chaque minute · 10 min », « Max de tours · 12 min ». Les autres types gardent leur nom
+ * (« Circuit », « Mobilité · 8 min »). Le coach voit les sigles : passe "expert".
+ * @param {BlockType|string} type @param {Level|'tous'|string|null|undefined} level @param {number} [minutes]
  * @returns {string}
  */
-export function describeBlock(block) {
+export function blockLabel(type, level, minutes) {
+  const expert = level === "expert";
+  const mins = typeof minutes === "number" && Number.isFinite(minutes) && minutes > 0 ? `${fr(minutes)} min` : "";
+  const short = type === "emom" || type === "amrap";
+  const name = type === "emom" ? (expert ? "EMOM" : "Chaque minute")
+    : type === "amrap" ? (expert ? "AMRAP" : "Max de tours")
+      : type === "texte" ? "Consigne"
+        : (BLOCK_TYPES.find(b => b.type === type) || { label: "Bloc" }).label;
+  if (!mins) return name;
+  return short && expert ? `${name} ${mins}` : `${name} · ${mins}`;
+}
+
+/**
+ * En-tête lisible d'un bloc : « Superset · 3 tours », « EMOM 12 min », « AMRAP 10 min »,
+ * « Intervalles 8 × 30 s / 30 s ». Avec un niveau autre qu'Expert, EMOM et AMRAP en mots (voir `blockLabel`) :
+ * « Chaque minute · 12 min », « Max de tours · 10 min ». Sans niveau : les sigles (écrans du coach).
+ * @param {Block} block
+ * @param {Level|'tous'|string} [level]
+ * @returns {string}
+ */
+export function describeBlock(block, level = "expert") {
   if (!isObj(block)) return "";
   const b = /** @type {Block} */ (block);
   const rest = typeof b.restSec === "number" && b.restSec > 0 ? ` · repos ${fmtSec(b.restSec)}` : "";
@@ -525,9 +640,8 @@ export function describeBlock(block) {
     case "circuit":
       return `Circuit${b.rounds ? ` · ${tours(b.rounds)}` : ""}${rest}`;
     case "emom":
-      return mins ? `EMOM ${mins}` : "EMOM";
     case "amrap":
-      return mins ? `AMRAP ${mins}` : "AMRAP";
+      return blockLabel(b.type, level, b.minutes);
     case "intervalles": {
       const first = Array.isArray(b.items) ? b.items.find(i => isObj(i) && (i.sec || i.m)) : undefined;
       const work = first ? (first.m ? fmtDist(first.m) : fmtSec(/** @type {number} */ (first.sec))) : "";
@@ -792,6 +906,7 @@ function diffSession(a, b, out) {
     if (op !== np) out.push({ kind: "modif", label: `${where} : ${it.name} ${op || "—"} → ${np || "—"}` });
     if ((old.note || "") !== (it.note || "")) out.push({ kind: "modif", label: `${where} : ${it.name}, note modifiée` });
     if (!same(old.alternatives || [], it.alternatives || [])) out.push({ kind: "modif", label: `${where} : ${it.name}, alternatives modifiées` });
+    if ((old.videoUrl || "") !== (it.videoUrl || "")) out.push({ kind: "modif", label: `${where} : ${it.name}, lien de démo ${!it.videoUrl ? "retiré" : old.videoUrl ? "modifié" : "ajouté"}` });
   }
   // ordre
   const common = bI.filter(i => pair.has(i.id)).map(i => /** @type {Item} */ (pair.get(i.id)).id);

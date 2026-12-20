@@ -21,6 +21,7 @@ function soloWorld(start, perWeek) {
   /** @type {World} */
   let w = { v: 1, ns: "test", createdAt: t, coach: demoCoach(), clients: [], programs: [], days: {}, messages: [], checkins: [], decisions: [], cards: {}, me: { clientId: null } };
   w = E.addClient(w, { firstName: "Alex", level: "complet", timezone: tz, id: "alex", templateId: "tpl-fullbody-debutant" }, t);
+  w = E.acceptInvite(w, { code: /** @type {any} */ (w.clients[0].invite).code }, t);
   const p = E.programFor(w, "alex");
   assert.ok(p);
   return E.updateProgram(w, { program: { ...p, schedule: { mode: "souple", perWeek } } }, t);
@@ -205,7 +206,7 @@ test("bilan, carte et fiche : 2 séances faites pour 1 prévue", () => {
   const card = E.queue(w, now, { all: true }).find(x => x.clientId === "alex" && x.type === "bilan");
   assert.ok(card);
   assert.match(card.why, /Semaine du 7 déc\. : 2 séances faites \(1 prévue\)\./);
-  assert.match(E.draftFor(w, card, now), /2 séances faites \(1 prévue\), rien à redire/);
+  assert.match(E.draftFor(w, card, now), /^Alex, je n'ai pas eu tes réponses cette semaine : 2 séances faites \(1 prévue\)\./);
   // Aucun texte « N séances sur M » avec N > M, nulle part.
   const texts = [ck.summary.text, card.why, card.title, E.draftFor(w, card, now), E.clientState(w, "alex", now).sentence, E.clientState(w, "alex", now).detail,
     E.clientState(w, "alex", tsAt("2026-12-10", 20, 0, "Europe/Paris")).detail];
@@ -219,6 +220,6 @@ test("démo : aucun « N séances sur M » avec N > M", () => {
   for (const ck of DEMO.checkins) if (ck.summary) texts.push(ck.summary.text);
   for (const card of E.queue(DEMO, NOW, { all: true })) texts.push(card.title, card.why, E.draftFor(DEMO, card, NOW));
   for (const c of DEMO.clients) { const s = E.clientState(DEMO, c.id, NOW); texts.push(s.sentence, s.detail); }
-  assert.ok(texts.some(t => /séances faites \(\d+ prévues?\)/.test(t)), "le cas existe dans la démo (Camille)");
+  // Le cas « 2 séances faites (1 prévue) » est vérifié sur un monde construit (test précédent).
   for (const t of texts) for (const m of t.matchAll(/(\d+) (?:séances?|séries?) sur (\d+)/g)) assert.ok(Number(m[1]) <= Number(m[2]), t);
 });

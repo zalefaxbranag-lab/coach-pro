@@ -10,6 +10,7 @@ import { Select, Stat, Empty } from "../../ui/components.js";
 import { LineChart, BarChart, Sparkline } from "../../ui/charts.js";
 import { Icon } from "../../ui/icons.js";
 import { NotShared } from "./client-today.js";
+import { deNom } from "./queue-logic.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -66,7 +67,7 @@ export function TrendsSection({ w, client, now }) {
           <${LineChart} points=${series.map(p => ({ x: p.date, y: pick(p, unit) }))} fmt=${(/** @type {number} */ v) => fmtUnit(v, unit)} fmtX=${fmtDM}
             label=${`Meilleure série par séance : ${cur ? names(cur) : ""}`} seriesLabel="Meilleure série" height=${170} />
         </div>`
-        : html`<${Empty} icon="dumbbell" title="Pas encore assez de séances" text=${`Les courbes apparaissent après deux séances de ${first}.`} />`}
+        : html`<${Empty} icon="dumbbell" title="Pas encore assez de séances" text=${`Les courbes apparaissent après deux séances ${deNom(first)}.`} />`}
     </section>
 
     <section class="stack" style="--gap:10px" aria-label="Poids">

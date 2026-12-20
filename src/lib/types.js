@@ -3,16 +3,32 @@
 /** @typedef {'essentiel'|'complet'|'expert'} Level */
 /** @typedef {'remise_en_forme'|'perte_de_poids'|'prise_de_muscle'|'force'|'course'|'sante_bien_etre'|'performance'} GoalType */
 /** @typedef {{ id:string, firstName:string, lastName:string, brand:{color:string}, word:'élève'|'client'|'athlète',
- *   rules:CoachRules, proCard?:string }} Coach */
+ *   rules:CoachRules, proCard?:string, replyDelay?:string, revenueBefore?:Record<string, number> }} Coach
+ * replyDelay : délai de réponse annoncé (« sous 24 h en semaine », 60 caractères au plus) ;
+ * revenueBefore : € encaissés dans l'année avant Élan, par année (« 2026 » → 21000). */
 /** @typedef {{ missed:'decaler'|'sauter'|'rattraper_weekend', progression:'double'|'lineaire'|'ressenti',
  *   deload:{mode:'toutes'|'signaux'|'jamais', every:number}, painThreshold:number,
  *   assistant:'saisies'|'saisies_questions', autoProgression:boolean }} CoachRules */
-/** @typedef {{ id:string, firstName:string, lastName:string, hue:number, birthYear:number, sex:'F'|'M'|'X',
- *   heightCm?:number, format?:'distance'|'presentiel'|'hybride', invite?:{code:string, sentAt:number, joinedAt?:number},
+/** @typedef {'aucune'|'habitudes'|'calories'|'macros'} NutritionMode */
+/** @typedef {{ id:string, firstName:string, lastName:string, hue:number, birthYear?:number, sex:'F'|'M'|'X',
+ *   heightCm?:number, format?:'distance'|'presentiel'|'hybride', invite?:{code:string, sentAt:number, joinedAt?:number, welcome?:string},
  *   level:Level, goal:{type:GoalType, label:string, targetKg?:number}, since:string, timezone:string,
  *   status:'actif'|'en_pause'|'termine', programId:string, consent:Consent, health:Health,
- *   nutrition?:{kcal:number, protein:number}, habits?:string[], billing:Billing, notes:Note[],
- *   cycle?:{enabled:boolean, regular:boolean, share:'rien'|'phase'}, tags:string[], weekly:{day:number} }} Client */
+ *   nutrition?:NutritionMode, targets?:{kcal:number, protein:number}, habits?:string[], billing:Billing, notes:Note[],
+ *   cycle?:{enabled:boolean, regular:boolean, share:'rien'|'phase', showOnHome?:boolean}, tags:string[], weekly:{day:number},
+ *   provisionalName?:boolean, endedBy?:'eleve'|'coach', endedAt?:number, coachDays?:number[], equipment?:string[],
+ *   nextProgram?:{programId:string, startsOn:string},
+ *   pastPrograms?:{programId:string, from:string, to:string, schedule:Schedule}[] }} Client
+ * birthYear : seulement s'il est connu (jamais inventé). sex « X » : non précisé.
+ * nutrition : mode choisi par le coach (absent : « aucune » en Essentiel, « habitudes » au-delà) ; ancienne forme
+ *   `{kcal, protein}` encore lue comme une cible. targets : cible fixée par le coach.
+ * provisionalName : nom neutre (« Nouvel élève ») en attendant le prénom donné à l'arrivée.
+ * endedBy / endedAt : qui a arrêté le suivi, et quand. coachDays : jours (1–7) des séances en présentiel d'un hybride.
+ * invite.welcome : mot de bienvenue du coach (lien d'invitation).
+ * nextProgram : cycle suivant assigné avec un début différé (K7, `assignProgram({start})`) ; il devient `programId` le
+ *   jour `startsOn` (à la synchronisation, `syncWorld`).
+ * pastPrograms : programmes d'avant (K7, 8 au plus, posés par le moteur quand le programme change) : jours suivis
+ *   (`from` → `to` inclus) et rythme ; l'assiduité des semaines d'avant le programme en cours se juge avec eux. */
 /** @typedef {{ seances:true, forme:boolean, corps:boolean, nutrition:boolean, photos:boolean, cycle:'rien'|'phase',
  *   grantedAt:number, lastCoachView?:Record<string,number> }} Consent */
 /** @typedef {{ answers:Record<string,boolean>, date:string, flagged:boolean, coachAck?:number,
@@ -25,24 +41,39 @@
 /** Programme v4 */
 /** @typedef {{ id:string, name:string, goal:GoalType, level:Level|'tous', schedule:Schedule, weeks?:number,
  *   sessions:Session[], notes?:string, source?:{kind:'bibliotheque'|'import'|'manuel', title?:string, lines?:string[]},
- *   version:number, updatedAt:number, templateId?:string, templateVersion?:number, clientId?:string }} Program */
+ *   version:number, updatedAt:number, templateId?:string, templateVersion?:number, clientId?:string,
+ *   assignedAt?:number, templateItems?:Record<string, string>, templateHead?:{ name?:string, weeks?:string, notes?:string } }} Program
+ * assignedAt : assignation à l'élève (début du programme) ; templateItems : empreinte de chaque exercice du modèle au
+ * moment de la copie (ce que le modèle change ensuite est seul proposé à l'élève) ; templateHead : empreinte du nom,
+ * de la durée et des notes du modèle au moment de la copie (la durée prolongée ou le nom donné à l'élève restent les
+ * siens tant que le modèle ne change pas ce champ). */
 /** @typedef {{mode:'fixe', days:number[]}|{mode:'souple', perWeek:number}} Schedule  // days: 1=lundi … 7=dimanche */
 /** @typedef {{ id:string, name:string, focus?:string, minutes?:number, blocks:Block[], notes?:string }} Session */
 /** @typedef {{ id:string, type:'series'|'superset'|'circuit'|'emom'|'amrap'|'intervalles'|'mobilite'|'texte',
  *   rounds?:number, minutes?:number, restSec?:number, items:Item[], text?:string, sourceText?:string }} Block */
 /** @typedef {{ id:string, exerciseId?:string, name:string, sets?:number, reps?:[number,number], sec?:number, m?:number,
  *   kg?:number, pct?:number, rir?:number, rpe?:number, tempo?:string, restSec?:number, note?:string,
- *   alternatives?:string[], sourceText?:string }} Item */
+ *   alternatives?:string[], sourceText?:string, videoUrl?:string }} Item
+ * videoUrl : lien vers la démo du coach (https://, 300 caractères au plus). */
 
 /** Journal d'un élève, un document par jour (la journée commence à 4 h, fuseau de l'élève) */
 /** @typedef {{ date:string, readiness?:Readiness, sessions:SessionLog[], weight?:{kg:number, at:number},
  *   photos?:{id:string, blobId?:string, at:number, pose:'face'|'profil'|'dos'}[], sick?:boolean,
  *   meals?:Meal[], habits?:Record<string,boolean>, cycle?:{flow:'aucun'|'leger'|'moyen'|'abondant', feel?:1|2|3},
- *   steps?:number }} Day */
-/** @typedef {{ at:number, sleepH?:number, sleep:1|2|3, energy:1|2|3, pain:{zone:string, score:number}|null }} Readiness */
+ *   steps?:number, free?:FreeEntry[], alerts?:Alert[] }} Day */
+/** Séries notées hors programme (dictée, exercice en plus) */
+/** @typedef {{ id:string, at:number, name:string, exerciseId?:string, sets:{reps?:number, kg?:number, sec?:number, m?:number}[],
+ *   by:'eleve'|'coach' }} FreeEntry */
+/** Alerte de sécurité signalée par l'élève (K1) */
+/** @typedef {{ id:string, at:number, kind:'coeur'|'malaise'|'respiration'|'idees_noires'|'autre', note?:string,
+ *   logId?:string }} Alert */
+/** @typedef {{ at:number, sleepH?:number, sleep?:1|2|3, energy?:1|2|3,
+ *   pain:{zone:string, score:number, note?:string}|null }} Readiness */
 /** @typedef {{ id:string, sessionId:string, name:string, mode:'normale'|'prudente'|'legere',
  *   status:'en_cours'|'faite'|'abandonnee', startedAt:number, endedAt?:number, sets:SetLog[], rpe?:number,
- *   note?:string, by:'eleve'|'coach', subs:{itemId:string, from:string, to:string, why:string}[] }} SessionLog */
+ *   note?:string, by:'eleve'|'coach', subs:{itemId:string, from:string, to:string, why:string}[],
+ *   stopReason?:string, deload?:boolean }} SessionLog
+ * stopReason : séance arrêtée par une alerte (K1), sa catégorie ; deload : séance d'une semaine allégée. */
 /** @typedef {{ itemId:string, exerciseId?:string, set:number, reps?:number, kg?:number, sec?:number, m?:number,
  *   feel?:'facile'|'correct'|'dur', rir?:number, at:number, pr?:boolean }} SetLog */
 /** @typedef {{ id:string, at:number, label:string, kcal?:number, protein?:number, text?:string, by:'eleve'|'ia' }} Meal */
@@ -51,31 +82,44 @@
 /** @typedef {{ id:string, clientId:string, from:'coach'|'eleve'|'app', at:number,
  *   kind:'texte'|'vocal'|'photo'|'evenement'|'reaction', text?:string, blobId?:string, sec?:number,
  *   ref?:{type:'seance'|'serie'|'bilan'|'alerte', id:string, label:string}, ai?:boolean, seenAt?:number,
- *   toCoach?:boolean }} Message */
+ *   toCoach?:boolean, replyTo?:string, broadcast?:boolean }} Message
+ * replyTo : message visé par une réaction ; broadcast : envoi groupé du coach (ne vaut pas réponse à une question). */
 /** Bilan hebdomadaire */
 /** @typedef {{ id:string, clientId:string, week:string, metrics:CheckinMetrics,
  *   answers?:{energy:number, hunger:number, stress:number, sleep:number, win?:string, hard?:string},
  *   summary?:{text:string, by:'ia'|'auto'}, proposals:string[], reply?:{kind:'texte'|'vocal', text?:string,
- *   blobId?:string, sec?:number}, status:'a_valider'|'valide', validatedAt?:number }} Checkin */
+ *   blobId?:string, sec?:number}, status:'a_valider'|'valide', validatedAt?:number, submittedAt?:number,
+ *   notes?:string[] }} Checkin
+ * notes : observations du moteur pour le coach (déjà reprises à la fin de `summary.text`). */
 /** Décision du moteur (donnée, annulable) */
 /** @typedef {{ id:string, clientId:string, at:number, family:'logistique'|'progression'|'strategie', kind:string,
  *   title:string, why:string, rule:string, status:'appliquee'|'proposee'|'approuvee'|'refusee'|'annulee',
  *   data?:any, engine:string }} Decision */
 /** Carte de la file « À traiter » (calculée, jamais stockée ; seul son état l'est) */
 /** @typedef {{ id:string, clientId:string, type:'securite'|'question'|'bilan'|'decrochage'|'decision'|'bravo'|'activite',
- *   rank:number, title:string, why:string, at:number, actions:{id:string, label:string, primary?:boolean}[], ref?:any }} Card */
+ *   rank:number, title:string, why:string, at:number, actions:{id:string, label:string, primary?:boolean}[], ref?:any,
+ *   top?:boolean }} Card
+ * top : alerte signalée par l'élève, avant toute autre carte Sécurité. */
 /** @typedef {{ v:1, ns:'demo'|'solo', seed?:number, appVersion?:string, createdAt:number, coach:Coach|null, clients:Client[],
  *   programs:Program[], days:Record<string, Record<string, Day>>, messages:Message[], checkins:Checkin[],
  *   decisions:Decision[], cards:Record<string,{done?:number, snoozedUntil?:number}>, me:{clientId:string|null},
- *   live?:{running:boolean, step:number, startedAt:number, speed:number},
- *   assistant?:Record<string, AssistantTurn[]> }} World */
-/** Échange privé de l'élève avec l'assistant (jamais visible par le coach, sauf « Transmettre »)
+ *   live?:LiveRun, assistant?:Record<string, AssistantTurn[]> }} World */
+/** Direct de la démo (src/demo/live.js) : `elapsed` = temps du scénario déjà écoulé à `startedAt` ; `cursor` = la série
+ * que l'élève fait en ce moment (`setIndex` = séries déjà notées sur cet exercice). */
+/** @typedef {{ running:boolean, step:number, startedAt:number, speed:number, elapsed?:number, pausedAt?:number,
+ *   cursor?:{logId:string, itemId:string, exerciseId:string, setIndex:number}|null }} LiveRun */
+/** Échange privé de l'élève avec l'assistant (jamais visible par le coach, sauf « Transmettre »). pain : l'élève a parlé
+ * d'une douleur (zone reconnue, sinon null) et peut la noter dans sa forme du jour ; alert : signe d'alerte reconnu (voir
+ * `ALERT_KINDS` du moteur) ; alertAt : quand l'alerte a été transmise au coach (`reportAlert`), une seule fois.
  * @typedef {{ id:string, at:number, q:string, a?:string, label?:string, ai?:boolean, toCoach?:boolean,
- *   sentAt?:number }} AssistantTurn */
+ *   sentAt?:number, pain?:{zone:string|null}, alert?:Alert["kind"],
+ *   alertAt?:number }} AssistantTurn */
 
 /** @typedef {{ planned:number, done:number, adherence:number, missed:string[], tonnage:number, tonnagePrev:number,
  *   prs:{exerciseId:string, name:string, kg?:number, reps?:number}[], weightAvg?:number, weightPrevAvg?:number,
- *   weightSlope?:number, readinessAvg?:number, pains:{zone:string, score:number, date:string}[],
- *   loggedDays:number, mealsDays?:number, kcalAvg?:number, proteinAvg?:number }} CheckinMetrics */
+ *   weightSlope?:number, readinessAvg?:number, pains:{zone:string, score:number, date:string, note?:string}[],
+ *   loggedDays:number, mealsDays?:number, kcalAvg?:number, proteinAvg?:number, deload?:boolean, prevDeload?:boolean }} CheckinMetrics
+ * deload : semaine allégée ; prevDeload : la semaine d'avant était allégée (le volume se compare alors à une semaine plus
+ * légère). kcalAvg : moyenne des jours où des repas chiffrés sont notés (le résumé ne la cite qu'en mode calories ou macros). */
 /** @typedef {{ type:string, [k:string]:any }} Action */
 export {};

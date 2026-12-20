@@ -3,7 +3,7 @@
  * Feuilles de l'éditeur : choix d'un exercice (recherche tolérante, exercice libre possible), choix d'un type de
  * bloc (8 types expliqués), application d'un modèle modifié aux élèves qui le suivent.
  */
-import { html, useState, useEffect, useRef, useMemo } from "../../lib/html.js";
+import { html, useSeeded, useEffect, useRef, useMemo } from "../../lib/html.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { Button } from "../../ui/components.js";
@@ -12,7 +12,7 @@ import { searchExercises, REGIONS, EQUIPMENT, getExercise } from "../../domain/e
 import { BLOCK_TYPES } from "../../domain/program.js";
 import { plural, cap } from "../../lib/format.js";
 import { BLOCK_ICON } from "./editor-plan.js";
-import { studentsLabel, quote } from "./programs-bits.js";
+import { studentsLabel, quote, propagationNote, leMot } from "./programs-bits.js";
 import { wordPlural } from "./shell.js";
 
 /** @typedef {import("../../domain/exercises.js").Exercise} Exercise */
@@ -26,12 +26,11 @@ const equipLabel = (/** @type {string} */ id) => (EQUIPMENT.find(e => e.id === i
  *   allowFree?: boolean, exclude?: string[], initial?: string }} props
  */
 export function ExercisePicker({ open, onClose, title, onPick, allowFree = true, exclude = [], initial = "" }) {
-  const [q, setQ] = useState(initial);
+  const [q, setQ] = useSeeded(open, () => initial);
   const inputRef = useRef(/** @type {HTMLInputElement|null} */ (null));
   const listRef = useRef(/** @type {HTMLDivElement|null} */ (null));
   useEffect(() => {
     if (!open) return undefined;
-    setQ(initial);
     // La feuille prend le focus à l'ouverture ; on le donne ensuite au champ de recherche.
     const t = setTimeout(() => { try { inputRef.current?.focus({ preventScroll: true }); } catch { /* rien */ } }, 90);
     return () => clearTimeout(t);
@@ -112,23 +111,25 @@ export function BlockTypePicker({ open, onClose, onPick }) {
 }
 
 /**
- * Après l'enregistrement d'un modèle suivi : appliquer les changements aux élèves (cases à cocher).
- * @param {{ open: boolean, onClose: () => void, preview: { clientId: string, firstName: string, changes: { kind: string, label: string }[] }[],
- *   word?: string, onApply: (ids: string[]) => void }} props
+ * Après l'enregistrement d'un modèle suivi : appliquer les changements aux élèves (cases à cocher). `where` dit quelle
+ * copie change quand ce n'est pas seulement le programme en cours (« Prochain programme, dès le lundi 28 déc. », K7).
+ * @param {{ open: boolean, onClose: () => void, preview: { clientId: string, firstName: string, changes: { kind: string, label: string }[],
+ *   pending?: boolean, where?: string }[], word?: string, onApply: (ids: string[]) => void }} props
  */
 export function PropagateSheet({ open, onClose, preview, word, onApply }) {
-  const [off, setOff] = useState(/** @type {Set<string>} */ (new Set()));
-  useEffect(() => { if (open) setOff(new Set()); }, [open]);
+  const [off, setOff] = useSeeded(open, () => /** @type {Set<string>} */ (new Set()));
   const ids = preview.map(p => p.clientId).filter(id => !off.has(id));
   const n = preview.length;
   /** @param {string} id */
   const toggle = id => { haptic("tick"); setOff(s => { const x = new Set(s); if (x.has(id)) x.delete(id); else x.add(id); return x; }); };
-  return html`<${Sheet} open=${open} onClose=${onClose} title=${`Appliquer à ces ${studentsLabel(n, word)} ?`} size="auto"
+  // Un seul élève : son prénom (« Appliquer à Émilie ? »), jamais « ces 1 élève ».
+  const who = n === 1 ? (preview[0].firstName || leMot(word || "élève")) : `ces ${studentsLabel(n, word)}`;
+  return html`<${Sheet} open=${open} onClose=${onClose} title=${`Appliquer à ${who} ?`} size="auto"
     footer=${html`
       <${Button} kind="secondary" onClick=${onClose}>Plus tard<//>
-      <${Button} kind="primary" disabled=${!ids.length} onClick=${() => onApply(ids)}>${ids.length ? `Appliquer à ${studentsLabel(ids.length, word)}` : "Aucun choisi"}<//>`}>
+      <${Button} kind="primary" disabled=${!ids.length} onClick=${() => onApply(ids)}>${!ids.length ? "Aucun choisi" : n === 1 ? "Appliquer" : `Appliquer à ${studentsLabel(ids.length, word)}`}<//>`}>
     <div class="stack" style="--gap:12px">
-      <p class="sub small" style="margin:0">Leurs réglages propres sont gardés (charges, alternatives, jours). Effet à partir de leur prochaine séance.</p>
+      <p class="sub small" style="margin:0">${propagationNote(preview)}</p>
       <div class="list cb-prop" role="group" aria-label=${`${cap(wordPlural(word || "élève"))} concernés`}>
         ${preview.map(p => {
           const on = !off.has(p.clientId);
@@ -137,6 +138,7 @@ export function PropagateSheet({ open, onClose, preview, word, onApply }) {
             <span class="check" data-on=${String(on)} aria-hidden="true"><${Icon} name="check" stroke=${3} /></span>
             <span class="grow stack" style="--gap:2px">
               <span class="title clamp1">${p.firstName}</span>
+              ${p.where && html`<span class="cb-prop-when"><${Icon} name="calendar" /><span>${p.where}</span></span>`}
               ${shown.map((c, i) => html`<span key=${i} class="subline clamp2 wrap-any">${c.label}</span>`)}
               ${p.changes.length > shown.length && html`<span class="xs muted">et ${plural(p.changes.length - shown.length, "autre changement")}</span>`}
             </span>

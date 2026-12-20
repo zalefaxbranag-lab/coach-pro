@@ -17,7 +17,7 @@ import { Avatar, IconButton, AiBadge, Empty, Button } from "../../ui/components.
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
-import { threadOf, buildRows, reactionsByTarget, firstUnread, REACTIONS, frSpace } from "./thread-model.js";
+import { threadOf, buildRows, reactionsByTarget, firstUnread, REACTIONS, frSpace, plainEvent, groupLabel } from "./thread-model.js";
 import { VoicePlayer, PhotoThumb } from "./thread-voice.js";
 import { Composer, seanceDe } from "./thread-composer.js";
 
@@ -202,11 +202,12 @@ function Thread({ base, me, coach, prefill }) {
     const key = `${m.id}|${emoji}`;
     const pill = (reactions.get(m.id) || []).find(p => p.emoji === emoji && p.mine);
     if (pill) {
-      // TODO moteur : `unreact(w, { clientId, messageId, emoji, from }, now)` (demandé au coordinateur). Sans elle, une
-      // réaction ne se retire que pendant la visite, par le jeton du store ; après un rechargement, elle reste.
-      const tok = mine.current.get(key);
-      if (tok && store.revert(tok)) { mine.current.delete(key); haptic("tick"); return; }
-      toast("Tu as déjà réagi ainsi.");
+      // Toucher sa pastille la retire (même après un rechargement) ; la reposer se fait depuis le choix des réactions.
+      const t = Date.now();
+      const token = store.update("Réaction retirée", x => E.unreact(x, { clientId: me.id, messageId: m.id, emoji, from: "eleve" }, t));
+      if (!token) { toast("Réaction impossible à retirer.", { tone: "danger" }); return; }
+      mine.current.delete(key);
+      haptic("tick");
       return;
     }
     const t = Date.now();
@@ -229,6 +230,10 @@ function Thread({ base, me, coach, prefill }) {
   };
 
   const coachName = coach.firstName;
+  /** Délai de réponse annoncé par le coach (« sous 24 h en semaine ») : dit discrètement sous son nom. */
+  const delay = cleanDelay(coach.replyDelay);
+  /** Envoi groupé (K3) : dit en tête de la bulle. */
+  const group = groupLabel(coach);
   /** Dernier message du coach : son bouton « Réagir » reste visible (sur mobile, toucher une bulle ouvre aussi le choix). */
   const lastCoach = useMemo(() => {
     for (let i = list.length - 1; i >= 0; i--) if (list[i].from === "coach" && list[i].kind !== "reaction" && list[i].kind !== "evenement") return list[i].id;
@@ -241,7 +246,7 @@ function Thread({ base, me, coach, prefill }) {
         <${Avatar} person=${coach} size="m" />
         <div class="grow sb-chat-id">
           <h1 class="sb-chat-name clamp1">${`${coach.firstName} ${coach.lastName || ""}`.trim()}</h1>
-          <div class="sb-chat-sub clamp1">Ton coach${coach.proCard ? ` · ${coach.proCard}` : ""}</div>
+          <div class="sb-chat-sub clamp1">${delay ? html`<${Icon} name="clock" /><span>Répond ${delay}</span>` : `Ton coach${coach.proCard ? ` · ${coach.proCard}` : ""}`}</div>
         </div>
         <${IconButton} icon="sparkles" kind="soft" label=${`L'assistant de ${coachName}`} onClick=${() => nav.go(`${base}/assistant`)} />
       </div>
@@ -258,9 +263,9 @@ function Thread({ base, me, coach, prefill }) {
           ${hidden > 0 && html`<div class="sb-older"><${Button} kind="ghost" icon="chevron-up" onClick=${older}>Messages précédents<//></div>`}
           <div class="spacer"></div>
           ${list.length === 0 && html`<${Empty} icon="message-circle" title=${`Écris à ${coachName}`}
-            text="Une question, une victoire, une gêne : c'est ici. Les notes vocales et les photos marchent aussi." />`}
+            text=${`Une question, une victoire, une gêne : c'est ici. Les notes vocales et les photos marchent aussi.${delay ? ` ${coachName} répond ${delay}.` : ""}`} />`}
           <div class="sb-rows" role="log" aria-label=${`Conversation avec ${coachName}`} aria-live="polite" aria-relevant="additions">
-            ${rows.map(r => html`<${RowView} key=${r.key} r=${r} tz=${tz} coachName=${coachName} today=${today}
+            ${rows.map(r => html`<${RowView} key=${r.key} r=${r} tz=${tz} coachName=${coachName} group=${group} today=${today}
               reactions=${r.t === "msg" ? reactions.get(r.m.id) : undefined} picking=${r.t === "msg" && picker === r.m.id}
               lastMine=${lastMine} lastMsg=${lastCoach} about=${about} undoId=${undo ? undo.id : null} onUndo=${cancelSend}
               onPick=${(/** @type {string|null} */ id) => setPicker(id)} onReact=${react}
@@ -286,14 +291,21 @@ function Thread({ base, me, coach, prefill }) {
   </div>`;
 }
 
+/** Délai de réponse affichable (texte du coach, 60 caractères au plus), vide sinon. @param {unknown} v */
+function cleanDelay(v) {
+  if (typeof v !== "string") return "";
+  const t = v.replace(/\s+/g, " ").trim().slice(0, 60);
+  return t ? t[0].toLowerCase() + t.slice(1) : "";
+}
+
 /**
  * Une ligne du fil.
- * @param {{ r: Row, tz: string, coachName: string, today: string, reactions?: ReactionPill[], picking: boolean,
+ * @param {{ r: Row, tz: string, coachName: string, group: string, today: string, reactions?: ReactionPill[], picking: boolean,
  *   lastMine: string|null, lastMsg: string|null, about: (ref: any) => string, onPick: (id: string|null) => void,
  *   onReact: (m: Message, emoji: string) => void, onOpenPhoto: (url: string, m: Message) => void,
  *   undoId: string|null, onUndo: () => void }} p
  */
-function RowView({ r, tz, coachName, today, reactions, picking, lastMine, lastMsg, about, onPick, onReact, onOpenPhoto, undoId, onUndo }) {
+function RowView({ r, tz, coachName, group, today, reactions, picking, lastMine, lastMsg, about, onPick, onReact, onOpenPhoto, undoId, onUndo }) {
   if (r.t === "day") return html`<div class="sb-day" role="separator"><span>${r.label}</span></div>`;
   if (r.t === "unread") return html`<div class="sb-unread" role="separator"><span>Nouveaux messages</span></div>`;
   if (r.t === "event") {
@@ -302,7 +314,7 @@ function RowView({ r, tz, coachName, today, reactions, picking, lastMine, lastMs
     const icon = refIcon(ref);
     return html`<div class=${`sb-event${ref && ref.type === "alerte" ? " warn" : ref && ref.type === "seance" ? " ok" : ""}`}>
       <span class="sb-event-ico" aria-hidden="true"><${Icon} name=${icon} /></span>
-      <span class="sb-event-t wrap-any">${frSpace(m.text)}<span class="sb-event-time"> · ${fmtTime(m.at, tz)}</span></span>
+      <span class="sb-event-t wrap-any">${frSpace(plainEvent(m.text))}<span class="sb-event-time"> · ${fmtTime(m.at, tz)}</span></span>
       ${m.ai && html`<${AiBadge} />`}
     </div>`;
   }
@@ -334,6 +346,7 @@ function RowView({ r, tz, coachName, today, reactions, picking, lastMine, lastMs
   return html`<div class=${`sb-row ${mine ? "mine" : "theirs"}${r.first ? " first" : ""}${r.last ? " last" : ""}${picking ? " picking" : ""}`}>
     <div class="sb-col">
       <div class=${`sb-bubble k-${m.kind}`} onClick=${onBubble} onContextMenu=${onMenu}>
+        ${!mine && m.broadcast === true && html`<div class="sb-about sb-group"><${Icon} name="users" /><span>${group}</span></div>`}
         ${ref && html`<div class="sb-about"><${Icon} name=${refIcon(ref)} /><span>À propos de : ${about(ref)}</span></div>`}
         ${m.kind === "vocal" && html`<${VoicePlayer} blobId=${m.blobId} sec=${m.sec} mine=${mine} who=${who} />`}
         ${m.kind === "photo" && html`<${PhotoThumb} blobId=${m.blobId} alt=${mine ? "Ta photo" : `Photo de ${coachName}`} onOpen=${(/** @type {string} */ url) => onOpenPhoto(url, m)} />`}

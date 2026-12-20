@@ -26,35 +26,36 @@
 
 /* ================= À traiter ================= */
 .ca-q { flex: 1 1 auto; min-height: 0; display: flex; }
-.ca-q-list { flex: 1 1 auto; min-width: 0; }
+.ca-q-list { flex: 1 1 auto; min-width: 0; container: caqlist / inline-size; }
 .ca-effort { margin: -6px 4px 16px; color: var(--text-2); font-size: 15px; font-weight: 560; }
 
-/* Carte « Ce que l'app a géré pour toi » */
-.ca-auto { display: flex; flex-direction: column; gap: 12px; width: 100%; padding: 14px 16px; text-align: left; font: inherit; color: inherit; cursor: pointer; transition: border-color var(--dur), transform 140ms var(--ease); }
-.ca-auto:hover { border-color: var(--line-2); }
-.ca-auto:active { transform: scale(.99); }
-.ca-auto-top { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.ca-auto-top .tile { background: var(--accent); color: var(--accent-ink); }
-.ca-auto-top .chev { width: 18px; height: 18px; color: var(--text-3); flex: none; }
-.ca-auto-saved { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; line-height: 1.2; }
-.ca-auto-min { color: var(--accent-text); font-family: var(--font-display); font-size: 28px; font-weight: 760; letter-spacing: -.025em; }
-.ca-auto-saved .badge { align-self: center; height: 22px; font-size: 12px; }
-.ca-auto-figs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
-.ca-fig { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.ca-fig .mid-num { font-size: 20px; }
+/* « Ce que l'app a géré » sur une ligne, sous le titre */
+.ca-saved-line { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin: -10px 0 4px; padding: 0 4px; border: 0; background: none;
+  color: var(--accent-text); font: inherit; font-size: 15px; font-weight: 640; cursor: pointer; text-align: left; border-radius: var(--r); max-width: 100%; }
+.ca-saved-line svg { width: 18px; height: 18px; flex: none; }
+.ca-saved-line .chev { width: 16px; height: 16px; color: var(--text-3); }
+.ca-saved-line:hover span { text-decoration: underline; text-underline-offset: 3px; }
+.ca-saved-line:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-/* Héros des bilans */
-.ca-hero { margin-top: 14px; }
-.ca-hero-line { display: flex; align-items: baseline; gap: 10px; margin-top: 6px; flex-wrap: wrap; }
-.ca-hero-line .big-num { font-size: 46px; }
-.ca-hero-txt { font-family: var(--font-display); font-weight: 680; font-size: 17px; letter-spacing: -.01em; }
-.ca-hero-p { margin: 6px 0 16px; font-size: 14px; line-height: 1.45; max-width: 46ch; }
-.ca-hero-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.ca-faces { display: flex; padding-left: 8px; min-width: 0; }
-.ca-faces .avatar { margin-left: -8px; box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 80%, black); }
+/* Bandeau des bilans, sur une ligne */
+.ca-bilans { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; margin: 4px 0 12px; padding: 10px 14px; text-align: left; font: inherit; color: inherit; cursor: pointer;
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); background: color-mix(in srgb, var(--accent-soft) 55%, var(--surface)); transition: border-color var(--dur), transform 140ms var(--ease); }
+.ca-bilans:hover { border-color: var(--accent); }
+.ca-bilans:active { transform: scale(.99); }
+.ca-bilans .tile { background: var(--accent); color: var(--accent-ink); }
+.ca-bilans-txt { flex: 1 1 auto; min-width: 0; font-size: 15.5px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ca-bilans-txt .strong { font-family: var(--font-display); font-weight: 700; letter-spacing: -.01em; }
+.ca-bilans-min { color: var(--text-2); font-weight: 560; }
+.ca-bilans-go { display: none; flex: none; font-weight: 680; font-size: 14px; color: var(--accent-text); }
+.ca-bilans .chev { width: 18px; height: 18px; color: var(--accent-text); flex: none; }
+.ca-bilans .ca-faces { display: none; }
+@container caqlist (min-width: 520px) { .ca-bilans .ca-faces { display: flex; } .ca-bilans-go { display: inline; } }
+.ca-faces { display: flex; padding-left: 8px; min-width: 0; flex: none; }
+.ca-faces .avatar { margin-left: -8px; box-shadow: 0 0 0 2px var(--surface); }
 
 /* Liste des cartes */
-.ca-cards { display: flex; flex-direction: column; margin-top: 16px; }
+.ca-cards { display: flex; flex-direction: column; margin-top: 12px; }
+.ca-bilans + .ca-cards { margin-top: 0; }
 .ca-qwrap { display: grid; grid-template-rows: 1fr; }
 .ca-qclip { min-height: 0; }
 .ca-enter .ca-qclip, .ca-leave .ca-qclip { overflow: hidden; }
@@ -72,19 +73,32 @@
 .ca-qtop .badge { max-width: 60%; }
 .ca-qage { margin-left: auto; color: var(--text-3); white-space: nowrap; flex: none; }
 .ca-qtitle { margin: 2px 0 0; font-family: var(--font-display); font-size: 16.5px; font-weight: 680; letter-spacing: -.012em; line-height: 1.28; overflow-wrap: anywhere; }
-.ca-hit { border: 0; background: none; padding: 0; margin: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; letter-spacing: inherit; }
+/* Titre-bouton de la carte : sa propre boîte fait au moins 44 px de haut (12,5 px de marge de tap au-dessus et
+   au-dessous, compensés par des marges négatives : rien ne bouge) ; ::after étend le tap à toute la carte. */
+.ca-hit { display: block; width: 100%; border: 0; background: none; padding: 12.5px 0; margin: -12.5px 0; font: inherit; color: inherit; text-align: left; cursor: pointer; letter-spacing: inherit; }
 .ca-hit::after { content: ""; position: absolute; inset: 0; border-radius: inherit; z-index: 0; }
 .ca-qcard { border-radius: var(--r-l); }
 .ca-hit:focus-visible { outline: none; }
 .ca-hit:focus-visible::after { box-shadow: 0 0 0 2px var(--accent); }
 .ca-qwhy { margin: 0; color: var(--text-2); font-size: 14px; line-height: 1.42; }
-.ca-more { position: relative; z-index: 1; align-self: flex-start; font-size: 13px; padding: 12px 12px 12px 0; margin: -12px 0; }
+.ca-more { position: relative; z-index: 2; align-self: flex-start; font-size: 13px; padding: 12px 12px 12px 0; margin: -12px 0; } /* z-index 2 : au-dessus de la règle ou de l'échéance qui suit (du texte), qui lui prenaient 6 px de ses 44 */
 .ca-qmain .ca-rule { position: relative; z-index: 1; }
 .ca-acts { position: relative; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
 .ca-acts .btn { padding: 0 16px; }
 .ca-acts .btn.ghost { margin-left: auto; }
-.ca-acts .btn.ca-later { width: 44px; padding: 0; color: var(--text-3); }
-.ca-acts .btn.ca-later svg { width: 20px; height: 20px; }
+/* « Plus tard » : horloge dans l'en-tête de la carte, à côté de l'âge (cible de 44 px, sans grandir la ligne) */
+.ca-later { position: relative; z-index: 1; flex: none; display: inline-grid; place-items: center; width: 44px; height: 44px; margin: -10px -10px -10px -4px;
+  border: 0; border-radius: 999px; background: none; color: var(--text-3); cursor: pointer; }
+.ca-later svg { width: 19px; height: 19px; }
+.ca-later:hover { color: var(--text); background: var(--surface-3); }
+.ca-later:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; }
+.ca-later:disabled { opacity: .5; cursor: default; }
+/* Délai de réponse promis (questions) */
+.ca-due { position: relative; z-index: 1; display: flex; align-items: center; gap: 6px; margin: 2px 0 0; font-size: 12.5px; font-weight: 600; color: var(--text-3); }
+.ca-due svg { width: 14px; height: 14px; flex: none; }
+.ca-due.t-warn { color: var(--warn-text, var(--warn)); }
+.ca-due.t-danger { color: var(--danger-text, var(--danger)); }
+.ca-nw { white-space: nowrap; }
 .ca-act { min-height: 44px; }
 .ca-qcard.compact { padding: 12px 14px; }
 .ca-qcard.compact .ca-qgrid { gap: 10px; }
@@ -154,7 +168,7 @@
 .ca-rec { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: var(--r); background: var(--surface-2); border: 1px solid var(--line); flex-wrap: wrap; min-width: 0; }
 .ca-rec-ico { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-3); color: var(--text-2); flex: none; }
 .ca-rec-ico svg { width: 22px; height: 22px; }
-.ca-rec.on .ca-rec-ico { background: var(--danger); color: #fff; animation: ca-rec 1.4s ease-in-out infinite; }
+.ca-rec.on .ca-rec-ico { background: var(--danger-fill); color: #fff; animation: ca-rec 1.4s ease-in-out infinite; }
 .ca-rec-time { font-family: var(--font-display); font-size: 22px; font-weight: 720; letter-spacing: -.02em; line-height: 1.1; }
 .ca-rec.err { background: var(--danger-bg); color: var(--danger); border-color: transparent; }
 @keyframes ca-rec { 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--danger) 22%, transparent); } }
@@ -178,8 +192,11 @@
 .ca-clist { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-l); overflow: hidden; box-shadow: var(--shadow); }
 .ca-clist > li + li .ca-crow::before { content: ""; position: absolute; top: 0; left: 66px; right: 0; height: 1px; background: var(--line); }
 .ca-crow { min-height: 76px; align-items: center; }
-.ca-crow-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
-.ca-crow-top .badge { max-width: 55%; }
+/* Nom et statut : jamais coupés ; si les deux ne tiennent pas sur la ligne (« Invitation envoyée »), le statut passe
+   dessous. La phrase tient sur deux lignes. */
+.ca-crow-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 3px 8px; min-width: 0; }
+.ca-crow-top .title { max-width: 100%; }
+.ca-crow-top .badge { max-width: 100%; }
 .ca-lvl { font-weight: 650; color: var(--text-2); }
 .ca-foot-note { text-align: center; margin: 14px 0 0; }
 .ca-table-wrap { overflow: clip; padding: 0; }
@@ -209,8 +226,13 @@
 .ca-fhead { display: flex; gap: 16px; align-items: flex-start; min-width: 0; }
 .ca-fname { font-size: 26px; line-height: 1.12; }
 .ca-goal { margin: 0; display: flex; align-items: center; gap: 2px; font-size: 15px; }
+.ca-fhead-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.ca-invite-wait .ca-row-acts { margin-top: 6px; }
 .ca-fiche .ca-state { margin-top: 16px; }
 .ca-ftabs { position: sticky; top: calc(var(--top-h) + var(--safe-t)); z-index: 10; margin: 16px -16px 0; padding: 8px 16px; background: var(--glass); -webkit-backdrop-filter: saturate(180%) blur(18px); backdrop-filter: saturate(180%) blur(18px); border-bottom: 1px solid var(--line); }
+/* Quatre onglets tiennent sur un iPhone, pastille comprise (sinon le dernier est coupé). */
+.ca-ftabs .chips { gap: 6px; justify-content: space-between; }
+.ca-ftabs .chip { padding: 0 11px; min-width: 44px; justify-content: center; }
 .ca-fcols { margin-top: 16px; display: block; }
 .ca-fcol { display: flex; flex-direction: column; gap: 28px; min-width: 0; }
 @container screen (min-width: 900px) {
@@ -220,6 +242,17 @@
 .ca-sec { min-width: 0; scroll-margin-top: calc(var(--top-h) + 72px); }
 .ca-sec-h { font-family: var(--font-display); font-size: 18px; font-weight: 720; letter-spacing: -.015em; margin: 0 2px 12px; }
 .ca-menu .row[disabled] { opacity: .45; pointer-events: none; }
+
+/* « Séance faite avec moi » */
+.ca-log-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--r-l); background: var(--surface); }
+.ca-log-item { padding: 6px 12px; min-width: 0; }
+.ca-log-item + .ca-log-item { border-top: 1px solid var(--line); }
+.ca-log-item.off .strong, .ca-log-item.off .sub { color: var(--text-3); text-decoration: line-through; }
+.ca-log-row { display: flex; align-items: center; gap: 10px; min-height: 52px; min-width: 0; }
+.ca-log-row .btn { flex: none; padding: 0 12px; }
+.ca-log-edit { display: flex; flex-wrap: wrap; gap: 10px 16px; padding: 4px 0 10px 38px; }
+.ca-log-f { display: flex; flex-direction: column; gap: 4px; }
+.ca-log-effort { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .ca-menu-link { padding: 12px 14px 4px; }
 .ca-menu-note { margin: 0; padding: 4px 14px 12px; }
 
@@ -338,6 +371,10 @@
 .ca-ck-page { padding-top: 16px; padding-bottom: 24px; }
 .ca-ck-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .ca-ck-name { outline: none; }
+/* Statut du bilan : sous le nom sur téléphone (le nom ne se coupe plus), à droite dès 560 px */
+.ca-ck-flag-u { display: flex; margin-top: 4px; }
+.ca-ck-flag-s { display: none; flex: none; }
+@container screen (min-width: 560px) { .ca-ck-flag-u { display: none; } .ca-ck-flag-s { display: inline-flex; } }
 .ca-ck-name:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ca-ck-grid { display: flex; flex-direction: column; gap: 24px; margin-top: 20px; }
 .ca-ck-col { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
@@ -449,8 +486,44 @@
 .ca-more-btn { align-self: center; }
 .ca-gere-cols { display: grid; grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr); gap: 28px; align-items: start; }
 
+/* ---------- Estimation du temps gagné (détail du calcul) ---------- */
+.ca-est { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; margin: -12px 0; padding: 0 10px; border: 0; border-radius: 999px;
+  background: transparent; color: var(--accent-text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; position: relative; isolation: isolate; }
+.ca-est::before { content: ""; position: absolute; inset: 11px 0; border-radius: 999px; background: var(--accent-soft); z-index: -1; }
+.ca-est svg { width: 15px; height: 15px; }
+.ca-est:focus-visible { outline: 2px solid var(--accent); outline-offset: -8px; }
+.ca-est-list { border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+.ca-est-row { display: flex; align-items: center; gap: 12px; padding: 10px 14px; min-height: 52px; }
+.ca-est-row + .ca-est-row { border-top: 1px solid var(--line); }
+.ca-est-total { background: var(--surface-2, var(--accent-soft)); }
+
+/* ---------- Message à plusieurs ---------- */
+.ca-head-acts { gap: 8px; flex-wrap: nowrap; }
+.ca-field-l { font-size: 13px; font-weight: 650; color: var(--text-2); }
+.ca-bc .seg { width: 100%; }
+.ca-bc-list { max-height: min(44vh, 360px); overflow: auto; border: 1px solid var(--line); border-radius: var(--r); }
+.ca-bc-row { display: flex; align-items: center; gap: 10px; padding: 4px 10px; min-height: 52px; }
+.ca-bc-row + .ca-bc-row { border-top: 1px solid var(--line); }
+.ca-bc-name { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; min-height: 44px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; padding: 0; }
+.ca-bc-foot { display: flex; justify-content: flex-end; align-items: center; gap: 8px; width: 100%; }
+.ca-bcast { display: inline-flex; align-items: center; gap: 4px; }
+.ca-bcast svg { width: 13px; height: 13px; }
+
+/* ---------- Fiche : avancement du programme, nutrition ---------- */
+.ca-prog { margin-top: 12px; padding: 12px 14px; border-radius: var(--r-s); background: var(--surface-2); }
+.ca-prog.end { background: var(--warn-bg); }
+/* « Semaine 8 sur 8 : dernière semaine » peut passer sur deux lignes ; « 6 jours restants » reste sur une, en face de la première. */
+.ca-prog > .between { align-items: baseline; }
+.ca-nut-target { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: var(--r-s); background: var(--surface-2); }
+.ca-nut-edit { padding: 12px 14px; border-radius: var(--r-s); border: 1px solid var(--line); }
+.ca-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.ca-day { min-height: 44px; min-width: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--surface);
+  color: var(--text); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+.ca-day[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.ca-day:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
 /* ---------- Moins d'animations ---------- */
 @media (prefers-reduced-motion: reduce) {
   .ca-enter, .ca-leave, .ca-ck-body.ca-motion, .ca-pop, .ca-set, .ca-livedot, .ca-rec.on .ca-rec-ico { animation: none !important; }
-  .ca-auto, .ca-qcard, .ca-table tbody tr, .ca-vp-track i { transition: none; }
+  .ca-qcard, .ca-table tbody tr, .ca-vp-track i { transition: none; }
 }

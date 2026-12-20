@@ -88,6 +88,7 @@ function fixedWorld(tz, start) {
   /** @type {World} */
   let w = { v: 1, ns: "test", createdAt: t, coach: demoCoach(), clients: [], programs: [], days: {}, messages: [], checkins: [], decisions: [], cards: {}, me: { clientId: null } };
   w = E.addClient(w, { firstName: "Alex", level: "complet", timezone: tz, id: "alex", templateId: "tpl-fullbody-debutant" }, t);
+  w = E.acceptInvite(w, { code: /** @type {any} */ (w.clients[0].invite).code }, t);
   const p = E.programFor(w, "alex");
   assert.ok(p, "programme assigné");
   w = E.updateProgram(w, { program: { ...p, schedule: { mode: "fixe", days: [1, 3, 5] } } }, t);
@@ -130,7 +131,7 @@ test("changement d'heure : l'agenda garde les bons jours de la semaine (Paris, N
   }
 });
 
-test("une séance par jour, journée à 4 h : refus à 3 h du matin, nouvelle journée à 4 h", () => {
+test("journée à 4 h : à 3 h du matin, c'est encore la veille (deuxième séance signalée), nouvelle journée à 4 h", () => {
   const tz = "Europe/Paris";
   let w = fixedWorld(tz, "2026-03-27"); // vendredi ; la nuit du 28 au 29 change d'heure
   const fri = "2026-03-27";
@@ -139,15 +140,20 @@ test("une séance par jour, journée à 4 h : refus à 3 h du matin, nouvelle jo
   assert.ok(it);
   w = E.logSet(w, { clientId: "alex", itemId: it.itemId, reps: 10, kg: it.sets[0].kg }, tsAt(fri, 20, 10, tz));
   w = E.finishSession(w, { clientId: "alex", rpe: 7 }, tsAt(fri, 21, 0, tz));
-  // 3 h 30 du matin le samedi : encore la journée de vendredi → refus, même monde.
+  // 3 h 30 du matin le samedi : encore la journée de vendredi → deuxième séance du vendredi, signalée sans bloquer (K10).
   const late = tsAt(fri, 3, 30, tz);
   assert.equal(new Date(late).toISOString(), "2026-03-28T02:30:00.000Z");
   const c = E.clientOf(w, "alex");
   assert.ok(c);
   assert.equal(E.todayOf(c, late), fri);
-  assert.equal(E.canStartSession(w, "alex", late).ok, false);
-  assert.match(E.canStartSession(w, "alex", late).why, /déjà faite aujourd'hui/);
-  assert.equal(E.startSession(w, { clientId: "alex" }, late), w);
+  const again = E.canStartSession(w, "alex", late);
+  assert.deepEqual([again.ok, again.second], [true, true]);
+  assert.match(again.why, /^Deuxième séance aujourd'hui \? .+ le verra\.$/);
+  const w1 = E.startSession(w, { clientId: "alex" }, late);
+  assert.notEqual(w1, w);
+  assert.deepEqual(E.daysOf(w1, "alex")[fri]?.sessions?.map(l => l.status), ["faite", "en_cours"], "rangée sur vendredi");
+  assert.equal(E.daysOf(w1, "alex")["2026-03-28"], undefined);
+  // Côté coach, une séance en présentiel ne se note pas deux fois le même jour.
   assert.equal(E.logSessionForClient(w, { clientId: "alex", date: fri }, late), w);
   // 4 h 05 : samedi, une séance choisie est possible.
   const sat = tsAt("2026-03-28", 4, 5, tz);

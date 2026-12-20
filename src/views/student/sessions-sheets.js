@@ -1,8 +1,11 @@
 // @ts-check
-/* Séances : feuilles d'aperçu d'une séance du programme (avec les charges préparées par le moteur) et détail d'une
-   séance passée (séries par exercice, records, ressenti, note). */
+/* Séances : feuilles d'aperçu d'une séance du programme (avec les charges préparées par le moteur), détail d'une
+   séance passée (séries par exercice, records, ressenti, note) et détail d'une série hors programme. */
 import { html } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
+import { store } from "../../lib/store.js";
+import { haptic } from "../../lib/haptics.js";
+import { useToast } from "../../ui/screen.js";
 import { plural, num } from "../../lib/format.js";
 import { fmtLong, fmtTime, fmtDuration } from "../../lib/dates.js";
 import * as E from "../../engine/index.js";
@@ -76,9 +79,8 @@ export function HistorySheet({ me, w, entry, mode, base, onClose }) {
   const prs = countRecords(log.sets);
   /** @param {string} itemId @param {string|undefined} exId */
   const nameOf = (itemId, exId) => {
-    const sub = (log.subs || []).find(s => s.itemId === itemId && s.to);
-    const id = exId || (sub && sub.to) || undefined;
-    const ex = id ? getExercise(id) : null;
+    // Chaque série garde l'exercice réellement fait ; une série sans exercice date d'avant tout remplacement.
+    const ex = exId ? getExercise(exId) : null;
     if (ex) return ex.name;
     const f = program ? findItem(program, itemId) : null;
     return f ? f.item.name : "Exercice";
@@ -103,11 +105,11 @@ export function HistorySheet({ me, w, entry, mode, base, onClose }) {
       ${log.note && html`<div class="sa-hist-note"><div class="xs muted">${mode === "demo" ? "Ton mot" : "Ta note"}</div><p class="pre wrap-any sa-p">${log.note}</p></div>`}
       ${groups.length
         ? html`<div class="list sa-hist">
-            ${groups.map(g => html`<div class="sa-hist-ex" key=${g.itemId}>
-              <div class="strong clamp2 wrap-any">${nameOf(g.itemId, g.sets[0].exerciseId)}</div>
+            ${groups.map(g => html`<div class="sa-hist-ex" key=${g.key}>
+              <div class="strong clamp2 wrap-any">${nameOf(g.itemId, g.exerciseId)}</div>
               <ol class="sa-hist-sets">
-                ${g.sets.map(s => html`<li key=${s.set} class="tnum">
-                  <span class="muted">${s.set}.</span> ${setText(s)}
+                ${g.sets.map((s, i) => html`<li key=${s.set} class="tnum">
+                  <span class="muted">${i + 1}.</span> ${setText(s)}
                   ${level === "expert" && typeof s.rir === "number" ? html`<span class="muted"> · RIR ${s.rir}</span>` : s.feel ? html`<span class="muted"> · ${feelWord(s.feel).toLowerCase()}</span>` : null}
                   ${isRecord(s) && html`<span class="sa-pr sm"><${Icon} name="trophy" />Record</span>`}
                 </li>`)}
@@ -120,13 +122,48 @@ export function HistorySheet({ me, w, entry, mode, base, onClose }) {
   <//>`;
 }
 
-/** Séries regroupées par exercice, dans l'ordre où elles ont été faites. @param {SetLog[]} sets */
+/**
+ * Séries hors programme (dictées, ou notées hors séance) : le détail, et « Retirer » si c'est une erreur (annulable).
+ * @param {{ me: Client, entry: ReturnType<typeof E.freeList>[number], onClose: () => void }} p
+ */
+export function FreeSheet({ me, entry, onClose }) {
+  const toast = useToast();
+  const e = entry.entry;
+  const tz = E.tzOf(me);
+  const remove = () => {
+    const at = Date.now();
+    const token = store.update("Série retirée", x => E.removeFreeSet(x, { clientId: me.id, date: entry.date, freeId: e.id }, at));
+    if (!token) { toast("Impossible de retirer ces séries.", { tone: "danger" }); return; }
+    haptic("ok");
+    onClose();
+    toast(`Retiré : ${entry.name}.`, { icon: "trash-2", undo: () => store.revert(token) });
+  };
+  return html`<${Sheet} open=${true} onClose=${onClose} title=${entry.name}
+    footer=${html`<${Button} kind="danger-soft" icon="trash-2" onClick=${remove}>Retirer<//><${Button} kind="secondary" onClick=${onClose}>Fermer<//>`}>
+    <div class="stack" style="--gap:14px">
+      <div class="small sub">${fmtLong(entry.date)}${entry.at ? ` · ${fmtTime(entry.at, tz)}` : ""}</div>
+      <div class="hstack wrap" style="--gap:6px"><${Status} tone="neutral" icon="dumbbell" label="Hors programme" /></div>
+      <ol class="sa-hist-sets">
+        ${e.sets.map((x, i) => html`<li key=${i} class="tnum"><span class="muted">${i + 1}.</span> ${setText(x)}</li>`)}
+      </ol>
+      <p class="xs muted">${e.exerciseId ? "Elles comptent dans tes courbes de progrès, pas dans ton programme." : "Elles restent dans ton historique, hors programme."}</p>
+    </div>
+  <//>`;
+}
+
+/**
+ * Séries regroupées par exercice, dans l'ordre où elles ont été faites. Un exercice remplacé en cours de séance
+ * garde son propre groupe (même ligne du programme, autre exercice) : jamais de charges mélangées.
+ * @param {SetLog[]} sets
+ */
 export function groupSets(sets) {
-  /** @type {{itemId: string, sets: SetLog[]}[]} */
+  /** @type {{key: string, itemId: string, exerciseId?: string, sets: SetLog[]}[]} */
   const out = [];
   for (const s of sets) {
-    let g = out.find(x => x.itemId === s.itemId);
-    if (!g) { g = { itemId: s.itemId, sets: [] }; out.push(g); }
+    if (!s) continue;
+    const key = `${s.itemId}:${s.exerciseId || ""}`;
+    let g = out.find(x => x.key === key);
+    if (!g) { g = { key, itemId: s.itemId, sets: [] }; if (s.exerciseId) g.exerciseId = s.exerciseId; out.push(g); }
     g.sets.push(s);
   }
   for (const g of out) g.sets.sort((a, b) => a.set - b.set);

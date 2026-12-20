@@ -4,15 +4,18 @@
  * et le simulateur. Logique reprise de v15 :
  * - les séances se font dans l'ordre du programme, par « tours » (une séance refaite avant la fin d'un tour en ouvre un
  *   nouveau ; une séance n'est jamais perdue en changeant d'ordre) ;
- * - une séance ratée suit la règle du coach (décaler, sauter, rattraper le week-end) ;
+ * - une séance ratée suit la règle du coach (décaler, sauter, rattraper le week-end) ; en présentiel (élève en
+ *   présentiel, ou jours `coachDays` d'un hybride), elle n'est jamais décalée : jour « absent », le coach décide ;
  * - niveau Essentiel : jamais plus d'une séance de retard, et après deux séances ratées, une séance express ;
- * - jamais deux séances le même jour ; une séance faite un jour de repos met en avance.
+ * - une seule séance prévue par jour ; une séance faite un jour de repos (ou une deuxième séance dans la journée) met
+ *   en avance.
  * Pur : tout vient des arguments. Les décisions annulées par le coach ou l'élève (`opts.decisions`) inversent l'effet
  * de la règle pour le jour concerné.
  */
 import { dayName } from "../lib/dates.js";
-import { dn, kn, wdn, mondayDn, todayOf, normRules, dayWord, sessionOf, activeLog, countsForAgenda, isKey, clamp, isNum, programStart } from "./util.js";
+import { dn, kn, wdn, mondayDn, todayOf, normRules, dayWord, sessionOf, activeLog, countsForAgenda, isKey, clamp, isNum, programStart, logsOf, awaitingInvite, hasCounted } from "./util.js";
 import { laSeance } from "./words.js";
+import { alertsOf, alertTodayWhy } from "./alerts.js";
 
 /** @typedef {import("../lib/types.js").Client} Client */
 /** @typedef {import("../lib/types.js").Program} Program */
@@ -25,7 +28,9 @@ import { laSeance } from "./words.js";
 /**
  * @typedef {{ date:string, kind:'seance'|'repos', status:'faite'|'manquee'|'prevue'|'repos'|'aujourdhui',
  *   sessionId?:string, name?:string, optional?:boolean, catchup?:boolean, express?:boolean, sick?:boolean,
- *   logId?:string, inProgress?:boolean, abandoned?:boolean, by?:'eleve'|'coach' }} AgendaDay
+ *   logId?:string, inProgress?:boolean, abandoned?:boolean, by?:'eleve'|'coach', count?:number, absent?:boolean }} AgendaDay
+ * count : nombre de séances comptées ce jour-là (présent seulement s'il y en a plus d'une) ;
+ * absent : séance en présentiel prévue et pas faite (jamais décalée, voir K8).
  */
 /**
  * @typedef {{ kind:'seance_decalee'|'seance_sautee'|'rattrapage_propose'|'seance_retiree'|'seance_express',
@@ -35,11 +40,17 @@ import { laSeance } from "./words.js";
 /**
  * @typedef {{ kind:'seance'|'repos'|'faite', why:string, session?:Session, sessionId?:string, name?:string,
  *   express?:boolean, optional?:boolean, inProgress?:boolean, logId?:string, sick?:boolean, paused?:boolean,
- *   abandoned?:boolean }} AgendaToday
+ *   abandoned?:boolean, alert?:boolean, waiting?:boolean, first?:boolean }} AgendaToday
+ * waiting : invitation pas encore ouverte (K11), rien n'est prévu.
+ * first : nouvel élève sans séance faite, un jour sans séance prévue : la première séance (la prochaine prévue) est
+ * proposée dès aujourd'hui (`kind:'seance'`, `optional`), « quand tu veux ». Jamais en présentiel.
+ * Repos : `why` ne commence jamais par « Repos aujourd'hui » (les vues le titrent déjà).
+ * alert : l'élève a signalé un signe grave aujourd'hui (K1) : repos, `why` dit quoi faire.
  */
 /**
  * @typedef {{ date:string, today:AgendaToday, week:AgendaDay[], next:{date:string, sessionId:string, name:string}|null,
  *   lag:number, days:AgendaDay[], events:AgendaEvent[], schedule:{mode:'fixe'|'souple', days?:number[], perWeek?:number} }} Agenda
+ * lag : séances de retard aujourd'hui (0 si l'élève est à jour ou en avance).
  */
 /**
  * @typedef {{ decisions?: Decision[], overrides?: Set<string>, coachName?: string, solo?: boolean }} AgendaOpts
@@ -51,6 +62,25 @@ export const WINDOW = 63;
 export const HORIZON = 14;
 /** Types de décisions logistiques produites par l'agenda. */
 export const AGENDA_KINDS = ["seance_decalee", "seance_sautee", "rattrapage_propose", "seance_retiree", "seance_express"];
+/** Au moins un jour avec une séance qui compte ? (sans copier la liste des jours) @param {Record<string, Day>|undefined} days */
+function anyCounted(days) {
+  for (const k in days || {}) if (hasCounted(days[k])) return true;
+  return false;
+}
+/** Liste vide partagée (jamais modifiée). @type {SessionLog[]} */
+const NONE = /** @type {any} */ (Object.freeze([]));
+/**
+ * Séances comptées d'un jour (faites, ou commencées avec au moins une série), dans l'ordre. Liste à lire seulement.
+ * @param {Day|undefined} day @returns {SessionLog[]}
+ */
+function counted(day) {
+  const list = day && Array.isArray(day.sessions) ? day.sessions : null;
+  if (!list || !list.length) return NONE;
+  /** @type {SessionLog[]|null} */
+  let out = null;
+  for (let i = 0; i < list.length; i++) { const l = list[i]; if (l && typeof l === "object" && countsForAgenda(l)) (out || (out = [])).push(l); }
+  return out || NONE;
+}
 
 /**
  * Tour de séances en cours : `a` = position de départ du tour, `done` = séances déjà faites dans ce tour (bits, par
@@ -59,8 +89,6 @@ export const AGENDA_KINDS = ["seance_decalee", "seance_sautee", "rattrapage_prop
  */
 /** @param {number} i */
 const bit = i => 2 ** Math.min(i, 30);
-/** @param {number} m */
-const count = m => { let c = 0; for (let x = m; x > 0; x = Math.floor(x / 2)) if (x % 2) c++; return c; };
 /** @param {Round|null} round @param {string} id @param {string[]} ids @returns {Round} */
 function step(round, id, ids) {
   const i = ids.indexOf(id);
@@ -68,7 +96,9 @@ function step(round, id, ids) {
   const has = !!round && Math.floor(round.done / b) % 2 === 1;
   /** @type {Round} */
   const r = !round || has ? { a: Math.max(0, i), done: b, n: 1 } : { a: round.a, done: round.done + b, n: round.n + 1 };
-  if (r.n >= Math.min(ids.length, 31) || count(r.done) >= Math.min(ids.length, 31)) return { a: r.a, done: 0, n: 0 };
+  // Tour complet. Chaque pas d'un tour ajoute une séance pas encore faite dans ce tour : `n` est le nombre de bits de
+  // `done` (pas besoin de les recompter).
+  if (r.n >= Math.min(ids.length, 31)) return { a: r.a, done: 0, n: 0 };
   return r;
 }
 /** @param {Round|null} round @param {string[]} ids */
@@ -90,6 +120,22 @@ export function overridesFrom(decisions, clientId) {
     }
   }
   return s;
+}
+
+/**
+ * Avancement du programme en cours (K7). null : pas de programme, programme sans durée (`weeks`), ou élève pas encore
+ * arrivé. `startedOn` : premier jour (assignation, jamais avant l'arrivée) ; `endsOn` : dernier jour inclus ;
+ * `daysLeft` : jours restants après aujourd'hui (0 le dernier jour et après) ; `over` : aujourd'hui après `endsOn`.
+ * @param {Client} client @param {Program|null|undefined} program @param {string} today
+ * @returns {{ week:number, weeks:number, startedOn:string, endsOn:string, daysLeft:number, over:boolean }|null}
+ */
+export function progressOf(client, program, today) {
+  if (!client || !program || !isNum(program.weeks) || program.weeks < 1 || !isKey(today)) return null;
+  const start = programStart(client, program).key;
+  if (!start) return null;
+  const weeks = Math.round(program.weeks);
+  const s = dn(start), t = dn(today), end = s + weeks * 7 - 1;
+  return { week: clamp(Math.floor((t - s) / 7) + 1, 1, weeks), weeks, startedOn: start, endsOn: kn(end), daysLeft: Math.max(0, end - t), over: t > end };
 }
 
 /** Rythme lu dans le programme (repli sûr : souple, 3 par semaine). @param {Program|null|undefined} program */
@@ -115,7 +161,10 @@ function walk(client, program, days, rules, today, overrides) {
   const events = [];
   const sessions = (program && Array.isArray(program.sessions) ? program.sessions : []).filter(s => s && typeof s.id === "string");
   const ids = sessions.map(s => s.id);
-  const nameOf = (/** @type {string} */ id) => { const s = sessions.find(x => x.id === id); return (s && s.name) || "Séance"; };
+  /** Nom de la séance (la première qui porte cet id). @type {Map<string, string>} */
+  const names = new Map();
+  for (const s of sessions) if (!names.has(s.id)) names.set(s.id, s.name || "Séance");
+  const nameOf = (/** @type {string} */ id) => names.get(id) || "Séance";
   const n = ids.length;
   const sc = scheduleOf(program);
   const fixed = sc.mode === "fixe";
@@ -130,21 +179,37 @@ function walk(client, program, days, rules, today, overrides) {
   /** Journal fait avec le programme en cours (depuis son assignation) ? @param {number} d @param {SessionLog} l */
   const ofProgram = (d, l) => d > progDn || (d === progDn && (ps.at === null || !isNum(l.startedAt) || l.startedAt >= ps.at));
   const endDn = todayDn + HORIZON;
-  const active = !client.status || client.status === "actif";
+  // Invité pas encore arrivé (K11) : aucune séance prévue avant son arrivée.
+  const active = (!client.status || client.status === "actif") && !awaitingInvite(client, days);
   const essentiel = client.level === "essentiel";
+  // Séances en présentiel (K8) : toutes pour un élève en présentiel, les jours `coachDays` pour un hybride.
+  const coachSet = new Set(client.format === "hybride" && Array.isArray(client.coachDays) ? client.coachDays : []);
+  /** @param {number} wd */
+  const inPerson = wd => client.format === "presentiel" || coachSet.has(wd);
   const hasWeekendRest = fixed && (!trainSet.has(6) || !trainSet.has(7));
   /** @param {number} d */
   const nextTrain = d => { for (let x = d + 1; x <= d + 14; x++) if (trainSet.has(wdn(x))) return kn(x); return null; };
   /** @param {number} from @param {number} until */
   const firstWeekendRest = (from, until) => { for (let x = from; x <= until; x++) if (wdn(x) >= 6 && !trainSet.has(wdn(x))) return kn(x); return null; };
 
-  // Tour en cours avant la fenêtre : rejoué depuis les séances faites (au plus un an).
+  // Rythme fixe avec autant de séances que de jours (ou un multiple) : la séance i tombe le jour days[i] la première
+  // semaine, quel que soit le jour où le programme commence (attribution, début différé, nouveau cycle). Le premier jour
+  // d'entraînement reçoit la séance de son jour (« lundi A, mardi C, jeudi B, samedi D » est respecté), puis la rotation
+  // continue dans l'ordre. Autres cas : le tour commence à la première séance de la liste.
   /** @type {Round|null} */
   let round = null;
+  const fixedDays = sc.mode === "fixe" ? sc.days : [];
+  if (n && fixedDays.length && n % fixedDays.length === 0) {
+    for (let d = progDn; d < progDn + 7; d++) {
+      const i = fixedDays.indexOf(wdn(d));
+      if (i >= 0) { round = { a: i, done: 0, n: 0 }; break; }
+    }
+  }
+  // Tour en cours avant la fenêtre : rejoué depuis les séances faites (au plus un an).
   if (n) {
     for (let d = Math.max(progDn, startDn - 366); d < startDn; d++) {
-      const l = activeLog(days[kn(d)]);
-      if (l && countsForAgenda(l) && ids.includes(l.sessionId) && ofProgram(d, l)) round = step(round, l.sessionId, ids);
+      const day = days[kn(d)];
+      if (day) for (const l of counted(day)) if (ids.includes(l.sessionId) && ofProgram(d, l)) round = step(round, l.sessionId, ids);
     }
   }
   let lag = 0, miss = 0, express = false, lagToday = 0, prevSession = false, weekDn = -1, doneWeek = 0;
@@ -159,27 +224,37 @@ function walk(client, program, days, rules, today, overrides) {
       lagToday = fixed ? lag : Math.max(0, perWeek - doneWeek - (8 - wd));
     }
     if (!active || !n) { out.push({ date: key, kind: "repos", status: "repos" }); prevSession = false; continue; }
-    const log = past || isToday ? activeLog(day) : null;
+    const done = past || isToday ? counted(day) : [];
+    // Aujourd'hui, une séance en cours passe devant (deuxième séance de la journée) ; sinon la première faite. Une séance
+    // en cours compte déjà dans la projection (on suppose qu'elle sera finie).
+    const open = isToday ? logsOf(day).find(l => l.status === "en_cours") : undefined;
+    const steps = open && !done.includes(open) ? [...done, open] : done;
+    const log = open || activeLog(day);
     const train = fixed && trainSet.has(wd);
-    if (log && (countsForAgenda(log) || (isToday && log.status === "en_cours"))) {
-      const mine = ofProgram(d, log);
-      const sid = ids.includes(log.sessionId) ? log.sessionId : null;
-      const inProgress = log.status === "en_cours" && isToday;
+    if (log && steps.length) {
+      const sid0 = ids.includes(log.sessionId) ? log.sessionId : null;
+      const inProgress = !!open;
       /** @type {AgendaDay} */
-      const e = { date: key, kind: "seance", status: inProgress ? "aujourdhui" : "faite", sessionId: log.sessionId, name: log.name || (sid ? nameOf(sid) : "Séance"), logId: log.id, by: log.by === "coach" ? "coach" : "eleve" };
+      const e = { date: key, kind: "seance", status: inProgress ? "aujourdhui" : "faite", sessionId: log.sessionId, name: log.name || (sid0 ? nameOf(sid0) : "Séance"), logId: log.id, by: log.by === "coach" ? "coach" : "eleve" };
       if (inProgress) e.inProgress = true;
       if (log.status === "abandonnee") e.abandoned = true;
+      if (done.length > 1) e.count = done.length;
       out.push(e);
-      // Séance d'avant l'assignation (ancien programme) : elle reste faite, sans compter pour le nouveau.
-      if (mine) {
+      // Chaque séance comptée avance la rotation ; la première d'un jour d'entraînement est la séance prévue, les autres
+      // (jour de repos, deuxième séance) mettent en avance. Séance d'avant l'assignation (ancien programme) : elle reste
+      // faite, sans compter pour le nouveau.
+      let first = true;
+      for (const l of steps) {
+        if (!ofProgram(d, l)) continue;
+        const sid = ids.includes(l.sessionId) ? l.sessionId : null;
         if (fixed) {
           if (catchup && !train && sid === catchup.sid) catchup = null;
-          else if (!train) lag -= 1;
+          else if (!train || !first) lag -= 1;
         }
         if (sid) round = step(round, sid, ids);
-        miss = 0; express = false;
+        miss = 0; express = false; first = false;
       }
-      doneWeek++; prevSession = true;
+      doneWeek += steps.length; prevSession = true;
       continue;
     }
     if (d < progDn) { out.push({ date: key, kind: "repos", status: "repos" }); prevSession = false; continue; }
@@ -192,6 +267,9 @@ function walk(client, program, days, rules, today, overrides) {
         /** @type {AgendaDay} */
         const e = { date: key, kind: "seance", status: "manquee", sessionId: pid, name: pname };
         if (sick) e.sick = true;
+        // Présentiel (K8) : l'élève n'est pas venu (ou rien n'est noté). Jamais décalée, aucun événement, la rotation
+        // ne bouge pas : la même séance attend le prochain rendez-vous. Le coach décide (carte « absence »).
+        if (inPerson(wd)) { e.absent = true; out.push(e); prevSession = false; continue; }
         let rule = rules.missed;
         if (overrides.has(`${key}|seance_decalee`)) rule = "sauter";
         else if (overrides.has(`${key}|seance_sautee`)) rule = "decaler";
@@ -322,14 +400,19 @@ function compute(client, program, days, R, today, overrides) {
   const td = at(todayDn) || { date: today, kind: "repos", status: "repos" };
   const active = !client.status || client.status === "actif";
   const nSessions = w.sessions.length;
+  const alertNow = alertsOf(days && days[today]).pop();
   /** @type {AgendaToday} */
   let t;
   if (!active) {
     t = { kind: "repos", paused: true, why: client.status === "termine" ? "Suivi terminé. Ton historique reste à toi." : "Suivi en pause : rien de prévu pour l'instant." };
+  } else if (awaitingInvite(client, days)) {
+    t = { kind: "repos", waiting: true, why: "Invitation envoyée, pas encore ouverte : rien n'est prévu avant l'arrivée." };
   } else if (!nSessions) {
     t = { kind: "repos", why: NO_PROGRAM };
   } else if (td.inProgress) {
     t = { kind: "seance", inProgress: true, sessionId: td.sessionId, name: td.name, logId: td.logId, why: `Séance en cours : ${td.name}.` };
+  } else if (alertNow) {
+    t = { kind: "repos", alert: true, why: alertTodayWhy(alertNow.kind) };
   } else if (td.status === "faite") {
     t = td.abandoned
       ? { kind: "faite", abandoned: true, sessionId: td.sessionId, name: td.name, logId: td.logId, why: "Séance arrêtée en route aujourd'hui. Repose-toi, on reprend à la prochaine." }
@@ -352,12 +435,16 @@ function compute(client, program, days, R, today, overrides) {
     t = { kind: "seance", sessionId: td.sessionId, name, why };
     if (td.express) t.express = true;
     if (td.optional) t.optional = true;
+  } else if (next && client.format !== "presentiel" && !anyCounted(days)) {
+    // Nouvel élève, pas encore de séance faite : la première est possible dès aujourd'hui, sans attendre le jour prévu.
+    t = { kind: "seance", sessionId: next.sessionId, name: next.name, optional: true, first: true, why: `Prévue ${dayWord(next.date, today)}, mais tu peux la faire dès aujourd'hui.` };
   } else {
-    let why = next ? `Repos aujourd'hui. Prochaine séance ${dayWord(next.date, today)} : ${next.name}.` : "Repos aujourd'hui.";
+    // Les vues titrent déjà « Repos aujourd'hui » : l'explication ne le répète pas.
+    let why = next ? `Prochaine séance ${dayWord(next.date, today)} : ${next.name}.` : "Rien de prévu pour l'instant : profite pour récupérer.";
     if (w.sc.mode === "souple") {
       const done = week.filter(e => e.date < today && e.status === "faite").length;
-      if (done >= (w.sc.perWeek || 3)) why = `Tes ${w.sc.perWeek} séances de la semaine sont faites : repos !`;
-      else if (next && next.date === kn(todayDn + 1)) why = "Récupération aujourd'hui. Prochaine séance demain.";
+      if (done >= (w.sc.perWeek || 3)) why = `Tes ${w.sc.perWeek} séances de la semaine sont faites : profite pour récupérer.`;
+      else if (next && next.date === kn(todayDn + 1)) why = `Récupère bien : prochaine séance demain, ${next.name}.`;
     }
     t = { kind: "repos", why };
   }
@@ -365,7 +452,8 @@ function compute(client, program, days, R, today, overrides) {
     const s = sessionOf(program, t.sessionId);
     if (s) t.session = s;
   }
-  return { date: today, today: t, week, next, lag: w.lag, days: w.out, events: w.events, schedule: w.sc };
+  // Retard seulement : une séance faite en avance (jour de repos, première séance dès l'arrivée) ne donne pas un retard négatif.
+  return { date: today, today: t, week, next, lag: Math.max(0, w.lag), days: w.out, events: w.events, schedule: w.sc };
 }
 
 /** Nom de jour d'une clé (« mardi »). @param {string} key */

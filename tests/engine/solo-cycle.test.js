@@ -47,6 +47,9 @@ test("mode solo : assignProgram, todayFor, nextTarget, nutritionFor et syncWorld
   w = E.assignProgram(w, { templateId: "tpl-fullbody-debutant", clientIds: ["moi"] }, T(START, 10));
   const msg = w.messages[w.messages.length - 1];
   assert.match(msg.text || "", /^Ton programme : .+\. Il commence à ta prochaine séance\.$/);
+  // Suivi chiffré au gramme près (mode « macros ») : la journée se recalcule à chaque repas.
+  w = E.updateClient(w, { clientId: "moi", nutrition: "macros" }, T(START, 10, 1));
+  assert.equal(E.clientOf(w, "moi")?.nutrition, "macros");
   // Six semaines vécues : séances (une douleur au genou en cours de route), poids, repas, synchronisations.
   let kg = 72, painDone = false;
   for (let d = 0; d < 42; d++) {
@@ -92,10 +95,13 @@ test("mode solo : assignProgram, todayFor, nextTarget, nutritionFor et syncWorld
   noCoach(E.nextTarget([], { ...ex, kg: 20 }, E.DEFAULT_RULES), "nextTarget (première fois)");
   assert.match(E.nextTarget([], { ...ex, kg: 20 }, E.DEFAULT_RULES).why, /^Charge prévue : 20 kg\.$/);
   noCoach(E.nextTarget([], { id: "x", exerciseId: "velo", m: 3000 }, E.DEFAULT_RULES), "nextTarget (distance)");
-  const me = { ...w.clients[0], nutrition: { kcal: 1900, protein: 110 } };
+  const me = { ...w.clients[0], targets: { kcal: 1900, protein: 110 } };
   const nu = E.nutritionFor(me, w.days.moi, addDays(START, 41), { program: prog });
   noCoach(nu, "nutritionFor");
-  assert.match(nu.why, /^Tes cibles du jour\./);
+  assert.equal(nu?.why, "Ta cible : 1\u202f900 kcal et 110 g de protéines par jour.");
+  const calc = E.nutritionFor(w, "moi", T(addDays(START, 41), 9));
+  noCoach(calc, "nutritionFor (calculée)");
+  assert.match(calc?.why || "", /^Cible calculée pour \d+,?\d* kg et ton objectif : /);
 });
 
 test("mode coach : les mêmes textes nomment le coach", () => {

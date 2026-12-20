@@ -4,7 +4,9 @@
 export function toCSV(rows) {
   const cell = (/** @type {any} */ v) => {
     if (v == null) return "";
-    let s = typeof v === "number" ? String(v).replace(".", ",") : String(v);
+    // Un nombre reste un nombre (−3,5 et non '-3,5) : seul le texte peut porter une formule.
+    if (typeof v === "number") return Number.isFinite(v) ? String(v).replace(".", ",") : "";
+    let s = String(v);
     if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`; // pas de formule exécutée à l'ouverture
     return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };

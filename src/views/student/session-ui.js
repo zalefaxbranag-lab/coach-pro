@@ -177,11 +177,14 @@ export function PainScale({ score, onPick, label = "Intensité de 1 à 10" }) {
 
 /* ================= Divers ================= */
 
-/** Bandeau de fin d'étape, avec l'étape suivante. @param {{ next: import("./session-plan.js").Step|null, goNext: () => void, text: string }} p */
-export function StepDone({ next, goNext, text }) {
+/**
+ * Bandeau de fin d'étape, avec l'étape suivante (nommée selon le niveau de l'élève).
+ * @param {{ next: import("./session-plan.js").Step|null, goNext: () => void, text: string, level: string }} p
+ */
+export function StepDone({ next, goNext, text, level }) {
   return html`<div class="sa-stepdone">
     <div class="hstack"><span class="sa-stepdone-ico"><${Icon} name="circle-check" /></span><span class="strong grow wrap-any">${text}</span></div>
-    ${next && html`<${Button} size="l" block iconRight="arrow-right" class="mt12 sa-next" onClick=${goNext}><span class="clamp1">Suivant : ${stepTitle(next)}</span><//>`}
+    ${next && html`<${Button} size="l" block iconRight="arrow-right" class="mt12 sa-next" onClick=${goNext}><span class="clamp1">Suivant : ${stepTitle(next, level)}</span><//>`}
   </div>`;
 }
 

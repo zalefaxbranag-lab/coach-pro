@@ -12,19 +12,21 @@ import { DEFAULT_ACCENT } from "../config.js";
 import { getTemplate } from "../domain/templates.js";
 import { cloneForClient } from "../domain/program.js";
 import { getExercise } from "../domain/exercises.js";
-import { parseMeal } from "../domain/nutrition.js";
 import { HEALTH_IDS } from "../domain/health.js";
 import * as C from "../engine/commands.js";
 import { syncAgendaDecisions } from "../engine/decisions.js";
 import { sharedPlan } from "../engine/session.js";
 import { agenda } from "../engine/agenda.js";
 import { queue, draftFor } from "../engine/queue.js";
-import { dueOf } from "../engine/checkin.js";
+import { dueOf, currentCheckin } from "../engine/checkin.js";
+import { targetFor, nutritionModeOf } from "../engine/nutrition.js";
 import {
   DEFAULT_RULES, DEFAULT_TZ, isNum, clamp, at, dn, kn, wdn, shift, validTz, normRules, programFor, daysOf, rulesOf,
   logsOf, setsOf, countsForAgenda, todayOf,
 } from "../engine/util.js";
 import { PERSONAS } from "./personas.js";
+import { MEALS, MEAL_BANKS } from "./meals.js";
+import { coachPrograms, copyProgram } from "./programs.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -35,10 +37,13 @@ import { PERSONAS } from "./personas.js";
 /** @typedef {import("./personas.js").Persona} Persona */
 /** @typedef {ReturnType<typeof rng>} Rng */
 /** @typedef {{ t:number, n:number, run:(w: World, t: number) => World }} Ev */
-/** @typedef {{ seed:number, now:number, today:string, tz:string, coach:Coach }} Ctx */
+/** own : programmes du coach (« Mes programmes », voir programs.js), communs à tous les élèves (jamais modifiés). */
+/** @typedef {{ seed:number, now:number, today:string, tz:string, coach:Coach, own:readonly Program[] }} Ctx */
 
 const MIN = 60000;
 const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+/** « de mars », « d'avril », « d'août », « d'octobre ». @param {string} m */
+export const deMois = m => (/^[aeiouyéèêh]/i.test(m) ? `d'${m}` : `de ${m}`);
 
 /* ================= Textes ================= */
 
@@ -69,25 +74,6 @@ const HARDS = ["Peu de temps cette semaine.", "Les repas du week-end.", "Réveil
 const SICK = ["Je suis malade depuis ce matin, je mets les séances en pause quelques jours.", "Petite grippe, je reprends dès que ça va mieux."];
 const SICK_REPLY = "Repose-toi bien. L'app a tout décalé, on reprend tranquillement quand tu es en forme.";
 
-/** Repas par moment de la journée (reconnus par l'analyse locale). */
-const MEALS = {
-  matin: ["2 oeufs, 1 tranche de pain complet et un café", "flocons d'avoine, lait et banane", "yaourt grec et banane", "fromage blanc et muesli", "tartine beurre confiture et café au lait", "skyr et fruits rouges"],
-  midi: ["poulet, riz et brocolis", "salade de lentilles et thon", "saumon, patate douce et haricots verts", "riz, dinde et courgettes", "quiche lorraine et salade", "poisson blanc, quinoa et légumes"],
-  collation: ["pomme et poignée d'amandes", "barre protéinée", "compote et biscuits", "skyr et fruits rouges"],
-  soir: ["omelette 3 oeufs et salade", "pâtes bolognaise", "steak haché, purée et salade", "soupe de légumes et tartine de fromage", "chili con carne et riz", "pizza margherita"],
-};
-/** @type {Map<string, {label:string, kcal:number, protein:number}>} */
-const MEAL_MEMO = new Map();
-/** Repas analysé une seule fois (l'analyse est pure). @param {string} text */
-function mealOf(text) {
-  let m = MEAL_MEMO.get(text);
-  if (!m) {
-    const p = parseMeal(text);
-    m = p ? { label: p.label, kcal: p.kcal, protein: p.protein } : { label: text, kcal: 450, protein: 20 };
-    MEAL_MEMO.set(text, m);
-  }
-  return m;
-}
 
 /** Charges de départ d'un pratiquant moyen (kg), multipliées par la force de la persona. */
 const BASE_KG = /** @type {Record<string, number>} */ ({
@@ -126,8 +112,8 @@ export function demoCoach(coachName, color, rules) {
   };
 }
 
-/** @param {Persona} p @param {string} today @param {string} since @param {string} tz @returns {Client} */
-function makeClient(p, today, since, tz) {
+/** @param {Persona} p @param {string} today @param {string} since @param {string} tz @param {string} programId @returns {Client} */
+function makeClient(p, today, since, tz, programId) {
   const joined = at(since, 10, 15, tz);
   const cs = p.consent || {};
   /** @type {Client} */
@@ -135,7 +121,7 @@ function makeClient(p, today, since, tz) {
     id: p.id, firstName: p.firstName, lastName: p.lastName, hue: hash(p.id) % 360,
     birthYear: Number(today.slice(0, 4)) - p.age, sex: p.sex, heightCm: p.heightCm, format: p.format,
     invite: { code: C.inviteCode(`demo:${p.id}`), sentAt: at(shift(since, -1), 18, 30, tz), joinedAt: joined },
-    level: p.level, goal: { ...p.goal }, since, timezone: tz, status: "actif", programId: `prg_${p.id}`,
+    level: p.level, goal: { ...p.goal }, since, timezone: tz, status: "actif", programId,
     consent: {
       seances: true, forme: cs.forme ?? true, corps: cs.corps ?? true, nutrition: cs.nutrition ?? p.level !== "essentiel",
       photos: false, cycle: p.cycle && p.cycle.enabled ? p.cycle.share : "rien", grantedAt: joined,
@@ -147,15 +133,26 @@ function makeClient(p, today, since, tz) {
   if (p.billing.formula === "forfait") { c.billing.sessionsTotal = p.billing.total || 10; c.billing.sessionsUsed = 0; }
   if (p.habits && p.habits.length) c.habits = [...p.habits];
   if (p.cycle) c.cycle = { ...p.cycle };
+  if (p.nutrition) c.nutrition = p.nutrition;
+  if (p.targets) c.targets = { ...p.targets };
+  // Hybride : jours des séances faites avec le coach (pas de décalage automatique ces jours-là).
+  if (p.format === "hybride" && p.coachDays && p.coachDays.length) c.coachDays = [...new Set(p.coachDays.map(o => wdn(dn(today) + o)))].sort((a, b) => a - b);
   return c;
 }
 
-/** Copie du modèle pour l'élève : jours fixes relatifs à aujourd'hui, charges de départ. @param {Persona} p @param {string} today @param {string} since @param {string} tz @returns {Program} */
-function makeProgram(p, today, since, tz) {
-  const t = getTemplate(p.template) || /** @type {Program} */ (getTemplate("tpl-fullbody-debutant"));
-  const prog = cloneForClient(t, { clientId: p.id, id: `prg_${p.id}`, now: at(since, 9, 30, tz) });
-  // Assigné par le coach avec l'invitation, la veille de l'arrivée : le planning commence avec l'élève.
-  /** @type {any} */ (prog).assignedAt = at(shift(since, -1), 18, 30, tz);
+/**
+ * Modèle de la persona : un programme du coach, sinon un modèle de la bibliothèque (repli : full body débutant).
+ * @param {Persona} p @param {readonly Program[]} own @returns {Program}
+ */
+const templateOfPersona = (p, own) => own.find(x => x.id === p.template) || getTemplate(p.template) || /** @type {Program} */ (getTemplate("tpl-fullbody-debutant"));
+
+/**
+ * Réglages de l'élève sur une copie du modèle (modifiée sur place) : durée, jours fixes relatifs à aujourd'hui,
+ * charges de départ. @param {Program} prog @param {Persona} p @param {string} today
+ * @param {number} weeks @returns {Program}
+ */
+function tune(prog, p, today, weeks) {
+  prog.weeks = clamp(Math.round(weeks), 1, 104);
   if (p.offsets && p.offsets.length) {
     const days = [...new Set(p.offsets.map(o => wdn(dn(today) + o)))].sort((a, b) => a - b);
     prog.schedule = { mode: "fixe", days };
@@ -165,6 +162,65 @@ function makeProgram(p, today, since, tz) {
     if (ex && ex.load === "charge" && !isNum(it.kg)) it.kg = startKg(ex, p.strength);
   }
   return prog;
+}
+
+/**
+ * Programmes de l'élève. Avec `weeks` et `week` (ou `endsIn`), le cycle en cours a commencé il y a quelques semaines
+ * (`startsOn`) et un premier cycle, assigné avec l'invitation, l'a précédé depuis l'arrivée ; le coach assigne le
+ * second pendant la simulation (`next` : son id et sa durée, voir `assignCycle`). Sinon un seul programme depuis
+ * l'arrivée : `weeks` semaines, ou (personas tirées au hasard) de quoi finir 2 à 6 semaines après aujourd'hui.
+ * @param {Persona} p @param {string} today @param {string} since @param {string} tz @param {Program} t modèle de la persona
+ * @returns {{ first:Program, next:{ id:string, weeks:number }|null, startsOn:string }}
+ */
+function makePrograms(p, today, since, tz, t) {
+  const tplWeeks = isNum(t.weeks) ? t.weeks : 1;
+  const W = isNum(p.weeks) && p.weeks >= 1 ? Math.round(p.weeks) : 0;
+  const elapsed = !W ? -1 : isNum(p.endsIn) ? 7 * W - 1 - Math.max(0, p.endsIn) : isNum(p.week) ? (Math.round(p.week) - 1) * 7 + (hash(`${p.id}|jour`) % 7) : -1;
+  // Assigné par le coach avec l'invitation, la veille de l'arrivée : le planning commence avec l'élève.
+  const invited = at(shift(since, -1), 18, 30, tz);
+  /** @param {string} id @param {number} now */
+  const copy = (id, now) => /** @type {Program} */ ({ ...cloneForClient(t, { clientId: p.id, id, now }), assignedAt: invited });
+  if (elapsed < 0 || p.days - elapsed < 14) {
+    const left = isNum(p.endsIn) ? Math.max(0, p.endsIn) : 14 + (hash(`${p.id}|fin`) % 5) * 7;
+    const weeks = W ? Math.max(W, Math.ceil((p.days + 8) / 7)) : Math.max(tplWeeks, Math.ceil((p.days + 1 + left) / 7));
+    return { first: tune(copy(`prg_${p.id}`, at(since, 9, 30, tz)), p, today, weeks), next: null, startsOn: "" };
+  }
+  const startsOn = shift(today, -elapsed);
+  const first = tune(copy(`prg_${p.id}_c1`, at(since, 9, 30, tz)), p, today, Math.ceil((p.days - elapsed) / 7));
+  return { first, next: { id: `prg_${p.id}`, weeks: W }, startsOn };
+}
+
+/** « 3 séances par semaine », « 2 séances par semaine, quand tu veux » (comme l'annonce du moteur). @param {Program} pr */
+function rythmeOf(pr) {
+  const sc = pr.schedule;
+  if (sc && sc.mode === "fixe") return `${sc.days.length} séances par semaine`;
+  if (sc && sc.mode === "souple") return `${sc.perWeek} séances par semaine, quand tu veux`;
+  return "à ton rythme";
+}
+
+/**
+ * Le coach lance le nouveau cycle quelques jours avant la fin du premier (« Nouveau cycle », début « après l'actuel »
+ * ou à une date) : `assignProgram` fait la copie, l'attente (`nextProgram`) et l'annonce ; la copie reçoit ensuite les
+ * réglages de l'élève (jours, durée, charges de départ), comme le coach les garde d'un cycle à l'autre.
+ * Le modèle (`templateId`) est celui de la persona : un programme du coach (présent dans le monde de l'élève) ou un
+ * modèle de la bibliothèque.
+ * @param {World} x @param {Persona} p @param {{ id:string, weeks:number }} next @param {string} startsOn
+ * @param {string} today @param {number} t @param {string} templateId
+ */
+function assignCycle(x, p, next, startsOn, today, t, templateId) {
+  const c = x.clients[0];
+  const apres = c ? (dn(startsOn) - dn(c.since)) % 7 === 0 : false;
+  const y = C.assignProgram(x, { templateId, clientIds: [p.id], start: apres ? "apres_actuel" : startsOn, id: next.id }, t);
+  const made = y.programs.find(pr => pr.id === next.id);
+  if (y === x || !made) return x;
+  // La copie vient d'être faite pour ce monde (personne d'autre ne la tient) : réglée sans seconde copie du modèle.
+  const mine = tune({ ...made }, p, today, next.weeks);
+  const was = `(${rythmeOf(made)})`, now = `(${rythmeOf(mine)})`;
+  return {
+    ...y,
+    programs: y.programs.map(pr => (pr.id === next.id ? mine : pr)),
+    messages: was === now ? y.messages : y.messages.map(m => (m.clientId === p.id && m.at === t && m.kind === "evenement" && m.text ? { ...m, text: m.text.replace(was, now) } : m)),
+  };
 }
 
 /** Instant `min` minutes après minuit dans une journée de l'app (de 4 h 01 à 3 h 59 le lendemain). @param {string} key @param {number} min @param {string} tz */
@@ -193,8 +249,9 @@ function bestKg(days, exId) {
  * Séries réalisées pour une séance planifiée : répétitions autour de la cible (forme du jour, fatigue), charges prévues.
  * @param {import("../engine/session.js").TodayPlan} pl @param {number} t0 @param {Rng} rd @param {number} form
  * @param {{itemId:string, kg:number}|null} boost
+ * @param {boolean} [hold]  sèche en plateau : les répétitions tiennent (une de moins que la cible), sans forcer
  */
-function makeSets(pl, t0, rd, form, boost) {
+function makeSets(pl, t0, rd, form, boost, hold) {
   const removed = new Set(pl.removed.map(x => x.itemId));
   let t = t0 + 6 * MIN;
   let hard = 0;
@@ -211,11 +268,13 @@ function makeSets(pl, t0, rd, form, boost) {
       else if (it.unit === "m") { s.m = ps.m || 200; if (isNum(ps.sec)) s.sec = Math.max(5, Math.round(ps.sec * (1 + rd.normal(0.02, 0.05)))); }
       else {
         const target = ps.reps || 10;
-        let delta = clamp(Math.round(0.5 + form + rd.normal(0, 0.7) - 0.3 * i), -3, 2);
-        if (boost && boost.itemId === it.itemId && i === 0) { delta = Math.max(0, delta); s.kg = boost.kg; }
+        let delta = hold ? clamp(Math.round(-1 + rd.normal(0, 0.5) - 0.2 * i), -2, 0) : clamp(Math.round(0.5 + form + rd.normal(0, 0.7) - 0.3 * i), -3, 2);
+        // Record : toutes les séries de travail de l'exercice à la nouvelle charge (pas une première série isolée).
+        if (boost && boost.itemId === it.itemId) { if (i === 0) delta = Math.max(0, delta); s.kg = boost.kg; }
         s.reps = Math.max(1, target + delta);
-        s.feel = delta >= 1 ? "facile" : delta <= -1 ? "dur" : "correct";
-        if (delta <= -1) hard++;
+        const dur = hold ? delta <= -2 : delta <= -1;
+        s.feel = delta >= 1 ? "facile" : dur ? "dur" : "correct";
+        if (dur) hard++;
       }
       if (isNum(ps.kg) && !isNum(s.kg)) s.kg = ps.kg;
       t += Math.round(((it.restSec || 75) + 35) * 1000 * (0.9 + rd.next() * 0.3));
@@ -248,11 +307,15 @@ function liveClient(p, ctx) {
   const role = p.role || "";
   const todayDn = dn(today);
   const since = shift(today, -p.days);
-  const client = makeClient(p, today, since, tz);
-  const program = makeProgram(p, today, since, tz);
+  const tpl = templateOfPersona(p, ctx.own);
+  const { first, next, startsOn } = makePrograms(p, today, since, tz, tpl);
+  const client = makeClient(p, today, since, tz, first.id);
+  // Programme du coach suivi par l'élève : dans son monde aussi (le nouveau cycle en refait une copie), après la copie
+  // (le programme de l'élève est cherché très souvent : trouvé du premier coup).
+  const own = ctx.own.includes(tpl) ? [tpl] : [];
   /** @type {World} */
   let w = {
-    v: 1, ns: "demo", seed, createdAt: now, coach, clients: [client], programs: [program], days: { [id]: {} },
+    v: 1, ns: "demo", seed, createdAt: now, coach, clients: [client], programs: [first, ...own], days: { [id]: {} },
     messages: [], checkins: [], decisions: [], cards: {}, me: { clientId: null },
   };
   const rp = rng(hash(`${seed}|${id}|profil`));
@@ -263,6 +326,16 @@ function liveClient(p, ctx) {
   const at_ = (t, run) => { evs.push({ t, n: seq++, run }); };
   const coachDays = new Set((p.coachDays || []).map(o => wdn(todayDn + o)));
   const nutri = p.level !== "essentiel" && client.consent.nutrition && p.meals > 0;
+  // Mode chiffré : repas propres à l'élève, à la mesure de sa cible du jour.
+  const nmode = nutritionModeOf(client);
+  const bank = (nmode === "calories" || nmode === "macros") && MEAL_BANKS[id] ? MEAL_BANKS[id] : null;
+  // Dernier bilan laissé à valider au départ : la semaine qu'il revoit a le profil voulu (très bonne semaine, gêne…).
+  const kept = p.bilanWeek ? currentCheckin(client, shift(today, -p.bilanAgo)) : null;
+  const keptFrom = kept ? dn(kept.week) : Infinity, keptTo = kept ? Math.min(dn(kept.week) + 6, dn(kept.due)) : -Infinity;
+  const keptDue = kept ? dn(kept.due) : NaN;
+  const painDn = p.bilanWeek === "douleur" ? Math.max(keptFrom, Math.min(keptTo, todayDn - 3) - 1) : NaN;
+  // Très bonne semaine, plateau : ni la semaine revue ni celle d'avant (à laquelle elle se compare) ne sont allégées.
+  const calm = kept && (p.bilanWeek === "top" || p.bilanWeek === "plateau") ? new Set([kept.week, kn(dn(kept.week) - 7)]) : null;
   const talkBank = nutri ? [...TALK, ...TALK_NUTRI] : TALK;
   let talkIdx = rp.int(0, talkBank.length - 1);
   const coachName = coach.firstName;
@@ -279,12 +352,15 @@ function liveClient(p, ctx) {
   }
 
   // ---------- Poids : tendance, plateau final éventuel, bruit
-  const weeksTotal = p.days / 7;
+  // Plateau : les dernières semaines avant aujourd'hui ; pour le bilan « plateau », les semaines avant la fin de la
+  // semaine revue (le bilan les voit toujours), avec une pesée régulière (bruit faible) et une très légère remontée.
+  const flatPlateau = p.bilanWeek === "plateau" && Number.isFinite(keptTo);
+  const flatFrom = p.plateau ? (flatPlateau ? keptTo : todayDn) - 7 * p.plateau : Infinity;
+  const noise = flatPlateau ? 0.15 : 0.28;
   /** @param {number} d @param {Rng} rd */
   const weightAt = (d, rd) => {
-    const weeks = (d - dn(since)) / 7;
-    const eff = Math.min(weeks, Math.max(0, weeksTotal - (p.plateau || 0)));
-    return Math.round((p.kg + p.slope * eff + rd.normal(0, 0.28)) * 10) / 10;
+    const trend = p.slope * (Math.max(0, Math.min(d, flatFrom) - dn(since)) / 7) + (flatPlateau && d > flatFrom ? 0.05 * (d - flatFrom) / 7 : 0);
+    return Math.round((p.kg + trend + rd.normal(0, noise)) * 10) / 10;
   };
 
   // ---------- Paiements mensuels : jour du mois de l'arrivée (ou retard pour « celui qui décroche »)
@@ -304,6 +380,12 @@ function liveClient(p, ctx) {
   }, t));
   (p.notes || []).forEach((txt, i) => at_(joined + (90 + i) * MIN, (x, t) => C.addNote(x, { clientId: id, text: txt, id: `note_${id}_${i + 1}` }, t)));
 
+  // ---------- Nouveau cycle : assigné 5 jours avant son début, il prend la suite le jour venu (comme `syncWorld`)
+  if (next) {
+    at_(T(shift(startsOn, -5), 20 * 60 + 40, tz), (x, t) => assignCycle(x, p, next, startsOn, today, t, tpl.id));
+    at_(T(startsOn, 242, tz), (x, t) => C.startNextProgram(x, id, t));
+  }
+
   let sickLeft = 0;
   let lastSessionDn = -99;
   let sessionsDone = 0;
@@ -318,11 +400,19 @@ function liveClient(p, ctx) {
     const rd = rng(hash(`${seed}|${id}|${ago}`));
     const wd = wdn(d);
     const quiet = (role === "decroche" && ago <= 2) || (role === "live" && ago === 0) || (role === "question" && ago === 0);
-    const settled = !role && ago <= 6; // dernière semaine : élèves sans histoire, assidus
+    const keptWeek = d >= keptFrom && d <= keptTo;
+    // Semaine revue par le bilan laissé à valider : très bonne semaine, ou semaine du plateau d'Antoine (« toutes mes
+    // séances faites » : c'est avec une bonne assiduité que le plateau justifie de baisser les calories). Bien dormi,
+    // de l'énergie, pas de gêne au hasard.
+    const topWeek = (p.bilanWeek === "top" || p.bilanWeek === "plateau") && keptWeek;
+    // Assidus : la dernière semaine (élèves sans histoire), la semaine revue ci-dessus et, pour le plateau, la semaine
+    // d'avant (le volume et le poids s'y comparent).
+    const settled = (!role && ago <= 6) || topWeek || (p.bilanWeek === "plateau" && d >= keptFrom - 7 && d <= keptTo);
+    const cutting = p.bilanWeek === "plateau" && ago < 7 * (p.plateau || 0);
 
     // 4 h 05 : synchronisation (décisions de l'agenda ; bilan dû préparé, sinon à la réponse de l'élève)
     const bilanDay = wd === client.weekly.day;
-    const answersBilan = bilanDay && !(role === "decroche" && ago <= 2) && !(role === "live" && ago === 0) && (role === "bilan" || rd.chance(0.9));
+    const answersBilan = bilanDay && !(role === "decroche" && ago <= 2) && !(role === "live" && ago === 0) && (role === "bilan" || d === keptDue || rd.chance(0.9));
     if (wd === 1 || ago <= 1 || (bilanDay && !answersBilan)) at_(T(key, 245, tz), (x, t) => {
       let y = x;
       if (wd === 1 || ago <= 1) y = syncAgendaDecisions(y, id, t);
@@ -337,8 +427,9 @@ function liveClient(p, ctx) {
       });
     }
 
-    // Malade (épisodes de 2 à 3 jours, jamais dans les derniers jours)
-    if (sickLeft === 0 && ago >= 6 && d > dn(since) + 3 && rd.chance(0.008)) {
+    // Malade (épisodes de 2 à 3 jours, jamais dans les derniers jours, ni dans les 3 semaines que compare le bilan
+    // laissé à valider)
+    if (sickLeft === 0 && ago >= 6 && d > dn(since) + 3 && !(d > keptFrom - 15 && d <= keptTo) && rd.chance(0.008)) {
       sickLeft = rd.int(2, 3);
       if (p.talk > 0) {
         const tm = T(key, 8 * 60 + rd.int(0, 40), tz);
@@ -357,13 +448,15 @@ function liveClient(p, ctx) {
     const morning = Math.min(7 * 60 + rd.int(0, 70), sessionMin - 30);
     const fullForm = settled && p.form > 0 ? 1 : p.form;
     let form = rd.normal(0, 0.45);
-    if (!quiet && !sick && client.consent.forme && rd.chance(fullForm)) {
-      const sleep = /** @type {1|2|3} */ (rd.chance(0.12) ? 1 : rd.chance(0.5) ? 2 : 3);
-      const energy = /** @type {1|2|3} */ (sleep === 1 && rd.chance(0.5) ? 1 : rd.chance(0.15) ? 1 : rd.chance(0.55) ? 2 : 3);
+    if (!quiet && !sick && client.consent.forme && (d === painDn || rd.chance(fullForm))) {
+      // Très bonne semaine : bien dormi, de l'énergie.
+      const sleep = /** @type {1|2|3} */ (topWeek ? 3 : rd.chance(0.12) ? 1 : rd.chance(0.5) ? 2 : 3);
+      const energy = /** @type {1|2|3} */ (topWeek ? (rd.chance(0.3) ? 2 : 3) : sleep === 1 && rd.chance(0.5) ? 1 : rd.chance(0.15) ? 1 : rd.chance(0.55) ? 2 : 3);
       form += (sleep - 2) * 0.25 + (energy - 2) * 0.2;
       /** @type {any} */
       let pain = null;
-      if (ago >= 3) {
+      if (d === painDn) pain = { zone: (p.pain && p.pain.zone) || "genou", score: 3 }; // la gêne dont parle le bilan
+      else if (ago >= 3 && !topWeek) {
         if (p.pain && rd.chance(p.pain.p)) pain = { zone: p.pain.zone, score: rd.int(1, p.pain.max) };
         else if (rd.chance(0.012)) pain = { zone: rd.pick(["epaule", "bas_dos", "genou", "nuque", "poignet", "cheville"]), score: rd.int(1, 3) };
         else if (role !== "live" && rd.chance(0.004)) pain = { zone: rd.pick(["epaule", "bas_dos", "genou"]), score: rd.int(4, 6) };
@@ -380,12 +473,28 @@ function liveClient(p, ctx) {
 
     // Repas (complet, expert)
     if (nutri && !quiet && !sick && rd.chance(settled ? Math.max(p.meals, 0.6) : ago <= 21 ? p.meals : p.meals * 0.6)) {
-      const slots = /** @type {[keyof typeof MEALS, number][]} */ ([["matin", 7 * 60 + 50 + rd.int(0, 45)], ["midi", 12 * 60 + 15 + rd.int(0, 60)], ["soir", 19 * 60 + 50 + rd.int(0, 70)]]);
-      if (rd.chance(0.4)) slots.splice(2, 0, ["collation", 16 * 60 + 20 + rd.int(0, 40)]);
-      slots.forEach(([slot, mn], i) => {
-        const text = rd.pick(MEALS[slot]);
-        const m = mealOf(text);
-        at_(T(key, mn, tz), (x, t) => C.logMeal(x, { clientId: id, text, label: m.label, kcal: m.kcal, protein: m.protein, id: `meal_${id}_${key}_${i + 1}` }, t));
+      /** @type {[import("./meals.js").DemoMeal, number][]} */
+      const slots = [];
+      if (bank) {
+        // Mode chiffré : trois repas, puis une ou deux collations tant que la journée reste sous la cible.
+        const tg = targetFor(w.clients[0], daysOf(w, id), key, { program: programFor(w, id) }).target;
+        const budget = (tg ? tg.kcal : 2200) * (0.9 + rd.next() * 0.14);
+        slots.push([rd.pick(bank.matin), 7 * 60 + 20 + rd.int(0, 50)], [rd.pick(bank.midi), 12 * 60 + 15 + rd.int(0, 60)], [rd.pick(bank.soir), 19 * 60 + 50 + rd.int(0, 70)]);
+        let total = slots.reduce((a, [m]) => a + m[2], 0);
+        for (const mn of [16 * 60 + 15 + rd.int(0, 40), 10 * 60 + 20 + rd.int(0, 40)]) {
+          if (total >= budget - 120) break;
+          const m = rd.pick(bank.collation);
+          slots.push([m, mn]);
+          total += m[2];
+        }
+        slots.sort((a, b) => a[1] - b[1]);
+      } else {
+        const times = /** @type {[keyof typeof MEALS, number][]} */ ([["matin", 7 * 60 + 50 + rd.int(0, 45)], ["midi", 12 * 60 + 15 + rd.int(0, 60)], ["soir", 19 * 60 + 50 + rd.int(0, 70)]]);
+        if (rd.chance(0.4)) times.splice(2, 0, ["collation", 16 * 60 + 20 + rd.int(0, 40)]);
+        for (const [slot, mn] of times) slots.push([rd.pick(MEALS[slot]), mn]);
+      }
+      slots.forEach(([[text, label, kcal, protein], mn], i) => {
+        at_(T(key, mn, tz), (x, t) => C.logMeal(x, { clientId: id, text, label, kcal, protein, id: `meal_${id}_${key}_${i + 1}` }, t));
       });
     }
 
@@ -394,7 +503,8 @@ function liveClient(p, ctx) {
       const t0 = T(key, sessionMin, tz);
       const byCoach = p.format === "presentiel" || coachDays.has(wd);
       const force = (role === "decroche" && ago === 3) || (role === "record" && ago === 1) || (role === "nouvelle" && ago === 1);
-      const skip = (role === "live" && ago === 0) || (role === "decroche" && ago <= 2) || (role === "record" && ago === 0);
+      // Celui qui décroche : une seule séance dans sa dernière semaine (forcée il y a 3 jours), rien depuis.
+      const skip = (role === "live" && ago === 0) || (role === "decroche" && (ago <= 2 || (ago >= 4 && ago <= 6))) || (role === "record" && ago === 0);
       const roll = rd.next();
       const sRd = rng(hash(`${seed}|${id}|${ago}|seance`));
       if (!skip) at_(t0, (x, t) => {
@@ -407,8 +517,8 @@ function liveClient(p, ctx) {
         const sc = prog.schedule;
         if (sc && sc.mode === "fixe" && R.missed !== "rattraper_weekend" && !sc.days.includes(wd)) return x;
         // Rythme souple : l'élève vise un jour sur deux, sans dépasser son quota de la semaine.
-        if (sc && sc.mode === "souple" && !force && !settled) {
-          if (d - lastSessionDn < 2 && roll > 0.25) return x;
+        if (sc && sc.mode === "souple" && !force) {
+          if (!settled && d - lastSessionDn < 2 && roll > 0.25) return x;
           if (weekCount(d) >= sc.perWeek) return x;
         }
         // Tirage d'assiduité perdu d'avance (borne haute de `adh` ci-dessous) : inutile de calculer la séance.
@@ -418,6 +528,8 @@ function liveClient(p, ctx) {
         if (ag.today.kind !== "seance" || ag.today.inProgress) return x;
         const pl = sharedPlan(c, prog, days, R, t, { decisions: x.decisions, coachName, agenda: ag });
         if (pl.kind !== "seance" || pl.inProgress) return x;
+        // Séance légère sans rien à noter (marche, vélo) : l'élève bouge, mais aucune séance « faite » à 0 série.
+        if (!byCoach && !pl.items.some(i => i.sets.length)) return x;
         const souple = pl.agenda.schedule.mode === "souple";
         let adh = p.adherence * (souple ? 0.8 : 1) * (pl.optional ? 0.4 : 1) * (d - lastSessionDn <= 1 ? 0.5 : 1);
         if (settled && !pl.optional) adh = 1;
@@ -433,7 +545,8 @@ function liveClient(p, ctx) {
             boost = { itemId: it.itemId, kg: Math.max(/** @type {number} */ (it.sets[0].kg), bestKg(days, it.exerciseId) + inc) };
           }
         }
-        const { sets, end, hard } = makeSets(pl, t, sRd, form + Math.min(0.4, sessionsDone * 0.01), boost);
+        // Sèche en plateau (dernières semaines) : les répétitions tiennent sans grimper, records rares.
+        const { sets, end, hard } = makeSets(pl, t, sRd, form + (cutting ? 0 : Math.min(0.4, sessionsDone * 0.01)), boost, cutting);
         if (end + 5 * MIN > now) return x;
         const rpe = clamp(Math.round(6.6 + hard * 0.35 - form * 0.6 + sRd.normal(0, 0.6)), 5, 10);
         let y;
@@ -490,22 +603,34 @@ function liveClient(p, ctx) {
 
     // Bilan de la semaine : l'élève répond le soir du jour prévu, le coach valide le lendemain matin
     if (answersBilan) {
+      const great = p.bilanWeek === "top" && d === keptDue;
+      const sore = p.bilanWeek === "douleur" && d === keptDue;
+      const flat = p.bilanWeek === "plateau" && d === keptDue;
       const answers = {
-        energy: rd.int(2, 5), hunger: rd.int(2, 4), stress: rd.int(1, 4), sleep: rd.int(2, 5),
-        win: role === "bilan" ? "Toutes mes séances faites, force stable au développé couché." : rd.chance(0.7) ? rd.pick(WINS) : undefined,
-        hard: role === "bilan" ? "Le poids ne bouge plus depuis deux semaines." : rd.chance(0.5) ? rd.pick(HARDS) : undefined,
+        energy: great ? rd.int(4, 5) : rd.int(2, 5), hunger: rd.int(2, 4), stress: great ? rd.int(1, 2) : rd.int(1, 4), sleep: great ? rd.int(4, 5) : rd.int(2, 5),
+        win: flat ? "Toutes mes séances faites, et la force tient au développé couché." : great ? WINS[0] : rd.chance(0.7) ? rd.pick(WINS) : undefined,
+        hard: flat ? "Le poids ne bouge plus depuis deux semaines." : sore ? "Le genou a tiré dans les escaliers en milieu de semaine." : great ? undefined : rd.chance(0.5) ? rd.pick(HARDS) : undefined,
       };
-      at_(T(key, 20 * 60 + 10 + rd.int(0, 100), tz), (x, t) => C.submitCheckin(x, { clientId: id, answers }, t));
+      at_(T(key, 20 * 60 + 10 + rd.int(0, 100), tz), (x, t) => {
+        const y = C.submitCheckin(x, { clientId: id, answers }, t);
+        if (!answers.win || !answers.win.startsWith("Toutes mes séances")) return y;
+        // Victoire vraie : pas « toutes mes séances » s'il en manque une dans la semaine revue.
+        const chk = y.checkins.find(k => k.clientId === id && /** @type {any} */ (k).submittedAt === t);
+        const m = chk && chk.metrics;
+        if (!m || (m.planned > 0 && m.done >= m.planned)) return y;
+        const win = flat ? "La force tient au développé couché malgré la sèche." : WINS[1 + (hash(`${id}|${key}|victoire`) % (WINS.length - 1))];
+        return C.submitCheckin(x, { clientId: id, answers: { ...answers, win } }, t);
+      });
     }
     if (!(role === "bilan" && ago === 0)) {
-      at_(T(key, 8 * 60 + 40 + rd.int(0, 100), tz), (x, t) => coachBilans(x, id, t, key));
+      at_(T(key, 8 * 60 + 40 + rd.int(0, 100), tz), (x, t) => coachBilans(x, id, t, key, kept ? kept.week : "", today, calm));
     }
 
     // Paiement mensuel
     if (p.billing.formula === "mensuel" && dom(key) === billDay) {
       const late = key === lateKey;
       at_(T(key, 9 * 60 + 5, tz), (x, t) => {
-        const label = `Abonnement de ${MOIS[Number(key.slice(5, 7)) - 1]}`;
+        const label = `Abonnement ${deMois(MOIS[Number(key.slice(5, 7)) - 1])}`;
         const y = C.addPayment(x, { clientId: id, amount: p.billing.price, date: key, status: late ? "en_attente" : "paye", label, id: `pay_${id}_${key}` }, t);
         return C.setBilling(y, { clientId: id, nextDue: nextMonth(key, billDay) }, t);
       });
@@ -532,28 +657,53 @@ function liveClient(p, ctx) {
 
 /**
  * Le coach valide les bilans de la veille (et avant) : propositions approuvées ou refusées, réponse personnalisée.
- * @param {World} x @param {string} clientId @param {number} t @param {string} key
+ * `keepWeek` : semaine du bilan laissé à valider au départ (aucun si vide) ; `today` : jour de départ de la démo ;
+ * `calm` : semaines qui ne doivent pas être allégées.
+ * @param {World} x @param {string} clientId @param {number} t @param {string} key @param {string} keepWeek @param {string} today
+ * @param {Set<string>|null} calm
  */
-function coachBilans(x, clientId, t, key) {
+function coachBilans(x, clientId, t, key, keepWeek, today, calm) {
   const c = x.clients.find(cl => cl.id === clientId);
   if (!c) return x;
   let y = x;
   for (const chk of x.checkins) {
-    if (chk.clientId !== clientId || chk.status !== "a_valider" || dueOf(c, chk.week) >= key) continue;
-    y = resolveProposals(y, chk.proposals, t);
-    const text = draftFor(y, /** @type {any} */ ({ type: "bilan", clientId, ref: { checkinId: chk.id } }), t);
+    if (chk.clientId !== clientId || chk.status !== "a_valider" || dueOf(c, chk.week) >= key || chk.week === keepWeek) continue;
+    y = resolveProposals(y, chk.proposals, t, calm);
+    const text = handReply(c, chk, today) || draftFor(y, /** @type {any} */ ({ type: "bilan", clientId, ref: { checkinId: chk.id } }), t);
     y = C.validateCheckin(y, { checkinId: chk.id, reply: text ? { kind: "texte", text } : undefined }, t);
   }
   return y;
 }
 
-/** Le coach tranche les propositions (décision stable, tirée de l'identifiant). @param {World} x @param {string[]} ids @param {number} t */
-function resolveProposals(x, ids, t) {
+/**
+ * Réponses écrites à la main par le coach aux quatre derniers bilans de Julie (les autres partent du modèle).
+ * Chaque réponse : [début si toutes les séances sont faites, début sinon, suite].
+ */
+const JULIE_REPLIES = [
+  ["Julie, j'ai bien lu ton bilan : toutes tes séances, malgré tes horaires.", "Julie, j'ai bien lu ton bilan : une séance de moins, rien de grave avec tes horaires.", "Garde ce créneau de fin de journée, il te va bien. Je ne touche à rien cette semaine."],
+  ["Merci pour ton retour : semaine complète, c'est top.", "Merci pour ton retour. La séance manquée, on l'oublie : c'est la régularité sur le mois qui compte.", "Les dernières séries qui piquent, c'est le bon niveau d'effort. Pense à ton litre et demi d'eau les jours de séance."],
+  ["Belle semaine, Julie : rien à redire sur la régularité.", "Bonne semaine dans l'ensemble, même avec une séance en moins.", "Ta marche de 30 minutes compte aussi : elle aide pour l'énergie. Pour la course au printemps, ce renforcement est la meilleure base."],
+  ["Semaine bouclée, bravo Julie.", "Merci pour ton bilan, Julie. Une semaine chargée, ça arrive.", "Les charges montent doucement, c'est exactement ce qu'on veut. Si le travail déborde, deux séances suffisent : dis-le-moi, j'adapte."],
+];
+/** @param {Client} c @param {import("../lib/types.js").Checkin} chk @param {string} today  jour de départ de la démo */
+function handReply(c, chk, today) {
+  if (c.id !== "julie") return "";
+  const r = JULIE_REPLIES[Math.floor((dn(today) - dn(dueOf(c, chk.week))) / 7)]; // 0 : le dernier bilan
+  if (!r) return "";
+  const m = chk.metrics || /** @type {any} */ ({});
+  return `${m.planned > 0 && m.done >= m.planned ? r[0] : r[1]} ${r[2]}`;
+}
+
+/**
+ * Le coach tranche les propositions (décision stable, tirée de l'identifiant). `calm` : semaines (lundis) qu'il ne veut
+ * pas allégées. @param {World} x @param {string[]} ids @param {number} t @param {Set<string>|null} [calm]
+ */
+function resolveProposals(x, ids, t, calm) {
   let y = x;
   for (const did of ids || []) {
     const dec = y.decisions.find(d => d.id === did);
     if (!dec || dec.status !== "proposee") continue;
-    const pct = dec.kind === "calories" ? 75 : dec.kind === "semaine_allegee" ? 80 : 60;
+    const pct = dec.kind === "calories" ? 75 : dec.kind === "semaine_allegee" ? (calm && dec.data && calm.has(dec.data.week) ? -1 : 80) : 60;
     y = hash(did) % 100 < pct ? C.approveDecision(y, { decisionId: did }, t) : C.refuseDecision(y, { decisionId: did }, t);
   }
   return y;
@@ -583,13 +733,19 @@ function settleForfait(w, p, now, tz) {
 
 /* ================= État de départ ================= */
 
-/** Cartes voulues au départ (préfixes d'identifiant), par élève. */
+/** Cartes voulues au départ (préfixes d'identifiant), par élève. Six bilans à valider, de profils contrastés. */
 const KEEP = /** @type {Record<string, string[]>} */ ({
-  nina: ["c-sec-health-"], ines: ["c-q-"], antoine: ["c-bilan-", "c-decision-dec_antoine_calories_"],
-  thomas: ["c-dec-", "c-act-pay-"], karim: ["c-bravo-pr-"], sophie: ["c-act-forfait-"],
+  nina: ["c-sec-health-"], ines: ["c-q-", "c-bilan-"], antoine: ["c-bilan-", "c-decision-dec_antoine_calories_"],
+  thomas: ["c-dec-", "c-act-pay-", "c-bilan-"], karim: ["c-bravo-pr-", "c-bilan-"], emilie: ["c-act-fin-", "c-bilan-"],
+  sophie: ["c-act-abs-"],
 });
 /** @param {Card} c */
 const kept = c => (KEEP[c.clientId] || []).some(pre => c.id.startsWith(pre));
+/** Bilan gardé à valider ? @param {World} w @param {string} checkinId */
+const keptBilan = (w, checkinId) => {
+  const chk = w.checkins.find(x => x.id === checkinId);
+  return !!chk && (KEEP[chk.clientId] || []).includes("c-bilan-");
+};
 
 /** @param {World} w @param {number} now */
 const visible = (w, now) => queue(w, now, { all: true }).filter(c => {
@@ -605,58 +761,59 @@ const visible = (w, now) => queue(w, now, { all: true }).filter(c => {
 function settle(world, now) {
   let w = world;
   const replies = new Map([...TALK, ...TALK_NUTRI, ...NOTES].map(([q, a]) => [q, a]));
-  for (let pass = 0; pass < 2; pass++) {
-    const cards = visible(w, now).filter(c => !kept(c));
-    if (!cards.length) break;
-    cards.forEach((card, k) => {
-      const cid = card.clientId;
-      const ref = card.ref || {};
-      const msgAt = (/** @type {string[]} */ ids) => Math.max(0, ...w.messages.filter(m => ids.includes(m.id)).map(m => m.at));
-      const base = card.type === "question" ? msgAt(ref.messageIds || []) : card.at;
-      const t = Math.min(now, Math.max(base + 4 * MIN, now - 40 * MIN + k * MIN));
-      const done = (/** @type {World} */ x) => C.cardDone(x, { cardId: card.id }, t);
-      const say = (/** @type {World} */ x, /** @type {string} */ text) => (text ? C.sendMessage(x, { clientId: cid, from: "coach", kind: "texte", text }, t) : x);
-      if (pass === 1) { w = done(w); return; }
-      switch (card.type) {
-        case "question": {
-          const last = w.messages.filter(m => (ref.messageIds || []).includes(m.id)).pop();
-          const text = (last && last.text && replies.get(last.text)) || draftFor(w, card, t) || "Merci pour ton message, je regarde ça et je te réponds en détail.";
-          w = done(C.markSeen(say(w, text), { clientId: cid, by: "coach" }, t));
-          break;
-        }
-        case "bilan": {
-          const ids = ref.checkinIds || (ref.checkinId ? [ref.checkinId] : []);
-          for (const chkId of ids) {
-            const chk = w.checkins.find(x => x.id === chkId);
-            if (!chk) continue;
-            w = resolveProposals(w, chk.proposals, t);
-            const text = draftFor(w, /** @type {any} */ ({ type: "bilan", clientId: chk.clientId, ref: { checkinId: chk.id } }), t);
-            w = C.validateCheckin(w, { checkinId: chk.id, reply: text ? { kind: "texte", text } : undefined }, t);
-          }
-          w = done(w);
-          break;
-        }
-        case "decision":
-          w = done(resolveProposals(w, ref.decisionIds || (ref.decisionId ? [ref.decisionId] : []), t));
-          break;
-        case "bravo":
-        case "decrochage":
-          w = done(hash(card.id) % 2 || card.type === "decrochage" ? say(w, draftFor(w, card, t)) : w);
-          break;
-        case "securite":
-          if (ref.kind === "sante") w = C.ackHealth(w, { clientId: cid }, t);
-          else if (ref.kind === "douleur" || ref.kind === "douleur_longue") w = say(w, draftFor(w, card, t));
-          w = done(w);
-          break;
-        case "activite":
-          if (ref.paymentId) w = C.markPaid(w, { clientId: cid, paymentId: ref.paymentId }, t);
-          w = done(w);
-          break;
-        default:
-          w = done(w);
+  // Un seul passage : ces gestes ne font naître aucune carte à traiter (vérifié sur 81 jours, 3 heures par jour). La
+  // carte groupée des bilans gardés revient sous un autre id (le groupe a changé) : elle reste à valider.
+  const cards = visible(w, now).filter(c => !kept(c));
+  cards.forEach((card, k) => {
+    const cid = card.clientId;
+    const ref = card.ref || {};
+    const msgAt = (/** @type {string[]} */ ids) => Math.max(0, ...w.messages.filter(m => ids.includes(m.id)).map(m => m.at));
+    const base = card.type === "question" ? msgAt(ref.messageIds || []) : card.at;
+    const t = Math.min(now, Math.max(base + 4 * MIN, now - 40 * MIN + k * MIN));
+    const done = (/** @type {World} */ x) => C.cardDone(x, { cardId: card.id }, t);
+    const say = (/** @type {World} */ x, /** @type {string} */ text) => (text ? C.sendMessage(x, { clientId: cid, from: "coach", kind: "texte", text }, t) : x);
+    // Carte groupée des bilans : seuls les bilans hors de l'histoire voulue sont traités.
+    const group = card.type === "bilan" && Array.isArray(ref.checkinIds);
+    const keepIds = group ? ref.checkinIds.filter((/** @type {string} */ x) => keptBilan(w, x)) : [];
+    switch (card.type) {
+      case "question": {
+        const last = w.messages.filter(m => (ref.messageIds || []).includes(m.id)).pop();
+        const text = (last && last.text && replies.get(last.text)) || draftFor(w, card, t) || "Merci pour ton message, je regarde ça et je te réponds en détail.";
+        w = done(C.markSeen(say(w, text), { clientId: cid, by: "coach" }, t));
+        break;
       }
-    });
-  }
+      case "bilan": {
+        const ids = (ref.checkinIds || (ref.checkinId ? [ref.checkinId] : [])).filter((/** @type {string} */ x) => !keepIds.includes(x));
+        for (const chkId of ids) {
+          const chk = w.checkins.find(x => x.id === chkId);
+          if (!chk) continue;
+          w = resolveProposals(w, chk.proposals, t);
+          const text = draftFor(w, /** @type {any} */ ({ type: "bilan", clientId: chk.clientId, ref: { checkinId: chk.id } }), t);
+          w = C.validateCheckin(w, { checkinId: chk.id, reply: text ? { kind: "texte", text } : undefined }, t);
+        }
+        if (!keepIds.length) w = done(w);
+        break;
+      }
+      case "decision":
+        w = done(resolveProposals(w, ref.decisionIds || (ref.decisionId ? [ref.decisionId] : []), t));
+        break;
+      case "bravo":
+      case "decrochage":
+        w = done(hash(card.id) % 2 || card.type === "decrochage" ? say(w, draftFor(w, card, t)) : w);
+        break;
+      case "securite":
+        if (ref.kind === "sante") w = C.ackHealth(w, { clientId: cid }, t);
+        else if (ref.kind === "douleur" || ref.kind === "douleur_longue") w = say(w, draftFor(w, card, t));
+        w = done(w);
+        break;
+      case "activite":
+        if (ref.paymentId) w = C.markPaid(w, { clientId: cid, paymentId: ref.paymentId }, t);
+        w = done(w);
+        break;
+      default:
+        w = done(w);
+    }
+  });
   // Antoine : seule la proposition de calories reste à trancher avec son bilan.
   const chk = w.checkins.filter(c => c.clientId === "antoine" && c.status === "a_valider").pop();
   if (chk) for (const did of chk.proposals) if (!did.startsWith("dec_antoine_calories_")) w = C.refuseDecision(w, { decisionId: did }, now - 30 * MIN);
@@ -674,16 +831,20 @@ export function simulate(opts) {
   const seed = opts && Number.isInteger(opts.seed) ? /** @type {number} */ (opts.seed) : 20261220;
   const now = opts && isNum(opts.now) ? Math.floor(opts.now) : 0;
   const tz = DEFAULT_TZ;
-  const coach = demoCoach(opts && opts.coachName, opts && opts.color);
   const today = todayOf(/** @type {any} */ ({ timezone: tz }), now);
+  // Léa répond « sous 24 h en semaine » et avait déjà encaissé 21 000 € cette année avant Élan (jauge des seuils).
+  const coach = { ...demoCoach(opts && opts.coachName, opts && opts.color), replyDelay: "sous 24 h en semaine", revenueBefore: { [today.slice(0, 4)]: 21000 } };
   /** @type {Ctx} */
-  const ctx = { seed, now, today, tz, coach };
+  const ctx = { seed, now, today, tz, coach, own: coachPrograms(today, tz) };
   const worlds = PERSONAS.map(p => liveClient(p, ctx));
+  // Les copies des élèves, puis les programmes du coach, une fois (chaque élève qui en suit un l'avait dans son monde).
+  // Le monde rendu a ses propres objets : ceux de `ctx.own` servent d'une démo à l'autre (mémo de programs.js).
+  const ownIds = new Set(ctx.own.map(p => p.id));
   /** @type {World} */
   let world = {
     v: 1, ns: "demo", seed, createdAt: now, coach,
     clients: worlds.map(x => x.clients[0]),
-    programs: worlds.flatMap(x => x.programs),
+    programs: [...worlds.flatMap(x => x.programs.filter(p => !ownIds.has(p.id))), ...ctx.own.map(copyProgram)],
     days: Object.fromEntries(worlds.map(x => [x.clients[0].id, x.days[x.clients[0].id]])),
     messages: worlds.flatMap(x => x.messages).sort((a, b) => a.at - b.at),
     checkins: worlds.flatMap(x => x.checkins),
@@ -732,6 +893,7 @@ export function simulateClient(persona, opts) {
   const now = Math.floor(opts.now);
   const coach = demoCoach(undefined, undefined, opts.rules);
   const today = todayOf(/** @type {any} */ ({ timezone: tz }), now);
-  const w = liveClient(persona, { seed, now, today, tz, coach });
-  return { ...w, me: { clientId: persona.id } };
+  const own = coachPrograms(today, tz);
+  const w = liveClient(persona, { seed, now, today, tz, coach, own });
+  return { ...w, programs: w.programs.map(p => (own.includes(p) ? copyProgram(p) : p)), me: { clientId: persona.id } };
 }

@@ -6,21 +6,25 @@ import { clean } from "../../lib/format.js";
 import { dayKey } from "../../lib/dates.js";
 import { GOALS } from "../../domain/program.js";
 import { APP_NAME } from "../../config.js";
+import { defaultWelcome, cleanWelcome, withWelcome, postWelcome } from "../shared/invite-link.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
+/** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../lib/types.js").Level} Level */
 /** @typedef {import("../../lib/types.js").GoalType} GoalType */
 /** @typedef {'mensuel'|'forfait'|'seance'} Formula */
 /** @typedef {'distance'|'presentiel'|'hybride'} Format */
+/** @typedef {import("../shared/invite-link.js").NutritionMode} NutritionMode */
 /**
+ * `welcome` : null tant que le coach n'a pas retouché le mot de bienvenue (il suit alors le prénom).
  * @typedef {{ firstName: string, lastName: string, goal: GoalType, level: Level, format: Format, formula: Formula,
- *   price: number, sessions: number, templateId: string }} InviteForm
+ *   price: number, sessions: number, templateId: string, nutrition: NutritionMode, welcome: string|null }} InviteForm
  */
 
 /** Ce que l'élève voit selon son niveau (une phrase chacun). */
 export const LEVEL_INFO = /** @type {{ value: Level, label: string, sub: string }[]} */ ([
-  { value: "essentiel", label: "Essentiel", sub: "La séance du jour, sa forme et votre fil. Aucun chiffre de calories." },
-  { value: "complet", label: "Complet", sub: "En plus : habitudes, objectifs de calories et protéines, repas dictés." },
+  { value: "essentiel", label: "Essentiel", sub: "La séance du jour, sa forme et votre fil." },
+  { value: "complet", label: "Complet", sub: "En plus : ses progrès, ses habitudes et ses repas dictés." },
   { value: "expert", label: "Expert", sub: "En plus : plan de repas, RIR, tonnage et le détail de chaque décision." },
 ]);
 const DEFAULT_PRICE = { mensuel: 100, forfait: 450, seance: 50 };
@@ -65,8 +69,20 @@ export function initialForm(w) {
   return {
     firstName: "", lastName: "", goal: "remise_en_forme", level: "complet", format: "distance",
     formula: "mensuel", price: usualPrice(w, "mensuel"), sessions: usualSessions(w), templateId: suggestTemplate(w, "complet", "remise_en_forme"),
+    nutrition: "habitudes", welcome: null,
   };
 }
+
+/** Suivi des repas proposé à l'invitation (une phrase chacun) ; « Habitudes » par défaut. */
+export const NUTRITION_INFO = /** @type {{ value: NutritionMode, label: string, sub: string }[]} */ ([
+  { value: "aucune", label: "Aucun", sub: "Pas de suivi des repas." },
+  { value: "habitudes", label: "Habitudes", sub: "Repas notés et habitudes, sans aucun chiffre." },
+  { value: "calories", label: "Calories", sub: "Total du jour et moyenne de la semaine, face à la cible." },
+  { value: "macros", label: "Macros", sub: "Calories et protéines restantes dans la journée." },
+]);
+
+/** Mot de bienvenue du formulaire : celui par défaut tant que le coach n'y a pas touché. @param {InviteForm} f */
+export const welcomeText = f => (f.welcome === null ? defaultWelcome(clean(f.firstName, 40)) : cleanWelcome(f.welcome));
 
 /** Identifiant lisible et unique. @param {string} first @param {number} now */
 export function newClientId(first, now) {
@@ -81,13 +97,13 @@ export function newClientId(first, now) {
  */
 export function createInvite(w, f, id, now) {
   const first = clean(f.firstName, 40);
-  if (!first) return w;
-  const n = E.addClient(w, {
+  const added = E.addClient(w, {
     id, firstName: first, lastName: clean(f.lastName, 60), level: f.level, goal: { type: f.goal, label: goalLabel(f.goal) },
-    format: f.format, templateId: f.templateId || undefined,
+    format: f.format, templateId: f.templateId || undefined, nutrition: f.nutrition,
   }, now);
-  if (n === w) return w;
-  const c = n.clients.find(x => x.id === id) || n.clients[n.clients.length - 1];
+  if (added === w) return w;
+  const c = added.clients.find(x => x.id === id) || added.clients[added.clients.length - 1];
+  const n = withWelcome(added, c.id, welcomeText(f));
   const today = dayKey(now, c.timezone || E.coachTzOf(n));
   const price = Number.isFinite(f.price) ? Math.min(100000, Math.max(0, Math.round(f.price * 100) / 100)) : 0;
   /** @type {any} */
@@ -96,8 +112,8 @@ export function createInvite(w, f, id, now) {
   return E.setBilling(n, billing, now);
 }
 
-/** Message d'invitation prérempli (modifiable). @param {string} first @param {string} link */
-export const inviteMessage = (first, link) => `Salut ${first} ! Je t'ai préparé ton programme sur ${APP_NAME}. Ouvre ce lien, ça prend 30 secondes : ${link}`;
+/** Message d'invitation prérempli (modifiable). @param {string} first prénom, ou « » @param {string} link */
+export const inviteMessage = (first, link) => `Salut${first ? ` ${first}` : ""} ! Je t'ai préparé ton programme sur ${APP_NAME}. Ouvre ce lien, ça prend 30 secondes : ${link}`;
 
 /** Le message envoyé contient toujours le lien, même si le coach l'a effacé en le retouchant. @param {string} text @param {string} link */
 export const withLink = (text, link) => {
@@ -108,5 +124,30 @@ export const withLink = (text, link) => {
 /** Code d'invitation lisible (6 caractères sans ambiguïté). @param {unknown} code */
 export const isCode = code => typeof code === "string" && /^[A-Z2-9]{6}$/.test(code);
 
-/** Code espacé pour la lecture : « K7M 2QP ». @param {string} code */
-export const spacedCode = code => (code.length === 6 ? `${code.slice(0, 3)} ${code.slice(3)}` : code);
+/** Prénom pris pour l'arrivée simulée d'un invité sans prénom (démo). */
+export const DEMO_ARRIVAL_NAME = "Lucas";
+
+/**
+ * Prénom connu de l'élève : « » tant que le moteur affiche un nom provisoire (« Nouvel élève », contrat K11).
+ * @param {Client} c
+ */
+export const knownFirst = c => (c.provisionalName ? "" : clean(c.firstName, 40));
+
+/** Suivi des repas de l'élève, tel que le moteur l'applique (contrat K6). @param {Client} c @returns {NutritionMode} */
+export const nutritionOf = c => E.nutritionModeOf(c);
+
+/**
+ * Arrivée simulée de l'élève (démo, contrat K11), dans l'ordre du vrai parcours : le mot de bienvenue du coach est
+ * posté d'abord (premier message du fil, une seule fois, `postWelcome`), puis l'invitation est acceptée avec le prénom
+ * qu'il donne (« Lucas a rejoint… » vient après). L'élève affiché dans l'espace élève de la démo ne change pas.
+ * @param {World} w @param {string} clientId @param {string} firstName @param {number} now @returns {World}
+ */
+export function simulateArrival(w, clientId, firstName, now) {
+  const c = w.clients.find(x => x && x.id === clientId);
+  if (!c || !c.invite || c.invite.joinedAt) return w;
+  const hello = postWelcome(w, clientId, now);
+  const joined = E.acceptInvite(hello, { code: c.invite.code, firstName: clean(firstName, 40) || undefined }, now);
+  const after = joined.clients.find(x => x.id === clientId);
+  if (joined === hello || !after || !after.invite || !after.invite.joinedAt) return w;
+  return joined.me && w.me && joined.me.clientId === w.me.clientId ? joined : { ...joined, me: w.me };
+}

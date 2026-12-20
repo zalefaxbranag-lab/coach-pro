@@ -9,21 +9,23 @@ import { fmtDM } from "../lib/dates.js";
 import { eur, plural, joinFr } from "../lib/format.js";
 import { fmtKg, num } from "./util.js";
 import { hash } from "../lib/rng.js";
-import { agenda, scheduleOf } from "./agenda.js";
+import { agenda, scheduleOf, progressOf } from "./agenda.js";
 import { rapidLoss } from "./metrics.js";
 import { painOf, zoneAu, zoneLe, longPain } from "./readiness.js";
 import { openLog } from "./util.js";
-import { rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, coachTzOf, at, shift, gap, dn, kn, logsOf, setsOf, countsForAgenda, isNum, variant, mondayDn, dayKeyOf, endDot } from "./util.js";
+import { rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, coachTzOf, at, shift, gap, dn, kn, logsOf, setsOf, countsForAgenda, isNum, variant, mondayDn, dayKeyOf, endDot, replyHoursOf, awaitingInvite, dayWord } from "./util.js";
 import { getExercise } from "../domain/exercises.js";
 import { lastActivityAt, isAck, streakWeeks, clientState } from "./state.js";
-import { deNom, momentTxt, jourTxt, setTxt, low, exName, doneOf } from "./words.js";
+import { deNom, deJour, lateTxt, momentTxt, jourTxt, setTxt, low, exName, doneOf } from "./words.js";
 import { arr } from "./ops.js";
 import { isRecordSet } from "./progression.js";
+import { alertsOf, alertTitle, alertWhy } from "./alerts.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Client} Client */
 /** @typedef {import("../lib/types.js").Card} Card */
 /** @typedef {import("../lib/types.js").Message} Message */
+/** @typedef {import("../lib/types.js").Checkin} Checkin */
 
 export const MAX_CARDS = 12;
 const RANK = { securite: 1, question: 2, bilan: 3, decrochage: 4, decision: 5, bravo: 6, activite: 7 };
@@ -69,13 +71,76 @@ function cardsFor(world, c, now, msgsBy) {
     if (!p || p.status === "paye" || typeof p.date !== "string") continue;
     const late = gap(p.date, today);
     if (!(p.status === "en_retard" || (p.status === "en_attente" && late > 7))) continue;
+    // Une seule formule partout : « 150 € en retard de 12 jours ».
     out.push(card(c, "activite", `c-act-pay-${p.id}`, `Paiement en retard : ${first}`,
-      `${eur(p.amount)} du ${fmtDM(p.date)}${p.label ? ` (${low(p.label)})` : ""}, en attente depuis ${plural(Math.max(1, late), "jour")}.`,
+      `${lateTxt(p.amount, late)}${p.label ? ` (${low(p.label)})` : ""}.`,
       cap(at(shift(p.date, 7), 9, 0, tz)), [{ id: "paye", label: "Marquer payé", primary: true }, { id: "relancer", label: "Préparer un rappel" }, { id: "plus_tard", label: "Plus tard" }],
       { kind: "paiement", paymentId: p.id, amount: p.amount, date: p.date }));
   }
-  if (!active) return out;
+  // ---------- 7. Activité : l'élève a arrêté son suivi (K2), pendant 14 jours
+  if (c.status === "termine" && c.endedBy === "eleve" && isNum(c.endedAt) && c.endedAt <= now && now - c.endedAt < 14 * 86400000) {
+    const pays = b ? arr(b.payments).filter(p => p && p.status !== "paye").length : 0;
+    out.push(card(c, "activite", `c-act-left-${c.id}-${c.endedAt}`, `${first} a arrêté son suivi`,
+      `Arrêté ${momentTxt(c.endedAt, now, tz)}, depuis son app. Son historique reste dans sa fiche.${b && b.formula === "mensuel" && b.price > 0 ? " Pense à arrêter son abonnement." : ""}${pays ? ` ${pays > 1 ? `${pays} paiements` : "Un paiement"} encore en attente.` : ""}`,
+      cap(c.endedAt), [{ id: "vu", label: "Vu", primary: true }, { id: "ouvrir", label: "Ouvrir la fiche" }], { kind: "depart", endedAt: c.endedAt }));
+  }
+  // ---------- 1. Sécurité : alerte signalée par l'élève (K1), quel que soit le consentement « forme », en tête de file
+  for (const date of [today, shift(today, -1)]) {
+    for (const al of alertsOf(days[date])) {
+      const logs = logsOf(days[date]);
+      const stopped = logs.some(l => l.id === al.logId && l.stopReason === al.kind) || logs.some(l => l.stopReason === al.kind && isNum(l.endedAt) && Math.abs(l.endedAt - al.at) < 60000);
+      const x = card(c, "securite", `c-sec-alert-${al.id}`, alertTitle(al.kind, first), alertWhy(al.kind, momentTxt(al.at, now, tz), stopped, first, al.note), cap(al.at),
+        [{ id: "repondre", label: "Écrire", primary: true }, { id: "vu", label: coachWord }, { id: "ouvrir", label: "Ouvrir la fiche" }],
+        { kind: "alerte", alertId: al.id, alertKind: al.kind, date, ...(al.logId ? { logId: al.logId } : {}), ...(al.note ? { note: al.note } : {}) });
+      x.top = true;
+      out.push(x);
+    }
+  }
+  if (!active || awaitingInvite(c, days)) return out;
   const program = programFor(world, c.id);
+  // ---------- 7. Activité : l'élève vient d'ouvrir son invitation (K11), pendant 3 jours
+  const jAt = c.invite && isNum(c.invite.joinedAt) ? c.invite.joinedAt : null;
+  if (jAt !== null && jAt <= now && now - jAt < 3 * 86400000 && world.coach) {
+    out.push(card(c, "activite", `c-act-joined-${c.id}-${jAt}`, `${first} a rejoint ton suivi`,
+      `Invitation ouverte ${momentTxt(jAt, now, tz)}.${program ? ` Programme : ${program.name}.` : " Pas encore de programme : prépare le sien."}`,
+      cap(jAt), program ? [{ id: "repondre", label: "Lui écrire", primary: true }, { id: "vu", label: "Vu" }] : [{ id: "ouvrir", label: "Préparer son programme", primary: true }, { id: "vu", label: "Vu" }],
+      { kind: "arrivee", joinedAt: jAt }));
+  }
+  // ---------- 7. Activité : fin de programme (K7), quand il reste 7 jours ou moins (ou c'est dépassé) ; rien si le cycle
+  // suivant est déjà prévu (`nextProgram`)
+  const pp = program && !c.nextProgram ? progressOf(c, program, today) : null;
+  if (program && pp && (pp.over || pp.daysLeft <= 7)) {
+    const since = gap(pp.endsOn, today);
+    const prog = `Programme ${deNom(first)}`;
+    const title = pp.over ? (since === 1 ? `${prog} terminé hier` : `${prog} terminé depuis ${since} jours`)
+      : pp.daysLeft === 0 ? `${prog} se termine aujourd'hui` : pp.daysLeft === 1 ? `${prog} terminé demain` : `${prog} terminé dans ${pp.daysLeft} jours`;
+    const src = program.templateId || program.id;
+    out.push(card(c, "activite", `c-act-fin-${program.id}-${pp.endsOn}`, title,
+      `${endDot(`${program.name} : semaine ${pp.week} sur ${pp.weeks}, ${pp.over ? "terminé le" : "fin le"} ${fmtDM(pp.endsOn)}`)} Prépare la suite : un nouveau cycle, ou 4 semaines de plus.`,
+      cap(at(shift(pp.endsOn, -7), 8, 0, tz)),
+      [{ id: "nouveau_cycle", label: "Nouveau cycle", primary: true }, { id: "prolonger", label: "Prolonger de 4 semaines" }, { id: "plus_tard", label: "Plus tard" }],
+      { kind: "fin_programme", programId: program.id, ...(program.templateId ? { templateId: program.templateId } : {}), endsOn: pp.endsOn, daysLeft: pp.daysLeft, over: pp.over,
+        week: pp.week, weeks: pp.weeks, assignPath: `#/coach/assigner/${encodeURIComponent(src)}?eleve=${encodeURIComponent(c.id)}&cycle=1` }));
+  }
+  // ---------- 7. Activité : absence en présentiel (K8), 7 derniers jours ; rien n'est décalé, le coach décide
+  if (program && (c.format === "presentiel" || c.format === "hybride")) {
+    const ag = agenda(c, program, days, R, now, { decisions: world.decisions });
+    const b = c.billing;
+    const charge = b && b.formula === "forfait" ? "Décompter du forfait" : b && b.formula === "seance" && b.price > 0 ? "Facturer la séance" : "";
+    for (const d of ag.days) {
+      if (!d.absent || d.sick || d.date >= today || gap(d.date, today) > 7) continue;
+      const dw = dayWord(d.date, today);
+      const title = c.sex === "F" ? `${first} n'est pas venue ${dw}` : c.sex === "M" ? `${first} n'est pas venu ${dw}` : `${first} : pas de séance notée ${dw}`;
+      const noter = c.sex === "F" ? "Elle est venue : noter la séance" : c.sex === "M" ? "Il est venu : noter la séance" : "Séance faite : la noter";
+      const rest = b && b.formula === "forfait" && isNum(b.sessionsTotal) ? Math.max(0, b.sessionsTotal - (b.sessionsUsed || 0)) : null;
+      const left = rest === null ? "" : ` Forfait : ${rest} ${rest > 1 ? "séances restantes" : "séance restante"} sur ${b && b.sessionsTotal}.`;
+      out.push(card(c, "activite", `c-act-abs-${c.id}-${d.date}`, title,
+        `Séance en présentiel prévue : ${d.name || "Séance"}. Rien n'est noté, et rien n'est décalé : tu choisis la suite.${left}`,
+        cap(at(shift(d.date, 1), 8, 0, tz)),
+        [{ id: "noter", label: noter, primary: true }, ...(charge ? [{ id: "decompter", label: charge }] : []), { id: "vu", label: "Vu" }],
+        { kind: "absence", date: d.date, sessionId: d.sessionId, sessionName: d.name || "Séance" }));
+    }
+  }
   // ---------- 1. Sécurité
   if (c.health && c.health.flagged && !c.health.coachAck) {
     const yes = Object.entries(c.health.answers || {}).filter(([, v]) => v === true).map(([k]) => /** @type {any} */ (HEALTH_SHORT)[k] || k);
@@ -135,7 +200,8 @@ function cardsFor(world, c, now, msgsBy) {
   // ---------- 2. Question sans réponse
   const msgs = msgsBy.get(c.id) || [];
   let lastCoach = 0;
-  for (const m of msgs) if (m.from === "coach" && m.at <= now && m.at > lastCoach) lastCoach = m.at;
+  // Un message groupé (`broadcast`) ne répond à personne en particulier : la question reste ouverte.
+  for (const m of msgs) if (m.from === "coach" && !m.broadcast && m.at <= now && m.at > lastCoach) lastCoach = m.at;
   const pending = msgs.filter(m => m.from === "eleve" && m.at > lastCoach && m.at <= now && ["texte", "vocal", "photo"].includes(m.kind) && !(m.kind === "texte" && isAck(m.text)));
   if (pending.length) {
     const f = pending[0], l = pending[pending.length - 1];
@@ -148,7 +214,7 @@ function cardsFor(world, c, now, msgsBy) {
     out.push(card(c, "question", `c-q-${l.id}`, pending.length > 1 ? `${title} (${pending.length} messages)` : title,
       `${excerpt}Sans réponse depuis ${momentTxt(f.at, now, tz)}.`, f.at,
       [{ id: "repondre", label: "Répondre", primary: true }, { id: "vu", label: "Marquer comme lu" }, { id: "plus_tard", label: "Plus tard" }],
-      { messageIds: pending.map(m => m.id), excerpt: txt ? cut(txt, 200) : "", firstAt: f.at, kind }));
+      { messageIds: pending.map(m => m.id), excerpt: txt ? cut(txt, 200) : "", firstAt: f.at, kind, ...replyRef(world, f.at) }));
   }
   // ---------- 3. Bilans à valider
   for (const chk of arr(world.checkins)) {
@@ -174,7 +240,7 @@ function cardsFor(world, c, now, msgsBy) {
     const lastDay = last ? dayKeyOf(last, tz) : c.since;
     const silent = gap(lastDay, today);
     const ag = agenda(c, program, days, R, now, { decisions: world.decisions });
-    const past = ag.days.filter(d => d.date < today && d.kind === "seance" && (d.status === "faite" || d.status === "manquee"));
+    const past = ag.days.filter(d => d.date < today && d.kind === "seance" && !d.absent && (d.status === "faite" || d.status === "manquee"));
     let streak = 0;
     for (let i = past.length - 1; i >= 0 && past[i].status === "manquee"; i--) if (!past[i].sick) streak++;
     const missed = past.filter(d => d.status === "manquee" && !d.sick && d.date > lastDay).map(d => d.date);
@@ -183,8 +249,8 @@ function cardsFor(world, c, now, msgsBy) {
     const hit = !sickRecent && ((silent >= 3 && missed.length >= 1) || streak >= 2 || (souple && silent >= Math.max(4, Math.ceil(7 / perWeek) + 1)));
     if (hit) {
       const title = silent >= 3 ? `${first} n'a rien noté depuis ${silent} jours` : `${first} a raté ${streak} séances de suite`;
-      const lastTxt = last ? `Dernière saisie ${jourTxt(lastDay, today)}.` : "Aucune saisie pour l'instant.";
-      const mTxt = missed.length ? ` ${missed.length > 1 ? "Séances manquées" : "Séance manquée"} : ${joinFr(missed.slice(-3).map(d => jourTxt(d, today)))}.` : "";
+      const lastTxt = last ? endDot(`Dernière saisie ${jourTxt(lastDay, today)}`) : "Aucune saisie pour l'instant.";
+      const mTxt = missed.length ? ` ${endDot(`${missed.length > 1 ? "Séances manquées" : "Séance manquée"} : ${joinFr(missed.slice(-3).map(d => jourTxt(d, today)))}`)}` : "";
       out.push(card(c, "decrochage", `c-dec-${c.id}-${lastDay}`, title, `${lastTxt}${mTxt}`,
         cap(missed.length ? at(shift(missed[0], 1), 8, 0, tz) : (last || now) + 3 * 86400000),
         [{ id: "relancer", label: "Relancer", primary: true }, { id: "ouvrir", label: "Ouvrir la fiche" }, { id: "plus_tard", label: "Plus tard" }],
@@ -247,6 +313,18 @@ function cardsFor(world, c, now, msgsBy) {
   return out;
 }
 
+/**
+ * Délai de réponse annoncé par le coach (K5) : `replyDelay` (son texte) et `replyBy` (instant limite, si le texte donne
+ * une durée), pour « tu réponds sous 24 h · reste 4 h ».
+ * @param {World} world @param {number} firstAt
+ */
+function replyRef(world, firstAt) {
+  const coach = /** @type {any} */ (world.coach);
+  if (!coach || typeof coach.replyDelay !== "string" || !coach.replyDelay) return {};
+  const h = replyHoursOf(coach);
+  return h ? { replyDelay: coach.replyDelay, replyBy: firstAt + h * 3600000 } : { replyDelay: coach.replyDelay };
+}
+
 /** Date du bilan (copie locale pour éviter un import circulaire). @param {Client} c @param {string} week */
 function dueFor(c, week) {
   const d = c && c.weekly && Number.isInteger(c.weekly.day) && c.weekly.day >= 1 && c.weekly.day <= 7 ? c.weekly.day : 1;
@@ -294,7 +372,8 @@ export function queue(world, now, opts = {}) {
         ref: { checkinIds: ids, clientIds: bilans.map(c => c.clientId) } });
     }
   }
-  cards.sort((a, b) => a.rank - b.rank || b.at - a.at || (a.id < b.id ? -1 : 1));
+  // Alertes signalées par l'élève (K1) : en tête, avant toute autre carte Sécurité.
+  cards.sort((a, b) => a.rank - b.rank || (b.top ? 1 : 0) - (a.top ? 1 : 0) || b.at - a.at || (a.id < b.id ? -1 : 1));
   return opts.all ? cards : cards.slice(0, MAX_CARDS);
 }
 
@@ -313,6 +392,130 @@ export function allClear(world, now) {
 }
 
 /* ================= Brouillons (modèles de phrases) ================= */
+
+/**
+ * Réponses à une difficulté citée par l'élève (mots-clés → deux tournures, une semaine sur deux : la même difficulté deux
+ * semaines de suite n'a jamais la même réponse), après « Tu m'as écrit « … » : ». Troisième élément : les tournures quand
+ * le coach a validé un ajustement (repris juste après par `decisionSentence`) ; « {adj} » y devient « on ajuste une
+ * seule chose ».
+ */
+const HARD_REPLIES = /** @type {[RegExp, string[], string[]?][]} */ ([
+  [/genou|dos|epaule|hanche|cheville|poignet|nuque|mollet|douleur|mal |tire|gene/, ["on garde des exercices qui ménagent la zone, et dis-moi tout de suite si la gêne revient", "j'ai gardé des exercices qui ménagent la zone, préviens-moi si ça tire encore"]],
+  [/poids|balance|stagne|plateau|bouge plus/, ["c'est fréquent à ce stade, et on ne change pas tout pour autant", "la balance bouge par paliers, c'est la tendance sur le mois qui compte"], ["c'est fréquent à ce stade, {adj}", "la balance bouge par paliers, et {adj}"]],
+  [/temps|charge|boulot|travail|deplacement/, ["la version express de 20 minutes suffit les jours chargés", "les jours chargés, la séance express de 20 minutes fait très bien l'affaire"]],
+  [/repas|week|grignot|faim|sucre/, ["garde un repas plaisir et des protéines aux autres repas, sans culpabiliser", "un repas plus copieux ne fait pas la semaine, vise des protéines aux autres repas"]],
+  [/reveil|sommeil|nuit|dors|fatigue/, ["évite la séance tardive et les écrans le soir, et on en reparle si ça dure", "les soirs de mauvaise nuit, la séance légère suffit, et on en reparle si ça continue"]],
+  [/motivation|envie|moral/, ["vise juste la séance du jour, pas la semaine entière", "pense seulement à la prochaine séance, le reste suivra"]],
+  [/courbature/, ["marche un peu le lendemain, ça passe plus vite", "c'est normal en début de cycle, et ça diminue vite avec la régularité"]],
+]);
+/** Difficulté sans mot-clé connu. */
+const HARD_OTHER = ["dis-m'en un peu plus, on trouvera une solution ensemble", "raconte-moi ce qui coince, on cherchera une solution ensemble"];
+/** Sans accents, en minuscules (pour les mots-clés). @param {string} s */
+const plain = s => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+/** Citation sans ponctuation finale (point, deux-points, virgule…). @param {string} s */
+const quote = s => `« ${s.trim().replace(/[.!…:;,\s]+$/, "")} »`;
+
+/**
+ * Phrase des décisions validées par le coach pour un bilan (« » si aucune) : nouvelle cible de calories, semaine
+ * allégée ou série en plus. Deux décisions : une seule phrase (« …, et la semaine prochaine sera allégée (…). »).
+ * @param {World} world @param {Checkin} chk @returns {string}
+ */
+export function decisionSentence(world, chk) {
+  return sentenceOf(decisionParts(world, chk));
+}
+/** Les morceaux en une phrase (« » si aucun). @param {string[]} parts */
+function sentenceOf(parts) {
+  if (!parts.length) return "";
+  const txt = parts.join(", et ");
+  return `${txt[0].toUpperCase()}${txt.slice(1)}.`;
+}
+
+/**
+ * Ajustements validés par le coach pour un bilan, un morceau de phrase chacun (0, 1 ou 2).
+ * @param {World} world @param {Checkin} chk @returns {string[]}
+ */
+function decisionParts(world, chk) {
+  const ids = arr(chk && chk.proposals);
+  if (!ids.length) return [];
+  const all = arr(world && world.decisions);
+  const decs = ids.map(id => all.find(d => d && d.id === id)).filter(d => d && (d.status === "approuvee" || d.status === "appliquee"));
+  /** @type {any} */
+  const cal = decs.find(d => d && d.kind === "calories" && d.data && isNum(d.data.from) && isNum(d.data.to) && Math.round(d.data.to) !== Math.round(d.data.from));
+  const del = decs.some(d => d && d.kind === "semaine_allegee");
+  const vol = decs.some(d => d && d.kind === "volume");
+  const parts = [];
+  if (cal) {
+    const to = num(cal.data.to, 0), diff = Math.round(cal.data.to - cal.data.from);
+    parts.push(diff < 0 ? `je baisse ta cible à ${to} kcal par jour (−${num(-diff, 0)}) à partir de demain` : `j'augmente ta cible à ${to} kcal par jour (+${num(diff, 0)}) à partir de demain`);
+  }
+  if (del) parts.push(parts.length ? "la semaine prochaine sera allégée (une série de moins, charges −10 %)" : "la semaine prochaine sera allégée : une série de moins et des charges −10 %, pour bien récupérer");
+  else if (vol) parts.push("j'ajoute une série sur tes exercices principaux la semaine prochaine");
+  return parts;
+}
+
+/**
+ * Réponse au bilan en trois phrases : le fait marquant chiffré (avec la victoire citée), la réponse à la difficulté
+ * citée, la décision. Deux semaines de suite, jamais la même tournure. Pas de mot sur le poids si l'objectif n'est
+ * pas le poids ou si le corps n'est pas partagé ; même arrondi que l'écran (jamais « remonte » face à « stable »).
+ * @param {World} world @param {Client} c @param {Checkin} chk
+ */
+function bilanDraft(world, c, chk) {
+  const first = c.firstName || "";
+  const m = chk.metrics || /** @type {any} */ ({});
+  const an = chk.answers || null;
+  const wk = Math.round(dn(chk.week) / 7) + (hash(c.id) % 7);
+  /** @template T @param {T[]} list @returns {T} */
+  const pickW = list => list[((wk % list.length) + list.length) % list.length];
+  const good = isNum(m.planned) && m.planned > 0 ? m.done >= m.planned : m.done > 0;
+  // 1. Le fait marquant, chiffré
+  const facts = [];
+  if (isNum(m.planned) && m.planned > 0) facts.push(doneOf(m.done, m.planned));
+  else if (isNum(m.done) && m.done > 0) facts.push(plural(m.done, "séance"));
+  const prs = Array.isArray(m.prs) ? m.prs : [];
+  if (prs.length) facts.push(prs.length > 1 ? `${prs.length} records (dont ${low(prs[0].name)} à ${setTxt(prs[0])})` : `un record (${low(prs[0].name)} à ${setTxt(prs[0])})`);
+  const goal = c.goal && c.goal.type;
+  const body = (c.consent || /** @type {any} */ ({})).corps !== false && (goal === "perte_de_poids" || goal === "prise_de_muscle");
+  if (body && isNum(m.weightAvg) && isNum(m.weightPrevAvg)) {
+    const d = Math.round((m.weightAvg - m.weightPrevAvg) * 10) / 10;
+    facts.push(d === 0 ? "poids stable" : `poids ${d > 0 ? "+" : "−"}${num(Math.abs(d), 1)} kg`);
+  }
+  const open = !an ? pickW([`${first}, je n'ai pas eu tes réponses cette semaine`, `Pas de réponses cette semaine, ${first}`])
+    : good ? pickW([`Belle semaine, ${first}`, `Bravo ${first}`, `Rien à redire, ${first}`, `Super semaine, ${first}`])
+      : pickW([`Merci pour ton bilan, ${first}`, `Bien reçu, ${first}`, `Merci ${first}`]);
+  const win = an && an.win ? an.win : "";
+  const qw = win ? quote(win) : "";
+  const winTxt = win ? pickW([`, avec en prime ${qw}`, `, et bravo pour ${qw}`, `, et ${qw} : ça fait plaisir`]) : "";
+  // Avec la victoire citée à la suite (« , et bravo pour… »), les chiffres se suivent sans « et » : une seule liaison.
+  const s1 = facts.length ? `${open} : ${winTxt ? facts.join(", ") : joinFr(facts)}${winTxt}.` : `${open}${winTxt}.`;
+  // Ajustements validés par le coach (dits en 3e phrase) : la 2e phrase ne doit pas annoncer qu'on ne change rien.
+  const adjusts = decisionParts(world, chk);
+  const adj = adjusts.length > 1 ? "on ajuste deux choses" : "on ajuste une seule chose";
+  // 2. La réponse à la difficulté citée (ou ce que montrent les chiffres)
+  let s2 = "";
+  const hard = an && an.hard ? an.hard : "";
+  if (hard) {
+    const ph = plain(hard);
+    const hit = HARD_REPLIES.find(([re]) => re.test(ph));
+    // Gêne notée dans la semaine : la zone par son nom (« qui ménagent le genou »).
+    const pz = Array.isArray(m.pains) && m.pains.length ? m.pains.reduce((/** @type {any} */ a, /** @type {any} */ b) => (b.score > a.score ? b : a)) : null;
+    const said = hit ? (adjusts.length && hit[2] ? pickW(hit[2]).replace("{adj}", adj) : pickW(hit[1])) : pickW(HARD_OTHER);
+    const reply = said.replace("la zone", pz ? zoneLe(pz.zone) : "la zone");
+    // La citation introduite par l'élève lui-même : correct quel que soit le texte cité.
+    s2 = `Tu m'as écrit ${quote(hard)} : ${reply}.`;
+  } else if (Array.isArray(m.pains) && m.pains.length) {
+    const p = m.pains.reduce((/** @type {any} */ a, /** @type {any} */ b) => (b.score > a.score ? b : a));
+    const au = zoneAu(p.zone), le = zoneLe(p.zone);
+    s2 = pickW([`Ta gêne ${au} (${p.score}/10) : on garde des exercices qui ménagent ${le}, dis-moi si elle revient.`, `J'ai vu ta gêne ${au} (${p.score}/10) : tes exercices ménagent ${le}, préviens-moi si elle revient.`]);
+  } else if (!an) s2 = pickW(["Dis-moi en deux mots comment ça va : ça m'aide à adapter la suite.", "Un petit mot sur ta semaine quand tu peux : je m'adapte à toi."]);
+  else if (!good) s2 = pickW(["La séance manquée, on l'oublie : c'est la régularité sur le mois qui compte.", "Une séance de moins, ce n'est pas grave : on reprend au prochain créneau."]);
+  else if (adjusts.length) s2 = pickW([`Tu es exactement sur le bon rythme : ${adj}.`, `C'est la régularité qui paie, et ${adj}.`]);
+  else s2 = pickW(["Rien à corriger de mon côté.", "Tu es exactement sur le bon rythme.", "C'est la régularité qui paie, continue."]);
+  // 3. La décision : ce que le coach a validé (approuvé ou appliqué), les deux s'il y en a deux ; sinon le cap.
+  const s3 = sentenceOf(adjusts) || pickW(["Je garde le cap pour la semaine prochaine.", "On garde le même plan la semaine prochaine.", "Rien ne change pour la semaine prochaine : on continue."]);
+  // Espaces normalisées (citations de l'élève, espace fine des milliers) ; sans rien à changer, pas de remplacement.
+  const out = `${s1} ${s2} ${s3}`;
+  return (/[^\S ]| {2}/.test(out) ? out.replace(/\s+/g, " ") : out).trim();
+}
 
 /**
  * Brouillon déterministe pour répondre, relancer ou féliciter (à afficher avec l'étiquette « modèle »).
@@ -350,13 +553,25 @@ export function draftFor(world, cardLike, now) {
       ]);
     }
     case "question": {
-      const t = String(ref.excerpt || "").toLowerCase();
+      const t = plain(String(ref.excerpt || ""));
+      const food = /manger|repas|calorie|prot|faim|regime/.test(t);
+      // Séance décalée à un jour précis (testé avant les repas : « je décale à dimanche, et pour les repas ? ») :
+      // le brouillon confirme le nouveau jour, puis répond au reste.
+      const move = /decal|deplac|repouss|report/.test(t) ? t.match(/\b(?:a|au|a la|pour)\s+(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|demain)\b/) : null;
+      if (move) {
+        const to = move[1] === "demain" ? "demain" : `à ${move[1]}`;
+        const eat = food ? " Pour les repas ce jour-là, profite : garde des protéines aux autres repas, et on reprend normalement le lendemain." : "";
+        return pick([
+          `Bonjour ${first} ! Pas de souci pour décaler ta séance ${to}, c'est noté.${eat} Bonne fête !`,
+          `Salut ${first}, oui, décale ta séance ${to} sans problème.${eat} Dis-moi si ça te va.`,
+        ]).replace(" Bonne fête !", /mariage|anniv|fete|soiree/.test(t) ? " Bonne fête !" : "");
+      }
       let hint = "";
-      if (/mal|douleur|genou|dos|épaule|epaule|cheville/.test(t)) hint = " Pour la gêne, reste sur des mouvements sans douleur et dis-moi comment ça évolue.";
-      else if (/rempla|machine|exercice|matériel|materiel|salle/.test(t)) hint = " Tu peux prendre l'alternative prévue dans ta séance, elle travaille les mêmes muscles.";
-      else if (/manger|repas|calorie|prot|faim|régime|regime/.test(t)) hint = " Côté repas, garde une source de protéines à chaque repas, c'est le plus important.";
-      else if (/fatigu|crevé|creve|sommeil|dormi/.test(t)) hint = " Si la fatigue est là, fais ta séance en mode léger : c'est mieux que rien.";
-      else if (/séance|seance|décaler|decaler|demain|semaine/.test(t)) hint = " Pour l'organisation, fais au mieux avec ta semaine : l'app décale la séance si besoin.";
+      if (/mal|douleur|genou|dos|epaule|cheville/.test(t)) hint = " Pour la gêne, reste sur des mouvements sans douleur et dis-moi comment ça évolue.";
+      else if (/rempla|machine|exercice|materiel|salle/.test(t)) hint = " Tu peux prendre l'alternative prévue dans ta séance, elle travaille les mêmes muscles.";
+      else if (/seance|decal|deplac|demain|semaine/.test(t)) hint = " Pour l'organisation, fais au mieux avec ta semaine : l'app décale la séance si besoin.";
+      else if (food) hint = " Côté repas, garde une source de protéines à chaque repas, c'est le plus important.";
+      else if (/fatigu|creve|sommeil|dormi/.test(t)) hint = " Si la fatigue est là, fais ta séance en mode léger : c'est mieux que rien.";
       return pick([
         `Salut ${first}, merci pour ton message.${hint} Je te réponds plus en détail ce soir.`,
         `Bonne question, ${first} !${hint} Dis-moi si ça te va.`,
@@ -366,7 +581,7 @@ export function draftFor(world, cardLike, now) {
     case "decrochage": {
       const missed = Array.isArray(ref.missed) && ref.missed.length ? ref.missed[ref.missed.length - 1] : null;
       const today = todayOf(c, now);
-      const m = missed ? ` Je n'ai pas vu passer ta séance de ${jourTxt(missed, today)}.` : " Je n'ai pas eu de nouvelles ces derniers jours.";
+      const m = missed ? ` ${endDot(`Je n'ai pas vu passer ta séance ${deJour(missed, today)}`)}` : " Je n'ai pas eu de nouvelles ces derniers jours.";
       return pick([
         `Salut ${first} !${m} Tout va bien ? Si la semaine est chargée, on peut faire une séance plus courte : dis-moi ce qui t'arrange.`,
         `Coucou ${first},${m.toLowerCase().replace(/^ /, " ")} Pas de souci si c'est une période compliquée : réponds-moi juste pour qu'on adapte ton programme.`,
@@ -400,17 +615,7 @@ export function draftFor(world, cardLike, now) {
     case "bilan": {
       const chk = arr(world.checkins).find(x => x && x.id === ref.checkinId);
       if (!chk) return `Merci pour ton bilan, ${first} !`;
-      const m = chk.metrics || /** @type {any} */ ({});
-      const parts = [];
-      if (isNum(m.planned) && m.planned > 0) parts.push(m.done >= m.planned ? `${doneOf(m.done, m.planned)}, rien à redire` : `${doneOf(m.done, m.planned)}, on vise un peu plus la semaine prochaine`);
-      if (Array.isArray(m.prs) && m.prs.length) parts.push(`et ${m.prs.length > 1 ? `${m.prs.length} records` : `un record en ${low(m.prs[0].name)}`}`);
-      const w = isNum(m.weightAvg) && isNum(m.weightPrevAvg) ? m.weightAvg - m.weightPrevAvg : null;
-      const wTxt = w === null ? "" : Math.abs(w) < 0.15 ? " Le poids est stable." : w < 0 ? " Le poids baisse tranquillement." : " Le poids remonte un peu.";
-      const win = chk.answers && chk.answers.win ? ` Bravo pour ta victoire de la semaine !` : "";
-      return pick([
-        `Belle semaine ${first} : ${parts.join(" ") || "merci pour tes saisies"}.${wTxt}${win} On continue comme ça.`,
-        `Merci pour ton bilan, ${first}. ${parts.length ? `${parts.join(" ")}.` : ""}${wTxt}${win} Je garde le cap pour la semaine prochaine.`,
-      ]).replace(/\s+/g, " ").trim();
+      return bilanDraft(world, c, chk);
     }
     default:
       return `Salut ${first} !`;

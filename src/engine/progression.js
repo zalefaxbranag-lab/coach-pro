@@ -9,7 +9,7 @@
  * Jamais de hausse quand l'appelant la bloque (douleur sur la zone ce jour-là, séance prudente, hausse non validée).
  */
 import { getExercise } from "../domain/exercises.js";
-import { fmtKg, num, secTxt } from "./util.js";
+import { fmtKg, num, secTxt, roundSec } from "./util.js";
 import { normRules, isNum, round05, dn, kn, logsOf, setsOf, countsForAgenda, logDays } from "./util.js";
 
 /** Entier à la française (« 1 200 »). @param {number} n */
@@ -29,7 +29,7 @@ const MOBILITY_WHY = /** @type {Record<string, string>} */ ({
 /** @typedef {import("../lib/types.js").Day} Day */
 /** @typedef {import("../lib/types.js").CoachRules} CoachRules */
 /** @typedef {import("../domain/exercises.js").Exercise} Exercise */
-/** @typedef {{ date:string, logId:string, mode:string, by:string, sets:SetLog[] }} HistEntry */
+/** @typedef {{ date:string, logId:string, mode:string, by:string, sets:SetLog[], deload?:boolean }} HistEntry */
 /**
  * @typedef {{ kg?:number, reps?:number, sec?:number, m?:number, rir?:number, why:string,
  *   kind:'premiere'|'calibrage'|'hausse'|'maintien'|'reps'|'baisse'|'prevu', increase:boolean, held?:boolean,
@@ -45,7 +45,8 @@ export function incrementFor(ex) {
 const kgTxt = n => fmtKg(n);
 
 /**
- * Historique d'un exercice de séance, du plus ancien au plus récent (au plus `max` séances, 6 mois en arrière).
+ * Historique d'un exercice de séance, du plus ancien au plus récent (au plus `max` séances, 6 mois en arrière ; les
+ * séances de semaine allégée, marquées `deload`, sont rendues en plus et ne servent jamais de référence).
  * itemId null : toutes les séries de cet exercice, quel que soit l'item (exercice de remplacement).
  * @param {Record<string, Day>} days @param {string|null} itemId @param {string|null|undefined} exerciseId
  * @param {string} beforeKey  jour exclu (on regarde avant) @param {number} [max] @param {string} [itemExerciseId]
@@ -55,11 +56,12 @@ export function itemHistory(days, itemId, exerciseId, beforeKey, max = 3, itemEx
   /** @type {HistEntry[]} */
   const out = [];
   const end = dn(beforeKey);
+  let extra = 0; // séances de semaine allégée : rendues, mais hors du compte `max`
   for (const e of logDays(days)) {
     if (e.d >= end) continue;
-    if (e.d < end - 180 || out.length >= max) break;
+    if (e.d < end - 180 || out.length - extra >= max) break;
     const idx = dayIndex(e.day);
-    for (let i = idx.length - 1; i >= 0 && out.length < max; i--) {
+    for (let i = idx.length - 1; i >= 0 && out.length - extra < max; i--) {
       const { log: l, byItem, byEx } = idx[i];
       /** @type {SetLog[]|undefined} */
       let sets;
@@ -72,7 +74,11 @@ export function itemHistory(days, itemId, exerciseId, beforeKey, max = 3, itemEx
         if (!list) continue;
         sets = list.slice();
       } else sets = setsOf(l);
-      if (sets.length) out.push({ date: e.key, logId: l.id, mode: l.mode || "normale", by: l.by || "eleve", sets });
+      if (!sets.length) continue;
+      /** @type {HistEntry} */
+      const h = { date: e.key, logId: l.id, mode: l.mode || "normale", by: l.by || "eleve", sets };
+      if (l.deload === true) { h.deload = true; extra++; } // semaine allégée : gardée pour l'affichage, hors du compte
+      out.push(h);
     }
   }
   return out.reverse();
@@ -147,7 +153,8 @@ function rawTarget(hist, item, R, ex, coachName, block) {
   const lo = reps ? Math.max(1, Math.min(reps[0], reps[1])) : undefined;
   const hi = reps ? Math.max(1, Math.max(reps[0], reps[1])) : undefined;
   const planned = isNum(it.sets) && it.sets >= 1 ? Math.round(it.sets) : 1;
-  const usable = (Array.isArray(hist) ? hist : []).filter(h => h && h.mode !== "legere" && Array.isArray(h.sets) && h.sets.length);
+  // Référence : la dernière séance normale ou prudente (ni légère, ni de semaine allégée).
+  const usable = (Array.isArray(hist) ? hist : []).filter(h => h && h.mode !== "legere" && !h.deload && Array.isArray(h.sets) && h.sets.length);
   const last = usable[usable.length - 1];
   const inc = incrementFor(ex);
   const loadable = ex ? ex.load === "charge" : isNum(it.kg);
@@ -175,8 +182,14 @@ function rawTarget(hist, item, R, ex, coachName, block) {
     const minSec = Math.min(...secs);
     const ok = last.sets.length >= planned && minSec >= goal && last.sets.every(feelOk);
     const cap = Math.max(goal, Math.min(goal * 2, 180));
-    if (ok && minSec + 5 <= cap) return { ...base, sec: minSec + 5, kind: "reps", increase: false, why: `Tenu ${secTxt(minSec)} à chaque série la dernière fois : vise ${secTxt(minSec + 5)}.`, last: summary(last) };
-    return { ...base, sec: Math.max(goal, Math.min(cap, minSec || goal)), kind: "maintien", increase: false, why: `Vise ${secTxt(Math.max(goal, Math.min(cap, minSec || goal)))} par série.`, last: summary(last) };
+    // Cibles rondes (S-P2-7) : le palier suivant au-dessus du temps tenu (46 s → 50 s, 56 s → 1 min, 1 min → 1 min 15),
+    // et en maintien le temps tenu arrondi ; la durée prévue par le coach reste telle quelle.
+    const up = roundSec(minSec, "next");
+    if (ok && up <= cap) return { ...base, sec: up, kind: "reps", increase: false, why: `Tenu ${secTxt(minSec)} à chaque série la dernière fois : vise ${secTxt(up)}.`, last: summary(last) };
+    const held = Math.max(goal, Math.min(cap, minSec || goal));
+    const near = roundSec(held);
+    const keep = held === goal ? goal : Math.max(goal, near <= cap ? near : roundSec(held, "down"));
+    return { ...base, sec: keep, kind: "maintien", increase: false, why: `Vise ${secTxt(keep)} par série.`, last: summary(last) };
   }
   // Répétitions (avec ou sans charge)
   if (!last) {
@@ -240,7 +253,13 @@ function rawTarget(hist, item, R, ex, coachName, block) {
 
 /* ---------------- Records ---------------- */
 
-/** @typedef {{ kg:number, repsAtKg:number, reps:number, sec:number, logs:Set<string> }} Best */
+/**
+ * Marques d'un exercice. `logs` : séances où il a été fait, deux au plus (`beatsRecord` demande seulement s'il y en a
+ * deux) ; garder plus d'ids ne changerait aucune réponse et ferait grossir chaque copie avec l'historique.
+ * @typedef {{ kg:number, repsAtKg:number, reps:number, sec:number, logs:Set<string> }} Best
+ */
+/** Ajoute une séance à `logs` (deux au plus, voir `Best`). @param {Set<string>} logs @param {string} id */
+export const addBestLog = (logs, id) => { if (logs.size < 2) logs.add(id); };
 /** @type {WeakMap<Day, Map<string, Best>>} */
 const dayBests = new WeakMap();
 /** Meilleures marques d'une journée, par exercice (mémo par objet jour, immuable). @param {Day} day */
@@ -262,7 +281,7 @@ function addBest(m, ex, s, logId) {
   if (kg > b.kg) { b.kg = kg; b.repsAtKg = reps; } else if (kg === b.kg && reps > b.repsAtKg) b.repsAtKg = reps;
   if (kg === 0 && reps > b.reps) b.reps = reps;
   if (sec > b.sec) b.sec = sec;
-  b.logs.add(logId);
+  addBestLog(b.logs, logId);
 }
 /**
  * Meilleures marques d'un exercice avant le jour `beforeKey` (exclu).
@@ -312,7 +331,7 @@ function allBestsBefore(days, beforeKey) {
         if (x.kg > b.kg) { b.kg = x.kg; b.repsAtKg = x.repsAtKg; } else if (x.kg === b.kg && x.repsAtKg > b.repsAtKg) b.repsAtKg = x.repsAtKg;
         if (x.reps > b.reps) b.reps = x.reps;
         if (x.sec > b.sec) b.sec = x.sec;
-        for (const id of x.logs) b.logs.add(id);
+        for (const id of x.logs) addBestLog(b.logs, id);
         out.set(ex, b);
       }
     }
@@ -326,9 +345,14 @@ function allBestsBefore(days, beforeKey) {
 }
 /** @type {Map<string, boolean>} */
 const RECORDABLE = new Map();
+/** Mouvements principaux (polyarticulaires) : les seuls où un record a du sens. */
+const MAIN_PATTERNS = new Set(["squat", "charniere", "pont", "fente", "complet", "poussee_horizontale", "poussee_verticale", "tirage_horizontal", "tirage_vertical"]);
+/** Exceptions dans ces familles : balistique, isolation, extension du dos. */
+const NOT_MAIN = new Set(["kettlebell-swing", "extension-lombaires", "kickback-poulie", "pullover-poulie", "pullover-haltere"]);
 /**
- * Un record n'a de sens que sur un exercice de la bibliothèque chargé ou compté en répétitions (force) : jamais sur la
- * mobilité, les étirements, la respiration, le cardio ou une consigne sans exercice.
+ * Un record n'a de sens que sur un exercice principal de la bibliothèque (squat, charnière, pont, fente, poussées,
+ * tirages), chargé ou compté en répétitions : jamais sur le gainage, la mobilité, le cardio, l'isolation (curl,
+ * élévations, face pull, abduction, Pallof…) ni une consigne sans exercice.
  * @param {unknown} exerciseId
  */
 export function recordable(exerciseId) {
@@ -336,10 +360,33 @@ export function recordable(exerciseId) {
   let ok = RECORDABLE.get(exerciseId);
   if (ok === undefined) {
     const ex = getExercise(exerciseId);
-    ok = !!ex && ex.region !== "mobilite" && ex.region !== "cardio" && (ex.load === "charge" || ex.unit === "reps");
+    ok = !!ex && (ex.region === "haut" || ex.region === "bas") && MAIN_PATTERNS.has(ex.pattern) && !NOT_MAIN.has(ex.id) && (ex.load === "charge" || ex.unit === "reps");
     RECORDABLE.set(exerciseId, ok);
   }
   return ok;
+}
+/** Grands mouvements à la barre : toujours principaux dans un bloc de séries. */
+const BIG_LIFTS = new Set(["squat", "souleve-de-terre", "developpe-couche", "developpe-militaire"]);
+/**
+ * Exercices principaux d'une séance, les seuls où une série peut être un record : dans les blocs de séries (jamais un
+ * circuit, un superset, un AMRAP, un EMOM, des intervalles ni la mobilité, où la fatigue fausse la comparaison), les
+ * deux premiers exercices à record (voir `recordable`), plus les grands mouvements à la barre (squat, soulevé de terre,
+ * développés couché et militaire). Un exercice d'appoint (presse, tirage, fentes… en troisième position) n'en fait pas.
+ * @param {import("../lib/types.js").Session|null|undefined} session @returns {Set<string>}  identifiants d'élément
+ */
+export function mainItemsOf(session) {
+  /** @type {Set<string>} */
+  const out = new Set();
+  let n = 0;
+  for (const b of session && Array.isArray(session.blocks) ? session.blocks : []) {
+    if (!b || b.type !== "series" || !Array.isArray(b.items)) continue;
+    for (const it of b.items) {
+      if (!it || typeof it.id !== "string" || !recordable(it.exerciseId)) continue;
+      if (n < 2 || BIG_LIFTS.has(/** @type {string} */ (it.exerciseId))) out.add(it.id);
+      n++;
+    }
+  }
+  return out;
 }
 /** Série marquée record, sur un exercice où un record a du sens (les marques anciennes sont filtrées à la lecture). @param {{pr?:boolean, exerciseId?:string}|null|undefined} s */
 export const isRecordSet = s => !!s && s.pr === true && recordable(s.exerciseId);

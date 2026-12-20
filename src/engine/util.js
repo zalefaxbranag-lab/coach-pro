@@ -4,7 +4,7 @@
  * Les seuls « caches » sont des mémos de fonctions pures (clés de jour, fuseaux, règles, nombres formatés) : ils ne
  * changent jamais un résultat, seulement sa vitesse.
  */
-import { dayKey, keyToUTC, keyOfYMD, isKey, tsAt, tzOffset, DAY_START, fmtShort, dayName, age as ageOfYear } from "../lib/dates.js";
+import { dayKey, keyToUTC, keyOfYMD, isKey as isKeyLib, tsAt, tzOffset, DAY_START, fmtShort, dayName, age as ageOfYear } from "../lib/dates.js";
 import { hash } from "../lib/rng.js";
 import { kg as kgLib, num as numLib } from "../lib/format.js";
 
@@ -116,6 +116,20 @@ export function secTxt(sec) {
   const t = Math.round(s / 60), h = Math.floor(t / 60), r = t % 60;
   return r ? `${h} h ${String(r).padStart(2, "0")}` : `${h} h`;
 }
+/**
+ * Durée ronde, pour une cible (jamais pour une mesure) : pas de 5 s sous la minute, de 15 s jusqu'à 10 min, d'une
+ * minute au-delà ; 5 s au moins.
+ * - "near" (par défaut) : la plus proche (47 s → 45 s, 58 s → « 1 min », 1 min 01 → « 1 min », 21 min 40 → « 22 min ») ;
+ * - "down" : la précédente ou égale (1 min 08 → « 1 min ») ;
+ * - "next" : la suivante, strictement au-dessus (46 s → 50 s, 56 s → « 1 min », 1 min → « 1 min 15 »).
+ * @param {number} sec @param {"near"|"down"|"next"} [how] @returns {number}
+ */
+export function roundSec(sec, how = "near") {
+  const s = Math.max(0, isFinite(sec) ? sec : 0);
+  const st = s < 60 ? 5 : s < 600 ? 15 : 60;
+  const k = how === "next" ? Math.floor(s / st) + 1 : how === "down" ? Math.floor(s / st) : Math.round(s / st);
+  return Math.max(5, k * st);
+}
 /** Règles du coach du monde. @param {World} w */
 export const rulesOf = w => normRules(w && w.coach && w.coach.rules);
 
@@ -201,7 +215,19 @@ export const mondayDn = n => n - (wdn(n) - 1);
 export const shift = (key, n) => kn(dn(key) + n);
 /** Écart en jours de a à b (rapide). @param {string} a @param {string} b */
 export const gap = (a, b) => dn(b) - dn(a);
-export { isKey };
+/** Réponses de `isKey` déjà calculées (mémo, borné). @type {Map<string, boolean>} */
+const KEY_OK = new Map();
+/** Clé de jour « AAAA-MM-JJ » valide (date du calendrier) ? Même réponse que lib/dates, en mémo. @param {string} key */
+export function isKey(key) {
+  if (typeof key !== "string") return false;
+  let ok = KEY_OK.get(key);
+  if (ok === undefined) {
+    ok = isKeyLib(key);
+    if (KEY_OK.size > 20000) KEY_OK.clear();
+    KEY_OK.set(key, ok);
+  }
+  return ok;
+}
 
 /**
  * Début du programme en cours : le jour de son assignation (`program.assignedAt`, posé par `assignProgram`), jamais
@@ -213,10 +239,24 @@ export { isKey };
 export function programStart(client, program) {
   const raw = program ? /** @type {any} */ (program).assignedAt : undefined;
   const at = isNum(raw) && raw >= 0 ? raw : null;
-  const since = client && isKey(client.since) ? client.since : null;
+  let since = client && isKey(client.since) ? client.since : null;
+  // Invité arrivé un autre jour que l'invitation : rien n'est jugé avant son arrivée (K11).
+  const inv = client && client.invite;
+  const jk = inv && isNum(inv.joinedAt) ? dayKeyOf(inv.joinedAt, tzOf(client)) : null;
+  if (jk && (!since || jk > since)) since = jk;
   if (at === null) return { key: since, at: null };
   const k = dayKeyOf(at, tzOf(client));
-  return { key: since && since > k ? since : k, at };
+  return since && since > k ? { key: since, at: null } : { key: k, at };
+}
+
+/**
+ * Invité qui n'a pas encore ouvert son invitation (K11) : rien n'est prévu pour lui. Une séance déjà notée (par
+ * exemple par le coach, en présentiel) vaut arrivée.
+ * @param {Client|null|undefined} c @param {Record<string, Day>} [days]
+ */
+export function awaitingInvite(c, days) {
+  if (!c || !c.invite || typeof c.invite !== "object" || isNum(c.invite.joinedAt)) return false;
+  return !days || !logDays(days).some(e => hasCounted(e.day));
 }
 
 /**
@@ -238,6 +278,7 @@ export function dayWord(key, ref) {
 
 /** Âge d'un élève à une date (35 ans si l'année de naissance manque). @param {Client} c @param {string} key */
 export const ageAt = (c, key) => (c && isNum(c.birthYear) && c.birthYear > 1900 ? ageOfYear(c.birthYear, key) : 35);
+export { ageOfYear };
 
 /** @type {Map<string, number|null>} */
 const dayBase = new Map();
@@ -337,6 +378,13 @@ export const countsForAgenda = l => {
   for (let i = 0; i < s.length; i++) if (s[i] && typeof s[i] === "object") return true;
   return false;
 };
+/** Au moins une séance qui compte ce jour-là ? (comme `logsOf(day).some(countsForAgenda)`, sans copie) @param {Day|undefined} day */
+export function hasCounted(day) {
+  const list = day && Array.isArray(day.sessions) ? day.sessions : null;
+  if (!list) return false;
+  for (let i = 0; i < list.length; i++) { const l = list[i]; if (l && typeof l === "object" && countsForAgenda(l)) return true; }
+  return false;
+}
 /** @type {WeakMap<object, {d:number, key:string, day:Day}[]>} */
 const logDaysCache = new WeakMap();
 const KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -387,4 +435,19 @@ export function carriedLog(days, today, now) {
   const y = kn(dn(today) - 1);
   const l = openLog(days && days[y]);
   return l && isNum(l.startedAt) && now - l.startedAt < LIVE_MS && l.startedAt <= now + 60000 ? { date: y, log: l } : null;
+}
+
+/**
+ * Délai de réponse du coach en heures, lu dans son texte (« sous 24 h en semaine » → 24, « sous 2 jours » → 48) ;
+ * null si le texte ne donne pas de durée.
+ * @param {import("../lib/types.js").Coach|null|undefined} coach @returns {number|null}
+ */
+export function replyHoursOf(coach) {
+  const t = coach && typeof /** @type {any} */ (coach).replyDelay === "string" ? /** @type {any} */ (coach).replyDelay.toLowerCase() : "";
+  const h = /(\d{1,3})\s*(?:h\b|heures?)/.exec(t);
+  if (h) return +h[1] > 0 ? +h[1] : null;
+  const d = /(\d{1,2})\s*(?:j\b|jours?)/.exec(t);
+  if (d) return +d[1] > 0 ? +d[1] * 24 : null;
+  if (/dans la journ[ée]e/.test(t)) return 24;
+  return null;
 }

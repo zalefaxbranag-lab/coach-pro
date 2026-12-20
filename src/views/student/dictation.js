@@ -2,8 +2,10 @@
 /**
  * « Dis-moi ce que tu as fait » : l'élève raconte (dictée du clavier ou texte), l'assistant comprend, l'élève coche,
  * l'app note tout d'un coup, au bon endroit, et tout s'annule d'un geste.
- * Étapes : saisie → analyse (IA annulable, sinon analyse locale, libellée) → aperçu (une ligne par action, cochée)
- * → reçus (liens vers la séance, la forme, la journée, les progrès, le fil).
+ * Étapes : saisie → analyse (IA annulable, sinon analyse locale, libellée) → aperçu (une ligne par action, cochée,
+ * modifiable : toucher une série ouvre séries, répétitions ou durée, charge) → reçus (liens vers la séance, la forme,
+ * la journée, les progrès, le fil). L'aperçu dit où chaque ligne sera notée (séance du jour, hors programme) et ce
+ * qui ne pourra pas l'être : il ne promet que ce que « Tout noter » notera.
  * Sécurité : `detectDanger` avant toute analyse (écran d'arrêt, aucun appel).
  */
 import { html, useState, useEffect, useMemo, useRef } from "../../lib/html.js";
@@ -16,12 +18,14 @@ import { callAI, aiAvailable } from "../../ai/relay.js";
 import { validateActions, describeAction } from "../../ai/actions.js";
 import { localDictee } from "../../ai/fallback.js";
 import { detectDanger } from "../../ai/safety.js";
-import { TopBar, Button, TextArea, Check, Chip, Chips, Notice, AiBadge, Badge, Empty, List, Row } from "../../ui/components.js";
+import { TopBar, Button, IconButton, TextArea, Input, Field, Check, Chip, Chips, Notice, AiBadge, Badge, Empty, List, Row, Stepper, Segmented } from "../../ui/components.js";
+import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useStopScreen } from "../../ui/screen.js";
 import { dicteeCtx } from "./dictation-ctx.js";
 import { applyActionsReport } from "./dictation-apply.js";
-import { byKind, unclearLines } from "./dictation-text.js";
+import { getExercise } from "../../domain/exercises.js";
+import { allRejected, byKind, unclearLines, mealFigures, showMealNumbers, DUR_MAX, durScale, durField, durFromField, durHint, switchScale } from "./dictation-text.js";
 import { frSpace } from "./thread-model.js";
 
 /** @typedef {import("../../lib/types.js").Action} Action */
@@ -36,6 +40,11 @@ import { frSpace } from "./thread-model.js";
 
 const MAX = 2000;
 const PLACEHOLDER = "Squat 3 séries de 8 à 60 kg, bien dormi, midi : riz poulet";
+/** Texte honnête quand le texte part à l'IA (K17). */
+const AI_NOTE = "Le texte passe par l'IA d'Anthropic (États-Unis), qui peut le garder jusqu'à 30 jours sans s'en servir pour apprendre. Rien n'est noté sans ton accord.";
+const LOCAL_NOTE = "Analysé sur ton téléphone. Rien n'est noté sans ton accord.";
+/** Lignes modifiables dans l'aperçu. */
+const EDITABLE = new Set(["serie", "poids", "repas"]);
 
 /** Icône, ton et destination d'une action. @param {any} a */
 function look(a) {
@@ -49,6 +58,14 @@ function look(a) {
     case "note_coach": return { icon: "message-circle", tone: "info", where: "Message" };
     default: return { icon: "info", tone: "neutral", where: "" };
   }
+}
+/**
+ * Titre d'une ligne : le reçu du validateur ; un repas sans ses chiffres (ils vont dans la sous-ligne, avec leur marge).
+ * @param {any} a @param {any} ctx
+ */
+function titleOf(a, ctx) {
+  if (a && a.type === "repas") return `Repas : ${cleanText(a.label, 120) || "sans description"}`;
+  return describeAction(a, ctx);
 }
 /** Lien d'un reçu. @param {import("./dictation-apply.js").ApplyLink} link @param {string} base @param {string} coachName */
 function linkOf(link, base, coachName) {
@@ -73,18 +90,28 @@ export function DictationView({ base, mode = "demo" }) {
   const coach = mode === "solo" ? null : w.coach;
   const coachName = coach ? coach.firstName : "";
   const who = coach ? `L'assistant de ${coachName}` : "Ton assistant";
+  const showNums = showMealNumbers(me);
   const [text, setText] = useState("");
   const [phase, setPhase] = useState(/** @type {'input'|'busy'|'preview'|'done'} */ ("input"));
   const [res, setRes] = useState(/** @type {Analysis|null} */ (null));
   const [checked, setChecked] = useState(/** @type {boolean[]} */ ([]));
   const [done, setDone] = useState(/** @type {{ report: ApplyReport, token: any }|null} */ (null));
+  const [edit, setEdit] = useState(/** @type {number|null} */ (null));
   const ac = useRef(/** @type {AbortController|null} */ (null));
   const alive = useRef(true);
+  const scroller = useRef(/** @type {HTMLDivElement|null} */ (null));
   const online = aiAvailable();
   useEffect(() => () => { alive.current = false; }, []);
+  // Chaque étape (saisie, aperçu, reçu) commence en haut : le même cadre défilant sert aux trois.
+  useEffect(() => { if (phase !== "busy" && scroller.current) scroller.current.scrollTop = 0; }, [phase]);
 
   const minute = Math.floor(now / 60000);
   const examples = useMemo(() => (me && mode === "demo" ? examplesFor(w, me.id, now) : []), [w, me, mode, minute]);
+  // Essai à blanc (pur : rien n'est écrit) : où chaque ligne sera notée, et ce qui ne pourra pas l'être.
+  const trial = useMemo(() => (me && res && phase === "preview"
+    ? applyActionsReport(w, { clientId: me.id, date: res.ctx.date, text: res.text }, res.actions, Math.max(now, Date.now()))
+    : null), [w, me, res, phase, minute]);
+  const notable = res ? res.actions.map((_, i) => !trial || !trial.skipped.some(x => x.index === i)) : [];
 
   if (!me) return html`<div class="scroll sb-dict-scroll"><${TopBar} title="Dis-moi ce que tu as fait" fallback=${base} /><div class="page"><${Empty} icon="user" title="Profil introuvable" /></div></div>`;
 
@@ -93,7 +120,8 @@ export function DictationView({ base, mode = "demo" }) {
     const l = /** @type {any} */ (localDictee(t, /** @type {any} */ (ctx)));
     if (l && l.danger) { stop((l.danger && l.danger.kind) || l.kind || "autre"); return null; }
     const v = validateActions(l && Array.isArray(l.actions) ? l.actions : [], /** @type {any} */ (ctx));
-    return { text: t, ctx, actions: v.ok, rejected: v.rejected, reply: (l && l.reply) || "", ai: false, label: (l && l.label) || "analyse locale" };
+    // Ce que l'analyse locale a déjà écarté (« Squat barre : répétitions ou durée ? ») s'affiche aussi : « Pas compris : … ».
+    return { text: t, ctx, actions: v.ok, rejected: allRejected(l, v), reply: (l && l.reply) || "", ai: false, label: (l && l.label) || "analyse locale" };
   };
   /** En solo, pas de coach à prévenir : les notes au coach sont écartées dès l'aperçu. @param {Analysis} a */
   const solo = a => {
@@ -141,10 +169,10 @@ export function DictationView({ base, mode = "demo" }) {
 
   const apply = () => {
     if (!res) return;
-    const acts = res.actions.filter((_, i) => checked[i]);
+    const acts = res.actions.filter((_, i) => checked[i] && notable[i] !== false);
     if (!acts.length) return;
     const t = Date.now();
-    const ctx = { clientId: me.id, date: res.ctx.date };
+    const ctx = { clientId: me.id, date: res.ctx.date, text: res.text };
     /** @type {ApplyReport|null} */
     let report = null;
     const token = store.update("Dictée notée", x => {
@@ -166,7 +194,18 @@ export function DictationView({ base, mode = "demo" }) {
     if (store.revert(done.token)) { haptic("tick"); toast("Annulé : rien n'est noté.", { icon: "undo-2" }); setDone(null); setPhase("preview"); }
     else toast("Impossible d'annuler : quelque chose a changé depuis.", { tone: "danger" });
   };
-  const restart = () => { setText(""); setRes(null); setDone(null); setChecked([]); setPhase("input"); };
+  const restart = () => { setText(""); setRes(null); setDone(null); setChecked([]); setEdit(null); setPhase("input"); };
+  /** Ligne modifiée dans la feuille : revalidée (bornes), puis cochée. @param {number} i @param {any} next */
+  const saveEdit = (i, next) => {
+    if (!res) return;
+    const v = validateActions([next], /** @type {any} */ (res.ctx));
+    const a = v.ok[0];
+    if (!a) { toast("Chiffres impossibles : vérifie-les.", { tone: "danger" }); return; }
+    setRes({ ...res, actions: res.actions.map((x, j) => (j === i ? a : x)) });
+    setChecked(cs => cs.map((c, j) => (j === i ? true : c)));
+    setEdit(null);
+    haptic("success");
+  };
   const cancel = () => { if (ac.current) ac.current.abort(); };
 
   const top = html`<${TopBar} title="Dis-moi ce que tu as fait" fallback=${base} />`;
@@ -179,7 +218,7 @@ export function DictationView({ base, mode = "demo" }) {
     const n = report.applied.length;
     const main = report.applied.some(x => x.link === "seance") ? linkOf("seance", base, coachName) : null;
     const lost = unclearLines(res.rejected.filter(r => !/^pas de coach/.test(r.why)));
-    return html`<div class="scroll sb-dict-scroll">${top}<div class="page sb-dict">
+    return html`<div class="scroll sb-dict-scroll" ref=${scroller}>${top}<div class="page sb-dict">
       <div class=${`sb-done${n ? "" : " none"}`}>
         <span class="sb-done-ico" aria-hidden="true"><${Icon} name=${n ? "circle-check" : "info"} /></span>
         <h2 class="h2">${n ? `${plural(n, "élément noté", "éléments notés")}` : "Rien n'a été noté"}</h2>
@@ -192,16 +231,21 @@ export function DictationView({ base, mode = "demo" }) {
       ${n > 0 && html`<section class="section">
         <div class="section-head"><h3 class="h3">Noté</h3></div>
         <${List} label="Ce qui a été noté">
-          ${report.applied.map(x => { const l = look(x.action); const go = linkOf(x.link, base, coachName); return html`<${Row} key=${`a${x.index}`}
-            icon=${l.icon} tone=${l.tone} title=${describeAction(x.action, /** @type {any} */ (res.ctx))} sub=${go.label}
-            onClick=${() => nav.go(go.to)} label=${`${describeAction(x.action, /** @type {any} */ (res.ctx))} : ${go.label}`} />`; })}
+          ${report.applied.map(x => {
+            const l = look(x.action);
+            const go = linkOf(x.link, base, coachName);
+            const t = titleOf(x.action, res.ctx);
+            const figures = x.action.type === "repas" ? mealFigures(/** @type {any} */ (x.action), showNums) : "";
+            const sub = [x.free ? "Hors programme" : "", figures, go.label].filter(Boolean).join(" · ");
+            return html`<${Row} key=${`a${x.index}`} icon=${l.icon} tone=${l.tone} title=${t} sub=${sub}
+              onClick=${() => nav.go(go.to)} label=${`${t}${x.free ? ", hors programme" : ""} : ${go.label}`} />`; })}
         <//>
       </section>`}
       ${report.skipped.length > 0 && html`<section class="section">
         <div class="section-head"><h3 class="h3">Pas noté</h3></div>
         <${List} label="Ce qui n'a pas été noté">
           ${report.skipped.map(x => html`<${Row} key=${`s${x.index}`} icon="info" tone="neutral"
-            title=${describeAction(x.action, /** @type {any} */ (res.ctx))} sub=${x.why} />`)}
+            title=${titleOf(x.action, res.ctx)} sub=${x.why} />`)}
         <//>
       </section>`}
       ${coach && lost.length > 0 && html`<div class="mt16"><${Notice} tone="info" icon="circle-help"
@@ -219,17 +263,21 @@ export function DictationView({ base, mode = "demo" }) {
 
   /* ---------- Aperçu ---------- */
   if (phase === "preview" && res) {
-    const count = checked.filter(Boolean).length;
-    const all = count === res.actions.length;
+    const total = notable.filter(Boolean).length;
+    const count = checked.filter((c, i) => c && notable[i]).length;
+    const all = count === total;
     const lines = unclearLines(res.rejected);
     const redo = res.rejected.some(r => !/^pas de coach/.test(r.why));
-    return html`<div class="scroll sb-dict-scroll">${top}<div class="page sb-dict">
+    const freeAt = new Set(trial ? trial.applied.filter(x => x.free).map(x => x.index) : []);
+    const whyAt = new Map(trial ? trial.skipped.map(x => [x.index, x.why]) : []);
+    const editing = edit !== null && res.actions[edit] ? res.actions[edit] : null;
+    return html`<div class="scroll sb-dict-scroll" ref=${scroller}>${top}<div class="page sb-dict">
       <div class="sb-ai-reply">
         <span class="sb-ai-mark" aria-hidden="true"><${Icon} name="sparkles" /></span>
         <div class="grow stack" style="--gap:6px">
           <div class="hstack wrap" style="--gap:8px"><span class="strong">${who}</span>
             ${res.ai ? html`<${AiBadge} />` : html`<${Badge} icon="scan-text">Analyse locale<//>`}</div>
-          <p class="sb-ai-text">${frSpace(res.reply) || (res.actions.length ? "Voici ce que j'ai compris. Décoche ce qui est faux." : "Je n'ai rien reconnu à noter.")}</p>
+          <p class="sb-ai-text">${frSpace(res.reply) || (res.actions.length ? "Voici ce que j'ai compris. Touche une ligne pour la corriger, décoche ce qui est faux." : "Je n'ai rien reconnu à noter.")}</p>
         </div>
       </div>
       ${res.note && html`<div class="mt12"><${Notice} tone="info" icon="cloud-off"
@@ -239,12 +287,27 @@ export function DictationView({ base, mode = "demo" }) {
       <blockquote class="sb-said pre">${res.text}</blockquote>
       ${res.actions.length > 0
         ? html`<section class="section">
-            <div class="section-head"><h2 class="h3">À noter</h2><span class="small muted tnum">${count} sur ${res.actions.length}</span></div>
+            <div class="section-head"><h2 class="h3">À noter</h2><span class="small muted tnum">${count} sur ${total}</span></div>
             <${List} label="Ce que l'assistant a compris">
-              ${res.actions.map((a, i) => { const l = look(a); const d = describeAction(a, /** @type {any} */ (res.ctx)); return html`<${Row} key=${i}
-                icon=${l.icon} tone=${l.tone} title=${d} sub=${a.type === "note_coach" && coachName ? `Message à ${coachName}` : l.where}
-                tap=${(/** @type {MouseEvent} */ e) => { if (e.target instanceof Element && e.target.closest(".check, a, button")) return; haptic("tick"); pick(i, !checked[i]); }}
-                right=${html`<${Check} checked=${!!checked[i]} onChange=${v => pick(i, v)} label=${`Noter : ${d}`} />`} />`; })}
+              ${res.actions.map((a, i) => {
+                const l = look(a);
+                const d = titleOf(a, res.ctx);
+                if (!notable[i]) {
+                  return html`<${Row} key=${i} icon="circle-x" tone="neutral" title=${d} sub=${`Ne sera pas noté : ${lower1(whyAt.get(i) || "impossible aujourd'hui.")}`} />`;
+                }
+                const canEdit = EDITABLE.has(a.type);
+                const sub = a.type === "note_coach" && coachName ? `Message à ${coachName}`
+                  : a.type === "repas" ? mealFigures(/** @type {any} */ (a), showNums) || l.where
+                  : freeAt.has(i) ? "Hors programme : ta séance du jour ne change pas"
+                  : l.where;
+                return html`<${Row} key=${i} icon=${l.icon} tone=${l.tone} title=${d} sub=${sub}
+                  tap=${(/** @type {MouseEvent} */ e) => {
+                    if (e.target instanceof Element && e.target.closest(".check, a, button")) return;
+                    haptic("tick");
+                    if (canEdit) setEdit(i); else pick(i, !checked[i]);
+                  }}
+                  right=${html`${canEdit && html`<${IconButton} icon="pencil" label=${`Corriger : ${d}`} onClick=${() => setEdit(i)} />`}<${Check} checked=${!!checked[i]} onChange=${v => pick(i, v)} label=${`Noter : ${d}`} />`} />`;
+              })}
             <//>
           </section>`
         : html`<${Empty} icon="scan-text" title="Rien à noter" text="Essaie avec des chiffres : « squat 3 × 8 à 60 kg, bien dormi, midi riz poulet »." />`}
@@ -253,20 +316,26 @@ export function DictationView({ base, mode = "demo" }) {
         ${redo && html`<p class="xs muted sb-rejected-hint">Redis-le autrement avec « Modifier le texte »${coach ? `, ou dis-le à ${coachName} une fois le reste noté` : ""}.</p>`}
       </div>`}
       <div class="sb-dict-actions">
-        ${res.actions.length > 0 && html`<${Button} kind="primary" size="l" block icon="check" disabled=${count === 0} onClick=${apply}>
+        ${total > 0 && html`<${Button} kind="primary" size="l" block icon="check" disabled=${count === 0} onClick=${apply}>
           ${all ? "Tout noter" : count ? `Noter ${plural(count, "élément")}` : "Coche au moins un élément"}
         <//>`}
         <${Button} kind="secondary" size="l" block icon="pencil" onClick=${() => setPhase("input")}>Modifier le texte<//>
       </div>
-    </div></div>`;
+      <p class="xs muted text-center sb-dict-note"><${Icon} name=${res.ai ? "lock" : "smartphone"} />${res.ai ? "Analysé par l'IA d'Anthropic (États-Unis). Rien n'est noté sans ton accord." : LOCAL_NOTE}</p>
+    </div></div>
+    ${editing && html`<${EditSheet} key=${edit} action=${editing} showNumbers=${showNums}
+      onClose=${() => setEdit(null)} onSave=${(/** @type {any} */ next) => saveEdit(/** @type {number} */ (edit), next)}
+      onSkip=${() => { pick(/** @type {number} */ (edit), false); setEdit(null); }} />`}`;
   }
 
   /* ---------- Saisie ---------- */
   const busy = phase === "busy";
   const len = text.length;
+  // « Hors ligne » seulement si le téléphone l'est vraiment ; sinon, c'est l'IA qui manque (K16).
+  const offline = typeof navigator !== "undefined" && navigator.onLine === false;
   /** @param {string} ex */
   const addExample = ex => { haptic("tick"); setText(t => (t.trim() ? `${t.trim().replace(/[.,;]$/, "")}, ${ex}` : ex).slice(0, MAX)); };
-  return html`<div class="scroll sb-dict-scroll">${top}<div class="page sb-dict">
+  return html`<div class="scroll sb-dict-scroll" ref=${scroller}>${top}<div class="page sb-dict">
     <p class="sub sb-dict-lead">Raconte comme tu parles : séance, forme, repas. ${who} range tout au bon endroit, et tu valides.</p>
     <div class=${`sb-dict-box${busy ? " busy" : ""}`}>
       <${TextArea} value=${text} onInput=${setText} rows=${6} maxLength=${MAX} placeholder=${PLACEHOLDER} autoFocus=${true}
@@ -280,15 +349,91 @@ export function DictationView({ base, mode = "demo" }) {
       <div class="eyebrow">Exemples</div>
       <${Chips} label="Exemples à essayer">${examples.map(ex => html`<${Chip} key=${ex} icon="plus" onClick=${() => addExample(ex)}>${ex}<//>`)}<//>
     </div>`}
-    ${!online && html`<div class="mt12"><${Notice} tone="info" icon="cloud-off">Hors ligne : l'analyse se fait sur ton téléphone, en plus simple.<//></div>`}
+    ${!online && html`<div class="mt12"><${Notice} tone="info" icon=${offline ? "wifi-off" : "smartphone"}>${offline
+      ? "Hors ligne : l'analyse se fait sur ton téléphone, en plus simple."
+      : "L'IA n'est pas disponible : l'analyse se fait sur ton téléphone, en plus simple."}<//></div>`}
     <div class="sb-dict-actions">
       <${Button} kind="primary" size="l" block icon="wand-sparkles" loading=${busy} disabled=${!text.trim()} onClick=${analyze}>
         ${busy ? `${who} lit ta journée…` : "Analyser"}
       <//>
       ${busy && html`<${Button} kind="ghost" block onClick=${cancel}>Annuler<//>`}
     </div>
-    <p class="xs muted text-center sb-dict-note"><${Icon} name="lock" />Rien n'est noté sans ton accord. Le texte passe par l'IA, qui n'en garde rien.</p>
+    <p class="xs muted text-center sb-dict-note"><${Icon} name=${online ? "lock" : "smartphone"} />${online ? AI_NOTE : "Rien ne quitte ton téléphone. Rien n'est noté sans ton accord."}</p>
   </div></div>`;
+}
+
+/** Première lettre en minuscule (« Ta séance… » → « ta séance… »). @param {string} t */
+const lower1 = t => (t ? t[0].toLowerCase() + t.slice(1) : t);
+
+/**
+ * Corriger une ligne de l'aperçu avant de la noter : séries, répétitions (ou durée, ou distance) et charge d'une série ;
+ * poids d'une pesée ; description et chiffres estimés d'un repas. − / + et saisie directe.
+ * @param {{ action: any, showNumbers: boolean, onClose: () => void, onSave: (a: any) => void, onSkip: () => void }} p
+ */
+function EditSheet({ action, showNumbers, onClose, onSave, onSkip }) {
+  const [v, setV] = useState(() => ({ ...action }));
+  /** @param {any} patch */
+  const set = patch => setV(x => ({ ...x, ...patch }));
+  const ex = action.type === "serie" ? getExercise(action.exerciseId) : null;
+  const unit = v.sec !== undefined ? "sec" : v.m !== undefined ? "m" : "reps";
+  // Durée : saisie en secondes pour un effort court (gainage), en minutes à partir de 3 min (footing, vélo) ; 6 h au plus.
+  const [scale, setScale] = useState(() => durScale(action.sec));
+  /** Change de mesure en gardant le nombre (l'IA a pu lire « 30 » en répétitions au lieu de secondes). @param {'reps'|'sec'|'m'} u */
+  const measure = u => {
+    const n = unit === "sec" ? v.sec : unit === "m" ? v.m : v.reps;
+    const { reps, sec, m, ...rest } = v;
+    const keep = Number.isFinite(n) && n >= 1 ? Math.round(n) : u === "sec" ? 30 : u === "m" ? 1000 : 8;
+    const next = Math.min(u === "reps" ? 200 : u === "sec" ? DUR_MAX : 100000, keep);
+    if (u === "sec") setScale(durScale(next));
+    setV({ ...rest, [u]: next });
+  };
+  /** Secondes ↔ minutes, en gardant le nombre (« 10 » lu en secondes alors que c'était 10 minutes). */
+  const rescale = () => { const r = switchScale(v.sec, scale); setScale(r.scale); set({ sec: r.sec }); };
+  const inMin = scale === "min";
+  const durN = durField(v.sec, scale);
+  const durSoit = durHint(v.sec, scale);
+  const save = () => {
+    /** @type {any} */
+    const next = {};
+    for (const [k, x] of Object.entries(v)) if (x !== undefined && x !== null && x !== "") next[k] = x;
+    onSave(next);
+  };
+  const title = action.type === "serie" ? (ex ? ex.name : String(action.exercise || "Série")) : action.type === "poids" ? "Pesée" : "Repas";
+  /** @param {string} k @param {any} control */
+  const field = (k, control) => html`<div class="sb-field"><span class="sb-field-k">${k}</span>${control}</div>`;
+  return html`<${Sheet} open=${true} onClose=${onClose} title=${title}
+    footer=${html`<${Button} kind="ghost" onClick=${onSkip}>Ne pas noter<//><${Button} icon="check" onClick=${save}>Valider<//>`}>
+    <div class="stack sb-edit" style="--gap:14px">
+      ${action.type === "serie" && html`
+        ${field("Séries", html`<${Stepper} value=${Number.isFinite(v.sets) ? v.sets : 1} onChange=${x => set({ sets: Math.round(x || 1) })}
+          step=${1} min=${1} max=${20} decimals=${0} label="Nombre de séries" />`)}
+        <${Segmented} value=${unit} onChange=${measure} label="Ce que tu as compté"
+          options=${[{ value: "reps", label: "Répétitions" }, { value: "sec", label: "Durée" }, { value: "m", label: "Distance" }]} />
+        ${unit === "reps" && field("Répétitions", html`<${Stepper} value=${v.reps} onChange=${x => set({ reps: Math.round(x || 1) })}
+          step=${1} min=${1} max=${200} decimals=${0} label="Répétitions par série" />`)}
+        ${unit === "sec" && field("Durée", html`<${Stepper} value=${durN} onChange=${x => set({ sec: durFromField(x, scale) })}
+          step=${inMin ? (durN >= 20 ? 5 : 1) : 5} min=${1} max=${inMin ? DUR_MAX / 60 : DUR_MAX} decimals=${0}
+          unit=${inMin ? "min" : "s"} label=${inMin ? "Durée en minutes" : "Durée en secondes"} />`)}
+        ${unit === "sec" && html`<div class="sb-dur-row">
+          <span class="xs muted">${durSoit && `Soit ${durSoit}`}</span>
+          <${Button} kind="ghost" size="s" onClick=${rescale}>${inMin ? "Saisir en secondes" : "Saisir en minutes"}<//>
+        </div>`}
+        ${(unit === "m" || (unit === "sec" && v.m !== undefined)) && field("Distance", html`<${Stepper} value=${v.m} onChange=${x => set({ m: Math.round(x || 1) })}
+          step=${50} min=${1} max=${100000} decimals=${0} unit="m" label="Distance en mètres" />`)}
+        ${(unit === "reps" || Number.isFinite(v.kg)) && field("Charge", html`<${Stepper} value=${Number.isFinite(v.kg) ? v.kg : null} allowEmpty=${true}
+          onChange=${x => set({ kg: x === null ? undefined : x })} step=${E.incrementFor(ex)} min=${0} max=${500} decimals=${2} unit="kg" label="Charge" />`)}
+        ${(unit === "reps" || Number.isFinite(v.kg)) && html`<p class="xs muted">Vide : sans charge.</p>`}`}
+      ${action.type === "poids" && field("Poids", html`<${Stepper} value=${v.kg} onChange=${x => set({ kg: x || action.kg })}
+        step=${0.1} min=${25} max=${350} decimals=${1} unit="kg" label="Poids" />`)}
+      ${action.type === "repas" && html`
+        <${Field} label="Ce que tu as mangé"><${Input} value=${v.label || ""} onInput=${(/** @type {string} */ x) => set({ label: x })} maxLength=${120} label="Ce que tu as mangé" /><//>
+        ${showNumbers && field("Calories", html`<${Stepper} value=${Number.isFinite(v.kcal) ? v.kcal : null} allowEmpty=${true}
+          onChange=${x => set({ kcal: x === null ? undefined : Math.round(x) })} step=${10} min=${0} max=${5000} decimals=${0} unit="kcal" label="Calories estimées" />`)}
+        ${showNumbers && field("Protéines", html`<${Stepper} value=${Number.isFinite(v.protein) ? v.protein : null} allowEmpty=${true}
+          onChange=${x => set({ protein: x === null ? undefined : Math.round(x) })} step=${1} min=${0} max=${400} decimals=${0} unit="g" label="Protéines estimées" />`)}
+        ${showNumbers && html`<p class="xs muted">Estimation à ± 25 % : corrige si tu connais les vrais chiffres.</p>`}`}
+    </div>
+  <//>`;
 }
 
 /**
@@ -312,6 +457,8 @@ function examplesFor(w, clientId, now) {
   out.push(c.level === "essentiel" ? "Midi : riz poulet" : "Midi : riz poulet et salade");
   const habits = Array.isArray(c.habits) ? c.habits : [];
   if (habits.length && c.level !== "essentiel") out.push(`${habits[0]} : fait`);
-  if (plan && (plan.kind === "seance" || plan.inProgress)) out.push("Séance finie, dure mais bien, effort 8 sur 10");
+  // « Séance finie » seule ne note rien sans séries (dictation-apply.js) : proposée seulement pendant une séance commencée.
+  const live = E.sessionInProgress(w, clientId, now);
+  if (live && live.setsDone > 0) out.push("Séance finie, dure mais bien, effort 8 sur 10");
   return out.slice(0, 4);
 }

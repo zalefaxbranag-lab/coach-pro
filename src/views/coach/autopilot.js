@@ -1,6 +1,7 @@
 // @ts-check
 /* « Ce que l'app a géré » : les ajustements faits seule (séances décalées, charges, bilans préparés…), le temps
-   rendu au coach (estimation, toujours dite), le détail par jour avec « Annuler », et ce qui attend son accord. */
+   rendu au coach (estimation, toujours dite : toucher « estimation » ouvre le détail du calcul, barème unique du
+   moteur), le détail par jour avec « Annuler », et ce qui attend son accord. */
 import { html, useState, useMemo, useRef } from "../../lib/html.js";
 import { store, useWorld } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
@@ -8,11 +9,12 @@ import { haptic } from "../../lib/haptics.js";
 import { dayKey, mondayOf, addDays, tsAt, fmtDayRel, fmtLong, fmtDuration, fmtTime } from "../../lib/dates.js";
 import { cap, pluralWord, joinFr } from "../../lib/format.js";
 import { autopilot, clientOf, coachTzOf, undoDecision, approveDecision, refuseDecision, canUndo } from "../../engine/index.js";
-import { TopBar, Segmented, Avatar, Status, Badge, Empty, Button } from "../../ui/components.js";
+import { TopBar, Segmented, Avatar, Status, Empty, Button } from "../../ui/components.js";
+import { Sheet } from "../../ui/sheet.js";
 import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
 import { useClock, minuteOf, useWide, firstNameOf } from "./queue-data.js";
-import { groupBy, splitCount, roundMin, asSeenBy } from "./queue-logic.js";
+import { groupBy, splitCount, roundMin, asSeenBy, savedOf, approvedToast } from "./queue-logic.js";
 import { decIcon } from "./client-today.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
@@ -55,9 +57,56 @@ export const undoable = (w, d, now) => canUndo(w, d, now, "coach");
 
 /** Ajustements de routine, regroupés par jour (sinon ils noient ce qui compte : charges, séances décalées…). */
 const ROUTINE = /** @type {Record<string, [string, string]>} */ ({
-  journee_recalculee: ["journée recalculée", "journées recalculées"],
   bilan_prepare: ["bilan préparé", "bilans préparés"],
 });
+/** Pas montrés : les journées recalculées (portions après un repas) ne sont pas un travail que le coach ferait. */
+const HIDDEN = new Set(["journee_recalculee"]);
+
+/**
+ * Décisions du détail : gérées seules (logistique, progression), sur la période, appliquées, approuvées ou annulées,
+ * sans les journées recalculées ; de la plus récente à la plus ancienne.
+ * @param {Decision[]|undefined} decisions @param {number} from @param {number} now @returns {Decision[]}
+ */
+export function detailList(decisions, from, now) {
+  return (Array.isArray(decisions) ? decisions : [])
+    .filter(d => d && AUTO.has(d.family) && !HIDDEN.has(d.kind) && d.at >= from && d.at <= now && (d.status === "appliquee" || d.status === "approuvee" || d.status === "annulee"))
+    .sort((a, b) => b.at - a.at);
+}
+
+/** @typedef {{ kind: string, label: string, count: number, minutesEach: number, minutes: number }} SavedLine */
+
+/**
+ * Détail du calcul du temps gagné, en feuille : une ligne par type (« 12 séances décalées · 12 × 3 min · 36 min »),
+ * puis le total. Les minutes viennent du barème du moteur (`E.SAVED_MINUTES`), jamais de la vue.
+ * @param {{ open: boolean, onClose: () => void, lines: SavedLine[], intro?: string, note?: string }} props
+ */
+export function EstimateSheet({ open, onClose, lines, intro, note }) {
+  const list = (Array.isArray(lines) ? lines : []).filter(l => l && l.count > 0 && Number.isFinite(l.minutes));
+  const total = list.reduce((s, l) => s + l.minutes, 0);
+  return html`<${Sheet} open=${open} onClose=${onClose} title="Comment on compte le temps gagné" size="auto">
+    <div class="stack ca-est-body" style="--gap:14px">
+      <p class="small sub">${intro || "Le temps que tu aurais passé à le faire toi-même. C'est une estimation : quelques minutes par tâche, toujours les mêmes."}</p>
+      ${list.length ? html`<ul class="list ca-est-list">
+        ${list.map(l => html`<li key=${l.kind} class="ca-est-row">
+          <span class="grow stack" style="--gap:0"><span>${l.count} ${l.label}</span><span class="xs muted tnum">${l.count} × ${l.minutesEach} min</span></span>
+          <span class="tnum strong">${fmtDuration(l.minutes)}</span>
+        </li>`)}
+        ${roundMin(total) === total
+          ? html`<li class="ca-est-row ca-est-total"><span class="grow strong">Total</span><span class="tnum strong">${fmtDuration(total)}</span></li>`
+          : html`<li class="ca-est-row ca-est-total"><span class="grow stack" style="--gap:0"><span class="strong">Total</span><span class="xs muted tnum">${fmtDuration(total)}, arrondi à 5 min</span></span>
+              <span class="tnum strong">≈ ${fmtDuration(roundMin(total))}</span></li>`}
+      </ul>` : html`<p class="small muted">Rien à compter pour l'instant.</p>`}
+      ${note && html`<p class="xs muted">${note}</p>`}
+    </div>
+  <//>`;
+}
+
+/**
+ * Bouton « estimation » d'un temps gagné (ouvre le détail du calcul ; pas d'infobulle au survol).
+ * @param {{ onClick: () => void }} props
+ */
+export const EstimateButton = ({ onClick }) => html`<button type="button" class="ca-est" onClick=${onClick}
+    aria-label="Estimation : voir le détail du calcul"><${Icon} name="info" /><span>estimation</span></button>`;
 
 /** @typedef {{ key: string, at: number, kind: string, d: Decision|null, group: Decision[]|null }} Entry */
 
@@ -106,9 +155,10 @@ export function AutopilotView({ base }) {
   const from = periodStart(w, now, period);
 
   const auto = useMemo(() => autopilot(w, from, now), [w, k, period]);
-  const list = useMemo(() => (Array.isArray(w.decisions) ? w.decisions : [])
-    .filter(d => d && AUTO.has(d.family) && d.at >= from && d.at <= now && (d.status === "appliquee" || d.status === "approuvee" || d.status === "annulee"))
-    .sort((a, b) => b.at - a.at), [w, k, period]);
+  const [est, setEst] = useState(false);
+  const minutes = roundMin(savedOf(auto));
+  const lines = /** @type {SavedLine[]} */ (Array.isArray(/** @type {any} */ (auto).breakdown) ? /** @type {any} */ (auto).breakdown : []);
+  const list = useMemo(() => detailList(w.decisions, from, now), [w, k, period]);
   const toApprove = useMemo(() => (Array.isArray(w.decisions) ? w.decisions : [])
     .filter(d => d && d.status === "proposee" && d.at <= now && clientOf(w, d.clientId))
     .sort((a, b) => b.at - a.at), [w, k]);
@@ -133,7 +183,7 @@ export function AutopilotView({ base }) {
     const token = store.update(ok ? `Approuvé pour ${first}` : `Refusé pour ${first}`, x => (ok ? approveDecision : refuseDecision)(x, { decisionId: d.id }, t));
     if (!token) { toast("Cette proposition vient de changer.", { tone: "danger", icon: "triangle-alert" }); return; }
     haptic(ok ? "success" : "tap");
-    toast(ok ? `Approuvé pour ${first} : ${d.title}` : `Refusé pour ${first} : ${d.title}`, { icon: ok ? "circle-check" : "circle-x", tone: ok ? "ok" : undefined, undo: () => store.revert(token) });
+    toast(ok ? approvedToast([d], first) : `Refusé : rien ne change pour ${first}.`, { icon: ok ? "circle-check" : "circle-x", tone: ok ? "ok" : undefined, undo: () => store.revert(token) });
   };
   /** @param {Period} p */
   const pick = p => { setPeriod(p); setLimit(PAGE); };
@@ -146,8 +196,8 @@ export function AutopilotView({ base }) {
     ${auto.count > 0 ? html`
       <div class="ca-gere-figs">
         <p class="ca-gere-fig" id="ca-gere-n"><span class="big-num">${auto.count}</span><span class="sub">${pluralWord(auto.count, "ajustement fait seul", "ajustements faits seuls")}</span></p>
-        ${auto.minutesSaved > 0 && html`<p class="ca-gere-fig"><span class="big-num ca-saved">≈ ${fmtDuration(roundMin(auto.minutesSaved))}</span>
-          <span class="sub">gagnées <${Badge} icon="info" title="Estimation : quelques minutes par ajustement que tu n'as pas eu à faire">estimation<//></span></p>`}
+        ${minutes > 0 && html`<p class="ca-gere-fig"><span class="big-num ca-saved">≈ ${fmtDuration(minutes)}</span>
+          <span class="sub">gagnées <${EstimateButton} onClick=${() => setEst(true)} /></span></p>`}
       </div>
       <p class="ca-gere-text">${auto.text}</p>`
     : html`<p class="h3" id="ca-gere-n">Rien à gérer pour l'instant.</p>
@@ -244,7 +294,11 @@ export function AutopilotView({ base }) {
 
   const link = html`<${Button} kind="soft" icon="sliders-horizontal" iconRight="chevron-right" onClick=${() => nav.go(`${base}/moi`)}>Changer ma façon de coacher<//>`;
 
+  const estSheet = html`<${EstimateSheet} open=${est} onClose=${() => setEst(false)} lines=${lines}
+    note="Les journées recalculées après un repas ne comptent pas : tu ne les aurais pas faites à la main." />`;
+
   return html`<div class="scroll ca-scope ca-gere" ref=${rootRef}>
+    ${estSheet}
     <${TopBar} title="Ce que l'app a géré" fallback=${base} />
     <div class=${`page${wide ? " wide" : ""}`}>
       <div class="ca-gere-seg">

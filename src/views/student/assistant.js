@@ -20,7 +20,7 @@ import { TopBar, PageHead, AiBadge, Badge, Button, IconButton, TextArea, Notice,
 import { Icon } from "../../ui/icons.js";
 import { useToast, useStopScreen } from "../../ui/screen.js";
 import { dayLabel, frSpace } from "./thread-model.js";
-import { questionCtx } from "./assistant-ctx.js";
+import { questionCtx, localCtx, answersLocally, answerExtras, alertWorld } from "./assistant-ctx.js";
 import { dangerAlreadyShown } from "./thread-composer.js";
 
 /** @typedef {import("../../lib/types.js").AssistantTurn} AssistantTurn */
@@ -75,6 +75,12 @@ export function AssistantView({ base, mode = "demo" }) {
   }, []);
   const onScroll = () => { const el = scroller.current; if (el) atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; };
   const count = turns.length;
+  // IA injoignable (K16) : seules les suggestions auxquelles la réponse automatique répond vraiment.
+  const suggestions = useMemo(() => {
+    if (online || !me || count) return SUGGESTIONS;
+    const ctx = localCtx(w, me.id, now);
+    return SUGGESTIONS.filter(s => answersLocally(localAnswer, s, ctx));
+  }, [online, me, count, w, now]);
   const lastA = count ? turns[count - 1].a || "" : "";
   useEffect(() => { requestAnimationFrame(() => toBottom(true)); }, [count, lastA, pending ? pending.id : ""]);
   useEffect(() => {
@@ -106,13 +112,18 @@ export function AssistantView({ base, mode = "demo" }) {
       setText("");
     }
     haptic("tap");
+    // Deux contextes : `ctx` part à l'IA (minimal) ; `lctx` (plan, règles, matériel) reste sur le téléphone.
     const ctx = questionCtx(store.get(), me.id, t0);
+    const lctx = localCtx(store.get(), me.id, t0);
+    const f = /** @type {any} */ (localAnswer(q, /** @type {any} */ (lctx || {})));
+    // Gêne à noter, malaise à signaler : proposés quelle que soit la réponse (IA ou automatique).
+    const extras = answerExtras(f);
     /** @param {Partial<AssistantTurn>} patch @param {string} label */
     const answer = (patch, label) => {
-      store.update(label, x => setAssistant(x, me.id, id, patch), { undoable: false });
+      const safety = patch.label === "message de sécurité"; // rien d'autre à côté d'un message de sécurité
+      store.update(label, x => setAssistant(x, me.id, id, /** @type {any} */ (safety ? patch : { ...patch, ...extras })), { undoable: false });
     };
     const fallback = () => {
-      const f = /** @type {any} */ (localAnswer(q, /** @type {any} */ (ctx)));
       if (f && f.danger) {
         stop(f.kind || "autre");
         answer({ a: SAFE_REPLY, label: "message de sécurité", ai: false, toCoach: !!coach }, "Message de sécurité");
@@ -142,7 +153,7 @@ export function AssistantView({ base, mode = "demo" }) {
       if (token && store.revert(token)) setText(q);
       return;
     }
-    toast(!r.ok && r.error && r.error.message ? r.error.message : "L'IA n'a pas répondu. Réponse automatique à la place.", { tone: "danger" });
+    toast(!r.ok && r.error && r.error.message ? r.error.message : "L'assistant n'est pas joignable pour l'instant. Réponse automatique à la place.", { tone: "danger" });
     fallback();
   };
 
@@ -157,6 +168,25 @@ export function AssistantView({ base, mode = "demo" }) {
     if (!token) { toast("Transmission impossible.", { tone: "danger" }); return; }
     haptic("success");
     toast(`Transmis à ${coachName}.`, { tone: "ok", undo: () => store.revert(token) });
+  };
+
+  /**
+   * Prévenir le coach d'un malaise (K1) : alerte rangée, séance en cours arrêtée, événement dans le fil. Annulable.
+   * @param {AssistantTurn} turn
+   */
+  const alertCoach = turn => {
+    if (!coach) return;
+    const t = Date.now();
+    const token = store.update(`Alerte transmise à ${coachName}`, x => alertWorld(x, me.id, turn, t));
+    if (!token) { toast(`Impossible de prévenir ${coachName} d'ici. Écris-lui directement.`, { tone: "danger" }); return; }
+    haptic("success");
+    toast(`Alerte transmise à ${coachName}.`, { tone: "ok", icon: "shield-alert", undo: () => store.revert(token) });
+  };
+  /** « Noter une douleur » : la forme du jour, question douleur ouverte. @param {AssistantTurn} turn */
+  const notePain = turn => {
+    const p = /** @type {any} */ (turn).pain;
+    const zone = p && typeof p.zone === "string" ? p.zone : "";
+    nav.go(`${base}/forme?douleur=1${zone ? `&zone=${encodeURIComponent(zone)}` : ""}`);
   };
 
   /** Vers le fil ; `shown` : l'écran d'arrêt a déjà été montré pour ce texte. @param {string} q @param {boolean} [shown] */
@@ -180,7 +210,9 @@ export function AssistantView({ base, mode = "demo" }) {
               : "Il répond aux questions pratiques sur ton programme."}</p>
             <p class="sb-ai-private"><${Icon} name="lock" /><span>${coach
               ? `Privé : ${coachName} ne voit pas ces échanges, sauf si tu les lui transmets.`
-              : "Privé : ces échanges restent sur ton téléphone."} Les questions passent par l'IA, qui n'en garde rien.</span></p>
+              : "Privé : ces échanges restent sur ton téléphone."} ${online
+              ? "Tes questions passent par l'IA d'Anthropic (États-Unis), qui peut les garder jusqu'à 30 jours sans s'en servir pour apprendre."
+              : "Les réponses automatiques sont calculées sur ton téléphone."}</span></p>
           </div>
         </div>
 
@@ -198,10 +230,10 @@ export function AssistantView({ base, mode = "demo" }) {
 
         <div class="spacer"></div>
 
-        ${empty && !questionsOff && html`<div class="sb-suggest-box">
+        ${empty && !questionsOff && suggestions.length > 0 && html`<div class="sb-suggest-box">
           <div class="eyebrow">Pour commencer</div>
           <${Chips} label="Questions fréquentes">
-            ${SUGGESTIONS.map(s => html`<${Chip} key=${s} onClick=${() => ask(s)}>${s}<//>`)}
+            ${suggestions.map(s => html`<${Chip} key=${s} onClick=${() => ask(s)}>${s}<//>`)}
           <//>
         </div>`}
 
@@ -209,7 +241,8 @@ export function AssistantView({ base, mode = "demo" }) {
           ${turns.map((t, i) => html`<${Turn} key=${t.id} t=${t} tz=${tz} todayCal=${todayCal} coachName=${coachName}
             showDay=${i === 0 || calendarKey(turns[i - 1].at, tz) !== calendarKey(t.at, tz)}
             pending=${!!pending && pending.id === t.id} onCancel=${() => pending && pending.ac.abort()}
-            onForward=${forward} onRetry=${() => ask(t.q, t)} onOpenThread=${() => nav.go(`${base}/fil`)} busy=${!!pending} />`)}
+            onForward=${forward} onRetry=${() => ask(t.q, t)} onOpenThread=${() => nav.go(`${base}/fil`)} busy=${!!pending}
+            onPain=${notePain} onAlert=${coach ? alertCoach : null} />`)}
         </div>
       </div>
     </div>
@@ -223,7 +256,7 @@ export function AssistantView({ base, mode = "demo" }) {
         <div class="sb-inputrow">
           <div class="sb-input" ref=${box}>
             <${TextArea} value=${text} onInput=${v => setText(v)} rows=${1} maxLength=${MAX_Q} placeholder="Pose ta question…"
-              label=${`Question pour ${title.toLowerCase()}`} onSubmit=${() => ask(text)} />
+              label=${`Question pour ${title.charAt(0).toLowerCase()}${title.slice(1)}`} onSubmit=${() => ask(text)} />
           </div>
           <${IconButton} icon="send" kind="accent" label="Envoyer la question" onClick=${() => ask(text)} disabled=${!text.trim() || !!pending} class="sb-cbtn sb-send" />
         </div>
@@ -234,12 +267,19 @@ export function AssistantView({ base, mode = "demo" }) {
 }
 
 /**
- * Un échange : la question (à droite), la réponse étiquetée (carte), la transmission au coach.
+ * Un échange : la question (à droite), la réponse étiquetée (carte), les gestes proposés (noter une douleur, prévenir
+ * le coach d'un malaise : le jour même seulement), la transmission au coach.
  * @param {{ t: AssistantTurn, tz: string, todayCal: string, coachName: string, showDay: boolean, pending: boolean,
- *   busy: boolean, onCancel: () => void, onForward: (t: AssistantTurn) => void, onRetry: () => void, onOpenThread: () => void }} p
+ *   busy: boolean, onCancel: () => void, onForward: (t: AssistantTurn) => void, onRetry: () => void, onOpenThread: () => void,
+ *   onPain: (t: AssistantTurn) => void, onAlert: ((t: AssistantTurn) => void)|null }} p
  */
-function Turn({ t, tz, todayCal, coachName, showDay, pending, busy, onCancel, onForward, onRetry, onOpenThread }) {
+function Turn({ t, tz, todayCal, coachName, showDay, pending, busy, onCancel, onForward, onRetry, onOpenThread, onPain, onAlert }) {
   const day = calendarKey(t.at, tz);
+  const x = /** @type {AssistantTurn & { pain?: { zone: string|null }, alert?: string, alertAt?: number }} */ (t);
+  const isToday = day === todayCal;
+  const alertAt = typeof x.alertAt === "number" ? x.alertAt : 0;
+  const canAlert = !!onAlert && !!coachName && typeof x.alert === "string" && !alertAt && isToday;
+  const canPain = !!x.pain && isToday;
   return html`<div class="sb-turn">
     ${showDay && html`<div class="sb-day" role="separator"><span>${dayLabel(day, todayCal)}</span></div>`}
     <div class="sb-row mine first last">
@@ -260,12 +300,23 @@ function Turn({ t, tz, todayCal, coachName, showDay, pending, busy, onCancel, on
               ${t.ai ? html`<${AiBadge} />` : html`<${Badge} icon="bot">${cap1(t.label || "réponse automatique")}<//>`}
             </div>
             <div class="sb-answer-t pre">${frSpace(t.a)}</div>
+            ${(canAlert || canPain) && html`<div class="sb-answer-acts mt12">
+              ${canAlert && html`<${Button} kind="danger-soft" icon="shield-alert" onClick=${() => onAlert && onAlert(t)}>Prévenir ${coachName}<//>`}
+              ${canPain && html`<${Button} kind="secondary" icon="hand" onClick=${() => onPain(t)}>Noter une douleur<//>`}
+            </div>`}
+            ${alertAt > 0 && html`<div class="sb-sent-row mt12">
+              <${Status} tone="ok" label=${`Alerte transmise à ${coachName} · ${fmtTime(alertAt, tz)}`} />
+              <${Button} kind="ghost" iconRight="chevron-right" onClick=${onOpenThread}>Voir le fil<//>
+            </div>`}
             ${coachName && (t.sentAt
               ? html`<div class="sb-sent-row mt12">
                   <${Status} tone="ok" label=${`Transmis à ${coachName} · ${fmtTime(t.sentAt, tz)}`} />
                   <${Button} kind="ghost" iconRight="chevron-right" onClick=${onOpenThread}>Voir le fil<//>
                 </div>`
-              : t.toCoach
+              // Alerte transmise : la question est déjà chez le coach (note de l'alerte), rien à transmettre en plus.
+              : alertAt > 0 ? null
+              // Malaise : « Prévenir … » est le geste principal ; transmettre reste possible, en retrait.
+              : t.toCoach && !canAlert
                 ? html`<div class="sb-forward mt12">
                     <span class="small sub">Cette question est pour ${coachName}.</span>
                     <${Button} kind="primary" icon="send" onClick=${() => onForward(t)}>Transmettre à ${coachName}<//>

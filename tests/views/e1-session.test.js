@@ -129,9 +129,15 @@ test("buildSteps : une chose à la fois, chaque type de bloc", () => {
   const steps = buildSteps(p);
   assert.deepEqual(steps.map(s => s.kind), ["texte", "mobilite", "series", "series", "groupe", "emom", "amrap", "intervalles", "groupe"]);
   assert.equal(new Set(steps.map(s => s.key)).size, steps.length, "clés uniques");
-  assert.deepEqual(steps.map(stepTitle), [
+  // Expert : les sigles ; les autres niveaux (et sans niveau) : des mots (blockLabel du moteur).
+  assert.deepEqual(steps.map(s => stepTitle(s, "expert")), [
     "Consigne", "Mobilité · m1, m2", "s1", "s2", "Superset · a, b", "EMOM 10 min", "AMRAP 12 min", "Intervalles · v1", "Intervalles · v2, v3",
   ]);
+  for (const level of ["essentiel", "complet", undefined]) {
+    assert.deepEqual(steps.map(s => stepTitle(s, level)), [
+      "Consigne", "Mobilité · m1, m2", "s1", "s2", "Superset · a, b", "Chaque minute · 10 min", "Max de tours · 12 min", "Intervalles · v1", "Intervalles · v2, v3",
+    ], String(level));
+  }
   assert.deepEqual(buildSteps(null), []);
 });
 
@@ -314,7 +320,7 @@ test("records : on ne fête pas la mobilité ni la respiration", () => {
   assert.equal(isRecord(s[2]), false);
   assert.equal(isRecord(s[3]), false);
   assert.equal(isRecord(null), false);
-  assert.equal(countRecords(s), 2);
+  assert.equal(countRecords(s), 1, "un record par exercice, comme le moteur (2 séries record au squat = un record)");
   assert.equal(countRecords(undefined), 0);
   const recs = sessionRecords(/** @type {any} */ ({ sets: s }), id => (id === "squat-goblet" ? "Squat goblet" : id));
   assert.deepEqual(recs, [{ exerciseId: "squat-goblet", name: "Squat goblet", text: "10 × 22 kg" }], "une ligne par exercice, la meilleure série");
@@ -349,7 +355,8 @@ test("streakOf : semaines complètes d'affilée", () => {
 const FILES = [
   "today.js", "today-parts.js", "readiness.js", "sessions.js", "sessions-sheets.js", "session.js", "session-run.js", "session-blocks.js",
   "session-sheets.js", "session-end.js", "session-plan.js", "session-ui.js", "progress.js", "progress-chart.js", "progress-photos.js",
-].map(f => new URL(`../../src/views/student/${f}`, import.meta.url));
+].map(f => new URL(`../../src/views/student/${f}`, import.meta.url))
+  .concat(["live-controls.js", "presentation.js"].map(f => new URL(`../../src/views/shared/${f}`, import.meta.url)));
 
 /** Chaînes "…" / '…' et parties fixes des gabarits `…` (hors ${…} et hors commentaires). @param {string} src */
 function literals(src) {
@@ -394,7 +401,9 @@ test("vocabulaire du lot : aucun mot médical, pas de « coach IA », pas d'emoj
   const EMOJI = /\p{Extended_Pictographic}/u;
   for (const f of FILES) {
     const name = f.pathname.split("/").pop();
-    for (const t of literals(readFileSync(f, "utf8"))) {
+    for (const raw of literals(readFileSync(f, "utf8"))) {
+      // « À traiter » est le nom de la file du coach (onglet), pas un mot médical.
+      const t = raw.replace(/«\s*À traiter\s*»/g, "« file »");
       if (!/[a-zà-ÿ]{2,}/i.test(t)) continue;
       assert.doesNotMatch(t, STRICT, `${name} : « ${t.trim().slice(0, 80)} »`);
       assert.ok(checkVocabulary(t).ok, `${name} : « ${t.trim().slice(0, 80)} » (${checkVocabulary(t).found.join(", ")})`);

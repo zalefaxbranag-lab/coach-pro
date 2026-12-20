@@ -2,8 +2,9 @@
 /* Séance guidée : logique pure (étapes, textes de cible, repos, horloges des blocs minutés, récapitulatif).
    Aucun accès au DOM ni à Preact : ce module est testé sous Node (tests/views/e1-session.test.js). */
 import { fmtSec, fmtDist } from "../../domain/program.js";
+import { isPerHand, getExercise, alternativesFor, isFeasible } from "../../domain/exercises.js";
 import { num } from "../../lib/format.js";
-import { isRecordSet } from "../../engine/index.js";
+import { isRecordSet, doneOf, blockLabel, canFinishSession } from "../../engine/index.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
 /** @typedef {import("../../engine/session.js").PlanItem} PlanItem */
@@ -12,6 +13,9 @@ import { isRecordSet } from "../../engine/index.js";
 /** @typedef {import("../../lib/types.js").SetLog} SetLog */
 /** @typedef {import("../../lib/types.js").SessionLog} SessionLog */
 /** @typedef {import("../../lib/types.js").Item} Item */
+/** @typedef {import("../../lib/types.js").Client} Client */
+/** @typedef {import("../../lib/types.js").World} World */
+/** @typedef {import("../../domain/exercises.js").Exercise} Exercise */
 
 /** @typedef {'series'|'groupe'|'emom'|'amrap'|'intervalles'|'mobilite'|'texte'} StepKind */
 /** @typedef {{ key:string, kind:StepKind, block:PlanBlock, items:PlanItem[] }} Step */
@@ -57,13 +61,17 @@ export function painWord(s) {
 
 /* ================= Textes de séries ================= */
 
+/** « 12 kg », ou « 12 kg par haltère » quand la charge se lit dans chaque main (K14). @param {number} kg @param {boolean} [hand] */
+export const kgText = (kg, hand) => `${num(kg, 2)} kg${hand ? " par haltère" : ""}`;
+
 /**
  * Une série lisible : « 10 × 42,5 kg », « 12 répétitions », « 45 s », « 200 m en 48 s », « 30 m · 20 kg ».
- * @param {{reps?:number, kg?:number, sec?:number, m?:number}} s
+ * Avec `hand` (charge tenue dans chaque main) : « 10 × 12 kg par haltère ».
+ * @param {{reps?:number, kg?:number, sec?:number, m?:number}} s @param {boolean} [hand]
  */
-export function setText(s) {
+export function setText(s, hand) {
   if (!s) return "";
-  const kg = isNum(s.kg) && /** @type {number} */ (s.kg) > 0 ? `${num(/** @type {number} */ (s.kg), 2)} kg` : "";
+  const kg = isNum(s.kg) && /** @type {number} */ (s.kg) > 0 ? kgText(/** @type {number} */ (s.kg), hand) : "";
   if (isNum(s.reps)) {
     const r = /** @type {number} */ (s.reps);
     if (r === 0 && !kg) return "Fait";
@@ -82,10 +90,11 @@ export function setText(s) {
 /**
  * Cible d'un exercice : « 4 × 8–10 · 42,5 kg », « 3 × 45 s », « 20 min ». La fourchette de répétitions vient du
  * programme (si connue), la charge et le nombre de séries viennent du moteur.
- * @param {PlanItem} item @param {Item|null|undefined} [prog]
+ * @param {PlanItem} item @param {Item|null|undefined} [prog] @param {number} [count] séries à faire, si ce n'est pas tout le plan
  */
-export function targetText(item, prog) {
-  const n = item.sets.length;
+export function targetText(item, prog, count) {
+  // Après un remplacement en cours d'exercice : le nombre de séries qui restent sur le nouvel exercice.
+  const n = isNum(count) && /** @type {number} */ (count) > 0 ? /** @type {number} */ (count) : item.sets.length;
   const first = item.sets[0] || /** @type {PlanSet} */ ({ set: 1 });
   let what = "";
   if (item.unit === "reps" || isNum(first.reps)) {
@@ -101,7 +110,7 @@ export function targetText(item, prog) {
   if (n > 1) vol = what ? `${n} × ${what}` : `${n} séries`;
   else if (what && repsUnit) vol = `${what} ${what === "1" ? "répétition" : "répétitions"}`;
   else vol = what;
-  const kg = isNum(first.kg) && /** @type {number} */ (first.kg) > 0 ? `${num(/** @type {number} */ (first.kg), 2)} kg` : "";
+  const kg = isNum(first.kg) && /** @type {number} */ (first.kg) > 0 ? kgText(/** @type {number} */ (first.kg), isPerHand(item.exerciseId || "")) : "";
   return [vol, kg].filter(Boolean).join(" · ");
 }
 
@@ -109,7 +118,7 @@ export function targetText(item, prog) {
 export function prescText(item, prog) {
   const p = prog || /** @type {Partial<Item>} */ ({});
   const reps = Array.isArray(p.reps) ? p.reps : null;
-  const kg = isNum(item.target.kg) && /** @type {number} */ (item.target.kg) > 0 ? ` · ${num(/** @type {number} */ (item.target.kg), 2)} kg` : "";
+  const kg = isNum(item.target.kg) && /** @type {number} */ (item.target.kg) > 0 ? ` · ${kgText(/** @type {number} */ (item.target.kg), isPerHand(item.exerciseId || ""))}` : "";
   if (reps) return `${reps[0] === reps[1] ? reps[0] : `${reps[0]}–${reps[1]}`} ${reps[1] > 1 ? "répétitions" : "répétition"}${kg}`;
   if (isNum(p.m)) return `${fmtDist(/** @type {number} */ (p.m))}${kg}`;
   if (isNum(p.sec)) return `${fmtSec(/** @type {number} */ (p.sec))}${kg}`;
@@ -136,15 +145,69 @@ export function plannedValues(item, idx) {
 
 /**
  * Valeurs proposées pour la prochaine série : celles du moteur, avec la charge réellement utilisée à la série
- * précédente de cet exercice (on ne change pas de barre entre deux séries sans le vouloir).
- * @param {PlanItem} item @param {SetLog[]} logged  séries déjà notées pour cet exercice
+ * précédente du MÊME exercice (on ne change pas de barre entre deux séries sans le vouloir). Après un remplacement,
+ * la charge de l'ancien exercice n'est jamais reprise : cible du nouvel exercice, ou rien en première fois.
+ * @param {PlanItem} item @param {SetLog[]} logged  séries déjà notées pour l'exercice du jour (voir itemSets)
+ * @param {number} [offset]  séries de la ligne faites avant un remplacement (rang dans le plan du moteur)
  */
-export function nextValues(item, logged) {
-  const v = plannedValues(item, logged.length);
+export function nextValues(item, logged, offset = 0) {
+  const v = plannedValues(item, offset + logged.length);
   const prev = logged[logged.length - 1];
-  if (prev && isNum(prev.kg) && isNum(v.kg)) v.kg = prev.kg;
-  else if (prev && isNum(prev.kg) && v.kg === undefined && item.unit === "reps" && prev.kg > 0) v.kg = prev.kg;
+  const carry = !!prev && isNum(prev.kg) && sameExercise(prev, item);
+  if (carry && isNum(v.kg)) v.kg = prev.kg;
+  else if (carry && v.kg === undefined && item.unit === "reps" && /** @type {number} */ (prev.kg) > 0) v.kg = prev.kg;
   return v;
+}
+
+/**
+ * La série a-t-elle été faite sur l'exercice prévu aujourd'hui pour cette ligne ? Après un remplacement, les séries
+ * de l'ancien exercice restent sous le même itemId : elles ne comptent ni pour la numérotation ni pour la charge.
+ * Une série sans exercice (ancienne donnée) date d'avant le remplacement s'il y en a un.
+ * @param {{exerciseId?: string}} s @param {{exerciseId?: string, sub?: unknown}} item
+ */
+export function sameExercise(s, item) {
+  if (!s.exerciseId) return !item.sub;
+  return s.exerciseId === item.exerciseId;
+}
+
+/**
+ * Séries d'une ligne du plan, dans l'ordre : toutes (`all`), celles de l'exercice du jour (`cur`), celles d'un autre
+ * exercice (`before` : avant un remplacement), et le nombre de séries prévues pour l'exercice du jour (les séries
+ * d'avant le remplacement occupent déjà leur place dans le plan).
+ * @param {SessionLog|null|undefined} log @param {PlanItem} item
+ * @returns {{ all: SetLog[], cur: SetLog[], before: SetLog[], planned: number }}
+ */
+export function itemSets(log, item) {
+  const all = (log && Array.isArray(log.sets) ? log.sets : []).filter(s => s && s.itemId === item.itemId).sort((a, b) => a.set - b.set);
+  const cur = all.filter(s => sameExercise(s, item));
+  const before = all.filter(s => !sameExercise(s, item));
+  return { all, cur, before, planned: Math.max(0, item.sets.length - before.length) };
+}
+
+/**
+ * Rang d'une série parmi celles du même exercice sur la même ligne : 1, 2, 3… (le numéro du journal continue après
+ * un remplacement ; l'élève, lui, recommence à 1 sur le nouvel exercice).
+ * @param {SessionLog|null|undefined} log @param {SetLog} s
+ */
+export function setRank(log, s) {
+  const sets = log && Array.isArray(log.sets) ? log.sets : [];
+  return sets.filter(x => x && x.itemId === s.itemId && (x.exerciseId || "") === (s.exerciseId || "") && x.set <= s.set).length || 1;
+}
+
+/**
+ * Séries d'un autre exercice sur cette ligne, en une ligne : « Presse à cuisses · 1 série ».
+ * @param {SetLog[]} before @param {(exerciseId: string|undefined) => string} nameOf
+ */
+export function beforeText(before, nameOf) {
+  /** @type {Map<string, {name: string, n: number}>} */
+  const by = new Map();
+  for (const s of before) {
+    const k = s.exerciseId || "";
+    const g = by.get(k) || { name: nameOf(s.exerciseId), n: 0 };
+    g.n++;
+    by.set(k, g);
+  }
+  return [...by.values()].map(g => `${g.name} · ${g.n} ${g.n > 1 ? "séries" : "série"}`).join(" ; ");
 }
 
 /**
@@ -162,7 +225,7 @@ export function lastText(last) {
       return isNum(kg) && /** @type {number} */ (kg) > 0 ? `${reps} × ${num(/** @type {number} */ (kg), 2)} kg` : `${reps} ${sets.length === 1 && sets[0].reps === 1 ? "répétition" : "répétitions"}`;
     }
   }
-  return sets.map(setText).join(" · ");
+  return sets.map(s => setText(s)).join(" · ");
 }
 
 /* ================= Étapes ================= */
@@ -206,6 +269,22 @@ export function stepCounts(step) {
   return { planned, done, logged };
 }
 
+/**
+ * Sous-titre d'une étape dans le plan : « 1 série sur 4 », « 2 mouvements sur 3 » (mobilité), « Passée » (close sans rien
+ * noter : jamais « Fait » à côté de « 0 série sur 3 »).
+ * @param {Step} step @param {string} state  état de `stepState`
+ */
+export function planRowSub(step, state) {
+  if (step.kind === "texte") return "Consigne";
+  const c = stepCounts(step);
+  if (state === "fait" && c.logged === 0) return "Passée";
+  if (step.kind === "mobilite") {
+    const ok = step.items.filter(it => it.sets.length > 0 && it.done >= it.sets.length).length;
+    return doneOf(ok, step.items.length, "mouvement");
+  }
+  return c.planned ? doneOf(c.done, c.planned, "série") : `${c.logged} ${c.logged > 1 ? "séries notées" : "série notée"}`;
+}
+
 /** Toutes les séries prévues sont-elles notées (ou l'étape close à la main) ? @param {Step} step @param {Set<string>} [closed] */
 export function isStepDone(step, closed) {
   if (closed && closed.has(step.key)) return true;
@@ -237,18 +316,38 @@ export function stepState(steps, i, closed) {
   return stepCounts(s).logged > 0 ? "en_cours" : "a_faire";
 }
 
-/** Titre d'une étape. @param {Step} step */
-export function stepTitle(step) {
+/**
+ * Nom d'un bloc pour l'élève (`blockLabel` du moteur) : les sigles EMOM et AMRAP en Expert seulement, des mots sinon
+ * (« Chaque minute · 10 min », « Max de tours · 12 min »). Sans niveau : des mots aussi (jamais de sigle par défaut ici).
+ * @param {PlanBlock} block @param {string|undefined} level @param {boolean} [withMinutes]
+ */
+export const blockName = (block, level, withMinutes) => blockLabel(block.type, level || "essentiel", withMinutes ? block.minutes : undefined);
+
+/**
+ * Fin d'un bloc : « Superset fait », « Circuit terminé », « Intervalles faits », « EMOM fait » (Expert). Un bloc EMOM ou
+ * AMRAP hors Expert (« Chaque minute fait » ne se dit pas), ou d'un autre type : « Bloc fait ».
+ * @param {string} type @param {string|undefined} level @param {'fait'|'terminé'} word
+ */
+export function blockDoneTitle(type, level, word) {
+  const named = type === "superset" || type === "circuit" || type === "intervalles" || ((type === "emom" || type === "amrap") && level === "expert");
+  return `${named ? blockLabel(type, level) : "Bloc"} ${word}${type === "intervalles" ? "s" : ""}`;
+}
+
+/**
+ * Titre d'une étape, selon le niveau de l'élève : « Superset · A, B », « Chaque minute · 10 min » (« EMOM 10 min » en
+ * Expert), « Max de tours · 12 min » (« AMRAP 12 min »), « Intervalles · Rameur ».
+ * @param {Step} step @param {string} [level]
+ */
+export function stepTitle(step, level) {
   if (step.kind === "texte") return "Consigne";
   if (step.kind === "series") return step.items[0].name;
   const names = step.items.map(i => i.name);
   if (step.kind === "groupe" || step.kind === "mobilite") {
-    const head = step.block.type === "superset" ? "Superset" : step.block.type === "circuit" ? "Circuit" : step.kind === "mobilite" ? "Mobilité" : step.block.type === "intervalles" ? "Intervalles" : "EMOM";
+    const head = blockName(step.block, level);
     return names.length ? `${head} · ${names.join(", ")}` : head;
   }
-  if (step.kind === "emom") return `EMOM ${step.block.minutes} min`;
-  if (step.kind === "amrap") return isNum(step.block.minutes) ? `AMRAP ${step.block.minutes} min` : "AMRAP";
-  return `Intervalles · ${names[0]}`;
+  if (step.kind === "emom" || step.kind === "amrap") return blockName(step.block, level, true);
+  return `${blockName(step.block, level)} · ${names[0]}`;
 }
 
 /**
@@ -265,6 +364,43 @@ export function groupPosition(step) {
 }
 
 /* ================= Repos ================= */
+
+/**
+ * Ce qui change dans la séance d'un plan à l'autre (remplacements et retraits nouveaux), avec les phrases du moteur.
+ * @param {TodayPlan|null|undefined} before @param {TodayPlan|null|undefined} after @returns {string[]}
+ */
+export function planChanges(before, after) {
+  /** @type {string[]} */
+  const out = [];
+  if (!after) return out;
+  const bs = before ? before.substitutions : [], br = before ? before.removed : [];
+  for (const s of after.substitutions) { const b = bs.find(x => x.itemId === s.itemId); if (!b || b.to !== s.to) out.push(s.why); }
+  for (const r of after.removed) if (!br.some(x => x.itemId === r.itemId)) out.push(r.why);
+  return out;
+}
+
+/**
+ * Étape où se trouve la série, si des séries arrivent d'ailleurs (direct de la démo, dictée, autre appareil) ; et les
+ * étapes d'avant restées ouvertes sans rien à noter (échauffement de mobilité, consignes), qu'on considère passées.
+ * @param {Step[]} steps @param {{itemId: string}} s @param {Set<string>} [closed]
+ * @returns {{ index: number, skip: string[] }}
+ */
+export function followSet(steps, s, closed) {
+  const index = steps.findIndex(st => st.items.some(i => i.itemId === s.itemId));
+  if (index < 0) return { index, skip: [] };
+  const skip = steps.slice(0, index).filter(st => (st.kind === "mobilite" || st.kind === "texte") && !isStepDone(st, closed) && stepCounts(st).done === 0).map(st => st.key);
+  return { index, skip };
+}
+
+/**
+ * Libellé du ressenti dans la carte de repos : il porte sur la série qui vient d'être faite, pas sur la suivante
+ * (annoncée juste au-dessus). « Série 1, c'était : », « Tour 2, c'était : », « Série 3, en réserve : » (Expert).
+ * Si l'élève est déjà passé à l'étape suivante (`moved`), « Série 1 » désignerait l'exercice affiché : « Dernière série, c'était : ».
+ * @param {number} n  rang de la série dans l'exercice (ou numéro du tour) @param {boolean} round  superset ou circuit
+ * @param {string} level @param {boolean} [moved]
+ */
+export const feelLabel = (n, round, level, moved) =>
+  `${moved ? "Dernière série" : `${round ? "Tour" : "Série"} ${Math.max(1, Math.round(n) || 1)}`}, ${level === "expert" ? "en réserve" : "c'était"} :`;
 
 /** Dernière série notée (la plus récente). @param {SessionLog|null|undefined} log @returns {SetLog|null} */
 export function lastSet(log) {
@@ -446,8 +582,11 @@ export const tonnage = sets => Math.round(sets.reduce((t, s) => t + (isNum(s.kg)
  * @param {{pr?: boolean, exerciseId?: string}|null|undefined} s
  */
 export const isRecord = s => isRecordSet(/** @type {any} */ (s));
-/** Nombre de records d'une liste de séries. @param {SetLog[]|null|undefined} sets */
-export const countRecords = sets => (Array.isArray(sets) ? sets : []).filter(isRecord).length;
+/**
+ * Nombre de records d'une liste de séries : un par exercice au plus, comme le moteur (trois séries record au squat font
+ * « Un record », pas « 3 records »). @param {SetLog[]|null|undefined} sets
+ */
+export const countRecords = sets => new Set((Array.isArray(sets) ? sets : []).filter(isRecord).map(s => s.exerciseId)).size;
 
 /**
  * Records de la séance, un par exercice (la meilleure série).
@@ -480,3 +619,91 @@ export function clock(sec) {
 
 /** Arrondi d'une saisie de charge au quart de kilo (comme le moteur). @param {number} v */
 export const snapKg = v => Math.round(v * 4) / 4;
+
+/**
+ * Ce que l'élève voit après une alerte de sécurité du jour (K1) : titre, ligne pour le coach, conseil du moteur, bouton
+ * pour revoir l'écran d'arrêt. Jamais « Continuer la séance ».
+ * @param {{ kind: string, stopped: boolean, coach: string|null, why: string }} a
+ *   kind : catégorie de l'alerte ; stopped : une séance a été arrêtée ; coach : prénom (null en solo) ; why : texte de l'agenda
+ * @returns {{ title: string, sent: string, text: string, again: string, screen: 'autre'|'idees_noires' }}
+ */
+export function alertView({ kind, stopped, coach, why }) {
+  const listen = kind === "idees_noires";
+  const text = (why || "").replace(/^Séance arrêtée\s*:\s*/i, "");
+  return {
+    title: listen ? "Prends soin de toi" : stopped ? "Séance arrêtée" : "Pas de séance aujourd'hui",
+    sent: coach ? `Alerte envoyée à ${coach}.` : "",
+    text: text ? text[0].toUpperCase() + text.slice(1) : "",
+    again: listen ? "Revoir les numéros d'écoute" : "Revoir les numéros d'urgence",
+    // L'écran d'arrêt général (15, 112, 114) vaut pour tous les signes physiques ; l'écoute (3114) pour les idées noires.
+    screen: listen ? "idees_noires" : "autre",
+  };
+}
+
+/* ================= Remplacer ================= */
+
+/**
+ * Ce que propose « Remplacer » : les alternatives prévues (par le coach, ou le programme) puis des idées proches.
+ * Jamais l'exercice en cours ni celui d'origine ; aucun exercice qui sollicite une zone à ménager (zones du profil
+ * santé, douleur du jour, et la zone principale de l'exercice si la raison est « Gêne »). Si le profil donne le
+ * matériel de l'élève (`client.equipment`), seulement ce qui se fait avec ce matériel ; `byKit` dit que la liste en
+ * a été réduite. Sans matériel au profil (élève d'un coach), rien n'est filtré sur le matériel.
+ * @param {PlanItem} item @param {Client} me @param {TodayPlan} plan @param {string} why  'machine'|'materiel'|'gene'
+ * @returns {{ coachAlts: Exercise[], others: Exercise[], avoid: string[], kit: string[]|null, byKit: boolean }}
+ */
+export function replaceChoices(item, me, plan, why) {
+  const cur = item.exerciseId || "";
+  const orig = item.sub ? item.sub.from : cur;
+  const ex = getExercise(cur);
+  const r = plan.readiness;
+  const pain = r && r.pain && r.pain.score > 0 ? [r.pain.zone] : [];
+  const health = (me.health && Array.isArray(me.health.zones) ? me.health.zones : []).map(z => z.zone);
+  const avoid = [...new Set([...health, ...pain, ...(why === "gene" && ex ? ex.zones.slice(0, 1) : [])])];
+  const kit = Array.isArray(me.equipment) ? me.equipment.filter(q => typeof q === "string") : null;
+  const okBase = (/** @type {Exercise} */ e) => e.id !== cur && e.id !== orig && !e.zones.some(z => avoid.includes(z));
+  const fits = (/** @type {Exercise} */ e) => !kit || isFeasible(e.id, kit);
+  const planned = /** @type {Exercise[]} */ ((Array.isArray(item.alternatives) ? item.alternatives : []).map(getExercise).filter(e => e && okBase(e)));
+  const coachAlts = planned.filter(fits);
+  // Avec un matériel, toute la liste du même mouvement ou de la même région : le filtre peut en écarter beaucoup.
+  const pool = alternativesFor(orig || cur, avoid, kit ? Infinity : 14).filter(e => okBase(e) && !planned.some(c => c.id === e.id));
+  const others = pool.filter(fits).slice(0, 8);
+  const byKit = !!kit && (planned.length > coachAlts.length || pool.slice(0, 8).some(e => !fits(e)));
+  return { coachAlts, others, avoid, kit, byKit };
+}
+
+/**
+ * Message quand « Remplacer » n'a rien à proposer : il dit pourquoi (matériel, zones à ménager), puis l'issue.
+ * @param {boolean} byKit @param {number} avoidCount
+ */
+export function noReplaceText(byKit, avoidCount) {
+  const why = byKit && avoidCount > 0 ? " ne se fait avec ton matériel en ménageant tes zones sensibles"
+    : byKit ? " ne se fait avec ton matériel"
+      : avoidCount > 0 ? " ne ménage tes zones sensibles" : " ne convient";
+  return `Aucun exercice proche${why}. Tu peux le retirer pour aujourd'hui.`;
+}
+
+/* ================= Terminer ================= */
+
+/**
+ * Texte du moteur coupé pour une boîte de dialogue : la première phrase en titre, le reste en texte.
+ * « Tu n'as noté aucune série. Reprends la séance… » → titre « Tu n'as noté aucune série. », texte « Reprends… ».
+ * @param {string} why @returns {{ title: string, text: string }}
+ */
+export function splitWhy(why) {
+  const t = String(why || "").trim();
+  const m = /^(.+?[.?!])\s+(\S[\s\S]*)$/.exec(t);
+  return m ? { title: m[1], text: m[2] } : { title: t, text: "" };
+}
+
+/**
+ * Avant l'écran de fin (effort ressenti) : le moteur accepte-t-il de terminer (`canFinishSession`) ? Rien de noté alors
+ * qu'il y avait des exercices à noter : `empty`, et la vue propose « Reprendre » ou « Abandonner la séance » (elle ne
+ * comptera pas, la séance prévue reste à faire). `none` : plus de séance en cours (terminée ailleurs).
+ * @param {World} w @param {string} clientId @param {number} now @param {string} logId
+ * @returns {{ kind: 'ok', title: string, text: string } | { kind: 'empty'|'none', title: string, text: string }}
+ */
+export function finishGate(w, clientId, now, logId) {
+  const can = canFinishSession(w, clientId, now, logId);
+  if (can.ok) return { kind: "ok", title: "", text: "" };
+  return { kind: "reason" in can && can.reason === "empty" ? "empty" : "none", ...splitWhy(can.why) };
+}

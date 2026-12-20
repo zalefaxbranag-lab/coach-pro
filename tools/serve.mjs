@@ -26,10 +26,15 @@ export function serve({ port = 0, prefix = "/coach-pro/" } = {}) {
       res.end(await readFile(file));
     } catch { res.writeHead(404); res.end("introuvable"); }
   });
-  return new Promise(resolve => server.listen(port, "127.0.0.1", () => {
-    const a = /** @type {any} */ (server.address());
-    resolve({ server, url: `http://127.0.0.1:${a.port}${prefix}` });
-  }));
+  // Port déjà pris (ou refusé) : la promesse rejette, au lieu d'une exception non rattrapée qui fait tomber le processus.
+  return new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, "127.0.0.1", () => {
+      server.off("error", reject);
+      const a = /** @type {any} */ (server.address());
+      resolve({ server, url: `http://127.0.0.1:${a.port}${prefix}` });
+    });
+  });
 }
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const { url } = await serve({ port: Number(process.argv[2] || 8765) });

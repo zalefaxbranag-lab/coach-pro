@@ -11,10 +11,11 @@ import { fmtLong, fmtDayRel, fmtAgo, fmtDuration, diffDays } from "../../lib/dat
 import * as E from "../../engine/index.js";
 import { Button, Card, Empty, PageHead, ProgressBar, Notice } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
-import { useToast } from "../../ui/screen.js";
-import { ReadinessQuick, Receipts, WeighCard, MealsCard, HabitsCard } from "./today-parts.js";
+import { useToast, useStopScreen } from "../../ui/screen.js";
+import { ReadinessQuick, Receipts, WeighCard, MealsCard, HabitsCard, DICTATE } from "./today-parts.js";
 import { modeBadge } from "./session.js";
-import { countRecords } from "./session-plan.js";
+import { countRecords, alertView } from "./session-plan.js";
+import { LiveFollow, usePresenting } from "../shared/live-controls.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -27,6 +28,7 @@ export function TodayView({ base, mode }) {
   const w = useWorld();
   const nav = useNav();
   const now = useNow(30000);
+  const presenting = usePresenting();
   const me = w.clients.find(c => c.id === w.me.clientId) || null;
   const plan = useMemo(() => (me ? E.todayFor(w, me.id, now) : null), [w, me, now]);
   if (!me || !plan) {
@@ -44,8 +46,10 @@ export function TodayView({ base, mode }) {
   const formOk = !plan.sick && !inProgress && !plan.agenda.today.paused
     && (plan.kind === "seance" || (plan.kind === "faite" && !formDone));
   const showWeigh = level !== "essentiel" || !!(me.goal && me.goal.targetKg);
-  const showMeals = (level === "complet" || level === "expert") && !!plan.nutrition;
-  const cyc = me.cycle && me.cycle.enabled ? E.cycleInfo(me, days, today) : null;
+  // Repas : selon le mode choisi par le coach (K6) ; `plan.nutrition` est absent en mode « aucune ».
+  const showMeals = !!plan.nutrition;
+  // Pastille du cycle : seulement si l'élève l'a demandée (K13), jamais sur l'écran projeté du mode présentation.
+  const cyc = cycleChipOn(me, presenting) ? E.cycleInfo(me, days, today) : null;
   const coachMsgs = coach ? w.messages.filter(m => m.clientId === me.id && m.from === "coach" && m.kind !== "reaction" && m.at <= now) : [];
   const lastMsg = coachMsgs.length ? coachMsgs.reduce((a, b) => (b.at >= a.at ? b : a)) : null;
   const unread = coachMsgs.filter(m => !m.seenAt).length;
@@ -53,7 +57,10 @@ export function TodayView({ base, mode }) {
 
   return html`<div class="scroll">
     <div class="page wide sa-today">
-      <${PageHead} eyebrow=${cap(fmtLong(today))} title=${`Bonjour ${me.firstName}`} />
+      ${mode === "demo" && html`<${LiveFollow} base=${base} />`}
+      <${PageHead} eyebrow=${cap(fmtLong(today))} title=${`Bonjour ${me.firstName}`}
+        right=${html`<button type="button" class="sa-mic" aria-label=${DICTATE} title="Séance, repas, sommeil : dis-le, c'est noté." onClick=${() => nav.go(`${base}/dicter`)}>
+          <${Icon} name="mic" /><span class="sa-mic-t">${DICTATE}</span></button>`} />
       ${(coach || (cyc && cyc.day)) && html`<div class="sa-chiprow">
         ${coach && html`<button type="button" class="sa-coachchip" onClick=${() => nav.go(`${base}/fil`)}
             aria-label=${`Avec ${coach.firstName}${unread ? `, ${plural(unread, "message non lu", "messages non lus")}` : ""}`}>
@@ -62,14 +69,14 @@ export function TodayView({ base, mode }) {
           ${unread > 0 && html`<span class="sa-dot" aria-hidden="true"></span>`}
         </button>`}
         ${cyc && cyc.day && html`<button type="button" class="sa-cyclechip" onClick=${() => nav.go(`${base}/cycle`)}
-            aria-label=${`Cycle : jour ${cyc.day}${cyc.inPeriod ? ", règles" : ""}`}>
-          <${Icon} name="circle-dot" size=${16} /><span>Jour ${cyc.day}</span>${cyc.inPeriod ? html`<span class="muted">· règles</span>` : null}
+            aria-label=${`Cycle : jour ${cyc.day}`}>
+          <${Icon} name="circle-dot" size=${16} /><span>Cycle · J${cyc.day}</span>
         </button>`}
       </div>`}
       <div class="sa-today-grid">
         <div class="sa-today-main stack" style="--gap:16px">
           <${Hero} base=${base} mode=${mode} me=${me} w=${w} plan=${plan} now=${now} />
-          ${formOk && html`<${ReadinessQuick} key=${today} base=${base} me=${me} plan=${plan} />`}
+          ${formOk && html`<${ReadinessQuick} key=${`${me.id}:${today}`} base=${base} me=${me} plan=${plan} />`}
           ${plan.consult && html`<${Notice} tone="warn" icon="info">${plan.consult}<//>`}
           <${Receipts} me=${me} w=${w} now=${now} />
           ${bilan && html`<${Card} onClick=${() => nav.go(`${base}/bilan`)} label="Ton bilan de la semaine, 2 minutes">
@@ -85,19 +92,40 @@ export function TodayView({ base, mode }) {
           ${coach && lastMsg && html`<${CoachWord} base=${base} coach=${coach} msg=${lastMsg} unread=${unread} now=${now} />`}
           <button type="button" class="sa-dictate" onClick=${() => nav.go(`${base}/dicter`)}>
             <span class="sa-dictate-ico" aria-hidden="true"><${Icon} name="mic" /></span>
-            <span class="grow stack" style="--gap:2px"><span class="strong">Dis-moi ce que tu as fait</span>
+            <span class="grow stack" style="--gap:2px"><span class="strong">${DICTATE}</span>
               <span class="small sub">Séance, repas, sommeil : dis-le, c'est noté.</span></span>
             <${Icon} name="chevron-right" class="muted" />
           </button>
         </div>
         <div class="sa-today-side stack" style="--gap:16px">
-          ${showWeigh && html`<${WeighCard} key=${today} me=${me} w=${w} today=${today} />`}
-          ${showMeals && html`<${MealsCard} base=${base} me=${me} w=${w} plan=${plan} />`}
-          <${HabitsCard} me=${me} w=${w} today=${today} />
+          ${showWeigh && html`<${WeighCard} key=${`${me.id}:${today}`} me=${me} w=${w} today=${today} />`}
+          ${showMeals && html`<${MealsCard} key=${me.id} base=${base} me=${me} w=${w} plan=${plan} />`}
+          <${HabitsCard} key=${me.id} me=${me} w=${w} today=${today} />
         </div>
       </div>
     </div>
   </div>`;
+}
+
+/**
+ * Ce qu'on travaille dans la séance : son focus s'il est écrit (« Squat · développé couché · rowing »), sinon les
+ * trois premiers exercices hors échauffement.
+ * @param {import("../../lib/types.js").Session|undefined} session @param {TodayPlan} plan
+ */
+export function focusOf(session, plan) {
+  const f = session && typeof session.focus === "string" ? session.focus.trim() : "";
+  if (f) return f;
+  const names = plan.items.filter(i => i.blockType !== "mobilite" && i.exerciseId).slice(0, 3).map(i => i.name);
+  return names.map((x, k) => (k ? x.charAt(0).toLowerCase() + x.slice(1) : x)).join(" · ");
+}
+
+/**
+ * La pastille du cycle s'affiche-t-elle sur l'accueil ? Seulement si le suivi est actif et que l'élève a choisi
+ * « Afficher sur l'accueil » (K13), et jamais dans le téléphone du mode présentation.
+ * @param {Client} me @param {boolean} presenting
+ */
+export function cycleChipOn(me, presenting) {
+  return !presenting && !!(me.cycle && me.cycle.enabled && me.cycle.showOnHome === true);
 }
 
 /** Couleur de marque du coach (contrôlée : jamais une chaîne arbitraire dans un style). @param {Coach} coach */
@@ -107,19 +135,40 @@ function safeColor(coach) {
 }
 
 /**
- * Le bilan de la semaine est-il à faire ? Échéance passée depuis 2 jours au plus, pas encore envoyé, élève suivi
- * depuis plus d'une semaine, programme actif.
+ * Le bilan de la semaine est-il à faire ? Échéance passée depuis 2 jours au plus, pas encore envoyé, programme actif,
+ * et un bilan existe pour cette semaine (même règle que le moteur et l'écran du bilan : `E.checkinOpen`).
  * @param {World} w @param {Client} me @param {string} today
  */
 function bilanDue(w, me, today) {
   if (me.status && me.status !== "actif") return false;
   if (!E.programFor(w, me.id)) return false;
   const cur = E.currentCheckin(me, today);
-  if (me.since && diffDays(cur.week, me.since) > 6) return false;
+  if (!E.checkinOpen(me, cur.week)) return false;
   const chk = (w.checkins || []).find(x => x && x.id === E.checkinId(me.id, cur.week));
   if (chk && (chk.answers || chk.status === "valide")) return false;
   const late = diffDays(cur.due, today);
   return late >= 0 && late <= 2;
+}
+
+/**
+ * Après une alerte de sécurité du jour : séance arrêtée, alerte envoyée au coach, écran d'arrêt à rouvrir.
+ * @param {{ me: Client, w: World, plan: TodayPlan, coach: string|null }} p
+ */
+function AlertHero({ me, w, plan, coach }) {
+  const stop = useStopScreen();
+  const day = E.daysOf(w, me.id)[plan.date];
+  const alert = E.alertsOf(day).slice(-1)[0];
+  const stopped = !!(day && Array.isArray(day.sessions) && day.sessions.some(l => l && /** @type {any} */ (l).stopReason));
+  const v = alertView({ kind: alert ? alert.kind : "autre", stopped, coach, why: plan.agenda.today.why });
+  return html`<${Card} pad="l" class="sa-hero-soft">
+    <div class="stack" style="--gap:10px">
+      <span class="sa-hero-ico danger" aria-hidden="true"><${Icon} name="shield-alert" /></span>
+      <h2 class="sa-hero-title">${v.title}</h2>
+      ${v.sent && html`<p class="strong sa-p">${v.sent}</p>`}
+      ${v.text && html`<p class="sub sa-p">${v.text}</p>`}
+      <${Button} kind="danger-soft" block icon="phone" onClick=${() => stop(v.screen)}>${v.again}<//>
+    </div>
+  <//>`;
 }
 
 /** Dernier message du coach. @param {{ base: string, coach: Coach, msg: Message, unread: number, now: number }} p */
@@ -149,6 +198,8 @@ function Hero({ base, mode, me, w, plan, now }) {
   const program = E.programFor(w, me.id);
   const go = () => { haptic("tap"); nav.go(`${base}/seance/aujourdhui`); };
   const coachName = w.coach ? w.coach.firstName : "";
+  // Aucune séance encore notée : la première se fait quand l'élève veut, même un jour sans séance prévue.
+  const firstEver = !Object.values(E.daysOf(w, me.id) || {}).some(d => d && Array.isArray(d.sessions) && d.sessions.length > 0);
 
   // Séance en cours : reprendre.
   if (plan.inProgress && plan.log) {
@@ -197,6 +248,9 @@ function Hero({ base, mode, me, w, plan, now }) {
     <//>`;
   }
 
+  // Alerte de sécurité aujourd'hui (K1) : pas de séance, le coach est prévenu, les numéros restent à un geste.
+  if (plan.agenda.today.alert) return html`<${AlertHero} me=${me} w=${w} plan=${plan} coach=${mode === "demo" && w.coach ? w.coach.firstName : null} />`;
+
   // Séance faite (ou arrêtée en route).
   if (plan.log && plan.log.status !== "en_cours") {
     const log = plan.log;
@@ -238,11 +292,13 @@ function Hero({ base, mode, me, w, plan, now }) {
   if (plan.kind === "seance" && plan.sessionId) {
     const n = plan.items.length;
     const meta = [plan.minutes ? `${plan.minutes} min` : "", n ? plural(n, "exercice") : ""].filter(Boolean).join(" · ");
+    const focus = focusOf(program.sessions.find(x => x && x.id === plan.sessionId), plan);
     const special = plan.express || plan.optional || !/^Séance du jour/.test(plan.why);
     return html`<${Card} hero pad="l" class="sa-hero">
       <div class="stack" style="--gap:10px">
-        <div class="eyebrow">${plan.express ? "Version express" : plan.optional ? "Si tu en as envie" : "Ta séance"}</div>
+        <div class="eyebrow">${firstEver ? "Ta première séance, quand tu veux" : plan.express ? "Version express" : plan.optional ? "Si tu en as envie" : "Ta séance"}</div>
         <h2 class="sa-hero-title clamp2 wrap-any">${plan.name}</h2>
+        ${focus && html`<div class="sa-hero-focus clamp2">${focus}</div>`}
         ${meta && html`<div class="sa-hero-meta tnum">${meta}</div>`}
         ${plan.mode !== "normale" && html`<div class="sa-hero-mode">${modeBadge(plan.mode)}<span class="small">${plan.modeWhy}</span></div>`}
         ${special && html`<p class="small sa-hero-why sa-p">${plan.why}</p>`}
@@ -253,11 +309,24 @@ function Hero({ base, mode, me, w, plan, now }) {
 
   // Repos.
   const next = plan.agenda.next;
+  if (firstEver && next && next.sessionId) {
+    const first = program.sessions.find(x => x && x.id === next.sessionId);
+    return html`<${Card} hero pad="l" class="sa-hero">
+      <div class="stack" style="--gap:10px">
+        <div class="eyebrow">Ta première séance, quand tu veux</div>
+        <h2 class="sa-hero-title clamp2 wrap-any">${next.name}</h2>
+        <div class="sa-hero-meta">Prévue ${fmtDayRel(next.date, plan.date)}${first && first.focus ? ` · ${first.focus}` : ""}</div>
+        <${Button} kind="inverse" size="l" block icon="play" onClick=${() => { haptic("tap"); nav.go(`${base}/seance/${next.sessionId}`); }}>Commencer<//>
+      </div>
+    <//>`;
+  }
+  // Le titre dit déjà « Repos aujourd'hui » : l'explication ne le répète pas.
+  const why = plan.why.replace(/^Repos aujourd'hui\s*[.:,]?\s*/i, "");
   return html`<${Card} pad="l" class="sa-hero-soft">
     <div class="stack" style="--gap:10px">
       <span class="sa-hero-ico" aria-hidden="true"><${Icon} name="bed" /></span>
       <h2 class="sa-hero-title">Repos aujourd'hui</h2>
-      <p class="sub sa-p">${plan.why}</p>
+      ${why && html`<p class="sub sa-p">${cap(why)}</p>`}
       ${next && !/Prochaine séance/.test(plan.why) && html`<div class="sa-next-line"><${Icon} name="calendar" size=${16} />
         <span>Prochaine séance ${fmtDayRel(next.date, plan.date)} : <b>${next.name}</b></span></div>`}
       ${next && html`<${Button} kind="secondary" block icon="eye" onClick=${() => nav.go(`${base}/seance/${next.sessionId}`)}>Voir ${next.name}<//>`}

@@ -8,9 +8,9 @@
 import { signed, plural, joinFr } from "../lib/format.js";
 import { fmtKg, num } from "./util.js";
 import { metrics, rapidLoss, weighIns } from "./metrics.js";
-import { baseTargets } from "./nutrition.js";
+import { baseTargets, coachTargetsOf, nutritionModeOf } from "./nutrition.js";
 import { zoneAu } from "./readiness.js";
-import { normRules, isNum, mean, roundTo, dn, kn, wdn, mondayDn, todayOf, gap } from "./util.js";
+import { normRules, isNum, mean, roundTo, dn, kn, wdn, mondayDn, todayOf, gap, endDot } from "./util.js";
 import { exName, low, setTxt, jourTxt, doneOf } from "./words.js";
 
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -53,6 +53,15 @@ export function currentCheckin(client, today) {
   return { week: kn(week), due: kn(due) };
 }
 
+/**
+ * Un bilan existe-t-il pour cette semaine ? Pas pour une semaine finie avant l'arrivée de l'élève, et le premier bilan
+ * vient après au moins 6 jours de suivi. Une seule règle pour la commande, l'accueil de l'élève et l'écran du bilan.
+ * @param {Client} client @param {string} week  lundi de la semaine revue
+ */
+export function checkinOpen(client, week) {
+  return !client.since || (gap(week, client.since) <= 6 && gap(client.since, dueOf(client, week)) >= 6);
+}
+
 /** Identifiant stable d'un bilan. @param {string} clientId @param {string} week */
 export const checkinId = (clientId, week) => `chk_${clientId}_${week}`;
 
@@ -84,6 +93,8 @@ export function toCheckinMetrics(m) {
   if (m.mealsDays) out.mealsDays = m.mealsDays;
   if (isNum(m.kcalAvg)) out.kcalAvg = m.kcalAvg;
   if (isNum(m.proteinAvg)) out.proteinAvg = m.proteinAvg;
+  if (m.deload) out.deload = true;
+  if (m.prevDeload) out.prevDeload = true;
   return out;
 }
 
@@ -98,31 +109,51 @@ export function autoSummary(client, m, today) {
     let s = `${first} : ${doneOf(m.done, m.planned)} cette semaine`;
     if (m.missed.length === 1) s += `, séance ratée ${jourTxt(m.missed[0], today)}`;
     else if (m.missed.length > 1) s += `, ${m.missed.length} séances ratées`;
-    out.push(`${s}.`);
+    out.push(endDot(s));
   } else out.push(`${first} : ${plural(m.done, "séance")} cette semaine.`);
   const prs = toCheckinMetrics(m).prs;
   if (prs.length) out.push(`${prs.length > 1 ? `${prs.length} records` : "Un record"} : ${joinFr(prs.slice(0, 2).map(p => `${low(p.name)} ${setTxt(p)}`))}.`);
   else if (m.tonnagePrev > 0 && m.tonnage > 0) {
     const d = (m.tonnage - m.tonnagePrev) / m.tonnagePrev;
-    out.push(Math.abs(d) < 0.05 ? "Volume soulevé stable." : `Volume soulevé en ${d > 0 ? "hausse" : "baisse"} de ${num(Math.round(Math.abs(d) * 100), 0)} %.`);
+    // Semaine allégée (celle-ci ou la précédente) : l'écart vient d'abord de là, on le dit.
+    const why = m.deload ? " (semaine allégée)" : m.prevDeload ? " (semaine d'avant allégée)" : "";
+    out.push(Math.abs(d) < 0.05 ? `Volume soulevé stable${why}.` : `Volume soulevé en ${d > 0 ? "hausse" : "baisse"} de ${num(Math.round(Math.abs(d) * 100), 0)} %${why}.`);
   }
   if (isNum(m.weightAvg)) {
     const diff = isNum(m.weightPrevAvg) ? m.weightAvg - m.weightPrevAvg : null;
     out.push(`Poids moyen ${fmtKg(roundTo(m.weightAvg, 1))}${diff !== null ? ` (${Math.abs(diff) < 0.05 ? "stable" : `${signed(roundTo(diff, 1))} kg`})` : ""}.`);
   }
-  if (isNum(m.readinessAvg)) out.push(`Forme ${m.readinessAvg >= 2.5 ? "bonne" : m.readinessAvg >= 1.8 ? "correcte" : "en baisse"} (${num(m.readinessAvg, 1)}/3).`);
+  // Une seule échelle chiffrée dans le résumé (la douleur sur 10) : la forme du jour en mots, jamais « 2,2/3 » à côté
+  // des réponses du bilan notées sur 5.
+  if (isNum(m.readinessAvg)) out.push(`Forme du jour ${m.readinessAvg >= 2.5 ? "plutôt bonne" : m.readinessAvg >= 1.8 ? "correcte" : "plutôt basse"} en moyenne.`);
   if (m.pains.length) {
     const top = m.pains.reduce((a, b) => (b.score > a.score ? b : a));
     out.push(m.pains.length === 1 ? `Gêne ${zoneAu(top.zone)} signalée ${jourTxt(top.date, today)} (${top.score}/10).` : `Douleurs signalées ${m.pains.length} jours, jusqu'à ${top.score}/10 ${zoneAu(top.zone)}.`);
   }
-  if (m.mealsDays >= 3 && isNum(m.kcalAvg)) out.push(`Repas notés ${m.mealsDays} jours sur 7, ${num(m.kcalAvg, 0)} kcal en moyenne.`);
-  return out.join(" ");
+  // Calories seulement en mode chiffré (calories ou macros) ; sinon, seulement la régularité des repas notés.
+  const mode = nutritionModeOf(client);
+  if (m.mealsDays >= 3) out.push(isNum(m.kcalAvg) && (mode === "calories" || mode === "macros") ? `Repas notés ${m.mealsDays} jours sur 7, ${num(m.kcalAvg, 0)} kcal en moyenne.` : mode === "aucune" ? "" : `Repas notés ${m.mealsDays} jours sur 7.`);
+  return out.filter(Boolean).join(" ");
 }
 
 /** Moyenne des pesées de 7 jours finissant au jour `end` (au moins 2 pesées). @param {Record<string, Day>} days @param {number} end */
 function avg7(days, end) {
   const w = weighIns(days, kn(end - 6), kn(end));
   return w.length >= 2 ? mean(w.map(p => p.kg)) : undefined;
+}
+
+/**
+ * Apport noté sur une période : jours avec des repas chiffrés et moyenne de ces jours.
+ * @param {Record<string, Day>} days @param {string} from @param {string} to
+ */
+function intakeOf(days, from, to) {
+  let n = 0, sum = 0;
+  for (let d = dn(from); d <= dn(to); d++) {
+    const meals = days[kn(d)] && Array.isArray(days[kn(d)].meals) ? /** @type {any[]} */ (days[kn(d)].meals) : [];
+    const k = meals.reduce((t, m) => t + (m && isNum(m.kcal) && m.kcal > 0 ? m.kcal : 0), 0);
+    if (k > 0) { n++; sum += k; }
+  }
+  return { days: n, kcalAvg: n ? Math.round(sum / n) : 0 };
 }
 
 /** Jour (clé) d'un instant, à la grosse (pour des écarts en jours). @param {number} at */
@@ -151,19 +182,23 @@ export function weeklyCheckin(client, program, days, weekStart, rules, now, opts
   const notes = [];
   const due = dueOf(client, week);
   const lvl = client.level || "essentiel";
-  // ---- Calories (Complet et Expert, poids partagé avec le coach)
+  // ---- Calories (mode nutrition chiffré choisi par le coach, cible connue, poids partagé avec le coach)
   const goal = client.goal && client.goal.type;
-  if ((lvl === "complet" || lvl === "expert") && consent.corps !== false && (goal === "perte_de_poids" || goal === "prise_de_muscle")) {
+  const nmode = nutritionModeOf(client);
+  const base = (nmode === "calories" || nmode === "macros") && consent.corps !== false && (goal === "perte_de_poids" || goal === "prise_de_muscle") ? baseTargets(client, D, to, { program }) : null;
+  if (base) {
     const recent = decisions.some(d => d.kind === "calories" && (d.status === "proposee" || ((d.status === "approuvee" || d.status === "appliquee") && gap(dayOfTs(d.at), to) < 13)));
     const e = dn(to);
     const a0 = avg7(D, e), a1 = avg7(D, e - 7), a2 = avg7(D, e - 14);
-    const base = baseTargets(client, D, to, { program });
     const cur = base.kcal, floor = base.floorKcal;
+    // Repas notés au moins 5 jours sur la semaine, et bien sous la cible : baisser n'aurait pas de sens.
+    const intake = consent.nutrition !== false ? intakeOf(D, from, to) : null;
+    const under = !!intake && intake.days >= 5 && intake.kcalAvg < 0.85 * cur;
     const fast = goal === "perte_de_poids" ? rapidLoss(D, to) : null;
     /** @param {number} next @param {string} title @param {string} why */
     const add = (next, title, why) => proposals.push({
       kind: "calories", title, why, rule: "Stratégie : calories, avec ton accord.",
-      data: { from: cur, to: next, protein: base.protein, floorKcal: floor, week, before: client.nutrition ? { ...client.nutrition } : null },
+      data: { from: cur, to: next, protein: base.protein, floorKcal: floor, week, before: coachTargetsOf(client) },
     });
     if (!recent && fast) {
       const next = cur + 150;
@@ -173,7 +208,8 @@ export function weeklyCheckin(client, program, days, weekStart, rules, now, opts
       const ok = m.planned === 0 || m.adherence >= 0.75;
       if (goal === "perte_de_poids" && r1 < 0.002 && r2 < 0.002 && ok) {
         const next = Math.max(floor, cur - 150);
-        if (cur - next >= 50) add(next, `−${num(cur - next, 0)} kcal par jour`, `Poids stable depuis 2 semaines (${fmtKg(roundTo(a2, 1))} → ${fmtKg(roundTo(a0, 1))}) avec une bonne assiduité. Proposition : ${num(cur, 0)} → ${num(next, 0)} kcal par jour, jamais sous ${num(floor, 0)} kcal (métabolisme de base estimé).`);
+        if (under && intake) notes.push(`Apport noté bien sous la cible (${num(intake.kcalAvg, 0)} / ${num(cur, 0)} kcal) : vérifier avec ${client.firstName || "ton élève"} avant de baisser.`);
+        else if (cur - next >= 50) add(next, `−${num(cur - next, 0)} kcal par jour`, `Poids stable depuis 2 semaines (${fmtKg(roundTo(a2, 1))} → ${fmtKg(roundTo(a0, 1))}) avec une bonne assiduité${intake && intake.days >= 5 ? ` et des repas notés ${intake.days} jours sur 7 (${num(intake.kcalAvg, 0)} kcal en moyenne)` : ""}. Proposition : ${num(cur, 0)} → ${num(next, 0)} kcal par jour, jamais sous ${num(floor, 0)} kcal (métabolisme de base estimé).`);
         else notes.push(`Poids stable, mais la cible est déjà au plancher (${num(floor, 0)} kcal) : pas de baisse proposée.`);
       } else if (goal === "prise_de_muscle" && r1 > -0.001 && r2 > -0.001 && ok) {
         const next = cur + 150;
@@ -200,7 +236,7 @@ export function weeklyCheckin(client, program, days, weekStart, rules, now, opts
       });
     } else if (R.deload.mode === "signaux" && lvl !== "essentiel" && sinceDeload >= 4) {
       const signs = [];
-      if (isNum(m.readinessAvg) && m.readinessDays >= 3 && m.readinessAvg <= 1.75) signs.push(`forme en baisse (${num(m.readinessAvg, 1)}/3)`);
+      if (isNum(m.readinessAvg) && m.readinessDays >= 3 && m.readinessAvg <= 1.75) signs.push("forme du jour basse");
       if (isNum(m.rpeAvg) && m.done >= 2 && m.rpeAvg >= 8.5) signs.push(`séances très dures (RPE ${num(m.rpeAvg, 1)})`);
       if (m.pains.length >= 2) signs.push(`douleurs ${m.pains.length} jours`);
       if (signs.length >= 2 || (signs.length === 1 && sinceDeload >= R.deload.every)) {
@@ -234,5 +270,6 @@ export function weeklyCheckin(client, program, days, weekStart, rules, now, opts
       }
     }
   }
-  return { week, from, to, due, metrics: toCheckinMetrics(m), proposals, summary: { text: autoSummary(client, m, today), by: "auto" }, notes };
+  // Observations pour le coach (ex. apport noté bien sous la cible) : à la suite du résumé, et à part dans `notes`.
+  return { week, from, to, due, metrics: toCheckinMetrics(m), proposals, summary: { text: [autoSummary(client, m, today), ...notes].join(" "), by: "auto" }, notes };
 }

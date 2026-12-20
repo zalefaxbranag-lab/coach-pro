@@ -1,19 +1,22 @@
 // @ts-check
 /* Bilans de la semaine — « le dimanche soir en 10 minutes ». Un élève par écran (sécurité et décrochage d'abord),
-   « Valider et suivant », transition latérale, chrono, puis récap du temps gagné (estimation). */
+   « Valider et suivant », transition latérale, chrono, puis récap du temps gagné (estimation, barème du moteur).
+   Pendant qu'on lit un bilan, ton copilote prépare le suivant (résumé et brouillon). */
 import { html, useState, useEffect, useRef } from "../../lib/html.js";
 import { store, useWorld } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { dayKey, weekday, fmtDuration } from "../../lib/dates.js";
 import { plural, pluralWord } from "../../lib/format.js";
-import { clientOf, validateCheckin, coachTzOf } from "../../engine/index.js";
+import { clientOf, validateCheckin, coachTzOf, SAVED_MINUTES } from "../../engine/index.js";
 import { Avatar, Button, IconButton, ProgressBar, Empty } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
 import { useClock, queueOf, pendingOf, useWide, firstNameOf, reducedMotion } from "./queue-data.js";
-import { checkinOrder, savedMinutes, fmtElapsed, fmtChrono, nextCheckinDay } from "./queue-logic.js";
+import { checkinOrder, savedMinutes, fmtElapsed, fmtChrono, nextCheckinDay, deNom } from "./queue-logic.js";
 import { CheckinStep } from "./checkin-step.js";
+import { prefetchBilan } from "./queue-ai.js";
+import { EstimateSheet, EstimateButton } from "./autopilot.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Checkin} Checkin */
@@ -53,6 +56,7 @@ export function CheckinFlow({ base }) {
   const endedAt = useRef(/** @type {number|null} */ (null));
   const [done, setDone] = useState(/** @type {DoneItem[]} */ ([]));
   const [skipped, setSkipped] = useState(/** @type {string[]} */ ([]));
+  const [est, setEst] = useState(false);
 
   const pendingIds = new Set(pending.map(c => c.id));
   const doneIds = new Set(done.map(d => d.id));
@@ -64,6 +68,16 @@ export function CheckinFlow({ base }) {
   const i = currentId ? alive.indexOf(currentId) + 1 : n;
   const leftSkipped = skipped.filter(id => pendingIds.has(id));
   const finished = !chk && done.length > 0;
+  // Le bilan suivant se prépare pendant qu'on lit celui-ci (après les demandes du bilan à l'écran).
+  const nextId = currentId ? alive.slice(alive.indexOf(currentId) + 1).find(id => !doneIds.has(id) && !skipped.includes(id) && pendingIds.has(id)) || null : null;
+  useEffect(() => {
+    if (!nextId) return undefined;
+    const t = setTimeout(() => {
+      const c = pending.find(x => x.id === nextId);
+      if (c) prefetchBilan(w, c, now);
+    }, 1500);
+    return () => clearTimeout(t);
+  }, [nextId]);
   if (finished && !endedAt.current) endedAt.current = Date.now();
   if (!finished && endedAt.current) endedAt.current = null;
 
@@ -83,11 +97,11 @@ export function CheckinFlow({ base }) {
     /** @type {any} */
     const args = { checkinId: c.id };
     if (reply) { args.reply = reply; if (ai) args.ai = true; }
-    const token = store.update(`Bilan de ${first} validé`, x => validateCheckin(x, args, t));
+    const token = store.update(`Bilan ${deNom(first)} validé`, x => validateCheckin(x, args, t));
     if (!token) { toast("Ce bilan vient de changer. Réessaie.", { tone: "danger", icon: "triangle-alert" }); return false; }
     haptic("success");
     setDone(d => [...d.filter(x => x.id !== c.id), { id: c.id, clientId: c.clientId, reply: reply ? reply.kind : null }]);
-    const msg = !reply ? `Bilan de ${first} validé.` : reply.kind === "vocal" ? `Bilan validé, note vocale envoyée à ${first}.` : `Bilan validé, réponse envoyée à ${first}.`;
+    const msg = !reply ? `Bilan ${deNom(first)} validé.` : reply.kind === "vocal" ? `Bilan validé, note vocale envoyée à ${first}.` : `Bilan validé, réponse envoyée à ${first}.`;
     toast(msg, {
       icon: "circle-check", tone: "ok",
       undo: () => { const ok = store.revert(token); if (ok) setDone(d => d.filter(x => x.id !== c.id)); return ok; },
@@ -116,13 +130,14 @@ export function CheckinFlow({ base }) {
       onValidate=${(/** @type {CheckinReply|undefined} */ r, /** @type {boolean} */ ai) => validate(chk, r, ai)}
       onSkip=${() => skip(chk.id)} onOpenClient=${() => nav.go(`${base}/eleve/${encodeURIComponent(chk.clientId)}`)} />`;
   } else if (finished) {
-    const saved = savedMinutes(done.length, elapsed);
+    const each = /** @type {any} */ (SAVED_MINUTES).bilan_prepare;
+    const saved = savedMinutes(done.length, each);
     const replies = done.filter(d => d.reply).length;
     body = html`<div class="scroll ca-ck-scroll"><div class="page ca-ck-end">
       <div class=${`card pad-l ca-ck-recap${motion ? " ca-pop" : ""}`}>
         <span class="ca-ck-end-ico" aria-hidden="true"><${Icon} name="circle-check" /></span>
         <h2 class="h1 text-center">${done.length} ${pluralWord(done.length, "bilan validé", "bilans validés")} en ${fmtElapsed(elapsed)}</h2>
-        ${saved > 0 && html`<p class="ca-ck-saved"><span class="mid-num">≈ ${fmtDuration(saved)}</span><span class="small sub">gagnées (estimation, à 20 min le bilan fait à la main)</span></p>`}
+        ${saved > 0 && html`<p class="ca-ck-saved"><span class="mid-num">≈ ${fmtDuration(saved)}</span><span class="small sub">gagnées <${EstimateButton} onClick=${() => setEst(true)} /></span></p>`}
         <p class="small sub text-center">${replies === 1 ? "1 réponse envoyée, elle est dans son fil." : replies > 1 ? `${replies} réponses envoyées, chacune dans son fil.` : "Aucune réponse envoyée cette fois."}</p>
         <ul class="ca-ck-people" aria-label="Bilans validés">
           ${done.map(d => { const c = clientOf(w, d.clientId); return html`<li key=${d.id}>
@@ -137,6 +152,9 @@ export function CheckinFlow({ base }) {
         </div>`}
         <${Button} kind="primary" size="l" block icon="arrow-left" onClick=${close}>Retour à la file<//>
       </div>
+      <${EstimateSheet} open=${est} onClose=${() => setEst(false)}
+        lines=${[{ kind: "bilan_prepare", label: done.length > 1 ? "bilans préparés" : "bilan préparé", count: done.length, minutesEach: each, minutes: done.length * each }]}
+        intro="Le temps que tu aurais passé à préparer chaque bilan toi-même : relire ses saisies, faire les calculs, résumer la semaine. C'est une estimation, toujours la même par bilan." />
     </div></div>`;
   } else if (leftSkipped.length > 0) {
     body = html`<div class="scroll ca-ck-scroll"><div class="page"><div class="card pad-l">

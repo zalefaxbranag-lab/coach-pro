@@ -23,6 +23,7 @@ function world(start, rules = {}, extra = {}) {
   /** @type {World} */
   let w = { v: 1, ns: "test", createdAt: t, coach: demoCoach(undefined, undefined, rules), clients: [], programs: [], days: {}, messages: [], checkins: [], decisions: [], cards: {}, me: { clientId: null } };
   w = E.addClient(w, { firstName: "Alex", level: "complet", timezone: TZ, id: "alex", templateId: "tpl-fullbody-debutant", ...extra }, t);
+  w = E.acceptInvite(w, { code: /** @type {any} */ (w.clients[0].invite).code }, t);
   const p = E.programFor(w, "alex");
   assert.ok(p);
   return E.updateProgram(w, { program: { ...p, schedule: { mode: "fixe", days: [1, 3, 5] } } }, t);
@@ -83,7 +84,7 @@ function effect(w, id, now, d) {
   }
   return JSON.stringify({
     days: ag.days.filter(x => x.date >= ag.date).map(x => [x.date, x.status, x.sessionId, !!x.express, !!x.optional]),
-    plans, nutrition: c.nutrition || null,
+    plans, nutrition: [c.nutrition || null, c.targets || null],
     sets: p ? p.sessions.map(s => s.blocks.map(b => b.items.map(i => i.sets))) : null,
   });
 }
@@ -140,8 +141,13 @@ test("reçus : canUndo seulement si l'annulation change quelque chose (agenda, s
   const subs = E.receiptsFor(live, "alex", T(mon, 18, 5)).filter(r => r.decision.kind.startsWith("exercice_"));
   assert.deepEqual(subs.map(r => [r.decision.kind, r.canUndo]).sort(), [["exercice_remplace", true], ["exercice_retire", true]]);
   both(live, T(mon, 18, 5));
-  // Séance finie : plus rien à défaire.
-  const done = E.finishSession(live, { clientId: "alex", rpe: 7 }, T(mon, 19));
+  // Séance finie (une série notée : une séance vide ne se termine pas, voir canFinishSession) : plus rien à défaire.
+  const pomp = plan.items.find(i => i.exerciseId === "pompes-inclinees");
+  assert.ok(pomp);
+  const noted = E.logSet(live, { clientId: "alex", itemId: pomp.itemId, reps: 10, feel: "correct" }, T(mon, 18, 30));
+  assert.notEqual(noted, live);
+  const done = E.finishSession(noted, { clientId: "alex", rpe: 7 }, T(mon, 19));
+  assert.notEqual(done, noted);
   assert.ok(E.receiptsFor(done, "alex", T(mon, 19, 5)).filter(r => r.decision.kind.startsWith("exercice_")).every(r => !r.canUndo));
   both(done, T(mon, 19, 5));
 
@@ -152,9 +158,12 @@ test("reçus : canUndo seulement si l'annulation change quelque chose (agenda, s
   assert.ok(painSubs.length > 0 && painSubs.every(r => !r.canUndo));
   both(hurt, T(mon, 18, 5));
 
-  // Journée recalculée (dès le deuxième repas) : un simple reçu.
-  let meal = E.logMeal(w0, { clientId: "alex", label: "Petit-déjeuner", kcal: 450, protein: 25 }, T(mon, 8));
-  meal = E.logMeal(meal, { clientId: "alex", label: "Déjeuner", kcal: 650, protein: 35 }, T(mon, 13));
+  // Journée recalculée (dès le deuxième repas, suivi « macros » avec une cible) : un simple reçu.
+  const twoMeals = (/** @type {World} */ x) => E.logMeal(E.logMeal(x, { clientId: "alex", label: "Petit-déjeuner", kcal: 450, protein: 25 }, T(mon, 8)), { clientId: "alex", label: "Déjeuner", kcal: 650, protein: 35 }, T(mon, 13));
+  assert.ok(!twoMeals(w0).decisions.some(d => d.kind === "journee_recalculee"), "suivi « habitudes » : pas de chiffres, pas de recalcul");
+  const macros = E.updateClient(w0, { clientId: "alex", nutrition: "macros", targets: { kcal: 2200, protein: 120 } }, T(mon, 7));
+  assert.notEqual(macros, w0);
+  const meal = twoMeals(macros);
   const jr = E.receiptsFor(meal, "alex", T(mon, 13, 5)).filter(r => r.decision.kind === "journee_recalculee");
   assert.ok(jr.length === 1 && !jr[0].canUndo);
   both(meal, T(mon, 13, 5));
@@ -290,7 +299,7 @@ test("durées : « 45 s », « 1 min 30 », « 20 min » ; jamais « 1200 s »",
   assert.doesNotMatch(bike.why, /\d s\b/);
   const hist = [{ date: "2026-12-01", logId: "l1", mode: "normale", by: "eleve", sets: [1, 2, 3].map(set => ({ itemId: "i", set, at: 0, sec: 90, feel: "correct" })) }];
   const plank = E.nextTarget(/** @type {any} */ (hist), { id: "i", name: "Gainage planche", exerciseId: "gainage-planche", sets: 3, sec: 60 }, null);
-  assert.equal(plank.why, "Tenu 1 min 30 à chaque série la dernière fois : vise 1 min 35.");
+  assert.equal(plank.why, "Tenu 1 min 30 à chaque série la dernière fois : vise 1 min 45.", "palier rond suivant (S-P2-7)");
   // Dans tous les textes de la démo : aucune durée de 60 s et plus écrite en secondes.
   const now = Date.parse("2026-12-20T09:30:00Z");
   const w = simulate({ now });

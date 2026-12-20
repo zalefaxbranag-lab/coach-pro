@@ -1,18 +1,18 @@
 // @ts-check
 /* Séance guidée : feuilles du bas. Plan de la séance, remplacer un exercice (« Machine prise ? »),
    « J'ai mal » (zone, intensité, note), corriger une série. */
-import { html, useState } from "../../lib/html.js";
+import { html, useEffect, useState } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import * as E from "../../engine/index.js";
-import { getExercise, alternativesFor, EQUIPMENT } from "../../domain/exercises.js";
+import { getExercise, EQUIPMENT } from "../../domain/exercises.js";
 import { ZONES, zoneLabel } from "../../domain/zones.js";
 import { detectDanger } from "../../ai/safety.js";
-import { Button, Chip, Notice, TextArea } from "../../ui/components.js";
+import { Button, Chip, LinkButton, Notice, TextArea } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useStopScreen } from "../../ui/screen.js";
-import { stepState, stepCounts, stepTitle, painWord, setText, isRecord } from "./session-plan.js";
+import { stepState, stepTitle, planRowSub, painWord, setText, isRecord, planChanges, replaceChoices, noReplaceText } from "./session-plan.js";
 import { NumField, FeelPicker, PainScale } from "./session-ui.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
@@ -29,17 +29,21 @@ const gear = ex => (ex.equipment.length ? ex.equipment.map(id => EQ.get(id) || i
 
 /* ================= Plan ================= */
 
-/** Liste des étapes (feuille « Plan » et colonne sur grand écran). @param {{ steps: Step[], cur: number, closed: Set<string>, onGo: (i: number) => void }} p */
-export function PlanList({ steps, cur, closed, onGo }) {
+/**
+ * Liste des étapes (feuille « Plan » et colonne sur grand écran), nommées selon le niveau de l'élève.
+ * @param {{ steps: Step[], cur: number, closed: Set<string>, onGo: (i: number) => void, level: string }} p
+ */
+export function PlanList({ steps, cur, closed, onGo, level }) {
   return html`<div class="sa-plan" role="list">
     ${steps.map((s, i) => {
       const st = stepState(steps, i, closed);
-      const c = stepCounts(s);
-      const sub = s.kind === "texte" ? "Consigne" : c.planned ? `${c.done} sur ${c.planned} ${c.planned > 1 ? "séries" : "série"}` : `${c.logged} ${c.logged > 1 ? "séries notées" : "série notée"}`;
-      return html`<div role="listitem" key=${s.key}><button type="button" class=${cx("sa-plan-row", i === cur && "cur", st)} onClick=${() => onGo(i)} aria-current=${i === cur ? "step" : undefined}>
-        <span class="sa-plan-ico" aria-hidden="true">${st === "fait" ? html`<${Icon} name="check" stroke=${3} />` : i + 1}</span>
-        <span class="grow stack" style="--gap:1px"><span class="clamp1 strong">${stepTitle(s)}</span><span class="xs muted tnum">${sub}</span></span>
-        <span class="sa-plan-st xs">${st === "fait" ? "Fait" : st === "en_cours" ? "En cours" : i === cur ? "Ici" : ""}</span>
+      const sub = planRowSub(s, st);
+      // Étape passée sans rien noter : un tiret, « Passée », pas de « Fait ».
+      const passed = st === "fait" && sub === "Passée";
+      return html`<div role="listitem" key=${s.key}><button type="button" class=${cx("sa-plan-row", i === cur && "cur", st, passed && "passee")} onClick=${() => onGo(i)} aria-current=${i === cur ? "step" : undefined}>
+        <span class="sa-plan-ico" aria-hidden="true">${st === "fait" ? html`<${Icon} name=${passed ? "minus" : "check"} stroke=${3} />` : i + 1}</span>
+        <span class="grow stack" style="--gap:1px"><span class="clamp1 strong">${stepTitle(s, level)}</span><span class="xs muted tnum">${sub}</span></span>
+        <span class="sa-plan-st xs">${passed ? (i === cur ? "Ici" : "") : st === "fait" ? "Fait" : st === "en_cours" ? "En cours" : i === cur ? "Ici" : ""}</span>
       </button></div>`;
     })}
   </div>`;
@@ -47,12 +51,12 @@ export function PlanList({ steps, cur, closed, onGo }) {
 
 /**
  * @param {{ open: boolean, onClose: () => void, steps: Step[], cur: number, closed: Set<string>, onGo: (i: number) => void,
- *   onFinish: () => void, onAbandon: () => void, allDone: boolean }} p
+ *   onFinish: () => void, onAbandon: () => void, allDone: boolean, level: string }} p
  */
-export function PlanSheet({ open, onClose, steps, cur, closed, onGo, onFinish, onAbandon, allDone }) {
+export function PlanSheet({ open, onClose, steps, cur, closed, onGo, onFinish, onAbandon, allDone, level }) {
   return html`<${Sheet} open=${open} onClose=${onClose} title="Plan de la séance"
     footer=${html`<${Button} kind="ghost" icon="circle-x" onClick=${onAbandon}>Arrêter<//><${Button} kind=${allDone ? "primary" : "secondary"} icon="flag" onClick=${onFinish}>Terminer<//>`}>
-    <${PlanList} steps=${steps} cur=${cur} closed=${closed} onGo=${onGo} />
+    <${PlanList} steps=${steps} cur=${cur} closed=${closed} onGo=${onGo} level=${level} />
   <//>`;
 }
 
@@ -69,15 +73,8 @@ export function ReplaceSheet({ onClose, item, me, w, plan, logId }) {
   const toast = useToast();
   const [why, setWhy] = useState("machine");
   const coach = w.coach;
-  const cur = item.exerciseId || "";
-  const orig = item.sub ? item.sub.from : cur;
-  const ex = getExercise(cur);
-  const pain = plan.readiness && plan.readiness.pain && plan.readiness.pain.score > 0 ? [plan.readiness.pain.zone] : [];
-  const health = (me.health && Array.isArray(me.health.zones) ? me.health.zones : []).map(z => z.zone);
-  const avoid = [...new Set([...health, ...pain, ...(why === "gene" && ex ? ex.zones.slice(0, 1) : [])])];
-  const bad = (/** @type {import("../../domain/exercises.js").Exercise} */ e) => e.id === cur || e.id === orig || e.zones.some(z => avoid.includes(z));
-  const coachAlts = /** @type {import("../../domain/exercises.js").Exercise[]} */ (item.alternatives.map(getExercise).filter(e => e && !bad(e)));
-  const others = alternativesFor(orig || cur, avoid, 14).filter(e => !bad(e) && !coachAlts.some(c => c.id === e.id)).slice(0, 8);
+  // Zones à ménager, et matériel du profil (élève autonome) : seulement des remplacements faisables.
+  const { coachAlts, others, avoid, byKit } = replaceChoices(item, me, plan, why);
   const reason = (REASONS.find(r => r.value === why) || REASONS[0]).label;
   /** @param {import("../../domain/exercises.js").Exercise|null} to */
   const choose = to => {
@@ -108,7 +105,8 @@ export function ReplaceSheet({ onClose, item, me, w, plan, logId }) {
         <div class="eyebrow sa-sheet-eyebrow">${coachAlts.length ? "Autres idées" : "Idées proches"}</div>
         <div class="list">${others.map(e => row(e, false))}</div>
       </div>`}
-      ${!coachAlts.length && !others.length && html`<${Notice}>Aucun exercice proche ne ménage tes zones sensibles. Tu peux le retirer pour aujourd'hui.<//>`}
+      ${!coachAlts.length && !others.length && html`<${Notice}>${noReplaceText(byKit, avoid.length)}<//>`}
+      ${byKit && html`<p class="xs muted">Seulement ce qui se fait avec ton matériel.</p>`}
       ${avoid.length > 0 && html`<p class="xs muted">Sans les exercices qui sollicitent : ${avoid.map(z => zoneLabel(z).toLowerCase()).join(", ")}.</p>`}
       <${Button} kind="danger-soft" block icon="circle-x" onClick=${() => choose(null)}>Retirer cet exercice aujourd'hui<//>
     </div>
@@ -117,9 +115,22 @@ export function ReplaceSheet({ onClose, item, me, w, plan, logId }) {
 
 /* ================= J'ai mal ================= */
 
+/** Le bouton rouge en tête de « J'ai mal » : un seul geste, sans zone ni note. */
+export const ALERT_BUTTON = "Malaise, douleur dans la poitrine, souffle anormal";
+
+/**
+ * Signe grave pendant la séance (bouton rouge, ou note qui en décrit un) : l'alerte au coach (K1) et la séance arrêtée,
+ * jamais une douleur de zone ni un remplacement d'exercice. Pure : renvoie le monde suivant (le même si rien ne change).
+ * @param {World} w @param {{ clientId: string, kind: import("../../ui/screen.js").StopKind, note?: string, logId?: string }} a @param {number} now
+ */
+export function alertWorld(w, a, now) {
+  return E.reportAlert(w, { clientId: a.clientId, kind: a.kind, note: a.note || undefined, logId: a.logId }, now);
+}
+
 /**
  * Douleur pendant la séance : zone (préremplie avec celle de l'exercice), intensité, note facultative.
- * La note passe d'abord par la détection de danger ; un signal grave ouvre l'écran d'arrêt (rien n'est perdu).
+ * En tête, le bouton rouge « Malaise, douleur dans la poitrine, souffle anormal » : écran d'arrêt tout de suite,
+ * alerte au coach, séance arrêtée. La note passe par la détection de danger : un signe grave suit le même chemin.
  * @param {{ onClose: () => void, item: PlanItem|null, me: Client, w: World, plan: TodayPlan, mode: 'demo'|'solo' }} p
  */
 export function PainSheet({ onClose, item, me, w, plan, mode }) {
@@ -136,49 +147,40 @@ export function PainSheet({ onClose, item, me, w, plan, mode }) {
   const [result, setResult] = useState(/** @type {null|{above:boolean, changes:string[], prudent:boolean, consult?:string, zone:string, score:number}} */ (null));
   const itemZones = item ? item.zones : [];
   const zones = [...ZONES].sort((a, b) => (itemZones.includes(b.id) ? 1 : 0) - (itemZones.includes(a.id) ? 1 : 0));
+  const typed = note.trim();
+  const danger = typed ? detectDanger(typed) : null;
+  /**
+   * Écran d'arrêt d'abord, puis l'alerte (séance arrêtée). La feuille se ferme : l'écran de séance montre ensuite
+   * « Séance arrêtée ». @param {import("../../ui/screen.js").StopKind} kind @param {import("../../ui/screen.js").StopKind} screen @param {string} [text]
+   */
+  const raise = (kind, screen, text) => {
+    const at = Date.now();
+    stop(screen);
+    store.update("Alerte signalée", x => alertWorld(x, { clientId: me.id, kind, note: text, logId: plan.log ? plan.log.id : undefined }, at), { undoable: false });
+    onClose();
+  };
   const send = () => {
+    if (danger) { raise(danger.kind, danger.kind, typed); return; }
     if (!zone || score === null) return;
-    const text = note.trim();
-    const danger = text ? detectDanger(text) : null;
     const at = Date.now();
     const before = plan;
     const z = zone, sc = score;
     // La note reste dans la douleur : le coach la lit dans l'alerte au-dessus du seuil, sinon seulement si l'élève
     // partage sa forme (consentement « forme »). Elle n'est jamais envoyée comme un message.
-    const token = store.update("Douleur signalée", x => E.reportPain(x, { clientId: me.id, zone: z, score: sc, note: text || undefined }, at));
+    const token = store.update("Douleur signalée", x => E.reportPain(x, { clientId: me.id, zone: z, score: sc, note: typed || undefined }, at));
     if (!token) { toast("Impossible d'enregistrer. Réessaie.", { tone: "danger" }); return; }
     const after = E.todayFor(token, me.id, at);
-    /** @type {string[]} */
-    const changes = [];
-    if (after) {
-      for (const s of after.substitutions) { const b = before.substitutions.find(x => x.itemId === s.itemId); if (!b || b.to !== s.to) changes.push(s.why); }
-      for (const r of after.removed) if (!before.removed.some(x => x.itemId === r.itemId)) changes.push(r.why);
-    }
+    const changes = planChanges(before, after);
     haptic("ok");
     setResult({ above: sc >= R.painThreshold, changes, prudent: !!after && after.mode === "prudente" && before.mode !== "prudente", consult: after ? after.consult : undefined, zone: z, score: sc });
-    if (danger) stop(danger.kind);
   };
-  if (result) {
-    return html`<${Sheet} open=${true} onClose=${onClose} title="C'est noté"
-      footer=${html`<${Button} icon="arrow-right" onClick=${onClose}>Continuer la séance<//>`}>
-      <div class="stack" style="--gap:12px">
-        <div class="sa-painres">
-          <span class=${cx("sa-painres-ico", result.above ? "warn" : "ok")} aria-hidden="true"><${Icon} name=${result.above ? "shield-alert" : "circle-check"} /></span>
-          <div class="grow"><div class="strong">${painWord(result.score)} ${E.zoneAu(result.zone)} · ${result.score}/10</div>
-            <div class="small sub">${result.above ? "Ta séance s'adapte tout de suite." : "Continue en écoutant tes sensations. Si ça augmente, arrête l'exercice et dis-le ici."}</div></div>
-        </div>
-        ${result.above && (result.changes.length
-          ? html`<div><div class="eyebrow sa-sheet-eyebrow">Ce qui change</div><ul class="sa-list">${result.changes.map(c => html`<li key=${c}>${c}</li>`)}</ul></div>`
-          : html`<p class="small sub">${result.prudent ? "Séance passée en mode prudent : une série de moins et pas de hausse de charge." : `Aucun exercice restant ne sollicite ${E.zoneLe(result.zone)}.`}</p>`)}
-        ${result.above && coach && html`<${Notice} tone="info" icon="message-circle">${coach.firstName} est au courant.<//>`}
-        ${!result.above && coach && note.trim() && html`<p class="small muted">${formShared ? `${coach.firstName} pourra lire ta note dans ton suivi.` : "Ta note reste pour toi."}</p>`}
-        ${result.consult && html`<${Notice} tone="warn">${result.consult}<//>`}
-      </div>
-    <//>`;
-  }
+  if (result) return html`<${PainResultSheet} onClose=${onClose} result=${result} coach=${coach} note=${note} formShared=${formShared} />`;
   return html`<${Sheet} open=${true} onClose=${onClose} title="J'ai mal"
-    footer=${html`<${Button} kind="secondary" onClick=${onClose}>Annuler<//><${Button} icon="check" disabled=${!zone || score === null} onClick=${send}>Signaler<//>`}>
+    footer=${html`<${Button} kind="secondary" onClick=${onClose}>Annuler<//><${Button} icon=${danger ? "shield-alert" : "check"} kind=${danger ? "danger" : "primary"} class=${danger ? "sa-alert-go" : undefined} disabled=${!danger && (!zone || score === null)} onClick=${send}>${danger ? "Arrêter et signaler" : "Signaler"}<//>`}>
     <div class="stack" style="--gap:16px">
+      <button type="button" class="btn danger block sa-alert-btn" onClick=${() => raise("malaise", "autre")}>
+        <${Icon} name="shield-alert" /><span>${ALERT_BUTTON}</span>
+      </button>
       <div>
         <div class="sa-q">Où ?</div>
         <div class="sa-zones" role="group" aria-label="Zone">
@@ -192,8 +194,74 @@ export function PainSheet({ onClose, item, me, w, plan, mode }) {
       <div>
         <div class="sa-q">Un mot ? <span class="sa-q-word">Facultatif${coach ? (formShared ? `, lu par ${coach.firstName}` : `, lu par ${coach.firstName} seulement à partir de ${R.painThreshold}/10`) : ""}</span></div>
         <${TextArea} value=${note} onInput=${setNote} rows=${2} maxLength=${500} label="Note sur la douleur" placeholder="Depuis quand, quel mouvement…" />
+        ${danger && html`<p class="small sa-danger-hint" role="status"><${Icon} name="triangle-alert" size=${16} />
+          <span>Ce que tu décris peut être sérieux : « Arrêter et signaler » arrête la séance${coach ? ` et prévient ${coach.firstName}` : ""}.</span></p>`}
       </div>
-      <p class="xs muted">Douleur forte, malaise, douleur dans la poitrine : arrête la séance et demande de l'aide.</p>
+    </div>
+  <//>`;
+}
+
+/**
+ * @typedef {{above:boolean, changes:string[], prudent:boolean, consult?:string, zone:string, score:number}} PainResult
+ */
+
+/**
+ * Douleur notée : ce qui change dans la séance. Après « Signaler », et aussi quand la douleur arrive d'ailleurs
+ * (direct de la démo) : le téléphone montre alors la même chose.
+ * @param {{ onClose: () => void, result: PainResult, coach: import("../../lib/types.js").Coach|null|undefined, note: string,
+ *   formShared: boolean }} p
+ */
+export function PainResultSheet({ onClose, result, coach, note, formShared }) {
+  return html`<${Sheet} open=${true} onClose=${onClose} title="C'est noté"
+    footer=${html`<${Button} icon="arrow-right" onClick=${onClose}>Continuer la séance<//>`}>
+    <div class="stack" style="--gap:12px">
+      <div class="sa-painres">
+        <span class=${cx("sa-painres-ico", result.above ? "warn" : "ok")} aria-hidden="true"><${Icon} name=${result.above ? "shield-alert" : "circle-check"} /></span>
+        <div class="grow"><div class="strong">${painWord(result.score)} ${E.zoneAu(result.zone)} · ${result.score}/10</div>
+          <div class="small sub">${result.above ? "Ta séance s'adapte tout de suite." : "Continue en écoutant tes sensations. Si ça augmente, arrête l'exercice et dis-le ici."}</div></div>
+      </div>
+      ${result.above && (result.changes.length
+        ? html`<div><div class="eyebrow sa-sheet-eyebrow">Ce qui change</div><ul class="sa-list">${result.changes.map(c => html`<li key=${c}>${c}</li>`)}</ul></div>`
+        : html`<p class="small sub">${result.prudent ? "Séance passée en mode prudent : une série de moins et pas de hausse de charge." : `Aucun exercice restant ne sollicite ${E.zoneLe(result.zone)}.`}</p>`)}
+      ${result.above && coach && html`<${Notice} tone="info" icon="message-circle">${coach.firstName} est au courant.<//>`}
+      ${!result.above && coach && note.trim() && html`<p class="small muted">${formShared ? `${coach.firstName} pourra lire ta note dans ton suivi.` : "Ta note reste pour toi."}</p>`}
+      ${result.consult && html`<${Notice} tone="warn">${result.consult}<//>`}
+    </div>
+  <//>`;
+}
+
+/* ================= Comment faire ? ================= */
+
+/** Libellé du lien vers la démo vidéo du coach (K4) : « Voir la démo de Léa », « Voir la démo » sans coach. @param {string|null|undefined} coach */
+export const videoLabel = coach => (coach ? `Voir la démo de ${coach}` : "Voir la démo");
+
+/**
+ * « Comment faire ? » : 2 ou 3 consignes, l'erreur fréquente, à quoi sert l'exercice (fiche chargée à la demande, K14),
+ * et le lien vers la démo vidéo du coach quand il y en a une (K4, nouvel onglet).
+ * @param {{ onClose: () => void, item: PlanItem, video?: string, coach?: string|null }} p
+ */
+export function HowToSheet({ onClose, item, video, coach }) {
+  const id = item.exerciseId || "";
+  const [how, setHow] = useState(/** @type {undefined|null|import("../../domain/howto.js").HowTo} */ (undefined));
+  useEffect(() => {
+    let live = true;
+    // La fiche (70 ko) n'est chargée qu'à la première ouverture, jamais au démarrage.
+    import("../../domain/howto.js").then(m => { if (live) setHow(m.howTo(id)); }, () => { if (live) setHow(null); });
+    return () => { live = false; };
+  }, [id]);
+  const ex = getExercise(id);
+  return html`<${Sheet} open=${true} onClose=${onClose} title=${item.name}
+    footer=${html`<${Button} icon="check" onClick=${onClose}>J'ai compris<//>`}>
+    <div class="stack sa-howto" style="--gap:14px" aria-busy=${how === undefined ? "true" : undefined}>
+      ${how === undefined && html`<p class="small muted">Un instant…</p>`}
+      ${how && html`<ol class="sa-howto-steps">${how.steps.map(t => html`<li key=${t}>${t}</li>`)}</ol>
+        <div class="sa-howto-box warn"><div class="sa-howto-k"><${Icon} name="triangle-alert" size=${16} />L'erreur fréquente</div><p>${how.mistake}</p></div>
+        <div class="sa-howto-box"><div class="sa-howto-k"><${Icon} name="target" size=${16} />À quoi ça sert</div><p>${how.why}</p></div>`}
+      ${how === null && (ex && ex.cue || !video) && html`<p class="sub">${ex && ex.cue ? ex.cue : coach ? `Pas encore de fiche pour cet exercice : demande à ${coach} comment le faire.` : "Pas encore de fiche pour cet exercice."}</p>`}
+      ${video && html`<div class="stack" style="--gap:6px">
+        <${LinkButton} href=${video} kind="secondary" icon="circle-play" block label=${`${videoLabel(coach)} (nouvel onglet)`}>${videoLabel(coach)}<//>
+        <p class="xs muted text-center">S'ouvre dans un nouvel onglet.</p>
+      </div>`}
     </div>
   <//>`;
 }
@@ -201,9 +269,10 @@ export function PainSheet({ onClose, item, me, w, plan, mode }) {
 /* ================= Corriger une série ================= */
 
 /**
- * @param {{ onClose: () => void, s: SetLog, item: PlanItem, level: string, onSave: (patch: any) => void, onDelete: () => void }} p
+ * @param {{ onClose: () => void, s: SetLog, item: PlanItem, level: string, onSave: (patch: any) => void, onDelete: () => void,
+ *   title?: string }} p  title : « Squat goblet · série 1 » (numéro dans l'exercice, même après un remplacement)
  */
-export function EditSetSheet({ onClose, s, item, level, onSave, onDelete }) {
+export function EditSetSheet({ onClose, s, item, level, onSave, onDelete, title }) {
   const ex = getExercise(s.exerciseId || item.exerciseId);
   const [v, setV] = useState({ reps: s.reps, kg: s.kg, sec: s.sec, m: s.m, feel: s.feel, rir: s.rir });
   const showKg = typeof s.kg === "number" || (!!ex && ex.load === "charge");
@@ -216,7 +285,7 @@ export function EditSetSheet({ onClose, s, item, level, onSave, onDelete }) {
     if (!Object.keys(patch).length) { onClose(); return; }
     onSave(patch);
   };
-  return html`<${Sheet} open=${true} onClose=${onClose} title=${`${item.name} · série ${s.set}`}
+  return html`<${Sheet} open=${true} onClose=${onClose} title=${title || `${item.name} · série ${s.set}`}
     footer=${html`<${Button} kind="danger-soft" icon="trash-2" onClick=${onDelete}>Supprimer<//><${Button} icon="check" onClick=${save}>Enregistrer<//>`}>
     <div class="stack" style="--gap:14px">
       <p class="small muted">Notée : <span class="tnum">${setText(s)}</span>${isRecord(s) ? " · record" : ""}</p>

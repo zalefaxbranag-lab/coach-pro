@@ -1,16 +1,19 @@
 // @ts-check
-/* Les deux espaces de données : la démo (coach et élèves fictifs, régénérée chaque jour au nom choisi) et le mode solo
-   (données réelles de l'utilisateur, sur son appareil). Un seul monde est chargé à la fois dans le store. */
+/* Les deux espaces de données : la démo (coach et élèves fictifs, au nom choisi ; neuve chaque jour tant qu'on n'y a
+   rien changé, gardée sinon, avec le choix d'en repartir) et le mode solo (données réelles de l'utilisateur, sur son
+   appareil). Un seul monde est chargé à la fois dans le store. */
 import { html, useEffect, useState } from "../../lib/html.js";
-import { store, logError, useWorld, clearBlobs } from "../../lib/store.js";
-import { idbKeys } from "../../lib/idb.js";
+import { store, logError, useWorld, clearBlobs, repair } from "../../lib/store.js";
+import { idbGet, idbKeys, idbSet, isUnavailable } from "../../lib/idb.js";
 import { DEMO_SEED, DEFAULT_TZ, LS_PREFIX, VERSION } from "../../config.js";
-import { dayKey } from "../../lib/dates.js";
+import { dayKey, fmtLong } from "../../lib/dates.js";
 import { clean } from "../../lib/format.js";
+import { useNav } from "../../lib/nav.js";
 import { simulate } from "../../demo/simulate.js";
 import { applyAccent, isHex } from "../../ui/theme.js";
 import { Button } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
+import { useConfirm, useToast } from "../../ui/screen.js";
 import { WorldSync } from "./world-sync.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
@@ -44,31 +47,283 @@ export async function wipeSolo() {
   clearSoloAccent();
 }
 
-/** Une démo existe-t-elle déjà sur cet appareil ? */
-export async function hasDemo() {
-  try { return (/** @type {any[]} */ (await idbKeys("worlds")) || []).includes("demo"); } catch { return false; }
+/**
+ * Espaces rangés sur cet appareil (« demo », « solo »). Navigateur qui n'enregistre rien (navigation privée :
+ * `isUnavailable`) : aucun, rien ne peut y être caché. Rejette si le stockage n'a pas répondu : ce n'est PAS une absence,
+ * l'appelant ne crée ni n'efface rien à la place (il le dit et propose de réessayer).
+ * @returns {Promise<string[]>}
+ */
+export async function storedSpaces() {
+  try {
+    return (/** @type {any[]} */ (await idbKeys("worlds")) || []).filter(k => typeof k === "string");
+  } catch (e) {
+    if (isUnavailable(e)) return [];
+    throw e;
+  }
+}
+/** Une démo existe-t-elle déjà sur cet appareil ? Rejette si le stockage n'a pas répondu (`storedSpaces`). */
+export async function hasDemo() { return (await storedSpaces()).includes("demo"); }
+/** Un espace solo existe-t-il déjà sur cet appareil ? Rejette si le stockage n'a pas répondu (`storedSpaces`). */
+export async function hasSolo() { return (await storedSpaces()).includes("solo"); }
+
+/**
+ * Fichiers (photos de progrès…) cités par les journées d'un monde. Pur.
+ * @param {World} w @returns {string[]}
+ */
+export function blobIdsOf(w) {
+  /** @type {Set<string>} */
+  const ids = new Set();
+  /** @param {unknown} v @param {number} depth */
+  const walk = (v, depth) => {
+    if (!v || typeof v !== "object" || depth > 6) return;
+    if (Array.isArray(v)) { for (const x of v) walk(x, depth + 1); return; }
+    for (const [k, x] of Object.entries(v)) {
+      if (k === "blobId" && typeof x === "string" && x) ids.add(x);
+      else walk(x, depth + 1);
+    }
+  };
+  walk(w && w.days, 0);
+  return [...ids];
 }
 
-/** Fabrique une démo neuve pour aujourd'hui et l'installe. @param {number} [now] */
-export async function makeDemo(now = Date.now()) {
-  const p = demoProfile();
-  const coachName = p ? `${p.firstName} ${p.lastName}`.trim() : undefined;
-  let w = simulate({ seed: DEMO_SEED, now, coachName, color: p?.color || undefined });
-  if (!w.me?.clientId && w.clients.length) w = { ...w, me: { clientId: (w.clients.find(c => /julie/i.test(c.firstName)) || w.clients[0]).id } };
+/**
+ * Range sur cet appareil l'espace solo d'un élève qui continue sans coach (K2), SANS le charger : l'espace courant
+ * (la démo, partagée avec l'espace coach en mode présentation) ne bouge pas ; #/solo le chargera. L'espace solo
+ * existant est remplacé (monde et fichiers) ; les photos de l'élève sont recopiées depuis l'espace d'origine.
+ * @param {World} solo monde solo (`E.soloWorldFrom`) @param {'demo'|'solo'} [from] espace d'origine
+ * @returns {Promise<boolean>} false si rien n'a été rangé
+ */
+export async function saveSoloFrom(solo, from = store.ns) {
+  if (!solo || solo.ns !== "solo" || from === "solo") return false;
+  await store.flush();
+  await store.wipe("solo");
+  for (const id of blobIdsOf(solo)) {
+    // Même clé que putBlob (lib/store.js) : « <espace>:<id> ».
+    try { const b = await idbGet("blobs", `${from}:${id}`); if (b) await idbSet("blobs", `solo:${id}`, b); } catch (e) { logError("solo-fichiers", e); }
+  }
+  await idbSet("worlds", "solo", repair({ ...solo, appVersion: VERSION }, "solo"));
+  return true;
+}
+
+/**
+ * La démo n'a pas pu être fabriquée (simulation ou réparation du monde en échec) : rien n'a été écrit ni effacé, et le
+ * stockage n'y est pour rien (`spaceFailure` le dit autrement). `cause` garde l'erreur d'origine.
+ */
+export class DemoBuildError extends Error {
+  /** @param {unknown} cause */
+  constructor(cause) {
+    // La cause dans le message : le journal local (exporté pour l'aide) dit ce qui a cassé.
+    const why = cause instanceof Error ? `${cause.name} : ${cause.message}` : String(cause);
+    super(`la démo n'a pas pu être fabriquée (${why.slice(0, 200)})`, { cause });
+    this.name = "DemoBuildError";
+  }
+}
+
+/**
+ * Fabrique le monde d'une démo neuve et son empreinte de départ, sans rien écrire. Rejette avec `DemoBuildError`.
+ * @param {number} now @param {typeof simulate} [build] fabrique du monde (un test en passe une qui échoue)
+ * @returns {{ world: World, base: DemoBase }}
+ */
+export function buildDemo(now, build = simulate) {
+  try {
+    const p = demoProfile();
+    const coachName = p ? `${p.firstName} ${p.lastName}`.trim() : undefined;
+    let w = build({ seed: DEMO_SEED, now, coachName, color: p?.color || undefined });
+    if (!w.me?.clientId && w.clients.length) w = { ...w, me: { clientId: (w.clients.find(c => /julie/i.test(c.firstName)) || w.clients[0]).id } };
+    // Le monde tel que le store le gardera (réparé), et son empreinte AVANT qu'on puisse y toucher.
+    const world = repair({ ...w, appVersion: VERSION }, "demo");
+    return { world, base: { createdAt: world.createdAt, print: demoPrint(world) } };
+  } catch (e) {
+    throw new DemoBuildError(e);
+  }
+}
+
+/**
+ * Fabrique une démo neuve pour aujourd'hui et l'installe (avec son empreinte de départ, `demoPrint`). Si la fabrication
+ * échoue (`DemoBuildError`), rien n'est touché : ni l'empreinte, ni les fichiers, ni le monde rangé.
+ * @param {number} [now] @param {typeof simulate} [build]
+ */
+export async function makeDemo(now = Date.now(), build = simulate) {
+  const { world, base } = buildDemo(now, build);
+  saveDemoBase(base);
   await clearBlobs("demo"); // les vocaux et photos de l'ancienne démo ne servent plus
-  await store.init({ ...w, appVersion: VERSION });
+  await store.init(world);
 }
 
-/** Charge la démo ; la régénère si elle date d'un autre jour ou d'une autre version de l'app. */
+/* ---------- Démo gardée ou régénérée ---------- */
+
+const BASE_KEY = `${LS_PREFIX}demo-base`;
+const ASKED_KEY = `${LS_PREFIX}demo-asked`;
+
+/** @typedef {{ createdAt: number, print: string }} DemoBase empreinte de la démo à sa création */
+
+/** Empreinte de la démo à sa création (ou null). @returns {DemoBase|null} */
+export function demoBase() {
+  try {
+    const v = JSON.parse(localStorage.getItem(BASE_KEY) || "null");
+    return v && typeof v === "object" && typeof v.createdAt === "number" && typeof v.print === "string" ? { createdAt: v.createdAt, print: v.print } : null;
+  } catch { return null; }
+}
+/** @param {DemoBase} b */
+function saveDemoBase(b) { try { localStorage.setItem(BASE_KEY, JSON.stringify(b)); } catch { /* sans stockage : la démo sera gardée */ } }
+/** Jour où « Ta démo date du … » a déjà été proposé (ou null). */
+function askedDay() { try { return localStorage.getItem(ASKED_KEY); } catch { return null; } }
+/** @param {number} now */
+function markAsked(now) { try { localStorage.setItem(ASKED_KEY, dayKey(now, DEFAULT_TZ)); } catch { /* rien */ } }
+
+/** Empreinte courte d'un texte (cyrb53, 53 bits). @param {string} s */
+function hash53(s) {
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+}
+
+/**
+ * Empreinte de ce qu'une personne a pu changer dans la démo : coach, élèves (invitations, arrivées, profils), programmes,
+ * journées (séances notées, forme, repas, alertes), messages, file du coach, assistant, bilans remplis ou validés,
+ * décisions d'origine. Sans ce qui bouge tout seul : élève affiché (`me`), état du direct (`live` ; ses séances et
+ * messages, eux, comptent), messages lus (`seenAt`), fiche ouverte par le coach (`lastCoachView`), bilans préparés et
+ * décisions prises par le moteur après la création (le lendemain, par exemple). Pur.
+ * @param {World} w @returns {string}
+ */
+export function demoPrint(w) {
+  const t0 = w.createdAt;
+  const clients = (w.clients || []).map(c => (c && c.consent && c.consent.lastCoachView ? { ...c, consent: { ...c.consent, lastCoachView: null } } : c));
+  const messages = (w.messages || []).map(m => (m && m.seenAt ? { ...m, seenAt: null } : m));
+  const checkins = (w.checkins || []).filter(c => c && (c.submittedAt || c.validatedAt || c.reply || c.answers));
+  const decisions = (w.decisions || []).filter(d => d && !(d.at > t0)).map(d => [d.id, d.status]);
+  return hash53(JSON.stringify([w.coach, clients, w.programs, w.days, messages, w.cards, w.assistant || {}, checkins, decisions]));
+}
+
+/**
+ * Monde d'un élève arrivé par un lien sur CET appareil (élève `inv-…`, monde fabriqué par invite-link.js), même si le
+ * menu de démo affiche un autre élève : c'est son app, jamais remplacée sans lui. La démo du coach n'a pas d'`inv-…`
+ * (ses invités ont des identifiants `cli_…`).
+ * @param {World} w
+ */
+function linkWorld(w) {
+  return !!w && Array.isArray(w.clients) && w.clients.some(c => c && typeof c.id === "string" && c.id.startsWith("inv-"));
+}
+
+/**
+ * La démo a-t-elle été changée depuis sa création ? Empreinte de départ inconnue (démo d'une version précédente,
+ * stockage effacé) : oui, par prudence (rien ne se perd sans le dire).
+ * @param {World} w @param {DemoBase|null|undefined} base
+ */
+export function demoTouched(w, base) {
+  if (!base || base.createdAt !== w.createdAt || typeof base.print !== "string") return true;
+  return demoPrint(w) !== base.print;
+}
+
+/**
+ * Garder la démo enregistrée, à l'ouverture ?
+ * - monde d'un élève arrivé par un lien (son app) : toujours, même avant la fin de son accueil ;
+ * - démo du coach du jour, dans la même version de l'app : oui ;
+ * - démo d'un autre jour (ou d'une autre version) intacte : non, une démo neuve aux dates du jour ;
+ * - démo modifiée (invitation, arrivée, programme, message, séance notée…) : oui, telle quelle (`askDemo` propose une
+ *   fois par jour de repartir d'une démo du jour).
+ * @param {World|null|undefined} w @param {number} now @param {string} version @param {DemoBase|null} [base]
+ */
+export function keepsDemo(w, now, version, base = null) {
+  if (!w || !Array.isArray(w.clients) || !w.clients.length) return false;
+  if (linkWorld(w)) return true;
+  if (dayKey(w.createdAt, DEFAULT_TZ) === dayKey(now, DEFAULT_TZ) && w.appVersion === version) return true;
+  return demoTouched(w, base);
+}
+
+/**
+ * Proposer « Ta démo date du … » ? Pour une démo du coach d'un autre jour (gardée parce que modifiée), une fois par jour ;
+ * jamais dans l'app d'un élève arrivé par un lien.
+ * @param {World|null|undefined} w @param {number} now @param {string|null} asked jour où le choix a déjà été proposé
+ */
+export function askDemo(w, now, asked) {
+  if (!w || w.ns !== "demo" || !Array.isArray(w.clients) || !w.clients.length || linkWorld(w)) return false;
+  const today = dayKey(now, DEFAULT_TZ);
+  return dayKey(w.createdAt, DEFAULT_TZ) !== today && asked !== today;
+}
+
+/**
+ * « Ta démo date du samedi 19 décembre. » [Repartir d'une démo du jour] (après confirmation) / [Garder mes changements].
+ * Une fois par jour, sans rien bloquer : on peut l'ignorer et continuer. À placer dans l'écran, sous la barre de démo.
+ * @param {{ where: 'coach'|'eleve' }} props
+ */
+export function DemoAge({ where }) {
+  const w = useWorld();
+  const nav = useNav();
+  const confirm = useConfirm();
+  const toast = useToast();
+  // `touched` : démo changée (le cas courant). Intacte, c'est que la démo du jour n'a pas pu se préparer (`openDemo`),
+  // ou que l'onglet est resté ouvert depuis la veille : rien à perdre, on ne parle pas de « changements ».
+  const [age] = useState(() => (askDemo(w, Date.now(), askedDay()) ? { day: dayKey(w.createdAt, DEFAULT_TZ), touched: demoTouched(w, demoBase()) } : null));
+  const [open, setOpen] = useState(!!age);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (age) markAsked(Date.now()); }, []);
+  if (!open || !age) return null;
+  const restart = async () => {
+    const ok = await confirm({
+      title: "Repartir d'une démo du jour ?",
+      text: age.touched
+        ? "La démo revient à son état de départ, aux dates d'aujourd'hui : tes changements sont effacés (invitations, messages, séances notées…). Le nom et la couleur restent."
+        : "La démo revient à son état de départ, aux dates d'aujourd'hui. Le nom et la couleur restent.",
+      confirmLabel: "Repartir", danger: age.touched,
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      await makeDemo();
+      setOpen(false);
+      toast("Démo du jour prête.", { tone: "ok" });
+      nav.go(where === "eleve" ? "/eleve" : "/coach", { replace: true });
+    } catch (e) {
+      logError("demo-du-jour", e);
+      toast(e instanceof DemoBuildError ? "La démo du jour n'a pas pu se préparer. Rien n'a changé : réessaie dans un instant." : "La démo n'a pas pu être recréée. Réessaie.", { tone: "danger" });
+    }
+    setBusy(false);
+  };
+  return html`<div class="sb-demo-age" role="region" aria-label="Date de la démo">
+    <p class="sb-demo-age-t"><${Icon} name="calendar" /><span>Ta démo date du ${fmtLong(age.day)}.</span></p>
+    <div class="sb-demo-age-acts">
+      <${Button} kind="secondary" size="s" loading=${busy} onClick=${restart}>Repartir d'une démo du jour<//>
+      <${Button} kind="ghost" size="s" disabled=${busy} onClick=${() => setOpen(false)}>${age.touched ? "Garder mes changements" : "Garder cette démo"}<//>
+    </div>
+  </div>`;
+}
+
+/**
+ * L'espace du coach vit-il dans ce même monde, sur cet appareil ? Oui dans la démo (Julie, ou un lien d'invitation
+ * ouvert là où il a été créé) : effacer l'espace élève efface aussi celui du coach. Non sur le téléphone d'un élève
+ * invité (`inv-…`, monde fabriqué par invite-link.js) : le coach garde son dossier sur son propre appareil.
+ * @param {World|null|undefined} w
+ */
+export function coachOnDevice(w) {
+  if (!w || !w.coach || !w.me || !Array.isArray(w.clients)) return false;
+  const id = w.me.clientId;
+  return typeof id === "string" && w.clients.some(c => c && c.id === id) && !id.startsWith("inv-");
+}
+
+/**
+ * Charge la démo ; la régénère seulement si elle date d'un autre jour (ou d'une autre version de l'app) SANS avoir été
+ * changée (`keepsDemo`). L'app d'un élève arrivé par un lien n'est jamais régénérée. Si la démo du jour ne se prépare
+ * pas (`DemoBuildError`), celle d'un autre jour reste ouverte ; sans elle, l'erreur remonte à `Space` (`spaceFailure`).
+ */
 export async function openDemo() {
   if (store.has() && store.ns === "demo") return true;
   const ok = await store.load("demo");
-  if (ok) {
-    const w = store.get();
-    const sameDay = dayKey(w.createdAt, DEFAULT_TZ) === dayKey(Date.now(), DEFAULT_TZ);
-    if (sameDay && w.appVersion === VERSION && w.clients.length) return true;
+  if (ok && keepsDemo(store.get(), Date.now(), VERSION, demoBase())) return true;
+  try {
+    await makeDemo();
+  } catch (e) {
+    // La démo du jour n'a pas pu se préparer, mais celle d'un autre jour est là, intacte : on l'ouvre plutôt qu'un écran
+    // d'erreur (« Ta démo date du … » le dit, et propose de réessayer).
+    if (ok && e instanceof DemoBuildError && store.has() && store.ns === "demo") { logError("demo-du-jour", e); return true; }
+    throw e;
   }
-  await makeDemo();
   return true;
 }
 /** Charge l'espace solo ; false s'il n'existe pas encore. */
@@ -83,12 +338,27 @@ export function Boot() {
 }
 
 /**
+ * Ce que dit l'écran quand un espace ne s'ouvre pas. Une démo qui n'a pas pu se fabriquer n'est pas une panne du
+ * stockage : on ne le prétend pas, et l'accueil (mode solo, autre démo) reste à un geste. Pur.
+ * @param {unknown} e erreur reçue en ouvrant l'espace
+ * @returns {{ title: string, text: string, home: boolean }} `home` : proposer « Retour à l'accueil »
+ */
+export function spaceFailure(e) {
+  if (e instanceof DemoBuildError) {
+    return { title: "La démo n'a pas pu se préparer", text: "Un souci est survenu pendant sa création. Rien n'a été effacé : réessaie dans un instant.", home: true };
+  }
+  return { title: "Impossible d'ouvrir l'espace", text: "Le stockage de l'appareil n'a pas répondu. Réessaie ; si ça persiste, ferme puis rouvre l'app.", home: false };
+}
+
+/**
  * Garantit que le monde de `ns` est chargé avant d'afficher `children`. Sans monde solo, affiche `fallback`.
  * @param {{ ns: 'demo'|'solo', fallback?: any, children?: any }} props
  */
 export function Space({ ns, fallback = null, children }) {
+  const nav = useNav();
   const ready0 = store.has() && store.ns === ns;
   const [state, setState] = useState(/** @type {'loading'|'ready'|'empty'|'error'} */ (ready0 ? "ready" : "loading"));
+  const [failure, setFailure] = useState(/** @type {unknown} */ (null));
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let alive = true;
@@ -96,7 +366,7 @@ export function Space({ ns, fallback = null, children }) {
     setState("loading");
     (ns === "demo" ? openDemo() : openSolo())
       .then(ok => { if (alive) setState(ok ? "ready" : "empty"); })
-      .catch(e => { logError(`espace:${ns}`, e); if (alive) setState("error"); });
+      .catch(e => { logError(`espace:${ns}`, e); if (alive) { setFailure(e); setState("error"); } });
     return () => { alive = false; };
   }, [ns, attempt]);
   // Un monde installé ailleurs (fin de l'accueil solo, démo régénérée) rend l'espace prêt.
@@ -104,11 +374,13 @@ export function Space({ ns, fallback = null, children }) {
   if (state === "loading") return html`<${Boot} />`;
   if (state === "empty") return fallback;
   if (state === "error") {
+    const f = spaceFailure(failure);
     return html`<div class="crash" role="alert"><div class="box">
       <div class="empty" style="padding:0"><div class="ico"><${Icon} name="triangle-alert" /></div></div>
-      <div class="h2">Impossible d'ouvrir l'espace</div>
-      <div class="sub">Le stockage de l'appareil n'a pas répondu. Réessaie ; si ça persiste, ferme puis rouvre l'app.</div>
+      <div class="h2">${f.title}</div>
+      <div class="sub">${f.text}</div>
       <${Button} icon="rotate-ccw" onClick=${() => setAttempt(a => a + 1)}>Réessayer<//>
+      ${f.home && html`<${Button} kind="ghost" icon="house" onClick=${() => nav.go("/", { replace: true })}>Retour à l'accueil<//>`}
     </div></div>`;
   }
   return html`<${AccentSync} /><${WorldSync} ns=${ns} />${children}`;

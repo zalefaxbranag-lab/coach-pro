@@ -8,8 +8,9 @@
  *   (`sourceIndex`, `keepUnmapped`).
  */
 import { uid } from "../../lib/ids.js";
-import { validateProgram, newSession, newBlock, newItem, itemsOf, sessionMinutes } from "../../domain/program.js";
+import { validateProgram, newSession, newBlock, newItem, itemsOf, sessionMinutes, videoUrlOf } from "../../domain/program.js";
 import { getExercise, defaultPrescription, normText } from "../../domain/exercises.js";
+import { scheduleOf } from "../../engine/index.js";
 
 /** @typedef {import("../../lib/types.js").Program} Program */
 /** @typedef {import("../../lib/types.js").Session} Session */
@@ -77,6 +78,59 @@ const insertAfter = (arr, i, x) => [...arr.slice(0, i + 1), x, ...arr.slice(i + 
 
 /** Lettre de séance : A … Z puis 27, 28… @param {number} i */
 export const letterOf = i => (i < 26 ? String.fromCharCode(65 + i) : String(i + 1));
+
+/** Jours de la semaine (1 = lundi), abrégés et en entier. */
+export const DAY_SHORT = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"];
+export const DAY_LONG = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"];
+const ONE_IN = ["", "", "une semaine sur deux", "une semaine sur trois", "une semaine sur quatre"];
+
+/**
+ * Jours des séances en rythme fixe, placés comme le moteur les place (`scheduleOf`, agenda) : quand le programme a
+ * autant de séances que de jours (ou un multiple), la séance i tombe le jour `days[i % days.length]`, quel que soit le
+ * jour de départ (`kind: 'jours'`, `dayOf[i]`) ; sinon les séances tournent dans l'ordre de la liste et changent de
+ * jour d'une semaine à l'autre (`kind: 'ordre'`). null en rythme souple ou sans séance.
+ * @param {Program} p
+ * @returns {{ kind: 'jours', days: number[], dayOf: number[] } | { kind: 'ordre', days: number[] } | null}
+ */
+export function weekPlan(p) {
+  const sc = scheduleOf(p);
+  if (sc.mode !== "fixe" || !p.sessions.length) return null;
+  const days = sc.days;
+  if (p.sessions.length % days.length) return { kind: "ordre", days };
+  return { kind: "jours", days, dayOf: p.sessions.map((_, i) => days[i % days.length]) };
+}
+
+/**
+ * La semaine en une ligne, morceau par morceau : « Lun : Séance A », « Mar : Séance C »… (un multiple :
+ * « Lun : Séance A / Séance E », avec `note` « une semaine sur deux ») ; sinon l'ordre de rotation sans jours :
+ * « Séances enchaînées dans l'ordre : Séance A, Séance B, Séance C », `note` « 4 jours par semaine (lun · mer · ven · sam) ».
+ * null en rythme souple.
+ * @param {Program} p @returns {{ parts: string[], note: string, byDay: boolean }|null}
+ */
+export function weekPlanParts(p) {
+  const plan = weekPlan(p);
+  if (!plan) return null;
+  /** @param {Session} s @param {number} i */
+  const name = (s, i) => (s.name || "").trim() || `Séance ${letterOf(i)}`;
+  const n = plan.days.length;
+  if (plan.kind === "jours") {
+    const parts = plan.days.map((d, k) => `${DAY_SHORT[d - 1]} : ${p.sessions.map(name).filter((_, i) => i % n === k).join(" / ")}`);
+    const every = p.sessions.length / n;
+    return { parts, note: every > 1 ? ONE_IN[every] || `en alternance sur ${every} semaines` : "", byDay: true };
+  }
+  return {
+    parts: [p.sessions.length > 1 ? `Séances enchaînées dans l'ordre : ${p.sessions.map(name).join(", ")}` : `Toujours la même séance : ${name(p.sessions[0], 0)}`],
+    note: `${n} ${n > 1 ? "jours" : "jour"} par semaine (${plan.days.map(d => DAY_SHORT[d - 1].toLowerCase()).join(" · ")})`,
+    byDay: false,
+  };
+}
+
+/** La semaine en une ligne (`weekPlanParts`), « » en rythme souple. @param {Program} p */
+export function weekPlanText(p) {
+  const w = weekPlanParts(p);
+  if (!w) return "";
+  return w.byDay ? `${w.parts.join(" · ")}${w.note ? ` (${w.note})` : ""}` : `${w.parts[0]} — ${w.note}`;
+}
 
 /* ================= Lecture ================= */
 
@@ -342,7 +396,9 @@ export function itemMoves(p, iid) {
  */
 export function duplicateProgram(t, { id, now, name }) {
   const c = deep(t);
+  // Une copie d'élève dupliquée devient un programme à part : sans lien vers son modèle ni empreintes de la copie.
   delete c.clientId; delete c.templateId; delete c.templateVersion;
+  delete c.assignedAt; delete c.templateItems; delete c.templateHead;
   const library = !!(t.source && t.source.kind === "bibliotheque");
   c.source = library ? { kind: "bibliotheque", title: t.name } : { ...(t.source || { kind: "manuel" }) };
   return { ...c, id, name: (name || t.name).slice(0, 120), version: 1, updatedAt: now };
@@ -357,6 +413,59 @@ const FIELD_TEXT = /** @type {Record<string, string>} */ ({
 });
 /** @param {Session|undefined} s @param {number} i */
 const sName = (s, i) => (s && s.name) || `Séance ${letterOf(i)}`;
+
+/* ================= Lien vers la démo du coach (contrat K4) ================= */
+
+/**
+ * Lien de démo tel que le coach l'a collé, rendu valable si c'est possible : « youtu.be/… » ou « www.instagram.com/… »
+ * reçoivent https://, « http:// » devient « https:// ». « » si le lien reste invalide (il serait retiré à l'enregistrement).
+ * @param {unknown} raw @returns {string}
+ */
+export function demoLinkOf(raw) {
+  let s = typeof raw === "string" ? raw.trim() : "";
+  if (!s) return "";
+  if (/^http:\/\//i.test(s)) s = `https://${s.slice(7)}`;
+  else if (!/^[a-z][a-z0-9+.-]*:/i.test(s) && /^[a-z0-9-]+(\.[a-z0-9-]+)+([/?#]|$)/i.test(s)) s = `https://${s}`;
+  return videoUrlOf(s);
+}
+
+/**
+ * Brouillon prêt à enregistrer : chaque lien de démo complété (https://) ; un lien invalide est retiré, comme le
+ * ferait le moteur (le point à vérifier l'a signalé avant). Même objet si rien ne change.
+ * @param {Program} p @returns {Program}
+ */
+export function fixDemoLinks(p) {
+  return withSessions(p, s => withBlocks(s, b => withItems(b, it => {
+    if (it.videoUrl === undefined) return it;
+    const v = demoLinkOf(it.videoUrl);
+    if (v === it.videoUrl) return it;
+    const { videoUrl, ...rest } = it;
+    return v ? { ...rest, videoUrl: v } : rest;
+  })));
+}
+
+/**
+ * Même contenu, à la version et aux dates près : `assignedAt` (jour de début d'une copie d'élève) ne s'édite pas dans
+ * l'éditeur, et « Démarrer maintenant » (K7) peut le changer pendant qu'un brouillon est ouvert.
+ * @param {Program} a @param {Program} b
+ */
+export function sameContent(a, b) {
+  if (a === b) return true;
+  const strip = (/** @type {Program} */ p) => JSON.stringify({ ...p, version: 0, updatedAt: 0, assignedAt: 0 });
+  return strip(a) === strip(b);
+}
+
+/**
+ * Programme à enregistrer depuis le brouillon : nom par défaut, liens de démo complétés, et sans `assignedAt`, pour
+ * que `updateProgram` garde le jour de début du monde, jamais celui, peut-être dépassé, du brouillon (K7).
+ * @param {Program} draft @returns {Program}
+ */
+export function programToSave(draft) {
+  /** @type {any} */
+  const p = { ...fixDemoLinks({ ...draft, name: (draft.name || "").trim() || "Programme sans nom" }) };
+  delete p.assignedAt;
+  return p;
+}
 
 /**
  * Points à vérifier dans un brouillon, en français, rattachés à leur élément. Mélange la validation du domaine
@@ -398,6 +507,9 @@ export function reviewDraft(p) {
       if (!b.items.length) { push({ id: `b:${b.id}:vide`, level: "warn", sessionId: s.id, blockId: b.id, text: `${sn} : bloc sans exercice.` }); continue; }
       if (b.type === "superset" && b.items.length < 2) push({ id: `b:${b.id}:ss`, level: "warn", sessionId: s.id, blockId: b.id, text: `${sn} : un superset enchaîne au moins deux exercices.` });
       for (const it of b.items) {
+        if (typeof it.videoUrl === "string" && it.videoUrl.trim() && !demoLinkOf(it.videoUrl)) {
+          push({ id: `i:${it.id}:video`, level: "warn", sessionId: s.id, blockId: b.id, itemId: it.id, text: `${it.name} : lien de démo à corriger (copie-le en entier, il commence par https://).` });
+        }
         const volume = !!(it.sets || it.reps || it.sec || it.m);
         if (b.type === "mobilite" ? false : !volume) {
           push({ id: `i:${it.id}:vol`, level: "warn", sessionId: s.id, blockId: b.id, itemId: it.id, text: `${it.name} : ${isChained(b.type) ? "répétitions ou durée" : "séries et répétitions"} à préciser.` });
@@ -426,6 +538,8 @@ export function sourceIndex(p, lines) {
   /** @type {Map<number, string[]>} */
   const byLine = new Map();
   let cursor = 0;
+  /** Noms des séances (texte normalisé). */
+  const others = p.sessions.map(s => norm(s.name)).filter(Boolean);
   /**
    * @param {string} id @param {string|undefined} text
    * @param {'loose'|'head'|'strict'} [mode] loose : la ligne contient le texte (ou l'inverse) ; head : la ligne commence
@@ -441,6 +555,9 @@ export function sourceIndex(p, lines) {
       for (let k = 0; k < normLines.length; k++) if (normLines[k] === n) cands.push(k);
       if (!cands.length && mode === "head") {
         for (let k = 0; k < normLines.length; k++) if (normLines[k].startsWith(`${n} `)) cands.push(k);
+        // Pas une ligne de planning qui commence par ce nom (« Séance A Séance C Repos… ») : elle nomme d'autres séances.
+        const titles = cands.filter(k => !others.some(o => o !== n && ` ${normLines[k]} `.includes(` ${o} `)));
+        if (titles.length) cands = titles;
       }
       if (!cands.length && mode === "loose" && n.length >= 6) {
         for (let k = 0; k < normLines.length; k++) {

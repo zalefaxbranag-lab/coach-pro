@@ -4,14 +4,13 @@
  * raison, les remplacements d'exercices (zone douloureuse → alternative du coach, sinon retrait), et pour les niveaux
  * Complet et Expert les cibles nutrition du jour. Les valeurs sont préremplies depuis la dernière fois + progression.
  */
-import { getExercise, alternativesFor } from "../domain/exercises.js";
+import { getExercise, alternativesFor, defaultPrescription } from "../domain/exercises.js";
 import { sessionMinutes } from "../domain/program.js";
-import { mondayOf } from "../lib/dates.js";
 import { agenda } from "./agenda.js";
 import { readinessMode, painOf, zoneAu, longPain } from "./readiness.js";
 import { itemHistory, nextTarget } from "./progression.js";
-import { nutritionFor } from "./nutrition.js";
-import { normRules, isNum, round05, sessionOf, logsOf, setsOf, openLog, clientOf, daysOf, programFor, rulesOf, todayOf, ageAt, rulesKey, carriedLog, LIVE_MS } from "./util.js";
+import { nutritionFor, nutritionModeOf } from "./nutrition.js";
+import { normRules, isNum, round05, sessionOf, logsOf, setsOf, openLog, clientOf, daysOf, programFor, rulesOf, todayOf, ageAt, rulesKey, carriedLog, LIVE_MS, roundSec, dn, kn, mondayDn } from "./util.js";
 
 /** @typedef {import("../lib/types.js").Client} Client */
 /** @typedef {import("../lib/types.js").Program} Program */
@@ -56,6 +55,21 @@ export const zonesOf = exId => { const e = getExercise(exId); return e ? e.zones
 const SOFT = ["mobilite-douce", "chat-vache", "rotation-thoracique", "cercles-epaules", "mobilite-chevilles", "etirement-nuque", "respiration"];
 
 /**
+ * Semaine allégée approuvée par le coach pour la semaine de ce jour ?
+ * @param {Decision[]|null|undefined} decisions @param {string} clientId @param {string} date
+ */
+export function isDeloadWeek(decisions, clientId, date) {
+  if (!Array.isArray(decisions)) return false;
+  let week = ""; // lundi de la semaine, calculé seulement s'il y a une semaine allégée approuvée pour l'élève
+  for (const d of decisions) {
+    if (!d || d.clientId !== clientId || d.kind !== "semaine_allegee" || d.status !== "approuvee" || !d.data) continue;
+    if (!week) week = kn(mondayDn(dn(date)));
+    if (d.data.week === week) return true;
+  }
+  return false;
+}
+
+/**
  * Alternative à un exercice qui ne sollicite aucune zone à éviter : d'abord celles choisies par le coach, puis celles
  * prévues par la bibliothèque pour cet exercice, enfin une mobilité douce (`soft`). Jamais un exercice déjà présent dans
  * la séance (`taken` : exercices de la séance et remplacements déjà choisis) : pas deux fois le même exercice.
@@ -94,6 +108,54 @@ function plannedSets(b, it) {
     case "mobilite": return n(it.sets) || n(b.rounds) || 1;
     default: return n(it.sets) || 1;
   }
+}
+
+/** Blocs enchaînés (tours ou minutes en commun) : leurs séries et leur repos restent ceux du bloc. */
+const CHAINED = new Set(["superset", "circuit", "emom", "amrap"]);
+/** Allure moyenne d'un cardio mesuré en mètres (m/s), pour passer d'une distance à une durée ; 3,5 m/s sinon. */
+const SPEED = /** @type {Record<string, number>} */ ({ natation: 0.8, sprint: 6 });
+/** Distance ronde : à 50 m près, à 100 m près dès 1 km. @param {number} m */
+const roundM = m => (m < 1000 ? Math.max(50, Math.round(m / 50) * 50) : Math.round(m / 100) * 100);
+
+/**
+ * Prescription d'un exercice de remplacement (S-P2-9). Même unité et même famille (mobilité ou non) : celle de
+ * l'exercice prévu, sans sa charge ni sa consigne écrite. Sinon, celle du nouvel exercice : sa prescription par défaut
+ * (une durée pour un étirement tenu, des répétitions pour un mouvement de mobilité ou un gainage dynamique) ; d'un
+ * cardio à l'autre, le même temps d'effort (6 × 200 m de rameur → 6 × 55 s de vélo). Le nombre de séries du coach est
+ * gardé ; une mobilité qui remplace un exercice d'une autre famille : 2 séries et 30 s de repos au plus, hors bloc
+ * enchaîné (superset, circuit, EMOM, AMRAP).
+ * @param {Item} it  exercice prévu @param {Exercise} ex  exercice de remplacement @param {Block} b  son bloc
+ * @returns {Item}
+ */
+export function replacementItem(it, ex, b) {
+  const old = getExercise(it.exerciseId);
+  const oldUnit = old ? old.unit : isNum(it.sec) && !it.reps ? "sec" : isNum(it.m) && !it.reps ? "m" : "reps";
+  const mob = ex.region === "mobilite";
+  if (oldUnit === ex.unit && mob === (!!old && old.region === "mobilite")) {
+    /** @type {Item} */
+    const same = { ...it, exerciseId: ex.id, name: ex.name };
+    delete same.kg; delete same.pct; delete same.note; delete same.videoUrl; delete same.sourceText;
+    return same;
+  }
+  const d = defaultPrescription(ex.id);
+  const soft = mob && !CHAINED.has(b.type);
+  /** @type {Item} */
+  const out = { id: it.id, exerciseId: ex.id, name: ex.name };
+  const cardio = !!old && old.region === "cardio" && ex.region === "cardio";
+  if (cardio && ex.unit === "m" && isNum(it.sec)) out.m = roundM(it.sec * (SPEED[ex.id] || 3.5));
+  else if (cardio && ex.unit === "sec" && isNum(it.m)) out.sec = roundSec(it.m / (SPEED[old.id] || 3.5));
+  else {
+    if (d.reps) out.reps = d.reps;
+    if (isNum(d.sec)) out.sec = d.sec;
+    if (isNum(d.m)) out.m = d.m;
+  }
+  const sets = isNum(it.sets) && it.sets >= 1 ? Math.round(it.sets) : d.sets;
+  if (isNum(sets)) out.sets = soft ? Math.min(sets, 2) : sets;
+  const rest = isNum(it.restSec) ? it.restSec : b.restSec;
+  if (isNum(rest)) out.restSec = soft ? Math.min(rest, 30) : rest;
+  if (isNum(it.rir) && !mob) out.rir = it.rir;
+  if (Array.isArray(it.alternatives)) out.alternatives = it.alternatives;
+  return out;
 }
 
 /** Raison d'un mode choisi à la main. @param {Mode} m */
@@ -193,7 +255,9 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   const open = openLog(day) || (carried ? carried.log : null);
   // La séance et sa forme du jour vont ensemble : celle d'hier si la séance a commencé hier.
   const logDay = !openLog(day) && carried ? D[carried.date] : day;
-  const doneLog = open ? null : logsOf(day).find(l => l.status === "faite" || (l.status === "abandonnee" && setsOf(l).length > 0)) || null;
+  let doneLog = open ? null : logsOf(day).find(l => l.status === "faite" || (l.status === "abandonnee" && setsOf(l).length > 0)) || null;
+  // Deuxième séance de la journée (K10) : une autre séance choisie ne reprend rien de celle déjà faite.
+  if (doneLog && opts.sessionId && opts.sessionId !== doneLog.sessionId) doneLog = null;
   const log = open || doneLog;
   const readiness = logDay && logDay.readiness ? logDay.readiness : null;
   const sick = !!(logDay && logDay.sick);
@@ -216,7 +280,7 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   const pain = painOf(readiness);
   const painZones = pain && pain.score > 0 ? [pain.zone] : [];
   const subZones = mode === "prudente" && pain && pain.score >= R.painThreshold ? [pain.zone] : [];
-  const deload = Array.isArray(opts.decisions) && opts.decisions.some(d => d && d.clientId === client.id && d.kind === "semaine_allegee" && d.status === "approuvee" && d.data && d.data.week === mondayOf(today));
+  const deload = isDeloadWeek(opts.decisions, client.id, today);
   /** @type {PlanBlock[]} */
   const blocks = [];
   /** @type {TodayPlan["substitutions"]} */
@@ -280,11 +344,13 @@ function buildPlan(client, program, days, R, now, opts, carried) {
             else if (!dec && !R.autoProgression) hold = coach ? `Hausse à valider par ${coach} : même charge pour l'instant.` : "Hausse en attente : même charge pour l'instant.";
           }
         }
-        // Prescription de base, éventuellement celle de l'exercice de remplacement
+        // Prescription de base, ou celle de l'exercice de remplacement (la sienne s'il se mesure autrement, S-P2-9)
         /** @type {Item} */
-        const presc = sub ? { ...it, exerciseId: exId, name, kg: undefined } : it;
+        const presc = !sub ? it : ex ? replacementItem(it, ex, b) : { ...it, exerciseId: exId, name, kg: undefined };
         const target = nextTarget(hist, presc, R, { exercise: ex || null, hold, coachName: coach || undefined, block: b.type });
-        let n = plannedSets(b, it);
+        let n = plannedSets(b, presc);
+        // Mobilité de remplacement hors bloc enchaîné : jamais plus de séries que sa prescription (2 au plus).
+        if (presc !== it && ex && ex.region === "mobilite" && !CHAINED.has(b.type) && isNum(presc.sets)) n = Math.min(n, presc.sets);
         if (mode === "prudente" || deload) n = Math.max(n ? 1 : 0, n - 1);
         if (express) n = Math.min(n, 2);
         let kg = target.kg;
@@ -295,13 +361,13 @@ function buildPlan(client, program, days, R, now, opts, carried) {
           /** @type {PlanSet} */
           const s = { set: i };
           if (isNum(kg)) s.kg = kg;
-          const reps = isNum(target.reps) ? target.reps : Array.isArray(it.reps) ? it.reps[0] : undefined;
+          const reps = isNum(target.reps) ? target.reps : Array.isArray(presc.reps) ? presc.reps[0] : undefined;
           if (unit === "reps" && isNum(reps)) s.reps = reps;
-          const sec = isNum(target.sec) ? target.sec : it.sec;
+          const sec = isNum(target.sec) ? target.sec : presc.sec;
           if (isNum(sec) && (unit === "sec" || !isNum(reps))) s.sec = sec;
-          const m = isNum(target.m) ? target.m : it.m;
+          const m = isNum(target.m) ? target.m : presc.m;
           if (isNum(m)) s.m = m;
-          if (isNum(it.rir)) s.rir = mode === "prudente" ? it.rir + 1 : it.rir;
+          if (isNum(presc.rir)) s.rir = mode === "prudente" ? presc.rir + 1 : presc.rir;
           sets.push(s);
         }
         /** @type {PlanItem} */
@@ -312,11 +378,11 @@ function buildPlan(client, program, days, R, now, opts, carried) {
         };
         if (exId) pi.exerciseId = exId;
         if (sub) pi.sub = sub;
-        const rest = isNum(it.restSec) ? it.restSec : b.restSec;
+        const rest = isNum(presc.restSec) ? presc.restSec : b.restSec;
         if (isNum(rest)) pi.restSec = rest;
-        if (it.note) pi.note = it.note;
-        if (it.tempo) pi.tempo = it.tempo;
-        if (isNum(it.rir)) pi.rir = mode === "prudente" ? it.rir + 1 : it.rir;
+        if (presc.note) pi.note = presc.note;
+        if (presc.tempo) pi.tempo = presc.tempo;
+        if (isNum(presc.rir)) pi.rir = mode === "prudente" ? presc.rir + 1 : presc.rir;
         pb.items.push(pi);
         budget--;
       }
@@ -341,7 +407,8 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   if (ag.today.optional && !opts.sessionId && !(open && logDay !== day)) plan.optional = true;
   if (open) { plan.inProgress = true; plan.logId = open.id; } else if (doneLog) plan.logId = doneLog.id;
   if (deload) plan.deload = true;
-  if (client.level === "complet" || client.level === "expert") plan.nutrition = nutritionFor(client, D, today, { program, coachName: coach || undefined });
+  // Nutrition selon le mode choisi par le coach (K6) : rien en mode « aucune ».
+  if (nutritionModeOf(client) !== "aucune") plan.nutrition = /** @type {import("./nutrition.js").DayNutrition} */ (nutritionFor(client, D, today, { program, coachName: coach || undefined }));
   const lp = longPain(D, today);
   if (lp) plan.consult = `Ta douleur ${zoneAu(lp.zone)} dure depuis plus de 7 jours : parles-en à un professionnel de santé.`;
   return plan;

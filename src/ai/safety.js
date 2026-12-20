@@ -220,7 +220,7 @@ export const STOP_SCREEN = Object.freeze({
   }),
   /** Numéro d'écoute pour les idées noires. */
   prevention: Object.freeze({ number: "3114", label: "Prévention du suicide, 24 h/24, gratuit", href: "tel:3114" }),
-  footer: "Cet écran s'affiche quand un message évoque un signe grave. Ton coach ne remplace pas les secours.",
+  footer: "Cet écran s'affiche quand tu signales ou décris un signe grave. Ton coach ne remplace pas les secours.",
   /** Écran propre aux idées noires : l'écoute d'abord (3114), puis les secours ; aucune mention de séance. */
   distress: Object.freeze({
     title: "Tu n'as pas à garder ça pour toi",
@@ -230,7 +230,7 @@ export const STOP_SCREEN = Object.freeze({
       "En danger immédiat, appelle le 15 ou le 112.",
       "Préviens une personne proche ou reste avec quelqu'un.",
     ]),
-    footer: "Cet écran s'affiche quand un message évoque des idées noires. Au 3114, des professionnels formés t'écoutent.",
+    footer: "Cet écran s'affiche quand tu décris des idées noires. Au 3114, des professionnels formés t'écoutent.",
   }),
 });
 
