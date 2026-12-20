@@ -12,13 +12,18 @@ import { uid } from "./ids.js";
 /** @typedef {import("./types.js").Client} Client */
 /** @typedef {import("./types.js").Day} Day */
 
-const UNDO_MAX = 30;
+const HISTORY_MAX = 60;
 /** @type {World|null} */
 let world = null;
 /** @type {'demo'|'solo'} */
 let ns = "demo";
-/** @type {{label: string, world: World}[]} */
-let undoStack = [];
+/**
+ * Historique des changements : chaque entrée garde l'état d'avant, celui d'après et la fonction pure qui l'a produit.
+ * Annuler un changement qui n'est plus le dernier rejoue les suivants (le direct de la démo continue de tourner
+ * pendant que le coach annule). `undoable:false` = changement que le bouton « Annuler » général ne vise pas.
+ * @type {{label: string, prev: World, next: World, fn: (w: World) => World, undoable: boolean}[]}
+ */
+let history = [];
 /** @type {Set<(w: World) => void>} */
 const subs = new Set();
 /** @type {any} */
@@ -64,7 +69,7 @@ export const store = {
   /** Charge un espace. Renvoie false s'il n'existe pas encore. @param {'demo'|'solo'} n */
   async load(n) {
     await store.flush();
-    ns = n; undoStack = [];
+    ns = n; history = [];
     let raw = null;
     try { raw = await idbGet("worlds", n); } catch (e) { logError("idb-load", e); }
     if (!raw) { world = null; return false; }
@@ -74,27 +79,45 @@ export const store = {
   },
   /** Installe un monde neuf (démo générée, solo créé). @param {World} w */
   async init(w) {
-    ns = w.ns; world = repair(w, w.ns); undoStack = [];
+    ns = w.ns; world = repair(w, w.ns); history = [];
     dirty = true; await store.flush(); emit();
   },
-  /** @param {string} label @param {(w: World) => World} fn */
-  update(label, fn) {
-    if (!world) return;
+  /**
+   * Applique un changement pur. Renvoie le nouveau monde (jeton pour `revert`), ou null si rien n'a changé.
+   * @param {string} label @param {(w: World) => World} fn @param {{undoable?: boolean}} [opts] @returns {World|null}
+   */
+  update(label, fn, opts = {}) {
+    if (!world) return null;
     const prev = world;
-    const next = fn(prev);
-    if (!next || next === prev) return;
+    let next;
+    try { next = fn(prev); } catch (e) { logError(`update:${label}`, e); return null; } // une commande fautive ne casse rien
+    if (!next || next === prev) return null;
     world = next;
-    undoStack.push({ label, world: prev });
-    if (undoStack.length > UNDO_MAX) undoStack.shift();
+    history.push({ label, prev, next, fn, undoable: opts.undoable !== false });
+    if (history.length > HISTORY_MAX) history.shift();
     schedule(); emit();
+    return next;
   },
-  canUndo: () => undoStack.length > 0,
-  lastLabel: () => undoStack[undoStack.length - 1]?.label || "",
+  canUndo: () => history.some(h => h.undoable),
+  lastLabel: () => [...history].reverse().find(h => h.undoable)?.label || "",
+  /** Annule le dernier changement annulable. Renvoie son libellé, ou "" si impossible. */
   undo() {
-    const u = undoStack.pop();
-    if (!u) return "";
-    world = u.world; schedule(); emit();
-    return u.label;
+    for (let i = history.length - 1; i >= 0; i--) {
+      if (!history[i].undoable) continue;
+      const label = history[i].label;
+      return revertAt(i) ? label : "";
+    }
+    return "";
+  },
+  /**
+   * Annule le changement qui a produit `token` (valeur renvoyée par `update`), même si d'autres ont suivi :
+   * ceux-ci sont rejoués. Renvoie false si ce n'est plus possible (changement trop ancien, ou rejeu impossible).
+   * @param {World|null|undefined} token
+   */
+  revert(token) {
+    if (!token) return false;
+    const i = history.findIndex(h => h.next === token);
+    return i >= 0 && revertAt(i);
   },
   /** @param {(w: World) => void} fn */
   subscribe(fn) { subs.add(fn); return () => { subs.delete(fn); }; },
@@ -106,12 +129,30 @@ export const store = {
   },
   /** Efface l'espace (réinitialiser la démo). @param {'demo'|'solo'} n */
   async wipe(n) {
-    if (n === ns) { world = null; undoStack = []; dirty = false; if (timer) clearTimeout(timer); }
+    if (n === ns) { world = null; history = []; dirty = false; if (timer) clearTimeout(timer); }
     try { await idbDel("worlds", n); } catch (e) { logError("idb-del", e); }
   },
   /** @param {(e: unknown) => void} fn */
   onError(fn) { onPersistError = fn; },
 };
+/** Retire l'entrée i de l'historique en rejouant les suivantes sur l'état d'avant. @param {number} i */
+function revertAt(i) {
+  const e = history[i];
+  if (!e) return false;
+  let w = e.prev;
+  /** @type {typeof history} */
+  const kept = [];
+  for (const later of history.slice(i + 1)) {
+    let n;
+    try { n = later.fn(w); } catch (err) { logError(`replay:${later.label}`, err); return false; }
+    if (!n) return false;
+    if (n !== w) kept.push({ ...later, prev: w, next: n });
+    w = n;
+  }
+  history = [...history.slice(0, i), ...kept];
+  world = w; schedule(); emit();
+  return true;
+}
 function schedule() {
   dirty = true;
   if (timer) clearTimeout(timer);

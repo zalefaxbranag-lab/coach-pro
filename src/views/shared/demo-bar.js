@@ -1,0 +1,104 @@
+// @ts-check
+/* Bandeau « Démo — données fictives », toujours visible en démo, et son menu : changer d'espace ou d'élève,
+   scénario en direct, nom de la démo, repartir de zéro. */
+import { html, useState } from "../../lib/html.js";
+import { useNav } from "../../lib/nav.js";
+import { store, useWorld } from "../../lib/store.js";
+import { FLAGS } from "../../config.js";
+import { Sheet } from "../../ui/sheet.js";
+import { Icon } from "../../ui/icons.js";
+import { List, Row, Avatar, Badge, SectionHead, Notice } from "../../ui/components.js";
+import { useConfirm, useToast } from "../../ui/screen.js";
+import { haptic } from "../../lib/haptics.js";
+import { makeDemo } from "./spaces.js";
+import { PersonalizeSheet } from "./personalize.js";
+import { LiveControls } from "./live-controls.js";
+import { useWindowWidth } from "./window.js";
+
+const LEVEL = { essentiel: "Essentiel", complet: "Complet", expert: "Expert" };
+
+/** @param {{ where: 'coach'|'eleve' }} props */
+export function DemoTop({ where }) {
+  const w = useWorld();
+  const [open, setOpen] = useState(false);
+  const live = !!w.live?.running;
+  return html`<div class="demo-top">
+    <button type="button" class="demo-ribbon" aria-haspopup="dialog" onClick=${() => { haptic("tap"); setOpen(true); }}>
+      <i class=${live ? "live" : ""} aria-hidden="true"></i>${live ? "Démo · en direct" : "Démo · données fictives"}
+      <${Icon} name="chevron-down" class="ico" />
+    </button>
+  </div>
+  <${DemoMenu} open=${open} onClose=${() => setOpen(false)} where=${where} />`;
+}
+
+/** @param {{ open: boolean, onClose: () => void, where: 'coach'|'eleve' }} props */
+export function DemoMenu({ open, onClose, where }) {
+  const w = useWorld();
+  const nav = useNav();
+  const confirm = useConfirm();
+  const toast = useToast();
+  const width = useWindowWidth();
+  const [pick, setPick] = useState(false);
+  const [perso, setPerso] = useState(false);
+  const coach = w.coach;
+  const me = w.clients.find(c => c.id === w.me.clientId) || null;
+  /** @param {string} to */
+  const go = to => { onClose(); nav.go(to); };
+  const reset = async () => {
+    const ok = await confirm({ title: "Repartir de zéro ?", text: "La démo revient à son état de départ : tes changements sont effacés. Le nom et la couleur restent.", confirmLabel: "Repartir de zéro", danger: true });
+    if (!ok) return;
+    onClose();
+    try { await makeDemo(); toast("Démo remise à zéro.", { tone: "ok" }); nav.go(where === "eleve" ? "/eleve" : "/coach", { replace: true }); }
+    catch { toast("La démo n'a pas pu être recréée. Réessaie.", { tone: "danger" }); }
+  };
+  return html`
+  <${Sheet} open=${open && !pick && !perso} onClose=${onClose} title="Démo">
+    <div class="stack" style="--gap:18px">
+      <div class="who">
+        <div class="app-logo s" aria-hidden="true">é</div>
+        <div class="grow"><div class="strong clamp1">${where === "coach" ? `Espace coach de ${coach ? `${coach.firstName} ${coach.lastName}`.trim() : "Léa"}` : `App de ${me?.firstName || "l'élève"}`}</div>
+          <div class="small muted">Données fictives, sur cet appareil. ${w.clients.length} élèves, 12 semaines d'historique.</div></div>
+      </div>
+      <div>
+        <${SectionHead} title="Changer d'espace" />
+        <${List}>
+          <${Row} icon="clipboard-list" title="Espace coach" sub=${coach ? `${coach.firstName} · ${w.clients.length} élèves` : ""} chevron selected=${where === "coach"} onClick=${() => go("/coach")} />
+          <${Row} icon="smartphone" tone="ok" title="App élève" sub=${me ? `Vue de ${me.firstName} ${me.lastName} · changer d'élève` : "Choisir un élève"} chevron selected=${where === "eleve"} onClick=${() => setPick(true)} />
+          ${FLAGS.presentation && width >= 1100 && html`<${Row} icon="monitor" tone="neutral" title="Mode présentation" sub="Coach et élève côte à côte" chevron onClick=${() => go("/presentation")} />`}
+          <${Row} icon="dumbbell" tone="info" title="Je m'entraîne seul" sub="Quitter la démo : tes vraies données" chevron onClick=${() => go("/solo")} />
+        <//>
+      </div>
+      ${FLAGS.live && html`<div><${SectionHead} title="Scénario en direct" /><${LiveControls} /></div>`}
+      <div>
+        <${SectionHead} title="Démo" />
+        <${List}>
+          <${Row} icon="palette" title="Mettre la démo à ton nom" sub="Prénom et couleur, en 10 secondes" chevron onClick=${() => setPerso(true)} />
+          <${Row} icon="rotate-ccw" tone="warn" title="Repartir de zéro" sub="Revenir à l'état de départ" onClick=${reset} />
+          <${Row} icon="log-out" tone="neutral" title="Quitter la démo" sub="Retour à l'accueil" onClick=${() => go("/")} />
+        <//>
+      </div>
+    </div>
+  <//>
+  <${StudentPicker} open=${open && pick} onClose=${() => setPick(false)} onPick=${(/** @type {string} */ id) => { setPick(false); onClose(); pickStudent(id); nav.go("/eleve"); }} />
+  <${PersonalizeSheet} open=${open && perso} onClose=${() => setPerso(false)} onDone=${() => { setPerso(false); onClose(); toast("Ta démo est prête.", { tone: "ok" }); nav.go(where === "eleve" ? "/eleve" : "/coach", { replace: true }); }} />`;
+}
+
+/** L'élève dont on montre l'app (démo et présentation). @param {string} id */
+export function pickStudent(id) {
+  store.update("Changer d'élève", w => (w.me.clientId === id ? w : { ...w, me: { clientId: id } }), { undoable: false });
+}
+
+/** @param {{ open: boolean, onClose: () => void, onPick: (id: string) => void }} props */
+export function StudentPicker({ open, onClose, onPick }) {
+  const w = useWorld();
+  const list = [...w.clients].filter(c => c.status !== "termine").sort((a, b) => a.firstName.localeCompare(b.firstName, "fr"));
+  return html`<${Sheet} open=${open} onClose=${onClose} title="Voir l'app de…">
+    <${Notice} tone="info">Chaque élève voit l'app selon son niveau : Essentiel, Complet ou Expert.<//>
+    <div class="mt12"><${List}>
+      ${list.map(c => html`<${Row} key=${c.id} avatar=${html`<${Avatar} person=${c} />`} title=${`${c.firstName} ${c.lastName}`}
+        sub=${c.goal?.label || ""} selected=${c.id === w.me.clientId}
+        right=${html`<${Badge} tone=${c.level === "expert" ? "accent" : c.level === "complet" ? "info" : "neutral"}>${LEVEL[c.level] || c.level}<//>`}
+        onClick=${() => { haptic("tick"); onPick(c.id); }} />`)}
+    <//></div>
+  <//>`;
+}

@@ -1,0 +1,20 @@
+{
+  "name": "Élan — coachs et élèves",
+  "short_name": "Élan",
+  "description": "Le copilote des coachs sportifs indépendants et de leurs élèves.",
+  "id": "./",
+  "start_url": "./#/",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#F2F3F6",
+  "theme_color": "#6D5BFF",
+  "lang": "fr",
+  "dir": "ltr",
+  "categories": ["health", "fitness", "productivity"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

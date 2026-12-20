@@ -1,0 +1,91 @@
+// @ts-check
+/* Coquille de l'app élève (démo et solo) : onglets, routes, barrière d'erreur par écran. Un élève invité qui n'a pas
+   encore rejoint voit l'accueil (JoinFlow) ; pendant une séance guidée, les onglets s'effacent. */
+import { html, useEffect } from "../../lib/html.js";
+import { useNav } from "../../lib/nav.js";
+import { useWorld } from "../../lib/store.js";
+import { ErrorBoundary, SideNav, TabBar, Empty } from "../../ui/components.js";
+import { initials } from "../../lib/format.js";
+import { TodayView } from "./today.js";
+import { ReadinessView } from "./readiness.js";
+import { SessionsView } from "./sessions.js";
+import { SessionRunner } from "./session.js";
+import { ProgressView } from "./progress.js";
+import { ThreadView } from "./thread.js";
+import { AssistantView } from "./assistant.js";
+import { WeeklyView } from "./weekly.js";
+import { StudentSettings } from "./settings.js";
+import { PrivacyView } from "./privacy.js";
+import { CycleView } from "./cycle.js";
+import { HealthView } from "./health.js";
+import { DictationView } from "./dictation.js";
+import { JoinFlow } from "./onboarding.js";
+
+/** @param {{ base: string, mode: 'demo'|'solo' }} props */
+export function StudentShell({ base, mode }) {
+  const w = useWorld();
+  const nav = useNav();
+  const me = w.clients.find(c => c.id === w.me.clientId) || null;
+  if (!me) {
+    return html`<div class="shell"><div class="shell-main"><div class="scroll"><div class="page top-safe">
+      <${Empty} icon="user" title="Aucun profil élève" text="Choisis un élève dans le menu de la démo." />
+    </div></div></div></div>`;
+  }
+  if (mode === "demo" && me.invite && !me.invite.joinedAt) {
+    return html`<div class="shell"><div class="shell-main">
+      <${ErrorBoundary} key=${`join-${me.id}`} where="eleve:accueil"><${JoinFlow} base=${base} clientId=${me.id} /><//>
+    </div></div>`;
+  }
+  const rest = nav.path.startsWith(base) ? nav.path.slice(base.length) : "";
+  const [a = "", b = ""] = rest.split("/").filter(Boolean);
+  const p = { base, mode };
+  /** @type {any} */
+  let view = null;
+  let tab = "today";
+  let immersive = false;
+  if (a === "") view = html`<${TodayView} ...${p} />`;
+  else if (a === "forme") view = html`<${ReadinessView} ...${p} />`;
+  else if (a === "dicter") view = html`<${DictationView} ...${p} />`;
+  else if (a === "seances") { tab = "seances"; view = html`<${SessionsView} ...${p} />`; }
+  else if (a === "seance" && b) { tab = "seances"; immersive = true; view = html`<${SessionRunner} ...${p} key=${b} />`; }
+  else if (a === "progres") { tab = "progres"; view = html`<${ProgressView} ...${p} />`; }
+  else if (a === "fil") { tab = "fil"; view = html`<${ThreadView} ...${p} />`; }
+  else if (a === "assistant") { tab = "fil"; view = html`<${AssistantView} ...${p} />`; }
+  else if (a === "bilan") view = html`<${WeeklyView} ...${p} />`;
+  else if (a === "moi") { tab = "moi"; view = html`<${StudentSettings} ...${p} />`; }
+  else if (a === "confidentialite") { tab = "moi"; view = html`<${PrivacyView} ...${p} />`; }
+  else if (a === "cycle") { tab = "moi"; view = html`<${CycleView} ...${p} />`; }
+  else if (a === "sante") { tab = "moi"; view = html`<${HealthView} ...${p} />`; }
+  else view = html`<${GoTo} to=${base} />`;
+  const coach = w.coach;
+  const unread = coach ? w.messages.filter(m => m.clientId === me.id && m.from === "coach" && !m.seenAt).length : 0;
+  const tabs = [
+    { id: "today", label: "Aujourd'hui", icon: "house" },
+    { id: "seances", label: "Séances", icon: "dumbbell" },
+    { id: "progres", label: "Progrès", icon: "trending-up" },
+    coach ? { id: "fil", label: coach.firstName, icon: "message-circle", badge: unread || null } : { id: "fil", label: "Assistant", icon: "sparkles" },
+    { id: "moi", label: "Moi", icon: "user" },
+  ];
+  /** @param {string} id */
+  const select = id => {
+    const to = id === "today" ? base : `${base}/${id === "fil" && !coach ? "assistant" : id}`;
+    if (to !== nav.path) nav.go(to, { replace: true });
+  };
+  const brand = coach
+    ? { mark: initials(coach.firstName, coach.lastName), name: `Avec ${coach.firstName}` }
+    : { mark: initials(me.firstName, me.lastName), name: me.firstName };
+  return html`<div class="shell">
+    ${!immersive && html`<${SideNav} brand=${brand} tabs=${tabs} active=${tab} onSelect=${select} />`}
+    <div class="shell-main">
+      <${ErrorBoundary} key=${nav.path} where=${`eleve:${a || "aujourdhui"}`} onReset=${() => nav.go(base, { replace: true })}>${view}<//>
+      ${!immersive && html`<${TabBar} tabs=${tabs} active=${tab} onSelect=${select} />`}
+    </div>
+  </div>`;
+}
+
+/** @param {{ to: string }} props */
+function GoTo({ to }) {
+  const nav = useNav();
+  useEffect(() => { nav.go(to, { replace: true }); }, [to]);
+  return null;
+}

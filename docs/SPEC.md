@@ -167,7 +167,7 @@ useNow(intervalMs)              // horloge (démo : réelle)
 /** Carte de la file « À traiter » (calculée, jamais stockée ; seul son état l'est) */
 /** @typedef {{ id:string, clientId:string, type:'securite'|'question'|'bilan'|'decrochage'|'decision'|'bravo'|'activite',
  *   rank:number, title:string, why:string, at:number, actions:{id:string, label:string, primary?:boolean}[], ref?:any }} Card */
-/** @typedef {{ v:1, ns:'demo'|'solo', seed?:number, createdAt:number, coach:Coach|null, clients:Client[],
+/** @typedef {{ v:1, ns:'demo'|'solo', seed?:number, appVersion?:string, createdAt:number, coach:Coach|null, clients:Client[],
  *   programs:Program[], days:Record<string, Record<string, Day>>, messages:Message[], checkins:Checkin[],
  *   decisions:Decision[], cards:Record<string,{done?:number, snoozedUntil?:number}>, me:{clientId:string|null},
  *   live?:{running:boolean, step:number, startedAt:number, speed:number} }} World */

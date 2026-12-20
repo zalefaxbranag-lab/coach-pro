@@ -1,0 +1,77 @@
+// Contrôles statiques : service worker à jour, imports résolus, aucune API dangereuse, isolement de l'origine.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, existsSync, readdirSync, statSync } from "node:fs";
+import { join, dirname, relative, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { render, listFiles } from "../tools/sw-manifest.mjs";
+
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const walk = d => readdirSync(d).flatMap(n => { const p = join(d, n); return statSync(p).isDirectory() ? walk(p) : [p]; });
+const srcFiles = walk(join(ROOT, "src")).filter(p => p.endsWith(".js"));
+const rel = p => relative(ROOT, p).split(sep).join("/");
+/** Code sans les commentaires (pour ne pas signaler une règle citée en commentaire). */
+const code = p => readFileSync(p, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/.*$/gm, "$1");
+
+test("sw.js est à jour (liste des fichiers et empreinte)", () => {
+  const { next, current } = render();
+  assert.equal(current, next, "lance : node tools/sw-manifest.mjs");
+});
+
+test("chaque import pointe vers un fichier existant et mis en cache", () => {
+  const cached = new Set(listFiles());
+  const seen = new Set();
+  const queue = [join(ROOT, "src/boot.js")];
+  while (queue.length) {
+    const f = queue.pop();
+    if (seen.has(f)) continue;
+    seen.add(f);
+    assert.ok(existsSync(f), `fichier manquant : ${rel(f)}`);
+    assert.ok(cached.has(rel(f)), `pas dans le cache hors ligne : ${rel(f)}`);
+    const txt = readFileSync(f, "utf8");
+    for (const m of txt.matchAll(/(?:^|[\s;])(?:import|export)\s[^"'`]*?from\s*["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)/gm)) {
+      const spec = m[1] || m[2];
+      assert.ok(spec.startsWith("."), `import non relatif interdit (${spec}) dans ${rel(f)}`);
+      queue.push(join(dirname(f), spec));
+    }
+  }
+  assert.ok(seen.size > 20, "graphe d'imports trop petit : le parcours a échoué");
+});
+
+test("aucune API dangereuse dans le code de l'app", () => {
+  const banned = [/\.innerHTML\s*=/, /\.outerHTML\s*=/, /insertAdjacentHTML/, /dangerouslySetInnerHTML/, /\beval\s*\(/, /new\s+Function\s*\(/,
+    /document\.write/, /srcdoc/, /["'`]javascript:/i, /setAttribute\(\s*["']on/i];
+  for (const f of srcFiles) {
+    const c = code(f);
+    for (const re of banned) assert.ok(!re.test(c), `${rel(f)} : motif interdit ${re}`);
+  }
+});
+
+test("isolement : stockage local et caches toujours préfixés elan1", () => {
+  for (const f of srcFiles) {
+    const c = code(f);
+    for (const m of c.matchAll(/localStorage\.(?:setItem|getItem|removeItem)\(\s*([^,)]+)/g)) {
+      const arg = m[1].trim();
+      assert.ok(/^["'`]elan1\./.test(arg) || /^(KEY|PROFILE_KEY|SOLO_ACCENT_KEY|[A-Z_]+_KEY)$/.test(arg) || /^`\$\{LS_PREFIX\}/.test(arg),
+        `${rel(f)} : clé localStorage non préfixée (${arg})`);
+    }
+    assert.ok(!/localStorage\.clear\(/.test(c), `${rel(f)} : localStorage.clear() interdit (autre app sur l'origine)`);
+    assert.ok(!/indexedDB\.deleteDatabase/.test(c) || /elan1/.test(c), `${rel(f)} : suppression de base IndexedDB suspecte`);
+    for (const m of c.matchAll(/caches\.delete\(([^)]*)\)/g)) {
+      assert.ok(/startsWith\(\s*["']elan1-["']\s*\)/.test(c), `${rel(f)} : caches.delete sans filtre elan1-`);
+      void m;
+    }
+  }
+  const sw = readFileSync(join(ROOT, "sw.js"), "utf8");
+  assert.match(sw, /key\.startsWith\("elan1-"\) && key !== CACHE/);
+  assert.ok(!/caches\.delete\((?!key\))/.test(sw), "sw.js ne doit supprimer que ses propres caches");
+  const idb = readFileSync(join(ROOT, "src/config.js"), "utf8");
+  assert.match(idb, /IDB_NAME = "elan1-data"/);
+});
+
+test("aucune ressource tierce dans la page", () => {
+  const html = readFileSync(join(ROOT, "index.html"), "utf8");
+  for (const m of html.matchAll(/(?:src|href)="([^"]+)"/g)) assert.ok(!/^(https?:)?\/\//.test(m[1]), `ressource externe : ${m[1]}`);
+  assert.match(html, /script-src 'self';/);
+  assert.ok(!/<script>(?!\s*<\/script>)/.test(html.replace(/<script [^>]*src=[^>]*><\/script>/g, "")), "script en ligne interdit");
+});
