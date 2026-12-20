@@ -127,6 +127,8 @@ export function PainSheet({ onClose, item, me, w, plan, mode }) {
   const stop = useStopScreen();
   const coach = mode === "demo" ? w.coach : null;
   const R = E.rulesOf(w);
+  /** Le coach voit-il les notes de forme sous le seuil ? (consentement « forme » de l'élève) */
+  const formShared = !!coach && (me.consent || /** @type {any} */ ({})).forme !== false;
   const first = (item && item.zones[0]) || (me.health && me.health.zones && me.health.zones[0] ? me.health.zones[0].zone : null);
   const [zone, setZone] = useState(/** @type {string|null} */ (first));
   const [score, setScore] = useState(/** @type {number|null} */ (null));
@@ -141,14 +143,9 @@ export function PainSheet({ onClose, item, me, w, plan, mode }) {
     const at = Date.now();
     const before = plan;
     const z = zone, sc = score;
-    const token = store.update("Douleur signalée", x => {
-      let n = E.reportPain(x, { clientId: me.id, zone: z, score: sc, note: text || undefined }, at);
-      // Sous le seuil, le moteur ne transmet pas la note : on l'envoie au coach comme un message de l'élève.
-      if (text && coach && sc < R.painThreshold) {
-        n = E.sendMessage(n, { clientId: me.id, from: "eleve", kind: "texte", text, ref: { type: "alerte", id: `pain_${plan.date}_${z}`, label: `Gêne ${E.zoneAu(z)}` } }, at);
-      }
-      return n;
-    });
+    // La note reste dans la douleur : le coach la lit dans l'alerte au-dessus du seuil, sinon seulement si l'élève
+    // partage sa forme (consentement « forme »). Elle n'est jamais envoyée comme un message.
+    const token = store.update("Douleur signalée", x => E.reportPain(x, { clientId: me.id, zone: z, score: sc, note: text || undefined }, at));
     if (!token) { toast("Impossible d'enregistrer. Réessaie.", { tone: "danger" }); return; }
     const after = E.todayFor(token, me.id, at);
     /** @type {string[]} */
@@ -174,7 +171,7 @@ export function PainSheet({ onClose, item, me, w, plan, mode }) {
           ? html`<div><div class="eyebrow sa-sheet-eyebrow">Ce qui change</div><ul class="sa-list">${result.changes.map(c => html`<li key=${c}>${c}</li>`)}</ul></div>`
           : html`<p class="small sub">${result.prudent ? "Séance passée en mode prudent : une série de moins et pas de hausse de charge." : `Aucun exercice restant ne sollicite ${E.zoneLe(result.zone)}.`}</p>`)}
         ${result.above && coach && html`<${Notice} tone="info" icon="message-circle">${coach.firstName} est au courant.<//>`}
-        ${!result.above && coach && note.trim() && html`<p class="small muted">Ta note est partie à ${coach.firstName}.</p>`}
+        ${!result.above && coach && note.trim() && html`<p class="small muted">${formShared ? `${coach.firstName} pourra lire ta note dans ton suivi.` : "Ta note reste pour toi."}</p>`}
         ${result.consult && html`<${Notice} tone="warn">${result.consult}<//>`}
       </div>
     <//>`;
@@ -193,7 +190,7 @@ export function PainSheet({ onClose, item, me, w, plan, mode }) {
         <${PainScale} score=${score} onPick=${setScore} />
       </div>
       <div>
-        <div class="sa-q">Un mot ? <span class="sa-q-word">Facultatif${coach ? `, lu par ${coach.firstName}` : ""}</span></div>
+        <div class="sa-q">Un mot ? <span class="sa-q-word">Facultatif${coach ? (formShared ? `, lu par ${coach.firstName}` : `, lu par ${coach.firstName} seulement à partir de ${R.painThreshold}/10`) : ""}</span></div>
         <${TextArea} value=${note} onInput=${setNote} rows=${2} maxLength=${500} label="Note sur la douleur" placeholder="Depuis quand, quel mouvement…" />
       </div>
       <p class="xs muted">Douleur forte, malaise, douleur dans la poitrine : arrête la séance et demande de l'aide.</p>

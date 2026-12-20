@@ -7,7 +7,7 @@ import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { dayKey, mondayOf, addDays, tsAt, fmtDayRel, fmtLong, fmtDuration, fmtTime } from "../../lib/dates.js";
 import { cap, pluralWord, joinFr } from "../../lib/format.js";
-import { autopilot, clientOf, coachTzOf, undoDecision, approveDecision, refuseDecision } from "../../engine/index.js";
+import { autopilot, clientOf, coachTzOf, undoDecision, approveDecision, refuseDecision, canUndo } from "../../engine/index.js";
 import { TopBar, Segmented, Avatar, Status, Badge, Empty, Button } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
@@ -47,11 +47,11 @@ export function dayTitle(key, today) {
 }
 
 /**
- * Une décision peut-elle être annulée d'ici ? Même règle que les reçus du moteur (`receiptsFor`) : la logistique
- * appliquée. Une hausse de charge se recalcule à chaque séance : « Annuler » n'y changerait rien.
- * @param {Decision} d
+ * Une décision peut-elle être annulée d'ici ? Règle du moteur, vue par le coach (`receiptsFor(…, { by: "coach" })`) :
+ * seulement si l'annulation défait vraiment quelque chose (séance décalée à venir, charge prévue, calories…).
+ * @param {World} w @param {Decision} d @param {number} now
  */
-export const undoable = d => d.family === "logistique" && d.status === "appliquee";
+export const undoable = (w, d, now) => canUndo(w, d, now, "coach");
 
 /** Ajustements de routine, regroupés par jour (sinon ils noient ce qui compte : charges, séances décalées…). */
 const ROUTINE = /** @type {Record<string, [string, string]>} */ ({
@@ -113,7 +113,10 @@ export function AutopilotView({ base }) {
     .filter(d => d && d.status === "proposee" && d.at <= now && clientOf(w, d.clientId))
     .sort((a, b) => b.at - a.at), [w, k]);
   const entries = useMemo(() => detailEntries(list, d => dayKey(d.at, tz)), [list, tz]);
-  const days = groupBy(entries.slice(0, limit), e => dayKey(e.at, tz));
+  const shown = entries.slice(0, limit);
+  const days = groupBy(shown, e => dayKey(e.at, tz));
+  // Calculé pour les seules lignes affichées (le moteur simule chaque annulation).
+  const cancellable = useMemo(() => new Set(shown.flatMap(e => (e.d && undoable(w, e.d, now) ? [e.d.id] : []))), [w, k, entries, limit]);
 
   /** @param {Decision} d */
   const cancel = d => {
@@ -226,7 +229,7 @@ export function AutopilotView({ base }) {
                   ${d.rule && html`<span class="ca-rule"><${Icon} name="sliders-horizontal" /><span>${d.rule}</span></span>`}
                   <div class="ca-decrow-foot">
                     <${Status} tone=${st.tone} icon=${st.icon} label=${st.label} />
-                    ${undoable(d) && html`<button type="button" class="btn ghost ca-tap ca-undo" onClick=${() => cancel(d)}
+                    ${cancellable.has(d.id) && html`<button type="button" class="btn ghost ca-tap ca-undo" onClick=${() => cancel(d)}
                         aria-label=${`Annuler pour ${(c && c.firstName) || "l'élève"} : ${d.title}`}><${Icon} name="undo-2" />Annuler</button>`}
                   </div>
                 </div>

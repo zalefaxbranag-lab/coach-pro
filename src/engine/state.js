@@ -1,0 +1,157 @@
+// @ts-check
+/**
+ * État d'un élève vu par le coach : dernière activité, phrase d'état (« Julie est en séance : 3 séries sur 16. »),
+ * ton et icône. Respecte les consentements (rien de ce que l'élève ne partage pas n'apparaît).
+ */
+import { signed } from "../lib/format.js";
+import { fmtKg } from "./util.js";
+import { zoneLabel } from "../domain/zones.js";
+import { agenda } from "./agenda.js";
+import { metrics, lastEntryAt, rapidLoss } from "./metrics.js";
+import { painOf, zoneAu, longPain } from "./readiness.js";
+import { sessionInProgress } from "./session.js";
+import { rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, dn, kn, gap, shift, mondayDn, logsOf, setsOf, countsForAgenda, isNum, roundTo, dayWord, dayKeyOf } from "./util.js";
+import { seanceNom, doneOf } from "./words.js";
+import { arr } from "./ops.js";
+import { isRecordSet } from "./progression.js";
+
+/** @typedef {import("../lib/types.js").World} World */
+/** @typedef {import("../lib/types.js").Client} Client */
+/**
+ * @typedef {{ tone:'ok'|'info'|'warn'|'danger', label:string,
+ *   icon:'circle-check'|'info'|'triangle-alert'|'shield-alert'|'flame'|'trophy'|'dumbbell'|'moon'|'clock',
+ *   sentence:string, detail:string, lastActivityAt:number|null }} ClientState
+ */
+
+/**
+ * Dernière activité d'un élève : ses saisies, ses messages, et les séances notées par le coach en présentiel.
+ * @param {World} world @param {Client} c @param {number} now @returns {number|null}
+ */
+export function lastActivityAt(world, c, now) {
+  const days = daysOf(world, c.id);
+  const t = dn(todayOf(c, now));
+  let last = 0;
+  for (let d = t; d >= t - 90 && !last; d--) {
+    const day = days[kn(d)];
+    if (!day) continue;
+    last = Math.max(last, lastEntryAt(day));
+    if (c.format !== "distance") for (const l of logsOf(day)) if (l.by === "coach" && countsForAgenda(l)) last = Math.max(last, l.endedAt || l.startedAt || 0);
+  }
+  for (const m of arr(world.messages)) if (m && m.clientId === c.id && m.from === "eleve" && m.at <= now && m.at > last) last = m.at;
+  return last > 0 && last <= now ? last : last > now ? now : null;
+}
+
+/** Semaines d'affilée sans séance manquée (semaines pleines, au moins 2 séances faites). @param {import("./agenda.js").Agenda} ag */
+export function streakWeeks(ag) {
+  const t = dn(ag.date);
+  const lastMon = mondayDn(t) - 7;
+  let n = 0;
+  for (let w = lastMon; w >= lastMon - 7 * 8; w -= 7) {
+    const days = ag.days.filter(d => dn(d.date) >= w && dn(d.date) < w + 7);
+    if (days.length < 7) break;
+    if (days.some(d => d.status === "manquee" && !d.sick)) break;
+    if (days.filter(d => d.status === "faite").length < 2) break;
+    n++;
+  }
+  return n;
+}
+
+/**
+ * Phrase d'état d'un élève pour le coach.
+ * @param {World} world @param {string} clientId @param {number} now @returns {ClientState}
+ */
+export function clientState(world, clientId, now) {
+  const c = clientOf(world, clientId);
+  if (!c) return { tone: "info", label: "Inconnu", icon: "info", sentence: "Élève introuvable.", detail: "", lastActivityAt: null };
+  const first = c.firstName || "Ton élève";
+  const days = daysOf(world, c.id);
+  const today = todayOf(c, now);
+  const R = rulesOf(world);
+  const last = lastActivityAt(world, c, now);
+  const consent = c.consent || /** @type {any} */ ({});
+  const program = programFor(world, c.id);
+  const detail = detailOf(world, c, now);
+  /** @param {ClientState["tone"]} tone @param {string} label @param {ClientState["icon"]} icon @param {string} sentence @returns {ClientState} */
+  const out = (tone, label, icon, sentence) => ({ tone, label, icon, sentence, detail, lastActivityAt: last });
+  if (c.status === "en_pause") return out("info", "En pause", "moon", `Suivi en pause : rien de prévu pour ${first}.`);
+  if (c.status === "termine") return out("info", "Terminé", "moon", `Suivi terminé avec ${first}.`);
+  const live = sessionInProgress(world, c.id, now);
+  if (live) return out("info", "En séance", "dumbbell", `${first} est en séance : ${doneOf(live.setsDone, live.setsPlanned, "série")}.`);
+  // Sécurité
+  if (c.health && c.health.flagged && !c.health.coachAck) return out("danger", "Sécurité", "shield-alert", `${first} a répondu « oui » au questionnaire santé.`);
+  if (consent.forme !== false) {
+    for (const date of [today, shift(today, -1)]) {
+      const p = painOf(days[date] && days[date].readiness);
+      if (p && p.score >= R.painThreshold) return out("danger", "Sécurité", "shield-alert", `${first} a mal ${zoneAu(p.zone)} (${p.score}/10) ${date === today ? "aujourd'hui" : "depuis hier"}.`);
+    }
+    const lp = longPain(days, today);
+    if (lp) return out("warn", "À surveiller", "triangle-alert", `${first} signale une douleur ${zoneAu(lp.zone)} depuis plus de 7 jours.`);
+  }
+  if (consent.corps !== false && rapidLoss(days, today)) return out("danger", "Sécurité", "shield-alert", `${first} perd plus de 1 % de son poids par semaine.`);
+  // Nouvel élève
+  if (c.since && gap(c.since, today) < 3) return out("info", "Nouveau", "info", `${first} a rejoint ton suivi ${dayWord(c.since, today)}.`);
+  // Décrochage
+  const lastDay = last ? dayKeyOf(last, tzOf(c)) : null;
+  const silent = lastDay ? gap(lastDay, today) : c.since ? gap(c.since, today) : 0;
+  const ag = program ? agenda(c, program, days, R, now, { decisions: world.decisions }) : null;
+  if (c.format !== "presentiel" && silent >= 3 && ag) {
+    const missed = ag.days.filter(d => d.status === "manquee" && !d.sick && (!lastDay || d.date > lastDay) && d.date < today);
+    if (missed.length || (ag.schedule.mode === "souple" && silent >= 4)) return out("warn", "À relancer", "triangle-alert", `${first} n'a rien noté depuis ${silent} jours.`);
+  }
+  // Question sans réponse
+  const lastCoach = arr(world.messages).reduce((m, x) => (x && x.clientId === c.id && x.from === "coach" && x.at <= now ? Math.max(m, x.at) : m), 0);
+  const waiting = arr(world.messages).find(x => x && x.clientId === c.id && x.from === "eleve" && x.at > lastCoach && x.at <= now && x.kind !== "reaction" && !isAck(x.text));
+  if (waiting) return out("warn", "Question", "clock", `${first} attend ta réponse.`);
+  if (!ag) return out("info", "Sans programme", "info", `${first} attend son programme.`);
+  // Bravo
+  for (const date of [today, shift(today, -1)]) {
+    const pr = logsOf(days[date]).filter(l => l.by !== "coach" && countsForAgenda(l)).flatMap(l => setsOf(l)).find(isRecordSet);
+    if (pr) return out("ok", "Record", "trophy", `${first} a battu un record ${date === today ? "aujourd'hui" : "hier"}.`);
+  }
+  const td = ag.today;
+  if (td.kind === "faite" && !td.abandoned) return out("ok", "Séance faite", "circle-check", `Séance faite aujourd'hui : ${td.name}.`);
+  const streak = streakWeeks(ag);
+  if (streak >= 4) return out("ok", "Régulier", "flame", `${first} n'a manqué aucune séance depuis ${streak} semaines.`);
+  const wk = ag.week;
+  const planned = wk.filter(d => d.kind === "seance" && !d.optional).length;
+  const done = wk.filter(d => d.status === "faite").length;
+  if (done > 0) return out("ok", "Tout roule", "circle-check", `Tout roule : ${done} ${done > 1 ? "séances" : "séance"} sur ${Math.max(planned, done)} cette semaine.`);
+  if (ag.next) return out("ok", "Tout roule", "circle-check", `Tout roule : prochaine séance ${dayWord(ag.next.date, today)} (${seanceNom(ag.next.name)}).`);
+  return out("ok", "Tout roule", "circle-check", "Tout roule.");
+}
+
+/** Accusé de réception pur (« merci », « ok »…) : n'appelle pas de réponse. @param {string|undefined} t */
+export function isAck(t) {
+  if (typeof t !== "string") return false;
+  const s = t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z\s]/g, " ").replace(/\s+/g, " ").trim();
+  if (!s) return true;
+  return /^(merci( beaucoup| bien| a toi| encore)?( coach)?|ok( merci)?|okay|d accord( merci)?|top( merci)?|super( merci)?|parfait( merci)?|genial|cool|ca marche( merci)?|yes|oui|bien recu|recu|nickel|bonne soiree|bonne journee|a demain|merci pour tout)( [a-z]+)?$/.test(s) && s.split(" ").length <= 4;
+}
+
+/**
+ * Détail de la fiche : « Semaine 6 · 3 séances sur 3 · poids −0,4 kg/sem. · genou à ménager ».
+ * @param {World} world @param {Client} c @param {number} now
+ */
+function detailOf(world, c, now) {
+  const today = todayOf(c, now);
+  const parts = [];
+  if (c.since) parts.push(`Semaine ${Math.max(1, Math.floor(gap(c.since, today) / 7) + 1)}`);
+  const program = programFor(world, c.id);
+  if (program) {
+    const mon = kn(mondayDn(dn(today)));
+    const m = metrics(c, daysOf(world, c.id), mon, today, { program, today, viewer: "coach" });
+    const sc = program.schedule;
+    const perWeek = sc && sc.mode === "fixe" ? sc.days.length : sc && sc.mode === "souple" ? sc.perWeek : 3;
+    parts.push(doneOf(m.done, perWeek));
+    const consent = c.consent || /** @type {any} */ ({});
+    if (consent.corps !== false) {
+      const m4 = metrics(c, daysOf(world, c.id), shift(today, -27), today, { program, today, viewer: "coach" });
+      if (isNum(m4.weightSlope)) parts.push(`poids ${signed(roundTo(m4.weightSlope, 1))} kg/sem.`);
+      else if (isNum(m4.weightLast)) parts.push(`poids ${fmtKg(m4.weightLast)}`);
+    }
+  }
+  const zones = c.health && Array.isArray(c.health.zones) ? c.health.zones : [];
+  if (zones.length && (!c.consent || c.consent.forme !== false)) parts.push(`${zones.map(z => zoneLabel(z.zone).toLowerCase()).join(", ")} à ménager`);
+  return parts.join(" · ").replace(/ +/g, " ");
+}
+

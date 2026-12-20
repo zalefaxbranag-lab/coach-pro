@@ -2,8 +2,8 @@
 /* Séance guidée : logique pure (étapes, textes de cible, repos, horloges des blocs minutés, récapitulatif).
    Aucun accès au DOM ni à Preact : ce module est testé sous Node (tests/views/e1-session.test.js). */
 import { fmtSec, fmtDist } from "../../domain/program.js";
-import { getExercise } from "../../domain/exercises.js";
 import { num } from "../../lib/format.js";
+import { isRecordSet } from "../../engine/index.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
 /** @typedef {import("../../engine/session.js").PlanItem} PlanItem */
@@ -441,11 +441,11 @@ export function ivClock(st, cfg, now) {
 export const tonnage = sets => Math.round(sets.reduce((t, s) => t + (isNum(s.kg) && isNum(s.reps) ? /** @type {number} */ (s.kg) * /** @type {number} */ (s.reps) : 0), 0));
 
 /**
- * Record qui a du sens pour l'élève : le moteur marque toute meilleure série, y compris en mobilité ou en
- * respiration ; on ne fête pas ceux-là.
+ * Record qui a du sens pour l'élève (règle du moteur : exercice chargé ou compté en répétitions, jamais mobilité,
+ * respiration, gainage tenu ni cardio).
  * @param {{pr?: boolean, exerciseId?: string}|null|undefined} s
  */
-export const isRecord = s => !!(s && s.pr) && getExercise(s.exerciseId)?.region !== "mobilite";
+export const isRecord = s => isRecordSet(/** @type {any} */ (s));
 /** Nombre de records d'une liste de séries. @param {SetLog[]|null|undefined} sets */
 export const countRecords = sets => (Array.isArray(sets) ? sets : []).filter(isRecord).length;
 

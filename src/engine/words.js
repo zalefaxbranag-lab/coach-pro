@@ -1,0 +1,92 @@
+// @ts-check
+/**
+ * Petits outils de langue pour les phrases du moteur (français, tutoiement, phrases courtes).
+ * Purs : aucune horloge, tout vient des arguments.
+ */
+import { getExercise } from "../domain/exercises.js";
+import { fmtTime, dayName, fmtDM } from "../lib/dates.js";
+import { plural } from "../lib/format.js";
+import { fmtKg, num, secTxt } from "./util.js";
+import { gap, wdn, dn, isNum, dayKeyOf } from "./util.js";
+
+/** « séance A », « séance « Haut A » ». @param {string|undefined} name */
+export function seanceNom(name) {
+  const n = (name || "").trim();
+  if (!n) return "séance";
+  if (/^s[ée]ance\b/i.test(n)) return `séance${n.slice(6)}`;
+  return `séance « ${n} »`;
+}
+/**
+ * « 2 séances sur 3 », « 1 série sur 4 » ; au-delà du prévu, jamais « 2 séances sur 1 » : « 2 séances faites (1 prévue) ».
+ * @param {number} done @param {number} planned @param {string} [unit]  nom féminin : « séance » (défaut) ou « série »
+ */
+export function doneOf(done, planned, unit = "séance") {
+  const d = Math.max(0, Math.round(isNum(done) ? done : 0)), p = Math.max(0, Math.round(isNum(planned) ? planned : 0));
+  if (d > p) return `${d} ${unit}s faites (${p} ${p > 1 ? "prévues" : "prévue"})`;
+  return `${d} ${d > 1 ? `${unit}s` : unit} sur ${p}`;
+}
+/** « la séance A ». @param {string|undefined} name */
+export const laSeance = name => `la ${seanceNom(name)}`;
+/** « Séance A ». @param {string|undefined} name */
+export const SeanceNom = name => { const s = seanceNom(name); return s[0].toUpperCase() + s.slice(1); };
+
+/**
+ * Jour pour un texte gardé (reçus, décisions) : nom du jour s'il est à moins d'une semaine de `ref`, sinon « le 24 déc. ».
+ * @param {string} key @param {string} ref
+ */
+export function jourTxt(key, ref) {
+  const n = Math.abs(gap(ref, key));
+  return n < 7 ? dayName(wdn(dn(key))) : `le ${fmtDM(key)}`;
+}
+
+/** Élision devant une voyelle ou un h : « d'Antoine », « de Thomas ». @param {string} first */
+export function deNom(first) {
+  const f = (first || "").trim();
+  return /^[aeiouyhàâäéèêëîïôöùûüœæ]/i.test(f) ? `d'${f}` : `de ${f}`;
+}
+/** « à Antoine ». @param {string} first */
+export const aNom = first => `à ${(first || "").trim()}`;
+
+/** Nom d'un exercice de la bibliothèque (repli : l'id). @param {string|undefined} id */
+export function exName(id) {
+  const e = getExercise(id);
+  return e ? e.name : id || "Exercice";
+}
+/** Nom d'exercice en minuscule initiale pour le milieu d'une phrase (« le squat goblet »). @param {string} name */
+export const low = name => (name && /^[A-ZÀ-Ý][a-zà-ÿ]/.test(name) ? name[0].toLowerCase() + name.slice(1) : name || "");
+
+/** « 72,5 kg ». @param {number|undefined} v */
+export const kgTxt = v => (isNum(v) ? fmtKg(v) : "—");
+
+/** Série lisible : « 60 kg × 8 », « 12 répétitions », « 45 s », « 1 min 30 ». @param {{kg?:number, reps?:number, sec?:number, m?:number}} s */
+export function setTxt(s) {
+  if (isNum(s.kg) && s.kg > 0 && isNum(s.reps)) return `${fmtKg(s.kg)} × ${num(s.reps, 0)}`;
+  if (isNum(s.reps)) return plural(s.reps, "répétition");
+  if (isNum(s.sec)) return secTxt(s.sec);
+  if (isNum(s.m)) return `${num(s.m, 0)} m`;
+  return "série";
+}
+
+/**
+ * Moment passé, vu depuis `now`, pour « depuis … » : « ce matin, 8 h 40 », « cet après-midi, 14 h 05 »,
+ * « hier soir, 21 h 30 », « mardi », « 9 jours ».
+ * @param {number} ts @param {number} now @param {string} tz
+ */
+export function momentTxt(ts, now, tz) {
+  const a = dayKeyOf(ts, tz), b = dayKeyOf(now, tz);
+  const n = gap(a, b);
+  const t = fmtTime(ts, tz);
+  const h = Number(t.split(" ")[0]);
+  if (n === 0) return `${h < 12 && h >= 4 ? "ce matin" : h < 18 && h >= 12 ? "cet après-midi" : "ce soir"}, ${t}`;
+  if (n === 1) return `hier${h >= 18 || h < 4 ? " soir" : ""}, ${t}`;
+  if (n < 7) return dayName(wdn(dn(a)));
+  return `${n} jours`;
+}
+
+/** « il y a 3 jours », « hier », « aujourd'hui » pour une clé de jour. @param {string} key @param {string} today */
+export function agoDays(key, today) {
+  const n = gap(key, today);
+  if (n <= 0) return "aujourd'hui";
+  if (n === 1) return "hier";
+  return `il y a ${n} jours`;
+}

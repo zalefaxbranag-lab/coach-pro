@@ -1,0 +1,333 @@
+// @ts-check
+/**
+ * Décisions du moteur : données, expliquées, annulables. Trois familles :
+ * - logistique (appliquée seule) : séance décalée, sautée, rattrapage proposé, séance retirée ou express (Essentiel),
+ *   exercice remplacé ou retiré, journée recalculée ;
+ * - progression (selon la règle du coach) : hausse de charge appliquée si `autoProgression`, sinon proposée ;
+ *   baisse après deux échecs, appliquée ;
+ * - stratégie (calories, semaine allégée, volume) : toujours proposée, attend l'accord du coach.
+ * Toutes portent `engine: 'e1'`. Les textes `why` s'adressent à l'élève (tutoiement).
+ */
+import { getExercise } from "../domain/exercises.js";
+import { setClient, setDay, upsertProgram } from "../lib/store.js";
+import { joinFr, cap } from "../lib/format.js";
+import { num } from "./util.js";
+import { fmtDM, mondayOf } from "../lib/dates.js";
+import { agenda, AGENDA_KINDS } from "./agenda.js";
+import { itemHistory, nextTarget } from "./progression.js";
+import { painOf } from "./readiness.js";
+import { sharedPlan } from "./session.js";
+import { rulesOf, clientOf, daysOf, programFor, tzOf, at, shift, isNum, findSessionAny, sessionItems, logsOf, setsOf, todayOf } from "./util.js";
+import { SeanceNom, laSeance, jourTxt, kgTxt, low } from "./words.js";
+import { arr, addDecision, addMessage, decisionOf, patchDecision } from "./ops.js";
+
+/** @typedef {import("../lib/types.js").World} World */
+/** @typedef {import("../lib/types.js").Decision} Decision */
+/** @typedef {import("../lib/types.js").Client} Client */
+/** @typedef {import("../lib/types.js").SessionLog} SessionLog */
+/** @typedef {import("./agenda.js").AgendaEvent} AgendaEvent */
+/** @typedef {import("./checkin.js").Proposal} Proposal */
+
+/** Groupes de décisions exclusives pour un même jour raté. */
+const MISS_GROUP = ["seance_decalee", "seance_sautee", "rattrapage_propose"];
+/** @param {string} kind */
+const groupOf = kind => (MISS_GROUP.includes(kind) ? MISS_GROUP : [kind]);
+
+/** Libellés des règles (affichés au coach). */
+export const RULE_LABELS = {
+  decaler: "Séance ratée : décaler (ta règle).",
+  sauter: "Séance ratée : passer à la suivante (ta règle).",
+  rattraper_weekend: "Séance ratée : rattraper le week-end (ta règle).",
+  seance_retiree: "Niveau Essentiel : jamais plus d'une séance de retard.",
+  seance_express: "Niveau Essentiel : séance express après deux séances ratées.",
+  double: "Progression : double progression (ta règle).",
+  lineaire: "Progression : linéaire (ta règle).",
+  ressenti: "Progression : au ressenti (ta règle).",
+};
+
+/** Identifiant stable d'une décision d'agenda. @param {string} clientId @param {string} kind @param {string} date */
+export const agendaDecisionId = (clientId, kind, date) => `dec_${clientId}_${kind}_${date}`;
+
+/**
+ * Titre, raison et règle d'une décision d'agenda.
+ * @param {AgendaEvent} ev @returns {{title:string, why:string, rule:string}}
+ */
+export function agendaTexts(ev) {
+  const jour = jourTxt(ev.date, ev.date);
+  const to = ev.toDate ? jourTxt(ev.toDate, ev.date) : null;
+  const missed = ev.sick ? `Tu étais malade ${jour}` : `Tu as raté ${jour}`;
+  switch (ev.kind) {
+    case "seance_decalee":
+      return { title: `${SeanceNom(ev.name)} décalée${to ? ` à ${to}` : ""}`, why: `${missed} : ${laSeance(ev.name)} passe à ${to || "ta prochaine séance"}.`, rule: RULE_LABELS.decaler };
+    case "seance_sautee":
+      return { title: `${SeanceNom(ev.name)} sautée`, why: `${missed} : on passe directement à ${laSeance(ev.nextName)}.`, rule: RULE_LABELS.sauter };
+    case "rattrapage_propose":
+      return { title: `Rattrapage possible ${to || "ce week-end"}`, why: `${missed} : tu peux rattraper ${laSeance(ev.name)} ${to || "ce week-end"}, si tu veux.`, rule: RULE_LABELS.rattraper_weekend };
+    case "seance_retiree":
+      return { title: `${SeanceNom(ev.name)} retirée`, why: `Pas de dette : une seule séance de retard au plus. ${cap(laSeance(ev.name))} est retirée, on reprend avec ${laSeance(ev.nextName)}.`, rule: RULE_LABELS.seance_retiree };
+    default:
+      return { title: `Séance express${to ? ` ${to}` : ""}`, why: `Deux séances ratées : on reprend en douceur avec une séance express de 20 min${to ? ` ${to}` : ""}.`, rule: RULE_LABELS.seance_express };
+  }
+}
+
+/**
+ * Crée les décisions logistiques de l'agenda des 14 derniers jours qui n'existent pas encore (idempotent).
+ * @param {World} world @param {string} clientId @param {number} now @returns {World}
+ */
+export function syncAgendaDecisions(world, clientId, now) {
+  const c = clientOf(world, clientId);
+  if (!c || (c.status && c.status !== "actif")) return world;
+  const program = programFor(world, clientId);
+  if (!program) return world;
+  const ag = agenda(c, program, daysOf(world, clientId), rulesOf(world), now, { decisions: world.decisions });
+  const today = ag.date, minDate = shift(today, -14), tz = tzOf(c);
+  /** @type {Map<string, Set<string>>} */
+  const byDate = new Map();
+  for (const d of arr(world.decisions)) {
+    if (!d || d.clientId !== clientId || !AGENDA_KINDS.includes(d.kind) || !d.data || typeof d.data.date !== "string") continue;
+    const s = byDate.get(d.data.date) || new Set();
+    s.add(d.kind);
+    byDate.set(d.data.date, s);
+  }
+  let w = world;
+  for (const ev of ag.events) {
+    if (ev.date < minDate || ev.date >= today || (c.since && ev.date < c.since)) continue;
+    const kinds = byDate.get(ev.date) || new Set();
+    if (groupOf(ev.kind).some(k => kinds.has(k))) continue;
+    const t = agendaTexts(ev);
+    /** @type {any} */
+    const data = { date: ev.date, sessionId: ev.sessionId, name: ev.name, toDate: ev.toDate || null };
+    if (ev.nextId) { data.nextId = ev.nextId; data.nextName = ev.nextName; }
+    if (ev.sick) data.sick = true;
+    w = addDecision(w, {
+      id: agendaDecisionId(clientId, ev.kind, ev.date), clientId, at: Math.min(now, at(shift(ev.date, 1), 4, 5, tz)),
+      family: "logistique", kind: ev.kind, title: t.title, why: t.why, rule: t.rule, status: "appliquee", data,
+    });
+    kinds.add(ev.kind);
+    byDate.set(ev.date, kinds);
+  }
+  return w;
+}
+
+/**
+ * Décisions de progression après une séance faite : une par exercice dont la charge change la prochaine fois.
+ * Rien si la séance était prudente ou légère, ni pour un exercice qui sollicite la zone douloureuse du jour.
+ * @param {World} world @param {string} clientId @param {string} date @param {string} logId @param {number} now
+ * @returns {World}
+ */
+export function progressionDecisions(world, clientId, date, logId, now) {
+  const days = daysOf(world, clientId);
+  const day = days[date];
+  const log = logsOf(day).find(l => l.id === logId);
+  if (!log || log.status !== "faite" || (log.mode && log.mode !== "normale") || log.by === "coach") return world;
+  const R = rulesOf(world);
+  const session = findSessionAny(world, clientId, log.sessionId);
+  if (!session) return world;
+  const pain = painOf(day && day.readiness);
+  const subbed = new Set(arr(log.subs).map(s => s && s.itemId));
+  const sets = setsOf(log);
+  let w = world;
+  for (const it of sessionItems(session)) {
+    if (subbed.has(it.id) || !sets.some(s => s.itemId === it.id)) continue;
+    const ex = getExercise(it.exerciseId);
+    if (pain && pain.score > 0 && ex && ex.zones.includes(pain.zone)) continue;
+    const hist = itemHistory(days, it.id, it.exerciseId || null, shift(date, 1), 3, it.exerciseId);
+    const t = nextTarget(hist, it, R, { exercise: ex || null });
+    if ((t.kind !== "hausse" && t.kind !== "baisse") || !isNum(t.kg) || !isNum(t.lastKg)) continue;
+    const up = t.kind === "hausse";
+    w = addDecision(w, {
+      id: `dec_${clientId}_prog_${log.id}_${it.id}`, clientId, at: now, family: "progression", kind: up ? "hausse_charge" : "baisse_charge",
+      title: `${it.name} : ${kgTxt(t.lastKg)} → ${kgTxt(t.kg)}`, why: t.why, rule: RULE_LABELS[R.progression] || RULE_LABELS.double,
+      status: up && !R.autoProgression ? "proposee" : "appliquee",
+      data: { itemId: it.id, logId: log.id, sessionId: log.sessionId, exerciseId: it.exerciseId || null, fromKg: t.lastKg, toKg: t.kg, date },
+    });
+  }
+  return w;
+}
+
+/**
+ * Décision logistique « exercice remplacé / retiré ».
+ * @param {World} w @param {{clientId:string, logId:string, date:string, itemId:string, from:string, fromName:string,
+ *   to:string|null, toName?:string, why:string, rule:string, zone?:string}} a @param {number} now
+ */
+export function substitutionDecision(w, a, now) {
+  const base = `dec_${a.clientId}_sub_${a.logId}_${a.itemId}`;
+  let id = base;
+  for (let i = 2; decisionOf(w, id); i++) id = `${base}-${i}`;
+  return addDecision(w, {
+    id, clientId: a.clientId, at: now, family: "logistique", kind: a.to ? "exercice_remplace" : "exercice_retire",
+    title: a.to ? `${a.fromName} → ${a.toName}` : `${a.fromName} retiré aujourd'hui`, why: a.why, rule: a.rule,
+    status: "appliquee", data: { logId: a.logId, date: a.date, itemId: a.itemId, from: a.from, to: a.to, zone: a.zone || null },
+  });
+}
+
+/**
+ * Décision logistique « journée recalculée » (une par jour, mise à jour à chaque repas).
+ * @param {World} w @param {string} clientId @param {string} date @param {{kcal:number, protein:number, left:{kcal:number, protein:number}, over:number}} n
+ * @param {number} now
+ */
+export function dayRecalcDecision(w, clientId, date, n, now) {
+  const id = `dec_${clientId}_jour_${date}`;
+  const why = n.over > 0
+    ? `Objectif du jour dépassé de ${num(n.over, 0)} kcal. Rien à compenser demain : on reprend simplement le plan.`
+    : `Après ton repas, il te reste ${num(n.left.kcal, 0)} kcal et ${num(n.left.protein, 0)} g de protéines pour la journée.`;
+  const data = { date, kcal: n.kcal, protein: n.protein, left: n.left, over: n.over };
+  if (decisionOf(w, id)) return patchDecision(w, id, { why, data, at: now });
+  return addDecision(w, { id, clientId, at: now, family: "logistique", kind: "journee_recalculee", title: "Journée recalculée", why, rule: "Portions du jour recalculées après chaque repas.", status: "appliquee", data });
+}
+
+/**
+ * Décision de stratégie proposée à partir d'une proposition de bilan.
+ * @param {World} w @param {string} clientId @param {Proposal} p @param {string} week @param {number} now
+ */
+export function proposalDecision(w, clientId, p, week, now) {
+  const id = `dec_${clientId}_${p.kind}_${week}`;
+  return addDecision(w, { id, clientId, at: now, family: "strategie", kind: p.kind, title: p.title, why: p.why, rule: p.rule, status: "proposee", data: p.data });
+}
+
+/** Prénom du coach (repli : « ton coach ») ; null en mode solo, où aucun texte ne parle d'un coach. @param {World} w */
+const coachFirst = w => (w.coach ? w.coach.firstName || "ton coach" : null);
+
+/**
+ * Effets d'une décision approuvée (calories, volume, semaine allégée) + reçu dans le fil.
+ * @param {World} w @param {Decision} d @param {number} now @returns {World}
+ */
+export function applyEffects(w, d, now) {
+  const coach = coachFirst(w);
+  const data = d.data || {};
+  if (d.kind === "calories" && isNum(data.to)) {
+    const floor = isNum(data.floorKcal) ? data.floorKcal : 0;
+    const kcal = Math.max(floor, Math.round(data.to));
+    const c = clientOf(w, d.clientId);
+    const protein = isNum(data.protein) ? data.protein : c && c.nutrition && isNum(c.nutrition.protein) ? c.nutrition.protein : 0;
+    w = setClient(w, d.clientId, { nutrition: { kcal, protein } });
+    return addMessage(w, { clientId: d.clientId, from: "app", at: now, kind: "evenement", text: `Nouvel objectif validé${coach ? ` par ${coach}` : ""} : ${num(kcal, 0)} kcal${protein ? ` et ${num(protein, 0)} g de protéines` : ""} par jour.` }, now);
+  }
+  if (d.kind === "volume" && Array.isArray(data.items)) {
+    const p = arr(w.programs).find(x => x && x.id === data.programId);
+    if (!p) return w;
+    const want = new Map(data.items.map((/** @type {any} */ i) => [i.itemId, i]));
+    const next = {
+      ...p, version: (p.version || 1) + 1, updatedAt: now,
+      sessions: p.sessions.map(s => ({ ...s, blocks: s.blocks.map(b => ({ ...b, items: b.items.map(it => { const x = want.get(it.id); return x && it.sets === x.from ? { ...it, sets: x.to } : it; }) })) })),
+    };
+    w = upsertProgram(w, next);
+    return addMessage(w, { clientId: d.clientId, from: "app", at: now, kind: "evenement", text: `${coach ? `${coach} a validé` : "Validé"} : une série de plus sur ${joinFr(data.items.slice(0, 3).map((/** @type {any} */ i) => low(i.name)))}.` }, now);
+  }
+  if (d.kind === "semaine_allegee" && typeof data.week === "string") {
+    return addMessage(w, { clientId: d.clientId, from: "app", at: now, kind: "evenement", text: `Semaine allégée validée${coach ? ` par ${coach}` : ""}, à partir du lundi ${fmtDM(data.week)} : une série de moins et des charges −10 %.` }, now);
+  }
+  return w;
+}
+
+/**
+ * Défait les effets d'une décision (calories, volume, exercice remplacé pendant une séance en cours).
+ * @param {World} w @param {Decision} d @returns {World}
+ */
+export function revertEffects(w, d) {
+  const data = d.data || {};
+  if (d.kind === "calories") {
+    const before = data.before && isNum(data.before.kcal) ? { kcal: data.before.kcal, protein: isNum(data.before.protein) ? data.before.protein : 0 } : undefined;
+    return setClient(w, d.clientId, c => { const n = { ...c }; if (before) n.nutrition = before; else delete n.nutrition; return n; });
+  }
+  if (d.kind === "volume" && Array.isArray(data.items)) {
+    const p = arr(w.programs).find(x => x && x.id === data.programId);
+    if (!p) return w;
+    const want = new Map(data.items.map((/** @type {any} */ i) => [i.itemId, i]));
+    return upsertProgram(w, {
+      ...p, version: (p.version || 1) + 1,
+      sessions: p.sessions.map(s => ({ ...s, blocks: s.blocks.map(b => ({ ...b, items: b.items.map(it => { const x = want.get(it.id); return x && it.sets === x.to ? { ...it, sets: x.from } : it; }) })) })),
+    });
+  }
+  if ((d.kind === "exercice_remplace" || d.kind === "exercice_retire") && typeof data.date === "string" && typeof data.logId === "string") {
+    return setDay(w, d.clientId, data.date, day => {
+      const logs = logsOf(day);
+      const i = logs.findIndex(l => l.id === data.logId && l.status === "en_cours");
+      if (i < 0) return day;
+      const l = logs[i];
+      const subs = arr(l.subs).filter(s => s && s.itemId !== data.itemId);
+      if (subs.length === arr(l.subs).length) return day;
+      const sessions = logs.slice();
+      sessions[i] = { ...l, subs };
+      return { ...day, sessions };
+    });
+  }
+  return w;
+}
+
+/* ---------------- Annuler : seulement si cela défait vraiment quelque chose ---------------- */
+
+/** Agenda d'aujourd'hui et des deux semaines à venir, en une chaîne comparable. @param {World} w @param {Client} c @param {number} now */
+function agendaSig(w, c, now) {
+  const ag = agenda(c, programFor(w, c.id), daysOf(w, c.id), rulesOf(w), now, { decisions: w.decisions });
+  return ag.days.filter(x => x.date >= ag.date).map(x => `${x.date}:${x.status}:${x.sessionId || ""}:${x.express ? 1 : 0}:${x.optional ? 1 : 0}`).join("|");
+}
+/**
+ * Séance telle que l'élève la verrait à l'instant `t` (exercices, retraits, charges prévues), en une chaîne comparable.
+ * Une séance déjà faite ce jour-là ne se refait pas : rien à comparer.
+ * @param {World} w @param {Client} c @param {number} t @param {string} [sessionId] @param {string} [itemId]
+ */
+function planSig(w, c, t, sessionId, itemId) {
+  const p = sharedPlan(c, programFor(w, c.id), daysOf(w, c.id), rulesOf(w), t, { decisions: w.decisions, sessionId });
+  if (p.log && p.log.status !== "en_cours") return "faite";
+  const items = itemId ? p.items.filter(i => i.itemId === itemId) : p.items;
+  return `${items.map(i => `${i.itemId}:${i.exerciseId || ""}:${i.sets.map(s => `${isNum(s.kg) ? s.kg : ""}/${isNum(s.reps) ? s.reps : ""}`).join(",")}`).join("|")}#${p.removed.map(r => r.itemId).join(",")}`;
+}
+/** Séries prévues des exercices d'un programme. @param {World} w @param {unknown} programId */
+function setsSig(w, programId) {
+  const p = arr(w.programs).find(x => x && x.id === programId);
+  return p ? JSON.stringify(arr(p.sessions).map(s => arr(s && s.blocks).map(b => arr(b && b.items).map(it => it && it.sets)))) : "";
+}
+
+/**
+ * L'annulation de `d` changerait-elle vraiment quelque chose ? On l'applique pour de faux (statut « annulee » et
+ * `revertEffects`) et on compare ce qu'elle doit défaire : l'agenda à venir (séances décalées, sautées, express…), la
+ * séance en cours (exercice remplacé ou retiré), la charge prévue la prochaine fois (hausse ou baisse), l'objectif
+ * calorique, les séries du programme, la semaine allégée à venir. Faux pour une journée recalculée, un remplacement
+ * d'une séance finie ou imposé par la douleur, une hausse déjà dépassée par une séance plus récente.
+ * `by` : qui annule ; l'élève n'annule que la logistique (comme `undoDecision`).
+ * @param {World} world @param {Decision} d @param {number} now @param {'eleve'|'coach'} [by]
+ */
+export function canUndo(world, d, now, by = "eleve") {
+  if (!d || (d.status !== "appliquee" && d.status !== "approuvee")) return false;
+  if (by !== "coach" && d.family !== "logistique") return false;
+  const c = clientOf(world, d.clientId);
+  if (!c) return false;
+  const data = d.data || {};
+  const agendaKind = AGENDA_KINDS.includes(d.kind);
+  const known = agendaKind || ["exercice_remplace", "exercice_retire", "hausse_charge", "baisse_charge", "calories", "volume", "semaine_allegee"].includes(d.kind);
+  if (!known) return false; // journée recalculée… : rien à défaire
+  if (d.kind === "semaine_allegee") return d.status === "approuvee" && typeof data.week === "string" && data.week >= mondayOf(todayOf(c, now));
+  const after = revertEffects(patchDecision(world, d.id, { status: "annulee" }), d);
+  if (agendaKind) return agendaSig(world, c, now) !== agendaSig(after, c, now);
+  if (d.kind === "exercice_remplace" || d.kind === "exercice_retire") return after !== world && planSig(world, c, now) !== planSig(after, c, now);
+  if (d.kind === "hausse_charge" || d.kind === "baisse_charge") {
+    if (typeof data.sessionId !== "string" || typeof data.itemId !== "string") return false;
+    // Aujourd'hui (si la séance n'est pas déjà faite) et demain : la charge prévue de l'exercice change-t-elle ? Une
+    // séance plus récente du même exercice a pu dépasser la décision.
+    const next = at(shift(todayOf(c, now), 1), 12, 0, tzOf(c));
+    return [now, next].some(t => planSig(world, c, t, data.sessionId, data.itemId) !== planSig(after, c, t, data.sessionId, data.itemId));
+  }
+  if (d.kind === "calories") {
+    const n = (/** @type {World} */ w) => JSON.stringify((clientOf(w, c.id) || {}).nutrition || null);
+    return n(world) !== n(after);
+  }
+  return setsSig(world, data.programId) !== setsSig(after, data.programId); // volume
+}
+
+/**
+ * Reçus des décisions des 7 derniers jours pour l'élève (les plus récents d'abord). `canUndo` : « Annuler » défait
+ * vraiment quelque chose (voir `canUndo`) ; `opts.by` : qui regarde (`'eleve'` par défaut ; `'coach'` peut aussi
+ * annuler une progression ou une stratégie validée).
+ * @param {World} world @param {string} clientId @param {number} now @param {{by?:'eleve'|'coach'}} [opts]
+ * @returns {{decision:Decision, canUndo:boolean, text:string}[]}
+ */
+export function receiptsFor(world, clientId, now, opts = {}) {
+  const from = now - 7 * 86400000;
+  const by = opts.by === "coach" ? "coach" : "eleve";
+  return arr(world.decisions)
+    .filter(d => d && d.clientId === clientId && d.at >= from && d.at <= now && d.status !== "proposee" && d.status !== "refusee")
+    .filter(d => d.family !== "strategie" || d.status === "approuvee")
+    .sort((a, b) => b.at - a.at)
+    .map(d => ({ decision: d, canUndo: canUndo(world, d, now, by), text: d.why }));
+}

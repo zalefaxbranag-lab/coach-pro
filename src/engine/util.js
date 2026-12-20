@@ -1,0 +1,390 @@
+// @ts-check
+/**
+ * Outils partagés du moteur. Tout est pur : aucune horloge, aucun hasard, aucun état observable.
+ * Les seuls « caches » sont des mémos de fonctions pures (clés de jour, fuseaux, règles, nombres formatés) : ils ne
+ * changent jamais un résultat, seulement sa vitesse.
+ */
+import { dayKey, keyToUTC, keyOfYMD, isKey, tsAt, tzOffset, DAY_START, fmtShort, dayName, age as ageOfYear } from "../lib/dates.js";
+import { hash } from "../lib/rng.js";
+import { kg as kgLib, num as numLib } from "../lib/format.js";
+
+/** @typedef {import("../lib/types.js").World} World */
+/** @typedef {import("../lib/types.js").Client} Client */
+/** @typedef {import("../lib/types.js").Day} Day */
+/** @typedef {import("../lib/types.js").SessionLog} SessionLog */
+/** @typedef {import("../lib/types.js").CoachRules} CoachRules */
+/** @typedef {import("../lib/types.js").Program} Program */
+/** @typedef {import("../lib/types.js").Session} Session */
+/** @typedef {import("../lib/types.js").Item} Item */
+
+export const ENGINE_VERSION = "e1";
+export const DEFAULT_TZ = "Europe/Paris";
+
+/** Règles de coaching par défaut (« Ma façon de coacher »). @type {CoachRules} */
+export const DEFAULT_RULES = Object.freeze({
+  missed: "decaler",
+  progression: "double",
+  deload: Object.freeze({ mode: "signaux", every: 6 }),
+  painThreshold: 4,
+  assistant: "saisies_questions",
+  autoProgression: true,
+});
+
+/* ---------------- Nombres ---------------- */
+/** @param {unknown} v @returns {v is number} */
+export const isNum = v => typeof v === "number" && Number.isFinite(v);
+/** @param {number} v @param {number} a @param {number} b */
+export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+/** Arrondi au demi-kilo. @param {number} v */
+export const round05 = v => Math.round(v * 2) / 2;
+/** Arrondi à n décimales. @param {number} v @param {number} [n] */
+export const roundTo = (v, n = 1) => { const p = 10 ** n; return Math.round(v * p) / p; };
+/** Termine une phrase par un seul point (« 27 déc. » ne prend pas de second point). @param {string} s */
+export const endDot = s => (/[.!?…]$/.test(s) ? s : `${s}.`);
+/** Moyenne (undefined si vide). @param {number[]} a */
+export const mean = a => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : undefined);
+
+/* ---------------- Règles ---------------- */
+const MISSED = ["decaler", "sauter", "rattraper_weekend"];
+const PROG = ["double", "lineaire", "ressenti"];
+const DELOAD = ["toutes", "signaux", "jamais"];
+const ASSIST = ["saisies", "saisies_questions"];
+/**
+ * Règles validées et complétées (une valeur abîmée reprend sa valeur par défaut).
+ * @param {any} r @returns {CoachRules}
+ */
+export function normRules(r) {
+  const d = DEFAULT_RULES;
+  if (!r || typeof r !== "object") return d;
+  const hit = NORM.get(r);
+  if (hit) return hit;
+  const out = normalize(r, d);
+  NORM.set(r, out);
+  NORM.set(out, out);
+  return out;
+}
+/** Règles normalisées déjà calculées (le monde est immuable : même objet → même résultat). @type {WeakMap<object, CoachRules>} */
+const NORM = new WeakMap();
+/** @param {any} r @param {CoachRules} d @returns {CoachRules} */
+function normalize(r, d) {
+  const every = r.deload && Number.isInteger(r.deload.every) && r.deload.every >= 2 && r.deload.every <= 16 ? r.deload.every : d.deload.every;
+  return {
+    missed: MISSED.includes(r.missed) ? r.missed : d.missed,
+    progression: PROG.includes(r.progression) ? r.progression : d.progression,
+    deload: { mode: r.deload && DELOAD.includes(r.deload.mode) ? r.deload.mode : d.deload.mode, every },
+    painThreshold: isNum(r.painThreshold) && r.painThreshold >= 1 && r.painThreshold <= 10 ? Math.round(r.painThreshold) : d.painThreshold,
+    assistant: ASSIST.includes(r.assistant) ? r.assistant : d.assistant,
+    autoProgression: typeof r.autoProgression === "boolean" ? r.autoProgression : d.autoProgression,
+  };
+}
+/** Clé texte des règles (mémo). @type {WeakMap<object, string>} */
+const RKEY = new WeakMap();
+/** @param {CoachRules} R */
+export function rulesKey(R) {
+  let k = RKEY.get(R);
+  if (k === undefined) { k = JSON.stringify(R); RKEY.set(R, k); }
+  return k;
+}
+
+/* ---------------- Nombres à la française, mémorisés (les mêmes valeurs reviennent sans cesse) ---------------- */
+/** @type {Map<number, string>} */
+const KG_MEMO = new Map();
+/** « 72,5 kg » @param {number} n */
+export function fmtKg(n) {
+  let s = KG_MEMO.get(n);
+  if (s === undefined) { s = kgLib(n); if (KG_MEMO.size > 4000) KG_MEMO.clear(); KG_MEMO.set(n, s); }
+  return s;
+}
+/** @type {Map<number, Map<number, string>>} */
+const NUM_MEMO = new Map();
+/** « 1 234,5 » @param {number} n @param {number} [dec] */
+export function num(n, dec = 1) {
+  let m = NUM_MEMO.get(dec);
+  if (!m) { m = new Map(); NUM_MEMO.set(dec, m); }
+  let s = m.get(n);
+  if (s === undefined) { s = numLib(n, dec); if (m.size > 4000) m.clear(); m.set(n, s); }
+  return s;
+}
+/**
+ * Durée d'un effort en secondes, lisible : « 45 s », « 1 min 30 », « 20 min », « 1 h 05 » (dès 60 s, en minutes).
+ * @param {number} sec
+ */
+export function secTxt(sec) {
+  const s = Math.max(0, Math.round(isFinite(sec) ? sec : 0));
+  if (s < 60) return `${s} s`;
+  if (s < 3600) { const m = Math.floor(s / 60), r = s % 60; return r ? `${m} min ${String(r).padStart(2, "0")}` : `${m} min`; }
+  const t = Math.round(s / 60), h = Math.floor(t / 60), r = t % 60;
+  return r ? `${h} h ${String(r).padStart(2, "0")}` : `${h} h`;
+}
+/** Règles du coach du monde. @param {World} w */
+export const rulesOf = w => normRules(w && w.coach && w.coach.rules);
+
+/* ---------------- Fuseaux et jours ---------------- */
+/** @type {Map<string, boolean>} */
+const tzOk = new Map();
+/** Vrai si le fuseau est connu d'Intl. @param {unknown} tz */
+export function validTz(tz) {
+  if (typeof tz !== "string" || !tz || tz.length > 64) return false;
+  let ok = tzOk.get(tz);
+  if (ok === undefined) {
+    try { new Intl.DateTimeFormat("en-GB", { timeZone: tz }); ok = true; } catch { ok = false; }
+    tzOk.set(tz, ok);
+  }
+  return ok;
+}
+/** Fuseau d'un élève (repli : Europe/Paris). @param {Client|null|undefined} c */
+export const tzOf = c => (c && validTz(c.timezone) ? c.timezone : DEFAULT_TZ);
+const MS_DAY = 86400000;
+/** Décalage du fuseau (minutes) par jour UTC ; null : changement d'heure ce jour-là. @type {Map<string, Map<number, number|null>>} */
+const OFFSETS = new Map();
+/** Clés exactes des jours avec changement d'heure, par quart d'heure UTC. @type {Map<string, Map<number, string>>} */
+const DK_EXACT = new Map();
+/**
+ * Clé du jour (journée à 4 h) d'un instant dans un fuseau. Rapide : le décalage du fuseau est lu une fois par jour UTC
+ * (au début et à la fin de ce jour) ; un jour de changement d'heure, calcul exact par quart d'heure UTC (les décalages
+ * actuels sont des multiples de 15 min).
+ * @param {number} ts @param {string} tz
+ */
+export function dayKeyOf(ts, tz) {
+  if (!isNum(ts)) return dayKey(ts, tz);
+  let m = OFFSETS.get(tz);
+  if (!m) { m = new Map(); OFFSETS.set(tz, m); }
+  const u = Math.floor(ts / MS_DAY);
+  let off = m.get(u);
+  if (off === undefined) {
+    const a = tzOffset(u * MS_DAY, tz), b = tzOffset((u + 1) * MS_DAY, tz);
+    off = a === b ? a : null;
+    if (m.size > 20000) m.clear();
+    m.set(u, off);
+  }
+  if (off !== null) return kn(Math.floor((ts + off * 60000 - DAY_START * 3600000) / MS_DAY));
+  let x = DK_EXACT.get(tz);
+  if (!x) { x = new Map(); DK_EXACT.set(tz, x); }
+  const q = Math.floor(ts / 900000);
+  let v = x.get(q);
+  if (v === undefined) { v = dayKey(ts, tz); if (x.size > 20000) x.clear(); x.set(q, v); }
+  return v;
+}
+/** Clé du jour de l'élève à l'instant now (journée à 4 h). @param {Client|null|undefined} c @param {number} now */
+export const todayOf = (c, now) => dayKeyOf(now, tzOf(c));
+/** Fuseau du coach : celui du premier élève, sinon Europe/Paris. @param {World} w */
+export const coachTzOf = w => tzOf(w && w.clients && w.clients[0]);
+
+/** @type {Map<string, number>} */
+const k2n = new Map();
+/** @type {Map<number, string>} */
+const n2k = new Map();
+/** Numéro de jour (jours depuis le 1er janvier 1970) d'une clé « AAAA-MM-JJ ». @param {string} key */
+export function dn(key) {
+  let v = k2n.get(key);
+  if (v === undefined) {
+    v = Math.round(keyToUTC(key) / MS_DAY);
+    if (Number.isFinite(v)) k2n.set(key, v);
+  }
+  return v;
+}
+/** Clé d'un numéro de jour. @param {number} n */
+export function kn(n) {
+  let k = n2k.get(n);
+  if (k === undefined) {
+    const d = new Date(n * MS_DAY);
+    k = keyOfYMD(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
+    n2k.set(n, k);
+  }
+  return k;
+}
+/** Jour de la semaine d'un numéro de jour (1 = lundi … 7 = dimanche). @param {number} n */
+export const wdn = n => ((((n % 7) + 7 + 3) % 7) + 1);
+/** Lundi (numéro) de la semaine d'un numéro de jour. @param {number} n */
+export const mondayDn = n => n - (wdn(n) - 1);
+/** Clé décalée de n jours (rapide). @param {string} key @param {number} n */
+export const shift = (key, n) => kn(dn(key) + n);
+/** Écart en jours de a à b (rapide). @param {string} a @param {string} b */
+export const gap = (a, b) => dn(b) - dn(a);
+export { isKey };
+
+/**
+ * Début du programme en cours : le jour de son assignation (`program.assignedAt`, posé par `assignProgram`), jamais
+ * avant l'arrivée de l'élève. Sans ce champ (mondes enregistrés avant lui) : l'arrivée de l'élève (`client.since`).
+ * Avant ce jour, l'agenda ne juge rien avec ce programme : aucune séance « manquée », la rotation ne bouge pas.
+ * @param {Client|null|undefined} client @param {Program|null|undefined} program
+ * @returns {{ key: string|null, at: number|null }}  key : premier jour ; at : instant de l'assignation s'il est connu
+ */
+export function programStart(client, program) {
+  const raw = program ? /** @type {any} */ (program).assignedAt : undefined;
+  const at = isNum(raw) && raw >= 0 ? raw : null;
+  const since = client && isKey(client.since) ? client.since : null;
+  if (at === null) return { key: since, at: null };
+  const k = dayKeyOf(at, tzOf(client));
+  return { key: since && since > k ? since : k, at };
+}
+
+/**
+ * Nom de jour pour une phrase, vu depuis le jour `ref` : « aujourd'hui », « hier », « demain », « mardi »,
+ * « mardi prochain », sinon « lun. 21 déc. ».
+ * @param {string} key @param {string} ref
+ */
+export function dayWord(key, ref) {
+  const n = gap(ref, key);
+  if (n === 0) return "aujourd'hui";
+  if (n === -1) return "hier";
+  if (n === 1) return "demain";
+  const wd = wdn(dn(key));
+  if (n < 0 && n > -7) return dayName(wd);
+  if (n > 1 && n < 7) return dayName(wd);
+  if (n >= 7 && n < 13) return `${dayName(wd)} prochain`;
+  return `le ${fmtShort(key).replace(/^\S+\s/, "")}`;
+}
+
+/** Âge d'un élève à une date (35 ans si l'année de naissance manque). @param {Client} c @param {string} key */
+export const ageAt = (c, key) => (c && isNum(c.birthYear) && c.birthYear > 1900 ? ageOfYear(c.birthYear, key) : 35);
+
+/** @type {Map<string, number|null>} */
+const dayBase = new Map();
+/** @type {Map<string, number>} */
+const atCache = new Map();
+/**
+ * Instant local d'une journée (fonction pure, mémoïsée). Chemin rapide de 4 h à 23 h 59 quand l'heure ne change pas
+ * dans la journée (vérifié une fois par jour et par fuseau) ; sinon calcul exact.
+ * @param {string} key @param {number} h @param {number} mi @param {string} tz
+ */
+export function at(key, h, mi, tz) {
+  if (h >= 4 && h <= 23 && mi >= 0 && mi < 60 && Number.isInteger(h) && Number.isInteger(mi)) {
+    const dk = `${key}|${tz}`;
+    let b = dayBase.get(dk);
+    if (b === undefined) {
+      const t4 = tsAt(key, 4, 0, tz), t23 = tsAt(key, 23, 59, tz);
+      b = isNum(t4) && t23 - t4 === (19 * 60 + 59) * 60000 ? t4 : null;
+      if (dayBase.size > 20000) dayBase.clear();
+      dayBase.set(dk, b);
+    }
+    if (b !== null) return b + ((h - 4) * 60 + mi) * 60000;
+  }
+  const k = `${key}|${h}|${mi}|${tz}`;
+  let v = atCache.get(k);
+  if (v === undefined) {
+    v = tsAt(key, h, mi, tz);
+    if (atCache.size > 50000) atCache.clear();
+    atCache.set(k, v);
+  }
+  return v;
+}
+
+/* ---------------- Identifiants déterministes ---------------- */
+/** Base d'identifiant : préfixe + élève + instant (base 36). @param {string} prefix @param {string} clientId @param {number} now */
+export const idBase = (prefix, clientId, now) => `${prefix}_${clientId}_${Math.max(0, Math.floor(now)).toString(36)}`;
+/**
+ * Premier identifiant libre : base, base-2, base-3… (jamais aléatoire).
+ * @param {string} base @param {(id: string) => boolean} exists
+ */
+export function freeId(base, exists) {
+  if (!exists(base)) return base;
+  for (let i = 2; i < 10000; i++) { const id = `${base}-${i}`; if (!exists(id)) return id; }
+  return `${base}-${hash(base)}`;
+}
+/** Identifiant fourni par l'appelant s'il est propre, sinon null. @param {unknown} id */
+export function cleanId(id) {
+  return typeof id === "string" && /^[A-Za-z0-9_.:-]{1,80}$/.test(id) ? id : null;
+}
+
+/* ---------------- Choix déterministe d'une variante de phrase ---------------- */
+/** @template T @param {T[]} list @param {string} key @returns {T} */
+export const variant = (list, key) => list[hash(key) % list.length];
+
+/* ---------------- Accès au monde ---------------- */
+/** @type {Record<string, Day>} */
+const NO_DAYS = Object.freeze({});
+/** @param {World} w @param {string} id @returns {Client|null} */
+export const clientOf = (w, id) => (w && Array.isArray(w.clients) ? w.clients.find(c => c && c.id === id) || null : null);
+/** @param {World} w @param {string} clientId @returns {Record<string, Day>} */
+export const daysOf = (w, clientId) => (w && w.days && w.days[clientId]) || NO_DAYS;
+/** Programme courant d'un élève. @param {World} w @param {string} clientId @returns {Program|null} */
+export function programFor(w, clientId) {
+  const c = clientOf(w, clientId);
+  if (!c || !Array.isArray(w.programs)) return null;
+  return w.programs.find(p => p && p.id === c.programId) || null;
+}
+/** Séance d'un programme. @param {Program|null|undefined} p @param {string} id @returns {Session|null} */
+export const sessionOf = (p, id) => (p && Array.isArray(p.sessions) ? p.sessions.find(s => s && s.id === id) || null : null);
+/**
+ * Séance retrouvée dans le programme courant, sinon dans les anciens programmes de l'élève.
+ * @param {World} w @param {string} clientId @param {string} sessionId @returns {Session|null}
+ */
+export function findSessionAny(w, clientId, sessionId) {
+  const cur = sessionOf(programFor(w, clientId), sessionId);
+  if (cur) return cur;
+  for (const p of w.programs || []) if (p && p.clientId === clientId) { const s = sessionOf(p, sessionId); if (s) return s; }
+  return null;
+}
+/** Items d'une séance, dans l'ordre (tous blocs confondus). @param {Session|null|undefined} s @returns {Item[]} */
+export function sessionItems(s) {
+  const out = [];
+  if (!s || !Array.isArray(s.blocks)) return out;
+  for (const b of s.blocks) if (b && Array.isArray(b.items)) for (const it of b.items) if (it && typeof it.id === "string") out.push(it);
+  return out;
+}
+
+/* ---------------- Journaux de séance ---------------- */
+/** @param {Day|undefined} d @returns {SessionLog[]} */
+export const logsOf = d => (d && Array.isArray(d.sessions) ? d.sessions.filter(l => l && typeof l === "object") : []);
+/** @param {SessionLog} l */
+export const setsOf = l => (Array.isArray(l.sets) ? l.sets.filter(s => s && typeof s === "object") : []);
+/** Séance qui compte pour l'agenda : faite, ou commencée avec au moins une série. @param {SessionLog} l */
+export const countsForAgenda = l => {
+  if (l.status === "faite") return true;
+  const s = l.sets;
+  if (!Array.isArray(s)) return false;
+  for (let i = 0; i < s.length; i++) if (s[i] && typeof s[i] === "object") return true;
+  return false;
+};
+/** @type {WeakMap<object, {d:number, key:string, day:Day}[]>} */
+const logDaysCache = new WeakMap();
+const KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
+/**
+ * Jours qui ont au moins un journal de séance, du plus récent au plus ancien. Mémo par objet `days` (le monde est
+ * immuable : un changement crée un nouvel objet).
+ * @param {Record<string, Day>} days
+ */
+export function logDays(days) {
+  if (!days || typeof days !== "object") return [];
+  let v = logDaysCache.get(days);
+  if (!v) {
+    v = [];
+    for (const k in days) {
+      const day = days[k];
+      if (day && typeof day === "object" && Array.isArray(day.sessions) && day.sessions.length && KEY_RE.test(k)) {
+        const d = dn(k);
+        if (Number.isFinite(d)) v.push({ d, key: k, day });
+      }
+    }
+    v.sort((a, b) => b.d - a.d);
+    logDaysCache.set(days, v);
+  }
+  return v;
+}
+/** Journal « actif » d'un jour (fait ou en cours), au plus un par jour. @param {Day|undefined} d @returns {SessionLog|null} */
+export function activeLog(d) {
+  let best = null;
+  const list = d && Array.isArray(d.sessions) ? d.sessions : [];
+  for (let i = 0; i < list.length; i++) {
+    const l = list[i];
+    if (!l || typeof l !== "object") continue;
+    if (l.status === "en_cours" || l.status === "faite") return l;
+    if (!best && countsForAgenda(l)) best = l;
+  }
+  return best;
+}
+/** Le journal en cours d'un jour. @param {Day|undefined} d */
+export const openLog = d => logsOf(d).find(l => l.status === "en_cours") || null;
+/** Une séance commencée il y a moins de 12 h est encore « en cours », même passé la frontière du jour (4 h). */
+export const LIVE_MS = 12 * 3600000;
+/**
+ * Séance en cours d'hier encore vivante (commencée il y a moins de 12 h), sinon null.
+ * @param {Record<string, Day>} days @param {string} today @param {number} now
+ * @returns {{date:string, log:SessionLog}|null}
+ */
+export function carriedLog(days, today, now) {
+  const y = kn(dn(today) - 1);
+  const l = openLog(days && days[y]);
+  return l && isNum(l.startedAt) && now - l.startedAt < LIVE_MS && l.startedAt <= now + 60000 ? { date: y, log: l } : null;
+}

@@ -1,0 +1,737 @@
+// @ts-check
+/**
+ * Monde de démo : un coach fictif et 18 élèves qui vivent jusqu'à 12 semaines, jour après jour, en passant par les
+ * vraies commandes du moteur (forme du jour, séances série par série, repas, poids, cycle, messages, bilans,
+ * paiements). Les décisions, records, bilans et cartes naissent du moteur, pas d'une liste écrite à la main.
+ * Déterministe : même graine et même `now` → même monde (aucune horloge, aucun hasard hors du générateur à graine).
+ * Les jours sont relatifs à `now` : la même histoire se rejoue chaque jour, décalée.
+ */
+import { rng, hash } from "../lib/rng.js";
+import { clean } from "../lib/format.js";
+import { DEFAULT_ACCENT } from "../config.js";
+import { getTemplate } from "../domain/templates.js";
+import { cloneForClient } from "../domain/program.js";
+import { getExercise } from "../domain/exercises.js";
+import { parseMeal } from "../domain/nutrition.js";
+import { HEALTH_IDS } from "../domain/health.js";
+import * as C from "../engine/commands.js";
+import { syncAgendaDecisions } from "../engine/decisions.js";
+import { sharedPlan } from "../engine/session.js";
+import { agenda } from "../engine/agenda.js";
+import { queue, draftFor } from "../engine/queue.js";
+import { dueOf } from "../engine/checkin.js";
+import {
+  DEFAULT_RULES, DEFAULT_TZ, isNum, clamp, at, dn, kn, wdn, shift, validTz, normRules, programFor, daysOf, rulesOf,
+  logsOf, setsOf, countsForAgenda, todayOf,
+} from "../engine/util.js";
+import { PERSONAS } from "./personas.js";
+
+/** @typedef {import("../lib/types.js").World} World */
+/** @typedef {import("../lib/types.js").Client} Client */
+/** @typedef {import("../lib/types.js").Coach} Coach */
+/** @typedef {import("../lib/types.js").Program} Program */
+/** @typedef {import("../lib/types.js").Card} Card */
+/** @typedef {import("../lib/types.js").CoachRules} CoachRules */
+/** @typedef {import("./personas.js").Persona} Persona */
+/** @typedef {ReturnType<typeof rng>} Rng */
+/** @typedef {{ t:number, n:number, run:(w: World, t: number) => World }} Ev */
+/** @typedef {{ seed:number, now:number, today:string, tz:string, coach:Coach }} Ctx */
+
+const MIN = 60000;
+const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+
+/* ================= Textes ================= */
+
+/** Questions d'élèves et réponses du coach (tutoiement, phrases courtes). */
+const TALK = [
+  ["Je pars en déplacement jeudi et vendredi, je fais comment pour mes séances ?", "Pas de souci : fais-les à ton retour, l'app décale toute seule. Si tu as 20 minutes à l'hôtel, la version express suffit."],
+  ["J'ai eu des courbatures pendant trois jours après la dernière séance, c'est normal ?", "Oui, c'est normal au début, ça passe en deux ou trois semaines. Marche un peu les jours de repos, ça aide."],
+  ["La salle est fermée demain, je peux faire la séance à la maison ?", "Oui : prends les alternatives proposées dans la séance et garde le même nombre de séries."],
+  ["Combien de temps de repos entre les séries ?", "Une minute trente à deux minutes sur les gros exercices, une minute sur le reste. Le minuteur de la séance te guide."],
+  ["Je peux faire du vélo les jours de repos ?", "Oui, à allure tranquille, 30 à 45 minutes. Ça aide à récupérer."],
+  ["Tu pourras regarder ma technique ? J'ai un doute sur la position du dos.", "Avec plaisir. Filme une série de profil et envoie-la-moi, je te dis ce que j'en pense."],
+  ["Grosse semaine au travail, je peux faire seulement deux séances ?", "Oui, fais les deux premières et garde la troisième si tu as un créneau. On ajuste au bilan."],
+  ["Super séance aujourd'hui, je sens que ça progresse !", "Ça se voit dans tes chiffres. Continue comme ça !"],
+];
+const TALK_NUTRI = [
+  ["Je mange quoi avant une séance le matin ?", "Quelque chose de léger 30 à 60 minutes avant : une banane, un yaourt ou une tartine."],
+  ["Le week-end, j'ai du mal à tenir les repas. Une astuce ?", "Garde un repas plaisir et des protéines aux autres repas. Note-les quand même, sans culpabiliser."],
+  ["Les protéines du jour, c'est un objectif ou un minimum ?", "Plutôt un repère : si tu es dans les 10 % autour, c'est parfait."],
+];
+const ACKS = ["Merci !", "Top, merci", "Ça marche, merci !", "Parfait, merci"];
+const NOTES = [
+  ["Bonne séance, les dernières séries ont piqué !", "Bien noté. C'est le bon niveau d'effort, on garde ça."],
+  ["Un peu juste sur la fin, j'ai raccourci les repos.", "Pas de souci. La prochaine fois, garde les repos complets : tu auras plus de force."],
+  ["Séance faite à la maison, j'ai pris les alternatives.", "Parfait, c'est exactement à ça qu'elles servent."],
+];
+const WINS = ["Toutes mes séances faites.", "Plus d'énergie au travail.", "Je dors mieux.", "J'ai monté la charge sur un exercice.", "Moins de grignotage le soir.", "Je me sens plus solide."];
+const HARDS = ["Peu de temps cette semaine.", "Les repas du week-end.", "Réveils la nuit.", "Motivation en baisse en milieu de semaine.", "Courbatures en début de semaine."];
+const SICK = ["Je suis malade depuis ce matin, je mets les séances en pause quelques jours.", "Petite grippe, je reprends dès que ça va mieux."];
+const SICK_REPLY = "Repose-toi bien. L'app a tout décalé, on reprend tranquillement quand tu es en forme.";
+
+/** Repas par moment de la journée (reconnus par l'analyse locale). */
+const MEALS = {
+  matin: ["2 oeufs, 1 tranche de pain complet et un café", "flocons d'avoine, lait et banane", "yaourt grec et banane", "fromage blanc et muesli", "tartine beurre confiture et café au lait", "skyr et fruits rouges"],
+  midi: ["poulet, riz et brocolis", "salade de lentilles et thon", "saumon, patate douce et haricots verts", "riz, dinde et courgettes", "quiche lorraine et salade", "poisson blanc, quinoa et légumes"],
+  collation: ["pomme et poignée d'amandes", "barre protéinée", "compote et biscuits", "skyr et fruits rouges"],
+  soir: ["omelette 3 oeufs et salade", "pâtes bolognaise", "steak haché, purée et salade", "soupe de légumes et tartine de fromage", "chili con carne et riz", "pizza margherita"],
+};
+/** @type {Map<string, {label:string, kcal:number, protein:number}>} */
+const MEAL_MEMO = new Map();
+/** Repas analysé une seule fois (l'analyse est pure). @param {string} text */
+function mealOf(text) {
+  let m = MEAL_MEMO.get(text);
+  if (!m) {
+    const p = parseMeal(text);
+    m = p ? { label: p.label, kcal: p.kcal, protein: p.protein } : { label: text, kcal: 450, protein: 20 };
+    MEAL_MEMO.set(text, m);
+  }
+  return m;
+}
+
+/** Charges de départ d'un pratiquant moyen (kg), multipliées par la force de la persona. */
+const BASE_KG = /** @type {Record<string, number>} */ ({
+  squat: 90, "souleve-de-terre": 110, "developpe-couche": 70, "developpe-militaire": 45, "rowing-barre": 60, "sdt-roumain": 70,
+  "presse-cuisses": 120, "hip-thrust": 80, "squat-goblet": 20, "developpe-couche-halteres": 20, "tirage-vertical": 50,
+  "tirage-horizontal": 45, "rowing-haltere": 22, "developpe-epaules-halteres": 14, "sdt-roumain-halteres": 18,
+  "fentes-bulgares": 12, "fentes-arriere": 10, "leg-curl": 35, "leg-extension": 40, "mollets-debout": 50, "mollets-assis": 35,
+  "curl-halteres": 12, "extension-triceps-poulie": 18, "developpe-incline-halteres": 22, "face-pull": 15,
+  "elevations-laterales": 8, "curl-marteau": 12, "extension-triceps-nuque": 12, "ecarte-poulie": 12, "reverse-pec-deck": 30,
+  "curl-poulie": 18, "curl-incline": 10, "barre-front": 25, "rowing-poitrine-appuyee": 22, "kettlebell-swing": 20,
+  thruster: 12, "step-up": 10, "farmer-walk": 24, "abduction-machine": 40, "sdt-une-jambe": 14, "suitcase-carry": 16,
+});
+
+/** @param {import("../domain/exercises.js").Exercise} ex @param {number} strength */
+function startKg(ex, strength) {
+  const base = BASE_KG[ex.id] ?? (ex.region === "bas" ? 30 : ex.region === "haut" ? 15 : 10);
+  const inc = ex.incrementKg > 0 ? ex.incrementKg : 2.5;
+  return Math.max(inc, Math.round((base * strength) / inc) * inc);
+}
+
+/* ================= Construction ================= */
+
+/**
+ * Coach fictif : « Léa Martin » par défaut, ou le nom saisi (« Prénom Nom »).
+ * @param {string} [coachName] @param {string} [color] @param {Partial<CoachRules>} [rules] @returns {Coach}
+ */
+export function demoCoach(coachName, color, rules) {
+  const parts = typeof coachName === "string" ? clean(coachName, 100).split(/\s+/).filter(Boolean) : [];
+  const firstName = parts.length ? clean(parts[0], 40) : "Léa";
+  const lastName = parts.length ? clean(parts.slice(1).join(" "), 60) : "Martin";
+  const r = normRules({ ...DEFAULT_RULES, ...(rules || {}) });
+  return {
+    id: "coach_demo", firstName: firstName || "Léa", lastName,
+    brand: { color: typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color) ? color : DEFAULT_ACCENT },
+    word: "élève", rules: r,
+  };
+}
+
+/** @param {Persona} p @param {string} today @param {string} since @param {string} tz @returns {Client} */
+function makeClient(p, today, since, tz) {
+  const joined = at(since, 10, 15, tz);
+  const cs = p.consent || {};
+  /** @type {Client} */
+  const c = {
+    id: p.id, firstName: p.firstName, lastName: p.lastName, hue: hash(p.id) % 360,
+    birthYear: Number(today.slice(0, 4)) - p.age, sex: p.sex, heightCm: p.heightCm, format: p.format,
+    invite: { code: C.inviteCode(`demo:${p.id}`), sentAt: at(shift(since, -1), 18, 30, tz), joinedAt: joined },
+    level: p.level, goal: { ...p.goal }, since, timezone: tz, status: "actif", programId: `prg_${p.id}`,
+    consent: {
+      seances: true, forme: cs.forme ?? true, corps: cs.corps ?? true, nutrition: cs.nutrition ?? p.level !== "essentiel",
+      photos: false, cycle: p.cycle && p.cycle.enabled ? p.cycle.share : "rien", grantedAt: joined,
+    },
+    health: { answers: {}, date: "", flagged: false, zones: [] },
+    billing: { formula: p.billing.formula, price: p.billing.price, start: since, payments: [] },
+    notes: [], tags: [...(p.tags || [])], weekly: { day: wdn(dn(today) - p.bilanAgo) },
+  };
+  if (p.billing.formula === "forfait") { c.billing.sessionsTotal = p.billing.total || 10; c.billing.sessionsUsed = 0; }
+  if (p.habits && p.habits.length) c.habits = [...p.habits];
+  if (p.cycle) c.cycle = { ...p.cycle };
+  return c;
+}
+
+/** Copie du modèle pour l'élève : jours fixes relatifs à aujourd'hui, charges de départ. @param {Persona} p @param {string} today @param {string} since @param {string} tz @returns {Program} */
+function makeProgram(p, today, since, tz) {
+  const t = getTemplate(p.template) || /** @type {Program} */ (getTemplate("tpl-fullbody-debutant"));
+  const prog = cloneForClient(t, { clientId: p.id, id: `prg_${p.id}`, now: at(since, 9, 30, tz) });
+  // Assigné par le coach avec l'invitation, la veille de l'arrivée : le planning commence avec l'élève.
+  /** @type {any} */ (prog).assignedAt = at(shift(since, -1), 18, 30, tz);
+  if (p.offsets && p.offsets.length) {
+    const days = [...new Set(p.offsets.map(o => wdn(dn(today) + o)))].sort((a, b) => a - b);
+    prog.schedule = { mode: "fixe", days };
+  }
+  for (const s of prog.sessions) for (const b of s.blocks) for (const it of b.items) {
+    const ex = getExercise(it.exerciseId);
+    if (ex && ex.load === "charge" && !isNum(it.kg)) it.kg = startKg(ex, p.strength);
+  }
+  return prog;
+}
+
+/** Instant `min` minutes après minuit dans une journée de l'app (de 4 h 01 à 3 h 59 le lendemain). @param {string} key @param {number} min @param {string} tz */
+function T(key, min, tz) {
+  const m = clamp(Math.round(min), 241, 1679);
+  return m >= 1440 ? at(shift(key, 1), Math.floor((m - 1440) / 60), (m - 1440) % 60, tz) : at(key, Math.floor(m / 60), m % 60, tz);
+}
+
+/** @param {string} key */
+const dom = key => Number(key.slice(8, 10));
+/** Même jour, mois suivant. @param {string} key @param {number} d */
+function nextMonth(key, d) {
+  let y = Number(key.slice(0, 4)), m = Number(key.slice(5, 7)) + 1;
+  if (m > 12) { m = 1; y++; }
+  return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+
+/** Meilleure charge déjà soulevée sur un exercice. @param {Record<string, import("../lib/types.js").Day>} days @param {string} exId */
+function bestKg(days, exId) {
+  let best = 0;
+  for (const k in days) for (const l of logsOf(days[k])) for (const s of setsOf(l)) if (s.exerciseId === exId && isNum(s.kg) && s.kg > best) best = s.kg;
+  return best;
+}
+
+/**
+ * Séries réalisées pour une séance planifiée : répétitions autour de la cible (forme du jour, fatigue), charges prévues.
+ * @param {import("../engine/session.js").TodayPlan} pl @param {number} t0 @param {Rng} rd @param {number} form
+ * @param {{itemId:string, kg:number}|null} boost
+ */
+function makeSets(pl, t0, rd, form, boost) {
+  const removed = new Set(pl.removed.map(x => x.itemId));
+  let t = t0 + 6 * MIN;
+  let hard = 0;
+  /** @type {any[]} */
+  const out = [];
+  for (const it of pl.items) {
+    if (removed.has(it.itemId) || (it.sub && !it.sub.to) || !it.sets.length) continue;
+    for (let i = 0; i < it.sets.length; i++) {
+      const ps = it.sets[i];
+      /** @type {any} */
+      const s = { itemId: it.itemId };
+      if (it.exerciseId) s.exerciseId = it.exerciseId; // exercice réellement fait (remplacement compris)
+      if (it.unit === "sec") s.sec = Math.max(5, Math.round((ps.sec || 30) * (1 + rd.normal(0, 0.06))));
+      else if (it.unit === "m") { s.m = ps.m || 200; if (isNum(ps.sec)) s.sec = Math.max(5, Math.round(ps.sec * (1 + rd.normal(0.02, 0.05)))); }
+      else {
+        const target = ps.reps || 10;
+        let delta = clamp(Math.round(0.5 + form + rd.normal(0, 0.7) - 0.3 * i), -3, 2);
+        if (boost && boost.itemId === it.itemId && i === 0) { delta = Math.max(0, delta); s.kg = boost.kg; }
+        s.reps = Math.max(1, target + delta);
+        s.feel = delta >= 1 ? "facile" : delta <= -1 ? "dur" : "correct";
+        if (delta <= -1) hard++;
+      }
+      if (isNum(ps.kg) && !isNum(s.kg)) s.kg = ps.kg;
+      t += Math.round(((it.restSec || 75) + 35) * 1000 * (0.9 + rd.next() * 0.3));
+      s.at = t;
+      out.push(s);
+    }
+  }
+  return { sets: out, end: t + 3 * MIN, hard };
+}
+
+/** Dernière visite du coach sur la fiche, en jours avant aujourd'hui (sinon la veille). */
+const VIEW_AGO = /** @type {Record<string, number>} */ ({ thomas: 4, gerard: 3, mehdi: 5 });
+/** Périmètres que l'élève partage : le coach ne « voit » que ceux-là. @param {Client} c @returns {string[]} */
+function sharedScopes(c) {
+  const k = /** @type {any} */ (c.consent || {});
+  const out = ["seances", ...["forme", "corps", "nutrition", "photos"].filter(s => k[s] === true)];
+  if (c.cycle && c.cycle.enabled && k.cycle === "phase") out.push("cycle");
+  return out;
+}
+
+/* ================= Une vie d'élève ================= */
+
+/**
+ * Fait vivre un élève de son arrivée jusqu'à `now`, dans un monde à lui seul (plus rapide), par les commandes du moteur.
+ * @param {Persona} p @param {Ctx} ctx @returns {World}
+ */
+function liveClient(p, ctx) {
+  const { now, today, tz, coach, seed } = ctx;
+  const id = p.id;
+  const role = p.role || "";
+  const todayDn = dn(today);
+  const since = shift(today, -p.days);
+  const client = makeClient(p, today, since, tz);
+  const program = makeProgram(p, today, since, tz);
+  /** @type {World} */
+  let w = {
+    v: 1, ns: "demo", seed, createdAt: now, coach, clients: [client], programs: [program], days: { [id]: {} },
+    messages: [], checkins: [], decisions: [], cards: {}, me: { clientId: null },
+  };
+  const rp = rng(hash(`${seed}|${id}|profil`));
+  /** @type {Ev[]} */
+  let evs = [];
+  let seq = 0;
+  /** @param {number} t @param {(w: World, t: number) => World} run */
+  const at_ = (t, run) => { evs.push({ t, n: seq++, run }); };
+  const coachDays = new Set((p.coachDays || []).map(o => wdn(todayDn + o)));
+  const nutri = p.level !== "essentiel" && client.consent.nutrition && p.meals > 0;
+  const talkBank = nutri ? [...TALK, ...TALK_NUTRI] : TALK;
+  let talkIdx = rp.int(0, talkBank.length - 1);
+  const coachName = coach.firstName;
+
+  // ---------- Cycle : jours de règles (relatifs à l'arrivée), sans aucune prédiction
+  /** @type {Map<number, {flow:'leger'|'moyen'|'abondant', feel:1|2|3}>} */
+  const flow = new Map();
+  if (p.cycle && p.cycle.enabled) {
+    const FLOW = /** @type {const} */ (["moyen", "abondant", "moyen", "leger", "leger"]);
+    for (let s = dn(since) - rp.int(0, 26); s <= todayDn; s += p.cycle.regular ? 28 + rp.int(-1, 1) : rp.int(24, 34)) {
+      const len = rp.int(4, 5);
+      for (let i = 0; i < len; i++) flow.set(s + i, { flow: FLOW[i], feel: /** @type {1|2|3} */ (i < 2 ? rp.int(1, 2) : rp.int(2, 3)) });
+    }
+  }
+
+  // ---------- Poids : tendance, plateau final éventuel, bruit
+  const weeksTotal = p.days / 7;
+  /** @param {number} d @param {Rng} rd */
+  const weightAt = (d, rd) => {
+    const weeks = (d - dn(since)) / 7;
+    const eff = Math.min(weeks, Math.max(0, weeksTotal - (p.plateau || 0)));
+    return Math.round((p.kg + p.slope * eff + rd.normal(0, 0.28)) * 10) / 10;
+  };
+
+  // ---------- Paiements mensuels : jour du mois de l'arrivée (ou retard pour « celui qui décroche »)
+  let billDay = Math.min(28, dom(since));
+  let lateKey = "";
+  if (role === "decroche") {
+    for (let k = 12; k <= 20; k++) { const key = shift(today, -k); if (dom(key) <= 28) { billDay = dom(key); lateKey = key; break; } }
+  }
+
+  // ---------- Arrivée
+  const joined = /** @type {number} */ (/** @type {any} */ (client.invite).joinedAt);
+  at_(joined + 4 * MIN, (x, t) => C.answerHealth(x, { clientId: id, answers: Object.fromEntries(HEALTH_IDS.map(h => [h, (p.health || []).includes(h)])) }, t));
+  for (const z of p.zones || []) at_(joined + 6 * MIN, (x, t) => C.addZone(x, { clientId: id, zone: z.zone, note: z.note }, t));
+  at_(joined + 75 * MIN, (x, t) => C.sendMessage(x, {
+    clientId: id, from: "coach", kind: "texte",
+    text: `Bienvenue ${p.firstName} ! Ton programme est prêt. Avant chaque séance, remplis ta forme du jour : l'app adapte le reste. Écris-moi quand tu veux.`,
+  }, t));
+  (p.notes || []).forEach((txt, i) => at_(joined + (90 + i) * MIN, (x, t) => C.addNote(x, { clientId: id, text: txt, id: `note_${id}_${i + 1}` }, t)));
+
+  let sickLeft = 0;
+  let lastSessionDn = -99;
+  let sessionsDone = 0;
+  /** @type {number[]} */
+  const doneDays = [];
+  /** Séances faites depuis le lundi de la semaine de d. @param {number} d */
+  const weekCount = d => { const mon = d - (wdn(d) - 1); return doneDays.filter(x => x >= mon && x < d).length; };
+
+  for (let d = dn(since); d <= todayDn; d++) {
+    const key = kn(d);
+    const ago = todayDn - d;
+    const rd = rng(hash(`${seed}|${id}|${ago}`));
+    const wd = wdn(d);
+    const quiet = (role === "decroche" && ago <= 2) || (role === "live" && ago === 0) || (role === "question" && ago === 0);
+    const settled = !role && ago <= 6; // dernière semaine : élèves sans histoire, assidus
+
+    // 4 h 05 : synchronisation (décisions de l'agenda ; bilan dû préparé, sinon à la réponse de l'élève)
+    const bilanDay = wd === client.weekly.day;
+    const answersBilan = bilanDay && !(role === "decroche" && ago <= 2) && !(role === "live" && ago === 0) && (role === "bilan" || rd.chance(0.9));
+    if (wd === 1 || ago <= 1 || (bilanDay && !answersBilan)) at_(T(key, 245, tz), (x, t) => {
+      let y = x;
+      if (wd === 1 || ago <= 1) y = syncAgendaDecisions(y, id, t);
+      return bilanDay && !answersBilan ? C.prepareCheckin(y, id, t) : y;
+    });
+
+    // Le coach ouvre la fiche (« Ce que Léa voit ») : la veille au soir, quelques jours plus tôt pour certains.
+    if (ago === (VIEW_AGO[id] || 1)) {
+      at_(T(key, 18 * 60 + (hash(`${seed}|${id}|vue`) % 210), tz), (x, t) => {
+        const c = x.clients[0];
+        return c && c.status === "actif" ? C.coachViewed(x, { clientId: id, scopes: sharedScopes(c) }, t) : x;
+      });
+    }
+
+    // Malade (épisodes de 2 à 3 jours, jamais dans les derniers jours)
+    if (sickLeft === 0 && ago >= 6 && d > dn(since) + 3 && rd.chance(0.008)) {
+      sickLeft = rd.int(2, 3);
+      if (p.talk > 0) {
+        const tm = T(key, 8 * 60 + rd.int(0, 40), tz);
+        at_(tm, (x, t) => C.sendMessage(x, { clientId: id, from: "eleve", kind: "texte", text: rd.pick(SICK) }, t));
+        at_(tm + rd.int(30, 150) * MIN, (x, t) => C.markSeen(C.sendMessage(x, { clientId: id, from: "coach", kind: "texte", text: SICK_REPLY }, t), { clientId: id, by: "coach" }, t));
+      }
+    }
+    const sick = sickLeft > 0;
+    if (sick) {
+      sickLeft--;
+      at_(T(key, 7 * 60 + 40, tz), (x, t) => C.setSick(x, { clientId: id, sick: true }, t));
+    }
+
+    // Matin : forme du jour, poids, cycle
+    const sessionMin = Math.round(p.hour * 60) + rd.int(-35, 35);
+    const morning = Math.min(7 * 60 + rd.int(0, 70), sessionMin - 30);
+    const fullForm = settled && p.form > 0 ? 1 : p.form;
+    let form = rd.normal(0, 0.45);
+    if (!quiet && !sick && client.consent.forme && rd.chance(fullForm)) {
+      const sleep = /** @type {1|2|3} */ (rd.chance(0.12) ? 1 : rd.chance(0.5) ? 2 : 3);
+      const energy = /** @type {1|2|3} */ (sleep === 1 && rd.chance(0.5) ? 1 : rd.chance(0.15) ? 1 : rd.chance(0.55) ? 2 : 3);
+      form += (sleep - 2) * 0.25 + (energy - 2) * 0.2;
+      /** @type {any} */
+      let pain = null;
+      if (ago >= 3) {
+        if (p.pain && rd.chance(p.pain.p)) pain = { zone: p.pain.zone, score: rd.int(1, p.pain.max) };
+        else if (rd.chance(0.012)) pain = { zone: rd.pick(["epaule", "bas_dos", "genou", "nuque", "poignet", "cheville"]), score: rd.int(1, 3) };
+        else if (role !== "live" && rd.chance(0.004)) pain = { zone: rd.pick(["epaule", "bas_dos", "genou"]), score: rd.int(4, 6) };
+      }
+      const sleepH = Math.round((sleep === 1 ? 5.5 : sleep === 2 ? 6.75 : 7.75) * 4 + rd.int(-2, 2)) / 4;
+      at_(T(key, morning, tz), (x, t) => C.markSeen(C.saveReadiness(x, { clientId: id, sleep, energy, sleepH, pain }, t), { clientId: id, by: "eleve" }, t));
+    }
+    if (!quiet && !sick && client.consent.corps && p.weigh > 0 && rd.chance(settled ? Math.max(p.weigh, 0.5) : p.weigh)) {
+      const kg = weightAt(d, rd);
+      at_(T(key, morning - rd.int(5, 20), tz), (x, t) => C.logWeight(x, { clientId: id, kg }, t));
+    }
+    const fl = flow.get(d);
+    if (fl && !quiet) at_(T(key, morning + 10, tz), (x, t) => C.logCycle(x, { clientId: id, flow: fl.flow, feel: fl.feel }, t));
+
+    // Repas (complet, expert)
+    if (nutri && !quiet && !sick && rd.chance(settled ? Math.max(p.meals, 0.6) : ago <= 21 ? p.meals : p.meals * 0.6)) {
+      const slots = /** @type {[keyof typeof MEALS, number][]} */ ([["matin", 7 * 60 + 50 + rd.int(0, 45)], ["midi", 12 * 60 + 15 + rd.int(0, 60)], ["soir", 19 * 60 + 50 + rd.int(0, 70)]]);
+      if (rd.chance(0.4)) slots.splice(2, 0, ["collation", 16 * 60 + 20 + rd.int(0, 40)]);
+      slots.forEach(([slot, mn], i) => {
+        const text = rd.pick(MEALS[slot]);
+        const m = mealOf(text);
+        at_(T(key, mn, tz), (x, t) => C.logMeal(x, { clientId: id, text, label: m.label, kcal: m.kcal, protein: m.protein, id: `meal_${id}_${key}_${i + 1}` }, t));
+      });
+    }
+
+    // Séance
+    if (!sick) {
+      const t0 = T(key, sessionMin, tz);
+      const byCoach = p.format === "presentiel" || coachDays.has(wd);
+      const force = (role === "decroche" && ago === 3) || (role === "record" && ago === 1) || (role === "nouvelle" && ago === 1);
+      const skip = (role === "live" && ago === 0) || (role === "decroche" && ago <= 2) || (role === "record" && ago === 0);
+      const roll = rd.next();
+      const sRd = rng(hash(`${seed}|${id}|${ago}|seance`));
+      if (!skip) at_(t0, (x, t) => {
+        const c = x.clients[0];
+        const prog = programFor(x, id);
+        if (!prog) return x;
+        const days = daysOf(x, id);
+        const R = rulesOf(x);
+        // Jours fixes : une séance ne tombe que sur un jour prévu (sauf rattrapage le week-end).
+        const sc = prog.schedule;
+        if (sc && sc.mode === "fixe" && R.missed !== "rattraper_weekend" && !sc.days.includes(wd)) return x;
+        // Rythme souple : l'élève vise un jour sur deux, sans dépasser son quota de la semaine.
+        if (sc && sc.mode === "souple" && !force && !settled) {
+          if (d - lastSessionDn < 2 && roll > 0.25) return x;
+          if (weekCount(d) >= sc.perWeek) return x;
+        }
+        // Tirage d'assiduité perdu d'avance (borne haute de `adh` ci-dessous) : inutile de calculer la séance.
+        const soupleSc = !sc || sc.mode !== "fixe";
+        if (!force && !settled && roll >= p.adherence * (soupleSc ? 0.8 : 1) * (d - lastSessionDn <= 1 ? 0.5 : 1)) return x;
+        const ag = agenda(c, prog, days, R, t, { decisions: x.decisions });
+        if (ag.today.kind !== "seance" || ag.today.inProgress) return x;
+        const pl = sharedPlan(c, prog, days, R, t, { decisions: x.decisions, coachName, agenda: ag });
+        if (pl.kind !== "seance" || pl.inProgress) return x;
+        const souple = pl.agenda.schedule.mode === "souple";
+        let adh = p.adherence * (souple ? 0.8 : 1) * (pl.optional ? 0.4 : 1) * (d - lastSessionDn <= 1 ? 0.5 : 1);
+        if (settled && !pl.optional) adh = 1;
+        if (!force && roll >= adh) return x;
+        const logId = `log_${id}_${key}`;
+        /** @type {{itemId:string, kg:number}|null} */
+        let boost = null;
+        if (role === "record" && ago === 1) {
+          const it = pl.items.find(i => i.unit === "reps" && i.sets.length && isNum(i.sets[0].kg) && i.exerciseId);
+          if (it && it.exerciseId) {
+            const ex = getExercise(it.exerciseId);
+            const inc = ex && ex.incrementKg > 0 ? ex.incrementKg : 2.5;
+            boost = { itemId: it.itemId, kg: Math.max(/** @type {number} */ (it.sets[0].kg), bestKg(days, it.exerciseId) + inc) };
+          }
+        }
+        const { sets, end, hard } = makeSets(pl, t, sRd, form + Math.min(0.4, sessionsDone * 0.01), boost);
+        if (end + 5 * MIN > now) return x;
+        const rpe = clamp(Math.round(6.6 + hard * 0.35 - form * 0.6 + sRd.normal(0, 0.6)), 5, 10);
+        let y;
+        if (byCoach) {
+          const minutes = clamp(Math.round((end - t) / MIN), 20, 120);
+          y = C.logSessionForClient(x, { clientId: id, date: key, sessionId: pl.sessionId, minutes, rpe, sets, id: logId, startedAt: t }, end + 5 * MIN);
+          if (y !== x && c.billing.formula === "seance") {
+            const payAt = T(shift(key, sRd.int(0, 3)), 9 * 60 + 20, tz);
+            at_(payAt, (z, tt) => C.markPaid(z, { clientId: id, paymentId: `pay_${logId}` }, tt));
+          }
+        } else {
+          y = C.startSession(x, { clientId: id, id: logId }, t);
+          if (y === x) return x;
+          if (sets.length) y = C.logSets(y, { clientId: id, logId, sets }, end);
+          const withNote = !settled && sRd.chance(0.07);
+          const note = withNote ? NOTES[sRd.int(0, NOTES.length - 1)] : null;
+          y = C.finishSession(y, { clientId: id, logId, rpe, note: note ? note[0] : undefined }, end + 2 * MIN);
+          if (note) at_(T(shift(key, 1), 8 * 60 + 10 + sRd.int(0, 60), tz), (z, tt) => C.markSeen(C.sendMessage(z, { clientId: id, from: "coach", kind: "texte", text: note[1] }, tt), { clientId: id, by: "coach" }, tt));
+        }
+        if (y !== x) { lastSessionDn = d; sessionsDone++; doneDays.push(d); }
+        return y;
+      });
+    }
+
+    // Habitudes (le soir)
+    if (client.habits && !quiet && !sick && rd.chance(settled ? 0.9 : 0.75)) {
+      const hm = 21 * 60 + 30 + rd.int(0, 50);
+      for (const h of client.habits) { const done = rd.chance(0.72); at_(T(key, hm, tz), (x, t) => C.setHabit(x, { clientId: id, habit: h, done }, t)); }
+    }
+
+    // Messages de l'élève et réponses du coach
+    const talkOk = p.talk > 0 && !quiet && ago >= (role === "question" ? 4 : role === "decroche" ? 4 : 1) && d > dn(since);
+    if (talkOk && rd.chance(p.talk / 7)) {
+      const [q, a] = talkBank[talkIdx++ % talkBank.length];
+      const tq = T(key, rd.chance(0.3) ? 12 * 60 + 20 + rd.int(0, 40) : 20 * 60 + rd.int(0, 120), tz);
+      const tr = rd.chance(0.55) ? T(shift(key, 1), 8 * 60 + 10 + rd.int(0, 90), tz) : tq + rd.int(35, 110) * MIN;
+      const ack = rd.chance(0.35) ? rd.pick(ACKS) : "";
+      const ackDelay = rd.int(12, 90) * MIN;
+      at_(tq, (x, t) => C.sendMessage(x, { clientId: id, from: "eleve", kind: "texte", text: q }, t));
+      at_(tr, (x, t) => C.markSeen(C.sendMessage(x, { clientId: id, from: "coach", kind: "texte", text: a }, t), { clientId: id, by: "coach" }, t));
+      if (ack) at_(tr + ackDelay, (x, t) => C.markSeen(C.sendMessage(x, { clientId: id, from: "eleve", kind: "texte", text: ack }, t), { clientId: id, by: "eleve" }, t));
+    }
+    if (role === "question" && ago <= 1) {
+      // La question du jour, sans réponse : ce matin si possible, sinon hier soir.
+      const dayStart = at(today, 4, 30, tz);
+      const want = T(today, 8 * 60 + 5 + rp.int(0, 50), tz);
+      const tq = Math.min(want, now - 6 * MIN);
+      const late = tq < dayStart;
+      if ((ago === 0 && !late) || (ago === 1 && late)) {
+        const t = ago === 0 ? tq : T(key, 21 * 60 + 35, tz);
+        at_(t, (x, tt) => C.sendMessage(x, { clientId: id, from: "eleve", kind: "texte", text: "Bonjour ! Samedi je suis à un mariage : je décale ma séance à dimanche, et pour les repas je fais comment ce jour-là ?" }, tt));
+      }
+    }
+
+    // Bilan de la semaine : l'élève répond le soir du jour prévu, le coach valide le lendemain matin
+    if (answersBilan) {
+      const answers = {
+        energy: rd.int(2, 5), hunger: rd.int(2, 4), stress: rd.int(1, 4), sleep: rd.int(2, 5),
+        win: role === "bilan" ? "Toutes mes séances faites, force stable au développé couché." : rd.chance(0.7) ? rd.pick(WINS) : undefined,
+        hard: role === "bilan" ? "Le poids ne bouge plus depuis deux semaines." : rd.chance(0.5) ? rd.pick(HARDS) : undefined,
+      };
+      at_(T(key, 20 * 60 + 10 + rd.int(0, 100), tz), (x, t) => C.submitCheckin(x, { clientId: id, answers }, t));
+    }
+    if (!(role === "bilan" && ago === 0)) {
+      at_(T(key, 8 * 60 + 40 + rd.int(0, 100), tz), (x, t) => coachBilans(x, id, t, key));
+    }
+
+    // Paiement mensuel
+    if (p.billing.formula === "mensuel" && dom(key) === billDay) {
+      const late = key === lateKey;
+      at_(T(key, 9 * 60 + 5, tz), (x, t) => {
+        const label = `Abonnement de ${MOIS[Number(key.slice(5, 7)) - 1]}`;
+        const y = C.addPayment(x, { clientId: id, amount: p.billing.price, date: key, status: late ? "en_attente" : "paye", label, id: `pay_${id}_${key}` }, t);
+        return C.setBilling(y, { clientId: id, nextDue: nextMonth(key, billDay) }, t);
+      });
+    }
+
+    // Journée jouée dans l'ordre chronologique (les événements ajoutés en route le sont aussi)
+    const dayEnd = at(shift(key, 1), 4, 0, tz);
+    for (;;) {
+      let bi = -1;
+      for (let j = 0; j < evs.length; j++) {
+        const e = evs[j];
+        if (e.t < dayEnd && (bi < 0 || e.t < evs[bi].t || (e.t === evs[bi].t && e.n < evs[bi].n))) bi = j;
+      }
+      if (bi < 0) break;
+      const e = evs[bi];
+      evs.splice(bi, 1);
+      if (e.t <= now) w = e.run(w, e.t);
+    }
+  }
+  evs = [];
+  if (p.billing.formula === "forfait") w = settleForfait(w, p, now, tz);
+  return w;
+}
+
+/**
+ * Le coach valide les bilans de la veille (et avant) : propositions approuvées ou refusées, réponse personnalisée.
+ * @param {World} x @param {string} clientId @param {number} t @param {string} key
+ */
+function coachBilans(x, clientId, t, key) {
+  const c = x.clients.find(cl => cl.id === clientId);
+  if (!c) return x;
+  let y = x;
+  for (const chk of x.checkins) {
+    if (chk.clientId !== clientId || chk.status !== "a_valider" || dueOf(c, chk.week) >= key) continue;
+    y = resolveProposals(y, chk.proposals, t);
+    const text = draftFor(y, /** @type {any} */ ({ type: "bilan", clientId, ref: { checkinId: chk.id } }), t);
+    y = C.validateCheckin(y, { checkinId: chk.id, reply: text ? { kind: "texte", text } : undefined }, t);
+  }
+  return y;
+}
+
+/** Le coach tranche les propositions (décision stable, tirée de l'identifiant). @param {World} x @param {string[]} ids @param {number} t */
+function resolveProposals(x, ids, t) {
+  let y = x;
+  for (const did of ids || []) {
+    const dec = y.decisions.find(d => d.id === did);
+    if (!dec || dec.status !== "proposee") continue;
+    const pct = dec.kind === "calories" ? 75 : dec.kind === "semaine_allegee" ? 80 : 60;
+    y = hash(did) % 100 < pct ? C.approveDecision(y, { decisionId: did }, t) : C.refuseDecision(y, { decisionId: did }, t);
+  }
+  return y;
+}
+
+/**
+ * Forfait : les séances notées par le coach remplissent des forfaits de 10 ; le forfait en cours a `used` séances.
+ * @param {World} w @param {Persona} p @param {number} now @param {string} tz
+ */
+function settleForfait(w, p, now, tz) {
+  const id = p.id;
+  const days = daysOf(w, id);
+  const dates = Object.keys(days).sort().filter(k => logsOf(days[k]).some(l => l.by === "coach" && countsForAgenda(l)));
+  const total = p.billing.total || 10, used = clamp(p.billing.used || 0, 0, total);
+  const since = w.clients[0].since;
+  const startIdx = dates.length - used;
+  const start = startIdx >= 0 && startIdx < dates.length ? dates[startIdx] : startIdx < 0 ? since : todayOf(w.clients[0], now);
+  let y = w;
+  for (let i = startIdx; i > -total; i -= total) {
+    const date = i >= dates.length ? start : i >= 0 ? dates[i] : since; // forfait neuf, pas encore entamé : acheté aujourd'hui
+    const t = Math.min(now, at(date, 20, 0, tz));
+    y = C.addPayment(y, { clientId: id, amount: p.billing.price, date, status: "paye", label: `Forfait ${total} séances`, id: `pay_${id}_${date}` }, t);
+    if (i < 0) break;
+  }
+  return C.setBilling(y, { clientId: id, formula: "forfait", sessionsTotal: total, sessionsUsed: used, start }, now);
+}
+
+/* ================= État de départ ================= */
+
+/** Cartes voulues au départ (préfixes d'identifiant), par élève. */
+const KEEP = /** @type {Record<string, string[]>} */ ({
+  nina: ["c-sec-health-"], ines: ["c-q-"], antoine: ["c-bilan-", "c-decision-dec_antoine_calories_"],
+  thomas: ["c-dec-", "c-act-pay-"], karim: ["c-bravo-pr-"], sophie: ["c-act-forfait-"],
+});
+/** @param {Card} c */
+const kept = c => (KEEP[c.clientId] || []).some(pre => c.id.startsWith(pre));
+
+/** @param {World} w @param {number} now */
+const visible = (w, now) => queue(w, now, { all: true }).filter(c => {
+  const s = w.cards && w.cards[c.id];
+  return !(s && (isNum(s.done) || (isNum(s.snoozedUntil) && s.snoozedUntil > now)));
+});
+
+/**
+ * Le coach a traité ce qui dépasse l'histoire voulue : la file de départ garde 5 à 8 cartes de types variés.
+ * Chaque geste passe par une commande, à un instant passé (jamais dans le futur).
+ * @param {World} world @param {number} now
+ */
+function settle(world, now) {
+  let w = world;
+  const replies = new Map([...TALK, ...TALK_NUTRI, ...NOTES].map(([q, a]) => [q, a]));
+  for (let pass = 0; pass < 2; pass++) {
+    const cards = visible(w, now).filter(c => !kept(c));
+    if (!cards.length) break;
+    cards.forEach((card, k) => {
+      const cid = card.clientId;
+      const ref = card.ref || {};
+      const msgAt = (/** @type {string[]} */ ids) => Math.max(0, ...w.messages.filter(m => ids.includes(m.id)).map(m => m.at));
+      const base = card.type === "question" ? msgAt(ref.messageIds || []) : card.at;
+      const t = Math.min(now, Math.max(base + 4 * MIN, now - 40 * MIN + k * MIN));
+      const done = (/** @type {World} */ x) => C.cardDone(x, { cardId: card.id }, t);
+      const say = (/** @type {World} */ x, /** @type {string} */ text) => (text ? C.sendMessage(x, { clientId: cid, from: "coach", kind: "texte", text }, t) : x);
+      if (pass === 1) { w = done(w); return; }
+      switch (card.type) {
+        case "question": {
+          const last = w.messages.filter(m => (ref.messageIds || []).includes(m.id)).pop();
+          const text = (last && last.text && replies.get(last.text)) || draftFor(w, card, t) || "Merci pour ton message, je regarde ça et je te réponds en détail.";
+          w = done(C.markSeen(say(w, text), { clientId: cid, by: "coach" }, t));
+          break;
+        }
+        case "bilan": {
+          const ids = ref.checkinIds || (ref.checkinId ? [ref.checkinId] : []);
+          for (const chkId of ids) {
+            const chk = w.checkins.find(x => x.id === chkId);
+            if (!chk) continue;
+            w = resolveProposals(w, chk.proposals, t);
+            const text = draftFor(w, /** @type {any} */ ({ type: "bilan", clientId: chk.clientId, ref: { checkinId: chk.id } }), t);
+            w = C.validateCheckin(w, { checkinId: chk.id, reply: text ? { kind: "texte", text } : undefined }, t);
+          }
+          w = done(w);
+          break;
+        }
+        case "decision":
+          w = done(resolveProposals(w, ref.decisionIds || (ref.decisionId ? [ref.decisionId] : []), t));
+          break;
+        case "bravo":
+        case "decrochage":
+          w = done(hash(card.id) % 2 || card.type === "decrochage" ? say(w, draftFor(w, card, t)) : w);
+          break;
+        case "securite":
+          if (ref.kind === "sante") w = C.ackHealth(w, { clientId: cid }, t);
+          else if (ref.kind === "douleur" || ref.kind === "douleur_longue") w = say(w, draftFor(w, card, t));
+          w = done(w);
+          break;
+        case "activite":
+          if (ref.paymentId) w = C.markPaid(w, { clientId: cid, paymentId: ref.paymentId }, t);
+          w = done(w);
+          break;
+        default:
+          w = done(w);
+      }
+    });
+  }
+  // Antoine : seule la proposition de calories reste à trancher avec son bilan.
+  const chk = w.checkins.filter(c => c.clientId === "antoine" && c.status === "a_valider").pop();
+  if (chk) for (const did of chk.proposals) if (!did.startsWith("dec_antoine_calories_")) w = C.refuseDecision(w, { decisionId: did }, now - 30 * MIN);
+  return w;
+}
+
+/* ================= Points d'entrée ================= */
+
+/**
+ * Monde de démo complet pour `now`.
+ * @param {{seed?:number, now:number, coachName?:string, color?:string}} opts
+ * @returns {World}
+ */
+export function simulate(opts) {
+  const seed = opts && Number.isInteger(opts.seed) ? /** @type {number} */ (opts.seed) : 20261220;
+  const now = opts && isNum(opts.now) ? Math.floor(opts.now) : 0;
+  const tz = DEFAULT_TZ;
+  const coach = demoCoach(opts && opts.coachName, opts && opts.color);
+  const today = todayOf(/** @type {any} */ ({ timezone: tz }), now);
+  /** @type {Ctx} */
+  const ctx = { seed, now, today, tz, coach };
+  const worlds = PERSONAS.map(p => liveClient(p, ctx));
+  /** @type {World} */
+  let world = {
+    v: 1, ns: "demo", seed, createdAt: now, coach,
+    clients: worlds.map(x => x.clients[0]),
+    programs: worlds.flatMap(x => x.programs),
+    days: Object.fromEntries(worlds.map(x => [x.clients[0].id, x.days[x.clients[0].id]])),
+    messages: worlds.flatMap(x => x.messages).sort((a, b) => a.at - b.at),
+    checkins: worlds.flatMap(x => x.checkins),
+    decisions: worlds.flatMap(x => x.decisions).sort((a, b) => a.at - b.at),
+    cards: Object.assign({}, ...worlds.map(x => x.cards)),
+    me: { clientId: "julie" },
+  };
+  world = settle(world, now);
+  return world;
+}
+
+/**
+ * Persona tirée au hasard (graine) pour les tests par propriétés : niveau, programme, assiduité, douleurs, poids…
+ * @param {number} seed @param {Partial<Persona>} [over] @returns {Persona}
+ */
+export function randomPersona(seed, over = {}) {
+  const r = rng(hash(`persona|${seed}`));
+  const tpl = r.pick(["tpl-fullbody-debutant", "tpl-reprise-douce", "tpl-haut-bas", "tpl-seche-expert", "tpl-renfo-coureur", "tpl-force-5x5", "tpl-perte-poids-circuit", "tpl-mobilite-sante"]);
+  const level = r.pick(/** @type {const} */ (["essentiel", "complet", "expert"]));
+  const sex = r.pick(/** @type {const} */ (["F", "M"]));
+  const fixed = r.chance(0.4);
+  /** @type {Persona} */
+  const p = {
+    id: `p${seed}`, firstName: sex === "F" ? "Alex" : "Sam", lastName: "Test", sex, age: r.int(18, 75), heightCm: r.int(150, 195),
+    level, goal: { type: r.pick(/** @type {const} */ (["remise_en_forme", "perte_de_poids", "prise_de_muscle", "force", "course", "sante_bien_etre"])), label: "Objectif" },
+    template: tpl, format: r.pick(/** @type {const} */ (["distance", "distance", "presentiel", "hybride"])), days: r.int(10, 45),
+    offsets: fixed ? [0, 2, 4].map(o => o - r.int(0, 6)) : undefined, bilanAgo: r.int(0, 6),
+    billing: r.chance(0.2) ? { formula: "forfait", price: 400, total: 10, used: r.int(0, 9) } : r.chance(0.2) ? { formula: "seance", price: 50 } : { formula: "mensuel", price: 150 },
+    kg: r.range(48, 120), slope: r.range(-1.2, 0.5), plateau: r.chance(0.3) ? r.int(1, 3) : 0, strength: r.range(0.3, 1.5),
+    adherence: r.range(0.3, 1), form: r.range(0, 1), weigh: r.range(0, 1), meals: r.range(0, 1), hour: r.pick([6.5, 7, 12.5, 18, 19.5, 21.5]),
+    pain: r.chance(0.5) ? { zone: r.pick(["genou", "epaule", "bas_dos", "hanche", "poignet"]), p: r.range(0.05, 0.6), max: r.int(2, 8) } : undefined,
+    habits: r.chance(0.3) ? ["Marcher 30 min"] : undefined,
+    cycle: sex === "F" && r.chance(0.5) ? { enabled: true, regular: r.chance(0.7), share: r.chance(0.5) ? "phase" : "rien" } : undefined,
+    consent: { nutrition: r.chance(0.8), corps: r.chance(0.9) }, talk: r.range(0, 0.8),
+  };
+  return { ...p, ...over };
+}
+
+/**
+ * Un seul élève simulé (tests par propriétés) : même mécanique que la démo, dans un monde à lui.
+ * @param {Persona} persona @param {{seed?:number, now:number, tz?:string, rules?:Partial<CoachRules>}} opts @returns {World}
+ */
+export function simulateClient(persona, opts) {
+  const seed = Number.isInteger(opts.seed) ? /** @type {number} */ (opts.seed) : 1;
+  const tz = opts.tz && validTz(opts.tz) ? opts.tz : DEFAULT_TZ;
+  const now = Math.floor(opts.now);
+  const coach = demoCoach(undefined, undefined, opts.rules);
+  const today = todayOf(/** @type {any} */ ({ timezone: tz }), now);
+  const w = liveClient(persona, { seed, now, today, tz, coach });
+  return { ...w, me: { clientId: persona.id } };
+}

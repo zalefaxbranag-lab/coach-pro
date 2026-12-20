@@ -191,7 +191,7 @@ test("géré pour toi : période, jours, routine regroupée", () => {
   assert.ok(entries.length < list.length, "la routine est regroupée");
   for (const e of entries) if (e.group) assert.ok(e.kind === "journee_recalculee" || e.kind === "bilan_prepare");
   // « Annuler » ici et dans la fiche suivent la même règle que le moteur.
-  for (const c of WORLD.clients) for (const r of receiptsFor(WORLD, c.id, NOW)) assert.equal(undoable(r.decision), r.canUndo, r.decision.id);
+  for (const c of WORLD.clients) for (const r of receiptsFor(WORLD, c.id, NOW, { by: "coach" })) assert.equal(undoable(WORLD, r.decision, NOW), r.canUndo, r.decision.id);
   assert.equal(namesLine(["Antoine", "Karim", "Antoine"]), "Antoine et Karim");
   assert.equal(namesLine(["A", "B", "C", "D", "E", "F"]), "A, B, C et 3 autres");
   const g = groupBy([1, 2, 3, 4], x => (x % 2 ? "impair" : "pair"));

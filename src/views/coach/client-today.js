@@ -233,7 +233,7 @@ export const decIcon = kind => /** @type {any} */ (DEC_ICON)[kind] || "sliders-h
 export function WeekSection({ w, client, now }) {
   const toast = useToast();
   const ag = useMemo(() => agendaFor(w, client.id, now), [w, client.id, Math.floor(now / 60000)]);
-  const receipts = useMemo(() => receiptsFor(w, client.id, now), [w, client.id, Math.floor(now / 60000)]);
+  const receipts = useMemo(() => receiptsFor(w, client.id, now, { by: "coach" }), [w, client.id, Math.floor(now / 60000)]);
   if (!ag) return html`<${Empty} icon="calendar" title="Pas de semaine prévue" text="Assigne un programme pour voir son agenda." />`;
   /** @param {import("../../lib/types.js").Decision} d */
   const undo = d => {
