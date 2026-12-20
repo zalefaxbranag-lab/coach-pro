@@ -1,0 +1,16 @@
+import type { Context } from "./preact.mjs";
+export type StateUpdater<T> = (v: T | ((prev: T) => T)) => void;
+export function useState<T>(init: T | (() => T)): [T, StateUpdater<T>];
+export function useState<T = undefined>(): [T | undefined, StateUpdater<T | undefined>];
+export function useReducer<S, A>(reducer: (s: S, a: A) => S, init: S): [S, (a: A) => void];
+export function useEffect(fn: () => void | (() => void), deps?: readonly any[]): void;
+export function useLayoutEffect(fn: () => void | (() => void), deps?: readonly any[]): void;
+export function useMemo<T>(fn: () => T, deps: readonly any[]): T;
+export function useCallback<T extends (...a: any[]) => any>(fn: T, deps: readonly any[]): T;
+export function useRef<T>(init: T): { current: T };
+export function useRef<T = any>(): { current: T | undefined };
+export function useContext<T>(ctx: Context<T>): T;
+export function useErrorBoundary(cb?: (error: any, info?: any) => void): [any, () => void];
+export function useId(): string;
+export function useDebugValue(v: any): void;
+export function useImperativeHandle(ref: any, create: () => any, deps?: readonly any[]): void;
