@@ -1,8 +1,275 @@
 // @ts-check
-/* PROVISOIRE : écran en construction (remplacé par sa version complète). */
-import { html } from "../../lib/html.js";
-import { Empty, TopBar } from "../../ui/components.js";
+/**
+ * Bilan de la semaine (2 min) : rappel de la semaine (séances, records), 4 réglages de 1 à 5 avec un mot à chaque
+ * cran (grandes touches), victoire et difficulté (facultatives), envoi au coach. Déjà envoyé : récapitulatif et
+ * réponse du coach quand le bilan est validé (texte ou note vocale). Solo : le bilan reste privé.
+ */
+import { html, useState, useMemo, useRef, useEffect } from "../../lib/html.js";
+import * as E from "../../engine/index.js";
+import { store, useWorld, useNow } from "../../lib/store.js";
+import { useNav } from "../../lib/nav.js";
+import { haptic } from "../../lib/haptics.js";
+import { plural, cleanText } from "../../lib/format.js";
+import { addDays, diffDays, weekday, fmtDM, fmtDayRel, fmtLong, fmtTime } from "../../lib/dates.js";
+import { detectDangerIn } from "../../ai/safety.js";
+import { TopBar, Button, TextArea, Field, Notice, Empty, Status, Avatar } from "../../ui/components.js";
+import { Icon } from "../../ui/icons.js";
+import { useToast, useStopScreen } from "../../ui/screen.js";
+import { VoicePlayer } from "./thread-voice.js";
+import { frSpace } from "./thread-model.js";
+
+/** @typedef {import("../../lib/types.js").Checkin} Checkin */
+/** @typedef {'energy'|'hunger'|'stress'|'sleep'} ScaleKey */
+/** @typedef {{ energy:number|null, hunger:number|null, stress:number|null, sleep:number|null, win:string, hard:string }} Draft */
+
+/** Les 4 réglages : un mot à chaque cran (1 → 5). */
+export const SCALES = /** @type {{ key: ScaleKey, label: string, icon: string, words: string[] }[]} */ ([
+  { key: "energy", label: "Énergie", icon: "zap", words: ["Très basse", "Basse", "Correcte", "Haute", "Très haute"] },
+  { key: "hunger", label: "Faim", icon: "utensils", words: ["Très faible", "Faible", "Normale", "Forte", "Très forte"] },
+  { key: "stress", label: "Stress", icon: "activity", words: ["Très bas", "Bas", "Moyen", "Élevé", "Très élevé"] },
+  { key: "sleep", label: "Sommeil", icon: "moon", words: ["Très mauvais", "Mauvais", "Moyen", "Bon", "Très bon"] },
+]);
+/** Le moteur garde 300 caractères pour la victoire et la difficulté. */
+const MAX_TXT = 300;
+
+/** « du 14 au 20 déc. », « du 28 déc. au 3 janv. » @param {string} week */
+export function weekRange(week) {
+  const end = addDays(week, 6);
+  const same = week.slice(0, 7) === end.slice(0, 7);
+  return `du ${same ? Number(week.slice(8, 10)) : fmtDM(week)} au ${fmtDM(end)}`;
+}
+
+/** « demain », « jeudi », « le lundi 4 janvier ». @param {string} key @param {string} today */
+function whenDay(key, today) {
+  const n = diffDays(today, key);
+  return n >= 0 && n < 7 ? fmtDayRel(key, today) : `le ${fmtLong(key)}`;
+}
+
 /** @param {{ base: string, mode?: 'demo'|'solo' }} props */
-export function WeeklyView({ base }) {
-  return html`<div class="scroll"><${TopBar} title="Bilan de la semaine" fallback=${base} /><div class="page"><${Empty} icon="hourglass" title="Bilan de la semaine" text="Écran en construction." /></div></div>`;
+export function WeeklyView({ base, mode = "demo" }) {
+  const w = useWorld();
+  const now = useNow(60000);
+  const me = w.clients.find(c => c.id === w.me.clientId) || null;
+  const coach = mode === "solo" ? null : w.coach;
+  const minute = Math.floor(now / 60000);
+  const info = useMemo(() => {
+    if (!me) return null;
+    const c = E.clientOf(w, me.id);
+    if (!c) return null;
+    const program = E.programFor(w, c.id);
+    const today = E.todayOf(c, now);
+    const cur = E.currentCheckin(c, today);
+    const chk = (w.checkins || []).find(x => x && x.id === E.checkinId(c.id, cur.week)) || null;
+    const days = E.daysOf(w, c.id) || {};
+    const to = addDays(cur.week, 6) < today ? addDays(cur.week, 6) : today;
+    const m = program ? E.metrics(c, days, cur.week, to, { program, today, viewer: "eleve" }) : null;
+    const records = m ? new Set(m.prs.map(p => p.exerciseId)).size : 0;
+    // Mêmes règles que le moteur : pas de bilan pour une semaine d'avant l'arrivée, et le premier bilan vient après
+    // au moins 6 jours de suivi.
+    const ready = (/** @type {string} */ wk) => !c.since || (diffDays(wk, c.since) <= 6 && diffDays(c.since, E.dueOf(c, wk)) >= 6);
+    const tooNew = !chk && !ready(cur.week);
+    let first = addDays(cur.week, 7);
+    for (let i = 0; i < 4 && !ready(first); i++) first = addDays(first, 7);
+    const nextDue = E.dueOf(c, tooNew ? first : addDays(cur.week, 7));
+    return { c, program, today, cur, chk, m, records, tooNew, nextDue };
+  }, [w, me, minute]);
+
+  const top = html`<${TopBar} title="Bilan de la semaine" fallback=${base} />`;
+  if (!info) return html`<div class="scroll">${top}<div class="page"><${Empty} icon="user" title="Profil introuvable" /></div></div>`;
+  const { c, program, today, cur, chk, m, records, tooNew, nextDue } = info;
+  const coachName = coach ? coach.firstName : "";
+
+  if (!program || (c.status && c.status !== "actif")) {
+    return html`<div class="scroll">${top}<div class="page">
+      <${Empty} icon="clipboard-list" title="Pas encore de bilan"
+        text=${coach ? `Ton premier bilan arrive quand ${coachName} aura préparé ton programme.` : "Ton premier bilan arrive avec ton programme."} />
+    </div></div>`;
+  }
+  if (tooNew) {
+    return html`<div class="scroll">${top}<div class="page">
+      <${Empty} icon="calendar-clock" title="Ton premier bilan arrive bientôt"
+        text=${`Rendez-vous ${whenDay(nextDue, today)} : 2 minutes pour faire le point sur ta semaine.`} />
+    </div></div>`;
+  }
+  return html`<div class="scroll">${top}<div class="page sb-weekly">
+    <${Weekly} key=${cur.week} base=${base} coach=${coach} c=${c} today=${today} week=${cur.week} chk=${chk} m=${m}
+      records=${records} nextDue=${nextDue} />
+  </div></div>`;
+}
+
+/**
+ * @param {{ base: string, coach: import("../../lib/types.js").Coach|null, c: import("../../lib/types.js").Client,
+ *   today: string, week: string, chk: Checkin|null, m: any, records: number, nextDue: string }} p
+ */
+function Weekly({ base, coach, c, today, week, chk, m, records, nextDue }) {
+  const nav = useNav();
+  const toast = useToast();
+  const stop = useStopScreen();
+  const coachName = coach ? coach.firstName : "";
+  const sent = !!(chk && chk.answers);
+  const validated = !!(chk && chk.status === "valide");
+  const [editing, setEditing] = useState(false);
+  const a = /** @type {any} */ (chk && chk.answers) || {};
+  const [d, setD] = useState(/** @type {Draft} */ ({
+    energy: a.energy ?? null, hunger: a.hunger ?? null, stress: a.stress ?? null, sleep: a.sleep ?? null,
+    win: a.win || "", hard: a.hard || "",
+  }));
+  const [ack, setAck] = useState(/** @type {string|null} */ (null));
+  const head = useRef(/** @type {HTMLDivElement|null} */ (null));
+  // Changement d'état (modifier, envoyé) : on repart du haut de la page, pas du milieu du formulaire.
+  const view = validated && !editing ? "done" : sent && !editing ? "sent" : "form";
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) { first.current = false; return; }
+    const sc = head.current && head.current.closest(".scroll");
+    if (sc) sc.scrollTo({ top: 0, behavior: "auto" });
+  }, [view]);
+  const missing = SCALES.filter(s => d[s.key] == null).length;
+  const textKey = `${cleanText(d.win, MAX_TXT)}\n${cleanText(d.hard, MAX_TXT)}`;
+
+  const toFill = !(validated || sent) || editing;
+  const recap = html`<div class="sb-wk-head" ref=${head}>
+    <div class="eyebrow">Semaine ${weekRange(week)}</div>
+    <h2 class="h2">Ton bilan de la semaine${toFill ? html` <span class="muted sb-wk-min">· 2 min</span>` : null}</h2>
+    ${m && html`<div class="sb-wk-facts">
+      <span class="sb-fact"><${Icon} name="dumbbell" /><span class="tnum">${m.planned > 0 && m.done <= m.planned
+        ? `${plural(m.done, "séance")} sur ${m.planned}` : `${plural(m.done, "séance")} ${m.done > 1 ? "faites" : "faite"}`}</span></span>
+      ${records > 0 && html`<span class="sb-fact"><${Icon} name="trophy" /><span class="tnum">${plural(records, "record")}</span></span>`}
+    </div>`}
+  </div>`;
+
+  const submit = () => {
+    if (missing) return;
+    const win = cleanText(d.win, MAX_TXT), hard = cleanText(d.hard, MAX_TXT);
+    const danger = detectDangerIn([win, hard].filter(Boolean));
+    if (danger && ack !== textKey) { setAck(textKey); stop(danger.kind); return; }
+    /** @type {any} */
+    const answers = { energy: d.energy, hunger: d.hunger, stress: d.stress, sleep: d.sleep };
+    if (win) answers.win = win;
+    if (hard) answers.hard = hard;
+    const t = Date.now();
+    const token = store.update(coach ? "Bilan envoyé" : "Bilan gardé", x => E.submitCheckin(x, { clientId: c.id, answers, week }, t));
+    if (!token) { toast("Bilan impossible à envoyer : il a peut-être déjà été validé.", { tone: "danger" }); return; }
+    haptic("success");
+    setEditing(false);
+    toast(sent ? (coach ? `Bilan mis à jour pour ${coachName}.` : "Bilan mis à jour.") : coach ? `Bilan envoyé à ${coachName}.` : "Bilan gardé.",
+      { tone: "ok", undo: () => store.revert(token) });
+  };
+
+  if (validated && !editing) {
+    return html`${recap}
+      <${Done} coach=${coach} chk=${/** @type {Checkin} */ (chk)} c=${c} today=${today} nextDue=${nextDue} onThread=${() => nav.go(`${base}/fil`)} />`;
+  }
+  if (sent && !editing) {
+    const replyBy = (() => { const n = addDays(today, 1); return weekday(n) === 7 ? addDays(n, 1) : n; })();
+    return html`${recap}
+      <div class="sb-sent card pad-l">
+        <span class="sb-sent-ico" aria-hidden="true"><${Icon} name="circle-check" /></span>
+        <div class="grow stack" style="--gap:4px">
+          <div class="h3">${coach ? "Envoyé." : "C'est gardé."}</div>
+          <div class="sub">${coach ? `${coachName} te répond d'ici ${fmtDayRel(replyBy, today)}.` : "Ton bilan est gardé dans tes progrès."}</div>
+          ${coach && html`<div class="mt4"><${Status} tone="info" icon="clock" label=${`En attente de ${coachName}`} /></div>`}
+        </div>
+      </div>
+      <${Answers} a=${a} />
+      <div class="sb-wk-actions">
+        <${Button} kind="secondary" icon="pencil" onClick=${() => setEditing(true)}>Modifier mes réponses<//>
+      </div>
+      <p class="xs muted sb-wk-next">Prochain bilan : ${fmtLong(nextDue)}.</p>`;
+  }
+
+  return html`${recap}
+    <section class="section sb-scales" aria-label="Comment s'est passée ta semaine">
+      ${SCALES.map(s => html`<${Scale} key=${s.key} s=${s} value=${d[s.key]} onChange=${v => setD({ ...d, [s.key]: v })} />`)}
+    </section>
+    <section class="section stack" style="--gap:14px">
+      <${Field} label="Ta victoire de la semaine" hint="Facultatif">
+        <${TextArea} value=${d.win} onInput=${v => setD({ ...d, win: v })} rows=${2} maxLength=${MAX_TXT}
+          placeholder="Ex. : j'ai tenu mes 3 séances" label="Ta victoire de la semaine" />
+      <//>
+      <${Field} label="Ce qui a été dur" hint="Facultatif">
+        <${TextArea} value=${d.hard} onInput=${v => setD({ ...d, hard: v })} rows=${2} maxLength=${MAX_TXT}
+          placeholder="Ex. : peu de sommeil mardi" label="Ce qui a été dur" />
+      <//>
+    </section>
+    ${ack && ack === textKey && html`<div class="mt16"><${Notice} tone="warn" icon="shield-alert">
+      ${coach ? `Ton bilan est prêt. Envoie-le : ${coachName} doit être au courant.` : "Parles-en à un professionnel de santé ou à un proche."}
+    <//></div>`}
+    <div class="sb-wk-submit">
+      <${Button} kind="primary" size="l" block icon=${coach ? "send" : "check"} disabled=${missing > 0 || validated} onClick=${submit}>
+        ${coach ? (sent ? "Mettre à jour" : `Envoyer à ${coachName}`) : "Garder mon bilan"}
+      <//>
+      <p class="xs muted text-center">${missing > 0
+        ? `Encore ${plural(missing, "réglage")} à choisir.`
+        : coach ? `${coachName} le lit et te répond.` : "Ton bilan est gardé dans tes progrès."}</p>
+      ${editing && html`<${Button} kind="ghost" block onClick=${() => setEditing(false)}>Annuler les changements<//>`}
+    </div>`;
+}
+
+/**
+ * Un réglage de 1 à 5 : grandes touches, le mot du cran choisi.
+ * @param {{ s: typeof SCALES[number], value: number|null, onChange: (v: number) => void }} p
+ */
+function Scale({ s, value, onChange }) {
+  return html`<div class="sb-scale card pad">
+    <div class="sb-scale-head">
+      <span class="tile" aria-hidden="true"><${Icon} name=${s.icon} /></span>
+      <span class="h3 grow" id=${`sb-sc-${s.key}`}>${s.label}</span>
+      <span class=${`sb-scale-word${value ? "" : " muted"}`} aria-hidden="true">${value ? s.words[value - 1] : "À choisir"}</span>
+    </div>
+    <div class="sb-scale-keys" role="radiogroup" aria-labelledby=${`sb-sc-${s.key}`}>
+      ${[1, 2, 3, 4, 5].map(n => html`<button type="button" key=${n} role="radio" aria-checked=${String(value === n)}
+          aria-label=${`${s.words[n - 1]} (${n} sur 5)`} class="sb-key" onClick=${() => { haptic("tick"); onChange(n); }}>
+        <span class="sb-key-bars" aria-hidden="true">${[1, 2, 3, 4, 5].map(k => html`<i key=${k} class=${k <= n ? "on" : ""}></i>`)}</span>
+        <span class="tnum">${n}</span>
+      </button>`)}
+    </div>
+    <div class="sb-scale-ends" aria-hidden="true"><span>${s.words[0]}</span><span>${s.words[4]}</span></div>
+  </div>`;
+}
+
+/** Ce qui a été envoyé. @param {{ a: any }} p */
+function Answers({ a }) {
+  return html`<section class="section">
+    <div class="section-head"><h3 class="h3">Tes réponses</h3></div>
+    <div class="list">
+      ${SCALES.map(s => html`<div class="row" key=${s.key}>
+        <span class="tile" aria-hidden="true"><${Icon} name=${s.icon} /></span>
+        <span class="grow title">${s.label}</span>
+        <span class="meta sb-ans tnum">${Number.isInteger(a[s.key]) && a[s.key] >= 1 && a[s.key] <= 5 ? `${s.words[a[s.key] - 1]} · ${a[s.key]}/5` : "—"}</span>
+      </div>`)}
+      ${a.win && html`<div class="row sb-ans-txt"><span class="tile ok" aria-hidden="true"><${Icon} name="trophy" /></span>
+        <span class="grow stack" style="--gap:2px"><span class="title">Ta victoire</span><span class="subline pre">${a.win}</span></span></div>`}
+      ${a.hard && html`<div class="row sb-ans-txt"><span class="tile warn" aria-hidden="true"><${Icon} name="flame" /></span>
+        <span class="grow stack" style="--gap:2px"><span class="title">Ce qui a été dur</span><span class="subline pre">${a.hard}</span></span></div>`}
+    </div>
+  </section>`;
+}
+
+/**
+ * Bilan validé : la réponse du coach (texte ou note vocale).
+ * @param {{ coach: import("../../lib/types.js").Coach|null, chk: Checkin, c: import("../../lib/types.js").Client,
+ *   today: string, nextDue: string, onThread: () => void }} p
+ */
+function Done({ coach, chk, c, today, nextDue, onThread }) {
+  const coachName = coach ? coach.firstName : "";
+  const reply = /** @type {any} */ (chk.reply);
+  const tz = E.tzOf(c);
+  const when = Number.isFinite(chk.validatedAt) ? E.todayOf(c, /** @type {number} */ (chk.validatedAt)) : null;
+  return html`
+    <div class="sb-reply card pad-l">
+      <div class="hstack" style="--gap:12px">
+        ${coach ? html`<${Avatar} person=${coach} size="m" />` : html`<span class="tile ok" aria-hidden="true"><${Icon} name="circle-check" /></span>`}
+        <div class="grow stack" style="--gap:2px">
+          <div class="h3">${coach ? (reply ? `La réponse de ${coachName}` : `${coachName} a validé ton bilan`) : "Bilan gardé"}</div>
+          ${when && html`<div class="xs muted">${`${fmtDayRel(when, today)}${Number.isFinite(chk.validatedAt) ? ` à ${fmtTime(/** @type {number} */ (chk.validatedAt), tz)}` : ""}`}</div>`}
+        </div>
+        <${Status} tone="ok" label="Validé" />
+      </div>
+      ${reply && reply.kind === "texte" && reply.text && html`<div class="sb-reply-t pre">${frSpace(reply.text)}</div>`}
+      ${reply && reply.kind === "vocal" && html`<div class="mt12"><${VoicePlayer} blobId=${reply.blobId} sec=${reply.sec} who=${coachName} /></div>`}
+      ${coach && html`<div class="mt12"><${Button} kind="secondary" icon="message-circle" onClick=${onThread}>Répondre à ${coachName}<//></div>`}
+    </div>
+    ${chk.answers ? html`<${Answers} a=${chk.answers} />` : html`<p class="small muted mt12">${coachName} a fait le point sans attendre tes réponses cette semaine.</p>`}
+    <p class="xs muted sb-wk-next">Prochain bilan : ${fmtLong(nextDue)}.</p>`;
 }

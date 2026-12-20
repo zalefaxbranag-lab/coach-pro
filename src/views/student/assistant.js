@@ -1,8 +1,283 @@
 // @ts-check
-/* PROVISOIRE : écran en construction (remplacé par sa version complète). */
-import { html } from "../../lib/html.js";
-import { Empty, TopBar } from "../../ui/components.js";
+/**
+ * Assistant privé de l'élève : questions pratiques sur le plan, réponses de l'IA étiquetées, transmission au coach
+ * en un geste. Historique privé (`w.assistant[clientId]`) : le coach ne voit rien, sauf ce qui lui est transmis.
+ * Sécurité : `detectDanger` avant tout appel (écran d'arrêt, aucun appel). Repli honnête si l'IA ne répond pas
+ * (« réponse automatique »). Solo : « Ton assistant », pas de transmission.
+ */
+import { html, useState, useEffect, useMemo, useRef, useLayoutEffect } from "../../lib/html.js";
+import * as E from "../../engine/index.js";
+import { store, useWorld, useNow, pushAssistant, setAssistant } from "../../lib/store.js";
+import { useNav } from "../../lib/nav.js";
+import { uid } from "../../lib/ids.js";
+import { haptic } from "../../lib/haptics.js";
+import { cleanText } from "../../lib/format.js";
+import { calendarKey, fmtTime } from "../../lib/dates.js";
+import { callAI, aiAvailable } from "../../ai/relay.js";
+import { localAnswer } from "../../ai/fallback.js";
+import { detectDanger } from "../../ai/safety.js";
+import { TopBar, PageHead, AiBadge, Badge, Button, IconButton, TextArea, Notice, Chip, Chips, Skeleton, Status } from "../../ui/components.js";
+import { Icon } from "../../ui/icons.js";
+import { useToast, useStopScreen } from "../../ui/screen.js";
+import { dayLabel, frSpace } from "./thread-model.js";
+import { questionCtx } from "./assistant-ctx.js";
+import { dangerAlreadyShown } from "./thread-composer.js";
+
+/** @typedef {import("../../lib/types.js").AssistantTurn} AssistantTurn */
+
+const MAX_Q = 1500;
+const SUGGESTIONS = ["Je peux remplacer le squat ?", "Combien de repos entre les séries ?", "J'ai raté ma séance, je fais quoi ?", "Je ressens une gêne au genou"];
+/** Réponse fixe (jamais générée) quand le relais signale un danger que l'analyse locale n'avait pas vu. */
+const SAFE_REPLY = "Ce que tu décris peut être sérieux : je ne peux pas te répondre là-dessus. Si tu te sens mal maintenant, appelle le 15 ou le 112.";
+const reduced = () => { try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { return false; } };
+
 /** @param {{ base: string, mode?: 'demo'|'solo' }} props */
-export function AssistantView({ base }) {
-  return html`<div class="scroll"><${TopBar} title="Assistant" fallback=${base} /><div class="page"><${Empty} icon="hourglass" title="Assistant" text="Écran en construction." /></div></div>`;
+export function AssistantView({ base, mode = "demo" }) {
+  const w = useWorld();
+  const nav = useNav();
+  const toast = useToast();
+  const stop = useStopScreen();
+  const now = useNow(30000);
+  const me = w.clients.find(c => c.id === w.me.clientId) || null;
+  const coach = mode === "solo" ? null : w.coach;
+  const coachName = coach ? coach.firstName : "";
+  const title = coach ? `L'assistant de ${coachName}` : "Ton assistant";
+  const turns = useMemo(() => (me && w.assistant && Array.isArray(w.assistant[me.id]) ? w.assistant[me.id] : []), [w.assistant, me]);
+  const questionsOff = !!coach && E.rulesOf(w).assistant === "saisies";
+  const online = aiAvailable();
+  const [text, setText] = useState("");
+  const [pending, setPending] = useState(/** @type {{ id: string, ac: AbortController }|null} */ (null));
+  const [blocked, setBlocked] = useState(/** @type {string|null} */ (null));
+  const scroller = useRef(/** @type {HTMLDivElement|null} */ (null));
+  const box = useRef(/** @type {HTMLDivElement|null} */ (null));
+  const tz = me ? E.tzOf(me) : "Europe/Paris";
+  const todayCal = calendarKey(now, tz);
+
+  /** @param {boolean} smooth */
+  const toBottom = smooth => {
+    const el = scroller.current;
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: smooth && !reduced() ? "smooth" : "auto" });
+  };
+  const atBottom = useRef(true);
+  useLayoutEffect(() => { toBottom(false); }, []);
+  // La zone de saisie grandit (texte, avertissement) : on reste collé en bas si on y était.
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el || typeof ResizeObserver === "undefined") return undefined;
+    let h = el.clientHeight;
+    if (atBottom.current) el.scrollTop = el.scrollHeight; // le composer a pu grandir avant (texte repris)
+    const ro = new ResizeObserver(() => {
+      if (el.clientHeight !== h && atBottom.current) el.scrollTop = el.scrollHeight;
+      h = el.clientHeight;
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const onScroll = () => { const el = scroller.current; if (el) atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; };
+  const count = turns.length;
+  const lastA = count ? turns[count - 1].a || "" : "";
+  useEffect(() => { requestAnimationFrame(() => toBottom(true)); }, [count, lastA, pending ? pending.id : ""]);
+  useEffect(() => {
+    const ta = /** @type {HTMLTextAreaElement|null} */ (box.current && box.current.querySelector("textarea"));
+    if (!ta) return;
+    ta.style.height = "auto";
+    ta.style.height = `${Math.min(ta.scrollHeight + 2, 132)}px`;
+  }, [text]);
+
+  if (!me) return null;
+
+  /**
+   * Pose une question (nouvelle, ou reposée après une réponse interrompue).
+   * @param {string} raw @param {AssistantTurn} [again]
+   */
+  const ask = async (raw, again) => {
+    const q = cleanText(raw, MAX_Q);
+    if (!q || pending) return;
+    const d = detectDanger(q);
+    if (d) { setText(q); setBlocked(q); stop(d.kind); return; }
+    setBlocked(null);
+    const t0 = Date.now();
+    const id = again ? again.id : uid("as");
+    /** @type {any} */
+    let token = null;
+    if (!again) {
+      token = store.update("Question à l'assistant", x => pushAssistant(x, me.id, { id, at: t0, q }));
+      if (!token) { toast("Question impossible à enregistrer.", { tone: "danger" }); return; }
+      setText("");
+    }
+    haptic("tap");
+    const ctx = questionCtx(store.get(), me.id, t0);
+    /** @param {Partial<AssistantTurn>} patch @param {string} label */
+    const answer = (patch, label) => {
+      store.update(label, x => setAssistant(x, me.id, id, patch), { undoable: false });
+    };
+    const fallback = () => {
+      const f = /** @type {any} */ (localAnswer(q, /** @type {any} */ (ctx)));
+      if (f && f.danger) {
+        stop(f.kind || "autre");
+        answer({ a: SAFE_REPLY, label: "message de sécurité", ai: false, toCoach: !!coach }, "Message de sécurité");
+        return;
+      }
+      // `toCoach` veut dire « proposer de transmettre » : rien ne part sans le geste de l'élève (« Transmettre à … »).
+      const a = f && typeof f.reply === "string" && f.reply.trim() ? f.reply : "Je ne peux pas te répondre pour le moment.";
+      answer({ a, label: (f && f.label) || "réponse automatique", ai: false, toCoach: !!coach && !!f && f.toCoach === true }, "Réponse automatique");
+    };
+    if (!online || !ctx) { fallback(); return; }
+    const ac = new AbortController();
+    setPending({ id, ac });
+    const r = await callAI("question", { text: q, ctx }, { signal: ac.signal });
+    setPending(null);
+    if (r.ok && r.result && r.result.danger) {
+      stop(r.result.kind);
+      answer({ a: SAFE_REPLY, label: "message de sécurité", ai: false, toCoach: !!coach }, "Message de sécurité");
+      return;
+    }
+    if (r.ok && r.result && typeof r.result.reply === "string" && r.result.reply.trim()) {
+      answer({ a: r.result.reply, ai: true, label: undefined, toCoach: !!coach && r.result.toCoach === true }, "Réponse de l'assistant");
+      haptic("tick");
+      return;
+    }
+    if (!r.ok && r.error && r.error.aborted) {
+      // Annulé : la question disparaît et revient dans le champ.
+      if (token && store.revert(token)) setText(q);
+      return;
+    }
+    toast(!r.ok && r.error && r.error.message ? r.error.message : "L'IA n'a pas répondu. Réponse automatique à la place.", { tone: "danger" });
+    fallback();
+  };
+
+  /** @param {AssistantTurn} turn */
+  const forward = turn => {
+    if (!coach) return;
+    const t = Date.now();
+    const token = store.update(`Question transmise à ${coachName}`, x => {
+      const n = E.sendMessage(x, { clientId: me.id, from: "eleve", kind: "texte", text: turn.q, toCoach: true }, t);
+      return n === x ? x : setAssistant(n, me.id, turn.id, { sentAt: t });
+    });
+    if (!token) { toast("Transmission impossible.", { tone: "danger" }); return; }
+    haptic("success");
+    toast(`Transmis à ${coachName}.`, { tone: "ok", undo: () => store.revert(token) });
+  };
+
+  /** Vers le fil ; `shown` : l'écran d'arrêt a déjà été montré pour ce texte. @param {string} q @param {boolean} [shown] */
+  const writeCoach = (q, shown) => {
+    if (q && shown) dangerAlreadyShown(q);
+    nav.go(`${base}/fil${q ? `?texte=${encodeURIComponent(q)}` : ""}`);
+  };
+  const empty = turns.length === 0 && !pending;
+
+  // La barre du haut reste hors de la zone qui défile : l'arrivée en bas ne cache jamais le début.
+  return html`<div class="sb-thread sb-assistant">
+    ${coach ? html`<${TopBar} title=${title} fallback=${`${base}/fil`} right=${html`<${AiBadge} label="IA" />`} />` : null}
+    <div class="scroll sb-scroll" ref=${scroller} onScroll=${onScroll}>
+      <div class="sb-list">
+        ${!coach && html`<${PageHead} title=${title} right=${html`<${AiBadge} label="IA" />`} />`}
+        <div class="sb-ai-intro">
+          <span class="sb-ai-mark" aria-hidden="true"><${Icon} name="sparkles" /></span>
+          <div class="grow stack" style="--gap:6px">
+            <p class="sb-ai-lead">${coach
+              ? `Il répond aux questions pratiques sur ton plan. Pour le reste, il te propose de transmettre ta question à ${coachName}.`
+              : "Il répond aux questions pratiques sur ton programme."}</p>
+            <p class="sb-ai-private"><${Icon} name="lock" /><span>${coach
+              ? `Privé : ${coachName} ne voit pas ces échanges, sauf si tu les lui transmets.`
+              : "Privé : ces échanges restent sur ton téléphone."} Les questions passent par l'IA, qui n'en garde rien.</span></p>
+          </div>
+        </div>
+
+        ${!online && !questionsOff && html`<div class="mt12"><${Notice} tone="info" icon="cloud-off" title="L'assistant revient bientôt."
+          action=${coach ? html`<${Button} kind="secondary" icon="message-circle" onClick=${() => writeCoach("")}>Écrire à ${coachName}<//>` : null}>
+          ${coach ? `En attendant, écris à ${coachName}. Tu peux quand même poser ta question : une réponse automatique te guidera.` : "En attendant, une réponse automatique te guidera."}
+        <//></div>`}
+        ${questionsOff && html`<div class="mt12"><${Notice} tone="info" icon="message-circle" title=${`Tes questions vont directement à ${coachName}.`}
+          action=${html`<div class="hstack wrap" style="--gap:8px">
+            <${Button} kind="primary" icon="message-circle" onClick=${() => writeCoach("")}>Écrire à ${coachName}<//>
+            <${Button} kind="secondary" icon="mic" onClick=${() => nav.go(`${base}/dicter`)}>Dis-moi ce que tu as fait<//>
+          </div>`}>
+          L'assistant s'occupe de noter ce que tu as fait : séances, forme, repas.
+        <//></div>`}
+
+        <div class="spacer"></div>
+
+        ${empty && !questionsOff && html`<div class="sb-suggest-box">
+          <div class="eyebrow">Pour commencer</div>
+          <${Chips} label="Questions fréquentes">
+            ${SUGGESTIONS.map(s => html`<${Chip} key=${s} onClick=${() => ask(s)}>${s}<//>`)}
+          <//>
+        </div>`}
+
+        <div class="sb-rows" role="log" aria-label=${`Échanges avec ${title.toLowerCase()}`} aria-live="polite">
+          ${turns.map((t, i) => html`<${Turn} key=${t.id} t=${t} tz=${tz} todayCal=${todayCal} coachName=${coachName}
+            showDay=${i === 0 || calendarKey(turns[i - 1].at, tz) !== calendarKey(t.at, tz)}
+            pending=${!!pending && pending.id === t.id} onCancel=${() => pending && pending.ac.abort()}
+            onForward=${forward} onRetry=${() => ask(t.q, t)} onOpenThread=${() => nav.go(`${base}/fil`)} busy=${!!pending} />`)}
+        </div>
+      </div>
+    </div>
+
+    ${!questionsOff && html`<div class="sb-composer">
+      <div class="sb-composer-in">
+        ${blocked && blocked === cleanText(text, MAX_Q) && html`<div class="sb-composer-note"><${Notice} tone="warn" icon="shield-alert"
+          action=${coach ? html`<${Button} kind="secondary" icon="message-circle" onClick=${() => writeCoach(blocked, true)}>Écrire à ${coachName}<//>` : null}>
+          ${coach ? `L'assistant ne peut pas répondre à ça. Écris directement à ${coachName}.` : "L'assistant ne peut pas répondre à ça. Parles-en à un professionnel de santé."}
+        <//></div>`}
+        <div class="sb-inputrow">
+          <div class="sb-input" ref=${box}>
+            <${TextArea} value=${text} onInput=${v => setText(v)} rows=${1} maxLength=${MAX_Q} placeholder="Pose ta question…"
+              label=${`Question pour ${title.toLowerCase()}`} onSubmit=${() => ask(text)} />
+          </div>
+          <${IconButton} icon="send" kind="accent" label="Envoyer la question" onClick=${() => ask(text)} disabled=${!text.trim() || !!pending} class="sb-cbtn sb-send" />
+        </div>
+        ${text.length > MAX_Q - 200 && html`<div class="sb-count tnum">${text.length} / ${MAX_Q}</div>`}
+      </div>
+    </div>`}
+  </div>`;
 }
+
+/**
+ * Un échange : la question (à droite), la réponse étiquetée (carte), la transmission au coach.
+ * @param {{ t: AssistantTurn, tz: string, todayCal: string, coachName: string, showDay: boolean, pending: boolean,
+ *   busy: boolean, onCancel: () => void, onForward: (t: AssistantTurn) => void, onRetry: () => void, onOpenThread: () => void }} p
+ */
+function Turn({ t, tz, todayCal, coachName, showDay, pending, busy, onCancel, onForward, onRetry, onOpenThread }) {
+  const day = calendarKey(t.at, tz);
+  return html`<div class="sb-turn">
+    ${showDay && html`<div class="sb-day" role="separator"><span>${dayLabel(day, todayCal)}</span></div>`}
+    <div class="sb-row mine first last">
+      <div class="sb-col">
+        <div class="sb-bubble"><div class="sb-text pre">${frSpace(t.q)}</div></div>
+        <div class="sb-time">${fmtTime(t.at, tz)}</div>
+      </div>
+    </div>
+    ${pending
+      ? html`<div class="sb-answer card pad" aria-busy="true">
+          <div class="hstack between"><span class="hstack small muted" style="--gap:8px"><${Icon} name="loader-circle" class="spin" />L'assistant réfléchit…</span>
+            <${Button} kind="ghost" onClick=${onCancel}>Annuler<//></div>
+          <div class="stack mt12" style="--gap:8px"><${Skeleton} w="92%" h=${12} /><${Skeleton} w="78%" h=${12} /><${Skeleton} w="55%" h=${12} /></div>
+        </div>`
+      : t.a
+        ? html`<div class="sb-answer card pad">
+            <div class="hstack between wrap" style="--gap:8px">
+              ${t.ai ? html`<${AiBadge} />` : html`<${Badge} icon="bot">${cap1(t.label || "réponse automatique")}<//>`}
+            </div>
+            <div class="sb-answer-t pre">${frSpace(t.a)}</div>
+            ${coachName && (t.sentAt
+              ? html`<div class="sb-sent-row mt12">
+                  <${Status} tone="ok" label=${`Transmis à ${coachName} · ${fmtTime(t.sentAt, tz)}`} />
+                  <${Button} kind="ghost" iconRight="chevron-right" onClick=${onOpenThread}>Voir le fil<//>
+                </div>`
+              : t.toCoach
+                ? html`<div class="sb-forward mt12">
+                    <span class="small sub">Cette question est pour ${coachName}.</span>
+                    <${Button} kind="primary" icon="send" onClick=${() => onForward(t)}>Transmettre à ${coachName}<//>
+                  </div>`
+                : html`<div class="mt8 sb-fwd-ghost"><${Button} kind="ghost" icon="send" onClick=${() => onForward(t)}>Transmettre à ${coachName}<//></div>`)}
+          </div>`
+        : html`<div class="sb-answer card pad">
+            <div class="small sub">Réponse interrompue.</div>
+            <div class="mt8"><${Button} kind="secondary" icon="rotate-ccw" onClick=${onRetry} disabled=${busy}>Reposer la question<//></div>
+          </div>`}
+  </div>`;
+}
+
+/** @param {string} s */
+const cap1 = s => (s ? s[0].toUpperCase() + s.slice(1) : s);
