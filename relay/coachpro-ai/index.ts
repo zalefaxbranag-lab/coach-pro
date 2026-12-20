@@ -3,10 +3,13 @@
  * Câble le SDK officiel Anthropic (version épinglée) dans le gestionnaire de handler.ts.
  *
  * Déploiement : supabase functions deploy coachpro-ai --no-verify-jwt
- * Secrets : COACHPRO_ANTHROPIC_KEY (clé API) ; COACHPRO_AI_OFF=1 coupe l'IA (coupe-circuit).
+ * Secrets : COACHPRO_ANTHROPIC_KEY (clé API) ; COACHPRO_AI_OFF=1 coupe l'IA (coupe-circuit) ;
+ * COACHPRO_AI_MONTHLY_USD (facultatif) : plafond de dépense du mois en dollars, 8 par défaut (voir budget.ts).
+ * Le compteur du plafond utilise les secrets par défaut du projet (SUPABASE_URL et sa clé secrète) : rien à saisir.
  */
 import Anthropic from "npm:@anthropic-ai/sdk@1.23.0";
 import { type AIClient, createHandler } from "./handler.ts";
+import { restBudget } from "./budget.ts";
 import type { ErrorCode } from "./schemas.ts";
 
 /** Codes d'erreur du SDK qui veulent dire « compte bloqué » (plafond de dépenses) plutôt que « trop d'appels ». */
@@ -63,10 +66,15 @@ export function makeClient(apiKey: string, fetchImpl?: typeof fetch): AIClient {
   };
 }
 
+const getEnv = (name: string) => Deno.env.get(name);
+const budget = restBudget(getEnv);
+if (!budget) console.log(JSON.stringify({ fn: "-", ms: 0, code: "budget", note: "compteur de dépense indisponible : plafond non appliqué" }));
+
 export const handler = createHandler({
-  getEnv: (name) => Deno.env.get(name),
+  getEnv,
   makeClient,
   classifyError,
+  budget,
 });
 
 // COACHPRO_NO_SERVE=1 : uniquement pour les tests (importer ce module sans ouvrir de port).

@@ -1,7 +1,7 @@
 /**
  * Relais IA sans état : toute la logique (CORS, coupe-circuit, limites, validation, sécurité, appel au modèle,
  * vérification de la réponse). Le client Anthropic est injecté (voir index.ts) : ce fichier n'importe aucun paquet
- * et se teste avec un client simulé. Aucun journal de contenu : seulement { fn, ms, code }.
+ * et se teste avec un client simulé. Aucun journal de contenu : seulement { fn, ms, code } (+ dépense en dollars).
  * Fichier TypeScript « effaçable » (lisible par Node et Deno).
  */
 import { checkVocabulary, detectDangerIn, freeTexts, normalize } from "./safety.ts";
@@ -20,6 +20,7 @@ import {
   validate,
 } from "./schemas.ts";
 import { buildUserContent, type ContentBlock, SYSTEM_PROMPTS } from "./prompts.ts";
+import { abortedCostUsd, type Budget, BUDGET_MESSAGE, costUsd, monthlyCap, type Usage } from "./budget.ts";
 
 /* ═══════════════════════ Modèles : choix du fondateur ═══════════════════════
  * Une ligne par fonction. Pour passer une fonction sur Claude Haiku 5.5 (environ 40 fois moins cher),
@@ -82,6 +83,9 @@ export interface AIRequest {
 export interface AIMessage {
   content: ReadonlyArray<{ type: string; text?: string }>;
   stop_reason: string | null;
+  /** Modèle qui a répondu (peut différer après un repli côté serveur) et consommation : pour le plafond de dépense. */
+  model?: string;
+  usage?: Usage | null;
 }
 export interface AIRequestOptions {
   signal?: AbortSignal;
@@ -594,11 +598,15 @@ export function normalizeImport(raw: RawImport, input: ImportInput, now: number,
 export interface ServeInfo {
   remoteAddr?: { hostname?: string };
 }
-export type LogCode = "ok" | "danger" | "forbidden_origin" | ErrorCode;
+export type LogCode = "ok" | "danger" | "forbidden_origin" | "budget" | ErrorCode;
 export interface LogEntry {
   fn: Fn | "-";
   ms: number;
   code: LogCode;
+  /** Coût estimé de cet appel, en dollars (absent si nul). */
+  usd?: number;
+  /** Dépense du mois lue avant l'appel (null : compteur injoignable ; absent : pas de compteur). */
+  spent?: number | null;
 }
 export interface HandlerDeps {
   getEnv(name: string): string | undefined;
@@ -611,6 +619,8 @@ export interface HandlerDeps {
   limits?: Partial<RateLimits>;
   randomId?(): string;
   timeouts?: Partial<Record<Fn, number>>;
+  /** Compteur de dépense du mois (index.ts : en base). Absent ou null : pas de plafond appliqué. */
+  budget?: Budget | null;
 }
 
 /** Classement d'une erreur par son statut HTTP (sans le SDK). */
@@ -651,10 +661,15 @@ export function createHandler(deps: HandlerDeps): (req: Request, info?: ServeInf
   return async function handle(req: Request, info?: ServeInfo): Promise<Response> {
     const t0 = now();
     let fn: Fn | "-" = "-";
+    let usd = 0;
+    let spent: number | null | undefined;
     const origin = req.headers.get("origin");
     const done = (res: Response, code: LogCode): Response => {
       try {
-        log({ fn, ms: Math.max(0, Math.round(now() - t0)), code });
+        const entry: LogEntry = { fn, ms: Math.max(0, Math.round(now() - t0)), code };
+        if (usd > 0) entry.usd = usd;
+        if (spent !== undefined) entry.spent = spent;
+        log(entry);
       } catch {
         /* journal indisponible : sans effet sur la réponse */
       }
@@ -707,6 +722,12 @@ export function createHandler(deps: HandlerDeps): (req: Request, info?: ServeInf
       if (!parsed.ok) return fail(parsed.code, parsed.message);
       const danger = detectDangerIn(freeTexts(fn, parsed.input.value));
       if (danger) return done(json(200, { ok: true, result: { danger: true, kind: danger.kind } }, origin), "danger");
+      // Plafond de dépense du mois : lu avant chaque appel au modèle (compteur injoignable : l'appel passe).
+      const cap = monthlyCap(deps.getEnv("COACHPRO_AI_MONTHLY_USD"));
+      if (deps.budget) spent = await deps.budget.used();
+      if (cap <= 0 || (spent != null && spent >= cap)) {
+        return done(json(STATUS.not_configured, { ok: false, error: { code: "not_configured", message: BUDGET_MESSAGE } }, origin), "budget");
+      }
       // Le quota d'imports ne compte que les imports envoyés au modèle (un mauvais fichier ne le consomme pas).
       if (fn === "import") imports.take(ip, t);
 
@@ -725,17 +746,26 @@ export function createHandler(deps: HandlerDeps): (req: Request, info?: ServeInf
       }, timeoutMs);
       const onClientGone = () => ctl.abort();
       req.signal?.addEventListener("abort", onClientGone, { once: true });
+      /** Compte une dépense dans le compteur du mois (sans effet sur la réponse si le compteur ne répond pas). */
+      const charge = async (amount: number) => {
+        if (!(amount > 0)) return;
+        usd = Math.round((usd + amount) * 1e6) / 1e6;
+        if (deps.budget) await deps.budget.add(amount);
+      };
       let message: AIMessage;
       try {
         const options: AIRequestOptions = { signal: ctl.signal, timeout: timeoutMs, maxRetries: 1 };
         message = cfg.stream ? await client.beta.messages.stream(request, options).finalMessage() : await client.beta.messages.create(request, options);
       } catch (err) {
+        // Coupé en route (délai dépassé, appli fermée) : les jetons déjà produits sont facturés, on les estime.
+        if (timedOut || ctl.signal.aborted) await charge(abortedCostUsd(request.model, request.max_tokens));
         if (timedOut) return fail("upstream", SLOW);
         return fail(classify(err));
       } finally {
         clearTimeout(timer);
         req.signal?.removeEventListener("abort", onClientGone);
       }
+      await charge(costUsd(message.model ?? request.model, message.usage));
       if (timedOut) return fail("upstream", SLOW);
       const out = interpretMessage(parsed.input, message, now(), randomId);
       if (!out.ok) return fail(out.code, out.message);
