@@ -1,0 +1,113 @@
+# Couche domaine (`src/domain/`)
+
+Données et fonctions **pures** d'Élan : aucune dépendance, aucun accès au DOM, au réseau, à `Date.now()` ni à
+`Math.random`. Seules les fabriques appelées par l'interface (`newProgram`, `newSession`, `newBlock`, `newItem`)
+tirent un identifiant aléatoire (`uid`). Tout le reste est déterministe : même entrée, même sortie.
+
+Tests : `node --test tests/domain/` (le fichier `tests/domain/index.js` charge les `*.test.js`, car Node 22 traite un
+dossier passé à `--test` comme un module). Types : `tsc -p .`.
+
+## zones.js
+
+| Export | Rôle |
+|---|---|
+| `ZONES` | `[{id, label}]` : nuque, epaule, coude, poignet, haut_dos, bas_dos, abdos, hanche, ischios (« Arrière de la cuisse »), genou, mollet, cheville, pied |
+| `ZONE_IDS` | ids dans l'ordre |
+| `zoneLabel(id)` | libellé (« Bas du dos ») ; id inconnu → version lisible de l'id ; vide → « Zone » |
+| `isZone(id)` | vrai si la zone existe |
+
+## exercises.js
+
+`EXERCISES` : 175 exercices (salle, maison, extérieur), noms français usuels, ids ascii kebab-case **stables**.
+
+```js
+/** @typedef {{ id, name, aliases:string[], region:'haut'|'bas'|'tronc'|'cardio'|'mobilite', pattern, equipment:string[],
+ *  unit:'reps'|'sec'|'m', load:'charge'|'poids_du_corps'|'aucune', incrementKg, zones:string[], alternatives:string[], cue? }} Exercise */
+```
+
+- `zones` : zones **sollicitées**, la principale en premier (sert à « douleur sur une zone sollicitée »).
+- `incrementKg` : 2,5 bas du corps barre/machine ; 2 haltères, kettlebell, poulie et barre haut du corps ;
+  1 isolation (bras, élévations, arrière d'épaule) et développé militaire ; 0 sans charge.
+- `alternatives` : 2 à 4 ids existants ; au moins une ménage la zone principale quand un exercice du même
+  mouvement le permet (vérifié par les tests).
+- `pattern` : squat, charniere, pont, fente, hanche_laterale, quadriceps, ischios, mollets, poussee_horizontale,
+  poussee_verticale, ecarte, elevations, arriere_epaule, trapezes, tirage_horizontal, tirage_vertical, biceps, triceps,
+  avant_bras, gainage, flexion_tronc, rotation, extension_dos, porte, complet, metabolique, pliometrie, cardio,
+  mobilite, etirement, respiration, equilibre.
+
+| Export | Rôle |
+|---|---|
+| `getExercise(id)` | `Exercise \| undefined` |
+| `searchExercises(q, limit = 20)` | insensible casse/accents/pluriels, mots dans le désordre, une faute de frappe tolérée sur les mots longs ; meilleurs d'abord ; requête vide → début de la bibliothèque |
+| `exerciseByName(name)` | correspondance floue pour l'import et la dictée (« dc », « développé-couché barre », « squats », « Tractions 4x8 ») ; `undefined` si rien de proche ou deux candidats aussi plausibles |
+| `alternativesFor(id, avoidZones = [], limit = 8)` | `Exercise[]` : d'abord les alternatives listées, puis même mouvement, puis même région ; aucune ne sollicite une zone de `avoidZones` |
+| `exercisesFor(equipment)` | exercices faisables avec ce matériel (tapis et chaise supposés disponibles) |
+| `defaultPrescription(id)` | prescription de départ pour un ajout **manuel** dans l'éditeur (jamais pour un import) |
+| `normText(s)` | normalisation de comparaison (minuscules, sans accents, ponctuation → espaces) |
+| `EQUIPMENT`, `REGIONS` | `[{id, label}]` pour les filtres et l'accueil solo |
+
+## program.js
+
+| Export | Rôle |
+|---|---|
+| `BLOCK_TYPES` | `[{type, label, hint}]` pour les 8 types de bloc |
+| `GOALS`, `LEVELS` | `[{id, label}]` (objectifs et niveaux, `'tous'` compris) |
+| `newProgram(patch)` / `newSession(patch)` / `newBlock(type, patch)` / `newItem(exerciseIdOrName, patch)` | fabriques (id aléatoire). `newItem` reprend le nom de la bibliothèque si l'exercice est reconnu, **sans inventer de prescription** (pour un ajout manuel : `newItem(id, { ...defaultPrescription(id), alternatives: [...] })`) |
+| `repairProgram(p, { linkExercises? })` | ne jette jamais ; complète et assainit (tableaux manquants ou imbriqués, nombres invalides ou négatifs, ids manquants ou en double, types inconnus → `texte` en gardant le texte lisible) ; déterministe et idempotent. `linkExercises: true` relie les exercices sans `exerciseId` à la bibliothèque par leur nom (utile après un import) |
+| `validateProgram(p)` | liste des problèmes (vide = valide) |
+| `cloneForClient(template, { clientId, id, now })` | copie profonde liée : `templateId`, `templateVersion = template.version`, `clientId`, `id`, `updatedAt = now`, `version = 1` ; ids des séances, blocs et exercices **conservés** ; aucune référence partagée |
+| `diffPrograms(a, b)` | `[{kind:'ajout'\|'retrait'\|'modif', label}]` : « Séance A : Squat goblet 3×10–12 → 4×6 », « Ajout : Fentes marchées (Séance B) », « Retrait : Séance C », « Planning : … → … » |
+| `describeItem(item)` | « 4 × 8–10 · 60 kg · RIR 2 · repos 1 min 30 », « 3 × 45 s », « 400 m », « 75 % du max » |
+| `describeBlock(block)` | « Superset · 3 tours », « EMOM 12 min », « AMRAP 10 min », « Intervalles 8 × 30 s / 30 s », « Consigne » |
+| `sessionMinutes(session)` | durée fixée par le coach (`session.minutes`) sinon estimation ; arrondie à 5 min |
+| `estimateMinutes(session)` | estimation seule : séries × (exécution + repos + 15 s) + installation, blocs minutés, intervalles |
+| `programSummary(p)` | « 4 séances · lun, mar, jeu, ven » / « 3 séances par semaine, jours libres » |
+| `itemsOf(session)` | exercices à plat, ordre des blocs |
+| `findItem(program, itemId)` | `{session, block, item} \| null` |
+| `fmtSec(s)`, `fmtDist(m)` | « 1 min 30 », « 1,5 km » |
+
+Conventions des blocs : `superset`/`circuit` → `rounds` + `restSec` (repos entre tours), items sans `sets` ;
+`emom`/`amrap` → `minutes` (EMOM : les items alternent minute par minute) ; `intervalles` → `rounds` × (item `sec`
+ou `m`) / `restSec` ; `mobilite` → `minutes` facultatif ; `texte` → `text`.
+
+## templates.js
+
+`TEMPLATES` (8 modèles, `version: 1`, `updatedAt: 0`, `source: {kind:'bibliotheque'}`) et `getTemplate(id)`.
+Ids des séances/blocs/exercices dérivés de la position : `tpl-…-s1`, `tpl-…-s1-b2`, `tpl-…-s1-b2-i3`.
+
+| id | Niveau | Planning |
+|---|---|---|
+| `tpl-fullbody-debutant` | essentiel | fixe lun, mer, ven (A/B/C) |
+| `tpl-reprise-douce` | essentiel | souple 2/sem |
+| `tpl-haut-bas` | complet | fixe lun, mar, jeu, ven |
+| `tpl-seche-expert` | expert | fixe lun, mar, jeu, ven, sam (4 muscu + intervalles, RIR, tempos) |
+| `tpl-renfo-coureur` | complet | souple 2/sem (circuits, gainage, unilatéral, pliométrie légère) |
+| `tpl-force-5x5` | expert | fixe lun, mer, ven (A/B en alternance, % du max) |
+| `tpl-perte-poids-circuit` | complet | souple 3/sem (EMOM, AMRAP, intervalles) |
+| `tpl-mobilite-sante` | essentiel | souple 2/sem |
+
+Les modèles sont des références partagées : ne jamais les modifier, passer par `cloneForClient`.
+
+## health.js
+
+`HEALTH_QUESTIONS` (7 questions oui/non, formulation maison, `{id, text, hint?}`), `HEALTH_IDS`, `isFlagged(answers)`
+(un seul `true` suffit ; entrée abîmée → `false`), `missingAnswers(answers)`, `HEALTH_INTRO`, `HEALTH_NOTICE`
+(au moins un « oui »), `HEALTH_OK` (tout « non »). Aucun avis médical.
+
+## nutrition.js
+
+| Export | Rôle |
+|---|---|
+| `bmr({sex, kg, cm, age})` | Mifflin-St Jeor ; X = moyenne H/F ; entrées bornées, jamais NaN |
+| `targets({sex, kg, cm, age, activity, goal})` | `{kcal, protein, floorKcal}` ; `floorKcal` = métabolisme de base arrondi à la dizaine supérieure, **jamais franchi** ; perte de poids : −18 % (500 kcal au plus) ; prise de muscle : +10 % (350 au plus) ; force : +5 % ; protéines 1,6 à 2 g/kg (poids plafonné à un IMC de 27) |
+| `FOODS` | ~150 aliments courants (valeurs pour 100 g ou 100 ml), alias, portion usuelle, pièce comptable, poids des contenants |
+| `parseMeal(text)` | `{label, kcal, protein, items:[{name, qty, unit, kcal, protein, g, text, foodId}], confidence, unknown}` ou `null` |
+| `getFood(id)` | aliment par id |
+
+`parseMeal` gère « 2 œufs », « 150 g de riz », « 1,5 banane », « un yaourt grec », « une part de pizza », « 1/2 avocat »,
+« une demi-baguette », « 2 tranches de jambon », « un verre de vin », « un litre de coca », « 2 tartines de pain
+complet », pluriels et accents ; sans quantité : portion usuelle (pluriel d'un aliment comptable : la portion usuelle
+en pièces, deux au moins, ex. « des sushis » → 8). « riz » et « pâtes » seuls = cuits ; « riz cru » pour le poids sec.
+Une mesure explicite garde l'unité tapée (`qty: 1, unit: "l"`, `g: 1000`).
+`confidence` : `haute` (tout compris, quantités données), `moyenne` (portions usuelles ou un reste non compris),
+`basse` (autant de mots inconnus que d'aliments).

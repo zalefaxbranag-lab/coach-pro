@@ -4,7 +4,7 @@
   "type": "module",
   "description": "Élan V1 — le copilote des coachs indépendants (démo). Aucune étape de compilation : les fichiers servis sont les sources.",
   "scripts": {
-    "test": "node --test tests/",
+    "test": "node --test \"tests/**/*.test.js\"",
     "types": "tsc -p ."
   }
 }
