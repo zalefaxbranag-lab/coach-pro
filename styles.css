@@ -476,7 +476,8 @@ button.demo-ribbon::after { content: ""; position: absolute; inset: -9px -4px; }
 .door.primary { border-color: color-mix(in srgb, var(--accent) 40%, transparent); box-shadow: 0 0 0 3px var(--accent-soft), var(--shadow); }
 .entry-foot { display: flex; flex-direction: column; gap: 12px; align-items: center; margin-top: auto; padding-top: 8px; }
 .entry-foot .links { display: flex; gap: 18px; flex-wrap: wrap; justify-content: center; font-size: 13.5px; }
-.entry-foot .links button { border: 0; background: none; color: var(--text-2); font-weight: 600; padding: 6px 2px; }
+.entry-foot .links { align-items: center; }
+.entry-foot .links button { border: 0; background: none; color: var(--text-2); font-weight: 600; padding: 0 2px; min-height: 44px; }
 .swatches { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; padding: 6px 2px; }
 .swatch.custom { background: conic-gradient(from 0deg, #F2643D, #E5487A, #6D5BFF, #2F6BFF, #12A67A, #F3B04A, #F2643D); overflow: hidden; }
 .swatch.custom input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; border: 0; padding: 0; }
