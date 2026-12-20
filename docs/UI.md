@@ -31,8 +31,8 @@ voix et le même comportement. La spécification produit est `docs/SPEC.md` ; le
   une valeur absente s'affiche « — » ou la phrase est retirée.
 - **Couleurs** : uniquement les jetons CSS (`var(--accent)`, `--text-2`, `--danger`…), en clair comme en sombre.
   N'édite pas `styles.css` (socle commun). Chaque lot de vues a **sa** feuille, déjà reliée à la page :
-  `src/views/coach/coach-a.css` (classes préfixées `ca-`), `src/views/coach/coach-b.css` (`cb-`),
-  `src/views/student/student-a.css` (`sa-`), `src/views/student/student-b.css` (`sb-`). N'écris que dans la tienne, avec
+  `src/views/coach/coach-a.css` (classes préfixées `ca-`), `coach-b.css` (`cb-`), `coach-c.css` (`cc-`),
+  `src/views/student/student-a.css` (`sa-`), `student-b.css` (`sb-`), `student-c.css` (`sc-`). N'écris que dans la tienne, avec
   ton préfixe. Le style en ligne se limite aux dimensions calculées et aux variables (`--hue`, `--gap`).
 - **Pas de `position: fixed`.** Tout vit dans l'écran courant (`.screen`) : en mode présentation, l'app tourne dans un
   cadre de téléphone et l'espace coach dans un volet. Feuilles : `<${Sheet}>` ; toasts : `useToast()`.

@@ -1,7 +1,7 @@
 // @ts-check
 /* Démarrage : thème, barrières d'erreur, routes, service worker. Routes :
    #/  accueil · #/coach/… espace coach (démo) · #/eleve/… app élève (démo) · #/solo/… entraînement seul (réel)
-   #/presentation  coach + téléphone côte à côte · #/mentions */
+   #/presentation  coach + téléphone côte à côte · #/mentions · #/rejoindre?i=…  lien d'invitation (QR code) */
 import { html, render, useEffect } from "./lib/html.js";
 import { HashNav, useNav } from "./lib/nav.js";
 import { logError } from "./lib/store.js";
@@ -17,6 +17,7 @@ import { Space } from "./views/shared/spaces.js";
 import { CoachShell } from "./views/coach/shell.js";
 import { StudentShell } from "./views/student/shell.js";
 import { SoloOnboarding } from "./views/student/onboarding.js";
+import { InviteLanding } from "./views/shared/invite-link.js";
 import { registerSW } from "./lib/update.js";
 
 /** @param {HTMLElement} root */
@@ -36,6 +37,7 @@ function Router() {
   if (seg === "") content = html`<${Screen} noTabs><${Entry} /><//>`;
   else if (seg === "mentions") content = html`<${Screen} noTabs><${Legal} /><//>`;
   else if (seg === "presentation") content = html`<${Presentation} />`;
+  else if (seg === "rejoindre") content = html`<${Screen} noTabs><${InviteLanding} /><//>`;
   else if (seg === "coach") {
     content = html`<${Space} ns="demo"><${Screen}>
       <${LiveRunner} />

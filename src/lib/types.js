@@ -67,7 +67,11 @@
 /** @typedef {{ v:1, ns:'demo'|'solo', seed?:number, appVersion?:string, createdAt:number, coach:Coach|null, clients:Client[],
  *   programs:Program[], days:Record<string, Record<string, Day>>, messages:Message[], checkins:Checkin[],
  *   decisions:Decision[], cards:Record<string,{done?:number, snoozedUntil?:number}>, me:{clientId:string|null},
- *   live?:{running:boolean, step:number, startedAt:number, speed:number} }} World */
+ *   live?:{running:boolean, step:number, startedAt:number, speed:number},
+ *   assistant?:Record<string, AssistantTurn[]> }} World */
+/** Échange privé de l'élève avec l'assistant (jamais visible par le coach, sauf « Transmettre »)
+ * @typedef {{ id:string, at:number, q:string, a?:string, label?:string, ai?:boolean, toCoach?:boolean,
+ *   sentAt?:number }} AssistantTurn */
 
 /** @typedef {{ planned:number, done:number, adherence:number, missed:string[], tonnage:number, tonnagePrev:number,
  *   prs:{exerciseId:string, name:string, kg?:number, reps?:number}[], weightAvg?:number, weightPrevAvg?:number,

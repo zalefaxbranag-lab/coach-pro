@@ -170,7 +170,8 @@ useNow(intervalMs)              // horloge (démo : réelle)
 /** @typedef {{ v:1, ns:'demo'|'solo', seed?:number, appVersion?:string, createdAt:number, coach:Coach|null, clients:Client[],
  *   programs:Program[], days:Record<string, Record<string, Day>>, messages:Message[], checkins:Checkin[],
  *   decisions:Decision[], cards:Record<string,{done?:number, snoozedUntil?:number}>, me:{clientId:string|null},
- *   live?:{running:boolean, step:number, startedAt:number, speed:number} }} World */
+ *   live?:{running:boolean, step:number, startedAt:number, speed:number},
+ *   assistant?:Record<string, {id, at, q, a?, label?, ai?, toCoach?, sentAt?}[]> }} World  // assistant : privé à l'élève */
 ```
 
 ## 4. Moteur (`src/engine/`, pur)

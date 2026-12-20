@@ -58,6 +58,7 @@ export function repair(w, n) {
     programs: arr(w.programs).filter(p => typeof p.id === "string" && Array.isArray(p.sessions)),
     days, messages: arr(w.messages), checkins: arr(w.checkins), decisions: arr(w.decisions),
     cards: obj(w.cards), me: { clientId: typeof w.me?.clientId === "string" ? w.me.clientId : null },
+    assistant: Object.fromEntries(Object.entries(obj(w.assistant)).map(([cid, list]) => [cid, arr(list).filter(t => typeof t.id === "string" && typeof t.q === "string")])),
   };
 }
 
@@ -217,6 +218,19 @@ export const setCardState = (w, cardId, patch) => ({ ...w, cards: { ...w.cards, 
 export function upsertCheckin(w, c) {
   const i = w.checkins.findIndex(x => x.id === c.id);
   return { ...w, checkins: i < 0 ? [...w.checkins, c] : w.checkins.map(x => (x.id === c.id ? c : x)) };
+}
+/** Ajoute un échange avec l'assistant (privé). @param {World} w @param {string} clientId @param {import("./types.js").AssistantTurn} t */
+export function pushAssistant(w, clientId, t) {
+  const all = w.assistant || {};
+  const list = (all[clientId] || []).concat({ ...t, id: t.id || uid("as") }).slice(-200);
+  return { ...w, assistant: { ...all, [clientId]: list } };
+}
+/** @param {World} w @param {string} clientId @param {string} id @param {Partial<import("./types.js").AssistantTurn>} patch */
+export function setAssistant(w, clientId, id, patch) {
+  const all = w.assistant || {};
+  const list = all[clientId] || [];
+  if (!list.some(t => t.id === id)) return w;
+  return { ...w, assistant: { ...all, [clientId]: list.map(t => (t.id === id ? { ...t, ...patch } : t)) } };
 }
 /** @param {World} w @param {Partial<import("./types.js").Coach>} patch */
 export const setCoach = (w, patch) => ({ ...w, coach: w.coach ? { ...w.coach, ...patch } : w.coach });
