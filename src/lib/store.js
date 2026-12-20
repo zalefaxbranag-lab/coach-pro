@@ -4,7 +4,7 @@
  * Règle : on ne modifie JAMAIS un objet du monde ; on en produit un nouveau (partage structurel), ce qui rend
  * l'annulation gratuite et sûre.
  */
-import { idbGet, idbSet, idbDel } from "./idb.js";
+import { idbGet, idbSet, idbDel, idbKeys } from "./idb.js";
 import { useEffect, useState, useReducer } from "./html.js";
 import { uid } from "./ids.js";
 
@@ -128,10 +128,11 @@ export const store = {
     dirty = false;
     try { await idbSet("worlds", ns, world); } catch (e) { dirty = true; logError("idb-save", e); onPersistError?.(e); }
   },
-  /** Efface l'espace (réinitialiser la démo). @param {'demo'|'solo'} n */
+  /** Efface l'espace : son monde et ses fichiers (notes vocales, photos). @param {'demo'|'solo'} n */
   async wipe(n) {
     if (n === ns) { world = null; history = []; dirty = false; if (timer) clearTimeout(timer); }
     try { await idbDel("worlds", n); } catch (e) { logError("idb-del", e); }
+    await clearBlobs(n);
   },
   /** @param {(e: unknown) => void} fn */
   onError(fn) { onPersistError = fn; },
@@ -240,6 +241,13 @@ export const setCoach = (w, patch) => ({ ...w, coach: w.coach ? { ...w.coach, ..
 export async function putBlob(blob) { const id = uid("b"); await idbSet("blobs", `${ns}:${id}`, blob); return id; }
 /** @param {string} id @returns {Promise<Blob|undefined>} */
 export const getBlob = id => /** @type {Promise<Blob|undefined>} */ (idbGet("blobs", `${ns}:${id}`));
+/** Supprime tous les fichiers d'un espace (monde recréé ou effacé). @param {'demo'|'solo'} n */
+export async function clearBlobs(n) {
+  try {
+    const keys = /** @type {unknown[]} */ ((await idbKeys("blobs")) || []);
+    await Promise.all(keys.filter(k => typeof k === "string" && k.startsWith(`${n}:`)).map(k => idbDel("blobs", /** @type {string} */ (k))));
+  } catch (e) { logError("idb-blobs", e); }
+}
 
 /* ---------- Hooks ---------- */
 /** Le monde courant ; re-rend à chaque changement. @returns {World} */

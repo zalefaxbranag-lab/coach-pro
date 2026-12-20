@@ -6,7 +6,7 @@
    Aucune donnée de santé ni de contact dans le lien. */
 import { html, useEffect, useState } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
-import { store, logError } from "../../lib/store.js";
+import { store, logError, clearBlobs } from "../../lib/store.js";
 import { clean } from "../../lib/format.js";
 import { isHex } from "../../ui/theme.js";
 import { DEMO_SEED, VERSION } from "../../config.js";
@@ -90,6 +90,7 @@ export async function openInvite(inv, now = Date.now()) {
   const label = GOALS.find(g => g.id === s.goal)?.label || "";
   w = E.addClient(w, { firstName: s.firstName, level: s.level, goal: { type: s.goal, label }, templateId: s.templateId, id }, now);
   if (!w.clients.some(x => x.id === id)) return false;
+  await clearBlobs("demo");
   await store.init({ ...w, me: { clientId: id }, appVersion: VERSION });
   return true;
 }

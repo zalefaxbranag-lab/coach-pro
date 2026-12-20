@@ -2,7 +2,7 @@
 /* Les deux espaces de données : la démo (coach et élèves fictifs, régénérée chaque jour au nom choisi) et le mode solo
    (données réelles de l'utilisateur, sur son appareil). Un seul monde est chargé à la fois dans le store. */
 import { html, useEffect, useState } from "../../lib/html.js";
-import { store, logError, useWorld } from "../../lib/store.js";
+import { store, logError, useWorld, clearBlobs } from "../../lib/store.js";
 import { idbKeys } from "../../lib/idb.js";
 import { DEMO_SEED, DEFAULT_TZ, LS_PREFIX, VERSION } from "../../config.js";
 import { dayKey } from "../../lib/dates.js";
@@ -36,6 +36,13 @@ export function saveDemoProfile(p) {
 export function soloAccent() { try { const c = localStorage.getItem(SOLO_ACCENT_KEY); return isHex(c) ? /** @type {string} */ (c) : ""; } catch { return ""; } }
 /** @param {string} c */
 export function saveSoloAccent(c) { try { if (isHex(c)) localStorage.setItem(SOLO_ACCENT_KEY, c); } catch { /* rien */ } }
+/** Oublie la couleur choisie en solo. */
+export function clearSoloAccent() { try { localStorage.removeItem(SOLO_ACCENT_KEY); } catch { /* rien */ } }
+/** Efface tout le mode solo de cet appareil : monde, fichiers (vocaux, photos) et couleur. */
+export async function wipeSolo() {
+  await store.wipe("solo");
+  clearSoloAccent();
+}
 
 /** Une démo existe-t-elle déjà sur cet appareil ? */
 export async function hasDemo() {
@@ -48,6 +55,7 @@ export async function makeDemo(now = Date.now()) {
   const coachName = p ? `${p.firstName} ${p.lastName}`.trim() : undefined;
   let w = simulate({ seed: DEMO_SEED, now, coachName, color: p?.color || undefined });
   if (!w.me?.clientId && w.clients.length) w = { ...w, me: { clientId: (w.clients.find(c => /julie/i.test(c.firstName)) || w.clients[0]).id } };
+  await clearBlobs("demo"); // les vocaux et photos de l'ancienne démo ne servent plus
   await store.init({ ...w, appVersion: VERSION });
 }
 
