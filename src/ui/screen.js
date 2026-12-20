@@ -12,7 +12,7 @@ import { stopScreenFor } from "../ai/safety.js";
  *   action?: {label: string, onClick: () => any}, undo?: () => any }} ToastOpts */
 /** @typedef {{ title: string, text?: string, confirmLabel?: string, cancelLabel?: string, danger?: boolean }} ConfirmOpts */
 /** @typedef {'coeur'|'malaise'|'respiration'|'idees_noires'|'autre'} StopKind */
-/** @typedef {{ toast: (text: string, opts?: ToastOpts) => void, dismiss: (id: string) => void,
+/** @typedef {{ toast: (text: string, opts?: ToastOpts) => string, dismiss: (id: string) => void,
  *   confirm: (opts: ConfirmOpts) => Promise<boolean>, stop: (kind?: StopKind) => void }} ScreenApi */
 
 /** @type {any} */
@@ -20,7 +20,7 @@ const Ctx = createContext(null);
 
 /** Repli hors écran (tests) : rien ne casse. @type {ScreenApi} */
 const fallback = {
-  toast: () => {}, dismiss: () => {},
+  toast: () => "", dismiss: () => {},
   confirm: async opts => (typeof confirm === "function" ? confirm(opts.title) : false),
   stop: () => {},
 };
@@ -37,9 +37,16 @@ export function Screen({ class: cls = "", noTabs = false, children }) {
     const a = {
       toast(text, opts = {}) {
         const id = Math.random().toString(36).slice(2, 10);
-        setToasts(list => [...list.slice(-2), { id, text, ...opts }]);
-        const ms = opts.duration ?? (opts.undo || opts.action ? 6500 : 3600);
+        const actionable = (/** @type {ToastOpts} */ t) => !!(t.undo || t.action);
+        setToasts(list => {
+          // Un seul « Annuler » (ou action) à la fois : le plus récent. Au plus deux toasts à l'écran.
+          const keep = (actionable(opts) ? list.filter(t => !actionable(t)) : list).slice(-1);
+          for (const t of list) if (!keep.includes(t)) { clearTimeout(timers.current.get(t.id)); timers.current.delete(t.id); }
+          return [...keep, { id, text, ...opts }];
+        });
+        const ms = opts.duration ?? (actionable(opts) ? 6500 : 3600);
         timers.current.set(id, setTimeout(() => a.dismiss(id), ms));
+        return id;
       },
       dismiss(id) {
         clearTimeout(timers.current.get(id)); timers.current.delete(id);
@@ -108,8 +115,10 @@ export function StopScreen({ kind, onClose }) {
   </div>`;
 }
 
-/** @returns {(text: string, opts?: ToastOpts) => void} */
+/** Affiche un toast ; renvoie son identifiant (pour le fermer avec useDismissToast). @returns {(text: string, opts?: ToastOpts) => string} */
 export function useToast() { const a = /** @type {ScreenApi|null} */ (useContext(Ctx)) || fallback; return a.toast; }
+/** @returns {(id: string) => void} */
+export function useDismissToast() { const a = /** @type {ScreenApi|null} */ (useContext(Ctx)) || fallback; return a.dismiss; }
 /** @returns {(opts: ConfirmOpts) => Promise<boolean>} */
 export function useConfirm() { const a = /** @type {ScreenApi|null} */ (useContext(Ctx)) || fallback; return a.confirm; }
 /** @returns {(kind?: StopKind) => void} */
