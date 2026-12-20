@@ -104,3 +104,17 @@ test("chaque icône utilisée existe (sinon un « ? » s'affiche)", async () => 
   }
   assert.deepEqual([...new Set(missing)], [], "icônes inconnues (voir src/ui/icon-data.js)");
 });
+
+test("chaque icône se dessine en entier (aucun trait sans attributs)", async () => {
+  const { ICONS } = await import("../src/ui/icon-data.js");
+  const need = { path: ["d"], line: ["x1", "x2", "y1", "y2"], circle: ["cx", "cy", "r"], rect: ["width", "height"], polyline: ["points"], polygon: ["points"], ellipse: ["cx", "cy", "rx", "ry"] };
+  const bad = [];
+  for (const [name, els] of Object.entries(ICONS)) {
+    for (const [tag, attrs] of els) {
+      const req = need[tag];
+      if (!req) { bad.push(`${name} : élément inconnu <${tag}>`); continue; }
+      for (const a of req) if (attrs?.[a] === undefined || attrs[a] === "") bad.push(`${name} : <${tag}> sans ${a}`);
+    }
+  }
+  assert.deepEqual(bad, []);
+});

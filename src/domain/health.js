@@ -11,34 +11,34 @@
 export const HEALTH_QUESTIONS = [
   {
     id: "avis_medecin",
-    text: "Un médecin t'a-t-il déjà déconseillé l'effort physique ?",
+    text: "Un médecin t'a-t-il déjà déconseillé l'effort physique\u00a0?",
   },
   {
     id: "douleur_poitrine",
-    text: "As-tu déjà eu une douleur ou une gêne dans la poitrine pendant un effort ?",
+    text: "As-tu déjà eu une douleur ou une gêne dans la poitrine pendant un effort\u00a0?",
     hint: "Serrement, pression ou brûlure, même brève.",
   },
   {
     id: "malaise",
-    text: "As-tu déjà fait un malaise ou perdu connaissance, à l'effort ou au repos ?",
+    text: "As-tu déjà fait un malaise ou perdu connaissance, à l'effort ou au repos\u00a0?",
     hint: "Vertige fort, sensation d'évanouissement, chute sans raison.",
   },
   {
     id: "os_articulations",
-    text: "As-tu un problème d'os ou d'articulation qui empire quand tu bouges ?",
+    text: "As-tu un problème d'os ou d'articulation qui empire quand tu bouges\u00a0?",
     hint: "Dos, genou, hanche, épaule… même ancien.",
   },
   {
     id: "coeur_tension",
-    text: "Prends-tu des médicaments pour la tension ou pour le cœur ?",
+    text: "Prends-tu des médicaments pour la tension ou pour le cœur\u00a0?",
   },
   {
     id: "grossesse",
-    text: "Es-tu enceinte, ou as-tu accouché il y a moins de 6 mois ?",
+    text: "Es-tu enceinte, ou as-tu accouché il y a moins de 6 mois\u00a0?",
   },
   {
     id: "autre",
-    text: "Vois-tu une autre raison de faire attention avant de reprendre le sport ?",
+    text: "Vois-tu une autre raison de faire attention avant de reprendre le sport\u00a0?",
     hint: "Opération récente, maladie, essoufflement inhabituel…",
   },
 ];
