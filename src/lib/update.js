@@ -23,6 +23,7 @@ export async function registerSW() {
   /** @type {ServiceWorkerRegistration} */
   let reg;
   try { reg = await sw.register("./sw.js", { scope: "./", updateViaCache: "none" }); } catch (e) { logError("sw-register", e); return; }
+  if (!reg) return; // navigateur ou mode qui bloque les service workers : l'app marche sans hors-ligne
   const take = () => {
     if (!waiting || isBusy()) return;
     const w = waiting; waiting = null;

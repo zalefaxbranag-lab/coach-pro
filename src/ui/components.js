@@ -68,9 +68,9 @@ export function List({ plain, class: extra, children, label }) {
 /**
  * Rangée de liste. Devant : `avatar` (nœud) ou `icon` (+ `tone`). Derrière : `right` (nœud) ou `meta` (texte) + chevron.
  * @param {{ icon?: string, tone?: 'accent'|'danger'|'warn'|'ok'|'info'|'neutral', avatar?: any, title: any, sub?: any,
- *   meta?: any, right?: any, onClick?: () => any, chevron?: boolean, selected?: boolean, label?: string, children?: any }} p
+ *   meta?: any, right?: any, onClick?: () => any, tap?: (e: MouseEvent) => any, chevron?: boolean, selected?: boolean, label?: string, children?: any }} p
  */
-export function Row({ icon, tone = "accent", avatar, title, sub, meta, right, onClick, chevron, selected, label, children }) {
+export function Row({ icon, tone = "accent", avatar, title, sub, meta, right, onClick, tap, chevron, selected, label, children }) {
   const lead = avatar || (icon && html`<span class=${cx("tile", tone !== "accent" && tone)} aria-hidden="true"><${Icon} name=${icon} /></span>`);
   const body = html`
     ${lead}
@@ -83,7 +83,7 @@ export function Row({ icon, tone = "accent", avatar, title, sub, meta, right, on
     ${(chevron ?? !!onClick) && html`<${Icon} name="chevron-right" class="chev" />`}`;
   return onClick
     ? html`<button type="button" class=${cx("row", selected && "selected")} onClick=${onClick} aria-label=${label} aria-current=${selected ? "true" : undefined}>${body}</button>`
-    : html`<div class=${cx("row", selected && "selected")}>${body}</div>`;
+    : html`<div class=${cx("row", selected && "selected", tap && "tap")} onClick=${tap}>${body}</div>`;
 }
 
 /* ---------- Identité ---------- */
@@ -158,7 +158,13 @@ export function Check({ checked, onChange, label }) {
 }
 /** Rangée avec interrupteur. @param {{ title: any, sub?: any, checked: boolean, onChange: (v: boolean) => void, icon?: string, tone?: any, disabled?: boolean }} p */
 export function ToggleRow({ title, sub, checked, onChange, icon, tone, disabled }) {
-  return html`<${Row} icon=${icon} tone=${tone} title=${title} sub=${sub}
+  // Toute la rangée bascule l'interrupteur (cible de la largeur de l'écran) ; l'interrupteur reste le contrôle accessible.
+  /** @param {MouseEvent} e */
+  const tap = e => {
+    if (disabled || (e.target instanceof Element && e.target.closest(".toggle, a, button, input, select, textarea"))) return;
+    haptic("tick"); onChange(!checked);
+  };
+  return html`<${Row} icon=${icon} tone=${tone} title=${title} sub=${sub} tap=${tap}
     right=${html`<${Toggle} checked=${checked} onChange=${onChange} label=${typeof title === "string" ? title : "Activer"} disabled=${disabled} />`} chevron=${false} />`;
 }
 

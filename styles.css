@@ -272,6 +272,9 @@ button.row:active, a.row:active { background: var(--surface-3); }
 .toggle[aria-checked="true"] { background: var(--ok); }
 .toggle[aria-checked="true"]::after { transform: translateX(20px); }
 .toggle[disabled] { opacity: .5; }
+.toggle::before { content: ""; position: absolute; inset: -7px -6px; } /* zone de tap 63×45 */
+.row.tap { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.row.tap:active { background: var(--surface-2); }
 .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .field > .label { font-size: 13.5px; font-weight: 620; color: var(--text-2); }
 .field > .hint { font-size: 12.5px; color: var(--text-3); }
@@ -384,10 +387,11 @@ button.row:active, a.row:active { background: var(--surface-3); }
 /* ---------- Bandeau de démo ---------- */
 .demo-ribbon { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700; letter-spacing: .01em; color: var(--text-2); background: var(--surface); border: 1px solid var(--line-2); box-shadow: var(--shadow); white-space: nowrap; }
 .demo-ribbon i { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); display: block; flex: none; }
-button.demo-ribbon { cursor: pointer; }
+button.demo-ribbon { cursor: pointer; position: relative; }
+button.demo-ribbon::after { content: ""; position: absolute; inset: -6px -4px; } /* zone de tap de 38 px, pastille de 26 px */
 
 /* ---------- Mode présentation ---------- */
-.present { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; background: #07080B; }
+.present { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: minmax(0, 1fr); background: #07080B; } /* ligne bornée : le volet coach défile dedans, la page ne bouge pas */
 .present-left { min-width: 0; height: 100%; padding: 14px 0 14px 14px; display: flex; flex-direction: column; gap: 10px; }
 .present-left .pane { flex: 1; min-height: 0; border-radius: 18px; overflow: hidden; border: 1px solid rgba(255,255,255,.08); background: var(--bg); }
 .present-right { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 14px 24px; gap: 12px; min-width: 0; }
