@@ -1,8 +1,259 @@
 // @ts-check
-/* PROVISOIRE : écran en construction (remplacé par sa version complète). */
-import { html } from "../../lib/html.js";
-import { Empty, TopBar } from "../../ui/components.js";
-/** @param {{ base: string, mode?: 'demo'|'solo' }} props */
+/* « Ce que l'app a géré » : les ajustements faits seule (séances décalées, charges, bilans préparés…), le temps
+   rendu au coach (estimation, toujours dite), le détail par jour avec « Annuler », et ce qui attend son accord. */
+import { html, useState, useMemo, useRef } from "../../lib/html.js";
+import { store, useWorld } from "../../lib/store.js";
+import { useNav } from "../../lib/nav.js";
+import { haptic } from "../../lib/haptics.js";
+import { dayKey, mondayOf, addDays, tsAt, fmtDayRel, fmtLong, fmtDuration, fmtTime } from "../../lib/dates.js";
+import { cap, pluralWord, joinFr } from "../../lib/format.js";
+import { autopilot, clientOf, coachTzOf, undoDecision, approveDecision, refuseDecision } from "../../engine/index.js";
+import { TopBar, Segmented, Avatar, Status, Badge, Empty, Button } from "../../ui/components.js";
+import { useToast } from "../../ui/screen.js";
+import { Icon } from "../../ui/icons.js";
+import { useClock, minuteOf, useWide, firstNameOf } from "./queue-data.js";
+import { groupBy, splitCount, roundMin, asSeenBy } from "./queue-logic.js";
+import { decIcon } from "./client-today.js";
+
+/** @typedef {import("../../lib/types.js").World} World */
+/** @typedef {import("../../lib/types.js").Decision} Decision */
+/** @typedef {'semaine'|'mois'} Period */
+
+/** Familles que l'app gère seule (les stratégies demandent toujours l'accord du coach). */
+const AUTO = new Set(["logistique", "progression"]);
+/** Statut d'une décision (icône + mot). */
+const STATUS = {
+  appliquee: { tone: "ok", icon: "circle-check", label: "Appliquée" },
+  approuvee: { tone: "accent", icon: "badge-check", label: "Approuvée" },
+  annulee: { tone: "neutral", icon: "undo-2", label: "Annulée" },
+};
+const PAGE = 25;
+
+/**
+ * Début de la période (4 h, fuseau du coach) : lundi de cette semaine, ou lundi trois semaines plus tôt.
+ * @param {World} w @param {number} now @param {Period} p
+ */
+export function periodStart(w, now, p) {
+  const tz = coachTzOf(w);
+  const mon = mondayOf(dayKey(now, tz));
+  return tsAt(p === "mois" ? addDays(mon, -21) : mon, 4, 0, tz);
+}
+
+/** « Aujourd'hui · 20 décembre », « Hier · 19 décembre », sinon « Jeudi 17 décembre ». @param {string} key @param {string} today */
+export function dayTitle(key, today) {
+  const rel = fmtDayRel(key, today);
+  const full = fmtLong(key);
+  return rel === "aujourd'hui" || rel === "hier" ? `${cap(rel)} · ${full.replace(/^\S+\s/, "")}` : cap(full);
+}
+
+/**
+ * Une décision peut-elle être annulée d'ici ? Même règle que les reçus du moteur (`receiptsFor`) : la logistique
+ * appliquée. Une hausse de charge se recalcule à chaque séance : « Annuler » n'y changerait rien.
+ * @param {Decision} d
+ */
+export const undoable = d => d.family === "logistique" && d.status === "appliquee";
+
+/** Ajustements de routine, regroupés par jour (sinon ils noient ce qui compte : charges, séances décalées…). */
+const ROUTINE = /** @type {Record<string, [string, string]>} */ ({
+  journee_recalculee: ["journée recalculée", "journées recalculées"],
+  bilan_prepare: ["bilan préparé", "bilans préparés"],
+});
+
+/** @typedef {{ key: string, at: number, kind: string, d: Decision|null, group: Decision[]|null }} Entry */
+
+/**
+ * Lignes du détail : une par décision, sauf la routine regroupée par jour et par type (au premier rang du jour où elle apparaît).
+ * @param {Decision[]} list triée du plus récent au plus ancien @param {(d: Decision) => string} dayOf
+ * @returns {Entry[]}
+ */
+export function detailEntries(list, dayOf) {
+  /** @type {Entry[]} */
+  const out = [];
+  /** @type {Map<string, Decision[]>} */
+  const groups = new Map();
+  for (const d of list) {
+    if (!ROUTINE[d.kind] || d.status === "annulee") { out.push({ key: d.id, at: d.at, kind: d.kind, d, group: null }); continue; }
+    const gk = `${dayOf(d)}:${d.kind}`;
+    const g = groups.get(gk);
+    if (g) { g.push(d); continue; }
+    const items = [d];
+    groups.set(gk, items);
+    out.push({ key: gk, at: d.at, kind: d.kind, d: null, group: items });
+  }
+  return out;
+}
+
+/** « Antoine, Karim, Sarah et 3 autres ». @param {string[]} names */
+export function namesLine(names) {
+  const u = [...new Set(names.filter(Boolean))];
+  if (u.length <= 4) return joinFr(u);
+  return `${u.slice(0, 3).join(", ")} et ${u.length - 3} autres`;
+}
+
+/** @param {{ base: string }} props */
 export function AutopilotView({ base }) {
-  return html`<div class="scroll"><${TopBar} title="Ce que l'app a géré" fallback=${base} /><div class="page"><${Empty} icon="hourglass" title="Ce que l'app a géré" text="Écran en construction." /></div></div>`;
+  const w = useWorld();
+  const nav = useNav();
+  const toast = useToast();
+  const now = useClock(w);
+  const k = minuteOf(now);
+  const rootRef = useRef(/** @type {HTMLDivElement|null} */ (null));
+  const wide = useWide(rootRef);
+  const [period, setPeriod] = useState(/** @type {Period} */ ("semaine"));
+  const [limit, setLimit] = useState(PAGE);
+  const tz = coachTzOf(w);
+  const today = dayKey(now, tz);
+  const from = periodStart(w, now, period);
+
+  const auto = useMemo(() => autopilot(w, from, now), [w, k, period]);
+  const list = useMemo(() => (Array.isArray(w.decisions) ? w.decisions : [])
+    .filter(d => d && AUTO.has(d.family) && d.at >= from && d.at <= now && (d.status === "appliquee" || d.status === "approuvee" || d.status === "annulee"))
+    .sort((a, b) => b.at - a.at), [w, k, period]);
+  const toApprove = useMemo(() => (Array.isArray(w.decisions) ? w.decisions : [])
+    .filter(d => d && d.status === "proposee" && d.at <= now && clientOf(w, d.clientId))
+    .sort((a, b) => b.at - a.at), [w, k]);
+  const entries = useMemo(() => detailEntries(list, d => dayKey(d.at, tz)), [list, tz]);
+  const days = groupBy(entries.slice(0, limit), e => dayKey(e.at, tz));
+
+  /** @param {Decision} d */
+  const cancel = d => {
+    const t = Date.now();
+    const token = store.update(`Annulation : ${d.title}`, x => undoDecision(x, { decisionId: d.id, by: "coach" }, t));
+    if (!token) { toast("Impossible d'annuler : la décision a changé.", { tone: "danger", icon: "triangle-alert" }); return; }
+    haptic("success");
+    toast(`Annulé pour ${firstNameOf(w, d.clientId)} : ${d.title}`, { icon: "undo-2", undo: () => store.revert(token) });
+  };
+  /** @param {Decision} d @param {boolean} ok */
+  const decide = (d, ok) => {
+    const t = Date.now();
+    const first = firstNameOf(w, d.clientId);
+    const token = store.update(ok ? `Approuvé pour ${first}` : `Refusé pour ${first}`, x => (ok ? approveDecision : refuseDecision)(x, { decisionId: d.id }, t));
+    if (!token) { toast("Cette proposition vient de changer.", { tone: "danger", icon: "triangle-alert" }); return; }
+    haptic(ok ? "success" : "tap");
+    toast(ok ? `Approuvé pour ${first} : ${d.title}` : `Refusé pour ${first} : ${d.title}`, { icon: ok ? "circle-check" : "circle-x", tone: ok ? "ok" : undefined, undo: () => store.revert(token) });
+  };
+  /** @param {Period} p */
+  const pick = p => { setPeriod(p); setLimit(PAGE); };
+
+  const hero = html`<section class="card pad-l ca-gere-hero" aria-labelledby="ca-gere-n">
+    <div class="ca-gere-top">
+      <span class="ca-gere-ico" aria-hidden="true"><${Icon} name="zap" /></span>
+      <span class="eyebrow">${period === "mois" ? "Ces 4 semaines" : "Cette semaine"}</span>
+    </div>
+    ${auto.count > 0 ? html`
+      <div class="ca-gere-figs">
+        <p class="ca-gere-fig" id="ca-gere-n"><span class="big-num">${auto.count}</span><span class="sub">${pluralWord(auto.count, "ajustement fait seul", "ajustements faits seuls")}</span></p>
+        ${auto.minutesSaved > 0 && html`<p class="ca-gere-fig"><span class="big-num ca-saved">≈ ${fmtDuration(roundMin(auto.minutesSaved))}</span>
+          <span class="sub">gagnées <${Badge} icon="info" title="Estimation : quelques minutes par ajustement que tu n'as pas eu à faire">estimation<//></span></p>`}
+      </div>
+      <p class="ca-gere-text">${auto.text}</p>`
+    : html`<p class="h3" id="ca-gere-n">Rien à gérer pour l'instant.</p>
+      <p class="small sub">Quand une séance est manquée, une charge à ajuster ou un bilan à préparer, l'app s'en charge et te le montre ici.</p>`}
+  </section>`;
+
+  const breakdown = auto.byKind.length > 0 && html`<section class="ca-sec2" aria-labelledby="ca-gere-k">
+    <h2 class="ca-sec2-h" id="ca-gere-k">Par type</h2>
+    <ul class="list ca-kinds">
+      ${auto.byKind.map(b => { const s = splitCount(b.label); return html`<li key=${b.kind} class="ca-kind">
+        <span class="tile" aria-hidden="true"><${Icon} name=${decIcon(b.kind)} /></span>
+        <span class="grow">${cap(s.words)}</span>
+        <span class="mid-num">${b.n}</span>
+      </li>`; })}
+    </ul>
+  </section>`;
+
+  const pendingSec = toApprove.length > 0 && html`<section class="ca-sec2" aria-labelledby="ca-gere-a">
+    <h2 class="ca-sec2-h" id="ca-gere-a">À approuver <span class="muted tnum">(${toApprove.length})</span></h2>
+    <div class="stack" style="--gap:10px">
+      ${toApprove.map(d => { const c = clientOf(w, d.clientId); return html`<article key=${d.id} class="card pad ca-dec">
+        <div class="ca-dec-head">
+          <${Avatar} person=${c} size="s" />
+          <span class="grow stack" style="--gap:0">
+            <span class="xs muted clamp1">${(c && c.firstName) || "Élève"} · ${fmtDayRel(dayKey(d.at, tz), today)}</span>
+            <h3 class="ca-h4">${d.title}</h3>
+          </span>
+          <span class="tile" aria-hidden="true"><${Icon} name=${decIcon(d.kind)} /></span>
+        </div>
+        <p class="small sub wrap-any">${asSeenBy(d.why, (c && c.firstName) || "")}</p>
+        ${d.rule && html`<p class="ca-rule"><${Icon} name="sliders-horizontal" /><span>${d.rule}</span></p>`}
+        <div class="ca-prop-acts">
+          <button type="button" class="btn primary ca-act" onClick=${() => decide(d, true)}><${Icon} name="check" />Approuver</button>
+          <button type="button" class="btn secondary ca-act" onClick=${() => decide(d, false)}>Refuser</button>
+        </div>
+      </article>`; })}
+    </div>
+  </section>`;
+
+  const detail = html`<section class="ca-sec2" aria-labelledby="ca-gere-d">
+    <h2 class="ca-sec2-h" id="ca-gere-d">Le détail</h2>
+    ${!list.length ? html`<div class="card"><${Empty} icon="circle-check" title="Aucun ajustement sur la période." text="Tes élèves ont suivi leur plan sans accroc." /></div>`
+      : html`<div class="stack" style="--gap:18px">
+        ${days.map(g => html`<div key=${g.key} class="ca-dayblock">
+          <h3 class="ca-dayh">${dayTitle(g.key, today)}</h3>
+          <ul class="list ca-decs">
+            ${g.items.map(e => {
+              if (e.group) {
+                const n = e.group.length;
+                const words = ROUTINE[e.kind] || ["ajustement", "ajustements"];
+                const names = namesLine(e.group.map(x => firstNameOf(w, x.clientId)));
+                const rule = e.group[0].rule;
+                return html`<li key=${e.key} class="ca-decrow ca-decgroup">
+                  <span class="tile" aria-hidden="true"><${Icon} name=${decIcon(e.kind)} /></span>
+                  <div class="grow stack" style="--gap:3px">
+                    <div class="ca-decrow-top">
+                      <span class="strong clamp1">${n} ${pluralWord(n, words[0], words[1])}</span>
+                      <span class="xs muted tnum">${n > 1 ? `${fmtTime(e.group[n - 1].at, tz)} – ${fmtTime(e.at, tz)}` : fmtTime(e.at, tz)}</span>
+                    </div>
+                    <span class="small sub clamp2 wrap-any">${names}</span>
+                    ${rule && html`<span class="ca-rule"><${Icon} name="sliders-horizontal" /><span>${rule}</span></span>`}
+                    <div class="ca-decrow-foot"><${Status} tone="ok" icon="circle-check" label=${n > 1 ? "Appliquées" : "Appliquée"} /></div>
+                  </div>
+                </li>`;
+              }
+              const d = e.d;
+              if (!d) return null;
+              const c = clientOf(w, d.clientId);
+              const st = /** @type {any} */ (STATUS)[d.status] || STATUS.appliquee;
+              return html`<li key=${d.id} class=${`ca-decrow${d.status === "annulee" ? " off" : ""}`}>
+                <${Avatar} person=${c} size="s" />
+                <div class="grow stack" style="--gap:3px">
+                  <div class="ca-decrow-top">
+                    <span class="strong clamp1">${(c && c.firstName) || "Élève"}</span>
+                    <span class="xs muted tnum">${fmtTime(d.at, tz)}</span>
+                  </div>
+                  <span class="ca-dec-title">${d.title}</span>
+                  <span class="small sub clamp2 wrap-any">${asSeenBy(d.why, (c && c.firstName) || "")}</span>
+                  ${d.rule && html`<span class="ca-rule"><${Icon} name="sliders-horizontal" /><span>${d.rule}</span></span>`}
+                  <div class="ca-decrow-foot">
+                    <${Status} tone=${st.tone} icon=${st.icon} label=${st.label} />
+                    ${undoable(d) && html`<button type="button" class="btn ghost ca-tap ca-undo" onClick=${() => cancel(d)}
+                        aria-label=${`Annuler pour ${(c && c.firstName) || "l'élève"} : ${d.title}`}><${Icon} name="undo-2" />Annuler</button>`}
+                  </div>
+                </div>
+              </li>`;
+            })}
+          </ul>
+        </div>`)}
+        ${entries.length > limit && html`<button type="button" class="btn secondary ca-tap ca-more-btn" onClick=${() => setLimit(l => l + PAGE)}>
+          Voir ${Math.min(PAGE, entries.length - limit)} de plus <span class="muted tnum">(${entries.length - limit} restants)</span></button>`}
+      </div>`}
+  </section>`;
+
+  const link = html`<${Button} kind="soft" icon="sliders-horizontal" iconRight="chevron-right" onClick=${() => nav.go(`${base}/moi`)}>Changer ma façon de coacher<//>`;
+
+  return html`<div class="scroll ca-scope ca-gere" ref=${rootRef}>
+    <${TopBar} title="Ce que l'app a géré" fallback=${base} />
+    <div class=${`page${wide ? " wide" : ""}`}>
+      <div class="ca-gere-seg">
+        <${Segmented} label="Période" value=${period} onChange=${pick}
+          options=${[{ value: /** @type {Period} */ ("semaine"), label: "Cette semaine" }, { value: /** @type {Period} */ ("mois"), label: "4 semaines" }]} />
+      </div>
+      ${wide
+        ? html`<div class="ca-gere-cols">
+            <div class="stack" style="--gap:20px">${hero}${pendingSec}${breakdown}${link}</div>
+            <div>${detail}</div>
+          </div>`
+        : html`<div class="stack" style="--gap:20px">${hero}${pendingSec}${breakdown}${detail}${link}</div>`}
+    </div>
+  </div>`;
 }

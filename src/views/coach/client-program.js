@@ -1,0 +1,94 @@
+// @ts-check
+/* Fiche élève : « Programme » (séances dépliables, mise à jour depuis le modèle, modifier pour l'élève). */
+import { html, useState, useMemo } from "../../lib/html.js";
+import { store } from "../../lib/store.js";
+import { useNav } from "../../lib/nav.js";
+import { haptic } from "../../lib/haptics.js";
+import { fmtShort, dayKey, fmtDuration } from "../../lib/dates.js";
+import { programFor, templateOf, propagateTemplate, propagationPreview, tzOf } from "../../engine/index.js";
+import { describeItem, describeBlock, programSummary, sessionMinutes } from "../../domain/program.js";
+import { Button, Notice, Empty } from "../../ui/components.js";
+import { Icon } from "../../ui/icons.js";
+import { useToast } from "../../ui/screen.js";
+
+/** @typedef {import("../../lib/types.js").World} World */
+/** @typedef {import("../../lib/types.js").Client} Client */
+/** @typedef {import("../../lib/types.js").Session} Session */
+
+/** Une séance dépliable. @param {{ s: Session, open: boolean, onToggle: () => void }} props */
+function SessionItem({ s, open, onToggle }) {
+  const min = sessionMinutes(s);
+  const n = (s.blocks || []).reduce((k, b) => k + (b.items || []).length, 0);
+  const id = `ca-ses-${s.id}`;
+  return html`<li class="ca-ses">
+    <button type="button" class="row" aria-expanded=${String(open)} aria-controls=${id} onClick=${() => { haptic("tick"); onToggle(); }}>
+      <span class="tile" aria-hidden="true"><${Icon} name="dumbbell" /></span>
+      <span class="grow stack" style="--gap:2px"><span class="title clamp1">${s.name}</span>
+        <span class="subline clamp1">${[s.focus, min ? fmtDuration(min) : "", `${n} ${n > 1 ? "exercices" : "exercice"}`].filter(Boolean).join(" · ")}</span></span>
+      <${Icon} name=${open ? "chevron-up" : "chevron-down"} class="chev" />
+    </button>
+    ${open && html`<div id=${id} class="ca-ses-body">
+      ${(s.blocks || []).map(b => html`<div key=${b.id} class="ca-block">
+        ${b.type !== "series" && html`<div class="xs strong ca-block-h">${describeBlock(b)}</div>`}
+        ${b.type === "texte" && b.text && html`<p class="small pre wrap-any">${b.text}</p>`}
+        <ul class="ca-items">
+          ${(b.items || []).map(it => html`<li key=${it.id} class="ca-item">
+            <span class="small strong clamp2">${it.name}</span>
+            <span class="xs sub tnum">${describeItem(it) || "—"}</span>
+            ${it.note && html`<span class="xs muted wrap-any">${it.note}</span>`}
+          </li>`)}
+        </ul>
+      </div>`)}
+      ${s.notes && html`<p class="xs muted pre wrap-any">${s.notes}</p>`}
+    </div>`}
+  </li>`;
+}
+
+/**
+ * Section « Programme ».
+ * @param {{ w: World, client: Client, base: string, now: number }} props
+ */
+export function ProgramSection({ w, client, base, now }) {
+  const nav = useNav();
+  const toast = useToast();
+  const p = programFor(w, client.id);
+  const [open, setOpen] = useState(/** @type {string|null} */ (null));
+  const first = client.firstName || "ton élève";
+  const t = p && p.templateId ? templateOf(w, p.templateId) : null;
+  const newer = !!t && (t.version || 1) > (p && p.templateVersion ? p.templateVersion : 0);
+  const changes = useMemo(() => (newer && t ? (propagationPreview(w, t.id).find(x => x.clientId === client.id) || { changes: [] }).changes : []), [w, newer, t && t.id, client.id]);
+  if (!p) {
+    return html`<${Empty} icon="clipboard-list" title=${`${first} n'a pas encore de programme`} text="Choisis un modèle de ta bibliothèque et adapte-le en deux minutes."
+      action=${html`<${Button} kind="primary" icon="plus" onClick=${() => nav.go(`${base}/programmes`)}>Choisir un programme<//>`} />`;
+  }
+  const update = () => {
+    if (!t) return;
+    const at = Date.now();
+    const token = store.update(`Mise à jour du programme de ${first}`, x => propagateTemplate(x, { templateId: t.id, clientIds: [client.id] }, at));
+    if (!token) { toast("Le programme est déjà à jour.", { tone: "ok" }); return; }
+    haptic("success");
+    toast(`Programme de ${first} mis à jour.`, { tone: "ok", undo: () => store.revert(token) });
+  };
+  return html`<div class="stack" style="--gap:14px">
+    <div class="card pad flat">
+      <div class="between" style="align-items:flex-start">
+        <div class="stack grow" style="--gap:2px">
+          <span class="strong wrap-any">${p.name}</span>
+          <span class="small sub">${programSummary(p)}${p.weeks ? ` · ${p.weeks} semaines` : ""}</span>
+          <span class="xs muted">Version ${p.version || 1} · modifié le ${fmtShort(dayKey(p.updatedAt || now, tzOf(client)))}${t ? ` · d'après «\u00a0${t.name}\u00a0»` : ""}</span>
+        </div>
+      </div>
+      <div class="ca-row-acts mt12">
+        <${Button} kind="secondary" icon="pencil" onClick=${() => nav.go(`${base}/programme/${encodeURIComponent(p.id)}`)}>Modifier pour ${first}<//>
+      </div>
+    </div>
+    ${newer && t && html`<${Notice} tone="info" icon="layers" title="Nouvelle version du modèle"
+        action=${html`<${Button} kind="primary" icon="repeat" onClick=${update}>Mettre à jour<//>`}>
+      « ${t.name} » a changé${changes.length ? ` : ${changes.slice(0, 2).map(c => c.label).join(", ")}${changes.length > 2 ? "…" : ""}` : ""}. Les charges et réglages propres à ${first} sont gardés.
+    <//>`}
+    <ul class="list ca-sessions">
+      ${(p.sessions || []).map(s => html`<${SessionItem} key=${s.id} s=${s} open=${open === s.id} onToggle=${() => setOpen(open === s.id ? null : s.id)} />`)}
+    </ul>
+    ${p.notes && html`<p class="small sub pre wrap-any">${p.notes}</p>`}
+  </div>`;
+}

@@ -1,0 +1,159 @@
+// @ts-check
+/* Fiche élève : « Tendances » (charges par exercice, poids, assiduité sur 12 semaines, records) et mini-tendances
+   pour l'aperçu de la file sur grand écran. Le poids n'apparaît que si l'élève le partage. */
+import { html, useMemo, useState } from "../../lib/html.js";
+import { fmtDM, fmtShort, addDays, mondayOf } from "../../lib/dates.js";
+import { kg as fmtKg, num, signed, pct } from "../../lib/format.js";
+import { daysOf, programFor, todayOf, exerciseSeries, weightSeries, weeklyAdherence, exercisesOf, recordsOf, metrics } from "../../engine/index.js";
+import { getExercise } from "../../domain/exercises.js";
+import { Select, Stat, Empty } from "../../ui/components.js";
+import { LineChart, BarChart, Sparkline } from "../../ui/charts.js";
+import { Icon } from "../../ui/icons.js";
+import { NotShared } from "./client-today.js";
+
+/** @typedef {import("../../lib/types.js").World} World */
+/** @typedef {import("../../lib/types.js").Client} Client */
+
+/** @param {string} id */
+const names = id => (getExercise(id) || { name: "Exercice" }).name;
+
+/** Valeur suivie d'un point de série d'exercice : charge, sinon répétitions, sinon secondes. @param {{kg?:number, reps?:number, sec?:number}} p @param {'kg'|'reps'|'sec'} unit */
+const pick = (p, unit) => (unit === "kg" ? p.kg : unit === "reps" ? p.reps : p.sec);
+/** Unité d'une série (la plus parlante disponible). @param {{kg?:number, reps?:number, sec?:number}[]} s @returns {'kg'|'reps'|'sec'} */
+const unitOf = s => (s.some(p => Number.isFinite(p.kg) && /** @type {number} */ (p.kg) > 0) ? "kg" : s.some(p => Number.isFinite(p.reps)) ? "reps" : "sec");
+/** @param {number} v @param {'kg'|'reps'|'sec'} unit */
+const fmtUnit = (v, unit) => (unit === "kg" ? fmtKg(v) : unit === "reps" ? `${num(v, 0)} rép.` : `${num(v, 0)} s`);
+
+/**
+ * Section « Tendances ».
+ * @param {{ w: World, client: Client, now: number }} props
+ */
+export function TrendsSection({ w, client, now }) {
+  const days = daysOf(w, client.id);
+  const today = todayOf(client, now);
+  const consent = client.consent || /** @type {any} */ ({});
+  const first = client.firstName || "Ton élève";
+  const k = Math.floor(now / 60000);
+  const exs = useMemo(() => exercisesOf(days, names).slice(0, 12), [days]);
+  const [exId, setExId] = useState(/** @type {string|null} */ (null));
+  const cur = exId && exs.some(e => e.exerciseId === exId) ? exId : exs.length ? exs[0].exerciseId : null;
+  const series = useMemo(() => (cur ? exerciseSeries(days, cur).slice(-24) : []), [days, cur]);
+  const unit = unitOf(series);
+  const weights = useMemo(() => (consent.corps === false ? [] : weightSeries(days, addDays(today, -89), today)), [days, today, consent.corps]);
+  const weighed = weights.filter(p => Number.isFinite(p.kg));
+  const adh = useMemo(() => weeklyAdherence(client, programFor(w, client.id), days, 12, today), [w, client.id, k]);
+  const recs = useMemo(() => recordsOf(days, names).slice(0, 6), [days]);
+  const m4 = useMemo(() => metrics(client, days, addDays(mondayOf(today), -21), today, { program: programFor(w, client.id), today, viewer: "coach", names }), [w, client.id, k]);
+  const last = series[series.length - 1], firstP = series[0];
+  const delta = last && firstP && series.length > 1 ? (pick(last, unit) || 0) - (pick(firstP, unit) || 0) : null;
+  const wFirst = weighed[0], wLast = weighed[weighed.length - 1];
+
+  return html`<div class="stack" style="--gap:18px">
+    <div class="kpis">
+      <${Stat} k="Séances (4 sem.)" v=${`${m4.done}`} sub=${m4.planned ? `sur ${m4.planned} prévues` : "faites"} />
+      <${Stat} k="Assiduité" v=${m4.planned ? pct(m4.adherence) : "—"} sub="4 dernières semaines" />
+      <${Stat} k="Volume soulevé" v=${m4.tonnage ? `${num(Math.round(m4.tonnage / 100) / 10, 1)} t` : "—"} sub=${m4.tonnagePrev ? `${signed(Math.round(((m4.tonnage - m4.tonnagePrev) / m4.tonnagePrev) * 100), 0)} % vs avant` : "sur 4 semaines"} />
+      <${Stat} k="Records" v=${`${m4.prs.length}`} sub="sur 4 semaines" />
+    </div>
+
+    <section class="stack" style="--gap:10px" aria-label="Charges par exercice">
+      <div class="between"><h3 class="ca-h4">Charges</h3>
+        ${exs.length > 1 && html`<div class="ca-select"><${Select} label="Exercice" value=${cur} onChange=${(/** @type {string|null} */ v) => setExId(v)}
+          options=${exs.map(e => ({ value: e.exerciseId, label: e.name }))} /></div>`}</div>
+      ${series.length >= 2 ? html`<div class="card pad flat">
+          <div class="between ca-mb8"><span class="small strong clamp1">${cur ? names(cur) : ""}</span>
+            ${delta !== null && html`<span class=${`small tnum ${delta > 0 ? "ca-up" : delta < 0 ? "ca-down" : "muted"}`}>${delta === 0 ? "stable" : `${signed(delta, unit === "kg" ? 1 : 0)}${unit === "kg" ? " kg" : unit === "reps" ? " rép." : " s"}`} depuis le ${fmtDM(firstP.date)}</span>`}</div>
+          <${LineChart} points=${series.map(p => ({ x: p.date, y: pick(p, unit) }))} fmt=${(/** @type {number} */ v) => fmtUnit(v, unit)} fmtX=${fmtDM}
+            label=${`Meilleure série par séance : ${cur ? names(cur) : ""}`} seriesLabel="Meilleure série" height=${170} />
+        </div>`
+        : html`<${Empty} icon="dumbbell" title="Pas encore assez de séances" text=${`Les courbes apparaissent après deux séances de ${first}.`} />`}
+    </section>
+
+    <section class="stack" style="--gap:10px" aria-label="Poids">
+      <h3 class="ca-h4">Poids</h3>
+      ${consent.corps === false ? html`<${NotShared} text=${`${first} ne partage pas son poids.`} />`
+        : weighed.length >= 2 ? html`<div class="card pad flat">
+          <div class="between ca-mb8"><span class="small strong">${wLast ? fmtKg(/** @type {number} */ (wLast.kg)) : ""}</span>
+            ${wFirst && wLast && html`<span class="small tnum muted">${signed(Math.round((/** @type {number} */ (wLast.kg) - /** @type {number} */ (wFirst.kg)) * 10) / 10)} kg depuis le ${fmtDM(wFirst.date)}</span>`}</div>
+          <${LineChart} points=${weights.map(p => ({ x: p.date, y: p.kg }))} avg=${weights.map(p => ({ x: p.date, y: p.avg7 }))}
+            goal=${client.goal && Number.isFinite(client.goal.targetKg) ? client.goal.targetKg : null} fmt=${(/** @type {number} */ v) => fmtKg(Math.round(v * 10) / 10)} fmtX=${fmtDM}
+            label="Poids sur 90 jours" seriesLabel="Pesées" avgLabel="Moyenne 7 jours" height=${170} />
+        </div>`
+        : html`<p class="small muted">Pas assez de pesées pour une courbe.</p>`}
+    </section>
+
+    <section class="stack" style="--gap:10px" aria-label="Assiduité">
+      <h3 class="ca-h4">Assiduité sur 12 semaines</h3>
+      <div class="card pad flat">
+        <${BarChart} label="Séances faites par semaine" height=${130} fmt=${(/** @type {number} */ v) => `${Math.round(v)} %`} goal=${100}
+          bars=${adh.map(a => ({
+            label: String(Number(a.week.slice(8, 10))), full: `Semaine du ${fmtShort(a.week)}`,
+            value: a.planned ? Math.min(100, Math.round((a.done / a.planned) * 100)) : a.done ? 100 : 0,
+            sub: a.planned ? `${a.done} sur ${a.planned}` : `${a.done} faite${a.done > 1 ? "s" : ""}`,
+            tone: !a.planned && !a.done ? "muted" : a.done >= a.planned ? "ok" : a.done === 0 ? "danger" : "warn",
+          }))} />
+      </div>
+    </section>
+
+    <section class="stack" style="--gap:10px" aria-label="Records">
+      <h3 class="ca-h4">Records récents</h3>
+      ${recs.length ? html`<ul class="list plain">
+        ${recs.map(r => html`<li key=${r.exerciseId} class="row">
+          <span class="tile ok" aria-hidden="true"><${Icon} name="trophy" /></span>
+          <span class="grow stack" style="--gap:2px"><span class="title clamp1">${r.name}</span>
+            <span class="subline tnum">${[Number.isFinite(r.kg) && /** @type {number} */ (r.kg) > 0 ? fmtKg(/** @type {number} */ (r.kg)) : "", Number.isFinite(r.reps) ? `${r.reps} rép.` : "", Number.isFinite(r.sec) ? `${r.sec} s` : ""].filter(Boolean).join(" × ")}</span></span>
+          <span class="meta">${fmtShort(r.date)}</span>
+        </li>`)}
+      </ul>` : html`<p class="small muted">Pas encore de record.</p>`}
+    </section>
+  </div>`;
+}
+
+/**
+ * Deux mini-tendances pour l'aperçu de la file : exercice principal et poids (ou assiduité si le poids n'est pas partagé).
+ * @param {{ w: World, client: Client, now: number }} props
+ */
+export function MiniTrends({ w, client, now }) {
+  const days = daysOf(w, client.id);
+  const today = todayOf(client, now);
+  const consent = client.consent || /** @type {any} */ ({});
+  const data = useMemo(() => {
+    const ex = exercisesOf(days, names)[0];
+    const s = ex ? exerciseSeries(days, ex.exerciseId).slice(-10) : [];
+    const unit = unitOf(s);
+    const out = [];
+    if (ex && s.length >= 2) {
+      const a = pick(s[0], unit) || 0, b = pick(s[s.length - 1], unit) || 0;
+      out.push({ key: "ex", label: ex.name, values: s.map(p => pick(p, unit)), value: fmtUnit(b, unit), delta: b - a, unit, good: b >= a });
+    }
+    if (consent.corps !== false) {
+      const ws = weightSeries(days, addDays(today, -41), today);
+      const pts = ws.map(p => p.avg7 ?? p.kg);
+      const known = ws.filter(p => Number.isFinite(p.kg));
+      if (known.length >= 2) {
+        const a = /** @type {number} */ (known[0].kg), b = /** @type {number} */ (known[known.length - 1].kg);
+        out.push({ key: "kg", label: "Poids (6 sem.)", values: pts, value: fmtKg(b), delta: Math.round((b - a) * 10) / 10, unit: "kg", good: null });
+      }
+    }
+    if (out.length < 2) {
+      const adh = weeklyAdherence(client, programFor(w, client.id), days, 8, today);
+      const vals = adh.map(x => (x.planned ? Math.min(1, x.done / x.planned) : null));
+      const lastFull = adh[adh.length - 2] || adh[adh.length - 1];
+      out.push({ key: "adh", label: "Assiduité (8 sem.)", values: vals, value: lastFull && lastFull.planned ? `${lastFull.done} sur ${lastFull.planned}` : "—", delta: null, unit: "", good: null });
+    }
+    return out.slice(0, 2);
+  }, [w, client.id, Math.floor(now / 60000)]);
+  if (!data.length) return null;
+  return html`<div class="ca-minis">
+    ${data.map(d => html`<div key=${d.key} class="ca-mini">
+      <span class="xs muted clamp1">${d.label}</span>
+      ${d.value === "—"
+        ? html`<span class="small sub">Pas encore de semaine complète.</span>`
+        : html`<div class="between" style="align-items:flex-end">
+          <span class="strong tnum">${d.value}</span>
+          <${Sparkline} values=${d.values} width=${96} height=${30} label=${`Tendance : ${d.label}`} />
+        </div>`}
+      ${d.delta !== null && d.delta !== 0 && html`<span class="xs tnum muted">${signed(d.delta, d.unit === "kg" ? 1 : 0)}${d.unit === "kg" ? " kg" : d.unit === "reps" ? " rép." : d.unit === "sec" ? " s" : ""} sur la période</span>`}
+    </div>`)}
+  </div>`;
+}

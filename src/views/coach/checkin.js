@@ -1,8 +1,169 @@
 // @ts-check
-/* PROVISOIRE : écran en construction (remplacé par sa version complète). */
-import { html } from "../../lib/html.js";
-import { Empty, TopBar } from "../../ui/components.js";
-/** @param {{ base: string, mode?: 'demo'|'solo' }} props */
+/* Bilans de la semaine — « le dimanche soir en 10 minutes ». Un élève par écran (sécurité et décrochage d'abord),
+   « Valider et suivant », transition latérale, chrono, puis récap du temps gagné (estimation). */
+import { html, useState, useEffect, useRef } from "../../lib/html.js";
+import { store, useWorld } from "../../lib/store.js";
+import { useNav } from "../../lib/nav.js";
+import { haptic } from "../../lib/haptics.js";
+import { dayKey, weekday, fmtDuration } from "../../lib/dates.js";
+import { plural, pluralWord } from "../../lib/format.js";
+import { clientOf, validateCheckin, coachTzOf } from "../../engine/index.js";
+import { Avatar, Button, IconButton, ProgressBar, Empty } from "../../ui/components.js";
+import { useToast } from "../../ui/screen.js";
+import { Icon } from "../../ui/icons.js";
+import { useClock, queueOf, pendingOf, useWide, firstNameOf, reducedMotion } from "./queue-data.js";
+import { checkinOrder, savedMinutes, fmtElapsed, fmtChrono, nextCheckinDay } from "./queue-logic.js";
+import { CheckinStep } from "./checkin-step.js";
+
+/** @typedef {import("../../lib/types.js").World} World */
+/** @typedef {import("../../lib/types.js").Checkin} Checkin */
+/** @typedef {import("./checkin-step.js").CheckinReply} CheckinReply */
+/** @typedef {{ id: string, clientId: string, reply: 'texte'|'vocal'|null }} DoneItem */
+
+/** Chrono du parcours (se met à jour chaque seconde sans re-rendre l'écran). @param {{ since: number, until: number|null }} props */
+function Chrono({ since, until }) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (until) return undefined;
+    const t = setInterval(() => tick(x => x + 1), 1000);
+    return () => clearInterval(t);
+  }, [until]);
+  const ms = (until || Date.now()) - since;
+  return html`<span class="ca-chrono" role="timer" aria-label=${`Temps passé : ${fmtElapsed(ms)}`}>
+    <${Icon} name="clock" /><span class="tnum" aria-hidden="true">${fmtChrono(ms)}</span>
+  </span>`;
+}
+
+/** @param {{ base: string }} props */
 export function CheckinFlow({ base }) {
-  return html`<div class="scroll"><${TopBar} title="Bilans" fallback=${base} /><div class="page"><${Empty} icon="hourglass" title="Bilans" text="Écran en construction." /></div></div>`;
+  const w = useWorld();
+  const nav = useNav();
+  const toast = useToast();
+  const now = useClock(w);
+  const rootRef = useRef(/** @type {HTMLDivElement|null} */ (null));
+  const wide = useWide(rootRef);
+  const pending = pendingOf(w, now);
+  const cards = queueOf(w, now);
+
+  // Ordre figé à l'ouverture (sécurité, décrochage, puis moteur ; ?id= en tête), les arrivées en direct à la fin.
+  const order = useRef(/** @type {string[]|null} */ (null));
+  if (!order.current) order.current = checkinOrder(pending, cards, nav.params.id || null);
+  else for (const c of pending) if (!order.current.includes(c.id)) order.current = [...order.current, c.id];
+  const startedAt = useRef(Date.now());
+  const endedAt = useRef(/** @type {number|null} */ (null));
+  const [done, setDone] = useState(/** @type {DoneItem[]} */ ([]));
+  const [skipped, setSkipped] = useState(/** @type {string[]} */ ([]));
+
+  const pendingIds = new Set(pending.map(c => c.id));
+  const doneIds = new Set(done.map(d => d.id));
+  const alive = order.current.filter(id => doneIds.has(id) || pendingIds.has(id));
+  const currentId = alive.find(id => !doneIds.has(id) && !skipped.includes(id)) || null;
+  const chk = currentId ? /** @type {Checkin|undefined} */ (pending.find(c => c.id === currentId)) || null : null;
+  const client = chk ? clientOf(w, chk.clientId) : null;
+  const n = alive.length;
+  const i = currentId ? alive.indexOf(currentId) + 1 : n;
+  const leftSkipped = skipped.filter(id => pendingIds.has(id));
+  const finished = !chk && done.length > 0;
+  if (finished && !endedAt.current) endedAt.current = Date.now();
+  if (!finished && endedAt.current) endedAt.current = null;
+
+  // Nouveau bilan à l'écran : on remonte en haut.
+  const scrollTopKey = chk ? chk.id : finished ? "fin" : "vide";
+  useEffect(() => {
+    const el = rootRef.current && rootRef.current.querySelector(".ca-ck-scroll");
+    if (el) el.scrollTop = 0;
+  }, [scrollTopKey]);
+
+  const close = () => { haptic("tap"); nav.go(base, { replace: true }); };
+
+  /** @param {Checkin} c @param {CheckinReply|undefined} reply @param {boolean} ai */
+  const validate = (c, reply, ai) => {
+    const t = Date.now();
+    const first = firstNameOf(w, c.clientId);
+    /** @type {any} */
+    const args = { checkinId: c.id };
+    if (reply) { args.reply = reply; if (ai) args.ai = true; }
+    const token = store.update(`Bilan de ${first} validé`, x => validateCheckin(x, args, t));
+    if (!token) { toast("Ce bilan vient de changer. Réessaie.", { tone: "danger", icon: "triangle-alert" }); return false; }
+    haptic("success");
+    setDone(d => [...d.filter(x => x.id !== c.id), { id: c.id, clientId: c.clientId, reply: reply ? reply.kind : null }]);
+    const msg = !reply ? `Bilan de ${first} validé.` : reply.kind === "vocal" ? `Bilan validé, note vocale envoyée à ${first}.` : `Bilan validé, réponse envoyée à ${first}.`;
+    toast(msg, {
+      icon: "circle-check", tone: "ok",
+      undo: () => { const ok = store.revert(token); if (ok) setDone(d => d.filter(x => x.id !== c.id)); return ok; },
+    });
+    return true;
+  };
+  /** @param {string} id */
+  const skip = id => { haptic("tap"); setSkipped(s => (s.includes(id) ? s : [...s, id])); };
+
+  const flagOf = (/** @type {string} */ clientId) => {
+    const types = cards.filter(c => c.clientId === clientId).map(c => c.type);
+    if (types.includes("securite")) return { tone: /** @type {'danger'} */ ("danger"), icon: "shield-alert", label: "Sécurité" };
+    if (types.includes("decrochage")) return { tone: /** @type {'warn'} */ ("warn"), icon: "clock", label: "Décrochage" };
+    return null;
+  };
+
+  const elapsed = (endedAt.current || Date.now()) - startedAt.current;
+  const title = chk ? `Bilan ${i} sur ${n}` : finished ? "Bilans terminés" : "Bilans de la semaine";
+  const progress = n ? (finished ? 1 : (i - 1) / n) : 0;
+  const motion = !reducedMotion();
+
+  let body;
+  if (chk && client) {
+    body = html`<${CheckinStep} key=${chk.id} w=${w} chk=${chk} client=${client} now=${now} flag=${flagOf(chk.clientId)}
+      last=${alive.filter(id => !doneIds.has(id) && !skipped.includes(id)).length === 1} wide=${wide} focus=${done.length + skipped.length > 0}
+      onValidate=${(/** @type {CheckinReply|undefined} */ r, /** @type {boolean} */ ai) => validate(chk, r, ai)}
+      onSkip=${() => skip(chk.id)} onOpenClient=${() => nav.go(`${base}/eleve/${encodeURIComponent(chk.clientId)}`)} />`;
+  } else if (finished) {
+    const saved = savedMinutes(done.length, elapsed);
+    const replies = done.filter(d => d.reply).length;
+    body = html`<div class="scroll ca-ck-scroll"><div class="page ca-ck-end">
+      <div class=${`card pad-l ca-ck-recap${motion ? " ca-pop" : ""}`}>
+        <span class="ca-ck-end-ico" aria-hidden="true"><${Icon} name="circle-check" /></span>
+        <h2 class="h1 text-center">${done.length} ${pluralWord(done.length, "bilan validé", "bilans validés")} en ${fmtElapsed(elapsed)}</h2>
+        ${saved > 0 && html`<p class="ca-ck-saved"><span class="mid-num">≈ ${fmtDuration(saved)}</span><span class="small sub">gagnées (estimation, à 20 min le bilan fait à la main)</span></p>`}
+        <p class="small sub text-center">${replies === 1 ? "1 réponse envoyée, elle est dans son fil." : replies > 1 ? `${replies} réponses envoyées, chacune dans son fil.` : "Aucune réponse envoyée cette fois."}</p>
+        <ul class="ca-ck-people" aria-label="Bilans validés">
+          ${done.map(d => { const c = clientOf(w, d.clientId); return html`<li key=${d.id}>
+            <${Avatar} person=${c} size="s" />
+            <span class="grow clamp1">${(c && c.firstName) || "Élève"}</span>
+            <span class="xs muted">${d.reply === "vocal" ? "note vocale" : d.reply === "texte" ? "réponse écrite" : "sans réponse"}</span>
+          </li>`; })}
+        </ul>
+        ${leftSkipped.length > 0 && html`<div class="ca-ck-left">
+          <p class="small">${plural(leftSkipped.length, "bilan passé", "bilans passés")}, toujours à valider.</p>
+          <${Button} kind="secondary" icon="rotate-ccw" onClick=${() => setSkipped([])}>Reprendre<//>
+        </div>`}
+        <${Button} kind="primary" size="l" block icon="arrow-left" onClick=${close}>Retour à la file<//>
+      </div>
+    </div></div>`;
+  } else if (leftSkipped.length > 0) {
+    body = html`<div class="scroll ca-ck-scroll"><div class="page"><div class="card pad-l">
+      <${Empty} icon="clipboard-list" title=${`${plural(leftSkipped.length, "bilan passé", "bilans passés")}`} text="Tu les as mis de côté. Reprends-les quand tu veux."
+        action=${html`<div class="hstack wrap" style="justify-content:center"><${Button} kind="primary" icon="rotate-ccw" onClick=${() => setSkipped([])}>Reprendre<//><${Button} kind="secondary" onClick=${close}>Retour à la file<//></div>`} />
+    </div></div></div>`;
+  } else {
+    const tz = coachTzOf(w);
+    const next = nextCheckinDay(w.clients || [], weekday(dayKey(now, tz)));
+    const word = (w.coach && w.coach.word) || "élève";
+    const when = next ? (next.inDays === 1 ? "demain" : next.inDays === 7 ? `${next.day} prochain` : next.day) : "";
+    body = html`<div class="scroll ca-ck-scroll"><div class="page"><div class="card pad-l">
+      <${Empty} icon="circle-check" title="Aucun bilan à valider."
+        text=${next ? `Les prochains arrivent ${when}, pour ${plural(next.count, word)}.` : "Les bilans arrivent chaque semaine, prêts à valider."}
+        action=${html`<${Button} kind="secondary" icon="arrow-left" onClick=${close}>Retour à la file<//>`} />
+    </div></div></div>`;
+  }
+
+  return html`<div class="ca-scope ca-ck" ref=${rootRef}>
+    <header class="ca-ck-top">
+      <div class="ca-ck-bar">
+        <${IconButton} icon="x" label="Fermer les bilans" onClick=${close} />
+        <div class="ca-ck-title" role="heading" aria-level="1">${title}</div>
+        ${(chk || finished) ? html`<${Chrono} since=${startedAt.current} until=${endedAt.current} />` : html`<span class="ca-chrono-ph"></span>`}
+      </div>
+      ${n > 0 && html`<${ProgressBar} value=${progress} label=${title} height=${4} />`}
+    </header>
+    <div class=${`ca-ck-body${motion ? " ca-motion" : ""}`} key=${scrollTopKey}>${body}</div>
+  </div>`;
 }
