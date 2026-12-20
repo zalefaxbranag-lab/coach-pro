@@ -75,3 +75,20 @@ test("aucune ressource tierce dans la page", () => {
   assert.match(html, /script-src 'self';/);
   assert.ok(!/<script>(?!\s*<\/script>)/.test(html.replace(/<script [^>]*src=[^>]*><\/script>/g, "")), "script en ligne interdit");
 });
+
+test("chaque icône utilisée existe (sinon un « ? » s'affiche)", async () => {
+  const { ICONS } = await import("../src/ui/icon-data.js");
+  const missing = [];
+  for (const f of srcFiles) {
+    const txt = code(f);
+    // name="x" (Icon), icon="x" / icon: "x" (props), et icônes choisies par ternaire : icon=${a ? "x" : "y"}
+    const found = [
+      ...[...txt.matchAll(/<\$\{Icon\}[^>]*?\bname=["']([a-z0-9-]+)["']/g)].map(m => m[1]),
+      ...[...txt.matchAll(/\bicon=["']([a-z0-9-]+)["']/g)].map(m => m[1]),
+      ...[...txt.matchAll(/\bicon:\s*["']([a-z0-9-]+)["']/g)].map(m => m[1]),
+      ...[...txt.matchAll(/(?:<\$\{Icon\}[^>]*?\bname|\bicon)=\$\{([^}]{0,200})\}/g)].flatMap(m => [...m[1].matchAll(/["']([a-z][a-z0-9-]+)["']/g)].map(x => x[1])),
+    ];
+    for (const n of found) if (!Object.prototype.hasOwnProperty.call(ICONS, n)) missing.push(`${rel(f)} : ${n}`);
+  }
+  assert.deepEqual([...new Set(missing)], [], "icônes inconnues (voir src/ui/icon-data.js)");
+});

@@ -11,6 +11,7 @@ import { simulate } from "../../demo/simulate.js";
 import { applyAccent, isHex } from "../../ui/theme.js";
 import { Button } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
+import { WorldSync } from "./world-sync.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {{ firstName: string, lastName: string, color: string }} DemoProfile */
@@ -102,7 +103,7 @@ export function Space({ ns, fallback = null, children }) {
       <${Button} icon="rotate-ccw" onClick=${() => setAttempt(a => a + 1)}>Réessayer<//>
     </div></div>`;
   }
-  return html`<${AccentSync} />${children}`;
+  return html`<${AccentSync} /><${WorldSync} ns=${ns} />${children}`;
 }
 
 /** Applique la couleur du coach (ou celle choisie en solo) à toute l'interface. */

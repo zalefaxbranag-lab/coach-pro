@@ -12,7 +12,6 @@ import { Entry } from "./views/shared/entry.js";
 import { Legal } from "./views/shared/legal.js";
 import { Presentation } from "./views/shared/presentation.js";
 import { DemoTop } from "./views/shared/demo-bar.js";
-import { LiveRunner } from "./views/shared/live-controls.js";
 import { Space } from "./views/shared/spaces.js";
 import { CoachShell } from "./views/coach/shell.js";
 import { StudentShell } from "./views/student/shell.js";
@@ -40,13 +39,11 @@ function Router() {
   else if (seg === "rejoindre") content = html`<${Screen} noTabs><${InviteLanding} /><//>`;
   else if (seg === "coach") {
     content = html`<${Space} ns="demo"><${Screen}>
-      <${LiveRunner} />
       <${DemoTop} where="coach" />
       <div class="space-body"><${CoachShell} base="/coach" /></div>
     <//><//>`;
   } else if (seg === "eleve") {
     content = html`<${Space} ns="demo"><${Screen}>
-      <${LiveRunner} />
       <${DemoTop} where="eleve" />
       <div class="space-body"><${StudentShell} base="/eleve" mode="demo" /></div>
     <//><//>`;

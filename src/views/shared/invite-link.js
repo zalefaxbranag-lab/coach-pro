@@ -109,7 +109,7 @@ export function InviteLanding() {
   }, []);
   if (state === "loading") return html`<${Boot} />`;
   return html`<div class="scroll"><div class="page top-safe">
-    <${Empty} icon="link" title=${state === "bad" ? "Lien d'invitation illisible" : "L'invitation n'a pas pu s'ouvrir"}
+    <${Empty} icon="triangle-alert" title=${state === "bad" ? "Lien d'invitation illisible" : "L'invitation n'a pas pu s'ouvrir"}
       text="Demande à ton coach de te renvoyer le lien, ou ouvre la démo depuis l'accueil."
       action=${html`<${Button} kind="primary" onClick=${() => nav.go("/", { replace: true })}>Aller à l'accueil<//>`} />
   </div></div>`;

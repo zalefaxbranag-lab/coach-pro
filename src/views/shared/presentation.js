@@ -11,7 +11,7 @@ import { ErrorBoundary, Button } from "../../ui/components.js";
 import { CoachShell } from "../coach/shell.js";
 import { StudentShell } from "../student/shell.js";
 import { Space } from "./spaces.js";
-import { LiveBar, LiveRunner } from "./live-controls.js";
+import { LiveBar } from "./live-controls.js";
 import { pickStudent } from "./demo-bar.js";
 import { useWindowWidth } from "./window.js";
 
@@ -56,7 +56,6 @@ function Stage() {
   const coach = w.coach;
   const students = [...w.clients].filter(c => c.status !== "termine").sort((a, b) => a.firstName.localeCompare(b.firstName, "fr"));
   return html`<div class="present">
-    <${LiveRunner} />
     <div class="present-left">
       <div class="present-head">
         <div class="brand"><span class="app-logo s" aria-hidden="true">é</span>${APP_NAME}

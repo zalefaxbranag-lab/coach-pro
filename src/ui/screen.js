@@ -6,6 +6,7 @@ import { html, createContext, useContext, useState, useMemo, useRef, useEffect }
 import { Icon } from "./icons.js";
 import { Sheet } from "./sheet.js";
 import { haptic } from "../lib/haptics.js";
+import { stopScreenFor } from "../ai/safety.js";
 
 /** @typedef {{ tone?: 'ok'|'danger'|'info', icon?: string, duration?: number,
  *   action?: {label: string, onClick: () => any}, undo?: () => any }} ToastOpts */
@@ -85,28 +86,23 @@ function ToastView({ t, api }) {
   </div>`;
 }
 
-const STOP_TEXT = {
-  coeur: "Une douleur ou une oppression dans la poitrine pendant ou après l'effort doit être prise au sérieux.",
-  malaise: "Un malaise, un vertige fort ou une perte de connaissance doit être vu tout de suite.",
-  respiration: "Un essoufflement anormal qui ne passe pas au repos doit être vu tout de suite.",
-  idees_noires: "Tu traverses un moment très dur. Tu n'as pas à rester seul avec ça : parle à quelqu'un maintenant.",
-  autre: "Ce que tu décris peut être sérieux. Ne prends pas de risque.",
-};
-
-/** Écran d'arrêt fixe : jamais une réponse d'IA. @param {{ kind: StopKind, onClose: () => void }} props */
+/** Écran d'arrêt fixe : jamais une réponse d'IA. Son texte vient de src/ai/safety.js (même source que le relais).
+ * @param {{ kind: StopKind, onClose: () => void }} props */
 export function StopScreen({ kind, onClose }) {
   const ref = useRef(/** @type {HTMLDivElement|null} */ (null));
   useEffect(() => { ref.current?.focus(); }, []);
-  const dark = kind === "idees_noires";
-  return html`<div class="stop" role="alertdialog" aria-modal="true" aria-labelledby="stop-t" tabindex="-1" ref=${ref}>
+  const c = stopScreenFor(kind);
+  return html`<div class="stop" role="alertdialog" aria-modal="true" aria-labelledby="stop-t" aria-describedby="stop-d" tabindex="-1" ref=${ref}>
     <${Icon} name="shield-alert" size=${44} />
-    <h1 class="h1" id="stop-t">${dark ? "On s'arrête là pour l'instant." : "Arrête la séance maintenant."}</h1>
-    <p>${STOP_TEXT[kind] || STOP_TEXT.autre}</p>
-    ${dark && html`<a class="call" href="tel:3114"><${Icon} name="phone" /> Appeler le 3114</a>
-      <p class="small" style="opacity:.85">3114 : numéro national de prévention du suicide, gratuit, 24 h/24.</p>`}
-    <a class=${`call${dark ? " alt" : ""}`} href="tel:15"><${Icon} name="phone" /> Appeler le 15 (SAMU)</a>
-    <a class="call alt" href="tel:112"><${Icon} name="phone" /> Appeler le 112</a>
-    <p class="small" style="opacity:.85">${dark ? "Si tu es en danger immédiat, appelle le 15 ou le 112." : "Ne reprends pas l'effort aujourd'hui. Préviens ton coach dès que possible."}</p>
+    <h1 class="h1" id="stop-t">${c.title}</h1>
+    <p id="stop-d">${c.lead}</p>
+    <p class="strong">${c.line}</p>
+    ${c.numbers.map((n, i) => html`<a key=${n.number} class=${`call${i ? " alt" : ""}`} href=${n.href}>
+      <${Icon} name=${n.href.startsWith("sms:") ? "message-circle" : "phone"} />
+      <span class="call-t"><b>${n.href.startsWith("sms:") ? `Écrire au ${n.number}` : `Appeler le ${n.number}`}</b><small>${n.label}</small></span>
+    </a>`)}
+    <ol class="stop-steps">${c.steps.map(st => html`<li key=${st}>${st}</li>`)}</ol>
+    <p class="small" style="opacity:.85">${c.footer}</p>
     <div class="spacer"></div>
     <button type="button" class="btn ghost block" onClick=${onClose}>J'ai compris</button>
   </div>`;
