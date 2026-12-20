@@ -18,6 +18,18 @@ test("sw.js est à jour (liste des fichiers et empreinte)", () => {
   assert.equal(current, next, "lance : node tools/sw-manifest.mjs");
 });
 
+test("index.html précharge tous les modules de l'app, app.js en premier", () => {
+  const { indexCurrent, indexNext } = render();
+  assert.equal(indexCurrent, indexNext, "lance : node tools/sw-manifest.mjs");
+  const links = [...indexCurrent.matchAll(/<link rel="modulepreload" href="([^"]+)">/g)].map(m => m[1]);
+  assert.equal(links[0], "src/app.js");
+  assert.ok(links.length > 100, `${links.length} modules préchargés seulement`);
+  assert.ok(links.includes("vendor/preact.mjs"));
+  assert.ok(!links.includes("src/lib/types.js"), "types.js n'a que des types JSDoc : inutile de le précharger");
+  const cached = new Set(listFiles());
+  for (const l of links) assert.ok(cached.has(l), `préchargé mais pas dans le cache hors ligne : ${l}`);
+});
+
 test("chaque import pointe vers un fichier existant et mis en cache", () => {
   const cached = new Set(listFiles());
   const seen = new Set();
