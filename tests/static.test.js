@@ -76,6 +76,18 @@ test("aucune ressource tierce dans la page", () => {
   assert.ok(!/<script>(?!\s*<\/script>)/.test(html.replace(/<script [^>]*src=[^>]*><\/script>/g, "")), "script en ligne interdit");
 });
 
+/** Chaînes d'une expression qui peuvent en être le résultat (pas les opérandes d'une comparaison ni les clés d'objet). */
+function resultStrings(expr) {
+  const out = [];
+  for (const x of expr.matchAll(/["']([a-z][a-z0-9-]+)["']/g)) {
+    const before = expr.slice(Math.max(0, x.index - 4), x.index);
+    const after = expr.slice(x.index + x[0].length);
+    if (/[=!]=\s*$/.test(before) || /^\s*(?:[=!]==?|:(?!\s*["'`]?[a-z-]+["'`]?\s*[,}]))/.test(after) || /^\s*\)/.test(after) && /\.(?:includes|startsWith|test)\($/.test(expr.slice(0, x.index))) continue;
+    out.push(x[1]);
+  }
+  return out;
+}
+
 test("chaque icône utilisée existe (sinon un « ? » s'affiche)", async () => {
   const { ICONS } = await import("../src/ui/icon-data.js");
   const missing = [];
@@ -86,7 +98,7 @@ test("chaque icône utilisée existe (sinon un « ? » s'affiche)", async () => 
       ...[...txt.matchAll(/<\$\{Icon\}[^>]*?\bname=["']([a-z0-9-]+)["']/g)].map(m => m[1]),
       ...[...txt.matchAll(/\bicon=["']([a-z0-9-]+)["']/g)].map(m => m[1]),
       ...[...txt.matchAll(/\bicon:\s*["']([a-z0-9-]+)["']/g)].map(m => m[1]),
-      ...[...txt.matchAll(/(?:<\$\{Icon\}[^>]*?\bname|\bicon)=\$\{([^}]{0,200})\}/g)].flatMap(m => [...m[1].matchAll(/["']([a-z][a-z0-9-]+)["']/g)].map(x => x[1])),
+      ...[...txt.matchAll(/(?:<\$\{Icon\}[^>]*?\bname|\bicon)=\$\{([^}]{0,200})\}/g)].flatMap(m => resultStrings(m[1])),
     ];
     for (const n of found) if (!Object.prototype.hasOwnProperty.call(ICONS, n)) missing.push(`${rel(f)} : ${n}`);
   }

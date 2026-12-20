@@ -1,0 +1,130 @@
+# src/ai — API publique côté app (contrat)
+
+Tout est `// @ts-check` + JSDoc. Aucune fonction de `src/ai/` ne lève d'erreur : elles renvoient toujours une valeur.
+Le relais serveur (`relay/coachpro-ai/`) fixe modèle, consignes et schémas ; l'app n'envoie que des données.
+
+## 1. `relay.js` — appeler l'IA
+
+```js
+import { callAI, aiAvailable, resetAIAvailability, ERROR_MESSAGES, AI_LIMITS } from "../ai/relay.js";
+// aussi : AI_FNS, AI_TIMEOUTS ({ import:120000, other:30000 }), SLOW_MESSAGE, ABORT_MESSAGE
+
+const ac = new AbortController();                     // bouton « Annuler » → ac.abort()
+const r = await callAI("dictee", { text, ctx }, { signal: ac.signal /*, timeoutMs */ });
+if (r.ok && r.result.danger) showStopScreen(r.result.kind);        // TOUJOURS tester danger en premier
+else if (r.ok) useResult(r.result);
+else if (r.error.aborted) {/* annulé par l'utilisateur : ne rien afficher */}
+else { toast(r.error.message); useFallback(); }      // message français, à afficher tel quel (texte)
+```
+
+- `callAI(fn, input, opts?) → Promise<AIResult>` ; ne rejette jamais.
+  `fn` : `'import' | 'dictee' | 'question' | 'brouillon' | 'resume_bilan'` ; `opts` : `{ signal?: AbortSignal, timeoutMs?: number }`.
+  Délai par défaut : **120 s pour `import`, 30 s pour les autres**.
+- `AIResult` = `{ ok:true, result }` | `{ ok:false, error:{ code, message, aborted?:true } }` (typé `{ ok:boolean, result?, error? }`
+  pour rester lisible sans narrowing strict). Les tailles sont contrôlées avant l'envoi (mêmes limites et messages que
+  le relais) ; le résultat est vérifié selon `fn` (forme inattendue → `upstream`).
+- **Signal grave** : pour TOUTE fn, `result` peut valoir `{ danger:true, kind }` (détecté localement avant tout réseau,
+  ou par le relais). Élève → écran d'arrêt (`stopScreenFor(kind)`). Coach (`brouillon`, `resume_bilan`) → pas de
+  brouillon ; afficher `COACH_DANGER_NOTE` (safety.js).
+- `result` selon `fn` :
+
+| fn | input | result |
+|---|---|---|
+| `dictee` | `{ text ≤ 2000 car., ctx: DicteeCtx }` | `{ actions: Action[] (brutes → `validateActions`), reply: string }` |
+| `question` | `{ text ≤ 1500 car., ctx: QuestionCtx }` | `{ reply: string, toCoach: boolean }` |
+| `brouillon` | `{ intent: 'repondre'\|'relancer'\|'feliciter'\|'bilan', ctx: BrouillonCtx }` | `{ text: string }` (≤ 60 mots) |
+| `resume_bilan` | `{ metrics: CheckinMetrics, answers: Checkin["answers"], firstName }` | `{ text: string }` (3 phrases) |
+| `import` | `{ kind:'pdf'\|'image'\|'texte', data, mediaType?, name? }` | `{ program: Program, lines: string[], unmapped: string[] }` |
+
+  `import` : `data` = base64 **sans** préfixe `data:` (pdf ≤ 8 Mo, image ≤ 5 Mo après décodage : réduire les photos
+  à ~2000 px en JPEG) ou texte brut (≤ 40 000 car.). `mediaType` : `application/pdf`, `image/jpeg|png|gif|webp`.
+  Le `program` (ids `prg-imp-…`, `source:{kind:'import', title, lines}`, `version:1`) n'est pas relié à la
+  bibliothèque : passer par `repairProgram(program, { linkExercises:true })` (src/domain/program.js) avant d'enregistrer.
+- Codes d'erreur et message par défaut (`ERROR_MESSAGES[code]` ; le relais peut envoyer un message plus précis) :
+
+| code | message par défaut | conduite |
+|---|---|---|
+| `offline` | Pas de connexion. L'IA reviendra quand tu seras en ligne. | repli local |
+| `not_configured` | L'assistant IA n'est pas disponible pour le moment. | repli local ; `aiAvailable()` reste faux 10 min |
+| `rate_limited` | Beaucoup de demandes d'un coup. Réessaie dans quelques minutes. | repli local |
+| `too_large` | C'est trop long pour l'IA. Raccourcis le texte ou choisis un fichier plus léger. | laisser corriger |
+| `refused` | L'IA n'a pas pu répondre à cette demande. Reformule-la ou fais-le à la main. | saisie manuelle |
+| `upstream` | L'IA n'a pas répondu correctement. Réessaie dans un instant. (délai dépassé : « L'IA met trop de temps à répondre. Réessaie dans un instant. » ; annulation : `aborted:true`, « Demande annulée. ») | repli local |
+| `bad_request` | Demande incomplète. Mets l'app à jour ou réessaie. | journaliser |
+
+- `aiAvailable(now?) → boolean` : faux si `FLAGS.ai` est faux, hors ligne, ou `not_configured` reçu il y a < 10 min
+  (pendant ces 10 min, `callAI` répond `not_configured` sans appel réseau).
+  `resetAIAvailability()` efface ce souvenir. `AI_LIMITS` : tailles maximales (pour les compteurs de l'interface).
+
+## 2. Contextes à envoyer (et ce qu'il ne faut JAMAIS envoyer)
+
+```js
+/** DicteeCtx */  { firstName, coachFirstName, level /* 'essentiel'|'complet'|'expert' */, date /* 'YYYY-MM-DD' de l'élève */,
+  session /* séance prévue aujourd'hui, ou absent */: { name, items: [{ id /* Item.id */, name, exerciseId?, sets?, reps?:[min,max], kg? }] },
+  habits: [{ id /* clé de Day.habits */, label }], zones: ZONE_IDS /* src/domain/zones.js */ }
+/** QuestionCtx */ { firstName, coachFirstName, level, goal /* client.goal.label */,
+  planToday /* « Haut du corps : développé couché 4 × 8, rowing 3 × 10 » ou « Repos » */,
+  recent /* string[] ≤ 10 faits courts des 7 derniers jours : « mardi : séance faite, effort 7/10 » */ }
+/** BrouillonCtx */ { coachFirstName, clientFirstName, facts /* string[] ≤ 12, ≤ 200 car. : « record au squat : 80 kg » */,
+  lastMessages /* les 8 derniers au plus : [{ from:'coach'|'eleve', text }] */ }
+```
+
+JAMAIS : nom de famille, e-mail, téléphone, adresse, âge ou année de naissance, questionnaire santé, cycle, photos
+(hors document importé), notes privées du coach, forfait/prix/paiements, code d'invitation, identifiants d'élèves,
+monde entier (`World`), ni rien que l'élève ne partage pas avec le coach (`Consent`) pour les fonctions côté coach.
+Le relais ne stocke ni ne journalise aucun contenu ; le traitement par le modèle a lieu hors UE (Anthropic).
+
+## 3. `safety.js`
+
+- `detectDanger(text) → { kind:'coeur'|'malaise'|'respiration'|'idees_noires'|'autre' } | null` ; `detectDangerIn(texts[])`.
+- `stopScreenFor(kind) → { title, lead, line, steps: string[], numbers: [{ number, label, href }], footer }`
+  Danger physique (`coeur`, `malaise`, `respiration`, `autre`) : « Arrête-toi maintenant », boutons 15, 112, SMS 114.
+  `idees_noires` : écran dédié (« Tu n'as pas à garder ça pour toi », aucune mention de séance), boutons 3114 (principal),
+  15, 112, SMS 114. `STOP_SCREEN` : le contenu brut (`STOP_SCREEN.distress` pour les idées noires). Texte fixe, jamais IA.
+- `COACH_DANGER_NOTE` : phrase à montrer au coach quand `brouillon`/`resume_bilan` renvoie `danger`.
+- `FORBIDDEN_WORDS`, `checkVocabulary(text) → { ok:boolean, found:string[] }` (« À traiter », « sois patient »,
+  « traitement des données » autorisés).
+- `freeTexts(fn, input) → string[]` : les textes contrôlés avant appel (utilisé par `callAI`).
+
+## 4. `actions.js` — actions de dictée
+
+- `validateActions(raw, ctx: DicteeCtx) → { ok: Action[], rejected: { raw, why }[] }` : bornes strictes (répétitions
+  1–200, kg 0–500, s 1–7200, m 1–100 000, séries 1–20, RIR 0–10, effort 1–10, sommeil 0–16 h, douleur 0–10 et zone
+  connue, poids 25–350 kg, kcal 0–5000, protéines 0–400 g, habitude connue), textes tronqués, types inconnus rejetés,
+  30 actions au plus (`ACTION_BOUNDS`, `MAX_ACTIONS`). Niveau `essentiel` : kcal, protéines et RIR retirés.
+- `Action` validée :
+  `{type:'serie', itemId?, exerciseId?, exercise, sets?, reps?, kg?, sec?, m?, feel?:'facile'|'correct'|'dur', rir?}` ·
+  `{type:'seance_faite', rpe?, note?}` · `{type:'forme', sleep?:1|2|3, energy?:1|2|3, sleepH?, pain?:{zone, score}}` ·
+  `{type:'repas', label, kcal?, protein?}` · `{type:'poids', kg}` · `{type:'habitude', id, done}` · `{type:'note_coach', text}`.
+- `describeAction(action, ctx?) → string` : reçu (« Squat : 4 × 8 à 60 kg », « Forme : bien dormi, énergie moyenne »,
+  « Repas : bol de riz poulet · 650 kcal », « Poids : 72,5 kg »).
+- L'application au monde n'est PAS dans `src/ai/` (à écrire par l'intégration). Recommandé : une commande du
+  moteur par action, `const now = Date.now(); const token = store.update(describeAction(a, ctx), w => E.run(w, name, args, now))`,
+  puis toast « reçu + Annuler » → `store.revert(token)`. Correspondance (src/engine/README.md §3) :
+  `serie` avec `itemId` → `logSets` (`sets` fois la même série, défaut 1 : `{itemId, exerciseId, reps, kg, sec, m, feel, rir}`),
+  sans `itemId` (exercice hors séance) → à décider par l'intégration (ex. `note_coach`) ;
+  `seance_faite` → `finishSession {rpe, note}` ; `forme` → `saveReadiness` (compléter `sleep`/`energy` absents avec
+  la saisie du jour, sinon 2) ou `reportPain {zone, score}` si seule une douleur est dite ; `repas` → `logMeal {label,
+  kcal, protein, by:'ia'}` ; `poids` → `logWeight {kg}` ; `habitude` → `setHabit {habit: id, done}` ;
+  `note_coach` → `sendMessage {from:'eleve', kind:'texte', text, toCoach:true, ai:true}`.
+
+## 5. `fallback.js` — replis locaux (libellé honnête à afficher)
+
+| fonction | retour | libellé |
+|---|---|---|
+| `localDictee(text, ctx: DicteeCtx)` | `{ actions (déjà validées), reply, label, danger?:true, kind? }` | « analyse locale » |
+| `autoSummary(metrics, answers, firstName)` | `{ text, label }` (3 phrases déterministes) | « résumé automatique » |
+| `templateDraft(intent, ctx: BrouillonCtx, variant?)` | `{ text, label }` | « modèle » |
+| `sampleImport(now?)` | `{ program, lines, unmapped, label }` (programme d'exemple réaliste) | « exemple » |
+| `localAnswer(text, ctx: QuestionCtx)` | `{ reply, toCoach, label, danger?:true, kind? }` (« je transmets à {coach} » ; sans prénom de coach, mode solo : `toCoach:false`, rien n'est transmis) | « réponse automatique » |
+
+Étiquettes IA à l'écran : « Rédigé par l'IA » / « Brouillon IA » ; côté élève « l'assistant de {prénom du coach} »,
+côté coach « ton copilote » ; jamais « coach ».
+
+`localDictee` reconnaît, sans réseau : séries (« squat 4x8 à 60 », « 3 séries de 12 pompes », « gainage 3 fois 45
+secondes », « 20 minutes de vélo », « course 5 km », ressenti « facile » et RIR), séance terminée (« séance finie, effort
+7 »), pesée (« pesée 72,5 »), sommeil et énergie (« mal dormi, crevé », « dormi 7h30 »), douleur notée sur 10 avec une
+zone connue (« mal au genou 6/10 » ; sans note : message au coach), repas (`parseMeal`, seulement s'il est sûr),
+habitudes du contexte (« 9000 pas », « oublié les étirements »), message au coach (« dis à mon coach que… »). Prudence :
+rien d'inventé, négations respectées (« aucune douleur »), le reste est signalé (« une partie n'a pas été comprise »).
+Consignes du modèle en clair : `src/ai/prompts-doc.md`.

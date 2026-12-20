@@ -1,0 +1,747 @@
+/**
+ * Relais IA sans état : toute la logique (CORS, coupe-circuit, limites, validation, sécurité, appel au modèle,
+ * vérification de la réponse). Le client Anthropic est injecté (voir index.ts) : ce fichier n'importe aucun paquet
+ * et se teste avec un client simulé. Aucun journal de contenu : seulement { fn, ms, code }.
+ * Fichier TypeScript « effaçable » (lisible par Node et Deno).
+ */
+import { checkVocabulary, detectDangerIn, freeTexts, normalize } from "./safety.ts";
+import {
+  type Alert,
+  type ErrorCode,
+  type Fn,
+  type ImportInput,
+  type ParsedInput,
+  BLOCK_TYPES,
+  isFn,
+  line,
+  OUTPUT_SCHEMAS,
+  para,
+  parseInput,
+  validate,
+} from "./schemas.ts";
+import { buildUserContent, type ContentBlock, SYSTEM_PROMPTS } from "./prompts.ts";
+
+/* ═══════════════════════ Modèles : choix du fondateur ═══════════════════════
+ * Une ligne par fonction. Pour passer une fonction sur Claude Haiku 5.5 (environ 40 fois moins cher),
+ * remplacer "claude-opus-5-5" par "claude-haiku-5-5" sur sa ligne (effort conseillé : "low" ou "medium").
+ * Opus 5.5 : en cas de refus de sécurité, repli automatique côté serveur (fallbacks "default").
+ * Haiku 5.5 : pas de repli côté serveur ; un refus renvoie le code « refused ».
+ */
+export const MODELS: Readonly<Record<Fn, ModelChoice>> = Object.freeze({
+  import: { model: "claude-opus-5-5", effort: "high" },
+  question: { model: "claude-opus-5-5", effort: "medium" },
+  dictee: { model: "claude-opus-5-5", effort: "low" },
+  brouillon: { model: "claude-opus-5-5", effort: "low" },
+  resume_bilan: { model: "claude-opus-5-5", effort: "low" },
+});
+
+export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
+export interface ModelChoice {
+  model: string;
+  effort: Effort;
+}
+
+/** Modèles qui acceptent le repli côté serveur `fallbacks: "default"` (pas Claude Haiku 5.5). */
+export const SERVER_FALLBACK_MODELS: ReadonlySet<string> = new Set([
+  "claude-opus-5-5",
+  "claude-opus-5",
+  "claude-sonnet-5-5",
+  "claude-fable-5-2",
+  "claude-fable-5-1",
+]);
+export const FALLBACK_BETA = "server-side-fallback-2026-07-01";
+
+/** Réglages fixes par fonction : sortie maximale, délai (inférieur à celui de l'app : 120 s import, 30 s sinon). */
+export const FN_CONFIG: Readonly<Record<Fn, { maxTokens: number; timeoutMs: number; stream: boolean; cache: boolean }>> = Object.freeze({
+  import: { maxTokens: 32000, timeoutMs: 115_000, stream: true, cache: false },
+  dictee: { maxTokens: 6000, timeoutMs: 27_000, stream: false, cache: true },
+  question: { maxTokens: 6000, timeoutMs: 27_000, stream: false, cache: true },
+  brouillon: { maxTokens: 4000, timeoutMs: 27_000, stream: false, cache: false },
+  resume_bilan: { maxTokens: 4000, timeoutMs: 27_000, stream: false, cache: false },
+});
+
+/** Taille maximale du corps de la requête (PDF de 8 Mo en base64 + enveloppe JSON). */
+export const MAX_BODY = 11_400_000;
+
+/* ═══════════════════════ Client du modèle (injecté) ═══════════════════════ */
+
+export interface SystemBlock {
+  type: "text";
+  text: string;
+  cache_control?: { type: "ephemeral" };
+}
+export interface AIRequest {
+  model: string;
+  max_tokens: number;
+  system: SystemBlock[];
+  messages: { role: "user"; content: ContentBlock[] }[];
+  output_config: { effort: Effort; format: { type: "json_schema"; schema: { [k: string]: unknown } } };
+  betas?: string[];
+  fallbacks?: "default";
+}
+export interface AIMessage {
+  content: ReadonlyArray<{ type: string; text?: string }>;
+  stop_reason: string | null;
+}
+export interface AIRequestOptions {
+  signal?: AbortSignal;
+  timeout?: number;
+  maxRetries?: number;
+}
+/** Sous-ensemble du SDK officiel utilisé ici : `client.beta.messages.create` et `.stream(...).finalMessage()`. */
+export interface AIClient {
+  beta: {
+    messages: {
+      create(body: AIRequest, options?: AIRequestOptions): PromiseLike<AIMessage>;
+      stream(body: AIRequest, options?: AIRequestOptions): { finalMessage(): PromiseLike<AIMessage> };
+    };
+  };
+}
+
+/* ═══════════════════════ Réponses ═══════════════════════ */
+
+export const STATUS: Readonly<Record<ErrorCode, number>> = Object.freeze({
+  bad_request: 400,
+  too_large: 413,
+  refused: 422,
+  rate_limited: 429,
+  upstream: 502,
+  not_configured: 503,
+});
+
+/** Messages par défaut (français, montrables tels quels). Les mêmes sont dans src/ai/relay.js. */
+export const MESSAGES: Readonly<Record<ErrorCode, string>> = Object.freeze({
+  not_configured: "L'assistant IA n'est pas disponible pour le moment.",
+  rate_limited: "Beaucoup de demandes d'un coup. Réessaie dans quelques minutes.",
+  too_large: "C'est trop long pour l'IA. Raccourcis le texte ou choisis un fichier plus léger.",
+  refused: "L'IA n'a pas pu répondre à cette demande. Reformule-la ou fais-le à la main.",
+  upstream: "L'IA n'a pas répondu correctement. Réessaie dans un instant.",
+  bad_request: "Demande incomplète. Mets l'app à jour ou réessaie.",
+});
+const SLOW = "L'IA met trop de temps à répondre. Réessaie dans un instant.";
+
+export const ALLOWED_ORIGIN = "https://zalefaxbranag-lab.github.io";
+const LOCAL_ORIGIN = /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/;
+
+/** Origine autorisée : le site publié, ou localhost / 127.0.0.1 sur n'importe quel port (tests). */
+export function originAllowed(origin: string | null): origin is string {
+  return !!origin && (origin === ALLOWED_ORIGIN || LOCAL_ORIGIN.test(origin));
+}
+
+function baseHeaders(origin: string | null): Headers {
+  const h = new Headers({
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+    vary: "Origin",
+  });
+  if (origin) h.set("access-control-allow-origin", origin);
+  return h;
+}
+
+function json(status: number, body: unknown, origin: string | null, extra?: Record<string, string>): Response {
+  const h = baseHeaders(origin);
+  if (extra) for (const [k, v] of Object.entries(extra)) h.set(k, v);
+  return new Response(JSON.stringify(body), { status, headers: h });
+}
+
+/* ═══════════════════════ Limites best-effort (mémoire de l'instance) ═══════════════════════ */
+
+export interface RateLimits {
+  perIp: number;
+  perIpWindowMs: number;
+  importPerIp: number;
+  importWindowMs: number;
+  global: number;
+  globalWindowMs: number;
+  maxKeys: number;
+}
+export const DEFAULT_LIMITS: Readonly<RateLimits> = Object.freeze({
+  perIp: 30,
+  perIpWindowMs: 10 * 60_000,
+  importPerIp: 6,
+  importWindowMs: 60 * 60_000,
+  global: 120, // démos : quelques coachs à la fois ; la limite de dépense de la clé reste le vrai plafond
+  globalWindowMs: 10 * 60_000,
+  maxKeys: 5000,
+});
+
+interface SlidingWindow {
+  /** 0 si un appel de plus passe, sinon le délai d'attente en ms. */
+  wait(key: string, now: number): number;
+  take(key: string, now: number): void;
+}
+
+function slidingWindow(limit: number, windowMs: number, maxKeys: number): SlidingWindow {
+  const hits = new Map<string, number[]>();
+  const recent = (key: string, now: number) => (hits.get(key) ?? []).filter((t) => now - t < windowMs);
+  return {
+    wait(key, now) {
+      const arr = recent(key, now);
+      return arr.length >= limit ? Math.max(1, windowMs - (now - arr[0])) : 0;
+    },
+    take(key, now) {
+      const arr = recent(key, now);
+      arr.push(now);
+      hits.delete(key);
+      hits.set(key, arr);
+      while (hits.size > maxKeys) {
+        const oldest = hits.keys().next().value;
+        if (oldest === undefined) break;
+        hits.delete(oldest);
+      }
+    },
+  };
+}
+
+/** Adresse du client (au mieux : en-têtes du proxy, sinon l'adresse de la connexion). */
+export function clientIp(req: Request, info?: ServeInfo): string {
+  const xff = req.headers.get("x-forwarded-for");
+  const first = xff ? xff.split(",")[0].trim() : "";
+  const ip = first || req.headers.get("cf-connecting-ip") || req.headers.get("x-real-ip") || info?.remoteAddr?.hostname || "inconnu";
+  return ip.slice(0, 64);
+}
+
+/* ═══════════════════════ Lecture bornée du corps ═══════════════════════ */
+
+async function readBody(req: Request, max: number): Promise<{ ok: true; text: string } | { ok: false; code: "too_large" | "bad_request" }> {
+  const len = Number(req.headers.get("content-length") ?? "");
+  if (Number.isFinite(len) && len > max) return { ok: false, code: "too_large" };
+  if (!req.body) return { ok: false, code: "bad_request" };
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > max) {
+        reader.cancel().catch(() => {});
+        return { ok: false, code: "too_large" };
+      }
+      chunks.push(value);
+    }
+  } catch {
+    return { ok: false, code: "bad_request" };
+  }
+  const buf = new Uint8Array(size);
+  let off = 0;
+  for (const c of chunks) {
+    buf.set(c, off);
+    off += c.byteLength;
+  }
+  return { ok: true, text: new TextDecoder().decode(buf) };
+}
+
+/* ═══════════════════════ Requête au modèle ═══════════════════════ */
+
+/** Corps de la requête envoyée au modèle pour une demande validée. */
+export function buildRequest(p: ParsedInput, choice: ModelChoice): AIRequest {
+  const cfg = FN_CONFIG[p.fn];
+  const system: SystemBlock = { type: "text", text: SYSTEM_PROMPTS[p.fn] };
+  if (cfg.cache) system.cache_control = { type: "ephemeral" };
+  const body: AIRequest = {
+    model: choice.model,
+    max_tokens: cfg.maxTokens,
+    system: [system],
+    messages: [{ role: "user", content: buildUserContent(p) }],
+    output_config: { effort: choice.effort, format: { type: "json_schema", schema: OUTPUT_SCHEMAS[p.fn] } },
+  };
+  if (SERVER_FALLBACK_MODELS.has(choice.model)) {
+    body.betas = [FALLBACK_BETA];
+    body.fallbacks = "default";
+  }
+  return body;
+}
+
+/** JSON de la réponse : tous les blocs de texte, sinon ceux qui suivent le dernier changement de modèle. */
+export function parseModelJson(content: ReadonlyArray<{ type: string; text?: string }>): unknown {
+  const texts = (blocks: ReadonlyArray<{ type: string; text?: string }>) =>
+    blocks.filter((b) => b.type === "text" && typeof b.text === "string").map((b) => b.text).join("");
+  const attempt = (s: string): unknown => {
+    if (!s.trim()) return undefined;
+    try {
+      return JSON.parse(s);
+    } catch {
+      return undefined;
+    }
+  };
+  const all = attempt(texts(content));
+  if (all !== undefined) return all;
+  let last = -1;
+  content.forEach((b, i) => {
+    if (b.type === "fallback") last = i;
+  });
+  return last >= 0 ? attempt(texts(content.slice(last + 1))) : undefined;
+}
+
+type Outcome = { ok: true; result: Record<string, unknown> } | { ok: false; code: ErrorCode; message?: string };
+
+const dangerResult = (kind: Exclude<Alert, "aucune">): Outcome => ({ ok: true, result: { danger: true, kind } });
+
+/** Interprète la réponse du modèle : raison d'arrêt, JSON, schéma, puis nettoyage propre à chaque fonction. */
+export function interpretMessage(p: ParsedInput, msg: AIMessage, now: number, randomId: () => string): Outcome {
+  switch (msg.stop_reason) {
+    case "end_turn":
+      break;
+    case "refusal":
+      return { ok: false, code: "refused" };
+    case "max_tokens":
+      return {
+        ok: false,
+        code: "upstream",
+        message: p.fn === "import" ? "Le programme est trop long pour l'IA en une fois : importe-le en plusieurs parties." : undefined,
+      };
+    default:
+      return { ok: false, code: "upstream" };
+  }
+  const data = parseModelJson(msg.content ?? []);
+  if (data === undefined || validate(OUTPUT_SCHEMAS[p.fn], data) !== null) return { ok: false, code: "upstream" };
+  const d = data as Record<string, unknown>;
+  switch (p.fn) {
+    case "dictee":
+      return finishDictee(d, p.value.ctx.level);
+    case "question":
+      return finishQuestion(d, p.value.ctx.coachFirstName);
+    case "brouillon":
+      return finishText(d, 1200, true);
+    case "resume_bilan":
+      return finishText(d, 1500, false);
+    case "import":
+      return { ok: true, result: normalizeImport(d as unknown as RawImport, p.value, now, randomId) };
+  }
+}
+
+/* ─────────── Dictée ─────────── */
+
+const ACTION_TEXT_MAX: Record<string, number> = { itemId: 60, exercise: 80, note: 500, label: 120, id: 60, text: 1000 };
+
+function cleanAction(a: Record<string, unknown>, level: string): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(a)) {
+    if (typeof v === "string") {
+      const max = ACTION_TEXT_MAX[k];
+      out[k] = k === "type" || k === "feel" ? v : k === "note" || k === "text" ? para(v, max ?? 200) : line(v, max ?? 200);
+    } else if (k === "pain" && v && typeof v === "object") {
+      const pain = v as { zone: string; score: number };
+      out.pain = { zone: line(pain.zone, 30), score: pain.score };
+    } else out[k] = v;
+  }
+  if (out.type === "repas" && level === "essentiel") {
+    delete out.kcal;
+    delete out.protein;
+  }
+  return out;
+}
+
+function finishDictee(d: Record<string, unknown>, level: string): Outcome {
+  const alerte = d.alerte as Alert;
+  if (alerte !== "aucune") return dangerResult(alerte);
+  const actions = (d.actions as Record<string, unknown>[]).slice(0, 30).map((a) => cleanAction(a, level));
+  let reply = line(d.reply, 300);
+  if (!reply || !checkVocabulary(reply).ok || claimsCoach(reply)) {
+    reply = actions.length ? "C'est noté." : "Je n'ai rien reconnu. Tu peux le saisir à la main.";
+  }
+  return { ok: true, result: { actions, reply } };
+}
+
+/* ─────────── Question ─────────── */
+
+function claimsCoach(text: string): boolean {
+  return /\bje suis (?:ton|ta|votre) (?:coach|coache|entraineur|entraineuse)\b/.test(normalize(text));
+}
+
+/** Coupe au-delà de `max` mots, à la fin d'une phrase si possible. */
+export function limitWords(text: string, max: number): string {
+  const words = text.split(/\s+/).filter(Boolean);
+  if (words.length <= max) return text;
+  const cut = words.slice(0, max).join(" ");
+  const end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("! "), cut.lastIndexOf("? "), cut.lastIndexOf("."), cut.lastIndexOf("!"), cut.lastIndexOf("?"));
+  return end > cut.length * 0.5 ? cut.slice(0, end + 1).trim() : `${cut.replace(/[\s,;:]+$/, "")}…`;
+}
+
+function finishQuestion(d: Record<string, unknown>, coach: string): Outcome {
+  const alerte = d.alerte as Alert;
+  if (alerte !== "aucune") return dangerResult(alerte);
+  let reply = para(d.reply, 1500);
+  let toCoach = d.toCoach === true;
+  if (!reply || !checkVocabulary(reply).ok || claimsCoach(reply)) {
+    reply = `Je préfère que ${coach || "ton coach"} te réponde directement : je lui transmets ta question.`;
+    toCoach = true;
+  }
+  return { ok: true, result: { reply: limitWords(reply, 90), toCoach } };
+}
+
+/* ─────────── Brouillon, résumé ─────────── */
+
+/** Un emoji affiché comme tel : drapeau, touche, pictogramme (teinte de peau et séquences ZWJ comprises). « © » ou « ❤ » en texte ne comptent pas. */
+const EMOJI =
+  /(?:\p{Regional_Indicator}{2}|[#*0-9]\uFE0F?\u20E3|(?:\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F)(?:\p{Emoji_Modifier}|\uFE0F|\u200D\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?)*)/gu;
+
+/** Garde au plus `max` emoji (les premiers). */
+export function limitEmojis(text: string, max: number): string {
+  let n = 0;
+  return text
+    .replace(EMOJI, (m) => (++n <= max ? m : ""))
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
+}
+
+function finishText(d: Record<string, unknown>, max: number, draft: boolean): Outcome {
+  let text = para(d.text, max);
+  if (draft) {
+    text = text.replace(/^["«“\s]+|["»”\s]+$/g, "").trim();
+    text = limitWords(limitEmojis(text, 1), 90);
+  }
+  if (!text || !checkVocabulary(text).ok || claimsCoach(text)) return { ok: false, code: "upstream" };
+  return { ok: true, result: { text } };
+}
+
+/* ─────────── Import ─────────── */
+
+interface RawItem {
+  name: string;
+  sourceText: string;
+  sets?: number;
+  reps?: { min: number; max: number };
+  sec?: number;
+  m?: number;
+  kg?: number;
+  pct?: number;
+  rir?: number;
+  rpe?: number;
+  tempo?: string;
+  restSec?: number;
+  note?: string;
+}
+interface RawBlock {
+  type: (typeof BLOCK_TYPES)[number];
+  rounds?: number;
+  minutes?: number;
+  restSec?: number;
+  text?: string;
+  sourceText?: string;
+  items: RawItem[];
+}
+interface RawSession {
+  name: string;
+  focus?: string;
+  minutes?: number;
+  notes?: string;
+  blocks: RawBlock[];
+}
+export interface RawImport {
+  lines: string[];
+  program: {
+    name: string;
+    goal: string;
+    level: string;
+    schedule: { mode: "fixe" | "souple"; days: number[]; perWeek: number };
+    weeks?: number;
+    notes?: string;
+    sessions: RawSession[];
+  };
+  unmapped: string[];
+}
+
+/** Nombre dans [min, max] (entier si demandé), sinon undefined : rien n'est inventé ni ramené dans les bornes. */
+function inRange(v: unknown, min: number, max: number, int = false): number | undefined {
+  if (typeof v !== "number" || !Number.isFinite(v)) return undefined;
+  const n = int ? Math.round(v) : Math.round(v * 100) / 100;
+  return n >= min && n <= max ? n : undefined;
+}
+
+/** Lignes utiles d'un texte : sans lignes vides ni décorations, espaces réduits. */
+export function splitLines(text: string): string[] {
+  return cleanLines(text.split("\n"));
+}
+function cleanLines(arr: unknown[]): string[] {
+  const out: string[] = [];
+  for (const l of arr) {
+    if (out.length >= 2000) break;
+    const s = line(l, 1000);
+    if (s && /[\p{L}\p{N}]/u.test(s)) out.push(s);
+  }
+  return out;
+}
+
+const SEP = (s: string) => normalize(s);
+
+function setIf<T extends object, K extends keyof T>(o: T, k: K, v: T[K] | undefined | "") {
+  if (v !== undefined && v !== "") o[k] = v;
+}
+
+/** Programme v4 propre à partir de la sortie du modèle, lignes d'origine, lignes non placées (rien de perdu). */
+export function normalizeImport(raw: RawImport, input: ImportInput, now: number, randomId: () => string) {
+  const srcLines = input.kind === "texte" ? splitLines(input.data) : cleanLines(raw.lines);
+  const p = raw.program;
+  const pid = `prg-imp-${randomId()}`;
+  // deno-lint-ignore no-explicit-any
+  const sessions: any[] = [];
+  for (const s of p.sessions.slice(0, 40)) {
+    const sid = `${pid}-s${sessions.length + 1}`;
+    // deno-lint-ignore no-explicit-any
+    const blocks: any[] = [];
+    for (const b of s.blocks.slice(0, 60)) {
+      const bid = `${sid}-b${blocks.length + 1}`;
+      // deno-lint-ignore no-explicit-any
+      const items: any[] = [];
+      for (const it of b.items.slice(0, 60)) {
+        const name = line(it.name, 120) || line(it.sourceText, 120);
+        if (!name) continue;
+        // deno-lint-ignore no-explicit-any
+        const item: any = { id: `${bid}-i${items.length + 1}`, name };
+        setIf(item, "sets", inRange(it.sets, 1, 50, true));
+        if (it.reps) {
+          const a = inRange(it.reps.min, 1, 1000, true), z = inRange(it.reps.max, 1, 1000, true);
+          if (a !== undefined || z !== undefined) {
+            const lo = a ?? (z as number), hi = z ?? lo;
+            item.reps = lo <= hi ? [lo, hi] : [hi, lo];
+          }
+        }
+        setIf(item, "sec", inRange(it.sec, 1, 36000, true));
+        setIf(item, "m", inRange(it.m, 1, 100000));
+        setIf(item, "kg", inRange(it.kg, 0, 1000));
+        setIf(item, "pct", inRange(it.pct, 1, 150));
+        setIf(item, "rir", inRange(it.rir, 0, 10));
+        setIf(item, "rpe", inRange(it.rpe, 1, 10));
+        setIf(item, "tempo", line(it.tempo, 16));
+        setIf(item, "restSec", inRange(it.restSec, 0, 3600, true));
+        setIf(item, "note", para(it.note, 500));
+        setIf(item, "sourceText", para(it.sourceText, 1000));
+        items.push(item);
+      }
+      const text = para(b.text, 4000);
+      if (!items.length && !text) continue;
+      // deno-lint-ignore no-explicit-any
+      const block: any = { id: bid, type: (BLOCK_TYPES as readonly string[]).includes(b.type) ? b.type : "texte", items };
+      setIf(block, "rounds", inRange(b.rounds, 1, 100, true));
+      setIf(block, "minutes", inRange(b.minutes, 0.5, 600));
+      setIf(block, "restSec", inRange(b.restSec, 0, 3600, true));
+      setIf(block, "text", text);
+      setIf(block, "sourceText", para(b.sourceText, 4000));
+      blocks.push(block);
+    }
+    if (!blocks.length) continue;
+    const n = sessions.length;
+    // deno-lint-ignore no-explicit-any
+    const session: any = { id: sid, name: line(s.name, 80) || `Séance ${n < 26 ? String.fromCharCode(65 + n) : n + 1}`, blocks };
+    setIf(session, "focus", line(s.focus, 80));
+    setIf(session, "minutes", inRange(s.minutes, 1, 600, true));
+    setIf(session, "notes", para(s.notes, 2000));
+    sessions.push(session);
+  }
+  if (!sessions.length && srcLines.length) {
+    const sid = `${pid}-s1`;
+    sessions.push({ id: sid, name: "Séance A", blocks: [{ id: `${sid}-b1`, type: "texte", items: [], text: srcLines.join("\n").slice(0, 4000) }] });
+  }
+  const days = [...new Set(p.schedule.days.filter((d) => Number.isInteger(d) && d >= 1 && d <= 7))].sort((a, b) => a - b);
+  const perWeek = inRange(p.schedule.perWeek, 1, 7, true) ?? Math.min(7, Math.max(1, sessions.length || 3));
+  const schedule = p.schedule.mode === "fixe" && days.length ? { mode: "fixe", days } : { mode: "souple", perWeek };
+  const name = line(p.name, 120) || line(input.name, 120) || "Programme importé";
+  // deno-lint-ignore no-explicit-any
+  const program: any = {
+    id: pid,
+    name,
+    goal: p.goal,
+    level: p.level,
+    schedule,
+    sessions,
+    version: 1,
+    updatedAt: now,
+    source: { kind: "import", title: line(input.name, 200) || name, lines: srcLines },
+  };
+  setIf(program, "weeks", inRange(p.weeks, 1, 104, true));
+  setIf(program, "notes", para(p.notes, 4000));
+
+  // Rien de perdu : toute ligne d'origine absente du résultat rejoint « unmapped ».
+  const unmapped: string[] = [];
+  const seen = new Set<string>();
+  for (const u of cleanLines(raw.unmapped)) {
+    const k = SEP(u);
+    if (!seen.has(k)) {
+      seen.add(k);
+      unmapped.push(u);
+    }
+  }
+  const pieces: string[] = [program.name, program.notes ?? ""];
+  for (const s of sessions) {
+    pieces.push(s.name, s.focus ?? "", s.notes ?? "");
+    for (const b of s.blocks) {
+      pieces.push(b.text ?? "", b.sourceText ?? "");
+      for (const it of b.items) pieces.push(it.sourceText ?? "", it.name, it.note ?? "");
+    }
+  }
+  pieces.push(...unmapped);
+  const hay = ` ${SEP(pieces.join("\n"))} `;
+  const tokens = new Set(hay.split(" "));
+  for (const l of srcLines) {
+    const n = SEP(l);
+    if (!n || hay.includes(` ${n} `)) continue;
+    const toks = n.split(" ").filter((t) => t.length >= 2);
+    if (toks.length && toks.filter((t) => tokens.has(t)).length / toks.length >= 0.8) continue;
+    if (!seen.has(n)) {
+      seen.add(n);
+      unmapped.push(l);
+    }
+  }
+  return { program, lines: srcLines, unmapped: unmapped.slice(0, 2000) };
+}
+
+/* ═══════════════════════ Gestionnaire HTTP ═══════════════════════ */
+
+export interface ServeInfo {
+  remoteAddr?: { hostname?: string };
+}
+export type LogCode = "ok" | "danger" | "forbidden_origin" | ErrorCode;
+export interface LogEntry {
+  fn: Fn | "-";
+  ms: number;
+  code: LogCode;
+}
+export interface HandlerDeps {
+  getEnv(name: string): string | undefined;
+  makeClient(apiKey: string): AIClient;
+  /** Code d'erreur d'une exception du SDK (index.ts fournit la version typée). */
+  classifyError?(err: unknown): ErrorCode;
+  now?(): number;
+  log?(entry: LogEntry): void;
+  models?: Partial<Record<Fn, ModelChoice>>;
+  limits?: Partial<RateLimits>;
+  randomId?(): string;
+  timeouts?: Partial<Record<Fn, number>>;
+}
+
+/** Classement d'une erreur par son statut HTTP (sans le SDK). */
+export function classifyByStatus(err: unknown): ErrorCode {
+  const s = err && typeof err === "object" && "status" in err ? (err as { status: unknown }).status : undefined;
+  if (s === 401 || s === 402 || s === 403 || s === 404) return "not_configured";
+  if (s === 429) return "rate_limited";
+  if (s === 413) return "too_large";
+  return "upstream";
+}
+
+function killSwitch(v: string | undefined): boolean {
+  return /^(?:1|true|yes|oui|on)$/i.test((v ?? "").trim());
+}
+
+function isObj(v: unknown): v is Record<string, unknown> {
+  return !!v && typeof v === "object" && !Array.isArray(v);
+}
+
+function defaultRandomId(): string {
+  return crypto.randomUUID().replace(/-/g, "").slice(0, 10);
+}
+
+/** Crée le gestionnaire `Deno.serve`. Ne lève jamais : toute erreur devient une réponse JSON typée. */
+export function createHandler(deps: HandlerDeps): (req: Request, info?: ServeInfo) => Promise<Response> {
+  const now = deps.now ?? (() => Date.now());
+  const log = deps.log ?? ((e: LogEntry) => console.log(JSON.stringify(e)));
+  const classify = deps.classifyError ?? classifyByStatus;
+  const models: Record<Fn, ModelChoice> = { ...MODELS, ...deps.models };
+  const lim: RateLimits = { ...DEFAULT_LIMITS, ...deps.limits };
+  const randomId = deps.randomId ?? defaultRandomId;
+  const perIp = slidingWindow(lim.perIp, lim.perIpWindowMs, lim.maxKeys);
+  const imports = slidingWindow(lim.importPerIp, lim.importWindowMs, lim.maxKeys);
+  const global = slidingWindow(lim.global, lim.globalWindowMs, 1);
+  let client: AIClient | null = null;
+  let clientKey = "";
+
+  return async function handle(req: Request, info?: ServeInfo): Promise<Response> {
+    const t0 = now();
+    let fn: Fn | "-" = "-";
+    const origin = req.headers.get("origin");
+    const done = (res: Response, code: LogCode): Response => {
+      try {
+        log({ fn, ms: Math.max(0, Math.round(now() - t0)), code });
+      } catch {
+        /* journal indisponible : sans effet sur la réponse */
+      }
+      return res;
+    };
+    if (!originAllowed(origin)) {
+      return done(json(403, { ok: false, error: { code: "bad_request", message: "Origine non autorisée." } }, null), "forbidden_origin");
+    }
+    if (req.method === "OPTIONS") {
+      const h = baseHeaders(origin);
+      h.set("access-control-allow-methods", "POST, OPTIONS");
+      h.set("access-control-allow-headers", "content-type");
+      h.set("access-control-max-age", "600");
+      h.delete("content-type");
+      return new Response(null, { status: 204, headers: h });
+    }
+    const fail = (code: ErrorCode, message?: string, extra?: Record<string, string>): Response =>
+      done(json(STATUS[code], { ok: false, error: { code, message: message || MESSAGES[code] } }, origin, extra), code);
+
+    try {
+      if (req.method !== "POST") return fail("bad_request", "Méthode non autorisée.", { allow: "POST, OPTIONS" });
+      if (killSwitch(deps.getEnv("COACHPRO_AI_OFF"))) return fail("not_configured");
+      const key = (deps.getEnv("COACHPRO_ANTHROPIC_KEY") ?? "").trim();
+      if (!key) return fail("not_configured");
+
+      const body = await readBody(req, MAX_BODY);
+      if (!body.ok) return fail(body.code, body.code === "too_large" ? "Ce fichier est trop lourd pour l'IA (8 Mo au plus)." : "Demande illisible.");
+      let msg: unknown;
+      try {
+        msg = JSON.parse(body.text);
+      } catch {
+        return fail("bad_request", "Demande illisible.");
+      }
+      if (!isObj(msg)) return fail("bad_request", "Demande illisible.");
+      if (msg.v !== 1) return fail("bad_request", "Version de l'app incompatible : recharge la page.");
+      if (!isFn(msg.fn)) return fail("bad_request", "Fonction inconnue.");
+      fn = msg.fn;
+
+      const ip = clientIp(req, info);
+      const t = now();
+      const wait = Math.max(perIp.wait(ip, t), fn === "import" ? imports.wait(ip, t) : 0, global.wait("*", t));
+      if (wait > 0) {
+        const min = Math.max(1, Math.ceil(wait / 60_000));
+        return fail("rate_limited", `Beaucoup de demandes d'un coup. Réessaie dans ${min} min.`, { "retry-after": String(Math.ceil(wait / 1000)) });
+      }
+      perIp.take(ip, t);
+      global.take("*", t);
+
+      const parsed = parseInput(fn, msg.input);
+      if (!parsed.ok) return fail(parsed.code, parsed.message);
+      const danger = detectDangerIn(freeTexts(fn, parsed.input.value));
+      if (danger) return done(json(200, { ok: true, result: { danger: true, kind: danger.kind } }, origin), "danger");
+      // Le quota d'imports ne compte que les imports envoyés au modèle (un mauvais fichier ne le consomme pas).
+      if (fn === "import") imports.take(ip, t);
+
+      if (!client || clientKey !== key) {
+        client = deps.makeClient(key);
+        clientKey = key;
+      }
+      const request = buildRequest(parsed.input, models[fn]);
+      const cfg = FN_CONFIG[fn];
+      const timeoutMs = deps.timeouts?.[fn] ?? cfg.timeoutMs;
+      const ctl = new AbortController();
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        ctl.abort();
+      }, timeoutMs);
+      const onClientGone = () => ctl.abort();
+      req.signal?.addEventListener("abort", onClientGone, { once: true });
+      let message: AIMessage;
+      try {
+        const options: AIRequestOptions = { signal: ctl.signal, timeout: timeoutMs, maxRetries: 1 };
+        message = cfg.stream ? await client.beta.messages.stream(request, options).finalMessage() : await client.beta.messages.create(request, options);
+      } catch (err) {
+        if (timedOut) return fail("upstream", SLOW);
+        return fail(classify(err));
+      } finally {
+        clearTimeout(timer);
+        req.signal?.removeEventListener("abort", onClientGone);
+      }
+      if (timedOut) return fail("upstream", SLOW);
+      const out = interpretMessage(parsed.input, message, now(), randomId);
+      if (!out.ok) return fail(out.code, out.message);
+      return done(json(200, { ok: true, result: out.result }, origin), out.result.danger ? "danger" : "ok");
+    } catch {
+      return fail("upstream");
+    }
+  };
+}
