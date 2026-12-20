@@ -1,0 +1,254 @@
+// @ts-check
+/* Écran Activité : tous les chiffres d'argent, calculés depuis le monde. Fonctions pures (l'heure arrive en argument),
+   montants additionnés en centimes, rien n'est inventé. Un paiement compte pour le mois de sa date (échéance).
+   Règles alignées sur la file « À traiter » : un paiement est en retard s'il est marqué « en retard » ou en attente
+   depuis plus de 7 jours ; un forfait « finit bientôt » à 2 séances ou moins, ou si sa fin estimée tombe sous 14 jours. */
+import { dayKey, addDays, diffDays, isKey } from "../../lib/dates.js";
+import { coachTzOf, todayOf, programFor, scheduleOf } from "../../engine/index.js";
+
+/** @typedef {import("../../lib/types.js").World} World */
+/** @typedef {import("../../lib/types.js").Client} Client */
+/** @typedef {import("../../lib/types.js").Payment} Payment */
+/** @typedef {'paye'|'en_attente'|'en_retard'} PayStatus */
+/** @typedef {{ client: Client, payment: Payment, daysLate: number }} LateItem */
+/** @typedef {{ used: number, total: number, left: number, endsAround: string|null, soon: boolean }} ForfaitInfo */
+/** @typedef {{ client: Client, forfait: ForfaitInfo }} ForfaitItem */
+/**
+ * @typedef {{ client: Client, formula: 'mensuel'|'forfait'|'seance'|null, price: number|null, nextDue: string|null,
+ *   forfait: ForfaitInfo|null, monthSessions: number, late: LateItem[], status: PayStatus|null, statusPayment: Payment|null,
+ *   forfaitSoon: boolean }} ClientRow
+ */
+/** @typedef {{ ym: string, paid: number, expected: number }} MonthBar */
+/** @typedef {{ id: string, amount: number, label: string, short: string, ratio: number, near: boolean, passed: boolean }} ThresholdState */
+
+/** Seuils indicatifs 2026 (prestations de services). Montants en euros. */
+export const THRESHOLDS = [
+  { id: "tva", amount: 37500, label: "Franchise en base de TVA", short: "Franchise de TVA" },
+  { id: "micro", amount: 83600, label: "Plafond micro-entreprise", short: "Plafond micro" },
+];
+/** Alerte (ambre) à partir de 80 % d'un seuil. */
+export const ALERT_RATIO = 0.8;
+/** En attente depuis plus de 7 jours : en retard (même règle que la file « À traiter »). */
+export const LATE_GRACE_DAYS = 7;
+export const FORFAIT_SOON_DAYS = 14;
+export const FORFAIT_SOON_LEFT = 2;
+
+const MONTHS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+const MONTHS_SHORT = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
+
+/* ---------------- Mois ---------------- */
+/** « 2026-12 » @param {string} key */
+export const ymOf = key => key.slice(0, 7);
+/** @param {string} ym @param {number} n */
+export function addMonths(ym, n) {
+  const [y, m] = ym.split("-").map(Number);
+  const t = y * 12 + (m - 1) + n;
+  return `${Math.floor(t / 12)}-${String((((t % 12) + 12) % 12) + 1).padStart(2, "0")}`;
+}
+/** @param {string} ym */
+export const monthStart = ym => `${ym}-01`;
+/** @param {string} ym */
+export const monthEnd = ym => addDays(`${addMonths(ym, 1)}-01`, -1);
+/** « décembre » @param {string} ym */
+export const monthName = ym => MONTHS[Number(ym.slice(5, 7)) - 1] || "";
+/** « Décembre 2026 » @param {string} ym */
+export function monthLabel(ym) { const n = monthName(ym); return n ? `${n[0].toUpperCase()}${n.slice(1)} ${ym.slice(0, 4)}` : ""; }
+/** « déc. » @param {string} ym */
+export const monthShort = ym => MONTHS_SHORT[Number(ym.slice(5, 7)) - 1] || "";
+/** « 20/12/2026 » (tableurs français). @param {string} key */
+export const frDate = key => (isKey(key) ? `${key.slice(8, 10)}/${key.slice(5, 7)}/${key.slice(0, 4)}` : "");
+
+/* ---------------- Paiements ---------------- */
+/** Montant en centimes (0 si absent ou abîmé). @param {unknown} v */
+export const cents = v => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.round(v * 100) : 0);
+/** Paiements lisibles d'un élève. @param {Client} c @returns {Payment[]} */
+export function paymentsOf(c) {
+  const list = c && c.billing && Array.isArray(c.billing.payments) ? c.billing.payments : [];
+  return list.filter(p => p && typeof p === "object" && typeof p.id === "string" && isKey(p.date));
+}
+/** En retard ? (règle de la file « À traiter ») @param {Payment} p @param {string} today */
+export function isLate(p, today) {
+  if (!p || p.status === "paye" || !isKey(p.date)) return false;
+  return p.status === "en_retard" || (p.status === "en_attente" && diffDays(p.date, today) > LATE_GRACE_DAYS);
+}
+/** Statut affiché : « en retard » prime sur ce qui est enregistré. @param {Payment} p @param {string} today @returns {PayStatus} */
+export const statusOf = (p, today) => (p.status === "paye" ? "paye" : isLate(p, today) ? "en_retard" : "en_attente");
+/** Jours écoulés depuis l'échéance (au moins 1). @param {Payment} p @param {string} today */
+export const daysLate = (p, today) => Math.max(1, diffDays(p.date, today));
+
+/** Jour du coach (fuseau du premier élève, sinon Paris, comme la file). @param {World} w @param {number} now */
+export const coachToday = (w, now) => dayKey(now, coachTzOf(w));
+
+/**
+ * Forfait d'un élève : séances utilisées, restantes, fin estimée au rythme de son programme.
+ * @param {World} w @param {Client} c @param {string} today @returns {ForfaitInfo|null}
+ */
+export function forfaitOf(w, c, today) {
+  const b = c && c.billing;
+  if (!b || b.formula !== "forfait" || !(typeof b.sessionsTotal === "number" && b.sessionsTotal > 0)) return null;
+  const total = Math.round(b.sessionsTotal);
+  const used = typeof b.sessionsUsed === "number" && Number.isFinite(b.sessionsUsed) ? Math.max(0, Math.round(b.sessionsUsed)) : 0;
+  const left = Math.max(0, total - used);
+  const sc = scheduleOf(programFor(w, c.id));
+  const perWeek = Math.max(1, sc.mode === "fixe" ? sc.days.length : sc.perWeek || 2);
+  const endsAround = left > 0 ? addDays(today, Math.ceil((left / perWeek) * 7)) : null;
+  const soon = left <= FORFAIT_SOON_LEFT || (endsAround !== null && diffDays(today, endsAround) <= FORFAIT_SOON_DAYS);
+  return { used, total, left, endsAround, soon };
+}
+
+/** Séances faites entre deux jours (inclus), tous élèves confondus ou un seul. @param {World} w @param {string} from @param {string} to @param {string} [clientId] */
+export function sessionsDone(w, from, to, clientId) {
+  let n = 0;
+  const all = w.days || {};
+  for (const id of clientId ? [clientId] : Object.keys(all)) {
+    const days = all[id] || {};
+    for (const k in days) {
+      if (k < from || k > to) continue;
+      const d = days[k];
+      for (const l of d && Array.isArray(d.sessions) ? d.sessions : []) if (l && l.status === "faite") n++;
+    }
+  }
+  return n;
+}
+
+/** @param {string} a @param {string} b */
+const minKey = (a, b) => (a < b ? a : b);
+/** @param {Client} a @param {Client} b */
+const byName = (a, b) => `${a.firstName} ${a.lastName}`.localeCompare(`${b.firstName} ${b.lastName}`, "fr", { sensitivity: "base" });
+
+/**
+ * Tout l'écran Activité en un calcul. Montants en centimes.
+ * @param {World} w @param {number} now
+ */
+export function activityOf(w, now) {
+  const today = coachToday(w, now);
+  const ym = ymOf(today);
+  const from = monthStart(ym), to = monthEnd(ym);
+  const prevYm = addMonths(ym, -1);
+  const prevFrom = monthStart(prevYm);
+  // Même période le mois dernier : du 1er au même jour (borné à la fin du mois : 31 mars → 28 février).
+  const prevTo = minKey(monthEnd(prevYm), addDays(prevFrom, diffDays(from, today)));
+  const year = today.slice(0, 4);
+  const clients = (Array.isArray(w.clients) ? w.clients : []).filter(c => c && typeof c.id === "string");
+
+  let paidMonth = 0, paidPrev = 0, dueMonth = 0, lateTotal = 0, forecast = 0, ytd = 0;
+  /** @type {Map<string, number>} */
+  const paidByMonth = new Map();
+  /** @type {LateItem[]} */
+  const late = [];
+  /** @type {ForfaitItem[]} */
+  const forfaits = [];
+  /** @type {ClientRow[]} */
+  const rows = [];
+
+  for (const c of clients) {
+    const ctoday = todayOf(c, now);
+    const pays = paymentsOf(c);
+    const active = !c.status || c.status === "actif";
+    /** @type {LateItem[]} */
+    const myLate = [];
+    for (const p of pays) {
+      const amount = cents(p.amount);
+      if (p.status === "paye") {
+        const m = ymOf(p.date);
+        paidByMonth.set(m, (paidByMonth.get(m) || 0) + amount);
+        if (p.date >= from && p.date <= to) paidMonth += amount;
+        if (p.date >= prevFrom && p.date <= prevTo) paidPrev += amount;
+        if (p.date.startsWith(`${year}-`)) ytd += amount;
+        continue;
+      }
+      // Reste à encaisser d'ici la fin du mois : échéances du mois et retards des mois passés.
+      if (p.date <= to) dueMonth += amount;
+      if (isLate(p, ctoday)) {
+        const item = { client: c, payment: p, daysLate: daysLate(p, ctoday) };
+        myLate.push(item);
+        late.push(item);
+        lateTotal += amount;
+      }
+    }
+    // Échéance connue dans le mois sans paiement enregistré (élève tout juste invité, mois suivant) : attendue.
+    const b = c.billing;
+    if (active && b && b.formula !== "seance" && cents(b.price) > 0 && isKey(b.nextDue) && b.nextDue >= from && b.nextDue <= to
+      && !pays.some(p => p.date === b.nextDue)) forecast += cents(b.price);
+    const forfait = forfaitOf(w, c, ctoday);
+    const forfaitSoon = !!(active && forfait && forfait.soon);
+    if (forfaitSoon && forfait) forfaits.push({ client: c, forfait });
+    // Statut de la ligne : un retard prime ; sinon le dernier paiement échu, sinon le prochain.
+    myLate.sort((x, y) => y.daysLate - x.daysLate);
+    const sorted = pays.slice().sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : x.id < y.id ? -1 : 1));
+    const past = sorted.filter(p => p.date <= ctoday);
+    const statusPayment = myLate.length ? myLate[0].payment : past.length ? past[past.length - 1] : sorted[0] || null;
+    if (c.status !== "termine" || myLate.length || sorted.some(p => p.date.startsWith(`${year}-`))) {
+      rows.push({
+        client: c,
+        formula: b && ["mensuel", "forfait", "seance"].includes(b.formula) ? b.formula : null,
+        price: b && typeof b.price === "number" && Number.isFinite(b.price) && b.price > 0 ? b.price : null,
+        nextDue: b && isKey(b.nextDue) ? /** @type {string} */ (b.nextDue) : null,
+        forfait, monthSessions: sessionsDone(w, from, today, c.id), late: myLate,
+        status: statusPayment ? statusOf(statusPayment, ctoday) : null, statusPayment, forfaitSoon,
+      });
+    }
+  }
+  late.sort((x, y) => y.daysLate - x.daysLate || byName(x.client, y.client));
+  forfaits.sort((x, y) => x.forfait.left - y.forfait.left || byName(x.client, y.client));
+  rows.sort((x, y) => byName(x.client, y.client));
+
+  const activeNow = clients.filter(c => !c.status || c.status === "actif");
+  // Élèves actifs à la même date le mois dernier : on ne connaît pas l'historique des pauses, seulement les arrivées.
+  const activePrev = activeNow.filter(c => !isKey(c.since) || c.since <= prevTo).length;
+  const expected = dueMonth + forecast;
+  /** @type {MonthBar[]} */
+  const months = [];
+  for (let i = 5; i >= 0; i--) {
+    const m = addMonths(ym, -i);
+    months.push({ ym: m, paid: paidByMonth.get(m) || 0, expected: i === 0 ? expected : 0 });
+  }
+  /** @type {ThresholdState[]} */
+  const thresholds = THRESHOLDS.map(t => {
+    const ratio = ytd / (t.amount * 100);
+    return { ...t, ratio, near: ratio >= ALERT_RATIO && ratio < 1, passed: ratio >= 1 };
+  });
+  return {
+    today, ym, prevYm, from, to, prevFrom, prevTo, year,
+    paidMonth, paidPrev, expected, lateTotal,
+    active: activeNow.length, activePrev,
+    sessions: sessionsDone(w, from, today), sessionsPrev: sessionsDone(w, prevFrom, prevTo),
+    months, ytd, thresholds, late, forfaits, rows,
+  };
+}
+
+/* ---------------- Export CSV ---------------- */
+const STATUS_TXT = { paye: "Payé", en_attente: "En attente", en_retard: "En retard" };
+/**
+ * Lignes du CSV des paiements de l'année (date, élève, libellé, montant, statut), triées par date.
+ * @param {World} w @param {number} now @param {string} word mot du coach pour ses élèves
+ * @returns {(string|number)[][]}
+ */
+export function paymentRows(w, now, word = "élève") {
+  const year = coachToday(w, now).slice(0, 4);
+  /** @type {{date: string, name: string, label: string, amount: number, status: string}[]} */
+  const list = [];
+  for (const c of Array.isArray(w.clients) ? w.clients : []) {
+    if (!c) continue;
+    const ctoday = todayOf(c, now);
+    for (const p of paymentsOf(c)) {
+      if (!p.date.startsWith(`${year}-`)) continue;
+      list.push({
+        date: p.date, name: `${c.firstName || ""} ${c.lastName || ""}`.trim(), label: String(p.label || ""),
+        amount: cents(p.amount) / 100, status: STATUS_TXT[statusOf(p, ctoday)],
+      });
+    }
+  }
+  list.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.name.localeCompare(b.name, "fr")));
+  const head = ["Date", `${word[0].toUpperCase()}${word.slice(1)}`, "Libellé", "Montant (€)", "Statut"];
+  return [head, ...list.map(r => [frDate(r.date), r.name, r.label, r.amount, r.status])];
+}
+
+/** Nom de fichier sans accents ni espaces (« Élan » → « elan »). @param {string} s */
+export const slug = s => String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "export";
+/**
+ * Typographie française : espace insécable avant « : ; ? ! » et dans les guillemets, pour qu'une ligne ne commence
+ * jamais par « : ». Pour les textes de l'interface seulement (pas les messages envoyés ni les liens).
+ * @param {string} s
+ */
+export const nb = s => String(s).replace(/ ([:;?!»])/g, "\u00a0$1").replace(/« /g, "«\u00a0");

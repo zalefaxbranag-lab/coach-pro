@@ -12,8 +12,12 @@ function fmt(min, max) {
 export const num = (n, dec = 1) => (Number.isFinite(n) ? fmt(0, dec).format(n) : "—");
 /** 72,4 kg @param {number} n */
 export const kg = n => (Number.isFinite(n) ? `${fmt(0, 2).format(Math.round(n * 100) / 100)} kg` : "—");
-/** 1 250 € @param {number} n */
-export const eur = n => (Number.isFinite(n) ? `${fmt(0, Number.isInteger(n) ? 0 : 2).format(n)} €` : "—");
+/** 1 250 € · 34,80 € (centimes à deux chiffres, espace insécable avant €) @param {number} n */
+export const eur = n => {
+  if (!Number.isFinite(n)) return "—";
+  const c = Math.round(n * 100) / 100, d = Number.isInteger(c) ? 0 : 2;
+  return `${fmt(d, d).format(c)}\u00a0€`;
+};
 /** 85 % @param {number} ratio 0..1 */
 export const pct = ratio => (Number.isFinite(ratio) ? `${Math.round(ratio * 100)} %` : "—");
 /** −0,4 / +1,2 (signe typographique) @param {number} n @param {number} [dec] */

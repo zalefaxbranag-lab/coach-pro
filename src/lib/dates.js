@@ -104,12 +104,14 @@ export function fmtLong(key) {
 /** « lun. 21 déc. » @param {string} key */
 export function fmtShort(key) {
   const [, m, d] = key.split("-").map(Number);
-  return `${JOURS_C[weekday(key) - 1]} ${d} ${MOIS_C[m - 1]}`;
+  return `${JOURS_C[weekday(key) - 1]} ${ord(d)} ${MOIS_C[m - 1]}`;
 }
+/** « 1er » pour le premier du mois, sinon le nombre. @param {number} d */
+function ord(d) { return d === 1 ? "1er" : String(d); }
 /** « 21 déc. » @param {string} key */
 export function fmtDM(key) {
   const [, m, d] = key.split("-").map(Number);
-  return `${d} ${MOIS_C[m - 1]}`;
+  return `${ord(d)} ${MOIS_C[m - 1]}`;
 }
 /** Jour relatif : « aujourd'hui », « hier », « demain », « jeudi », sinon « lun. 21 déc. ». @param {string} key @param {string} today */
 export function fmtDayRel(key, today) {

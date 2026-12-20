@@ -119,9 +119,9 @@ export function LineChart({ points, avg, goal, height = 180, fmt = v => String(M
       <span><span class="sw dot" style=${`background:${color};opacity:.5`}></span>${seriesLabel}</span>
       <span><span class="sw" style=${`background:${color}`}></span>${avgLabel}</span>
     </div>`}
-    <table class="sr-only"><caption>${label}</caption><thead><tr><th>Date</th><th>${seriesLabel}</th>${avg && html`<th>${avgLabel}</th>`}</tr></thead>
+    <div class="sr-only"><table><caption>${label}</caption><thead><tr><th>Date</th><th>${seriesLabel}</th>${avg && html`<th>${avgLabel}</th>`}</tr></thead>
       <tbody>${points.map((p, i) => html`<tr key=${i}><td>${fmtX(p.x)}</td><td>${Number.isFinite(p.y) ? fmt(/** @type {number} */ (p.y)) : "—"}</td>${avg && html`<td>${Number.isFinite(avg[i]?.y) ? fmt(/** @type {number} */ (avg[i].y)) : "—"}</td>`}</tr>`)}</tbody>
-    </table>
+    </table></div>
   </div>`;
 }
 
@@ -159,9 +159,9 @@ export function BarChart({ bars, max, height = 140, fmt = v => String(v), label,
     ${sel != null && bars[sel] && html`<div class="tip" style=${`left:${Math.min(Math.max(sel * (bw + gap) + bw / 2, 60), width - 60)}px`}>
       <div class="k">${bars[sel].full || bars[sel].label}</div><div>${fmt(bars[sel].value)}${bars[sel].sub ? ` · ${bars[sel].sub}` : ""}</div>
     </div>`}
-    <table class="sr-only"><caption>${label}</caption><tbody>
+    <div class="sr-only"><table><caption>${label}</caption><tbody>
       ${bars.map((b, i) => html`<tr key=${i}><th>${b.full || b.label}</th><td>${fmt(b.value)}${b.sub ? ` (${b.sub})` : ""}</td></tr>`)}
-    </tbody></table>
+    </tbody></table></div>
   </div>`;
 }
 

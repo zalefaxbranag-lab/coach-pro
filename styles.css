@@ -388,7 +388,7 @@ button.row:active, a.row:active { background: var(--surface-3); }
 .demo-ribbon { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700; letter-spacing: .01em; color: var(--text-2); background: var(--surface); border: 1px solid var(--line-2); box-shadow: var(--shadow); white-space: nowrap; }
 .demo-ribbon i { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); display: block; flex: none; }
 button.demo-ribbon { cursor: pointer; position: relative; }
-button.demo-ribbon::after { content: ""; position: absolute; inset: -6px -4px; } /* zone de tap de 38 px, pastille de 26 px */
+button.demo-ribbon::after { content: ""; position: absolute; inset: -9px -4px; } /* zone de tap de 44 px, pastille de 26 px */
 
 /* ---------- Mode présentation ---------- */
 .present { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: minmax(0, 1fr); background: #07080B; } /* ligne bornée : le volet coach défile dedans, la page ne bouge pas */
@@ -499,3 +499,6 @@ button.demo-ribbon::after { content: ""; position: absolute; inset: -6px -4px; }
 .prose ul { padding-left: 20px; }
 .prose li { margin: 4px 0; }
 .prose strong { color: var(--text); }
+
+/* ---------- Champ en erreur : bordure rouge en plus du message ---------- */
+.field:has(> .error) :is(input, textarea, select) { border-color: var(--danger); box-shadow: 0 0 0 1px var(--danger); }

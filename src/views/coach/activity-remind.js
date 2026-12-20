@@ -1,0 +1,136 @@
+// @ts-check
+/* Feuille « Relancer » (paiement en retard) et « Proposer le renouvellement » (forfait presque fini) : un message poli,
+   prérempli par un modèle (jamais par l'IA : rien d'argent ne part vers l'IA), modifiable, envoyé dans le fil de
+   discussion de l'élève. La carte « À traiter » qui correspond est marquée faite, pour ne pas relancer deux fois. */
+import { html, useState, useEffect } from "../../lib/html.js";
+import { store, useWorld, logError } from "../../lib/store.js";
+import * as E from "../../engine/index.js";
+import { eur, plural, cleanText } from "../../lib/format.js";
+import { fmtDM } from "../../lib/dates.js";
+import { haptic } from "../../lib/haptics.js";
+import { Sheet } from "../../ui/sheet.js";
+import { Button, Badge, TextArea, Avatar } from "../../ui/components.js";
+import { useToast } from "../../ui/screen.js";
+import { nb } from "./activity-data.js";
+
+/** « 8 déc. », « 1er déc. » @param {string} key */
+const dm = key => fmtDM(key).replace(/^1 /, "1er ");
+
+/** @typedef {import("../../lib/types.js").World} World */
+/** @typedef {import("../../lib/types.js").Client} Client */
+/** @typedef {import("../../lib/types.js").Payment} Payment */
+/** @typedef {import("./activity-data.js").ForfaitInfo} ForfaitInfo */
+/** @typedef {{ kind: 'paiement', client: Client, payment: Payment, daysLate: number } | { kind: 'forfait', client: Client, forfait: ForfaitInfo }} RemindTarget */
+
+/**
+ * Carte de la file qui parle de la même chose (masquée ou non), ou null.
+ * @param {World} w @param {RemindTarget} t @param {number} now
+ */
+export function cardFor(w, t, now) {
+  try {
+    return E.queue(w, now, { all: true }).find(c => c.type === "activite" && c.clientId === t.client.id && c.ref
+      && (t.kind === "paiement" ? c.ref.kind === "paiement" && c.ref.paymentId === t.payment.id : c.ref.kind === "forfait")) || null;
+  } catch { return null; }
+}
+
+/**
+ * Rappels de paiement déjà envoyés (le moteur marque la carte Activité « faite » quand on relance ou qu'on marque payé ;
+ * un paiement encore en retard dont la carte est faite a donc été relancé). paymentId → date du rappel.
+ * @param {World} w @param {number} now
+ */
+export function remindersSent(w, now) {
+  /** @type {Record<string, number>} */
+  const out = {};
+  try {
+    for (const c of E.queue(w, now, { all: true })) {
+      const s = c.type === "activite" && c.ref && c.ref.kind === "paiement" && w.cards ? w.cards[c.id] : null;
+      if (s && typeof s.done === "number" && Number.isFinite(s.done)) out[c.ref.paymentId] = s.done;
+    }
+  } catch (e) { logError("activite", e); }
+  return out;
+}
+
+/**
+ * Message prérempli : le brouillon du moteur (le même que « Préparer un rappel » dans À traiter), sinon un modèle local.
+ * @param {World} w @param {RemindTarget} t @param {number} now
+ */
+export function draftOf(w, t, now) {
+  const first = t.client.firstName || "";
+  if (t.kind === "paiement") {
+    const p = t.payment;
+    const card = cardFor(w, t, now);
+    const text = E.draftFor(w, card || { id: `c-act-pay-${p.id}`, type: "activite", clientId: t.client.id, ref: { kind: "paiement", paymentId: p.id, amount: p.amount, date: p.date } }, now);
+    return text || `Bonjour ${first}, petit rappel : le paiement de ${eur(p.amount)} du ${dm(p.date)} est toujours en attente. Dis-moi si tu as besoin d'un autre moyen de paiement.`;
+  }
+  const f = t.forfait;
+  if (f.left <= 0) return `Salut ${first}, ton forfait de ${f.total} séances est terminé. On en reprend un pour continuer sur ta lancée ?`;
+  const card = cardFor(w, t, now);
+  const start = t.client.billing && t.client.billing.start;
+  const text = E.draftFor(w, card || { id: `c-act-forfait-${t.client.id}-${start}`, type: "activite", clientId: t.client.id, ref: { kind: "forfait", remaining: f.left, total: f.total } }, now);
+  return text || `Salut ${first}, il te reste ${plural(f.left, "séance")} sur ton forfait de ${f.total}. On en reprend un pour la suite ?`;
+}
+
+/**
+ * Envoie le message (commande pure, rejouable) : via la carte de la file si elle existe, sinon message simple.
+ * @param {World} w @param {RemindTarget} t @param {string} text @param {number} now @returns {World}
+ */
+export function sendRemind(w, t, text, now) {
+  const card = cardFor(w, t, now);
+  if (card) {
+    const n = E.resolveCard(w, card.id, "relancer", now, { text });
+    if (n !== w) return n;
+  }
+  return E.sendMessage(w, { clientId: t.client.id, from: "coach", kind: "texte", text }, now);
+}
+
+/** @param {{ target: RemindTarget|null, onClose: () => void }} props */
+export function RemindSheet({ target, onClose }) {
+  const w = useWorld();
+  const toast = useToast();
+  const [text, setText] = useState("");
+  const key = target ? `${target.kind}:${target.client.id}:${target.kind === "paiement" ? target.payment.id : ""}` : "";
+  useEffect(() => { if (target) setText(draftOf(store.get(), target, Date.now())); }, [key]);
+  if (!target) return html`<${Sheet} open=${false} onClose=${onClose} />`;
+  const c = target.client;
+  const name = `${c.firstName} ${c.lastName}`.trim();
+  const title = target.kind === "paiement" ? `Relancer ${c.firstName}` : nb(`Renouvellement : ${c.firstName}`);
+  const ctx = target.kind === "paiement"
+    ? `Paiement de ${eur(target.payment.amount)} du ${dm(target.payment.date)}, en retard de ${plural(target.daysLate, "jour")}.`
+    : target.forfait.left <= 0
+      ? `Forfait de ${target.forfait.total} séances terminé.`
+      : `Forfait de ${target.forfait.total} séances : ${plural(target.forfait.left, "séance restante", "séances restantes")}.`;
+  const clean = cleanText(text, 1000);
+  const send = () => {
+    if (!clean) return;
+    const now = Date.now();
+    const t = target;
+    const token = store.update(t.kind === "paiement" ? `Relance de ${c.firstName}` : `Renouvellement proposé à ${c.firstName}`, x => sendRemind(x, t, clean, now));
+    if (!token) { toast("Le message n'est pas parti. Réessaie.", { tone: "danger" }); return; }
+    haptic("success");
+    onClose();
+    toast(`Message envoyé à ${c.firstName}.`, { tone: "ok", undo: () => store.revert(token) });
+  };
+  // Le monde peut changer pendant que la feuille est ouverte (direct de la démo) : l'élève doit toujours exister.
+  const exists = w.clients.some(x => x.id === c.id);
+  return html`<${Sheet} open=${true} onClose=${onClose} title=${title}
+    footer=${html`<${Button} kind="secondary" onClick=${onClose}>Annuler<//>
+      <${Button} kind="primary" icon="send" disabled=${!clean || !exists} onClick=${send}>Envoyer<//>`}>
+    <div class="stack" style="--gap:14px">
+      <div class="hstack cc-remind-who">
+        <${Avatar} person=${c} />
+        <div class="grow stack" style="--gap:2px">
+          <span class="strong clamp1">${name}</span>
+          <span class="small muted">${ctx}</span>
+        </div>
+      </div>
+      <div class="field">
+        <div class="between">
+          <span class="label" aria-hidden="true">Message</span>
+          <${Badge} icon="file-text" title="Texte type, à adapter si besoin">modèle<//>
+        </div>
+        <${TextArea} value=${text} onInput=${setText} rows=${6} maxLength=${1000} label="Message" onSubmit=${send} />
+        <span class="hint">Il arrive dans votre fil de discussion, dans l'app de ${c.firstName}. Modifie-le à ta façon.</span>
+      </div>
+    </div>
+  <//>`;
+}

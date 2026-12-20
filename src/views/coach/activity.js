@@ -1,8 +1,348 @@
 // @ts-check
-/* PROVISOIRE : écran en construction (remplacé par sa version complète). */
-import { html } from "../../lib/html.js";
-import { Empty, TopBar } from "../../ui/components.js";
+/* Activité (onglet coach) : l'argent du mois d'un coup d'œil, puis ce qui demande un geste (paiements en retard,
+   forfaits à renouveler), les revenus des derniers mois, les seuils (franchise de TVA, plafond micro), le détail par
+   élève et l'export CSV. Tout est calculé depuis le monde (activity-data.js) : rien n'est écrit en dur. */
+import { html, useState, useMemo } from "../../lib/html.js";
+import { useNav } from "../../lib/nav.js";
+import { store, useWorld, useNow, logError } from "../../lib/store.js";
+import * as E from "../../engine/index.js";
+import { eur, plural, cap, num } from "../../lib/format.js";
+import { fmtDM, fmtDayRel, fmtAgo } from "../../lib/dates.js";
+import { toCSV, saveText } from "../../lib/csv.js";
+import { haptic } from "../../lib/haptics.js";
+import { APP_NAME } from "../../config.js";
+import { PageHead, SectionHead, Card, Stat, Button, Avatar, Status, Chip, Chips, List, Row, Notice, Empty, ProgressBar } from "../../ui/components.js";
+import { Icon } from "../../ui/icons.js";
+import { useToast } from "../../ui/screen.js";
+import { activityOf, paymentRows, monthLabel, monthShort, monthName, slug, nb } from "./activity-data.js";
+import { RevenueChart } from "./activity-chart.js";
+import { RemindSheet, remindersSent } from "./activity-remind.js";
+
+/** « 8 déc. », « 1er déc. » @param {string} key */
+const dm = key => fmtDM(key).replace(/^1 /, "1er ");
+/** « dim. 27 déc. », « vendredi », « ven. 1er janv. » @param {string} key @param {string} today */
+const rel = (key, today) => fmtDayRel(key, today).replace(/(^|\s)1 (?=\p{L}+\.?$)/u, "$11er ");
+
+/** @typedef {import("../../lib/types.js").Client} Client */
+/** @typedef {import("./activity-data.js").ClientRow} ClientRow */
+/** @typedef {import("./activity-data.js").LateItem} LateItem */
+/** @typedef {import("./activity-data.js").ForfaitItem} ForfaitItem */
+/** @typedef {import("./activity-remind.js").RemindTarget} RemindTarget */
+/** @typedef {ReturnType<typeof activityOf>} Activity */
+
+/** Centimes → « 1 240 € ». @param {number} c */
+const money = c => eur(Math.round(c) / 100);
+/** Écart signé en euros : « +120 € », « −40 € ». @param {number} c centimes */
+const signedMoney = c => `${c > 0 ? "+" : "−"}${eur(Math.abs(Math.round(c)) / 100)}`;
+/** « la période du 1er au 20 novembre », « le 1er novembre ». @param {string} to dernier jour comparé */
+function periodText(to) {
+  const d = Number(to.slice(8, 10));
+  const m = monthName(to.slice(0, 7));
+  return d === 1 ? `le 1er ${m}` : `la période du 1er au ${d} ${m}`;
+}
+const FORMULA = { mensuel: "Mensuel", forfait: "Forfait", seance: "À la séance" };
+/** @param {ClientRow} r */
+function formulaText(r) {
+  if (r.formula === "forfait") return r.forfait ? `Forfait ${r.forfait.total} séances` : "Forfait";
+  return r.formula ? FORMULA[r.formula] : "Non renseignée";
+}
+/** @param {ClientRow} r */
+function priceText(r) {
+  if (r.price == null) return "Prix non renseigné";
+  return r.formula === "mensuel" ? `${eur(r.price)}/mois` : r.formula === "seance" ? `${eur(r.price)}/séance` : r.formula === "forfait" ? `${eur(r.price)} le forfait` : eur(r.price);
+}
+/** Garde un nombre avec son unité sur la même ligne (« 150 €/mois », « 8 déc. »). @param {string} s */
+const keep = s => s.replace(/(\d) (?=[€\p{L}])/gu, "$1\u00a0");
+/** Échéance d'une ligne : un retard prime sur la prochaine échéance. @param {ClientRow} r @param {string} today */
+function dueText(r, today) {
+  if (r.late.length) return keep(`Due depuis le ${dm(r.late[0].payment.date)}`);
+  if (r.nextDue) return keep(cap(rel(r.nextDue, today)));
+  return r.formula === "seance" ? "À chaque séance" : r.formula === "forfait" ? "Au renouvellement" : "Non prévue";
+}
+/** Ligne courte pour le téléphone : « 150 €/mois · échéance dim. 27 déc. ». @param {ClientRow} r @param {string} today */
+function rowSub(r, today) {
+  const price = r.price == null ? "prix non renseigné" : eur(r.price);
+  if (r.formula === "forfait") return keep(`Forfait · ${price}${r.forfait ? ` · ${r.forfait.used}/${r.forfait.total} séances` : ""}`);
+  if (r.formula === "seance") return keep(`À la séance · ${price}`);
+  if (r.formula !== "mensuel") return "Formule non renseignée";
+  const due = r.late.length ? `due depuis le ${dm(r.late[0].payment.date)}` : r.nextDue ? `échéance ${rel(r.nextDue, today)}` : "";
+  return keep(`${r.price == null ? price : `${price}/mois`}${due ? ` · ${due}` : ""}`);
+}
+/** @param {ClientRow} r */
+function sessionsText(r) {
+  if (r.forfait) return `${r.forfait.used}/${r.forfait.total}`;
+  return `${r.monthSessions} ce mois`;
+}
+/** Statut du dernier paiement (icône + mot). @param {{ r: ClientRow }} p */
+function PayStatus({ r }) {
+  if (r.status === "en_retard") return html`<${Status} tone="danger" icon="triangle-alert" label="En retard" />`;
+  if (r.status === "en_attente") return html`<${Status} tone="neutral" icon="clock" label="En attente" />`;
+  if (r.status === "paye") return html`<${Status} tone="ok" label="Payé" />`;
+  return html`<span class="xs muted">Aucun paiement</span>`;
+}
+
 /** @param {{ base: string, mode?: 'demo'|'solo' }} props */
 export function ActivityView({ base }) {
-  return html`<div class="scroll"><${TopBar} title="Activité" fallback=${base} /><div class="page"><${Empty} icon="hourglass" title="Activité" text="Écran en construction." /></div></div>`;
+  const w = useWorld();
+  const nav = useNav();
+  const toast = useToast();
+  const now = useNow(60000);
+  const [filter, setFilter] = useState(/** @type {'tous'|'retard'|'forfaits'} */ ("tous"));
+  const [remind, setRemind] = useState(/** @type {RemindTarget|null} */ (null));
+  const [busy, setBusy] = useState(false);
+  const a = activityOf(w, now);
+  const sent = useMemo(() => (a.late.length ? remindersSent(w, now) : {}), [w, now, a.late.length]);
+  const word = w.coach?.word || "élève";
+  const words = `${word}s`;
+  /** @param {Client} c */
+  const open = c => nav.go(`${base}/eleve/${encodeURIComponent(c.id)}`);
+
+  /** @param {LateItem} item */
+  const markPaid = item => {
+    const t = Date.now();
+    const c = item.client, p = item.payment;
+    const token = store.update(`Paiement de ${c.firstName} marqué payé`, x => E.markPaid(x, { clientId: c.id, paymentId: p.id }, t));
+    if (!token) { toast("Ce paiement est déjà noté comme payé.", { tone: "info" }); return; }
+    haptic("success");
+    toast(nb(`${eur(p.amount)} de ${c.firstName} : payé.`), { tone: "ok", undo: () => store.revert(token) });
+  };
+
+  const exportCsv = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const rows = paymentRows(store.get(), Date.now(), word);
+      const res = await saveText(`${slug(APP_NAME)}-paiements-${a.year}.csv`, toCSV(rows));
+      if (res !== "annule") { haptic("success"); toast(rows.length > 1 ? "Fichier prêt." : "Fichier prêt (aucun paiement cette année).", { tone: "ok", icon: "download" }); }
+    } catch (e) {
+      logError("export-csv", e);
+      toast("L'export n'a pas pu se faire. Réessaie.", { tone: "danger" });
+    } finally { setBusy(false); }
+  };
+
+  const todoCount = a.late.length + a.forfaits.length;
+  const rows = filter === "retard" ? a.rows.filter(r => r.late.length) : filter === "forfaits" ? a.rows.filter(r => r.forfaitSoon) : a.rows;
+  return html`<div class="scroll"><div class="page wide cc-act">
+    <${PageHead} eyebrow=${monthLabel(a.ym)} title="Activité"
+      right=${html`<${Button} kind="secondary" size="s" icon="download" loading=${busy} onClick=${exportCsv}
+        label="Exporter les paiements de l'année (CSV)">Exporter (CSV)<//>`} />
+
+    <${Kpis} a=${a} words=${words} />
+
+    <div class="cc-act-grid">
+      <section class="section cc-act-todo" aria-labelledby="cc-todo">
+        <${SectionHead} id="cc-todo" title=${html`À faire${todoCount ? html` <span class="cc-count tnum">${todoCount}</span>` : null}`} />
+        ${todoCount === 0
+          ? html`<${Notice} tone="ok" title="Tout est à jour">Aucun paiement en retard, aucun forfait à renouveler.<//>`
+          : html`<div class="stack" style="--gap:10px">
+              ${a.late.map(item => html`<${LateCard} key=${`p-${item.payment.id}`} item=${item} sentAt=${sent[item.payment.id] || null} now=${now} onOpen=${open} onPaid=${markPaid}
+                onRemind=${() => setRemind({ kind: "paiement", client: item.client, payment: item.payment, daysLate: item.daysLate })} />`)}
+              ${a.forfaits.map(item => html`<${ForfaitCard} key=${`f-${item.client.id}`} item=${item} onOpen=${open}
+                onRenew=${() => setRemind({ kind: "forfait", client: item.client, forfait: item.forfait })} />`)}
+            </div>`}
+      </section>
+      <div class="cc-act-side">
+        <section class="section" aria-labelledby="cc-rev">
+          <${SectionHead} id="cc-rev" title="Revenus par mois" />
+          <${Revenue} a=${a} />
+        </section>
+        <section class="section" aria-labelledby="cc-seuils">
+          <${SectionHead} id="cc-seuils" title="Seuils" />
+          <${Thresholds} a=${a} />
+        </section>
+      </div>
+    </div>
+
+    <section class="section" aria-labelledby="cc-par">
+      <${SectionHead} id="cc-par" title=${`Par ${word}`} />
+      ${a.rows.length > 0 && html`<${Chips} label=${`Filtrer les ${words}`}>
+        <${Chip} pressed=${filter === "tous"} count=${a.rows.length} onClick=${() => setFilter("tous")}>Tous<//>
+        <${Chip} pressed=${filter === "retard"} count=${a.rows.filter(r => r.late.length).length} onClick=${() => setFilter("retard")}>En retard<//>
+        <${Chip} pressed=${filter === "forfaits"} count=${a.rows.filter(r => r.forfaitSoon).length} onClick=${() => setFilter("forfaits")}>Forfaits bientôt finis<//>
+      <//>`}
+      <div class="mt12">
+        ${a.rows.length === 0
+          ? html`<${Card}><${Empty} icon="users" title=${`Aucun ${word} pour l'instant`} text="Invite ton premier élève : ses paiements apparaîtront ici."
+              action=${html`<${Button} icon="user-plus" onClick=${() => nav.go(`${base}/inviter`)}>Inviter<//>`} /><//>`
+          : rows.length === 0
+            ? html`<${Notice} tone="ok">${filter === "retard" ? "Aucun paiement en retard." : "Aucun forfait ne se termine bientôt."}<//>`
+            : html`<${ClientTable} rows=${rows} today=${a.today} word=${word} onOpen=${open} />`}
+      </div>
+    </section>
+
+    <section class="section">
+      <${Notice} icon="info">${nb("Encaissement en ligne (carte, prélèvement), relances automatiques et factures conformes : dans la prochaine version.")}<//>
+    </section>
+    <${RemindSheet} target=${remind} onClose=${() => setRemind(null)} />
+  </div></div>`;
+}
+
+/** Les quatre chiffres du mois, comparés à la même période du mois dernier (ton neutre). @param {{ a: Activity, words: string }} p */
+function Kpis({ a, words }) {
+  const prev = monthShort(a.prevYm);
+  /** @param {number} d @param {(d: number) => string} fmt */
+  const cmp = (d, fmt) => (d === 0 ? { delta: `Stable vs ${prev}`, dir: /** @type {const} */ ("flat") } : { delta: `${fmt(d)} vs ${prev}`, dir: d > 0 ? /** @type {const} */ ("up") : /** @type {const} */ ("down") });
+  const paid = a.paidMonth || a.paidPrev ? cmp(a.paidMonth - a.paidPrev, signedMoney) : { delta: null, dir: /** @type {const} */ ("flat") };
+  const act = cmp(a.active - a.activePrev, d => `${d > 0 ? "+" : "−"}${num(Math.abs(d), 0)}`);
+  const ses = a.sessions || a.sessionsPrev ? cmp(a.sessions - a.sessionsPrev, d => `${d > 0 ? "+" : "−"}${num(Math.abs(d), 0)}`) : { delta: null, dir: /** @type {const} */ ("flat") };
+  const expectedSub = a.lateTotal > 0 ? html`<span class="cc-late-sub">dont ${money(a.lateTotal)} en retard</span>` : a.expected > 0 ? "Reste à encaisser" : "Rien en attente";
+  return html`<div>
+    <div class="kpis">
+      <${Card} class="cc-kpi"><${Stat} k="Encaissé ce mois" v=${money(a.paidMonth)} delta=${paid.delta} dir=${paid.dir} /><//>
+      <${Card} class="cc-kpi"><${Stat} k="Attendu ce mois" v=${money(a.expected)} sub=${expectedSub} /><//>
+      <${Card} class="cc-kpi"><${Stat} k=${`${cap(words)} actifs`} v=${num(a.active, 0)} delta=${act.delta} dir=${act.dir} /><//>
+      <${Card} class="cc-kpi"><${Stat} k="Séances réalisées" v=${num(a.sessions, 0)} delta=${ses.delta} dir=${ses.dir} /><//>
+    </div>
+    <p class="xs muted cc-foot">Comparaisons avec ${periodText(a.prevTo)}.</p>
+  </div>`;
+}
+
+/**
+ * Paiement en retard : marquer payé, ou relancer.
+ * @param {{ item: LateItem, sentAt: number|null, now: number, onOpen: (c: Client) => void, onPaid: (i: LateItem) => void, onRemind: () => void }} p
+ */
+function LateCard({ item, sentAt, now, onOpen, onPaid, onRemind }) {
+  const c = item.client, p = item.payment;
+  const name = `${c.firstName} ${c.lastName}`.trim();
+  return html`<${Card} class="cc-todo">
+    <div class="cc-todo-head">
+      <button type="button" class="cc-who" onClick=${() => onOpen(c)} aria-label=${`Fiche de ${name}`}>
+        <${Avatar} person=${c} />
+        <span class="grow stack" style="--gap:4px">
+          <span class="strong clamp1">${name}</span>
+          <span class="cc-todo-line"><${Status} tone="danger" icon="triangle-alert" label="En retard" />
+            <span class="small muted">de ${plural(item.daysLate, "jour")} · échéance du ${dm(p.date)}</span></span>
+          ${sentAt && html`<span class="small muted cc-sent"><${Icon} name="send" size=${14} /> Rappel envoyé ${fmtAgo(sentAt, now)}</span>`}
+        </span>
+      </button>
+      <span class="cc-amount tnum">${eur(p.amount)}</span>
+    </div>
+    <div class="cc-todo-actions">
+      <${Button} kind="ok-soft" icon="check" onClick=${() => onPaid(item)}>Marquer payé<//>
+      <${Button} kind="secondary" icon="send" onClick=${onRemind}>Relancer<//>
+    </div>
+  <//>`;
+}
+
+/** Forfait presque fini : proposer le renouvellement. @param {{ item: ForfaitItem, onOpen: (c: Client) => void, onRenew: () => void }} p */
+function ForfaitCard({ item, onOpen, onRenew }) {
+  const c = item.client, f = item.forfait;
+  const name = `${c.firstName} ${c.lastName}`.trim();
+  const line = f.left <= 0 ? `${f.total} séances utilisées`
+    : `${plural(f.left, "séance restante", "séances restantes")}${f.endsAround ? ` · fin vers le ${dm(f.endsAround)}` : ""}`;
+  return html`<${Card} class="cc-todo">
+    <div class="cc-todo-head">
+      <button type="button" class="cc-who" onClick=${() => onOpen(c)} aria-label=${`Fiche de ${name}`}>
+        <${Avatar} person=${c} />
+        <span class="grow stack" style="--gap:4px">
+          <span class="strong clamp1">${name}</span>
+          <span class="cc-todo-line"><${Status} tone="warn" icon="hourglass" label=${f.left <= 0 ? "Forfait terminé" : "Bientôt fini"} />
+            <span class="small muted">${line}</span></span>
+        </span>
+      </button>
+      <span class="cc-amount tnum" aria-label=${`${f.used} séances utilisées sur ${f.total}`}>${f.used}/${f.total}</span>
+    </div>
+    <${ProgressBar} value=${f.total ? f.used / f.total : 0} tone="warn" label=${`Forfait : ${f.used} séances sur ${f.total}`} height=${6} />
+    <div class="cc-todo-actions one">
+      <${Button} kind="secondary" icon="repeat" onClick=${onRenew}>Proposer le renouvellement<//>
+    </div>
+  <//>`;
+}
+
+/** Revenus des derniers mois (on ne montre pas les mois d'avant le premier paiement noté). @param {{ a: Activity }} p */
+function Revenue({ a }) {
+  let months = a.months;
+  const first = months.findIndex(m => m.paid > 0 || m.expected > 0);
+  if (first > 0) months = months.slice(Math.min(first, months.length - 3));
+  const cur = months[months.length - 1];
+  const total = months.reduce((s, m) => s + m.paid, 0);
+  const hasExpected = cur && cur.expected > 0;
+  return html`<${Card}>
+    <div class="between cc-rev-head">
+      <div class="stack" style="--gap:2px">
+        <span class="xs muted">${months.length > 1 ? `${cap(monthName(months[0].ym))} – ${monthName(cur.ym)}` : monthLabel(cur.ym)}</span>
+        <span class="mid-num">${money(total)}</span>
+      </div>
+      <span class="small muted cc-right">encaissés</span>
+    </div>
+    <div class="mt12"><${RevenueChart} months=${months} label=${`Revenus encaissés par mois, ${months.length} derniers mois`} /></div>
+    <div class="chart-legend" aria-hidden="true">
+      <span><i class="sw cc-sw-paid"></i>Encaissé</span>
+      ${hasExpected && html`<span><i class="sw cc-sw-exp"></i>${nb(`Attendu en ${monthName(cur.ym)} : ${money(cur.expected)}`)}</span>`}
+    </div>
+  <//>`;
+}
+
+/** Chiffre d'affaires de l'année face aux seuils (indicatifs), ton neutre, alerte ambre à 80 %. @param {{ a: Activity }} p */
+function Thresholds({ a }) {
+  const ts = a.thresholds;
+  const scale = ts[ts.length - 1].amount * 100;
+  const fill = Math.min(1, a.ytd / scale);
+  const near = ts.find(t => t.near);
+  const passed = ts.filter(t => t.passed);
+  const alert = !!near || passed.length > 0;
+  const next = ts.find(t => !t.passed);
+  return html`<${Card}>
+    <div class="between cc-rev-head">
+      <div class="stack" style="--gap:2px">
+        <span class="xs muted">Chiffre d'affaires ${a.year}, encaissé depuis le 1er janvier</span>
+        <span class="mid-num">${money(a.ytd)}</span>
+      </div>
+    </div>
+    <div class="cc-gauge mt16" role="img" aria-label=${`${money(a.ytd)} encaissés en ${a.year}. ${ts.map(t => `${t.label} : ${eur(t.amount)}, atteinte à ${Math.round(t.ratio * 100)} %`).join(". ")}.`}>
+      <div class=${`cc-gauge-track${alert ? " warn" : ""}`}><i style=${`width:${(fill * 100).toFixed(2)}%`}></i></div>
+      ${ts.map(t => {
+        const at = (t.amount * 100) / scale;
+        return html`<span key=${t.id} class=${`cc-tick${at >= 0.999 ? " end" : ""}${t.passed ? " passed" : ""}`} style=${`left:${(at * 100).toFixed(2)}%`}>
+          <b class="tnum">${eur(t.amount)}</b><span>${t.short}</span>
+        </span>`;
+      })}
+    </div>
+    <p class="small cc-gauge-text">${next
+      ? html`Encore <b class="tnum">${eur(Math.max(0, next.amount - Math.round(a.ytd) / 100))}</b> avant ${next.id === "tva" ? "la franchise de TVA" : "le plafond micro-entreprise"}.`
+      : html`Les deux seuils sont dépassés.`}</p>
+    ${alert && html`<div class="mt12"><${Notice} tone="warn" title=${near ? `Tu approches du seuil : ${near.short.toLowerCase()} (${Math.round(near.ratio * 100)} %)` : `Seuil dépassé : ${passed[passed.length - 1].short.toLowerCase()}`}>
+      Parles-en à ton comptable pour anticiper (TVA, statut).<//></div>`}
+    <p class="xs muted mt12 cc-note"><${Icon} name="info" size=${14} />Seuils indicatifs ${a.year} (prestations de services), à vérifier avec ton comptable. Calculé sur les paiements notés dans ${APP_NAME}.</p>
+  <//>`;
+}
+
+/** Tableau (écran large) ou rangées (téléphone). @param {{ rows: ClientRow[], today: string, word: string, onOpen: (c: Client) => void }} p */
+function ClientTable({ rows, today, word, onOpen }) {
+  return html`
+    <div class="cc-only-wide">
+      <div class="card cc-table-card">
+        <table class="cc-table">
+          <caption class="sr-only">Paiements et formules par ${word}</caption>
+          <thead><tr>
+            <th scope="col">${cap(word)}</th><th scope="col">Formule</th><th scope="col">Prix</th>
+            <th scope="col">Prochaine échéance</th><th scope="col">Séances</th><th scope="col">Dernier paiement</th>
+          </tr></thead>
+          <tbody>
+            ${rows.map(r => {
+              const c = r.client, name = `${c.firstName} ${c.lastName}`.trim();
+              return html`<tr key=${c.id} onClick=${() => onOpen(c)} class=${r.late.length ? "late" : undefined}>
+                <td><button type="button" class="cc-cell-who" onClick=${(/** @type {Event} */ e) => { e.stopPropagation(); onOpen(c); }} aria-label=${`Fiche de ${name}`}>
+                  <${Avatar} person=${c} size="s" /><span class="clamp1">${name}</span></button></td>
+                <td><span class="clamp1">${keep(formulaText(r))}</span></td>
+                <td class="tnum"><span class="clamp1">${keep(priceText(r))}</span></td>
+                <td><span class="clamp1">${dueText(r, today)}</span></td>
+                <td class="tnum">${r.forfait ? html`<span class="cc-ses">${sessionsText(r)}${r.forfaitSoon ? html` <${Icon} name="hourglass" size=${14} title="Forfait bientôt fini" />` : null}</span>` : sessionsText(r)}</td>
+                <td><${PayStatus} r=${r} /></td>
+              </tr>`;
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="cc-only-narrow">
+      <${List} label=${`Paiements par ${word}`}>
+        ${rows.map(r => {
+          const c = r.client;
+          return html`<${Row} key=${c.id} avatar=${html`<${Avatar} person=${c} />`} title=${`${c.firstName} ${c.lastName}`.trim()}
+            sub=${rowSub(r, today)}
+            right=${html`<${PayStatus} r=${r} />`} onClick=${() => onOpen(c)} />`;
+        })}
+      <//>
+    </div>`;
 }
