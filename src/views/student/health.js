@@ -1,8 +1,159 @@
 // @ts-check
-/* PROVISOIRE : écran en construction (remplacé par sa version complète). */
-import { html } from "../../lib/html.js";
-import { Empty, TopBar } from "../../ui/components.js";
+/* « Santé » : questionnaire (date, résultat, mise à jour), suivi par le coach d'un « oui », zones à ménager (ajout
+   avec note facultative passée au contrôle de sécurité, retrait annulable) et le rappel fixe des numéros d'urgence.
+   Vocabulaire : « zone à ménager », « parles-en à un professionnel de santé » ; jamais de vocabulaire médical. */
+import { html, useState } from "../../lib/html.js";
+import { store, useWorld, useNow } from "../../lib/store.js";
+import * as E from "../../engine/index.js";
+import { Button, Chip, Empty, IconButton, LinkButton, Notice, SectionHead, TextArea, TopBar } from "../../ui/components.js";
+import { Icon } from "../../ui/icons.js";
+import { Sheet } from "../../ui/sheet.js";
+import { useStopScreen, useToast } from "../../ui/screen.js";
+import { HEALTH_IDS, HEALTH_NOTICE, HEALTH_OK } from "../../domain/health.js";
+import { ZONES, zoneLabel } from "../../domain/zones.js";
+import { detectDanger } from "../../ai/safety.js";
+import { dayKey, fmtDM, fmtLong } from "../../lib/dates.js";
+import { cleanText } from "../../lib/format.js";
+import { HealthQuestions, allAnswered } from "./health-questions.js";
+import { SOLO_HEALTH_NOTICE } from "./onboarding-solo.js";
+import { NB } from "./settings-words.js";
+
 /** @param {{ base: string, mode?: 'demo'|'solo' }} props */
 export function HealthView({ base }) {
-  return html`<div class="scroll"><${TopBar} title="Santé" fallback=${base} /><div class="page"><${Empty} icon="hourglass" title="Santé" text="Écran en construction." /></div></div>`;
+  const w = useWorld();
+  const toast = useToast();
+  const stop = useStopScreen();
+  const now = useNow(60000);
+  const [quizOpen, setQuizOpen] = useState(false);
+  const [draft, setDraft] = useState(/** @type {Record<string, boolean>} */ ({}));
+  const [addOpen, setAddOpen] = useState(false);
+  const [zone, setZone] = useState(/** @type {string|null} */ (null));
+  const [note, setNote] = useState("");
+  const me = w.clients.find(c => c.id === w.me.clientId) || null;
+  if (!me) {
+    return html`<div class="scroll"><${TopBar} title="Santé" fallback=${`${base}/moi`} />
+      <div class="page"><${Empty} icon="user" title="Aucun profil" text="Choisis un élève dans le menu de la démo." /></div></div>`;
+  }
+  const coach = w.coach;
+  const name = coach ? coach.firstName : "";
+  const tz = E.tzOf(me);
+  const h = me.health || { answers: {}, date: "", flagged: false, zones: [] };
+  const zones = (Array.isArray(h.zones) ? h.zones : []).filter(z => z && typeof z.zone === "string");
+  const filled = !!h.date && HEALTH_IDS.every(id => typeof h.answers?.[id] === "boolean");
+  const notice = coach ? HEALTH_NOTICE.replace("Ton coach", name) : SOLO_HEALTH_NOTICE;
+  const free = ZONES.filter(z => !zones.some(x => x.zone === z.id));
+
+  const openQuiz = () => { setDraft({ ...(h.answers || {}) }); setQuizOpen(true); };
+  const saveQuiz = () => {
+    if (!allAnswered(draft)) return;
+    const t = Date.now();
+    const token = store.update("Questionnaire santé", x => E.answerHealth(x, { clientId: me.id, answers: draft }, t));
+    setQuizOpen(false);
+    if (token) toast("Questionnaire enregistré.", { tone: "ok", undo: () => store.revert(token) });
+  };
+  const openAdd = () => { setZone(null); setNote(""); setAddOpen(true); };
+  const saveZone = () => {
+    if (!zone) return;
+    const text = cleanText(note, 200);
+    const danger = text ? detectDanger(text) : null;
+    const t = Date.now();
+    const token = store.update("Zone à ménager", x => E.addZone(x, { clientId: me.id, zone, note: text }, t));
+    setAddOpen(false);
+    if (danger) { stop(/** @type {any} */ (danger.kind)); return; }
+    if (token) toast(`Zone à ménager ajoutée${NB}: ${zoneLabel(zone).toLowerCase()}.`, { tone: "ok", undo: () => store.revert(token) });
+  };
+  /** @param {string} id */
+  const removeZone = id => {
+    const token = store.update("Zone retirée", x => E.removeZone(x, { clientId: me.id, zone: id }, Date.now()));
+    if (token) toast(`Zone retirée${NB}: ${zoneLabel(id).toLowerCase()}.`, { undo: () => store.revert(token) });
+  };
+
+  return html`<div class="scroll">
+    <${TopBar} title="Santé" fallback=${`${base}/moi`} />
+    <div class="page">
+      <section class="section">
+        <${SectionHead} title="Questionnaire" />
+        <div class="card pad stack" style="--gap:12px">
+          <div class="sc-quiz-head">
+            <span class="tile" aria-hidden="true"><${Icon} name="clipboard-list" /></span>
+            <div class="grow stack" style="--gap:2px">
+              <div class="sc-fact-t">${filled ? `Rempli le ${fmtLong(h.date)}` : "Pas encore rempli"}</div>
+              <div class="sc-fact-s">Sept questions oui ou non, avant de reprendre.</div>
+            </div>
+          </div>
+          ${filled
+            ? (h.flagged
+              ? html`<${Notice} tone="info" icon="info">${notice}<//>`
+              : html`<${Notice} tone="ok">${HEALTH_OK}<//>`)
+            : html`<${Notice} tone="neutral">Quelques secondes, pour commencer en confiance. Ce n'est pas un avis médical.<//>`}
+          ${filled && h.flagged && coach && html`<p class=${`sc-ack${h.coachAck ? " ok" : ""}`}>
+            <${Icon} name=${h.coachAck ? "badge-check" : "clock"} />
+            <span>${h.coachAck ? `${name} a noté ton avis médical le ${fmtDM(dayKey(h.coachAck, tz))}.` : `${name} ne l'a pas encore vu.`}</span>
+          </p>`}
+          <div><${Button} kind=${filled ? "secondary" : "primary"} icon=${filled ? "pencil" : "clipboard-list"} onClick=${openQuiz}>
+            ${filled ? "Mettre à jour" : "Remplir le questionnaire"}<//></div>
+        </div>
+      </section>
+
+      <section class="section">
+        <${SectionHead} title="Zones à ménager" />
+        ${zones.length
+          ? html`<div class="sc-zones">
+              ${zones.map(z => html`<div class="sc-zone" key=${z.zone}>
+                <span class="tile warn" aria-hidden="true"><${Icon} name="person-standing" /></span>
+                <div class="grow stack sc-zone-body" style="--gap:2px">
+                  <div class="sc-zone-t">${zoneLabel(z.zone)}</div>
+                  ${z.since && html`<div class="sc-zone-s">${`Depuis le ${fmtDM(z.since)}`}</div>`}
+                  ${z.note && html`<p class="sc-zone-n">${z.note}</p>`}
+                </div>
+                <${IconButton} icon="trash-2" label=${`Retirer${NB}: ${zoneLabel(z.zone)}`} onClick=${() => removeZone(z.zone)} />
+              </div>`)}
+            </div>`
+          : html`<div class="card pad sc-zones-empty">
+              <div class="sc-fact-t">Aucune zone à ménager</div>
+              <div class="sc-fact-s">Si une partie du corps demande de la prudence (genou, dos…), ajoute-la : tes séances en tiendront compte.</div>
+            </div>`}
+        <p class="sc-hint">${coach
+          ? `Les exercices qui sollicitent ces zones sont remplacés par les alternatives prévues par ${name}.`
+          : "Les exercices qui sollicitent ces zones sont remplacés par les alternatives prévues dans ton programme."}</p>
+        ${free.length > 0 && html`<div class="mt8"><${Button} kind="soft" icon="plus" onClick=${openAdd}>Ajouter une zone<//></div>`}
+      </section>
+
+      <section class="section">
+        <div class="sc-sos" role="note">
+          <${Icon} name="phone" />
+          <div class="grow stack" style="--gap:10px">
+            <p>Douleur dans la poitrine, malaise, essoufflement inhabituel${NB}: appelle le 15 ou le 112.</p>
+            <div class="hstack wrap" style="--gap:8px">
+              <${LinkButton} href="tel:15" size="s" icon="phone" label="Appeler le 15">Appeler le 15<//>
+              <${LinkButton} href="tel:112" size="s" icon="phone" label="Appeler le 112">Appeler le 112<//>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <${Sheet} open=${quizOpen} onClose=${() => setQuizOpen(false)} title="Questionnaire santé" size="full"
+      footer=${html`<${Button} kind="secondary" onClick=${() => setQuizOpen(false)}>Annuler<//>
+        <${Button} kind="primary" disabled=${!allAnswered(draft)} onClick=${saveQuiz}>Enregistrer<//>`}>
+      <p class="sub small sc-sheet-lead">Vérifie chaque réponse : un « oui » ne bloque rien, il invite à en parler à un professionnel de santé.</p>
+      <${HealthQuestions} answers=${draft} onChange=${setDraft} idPrefix="sante-hq" flaggedText=${notice} okText=${HEALTH_OK} />
+    <//>
+
+    <${Sheet} open=${addOpen} onClose=${() => setAddOpen(false)} title="Ajouter une zone à ménager"
+      footer=${html`<${Button} kind="secondary" onClick=${() => setAddOpen(false)}>Annuler<//>
+        <${Button} kind="primary" disabled=${!zone} onClick=${saveZone}>Ajouter<//>`}>
+      <div class="stack" style="--gap:14px">
+        <div class="sc-chip-wrap" role="group" aria-label="Zone">
+          ${free.map(z => html`<${Chip} key=${z.id} pressed=${zone === z.id} onClick=${() => setZone(z.id)}>${z.label}<//>`)}
+        </div>
+        <label class="field">
+          <span class="label">Une précision${NB}? <span class="muted">Facultatif</span></span>
+          <${TextArea} value=${note} onInput=${setNote} rows=${3} maxLength=${200} label="Précision sur la zone"
+            placeholder="Par exemple : gêne en montant les escaliers." />
+          <span class="hint">${coach ? `${name} la verra avec la zone.` : "Elle reste sur ce téléphone."}</span>
+        </label>
+      </div>
+    <//>
+  </div>`;
 }

@@ -1,8 +1,99 @@
 // @ts-check
-/* PROVISOIRE : écran en construction (remplacé par sa version complète). */
+/* « Ce que {Coach} voit » : un interrupteur par type de donnée, ce qu'il contient et à quoi il sert, le dernier
+   accès du coach ; le cycle se règle en « Rien » ou « Phase seulement ». Chaque changement donne un reçu clair
+   (« Léa ne voit plus ton poids. ») avec Annuler. Export de mes données en un geste. */
 import { html } from "../../lib/html.js";
-import { Empty, TopBar } from "../../ui/components.js";
+import { useNav } from "../../lib/nav.js";
+import { store, useWorld, useNow } from "../../lib/store.js";
+import * as E from "../../engine/index.js";
+import { Badge, Button, Empty, Segmented, TopBar } from "../../ui/components.js";
+import { Icon } from "../../ui/icons.js";
+import { useToast } from "../../ui/screen.js";
+import { TOGGLE_SCOPES, consentReceipt, isShared, privateSummary, scopeOf, seenText, sharedSummary } from "./privacy-scopes.js";
+import { ScopeRow } from "./privacy-rows.js";
+import { downloadMyData } from "./settings-data.js";
+import { NB } from "./settings-words.js";
+
+/** @typedef {import("./privacy-scopes.js").ScopeId} ScopeId */
+
 /** @param {{ base: string, mode?: 'demo'|'solo' }} props */
 export function PrivacyView({ base }) {
-  return html`<div class="scroll"><${TopBar} title="Ce que ton coach voit" fallback=${base} /><div class="page"><${Empty} icon="hourglass" title="Ce que ton coach voit" text="Écran en construction." /></div></div>`;
+  const w = useWorld();
+  const nav = useNav();
+  const toast = useToast();
+  const now = useNow(30000);
+  const me = w.clients.find(c => c.id === w.me.clientId) || null;
+  const coach = w.coach;
+  if (!me || !coach) {
+    return html`<div class="scroll">
+      <${TopBar} title="Confidentialité" fallback=${`${base}/moi`} />
+      <div class="page"><${Empty} icon="smartphone" title="Tout reste sur ce téléphone"
+        text="Personne d'autre ne voit tes données. Tu peux les exporter ou les effacer dans Moi."
+        action=${html`<${Button} kind="soft" onClick=${() => nav.go(`${base}/moi`)}>Aller dans Moi<//>`} /></div>
+    </div>`;
+  }
+  const name = coach.firstName;
+  const tz = E.tzOf(me);
+  const consent = me.consent || /** @type {any} */ ({});
+  const views = consent.lastCoachView || {};
+  const cycleOn = !!(me.cycle && me.cycle.enabled);
+  const showCycle = cycleOn || me.sex !== "M";
+  const cyclePreview = cycleOn && consent.cycle === "phase" ? E.coachCycleView(w, me.id, now) : null;
+
+  /** @param {ScopeId} id @param {boolean|'rien'|'phase'} value */
+  const set = (id, value) => {
+    const t = Date.now();
+    const token = store.update(`Partage : ${scopeOf(id).title.toLowerCase()}`, x => E.setConsent(x, { clientId: me.id, scope: id, value }, t));
+    if (token) toast(consentReceipt(id, value, name), { icon: value === false || value === "rien" ? "eye-off" : "eye", undo: () => store.revert(token) });
+  };
+  const exportData = () => {
+    const file = downloadMyData(w, me.id, Date.now(), tz);
+    if (file) toast(`Fichier enregistré${NB}: ${file}`, { tone: "ok", icon: "download" });
+    else toast("L'export n'a pas pu se faire sur cet appareil.", { tone: "danger" });
+  };
+  /** @param {ScopeId} id */
+  const seen = id => (isShared(consent, id, cycleOn) ? seenText(views[id], now, tz, name) : `Non partagé${NB}: ${name} ne le voit pas`);
+  const priv = privateSummary(consent, showCycle && cycleOn);
+
+  return html`<div class="scroll">
+    <${TopBar} title=${`Ce que ${name} voit`} fallback=${`${base}/moi`} />
+    <div class="page">
+      <p class="sc-page-lead">Tu choisis. ${name} ne voit que ce que tu partages, et tu peux changer d'avis à tout moment.</p>
+
+      <div class="sc-glance" aria-label="En résumé">
+        <div class="sc-glance-row"><span class="sc-glance-k"><${Icon} name="eye" />Partagé</span><span class="sc-glance-v">${sharedSummary(consent, cycleOn)}</span></div>
+        ${priv && html`<div class="sc-glance-row"><span class="sc-glance-k"><${Icon} name="lock" />Privé</span><span class="sc-glance-v">${priv[0].toUpperCase() + priv.slice(1)}</span></div>`}
+      </div>
+
+      <section class="section">
+        <div class="sc-scopes">
+          <${ScopeRow} scope=${scopeOf("seances")} on=${true} coach=${name} seen=${seen("seances")} />
+          ${TOGGLE_SCOPES.map(id => html`<${ScopeRow} key=${id} scope=${scopeOf(id)} on=${!!consent[id]} coach=${name}
+            seen=${seen(id)} onChange=${(/** @type {boolean} */ v) => set(id, v)} />`)}
+          ${showCycle && (cycleOn
+            ? html`<${ScopeRow} scope=${scopeOf("cycle")} on=${consent.cycle === "phase"} coach=${name} right=${null}
+                seen=${seen("cycle")}>
+                <div class="sc-scope-seg">
+                  <${Segmented} value=${consent.cycle === "phase" ? "phase" : "rien"} label=${`Cycle : ce que ${name} voit`}
+                    options=${[{ value: "rien", label: "Rien" }, { value: "phase", label: "Phase seulement" }]}
+                    onChange=${(/** @type {'rien'|'phase'} */ v) => set("cycle", v)} />
+                </div>
+                <div class="sc-preview-line">${cyclePreview
+                  ? html`<${Icon} name="eye" /><span>${name} voit${NB}: « ${cyclePreview.label} »</span>`
+                  : html`<${Icon} name="eye-off" /><span>${name} ne voit rien de ton cycle.</span>`}</div>
+              <//>`
+            : html`<${ScopeRow} scope=${scopeOf("cycle")} on=${false} coach=${name} right=${html`<${Badge} icon="lock">Privé<//>`}
+                what="Le suivi du cycle est désactivé." why=${`Si tu l'actives, il reste privé tant que tu ne choisis pas de le partager avec ${name}.`}>
+                <div class="mt4"><button type="button" class="link" onClick=${() => nav.go(`${base}/cycle`)}>Ouvrir Mon cycle<//></div>
+              <//>`)}
+        </div>
+      </section>
+
+      <section class="section sc-privacy-foot">
+        <p class="sc-hint">Tes données servent uniquement à ton suivi, et tu peux les exporter à tout moment. Ce que tu ne partages pas n'apparaît nulle part chez ${name}.</p>
+        <${Button} kind="soft" icon="download" onClick=${exportData}>Exporter mes données<//>
+      </section>
+    </div>
+  </div>`;
 }
+

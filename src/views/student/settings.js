@@ -1,8 +1,278 @@
 // @ts-check
-/* PROVISOIRE : écran en construction (remplacé par sa version complète). */
-import { html } from "../../lib/html.js";
-import { Empty, TopBar } from "../../ui/components.js";
+/* « Moi » : profil, ce que le coach voit, cycle, santé, mes données, affichage, mentions, version.
+   En solo (pas de coach) : changer de programme, sauvegarder, restaurer, effacer, couleur de l'app. */
+import { html, useRef, useState } from "../../lib/html.js";
+import { useNav } from "../../lib/nav.js";
+import { store, useWorld, useNow, logError } from "../../lib/store.js";
+import * as E from "../../engine/index.js";
+import { Avatar, Badge, Card, Empty, List, PageHead, Row, SectionHead, Segmented } from "../../ui/components.js";
+import { Icon } from "../../ui/icons.js";
+import { Sheet } from "../../ui/sheet.js";
+import { useConfirm, useToast } from "../../ui/screen.js";
+import { applyAccent, setThemePref, themePref } from "../../ui/theme.js";
+import { haptic } from "../../lib/haptics.js";
+import { saveSoloAccent, soloAccent, wipeSolo } from "../shared/spaces.js";
+import { APP_NAME, VERSION, ACCENTS, DEFAULT_ACCENT } from "../../config.js";
+import { fmtDM, fmtLong } from "../../lib/dates.js";
+import { plural } from "../../lib/format.js";
+import { GOALS, LEVELS, programSummary, sessionMinutes } from "../../domain/program.js";
+import { sharedSummary } from "./privacy-scopes.js";
+import { downloadMyData, soloBackup, validateSoloBackup, downloadJSON, backupFileName, MAX_BACKUP_BYTES } from "./settings-data.js";
+import { LEVEL_NAME, LEVEL_TEXT, monthText, NB } from "./settings-words.js";
+
+/** @typedef {import("../../lib/types.js").World} World */
+/** @typedef {import("../../lib/types.js").Client} Client */
+/** @typedef {import("../../lib/types.js").Program} Program */
+/** @typedef {import("../../ui/theme.js").ThemePref} ThemePref */
+
+/** @type {{ value: ThemePref, label: string, icon: string }[]} */
+const THEMES = [
+  { value: "auto", label: "Auto", icon: "smartphone" },
+  { value: "clair", label: "Clair", icon: "sun" },
+  { value: "sombre", label: "Sombre", icon: "moon" },
+];
+
 /** @param {{ base: string, mode?: 'demo'|'solo' }} props */
-export function StudentSettings({ base }) {
-  return html`<div class="scroll"><${TopBar} title="Moi" fallback=${base} /><div class="page"><${Empty} icon="hourglass" title="Moi" text="Écran en construction." /></div></div>`;
+export function StudentSettings({ base, mode }) {
+  const w = useWorld();
+  const nav = useNav();
+  const toast = useToast();
+  const confirm = useConfirm();
+  const now = useNow(60000);
+  const [theme, setTheme] = useState(themePref());
+  const [accent, setAccent] = useState(() => soloAccent() || DEFAULT_ACCENT);
+  const [programsOpen, setProgramsOpen] = useState(false);
+  const file = useRef(/** @type {HTMLInputElement|null} */ (null));
+  if (!w) return null; // espace solo en cours d'effacement : l'écran s'en va
+  const me = w.clients.find(c => c.id === w.me.clientId) || null;
+  if (!me) {
+    return html`<div class="scroll"><div class="page"><${PageHead} title="Moi" />
+      <${Empty} icon="user" title="Aucun profil" text="Choisis un élève dans le menu de la démo." /></div></div>`;
+  }
+  const coach = w.coach;
+  const solo = mode === "solo" || !coach;
+  const tz = E.tzOf(me);
+  const today = E.todayOf(me, now);
+  const program = w.programs.find(p => p.id === me.programId) || null;
+  const consent = me.consent || /** @type {any} */ ({});
+  const cycleOn = !!(me.cycle && me.cycle.enabled);
+  const showCycle = cycleOn || me.sex !== "M";
+  const health = me.health || { answers: {}, date: "", flagged: false, zones: [] };
+  const zones = Array.isArray(health.zones) ? health.zones.length : 0;
+  const month = monthText(me.since, today);
+
+  const exportData = () => {
+    const t = Date.now();
+    const name = downloadMyData(w, me.id, t, tz);
+    if (name) toast(`Fichier enregistré${NB}: ${name}`, { tone: "ok", icon: "download" });
+    else toast("L'export n'a pas pu se faire sur cet appareil.", { tone: "danger" });
+  };
+  const backup = () => {
+    const t = Date.now();
+    const name = backupFileName(t, tz);
+    if (downloadJSON(soloBackup(w, t), name)) toast(`Sauvegarde enregistrée${NB}: ${name}`, { tone: "ok", icon: "download" });
+    else toast("La sauvegarde n'a pas pu se faire sur cet appareil.", { tone: "danger" });
+  };
+  /** @param {any} e */
+  const restore = async e => {
+    const input = /** @type {HTMLInputElement} */ (e.currentTarget);
+    const f = input.files && input.files[0];
+    input.value = "";
+    if (!f) return;
+    if (f.size > MAX_BACKUP_BYTES) { toast("Ce fichier est trop gros pour être une sauvegarde.", { tone: "danger" }); return; }
+    /** @type {unknown} */
+    let raw = null;
+    try { raw = JSON.parse(await f.text()); } catch { toast(`Ce fichier est illisible${NB}: ce n'est pas une sauvegarde ${APP_NAME}.`, { tone: "danger" }); return; }
+    const r = validateSoloBackup(raw);
+    if ("why" in r) { toast(r.why, { tone: "danger" }); return; }
+    const when = r.savedAt ? ` du ${fmtLong(r.savedAt)}` : "";
+    const ok = await confirm({
+      title: "Restaurer cette sauvegarde ?",
+      text: `Sauvegarde de ${r.firstName}${when}${NB}: ${plural(r.days, "journée notée", "journées notées")}, ${plural(r.sessions, "séance faite", "séances faites")}. Elle remplace tout ce qui est sur ce téléphone.`,
+      confirmLabel: "Restaurer", danger: true,
+    });
+    if (!ok) return;
+    try { await store.init(r.world); toast("Sauvegarde restaurée.", { tone: "ok" }); } catch { toast("Le stockage du téléphone n'a pas répondu. Réessaie.", { tone: "danger" }); }
+  };
+  const wipe = async () => {
+    const ok = await confirm({
+      title: "Effacer toutes tes données ?",
+      text: "Ton programme, tes séances, tes notes et tes réglages seront supprimés de ce téléphone. Crée une sauvegarde avant si tu veux les garder. C'est définitif.",
+      confirmLabel: "Tout effacer", danger: true,
+    });
+    if (!ok) return;
+    haptic("warn");
+    // Monde, fichiers (vocaux, photos) et couleur ; puis retour à l'accueil, avec la couleur d'origine.
+    try { await wipeSolo(); } catch (e) { logError("effacer-solo", e); }
+    applyAccent(DEFAULT_ACCENT);
+    nav.go("/", { replace: true });
+  };
+  /** @param {ThemePref} v */
+  const pickTheme = v => { setThemePref(v); setTheme(v); };
+  /** @param {string} c */
+  const pickAccent = c => { haptic("tick"); saveSoloAccent(c); applyAccent(c); setAccent(c); };
+  const openLegal = () => {
+    if (nav.root === "/") nav.go("/mentions");
+    else window.open("#/mentions", "_blank", "noopener"); // mode présentation : l'app garde son cadre
+  };
+  /** @param {Program} t */
+  const changeProgram = async t => {
+    setProgramsOpen(false);
+    if (program && (program.templateId === t.id || program.id === t.id)) { toast("C'est déjà ton programme."); return; }
+    if (E.sessionInProgress(w, me.id, Date.now())) { toast("Termine d'abord ta séance en cours.", { tone: "danger" }); return; }
+    const ok = await confirm({
+      title: `Passer à « ${t.name} » ?`,
+      text: "Ton programme actuel s'arrête ; le nouveau commence à ta prochaine séance. Tout ton historique est gardé.",
+      confirmLabel: "Changer de programme",
+    });
+    if (!ok) return;
+    const t0 = Date.now();
+    const token = store.update("Changer de programme", x => E.assignProgram(x, { templateId: t.id, clientIds: [me.id] }, t0));
+    if (token) toast(`Nouveau programme${NB}: ${t.name}.`, { tone: "ok", undo: () => store.revert(token) });
+  };
+
+  const cycleSub = !cycleOn ? "Désactivé" : consent.cycle === "phase" ? `Partagé${NB}: phase` : "Privé";
+  const healthSub = [
+    health.date ? `Questionnaire du ${fmtDM(health.date)}` : "Questionnaire à remplir",
+    zones ? plural(zones, "zone à ménager", "zones à ménager") : "aucune zone à ménager",
+  ].join(" · ");
+  const goalLabel = me.goal && me.goal.label ? me.goal.label : (GOALS.find(g => g.id === me.goal?.type)?.label || "");
+
+  return html`<div class="scroll"><div class="page">
+    <${PageHead} title="Moi" />
+
+    <section class="section">
+      <${Card} pad="l" class="sc-profile">
+        <div class="sc-profile-top">
+          <${Avatar} person=${me} size="xl" />
+          <div class="grow stack" style="--gap:4px">
+            <div class="h2 sc-profile-name">${me.firstName}${me.lastName ? ` ${me.lastName}` : ""}</div>
+            ${goalLabel && html`<div class="sc-profile-goal"><${Icon} name="target" /><span>Objectif${NB}: ${goalLabel}</span></div>`}
+          </div>
+        </div>
+        <div class="sc-facts">
+          <div class="sc-fact">
+            <span class="tile" aria-hidden="true"><${Icon} name="layers" /></span>
+            <div class="grow stack" style="--gap:2px">
+              <div class="sc-fact-t">Niveau ${LEVEL_NAME[me.level] || "Essentiel"}${coach ? `, choisi par ${coach.firstName}` : ""}</div>
+              <div class="sc-fact-s">${LEVEL_TEXT[me.level] || LEVEL_TEXT.essentiel}</div>
+            </div>
+          </div>
+          ${month && html`<div class="sc-fact">
+            <span class="tile" aria-hidden="true"><${Icon} name="calendar" /></span>
+            <div class="grow stack" style="--gap:4px">
+              <div class="sc-fact-t">${coach ? `Avec ${coach.firstName} depuis ${month}` : `Sur ${APP_NAME} depuis ${month}`}</div>
+              ${coach && coach.proCard && html`<div class="sc-fact-s sc-pro"><${Icon} name="badge-check" />Carte professionnelle renseignée</div>`}
+            </div>
+          </div>`}
+        </div>
+      <//>
+    </section>
+
+    <section class="section">
+      <${SectionHead} title="Mon suivi" />
+      <${List}>
+        ${!solo && html`<${Row} icon="eye" title=${`Ce que ${coach ? coach.firstName : "ton coach"} voit`} sub=${sharedSummary(consent, cycleOn)}
+          onClick=${() => nav.go(`${base}/confidentialite`)} />`}
+        ${showCycle && html`<${Row} icon="droplet" title="Mon cycle" sub=${cycleSub} onClick=${() => nav.go(`${base}/cycle`)} />`}
+        <${Row} icon="heart" title="Santé" sub=${healthSub} onClick=${() => nav.go(`${base}/sante`)} />
+      <//>
+    </section>
+
+    ${solo && html`<section class="section">
+      <${SectionHead} title="Mon programme" />
+      <${List}>
+        <${Row} icon="clipboard-list" title="Changer de programme"
+          sub=${program ? `${program.name} · ${programSummary(program)}` : "Aucun programme en cours"} onClick=${() => setProgramsOpen(true)} />
+      <//>
+    </section>`}
+
+    <section class="section">
+      <${SectionHead} title="Mes données" />
+      <${List}>
+        <${Row} icon="download" title="Exporter mes données" sub="Un fichier lisible : profil, séances, messages, bilans." onClick=${exportData} />
+        ${solo && html`<${Row} icon="file-up" title="Créer une sauvegarde" sub="Pour retrouver tout ton suivi sur ce téléphone ou un autre." onClick=${backup} />`}
+        ${solo && html`<${Row} icon="upload" title="Restaurer une sauvegarde" sub="Remplace les données de ce téléphone." onClick=${() => file.current?.click()} />`}
+        ${solo && html`<${Row} icon="trash-2" tone="danger" title="Effacer mes données" sub="Tout ce qui est sur ce téléphone, définitivement." onClick=${wipe} />`}
+      <//>
+      ${solo && html`<input ref=${file} type="file" accept="application/json,.json" class="sr-only" tabindex="-1" aria-hidden="true" onChange=${restore} />`}
+      <p class="sc-hint">${solo
+        ? "Tes données restent sur ce téléphone : ni compte, ni serveur."
+        : `Tes données servent uniquement à ton suivi avec ${coach ? coach.firstName : "ton coach"}.`}</p>
+    </section>
+
+    <section class="section">
+      <${SectionHead} title="Affichage" />
+      <div class="card pad stack" style="--gap:14px">
+        <div class="sc-set">
+          <span class="sc-set-l" id="sc-theme">Thème</span>
+          <${Segmented} value=${theme} options=${THEMES} onChange=${pickTheme} label="Thème" />
+        </div>
+        ${solo && html`<div class="sc-set">
+          <span class="sc-set-l">Couleur</span>
+          <div class="sc-swatches compact" role="radiogroup" aria-label="Couleur de l'app">
+            ${ACCENTS.map(a => html`<button type="button" key=${a.color} class="sc-swatch" role="radio" aria-checked=${String(accent === a.color)}
+                aria-label=${a.name} title=${a.name} style=${`--sw:${a.color}`} onClick=${() => pickAccent(a.color)}>
+              <span class="sc-swatch-dot" aria-hidden="true"><${Icon} name="check" stroke=${3} /></span>
+            </button>`)}
+          </div>
+        </div>`}
+      </div>
+    </section>
+
+    <section class="section">
+      <${SectionHead} title="À propos" />
+      <${List}>
+        <${Row} icon="file-text" tone="neutral" title="Mentions et confidentialité" sub="Ce que fait l'app, où vont tes données." onClick=${openLegal} />
+      <//>
+      <p class="sc-version">${APP_NAME} · version ${VERSION}${solo ? "" : " · démo, personnes fictives"}</p>
+    </section>
+
+    ${solo && html`<${ProgramSheet} open=${programsOpen} onClose=${() => setProgramsOpen(false)} w=${w} me=${me}
+      current=${program} onPick=${changeProgram} />`}
+  </div></div>`;
 }
+
+/**
+ * Bibliothèque de programmes (solo) : ceux de ton objectif d'abord, puis ceux de ton niveau.
+ * @param {{ open: boolean, onClose: () => void, w: World, me: Client, current: Program|null, onPick: (t: Program) => void }} p
+ */
+function ProgramSheet({ open, onClose, w, me, current, onPick }) {
+  if (!open) return null;
+  const rank = { essentiel: 0, complet: 1, expert: 2, tous: 1 };
+  const list = E.templatesOf(w).slice().sort((a, b) => {
+    const ga = a.goal === me.goal.type ? 0 : 1, gb = b.goal === me.goal.type ? 0 : 1;
+    if (ga !== gb) return ga - gb;
+    const la = Math.abs((rank[a.level] ?? 1) - (rank[me.level] ?? 1)), lb = Math.abs((rank[b.level] ?? 1) - (rank[me.level] ?? 1));
+    return la - lb || a.name.localeCompare(b.name, "fr");
+  });
+  const curTpl = current ? current.templateId || current.id : "";
+  return html`<${Sheet} open=${open} onClose=${onClose} title="Changer de programme" size="full">
+    <p class="sub small sc-sheet-lead">Le nouveau programme commence à ta prochaine séance. Ton historique est gardé.</p>
+    <div class="stack" style="--gap:10px">
+      ${list.map(t => {
+        const mins = t.sessions.map(s => sessionMinutes(s)).filter(m => m > 0);
+        const lo = mins.length ? Math.min(...mins) : 0, hi = mins.length ? Math.max(...mins) : 0;
+        const isCur = t.id === curTpl;
+        const level = LEVELS.find(l => l.id === t.level)?.label || "";
+        const goal = GOALS.find(g => g.id === t.goal)?.label || "";
+        return html`<button type="button" key=${t.id} class=${`sc-prop${isCur ? " selected" : ""}`} onClick=${() => onPick(t)}
+            aria-current=${isCur ? "true" : undefined}>
+          <span class="sc-prop-head">
+            <span class="grow stack" style="--gap:4px">
+              ${isCur && html`<span class="sc-prop-best"><${Icon} name="circle-check" />En cours</span>`}
+              <span class="sc-prop-t">${t.name}</span>
+              <span class="sc-prop-s">${programSummary(t)}${lo ? ` · ${lo === hi ? `${lo} min` : `${lo} à ${hi} min`}` : ""}</span>
+            </span>
+            <${Icon} name="chevron-right" class="sc-prop-chev" />
+          </span>
+          <span class="sc-prop-tags">
+            ${goal && html`<${Badge} tone=${t.goal === me.goal.type ? "accent" : "neutral"}>${goal}<//>`}
+            ${level && html`<${Badge}>${level}<//>`}
+          </span>
+        </button>`;
+      })}
+    </div>
+  <//>`;
+}
+

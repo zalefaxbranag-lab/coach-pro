@@ -1,0 +1,108 @@
+// @ts-check
+/* « Ce que ton coach voit » : les périmètres partagés, leurs textes et leurs résumés. Pur (aucun DOM, aucune horloge) :
+   utilisé par l'écran de confidentialité, l'accueil de l'élève invité et l'écran Moi. */
+import { dayKey, diffDays, dayName, weekday, fmtDM, fmtTime } from "../../lib/dates.js";
+import { joinFr } from "../../lib/format.js";
+
+/** @typedef {import("../../lib/types.js").Consent} Consent */
+/** @typedef {import("../../lib/types.js").Level} Level */
+/** @typedef {'seances'|'forme'|'corps'|'nutrition'|'photos'|'cycle'} ScopeId */
+/** @typedef {'forme'|'corps'|'nutrition'|'photos'} ToggleScope */
+/**
+ * @typedef {{ id: ScopeId, icon: string, title: string, what: string, why: string, noun: string, short: string,
+ *   locked?: boolean }} Scope
+ */
+
+/** Les périmètres, dans l'ordre d'affichage. `noun` sert aux reçus (« Léa ne voit plus ton poids »). @type {Scope[]} */
+export const SCOPES = [
+  { id: "seances", icon: "dumbbell", title: "Séances", short: "séances", noun: "tes séances", locked: true,
+    what: "Séances faites, séries, charges et ressenti.",
+    why: "Toujours partagées : c'est nécessaire pour adapter ton programme." },
+  { id: "forme", icon: "battery-medium", title: "Forme du jour", short: "forme", noun: "ta forme du jour",
+    what: "Sommeil, énergie et douleurs.",
+    why: "Pour adapter ta séance les jours où ça ne va pas." },
+  { id: "corps", icon: "scale", title: "Corps", short: "poids", noun: "ton poids",
+    what: "Ton poids et sa moyenne sur 7 jours.",
+    why: "Pour suivre ta progression vers ton objectif." },
+  { id: "nutrition", icon: "utensils", title: "Nutrition", short: "repas", noun: "tes repas",
+    what: "Tes repas, calories et protéines.",
+    why: "Pour ajuster tes repères de la journée." },
+  { id: "photos", icon: "camera", title: "Photos", short: "photos", noun: "tes photos",
+    what: "Tes photos de progression.",
+    why: "Pour voir ce que la balance ne montre pas." },
+  { id: "cycle", icon: "droplet", title: "Cycle", short: "phase du cycle", noun: "ton cycle",
+    what: "Seulement la phase : le jour de ton cycle et si tu as tes règles.",
+    why: "Jamais les dates ni le détail de tes notes." },
+];
+
+/** @param {ScopeId} id @returns {Scope} */
+export const scopeOf = id => /** @type {Scope} */ (SCOPES.find(s => s.id === id));
+
+/** Les quatre périmètres réglables par un interrupteur. @type {ToggleScope[]} */
+export const TOGGLE_SCOPES = ["forme", "corps", "nutrition", "photos"];
+
+/**
+ * Le périmètre est-il partagé ? Séances : toujours. Cycle : seulement en « phase » ET si le suivi est activé.
+ * @param {Partial<Consent>|null|undefined} consent @param {ScopeId} id @param {boolean} [cycleOn]
+ */
+export function isShared(consent, id, cycleOn = true) {
+  if (id === "seances") return true;
+  const c = consent || {};
+  if (id === "cycle") return cycleOn && c.cycle === "phase";
+  return c[id] === true;
+}
+
+/**
+ * Résumé court de ce qui est partagé : « Séances, forme et poids ».
+ * @param {Partial<Consent>|null|undefined} consent @param {boolean} [cycleOn]
+ */
+export function sharedSummary(consent, cycleOn = false) {
+  const parts = SCOPES.filter(s => isShared(consent, s.id, cycleOn)).map(s => s.short);
+  const txt = joinFr(parts);
+  return txt ? txt[0].toUpperCase() + txt.slice(1) : "Séances";
+}
+
+/**
+ * Ce qui reste privé : « photos et cycle » (vide si tout est partagé).
+ * @param {Partial<Consent>|null|undefined} consent @param {boolean} [cycleOn]
+ */
+export function privateSummary(consent, cycleOn = false) {
+  return joinFr(SCOPES.filter(s => !isShared(consent, s.id, cycleOn)).map(s => (s.id === "cycle" ? "cycle" : s.short)));
+}
+
+/**
+ * Réglages proposés à l'accueil de l'élève invité : forme oui ; corps et nutrition à partir du niveau Complet ;
+ * photos non ; cycle : rien.
+ * @param {Level|undefined} level @returns {Record<ToggleScope, boolean>}
+ */
+export function consentPreset(level) {
+  const full = level === "complet" || level === "expert";
+  return { forme: true, corps: full, nutrition: full, photos: false };
+}
+
+/**
+ * Texte du reçu après un changement : « Léa ne voit plus ton poids. ».
+ * @param {ScopeId} id @param {boolean|'rien'|'phase'} value @param {string} coach
+ */
+export function consentReceipt(id, value, coach) {
+  if (id === "cycle") return value === "phase" ? `${coach} voit la phase de ton cycle, jamais les dates.` : `${coach} ne voit plus rien de ton cycle.`;
+  const s = scopeOf(id);
+  return value ? `${coach} voit maintenant ${s.noun}.` : `${coach} ne voit plus ${s.noun}.`;
+}
+
+/**
+ * Dernier accès du coach à un périmètre : « Vu par Léa hier à 18 h 12 », « Vu par Léa le 3 déc. » ;
+ * « Pas encore consulté » si jamais.
+ * @param {number|undefined} ts @param {number} now @param {string} tz @param {string} coach
+ */
+export function seenText(ts, now, tz, coach) {
+  if (typeof ts !== "number" || !Number.isFinite(ts) || ts <= 0) return "Pas encore consulté";
+  const t = Math.min(ts, now);
+  const key = dayKey(t, tz), today = dayKey(now, tz);
+  const n = diffDays(key, today);
+  const time = fmtTime(t, tz);
+  if (n <= 0) return now - t < 60000 ? `Vu par ${coach} à l'instant` : `Vu par ${coach} aujourd'hui à ${time}`;
+  if (n === 1) return `Vu par ${coach} hier à ${time}`;
+  if (n < 7) return `Vu par ${coach} ${dayName(weekday(key))} à ${time}`;
+  return `Vu par ${coach} le ${fmtDM(key)}`;
+}
