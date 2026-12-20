@@ -1,0 +1,218 @@
+// @ts-check
+/* Séance guidée, après : récapitulatif (durée, séries, records, tonnage en Expert), effort ressenti, mot au coach
+   (texte, note vocale si possible), puis écran de félicitations sobre. Aussi : « séance déjà faite aujourd'hui ». */
+import { html, useEffect, useRef, useState } from "../../lib/html.js";
+import { store, putBlob, useNow } from "../../lib/store.js";
+import { useNav } from "../../lib/nav.js";
+import { haptic } from "../../lib/haptics.js";
+import { setBusy } from "../../lib/busy.js";
+import { canRecord, startRecording, urlFor, release } from "../../lib/audio.js";
+import { num, plural } from "../../lib/format.js";
+import { fmtDayRel, fmtDuration } from "../../lib/dates.js";
+import * as E from "../../engine/index.js";
+import { getExercise } from "../../domain/exercises.js";
+import { detectDanger } from "../../ai/safety.js";
+import { Button, Notice, TextArea, TopBar, Stat } from "../../ui/components.js";
+import { Icon } from "../../ui/icons.js";
+import { useToast, useStopScreen } from "../../ui/screen.js";
+import { RPE_SIMPLE, rpeWord, sessionRecords, tonnage, minutesSince, clock, countRecords } from "./session-plan.js";
+
+/** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
+/** @typedef {import("../../lib/types.js").Client} Client */
+/** @typedef {import("../../lib/types.js").World} World */
+/** @typedef {import("../../lib/types.js").SessionLog} SessionLog */
+
+const cx = (/** @type {any[]} */ ...a) => a.filter(Boolean).join(" ");
+/** @param {string} id */
+const nameOf = id => getExercise(id)?.name || "Exercice";
+
+/** Records d'une séance, en liste. @param {{ log: SessionLog }} p */
+function Records({ log }) {
+  const recs = sessionRecords(log, nameOf);
+  if (!recs.length) return null;
+  return html`<div class="list sa-recs">
+    ${recs.map(r => html`<div class="row" key=${r.exerciseId}>
+      <span class="tile warn" aria-hidden="true"><${Icon} name="trophy" /></span>
+      <span class="grow stack" style="--gap:2px"><span class="title clamp2 wrap-any">${r.name}</span><span class="subline tnum">${r.text}</span></span>
+      <span class="sa-pr"><${Icon} name="trophy" />Record</span>
+    </div>`)}
+  </div>`;
+}
+
+/**
+ * Fin de séance : le récapitulatif et deux questions faciles. Rien n'est enregistré tant que l'élève n'a pas validé ;
+ * « Reprendre » revient à la séance.
+ * @param {{ base: string, mode: 'demo'|'solo', me: Client, w: World, plan: TodayPlan, log: SessionLog,
+ *   onBack: () => void, onDone: () => void }} p
+ */
+export function FinishView({ mode, me, w, plan, log, onBack, onDone }) {
+  const toast = useToast();
+  const stop = useStopScreen();
+  const now = useNow(15000);
+  const coach = mode === "demo" ? w.coach : null;
+  const level = me.level || "essentiel";
+  const [rpe, setRpe] = useState(/** @type {number|null} */ (null));
+  const [note, setNote] = useState("");
+  const [rec, setRec] = useState(/** @type {null|{stop: () => Promise<any>, cancel: () => void}} */ (null));
+  const [recSec, setRecSec] = useState(0);
+  const [voice, setVoice] = useState(/** @type {null|{blobId: string, sec: number, url: string}} */ (null));
+  const [saving, setSaving] = useState(false);
+  const voiceRef = useRef(voice);
+  voiceRef.current = voice;
+  useEffect(() => () => { release(voiceRef.current?.url); setBusy("note-vocale", false); }, []);
+  const sets = log.sets || [];
+  const planned = Math.max(plan.setsPlanned, sets.length);
+  const prs = countRecords(sets);
+  const mins = minutesSince(log.startedAt, now);
+  // Exercices touchés / prévus : le même compte que « 8 exercices » sur Aujourd'hui.
+  const exPlanned = plan.items.length;
+  const exTouched = plan.items.filter(it => sets.some(s => s.itemId === it.itemId)).length;
+  const modeLine = plan.mode === "prudente" ? "Séance prudente aujourd'hui : c'était le bon choix." : plan.mode === "legere" ? "Séance légère aujourd'hui : c'était le bon choix." : "";
+
+  /** @param {{blob: Blob, sec: number}|null} res */
+  const keep = async res => {
+    setRec(null);
+    setBusy("note-vocale", false);
+    if (!res) return;
+    try {
+      const id = await putBlob(res.blob);
+      release(voiceRef.current?.url);
+      setVoice({ blobId: id, sec: Math.max(1, Math.min(120, res.sec)), url: urlFor(res.blob) });
+    } catch { toast("La note vocale n'a pas pu être gardée.", { tone: "danger" }); }
+  };
+  const startRec = async () => {
+    try {
+      setRecSec(0);
+      const r = await startRecording({ maxSec: 120, onTick: setRecSec, onAutoStop: keep });
+      setBusy("note-vocale", true);
+      setRec(r);
+      haptic("tap");
+    } catch (e) { toast(e instanceof Error ? e.message : "Micro indisponible.", { tone: "danger" }); }
+  };
+  const stopRec = async () => { if (rec) keep(await rec.stop()); };
+
+  const save = () => {
+    if (saving) return;
+    if (rec) { rec.cancel(); setRec(null); setBusy("note-vocale", false); }
+    const text = note.trim();
+    const danger = text ? detectDanger(text) : null;
+    const at = Date.now();
+    const v = voice;
+    setSaving(true);
+    const token = store.update("Séance terminée", x => {
+      let n = E.finishSession(x, { clientId: me.id, logId: log.id, rpe: rpe ?? undefined, note: text || undefined }, at);
+      if (n !== x && v && coach) {
+        n = E.sendMessage(n, { clientId: me.id, from: "eleve", kind: "vocal", blobId: v.blobId, sec: v.sec, ref: { type: "seance", id: log.id, label: log.name } }, at);
+      }
+      return n;
+    }, { undoable: false });
+    setSaving(false);
+    if (!token) { toast("La séance n'a pas pu être enregistrée. Réessaie.", { tone: "danger" }); return; }
+    haptic("success");
+    onDone();
+    if (danger) stop(danger.kind);
+  };
+
+  const rpeOptions = level === "essentiel" ? RPE_SIMPLE : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => ({ value: n, label: String(n) }));
+  return html`<div class="sa-run">
+    <div class="scroll">
+      <${TopBar} title="Fin de séance" onBack=${onBack} />
+      <div class="page sa-finish">
+        <div class="kpis">
+          <div class="card pad"><${Stat} k="Durée" v=${fmtDuration(mins)} /></div>
+          <div class="card pad"><${Stat} k="Séries" v=${html`${sets.length}<span class="sa-of"> / ${planned}</span>`} /></div>
+          <div class="card pad"><${Stat} k="Records" v=${prs ? String(prs) : "—"} sub=${prs ? "" : "Pas cette fois"} /></div>
+          ${level === "expert"
+            ? html`<div class="card pad"><${Stat} k="Tonnage" v=${`${num(tonnage(sets), 0)} kg`} /></div>`
+            : html`<div class="card pad"><${Stat} k="Exercices" v=${html`${exTouched}<span class="sa-of"> / ${Math.max(exPlanned, exTouched)}</span>`} /></div>`}
+        </div>
+        ${modeLine && html`<p class="small sub mt12">${modeLine}</p>`}
+        ${prs > 0 && html`<section class="section"><div class="section-head"><h2 class="h3">Tes records</h2></div><${Records} log=${log} /></section>`}
+        <section class="section">
+          <div class="section-head"><h2 class="h3">Comment c'était, dans l'ensemble ?</h2></div>
+          <div class=${cx("sa-rpe", level === "essentiel" && "simple")} role="group" aria-label="Effort ressenti">
+            ${rpeOptions.map(o => html`<button type="button" key=${o.value} aria-pressed=${String(rpe === o.value)}
+                aria-label=${level === "essentiel" ? o.label : `${o.value} sur 10 : ${rpeWord(o.value)}`}
+                onClick=${() => { haptic("tick"); setRpe(o.value); }}>${o.label}</button>`)}
+          </div>
+          <p class="small sub sa-rpe-word" aria-live="polite">${rpe === null ? (level === "essentiel" ? "Touche le mot qui te ressemble." : "1 : très facile · 10 : maximal") : level === "essentiel" ? "" : `${rpe}/10 · ${rpeWord(rpe)}`}</p>
+        </section>
+        <section class="section">
+          <div class="section-head"><h2 class="h3">${coach ? `Un mot pour ${coach.firstName} ?` : "Une note pour toi ?"}</h2><span class="small muted">Facultatif</span></div>
+          <${TextArea} value=${note} onInput=${setNote} rows=${3} maxLength=${1000} label=${coach ? `Message pour ${coach.firstName}` : "Note de séance"}
+            placeholder=${coach ? "Ce qui a été facile, dur, une gêne…" : "Ce que tu veux retenir pour la prochaine fois"} />
+          ${coach && canRecord() && html`<div class="sa-voice mt8">
+            ${rec
+              ? html`<${Button} kind="danger-soft" icon="square" onClick=${stopRec}>Arrêter · <span class="tnum">${clock(recSec)}</span><//><span class="small muted">Enregistrement…</span>`
+              : voice
+                ? html`<audio class="sa-audio" controls src=${voice.url} preload="metadata"></audio>
+                    <button type="button" class="sa-link" onClick=${() => { release(voice.url); setVoice(null); }}><${Icon} name="trash-2" size=${16} />Effacer</button>`
+                : html`<${Button} kind="secondary" icon="mic" onClick=${startRec}>Note vocale<//>`}
+          </div>`}
+          ${coach && html`<p class="xs muted mt8">${coach.firstName} verra ta séance${note.trim() || voice ? " et ton mot" : ""} dans ton suivi.</p>`}
+        </section>
+      </div>
+    </div>
+    <div class="sa-dock"><div class="sa-dock-in">
+      <${Button} size="l" block icon="check" loading=${saving} onClick=${save}>Enregistrer la séance<//>
+    </div></div>
+  </div>`;
+}
+
+/**
+ * Félicitations, sobres et chaleureuses.
+ * @param {{ base: string, mode: 'demo'|'solo', me: Client, w: World, logId: string, date: string }} p
+ */
+export function Congrats({ base, mode, me, w, logId, date }) {
+  const nav = useNav();
+  const now = useNow(60000);
+  useEffect(() => { haptic("success"); }, []);
+  const day = E.daysOf(w, me.id)[date];
+  const log = day ? (day.sessions || []).find(l => l.id === logId) || null : null;
+  const coach = mode === "demo" ? w.coach : null;
+  const ag = E.agendaFor(w, me.id, now);
+  const next = ag && ag.next;
+  const mins = log && log.endedAt ? Math.max(1, Math.round((log.endedAt - log.startedAt) / 60000)) : null;
+  const n = log ? (log.sets || []).length : 0;
+  const prs = log ? countRecords(log.sets) : 0;
+  return html`<div class="scroll">
+    <div class="page sa-congrats">
+      <div class="sa-congrats-ico" aria-hidden="true"><${Icon} name="check" stroke=${3} /></div>
+      <h1 class="h1">Séance enregistrée</h1>
+      <p class="sub tnum">${[log ? log.name : "", mins ? fmtDuration(mins) : "", plural(n, "série")].filter(Boolean).join(" · ")}</p>
+      ${prs > 0 && html`<p class="sa-congrats-pr"><${Icon} name="trophy" />${prs > 1 ? `${prs} records aujourd'hui` : "Un record aujourd'hui"}</p>`}
+      <p class="sa-congrats-msg">${coach ? `Bien joué, ${me.firstName}. ${coach.firstName} la verra dans ton suivi.` : `Bien joué, ${me.firstName}. Récupère bien : c'est là que tu progresses.`}</p>
+      ${log && prs > 0 && html`<div class="sa-congrats-recs"><${Records} log=${log} /></div>`}
+      ${next && html`<div class="card pad sa-congrats-next">
+        <span class="tile" aria-hidden="true"><${Icon} name="calendar" /></span>
+        <span class="grow stack" style="--gap:2px"><span class="small muted">Prochaine séance</span><span class="strong clamp1">${next.name} · ${fmtDayRel(next.date, ag ? ag.date : date)}</span></span>
+      </div>`}
+      <${Button} size="l" block icon="house" class="mt24" onClick=${() => nav.go(base, { replace: true })}>Retour à Aujourd'hui<//>
+      <${Button} kind="ghost" block class="mt8" onClick=${() => nav.go(`${base}/progres`, { replace: true })}>Voir mes progrès<//>
+    </div>
+  </div>`;
+}
+
+/**
+ * Séance déjà faite (ou arrêtée) aujourd'hui : ce qui a été fait, et pourquoi on n'en recommence pas une.
+ * @param {{ base: string, me: Client, w: World, log: SessionLog, date: string, reason: string }} p
+ */
+export function DoneToday({ base, me, log, reason }) {
+  const nav = useNav();
+  const sets = log.sets || [];
+  const mins = log.endedAt ? Math.max(1, Math.round((log.endedAt - log.startedAt) / 60000)) : null;
+  const level = me.level || "essentiel";
+  return html`<div class="scroll"><${TopBar} title="Séance du jour" fallback=${base} />
+    <div class="page stack" style="--gap:16px">
+      <div class="card pad-l sa-donetoday">
+        <div class="hstack"><span class="sa-alldone-ico" aria-hidden="true"><${Icon} name=${log.status === "faite" ? "badge-check" : "circle-pause"} /></span>
+          <div class="grow"><h2 class="h2">${log.status === "faite" ? "Séance faite" : "Séance arrêtée en route"}</h2>
+            <div class="sub tnum">${[log.name, mins ? fmtDuration(mins) : "", plural(sets.length, "série"), level === "expert" && tonnage(sets) ? `${num(tonnage(sets), 0)} kg soulevés` : ""].filter(Boolean).join(" · ")}</div></div></div>
+        ${typeof log.rpe === "number" && html`<p class="small sub mt8">Effort ressenti : ${log.rpe}/10 · ${rpeWord(log.rpe)}</p>`}
+      </div>
+      <${Records} log=${log} />
+      <${Notice} icon="bed">${reason}<//>
+      <${Button} kind="secondary" block icon="arrow-left" onClick=${() => nav.go(base, { replace: true })}>Retour à Aujourd'hui<//>
+    </div>
+  </div>`;
+}

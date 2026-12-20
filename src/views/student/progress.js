@@ -1,8 +1,239 @@
 // @ts-check
-/* PROVISOIRE : écran en construction (remplacé par sa version complète). */
-import { html } from "../../lib/html.js";
-import { Empty, TopBar } from "../../ui/components.js";
-/** @param {{ base: string, mode?: 'demo'|'solo' }} props */
-export function ProgressView({ base }) {
-  return html`<div class="scroll"><${TopBar} title="Progrès" fallback=${base} /><div class="page"><${Empty} icon="hourglass" title="Progrès" text="Écran en construction." /></div></div>`;
+/* Progrès (`…/progres`) : records (les plus récents d'abord), charges par exercice (records marqués), régularité
+   semaine par semaine (et la série en cours), poids (tendance sur 7 jours, sans jugement), photos privées. */
+import { html, useState, useMemo } from "../../lib/html.js";
+import { useWorld, useNow } from "../../lib/store.js";
+import { useNav } from "../../lib/nav.js";
+import { plural, num, kg as fmtKg, signed, cap } from "../../lib/format.js";
+import { fmtDayRel, fmtDM, fmtShort, addDays, diffDays, mondayOf } from "../../lib/dates.js";
+import * as E from "../../engine/index.js";
+import { getExercise } from "../../domain/exercises.js";
+import { Card, Chip, Empty, PageHead, Button } from "../../ui/components.js";
+import { BarChart, LineChart } from "../../ui/charts.js";
+import { Icon } from "../../ui/icons.js";
+import { LoadChart } from "./progress-chart.js";
+import { PhotosSection } from "./progress-photos.js";
+import { setText } from "./session-plan.js";
+
+/** @typedef {import("../../lib/types.js").Client} Client */
+
+/** Nom lisible d'un exercice. @param {string} id */
+const nameOf = id => getExercise(id)?.name || id;
+
+/**
+ * Semaines d'affilée où tout le prévu a été fait. La semaine en cours compte si elle est déjà complète, sinon elle
+ * ne casse pas la série (elle n'est pas finie). Les semaines sans séance prévue (pause) sont sautées.
+ * @param {{week: string, planned: number, done: number}[]} weeks (de la plus ancienne à la plus récente)
+ */
+export function streakOf(weeks) {
+  let n = 0;
+  for (let i = weeks.length - 1; i >= 0; i--) {
+    const x = weeks[i];
+    const full = x.planned > 0 && x.done >= x.planned;
+    if (i === weeks.length - 1 && !full) continue;
+    if (x.planned === 0) continue;
+    if (!full) break;
+    n++;
+  }
+  return n;
+}
+
+/** @param {{ base: string, mode: 'demo'|'solo' }} props */
+export function ProgressView({ base, mode }) {
+  const w = useWorld();
+  const now = useNow(60000);
+  const me = w.clients.find(c => c.id === w.me.clientId) || null;
+  if (!me) {
+    return html`<div class="scroll"><div class="page"><${PageHead} title="Progrès" />
+      <${Empty} icon="user" title="Aucun profil élève" text="Choisis un élève dans le menu de la démo." /></div></div>`;
+  }
+  return html`<${Progress} base=${base} mode=${mode} me=${me} now=${now} />`;
+}
+
+/** @param {{ base: string, mode: 'demo'|'solo', me: Client, now: number }} p */
+function Progress({ base, mode, me, now }) {
+  const w = useWorld();
+  const nav = useNav();
+  const today = E.todayOf(me, now);
+  const days = E.daysOf(w, me.id) || {};
+  const program = E.programFor(w, me.id);
+  const level = me.level || "essentiel";
+  const data = useMemo(() => {
+    // Pas de « record » de mobilité ou de respiration : seulement ce qui se mesure en force ou en endurance.
+    const records = E.recordsOf(days, nameOf).filter(r => getExercise(r.exerciseId)?.region !== "mobilite");
+    const exercises = E.exercisesOf(days, nameOf);
+    const adherence = program ? E.weeklyAdherence(me, program, days, 12, today) : [];
+    const weights = E.weightSeries(days, addDays(today, -89), today);
+    return { records, exercises, adherence, weights };
+  }, [days, program, me, today]);
+  const { records, exercises, adherence, weights } = data;
+  const nothing = !records.length && !exercises.length && !adherence.some(a => a.done > 0) && !weights.some(x => typeof x.kg === "number");
+
+  return html`<div class="scroll">
+    <div class="page wide sa-prog">
+      <${PageHead} title="Progrès" />
+      ${nothing && html`<${Card} pad="l" class="sa-first">
+        <${Empty} icon="trending-up" title="Tes progrès arrivent" text="Fais ta première séance : records, charges et régularité s'afficheront ici."
+          action=${program && html`<${Button} icon="dumbbell" onClick=${() => nav.go(`${base}/seances`)}>Voir mes séances<//>`} />
+      <//>`}
+      <div class="sa-prog-grid">
+        <div class="sa-prog-col">
+          <${Records} records=${records} today=${today} />
+          <${Loads} exercises=${exercises} days=${days} level=${level} />
+        </div>
+        <div class="sa-prog-col">
+          <${Regularity} adherence=${adherence} today=${today} />
+          ${(level !== "essentiel" || weights.some(x => typeof x.kg === "number") || (me.goal && me.goal.targetKg)) && html`<${Weight} me=${me} weights=${weights} today=${today} />`}
+          <${PhotosSection} base=${base} me=${me} w=${w} mode=${mode} />
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+
+/** @param {{ records: ReturnType<typeof E.recordsOf>, today: string }} p */
+function Records({ records, today }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? records : records.slice(0, 5);
+  return html`<section class="section" aria-labelledby="sa-recs-h">
+    <div class="section-head"><h2 class="h3" id="sa-recs-h">Records</h2>
+      ${records.length > 5 && html`<button type="button" class="sa-link" onClick=${() => setAll(!all)}>${all ? "Moins" : `Tous (${records.length})`}</button>`}</div>
+    ${records.length
+      ? html`<div class="list">
+          ${shown.map(r => {
+            const fresh = diffDays(r.date, today) < 7;
+            return html`<div class="row" key=${r.exerciseId}>
+              <span class="tile warn" aria-hidden="true"><${Icon} name="trophy" /></span>
+              <span class="grow stack" style="--gap:2px">
+                <span class="title clamp2">${r.name}</span>
+                <span class="subline tnum">${setText(/** @type {any} */ (r))}</span>
+              </span>
+              <span class="stack sa-rec-meta" style="--gap:4px">
+                ${fresh && html`<span class="badge accent"><span>Nouveau</span></span>`}
+                <span class="xs muted">${cap(fmtDayRel(r.date, today))}</span>
+              </span>
+            </div>`;
+          })}
+        </div>`
+      : html`<${Card}><p class="small muted sa-p">Pas encore de record. Ils arrivent vite les premières semaines.</p><//>`}
+  </section>`;
+}
+
+/**
+ * Charges : un exercice à la fois (puces), meilleure série du jour, records marqués.
+ * @param {{ exercises: ReturnType<typeof E.exercisesOf>, days: Record<string, any>, level: string }} p
+ */
+function Loads({ exercises, days, level }) {
+  // Les exercices chargés d'abord (les plus pratiqués), puis le reste ; la mobilité n'est pas une courbe de progrès.
+  const list = useMemo(() => {
+    const all = exercises.filter(x => getExercise(x.exerciseId)?.region !== "mobilite").slice(0, 30).map(x => {
+      const s = E.exerciseSeries(days, x.exerciseId);
+      const metric = s.some(p => typeof p.kg === "number" && p.kg > 0) ? "kg" : s.some(p => typeof p.reps === "number") ? "reps" : s.some(p => typeof p.sec === "number") ? "sec" : null;
+      return { ...x, series: s, metric };
+    }).filter(x => x.metric && x.series.length >= 1);
+    return [...all.filter(x => x.metric === "kg"), ...all.filter(x => x.metric !== "kg")].slice(0, 8);
+  }, [exercises, days]);
+  const [sel, setSel] = useState(/** @type {string|null} */ (null));
+  if (!list.length) return null;
+  const cur = list.find(x => x.exerciseId === sel) || list.find(x => x.metric === "kg") || list[0];
+  const unit = cur.metric === "kg" ? "kg" : cur.metric === "reps" ? "rép." : "s";
+  const pts = cur.series
+    .map(p => ({ date: p.date, y: /** @type {number} */ (cur.metric === "kg" ? p.kg : cur.metric === "reps" ? p.reps : p.sec), text: setText(/** @type {any} */ (p)), pr: !!p.pr }))
+    .filter(p => typeof p.y === "number" && Number.isFinite(p.y))
+    .slice(-24);
+  const first = pts[0], last = pts[pts.length - 1];
+  const delta = first && last && pts.length > 1 ? last.y - first.y : 0;
+  const fmt = (/** @type {number} */ v) => (cur.metric === "kg" ? num(v, 1) : num(v, 0));
+  return html`<section class="section" aria-labelledby="sa-loads-h">
+    <div class="section-head"><h2 class="h3" id="sa-loads-h">${cur.metric === "kg" ? "Charges" : "Tes exercices"}</h2></div>
+    <${Card}>
+      <div class="stack" style="--gap:12px">
+        <div class="chips sa-load-chips" role="group" aria-label="Exercice">
+          ${list.map(x => html`<${Chip} key=${x.exerciseId} pressed=${x.exerciseId === cur.exerciseId} onClick=${() => setSel(x.exerciseId)}>${x.name}<//>`)}
+        </div>
+        <div class="sa-load-head">
+          <div class="stack" style="--gap:2px">
+            <span class="small muted">Meilleure série, dernière fois</span>
+            <span class="mid-num">${last ? last.text : "—"}</span>
+          </div>
+          ${pts.length > 1 && delta !== 0 && html`<span class=${`badge ${delta > 0 ? "ok" : "neutral"}`}>
+            <${Icon} name=${delta > 0 ? "trending-up" : "trending-down"} /><span class="tnum">${signed(delta, cur.metric === "kg" ? 1 : 0)} ${unit} depuis le ${fmtDM(first.date)}</span></span>`}
+        </div>
+        <${LoadChart} points=${pts} fmt=${fmt} label=${`${cur.name} : meilleure série de chaque séance${cur.metric === "kg" ? ", en kilos" : ""}`} />
+        ${level === "essentiel" && html`<p class="xs muted sa-p">Chaque point est ta meilleure série d'une séance ; les points entourés sont tes records.</p>`}
+      </div>
+    <//>
+  </section>`;
+}
+
+/** Régularité sur 12 semaines. @param {{ adherence: {week: string, planned: number, done: number}[], today: string }} p */
+function Regularity({ adherence, today }) {
+  if (!adherence.length || !adherence.some(a => a.planned > 0 || a.done > 0)) return null;
+  const streak = streakOf(adherence);
+  const last4 = adherence.slice(-4);
+  const done4 = last4.reduce((n, a) => n + a.done, 0), planned4 = last4.reduce((n, a) => n + a.planned, 0);
+  const bars = adherence.map(a => {
+    const cur = a.week === mondayOf(today);
+    return {
+      label: String(Number(a.week.slice(8))),
+      value: a.done,
+      sub: `sur ${a.planned}${cur ? ", semaine en cours" : ""}`,
+      tone: a.planned > 0 && a.done >= a.planned ? "ok" : a.done > 0 ? "accent" : "muted",
+      full: `Semaine du ${fmtShort(a.week)}`,
+    };
+  });
+  return html`<section class="section" aria-labelledby="sa-reg-h">
+    <div class="section-head"><h2 class="h3" id="sa-reg-h">Régularité</h2><span class="small muted">12 semaines</span></div>
+    <${Card}>
+      <div class="stack" style="--gap:12px">
+        <div class="sa-reg-head">
+          ${streak > 0
+            ? html`<span class="sa-streak"><${Icon} name="flame" /><span><b class="tnum">${plural(streak, "semaine")}</b> d'affilée, tout fait</span></span>`
+            : html`<span class="small sub">Chaque semaine complète compte : la série démarre à la prochaine.</span>`}
+          ${planned4 > 0 && html`<span class="small muted tnum">${done4} sur ${planned4} séances en 4 semaines</span>`}
+        </div>
+        <div class="sa-clip"><${BarChart} bars=${bars} height=${130} fmt=${(/** @type {number} */ v) => plural(v, "séance")} label="Séances faites par semaine, sur 12 semaines" /></div>
+        <div class="chart-legend" aria-hidden="true">
+          <span><span class="sw" style="background:var(--ok)"></span>Semaine complète</span>
+          <span><span class="sw" style="background:var(--accent)"></span>En partie</span>
+        </div>
+      </div>
+    <//>
+  </section>`;
+}
+
+/** Poids : pesées et tendance sur 7 jours, sans jugement. @param {{ me: Client, weights: {date: string, kg?: number, avg7?: number}[], today: string }} p */
+function Weight({ me, weights, today }) {
+  const has = weights.filter(x => typeof x.kg === "number");
+  if (!has.length) {
+    return html`<section class="section" aria-labelledby="sa-wt-h">
+      <div class="section-head"><h2 class="h3" id="sa-wt-h">Poids</h2></div>
+      <${Card}><p class="small muted sa-p">Pas encore de pesée. Note ton poids depuis Aujourd'hui, le matin de préférence.</p><//>
+    </section>`;
+  }
+  // Jours de pesée seulement : une courbe lisible (pas de trous entre deux pesées).
+  const span = has;
+  const trend = [...weights].reverse().find(x => typeof x.avg7 === "number");
+  const lastKg = has[has.length - 1];
+  const past = weights.find(x => typeof x.avg7 === "number" && diffDays(x.date, today) <= 35);
+  const change = trend && past && trend !== past && typeof trend.avg7 === "number" && typeof past.avg7 === "number" ? trend.avg7 - past.avg7 : null;
+  return html`<section class="section" aria-labelledby="sa-wt-h">
+    <div class="section-head"><h2 class="h3" id="sa-wt-h">Poids</h2><span class="small muted">${plural(has.length, "pesée")} en 90 jours</span></div>
+    <${Card}>
+      <div class="stack" style="--gap:12px">
+        <div class="sa-load-head">
+          <div class="stack" style="--gap:2px">
+            <span class="small muted">Ta tendance</span>
+            <span class="mid-num">${trend && typeof trend.avg7 === "number" ? fmtKg(Math.round(trend.avg7 * 10) / 10) : fmtKg(/** @type {number} */ (lastKg.kg))}</span>
+          </div>
+          ${change !== null && Math.abs(change) >= 0.05 && past && html`<span class="badge neutral"><span class="tnum">${signed(Math.round(change * 10) / 10, 1)} kg depuis le ${fmtDM(past.date)}</span></span>`}
+        </div>
+        <div class="sa-clip"><${LineChart} points=${span.map(x => ({ x: x.date, y: x.kg }))} avg=${span.map(x => ({ x: x.date, y: x.avg7 }))}
+          goal=${me.goal && typeof me.goal.targetKg === "number" ? me.goal.targetKg : null} height=${170}
+          fmt=${(/** @type {number} */ v) => num(v, 1)} fmtX=${(/** @type {string} */ x) => fmtDM(x)} label="Poids sur 90 jours, pesées et tendance sur 7 jours"
+          seriesLabel="Pesée" avgLabel="Tendance 7 jours" /></div>
+        <p class="xs muted sa-p">Ta tendance, plus fiable que la pesée du jour : le poids varie d'un matin à l'autre (eau, repas, sommeil).</p>
+      </div>
+    <//>
+  </section>`;
 }

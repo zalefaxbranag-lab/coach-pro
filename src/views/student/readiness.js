@@ -1,8 +1,207 @@
 // @ts-check
-/* PROVISOIRE : écran en construction (remplacé par sa version complète). */
-import { html } from "../../lib/html.js";
-import { Empty, TopBar } from "../../ui/components.js";
-/** @param {{ base: string, mode?: 'demo'|'solo' }} props */
-export function ReadinessView({ base }) {
-  return html`<div class="scroll"><${TopBar} title="Ta forme" fallback=${base} /><div class="page"><${Empty} icon="hourglass" title="Ta forme" text="Écran en construction." /></div></div>`;
+/* Forme du jour (`…/forme`) : trois questions à grosses touches (sommeil, énergie, douleur). La séance du jour
+   s'adapte aussitôt (moteur) et l'écran dit ce qui change, avec la raison. « Je suis malade » met la journée au repos.
+   Préremplissage : paramètres `?sommeil=&energie=&douleur=1` (widget d'Aujourd'hui) ou forme déjà notée. */
+import { html, useState } from "../../lib/html.js";
+import { store, useWorld, useNow } from "../../lib/store.js";
+import { useNav } from "../../lib/nav.js";
+import { haptic } from "../../lib/haptics.js";
+import * as E from "../../engine/index.js";
+import { ZONES } from "../../domain/zones.js";
+import { detectDanger } from "../../ai/safety.js";
+import { Button, Chip, Empty, Notice, TextArea, TopBar } from "../../ui/components.js";
+import { Icon } from "../../ui/icons.js";
+import { useToast, useConfirm, useStopScreen } from "../../ui/screen.js";
+import { NumField, PainScale } from "./session-ui.js";
+import { painWord } from "./session-plan.js";
+import { SLEEP, ENERGY } from "./today-parts.js";
+
+/** @typedef {import("../../lib/types.js").Client} Client */
+/** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
+/** @typedef {{ mode: string, modeWhy: string, kind: string, changes: string[], coachAware: boolean, consult?: string }} Result */
+
+const cx = (/** @type {any[]} */ ...a) => a.filter(Boolean).join(" ");
+
+/** Entier 1..3 depuis un paramètre d'URL, sinon null. @param {string|undefined} v */
+const p13 = v => { const n = Number(v); return Number.isInteger(n) && n >= 1 && n <= 3 ? n : null; };
+
+/** @param {{ base: string, mode: 'demo'|'solo' }} props */
+export function ReadinessView({ base, mode }) {
+  const w = useWorld();
+  const now = useNow(30000);
+  const me = w.clients.find(c => c.id === w.me.clientId) || null;
+  const plan = me ? E.todayFor(w, me.id, now) : null;
+  const top = html`<${TopBar} title="Ta forme du jour" fallback=${base} />`;
+  if (!me || !plan) {
+    return html`<div class="scroll">${top}<div class="page"><${Empty} icon="user" title="Aucun profil élève" text="Choisis un élève dans le menu de la démo." /></div></div>`;
+  }
+  return html`<${ReadinessForm} key=${`${me.id}-${plan.date}`} base=${base} mode=${mode} me=${me} plan=${plan} top=${top} />`;
+}
+
+/**
+ * @param {{ base: string, mode: 'demo'|'solo', me: Client, plan: TodayPlan, top: any }} p
+ */
+function ReadinessForm({ base, mode, me, plan, top }) {
+  const nav = useNav();
+  const toast = useToast();
+  const confirm = useConfirm();
+  const stop = useStopScreen();
+  const w = useWorld();
+  const coach = mode === "demo" ? w.coach : null;
+  const r = plan.readiness && plan.readiness.sleep ? plan.readiness : null;
+  const q = nav.params || {};
+  const [sleep, setSleep] = useState(/** @type {number|null} */ (p13(q.sommeil) || (r ? r.sleep : null)));
+  const [sleepH, setSleepH] = useState(/** @type {number|null} */ (r && typeof r.sleepH === "number" ? r.sleepH : null));
+  const [energy, setEnergy] = useState(/** @type {number|null} */ (p13(q.energie) || (r ? r.energy : null)));
+  const [pain, setPain] = useState(/** @type {boolean|null} */ (q.douleur === "1" ? true : r ? !!(r.pain && r.pain.score > 0) : null));
+  const [zone, setZone] = useState(/** @type {string|null} */ (r && r.pain ? r.pain.zone : null));
+  const [score, setScore] = useState(/** @type {number|null} */ (r && r.pain ? r.pain.score : null));
+  const [note, setNote] = useState("");
+  const [result, setResult] = useState(/** @type {Result|null} */ (null));
+  const healthZones = (me.health && Array.isArray(me.health.zones) ? me.health.zones : []).map(z => z.zone);
+  const zones = [...ZONES].sort((a, b) => (healthZones.includes(b.id) ? 1 : 0) - (healthZones.includes(a.id) ? 1 : 0));
+  const ready = !!sleep && !!energy && pain !== null && (!pain || (!!zone && score !== null));
+  const missing = !sleep ? "Dis-moi comment tu as dormi." : !energy ? "Dis-moi ton énergie." : pain === null ? "Une douleur aujourd'hui ?"
+    : pain && !zone ? "Où as-tu mal ?" : pain && score === null ? "À quel point ?" : "";
+
+  const save = () => {
+    if (!ready || !sleep || !energy) return;
+    const text = pain ? note.trim() : "";
+    const danger = text ? detectDanger(text) : null;
+    const at = Date.now();
+    const z = zone, sc = score, s = sleep, e = energy, h = sleepH;
+    const date = plan.date;
+    const token = store.update("Forme du jour", x => {
+      let n = E.saveReadiness(x, {
+        clientId: me.id, sleep: s, energy: e, pain: pain && z && sc !== null ? { zone: z, score: sc } : null,
+        ...(typeof h === "number" ? { sleepH: h } : {}),
+      }, at);
+      if (n !== x && text && coach && pain && z) {
+        n = E.sendMessage(n, { clientId: me.id, from: "eleve", kind: "texte", text,
+          ref: { type: "alerte", id: `pain_${date}_${z}`, label: `Douleur ${E.zoneAu(z)}` } }, at);
+      }
+      return n;
+    });
+    if (!token) { toast("Forme non enregistrée. Réessaie.", { tone: "danger" }); return; }
+    haptic("success");
+    const after = E.todayFor(token, me.id, at);
+    /** @type {string[]} */
+    const changes = [];
+    if (after) {
+      for (const x of after.substitutions) if (!plan.substitutions.some(b => b.itemId === x.itemId && b.to === x.to)) changes.push(x.why);
+      for (const x of after.removed) if (!plan.removed.some(b => b.itemId === x.itemId)) changes.push(x.why);
+    }
+    const coachAware = !!coach && !!pain && E.queue(token, at).some(c => c.type === "securite" && c.clientId === me.id && c.ref && c.ref.kind === "douleur");
+    setResult({ mode: after ? after.mode : plan.mode, modeWhy: after ? after.modeWhy : "", kind: after ? after.kind : plan.kind, changes, coachAware,
+      consult: after ? after.consult : undefined });
+    toast("Forme enregistrée.", { icon: "activity", undo: () => { const ok = store.revert(token); if (ok) setResult(null); return ok; } });
+    if (danger) stop(danger.kind);
+  };
+
+  const sick = async () => {
+    const ok = await confirm({ title: "Repos pour aujourd'hui ?", text: "Ta séance t'attendra. Prends soin de toi.", confirmLabel: "Oui, je suis malade", cancelLabel: "Non" });
+    if (!ok) return;
+    const at = Date.now();
+    const token = store.update("Malade aujourd'hui", x => E.setSick(x, { clientId: me.id, sick: true }, at));
+    if (!token) { toast("Déjà noté : repos aujourd'hui.", { icon: "heart" }); nav.go(base, { replace: true }); return; }
+    haptic("ok");
+    nav.go(base, { replace: true });
+    toast("Repos aujourd'hui. Prends soin de toi.", { icon: "heart", undo: () => store.revert(token) });
+  };
+
+  if (result) return html`<${ResultView} base=${base} result=${result} coach=${coach} onEdit=${() => setResult(null)} top=${top} />`;
+
+  /** @param {{ id: string, title: string, opts: {value: number, label: string, icon: string}[], value: number|null, onPick: (v: number) => void }} p */
+  const choices = ({ id, title, opts, value, onPick }) => html`<section class="sa-rq" aria-labelledby=${id}>
+    <h2 class="sa-rq-t" id=${id}>${title}</h2>
+    <div class="sa-rq-opts" role="group" aria-labelledby=${id}>
+      ${opts.map(o => html`<button type="button" class="choice" key=${o.value} aria-pressed=${String(value === o.value)}
+          onClick=${() => { haptic("tick"); onPick(o.value); }}><${Icon} name=${o.icon} /><span>${o.label}</span></button>`)}
+    </div>
+  </section>`;
+
+  return html`<div class="scroll">
+    ${top}
+    <div class="page sa-ready">
+      <p class="sub sa-p sa-ready-intro">Trois questions. Ta séance s'adapte à ta journée.</p>
+      ${choices({ id: "sa-rq-sleep", title: "Comment as-tu dormi ?", opts: SLEEP, value: sleep, onPick: setSleep })}
+      <div class="sa-hours">
+        <div class="grow"><div class="small strong">Heures de sommeil</div><div class="xs muted">Facultatif</div></div>
+        <${NumField} value=${sleepH} onChange=${setSleepH} step=${0.5} min=${0} max=${16} unit="h" label="Heures de sommeil" decimals=${1} from=${7} placeholder="—" />
+      </div>
+      ${choices({ id: "sa-rq-energy", title: "Ton énergie ?", opts: ENERGY, value: energy, onPick: setEnergy })}
+      <section class="sa-rq" aria-labelledby="sa-rq-pain">
+        <h2 class="sa-rq-t" id="sa-rq-pain">Une douleur ?</h2>
+        <div class="sa-rq-opts two" role="group" aria-labelledby="sa-rq-pain">
+          <button type="button" class="choice" aria-pressed=${String(pain === false)} onClick=${() => { haptic("tick"); setPain(false); }}><${Icon} name="circle-check" /><span>Aucune</span></button>
+          <button type="button" class="choice" aria-pressed=${String(pain === true)} onClick=${() => { haptic("tick"); setPain(true); }}><${Icon} name="hand" /><span>Oui</span></button>
+        </div>
+        ${pain && html`<div class="sa-paindetail stack" style="--gap:16px">
+          <div>
+            <div class="sa-q">Où ?</div>
+            <div class="sa-zones" role="group" aria-label="Zone de la douleur">
+              ${zones.map(z => html`<${Chip} key=${z.id} pressed=${zone === z.id} onClick=${() => setZone(z.id)}>${z.label}<//>`)}
+            </div>
+          </div>
+          <div>
+            <div class="sa-q">À quel point ? <span class="sa-q-word">${score === null ? "De 1 (gêne légère) à 10 (très forte)" : `${score}/10 · ${painWord(score)}`}</span></div>
+            <${PainScale} score=${score} onPick=${setScore} />
+          </div>
+          ${coach && html`<div>
+            <div class="sa-q">Un mot pour ${coach.firstName} ? <span class="sa-q-word">Facultatif</span></div>
+            <${TextArea} value=${note} onInput=${setNote} rows=${2} maxLength=${500} label=${`Note pour ${coach.firstName}`} placeholder="Depuis quand, quel mouvement…" />
+          </div>`}
+        </div>`}
+      </section>
+      <div class="sa-sick">
+        <${Button} kind="ghost" icon="heart" onClick=${sick}>Je suis malade aujourd'hui<//>
+      </div>
+    </div>
+  </div>
+  <div class="sa-dock">
+    <div class="sa-dock-in">
+      ${!ready && missing && html`<div class="sa-dock-hint small muted" aria-live="polite">${missing}</div>`}
+      <${Button} size="l" block icon="check" disabled=${!ready} onClick=${save}>${r ? "Mettre à jour" : "Enregistrer"}<//>
+    </div>
+  </div>`;
+}
+
+const MODE_VIEW = {
+  normale: { icon: "circle-check", tone: "ok", title: "Séance normale" },
+  prudente: { icon: "shield-alert", tone: "warn", title: "Séance prudente" },
+  legere: { icon: "footprints", tone: "info", title: "Séance légère" },
+  repos: { icon: "bed", tone: "info", title: "Repos aujourd'hui" },
+};
+
+/**
+ * Ce que la forme change à la séance du jour.
+ * @param {{ base: string, result: Result, coach: import("../../lib/types.js").Coach|null, onEdit: () => void, top: any }} p
+ */
+function ResultView({ base, result, coach, onEdit, top }) {
+  const nav = useNav();
+  const seance = result.kind === "seance";
+  const v = seance ? MODE_VIEW[/** @type {keyof typeof MODE_VIEW} */ (result.mode)] || MODE_VIEW.normale : { icon: "circle-check", tone: "ok", title: "Forme notée" };
+  return html`<div class="scroll">
+    ${top}
+    <div class="page sa-ready">
+      <div class="sa-result" role="status">
+        <span class=${cx("sa-result-ico", v.tone)} aria-hidden="true"><${Icon} name=${v.icon} /></span>
+        <h2 class="sa-result-t">${v.title}</h2>
+        <p class="sub sa-p">${seance ? result.modeWhy : "Merci. C'est noté pour aujourd'hui."}</p>
+      </div>
+      ${result.changes.length > 0 && html`<section class="section" aria-labelledby="sa-res-ch">
+        <div class="section-head"><h2 class="h3" id="sa-res-ch">Ce qui change</h2></div>
+        <ul class="sa-list card pad">${result.changes.map(c => html`<li key=${c}>${c}</li>`)}</ul>
+      </section>`}
+      <div class="stack mt16" style="--gap:10px">
+        ${result.coachAware && coach && html`<${Notice} tone="info" icon="message-circle">${coach.firstName} est au courant.<//>`}
+        ${result.consult && html`<${Notice} tone="warn" icon="info">${result.consult}<//>`}
+      </div>
+      <div class="stack mt24" style="--gap:10px">
+        ${seance && html`<${Button} size="l" block icon="dumbbell" onClick=${() => nav.go(`${base}/seance/aujourdhui`, { replace: true })}>Voir ma séance<//>`}
+        <${Button} kind=${seance ? "secondary" : "primary"} size=${seance ? "m" : "l"} block onClick=${() => nav.go(base, { replace: true })}>Retour à Aujourd'hui<//>
+        <${Button} kind="ghost" block icon="pencil" onClick=${onEdit}>Modifier mes réponses<//>
+      </div>
+    </div>
+  </div>`;
 }

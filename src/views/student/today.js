@@ -1,8 +1,266 @@
 // @ts-check
-/* PROVISOIRE : écran en construction (remplacé par sa version complète). */
-import { html } from "../../lib/html.js";
-import { Empty, TopBar } from "../../ui/components.js";
-/** @param {{ base: string, mode?: 'demo'|'solo' }} props */
-export function TodayView({ base }) {
-  return html`<div class="scroll"><${TopBar} title="Aujourd'hui" fallback=${base} /><div class="page"><${Empty} icon="hourglass" title="Aujourd'hui" text="Écran en construction." /></div></div>`;
+/* Aujourd'hui (`/eleve`, `/solo`) : une seule action dominante selon la journée (commencer, reprendre, repos,
+   malade, séance faite), puis la forme du jour en trois touches, ce que le moteur a décidé (annulable), et le reste
+   de la journée (pesée, repas, habitudes, cycle, mot du coach, bilan). Le jour bascule à 4 h (moteur). */
+import { html, useMemo } from "../../lib/html.js";
+import { store, useWorld, useNow } from "../../lib/store.js";
+import { useNav } from "../../lib/nav.js";
+import { haptic } from "../../lib/haptics.js";
+import { plural, initials, cap } from "../../lib/format.js";
+import { fmtLong, fmtDayRel, fmtAgo, fmtDuration, diffDays } from "../../lib/dates.js";
+import * as E from "../../engine/index.js";
+import { Button, Card, Empty, PageHead, ProgressBar, Notice } from "../../ui/components.js";
+import { Icon } from "../../ui/icons.js";
+import { useToast } from "../../ui/screen.js";
+import { ReadinessQuick, Receipts, WeighCard, MealsCard, HabitsCard } from "./today-parts.js";
+import { modeBadge } from "./session.js";
+import { countRecords } from "./session-plan.js";
+
+/** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
+/** @typedef {import("../../lib/types.js").Client} Client */
+/** @typedef {import("../../lib/types.js").Coach} Coach */
+/** @typedef {import("../../lib/types.js").World} World */
+/** @typedef {import("../../lib/types.js").Message} Message */
+
+/** @param {{ base: string, mode: 'demo'|'solo' }} props */
+export function TodayView({ base, mode }) {
+  const w = useWorld();
+  const nav = useNav();
+  const now = useNow(30000);
+  const me = w.clients.find(c => c.id === w.me.clientId) || null;
+  const plan = useMemo(() => (me ? E.todayFor(w, me.id, now) : null), [w, me, now]);
+  if (!me || !plan) {
+    return html`<div class="scroll"><div class="page">
+      <${PageHead} title="Aujourd'hui" />
+      <${Empty} icon="user" title="Aucun profil élève" text="Choisis un élève dans le menu de la démo." />
+    </div></div>`;
+  }
+  const coach = mode === "demo" ? w.coach : null;
+  const level = me.level || "essentiel";
+  const today = plan.date;
+  const days = E.daysOf(w, me.id) || {};
+  const inProgress = !!(plan.inProgress && plan.log);
+  const formDone = !!(plan.readiness && plan.readiness.sleep);
+  const formOk = !plan.sick && !inProgress && !plan.agenda.today.paused
+    && (plan.kind === "seance" || (plan.kind === "faite" && !formDone));
+  const showWeigh = level !== "essentiel" || !!(me.goal && me.goal.targetKg);
+  const showMeals = (level === "complet" || level === "expert") && !!plan.nutrition;
+  const cyc = me.cycle && me.cycle.enabled ? E.cycleInfo(me, days, today) : null;
+  const coachMsgs = coach ? w.messages.filter(m => m.clientId === me.id && m.from === "coach" && m.kind !== "reaction" && m.at <= now) : [];
+  const lastMsg = coachMsgs.length ? coachMsgs.reduce((a, b) => (b.at >= a.at ? b : a)) : null;
+  const unread = coachMsgs.filter(m => !m.seenAt).length;
+  const bilan = bilanDue(w, me, today);
+
+  return html`<div class="scroll">
+    <div class="page wide sa-today">
+      <${PageHead} eyebrow=${cap(fmtLong(today))} title=${`Bonjour ${me.firstName}`} />
+      ${(coach || (cyc && cyc.day)) && html`<div class="sa-chiprow">
+        ${coach && html`<button type="button" class="sa-coachchip" onClick=${() => nav.go(`${base}/fil`)}
+            aria-label=${`Avec ${coach.firstName}${unread ? `, ${plural(unread, "message non lu", "messages non lus")}` : ""}`}>
+          <span class="sa-coachchip-av" style=${`background:${safeColor(coach)}`} aria-hidden="true">${initials(coach.firstName, coach.lastName)}</span>
+          <span class="clamp1">Avec ${coach.firstName}</span>
+          ${unread > 0 && html`<span class="sa-dot" aria-hidden="true"></span>`}
+        </button>`}
+        ${cyc && cyc.day && html`<button type="button" class="sa-cyclechip" onClick=${() => nav.go(`${base}/cycle`)}
+            aria-label=${`Cycle : jour ${cyc.day}${cyc.inPeriod ? ", règles" : ""}`}>
+          <${Icon} name="circle-dot" size=${16} /><span>Jour ${cyc.day}</span>${cyc.inPeriod ? html`<span class="muted">· règles</span>` : null}
+        </button>`}
+      </div>`}
+      <div class="sa-today-grid">
+        <div class="sa-today-main stack" style="--gap:16px">
+          <${Hero} base=${base} mode=${mode} me=${me} w=${w} plan=${plan} now=${now} />
+          ${formOk && html`<${ReadinessQuick} key=${today} base=${base} me=${me} plan=${plan} />`}
+          ${plan.consult && html`<${Notice} tone="warn" icon="info">${plan.consult}<//>`}
+          <${Receipts} me=${me} w=${w} now=${now} />
+          ${bilan && html`<${Card} onClick=${() => nav.go(`${base}/bilan`)} label="Ton bilan de la semaine, 2 minutes">
+            <div class="sa-linkcard">
+              <span class="tile info" aria-hidden="true"><${Icon} name="clipboard-list" /></span>
+              <span class="grow stack" style="--gap:2px">
+                <span class="strong">Ton bilan de la semaine</span>
+                <span class="small sub">2 min · ${coach ? `${coach.firstName} s'en sert pour ajuster ta semaine` : "pour ajuster ta semaine"}</span>
+              </span>
+              <${Icon} name="chevron-right" class="muted" />
+            </div>
+          <//>`}
+          ${coach && lastMsg && html`<${CoachWord} base=${base} coach=${coach} msg=${lastMsg} unread=${unread} now=${now} />`}
+          <button type="button" class="sa-dictate" onClick=${() => nav.go(`${base}/dicter`)}>
+            <span class="sa-dictate-ico" aria-hidden="true"><${Icon} name="mic" /></span>
+            <span class="grow stack" style="--gap:2px"><span class="strong">Dis-moi ce que tu as fait</span>
+              <span class="small sub">Séance, repas, sommeil : dis-le, c'est noté.</span></span>
+            <${Icon} name="chevron-right" class="muted" />
+          </button>
+        </div>
+        <div class="sa-today-side stack" style="--gap:16px">
+          ${showWeigh && html`<${WeighCard} key=${today} me=${me} w=${w} today=${today} />`}
+          ${showMeals && html`<${MealsCard} base=${base} me=${me} w=${w} plan=${plan} />`}
+          <${HabitsCard} me=${me} w=${w} today=${today} />
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+
+/** Couleur de marque du coach (contrôlée : jamais une chaîne arbitraire dans un style). @param {Coach} coach */
+function safeColor(coach) {
+  const c = coach.brand && coach.brand.color;
+  return typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c) ? c : "var(--accent)";
+}
+
+/**
+ * Le bilan de la semaine est-il à faire ? Échéance passée depuis 2 jours au plus, pas encore envoyé, élève suivi
+ * depuis plus d'une semaine, programme actif.
+ * @param {World} w @param {Client} me @param {string} today
+ */
+function bilanDue(w, me, today) {
+  if (me.status && me.status !== "actif") return false;
+  if (!E.programFor(w, me.id)) return false;
+  const cur = E.currentCheckin(me, today);
+  if (me.since && diffDays(cur.week, me.since) > 6) return false;
+  const chk = (w.checkins || []).find(x => x && x.id === E.checkinId(me.id, cur.week));
+  if (chk && (chk.answers || chk.status === "valide")) return false;
+  const late = diffDays(cur.due, today);
+  return late >= 0 && late <= 2;
+}
+
+/** Dernier message du coach. @param {{ base: string, coach: Coach, msg: Message, unread: number, now: number }} p */
+function CoachWord({ base, coach, msg, unread, now }) {
+  const nav = useNav();
+  const text = msg.kind === "vocal" ? `Note vocale${msg.sec ? ` · ${msg.sec} s` : ""}` : msg.kind === "photo" ? "Photo" : msg.text || "Message";
+  return html`<${Card} onClick=${() => nav.go(`${base}/fil`)} label=${`Le mot de ${coach.firstName}${unread ? ", nouveau" : ""} : ${text}`}>
+    <div class="sa-linkcard top">
+      <span class="tile" aria-hidden="true"><${Icon} name=${msg.kind === "vocal" ? "mic" : "message-circle"} /></span>
+      <span class="grow stack" style="--gap:3px">
+        <span class="between"><span class="strong clamp1">Le mot de ${coach.firstName}</span>
+          ${unread > 0 && html`<span class="badge accent none"><span>${unread > 1 ? `${unread} nouveaux` : "Nouveau"}</span></span>`}</span>
+        <span class="small clamp2 wrap-any">${text}</span>
+        <span class="xs muted">${fmtAgo(msg.at, now)}</span>
+      </span>
+    </div>
+  <//>`;
+}
+
+/**
+ * L'action dominante du jour.
+ * @param {{ base: string, mode: 'demo'|'solo', me: Client, w: World, plan: TodayPlan, now: number }} p
+ */
+function Hero({ base, mode, me, w, plan, now }) {
+  const nav = useNav();
+  const toast = useToast();
+  const program = E.programFor(w, me.id);
+  const go = () => { haptic("tap"); nav.go(`${base}/seance/aujourdhui`); };
+  const coachName = w.coach ? w.coach.firstName : "";
+
+  // Séance en cours : reprendre.
+  if (plan.inProgress && plan.log) {
+    const done = (plan.log.sets || []).length;
+    const planned = Math.max(plan.setsPlanned, done, 1);
+    return html`<${Card} hero pad="l" class="sa-hero">
+      <div class="stack" style="--gap:10px">
+        <div class="eyebrow">En cours · depuis ${fmtDuration(Math.max(1, Math.round((now - plan.log.startedAt) / 60000)))}</div>
+        <h2 class="sa-hero-title clamp2 wrap-any">Reprendre ta séance</h2>
+        <div class="sa-hero-meta tnum clamp1">${plan.log.name} · série ${Math.min(done + 1, planned)} sur ${planned}</div>
+        <${ProgressBar} value=${done / planned} label="Séries faites" />
+        <${Button} kind="inverse" size="l" block icon="play" onClick=${go}>Reprendre<//>
+      </div>
+    <//>`;
+  }
+
+  // Suivi en pause.
+  if (plan.agenda.today.paused) {
+    return html`<${Card} pad="l" class="sa-hero-soft">
+      <div class="stack" style="--gap:10px">
+        <span class="sa-hero-ico" aria-hidden="true"><${Icon} name="circle-pause" /></span>
+        <h2 class="sa-hero-title">Suivi en pause</h2>
+        <p class="sub sa-p">${plan.why}</p>
+      </div>
+    <//>`;
+  }
+
+  // Malade : repos, et « Je vais mieux ».
+  if (plan.sick) {
+    const better = () => {
+      const at = Date.now();
+      const token = store.update("Je vais mieux", x => E.setSick(x, { clientId: me.id, sick: false }, at));
+      if (!token) return;
+      haptic("ok");
+      const after = E.todayFor(token, me.id, at);
+      toast(after && after.kind === "seance" ? "Content que ça aille mieux. Ta séance est de retour." : "Content que ça aille mieux.",
+        { icon: "heart", undo: () => store.revert(token) });
+    };
+    return html`<${Card} pad="l" class="sa-hero-soft">
+      <div class="stack" style="--gap:10px">
+        <span class="sa-hero-ico" aria-hidden="true"><${Icon} name="heart" /></span>
+        <h2 class="sa-hero-title">Repos : prends soin de toi</h2>
+        <p class="sub sa-p">${plan.why}</p>
+        <${Button} kind="secondary" size="l" block icon="smile" onClick=${better}>Je vais mieux<//>
+      </div>
+    <//>`;
+  }
+
+  // Séance faite (ou arrêtée en route).
+  if (plan.log && plan.log.status !== "en_cours") {
+    const log = plan.log;
+    const sets = log.sets || [];
+    const prs = countRecords(sets);
+    const mins = log.endedAt ? Math.max(1, Math.round((log.endedAt - log.startedAt) / 60000)) : null;
+    const next = plan.agenda.next;
+    const ok = log.status === "faite";
+    return html`<${Card} pad="l" class="sa-hero-soft">
+      <div class="stack" style="--gap:12px">
+        <div class="hstack" style="--gap:12px">
+          <span class=${`sa-hero-ico ${ok ? "ok" : ""}`} aria-hidden="true"><${Icon} name=${ok ? "badge-check" : "circle-pause"} /></span>
+          <div class="grow stack" style="--gap:2px">
+            <h2 class="sa-hero-title">${ok ? "Séance faite" : "Séance arrêtée en route"}</h2>
+            <div class="small sub clamp1">${log.name}</div>
+          </div>
+        </div>
+        <div class="sa-recap tnum" role="list">
+          ${mins && html`<span role="listitem"><b>${fmtDuration(mins)}</b><small>durée</small></span>`}
+          <span role="listitem"><b>${sets.length}</b><small>${sets.length > 1 ? "séries" : "série"}</small></span>
+          <span role="listitem"><b>${prs}</b><small>${prs > 1 ? "records" : "record"}</small></span>
+        </div>
+        <p class="small sub sa-p">${ok ? (next ? `Prochaine séance ${fmtDayRel(next.date, plan.date)} : ${next.name}.` : "Bien joué. Récupère bien.") : plan.why}</p>
+        <${Button} kind="secondary" block icon="list" onClick=${() => nav.go(`${base}/seances`)}>Voir mes séances<//>
+      </div>
+    <//>`;
+  }
+
+  // Pas de programme.
+  if (!program || !program.sessions || !program.sessions.length) {
+    return html`<${Card} pad="l">
+      <${Empty} icon="clipboard-list" title=${mode === "solo" ? "Choisis un programme" : "Ton programme arrive"}
+        text=${mode === "solo" ? "Quelques questions, et ton assistant te propose un programme adapté." : `${coachName || "Ton coach"} le prépare. Il apparaîtra ici dès qu'il sera prêt.`}
+        action=${mode === "solo" && html`<${Button} icon="arrow-right" onClick=${() => nav.go(`${base}/moi`)}>Choisir mon programme<//>`} />
+    <//>`;
+  }
+
+  // Séance prévue : commencer.
+  if (plan.kind === "seance" && plan.sessionId) {
+    const n = plan.items.length;
+    const meta = [plan.minutes ? `${plan.minutes} min` : "", n ? plural(n, "exercice") : ""].filter(Boolean).join(" · ");
+    const special = plan.express || plan.optional || !/^Séance du jour/.test(plan.why);
+    return html`<${Card} hero pad="l" class="sa-hero">
+      <div class="stack" style="--gap:10px">
+        <div class="eyebrow">${plan.express ? "Version express" : plan.optional ? "Si tu en as envie" : "Ta séance"}</div>
+        <h2 class="sa-hero-title clamp2 wrap-any">${plan.name}</h2>
+        ${meta && html`<div class="sa-hero-meta tnum">${meta}</div>`}
+        ${plan.mode !== "normale" && html`<div class="sa-hero-mode">${modeBadge(plan.mode)}<span class="small">${plan.modeWhy}</span></div>`}
+        ${special && html`<p class="small sa-hero-why sa-p">${plan.why}</p>`}
+        <${Button} kind="inverse" size="l" block icon="play" onClick=${go}>Commencer<//>
+      </div>
+    <//>`;
+  }
+
+  // Repos.
+  const next = plan.agenda.next;
+  return html`<${Card} pad="l" class="sa-hero-soft">
+    <div class="stack" style="--gap:10px">
+      <span class="sa-hero-ico" aria-hidden="true"><${Icon} name="bed" /></span>
+      <h2 class="sa-hero-title">Repos aujourd'hui</h2>
+      <p class="sub sa-p">${plan.why}</p>
+      ${next && !/Prochaine séance/.test(plan.why) && html`<div class="sa-next-line"><${Icon} name="calendar" size=${16} />
+        <span>Prochaine séance ${fmtDayRel(next.date, plan.date)} : <b>${next.name}</b></span></div>`}
+      ${next && html`<${Button} kind="secondary" block icon="eye" onClick=${() => nav.go(`${base}/seance/${next.sessionId}`)}>Voir ${next.name}<//>`}
+    </div>
+  <//>`;
 }

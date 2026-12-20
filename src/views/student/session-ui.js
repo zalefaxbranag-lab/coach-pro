@@ -1,0 +1,196 @@
+// @ts-check
+/* Séance guidée : petites pièces d'interface partagées (saisie d'un nombre à gros boutons, rangées de séries,
+   ressenti, état local de l'appareil). Cibles tactiles ≥ 48 px, chiffres tabulaires. */
+import { html, useState, useEffect, useRef } from "../../lib/html.js";
+import { Icon } from "../../ui/icons.js";
+import { num, parseNum } from "../../lib/format.js";
+import { haptic } from "../../lib/haptics.js";
+import { LS_PREFIX } from "../../config.js";
+import { Button } from "../../ui/components.js";
+import { FEELS, RIRS, setText, feelWord, stepTitle, painWord, isRecord } from "./session-plan.js";
+
+/** @typedef {import("../../lib/types.js").SetLog} SetLog */
+
+const cx = (/** @type {any[]} */ ...a) => a.filter(Boolean).join(" ");
+
+/* ================= État local de la séance (appareil) ================= */
+
+const RUN_KEY = `${LS_PREFIX}sa-run`;
+const KEEP_MS = 2 * 86400000;
+
+/** @typedef {{ closed:string[], blocks:Record<string, any> }} RunLocal */
+
+/** @returns {Record<string, any>} */
+function readRuns() {
+  try {
+    const v = JSON.parse(localStorage.getItem(RUN_KEY) || "{}");
+    return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+  } catch { return {}; }
+}
+/** @param {string} logId @returns {RunLocal} */
+export function loadRun(logId) {
+  const r = readRuns()[logId];
+  return {
+    closed: r && Array.isArray(r.closed) ? r.closed.filter((/** @type {unknown} */ x) => typeof x === "string") : [],
+    blocks: r && r.blocks && typeof r.blocks === "object" ? r.blocks : {},
+  };
+}
+/** @param {string} logId @param {RunLocal} run */
+function saveRun(logId, run) {
+  const all = readRuns();
+  const now = Date.now();
+  for (const k of Object.keys(all)) if (!(all[k] && all[k].at > now - KEEP_MS)) delete all[k];
+  all[logId] = { closed: run.closed, blocks: run.blocks, at: now };
+  try { localStorage.setItem(RUN_KEY, JSON.stringify(all)); } catch { /* stockage plein ou interdit : l'état reste en mémoire */ }
+}
+/**
+ * État local d'une séance (consignes faites, horloges des blocs) : survit à un rechargement.
+ * @param {string|null} logId
+ * @returns {[RunLocal, (fn: (r: RunLocal) => RunLocal) => void]}
+ */
+export function useRunLocal(logId) {
+  const [run, setRun] = useState(/** @type {RunLocal} */ (logId ? loadRun(logId) : { closed: [], blocks: {} }));
+  const ref = useRef(run);
+  ref.current = run;
+  useEffect(() => { const r = logId ? loadRun(logId) : { closed: [], blocks: {} }; ref.current = r; setRun(r); }, [logId]);
+  /** @param {(r: RunLocal) => RunLocal} fn */
+  const update = fn => {
+    const next = fn(ref.current);
+    if (next === ref.current) return;
+    ref.current = next;
+    setRun(next);
+    if (logId) saveRun(logId, next);
+  };
+  return [run, update];
+}
+
+/* ================= Saisie d'un nombre ================= */
+
+/**
+ * Nombre à gros boutons − / + (48 px) et saisie directe (« 42,5 » accepté).
+ * Vide (`value` absent) : le premier appui sur − ou + pose `from` (sinon part de 0).
+ * @param {{ value: number|null|undefined, onChange: (v: number) => void, step: number, min?: number, max?: number,
+ *   unit: string, label: string, decimals?: number, big?: boolean, from?: number, placeholder?: string }} p
+ */
+export function NumField({ value, onChange, step, min = 0, max = 9999, unit, label, decimals = 2, big = false, from, placeholder }) {
+  const show = (/** @type {any} */ v) => (typeof v === "number" && Number.isFinite(v) ? num(v, decimals) : "");
+  const [text, setText] = useState(show(value));
+  const focused = useRef(false);
+  useEffect(() => { if (!focused.current) setText(show(value)); }, [value]);
+  const clamp = (/** @type {number} */ v) => Math.min(max, Math.max(min, Math.round(v * 1000) / 1000));
+  const bump = (/** @type {number} */ d) => {
+    const empty = !(typeof value === "number" && Number.isFinite(value));
+    const base = empty ? 0 : /** @type {number} */ (value);
+    // Sur un pas de 2,5 kg, on revient d'abord sur la grille (41 → 42,5 et pas 43,5).
+    const raw = empty && typeof from === "number" ? from
+      : d > 0 ? Math.floor(base / step + 1e-9) * step + step : Math.ceil(base / step - 1e-9) * step - step;
+    const v = clamp(raw);
+    haptic("tick");
+    setText(show(v));
+    onChange(v);
+  };
+  const commit = () => {
+    focused.current = false;
+    const n = parseNum(text);
+    if (!Number.isFinite(n)) { setText(show(value)); return; }
+    const v = clamp(n);
+    setText(show(v));
+    if (v !== value) onChange(v);
+  };
+  return html`<div class=${cx("sa-num", big && "big")} role="group" aria-label=${label}>
+    <button type="button" class="sa-num-btn" aria-label=${`${label} : moins ${num(step, 2)}`} disabled=${typeof value === "number" && value <= min}
+      onClick=${() => bump(-step)}><${Icon} name="minus" /></button>
+    <label class="sa-num-mid">
+      <input class="sa-num-in" inputmode="decimal" enterkeyhint="done" autocomplete="off" value=${text} placeholder=${placeholder} aria-label=${`${label} (${unit})`}
+        style=${`width:calc(${Math.max(1, (text || placeholder || "").length) + 0.3}ch + 26px)`}
+        onFocus=${(/** @type {any} */ e) => { focused.current = true; try { e.currentTarget.select(); } catch { /* rien */ } }}
+        onInput=${(/** @type {any} */ e) => setText(e.currentTarget.value)} onBlur=${commit}
+        onKeyDown=${(/** @type {KeyboardEvent} */ e) => { if (e.key === "Enter") { e.preventDefault(); /** @type {any} */ (e.currentTarget).blur(); } }} />
+      <span class="sa-num-unit" aria-hidden="true">${unit}</span>
+    </label>
+    <button type="button" class="sa-num-btn" aria-label=${`${label} : plus ${num(step, 2)}`} disabled=${typeof value === "number" && value >= max}
+      onClick=${() => bump(step)}><${Icon} name="plus" /></button>
+  </div>`;
+}
+
+/* ================= Rangées de séries ================= */
+
+/**
+ * Série notée : touche = corriger. Pastille « Record » si c'en est un.
+ * @param {{ s: SetLog, n: number, level: string, onEdit: () => void, fresh?: boolean, label?: string }} p
+ */
+export function DoneRow({ s, n, level, onEdit, fresh, label }) {
+  const extra = level === "expert" && typeof s.rir === "number" ? `RIR ${s.rir}` : feelWord(s.feel);
+  return html`<button type="button" class=${cx("sa-set done", fresh && "fresh")} onClick=${onEdit}
+      aria-label=${`${label || `Série ${n}`} : ${setText(s)}${extra ? `, ${extra}` : ""}${isRecord(s) ? ", record" : ""}. Modifier`}>
+    <span class="sa-set-n" aria-hidden="true"><${Icon} name="check" stroke=${3} /></span>
+    <span class="sa-set-k">${label || `Série ${n}`}</span>
+    <span class="sa-set-v tnum">${setText(s)}</span>
+    ${isRecord(s) ? html`<span class="sa-pr"><${Icon} name="trophy" />Record</span>` : extra ? html`<span class="sa-set-f">${extra}</span>` : null}
+    <${Icon} name="pencil" class="sa-set-edit" />
+  </button>`;
+}
+
+/** Série à venir (lecture seule). @param {{ n: number, text: string, label?: string }} p */
+export function TodoRow({ n, text, label }) {
+  return html`<div class="sa-set todo">
+    <span class="sa-set-n" aria-hidden="true">${n}</span>
+    <span class="sa-set-k">${label || `Série ${n}`}</span>
+    <span class="sa-set-v tnum">${text}</span>
+  </div>`;
+}
+
+/* ================= Ressenti ================= */
+
+/**
+ * Ressenti d'une série : trois mots (Essentiel, Complet) ou répétitions en réserve (Expert).
+ * @param {{ level: string, s: SetLog, onFeel: (patch: {feel?: string, rir?: number}) => void, compact?: boolean }} p
+ */
+export function FeelPicker({ level, s, onFeel, compact }) {
+  if (level === "expert") {
+    return html`<div class=${cx("sa-feel", compact && "compact")} role="group" aria-label="Répétitions en réserve">
+      ${RIRS.map(r => html`<button type="button" key=${r} aria-pressed=${String(s.rir === r || (r === 4 && (s.rir || 0) > 4))}
+          aria-label=${r === 4 ? "4 répétitions ou plus en réserve" : `${r} en réserve`}
+          onClick=${() => { haptic("tick"); onFeel({ rir: r }); }}>${r === 4 ? "4+" : String(r)}</button>`)}
+    </div>`;
+  }
+  return html`<div class=${cx("sa-feel", compact && "compact")} role="group" aria-label="Comment c'était ?">
+    ${FEELS.map(f => html`<button type="button" key=${f.value} aria-pressed=${String(s.feel === f.value)}
+        onClick=${() => { haptic("tick"); onFeel({ feel: f.value }); }}>${f.label}</button>`)}
+  </div>`;
+}
+
+/**
+ * Intensité d'une douleur, de 1 à 10, avec le mot (« Gêne légère » … « Douleur très forte »). Dix touches de 48 px de
+ * haut : deux rangées de cinq sur téléphone, une rangée (avec la légende) sur grand écran.
+ * @param {{ score: number|null, onPick: (n: number) => void, label?: string }} p
+ */
+export function PainScale({ score, onPick, label = "Intensité de 1 à 10" }) {
+  return html`<div class="sa-scale-wrap">
+    <div class="sa-scale" role="group" aria-label=${label}>
+      ${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => html`<button type="button" key=${n} class=${n >= 7 ? "hi" : n >= 4 ? "mid" : "lo"}
+          aria-pressed=${String(score === n)} aria-label=${`${n} sur 10, ${painWord(n).toLowerCase()}`} onClick=${() => { haptic("tick"); onPick(n); }}>${n}</button>`)}
+    </div>
+    <div class="sa-scale-legend xs muted" aria-hidden="true"><span>Gêne légère</span><span>Forte</span></div>
+  </div>`;
+}
+
+/* ================= Divers ================= */
+
+/** Bandeau de fin d'étape, avec l'étape suivante. @param {{ next: import("./session-plan.js").Step|null, goNext: () => void, text: string }} p */
+export function StepDone({ next, goNext, text }) {
+  return html`<div class="sa-stepdone">
+    <div class="hstack"><span class="sa-stepdone-ico"><${Icon} name="circle-check" /></span><span class="strong grow wrap-any">${text}</span></div>
+    ${next && html`<${Button} size="l" block iconRight="arrow-right" class="mt12 sa-next" onClick=${goNext}><span class="clamp1">Suivant : ${stepTitle(next)}</span><//>`}
+  </div>`;
+}
+
+/** Pastille « Remplacé : … ». @param {{ why: string }} p */
+export function SubPill({ why }) {
+  return html`<div class="sa-sub"><${Icon} name="repeat" /><span><b>Remplacé</b> · ${why}</span></div>`;
+}
+
+/** Annonce pour les lecteurs d'écran (une seule fois par texte). @param {{ text: string }} p */
+export function Announce({ text }) {
+  return html`<div class="sr-only" role="status" aria-live="assertive">${text}</div>`;
+}

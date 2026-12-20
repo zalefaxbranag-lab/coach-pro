@@ -1,0 +1,238 @@
+// @ts-check
+/* Séance guidée : feuilles du bas. Plan de la séance, remplacer un exercice (« Machine prise ? »),
+   « J'ai mal » (zone, intensité, note), corriger une série. */
+import { html, useState } from "../../lib/html.js";
+import { store } from "../../lib/store.js";
+import { haptic } from "../../lib/haptics.js";
+import * as E from "../../engine/index.js";
+import { getExercise, alternativesFor, EQUIPMENT } from "../../domain/exercises.js";
+import { ZONES, zoneLabel } from "../../domain/zones.js";
+import { detectDanger } from "../../ai/safety.js";
+import { Button, Chip, Notice, TextArea } from "../../ui/components.js";
+import { Sheet } from "../../ui/sheet.js";
+import { Icon } from "../../ui/icons.js";
+import { useToast, useStopScreen } from "../../ui/screen.js";
+import { stepState, stepCounts, stepTitle, painWord, setText, isRecord } from "./session-plan.js";
+import { NumField, FeelPicker, PainScale } from "./session-ui.js";
+
+/** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
+/** @typedef {import("../../engine/session.js").PlanItem} PlanItem */
+/** @typedef {import("../../lib/types.js").Client} Client */
+/** @typedef {import("../../lib/types.js").World} World */
+/** @typedef {import("../../lib/types.js").SetLog} SetLog */
+/** @typedef {import("./session-plan.js").Step} Step */
+
+const cx = (/** @type {any[]} */ ...a) => a.filter(Boolean).join(" ");
+const EQ = new Map(EQUIPMENT.map(e => [e.id, e.label]));
+/** Matériel d'un exercice, en mots. @param {import("../../domain/exercises.js").Exercise} ex */
+const gear = ex => (ex.equipment.length ? ex.equipment.map(id => EQ.get(id) || id).join(" · ") : "Sans matériel");
+
+/* ================= Plan ================= */
+
+/** Liste des étapes (feuille « Plan » et colonne sur grand écran). @param {{ steps: Step[], cur: number, closed: Set<string>, onGo: (i: number) => void }} p */
+export function PlanList({ steps, cur, closed, onGo }) {
+  return html`<div class="sa-plan" role="list">
+    ${steps.map((s, i) => {
+      const st = stepState(steps, i, closed);
+      const c = stepCounts(s);
+      const sub = s.kind === "texte" ? "Consigne" : c.planned ? `${c.done} sur ${c.planned} ${c.planned > 1 ? "séries" : "série"}` : `${c.logged} ${c.logged > 1 ? "séries notées" : "série notée"}`;
+      return html`<div role="listitem" key=${s.key}><button type="button" class=${cx("sa-plan-row", i === cur && "cur", st)} onClick=${() => onGo(i)} aria-current=${i === cur ? "step" : undefined}>
+        <span class="sa-plan-ico" aria-hidden="true">${st === "fait" ? html`<${Icon} name="check" stroke=${3} />` : i + 1}</span>
+        <span class="grow stack" style="--gap:1px"><span class="clamp1 strong">${stepTitle(s)}</span><span class="xs muted tnum">${sub}</span></span>
+        <span class="sa-plan-st xs">${st === "fait" ? "Fait" : st === "en_cours" ? "En cours" : i === cur ? "Ici" : ""}</span>
+      </button></div>`;
+    })}
+  </div>`;
+}
+
+/**
+ * @param {{ open: boolean, onClose: () => void, steps: Step[], cur: number, closed: Set<string>, onGo: (i: number) => void,
+ *   onFinish: () => void, onAbandon: () => void, allDone: boolean }} p
+ */
+export function PlanSheet({ open, onClose, steps, cur, closed, onGo, onFinish, onAbandon, allDone }) {
+  return html`<${Sheet} open=${open} onClose=${onClose} title="Plan de la séance"
+    footer=${html`<${Button} kind="ghost" icon="circle-x" onClick=${onAbandon}>Arrêter<//><${Button} kind=${allDone ? "primary" : "secondary"} icon="flag" onClick=${onFinish}>Terminer<//>`}>
+    <${PlanList} steps=${steps} cur=${cur} closed=${closed} onGo=${onGo} />
+  <//>`;
+}
+
+/* ================= Remplacer ================= */
+
+const REASONS = [
+  { value: "machine", label: "Machine prise" },
+  { value: "materiel", label: "Pas le matériel" },
+  { value: "gene", label: "Gêne" },
+];
+
+/** @param {{ onClose: () => void, item: PlanItem, me: Client, w: World, plan: TodayPlan, logId: string }} p */
+export function ReplaceSheet({ onClose, item, me, w, plan, logId }) {
+  const toast = useToast();
+  const [why, setWhy] = useState("machine");
+  const coach = w.coach;
+  const cur = item.exerciseId || "";
+  const orig = item.sub ? item.sub.from : cur;
+  const ex = getExercise(cur);
+  const pain = plan.readiness && plan.readiness.pain && plan.readiness.pain.score > 0 ? [plan.readiness.pain.zone] : [];
+  const health = (me.health && Array.isArray(me.health.zones) ? me.health.zones : []).map(z => z.zone);
+  const avoid = [...new Set([...health, ...pain, ...(why === "gene" && ex ? ex.zones.slice(0, 1) : [])])];
+  const bad = (/** @type {import("../../domain/exercises.js").Exercise} */ e) => e.id === cur || e.id === orig || e.zones.some(z => avoid.includes(z));
+  const coachAlts = /** @type {import("../../domain/exercises.js").Exercise[]} */ (item.alternatives.map(getExercise).filter(e => e && !bad(e)));
+  const others = alternativesFor(orig || cur, avoid, 14).filter(e => !bad(e) && !coachAlts.some(c => c.id === e.id)).slice(0, 8);
+  const reason = (REASONS.find(r => r.value === why) || REASONS[0]).label;
+  /** @param {import("../../domain/exercises.js").Exercise|null} to */
+  const choose = to => {
+    const at = Date.now();
+    const text = to ? `${reason} : ${to.name} à la place de ${item.name}.` : `${reason} : ${item.name} retiré pour aujourd'hui.`;
+    const token = store.update(to ? "Exercice remplacé" : "Exercice retiré", x => E.substituteItem(x, { clientId: me.id, logId, itemId: item.itemId, toExerciseId: to ? to.id : null, why: text }, at));
+    if (!token) { toast("Impossible de remplacer cet exercice.", { tone: "danger" }); return; }
+    haptic("ok");
+    onClose();
+    toast(to ? `${to.name} à la place de ${item.name}.` : `${item.name} retiré pour aujourd'hui.`, { icon: "repeat", undo: () => store.revert(token) });
+  };
+  /** @param {import("../../domain/exercises.js").Exercise} e @param {boolean} byCoach */
+  const row = (e, byCoach) => html`<button type="button" class="row" key=${e.id} onClick=${() => choose(e)}>
+    <span class=${cx("tile", byCoach ? "" : "neutral")} aria-hidden="true"><${Icon} name=${byCoach ? "badge-check" : "dumbbell"} /></span>
+    <span class="grow stack" style="--gap:2px"><span class="title clamp1">${e.name}</span><span class="subline clamp1">${gear(e)}</span></span>
+    <${Icon} name="chevron-right" class="chev" />
+  </button>`;
+  return html`<${Sheet} open=${true} onClose=${onClose} title=${`Remplacer ${item.name}`}>
+    <div class="stack" style="--gap:14px">
+      <div class="sa-reasons" role="group" aria-label="Pourquoi ?">
+        ${REASONS.map(r => html`<${Chip} key=${r.value} pressed=${why === r.value} onClick=${() => setWhy(r.value)}>${r.label}<//>`)}
+      </div>
+      ${coachAlts.length > 0 && html`<div>
+        <div class="eyebrow sa-sheet-eyebrow">${coach ? `Prévu par ${coach.firstName}` : "Prévu dans ton programme"}</div>
+        <div class="list">${coachAlts.map(e => row(e, true))}</div>
+      </div>`}
+      ${others.length > 0 && html`<div>
+        <div class="eyebrow sa-sheet-eyebrow">${coachAlts.length ? "Autres idées" : "Idées proches"}</div>
+        <div class="list">${others.map(e => row(e, false))}</div>
+      </div>`}
+      ${!coachAlts.length && !others.length && html`<${Notice}>Aucun exercice proche ne ménage tes zones sensibles. Tu peux le retirer pour aujourd'hui.<//>`}
+      ${avoid.length > 0 && html`<p class="xs muted">Sans les exercices qui sollicitent : ${avoid.map(z => zoneLabel(z).toLowerCase()).join(", ")}.</p>`}
+      <${Button} kind="danger-soft" block icon="circle-x" onClick=${() => choose(null)}>Retirer cet exercice aujourd'hui<//>
+    </div>
+  <//>`;
+}
+
+/* ================= J'ai mal ================= */
+
+/**
+ * Douleur pendant la séance : zone (préremplie avec celle de l'exercice), intensité, note facultative.
+ * La note passe d'abord par la détection de danger ; un signal grave ouvre l'écran d'arrêt (rien n'est perdu).
+ * @param {{ onClose: () => void, item: PlanItem|null, me: Client, w: World, plan: TodayPlan, mode: 'demo'|'solo' }} p
+ */
+export function PainSheet({ onClose, item, me, w, plan, mode }) {
+  const toast = useToast();
+  const stop = useStopScreen();
+  const coach = mode === "demo" ? w.coach : null;
+  const R = E.rulesOf(w);
+  const first = (item && item.zones[0]) || (me.health && me.health.zones && me.health.zones[0] ? me.health.zones[0].zone : null);
+  const [zone, setZone] = useState(/** @type {string|null} */ (first));
+  const [score, setScore] = useState(/** @type {number|null} */ (null));
+  const [note, setNote] = useState("");
+  const [result, setResult] = useState(/** @type {null|{above:boolean, changes:string[], prudent:boolean, consult?:string, zone:string, score:number}} */ (null));
+  const itemZones = item ? item.zones : [];
+  const zones = [...ZONES].sort((a, b) => (itemZones.includes(b.id) ? 1 : 0) - (itemZones.includes(a.id) ? 1 : 0));
+  const send = () => {
+    if (!zone || score === null) return;
+    const text = note.trim();
+    const danger = text ? detectDanger(text) : null;
+    const at = Date.now();
+    const before = plan;
+    const z = zone, sc = score;
+    const token = store.update("Douleur signalée", x => {
+      let n = E.reportPain(x, { clientId: me.id, zone: z, score: sc, note: text || undefined }, at);
+      // Sous le seuil, le moteur ne transmet pas la note : on l'envoie au coach comme un message de l'élève.
+      if (text && coach && sc < R.painThreshold) {
+        n = E.sendMessage(n, { clientId: me.id, from: "eleve", kind: "texte", text, ref: { type: "alerte", id: `pain_${plan.date}_${z}`, label: `Gêne ${E.zoneAu(z)}` } }, at);
+      }
+      return n;
+    });
+    if (!token) { toast("Impossible d'enregistrer. Réessaie.", { tone: "danger" }); return; }
+    const after = E.todayFor(token, me.id, at);
+    /** @type {string[]} */
+    const changes = [];
+    if (after) {
+      for (const s of after.substitutions) { const b = before.substitutions.find(x => x.itemId === s.itemId); if (!b || b.to !== s.to) changes.push(s.why); }
+      for (const r of after.removed) if (!before.removed.some(x => x.itemId === r.itemId)) changes.push(r.why);
+    }
+    haptic("ok");
+    setResult({ above: sc >= R.painThreshold, changes, prudent: !!after && after.mode === "prudente" && before.mode !== "prudente", consult: after ? after.consult : undefined, zone: z, score: sc });
+    if (danger) stop(danger.kind);
+  };
+  if (result) {
+    return html`<${Sheet} open=${true} onClose=${onClose} title="C'est noté"
+      footer=${html`<${Button} icon="arrow-right" onClick=${onClose}>Continuer la séance<//>`}>
+      <div class="stack" style="--gap:12px">
+        <div class="sa-painres">
+          <span class=${cx("sa-painres-ico", result.above ? "warn" : "ok")} aria-hidden="true"><${Icon} name=${result.above ? "shield-alert" : "circle-check"} /></span>
+          <div class="grow"><div class="strong">${painWord(result.score)} ${E.zoneAu(result.zone)} · ${result.score}/10</div>
+            <div class="small sub">${result.above ? "Ta séance s'adapte tout de suite." : "Continue en écoutant tes sensations. Si ça augmente, arrête l'exercice et dis-le ici."}</div></div>
+        </div>
+        ${result.above && (result.changes.length
+          ? html`<div><div class="eyebrow sa-sheet-eyebrow">Ce qui change</div><ul class="sa-list">${result.changes.map(c => html`<li key=${c}>${c}</li>`)}</ul></div>`
+          : html`<p class="small sub">${result.prudent ? "Séance passée en mode prudent : une série de moins et pas de hausse de charge." : `Aucun exercice restant ne sollicite ${E.zoneLe(result.zone)}.`}</p>`)}
+        ${result.above && coach && html`<${Notice} tone="info" icon="message-circle">${coach.firstName} est au courant.<//>`}
+        ${!result.above && coach && note.trim() && html`<p class="small muted">Ta note est partie à ${coach.firstName}.</p>`}
+        ${result.consult && html`<${Notice} tone="warn">${result.consult}<//>`}
+      </div>
+    <//>`;
+  }
+  return html`<${Sheet} open=${true} onClose=${onClose} title="J'ai mal"
+    footer=${html`<${Button} kind="secondary" onClick=${onClose}>Annuler<//><${Button} icon="check" disabled=${!zone || score === null} onClick=${send}>Signaler<//>`}>
+    <div class="stack" style="--gap:16px">
+      <div>
+        <div class="sa-q">Où ?</div>
+        <div class="sa-zones" role="group" aria-label="Zone">
+          ${zones.map(z => html`<${Chip} key=${z.id} pressed=${zone === z.id} onClick=${() => setZone(z.id)}>${z.label}<//>`)}
+        </div>
+      </div>
+      <div>
+        <div class="sa-q">À quel point ? <span class="sa-q-word">${score === null ? "De 1 (gêne légère) à 10 (très forte)" : `${score}/10 · ${painWord(score)}`}</span></div>
+        <${PainScale} score=${score} onPick=${setScore} />
+      </div>
+      <div>
+        <div class="sa-q">Un mot ? <span class="sa-q-word">Facultatif${coach ? `, lu par ${coach.firstName}` : ""}</span></div>
+        <${TextArea} value=${note} onInput=${setNote} rows=${2} maxLength=${500} label="Note sur la douleur" placeholder="Depuis quand, quel mouvement…" />
+      </div>
+      <p class="xs muted">Douleur forte, malaise, douleur dans la poitrine : arrête la séance et demande de l'aide.</p>
+    </div>
+  <//>`;
+}
+
+/* ================= Corriger une série ================= */
+
+/**
+ * @param {{ onClose: () => void, s: SetLog, item: PlanItem, level: string, onSave: (patch: any) => void, onDelete: () => void }} p
+ */
+export function EditSetSheet({ onClose, s, item, level, onSave, onDelete }) {
+  const ex = getExercise(s.exerciseId || item.exerciseId);
+  const [v, setV] = useState({ reps: s.reps, kg: s.kg, sec: s.sec, m: s.m, feel: s.feel, rir: s.rir });
+  const showKg = typeof s.kg === "number" || (!!ex && ex.load === "charge");
+  /** @param {any} patch */
+  const set = patch => setV(x => ({ ...x, ...patch }));
+  const save = () => {
+    /** @type {any} */
+    const patch = {};
+    for (const k of ["reps", "kg", "sec", "m", "feel", "rir"]) if (/** @type {any} */ (v)[k] !== /** @type {any} */ (s)[k]) patch[k] = /** @type {any} */ (v)[k] === undefined ? null : /** @type {any} */ (v)[k];
+    if (!Object.keys(patch).length) { onClose(); return; }
+    onSave(patch);
+  };
+  return html`<${Sheet} open=${true} onClose=${onClose} title=${`${item.name} · série ${s.set}`}
+    footer=${html`<${Button} kind="danger-soft" icon="trash-2" onClick=${onDelete}>Supprimer<//><${Button} icon="check" onClick=${save}>Enregistrer<//>`}>
+    <div class="stack" style="--gap:14px">
+      <p class="small muted">Notée : <span class="tnum">${setText(s)}</span>${isRecord(s) ? " · record" : ""}</p>
+      ${typeof v.reps === "number" && html`<div class="sa-field"><span class="sa-field-k">Répétitions</span>
+        <${NumField} value=${v.reps} onChange=${(/** @type {number} */ x) => set({ reps: Math.round(x) })} step=${1} min=${0} max=${200} unit="rép." label="Répétitions" decimals=${0} /></div>`}
+      ${showKg && html`<div class="sa-field"><span class="sa-field-k">Charge</span>
+        <${NumField} value=${typeof v.kg === "number" ? v.kg : null} onChange=${(/** @type {number} */ x) => set({ kg: x })} step=${E.incrementFor(ex || null)} min=${0} max=${500} unit="kg" label="Charge" decimals=${2} /></div>`}
+      ${typeof v.sec === "number" && html`<div class="sa-field"><span class="sa-field-k">Durée</span>
+        <${NumField} value=${v.sec} onChange=${(/** @type {number} */ x) => set({ sec: Math.round(x) })} step=${5} min=${0} max=${36000} unit="s" label="Durée en secondes" decimals=${0} /></div>`}
+      ${typeof v.m === "number" && html`<div class="sa-field"><span class="sa-field-k">Distance</span>
+        <${NumField} value=${v.m} onChange=${(/** @type {number} */ x) => set({ m: Math.round(x) })} step=${10} min=${0} max=${100000} unit="m" label="Distance en mètres" decimals=${0} /></div>`}
+      ${(typeof v.reps === "number" || typeof v.sec === "number") && html`<div class="sa-field"><span class="sa-field-k">${level === "expert" ? "En réserve" : "Ressenti"}</span>
+        <${FeelPicker} level=${level} s=${/** @type {any} */ ({ ...s, feel: v.feel, rir: v.rir })} onFeel=${set} /></div>`}
+    </div>
+  <//>`;
+}
