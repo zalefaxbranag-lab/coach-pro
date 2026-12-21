@@ -239,3 +239,18 @@ test("modèle « Force 5×5 » : la charge monte à chaque séance réussie, san
   const kinds = [...E.nextTargets(w, "karim", p, T("2026-12-21", 9, 30)).values()].map(x => x.kind);
   assert.ok(!kinds.includes("pourcent"));
 });
+
+test("modèle « Force : 4 semaines en % du max » assigné à Karim : chaque semaine ses kilos, sans rien saisir", () => {
+  const now = T("2026-12-21", 9, 30);
+  const w = E.assignProgram(simulate({ seed: 7, now }), { templateId: "tpl-force-pourcent", clientIds: ["karim"] }, now);
+  const p = /** @type {any} */ (E.programFor(w, "karim"));
+  const T0 = E.nextTargets(w, "karim", p, now);
+  const squats = p.sessions.filter((/** @type {any} */ s) => /^Séance A/.test(s.name)).map((/** @type {any} */ s) => T0.get(s.blocks[1].items[0].id));
+  const max = squats[0].of.kg;
+  assert.ok(max > 150, `max estimé : ${max}`);
+  assert.deepEqual(squats.map((/** @type {any} */ t) => t.kind), ["pourcent", "pourcent", "pourcent", "pourcent"]);
+  squats.forEach((/** @type {any} */ t, /** @type {number} */ i) => assert.ok(Math.abs(t.kg - (max * [70, 77.5, 85, 60][i]) / 100) <= 1.25, `semaine ${i + 1} : ${t.kg} kg pour un max de ${max}`));
+  // Et sur le papier : « 5 × 5 · 70 % du max (130 kg) ».
+  const line = /** @type {any} */ (E.showLoads(w, "karim", p, p, now)).sessions[0].blocks[1].items[0];
+  assert.match(sp(describeItem(line)), /^5 × 5 · 70 % du max \([\d,]+ kg\) · repos 3 min$/);
+});

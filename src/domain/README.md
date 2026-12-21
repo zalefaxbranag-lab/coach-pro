@@ -92,7 +92,7 @@ ou `m`) / `restSec` ; `mobilite` → `minutes` facultatif ; `texte` → `text`.
 
 ## templates.js
 
-`TEMPLATES` (8 modèles, `version: 1`, `updatedAt: 0`, `source: {kind:'bibliotheque'}`) et `getTemplate(id)`.
+`TEMPLATES` (9 modèles, `version: 1`, `updatedAt: 0`, `source: {kind:'bibliotheque'}`) et `getTemplate(id)`.
 Ids des séances/blocs/exercices dérivés de la position : `tpl-…-s1`, `tpl-…-s1-b2`, `tpl-…-s1-b2-i3`.
 
 | id | Niveau | Planning |
@@ -103,6 +103,7 @@ Ids des séances/blocs/exercices dérivés de la position : `tpl-…-s1`, `tpl-�
 | `tpl-seche-expert` | expert | fixe lun, mar, jeu, ven, sam (4 muscu + intervalles, RIR, tempos) |
 | `tpl-renfo-coureur` | complet | souple 2/sem (circuits, gainage, unilatéral, pliométrie légère) |
 | `tpl-force-5x5` | expert | fixe lun, mer, ven (A/B en alternance) |
+| `tpl-force-pourcent` | expert | fixe lun, mer, ven (4 semaines, 12 séances, charges en % du max : `src/engine/max.js`) |
 | `tpl-perte-poids-circuit` | complet | souple 3/sem (EMOM, AMRAP, intervalles) |
 | `tpl-mobilite-sante` | essentiel | souple 2/sem |
 

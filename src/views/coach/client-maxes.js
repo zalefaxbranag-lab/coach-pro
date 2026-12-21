@@ -72,7 +72,7 @@ export function MaxSheet({ onClose, clientId, programs }) {
         const value = r.exerciseId in typed ? typed[r.exerciseId] : r.noted ? r.noted.kg : null;
         const base = typeof value === "number" ? value : r.ref && r.ref.by === "estime" ? r.ref.kg : r.proven;
         const tired = !!r.ref && !!r.ref.tired && !(r.exerciseId in typed);
-        const loads = ex && (base > 0 || tired) ? r.pcts.slice().sort((a, b) => a - b).slice(0, 5).map(p => `${num(p)}\u00a0%\u00a0: ${kgText(E.percentKg(tired && r.ref ? r.ref.kg : base, p, ex))}`).join(" · ") : "";
+        const loads = ex && (base > 0 || tired) ? r.pcts.slice().sort((a, b) => a - b).slice(-4).map(p => `${num(p)}\u00a0%\u00a0: ${kgText(E.percentKg(tired && r.ref ? r.ref.kg : base, p, ex))}`).join(" · ") : "";
         return html`<div key=${r.exerciseId} class="stack cc-max" style="--gap:6px">
           <div class="strong wrap-any">${r.name}</div>
           <${NumField} label=${`Max sur ${r.name}`} unit=${hand ? "kg par haltère" : "kg"} value=${value} min=${1} max=${1000} step=${ex && ex.incrementKg ? Math.max(1, ex.incrementKg) : 2.5} decimals=${2}
