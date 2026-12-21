@@ -6,7 +6,7 @@ import { store } from "../../lib/store.js";
 import * as E from "../../engine/index.js";
 import { clean } from "../../lib/format.js";
 import { haptic } from "../../lib/haptics.js";
-import { Segmented, Stepper, Input, Chip, Chips } from "../../ui/components.js";
+import { Segmented, Stepper, Chip, Chips } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
 import { nb } from "./activity-data.js";
 
@@ -52,7 +52,9 @@ export function ruleTexts(r, word) {
 }
 
 /** Délais de réponse courants, proposés d'un geste. */
-export const REPLY_PRESETS = ["dans la journée", "sous 24 h en semaine", "sous 48 h"];
+export const REPLY_PRESETS = ["dans la journée", "sous 24 h", "sous 24 h en semaine", "sous 48 h"];
+/** Délai « Autre » : « sous N h » (1 à 336 h). @param {string} v @returns {number|null} */
+export const customHours = v => { const m = /^sous (\d{1,3}) h$/.exec(String(v || "").trim()); return m && +m[1] >= 1 && +m[1] <= 336 ? +m[1] : null; };
 
 /**
  * Effet du délai de réponse annoncé (contrat K5), en une phrase.
@@ -127,32 +129,46 @@ export function RulesCard({ world }) {
   </div>`;
 }
 
-/** Délai de réponse annoncé (contrat K5) : texte libre, 60 caractères au plus ; vide, il est retiré. @param {{ world: World, word: string }} p */
+/**
+ * Délai de réponse annoncé (contrat K5) : un choix fermé (dans la journée, sous 24 h, sous 24 h en semaine, sous 48 h,
+ * Autre : N h, ou rien), pour que la phrase lue par l'élève (« Répond sous 24 h en semaine ») ait toujours un sens et
+ * que chaque question ait une échéance. Un ancien texte libre reste affiché tant qu'aucun choix ne le remplace.
+ * @param {{ world: World, word: string }} p
+ */
 function ReplyRule({ world, word }) {
   const toast = useToast();
   const coach = world.coach;
-  const current = coach && typeof coach.replyDelay === "string" ? coach.replyDelay : "";
-  const [draft, setDraft] = useState(current);
-  useEffect(() => { setDraft(current); }, [current]);
-  /** @param {string} raw */
-  const save = raw => {
-    const v = clean(raw, 60);
-    if (v === current) { setDraft(current); return; }
+  const current = coach && typeof coach.replyDelay === "string" ? clean(coach.replyDelay, 60) : "";
+  const custom = customHours(current);
+  const [other, setOther] = useState(custom !== null);
+  const [hours, setHours] = useState(custom ?? 72);
+  useEffect(() => { if (custom !== null) { setOther(true); setHours(custom); } }, [current]);
+  /** @param {string} v */
+  const save = v => {
+    if (v === current) return;
     const now = Date.now();
     const token = store.update(v ? "Délai de réponse" : "Délai de réponse retiré", w => E.setCoach(w, { replyDelay: v || null }, now));
-    if (!token) { setDraft(current); return; }
+    if (!token) return;
     haptic("success");
     toast(nb(v ? `Tu annonces : je réponds ${v}.` : "Plus aucun délai annoncé."), { tone: "ok", undo: () => store.revert(token) });
   };
+  /** @param {string} p */
+  const pick = p => { setOther(false); save(p); };
+  const legacy = !!current && !REPLY_PRESETS.includes(current) && custom === null;
   return html`<${Rule} title="Délai de réponse" text=${replyText(current, E.replyHoursOf(coach), word)}>
-    <div class="cc-reply">
-      <span class="cc-reply-pre" aria-hidden="true">Je réponds</span>
-      <${Input} value=${draft} onInput=${setDraft} onEnter=${() => save(draft)} onBlur=${() => save(draft)} maxLength=${60}
-        placeholder="sous 24 h en semaine" label="Je réponds : délai annoncé dans votre fil" enterKeyHint="done" />
-    </div>
-    <${Chips} label="Délais courants">
-      ${REPLY_PRESETS.map(p => html`<${Chip} key=${p} pressed=${clean(current, 60) === p} onClick=${() => { setDraft(p); save(p); }}>${p}<//>`)}
+    <${Chips} label="Je réponds">
+      ${REPLY_PRESETS.map(p => html`<${Chip} key=${p} pressed=${!other && current === p} onClick=${() => pick(p)}>${p}<//>`)}
+      <${Chip} pressed=${other} onClick=${() => { setOther(true); save(`sous ${hours} h`); }}>Autre<//>
+      <${Chip} pressed=${!current && !other} onClick=${() => pick("")}>Rien d'annoncé<//>
     <//>
+    ${other && html`<div class="cc-rule-sub">
+      <span class="small" aria-hidden="true">Je réponds sous</span>
+      <div class="cc-rule-step">
+        <${Stepper} label="Je réponds sous combien d'heures" value=${hours} min=${1} max=${336} step=${1} decimals=${0} unit="h"
+          onChange=${(/** @type {number|null} */ v) => { if (v == null) return; const n = Math.round(v); setHours(n); save(`sous ${n} h`); }} />
+      </div>
+    </div>`}
+    ${legacy && html`<p class="xs muted">${nb(`Ton ancien texte, « ${current} », ne donne pas d'échéance : choisis un délai ci-dessus.`)}</p>`}
   <//>`;
 }
 

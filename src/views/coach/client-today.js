@@ -145,7 +145,10 @@ function TodayBody({ w, client, now }) {
   if (live) session = html`<${LiveSession} w=${w} client=${client} now=${now} />`;
   else if (done.length) session = html`<div class="stack" style="--gap:10px">${done.map(l => html`<${DoneRecap} key=${l.id} log=${l} client=${client} />`)}</div>`;
   else if (plan && plan.kind === "seance") {
-    const mode = plan.mode === "prudente" ? "mode prudent (douleur signalée)" : plan.mode === "legere" ? "version légère (forme basse)" : "";
+    // Forme du jour non partagée : la séance adaptée se dit sans sa cause (ni « forme basse », ni « douleur »).
+    const formShared = consent.forme !== false;
+    const mode = plan.mode === "prudente" ? (formShared ? "mode prudent (douleur signalée)" : "version adaptée aujourd'hui")
+      : plan.mode === "legere" ? (formShared ? "version légère (forme basse)" : "version légère (adaptée aujourd'hui)") : "";
     session = html`<div class="ca-plan">
       <span class="tile" aria-hidden="true"><${Icon} name="dumbbell" /></span>
       <div class="grow stack" style="--gap:2px">

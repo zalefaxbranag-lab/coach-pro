@@ -1,12 +1,13 @@
 // @ts-check
 /* Moi (onglet coach) : profil, ma marque (couleur et mot pour ses élèves, aperçu en direct), ma façon de coacher,
-   tarifs envisagés (masquables pour la démo), données (export JSON, réinitialiser la démo), affichage, mentions. */
-import { html, useState } from "../../lib/html.js";
+   ton copilote (rien ne part sans un geste, sauf si le coach le demande ici), tarifs envisagés (masquables pour la
+   démo), données (sauvegarde complète, restauration avec aperçu, repartir de zéro), affichage, mentions. */
+import { html, useState, useRef } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { store, useWorld, logError } from "../../lib/store.js";
-import { APP_NAME, VERSION, ACCENTS } from "../../config.js";
+import { APP_NAME, VERSION, ACCENTS, FLAGS } from "../../config.js";
 import { cap, initials, num } from "../../lib/format.js";
-import { dayKey } from "../../lib/dates.js";
+import { fmtLong } from "../../lib/dates.js";
 import { saveText } from "../../lib/csv.js";
 import { haptic } from "../../lib/haptics.js";
 import * as E from "../../engine/index.js";
@@ -18,7 +19,9 @@ import { makeDemo } from "../shared/spaces.js";
 import { RulesCard } from "./settings-rules.js";
 import { PricingSheet, showPrices, setShowPrices, plansLine } from "./settings-pricing.js";
 import { ProfileSheet, updateCoach } from "./settings-profile.js";
-import { slug, nb } from "./activity-data.js";
+import { nb } from "./activity-data.js";
+import { autoBilans, setAutoBilans } from "./queue-ai.js";
+import { coachBackup, coachBackupName, validateCoachBackup, backupCounts, MAX_COACH_BACKUP_BYTES } from "./settings-backup.js";
 
 /** @typedef {import("../../lib/types.js").Coach} Coach */
 /** @typedef {'élève'|'client'|'athlète'} Word */
@@ -35,7 +38,9 @@ export function CoachSettings({ base }) {
   const [pricing, setPricing] = useState(false);
   const [prices, setPrices] = useState(showPrices());
   const [theme, setTheme] = useState(themePref());
-  const [busy, setBusy] = useState(/** @type {''|'json'|'reset'} */ (""));
+  const [busy, setBusy] = useState(/** @type {''|'json'|'reset'|'restore'} */ (""));
+  const [auto, setAuto] = useState(() => autoBilans());
+  const file = useRef(/** @type {HTMLInputElement|null} */ (null));
   const coach = w.coach;
   const presenting = nav.root !== "/";
   if (!coach) return html`<div class="scroll"><div class="page"><${PageHead} title="Moi" /><${Empty} icon="user" title="Aucun coach dans cet espace" /></div></div>`;
@@ -44,20 +49,57 @@ export function CoachSettings({ base }) {
   const active = w.clients.filter(c => !c.status || c.status === "actif").length;
   const name = `${coach.firstName} ${coach.lastName}`.trim();
 
+  // Sauvegarde complète : un fichier qui se restaure ici (« Restaurer une sauvegarde »), sur ce téléphone ou un autre.
   const exportJson = async () => {
     if (busy) return;
     setBusy("json");
     try {
-      const day = dayKey(Date.now(), E.coachTzOf(w));
-      const res = await saveText(`${slug(APP_NAME)}-donnees-${day}.json`, JSON.stringify(store.get(), null, 2), "application/json");
-      if (res !== "annule") { haptic("success"); toast("Fichier prêt.", { tone: "ok", icon: "download" }); }
+      const t = Date.now();
+      const name = coachBackupName(t, E.coachTzOf(w));
+      const res = await saveText(name, JSON.stringify(coachBackup(store.get(), t)), "application/json");
+      if (res !== "annule") { haptic("success"); toast(nb(`Sauvegarde prête : ${name}. Garde-la en lieu sûr.`), { tone: "ok", icon: "download" }); }
     } catch (e) {
       logError("export-json", e);
-      toast("L'export n'a pas pu se faire. Réessaie.", { tone: "danger" });
+      toast("La sauvegarde n'a pas pu se faire. Réessaie.", { tone: "danger" });
     } finally { setBusy(""); }
   };
+  /** @param {any} e */
+  const restore = async e => {
+    const input = /** @type {HTMLInputElement} */ (e.currentTarget);
+    const f = input.files && input.files[0];
+    input.value = "";
+    if (!f || busy) return;
+    if (f.size > MAX_COACH_BACKUP_BYTES) { toast("Ce fichier est trop gros pour être une sauvegarde.", { tone: "danger" }); return; }
+    /** @type {unknown} */
+    let raw = null;
+    try { raw = JSON.parse(await f.text()); } catch { toast(nb(`Ce fichier est illisible : ce n'est pas une sauvegarde ${APP_NAME}.`), { tone: "danger" }); return; }
+    const r = validateCoachBackup(raw);
+    if ("why" in r) { toast(nb(r.why), { tone: "danger", duration: 8000 }); return; }
+    const when = r.savedAt ? ` du ${fmtLong(r.savedAt)} ${r.savedAt.slice(0, 4)}` : "";
+    const ok = await confirm({
+      title: "Restaurer cette sauvegarde ?",
+      text: nb(`Sauvegarde${when} : ${backupCounts(r, (r.world.coach && r.world.coach.word) || "élève")}. Elle remplace tout ce qui est sur cet appareil, côté coach. Pense à faire une sauvegarde d'abord si tu veux garder l'état actuel.`),
+      confirmLabel: "Restaurer", cancelLabel: "Annuler", danger: true,
+    });
+    if (!ok) return;
+    setBusy("restore");
+    try {
+      await store.init(r.world);
+      haptic("success");
+      toast("Sauvegarde restaurée.", { tone: "ok" });
+      nav.go(base, { replace: true });
+    } catch (err) {
+      logError("restaurer", err);
+      toast("La sauvegarde n'a pas pu être restaurée. Rien n'a changé : réessaie.", { tone: "danger" });
+    } finally { setBusy(""); }
+  };
+  /** @param {boolean} v */
+  const toggleAuto = v => {
+    setAutoBilans(v); setAuto(autoBilans());
+    toast(v ? "Ton copilote préparera chaque bilan dès son ouverture." : "Ton copilote n'écrit plus rien sans que tu le demandes.", { icon: "sparkles" });
+  };
   const reset = async () => {
-    const ok = await confirm({ title: "Réinitialiser la démo ?", text: `La démo revient à son état de départ : tes changements sont effacés. Ton nom et ta couleur restent.`, confirmLabel: "Réinitialiser", danger: true });
+    const ok = await confirm({ title: "Repartir de zéro ?", text: `La démo revient à son état de départ : tes changements sont effacés. Ton nom et ta couleur restent.`, confirmLabel: "Repartir de zéro", danger: true });
     if (!ok) return;
     setBusy("reset");
     try {
@@ -102,6 +144,15 @@ export function CoachSettings({ base }) {
       <${RulesCard} world=${w} />
     </section>
 
+    ${FLAGS.ai && html`<section class="section" aria-labelledby="cc-copilote">
+      <${SectionHead} id="cc-copilote" title="Ton copilote" />
+      <${List}>
+        <${ToggleRow} icon="sparkles" tone="neutral" title="Bilans préparés" checked=${auto} onChange=${toggleAuto}
+          sub=${auto ? "Allumé : résumé et brouillon dès l'ouverture." : "Éteint : rien ne part sans ton geste."} />
+      <//>
+      <p class="xs muted cc-lead">${nb(`Allumé, chaque bilan que tu ouvres part à l'IA : ses chiffres partagés, ses réponses et vos derniers messages. Éteint, rien ne part tant que tu ne touches pas « Résumer avec ton copilote » ou « Réécrire ».`)}</p>
+    </section>`}
+
     ${prices && html`<section class="section" aria-labelledby="cc-tarifs">
       <${SectionHead} id="cc-tarifs" title="Tarifs" />
       <${List}>
@@ -112,11 +163,15 @@ export function CoachSettings({ base }) {
     <section class="section" aria-labelledby="cc-donnees">
       <${SectionHead} id="cc-donnees" title="Données" />
       <${List}>
-        <${Row} icon="download" title="Exporter mes données" sub=${nb(`Un fichier JSON : ${words}, programmes, messages et paiements.`)}
+        <${Row} icon="download" title="Sauvegarde complète" sub="Tout, dans un fichier à garder en lieu sûr."
           right=${busy === "json" ? html`<${Icon} name="loader-circle" class="spin" />` : undefined} onClick=${exportJson} />
-        ${store.ns === "demo" && html`<${Row} icon="rotate-ccw" tone="warn" title="Réinitialiser la démo" sub=${nb("Retour à l'état de départ ; ton nom et ta couleur restent.")}
+        ${!presenting && html`<${Row} icon="upload" title="Restaurer" sub=${nb("Depuis une sauvegarde ; tu confirmes avant.")}
+          right=${busy === "restore" ? html`<${Icon} name="loader-circle" class="spin" />` : undefined} onClick=${() => { if (!busy && file.current) file.current.click(); }} />`}
+        ${store.ns === "demo" && html`<${Row} icon="rotate-ccw" tone="warn" title="Repartir de zéro" sub=${nb("Démo d'origine ; ton nom et ta couleur restent.")}
           right=${busy === "reset" ? html`<${Icon} name="loader-circle" class="spin" />` : undefined} onClick=${reset} />`}
       <//>
+      <p class="xs muted cc-lead">${nb(`La sauvegarde contient tes ${words}, programmes, messages, paiements et notes ; elle se restaure ici ou sur un autre téléphone. Restaurer remplace ce qui est sur cet appareil, après ta confirmation. Le dossier lisible d'un ${word} (séances, bilans, messages, paiements) se prépare depuis sa fiche, menu « ⋯ ».`)}</p>
+      ${!presenting && html`<input ref=${file} type="file" accept="application/json,.json" class="sr-only" tabindex="-1" aria-hidden="true" onChange=${restore} />`}
     </section>
 
     <section class="section" aria-labelledby="cc-affichage">
@@ -134,7 +189,7 @@ export function CoachSettings({ base }) {
     ${store.ns === "demo" && html`<section class="section" aria-labelledby="cc-demo">
       <${SectionHead} id="cc-demo" title="Démo" />
       <${List}>
-        <${ToggleRow} icon="euro" tone="neutral" title="Afficher les tarifs" sub="Éteins-le pour présenter l'app sans parler de prix."
+        <${ToggleRow} icon="euro" tone="neutral" title="Afficher les tarifs" sub="Éteins-le pour présenter sans prix."
           checked=${prices} onChange=${togglePrices} />
       <//>
     </section>`}
