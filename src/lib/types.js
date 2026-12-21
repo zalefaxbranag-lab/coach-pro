@@ -40,8 +40,11 @@
 /** Santé. unsure : questions répondues « je ne sais pas » (enregistrées « oui », par prudence). cleared : feu vert d'un
  *   médecin, déclaré par l'élève ou noté par le coach, pour les questions du feu vert à « oui » à ce moment-là (`ids`) ;
  *   un nouveau « oui » le redemande. Sans feu vert attendu, séances douces (`needsClearance`, domain/health.js).
+ * talked : « J'en ai parlé » (grossesse, autre raison : en parler avant de commencer, EN-09), daté, questions couvertes.
+ *   whereUnsure : « je ne sais pas où » sous les os et articulations (séance prudente tant qu'aucune zone n'est choisie,
+ *   `jointWhere`). Le feu vert garde sa date : il couvre les signes graves signalés avant lui (`clearanceWait`).
  * @typedef {{ answers:Record<string,boolean>, date:string, flagged:boolean, coachAck?:number, unsure?:string[],
- *   cleared?:{ at:number, by:'eleve'|'coach', ids:string[] },
+ *   cleared?:{ at:number, by:'eleve'|'coach', ids:string[] }, talked?:{ at:number, ids:string[] }, whereUnsure?:boolean,
  *   zones:{zone:string, since:string, note?:string}[] }} Health */
 /** Facturation. nextDue : prochaine échéance (mensuel ; forfait : paiement du forfait d'une invitation) ; dueDay : son
  *   jour du mois (1–31), gardé d'un mois à l'autre, borné à la fin du mois. sessionsUsed peut dépasser sessionsTotal :
@@ -109,10 +112,10 @@
  *   by:'eleve'|'coach' }} FreeEntry */
 /** Alerte de sécurité signalée par l'élève (K1) */
 /** source "texte" : levée par un signe grave écrit (fil, bilan, note de séance, forme du jour), pas par le bouton ;
- * msgId : le message du fil qui l'a levée ; withdrawnAt : l'élève l'a retirée (« ce n'était pas un signe chez moi »,
- * signes physiques écrits seulement).
+ * "bouton" : le bouton rouge de « J'ai mal » ; msgId : le message du fil qui l'a levée ; withdrawnAt : l'élève l'a
+ * retirée (« ce n'était pas un signe chez moi » pour un signe physique écrit, « J'ai appuyé par erreur » pour le bouton).
  * @typedef {{ id:string, at:number, kind:'coeur'|'malaise'|'respiration'|'idees_noires'|'autre', note?:string,
- *   logId?:string, source?:'texte', msgId?:string, withdrawnAt?:number }} Alert */
+ *   logId?:string, source?:'texte'|'bouton', msgId?:string, withdrawnAt?:number }} Alert */
 /** @typedef {{ at:number, sleepH?:number, sleep?:1|2|3, energy?:1|2|3,
  *   pain:{zone:string, score:number, note?:string}|null, afterSick?:'oui'|'unpeu' }} Readiness
  * afterSick : réponse à « Tu vas mieux ? » le lendemain d'un jour malade (« un peu » : séance légère ce jour-là). */

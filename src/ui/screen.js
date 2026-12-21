@@ -14,8 +14,12 @@ import { stopScreenFor } from "../ai/safety.js";
 /** @typedef {'coeur'|'malaise'|'respiration'|'idees_noires'|'autre'} StopKind */
 /** Où le signe est décrit : "seance" (pendant l'effort, par défaut) ou "repos" (fil, assistant, forme du jour).
  * @typedef {'seance'|'repos'} StopWhere */
+/** Bouton d'urgence touché par erreur (NE-02) : seulement pour l'écran ouvert par le bouton rouge. `onMistake` retire
+ * l'alerte (le même retrait que l'alerte écrite) et dit où l'on revient ; il renvoie faux si rien n'a pu être retiré.
+ * `note` : ce qui se passe ensuite, en une phrase.
+ * @typedef {{ onMistake?: () => boolean, note?: string }} StopOpts */
 /** @typedef {{ toast: (text: string, opts?: ToastOpts) => string, dismiss: (id: string) => void, leave: () => void,
- *   confirm: (opts: ConfirmOpts) => Promise<boolean>, stop: (kind?: StopKind, where?: StopWhere) => void }} ScreenApi */
+ *   confirm: (opts: ConfirmOpts) => Promise<boolean>, stop: (kind?: StopKind, where?: StopWhere, opts?: StopOpts) => void }} ScreenApi */
 
 /** @type {any} */
 const Ctx = createContext(null);
@@ -113,12 +117,16 @@ const LEAVE_GRACE = 1200;
 
 /** Dernier geste de l'utilisateur (toucher, touche) : celui qui change l'écran ou ouvre une feuille. */
 let lastGesture = 0;
+/** Dernier appui (où, quand) : l'écran d'urgence ignore le second appui d'un double appui au même endroit. */
+let lastDown = { x: -1e4, y: -1e4, t: 0 };
 let listening = false;
 function listenGestures() {
   if (listening || typeof document === "undefined") return;
   listening = true;
   const mark = () => { lastGesture = Date.now(); };
-  document.addEventListener("pointerdown", mark, { capture: true, passive: true });
+  /** @param {PointerEvent} e */
+  const down = e => { lastGesture = Date.now(); lastDown = { x: e.clientX, y: e.clientY, t: lastGesture }; };
+  document.addEventListener("pointerdown", down, { capture: true, passive: true });
   document.addEventListener("keydown", mark, { capture: true, passive: true });
 }
 
@@ -151,7 +159,7 @@ export function appToast(text, opts = {}) {
 export function Screen({ class: cls = "", noTabs = false, children }) {
   const [toasts, setToasts] = useState(/** @type {(ToastOpts & {id: string, text: string, born: number})[]} */ ([]));
   const [dialog, setDialog] = useState(/** @type {(ConfirmOpts & {resolve: (v: boolean) => void})|null} */ (null));
-  const [stop, setStop] = useState(/** @type {{kind: StopKind, where: StopWhere}|null} */ (null));
+  const [stop, setStop] = useState(/** @type {{kind: StopKind, where: StopWhere, opts?: StopOpts}|null} */ (null));
   const timers = useRef(new Map());
   const root = useRef(/** @type {HTMLDivElement|null} */ (null));
   const box = useRef(/** @type {HTMLDivElement|null} */ (null));
@@ -186,7 +194,7 @@ export function Screen({ class: cls = "", noTabs = false, children }) {
         });
       },
       confirm(opts) { return new Promise(resolve => setDialog({ ...opts, resolve })); },
-      stop(kind = "autre", where = "seance") { haptic("warn"); setStop({ kind, where }); },
+      stop(kind = "autre", where = "seance", opts) { haptic("warn"); setStop({ kind, where, opts }); },
     };
     return a;
   }, []);
@@ -274,7 +282,7 @@ export function Screen({ class: cls = "", noTabs = false, children }) {
         <button type="button" class=${`btn ${dialog.danger ? "danger" : "primary"}`} onClick=${() => close(true)}>${dialog.confirmLabel || "Confirmer"}</button>`}>
       ${dialog?.text && html`<p class="sub" style="margin:0 0 4px">${dialog.text}</p>`}
     <//>
-    ${stop && html`<${StopScreen} kind=${stop.kind} where=${stop.where} onClose=${() => setStop(null)} />`}
+    ${stop && html`<${StopScreen} kind=${stop.kind} where=${stop.where} mistake=${stop.opts} onClose=${() => setStop(null)} />`}
   </div>`;
 }
 
@@ -296,13 +304,43 @@ function ToastView({ t, api }) {
   </div>`;
 }
 
+/* Bouton d'urgence touché par erreur (NE-02) : un lien discret en bas de l'écran, puis une question, jamais une
+   étiquette accordée (« J'ai appuyé par erreur », « Aucun de ces signes »). Ces mots ne sont pas ceux de l'écran
+   d'arrêt (src/ai/safety.js) : ils n'existent que pour l'écran ouvert par le bouton rouge. */
+export const MISTAKE_LINK = "J'ai appuyé par erreur";
+export const MISTAKE_QUESTION = "Pas de malaise, pas de douleur dans la poitrine, pas de souffle anormal\u00a0?";
+export const MISTAKE_YES = "Aucun de ces signes";
+export const MISTAKE_NO = "J'ai un de ces signes";
+/** Un appui à moins de 400 ms et 48 px de celui qui vient de changer l'écran est la fin d'un double appui : ignoré. */
+const ECHO_MS = 400, ECHO_PX = 48;
+
 /** Écran d'arrêt fixe : jamais une réponse d'IA. Son texte vient de src/ai/safety.js (même source que le relais).
- * @param {{ kind: StopKind, where?: StopWhere, onClose: () => void }} props */
-export function StopScreen({ kind, where = "seance", onClose }) {
+ * Le second appui d'un double appui (au même endroit, dans les 400 ms) ne touche rien : ni « Appeler le 15 », ni
+ * « J'ai compris ». `mistake` : seulement après le bouton rouge (« J'ai appuyé par erreur »).
+ * @param {{ kind: StopKind, where?: StopWhere, mistake?: StopOpts, onClose: () => void }} props */
+export function StopScreen({ kind, where = "seance", mistake, onClose }) {
   const ref = useRef(/** @type {HTMLDivElement|null} */ (null));
+  const ask = useRef(/** @type {HTMLParagraphElement|null} */ (null));
+  // L'appui qui a ouvert l'écran (ou la question) : son écho est ignoré.
+  const armed = useRef({ x: lastDown.x, y: lastDown.y, t: Date.now() });
+  const [step, setStep] = useState(/** @type {'none'|'ask'|'failed'} */ ("none"));
   useEffect(() => { ref.current?.focus(); }, []);
+  useEffect(() => { if (step === "ask") ask.current?.focus(); }, [step]);
   const c = stopScreenFor(kind, where);
-  return html`<div class="stop" role="alertdialog" aria-modal="true" aria-labelledby="stop-t" aria-describedby="stop-d" tabindex="-1" ref=${ref}>
+  /** @param {MouseEvent} e */
+  const guard = e => {
+    const a = armed.current;
+    if (Date.now() - a.t < ECHO_MS && Math.hypot(e.clientX - a.x, e.clientY - a.y) < ECHO_PX) { e.preventDefault(); e.stopPropagation(); }
+  };
+  const open = () => { armed.current = { x: lastDown.x, y: lastDown.y, t: Date.now() }; setStep("ask"); };
+  // « J'ai un de ces signes » : retour en haut de l'écran, sur les numéros d'urgence.
+  const no = () => { setStep("none"); const el = ref.current; if (el) { el.scrollTop = 0; el.focus(); } };
+  const yes = () => {
+    let ok = false;
+    try { ok = !!mistake?.onMistake?.(); } catch { ok = false; }
+    if (ok) onClose(); else setStep("failed");
+  };
+  return html`<div class="stop" role="alertdialog" aria-modal="true" aria-labelledby="stop-t" aria-describedby="stop-d" tabindex="-1" ref=${ref} onClickCapture=${guard}>
     <${Icon} name="shield-alert" size=${44} />
     <h1 class="h1" id="stop-t">${c.title}</h1>
     <p id="stop-d">${c.lead}</p>
@@ -315,6 +353,18 @@ export function StopScreen({ kind, where = "seance", onClose }) {
     <p class="small" style="opacity:.85">${c.footer}</p>
     <div class="spacer"></div>
     <button type="button" class="btn ghost block" onClick=${onClose}>J'ai compris</button>
+    ${mistake && mistake.onMistake && (step === "none"
+      ? html`<button type="button" class="stop-err" onClick=${open}>${MISTAKE_LINK}</button>`
+      : html`<div class="stop-mistake" role="group" aria-labelledby="stop-mq">
+          <p class="strong" id="stop-mq" tabindex="-1" ref=${ask}>${MISTAKE_QUESTION}</p>
+          ${step === "failed"
+            ? html`<p class="small" role="status">L'alerte n'a pas pu être retirée${"\u00a0"}: elle reste active pour aujourd'hui.</p>`
+            : mistake.note && html`<p class="small">${mistake.note}</p>`}
+          <div class="stop-mistake-row">
+            <button type="button" class="btn ghost" onClick=${no}>${step === "failed" ? "Retour" : MISTAKE_NO}</button>
+            ${step !== "failed" && html`<button type="button" class="btn stop-yes" onClick=${yes}>${MISTAKE_YES}</button>`}
+          </div>
+        </div>`)}
   </div>`;
 }
 
@@ -333,5 +383,5 @@ export function useLeaveToasts(key) {
 export function useDismissToast() { const a = /** @type {ScreenApi|null} */ (useContext(Ctx)) || fallback; return a.dismiss; }
 /** @returns {(opts: ConfirmOpts) => Promise<boolean>} */
 export function useConfirm() { const a = /** @type {ScreenApi|null} */ (useContext(Ctx)) || fallback; return a.confirm; }
-/** @returns {(kind?: StopKind, where?: StopWhere) => void} */
+/** @returns {(kind?: StopKind, where?: StopWhere, opts?: StopOpts) => void} */
 export function useStopScreen() { const a = /** @type {ScreenApi|null} */ (useContext(Ctx)) || fallback; return a.stop; }

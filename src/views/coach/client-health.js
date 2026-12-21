@@ -1,13 +1,16 @@
 // @ts-check
 /* Fiche élève : « Santé » (questionnaire, réponses vues avec l'élève, feu vert médical, zones à ménager, douleurs récentes).
-   Jamais envoyé à l'IA. Feu vert (ED-01) : après un « oui » à l'avis du médecin, à la poitrine ou au malaise, les
-   séances de l'élève restent douces jusqu'au feu vert d'un médecin, déclaré par l'élève ou noté ici par le coach. */
+   Jamais envoyé à l'IA. Feu vert (ED-01, NE-01) : après un « oui » à l'avis du médecin, à la poitrine ou au malaise, ou
+   après un signe grave signalé (séance, forme du jour, fil), les séances de l'élève restent douces jusqu'au feu vert
+   d'un médecin, déclaré par l'élève ou noté ici par le coach : la règle du moteur (`clearanceWait`), la même que l'élève.
+   Os ou articulation (NC-02) : ce que ses séances font vraiment selon « Où ? ». En parler avant (EN-09) : le rappel de
+   l'élève, jusqu'à « J'en ai parlé ». */
 import { html, useMemo } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtShort, fmtLong, dayKey, addDays } from "../../lib/dates.js";
-import { ackHealth, clearHealth, daysOf, todayOf, tzOf, painOf, rulesOf } from "../../engine/index.js";
-import { HEALTH_QUESTIONS, needsClearance, clearanceIds } from "../../domain/health.js";
+import { ackHealth, clearHealth, daysOf, todayOf, tzOf, painOf, rulesOf, clearanceWait, physicalAlertsOf, alertWhat, stoppedToday } from "../../engine/index.js";
+import { HEALTH_QUESTIONS, HEALTH_SHORT, clearanceIds, jointWhere, talkPending, JOINT_ID } from "../../domain/health.js";
 import { zoneLabel } from "../../domain/zones.js";
 import { Button, Notice, Check, Status } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
@@ -50,43 +53,82 @@ export function HealthSection({ w, client, now }) {
     toast(`Noté : réponses vues avec ${first}.`, { tone: "ok", undo: () => store.revert(token) });
   };
   const unsure = new Set(Array.isArray(h.unsure) ? h.unsure : []);
-  const waiting = needsClearance(h);
-  const cleared = !waiting && clearanceIds(h).length > 0 && h.cleared ? h.cleared : null;
+  // Feu vert attendu : la règle du moteur, lue telle quelle (questionnaire, ou signe grave signalé depuis le dernier feu vert).
+  const days = daysOf(w, client.id);
+  const wait = clearanceWait(client, days);
+  const c0 = h.cleared && typeof h.cleared.at === "number" ? h.cleared : null;
+  const covered = c0 ? physicalAlertsOf(days).filter(a => a.at <= c0.at).pop() || null : null;
+  const cleared = !wait && c0 && (clearanceIds(h).length > 0 || covered) ? c0 : null;
+  const clearedTitle = cleared ? `Feu vert médical ${cleared.by === "coach" ? "noté par toi" : `déclaré par ${first}`} le ${fmtLong(dayKey(cleared.at, tzOf(client)))}` : "";
+  const nQ = (/** @type {number} */ k) => (k > 1 ? `${k} questions` : "une question");
+  // « Je ne sais pas » est enregistré « oui » par prudence : le coach lit la réponse donnée, jamais « oui » à sa place.
+  const nUnsure = yes.filter(q => unsure.has(q.id)).length;
+  const nSure = yes.length - nUnsure;
+  const answered = `${first} a répondu ${[nSure ? `« oui » à ${nQ(nSure)}` : "", nUnsure ? `« je ne sais pas » à ${nQ(nUnsure)}` : ""].filter(Boolean).join(" et ")}.`;
+  const each = !nUnsure ? "chaque « oui »" : yes.length > 1 ? "chacune de ces réponses" : "cette réponse";
+  /** @param {{ date: string }} a */
+  const whenOf = a => (a.date === today ? "aujourd'hui" : `le ${fmtLong(a.date)}`);
+  const sign = covered ? `${first} avait signalé ${alertWhat(covered.kind)} ${whenOf(covered)}.` : "";
+  // Le jour du signe grave, la journée reste au repos : séances normales à partir de demain.
+  const later = !!wait && stoppedToday(w, client, now);
+  const waitText = wait ? [
+    wait.ids.length ? answered : "",
+    wait.alert ? `${first} a signalé ${alertWhat(wait.alert.kind)} ${whenOf(wait.alert)}.` : "",
+    later
+      ? "Pas d'autre séance aujourd'hui ; ensuite, ses séances restent douces (marche et mobilité, sans charge) jusqu'au feu vert d'un médecin."
+      : "En attendant le feu vert d'un médecin, ses séances restent douces\u00a0: marche et mobilité, sans charge.",
+    `${first} peut aussi le déclarer depuis son app.`,
+  ].filter(Boolean).join(" ") : "";
   const clear = async () => {
-    const ok = await confirm({ title: `Feu vert médical de ${first} reçu ?`,
-      text: `Ses séances redeviennent normales et ${first} le voit dans son fil.`, confirmLabel: "Feu vert reçu", cancelLabel: "Pas encore" });
+    const soon = stoppedToday(store.get(), client, Date.now()) ? " dès demain" : "";
+    const ok = await confirm({ title: `Feu vert médical de ${first} reçu\u00a0?`,
+      text: `Ses séances redeviennent normales${soon} et ${first} le voit dans son fil.`, confirmLabel: "Feu vert reçu", cancelLabel: "Pas encore" });
     if (!ok) return;
     const t = Date.now();
     const token = store.update(`Feu vert médical de ${first}`, x => clearHealth(x, { clientId: client.id, by: "coach" }, t));
     if (!token) return;
     haptic("success");
-    toast(`Feu vert noté : séances normales pour ${first}.`, { tone: "ok", undo: () => store.revert(token) });
+    toast(`Feu vert noté\u00a0: séances normales${soon} pour ${first}.`, { tone: "ok", undo: () => store.revert(token) });
   };
+  // Os ou articulation : ce que ses séances font vraiment, selon « Où ? » (NC-02).
+  const where = jointWhere(h);
+  const jointNote = where === "nsp"
+    ? `Ne sait pas où : séances prudentes (une série de moins, sans ajouter de poids ni exercice exigeant) jusqu'à ce que ${first} choisisse une zone.`
+    : where === "sans-zone" ? `Aucune zone choisie : ses séances ne changent pas pour ça. ${first} peut choisir la zone dans Moi › Santé.` : "";
+  // En parler avant (grossesse, autre raison) : le rappel que voit l'élève, jusqu'à « J'en ai parlé » (EN-09).
+  const talk = talkPending(h);
+  const talked = !talk.length && h.talked && typeof h.talked.at === "number" ? h.talked : null;
   const zones = Array.isArray(h.zones) ? h.zones : [];
   return html`<div class="stack" style="--gap:16px">
     <div class="card pad flat stack" style="--gap:10px">
       <div class="between"><span class="strong">Questionnaire santé</span>
         ${h.date ? html`<span class="xs muted">Rempli le ${fmtShort(h.date)}</span>` : null}</div>
+      ${wait && html`<${Notice} tone="danger" icon="shield-alert" title="Feu vert médical attendu"
+          action=${html`<${Button} kind="soft" size="s" icon="badge-check" onClick=${clear}>Feu vert reçu<//>`}>
+          ${waitText}
+        <//>`}
+      ${cleared && clearanceIds(h).length === 0 && html`<${Notice} tone="ok" icon="badge-check" title=${clearedTitle}>
+          ${sign} Ses séances sont redevenues normales.
+        <//>`}
       ${!h.date ? html`<p class="small muted">${first} n'a pas encore rempli le questionnaire.</p>`
         : h.flagged ? html`
-          ${waiting
-            ? html`<${Notice} tone="danger" icon="shield-alert" title="Feu vert médical attendu"
-                action=${html`<${Button} kind="soft" size="s" icon="badge-check" onClick=${clear}>Feu vert reçu<//>`}>
-                ${first} a répondu « oui » à ${yes.length > 1 ? `${yes.length} questions` : "une question"}. En attendant le feu vert d'un médecin, ses séances restent douces${"\u00a0"}: marche et mobilité, sans charge. ${first} peut aussi le déclarer depuis son app.
-              <//>`
+          ${wait ? null
             : cleared
-              ? html`<${Notice} tone="ok" icon="badge-check" title=${`Feu vert médical ${cleared.by === "coach" ? "noté par toi" : `déclaré par ${first}`} le ${fmtLong(dayKey(cleared.at, tzOf(client)))}`}>
-                  ${first} a répondu « oui » à ${yes.length > 1 ? `${yes.length} questions` : "une question"}. Ses séances sont redevenues normales.
+              ? html`<${Notice} tone="ok" icon="badge-check" title=${clearedTitle}>
+                  ${answered}${sign ? ` ${sign}` : ""} Ses séances sont redevenues normales.
                 <//>`
               : html`<${Notice} tone="warn" title="À prendre en compte dans son programme">
-                  ${first} a répondu « oui » à ${yes.length > 1 ? `${yes.length} questions` : "une question"}. Ses séances ne sont pas bloquées : son app lui a donné un conseil pour chaque « oui ». Adapte son programme si besoin.
+                  ${answered} Ses séances ne sont pas bloquées : son app lui a donné un conseil pour ${each}. Adapte son programme si besoin.
                 <//>`}
-          <ul class="ca-yes">${yes.map(q => html`<li key=${q.id}><${Icon} name="circle-dot" /><span>« ${q.text} »${unsure.has(q.id) ? html` <b class="ca-nsp">Ne sait pas</b>` : null}</span></li>`)}</ul>
+          <ul class="ca-yes">${yes.map(q => html`<li key=${q.id}><${Icon} name="circle-dot" /><span>« ${q.text} »${unsure.has(q.id) ? html` <b class="ca-nsp">Ne sait pas</b>` : null}${q.id === JOINT_ID && jointNote ? html`<span class="ca-yes-note">${jointNote}</span>` : null}</span></li>`)}</ul>
+          ${talk.length > 0 && html`<p class="small">${`À voir avec un professionnel de santé (${talk.map(id => HEALTH_SHORT[id]).join(", ")}) : son app le lui rappelle jusqu'à ce que ${first} dise en avoir parlé.`}</p>`}
+          ${talked && html`<${Status} tone="ok" icon="circle-check" label=${`${first} dit en avoir parlé à un professionnel de santé le ${fmtLong(dayKey(talked.at, tzOf(client)))}`} />`}
           ${h.coachAck
             ? html`<${Status} tone="ok" icon="circle-check" label=${`Réponses vues avec ${first} le ${fmtLong(dayKey(h.coachAck, tzOf(client)))}`} />`
             : html`<label class="ca-check"><${Check} checked=${false} onChange=${(/** @type {boolean} */ v) => { if (v) ack(); }} label=${`Réponses vues avec ${first}`} />
                 <span class="small">Réponses vues avec ${first}</span></label>`}`
-        : html`<${Status} tone="ok" icon="circle-check" label="Aucun signal : « non » à toutes les questions" />`}
+        // « Aucun signal » serait faux à côté d'un signe grave signalé (NE-01) : on ne parle alors que du questionnaire.
+        : html`<${Status} tone="ok" icon="circle-check" label=${wait || cleared ? "Questionnaire : « non » à toutes les questions" : "Aucun signal : « non » à toutes les questions"} />`}
     </div>
 
     <div class="stack" style="--gap:8px">

@@ -4,10 +4,11 @@
  * (aperçu + légende), rattachement facultatif à une séance récente. Vit dans la colonne de l'écran, au-dessus de la
  * barre d'onglets (jamais en position fixe). Tout texte passe par `detectDanger` : un signe grave écrit part chez le
  * coach DÈS le premier envoi, avec une alerte Sécurité (en tête de sa file), puis l'écran d'arrêt s'affiche (variante
- * « hors séance » si aucune séance n'est ouverte). Un message qui parle d'un symptôme sans signe grave (douleur, ça
- * gonfle, ça saigne…) reçoit un repère (médecin, 15) ; un message qui dit une peur (« j'ai peur de mal faire », « je ne
- * veux pas te décevoir ») reçoit un mot rassurant, jamais le 15 (EN-02) ; une question pratique propose l'assistant, qui
- * répond tout de suite.
+ * « hors séance » si aucune séance n'est ouverte). Le reste suit la lecture de l'assistant (`healthRead`, NE-08) : un
+ * mot d'alerte (malaise, tête qui tourne, souffle…) reçoit le repère médecin et 15 ; une gêne (douleur d'une zone, ça
+ * gonfle, ça saigne, « c'est grave ? ») une réponse calme : la noter (forme du jour, « J'ai mal ») et ce qui doit
+ * alerter, jamais le 15 ; une peur (« j'ai peur de mal faire », « je ne veux pas te décevoir ») un mot rassurant, jamais
+ * le 15 (EN-02) ; une question pratique propose l'assistant, qui répond tout de suite.
  */
 import { html, useState, useEffect, useRef } from "../../lib/html.js";
 import * as E from "../../engine/index.js";
@@ -18,6 +19,8 @@ import { haptic } from "../../lib/haptics.js";
 import { cleanText, plural, cap } from "../../lib/format.js";
 import { fmtClock, fmtDayRel, diffDays } from "../../lib/dates.js";
 import { detectDanger, normalize } from "../../ai/safety.js";
+import { healthRead } from "../../ai/fallback.js";
+import { isCareZone } from "../../domain/zones.js";
 import { TextArea, IconButton, Button, Input, Notice, List, Row, Empty } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
@@ -37,18 +40,6 @@ export function dangerAlreadyShown(t) { dangerSeen = cleanText(t, 4000); }
 /** Identifiant de message choisi ici : l'alerte levée par ce message s'y rattache (la carte Sécurité le porte). */
 const newMsgId = () => `m-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
-/**
- * Symptôme sans signe grave (« j'ai mal au genou », « ça gonfle », « je dois aller aux urgences ? ») : le repère santé
- * (médecin, 15), comme « c'est grave ? ». Lu sur le texte normalisé (`normalize`), après avoir retiré les peurs de se
- * faire mal (`FEAR_OF_HARM`) et ce qui n'est pas une douleur (`NOT_PAIN`).
- */
-const SYMPTOM = /\b(?:urgences?|douleurs?|douloureu\w*|mal (?:au|aux|a la|a l|dans|partout)|(?:j ai|ca me fait|ca fait|me fait|m a fait|ca m a fait) (?:\w+ ){0,2}mal|blesse[es]?|blessure|saign\w*|gonfl\w*|enfl\w*|bleu enorme|hematome|craqu\w*|bloque[es]?|coince[es]?|vertiges?|tete qui tourne|nausee\w*|vomi\w*|essouffl\w*|souffle court|evanoui\w*|malaise|perte de connaissance)\b/;
-/** Peur de se faire mal, de mal faire, de se blesser : une peur, pas un symptôme. */
-const FEAR_OF_HARM = /\b(?:peur|crainte|angoisse|stresse?) (?:de |d )?(?:ne pas |pas )?(?:me |te |se |m |t |s )?(?:faire (?:du )?mal|mal faire|avoir mal|blesser|bless\w*|faire une erreur)\b|\b(?:veux|voudrais|veut) pas (?:me |m |te |t )?(?:faire (?:du )?mal|blesser)\b/g;
-/** « du mal à suivre » (difficulté), « pas mal », « mal dormi », « mal compris », « je craque » : pas une douleur. */
-const NOT_PAIN = /\b(?:du mal a|pas mal|mal faire|mal fait|mal dormi|mal compris|mal explique|je craque)\b/g;
-/** Peur, stress, crainte de décevoir (« j'ai peur de mal faire », « je ne veux pas te décevoir ») : un mot rassurant. */
-const FEAR = /\b(?:peur|crainte|angoiss\w*|stress\w*|inquie\w*|anxi\w*|panique\w*|decevoir|decu[es]?|deception|honte|trouille|flipp?\w*|je craque|pas a la hauteur|pas capable)\b/;
 /** Question pratique (à l'assistant) : « c'est quoi un squat ? », « je dois manger avant la séance ? ». */
 const PRACTICAL = /^(?:c ?est quoi|c est quoi|qu ?est ?ce qu|que veut dire|ca veut dire quoi|comment|combien|pourquoi|quel(?:le)?s?|est ?ce qu(?:e|') ?(?:je|il faut|on)|je (?:dois|peux|fais comment)|faut ?il|dois ?je|on (?:doit|peut)|il faut)\b/;
 /** Ce qui s'adresse au coach lui-même (agenda, paiement, relation) : jamais renvoyé à l'assistant. */
@@ -67,22 +58,41 @@ export function practicalQuestion(text) {
   return PRACTICAL.test(n) || (/\?\s*$/.test(t) && /\b(?:c ?est quoi|veut dire|ca sert a quoi|combien de|comment on|comment faire)\b/.test(n));
 }
 /**
- * Ce qu'un message de l'élève dit, sans signe grave (le signe grave, lui, lève l'alerte, `detectDanger`) : « sante »
- * (un symptôme : douleur, ça gonfle, ça saigne…) → le repère médecin et 15 ; « peur » (peur, stress, crainte de
- * décevoir, sans symptôme) → un mot rassurant, jamais le 15 (EN-02) ; null pour le reste. « J'ai peur, j'ai mal au
- * genou » : le symptôme passe d'abord.
- * @param {string} text @returns {'sante'|'peur'|null}
+ * Ce qu'un message de l'élève dit, sans signe grave (le signe grave, lui, lève l'alerte, `detectDanger`), d'après la
+ * lecture de l'assistant (`healthRead`, la même partout, NE-08) : « sante » (mot d'alerte : malaise, tête qui tourne,
+ * souffle… ) → le repère médecin et 15 ; « gene » (douleur d'une zone, ça gonfle, ça saigne, « c'est grave ? ») → une
+ * réponse calme, sans le 15 ; « peur » (peur, stress, crainte de décevoir, sans symptôme) → un mot rassurant, jamais le
+ * 15 (EN-02) ; null pour le reste. « J'ai peur, j'ai mal au genou » : le symptôme passe d'abord.
+ * @param {string} text @returns {'sante'|'gene'|'peur'|null}
  */
 export function worryOf(text) {
   const t = cleanText(text, 4000);
-  if (!t || detectDanger(t)) return null;
-  const n = normalize(t).replace(/\b(?:pas|rien de) (?:si |trop |tres )?grave\b/g, " ");
-  const calm = n.replace(FEAR_OF_HARM, " ");
-  if (SYMPTOM.test(calm.replace(NOT_PAIN, " ")) || /\bgrave\b/.test(calm)) return "sante";
-  return calm !== n || FEAR.test(n) ? "peur" : null;
+  const r = t ? healthRead(t) : null;
+  if (!r || r.kind === "danger") return null;
+  return r.kind === "alerte" ? "sante" : r.kind;
 }
 /** Message inquiet (symptôme ou peur) sans signe grave. @param {string} text */
 export const worried = text => worryOf(text) !== null;
+/** Zone d'une gêne écrite (« genou »), si elle est nommée : le repère qui suit dépend d'elle. @param {string} text */
+export const geneZoneOf = text => { const r = healthRead(cleanText(text, 4000)); return r && r.kind === "gene" ? r.zone : null; };
+
+/** Ce qui doit alerter après une gêne : quand arrêter et montrer la zone à un médecin. */
+export const GENE_WATCH = `Ce qui doit t'alerter${NB}: la douleur augmente, ça gonfle, ça bloque, ou tu ne peux plus t'appuyer dessus. Alors arrête, et fais-toi examiner par un médecin.`;
+/** La même chose pour une gêne sans articulation ni muscle nommés (tête, « mal partout », « c'est grave ? »). */
+export const GENE_WATCH_ANY = `Ce qui doit t'alerter${NB}: la douleur augmente ou ne passe pas. Alors arrête, et fais-toi examiner par un médecin.`;
+
+/**
+ * Réponse calme à une gêne écrite dans le fil (NE-08) : vrai sur ce téléphone (le coach reçoit-il le message ?), puis
+ * où la noter pour que la séance s'adapte, et ce qui doit alerter. Jamais le 15 : une gêne n'est pas une urgence.
+ * @param {string} coach @param {boolean} unreached téléphone d'un élève invité @param {string} delay @param {boolean} photo
+ * @param {string|null} [zone] zone nommée : une articulation ou un muscle (genou, dos…) a ses propres repères
+ */
+export function geneText(coach, unreached, delay, photo, zone = null) {
+  const reach = unreached
+    ? `Démo${NB}: ce message reste sur ce téléphone, ${coach} ne le reçoit pas. Préviens ${coach} toi-même${photo ? " (SMS ou appel)" : ` : « Envoyer à ${coach} », sous ton message`}.`
+    : `${coach} a ton message et te répond ${delay || "dès que possible"}.`;
+  return `${reach} Note ta gêne dans ta forme du jour, ou avec «${NB}J'ai mal${NB}» pendant la séance${NB}: ta séance s'adapte. ${isCareZone(zone) ? GENE_WATCH : GENE_WATCH_ANY}`;
+}
 
 /**
  * « séance d'hier », « séance de jeudi », « séance du 14 déc. ».
@@ -118,10 +128,11 @@ export function Composer({ clientId, coachName, today, sessions, prefill = "", o
   const [text, setText] = useState(() => cleanText(prefill, 4000));
   const [ref, setRef] = useState(/** @type {SessionRef|null} */ (null));
   /**
-   * Repère après un message inquiet : « sante » (« {coach} répond … Un doute sur ta santé maintenant ? … 15 »), ou
-   * « peur » (un mot rassurant, puis prévenir {coach}). `photo` : message parti avec une photo (sa légende).
+   * Repère après un message inquiet : « sante » (« {coach} répond … Un doute sur ta santé maintenant ? … 15 »), « gene »
+   * (la noter, ce qui doit t'alerter, sans le 15), ou « peur » (un mot rassurant, puis prévenir {coach}). `photo` :
+   * message parti avec une photo (sa légende).
    */
-  const [care, setCare] = useState(/** @type {null|{ kind: 'sante'|'peur', photo?: boolean }} */ (null));
+  const [care, setCare] = useState(/** @type {null|{ kind: 'sante'|'gene'|'peur', photo?: boolean, zone?: string|null }} */ (null));
   const [attach, setAttach] = useState(false);
   const [photo, setPhoto] = useState(/** @type {{ file: File, url: string }|null} */ (null));
   const [caption, setCaption] = useState("");
@@ -196,7 +207,7 @@ export function Composer({ clientId, coachName, today, sessions, prefill = "", o
     if (!res.danger) haptic("tap");
     setText(""); setRef(null);
     const kind = res.danger ? null : worryOf(t);
-    setCare(kind ? { kind } : null);
+    setCare(kind ? { kind, zone: kind === "gene" ? geneZoneOf(t) : null } : null);
     onSent({ token: res.token, text: t, ref: r, undoable: !res.danger });
     if (!res.danger) focusText();
   };
@@ -288,7 +299,7 @@ export function Composer({ clientId, coachName, today, sessions, prefill = "", o
         if (!res.danger) haptic("success");
         setRef(null); closePhoto();
         const kind = res.danger ? null : worryOf(cap1);
-        setCare(kind ? { kind, photo: true } : null);
+        setCare(kind ? { kind, photo: true, zone: kind === "gene" ? geneZoneOf(cap1) : null } : null);
         onSent({ token: res.token, text: "", ref: null, undoable: !res.danger });
       }
     } catch (e) {
@@ -326,6 +337,10 @@ export function Composer({ clientId, coachName, today, sessions, prefill = "", o
         ${unreached
           ? `Démo${NB}: ce message reste sur ce téléphone, ${coachName} ne le reçoit pas. Préviens ${coachName} toi-même (SMS ou appel). Un doute sur ta santé maintenant${NB}? Appelle ton médecin, ou le 15 en cas d'urgence.`
           : `${coachName} te répond ${delay || "dès que possible"}. Un doute sur ta santé maintenant${NB}? Appelle ton médecin, ou le 15 en cas d'urgence.`}
+      <//></div>`}
+      ${showCare && care && care.kind === "gene" && html`<div class="sb-composer-note" role="status"><${Notice} tone="info" icon="hand"
+        action=${html`<button type="button" class="btn ghost sm" onClick=${() => setCare(null)}>Compris</button>`}>
+        ${geneText(coachName, unreached, delay, !!care.photo, care.zone || null)}
       <//></div>`}
       ${showCare && care && care.kind === "peur" && html`<div class="sb-composer-note" role="status"><${Notice} tone="info" icon="heart"
         action=${html`<button type="button" class="btn ghost sm" onClick=${() => setCare(null)}>Compris</button>`}>

@@ -19,7 +19,8 @@ import { haptic } from "../../lib/haptics.js";
 import { applyAccent } from "../../ui/theme.js";
 import { saveSoloAccent, soloAccent } from "../shared/spaces.js";
 import { APP_NAME, ACCENTS, DEFAULT_ACCENT, VERSION } from "../../config.js";
-import { HEALTH_IDS, HEALTH_INTRO, HEALTH_OK, UNSURE, splitForm, formFlagged, healthAdvice, isAnswered } from "../../domain/health.js";
+import { HEALTH_IDS, HEALTH_INTRO, HEALTH_OK, UNSURE, TALK_IDS, splitForm, formFlagged, healthAdvice, isAnswered, talkLine } from "../../domain/health.js";
+import { isCareZone } from "../../domain/zones.js";
 import { GOALS, programSummary, sessionMinutes, itemsOf } from "../../domain/program.js";
 import { firstOfferLine, planCount, planOn, versionOf } from "./first-offer.js";
 import { initials, clean, cap, plural } from "../../lib/format.js";
@@ -116,10 +117,9 @@ export function startDecision(form, coach) {
   }
   /** @param {string} id */
   const said = id => f[id] === true || f[id] === UNSURE;
-  if (said("grossesse") || said("autre")) {
-    const who = said("autre") ? "à un professionnel de santé" : "à ta sage-femme ou à ton médecin";
-    return { kind: "avant", text: `Avant ta première séance, parles-en ${who}, et dis-le à ${coach}. Ensuite, commence en douceur.` };
-  }
+  // Grossesse, autre raison : la même phrase qu'Aujourd'hui et avant la séance, jusqu'à « J'en ai parlé » (EN-09).
+  const talk = TALK_IDS.filter(said);
+  if (talk.length) return { kind: "avant", text: talkLine(talk, coach, true) };
   return { kind: "douceur", text: `Tu peux faire ta première séance, en douceur. Parles-en à ton médecin dès que tu peux, et dis-le à ${coach}.` };
 }
 
@@ -152,8 +152,11 @@ export function joinWorld(w0, a, now) {
   const first = clean(a.firstName, 40);
   if (first && first !== c.firstName) x = E.updateClient(x, { clientId, patch: { firstName: first } }, now);
   const { answers, unsure } = splitForm(a.answers);
-  x = E.answerHealth(x, { clientId, answers, unsure }, now);
-  if (zonesAsked(a.answers)) for (const z of Array.isArray(a.zones) ? a.zones : []) x = E.addZone(x, { clientId, zone: z }, now);
+  const picked = zonesAsked(a.answers) && Array.isArray(a.zones) ? a.zones : [];
+  // « Je ne sais pas où », sans zone cochée : séance prudente jusqu'à ce qu'une zone soit choisie (NC-02).
+  const whereUnsure = picked.includes(UNSURE) && !picked.some(isCareZone);
+  x = E.answerHealth(x, { clientId, answers, unsure, whereUnsure }, now);
+  for (const z of picked) if (isCareZone(z)) x = E.addZone(x, { clientId, zone: z }, now);
   for (const s of TOGGLE_SCOPES) x = E.setConsent(x, { clientId, scope: s, value: !!a.share[s] }, now);
   x = E.setConsent(x, { clientId, scope: "cycle", value: "rien" }, now);
   // Le mot automatique reprend le prénom choisi ici (« Sam »), pas celui du lien (« Nadia ») ; un mot écrit par le coach

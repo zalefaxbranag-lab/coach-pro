@@ -134,9 +134,12 @@ test("après le feu vert : mêmes réponses → il reste ; nouveau « oui » du 
   assert.ok(alex(same).health.cleared);
   const more = answer(w, { douleur_poitrine: true, malaise: true });
   assert.equal(needsClearance(alex(more).health), true, "nouveau « oui » au malaise : feu vert redemandé");
-  assert.equal(alex(more).health.cleared, undefined);
+  // Le feu vert garde sa date (il couvre les signes graves signalés avant lui, NE-01) et ce qu'il couvre encore.
+  const was = alex(w).health.cleared;
+  assert.deepEqual(alex(more).health.cleared, { at: was.at, by: "eleve", ids: ["douleur_poitrine"] });
   const none = answer(w, {});
-  assert.equal(alex(none).health.cleared, undefined, "plus aucun « oui » : plus rien à garder");
+  assert.deepEqual(alex(none).health.cleared, { at: was.at, by: "eleve", ids: [] }, "plus aucun « oui » : la date reste, plus rien à couvrir");
+  assert.equal(needsClearance(alex(none).health), false);
 });
 
 test("« je ne sais pas » : enregistré oui + marqué ; avis médical vu par le coach gardé sans nouveau « oui »", () => {

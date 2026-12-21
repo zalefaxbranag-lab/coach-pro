@@ -18,7 +18,8 @@ import { PainFollow, RecoveryFollow, WelcomeBack, awayDays } from "./today-follo
 import { modeBadge } from "./session.js";
 import { countRecords, alertView, painWord, focusOf, sessionAbout, nameWithAbout, lowerFirst, progressWords, noSessionYet, sessionEyebrow } from "./session-plan.js";
 import { WithdrawAlert, SessionNotices } from "./session-end.js";
-import { ClearanceNotice } from "./clearance.js";
+import { ClearanceNotice, TalkNotice } from "./clearance.js";
+import { mistakeAgain } from "./emergency-mistake.js";
 import { coachReceives, coachUnreached, awareLine, alertLine } from "./coach-reach.js";
 import { NB } from "./settings-words.js";
 import { pendingDictationText, dropDictation } from "./dictation.js";
@@ -98,6 +99,7 @@ export function TodayView({ base, mode }) {
           <${Hero} base=${base} mode=${mode} me=${me} w=${w} plan=${plan} now=${now} hasCoach=${flow.hasCoach} onMove=${flow.open} />
           <${SessionNotices} me=${me} w=${w} plan=${plan} now=${now} />
           ${plan.clearance && !plan.agenda.today.alert && html`<${ClearanceNotice} me=${me} coach=${coach ? coach.firstName : null} />`}
+          ${plan.talk && html`<${TalkNotice} me=${me} coach=${coach ? coach.firstName : null} />`}
           ${followOk && html`<${RecoveryFollow} key=${`rec:${me.id}:${today}`} me=${me} w=${w} plan=${plan} />`}
           ${followOk && html`<${PainFollow} key=${`pain:${me.id}:${today}`} base=${base} me=${me} w=${w} plan=${plan} />`}
           ${formOk && html`<${ReadinessQuick} key=${`${me.id}:${today}`} base=${base} me=${me} plan=${plan} compact=${plan.kind === "repos"} />`}
@@ -197,6 +199,7 @@ function bilanDue(w, me, today) {
  */
 function AlertHero({ me, w, plan, coach }) {
   const stop = useStopScreen();
+  const toast = useToast();
   const day = E.daysOf(w, me.id)[plan.date];
   const alert = E.activeAlertsOf(day).slice(-1)[0];
   const stopped = !!(day && Array.isArray(day.sessions) && day.sessions.some(l => l && /** @type {any} */ (l).stopReason));
@@ -208,7 +211,8 @@ function AlertHero({ me, w, plan, coach }) {
       <h2 class="sa-hero-title">${v.title}</h2>
       ${sent && html`<p class="strong sa-p">${sent}</p>`}
       ${v.text && html`<p class="sub sa-p">${v.text}</p>`}
-      <${Button} kind="danger-soft" block icon="phone" onClick=${() => stop(v.screen, "repos")}>${v.again}<//>
+      <${Button} kind="danger-soft" block icon="phone"
+        onClick=${() => stop(v.screen, "repos", mistakeAgain({ me, alert, coach, reach: !!coach && coachReceives(store.get()), toast }))}>${v.again}<//>
       <${WithdrawAlert} me=${me} alert=${alert || null} coach=${coach} />
     </div>
   <//>`;

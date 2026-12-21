@@ -6,8 +6,13 @@
  * (prudence) ; il est enregistré comme tel, avec son id dans `health.unsure`.
  * Feu vert : un « oui » à un médecin qui déconseille l'effort, à une douleur dans la poitrine à l'effort ou à un malaise
  * (`CLEARANCE_IDS`) demande le feu vert d'un médecin ; en attendant, les séances restent douces (mode « légère » :
- * marche et mobilité, sans charge). Le feu vert est déclaré par l'élève ou noté par le coach (`health.cleared`).
+ * marche et mobilité, sans charge). Le feu vert est déclaré par l'élève ou noté par le coach (`health.cleared`) ; un
+ * signe grave signalé plus tard (alerte du journal) le redemande (`clearanceWait`, engine/alerts.js).
+ * Grossesse ou « autre raison » (`TALK_IDS`) : en parler à un professionnel de santé avant la première séance ; rappel
+ * non bloquant, sur Aujourd'hui et avant la séance, jusqu'à « J'en ai parlé » (`health.talked`) ou au feu vert.
+ * Os ou articulation : « Où ? » (zones à ménager, « je ne sais pas où », ou rien de choisi, `jointWhere`).
  */
+import { isCareZone } from "./zones.js";
 
 /** @typedef {{ id:string, text:string, hint?:string }} HealthQuestion */
 
@@ -156,8 +161,9 @@ export function clearanceIds(h) {
 }
 
 /**
- * Feu vert d'un médecin attendu : un « oui » à une question du feu vert que le dernier feu vert ne couvre pas (un
- * nouveau « oui » après un feu vert le redemande).
+ * Feu vert d'un médecin attendu d'après le questionnaire : un « oui » à une question du feu vert que le dernier feu
+ * vert ne couvre pas (un nouveau « oui » après un feu vert le redemande). Les signes graves signalés (alertes du
+ * journal) le redemandent aussi : la règle entière est `clearanceWait` (engine/alerts.js), lue partout.
  * @param {{ answers?: Record<string, boolean>, cleared?: { ids?: string[] } }|null|undefined} h
  */
 export function needsClearance(h) {
@@ -170,13 +176,104 @@ export function needsClearance(h) {
 /** Les séances en attendant le feu vert. */
 export const CLEARANCE_WAIT = "En attendant le feu vert d'un médecin, tes séances restent douces\u00a0: marche et mobilité, sans charge.";
 
+/* ================= Grossesse, « autre raison » : en parler avant de commencer (EN-09) ================= */
+
+/**
+ * Questions dont un « oui » (ou un « je ne sais pas ») demande d'en parler à un professionnel de santé avant la
+ * première séance. Rappel non bloquant : la séance ne change pas, l'app le redit sur Aujourd'hui et avant la séance
+ * jusqu'à « J'en ai parlé » (`health.talked`) ou au feu vert d'un médecin (`health.cleared`), qui les couvrent.
+ */
+export const TALK_IDS = Object.freeze(["grossesse", "autre"]);
+
+/** Questions « en parler avant » à « oui ». @param {{ answers?: Record<string, boolean> }|null|undefined} h @returns {string[]} */
+export function talkIds(h) {
+  const a = h && h.answers && typeof h.answers === "object" ? h.answers : null;
+  return a ? TALK_IDS.filter(id => a[id] === true) : [];
+}
+
+/**
+ * Reste-t-il à en parler à un professionnel de santé ? Un « oui » à `TALK_IDS` que ni « J'en ai parlé » ni le feu vert
+ * d'un médecin ne couvrent. @param {{ answers?: Record<string, boolean>, talked?: { ids?: string[] }, cleared?: { ids?: string[] } }|null|undefined} h
+ * @returns {string[]} les questions qui restent (vide : rien à rappeler)
+ */
+export function talkPending(h) {
+  const done = new Set([
+    ...(h && h.talked && Array.isArray(h.talked.ids) ? h.talked.ids : []),
+    ...(h && h.cleared && Array.isArray(h.cleared.ids) ? h.cleared.ids : []),
+  ]);
+  return talkIds(h).filter(id => !done.has(id));
+}
+
+/**
+ * La phrase « en parler avant » (accueil, Aujourd'hui, avant la séance) : à qui, et quand. `ids` : questions à « oui »
+ * parmi `TALK_IDS` ; `coach` : prénom (null en solo) ; `first` : aucune séance encore faite.
+ * @param {string[]} ids @param {string|null} coach @param {boolean} first
+ */
+export function talkLine(ids, coach, first) {
+  const who = ids.includes("autre") ? "à un professionnel de santé" : "à ta sage-femme ou à ton médecin";
+  const tell = coach ? `, et dis-le à ${coach}` : "";
+  return first
+    ? `Avant ta première séance, parles-en ${who}${tell}. Ensuite, commence en douceur.`
+    : `Parles-en ${who} avant ta prochaine séance${tell}. Ensuite, reprends en douceur.`;
+}
+
+/* ================= Os ou articulation : « Où ? » (NC-02) ================= */
+
+/** La question des os et articulations, sous laquelle l'app demande « Où ? ». */
+export const JOINT_ID = "os_articulations";
+/** « Je ne sais pas où » dans la liste des zones cochées sous « Où ? » (formulaire seulement, jamais une zone). */
+export const WHERE_UNSURE = UNSURE;
+
+/**
+ * « Où ? » sous un « oui » (ou un « je ne sais pas ») aux os et articulations, d'après la santé enregistrée :
+ * - `zones` : une zone à ménager au moins ; les séances l'épargnent (exercices remplacés) ;
+ * - `nsp` : « je ne sais pas où » ; séance prudente, sans ajouter de poids ni exercice exigeant, tant qu'aucune zone
+ *   n'est choisie (engine/session.js) ;
+ * - `sans-zone` : rien de choisi ; la séance ne change pas, et l'app le dit franchement ;
+ * - null : pas de « oui » à cette question.
+ * @param {{ answers?: Record<string, boolean>, zones?: {zone:string}[], whereUnsure?: boolean }|null|undefined} h
+ * @returns {'zones'|'nsp'|'sans-zone'|null}
+ */
+export function jointWhere(h) {
+  if (!h || !h.answers || typeof h.answers !== "object" || h.answers[JOINT_ID] !== true) return null;
+  if (Array.isArray(h.zones) && h.zones.some(z => z && isCareZone(z.zone))) return "zones";
+  return h.whereUnsure === true ? "nsp" : "sans-zone";
+}
+
+/** Règle montrée au coach pour un exercice exigeant remplacé (« je ne sais pas où »). */
+export const JOINT_RULE = "Os ou articulation sans zone choisie (questionnaire santé) : séance prudente, exercices exigeants remplacés par une variante simple.";
+
+/**
+ * Ce que change « je ne sais pas où », dit exactement : une série de moins sauf dans une séance courte (express,
+ * version découverte, déjà à 2 séries), jamais de poids ajouté, pas d'exercice exigeant (sauts, tractions…).
+ * @param {boolean} [short] séance courte
+ */
+export const jointWhy = (short = false) =>
+  `Os ou articulation, sans savoir où\u00a0: séance prudente${short ? "" : ", une série de moins"}, sans ajouter de poids ni exercice exigeant (sauts, tractions…), jusqu'à ce que tu choisisses où (Moi › Santé).`;
+
+/**
+ * La ligne « os ou articulation » des conseils, selon « Où ? » : zones choisies (« Zones à ménager : genou. »), « je
+ * ne sais pas où », ou rien de choisi (la séance ne change pas : le dire). Chaque phrase dit ce que la séance fait
+ * vraiment (engine/session.js).
+ * @param {'zones'|'nsp'|'sans-zone'} where @param {string|null} coach @param {string[]} [zones] noms des zones choisies
+ * @returns {string|null}
+ */
+export function jointLine(where, coach, zones = []) {
+  if (where === "zones") return zones.length ? `Zones à ménager\u00a0: ${zones.join(", ")}. Tes séances évitent de forcer dessus.` : null;
+  if (where === "nsp") return "Os ou articulation, sans savoir où\u00a0: tes séances restent prudentes, sans ajouter de poids ni exercice exigeant, jusqu'à ce que tu choisisses où (Moi › Santé).";
+  return `Os ou articulation, sans zone choisie\u00a0: ta séance ne change pas. Choisis où (ou «\u00a0Je ne sais pas où\u00a0»)${coach ? `, ou préviens ${coach} avant ta séance` : " pour qu'elle te ménage"}.`;
+}
+
 /**
  * Ce qu'un « oui » demande, question par question, en clair (formulaire ou réponses enregistrées) : la liste des
  * « oui », les « je ne sais pas », et un conseil par sujet. `coach` : prénom du coach, null en solo. Rien sans « oui ».
- * @param {HealthForm|null|undefined} form @param {string|null} coach
+ * La ligne des os et articulations dit ce que la séance fait vraiment (`where`, « Où ? » : sans zone par défaut ;
+ * `zones` : les noms des zones choisies).
+ * @param {HealthForm|null|undefined} form @param {string|null} coach @param {'zones'|'nsp'|'sans-zone'} [where]
+ * @param {string[]} [zones]
  * @returns {{ yes: string[], unsure: string[], lines: string[], clearance: boolean }}
  */
-export function healthAdvice(form, coach) {
+export function healthAdvice(form, coach, where = "sans-zone", zones = []) {
   const f = form || {};
   const yes = HEALTH_IDS.filter(id => f[id] === true);
   const unsure = HEALTH_IDS.filter(id => f[id] === UNSURE);
@@ -185,7 +282,7 @@ export function healthAdvice(form, coach) {
   const lines = [];
   const clearance = CLEARANCE_IDS.some(id => any.has(id));
   if (clearance) lines.push(`Avant ta première vraie séance, demande le feu vert d'un médecin. ${CLEARANCE_WAIT.replace(/^En attendant le feu vert d'un médecin, t/, "En attendant, t")}`);
-  if (any.has("os_articulations")) lines.push("Os ou articulation\u00a0: tes séances évitent de forcer sur tes zones à ménager.");
+  if (any.has(JOINT_ID)) { const l = jointLine(where, coach, zones); if (l) lines.push(l); }
   if (any.has("coeur_tension")) lines.push("Médicaments pour la tension ou le cœur\u00a0: demande à ton médecin ou à ton pharmacien s'ils changent quelque chose à l'effort.");
   if (any.has("grossesse")) lines.push("Grossesse ou accouchement récent\u00a0: parles-en à ta sage-femme ou à ton médecin avant de commencer.");
   if (any.has("autre")) lines.push("Autre raison\u00a0: parles-en à un professionnel de santé avant de commencer.");
