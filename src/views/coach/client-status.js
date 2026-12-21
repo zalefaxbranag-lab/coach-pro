@@ -194,7 +194,7 @@ export function EndSheet({ w, client, now, waiting, onClose }) {
     onClose();
     if (!token) return;
     haptic("success");
-    toast(waiting ? `Invitation ${deNom(first)} retirée.` : `Suivi ${deNom(first)} terminé${sends ? ", ton dernier message est parti" : ""} : son historique reste consultable.`,
+    toast(waiting ? `Invitation ${deNom(first)} retirée.` : `Suivi ${deNom(first)} terminé${sends ? ", ton dernier message est parti" : ""} : son historique reste consultable.${owed > 0 && charge ? ` ${eur(owed)} en attente dans Activité.` : ""}`,
       { tone: "ok", undo: () => store.revert(token) });
   };
   const dossier = async () => {

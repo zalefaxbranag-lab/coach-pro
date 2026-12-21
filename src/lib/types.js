@@ -77,9 +77,10 @@
  *   règlement d'un paiement payé (facultatif ; absent des paiements enregistrés avant ce champ).
  *   Ce qu'il règle (engine/payments.js, `payFor` ; absents des paiements d'avant) : `kind`, et `of`, le jour réglé
  *   (échéance d'origine, jour de la séance ou de l'absence), même si le coach repousse ensuite `date`. logId : la séance
- *   réglée. restOf : reste d'un paiement incomplet (l'identifiant du paiement encaissé).
+ *   réglée. restOf : reste d'un paiement incomplet (l'identifiant du paiement encaissé). owing : échéance payée en partie
+ *   d'avance puis suspendue par une pause, ce qui en reste à demander avec la suivante (€).
  * @typedef {{ id:string, date:string, amount:number, status:'paye'|'en_attente'|'en_retard', label:string, paidOn?:string,
- *   method?:PayMethod, kind?:PayKind, of?:string, logId?:string, restOf?:string }} Payment */
+ *   method?:PayMethod, kind?:PayKind, of?:string, logId?:string, restOf?:string, owing?:number }} Payment */
 /** @typedef {'virement'|'especes'|'cheque'|'carte'|'autre'} PayMethod */
 /** Ce que règle un paiement ; au_dela : séances faites au-delà du forfait ; autre : un paiement à part (aucune échéance).
  * @typedef {'abonnement'|'forfait'|'seance'|'absence'|'au_dela'|'autre'} PayKind */

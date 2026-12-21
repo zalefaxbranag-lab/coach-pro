@@ -71,7 +71,7 @@ export { editPayment, removePayment, PAY_METHODS, editNote, cardBack, tomorrow4h
 // Argent (C01 à C05) : ce que règle un paiement, ce qui est à payer et comment un montant reçu s'y répartit, ce que coûte
 // une séance ou une absence (une seule fois), séances au-delà du forfait.
 export { takePayment, billOver, billSession, offerSession, absenceOfCard } from "./commands.js";
-export { payFor, dueCovered, duePaid, dueLeft, dueOnArrival, dueDayOf, lastDue, cents, paymentsOf, moisOf } from "./payments.js";
+export { payFor, dueCovered, duePaid, paidAhead, dueLeft, dueOnArrival, dueDayOf, lastDue, cents, paymentsOf, moisOf } from "./payments.js";
 export { dueItems, payPlan, absenceCharge, sessionCharge, countsAlone, uncountedSessions, countSession, releaseSession, releaseAbsence } from "./charges.js";
 export { forfaitBought, forfaitUnit, renewPlan } from "./forfait.js";
 // Noter ou corriger après coup, sept jours en arrière (VE-12) ; séance oubliée ouverte ; fuseau du téléphone de l'élève.

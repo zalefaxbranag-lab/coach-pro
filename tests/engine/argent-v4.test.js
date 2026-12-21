@@ -177,6 +177,9 @@ test("C01 : absence décomptée, forfait renouvelé, puis « Remettre » : la s�
   assert.deepEqual([count(back), bill(back).carried], ["0/11", 1]);
   assert.equal(count(E.resolveCard(back, ABS, "decompter", T(DAY))), "1/11", "dans le nouveau forfait, une seule fois");
   assert.equal(E.forfaitBought(bill(back)), 10, "le renouvellement suivant repart des 10 séances achetées");
+  // Finalement, l'élève était là : la séance notée prend la place de l'absence dans l'ancien forfait, le nouveau n'en compte aucune.
+  const came = E.logSessionForClient(w, { clientId: "tom", date: "2026-12-18", id: "logA" }, T(DAY));
+  assert.deepEqual([count(came), bill(came).absencesBefore, bill(came).counted, bill(came).countedBefore], ["0/10", undefined, undefined, ["logA"]]);
 });
 
 test("C01 : une donnée déjà abîmée (la même date deux fois) se lit et se corrige comme une seule", () => {
@@ -351,6 +354,20 @@ test("C03 : du mensuel au forfait, puis retour : le mois déjà demandé n'est p
   assert.deepEqual(E.lastDue(cl(w), "2026-12-20"), { last: "2026-12-05", next: "2027-01-05" });
   assert.equal(E.lastDue(cl(w), "2027-01-05"), null, "un mois plus tard : l'échéance repart d'aujourd'hui");
   assert.equal(E.lastDue(cl(tom({ formula: "seance", price: 50 })), "2026-12-20"), null);
+});
+
+test("C03 et pause : échéance payée en partie d'avance : son reste n'est ni demandé ni en retard pendant la pause, il l'est avec la suivante", () => {
+  const t = T(DAY);
+  let w = E.takePayment(tom({ ...MONTH, nextDue: "2026-12-28" }), { clientId: "tom", key: "ech:2026-12-28", amount: 100 }, t);
+  assert.deepEqual(pays(w), ["2026-12-28 100 paye Abonnement de décembre", "2026-12-28 50 en_attente Abonnement de décembre (reste)"]);
+  w = E.setClientStatus(w, { clientId: "tom", status: "en_pause", until: "2027-01-20" }, t);
+  assert.match(sp(pauseMoneyText(cl(w), DAY)), /L'échéance du lun\. 28 déc\., payée en partie, comptera pour la première après la pause\. 50 € seront alors demandés\./);
+  const off = live(w, DAY, "2027-01-15");
+  assert.deepEqual([pays(off), agree(off, T("2027-01-15")).late], [["2026-12-28 100 paye Abonnement de décembre"], 0]);
+  assert.match(sp(pauseMoneyText(cl(off), "2027-01-15")), /Son paiement d'avance \(100 €\) comptera pour la première échéance après la pause\. 50 € seront alors demandés\./);
+  const back = live(E.setClientStatus(off, { clientId: "tom", status: "actif" }, T("2027-01-15", 10)), "2027-01-16", "2027-01-28");
+  assert.deepEqual(pays(back), ["2027-01-28 100 paye Abonnement de janvier", "2027-01-28 50 en_attente Abonnement de janvier (reste)"]);
+  assert.equal("owing" in bill(back).payments[0], false);
 });
 
 /* ================= C04 : une séance faite compte toute seule, une fois ================= */

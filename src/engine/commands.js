@@ -32,7 +32,7 @@ import { laSeance, effortWordLow } from "./words.js";
 import { arr, newId, addMessage, decisionOf, patchDecision } from "./ops.js";
 import { ALERT_LABELS, alertsOf, activeAlertsOf, alertEventText, isAlertKind, physicalAlert, withdrawable, withdrawEventText, pressedByMistake, mistakeEventText, clearanceWait } from "./alerts.js";
 import { invitedPhone } from "./reach.js";
-import { cents, payFor, dueCovered, paymentsOfDue, duePaid, paidAhead, dueOnArrival, nextDueAfter, dueDayOf, deMoisOf, restLabel, onDue, shiftDues, PAY_KINDS } from "./payments.js";
+import { cents, payFor, dueCovered, paymentsOfDue, duePaid, paidAhead, dueOnArrival, nextDueAfter, dueDayOf, deMoisOf, restLabel, onDue, shiftDues, withRests, PAY_KINDS } from "./payments.js";
 import { forfaitCounted, renewPlan } from "./forfait.js";
 import { pushPayment, withCount, forfaitMemory, chargeAbsence, releaseAbsence, countSession, waiveSession, tidyMoney, dueItems, payPlan, overLabel, forfaitLabel } from "./charges.js";
 import { recordsOfSets, recordsSentence } from "./records.js";
@@ -2344,12 +2344,12 @@ function advanceDues(world, clientId, now) {
     const cur = /** @type {Client} */ (clientOf(w, c.id));
     if (b.formula === "mensuel" && dueSuspended(c, k)) {
       // Payée d'avance, et le suivi est en pause ce jour-là : son paiement attend la première échéance demandée ensuite.
-      if (duePaid(cur, k)) w = moveDuePayments(w, c.id, paymentsOfDue(cur, k), null);
+      if (duePaid(cur, k)) w = parkDue(w, c.id, paymentsOfDue(cur, k));
       continue;
     }
     if (dueCovered(cur, k)) continue;
     const [kept] = b.formula === "mensuel" ? paidAhead(cur) : [];
-    if (kept) { w = moveDuePayments(w, c.id, [kept, ...arr(b.payments).filter(p => p && p.restOf === kept.id)], k); continue; }
+    if (kept) { w = unparkDue(w, c.id, kept, k, now); continue; }
     if (!(amount > 0)) continue;
     const label = b.formula === "forfait" ? forfaitLabel(b) : `Abonnement ${deMoisOf(k)}`;
     w = addPayment(w, { clientId: c.id, amount, date: k, status: "en_attente", label, id: `pay_${c.id}_${k}`, kind: b.formula === "forfait" ? "forfait" : "abonnement", of: k }, now);
@@ -2369,6 +2369,26 @@ function holdRest(w, c, due, today) {
   const ids = new Set(paymentsOfDue(c, due).filter(p => dueOnArrival(c, p) && p.date < today).map(p => p.id));
   if (!ids.size) return w;
   return setClient(w, c.id, x => ({ ...x, billing: { ...x.billing, payments: arr(x.billing.payments).map(p => (p && ids.has(p.id) ? { ...p, date: today } : p)) } }));
+}
+
+/**
+ * Échéance suspendue par la pause et déjà payée d'avance : ses encaissements attendent la première demandée ensuite. Payée en
+ * partie : ce qui en restait n'est pas demandé pendant la pause, son montant est gardé avec elle (`owing`).
+ * @param {World} w @param {string} clientId @param {Payment[]} list ses paiements @returns {World}
+ */
+function parkDue(w, clientId, list) {
+  const paid = list.filter(p => p.status === "paye"), open = new Set(list.filter(p => p.status !== "paye").map(p => p.id));
+  const owing = list.reduce((n, p) => n + (open.has(p.id) ? cents(p.amount) : 0), 0) / 100, first = paid.find(p => !p.restOf) || paid[0];
+  const n = moveDuePayments(w, clientId, paid, null);
+  return !owing ? n : setClient(n, clientId, x => ({ ...x, billing: { ...x.billing, payments: arr(x.billing.payments).filter(p => !(p && open.has(p.id))).map(p => (p && p.id === first.id ? { ...p, owing } : p)) } }));
+}
+/** La première échéance demandée après la pause (`to`) prend le paiement d'avance `kept` ; ce qui en restait dû est demandé avec elle. @param {World} w @param {string} clientId @param {Payment} kept @param {string} to @param {number} now @returns {World} */
+function unparkDue(w, clientId, kept, to, now) {
+  const n = moveDuePayments(w, clientId, withRests(arr(/** @type {Client} */ (clientOf(w, clientId)).billing.payments), kept.id), to);
+  if (!kept.owing) return n;
+  const m = setClient(n, clientId, x => ({ ...x, billing: { ...x.billing, payments: arr(x.billing.payments).map(p => { if (!p || p.id !== kept.id) return p; const { owing, ...q } = p; return q; }) } }));
+  const c = /** @type {Client} */ (clientOf(m, clientId));
+  return pushPayment(m, clientId, restPayment(c, /** @type {Payment} */ (arr(c.billing.payments).find(p => p && p.id === kept.id)), cents(kept.owing)), now);
 }
 
 /** Ces paiements règlent désormais l'échéance du `to` (null : ils attendent la première demandée après la pause), voir `onDue`. @param {World} w @param {string} clientId @param {Payment[]} list @param {string|null} to @returns {World} */
