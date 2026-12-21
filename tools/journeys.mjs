@@ -1870,7 +1870,7 @@ async function runAllSteps(t, { max = 80, sets = null } = {}) {
       return {
         done: m ? Number(m[1]) : -1,
         all: !!find(".sa-step button", /^Tout cocher$/),
-        do: vis(document.querySelector(".sa-entry .sa-do")),
+        do: vis(document.querySelector(".sa-dock .sa-do")),
         next: (find(".sa-step button", /^Suivant|^C'est fait/) || { innerText: "" }).innerText.trim(),
         fini: !!find(".sa-dock button", /^Terminer la séance/),
         where: (document.querySelector(".sa-step .eyebrow") || { innerText: "" }).innerText,
@@ -1879,7 +1879,7 @@ async function runAllSteps(t, { max = 80, sets = null } = {}) {
     if (sets != null && st.done >= sets) return i;
     if (st.fini) { if (sets != null) throw new Check(`séance finie avant ${sets} séries`); return i; }
     if (st.all) { await page.locator(".sa-step").getByRole("button", { name: "Tout cocher" }).click(); continue; }
-    if (st.do) { await page.locator(".sa-entry .sa-do").first().click(); await page.waitForTimeout(60); continue; }
+    if (st.do) { await page.locator(".sa-dock .sa-do").first().click(); await page.waitForTimeout(60); continue; }
     if (st.next) { await page.locator(".sa-step").getByRole("button", { name: st.next, exact: true }).first().click(); await page.waitForTimeout(60); continue; }
     throw new Check(`étape de séance sans geste connu : « ${st.where} »`);
   }
@@ -2133,7 +2133,9 @@ J("E04", "élève", "Séance complète : séries, minuteur de repos (±15 s, pas
   await t.enterStudent();
   await t.step("« Commencer » → la séance du jour → « C'est parti »", async () => {
     await startToday(t);
-    await t.see(/Étape 1 sur \d/);
+    // Un seul compteur (P2-5) : celui de l'en-tête, plus d'« Étape 1 sur 6 » en bas ni dans l'étape.
+    await t.see(/(?:série|exercice) 1 sur \d+/);
+    ok(!(await t.page.getByText(/Étape \d+ sur \d+/).count()), "« Étape … sur … » encore affiché");
   });
   await t.step("mobilité : « Tout cocher », puis « Suivant »", async () => {
     await t.tap(/^Tout cocher$/);
@@ -2144,7 +2146,7 @@ J("E04", "élève", "Séance complète : séries, minuteur de repos (±15 s, pas
   let c0;
   await t.step("une série « Fait comme prévu » : compteur, repos qui décompte", async () => {
     c0 = await runCount(t);
-    await t.page.locator(".sa-entry .sa-do").first().click();
+    await t.page.locator(".sa-dock .sa-do").first().click();
     const c1 = await runCount(t);
     ok(c1.done === c0.done + 1, `séries faites : ${c0.done} → ${c1.done}`);
     const rest = t.page.locator(".sa-rest");
@@ -2251,7 +2253,7 @@ J("E05", "élève", "Deuxième séance le même jour : question douce, « Pas ma
     await t.see(new RegExp(second));
     for (let i = 0; i < 2; i++) {
       if (await t.btn(/^Tout cocher$/).isVisible().catch(() => false)) { await t.tap(/^Tout cocher$/); await t.tap(/^Suivant : /); }
-      await t.page.locator(".sa-entry .sa-do").first().click();
+      await t.page.locator(".sa-dock .sa-do").first().click();
     }
     await t.tap(/^Plan de la séance/);
     const s = await t.sheetOpen(/^Plan de la séance$/);
@@ -2307,7 +2309,7 @@ J("E06", "élève", "Remplacer un exercice (machine prise) : annuler, remplacer 
     to = (await textOf(row.locator(".title"))).trim();
     await row.click();
     await t.toast(new RegExp(`à la place de ${reEsc(ex)}`));
-    await t.page.locator(".sa-entry .sa-do").first().click();
+    await t.page.locator(".sa-dock .sa-do").first().click();
     await t.see(/Série 2 sur \d/);
   });
   await t.step("enregistré : après rechargement, la séance reprend sur l'exercice remplacé", async () => {
@@ -2408,7 +2410,7 @@ J("E40", "élève", "Arrêter là avec une raison : « J'avais mal » ouvre « J
     await startToday(t);
     await t.tap(/^Tout cocher$/);
     await nextExercise(t);
-    for (let i = 0; i < 2; i++) { await t.page.locator(".sa-entry .sa-do").first().click(); await t.page.waitForTimeout(80); }
+    for (let i = 0; i < 2; i++) { await t.page.locator(".sa-dock .sa-do").first().click(); await t.page.waitForTimeout(80); }
   });
   await t.step("Plan → « Arrêter là » : la différence avec « Terminer (j'ai fini) » est dite, la raison est demandée", async () => {
     await t.tap(/^Plan de la séance/);
@@ -2490,7 +2492,7 @@ J("E42", "élève", "Séance oubliée ouverte : quittée lundi après deux séri
     await startToday(t);
     await t.tap(/^Tout cocher$/);
     await nextExercise(t);
-    for (let i = 0; i < 2; i++) { await t.page.locator(".sa-entry .sa-do").first().click(); await t.page.waitForTimeout(80); }
+    for (let i = 0; i < 2; i++) { await t.page.locator(".sa-dock .sa-do").first().click(); await t.page.waitForTimeout(80); }
     await t.tap(/^Quitter$/);
     await t.toast(/Séance gardée/);
   });
@@ -4139,7 +4141,7 @@ J("E45", "élève", "Élève invitée par lien (rien ne part chez le coach) : do
     await s.page.locator(".sa-head").waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("la séance ne démarre pas"); });
     await s.tap(/^Tout cocher$/);
     await nextExercise(s);
-    for (let i = 0; i < 2; i++) { await s.page.locator(".sa-entry .sa-do").first().click(); await s.page.waitForTimeout(80); }
+    for (let i = 0; i < 2; i++) { await s.page.locator(".sa-dock .sa-do").first().click(); await s.page.waitForTimeout(80); }
   });
   await s.step("« J'ai mal » : « Facultatif, gardé avec ta douleur » ; genou 5/10 et une note → « C'est noté » sans « Samuel est au courant »", async () => {
     await s.tap(/^J'ai mal$/);
@@ -4241,7 +4243,7 @@ J("E46", "élève", "Séance restée ouverte le soir : « Commencée à 18 h »,
     await startToday(t);
     await t.tap(/^Tout cocher$/);
     await nextExercise(t);
-    for (let i = 0; i < 2; i++) { await t.page.locator(".sa-entry .sa-do").first().click(); await t.page.waitForTimeout(80); }
+    for (let i = 0; i < 2; i++) { await t.page.locator(".sa-dock .sa-do").first().click(); await t.page.waitForTimeout(80); }
     await t.tap(/^Quitter$/);
     await t.toast(/Séance gardée/);
     await t.see(/En cours · depuis \d+ min/i);
@@ -4307,7 +4309,7 @@ J("E47", "élève", "Essentiel (ED-26) : « exercice 4 sur 9 » et non « série
   await t.step("échauffement puis deux séries, « Quitter » : la carte du jour compte en exercices", async () => {
     await runAllSteps(t, { sets: 5 });
     const head = await textOf(t.page.locator(".sa-head-sub").first());
-    ok(/\d+\/9 exercices/.test(head) && !/séries?/.test(head), `en-tête de séance : « ${head} »`);
+    ok(/exercice \d+ sur 9/.test(head) && !/séries?/.test(head), `en-tête de séance : « ${head} »`);
     await t.tap(/^Quitter$/);
     await t.toast(/Séance gardée/);
     const hero = await textOf(t.page.locator(".sa-hero").first());
@@ -4376,7 +4378,7 @@ J("E48", "élève", "Essentiel : une charge tapée trop haute est ramenée au pl
     await t.notSee(/Ramené à/, "la ligne « Ramené à » reste après une saisie correcte");
   });
   await t.step("série validée : « Fait : 8 répétitions à 20 kg », la rangée notée aussi, sans « × »", async () => {
-    await t.page.locator(".sa-entry .sa-do").first().click();
+    await t.page.locator(".sa-dock .sa-do").first().click();
     await t.see(/Fait\s:\s\d+ répétitions? à 20\skg/, { msg: "la série notée n'est pas dite en mots" });
     await t.tap(/^Voir les séries notées \(1\)$/);
     const row = await textOf(t.page.locator(".sa-set.done").first());
@@ -4396,7 +4398,7 @@ J("E48", "élève", "Essentiel : une charge tapée trop haute est ramenée au pl
     await nextExercise(t);
     const todo = await textOf(t.page.locator(".sa-set.todo").first());
     ok(/Série 2/.test(todo) && /\d+ répétitions/.test(todo) && !/×/.test(todo), `série à venir : « ${todo} »`);
-    await t.page.locator(".sa-entry .sa-do").first().click();
+    await t.page.locator(".sa-dock .sa-do").first().click();
     const done = t.page.locator(".sa-set.done").first();
     await done.waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("pas de série notée"); });
     const txt = await textOf(done);
@@ -4511,9 +4513,9 @@ J("E50", "élève", "iPhone SE (320 px) : « Le mot de Samuel » entier sur la c
     const kg = t.page.getByRole("textbox", { name: /^Poids/ }).first();
     await kg.fill("102,5");
     await kg.press("Enter");
-    const btn = t.page.locator(".sa-entry .sa-do").first();
+    const btn = t.page.locator(".sa-dock .sa-do").first();
     ok(/^Valider 11 répétitions à 102,5 kg$/.test((await textOf(btn)).trim()), `bouton : « ${await textOf(btn)} »`);
-    const cutBtn = await clipped(t, ".sa-entry .sa-do");
+    const cutBtn = await clipped(t, ".sa-dock .sa-do");
     ok(!cutBtn.length, `bouton « Valider » coupé : ${cutBtn.join(" ; ")}`);
     await btn.scrollIntoViewIfNeeded();
     await t.shot("se-valider-long");
@@ -4522,7 +4524,7 @@ J("E50", "élève", "iPhone SE (320 px) : « Le mot de Samuel » entier sur la c
     for (let k = 0; k < 3; k++) await minus.click();
     await kg.fill("20");
     await kg.press("Enter");
-    await t.page.locator(".sa-entry .sa-do").first().click();
+    await t.page.locator(".sa-dock .sa-do").first().click();
     await t.tap(/^Voir les séries notées \(1\)$/);
     const row = t.page.locator(".sa-set.done").first();
     await row.scrollIntoViewIfNeeded();
