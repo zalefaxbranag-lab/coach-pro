@@ -254,3 +254,10 @@ test("modèle « Force : 4 semaines en % du max » assigné à Karim : chaque se
   const line = /** @type {any} */ (E.showLoads(w, "karim", p, p, now)).sessions[0].blocks[1].items[0];
   assert.match(sp(describeItem(line)), /^5 × 5 · 70 % du max \([\d,]+ kg\) · repos 3 min$/);
 });
+
+test("document importé en pourcentages : la relecture dit ce qui se passe si on ne sépare pas les semaines", async () => {
+  const { percentWeeks } = await import("../../src/views/coach/import-review.js");
+  const W = (/** @type {any} */ l) => /** @type {any} */ ({ weeks: [2], deload: [], items: { x: { 2: l } } });
+  assert.equal(percentWeeks(W({ pct: 80, text: "80 %" })), true);
+  assert.equal(percentWeeks(W({ kg: 80, text: "80 kg" })), false);
+});
