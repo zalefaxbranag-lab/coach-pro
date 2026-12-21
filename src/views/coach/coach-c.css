@@ -83,6 +83,26 @@
 @container ccact (min-width: 980px) {
   .cc-act-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 24px; align-items: start; }
 }
+/* Par élève sur téléphone : le badge se range à droite du nom, et l'échéance prend toute la largeur dessous, sans être
+   coupée, même à côté d'un badge rouge (« 130 € attendus depuis hier (5 janv.) · puis échéance ven. 5 févr. »). */
+.cc-act .cc-only-narrow .row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 2px 10px; }
+.cc-act .cc-only-narrow .row > .avatar { grid-area: 1 / 1 / span 2 / 2; }
+.cc-act .cc-only-narrow .row > .grow { display: contents; }
+.cc-act .cc-only-narrow .row .title { grid-area: 1 / 2; }
+.cc-act .cc-only-narrow .row .subline { grid-area: 2 / 2 / 3 / 4; }
+.cc-act .cc-only-narrow .row > .grow + :not(.chev) { grid-area: 1 / 3; justify-self: end; }
+.cc-act .cc-only-narrow .row > .chev { grid-area: 1 / 4 / span 2 / 5; }
+.cc-act .cc-only-narrow .row .title.clamp1 { white-space: normal; overflow-wrap: break-word; }
+.cc-act .cc-only-narrow .row .subline.clamp2 { display: block; -webkit-line-clamp: unset; overflow: visible; }
+/* iPhone SE (moins de 360 px) : le badge passe sous l'échéance, le nom garde toute la largeur (« Anne Rou… ») ; dans
+   À faire, l'avatar laisse sa place au badge (« En retard de 12 jours » en entier) et au nom. */
+@container screen (max-width: 359px) {
+  .cc-act .cc-only-narrow .row > .avatar { grid-area: 1 / 1 / span 3 / 2; align-self: start; }
+  .cc-act .cc-only-narrow .row .title { grid-area: 1 / 2 / 2 / 4; }
+  .cc-act .cc-only-narrow .row > .grow + :not(.chev) { grid-area: 3 / 2 / 4 / 4; justify-self: start; margin-top: 4px; }
+  .cc-act .cc-only-narrow .row > .chev { grid-area: 1 / 4 / span 3 / 5; }
+  .cc-todo .cc-who > .avatar { display: none; }
+}
 
 /* ================= Moi ================= */
 .cc-lead { margin: -4px 4px 12px; }
@@ -122,6 +142,15 @@
 .cc-checks li { display: flex; gap: 10px; align-items: flex-start; }
 .cc-checks svg { color: var(--ok); flex: none; margin-top: 1px; }
 @container screen (min-width: 640px) { .cc-plans { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+/* iPhone SE (moins de 360 px) : un choix trop long pour sa case passe sur deux lignes au lieu d'être coupé (« Au
+   ressenti », « Avec mon accord », « Saisies et questions ») ; une case n'est jamais plus étroite que son plus long mot,
+   et le symbole du thème passe au-dessus du mot. */
+@container screen (max-width: 359px) {
+  .cc-moi .seg { grid-auto-columns: minmax(min-content, 1fr); }
+  .cc-moi .seg button { white-space: normal; text-align: center; line-height: 1.2; padding: 5px 6px; }
+  .cc-moi .seg button .clamp1 { white-space: normal; overflow: visible; text-overflow: clip; }
+  .cc-moi .seg button:has(> svg) { flex-direction: column; gap: 3px; min-height: 52px; }
+}
 
 /* ================= Inviter ================= */
 .cc-inv, .cc-share { container: ccinv / inline-size; }
