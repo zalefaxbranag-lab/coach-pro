@@ -4254,6 +4254,26 @@ J("E48", "élève", "Essentiel : une charge tapée trop haute est ramenée au pl
     await t.page.locator(".sa-set.done").first().scrollIntoViewIfNeeded();
     await t.shot("serie-en-mots");
   });
+  await t.step("Sophie (Essentiel), au poids du corps : « Série 2 · 10 répétitions » à venir, puis notée, sans « × »", async () => {
+    await t.pickStudent("Sophie");
+    const sid = await otherSessionId(t);
+    ok(sid, "pas d'autre séance dans le programme de Sophie");
+    await t.go(`#/eleve/seance/${sid}`);
+    await t.see(/Séance choisie/);
+    await t.tap(/^C'est parti$/);
+    await t.page.locator(".sa-head").waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("la séance ne démarre pas"); });
+    await t.tap(/^Tout cocher$/);
+    await nextExercise(t);
+    const todo = await textOf(t.page.locator(".sa-set.todo").first());
+    ok(/Série 2/.test(todo) && /\d+ répétitions/.test(todo) && !/×/.test(todo), `série à venir : « ${todo} »`);
+    await t.page.locator(".sa-entry .sa-do").first().click();
+    const done = t.page.locator(".sa-set.done").first();
+    await done.waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("pas de série notée"); });
+    const txt = await textOf(done);
+    ok(/Série 1/.test(txt) && /\d+ répétitions/.test(txt) && !/×|kg/.test(txt), `série notée : « ${txt} »`);
+    await done.scrollIntoViewIfNeeded();
+    await t.shot("poids-du-corps-en-mots");
+  });
 });
 
 J("E49", "élève", "Dictée pas encore notée : Aujourd'hui la rappelle (« Reprendre » rouvre le texte ou l'aperçu), « Écarter » l'efface, annulable", {}, async t => {
@@ -4302,6 +4322,69 @@ J("E49", "élève", "Dictée pas encore notée : Aujourd'hui la rappelle (« Rep
     ok(v === "", `champ non vide : « ${v} »`);
     const sets = await t.world(w => { const id = w.me.clientId; const days = w.days[id] || {}; const k = Object.keys(days).sort().pop(); const d = days[k] || {}; return (d.sessions || []).reduce((n, l) => n + (l.sets || []).filter(x => /pompe/.test(x.exerciseId || "")).length, 0); });
     ok(sets === 0, `${sets} séries de pompes notées alors que rien n'a été validé`);
+  });
+});
+
+/** Éléments (sélecteur) dont le texte est coupé ou déborde de sa boîte, avec leur texte. En largeur ; en hauteur aussi
+ *  pour un texte (pas un bouton : sa zone tactile agrandie compte dans sa hauteur). */
+async function clipped(t, sel) {
+  return t.page.evaluate(s => [...document.querySelectorAll(s)].filter(el => el.checkVisibility())
+    .filter(el => el.scrollWidth > el.clientWidth + 0.5 || (el.tagName !== "BUTTON" && el.scrollHeight > el.clientHeight + 0.5))
+    .map(el => `${(el.innerText || "").trim().replace(/\s+/g, " ")} (${el.scrollWidth}/${el.clientWidth} px)`), sel);
+}
+
+J("E50", "élève", "iPhone SE (320 px) : « Le mot de Samuel » entier sur la carte d'Aujourd'hui, « Moyenne » tient dans son bouton, la dictée en attente et les séries en mots aussi", {}, async t => {
+  await t.page.setViewportSize({ width: 320, height: 568 });
+  await t.enterCoach("Samuel");
+  await t.step("Sophie (12 messages non lus) : « Le mot de Samuel » entier, à côté de « 12 nouveaux »", async () => {
+    await t.pickStudent("Sophie");
+    const card = t.page.locator(".sa-linkcard").filter({ hasText: /Le mot de Samuel/ }).first();
+    await card.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("pas de carte « Le mot de Samuel »"); });
+    await card.scrollIntoViewIfNeeded();
+    const cut = await clipped(t, ".sa-linkcard .strong, .sa-linkcard .badge, .sa-linkcard .badge > span");
+    ok(!cut.length, `texte coupé sur la carte du coach : ${cut.join(" ; ")}`);
+    ok(/12 nouveaux/.test(await textOf(card)), `badge : ${await textOf(card)}`);
+    await t.shot("se-mot-du-coach");
+  });
+  await t.step("Julie : la forme du jour, aucun choix ne déborde (« Moyenne »)", async () => {
+    await t.pickStudent("Julie");
+    const quick = t.page.locator(".sa-quick").first();
+    await quick.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("pas de « Ta forme du jour » à choix"); });
+    await quick.scrollIntoViewIfNeeded();
+    const cut = await clipped(t, ".sa-qrow-opts button, .sa-qrow-k");
+    ok(!cut.length, `choix qui débordent : ${cut.join(" ; ")}`);
+    const over = await t.page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    ok(over <= 1, `la page déborde de ${over} px`);
+    await t.shot("se-forme-du-jour");
+  });
+  await t.step("la dictée en attente : sa carte et ses boutons tiennent en 320 px", async () => {
+    await t.tap(/^Dis-moi ce que tu as fait/);
+    await t.fill(/^Ce que tu as fait/, "squat goblet 3 séries de 10 à 16 kg, bien dormi, midi riz poulet et une pomme");
+    await t.tap(/^Retour$/);
+    const card = t.page.locator(".sa-dictwait").first();
+    await card.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("pas de carte de dictée en attente"); });
+    await card.scrollIntoViewIfNeeded();
+    const cut = await clipped(t, ".sa-dictwait .strong, .sa-dictwait .btn");
+    ok(!cut.length, `texte coupé sur la carte de dictée : ${cut.join(" ; ")}`);
+    await t.shot("se-dictee-en-attente");
+  });
+  await t.step("Martine (Essentiel) en séance : une série notée en mots, entière", async () => {
+    await t.pickStudent("Martine");
+    await startToday(t);
+    await t.tap(/^Tout cocher$/);
+    await t.page.locator(".sa-step").getByRole("button", { name: /^Suivant : / }).first().click();
+    await t.see(/Tour 1 sur 2/);
+    await t.page.locator(".sa-entry .sa-do").first().click();
+    await t.tap(/^Voir les séries notées \(1\)$/);
+    const row = t.page.locator(".sa-set.done").first();
+    await row.scrollIntoViewIfNeeded();
+    ok(/\d+ répétitions? à \d+\skg/.test(await textOf(row)), `rangée : « ${await textOf(row)} »`);
+    const cut = await clipped(t, ".sa-set.done .sa-set-v, .sa-set.done .sa-set-k");
+    ok(!cut.length, `série coupée : ${cut.join(" ; ")}`);
+    // Le libellé au-dessus, la série dessous : « 8 répétitions à 20 kg » tient sur une ligne, pas quatre.
+    const lines = await row.locator(".sa-set-v").evaluate(el => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
+    ok(lines <= 1, `série en mots sur ${lines} lignes en 320 px`);
+    await t.shot("se-serie-en-mots");
   });
 });
 

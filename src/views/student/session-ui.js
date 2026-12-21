@@ -148,23 +148,23 @@ export function DoneRow({ s, n, level, onEdit, fresh, label }) {
   // Essentiel : la série en mots, sans « × » à décoder (« 10 répétitions à 4 kg », « 10 répétitions »).
   const words = level === "essentiel";
   const v = words ? setWords(s) : setText(s);
-  return html`<button type="button" class=${cx("sa-set done", fresh && "fresh")} onClick=${onEdit}
+  return html`<button type="button" class=${cx("sa-set done", fresh && "fresh", words && "words")} onClick=${onEdit}
       aria-label=${`${label || `Série ${n}`} : ${v}${extra ? `, ${extra}` : ""}${isRecord(s) ? ", record" : ""}. Modifier`}>
     <span class="sa-set-n" aria-hidden="true"><${Icon} name="check" stroke=${3} /></span>
     <span class="sa-set-k">${label || `Série ${n}`}</span>
-    <span class=${cx("sa-set-v tnum", words && "words")}>${v}</span>
+    <span class="sa-set-v tnum">${v}</span>
     ${isRecord(s) ? html`<span class="sa-pr"><${Icon} name="trophy" />Record</span>` : extra ? html`<span class="sa-set-f">${extra}</span>` : null}
     <${Icon} name="pencil" class="sa-set-edit" />
   </button>`;
 }
 
-/** Série à venir (lecture seule). `words` : texte en mots (Essentiel), qui passe à la ligne plutôt que d'être coupé.
+/** Série à venir (lecture seule). `words` : texte en mots (Essentiel), sous le libellé, à la ligne plutôt que coupé.
  * @param {{ n: number, text: string, label?: string, words?: boolean }} p */
 export function TodoRow({ n, text, label, words }) {
-  return html`<div class="sa-set todo">
+  return html`<div class=${cx("sa-set todo", words && "words")}>
     <span class="sa-set-n" aria-hidden="true">${n}</span>
     <span class="sa-set-k">${label || `Série ${n}`}</span>
-    <span class=${cx("sa-set-v tnum", words && "words")}>${text}</span>
+    <span class="sa-set-v tnum">${text}</span>
   </div>`;
 }
 

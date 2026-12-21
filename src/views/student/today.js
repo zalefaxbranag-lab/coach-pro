@@ -261,7 +261,7 @@ function CoachWord({ base, coach, msg, unread, now, clientId }) {
     <div class="sa-linkcard top">
       <span class="tile" aria-hidden="true"><${Icon} name=${msg.kind === "vocal" ? "mic" : "message-circle"} /></span>
       <span class="grow stack" style="--gap:3px">
-        <span class="between"><span class="strong clamp1">Le mot de ${coach.firstName}</span>
+        <span class="between sa-word-head"><span class="strong">Le mot de ${coach.firstName}</span>
           ${fresh && html`<span class="badge accent none"><span>${unread > 1 ? `${unread} nouveaux` : "Nouveau"}</span></span>`}</span>
         <span class="small clamp2 wrap-any">${text}</span>
         <span class="xs muted">${fmtAgo(msg.at, now)}</span>
