@@ -1045,11 +1045,18 @@ function startKeyOf(w, c, start, now) {
   return undefined;
 }
 
+/**
+ * Assigne un modèle à des élèves (copie datée pour chacun, message dans l'app).
+ * `name` (facultatif, CP-17) : le nom que voient ces élèves, quand le nom du modèle est interne (« PROG FORCE – Karim »).
+ * La copie le porte ; l'empreinte du modèle (`templateHead`) reste celle du modèle : ce nom compte comme un réglage
+ * propre à l'élève, gardé quand le modèle change. Vide ou invalide : le nom du modèle.
+ */
 export const assignProgram = cmd((w, a, now) => {
   const t = typeof a.templateId === "string" ? templateOf(w, a.templateId) : null;
   if (!t || !Array.isArray(a.clientIds) || !a.clientIds.length) return w;
   let n = w;
   const coach = coachName(w);
+  const shown = typeof a.name === "string" ? clean(a.name, 120) : "";
   for (const cid of a.clientIds) {
     const c = clientOf(n, cid);
     if (!c) continue;
@@ -1063,6 +1070,7 @@ export const assignProgram = cmd((w, a, now) => {
     const from = startKey ? at(startKey, 4, 0, tzOf(c)) : now;
     /** @type {Program} */
     const copy = /** @type {any} */ ({ ...cloneForClient(t, { clientId: cid, id, now }), assignedAt: from });
+    if (shown) copy.name = shown;
     // Un cycle déjà en attente est remplacé (sa copie, jamais commencée, est retirée).
     const queued = c.nextProgram && typeof c.nextProgram.programId === "string" ? c.nextProgram.programId : null;
     const programs = arr(n.programs).filter(p => !(queued && p && p.id === queued && p.id !== c.programId));

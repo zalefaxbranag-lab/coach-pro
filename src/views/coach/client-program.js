@@ -92,7 +92,7 @@ export function ProgramSection({ w, client, base, now }) {
     // Pas encore de programme, mais un cycle prévu (début à une date choisie) : sa carte, pas « Choisir un programme ».
     if (card) return html`<${NextCycle} clientId=${client.id} base=${base} />`;
     return html`<${Empty} icon="clipboard-list" title=${`${first} n'a pas encore de programme`} text="Choisis un modèle de ta bibliothèque et adapte-le en deux minutes."
-      action=${html`<${Button} kind="primary" icon="plus" onClick=${() => nav.go(`${base}/programmes`)}>Choisir un programme<//>`} />`;
+      action=${html`<${Button} kind="primary" icon="plus" onClick=${() => nav.go(`${base}/programmes?pour=${encodeURIComponent(client.id)}`)}>Choisir un programme<//>`} />`;
   }
   const update = () => {
     if (!t) return;
@@ -136,6 +136,13 @@ export function ProgramSection({ w, client, base, now }) {
     <ul class="list ca-sessions">
       ${(p.sessions || []).map(s => html`<${SessionItem} key=${s.id} s=${s} open=${open === s.id} onToggle=${() => setOpen(open === s.id ? null : s.id)} />`)}
     </ul>
-    ${p.notes && html`<p class="small sub pre wrap-any">${p.notes}</p>`}
+    ${p.notes && html`<div class="cb-phead-notes-box">
+      <span class="xs cb-phead-lbl"><${Icon} name="message-circle" size=${13} />Consignes pour ${first}</span>
+      <p class="small sub pre wrap-any cb-phead-notes">${p.notes}</p>
+    </div>`}
+    ${p.coachNotes && html`<div class="cb-phead-notes-box is-private">
+      <span class="xs cb-phead-lbl"><${Icon} name="lock" size=${13} />Notes pour toi, ${first} ne les voit pas</span>
+      <p class="small sub pre wrap-any cb-phead-notes">${p.coachNotes}</p>
+    </div>`}
   </div>`;
 }

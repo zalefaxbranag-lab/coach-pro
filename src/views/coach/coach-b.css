@@ -75,6 +75,7 @@
 .cb-prow-plan { grid-area: plan; min-width: 0; margin-top: 4px; overflow: hidden; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .cb-prow-dur { display: none; }
 .cb-prow-lvl { grid-area: lvl; align-self: start; }
+.cb-only-wide { display: none; }
 .cb-prow-who { grid-area: who; display: flex; align-items: center; gap: 8px; min-width: 0; margin-top: 6px; }
 .cb-prow > .chev { grid-area: chev; }
 @container cblib (min-width: 760px) {
@@ -86,6 +87,7 @@
   .cb-prow-plan, .cb-prow-who { margin-top: 0; }
   .cb-prow-dur { display: block; grid-area: dur; }
   .cb-only-narrow { display: none; }
+  .cb-only-wide { display: inline; }
   .cb-li + .cb-li::before { left: 0; }
 }
 
@@ -405,6 +407,24 @@ div.cb-src-line { color: var(--text-2); }
 .cb-as-ico svg { width: 24px; height: 24px; }
 .cb-as-tpl-text .subline { font-size: 13.5px; color: var(--text-2); }
 .cb-as-see { flex: none; }
+.cb-as-change { margin-top: 6px; }
+/* Nom que verront les élèves (CP-17). */
+.cb-as-name { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px 14px 16px; }
+.cb-as-name-head { display: flex; align-items: center; gap: 8px; min-height: 36px; }
+.cb-as-name-head .h3, .cb-as-name-head .small { margin: 0; }
+.cb-as-name-v { margin: 0; font-family: var(--font-display); font-size: 18px; font-weight: 700; letter-spacing: -.01em; line-height: 1.3; }
+.cb-as-name-src { margin: 0; }
+.cb-as-name-in { width: 100%; }
+.cb-as-more { align-self: flex-start; min-height: 44px; padding: 0 4px; font-weight: 620; }
+/* Confirmation avant d'assigner à plusieurs (CP-15) et choix d'un autre programme (CP-16). */
+.cb-as-confirm .sub { margin: 0; }
+.cb-as-confirm .h3 { margin: 0; }
+.cb-as-confirm .xs { margin: 0; }
+.cb-as-check { min-height: 60px; }
+.cb-as-check.is-on { background: var(--accent-soft); }
+.cb-as-warn { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.cb-as-pick { align-items: center; min-height: 64px; }
+.cb-as-pick .subline { display: block; }
 .cb-as-who .section-head { align-items: center; margin-bottom: 0; }
 .cb-as-all { flex: none; min-height: 44px; }
 .cb-as-list > .row + .row::before { left: 106px; }

@@ -7,8 +7,12 @@
  * `?eleve=<id>` coche cet élève d'emblée, `&cycle=1` titre « Nouveau cycle pour Julie ». Début différé : dès qu'un
  * élève coché a un programme en cours qui a une fin, « Quand ? » propose de commencer à la fin de ce programme (par
  * défaut) ou de le remplacer dès sa prochaine séance.
+ * Nom vu par les élèves (CP-17) : proposé sans prénom d'élève ni remarque interne, modifiable, alerte s'il garde le
+ * prénom d'un autre élève. Avant d'assigner à plusieurs (CP-15) : confirmation avec ce qui mérite un regard (santé,
+ * reprise face à un programme exigeant, programme déjà suivi), chaque groupe à décocher. « Changer de programme » pour
+ * l'élève venu de sa fiche ou d'un nouveau cycle (CP-16), sans la liste de tous les élèves.
  */
-import { html, useMemo, useRef, useState } from "../../lib/html.js";
+import { html, useMemo, useRef, useState, useSeeded } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { store, useWorld, useNow } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
@@ -16,14 +20,19 @@ import { addDays, fmtDM, tsAt } from "../../lib/dates.js";
 import { joinFr } from "../../lib/format.js";
 import { APP_NAME } from "../../config.js";
 import * as E from "../../engine/index.js";
-import { programSummary } from "../../domain/program.js";
+import { programSummary, cleanProgramName, firstNamesIn } from "../../domain/program.js";
 import { normText } from "../../domain/exercises.js";
-import { Avatar, Button, Empty, Notice, SearchInput, TopBar } from "../../ui/components.js";
+import { isFlagged } from "../../domain/health.js";
+import { zoneLabel } from "../../domain/zones.js";
+import { TEMPLATES } from "../../domain/templates.js";
+import { Avatar, Button, Empty, Notice, SearchInput, TopBar, Field } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
+import { Sheet } from "../../ui/sheet.js";
 import { useToast } from "../../ui/screen.js";
 import { uid } from "../../lib/ids.js";
-import { goalIcon, goalLabel, levelLabel, isLibrary, programFacts, studentsLabel, quote, approxMin, dayLabel, deNom, dot } from "./programs-bits.js";
-import { useWidth } from "./editor-fields.js";
+import { goalIcon, goalLabel, levelFact, audienceLabel, isLibrary, programFacts, studentsLabel, quote, approxMin, dayLabel, deNom, dot } from "./programs-bits.js";
+import { useWidth, TextField } from "./editor-fields.js";
+import { wordPlural } from "./shell.js";
 import { duplicateProgram } from "./editor-model.js";
 
 /** @typedef {import("../../lib/types.js").Program} Program */
@@ -33,6 +42,7 @@ import { duplicateProgram } from "./editor-model.js";
 /** @typedef {{ upcoming: Upcoming[], souple: boolean, startsOn: string|null }} Preview */
 /** Quand commence le programme assigné (K7) : à la fin du programme actuel, ou tout de suite. @typedef {'apres'|'maintenant'} StartPick */
 /** Élève dont le programme actuel a une fin à venir : il peut commencer le lendemain. @typedef {{ id: string, startsOn: string, endsOn: string, week: number, weeks: number }} Later */
+/** Point à vérifier avant d'assigner (CP-15) : un groupe d'élèves, à décocher pour ne pas leur assigner. @typedef {{ id: string, icon: string, title: string, sub: string, ids: string[] }} Check */
 
 /** Largeur (px) de la vue à partir de laquelle la liste et le résumé sont côte à côte. */
 const WIDE = 860;
@@ -78,17 +88,19 @@ export function laterOf(w, ids, now) {
  * élève garde son historique, la copie neuve remplace l'ancienne.
  * `later` (K7) : élèves qui commencent à la fin de leur programme actuel (`start: "apres_actuel"`), les autres tout
  * de suite. Ils viennent de `laterOf`, calculé avec le même `now`.
+ * `name` (CP-17) : le nom que voient les élèves, s'il diffère de celui de la source.
  * @param {World} w @param {Program} src @param {string[]} clientIds @param {string} copyId @param {number} now
- * @param {string[]} [later] @returns {World}
+ * @param {string[]} [later] @param {string} [name] @returns {World}
  */
-export function assignFrom(w, src, clientIds, copyId, now, later = []) {
+export function assignFrom(w, src, clientIds, copyId, now, later = [], name = "") {
   const late = clientIds.filter(id => later.includes(id));
   const soon = clientIds.filter(id => !later.includes(id));
+  const shown = name && name.trim() !== src.name ? { name: name.trim() } : {};
   /** @param {World} n @param {string} templateId */
   const give = (n, templateId) => {
     let r = n;
-    if (soon.length) r = E.assignProgram(r, { templateId, clientIds: soon }, now);
-    if (late.length) r = E.assignProgram(r, { templateId, clientIds: late, start: "apres_actuel" }, now);
+    if (soon.length) r = E.assignProgram(r, { templateId, clientIds: soon, ...shown }, now);
+    if (late.length) r = E.assignProgram(r, { templateId, clientIds: late, start: "apres_actuel", ...shown }, now);
     return r;
   };
   if (!src.clientId) return give(w, src.id);
@@ -100,6 +112,68 @@ export function assignFrom(w, src, clientIds, copyId, now, later = []) {
   const done = give(n, copyId);
   return done === n ? w : done;
 }
+
+/**
+ * Nom proposé aux élèves (CP-17) : celui de la source sans prénom d'élève, sans remarque « ⚠ » ni capitales
+ * (`cleanProgramName`) ; celui de la source s'il ne reste rien.
+ * @param {Program} src @param {string[]} firstNames prénoms des élèves du coach
+ */
+export function shownNameOf(src, firstNames) {
+  return cleanProgramName(src.name, { firstNames }).name || src.name;
+}
+
+/** Rang du suivi dans l'app : un élève en dessous du programme mérite un regard. */
+const RANK = /** @type {Record<string, number>} */ ({ essentiel: 1, complet: 2, expert: 3 });
+/** Élève à ménager : suivi Essentiel, ou en reprise (remise en forme, santé et bien-être). @param {Client} c */
+const gentle = c => c.level === "essentiel" || (!!c.goal && (c.goal.type === "remise_en_forme" || c.goal.type === "sante_bien_etre"));
+/** « Nina », « Nina et Paul », « Nina, Paul et 3 autres ». @param {Client[]} list */
+export const someNames = list => (list.length > 3 ? joinFr([...list.slice(0, 2).map(c => c.firstName), `${list.length - 2} autres`]) : joinFr(list.map(c => c.firstName)));
+
+/**
+ * Ce qui mérite un regard avant d'assigner `t` à ces élèves (CP-15), par groupes : questionnaire santé « oui » pas
+ * encore vu avec le coach ; zones à ménager ; élèves en reprise ou en suivi Essentiel face à un programme exigeant
+ * (suivi Expert ou public confirmé) ; programme déjà suivi (une copie neuve remplace la leur, réglages propres compris).
+ * Un élève n'apparaît que dans le premier groupe qui le concerne.
+ * @param {World} w @param {Program} t @param {Client[]} chosen @returns {Check[]}
+ */
+export function assignChecks(w, t, chosen) {
+  /** @type {Check[]} */
+  const out = [];
+  /** @type {Set<string>} */
+  const seen = new Set();
+  /**
+   * @param {string} id @param {string} icon @param {Client[]} list @param {(l: Client[]) => string} title
+   * @param {string|((many: boolean) => string)} sub
+   */
+  const add = (id, icon, list, title, sub) => {
+    const fresh = list.filter(c => !seen.has(c.id));
+    if (!fresh.length) return;
+    for (const c of fresh) seen.add(c.id);
+    out.push({ id, icon, title: title(fresh), sub: typeof sub === "function" ? sub(fresh.length > 1) : sub, ids: fresh.map(c => c.id) });
+  };
+  const flagged = chosen.filter(c => !!c.health && (c.health.flagged || isFlagged(c.health.answers)) && !c.health.coachAck);
+  add("sante", "shield-alert", flagged, l => `${someNames(l)} : questionnaire santé « oui »`,
+    many => `Tu n'as pas encore confirmé avoir vu ${many ? "leurs" : "ses"} réponses (dans « À traiter »).`);
+  const zoned = chosen.filter(c => !!c.health && Array.isArray(c.health.zones) && c.health.zones.length > 0);
+  add("zones", "triangle-alert", zoned, l => `Zones à ménager : ${joinFr(l.slice(0, 3).map(c => `${c.firstName} (${joinFr(c.health.zones.slice(0, 2).map(z => zoneLabel(z.zone).toLowerCase()))})`))}${l.length > 3 ? ` et ${l.length - 3} autres` : ""}`,
+    "Vérifie les exercices qui les sollicitent.");
+  const demanding = t.level === "expert" || t.audience === "confirme";
+  const below = demanding ? chosen.filter(c => gentle(c) || (RANK[c.level] || 0) < (RANK[t.level] || 0)) : [];
+  add("niveau", "triangle-alert", below, l => `${someNames(l)} : en reprise ou en suivi Essentiel`,
+    `Ce programme est pensé pour ${t.level === "expert" ? "le suivi Expert" : "un public confirmé"}.`);
+  const again = chosen.filter(c => { const p = E.programFor(w, c.id); return !!p && (p.templateId === t.id || p.id === t.id); });
+  add("deja", "repeat", again, l => `${someNames(l)} ${l.length > 1 ? "suivent" : "suit"} déjà ce programme`,
+    many => many ? "Une copie neuve remplace la leur : leurs réglages propres (charges, alternatives, jours) repartent du modèle."
+      : "Une copie neuve remplace la sienne : ses réglages propres (charges, alternatives, jours) repartent du modèle.");
+  return out;
+}
+
+/**
+ * Confirmer avant d'assigner (CP-15) : à partir de 3 élèves, ou dès 2 s'il y a un point à vérifier ou des programmes
+ * en cours remplacés tout de suite. Un seul élève : tout est déjà dit dans l'aperçu.
+ * @param {number} n @param {number} checks @param {number} replacing
+ */
+export const needsConfirm = (n, checks, replacing) => n >= 3 || (n >= 2 && (checks > 0 || replacing > 0));
 
 /**
  * Où revenir après l'assignation. Nouveau cycle d'un élève (« Prévoir » ou « Lancer », venu de sa fiche) : l'onglet
@@ -165,6 +239,17 @@ function Assign({ base, t, eleve, cycle }) {
   const [q, setQ] = useState("");
   const [pick, setPick] = useState(/** @type {StartPick|null} */ (null));
   const owner = t.clientId ? E.clientOf(w, t.clientId) : null;
+  // « Changer de programme » (CP-16) ; la liste de tous les élèves, repliée quand on vient pour un seul élève.
+  const [picker, setPicker] = useState(false);
+  const [everyone, setEveryone] = useState(false);
+  // Confirmation avant d'assigner à plusieurs (CP-15) ; une seule assignation par geste (double tap).
+  const [ask, setAsk] = useState(false);
+  const doneRef = useRef(false);
+  // Nom vu par les élèves (CP-17) : proposé sans prénom d'élève ni remarque interne ; null tant que le coach n'y touche pas.
+  const firstNames = useMemo(() => (w.clients || []).map(c => (c ? c.firstName : "")).filter(Boolean), [w.clients]);
+  const proposed = useMemo(() => shownNameOf(t, firstNames), [t.name, firstNames]);
+  const [typed, setTyped] = useState(/** @type {string|null} */ (null));
+  const shownName = (typed ?? proposed).trim() || proposed;
 
   const clients = useMemo(() => {
     const list = (w.clients || []).filter(isActive);
@@ -178,12 +263,14 @@ function Assign({ base, t, eleve, cycle }) {
   const target = eleve ? clients.find(c => c.id === eleve) || null : null;
   const [sel, setSel] = useState(/** @type {string[]} */ (target ? [target.id] : []));
   const isCycle = cycle && !!target;
+  // Venu pour un seul élève (sa fiche, un nouveau cycle) : lui seul, les autres à la demande (CP-16, CP-32).
+  const single = !!target && !everyone;
   const away = (w.clients || []).filter(c => c && !isActive(c)).length;
   const current = useMemo(() => new Map(clients.map(c => [c.id, E.programFor(w, c.id)])), [w, clients]);
   // Fin du programme actuel de chaque élève (K7) : de quoi proposer « à la fin de son programme actuel ».
   const ends = useMemo(() => new Map(laterOf(w, clients.map(c => c.id), Date.now()).map(l => [l.id, l])), [w, clients, tick]);
   const nq = normText(q).trim();
-  const shown = nq ? clients.filter(c => normText(`${c.firstName} ${c.lastName || ""} ${(c.tags || []).join(" ")}`).includes(nq)) : clients;
+  const shown = single && target ? [target] : nq ? clients.filter(c => normText(`${c.firstName} ${c.lastName || ""} ${(c.tags || []).join(" ")}`).includes(nq)) : clients;
   const chosen = sel.map(id => clients.find(c => c.id === id)).filter(/** @returns {c is Client} */ c => !!c);
   const first = chosen[0] || null;
   /** @type {Later[]} */
@@ -203,20 +290,36 @@ function Assign({ base, t, eleve, cycle }) {
   const toggleAll = () => {
     haptic("tick");
     const ids = shown.map(c => c.id);
+    // Tout sélectionner : chacun commence à la fin de son programme actuel, par défaut (CP-15).
+    if (!allShown) setPick(null);
     setSel(s => (allShown ? s.filter(x => !ids.includes(x)) : [...s, ...ids.filter(x => !s.includes(x))]));
   };
 
+  // Ce qui mérite un regard (CP-15), et les programmes en cours arrêtés tout de suite.
+  const checks = useMemo(() => assignChecks(w, t, chosen), [w, t, sel.join("|")]);
+  const replacing = late ? [] : chosen.filter(c => !!current.get(c.id) && ends.has(c.id));
+  // Prénom d'un autre élève dans le nom vu par les élèves (CP-17) : le sien seul ne compte pas.
+  const leak = firstNamesIn(shownName, firstNames).filter(f => !(chosen.length === 1 && normText(f) === normText(chosen[0].firstName)));
+
   const assign = () => {
-    const ids = chosen.map(c => c.id);
-    if (!ids.length) return;
+    if (!chosen.length) return;
+    if (needsConfirm(chosen.length, checks.length, replacing.length)) { haptic("tap"); setAsk(true); return; }
+    doAssign(chosen.map(c => c.id));
+  };
+  /** @param {string[]} ids */
+  const doAssign = ids => {
+    if (!ids.length || doneRef.current) return;
     const now = Date.now();
     const copyId = uid("prg");
-    const token = store.update(`${isCycle ? "Nouveau cycle" : "Programme assigné"} : ${t.name}`,
-      x => assignFrom(x, t, ids, copyId, now, late ? laterOf(x, ids, now).map(l => l.id) : []));
+    const token = store.update(`${isCycle ? "Nouveau cycle" : "Programme assigné"} : ${shownName}`,
+      x => assignFrom(x, t, ids, copyId, now, late ? laterOf(x, ids, now).map(l => l.id) : [], shownName));
     if (!token) { toast("Rien n'a changé : réessaie dans un instant.", { tone: "info" }); return; }
+    doneRef.current = true;
+    setAsk(false);
     haptic("success");
     const one = ids.length === 1;
-    const who = one && first ? first.firstName : studentsLabel(ids.length, word);
+    const one1 = one ? E.clientOf(token, ids[0]) : null;
+    const who = one1 ? one1.firstName : studentsLabel(ids.length, word);
     // Jours réels relus dans le monde écrit : qui attend la fin de son programme actuel, et jusqu'à quand.
     const waits = ids.map(id => { const c = E.clientOf(token, id); return c && c.nextProgram ? c.nextProgram.startsOn : ""; }).filter(Boolean);
     const rest = ids.length - waits.length;
@@ -230,7 +333,9 @@ function Assign({ base, t, eleve, cycle }) {
   };
 
   const n = chosen.length;
-  const cta = n ? (isCycle && n === 1 && first && target && first.id === target.id ? `${firstLate ? "Prévoir" : "Lancer"} le nouveau cycle ${deNom(first.firstName)}` : `Assigner à ${studentsLabel(n, word)}`) : "Assigner";
+  const forTarget = n === 1 && !!first && !!target && first.id === target.id;
+  const cta = n ? (isCycle && forTarget && first ? `${firstLate ? "Prévoir" : "Lancer"} le nouveau cycle ${deNom(first.firstName)}`
+    : forTarget && first ? `Assigner à ${first.firstName}` : `Assigner à ${studentsLabel(n, word)}`) : "Assigner";
   // « Nouveau cycle pour Julie » quand il tient dans la barre (côtés de 104 px, ~9 px par caractère) ; sinon
   // « Nouveau cycle », et le prénom passe dans la première ligne de la page.
   const fullTitle = isCycle && target ? `Nouveau cycle pour ${target.firstName}` : "";
@@ -244,7 +349,10 @@ function Assign({ base, t, eleve, cycle }) {
     <div class="grow stack cb-as-tpl-text" style="--gap:4px">
       <span class="eyebrow">${lib ? `Modèle ${APP_NAME}` : t.clientId ? `Programme ${owner ? deNom(owner.firstName) : `de ton ${word}`}` : "Mon programme"}</span>
       <h2 class="h3 clamp2 wrap-any" id="cb-as-name">${t.name}</h2>
-      <span class="subline">${[programSummary(t), facts.minutes ? approxMin(facts.minutes) : "", goalLabel(t.goal), levelLabel(t.level)].filter(Boolean).join(" · ")}</span>
+      <span class="subline">${[programSummary(t), facts.minutes ? approxMin(facts.minutes) : "", goalLabel(t.goal), audienceLabel(t.audience), t.level === "tous" ? "" : levelFact(t.level)].filter(Boolean).join(" · ")}</span>
+      ${target && html`<div class="cb-as-change">
+        <${Button} kind="secondary" size="s" icon="repeat" onClick=${() => setPicker(true)}>Changer de programme<//>
+      </div>`}
     </div>
     <${Button} kind="ghost" size="s" class="cb-as-see" iconRight="chevron-right" onClick=${() => nav.go(`${base}/programme/${encodeURIComponent(t.id)}`)}
       label=${`Voir le programme ${t.name}`}>Voir<//>
@@ -254,16 +362,18 @@ function Assign({ base, t, eleve, cycle }) {
     ? html`<section class="stack cb-as-who" style="--gap:12px" aria-labelledby="cb-as-who-t">
         <div class="section-head">
           <h2 class="h3" id="cb-as-who-t">Pour qui ?</h2>
-          <button type="button" class="link cb-as-all" onClick=${toggleAll} disabled=${!shown.length}>${allShown ? "Tout désélectionner" : "Tout sélectionner"}</button>
+          ${!single && html`<button type="button" class="link cb-as-all" onClick=${toggleAll} disabled=${!shown.length}>${allShown ? "Tout désélectionner" : "Tout sélectionner"}</button>`}
         </div>
-        ${clients.length >= SEARCH_FROM && html`<${SearchInput} value=${q} onInput=${setQ} placeholder="Prénom, nom ou étiquette" label=${`Rechercher un ${word}`} />`}
+        ${!single && clients.length >= SEARCH_FROM && html`<${SearchInput} value=${q} onInput=${setQ} placeholder="Prénom, nom ou étiquette" label=${`Rechercher un ${word}`} />`}
         ${shown.length
           ? html`<div class="list cb-as-list" role="group" aria-labelledby="cb-as-who-t">
               ${shown.map(c => { const e = late ? ends.get(c.id) : null; return html`<${ClientCheck} key=${c.id} c=${c} on=${sel.includes(c.id)} prog=${current.get(c.id) || null} t=${t}
                 onToggle=${toggle} cycle=${isCycle && !!target && c.id === target.id} after=${e ? e.startsOn : ""} />`; })}
             </div>`
           : html`<p class="cb-none">Aucun ${word} ne correspond à ${quote(q.trim())}.</p>`}
-        ${away > 0 && html`<p class="xs muted cb-as-away">${away > 1 ? `Les ${studentsLabel(away, word)} en pause ou au suivi terminé n'apparaissent pas ici.` : `Un ${word} en pause ou au suivi terminé n'apparaît pas ici.`}</p>`}
+        ${single && clients.length > 1 && html`<button type="button" class="link small cb-as-more" onClick=${() => { haptic("tick"); setEveryone(true); }}>
+          Assigner aussi à d'autres ${wordPlural(word)}</button>`}
+        ${!single && away > 0 && html`<p class="xs muted cb-as-away">${away > 1 ? `Les ${studentsLabel(away, word)} en pause ou au suivi terminé n'apparaissent pas ici.` : `Un ${word} en pause ou au suivi terminé n'apparaît pas ici.`}</p>`}
       </section>`
     : html`<div class="card cb-empty-card"><${Empty} icon="users" title=${`Aucun ${word} actif pour l'instant`}
         text=${`Invite un ${word} : tu pourras lui assigner ce programme dès son arrivée.`}
@@ -275,25 +385,151 @@ function Assign({ base, t, eleve, cycle }) {
   const pending = first ? nextOf(w, first) : null;
   const summary = clients.length > 0 && html`<${Summary} t=${t} first=${first} n=${n} preview=${preview} prog=${first ? current.get(first.id) || null : null}
     again=${again} word=${word} cycle=${isCycle && !!first && !!target && first.id === target.id} progress=${progress}
-    startsOn=${firstLate && preview ? preview.startsOn : null} othersLate=${othersLate} pending=${pending} />`;
+    startsOn=${firstLate && preview ? preview.startsOn : null} othersLate=${othersLate} pending=${pending}
+    checks=${checks.filter(c => c.id !== "deja")} name=${shownName} />`;
+  const nameCard = html`<${ShownName} value=${typed ?? proposed} source=${t.name} leak=${leak} word=${word}
+    onChange=${(/** @type {string} */ v) => setTyped(v)} />`;
 
   const button = html`<${Button} kind="primary" size="l" block icon="users" disabled=${!n} onClick=${assign}>${cta}<//>`;
+  const sheets = html`
+    <${ConfirmSheet} open=${ask} onClose=${() => setAsk(false)} onConfirm=${doAssign} chosen=${chosen} checks=${checks}
+      replacing=${replacing} late=${late} nLate=${late ? later.length : 0} name=${shownName} word=${word} />
+    <${ProgramPicker} open=${picker} onClose=${() => setPicker(false)} w=${w} t=${t} goal=${target && target.goal ? target.goal.type : t.goal}
+      who=${target ? target.firstName : ""}
+      onPick=${(/** @type {Program} */ p) => {
+        setPicker(false);
+        haptic("tap");
+        nav.go(`${base}/assigner/${encodeURIComponent(p.id)}?eleve=${encodeURIComponent(target ? target.id : "")}${isCycle ? "&cycle=1" : ""}`, { replace: true });
+      }} />`;
 
   return html`<div class=${`scroll cb-assign${wide ? " is-wide" : ""}`} ref=${rootRef}>
     <${TopBar} title=${title} fallback=${`${base}/programmes`} />
     ${wide
       ? html`<div class="page wide cb-as-cols">
-          <div class="stack cb-as-main" style="--gap:20px">${lead}${head}${list}</div>
+          <div class="stack cb-as-main" style="--gap:20px">${lead}${head}${nameCard}${list}</div>
           ${clients.length > 0 && html`<aside class="cb-as-side" aria-label="Résumé">
             <div class="stack" style="--gap:12px">${when}${summary}${button}
               ${!n && html`<p class="xs muted cb-as-hint">Coche au moins un ${word}.</p>`}</div>
           </aside>`}
         </div>`
       : html`<div class="page cb-as-page">
-          <div class="stack" style="--gap:20px">${lead}${head}${list}${when}${summary}</div>
+          <div class="stack" style="--gap:20px">${lead}${head}${nameCard}${list}${when}${summary}</div>
         </div>
         ${clients.length > 0 && html`<div class="cb-bar"><div class="cb-bar-in">${button}</div></div>`}`}
+    ${sheets}
   </div>`;
+}
+
+/**
+ * Nom que verront les élèves (CP-17) : celui proposé (sans prénom d'élève ni remarque interne), modifiable sur place.
+ * Prévient s'il contient le prénom d'un autre élève.
+ * @param {{ value: string, source: string, leak: string[], word: string, onChange: (v: string) => void }} props
+ */
+function ShownName({ value, source, leak, word, onChange }) {
+  const [edit, setEdit] = useState(false);
+  const same = value.trim() === source.trim();
+  return html`<section class="card cb-as-name" aria-labelledby="cb-as-name-t">
+    <div class="cb-as-name-head">
+      <h2 class="small strong grow" id="cb-as-name-t">Nom que verront tes ${wordPlural(word)}</h2>
+      ${!edit && html`<${Button} kind="ghost" size="s" icon="pencil" label="Modifier le nom que verront tes élèves" onClick=${() => { haptic("tap"); setEdit(true); }}>Modifier<//>`}
+    </div>
+    ${edit
+      ? html`<${TextField} value=${value} onChange=${onChange} label="Nom que verront tes élèves" placeholder=${source} maxLength=${120} class="cb-as-name-in" />`
+      : html`<p class="cb-as-name-v wrap-any">${value.trim() || source}</p>`}
+    ${!same && html`<p class="xs muted cb-as-name-src wrap-any">Ton modèle garde son nom : ${quote(source)}.</p>`}
+    ${leak.length > 0 && html`<${Notice} tone="warn" icon="triangle-alert">
+      Ce nom contient ${leak.length > 1 ? `les prénoms ${joinFr(leak)}` : `le prénom ${deNom(leak[0]).replace(/^d'|^de /, "")}`} : chaque ${word} qui reçoit ce programme le verra.
+    <//>`}
+  </section>`;
+}
+
+/**
+ * Confirmation avant d'assigner à plusieurs (CP-15) : ce qui se passe pour leur programme en cours, puis chaque point
+ * à vérifier, en groupe coché d'office : le décocher retire ces élèves de l'assignation.
+ * @param {{ open: boolean, onClose: () => void, onConfirm: (ids: string[]) => void, chosen: Client[], checks: Check[],
+ *   replacing: Client[], late: boolean, nLate: number, name: string, word: string }} props
+ */
+function ConfirmSheet({ open, onClose, onConfirm, chosen, checks, replacing, late, nLate, name, word }) {
+  const [off, setOff] = useSeeded(open, () => /** @type {string[]} */ ([]));
+  const out = new Set(checks.filter(c => off.includes(c.id)).flatMap(c => c.ids));
+  const ids = chosen.map(c => c.id).filter(id => !out.has(id));
+  const n = chosen.length;
+  /** @param {string} id */
+  const toggle = id => { haptic("tick"); setOff(o => (o.includes(id) ? o.filter(x => x !== id) : [...o, id])); };
+  const title = replacing.length ? `Remplacer le programme de ${studentsLabel(replacing.length, word)} ?` : `Assigner à ${studentsLabel(n, word)} ?`;
+  const what = late
+    ? (nLate === n ? "Chacun le commence à la fin de son programme actuel." : `${nLate > 1 ? `${nLate} le commencent` : "1 le commence"} à la fin de leur programme actuel, les autres dès leur prochaine séance.`)
+    : replacing.length
+      ? `${replacing.length === n ? "Leur programme en cours s'arrête" : `Le programme en cours de ${someNames(replacing)} s'arrête`} à leur prochaine séance. L'historique de chacun reste intact.`
+      : "Chacun le commence à sa prochaine séance.";
+  return html`<${Sheet} open=${open} onClose=${onClose} title=${title}
+    footer=${html`<${Button} kind="secondary" onClick=${onClose}>Annuler<//>
+      <${Button} kind=${replacing.length ? "danger" : "primary"} icon="users" disabled=${!ids.length} onClick=${() => onConfirm(ids)}>
+        ${ids.length ? `Assigner à ${studentsLabel(ids.length, word)}` : `Aucun ${word} choisi`}<//>`}>
+    <div class="stack cb-as-confirm" style="--gap:14px">
+      <p class="sub"><span class="strong wrap-any">${quote(name)}</span> pour ${studentsLabel(n, word)}. ${what}</p>
+      ${checks.length > 0 && html`<div class="stack" style="--gap:8px">
+        <h3 class="h3">À vérifier</h3>
+        <p class="xs muted">Décoche un groupe pour ne pas lui assigner ce programme.</p>
+        <div class="list cb-as-checks" role="group" aria-label="À vérifier">
+          ${checks.map(c => {
+            const on = !off.includes(c.id);
+            return html`<button type="button" key=${c.id} class=${`row cb-check-row cb-as-check${on ? " is-on" : ""}`} role="checkbox" aria-checked=${String(on)}
+                onClick=${() => toggle(c.id)}>
+              <span class="check" data-on=${String(on)} aria-hidden="true"><${Icon} name="check" stroke=${3} /></span>
+              <span class="grow stack" style="--gap:2px">
+                <span class="title wrap-any">${c.title}</span>
+                <span class="subline wrap-any">${c.sub}</span>
+              </span>
+            </button>`;
+          })}
+        </div>
+      </div>`}
+    </div>
+  <//>`;
+}
+
+/**
+ * Choisir un autre programme pour cet élève (CP-16) : ceux du même objectif d'abord, « Mes programmes » avant la
+ * bibliothèque. Le choix rouvre l'écran pour le même élève.
+ * @param {{ open: boolean, onClose: () => void, w: World, t: Program, goal: string, who: string, onPick: (p: Program) => void }} props
+ */
+function ProgramPicker({ open, onClose, w, t, goal, who, onPick }) {
+  const [q, setQ] = useSeeded(open, () => "");
+  const all = useMemo(() => {
+    const mine = (w.programs || []).filter(p => !!p && !p.clientId && !TEMPLATES.some(x => x.id === p.id))
+      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    return [...mine, ...TEMPLATES].filter(p => p.id !== t.id && p.id !== t.templateId);
+  }, [w.programs, t.id, t.templateId]);
+  const nq = normText(q).trim();
+  const list = nq ? all.filter(p => normText(`${p.name} ${goalLabel(p.goal)}`).includes(nq)) : all;
+  const same = list.filter(p => p.goal === goal);
+  const rest = list.filter(p => p.goal !== goal);
+  /** @param {Program} p */
+  const row = p => html`<button type="button" key=${p.id} class="row cb-as-pick" onClick=${() => onPick(p)}>
+    <span class="tile" aria-hidden="true"><${Icon} name=${goalIcon(p.goal)} /></span>
+    <span class="grow stack" style="--gap:2px">
+      <span class="title wrap-any">${p.name}</span>
+      <span class="subline wrap-any">${[isLibrary(p) ? `Modèle ${APP_NAME}` : "Mon programme", goalLabel(p.goal), programSummary(p)].join(" · ")}</span>
+    </span>
+    <${Icon} name="chevron-right" class="chev" />
+  </button>`;
+  return html`<${Sheet} open=${open} onClose=${onClose} title="Changer de programme" size="full"
+    footer=${html`<${Button} kind="secondary" block onClick=${onClose}>Garder ${quote(t.name)}<//>`}>
+    <div class="stack" style="--gap:14px">
+      ${who && html`<p class="sub">Le programme choisi sera proposé à ${who}, avec le même début.</p>`}
+      ${all.length > 8 && html`<${SearchInput} value=${q} onInput=${setQ} placeholder="Programme ou objectif" label="Rechercher un programme" />`}
+      ${same.length > 0 && html`<section class="stack" style="--gap:8px" aria-label=${`Même objectif : ${goalLabel(goal)}`}>
+        <h3 class="h3">Même objectif : ${goalLabel(goal).toLowerCase()}</h3>
+        <div class="list">${same.map(row)}</div>
+      </section>`}
+      ${rest.length > 0 && html`<section class="stack" style="--gap:8px" aria-label="Autres programmes">
+        <h3 class="h3">${same.length ? "Autres programmes" : "Programmes"}</h3>
+        <div class="list">${rest.map(row)}</div>
+      </section>`}
+      ${!list.length && html`<p class="cb-none">Aucun programme ne correspond à ${quote(q.trim())}.</p>`}
+    </div>
+  <//>`;
 }
 
 /** Cycle déjà prévu pour cet élève (K7) : son nom et son jour, ou null. @param {World} w @param {Client} c */
@@ -388,11 +624,13 @@ function ClientCheck({ c, on, prog, t, onToggle, cycle, after }) {
  * Ce que verra le premier élève coché, ce que ça remplace (ou après quoi ça vient), et ce qui se passe pour les autres.
  * `startsOn` : jour où il commence quand il attend la fin de son programme actuel ; `othersLate` : combien des autres
  * attendent aussi la fin du leur ; `pending` : cycle déjà prévu pour lui, que celui-ci remplace.
+ * `checks` : ce qui mérite un regard (santé, reprise face à un programme exigeant), sous l'aperçu (CP-15) ;
+ * `name` : le nom que verront les élèves (CP-17).
  * @param {{ t: Program, first: Client|null, n: number, preview: Preview|null, prog: Program|null,
  *   again: Client[], word: string, cycle?: boolean, progress?: { week: number, weeks: number, endsOn: string, daysLeft: number, over: boolean }|null,
- *   startsOn?: string|null, othersLate?: number, pending?: { name: string, startsOn: string }|null }} props
+ *   startsOn?: string|null, othersLate?: number, pending?: { name: string, startsOn: string }|null, checks?: Check[], name?: string }} props
  */
-function Summary({ t, first, n, preview, prog, again, word, cycle, progress, startsOn, othersLate = 0, pending }) {
+function Summary({ t, first, n, preview, prog, again, word, cycle, progress, startsOn, othersLate = 0, pending, checks = [], name }) {
   if (!first) {
     return html`<section class="card cb-as-sum is-empty" aria-labelledby="cb-as-sum-t">
       <h2 class="h3" id="cb-as-sum-t">Aperçu</h2>
@@ -432,9 +670,12 @@ function Summary({ t, first, n, preview, prog, again, word, cycle, progress, sta
           : "Aucun programme en cours pour l'instant."}</span></li>
       ${pending && html`<li><${Icon} name="calendar-x" size=${16} />
         <span>Le cycle déjà prévu, <span class="wrap-any">${quote(pending.name)}</span> (${dayLabel(pending.startsOn)}), est remplacé.</span></li>`}
-      <li><${Icon} name="message-circle" size=${16} /><span>Un message dans l'app lui annonce le changement.</span></li>
+      <li><${Icon} name="message-circle" size=${16} /><span>Un message dans l'app lui annonce ${name ? html`<span class="wrap-any">${quote(name)}</span>` : "le changement"}.</span></li>
       ${others > 0 && html`<li><${Icon} name="users" size=${16} /><span>${othersText}</span></li>`}
     </ul>
+    ${checks.length > 0 && html`<${Notice} tone="warn" icon="triangle-alert" title="À vérifier">
+      <ul class="cb-as-warn">${checks.map(c => html`<li key=${c.id}><span class="strong">${c.title}.</span> ${c.sub}</li>`)}</ul>
+    <//>`}
     ${again.length > 0 && !(cycle && again.length === 1 && first && again[0].id === first.id) && html`<${Notice} tone="warn" icon="triangle-alert">
       ${joinFr(again.map(c => c.firstName))} ${again.length > 1 ? "suivent" : "suit"} déjà ce programme : une copie neuve remplacera la ${again.length > 1 ? "leur" : "sienne"}, réglages propres compris (charges, alternatives, jours).
     <//>`}
