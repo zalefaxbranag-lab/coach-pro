@@ -8,7 +8,7 @@ import { fmtTime, fmtAgo, fmtDuration, dayShort, weekday, fmtShort, fmtDayRel, t
 import { kg as fmtKg, num, plural, eur } from "../../lib/format.js";
 import {
   todayFor, sessionInProgress, daysOf, tzOf, agendaFor, receiptsFor, undoDecision, dayWord, weightSeries, doneOf, clientOf, nutritionModeOf,
-  programFor, todayOf, logSessionForClient,
+  programFor, todayOf, logSessionForClient, painAnswered,
 } from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
 import { zoneLabel } from "../../domain/zones.js";
@@ -169,7 +169,8 @@ function TodayBody({ w, client, now }) {
   // Ce qui n'est pas partagé est dit une fois, en haut de la fiche ; ce qui n'est pas noté tient sur une ligne.
   const formOn = consent.forme !== false, bodyOn = consent.corps !== false, foodOn = showFood && nutritionModeOf(client) !== "aucune";
   const habitsOn = habits.length > 0 && showFood;
-  const hasForm = formOn && !!r;
+  // Une réponse seule à « Tu vas mieux ? » n'est pas une forme du jour : pas de tuile qui dirait « Aucune douleur ».
+  const hasForm = formOn && !!r && painAnswered(r);
   const hasWeight = bodyOn && !!(day && day.weight);
   const hasMeals = foodOn && !!nut && (mealCount(nut) > 0 || (nut.mode === "calories" && !!nut.week && nut.week.days > 0));
   const habitsNoted = habitsOn && !!day && !!day.habits && habits.some(h => /** @type {any} */ (day.habits)[h] !== undefined);

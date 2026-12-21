@@ -18,9 +18,10 @@ function ticks(min, max, n = 4) {
 }
 
 /**
- * @param {{ points: LoadPoint[], label: string, fmt: (v: number) => string, height?: number }} p
+ * `legend` : nom des points dans la légende (« Ton meilleur passage » en Essentiel).
+ * @param {{ points: LoadPoint[], label: string, fmt: (v: number) => string, height?: number, legend?: string }} p
  */
-export function LoadChart({ points, label, fmt, height = 190 }) {
+export function LoadChart({ points, label, fmt, height = 190, legend = "Meilleure série du jour" }) {
   const ref = useRef(/** @type {HTMLDivElement|null} */ (null));
   const width = useWidth(ref);
   const [sel, setSel] = useState(/** @type {number|null} */ (null));
@@ -82,10 +83,10 @@ export function LoadChart({ points, label, fmt, height = 190 }) {
       <div class="k">${fmtDM(cur.date)}</div><div class="tnum">${cur.text}${cur.pr ? " · record" : ""}</div>
     </div>`}
     <div class="chart-legend" aria-hidden="true">
-      <span><span class="sw dot" style="background:var(--accent)"></span>Meilleure série du jour</span>
+      <span><span class="sw dot" style="background:var(--accent)"></span>${legend}</span>
       <span><span class="sa-sw-pr"></span>Record</span>
     </div>
-    <div class="sr-only"><table><caption>${label}</caption><thead><tr><th>Date</th><th>Meilleure série</th><th>Record</th></tr></thead>
+    <div class="sr-only"><table><caption>${label}</caption><thead><tr><th>Date</th><th>${legend}</th><th>Record</th></tr></thead>
       <tbody>${points.map((p, i) => html`<tr key=${i}><td>${fmtDM(p.date)}</td><td>${p.text}</td><td>${p.pr ? "oui" : "non"}</td></tr>`)}</tbody>
     </table></div>
   </div>`;

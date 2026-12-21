@@ -17,7 +17,7 @@ import { fmtDM } from "../lib/dates.js";
 import { hash } from "../lib/rng.js";
 import { sharedPlan, alternativeFor, zonesOf, isDeloadWeek } from "./session.js";
 import { bestsBeforeSet, beatsRecord, isRecordSet, mainItemsOf, addBestLog } from "./progression.js";
-import { nutritionFor, nutritionModeOf, isNutritionMode, NUTRITION_MODES } from "./nutrition.js";
+import { nutritionFor, nutritionModeOf, isNutritionMode, NUTRITION_MODES, mealEmpty } from "./nutrition.js";
 import { weeklyCheckin, currentCheckin, checkinId, checkinOpen, freshCheckin } from "./checkin.js";
 import { zoneAu, painOf, isSeverePain } from "./readiness.js";
 import { syncAgendaDecisions, progressionDecisions, substitutionDecision, dayRecalcDecision, proposalDecision, applyEffects, revertEffects } from "./decisions.js";
@@ -209,6 +209,9 @@ export const saveReadiness = cmd((w, a, now) => {
   /** @type {import("../lib/types.js").Readiness} */
   const r = { at: now, sleep: a.sleep, energy: a.energy, pain };
   if (a.sleepH !== undefined && inRange(a.sleepH, 0, 16)) r.sleepH = snap(a.sleepH, 0.25);
+  // La réponse à « Tu vas mieux ? » du jour reste avec la forme (EQ-31, voir answerRecovery).
+  const was = (daysOf(w, c.id)[todayOf(c, now)] || {}).readiness;
+  if (was && (was.afterSick === "oui" || was.afterSick === "unpeu")) r.afterSick = was.afterSick;
   return setDay(w, c.id, todayOf(c, now), d => ({ ...d, readiness: r }));
 });
 
@@ -219,6 +222,32 @@ export const setSick = cmd((w, a, now) => {
     if (!!d.sick === a.sick) return d;
     const n = { ...d };
     if (a.sick) n.sick = true; else delete n.sick;
+    return n;
+  });
+});
+
+/**
+ * « Tu vas mieux ? », le lendemain d'un jour malade (EQ-31) : `{ clientId, answer: "oui"|"unpeu"|"non" }`. « non » :
+ * encore repos aujourd'hui (comme `setSick`) ; « unpeu » : séance légère aujourd'hui (`readinessMode`) ; « oui » :
+ * séance normale (et la journée n'est plus « malade »). La réponse reste avec la forme du jour (`readiness.afterSick`,
+ * gardée par `saveReadiness`) : la question n'est posée qu'une fois.
+ */
+export const answerRecovery = cmd((w, a, now) => {
+  const c = clientOf(w, a.clientId);
+  if (!c || !["oui", "unpeu", "non"].includes(a.answer)) return w;
+  return setDay(w, c.id, todayOf(c, now), d => {
+    const r = d.readiness || null;
+    if (a.answer === "non") {
+      if (d.sick && !(r && r.afterSick)) return d;
+      /** @type {Day} */
+      const n = { ...d, sick: true };
+      if (r && r.afterSick) { const { afterSick, ...rest } = r; n.readiness = rest; }
+      return n;
+    }
+    if (!d.sick && r && r.afterSick === a.answer) return d;
+    /** @type {Day} */
+    const n = { ...d, readiness: { ...(r || /** @type {any} */ ({ at: now })), afterSick: a.answer } };
+    delete n.sick;
     return n;
   });
 });
@@ -662,11 +691,13 @@ export const logMeal = cmd((w, a, now) => {
   if (kcal !== undefined && !inRange(kcal, 0, 10000)) return w;
   if (protein !== undefined && !inRange(protein, 0, 1000)) return w;
   if (kcal === undefined && text) {
+    // Chiffres estimés depuis le texte ; le libellé reste les mots de l'élève (« pizza entière », pas « 1 pizza », EQ-24).
     const p = parseMeal(text);
-    if (p) { kcal = p.kcal; protein = p.protein; if (!label) label = p.label; }
+    if (p) { kcal = p.kcal; protein = p.protein; }
   }
   if (!label) label = clean(text, 160);
-  if (!label) return w;
+  // Rien qui ressemble à un repas (« 1 », « zzzzzz ») : refusé (même verdict que mealCheck, sans chercher d'aliment).
+  if (!label || mealEmpty(label)) return w;
   const meals = arr((daysOf(w, c.id)[date] || {}).meals);
   const id = newId(a.id, "meal", c.id, now, x => meals.some(m => m && m.id === x));
   /** @type {import("../lib/types.js").Meal} */
@@ -2107,7 +2138,7 @@ export function resolveCard(world, cardId, actionId, now, payload) {
 
 /** Toutes les commandes `(world, args, now) → World`, par nom. */
 export const COMMANDS = Object.freeze({
-  saveReadiness, setSick, startSession, logSet, logSets, updateSet, removeSet, substituteItem, reportPain, finishSession,
+  saveReadiness, setSick, answerRecovery, startSession, logSet, logSets, updateSet, removeSet, substituteItem, reportPain, finishSession,
   abandonSession, logWeight, logMeal, removeMeal, setHabit, logCycle, setCycleSettings, sendMessage, react, unreact, markSeen,
   submitCheckin, validateCheckin, setConsent, coachViewed, answerHealth, ackHealth, clearHealth, addZone, removeZone, acceptInvite, clearCycleDays,
   logFreeSet, removeFreeSet,

@@ -6,6 +6,7 @@ import { html, useEffect } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { useWorld } from "../../lib/store.js";
 import { ErrorBoundary, SideNav, TabBar, Empty } from "../../ui/components.js";
+import { useLeaveToasts } from "../../ui/screen.js";
 import { initials } from "../../lib/format.js";
 import { TodayView } from "./today.js";
 import { ReadinessView } from "./readiness.js";
@@ -26,6 +27,8 @@ import { JoinFlow } from "./onboarding.js";
 export function StudentShell({ base, mode }) {
   const w = useWorld();
   const nav = useNav();
+  // Un toast ne suit pas l'élève d'un écran à l'autre (EQ-21).
+  useLeaveToasts(nav.path);
   const me = w.clients.find(c => c.id === w.me.clientId) || null;
   if (!me) {
     return html`<div class="shell"><div class="shell-main"><div class="scroll"><div class="page top-safe">

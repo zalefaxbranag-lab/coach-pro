@@ -273,10 +273,12 @@ test("repas selon le mode nutrition (K6) : aucun chiffre en habitudes, moyenne d
   assert.equal(macrosNote(/** @type {any} */ ({ ...base, mode: "macros", target: { ...target, protein: null }, left: { kcal: 300, protein: 0 }, over: 0 })), "Reste 300 kcal aujourd'hui.");
 
   const meal = /** @type {any} */ ({ id: "m", at: tsAt(TODAY, 12, 30, TZ), label: "Poulet riz", kcal: 650, protein: 40, by: "ia" });
-  assert.equal(mealSubline(meal, "rien", TZ), "12 h 30", "habitudes : l'heure, sans chiffres");
-  assert.match(mealSubline(meal, "kcal", TZ), /^12 h 30 · 650 kcal · estimé$/);
-  assert.match(mealSubline(meal, "macros", TZ), /^12 h 30 · 650 kcal · 40 g de protéines · estimé$/);
-  assert.equal(mealSubline({ ...meal, kcal: undefined, protein: undefined }, "kcal", TZ), "12 h 30 · sans estimation");
+  // Le moment du repas d'abord (EQ-24), puis l'heure.
+  assert.equal(mealSubline(meal, "rien", TZ), "Midi · 12 h 30", "habitudes : le moment et l'heure, sans chiffres");
+  assert.match(mealSubline(meal, "kcal", TZ), /^Midi · 12 h 30 · 650 kcal · estimé$/);
+  assert.match(mealSubline(meal, "macros", TZ), /^Midi · 12 h 30 · 650 kcal · 40 g de protéines · estimé$/);
+  assert.equal(mealSubline({ ...meal, kcal: undefined, protein: undefined }, "kcal", TZ), "Midi · 12 h 30 · sans estimation");
+  assert.equal(mealSubline({ ...meal, label: "Dîner : soupe", at: tsAt(TODAY, 12, 30, TZ) }, "rien", TZ), "Soir · 12 h 30", "le moment écrit l'emporte sur l'heure");
 });
 
 test("repas (K6) : la forme réelle de E.nutritionFor passe telle quelle", () => {

@@ -2959,6 +2959,305 @@ J("E19", "élève", "Novice prudente : « oui » à la poitrine, « je ne sais p
   });
 });
 
+/* ---------- Aujourd'hui les jours d'après : douleur suivie, « Tu vas mieux ? », retour, repas et pesée ---------- */
+
+/** Jour de l'app à Paris (la journée commence à 4 h), « AAAA-MM-JJ ». */
+const appDay = (ms = Date.now()) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms - 4 * 3600000));
+/** 10 h (heure d'hiver de Paris) le jour `key`. */
+const at10 = key => new Date(`${key}T10:00:00+01:00`);
+
+/** Jour de l'élève affichée, décalé de `n` jours (« AAAA-MM-JJ »). */
+async function studentDay(t, n = 0) {
+  return t.page.evaluate(`(async () => {
+    const E = await import(${JSON.stringify(`${t.base}src/engine/index.js`)});
+    const S = (await import(${JSON.stringify(`${t.base}src/lib/store.js`)})).store;
+    const w = S.get(); const me = w.clients.find(c => c.id === w.me.clientId);
+    return E.todayOf(me, Date.now() + ${Number(n)} * 86400000);
+  })()`);
+}
+/** Journée de l'élève affichée, vue par le moteur : séance, repos ou faite ; mode ; douleur forte. */
+async function planNow(t) {
+  return t.page.evaluate(`(async () => {
+    const E = await import(${JSON.stringify(`${t.base}src/engine/index.js`)});
+    const S = (await import(${JSON.stringify(`${t.base}src/lib/store.js`)})).store;
+    const w = S.get(); const p = E.todayFor(w, w.me.clientId, Date.now());
+    return p ? { date: p.date, kind: p.kind, mode: p.mode, modeWhy: p.modeWhy, painStop: !!p.agenda.today.painStop } : null;
+  })()`);
+}
+/** L'élève rouvre l'app le jour `key` à 10 h (horloge installée), sur Aujourd'hui ; garde la démo modifiée. */
+async function openOnDay(t, key) {
+  await t.idle();
+  await t.page.clock.setSystemTime(at10(key));
+  await t.go("#/eleve");
+  await t.page.reload();
+  await t.settle();
+  // « Ta démo date du … » (une fois par jour) : on garde ses changements, le bandeau ne cache plus rien.
+  const keep = t.page.getByRole("button", { name: "Garder mes changements" }).first();
+  if (await keep.waitFor({ state: "visible", timeout: 1500 }).then(() => true, () => false)) await keep.click();
+  await t.see(/Bonjour/);
+}
+/** Forme du jour en trois touches depuis Aujourd'hui (repliée les jours de repos : « Noter » l'ouvre). */
+async function quickForme(t) {
+  const fold = t.page.locator(".sc-formfold").first();
+  if (await fold.isVisible().catch(() => false)) await t.tap(/^Noter$/, fold);
+  await t.tap(/^Bien dormi$/);
+  await t.tap(/^Haute$/);
+  await t.tap(/^Aucune$/);
+  await t.see(/Forme notée/);
+}
+/** Repas tapé dans la carte Repas, puis « Noter ». */
+async function addMeal(t, text) {
+  await t.fill("Noter un repas", text);
+  await t.page.locator(".card", { has: t.page.getByRole("textbox", { name: "Noter un repas" }) }).last().getByRole("button", { name: "Noter", exact: true }).click();
+}
+
+J("E20", "élève", "Douleur suivie le lendemain : « Ton genou aujourd'hui ? » → « Pareil » = séance adaptée ; « Pire » = se faire examiner ; « Pire » à 8/10 = douleur forte, pas de séance, Léa prévenue", {}, async t => {
+  await t.page.clock.install({ time: at10(appDay()) });
+  await t.enterStudent();
+  let d1 = "";
+  await t.step("jour 0 : forme du jour avec une douleur au genou à 5/10", async () => {
+    d1 = await studentDay(t, 1);
+    await t.go("#/eleve/forme");
+    await t.tap(/^Moyen$/);
+    await t.tap(/^Moyenne$/);
+    await t.tap(/^Oui$/);
+    await t.chip("Genou");
+    await t.tap(/^5 sur 10/);
+    await t.tap(/^(?:Enregistrer|Mettre à jour)$/);
+    const p = await t.saved("demo", w => { const days = w.days[w.me.clientId]; const k = Object.keys(days).sort().pop(); return days[k].readiness && days[k].readiness.pain; });
+    ok(p && p.zone === "genou" && p.score === 5, `douleur du jour 0 : ${JSON.stringify(p)}`);
+  });
+  await t.step("le lendemain, première ouverture : « Ton genou aujourd'hui ? » (« Hier, tu avais mal : 5/10. »)", async () => {
+    await openOnDay(t, d1);
+    await t.see(/Ton genou aujourd'hui \?/);
+    await t.see(/Hier, tu avais mal : 5\/10\./);
+    for (const b of ["Mieux", "Pareil", "Pire"]) ok(await t.btn(new RegExp(`^${b}$`)).isVisible(), `réponse « ${b} » absente`);
+    await t.shot("1-question");
+  });
+  await t.step("« Pareil » : 5/10 noté aujourd'hui, la journée s'adapte à la douleur, quoi surveiller", async () => {
+    await t.tap(/^Pareil$/);
+    await t.toast(/Noté : 5\/10\./);
+    await t.see(/Ton genou : pareil qu'hier \(5\/10\)/);
+    await t.see(/Arrête et fais-toi examiner si la douleur augmente/);
+    const p = await t.world(w => { const d = w.days[w.me.clientId]; const k = Object.keys(d).sort().pop(); return { k, pain: d[k].readiness && d[k].readiness.pain }; });
+    const pl = await planNow(t);
+    ok(p.k === pl.date && p.pain && p.pain.zone === "genou" && p.pain.score === 5, `douleur du jour : ${JSON.stringify(p)}`);
+    if (pl.kind === "seance") ok(pl.mode === "prudente" || /peu sollicitée/.test(pl.modeWhy), `séance après « Pareil » : ${pl.mode} (${pl.modeWhy})`);
+    else await t.see(/ménage la zone/);
+    await t.shot("2-pareil");
+  });
+  await t.step("« Modifier ma réponse » → « Pire » 6/10 : se faire examiner, ménager la zone", async () => {
+    await t.tap(/^Modifier ma réponse$/);
+    await t.tap(/^Pire$/);
+    await t.see(/Pire : à combien aujourd'hui \?/);
+    await t.see(/À 8 ou plus, pas de séance aujourd'hui/);
+    await t.tap(/^6 sur 10$/);
+    await t.toast(/Noté : 6\/10\./);
+    await t.see(/Ton genou : pire qu'hier \(6\/10\)/);
+    await t.see(/fais-toi examiner par un professionnel de santé avant de forcer dessus/);
+  });
+  await t.step("« Pire » à 8/10 : douleur forte, pas de séance aujourd'hui, quoi faire, Léa au courant", async () => {
+    await t.tap(/^Modifier ma réponse$/);
+    await t.tap(/^Pire$/);
+    await t.tap(/^8 sur 10$/);
+    await t.toast(/Douleur forte : pas de séance aujourd'hui\./);
+    await t.see(/Douleur forte : pas de séance aujourd'hui/);
+    await t.see(/Léa est au courant/);
+    await t.notSee(/Ton genou aujourd'hui \?/);
+    const start = await t.page.getByRole("button", { name: /^Commencer$/ }).locator("visible=true").count();
+    ok(start === 0, "« Commencer » encore proposé le jour d'une douleur forte");
+    const pl = await planNow(t);
+    ok(pl.painStop, `douleur forte non prise en compte : ${JSON.stringify(pl)}`);
+    await t.shot("3-douleur-forte");
+  });
+  await t.step("enregistré : 8/10 au genou après rechargement, sans nouvelle question", async () => {
+    await t.reload();
+    await t.see(/Douleur forte : pas de séance aujourd'hui/);
+    await t.notSee(/Ton genou aujourd'hui \?/);
+    const p = await t.saved("demo", w => { const d = w.days[w.me.clientId]; const k = Object.keys(d).sort().pop(); return d[k].readiness && d[k].readiness.pain; });
+    ok(p && p.zone === "genou" && p.score === 8, `douleur enregistrée : ${JSON.stringify(p)}`);
+  });
+  await t.step("Léa : carte Sécurité « douleur forte au genou (8/10) »", async () => {
+    await t.toCoach();
+    const c = t.card(/Julie : douleur forte au genou \(8\/10\)/);
+    await c.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("pas de carte « douleur forte au genou » pour Julie chez Léa"); });
+    ok(/Sécurité/.test(await textOf(c)), "la carte de douleur forte n'est pas une carte Sécurité");
+  });
+});
+
+J("E21", "élève", "« Je suis malade », puis le lendemain « Tu vas mieux ? » : « Un peu » = version douce ; le surlendemain « Oui » = séance normale ; une seule question par jour", {}, async t => {
+  await t.page.clock.install({ time: at10(appDay()) });
+  await t.enterStudent();
+  let d1 = "", d2 = "";
+  await t.step("jour 0 : Forme → « Je suis malade aujourd'hui » → « Oui, je suis malade »", async () => {
+    d1 = await studentDay(t, 1);
+    d2 = await studentDay(t, 2);
+    await t.go("#/eleve/forme");
+    await t.tap(/^Je suis malade aujourd'hui$/);
+    await t.confirm(/^Oui, je suis malade$/);
+    await t.toast(/Repos aujourd'hui\. Prends soin de toi\./);
+    await t.see(/Repos : prends soin de toi/);
+  });
+  await t.step("le lendemain : « Tu vas mieux ? » (« Hier, tu étais malade. »), trois réponses", async () => {
+    await openOnDay(t, d1);
+    await t.see(/Tu vas mieux \?/);
+    await t.see(/Hier, tu étais malade\./);
+    await t.see(/Un peu/);
+    await t.see(/Non, encore/);
+    await t.shot("1-tu-vas-mieux");
+  });
+  await t.step("« Un peu » : on reprend en douceur (séance légère un jour de séance) ; la question s'en va", async () => {
+    await t.tap(/^Un peu/);
+    await t.toast(/On reprend en douceur|On y va doucement/);
+    await t.notSee(/Tu vas mieux \?/);
+    const pl = await planNow(t);
+    if (pl.kind === "seance") { ok(pl.mode === "legere", `séance après « Un peu » : ${pl.mode}`); await t.see(/Tu te remets d'un jour malade/); }
+    const r = await t.saved("demo", (w, k) => { const d = w.days[w.me.clientId][k]; return d && d.readiness ? { after: d.readiness.afterSick, sick: !!d.sick } : null; }, pl.date);
+    ok(r && r.after === "unpeu" && !r.sick, `réponse enregistrée : ${JSON.stringify(r)}`);
+    await t.shot("2-un-peu");
+  });
+  await t.step("rouverte le même jour : pas de nouvelle question", async () => {
+    await t.reload();
+    await t.notSee(/Tu vas mieux \?/);
+  });
+  await t.step("le surlendemain : « Tu vas mieux ? » (« Hier, tu allais un peu mieux. ») → « Oui » : journée normale", async () => {
+    await openOnDay(t, d2);
+    await t.see(/Tu vas mieux \?/);
+    await t.see(/Hier, tu allais un peu mieux\./);
+    await t.tap(/^Oui/);
+    await t.toast(/Content que ça aille mieux/);
+    await t.notSee(/Tu vas mieux \?/);
+    const pl = await planNow(t);
+    ok(pl.mode !== "legere", `toujours en version douce après « Oui » : ${JSON.stringify(pl)}`);
+  });
+  await t.step("Léa : la fiche de Julie n'invente pas une forme (« Tu vas mieux ? » seul : ni tuile, ni « Aucune douleur »)", async () => {
+    await t.toCoach();
+    await t.openClient("Julie");
+    await t.ficheTab("Aujourd'hui");
+    await t.see(/Rien noté aujourd'hui : forme/);
+    await t.notSee(/Aucune douleur/);
+  });
+});
+
+J("E22", "élève", "Retour après trois jours sans rien : « Content de te revoir », pas de rattrapage ; le mot de Léa « Nouveau » une seule fois", {}, async t => {
+  await t.page.clock.install({ time: at10(appDay()) });
+  const msg = "Bonne semaine Julie, on garde le même rythme, à ton aise.";
+  const word = () => t.page.locator(".card").filter({ hasText: "Le mot de Léa" }).first();
+  let d3 = "", d4 = "";
+  await t.step("Léa écrit à Julie", async () => {
+    await t.enterCoach();
+    await t.openClient("Julie");
+    await t.ficheTab("Fil");
+    await t.fill("Message à Julie", msg);
+    await t.tap(/^Envoyer$/);
+    await t.see(msg);
+  });
+  await t.step("Julie ouvre Aujourd'hui : « Le mot de Léa », marqué « Nouveau »", async () => {
+    await t.pickStudent("Julie");
+    d3 = await studentDay(t, 3);
+    d4 = await studentDay(t, 4);
+    await t.see(/Le mot de Léa/);
+    await t.see(/Bonne semaine Julie/);
+    ok(/Nouveau/.test(await textOf(word())), "le nouveau mot de Léa n'est pas marqué « Nouveau »");
+    await t.notSee(/Content de te revoir/);
+  });
+  await t.step("rouverte : plus de « Nouveau » sur Aujourd'hui (le fil garde son « non lu »)", async () => {
+    await t.reload();
+    await t.see(/Bonne semaine Julie/);
+    ok(!/Nouveau/.test(await textOf(word())), "« Nouveau » reste affiché sur un mot déjà vu");
+    const unread = await t.world(w => w.messages.filter(m => m.clientId === w.me.clientId && m.from === "coach" && !m.seenAt && m.kind !== "reaction").length);
+    ok(unread >= 1, "le message est marqué lu sans avoir ouvert le fil");
+  });
+  await t.step("trois jours plus tard, sans rien entre-temps : « Content de te revoir, Julie. » sans reproche", async () => {
+    await openOnDay(t, d3);
+    await t.see(/Content de te revoir, Julie\./);
+    await t.see(/Pas de rattrapage : on reprend simplement\./);
+    ok(!/Nouveau/.test(await textOf(word())), "« Nouveau » revient sur le mot de Léa");
+    await t.shot("1-retour");
+  });
+  await t.step("elle note sa forme ; le lendemain, plus de mot d'accueil", async () => {
+    await quickForme(t);
+    await openOnDay(t, d4);
+    await t.notSee(/Content de te revoir/);
+  });
+});
+
+J("E23", "élève", "Repas et pesée selon le partage : « Léa ne les voit pas » + « Partager avec Léa » (annulable) ; repas dans ses mots, texte sans aliment refusé, « j'ai craqué » sans culpabilité ; pesée « rien que pour toi » ; une seule entrée de dictée", {}, async t => {
+  await t.enterStudent("Martine");
+  const meals = () => t.world(w => { const d = w.days[w.me.clientId]; const k = Object.keys(d).sort().pop(); return (d[k].meals || []).map(m => m.label); });
+  const consent = () => t.world(w => { const c = w.clients.find(x => x.id === w.me.clientId); return c.consent || {}; });
+  const pizza = "pizza 4 fromages + tiramisu (j'ai craqué)";
+  let n0 = 0;
+  await t.step("Repas de Martine, non partagés : « Léa ne les voit pas : c'est pour toi. » ; pas de « à jeun »", async () => {
+    await t.see(/Tes repas, sans chiffres\. Léa ne les voit pas : c'est pour toi\./);
+    await t.notSee(/Léa suit tes repas/);
+    await t.notSee(/à jeun/);
+    n0 = (await meals()).length;
+  });
+  await t.step("« zzzzzz » : refusé avec un exemple, rien n'est noté", async () => {
+    await addMeal(t, "zzzzzz");
+    await t.see(/Je n'ai pas reconnu d'aliment : écris par exemple « pâtes, salade »\./);
+    await t.notSee(/Noter quand même/);
+    ok((await meals()).length === n0, "un texte sans aliment a été noté comme repas");
+  });
+  await t.step("« bobun » : pas reconnu, « Noter quand même » → noté tel quel", async () => {
+    await addMeal(t, "bobun");
+    await t.see(/Je n'ai pas reconnu d'aliment/);
+    await t.tap(/^Noter quand même$/);
+    await t.toast(/Repas noté/);
+    const m = await meals();
+    ok(m.length === n0 + 1 && m.includes("bobun"), `repas : ${JSON.stringify(m)}`);
+  });
+  await t.step("« … (j'ai craqué) » : noté dans ses mots, « Un repas ne gâche rien. On continue. »", async () => {
+    await addMeal(t, pizza);
+    await t.toast(/Un repas ne gâche rien\. On continue\./);
+    await t.see(pizza);
+    const m = await meals();
+    ok(m.includes(pizza), `repas réécrit : ${JSON.stringify(m)}`);
+    await t.shot("1-repas");
+  });
+  await t.step("« Partager avec Léa » → « Léa voit tes repas » ; « Annuler » → de nouveau rien que pour elle", async () => {
+    await t.tap(/^Partager avec Léa$/);
+    await t.toast(/Léa voit maintenant tes repas/);
+    await t.see(/Léa voit tes repas, sans chiffres\./);
+    ok((await consent()).nutrition === true, "partage des repas non enregistré");
+    await t.undoToast(/Léa voit maintenant tes repas/);
+    await t.see(/Léa ne les voit pas : c'est pour toi\./);
+    ok((await consent()).nutrition === false, "« Annuler » ne retire pas le partage des repas");
+  });
+  await t.step("enregistré : les repas dans ses mots après rechargement", async () => {
+    await t.reload();
+    await t.see(pizza);
+    const m = await t.saved("demo", w => { const d = w.days[w.me.clientId]; const k = Object.keys(d).sort().pop(); return (d[k].meals || []).map(x => x.label); });
+    ok(m.includes(pizza) && m.includes("bobun") && !m.includes("zzzzzz"), `repas enregistrés : ${JSON.stringify(m)}`);
+  });
+  await t.step("Pesée : « Visible par Léa. » ; partage du poids retiré → « Rien que pour toi : Léa ne voit pas ton poids. »", async () => {
+    await t.see(/Visible par Léa\./);
+    await t.go("#/eleve/confidentialite");
+    const tg = t.page.getByLabel("Partager avec Léa : corps", { exact: true }).first();
+    await tg.click();
+    await t.page.waitForTimeout(150);
+    ok((await consent()).corps === false, "partage du poids non retiré");
+    await t.go("#/eleve");
+    await t.see(/Rien que pour toi : Léa ne voit pas ton poids\./);
+    await t.notSee(/à jeun/);
+  });
+  await t.step("Nina (Essentiel, ne se pèse pas) : ni carte Pesée ni carte Repas", async () => {
+    await t.pickStudent("Nina");
+    await t.see(/Bonjour Nina/);
+    ok(!(await t.page.getByRole("textbox", { name: "Noter un repas" }).count()), "carte Repas affichée en Essentiel sans suivi des repas");
+    ok(!(await t.page.getByRole("textbox", { name: "Poids (kg)" }).count()), "carte Pesée affichée pour une élève qui ne se pèse pas");
+    await t.notSee(/Pesée/);
+  });
+  await t.step("une seule entrée « Dis-moi ce que tu as fait » ; la dictée a son micro", async () => {
+    const n = await t.page.getByRole("button", { name: /Dis-moi ce que tu as fait/ }).locator("visible=true").count();
+    ok(n === 1, `${n} entrées « Dis-moi ce que tu as fait » sur Aujourd'hui (1 attendue)`);
+    await t.tap(/Dis-moi ce que tu as fait/);
+    await t.see(/Touche le micro et parle|Pour dicter : le micro de ton clavier/);
+    await t.shot("2-dictee");
+  });
+});
+
 /* ============================== Parcours : solo ============================== */
 
 /** Démarrer seul : questionnaire jusqu'à « Ton programme » (proposition `pick`, 0 = la plus adaptée), couleur, accueil. */

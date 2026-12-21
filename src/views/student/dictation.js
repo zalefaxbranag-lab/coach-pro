@@ -28,6 +28,7 @@ import { dicteeCtx } from "./dictation-ctx.js";
 import { applyActionsReport } from "./dictation-apply.js";
 import { getExercise } from "../../domain/exercises.js";
 import { allRejected, byKind, unclearLines, mealFigures, showMealNumbers, DUR_MAX, durScale, durField, durFromField, durHint, switchScale } from "./dictation-text.js";
+import { DictMic, appendSaid } from "./dictation-mic.js";
 import { frSpace } from "./thread-model.js";
 import { PainScale } from "./session-ui.js";
 import { painWord } from "./session-plan.js";
@@ -426,10 +427,11 @@ export function DictationView({ base, mode = "demo" }) {
       <${TextArea} value=${text} onInput=${setText} rows=${6} maxLength=${MAX} placeholder=${PLACEHOLDER} autoFocus=${true}
         label="Ce que tu as fait" onSubmit=${analyze} />
       <div class="sb-dict-foot">
-        <span class="hstack small muted" style="--gap:6px"><${Icon} name="mic" />Appuie sur le micro du clavier pour dicter.</span>
+        <span aria-hidden="true"></span>
         <span class=${`xs tnum sb-count${len > MAX - 200 ? " warn" : ""}`}>${num(len, 0)} / ${num(MAX, 0)}</span>
       </div>
     </div>
+    <${DictMic} onSaid=${(/** @type {string} */ s) => setText(t => appendSaid(t, s, MAX))} disabled=${busy} />
     ${blocked && blocked === cleanText(text, MAX) && html`<div class="mt12"><${Notice} tone="warn" icon="shield-alert"
       action=${coach ? html`<${Button} kind="secondary" icon="message-circle" onClick=${() => { dangerAlreadyShown(blocked); nav.go(`${base}/fil?texte=${encodeURIComponent(blocked)}`); }}>Écrire à ${coachName}<//>` : null}>
       ${coach ? `Rien n'est noté : ce que tu décris peut être un signe grave. Dis-le à ${coachName}, qui recevra une alerte.` : "Rien n'est noté : ce que tu décris peut être un signe grave. Parles-en à un médecin."}
@@ -447,7 +449,7 @@ export function DictationView({ base, mode = "demo" }) {
       <//>
       ${busy && html`<${Button} kind="ghost" block onClick=${cancel}>Annuler<//>`}
     </div>
-    <p class="xs muted text-center sb-dict-note"><${Icon} name=${online ? "lock" : "smartphone"} />${online ? AI_NOTE : "Rien ne quitte ton téléphone. Rien n'est noté sans ton accord."}</p>
+    <p class="xs muted text-center sb-dict-note"><${Icon} name=${online ? "lock" : "smartphone"} />${online ? AI_NOTE : "L'analyse se fait sur ton téléphone. Rien n'est noté sans ton accord."}</p>
   </div></div>`;
 }
 

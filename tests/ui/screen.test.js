@@ -3,7 +3,7 @@
 // d'enregistrement de l'éditeur, dock de séance), jamais sous une barre d'une autre vue ou d'une feuille.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { toastClearance } from "../../src/ui/screen.js";
+import { toastClearance, leavingToasts } from "../../src/ui/screen.js";
 
 /** @param {number} top @param {number} bottom @param {number} [width] */
 const rect = (top, bottom, width = 393) => ({ top, bottom, height: bottom - top, width, left: 0, right: width });
@@ -112,4 +112,16 @@ test("pas des barres : en-tête collé en haut, calque plein écran, le toast lu
     ]);
     assert.equal(toastClearance(box), 0);
   });
+});
+
+/* ---------- Changement d'écran : le toast de l'écran d'avant se ferme (EQ-21) ---------- */
+test("changement d'écran : restent seulement les toasts lancés par le geste qui a changé l'écran", () => {
+  const forme = { id: "forme", born: 10_000 }; // forme notée…
+  const gesture = 10_800; // … puis « Commencer », 0,8 s après
+  const saved = { id: "saved", born: 10_810 }; // toast lancé par ce même geste (« Séance enregistrée », puis navigation)
+  assert.deepEqual(leavingToasts([forme, saved], 10_850, gesture).map(t => t.id), ["saved"]);
+  assert.deepEqual(leavingToasts([forme], 10_850, gesture), [], "le toast de forme ne suit pas l'élève dans la séance");
+  // Navigation sans geste dans la page (retour du navigateur) : un toast tout récent reste, un ancien se ferme.
+  assert.deepEqual(leavingToasts([forme], 10_500, 0).map(t => t.id), ["forme"]);
+  assert.deepEqual(leavingToasts([forme], 12_000, 0), []);
 });

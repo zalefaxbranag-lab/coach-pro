@@ -353,7 +353,7 @@ test("streakOf : semaines complètes d'affilée", () => {
 /* ================= Vocabulaire ================= */
 
 const FILES = [
-  "today.js", "today-parts.js", "readiness.js", "sessions.js", "sessions-sheets.js", "session.js", "session-run.js", "session-blocks.js",
+  "today.js", "today-parts.js", "today-follow.js", "dictation-mic.js", "readiness.js", "sessions.js", "sessions-sheets.js", "session.js", "session-run.js", "session-blocks.js",
   "session-sheets.js", "session-end.js", "session-plan.js", "session-ui.js", "progress.js", "progress-chart.js", "progress-photos.js",
 ].map(f => new URL(`../../src/views/student/${f}`, import.meta.url))
   .concat(["live-controls.js", "presentation.js"].map(f => new URL(`../../src/views/shared/${f}`, import.meta.url)));

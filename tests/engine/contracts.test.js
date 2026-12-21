@@ -285,7 +285,12 @@ test("K6 modes nutrition : défaut, aucune cible inventée, calories (semaine), 
   const hab = E.nutritionFor(w, "julie", now);
   assert.ok(hab);
   assert.deepEqual([hab.mode, hab.target, hab.week, hab.left, hab.over, hab.meals, hab.list.length], ["habitudes", null, null, { kcal: 0, protein: 0 }, 0, 1, 1]);
-  assert.equal(hab.why, "Léa suit tes repas et tes habitudes, sans chiffres.");
+  // Le texte suit le partage choisi par l'élève (EQ-09) : jamais « Léa suit tes repas » quand elle ne les voit pas.
+  assert.equal(hab.why, "Léa voit tes repas, sans chiffres.");
+  assert.equal(hab.shared, true);
+  const priv = E.nutritionFor(E.setConsent(w, { clientId: "julie", scope: "nutrition", value: false }, now), "julie", now);
+  assert.equal(priv?.why, "Tes repas, sans chiffres. Léa ne les voit pas : c'est pour toi.");
+  assert.equal(priv?.shared, false);
   // « aucune » : null (pas de carte), et pas de plan.nutrition.
   const none = E.updateClient(w, { clientId: "julie", nutrition: "aucune" }, now);
   assert.equal(E.nutritionFor(none, "julie", now), null);

@@ -1,5 +1,6 @@
 /* Styles propres à ce lot de vues (préfixe sc-) : accueils (élève invité, solo), Moi, Ce que mon coach voit,
-   Mon cycle, Santé. Uniquement les jetons du socle (clair et sombre) ; mise en page large par requêtes de conteneur. */
+   Mon cycle, Santé, et sur Aujourd'hui les suivis des jours d'avant, le retour, les repas et la dictée (fin du fichier).
+   Uniquement les jetons du socle (clair et sombre) ; mise en page large par requêtes de conteneur. */
 
 /* ---------- Cadre des accueils pas à pas ---------- */
 .sc-flow { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; position: relative;
@@ -304,3 +305,66 @@
 .sc-ended-ico svg { width: 26px; height: 26px; }
 .sc-ended-actions { width: 100%; margin-top: 14px; }
 .sc-ended .sc-hint { margin: 0 4px; }
+
+/* ---------- Aujourd'hui : suivis des jours d'avant (EQ-08, EQ-31), retour (ED-18), forme repliée, repas (EQ-24) ---------- */
+.sc-follow-q { display: flex; flex-direction: column; gap: 12px; }
+.sc-follow-t { margin: 0; font-size: 17px; line-height: 1.3; overflow-wrap: anywhere; }
+.sc-follow-opts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.sc-follow-opts button, .sc-follow-list button { border: 1.5px solid var(--line-2); background: var(--surface); color: var(--text);
+  font-weight: 650; transition: background var(--dur), border-color var(--dur), transform 120ms var(--ease); }
+.sc-follow-opts button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  min-height: 64px; padding: 8px 4px; border-radius: 14px; font-size: 14px; line-height: 1.15; text-align: center; }
+.sc-follow-opts button svg { width: 22px; height: 22px; color: var(--text-2); }
+.sc-follow-list { display: flex; flex-direction: column; gap: 8px; }
+.sc-follow-list button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 10px 14px;
+  border-radius: 14px; font-size: 15px; line-height: 1.25; text-align: left; overflow-wrap: anywhere; }
+.sc-follow-list button svg { width: 20px; height: 20px; flex: none; color: var(--text-2); }
+.sc-follow-opts button:active, .sc-follow-list button:active { transform: scale(.97); background: var(--accent-soft); border-color: var(--accent); }
+.sc-follow-more { align-self: flex-start; }
+.sc-follow-done { display: flex; align-items: flex-start; gap: 12px; }
+.sc-follow-done .notice { margin-top: 4px; }
+.sc-follow-edit { align-self: flex-start; margin: -4px -6px -10px; }
+.sc-welcome { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: var(--r-l);
+  background: var(--accent-soft); color: var(--text); font-size: 15px; line-height: 1.45; }
+.sc-welcome-ico { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; flex: none;
+  background: var(--accent); color: var(--accent-ink); }
+.sc-welcome-ico svg { width: 20px; height: 20px; }
+.sc-formfold { align-items: center; }
+.sc-mealcheck { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; padding: 10px 12px; border-radius: 12px;
+  background: var(--surface-2); color: var(--text-2); font-size: 14px; line-height: 1.4; }
+.sc-mealcheck .sa-link { margin: -6px -6px; }
+/* Repas notés : la liste se pose à plat dans la carte, alignée sur le reste (pas de boîte dans la boîte). */
+.sa-meals.list { background: none; border: 0; border-radius: 0; box-shadow: none; }
+.sa-meals.list > .row + .row::before { left: 2px; }
+@container screen (max-width: 360px) {
+  .sc-follow-opts { gap: 6px; }
+  .sc-follow-opts button { font-size: 13px; }
+}
+
+/* ---------- Dictée : le micro qui dicte, ou le micro du clavier montré du doigt (EQ-23) ---------- */
+.sc-mic { display: flex; align-items: center; gap: 14px; margin-top: 14px; padding: 12px 14px; border-radius: var(--r-l);
+  background: var(--surface); border: 1px solid var(--line); }
+.sc-mic-btn { position: relative; width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; flex: none;
+  border: 0; background: var(--accent); color: var(--accent-ink); box-shadow: 0 8px 22px color-mix(in srgb, var(--accent) 32%, transparent);
+  transition: transform 140ms var(--ease), background var(--dur); }
+.sc-mic-btn svg { width: 28px; height: 28px; }
+.sc-mic-btn:active { transform: scale(.94); }
+.sc-mic-btn:disabled { opacity: .5; box-shadow: none; }
+.sc-mic-btn.on { background: var(--danger); color: #fff; box-shadow: 0 0 0 0 color-mix(in srgb, var(--danger) 45%, transparent); animation: sc-mic-pulse 1.4s ease-out infinite; }
+@keyframes sc-mic-pulse { to { box-shadow: 0 0 0 16px transparent; } }
+.sc-mic-text { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.sc-mic-text b { font-size: 15.5px; color: var(--text); }
+.sc-mic-text span { font-size: 13px; color: var(--text-3); line-height: 1.4; overflow-wrap: anywhere; }
+.sc-mic-live { font-style: italic; color: var(--text-2) !important; }
+.sc-mic-err { color: var(--warn) !important; font-weight: 600; }
+.sc-kbd { width: 132px; height: auto; flex: none; color: var(--text-3); }
+.sc-kbd .b { fill: var(--surface-2); }
+.sc-kbd .k { fill: var(--surface-3); }
+.sc-kbd .m { fill: var(--accent); }
+.sc-kbd .mm { fill: none; stroke: var(--accent); stroke-width: 1.6; stroke-linecap: round; }
+.sc-kbd .r { fill: none; stroke: var(--danger); stroke-width: 2.5; }
+@container screen (max-width: 360px) {
+  .sc-mic { gap: 10px; padding: 10px 12px; }
+  .sc-kbd { width: 104px; }
+}
+@media (prefers-reduced-motion: reduce) { .sc-mic-btn.on { animation: none; } }

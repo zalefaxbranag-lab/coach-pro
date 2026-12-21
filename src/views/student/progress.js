@@ -1,11 +1,12 @@
 // @ts-check
 /* Progrès (`…/progres`) : records (les plus récents d'abord), charges par exercice (records marqués), régularité
-   semaine par semaine (et la série en cours), poids (tendance sur 7 jours, sans jugement), photos privées. */
+   semaine par semaine depuis l'arrivée de l'élève (et la série en cours), poids (tendance sur 7 jours, sans jugement),
+   photos privées. Pas de courbe avant 3 séances ; en Essentiel, des mots simples (« 10 mouvements à 20 kg », EQ-28). */
 import { html, useState, useMemo } from "../../lib/html.js";
 import { useWorld, useNow } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { plural, num, kg as fmtKg, signed, cap } from "../../lib/format.js";
-import { fmtDayRel, fmtDM, fmtShort, addDays, diffDays, mondayOf } from "../../lib/dates.js";
+import { fmtDayRel, fmtDM, fmtShort, addDays, diffDays, mondayOf, isKey } from "../../lib/dates.js";
 import * as E from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
 import { Card, Chip, Empty, PageHead, Button, Select } from "../../ui/components.js";
@@ -38,6 +39,45 @@ export function streakOf(weeks) {
   return n;
 }
 
+/**
+ * Une série dite simplement (niveau Essentiel, EQ-28) : « 10 mouvements à 20 kg », « 12 mouvements » ; le reste
+ * (durée, distance, « Fait ») comme partout.
+ * @param {{reps?:number, kg?:number, sec?:number, m?:number}} s
+ */
+export function plainSet(s) {
+  if (s && typeof s.reps === "number" && Number.isFinite(s.reps) && s.reps > 0) {
+    const n = `${s.reps} ${s.reps > 1 ? "mouvements" : "mouvement"}`;
+    return typeof s.kg === "number" && s.kg > 0 ? `${n} à ${fmtKg(s.kg)}` : n;
+  }
+  return setText(/** @type {any} */ (s));
+}
+
+/** Séances qu'il faut pour tracer une courbe (avant : les chiffres seuls). */
+export const CURVE_MIN = 3;
+
+/**
+ * Jour d'arrivée de l'élève : le début du suivi (`since`), ou le jour où il a rejoint s'il est plus tardif ; jamais
+ * après sa première séance faite. null si rien n'est connu.
+ * @param {Client} me @param {Record<string, import("../../lib/types.js").Day>} days
+ * @returns {string|null}
+ */
+export function arrivalOf(me, days) {
+  const since = isKey(me.since) ? me.since : null;
+  const joined = me.invite && typeof me.invite.joinedAt === "number" ? E.todayOf(me, me.invite.joinedAt) : null;
+  const start = since && joined ? (joined > since ? joined : since) : since || joined;
+  const first = Object.keys(days || {}).filter(k => isKey(k) && (days[k].sessions || []).some(l => l && l.status === "faite")).sort()[0] || null;
+  return start && first && first < start ? first : start || first;
+}
+
+/**
+ * Semaines de régularité à montrer : de la semaine d'arrivée à celle d'aujourd'hui, 12 au plus (EQ-28).
+ * @param {string|null} arrival @param {string} today
+ */
+export function regularityWeeks(arrival, today) {
+  if (!arrival || arrival > today) return 12;
+  return Math.max(1, Math.min(12, Math.floor(diffDays(mondayOf(arrival), mondayOf(today)) / 7) + 1));
+}
+
 /** @param {{ base: string, mode: 'demo'|'solo' }} props */
 export function ProgressView({ base, mode }) {
   const w = useWorld();
@@ -62,11 +102,13 @@ function Progress({ base, mode, me, now }) {
     // Pas de « record » de mobilité ou de respiration : seulement ce qui se mesure en force ou en endurance.
     const records = E.recordsOf(days, nameOf).filter(r => getExercise(r.exerciseId)?.region !== "mobilite");
     const exercises = E.exercisesOf(days, nameOf);
-    const adherence = program ? E.weeklyAdherence(me, program, days, 12, today) : [];
+    // Régularité depuis l'arrivée : pas de semaines vides avant (EQ-28).
+    const weeks = regularityWeeks(arrivalOf(me, days), today);
+    const adherence = program ? E.weeklyAdherence(me, program, days, weeks, today) : [];
     const weights = E.weightSeries(days, addDays(today, -89), today);
-    return { records, exercises, adherence, weights };
+    return { records, exercises, adherence, weights, fromArrival: weeks < 12 };
   }, [days, program, me, today]);
-  const { records, exercises, adherence, weights } = data;
+  const { records, exercises, adherence, weights, fromArrival } = data;
   const nothing = !records.length && !exercises.length && !adherence.some(a => a.done > 0) && !weights.some(x => typeof x.kg === "number");
 
   return html`<div class="scroll">
@@ -78,11 +120,11 @@ function Progress({ base, mode, me, now }) {
       <//>`}
       <div class="sa-prog-grid">
         <div class="sa-prog-col">
-          <${Records} records=${records} today=${today} />
+          <${Records} records=${records} today=${today} plain=${level === "essentiel"} />
           <${Loads} exercises=${exercises} days=${days} level=${level} />
         </div>
         <div class="sa-prog-col">
-          <${Regularity} adherence=${adherence} today=${today} />
+          <${Regularity} adherence=${adherence} today=${today} fromArrival=${fromArrival} />
           ${(level !== "essentiel" || weights.some(x => typeof x.kg === "number") || (me.goal && me.goal.targetKg)) && html`<${Weight} me=${me} weights=${weights} today=${today} />`}
           <${PhotosSection} base=${base} me=${me} w=${w} mode=${mode} />
         </div>
@@ -91,8 +133,8 @@ function Progress({ base, mode, me, now }) {
   </div>`;
 }
 
-/** @param {{ records: ReturnType<typeof E.recordsOf>, today: string }} p */
-function Records({ records, today }) {
+/** @param {{ records: ReturnType<typeof E.recordsOf>, today: string, plain?: boolean }} p */
+function Records({ records, today, plain = false }) {
   const [all, setAll] = useState(false);
   const shown = all ? records : records.slice(0, 5);
   return html`<section class="section" aria-labelledby="sa-recs-h">
@@ -106,7 +148,7 @@ function Records({ records, today }) {
               <span class="tile warn" aria-hidden="true"><${Icon} name="trophy" /></span>
               <span class="grow stack" style="--gap:2px">
                 <span class="title clamp2">${r.name}</span>
-                <span class="subline tnum">${setText(/** @type {any} */ (r))}</span>
+                <span class="subline tnum">${plain ? plainSet(/** @type {any} */ (r)) : setText(/** @type {any} */ (r))}</span>
               </span>
               <span class="stack sa-rec-meta" style="--gap:4px">
                 ${fresh && html`<span class="badge accent"><span>Nouveau</span></span>`}
@@ -120,10 +162,12 @@ function Records({ records, today }) {
 }
 
 /**
- * Charges : un exercice à la fois (puces), meilleure série du jour, records marqués.
+ * Charges : un exercice à la fois (puces), meilleure série du jour, records marqués. La courbe vient à partir de
+ * 3 séances de l'exercice ; avant, les chiffres seuls (EQ-28). En Essentiel : « Ton meilleur passage ».
  * @param {{ exercises: ReturnType<typeof E.exercisesOf>, days: Record<string, any>, level: string }} p
  */
 function Loads({ exercises, days, level }) {
+  const plain = level === "essentiel";
   // Les exercices chargés d'abord (les plus pratiqués), puis le reste ; la mobilité n'est pas une courbe de progrès.
   const list = useMemo(() => {
     const all = exercises.filter(x => getExercise(x.exerciseId)?.region !== "mobilite").slice(0, 30).map(x => {
@@ -138,14 +182,15 @@ function Loads({ exercises, days, level }) {
   const cur = list.find(x => x.exerciseId === sel) || list.find(x => x.metric === "kg") || list[0];
   const unit = cur.metric === "kg" ? "kg" : cur.metric === "reps" ? "rép." : "s";
   const pts = cur.series
-    .map(p => ({ date: p.date, y: /** @type {number} */ (cur.metric === "kg" ? p.kg : cur.metric === "reps" ? p.reps : p.sec), text: setText(/** @type {any} */ (p)), pr: !!p.pr }))
+    .map(p => ({ date: p.date, y: /** @type {number} */ (cur.metric === "kg" ? p.kg : cur.metric === "reps" ? p.reps : p.sec), text: plain ? plainSet(/** @type {any} */ (p)) : setText(/** @type {any} */ (p)), pr: !!p.pr }))
     .filter(p => typeof p.y === "number" && Number.isFinite(p.y))
     .slice(-24);
   const first = pts[0], last = pts[pts.length - 1];
   const delta = first && last && pts.length > 1 ? last.y - first.y : 0;
   const fmt = (/** @type {number} */ v) => (cur.metric === "kg" ? num(v, 1) : num(v, 0));
+  const curve = pts.length >= CURVE_MIN;
   return html`<section class="section" aria-labelledby="sa-loads-h">
-    <div class="section-head"><h2 class="h3" id="sa-loads-h">${cur.metric === "kg" ? "Charges" : "Tes exercices"}</h2></div>
+    <div class="section-head"><h2 class="h3" id="sa-loads-h">${cur.metric === "kg" && !plain ? "Charges" : "Tes exercices"}</h2></div>
     <${Card}>
       <div class="stack" style="--gap:12px">
         <div class=${list.length > 4 ? "sa-load-pick many" : "sa-load-pick"}>
@@ -158,25 +203,35 @@ function Loads({ exercises, days, level }) {
         </div>
         <div class="sa-load-head">
           <div class="stack" style="--gap:2px">
-            <span class="small muted">Meilleure série, dernière fois</span>
+            <span class="small muted">${plain ? "Ton meilleur passage, la dernière fois" : "Meilleure série, dernière fois"}</span>
             <span class="mid-num">${last ? last.text : "—"}</span>
           </div>
           ${pts.length > 1 && delta !== 0 && html`<span class=${`badge ${delta > 0 ? "ok" : "neutral"}`}>
             <${Icon} name=${delta > 0 ? "trending-up" : "trending-down"} /><span class="tnum">${signed(delta, cur.metric === "kg" ? 1 : 0)} ${unit} depuis le ${fmtDM(first.date)}</span></span>`}
         </div>
-        <${LoadChart} points=${pts} fmt=${fmt} label=${`${cur.name} : meilleure série de chaque séance${cur.metric === "kg" ? ", en kilos" : ""}`} />
-        ${level === "essentiel" && html`<p class="xs muted sa-p">Chaque point est ta meilleure série d'une séance ; les points entourés sont tes records.</p>`}
+        ${curve
+          ? html`<${LoadChart} points=${pts} fmt=${fmt} legend=${plain ? "Ton meilleur passage" : undefined}
+              label=${`${cur.name} : ${plain ? "ton meilleur passage à chaque séance" : "meilleure série de chaque séance"}${cur.metric === "kg" ? ", en kilos" : ""}`} />`
+          : html`<p class="small sub sa-p">${pts.length === 1 ? "Une séance notée" : `${pts.length} séances notées`} : ta courbe apparaîtra après ${CURVE_MIN} séances.</p>`}
+        ${curve && plain && html`<p class="xs muted sa-p">Chaque point est ton meilleur passage d'une séance ; les points entourés sont tes records.</p>`}
       </div>
     <//>
   </section>`;
 }
 
-/** Régularité sur 12 semaines. @param {{ adherence: {week: string, planned: number, done: number}[], today: string }} p */
-function Regularity({ adherence, today }) {
+/**
+ * Régularité sur 12 semaines, ou depuis l'arrivée si elle est plus récente (`fromArrival`, EQ-28) : pas de semaines
+ * vides d'avant, et pas de barres avant la 3e semaine.
+ * @param {{ adherence: {week: string, planned: number, done: number}[], today: string, fromArrival?: boolean }} p
+ */
+function Regularity({ adherence, today, fromArrival = false }) {
   if (!adherence.length || !adherence.some(a => a.planned > 0 || a.done > 0)) return null;
   const streak = streakOf(adherence);
   const last4 = adherence.slice(-4);
   const done4 = last4.reduce((n, a) => n + a.done, 0), planned4 = last4.reduce((n, a) => n + a.planned, 0);
+  // Arrivée il y a moins de 4 semaines : le total depuis l'arrivée, pas « en 4 semaines ».
+  const recent = fromArrival && adherence.length <= 4;
+  const bars3 = !fromArrival || adherence.length >= 3;
   const bars = adherence.map(a => {
     const cur = a.week === mondayOf(today);
     return {
@@ -188,20 +243,22 @@ function Regularity({ adherence, today }) {
     };
   });
   return html`<section class="section" aria-labelledby="sa-reg-h">
-    <div class="section-head"><h2 class="h3" id="sa-reg-h">Régularité</h2><span class="small muted">12 semaines</span></div>
+    <div class="section-head"><h2 class="h3" id="sa-reg-h">Régularité</h2><span class="small muted">${fromArrival ? plural(adherence.length, "semaine") : "12 semaines"}</span></div>
     <${Card}>
       <div class="stack" style="--gap:12px">
         <div class="sa-reg-head">
           ${streak > 0
             ? html`<span class="sa-streak"><${Icon} name="flame" /><span><b class="tnum">${plural(streak, "semaine")}</b> d'affilée, tout fait</span></span>`
             : html`<span class="small sub">Chaque semaine complète compte : la série démarre à la prochaine.</span>`}
-          ${planned4 > 0 && html`<span class="small muted tnum">${E.doneOf(done4, planned4)} en 4 semaines</span>`}
+          ${planned4 > 0 && html`<span class="small muted tnum">${recent ? `Depuis ton arrivée : ${E.doneOf(done4, planned4)}` : `${E.doneOf(done4, planned4)} en 4 semaines`}</span>`}
         </div>
-        <div class="sa-clip"><${BarChart} bars=${bars} height=${130} fmt=${(/** @type {number} */ v) => plural(v, "séance")} label="Séances faites par semaine, sur 12 semaines" /></div>
-        <div class="chart-legend" aria-hidden="true">
-          <span><span class="sw" style="background:var(--ok)"></span>Semaine complète</span>
-          <span><span class="sw" style="background:var(--accent)"></span>En partie</span>
-        </div>
+        ${bars3 ? html`<div class="sa-clip"><${BarChart} bars=${bars} height=${130} fmt=${(/** @type {number} */ v) => plural(v, "séance")}
+            label=${fromArrival ? `Séances faites par semaine, depuis ton arrivée (${plural(adherence.length, "semaine")})` : "Séances faites par semaine, sur 12 semaines"} /></div>
+          <div class="chart-legend" aria-hidden="true">
+            <span><span class="sw" style="background:var(--ok)"></span>Semaine complète</span>
+            <span><span class="sw" style="background:var(--accent)"></span>En partie</span>
+          </div>`
+          : html`<p class="xs muted sa-p">Le détail semaine par semaine s'affichera à partir de ta 3e semaine.</p>`}
       </div>
     <//>
   </section>`;

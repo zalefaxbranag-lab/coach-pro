@@ -1,8 +1,9 @@
 // @ts-check
 /* Aujourd'hui (`/eleve`, `/solo`) : une seule action dominante selon la journée (commencer, reprendre, repos,
-   malade, séance faite), puis la forme du jour en trois touches, ce que le moteur a décidé (annulable), et le reste
-   de la journée (pesée, repas, habitudes, cycle, mot du coach, bilan). Le jour bascule à 4 h (moteur). */
-import { html, useMemo } from "../../lib/html.js";
+   malade, séance faite), les suivis des jours d'avant (douleur, malade, retour), puis la forme du jour en trois
+   touches (repliée les jours de repos), ce que le moteur a décidé (annulable), et le reste de la journée (pesée,
+   repas, habitudes, cycle, mot du coach, bilan). Le jour bascule à 4 h (moteur). */
+import { html, useMemo, useRef, useEffect } from "../../lib/html.js";
 import { store, useWorld, useNow } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
@@ -12,7 +13,8 @@ import * as E from "../../engine/index.js";
 import { Button, Card, Empty, PageHead, ProgressBar, Notice } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useStopScreen } from "../../ui/screen.js";
-import { ReadinessQuick, Receipts, WeighCard, MealsCard, HabitsCard, DICTATE } from "./today-parts.js";
+import { ReadinessQuick, Receipts, WeighCard, MealsCard, HabitsCard, DICTATE, weighShown } from "./today-parts.js";
+import { PainFollow, RecoveryFollow, WelcomeBack, awayDays } from "./today-follow.js";
 import { modeBadge } from "./session.js";
 import { countRecords, alertView, painWord } from "./session-plan.js";
 import { WithdrawAlert } from "./session-end.js";
@@ -45,9 +47,16 @@ export function TodayView({ base, mode }) {
   const days = E.daysOf(w, me.id) || {};
   const inProgress = !!(plan.inProgress && plan.log);
   const formDone = !!(plan.readiness && plan.readiness.sleep);
-  const formOk = !plan.sick && !inProgress && !plan.agenda.today.paused
-    && (plan.kind === "seance" || (plan.kind === "faite" && !formDone));
-  const showWeigh = level !== "essentiel" || !!(me.goal && me.goal.targetKg);
+  const program = E.programFor(w, me.id);
+  const hasProgram = !!(program && program.sessions && program.sessions.length);
+  // Journée « calme » : ni séance en cours, ni pause, ni alerte, ni douleur forte, ni malade (le héros parle seul).
+  const calm = !plan.sick && !inProgress && !plan.agenda.today.paused && !plan.agenda.today.alert && !plan.agenda.today.painStop;
+  // Suivis des jours d'avant (douleur, « Tu vas mieux ? ») : avant la séance du jour, ou un jour de repos (EQ-08, EQ-31).
+  const followOk = calm && hasProgram && (plan.kind === "seance" || plan.kind === "repos");
+  // Forme du jour : jours de séance, et repliée les jours de repos (EQ-08).
+  const formOk = calm && (plan.kind === "seance" || (plan.kind === "repos" && hasProgram) || (plan.kind === "faite" && !formDone));
+  // Pesée : jamais sans l'accord de l'élève (partage du poids), sauf s'il se pèse déjà de lui-même (ED-04).
+  const showWeigh = weighShown(me, days, today, !coach);
   // Repas : selon le mode choisi par le coach (K6) ; `plan.nutrition` est absent en mode « aucune ».
   const showMeals = !!plan.nutrition;
   // Pastille du cycle : seulement si l'élève l'a demandée (K13), jamais sur l'écran projeté du mode présentation.
@@ -56,13 +65,14 @@ export function TodayView({ base, mode }) {
   const lastMsg = coachMsgs.length ? coachMsgs.reduce((a, b) => (b.at >= a.at ? b : a)) : null;
   const unread = coachMsgs.filter(m => !m.seenAt).length;
   const bilan = bilanDue(w, me, today);
+  // Retour après deux jours ou plus sans rien : un mot d'accueil, pas de rattrapage (ED-18).
+  const away = awayDays(w, me, today);
+  const welcome = calm && away !== null && away >= 2 && plan.kind !== "faite";
 
   return html`<div class="scroll">
     <div class="page wide sa-today">
       ${mode === "demo" && html`<${LiveFollow} base=${base} />`}
-      <${PageHead} eyebrow=${cap(fmtLong(today))} title=${`Bonjour ${me.firstName}`}
-        right=${html`<button type="button" class="sa-mic" aria-label=${DICTATE} title="Séance, repas, sommeil : dis-le, c'est noté." onClick=${() => nav.go(`${base}/dicter`)}>
-          <${Icon} name="mic" /><span class="sa-mic-t">${DICTATE}</span></button>`} />
+      <${PageHead} eyebrow=${cap(fmtLong(today))} title=${`Bonjour ${me.firstName}`} />
       ${(coach || (cyc && cyc.day)) && html`<div class="sa-chiprow">
         ${coach && html`<button type="button" class="sa-coachchip" onClick=${() => nav.go(`${base}/fil`)}
             aria-label=${`Avec ${coach.firstName}${unread ? `, ${plural(unread, "message non lu", "messages non lus")}` : ""}`}>
@@ -77,9 +87,12 @@ export function TodayView({ base, mode }) {
       </div>`}
       <div class="sa-today-grid">
         <div class="sa-today-main stack" style="--gap:16px">
+          ${welcome && html`<${WelcomeBack} me=${me} />`}
           <${Hero} base=${base} mode=${mode} me=${me} w=${w} plan=${plan} now=${now} />
           ${plan.clearance && !plan.agenda.today.alert && html`<${ClearanceNotice} me=${me} coach=${coach ? coach.firstName : null} />`}
-          ${formOk && html`<${ReadinessQuick} key=${`${me.id}:${today}`} base=${base} me=${me} plan=${plan} />`}
+          ${followOk && html`<${RecoveryFollow} key=${`rec:${me.id}:${today}`} me=${me} w=${w} plan=${plan} />`}
+          ${followOk && html`<${PainFollow} key=${`pain:${me.id}:${today}`} base=${base} me=${me} w=${w} plan=${plan} />`}
+          ${formOk && html`<${ReadinessQuick} key=${`${me.id}:${today}`} base=${base} me=${me} plan=${plan} compact=${plan.kind === "repos"} />`}
           ${plan.consult && html`<${Notice} tone="warn" icon="info">${plan.consult}<//>`}
           <${Receipts} me=${me} w=${w} now=${now} />
           ${bilan && html`<${Card} onClick=${() => nav.go(`${base}/bilan`)} label="Ton bilan de la semaine, 2 minutes">
@@ -92,7 +105,7 @@ export function TodayView({ base, mode }) {
               <${Icon} name="chevron-right" class="muted" />
             </div>
           <//>`}
-          ${coach && lastMsg && html`<${CoachWord} base=${base} coach=${coach} msg=${lastMsg} unread=${unread} now=${now} />`}
+          ${coach && lastMsg && html`<${CoachWord} base=${base} coach=${coach} msg=${lastMsg} unread=${unread} now=${now} clientId=${me.id} />`}
           <button type="button" class="sa-dictate" onClick=${() => nav.go(`${base}/dicter`)}>
             <span class="sa-dictate-ico" aria-hidden="true"><${Icon} name="mic" /></span>
             <span class="grow stack" style="--gap:2px"><span class="strong">${DICTATE}</span>
@@ -101,8 +114,8 @@ export function TodayView({ base, mode }) {
           </button>
         </div>
         <div class="sa-today-side stack" style="--gap:16px">
-          ${showWeigh && html`<${WeighCard} key=${`${me.id}:${today}`} me=${me} w=${w} today=${today} />`}
-          ${showMeals && html`<${MealsCard} key=${me.id} base=${base} me=${me} w=${w} plan=${plan} />`}
+          ${showWeigh && html`<${WeighCard} key=${`${me.id}:${today}`} me=${me} w=${w} today=${today} coach=${coach ? coach.firstName : null} />`}
+          ${showMeals && html`<${MealsCard} key=${me.id} me=${me} w=${w} plan=${plan} coach=${coach ? coach.firstName : null} />`}
           <${HabitsCard} key=${me.id} me=${me} w=${w} today=${today} />
         </div>
       </div>
@@ -197,16 +210,36 @@ function PainStopHero({ base, me, w, plan, coach }) {
   <//>`;
 }
 
-/** Dernier message du coach. @param {{ base: string, coach: Coach, msg: Message, unread: number, now: number }} p */
-function CoachWord({ base, coach, msg, unread, now }) {
+/** Mot du coach déjà montré sur cet appareil : « Nouveau » ne s'affiche qu'à la première fois (EQ-20, ED-18). */
+const SHOWN_KEY = "elan1.mot-vu";
+/** @param {string} clientId @param {string} key */
+function shownBefore(clientId, key) {
+  try { const v = JSON.parse(localStorage.getItem(SHOWN_KEY) || "{}"); return !!v && v[clientId] === key; } catch { return false; }
+}
+/** @param {string} clientId @param {string} key */
+function markShown(clientId, key) {
+  try {
+    const v = JSON.parse(localStorage.getItem(SHOWN_KEY) || "{}");
+    localStorage.setItem(SHOWN_KEY, JSON.stringify({ ...(v && typeof v === "object" ? v : {}), [clientId]: key }));
+  } catch { /* stockage refusé : « Nouveau » reviendra à la prochaine ouverture */ }
+}
+
+/** Dernier message du coach. @param {{ base: string, coach: Coach, msg: Message, unread: number, now: number, clientId: string }} p */
+function CoachWord({ base, coach, msg, unread, now, clientId }) {
   const nav = useNav();
+  // « Nouveau » tant que ce mot s'affiche pour la première fois ici ; le fil garde son « non lu » jusqu'à la lecture.
+  const key = `${msg.id}@${msg.at}`;
+  const first = useRef(/** @type {Record<string, boolean>} */ ({}));
+  if (!(key in first.current)) first.current[key] = !shownBefore(clientId, key);
+  useEffect(() => { if (unread > 0) markShown(clientId, key); }, [clientId, key, unread > 0]);
+  const fresh = unread > 0 && first.current[key];
   const text = msg.kind === "vocal" ? `Note vocale${msg.sec ? ` · ${msg.sec} s` : ""}` : msg.kind === "photo" ? "Photo" : msg.text || "Message";
-  return html`<${Card} onClick=${() => nav.go(`${base}/fil`)} label=${`Le mot de ${coach.firstName}${unread ? ", nouveau" : ""} : ${text}`}>
+  return html`<${Card} onClick=${() => nav.go(`${base}/fil`)} label=${`Le mot de ${coach.firstName}${fresh ? ", nouveau" : ""} : ${text}`}>
     <div class="sa-linkcard top">
       <span class="tile" aria-hidden="true"><${Icon} name=${msg.kind === "vocal" ? "mic" : "message-circle"} /></span>
       <span class="grow stack" style="--gap:3px">
         <span class="between"><span class="strong clamp1">Le mot de ${coach.firstName}</span>
-          ${unread > 0 && html`<span class="badge accent none"><span>${unread > 1 ? `${unread} nouveaux` : "Nouveau"}</span></span>`}</span>
+          ${fresh && html`<span class="badge accent none"><span>${unread > 1 ? `${unread} nouveaux` : "Nouveau"}</span></span>`}</span>
         <span class="small clamp2 wrap-any">${text}</span>
         <span class="xs muted">${fmtAgo(msg.at, now)}</span>
       </span>
@@ -262,7 +295,8 @@ function Hero({ base, mode, me, w, plan, now }) {
   if (plan.sick) {
     const better = () => {
       const at = Date.now();
-      const token = store.update("Je vais mieux", x => E.setSick(x, { clientId: me.id, sick: false }, at));
+      // « Oui » à « Tu vas mieux ? » : la journée n'est plus « malade », et la question ne revient pas aujourd'hui.
+      const token = store.update("Je vais mieux", x => E.answerRecovery(x, { clientId: me.id, answer: "oui" }, at));
       if (!token) return;
       haptic("ok");
       const after = E.todayFor(token, me.id, at);
@@ -287,6 +321,9 @@ function Hero({ base, mode, me, w, plan, now }) {
     const mins = log.endedAt ? Math.max(1, Math.round((log.endedAt - log.startedAt) / 60000)) : null;
     const next = plan.agenda.next;
     const ok = log.status === "faite";
+    // Première séance faite : la base est posée (jamais « 0 record », EQ-20).
+    const firstDone = ok && Object.values(E.daysOf(w, me.id) || {}).reduce((n, d) => n + (d && Array.isArray(d.sessions) ? d.sessions.filter(l => l && l.status === "faite").length : 0), 0) === 1;
+    const after = ok ? (next ? `Prochaine séance ${fmtDayRel(next.date, plan.date)} : ${next.name}.` : "Bien joué. Récupère bien.") : plan.why;
     return html`<${Card} pad="l" class="sa-hero-soft">
       <div class="stack" style="--gap:12px">
         <div class="hstack" style="--gap:12px">
@@ -299,9 +336,9 @@ function Hero({ base, mode, me, w, plan, now }) {
         <div class="sa-recap tnum" role="list">
           ${mins && html`<span role="listitem"><b>${fmtDuration(mins)}</b><small>durée</small></span>`}
           <span role="listitem"><b>${sets.length}</b><small>${sets.length > 1 ? "séries" : "série"}</small></span>
-          <span role="listitem"><b>${prs}</b><small>${prs > 1 ? "records" : "record"}</small></span>
+          ${prs > 0 && html`<span role="listitem"><b>${prs}</b><small>${prs > 1 ? "records" : "record"}</small></span>`}
         </div>
-        <p class="small sub sa-p">${ok ? (next ? `Prochaine séance ${fmtDayRel(next.date, plan.date)} : ${next.name}.` : "Bien joué. Récupère bien.") : plan.why}</p>
+        <p class="small sub sa-p">${firstDone ? `Ta base est posée : la prochaine fois, tu pourras comparer. ${after}` : after}</p>
         <${Button} kind="secondary" block icon="list" onClick=${() => nav.go(`${base}/seances`)}>Voir mes séances<//>
       </div>
     <//>`;
