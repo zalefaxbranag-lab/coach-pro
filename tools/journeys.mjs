@@ -4921,6 +4921,69 @@ J("C30", "coach", "Déplacer une séance depuis la fiche : Julie, séance d'aujo
   });
 });
 
+/** Séances prévues d'un élève de la démo, d'aujourd'hui à 13 jours (« 2026-12-21 » → « seance:… » ou « repos »). */
+const PLANNED_OF = `async (b, first) => {
+  const E = await import(b + "src/engine/index.js");
+  const { store } = await import(b + "src/lib/store.js");
+  const w = store.get();
+  const c = w.clients.find(x => x.firstName === first);
+  const ag = c ? E.agendaFor(w, c.id, Date.now()) : null;
+  if (!ag) return null;
+  const out = {};
+  for (const d of ag.days) if (d.date >= ag.date) out[d.date] = d.kind === "seance" ? "seance:" + d.sessionId + ":" + (d.name || "") : "repos";
+  const ev = w.messages.filter(m => m.clientId === c.id && m.kind === "evenement" && /a (déplacé|remis)/.test(m.text || "")).map(m => m.text);
+  return { today: ag.date, days: out, ev };
+}`;
+/** @param {any} t @param {string} first */
+const plannedOf = (t, first) => t.page.evaluate(`(${PLANNED_OF})(${JSON.stringify(t.base)}, ${JSON.stringify(first)})`);
+
+J("C31", "coach", "CR-02 : la séance de lundi prochain avancée à demain (fiche de Julie, « La suivante ») : aujourd'hui, mercredi, vendredi gardent leur séance ; un seul mot dans le fil ; l'aller-retour n'en laisse aucun", { key: true }, async t => {
+  await t.page.clock.install({ time: MOVE_MONDAY });
+  await t.enterCoach();
+  /** @type {any} */
+  let before = null;
+  await t.step("semaine de Julie, « La suivante » : « Déplacer » la séance de lundi prochain", async () => {
+    await t.openClient("Julie");
+    await t.ficheTab("Aujourd'hui");
+    before = await plannedOf(t, "Julie");
+    ok(before && /^seance:/.test(before.days["2026-12-21"]) && /^seance:/.test(before.days["2026-12-28"]) && before.days["2026-12-22"] === "repos", `semaine avant : ${JSON.stringify(before && before.days)}`);
+    await t.tap(/^La suivante$/);
+    const b = t.page.locator('button.ca-move[aria-label$="de lundi prochain"]').locator("visible=true").first();
+    await b.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("pas de bouton « Déplacer » sur lundi prochain"); });
+    await b.click();
+    await t.sheetOpen(/Déplacer la séance/);
+    await t.see(/prévue lundi prochain/);
+    await t.shot("1-feuille-lundi-prochain");
+  });
+  await t.step("« Demain » : seuls mardi (arrivée) et lundi prochain (départ) changent ; aujourd'hui garde sa séance", async () => {
+    await t.sheet().getByRole("button", { name: /^Demain\b/ }).click();
+    await t.toast(/Séance [A-Z] : déplacée à demain\./);
+    await t.sheetClosed();
+    const after = await plannedOf(t, "Julie");
+    const changed = Object.keys(before.days).filter(d => after.days[d] !== before.days[d]);
+    ok(changed.join(",") === "2026-12-22,2026-12-28", `jours changés : ${changed.join(", ")} — avant ${JSON.stringify(before.days)} après ${JSON.stringify(after.days)}`);
+    ok(after.days["2026-12-22"] === before.days["2026-12-28"] && after.days["2026-12-28"] === "repos", `arrivée/départ : ${after.days["2026-12-22"]} / ${after.days["2026-12-28"]}`);
+    await t.tap(/^Cette semaine$/);
+    const first = await textOf(t.page.locator("ul.ca-agenda li.today").locator("visible=true").first());
+    const todayName = before.days["2026-12-21"].split(":").slice(2).join(":");
+    ok(first.includes(todayName), `ligne d'aujourd'hui : « ${first.replace(/\s+/g, " ")} » (attendu ${todayName})`);
+    ok(after.ev.length === before.ev.length + 1 && /^Léa a déplacé la séance [A-Z] du lundi 28 décembre au mardi 22 décembre\.$/.test(after.ev[after.ev.length - 1]), `fil : ${JSON.stringify(after.ev.slice(before.ev.length))}`);
+    await t.shot("2-semaine-apres");
+  });
+  await t.step("« Remettre lundi prochain » depuis demain, dans la foulée : la semaine revient, aucun mot de plus dans le fil", async () => {
+    const b = t.page.locator('button.ca-move[aria-label$="de demain"]').locator("visible=true").first();
+    await b.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("pas de bouton « Déplacer » sur demain"); });
+    await b.click();
+    const s = await t.sheetOpen(/Déplacer la séance/);
+    await t.tap(/^Remettre lundi prochain/, s);
+    await t.toast(/remise à lundi prochain\./);
+    await t.sheetClosed();
+    const back = await plannedOf(t, "Julie");
+    ok(JSON.stringify(back.days) === JSON.stringify(before.days), `après « Remettre » : ${JSON.stringify(back.days)}`);
+    ok(back.ev.length === before.ev.length, `fil après l'aller-retour : ${JSON.stringify(back.ev.slice(before.ev.length))}`);
+  });
+});
+
 J("E55", "élève", "« Pas possible aujourd'hui ? » : Julie déplace sa séance (jour conseillé, « Annuler », Léa le voit dans le fil, aperçu des séances à venir) ; Sophie en présentiel écrit à Léa (message prêt) ; en rythme libre, « rien n'est raté »", { key: true }, async t => {
   await t.page.clock.install({ time: MOVE_MONDAY });
   await t.enterCoach();
