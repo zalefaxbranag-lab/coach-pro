@@ -4,15 +4,17 @@
    n'y passe depuis Safari. L'élève inscrit dans Safari qui ajoute l'icône trouverait donc une app vide. « Copier mon
    suivi » met dans le presse-papiers un texte qui contient tout ce qui est rangé ici (l'app de l'élève arrivé par un
    lien, l'entraînement solo, la démo) et les réglages de l'app ; « Coller mon suivi », dans l'app de l'écran d'accueil,
-   le range à l'identique. Rien ne sort du téléphone. Les photos et les notes vocales ne passent pas (trop lourdes pour
-   le presse-papiers) : l'écran le dit quand il y en a. Le lien d'invitation du coach, collé au même endroit, ouvre
-   l'inscription dans l'app de l'écran d'accueil. */
+   le range à l'identique. Rien ne sort du téléphone. Les photos et les notes vocales sont trop lourdes pour le
+   presse-papiers : quand il y en a, l'écran les compte et propose un fichier qui les contient (`transferFile`, VE-08), à
+   ouvrir au même endroit. Le lien d'invitation du coach, collé au même endroit, ouvre l'inscription dans l'app de l'écran
+   d'accueil. */
 import { idbKeys, idbReadWorld, idbWriteWorld } from "../../lib/idb.js";
 import { store, repair } from "../../lib/store.js";
 import { APP_NAME, LS_PREFIX } from "../../config.js";
 import { clean } from "../../lib/format.js";
 import { decodeInvite, isLinkApp } from "./invite-link.js";
-import { blobIdsOf } from "./spaces.js";
+import { BackupError, buildFile, countMedia, dropFiles, keyOf, mediaOf, openBackup, restoreFiles, tidyFiles, withoutPhotos } from "./backup-file.js";
+import { dayKey, phoneTz } from "../../lib/dates.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {'demo'|'solo'} Ns */
@@ -121,9 +123,14 @@ export function whoOf(t) {
   const first = clean((ns === "demo" && !link ? w.coach && w.coach.firstName : me && me.firstName) || "", 30);
   const coach = ns === "demo" && link ? clean((w.coach && w.coach.firstName) || "", 30) : "";
   const days = me && isObj(w.days[me.id]) ? Object.keys(w.days[me.id]).length : 0;
-  const media = SPACES.reduce((n, k) => n + (t.worlds[k] ? blobIdsOf(/** @type {World} */ (t.worlds[k])).length : 0), 0);
+  const media = filesOf(t).length;
   return { ns, path, first, coach, days, media };
 }
+
+/** Photos et notes vocales citées par ce suivi (celles du fil et des bilans comprises). @param {Pick<Transfer, "worlds">} t */
+export const filesOf = t => SPACES.flatMap(ns => (t.worlds[ns] ? mediaOf(/** @type {World} */ (t.worlds[ns])) : []));
+/** Combien. @param {Pick<Transfer, "worlds">} t @returns {{ photos: number, vocaux: number }} */
+export const fileCounts = t => countMedia(filesOf(t));
 
 /**
  * Contrôle un suivi relu (objet issu de JSON.parse) : la moindre forme inconnue le refuse, rien n'est rangé.
@@ -201,11 +208,8 @@ export async function readPasted(text, here) {
   return no(`Ce texte n'est ni ton suivi ni le lien de ton coach. Dans Safari, touche «${NB}Copier mon suivi${NB}», puis reviens ici.`);
 }
 
-/**
- * Le texte à copier dans Safari : tout ce qui est rangé ici, avec les réglages. Rejette si le stockage ne répond pas.
- * @param {number} [now] @returns {Promise<{ text: string, who: TransferWho|null }>}
- */
-export async function makeTransfer(now = Date.now()) {
+/** Tout ce qui est rangé ici, avec les réglages. Rejette si le stockage ne répond pas. @param {number} now @returns {Promise<Transfer>} */
+async function readHere(now) {
   if (store.has()) await store.flush(); // les derniers changements d'abord
   const keys = /** @type {any[]} */ ((await idbKeys("worlds")) || []);
   /** @type {Partial<Record<Ns, World>>} */
@@ -215,24 +219,70 @@ export async function makeTransfer(now = Date.now()) {
     const r = await idbReadWorld(ns);
     if (r && isObj(r.world)) worlds[ns] = r.world;
   }
-  /** @type {Transfer} */
-  const t = { format: TRANSFER_FORMAT, v: 1, at: new Date(now).toISOString(), worlds, kv: localSettings() };
-  return { text: await encodeTransfer(t), who: worlds.demo || worlds.solo ? whoOf(t) : null };
+  return { format: TRANSFER_FORMAT, v: 1, at: new Date(now).toISOString(), worlds, kv: localSettings() };
 }
 
 /**
- * Range un suivi collé sur cet appareil (remplace les espaces qu'il contient, garde les autres) ; renvoie l'adresse à
- * rouvrir. Rejette si l'écriture échoue : ce qui était rangé ici reste alors tel quel pour les espaces non écrits.
- * @param {Transfer} t @returns {Promise<string>}
+ * Le texte à copier dans Safari : tout ce qui est rangé ici, avec les réglages ; `files` : les photos et vocaux qui n'y
+ * entrent pas. Rejette si le stockage ne répond pas.
+ * @param {number} [now] @returns {Promise<{ text: string, who: TransferWho|null, files: { photos: number, vocaux: number } }>}
  */
-export async function applyTransfer(t) {
-  if (store.has()) await store.flush();
-  for (const ns of SPACES) {
-    const w = t.worlds[ns];
-    if (!w) continue;
-    const res = await idbWriteWorld(ns, repair({ ...w }, ns));
-    if (!res.ok) throw new Error(`écriture de l'espace ${ns} refusée`);
+export async function makeTransfer(now = Date.now()) {
+  const t = await readHere(now);
+  return { text: await encodeTransfer(t), who: t.worlds.demo || t.worlds.solo ? whoOf(t) : null, files: fileCounts(t) };
+}
+
+/** `mon-suivi-complet-elan-AAAA-MM-JJ.json` @param {number} now */
+export const transferFileName = now => `mon-suivi-complet-${APP_NAME.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()}-${dayKey(now, phoneTz() || "Europe/Paris")}.json`;
+/** Le même suivi, dans un fichier, photos et notes vocales comprises (VE-08). @param {number} now @param {(done: number, total: number) => void} [onStep] */
+export async function transferFile(now, onStep) {
+  const t = await readHere(now);
+  return buildFile(/** @type {any} */ (t), filesOf(t), onStep);
+}
+
+/** Les photos et vocaux d'un fichier : à lire une fois, combien il y en a, combien n'y sont pas.
+ * @typedef {{ lines: AsyncGenerator<string>, inside: { photos: number, vocaux: number }, lack: { photos: number, vocaux: number } }} FileMedia */
+/**
+ * Relit un fichier choisi : le suivi complet, ou une sauvegarde du mode solo. `files` : ses photos, à ranger avec
+ * `applyTransfer`. @param {Blob} file @returns {Promise<{ res: Pasted, files: FileMedia|null }>}
+ */
+export async function readFile(file) {
+  try {
+    const { raw, files: lines } = await openBackup(file);
+    // Une sauvegarde du mode solo : un suivi qui n'a que cet espace.
+    const t = isObj(raw) && raw.format === "elan1-solo" ? { format: TRANSFER_FORMAT, v: 1, at: raw.exporteLe, worlds: { solo: raw.world }, kv: {} } : raw;
+    const res = checkTransfer(t);
+    if (res.kind !== "suivi") return { res: no(`Ce fichier n'est ni ton suivi ni une sauvegarde ${APP_NAME}.`), files: null };
+    const all = filesOf(res.transfer), keys = new Set(raw.medias && Array.isArray(raw.medias.cles) ? raw.medias.cles : []);
+    return { res, files: lines && { lines, inside: countMedia(all.filter(m => keys.has(keyOf(m)))), lack: countMedia(all.filter(m => !keys.has(keyOf(m)))) } };
+  } catch (e) {
+    if (e instanceof BackupError) return { res: no(e.message), files: null };
+    throw e;
   }
+}
+
+/**
+ * Range un suivi collé (ou venu d'un fichier, `files` : ses photos, rangées d'abord) sur cet appareil (remplace les espaces
+ * qu'il contient, garde les autres) ; renvoie l'adresse à rouvrir. Une photo qui n'est pas venue ne laisse pas de case
+ * vide. Rejette si l'écriture échoue (ou `BackupError` si le fichier a été coupé en route : dans Safari, tout est encore
+ * là) : ce qui était rangé ici reste alors tel quel pour les espaces non écrits.
+ * @param {Transfer} t @param {AsyncGenerator<string>|null} [files] @param {(done: number, total: number) => void} [onStep] @returns {Promise<string>}
+ */
+export async function applyTransfer(t, files = null, onStep) {
+  if (store.has()) await store.flush();
+  const wanted = filesOf(t);
+  const { written, absent, cut } = await restoreFiles(files, wanted, onStep);
+  try {
+    if (cut && absent.length) throw new BackupError(`Ce fichier est incomplet${NB}: il a été coupé en route. Dans Safari, enregistre-le à nouveau.`);
+    for (const ns of SPACES) {
+      const w = t.worlds[ns];
+      if (!w) continue;
+      const res = await idbWriteWorld(ns, withoutPhotos(repair({ ...w }, ns), absent.filter(m => m.ns === ns)));
+      if (!res.ok) throw new Error(`écriture de l'espace ${ns} refusée`);
+    }
+  } catch (e) { await dropFiles(written); throw e; }
+  // Ménage : les fichiers des espaces remplacés que plus rien ne cite.
+  for (const ns of SPACES) if (t.worlds[ns]) await tidyFiles(ns, wanted).catch(() => { /* place perdue, rien de plus */ });
   for (const [k, v] of Object.entries(t.kv)) {
     if (!k.startsWith(LS_PREFIX) || LOCAL_ONLY.has(k)) continue; // jamais une clé d'une autre app de la même adresse
     try { localStorage.setItem(`${LS_PREFIX}${k.slice(LS_PREFIX.length)}`, v); } catch { /* stockage plein : réglages par défaut */ }

@@ -1,7 +1,7 @@
 // @ts-check
 /* Mes données : document lisible « Mon suivi » (HTML, EQ-29), fichier technique pour une autre application (JSON,
-   portabilité) et sauvegarde du mode solo (export / restauration avec validation stricte). Les fonctions de calcul
-   sont pures ; seul `downloadText` touche au navigateur. */
+   portabilité) et sauvegarde du mode solo (export / restauration avec validation stricte). Les photos et les notes vocales
+   sont dans les trois (VE-08, shared/backup-file.js). Le geste d'enregistrer est dans settings-files.js. */
 import { repair } from "../../lib/store.js";
 import { APP_NAME, VERSION } from "../../config.js";
 import { dayKey, fmtLong, fmtTime, isKey } from "../../lib/dates.js";
@@ -14,13 +14,13 @@ import { SCOPES } from "./privacy-scopes.js";
 import { equipLabel } from "./onboarding-solo.js";
 import { LEVEL_NAME, LEVEL_TEXT } from "./settings-words.js";
 import { coachOnDevice } from "../../engine/reach.js";
+import { tzOf } from "../../engine/index.js";
+import { MARK, buildDocument, buildFile, mediaOf, mediaText } from "../shared/backup-file.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 
 const BACKUP_FORMAT = "elan1-solo";
 const EXPORT_FORMAT = "elan1-mes-donnees";
-/** Taille maximale d'un fichier de sauvegarde accepté (octets). */
-export const MAX_BACKUP_BYTES = 25 * 1024 * 1024;
 
 /** « elan » (nom de l'app sans accent ni espace) pour les noms de fichiers. */
 const slug = () => APP_NAME.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "app";
@@ -34,10 +34,11 @@ export const backupFileName = (now, tz) => `sauvegarde-${slug()}-${dayKey(now, t
 
 /**
  * Toutes MES données, lisibles : profil, programme, journées, messages, bilans, échanges avec l'assistant, reçus.
- * Jamais les notes privées du coach, ses étiquettes ni le code d'invitation.
- * @param {World} w @param {string} clientId @param {number} now
+ * Jamais les notes privées du coach, ses étiquettes ni le code d'invitation. `files` : les photos et vocaux suivent, dans
+ * « fichiers » (`exportFile`).
+ * @param {World} w @param {string} clientId @param {number} now @param {boolean} [files]
  */
-export function myDataExport(w, clientId, now) {
+export function myDataExport(w, clientId, now, files = false) {
   const c = w.clients.find(x => x.id === clientId);
   if (!c) return null;
   const { notes, tags, invite, ...profil } = /** @type {any} */ (c);
@@ -48,7 +49,7 @@ export function myDataExport(w, clientId, now) {
     app: APP_NAME,
     version: VERSION,
     exporteLe: new Date(now).toISOString(),
-    aSavoir: "Les photos et les notes vocales ne sont pas dans ce fichier : seuls leurs repères y figurent.",
+    aSavoir: files ? "Les photos et les notes vocales sont dans « fichiers », en base64 ; « blobId » dit où chacune est citée. « medias » les compte." : "Aucune photo ni note vocale dans tes données.",
     coach: w.coach ? { prenom: w.coach.firstName, nom: w.coach.lastName } : null,
     profil,
     programme: programs.find(p => p.id === c.programId) || null,
@@ -139,11 +140,12 @@ const dayText = key => esc(isKey(key) ? `${fmtLong(key)} ${key.slice(0, 4)}` : k
 /**
  * « Mon suivi » : MES données, en clair, dans un document HTML qui s'ouvre partout (téléphone, ordinateur, imprimante).
  * Mêmes données que l'export technique, sans les notes privées du coach, ses étiquettes ni le code d'invitation.
- * Les photos et les notes vocales n'y sont pas (seulement leur trace). Pur : null si l'élève n'existe pas.
- * @param {World} w @param {string} clientId @param {number} now @param {string} tz
+ * Photos et notes vocales : à la fin (`documentFile` les y met, à `MARK`) ; `load` dit combien y sont, et combien n'y sont
+ * pas. Pur : null si l'élève n'existe pas.
+ * @param {World} w @param {string} clientId @param {number} now @param {string} tz @param {Pick<import("../shared/backup-file.js").Load, "kept"|"left"|"lost">|null} [load]
  * @returns {string|null}
  */
-export function myDataHtml(w, clientId, now, tz) {
+export function myDataHtml(w, clientId, now, tz, load = null) {
   const c = /** @type {any} */ (w.clients.find(x => x.id === clientId));
   if (!c) return null;
   const coach = w.coach;
@@ -263,6 +265,13 @@ export function myDataHtml(w, clientId, now, tz) {
     .map((/** @type {any} */ p) => [dayText(p.date), esc(p.label || ""), esc(eur(p.amount)), esc(PAYMENT_WORDS[p.status] || "")]);
 
   const today = dayKey(now, tz);
+  const files = load && load.kept.photos + load.kept.vocaux > 0 ? load.kept : null;
+  const lack = load ? { photos: load.left.photos + load.lost.photos, vocaux: load.left.vocaux + load.lost.vocaux } : { photos: 0, vocaux: 0 };
+  const capital = (/** @type {string} */ s) => esc(s.replace(/^./, ch => ch.toUpperCase()));
+  const mediaNote = [
+    files ? `${capital(mediaText(files))} : à la fin du document. Il contient tout ton suivi${files.photos ? " et tes photos" : ""} : garde-le pour toi.` : "",
+    lack.photos + lack.vocaux > 0 ? `${capital(mediaText(lack))} ${lack.photos + lack.vocaux > 1 ? "n'y sont" : "n'y est"} pas : ${load && load.left.photos + load.left.vocaux > 0 ? "c'était trop lourd pour un seul document" : "plus sur ce téléphone"}.` : "",
+  ].filter(Boolean).join(" ");
   const body = [
     section("Profil", profileHtml),
     section(unreached ? `Ce que tu acceptes de partager avec ${coachName}` : `Ce que ${coachName} voit`, shareHtml),
@@ -277,11 +286,12 @@ export function myDataHtml(w, clientId, now, tz) {
     section("Bilans de la semaine", checkins.length ? table(["Semaine", "Ce que tu as dit"], checkins) : ""),
     section("Questions à l'assistant", asked.length ? table(["Jour", "Question", "Réponse"], asked) : ""),
     section("Paiements", coach && pays.length ? table(["Échéance", "Pour", "Montant", "État"], pays) : ""),
+    files ? section(files.photos ? (files.vocaux ? "Photos et notes vocales" : "Photos") : "Notes vocales", `<div class="medias">${MARK}</div>`) : "",
   ].join("");
   const title = `Mon suivi — ${first}`;
   return `<!DOCTYPE html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'${files ? "; img-src data:; media-src data:" : ""}">
 <title>${esc(title)}</title>
 <style>
 body{font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#0E1117;background:#fff;margin:0;padding:24px 16px 48px}
@@ -289,14 +299,15 @@ main{max-width:760px;margin:0 auto}h1{font-size:26px;margin:0 0 4px}h2{font-size
 h3{font-size:16px;margin:16px 0 6px}p{margin:0 0 10px}.muted{color:#4A5161;font-size:14px}dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin:0}
 dt{font-weight:650}dd{margin:0}table{width:100%;border-collapse:collapse;font-size:15px}th,td{text-align:left;vertical-align:top;padding:8px 6px;border-bottom:1px solid #E3E5EA}td:last-child{overflow-wrap:anywhere}
 th{font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:#4A5161}ul{margin:0 0 8px;padding-left:20px}.note{background:#F2F3F6;border-radius:10px;padding:10px 12px}
+.medias{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:14px}figure{margin:0;break-inside:avoid}figure img{display:block;width:100%;height:auto;border-radius:10px}figure audio{width:100%}figcaption{font-size:14px;color:#4A5161;margin-top:4px}
 @media (max-width:480px){table,tbody,tr,td{display:block}thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}tr{padding:8px 0;border-bottom:1px solid #E3E5EA}td{border:0;padding:2px 0;overflow-wrap:anywhere}td::before{content:attr(data-label) " ";font-weight:650;color:#4A5161}dl{grid-template-columns:1fr;gap:0}dd{margin:0 0 8px}}
 @media print{body{padding:0}h2{break-after:avoid}tr{break-inside:avoid}}
 </style></head>
 <body><main>
 <h1>${esc(title)}</h1>
 <p class="muted">Créé par ${esc(APP_NAME)} le ${dayText(today)}${coach ? `, suivi avec ${esc(coachName)}` : ""}.</p>
-<p class="note">Les photos et les notes vocales ne sont pas dans ce document : seule leur trace y figure.</p>
-${body}
+${mediaNote ? `<p class="note">${mediaNote}</p>
+` : ""}${body}
 <p class="muted">Une version technique de ces données existe pour une autre application : Moi, puis « Exporter vers une autre app ».</p>
 </main></body></html>
 `;
@@ -307,6 +318,23 @@ export function soloBackup(w, now) {
   return { format: BACKUP_FORMAT, app: APP_NAME, version: VERSION, exporteLe: new Date(now).toISOString(), world: w };
 }
 
+/* ---------- Les mêmes, photos et notes vocales dedans (VE-08) ---------- */
+/** @typedef {(done: number, total: number) => void} OnStep */
+
+/** Le fichier de sauvegarde, avec ses photos et vocaux. @param {World} w @param {number} now @param {OnStep} [onStep] */
+export const backupFile = (w, now, onStep) => buildFile(soloBackup(w, now), mediaOf(w), onStep);
+/** L'export technique, avec ses photos et vocaux. @param {World} w @param {string} clientId @param {number} now @param {OnStep} [onStep] */
+export const exportFile = (w, clientId, now, onStep) => buildFile(/** @type {any} */ (myDataExport(w, clientId, now, true)), mediaOf(w, clientId), onStep);
+/** Le document lisible, avec ses photos et vocaux. @param {World} w @param {string} clientId @param {number} now @param {string} tz @param {OnStep} [onStep] */
+export function documentFile(w, clientId, now, tz, onStep) {
+  const list = mediaOf(w, clientId);
+  const caption = (/** @type {import("../shared/backup-file.js").Media} */ m) => {
+    const day = m.date || (m.at ? dayKey(m.at, tz) : "");
+    return `${m.what === "vocal" ? "Note vocale" : m.label ? esc(m.label) : "Photo"}${day ? `, ${dayText(day)}` : ""}`;
+  };
+  return buildDocument(load => /** @type {string} */ (myDataHtml(w, clientId, now, tz, load)), list, caption, onStep);
+}
+
 const ID_RE = /^[A-Za-z0-9_.:-]{1,80}$/;
 const KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
 /** @param {any} v */
@@ -315,8 +343,8 @@ const isObj = v => !!v && typeof v === "object" && !Array.isArray(v);
 /**
  * Relit une sauvegarde solo. Validation stricte : la moindre incohérence refuse le fichier (rien n'est remplacé).
  * @param {unknown} raw objet issu de JSON.parse
- * @returns {{ ok: true, world: World, firstName: string, days: number, sessions: number, savedAt: string }
- *   | { ok: false, why: string }}
+ * @returns {{ ok: true, world: World, firstName: string, days: number, sessions: number, savedAt: string, savedMs: number }
+ *   | { ok: false, why: string }}  `savedAt` : le jour, chez l'élève ; `savedMs` : l'instant (0 s'il manque)
  */
 export function validateSoloBackup(raw) {
   const no = (/** @type {string} */ why) => /** @type {{ok: false, why: string}} */ ({ ok: false, why });
@@ -350,58 +378,7 @@ export function validateSoloBackup(raw) {
   for (const key of ["messages", "checkins", "decisions"]) if (w[key] !== undefined && (!Array.isArray(w[key]) || w[key].length > 50000)) return no("Sauvegarde abîmée : une liste est illisible.");
   if (w.assistant !== undefined && !isObj(w.assistant)) return no("Sauvegarde abîmée : les échanges avec l'assistant sont illisibles.");
   const world = repair({ ...w, coach: null, me: { clientId: me.id } }, "solo");
-  const savedAt = typeof r.exporteLe === "string" && /^\d{4}-\d{2}-\d{2}T/.test(r.exporteLe) ? r.exporteLe.slice(0, 10) : "";
-  return { ok: true, world, firstName: String(me.firstName).trim().slice(0, 40), days, sessions, savedAt };
-}
-
-/**
- * Télécharge « Mon suivi », le document lisible ; renvoie le nom du fichier, ou "" si l'appareil a refusé.
- * @param {World} w @param {string} clientId @param {number} now @param {string} tz
- */
-export function downloadMyData(w, clientId, now, tz) {
-  const doc = myDataHtml(w, clientId, now, tz);
-  const name = readableFileName(now, tz);
-  return doc && downloadText(doc, "text/html", name) ? name : "";
-}
-
-/**
- * Télécharge « mes données » en fichier technique (JSON), pour une autre application ; renvoie le nom du fichier, ou
- * "" si l'appareil a refusé.
- * @param {World} w @param {string} clientId @param {number} now @param {string} tz
- */
-export function downloadMyDataJSON(w, clientId, now, tz) {
-  const data = myDataExport(w, clientId, now);
-  const name = exportFileName(now, tz);
-  return data && downloadJSON(data, name) ? name : "";
-}
-
-/**
- * Télécharge un objet en fichier JSON (lien temporaire, aucune donnée envoyée).
- * @param {unknown} data @param {string} filename @returns {boolean}
- */
-export function downloadJSON(data, filename) {
-  return downloadText(JSON.stringify(data, null, 2), "application/json", filename);
-}
-
-/**
- * Télécharge un texte en fichier (lien temporaire, aucune donnée envoyée).
- * @param {string} text @param {string} type @param {string} filename @returns {boolean}
- */
-export function downloadText(text, type, filename) {
-  try {
-    const blob = new Blob([text], { type: `${type};charset=utf-8` });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    a.rel = "noopener";
-    a.style.display = "none";
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
-    return true;
-  } catch {
-    return false;
-  }
+  const savedMs = (typeof r.exporteLe === "string" && /^\d{4}-\d{2}-\d{2}T/.test(r.exporteLe) && Date.parse(r.exporteLe)) || 0;
+  const mine = world.clients.find(c => c.id === me.id);
+  return { ok: true, world, firstName: String(me.firstName).trim().slice(0, 40), days, sessions, savedAt: savedMs ? dayKey(savedMs, mine ? tzOf(mine) : "Europe/Paris") : "", savedMs };
 }

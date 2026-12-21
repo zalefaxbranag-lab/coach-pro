@@ -764,3 +764,7 @@
 .sh-ask .h3 { font-size: 17px; }
 .sh-late-note { padding: 8px 4px 0; }
 @media (hover: hover) { .sh-set:hover, .sh-late-row:not(:disabled):hover { background: var(--surface-2); } }
+.sh-inside { display: grid; gap: 10px; }
+.sh-inside > div { display: flex; gap: 10px; align-items: flex-start; font-size: 15px; line-height: 1.4; }
+.sh-inside svg { width: 18px; height: 18px; flex: none; color: var(--text-3); margin-top: 1px; }
+.transfer-copy p { margin: 0; }
