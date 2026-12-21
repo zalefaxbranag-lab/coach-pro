@@ -271,7 +271,7 @@ function sinceChoice(hist, item) {
 const handOf = ex => (ex && ex.perHand ? " par haltère" : "");
 
 /** Séances qui servent de référence : normales ou prudentes, ni légères, ni de semaine allégée. @param {HistEntry[]} hist */
-const usableOf = hist => (Array.isArray(hist) ? hist : []).filter(h => h && h.mode !== "legere" && !h.deload && Array.isArray(h.sets) && h.sets.length);
+export const usableOf = hist => (Array.isArray(hist) ? hist : []).filter(h => h && h.mode !== "legere" && !h.deload && Array.isArray(h.sets) && h.sets.length);
 
 /**
  * Coupure de l'exercice le jour de la séance (`breakFor`) : `days`, jours depuis la dernière fois ; `cut`, part de charge à
@@ -626,17 +626,16 @@ function progressionDecision(decisions, clientId, itemId, logId) {
  * @param {string|null} coach  prénom du coach (« ton coach » s'il est inconnu) ; null en solo
  */
 function historyHold(D, clientId, it, ex, hist, decisions, R, coach) {
-  if (!hist.length || isNum(coachSetting(it, hist).kg)) return "";
-  const lastH = hist[hist.length - 1];
+  const lastH = usableOf(hist).pop();
+  if (!lastH || isNum(coachSetting(it, hist).kg)) return "";
   const lastPain = painOf(D[lastH.date] && D[lastH.date].readiness);
   if (lastH.mode && lastH.mode !== "normale" && !lastH.reprise) return "Dernière séance adaptée : on garde la même charge.";
   if (lastPain && lastPain.score > 0 && ex && ex.zones.includes(lastPain.zone)) return `Douleur ${zoneAu(lastPain.zone)} la dernière fois : on garde la même charge.`;
-  if (lastH.by === "coach") return "";
   const dec = progressionDecision(decisions, clientId, it.id, lastH.logId);
-  if (dec && dec.status === "proposee") return coach ? `Hausse proposée à ${coach} : même charge en attendant son accord.` : "Hausse en attente : même charge pour l'instant.";
+  if (dec && dec.status === "proposee" && !R.autoProgression) return coach ? `Hausse proposée à ${coach} : même charge en attendant son accord.` : "Hausse en attente : même charge pour l'instant.";
   if (dec && dec.status === "refusee") return coach ? `${coach === "ton coach" ? "Ton coach préfère" : `${coach} préfère`} garder la même charge pour l'instant.` : "Hausse écartée : même charge pour l'instant.";
   if (dec && dec.status === "annulee") return "Hausse annulée : même charge.";
-  if (!dec && !R.autoProgression) return coach ? `Hausse à valider par ${coach} : même charge pour l'instant.` : "Hausse en attente : même charge pour l'instant.";
+  if (!dec && !R.autoProgression && lastH.by !== "coach") return coach ? `Hausse à valider par ${coach} : même charge pour l'instant.` : "Hausse en attente : même charge pour l'instant.";
   return "";
 }
 

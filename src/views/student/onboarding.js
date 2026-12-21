@@ -24,7 +24,7 @@ import { isCareZone } from "../../domain/zones.js";
 import { GOALS, programSummary, sessionMinutes, itemsOf } from "../../domain/program.js";
 import { firstOfferLine, planCount, planOn, versionOf } from "./first-offer.js";
 import { initials, clean, cap, plural } from "../../lib/format.js";
-import { dayName, fmtDayRel, weekday } from "../../lib/dates.js";
+import { dayName, fmtDayRel, weekday, phoneTz } from "../../lib/dates.js";
 import { FlowFrame, Chrono, StepTitle, BigChoice, PendingButton, pointTo, HOLD_MS } from "./onboarding-flow.js";
 import { HealthQuestions, HealthAdvice, allAnswered, answeredCount, zonesAsked } from "./health-questions.js";
 import { ScopeRow } from "./privacy-rows.js";
@@ -428,7 +428,6 @@ const RHYTHM = [
 /** Réponses santé complètes pour un aperçu (les manquantes à « non » : l'aperçu ne s'en sert pas). @param {HealthForm} a @returns {HealthForm} */
 const fullAnswers = a => Object.fromEntries(HEALTH_IDS.map(id => [id, isAnswered(a[id]) ? a[id] : false]));
 /** Fuseau de l'appareil (sinon celui par défaut du moteur). */
-function deviceTz() { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined; } catch { return undefined; } }
 
 /** @param {{ base: string }} props */
 export function SoloOnboarding({ base }) {
@@ -463,7 +462,7 @@ export function SoloOnboarding({ base }) {
     if (step !== last || !chosen || !goal || !level || !days) return null;
     const now = Date.now();
     const draft = buildSoloWorld({ firstName: clean(name, 40) || "Moi", goal, level, days, answers: fullAnswers(answers),
-      templateId: chosen.template.id, timezone: deviceTz(), equipment: equipmentOf(preset, extras) }, now);
+      templateId: chosen.template.id, timezone: phoneTz(), equipment: equipmentOf(preset, extras) }, now);
     const me = draft ? draft.clients[0] : null;
     return draft && me ? firstSession(draft, me, now) : null;
   }, [step, chosen, goal, level, days, preset, extras]);
@@ -485,7 +484,7 @@ export function SoloOnboarding({ base }) {
     const now = Date.now();
     const world = buildSoloWorld({
       firstName: clean(name, 40), goal, level, days, answers, zones, templateId: chosen.template.id,
-      timezone: deviceTz(), appVersion: VERSION, equipment: equipmentOf(preset, extras),
+      timezone: phoneTz(), appVersion: VERSION, equipment: equipmentOf(preset, extras),
     }, now);
     if (!world) {
       setCreating(false);

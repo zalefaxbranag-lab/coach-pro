@@ -11,10 +11,10 @@ import { clearanceWait } from "./alerts.js";
 import { isCareZone, zoneLabel } from "../domain/zones.js";
 import { agenda } from "./agenda.js";
 import { readinessMode, painOf, zoneAu, zoneLe, longPain, prudentWhy } from "./readiness.js";
-import { itemHistory, nextTarget, coachSetting, targetHelp } from "./progression.js";
+import { itemHistory, nextTarget, coachSetting, targetHelp, usableOf } from "./progression.js";
 import { repriseOf, repriseWhy } from "./reprise.js";
 import { nutritionFor, nutritionModeOf } from "./nutrition.js";
-import { normRules, isNum, round05, sessionOf, logsOf, setsOf, openLog, clientOf, daysOf, programFor, rulesOf, todayOf, ageAt, rulesKey, carriedLog, LIVE_MS, roundSec, dn, kn, mondayDn, findSessionAny } from "./util.js";
+import { normRules, isNum, round05, sessionOf, logsOf, setsOf, openLog, clientOf, daysOf, programFor, rulesOf, todayOf, ageAt, rulesKey, carriedLog, LIVE_MS, roundSec, dn, kn, mondayDn, sessionOfLog } from "./util.js";
 import { plural } from "../lib/format.js";
 import { doneOf } from "./words.js";
 
@@ -118,7 +118,7 @@ export function setCounts(log, session = null) {
  */
 export function logSetCounts(world, clientId, log) {
   if (!log) return { work: 0, warm: 0 };
-  return setCounts(log, Array.isArray(log.warm) ? null : findSessionAny(world, clientId, log.sessionId));
+  return setCounts(log, Array.isArray(log.warm) ? null : sessionOfLog(world, clientId, log));
 }
 
 /**
@@ -637,7 +637,9 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   const coach = opts.solo ? null : opts.coachName || "ton coach";
   /** @type {Session|null} */
   let session = null;
-  if (opts.sessionId) session = sessionOf(program, opts.sessionId);
+  // Programme changé pendant la séance : elle garde le contenu qu'elle avait au départ (`log.session`).
+  if (log && log.session && (!opts.sessionId || opts.sessionId === log.sessionId)) session = log.session;
+  else if (opts.sessionId) session = sessionOf(program, opts.sessionId);
   else if (log) session = sessionOf(program, log.sessionId);
   else if (ag.today.kind === "seance" && ag.today.sessionId) session = sessionOf(program, ag.today.sessionId);
   // Séance express : celle proposée par l'agenda, et une fois commencée, celle notée dans son journal (elle reste
@@ -787,17 +789,18 @@ function buildPlan(client, program, days, R, now, opts, carried) {
         if (hurt) hold = `Douleur ${zoneAu(hurt)} aujourd'hui : pas de hausse de charge sur cet exercice.`;
         else if (mode === "prudente") hold = "Séance prudente : on garde la même charge.";
         else if (deload) hold = "Semaine allégée : pas de hausse de charge.";
-        else if (!sub && hist.length && !isNum(coachSetting(it, hist).kg)) { // charge choisie par le coach après ces séances : son accord
-          const lastH = hist[hist.length - 1];
+        else if (!sub && usableOf(hist).length && !isNum(coachSetting(it, hist).kg)) { // charge choisie par le coach après ces séances : son accord
+          const lastH = /** @type {import("./progression.js").HistEntry} */ (usableOf(hist).pop()); // la séance de référence, jamais celle d'une semaine allégée
           const lastPain = painOf(D[lastH.date] && D[lastH.date].readiness);
           if (lastH.mode && lastH.mode !== "normale" && !lastH.reprise) hold = "Dernière séance adaptée : on garde la même charge.";
           else if (lastPain && lastPain.score > 0 && ex && ex.zones.includes(lastPain.zone)) hold = `Douleur ${zoneAu(lastPain.zone)} la dernière fois : on garde la même charge.`;
-          else if (lastH.by !== "coach") {
+          else {
+            // Seule la règle d'aujourd'hui compte : en automatique, une hausse restée « proposée » ne bloque plus rien.
             const dec = progressionDecision(opts.decisions, client.id, it.id, lastH.logId);
-            if (dec && dec.status === "proposee") hold = coach ? `Hausse proposée à ${coach} : même charge en attendant son accord.` : "Hausse en attente : même charge pour l'instant.";
+            if (dec && dec.status === "proposee" && !R.autoProgression) hold = coach ? `Hausse proposée à ${coach} : même charge en attendant son accord.` : "Hausse en attente : même charge pour l'instant.";
             else if (dec && dec.status === "refusee") hold = coach ? `${coach === "ton coach" ? "Ton coach préfère" : `${coach} préfère`} garder la même charge pour l'instant.` : "Hausse écartée : même charge pour l'instant.";
             else if (dec && dec.status === "annulee") hold = "Hausse annulée : même charge.";
-            else if (!dec && !R.autoProgression) hold = coach ? `Hausse à valider par ${coach} : même charge pour l'instant.` : "Hausse en attente : même charge pour l'instant.";
+            else if (!dec && !R.autoProgression && lastH.by !== "coach") hold = coach ? `Hausse à valider par ${coach} : même charge pour l'instant.` : "Hausse en attente : même charge pour l'instant.";
           }
         }
         // Prescription de base, ou celle de l'exercice de remplacement (la sienne s'il se mesure autrement, S-P2-9)

@@ -8,7 +8,7 @@ import { clientOf, daysOf, programFor, rulesOf, todayOf, isNum, awaitingInvite }
 import { nextStartOf } from "./pause.js";
 import { arr } from "./ops.js";
 
-export { ENGINE_VERSION, DEFAULT_RULES, DEFAULT_TZ, normRules, rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, coachTzOf, dayWord, secTxt, roundSec, replyHoursOf, awaitingInvite, countsForAgenda, inPersonOn, endDot } from "./util.js";
+export { ENGINE_VERSION, DEFAULT_RULES, DEFAULT_TZ, normRules, rulesOf, clientOf, daysOf, programFor, programOfLog, todayOf, tzOf, coachTzOf, dayWord, secTxt, roundSec, replyHoursOf, awaitingInvite, countsForAgenda, inPersonOn, endDot } from "./util.js";
 export { agenda, scheduleOf, AGENDA_KINDS, weekdayName, progressOf, moveAt, aJour, deJour } from "./agenda.js";
 export { todayPlan, todayFor, sessionInProgress, alternativeFor, replacementItem, zonesOf, activeMs, activeMinutes, activityEnd, lastActivity, PAUSE_MS, TAIL_MS, equipmentOf, unfinishedSessions } from "./session.js";
 // Ce qui compte dans une séance (NE-06, NE-07) : une seule règle, l'échauffement et la mobilité à part.

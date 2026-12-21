@@ -109,7 +109,7 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
   useWakeLock();
   const log = /** @type {SessionLog} */ (plan.log);
   const level = me.level || "essentiel";
-  const program = E.programFor(w, me.id);
+  const program = E.programOfLog(w, me.id, log);
   /** @param {string} id */
   const progItem = id => (program ? findItem(program, id)?.item || null : null);
   /** Démo vidéo du coach (K4) : celle de l'exercice prévu, jamais après un remplacement. @param {PlanItem} it */

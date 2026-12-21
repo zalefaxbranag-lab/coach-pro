@@ -75,9 +75,9 @@ export function SessionPreviewSheet({ base, me, w, sessionId, now, onClose, asid
  */
 export function HistorySheet({ me, w, entry, mode, base, onClose }) {
   const nav = useNav();
-  const program = E.programFor(w, me.id);
   const level = me.level || "essentiel";
   const log = entry.log;
+  const program = E.programOfLog(w, me.id, log);
   const tz = E.tzOf(me);
   const groups = groupSets(log.sets || []);
   const prs = countRecords(log.sets);

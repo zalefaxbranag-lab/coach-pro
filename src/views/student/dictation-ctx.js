@@ -37,7 +37,7 @@ export function dicteeCtx(w, clientId, now) {
   };
   const plan = E.todayFor(w, clientId, now);
   if (plan && plan.kind === "seance" && plan.sessionId && Array.isArray(plan.items) && plan.items.length) {
-    const program = E.programFor(w, clientId);
+    const program = E.programOfLog(w, clientId, plan.log);
     ctx.session = { name: plan.name || "Séance du jour", items: plan.items.slice(0, 40).map(pi => itemCtx(pi, program)) };
   }
   return ctx;

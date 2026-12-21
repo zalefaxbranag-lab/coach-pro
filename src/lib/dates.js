@@ -128,6 +128,8 @@ export function fmtTime(ts, tz) {
   const p = partsIn(ts, tz);
   return `${p.h} h ${pad(p.mi)}`;
 }
+/** Fuseau du téléphone à cet instant (il change en voyage), ou undefined s'il est illisible. @returns {string|undefined} */
+export function phoneTz() { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined; } catch { return undefined; } }
 /** @type {string|undefined} */
 let devTz;
 /** Fuseau de l'appareil (repli : Paris). */

@@ -406,6 +406,22 @@ export function programFor(w, clientId) {
 /** Séance d'un programme. @param {Program|null|undefined} p @param {string} id @returns {Session|null} */
 export const sessionOf = (p, id) => (p && Array.isArray(p.sessions) ? p.sessions.find(s => s && s.id === id) || null : null);
 /**
+ * Séance d'un journal : son contenu gardé quand le programme a changé pendant qu'elle était en cours (`log.session`),
+ * sinon celle du programme (`findSessionAny`).
+ * @param {World} w @param {string} clientId @param {SessionLog} log @returns {Session|null}
+ */
+export const sessionOfLog = (w, clientId, log) => log.session || findSessionAny(w, clientId, log.sessionId);
+/**
+ * Programme d'un élève tel que la séance d'un journal l'a commencé : celui d'aujourd'hui, avec le contenu gardé de cette
+ * séance s'il a changé depuis. Pour les écrans de la séance (notes, vidéo, fourchette de chaque exercice).
+ * @param {World} w @param {string} clientId @param {SessionLog|null|undefined} log @returns {Program|null}
+ */
+export function programOfLog(w, clientId, log) {
+  const p = programFor(w, clientId), s = log && log.session;
+  if (!p || !s) return p;
+  return { ...p, sessions: p.sessions.some(x => x && x.id === s.id) ? p.sessions.map(x => (x && x.id === s.id ? s : x)) : [...p.sessions, s] };
+}
+/**
  * Séance retrouvée dans le programme courant, sinon dans les anciens programmes de l'élève.
  * @param {World} w @param {string} clientId @param {string} sessionId @returns {Session|null}
  */

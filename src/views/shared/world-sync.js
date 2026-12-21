@@ -4,13 +4,26 @@
 import { html, useEffect } from "../../lib/html.js";
 import { store, useWorld } from "../../lib/store.js";
 import * as E from "../../engine/index.js";
+import { invitedPhone } from "../../engine/reach.js";
 import * as LIVE from "../../demo/live.js";
+import { phoneTz } from "../../lib/dates.js";
+
+/**
+ * Téléphone de l'élève lui-même (espace solo, ou arrivé par un lien) : sa journée suit l'heure de son téléphone, en
+ * voyage aussi (C14). Jamais dans la démo partagée : le téléphone du coach n'est pas celui de l'élève.
+ * @param {import("../../lib/types.js").World} w @param {'demo'|'solo'} ns @param {string|undefined} tz @param {number} now
+ */
+export function followPhone(w, ns, tz, now) {
+  const me = w.me ? E.clientOf(w, w.me.clientId) : null;
+  if (!me || !tz || me.timezone === tz || !(ns === "solo" || invitedPhone(w))) return w;
+  return E.updateClient(w, { clientId: me.id, patch: { timezone: tz } }, now);
+}
 
 /** @param {'demo'|'solo'} ns */
 function syncNow(ns) {
   if (!store.has() || store.ns !== ns) return;
   const now = Date.now();
-  store.update("Mise à jour", w => E.syncWorld(w, now), { undoable: false });
+  store.update("Mise à jour", w => E.syncWorld(followPhone(w, ns, phoneTz(), now), now), { undoable: false });
 }
 
 /** @param {{ ns: 'demo'|'solo' }} props */

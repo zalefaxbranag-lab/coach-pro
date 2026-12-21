@@ -4,8 +4,8 @@
  * Jamais de NaN, d'infini ni de valeur négative (sauf la pente du poids, qui a un signe). Une valeur absente faute
  * de données reste `undefined`. Vue du coach : ce que l'élève ne partage pas est retiré.
  */
-import { scheduleOf, moveAt } from "./agenda.js";
-import { isNum, roundTo, mean, dn, kn, wdn, mondayDn, isKey, logsOf, setsOf, countsForAgenda, programStart, awaitingInvite, hasCounted, sessionOf } from "./util.js";
+import { scheduleOf, moveAt, pastRhythms, pairMadeUp } from "./agenda.js";
+import { isNum, roundTo, mean, dn, kn, wdn, mondayDn, isKey, logsOf, setsOf, countsForAgenda, programStart, awaitingInvite, hasCounted, sessionOf, inPersonOn } from "./util.js";
 import { painOf } from "./readiness.js";
 import { isRecordSet } from "./progression.js";
 import { activeMinutes, setCounts } from "./session.js";
@@ -131,6 +131,9 @@ export function plannedIn(client, program, days, from, to, today) {
   let planned = 0;
   /** @type {string[]} */
   const missed = [];
+  // Séances en plus du planning, et jours manqués qu'elles rattrapent dans la même semaine (`pairMadeUp`, C15).
+  /** @type {number[]} */
+  const extra = [], lost = /** @type {number[]} */ ([]);
   // Pauses du suivi, passées et en cours (src/engine/pause.js) : jours neutres, comme dans l'agenda.
   const offs = pausesOf(client, days, today);
   /** @param {number} d */
@@ -140,15 +143,16 @@ export function plannedIn(client, program, days, from, to, today) {
     if (s.mode === "fixe") {
       for (let d = lo; d <= hi; d++) {
         if (off(d)) { if (hasCounted(days[kn(d)])) planned++; continue; }
+        const day = days[kn(d)];
         // Séance déplacée (voir `moveAt`) : prévue le jour d'arrivée, pas le jour de départ.
         const mv = moveAt(days, kn(d), today);
-        if (mv ? mv.kind !== "in" : !s.days.includes(wdn(d))) continue;
-        const day = days[kn(d)];
-        if (day && day.sick) continue;
+        const due = mv ? mv.kind === "in" : s.days.includes(wdn(d));
+        for (let i = countedOn(day) - (due ? 1 : 0); i > 0; i--) extra.push(d);
+        if (!due || (day && day.sick)) continue;
         const done = hasCounted(day);
         if (d === t && !done) continue;
         planned++;
-        if (!done && d < t) missed.push(kn(d));
+        if (!done && d < t) { missed.push(kn(d)); if (!inPersonOn(client, kn(d), mv && mv.kind === "in" ? mv.from : null)) lost.push(d); }
       }
       return;
     }
@@ -180,9 +184,20 @@ export function plannedIn(client, program, days, from, to, today) {
     d = hi + 1;
   }
   neutral(d, Math.min(a - 1, b));
-  if (a <= b) judge(sc, a, b);
-  return { planned, missed };
+  // Planning changé en cours de programme (`program.rhythms`, C06) : chaque période avec ses jours.
+  let lo = a;
+  for (const r of a <= b ? pastRhythms(program) : []) {
+    if (r.to < lo) continue;
+    if (lo > b) break;
+    judge(r.sc, lo, Math.min(b, r.to));
+    lo = r.to + 1;
+  }
+  if (lo <= b) judge(sc, lo, b);
+  const made = extra.length ? pairMadeUp(lost, extra) : null;
+  return { planned, missed: made && made.size ? missed.filter(k => !made.has(dn(k))) : missed };
 }
+/** Séances comptées un jour (0 sans journée). @param {Day|undefined} day */
+const countedOn = day => logsOf(day).filter(countsForAgenda).length;
 
 /**
  * Programmes d'avant d'un élève (K7), valides et rangés par date de début.

@@ -443,6 +443,8 @@ export function dayStatus(d, mode) {
   if (d.status === "manquee") return { word: "Manquée", icon: "circle-x", tone: "danger" };
   if (d.status === "aujourdhui") return { word: "Aujourd'hui", icon: "circle-dot", tone: "accent" };
   if (d.status === "prevue") return { word: d.optional ? "Rattrapage possible" : plannedWord(mode), icon: "calendar", tone: "neutral" };
+  // Personne ne l'avait déplacée : l'élève l'a faite un autre jour de la même semaine (C15).
+  if (d.movedTo && d.madeUp) return { word: d.movedTo > d.date ? "Faite plus tard" : "Faite en avance", icon: "circle-check", tone: "ok" };
   if (d.movedTo) return { word: "Déplacée", icon: "calendar-clock", tone: "neutral" };
   return { word: "Repos", icon: "moon", tone: "neutral" };
 }

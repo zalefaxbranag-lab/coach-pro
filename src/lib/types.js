@@ -73,7 +73,7 @@
  *   sessions:Session[], notes?:string, coachNotes?:string, audience?:'debutant'|'intermediaire'|'confirme',
  *   source?:{kind:'bibliotheque'|'import'|'manuel', title?:string, lines?:string[]},
  *   version:number, updatedAt:number, templateId?:string, templateVersion?:number, clientId?:string,
- *   assignedAt?:number, templateItems?:Record<string, string>,
+ *   assignedAt?:number, rhythms?:{to:string, schedule:Schedule}[], templateItems?:Record<string, string>,
  *   templateHead?:{ name?:string, weeks?:string, notes?:string, goal?:string, level?:string, coachNotes?:string, audience?:string },
  *   templateSessions?:TemplateSession[] }} Program
  * name : le nom que l'élève voit (pour une copie d'élève, il peut différer du nom du modèle : nom nettoyé à
@@ -82,6 +82,8 @@
  * élève…), jamais montrées à l'élève, jamais dans un message ni dans la liste des changements envoyée à l'élève.
  * level : niveau de suivi dans l'app (Essentiel, Complet, Expert : ce que l'app montre et demande à l'élève).
  * audience : public visé (niveau sportif : débutant, intermédiaire, confirmé), facultatif.
+ * rhythms (copie d'un élève) : plannings d'avant, quand le coach a changé les jours en route : `to`, dernier jour où il
+ * valait (12 au plus) ; chaque jour passé se juge avec le sien (`scheduleAt`, engine/agenda.js).
  * assignedAt : assignation à l'élève (début du programme). Empreintes d'une copie d'élève : le modèle tel qu'il était
  * à la copie ou à la dernière mise à jour (base de la fusion à trois voies, `mergeCopyDetail` : la copie ne reçoit que
  * ce que le modèle a changé depuis, ce que le coach a changé pour l'élève reste, champ par champ ; changé des deux
@@ -130,7 +132,9 @@
  *   status:'en_cours'|'faite'|'abandonnee', startedAt:number, endedAt?:number, sets:SetLog[], rpe?:number,
  *   note?:string, by:'eleve'|'coach', subs:{itemId:string, from:string, to:string, why:string}[],
  *   stopReason?:string, deload?:boolean, express?:boolean, discovery?:boolean, endReason?:string, warm?:string[],
- *   reprise?:{days:number, soft?:boolean} }} SessionLog
+ *   reprise?:{days:number, soft?:boolean}, session?:Session }} SessionLog
+ * session : contenu de la séance quand son programme a changé pendant qu'elle était en cours (`keepOpen`) : elle va
+ * jusqu'au bout telle qu'elle a commencé ;
  * reprise : séance de reprise après une coupure (`days` jours sans séance d'entraînement, engine/reprise.js), notée au
  * départ : prudente sans douleur, et la charge remonte ensuite vers celle d'avant ;
  * warm : lignes de mobilité de sa séance (échauffement, mobilité), posées à la première série notée : leurs séries ne
@@ -147,11 +151,12 @@
  *   kind:'texte'|'vocal'|'photo'|'evenement'|'reaction', text?:string, blobId?:string, sec?:number,
  *   ref?:{type:'seance'|'serie'|'bilan'|'alerte', id:string, label:string}, ai?:boolean, seenAt?:number,
  *   toCoach?:boolean, replyTo?:string, broadcast?:boolean, card?:'relance'|'felicitations',
- *   move?:{from:string, to:string, sessionId:string, by:'eleve'|'coach'}, pause?:{until:string|null, start?:boolean} }} Message
+ *   move?:{from:string, to:string, sessionId:string, by:'eleve'|'coach'}, pause?:{until:string|null, start?:boolean}, decision?:string }} Message
  * replyTo : message visé par une réaction ; broadcast : envoi groupé du coach (ne vaut pas réponse à une question) ;
  * card : mot proposé par une carte de la file (relance, félicitations), qui ne vaut pas réponse à une question non plus ;
  * move : événement « séance déplacée » (jour d'origine, jour d'arrivée), pour fusionner les déplacements faits à la suite ;
- * pause : événement « suivi mis en pause » (reprise prévue), pour fusionner une date de reprise changée juste après. */
+ * pause : événement « suivi mis en pause » (reprise prévue), pour fusionner une date de reprise changée juste après ;
+ * decision : décision du coach annoncée par cet événement (calories, volume, semaine allégée), pour dire son annulation. */
 /** Bilan hebdomadaire */
 /** @typedef {{ id:string, clientId:string, week:string, metrics:CheckinMetrics,
  *   answers?:{energy:number, hunger:number, stress:number, sleep:number, win?:string, hard?:string},

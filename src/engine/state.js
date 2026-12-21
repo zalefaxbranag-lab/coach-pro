@@ -7,7 +7,7 @@ import { signed } from "../lib/format.js";
 import { fmtLong } from "../lib/dates.js";
 import { fmtKg } from "./util.js";
 import { zoneLabel } from "../domain/zones.js";
-import { agenda, progressOf, moveAt } from "./agenda.js";
+import { agenda, progressOf, moveAt, scheduleAt } from "./agenda.js";
 import { metrics, lastEntryAt, rapidLoss, sessionsCounted } from "./metrics.js";
 import { painOf, zoneAu, longPain } from "./readiness.js";
 import { sessionInProgress, liveWords } from "./session.js";
@@ -331,14 +331,14 @@ function weekGoalOf(c, program, days, ag, today) {
     const live = week.filter(d => d.date >= start && !offIn(spans, d.date) && !(days[d.date] && days[d.date].sick)).length;
     return weekCount(week, done, first, { perWeek: ag.schedule.perWeek || 3, live });
   }
-  const sched = ag.schedule.days || [];
   let firstEver = "";
   for (const k in days) if (isKey(k) && (!firstEver || k < firstEver) && hasCounted(days[k])) firstEver = k;
-  /** Séance faite ce jour-là : était-elle prévue ? Jours neutres (pause, avant le programme) : oui, comme au Bilan. @param {{ date: string }} d */
+  /** Séance faite ce jour-là : était-elle prévue ? Jours neutres (pause, avant le programme) : oui, comme au Bilan. @param {{ date: string, movedFrom?: string }} d */
   const planned = d => {
-    if (offIn(spans, d.date) || (start && d.date < start)) return true;
+    if (offIn(spans, d.date) || (start && d.date < start) || d.movedFrom) return true; // movedFrom : faite ici au lieu d'un autre jour
     const mv = moveAt(days, d.date, today);
-    if (mv ? mv.kind === "in" : sched.includes(wdn(dn(d.date)))) return true;
+    const sc = scheduleAt(program, d.date); // le planning de ce jour-là (C06)
+    if (mv ? mv.kind === "in" : sc.mode === "fixe" && sc.days.includes(wdn(dn(d.date)))) return true;
     return d.date === firstEver;
   };
   return weekCount(week, done, first, { planned });
