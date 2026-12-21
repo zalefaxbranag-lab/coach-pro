@@ -735,18 +735,18 @@ export function clock(sec) {
 export const snapKg = v => Math.round(v * 4) / 4;
 
 /**
- * Ce que l'élève voit après une alerte de sécurité du jour (K1) : titre, ligne pour le coach, conseil du moteur, bouton
- * pour revoir l'écran d'arrêt. Jamais « Continuer la séance ».
- * @param {{ kind: string, stopped: boolean, coach: string|null, why: string }} a
- *   kind : catégorie de l'alerte ; stopped : une séance a été arrêtée ; coach : prénom (null en solo) ; why : texte de l'agenda
- * @returns {{ title: string, sent: string, text: string, again: string, screen: 'autre'|'idees_noires' }}
+ * Ce que l'élève voit après une alerte de sécurité du jour (K1) : titre, conseil du moteur, bouton pour revoir l'écran
+ * d'arrêt. Jamais « Continuer la séance ». La ligne sur le coach n'est pas ici : « Alerte envoyée » seulement si le
+ * coach la reçoit vraiment (`alertLine` de coach-reach.js, EQ-15), ce que ce module pur ne sait pas.
+ * @param {{ kind: string, stopped: boolean, why: string }} a
+ *   kind : catégorie de l'alerte ; stopped : une séance a été arrêtée ; why : texte de l'agenda
+ * @returns {{ title: string, text: string, again: string, screen: 'autre'|'idees_noires' }}
  */
-export function alertView({ kind, stopped, coach, why }) {
+export function alertView({ kind, stopped, why }) {
   const listen = kind === "idees_noires";
   const text = (why || "").replace(/^Séance arrêtée\s*:\s*/i, "");
   return {
     title: listen ? "Prends soin de toi" : stopped ? "Séance arrêtée" : "Pas de séance aujourd'hui",
-    sent: coach ? `Alerte envoyée à ${coach}.` : "",
     text: text ? text[0].toUpperCase() + text.slice(1) : "",
     again: listen ? "Revoir les numéros d'écoute" : "Revoir les numéros d'urgence",
     // L'écran d'arrêt général (15, 112, 114) vaut pour tous les signes physiques ; l'écoute (3114) pour les idées noires.

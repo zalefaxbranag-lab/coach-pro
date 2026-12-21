@@ -17,6 +17,7 @@ import { Icon } from "../../ui/icons.js";
 import { useToast, useStopScreen } from "../../ui/screen.js";
 import { VoicePlayer } from "./thread-voice.js";
 import { frSpace } from "./thread-model.js";
+import { coachReceives, notReceivedLine } from "./coach-reach.js";
 
 /** @typedef {import("../../lib/types.js").Checkin} Checkin */
 /** @typedef {'energy'|'hunger'|'stress'|'sleep'} ScaleKey */
@@ -106,6 +107,9 @@ function Weekly({ base, coach, c, today, week, chk, m, records, nextDue }) {
   const toast = useToast();
   const stop = useStopScreen();
   const coachName = coach ? coach.firstName : "";
+  // « Envoyé à {coach} » seulement s'il reçoit ce qui est noté ici (EQ-15) : sur le téléphone d'un élève invité, le
+  // bilan est gardé ici, et l'écran le dit.
+  const reach = !!coach && coachReceives(store.get());
   const sent = !!(chk && chk.answers);
   const validated = !!(chk && chk.status === "valide");
   const [editing, setEditing] = useState(false);
@@ -156,7 +160,7 @@ function Weekly({ base, coach, c, today, week, chk, m, records, nextDue }) {
     setEditing(false);
     if (danger) { haptic("warn"); stop(danger.kind, "repos"); return; }
     haptic("success");
-    toast(sent ? (coach ? `Bilan mis à jour pour ${coachName}.` : "Bilan mis à jour.") : coach ? `Bilan envoyé à ${coachName}.` : "Bilan gardé.",
+    toast(sent ? (reach ? `Bilan mis à jour pour ${coachName}.` : "Bilan mis à jour.") : reach ? `Bilan envoyé à ${coachName}.` : coach ? "Bilan gardé sur ce téléphone." : "Bilan gardé.",
       { tone: "ok", undo: () => store.revert(token) });
   };
 
@@ -170,9 +174,9 @@ function Weekly({ base, coach, c, today, week, chk, m, records, nextDue }) {
       <div class="sb-sent card pad-l">
         <span class="sb-sent-ico" aria-hidden="true"><${Icon} name="circle-check" /></span>
         <div class="grow stack" style="--gap:4px">
-          <div class="h3">${coach ? "Envoyé." : "C'est gardé."}</div>
-          <div class="sub">${coach ? `${coachName} te répond d'ici ${fmtDayRel(replyBy, today)}.` : "Ton bilan est gardé dans tes progrès."}</div>
-          ${coach && html`<div class="mt4"><${Status} tone="info" icon="clock" label=${`En attente de ${coachName}`} /></div>`}
+          <div class="h3">${reach ? "Envoyé." : "C'est gardé."}</div>
+          <div class="sub">${reach ? `${coachName} te répond d'ici ${fmtDayRel(replyBy, today)}.` : coach ? notReceivedLine(store.get(), coachName) : "Ton bilan est gardé dans tes progrès."}</div>
+          ${reach && html`<div class="mt4"><${Status} tone="info" icon="clock" label=${`En attente de ${coachName}`} /></div>`}
         </div>
       </div>
       <${Answers} a=${a} />

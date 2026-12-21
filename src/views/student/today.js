@@ -19,6 +19,7 @@ import { modeBadge } from "./session.js";
 import { countRecords, alertView, painWord } from "./session-plan.js";
 import { WithdrawAlert, SessionNotices } from "./session-end.js";
 import { ClearanceNotice } from "./clearance.js";
+import { coachReceives, awareLine, alertLine } from "./coach-reach.js";
 import { LiveFollow, usePresenting } from "../shared/live-controls.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
@@ -101,7 +102,7 @@ export function TodayView({ base, mode }) {
               <span class="tile info" aria-hidden="true"><${Icon} name="clipboard-list" /></span>
               <span class="grow stack" style="--gap:2px">
                 <span class="strong">Ton bilan de la semaine</span>
-                <span class="small sub">2 min · ${coach ? `${coach.firstName} s'en sert pour ajuster ta semaine` : "pour ajuster ta semaine"}</span>
+                <span class="small sub">2 min · ${coach && coachReceives(w) ? `${coach.firstName} s'en sert pour ajuster ta semaine` : "pour ajuster ta semaine"}</span>
               </span>
               <${Icon} name="chevron-right" class="muted" />
             </div>
@@ -168,7 +169,8 @@ function bilanDue(w, me, today) {
 }
 
 /**
- * Après une alerte de sécurité du jour : séance arrêtée, alerte envoyée au coach, écran d'arrêt à rouvrir.
+ * Après une alerte de sécurité du jour : séance arrêtée, alerte au coach (envoyée, ou à transmettre soi-même depuis le
+ * téléphone d'un élève invité : EQ-15), écran d'arrêt à rouvrir.
  * @param {{ me: Client, w: World, plan: TodayPlan, coach: string|null }} p
  */
 function AlertHero({ me, w, plan, coach }) {
@@ -176,12 +178,13 @@ function AlertHero({ me, w, plan, coach }) {
   const day = E.daysOf(w, me.id)[plan.date];
   const alert = E.activeAlertsOf(day).slice(-1)[0];
   const stopped = !!(day && Array.isArray(day.sessions) && day.sessions.some(l => l && /** @type {any} */ (l).stopReason));
-  const v = alertView({ kind: alert ? alert.kind : "autre", stopped, coach, why: plan.agenda.today.why });
+  const v = alertView({ kind: alert ? alert.kind : "autre", stopped, why: plan.agenda.today.why });
+  const sent = coach ? alertLine(w, coach) : "";
   return html`<${Card} pad="l" class="sa-hero-soft">
     <div class="stack" style="--gap:10px">
       <span class="sa-hero-ico danger" aria-hidden="true"><${Icon} name="shield-alert" /></span>
       <h2 class="sa-hero-title">${v.title}</h2>
-      ${v.sent && html`<p class="strong sa-p">${v.sent}</p>`}
+      ${sent && html`<p class="strong sa-p">${sent}</p>`}
       ${v.text && html`<p class="sub sa-p">${v.text}</p>`}
       <${Button} kind="danger-soft" block icon="phone" onClick=${() => stop(v.screen, "repos")}>${v.again}<//>
       <${WithdrawAlert} me=${me} alert=${alert || null} coach=${coach} />
@@ -199,13 +202,15 @@ function PainStopHero({ base, me, w, plan, coach }) {
   const day = E.daysOf(w, me.id)[plan.date];
   const pain = E.painOf(day && day.readiness);
   const stopped = !!(day && Array.isArray(day.sessions) && day.sessions.some(l => l && /** @type {any} */ (l).stopReason === "douleur"));
+  // « {coach} est au courant » seulement s'il reçoit vraiment ce qui est noté ici (EQ-15) ; sinon, le dire.
+  const aware = coach ? awareLine(w, coach) : "";
   return html`<${Card} pad="l" class="sa-hero-soft">
     <div class="stack" style="--gap:10px">
       <span class="sa-hero-ico danger" aria-hidden="true"><${Icon} name="shield-alert" /></span>
       <h2 class="sa-hero-title">${stopped ? "Séance arrêtée : douleur forte" : "Douleur forte : pas de séance aujourd'hui"}</h2>
       ${pain && html`<p class="strong sa-p">${painWord(pain.score)} ${E.zoneAu(pain.zone)} · ${pain.score}/10</p>`}
       <p class="sub sa-p">${E.SEVERE_PAIN_DO}</p>
-      ${coach && html`<p class="small sub sa-p">${coach} est au courant.</p>`}
+      ${aware && html`<p class="small sub sa-p">${aware}</p>`}
       <${Button} kind="secondary" block icon="clipboard-list" onClick=${() => nav.go(`${base}/seance/aujourdhui`)}>Que faire maintenant<//>
     </div>
   <//>`;

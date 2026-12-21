@@ -16,7 +16,7 @@ import { useToast, useConfirm, useStopScreen } from "../../ui/screen.js";
 import { NumField, PainScale } from "./session-ui.js";
 import { painWord } from "./session-plan.js";
 import { SLEEP, ENERGY } from "./today-parts.js";
-import { coachUnreached, awareLine, alertLine } from "./coach-reach.js";
+import { coachReceives, coachUnreached, awareLine, alertLine } from "./coach-reach.js";
 
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
@@ -59,6 +59,8 @@ function ReadinessForm({ base, mode, me, plan, top }) {
   const stop = useStopScreen();
   const w = useWorld();
   const coach = mode === "demo" ? w.coach : null;
+  // La note part chez le coach seulement s'il reçoit ce qui est noté ici (EQ-15) ; sinon, elle reste avec la douleur.
+  const reach = !!coach && coachReceives(w);
   const r = plan.readiness && plan.readiness.sleep ? plan.readiness : null;
   // Douleur déjà dite aujourd'hui, même sans sommeil ni énergie (suivi d'une douleur, « J'ai mal ») : elle préremplit
   // l'écran, pour ne jamais l'effacer en enregistrant la forme (EQ-08).
@@ -180,8 +182,8 @@ function ReadinessForm({ base, mode, me, plan, top }) {
             <${PainScale} score=${score} onPick=${setScore} />
           </div>
           <div>
-            <div class="sa-q">${coach ? `Un mot pour ${coach.firstName} ?` : "Un mot ?"} <span class="sa-q-word">${coach ? `Facultatif, envoyé à ${coach.firstName} comme un message` : "Facultatif"}</span></div>
-            <${TextArea} value=${note} onInput=${setNote} rows=${2} maxLength=${500} label=${coach ? `Note pour ${coach.firstName}` : "Note sur la douleur"} placeholder="Depuis quand, quel mouvement…" />
+            <div class="sa-q">${reach && coach ? `Un mot pour ${coach.firstName} ?` : "Un mot ?"} <span class="sa-q-word">${reach && coach ? `Facultatif, envoyé à ${coach.firstName} comme un message` : "Facultatif, gardé avec ta douleur"}</span></div>
+            <${TextArea} value=${note} onInput=${setNote} rows=${2} maxLength=${500} label=${reach && coach ? `Note pour ${coach.firstName}` : "Note sur la douleur"} placeholder="Depuis quand, quel mouvement…" />
           </div>
         </div>`}
       </section>

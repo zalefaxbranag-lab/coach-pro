@@ -218,17 +218,18 @@ test("malaise (K1) : alerte et séance arrêtée, jamais une douleur de zone ni 
   assert.equal(ALERT_BUTTON, "Malaise, douleur dans la poitrine, souffle anormal");
 });
 
-test("alertView : « Séance arrêtée », le coach prévenu, l'écran d'arrêt à rouvrir, jamais « Continuer »", () => {
+// La ligne « Alerte envoyée à Léa » vient de `alertLine` (coach-reach.js), vraie seulement si le coach la reçoit
+// (EQ-15) : voir tests/views/eleve-fin.test.js.
+test("alertView : « Séance arrêtée », l'écran d'arrêt à rouvrir, jamais « Continuer »", () => {
   const why = "Séance arrêtée : pas d'autre séance aujourd'hui. Avant de reprendre, demande l'avis d'un médecin.";
-  const v = alertView({ kind: "malaise", stopped: true, coach: "Léa", why });
+  const v = alertView({ kind: "malaise", stopped: true, why });
   assert.equal(v.title, "Séance arrêtée");
-  assert.equal(v.sent, "Alerte envoyée à Léa.");
   assert.equal(v.text, "Pas d'autre séance aujourd'hui. Avant de reprendre, demande l'avis d'un médecin.");
   assert.equal(v.screen, "autre");
-  const solo = alertView({ kind: "coeur", stopped: true, coach: null, why });
-  assert.equal(solo.sent, "", "solo : personne à prévenir");
-  assert.equal(alertView({ kind: "coeur", stopped: false, coach: "Léa", why }).title, "Pas de séance aujourd'hui");
-  const listen = alertView({ kind: "idees_noires", stopped: false, coach: "Léa", why: "Pas de séance à faire aujourd'hui." });
+  const solo = alertView({ kind: "coeur", stopped: true, why });
+  assert.ok(!/envoy/i.test(Object.values(solo).join(" ")), "aucune phrase sur le coach ici");
+  assert.equal(alertView({ kind: "coeur", stopped: false, why }).title, "Pas de séance aujourd'hui");
+  const listen = alertView({ kind: "idees_noires", stopped: false, why: "Pas de séance à faire aujourd'hui." });
   assert.equal(listen.screen, "idees_noires");
   assert.equal(listen.again, "Revoir les numéros d'écoute");
   for (const x of [v, solo, listen]) assert.ok(!/Continuer/.test(Object.values(x).join(" ")));

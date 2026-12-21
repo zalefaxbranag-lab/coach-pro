@@ -18,6 +18,7 @@ import { Button, LinkButton, Notice, TextArea, TopBar, Stat } from "../../ui/com
 import { Icon } from "../../ui/icons.js";
 import { useToast, useStopScreen, useConfirm } from "../../ui/screen.js";
 import { RPE_SIMPLE, rpeWord, sessionRecords, tonnage, clock, countRecords, alertView, finishGate, painWord } from "./session-plan.js";
+import { coachReceives, notReceivedLine, awareLine, alertLine } from "./coach-reach.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -52,6 +53,8 @@ export function FinishView({ mode, me, w, plan, log, onBack, onDone }) {
   const stop = useStopScreen();
   const now = useNow(15000);
   const coach = mode === "demo" ? w.coach : null;
+  // Le mot de fin part chez le coach seulement s'il reçoit ce qui est noté ici (EQ-15) : sinon, une note pour soi.
+  const reach = !!coach && coachReceives(w);
   const level = me.level || "essentiel";
   const [rpe, setRpe] = useState(/** @type {number|null} */ (null));
   const [note, setNote] = useState("");
@@ -150,8 +153,8 @@ export function FinishView({ mode, me, w, plan, log, onBack, onDone }) {
           <p class="small sub sa-rpe-word" aria-live="polite">${rpe === null ? (level === "essentiel" ? "Touche le mot qui te ressemble." : "1 : très facile · 10 : maximal") : level === "essentiel" ? "" : `${rpe}/10 · ${rpeWord(rpe)}`}</p>
         </section>
         <section class="section">
-          <div class="section-head"><h2 class="h3">${coach ? `Un mot pour ${coach.firstName} ?` : "Une note pour toi ?"}</h2><span class="small muted">Facultatif</span></div>
-          <${TextArea} value=${note} onInput=${setNote} rows=${3} maxLength=${1000} label=${coach ? `Message pour ${coach.firstName}` : "Note de séance"}
+          <div class="section-head"><h2 class="h3">${reach && coach ? `Un mot pour ${coach.firstName} ?` : "Une note pour toi ?"}</h2><span class="small muted">Facultatif</span></div>
+          <${TextArea} value=${note} onInput=${setNote} rows=${3} maxLength=${1000} label=${reach && coach ? `Message pour ${coach.firstName}` : "Note de séance"}
             placeholder=${coach ? "Ce qui a été facile, dur, une gêne…" : "Ce que tu veux retenir pour la prochaine fois"} />
           ${coach && canRecord() && html`<div class="sa-voice mt8">
             ${rec
@@ -161,7 +164,7 @@ export function FinishView({ mode, me, w, plan, log, onBack, onDone }) {
                     <button type="button" class="sa-link" onClick=${() => { release(voice.url); setVoice(null); }}><${Icon} name="trash-2" size=${16} />Effacer</button>`
                 : html`<${Button} kind="secondary" icon="mic" onClick=${startRec}>Note vocale<//>`}
           </div>`}
-          ${coach && html`<p class="xs muted mt8">${coach.firstName} verra ta séance${note.trim() || voice ? " et ton mot" : ""} dans ton suivi.</p>`}
+          ${coach && html`<p class="xs muted mt8">${reach ? `${coach.firstName} verra ta séance${note.trim() || voice ? " et ton mot" : ""} dans ton suivi.` : notReceivedLine(w, coach.firstName)}</p>`}
         </section>
       </div>
     </div>
@@ -193,7 +196,7 @@ export function Congrats({ base, mode, me, w, logId, date }) {
       <h1 class="h1">Séance enregistrée</h1>
       <p class="sub tnum">${[log ? log.name : "", mins ? fmtDuration(mins) : "", plural(n, "série")].filter(Boolean).join(" · ")}</p>
       ${prs > 0 && html`<p class="sa-congrats-pr"><${Icon} name="trophy" />${prs > 1 ? `${prs} records aujourd'hui` : "Un record aujourd'hui"}</p>`}
-      <p class="sa-congrats-msg">${coach ? `Bien joué, ${me.firstName}. ${coach.firstName} la verra dans ton suivi.` : `Bien joué, ${me.firstName}. Récupère bien : c'est là que tu progresses.`}</p>
+      <p class="sa-congrats-msg">${coach && coachReceives(w) ? `Bien joué, ${me.firstName}. ${coach.firstName} la verra dans ton suivi.` : `Bien joué, ${me.firstName}. Récupère bien : c'est là que tu progresses.`}</p>
       ${log && prs > 0 && html`<div class="sa-congrats-recs"><${Records} log=${log} /></div>`}
       ${next && html`<div class="card pad sa-congrats-next">
         <span class="tile" aria-hidden="true"><${Icon} name="calendar" /></span>
@@ -244,7 +247,9 @@ export function StoppedToday({ base, me, w, today, coach }) {
   const alert = E.activeAlertsOf(day).slice(-1)[0];
   const logs = day && Array.isArray(day.sessions) ? day.sessions : [];
   const log = logs.find(l => l && /** @type {any} */ (l).stopReason) || null;
-  const v = alertView({ kind: alert ? alert.kind : "autre", stopped: !!log, coach: coach ? coach.firstName : null, why: today.agenda.today.why });
+  const v = alertView({ kind: alert ? alert.kind : "autre", stopped: !!log, why: today.agenda.today.why });
+  // « Alerte envoyée » seulement si le coach la reçoit vraiment (EQ-15) ; sinon, la transmettre soi-même.
+  const sent = coach ? alertLine(w, coach.firstName) : "";
   const sets = log && Array.isArray(log.sets) ? log.sets : [];
   const mins = log ? E.activeMinutes(log) : null;
   return html`<div class="scroll"><${TopBar} title="Séance du jour" fallback=${base} />
@@ -253,7 +258,7 @@ export function StoppedToday({ base, me, w, today, coach }) {
         <div class="hstack"><span class="sa-alldone-ico danger" aria-hidden="true"><${Icon} name="shield-alert" /></span>
           <div class="grow"><h2 class="h2">${v.title}</h2>
             ${log && html`<div class="sub tnum">${[log.name, mins ? fmtDuration(mins) : "", sets.length ? plural(sets.length, "série") : ""].filter(Boolean).join(" · ")}</div>`}</div></div>
-        ${v.sent && html`<p class="strong mt12">${v.sent}</p>`}
+        ${sent && html`<p class="strong mt12">${sent}</p>`}
         ${v.text && html`<p class="sub sa-p mt8">${v.text}</p>`}
       </div>
       <${Button} kind="danger-soft" block icon="phone" onClick=${() => stop(v.screen, "repos")}>${v.again}<//>
@@ -277,7 +282,7 @@ export function WithdrawAlert({ me, alert, coach }) {
   const go = async () => {
     const ok = await confirm({
       title: "Retirer l'alerte ?",
-      text: `Garde-la si tu as eu une douleur dans la poitrine, un malaise ou un souffle anormal, même passés. Retire-la si tu parlais d'une peur ou de quelqu'un d'autre${coach ? ` : ${coach} le verra dans le fil` : ""}.`,
+      text: `Garde-la si tu as eu une douleur dans la poitrine, un malaise ou un souffle anormal, même passés. Retire-la si tu parlais d'une peur ou de quelqu'un d'autre${coach && coachReceives(store.get()) ? ` : ${coach} le verra dans le fil` : ""}.`,
       confirmLabel: "Retirer l'alerte", cancelLabel: "Garder l'alerte",
     });
     if (!ok) return;
@@ -323,8 +328,10 @@ function PainStopped({ base, me, w, today, coach }) {
         <ol class="sa-howto-steps">${E.SEVERE_PAIN_STEPS.map(t => html`<li key=${t}>${t}</li>`)}</ol>
         <div class="mt12"><${LinkButton} href="tel:15" kind="danger-soft" block icon="phone" label="Appeler le 15">Appeler le 15<//></div>
       </div>
-      ${coach && html`<${Notice} tone="info" icon="message-circle">${coach.firstName} est au courant.<//>`}
-      ${coach && html`<${Button} block icon="message-circle" onClick=${() => nav.go(`${base}/fil`)}>Écrire à ${coach.firstName}<//>`}
+      ${coach && (coachReceives(w)
+        ? html`<${Notice} tone="info" icon="message-circle">${awareLine(w, coach.firstName)}<//>
+            <${Button} block icon="message-circle" onClick=${() => nav.go(`${base}/fil`)}>Écrire à ${coach.firstName}<//>`
+        : html`<${Notice} tone="warn" icon="smartphone">${notReceivedLine(w, coach.firstName)}<//>`)}
       <${Button} kind="secondary" block icon="pencil" onClick=${() => nav.go(`${base}/forme`)}>Corriger la douleur notée<//>
       <${Button} kind="ghost" block icon="arrow-left" onClick=${() => nav.go(base, { replace: true })}>Retour à Aujourd'hui<//>
     </div>

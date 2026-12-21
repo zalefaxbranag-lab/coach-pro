@@ -27,6 +27,7 @@ import {
   PlanSheet, PlanList, ReplaceSheet, PainSheet, PainResultSheet, EditSetSheet, HowToSheet, StopSheet, LeaveSheet, WordsSheet, Figure, videoLabel,
 } from "./session-sheets.js";
 import { FinishView } from "./session-end.js";
+import { coachReceives } from "./coach-reach.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
 /** @typedef {import("../../engine/session.js").PlanItem} PlanItem */
@@ -341,7 +342,8 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
     const token = store.update("Séance arrêtée", x => E.abandonSession(x, { clientId: me.id, logId: log.id, why: "douleur" }, t));
     if (!token) { toast("Impossible d'arrêter la séance.", { tone: "danger" }); return; }
     haptic("ok");
-    stopped(token, !!coachName);
+    // La raison « douleur » ne part chez le coach que s'il reçoit ce qui est noté ici (EQ-15).
+    stopped(token, !!coachName && coachReceives(store.get()));
   };
 
   /* ---------- Repos ---------- */
@@ -473,7 +475,7 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
     ${sheet?.kind === "pain" && html`<${PainSheet} onClose=${() => setSheet(null)} item=${painItem} me=${me} w=${w} plan=${plan} mode=${mode}
       onStop=${sheet.stopping ? stopForPain : undefined} />`}
     ${sheet?.kind === "painres" && html`<${PainResultSheet} onClose=${() => setSheet(null)} result=${sheet.result} note=${sheet.note}
-      coach=${mode === "demo" ? w.coach : null} />`}
+      coach=${mode === "demo" ? w.coach : null} w=${w} />`}
     ${sheet?.kind === "stop" && html`<${StopSheet} onClose=${() => setSheet(null)} onPain=${() => setSheet({ kind: "pain", stopping: true })}
       onStopped=${(/** @type {World} */ token, /** @type {string|null} */ _why, /** @type {boolean} */ told) => stopped(token, told)}
       me=${me} w=${w} logId=${log.id} setsDone=${setsDone} mode=${mode} />`}

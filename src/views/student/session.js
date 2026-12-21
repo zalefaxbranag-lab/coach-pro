@@ -23,6 +23,7 @@ import { Running } from "./session-run.js";
 import { HowToSheet, WordsSheet, KitSheet } from "./session-sheets.js";
 import { Congrats, DoneToday, StoppedToday } from "./session-end.js";
 import { ClearanceNotice } from "./clearance.js";
+import { coachReceives, notReceivedLine } from "./coach-reach.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -158,10 +159,12 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
 
   const start = async () => {
     // Deuxième séance dans la journée : permise, avec une question douce (« Deuxième séance aujourd'hui ? Léa le verra. »).
+    // « Léa le verra » seulement si le coach reçoit ce qui est noté ici (EQ-15) : sinon, la question seule.
     if (check.second) {
       const why = check.why || "Deuxième séance aujourd'hui ?";
       const q = why.indexOf("? ");
-      const ok = await confirm({ title: q > 0 ? why.slice(0, q + 1) : why, text: q > 0 ? why.slice(q + 2) : undefined, confirmLabel: "C'est parti", cancelLabel: "Pas maintenant" });
+      const said = q > 0 && coachReceives(w) ? why.slice(q + 2) : undefined;
+      const ok = await confirm({ title: q > 0 ? why.slice(0, q + 1) : why, text: said, confirmLabel: "C'est parti", cancelLabel: "Pas maintenant" });
       if (!ok) return;
     }
     const at = Date.now();
@@ -242,7 +245,7 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
           </div>
           ${essentiel && html`<button type="button" class="sa-link mt12" onClick=${() => setSheet({ kind: "words" })}><${Icon} name="circle-help" size=${17} />Les mots du sport<//>`}
         </section>
-        ${coach && mode === "demo" && html`<p class="small muted mt16 text-center">${coach.firstName} voit ta séance dès que tu la notes.</p>`}
+        ${coach && mode === "demo" && html`<p class="small muted mt16 text-center">${coachReceives(w) ? `${coach.firstName} voit ta séance dès que tu la notes.` : notReceivedLine(w, coach.firstName)}</p>`}
       </div>
     </div>
     <div class="sa-dock">
