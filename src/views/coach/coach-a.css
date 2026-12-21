@@ -296,6 +296,19 @@
 .ca-moved { display: flex; align-items: center; gap: 4px; }
 .ca-moved svg { width: 13px; height: 13px; flex: none; }
 .ca-day-what > .small.muted:first-child { color: var(--text-2); }
+/* lot coach-week */
+/* Semaine : le nom de la séance et la mention du déplacement ne se coupent jamais (iPhone SE). Nom à gauche, étiquettes
+   (« Présentiel », statut) à droite ; si la place manque, les étiquettes passent à la ligne sous le nom. */
+.ca-agenda .ca-day-main { flex: 1 1 0; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.ca-agenda .ca-day-what { flex: 1 1 auto; min-width: 0; }
+.ca-agenda .ca-day-name, .ca-agenda .ca-moved, .ca-agenda .ca-short { overflow-wrap: anywhere; }
+.ca-agenda .ca-moved { align-items: flex-start; }
+.ca-agenda .ca-moved svg { margin-top: 2px; }
+.ca-agenda .ca-day-tags { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; min-width: 0; margin-left: auto; }
+.ca-week-note { margin: -6px 0 0; }
+/* Tableau des élèves, rythme libre : un jour suggéré n'est pas un rendez-vous (contour en tirets, comme la fiche). */
+.ca-mweek i.plan.sugg { box-shadow: none; border: 1.5px dashed var(--line-2); }
+/* fin lot coach-week */
 .ca-receipt { align-items: flex-start; }
 .ca-receipt .tile { margin-top: 2px; }
 .ca-receipt.off .ca-dec-title { text-decoration: line-through; text-decoration-color: var(--text-3); color: var(--text-2); }

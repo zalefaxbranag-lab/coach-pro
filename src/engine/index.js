@@ -24,7 +24,9 @@ export { clientState, lastActivityAt, streakWeeks, unansweredOf } from "./state.
 export { receiptsFor, canUndo, agendaTexts } from "./decisions.js";
 export { autopilot, SAVED_MINUTES } from "./autopilot.js";
 export { cycleInfo, coachCycleView } from "./cycle.js";
-export { doneOf } from "./words.js";
+export { doneOf, plannedWord } from "./words.js";
+// Première séance d'un invité pas encore arrivé (version découverte comprise), calculée comme l'agenda.
+export { firstSessionPreview } from "./preview.js";
 export {
   saveReadiness, setSick, answerRecovery, startSession, logSet, logSets, updateSet, removeSet, substituteItem, reportPain, finishSession,
   abandonSession, END_REASONS, logWeight, logMeal, removeMeal, setHabit, logCycle, setCycleSettings, sendMessage, react, markSeen,

@@ -167,20 +167,22 @@ export function BarChart({ bars, max, height = 140, fmt = v => String(v), label,
 }
 
 /**
- * Pastilles de semaine (L M M J V S D) : faite / manquée / prévue / repos / aujourd'hui. Statut = forme + mot (lecteur d'écran).
- * @param {{ days: {date: string, label: string, status: 'faite'|'manquee'|'prevue'|'repos'|'aujourdhui', title?: string}[] }} p
+ * Pastilles de semaine (L M M J V S D) : faite / manquée / prévue / suggérée (rythme libre, contour en tirets) / repos /
+ * aujourd'hui. Statut = forme + mot (lecteur d'écran) ; `label` nomme la semaine (« Semaine prochaine »).
+ * @param {{ days: {date: string, label: string, status: 'faite'|'manquee'|'prevue'|'suggeree'|'repos'|'aujourdhui', title?: string}[], label?: string }} p
  */
-export function WeekDots({ days }) {
+export function WeekDots({ days, label = "Semaine" }) {
   const style = {
     faite: "background:var(--ok);border-color:var(--ok);color:var(--ok-ink)",
     manquee: "background:transparent;border-color:var(--danger);color:var(--danger)",
     prevue: "background:transparent;border-color:var(--line-2);color:var(--text-2)",
+    suggeree: "background:transparent;border-color:var(--line-2);border-style:dashed;color:var(--text-2)",
     repos: "background:var(--surface-3);border-color:transparent;color:var(--text-3)",
     aujourdhui: "background:var(--accent-soft);border-color:var(--accent);color:var(--accent-text)",
   };
-  const word = { faite: "faite", manquee: "manquée", prevue: "prévue", repos: "repos", aujourdhui: "aujourd'hui" };
-  const mark = { faite: "✓", manquee: "×", prevue: "", repos: "", aujourdhui: "•" };
-  return html`<div class="hstack" style="--gap:6px;justify-content:space-between" role="list" aria-label="Semaine">
+  const word = { faite: "faite", manquee: "manquée", prevue: "prévue", suggeree: "suggérée", repos: "repos", aujourdhui: "aujourd'hui" };
+  const mark = { faite: "✓", manquee: "×", prevue: "", suggeree: "", repos: "", aujourdhui: "•" };
+  return html`<div class="hstack" style="--gap:6px;justify-content:space-between" role="list" aria-label=${label}>
     ${days.map(d => html`<div key=${d.date} role="listitem" class="stack" style="--gap:4px;align-items:center;flex:1"
         aria-label=${`${d.title || d.label} : ${word[d.status] || d.status}`}>
       <span class="xs muted" aria-hidden="true">${d.label}</span>

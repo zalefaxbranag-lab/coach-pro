@@ -8,8 +8,8 @@ import { store, useWorld } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtAgo, dayShort, weekday } from "../../lib/dates.js";
-import { cap, eur } from "../../lib/format.js";
-import { lastActivityAt, agendaFor, doneOf, broadcast, todayOf } from "../../engine/index.js";
+import { cap, eur, plural } from "../../lib/format.js";
+import { lastActivityAt, agendaFor, doneOf, broadcast, todayOf, awaitingInvite, daysOf } from "../../engine/index.js";
 import { PageHead, Avatar, Status, SearchInput, Chips, Chip, Empty, Button, IconButton, Segmented, TextArea, Check, Notice, Select } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useToast } from "../../ui/screen.js";
@@ -28,6 +28,23 @@ import { loadDraft, saveDraft, clearDraft, GROUP_KEY } from "./queue-drafts.js";
 
 /** Un suivi reçoit les messages groupés : actif (ni en pause, ni terminé). @param {Client} c */
 const reachable = c => !c.status || c.status === "actif";
+
+/**
+ * En-tête de la liste : « 17 élèves suivis · 1 en pause · 1 invitation en attente ». Un suivi en pause, ou une invitation
+ * que personne n'a encore ouverte (`awaitingInvite`, la règle de l'arrivée), ne compte pas comme suivi ; chacun est dit à
+ * part. Les suivis terminés n'y figurent pas (filtre « Terminés »). Espaces insécables : sur un écran étroit, la ligne
+ * se coupe entre deux parties, jamais dans « 1 en pause ».
+ * @param {World} w @param {string} [word] mot du coach pour ses élèves
+ */
+export function followLine(w, word = "élève") {
+  const list = (w.clients || []).filter(Boolean);
+  const active = list.filter(reachable);
+  const waiting = active.filter(c => awaitingInvite(c, daysOf(w, c.id))).length;
+  const n = active.length - waiting;
+  const pause = list.filter(c => c.status === "en_pause").length;
+  return [`${n}\u00a0${n > 1 ? wordPlural(word) : word} suivi${n > 1 ? "s" : ""}`, pause > 0 ? `${pause}\u00a0en\u00a0pause` : "",
+    waiting > 0 ? `${plural(waiting, "invitation").replace(" ", "\u00a0")} en\u00a0attente` : ""].filter(Boolean).join("\u00a0· ");
+}
 
 /**
  * Destinataires d'un message à plusieurs (identifiants, sans doublon, suivis actifs seulement).
@@ -135,7 +152,8 @@ function MiniWeek({ ag }) {
   const label = `Cette semaine : ${doneOf(done, planned)}${missed ? `, ${missed} manquée${missed > 1 ? "s" : ""}` : ""}`;
   return html`<span class="ca-mweek" role="img" aria-label=${label} title=${label}>
     ${ag.week.map(d => {
-      const st = d.status === "faite" ? "ok" : d.status === "manquee" && !d.sick ? "ko" : d.kind === "seance" ? "plan" : "rest";
+      // Rythme libre : jour suggéré (contour en tirets), pas un rendez-vous ; comme les pastilles de la fiche.
+      const st = d.status === "faite" ? "ok" : d.status === "manquee" && !d.sick ? "ko" : d.kind === "seance" ? (ag.schedule.mode === "souple" && !d.optional ? "plan sugg" : "plan") : "rest";
       return html`<i key=${d.date} class=${`${st}${d.date === ag.date ? " today" : ""}`}><b>${dayShort(weekday(d.date)).slice(0, 1).toUpperCase()}</b></i>`;
     })}
   </span>`;
@@ -235,7 +253,7 @@ export function ClientsView({ base }) {
 
   return html`<div class="scroll ca-scope ca-clients" ref=${rootRef}>
     <div class=${`page${wide ? " wide" : ""}`}>
-      <${PageHead} eyebrow=${`${count.tous} ${count.tous > 1 ? words : word} suivi${count.tous > 1 ? "s" : ""}`} title=${cap(words)}
+      <${PageHead} eyebrow=${followLine(w, word)} title=${cap(words)}
         right=${html`<div class="hstack ca-head-acts">
           ${rows.some(r => reachable(r.c)) && (wide
             ? html`<${Button} kind="secondary" icon="send" onClick=${() => { haptic("tap"); setBcOpen(true); }}>Message à plusieurs<//>`
