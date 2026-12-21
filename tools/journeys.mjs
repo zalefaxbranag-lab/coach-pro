@@ -5695,6 +5695,152 @@ J("E60", "élève", "Novice invitée qui ne peut pas lundi : « Demain » → me
   });
 });
 
+J("C35", "coach", "Bilans au pouce : le message « Bilan validé » ne couvre ni la barre ni « Valider et suivant », un double toucher ne valide qu'un bilan, un « Annuler » tout juste arrivé ne prend pas le toucher ; records cités pareil sur la carte « Bravo », le mot « Féliciter », la fiche et le fil (NC-03, NC-04, NC-09)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  const P = t.page;
+  const head = () => flatOf(P.locator(".ca-ck-title").first());
+  const who = async () => (await flatOf(P.locator(".ca-ck-name").first())).split(" ")[0];
+  /** Prénoms des élèves dont le bilan est validé depuis l'entrée dans la démo. */
+  const valid = () => t.world(w => w.checkins.filter(c => c.status === "valide" && c.validatedAt > Date.now() - 30 * 60000).map(c => (w.clients.find(x => x.id === c.clientId) || {}).firstName));
+  /** Messages du coach envoyés depuis l'entrée dans la démo, pour un prénom. */
+  const sentTo = (/** @type {string} */ first) => t.world((w, f) => { const c = w.clients.find(x => x.firstName === f); return c ? w.messages.filter(m => m.clientId === c.id && m.from === "coach" && m.at > Date.now() - 30 * 60000).length : -1; }, first);
+  /** Place à l'écran de « Valider et suivant », du pied du bilan, du message et de son « Annuler ». */
+  const geo = () => P.evaluate(() => {
+    const r = (/** @type {Element|null|undefined} */ e) => { if (!e) return null; const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right }; };
+    const btn = [...document.querySelectorAll(".ca-ck-foot button")].find(b => /^Valider et (suivant|terminer)/.test((/** @type {HTMLElement} */ (b)).innerText.trim()));
+    const toast = [...document.querySelectorAll(".toasts .toast")].pop();
+    const undo = toast && [...toast.querySelectorAll("button")].find(b => /Annuler/.test((/** @type {HTMLElement} */ (b)).innerText));
+    return { btn: r(btn), foot: r(document.querySelector(".ca-ck-foot")), toast: r(toast), undo: r(undo), text: toast ? (/** @type {HTMLElement} */ (toast)).innerText.replace(/\s+/g, " ").trim() : "" };
+  });
+  const meets = (/** @type {any} */ a, /** @type {any} */ b) => !!a && !!b && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  const rect = (/** @type {any} */ a) => (a ? `${Math.round(a.left)},${Math.round(a.top)}–${Math.round(a.right)},${Math.round(a.bottom)}` : "(absent)");
+  let n = 0;
+  await t.step("ouvrir la série de bilans", async () => {
+    const bar = P.locator(".ca-bilans").first();
+    await bar.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("bandeau « bilans à valider » absent"); });
+    n = Number(((await textOf(bar)).match(/(\d+) bilans? à valider/) || [])[1] || 0);
+    ok(n >= 4, `seulement ${n} bilan(s) à valider`);
+    await bar.click();
+    await t.see(new RegExp(`Bilan 1 sur ${n}`));
+    await P.waitForTimeout(800); // le bilan qui arrive ignore les touchers un court instant (NC-04)
+  });
+  let second = "";
+  await t.step("double toucher sur « Valider et suivant » à 150 ms : un seul bilan validé ; le suivant s'affiche et son élève ne reçoit rien", async () => {
+    const first = await who();
+    const b = await P.getByRole("button", { name: /^Valider et suivant$/ }).first().boundingBox();
+    ok(!!b, "« Valider et suivant » sans place à l'écran");
+    const x = /** @type {any} */ (b).x + /** @type {any} */ (b).width / 2, y = /** @type {any} */ (b).y + /** @type {any} */ (b).height / 2;
+    await P.mouse.click(x, y);
+    await P.waitForTimeout(150);
+    await P.mouse.click(x, y);
+    await P.waitForTimeout(900);
+    ok(new RegExp(`^Bilan 2 sur ${n}$`).test(await head()), `après le double toucher : « ${await head()} » au lieu de « Bilan 2 sur ${n} »`);
+    second = await who();
+    const v = await valid();
+    ok(v.length === 1 && v[0] === first, `bilans validés après le double toucher : ${JSON.stringify(v)} (attendu : ${first} seul)`);
+    ok((await sentTo(second)) === 0, `${second} a reçu une réponse sans que son bilan soit lu`);
+  });
+  await t.step("le message « Bilan validé » ne couvre ni le pied du bilan ni « Valider et suivant » ; son « Annuler » n'est pas sous le pouce", async () => {
+    const g = await geo();
+    ok(/Bilan validé, réponse envoyée à .+\.\s*Annuler/.test(g.text), `message de validation : « ${g.text} »`);
+    ok(!meets(g.toast, g.foot), `le message ${rect(g.toast)} couvre le pied du bilan ${rect(g.foot)}`);
+    ok(!meets(g.toast, g.btn), `le message ${rect(g.toast)} couvre « Valider et suivant » ${rect(g.btn)}`);
+    ok(!meets(g.undo, g.btn), `« Annuler » ${rect(g.undo)} tombe sur « Valider et suivant » ${rect(g.btn)}`);
+    await t.shot("message-hors-du-pouce");
+  });
+  await t.step("1,2 s plus tard, toucher la droite de « Valider et suivant » valide le bilan suivant, jamais « Annuler »", async () => {
+    await P.waitForTimeout(400);
+    const b = await P.getByRole("button", { name: /^Valider et suivant$/ }).first().boundingBox();
+    ok(!!b, "« Valider et suivant » sans place à l'écran");
+    await P.mouse.click(/** @type {any} */ (b).x + /** @type {any} */ (b).width * 0.85, /** @type {any} */ (b).y + /** @type {any} */ (b).height / 2);
+    await P.waitForTimeout(900);
+    ok(new RegExp(`^Bilan 3 sur ${n}$`).test(await head()), `après le toucher : « ${await head()} » au lieu de « Bilan 3 sur ${n} »`);
+    await t.notSee(/Annulé\./, "le toucher sur « Valider et suivant » a annulé le bilan d'avant");
+    ok((await valid()).length === 2, `bilans validés : ${JSON.stringify(await valid())} (attendu : 2)`);
+  });
+  await t.step("« Annuler » visé 150 ms après son arrivée : le toucher passe dessous ; à 1,5 s : « Annulé. » et retour au bilan d'avant", async () => {
+    await P.waitForTimeout(800);
+    const third = await who();
+    // Mesuré dans la page, à 150 ms de l'arrivée du message (la latence du pilote ne compte pas) : ce qu'un doigt
+    // toucherait au centre de « Annuler ».
+    await P.evaluate(() => {
+      const box = document.querySelector(".toasts");
+      const w = /** @type {any} */ (window);
+      w.__c35 = null;
+      if (!box) { w.__c35 = { err: "pas de pile de messages" }; return; }
+      // Le nouveau message remplace celui du bilan d'avant (un seul « Annuler » à la fois) : on guette son arrivée.
+      const mo = new MutationObserver(recs => {
+        if (!recs.some(r => [...r.addedNodes].some(x => x instanceof HTMLElement && x.classList.contains("toast")))) return;
+        mo.disconnect();
+        const t0 = performance.now();
+        setTimeout(() => {
+          const toast = [...box.querySelectorAll(".toast")].pop();
+          const undo = toast && [...toast.querySelectorAll("button")].find(b => /Annuler/.test((/** @type {HTMLElement} */ (b)).innerText));
+          if (!undo) { w.__c35 = { err: "message sans « Annuler »" }; return; }
+          const r = undo.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          w.__c35 = { ms: Math.round(performance.now() - t0), onUndo: !!hit && undo.contains(hit), held: box.classList.contains("held") };
+        }, 150);
+      });
+      mo.observe(box, { childList: true });
+    });
+    await P.getByRole("button", { name: /^Valider et suivant$/ }).first().click();
+    await t.toast(new RegExp(`Bilan validé, réponse envoyée à ${reEsc(third)}\\.`));
+    await P.waitForFunction(() => !!(/** @type {any} */ (window).__c35), null, { timeout: 4000 }).catch(() => { throw new Check("mesure à 150 ms non faite"); });
+    const m = await P.evaluate(() => (/** @type {any} */ (window).__c35));
+    ok(!m.err, m.err);
+    ok(m.ms < 400, `mesure faite trop tard (${m.ms} ms) : machine trop chargée, rien de conclu`);
+    ok(m.held && !m.onUndo, `à ${m.ms} ms de son arrivée, un toucher au centre de « Annuler » le prendrait (pile ${m.held ? "" : "non "}retenue)`);
+    ok(new RegExp(`^Bilan 4 sur ${n}$`).test(await head()), `après la validation : « ${await head()} »`);
+    await P.waitForTimeout(1300);
+    const toast = await t.toast(new RegExp(`Bilan validé, réponse envoyée à ${reEsc(third)}\\.`));
+    await toast.getByRole("button", { name: /Annuler/ }).click();
+    await t.toast(/Annulé/);
+    await t.see(new RegExp(`Bilan 3 sur ${n}`), { msg: "« Annuler » ne ramène pas le bilan d'avant" });
+    ok((await valid()).length === 2, `bilans validés après « Annuler » : ${JSON.stringify(await valid())} (attendu : 2)`);
+  });
+  await t.step("la carte « Bravo » de Karim cite chaque record battu hier", async () => {
+    await t.tap(/^Fermer les bilans$/);
+    await t.see(/Bon(?:jour|soir)/);
+    const card = P.locator(".ca-qwrap").filter({ hasText: /Karim a battu/ }).first();
+    await card.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("pas de carte « Karim a battu … » dans la file"); });
+    await card.scrollIntoViewIfNeeded();
+    const txt = await flatOf(card);
+    ok(/Karim a battu 2 records/.test(txt), `titre de la carte : ${txt.slice(0, 160)}`);
+    ok(/2 records hier : squat barre 147,5 kg × 6 et soulevé de terre 195 kg × 7\./.test(txt), `texte de la carte : ${txt.slice(0, 220)}`);
+    await t.shot("bravo-karim");
+  });
+  await t.step("« Féliciter » : le mot préparé cite les deux records et part tel quel", async () => {
+    const card = P.locator(".ca-qwrap").filter({ hasText: /Karim a battu/ }).first();
+    let scope;
+    if (t.wide) { // grand écran : la carte compacte ouvre son détail à droite, avec le mot prêt à partir
+      await card.getByRole("button", { name: /Afficher le détail/ }).first().click();
+      scope = P.locator(".ca-q-ctx");
+    } else {
+      await t.tap(/^Féliciter$/, card);
+      scope = await t.sheetOpen(/Féliciter Karim/);
+    }
+    const area = scope.getByRole("textbox").first();
+    await area.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("pas de mot préparé pour féliciter Karim"); });
+    await P.waitForFunction(el => !!el && /** @type {HTMLTextAreaElement} */ (el).value.trim().length > 10, await area.elementHandle(), { timeout: 6000 }).catch(() => {});
+    const draft = await area.inputValue();
+    ok(/squat barre 147,5 kg × 6/i.test(draft) && /soulevé de terre 195 kg × 7/i.test(draft), `mot « Féliciter » : ${draft.slice(0, 220)}`);
+    await t.tap(t.wide ? /^Envoyer le bravo$/ : /^Envoyer$/, scope);
+    await t.toast(/Karim/);
+    const sent = await t.world(w => { const k = w.clients.find(c => c.firstName === "Karim"); const m = [...w.messages].reverse().find(x => x.clientId === k.id && x.from === "coach"); return m ? m.text : ""; });
+    ok(/squat barre 147,5 kg × 6/i.test(sent) && /soulevé de terre 195 kg × 7/i.test(sent), `message parti à Karim : ${sent.slice(0, 220)}`);
+    if (!t.wide) await t.sheetClosed();
+  });
+  await t.step("fiche et fil de Karim : « 2 records hier », et le message « Séance faite » cite les deux", async () => {
+    await t.openClient("Karim");
+    await t.see(/Karim a battu 2 records hier\./, { msg: "la fiche de Karim ne dit pas « a battu 2 records hier »" });
+    await t.ficheTab("Fil");
+    await t.see(/2 records : squat barre 147,5 kg × 6 et soulevé de terre 195 kg × 7 !/, { msg: "le dernier « Séance faite » de Karim ne cite pas ses deux records" });
+    await t.shot("fil-karim");
+  });
+});
+
 /* ============================== Exécution ============================== */
 
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type", "cache-control": "no-store" };

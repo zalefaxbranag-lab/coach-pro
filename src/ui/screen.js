@@ -366,11 +366,14 @@ export function Screen({ class: cls = "", noTabs = false, children }) {
         if (again) observe();
       });
     };
-    let count = 0;
+    /** Toasts déjà à l'écran : un toast qui en remplace un autre (« Annuler » du bilan suivant à la place de celui du
+       bilan d'avant, même nombre) est une arrivée lui aussi, et ses boutons attendent comme les autres (NC-04). */
+    let seenKids = new Set();
     const place = () => {
-      const n = el.childElementCount;
-      const arrived = n > count;
-      count = n;
+      const kids = [...el.children];
+      const arrived = kids.some(k => !seenKids.has(k));
+      seenKids = new Set(kids);
+      const n = kids.length;
       if (!n) {
         ro?.disconnect(); screenChanges.disconnect();
         el.style.removeProperty("--toast-clear"); el.style.removeProperty("--toast-top"); el.classList.remove("below-head");
