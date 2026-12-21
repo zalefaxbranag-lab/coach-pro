@@ -236,10 +236,20 @@ export function awayDays(w, me, today) {
   return Math.max(0, diffDays(E.todayOf(me, ref), today) - 1);
 }
 
-/** Retour après deux jours ou plus sans rien : un mot d'accueil, sans rattrapage. @param {{ me: Client }} p */
-export function WelcomeBack({ me }) {
+/**
+ * Les mots du retour : « on reprend » seulement après une première séance. Une élève qui n'a encore rien fait lit tout
+ * au pied de la lettre : rien n'est à reprendre, et rien n'est en retard (EN-17).
+ * @param {string} first @param {boolean} started une séance a déjà été faite, même en partie
+ */
+export function welcomeWords(first, started) {
+  return { head: `Content de te revoir, ${first}.`, body: started ? "Pas de rattrapage : on reprend simplement." : "Rien n'est en retard : on commence en douceur." };
+}
+
+/** Retour après deux jours ou plus sans rien : un mot d'accueil, sans rattrapage. @param {{ me: Client, started: boolean }} p */
+export function WelcomeBack({ me, started }) {
+  const t = welcomeWords(me.firstName, started);
   return html`<div class="sc-welcome" role="note">
     <span class="sc-welcome-ico" aria-hidden="true"><${Icon} name="smile" /></span>
-    <p class="sa-p"><b>Content de te revoir, ${me.firstName}.</b> Pas de rattrapage : on reprend simplement.</p>
+    <p class="sa-p"><b>${t.head}</b> ${t.body}</p>
   </div>`;
 }

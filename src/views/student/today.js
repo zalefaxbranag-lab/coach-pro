@@ -94,7 +94,7 @@ export function TodayView({ base, mode }) {
       </div>`}
       <div class="sa-today-grid">
         <div class="sa-today-main stack" style="--gap:16px">
-          ${welcome && html`<${WelcomeBack} me=${me} />`}
+          ${welcome && html`<${WelcomeBack} me=${me} started=${!noSessionYet(days)} />`}
           <${Hero} base=${base} mode=${mode} me=${me} w=${w} plan=${plan} now=${now} hasCoach=${flow.hasCoach} onMove=${flow.open} />
           <${SessionNotices} me=${me} w=${w} plan=${plan} now=${now} />
           ${plan.clearance && !plan.agenda.today.alert && html`<${ClearanceNotice} me=${me} coach=${coach ? coach.firstName : null} />`}

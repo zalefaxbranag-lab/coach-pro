@@ -7,7 +7,8 @@ import assert from "node:assert/strict";
 import * as E from "../../src/engine/index.js";
 import { demoCoach } from "../../src/demo/simulate.js";
 import { tsAt, addDays, fmtDM } from "../../src/lib/dates.js";
-import { dayRef, yourZone, followScores, followAnswer, awayDays } from "../../src/views/student/today-follow.js";
+import { dayRef, yourZone, followScores, followAnswer, awayDays, welcomeWords } from "../../src/views/student/today-follow.js";
+import { noSessionYet } from "../../src/views/student/session-plan.js";
 import { receiptView, weighShown } from "../../src/views/student/today-parts.js";
 import { appendSaid } from "../../src/views/student/dictation-mic.js";
 import { plainSet, arrivalOf, regularityWeeks } from "../../src/views/student/progress.js";
@@ -137,3 +138,15 @@ test("P1-2 : une pesée absurde n'est jamais ramenée en silence à 350 kg ; vir
   const e = weighCheck(7020, 70.2);
   assert.ok(e && e.fix === 70.2, "7020 → 70,2 kg");
 });
+
+test("EN-17 : « Content de te revoir » ne dit « on reprend » qu'après une première séance", () => {
+  const w = joined();
+  const n = nadia(w);
+  assert.equal(awayDays(w, n, THU), 2, "rejointe lundi, rien depuis : la bannière s'affiche jeudi");
+  const fresh = welcomeWords(n.firstName, !noSessionYet(E.daysOf(w, n.id)));
+  assert.equal(fresh.head, `Content de te revoir, ${n.firstName}.`);
+  assert.doesNotMatch(fresh.body, /reprend|rattrap/i, "rien n'a commencé : rien à reprendre ni à rattraper");
+  assert.match(fresh.body, /Rien n'est en retard/);
+  assert.match(welcomeWords("Julie", true).body, /on reprend simplement/);
+});
+
