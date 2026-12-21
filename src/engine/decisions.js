@@ -14,7 +14,7 @@ import { joinFr } from "../lib/format.js";
 import { num } from "./util.js";
 import { fmtDM, mondayOf } from "../lib/dates.js";
 import { agenda, AGENDA_KINDS } from "./agenda.js";
-import { itemHistory, nextTarget, goalKg, targetHelp } from "./progression.js";
+import { itemHistory, nextTarget, targetHelp } from "./progression.js";
 import { byPercent } from "./max.js";
 import { painOf } from "./readiness.js";
 import { repriseOf } from "./reprise.js";
@@ -206,15 +206,14 @@ export function progressionDecisions(world, clientId, date, logId, now) {
     if (pain && pain.score > 0 && ex && ex.zones.includes(pain.zone)) continue;
     const before = shift(date, 1);
     const hist = itemHistory(days, it.id, it.exerciseId || null, before, 3, it.exerciseId);
-    const goal = (/** @type {string} */ last) => goalKg(days, it.id, it.exerciseId || null, last, before, it.exerciseId);
-    // « % du max » : le plan du coach donne la charge ; un changement se dit, il n'attend pas d'accord.
-    const pct = byPercent(it, ex) && client ? targetHelp(client, days, it, it.id, it.exerciseId || null, before, before, program) : null;
-    const t = nextTarget(hist, it, R, { exercise: ex || null, coachName: pct ? coachFirst(world) || undefined : undefined, level: client ? client.level : undefined, help: pct ? { goal, max: pct.max } : { goal } });
+    // Comme la prochaine séance la montrera (remontée, retour à une charge d'avant, « % du max »), sans la coupure éventuelle.
+    const all = client ? targetHelp(client, days, it, it.id, it.exerciseId || null, before, before, program) : {};
+    const t = nextTarget(hist, it, R, { exercise: ex || null, coachName: byPercent(it, ex) ? coachFirst(world) || undefined : undefined, level: client ? client.level : undefined, help: { ...all, elsewhere: undefined, back: undefined } });
     if ((t.kind !== "hausse" && t.kind !== "baisse" && !t.of) || !isNum(t.kg) || !isNum(t.lastKg) || t.kg === t.lastKg) continue;
     const up = t.kg > t.lastKg;
     w = addDecision(w, {
       id: `dec_${clientId}_prog_${log.id}_${it.id}`, clientId, at: now, family: "progression", kind: up ? "hausse_charge" : "baisse_charge",
-      title: `${it.name} : ${kgTxt(t.lastKg)} → ${kgTxt(t.kg)}`, why: t.why, rule: t.of ? RULE_LABELS.pourcent : RULE_LABELS[R.progression] || RULE_LABELS.double,
+      title: `${it.name} : ${t.lastKg > 0 ? kgTxt(t.lastKg) : "sans poids"} → ${kgTxt(t.kg)}`, why: t.why, rule: t.of ? RULE_LABELS.pourcent : RULE_LABELS[R.progression] || RULE_LABELS.double,
       status: up && !R.autoProgression && !t.of ? "proposee" : "appliquee",
       data: { itemId: it.id, logId: log.id, sessionId: log.sessionId, exerciseId: it.exerciseId || null, fromKg: t.lastKg, toKg: t.kg, date },
     });

@@ -645,7 +645,7 @@ export function ExerciseHead({ item, level, eyebrow, onReplace, prog, today, let
       ${item.tempo && html`<span class="sa-chip">Tempo ${item.tempo}</span>`}
       ${rest && !words && html`<span class="sa-chip"><${Icon} name="timer" size=${14} />${rest}</span>`}
     </div>
-    ${item.target.why && (!words || item.target.kind === "calibrage") && html`<p class="sa-why">${item.target.why}</p>`}
+    ${item.target.why && (!words || item.target.kind === "calibrage" || item.target.say) && html`<p class="sa-why">${item.target.why}</p>`}
     ${last && !words && item.target.last && html`<p class="sa-last">La dernière fois (${fmtDayRel(item.target.last.date, today)}) : <span class="tnum">${last}</span></p>`}
   </div>`;
 }

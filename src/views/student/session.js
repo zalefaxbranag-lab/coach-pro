@@ -304,7 +304,7 @@ export function PreBlock({ block, level, progItem, cues, onHowTo }) {
           <span class="title clamp2 wrap-any">${it.name}</span>
           ${plain && html`<span class="xs sub clamp3">${plain}</span>`}
           <span class="subline tnum">${(block.type === "amrap" ? prescText(it, progItem(it.itemId)) : targetText(it, progItem(it.itemId), undefined, level)) || "Selon la consigne"}</span>
-          ${!words && block.type !== "mobilite" && it.target.why && it.target.kind !== "prevu" && html`<span class="xs muted clamp2">${it.target.why}</span>`}
+          ${(!words || it.target.say) && block.type !== "mobilite" && it.target.why && it.target.kind !== "prevu" && html`<span class="xs muted clamp2">${it.target.why}</span>`}
           ${cues && cueOf(it) && html`<span class="xs sub clamp3 sa-cue-line"><${Icon} name="info" size=${13} />${cueOf(it)}</span>`}
         </span>
         ${it.sub && html`<${Badge} tone="warn" icon="repeat">Remplacé<//>`}

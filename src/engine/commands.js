@@ -2280,11 +2280,18 @@ export function soloWorldFrom(world, clientId, now) {
   };
   // Cible chiffrée fixée par le coach : elle reste à l'élève, qui la voit déjà.
   if (targets) me.targets = { ...targets };
+  // Les réglages prudents du coach restent (seuil de douleur plus bas, séance manquée). La montée des charges redevient
+  // automatique : plus personne pour donner un accord ; les hausses qu'il a écartées le restent jusqu'à la prochaine fois
+  // que l'exercice est fait (VE-15).
+  const R = rulesOf(world, c.id), std = normRules(null);
+  const rules = cleanClientRules({ ...(R.painThreshold < std.painThreshold ? { painThreshold: R.painThreshold } : {}), ...(R.missed !== std.missed ? { missed: R.missed } : {}) });
+  if (rules) me.rules = rules; else delete me.rules;
+  const refused = arr(world.decisions).filter(d => d && d.clientId === c.id && d.family === "progression" && (d.status === "refusee" || d.status === "annulee")).map(d => ({ ...d }));
   const mine = world.assistant && Array.isArray(world.assistant[c.id]) ? world.assistant[c.id].filter(t => t && typeof t.id === "string").map(t => ({ ...t })) : [];
   /** @type {World} */
   const out = {
     v: 1, ns: "solo", createdAt: now, coach: null, clients: [me], programs: program ? [program] : [],
-    days: { [c.id]: ownDays(daysOf(world, c.id)) }, messages: [], checkins: [], decisions: [], cards: {}, me: { clientId: c.id },
+    days: { [c.id]: ownDays(daysOf(world, c.id)) }, messages: [], checkins: [], decisions: refused, cards: {}, me: { clientId: c.id },
   };
   if (mine.length) out.assistant = { [c.id]: mine };
   if (world.appVersion) out.appVersion = world.appVersion;

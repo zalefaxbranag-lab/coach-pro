@@ -11,8 +11,7 @@ import { clearanceWait } from "./alerts.js";
 import { isCareZone, zoneLabel } from "../domain/zones.js";
 import { agenda } from "./agenda.js";
 import { readinessMode, painOf, zoneAu, zoneLe, longPain, prudentWhy } from "./readiness.js";
-import { itemHistory, nextTarget, coachSetting, targetHelp, usableOf } from "./progression.js";
-import { byPercent } from "./max.js";
+import { itemHistory, nextTarget, historyHold, targetHelp } from "./progression.js";
 import { repriseOf, repriseWhy } from "./reprise.js";
 import { nutritionFor, nutritionModeOf } from "./nutrition.js";
 import { normRules, isNum, round05, sessionOf, logsOf, setsOf, openLog, clientOf, daysOf, programFor, rulesOf, todayOf, ageAt, rulesKey, carriedLog, LIVE_MS, roundSec, dn, kn, mondayDn, sessionOfLog } from "./util.js";
@@ -533,26 +532,6 @@ export function replacementItem(it, ex, b) {
 const chosenWhy = m => (m === "prudente" ? "Séance prudente, comme tu l'as choisi." : m === "legere" ? "Séance légère, comme tu l'as choisi." : "Séance normale, comme tu l'as choisi.");
 
 /**
- * Hausse de charge en attente ou refusée par le coach pour ce dernier passage ?
- * @param {Decision[]|undefined} decisions @param {string} clientId @param {string} itemId @param {string} logId
- * @returns {Decision|null}
- */
-function progressionDecision(decisions, clientId, itemId, logId) {
-  if (!Array.isArray(decisions)) return null;
-  let idx = PROG_INDEX.get(decisions);
-  if (!idx) {
-    idx = new Map();
-    for (const d of decisions) {
-      if (d && d.family === "progression" && d.data && typeof d.data.itemId === "string" && typeof d.data.logId === "string") idx.set(`${d.clientId}|${d.data.itemId}|${d.data.logId}`, d);
-    }
-    PROG_INDEX.set(decisions, idx);
-  }
-  return idx.get(`${clientId}|${itemId}|${logId}`) || null;
-}
-/** Décisions de progression par élève, item et séance (la plus récente l'emporte) ; mémo par tableau (immuable). @type {WeakMap<object, Map<string, Decision>>} */
-const PROG_INDEX = new WeakMap();
-
-/**
  * Séance du jour, chiffrée.
  * @param {Client} client @param {Program|null} program @param {Record<string, Day>} days @param {CoachRules} rules @param {number} now
  * @param {{ decisions?:Decision[], sessionId?:string, mode?:Mode, agenda?:Agenda, coachName?:string, solo?:boolean, fresh?:boolean }} [opts]
@@ -785,31 +764,17 @@ function buildPlan(client, program, days, R, now, opts, carried) {
         const unit = ex ? ex.unit : isNum(it.sec) && !it.reps ? "sec" : isNum(it.m) && !it.reps ? "m" : "reps";
         const hist = sub ? itemHistory(D, null, exId, today, 3) : itemHistory(D, it.id, exId || null, today, 3, it.exerciseId);
         // Raisons qui interdisent une hausse aujourd'hui
-        let hold = "";
+        let hold = "", ask = false;
         const hurt = painZones.find(z => (ex ? ex.zones : []).includes(z));
         if (hurt) hold = `Douleur ${zoneAu(hurt)} aujourd'hui : pas de hausse de charge sur cet exercice.`;
         else if (mode === "prudente") hold = "Séance prudente : on garde la même charge.";
         else if (deload) hold = "Semaine allégée : pas de hausse de charge.";
-        else if (!sub && usableOf(hist).length && !isNum(coachSetting(it, hist).kg)) { // charge choisie par le coach après ces séances : son accord
-          const lastH = /** @type {import("./progression.js").HistEntry} */ (usableOf(hist).pop()); // la séance de référence, jamais celle d'une semaine allégée
-          const lastPain = painOf(D[lastH.date] && D[lastH.date].readiness);
-          if (lastH.mode && lastH.mode !== "normale" && !lastH.reprise) hold = "Dernière séance adaptée : on garde la même charge.";
-          else if (lastPain && lastPain.score > 0 && ex && ex.zones.includes(lastPain.zone)) hold = `Douleur ${zoneAu(lastPain.zone)} la dernière fois : on garde la même charge.`;
-          else {
-            // Seule la règle d'aujourd'hui compte : en automatique, une hausse restée « proposée » ne bloque plus rien.
-            const dec = progressionDecision(opts.decisions, client.id, it.id, lastH.logId);
-            if (byPercent(it, ex) && (!dec || dec.status === "proposee")) hold = ""; // plan du coach en « % du max » : rien à valider
-            else if (dec && dec.status === "proposee" && !R.autoProgression) hold = coach ? `Hausse proposée à ${coach} : même charge en attendant son accord.` : "Hausse en attente : même charge pour l'instant.";
-            else if (dec && dec.status === "refusee") hold = coach ? `${coach === "ton coach" ? "Ton coach préfère" : `${coach} préfère`} garder la même charge pour l'instant.` : "Hausse écartée : même charge pour l'instant.";
-            else if (dec && dec.status === "annulee") hold = "Hausse annulée : même charge.";
-            else if (!dec && !R.autoProgression && lastH.by !== "coach") hold = coach ? `Hausse à valider par ${coach} : même charge pour l'instant.` : "Hausse en attente : même charge pour l'instant.";
-          }
-        }
+        else if (!sub) { const h = historyHold(D, client.id, it, ex || null, hist, opts.decisions, R, coach); hold = h.why; ask = !!h.ask; }
         // Prescription de base, ou celle de l'exercice de remplacement (la sienne s'il se mesure autrement, S-P2-9)
         /** @type {Item} */
         const presc = !sub ? it : ex ? replacementItem(it, ex, b) : { ...it, exerciseId: exId, name, kg: undefined };
         const help = targetHelp(client, D, it, sub ? null : it.id, exId, today, today, program);
-        const target = nextTarget(hist, presc, R, { exercise: ex || null, hold, coachName: coach || undefined, block: b.type, level: client.level, help });
+        const target = nextTarget(hist, presc, R, { exercise: ex || null, hold, ask, coachName: coach || undefined, block: b.type, level: client.level, help });
         let n = plannedSets(b, presc);
         // Mobilité de remplacement hors bloc enchaîné : jamais plus de séries que sa prescription (2 au plus).
         if (presc !== it && ex && ex.region === "mobilite" && !CHAINED.has(b.type) && isNum(presc.sets)) n = Math.min(n, presc.sets);
