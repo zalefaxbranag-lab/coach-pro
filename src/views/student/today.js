@@ -19,6 +19,7 @@ import { modeBadge } from "./session.js";
 import { countRecords, alertView, painWord, focusOf, sessionAbout, nameWithAbout, lowerFirst, progressWords, noSessionYet, sessionEyebrow } from "./session-plan.js";
 import { WithdrawAlert, SessionNotices } from "./session-end.js";
 import { ClearanceNotice, TalkNotice } from "./clearance.js";
+import { LossCard, SaidNotice } from "./weight-care.js";
 import { mistakeAgain } from "./emergency-mistake.js";
 import { coachReceives, coachUnreached, awareLine, alertLine } from "./coach-reach.js";
 import { NB } from "./settings-words.js";
@@ -100,6 +101,8 @@ export function TodayView({ base, mode }) {
           <${SessionNotices} me=${me} w=${w} plan=${plan} now=${now} />
           ${plan.clearance && !plan.agenda.today.alert && html`<${ClearanceNotice} me=${me} coach=${coach ? coach.firstName : null} />`}
           ${plan.talk && html`<${TalkNotice} me=${me} coach=${coach ? coach.firstName : null} />`}
+          <${SaidNotice} me=${me} base=${base} coach=${coach ? coach.firstName : null} />
+          <${LossCard} me=${me} w=${w} today=${today} />
           ${followOk && html`<${RecoveryFollow} key=${`rec:${me.id}:${today}`} me=${me} w=${w} plan=${plan} />`}
           ${followOk && html`<${PainFollow} key=${`pain:${me.id}:${today}`} base=${base} me=${me} w=${w} plan=${plan} />`}
           ${formOk && html`<${ReadinessQuick} key=${`${me.id}:${today}`} base=${base} me=${me} plan=${plan} compact=${plan.kind === "repos"} />`}
@@ -425,7 +428,7 @@ function Hero({ base, mode, me, w, plan, now, hasCoach, onMove }) {
     const next = plan.agenda.next;
     const ok = log.status === "faite";
     // Première séance faite : la base est posée (jamais « 0 record », EQ-20).
-    const firstDone = ok && Object.values(E.daysOf(w, me.id) || {}).reduce((n, d) => n + (d && Array.isArray(d.sessions) ? d.sessions.filter(l => l && l.status === "faite").length : 0), 0) === 1;
+    const firstDone = ok && Object.values(E.daysOf(w, me.id) || {}).reduce((n, d) => n + (d && Array.isArray(d.sessions) ? d.sessions.filter(l => l && E.countsForAgenda(l)).length : 0), 0) === 1;
     const after = ok ? (next ? `Prochaine séance ${fmtDayRel(next.date, plan.date)} : ${nextName(next)}.` : "Bien joué. Récupère bien.") : plan.why;
     // Jamais de chiffre vide sur la carte du jour (EQ-13, EQ-20) : ni « 0 série », ni « 0 record ».
     const recap = recapOf(mins, plan.setsDone, prs); // séries de travail, sans l'échauffement (NE-06)

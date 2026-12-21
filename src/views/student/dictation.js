@@ -26,6 +26,7 @@ import { useToast, useStopScreen } from "../../ui/screen.js";
 import { dangerAlreadyShown } from "./thread-composer.js";
 import { dicteeCtx } from "./dictation-ctx.js";
 import { applyActionsReport } from "./dictation-apply.js";
+import { doubtOf, stillUnread, DoubtLine } from "./dictation-doubt.js";
 import { getExercise } from "../../domain/exercises.js";
 import { allRejected, byKind, unclearLines, mealFigures, showMealNumbers, DUR_MAX, durScale, durField, durFromField, durHint, switchScale, painsLeft, PAIN_TO_RATE, PAIN_NOT_NOTED } from "./dictation-text.js";
 import { DictMic, appendSaid } from "./dictation-mic.js";
@@ -194,6 +195,10 @@ export function DictationView({ base, mode = "demo" }) {
 
   if (!me) return html`<div class="scroll sb-dict-scroll"><${TopBar} title="Dis-moi ce que tu as fait" fallback=${base} /><div class="page"><${Empty} icon="user" title="Profil introuvable" /></div></div>`;
 
+  /** Chiffre étonnant (« 56 kg, vraiment ? ») : la question des écrans, sur la ligne, décochée d'office (VE-11).
+   * @param {any} a @param {DicteeCtx} c */
+  const ask = (a, c) => doubtOf(a, { w, clientId: me.id, ctx: c, numbers: showNums });
+
   /** Analyse locale (repli honnête). @param {string} t @param {DicteeCtx} ctx @returns {Analysis|null} */
   const local = (t, ctx) => {
     const l = /** @type {any} */ (localDictee(t, /** @type {any} */ (ctx)));
@@ -241,9 +246,10 @@ export function DictationView({ base, mode = "demo" }) {
     } else a = local(t, ctx);
     if (!a) { setPhase("input"); return; }
     a = solo(a);
-    a = { ...a, actions: byKind(a.actions) };
+    a = { ...a, actions: byKind(a.actions), rejected: stillUnread(a.rejected, a.actions, { w, clientId: me.id, ctx, numbers: showNums }) };
     setRes(a);
-    setChecked(a.actions.map(() => true));
+    const ok = a.actions.map(x => !ask(x, ctx));
+    setChecked(ok);
     setPhase("preview");
     haptic("tick");
   };
@@ -266,7 +272,7 @@ export function DictationView({ base, mode = "demo" }) {
     const token = store.update("Dictée notée", x => {
       const r = applyActionsReport(x, ctx, acts, t);
       if (!report) report = r;
-      return r.world;
+      return E.noteSaid(r.world, { clientId: me.id, text: res.text, priv: true }, t); // grossesse dite ici (VE-07)
     });
     const rep = /** @type {ApplyReport} */ (report || applyActionsReport(store.get(), ctx, [], t));
     setDone({ report: rep, token });
@@ -317,7 +323,7 @@ export function DictationView({ base, mode = "demo" }) {
     const a = v.ok[0];
     if (!a) { toast("Chiffres impossibles : vérifie-les.", { tone: "danger" }); return; }
     setRes({ ...res, actions: res.actions.map((x, j) => (j === i ? a : x)) });
-    setChecked(cs => cs.map((c, j) => (j === i ? true : c)));
+    setChecked(cs => cs.map((c, j) => (j === i ? !ask(a, res.ctx) : c)));
     setEdit(null);
     haptic("success");
   };
@@ -413,17 +419,18 @@ export function DictationView({ base, mode = "demo" }) {
                   return html`<${Row} key=${i} icon="circle-x" tone="neutral" title=${d} sub=${`Ne sera pas noté : ${lower1(whyAt.get(i) || "impossible aujourd'hui.")}`} />`;
                 }
                 const canEdit = EDITABLE.has(a.type);
-                const sub = a.type === "note_coach" && coachName ? `Message à ${coachName}`
+                const odd = ask(a, res.ctx);
+                const sub = odd ? null : a.type === "note_coach" && coachName ? `Message à ${coachName}`
                   : a.type === "repas" ? mealFigures(/** @type {any} */ (a), showNums) || l.where
                   : freeAt.has(i) ? "Hors programme : ta séance du jour ne change pas"
                   : l.where;
-                return html`<${Row} key=${i} icon=${l.icon} tone=${l.tone} title=${d} sub=${sub}
+                return html`<${Row} key=${i} icon=${odd ? "circle-help" : l.icon} tone=${odd ? "warn" : l.tone} title=${d} sub=${sub}
                   tap=${(/** @type {MouseEvent} */ e) => {
                     if (e.target instanceof Element && e.target.closest(".check, a, button")) return;
                     haptic("tick");
                     if (canEdit) setEdit(i); else pick(i, !checked[i]);
                   }}
-                  right=${html`${canEdit && html`<${IconButton} icon="pencil" label=${`Corriger : ${d}`} onClick=${() => setEdit(i)} />`}<${Check} checked=${!!checked[i]} onChange=${v => pick(i, v)} label=${`Noter : ${d}`} />`} />`;
+                  right=${html`${canEdit && html`<${IconButton} icon="pencil" label=${`Corriger : ${d}`} onClick=${() => setEdit(i)} />`}<${Check} checked=${!!checked[i]} onChange=${v => pick(i, v)} label=${`Noter : ${d}`} />`}><${DoubtLine} odd=${odd} on=${!!checked[i]} /><//>`;
               })}
             <//>
           </section>`

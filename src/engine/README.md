@@ -31,7 +31,8 @@ Ces signatures sont figées. On peut **ajouter** des champs aux retours, jamais 
 - **Synchronisation** : `E.syncWorld(world, now) → World` crée les décisions logistiques de l'agenda (séances
   décalées, sautées, express…) et les bilans hebdomadaires du jour (avec leurs propositions de stratégie). À appeler
   au chargement d'un monde et quand la journée change (ex. toutes les minutes : renvoie le même monde s'il n'y a rien
-  à faire). `store.update("Mise à jour", w => E.syncWorld(w, now), { undoable: false })`.
+  à faire). Elle retire aussi les propositions qui ne sont plus vraies (§6, « Une proposition ne survit pas à ses
+  raisons »). `store.update("Mise à jour", w => E.syncWorld(w, now), { undoable: false })`.
 - Le dispatcher `E.COMMANDS` (nom → fonction) et `E.run(world, name, args, now)` servent aux actions de l'IA
   (`src/ai/actions.js`) : nom inconnu → monde inchangé.
 - **Mode solo** (`world.coach === null`) : aucun texte produit ne parle d'un coach (« Ton programme : Full body
@@ -98,18 +99,19 @@ Ces signatures sont figées. On peut **ajouter** des champs aux retours, jamais 
 | `greeting(ts, tz?)` | « Bonjour », ou « Bonsoir » de 18 h à 4 h (heure de la personne) : accueil du coach et de l'élève (NC-11) |
 | `mainItemsOf(session)` | `Set<itemId>` : exercices principaux, les seuls où une série peut être un record (blocs de séries seulement : les deux premiers exercices à record, plus squat, soulevé de terre, développés couché et militaire à toute place ; jamais circuit, superset, EMOM, AMRAP, intervalles, mobilité) |
 | `readinessMode(readiness, rules, opts?)` | `{mode:'normale'\|'prudente'\|'legere'\|'repos', why}` ; `opts: {sick?, zones?}` |
-| `metrics(client, days, from, to, opts?)` | `Metrics` ; `opts: {program, today, viewer:'coach'\|'eleve'}` (vue coach : consentements appliqués) ; `freeSets` = séries hors programme de la période ; `prs` : au plus un record par exercice (sa meilleure série de la période), les `PRS_MAX` (5) plus récents, dans l'ordre des dates ; `tonnagePrev`, `deload` / `prevDeload` (semaine allégée) |
+| `metrics(client, days, from, to, opts?)` | `Metrics` ; `opts: {program, today, viewer:'coach'\|'eleve'}` (vue coach : consentements et périodes privées appliqués, §6 « Ce que le coach voit ») ; `done` : séances qui comptent (terminées, ou arrêtées en route avec au moins une série : `countsForAgenda`, le même compte partout), dont `abandoned` arrêtées avant la fin ; `freeSets` = séries hors programme de la période ; `prs` : au plus un record par exercice (sa meilleure série de la période), les `PRS_MAX` (5) plus récents, dans l'ordre des dates ; `tonnagePrev`, `deload` / `prevDeload` (semaine allégée) |
 | `autoSummary(client, metrics, today)` | résumé du bilan en phrases courtes : forme du jour en mots (« Forme du jour plutôt bonne / correcte / plutôt basse en moyenne. »), jamais « /3 » |
 | `streakWeeks(agenda)` | semaines d'affilée sans séance manquée (au moins 2 séances faites) ; une séance manquée cette semaine, absence en présentiel comprise, remet à 0 |
 | `nutritionFor(client, days, today, opts?)` | `{kcal, protein, floorKcal, eaten:{kcal,protein}, left:{kcal,protein}, over, why, meals, byCoach, estimated}` ; `opts: {program?, coachName?}` |
 | `clientState(world, clientId, now)` | `{tone, label, icon, sentence, detail, lastActivityAt}` (ci-dessous) |
 | `receiptsFor(world, clientId, now, opts?)` | reçus de décisions des 7 derniers jours : `{decision, canUndo, text}[]` ; `opts.by: 'eleve'` (défaut) ou `'coach'` |
 | `canUndo(world, decision, now, by?)` | vrai seulement si « Annuler » défait vraiment quelque chose : agenda à venir (séance décalée, sautée, express…), séance en cours (exercice remplacé ou retiré à la main), charge prévue la prochaine fois (hausse, baisse), calories, séries du programme, semaine allégée à venir. Faux pour une journée recalculée, un remplacement imposé par la douleur ou d'une séance finie, une décision déjà dépassée. `by = 'eleve'` : logistique seulement ; `'coach'` : aussi progression et stratégie validée |
-| `cycleInfo(client, days, today)` | `{enabled, regular, day?, inPeriod, nextPeriod?, feel?}` (estimation des règles par moyenne si cycle régulier ; jamais d'ovulation) |
+| `cycleInfo(client, days, today)` | `{enabled, regular, day?, inPeriod, nextPeriod?, feel?, paused?, bleeding?}` (estimation des règles par moyenne si cycle régulier ; jamais d'ovulation ; grossesse ou accouchement récent : `paused`, ni jour ni date) |
 | `coachCycleView(world, clientId, now)` | `null` si non partagé, sinon `{label}` : la phase seulement (« Jour 3 du cycle, règles », « Jour 12 du cycle ») ; jamais le flux ni le ressenti |
 | `pendingCheckins(world, now)` | `Checkin[]` à valider, du plus ancien au plus récent |
 | `checkinDecisions(world, checkin)` | `Decision[]` des propositions du bilan (`checkin.proposals` = ids de décisions) |
-| `weeklyCheckin(client, program, days, weekStart, rules, now, opts?)` | `{week, from, to, due, metrics:CheckinMetrics, proposals, summary:{text, by:'auto'}, notes}` (calcul pur, sans écrire) |
+| `weeklyCheckin(client, program, days, weekStart, rules, now, opts?)` | `{week, from, to, due, metrics:CheckinMetrics, proposals, summary:{text, by:'auto'}, notes, care}` (calcul pur, sans écrire ; propositions : proposals.js) |
+| `freshCheckin(world, checkin, now)` | le bilan tel que le coach le lit, partout : chiffres du moment tant qu'il n'est pas validé ; validé : tel quel, sans ce que l'élève ne partage plus (`coachCheckin`) |
 | `queue(world, now, opts?)` | `Card[]` triées (§4) ; `opts.all` : toutes les cartes, masquées comprises (faites, repoussées), sans plafond — pour retrouver une carte précise |
 | `decisionSentence(world, checkin)` | `string` : phrase des ajustements validés (approuvés ou appliqués) d'un bilan, « » s'il n'y en a pas : « Je baisse ta cible à 2 350 kcal par jour (−150) à partir de demain. », « La semaine prochaine sera allégée : une série de moins et des charges −10 %, pour bien récupérer. », « J'ajoute une série sur tes exercices principaux la semaine prochaine. » ; deux : une phrase (« …, et la semaine prochaine sera allégée (une série de moins, charges −10 %). ») |
 | `allClear(world, now)` | `{clientId, sentence, tone, icon}[]` : élèves actifs sans carte (« Tout roule ») |
@@ -125,7 +127,7 @@ Ces signatures sont figées. On peut **ajouter** des champs aux retours, jamais 
 
 Séries pour les graphiques (`metrics.js`) : `exerciseSeries(days, exerciseId)` → `{date, kg, reps, sec, pr}[]`
 (meilleure série du jour ; `pr` seulement si `recordable`), `weightSeries(days, from, to)` → `{date, kg?, avg7?}[]`,
-`weeklyAdherence(client, program, days, weeks, today)` → `{week, planned, done}[]`, `exercisesOf(days)` →
+`weeklyAdherence(client, program, days, weeks, today)` → `{week, planned, done}[]` (`done` : `sessionsCounted`), `exercisesOf(days)` →
 `{exerciseId, name, sessions, lastDate}[]`, `recordsOf(days)` → `{exerciseId, name, kg?, reps?, sec?, date}[]`,
 `sessionList(days, limit?)` → `{date, log, name, sets, tonnage, prs, minutes}[]` (plus récente d'abord).
 `metrics(…).pains` → `{date, zone, score, note?}[]` : la note de « J'ai mal » est gardée quel que soit le score et
@@ -203,7 +205,7 @@ depuis 3 jours. », « Tout roule : 4 séances sur 4 cette semaine. ». `detail`
 | `saveReadiness` | `{clientId, sleep:1..3, energy:1..3, pain?:{zone, score, note?}\|null, sleepH?}` | bilan de forme du jour (la note de douleur déjà notée pour la même zone est gardée) |
 | `setSick` | `{clientId, sick:boolean}` | malade aujourd'hui (repos, séance non comptée ratée) |
 | `logWeight` | `{clientId, kg, date?}` | pesée |
-| `logMeal` | `{clientId, text?, label?, kcal?, protein?, by?:'eleve'\|'ia', id?, date?}` | repas (texte seul → analyse locale) ; niveaux ≥ Complet : journée recalculée |
+| `logMeal` | `{clientId, text?, label?, kcal?, protein?, by?:'eleve'\|'ia', id?, date?}` | repas (texte seul → analyse locale, au plus 10 000 kcal : au-delà, le repas est gardé sans énergie) ; niveaux ≥ Complet : journée recalculée |
 | `removeMeal` | `{clientId, mealId, date?}` | retire un repas |
 | `setHabit` | `{clientId, habit, done:boolean, date?}` | habitude cochée (doit être dans `client.habits`) |
 | `logCycle` | `{clientId, flow:'aucun'\|'leger'\|'moyen'\|'abondant', feel?:1..3, date?}` | jour de cycle (si activé) |
@@ -214,7 +216,7 @@ depuis 3 jours. », « Tout roule : 4 séances sur 4 cette semaine. ». `detail`
 | `unreact` | `{clientId, from:'coach'\|'eleve', emoji, messageId}` | retire cette réaction de `from` sur ce message (aucune → même monde) |
 | `markSeen` | `{clientId, by:'coach'\|'eleve'}` | marque lus les messages reçus par `by` |
 | `submitCheckin` | `{clientId, answers:{energy, hunger, stress, sleep (1..5), win?, hard?}, week?}` | réponses au bilan de la semaine (crée le bilan s'il n'existe pas encore) |
-| `setConsent` | `{clientId, scope:'forme'\|'corps'\|'nutrition'\|'photos'\|'cycle', value}` | périmètre partagé (`cycle` : `'rien'\|'phase'`) |
+| `setConsent` | `{clientId, scope:'forme'\|'corps'\|'nutrition'\|'photos'\|'cycle', value, past?}` | périmètre partagé (`cycle` : `'rien'\|'phase'`) ; redonné, seulement la suite, sauf `past: 'tout'` (§6 « Ce que le coach voit ») |
 | `answerHealth` | `{clientId, answers:Record<id, boolean>}` | questionnaire santé (7 réponses) ; un « oui » → `flagged` + carte Sécurité |
 | `addZone` / `removeZone` | `{clientId, zone, note?}` / `{clientId, zone}` | zones à ménager |
 | `acceptInvite` | `{code}` | invitation acceptée (`invite.joinedAt`), `world.me.clientId` = cet élève |
@@ -223,7 +225,7 @@ depuis 3 jours. », « Tout roule : 4 séances sur 4 cette semaine. ». `detail`
 Coach
 | Commande | Arguments | Effet |
 |---|---|---|
-| `approveDecision` / `refuseDecision` | `{decisionId}` | décision `proposee` → `approuvee` (effet appliqué : calories, volume…) / `refusee` |
+| `approveDecision` / `refuseDecision` | `{decisionId}` | décision `proposee` → `approuvee` (effet appliqué : calories, volume…) / `refusee` ; une proposition de stratégie qui n'est plus vraie à cet instant (`stillTrue`) : même monde |
 | `undoDecision` | `{decisionId, by?}` | décision appliquée ou approuvée → `annulee`, état d'avant restauré |
 | `validateCheckin` | `{checkinId, reply?:{kind:'texte'\|'vocal', text?, blobId?, sec?}, ai?}` | bilan `valide` + message du coach dans le fil |
 | `ackHealth` | `{clientId}` | « Vu avec l'élève » sur le questionnaire santé (`health.coachAck`) |
@@ -426,8 +428,10 @@ ou aucun destinataire actif, ou pas de coach → même monde. Un message `broadc
   list: Meal[],                // repas du jour
   meals: number,               // NOMBRE de repas du jour (= list.length)
   eaten: { kcal, protein },    // total du jour
-  target: { kcal, protein /* null si inconnue */, floorKcal, byCoach, refKg? } | null,
-                               // null : ni fixée par le coach, ni calculable (poids récent ET taille ET année de naissance ET sexe F/M)
+  target: { kcal, protein /* null si inconnue */, floorKcal, byCoach, refKg?, refDate?, refOld?, rest? } | null,
+                               // null : ni fixée par le coach, ni calculable (une pesée ET taille ET année de naissance ET sexe F/M) ;
+                               // refOld : la dernière pesée a plus de 60 jours (`why` dit sa date) ; rest : entretien, sans déficit
+  care?, held?, coachNote?,    // manger moins n'a pas de sens en ce moment (§6 « Pas de baisse de calories ») ; le coach lit coachNote
   week: { from, to, days, kcalAvg, proteinAvg } | null,   // mode "calories" seulement : 7 jours finissant HIER, days = jours avec repas chiffrés
   left: { kcal, protein },     // mode "macros" seulement (0 sinon) : reste du jour
   over: number,                // mode "macros" seulement (0 sinon) : kcal au-dessus de la cible
@@ -439,11 +443,42 @@ ou aucun destinataire actif, ou pas de coach → même monde. Un message `broadc
 ```
   Affichage : « habitudes » → aucun chiffre ; « calories » → total du jour + `week.kcalAvg` face à `target.kcal`, jamais « Reste » ni verdict ;
   « macros » → `left` / `over` permis. `plan.nutrition` (todayFor) : même objet, absent en mode « aucune ».
-- Décisions « calories » : seulement en mode `calories` / `macros`, avec poids partagé et objectif perte ou prise ; approuvées, elles écrivent
-  `client.targets` (annulables). Bilan : repas notés ≥ 5 jours et moyenne < 85 % de la cible → pas de baisse, observation
+- Décisions « calories » : seulement en mode `calories` / `macros`, avec poids partagé ; approuvées, elles écrivent
+  `client.targets` (annulables). Selon l'objectif et la tendance du poids (`weightTrend`) : perte trop rapide → +150 (tous objectifs) ;
+  perte de poids et poids stable → −150 ; en hausse → une question sur les repas dans `notes`, et −150 seulement si les repas sont notés
+  deux semaines de suite autour de la cible ; prise de muscle stable ou en baisse → +150 ; force, performance, course en vraie baisse → +150. Bilan : repas notés ≥ 5 jours et moyenne < 85 % de la cible → pas de baisse, observation
   « Apport noté bien sous la cible (1 379 / 2 620 kcal) : vérifier avec Antoine avant de baisser. », à la fin de `checkin.summary.text`
   et dans **`checkin.notes: string[]`** (nouveau champ facultatif).
 - `logMeal` ne crée une « journée recalculée » qu'en mode `macros` avec une cible.
+
+### Ce que le coach voit (engine/shared.js, VE-10)
+- **Une seule porte** : `E.coachDays(client, days)` (ou `E.coachDaysOf(world, clientId)`) rend les journées sans poids, forme, repas,
+  habitudes ni photos non partagés, ou notés pendant une période restée privée. À utiliser dans **tout** écran, export ou contexte
+  d'IA côté coach qui lit une de ces données. Exception, comme avant : les signaux de sécurité (alerte, douleur au seuil) se lisent
+  dans les journées entières.
+- `consent.off[domaine]` : quand le partage a été coupé ; `consent.priv[domaine]` : périodes `[from, to)` gardées privées.
+- Redonner un partage : `E.privateCount(client, days, domaine, now)` dit combien de saisies ont été notées sans partage ; l'écran demande
+  (`views/student/share-ask.js`), puis `setConsent({ …, value: true, past: "tout" })` ou sans `past` (seulement la suite).
+- Phrases : `E.coachWhy(client, decision)` au lieu de `decision.why` ; `receiptsFor(…, { by: "coach" })` le fait déjà ;
+  `E.freshCheckin(…)` pour tout bilan, validé ou non ; `E.coachNutrition(world, clientId, now)` pour ses repas du jour.
+
+### Pas de baisse de calories (engine/care.js, VE-07 et VE-09)
+- `E.careOf(client, days, today, { seen })` → raison ou `null` : `grossesse` (questionnaire « oui » ou « je ne sais pas », ou dit dans un
+  message, un bilan, l'assistant : `health.said`, `noteSaid` / `clearSaid`), `alimentaire` (alerte qui parle d'alimentation), `mineur`,
+  `imc` (sous 18,5), `feu_vert` (`clearanceWait`), `perte` (trop rapide, et personne d'autre ne voit le poids).
+- Effet : aucune baisse proposée, aucune cible calculée en déficit ; `grossesse`, `alimentaire`, `mineur` : pas de cible calculée du
+  tout. Une cible du coach sous les besoins d'entretien n'est pas montrée à l'élève (`held`), et le coach le lit.
+- Le coach lit pourquoi (`E.careForCoach`, `nutrition.coachNote`, `checkin.care`), sans rien d'une donnée privée. `checkin.care` ne part
+  jamais à l'IA (à ne pas mêler à `notes`).
+- `E.lossNotice(client, days, today)` : « Ton poids baisse vite » à l'élève, seule ou suivie ; `E.ackLoss` : « Compris », une semaine.
+
+### Une proposition ne survit pas à ses raisons (engine/proposals.js, C09)
+- `E.stillTrue(world, decision, now)` : encore vraie à cet instant ? Calories : poids qui bouge, perte rapide, raison santé, partage coupé,
+  objectif, suivi ou cible changés. Volume : douleur au seuil, séance manquée, maladie, feu vert attendu, reprise, exercice parti ou
+  changé. Semaine allégée : semaine passée, élève déjà au repos, règle « jamais ». Suivi en pause : aucune.
+- `E.pruneProposals(world, now, clientId?)` les retire : appelé par `syncWorld`, `setConsent`, `answerHealth`, `updateClient`. Chaque bilan
+  refait le calcul de la semaine (une seule proposition de calories et de volume ouverte par élève). `approveDecision` vérifie aussi.
+- « Semaine allégée toutes les N semaines » : N semaines vraiment entraînées d'affilée (`trainedWeeks`), pas celles du calendrier.
 
 ### K7. Fin de programme
 - `E.programProgress(world, clientId, now)` → `{ week, weeks, startedOn, endsOn, daysLeft, over } | null`

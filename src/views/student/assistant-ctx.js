@@ -74,11 +74,12 @@ export function questionCtx(w, clientId, now) {
   for (const s of E.sessionList(days, 40)) {
     if (!s || s.date < from || s.date > today || !s.log) continue;
     const st = s.log.status;
-    if (st !== "faite" && st !== "en_cours") continue;
+    // Arrêtée avant la fin avec des séries : elle a été faite (VE-13), et l'assistant sait qu'elle s'est arrêtée.
+    if (st !== "faite" && st !== "en_cours" && !E.countsForAgenda(s.log)) continue;
     // L'effort tel que l'élève l'a dit (EN-05) : le mot en Essentiel, le chiffre ailleurs.
     const effort = st !== "faite" || !isNum(s.log.rpe) ? "" : c.level === "essentiel" ? `, effort ressenti : ${E.effortWordLow(s.log.rpe)}` : `, effort ${s.log.rpe}/10`;
     const what = /^séance\b/i.test(String(s.name || "")) ? s.name : `séance ${s.name}`;
-    facts.push({ date: s.date, text: `${recentDay(s.date, today)} : ${what} ${st === "faite" ? "faite" : "commencée"}${effort}` });
+    facts.push({ date: s.date, text: `${recentDay(s.date, today)} : ${what} ${st === "faite" ? "faite" : st === "en_cours" ? "commencée" : "faite en partie, arrêtée avant la fin"}${effort}` });
   }
   const program = E.programFor(w, clientId);
   if (program) {

@@ -22,6 +22,7 @@ import { rulesOf, clientOf, daysOf, programFor, tzOf, at, shift, isNum, sessionO
 import { SeanceNom, laSeance, jourTxt, kgTxt, low } from "./words.js";
 import { arr, addDecision, addMessage, decisionOf, patchDecision } from "./ops.js";
 import { coachTargetsOf } from "./nutrition.js";
+import { coachWhy, coachSees } from "./shared.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Decision} Decision */
@@ -339,15 +340,19 @@ export function applyEffects(w, d, now) {
     return addMessage(w, { clientId: d.clientId, from: "app", at: now, kind: "evenement", text: `Nouvel objectif validé${coach ? ` par ${coach}` : ""} : ${num(kcal, 0)} kcal${protein ? ` et ${num(protein, 0)} g de protéines` : ""} par jour.`, decision: d.id }, now);
   }
   if (d.kind === "volume" && Array.isArray(data.items)) {
-    const p = arr(w.programs).find(x => x && x.id === data.programId);
-    if (!p) return w;
-    const want = new Map(data.items.map((/** @type {any} */ i) => [i.itemId, i]));
+    // Seulement les exercices encore dans le programme en cours, à leur nombre de séries d'alors (C09) : jamais « une
+    // série de plus » sur un exercice que l'élève ne fait plus. Aucun : rien ne change, rien n'est écrit.
+    const p = programFor(w, d.clientId);
+    const live = !p || p.id !== data.programId ? new Map() : new Map(arr(p.sessions).flatMap(s => sessionItems(s).map(it => /** @type {[string, any]} */ ([it.id, it.sets]))));
+    const items = data.items.filter((/** @type {any} */ i) => i && live.get(i.itemId) === i.from);
+    if (!p || !items.length) return w;
+    const want = new Map(items.map((/** @type {any} */ i) => [i.itemId, i]));
     const next = {
       ...p, version: (p.version || 1) + 1, updatedAt: now,
       sessions: p.sessions.map(s => ({ ...s, blocks: s.blocks.map(b => ({ ...b, items: b.items.map(it => { const x = want.get(it.id); return x && it.sets === x.from ? { ...it, sets: x.to } : it; }) })) })),
     };
     w = upsertProgram(w, next);
-    return addMessage(w, { clientId: d.clientId, from: "app", at: now, kind: "evenement", text: `${coach ? `${coach} a validé` : "Validé"} : une série de plus sur ${joinFr(data.items.slice(0, 3).map((/** @type {any} */ i) => low(i.name)))}.`, decision: d.id }, now);
+    return addMessage(w, { clientId: d.clientId, from: "app", at: now, kind: "evenement", text: `${coach ? `${coach} a validé` : "Validé"} : une série de plus sur ${joinFr(items.slice(0, 3).map((/** @type {any} */ i) => low(i.name)))}.`, decision: d.id }, now);
   }
   if (d.kind === "semaine_allegee" && typeof data.week === "string") {
     return addMessage(w, { clientId: d.clientId, from: "app", at: now, kind: "evenement", text: `Semaine allégée validée${coach ? ` par ${coach}` : ""}, à partir du lundi ${fmtDM(data.week)} : une série de moins et des charges −10 %.`, decision: d.id }, now);
@@ -496,6 +501,9 @@ export function receiptsFor(world, clientId, now, opts = {}) {
   return arr(world.decisions)
     .filter(d => d && d.clientId === clientId && d.at >= from && d.at <= now && d.status !== "proposee" && d.status !== "refusee")
     .filter(d => d.family !== "strategie" || d.status === "approuvee")
+    // Le coach ne lit que ce que l'élève partage (VE-10) : ni « il te reste 840 kcal » de repas privés, ni une raison qui
+    // cite un poids dont le partage a été coupé depuis.
+    .filter(d => by !== "coach" || d.kind !== "journee_recalculee" || coachSees(clientOf(world, clientId), "nutrition"))
     .sort((a, b) => b.at - a.at)
-    .map(d => ({ decision: d, canUndo: canUndo(world, d, now, by), text: d.why }));
+    .map(d => ({ decision: d, canUndo: canUndo(world, d, now, by), text: by === "coach" ? coachWhy(clientOf(world, clientId), d) : d.why }));
 }

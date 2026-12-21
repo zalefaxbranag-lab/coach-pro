@@ -7,9 +7,11 @@ import { html, useEffect, useRef, useState } from "../../lib/html.js";
 import { store, useWorld, useNow } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
+import { num } from "../../lib/format.js";
 import * as E from "../../engine/index.js";
 import { ZONES, isZone } from "../../domain/zones.js";
 import { detectDanger } from "../../ai/safety.js";
+import { sleepCheck } from "../../domain/plausible.js";
 import { Button, Chip, Empty, LinkButton, Notice, TextArea, TopBar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useConfirm, useStopScreen } from "../../ui/screen.js";
@@ -26,6 +28,9 @@ import { undoPress, MISTAKE_NOTE, MISTAKE_NOTE_DAY } from "./emergency-mistake.j
  *   severe?: { zone: string, score: number } }} Result */
 
 const cx = (/** @type {any[]} */ ...a) => a.filter(Boolean).join(" ");
+
+/** « 7,5 h » @param {number} h */
+const hoursText = h => `${num(h, 2)} h`;
 
 /** Entier 1..3 depuis un paramètre d'URL, sinon null. @param {string|undefined} v */
 const p13 = v => { const n = Number(v); return Number.isInteger(n) && n >= 1 && n <= 3 ? n : null; };
@@ -71,6 +76,10 @@ function ReadinessForm({ base, mode, me, plan, top }) {
   const q = nav.params || {};
   const [sleep, setSleep] = useState(/** @type {number|null} */ (p13(q.sommeil) || (r ? r.sleep : null)));
   const [sleepH, setSleepH] = useState(/** @type {number|null} */ (r && typeof r.sleepH === "number" ? r.sleepH : null));
+  // « 80 », « 14 » : une question avant de noter, comme pour la pesée, jamais « 16 h » à la place (VE-11).
+  const [sleepOk, setSleepOk] = useState(/** @type {number|null} */ (r && typeof r.sleepH === "number" ? r.sleepH : null));
+  const sleepAsk = sleepH !== null && sleepOk !== sleepH ? sleepCheck(sleepH) : null;
+  const askRef = useRef(/** @type {HTMLElement|null} */ (null));
   const [energy, setEnergy] = useState(/** @type {number|null} */ (p13(q.energie) || (r ? r.energy : null)));
   const [pain, setPain] = useState(/** @type {boolean|null} */ (q.douleur === "1" ? true : told ? !!(painNow && painNow.score > 0) : null));
   // Zone venue de l'assistant : cochée d'office. L'intensité déjà notée ne vaut que pour la même zone.
@@ -111,6 +120,7 @@ function ReadinessForm({ base, mode, me, plan, top }) {
   const save = () => {
     if (chest) { raise("coeur", "Douleur dans la poitrine."); return; }
     if (!ready || !sleep || !energy) return;
+    if (sleepAsk) { haptic("warn"); askRef.current?.scrollIntoView({ block: "center" }); return; }
     const text = pain ? note.trim() : "";
     const danger = text ? detectDanger(text) : null;
     const at = Date.now();
@@ -187,8 +197,13 @@ function ReadinessForm({ base, mode, me, plan, top }) {
       ${choices({ id: "sa-rq-sleep", title: "Comment as-tu dormi ?", opts: SLEEP, value: sleep, onPick: setSleep })}
       <div class="sa-hours">
         <div class="grow"><div class="small strong">Heures de sommeil</div><div class="xs muted">Facultatif</div></div>
-        <${NumField} value=${sleepH} onChange=${setSleepH} step=${0.5} min=${0} max=${16} unit="h" label="Heures de sommeil" decimals=${1} from=${7} placeholder="—" />
+        <${NumField} value=${sleepH} onChange=${setSleepH} step=${0.5} min=${0} max=${999} unit="h" label="Heures de sommeil" decimals=${2} from=${7} placeholder="—" onBad=${() => setSleepH(null)} />
       </div>
+      ${sleepAsk && html`<div class="mt12" ref=${askRef}><${Notice} tone="warn" icon="moon" action=${html`<div class="hstack wrap" style="--gap:8px">
+          ${sleepAsk.fix !== null && html`<${Button} kind="primary" size="s" onClick=${() => { haptic("tick"); setSleepOk(sleepAsk.fix); setSleepH(sleepAsk.fix); }}>${`Noter ${hoursText(/** @type {number} */ (sleepAsk.fix))}`}<//>`}
+          ${sleepAsk.keep && html`<${Button} kind="secondary" size="s" onClick=${() => { haptic("tick"); setSleepOk(sleepH); }}>${`Oui, ${hoursText(/** @type {number} */ (sleepH))}`}<//>`}
+          <${Button} kind="ghost" size="s" onClick=${() => { haptic("tick"); setSleepH(null); }}>Effacer<//>
+        </div>`}><span role="alert">${sleepAsk.msg}</span><//></div>`}
       ${choices({ id: "sa-rq-energy", title: "Ton énergie ?", opts: ENERGY, value: energy, onPick: setEnergy })}
       <section class="sa-rq" aria-labelledby="sa-rq-pain" ref=${painRef}>
         <h2 class="sa-rq-t" id="sa-rq-pain">Une douleur ?</h2>

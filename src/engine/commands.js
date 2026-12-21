@@ -35,6 +35,10 @@ import { invitedPhone } from "./reach.js";
 import { recordsOfSets, recordsSentence } from "./records.js";
 import { pauseStart, pausesOf, offIn, breaksOf, MAX_BREAKS, dueSuspended, resumePlanned, nextStartOf, pauseEventText, pauseDateText, resumeEventText } from "./pause.js";
 import { repriseOf } from "./reprise.js";
+import { MEAL_MAX } from "../domain/plausible.js";
+import { SHARE_SCOPES, shareScope, privateCount } from "./shared.js";
+import { noteSaid } from "./care.js";
+import { pruneProposals, supersede, stillTrue } from "./proposals.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -960,8 +964,9 @@ export const logMeal = cmd((w, a, now) => {
   if (protein !== undefined && !inRange(protein, 0, 1000)) return w;
   if (kcal === undefined && text) {
     // Chiffres estimés depuis le texte ; le libellé reste les mots de l'élève (« pizza entière », pas « 1 pizza », EQ-24).
+    // Aucun repas ne dépasse `MEAL_MAX` : des mots mal lus gardent leur texte, jamais une énergie absurde (VE-11).
     const p = parseMeal(text);
-    if (p) { kcal = p.kcal; protein = p.protein; }
+    if (p && p.kcal <= MEAL_MAX) { kcal = p.kcal; protein = Math.min(1000, p.protein); }
   }
   if (!label) label = clean(text, 160);
   // Rien qui ressemble à un repas (« 1 », « zzzzzz ») : refusé (même verdict que mealCheck, sans chercher d'aliment).
@@ -1089,8 +1094,12 @@ export const sendMessage = cmd((w, a, now) => {
   if (a.toCoach === true && a.from === "eleve") m.toCoach = true;
   // Relance, félicitations proposées par la file : le message part, mais une question de l'élève reste ouverte.
   if (a.from === "coach" && (a.card === "relance" || a.card === "felicitations")) m.card = a.card;
-  return addMessage(w, m, now);
+  const n = addMessage(w, m, now);
+  // Grossesse ou accouchement récent dit dans un message : prudence sur les calories tout de suite (care.js, VE-07).
+  return a.from === "eleve" && text ? careChanged(noteSaid(n, { clientId: c.id, text }, now), n, c.id, now) : n;
 });
+/** Une raison santé vient d'apparaître : les propositions qui n'ont plus de sens tombent. @param {World} n @param {World} was @param {string} id @param {number} now */
+const careChanged = (n, was, id, now) => (n === was ? n : pruneProposals(n, now, id));
 
 /**
  * Envoi groupé du coach (K3) : un message texte par élève actif, marqué `broadcast: true` (il ne vaut pas réponse à
@@ -1176,16 +1185,20 @@ export function prepareCheckin(w, clientId, now, weekArg) {
   const id = checkinId(c.id, week);
   if (arr(w.checkins).some(x => x && x.id === id)) return w;
   if (!weekArg && gap(cur.due, today) > 6) return w;
-  const wc = weeklyCheckin(c, program, daysOf(w, c.id), week, rulesOf(w, c.id), now, { decisions: w.decisions });
-  let n = w;
+  // Les propositions encore ouvertes laissent la place au calcul de cette semaine (C09) : jamais une vieille qui bloque la
+  // bonne. Un bilan rempli en retard (semaine d'avant) ne refait pas la proposition d'aujourd'hui.
+  const latest = week >= cur.week;
+  let n = latest ? supersede(w, c.id) : w;
+  const wc = weeklyCheckin(c, program, daysOf(w, c.id), week, rulesOf(w, c.id), now, { decisions: n.decisions });
   const ids = [];
-  for (const p of wc.proposals) {
+  for (const p of latest ? wc.proposals : []) {
     n = proposalDecision(n, c.id, p, week, now);
     ids.push(`dec_${c.id}_${p.kind}_${week}`);
   }
   /** @type {Checkin} */
   const chk = { id, clientId: c.id, week, metrics: wc.metrics, summary: wc.summary, proposals: ids, status: "a_valider" };
   if (wc.notes.length) chk.notes = wc.notes;
+  if (wc.care) chk.care = wc.care;
   return upsertCheckin({ ...n, checkins: arr(n.checkins) }, chk);
 }
 
@@ -1206,6 +1219,7 @@ export const submitCheckin = cmd((w, a, now) => {
   let n = prepareCheckin(w, c.id, now, week);
   const chk = arr(n.checkins).find(x => x && x.id === id);
   if (!chk || chk.status === "valide") return w;
+  if (win || hard) n = careChanged(noteSaid(n, { clientId: c.id, text: `${win} . ${hard}` }, now), n, c.id, now);
   if (!existed) return upsertCheckin(n, /** @type {Checkin} */ ({ ...chk, answers, submittedAt: now })); // chiffres de l'instant
   const program = programFor(n, c.id);
   const wc = weeklyCheckin(c, program, daysOf(n, c.id), week, rulesOf(n, c.id), now, { decisions: n.decisions });
@@ -1241,6 +1255,12 @@ export const validateCheckin = cmd((w, a, now) => {
 
 /* ================= Consentement, santé ================= */
 
+/**
+ * Partage d'un domaine : `{ clientId, scope: 'forme'|'corps'|'nutrition'|'photos', value: bool, past?: 'tout' }` ; cycle :
+ * `value` « rien » ou « phase ». Couper retire tout de suite ce que le coach en voyait, propositions comprises (VE-10).
+ * Redonner ne montre que la suite ; `past: "tout"` montre aussi ce qui a été noté sans partage (l'écran le demande, avec
+ * le nombre de saisies : `privateCount`). Voir engine/shared.js.
+ */
 export const setConsent = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
   if (!c) return w;
@@ -1248,9 +1268,12 @@ export const setConsent = cmd((w, a, now) => {
     if (a.value !== "rien" && a.value !== "phase") return w;
     return setClient(w, c.id, x => ({ ...x, consent: { ...x.consent, cycle: a.value, grantedAt: now }, cycle: x.cycle ? { ...x.cycle, share: a.value } : x.cycle }));
   }
-  if (!["forme", "corps", "nutrition", "photos"].includes(a.scope) || typeof a.value !== "boolean") return w;
-  if (c.consent && c.consent[a.scope] === a.value) return w;
-  return setClient(w, c.id, x => ({ ...x, consent: { ...x.consent, [a.scope]: a.value, grantedAt: now } }));
+  if (!SHARE_SCOPES.includes(a.scope) || typeof a.value !== "boolean") return w;
+  const same = !!c.consent && /** @type {any} */ (c.consent)[a.scope] === a.value;
+  const hidden = a.value ? privateCount(c, daysOf(w, c.id), a.scope, now) : 0;
+  // Déjà partagé : seulement pour montrer aussi une période restée privée.
+  if (same && !(hidden && a.past === "tout")) return w;
+  return pruneProposals(setClient(w, c.id, x => ({ ...x, consent: shareScope(x.consent, a.scope, a.value, now, { past: a.past, hidden }) })), now, c.id);
 });
 
 export const coachViewed = cmd((w, a, now) => {
@@ -1282,7 +1305,9 @@ export const answerHealth = cmd((w, a, now) => {
   for (const id of HEALTH_IDS) { if (typeof a.answers[id] !== "boolean") return w; answers[id] = a.answers[id]; }
   const unsure = HEALTH_IDS.filter(id => answers[id] === true && (a.unsure || []).includes(id));
   const flagged = isFlagged(answers);
-  return setClient(w, c.id, x => {
+  // Le questionnaire fait foi : un mot écrit avant (`health.said`) n'est pas repris. Les propositions qu'une réponse rend
+  // fausses (grossesse, feu vert attendu) tombent tout de suite.
+  return pruneProposals(setClient(w, c.id, x => {
     const zones = x.health && Array.isArray(x.health.zones) ? x.health.zones : [];
     /** @type {import("../lib/types.js").Health} */
     const h = { answers, date: todayOf(x, now), flagged, zones };
@@ -1300,7 +1325,7 @@ export const answerHealth = cmd((w, a, now) => {
     const said = x.health && x.health.talked;
     if (said && isNum(said.at)) { const ids = arr(said.ids).filter(id => still.has(id)); if (ids.length) h.talked = { at: said.at, ids }; }
     return { ...x, health: h };
-  });
+  }), now, c.id);
 });
 
 export const ackHealth = cmd((w, a, now) => {
@@ -1420,6 +1445,8 @@ export const approveDecision = cmd((w, a, now) => {
   // depuis un écran resté ouvert ou une carte groupée : on l'ignore, elle reste « proposée » et n'est plus montrée.
   const c = clientOf(w, d.clientId);
   if (c && proposalExpired(d, todayOf(c, now))) return w;
+  // Calories, volume, semaine allégée : encore vraie à cet instant ? (C09) Sinon rien ne s'applique ni ne s'écrit à l'élève.
+  if (d.family === "strategie" && !stillTrue(w, d, now)) return w;
   const n = patchDecision(w, d.id, { status: "approuvee" });
   return applyEffects(n, /** @type {Decision} */ (decisionOf(n, d.id)), now);
 });
@@ -2315,7 +2342,7 @@ const GOALS = ["remise_en_forme", "perte_de_poids", "prise_de_muscle", "force", 
  * null : défaut du niveau), `targets` (cible fixée par le coach : `{ kcal 800–8000, protein 0–500 }`, null l'efface),
  * `coachDays` (hybride : jours 1–7 des séances en présentiel, K8 ; null l'efface). Une valeur invalide : même monde.
  */
-export const updateClient = cmd((w, a) => {
+export const updateClient = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
   const p = a.patch && typeof a.patch === "object" ? a.patch : a;
   if (!c || !p || typeof p !== "object") return w;
@@ -2395,7 +2422,9 @@ export const updateClient = cmd((w, a) => {
   const cur = /** @type {any} */ (c);
   const changed = Object.keys(o).some(k => JSON.stringify(cur[k]) !== JSON.stringify(o[k])) || drop.some(k => k in cur);
   if (!changed) return w;
-  const n = setClient(w, c.id, x => { const n = /** @type {any} */ ({ ...x, ...o }); for (const k of drop) delete n[k]; return n; });
+  let n = setClient(w, c.id, x => { const n = /** @type {any} */ ({ ...x, ...o }); for (const k of drop) delete n[k]; return n; });
+  // Objectif, suivi des repas ou cible changés : une proposition de calories faite avec les anciens tombe (C09).
+  if (isNum(now) && (p.goal !== undefined || p.nutrition !== undefined || p.targets !== undefined || p.birthYear !== undefined)) n = pruneProposals(n, now, c.id);
   return p.rules !== undefined ? applyOpenRaises(n) : n;
 });
 
@@ -2573,7 +2602,7 @@ export function syncWorld(world, now) {
       w = syncAgendaDecisions(w, c.id, now);
       w = prepareCheckin(w, c.id, now);
     }
-    return pruneRaises(w, now);
+    return pruneProposals(pruneRaises(w, now), now);
   } catch {
     return world;
   }

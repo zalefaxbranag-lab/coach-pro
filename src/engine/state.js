@@ -16,6 +16,7 @@ import { seanceNom, doneOf, deNom, low, lateTxt } from "./words.js";
 import { arr } from "./ops.js";
 import { recordsOfDay, recordsWord } from "./records.js";
 import { activeAlertsOf, alertTitle } from "./alerts.js";
+import { coachDays } from "./shared.js";
 import { flaggedAnswers } from "../domain/health.js";
 import { pausesOf, offIn, resumedOn } from "./pause.js";
 
@@ -106,10 +107,10 @@ export function clientState(world, clientId, now) {
     if (p && p.score >= R.painThreshold && !handled) return out("danger", "Sécurité", "shield-alert", `${first} a mal ${zoneAu(p.zone)} (${p.score}/10) ${date === today ? "aujourd'hui" : "depuis hier"}.`);
   }
   if (consent.forme !== false) {
-    const lp = longPain(days, today);
+    const lp = longPain(coachDays(c, days), today);
     if (lp) return out("warn", "À surveiller", "triangle-alert", `${first} signale une douleur ${zoneAu(lp.zone)} depuis plus de 7 jours.`);
   }
-  if (consent.corps !== false && rapidLoss(days, today)) return out("danger", "Sécurité", "shield-alert", `${first} perd plus de 1 % de son poids par semaine.`);
+  if (consent.corps !== false && rapidLoss(coachDays(c, days), today)) return out("danger", "Sécurité", "shield-alert", `${first} perd plus de 1 % de son poids par semaine.`);
   // Nouvel élève : arrivé (invitation ouverte) il y a moins de 3 jours
   const joined = c.invite && isNum(c.invite.joinedAt) ? dayKeyOf(c.invite.joinedAt, tzOf(c)) : c.since;
   if (joined && gap(joined, today) < 3 && gap(joined, today) >= 0) return out("info", "Nouveau", "info", endDot(`${first} a rejoint ton suivi ${dayWord(joined, today)}`));

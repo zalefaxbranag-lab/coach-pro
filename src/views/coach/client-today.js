@@ -7,7 +7,7 @@ import { haptic } from "../../lib/haptics.js";
 import { fmtTime, fmtAgo, fmtDuration, dayShort, weekday, fmtShort, fmtDayRel, tsAt } from "../../lib/dates.js";
 import { kg as fmtKg, num, plural, eur } from "../../lib/format.js";
 import {
-  todayFor, sessionInProgress, daysOf, tzOf, agendaFor, receiptsFor, undoDecision, dayWord, weightSeries, clientOf, nutritionModeOf,
+  todayFor, sessionInProgress, daysOf, coachDaysOf, coachNutrition, tzOf, agendaFor, receiptsFor, undoDecision, dayWord, weightSeries, clientOf, nutritionModeOf,
   programFor, todayOf, logSessionForClient, painAnswered, activeMinutes, moveOptions, aJour, deJour, firstSessionPreview, plannedWord, decisionTitle, effortWordLow, inPersonOn,
   todayTitle,
   logSetCounts, setsWords, warmWord, planWords, liveWords, // comptes d'une séance, les mêmes que chez l'élève (NE-06, NC-06)
@@ -162,7 +162,7 @@ export function TodaySection({ w, client, now, waiting = false }) {
 function TodayBody({ w, client, now }) {
   const plan = useMemo(() => todayFor(w, client.id, now), [w, client.id, Math.floor(now / 60000)]);
   const live = sessionInProgress(w, client.id, now);
-  const days = daysOf(w, client.id);
+  const days = coachDaysOf(w, client.id); // seulement ce que l'élève partage (VE-10)
   const date = plan ? plan.date : "";
   const day = days[date] || null;
   const consent = client.consent || /** @type {any} */ ({});
@@ -172,7 +172,7 @@ function TodayBody({ w, client, now }) {
   const r = day && day.readiness;
   const series = useMemo(() => (consent.corps !== false && date ? weightSeries(days, date, date) : []), [w, client.id, date]);
   const avg7 = series.length ? series[series.length - 1].avg7 : undefined;
-  const nut = plan && plan.nutrition;
+  const nut = plan && plan.nutrition ? coachNutrition(w, client.id, now) : null;
   const habits = Array.isArray(client.habits) ? client.habits : [];
   const showFood = consent.nutrition !== false;
 

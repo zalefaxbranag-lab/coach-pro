@@ -11,6 +11,7 @@ import { fmtKg, num } from "./util.js";
 import { hash } from "../lib/rng.js";
 import { agenda, scheduleOf, progressOf } from "./agenda.js";
 import { rapidLoss } from "./metrics.js";
+import { coachDays } from "./shared.js";
 import { painOf, zoneAu, zoneLe, longPain, isSeverePain } from "./readiness.js";
 import { openLog } from "./util.js";
 import { rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, coachTzOf, at, shift, gap, dn, kn, logsOf, setsOf, countsForAgenda, isNum, isKey, variant, mondayDn, dayKeyOf, endDot, replyHoursOf, awaitingInvite, dayWord } from "./util.js";
@@ -220,7 +221,7 @@ function cardsFor(world, c, now, msgsBy) {
     break;
   }
   if (consent.forme !== false) {
-    const lp = longPain(days, today);
+    const lp = longPain(coachDays(c, days), today); // sans les jours d'une période restée privée (VE-10)
     if (lp) {
       const n = gap(lp.since, today) + 1;
       out.push(card(c, "securite", `c-sec-long-${c.id}-${lp.zone}-${lp.since}`, `${first} : douleur ${zoneAu(lp.zone)} depuis ${n} jours`,
@@ -230,7 +231,7 @@ function cardsFor(world, c, now, msgsBy) {
     }
   }
   if (consent.corps !== false) {
-    const rl = rapidLoss(days, today);
+    const rl = rapidLoss(coachDays(c, days), today); // sans les pesées d'une période restée privée (VE-10)
     if (rl) {
       out.push(card(c, "securite", `c-sec-loss-${c.id}-${kn(mondayDn(dn(today)))}`, `${first} perd du poids vite`,
         `−${num(rl.rate * 100, 1)} % par semaine sur 3 semaines (${fmtKg(rl.from)} → ${fmtKg(rl.to)}). Au-delà de 1 %, mieux vaut ralentir.`,

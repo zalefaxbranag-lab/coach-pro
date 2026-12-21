@@ -123,7 +123,7 @@ export function AssistantView({ base, mode = "demo" }) {
     /** @type {any} */
     let token = null;
     if (!again) {
-      token = store.update("Question à l'assistant", x => pushAssistant(x, me.id, { id, at: t0, q }));
+      token = store.update("Question à l'assistant", x => E.noteSaid(pushAssistant(x, me.id, { id, at: t0, q }), { clientId: me.id, text: q, priv: true }, t0)); // grossesse dite ici : prudence sur les calories, sans rien dire au coach (VE-07)
       if (!token) { toast("Question impossible à enregistrer.", { tone: "danger" }); return; }
       setText("");
     }

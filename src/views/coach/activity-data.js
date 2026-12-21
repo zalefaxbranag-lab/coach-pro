@@ -15,7 +15,7 @@
    vrai nombre d'élèves actifs ce jour-là (arrivés, pas encore partis, pas en pause : historique des pauses). */
 import { dayKey, addDays, diffDays, isKey, fmtDM, fmtShort, fmtDayRel, tsAt } from "../../lib/dates.js";
 import { eur, plural, joinFr } from "../../lib/format.js";
-import { coachTzOf, todayOf, forfaitSoon, FORFAIT_SOON_LEFT as SOON_LEFT, FORFAIT_SOON_DAYS as SOON_DAYS, forfaitUsage, forfaitEndFor, awaitingInvite, daysOf, suspendedDues, dueSuspended, nextAskedDue, pausesOf, offIn, endDot, breaksOf } from "../../engine/index.js";
+import { coachTzOf, todayOf, forfaitSoon, FORFAIT_SOON_LEFT as SOON_LEFT, FORFAIT_SOON_DAYS as SOON_DAYS, forfaitUsage, forfaitEndFor, awaitingInvite, daysOf, countsForAgenda, suspendedDues, dueSuspended, nextAskedDue, pausesOf, offIn, endDot, breaksOf } from "../../engine/index.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -309,7 +309,8 @@ export function sessionsDone(w, from, to, clientId, withCoach = false) {
     for (const k in days) {
       if (k < from || k > to) continue;
       const d = days[k];
-      for (const l of d && Array.isArray(d.sessions) ? d.sessions : []) if (l && l.status === "faite" && (!withCoach || l.by === "coach")) n++;
+      // Le même compte que la fiche et le bilan (VE-13) : arrêtée avec des séries notées, elle a été faite ; pas celle en cours.
+      for (const l of d && Array.isArray(d.sessions) ? d.sessions : []) if (l && countsForAgenda(l) && !(l.status === "en_cours" && k === to) && (!withCoach || l.by === "coach")) n++;
     }
   }
   return n;

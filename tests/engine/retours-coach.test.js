@@ -190,6 +190,11 @@ test("semaine allégée sur signaux : « forme du jour basse », un niveau en mo
   for (const [day, pain] of /** @type {[string, boolean][]} */ ([["2026-12-07", true], ["2026-12-08", false], ["2026-12-09", true], ["2026-12-10", false]])) {
     D[day] = { readiness: { sleep: 1, energy: 2, ...(pain ? { pain: { zone: "genou", score: 3 } } : {}), at: T(day, 8) } };
   }
+  // Des semaines vraiment entraînées (VE-13) : sans séance, il n'y a rien à alléger.
+  for (let i = 0; i < 42; i++) {
+    const day = addDays("2026-11-02", i), wd = i % 7;
+    if (wd === 0 || wd === 2 || wd === 4) D[day] = { ...(D[day] || {}), sessions: [{ id: `log_${day}`, sessionId: p.sessions[0].id, name: "Séance", status: "faite", startedAt: T(day, 18), endedAt: T(day, 19), sets: [], by: "eleve", subs: [] }] };
+  }
   const k = E.weeklyCheckin({ ...c, level: "complet" }, p, D, "2026-12-07", { deload: { mode: "signaux", every: 6 } }, T("2026-12-14", 9), { decisions: [] });
   const del = k.proposals.find(x => x.kind === "semaine_allegee");
   assert.ok(del, JSON.stringify(k.proposals.map(x => x.kind)));

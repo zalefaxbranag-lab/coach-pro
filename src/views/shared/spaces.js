@@ -222,15 +222,17 @@ function hash53(s) {
  * décisions d'origine. Sans ce qui bouge tout seul : élève affiché (`me`), état du direct (`live` ; ses séances et
  * messages, eux, comptent), messages lus (`seenAt`), fiche ouverte par le coach (`lastCoachView`), bilans préparés et
  * décisions prises par le moteur après la création (le lendemain, par exemple), facturation qui avance avec le temps
- * (`syncBilling` : prochaine échéance, mensualités « en attente » qu'il crée). Pur.
- * @param {World} w @returns {string}
+ * (`syncBilling` : prochaine échéance, mensualités « en attente » qu'il crée), propositions encore sans réponse, que le
+ * moteur retire ou refait quand elles ne sont plus vraies (`pruneProposals`, C09) ; approuvée ou refusée, elle compte. Pur.
+ * @param {World} w @param {boolean} [pending] avec les propositions sans réponse (empreinte des versions d'avant)
+ * @returns {string}
  */
-export function demoPrint(w) {
+export function demoPrint(w, pending = false) {
   const t0 = w.createdAt;
   const clients = (w.clients || []).map(c => billingPrint(c && c.consent && c.consent.lastCoachView ? { ...c, consent: { ...c.consent, lastCoachView: null } } : c));
   const messages = (w.messages || []).map(m => (m && m.seenAt ? { ...m, seenAt: null } : m));
   const checkins = (w.checkins || []).filter(c => c && (c.submittedAt || c.validatedAt || c.reply || c.answers));
-  const decisions = (w.decisions || []).filter(d => d && !(d.at > t0)).map(d => [d.id, d.status]);
+  const decisions = (w.decisions || []).filter(d => d && !(d.at > t0) && (pending || d.status !== "proposee")).map(d => [d.id, d.status]);
   return hash53(JSON.stringify([w.coach, clients, w.programs, w.days, messages, w.cards, w.assistant || {}, checkins, decisions]));
 }
 
@@ -264,7 +266,7 @@ function linkWorld(w) {
  */
 export function demoTouched(w, base) {
   if (!base || base.createdAt !== w.createdAt || typeof base.print !== "string") return true;
-  return demoPrint(w) !== base.print;
+  return demoPrint(w) !== base.print && demoPrint(w, true) !== base.print;
 }
 
 /**

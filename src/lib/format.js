@@ -95,3 +95,17 @@ export function parseNum(v) {
   if (fr) return Number(fr[2]) ? Number(fr[1]) / Number(fr[2]) : NaN;
   return s === "" ? NaN : Number(s);
 }
+/**
+ * Nombre tapé dans un champ, avec ou sans son unité : « 66 kg », « 12 rép. », « 90 kcal » ; des heures (`unit: "h"`) :
+ * « 7h30 », « 7 h », « 7:30 ». NaN si ce n'est pas un nombre. @param {unknown} v @param {string} [unit]
+ */
+export function parseTyped(v, unit = "") {
+  if (typeof v === "number") return parseNum(v);
+  const s = String(v ?? "").trim();
+  if (unit === "h") {
+    const m = s.match(/^(\d{1,2})\s*(?:h|:|heures?)\s*(\d{1,2})?\s*(?:min|mn|m)?$/i);
+    if (m && Number(m[2] || 0) < 60) return Math.round((Number(m[1]) + Number(m[2] || 0) / 60) * 100) / 100;
+  }
+  const m = s.match(/^([-+]?\d[\d\s.,/]*?)\s*[a-zà-ÿ%°]+\.?$/i);
+  return parseNum(m ? m[1] : s);
+}

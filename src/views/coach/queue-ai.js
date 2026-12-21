@@ -260,7 +260,9 @@ export function bilanRequests(w, stored, c, now) {
  */
 export function aiMetrics(m) {
   const pains = Array.isArray(m.pains) ? m.pains : [];
-  return /** @type {import("../../lib/types.js").CheckinMetrics} */ (/** @type {any} */ ({ ...m, pains: pains.map(p => ({ score: p.score })) }));
+  // `stopped` (séances arrêtées avant la fin) reste à l'écran : le relais ne connaît pas ce champ.
+  const { stopped, ...rest } = m;
+  return /** @type {import("../../lib/types.js").CheckinMetrics} */ (/** @type {any} */ ({ ...rest, pains: pains.map(p => ({ score: p.score })) }));
 }
 
 /** Prépare en avance le brouillon et le résumé d'un bilan. @param {World} w @param {Checkin} chk @param {number} now */

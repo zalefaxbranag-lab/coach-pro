@@ -8,7 +8,7 @@ import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { dayKey, mondayOf, addDays, tsAt, fmtDayRel, fmtLong, fmtDuration, fmtTime } from "../../lib/dates.js";
 import { cap, pluralWord, joinFr } from "../../lib/format.js";
-import { autopilot, clientOf, coachTzOf, undoDecision, approveDecision, refuseDecision, canUndo, todayOf, proposalExpired, decisionTitle } from "../../engine/index.js";
+import { autopilot, clientOf, coachWhy, coachTzOf, undoDecision, approveDecision, refuseDecision, canUndo, todayOf, proposalExpired, decisionTitle } from "../../engine/index.js";
 import { TopBar, Segmented, Avatar, Status, Empty, Button } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useToast } from "../../ui/screen.js";
@@ -227,7 +227,7 @@ export function AutopilotView({ base }) {
           </span>
           <span class="tile" aria-hidden="true"><${Icon} name=${decIcon(d.kind)} /></span>
         </div>
-        <p class="small sub wrap-any">${asSeenBy(d.why, (c && c.firstName) || "")}</p>
+        <p class="small sub wrap-any">${asSeenBy(coachWhy(c, d), (c && c.firstName) || "")}</p>
         ${d.rule && html`<p class="ca-rule"><${Icon} name="sliders-horizontal" /><span>${d.rule}</span></p>`}
         <div class="ca-prop-acts">
           <button type="button" class="btn primary ca-act" onClick=${() => decide(d, true)}><${Icon} name="check" />Approuver</button>
@@ -275,7 +275,7 @@ export function AutopilotView({ base }) {
                     <span class="xs muted tnum">${fmtTime(d.at, tz)}</span>
                   </div>
                   <span class="ca-dec-title">${decisionTitle(d)}</span>
-                  <span class="small sub clamp2 wrap-any">${asSeenBy(d.why, (c && c.firstName) || "")}</span>
+                  <span class="small sub clamp2 wrap-any">${asSeenBy(coachWhy(c, d), (c && c.firstName) || "")}</span>
                   ${d.rule && html`<span class="ca-rule"><${Icon} name="sliders-horizontal" /><span>${d.rule}</span></span>`}
                   <div class="ca-decrow-foot">
                     <${Status} tone=${st.tone} icon=${st.icon} label=${st.label} />

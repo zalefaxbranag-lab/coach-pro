@@ -9,7 +9,7 @@ import { html, useMemo } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtShort, fmtLong, dayKey, addDays } from "../../lib/dates.js";
-import { ackHealth, clearHealth, daysOf, todayOf, tzOf, painOf, rulesOf, clearanceWait, physicalAlertsOf, alertWhat, stoppedToday } from "../../engine/index.js";
+import { ackHealth, clearHealth, daysOf, coachDaysOf, todayOf, tzOf, painOf, rulesOf, clearanceWait, physicalAlertsOf, alertWhat, stoppedToday } from "../../engine/index.js";
 import { HEALTH_QUESTIONS, HEALTH_SHORT, clearanceIds, jointWhere, talkPending, JOINT_ID } from "../../domain/health.js";
 import { zoneLabel } from "../../domain/zones.js";
 import { Button, Notice, Check, Status } from "../../ui/components.js";
@@ -36,12 +36,12 @@ export function HealthSection({ w, client, now }) {
   const shared = consent.forme !== false;
   // Forme non partagée : seules les douleurs à partir du seuil, transmises pour sa sécurité (carte Sécurité).
   const pains = useMemo(() => {
-    const days = daysOf(w, client.id);
+    const days = daysOf(w, client.id), seen = coachDaysOf(w, client.id);
     const out = [];
     for (let i = 0; i < 21; i++) {
       const key = addDays(today, -i);
       const p = painOf(days[key] && days[key].readiness);
-      if (p && p.score > 0 && (shared || p.score >= threshold)) out.push({ date: key, zone: p.zone, score: p.score });
+      if (p && p.score > 0 && ((shared && seen[key] && seen[key].readiness) || p.score >= threshold)) out.push({ date: key, zone: p.zone, score: p.score });
     }
     return out.slice(0, 8);
   }, [w, client.id, today, shared, threshold]);

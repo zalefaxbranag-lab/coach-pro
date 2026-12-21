@@ -193,7 +193,9 @@ test("reçus : canUndo seulement si l'annulation change quelque chose (agenda, s
   const itemB = p.sessions[0].blocks[1].items[0];
   /** @param {string} kind @param {any} data @returns {Decision} */
   const dec = (kind, data) => /** @type {any} */ ({ id: `dec_alex_${kind}_test`, clientId: "alex", at: t - 60000, family: "strategie", kind, title: kind, why: "Pour le test.", rule: "Test.", status: "proposee", data, engine: E.ENGINE_VERSION });
-  let s = /** @type {World} */ ({ ...w0, decisions: [...w0.decisions,
+  // Une proposition de calories ne s'approuve que si elle est encore vraie (C09) : suivi chiffré, cible et objectif d'alors.
+  const wk = E.updateClient(w0, { clientId: "alex", nutrition: "calories", targets: { kcal: 2000, protein: 110 }, goal: { type: "perte_de_poids", label: "Perdre 4 kg" } }, T(mon, 9));
+  let s = /** @type {World} */ ({ ...wk, decisions: [...wk.decisions,
     dec("calories", { from: 2000, to: 1850, floorKcal: 1300, before: { kcal: 2000, protein: 110 } }),
     dec("volume", { programId: p.id, items: [{ itemId: itemB.id, name: itemB.name, from: itemB.sets, to: (itemB.sets || 3) + 1 }] }),
     dec("semaine_allegee", { week: mondayOf(mon) }),
