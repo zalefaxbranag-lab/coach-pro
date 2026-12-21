@@ -307,7 +307,7 @@ export function PainSheet({ onClose, item, me, w, plan, mode, onStop }) {
   const coach = mode === "demo" ? w.coach : null;
   // Le coach reçoit-il ce qui est noté ici ? Sinon (élève invité, EQ-15), rien ne dit qu'il est prévenu.
   const reach = !!coach && coachReceives(w);
-  const R = E.rulesOf(w);
+  const R = E.rulesOf(w, me.id);
   const [zone, setZone] = useState(/** @type {string|null} */ (null));
   const [score, setScore] = useState(/** @type {number|null} */ (null));
   const [note, setNote] = useState("");

@@ -15,7 +15,7 @@ import { Icon } from "../../ui/icons.js";
 import { useToast, useStopScreen } from "../../ui/screen.js";
 import { ReadinessQuick, Receipts, WeighCard, MealsCard, HabitsCard, DICTATE, weighShown } from "./today-parts.js";
 import { PainFollow, RecoveryFollow, WelcomeBack, awayDays } from "./today-follow.js";
-import { modeBadge } from "./session.js";
+import { modeBadge, shortCount } from "./session.js";
 import { countRecords, alertView, painWord, focusOf, sessionAbout, nameWithAbout, lowerFirst, progressWords } from "./session-plan.js";
 import { WithdrawAlert, SessionNotices } from "./session-end.js";
 import { ClearanceNotice } from "./clearance.js";
@@ -431,7 +431,7 @@ function Hero({ base, mode, me, w, plan, now }) {
   // Séance prévue : commencer.
   if (plan.kind === "seance" && plan.sessionId) {
     const n = plan.items.length;
-    const meta = [plan.minutes ? `${plan.minutes} min` : "", n ? plural(n, "exercice") : ""].filter(Boolean).join(" · ");
+    const meta = [plan.minutes ? `${plan.minutes} min` : "", n ? shortCount(plan) : ""].filter(Boolean).join(" · ");
     // Séance légère (marche et mobilité) : pas la liste des exercices du programme, qu'on ne fera pas aujourd'hui.
     const focus = plan.mode === "legere" ? "Marche et mobilité, sans charge" : focusOf(program.sessions.find(x => x && x.id === plan.sessionId), plan);
     const special = plan.express || plan.optional || !/^Séance du jour/.test(plan.why);

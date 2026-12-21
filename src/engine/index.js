@@ -48,7 +48,7 @@ export function agendaFor(world, clientId, now) {
   const c = clientOf(world, clientId);
   if (!c) return null;
   const opts = { decisions: world.decisions, coachName: world.coach ? world.coach.firstName : undefined, solo: !world.coach };
-  return agenda(c, programFor(world, clientId), daysOf(world, clientId), rulesOf(world), now, opts);
+  return agenda(c, programFor(world, clientId), daysOf(world, clientId), rulesOf(world, clientId), now, opts);
 }
 
 /**

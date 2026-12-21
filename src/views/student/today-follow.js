@@ -87,7 +87,7 @@ export function PainFollow({ base, me, w, plan }) {
   const [how, setHow] = useState(/** @type {'mieux'|'pire'|null} */ (null));
   const [again, setAgain] = useState(false);
   const days = E.daysOf(w, me.id) || {};
-  const follow = E.painToFollow(days, plan.date, E.rulesOf(w));
+  const follow = E.painToFollow(days, plan.date, E.rulesOf(w, me.id));
   if (!follow) return null;
   const today = days[plan.date] && days[plan.date].readiness;
   const ans = followAnswer(follow, today);

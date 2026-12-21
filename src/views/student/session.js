@@ -108,6 +108,17 @@ function OtherInProgress({ base, name }) {
 }
 
 /**
+ * Nombre d'exercices d'une séance. Version courte (express, découverte) : les exercices, plus l'échauffement, comme
+ * l'annonce son encadré (« l'échauffement, puis 3 exercices ») ; sinon tous les exercices.
+ * @param {{ items: {blockType:string}[], express?: boolean }} plan
+ */
+export function shortCount(plan) {
+  if (!plan.express) return plural(plan.items.length, "exercice");
+  const main = plan.items.filter(it => it.blockType !== "mobilite").length;
+  return `${plural(main, "exercice")} + échauffement`;
+}
+
+/**
  * Avant de commencer : la séance, sa durée, son mode et pourquoi, les exercices et leurs cibles.
  * @param {{ base: string, mode: 'demo'|'solo', me: Client, w: World, id: string, today: TodayPlan, now: number }} p
  */
@@ -168,13 +179,12 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
       if (!ok) return;
     }
     const at = Date.now();
-    const sid = plan.sessionId;
+    // Séance choisie (Séances, « Faire la séance entière ») : celle-là, en entier. Séance du jour : le moteur la
+    // reprend lui-même, telle qu'elle vient d'être annoncée. Un id explicite en ferait une séance choisie : la
+    // version découverte ou express annoncée (20 min) deviendrait la séance entière une fois commencée.
+    const sid = chosen ? plan.sessionId : undefined;
     const mode = override || undefined;
-    // Séance du jour : si le moteur refuse l'id explicite (rattrapage, décalage…), on le laisse choisir lui-même.
-    const token = store.update("Séance commencée", x => {
-      const n = E.startSession(x, { clientId: me.id, sessionId: sid, mode }, at);
-      return n !== x || chosen ? n : E.startSession(x, { clientId: me.id, mode }, at);
-    }, { undoable: false });
+    const token = store.update("Séance commencée", x => E.startSession(x, { clientId: me.id, sessionId: sid, mode }, at), { undoable: false });
     if (!token) { toast("Impossible de commencer la séance. Réessaie.", { tone: "danger" }); return; }
     haptic("ok");
   };
@@ -201,12 +211,12 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
       <div class="page sa-pre">
         <${Card} hero pad="l">
           <div class="stack" style="--gap:6px">
-            <div class="eyebrow">${plan.express ? "Version express" : plan.optional ? "Séance en plus, si tu veux" : chosen ? "Séance choisie" : "Aujourd'hui"}</div>
+            <div class="eyebrow">${plan.discovery ? "Première séance · version découverte" : plan.express ? "Version express" : plan.optional ? "Séance en plus, si tu veux" : chosen ? "Séance choisie" : "Aujourd'hui"}</div>
             <h2 class="h1 sa-pre-title wrap-any">${plan.name || "Séance"}</h2>
             ${focus && html`<div class="sa-pre-focus clamp2">${focus}</div>`}
             <div class="sa-pre-meta tnum">
               ${plan.minutes ? html`<span><${Icon} name="clock" size=${16} />${plan.minutes} min</span>` : null}
-              ${nItems ? html`<span><${Icon} name="dumbbell" size=${16} />${plural(nItems, "exercice")}</span>` : plan.mode === "legere" ? html`<span><${Icon} name="footprints" size=${16} />Marche et mobilité</span>` : null}
+              ${nItems ? html`<span><${Icon} name="dumbbell" size=${16} />${shortCount(plan)}</span>` : plan.mode === "legere" ? html`<span><${Icon} name="footprints" size=${16} />Marche et mobilité</span>` : null}
             </div>
           </div>
         <//>
@@ -219,6 +229,9 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
           ${!readinessDone && !plan.sick && html`<${Notice} tone="info" icon="activity" title="Ta forme du jour adapte la séance"
               action=${html`<${Button} kind="soft" size="s" icon="activity" onClick=${() => nav.go(`${base}/forme`)}>Remplir ma forme (20 s)<//>`}>
             Sommeil, énergie, douleur : trois touches.<//>`}
+          ${plan.discovery && !chosen && plan.sessionId && html`<${Notice} tone="info" icon="sparkles" title="Version découverte : 20 min"
+              action=${html`<${Button} kind="soft" size="s" icon="play" onClick=${() => nav.go(`${base}/seance/${encodeURIComponent(/** @type {string} */ (plan.sessionId))}`, { replace: true })}>Faire la séance entière<//>`}>
+            L'échauffement, puis ${plural(plan.items.filter(it => it.blockType !== "mobilite").length, "exercice")} de deux séries : de quoi apprendre les mouvements sans te presser. La séance entière viendra la fois suivante.<//>`}
           ${plan.deload && html`<${Notice} tone="info" icon="waves" title="Semaine allégée">Charges et volume un peu plus bas cette semaine : c'est voulu.<//>`}
           ${(plan.substitutions.length > 0 || plan.removed.length > 0) && html`<${Notice} tone="warn" icon="repeat" title="Adaptée pour aujourd'hui">
             <ul class="sa-list">

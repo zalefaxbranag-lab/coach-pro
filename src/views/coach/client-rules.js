@@ -1,0 +1,88 @@
+// @ts-check
+/* « Règles pour Nadia » (CP-31) : dans la fiche, le coach garde les règles de « Ma façon de coacher » ou en fixe
+   d'autres pour cet élève seul (seuil de douleur, montée des charges, séance manquée). Choisir la même valeur que ses
+   règles générales efface la règle propre : l'élève suit de nouveau les règles du coach, même si elles changent ensuite.
+   Chaque changement s'annule depuis le toast. */
+import { html } from "../../lib/html.js";
+import { store } from "../../lib/store.js";
+import * as E from "../../engine/index.js";
+import { Segmented, Stepper, Button } from "../../ui/components.js";
+import { useToast } from "../../ui/screen.js";
+import { nb } from "./activity-data.js";
+
+/** @typedef {import("../../lib/types.js").CoachRules} CoachRules */
+/** @typedef {import("../../lib/types.js").ClientRules} ClientRules */
+/** @typedef {import("../../lib/types.js").World} World */
+/** @typedef {import("../../lib/types.js").Client} Client */
+
+const MISSED_LBL = { decaler: "décaler", sauter: "sauter", rattraper_weekend: "rattraper le week-end" };
+
+/**
+ * Phrases de la carte (exportées pour les tests) : ce que chaque règle fait pour cet élève, et d'où elle vient.
+ * @param {CoachRules} r règles de l'élève @param {CoachRules} base règles du coach @param {string} first
+ */
+export function clientRuleTexts(r, base, first) {
+  const mine = (/** @type {boolean} */ same, /** @type {string} */ txt) => (same ? "Comme tes règles." : `Pour ${first} seulement (tes règles : ${txt}).`);
+  return {
+    pain: nb(`À partir de ${r.painThreshold}/10, sa séance passe en mode prudent, l'exercice qui sollicite la zone est remplacé, et tu reçois une carte Sécurité. ${mine(r.painThreshold === base.painThreshold, `${base.painThreshold}/10`)}`),
+    auto: nb(`${r.autoProgression ? "Quand ta règle de progression est remplie, sa charge monte d'elle-même." : "Chaque hausse de charge t'est proposée dans « À traiter » : rien ne bouge sans ton accord."} ${mine(r.autoProgression === base.autoProgression, base.autoProgression ? "automatique" : "avec ton accord")}`),
+    missed: nb(`Séance manquée : ${MISSED_LBL[r.missed]}. ${mine(r.missed === base.missed, MISSED_LBL[base.missed])}`),
+  };
+}
+
+/** @param {{ w: World, client: Client }} props */
+export function ClientRulesCard({ w, client }) {
+  const toast = useToast();
+  const first = client.firstName || "ton élève";
+  const base = E.rulesOf(w);
+  const r = E.rulesOf(w, client.id);
+  const own = !!client.rules && (r.painThreshold !== base.painThreshold || r.autoProgression !== base.autoProgression || r.missed !== base.missed);
+  const t = clientRuleTexts(r, base, first);
+  /** @param {Record<string, any>|null} patch @param {string} msg */
+  const change = (patch, msg) => {
+    const now = Date.now();
+    const token = store.update(`Règles de ${first} : ${msg}`, x => E.updateClient(x, { clientId: client.id, patch: { rules: patch } }, now));
+    if (!token) return;
+    toast(nb(msg), { tone: "ok", undo: () => store.revert(token) });
+  };
+  /** Même valeur que la règle du coach : la règle propre s'efface. @param {keyof ClientRules} k @param {any} v */
+  const val = (k, v) => (v === /** @type {any} */ (base)[k] ? null : v);
+  return html`<section class="stack" style="--gap:8px" aria-label=${`Règles pour ${first}`}>
+    <div class="between" style="align-items:flex-end">
+      <div class="stack" style="--gap:2px">
+        <h3 class="ca-h4">Règles pour ${first}</h3>
+        <span class="xs muted">${own ? `Différentes de « Ma façon de coacher » pour ${first}.` : "Celles de « Ma façon de coacher »."}</span>
+      </div>
+      ${own && html`<${Button} kind="ghost" size="s" icon="rotate-ccw" onClick=${() => change(null, `${first} suit de nouveau tes règles.`)}>Mes règles<//>`}
+    </div>
+    <div class="card cc-rules">
+      <div class="cc-rule">
+        <div class="strong">Seuil de douleur</div>
+        <div class="cc-rule-step">
+          <${Stepper} label=${`Seuil de douleur pour ${first}, sur 10`} value=${r.painThreshold} min=${1} max=${10} step=${1} decimals=${0} unit="/10"
+            onChange=${(/** @type {number|null} */ v) => {
+              if (v == null || Math.round(v) === r.painThreshold) return;
+              const n = Math.round(v);
+              change({ painThreshold: val("painThreshold", n) }, n === base.painThreshold ? `Seuil de ${first} : ${n}/10, comme tes règles.` : `Seuil de douleur de ${first} : ${n}/10.`);
+            }} />
+        </div>
+        <p class="small cc-rule-text" aria-live="polite">${t.pain}</p>
+      </div>
+      <div class="cc-rule">
+        <div class="strong">Montée des charges</div>
+        <${Segmented} label=${`Montée des charges pour ${first}`} value=${r.autoProgression}
+          options=${[{ value: true, label: "Automatique" }, { value: false, label: "Mon accord" }]}
+          onChange=${(/** @type {boolean} */ v) => change({ autoProgression: val("autoProgression", v) },
+            v ? `Les hausses de charge de ${first} s'appliquent seules.` : `Les hausses de charge de ${first} te seront proposées.`)} />
+        <p class="small cc-rule-text" aria-live="polite">${t.auto}</p>
+      </div>
+      <div class="cc-rule">
+        <div class="strong">Séance manquée</div>
+        <${Segmented} label=${`Séance manquée pour ${first}`} value=${r.missed}
+          options=${[{ value: "decaler", label: "Décaler" }, { value: "sauter", label: "Sauter" }, { value: "rattraper_weekend", label: "Rattraper" }]}
+          onChange=${(/** @type {CoachRules['missed']} */ v) => change({ missed: val("missed", v) }, `Séance manquée de ${first} : ${MISSED_LBL[v]}.`)} />
+        <p class="small cc-rule-text" aria-live="polite">${t.missed}</p>
+      </div>
+    </div>
+  </section>`;
+}

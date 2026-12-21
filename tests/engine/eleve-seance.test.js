@@ -69,16 +69,30 @@ test("ED-18 jamais commencé : aucun jour « raté » compté, la séance A rest
     assert.deepEqual(ag.events, [], `${missed} : ni décalage, ni séance sautée, ni express`);
     assert.equal(w.decisions.filter(d => d.clientId === "nadia" && d.family === "logistique").length, 0, missed);
     assert.equal(ag.lag, 0);
-    // Aujourd'hui (jeudi, repos) : la première séance proposée dès aujourd'hui, et vendredi la même, sans express.
+    // Aujourd'hui (jeudi, repos) : la première séance proposée dès aujourd'hui, et vendredi la même. En Essentiel,
+    // c'est la version découverte de 20 min (CB-13) ; jamais une reprise express.
     assert.equal(ag.today.first, true);
     assert.equal(ag.today.name, "Séance A");
-    assert.ok(!ag.today.express);
+    assert.deepEqual([!!ag.today.express, !!ag.today.discovery], [true, true]);
     const fri = ag.days.find(d => d.date === "2026-12-11");
-    assert.deepEqual([fri?.name, !!fri?.express], ["Séance A", false]);
+    assert.deepEqual([fri?.name, !!fri?.express, !!fri?.discovery], ["Séance A", true, true]);
     const plan = E.todayFor(w, "nadia", thu);
     const friPlan = E.todayFor(w, "nadia", T("2026-12-11", 9));
     assert.ok(plan && friPlan);
-    assert.deepEqual([plan.name, !!plan.express, plan.minutes], [friPlan.name, !!friPlan.express, friPlan.minutes], "même séance, même durée, même version");
+    assert.deepEqual([plan.name, !!plan.express, !!plan.discovery, plan.minutes], [friPlan.name, !!friPlan.express, !!friPlan.discovery, friPlan.minutes], "même séance, même durée, même version");
+    assert.equal(plan.minutes, 20);
+    assert.doesNotMatch(plan.why, /pause/, "une découverte, pas une reprise");
+    // En Complet : la séance entière d'emblée, sans express.
+    let c = world("2026-12-07", { missed, level: "complet" });
+    c = E.syncWorld(c, thu);
+    const agC = E.agendaFor(c, "nadia", thu);
+    assert.ok(agC);
+    assert.deepEqual([agC.today.first, agC.today.name, !!agC.today.express, !!agC.today.discovery], [true, "Séance A", false, false], missed);
+    const cPlan = E.todayFor(c, "nadia", thu);
+    const cFri = E.todayFor(c, "nadia", T("2026-12-11", 9));
+    assert.ok(cPlan && cFri);
+    assert.deepEqual([cPlan.name, !!cPlan.express, cPlan.minutes], [cFri.name, !!cFri.express, cFri.minutes]);
+    assert.ok(cPlan.minutes > 20);
   }
 });
 

@@ -45,7 +45,8 @@ import { normRules, isNum, round05, sessionOf, logsOf, setsOf, openLog, clientOf
  *   mode:Mode, modeWhy:string, readiness:Readiness|null, sick:boolean, blocks:PlanBlock[], items:PlanItem[],
  *   substitutions:{itemId:string, from:string, to:string, toName:string, why:string, rule?:string}[],
  *   removed:{itemId:string, name:string, why:string, rule?:string}[], setsPlanned:number, setsDone:number,
- *   nutrition?:DayNutrition|null, agenda:Agenda, consult?:string, clearance?:boolean }} TodayPlan
+ *   nutrition?:DayNutrition|null, agenda:Agenda, consult?:string, clearance?:boolean, discovery?:boolean }} TodayPlan
+ * discovery : toute première séance d'un élève Essentiel, en version découverte de 20 min (express aussi, CB-13).
  */
 
 /* ---------- Temps actif (EQ-17) ---------- */
@@ -563,9 +564,12 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   let minutes;
   if (session) minutes = short ? 20 : mode === "legere" ? 30 : Math.max(5, Math.round(minutesOf(session) * (mode === "prudente" || deload ? 0.85 : 1) / 5) * 5);
   let kind = ag.today.kind, why = ag.today.why;
+  // Version découverte (CB-13) : la toute première séance d'un élève Essentiel ; sinon l'express d'après une pause.
+  const discovery = short && !!ag.today.discovery;
   if (short && !log && session) {
     const main = items.filter(it => it.blockType !== "mobilite").length;
-    why = `Tu as fait une pause : on reprend en douceur. 5 min pour te dérouiller, puis ${main > 1 ? `${main} exercices` : "un exercice"}, 20 min en tout.`;
+    const what = `5 min pour te dérouiller, puis ${main > 1 ? `${main} exercices` : "un exercice"}, 20 min en tout.`;
+    why = discovery ? `Ta première séance, en version découverte : ${what} La séance entière viendra la fois suivante.` : `Tu as fait une pause : on reprend en douceur. ${what}`;
   }
   if (opts.sessionId && !log) { kind = "seance"; why = session ? `Séance choisie : ${session.name}.` : why; }
   if (open && logDay !== day) { kind = "seance"; why = `Séance en cours : ${open.name || (session && session.name) || "Séance"}.`; }
@@ -576,6 +580,7 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   };
   if (session) { plan.sessionId = session.id; plan.name = session.name; plan.minutes = minutes; }
   if (short) plan.express = true;
+  if (discovery || (log && log.express && log.discovery)) plan.discovery = true;
   if (ag.today.optional && !opts.sessionId && !(open && logDay !== day)) plan.optional = true;
   if (open) { plan.inProgress = true; plan.logId = open.id; } else if (doneLog) plan.logId = doneLog.id;
   if (deload) plan.deload = true;
@@ -596,7 +601,7 @@ export function todayFor(world, clientId, now, opts = {}) {
   const c = clientOf(world, clientId);
   if (!c) return null;
   const coachName = world.coach ? world.coach.firstName : undefined;
-  return todayPlan(c, programFor(world, clientId), daysOf(world, clientId), rulesOf(world), now, { ...opts, decisions: world.decisions, coachName, solo: !world.coach });
+  return todayPlan(c, programFor(world, clientId), daysOf(world, clientId), rulesOf(world, clientId), now, { ...opts, decisions: world.decisions, coachName, solo: !world.coach });
 }
 
 /**

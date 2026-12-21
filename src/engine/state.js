@@ -72,7 +72,7 @@ export function clientState(world, clientId, now) {
   const first = c.firstName || "Ton élève";
   const days = daysOf(world, c.id);
   const today = todayOf(c, now);
-  const R = rulesOf(world);
+  const R = rulesOf(world, c.id);
   const last = lastActivityAt(world, c, now);
   const consent = c.consent || /** @type {any} */ ({});
   const program = programFor(world, c.id);

@@ -297,7 +297,7 @@ export function freshCheckin(w, chk, now) {
   if (!memo) { memo = new Map(); FRESH.set(w, memo); }
   const hit = memo.get(key);
   if (hit) return hit;
-  const wc = weeklyCheckin(c, program, daysOf(w, c.id), chk.week, rulesOf(w), now, { decisions: w.decisions });
+  const wc = weeklyCheckin(c, program, daysOf(w, c.id), chk.week, rulesOf(w, c.id), now, { decisions: w.decisions });
   /** @type {Checkin} */
   const out = { ...chk, metrics: wc.metrics, summary: wc.summary };
   if (wc.notes.length) out.notes = wc.notes; else delete out.notes;
