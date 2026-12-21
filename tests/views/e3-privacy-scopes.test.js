@@ -48,6 +48,14 @@ test("reçus clairs après un changement", () => {
   assert.equal(consentReceipt("cycle", "rien", "Léa"), "Léa ne voit plus rien de ton cycle.");
 });
 
+test("téléphone d'un élève invité (EQ-15) : la sécurité ne promet pas d'alerte transmise", async () => {
+  const { formeSafety } = await import("../../src/views/student/privacy-scopes.js");
+  assert.match(formeSafety("Léa", 4), /sont transmises à Léa, pour ta sécurité\.$/);
+  const far = formeSafety("Léa", 4, true);
+  assert.doesNotMatch(far, /transmis/);
+  assert.match(far, /^Une douleur à partir de 4\/10 ou un malaise\u00A0: préviens Léa toi-même \(SMS ou appel\)\. Démo\u00A0: rien ne part de ce téléphone\.$/);
+});
+
 test("téléphone d'un élève invité (EQ-15) : le reçu dit le choix, jamais « Léa voit maintenant »", () => {
   const NB = "\u00A0";
   assert.equal(consentReceipt("corps", true, "Léa", true), `Partage de ton poids accepté. Démo${NB}: Léa ne reçoit rien de ce téléphone.`);
