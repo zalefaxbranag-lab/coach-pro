@@ -115,8 +115,9 @@ function InviteForm({ base }) {
               </div>
               <div class="field">
                 <span class="label" id="cc-inv-place">${first ? `Où s'entraîne ${first}${"\u00a0"}?` : `Où s'entraîne ton ${word}${"\u00a0"}?`}</span>
-                <${Segmented} label="Lieu d'entraînement" value=${f.place} onChange=${(/** @type {InviteForm['place']} */ v) => set({ place: v })}
-                  options=${PLACE_INFO.map(o => ({ value: o.value, label: o.label }))} />
+                <div class="cc-wrap-chips" role="group" aria-labelledby="cc-inv-place">
+                  ${PLACE_INFO.map(o => html`<${Chip} key=${o.value} pressed=${f.place === o.value} icon=${o.icon} onClick=${() => set({ place: o.value })}>${o.label}<//>`)}
+                </div>
               </div>
               <${Field} label="Programme de départ" hint=${tplHint}>
                 <${Select} label="Programme de départ" value=${f.templateId}

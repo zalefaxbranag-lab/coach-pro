@@ -261,7 +261,7 @@ function PlanItem({ it, act, selected, readOnly, free, fromBlock, issue, mark, h
         ? html`<span class="cb-item-desc"><${Chunks} desc=${desc} /></span>`
         : !free && html`<span class="cb-item-desc muted">${readOnly ? "Libre" : "À préciser"}</span>`}
       ${note && html`<span class="cb-item-note clamp2">${note}</span>`}
-      ${alts.length > 0 && html`<span class="cb-item-alts xs muted clamp1">ou : ${alts.join(", ")}</span>`}
+      ${alts.length > 0 && html`<span class="cb-item-alts xs muted clamp2">ou : ${alts.join(", ")}</span>`}
     </span>
     ${mark && html`<span class="cb-mark">${mark}</span>`}
     ${!linked && !readOnly && html`<span class="cb-free" title="Exercice libre, hors bibliothèque">libre</span>`}

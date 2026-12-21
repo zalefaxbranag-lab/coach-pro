@@ -39,10 +39,10 @@ export const LEVEL_INFO = /** @type {{ value: Level, label: string, sub: string 
 ]);
 
 /** Où l'élève s'entraîne : le programme de départ est adapté au matériel (« Salle » : tel quel). */
-export const PLACE_INFO = /** @type {{ value: EquipPreset, label: string }[]} */ ([
-  { value: "salle", label: "Salle" },
-  { value: "halteres", label: "Maison, haltères" },
-  { value: "corps", label: "Sans matériel" },
+export const PLACE_INFO = /** @type {{ value: EquipPreset, label: string, icon: string }[]} */ ([
+  { value: "salle", label: "En salle", icon: "dumbbell" },
+  { value: "halteres", label: "À la maison, avec haltères", icon: "house" },
+  { value: "corps", label: "Sans matériel", icon: "person-standing" },
 ]);
 const DEFAULT_PRICE = { mensuel: 100, forfait: 450, seance: 50 };
 const DEFAULT_SESSIONS = 10;
