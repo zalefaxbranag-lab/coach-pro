@@ -91,6 +91,7 @@ const ZONE_WORDS = /** @type {[string, string][]} */ ([
   ["mollet", String.raw`mollets?`],
   ["cheville", String.raw`chevilles?|tendon d'?achille|achille`],
   ["pied", String.raw`pieds?|talons?|voute plantaire`],
+  ["tete", String.raw`tete|crane`],
 ]);
 const ZONE_ALT = ZONE_WORDS.map(([, re]) => re).join("|");
 /** @param {string} words */
@@ -984,7 +985,7 @@ function malaiseIn(n) {
 const ZONE_TON = {
   nuque: "ta nuque", epaule: "ton épaule", coude: "ton coude", poignet: "ton poignet", haut_dos: "le haut de ton dos",
   bas_dos: "le bas de ton dos", abdos: "tes abdos", hanche: "ta hanche", ischios: "l'arrière de ta cuisse", genou: "ton genou",
-  mollet: "ton mollet", cheville: "ta cheville", pied: "ton pied",
+  mollet: "ton mollet", cheville: "ta cheville", pied: "ton pied", tete: "ta tête",
 };
 /** « a, b ou c ». @param {string[]} items */
 const joinOu = items => (items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} ou ${items[items.length - 1]}`);

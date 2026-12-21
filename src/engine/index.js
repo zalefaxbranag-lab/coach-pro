@@ -13,10 +13,10 @@ export { todayPlan, todayFor, sessionInProgress, alternativeFor, zonesOf } from 
 // Libellés de blocs par niveau (S-P2-3) : EMOM et AMRAP en mots hors Expert. Définis avec les programmes.
 export { blockLabel, describeBlock } from "../domain/program.js";
 export { nextTarget, itemHistory, incrementFor, recordable, isRecordSet, mainItemsOf } from "./progression.js";
-export { readinessMode, painOf, longPain, zoneAu, zoneLe, zoneDu } from "./readiness.js";
+export { readinessMode, painOf, longPain, zoneAu, zoneLe, zoneDu, isSeverePain, severePainWhy, SEVERE_PAIN, SEVERE_PAIN_DO, SEVERE_PAIN_STEPS, PAIN_WATCH } from "./readiness.js";
 export { metrics, rapidLoss, plannedIn, exerciseSeries, weightSeries, weeklyAdherence, exercisesOf, recordsOf, sessionList, freeList, freeOf, PRS_MAX } from "./metrics.js";
 export { nutritionFor, baseTargets, nutritionModeOf, coachTargetsOf, targetFor, weekIntake, NUTRITION_MODES } from "./nutrition.js";
-export { alertsOf, ALERT_LABELS, ALERT_KINDS } from "./alerts.js";
+export { alertsOf, activeAlertsOf, withdrawable, ALERT_LABELS, ALERT_KINDS } from "./alerts.js";
 export { weeklyCheckin, currentCheckin, dueOf, checkinId, checkinOpen, autoSummary } from "./checkin.js";
 export { queue, allClear, draftFor, decisionSentence, MAX_CARDS, forfaitSoon, FORFAIT_SOON_LEFT, FORFAIT_SOON_DAYS } from "./queue.js";
 export { clientState, lastActivityAt, streakWeeks } from "./state.js";
@@ -32,7 +32,7 @@ export {
   markPaid, addPayment, setBilling, renewForfait, syncBilling, DUE_CATCHUP, addNote, removeNote, setClientStatus, updateClient, addClient, logSessionForClient,
   setCoachRules, setCoach, syncWorld, tick, resolveCard, COMMANDS, run, canStartSession, canFinishSession, propagationPreview, templateOf,
   prepareCheckin, inviteCode, clearCycleDays, unreact, logFreeSet, removeFreeSet,
-  reportAlert, leaveCoach, soloWorldFrom, broadcast, startNextProgram, cancelNextProgram, startNextProgramNow,
+  reportAlert, withdrawAlert, clearHealth, clearanceEventText, leaveCoach, soloWorldFrom, broadcast, startNextProgram, cancelNextProgram, startNextProgramNow,
 } from "./commands.js";
 
 /** @typedef {import("../lib/types.js").World} World */

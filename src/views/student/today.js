@@ -14,7 +14,9 @@ import { Icon } from "../../ui/icons.js";
 import { useToast, useStopScreen } from "../../ui/screen.js";
 import { ReadinessQuick, Receipts, WeighCard, MealsCard, HabitsCard, DICTATE } from "./today-parts.js";
 import { modeBadge } from "./session.js";
-import { countRecords, alertView } from "./session-plan.js";
+import { countRecords, alertView, painWord } from "./session-plan.js";
+import { WithdrawAlert } from "./session-end.js";
+import { ClearanceNotice } from "./clearance.js";
 import { LiveFollow, usePresenting } from "../shared/live-controls.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
@@ -76,6 +78,7 @@ export function TodayView({ base, mode }) {
       <div class="sa-today-grid">
         <div class="sa-today-main stack" style="--gap:16px">
           <${Hero} base=${base} mode=${mode} me=${me} w=${w} plan=${plan} now=${now} />
+          ${plan.clearance && !plan.agenda.today.alert && html`<${ClearanceNotice} me=${me} coach=${coach ? coach.firstName : null} />`}
           ${formOk && html`<${ReadinessQuick} key=${`${me.id}:${today}`} base=${base} me=${me} plan=${plan} />`}
           ${plan.consult && html`<${Notice} tone="warn" icon="info">${plan.consult}<//>`}
           <${Receipts} me=${me} w=${w} now=${now} />
@@ -157,7 +160,7 @@ function bilanDue(w, me, today) {
 function AlertHero({ me, w, plan, coach }) {
   const stop = useStopScreen();
   const day = E.daysOf(w, me.id)[plan.date];
-  const alert = E.alertsOf(day).slice(-1)[0];
+  const alert = E.activeAlertsOf(day).slice(-1)[0];
   const stopped = !!(day && Array.isArray(day.sessions) && day.sessions.some(l => l && /** @type {any} */ (l).stopReason));
   const v = alertView({ kind: alert ? alert.kind : "autre", stopped, coach, why: plan.agenda.today.why });
   return html`<${Card} pad="l" class="sa-hero-soft">
@@ -166,7 +169,30 @@ function AlertHero({ me, w, plan, coach }) {
       <h2 class="sa-hero-title">${v.title}</h2>
       ${v.sent && html`<p class="strong sa-p">${v.sent}</p>`}
       ${v.text && html`<p class="sub sa-p">${v.text}</p>`}
-      <${Button} kind="danger-soft" block icon="phone" onClick=${() => stop(v.screen)}>${v.again}<//>
+      <${Button} kind="danger-soft" block icon="phone" onClick=${() => stop(v.screen, "repos")}>${v.again}<//>
+      <${WithdrawAlert} me=${me} alert=${alert || null} coach=${coach} />
+    </div>
+  <//>`;
+}
+
+/**
+ * Douleur forte aujourd'hui (8/10 ou plus, ou signe de blessure) : pas de séance, ou séance arrêtée, sans exercice de
+ * remplacement. La conduite à tenir en une phrase ; le détail (gestes, le 15, corriger la douleur) est dans « Séance ».
+ * @param {{ base: string, me: Client, w: World, plan: TodayPlan, coach: string|null }} p
+ */
+function PainStopHero({ base, me, w, plan, coach }) {
+  const nav = useNav();
+  const day = E.daysOf(w, me.id)[plan.date];
+  const pain = E.painOf(day && day.readiness);
+  const stopped = !!(day && Array.isArray(day.sessions) && day.sessions.some(l => l && /** @type {any} */ (l).stopReason === "douleur"));
+  return html`<${Card} pad="l" class="sa-hero-soft">
+    <div class="stack" style="--gap:10px">
+      <span class="sa-hero-ico danger" aria-hidden="true"><${Icon} name="shield-alert" /></span>
+      <h2 class="sa-hero-title">${stopped ? "Séance arrêtée : douleur forte" : "Douleur forte : pas de séance aujourd'hui"}</h2>
+      ${pain && html`<p class="strong sa-p">${painWord(pain.score)} ${E.zoneAu(pain.zone)} · ${pain.score}/10</p>`}
+      <p class="sub sa-p">${E.SEVERE_PAIN_DO}</p>
+      ${coach && html`<p class="small sub sa-p">${coach} est au courant.</p>`}
+      <${Button} kind="secondary" block icon="clipboard-list" onClick=${() => nav.go(`${base}/seance/aujourdhui`)}>Que faire maintenant<//>
     </div>
   <//>`;
 }
@@ -227,6 +253,11 @@ function Hero({ base, mode, me, w, plan, now }) {
     <//>`;
   }
 
+  // Alerte de sécurité aujourd'hui (K1) : pas de séance, le coach est prévenu, les numéros restent à un geste.
+  if (plan.agenda.today.alert) return html`<${AlertHero} me=${me} w=${w} plan=${plan} coach=${mode === "demo" && w.coach ? w.coach.firstName : null} />`;
+  // Douleur forte aujourd'hui : pas de séance, et quoi faire.
+  if (plan.agenda.today.painStop) return html`<${PainStopHero} base=${base} me=${me} w=${w} plan=${plan} coach=${mode === "demo" && w.coach ? w.coach.firstName : null} />`;
+
   // Malade : repos, et « Je vais mieux ».
   if (plan.sick) {
     const better = () => {
@@ -247,9 +278,6 @@ function Hero({ base, mode, me, w, plan, now }) {
       </div>
     <//>`;
   }
-
-  // Alerte de sécurité aujourd'hui (K1) : pas de séance, le coach est prévenu, les numéros restent à un geste.
-  if (plan.agenda.today.alert) return html`<${AlertHero} me=${me} w=${w} plan=${plan} coach=${mode === "demo" && w.coach ? w.coach.firstName : null} />`;
 
   // Séance faite (ou arrêtée en route).
   if (plan.log && plan.log.status !== "en_cours") {
@@ -292,7 +320,8 @@ function Hero({ base, mode, me, w, plan, now }) {
   if (plan.kind === "seance" && plan.sessionId) {
     const n = plan.items.length;
     const meta = [plan.minutes ? `${plan.minutes} min` : "", n ? plural(n, "exercice") : ""].filter(Boolean).join(" · ");
-    const focus = focusOf(program.sessions.find(x => x && x.id === plan.sessionId), plan);
+    // Séance légère (marche et mobilité) : pas la liste des exercices du programme, qu'on ne fera pas aujourd'hui.
+    const focus = plan.mode === "legere" ? "Marche et mobilité, sans charge" : focusOf(program.sessions.find(x => x && x.id === plan.sessionId), plan);
     const special = plan.express || plan.optional || !/^Séance du jour/.test(plan.why);
     return html`<${Card} hero pad="l" class="sa-hero">
       <div class="stack" style="--gap:10px">
@@ -300,7 +329,7 @@ function Hero({ base, mode, me, w, plan, now }) {
         <h2 class="sa-hero-title clamp2 wrap-any">${plan.name}</h2>
         ${focus && html`<div class="sa-hero-focus clamp2">${focus}</div>`}
         ${meta && html`<div class="sa-hero-meta tnum">${meta}</div>`}
-        ${plan.mode !== "normale" && html`<div class="sa-hero-mode">${modeBadge(plan.mode)}<span class="small">${plan.modeWhy}</span></div>`}
+        ${plan.mode !== "normale" && html`<div class="sa-hero-mode">${modeBadge(plan.mode)}<span class="small">${plan.clearance ? "En attendant le feu vert d'un médecin." : plan.modeWhy}</span></div>`}
         ${special && html`<p class="small sa-hero-why sa-p">${plan.why}</p>`}
         <${Button} kind="inverse" size="l" block icon="play" onClick=${go}>Commencer<//>
       </div>

@@ -164,6 +164,10 @@
 .sa-result-ico svg { width: 36px; height: 36px; }
 .sa-result-ico.warn { background: var(--warn-bg); color: var(--warn); }
 .sa-result-ico.info { background: var(--info-bg); color: var(--info); }
+.sa-result-ico.danger { background: var(--danger-bg); color: var(--danger); }
+/* « Ce n'était pas un signe chez moi » : discret, sous les actions de sécurité. */
+.sa-withdraw { color: var(--text-2); font-weight: 600; }
+.sa-withdraw svg { width: 16px; height: 16px; }
 .sa-result-t { font-family: var(--font-display); font-size: 26px; font-weight: 760; letter-spacing: -.025em; margin: 0; }
 .sa-result .sub { max-width: 46ch; }
 

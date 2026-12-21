@@ -36,6 +36,22 @@ export function alertsOf(day) {
   return list.filter(a => a && typeof a === "object" && typeof a.id === "string" && isNum(a.at) && isAlertKind(a.kind));
 }
 
+/** Alertes encore actives : une alerte retirée par l'élève ne bloque plus rien et ne fait plus de carte Sécurité.
+ * @param {Day|undefined|null} day @returns {Alert[]} */
+export const activeAlertsOf = day => alertsOf(day).filter(a => !isNum(a.withdrawnAt));
+
+/**
+ * L'élève peut-il retirer cette alerte (« ce n'était pas un signe chez moi ») ? Seulement une alerte levée par un
+ * TEXTE (la détection lit les mots, pas l'intention : « j'ai peur de faire un malaise », « ma mère a fait un
+ * malaise »), pour un signe physique (jamais les idées noires), pas encore retirée. Le bouton rouge, lui, ne se
+ * retire pas.
+ * @param {Alert|null|undefined} a
+ */
+export const withdrawable = a => !!a && a.source === "texte" && physicalAlert(a.kind) && !isNum(a.withdrawnAt);
+
+/** Événement du fil quand l'élève retire une alerte écrite (vu par l'élève et par le coach). @param {string} first */
+export const withdrawEventText = first => `Alerte retirée par ${first} : « Ce n'était pas un signe grave chez moi. » Son message reste dans le fil.`;
+
 /**
  * Événement du fil (vu par l'élève et par le coach) : « Malaise signalé pendant la séance : séance arrêtée. Alerte
  * transmise à Léa. »

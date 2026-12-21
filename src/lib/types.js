@@ -31,7 +31,11 @@
  *   (`from` → `to` inclus) et rythme ; l'assiduité des semaines d'avant le programme en cours se juge avec eux. */
 /** @typedef {{ seances:true, forme:boolean, corps:boolean, nutrition:boolean, photos:boolean, cycle:'rien'|'phase',
  *   grantedAt:number, lastCoachView?:Record<string,number> }} Consent */
-/** @typedef {{ answers:Record<string,boolean>, date:string, flagged:boolean, coachAck?:number,
+/** Santé. unsure : questions répondues « je ne sais pas » (enregistrées « oui », par prudence). cleared : feu vert d'un
+ *   médecin, déclaré par l'élève ou noté par le coach, pour les questions du feu vert à « oui » à ce moment-là (`ids`) ;
+ *   un nouveau « oui » le redemande. Sans feu vert attendu, séances douces (`needsClearance`, domain/health.js).
+ * @typedef {{ answers:Record<string,boolean>, date:string, flagged:boolean, coachAck?:number, unsure?:string[],
+ *   cleared?:{ at:number, by:'eleve'|'coach', ids:string[] },
  *   zones:{zone:string, since:string, note?:string}[] }} Health */
 /** Facturation. nextDue : prochaine échéance (mensuel ; forfait : paiement du forfait d'une invitation) ; dueDay : son
  *   jour du mois (1–31), gardé d'un mois à l'autre, borné à la fin du mois. sessionsUsed peut dépasser sessionsTotal :
@@ -80,8 +84,11 @@
 /** @typedef {{ id:string, at:number, name:string, exerciseId?:string, sets:{reps?:number, kg?:number, sec?:number, m?:number}[],
  *   by:'eleve'|'coach' }} FreeEntry */
 /** Alerte de sécurité signalée par l'élève (K1) */
-/** @typedef {{ id:string, at:number, kind:'coeur'|'malaise'|'respiration'|'idees_noires'|'autre', note?:string,
- *   logId?:string }} Alert */
+/** source "texte" : levée par un signe grave écrit (fil, bilan, note de séance, forme du jour), pas par le bouton ;
+ * msgId : le message du fil qui l'a levée ; withdrawnAt : l'élève l'a retirée (« ce n'était pas un signe chez moi »,
+ * signes physiques écrits seulement).
+ * @typedef {{ id:string, at:number, kind:'coeur'|'malaise'|'respiration'|'idees_noires'|'autre', note?:string,
+ *   logId?:string, source?:'texte', msgId?:string, withdrawnAt?:number }} Alert */
 /** @typedef {{ at:number, sleepH?:number, sleep?:1|2|3, energy?:1|2|3,
  *   pain:{zone:string, score:number, note?:string}|null }} Readiness */
 /** @typedef {{ id:string, sessionId:string, name:string, mode:'normale'|'prudente'|'legere',

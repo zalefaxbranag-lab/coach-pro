@@ -2,8 +2,10 @@
 /**
  * Composer du fil : texte qui grandit (5 lignes au plus), note vocale (≤ 120 s, minuteur, Annuler, Envoyer), photo
  * (aperçu + légende), rattachement facultatif à une séance récente. Vit dans la colonne de l'écran, au-dessus de la
- * barre d'onglets (jamais en position fixe). Tout texte passe par `detectDanger` avant l'envoi : signal grave → écran
- * d'arrêt d'abord ; le message reste là et peut ensuite être envoyé (le coach doit savoir).
+ * barre d'onglets (jamais en position fixe). Tout texte passe par `detectDanger` : un signe grave écrit part chez le
+ * coach DÈS le premier envoi, avec une alerte Sécurité (en tête de sa file), puis l'écran d'arrêt s'affiche (variante
+ * « hors séance » si aucune séance n'est ouverte). Un message inquiet sans signe grave reçoit un repère (médecin, 15) ;
+ * une question pratique propose l'assistant, qui répond tout de suite.
  */
 import { html, useState, useEffect, useRef } from "../../lib/html.js";
 import * as E from "../../engine/index.js";
@@ -13,7 +15,7 @@ import { setBusy } from "../../lib/busy.js";
 import { haptic } from "../../lib/haptics.js";
 import { cleanText, plural, cap } from "../../lib/format.js";
 import { fmtClock, fmtDayRel, diffDays } from "../../lib/dates.js";
-import { detectDanger } from "../../ai/safety.js";
+import { detectDanger, normalize } from "../../ai/safety.js";
 import { TextArea, IconButton, Button, Input, Notice, List, Row, Empty } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
@@ -28,6 +30,31 @@ const MAX_SEC = 120;
 let dangerSeen = "";
 /** L'assistant a déjà montré l'écran d'arrêt pour ce texte (repris dans le fil). @param {string} t */
 export function dangerAlreadyShown(t) { dangerSeen = cleanText(t, 4000); }
+
+/** Identifiant de message choisi ici : l'alerte levée par ce message s'y rattache (la carte Sécurité le porte). */
+const newMsgId = () => `m-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+
+/** Inquiétude ou douleur sans signe grave (« c'est grave ? », « je dois aller aux urgences ? », « j'ai mal au genou »). */
+const WORRY = /\b(urgences?|grave|inquiete?|inquietude|peur|angoisse[es]?|stresse[es]? pour|douleurs?|mal (?:au|aux|a la|a l|dans|partout)|blesse[es]?|blessure|saigne|gonfle|enfle|bleu enorme|craque|bloque[es]?)\b/;
+/** Question pratique (à l'assistant) : « c'est quoi un squat ? », « je dois manger avant la séance ? ». */
+const PRACTICAL = /^(?:c ?est quoi|c est quoi|qu ?est ?ce qu|que veut dire|ca veut dire quoi|comment|combien|pourquoi|quel(?:le)?s?|est ?ce qu(?:e|') ?(?:je|il faut|on)|je (?:dois|peux|fais comment)|faut ?il|dois ?je|on (?:doit|peut)|il faut)\b/;
+/** Ce qui s'adresse au coach lui-même (agenda, paiement, relation) : jamais renvoyé à l'assistant. */
+const FOR_COACH = /\b(?:tu|te|toi|ton|ta|tes|vous|votre|rdv|rendez ?vous|decaler|deplacer|annuler|reporter|payer|paiement|facture|virement|tarif|prix|abonnement|forfait|demain|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\b/;
+
+/**
+ * Ce que le composer propose sous le texte en cours : rien, ou l'assistant (question pratique, courte, sans
+ * inquiétude ni signe grave, qui ne parle pas d'agenda ou d'argent).
+ * @param {string} text
+ */
+export function practicalQuestion(text) {
+  const t = cleanText(text, 4000);
+  if (!t || t.length > 200 || detectDanger(t)) return false;
+  const n = normalize(t);
+  if (WORRY.test(n) || FOR_COACH.test(n)) return false;
+  return PRACTICAL.test(n) || (/\?\s*$/.test(t) && /\b(?:c ?est quoi|veut dire|ca sert a quoi|combien de|comment on|comment faire)\b/.test(n));
+}
+/** Message inquiet ou douloureux sans signe grave. @param {string} text */
+export const worried = text => { const t = cleanText(text, 4000); return !!t && !detectDanger(t) && WORRY.test(normalize(t)); };
 
 /**
  * « séance d'hier », « séance de jeudi », « séance du 14 déc. ».
@@ -46,21 +73,22 @@ export function seanceDe(date, today) {
 const dayOnly = (date, today) => fmtDayRel(date, today).replace(/ dernier$/, "").replace(/^[a-z]+\. /, "");
 
 /**
- * `onSent({ token, text, ref })` : jeton du store (pour « Annuler l'envoi »), texte et séance rattachée (repris si on annule).
+ * `onSent({ token, text, ref, undoable })` : jeton du store (pour « Annuler l'envoi »), texte et séance rattachée (repris
+ * si on annule) ; `undoable: false` pour un message qui a levé une alerte (il est parti, l'alerte aussi).
  * `restore` : brouillon à remettre dans la zone (après une annulation), `n` change à chaque demande.
+ * `delay` : délai de réponse annoncé par le coach (« sous 24 h en semaine »), vide sinon ; `onAsk(texte)` : poser le
+ * texte à l'assistant (question pratique).
  * @param {{ clientId: string, coachName: string, today: string, sessions: RecentSession[], prefill?: string,
- *   onSent: (sent: { token: any, text: string, ref: SessionRef|null }) => void,
- *   restore?: { text: string, ref: SessionRef|null, n: number }|null }} p
+ *   onSent: (sent: { token: any, text: string, ref: SessionRef|null, undoable?: boolean }) => void,
+ *   restore?: { text: string, ref: SessionRef|null, n: number }|null, delay?: string, onAsk?: ((text: string) => void)|null }} p
  */
-export function Composer({ clientId, coachName, today, sessions, prefill = "", onSent, restore = null }) {
+export function Composer({ clientId, coachName, today, sessions, prefill = "", onSent, restore = null, delay = "", onAsk = null }) {
   const toast = useToast();
   const stop = useStopScreen();
   const [text, setText] = useState(() => cleanText(prefill, 4000));
   const [ref, setRef] = useState(/** @type {SessionRef|null} */ (null));
-  const [dangerOk, setDangerOk] = useState(() => {
-    const p = cleanText(prefill, 4000);
-    return /** @type {string|null} */ (p && p === dangerSeen ? p : null);
-  });
+  /** Repère après un message inquiet : « {coach} répond … Un doute sur ta santé maintenant ? … ». */
+  const [care, setCare] = useState(false);
   const [attach, setAttach] = useState(false);
   const [photo, setPhoto] = useState(/** @type {{ file: File, url: string }|null} */ (null));
   const [caption, setCaption] = useState("");
@@ -102,20 +130,41 @@ export function Composer({ clientId, coachName, today, sessions, prefill = "", o
 
   const focusText = () => { const ta = box.current && box.current.querySelector("textarea"); if (ta) /** @type {HTMLTextAreaElement} */ (ta).focus(); };
 
+  /**
+   * Envoie un message (texte, ou photo avec légende). Signe grave écrit : le message part ET l'alerte est levée dans
+   * la même mise à jour (rien à annuler), puis l'écran d'arrêt (sauf si l'assistant vient de le montrer pour ce texte).
+   * @param {string} label @param {(w: any, id: string, now: number) => any} send @param {string} written @returns {{ token: any, danger: boolean }|null}
+   */
+  const deliver = (label, send, written) => {
+    const d = written ? detectDanger(written) : null;
+    const now = Date.now();
+    const mid = newMsgId();
+    const live = d ? !!E.sessionInProgress(store.get(), clientId, now) : false;
+    const token = store.update(d ? `${label} · alerte transmise` : label, w => {
+      const n = send(w, mid, now);
+      return d && n !== w ? E.reportAlert(n, { clientId, kind: d.kind, note: written, source: "texte", quoted: true, msgId: mid }, now) : n;
+    }, d ? { undoable: false } : undefined);
+    if (!token) return null;
+    if (d) {
+      haptic("warn");
+      if (dangerSeen !== written) stop(d.kind, live ? "seance" : "repos");
+      dangerSeen = "";
+    }
+    return { token, danger: !!d };
+  };
+
   /* ---------- Texte ---------- */
   const sendText = () => {
     const t = cleanText(text, 4000);
     if (!t || sending) return;
-    const d = detectDanger(t);
-    if (d && dangerOk !== t) { setDangerOk(t); stop(d.kind); return; }
-    const now = Date.now();
     const r = ref;
-    const token = store.update("Message envoyé", w => E.sendMessage(w, { clientId, from: "eleve", kind: "texte", text: t, ref: r || undefined }, now));
-    if (!token) { toast("Message impossible à envoyer. Réessaie.", { tone: "danger" }); return; }
-    haptic("tap");
-    setText(""); setRef(null); setDangerOk(null);
-    onSent({ token, text: t, ref: r });
-    focusText();
+    const res = deliver("Message envoyé", (w, id, now) => E.sendMessage(w, { id, clientId, from: "eleve", kind: "texte", text: t, ref: r || undefined }, now), t);
+    if (!res) { toast("Message impossible à envoyer. Réessaie.", { tone: "danger" }); return; }
+    if (!res.danger) haptic("tap");
+    setText(""); setRef(null);
+    setCare(!res.danger && worried(t));
+    onSent({ token: res.token, text: t, ref: r, undoable: !res.danger });
+    if (!res.danger) focusText();
   };
 
   /* ---------- Note vocale ---------- */
@@ -194,17 +243,19 @@ export function Composer({ clientId, coachName, today, sessions, prefill = "", o
   const sendPhoto = async () => {
     if (!photo || sending) return;
     const cap1 = cleanText(caption, 1000);
-    const d = cap1 ? detectDanger(cap1) : null;
-    if (d && dangerOk !== cap1) { setDangerOk(cap1); stop(d.kind); return; }
     setSending(true);
     try {
       const blob = await shrinkPhoto(photo.file);
       const blobId = await putBlob(blob);
-      const now = Date.now();
       const r = ref;
-      const token = store.update("Photo envoyée", w => E.sendMessage(w, { clientId, from: "eleve", kind: "photo", blobId, text: cap1 || undefined, ref: r || undefined }, now));
-      if (!token) toast("Photo impossible à envoyer.", { tone: "danger" });
-      else { haptic("success"); setRef(null); setDangerOk(null); closePhoto(); onSent({ token, text: "", ref: null }); }
+      const res = deliver("Photo envoyée", (w, id, now) => E.sendMessage(w, { id, clientId, from: "eleve", kind: "photo", blobId, text: cap1 || undefined, ref: r || undefined }, now), cap1);
+      if (!res) toast("Photo impossible à envoyer.", { tone: "danger" });
+      else {
+        if (!res.danger) haptic("success");
+        setRef(null); closePhoto();
+        setCare(!res.danger && worried(cap1));
+        onSent({ token: res.token, text: "", ref: null, undoable: !res.danger });
+      }
     } catch (e) {
       logError("fil:photo", e);
       toast("Photo impossible à garder sur cet appareil.", { tone: "danger" });
@@ -225,20 +276,29 @@ export function Composer({ clientId, coachName, today, sessions, prefill = "", o
   const suggestion = !ref && trimmed && sessions.length && diffDays(sessions[0].date, today) <= 3 ? sessions[0] : null;
 
   const recording = rec === "rec" || rec === "ready" || rec === "saving" || rec === "starting";
-  const showDanger = !!dangerOk && dangerOk === cleanText(text, 4000);
+  /** Question pratique en cours d'écriture : l'assistant peut répondre tout de suite (l'envoi à {coach} reste possible). */
+  const practical = !!onAsk && !recording && practicalQuestion(text);
+  const showCare = care && !trimmed && !recording;
 
   // Les feuilles vivent hors du composer (positionné, flouté) : elles se placent sur toute la colonne de l'écran.
   return html`<div class="sb-composer">
     <div class="sb-composer-in">
-      ${showDanger && html`<div class="sb-composer-note"><${Notice} tone="warn" icon="shield-alert">
-        Ton message est prêt. Envoie-le à ${coachName} : c'est important.
+      ${showCare && html`<div class="sb-composer-note" role="status"><${Notice} tone="info" icon="clock"
+        action=${html`<div class="hstack" style="--gap:8px;flex-wrap:wrap">
+          <a class="btn secondary sm" href="tel:15"><${Icon} name="phone" />Appeler le 15</a>
+          <button type="button" class="btn ghost sm" onClick=${() => setCare(false)}>Compris</button>
+        </div>`}>
+        ${coachName} te répond ${delay || "dès que possible"}. Un doute sur ta santé maintenant ? Appelle ton médecin, ou le 15 en cas d'urgence.
       <//></div>`}
       ${ref && html`<div class="sb-refchip" role="group" aria-label="Séance rattachée">
         <${Icon} name="dumbbell" />
         <span class="grow clamp1">À propos de : ${refSession ? `${seanceDe(refSession.date, today)} · ${refSession.name}` : ref.label}</span>
         <button type="button" class="sb-refchip-x" onClick=${() => setRef(null)} aria-label="Retirer la séance rattachée"><${Icon} name="x" /></button>
       </div>`}
-      ${suggestion && !recording && html`<button type="button" class="sb-suggest" onClick=${() => pick(/** @type {RecentSession} */ (suggestion))}>
+      ${practical && html`<button type="button" class="sb-suggest sb-suggest-ai" onClick=${() => onAsk && onAsk(cleanText(text, 4000))}>
+        <${Icon} name="sparkles" /><span class="clamp1"><b>Question pratique ?</b> L'assistant de ${coachName} répond tout de suite</span>
+      </button>`}
+      ${suggestion && !recording && !practical && html`<button type="button" class="sb-suggest" onClick=${() => pick(/** @type {RecentSession} */ (suggestion))}>
         <${Icon} name="paperclip" /><span class="clamp1">Rattacher à ta ${seanceDe(/** @type {RecentSession} */ (suggestion).date, today)}</span>
       </button>`}
       ${recording ? html`<div class="sb-recbar" role="group" aria-label="Note vocale">

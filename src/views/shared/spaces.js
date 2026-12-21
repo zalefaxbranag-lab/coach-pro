@@ -4,7 +4,7 @@
    appareil). Un seul monde est chargé à la fois dans le store. */
 import { html, useEffect, useState } from "../../lib/html.js";
 import { store, logError, useWorld, clearBlobs, repair } from "../../lib/store.js";
-import { idbGet, idbKeys, idbSet, isUnavailable } from "../../lib/idb.js";
+import { idbGet, idbKeys, idbSet, idbReadWorld, isUnavailable } from "../../lib/idb.js";
 import { DEMO_SEED, DEFAULT_TZ, LS_PREFIX, VERSION } from "../../config.js";
 import { dayKey, fmtLong } from "../../lib/dates.js";
 import { clean } from "../../lib/format.js";
@@ -21,6 +21,19 @@ import { WorldSync } from "./world-sync.js";
 
 const PROFILE_KEY = `${LS_PREFIX}demo-profile`;
 const SOLO_ACCENT_KEY = `${LS_PREFIX}solo-accent`;
+const LAST_SPACE_KEY = `${LS_PREFIX}last-space`;
+/** Espaces dont on retient le dernier ouvert (reprise à la réouverture de l'app, ED-02). */
+const SPACES = ["coach", "eleve", "solo", "presentation"];
+
+/** Retient le dernier espace ouvert sur cet appareil. @param {string} seg */
+export function rememberSpace(seg) {
+  if (!SPACES.includes(seg)) return;
+  try { if (localStorage.getItem(LAST_SPACE_KEY) !== seg) localStorage.setItem(LAST_SPACE_KEY, seg); } catch { /* rien */ }
+}
+/** Dernier espace ouvert sur cet appareil (« » si aucun). @returns {string} */
+export function lastSpace() {
+  try { const v = localStorage.getItem(LAST_SPACE_KEY) || ""; return SPACES.includes(v) ? v : ""; } catch { return ""; }
+}
 
 /** Nom et couleur choisis pour la démo (ou null : Léa Martin). @returns {DemoProfile|null} */
 export function demoProfile() {
@@ -59,6 +72,24 @@ export async function storedSpaces() {
   } catch (e) {
     if (isUnavailable(e)) return [];
     throw e;
+  }
+}
+/**
+ * Élève arrivé par un lien sur CET appareil (monde `inv-…`) : son prénom et celui de son coach, pour que l'accueil le
+ * ramène dans son app (ED-02). null sinon, et aussi si le stockage ne répond pas (l'accueil reste alors tel quel).
+ * @returns {Promise<{ student: string, coach: string }|null>}
+ */
+export async function linkStudent() {
+  try {
+    const r = await idbReadWorld("demo");
+    const w = /** @type {World|undefined} */ (r && r.world);
+    if (!w || !linkWorld(w)) return null;
+    const id = w.me && typeof w.me.clientId === "string" ? w.me.clientId : "";
+    const c = w.clients.find(x => x && x.id === id) || w.clients.find(x => x && typeof x.id === "string" && x.id.startsWith("inv-"));
+    return { student: clean(c && c.firstName || "", 30), coach: clean(w.coach && w.coach.firstName || "", 30) };
+  } catch (e) {
+    if (!isUnavailable(e)) logError("accueil-lien", e);
+    return null;
   }
 }
 /** Une démo existe-t-elle déjà sur cet appareil ? Rejette si le stockage n'a pas répondu (`storedSpaces`). */

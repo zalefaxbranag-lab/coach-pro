@@ -6,6 +6,7 @@
  */
 import { getExercise, alternativesFor, defaultPrescription } from "../domain/exercises.js";
 import { sessionMinutes } from "../domain/program.js";
+import { needsClearance, CLEARANCE_WAIT } from "../domain/health.js";
 import { agenda } from "./agenda.js";
 import { readinessMode, painOf, zoneAu, longPain } from "./readiness.js";
 import { itemHistory, nextTarget } from "./progression.js";
@@ -42,7 +43,7 @@ import { normRules, isNum, round05, sessionOf, logsOf, setsOf, openLog, clientOf
  *   mode:Mode, modeWhy:string, readiness:Readiness|null, sick:boolean, blocks:PlanBlock[], items:PlanItem[],
  *   substitutions:{itemId:string, from:string, to:string, toName:string, why:string}[],
  *   removed:{itemId:string, name:string, why:string}[], setsPlanned:number, setsDone:number,
- *   nutrition?:DayNutrition|null, agenda:Agenda, consult?:string }} TodayPlan
+ *   nutrition?:DayNutrition|null, agenda:Agenda, consult?:string, clearance?:boolean }} TodayPlan
  */
 
 /** Zones sollicitées par un exercice. @param {string|undefined} exId */
@@ -275,7 +276,11 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   const rm = readinessMode(readiness, R, { sick, zones: [...zonesUsed] });
   /** @type {Mode} */
   let mode = rm.mode, modeWhy = rm.why;
+  // Feu vert d'un médecin attendu (« oui » à l'avis du médecin, à la poitrine ou au malaise) : séance douce, sans choix,
+  // tant que le feu vert n'est pas déclaré. Une séance déjà commencée garde son mode ; le repos reste le repos.
+  const waitClear = needsClearance(client && client.health);
   if (log && log.mode) { mode = log.mode; if (mode !== rm.mode) modeWhy = mode === "prudente" && rm.pain ? rm.why.replace(/^Gêne légère/, "Douleur") : chosenWhy(mode); }
+  else if (waitClear && rm.mode !== "repos") { mode = "legere"; modeWhy = CLEARANCE_WAIT; }
   else if (opts.mode && ["normale", "prudente", "legere"].includes(opts.mode)) { if (opts.mode !== rm.mode) modeWhy = chosenWhy(opts.mode); mode = opts.mode; }
   const pain = painOf(readiness);
   const painZones = pain && pain.score > 0 ? [pain.zone] : [];
@@ -316,7 +321,8 @@ function buildPlan(client, program, days, R, now, opts, carried) {
           if (!ls.to) { removed.push({ itemId: it.id, name, why: ls.why || "Retiré pour aujourd'hui." }); continue; }
           const e = getExercise(ls.to);
           sub = { from: ls.from || exId || "", fromName: name, to: ls.to, toName: e ? e.name : ls.to, why: ls.why || "Exercice remplacé." };
-        } else if (subZones.length && zonesOf(exId).some(z => subZones.includes(z))) {
+        } else if (subZones.length && zonesOf(exId).some(z => subZones.includes(z)) && !logSets.some(x => x && x.itemId === it.id)) {
+          // Un exercice déjà commencé (séries notées) reste tel qu'il a été fait : seul ce qui vient est remplacé.
           const alt = alternativeFor(it, subZones, taken);
           if (!alt) { removed.push({ itemId: it.id, name, why: `Retiré aujourd'hui : sollicite la zone douloureuse, et aucune alternative n'est prévue.` }); continue; }
           sub = { from: exId || "", fromName: name, to: alt.ex.id, toName: alt.ex.name, why: `Douleur ${zoneAu(subZones[0])} : exercice remplacé, ${name} → ${alt.ex.name}${alt.soft ? " (mobilité douce)" : alt.byCoach ? (coach ? `, l'alternative prévue par ${coach}` : ", l'alternative prévue dans ton programme") : ""}.` };
@@ -407,6 +413,7 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   if (ag.today.optional && !opts.sessionId && !(open && logDay !== day)) plan.optional = true;
   if (open) { plan.inProgress = true; plan.logId = open.id; } else if (doneLog) plan.logId = doneLog.id;
   if (deload) plan.deload = true;
+  if (waitClear) plan.clearance = true;
   // Nutrition selon le mode choisi par le coach (K6) : rien en mode « aucune ».
   if (nutritionModeOf(client) !== "aucune") plan.nutrition = /** @type {import("./nutrition.js").DayNutrition} */ (nutritionFor(client, D, today, { program, coachName: coach || undefined }));
   const lp = longPain(D, today);

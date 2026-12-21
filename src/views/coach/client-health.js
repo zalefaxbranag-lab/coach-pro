@@ -1,15 +1,17 @@
 // @ts-check
-/* Fiche élève : « Santé » (questionnaire, avis médical vu, zones à ménager, douleurs récentes). Jamais envoyé à l'IA. */
+/* Fiche élève : « Santé » (questionnaire, réponses vues avec l'élève, feu vert médical, zones à ménager, douleurs récentes).
+   Jamais envoyé à l'IA. Feu vert (ED-01) : après un « oui » à l'avis du médecin, à la poitrine ou au malaise, les
+   séances de l'élève restent douces jusqu'au feu vert d'un médecin, déclaré par l'élève ou noté ici par le coach. */
 import { html, useMemo } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtShort, fmtLong, dayKey, addDays } from "../../lib/dates.js";
-import { ackHealth, daysOf, todayOf, tzOf, painOf, rulesOf } from "../../engine/index.js";
-import { HEALTH_QUESTIONS } from "../../domain/health.js";
+import { ackHealth, clearHealth, daysOf, todayOf, tzOf, painOf, rulesOf } from "../../engine/index.js";
+import { HEALTH_QUESTIONS, needsClearance, clearanceIds } from "../../domain/health.js";
 import { zoneLabel } from "../../domain/zones.js";
-import { Notice, Check, Status } from "../../ui/components.js";
+import { Button, Notice, Check, Status } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
-import { useToast } from "../../ui/screen.js";
+import { useConfirm, useToast } from "../../ui/screen.js";
 import { NotShared } from "./client-today.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
@@ -21,6 +23,7 @@ import { NotShared } from "./client-today.js";
  */
 export function HealthSection({ w, client, now }) {
   const toast = useToast();
+  const confirm = useConfirm();
   const h = client.health || /** @type {any} */ ({ answers: {}, date: "", flagged: false, zones: [] });
   const first = client.firstName || "ton élève";
   const consent = client.consent || /** @type {any} */ ({});
@@ -41,10 +44,23 @@ export function HealthSection({ w, client, now }) {
   }, [w, client.id, today, shared, threshold]);
   const ack = () => {
     const t = Date.now();
-    const token = store.update(`Avis médical vu avec ${first}`, x => ackHealth(x, { clientId: client.id }, t));
+    const token = store.update(`Réponses santé vues avec ${first}`, x => ackHealth(x, { clientId: client.id }, t));
     if (!token) return;
     haptic("success");
-    toast(`Noté : avis médical vu avec ${first}.`, { tone: "ok", undo: () => store.revert(token) });
+    toast(`Noté : réponses vues avec ${first}.`, { tone: "ok", undo: () => store.revert(token) });
+  };
+  const unsure = new Set(Array.isArray(h.unsure) ? h.unsure : []);
+  const waiting = needsClearance(h);
+  const cleared = !waiting && clearanceIds(h).length > 0 && h.cleared ? h.cleared : null;
+  const clear = async () => {
+    const ok = await confirm({ title: `Feu vert médical de ${first} reçu ?`,
+      text: `Ses séances redeviennent normales et ${first} le voit dans son fil.`, confirmLabel: "Feu vert reçu", cancelLabel: "Pas encore" });
+    if (!ok) return;
+    const t = Date.now();
+    const token = store.update(`Feu vert médical de ${first}`, x => clearHealth(x, { clientId: client.id, by: "coach" }, t));
+    if (!token) return;
+    haptic("success");
+    toast(`Feu vert noté : séances normales pour ${first}.`, { tone: "ok", undo: () => store.revert(token) });
   };
   const zones = Array.isArray(h.zones) ? h.zones : [];
   return html`<div class="stack" style="--gap:16px">
@@ -53,14 +69,23 @@ export function HealthSection({ w, client, now }) {
         ${h.date ? html`<span class="xs muted">Rempli le ${fmtShort(h.date)}</span>` : null}</div>
       ${!h.date ? html`<p class="small muted">${first} n'a pas encore rempli le questionnaire.</p>`
         : h.flagged ? html`
-          <${Notice} tone="danger" title="Avis médical requis avant de reprendre">
-            ${first} a répondu « oui » à ${yes.length > 1 ? `${yes.length} questions` : "une question"}. Le conseil d'en parler à un professionnel de santé s'est affiché dans son app.
-          <//>
-          <ul class="ca-yes">${yes.map(q => html`<li key=${q.id}><${Icon} name="circle-dot" /><span>« ${q.text} »</span></li>`)}</ul>
+          ${waiting
+            ? html`<${Notice} tone="danger" icon="shield-alert" title="Feu vert médical attendu"
+                action=${html`<${Button} kind="soft" size="s" icon="badge-check" onClick=${clear}>Feu vert reçu<//>`}>
+                ${first} a répondu « oui » à ${yes.length > 1 ? `${yes.length} questions` : "une question"}. En attendant le feu vert d'un médecin, ses séances restent douces${"\u00a0"}: marche et mobilité, sans charge. ${first} peut aussi le déclarer depuis son app.
+              <//>`
+            : cleared
+              ? html`<${Notice} tone="ok" icon="badge-check" title=${`Feu vert médical ${cleared.by === "coach" ? "noté par toi" : `déclaré par ${first}`} le ${fmtLong(dayKey(cleared.at, tzOf(client)))}`}>
+                  ${first} a répondu « oui » à ${yes.length > 1 ? `${yes.length} questions` : "une question"}. Ses séances sont redevenues normales.
+                <//>`
+              : html`<${Notice} tone="warn" title="À prendre en compte dans son programme">
+                  ${first} a répondu « oui » à ${yes.length > 1 ? `${yes.length} questions` : "une question"}. Ses séances ne sont pas bloquées : son app lui a donné un conseil pour chaque « oui ». Adapte son programme si besoin.
+                <//>`}
+          <ul class="ca-yes">${yes.map(q => html`<li key=${q.id}><${Icon} name="circle-dot" /><span>« ${q.text} »${unsure.has(q.id) ? html` <b class="ca-nsp">Ne sait pas</b>` : null}</span></li>`)}</ul>
           ${h.coachAck
-            ? html`<${Status} tone="ok" icon="circle-check" label=${`Avis médical vu avec ${first} le ${fmtLong(dayKey(h.coachAck, tzOf(client)))}`} />`
-            : html`<label class="ca-check"><${Check} checked=${false} onChange=${(/** @type {boolean} */ v) => { if (v) ack(); }} label=${`Avis médical vu avec ${first}`} />
-                <span class="small">Avis médical vu avec ${first}</span></label>`}`
+            ? html`<${Status} tone="ok" icon="circle-check" label=${`Réponses vues avec ${first} le ${fmtLong(dayKey(h.coachAck, tzOf(client)))}`} />`
+            : html`<label class="ca-check"><${Check} checked=${false} onChange=${(/** @type {boolean} */ v) => { if (v) ack(); }} label=${`Réponses vues avec ${first}`} />
+                <span class="small">Réponses vues avec ${first}</span></label>`}`
         : html`<${Status} tone="ok" icon="circle-check" label="Aucun signal : « non » à toutes les questions" />`}
     </div>
 

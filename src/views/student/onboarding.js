@@ -18,17 +18,16 @@ import { haptic } from "../../lib/haptics.js";
 import { applyAccent } from "../../ui/theme.js";
 import { saveSoloAccent, soloAccent } from "../shared/spaces.js";
 import { APP_NAME, ACCENTS, DEFAULT_ACCENT, VERSION } from "../../config.js";
-import { HEALTH_IDS, HEALTH_INTRO, HEALTH_NOTICE, HEALTH_OK, isFlagged } from "../../domain/health.js";
+import { HEALTH_IDS, HEALTH_INTRO, HEALTH_OK, splitForm, formFlagged, healthAdvice, isAnswered } from "../../domain/health.js";
 import { GOALS, programSummary, sessionMinutes, itemsOf } from "../../domain/program.js";
 import { initials, clean, cap, plural } from "../../lib/format.js";
 import { dayName, fmtDayRel, weekday } from "../../lib/dates.js";
 import { FlowFrame, Chrono, StepTitle, BigChoice } from "./onboarding-flow.js";
-import { HealthQuestions, allAnswered, answeredCount } from "./health-questions.js";
+import { HealthQuestions, HealthAdvice, allAnswered, answeredCount, zonesAsked } from "./health-questions.js";
 import { ScopeRow } from "./privacy-rows.js";
 import { TOGGLE_SCOPES, consentPreset, formeSafety, sharedSummary, scopeOf } from "./privacy-scopes.js";
 import {
   buildSoloWorld, recommendTemplates, equipmentOf, EXPERIENCE, GOAL_ICON, EQUIP_CHOICES, EQUIP_EXTRAS, equipLabel,
-  SOLO_HEALTH_NOTICE,
 } from "./onboarding-solo.js";
 import { agree, fmtChrono, lowerFirst, NB } from "./settings-words.js";
 import { welcomeOf } from "../shared/invite-link.js";
@@ -38,8 +37,10 @@ import { welcomeOf } from "../shared/invite-link.js";
 /** @typedef {import("../../lib/types.js").Level} Level */
 /** @typedef {import("../../lib/types.js").GoalType} GoalType */
 
-/** Encore N réponses. @param {Record<string, boolean>} answers */
-const remaining = answers => 7 - answeredCount(answers);
+/** @typedef {import("../../domain/health.js").HealthForm} HealthForm */
+
+/** Encore N réponses. @param {HealthForm} form */
+const remaining = form => HEALTH_IDS.length - answeredCount(form);
 
 /**
  * Première séance, telle que l'accueil la montrera ensuite (jamais « Aujourd'hui » un jour de repos) : aujourd'hui si
@@ -85,7 +86,9 @@ export function firstSession(w0, me0, now) {
  * L'arrivée de l'élève invité, en un seul changement du monde (pur) : prénom, santé, partage, mot de bienvenue du
  * coach (K12 : son premier message, posté avant l'arrivée, une seule fois), puis l'invitation acceptée. Invitation
  * refusée (code inconnu) : même monde, rien d'enregistré.
- * @param {World} w0 @param {{ clientId: string, firstName: string, answers: Record<string, boolean>,
+ * Santé : `answers` est le formulaire (oui, non ou « je ne sais pas », compté « oui ») ; `zones` : les zones choisies
+ * sous « Où ? » (os et articulations), qui deviennent des zones à ménager.
+ * @param {World} w0 @param {{ clientId: string, firstName: string, answers: HealthForm, zones?: string[],
  *   share: Record<string, boolean> }} a @param {number} now @returns {World}
  */
 export function joinWorld(w0, a, now) {
@@ -95,7 +98,9 @@ export function joinWorld(w0, a, now) {
   const clientId = c.id;
   const first = clean(a.firstName, 40);
   if (first && first !== c.firstName) x = E.updateClient(x, { clientId, patch: { firstName: first } }, now);
-  x = E.answerHealth(x, { clientId, answers: a.answers }, now);
+  const { answers, unsure } = splitForm(a.answers);
+  x = E.answerHealth(x, { clientId, answers, unsure }, now);
+  if (zonesAsked(a.answers)) for (const z of Array.isArray(a.zones) ? a.zones : []) x = E.addZone(x, { clientId, zone: z }, now);
   for (const s of TOGGLE_SCOPES) x = E.setConsent(x, { clientId, scope: s, value: !!a.share[s] }, now);
   x = E.setConsent(x, { clientId, scope: "cycle", value: "rien" }, now);
   const welcome = c.invite.joinedAt ? "" : welcomeOf(c);
@@ -129,7 +134,8 @@ export function JoinFlow({ base, clientId }) {
   // Prénom provisoire (« Nouvel élève », invitation sans prénom) : champ vide, l'élève écrit le sien.
   const provisional = !!me && me.provisionalName === true;
   const [name, setName] = useState(me && !provisional ? me.firstName : "");
-  const [answers, setAnswers] = useState(/** @type {Record<string, boolean>} */ ({}));
+  const [answers, setAnswers] = useState(/** @type {HealthForm} */ ({}));
+  const [zones, setZones] = useState(/** @type {string[]} */ ([]));
   const [share, setShare] = useState(() => consentPreset(me ? me.level : undefined));
   const [sec, setSec] = useState(0);
   const [saving, setSaving] = useState(false);
@@ -145,7 +151,8 @@ export function JoinFlow({ base, clientId }) {
   const coachName = coach ? coach.firstName : "ton coach";
   const Coach = coach ? coach.firstName : "Ton coach";
   const program = w.programs.find(p => p.id === me.programId) || null;
-  const flagged = isFlagged(answers);
+  const flagged = formFlagged(answers);
+  const clearance = healthAdvice(answers, null).clearance;
   const last = JOIN_STEPS.length - 1;
 
   /** @param {number} n */
@@ -162,7 +169,7 @@ export function JoinFlow({ base, clientId }) {
     setSaving(true);
     const now = Date.now();
     const firstName = clean(name, 40);
-    store.update("Bienvenue", w0 => joinWorld(w0, { clientId, firstName, answers, share }, now), { undoable: false });
+    store.update("Bienvenue", w0 => joinWorld(w0, { clientId, firstName, answers, zones, share }, now), { undoable: false });
     const after = store.get().clients.find(c => c.id === clientId);
     if (after && after.invite && after.invite.joinedAt) {
       haptic("success");
@@ -209,8 +216,8 @@ export function JoinFlow({ base, clientId }) {
       <div class="eyebrow">Avant de commencer</div>
       <${StepTitle}>Ta santé, en 7 questions<//>
       <p class="sc-lead">${HEALTH_INTRO.replace("ton coach", coachName)}</p>
-      <${HealthQuestions} answers=${answers} onChange=${setAnswers} idPrefix="join-hq"
-        flaggedText=${HEALTH_NOTICE.replace("Ton coach", Coach)} okText=${HEALTH_OK} />`;
+      <${HealthQuestions} form=${answers} onChange=${setAnswers} coach=${coach ? coach.firstName : null} idPrefix="join-hq"
+        okText=${HEALTH_OK} zones=${zones} onZones=${setZones} />`;
     footer = html`<${Button} kind="primary" size="l" block disabled=${!done} onClick=${next}>
       ${done ? "Continuer" : `Encore ${plural(remaining(answers), "réponse")}`}<//>`;
   } else if (step === 3) {
@@ -242,12 +249,14 @@ export function JoinFlow({ base, clientId }) {
         <div class="eyebrow">${first ? "Ta première séance, quand tu veux" : "Ta première séance"}</div>
         ${first
           ? html`<div class="sc-first-t wrap-any">${first.name}</div>
-            <div class="sc-first-s">${[first.today ? "" : `Prévue ${first.rel}`, first.minutes ? `${first.minutes} min` : "", first.exercises ? plural(first.exercises, "exercice") : ""].filter(Boolean).join(" · ")}</div>
+            <div class="sc-first-s">${clearance
+              ? [first.today ? "" : `Prévue ${first.rel}`, "En douceur : marche et mobilité, sans charge"].filter(Boolean).join(" · ")
+              : [first.today ? "" : `Prévue ${first.rel}`, first.minutes ? `${first.minutes} min` : "", first.exercises ? plural(first.exercises, "exercice") : ""].filter(Boolean).join(" · ")}</div>
             ${first.why && html`<div class="sc-first-s">${first.why}</div>`}`
           : html`<div class="sc-first-t">${Coach} la prépare en ce moment.</div>`}
       </div>
       <p class="sc-note"><${Icon} name="eye" />${Coach} voit${NB}: ${lowerFirst(sharedSummary({ ...share, seances: true, cycle: "rien" }))}. Le reste est privé.</p>
-      ${flagged && html`<${Notice} tone="info" icon="info">${`Tu as répondu « oui » à une question santé. Avant ta première séance, parles-en à un professionnel de santé. ${Coach} le verra dans ton suivi et adaptera ton programme.`}<//>`}`;
+      ${flagged && html`<${HealthAdvice} form=${answers} coach=${coach ? coach.firstName : null} zones=${zones} title="Avant ta première séance" />`}`;
     footer = html`<${Button} kind="primary" size="l" block loading=${saving} iconRight="arrow-right" onClick=${finish}>C'est parti<//>`;
   }
 
@@ -268,8 +277,8 @@ const RHYTHM = [
   { n: 5, sub: "Si tu t'entraînes déjà beaucoup." },
   { n: 6, sub: "Pour les plus habitués." },
 ];
-/** Réponses santé complètes pour un aperçu (les manquantes à « non » : l'aperçu ne s'en sert pas). @param {Record<string, boolean>} a */
-const fullAnswers = a => Object.fromEntries(HEALTH_IDS.map(id => [id, a[id] === true]));
+/** Réponses santé complètes pour un aperçu (les manquantes à « non » : l'aperçu ne s'en sert pas). @param {HealthForm} a @returns {HealthForm} */
+const fullAnswers = a => Object.fromEntries(HEALTH_IDS.map(id => [id, isAnswered(a[id]) ? a[id] : false]));
 /** Fuseau de l'appareil (sinon celui par défaut du moteur). */
 function deviceTz() { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined; } catch { return undefined; } }
 
@@ -285,7 +294,8 @@ export function SoloOnboarding({ base }) {
   const [days, setDays] = useState(/** @type {number|null} */ (null));
   const [preset, setPreset] = useState(/** @type {'salle'|'halteres'|'corps'|null} */ (null));
   const [extras, setExtras] = useState(/** @type {string[]} */ ([]));
-  const [answers, setAnswers] = useState(/** @type {Record<string, boolean>} */ ({}));
+  const [answers, setAnswers] = useState(/** @type {HealthForm} */ ({}));
+  const [zones, setZones] = useState(/** @type {string[]} */ ([]));
   const [picked, setPicked] = useState(/** @type {string|null} */ (null));
   const [accent, setAccent] = useState(() => soloAccent() || DEFAULT_ACCENT);
   const [creating, setCreating] = useState(false);
@@ -326,7 +336,7 @@ export function SoloOnboarding({ base }) {
     setCreating(true);
     const now = Date.now();
     const world = buildSoloWorld({
-      firstName: clean(name, 40), goal, level, days, answers, templateId: chosen.template.id,
+      firstName: clean(name, 40), goal, level, days, answers, zones, templateId: chosen.template.id,
       timezone: deviceTz(), appVersion: VERSION, equipment: equipmentOf(preset, extras),
     }, now);
     if (!world) {
@@ -416,8 +426,9 @@ export function SoloOnboarding({ base }) {
     body = html`
       <div class="eyebrow">Avant de commencer</div>
       <${StepTitle}>Ta santé, en 7 questions<//>
-      <p class="sc-lead">Réponds par oui ou par non. Tes réponses restent sur ce téléphone.</p>
-      <${HealthQuestions} answers=${answers} onChange=${setAnswers} idPrefix="solo-hq" flaggedText=${SOLO_HEALTH_NOTICE} okText=${HEALTH_OK} />`;
+      <p class="sc-lead">Si tu hésites, réponds «${NB}Je ne sais pas${NB}»${NB}: ça compte comme un oui, par prudence. Tes réponses restent sur ce téléphone.</p>
+      <${HealthQuestions} form=${answers} onChange=${setAnswers} coach=${null} idPrefix="solo-hq" okText=${HEALTH_OK}
+        zones=${zones} onZones=${setZones} />`;
     footer = html`<${Button} kind="primary" size="l" block disabled=${!done} onClick=${next}>
       ${done ? "Continuer" : `Encore ${plural(remaining(answers), "réponse")}`}<//>`;
   } else if (step === 6) {

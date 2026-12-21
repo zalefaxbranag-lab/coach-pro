@@ -199,6 +199,8 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
     if (!pain || (was && was.zone === pain.zone && was.score === pain.score) || sheet?.kind === "pain") return;
     const R = E.rulesOf(w);
     const note = /** @type {{note?: string}} */ (pain).note;
+    // Douleur forte : la séance s'arrête (écran « Séance arrêtée »), rien à adapter ni à continuer.
+    if (E.isSeverePain(pain.score, note)) return;
     setSheet({ kind: "painres", note: typeof note === "string" ? note : "", result: {
       above: pain.score >= R.painThreshold, changes: planChanges(before, plan), prudent: plan.mode === "prudente" && before.mode !== "prudente",
       consult: plan.consult, zone: pain.zone, score: pain.score,
@@ -442,7 +444,7 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
     ${sheet?.kind === "replace" && html`<${ReplaceSheet} onClose=${() => setSheet(null)} item=${sheet.item} me=${me} w=${w} plan=${plan} logId=${log.id} />`}
     ${sheet?.kind === "pain" && html`<${PainSheet} onClose=${() => setSheet(null)} item=${painItem} me=${me} w=${w} plan=${plan} mode=${mode} />`}
     ${sheet?.kind === "painres" && html`<${PainResultSheet} onClose=${() => setSheet(null)} result=${sheet.result} note=${sheet.note}
-      coach=${mode === "demo" ? w.coach : null} formShared=${mode === "demo" && !!w.coach && (me.consent || /** @type {any} */ ({})).forme !== false} />`}
+      coach=${mode === "demo" ? w.coach : null} />`}
     ${sheet?.kind === "howto" && html`<${HowToSheet} onClose=${() => setSheet(null)} item=${sheet.item} video=${video(sheet.item)} coach=${coachName} />`}
     ${sheet?.kind === "edit" && html`<${EditSetSheet} onClose=${() => setSheet(null)} s=${sheet.s} item=${sheet.item} level=${level}
       title=${`${exName(sheet.s.exerciseId, sheet.item)} · série ${setRank(log, sheet.s)}`}

@@ -177,8 +177,10 @@ function Thread({ base, me, coach, prefill }) {
     const t = setTimeout(() => setUndo(null), UNDO_MS);
     return () => clearTimeout(t);
   }, [undo]);
-  /** @param {{ token: any, text: string, ref: any }} sent */
+  /** @param {{ token: any, text: string, ref: any, undoable?: boolean }} sent */
   const onSent = sent => {
+    // Message qui a levé une alerte (signe grave écrit) : parti avec l'alerte, rien à annuler.
+    if (sent.undoable === false) { setUndo(null); requestAnimationFrame(() => toBottom(true)); return; }
     const msgs = sent.token && Array.isArray(sent.token.messages) ? sent.token.messages : [];
     let id = null;
     for (let i = msgs.length - 1; i >= 0; i--) if (msgs[i].clientId === me.id && msgs[i].from === "eleve") { id = msgs[i].id; break; }
@@ -279,7 +281,8 @@ function Thread({ base, me, coach, prefill }) {
     </div>
 
     <${Composer} clientId=${me.id} coachName=${coachName} today=${today} sessions=${recent} prefill=${prefill}
-      onSent=${onSent} restore=${draftBack} />
+      onSent=${onSent} restore=${draftBack} delay=${delay}
+      onAsk=${E.rulesOf(w).assistant === "saisies" ? null : (/** @type {string} */ q) => nav.go(`${base}/assistant?q=${encodeURIComponent(q)}`)} />
 
     <${Sheet} open=${!!viewer} onClose=${() => setViewer(null)} size="full"
       title=${viewer ? `Photo ${viewer.m.from === "coach" ? `de ${coachName}` : "envoyée"} · ${fmtTime(viewer.m.at, tz)}` : "Photo"}>

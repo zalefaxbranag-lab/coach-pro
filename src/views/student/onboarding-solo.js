@@ -8,7 +8,8 @@ import { emptyWorld, upsertProgram } from "../../lib/store.js";
 import { TEMPLATES, getTemplate } from "../../domain/templates.js";
 import { GOALS, programSummary, sessionMinutes, itemsOf } from "../../domain/program.js";
 import { EQUIPMENT, EXERCISES, getExercise, isFeasible, feasibleAlternative, defaultPrescription } from "../../domain/exercises.js";
-import { HEALTH_IDS } from "../../domain/health.js";
+import { HEALTH_IDS, isAnswered, splitForm } from "../../domain/health.js";
+import { isCareZone } from "../../domain/zones.js";
 import * as E from "../../engine/index.js";
 import { clean } from "../../lib/format.js";
 
@@ -254,8 +255,10 @@ export function withPerWeek(w, clientId, perWeek) {
 /**
  * Le monde solo complet, prêt pour `store.init`. Avec `equipment` : programme adapté (exercices infaisables remplacés)
  * et matériel gardé dans le profil (`client.equipment`).
- * @param {{ firstName: string, goal: GoalType, level: Level, days: number, answers: Record<string, boolean>,
- *   templateId: string, timezone?: string, appVersion?: string, equipment?: string[] }} input
+ * Santé : `answers` est le formulaire (oui, non ou « je ne sais pas », compté « oui ») ; `zones` : zones choisies sous
+ * « Où ? » (os et articulations à « oui » ou « je ne sais pas »), qui deviennent des zones à ménager.
+ * @param {{ firstName: string, goal: GoalType, level: Level, days: number, answers: import("../../domain/health.js").HealthForm,
+ *   zones?: string[], templateId: string, timezone?: string, appVersion?: string, equipment?: string[] }} input
  * @param {number} now
  * @returns {World|null} null si une entrée est invalide
  */
@@ -263,7 +266,7 @@ export function buildSoloWorld(input, now) {
   const goal = GOALS.find(g => g.id === input.goal);
   // Prénom obligatoire en solo (le moteur, lui, accepte un prénom vide pour une invitation : « Nouvel élève »).
   if (!clean(input.firstName, 40)) return null;
-  if (!goal || !getTemplate(input.templateId) || !HEALTH_IDS.every(id => typeof input.answers?.[id] === "boolean")) return null;
+  if (!goal || !getTemplate(input.templateId) || !HEALTH_IDS.every(id => isAnswered(input.answers?.[id]))) return null;
   /** @type {World} */
   let w = { ...emptyWorld("solo"), createdAt: now };
   if (input.appVersion) w = { ...w, appVersion: input.appVersion };
@@ -283,6 +286,9 @@ export function buildSoloWorld(input, now) {
   // Un espace qui naît n'a pas d'historique : pas d'événement « Ton programme : … », le programme commence, tout simplement.
   w = { ...w, messages: [] };
   w = E.acceptInvite(w, { code: me.invite.code }, now);
-  w = E.answerHealth(w, { clientId: me.id, answers: input.answers }, now);
+  const { answers, unsure } = splitForm(input.answers);
+  w = E.answerHealth(w, { clientId: me.id, answers, unsure }, now);
+  const os = input.answers.os_articulations;
+  if (os === true || os === "nsp") for (const z of Array.isArray(input.zones) ? input.zones : []) if (isCareZone(z)) w = E.addZone(w, { clientId: me.id, zone: z }, now);
   return w.me.clientId === me.id && w.clients[0].programId ? w : null;
 }

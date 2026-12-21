@@ -12,8 +12,10 @@ import { stopScreenFor } from "../ai/safety.js";
  *   action?: {label: string, onClick: () => any}, undo?: () => any }} ToastOpts */
 /** @typedef {{ title: string, text?: string, confirmLabel?: string, cancelLabel?: string, danger?: boolean }} ConfirmOpts */
 /** @typedef {'coeur'|'malaise'|'respiration'|'idees_noires'|'autre'} StopKind */
+/** Où le signe est décrit : "seance" (pendant l'effort, par défaut) ou "repos" (fil, assistant, forme du jour).
+ * @typedef {'seance'|'repos'} StopWhere */
 /** @typedef {{ toast: (text: string, opts?: ToastOpts) => string, dismiss: (id: string) => void,
- *   confirm: (opts: ConfirmOpts) => Promise<boolean>, stop: (kind?: StopKind) => void }} ScreenApi */
+ *   confirm: (opts: ConfirmOpts) => Promise<boolean>, stop: (kind?: StopKind, where?: StopWhere) => void }} ScreenApi */
 
 /** @type {any} */
 const Ctx = createContext(null);
@@ -102,7 +104,7 @@ export function appToast(text, opts = {}) {
 export function Screen({ class: cls = "", noTabs = false, children }) {
   const [toasts, setToasts] = useState(/** @type {(ToastOpts & {id: string, text: string})[]} */ ([]));
   const [dialog, setDialog] = useState(/** @type {(ConfirmOpts & {resolve: (v: boolean) => void})|null} */ (null));
-  const [stop, setStop] = useState(/** @type {StopKind|null} */ (null));
+  const [stop, setStop] = useState(/** @type {{kind: StopKind, where: StopWhere}|null} */ (null));
   const timers = useRef(new Map());
   const root = useRef(/** @type {HTMLDivElement|null} */ (null));
   const box = useRef(/** @type {HTMLDivElement|null} */ (null));
@@ -128,7 +130,7 @@ export function Screen({ class: cls = "", noTabs = false, children }) {
         setToasts(list => list.filter(t => t.id !== id));
       },
       confirm(opts) { return new Promise(resolve => setDialog({ ...opts, resolve })); },
-      stop(kind = "autre") { haptic("warn"); setStop(kind); },
+      stop(kind = "autre", where = "seance") { haptic("warn"); setStop({ kind, where }); },
     };
     return a;
   }, []);
@@ -201,7 +203,7 @@ export function Screen({ class: cls = "", noTabs = false, children }) {
         <button type="button" class=${`btn ${dialog.danger ? "danger" : "primary"}`} onClick=${() => close(true)}>${dialog.confirmLabel || "Confirmer"}</button>`}>
       ${dialog?.text && html`<p class="sub" style="margin:0 0 4px">${dialog.text}</p>`}
     <//>
-    ${stop && html`<${StopScreen} kind=${stop} onClose=${() => setStop(null)} />`}
+    ${stop && html`<${StopScreen} kind=${stop.kind} where=${stop.where} onClose=${() => setStop(null)} />`}
   </div>`;
 }
 
@@ -224,11 +226,11 @@ function ToastView({ t, api }) {
 }
 
 /** Écran d'arrêt fixe : jamais une réponse d'IA. Son texte vient de src/ai/safety.js (même source que le relais).
- * @param {{ kind: StopKind, onClose: () => void }} props */
-export function StopScreen({ kind, onClose }) {
+ * @param {{ kind: StopKind, where?: StopWhere, onClose: () => void }} props */
+export function StopScreen({ kind, where = "seance", onClose }) {
   const ref = useRef(/** @type {HTMLDivElement|null} */ (null));
   useEffect(() => { ref.current?.focus(); }, []);
-  const c = stopScreenFor(kind);
+  const c = stopScreenFor(kind, where);
   return html`<div class="stop" role="alertdialog" aria-modal="true" aria-labelledby="stop-t" aria-describedby="stop-d" tabindex="-1" ref=${ref}>
     <${Icon} name="shield-alert" size=${44} />
     <h1 class="h1" id="stop-t">${c.title}</h1>
@@ -251,5 +253,5 @@ export function useToast() { const a = /** @type {ScreenApi|null} */ (useContext
 export function useDismissToast() { const a = /** @type {ScreenApi|null} */ (useContext(Ctx)) || fallback; return a.dismiss; }
 /** @returns {(opts: ConfirmOpts) => Promise<boolean>} */
 export function useConfirm() { const a = /** @type {ScreenApi|null} */ (useContext(Ctx)) || fallback; return a.confirm; }
-/** @returns {(kind?: StopKind) => void} */
+/** @returns {(kind?: StopKind, where?: StopWhere) => void} */
 export function useStopScreen() { const a = /** @type {ScreenApi|null} */ (useContext(Ctx)) || fallback; return a.stop; }

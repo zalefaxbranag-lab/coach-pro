@@ -30,6 +30,8 @@ const SUGGESTIONS = ["Je peux remplacer le squat ?", "Combien de repos entre les
 /** Réponse fixe (jamais générée) quand le relais signale un danger que l'analyse locale n'avait pas vu. */
 const SAFE_REPLY = "Ce que tu décris peut être sérieux : je ne peux pas te répondre là-dessus. Si tu te sens mal maintenant, appelle le 15 ou le 112.";
 const reduced = () => { try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { return false; } };
+/** Dernière question venue du fil (« Question pratique ? ») déjà posée : un retour sur l'écran ne la repose pas. */
+let askedFromThread = "";
 
 /** @param {{ base: string, mode?: 'demo'|'solo' }} props */
 export function AssistantView({ base, mode = "demo" }) {
@@ -45,7 +47,9 @@ export function AssistantView({ base, mode = "demo" }) {
   const turns = useMemo(() => (me && w.assistant && Array.isArray(w.assistant[me.id]) ? w.assistant[me.id] : []), [w.assistant, me]);
   const questionsOff = !!coach && E.rulesOf(w).assistant === "saisies";
   const online = aiAvailable();
-  const [text, setText] = useState("");
+  /** Question venue du fil (`?q=`) : posée tout de suite, une seule fois. */
+  const fromThread = cleanText((nav.params && nav.params.q) || "", MAX_Q);
+  const [text, setText] = useState(() => (fromThread && fromThread !== askedFromThread ? fromThread : ""));
   const [pending, setPending] = useState(/** @type {{ id: string, ac: AbortController }|null} */ (null));
   const [blocked, setBlocked] = useState(/** @type {string|null} */ (null));
   const scroller = useRef(/** @type {HTMLDivElement|null} */ (null));
@@ -90,6 +94,12 @@ export function AssistantView({ base, mode = "demo" }) {
     ta.style.height = `${Math.min(ta.scrollHeight + 2, 132)}px`;
   }, [text]);
 
+  // Question venue du fil : posée dès l'ouverture (`ask` est prêt quand l'effet tourne, après le rendu).
+  useEffect(() => {
+    if (!fromThread || fromThread === askedFromThread || questionsOff || !me) return;
+    askedFromThread = fromThread;
+    ask(fromThread);
+  }, []);
   if (!me) return null;
 
   /**
@@ -100,7 +110,7 @@ export function AssistantView({ base, mode = "demo" }) {
     const q = cleanText(raw, MAX_Q);
     if (!q || pending) return;
     const d = detectDanger(q);
-    if (d) { setText(q); setBlocked(q); stop(d.kind); return; }
+    if (d) { setText(q); setBlocked(q); stop(d.kind, "repos"); return; }
     setBlocked(null);
     const t0 = Date.now();
     const id = again ? again.id : uid("as");

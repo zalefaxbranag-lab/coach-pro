@@ -15,7 +15,8 @@
 import { dayName } from "../lib/dates.js";
 import { dn, kn, wdn, mondayDn, todayOf, normRules, dayWord, sessionOf, activeLog, countsForAgenda, isKey, clamp, isNum, programStart, logsOf, awaitingInvite, hasCounted } from "./util.js";
 import { laSeance } from "./words.js";
-import { alertsOf, alertTodayWhy } from "./alerts.js";
+import { activeAlertsOf, alertTodayWhy } from "./alerts.js";
+import { painOf, isSeverePain, severePainWhy } from "./readiness.js";
 
 /** @typedef {import("../lib/types.js").Client} Client */
 /** @typedef {import("../lib/types.js").Program} Program */
@@ -40,12 +41,14 @@ import { alertsOf, alertTodayWhy } from "./alerts.js";
 /**
  * @typedef {{ kind:'seance'|'repos'|'faite', why:string, session?:Session, sessionId?:string, name?:string,
  *   express?:boolean, optional?:boolean, inProgress?:boolean, logId?:string, sick?:boolean, paused?:boolean,
- *   abandoned?:boolean, alert?:boolean, waiting?:boolean, first?:boolean }} AgendaToday
+ *   abandoned?:boolean, alert?:boolean, painStop?:boolean, waiting?:boolean, first?:boolean }} AgendaToday
  * waiting : invitation pas encore ouverte (K11), rien n'est prévu.
  * first : nouvel élève sans séance faite, un jour sans séance prévue : la première séance (la prochaine prévue) est
  * proposée dès aujourd'hui (`kind:'seance'`, `optional`), « quand tu veux ». Jamais en présentiel.
  * Repos : `why` ne commence jamais par « Repos aujourd'hui » (les vues le titrent déjà).
  * alert : l'élève a signalé un signe grave aujourd'hui (K1) : repos, `why` dit quoi faire.
+ * painStop : douleur forte aujourd'hui (8/10 ou plus, ou blessure aiguë : voir `isSeverePain`) : séance arrêtée ou
+ * annulée, repos, `why` dit quoi faire. Jamais de remplacement d'exercice.
  */
 /**
  * @typedef {{ date:string, today:AgendaToday, week:AgendaDay[], next:{date:string, sessionId:string, name:string}|null,
@@ -400,7 +403,9 @@ function compute(client, program, days, R, today, overrides) {
   const td = at(todayDn) || { date: today, kind: "repos", status: "repos" };
   const active = !client.status || client.status === "actif";
   const nSessions = w.sessions.length;
-  const alertNow = alertsOf(days && days[today]).pop();
+  const alertNow = activeAlertsOf(days && days[today]).pop();
+  const painNow = painOf(days && days[today] && days[today].readiness);
+  const painStop = !!painNow && isSeverePain(painNow.score, painNow.note);
   /** @type {AgendaToday} */
   let t;
   if (!active) {
@@ -413,6 +418,8 @@ function compute(client, program, days, R, today, overrides) {
     t = { kind: "seance", inProgress: true, sessionId: td.sessionId, name: td.name, logId: td.logId, why: `Séance en cours : ${td.name}.` };
   } else if (alertNow) {
     t = { kind: "repos", alert: true, why: alertTodayWhy(alertNow.kind) };
+  } else if (painStop && painNow) {
+    t = { kind: "repos", painStop: true, why: severePainWhy(painNow.zone, painNow.score) };
   } else if (td.status === "faite") {
     t = td.abandoned
       ? { kind: "faite", abandoned: true, sessionId: td.sessionId, name: td.name, logId: td.logId, why: "Séance arrêtée en route aujourd'hui. Repose-toi, on reprend à la prochaine." }

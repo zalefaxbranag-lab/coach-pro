@@ -343,6 +343,7 @@
 /* Santé, activité, notes */
 .ca-yes { display: flex; flex-direction: column; gap: 6px; }
 .ca-yes li { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; line-height: 1.4; }
+.ca-nsp { display: inline-block; margin-left: 4px; padding: 1px 7px; border-radius: 999px; background: var(--surface-3); color: var(--text-2); font-size: 12px; font-weight: 650; white-space: nowrap; }
 .ca-yes svg { width: 14px; height: 14px; flex: none; margin-top: 3px; color: var(--danger); }
 .ca-check { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
 .ca-score { font-weight: 720; flex: none; }

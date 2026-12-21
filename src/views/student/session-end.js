@@ -12,10 +12,10 @@ import { fmtDayRel, fmtDuration } from "../../lib/dates.js";
 import * as E from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
 import { detectDanger } from "../../ai/safety.js";
-import { Button, Notice, TextArea, TopBar, Stat } from "../../ui/components.js";
+import { Button, LinkButton, Notice, TextArea, TopBar, Stat } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
-import { useToast, useStopScreen } from "../../ui/screen.js";
-import { RPE_SIMPLE, rpeWord, sessionRecords, tonnage, minutesSince, clock, countRecords, alertView, finishGate } from "./session-plan.js";
+import { useToast, useStopScreen, useConfirm } from "../../ui/screen.js";
+import { RPE_SIMPLE, rpeWord, sessionRecords, tonnage, minutesSince, clock, countRecords, alertView, finishGate, painWord } from "./session-plan.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -108,6 +108,9 @@ export function FinishView({ mode, me, w, plan, log, onBack, onDone }) {
       if (n !== x && v && coach) {
         n = E.sendMessage(n, { clientId: me.id, from: "eleve", kind: "vocal", blobId: v.blobId, sec: v.sec, ref: { type: "seance", id: log.id, label: log.name } }, at);
       }
+      // Signe grave écrit dans la note de fin (« douleur dans la poitrine au dernier exercice ») : alerte au coach (K1),
+      // comme le bouton rouge ; plus de séance aujourd'hui.
+      if (n !== x && danger) n = E.reportAlert(n, { clientId: me.id, kind: danger.kind, note: text, logId: log.id, source: "texte" }, at);
       return n;
     }, { undoable: false });
     setSaving(false);
@@ -234,7 +237,8 @@ export function StoppedToday({ base, me, w, today, coach }) {
   const nav = useNav();
   const stop = useStopScreen();
   const day = E.daysOf(w, me.id)[today.date];
-  const alert = E.alertsOf(day).slice(-1)[0];
+  if (today.agenda.today.painStop && !today.agenda.today.alert) return html`<${PainStopped} base=${base} me=${me} w=${w} today=${today} coach=${coach} />`;
+  const alert = E.activeAlertsOf(day).slice(-1)[0];
   const logs = day && Array.isArray(day.sessions) ? day.sessions : [];
   const log = logs.find(l => l && /** @type {any} */ (l).stopReason) || null;
   const v = alertView({ kind: alert ? alert.kind : "autre", stopped: !!log, coach: coach ? coach.firstName : null, why: today.agenda.today.why });
@@ -249,8 +253,77 @@ export function StoppedToday({ base, me, w, today, coach }) {
         ${v.sent && html`<p class="strong mt12">${v.sent}</p>`}
         ${v.text && html`<p class="sub sa-p mt8">${v.text}</p>`}
       </div>
-      <${Button} kind="danger-soft" block icon="phone" onClick=${() => stop(v.screen)}>${v.again}<//>
+      <${Button} kind="danger-soft" block icon="phone" onClick=${() => stop(v.screen, "repos")}>${v.again}<//>
       <${Button} kind="secondary" block icon="arrow-left" onClick=${() => nav.go(base, { replace: true })}>Retour à Aujourd'hui<//>
+      <${WithdrawAlert} me=${me} alert=${alert || null} coach=${coach ? coach.firstName : null} />
+    </div>
+  </div>`;
+}
+
+/**
+ * « Ce n'était pas un signe chez moi » : retirer une alerte levée par un TEXTE (la détection lit les mots, pas
+ * l'intention : « j'ai peur de faire un malaise », « ma mère a fait un malaise »). Jamais le bouton rouge, jamais les
+ * idées noires (`E.withdrawable`). La confirmation dit quand la garder ; le coach voit le retrait dans le fil.
+ * @param {{ me: import("../../lib/types.js").Client, alert: import("../../lib/types.js").Alert|null, coach: string|null }} p
+ */
+export function WithdrawAlert({ me, alert, coach }) {
+  const confirm = useConfirm();
+  const toast = useToast();
+  if (!alert || !E.withdrawable(alert)) return null;
+  const id = alert.id;
+  const go = async () => {
+    const ok = await confirm({
+      title: "Retirer l'alerte ?",
+      text: `Garde-la si tu as eu une douleur dans la poitrine, un malaise ou un souffle anormal, même passés. Retire-la si tu parlais d'une peur ou de quelqu'un d'autre${coach ? ` : ${coach} le verra dans le fil` : ""}.`,
+      confirmLabel: "Retirer l'alerte", cancelLabel: "Garder l'alerte",
+    });
+    if (!ok) return;
+    const t = Date.now();
+    const token = store.update("Alerte retirée", x => E.withdrawAlert(x, { clientId: me.id, id }, t), { undoable: false });
+    if (!token) { toast("Impossible de retirer l'alerte. Réessaie.", { tone: "danger" }); return; }
+    haptic("tick");
+    const after = E.todayFor(token, me.id, t);
+    toast(after && after.agenda.today.kind === "seance" ? "Alerte retirée : ta séance du jour est de retour." : "Alerte retirée.", { tone: "ok" });
+  };
+  return html`<button type="button" class="btn ghost block sa-withdraw" onClick=${go}>
+    <${Icon} name="undo-2" />Ce n'était pas un signe chez moi
+  </button>`;
+}
+
+/**
+ * Douleur forte aujourd'hui (8/10 ou plus, ou signe de blessure : `E.isSeverePain`) : la séance est arrêtée, ou n'a
+ * pas lieu, sans aucun exercice de remplacement. Les gestes fixes (repos, froid, quand se faire examiner, le 15), la
+ * douleur notée et de quoi la corriger (mauvais chiffre). Jamais « Continuer la séance ».
+ * @param {{ base: string, me: Client, w: World, today: TodayPlan, coach: import("../../lib/types.js").Coach|null }} p
+ */
+function PainStopped({ base, me, w, today, coach }) {
+  const nav = useNav();
+  const day = E.daysOf(w, me.id)[today.date];
+  const pain = E.painOf(day && day.readiness);
+  const logs = day && Array.isArray(day.sessions) ? day.sessions : [];
+  const log = logs.find(l => l && /** @type {any} */ (l).stopReason === "douleur") || null;
+  const sets = log && Array.isArray(log.sets) ? log.sets : [];
+  const mins = log && log.endedAt ? Math.max(1, Math.round((log.endedAt - log.startedAt) / 60000)) : null;
+  const note = pain && typeof /** @type {any} */ (pain).note === "string" ? /** @type {any} */ (pain).note.trim() : "";
+  return html`<div class="scroll"><${TopBar} title="Séance du jour" fallback=${base} />
+    <div class="page stack" style="--gap:16px">
+      <div class="card pad-l sa-donetoday" role="status">
+        <div class="hstack"><span class="sa-alldone-ico danger" aria-hidden="true"><${Icon} name="shield-alert" /></span>
+          <div class="grow"><h2 class="h2">${log ? "Séance arrêtée" : "Pas de séance aujourd'hui"}</h2>
+            ${log && html`<div class="sub tnum">${[log.name, mins ? fmtDuration(mins) : "", sets.length ? `${plural(sets.length, "série")} notée${sets.length > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ")}</div>`}</div></div>
+        ${pain && html`<p class="strong mt12">${painWord(pain.score)} ${E.zoneAu(pain.zone)} · ${pain.score}/10</p>`}
+        ${note && html`<p class="small sub mt4">« ${note} »</p>`}
+        <p class="sub sa-p mt8">Une douleur aussi forte est un signal d'arrêt : ne force pas, aucun exercice ne la remplace aujourd'hui.</p>
+      </div>
+      <div class="card pad-l">
+        <div class="eyebrow sa-sheet-eyebrow">Ce que tu fais maintenant</div>
+        <ol class="sa-howto-steps">${E.SEVERE_PAIN_STEPS.map(t => html`<li key=${t}>${t}</li>`)}</ol>
+        <div class="mt12"><${LinkButton} href="tel:15" kind="danger-soft" block icon="phone" label="Appeler le 15">Appeler le 15<//></div>
+      </div>
+      ${coach && html`<${Notice} tone="info" icon="message-circle">${coach.firstName} est au courant.<//>`}
+      ${coach && html`<${Button} block icon="message-circle" onClick=${() => nav.go(`${base}/fil`)}>Écrire à ${coach.firstName}<//>`}
+      <${Button} kind="secondary" block icon="pencil" onClick=${() => nav.go(`${base}/forme`)}>Corriger la douleur notée<//>
+      <${Button} kind="ghost" block icon="arrow-left" onClick=${() => nav.go(base, { replace: true })}>Retour à Aujourd'hui<//>
     </div>
   </div>`;
 }

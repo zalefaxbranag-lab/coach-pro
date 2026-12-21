@@ -127,10 +127,16 @@ export function alertWorld(w, a, now) {
   return E.reportAlert(w, { clientId: a.clientId, kind: a.kind, note: a.note || undefined, logId: a.logId }, now);
 }
 
+/** Puce « Poitrine » de « J'ai mal » : pas une zone du corps à ménager, un signe grave (écran d'arrêt, alerte). */
+export const CHEST = "poitrine";
+
 /**
- * Douleur pendant la séance : zone (préremplie avec celle de l'exercice), intensité, note facultative.
- * En tête, le bouton rouge « Malaise, douleur dans la poitrine, souffle anormal » : écran d'arrêt tout de suite,
- * alerte au coach, séance arrêtée. La note passe par la détection de danger : un signe grave suit le même chemin.
+ * Douleur pendant la séance : zone, intensité, note facultative. Aucune zone n'est cochée d'office : les zones
+ * probables (exercice en cours, profil santé) passent en premier. En tête, le bouton rouge « Malaise, douleur dans la
+ * poitrine, souffle anormal » : écran d'arrêt tout de suite, alerte au coach, séance arrêtée ; la puce « Poitrine » et
+ * une note qui décrit un signe grave suivent le même chemin. Douleur forte (`E.isSeverePain` : 8/10 ou plus, ou signe
+ * de blessure dans la note) : « Arrêter la séance », sans exercice de remplacement ; l'écran de séance passe seul à
+ * « Séance arrêtée ».
  * @param {{ onClose: () => void, item: PlanItem|null, me: Client, w: World, plan: TodayPlan, mode: 'demo'|'solo' }} p
  */
 export function PainSheet({ onClose, item, me, w, plan, mode }) {
@@ -138,17 +144,18 @@ export function PainSheet({ onClose, item, me, w, plan, mode }) {
   const stop = useStopScreen();
   const coach = mode === "demo" ? w.coach : null;
   const R = E.rulesOf(w);
-  /** Le coach voit-il les notes de forme sous le seuil ? (consentement « forme » de l'élève) */
-  const formShared = !!coach && (me.consent || /** @type {any} */ ({})).forme !== false;
-  const first = (item && item.zones[0]) || (me.health && me.health.zones && me.health.zones[0] ? me.health.zones[0].zone : null);
-  const [zone, setZone] = useState(/** @type {string|null} */ (first));
+  const [zone, setZone] = useState(/** @type {string|null} */ (null));
   const [score, setScore] = useState(/** @type {number|null} */ (null));
   const [note, setNote] = useState("");
   const [result, setResult] = useState(/** @type {null|{above:boolean, changes:string[], prudent:boolean, consult?:string, zone:string, score:number}} */ (null));
-  const itemZones = item ? item.zones : [];
-  const zones = [...ZONES].sort((a, b) => (itemZones.includes(b.id) ? 1 : 0) - (itemZones.includes(a.id) ? 1 : 0));
+  const healthZones = me.health && Array.isArray(me.health.zones) ? me.health.zones.map(z => z && z.zone).filter(Boolean) : [];
+  const likely = [...(item ? item.zones : []), ...healthZones];
+  const rank = (/** @type {string} */ id) => { const i = likely.indexOf(id); return i < 0 ? likely.length : i; };
+  const zones = [...ZONES].sort((a, b) => rank(a.id) - rank(b.id));
   const typed = note.trim();
-  const danger = typed ? detectDanger(typed) : null;
+  const chest = zone === CHEST;
+  const danger = chest ? { kind: /** @type {import("../../ui/screen.js").StopKind} */ ("coeur") } : typed ? detectDanger(typed) : null;
+  const severe = !danger && !!zone && score !== null && E.isSeverePain(score, typed);
   /**
    * Écran d'arrêt d'abord, puis l'alerte (séance arrêtée). La feuille se ferme : l'écran de séance montre ensuite
    * « Séance arrêtée ». @param {import("../../ui/screen.js").StopKind} kind @param {import("../../ui/screen.js").StopKind} screen @param {string} [text]
@@ -160,23 +167,33 @@ export function PainSheet({ onClose, item, me, w, plan, mode }) {
     onClose();
   };
   const send = () => {
-    if (danger) { raise(danger.kind, danger.kind, typed); return; }
+    if (danger) { raise(danger.kind, danger.kind, chest ? ["Douleur dans la poitrine pendant la séance.", typed].filter(Boolean).join(" ") : typed); return; }
     if (!zone || score === null) return;
     const at = Date.now();
     const before = plan;
     const z = zone, sc = score;
-    // La note reste dans la douleur : le coach la lit dans l'alerte au-dessus du seuil, sinon seulement si l'élève
-    // partage sa forme (consentement « forme »). Elle n'est jamais envoyée comme un message.
-    const token = store.update("Douleur signalée", x => E.reportPain(x, { clientId: me.id, zone: z, score: sc, note: typed || undefined }, at));
+    // Une seule règle pour la note, ici comme dans la forme du jour : elle part chez le coach. À partir du seuil (ou
+    // douleur forte), dans l'alerte de l'app ; en dessous, comme un message de l'élève. Elle reste aussi avec la douleur.
+    // Seul ce qui vient (à partir de l'exercice en cours) est adapté : les étapes déjà faites ne sont jamais réécrites.
+    const token = store.update(severe ? "Séance arrêtée : douleur forte" : "Douleur signalée", x => {
+      let n = E.reportPain(x, { clientId: me.id, zone: z, score: sc, note: typed || undefined, at: item ? item.itemId : undefined }, at);
+      if (n !== x && typed && coach && sc < R.painThreshold && !severe) {
+        n = E.sendMessage(n, { clientId: me.id, from: "eleve", kind: "texte", text: typed,
+          ref: { type: "alerte", id: `pain_${plan.date}_${z}`, label: `Douleur ${E.zoneAu(z)}` } }, at);
+      }
+      return n;
+    }, severe ? { undoable: false } : undefined);
     if (!token) { toast("Impossible d'enregistrer. Réessaie.", { tone: "danger" }); return; }
+    if (severe) { haptic("warn"); onClose(); return; } // l'écran de séance passe à « Séance arrêtée » (douleur forte)
     const after = E.todayFor(token, me.id, at);
     const changes = planChanges(before, after);
     haptic("ok");
     setResult({ above: sc >= R.painThreshold, changes, prudent: !!after && after.mode === "prudente" && before.mode !== "prudente", consult: after ? after.consult : undefined, zone: z, score: sc });
   };
-  if (result) return html`<${PainResultSheet} onClose=${onClose} result=${result} coach=${coach} note=${note} formShared=${formShared} />`;
+  if (result) return html`<${PainResultSheet} onClose=${onClose} result=${result} coach=${coach} note=${note} />`;
+  const stopBtn = !!danger || severe;
   return html`<${Sheet} open=${true} onClose=${onClose} title="J'ai mal"
-    footer=${html`<${Button} kind="secondary" onClick=${onClose}>Annuler<//><${Button} icon=${danger ? "shield-alert" : "check"} kind=${danger ? "danger" : "primary"} class=${danger ? "sa-alert-go" : undefined} disabled=${!danger && (!zone || score === null)} onClick=${send}>${danger ? "Arrêter et signaler" : "Signaler"}<//>`}>
+    footer=${html`<${Button} kind="secondary" onClick=${onClose}>Annuler<//><${Button} icon=${stopBtn ? "shield-alert" : "check"} kind=${stopBtn ? "danger" : "primary"} class=${stopBtn ? "sa-alert-go" : undefined} disabled=${!stopBtn && (!zone || score === null)} onClick=${send}>${danger ? "Arrêter et signaler" : severe ? "Arrêter la séance" : "Signaler"}<//>`}>
     <div class="stack" style="--gap:16px">
       <button type="button" class="btn danger block sa-alert-btn" onClick=${() => raise("malaise", "autre")}>
         <${Icon} name="shield-alert" /><span>${ALERT_BUTTON}</span>
@@ -184,18 +201,21 @@ export function PainSheet({ onClose, item, me, w, plan, mode }) {
       <div>
         <div class="sa-q">Où ?</div>
         <div class="sa-zones" role="group" aria-label="Zone">
+          <${Chip} key=${CHEST} pressed=${chest} onClick=${() => setZone(CHEST)}>Poitrine<//>
           ${zones.map(z => html`<${Chip} key=${z.id} pressed=${zone === z.id} onClick=${() => setZone(z.id)}>${z.label}<//>`)}
         </div>
       </div>
-      <div>
+      ${!chest && html`<div>
         <div class="sa-q">À quel point ? <span class="sa-q-word">${score === null ? "De 1 (gêne légère) à 10 (très forte)" : `${score}/10 · ${painWord(score)}`}</span></div>
         <${PainScale} score=${score} onPick=${setScore} />
-      </div>
+      </div>`}
       <div>
-        <div class="sa-q">Un mot ? <span class="sa-q-word">Facultatif${coach ? (formShared ? `, lu par ${coach.firstName}` : `, lu par ${coach.firstName} seulement à partir de ${R.painThreshold}/10`) : ""}</span></div>
+        <div class="sa-q">${coach ? `Un mot pour ${coach.firstName} ?` : "Un mot ?"} <span class="sa-q-word">${coach ? `Facultatif, envoyé à ${coach.firstName}` : "Facultatif"}</span></div>
         <${TextArea} value=${note} onInput=${setNote} rows=${2} maxLength=${500} label="Note sur la douleur" placeholder="Depuis quand, quel mouvement…" />
         ${danger && html`<p class="small sa-danger-hint" role="status"><${Icon} name="triangle-alert" size=${16} />
-          <span>Ce que tu décris peut être sérieux : « Arrêter et signaler » arrête la séance${coach ? ` et prévient ${coach.firstName}` : ""}.</span></p>`}
+          <span>${chest ? "Une douleur dans la poitrine pendant l'effort doit être prise au sérieux" : "Ce que tu décris peut être sérieux"} : « Arrêter et signaler » arrête la séance${coach ? ` et prévient ${coach.firstName}` : ""}.</span></p>`}
+        ${severe && html`<p class="small sa-danger-hint" role="status"><${Icon} name="triangle-alert" size=${16} />
+          <span>Une douleur aussi forte est un signal d'arrêt : « Arrêter la séance » l'arrête, sans exercice de remplacement${coach ? `, et prévient ${coach.firstName}` : ""}.</span></p>`}
       </div>
     </div>
   <//>`;
@@ -208,10 +228,9 @@ export function PainSheet({ onClose, item, me, w, plan, mode }) {
 /**
  * Douleur notée : ce qui change dans la séance. Après « Signaler », et aussi quand la douleur arrive d'ailleurs
  * (direct de la démo) : le téléphone montre alors la même chose.
- * @param {{ onClose: () => void, result: PainResult, coach: import("../../lib/types.js").Coach|null|undefined, note: string,
- *   formShared: boolean }} p
+ * @param {{ onClose: () => void, result: PainResult, coach: import("../../lib/types.js").Coach|null|undefined, note: string }} p
  */
-export function PainResultSheet({ onClose, result, coach, note, formShared }) {
+export function PainResultSheet({ onClose, result, coach, note }) {
   return html`<${Sheet} open=${true} onClose=${onClose} title="C'est noté"
     footer=${html`<${Button} icon="arrow-right" onClick=${onClose}>Continuer la séance<//>`}>
     <div class="stack" style="--gap:12px">
@@ -224,7 +243,8 @@ export function PainResultSheet({ onClose, result, coach, note, formShared }) {
         ? html`<div><div class="eyebrow sa-sheet-eyebrow">Ce qui change</div><ul class="sa-list">${result.changes.map(c => html`<li key=${c}>${c}</li>`)}</ul></div>`
         : html`<p class="small sub">${result.prudent ? "Séance passée en mode prudent : une série de moins et pas de hausse de charge." : `Aucun exercice restant ne sollicite ${E.zoneLe(result.zone)}.`}</p>`)}
       ${result.above && coach && html`<${Notice} tone="info" icon="message-circle">${coach.firstName} est au courant.<//>`}
-      ${!result.above && coach && note.trim() && html`<p class="small muted">${formShared ? `${coach.firstName} pourra lire ta note dans ton suivi.` : "Ta note reste pour toi."}</p>`}
+      ${!result.above && coach && note.trim() && html`<p class="small muted">Ta note est partie chez ${coach.firstName}.</p>`}
+      ${(result.above || result.score >= 3) && html`<div class="sa-howto-box warn"><div class="sa-howto-k"><${Icon} name="triangle-alert" size=${16} />Ce qui doit t'alerter</div><p>${E.PAIN_WATCH}</p></div>`}
       ${result.consult && html`<${Notice} tone="warn">${result.consult}<//>`}
     </div>
   <//>`;

@@ -14,7 +14,7 @@ import { rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, dn, kn, gap, shif
 import { seanceNom, doneOf, deNom, low, lateTxt } from "./words.js";
 import { arr } from "./ops.js";
 import { isRecordSet } from "./progression.js";
-import { alertsOf, alertTitle } from "./alerts.js";
+import { activeAlertsOf, alertTitle } from "./alerts.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -84,7 +84,7 @@ export function clientState(world, clientId, now) {
   if (awaitingInvite(c, days)) return out("info", "Invitation envoyée", "clock", "Invitation envoyée, pas encore ouverte.");
   // Alerte signalée par l'élève (K1) : « Sécurité » tant que la carte n'est pas traitée, quel que soit le consentement.
   for (const date of [today, shift(today, -1)]) {
-    const al = alertsOf(days[date]).filter(x => !(world.cards && world.cards[`c-sec-alert-${x.id}`] && isNum(world.cards[`c-sec-alert-${x.id}`].done))).pop();
+    const al = activeAlertsOf(days[date]).filter(x => !(world.cards && world.cards[`c-sec-alert-${x.id}`] && isNum(world.cards[`c-sec-alert-${x.id}`].done))).pop();
     if (al) return out("danger", "Sécurité", "shield-alert", `${alertTitle(al.kind, first)} ${date === today ? "aujourd'hui" : "hier"}.`);
   }
   const live = sessionInProgress(world, c.id, now);

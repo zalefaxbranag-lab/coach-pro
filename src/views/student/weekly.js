@@ -114,7 +114,6 @@ function Weekly({ base, coach, c, today, week, chk, m, records, nextDue }) {
     energy: a.energy ?? null, hunger: a.hunger ?? null, stress: a.stress ?? null, sleep: a.sleep ?? null,
     win: a.win || "", hard: a.hard || "",
   }));
-  const [ack, setAck] = useState(/** @type {string|null} */ (null));
   const head = useRef(/** @type {HTMLDivElement|null} */ (null));
   // Changement d'état (modifier, envoyé) : on repart du haut de la page, pas du milieu du formulaire.
   const view = validated && !editing ? "done" : sent && !editing ? "sent" : "form";
@@ -125,7 +124,6 @@ function Weekly({ base, coach, c, today, week, chk, m, records, nextDue }) {
     if (sc) sc.scrollTo({ top: 0, behavior: "auto" });
   }, [view]);
   const missing = SCALES.filter(s => d[s.key] == null).length;
-  const textKey = `${cleanText(d.win, MAX_TXT)}\n${cleanText(d.hard, MAX_TXT)}`;
 
   const toFill = !(validated || sent) || editing;
   const recap = html`<div class="sb-wk-head" ref=${head}>
@@ -141,17 +139,23 @@ function Weekly({ base, coach, c, today, week, chk, m, records, nextDue }) {
   const submit = () => {
     if (missing) return;
     const win = cleanText(d.win, MAX_TXT), hard = cleanText(d.hard, MAX_TXT);
+    // Signe grave écrit dans le bilan : le bilan part ET le coach reçoit une alerte (K1), dès le premier envoi ; puis
+    // l'écran d'arrêt « hors séance ». Le texte qui l'a levée est celui qui l'a décrit.
     const danger = detectDangerIn([win, hard].filter(Boolean));
-    if (danger && ack !== textKey) { setAck(textKey); stop(danger.kind); return; }
+    const said = danger ? ([win, hard].find(x => x && detectDangerIn([x])) || win || hard) : "";
     /** @type {any} */
     const answers = { energy: d.energy, hunger: d.hunger, stress: d.stress, sleep: d.sleep };
     if (win) answers.win = win;
     if (hard) answers.hard = hard;
     const t = Date.now();
-    const token = store.update(coach ? "Bilan envoyé" : "Bilan gardé", x => E.submitCheckin(x, { clientId: c.id, answers, week }, t));
+    const token = store.update(coach ? (danger ? "Bilan envoyé · alerte transmise" : "Bilan envoyé") : "Bilan gardé", x => {
+      const n = E.submitCheckin(x, { clientId: c.id, answers, week }, t);
+      return danger && n !== x ? E.reportAlert(n, { clientId: c.id, kind: danger.kind, note: said, source: "texte" }, t) : n;
+    }, danger ? { undoable: false } : undefined);
     if (!token) { toast("Bilan impossible à envoyer : il a peut-être déjà été validé.", { tone: "danger" }); return; }
-    haptic("success");
     setEditing(false);
+    if (danger) { haptic("warn"); stop(danger.kind, "repos"); return; }
+    haptic("success");
     toast(sent ? (coach ? `Bilan mis à jour pour ${coachName}.` : "Bilan mis à jour.") : coach ? `Bilan envoyé à ${coachName}.` : "Bilan gardé.",
       { tone: "ok", undo: () => store.revert(token) });
   };
@@ -192,9 +196,6 @@ function Weekly({ base, coach, c, today, week, chk, m, records, nextDue }) {
           placeholder="Ex. : peu de sommeil mardi" label="Ce qui a été dur" />
       <//>
     </section>
-    ${ack && ack === textKey && html`<div class="mt16"><${Notice} tone="warn" icon="shield-alert">
-      ${coach ? `Ton bilan est prêt. Envoie-le : ${coachName} doit être au courant.` : "Parles-en à un professionnel de santé ou à un proche."}
-    <//></div>`}
     <div class="sb-wk-submit">
       <${Button} kind="primary" size="l" block icon=${coach ? "send" : "check"} disabled=${missing > 0 || validated} onClick=${submit}>
         ${coach ? (sent ? "Mettre à jour" : `Envoyer à ${coachName}`) : "Garder mon bilan"}

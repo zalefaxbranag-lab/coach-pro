@@ -135,6 +135,10 @@ button.sb-pill::after { content: ""; position: absolute; inset: -9px -4px; }
 .sb-suggest::after { content: ""; position: absolute; inset: -4px 0; } /* zone de toucher de 44 px */
 .sb-suggest svg { width: 15px; height: 15px; flex: none; }
 .sb-suggest:hover { background: var(--surface-2); }
+/* « Question pratique ? » : l'assistant répond tout de suite (l'envoi au coach reste possible). */
+.sb-suggest-ai { border-style: solid; border-color: color-mix(in srgb, var(--accent) 40%, transparent); background: var(--accent-soft); color: var(--text); }
+.sb-suggest-ai svg { color: var(--accent-text); }
+.sb-suggest-ai b { font-weight: 700; }
 .sb-recbar { display: flex; align-items: center; gap: 8px; min-height: 48px; }
 .sb-rec-mid { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; font-size: 15px; }
 .sb-rec-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--danger); flex: none; opacity: .45; }

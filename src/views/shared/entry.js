@@ -1,5 +1,8 @@
 // @ts-check
-/* Accueil : trois portes (coach, élève, solo) + le mode présentation sur grand écran. Aucune inscription. */
+/* Accueil : trois portes (coach, élève, solo) + le mode présentation sur grand écran. Aucune inscription.
+   Reprise (ED-02) : l'app rouverte sur l'accueil (icône de l'écran d'accueil, adresse tapée) ramène directement dans son
+   app l'élève arrivé par un lien d'invitation, et l'utilisateur du mode solo, sauf si son dernier espace ouvert était
+   l'espace coach. Une seule tentative par ouverture : l'accueil choisi ensuite (menu Démo) reste l'accueil. */
 import { html, useState, useEffect } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { logError } from "../../lib/store.js";
@@ -8,16 +11,26 @@ import { Icon } from "../../ui/icons.js";
 import { Button, Segmented, Notice } from "../../ui/components.js";
 import { themePref, setThemePref, applyAccent } from "../../ui/theme.js";
 import { haptic } from "../../lib/haptics.js";
-import { demoProfile, soloAccent, storedSpaces } from "./spaces.js";
+import { demoProfile, soloAccent, storedSpaces, linkStudent, lastSpace, Boot } from "./spaces.js";
 import { PersonalizeSheet } from "./personalize.js";
 import { useWindowWidth } from "./window.js";
+
+/** L'app a-t-elle démarré sur l'accueil ? Lu une fois, au chargement de la page. */
+const BOOT_HOME = /^#?\/?$/.test(typeof location !== "undefined" ? location.hash || "" : "");
+/** La reprise a-t-elle déjà été tentée pendant cette ouverture de l'app ? */
+let resumeTried = false;
+
+/** @typedef {{ demo: boolean, solo: boolean, link: { student: string, coach: string }|null }} Found */
 
 export function Entry() {
   const nav = useNav();
   const width = useWindowWidth();
   // Espaces déjà rangés ici : null le temps de lire ; « error » si le stockage n'a pas répondu, ce qui n'est pas une
   // absence : on le dit (avec « Réessayer ») sans rien proposer qui recréerait une démo par-dessus l'existante.
-  const [found, setFound] = useState(/** @type {{ demo: boolean, solo: boolean }|null|'error'} */ (null));
+  const [found, setFound] = useState(/** @type {Found|null|'error'} */ (null));
+  // Reprise : seulement au premier affichage de l'accueil, et seulement si l'app a démarré ici.
+  const [resume] = useState(() => { const t = BOOT_HOME && !resumeTried; resumeTried = true; return t; });
+  const [leaving, setLeaving] = useState(false);
   const [check, setCheck] = useState(0);
   const [perso, setPerso] = useState(false);
   const [theme, setTheme] = useState(themePref());
@@ -27,12 +40,22 @@ export function Entry() {
     let alive = true;
     setFound(null);
     storedSpaces()
-      .then(k => { if (alive) setFound({ demo: k.includes("demo"), solo: k.includes("solo") }); })
+      .then(async k => {
+        const demo = k.includes("demo"), solo = k.includes("solo");
+        const link = demo ? await linkStudent() : null;
+        if (alive) setFound({ demo, solo, link });
+      })
       .catch(e => { logError("accueil-espaces", e); if (alive) setFound("error"); });
     return () => { alive = false; };
   }, [check]);
   const known = found === "error" ? null : found;
-  const demo = !!known?.demo, solo = !!known?.solo;
+  const demo = !!known?.demo, solo = !!known?.solo, link = known ? known.link : null;
+  useEffect(() => {
+    if (!resume || !known || leaving) return;
+    const last = lastSpace();
+    if (FLAGS.solo && known.solo && last === "solo") { setLeaving(true); applyAccent(soloAccent() || DEFAULT_ACCENT); nav.go("/solo", { replace: true }); }
+    else if (known.link && last !== "coach" && last !== "presentation") { setLeaving(true); nav.go("/eleve", { replace: true }); }
+  }, [known]);
   const coachName = profile ? profile.firstName : "Léa";
   const wide = width >= 1100;
   /** @param {string} to */
@@ -40,6 +63,8 @@ export function Entry() {
   // Démo à créer à ton nom seulement si la lecture a réussi ; sinon l'espace coach lit lui-même ce qui est rangé (sur une
   // erreur, il le dit et ne recrée ni n'efface rien).
   const enterCoach = () => { haptic("tap"); if (!known || (demo && profile)) nav.go("/coach"); else setPerso(true); };
+  // Le temps de savoir s'il faut reprendre une app : l'écran d'attente, pas la vitrine des coachs.
+  if (leaving || (resume && found === null)) return html`<${Boot} />`;
   return html`<div class="scroll">
     <main class="entry">
       <div class="hstack" style="--gap:12px">
@@ -50,26 +75,35 @@ export function Entry() {
         </div>
       </div>
       <div class="stack" style="--gap:10px">
-        <h1 class="h1">Tes élèves suivis de près, sans y passer tes soirées.</h1>
-        <p class="lead">Programmes, bilans de la semaine, messages et suivi des paiements au même endroit. Tes élèves ont leur app, à tes couleurs.</p>
+        ${link
+          ? html`<h1 class="h1">${link.student ? `Bon retour, ${link.student}.` : "Bon retour."}</h1>
+            <p class="lead">Ton programme, tes séances et ${link.coach || "ton coach"}, au même endroit.</p>`
+          : html`<h1 class="h1">Tes élèves suivis de près, sans y passer tes soirées.</h1>
+            <p class="lead">Programmes, bilans de la semaine, messages et suivi des paiements au même endroit. Tes élèves ont leur app, à tes couleurs.</p>`}
       </div>
       ${found === "error" && html`<${Notice} tone="warn" icon="triangle-alert" title="Le stockage de l'appareil n'a pas répondu"
         action=${html`<${Button} kind="secondary" size="s" icon="rotate-ccw" onClick=${() => setCheck(c => c + 1)}>Réessayer<//>`}>
         Impossible de savoir si ta démo ou ton entraînement solo y sont déjà enregistrés. Rien n'a été effacé.
       <//>`}
       <div class="stack" style="--gap:10px">
-        <button type="button" class="door primary" onClick=${enterCoach}>
+        ${link && html`<button type="button" class="door primary" onClick=${() => go("/eleve")}>
+          <span class="tile ok"><${Icon} name="smartphone" /></span>
+          <span class="grow"><span class="h3">Reprendre mon app</span>
+            <span class="small sub">${[link.student, link.coach ? `avec ${link.coach}` : ""].filter(Boolean).join(", ") || "Ton suivi, là où tu l'as laissé"}</span></span>
+          <${Icon} name="chevron-right" class="chev" />
+        </button>`}
+        <button type="button" class=${link ? "door" : "door primary"} onClick=${enterCoach}>
           <span class="tile"><${Icon} name="clipboard-list" /></span>
-          <span class="grow"><span class="h3">${demo && profile ? `Reprendre l'espace de ${coachName}` : "Je suis coach"}</span>
-            <span class="small sub">${demo && profile ? "Ta démo, 18 élèves fictifs" : "Ton espace en 10 secondes, avec 18 élèves fictifs"}</span></span>
+          <span class="grow"><span class="h3">${link ? `Espace coach de ${link.coach || coachName}` : demo && profile ? `Reprendre l'espace de ${coachName}` : "Je suis coach"}</span>
+            <span class="small sub">${link ? "Démo du coach, avec des élèves fictifs" : demo && profile ? "Ta démo, 18 élèves fictifs" : "Ton espace en 10 secondes, avec 18 élèves fictifs"}</span></span>
           <${Icon} name="chevron-right" class="chev" />
         </button>
-        <button type="button" class="door" onClick=${() => go("/eleve")}>
+        ${!link && html`<button type="button" class="door" onClick=${() => go("/eleve")}>
           <span class="tile ok"><${Icon} name="smartphone" /></span>
           <span class="grow"><span class="h3">Je suis élève</span>
             <span class="small sub">Vois l'app de Julie, suivie par ${coachName}</span></span>
           <${Icon} name="chevron-right" class="chev" />
-        </button>
+        </button>`}
         ${FLAGS.solo && html`<button type="button" class="door" onClick=${() => { applyAccent(soloAccent() || DEFAULT_ACCENT); go("/solo"); }}>
           <span class="tile info"><${Icon} name="dumbbell" /></span>
           <span class="grow"><span class="h3">${solo ? "Reprendre mon entraînement" : "Je m'entraîne seul"}</span>
@@ -84,7 +118,7 @@ export function Entry() {
         </button>`}
       </div>
       <${Notice} tone="info" icon="lock">Démo : coach et élèves fictifs. Tes saisies restent sur cet appareil ; seules les demandes faites à l'IA passent par Internet.<//>
-      ${demo && profile && html`<button type="button" class="btn ghost s" style="align-self:center" onClick=${() => setPerso(true)}>
+      ${demo && profile && !link && html`<button type="button" class="btn ghost s" style="align-self:center" onClick=${() => setPerso(true)}>
         <${Icon} name="pencil" /> Changer le nom ou la couleur de la démo</button>`}
       <footer class="entry-foot">
         <div style="width:100%;max-width:320px">

@@ -20,6 +20,7 @@ import { useToast, useConfirm } from "../../ui/screen.js";
 import { targetText, prescText } from "./session-plan.js";
 import { Running } from "./session-run.js";
 import { Congrats, DoneToday, StoppedToday } from "./session-end.js";
+import { ClearanceNotice } from "./clearance.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -94,8 +95,8 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
   const coach = w.coach;
   const level = me.level || "essentiel";
 
-  // Alerte de sécurité aujourd'hui (K1) : séance arrêtée, le coach est prévenu ; jamais « Continuer la séance ».
-  if (today.agenda.today.alert && (!chosen || !check.ok)) {
+  // Alerte de sécurité (K1) ou douleur forte aujourd'hui : séance arrêtée ou annulée ; jamais « Continuer la séance ».
+  if ((today.agenda.today.alert || today.agenda.today.painStop) && (!chosen || !check.ok)) {
     return html`<${StoppedToday} base=${base} me=${me} w=${w} today=${today} coach=${mode === "demo" ? coach : null} />`;
   }
   // Déjà faite aujourd'hui : on montre ce qui a été fait (une autre séance reste possible, choisie dans Séances).
@@ -148,7 +149,8 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
   };
   const nItems = plan.items.length;
   const readinessDone = !!(plan.readiness && plan.readiness.sleep);
-  const canOverride = plan.mode === "legere" && !override;
+  // Feu vert médical attendu : la séance reste douce, sans « séance normale quand même » (ED-01).
+  const canOverride = plan.mode === "legere" && !override && !plan.clearance;
   /** @param {string} itemId */
   const progItem = itemId => (program ? findItem(program, itemId)?.item || null : null);
   return html`<div class="sa-run">
@@ -161,14 +163,15 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
             <h2 class="h1 sa-pre-title wrap-any">${plan.name || "Séance"}</h2>
             <div class="sa-pre-meta tnum">
               ${plan.minutes ? html`<span><${Icon} name="clock" size=${16} />${plan.minutes} min</span>` : null}
-              <span><${Icon} name="dumbbell" size=${16} />${plural(nItems, "exercice")}</span>
+              ${nItems ? html`<span><${Icon} name="dumbbell" size=${16} />${plural(nItems, "exercice")}</span>` : plan.mode === "legere" ? html`<span><${Icon} name="footprints" size=${16} />Marche et mobilité</span>` : null}
             </div>
           </div>
         <//>
         <div class="stack mt16" style="--gap:10px">
-          ${plan.mode !== "normale" && html`<div class="sa-mode">${modeBadge(plan.mode)}<span class="small">${plan.modeWhy}</span></div>`}
+          ${plan.mode !== "normale" && html`<div class="sa-mode">${modeBadge(plan.mode)}<span class="small">${plan.clearance ? "Marche et mobilité, sans charge." : plan.modeWhy}</span></div>`}
           ${plan.mode === "normale" && readinessDone && html`<div class="sa-mode ok"><${Status} tone="ok" label="Séance normale" /><span class="small">${plan.modeWhy}</span></div>`}
           ${canOverride && html`<${Button} kind="secondary" size="s" icon="zap" onClick=${() => setOverride("normale")}>Faire la séance normale quand même<//>`}
+          ${plan.clearance && html`<${ClearanceNotice} me=${me} coach=${coach && mode === "demo" ? coach.firstName : null} compact=${true} />`}
           ${override && html`<${Notice} tone="info" title="Séance normale, comme tu l'as choisi">Écoute tes sensations : tu peux alléger à tout moment.<//>`}
           ${!readinessDone && !plan.sick && html`<${Notice} tone="info" icon="activity" title="Ta forme du jour adapte la séance"
               action=${html`<${Button} kind="soft" size="s" icon="activity" onClick=${() => nav.go(`${base}/forme`)}>Remplir ma forme (20 s)<//>`}>

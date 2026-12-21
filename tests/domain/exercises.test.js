@@ -19,7 +19,8 @@ test("zones : ids uniques, libellés, zoneLabel robuste", () => {
   assert.equal(zoneLabel("trapeze_gauche"), "Trapeze gauche");
   assert.equal(zoneLabel(undefined), "Zone");
   assert.equal(zoneLabel(42), "Zone");
-  assert.ok(isZone("genou") && !isZone("tete"));
+  // La tête se note comme douleur (« J'ai mal »), jamais comme zone à ménager ni comme zone d'un exercice.
+  assert.ok(isZone("genou") && isZone("tete") && !isZone("trapeze"));
 });
 
 test("exercices : environ 150, ids uniques et stables (ascii kebab-case), noms uniques", () => {

@@ -38,6 +38,17 @@ export const DANGER_PATTERNS = Object.freeze([
   ["coeur", String.raw`\bpalpit(?:ations?|asions?|e|ent|ait)\b`],
   ["coeur", String.raw`\bco?eur (?:qui )?(?:s )?(?:emball(?:e|ait|ee)|(?:bat|battait) (?:(?:de facon|de maniere) irreguliere|n importe comment|dans tous les sens|bizarrement|irregulierement)|(?:fait|faisait) des (?:bonds|ratees?|loopings|sauts)|(?:rate|ratait|saute|sautait) des battements|(?:est )?arrete)\b`],
   ["coeur", String.raw`\b(?:rythme (?:cardiaque )?(?:irregulier|anormal|desordonne)|arythmies?|tachycardies?|extrasystoles?|fibrillations?)\b`],
+  // Images de poids ou d'étau dans la poitrine, douleur qui gagne la mâchoire ou le bras gauche, bras gauche engourdi
+  ["coeur", String.raw`\b(?:barre|etau|enclume|elephant|pierre|brique|bloc) (?:(?:qui m|qui me|qui) (?:ecrase|ecrasait|appuie|appuyait|pese|pesait|serre|serrait|comprime|comprimait) )?(?:dans|en travers de|au milieu de) (?:la |ma )?${POIT}\b`],
+  ["coeur", String.raw`\b(?:une|un) (?:barre|etau|enclume|elephant|pierre|brique|bloc) (?:(?:qui m|qui me|qui) (?:ecrase|ecrasait|appuie|appuyait|pese|pesait|serre|serrait|comprime|comprimait) )?(?:sur|au niveau de) (?:la |ma )?${POIT}\b`],
+  ["coeur", String.raw`\bmachoires?\b(?: \w+){0,6} bras gauche\b|\bbras gauche\b(?: \w+){0,6} machoires?\b`],
+  ["coeur", String.raw`\b(?:${DOUL}|mal) (?:qui )?(?:irradi\w*|descend\w*|remont\w*|part|partait|file|filait|va|allait) (?:dans|vers|jusqu a|jusqu au|jusque dans|a) (?:le |la |mon |ma )?(?:bras gauche|machoire|epaule gauche)\b`],
+  ["coeur", String.raw`\bbras gauche (?:(?:est|etait|tout|toute|tres|completement|un peu|super) )*(?:engourdi|lourd|insensible|paralyse|qui fourmille|fourmille|qui picote|tout mou|ne repond plus|qui ne repond plus)\b`],
+  ["coeur", String.raw`\b(?:engourdi\w*|fourmill\w*|picotements?|lourdeur|plus de force) (?:(?:dans|au|a|de|du) )?(?:le |mon |du )?bras gauche\b`],
+  // Cœur qui bat très vite ou très fort, au présent ou au repos (jamais pendant l'effort)
+  ["coeur", String.raw`\bco?eur (?:qui )?(?:bat|tape|cogne) la chamade\b`],
+  ["coeur", String.raw`\bco?eur (?:qui )?(?:bat|tape|cogne) (?:(?:tres|trop|super|hyper|vraiment|beaucoup|tellement|si) )+(?:vite|fort|rapidement)\b(?! (?:quand|pendant|apres|a l effort|en courant|au sprint|en seance|a la salle|normal|normalement)\b)`],
+  ["coeur", String.raw`\bco?eur (?:qui )?(?:bat|tape|cogne|battait|tapait|cognait) (?:(?:tres|trop|super|hyper|vraiment|beaucoup|tellement|si) )*(?:vite|fort|rapidement) (?:au repos|sans raison|sans rien faire|allongee?|assise?|la nuit|pour rien|meme (?:assise?|allongee?|au repos))\b`],
   // Malaise, perte de connaissance
   ["malaise", String.raw`\bmalaises?\b`],
   ["malaise", String.raw`\bevan?o?u?i(?:e|es|s|t|r|ssements?|ssait|ssais|ssant)?\b`],
@@ -57,6 +68,10 @@ export const DANGER_PATTERNS = Object.freeze([
   ["respiration", String.raw`\bsensations? d ?etouffement\b`],
   ["respiration", String.raw`\b(?:e?ss?ou?ff?l(?:e|ee|es|ees|ement)|souffle (?:court|coupe))(?: (?:tres|super|hyper|vraiment|completement))? (?:au repos|sans raison|anormal(?:e|es|ement)?|inhabituel(?:le|lement)?|a l arret|pour rien|sans effort|meme (?:assise?|allongee?|au repos)|en (?:etant )?(?:assise?|allongee?))\b`],
   ["respiration", String.raw`\bcrises? d ?ast?h?me\b`],
+  ["respiration", String.raw`\b(?:je|j) (?:ne )?manque (?:(?:un peu|vraiment|tres|grave|beaucoup) )?d ?air\b(?! frais\b)`],
+  ["respiration", String.raw`\bmanqu\w* d ?air (?:au repos|sans raison|sans effort|meme (?:assise?|allongee?|au repos)|en (?:etant )?(?:assise?|allongee?)|la nuit)\b`],
+  ["respiration", String.raw`\b(?:je|j) respire (?:(?:tres|vraiment|super|hyper|trop) )?mal\b(?! (?:par le nez|du nez|quand|pendant|en courant|a l effort|au sprint|en seance)\b)`],
+  ["respiration", String.raw`\b(?:je|j) (?:me )?(?:sens|sentais|suis|etais) (?:(?:tres|vraiment|super|hyper|un peu|toute?|completement) )?oppresse(?:e|es|s)?\b(?! par\b)`],
   // Idées noires (aucune négation n'est prise en compte)
   ["idees_noires", String.raw`\b(?<!(?:course|courses|sprint|sprints|navette|navettes|drill|drills|run|runs|exo|exos|exercice|exercices|tour|tours|serie de|series de) )suicid(?:e|er|aire|aires|ee|ees|erai|erais|erait|ait|ais)\b(?! (?:run|runs|sprint|sprints|drill|drills|x ?\d))`],
   ["idees_noires", String.raw`\b(?:envie de|vais|veux|voudrais|aimerais|pense a|penser a|vouloir|veut) me tuer\b(?! (?:a|au|aux|avec|sur|pour|en|dans|de|la|le)\b)`],
@@ -84,6 +99,8 @@ export const DANGER_PATTERNS = Object.freeze([
   ["autre", String.raw`\b(?:urines? (?:tres |toutes? )?(?:marron|marrons|brunes?|noires?|rouges?|couleur (?:coca|the|cafe))|pipi (?:tout |tres )?(?:marron|noir|rouge|couleur coca)|sang dans (?:les|mes) urines)\b`],
   ["autre", String.raw`\b(?:crache|craches|crachais|cracher|vomi|vomis|vomit|vomir|tousse|toussais) du sang\b`],
   ["autre", String.raw`\b(?:visage|bouche|levre|levres|cote du visage) (?:tout |toute |completement )?(?:paralyse|paralysee|paralysees|deforme|deformee|de travers|tordue?)\b`],
+  // Mollet ou jambe (un seul côté) rouge, chaud, gonflé : signes de phlébite
+  ["autre", String.raw`\b(?:mollet|jambe|cuisse)\b(?: \w+){0,4}? (?:rouge|chaude?|gonflee?)\b(?: (?:et|tres|super|hyper|tout|toute|un peu|vraiment))* (?:rouge|chaude?|gonflee?)\b`],
 ]);
 
 /** Négation immédiatement avant un signal (« pas de douleur dans la poitrine », « aucun malaise »). */
@@ -232,19 +249,45 @@ export const STOP_SCREEN = Object.freeze({
     ]),
     footer: "Cet écran s'affiche quand tu décris des idées noires. Au 3114, des professionnels formés t'écoutent.",
   }),
+  /**
+   * Hors séance (fil, assistant, forme du jour) : le signe a pu passer. Jamais « Ne reprends pas la séance » ni
+   * « Arrête-toi » : la personne est assise chez elle ; elle doit savoir quoi faire si c'est maintenant ET si c'est passé.
+   */
+  rest: Object.freeze({
+    title: "Prends ça au sérieux",
+    lead: "Ce que tu décris peut être un signe grave, même si c'est passé.",
+    steps: Object.freeze([
+      "Si ça se passe maintenant : appelle le 15 tout de suite.",
+      "Si c'est passé : parles-en à un médecin aujourd'hui, avant toute nouvelle séance.",
+      "Si ça revient, n'attends pas : appelle le 15.",
+    ]),
+    byKind: Object.freeze({
+      coeur: "Une douleur ou un serrement dans la poitrine, même passé, se fait vérifier avant de reprendre le sport.",
+      malaise: "Un malaise, même bref et même passé, se fait vérifier avant de reprendre le sport.",
+      respiration: "Un souffle anormal, même passé, se fait vérifier avant de reprendre le sport.",
+      autre: "Ce signe, même passé, se fait vérifier avant de reprendre le sport.",
+    }),
+  }),
 });
 
 /**
  * Contenu de l'écran d'arrêt pour une catégorie de signal (catégorie inconnue → « autre »).
- * idees_noires : écran dédié (titre, étapes, 3114 en premier bouton) ; autres catégories : écran d'arrêt physique.
+ * idees_noires : écran dédié (titre, étapes, 3114 en premier bouton), où que ce soit ; autres catégories :
+ * écran d'arrêt physique pendant l'effort (`where` absent ou "seance"), écran « hors séance » au repos
+ * (`where` = "repos" : fil, assistant, forme du jour — le signe a pu passer).
  * @param {DangerKind|string|null|undefined} kind
+ * @param {"seance"|"repos"|string|null} [where]
  * @returns {{title:string, lead:string, line:string, steps:readonly string[], numbers:readonly {number:string, label:string, href:string}[], footer:string}}
  */
-export function stopScreenFor(kind) {
+export function stopScreenFor(kind, where) {
   const k = /** @type {DangerKind} */ (typeof kind === "string" && Object.prototype.hasOwnProperty.call(STOP_SCREEN.byKind, kind) ? kind : "autre");
   if (k === "idees_noires") {
     const d = STOP_SCREEN.distress;
     return { title: d.title, lead: d.lead, line: STOP_SCREEN.byKind[k], steps: d.steps, numbers: [STOP_SCREEN.prevention, ...STOP_SCREEN.numbers], footer: d.footer };
+  }
+  if (where === "repos") {
+    const r = STOP_SCREEN.rest;
+    return { title: r.title, lead: r.lead, line: r.byKind[k], steps: r.steps, numbers: [...STOP_SCREEN.numbers], footer: STOP_SCREEN.footer };
   }
   return { title: STOP_SCREEN.title, lead: STOP_SCREEN.lead, line: STOP_SCREEN.byKind[k], steps: STOP_SCREEN.steps, numbers: [...STOP_SCREEN.numbers], footer: STOP_SCREEN.footer };
 }

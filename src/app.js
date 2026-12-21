@@ -12,7 +12,7 @@ import { Entry } from "./views/shared/entry.js";
 import { Legal } from "./views/shared/legal.js";
 import { Presentation } from "./views/shared/presentation.js";
 import { DemoTop } from "./views/shared/demo-bar.js";
-import { Space, DemoAge } from "./views/shared/spaces.js";
+import { Space, DemoAge, rememberSpace } from "./views/shared/spaces.js";
 import { CoachShell } from "./views/coach/shell.js";
 import { StudentShell } from "./views/student/shell.js";
 import { SoloOnboarding } from "./views/student/onboarding.js";
@@ -44,6 +44,8 @@ function App() {
 function Router() {
   const nav = useNav();
   const seg = nav.path.split("/")[1] || "";
+  // Dernier espace ouvert : à la réouverture, l'accueil y ramène l'élève (lien d'invitation, solo) au lieu de la vitrine.
+  useEffect(() => { rememberSpace(seg); }, [seg]);
   /** @type {any} */
   let content;
   if (seg === "") content = html`<${Screen} noTabs><${Entry} /><//>`;

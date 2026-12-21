@@ -9,13 +9,13 @@ import { Button, Chip, Empty, IconButton, LinkButton, Notice, SectionHead, TextA
 import { Icon } from "../../ui/icons.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useStopScreen, useToast } from "../../ui/screen.js";
-import { HEALTH_IDS, HEALTH_NOTICE, HEALTH_OK } from "../../domain/health.js";
-import { ZONES, zoneLabel } from "../../domain/zones.js";
+import { HEALTH_IDS, HEALTH_OK, formOf, splitForm, isAnswered } from "../../domain/health.js";
+import { CARE_ZONES, zoneLabel } from "../../domain/zones.js";
 import { detectDanger } from "../../ai/safety.js";
 import { dayKey, fmtDM, fmtLong } from "../../lib/dates.js";
 import { cleanText } from "../../lib/format.js";
-import { HealthQuestions, allAnswered } from "./health-questions.js";
-import { SOLO_HEALTH_NOTICE } from "./onboarding-solo.js";
+import { HealthQuestions, HealthAdvice, allAnswered, zonesAsked } from "./health-questions.js";
+import { ClearanceNotice, ClearanceStatus } from "./clearance.js";
 import { NB } from "./settings-words.js";
 
 /** @param {{ base: string, mode?: 'demo'|'solo' }} props */
@@ -25,7 +25,8 @@ export function HealthView({ base }) {
   const stop = useStopScreen();
   const now = useNow(60000);
   const [quizOpen, setQuizOpen] = useState(false);
-  const [draft, setDraft] = useState(/** @type {Record<string, boolean>} */ ({}));
+  const [draft, setDraft] = useState(/** @type {import("../../domain/health.js").HealthForm} */ ({}));
+  const [draftZones, setDraftZones] = useState(/** @type {string[]} */ ([]));
   const [addOpen, setAddOpen] = useState(false);
   const [zone, setZone] = useState(/** @type {string|null} */ (null));
   const [note, setNote] = useState("");
@@ -40,14 +41,32 @@ export function HealthView({ base }) {
   const h = me.health || { answers: {}, date: "", flagged: false, zones: [] };
   const zones = (Array.isArray(h.zones) ? h.zones : []).filter(z => z && typeof z.zone === "string");
   const filled = !!h.date && HEALTH_IDS.every(id => typeof h.answers?.[id] === "boolean");
-  const notice = coach ? HEALTH_NOTICE.replace("Ton coach", name) : SOLO_HEALTH_NOTICE;
-  const free = ZONES.filter(z => !zones.some(x => x.zone === z.id));
+  const form = formOf(h);
+  const free = CARE_ZONES.filter(z => !zones.some(x => x.zone === z.id));
 
-  const openQuiz = () => { setDraft({ ...(h.answers || {}) }); setQuizOpen(true); };
+  const openQuiz = () => {
+    // « Je ne sais pas » revient tel quel ; les zones à ménager déjà là sont cochées sous « Où ? ».
+    const f = formOf(h);
+    setDraft(filled ? f : Object.fromEntries(HEALTH_IDS.filter(id => isAnswered(f[id])).map(id => [id, f[id]])));
+    setDraftZones(zones.map(z => z.zone).filter(id => CARE_ZONES.some(c => c.id === id)));
+    setQuizOpen(true);
+  };
   const saveQuiz = () => {
     if (!allAnswered(draft)) return;
     const t = Date.now();
-    const token = store.update("Questionnaire santé", x => E.answerHealth(x, { clientId: me.id, answers: draft }, t));
+    const { answers, unsure } = splitForm(draft);
+    const had = zones.map(z => z.zone);
+    // « Où ? » ne compte qu'avec un « oui » (ou un « je ne sais pas ») aux os et articulations : ce qui est coché
+    // devient une zone à ménager, ce qui est décoché est retiré ; sinon les zones restent comme elles sont.
+    const sync = zonesAsked(draft);
+    const token = store.update("Questionnaire santé", x => {
+      let n = E.answerHealth(x, { clientId: me.id, answers, unsure }, t);
+      if (sync) {
+        for (const z of draftZones) if (!had.includes(z)) n = E.addZone(n, { clientId: me.id, zone: z }, t);
+        for (const z of had) if (CARE_ZONES.some(c => c.id === z) && !draftZones.includes(z)) n = E.removeZone(n, { clientId: me.id, zone: z }, t);
+      }
+      return n;
+    });
     setQuizOpen(false);
     if (token) toast("Questionnaire enregistré.", { tone: "ok", undo: () => store.revert(token) });
   };
@@ -57,9 +76,14 @@ export function HealthView({ base }) {
     const text = cleanText(note, 200);
     const danger = text ? detectDanger(text) : null;
     const t = Date.now();
-    const token = store.update("Zone à ménager", x => E.addZone(x, { clientId: me.id, zone, note: text }, t));
+    // Signe grave écrit dans la note (« douleur dans la poitrine quand je cours ») : alerte au coach (K1), retirable si
+    // ce n'était pas un signe chez l'élève, puis l'écran d'arrêt « hors séance ».
+    const token = store.update(danger ? "Zone à ménager · alerte transmise" : "Zone à ménager", x => {
+      const n = E.addZone(x, { clientId: me.id, zone, note: text }, t);
+      return danger ? E.reportAlert(n, { clientId: me.id, kind: danger.kind, note: text, source: "texte" }, t) : n;
+    }, danger ? { undoable: false } : undefined);
     setAddOpen(false);
-    if (danger) { stop(/** @type {any} */ (danger.kind)); return; }
+    if (danger) { stop(/** @type {any} */ (danger.kind), "repos"); return; }
     if (token) toast(`Zone à ménager ajoutée${NB}: ${zoneLabel(zone).toLowerCase()}.`, { tone: "ok", undo: () => store.revert(token) });
   };
   /** @param {string} id */
@@ -78,17 +102,19 @@ export function HealthView({ base }) {
             <span class="tile" aria-hidden="true"><${Icon} name="clipboard-list" /></span>
             <div class="grow stack" style="--gap:2px">
               <div class="sc-fact-t">${filled ? `Rempli le ${fmtLong(h.date)}` : "Pas encore rempli"}</div>
-              <div class="sc-fact-s">Sept questions oui ou non, avant de reprendre.</div>
+              <div class="sc-fact-s">Sept questions, avant de commencer ou de reprendre.</div>
             </div>
           </div>
           ${filled
             ? (h.flagged
-              ? html`<${Notice} tone="info" icon="info">${notice}<//>`
+              ? html`<${HealthAdvice} form=${form} coach=${coach ? name : null} zones=${zones.map(z => z.zone)} title="Tes réponses" />`
               : html`<${Notice} tone="ok">${HEALTH_OK}<//>`)
             : html`<${Notice} tone="neutral">Quelques secondes, pour commencer en confiance. Ce n'est pas un avis médical.<//>`}
+          ${filled && html`<${ClearanceNotice} me=${me} coach=${coach ? name : null} compact=${true} />`}
+          ${filled && html`<${ClearanceStatus} me=${me} coach=${coach ? name : null} tz=${tz} />`}
           ${filled && h.flagged && coach && html`<p class=${`sc-ack${h.coachAck ? " ok" : ""}`}>
             <${Icon} name=${h.coachAck ? "badge-check" : "clock"} />
-            <span>${h.coachAck ? `${name} a noté ton avis médical le ${fmtDM(dayKey(h.coachAck, tz))}.` : `${name} ne l'a pas encore vu.`}</span>
+            <span>${h.coachAck ? `${name} a vu tes réponses le ${fmtDM(dayKey(h.coachAck, tz))}.` : `${name} ne les a pas encore vues.`}</span>
           </p>`}
           <div><${Button} kind=${filled ? "secondary" : "primary"} icon=${filled ? "pencil" : "clipboard-list"} onClick=${openQuiz}>
             ${filled ? "Mettre à jour" : "Remplir le questionnaire"}<//></div>
@@ -136,8 +162,9 @@ export function HealthView({ base }) {
     <${Sheet} open=${quizOpen} onClose=${() => setQuizOpen(false)} title="Questionnaire santé" size="full"
       footer=${html`<${Button} kind="secondary" onClick=${() => setQuizOpen(false)}>Annuler<//>
         <${Button} kind="primary" disabled=${!allAnswered(draft)} onClick=${saveQuiz}>Enregistrer<//>`}>
-      <p class="sub small sc-sheet-lead">Vérifie chaque réponse : un « oui » ne bloque rien, il invite à en parler à un professionnel de santé.</p>
-      <${HealthQuestions} answers=${draft} onChange=${setDraft} idPrefix="sante-hq" flaggedText=${notice} okText=${HEALTH_OK} />
+      <p class="sub small sc-sheet-lead">Vérifie chaque réponse. Si tu hésites, «${NB}Je ne sais pas${NB}» compte comme un oui, par prudence.</p>
+      <${HealthQuestions} form=${draft} onChange=${setDraft} coach=${coach ? name : null} idPrefix="sante-hq" okText=${HEALTH_OK}
+        zones=${draftZones} onZones=${setDraftZones} />
     <//>
 
     <${Sheet} open=${addOpen} onClose=${() => setAddOpen(false)} title="Ajouter une zone à ménager"

@@ -1,19 +1,32 @@
 // @ts-check
-/* Questionnaire santé (7 questions oui/non), partagé par l'accueil de l'élève invité, l'accueil solo et l'écran
-   Santé. Une seule page qui défile ; aucune réponse n'est cochée d'avance ; après chaque réponse, la question
-   suivante sans réponse vient à l'écran. Un « oui » affiche un message calme, jamais alarmant. */
+/* Questionnaire santé (7 questions : non, oui ou « je ne sais pas »), partagé par l'accueil de l'élève invité,
+   l'accueil solo et l'écran Santé. Une seule page qui défile ; aucune réponse n'est cochée d'avance ; après chaque
+   réponse, la question suivante sans réponse vient à l'écran. « Je ne sais pas » compte comme un « oui », par
+   prudence (ED-22). Sous un « oui » ou un « je ne sais pas » aux os et articulations : « Où ? », plusieurs zones
+   possibles, qui deviennent des zones à ménager (ED-07). Le résultat dit, sujet par sujet, ce que ça change, sans
+   jamais alarmer : feu vert d'un médecin et séances douces en attendant (ED-01), zones ménagées, à qui en parler. */
 import { html, useRef } from "../../lib/html.js";
-import { HEALTH_QUESTIONS, HEALTH_IDS, isFlagged } from "../../domain/health.js";
-import { Notice } from "../../ui/components.js";
+import { HEALTH_QUESTIONS, HEALTH_IDS, UNSURE, isAnswered, healthAdvice, formFlagged } from "../../domain/health.js";
+import { CARE_ZONES, zoneLabel } from "../../domain/zones.js";
+import { Chip, Notice } from "../../ui/components.js";
 import { haptic } from "../../lib/haptics.js";
+import { NB } from "./settings-words.js";
+
+/** @typedef {import("../../domain/health.js").HealthForm} HealthForm */
+/** @typedef {import("../../domain/health.js").HealthChoice} HealthChoice */
 
 /** Espace insécable avant « ? ! : ; » : le point d'interrogation ne part jamais seul à la ligne. @param {string} t */
 const nbsp = t => t.replace(/ ([?!:;»])/g, "\u00A0$1").replace(/« /g, "«\u00A0");
 
-/** Nombre de réponses données. @param {Record<string, boolean>|null|undefined} answers */
-export const answeredCount = answers => HEALTH_IDS.filter(id => typeof answers?.[id] === "boolean").length;
-/** Les 7 réponses sont-elles données ? @param {Record<string, boolean>|null|undefined} answers */
-export const allAnswered = answers => answeredCount(answers) === HEALTH_IDS.length;
+/** Nombre de réponses données (oui, non ou « je ne sais pas »). @param {HealthForm|null|undefined} form */
+export const answeredCount = form => HEALTH_IDS.filter(id => isAnswered(form?.[id])).length;
+/** Les 7 réponses sont-elles données ? @param {HealthForm|null|undefined} form */
+export const allAnswered = form => answeredCount(form) === HEALTH_IDS.length;
+
+/** La question qui demande « Où ? ». */
+export const ZONE_Q = "os_articulations";
+/** Les zones choisies comptent-elles ? Seulement si la réponse aux os et articulations est oui ou « je ne sais pas ». @param {HealthForm|null|undefined} form */
+export const zonesAsked = form => !!form && (form[ZONE_Q] === true || form[ZONE_Q] === UNSURE);
 
 /**
  * Amène `el` dans la zone visible de son conteneur qui défile (sans faire bouger l'écran autour).
@@ -31,31 +44,74 @@ export function bringIntoView(el) {
 }
 
 /**
- * @param {{ answers: Record<string, boolean>, onChange: (next: Record<string, boolean>) => void,
- *   flaggedText: string, okText?: string, idPrefix?: string }} props
+ * Lignes « ce que ça change » d'un formulaire (ou des réponses enregistrées remises en formulaire) : conseils par
+ * sujet, zones choisies, puis ce que le coach en fait. Vide si tout est « non ».
+ * @param {HealthForm|null|undefined} form @param {string|null} coach @param {string[]} [zones]
  */
-export function HealthQuestions({ answers, onChange, flaggedText, okText, idPrefix = "hq" }) {
+export function adviceLines(form, coach, zones = []) {
+  const a = healthAdvice(form, coach);
+  if (!a.yes.length && !a.unsure.length) return [];
+  const lines = [...a.lines];
+  if (zones.length && zonesAsked(form)) {
+    const k = lines.findIndex(l => /^Os ou articulation/.test(l));
+    const z = `Zones à ménager${NB}: ${zones.map(id => zoneLabel(id).toLowerCase()).join(", ")}. Tes séances évitent de forcer dessus.`;
+    if (k >= 0) lines[k] = z; else lines.push(z);
+  }
+  if (coach) lines.push(`${coach} le verra dans ton suivi et adaptera ton programme.`);
+  lines.push("Ce questionnaire n'est pas un avis médical.");
+  return lines;
+}
+
+/**
+ * Le résultat en clair, sujet par sujet (« oui » ou « je ne sais pas » à au moins une question).
+ * @param {{ form: HealthForm|null|undefined, coach: string|null, zones?: string[], title?: string }} props
+ */
+export function HealthAdvice({ form, coach, zones = [], title = "Ce que ça change" }) {
+  const lines = adviceLines(form, coach, zones);
+  if (!lines.length) return null;
+  return html`<${Notice} tone="info" icon="info" title=${title}>
+    <ul class="sc-hq-advice">${lines.map((l, i) => html`<li key=${i}>${nbsp(l)}</li>`)}</ul>
+  <//>`;
+}
+
+/** Les trois réponses, dans l'ordre d'affichage. @type {{ v: HealthChoice, label: string }[]} */
+const CHOICES = [{ v: false, label: "Non" }, { v: true, label: "Oui" }, { v: UNSURE, label: "Je ne sais pas" }];
+
+/**
+ * @param {{ form: HealthForm, onChange: (next: HealthForm) => void, coach: string|null, okText?: string,
+ *   idPrefix?: string, zones?: string[], onZones?: (next: string[]) => void }} props
+ *   coach : prénom du coach (null en solo) ; zones/onZones : « Où ? » sous la question des os et articulations.
+ */
+export function HealthQuestions({ form, onChange, coach, okText, idPrefix = "hq", zones = [], onZones }) {
   const root = useRef(/** @type {HTMLDivElement|null} */ (null));
-  const done = allAnswered(answers);
-  const flagged = isFlagged(answers);
-  /** @param {string} id @param {boolean} v */
+  const done = allAnswered(form);
+  const flagged = formFlagged(form);
+  /** @param {string} sel */
+  const show = sel => setTimeout(() => bringIntoView(root.current?.querySelector(sel) || null), 60);
+  /** @param {string} id @param {HealthChoice} v */
   const answer = (id, v) => {
     haptic("tick");
-    const next = { ...answers, [id]: v };
+    const next = { ...form, [id]: v };
     onChange(next);
+    // « Où ? » vient juste sous la question : on le montre avant de passer à la suite.
+    if (id === ZONE_Q && onZones && zonesAsked(next)) { show(`[data-zones="${idPrefix}"]`); return; }
     const i = HEALTH_IDS.indexOf(id);
-    const nextId = HEALTH_IDS.find((q, j) => j > i && typeof next[q] !== "boolean") || HEALTH_IDS.find(q => typeof next[q] !== "boolean");
+    const nextId = HEALTH_IDS.find((q, j) => j > i && !isAnswered(next[q])) || HEALTH_IDS.find(q => !isAnswered(next[q]));
     // Après le rendu : la prochaine question sans réponse, ou le résultat.
-    setTimeout(() => {
-      const el = root.current?.querySelector(nextId ? `[data-q="${nextId}"]` : ".sc-hq-result") || null;
-      bringIntoView(el);
-    }, 60);
+    show(nextId ? `[data-q="${nextId}"]` : ".sc-hq-result");
+  };
+  /** @param {string} z */
+  const toggleZone = z => {
+    if (!onZones) return;
+    haptic("tick");
+    onZones(zones.includes(z) ? zones.filter(x => x !== z) : [...zones, z]);
   };
   return html`<div class="sc-hq-list" ref=${root}>
     ${HEALTH_QUESTIONS.map((q, i) => {
-      const v = answers[q.id];
+      const v = form[q.id];
       const tid = `${idPrefix}-${q.id}`;
-      return html`<div class=${`sc-hq${typeof v === "boolean" ? " done" : ""}`} key=${q.id} data-q=${q.id} role="group" aria-labelledby=${tid}>
+      const where = q.id === ZONE_Q && !!onZones && zonesAsked(form);
+      return html`<div class=${`sc-hq${isAnswered(v) ? " done" : ""}`} key=${q.id} data-q=${q.id} role="group" aria-labelledby=${tid}>
         <div class="sc-hq-q">
           <span class="sc-hq-n" aria-hidden="true">${i + 1}</span>
           <div class="grow stack" style="--gap:3px">
@@ -63,14 +119,20 @@ export function HealthQuestions({ answers, onChange, flaggedText, okText, idPref
             ${q.hint && html`<div class="sc-hq-h">${nbsp(q.hint)}</div>`}
           </div>
         </div>
-        <div class="sc-yn-row">
-          <button type="button" class="sc-yn" aria-pressed=${String(v === false)} onClick=${() => answer(q.id, false)}>Non</button>
-          <button type="button" class="sc-yn" aria-pressed=${String(v === true)} onClick=${() => answer(q.id, true)}>Oui</button>
+        <div class="sc-yn-row three">
+          ${CHOICES.map(c => html`<button type="button" key=${String(c.v)} class=${`sc-yn${c.v === UNSURE ? " nsp" : ""}`}
+            aria-pressed=${String(v === c.v)} onClick=${() => answer(q.id, c.v)}>${c.label}</button>`)}
         </div>
+        ${where && html`<div class="sc-hq-where" data-zones=${idPrefix}>
+          <div class="sc-hq-where-t">Où${NB}? <span class="muted">Plusieurs choix possibles, ou aucun</span></div>
+          <div class="sc-chip-wrap" role="group" aria-label="Zones à ménager">
+            ${CARE_ZONES.map(z => html`<${Chip} key=${z.id} pressed=${zones.includes(z.id)} onClick=${() => toggleZone(z.id)}>${z.label}<//>`)}
+          </div>
+        </div>`}
       </div>`;
     })}
     <div class="sc-hq-result" aria-live="polite">
-      ${done && flagged && html`<${Notice} tone="info" icon="info">${flaggedText}<//>`}
+      ${done && flagged && html`<${HealthAdvice} form=${form} coach=${coach} zones=${zones} />`}
       ${done && !flagged && okText && html`<${Notice} tone="ok">${okText}<//>`}
     </div>
   </div>`;

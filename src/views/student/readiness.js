@@ -10,7 +10,7 @@ import { haptic } from "../../lib/haptics.js";
 import * as E from "../../engine/index.js";
 import { ZONES, isZone } from "../../domain/zones.js";
 import { detectDanger } from "../../ai/safety.js";
-import { Button, Chip, Empty, Notice, TextArea, TopBar } from "../../ui/components.js";
+import { Button, Chip, Empty, LinkButton, Notice, TextArea, TopBar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useConfirm, useStopScreen } from "../../ui/screen.js";
 import { NumField, PainScale } from "./session-ui.js";
@@ -19,7 +19,8 @@ import { SLEEP, ENERGY } from "./today-parts.js";
 
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
-/** @typedef {{ mode: string, modeWhy: string, kind: string, changes: string[], coachAware: boolean, consult?: string }} Result */
+/** @typedef {{ mode: string, modeWhy: string, kind: string, changes: string[], coachAware: boolean, consult?: string,
+ *   severe?: { zone: string, score: number } }} Result */
 
 const cx = (/** @type {any[]} */ ...a) => a.filter(Boolean).join(" ");
 
@@ -85,17 +86,18 @@ function ReadinessForm({ base, mode, me, plan, top }) {
     const token = store.update("Forme du jour", x => {
       // Signe grave dans la note (poitrine, malaise…) : une alerte au coach (K1), pas une douleur de zone.
       let n = E.saveReadiness(x, {
-        clientId: me.id, sleep: s, energy: e, pain: !danger && pain && z && sc !== null ? { zone: z, score: sc } : null,
+        // La note reste avec la douleur : elle sert à repérer une blessure (« ça a craqué, ça gonfle ») même hors ligne.
+        clientId: me.id, sleep: s, energy: e, pain: !danger && pain && z && sc !== null ? { zone: z, score: sc, ...(text ? { note: text } : {}) } : null,
         ...(typeof h === "number" ? { sleepH: h } : {}),
       }, at);
-      if (danger) return E.reportAlert(n, { clientId: me.id, kind: danger.kind, note: text }, at);
+      if (danger) return E.reportAlert(n, { clientId: me.id, kind: danger.kind, note: text, source: "texte" }, at);
       if (n !== x && text && coach && pain && z) {
         n = E.sendMessage(n, { clientId: me.id, from: "eleve", kind: "texte", text,
           ref: { type: "alerte", id: `pain_${date}_${z}`, label: `Douleur ${E.zoneAu(z)}` } }, at);
       }
       return n;
     }, { undoable: !danger });
-    if (danger) { stop(danger.kind); nav.go(base, { replace: true }); return; }
+    if (danger) { stop(danger.kind, E.sessionInProgress(store.get(), me.id, at) ? "seance" : "repos"); nav.go(base, { replace: true }); return; }
     if (!token) { toast("Forme non enregistrée. Réessaie.", { tone: "danger" }); return; }
     haptic("success");
     const after = E.todayFor(token, me.id, at);
@@ -106,8 +108,9 @@ function ReadinessForm({ base, mode, me, plan, top }) {
       for (const x of after.removed) if (!plan.removed.some(b => b.itemId === x.itemId)) changes.push(x.why);
     }
     const coachAware = !!coach && !!pain && E.queue(token, at).some(c => c.type === "securite" && c.clientId === me.id && c.ref && c.ref.kind === "douleur");
+    const severe = !!after && !!after.agenda.today.painStop && !!z && sc !== null ? { zone: z, score: sc } : undefined;
     setResult({ mode: after ? after.mode : plan.mode, modeWhy: after ? after.modeWhy : "", kind: after ? after.kind : plan.kind, changes, coachAware,
-      consult: after ? after.consult : undefined });
+      consult: after ? after.consult : undefined, severe });
     toast("Forme enregistrée.", { icon: "activity", undo: () => { const ok = store.revert(token); if (ok) setResult(null); return ok; } });
   };
 
@@ -171,10 +174,10 @@ function ReadinessForm({ base, mode, me, plan, top }) {
             <div class="sa-q">À quel point ? <span class="sa-q-word">${score === null ? "De 1 (gêne légère) à 10 (très forte)" : `${score}/10 · ${painWord(score)}`}</span></div>
             <${PainScale} score=${score} onPick=${setScore} />
           </div>
-          ${coach && html`<div>
-            <div class="sa-q">Un mot pour ${coach.firstName} ? <span class="sa-q-word">Facultatif</span></div>
-            <${TextArea} value=${note} onInput=${setNote} rows=${2} maxLength=${500} label=${`Note pour ${coach.firstName}`} placeholder="Depuis quand, quel mouvement…" />
-          </div>`}
+          <div>
+            <div class="sa-q">${coach ? `Un mot pour ${coach.firstName} ?` : "Un mot ?"} <span class="sa-q-word">${coach ? `Facultatif, envoyé à ${coach.firstName} comme un message` : "Facultatif"}</span></div>
+            <${TextArea} value=${note} onInput=${setNote} rows=${2} maxLength=${500} label=${coach ? `Note pour ${coach.firstName}` : "Note sur la douleur"} placeholder="Depuis quand, quel mouvement…" />
+          </div>
         </div>`}
       </section>
       <div class="sa-sick">
@@ -203,6 +206,30 @@ const MODE_VIEW = {
  */
 function ResultView({ base, result, coach, onEdit, top }) {
   const nav = useNav();
+  // Douleur forte (8/10 ou plus, ou blessure décrite) : pas de séance aujourd'hui, et quoi faire, sans détour.
+  if (result.severe) {
+    const sv = result.severe;
+    return html`<div class="scroll">
+      ${top}
+      <div class="page sa-ready">
+        <div class="sa-result" role="status">
+          <span class="sa-result-ico danger" aria-hidden="true"><${Icon} name="shield-alert" /></span>
+          <h2 class="sa-result-t">Pas de séance aujourd'hui</h2>
+          <p class="sub sa-p">${painWord(sv.score)} ${E.zoneAu(sv.zone)} · ${sv.score}/10. Une douleur aussi forte est un signal d'arrêt.</p>
+        </div>
+        <section class="section" aria-labelledby="sa-res-do">
+          <div class="section-head"><h2 class="h3" id="sa-res-do">Ce que tu fais maintenant</h2></div>
+          <div class="card pad"><ol class="sa-howto-steps">${E.SEVERE_PAIN_STEPS.map(t => html`<li key=${t}>${t}</li>`)}</ol>
+            <div class="mt12"><${LinkButton} href="tel:15" kind="danger-soft" block icon="phone" label="Appeler le 15">Appeler le 15<//></div></div>
+        </section>
+        ${result.coachAware && coach && html`<div class="mt16"><${Notice} tone="info" icon="message-circle">${coach.firstName} est au courant.<//></div>`}
+        <div class="stack mt24" style="--gap:10px">
+          <${Button} size="l" block onClick=${() => nav.go(base, { replace: true })}>Retour à Aujourd'hui<//>
+          <${Button} kind="ghost" block icon="pencil" onClick=${onEdit}>Modifier mes réponses<//>
+        </div>
+      </div>
+    </div>`;
+  }
   const seance = result.kind === "seance";
   const v = seance ? MODE_VIEW[/** @type {keyof typeof MODE_VIEW} */ (result.mode)] || MODE_VIEW.normale : { icon: "circle-check", tone: "ok", title: "Forme notée" };
   return html`<div class="scroll">

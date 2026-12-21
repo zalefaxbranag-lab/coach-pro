@@ -22,6 +22,7 @@ import { TopBar, Button, IconButton, TextArea, Input, Field, Check, Chip, Chips,
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useStopScreen } from "../../ui/screen.js";
+import { dangerAlreadyShown } from "./thread-composer.js";
 import { dicteeCtx } from "./dictation-ctx.js";
 import { applyActionsReport } from "./dictation-apply.js";
 import { getExercise } from "../../domain/exercises.js";
@@ -92,6 +93,9 @@ export function DictationView({ base, mode = "demo" }) {
   const who = coach ? `L'assistant de ${coachName}` : "Ton assistant";
   const showNums = showMealNumbers(me);
   const [text, setText] = useState("");
+  /** Texte qui décrit un signe grave : rien n'est noté, l'écran d'arrêt (hors séance) s'affiche, et on propose de
+   * l'écrire au coach (le fil lève l'alerte à l'envoi). */
+  const [blocked, setBlocked] = useState(/** @type {string|null} */ (null));
   const [phase, setPhase] = useState(/** @type {'input'|'busy'|'preview'|'done'} */ ("input"));
   const [res, setRes] = useState(/** @type {Analysis|null} */ (null));
   const [checked, setChecked] = useState(/** @type {boolean[]} */ ([]));
@@ -118,7 +122,7 @@ export function DictationView({ base, mode = "demo" }) {
   /** Analyse locale (repli honnête). @param {string} t @param {DicteeCtx} ctx @returns {Analysis|null} */
   const local = (t, ctx) => {
     const l = /** @type {any} */ (localDictee(t, /** @type {any} */ (ctx)));
-    if (l && l.danger) { stop((l.danger && l.danger.kind) || l.kind || "autre"); return null; }
+    if (l && l.danger) { setBlocked(t); stop((l.danger && l.danger.kind) || l.kind || "autre", "repos"); return null; }
     const v = validateActions(l && Array.isArray(l.actions) ? l.actions : [], /** @type {any} */ (ctx));
     // Ce que l'analyse locale a déjà écarté (« Squat barre : répétitions ou durée ? ») s'affiche aussi : « Pas compris : … ».
     return { text: t, ctx, actions: v.ok, rejected: allRejected(l, v), reply: (l && l.reply) || "", ai: false, label: (l && l.label) || "analyse locale" };
@@ -135,7 +139,8 @@ export function DictationView({ base, mode = "demo" }) {
     const t = cleanText(text, MAX);
     if (!t || phase === "busy") return;
     const d = detectDanger(t);
-    if (d) { stop(d.kind); return; }
+    if (d) { setBlocked(t); stop(d.kind, "repos"); return; }
+    setBlocked(null);
     const ctx = dicteeCtx(store.get(), me.id, Date.now());
     if (!ctx) return;
     haptic("tap");
@@ -148,7 +153,7 @@ export function DictationView({ base, mode = "demo" }) {
       const r = await callAI("dictee", { text: t, ctx }, { signal: ctl.signal });
       ac.current = null;
       if (!alive.current) return;
-      if (r.ok && r.result && r.result.danger) { setPhase("input"); stop(r.result.kind); return; }
+      if (r.ok && r.result && r.result.danger) { setPhase("input"); setBlocked(t); stop(r.result.kind, "repos"); return; }
       if (r.ok && r.result) {
         const v = validateActions(r.result.actions, /** @type {any} */ (ctx));
         a = { text: t, ctx, actions: v.ok, rejected: v.rejected, reply: typeof r.result.reply === "string" ? r.result.reply : "", ai: true, label: "Rédigé par l'IA" };
@@ -345,6 +350,10 @@ export function DictationView({ base, mode = "demo" }) {
         <span class=${`xs tnum sb-count${len > MAX - 200 ? " warn" : ""}`}>${num(len, 0)} / ${num(MAX, 0)}</span>
       </div>
     </div>
+    ${blocked && blocked === cleanText(text, MAX) && html`<div class="mt12"><${Notice} tone="warn" icon="shield-alert"
+      action=${coach ? html`<${Button} kind="secondary" icon="message-circle" onClick=${() => { dangerAlreadyShown(blocked); nav.go(`${base}/fil?texte=${encodeURIComponent(blocked)}`); }}>Écrire à ${coachName}<//>` : null}>
+      ${coach ? `Rien n'est noté : ce que tu décris peut être un signe grave. Dis-le à ${coachName}, qui recevra une alerte.` : "Rien n'est noté : ce que tu décris peut être un signe grave. Parles-en à un médecin."}
+    <//></div>`}
     ${examples.length > 0 && !busy && html`<div class="sb-examples">
       <div class="eyebrow">Exemples</div>
       <${Chips} label="Exemples à essayer">${examples.map(ex => html`<${Chip} key=${ex} icon="plus" onClick=${() => addExample(ex)}>${ex}<//>`)}<//>

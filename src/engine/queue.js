@@ -11,7 +11,7 @@ import { fmtKg, num } from "./util.js";
 import { hash } from "../lib/rng.js";
 import { agenda, scheduleOf, progressOf } from "./agenda.js";
 import { rapidLoss } from "./metrics.js";
-import { painOf, zoneAu, zoneLe, longPain } from "./readiness.js";
+import { painOf, zoneAu, zoneLe, longPain, isSeverePain } from "./readiness.js";
 import { openLog } from "./util.js";
 import { rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, coachTzOf, at, shift, gap, dn, kn, logsOf, setsOf, countsForAgenda, isNum, variant, mondayDn, dayKeyOf, endDot, replyHoursOf, awaitingInvite, dayWord } from "./util.js";
 import { getExercise } from "../domain/exercises.js";
@@ -19,7 +19,8 @@ import { lastActivityAt, isAck, streakWeeks, clientState } from "./state.js";
 import { deNom, deJour, lateTxt, momentTxt, jourTxt, setTxt, low, exName, doneOf } from "./words.js";
 import { arr } from "./ops.js";
 import { isRecordSet } from "./progression.js";
-import { alertsOf, alertTitle, alertWhy } from "./alerts.js";
+import { activeAlertsOf, alertTitle, alertWhy } from "./alerts.js";
+import { HEALTH_IDS, HEALTH_SHORT, needsClearance } from "../domain/health.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -29,16 +30,6 @@ import { alertsOf, alertTitle, alertWhy } from "./alerts.js";
 
 export const MAX_CARDS = 12;
 const RANK = { securite: 1, question: 2, bilan: 3, decrochage: 4, decision: 5, bravo: 6, activite: 7 };
-
-const HEALTH_SHORT = {
-  avis_medecin: "effort déconseillé par un médecin",
-  douleur_poitrine: "douleur dans la poitrine à l'effort",
-  malaise: "malaise ou perte de connaissance",
-  os_articulations: "os ou articulation qui empire en bougeant",
-  coeur_tension: "médicaments pour la tension ou le cœur",
-  grossesse: "grossesse ou accouchement récent",
-  autre: "autre raison de faire attention",
-};
 
 /** @param {string} s @param {number} n */
 const cut = (s, n) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
@@ -92,7 +83,7 @@ function cardsFor(world, c, now, msgsBy) {
   }
   // ---------- 1. Sécurité : alerte signalée par l'élève (K1), quel que soit le consentement « forme », en tête de file
   for (const date of [today, shift(today, -1)]) {
-    for (const al of alertsOf(days[date])) {
+    for (const al of activeAlertsOf(days[date])) {
       const logs = logsOf(days[date]);
       const stopped = logs.some(l => l.id === al.logId && l.stopReason === al.kind) || logs.some(l => l.stopReason === al.kind && isNum(l.endedAt) && Math.abs(l.endedAt - al.at) < 60000);
       const x = card(c, "securite", `c-sec-alert-${al.id}`, alertTitle(al.kind, first), alertWhy(al.kind, momentTxt(al.at, now, tz), stopped, first, al.note), cap(al.at),
@@ -150,10 +141,15 @@ function cardsFor(world, c, now, msgsBy) {
   }
   // ---------- 1. Sécurité
   if (c.health && c.health.flagged && !c.health.coachAck) {
-    const yes = Object.entries(c.health.answers || {}).filter(([, v]) => v === true).map(([k]) => /** @type {any} */ (HEALTH_SHORT)[k] || k);
+    // « Je ne sais pas » est enregistré « oui » (prudence) et marqué comme tel ; feu vert attendu : séances douces.
+    const unsure = new Set(arr(c.health.unsure));
+    const yes = HEALTH_IDS.filter(id => c.health && c.health.answers && c.health.answers[id] === true).map(id => `${HEALTH_SHORT[id]}${unsure.has(id) ? " (ne sait pas)" : ""}`);
     const t = c.invite && isNum(c.invite.joinedAt) && dayKeyOf(c.invite.joinedAt, tz) === c.health.date ? c.invite.joinedAt : at(c.health.date || today, 9, 0, tz);
+    const wait = needsClearance(c.health)
+      ? "En attendant le feu vert d'un médecin, ses séances restent douces (marche et mobilité, sans charge) ; note-le dans sa fiche quand il arrive."
+      : "Ses séances ne sont pas bloquées : son app lui a donné un conseil pour chaque « oui ».";
     out.push(card(c, "securite", `c-sec-health-${c.id}-${c.health.date}`, `${first} a répondu « oui » au questionnaire santé`,
-      `Oui à : ${joinFr(yes.slice(0, 3)) || "une question"}. Le conseil d'en parler à un professionnel de santé s'est affiché. Confirme que tu en as tenu compte.`,
+      `Oui à : ${joinFr(yes.slice(0, 3)) || "une question"}${yes.length > 3 ? ` et ${plural(yes.length - 3, "autre")}` : ""}. ${wait} Confirme que tu en as tenu compte.`,
       cap(t), [{ id: "vu", label: coachWord, primary: true }, { id: "repondre", label: "Répondre" }, { id: "ouvrir", label: "Voir les réponses" }],
       { kind: "sante", date: c.health.date }));
   }
@@ -163,15 +159,21 @@ function cardsFor(world, c, now, msgsBy) {
   for (const date of [today, shift(today, -1)]) {
     const day = days[date];
     const p = painOf(day && day.readiness);
-    if (!p || p.score < R.painThreshold) continue;
+    if (!p) continue;
+    // Douleur forte (8/10 ou plus, ou blessure décrite) : toujours transmise, même sous le seuil du coach.
+    const severe = isSeverePain(p.score, p.note);
+    if (p.score < R.painThreshold && !severe) continue;
     const logs = logsOf(day);
     const subs = logs.flatMap(l => arr(l.subs).filter(s => s && /douleur/i.test(s.why || "")).map(s => ({ ...s, logId: l.id })));
     const pAt = arr(world.messages).filter(m => m && m.clientId === c.id && m.from === "app" && m.ref && m.ref.id === `pain_${date}_${p.zone}`).reduce((x, m) => Math.max(x, m.at), 0)
       || (day.readiness && isNum(day.readiness.at) ? day.readiness.at : at(date, 9, 0, tz));
     const during = logs.some(l => isNum(l.startedAt) && l.startedAt <= pAt && (!isNum(l.endedAt) || l.endedAt >= pAt));
     const coachAlt = subs.filter(s => s.to);
-    let why = `Douleur signalée ${during ? "pendant la séance" : momentTxt(pAt, now, tz)}, ${p.score > R.painThreshold ? "au-dessus de" : "à"} ton seuil (${R.painThreshold}/10).`;
-    if (coachAlt.length) {
+    const stopped = logs.some(l => l && /** @type {any} */ (l).stopReason === "douleur");
+    let why = severe
+      ? `Douleur forte signalée ${during || stopped ? "pendant la séance" : momentTxt(pAt, now, tz)} : ${stopped ? "séance arrêtée, aucun exercice remplacé" : "pas de séance aujourd'hui"}. L'app lui a dit : repos, froid, et se faire examiner aujourd'hui si ça gonfle, bloque, a craqué ou ne porte plus.`
+      : `Douleur signalée ${during ? "pendant la séance" : momentTxt(pAt, now, tz)}, ${p.score > R.painThreshold ? "au-dessus de" : "à"} ton seuil (${R.painThreshold}/10).`;
+    if (severe) { /* rien n'est remplacé : la séance s'arrête */ } else if (coachAlt.length) {
       // L'exercice en cours d'abord, sinon le premier hors échauffement.
       const doing = new Set(logs.flatMap(l => setsOf(l).map(x => x.itemId)));
       const s = coachAlt.find(x => doing.has(x.itemId)) || coachAlt.find(x => { const e = getExercise(x.from); return !e || e.region !== "mobilite"; }) || coachAlt[0];
@@ -184,7 +186,7 @@ function cardsFor(world, c, now, msgsBy) {
     const actions = live
       ? [{ id: "repondre", label: "Répondre", primary: true }, { id: "remplacer", label: "Changer l'exercice" }, { id: "vu", label: coachWord }]
       : [{ id: "repondre", label: "Répondre", primary: true }, { id: "vu", label: coachWord }, { id: "ouvrir", label: "Ouvrir la fiche" }];
-    out.push(card(c, "securite", `c-sec-pain-${c.id}-${date}-${p.zone}`, `${first} a mal ${zoneAu(p.zone)} (${p.score}/10)`, why, cap(pAt), actions,
+    out.push(card(c, "securite", `c-sec-pain-${c.id}-${date}-${p.zone}`, severe ? `${first} : douleur forte ${zoneAu(p.zone)} (${p.score}/10)` : `${first} a mal ${zoneAu(p.zone)} (${p.score}/10)`, why, cap(pAt), actions,
       { kind: "douleur", date, zone: p.zone, score: p.score, logId: live ? live.id : subs.length ? subs[0].logId : undefined, subs: subs.map(s => ({ itemId: s.itemId, from: s.from, to: s.to })), alertId: `pain_${date}_${p.zone}`, ...(p.note ? { note: p.note } : {}) }));
     break;
   }
@@ -212,7 +214,11 @@ function cardsFor(world, c, now, msgsBy) {
   let lastCoach = 0;
   // Un message groupé (`broadcast`) ne répond à personne en particulier : la question reste ouverte.
   for (const m of msgs) if (m.from === "coach" && !m.broadcast && m.at <= now && m.at > lastCoach) lastCoach = m.at;
-  const pending = msgs.filter(m => m.from === "eleve" && m.at > lastCoach && m.at <= now && ["texte", "vocal", "photo"].includes(m.kind) && !(m.kind === "texte" && isAck(m.text)));
+  // Un message qui a levé une alerte encore active (signe grave écrit) est porté par la carte Sécurité (rang 1, sans
+  // « Plus tard ») : il ne fait pas, en plus, une carte « Question » à 24 h. Retirée, l'alerte rend le message à la file.
+  const alertMsgs = new Set([today, shift(today, -1)].flatMap(d => activeAlertsOf(days[d]).map(x => x.msgId).filter(Boolean)));
+  const underAlert = (/** @type {any} */ m) => alertMsgs.has(m.id);
+  const pending = msgs.filter(m => m.from === "eleve" && m.at > lastCoach && m.at <= now && ["texte", "vocal", "photo"].includes(m.kind) && !(m.kind === "texte" && isAck(m.text)) && !underAlert(m));
   if (pending.length) {
     const f = pending[0], l = pending[pending.length - 1];
     const kind = pending.some(m => m.kind === "texte") ? "texte" : f.kind;

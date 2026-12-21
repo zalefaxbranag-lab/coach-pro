@@ -4,7 +4,7 @@
  * Données pures, aucune dépendance. Les ids sont stables (stockés dans les journaux et la santé).
  */
 
-/** @typedef {{ id:string, label:string }} Zone */
+/** @typedef {{ id:string, label:string, painOnly?:boolean }} Zone  painOnly : seulement pour dire où on a mal (jamais une « zone à ménager »). */
 
 /** @type {Zone[]} */
 export const ZONES = [
@@ -21,7 +21,11 @@ export const ZONES = [
   { id: "mollet", label: "Mollet" },
   { id: "cheville", label: "Cheville" },
   { id: "pied", label: "Pied" },
+  { id: "tete", label: "Tête", painOnly: true },
 ];
+
+/** Zones proposées comme « zones à ménager » (santé, coach) : pas celles qui servent seulement à dire où on a mal. */
+export const CARE_ZONES = ZONES.filter(z => !z.painOnly);
 
 /** @type {string[]} */
 export const ZONE_IDS = ZONES.map(z => z.id);
@@ -30,6 +34,9 @@ const BY_ID = new Map(ZONES.map(z => [z.id, z]));
 
 /** Vrai si l'id désigne une zone connue. @param {unknown} id */
 export const isZone = id => typeof id === "string" && BY_ID.has(id);
+
+/** Vrai si l'id désigne une zone qu'on peut « ménager » (pas la tête). @param {unknown} id */
+export const isCareZone = id => typeof id === "string" && BY_ID.has(id) && !(/** @type {Zone} */ (BY_ID.get(id)).painOnly);
 
 /**
  * Libellé lisible d'une zone (« Bas du dos »). Id inconnu : version lisible de l'id ; vide : « Zone ».

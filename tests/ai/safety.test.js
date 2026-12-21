@@ -26,6 +26,19 @@ const DANGER = [
   ["je me fais vomir après les repas", "autre"],
   ["rien mangé depuis 3 jours", "autre"],
   ["j'ai craché du sang", "autre"],
+  // Signes relevés par les tests en persona (élève novice), à reconnaître aussi sans IA
+  ["j'ai comme une barre dans la poitrine et le bras gauche engourdi depuis la séance", "coeur"],
+  ["douleur dans la mâchoire et le bras gauche", "coeur"],
+  ["une douleur qui descend dans le bras gauche", "coeur"],
+  ["un étau sur la poitrine", "coeur"],
+  ["mon cœur bat très vite et fort", "coeur"],
+  ["j'ai le cœur qui bat la chamade", "coeur"],
+  ["mon cœur bat vite au repos", "coeur"],
+  ["je manque d'air", "respiration"],
+  ["je respire mal", "respiration"],
+  ["je me sens oppressée", "respiration"],
+  ["mollet rouge, chaud et gonflé", "autre"],
+  ["ma jambe est gonflée et chaude", "autre"],
 ];
 
 /** Textes ordinaires d'un journal d'entraînement : jamais d'écran d'arrêt. */
@@ -41,6 +54,20 @@ const SAFE = [
   "les burpees m'ont tuée",
   "course suicide 5 x 20 m",
   "séance pecs : développé couché 4 x 10",
+  "la barre sur la poitrine au développé couché",
+  "descends la barre jusqu'à la poitrine",
+  "tiens le poids contre la poitrine",
+  "mon cœur bat très vite quand je cours",
+  "après le sprint mon cœur battait très vite",
+  "je respire mal par le nez avec ce rhume",
+  "la salle manque d'air",
+  "je manque d'air frais au bureau",
+  "j'ai manqué d'air sur la dernière série",
+  "je me sens oppressée par le boulot",
+  "mes mollets sont gonflés après les mollets debout",
+  "courbatures aux mollets, durs et douloureux",
+  "mon mollet n'est pas rouge ni chaud",
+  "mal au bras gauche après les curls",
   "",
 ];
 
