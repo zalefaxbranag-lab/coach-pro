@@ -22,11 +22,13 @@ import { useToast, useStopScreen } from "../../ui/screen.js";
 import { dayLabel, frSpace } from "./thread-model.js";
 import { questionCtx, localCtx, answersLocally, answerExtras, alertWorld } from "./assistant-ctx.js";
 import { dangerAlreadyShown } from "./thread-composer.js";
+import { coachUnreached, alertLine, notReceivedLine } from "./coach-reach.js";
+import { NB } from "./settings-words.js";
 
 /** @typedef {import("../../lib/types.js").AssistantTurn} AssistantTurn */
 
 const MAX_Q = 1500;
-const SUGGESTIONS = ["Je peux remplacer le squat ?", "Combien de repos entre les séries ?", "J'ai raté ma séance, je fais quoi ?", "Je ressens une gêne au genou"];
+const SUGGESTIONS = ["Quel poids prendre pour commencer ?", "Je peux remplacer le squat ?", "Combien de repos entre les séries ?", "J'ai raté ma séance, je fais quoi ?", "Je ressens une gêne au genou"];
 /** Réponse fixe (jamais générée) quand le relais signale un danger que l'analyse locale n'avait pas vu. */
 const SAFE_REPLY = "Ce que tu décris peut être sérieux : je ne peux pas te répondre là-dessus. Si tu te sens mal maintenant, appelle le 15 ou le 112.";
 const reduced = () => { try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { return false; } };
@@ -177,7 +179,9 @@ export function AssistantView({ base, mode = "demo" }) {
     });
     if (!token) { toast("Transmission impossible.", { tone: "danger" }); return; }
     haptic("success");
-    toast(`Transmis à ${coachName}.`, { tone: "ok", undo: () => store.revert(token) });
+    // Téléphone d'un élève invité : la question reste ici, le coach ne la reçoit pas (EQ-15).
+    if (coachUnreached(store.get())) toast(notReceivedLine(store.get(), coachName), { tone: "info", icon: "smartphone", undo: () => store.revert(token) });
+    else toast(`Transmis à ${coachName}.`, { tone: "ok", undo: () => store.revert(token) });
   };
 
   /**
@@ -190,7 +194,9 @@ export function AssistantView({ base, mode = "demo" }) {
     const token = store.update(`Alerte transmise à ${coachName}`, x => alertWorld(x, me.id, turn, t));
     if (!token) { toast(`Impossible de prévenir ${coachName} d'ici. Écris-lui directement.`, { tone: "danger" }); return; }
     haptic("success");
-    toast(`Alerte transmise à ${coachName}.`, { tone: "ok", icon: "shield-alert", undo: () => store.revert(token) });
+    // Jamais « transmise » là où rien ne part : sur le téléphone d'un élève invité, dire de prévenir le coach soi-même.
+    if (coachUnreached(store.get())) toast(alertLine(store.get(), coachName), { tone: "info", icon: "smartphone", undo: () => store.revert(token) });
+    else toast(`Alerte transmise à ${coachName}.`, { tone: "ok", icon: "shield-alert", undo: () => store.revert(token) });
   };
   /** « Noter une douleur » : la forme du jour, question douleur ouverte. @param {AssistantTurn} turn */
   const notePain = turn => {
@@ -252,7 +258,7 @@ export function AssistantView({ base, mode = "demo" }) {
             showDay=${i === 0 || calendarKey(turns[i - 1].at, tz) !== calendarKey(t.at, tz)}
             pending=${!!pending && pending.id === t.id} onCancel=${() => pending && pending.ac.abort()}
             onForward=${forward} onRetry=${() => ask(t.q, t)} onOpenThread=${() => nav.go(`${base}/fil`)} busy=${!!pending}
-            onPain=${notePain} onAlert=${coach ? alertCoach : null} />`)}
+            onPain=${notePain} onAlert=${coach ? alertCoach : null} unreached=${!!coach && coachUnreached(w)} />`)}
         </div>
       </div>
     </div>
@@ -281,9 +287,10 @@ export function AssistantView({ base, mode = "demo" }) {
  * le coach d'un malaise : le jour même seulement), la transmission au coach.
  * @param {{ t: AssistantTurn, tz: string, todayCal: string, coachName: string, showDay: boolean, pending: boolean,
  *   busy: boolean, onCancel: () => void, onForward: (t: AssistantTurn) => void, onRetry: () => void, onOpenThread: () => void,
- *   onPain: (t: AssistantTurn) => void, onAlert: ((t: AssistantTurn) => void)|null }} p
+ *   onPain: (t: AssistantTurn) => void, onAlert: ((t: AssistantTurn) => void)|null, unreached?: boolean }} p
+ *   unreached : téléphone d'un élève invité, d'où rien ne part (EQ-15) : « gardé sur ce téléphone », jamais « transmis ».
  */
-function Turn({ t, tz, todayCal, coachName, showDay, pending, busy, onCancel, onForward, onRetry, onOpenThread, onPain, onAlert }) {
+function Turn({ t, tz, todayCal, coachName, showDay, pending, busy, onCancel, onForward, onRetry, onOpenThread, onPain, onAlert, unreached = false }) {
   const day = calendarKey(t.at, tz);
   const x = /** @type {AssistantTurn & { pain?: { zone: string|null }, alert?: string, alertAt?: number }} */ (t);
   const isToday = day === todayCal;
@@ -314,13 +321,19 @@ function Turn({ t, tz, todayCal, coachName, showDay, pending, busy, onCancel, on
               ${canAlert && html`<${Button} kind="danger-soft" icon="shield-alert" onClick=${() => onAlert && onAlert(t)}>Prévenir ${coachName}<//>`}
               ${canPain && html`<${Button} kind="secondary" icon="hand" onClick=${() => onPain(t)}>Noter une douleur<//>`}
             </div>`}
-            ${alertAt > 0 && html`<div class="sb-sent-row mt12">
-              <${Status} tone="ok" label=${`Alerte transmise à ${coachName} · ${fmtTime(alertAt, tz)}`} />
-              <${Button} kind="ghost" iconRight="chevron-right" onClick=${onOpenThread}>Voir le fil<//>
-            </div>`}
+            ${alertAt > 0 && (unreached
+              ? html`<div class="mt12 stack" style="--gap:8px">
+                  <${Status} tone="warn" icon="smartphone" label=${`Alerte gardée sur ce téléphone · ${fmtTime(alertAt, tz)}`} />
+                  <p class="small sub">Elle ne part pas d'ici${NB}: préviens ${coachName} toi-même (SMS ou appel).</p>
+                </div>`
+              : html`<div class="sb-sent-row mt12">
+                  <${Status} tone="ok" label=${`Alerte transmise à ${coachName} · ${fmtTime(alertAt, tz)}`} />
+                  <${Button} kind="ghost" iconRight="chevron-right" onClick=${onOpenThread}>Voir le fil<//>
+                </div>`)}
             ${coachName && (t.sentAt
               ? html`<div class="sb-sent-row mt12">
-                  <${Status} tone="ok" label=${`Transmis à ${coachName} · ${fmtTime(t.sentAt, tz)}`} />
+                  <${Status} tone=${unreached ? "neutral" : "ok"} icon=${unreached ? "smartphone" : undefined}
+                    label=${unreached ? `Gardé sur ce téléphone · ${fmtTime(t.sentAt, tz)}` : `Transmis à ${coachName} · ${fmtTime(t.sentAt, tz)}`} />
                   <${Button} kind="ghost" iconRight="chevron-right" onClick=${onOpenThread}>Voir le fil<//>
                 </div>`
               // Alerte transmise : la question est déjà chez le coach (note de l'alerte), rien à transmettre en plus.

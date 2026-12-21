@@ -12,6 +12,7 @@ import { HEALTH_SHORT, clearanceIds, needsClearance } from "../../domain/health.
 import { Button, Notice } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useConfirm, useToast } from "../../ui/screen.js";
+import { coachReceives, notReceivedLine } from "./coach-reach.js";
 
 /** @typedef {import("../../lib/types.js").Client} Client */
 
@@ -46,9 +47,13 @@ export function useDeclareClearance({ me, coach }) {
   const confirm = useConfirm();
   const toast = useToast();
   return async () => {
+    // « {coach} est au courant » seulement s'il reçoit vraiment ce qui est noté ici (EQ-15) ; sinon, le dire.
+    const w = store.get();
+    const told = !!coach && coachReceives(w);
+    const demo = coach ? notReceivedLine(w, coach) : "";
     const ok = await confirm({
       title: "Un médecin t'a donné son feu vert\u00a0?",
-      text: `Tes séances redeviennent normales${coach ? ` et ${coach} est au courant` : ""}. Si tu n'as pas encore vu de médecin, garde les séances douces.`,
+      text: `Tes séances redeviennent normales${told ? ` et ${coach} est au courant` : ""}. Si tu n'as pas encore vu de médecin, garde les séances douces.${demo ? ` ${demo}` : ""}`,
       confirmLabel: "Oui, j'ai le feu vert", cancelLabel: "Pas encore",
     });
     if (!ok) return;

@@ -33,6 +33,7 @@ import { frSpace } from "./thread-model.js";
 import { PainScale } from "./session-ui.js";
 import { painWord } from "./session-plan.js";
 import { LS_PREFIX } from "../../config.js";
+import { coachUnreached } from "./coach-reach.js";
 
 /** @typedef {import("../../lib/types.js").Action} Action */
 /** @typedef {import("./dictation-ctx.js").DicteeCtx} DicteeCtx */
@@ -123,6 +124,8 @@ export function DictationView({ base, mode = "demo" }) {
   const me = w.clients.find(c => c.id === w.me.clientId) || null;
   const coach = mode === "solo" ? null : w.coach;
   const coachName = coach ? coach.firstName : "";
+  /** Téléphone d'un élève invité (EQ-15) : rien ne part d'ici, ni message ni alerte. */
+  const unreached = !!coach && coachUnreached(w);
   const who = coach ? `L'assistant de ${coachName}` : "Ton assistant";
   const showNums = showMealNumbers(me);
   // Brouillon : l'aperçu laissé en route (même élève, même visite), sinon le texte gardé sur le téléphone.
@@ -407,7 +410,7 @@ export function DictationView({ base, mode = "demo" }) {
         <blockquote class="sb-said pre">${rating.said}</blockquote>
         <div class="sa-q">À quel point ? <span class="sa-q-word">${score === null ? "De 1 (gêne légère) à 10 (très forte)" : `${score}/10 · ${painWord(score)}`}</span></div>
         <${PainScale} score=${score} onPick=${setScore} />
-        <p class="xs muted">Notée dans ta forme du jour, comme avec « J'ai mal » : si elle est forte, ta séance s'adapte${coachName ? ` et ${coachName} reçoit une alerte` : ""}.</p>
+        <p class="xs muted">Notée dans ta forme du jour, comme avec « J'ai mal » : si elle est forte, ta séance s'adapte${coachName && !unreached ? ` et ${coachName} reçoit une alerte` : ""}.${unreached ? ` Démo${NB}: rien ne part de ce téléphone, préviens ${coachName} toi-même.` : ""}</p>
       </div>
     <//>`}`;
   }
@@ -433,8 +436,10 @@ export function DictationView({ base, mode = "demo" }) {
     </div>
     <${DictMic} onSaid=${(/** @type {string} */ s) => setText(t => appendSaid(t, s, MAX))} disabled=${busy} />
     ${blocked && blocked === cleanText(text, MAX) && html`<div class="mt12"><${Notice} tone="warn" icon="shield-alert"
-      action=${coach ? html`<${Button} kind="secondary" icon="message-circle" onClick=${() => { dangerAlreadyShown(blocked); nav.go(`${base}/fil?texte=${encodeURIComponent(blocked)}`); }}>Écrire à ${coachName}<//>` : null}>
-      ${coach ? `Rien n'est noté : ce que tu décris peut être un signe grave. Dis-le à ${coachName}, qui recevra une alerte.` : "Rien n'est noté : ce que tu décris peut être un signe grave. Parles-en à un médecin."}
+      action=${coach && !unreached ? html`<${Button} kind="secondary" icon="message-circle" onClick=${() => { dangerAlreadyShown(blocked); nav.go(`${base}/fil?texte=${encodeURIComponent(blocked)}`); }}>Écrire à ${coachName}<//>` : null}>
+      ${!coach ? "Rien n'est noté : ce que tu décris peut être un signe grave. Parles-en à un médecin."
+        : unreached ? `Rien n'est noté : ce que tu décris peut être un signe grave. Préviens ${coachName} toi-même (SMS ou appel)${NB}: rien ne part de ce téléphone (démo).`
+        : `Rien n'est noté : ce que tu décris peut être un signe grave. Dis-le à ${coachName}, qui recevra une alerte.`}
     <//></div>`}
     ${examples.length > 0 && !busy && html`<div class="sb-examples">
       <div class="eyebrow">Exemples</div>

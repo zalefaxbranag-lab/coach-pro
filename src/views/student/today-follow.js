@@ -15,6 +15,7 @@ import * as E from "../../engine/index.js";
 import { Card, Notice } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
+import { NB } from "./settings-words.js";
 
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../lib/types.js").World} World */
@@ -120,7 +121,7 @@ export function PainFollow({ base, me, w, plan }) {
   if (ans && !again) {
     // L'intensité reste collée au jour (« lundi (5/10) ») : jamais seule sur sa ligne.
     const head = ans.trend === "partie" ? `${who} : plus de douleur aujourd'hui`
-      : `${who} : ${ans.trend === "mieux" ? "mieux" : ans.trend === "pire" ? "pire" : "pareil"} ${que(ref)}\u00a0(${ans.score}/10)`;
+      : `${who} : ${ans.trend === "mieux" ? "mieux" : ans.trend === "pire" ? "pire" : "pareil"} ${que(ref)}${NB}(${ans.score}/10)`;
     // Jour de repos : le héros le dit déjà ; « Pareil » et « Pire » ont leur conduite à tenir juste en dessous.
     const what = ans.trend === "partie" ? "Tant mieux ! Si elle revient, dis-le dans ta forme du jour."
       : plan.kind === "seance" ? plan.modeWhy

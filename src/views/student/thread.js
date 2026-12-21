@@ -13,13 +13,14 @@ import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { calendarKey, fmtTime, addDays } from "../../lib/dates.js";
 import { plural } from "../../lib/format.js";
-import { Avatar, IconButton, AiBadge, Empty, Button } from "../../ui/components.js";
+import { Avatar, IconButton, AiBadge, Empty, Button, Notice } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { threadOf, buildRows, reactionsByTarget, firstUnread, REACTIONS, frSpace, plainEvent, groupLabel } from "./thread-model.js";
 import { VoicePlayer, PhotoThumb } from "./thread-voice.js";
 import { Composer, seanceDe } from "./thread-composer.js";
+import { coachUnreached, notReceivedLine, sentLabel } from "./coach-reach.js";
 
 /** @typedef {import("../../lib/types.js").Message} Message */
 /** @typedef {import("./thread-model.js").Row} Row */
@@ -232,6 +233,9 @@ function Thread({ base, me, coach, prefill }) {
   };
 
   const coachName = coach.firstName;
+  /** Téléphone d'un élève invité (EQ-15) : rien ne part d'ici ; le fil le dit avant qu'on écrive, et après (« Gardé sur ce téléphone »). */
+  const unreached = coachUnreached(w);
+  const sentTxt = sentLabel(w);
   /** Délai de réponse annoncé par le coach (« sous 24 h en semaine ») : dit discrètement sous son nom. */
   const delay = cleanDelay(coach.replyDelay);
   /** Envoi groupé (K3) : dit en tête de la bulle. */
@@ -262,14 +266,15 @@ function Thread({ base, me, coach, prefill }) {
             <span class="grow sb-assist-t"><span class="strong">Une question pratique ?</span> <span>L'assistant de ${coachName} répond tout de suite.</span></span>
             <${Icon} name="chevron-right" class="sb-chev" />
           </button>
+          ${unreached && html`<div class="sb-reach"><${Notice} tone="warn" icon="smartphone">${notReceivedLine(w, coachName)}<//></div>`}
           ${hidden > 0 && html`<div class="sb-older"><${Button} kind="ghost" icon="chevron-up" onClick=${older}>Messages précédents<//></div>`}
           <div class="spacer"></div>
           ${list.length === 0 && html`<${Empty} icon="message-circle" title=${`Écris à ${coachName}`}
-            text=${`Une question, une victoire, une gêne : c'est ici. Les notes vocales et les photos marchent aussi.${delay ? ` ${coachName} répond ${delay}.` : ""}`} />`}
+            text=${`Une question, une victoire, une gêne : c'est ici. Les notes vocales et les photos marchent aussi.${delay && !unreached ? ` ${coachName} répond ${delay}.` : ""}`} />`}
           <div class="sb-rows" role="log" aria-label=${`Conversation avec ${coachName}`} aria-live="polite" aria-relevant="additions">
             ${rows.map(r => html`<${RowView} key=${r.key} r=${r} tz=${tz} coachName=${coachName} group=${group} today=${today}
               reactions=${r.t === "msg" ? reactions.get(r.m.id) : undefined} picking=${r.t === "msg" && picker === r.m.id}
-              lastMine=${lastMine} lastMsg=${lastCoach} about=${about} undoId=${undo ? undo.id : null} onUndo=${cancelSend}
+              lastMine=${lastMine} lastMsg=${lastCoach} about=${about} undoId=${undo ? undo.id : null} onUndo=${cancelSend} sentTxt=${sentTxt}
               onPick=${(/** @type {string|null} */ id) => setPicker(id)} onReact=${react}
               onOpenPhoto=${(/** @type {string} */ url, /** @type {Message} */ m) => setViewer({ url, m })} />`)}
           </div>
@@ -306,9 +311,9 @@ function cleanDelay(v) {
  * @param {{ r: Row, tz: string, coachName: string, group: string, today: string, reactions?: ReactionPill[], picking: boolean,
  *   lastMine: string|null, lastMsg: string|null, about: (ref: any) => string, onPick: (id: string|null) => void,
  *   onReact: (m: Message, emoji: string) => void, onOpenPhoto: (url: string, m: Message) => void,
- *   undoId: string|null, onUndo: () => void }} p
+ *   undoId: string|null, onUndo: () => void, sentTxt?: string }} p
  */
-function RowView({ r, tz, coachName, group, today, reactions, picking, lastMine, lastMsg, about, onPick, onReact, onOpenPhoto, undoId, onUndo }) {
+function RowView({ r, tz, coachName, group, today, reactions, picking, lastMine, lastMsg, about, onPick, onReact, onOpenPhoto, undoId, onUndo, sentTxt = "Envoyé" }) {
   if (r.t === "day") return html`<div class="sb-day" role="separator"><span>${r.label}</span></div>`;
   if (r.t === "unread") return html`<div class="sb-unread" role="separator"><span>Nouveaux messages</span></div>`;
   if (r.t === "event") {
@@ -345,7 +350,7 @@ function RowView({ r, tz, coachName, group, today, reactions, picking, lastMine,
   /** @param {MouseEvent} e */
   const onMenu = e => { if (mine) return; e.preventDefault(); onPick(m.id); };
   const who = mine ? "toi" : coachName;
-  const status = mine && m.id === lastMine ? (m.seenAt ? `Vu · ${fmtTime(m.seenAt, tz)}` : "Envoyé") : "";
+  const status = mine && m.id === lastMine ? (m.seenAt ? `Vu · ${fmtTime(m.seenAt, tz)}` : sentTxt) : "";
   return html`<div class=${`sb-row ${mine ? "mine" : "theirs"}${r.first ? " first" : ""}${r.last ? " last" : ""}${picking ? " picking" : ""}`}>
     <div class="sb-col">
       <div class=${`sb-bubble k-${m.kind}`} onClick=${onBubble} onContextMenu=${onMenu}>

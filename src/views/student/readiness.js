@@ -16,6 +16,7 @@ import { useToast, useConfirm, useStopScreen } from "../../ui/screen.js";
 import { NumField, PainScale } from "./session-ui.js";
 import { painWord } from "./session-plan.js";
 import { SLEEP, ENERGY } from "./today-parts.js";
+import { coachUnreached, awareLine, alertLine } from "./coach-reach.js";
 
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
@@ -210,6 +211,7 @@ const MODE_VIEW = {
  */
 function ResultView({ base, result, coach, onEdit, top }) {
   const nav = useNav();
+  const w = useWorld();
   // Douleur forte (8/10 ou plus, ou blessure décrite) : pas de séance aujourd'hui, et quoi faire, sans détour.
   if (result.severe) {
     const sv = result.severe;
@@ -226,7 +228,9 @@ function ResultView({ base, result, coach, onEdit, top }) {
           <div class="card pad"><ol class="sa-howto-steps">${E.SEVERE_PAIN_STEPS.map(t => html`<li key=${t}>${t}</li>`)}</ol>
             <div class="mt12"><${LinkButton} href="tel:15" kind="danger-soft" block icon="phone" label="Appeler le 15">Appeler le 15<//></div></div>
         </section>
-        ${result.coachAware && coach && html`<div class="mt16"><${Notice} tone="info" icon="message-circle">${coach.firstName} est au courant.<//></div>`}
+        ${result.coachAware && coach && html`<div class="mt16">${coachUnreached(w)
+          ? html`<${Notice} tone="warn" icon="smartphone">${alertLine(w, coach.firstName)}<//>`
+          : html`<${Notice} tone="info" icon="message-circle">${awareLine(w, coach.firstName)}<//>`}</div>`}
         <div class="stack mt24" style="--gap:10px">
           <${Button} size="l" block onClick=${() => nav.go(base, { replace: true })}>Retour à Aujourd'hui<//>
           <${Button} kind="ghost" block icon="pencil" onClick=${onEdit}>Modifier mes réponses<//>
@@ -249,7 +253,9 @@ function ResultView({ base, result, coach, onEdit, top }) {
         <ul class="sa-list card pad">${result.changes.map(c => html`<li key=${c}>${c}</li>`)}</ul>
       </section>`}
       <div class="stack mt16" style="--gap:10px">
-        ${result.coachAware && coach && html`<${Notice} tone="info" icon="message-circle">${coach.firstName} est au courant.<//>`}
+        ${result.coachAware && coach && (coachUnreached(w)
+          ? html`<${Notice} tone="warn" icon="smartphone">${awareLine(w, coach.firstName)}<//>`
+          : html`<${Notice} tone="info" icon="message-circle">${awareLine(w, coach.firstName)}<//>`)}
         ${result.consult && html`<${Notice} tone="warn" icon="info">${result.consult}<//>`}
       </div>
       <div class="stack mt24" style="--gap:10px">

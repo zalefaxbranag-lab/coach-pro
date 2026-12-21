@@ -24,6 +24,7 @@
 .sb-assist-t .strong { color: var(--text); }
 .sb-chev { width: 18px; height: 18px; color: var(--text-3); flex: none; }
 .sb-older { display: flex; justify-content: center; margin-top: 8px; }
+.sb-reach { margin-top: 10px; }
 
 /* Séparateurs */
 .sb-day { display: flex; justify-content: center; margin: 16px 0 6px; }

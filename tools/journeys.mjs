@@ -2812,9 +2812,13 @@ J("E17", "élève", "Rouvrir son lien d'invitation plus tard : retrouve son app,
     await s.tap(/^Aucune$/);
     await s.see(/Forme notée/);
     await s.tap(/^Léa(?:\W|$)/);
+    // Téléphone de l'élève (EQ-15) : en V1 rien n'en part ; le fil le dit avant l'envoi, et jamais « Envoyé » après.
+    await s.see(/Démo\W+Léa ne reçoit pas ce que tu notes sur ce téléphone/);
     await s.fill(/^Message à Léa/, "Merci Léa, c'est parti !");
     await s.tap(/^Envoyer à Léa$/);
     await s.see(/Merci Léa, c'est parti/);
+    await s.see(/Gardé sur ce téléphone/);
+    await s.shot("fil-telephone-eleve");
   });
   await s.step("rouvrir le même lien : l'app de Lina, sans nouvel accueil ni question", async () => {
     await s.idle();

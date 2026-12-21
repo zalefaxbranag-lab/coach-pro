@@ -27,11 +27,13 @@ test("K16 : excuse générique, vide ou sécurité → suggestion masquée ; vra
 });
 
 test("K16 : avec la vraie réponse automatique, jamais d'exception ; une question sans rapport n'est jamais « connue »", () => {
-  for (const q of ["Je peux remplacer le squat ?", "Combien de repos entre les séries ?", "J'ai raté ma séance, je fais quoi ?", "Je ressens une gêne au genou"]) {
+  for (const q of ["Quel poids prendre pour commencer ?", "Je peux remplacer le squat ?", "Combien de repos entre les séries ?", "J'ai raté ma séance, je fais quoi ?", "Je ressens une gêne au genou"]) {
     assert.equal(typeof answersLocally(localAnswer, q, CTX), "boolean", q);
     assert.equal(typeof answersLocally(localAnswer, q, { ...CTX, coachFirstName: "" }), "boolean", q);
   }
   assert.equal(answersLocally(localAnswer, "Quelle est la capitale du Pérou ?", CTX), false);
+  // Suggestion des débutants : la réponse automatique la connaît, donc elle reste proposée hors ligne.
+  assert.equal(answersLocally(localAnswer, "Quel poids prendre pour commencer ?", CTX), true);
 });
 
 test("réponse automatique : le plan du jour, la règle de séance ratée, le rythme et le matériel restent sur le téléphone", async () => {
