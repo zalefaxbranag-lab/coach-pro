@@ -1,7 +1,8 @@
 // @ts-check
 // Finitions côté élève (rapport « élève novice », build figé) : les mêmes mots pour la même séance (P2-3), le mot du
 // coach sur le programme hors séance légère (P2-2), la carte de dictée sans promesse (P2-12), une seule règle pour
-// compter les séances de la semaine (P2-4), le prénom du mot d'accueil (P2-1), la douleur dictée sans note (EQ-11).
+// compter les séances de la semaine (P2-4), le prénom du mot d'accueil (P2-1), la douleur dictée sans note (EQ-11),
+// « Ce qui a bougé » sans jugement ni contradiction (EQ-18, EQ-19).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as E from "../../src/engine/index.js";
@@ -18,6 +19,7 @@ import { validateActions } from "../../src/ai/actions.js";
 import { painsLeft, PAIN_TO_RATE, PAIN_NOT_NOTED } from "../../src/views/student/dictation-text.js";
 import { applyActionsReport } from "../../src/views/student/dictation-apply.js";
 import { dicteeCtx } from "../../src/views/student/dictation-ctx.js";
+import { receiptsShown } from "../../src/views/student/today-parts.js";
 
 /** @typedef {import("../../src/lib/types.js").World} World */
 
@@ -221,4 +223,69 @@ test("EQ-11 douleur dictée sans note : à noter avant « Tout noter », sinon d
   // Entrées bancales : jamais d'exception.
   assert.deepEqual(painsLeft(/** @type {any} */ (null), all), []);
   assert.deepEqual(painsLeft(pains, /** @type {any} */ (null)).length, 1);
+});
+
+/* ---------------- EQ-18 / EQ-19 : « Ce qui a bougé » ---------------- */
+
+/** Nadia fait toutes ses séances jusqu'au lundi 21 décembre, puis ne fait pas celles du mercredi 23 et du vendredi 25. */
+function twoMissed() {
+  let w = world();
+  for (const day of ["2026-12-07", "2026-12-09", "2026-12-11", "2026-12-14", "2026-12-16", "2026-12-18", "2026-12-21"]) {
+    const t0 = T(day, 18);
+    w = E.syncWorld(w, t0);
+    const s = startWithSets(w, t0, 1);
+    w = E.finishSession(s.w, { clientId: "nadia", logId: s.logId, rpe: 6 }, t0 + 30 * MIN);
+  }
+  return w;
+}
+/** Reçus tels que l'élève les lit à l'instant `now`. @param {World} w @param {number} now */
+function shownAt(w, now) {
+  const x = E.syncWorld(w, now);
+  const me = /** @type {any} */ (E.clientOf(x, "nadia"));
+  return { w: x, rows: receiptsShown(E.receiptsFor(x, "nadia", now), E.todayOf(me, now), me) };
+}
+
+test("EQ-19 deux séances pas faites : une entrée par séance (la dernière), pas de « décalée à lundi » sous « retirée », « Annuler » le jour même ou le lendemain seulement", () => {
+  const w = twoMissed();
+  // Samedi 26 : le moteur a décalé la séance B (mercredi), l'a décalée encore (vendredi), puis l'a retirée, avec une
+  // séance express lundi. L'élève ne lit que ce qui reste vrai.
+  const sat = shownAt(w, T("2026-12-26", 9));
+  const raw = E.receiptsFor(sat.w, "nadia", T("2026-12-26", 9)).map(r => r.decision.kind);
+  assert.deepEqual(raw.filter(k => k === "seance_decalee").length, 2, "le moteur garde ses décisions");
+  assert.deepEqual(sat.rows.map(r => r.decision.title), ["Séance B retirée", "Séance express lundi"]);
+  assert.deepEqual(sat.rows.map(r => r.canUndo), [true, true], "décidé ce matin : annulable");
+  // Lundi 28 : les mêmes entrées, vieilles de deux jours : plus de bouton « Annuler ».
+  const mon = shownAt(w, T("2026-12-28", 9));
+  assert.deepEqual(mon.rows.map(r => r.decision.title), ["Séance B retirée", "Séance express lundi"]);
+  assert.deepEqual(mon.rows.map(r => r.canUndo), [false, false]);
+  for (const r of mon.rows) assert.doesNotMatch(`${r.decision.title} ${r.text}`, /rat[ée]|Pas de dette/i);
+  assert.equal(mon.rows[0].text, "Pour ne pas accumuler de retard, la séance B est retirée : on reprend avec la séance C.");
+  // La séance retirée est annulée samedi : la séance B revient lundi ; « décalée à lundi » redevient la dernière vraie.
+  const ret = /** @type {any} */ (sat.w.decisions.find(d => d.kind === "seance_retiree"));
+  const undone = E.undoDecision(sat.w, { decisionId: ret.id, by: "eleve" }, T("2026-12-26", 9, 5));
+  const after = shownAt(undone, T("2026-12-26", 10));
+  assert.deepEqual(after.rows.map(r => `${r.decision.title}${r.decision.status === "annulee" ? " (annulée)" : ""}`),
+    ["Séance B décalée à lundi", "Séance B retirée (annulée)", "Séance express lundi"]);
+});
+
+test("EQ-18 « Pas faite mercredi », jamais « Tu as raté », même pour une décision écrite avant", () => {
+  const w = twoMissed();
+  const thu = T("2026-12-24", 9);
+  const x = E.syncWorld(w, thu);
+  const dec = /** @type {any} */ (x.decisions.find(d => d.kind === "seance_decalee"));
+  assert.equal(dec.why, "Pas faite mercredi : la séance B passe à vendredi.");
+  assert.equal(E.agendaFor(x, "nadia", T("2026-12-25", 9))?.today.why, "Pas faite mercredi : la séance B passe à aujourd'hui.");
+  // Une décision gardée avec l'ancienne phrase : l'élève lit la nouvelle.
+  const old = { ...x, decisions: x.decisions.map(d => (d.id === dec.id ? { ...d, why: "Tu as raté mercredi : la séance B passe à vendredi." } : d)) };
+  const { rows } = shownAt(old, thu);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].text, "Pas faite mercredi : la séance B passe à vendredi.");
+  assert.equal(rows[0].decision.title, "Séance B décalée à vendredi");
+  assert.equal(rows[0].canUndo, true, "décidé ce matin, vendredi pas encore passé");
+  // Samedi : vendredi est passé, rien à annuler utilement.
+  const sat = T("2026-12-26", 9);
+  const me = /** @type {any} */ (E.clientOf(old, "nadia"));
+  const late = receiptsShown([{ decision: dec, canUndo: true, text: dec.why }], E.todayOf(me, sat), me);
+  assert.equal(late[0].canUndo, false);
+  assert.deepEqual(receiptsShown(/** @type {any} */ (null), "2026-12-26", me), []);
 });

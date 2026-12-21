@@ -447,12 +447,13 @@ function compute(client, program, days, R, today, overrides) {
     let why = `Séance du jour : ${name}.`;
     if (td.optional) {
       const ev = [...w.events].reverse().find(e => e.kind === "rattrapage_propose" && e.sessionId === td.sessionId);
-      why = ev ? `Tu as raté ${dayWord(ev.date, today)} : tu peux rattraper ${laSeance(name)} aujourd'hui, si tu veux.` : `Rattrapage possible aujourd'hui : ${name}, si tu veux.`;
+      // Sans jugement (EQ-18) : « Pas faite mercredi », jamais « Tu as raté ».
+      why = ev ? `Pas faite ${dayWord(ev.date, today)} : tu peux rattraper ${laSeance(name)} aujourd'hui, si tu veux.` : `Rattrapage possible aujourd'hui : ${name}, si tu veux.`;
     } else if (td.express) {
       why = EXPRESS_WHY;
     } else {
       const ev = [...w.events].reverse().find(e => e.kind === "seance_decalee" && e.sessionId === td.sessionId && e.date >= kn(todayDn - 7));
-      if (ev) why = `Tu as raté ${dayWord(ev.date, today)} : ${laSeance(name)} passe à aujourd'hui.`;
+      if (ev) why = `Pas faite ${dayWord(ev.date, today)} : ${laSeance(name)} passe à aujourd'hui.`;
     }
     t = { kind: "seance", sessionId: td.sessionId, name, why };
     if (td.express) t.express = true;

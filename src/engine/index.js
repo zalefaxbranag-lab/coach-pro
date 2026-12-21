@@ -21,7 +21,7 @@ export { alertsOf, activeAlertsOf, withdrawable, ALERT_LABELS, ALERT_KINDS } fro
 export { weeklyCheckin, currentCheckin, dueOf, checkinId, checkinOpen, autoSummary } from "./checkin.js";
 export { queue, allClear, draftFor, decisionSentence, MAX_CARDS, forfaitSoon, FORFAIT_SOON_LEFT, FORFAIT_SOON_DAYS, proposalExpired } from "./queue.js";
 export { clientState, lastActivityAt, streakWeeks } from "./state.js";
-export { receiptsFor, canUndo } from "./decisions.js";
+export { receiptsFor, canUndo, agendaTexts } from "./decisions.js";
 export { autopilot, SAVED_MINUTES } from "./autopilot.js";
 export { cycleInfo, coachCycleView } from "./cycle.js";
 export { doneOf } from "./words.js";
