@@ -21,6 +21,7 @@ import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useStopScreen } from "../../ui/screen.js";
 import { shrinkPhoto } from "./thread-voice.js";
+import { NB } from "./settings-words.js";
 
 /** @typedef {{ type:'seance', id:string, label:string }} SessionRef */
 /** @typedef {{ id:string, date:string, name:string, sets:number }} RecentSession */
@@ -77,12 +78,14 @@ const dayOnly = (date, today) => fmtDayRel(date, today).replace(/ dernier$/, "")
  * si on annule) ; `undoable: false` pour un message qui a levé une alerte (il est parti, l'alerte aussi).
  * `restore` : brouillon à remettre dans la zone (après une annulation), `n` change à chaque demande.
  * `delay` : délai de réponse annoncé par le coach (« sous 24 h en semaine »), vide sinon ; `onAsk(texte)` : poser le
- * texte à l'assistant (question pratique).
+ * texte à l'assistant (question pratique). `unreached` : téléphone d'un élève invité (EQ-15), le coach ne reçoit rien
+ * d'ici : jamais « {coach} te répond … », mais « préviens-le toi-même ».
  * @param {{ clientId: string, coachName: string, today: string, sessions: RecentSession[], prefill?: string,
  *   onSent: (sent: { token: any, text: string, ref: SessionRef|null, undoable?: boolean }) => void,
- *   restore?: { text: string, ref: SessionRef|null, n: number }|null, delay?: string, onAsk?: ((text: string) => void)|null }} p
+ *   restore?: { text: string, ref: SessionRef|null, n: number }|null, delay?: string, onAsk?: ((text: string) => void)|null,
+ *   unreached?: boolean }} p
  */
-export function Composer({ clientId, coachName, today, sessions, prefill = "", onSent, restore = null, delay = "", onAsk = null }) {
+export function Composer({ clientId, coachName, today, sessions, prefill = "", onSent, restore = null, delay = "", onAsk = null, unreached = false }) {
   const toast = useToast();
   const stop = useStopScreen();
   const [text, setText] = useState(() => cleanText(prefill, 4000));
@@ -140,7 +143,7 @@ export function Composer({ clientId, coachName, today, sessions, prefill = "", o
     const now = Date.now();
     const mid = newMsgId();
     const live = d ? !!E.sessionInProgress(store.get(), clientId, now) : false;
-    const token = store.update(d ? `${label} · alerte transmise` : label, w => {
+    const token = store.update(d ? `${label} · alerte` : label, w => {
       const n = send(w, mid, now);
       return d && n !== w ? E.reportAlert(n, { clientId, kind: d.kind, note: written, source: "texte", quoted: true, msgId: mid }, now) : n;
     }, d ? { undoable: false } : undefined);
@@ -288,7 +291,9 @@ export function Composer({ clientId, coachName, today, sessions, prefill = "", o
           <a class="btn secondary sm" href="tel:15"><${Icon} name="phone" />Appeler le 15</a>
           <button type="button" class="btn ghost sm" onClick=${() => setCare(false)}>Compris</button>
         </div>`}>
-        ${coachName} te répond ${delay || "dès que possible"}. Un doute sur ta santé maintenant ? Appelle ton médecin, ou le 15 en cas d'urgence.
+        ${unreached
+          ? `Démo${NB}: ce message reste sur ce téléphone, ${coachName} ne le reçoit pas. Préviens ${coachName} toi-même (SMS ou appel). Un doute sur ta santé maintenant${NB}? Appelle ton médecin, ou le 15 en cas d'urgence.`
+          : `${coachName} te répond ${delay || "dès que possible"}. Un doute sur ta santé maintenant${NB}? Appelle ton médecin, ou le 15 en cas d'urgence.`}
       <//></div>`}
       ${ref && html`<div class="sb-refchip" role="group" aria-label="Séance rattachée">
         <${Icon} name="dumbbell" />

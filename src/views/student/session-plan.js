@@ -457,6 +457,15 @@ export function planRowSub(step, state) {
     const ok = step.items.filter(it => it.sets.length > 0 && it.done >= it.sets.length).length;
     return doneOf(ok, step.items.length, "mouvement");
   }
+  // Ligne changée d'exercice après des séries (douleur en cours de route, EQ-03) : le nouvel exercice compte depuis 0,
+  // les séries de l'ancien sont dites à part, jamais comptées pour lui.
+  const it0 = step.items.length === 1 ? step.items[0] : null;
+  const before = it0 && it0.sub && isNum(it0.before) && it0.before > 0 && c.planned ? Math.min(it0.before, it0.sets.length) : 0;
+  if (before) {
+    const left = Math.max(0, c.planned - before), mine = Math.max(0, Math.min(it0.done, it0.sets.length) - before);
+    const after = `après ${before} ${before > 1 ? "séries" : "série"} de ${it0.sub.fromName}`;
+    return left ? `${doneOf(mine, left, "série")} · ${after}` : after;
+  }
   return c.planned ? doneOf(c.done, c.planned, "série") : `${c.logged} ${c.logged > 1 ? "séries notées" : "série notée"}`;
 }
 

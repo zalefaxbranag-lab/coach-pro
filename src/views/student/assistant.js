@@ -173,7 +173,7 @@ export function AssistantView({ base, mode = "demo" }) {
   const forward = turn => {
     if (!coach) return;
     const t = Date.now();
-    const token = store.update(`Question transmise à ${coachName}`, x => {
+    const token = store.update(`Question pour ${coachName}`, x => {
       const n = E.sendMessage(x, { clientId: me.id, from: "eleve", kind: "texte", text: turn.q, toCoach: true }, t);
       return n === x ? x : setAssistant(n, me.id, turn.id, { sentAt: t });
     });
@@ -191,7 +191,7 @@ export function AssistantView({ base, mode = "demo" }) {
   const alertCoach = turn => {
     if (!coach) return;
     const t = Date.now();
-    const token = store.update(`Alerte transmise à ${coachName}`, x => alertWorld(x, me.id, turn, t));
+    const token = store.update(`Alerte pour ${coachName}`, x => alertWorld(x, me.id, turn, t));
     if (!token) { toast(`Impossible de prévenir ${coachName} d'ici. Écris-lui directement.`, { tone: "danger" }); return; }
     haptic("success");
     // Jamais « transmise » là où rien ne part : sur le téléphone d'un élève invité, dire de prévenir le coach soi-même.

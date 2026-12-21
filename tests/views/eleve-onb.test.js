@@ -171,7 +171,9 @@ test("« Mon suivi » : lisible, complet, échappé, sans rien de privé du coac
   assert.ok(!doc.includes("<script>"), "texte de l'élève échappé");
   assert.match(doc, /Merci &lt;script&gt;alert\(1\)&lt;\/script&gt; &amp; à lundi/);
   assert.ok(doc.includes(item.name), "les exercices de la séance");
-  assert.match(doc, /10 × 8 kg \(facile\)/);
+  assert.match(doc, /10 répétitions à 8 kg \(facile\)/, "en mots, pas « 10 × 8 kg » (P2-11)");
+  assert.ok(!/\d ×/.test(doc), "aucune notation « 3 × 10 »");
+  assert.match(doc, /séries? de \d+( à \d+)? répétitions/, "la dose prévue en mots");
   assert.match(doc, /Effort ressenti : 6 sur 10/);
   assert.match(doc, /bien dormi, 7 h 30 de sommeil, énergie moyenne, pas de douleur/);
   assert.match(doc, /64,25 kg/);
@@ -179,7 +181,10 @@ test("« Mon suivi » : lisible, complet, échappé, sans rien de privé du coac
   assert.match(doc, /Zones à ménager :<\/strong> Genou/);
   assert.match(doc, /Semaine du lundi 14 décembre 2026/);
   assert.match(doc, /Énergie : haute · Faim : normale · Stress : bas · Sommeil : très bon/);
-  assert.match(doc, /Ce que Steeve voit/);
+  // Téléphone d'une élève invitée : Steeve ne reçoit rien d'ici ; le document le dit, comme l'écran (P0-4).
+  assert.match(doc, /Ce que tu acceptes de partager avec Steeve/);
+  assert.match(doc, /Démo : Steeve ne reçoit rien de ce téléphone\. Ces réglages disent seulement ce que tu acceptes de partager\./);
+  assert.ok(!/Steeve le voit/.test(doc), "jamais « Steeve le voit ? Oui » sur ce téléphone");
   assert.ok(!doc.includes("NOTE-PRIVEE-DU-COACH") && !doc.includes("ETIQUETTE-COACH"), "notes et étiquettes du coach");
   const me = /** @type {any} */ (w.clients.find(c => c.id === id));
   assert.ok(!doc.includes(me.invite.code), "pas de code d'invitation");

@@ -13,6 +13,7 @@ import { nutritionModeOf } from "../../engine/index.js";
 import { SCOPES } from "./privacy-scopes.js";
 import { equipLabel } from "./onboarding-solo.js";
 import { LEVEL_NAME, LEVEL_TEXT } from "./settings-words.js";
+import { coachOnDevice } from "../../engine/reach.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 
@@ -93,20 +94,31 @@ const PAYMENT_WORDS = { paye: "Payé", en_attente: "À régler", en_retard: "À 
 const secText = sec => (sec < 60 ? `${Math.round(sec)} s` : `${Math.floor(sec / 60)} min${Math.round(sec % 60) ? ` ${Math.round(sec % 60)} s` : ""}`);
 /** « 8 h », « 7 h 15 ». @param {number} h */
 const hoursText = h => { const m = Math.round(h * 60); return `${Math.floor(m / 60)} h${m % 60 ? ` ${String(m % 60).padStart(2, "0")}` : ""}`; };
-/** « 3 × 10 à 12 », « 3 × 30 s », « 2 km ». @param {any} it */
+/** « 3 séries », « 1 série ». @param {number} n */
+const seriesWord = n => `${n} ${n > 1 ? "séries" : "série"}`;
+/** « 10 répétitions », « 1 répétition ». @param {number} n */
+const repsWord = n => `${n} ${n > 1 ? "répétitions" : "répétition"}`;
+/**
+ * Dose prévue, en mots comme dans l'app (ED-09, P2-11) : « 3 séries de 10 à 12 répétitions », « 3 séries de 30 s »,
+ * « 2 km ». Jamais « 3 × 10 à 12 ».
+ * @param {any} it
+ */
 function dose(it) {
-  const sets = Number.isFinite(it.sets) && it.sets > 0 ? `${it.sets} × ` : "";
-  if (Array.isArray(it.reps) && it.reps.length === 2) return `${sets}${it.reps[0] === it.reps[1] ? it.reps[0] : `${it.reps[0]} à ${it.reps[1]}`}`;
-  if (Number.isFinite(it.sec) && it.sec > 0) return `${sets}${secText(it.sec)}`;
-  if (Number.isFinite(it.m) && it.m > 0) return `${sets}${it.m >= 1000 ? `${String(it.m / 1000).replace(".", ",")} km` : `${it.m} m`}`;
-  return sets ? `${it.sets} séries` : "";
+  const n = Number.isFinite(it.sets) && it.sets > 0 ? it.sets : 0;
+  const head = n ? `${seriesWord(n)} de ` : "";
+  if (Array.isArray(it.reps) && it.reps.length === 2) {
+    const [a, b] = it.reps;
+    return `${head}${a === b ? repsWord(a) : `${a} à ${repsWord(b)}`}`;
+  }
+  if (Number.isFinite(it.sec) && it.sec > 0) return `${head}${secText(it.sec)}`;
+  if (Number.isFinite(it.m) && it.m > 0) return `${head}${it.m >= 1000 ? `${String(it.m / 1000).replace(".", ",")} km` : `${it.m} m`}`;
+  return n ? seriesWord(n) : "";
 }
-/** Une série notée : « 10 × 12 kg », « 30 s », « 400 m ». @param {any} s */
+/** Une série notée, en mots : « 10 répétitions à 12 kg », « 30 s », « 400 m ». @param {any} s */
 function setText(s) {
-  const parts = [];
-  if (Number.isFinite(s.reps)) parts.push(`${s.reps}`);
-  if (Number.isFinite(s.kg) && s.kg > 0) parts.push(`${String(s.kg).replace(".", ",")} kg`);
-  const head = parts.join(" × ");
+  const reps = Number.isFinite(s.reps) ? repsWord(s.reps) : "";
+  const kg = Number.isFinite(s.kg) && s.kg > 0 ? `${String(s.kg).replace(".", ",")} kg` : "";
+  const head = reps && kg ? `${reps} à ${kg}` : reps || kg;
   const extra = Number.isFinite(s.sec) && s.sec > 0 ? secText(s.sec) : Number.isFinite(s.m) && s.m > 0 ? `${s.m} m` : "";
   return [head, extra].filter(Boolean).join(", ") + (s.feel && FEEL_WORDS[s.feel] ? ` (${FEEL_WORDS[s.feel]})` : "");
 }
@@ -161,7 +173,12 @@ export function myDataHtml(w, clientId, now, tz) {
 
   // Ce que le coach voit
   const consent = c.consent || {};
-  const shareHtml = coach ? table(["Ce que tu partages", `${coachName} le voit ?`], SCOPES.map(sc => [
+  // Téléphone d'un élève invité (EQ-15, P0-4) : le coach ne reçoit rien d'ici ; le document le dit comme l'écran.
+  const unreached = !!coach && !coachOnDevice(w);
+  const shareHead = unreached
+    ? `<p class="muted">Démo : ${esc(coachName)} ne reçoit rien de ce téléphone. Ces réglages disent seulement ce que tu acceptes de partager.</p>`
+    : "";
+  const shareHtml = coach ? shareHead + table(["Ce que tu partages", unreached ? "Tu acceptes de le partager ?" : `${coachName} le voit ?`], SCOPES.map(sc => [
     esc(sc.title),
     esc(sc.id === "seances" ? "Oui, toujours" : sc.id === "cycle" ? (consent.cycle === "phase" ? "Oui, la phase seulement" : "Non") : consent[sc.id] ? "Oui" : "Non"),
   ])) : "";
@@ -248,7 +265,7 @@ export function myDataHtml(w, clientId, now, tz) {
   const today = dayKey(now, tz);
   const body = [
     section("Profil", profileHtml),
-    section(`Ce que ${coachName} voit`, shareHtml),
+    section(unreached ? `Ce que tu acceptes de partager avec ${coachName}` : `Ce que ${coachName} voit`, shareHtml),
     section("Santé", healthHtml),
     section("Programme en cours", programHtml),
     section("Séances", sessions.length ? table(["Jour", "Séance", "État", "Détail"], sessions) : ""),

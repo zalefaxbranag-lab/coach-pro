@@ -1053,6 +1053,8 @@ const LIGHT_GEAR = new Set(["tapis", "chaise", "elastique", "halteres", "kettleb
 const DEMANDING = new Set(["copenhague", "squat-une-jambe", "nordic", "pompes-diamant", "pompes-pike", "pompes-pieds-sureleves", "dips",
   "tractions", "tractions-supination", "toes-to-bar", "releve-jambes-suspendu", "roue-abdos", "burpees", "double-unders", "sprint"]);
 const demanding = (/** @type {Exercise} */ e) => DEMANDING.has(e.id) || e.pattern === "pliometrie";
+/** Exercice exigeant (force, équilibre ou impacts) : jamais proposé d'office pour épargner une zone. */
+export const isDemanding = demanding;
 
 /**
  * Alternatives à un exercice qui ne sollicitent aucune des zones à éviter :

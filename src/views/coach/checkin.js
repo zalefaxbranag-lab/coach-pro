@@ -74,9 +74,12 @@ export function CheckinFlow({ base }) {
   const now = useClock(w);
   const rootRef = useRef(/** @type {HTMLDivElement|null} */ (null));
   const wide = useWide(rootRef);
+  // « ?recents=1 » : les bilans de la semaine seulement ; « ?anciens=1 » : ceux de plus de 7 jours seulement (« Les
+  // ouvrir » de la carte des anciens bilans, N-02). Le compte de la série est alors celui de la carte.
   const recents = nav.params.recents === "1";
+  const anciens = !recents && nav.params.anciens === "1";
   const pendingAll = pendingOf(w, now);
-  const pending = recents ? pendingAll.filter(c => !isOldBilan(w, c, now)) : pendingAll;
+  const pending = recents ? pendingAll.filter(c => !isOldBilan(w, c, now)) : anciens ? pendingAll.filter(c => isOldBilan(w, c, now)) : pendingAll;
   const cards = queueOf(w, now);
   // Série du jour reprise (bilans déjà validés dans cet onglet, temps passé).
   const kept = useRef(/** @type {Series|null|undefined} */ (undefined));

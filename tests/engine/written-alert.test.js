@@ -157,3 +157,24 @@ test("fil : question pratique → l'assistant ; message inquiet → repère sant
   assert.equal(worried("Super séance !"), false);
   assert.equal(worried("j'ai une douleur dans la poitrine"), false, "signe grave : c'est l'alerte, pas le repère");
 });
+
+test("téléphone d'un élève invité : l'événement d'alerte ne dit jamais « transmise », il dit de prévenir le coach soi-même", () => {
+  const t = T("2026-11-30", 9);
+  /** @type {World} */
+  let w = { v: 1, ns: "test", createdAt: t, coach: demoCoach(), clients: [], programs: [], days: {}, messages: [], checkins: [], decisions: [], cards: {}, me: { clientId: "inv-k7m2qp" } };
+  w = E.addClient(w, { firstName: "Alex", level: "complet", timezone: TZ, id: "inv-k7m2qp", templateId: "tpl-fullbody-debutant" }, t);
+  assert.equal(w.clients[0].id, "inv-k7m2qp");
+  const now = T(MON, 21, 40);
+  for (const kind of /** @type {const} */ (["coeur", "autre", "idees_noires"])) {
+    const n = E.reportAlert(w, { clientId: "inv-k7m2qp", kind, note: "Ça serre." }, now);
+    const ev = (n.messages || []).find(m => m.from === "app" && m.kind === "evenement" && m.ref && m.ref.type === "alerte");
+    assert.ok(ev, `événement d'alerte (${kind})`);
+    assert.ok(!/transmise|envoyée|prévenue?\b/i.test(String(ev.text)), `rien ne prétend que l'alerte part (${kind}) : ${ev.text}`);
+    assert.match(String(ev.text), /Démo : cette alerte ne part pas de ce téléphone\. Préviens Léa toi-même \(SMS ou appel\)\./);
+    if (kind === "idees_noires") assert.match(String(ev.text), /Le 3114 répond 24 h\/24, gratuitement\./);
+  }
+  // La démo partagée (coach et élève dans le même monde) garde « Alerte transmise à Léa. ».
+  const shared = E.reportAlert(world(), { clientId: "alex", kind: "coeur" }, now);
+  const ev2 = (shared.messages || []).find(m => m.from === "app" && m.kind === "evenement" && m.ref && m.ref.type === "alerte");
+  assert.ok(ev2 && /Alerte transmise à Léa\./.test(String(ev2.text)));
+});

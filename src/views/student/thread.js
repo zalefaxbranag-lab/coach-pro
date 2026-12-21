@@ -252,7 +252,9 @@ function Thread({ base, me, coach, prefill }) {
         <${Avatar} person=${coach} size="m" />
         <div class="grow sb-chat-id">
           <h1 class="sb-chat-name clamp1">${`${coach.firstName} ${coach.lastName || ""}`.trim()}</h1>
-          <div class="sb-chat-sub clamp1">${delay ? html`<${Icon} name="clock" /><span>Répond ${delay}</span>` : `Ton coach${coach.proCard ? ` · ${coach.proCard}` : ""}`}</div>
+          <div class="sb-chat-sub clamp1">${unreached
+            ? html`<${Icon} name="smartphone" /><span>Démo · rien ne part de ce téléphone</span>`
+            : delay ? html`<${Icon} name="clock" /><span>Répond ${delay}</span>` : `Ton coach${coach.proCard ? ` · ${coach.proCard}` : ""}`}</div>
         </div>
         <${IconButton} icon="sparkles" kind="soft" label=${`L'assistant de ${coachName}`} onClick=${() => nav.go(`${base}/assistant`)} />
       </div>
@@ -286,7 +288,7 @@ function Thread({ base, me, coach, prefill }) {
     </div>
 
     <${Composer} clientId=${me.id} coachName=${coachName} today=${today} sessions=${recent} prefill=${prefill}
-      onSent=${onSent} restore=${draftBack} delay=${delay}
+      onSent=${onSent} restore=${draftBack} delay=${unreached ? "" : delay} unreached=${unreached}
       onAsk=${E.rulesOf(w).assistant === "saisies" ? null : (/** @type {string} */ q) => nav.go(`${base}/assistant?q=${encodeURIComponent(q)}`)} />
 
     <${Sheet} open=${!!viewer} onClose=${() => setViewer(null)} size="full"

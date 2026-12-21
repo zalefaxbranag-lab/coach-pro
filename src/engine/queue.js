@@ -29,6 +29,11 @@ import { HEALTH_IDS, HEALTH_SHORT, needsClearance } from "../domain/health.js";
 /** @typedef {import("../lib/types.js").Message} Message */
 /** @typedef {import("../lib/types.js").Checkin} Checkin */
 
+/**
+ * Cartes montrées d'emblée dans « À traiter » (N-01) : la vue replie les suivantes derrière « Encore N sujets », qui
+ * dit ce qu'elles contiennent (paiements et montant compris). Le moteur, lui, ne coupe jamais la file : un plafond
+ * silencieux cachait des impayés et faisait passer des élèves en retard pour « Tout roule ».
+ */
 export const MAX_CARDS = 12;
 const RANK = { securite: 1, question: 2, bilan: 3, decrochage: 4, decision: 5, bravo: 6, activite: 7 };
 
@@ -72,17 +77,19 @@ function cardsFor(world, c, now, msgsBy) {
     // Une seule formule partout : « Thomas : 150 € en retard de 12 jours ». Rangée avec les décisions (rang 5) :
     // de l'argent dû passe avant les bravos.
     out.push({ ...card(c, "activite", `c-act-pay-${p.id}`, `${first} : ${lateTxt(p.amount, late)}`,
-      `${p.label ? `${p.label.charAt(0).toUpperCase()}${p.label.slice(1)}, échéance` : "Échéance"} du ${fmtDM(p.date)}.`,
+      endDot(`${p.label ? `${p.label.charAt(0).toUpperCase()}${p.label.slice(1)}, échéance` : "Échéance"} du ${fmtDM(p.date)}`),
       cap(at(shift(p.date, 7), 9, 0, tz)), [{ id: "paye", label: "Marquer payé", primary: true }, { id: "relancer", label: "Relancer" }, { id: "plus_tard", label: "Plus tard" }],
       { kind: "paiement", paymentId: p.id, amount: p.amount, date: p.date }), rank: RANK.decision });
   }
-  // ---------- 7. Activité : reprise prévue d'un suivi en pause, dès le jour dit (la reprise reste un geste du coach)
+  // ---------- 7. Activité : reprise prévue d'un suivi en pause, dès le jour dit (la reprise reste un geste du coach).
+  // Rangée avec les décisions (rang 5), comme l'argent dû : la date promise au coach (« la file te le rappellera ce
+  // jour-là ») ne passe pas derrière les bravos (N-03).
   if (c.status === "en_pause" && isKey(c.pausedUntil) && /** @type {string} */ (c.pausedUntil) <= today) {
     const day = /** @type {string} */ (c.pausedUntil);
-    out.push(card(c, "activite", `c-act-reprise-${c.id}-${day}`, `${first} : reprise prévue ${day === today ? "aujourd'hui" : `le ${fmtDM(day)}`}`,
-      "Son suivi est en pause. Reprends-le : son programme et les rappels repartent. Pour repousser, change la date depuis sa fiche.",
+    out.push({ ...card(c, "activite", `c-act-reprise-${c.id}-${day}`, `${first} : reprise prévue ${day === today ? "aujourd'hui" : `le ${fmtDM(day)}`}`,
+      `Son suivi est en pause${day === today ? "" : ` depuis le ${fmtDM(day)}, date de reprise passée`}. Reprends-le : son programme et les rappels repartent. Pour repousser, change la date depuis sa fiche.`,
       cap(at(day, 8, 0, tz)), [{ id: "reprendre", label: "Reprendre le suivi", primary: true }, { id: "ouvrir", label: "Ouvrir la fiche" }, { id: "plus_tard", label: "Plus tard" }],
-      { kind: "reprise", until: day }));
+      { kind: "reprise", until: day }), rank: RANK.decision });
   }
   // ---------- 7. Activité : l'élève a arrêté son suivi (K2), pendant 14 jours
   if (c.status === "termine" && c.endedBy === "eleve" && isNum(c.endedAt) && c.endedAt <= now && now - c.endedAt < 14 * 86400000) {
@@ -383,8 +390,9 @@ export function proposalExpired(d, today) {
 }
 
 /**
- * File « À traiter » triée (rang, puis plus récent d'abord), regroupée et plafonnée.
- * `opts.all` : toutes les cartes, masquées comprises, sans plafond (pour traiter une carte).
+ * File « À traiter » triée (rang, puis plus récent d'abord) et regroupée, ENTIÈRE : jamais coupée (N-01). C'est la vue
+ * qui replie au-delà de `MAX_CARDS`, en disant ce qui est replié.
+ * `opts.all` : les cartes reportées (« Plus tard ») ou déjà vues comprises (pour traiter une carte).
  * @param {World} world @param {number} now @param {{all?:boolean}} [opts] @returns {Card[]}
  */
 export function queue(world, now, opts = {}) {
@@ -422,7 +430,7 @@ export function queue(world, now, opts = {}) {
   }
   // Alertes signalées par l'élève (K1) : en tête, avant toute autre carte Sécurité.
   cards.sort((a, b) => a.rank - b.rank || (b.top ? 1 : 0) - (a.top ? 1 : 0) || b.at - a.at || (a.id < b.id ? -1 : 1));
-  return opts.all ? cards : cards.slice(0, MAX_CARDS);
+  return cards;
 }
 
 /**

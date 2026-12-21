@@ -4,11 +4,12 @@
  * raison, les remplacements d'exercices (zone douloureuse → alternative du coach, sinon retrait), et pour les niveaux
  * Complet et Expert les cibles nutrition du jour. Les valeurs sont préremplies depuis la dernière fois + progression.
  */
-import { getExercise, alternativesFor, defaultPrescription, isFeasible, bodyweightVariant, EQUIPMENT } from "../domain/exercises.js";
+import { getExercise, alternativesFor, defaultPrescription, isFeasible, bodyweightVariant, isDemanding, EQUIPMENT } from "../domain/exercises.js";
 import { sessionMinutes } from "../domain/program.js";
 import { needsClearance, CLEARANCE_WAIT } from "../domain/health.js";
+import { isCareZone, zoneLabel } from "../domain/zones.js";
 import { agenda } from "./agenda.js";
-import { readinessMode, painOf, zoneAu, longPain } from "./readiness.js";
+import { readinessMode, painOf, zoneAu, zoneLe, longPain } from "./readiness.js";
 import { itemHistory, nextTarget } from "./progression.js";
 import { nutritionFor, nutritionModeOf } from "./nutrition.js";
 import { normRules, isNum, round05, sessionOf, logsOf, setsOf, openLog, clientOf, daysOf, programFor, rulesOf, todayOf, ageAt, rulesKey, carriedLog, LIVE_MS, roundSec, dn, kn, mondayDn } from "./util.js";
@@ -33,7 +34,7 @@ import { normRules, isNum, round05, sessionOf, logsOf, setsOf, openLog, clientOf
 /**
  * @typedef {{ itemId:string, blockId:string, blockType:string, exerciseId?:string, name:string, unit:'reps'|'sec'|'m',
  *   sets:PlanSet[], target:Target, restSec?:number, note?:string, tempo?:string, rir?:number, zones:string[],
- *   sub?:{from:string, fromName:string, to:string, toName:string, why:string, rule?:string}, done:number,
+ *   sub?:{from:string, fromName:string, to:string, toName:string, why:string, rule?:string}, done:number, before?:number,
  *   alternatives:string[] }} PlanItem
  */
 /** @typedef {{ id:string, type:string, rounds?:number, minutes?:number, restSec?:number, text?:string, items:PlanItem[] }} PlanBlock */
@@ -43,7 +44,7 @@ import { normRules, isNum, round05, sessionOf, logsOf, setsOf, openLog, clientOf
  *   express?:boolean, optional?:boolean, inProgress?:boolean, logId?:string, log?:SessionLog|null, deload?:boolean,
  *   mode:Mode, modeWhy:string, readiness:Readiness|null, sick:boolean, blocks:PlanBlock[], items:PlanItem[],
  *   substitutions:{itemId:string, from:string, to:string, toName:string, why:string, rule?:string}[],
- *   removed:{itemId:string, name:string, why:string}[], setsPlanned:number, setsDone:number,
+ *   removed:{itemId:string, name:string, why:string, rule?:string}[], setsPlanned:number, setsDone:number,
  *   nutrition?:DayNutrition|null, agenda:Agenda, consult?:string, clearance?:boolean }} TodayPlan
  */
 
@@ -117,12 +118,13 @@ export const EQUIP_RULE = "Matériel noté par l'élève : variante faisable ave
 /**
  * Variante faisable avec le matériel de l'élève : le même mouvement sans charge, puis les alternatives du coach, puis
  * celles de la bibliothèque et le même mouvement, enfin un repli proche (`NO_GEAR`). Jamais un exercice déjà dans la
- * séance (`taken`). null : rien de faisable (l'exercice reste, « Remplacer » le propose encore).
- * @param {Item} item @param {string[]} kit @param {Set<string>} taken
+ * séance (`taken`), jamais un exercice qui sollicite une zone de `avoid` (zones à ménager du profil santé).
+ * null : rien de faisable (l'exercice reste, « Remplacer » le propose encore).
+ * @param {Item} item @param {string[]} kit @param {Set<string>} taken @param {string[]} [avoid]
  * @returns {{ex:Exercise, byCoach:boolean}|null}
  */
-export function equipmentAlternative(item, kit, taken) {
-  const free = (/** @type {Exercise|undefined} */ e) => !!e && e.id !== item.exerciseId && !taken.has(e.id) && isFeasible(e.id, kit);
+export function equipmentAlternative(item, kit, taken, avoid = []) {
+  const free = (/** @type {Exercise|undefined} */ e) => !!e && e.id !== item.exerciseId && !taken.has(e.id) && isFeasible(e.id, kit) && !e.zones.some(z => avoid.includes(z));
   const ex = getExercise(item.exerciseId);
   // Le même mouvement sans charge d'abord (squat goblet → squat au poids du corps), puis les alternatives du coach.
   const bw = ex ? bodyweightVariant(ex.id, ex.name) : undefined;
@@ -137,6 +139,38 @@ export function equipmentAlternative(item, kit, taken) {
 }
 /** Repli sans matériel par mouvement, quand la bibliothèque n'a pas le même mouvement faisable. @type {Record<string, string[]>} */
 const NO_GEAR = { tirage_horizontal: ["superman"], tirage_vertical: ["superman"], charniere: ["pont-fessier", "pont-fessier-une-jambe"] };
+
+/* ---------- Zones à ménager du profil santé (ED-07) ---------- */
+
+/** Règle affichée au coach pour un exercice adapté à une zone à ménager. */
+export const HEALTH_RULE = "Zone à ménager notée dans le profil santé : les exercices qui la sollicitent sont remplacés par une variante qui l'épargne.";
+/** Zones à ménager notées pour l'élève (questionnaire santé, Moi › Santé). @param {Client|null|undefined} client */
+export function careZonesOf(client) {
+  const zs = client && client.health && Array.isArray(client.health.zones) ? client.health.zones : [];
+  return [...new Set(zs.map(z => z && z.zone).filter(isCareZone))];
+}
+/**
+ * Variante d'un exercice qui épargne les zones à ménager (`avoid`) : jamais un exercice qui en sollicite une, ni un
+ * exercice déjà dans la séance (`taken`), et faisable avec le matériel noté (`kit`, s'il est connu). D'abord les
+ * alternatives prévues par le coach, puis celles de la bibliothèque, le même mouvement, un exercice simple de la même
+ * région (jamais un exercice exigeant : sauts, pistol…), enfin une mobilité douce (`soft`). null : rien ne convient.
+ * @param {Item} item @param {string[]} avoid @param {string[]|null} kit @param {Set<string>} taken
+ * @returns {{ex:Exercise, byCoach:boolean, soft?:boolean}|null}
+ */
+export function zoneSafeAlternative(item, avoid, kit, taken) {
+  const fits = (/** @type {Exercise|undefined} */ e) => !!e && e.id !== item.exerciseId && !taken.has(e.id)
+    && !e.zones.some(z => avoid.includes(z)) && (!kit || isFeasible(e.id, kit));
+  for (const a of Array.isArray(item.alternatives) ? item.alternatives : []) { const e = getExercise(a); if (e && fits(e)) return { ex: e, byCoach: true }; }
+  const ex = getExercise(item.exerciseId);
+  if (ex) {
+    // alternativesFor range déjà : alternatives prévues, même mouvement, puis même région (même type de charge d'abord) ;
+    // `sameGear` : pour un exercice qui se fait hors de la salle, ce qui ne demande pas plus de matériel passe d'abord.
+    const pick = alternativesFor(ex.id, avoid, 400, { sameGear: true }).find(e => fits(e) && (!isDemanding(e) || isDemanding(ex)));
+    if (pick) return { ex: pick, byCoach: false };
+  }
+  for (const id of SOFT) { const e = getExercise(id); if (e && fits(e)) return { ex: e, byCoach: false, soft: true }; }
+  return null;
+}
 
 /* ---------- Séance express (EQ-07) ---------- */
 
@@ -403,6 +437,9 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   for (const s of logSubs) if (s && s.to) taken.add(s.to);
   // Matériel noté par l'élève : un exercice impossible avec ce qu'il a est remplacé d'office par une variante faisable.
   const kit = equipmentOf(client);
+  // Zones à ménager du profil santé (ED-07) : avant de commencer, un exercice qui en sollicite une est remplacé d'office
+  // par une variante qui l'épargne, et aucun remplacement (douleur, matériel) n'en choisit un qui la sollicite.
+  const care = careZonesOf(client);
   // Express (reprise après une pause) : la mobilité du début est gardée (5 min pour se dérouiller), puis
   // EXPRESS_EXERCISES exercices principaux, 2 séries chacun.
   let budget = short ? EXPRESS_EXERCISES : Infinity;
@@ -433,12 +470,18 @@ function buildPlan(client, program, days, R, now, opts, carried) {
           sub = { from: ls.from || exId || "", fromName: name, to: ls.to, toName: e ? e.name : ls.to, why: ls.why || "Exercice remplacé." };
         } else if (subZones.length && zonesOf(exId).some(z => subZones.includes(z)) && !logSets.some(x => x && x.itemId === it.id)) {
           // Un exercice déjà commencé (séries notées) reste tel qu'il a été fait : seul ce qui vient est remplacé.
-          const alt = alternativeFor(it, subZones, taken);
+          const alt = alternativeFor(it, [...subZones, ...care], taken);
           if (!alt) { removed.push({ itemId: it.id, name, why: `Retiré aujourd'hui : sollicite la zone douloureuse, et aucune alternative n'est prévue.` }); continue; }
           sub = { from: exId || "", fromName: name, to: alt.ex.id, toName: alt.ex.name, why: `Douleur ${zoneAu(subZones[0])} : exercice remplacé, ${name} → ${alt.ex.name}${alt.soft ? " (mobilité douce)" : alt.byCoach ? (coach ? `, l'alternative prévue par ${coach}` : ", l'alternative prévue dans ton programme") : ""}.` };
+        } else if (care.length && !log && exId && zonesOf(exId).some(z => care.includes(z))) {
+          // Zone à ménager : la variante qui l'épargne, d'office, avant de commencer (notée dans le journal au départ).
+          const zone = /** @type {string} */ (zonesOf(exId).find(z => care.includes(z)));
+          const alt = zoneSafeAlternative(it, care, kit, taken);
+          if (!alt) { removed.push({ itemId: it.id, name, why: `Retiré : ${name} sollicite ${zoneLe(zone)}, une zone à ménager, et aucune variante ne l'épargne.`, rule: HEALTH_RULE }); continue; }
+          sub = { from: exId, fromName: name, to: alt.ex.id, toName: alt.ex.name, why: `${zoneLabel(zone)} à ménager : ${name} → ${alt.ex.name}${alt.soft ? " (mobilité douce)" : alt.byCoach ? (coach ? `, l'alternative prévue par ${coach}` : ", l'alternative prévue dans ton programme") : ""}.`, rule: HEALTH_RULE };
         } else if (kit && !log && exId && getExercise(exId) && !isFeasible(exId, kit)) {
           // Pas le matériel (noté une fois dans « Remplacer ») : la variante faisable, d'office, avant de commencer.
-          const alt = equipmentAlternative(it, kit, taken);
+          const alt = equipmentAlternative(it, kit, taken, care);
           if (alt) sub = { from: exId, fromName: name, to: alt.ex.id, toName: alt.ex.name, why: `Avec ton matériel : ${alt.ex.name} à la place de ${name}.`, rule: EQUIP_RULE };
         }
         if (sub) { substitutions.push({ itemId: it.id, from: sub.from, to: sub.to, toName: sub.toName, why: sub.why, ...(sub.rule ? { rule: sub.rule } : {}) }); exId = sub.to; name = sub.toName; taken.add(sub.to); }
@@ -498,6 +541,10 @@ function buildPlan(client, program, days, R, now, opts, carried) {
         };
         if (exId) pi.exerciseId = exId;
         if (sub) pi.sub = sub;
+        // Ligne changée d'exercice en cours de route (douleur signalée après des séries) : séries faites sur l'ancien
+        // exercice. Elles gardent leur place dans le plan de la ligne ; l'élève ne les compte pas pour le nouveau (EQ-03).
+        const before = sub ? logSets.filter(s => s.itemId === it.id && (s.exerciseId ? s.exerciseId !== exId : true)).length : 0;
+        if (before > 0) pi.before = before;
         const rest = isNum(presc.restSec) ? presc.restSec : b.restSec;
         if (isNum(rest)) pi.restSec = rest;
         if (presc.note) pi.note = presc.note;

@@ -4536,6 +4536,74 @@ J("E50", "élève", "iPhone SE (320 px) : « Le mot de Samuel » entier sur la c
   });
 });
 
+J("E51", "élève", "Forme du jour : « Poitrine » → pas d'échelle de 1 à 10, « Signaler » rouge → écran d'arrêt (15, 112, SMS 114) et alerte à Léa, sans sommeil ni énergie à remplir d'abord (P1-1)", { key: true }, async t => {
+  await t.page.clock.install({ time: at10(appDay()) });
+  await t.enterStudent();
+  await t.step("« Une douleur aujourd'hui ? Oui » → « Poitrine » : un avertissement à la place de l'échelle, « Signaler » actif", async () => {
+    await t.go("#/eleve/forme");
+    await t.tap(/^Oui$/);
+    await t.chip("Poitrine");
+    await t.see(/Une douleur dans la poitrine doit être prise au sérieux/);
+    await t.notSee(/À quel point \?/);
+    const go = t.page.locator(".sa-dock .sa-alert-go").first();
+    ok(await go.isVisible() && await go.isEnabled(), "« Signaler » absent ou grisé alors que sommeil et énergie ne sont pas remplis");
+    await t.shot("1-poitrine");
+  });
+  await t.step("« Signaler » → écran d'arrêt « Prends ça au sérieux » : 15, 112, SMS 114", async () => {
+    await t.page.locator(".sa-dock .sa-alert-go").first().click();
+    const stop = t.page.locator(".stop[role=alertdialog]");
+    await stop.waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("pas d'écran d'arrêt après « Poitrine »"); });
+    const hrefs = await stop.locator("a.call").evaluateAll(as => as.map(a => a.getAttribute("href")));
+    ok(JSON.stringify(hrefs) === JSON.stringify(["tel:15", "tel:112", "sms:114"]), `numéros de l'écran d'arrêt : ${hrefs.join(", ")}`);
+    await t.shot("2-arret");
+    await t.tap(/^J'ai compris$/, stop);
+    await stop.waitFor({ state: "detached", timeout: 4000 }).catch(() => { throw new Check("l'écran d'arrêt ne se ferme pas"); });
+  });
+  await t.step("alerte « douleur à la poitrine » enregistrée, une seule fois ; carte Sécurité chez Léa", async () => {
+    const n = await t.saved("demo", w => w.messages.filter(m => m.clientId === w.me.clientId && m.from === "app" && /poitrine/i.test(m.text || "")).length);
+    ok(n === 1, `alerte « poitrine » enregistrée ${n} fois (1 attendue)`);
+    await t.toCoach();
+    const c = t.card(/Julie.*poitrine/i);
+    await c.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("pas de carte « poitrine » pour Julie chez Léa"); });
+    ok(/Sécurité/.test(await textOf(c)), "la carte « poitrine » n'est pas une carte Sécurité");
+  });
+});
+
+J("E52", "élève", "Zone à ménager « Genou » ajoutée dans Moi › Santé → la séance du jour remplace chaque exercice qui sollicite le genou, le dit, et Léa voit pourquoi (P0-3)", { key: true }, async t => {
+  await t.page.clock.install({ time: at10(appDay()) });
+  await t.enterStudent();
+  await t.step("Moi › Santé : « Ajouter une zone » → Genou", async () => {
+    await t.go("#/eleve/sante");
+    await t.tap(/^Ajouter une zone$/);
+    await t.chip("Genou");
+    await t.tap(/^Ajouter$/);
+    await t.toast(/Zone à ménager ajoutée/);
+    await t.see(/Les exercices qui sollicitent ces zones sont remplacés/);
+  });
+  await t.step("séance du jour : « Genou à ménager : … → … », plus aucun exercice qui sollicite le genou", async () => {
+    await t.go("#/eleve");
+    await t.tap(/^Commencer$/);
+    await t.see(/Ta séance du jour|Séance choisie/);
+    await t.see(/Adaptée pour aujourd'hui/);
+    await t.see(/Genou à ménager : .+ → /);
+    const knee = await t.page.evaluate(`(async () => {
+      const E = await import(${JSON.stringify(`${t.base}src/engine/index.js`)});
+      const X = await import(${JSON.stringify(`${t.base}src/domain/exercises.js`)});
+      const S = (await import(${JSON.stringify(`${t.base}src/lib/store.js`)})).store;
+      const w = S.get(); const p = E.todayFor(w, w.me.clientId, Date.now());
+      return p ? p.items.filter(i => i.exerciseId && (X.getExercise(i.exerciseId) || { zones: [] }).zones.includes("genou")).map(i => i.name) : null;
+    })()`);
+    ok(Array.isArray(knee) && knee.length === 0, `exercices sur le genou encore prévus : ${JSON.stringify(knee)}`);
+    await t.shot("1-seance-adaptee");
+    await t.tap(/^C'est parti$/);
+    await t.page.locator(".sa-head").waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("la séance ne démarre pas"); });
+  });
+  await t.step("Léa : remplacements rangés avec la règle « Zone à ménager notée dans le profil santé »", async () => {
+    const rules = await t.saved("demo", w => w.decisions.filter(d => d.clientId === w.me.clientId && d.kind === "exercice_remplace").map(d => d.rule || ""));
+    ok(rules.length > 0 && rules.some(r => /Zone à ménager notée dans le profil santé/.test(r)), `décisions : ${JSON.stringify(rules)}`);
+  });
+});
+
 /* ============================== Exécution ============================== */
 
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type", "cache-control": "no-store" };

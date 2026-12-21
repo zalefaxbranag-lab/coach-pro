@@ -54,13 +54,16 @@ export const withdrawEventText = first => `Alerte retirée par ${first} : « Ce 
 
 /**
  * Événement du fil (vu par l'élève et par le coach) : « Malaise signalé pendant la séance : séance arrêtée. Alerte
- * transmise à Léa. »
+ * transmise à Léa. » Sur le téléphone d'un élève invité (`reached` faux : le coach ne reçoit rien d'ici en V1), jamais
+ * « transmise » : « Démo : cette alerte ne part pas de ce téléphone. Préviens Léa toi-même (SMS ou appel). »
  * @param {AlertKind} kind @param {boolean} during @param {string} coach @param {string} first @param {string} note
+ * @param {boolean} [reached] le coach reçoit-il ce qui est noté ici (défaut : oui)
  */
-export function alertEventText(kind, during, coach, first, note) {
+export function alertEventText(kind, during, coach, first, note, reached = true) {
   const head = `${SIGNALED[kind]}${during ? " pendant la séance : séance arrêtée" : ""}.`;
   const help = kind === "idees_noires" ? " Le 3114 répond 24 h/24, gratuitement." : "";
-  return `${head} Alerte transmise à ${coach}.${help}${note ? ` Note de ${first} : « ${note} »` : ""}`;
+  const sent = reached ? ` Alerte transmise à ${coach}.` : ` Démo : cette alerte ne part pas de ce téléphone. Préviens ${coach} toi-même (SMS ou appel).`;
+  return `${head}${sent}${help}${note ? ` Note de ${first} : « ${note} »` : ""}`;
 }
 
 /** Titre de la carte Sécurité : « Julie a signalé un malaise ». @param {AlertKind} kind @param {string} first */

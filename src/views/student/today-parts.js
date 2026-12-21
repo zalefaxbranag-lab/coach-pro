@@ -7,7 +7,7 @@ import { store } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { cap, kg as fmtKg, num, plural } from "../../lib/format.js";
-import { diffDays, fmtAgo, fmtTime, isKey } from "../../lib/dates.js";
+import { addDays, diffDays, fmtAgo, fmtTime, isKey } from "../../lib/dates.js";
 import * as E from "../../engine/index.js";
 import { Button, Card, IconButton, Input, Notice, ProgressBar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
@@ -217,6 +217,31 @@ export function weighShown(me, days, today, solo) {
   return (shared && wanted) || (!!recent && diffDays(recent.date, today) <= 60);
 }
 
+/**
+ * Pesée à faire confirmer avant de la noter (P1-2) : jamais ramenée en silence à 350 kg.
+ * - hors de 25 à 350 kg : virgule oubliée ou en trop (« 698 » → 69,8 kg, « 6,98 » → 69,8 kg) proposée, sinon refus ;
+ * - écart de plus de 10 % (et de 3 kg) avec la dernière pesée : « 96 kg, vraiment ? Ta dernière pesée : 69,8 kg. ».
+ * `fix` : la valeur proposée (bouton « Noter 69,8 kg »), `keep` : la saisie peut être gardée telle quelle.
+ * Rien à demander : null.
+ * @param {number} v @param {number|null} lastKg
+ * @returns {{ msg: string, fix: number|null, keep: boolean }|null}
+ */
+export function weighCheck(v, lastKg) {
+  const last = typeof lastKg === "number" && Number.isFinite(lastKg) && lastKg >= 25 && lastKg <= 350 ? lastKg : null;
+  if (!(v >= 25 && v <= 350)) {
+    // Virgule oubliée (698, 7020) ; virgule mal placée (6,98) seulement si la saisie en a une : « 4 » n'est pas « 40 ».
+    const cands = [v / 10, v / 100, ...(Number.isInteger(v) ? [] : [v * 10])].map(x => Math.round(x * 10) / 10).filter(x => x >= 25 && x <= 350);
+    const fix = cands.length ? cands.reduce((a, b) => (last !== null && Math.abs(b - last) < Math.abs(a - last) ? b : a)) : null;
+    return fix !== null
+      ? { msg: `${fmtKg(v)}, vraiment ? Tu voulais sans doute dire ${fmtKg(fix)}.`, fix, keep: false }
+      : { msg: "Indique un poids entre 25 et 350 kg, par exemple 64,5.", fix: null, keep: false };
+  }
+  if (last !== null && Math.abs(v - last) >= 3 && Math.abs(v - last) / last > 0.1) {
+    return { msg: `${fmtKg(v)}, vraiment ? Ta dernière pesée : ${fmtKg(last)}.`, fix: null, keep: true };
+  }
+  return null;
+}
+
 /** @param {{ me: Client, w: World, today: string, coach?: string|null }} p */
 export function WeighCard({ me, w, today, coach = null }) {
   const toast = useToast();
@@ -225,15 +250,26 @@ export function WeighCard({ me, w, today, coach = null }) {
   const last = lastWeigh(days, today);
   const [edit, setEdit] = useState(false);
   const [val, setVal] = useState(/** @type {number|null} */ (cur ? cur.kg : last ? last.kg : null));
-  const save = () => {
-    if (typeof val !== "number" || !(val >= 25 && val <= 350)) { toast("Indique un poids entre 25 et 350 kg.", { tone: "danger" }); return; }
+  // Saisie à confirmer (P1-2) : « 698 kg, vraiment ? Tu voulais sans doute dire 69,8 kg. »
+  const [check, setCheck] = useState(/** @type {{ v: number, msg: string, fix: number|null, keep: boolean }|null} */ (null));
+  /** @param {number} v */
+  const write = v => {
     const at = Date.now();
-    const v = val;
     const token = store.update("Pesée notée", x => E.logWeight(x, { clientId: me.id, kg: v }, at));
     if (!token) { toast("Pesée non enregistrée.", { tone: "danger" }); return; }
     haptic("ok");
+    setCheck(null);
+    setVal(v);
     setEdit(false);
     toast(`Pesée notée : ${fmtKg(v)}.`, { icon: "scale", undo: () => store.revert(token) });
+  };
+  const save = () => {
+    if (typeof val !== "number" || !Number.isFinite(val)) { toast("Indique ton poids en kg, par exemple 64,5.", { tone: "danger" }); return; }
+    // La pesée d'avant celle d'aujourd'hui (on la corrige peut-être) : c'est elle qui sert de repère.
+    const prev = cur && last && last.date === today ? lastWeigh(days, addDays(today, -1)) : last;
+    const q = weighCheck(val, prev ? prev.kg : null);
+    if (q) { haptic("warn"); setCheck({ v: val, ...q }); return; }
+    write(val);
   };
   // Qui voit le poids : dit sur la carte, selon le partage choisi par l'élève (ED-04).
   const seen = coach ? (me.consent && me.consent.corps === true ? (coachUnreached(store.get()) ? "Reste sur ce téléphone (démo)." : `Visible par ${coach}.`) : `Rien que pour toi : ${coach} ne voit pas ton poids.`) : "";
@@ -253,10 +289,17 @@ export function WeighCard({ me, w, today, coach = null }) {
         <div class="grow"><div class="strong">Pesée</div><div class="xs muted">${last ? `Dernière : ${fmtKg(last.kg)}` : "Facultatif, quand tu veux."}</div>
           ${seen && html`<div class="xs muted">${seen}</div>`}</div></div>
       <div class="sa-weigh">
-        <${NumField} value=${val} onChange=${setVal} step=${0.1} min=${25} max=${350} unit="kg" label="Poids" decimals=${1}
-          placeholder="—" from=${me.goal && typeof me.goal.targetKg === "number" ? me.goal.targetKg : 70} />
+        <${NumField} value=${val} onChange=${(/** @type {number} */ v) => { setVal(v); setCheck(null); }} step=${0.1} min=${0} max=${9999} unit="kg" label="Poids" decimals=${1}
+          placeholder="—" from=${last ? last.kg : me.goal && typeof me.goal.targetKg === "number" ? me.goal.targetKg : 70} />
         <${Button} icon="check" onClick=${save}>Noter<//>
       </div>
+      ${check && html`<${Notice} tone="warn" icon="scale" action=${html`<div class="hstack wrap" style="--gap:8px">
+          ${check.fix !== null && html`<${Button} kind="primary" size="s" onClick=${() => write(/** @type {number} */ (check.fix))}>Noter ${fmtKg(/** @type {number} */ (check.fix))}<//>`}
+          ${check.keep && html`<${Button} kind="secondary" size="s" onClick=${() => write(check.v)}>Oui, ${fmtKg(check.v)}<//>`}
+          <${Button} kind="ghost" size="s" onClick=${() => setCheck(null)}>Corriger<//>
+        </div>`}>
+        <span role="alert">${check.msg}</span>
+      <//>`}
     </div>
   <//>`;
 }

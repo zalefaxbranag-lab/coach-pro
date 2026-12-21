@@ -15,6 +15,7 @@ import { Button } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useConfirm, useToast } from "../../ui/screen.js";
 import { WorldSync } from "./world-sync.js";
+import { coachOnDevice as onDevice } from "../../engine/reach.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {{ firstName: string, lastName: string, color: string }} DemoProfile */
@@ -346,11 +347,7 @@ export function DemoAge({ where }) {
  * invité (`inv-…`, monde fabriqué par invite-link.js) : le coach garde son dossier sur son propre appareil.
  * @param {World|null|undefined} w
  */
-export function coachOnDevice(w) {
-  if (!w || !w.coach || !w.me || !Array.isArray(w.clients)) return false;
-  const id = w.me.clientId;
-  return typeof id === "string" && w.clients.some(c => c && c.id === id) && !id.startsWith("inv-");
-}
+export const coachOnDevice = onDevice;
 
 /**
  * Charge la démo ; la régénère seulement si elle date d'un autre jour (ou d'une autre version de l'app) SANS avoir été

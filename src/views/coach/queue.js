@@ -8,8 +8,8 @@ import { store, useWorld } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { dayKey, fmtLong, fmtDM, fmtTime, mondayOf, tsAt } from "../../lib/dates.js";
-import { cap } from "../../lib/format.js";
-import { autopilot, allClear, sessionInProgress, clientOf, coachTzOf, validateCheckin, queue as fullQueue, cardBack } from "../../engine/index.js";
+import { cap, eur } from "../../lib/format.js";
+import { autopilot, allClear, sessionInProgress, clientOf, coachTzOf, validateCheckin, queue as fullQueue, cardBack, MAX_CARDS } from "../../engine/index.js";
 import { PageHead, Avatar, Empty, Collapsible, Button } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
@@ -38,7 +38,14 @@ export function QueueView({ base }) {
   const recent = split ? pending.filter(c => !old.includes(c)) : pending;
   // Ordre affiché : sécurité et questions, bandeau des bilans, puis le reste.
   const parts = splitQueue(cards, hero);
-  const list = [...parts.top, ...parts.rest];
+  // Au-delà de 12 cartes, le reste se replie derrière « Encore N sujets », qui dit ce qu'il contient (N-01) : la
+  // sécurité et les questions ne se replient jamais, et le moteur ne coupe plus rien en silence.
+  const [unfolded, setUnfolded] = useState(false);
+  const room = Math.max(4, MAX_CARDS - parts.top.length);
+  const fold = !unfolded && parts.rest.length > room + 2;
+  const restShown = fold ? parts.rest.slice(0, room) : parts.rest;
+  const folded = fold ? parts.rest.slice(room) : [];
+  const list = [...parts.top, ...restShown];
   const effort = effortOf(cards, pending.length);
   const tz = coachTzOf(w);
   const today = dayKey(now, tz);
@@ -113,8 +120,9 @@ export function QueueView({ base }) {
 
         ${cardList(parts.top, "top")}
         ${recent.length > 0 && html`<${BilansBar} w=${w} n=${recent.length} ids=${recent.map(p => p.clientId)} onStart=${() => { haptic("tap"); nav.go(`${base}/bilans${split ? "?recents=1" : ""}`); }} />`}
-        ${split && html`<${OldBilans} list=${old} onOpen=${() => { haptic("tap"); nav.go(`${base}/bilans`); }} />`}
-        ${cardList(parts.rest, "rest")}
+        ${split && html`<${OldBilans} list=${old} onOpen=${() => { haptic("tap"); nav.go(`${base}/bilans?anciens=1`); }} />`}
+        ${cardList(restShown, "rest")}
+        ${folded.length > 0 && html`<${MoreSubjects} cards=${folded} word=${word} onShow=${() => { haptic("tap"); setUnfolded(true); }} />`}
         ${!list.length && !hero && html`<div class="card pad-l ca-done-all">
           <${Empty} icon="circle-check" title="Tout est à jour."
             text=${active ? `${active} ${active > 1 ? wordPlural(word) : word} ${active > 1 ? "suivent" : "suit"} leur plan.` : "Invite ton premier élève pour commencer."}
@@ -144,6 +152,70 @@ export function QueueView({ base }) {
       ${selected && html`<div class="scroll ca-q-ctx"><${QueueContext} key=${selected.id} w=${w} card=${selected} now=${now} base=${base} onAction=${actions.run} /></div>`}
     </div>`}
   </div>`, html`<div key="sheets" class="ca-scope">${actions.sheets}</div>`];
+}
+
+/** Ce que dit « Encore N sujets » de chaque sorte de carte repliée : [singulier, pluriel]. */
+const FOLD_WORDS = /** @type {Record<string, [string, string]>} */ ({
+  paiement: ["paiement en retard", "paiements en retard"],
+  reprise: ["reprise prévue", "reprises prévues"],
+  fin_programme: ["fin de programme", "fins de programme"],
+  forfait: ["forfait bientôt fini", "forfaits bientôt finis"],
+  absence: ["séance en présentiel à noter", "séances en présentiel à noter"],
+  arrivee: ["arrivée", "arrivées"],
+  depart: ["arrêt de suivi", "arrêts de suivi"],
+  decision: ["proposition à trancher", "propositions à trancher"],
+  bravo: ["bravo à envoyer", "bravos à envoyer"],
+  bilan: ["bilan à valider", "bilans à valider"],
+  question: ["question", "questions"],
+  securite: ["alerte", "alertes"],
+});
+
+/**
+ * Lignes de « Encore N sujets » (N-01) : l'argent dû d'abord, avec son montant, puis la reprise prévue, puis le reste
+ * dans l'ordre de la file. « 9 paiements en retard · 1 400 € », « 6 élèves silencieux ».
+ * @param {Card[]} cards @param {string} word mot du coach pour ses élèves @returns {{ key: string, text: string, money: boolean }[]}
+ */
+export function foldLines(cards, word) {
+  /** @type {Map<string, { n: number, amount: number }>} */
+  const by = new Map();
+  for (const c of Array.isArray(cards) ? cards : []) {
+    if (!c) continue;
+    const kind = c.type === "activite" && c.ref && typeof c.ref.kind === "string" ? c.ref.kind : c.type;
+    const g = by.get(kind) || { n: 0, amount: 0 };
+    g.n += c.type === "bilan" && c.ref && Array.isArray(c.ref.checkinIds) ? c.ref.checkinIds.length : 1;
+    if (kind === "paiement" && c.ref && Number.isFinite(c.ref.amount)) g.amount += c.ref.amount;
+    by.set(kind, g);
+  }
+  const keys = [...by.keys()].sort((a, b) => (a === "paiement" ? -1 : b === "paiement" ? 1 : a === "reprise" ? -1 : b === "reprise" ? 1 : 0));
+  return keys.map(kind => {
+    const g = /** @type {{ n: number, amount: number }} */ (by.get(kind));
+    const many = g.n > 1;
+    const text = kind === "decrochage" ? `${g.n} ${many ? wordPlural(word) : word} silencieux`
+      : FOLD_WORDS[kind] ? `${g.n} ${FOLD_WORDS[kind][many ? 1 : 0]}` : `${g.n} ${many ? "autres sujets" : "autre sujet"}`;
+    return { key: kind, text: kind === "paiement" && g.amount > 0 ? `${text} · ${eur(g.amount)}` : text, money: kind === "paiement" };
+  });
+}
+
+/**
+ * « Encore 26 sujets » sous les 12 premières cartes (N-01) : ce qui est replié est nommé (paiements et montant
+ * d'abord), et « Tout afficher » déplie la file entière. Rien n'est caché sans le dire.
+ * @param {{ cards: Card[], word: string, onShow: () => void }} props
+ */
+function MoreSubjects({ cards, word, onShow }) {
+  const n = cards.reduce((s, c) => s + (c.type === "bilan" && c.ref && Array.isArray(c.ref.checkinIds) ? c.ref.checkinIds.length : 1), 0);
+  const lines = foldLines(cards, word);
+  return html`<div class="card pad ca-bilans-old ca-more">
+    <div class="ca-bilans-old-top">
+      <span class="tile neutral" aria-hidden="true"><${Icon} name="layers" /></span>
+      <div class="grow stack" style="--gap:2px">
+        <span class="strong tnum">Encore ${n} ${n > 1 ? "sujets" : "sujet"}</span>
+        ${lines.map(l => html`<span key=${l.key} class=${`small tnum ${l.money ? "strong" : "sub"}`}>${l.text}</span>`)}
+      </div>
+    </div>
+    <div class="ca-row-acts">
+      <${Button} kind="secondary" icon="chevron-down" onClick=${onShow}>Tout afficher<//>
+    </div>
+  </div>`;
 }
 
 /**

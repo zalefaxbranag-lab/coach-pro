@@ -119,3 +119,21 @@ test("Progrès : séries en mots simples, régularité depuis l'arrivée (EQ-28)
   assert.equal(regularityWeeks(addDays(MON, -200), THU), 12, "12 semaines au plus");
   assert.equal(regularityWeeks(addDays(THU, 3), THU), 12, "arrivée à venir : comme avant");
 });
+
+test("P1-2 : une pesée absurde n'est jamais ramenée en silence à 350 kg ; virgule oubliée proposée", async () => {
+  const { weighCheck } = await import("../../src/views/student/today-parts.js");
+  const a = weighCheck(698, 70.2);
+  assert.ok(a && a.fix === 69.8 && !a.keep, "698 → 69,8 kg proposé, 698 jamais gardé");
+  assert.match(a.msg, /^698 kg, vraiment\u00a0\? Tu voulais sans doute dire 69,8 kg\.$/);
+  const b = weighCheck(6.98, null);
+  assert.ok(b && b.fix === 69.8, "6,98 → 69,8 kg");
+  const c = weighCheck(4, null);
+  assert.ok(c && c.fix === null && !c.keep && /entre 25 et 350 kg/.test(c.msg), "rien de plausible : refus clair");
+  const d = weighCheck(96, 69.8);
+  assert.ok(d && d.keep && d.fix === null && /Ta dernière pesée\u00a0: 69,8 kg/.test(d.msg), "gros écart : confirmer");
+  assert.equal(weighCheck(69.4, 69.8), null, "pesée normale : rien à demander");
+  assert.equal(weighCheck(64.5, null), null, "première pesée plausible");
+  assert.equal(weighCheck(350, null), null);
+  const e = weighCheck(7020, 70.2);
+  assert.ok(e && e.fix === 70.2, "7020 → 70,2 kg");
+});

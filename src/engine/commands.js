@@ -15,7 +15,7 @@ import { setClient, setDay, upsertProgram, setCardState, upsertCheckin, setCoach
 import { clean, cleanText, plural } from "../lib/format.js";
 import { fmtDM } from "../lib/dates.js";
 import { hash } from "../lib/rng.js";
-import { sharedPlan, alternativeFor, zonesOf, isDeloadWeek, activityEnd, activeMinutes } from "./session.js";
+import { sharedPlan, alternativeFor, zonesOf, isDeloadWeek, activityEnd, activeMinutes, careZonesOf } from "./session.js";
 import { bestsBeforeSet, beatsRecord, isRecordSet, mainItemsOf, addBestLog } from "./progression.js";
 import { nutritionFor, nutritionModeOf, isNutritionMode, NUTRITION_MODES, mealEmpty } from "./nutrition.js";
 import { weeklyCheckin, currentCheckin, checkinId, checkinOpen, freshCheckin } from "./checkin.js";
@@ -30,6 +30,7 @@ import {
 } from "./util.js";
 import { arr, newId, addMessage, decisionOf, patchDecision } from "./ops.js";
 import { ALERT_LABELS, alertsOf, activeAlertsOf, alertEventText, isAlertKind, physicalAlert, withdrawable, withdrawEventText } from "./alerts.js";
+import { invitedPhone } from "./reach.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -306,7 +307,7 @@ export const startSession = cmd((w, a, now) => {
   const log = { id, sessionId: plan.sessionId, name: plan.name || "Séance", mode, status: "en_cours", startedAt: now, sets: [], by: "eleve", subs };
   if (plan.deload) log.deload = true; // semaine allégée : jamais une référence pour la suite
   if (plan.express) log.express = true; // séance express : elle le reste une fois commencée (EQ-07)
-  const ruleOf = new Map(plan.substitutions.map(s => [s.itemId, s.rule]));
+  const ruleOf = new Map([...plan.substitutions, ...plan.removed].map(s => [s.itemId, s.rule]));
   let n = setDay(w, c.id, today, d => ({ ...d, sessions: [...logsOf(d), log] }));
   const coach = coachName(w);
   for (const s of subs) {
@@ -456,7 +457,8 @@ export const reportPain = cmd((w, a, now) => {
       const curEx = cur ? cur.to : it.exerciseId;
       if (!curEx || !zonesOf(curEx).includes(a.zone)) continue;
       if (pi.done >= pi.sets.length && pi.sets.length > 0) continue; // déjà terminé
-      const alt = alternativeFor(it, [a.zone], taken);
+      // Jamais un remplaçant qui sollicite une zone à ménager du profil santé.
+      const alt = alternativeFor(it, [a.zone, ...careZonesOf(c)], taken);
       if (alt) taken.add(alt.ex.id);
       const fromName = cur && cur.to ? (getExercise(cur.to) || { name: it.name }).name : it.name;
       const why = alt
@@ -627,7 +629,7 @@ export const reportAlert = cmd((w, a, now) => {
   if (open) n = setLog(n, c.id, open.date, open.log.id, l => ({ ...l, status: "abandonnee", endedAt: Math.max(now, l.startedAt || now), stopReason: a.kind }));
   const coach = coachName(n);
   if (!coach) return n;
-  const text = alertEventText(a.kind, !!open, coach, c.firstName || "ton élève", a.quoted === true ? "" : note);
+  const text = alertEventText(a.kind, !!open, coach, c.firstName || "ton élève", a.quoted === true ? "" : note, !invitedPhone(n));
   return addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text, ref: { type: "alerte", id, label: ALERT_LABELS[a.kind] } }, now);
 });
 

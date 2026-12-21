@@ -17,6 +17,7 @@ import { NumField, PainScale } from "./session-ui.js";
 import { painWord } from "./session-plan.js";
 import { SLEEP, ENERGY } from "./today-parts.js";
 import { coachReceives, coachUnreached, awareLine, alertLine } from "./coach-reach.js";
+import { ALERT_BUTTON, CHEST } from "./session-sheets.js";
 
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
@@ -79,11 +80,32 @@ function ReadinessForm({ base, mode, me, plan, top }) {
   const [result, setResult] = useState(/** @type {Result|null} */ (null));
   const healthZones = (me.health && Array.isArray(me.health.zones) ? me.health.zones : []).map(z => z.zone);
   const zones = [...ZONES].sort((a, b) => (healthZones.includes(b.id) ? 1 : 0) - (healthZones.includes(a.id) ? 1 : 0));
-  const ready = !!sleep && !!energy && pain !== null && (!pain || (!!zone && score !== null));
+  // « Poitrine » (P1-1) : pas une zone à ménager, un signe grave, comme dans « J'ai mal » : écran d'arrêt et alerte,
+  // sans intensité à donner ni sommeil à remplir d'abord.
+  const chest = !!pain && zone === CHEST;
+  const ready = chest || (!!sleep && !!energy && pain !== null && (!pain || (!!zone && score !== null)));
   const missing = !sleep ? "Dis-moi comment tu as dormi." : !energy ? "Dis-moi ton énergie." : pain === null ? "Une douleur aujourd'hui ?"
     : pain && !zone ? "Où as-tu mal ?" : pain && score === null ? "À quel point ?" : "";
 
+  /**
+   * Signe grave (P1-1) : bouton rouge « Malaise, douleur dans la poitrine, souffle anormal », ou puce « Poitrine ».
+   * Écran d'arrêt d'abord, puis l'alerte (la journée passe au repos) ; sommeil et énergie gardés s'ils sont donnés.
+   * @param {"malaise"|"coeur"} kind @param {string} why
+   */
+  const raise = (kind, why) => {
+    const at = Date.now();
+    const typed = note.trim();
+    const s = sleep, e = energy, h = sleepH;
+    stop(kind === "coeur" ? "coeur" : "autre", E.sessionInProgress(store.get(), me.id, at) ? "seance" : "repos");
+    store.update("Alerte signalée", x => {
+      const n = s && e ? E.saveReadiness(x, { clientId: me.id, sleep: s, energy: e, pain: null, ...(typeof h === "number" ? { sleepH: h } : {}) }, at) : x;
+      return E.reportAlert(n, { clientId: me.id, kind, note: [why, typed].filter(Boolean).join(" ") }, at);
+    }, { undoable: false });
+    nav.go(base, { replace: true });
+  };
+
   const save = () => {
+    if (chest) { raise("coeur", "Douleur dans la poitrine."); return; }
     if (!ready || !sleep || !energy) return;
     const text = pain ? note.trim() : "";
     const danger = text ? detectDanger(text) : null;
@@ -171,16 +193,22 @@ function ReadinessForm({ base, mode, me, plan, top }) {
           <button type="button" class="choice" aria-pressed=${String(pain === true)} onClick=${() => { haptic("tick"); setPain(true); }}><${Icon} name="hand" /><span>Oui</span></button>
         </div>
         ${pain && html`<div class="sa-paindetail stack" style="--gap:16px">
+          <button type="button" class="btn danger block sa-alert-btn" onClick=${() => raise("malaise", "")}>
+            <${Icon} name="shield-alert" /><span>${ALERT_BUTTON}</span>
+          </button>
           <div>
             <div class="sa-q">Où ?</div>
             <div class="sa-zones" role="group" aria-label="Zone de la douleur">
+              <${Chip} key=${CHEST} pressed=${chest} onClick=${() => setZone(CHEST)}>Poitrine<//>
               ${zones.map(z => html`<${Chip} key=${z.id} pressed=${zone === z.id} onClick=${() => setZone(z.id)}>${z.label}<//>`)}
             </div>
           </div>
-          <div>
+          ${chest ? html`<p class="small sa-danger-hint" role="status"><${Icon} name="triangle-alert" size=${16} />
+              <span>Une douleur dans la poitrine doit être prise au sérieux : « Signaler » affiche les numéros d'urgence${reach && coach ? ` et prévient ${coach.firstName}` : ""}.</span></p>`
+            : html`<div>
             <div class="sa-q">À quel point ? <span class="sa-q-word">${score === null ? "De 1 (gêne légère) à 10 (très forte)" : `${score}/10 · ${painWord(score)}`}</span></div>
             <${PainScale} score=${score} onPick=${setScore} />
-          </div>
+          </div>`}
           <div>
             <div class="sa-q">${reach && coach ? `Un mot pour ${coach.firstName} ?` : "Un mot ?"} <span class="sa-q-word">${reach && coach ? `Facultatif, envoyé à ${coach.firstName} comme un message` : "Facultatif, gardé avec ta douleur"}</span></div>
             <${TextArea} value=${note} onInput=${setNote} rows=${2} maxLength=${500} label=${reach && coach ? `Note pour ${coach.firstName}` : "Note sur la douleur"} placeholder="Depuis quand, quel mouvement…" />
@@ -195,7 +223,9 @@ function ReadinessForm({ base, mode, me, plan, top }) {
   <div class="sa-dock">
     <div class="sa-dock-in">
       ${!ready && missing && html`<div class="sa-dock-hint small muted" aria-live="polite">${missing}</div>`}
-      <${Button} size="l" block icon="check" disabled=${!ready} onClick=${save}>${r ? "Mettre à jour" : "Enregistrer"}<//>
+      ${chest
+        ? html`<${Button} size="l" block kind="danger" icon="shield-alert" class="sa-alert-go" onClick=${save}>Signaler<//>`
+        : html`<${Button} size="l" block icon="check" disabled=${!ready} onClick=${save}>${r ? "Mettre à jour" : "Enregistrer"}<//>`}
     </div>
   </div>`;
 }
