@@ -32,7 +32,7 @@ import {
 import { laSeance, effortWordLow, deNom } from "./words.js";
 import { arr, newId, addMessage, decisionOf, patchDecision } from "./ops.js";
 import { ALERT_LABELS, alertsOf, activeAlertsOf, alertEventText, isAlertKind, physicalAlert, withdrawable, withdrawEventText, pressedByMistake, mistakeEventText, clearanceWait } from "./alerts.js";
-import { invitedPhone } from "./reach.js";
+import { invitedPhone, studentAway } from "./reach.js";
 import { cents, payFor, dueCovered, paymentsOfDue, duePaid, paidAhead, dueOnArrival, nextDueAfter, dueDayOf, deMoisOf, restLabel, onDue, shiftDues, withRests, PAY_KINDS } from "./payments.js";
 import { forfaitCounted, renewPlan } from "./forfait.js";
 import { pushPayment, withCount, forfaitMemory, forfaitUses, chargeAbsence, releaseAbsence, countSession, waiveSession, tidyMoney, dueItems, payPlan, overLabel, forfaitLabel } from "./charges.js";
@@ -3011,6 +3011,7 @@ export function syncWorld(world, now) {
       if (c) w = closeForgotten(w, c.id, now); // laissée ouverte plus de sept jours : close à son jour (settle.js)
       if (!c || (c.status && c.status !== "actif")) continue;
       w = startNextProgram(w, c.id, now);
+      if (studentAway(w, clientOf(w, c.id))) continue; // app sur un autre téléphone : rien n'en arrive, ni reçu ni bilan à inventer
       w = syncAgendaDecisions(w, c.id, now);
       w = prepareCheckin(w, c.id, now);
     }

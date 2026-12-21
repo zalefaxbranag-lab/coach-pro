@@ -9,6 +9,7 @@
  * - Jamais : en présentiel (le coach voit l'élève), malade ces trois derniers jours, arrivé depuis moins de trois jours,
  *   en pause. Après une pause, le silence se compte depuis la reprise ; après un passage à distance ou en hybride, depuis
  *   ce jour-là (`aloneSince`, fiche.js) : avant, c'est le coach qui notait.
+ * - Jamais pour un élève dont l'app est sur un autre téléphone (`studentAway`) : en V1, ce qu'il note n'arrive pas ici.
  * - Jamais non plus tant qu'un signe grave ou une douleur forte attend le coach (VE-01) : la carte Sécurité passe avant,
  *   aucune relance type. Une fois vue, ce contact vaut relance : le décrochage laisse une semaine avant de revenir.
  * - La cause est stable : `id` vient de la dernière séance faite (sinon l'arrivée, ou la reprise). Une pesée notée entre
@@ -19,6 +20,7 @@ import { plural, joinFr } from "../lib/format.js";
 import { agenda, moveAt } from "./agenda.js";
 import { lastEntryAt, plannedIn } from "./metrics.js";
 import { resumedOn } from "./pause.js";
+import { studentAway } from "./reach.js";
 import { aloneSince, aloneWords } from "./fiche.js";
 import { rulesOf, daysOf, programFor, programStart, todayOf, tzOf, dn, kn, gap, shift, mondayDn, logsOf, logDays, hasCounted, countsForAgenda, inPersonOn, isNum, isKey, dayKeyOf, dayWord, awaitingInvite, endDot, at } from "./util.js";
 import { jourTxt } from "./words.js";
@@ -180,7 +182,7 @@ function missedSince(c, program, days, from, today) {
  * @param {World} world @param {Client|null|undefined} c @param {number} now @returns {Silence|null}
  */
 export function silenceOf(world, c, now) {
-  if (!c || (c.status && c.status !== "actif") || c.format === "presentiel") return null;
+  if (!c || (c.status && c.status !== "actif") || c.format === "presentiel" || studentAway(world, c)) return null;
   const days = daysOf(world, c.id);
   const program = programFor(world, c.id);
   if (!program || awaitingInvite(c, days)) return null;

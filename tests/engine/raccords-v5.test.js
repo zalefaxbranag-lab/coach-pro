@@ -226,3 +226,21 @@ test("ce qui n'est pas partagé ne fait ni carte de perte rapide, ni proposition
   // Redonné sans les pesées de la période privée : ce que le coach avait déjà vu avant de couper, lui, est de nouveau là.
   assert.equal(loss(E.setConsent(off, { clientId: "sam", scope: "corps", value: true }, now + 60000)), true);
 });
+
+test("élève invité dont l'app est sur un autre téléphone : ni « n'a rien noté », ni séance « manquée », ni bilan vide, ni reçu inventé", async () => {
+  const { startFollow, simulateArrival } = await import("../../src/views/coach/invite-data.js"), t = T(MON, 8);
+  /** @type {World} */
+  const blank = { v: 1, ns: "test", createdAt: t, coach: demoCoach(), clients: [], programs: [], days: {}, messages: [], checkins: [], decisions: [], cards: {}, me: { clientId: null } };
+  const w0 = E.addClient(blank, { firstName: "Sam", level: "complet", format: "distance", timezone: TZ, id: "sam", templateId: "tpl-fullbody-debutant" }, t);
+  assert.equal(E.studentAway(w0, S(w0)), true, "invitation partie : rien d'autre ne part");
+  const away = startFollow(w0, "sam", t), here = simulateArrival(w0, "sam", "Sam", t), later = T(D(12), 9);
+  assert.deepEqual([E.studentAway(away, S(away)), E.studentAway(here, S(here))], [true, false]);
+  /** @param {World} x */
+  const seen = x => { const w = E.syncWorld(x, later); return { silent: E.queue(w, later).some(c => c.type === "decrochage"), label: E.clientState(w, "sam", later).label, checkins: w.checkins.length, told: w.decisions.length,
+    missed: (E.agendaFor(w, "sam", later)?.days || []).filter(d => d.status === "manquee" && !d.absent).length }; };
+  assert.deepEqual(seen(away), { silent: false, label: "Sur son téléphone", checkins: 0, told: 0, missed: 0 });
+  const h = seen(here);
+  assert.ok(h.silent && h.missed > 0 && h.checkins > 0, "sur cet appareil, la règle ne change pas");
+  assert.match(E.clientState(E.syncWorld(away, later), "sam", later).sentence, /en démo, rien n'en arrive ici/);
+  assert.doesNotMatch(E.clientState(E.syncWorld(away, later), "sam", later).detail, /0 séance/);
+});

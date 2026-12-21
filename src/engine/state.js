@@ -21,6 +21,7 @@ import { alertTitle } from "./alerts.js";
 import { whyShared } from "./shared.js";
 import { flaggedAnswers } from "../domain/health.js";
 import { pausesOf, offIn } from "./pause.js";
+import { studentAway } from "./reach.js";
 import { shownName } from "./names.js";
 import { gestureWords, hiddenAs } from "./follow.js";
 import { lastActivityAt, silenceOf, silenceTitle, silenceDone, answersStudent } from "./silence.js";
@@ -182,6 +183,8 @@ export function clientState(world, clientId, now) {
       : pp.daysLeft === 0 ? "Programme : dernier jour aujourd'hui." : `Programme terminé ${pp.daysLeft === 1 ? "demain" : `dans ${pp.daysLeft} jours`}.`);
   }
   if (!ag) return out("info", "Sans programme", "info", `${first} attend son programme.`);
+  // App sur un autre téléphone (V1) : rien n'en arrive ici. Ni « n'a rien noté », ni « Tout roule ».
+  if (studentAway(world, c)) return out("info", "Sur son téléphone", "info", `${first} suit son programme sur son téléphone : en démo, rien n'en arrive ici.`);
   // Bravo
   for (const date of [today, shift(today, -1)]) {
     const recs = recordsOfDay(days[date]); // même compte que la carte « Bravo » et le fil (NC-09)
@@ -257,8 +260,8 @@ function detailOf(world, c, now) {
   if (c.since) parts.push(`Semaine ${Math.max(1, Math.floor(gap(c.since, today) / 7) + 1)}`);
   const program = programFor(world, c.id);
   if (program) {
-    const goal = weekGoal(world, c.id, now);
-    if (goal.text) parts.push(goal.text);
+    const goal = studentAway(world, c) ? null : weekGoal(world, c.id, now); // ses séances n'arrivent pas ici : pas de « 0 sur 3 »
+    if (goal && goal.text) parts.push(goal.text);
     const consent = c.consent || /** @type {any} */ ({});
     if (consent.corps !== false) {
       const m4 = metrics(c, daysOf(world, c.id), shift(today, -27), today, { program, today, viewer: "coach" });
