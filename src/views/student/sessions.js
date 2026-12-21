@@ -109,7 +109,8 @@ export function SessionsView({ base, mode }) {
                   <${Card} class="sa-weekcard">
                     <div class="sa-week" role="list" aria-label="Jours de la semaine">
                       ${week.map(d => {
-                        const st = dayStatus(d);
+                        // Rythme libre : « Suggérée », le même mot que chez le coach (E.plannedWord).
+                        const st = d.status === "prevue" ? { ...dayStatus(d), word: E.plannedWord(ag && ag.schedule.mode) } : dayStatus(d);
                         const isToday = d.date === today;
                         const can = d.status === "faite" ? !!histOf(d) : !!d.sessionId;
                         const label = `${cap(dayName(weekday(d.date)))} ${Number(d.date.slice(8))}${isToday ? ", aujourd'hui" : ""} : ${st.word}${d.name ? `, ${d.name}` : ""}`;

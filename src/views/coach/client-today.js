@@ -8,7 +8,7 @@ import { fmtTime, fmtAgo, fmtDuration, dayShort, weekday, fmtShort, fmtDayRel, t
 import { kg as fmtKg, num, plural, eur } from "../../lib/format.js";
 import {
   todayFor, sessionInProgress, daysOf, tzOf, agendaFor, receiptsFor, undoDecision, dayWord, weightSeries, doneOf, clientOf, nutritionModeOf,
-  programFor, todayOf, logSessionForClient, painAnswered, activeMinutes, moveOptions, aJour, deJour,
+  programFor, todayOf, logSessionForClient, painAnswered, activeMinutes, moveOptions, aJour, deJour, firstSessionPreview, plannedWord,
 } from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
 import { zoneLabel } from "../../domain/zones.js";
@@ -17,7 +17,7 @@ import { WeekDots } from "../../ui/charts.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
-import { asSeenBy, nothingLine, keepUnits, deNom } from "./queue-logic.js";
+import { asSeenBy, nothingLine, keepUnits, deNom, LEVEL_LABEL } from "./queue-logic.js";
 import { MoveSheet } from "../shared/move-sheet.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
@@ -110,16 +110,45 @@ const FormLine = ({ icon, label, tone }) => html`<span class=${`ca-form${tone ? 
 export const NotShared = ({ text }) => html`<${Notice} icon="lock">${text}<//>`;
 
 /**
- * Section « Aujourd'hui ». `waiting` : invitation pas encore ouverte, rien n'est prévu avant son arrivée.
+ * Version courte d'une séance (moteur : `discovery`, `express`), dite pareil dans « Aujourd'hui » et dans la semaine.
+ * La durée n'est pas répétée ici : « Aujourd'hui » la donne, calculée par le moteur.
+ * @param {{ discovery?: boolean, express?: boolean }} x
+ */
+export const shortWords = x => (x.discovery ? "version découverte (1re séance)" : x.express ? "version express (reprise en douceur)" : "");
+
+/**
+ * Ce qui attend un invité à son arrivée, d'après le moteur (`firstSessionPreview` : même calcul que l'agenda). Version
+ * découverte (niveau Essentiel, CB-13) : « Dès que Nadia ouvre l'invitation, sa première séance l'attend en version
+ * découverte, plus courte, car Nadia est au niveau Essentiel : Séance A en 20 min au lieu de 40 min (un échauffement,
+ * puis 3 exercices). La séance entière viendra la fois suivante. » Aucun chiffre écrit à la main.
+ * @param {string} f prénom (ou « ton élève ») @param {import("../../engine/preview.js").FirstSession|null} pv
+ * @param {string} [level] niveau en mots (« Essentiel »)
+ */
+export function waitingLine(f, pv, level = "Essentiel") {
+  const que = /^[aeiouyhàâäéèêëîïôöùûü]/i.test(f) ? "qu'" : "que ";
+  if (!pv) return `Sa première séance l'attend dès ${que}${f} ouvre l'invitation.`;
+  const des = `Dès ${que}${f} ouvre l'invitation`;
+  const dur = pv.minutes ? fmtDuration(pv.minutes) : "";
+  if (pv.discovery) {
+    const instead = dur && pv.fullMinutes && pv.minutes && pv.fullMinutes > pv.minutes ? ` au lieu de ${fmtDuration(pv.fullMinutes)}` : "";
+    return `${des}, sa première séance l'attend en version découverte, plus courte, car ${f} est au niveau ${level} : ${pv.name}${dur ? ` en ${dur}${instead}` : ""} (un échauffement, puis ${plural(pv.exercises, "exercice")}). La séance entière viendra la fois suivante.`;
+  }
+  return `${des}, sa première séance l'attend : ${pv.name}${dur ? `, ${dur}` : ""}.`;
+}
+
+/**
+ * Section « Aujourd'hui ». `waiting` : invitation pas encore ouverte, rien n'est prévu avant son arrivée ; on dit ce qui
+ * l'attendra (sa première séance, en version découverte pour un élève Essentiel).
  * @param {{ w: World, client: Client, now: number, waiting?: boolean }} props
  */
 export function TodaySection({ w, client, now, waiting = false }) {
   if (!waiting) return html`<${TodayBody} w=${w} client=${client} now=${now} />`;
   const f = (!client.provisionalName && client.firstName) || "ton élève";
+  const pv = firstSessionPreview(w, client.id, now);
   return html`<div class="ca-plan">
     <span class="tile neutral" aria-hidden="true"><${Icon} name="send" /></span>
     <div class="grow stack" style="--gap:2px"><span class="strong">Rien de prévu avant son arrivée</span>
-      <span class="small sub">Sa première séance l'attend dès ${/^[aeiouyhàâäéèêëîïôöùûü]/i.test(f) ? "qu'" : "que "}${f} ouvre l'invitation.</span></div>
+      <span class="small sub">${waitingLine(f, pv, LEVEL_LABEL[client.level] || "Essentiel")}</span></div>
   </div>`;
 }
 
@@ -154,7 +183,7 @@ function TodayBody({ w, client, now }) {
       <span class="tile" aria-hidden="true"><${Icon} name="dumbbell" /></span>
       <div class="grow stack" style="--gap:2px">
         <span class="strong clamp1">Prévu aujourd'hui : ${plan.name || "séance"}</span>
-        <span class="small sub">${[plan.minutes ? `environ ${fmtDuration(plan.minutes)}` : "", plural(plan.setsPlanned, "série"), plan.discovery ? "version découverte (1re séance)" : plan.express ? "version express (reprise en douceur)" : "", mode].filter(Boolean).join(" · ")}</span>
+        <span class="small sub">${[plan.minutes ? `environ ${fmtDuration(plan.minutes)}` : "", plural(plan.setsPlanned, "série"), shortWords(plan), mode].filter(Boolean).join(" · ")}</span>
       </div>
     </div>`;
   } else if (plan && plan.sick) session = html`<div class="ca-plan"><span class="tile neutral" aria-hidden="true"><${Icon} name="moon" /></span><span class="strong">${first} est malade : repos aujourd'hui.</span></div>`;
@@ -377,25 +406,69 @@ export function LogSessionSheet({ w, clientId, date, now, onClose, onDone }) {
   <//>`;
 }
 
-/** Statut d'un jour d'agenda en mots + icône + ton. @param {import("../../engine/agenda.js").AgendaDay} d */
-export function dayStatus(d) {
+/**
+ * Statut d'un jour d'agenda en mots + icône + ton. Rythme libre (`mode` « souple ») : une séance à venir est
+ * « Suggérée », pas « Prévue » (l'élève choisit ses jours ; même mot que chez l'élève, `plannedWord`). La version
+ * courte (découverte, express) se lit sous le nom de la séance (`shortWords`), pas dans le statut.
+ * @param {import("../../engine/agenda.js").AgendaDay} d @param {string} [mode] rythme de l'agenda
+ */
+export function dayStatus(d, mode) {
   if (d.inProgress) return { word: "En cours", icon: "dumbbell", tone: "info" };
   if (d.sick) return { word: "Malade", icon: "moon", tone: "neutral" };
   if (d.status === "faite") return { word: d.abandoned ? "Arrêtée" : d.by === "coach" ? "Faite (présentiel)" : "Faite", icon: "circle-check", tone: "ok" };
   if (d.status === "manquee") return { word: "Manquée", icon: "circle-x", tone: "danger" };
   if (d.status === "aujourdhui") return { word: "Aujourd'hui", icon: "circle-dot", tone: "accent" };
-  if (d.status === "prevue") return { word: d.optional ? "Rattrapage possible" : d.discovery ? "Découverte prévue (20 min)" : d.express ? "Express prévue" : "Prévue", icon: "calendar", tone: "neutral" };
+  if (d.status === "prevue") return { word: d.optional ? "Rattrapage possible" : plannedWord(mode), icon: "calendar", tone: "neutral" };
   if (d.movedTo) return { word: "Déplacée", icon: "calendar-clock", tone: "neutral" };
   return { word: "Repos", icon: "moon", tone: "neutral" };
 }
 
-/** Pastilles de la semaine (lundi → dimanche). @param {{ ag: import("../../engine/agenda.js").Agenda }} p */
-export function WeekStrip({ ag }) {
-  const days = ag.week.map(d => ({
-    date: d.date, label: dayShort(weekday(d.date)).slice(0, 1).toUpperCase(), title: fmtShort(d.date),
-    status: /** @type {'faite'|'manquee'|'prevue'|'repos'|'aujourdhui'} */ (d.date === ag.date && d.status !== "faite" && d.status !== "manquee" ? "aujourdhui" : d.status === "faite" || d.status === "manquee" || d.status === "prevue" ? d.status : d.kind === "seance" ? "prevue" : "repos"),
-  }));
-  return html`<${WeekDots} days=${days} />`;
+/**
+ * Séance en présentiel ce jour-là : élève en présentiel, ou jour `coachDays` d'un hybride ; une séance déplacée garde
+ * le présentiel de son jour d'origine. Même règle que la feuille de déplacement (`moveOptions(…).inPerson`) et que
+ * l'agenda (séance jamais décalée) ; vérifiée contre `moveOptions` dans les tests.
+ * @param {Client} client @param {import("../../engine/agenda.js").AgendaDay} d
+ */
+export function inPersonOf(client, d) {
+  if (!client || d.kind !== "seance") return false;
+  if (client.format === "presentiel") return true;
+  if (client.format !== "hybride" || !Array.isArray(client.coachDays)) return false;
+  return client.coachDays.includes(weekday(d.movedFrom || d.date));
+}
+
+/**
+ * Pastilles de la semaine (lundi → dimanche) : celles des jours affichés (`days`, la semaine en cours par défaut ; « La
+ * suivante » : la semaine prochaine, sans « aujourd'hui »). Rythme libre : contour en tirets, « suggérée ».
+ * @param {{ ag: import("../../engine/agenda.js").Agenda, days?: import("../../engine/agenda.js").AgendaDay[], label?: string }} p
+ */
+export function WeekStrip({ ag, days, label }) {
+  const souple = !!ag.schedule && ag.schedule.mode === "souple";
+  const dots = (days || ag.week).map(d => {
+    /** @type {'faite'|'manquee'|'prevue'|'suggeree'|'repos'|'aujourdhui'} */
+    let status = d.date === ag.date && d.status !== "faite" && d.status !== "manquee" ? "aujourdhui" : d.status === "faite" || d.status === "manquee" || d.status === "prevue" ? d.status : d.kind === "seance" ? "prevue" : "repos";
+    if (status === "prevue" && souple && !d.optional) status = "suggeree";
+    return { date: d.date, label: dayShort(weekday(d.date)).slice(0, 1).toUpperCase(), title: fmtShort(d.date), status };
+  });
+  return html`<${WeekDots} days=${dots} label=${label} />`;
+}
+
+/**
+ * La phrase sous la semaine : ce que le coach peut en faire, seulement quand elle a un objet. Jours fixes avec une
+ * séance à déplacer : « Un empêchement ? … » ; rythme libre : l'élève choisit ses jours, rien à déplacer ; suivi en pause
+ * ou terminé : rien n'est prévu. Sinon (rien à déplacer cette semaine) : rien.
+ * @param {Client} client @param {import("../../engine/agenda.js").Agenda} ag @param {boolean} movable
+ * @returns {{ kind: 'move'|'libre'|'pause'|'fin', text: string }|null}
+ */
+export function weekNote(client, ag, movable) {
+  const f = (!client.provisionalName && client.firstName) || "ton élève";
+  if (client.status === "en_pause") return { kind: "pause", text: "Suivi en pause : rien n'est prévu d'ici la reprise, rien à déplacer." };
+  if (client.status === "termine") return { kind: "fin", text: "Suivi terminé : plus rien n'est prévu." };
+  if (ag.schedule.mode === "souple") {
+    const per = ag.schedule.perWeek || 0;
+    return { kind: "libre", text: `Rythme libre : ${f} choisit ses jours${per > 0 ? ` (${plural(per, "séance")} par semaine)` : ""}, rien à déplacer.` };
+  }
+  // Texte lu par un lecteur d'écran ; à l'écran, l'icône du bouton remplace « Déplacer ».
+  return movable ? { kind: "move", text: "Un empêchement ? Touche « Déplacer » pour déplacer une séance à un autre jour." } : null;
 }
 
 const DEC_ICON = { seance_decalee: "calendar-clock", seance_sautee: "calendar-x", rattrapage_propose: "calendar-check", seance_retiree: "calendar-x",
@@ -425,35 +498,51 @@ export function WeekSection({ w, client, now }) {
   };
   // Semaine prochaine (lundi → dimanche suivants) : pour déplacer une séance qui vient après dimanche.
   const nextWeek = ag.days.filter(d => d.date > ag.week[6].date).slice(0, 7);
-  const shown = later && nextWeek.length ? nextWeek : ag.week;
   const fixed = ag.schedule.mode === "fixe";
+  const isLater = fixed && later && nextWeek.length > 0;
+  const shown = isLater ? nextWeek : ag.week;
+  const rows = shown.map(d => ({ d,
+    canMove: fixed && d.kind === "seance" && (d.status === "prevue" || d.status === "aujourdhui") && !d.optional && !d.inProgress
+      && !!moveOptions(w, client.id, d.date, now, "coach") }));
+  // La phrase sous la semaine n'apparaît que si elle a un objet (une séance à déplacer, un rythme libre, une pause).
+  const note = weekNote(client, ag, rows.some(r => r.canMove));
   return html`<div class="stack" style="--gap:14px">
-    <${WeekStrip} ag=${ag} />
-    ${fixed && nextWeek.length > 0 && html`<${Segmented} label="Semaine affichée" value=${later} onChange=${(/** @type {boolean} */ v) => { haptic("tick"); setLater(v); }}
+    <${WeekStrip} ag=${ag} days=${shown} label=${isLater ? "Semaine prochaine" : "Semaine"} />
+    ${fixed && nextWeek.length > 0 && html`<${Segmented} label="Semaine affichée" value=${isLater} onChange=${(/** @type {boolean} */ v) => { haptic("tick"); setLater(v); }}
       options=${[{ value: false, label: "Cette semaine" }, { value: true, label: "La suivante" }]} />`}
-    <ul class="list ca-agenda" aria-label=${later ? "Agenda de la semaine prochaine" : "Agenda de la semaine"}>
-      ${shown.map(d => {
-        const st = dayStatus(d.date === ag.date && d.status === "prevue" ? { ...d, status: "aujourdhui" } : d);
-        const canMove = fixed && d.kind === "seance" && (d.status === "prevue" || d.status === "aujourdhui") && !d.optional && !d.inProgress
-          && !!moveOptions(w, client.id, d.date, now, "coach");
+    <ul class="list ca-agenda" aria-label=${isLater ? "Agenda de la semaine prochaine" : "Agenda de la semaine"}>
+      ${rows.map(({ d, canMove }) => {
+        const st = dayStatus(d.date === ag.date && d.status === "prevue" ? { ...d, status: "aujourdhui" } : d, ag.schedule.mode);
         // Jour quitté : le nom de la séance partie (en gris) et « à jeudi » ; jour d'arrivée : « de lundi ».
         const gone = d.kind !== "seance" && d.movedTo ? ag.days.find(x => x.date === d.movedTo) : null;
         const what = d.kind === "seance" ? d.name || "Séance" : d.movedTo ? (gone && gone.name) || "Séance" : "";
         const moved = d.movedFrom ? deJour(d.movedFrom, ag.date) : d.movedTo ? aJour(d.movedTo, ag.date) : "";
+        const short = d.kind === "seance" && d.status !== "faite" ? shortWords(d) : "";
+        // Hybride : le samedi au club se voit dans la semaine (même règle que la feuille de déplacement).
+        const inPerson = client.format === "hybride" && d.kind === "seance" && (d.status === "prevue" || d.status === "aujourdhui") && inPersonOf(client, d);
+        // Le nom ne se coupe jamais : sur un écran étroit, les étiquettes passent à la ligne sous le nom.
         return html`<li key=${d.date} class=${`row ca-day${d.date === ag.date ? " today" : ""}`}>
           <span class="ca-dayname"><span class="strong">${dayShort(weekday(d.date))}</span><span class="xs muted tnum">${fmtShort(d.date).split(" ").slice(1).join(" ")}</span></span>
-          <span class="grow stack ca-day-what" style="--gap:0">
-            <span class=${`small clamp1${d.movedTo ? " muted" : ""}`}>${what}${d.catchup ? " · rattrapage" : ""}</span>
-            ${moved && html`<span class="xs muted clamp1 ca-moved"><${Icon} name="calendar-clock" /><span class="sr-only">Déplacée </span>${moved}</span>`}
+          <span class="ca-day-main">
+            <span class="stack ca-day-what" style="--gap:0">
+              ${what && html`<span class=${`small ca-day-name${d.movedTo ? " muted" : ""}`}>${what}${d.catchup ? " · rattrapage" : ""}</span>`}
+              ${moved && html`<span class="xs muted ca-moved"><${Icon} name="calendar-clock" /><span><span class="sr-only">Déplacée </span>${moved}</span></span>`}
+              ${short && html`<span class="xs muted ca-short">${short}</span>`}
+            </span>
+            <span class="ca-day-tags">
+              ${inPerson && html`<${Badge} tone="info" icon="users">Présentiel<//>`}
+              <${Status} tone=${st.tone} icon=${st.icon} label=${st.word} />
+            </span>
           </span>
-          <${Status} tone=${st.tone} icon=${st.icon} label=${st.word} />
           ${canMove && html`<button type="button" class="btn ghost ca-tap ca-move" title="Déplacer"
               aria-label=${`Déplacer ${d.name || "la séance"} ${dayWord(d.date, ag.date) === "aujourd'hui" ? "d'aujourd'hui" : `de ${dayWord(d.date, ag.date)}`}`}
               onClick=${() => { haptic("tick"); setMoving(d.date); }}><${Icon} name="calendar-clock" /></button>`}
         </li>`;
       })}
     </ul>
-    ${fixed && html`<p class="xs muted" style="margin:-6px 0 0">${`Un empêchement ? Touche `}<${Icon} name="calendar-clock" class="ca-inline" />${` pour déplacer une séance à un autre jour.`}</p>`}
+    ${note && html`<p class="xs muted ca-week-note">${note.kind === "move"
+      ? html`${"Un empêchement ? Touche "}<${Icon} name="calendar-clock" class="ca-inline" /><span class="sr-only">« Déplacer »</span>${" pour déplacer une séance à un autre jour."}`
+      : note.text}</p>`}
     ${receipts.length > 0 && html`<div class="stack" style="--gap:8px">
       <h3 class="ca-h4">Ce que l'app a ajusté (7 jours)</h3>
       <ul class="list plain">

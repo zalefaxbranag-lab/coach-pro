@@ -25,6 +25,12 @@ export function doneOf(done, planned, unit = "séance") {
   if (d > p) return `${d} ${unit}s faites (${p} ${p > 1 ? "prévues" : "prévue"})`;
   return `${d} ${d > 1 ? `${unit}s` : unit} sur ${p}`;
 }
+/**
+ * Une séance à venir dans la semaine, en un mot, le même pour le coach et pour l'élève : « Prévue » (jours fixes, un
+ * rendez-vous), « Suggérée » (rythme libre : l'élève choisit ses jours, l'agenda ne fait que proposer).
+ * @param {string|null|undefined} mode  rythme de l'agenda (`agenda.schedule.mode`)
+ */
+export const plannedWord = mode => (mode === "souple" ? "Suggérée" : "Prévue");
 /** « la séance A ». @param {string|undefined} name */
 export const laSeance = name => `la ${seanceNom(name)}`;
 /** « Séance A ». @param {string|undefined} name */
