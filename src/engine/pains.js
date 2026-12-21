@@ -11,7 +11,7 @@
  * - Consentement : forme pas partagée (ou pendant une période restée privée), le coach ne sait que les signaux ; la durée se
  *   compte sur eux seuls (`coachPainDays`, shared.js).
  */
-import { painListOf, painEpisode, painFree, isLongPain, isSeverePain, zoneAu, SEVERE_PAIN } from "./readiness.js";
+import { painListOf, painEpisode, painSaid, isLongPain, isSeverePain, zoneAu, SEVERE_PAIN } from "./readiness.js";
 import { rulesOf, daysOf, todayOf, tzOf, gap, shift, logsOf, isNum, isKey, at, dayWord, endDot } from "./util.js";
 import { arr } from "./ops.js";
 import { followOf, gesturesOf, hiddenAs } from "./follow.js";
@@ -132,9 +132,8 @@ function latestOf(days, note, today) {
   for (let d = today; d > note.date; d = shift(d, -1)) {
     const r = days[d] && days[d].readiness;
     if (!r) continue;
-    const p = painListOf(r).find(x => x.zone === note.zone);
-    if (p) return { date: d, score: p.score };
-    if (painFree(r)) return { date: d, score: 0 };
+    const score = painSaid(r, note.zone);
+    if (score !== null) return { date: d, score };
   }
   return null;
 }

@@ -16,10 +16,10 @@ import { fmtDM, mondayOf } from "../lib/dates.js";
 import { agenda, AGENDA_KINDS } from "./agenda.js";
 import { itemHistory, nextTarget, targetHelp } from "./progression.js";
 import { byPercent } from "./max.js";
-import { painOf } from "./readiness.js";
+import { painOn } from "./readiness.js";
 import { repriseOf } from "./reprise.js";
 import { sharedPlan, HEALTH_RULE } from "./session.js";
-import { rulesOf, clientOf, daysOf, programFor, tzOf, at, shift, isNum, sessionOfLog, sessionItems, logsOf, setsOf, todayOf } from "./util.js";
+import { rulesOf, clientOf, daysOf, programFor, tzOf, at, shift, isNum, sessionOfLog, sessionItems, logsOf, setsOf, todayOf, endDot } from "./util.js";
 import { SeanceNom, laSeance, jourTxt, kgTxt, low } from "./words.js";
 import { arr, addDecision, addMessage, decisionOf, patchDecision } from "./ops.js";
 import { coachTargetsOf } from "./nutrition.js";
@@ -64,6 +64,8 @@ export function agendaTexts(ev, own) {
   const t = agendaTexts0(ev);
   return own && /\(ta règle\)\.$/.test(t.rule) ? { ...t, rule: t.rule.replace(/\(ta règle\)\.$/, `(règle fixée pour ${own}).`) } : t;
 }
+/** « à mercredi », « au 3 févr. » (jamais « à le »). @param {string} t `jourTxt` */
+const aTxt = t => (t.startsWith("le ") ? `au ${t.slice(3)}` : `à ${t}`);
 /** @param {AgendaEvent} ev @returns {{title:string, why:string, rule:string}} */
 function agendaTexts0(ev) {
   const jour = jourTxt(ev.date, ev.date);
@@ -71,7 +73,7 @@ function agendaTexts0(ev) {
   const missed = ev.sick ? `Tu étais malade ${jour}` : `Pas faite ${jour}`;
   switch (ev.kind) {
     case "seance_decalee":
-      return { title: `${SeanceNom(ev.name)} décalée${to ? ` à ${to}` : ""}`, why: `${missed} : ${laSeance(ev.name)} passe à ${to || "ta prochaine séance"}.`, rule: RULE_LABELS.decaler };
+      return { title: `${SeanceNom(ev.name)} décalée${to ? ` ${aTxt(to)}` : ""}`, why: endDot(`${missed} : ${laSeance(ev.name)} passe ${to ? aTxt(to) : "à ta prochaine séance"}`), rule: RULE_LABELS.decaler };
     case "seance_sautee":
       return { title: `${SeanceNom(ev.name)} sautée`, why: `${missed} : on passe directement à ${laSeance(ev.nextName)}.`, rule: RULE_LABELS.sauter };
     case "rattrapage_propose":
@@ -79,7 +81,7 @@ function agendaTexts0(ev) {
     case "seance_retiree":
       return { title: `${SeanceNom(ev.name)} retirée`, why: `Pour ne pas accumuler de retard, ${laSeance(ev.name)} est retirée : on reprend avec ${laSeance(ev.nextName)}.`, rule: RULE_LABELS.seance_retiree };
     default:
-      return { title: `Séance express${to ? ` ${to}` : ""}`, why: `Tu as fait une pause : on reprend en douceur avec une séance courte de 20 min${to ? ` ${to}` : ""}.`, rule: RULE_LABELS.seance_express };
+      return { title: `Séance express${to ? ` ${to}` : ""}`, why: endDot(`Tu as fait une pause : on reprend en douceur avec une séance courte de 20 min${to ? ` ${to}` : ""}`), rule: RULE_LABELS.seance_express };
   }
 }
 
@@ -197,14 +199,13 @@ export function progressionDecisions(world, clientId, date, logId, now) {
   const client = clientOf(world, clientId), program = programFor(world, clientId);
   // Programme changé pendant la séance : rien à proposer pour un exercice qui n'y est plus.
   const kept = log.session ? new Set(arr((program || { sessions: [] }).sessions).flatMap(s => sessionItems(s).map(it => it.id))) : null;
-  const pain = painOf(day && day.readiness);
   const subbed = new Set(arr(log.subs).map(s => s && s.itemId));
   const sets = setsOf(log);
   let w = world;
   for (const it of sessionItems(session)) {
     if (subbed.has(it.id) || !sets.some(s => s.itemId === it.id) || (kept && !kept.has(it.id))) continue;
     const ex = getExercise(it.exerciseId);
-    if (pain && pain.score > 0 && ex && ex.zones.includes(pain.zone)) continue;
+    if (ex && painOn(day && day.readiness, ex.zones)) continue;
     const before = shift(date, 1);
     const hist = itemHistory(days, it.id, it.exerciseId || null, before, 3, it.exerciseId);
     // Comme la prochaine séance la montrera (remontée, retour à une charge d'avant, « % du max »), sans la coupure éventuelle.

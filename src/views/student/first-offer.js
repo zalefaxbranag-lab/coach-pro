@@ -7,6 +7,7 @@
 import { tsAt } from "../../lib/dates.js";
 import * as E from "../../engine/index.js";
 import { shortCount } from "./session.js";
+import { lightWords, lowerFirst } from "./session-plan.js";
 import { NB } from "./settings-words.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
@@ -45,7 +46,7 @@ export function planCount(plan) {
  * @param {TodayPlan} plan
  */
 export function versionOf(plan) {
-  if (plan.mode === "legere") return "Marche et mobilité, sans charge";
+  if (plan.mode === "legere") return `${lightWords(plan)}, sans charge`;
   if (plan.discovery) return "Version découverte";
   if (plan.express) return "Version express";
   return "";
@@ -58,7 +59,7 @@ export function versionOf(plan) {
  */
 export function shortWords(plan) {
   if (!plan) return "";
-  const v = plan.mode === "legere" ? "marche et mobilité" : plan.discovery ? "version découverte" : plan.express ? "version express" : "";
+  const v = plan.mode === "legere" ? lowerFirst(lightWords(plan)) : plan.discovery ? "version découverte" : plan.express ? "version express" : "";
   return v && plan.minutes ? `${v}, ${plan.minutes} min` : v;
 }
 
@@ -69,7 +70,7 @@ export function shortWords(plan) {
  */
 export function clearanceLine(plan) {
   if (!plan.clearance || plan.mode !== "legere") return "";
-  return `Marche et mobilité${plan.minutes ? `, ${plan.minutes} min` : ""}${NB}: tes séances restent douces jusqu'au feu vert d'un médecin.`;
+  return `${lightWords(plan)}${plan.minutes ? `, ${plan.minutes} min` : ""}${NB}: tes séances restent douces jusqu'au feu vert d'un médecin.`;
 }
 
 /**

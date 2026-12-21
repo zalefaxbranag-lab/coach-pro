@@ -158,8 +158,16 @@
  * @typedef {{ id:string, at:number, kind:'coeur'|'malaise'|'respiration'|'idees_noires'|'autre', note?:string,
  *   logId?:string, source?:'texte'|'bouton', msgId?:string, withdrawnAt?:number }} Alert */
 /** @typedef {{ at:number, sleepH?:number, sleep?:1|2|3, energy?:1|2|3,
- *   pain:{zone:string, score:number, note?:string}|null, afterSick?:'oui'|'unpeu', late?:number }} Readiness
- * afterSick : réponse à « Tu vas mieux ? » le lendemain d'un jour malade (« un peu » : séance légère ce jour-là). */
+ *   pain?:{zone:string, score:number, note?:string}|null, pains?:{zone:string, score:number, note?:string}[], noPain?:string[],
+ *   afterSick?:'oui'|'unpeu', afterAlert?:'oui'|'non', late?:number }} Readiness
+ * pain : la plus forte douleur du jour ; null : « aucune douleur » ; absent : rien de dit (« Tu vas mieux ? » seul, ou une
+ *   nuit notée alors qu'une douleur forte d'un jour d'avant attend toujours des nouvelles, VE-01).
+ * pains : toutes les douleurs du jour, une par zone, la plus forte d'abord ; seulement s'il y en a au moins deux (VE-04).
+ *   Se lisent avec `painListOf` (engine/readiness.js).
+ * noPain : zones dont l'élève a dit « je n'ai plus mal » aujourd'hui (réponse à « Ton genou aujourd'hui ? », ou douleur retirée).
+ * late : noté après coup, à cet instant (engine/hier.js).
+ * afterSick : réponse à « Tu vas mieux ? » le lendemain d'un jour malade (« un peu » : séance légère ce jour-là).
+ * afterAlert : réponse à « Comment ça va depuis ? » après un signe grave d'un jour d'avant (« non » : repos ce jour-là). */
 /** @typedef {{ id:string, sessionId:string, name:string, mode:'normale'|'prudente'|'legere',
  *   status:'en_cours'|'faite'|'abandonnee', startedAt:number, endedAt?:number, sets:SetLog[], rpe?:number,
  *   note?:string, by:'eleve'|'coach', subs:{itemId:string, from:string, to:string, why:string}[],

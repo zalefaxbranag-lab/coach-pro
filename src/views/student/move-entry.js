@@ -163,7 +163,7 @@ export function useMoveFlow({ w, me, now, base, mode }) {
     const token = store.update("Séance remise à son jour", x => E.unmoveSession(x, { clientId: me.id, date: b.to, by: "eleve" }, at));
     if (!token) { toast("Cette séance ne peut plus changer de jour.", { tone: "info" }); return; }
     haptic("ok");
-    toast(`${b.name}${NB}: remise ${E.aJour(b.from, E.todayOf(me, at))}.`, { tone: "ok", undo: () => store.revert(token) });
+    toast(E.endDot(`${b.name}${NB}: remise ${E.aJour(b.from, E.todayOf(me, at))}`), { tone: "ok", undo: () => store.revert(token) });
   };
   const rb = reach && reach.back && me ? reach.back : null;
   // Seulement tant que le retour est possible (jour d'origine encore libre, pas passé).

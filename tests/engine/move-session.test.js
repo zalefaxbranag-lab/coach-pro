@@ -159,7 +159,7 @@ test("avancer une séance : mercredi → aujourd'hui (mardi), puis mercredi rest
   // Le lendemain : repos, avec le mot juste.
   const wed = /** @type {any} */ (E.agendaFor(y, "alex", T("2026-12-02", 10)));
   assert.equal(wed.today.kind, "repos");
-  assert.equal(wed.today.why, "Séance B avancée à hier. Prochaine séance vendredi : Séance C.");
+  assert.equal(wed.today.why, "Séance B faite en avance hier. Prochaine séance vendredi : Séance C.");
 });
 
 test("séance faite quand même le jour de départ : le déplacement ne compte plus", () => {

@@ -9,7 +9,7 @@ import { kg as fmtKg, eur, plural } from "../../lib/format.js";
 import { GOALS, itemsOf, programSummary } from "../../domain/program.js";
 import { HEALTH_QUESTIONS } from "../../domain/health.js";
 import { zoneLabel } from "../../domain/zones.js";
-import { nutritionModeOf, countsForAgenda } from "../../engine/index.js";
+import { nutritionModeOf, countsForAgenda, painListOf } from "../../engine/index.js";
 import { mealNums } from "../../domain/plausible.js";
 import { SCOPES } from "./privacy-scopes.js";
 import { equipLabel } from "./onboarding-solo.js";
@@ -234,7 +234,7 @@ export function myDataHtml(w, clientId, now, tz, load = null) {
     }
     const r = d.readiness;
     if (r) {
-      const pain = r.pain && Number.isFinite(r.pain.score) ? `douleur ${r.pain.score} sur 10${r.pain.zone ? ` (${zoneLabel(r.pain.zone).toLowerCase()})` : ""}` : "pas de douleur";
+      const pain = painListOf(r).map(p => `douleur ${p.score} sur 10 (${zoneLabel(p.zone).toLowerCase()})`).join(", ") || (r.pain === null ? "pas de douleur" : ""); // une par zone (VE-04)
       forme.push([dayText(k), esc([SLEEP_WORDS[r.sleep] || "", Number.isFinite(r.sleepH) ? `${hoursText(r.sleepH)} de sommeil` : "", ENERGY_WORDS[r.energy] || "", pain].filter(Boolean).join(", "))]);
     }
     if (d.weight && Number.isFinite(d.weight.kg)) weights.push([dayText(k), esc(fmtKg(d.weight.kg))]);

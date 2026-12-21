@@ -216,11 +216,11 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
   useEffect(() => {
     const before = prevPlan.current;
     prevPlan.current = plan;
-    const pain = plan.readiness && plan.readiness.pain;
-    const was = before.readiness && before.readiness.pain;
-    if (!pain || (was && was.zone === pain.zone && was.score === pain.score) || sheet?.kind === "pain") return;
+    const was = E.painListOf(before.readiness);
+    const pain = E.painListOf(plan.readiness).find(p => !was.some(x => x.zone === p.zone && x.score === p.score));
+    if (!pain || sheet?.kind === "pain") return;
     const R = E.rulesOf(w, me.id);
-    const note = /** @type {{note?: string}} */ (pain).note;
+    const note = pain.note;
     // Douleur forte : la séance s'arrête (écran « Séance arrêtée »), rien à adapter ni à continuer.
     if (E.isSeverePain(pain.score, note)) return;
     const prudent = plan.mode === "prudente" && before.mode !== "prudente";

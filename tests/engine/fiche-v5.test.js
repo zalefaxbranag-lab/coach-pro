@@ -239,7 +239,8 @@ test("C17 retirer : le paiement en attente s'en va, un paiement déjà encaissé
   assert.deepEqual(S(E.removeSession(w, a, T(D(1), 9))).billing.payments, []);
   const paid = E.markPaid(w, { clientId: "sophie", paymentId: S(w).billing.payments[0].id }, T(D(0), 20));
   const n = E.removeSession(paid, a, T(D(1), 9));
-  assert.deepEqual(S(n).billing.payments, S(paid).billing.payments, "l'argent reçu reste noté");
+  const kept = (/** @type {World} */ x) => S(x).billing.payments.map(p => [p.id, p.date, p.amount, p.status, p.paidOn, p.label]);
+  assert.deepEqual(kept(n), kept(paid), "l'argent reçu reste noté");
   assert.equal(logsOn(n, D(0)).length, 0);
   assert.equal(E.sessionCharge(S(paid), logsOn(paid, D(0))[0], D(0))?.cashed, 45);
 });
@@ -383,6 +384,17 @@ test("C17 séance oubliée d'avant le cycle en cours : elle se note avec le prog
   assert.deepEqual(days.map(d => d.logs.length), [0, 0, 0, 0, 0, 0, 0, 1]);
   const late = loggableDays(w, S(w), T(D(40), 9), D(12));
   assert.deepEqual([late.length, late[15].date], [16, D(12)]);
+});
+
+test("C17 passage à distance : la feuille s'ouvre sur la dernière séance avec le coach restée sans rien de noté", async () => {
+  const { lastUnnoted } = await import("../../src/views/coach/client-today.js");
+  let w = log(sophie(), D(0)); // mercredi et vendredi : rien de noté
+  w = E.updateClient(E.syncWorld(w, T(D(7), 9)), { clientId: "sophie", patch: { format: "distance" } }, T(D(7), 9));
+  const last = (/** @type {string} */ k, x = w) => lastUnnoted(x, S(x), T(k, 10));
+  assert.equal(last(D(7)), D(4));
+  assert.equal(last(D(8)), D(4), "le lundi à distance pas fait n'est pas une séance avec le coach");
+  assert.equal(last(D(7), E.logSessionForClient(w, { clientId: "sophie", date: D(4) }, T(D(7), 10))), D(2), "notée : celle d'avant");
+  assert.equal(last(D(20)), "", "plus de deux semaines après : plus rien à proposer");
 });
 
 /* ================= C16 : promesse de réponse ================= */

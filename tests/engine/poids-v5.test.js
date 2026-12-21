@@ -226,6 +226,13 @@ test("VE-07 cible du coach d'avant la grossesse : sous ses besoins, elle n'est p
   // La réponse redevient « non » : la cible du coach revient.
   const no = E.answerHealth(w, { clientId: "nadia", answers: NOHEALTH }, T(MON, 13));
   assert.equal(E.nutritionFor(no, "nadia", T(addDays(MON, 2), 9))?.target?.kcal, 1500);
+  // Perte trop rapide que personne ne voit (poids pas partagé) : pareil, et le coach lit une phrase sans rien du poids.
+  let f = E.updateClient(weigh(nadia(), MON, 28, i => 70 - (i * 0.95) / 7), { clientId: "nadia", targets: { kcal: 1500, protein: 100 } }, T(MON, 10));
+  assert.equal(E.nutritionFor(f, "nadia", T(addDays(MON, 27), 9))?.target?.kcal, 1500, "le coach voit le poids : il décide");
+  f = E.setConsent(f, { clientId: "nadia", scope: "corps", value: false }, T(addDays(MON, 27), 9));
+  const g = E.nutritionFor(f, "nadia", T(addDays(MON, 27), 10));
+  assert.deepEqual([g?.held, g?.target?.rest], [1500, true]);
+  assert.doesNotMatch(sp(g?.coachNote), /poids|\d kg/);
 });
 
 test("VE-07 dit autrement : un message, un bilan ou l'assistant suffisent ; « Ce n'est pas ça » et le questionnaire font foi ; le privé le reste", () => {
@@ -302,6 +309,32 @@ test("VE-07 même famille : mineur, poids déjà bas, alimentation, feu vert att
   assert.notEqual(E.careOf(nad(cleared), E.daysOf(cleared, "nadia"), addDays(DUE, 95))?.kind, "alimentaire");
   const leg = E.reportAlert(base, { clientId: "nadia", kind: "autre", note: "mollet rouge et chaud", source: "texte" }, T(DUE, 12));
   assert.equal(E.careOf(nad(leg), E.daysOf(leg, "nadia"), DUE)?.kind, "feu_vert");
+});
+
+test("VE-07 « Mon profil » sans coach : la même phrase qu'Aujourd'hui, jamais une cible en déficit promise, ni celle d'un ancien coach", async () => {
+  const { formOf, targetLine } = await import("../../src/views/student/solo-profile.js");
+  const day = addDays(DUE, 1), now = T(day, 9);
+  /** @param {World} w @param {number} [kcal] cible fixée par le coach d'avant */
+  const alone = (w, kcal) => {
+    const s = /** @type {World} */ (E.soloWorldFrom(kcal ? E.updateClient(w, { clientId: "nadia", targets: { kcal, protein: 100 } }, T(DUE, 10)) : w, "nadia", T(DUE, 11)));
+    const me = nad(s), say = (/** @type {any} */ f = {}) => sp(targetLine(s, me, { ...formOf(me), ...f }, now));
+    return { s, me, say, why: sp(E.nutritionFor(s, "nadia", now)?.why) };
+  };
+  const base = plateau(), answer = (/** @type {any} */ h) => E.answerHealth(base, { clientId: "nadia", answers: { ...NOHEALTH, ...h } }, T(DUE, 9));
+  // Sans raison : la cible du calcul, ou celle d'avant.
+  assert.match(alone(base).say(), /^Ta cible : 1 \d{3} kcal par jour, en moyenne sur la semaine\. Calculée d'après ton poids/);
+  assert.match(alone(base, 1400).say(), /^Ta cible reste : 1 400 kcal/);
+  const fast = weeksOf(weigh(nadia(), MON, 23, i => 70 - (i * 0.95) / 7), 3), low = plateau({}, () => 49);
+  for (const [w, re] of /** @type {[World, RegExp][]} */ ([[answer({ grossesse: true }), /^Grossesse ou accouchement récent/], [low, /L'app ne propose pas de manger moins/], [answer({ malaise: true }), /L'app attend le feu vert d'un médecin/], [fast, /Ton poids baisse vite en ce moment/]])) {
+    const free = alone(w), old = alone(w, 1400);
+    assert.match(free.say(), re);
+    assert.equal(free.say(), free.why, "les mêmes mots qu'Aujourd'hui");
+    assert.equal(old.say(), `Ta cible de 1 400 kcal n'est pas affichée en ce moment. ${old.why}`);
+    assert.doesNotMatch(old.why, /1 400|undefined/);
+    assert.notEqual(E.nutritionFor(old.s, "nadia", now)?.target?.kcal, 1400);
+    const t = E.nutritionFor(free.s, "nadia", now)?.target;
+    assert.ok(!t || t.rest, "jamais un déficit");
+  }
 });
 
 test("textes de santé : vocabulaire permis, aucun genre supposé, aucun chiffre de poids", () => {

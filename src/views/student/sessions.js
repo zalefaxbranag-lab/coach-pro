@@ -244,7 +244,7 @@ export function SessionsView({ base, mode }) {
                 <section class="section" aria-labelledby="sa-prog-h">
                   <div class="section-head"><h2 class="h3" id="sa-prog-h">Ton programme</h2><span class="small muted">${scheduleText(program)}</span></div>
                   ${coachNotes && html`<${Card} class="sa-prognotes">
-                    <div class="eyebrow">${coach ? `Le mot de ${coach.firstName} sur ton programme` : "Notes du programme"}</div>
+                    <div class="eyebrow">${coach ? `Le mot ${E.deNom(coach.firstName)} sur ton programme` : "Notes du programme"}</div>
                     <p class="pre wrap-any sa-pre-notes mt4">${coachNotes}</p>
                   <//>`}
                   <div class=${cx("list", coachNotes && "mt12")}>

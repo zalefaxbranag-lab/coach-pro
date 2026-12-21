@@ -225,8 +225,7 @@ function applyForme(w, clientId, a, now, said) {
   if (p && typeof p === "object" && isZone(p.zone) && isNum(p.score) && p.score >= 0 && p.score <= 10) {
     const score = Math.round(p.score);
     const after = /** @type {any} */ ((E.daysOf(n, clientId)[today] || {}).readiness || null);
-    const curPain = after && after.pain ? after.pain : null;
-    const same = curPain ? curPain.zone === p.zone && curPain.score === score : score === 0;
+    const same = E.painSaid(after, p.zone) === score; // ce qu'aujourd'hui dit déjà de CETTE zone (VE-04)
     if (!same) {
       const note = typeof p.note === "string" && p.note.trim() ? p.note : painNote(said, p.zone);
       n = E.reportPain(n, note ? { clientId, zone: p.zone, score, note } : { clientId, zone: p.zone, score }, now);

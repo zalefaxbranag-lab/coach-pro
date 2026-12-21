@@ -334,25 +334,28 @@ export function WithdrawAlert({ me, alert, coach }) {
 function PainStopped({ base, me, w, today, coach }) {
   const nav = useNav();
   const day = E.daysOf(w, me.id)[today.date];
-  const pain = E.painOf(day && day.readiness);
+  // Toutes les douleurs fortes du jour (VE-04), et la conduite de chacune quand elle n'est pas la même (un genou, la tête).
+  const strong = E.painListOf(day && day.readiness).filter(p => E.isSeverePain(p.score, p.note));
+  const acts = strong.filter((p, i) => strong.findIndex(x => E.painAdvice(x.zone) === E.painAdvice(p.zone)) === i);
   const logs = day && Array.isArray(day.sessions) ? day.sessions : [];
   const log = logs.find(l => l && /** @type {any} */ (l).stopReason === "douleur") || null;
   const did = log ? notedWords(E.logSetCounts(w, me.id, log), E.warmWord(log)) : ""; // NE-06
   const mins = log ? E.activeMinutes(log) : null;
-  const note = pain && typeof /** @type {any} */ (pain).note === "string" ? /** @type {any} */ (pain).note.trim() : "";
   return html`<div class="scroll"><${TopBar} title="Séance du jour" fallback=${base} />
     <div class="page stack" style="--gap:16px">
       <div class="card pad-l sa-donetoday" role="status">
         <div class="hstack"><span class="sa-alldone-ico danger" aria-hidden="true"><${Icon} name="shield-alert" /></span>
           <div class="grow"><h2 class="h2">${log ? "Séance arrêtée" : "Pas de séance aujourd'hui"}</h2>
             ${log && html`<div class="sub tnum">${[log.name, mins ? fmtDuration(mins) : "", did].filter(Boolean).join(" · ")}</div>`}</div></div>
-        ${pain && html`<p class="strong mt12">${painWord(pain.score)} ${E.zoneAu(pain.zone)} · ${pain.score}/10</p>`}
-        ${note && html`<p class="small sub mt4">« ${note} »</p>`}
-        <p class="sub sa-p mt8">Une douleur aussi forte est un signal d'arrêt : ne force pas, aucun exercice ne la remplace aujourd'hui.</p>
+        ${strong.map(p => html`<div class="mt12" key=${p.zone}><p class="strong sa-p">${painWord(p.score)} ${E.zoneAu(p.zone)} · ${p.score}/10</p>
+          ${p.note && html`<p class="small sub mt4">« ${p.note} »</p>`}</div>`)}
+        <p class="sub sa-p mt8">Une douleur aussi forte est un signal d'arrêt : ne force pas, et pas d'autre exercice à la place aujourd'hui.</p>
       </div>
       <div class="card pad-l">
         <div class="eyebrow sa-sheet-eyebrow">Ce que tu fais maintenant</div>
-        <ol class="sa-howto-steps">${E.SEVERE_PAIN_STEPS.map(t => html`<li key=${t}>${t}</li>`)}</ol>
+        ${acts.map(p => html`<div key=${p.zone} class="sa-steps-of">
+          ${acts.length > 1 && html`<div class="strong small">Pour ${E.zoneTon(p.zone)}</div>`}
+          <ol class="sa-howto-steps">${E.painAdvice(p.zone).steps.map(t => html`<li key=${t}>${t}</li>`)}</ol></div>`)}
         <div class="mt12"><${LinkButton} href="tel:15" kind="danger-soft" block icon="phone" label="Appeler le 15">Appeler le 15<//></div>
       </div>
       ${coach && (coachReceives(w)

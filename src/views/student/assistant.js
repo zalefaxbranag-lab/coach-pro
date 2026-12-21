@@ -47,7 +47,7 @@ export function AssistantView({ base, mode = "demo" }) {
   const me = w.clients.find(c => c.id === w.me.clientId) || null;
   const coach = mode === "solo" ? null : w.coach;
   const coachName = coach ? coach.firstName : "";
-  const title = coach ? `L'assistant de ${coachName}` : "Ton assistant";
+  const title = coach ? `L'assistant ${E.deNom(coachName)}` : "Ton assistant";
   const turns = useMemo(() => (me && w.assistant && Array.isArray(w.assistant[me.id]) ? w.assistant[me.id] : []), [w.assistant, me]);
   const questionsOff = !!coach && E.rulesOf(w).assistant === "saisies";
   const online = aiAvailable();

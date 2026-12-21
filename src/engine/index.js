@@ -19,8 +19,11 @@ export { nextTarget, itemHistory, incrementFor, recordable, isRecordSet, mainIte
 // Charges en « % du max » : le max de l'élève (noté par le coach ou estimé) et les kilos du plan.
 export { percentMaxes, percentKg } from "./progression.js";
 export { byPercent } from "./max.js";
-export { readinessMode, painOf, painListOf, painsNow, longPain, zoneAu, zoneLe, zoneDu, isSeverePain, severePainWhy, SEVERE_PAIN, SEVERE_PAIN_DO, SEVERE_PAIN_STEPS, PAIN_WATCH } from "./readiness.js";
+export { readinessMode, painOf, painsNow, longPain, zoneAu, zoneLe, zoneDu, isSeverePain, severePainWhy, SEVERE_PAIN, PAIN_WATCH } from "./readiness.js";
 export { painAnswered, painToFollow, recoveryToFollow, PAIN_FOLLOW, PAIN_WORSE, AFTER_SICK_SOFT } from "./readiness.js";
+// Plusieurs douleurs le même jour, une par zone (VE-04), et celles qui attendent des nouvelles (VE-01).
+export { painListOf, painOn, painSaid, painsToFollow, strongPending, STRONG_DAYS, painAdvice, painsAu, zoneTon, zonesTon, askedText, severeText } from "./readiness.js";
+export { withPains, isSignal, alertToFollow } from "./hurt.js";
 export { metrics, rapidLoss, plannedIn, exerciseSeries, weightSeries, weeklyAdherence, sessionsCounted, exercisesOf, recordsOf, sessionList, freeList, freeOf, PRS_MAX } from "./metrics.js";
 // Ce que le coach voit (partages, périodes privées), poids, prudence sur les calories, propositions encore vraies.
 export { coachDays, coachDaysOf, coachPainDays, coachSees, coachWhy, hiddenCount, privateCount, SHARE_SCOPES } from "./shared.js";
@@ -28,7 +31,7 @@ export { weightTrend, lastWeighIn, lowWeight, lossNotice, ackLoss } from "./weig
 export { careOf, careForCoach, pregnancyCare, saysPregnant, noteSaid, clearSaid } from "./care.js";
 export { stillTrue, pruneProposals } from "./proposals.js";
 export { coachCheckin, sharedMetrics } from "./checkin.js";
-export { nutritionFor, coachNutrition, baseTargets, nutritionModeOf, coachTargetsOf, targetFor, weekIntake, NUTRITION_MODES, mealCheck, mealEmpty, mealMoment, MEAL_MOMENTS } from "./nutrition.js";
+export { nutritionFor, coachNutrition, baseTargets, nutritionModeOf, coachTargetsOf, targetFor, careLine, weekIntake, NUTRITION_MODES, mealCheck, mealEmpty, mealMoment, MEAL_MOMENTS } from "./nutrition.js";
 export { alertsOf, activeAlertsOf, withdrawable, pressedByMistake, alertWhat, physicalAlertsOf, clearanceWait, ALERT_LABELS, ALERT_KINDS } from "./alerts.js";
 export { weeklyCheckin, currentCheckin, dueOf, checkinId, checkinOpen, autoSummary, recordsLine, deloadTitle, decisionTitle } from "./checkin.js";
 export { queue, board, allClear, draftFor, decisionSentence, MAX_CARDS, forfaitSoon, FORFAIT_SOON_LEFT, FORFAIT_SOON_DAYS, proposalExpired } from "./queue.js";
@@ -45,7 +48,7 @@ export { BREAK_DAYS, REPRISE_DAYS, repriseOf, repriseCut, repriseWhy, breakWords
 export { receiptsFor, canUndo, agendaTexts, isSafetyAdaptation, doneOnReplacement, isSupersededReplacement } from "./decisions.js";
 export { autopilot, SAVED_MINUTES, BILAN_REVIEW_MINUTES, bilansReviewMinutes } from "./autopilot.js";
 export { cycleInfo, coachCycleView } from "./cycle.js";
-export { doneOf, plannedWord, laSeance, EFFORT_WORDS, effortWord, effortWordLow } from "./words.js";
+export { doneOf, plannedWord, laSeance, EFFORT_WORDS, effortWord, effortWordLow, deEx, deNom } from "./words.js";
 // Records d'une séance ou d'une journée, chacun cité : carte « Bravo », fiche et fil disent la même chose (NC-09).
 export { recordsOfSets, recordsOfDay, recordsList, recordsSentence, recordsWord } from "./records.js";
 // « Bonjour » ou « Bonsoir » selon l'heure, la même règle pour le coach et l'élève (NC-11).
@@ -55,7 +58,7 @@ export { firstSessionPreview } from "./preview.js";
 // Forfait : compte (absences décomptées comprises) et fin (agenda, sinon estimation), les mêmes partout.
 export { forfaitUsage, forfaitUsedText, forfaitEndFor } from "./forfait.js";
 export {
-  saveReadiness, setSick, answerRecovery, startSession, logSet, logSets, updateSet, removeSet, substituteItem, reportPain, finishSession,
+  saveReadiness, setSick, answerRecovery, answerAlert, startSession, logSet, logSets, updateSet, removeSet, substituteItem, reportPain, finishSession,
   abandonSession, END_REASONS, logWeight, logMeal, removeMeal, setHabit, logCycle, setCycleSettings, sendMessage, react, markSeen,
   submitCheckin, validateCheckin, archiveCheckins, setConsent, coachViewed, answerHealth, ackHealth, addZone, removeZone, acceptInvite,
   approveDecision, refuseDecision, undoDecision, cardDone, cardLater, assignProgram, propagateTemplate, updateProgram,

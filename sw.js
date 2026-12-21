@@ -3,7 +3,7 @@
    même origine (zalefaxbranag-lab.github.io) a les siens : on n'y touche jamais. Si un autre service worker vide nos
    caches, on se replie sur le réseau et on remet en cache au passage. */
 // <precache> (écrit par tools/sw-manifest.mjs : ne pas modifier à la main)
-const BUILD = "1520488140d3";
+const BUILD = "23249437c529";
 const FILES = [
   "./",
   "fonts/inter-tight.woff2",
@@ -16,6 +16,7 @@ const FILES = [
   "manifest.webmanifest",
   "src/ai/actions.js",
   "src/ai/fallback.js",
+  "src/ai/pains.js",
   "src/ai/relay.js",
   "src/ai/safety.js",
   "src/app.js",
@@ -28,6 +29,7 @@ const FILES = [
   "src/demo/simulate.js",
   "src/domain/beginner.js",
   "src/domain/drawings.js",
+  "src/domain/effort.js",
   "src/domain/exercises.js",
   "src/domain/health.js",
   "src/domain/howto.js",
@@ -50,6 +52,7 @@ const FILES = [
   "src/engine/forfait.js",
   "src/engine/fuseau.js",
   "src/engine/hier.js",
+  "src/engine/hurt.js",
   "src/engine/index.js",
   "src/engine/max.js",
   "src/engine/metrics.js",
@@ -76,6 +79,7 @@ const FILES = [
   "src/engine/silence.js",
   "src/engine/state.js",
   "src/engine/subjects.js",
+  "src/engine/swap.js",
   "src/engine/util.js",
   "src/engine/weight.js",
   "src/engine/weights.js",
@@ -207,6 +211,7 @@ const FILES = [
   "src/views/student/onboarding-flow.js",
   "src/views/student/onboarding-solo.js",
   "src/views/student/onboarding.js",
+  "src/views/student/pains-field.js",
   "src/views/student/past-day.js",
   "src/views/student/past-session.js",
   "src/views/student/past-words.js",
