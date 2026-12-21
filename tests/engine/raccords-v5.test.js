@@ -137,6 +137,54 @@ test("format changé : les séances en présentiel d'avant attendent toujours le
   assert.equal(E.clientState(E.syncWorld(n, T(D(11), 9)), "sam", T(D(11), 9)).sentence, `${said}.`);
 });
 
+test("séance payée puis retirée : l'argent reçu vaut pour ce jour-là, jamais demandé deux fois ; un autre jour, c'est une autre séance", () => {
+  let w = E.logSessionForClient(sam({ format: "presentiel" }, { formula: "seance", price: 45 }), { clientId: "sam", date: D(0) }, T(D(0), 19));
+  const a = { clientId: "sam", date: D(0), logId: logsOn(w, D(0))[0].id }, key = S(w).billing.payments[0].id;
+  w = E.markPaid(w, { clientId: "sam", paymentId: key }, T(D(0), 20));
+  const off = E.removeSession(E.syncWorld(w, T(D(1), 9)), a, T(D(1), 9)), paid = [`${D(0)} 45 paye`];
+  assert.deepEqual(pays(off), paid);
+  const card = cards(off, D(1)).find(c => c.ref && c.ref.kind === "absence");
+  assert.match(card?.why || "", /^Déjà payée \(45/);
+  assert.ok(!card?.actions.some(x => x.id === "decompter"), "rien à facturer une deuxième fois");
+  const again = E.syncWorld(E.logSessionForClient(off, { clientId: "sam", date: D(0) }, T(D(1), 10)), T(D(1), 11));
+  assert.deepEqual(pays(again), paid);
+  assert.equal(E.sessionCharge(S(again), logsOn(again, D(0))[0], D(0))?.cashed, 45, "c'est son paiement");
+  assert.deepEqual(pays(E.logSessionForClient(off, { clientId: "sam", date: D(1) }, T(D(1), 19))), [...paid, `${D(1)} 45 en_attente`]);
+  // Payée en partie : le reste n'est plus demandé (la feuille le dit avant de retirer), ce qui est reçu reste.
+  const part = E.takePayment(E.logSessionForClient(sam({ format: "presentiel" }, { formula: "seance", price: 45 }), { clientId: "sam", date: D(0), id: "s1" }, T(D(0), 19)), { clientId: "sam", key: "pay_s1", amount: 30 }, T(D(0), 20));
+  assert.deepEqual(pays(part), [`${D(0)} 30 paye`, `${D(0)} 15 en_attente`]);
+  assert.deepEqual(pays(E.removeSession(part, { ...a, logId: "s1" }, T(D(1), 9))), [`${D(0)} 30 paye`]);
+});
+
+test("« Modifier la fiche » : le tarif se dit avec la phrase de la carte « Formule et tarif », seulement quand la règle change", async () => {
+  const { ficheEffects } = await import("../../src/views/coach/client-edit.js"), { countRule, invitedHere } = await import("../../src/views/coach/money-words.js");
+  const w = sam({ format: "presentiel" }, { formula: "forfait", price: 400, sessionsTotal: 10, sessionsUsed: 2 }), now = T(D(8), 9);
+  const money = (/** @type {any} */ patch, x = w) => ficheEffects(x, S(x), patch, now, false).filter(e => e.icon === "wallet").map(e => e.text);
+  const rule = (/** @type {string} */ format, /** @type {number[]} */ days) => `Son tarif reste le même. ${countRule("forfait", format, { who: "Sam", days, demo: invitedHere(w, S(w)) ? "fiche" : false })}`;
+  assert.deepEqual(money({ format: "distance" }), [rule("distance", [])]);
+  assert.deepEqual(money({ format: "hybride", coachDays: [3] }), [rule("hybride", [3])]);
+  const h = E.updateClient(w, { clientId: "sam", patch: { format: "hybride", coachDays: [3] } }, now);
+  assert.deepEqual([money({ coachDays: [3, 5] }, h), money({ level: "essentiel" }), money({ format: "distance" }, sam({ format: "presentiel" }))], [[], [], []]);
+});
+
+test("format ou jours changés : une séance faite seul, un jour sans rendez-vous, n'est pas proposée à facturer après coup", () => {
+  const w = train(sam({ format: "presentiel" }, { formula: "seance", price: 45 }), D(6)); // dimanche : rien de prévu avec le coach
+  assert.equal(logsOn(w, D(6)).length, 1);
+  assert.deepEqual([pays(w), E.uncountedSessions(w, S(w), D(8))], [[], []]);
+  for (const patch of [{ format: "distance" }, { format: "hybride", coachDays: [2] }, { format: "hybride", coachDays: [7] }]) {
+    const n = E.updateClient(E.syncWorld(w, T(D(8), 8)), { clientId: "sam", patch }, T(D(8), 8));
+    assert.deepEqual(E.uncountedSessions(n, S(n), D(8)), [], JSON.stringify(patch));
+  }
+  // Planning changé (le dimanche devient un jour d'entraînement) : le dimanche d'avant reste un jour sans rendez-vous.
+  const p = E.programFor(w, "sam");
+  assert.ok(p);
+  const n = E.updateProgram(E.syncWorld(w, T(D(8), 8)), { program: { ...p, schedule: { mode: "fixe", days: [2, 7] } } }, T(D(8), 8));
+  assert.deepEqual(E.uncountedSessions(n, S(n), D(8)), []);
+  // Une séance terminée à distance, elle, se compte toute seule dès le changement.
+  const d = train(E.updateClient(w, { clientId: "sam", patch: { format: "distance" } }, T(D(8), 8)), D(8));
+  assert.deepEqual(pays(d), [`${D(8)} 45 en_attente`]);
+});
+
 test("une séance notée par le coach jusqu'où sa carte existe : au retour de cinq semaines d'absence, rien n'est perdu", () => {
   let w = sam({ format: "presentiel" }, { formula: "seance", price: 45 });
   w = E.logSessionForClient(w, { clientId: "sam", date: D(0) }, T(D(0), 19));

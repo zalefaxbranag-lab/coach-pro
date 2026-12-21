@@ -162,7 +162,7 @@ test("C01 : à la séance : un seul paiement ; « Remettre » le retire ; encais
   assert.match(sp(card.why), /^Déjà payée \(45 €\)\./);
   assert.equal(card.actions.some(a => a.id === "decompter"), false, "plus de « Facturer » : c'est déjà payé");
   assert.equal(E.resolveCard(back, ABS, "decompter", SAT), back);
-  assert.equal(sp(logCostText(cl(back), "2026-12-18")), "Déjà payée avec l'absence de ce jour-là (45 €) : rien de plus n'est demandé.");
+  assert.equal(sp(logCostText(cl(back), "2026-12-18")), "Déjà payée pour ce jour-là (45 €) : rien de plus n'est demandé.");
   assert.deepEqual(pays(E.logSessionForClient(back, { clientId: "tom", date: "2026-12-18", id: "logA" }, SAT)), ["2026-12-18 45 paye Séance du 18 déc."]);
 });
 
