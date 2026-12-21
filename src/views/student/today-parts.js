@@ -41,11 +41,14 @@ export const ENERGY = [
   { value: 2, label: "Moyenne", icon: "activity" },
   { value: 3, label: "Haute", icon: "zap" },
 ];
-/** Résumé d'une forme en mots : « Bien dormi · énergie haute · pas de douleur ». @param {import("../../lib/types.js").Readiness} r */
+/**
+ * Résumé d'une forme en mots : « Bien dormi · énergie haute · pas de douleur » ; « Moyen » se lit « Sommeil moyen »
+ * (seul, « Moyen » ne dit pas de quoi il s'agit, NE-10). @param {import("../../lib/types.js").Readiness} r
+ */
 export function readinessWords(r) {
   const s = SLEEP.find(x => x.value === r.sleep), e = ENERGY.find(x => x.value === r.energy);
   const pain = r.pain && r.pain.score > 0 ? `douleur ${E.zoneAu(r.pain.zone)} (${r.pain.score}/10)` : "pas de douleur";
-  return [s ? s.label : "", e ? `énergie ${e.label.toLowerCase()}` : "", pain].filter(Boolean).join(" · ");
+  return [s ? (s.value === 2 ? "Sommeil moyen" : s.label) : "", e ? `énergie ${e.label.toLowerCase()}` : "", pain].filter(Boolean).join(" · ");
 }
 
 /* ================= Forme du jour, en trois touches ================= */
