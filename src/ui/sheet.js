@@ -33,9 +33,14 @@ export const isSecondTap = (first, next) => !!first && next.at - first.at < SETT
 const tapOf = e => ({ x: e.clientX, y: e.clientY, at: e.timeStamp });
 /** Toucher dans une feuille (pas Entrée ni Espace : `detail` vaut 0). @param {MouseEvent} e */
 const noteTap = e => { if (e.detail) lastTap = tapOf(e); };
-/** Au niveau de la page, avant tout le monde. @param {MouseEvent} e */
+/**
+ * Au niveau de la page, avant tout le monde. Seul le toucher qui SUIT celui de la feuille peut être le second du geste : un
+ * autre entre les deux (« Julie », « Commencer », puis « C'est parti » au même endroit), et c'est un nouveau geste.
+ * @param {MouseEvent} e
+ */
 function onDocClick(e) {
-  if (!e.detail || !isSecondTap(lastTap, tapOf(e)) || (e.target instanceof Element && e.target.closest(".sheet, .backdrop"))) return;
+  const inSheet = e.target instanceof Element && !!e.target.closest(".sheet, .backdrop");
+  if (!e.detail || inSheet || !isSecondTap(lastTap, tapOf(e))) { lastTap = null; return; } // dans une feuille : `noteTap` le note juste après
   e.preventDefault();
   e.stopPropagation();
 }
