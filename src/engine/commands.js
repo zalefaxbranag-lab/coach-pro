@@ -16,7 +16,7 @@ import { clean, cleanText, plural } from "../lib/format.js";
 import { fmtDM, fmtLong } from "../lib/dates.js";
 import { hash } from "../lib/rng.js";
 import { sharedPlan, painAlternative, zonesOf, isDeloadWeek, activityEnd, activeMinutes, careZonesOf, HEALTH_RULE, equipmentOf } from "./session.js";
-import { bestsBeforeSet, beatsRecord, isRecordSet, mainItemsOf, addBestLog } from "./progression.js";
+import { bestsBeforeSet, beatsRecord, mainItemsOf, addBestLog } from "./progression.js";
 import { nutritionFor, nutritionModeOf, isNutritionMode, NUTRITION_MODES, mealEmpty } from "./nutrition.js";
 import { weeklyCheckin, currentCheckin, checkinId, checkinOpen, freshCheckin } from "./checkin.js";
 import { zoneAu, painOf, isSeverePain } from "./readiness.js";
@@ -32,6 +32,7 @@ import { laSeance, effortWordLow } from "./words.js";
 import { arr, newId, addMessage, decisionOf, patchDecision } from "./ops.js";
 import { ALERT_LABELS, alertsOf, activeAlertsOf, alertEventText, isAlertKind, physicalAlert, withdrawable, withdrawEventText } from "./alerts.js";
 import { invitedPhone } from "./reach.js";
+import { recordsOfSets, recordsSentence } from "./records.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -682,13 +683,13 @@ export const finishSession = cmd((w, a, now) => {
   });
   n = progressionDecisions(n, c.id, open.date, open.log.id, now);
   const min = activeMinutes(open.log, now) || 1; // temps actif : les pauses (plus de 20 min sans rien noter) exclues
-  const prs = new Set(sets.filter(isRecordSet).map(s => s.exerciseId)).size; // un record par exercice au plus
+  const recs = recordsOfSets(sets); // un par exercice, chacun cité : même source que la carte « Bravo » et la fiche (NC-09)
   const done = sets.length ? `${num(sets.length, 0)} ${sets.length > 1 ? "séries" : "série"} en ${num(min, 0)} min` : `${num(min, 0)} min`;
   // Effort ressenti : ce que l'élève a touché, tel quel (EN-05) : le mot de l'échelle unique (`effortWord`) en
   // Essentiel, le chiffre de 1 à 10 ailleurs.
   const rpe = isNum(a.rpe) ? Math.round(a.rpe) : null;
   const effort = rpe === null ? "" : c.level === "essentiel" ? `, effort ressenti : ${effortWordLow(rpe)}` : `, effort ${rpe}/10`;
-  const text = `Séance faite : ${open.log.name}, ${done}${effort}.${prs ? ` ${prs > 1 ? `${prs} records` : "Un record"} !` : ""}`;
+  const text = `Séance faite : ${open.log.name}, ${done}${effort}.${recs.length ? ` ${recordsSentence(recs).replace(/\.$/, " !")}` : ""}`;
   n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text, ref: { type: "seance", id: open.log.id, label: open.log.name } }, now);
   if (note) n = addMessage(n, { clientId: c.id, from: "eleve", at: now, kind: "texte", text: note, ref: { type: "seance", id: open.log.id, label: open.log.name } }, now);
   return n;

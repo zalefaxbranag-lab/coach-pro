@@ -10,10 +10,10 @@ import { agenda, progressOf } from "./agenda.js";
 import { metrics, lastEntryAt, rapidLoss } from "./metrics.js";
 import { painOf, zoneAu, longPain } from "./readiness.js";
 import { sessionInProgress } from "./session.js";
-import { rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, dn, kn, gap, shift, mondayDn, logsOf, setsOf, countsForAgenda, isNum, roundTo, dayWord, dayKeyOf, awaitingInvite, endDot } from "./util.js";
+import { rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, dn, kn, gap, shift, mondayDn, logsOf, countsForAgenda, isNum, roundTo, dayWord, dayKeyOf, awaitingInvite, endDot } from "./util.js";
 import { seanceNom, doneOf, deNom, low, lateTxt } from "./words.js";
 import { arr } from "./ops.js";
-import { isRecordSet } from "./progression.js";
+import { recordsOfDay, recordsWord } from "./records.js";
 import { activeAlertsOf, alertTitle } from "./alerts.js";
 
 /** @typedef {import("../lib/types.js").World} World */
@@ -138,8 +138,8 @@ export function clientState(world, clientId, now) {
   if (!ag) return out("info", "Sans programme", "info", `${first} attend son programme.`);
   // Bravo
   for (const date of [today, shift(today, -1)]) {
-    const pr = logsOf(days[date]).filter(l => l.by !== "coach" && countsForAgenda(l)).flatMap(l => setsOf(l)).find(isRecordSet);
-    if (pr) return out("ok", "Record", "trophy", `${first} a battu un record ${date === today ? "aujourd'hui" : "hier"}.`);
+    const recs = recordsOfDay(days[date]); // même compte que la carte « Bravo » et le fil (NC-09)
+    if (recs.length) return out("ok", "Record", "trophy", `${first} a battu ${recordsWord(recs.length)} ${date === today ? "aujourd'hui" : "hier"}.`);
   }
   const td = ag.today;
   if (td.kind === "faite" && !td.abandoned) return out("ok", "Séance faite", "circle-check", `Séance faite aujourd'hui : ${td.name}.`);

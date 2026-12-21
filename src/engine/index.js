@@ -25,6 +25,10 @@ export { receiptsFor, canUndo, agendaTexts, isSafetyAdaptation, doneOnReplacemen
 export { autopilot, SAVED_MINUTES, BILAN_REVIEW_MINUTES, bilansReviewMinutes } from "./autopilot.js";
 export { cycleInfo, coachCycleView } from "./cycle.js";
 export { doneOf, plannedWord, laSeance, EFFORT_WORDS, effortWord, effortWordLow } from "./words.js";
+// Records d'une séance ou d'une journée, chacun cité : carte « Bravo », fiche et fil disent la même chose (NC-09).
+export { recordsOfSets, recordsOfDay, recordsList, recordsSentence, recordsWord } from "./records.js";
+// « Bonjour » ou « Bonsoir » selon l'heure, la même règle pour le coach et l'élève (NC-11).
+export { greeting } from "./words.js";
 // Première séance d'un invité pas encore arrivé (version découverte comprise), calculée comme l'agenda.
 export { firstSessionPreview } from "./preview.js";
 // Forfait : compte (absences décomptées comprises) et fin (agenda, sinon estimation), les mêmes partout.

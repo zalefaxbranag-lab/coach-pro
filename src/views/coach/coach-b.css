@@ -529,3 +529,10 @@ div.cb-src-line { color: var(--text-2); }
 /* Bloc placé tout en haut ou tout en bas de la séance (CP-34). */
 .cb-place { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
 .cb-place-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+/* lot v3-coach-file */
+/* Carte d'un programme sur téléphone (NC-10) : « Remise en forme · Suivi Complet » passe à la ligne après le point
+   médian au lieu d'être coupé (l'offre ne disparaît plus à 320 px) ; le tableau du grand écran garde une seule ligne. */
+.cb-nw { white-space: nowrap; }
+@container cblib (max-width: 759px) {
+  .cb-prow-sub.clamp1 { white-space: normal; overflow: visible; text-overflow: clip; }
+}

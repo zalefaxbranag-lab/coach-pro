@@ -78,9 +78,9 @@ test("records : seulement sur les exercices principaux (les deux premiers des s�
   });
   const prs = new Set(allSets(w).filter(s => s.pr).map(s => s.exerciseId));
   assert.deepEqual([...prs].sort(), ["pompes-inclinees", "squat-goblet"], "jamais sur un exercice d'appoint (tirage, pont fessier)");
-  // Le message de fin de séance compte les exercices, pas les séries.
+  // Le message de fin de séance compte les exercices, pas les séries, et cite chaque record (NC-09).
   const last = w.messages.filter(m => m.clientId === "alex" && m.from === "app" && /^Séance faite/.test(m.text || "")).pop();
-  assert.ok(last && / 2 records !$/.test(last.text), last && last.text);
+  assert.ok(last && / 2 records : squat goblet 24 kg × 12 et pompes mains surélevées 14 répétitions !$/.test(last.text), last && last.text);
   const list = E.sessionList(E.daysOf(w, "alex"));
   assert.deepEqual(list.map(x => x.date), ["2026-12-14", "2026-12-07", "2026-11-30"]);
   assert.equal(list[0].prs, 2, "fiche séance : 2 exercices, pas une marque par série");

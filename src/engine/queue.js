@@ -6,7 +6,7 @@
  * Consentements respectés : une donnée non partagée ne crée pas de carte.
  */
 import { fmtDM } from "../lib/dates.js";
-import { eur, plural, joinFr } from "../lib/format.js";
+import { eur, plural, joinFr, cap as capFirst } from "../lib/format.js";
 import { fmtKg, num } from "./util.js";
 import { hash } from "../lib/rng.js";
 import { agenda, scheduleOf, progressOf } from "./agenda.js";
@@ -20,7 +20,7 @@ import { deNom, deJour, lateTxt, momentTxt, jourTxt, setTxt, low, exName, doneOf
 import { arr } from "./ops.js";
 import { freshCheckin, decisionTitle, deloadWeek } from "./checkin.js";
 import { bilansReviewMinutes } from "./autopilot.js";
-import { isRecordSet } from "./progression.js";
+import { recordsOfDay, recordsWord, recordsSentence, recordsList } from "./records.js";
 import { activeAlertsOf, alertTitle, alertWhy } from "./alerts.js";
 import { HEALTH_IDS, HEALTH_SHORT, needsClearance } from "../domain/health.js";
 import { forfaitUsage, forfaitUsedText, forfaitEndFor } from "./forfait.js";
@@ -321,16 +321,17 @@ function cardsFor(world, c, now, msgsBy) {
       `${joinFr(prog.slice(0, 3).map(d => d.title))}${prog.length > 3 ? "…" : ""}. Selon ta règle de progression.`, cap(Math.max(...prog.map(d => d.at))),
       [{ id: "approuver", label: "Tout approuver", primary: true }, { id: "refuser", label: "Tout refuser" }, { id: "ouvrir", label: "Voir le détail" }], { decisionIds: ids, kind: "hausse_charge" }));
   }
-  // ---------- 6. Bravo
+  // ---------- 6. Bravo : les records du jour (ou d'hier), chacun cité, comptés comme la fiche et le fil (records.js, NC-09)
   for (const date of [today, shift(today, -1)]) {
-    const prs = logsOf(days[date]).filter(l => l.by !== "coach" && countsForAgenda(l)).flatMap(l => setsOf(l)).filter(s => isRecordSet(s) && s.exerciseId);
-    if (!prs.length) continue;
-    const best = prs.reduce((a, s) => ((s.kg || 0) > (a.kg || 0) ? s : a), prs[0]);
-    const name = exName(best.exerciseId);
-    const nEx = new Set(prs.map(s => s.exerciseId)).size;
-    out.push(card(c, "bravo", `c-bravo-pr-${c.id}-${date}`, `${first} a battu ${nEx > 1 ? `${nEx} records` : "un record"}`,
-      `${name} : ${setTxt(best)}, ${date === today ? "aujourd'hui" : "hier"}. Meilleur résultat jusqu'ici.`, cap(best.at),
-      [{ id: "feliciter", label: "Féliciter", primary: true }, { id: "vu", label: "Vu" }], { kind: "record", date, exerciseId: best.exerciseId, kg: best.kg, reps: best.reps, sec: best.sec }));
+    const recs = recordsOfDay(days[date]);
+    if (!recs.length) continue;
+    const r0 = recs[0];
+    const recAt = recs.reduce((x, r) => Math.max(x, isNum(r.at) ? r.at : 0), 0) || at(date, 18, 0, tz);
+    out.push(card(c, "bravo", `c-bravo-pr-${c.id}-${date}`, `${first} a battu ${recordsWord(recs.length)}`,
+      recordsSentence(recs, date === today ? "aujourd'hui" : "hier"), cap(recAt),
+      [{ id: "feliciter", label: "Féliciter", primary: true }, { id: "vu", label: "Vu" }],
+      { kind: "record", date, exerciseId: r0.exerciseId, kg: r0.kg, reps: r0.reps, sec: r0.sec,
+        records: recs.map(r => ({ exerciseId: r.exerciseId, kg: r.kg, reps: r.reps, sec: r.sec })) }));
     break;
   }
   if (program && scheduleOf(program).mode === "fixe") {
@@ -546,7 +547,8 @@ function bilanDraft(world, c, chk) {
   if (isNum(m.planned) && m.planned > 0) facts.push(doneOf(m.done, m.planned));
   else if (isNum(m.done) && m.done > 0) facts.push(plural(m.done, "séance"));
   const prs = Array.isArray(m.prs) ? m.prs : [];
-  if (prs.length) facts.push(prs.length > 1 ? `${prs.length} records (dont ${low(prs[0].name)} à ${setTxt(prs[0])})` : `un record (${low(prs[0].name)} à ${setTxt(prs[0])})`);
+  // Chaque record cité jusqu'à 3, jamais un nombre avec un seul exemple (NC-09, même règle que `recordsLine`).
+  if (prs.length) facts.push(prs.length > 3 ? `${prs.length} records (dont ${recordsList(prs.slice(0, 2))})` : `${recordsWord(prs.length)} (${recordsList(prs)})`);
   const goal = c.goal && c.goal.type;
   const body = (c.consent || /** @type {any} */ ({})).corps !== false && (goal === "perte_de_poids" || goal === "prise_de_muscle");
   if (body && isNum(m.weightAvg) && isNum(m.weightPrevAvg)) {
@@ -682,6 +684,16 @@ export function draftFor(world, cardLike, now) {
         `Bravo ${first} : ${ref.weeks} semaines sans manquer une séance ! C'est cette régularité qui fait les résultats.`,
         `${ref.weeks} semaines d'affilée, ${first} ! Chapeau pour la régularité, continue comme ça.`,
       ]);
+      // Plusieurs records le même jour : chacun cité, comme sur la carte (NC-09).
+      const recs = Array.isArray(ref.records) ? ref.records.filter(r => r && typeof r.exerciseId === "string") : [];
+      if (recs.length > 1) {
+        const list = recordsList(recs.map(r => ({ ...r, name: exName(r.exerciseId) })));
+        return pick([
+          `Bravo ${first} ! ${recs.length} records : ${list}. Le travail paie, continue comme ça.`,
+          `${recs.length} records battus, ${first} ! ${capFirst(list)}. Ça mérite d'être fêté.`,
+          `Énorme, ${first} ! ${recs.length} records dans la journée : ${list}. On garde cet élan pour la suite.`,
+        ]);
+      }
       const ex = ref.exerciseId ? exName(ref.exerciseId) : "Exercice";
       const perf = setTxt(ref);
       return pick([

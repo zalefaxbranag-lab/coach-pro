@@ -187,9 +187,10 @@ function ProposalCard({ d, today, onDecide }) {
  * @param {{ w: World, chk: Checkin, client: Client, now: number, flag: {tone:'danger'|'warn', icon:string, label:string}|null,
  *   last: boolean, wide: boolean, focus: boolean,
  *   onValidate: (reply: CheckinReply|undefined, ai: boolean, answer?: CheckinAnswer) => boolean,
- *   onSkip: () => void, onOpenClient: () => void }} props
+ *   onSkip: () => void, onOpenClient: () => void, holding?: () => boolean }} props
+ *   holding : vrai juste après l'arrivée du bilan (double toucher, NC-04) : le raccourci clavier attend aussi.
  */
-export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, focus, onValidate, onSkip, onOpenClient }) {
+export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, focus, onValidate, onSkip, onOpenClient, holding }) {
   const toast = useToast();
   const first = client.firstName || "Ton élève";
   // Réglage lu une fois par bilan : le copilote ne part seul que si le coach l'a demandé.
@@ -240,7 +241,7 @@ export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, foc
     onSend: () => false, placeholder: "Ta réponse à sa question…", rows: 3, voice: false, label: `Ta réponse à la question ${deNom(first)}`,
     submit: () => validateNow(), follow: true, ctxKey: q ? q.id : "",
   });
-  const validateNow = () => { if (r.busy || r.recording || (answering && qr.busy)) return; validate({ text: r.text, ai: r.ai }); };
+  const validateNow = () => { if (r.busy || r.recording || (answering && qr.busy) || (holding && holding())) return; validate({ text: r.text, ai: r.ai }); };
   const latest = useRef(validateNow);
   latest.current = validateNow;
 
@@ -250,6 +251,7 @@ export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, foc
     const on = e => {
       if (e.key !== "Enter" || !(e.metaKey || e.ctrlKey) || e.defaultPrevented || e.isComposing) return;
       e.preventDefault();
+      if (e.repeat) return; // touche gardée enfoncée : un seul bilan validé, jamais le suivant sans l'avoir vu (NC-04)
       latest.current();
     };
     document.addEventListener("keydown", on);
@@ -393,7 +395,7 @@ export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, foc
         </div>
       </div>
     </div>
-    <div class=${`ca-ck-foot${r.recording ? " rec" : ""}`}>
+    <div class=${`ca-ck-foot${r.recording ? " rec" : ""}`} data-toast-clear>
       ${r.recording ? r.body : html`
         <p class="xs muted ca-ck-hint" role="status">${hint}</p>
         <div class="ca-ck-btns">

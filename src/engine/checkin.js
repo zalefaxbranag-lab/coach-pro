@@ -12,7 +12,8 @@ import { metrics, rapidLoss, weighIns } from "./metrics.js";
 import { baseTargets, coachTargetsOf, nutritionModeOf } from "./nutrition.js";
 import { zoneAu } from "./readiness.js";
 import { normRules, isNum, mean, roundTo, dn, kn, wdn, mondayDn, todayOf, gap, endDot, clientOf, programFor, daysOf, rulesOf, isKey } from "./util.js";
-import { exName, low, setTxt, jourTxt, doneOf } from "./words.js";
+import { exName, low, jourTxt, doneOf } from "./words.js";
+import { recordsList, recordsSentence } from "./records.js";
 
 /** @typedef {import("../lib/types.js").Client} Client */
 /** @typedef {import("../lib/types.js").Program} Program */
@@ -108,11 +109,8 @@ export function toCheckinMetrics(m) {
  */
 export function recordsLine(prs) {
   const list = Array.isArray(prs) ? prs.filter(Boolean) : [];
-  if (!list.length) return "";
-  const txt = (/** @type {any} */ p) => `${low(p.name)} ${setTxt(p)}`;
-  if (list.length === 1) return `Un record : ${txt(list[0])}.`;
-  if (list.length <= 3) return `${list.length} records : ${joinFr(list.map(txt))}.`;
-  return `${list.length} records, dont ${joinFr(list.slice(0, 2).map(txt))}.`;
+  if (list.length > 3) return `${list.length} records, dont ${recordsList(list.slice(0, 2))}.`;
+  return recordsSentence(list); // les mêmes mots que la carte « Bravo », la fiche et le fil (records.js)
 }
 
 /** « 21 décembre » (jour et mois, sans le jour de la semaine). @param {string} key */

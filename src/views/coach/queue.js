@@ -9,11 +9,11 @@ import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { dayKey, fmtLong, fmtDM, fmtTime, mondayOf, tsAt } from "../../lib/dates.js";
 import { cap, eur } from "../../lib/format.js";
-import { autopilot, allClear, sessionInProgress, clientOf, coachTzOf, validateCheckin, queue as fullQueue, cardBack, MAX_CARDS } from "../../engine/index.js";
+import { autopilot, allClear, sessionInProgress, clientOf, coachTzOf, validateCheckin, queue as fullQueue, cardBack, MAX_CARDS, greeting } from "../../engine/index.js";
 import { PageHead, Avatar, Empty, Collapsible, Button } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
-import { useClock, queueOf, pendingOf, minuteOf, useWide } from "./queue-data.js";
+import { useClock, queueOf, pendingOf, minuteOf, useWide, useHold } from "./queue-data.js";
 import { activeNowOf, invitePending } from "./activity-data.js";
 import { effortOf, effortLabel, roundMin, withoutLabel, wordPlural, splitQueue, bilansMinutes, savedLine, savedOf, isOldBilan, cardMeta } from "./queue-logic.js";
 import { QueueCard, useCardActions } from "./queue-card.js";
@@ -54,6 +54,10 @@ export function QueueView({ base }) {
   const clear = useMemo(() => allClear(w, now), [w, k]);
   const live = useMemo(() => new Set([...new Set([...cards.map(c => c.clientId), ...clear.map(x => x.clientId)])].filter(id => sessionInProgress(w, id, now))), [w, k]);
   const actions = useCardActions({ w, now, base });
+  // Double toucher (NC-04) : quand une carte part (« Vu », « Approuver »…, dès le début de sa sortie) ou arrive, celle
+  // qui prend sa place sous le doigt ignore les touchers un court instant : le deuxième toucher n'agit jamais sur une
+  // carte qu'on n'a pas lue.
+  const hold = useHold(list.map(c => (actions.leaving.has(c.id) ? `~${c.id}` : c.id)).join("|"), { atMount: false });
   const coach = w.coach;
   const word = (coach && coach.word) || "élève";
   // Élèves arrivés seulement : une invitation pas encore ouverte ne « suit » rien (le même compte qu'Activité et Moi).
@@ -111,10 +115,10 @@ export function QueueView({ base }) {
       selected=${wide && selected !== null && selected.id === card.id} fresh=${isFresh(card.id)} enter=${isFresh(card.id)}
       leaving=${actions.leaving.has(card.id)} compact=${wide} onOpen=${open} onAction=${actions.run} /></div>`)}
   </div>`;
-  return [html`<div class="ca-q ca-scope" ref=${rootRef} key="q">
+  return [html`<div class=${`ca-q ca-scope${hold.held ? " held" : ""}`} ref=${rootRef} key="q" onClickCapture=${hold.swallow}>
     <div class="scroll ca-q-list">
       <div class="page">
-        <${PageHead} eyebrow=${long} title=${`Bonjour ${(coach && coach.firstName) || ""}`.trim()} />
+        <${PageHead} eyebrow=${long} title=${`${greeting(now, tz)} ${(coach && coach.firstName) || ""}`.trim()} />
         <p class="ca-effort tnum">${effortLabel(effort.subjects, effort.seconds)}</p>
         ${saved && html`<button type="button" class="ca-saved-line" onClick=${() => { haptic("tap"); nav.go(`${base}/gere`); }}
             aria-label=${`Ce que l'app a géré pour toi : ${saved}, estimation. Voir le détail`}>

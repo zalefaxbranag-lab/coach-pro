@@ -79,7 +79,7 @@ export function TodayView({ base, mode }) {
   return html`<${Fragment}><div class="scroll">
     <div class="page wide sa-today">
       ${mode === "demo" && html`<${LiveFollow} base=${base} />`}
-      <${PageHead} eyebrow=${cap(fmtLong(today))} title=${`Bonjour ${me.firstName}`} />
+      <${PageHead} eyebrow=${cap(fmtLong(today))} title=${`${E.greeting(now, E.tzOf(me))} ${me.firstName}`} />
       ${(coach || (cyc && cyc.day)) && html`<div class="sa-chiprow">
         ${coach && html`<button type="button" class="sa-coachchip" onClick=${() => nav.go(`${base}/fil`)}
             aria-label=${`Avec ${coach.firstName}${unread ? `, ${plural(unread, "message non lu", "messages non lus")}` : ""}`}>

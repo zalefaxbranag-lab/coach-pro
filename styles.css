@@ -628,3 +628,8 @@ button.demo-ribbon::after { content: ""; position: absolute; inset: -9px -4px -1
 .mv-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .mv-day .badge { height: 20px; padding: 0 7px; font-size: 11.5px; }
 .mv-day .subline.mv-warn { color: var(--warn); }
+
+/* lot v3-coach-file */
+/* Toasts (NC-03, screen.js) : juste arrivés, déplacés ou avec du contenu qui défile dessous, leurs boutons laissent
+   passer le toucher vers ce qu'ils recouvrent ; ils répondent une fois posés depuis un instant. */
+.toasts.held .toast button { pointer-events: none; }
