@@ -395,7 +395,11 @@ export function RenewSheet({ client, now, onClose }) {
   const first = client.firstName || "ton élève";
   const today = todayOf(client, now);
   const f0 = forfaitNums(b);
-  const [total, setTotal] = useState(f0.total || 10);
+  // Forfait acheté, sans les séances reportées au renouvellement précédent (12 = 10 + 2 reportées → 10).
+  const bought = f0.total - (Number.isInteger(b.carried) && b.carried > 0 && b.carried < f0.total ? b.carried : 0);
+  // Déjà commencé ou renouvelé aujourd'hui : le moteur refuse un deuxième renouvellement (il doublerait les séances).
+  const renewedToday = b.formula === "forfait" && b.start === today;
+  const [total, setTotal] = useState(bought || 10);
   const [price, setPrice] = useState(priceField(b.price));
   const [carry, setCarry] = useState(false);
   const [keep, setKeep] = useState(true);
@@ -408,7 +412,7 @@ export function RenewSheet({ client, now, onClose }) {
   const left = f0.left > 0 && keep ? Math.min(500 - total, f0.left) : 0;
   const pays = record && n !== null && n > 0;
   const save = () => {
-    if (!ok || n === null) return;
+    if (!ok || n === null || renewedToday) return;
     const t = Date.now();
     const args = { clientId: client.id, sessionsTotal: total, price: n, sessionsUsed: used, carry: left, payment: pays ? status : null };
     const token = store.update(`Forfait ${deNom(first)} renouvelé`, x => renewForfait(x, args, t));
@@ -418,8 +422,12 @@ export function RenewSheet({ client, now, onClose }) {
     onClose();
   };
   return html`<${Sheet} open=${true} onClose=${onClose} title=${`Renouveler le forfait ${deNom(first)}`}
-      footer=${html`<${Button} kind="secondary" onClick=${onClose}>Annuler<//><${Button} kind="primary" icon="repeat" disabled=${!ok} onClick=${save}>Renouveler<//>`}>
-    <div class="stack ca-scope" style="--gap:14px">
+      footer=${renewedToday ? html`<${Button} kind="primary" onClick=${onClose}>Fermer<//>`
+        : html`<${Button} kind="secondary" onClick=${onClose}>Annuler<//><${Button} kind="primary" icon="repeat" disabled=${!ok} onClick=${save}>Renouveler<//>`}>
+    ${renewedToday ? html`<div class="stack ca-scope" style="--gap:10px">
+      <p style="margin:0"><strong>Forfait déjà pris aujourd'hui.</strong> ${dot(`Le forfait ${deNom(first)} (${plural(f0.total, "séance")}${b.price > 0 ? `, ${eur(b.price)}` : ""}) a commencé aujourd'hui`)}</p>
+      <p class="small sub" style="margin:0">Le renouveler une deuxième fois aujourd'hui doublerait les séances. Pour corriger un chiffre, passe par « Formule et tarif » ; pour un paiement, par « Paiements ».</p>
+    </div>` : html`<div class="stack ca-scope" style="--gap:14px">
       <p class="small sub" style="margin:0">${f0.total > 0 ? `${dot(`Forfait actuel : ${plural(f0.used, "séance faite", "séances faites")} sur ${f0.total}${isKey(b.start) ? `, depuis le ${fmtShort(b.start)}` : ""}${f0.over ? `, dont ${f0.over} au-delà` : ""}`)} ` : ""}Le nouveau commence aujourd'hui, ${fmtLong(today)}.</p>
       <div class="ca-log-f"><span class="small">Séances dans le nouveau forfait</span>
         <${Stepper} value=${total} onChange=${(/** @type {number|null} */ v) => setTotal(Math.max(1, Math.round(v || 1)))} min=${1} max=${100} step=${1} decimals=${0} label="Séances dans le nouveau forfait" /></div>
@@ -437,7 +445,7 @@ export function RenewSheet({ client, now, onClose }) {
       <//>
       ${pays && html`<${Segmented} label="Paiement du forfait" value=${status} onChange=${(/** @type {'en_attente'|'paye'} */ v) => setStatus(v)}
         options=${[{ value: "en_attente", label: "En attente", icon: "clock" }, { value: "paye", label: "Déjà payé", icon: "circle-check" }]} />`}
-    </div>
+    </div>`}
   <//>`;
 }
 

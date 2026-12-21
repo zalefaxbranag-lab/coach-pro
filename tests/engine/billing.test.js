@@ -185,6 +185,27 @@ test("renouveler le forfait : départ aujourd'hui, 0 séance, même total et mê
   assert.deepEqual([bill(m).formula, bill(m).sessionsTotal, bill(m).price, bill(m).nextDue], ["forfait", 10, 300, undefined]);
 });
 
+test("renouveler deux fois le même jour : refusé, avec ou sans paiement ; le report ne gonfle jamais le forfait suivant", () => {
+  let w = invited({ formula: "forfait", price: 450, sessionsTotal: 10, sessionsUsed: 0 }, "2026-11-02");
+  w = E.syncWorld(w, T("2026-11-02", 10));
+  w = E.setBilling(w, { clientId: "lucas", sessionsUsed: 8 }, T(DAY, 9));
+  const t = T(DAY, 10);
+  const once = E.renewForfait(w, { clientId: "lucas", carry: 2, payment: "en_attente" }, t);
+  assert.deepEqual([bill(once).sessionsTotal, bill(once).carried, bill(once).sessionsUsed, bill(once).start], [12, 2, 0, DAY]);
+  // Deuxième geste le même jour (feuille rouverte, carte de la file) : même monde, rien de doublé ni de refacturé.
+  for (const a of [{}, { carry: 12 }, { payment: "paye" }, { sessionsTotal: 20, price: 800 }]) {
+    assert.equal(E.renewForfait(once, { clientId: "lucas", ...a }, T(DAY, 18)), once, JSON.stringify(a));
+  }
+  // Le mois suivant : on repart du forfait acheté (10), pas des 12 gonflés par le report.
+  const later = T("2027-01-20", 10);
+  const next = E.renewForfait(E.setBilling(once, { clientId: "lucas", sessionsUsed: 12 }, later), { clientId: "lucas", payment: "en_attente" }, later);
+  assert.deepEqual([bill(next).sessionsTotal, "carried" in bill(next), bill(next).payments.at(-1).label], [10, false, "Forfait 10 séances"]);
+  // Total corrigé à la main : le report n'est plus compté à part ; même total ou prix seul : gardé.
+  assert.equal(bill(E.setBilling(once, { clientId: "lucas", sessionsTotal: 12, price: 500 }, later)).carried, 2);
+  assert.equal("carried" in bill(E.setBilling(once, { clientId: "lucas", sessionsTotal: 15 }, later)), false);
+  assert.equal("carried" in bill(E.setBilling(once, { clientId: "lucas", formula: "mensuel" }, later)), false);
+});
+
 test("file : la carte forfait (bientôt fini, terminé, dépassé) a « Renouveler le forfait » en action principale", () => {
   let w = invited({ formula: "forfait", price: 450, sessionsTotal: 10, sessionsUsed: 0 }, "2026-11-02");
   w = E.syncWorld(w, T("2026-11-02", 10));

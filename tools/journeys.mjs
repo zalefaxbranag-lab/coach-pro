@@ -11,7 +11,7 @@
 //
 // Usage : NO_PROXY=127.0.0.1,localhost NODE_PATH=/usr/local/lib/node_modules_global node tools/journeys.mjs
 //           [--only <motif>] [--out <dossier>] [--ai <dossier des réponses enregistrées>] [--ctx iphone|ecran|tout]
-//           [--sw] [--list] [--timeout <ms par parcours, 150000 par défaut>]
+//           [--sw] [--list] [--timeout <ms par parcours, 150000 par défaut>] [--base <adresse d'un site en ligne>]
 //   --only  : expression régulière sur l'identifiant ou l'intitulé (ex. --only "C0[1-4]|import")
 //   --ctx   : iphone (iPhone 393×852 clair, tous les parcours), ecran (1440×900 sombre, parcours clés), tout (défaut)
 //   --sw    : laisse le service worker s'installer (bloqué par défaut : chargements reproductibles)
@@ -1460,6 +1460,25 @@ J("C23", "coach", "Activité : chiffres du mois, relancer un retard, filtres, ex
     ok(JSON.stringify(back) === JSON.stringify(s0), "« Annuler » ne rend pas le forfait d'avant (ou laisse le paiement)");
     ok(await attendu() === a0, "« Annuler » : « Attendu ce mois » ne revient pas");
   });
+  await t.step("renouvelé depuis la fiche, puis rouvert le même jour : rien n'est doublé, la feuille dit pourquoi", async () => {
+    await t.openClient("Sophie");
+    await t.ficheTab("Dossier");
+    await t.tap(/^Renouveler le forfait$/);
+    let s = await t.sheetOpen(/Renouveler le forfait de Sophie/);
+    await t.tap(/^Renouveler$/, s);
+    await t.sheetClosed();
+    await t.toast(/Forfait de Sophie renouvelé : 10 séances \+ 2 reportées/);
+    const once = await t.world(w => JSON.stringify(w.clients.find(c => c.firstName === "Sophie").billing));
+    await t.tap(/^Renouveler le forfait$/);
+    s = await t.sheetOpen(/Renouveler le forfait de Sophie/);
+    const txt = await textOf(s);
+    ok(/Forfait déjà pris aujourd'hui/.test(txt) && /12 séances, 480 €/.test(txt) && /« Formule et tarif »/.test(txt), `feuille rouverte : « ${txt.slice(0, 300)} »`);
+    ok(await s.getByRole("button", { name: /^Renouveler$/ }).count() === 0, "un deuxième « Renouveler » reste proposé le même jour");
+    await t.tap(/^Fermer$/, s);
+    await t.sheetClosed();
+    const twice = await t.world(w => JSON.stringify(w.clients.find(c => c.firstName === "Sophie").billing));
+    ok(twice === once, "le forfait a changé alors que rien n'a été renouvelé");
+  });
 });
 
 J("C24", "coach", "Réglages et règles : séance manquée, seuil de douleur, délai de réponse, mot « client », thème", {}, async t => {
@@ -2842,6 +2861,7 @@ async function installNetwork(ctx, t) {
     const req = route.request();
     const u = req.url();
     if (/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(u)) return route.continue();
+    if (REMOTE && u.startsWith(BASE)) return route.continue(); // --base : le site en ligne lui-même (le relais reste simulé)
     if (RELAY.test(u)) {
       if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: { ...CORS, "access-control-allow-methods": "POST, OPTIONS" } });
       let body = null;
@@ -2971,7 +2991,9 @@ if (LIST) {
 }
 
 mkdirSync(OUT, { recursive: true });
-const { server, url: BASE } = await serve({ port: 0 });
+// --base : rejoue les parcours sur un site déjà en ligne (ex. https://…github.io/coach-pro/) au lieu du serveur local.
+const REMOTE = opt("--base", "");
+const { server, url: BASE } = REMOTE ? { server: null, url: REMOTE.endsWith("/") ? REMOTE : `${REMOTE}/` } : await serve({ port: 0 });
 const browser = await chromium.launch({ args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"] });
 const keys = CTX === "tout" ? ["iphone", "ecran"] : [CTX];
 /** @type {[any, JourneyDef][]} */
@@ -3002,7 +3024,7 @@ for (const [ctxDef, def] of plan) {
 results.finished = new Date().toISOString();
 save();
 await browser.close();
-server.close();
+server?.close();
 const tt = results.totals;
 console.log(`\n${Object.entries(tt).map(([k, v]) => `${k} : ${v}`).join(" · ")} — résultats : ${join(OUT, "results.json")}`);
 process.exitCode = tt["ÉCHEC"] ? 1 : 0;

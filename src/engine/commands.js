@@ -1351,7 +1351,11 @@ export const setBilling = cmd((w, a, now) => {
   const b = { ...(c.billing || { formula: "mensuel", price: 0, start: todayOf(c, now), payments: [] }) };
   if (a.formula !== undefined) { if (!["mensuel", "forfait", "seance"].includes(a.formula)) return w; b.formula = a.formula; }
   if (a.price !== undefined) { if (!inRange(a.price, 0, 100000)) return w; b.price = a.price; }
-  if (a.sessionsTotal !== undefined) { if (!intIn(a.sessionsTotal, 1, 500)) return w; b.sessionsTotal = a.sessionsTotal; }
+  if (a.sessionsTotal !== undefined) {
+    if (!intIn(a.sessionsTotal, 1, 500)) return w;
+    if (a.sessionsTotal !== b.sessionsTotal) delete b.carried; // total redéfini à la main : plus de report à part
+    b.sessionsTotal = a.sessionsTotal;
+  }
   if (a.sessionsUsed !== undefined) { if (!intIn(a.sessionsUsed, 0, 500)) return w; b.sessionsUsed = a.sessionsUsed; }
   if (a.start !== undefined) { if (!isKey(a.start)) return w; b.start = a.start; }
   if (a.nextDue !== undefined) {
@@ -1360,6 +1364,7 @@ export const setBilling = cmd((w, a, now) => {
   }
   if (b.formula === "forfait" && !isNum(b.sessionsTotal)) b.sessionsTotal = 10;
   if (b.formula === "forfait" && !isNum(b.sessionsUsed)) b.sessionsUsed = 0;
+  if (b.formula !== "forfait") delete b.carried;
   return setClient(w, c.id, { billing: b });
 });
 
@@ -1369,14 +1374,19 @@ export const setBilling = cmd((w, a, now) => {
  * par défaut (`sessionsTotal`, `price` pour changer). `carry` : séances restantes de l'ancien forfait reportées dans le
  * nouveau (comptées en plus, pas facturées : le paiement reste « Forfait N séances »). `payment` : « en_attente » ou « paye » enregistre le paiement du
  * forfait, daté du début (payé : `paidOn`, comme markPaid) ; absent ou null : aucun paiement. L'échéance (`nextDue`)
- * est retirée : le forfait suivant se prend au renouvellement. Suivi terminé ou valeur invalide : même monde.
+ * est retirée : le forfait suivant se prend au renouvellement. Les séances reportées sont notées à part (`carried`) :
+ * le renouvellement suivant repart du forfait acheté (10), pas du total gonflé par le report (12).
+ * Forfait déjà commencé ou renouvelé aujourd'hui : refusé (même monde), pour qu'un deuxième geste ne double jamais les
+ * séances ; une correction passe par `setBilling`. Suivi terminé ou valeur invalide : même monde.
  */
 export const renewForfait = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
   if (!c || c.status === "termine") return w;
   const b = c.billing;
   const was = !!b && b.formula === "forfait";
-  const total = a.sessionsTotal !== undefined ? a.sessionsTotal : was && intIn(b.sessionsTotal, 1, 500) ? b.sessionsTotal : 10;
+  if (was && b.start === todayOf(c, now)) return w;
+  const base = was && isNum(b.sessionsTotal) ? b.sessionsTotal - (intIn(b.carried, 1, 500) ? /** @type {number} */ (b.carried) : 0) : 0;
+  const total = a.sessionsTotal !== undefined ? a.sessionsTotal : intIn(base, 1, 500) ? base : 10;
   const price = a.price !== undefined ? a.price : b && inRange(b.price, 0, 100000) ? b.price : 0;
   const used = a.sessionsUsed !== undefined ? a.sessionsUsed : 0;
   const carry = a.carry !== undefined ? a.carry : 0;
@@ -1389,6 +1399,8 @@ export const renewForfait = cmd((w, a, now) => {
     const nb = { ...(x.billing || { payments: [] }), formula: "forfait", price, sessionsTotal: total + carry, sessionsUsed: used, start };
     delete nb.nextDue;
     delete nb.dueDay;
+    if (carry > 0) nb.carried = carry;
+    else delete nb.carried;
     return { ...x, billing: nb };
   });
   if (pay && price > 0) {
