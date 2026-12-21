@@ -225,11 +225,12 @@ export const cardioOnly = b => b.items.length > 0 && b.items.every(it => {
 });
 
 /**
- * Charge d'un exercice aux haltères (ou kettlebells) : « 12 kg par main ». Seule la partie « 12 kg » du résumé change.
+ * Charge d'un exercice aux haltères : « 12 kg par haltère », les mots de la séance de l'élève. Seule la partie
+ * « 12 kg » du résumé change.
  * @param {string} desc résumé de `describeItem` (« 3 × 10 · 12 kg · repos 1 min 30 ») @param {string|undefined} exerciseId
  */
 export const perHandText = (desc, exerciseId) =>
-  exerciseId && isPerHand(exerciseId) ? desc.split(" · ").map(p => (/^\d+(?:[.,]\d+)?\s?kg$/.test(p) ? `${p} par main` : p)).join(" · ") : desc;
+  exerciseId && isPerHand(exerciseId) ? desc.split(" · ").map(p => (/^\d+(?:[.,]\d+)?\s?kg$/.test(p) ? `${p} par haltère` : p)).join(" · ") : desc;
 
 /**
  * Résumé d'un exercice en morceaux insécables (« tempo 3-1-1-0 », « repos 1 min 30 ») : le retour à la ligne se fait

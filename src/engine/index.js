@@ -12,7 +12,7 @@ export { agenda, scheduleOf, AGENDA_KINDS, weekdayName, progressOf, moveAt, aJou
 export { todayPlan, todayFor, sessionInProgress, alternativeFor, replacementItem, zonesOf, activeMs, activeMinutes, activityEnd, lastActivity, PAUSE_MS, TAIL_MS, equipmentOf, unfinishedSessions } from "./session.js";
 // Libellés de blocs par niveau (S-P2-3) : EMOM et AMRAP en mots hors Expert. Définis avec les programmes.
 export { blockLabel, describeBlock } from "../domain/program.js";
-export { nextTarget, itemHistory, incrementFor, recordable, isRecordSet, mainItemsOf } from "./progression.js";
+export { nextTarget, itemHistory, incrementFor, recordable, isRecordSet, mainItemsOf, coachSetting, nextTargets, showLoads, settleLoads, studentChanges } from "./progression.js";
 export { readinessMode, painOf, longPain, zoneAu, zoneLe, zoneDu, isSeverePain, severePainWhy, SEVERE_PAIN, SEVERE_PAIN_DO, SEVERE_PAIN_STEPS, PAIN_WATCH } from "./readiness.js";
 export { painAnswered, painToFollow, recoveryToFollow, PAIN_FOLLOW, PAIN_WORSE, AFTER_SICK_SOFT } from "./readiness.js";
 export { metrics, rapidLoss, plannedIn, exerciseSeries, weightSeries, weeklyAdherence, sessionsCounted, exercisesOf, recordsOf, sessionList, freeList, freeOf, PRS_MAX } from "./metrics.js";

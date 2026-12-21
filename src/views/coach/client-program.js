@@ -6,7 +6,7 @@ import { store } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtShort, dayKey, fmtDuration } from "../../lib/dates.js";
-import { programFor, templateOf, propagateTemplate, propagationPreview, tzOf, todayOf, programProgress } from "../../engine/index.js";
+import { programFor, templateOf, propagateTemplate, propagationPreview, tzOf, todayOf, programProgress, showLoads } from "../../engine/index.js";
 import { describeItem, describeBlock, programSummary, sessionMinutes } from "../../domain/program.js";
 import { Button, Notice, Empty, ProgressBar, Badge } from "../../ui/components.js";
 import { progressText, cycleEnding, deNom } from "./queue-logic.js";
@@ -15,6 +15,7 @@ import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { useDrafts } from "./editor-drafts.js";
 import { ClientRulesCard } from "./client-rules.js";
+import { perHandText } from "./editor-plan.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -39,7 +40,7 @@ function SessionItem({ s, open, onToggle }) {
         <ul class="ca-items">
           ${(b.items || []).map(it => html`<li key=${it.id} class="ca-item">
             <span class="small strong clamp2">${it.name}</span>
-            <span class="xs sub tnum">${describeItem(it) || "—"}</span>
+            <span class="xs sub tnum">${perHandText(describeItem(it), it.exerciseId) || "—"}</span>
             ${it.note && html`<span class="xs muted wrap-any">${it.note}</span>`}
           </li>`)}
         </ul>
@@ -81,14 +82,18 @@ export function ProgramSection({ w, client, base, now }) {
   // conflits (CP-01 : « Garder » le réglage de l'élève par défaut, ou « Prendre » le modèle) ; rien : pas d'encart.
   const [take, setTake] = useState(/** @type {import("./programs-bits.js").Take} */ ({}));
   const { changes, conflicts } = useMemo(() => {
-    const x = newer && t && p ? propagationPreview(w, t.id, take).find(e => e.clientId === client.id) : null;
+    const x = newer && t && p ? propagationPreview(w, t.id, take, now).find(e => e.clientId === client.id) : null;
     const mine = x ? x.copies.find(c => c.programId === p.id) : null;
     return mine ? { changes: mine.changes, conflicts: mine.conflicts } : { changes: [], conflicts: [] };
   }, [w, newer, t && t.id, p && p.id, client.id, take]);
+  // Charges et durées tenues de sa prochaine séance, telles que sa séance les affichera et que l'éditeur les montre
+  // (NC-01), pas celles du modèle.
+  const today = todayOf(client, now);
+  const shown = useMemo(() => (p ? showLoads(w, client.id, p, p, now) : null), [w, p, client.id, today]);
   // Avancement (K7) : « Semaine 6 sur 8 », fin proche ou dépassée, sauf si le cycle suivant est déjà prévu.
   const { prog, newCycle: ending, tone, card } = programEnd(w, client, now);
   // La suite prévue n'est pas redite ici : la carte du cycle suivant est juste dessous.
-  const progTxt = progressText(prog, todayOf(client, now), false);
+  const progTxt = progressText(prog, today, false);
   if (!p) {
     // Pas encore de programme, mais un cycle prévu (début à une date choisie) : sa carte, pas « Choisir un programme ».
     if (card) return html`<${NextCycle} clientId=${client.id} base=${base} />`;
@@ -135,7 +140,7 @@ export function ProgramSection({ w, client, base, now }) {
       </div>
     <//>`}
     <ul class="list ca-sessions">
-      ${(p.sessions || []).map(s => html`<${SessionItem} key=${s.id} s=${s} open=${open === s.id} onToggle=${() => setOpen(open === s.id ? null : s.id)} />`)}
+      ${((shown || p).sessions || []).map(s => html`<${SessionItem} key=${s.id} s=${s} open=${open === s.id} onToggle=${() => setOpen(open === s.id ? null : s.id)} />`)}
     </ul>
     ${p.notes && html`<div class="cb-phead-notes-box">
       <span class="xs cb-phead-lbl"><${Icon} name="message-circle" size=${13} />Consignes pour ${first}</span>
