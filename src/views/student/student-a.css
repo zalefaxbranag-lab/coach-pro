@@ -736,7 +736,7 @@
 .sh-topic-acts { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 14px 14px; }
 .sh-topic-why { padding: 0 14px 14px; }
 .sh-topic-body .list.plain { margin: 0 -14px; }
-.sh-topic-body .sa-meals { margin: -4px 0 0; }
+.sh-topic-body .sa-meals.list { margin: -4px 0 0; }
 .sh-late > .row + .row::before { display: none; }
 .sh-late-row { min-height: 56px; }
 .sh-late-ico { display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--ok-bg); color: var(--ok); }
@@ -768,3 +768,5 @@
 .sh-inside > div { display: flex; gap: 10px; align-items: flex-start; font-size: 15px; line-height: 1.4; }
 .sh-inside svg { width: 18px; height: 18px; flex: none; color: var(--text-3); margin-top: 1px; }
 .transfer-copy p { margin: 0; }
+/* iPhone SE : le chiffre de la pesée se lit en entier, le bouton passe dessous (Aujourd'hui et jour passé). */
+@container screen (max-width: 360px) { .sa-weigh { grid-template-columns: minmax(0, 1fr); } }

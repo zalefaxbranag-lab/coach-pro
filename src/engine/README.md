@@ -582,6 +582,30 @@ fusion complète. Sans `goal` / `level` dans `templateHead` (copie d'avant) : l'
 l'ancienne version (sans effet visible). Les notes privées du coach (`coachNotes`) ne sont jamais dans `diffPrograms` : elles ne
 sont ni annoncées à l'élève ni listées dans l'aperçu.
 
+### Hier et les jours d'avant (VE-12 ; `hier.js`, `settle.js`, `fuseau.js`)
+L'élève note ou corrige les **sept derniers jours** (`E.BACK_DAYS`) ; `E.backDays(w, clientId, now)` les donne, d'hier au plus
+ancien, jamais avant son arrivée. Une séance notée après coup se joue dans le monde de ce jour-là (jours d'après retirés,
+programme et fuseau d'alors), puis son seul journal est greffé à sa date, terminé : jamais « en cours ».
+- **Séance** : `E.pastSessions(w, clientId, date, now, logId?)` → `{ ok, why, list, pick, auto, planned, log }` (peut-on, et
+  laquelle) ; `E.pastPlan(w, { clientId, date, sessionId?, logId?, mode? }, now)` → `{ plan, log, resumed }|null` (les séries prévues
+  ce jour-là) ; `E.logPastSession({ clientId, date, sessionId?, logId?, sets?, rpe?, note?, id? })` (`sets` comme `logSets` ; aucune :
+  « faite », sans les chiffres ; `logId` : compléter une séance). `E.dropPastSession({ clientId, date, logId })` : une séance `late`.
+- **Séries d'une séance finie** : `E.fixPastSet({ clientId, date, logId, itemId, set, patch|null })`, `E.addPastSet(…)` ; `E.fixableLog`
+  dit si c'est permis (jamais une séance notée par le coach, `by: "coach"`).
+- **Reste de la journée** : `E.setPastWeight({ clientId, date, kg|null })`, `E.logPastMeal({ …logMeal, date, moment? })`,
+  `E.dropPastMeal`, `E.setPastHabit`, `E.setPastForm({ clientId, date, sleep?, energy?, sleepH? })`, `E.reportPastPain({ clientId,
+  date, zone, score, note? })` (elle s'ajoute, ne baisse ni n'efface jamais une douleur).
+- **Ce qui en dépend** : tout ce qui se calcule suit seul ; `settle(before, after, clientId, from, now)` remet d'accord ce que le monde
+  garde (records, hausses et baisses de charge, décisions de l'agenda, propositions des bilans pas validés, chiffres du fil). Un
+  bilan validé, une décision prise par le coach ne bougent pas. Le fil dit une phrase, une fois par jour (« Julie a corrigé sa séance
+  du mercredi 30 décembre. »), jamais pour le jour même.
+- **Repères** : `late` (instant de la saisie : séance, pesée, repas, forme) : l'heure affichée n'est pas connue, ne pas l'écrire ;
+  `meal.moment` ; `day.backAt` (dernière correction : le bilan se relit).
+- **Séance oubliée ouverte** : au-delà de sept jours (`FORGOTTEN_DAYS`), `E.syncWorld` la clôt à sa dernière série (`abandonnee`).
+- **Fuseau** : `E.moveZone(w, { clientId, timezone }, now)`, appelé par le téléphone de l'élève seulement (`followPhone`,
+  views/shared/world-sync.js). `client.tzBefore: { tz, to }[]` garde les fuseaux d'avant, lus par `E.tzAt(client, instant)`. Vers
+  l'ouest, il attend que l'heure locale ait rejoint la journée déjà commencée.
+
 ### Divers livrés
 - `checkin.notes?: string[]` (voir K6). `Card.top?: boolean` (K1). `Message.broadcast?: true` (K3).
 - `E.progressOf`, `E.awaitingInvite`, `E.replyHoursOf`, `E.targetFor`, `E.weekIntake`, `E.coachTargetsOf` exportés.

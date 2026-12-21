@@ -94,7 +94,7 @@ function DoneRecap({ w, log, client }) {
   return html`<div class="ca-done">
     <div class="between">
       <span class="hstack" style="--gap:8px"><${Icon} name="circle-check" class="ca-ok" /><span class="strong clamp1">${log.status === "abandonnee" ? "Séance arrêtée" : "Séance faite"} · ${log.name}</span></span>
-      <span class="xs muted tnum">${fmtTime(log.startedAt, tzOf(client))}</span>
+      <span class="xs muted tnum">${log.late ? "notée après coup" : fmtTime(log.startedAt, tzOf(client))}</span>
     </div>
     <div class="ca-chips mt8">
       ${min && html`<span class="ca-pill tnum"><${Icon} name="clock" />${fmtDuration(min)}</span>`}

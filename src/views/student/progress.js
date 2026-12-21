@@ -14,6 +14,7 @@ import { Card, Chip, Empty, PageHead, Button, Select } from "../../ui/components
 import { BarChart, LineChart } from "../../ui/charts.js";
 import { Icon } from "../../ui/icons.js";
 import { LoadChart } from "./progress-chart.js";
+import { WeighFix } from "./past-day.js";
 import { PhotosSection } from "./progress-photos.js";
 import { setText } from "./session-plan.js";
 
@@ -303,6 +304,7 @@ function Weight({ me, weights, today }) {
           fmt=${(/** @type {number} */ v) => num(v, 1)} fmtX=${(/** @type {string} */ x) => fmtDM(x)} label="Poids sur 90 jours, pesées et tendance sur 7 jours"
           seriesLabel="Pesée" avgLabel="Tendance 7 jours" /></div>
         <p class="xs muted sa-p">Ta tendance, plus fiable que la pesée du jour : le poids varie d'un matin à l'autre (eau, repas, sommeil).</p>
+        <${WeighFix} />
       </div>
     <//>
   </section>`;

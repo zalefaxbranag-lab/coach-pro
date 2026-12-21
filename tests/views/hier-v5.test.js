@@ -136,6 +136,22 @@ test("dictée : ce qui n'est pas un jour à noter", () => {
   assert.deepEqual(cut("hier squat 3x8 à 60, le 30 pizza", { today: "2027-01-01", from: "2026-12-25" }), [["12-31", "sûr", "squat 3x8 à 60"], ["12-30", "sûr", "pizza"]]);
 });
 
+test("dictée : comme on parle : en deux temps, un renvoi n'est pas un jour, un poids tout seul", () => {
+  const done = (/** @type {string} */ t) => /** @type {any} */ (localDictee(t, /** @type {any} */ (dicteeCtx(demo(), "julie", NOW)))).actions.map((/** @type {any} */ x) => (x.type === "poids" ? `poids ${x.kg}` : x.type)).join(", ");
+  assert.deepEqual(cut("Ma séance, je l'ai faite hier"), [["12-23", "sûr", "Ma séance, je l'ai faite"]]);
+  assert.deepEqual(cut("J'ai loupé ma séance de lundi, je l'ai faite mardi"), [["12-22", "sûr", "J'ai loupé ma séance de lundi, je l'ai faite"]]);
+  assert.deepEqual(cut("j'ai fait hier la séance prévue lundi"), [["12-23", "sûr", "j'ai fait la séance prévue lundi"]]);
+  // Le jour où elle était prévue n'est pas celui où elle a été faite.
+  for (const t of ["La séance que je devais faire hier, je l'ai faite ce matin", "Ma séance était prévue hier mais je l'ai faite aujourd'hui", "On est jeudi et j'ai fait ma séance"]) assert.equal(cut(t), "aujourd'hui", t);
+  // Le jour dit juste avant : une pesée est de ce jour-là ; une nuit se demande toujours.
+  assert.deepEqual(cut("Hier, 64,2 sur la balance"), [["12-23", "sûr", "64,2 sur la balance"]]);
+  assert.deepEqual(cut("Hier, mal dormi"), [["12-24", "nuit 12-24 12-23", "mal dormi"]]);
+  for (const t of ["Ma séance, je l'ai faite", "Ma séance elle est finie", "J'ai loupé ma séance de lundi, je l'ai faite"]) assert.equal(done(t), "seance_faite", t);
+  for (const t of ["Ma séance, je l'ai pas faite", "Ma séance de mercredi, je ne l'ai pas encore faite"]) assert.ok(!/seance_faite/.test(done(t)), t);
+  assert.deepEqual(["64,2 kg", "64,2 sur la balance", "64,1 à jeun", "je pesais 64,3"].map(done), ["poids 64.2", "poids 64.2", "poids 64.1", "poids 64.3"]);
+  assert.ok(!/poids/.test(done("Presse à cuisses 3x10, 60 kg")), "une charge n'est pas une pesée");
+});
+
 /* ================= Dictée : noter au bon jour ================= */
 
 /** Comme l'écran, sans IA : couper, lire chaque morceau avec la séance de son jour, réunir. @param {any} w @param {string} text */
