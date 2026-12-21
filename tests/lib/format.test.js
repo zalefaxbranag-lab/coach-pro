@@ -3,7 +3,7 @@
 // calendrier, CSV qui garde les nombres négatifs.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { signed, plural, kg, pct, eur } from "../../src/lib/format.js";
+import { signed, plural, kg, pct, eur, parseEuros } from "../../src/lib/format.js";
 import { fmtAgo, fmtTime, fmtDuration, tsAt } from "../../src/lib/dates.js";
 import { toCSV } from "../../src/lib/csv.js";
 import { frTypo } from "../../src/lib/html.js";
@@ -80,4 +80,23 @@ test("ancienneté au calendrier : hier, c'est la veille, pas « il y a 24 h ± 1
 test("CSV : un nombre négatif reste un nombre, un texte qui commence par - ou = est neutralisé", () => {
   const csv = toCSV([[-3.5, 72.5, "=SOMME(A1)", "-note", NaN, null]]);
   assert.equal(csv, "\uFEFF-3,5;72,5;'=SOMME(A1);'-note;;");
+});
+
+test("montants : séparateurs de milliers à la française comme à l'anglaise, jamais d'exposant", () => {
+  /** @type {[string, number][]} */
+  const ok = [
+    ["1500", 1500], ["1 500", 1500], ["1\u00a0500", 1500], ["1\u202f500 €", 1500], ["1.500", 1500], ["21.000", 21000],
+    ["1,500", 1500], ["1'500", 1500], ["1.500,50", 1500.5], ["1,500.50", 1500.5], ["1.000.000", 1000000],
+    ["59,90", 59.9], ["59.9", 59.9], ["1,5", 1.5], ["1.5", 1.5], ["0,500", 0.5], [",5", 0.5], ["12,", 12],
+    ["150 €", 150], ["€150", 150], ["150 euros", 150], ["150EUR", 150], ["0", 0], ["34,805", 34805],
+  ];
+  for (const [src, want] of ok) {
+    if (Number.isNaN(want)) assert.ok(Number.isNaN(parseEuros(src)), src);
+    else assert.equal(parseEuros(src), want, src);
+  }
+  for (const bad of ["1e3", "1E3", "-5", "1/2", "abc", "", " ", ".", "1.50.0", "1.5000", "1.5,5", "12 €50", "0x10", "Infinity", "1'5"]) {
+    assert.ok(Number.isNaN(parseEuros(bad)), JSON.stringify(bad));
+  }
+  assert.equal(parseEuros(59.899), 59.9, "nombre : arrondi au centime");
+  assert.ok(Number.isNaN(parseEuros(NaN)));
 });
