@@ -108,8 +108,8 @@ test("Essentiel : la cible et la série en mots (« 3 séries de 10 à 12 répé
   assert.equal(targetText(hold, null, undefined, "essentiel"), "3 fois 20 s");
   const one = planItem("pompes", { sets: [{ set: 1, reps: 1 }] });
   assert.equal(targetText(one, null, undefined, "essentiel"), "1 répétition");
-  assert.equal(setWords({ reps: 10, kg: 4 }), "10 répétitions avec 4 kg");
-  assert.equal(setWords({ reps: 10, kg: 4 }, true), "10 répétitions avec 4 kg par haltère");
+  assert.equal(setWords({ reps: 10, kg: 4 }), "10 répétitions à 4 kg");
+  assert.equal(setWords({ reps: 10, kg: 4 }, true), "10 répétitions à 4 kg par haltère");
   assert.equal(setWords({ reps: 12 }), "12 répétitions");
   assert.equal(setWords({ sec: 30 }), setText({ sec: 30 }));
   for (const w of SPORT_WORDS) {

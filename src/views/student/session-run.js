@@ -27,6 +27,7 @@ import {
   PlanSheet, PlanList, ReplaceSheet, PainSheet, PainResultSheet, EditSetSheet, HowToSheet, StopSheet, LeaveSheet, WordsSheet, Figure, videoLabel,
 } from "./session-sheets.js";
 import { FinishView } from "./session-end.js";
+import { coachReceives } from "./coach-reach.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
 /** @typedef {import("../../engine/session.js").PlanItem} PlanItem */
@@ -225,7 +226,7 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
     if (s && isRecord(s)) {
       haptic("success");
       setFresh(`${s.itemId}:${s.set}`);
-      setAnnounce(`Record sur ${item.name} : ${setText(s)}.`);
+      setAnnounce(`Record sur ${item.name} : ${level === "essentiel" ? setWords(s) : setText(s)}.`);
     } else haptic("ok");
     return s;
   };
@@ -315,9 +316,13 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
     if (gate.kind === "empty") { setSheet(null); await emptyFinish(gate); return; }
     if (gate.kind === "none") { setSheet(null); toast(gate.title); return; }
     const missing = Math.max(0, plan.setsPlanned - steps.reduce((t, s) => t + stepCounts(s).done, 0));
+    // Essentiel : ce qui reste se compte en exercices, pas en séries (ED-26).
+    const left = plan.items.filter(it => it.sets.length > it.done).length;
     if (missing > 0 && !(await confirm({
       title: "Terminer la séance ?",
-      text: `Il reste ${missing} ${missing > 1 ? "séries prévues" : "série prévue"}. Ce que tu as fait est déjà noté.`,
+      text: level === "essentiel" && left > 0
+        ? `Il reste ${left} ${left > 1 ? "exercices" : "exercice"} à finir. Ce que tu as fait est déjà noté.`
+        : `Il reste ${missing} ${missing > 1 ? "séries prévues" : "série prévue"}. Ce que tu as fait est déjà noté.`,
       confirmLabel: "Terminer", cancelLabel: "Continuer",
     }))) return;
     setSheet(null);
@@ -325,6 +330,13 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
   };
   // « Arrêter là » : avec des séries notées, on demande pourquoi (EQ-13) ; sans rien de noté, comme « Quitter ».
   const abandon = () => setSheet({ kind: setsDone ? "stop" : "leave" });
+  // Séance restée ouverte des heures : « Terminer (j'ai fini) » d'Aujourd'hui ouvre la séance sur ce même geste
+  // (`?geste=terminer`), effacé aussitôt de l'adresse (un rechargement ne le refait pas).
+  useEffect(() => {
+    if (!nav.params || nav.params.geste !== "terminer") return;
+    nav.go(`${base}/seance/aujourdhui`, { replace: true });
+    askFinish();
+  }, []);
   /**
    * Séance arrêtée en route (raison et mot déjà transmis par le moteur) : retour à Aujourd'hui, annulable.
    * @param {World} token @param {boolean} told  le coach reçoit une raison ou un mot
@@ -341,7 +353,8 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
     const token = store.update("Séance arrêtée", x => E.abandonSession(x, { clientId: me.id, logId: log.id, why: "douleur" }, t));
     if (!token) { toast("Impossible d'arrêter la séance.", { tone: "danger" }); return; }
     haptic("ok");
-    stopped(token, !!coachName);
+    // La raison « douleur » ne part chez le coach que s'il reçoit ce qui est noté ici (EQ-15).
+    stopped(token, !!coachName && coachReceives(store.get()));
   };
 
   /* ---------- Repos ---------- */
@@ -368,7 +381,9 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
     if (step.kind === "series") {
       const it = step.items[0];
       const { cur: logged, before, planned } = itemSets(log, it);
-      if (logged.length < planned) return `Série ${logged.length + 1} : ${setText(nextValues(it, logged, before.length), isPerHand(it.exerciseId || ""))}.`;
+      // Essentiel : en mots (« 10 répétitions à 4 kg »), comme les séries notées.
+      const said = level === "essentiel" ? setWords : setText;
+      if (logged.length < planned) return `Série ${logged.length + 1} : ${said(nextValues(it, logged, before.length), isPerHand(it.exerciseId || ""))}.`;
       return nextIdx >= 0 ? `Ensuite : ${stepTitle(steps[nextIdx], level)}.` : "";
     }
     if (step.kind === "groupe") {
@@ -399,14 +414,14 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
     doneNow: itemId => { const l = logIn(store.get(), me.id, log.id); return l ? setsOfItem(l, itemId).length : 0; },
   } : null;
   const painItem = step && step.items.length ? (step.kind === "groupe" ? groupPosition(step).item || step.items[0] : step.items.find(i => i.done < i.sets.length) || step.items[0]) : null;
-  const ratio = setsPlanned ? Math.min(1, setsDone / setsPlanned) : 0;
   // Temps actif (EQ-17) : après 20 min sans rien noter, le chrono s'arrête (pause) ; un bloc minuté en cours compte.
   const idle = now - E.lastActivity(log);
   const paused = !blockClock && idle > E.PAUSE_MS;
   const elapsed = clock(E.activeMs(log, now, blockClock ? undefined : E.PAUSE_MS) / 1000);
-  // Essentiel : l'avancement en exercices (« 2/8 exercices »), pas en séries (ED-26).
+  // Essentiel : l'avancement en exercices (« 2/8 exercices »), pas en séries (ED-26) ; la barre dit la même chose.
   const ec = exerciseCount(plan);
   const essentiel = level === "essentiel";
+  const ratio = essentiel ? (ec.total ? Math.min(1, ec.done / ec.total) : 0) : setsPlanned ? Math.min(1, setsDone / setsPlanned) : 0;
   const modeText = modeWords(plan);
 
   return html`<div class="sa-run">
@@ -473,7 +488,7 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
     ${sheet?.kind === "pain" && html`<${PainSheet} onClose=${() => setSheet(null)} item=${painItem} me=${me} w=${w} plan=${plan} mode=${mode}
       onStop=${sheet.stopping ? stopForPain : undefined} />`}
     ${sheet?.kind === "painres" && html`<${PainResultSheet} onClose=${() => setSheet(null)} result=${sheet.result} note=${sheet.note}
-      coach=${mode === "demo" ? w.coach : null} />`}
+      coach=${mode === "demo" ? w.coach : null} w=${w} />`}
     ${sheet?.kind === "stop" && html`<${StopSheet} onClose=${() => setSheet(null)} onPain=${() => setSheet({ kind: "pain", stopping: true })}
       onStopped=${(/** @type {World} */ token, /** @type {string|null} */ _why, /** @type {boolean} */ told) => stopped(token, told)}
       me=${me} w=${w} logId=${log.id} setsDone=${setsDone} mode=${mode} />`}
@@ -699,7 +714,7 @@ function StepSeries(p) {
   const pending = [];
   for (let i = entryIdx + 1; i < planned; i++) pending.push(i);
   /** Série à venir : la prescription du moteur, avec la charge réellement utilisée jusque-là. @param {number} i */
-  const pendingText = i => { const pv = plannedValues(item, before.length + i); if (typeof values.kg === "number") pv.kg = values.kg; return setText(pv); };
+  const pendingText = i => { const pv = plannedValues(item, before.length + i); if (typeof values.kg === "number") pv.kg = values.kg; return level === "essentiel" ? setWords(pv) : setText(pv); };
   const doneName = !logged.length && before.length ? exName(before[before.length - 1].exerciseId, item) : item.name;
   return html`<div class="sa-step">
     <${ExerciseHead} item=${item} level=${level} eyebrow=${`Étape ${index + 1} sur ${count}`} onReplace=${() => onReplace(item)}
@@ -711,7 +726,7 @@ function StepSeries(p) {
       ${(!doneAll || extra) && html`<div role="listitem"><${SetEntry} key=${`${item.itemId}:${item.exerciseId}:${entryIdx}`} item=${item} values=${values} level=${level}
         title=${entryIdx < planned ? `Série ${entryIdx + 1} sur ${planned}` : `Série ${entryIdx + 1} (en plus)`}
         onLog=${(/** @type {any} */ v) => { if (logOne(item, v)) setExtra(false); }} /></div>`}
-      ${pending.map(i => html`<div role="listitem" key=${i}><${TodoRow} n=${i + 1} text=${pendingText(i)} /></div>`)}
+      ${pending.map(i => html`<div role="listitem" key=${i}><${TodoRow} n=${i + 1} text=${pendingText(i)} words=${level === "essentiel"} /></div>`)}
     </div>
     ${doneAll && !extra && html`<${StepDone} level=${level} next=${next} goNext=${goNext} text=${`${doneName} : fait.`} />`}
     ${doneAll && !extra && html`<button type="button" class="sa-add" onClick=${() => setExtra(true)}><${Icon} name="plus" />Ajouter une série</button>`}
@@ -750,7 +765,7 @@ function StepGroup(p) {
             : html`<div class="sa-gline">
                 <span class="sa-letter" aria-hidden="true">${letter}</span>
                 <span class="grow stack" style="--gap:2px"><span class="strong clamp1">${it.name}</span>
-                  <span class="small muted tnum">${(doneThisRound || done) && logged.length ? `Fait : ${setText(logged[logged.length - 1])}` : doneThisRound || done ? "Fait" : prescText(it, progItem(it.itemId))}</span></span>
+                  <span class="small muted tnum">${(doneThisRound || done) && logged.length ? `Fait : ${level === "essentiel" ? setWords(logged[logged.length - 1]) : setText(logged[logged.length - 1])}` : doneThisRound || done ? "Fait" : prescText(it, progItem(it.itemId))}</span></span>
                 ${doneThisRound || done ? html`<span class="sa-okmark" aria-label="Fait"><${Icon} name="check" stroke=${3} /></span>` : html`<span class="xs muted">Ensuite</span>`}
               </div>`}
         </div>`;

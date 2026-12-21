@@ -8,7 +8,7 @@ import { fmtTime, fmtAgo, fmtDuration, dayShort, weekday, fmtShort, fmtDayRel, t
 import { kg as fmtKg, num, plural, eur } from "../../lib/format.js";
 import {
   todayFor, sessionInProgress, daysOf, tzOf, agendaFor, receiptsFor, undoDecision, dayWord, weightSeries, doneOf, clientOf, nutritionModeOf,
-  programFor, todayOf, logSessionForClient, painAnswered,
+  programFor, todayOf, logSessionForClient, painAnswered, activeMinutes,
 } from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
 import { zoneLabel } from "../../domain/zones.js";
@@ -83,7 +83,7 @@ export function LiveSession({ w, client, now, limit = 6 }) {
 function DoneRecap({ log, client }) {
   const sets = log.sets || [];
   const tonnage = sets.reduce((s, x) => s + (Number.isFinite(x.kg) && Number.isFinite(x.reps) ? /** @type {number} */ (x.kg) * /** @type {number} */ (x.reps) : 0), 0);
-  const min = log.endedAt && log.startedAt ? Math.max(1, Math.round((log.endedAt - log.startedAt) / 60000)) : null;
+  const min = log.endedAt && log.startedAt ? activeMinutes(log) : null; // temps actif : une séance oubliée ouverte ne dure pas des heures
   const prs = sets.filter(s => s.pr);
   return html`<div class="ca-done">
     <div class="between">

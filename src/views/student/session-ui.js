@@ -7,7 +7,7 @@ import { num, parseNum } from "../../lib/format.js";
 import { haptic } from "../../lib/haptics.js";
 import { LS_PREFIX } from "../../config.js";
 import { Button } from "../../ui/components.js";
-import { FEELS, RIRS, setText, feelWord, stepTitle, painWord, isRecord } from "./session-plan.js";
+import { FEELS, RIRS, setText, setWords, feelWord, stepTitle, painWord, isRecord } from "./session-plan.js";
 
 /** @typedef {import("../../lib/types.js").SetLog} SetLog */
 
@@ -67,18 +67,37 @@ export function useRunLocal(logId) {
 /* ================= Saisie d'un nombre ================= */
 
 /**
+ * Ce qui est dit quand une saisie dépasse les bornes du champ et y est ramenée (jamais en silence) : « Ramené à 500 kg :
+ * c'est le maximum ici. » Vide si la saisie est dans les bornes.
+ * @param {number} n saisie lue @param {number} min @param {number} max @param {string} unit @param {number} [decimals]
+ */
+export function clampNote(n, min, max, unit, decimals = 2) {
+  if (!Number.isFinite(n) || (n <= max && n >= min)) return "";
+  const v = n > max ? max : min;
+  return `Ramené à ${num(v, decimals)}${unit ? ` ${unit}` : ""} : c'est le ${n > max ? "maximum" : "minimum"} ici.`;
+}
+
+/**
  * Nombre à gros boutons − / + (48 px) et saisie directe (« 42,5 » accepté).
  * Vide (`value` absent) : le premier appui sur − ou + pose `from` (sinon part de 0).
+ * Une saisie hors bornes est ramenée au plafond (ou au plancher) et on le dit, sous le champ (`role="status"`).
  * @param {{ value: number|null|undefined, onChange: (v: number) => void, step: number, min?: number, max?: number,
  *   unit: string, label: string, decimals?: number, big?: boolean, from?: number, placeholder?: string }} p
  */
 export function NumField({ value, onChange, step, min = 0, max = 9999, unit, label, decimals = 2, big = false, from, placeholder }) {
   const show = (/** @type {any} */ v) => (typeof v === "number" && Number.isFinite(v) ? num(v, decimals) : "");
   const [text, setText] = useState(show(value));
+  const [note, setNote] = useState("");
+  // Valeur à laquelle la saisie a été ramenée : la ligne s'efface quand la valeur change d'ailleurs (série suivante…).
+  const noteFor = useRef(/** @type {number|null} */ (null));
   const focused = useRef(false);
-  useEffect(() => { if (!focused.current) setText(show(value)); }, [value]);
+  useEffect(() => {
+    if (!focused.current) setText(show(value));
+    if (note && value !== noteFor.current) setNote("");
+  }, [value]);
   const clamp = (/** @type {number} */ v) => Math.min(max, Math.max(min, Math.round(v * 1000) / 1000));
   const bump = (/** @type {number} */ d) => {
+    setNote("");
     const empty = !(typeof value === "number" && Number.isFinite(value));
     const base = empty ? 0 : /** @type {number} */ (value);
     // Sur un pas de 2,5 kg, on revient d'abord sur la grille (41 → 42,5 et pas 43,5).
@@ -94,6 +113,10 @@ export function NumField({ value, onChange, step, min = 0, max = 9999, unit, lab
     const n = parseNum(text);
     if (!Number.isFinite(n)) { setText(show(value)); return; }
     const v = clamp(n);
+    // Ramené au plafond (ou au plancher) : on le dit, pas en silence.
+    const said = clampNote(n, min, max, unit, decimals);
+    noteFor.current = said ? v : null;
+    setNote(said);
     setText(show(v));
     if (v !== value) onChange(v);
   };
@@ -104,12 +127,13 @@ export function NumField({ value, onChange, step, min = 0, max = 9999, unit, lab
       <input class="sa-num-in" inputmode="decimal" enterkeyhint="done" autocomplete="off" value=${text} placeholder=${placeholder} aria-label=${`${label} (${unit})`}
         style=${`width:calc(${Math.max(1, (text || placeholder || "").length) + 0.3}ch + 26px)`}
         onFocus=${(/** @type {any} */ e) => { focused.current = true; try { e.currentTarget.select(); } catch { /* rien */ } }}
-        onInput=${(/** @type {any} */ e) => setText(e.currentTarget.value)} onBlur=${commit}
+        onInput=${(/** @type {any} */ e) => { setText(e.currentTarget.value); if (note) setNote(""); }} onBlur=${commit}
         onKeyDown=${(/** @type {KeyboardEvent} */ e) => { if (e.key === "Enter") { e.preventDefault(); /** @type {any} */ (e.currentTarget).blur(); } }} />
       <span class="sa-num-unit" aria-hidden="true">${unit}</span>
     </label>
     <button type="button" class="sa-num-btn" aria-label=${`${label} : plus ${num(step, 2)}`} disabled=${typeof value === "number" && value >= max}
       onClick=${() => bump(step)}><${Icon} name="plus" /></button>
+    <span class=${cx("sa-num-note", !note && "sr-only")} role="status">${note}</span>
   </div>`;
 }
 
@@ -121,19 +145,23 @@ export function NumField({ value, onChange, step, min = 0, max = 9999, unit, lab
  */
 export function DoneRow({ s, n, level, onEdit, fresh, label }) {
   const extra = level === "expert" && typeof s.rir === "number" ? `RIR ${s.rir}` : feelWord(s.feel);
-  return html`<button type="button" class=${cx("sa-set done", fresh && "fresh")} onClick=${onEdit}
-      aria-label=${`${label || `Série ${n}`} : ${setText(s)}${extra ? `, ${extra}` : ""}${isRecord(s) ? ", record" : ""}. Modifier`}>
+  // Essentiel : la série en mots, sans « × » à décoder (« 10 répétitions à 4 kg », « 10 répétitions »).
+  const words = level === "essentiel";
+  const v = words ? setWords(s) : setText(s);
+  return html`<button type="button" class=${cx("sa-set done", fresh && "fresh", words && "words")} onClick=${onEdit}
+      aria-label=${`${label || `Série ${n}`} : ${v}${extra ? `, ${extra}` : ""}${isRecord(s) ? ", record" : ""}. Modifier`}>
     <span class="sa-set-n" aria-hidden="true"><${Icon} name="check" stroke=${3} /></span>
     <span class="sa-set-k">${label || `Série ${n}`}</span>
-    <span class="sa-set-v tnum">${setText(s)}</span>
+    <span class="sa-set-v tnum">${v}</span>
     ${isRecord(s) ? html`<span class="sa-pr"><${Icon} name="trophy" />Record</span>` : extra ? html`<span class="sa-set-f">${extra}</span>` : null}
     <${Icon} name="pencil" class="sa-set-edit" />
   </button>`;
 }
 
-/** Série à venir (lecture seule). @param {{ n: number, text: string, label?: string }} p */
-export function TodoRow({ n, text, label }) {
-  return html`<div class="sa-set todo">
+/** Série à venir (lecture seule). `words` : texte en mots (Essentiel), sous le libellé, à la ligne plutôt que coupé.
+ * @param {{ n: number, text: string, label?: string, words?: boolean }} p */
+export function TodoRow({ n, text, label, words }) {
+  return html`<div class=${cx("sa-set todo", words && "words")}>
     <span class="sa-set-n" aria-hidden="true">${n}</span>
     <span class="sa-set-k">${label || `Série ${n}`}</span>
     <span class="sa-set-v tnum">${text}</span>

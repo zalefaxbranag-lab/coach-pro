@@ -77,6 +77,30 @@ function writeDraft(clientId, text) {
 export function pendingDictation(clientId) {
   return !!(KEPT && KEPT.clientId === clientId && KEPT.res && Date.now() - KEPT.at < DRAFT_TTL) || !!readDraft(clientId);
 }
+/**
+ * Le texte dicté qui attend cet élève (analysé ou non, jamais noté) : l'aperçu de la visite, sinon le brouillon du
+ * téléphone ; "" s'il n'y en a pas. Aujourd'hui le rappelle (« Ta dictée n'est pas encore notée »).
+ * @param {string} clientId @returns {string}
+ */
+export function pendingDictationText(clientId) {
+  if (KEPT && KEPT.clientId === clientId && Date.now() - KEPT.at < DRAFT_TTL && KEPT.text.trim()) return KEPT.text;
+  return readDraft(clientId);
+}
+/**
+ * Écarter la dictée qui attend (depuis Aujourd'hui) : l'aperçu gardé et le brouillon du téléphone. Rien n'avait été
+ * noté, rien ne l'est. Renvoie de quoi la remettre (le « Annuler » du toast).
+ * @param {string} clientId @returns {() => void}
+ */
+export function dropDictation(clientId) {
+  const kept = KEPT && KEPT.clientId === clientId ? KEPT : null;
+  const text = pendingDictationText(clientId);
+  if (kept) KEPT = null;
+  writeDraft(clientId, "");
+  return () => {
+    if (kept) KEPT = { ...kept, at: Date.now() };
+    if (text) writeDraft(clientId, text);
+  };
+}
 /** Une réponse qui dit « c'est noté » avant « Tout noter » ment (ancienne version du relais) : texte par défaut. */
 const SAYS_SAVED = /\b(?:c[’']est|j[’']ai|tout est|bien) (?:bien |tout )?(?:not[ée]e?s?|enregistr[ée]e?s?)(?![a-zà-ÿ])/i;
 
