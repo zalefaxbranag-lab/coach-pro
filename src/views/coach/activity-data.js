@@ -8,6 +8,7 @@
    que sa fin estimée tombe sous 14 jours (`forfaitSoon` du moteur).
    Séances faites au-delà du forfait : comptées telles quelles (`over`), jamais plafonnées. */
 import { dayKey, addDays, diffDays, isKey } from "../../lib/dates.js";
+import { eur, plural } from "../../lib/format.js";
 import { coachTzOf, todayOf, programFor, scheduleOf, forfaitSoon, FORFAIT_SOON_LEFT as SOON_LEFT, FORFAIT_SOON_DAYS as SOON_DAYS } from "../../engine/index.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
@@ -18,18 +19,21 @@ import { coachTzOf, todayOf, programFor, scheduleOf, forfaitSoon, FORFAIT_SOON_L
 /** `over` : séances faites au-delà du forfait (dues). @typedef {{ used: number, total: number, left: number, over: number, endsAround: string|null, soon: boolean }} ForfaitInfo */
 /** @typedef {{ client: Client, forfait: ForfaitInfo }} ForfaitItem */
 /**
+ * `owed` : prochain paiement à recevoir qui n'est pas en retard (son échéance) ; `lateSum` : centimes en retard.
  * @typedef {{ client: Client, formula: 'mensuel'|'forfait'|'seance'|null, price: number|null, nextDue: string|null,
  *   forfait: ForfaitInfo|null, monthSessions: number, late: LateItem[], status: PayStatus|null, statusPayment: Payment|null,
- *   forfaitSoon: boolean }} ClientRow
+ *   forfaitSoon: boolean, owed: Payment|null, lateSum: number }} ClientRow
  */
 /** @typedef {{ ym: string, paid: number, expected: number }} MonthBar */
 /** @typedef {{ id: string, amount: number, label: string, short: string, ratio: number, near: boolean, passed: boolean }} ThresholdState */
 /**
  * Rythme et projection (centimes) : `perMonth` moyenne des derniers mois pleins notés dans l'app (3 au plus) ;
- * `endOfYear` total estimé au 31 décembre ; `target` prochain seuil non dépassé ; `reachOn` jour estimé où il est
- * atteint cette année (sinon null) ; `nextYear` total estimé sur l'année suivante, `reachNextOn` jour estimé (ou null).
- * @typedef {{ perMonth: number, months: number, endOfYear: number, target: ThresholdState|null, reachOn: string|null,
- *   nextYear: number, reachNextOn: string|null }} Projection
+ * `endOfYear` total estimé au 31 décembre : l'encaissé, ce qui est attendu ce mois-ci (sans les retards), puis le
+ * rythme pour les mois d'après (`later` : il en reste) ; `target` prochain seuil non dépassé ; `reachOn` jour estimé
+ * où il est atteint cette année (sinon null) ; `nextYear` total estimé sur l'année suivante, `reachNextOn` jour
+ * estimé (ou null).
+ * @typedef {{ perMonth: number, months: number, endOfYear: number, later: boolean, target: ThresholdState|null,
+ *   reachOn: string|null, nextYear: number, reachNextOn: string|null }} Projection
  */
 
 /** Seuils indicatifs 2026 (prestations de services). Montants en euros. */
@@ -91,6 +95,33 @@ export function isLate(p, today) {
 export const statusOf = (p, today) => (p.status === "paye" ? "paye" : isLate(p, today) ? "en_retard" : "en_attente");
 /** Jours écoulés depuis l'échéance (au moins 1). @param {Payment} p @param {string} today */
 export const daysLate = (p, today) => Math.max(1, diffDays(p.date, today));
+/**
+ * Statut d'un paiement en mots, le même partout (fiche, Activité, file) : « Payé », « En attente », « En retard de
+ * 12 jours » (le retard se juge comme dans la file, pas sur le statut enregistré). @param {Payment} p @param {string} today
+ */
+export function payStatusText(p, today) {
+  const st = statusOf(p, today);
+  return st === "paye" ? "Payé" : st === "en_retard" ? `En retard de ${plural(daysLate(p, today), "jour")}` : "En attente";
+}
+
+/* ---------------- Encaissement : mode de règlement, garde-fou ---------------- */
+/** Modes de règlement (`Payment.method`), dans l'ordre des boutons. @type {Record<string, string>} */
+export const PAY_METHOD_LABEL = { virement: "Virement", especes: "Espèces", cheque: "Chèque", carte: "Carte", autre: "Autre" };
+/** « par virement », « en espèces », « par chèque », « par carte » ; rien pour « autre » ou sans mode. @param {unknown} m */
+export const methodPhrase = m => (/** @type {Record<string, string>} */ ({ virement: "par virement", especes: "en espèces", cheque: "par chèque", carte: "par carte" }))[String(m)] || "";
+/**
+ * Garde-fou des montants absurdes (« 1.500 » lu 1 500 € pour un tarif de 150 €, un zéro de trop) : au-delà de 3 fois
+ * le tarif de l'élève (1 000 € sans tarif), la question à poser avant d'enregistrer ; "" si le montant est plausible.
+ * @param {number} amount @param {any} billing
+ */
+export function amountDoubt(amount, billing) {
+  if (!(typeof amount === "number" && amount > 0)) return "";
+  const price = billing && typeof billing.price === "number" && Number.isFinite(billing.price) && billing.price > 0 ? billing.price : 0;
+  if (amount <= (price > 0 ? price * 3 : 1000)) return "";
+  if (!price) return `${eur(amount)} pour un seul paiement : c'est bien ça ?`;
+  const per = billing.formula === "mensuel" ? " par mois" : billing.formula === "forfait" ? " le forfait" : billing.formula === "seance" ? " la séance" : "";
+  return `${eur(amount)} pour un tarif de ${eur(price)}${per} : c'est bien ça ?`;
+}
 
 /** Jour du coach (fuseau du premier élève, sinon Paris, comme la file). @param {World} w @param {number} now */
 export const coachToday = (w, now) => dayKey(now, coachTzOf(w));
@@ -122,8 +153,12 @@ export function forfaitOf(w, c, today) {
   return { used, total, left, over, endsAround, soon };
 }
 
-/** Séances faites entre deux jours (inclus), tous élèves confondus ou un seul. @param {World} w @param {string} from @param {string} to @param {string} [clientId] */
-export function sessionsDone(w, from, to, clientId) {
+/**
+ * Séances faites entre deux jours (inclus), tous élèves confondus ou un seul. `withCoach` : seulement celles faites
+ * avec le coach, en présentiel (notées par lui).
+ * @param {World} w @param {string} from @param {string} to @param {string} [clientId] @param {boolean} [withCoach]
+ */
+export function sessionsDone(w, from, to, clientId, withCoach = false) {
   let n = 0;
   const all = w.days || {};
   for (const id of clientId ? [clientId] : Object.keys(all)) {
@@ -131,7 +166,7 @@ export function sessionsDone(w, from, to, clientId) {
     for (const k in days) {
       if (k < from || k > to) continue;
       const d = days[k];
-      for (const l of d && Array.isArray(d.sessions) ? d.sessions : []) if (l && l.status === "faite") n++;
+      for (const l of d && Array.isArray(d.sessions) ? d.sessions : []) if (l && l.status === "faite" && (!withCoach || l.by === "coach")) n++;
     }
   }
   return n;
@@ -209,14 +244,17 @@ export function activityOf(w, now) {
     const sorted = pays.slice().sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : x.id < y.id ? -1 : 1));
     const past = sorted.filter(p => p.date <= ctoday);
     const statusPayment = myLate.length ? myLate[0].payment : past.length ? past[past.length - 1] : sorted[0] || null;
+    const owed = sorted.find(p => p.status !== "paye" && !isLate(p, ctoday)) || null;
     if (c.status !== "termine" || myLate.length || sorted.some(p => p.date.startsWith(`${year}-`) || (p.status === "paye" && paidDayOf(p).startsWith(`${year}-`)))) {
       rows.push({
         client: c,
         formula: b && ["mensuel", "forfait", "seance"].includes(b.formula) ? b.formula : null,
         price: b && typeof b.price === "number" && Number.isFinite(b.price) && b.price > 0 ? b.price : null,
-        nextDue: b && isKey(b.nextDue) ? /** @type {string} */ (b.nextDue) : null,
+        // En pause ou terminé : rien n'est demandé, pas d'échéance affichée (la ligne dit la pause ou la fin).
+        nextDue: active && b && isKey(b.nextDue) ? /** @type {string} */ (b.nextDue) : null,
         forfait, monthSessions: sessionsDone(w, from, today, c.id), late: myLate,
         status: statusPayment ? statusOf(statusPayment, ctoday) : null, statusPayment, forfaitSoon,
+        owed, lateSum: myLate.reduce((n, l) => n + cents(l.payment.amount), 0),
       });
     }
   }
@@ -246,8 +284,9 @@ export function activityOf(w, now) {
     today, ym, prevYm, from, to, prevFrom, prevTo, year,
     paidMonth, paidPrev, expected, lateTotal,
     active: activeNow.length, activePrev,
-    sessions: sessionsDone(w, from, today), sessionsPrev: sessionsDone(w, prevFrom, prevTo),
-    months, ytd, before, total, thresholds, projection: projectionOf(paidByMonth, firstYm, ym, today, total, thresholds), late, forfaits, rows,
+    sessions: sessionsDone(w, from, today), sessionsPrev: sessionsDone(w, prevFrom, prevTo), sessionsWithMe: sessionsDone(w, from, today, undefined, true),
+    months, ytd, before, total, thresholds, late, forfaits, rows,
+    projection: projectionOf(paidByMonth, firstYm, ym, today, total, thresholds, Math.max(0, expected - lateTotal)),
   };
 }
 
@@ -263,12 +302,15 @@ export function revenueBefore(w, year) {
 
 /**
  * Rythme des derniers mois pleins notés dans l'app, et ce qu'il donne d'ici la fin de l'année (rien d'inventé :
- * null tant qu'il n'y a pas un mois plein de recul). Les seuils repartent de zéro au 1er janvier.
+ * null tant qu'il n'y a pas un mois plein de recul). Le mois en cours compte ce qui est déjà attendu (`pending` :
+ * échéances connues, sans les retards) plutôt qu'un rythme : en décembre, la fin d'année vaut l'encaissé plus
+ * l'attendu, jamais moins. Le rythme prend le relais pour les mois d'après. Les seuils repartent de zéro au 1er janvier.
  * @param {Map<string, number>} paidByMonth centimes encaissés par mois @param {string} firstYm premier mois noté
  * @param {string} ym mois en cours @param {string} today @param {number} total centimes de l'année (avant + dans l'app)
- * @param {ThresholdState[]} thresholds @returns {Projection|null}
+ * @param {ThresholdState[]} thresholds @param {number} [pending] centimes attendus d'ici la fin du mois, retards exclus
+ * @returns {Projection|null}
  */
-export function projectionOf(paidByMonth, firstYm, ym, today, total, thresholds) {
+export function projectionOf(paidByMonth, firstYm, ym, today, total, thresholds, pending = 0) {
   if (!firstYm) return null;
   /** @type {number[]} */
   const full = [];
@@ -278,18 +320,22 @@ export function projectionOf(paidByMonth, firstYm, ym, today, total, thresholds)
   if (!(perMonth > 0)) return null;
   const perDay = (perMonth * 12) / 365;
   const year = Number(today.slice(0, 4));
-  const daysLeft = Math.max(0, diffDays(today, `${year}-12-31`));
+  const last = monthEnd(ym);
+  const after = Math.max(0, diffDays(last, `${year}-12-31`));
+  const known = total + (Number.isFinite(pending) && pending > 0 ? pending : 0);
   const target = thresholds.find(t => !t.passed) || null;
   let reachOn = null, reachNextOn = null;
   if (target) {
-    const need = Math.ceil((target.amount * 100 - total) / perDay);
-    if (need <= daysLeft) reachOn = addDays(today, Math.max(0, need));
+    const need = target.amount * 100 - known;
+    const days = need <= 0 ? 0 : Math.ceil(need / perDay);
+    if (need <= 0) reachOn = last;
+    else if (days <= after) reachOn = addDays(last, days);
     else {
       const next = Math.ceil((target.amount * 100) / perDay);
       if (next <= 365) reachNextOn = addDays(`${year + 1}-01-01`, next - 1);
     }
   }
-  return { perMonth, months: full.length, endOfYear: Math.round(total + perDay * daysLeft), target, reachOn, nextYear: perMonth * 12, reachNextOn };
+  return { perMonth, months: full.length, endOfYear: Math.round(known + perDay * after), later: after > 0, target, reachOn, nextYear: perMonth * 12, reachNextOn };
 }
 
 /** « début novembre », « mi-novembre », « fin novembre » (avec l'année si elle diffère). @param {string} key @param {string} [year] année en cours */
@@ -304,17 +350,33 @@ export function aroundText(key, year) {
 /* ---------------- Export CSV ---------------- */
 const STATUS_TXT = { paye: "Payé", en_attente: "En attente", en_retard: "En retard" };
 /** En-tête du livre des recettes (CSV). @param {string} word mot du coach pour ses élèves */
-export const paymentHead = (word = "élève") => ["Échéance", "Encaissé le", `${word[0].toUpperCase()}${word.slice(1)}`, "Libellé", "Montant (€)", "Statut"];
+export const paymentHead = (word = "élève") => ["Échéance", "Encaissé le", `${word[0].toUpperCase()}${word.slice(1)}`, "Libellé", "Montant (€)", "Statut", "Mode de règlement", "Reste dû (€)"];
 /**
- * Livre des recettes de l'année (CSV) : échéance, jour de l'encaissement (vide tant que ce n'est pas payé), élève,
- * libellé, montant, statut réel. Un paiement encaissé entre dans l'année de son encaissement, un paiement pas encore
- * payé dans celle de son échéance ; tri par jour (encaissement, sinon échéance), puis échéance, puis nom.
+ * Années de l'export (la plus récente d'abord) : l'année en cours, et chaque année où un paiement a été encaissé
+ * ou était dû. @param {World} w @param {number} now @returns {string[]}
+ */
+export function paymentYears(w, now) {
+  const years = new Set([coachToday(w, now).slice(0, 4)]);
+  for (const c of Array.isArray(w.clients) ? w.clients : []) {
+    if (!c) continue;
+    for (const p of paymentsOf(c)) years.add((p.status === "paye" ? paidDayOf(p) : p.date).slice(0, 4));
+  }
+  return [...years].sort().reverse();
+}
+/**
+ * Livre des recettes (CSV) : échéance, jour de l'encaissement (vide tant que ce n'est pas payé), élève, libellé,
+ * montant, statut réel, mode de règlement, reste dû. Un paiement encaissé entre dans l'année de son encaissement, un
+ * paiement pas encore payé dans celle de son échéance ; tri par jour (encaissement, sinon échéance), puis échéance,
+ * puis nom. `opts.year` : année voulue (« 2026 » ; « tout » : toutes ; par défaut l'année en cours) ;
+ * `opts.unpaidBefore` : ajoute les impayés des années d'avant (ce qui reste dû ne disparaît jamais d'un export).
  * @param {World} w @param {number} now @param {string} word mot du coach pour ses élèves
+ * @param {{ year?: string, unpaidBefore?: boolean }} [opts]
  * @returns {(string|number)[][]}
  */
-export function paymentRows(w, now, word = "élève") {
-  const year = coachToday(w, now).slice(0, 4);
-  /** @type {{day: string, due: string, paidOn: string, name: string, label: string, amount: number, status: string}[]} */
+export function paymentRows(w, now, word = "élève", opts = {}) {
+  const year = opts.year || coachToday(w, now).slice(0, 4);
+  const all = year === "tout";
+  /** @type {{day: string, due: string, paidOn: string, name: string, label: string, amount: number, status: string, method: string, left: number}[]} */
   const list = [];
   for (const c of Array.isArray(w.clients) ? w.clients : []) {
     if (!c) continue;
@@ -322,16 +384,19 @@ export function paymentRows(w, now, word = "élève") {
     for (const p of paymentsOf(c)) {
       const paidOn = p.status === "paye" ? paidDayOf(p) : "";
       const day = paidOn || p.date;
-      if (!day.startsWith(`${year}-`)) continue;
+      const inYear = all || day.startsWith(`${year}-`);
+      const owedBefore = !all && !!opts.unpaidBefore && !paidOn && day < `${year}-01-01`;
+      if (!inYear && !owedBefore) continue;
+      const amount = cents(p.amount) / 100;
       list.push({
         day, due: p.date, paidOn, name: `${c.firstName || ""} ${c.lastName || ""}`.trim(), label: String(p.label || ""),
-        amount: cents(p.amount) / 100, status: STATUS_TXT[statusOf(p, ctoday)],
+        amount, status: STATUS_TXT[statusOf(p, ctoday)], method: paidOn ? PAY_METHOD_LABEL[String(p.method)] || "" : "", left: paidOn ? 0 : amount,
       });
     }
   }
   const cmp = (/** @type {string} */ a, /** @type {string} */ b) => (a < b ? -1 : a > b ? 1 : 0);
   list.sort((a, b) => cmp(a.day, b.day) || cmp(a.due, b.due) || a.name.localeCompare(b.name, "fr"));
-  return [paymentHead(word), ...list.map(r => [frDate(r.due), frDate(r.paidOn), r.name, r.label, r.amount, r.status])];
+  return [paymentHead(word), ...list.map(r => [frDate(r.due), frDate(r.paidOn), r.name, r.label, r.amount, r.status, r.method, r.left])];
 }
 
 /** Nom de fichier sans accents ni espaces (« Élan » → « elan »). @param {string} s */
