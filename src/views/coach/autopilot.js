@@ -8,7 +8,7 @@ import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { dayKey, mondayOf, addDays, tsAt, fmtDayRel, fmtLong, fmtDuration, fmtTime } from "../../lib/dates.js";
 import { cap, pluralWord, joinFr } from "../../lib/format.js";
-import { autopilot, clientOf, coachTzOf, undoDecision, approveDecision, refuseDecision, canUndo } from "../../engine/index.js";
+import { autopilot, clientOf, coachTzOf, undoDecision, approveDecision, refuseDecision, canUndo, todayOf, proposalExpired } from "../../engine/index.js";
 import { TopBar, Segmented, Avatar, Status, Empty, Button } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useToast } from "../../ui/screen.js";
@@ -160,7 +160,7 @@ export function AutopilotView({ base }) {
   const lines = /** @type {SavedLine[]} */ (Array.isArray(/** @type {any} */ (auto).breakdown) ? /** @type {any} */ (auto).breakdown : []);
   const list = useMemo(() => detailList(w.decisions, from, now), [w, k, period]);
   const toApprove = useMemo(() => (Array.isArray(w.decisions) ? w.decisions : [])
-    .filter(d => d && d.status === "proposee" && d.at <= now && clientOf(w, d.clientId))
+    .filter(d => { const c = d && d.status === "proposee" && d.at <= now ? clientOf(w, d.clientId) : null; return !!c && !proposalExpired(d, todayOf(c, now)); })
     .sort((a, b) => b.at - a.at), [w, k]);
   const entries = useMemo(() => detailEntries(list, d => dayKey(d.at, tz)), [list, tz]);
   const shown = entries.slice(0, limit);

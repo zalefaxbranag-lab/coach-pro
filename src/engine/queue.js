@@ -254,7 +254,7 @@ function cardsFor(world, c, now, msgsBy) {
     else if (isNum(m.done)) bits.push(plural(m.done, "séance"));
     if (isNum(m.weightAvg) && isNum(m.weightPrevAvg)) { const d = Math.round((m.weightAvg - m.weightPrevAvg) * 10) / 10; bits.push(`poids ${d > 0 ? "+" : d < 0 ? "−" : "±"}${num(Math.abs(d), 1)} kg`); }
     if (Array.isArray(m.prs) && m.prs.length) bits.push(plural(m.prs.length, "record"));
-    const nProp = arr(chk.proposals).filter(id => { const d = arr(world.decisions).find(x => x && x.id === id); return d && d.status === "proposee"; }).length;
+    const nProp = arr(chk.proposals).filter(id => { const d = arr(world.decisions).find(x => x && x.id === id); return d && d.status === "proposee" && !proposalExpired(d, today); }).length;
     const sub = /** @type {any} */ (chk).submittedAt;
     const ans = chk.answers ? "Réponses reçues." : "Pas encore de réponses.";
     out.push(card(c, "bilan", `c-bilan-${chk.id}`, `Bilan ${deNom(first)} à valider`,
@@ -287,8 +287,8 @@ function cardsFor(world, c, now, msgsBy) {
         { lastActivityAt: last, missed, days: silent }));
     }
   }
-  // ---------- 5. Décisions à approuver
-  const props = arr(world.decisions).filter(d => d && d.clientId === c.id && d.status === "proposee");
+  // ---------- 5. Décisions à approuver (une semaine allégée dont la semaine est passée n'est plus proposée)
+  const props = arr(world.decisions).filter(d => d && d.clientId === c.id && d.status === "proposee" && !proposalExpired(d, today));
   const prog = props.filter(d => d.family === "progression");
   for (const d of props.filter(x => x.family !== "progression")) {
     out.push(card(c, "decision", `c-decision-${d.id}`, `${first} : ${low(d.title)} ?`, d.why, cap(d.at),
@@ -371,6 +371,16 @@ function dueFor(c, week) {
 
 /** @param {World} world @param {string} id @param {number} now */
 const hidden = (world, id, now) => { const s = world.cards && world.cards[id]; return !!s && (isNum(s.done) || (isNum(s.snoozedUntil) && s.snoozedUntil > now)); };
+
+/**
+ * Proposition devenue sans objet : une semaine allégée visait une semaine déjà finie (bilan resté sans réponse).
+ * L'approuver écrirait dans le passé (semaine annotée « allégée » après coup) : elle n'est plus proposée nulle part.
+ * @param {{ kind?: string, status?: string, data?: any }|null|undefined} d @param {string} today
+ */
+export function proposalExpired(d, today) {
+  if (!d || d.status !== "proposee" || d.kind !== "semaine_allegee" || !d.data || !isKey(d.data.week) || !isKey(today)) return false;
+  return gap(d.data.week, today) > 6;
+}
 
 /**
  * File « À traiter » triée (rang, puis plus récent d'abord), regroupée et plafonnée.

@@ -10,7 +10,7 @@ import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtLong, fmtDM, dayName, dayShort, weekday, diffDays } from "../../lib/dates.js";
 import { num, kg as fmtKg, signed, cap, pluralWord } from "../../lib/format.js";
-import { approveDecision, refuseDecision, draftFor, zoneAu, checkinDecisions, freshCheckin, dueOf, todayOf } from "../../engine/index.js";
+import { approveDecision, refuseDecision, draftFor, zoneAu, checkinDecisions, freshCheckin, dueOf, todayOf, proposalExpired } from "../../engine/index.js";
 import { Avatar, Badge, AiBadge, Status, Notice, Stat, Button, IconButton, Skeleton } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
@@ -148,21 +148,35 @@ function SummaryBlock({ chk, input, first, blocked, auto }) {
 }
 
 /**
- * Une proposition du moteur : titre, raison, règle, puis Approuver / Refuser (un geste) ou son statut.
- * @param {{ d: Decision, onDecide: (d: Decision, ok: boolean) => void }} props
+ * Titre d'une proposition au moment où le coach la lit : une semaine allégée prévue pour la semaine en cours (bilan
+ * validé en retard) se dit « cette semaine », pas « la semaine prochaine ».
+ * @param {Decision} d @param {string} today
  */
-function ProposalCard({ d, onDecide }) {
+export function proposalTitle(d, today) {
+  const week = d.kind === "semaine_allegee" && d.data && typeof d.data.week === "string" ? d.data.week : "";
+  const since = week ? diffDays(week, today) : -1;
+  return since >= 0 && since <= 6 ? d.title.replace(/la semaine prochaine/, "cette semaine") : d.title;
+}
+
+/**
+ * Une proposition du moteur : titre, raison, règle, puis Approuver / Refuser (un geste) ou son statut. Une semaine
+ * allégée dont la semaine est passée ne s'approuve plus : elle écrirait dans le passé.
+ * @param {{ d: Decision, today: string, onDecide: (d: Decision, ok: boolean) => void }} props
+ */
+function ProposalCard({ d, today, onDecide }) {
   const data = d.data || {};
-  const st = d.status !== "proposee" ? /** @type {any} */ (DEC_STATUS)[d.status] : null;
+  const expired = proposalExpired(d, today);
+  const st = expired ? { tone: "neutral", icon: "clock", label: "Semaine passée" } : d.status !== "proposee" ? /** @type {any} */ (DEC_STATUS)[d.status] : null;
   const kcal = d.kind === "calories" && isNum(data.from) && isNum(data.to);
   return html`<article class=${`card pad ca-prop${st ? " decided" : ""}`}>
     <div class="between">
-      <h4 class="ca-h4">${d.title}</h4>
+      <h4 class="ca-h4">${proposalTitle(d, today)}</h4>
       ${st && html`<${Status} tone=${st.tone} icon=${st.icon} label=${st.label} />`}
     </div>
     ${kcal && html`<p class="ca-kcal tnum"><span>${num(data.from, 0)}</span><${Icon} name="arrow-right" /><span class="strong">${num(data.to, 0)} kcal</span><span class="muted">par jour</span></p>`}
     <p class="small sub wrap-any">${d.why}</p>
     ${d.rule && html`<p class="ca-rule"><${Icon} name="sliders-horizontal" /><span>${d.rule}</span></p>`}
+    ${expired && html`<p class="small strong">${`Elle visait la semaine du ${fmtDM(data.week)}, déjà passée : rien ne change.`}</p>`}
     ${!st && html`<div class="ca-prop-acts">
       <button type="button" class="btn primary ca-act" onClick=${() => onDecide(d, true)}><${Icon} name="check" />Approuver</button>
       <button type="button" class="btn secondary ca-act" onClick=${() => onDecide(d, false)}>Refuser</button>
@@ -191,7 +205,8 @@ export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, foc
   const answers = chk.answers || null;
   const blocked = useMemo(() => !!detectDangerIn([answers && answers.win, answers && answers.hard].filter(s => typeof s === "string")), [answers]);
   const decisions = checkinDecisions(w, chk);
-  const open = decisions.filter(d => d.status === "proposee").length;
+  const today = todayOf(client, now);
+  const open = decisions.filter(d => d.status === "proposee" && !proposalExpired(d, today)).length;
   // Décisions validées à cet instant : le brouillon (copilote ou modèle) se réécrit avec, tant que rien n'est tapé. Le
   // modèle du moteur les dit lui-même dans sa 3e phrase (`E.decisionSentence`).
   const decKey = decisions.filter(d => d.status === "approuvee" || d.status === "appliquee").map(d => d.id).sort().join(",");
@@ -242,7 +257,7 @@ export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, foc
   const weekTxt = fmtLong(chk.week).replace(/^\S+\s/, "");
   // Bilan d'une semaine déjà ancienne (le suivant est déjà dû) : on le dit, et on peut l'archiver sans réponse.
   const dueDay = dueOf(client, chk.week);
-  const lateDays = diffDays(dueDay, todayOf(client, now));
+  const lateDays = diffDays(dueDay, today);
   const late = lateDays >= 7;
   const prs = m.prs || [];
   const pains = (m.pains || []).slice().sort((a, b) => (a.date < b.date ? -1 : 1));
@@ -306,7 +321,7 @@ export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, foc
     ${decisions.length > 0 && html`<section class="ca-ck-sec" aria-labelledby=${`ck-d-${chk.id}`}>
       <h3 class="ca-ck-h" id=${`ck-d-${chk.id}`}>Propositions${open ? html` <span class="muted tnum">(${open})</span>` : null}</h3>
       ${open > 0 && html`<p class="xs muted ca-mb8">Sans décision, ${open > 1 ? "elles restent" : "elle reste"} dans ta file « À traiter ».</p>`}
-      <div class="stack" style="--gap:10px">${decisions.map(d => html`<${ProposalCard} key=${d.id} d=${d} onDecide=${decide} />`)}</div>
+      <div class="stack" style="--gap:10px">${decisions.map(d => html`<${ProposalCard} key=${d.id} d=${d} today=${today} onDecide=${decide} />`)}</div>
     </section>`}
     <section class="ca-ck-sec" aria-labelledby=${`ck-r-${chk.id}`}>
       <h3 class="ca-ck-h" id=${`ck-r-${chk.id}`}>Ta réponse à ${first}</h3>

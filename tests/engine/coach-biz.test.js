@@ -199,3 +199,19 @@ test("décrochage : la carte a l'âge de la dernière activité, pas celui du ca
   assert.ok(dec.at < NOW - 86400000, new Date(dec.at).toISOString());
   assert.equal(dec.at, dec.ref.lastActivityAt);
 });
+
+test("semaine allégée proposée pour une semaine passée : plus proposée nulle part (file, compte du bilan)", () => {
+  const w0 = thomas();
+  const prop = (/** @type {string} */ week) => ({ id: `dec_thomas_semaine_allegee_${week}`, clientId: "thomas", at: T("2026-12-07", 9), family: /** @type {const} */ ("strategie"), kind: "semaine_allegee",
+    title: "Semaine allégée la semaine prochaine", why: "Séances très dures.", status: /** @type {const} */ ("proposee"), data: { week } });
+  const w = /** @type {World} */ ({ ...w0, decisions: [prop("2026-12-07"), prop("2026-12-21")] });
+  const [past, cur] = /** @type {any[]} */ (w.decisions);
+  // Semaine du 7 déc. finie le 13 : sans objet dès le 14 ; celle du 21 déc. reste valable toute la semaine.
+  assert.equal(E.proposalExpired(past, "2026-12-13"), false);
+  assert.equal(E.proposalExpired(past, "2026-12-14"), true);
+  assert.equal(E.proposalExpired(cur, "2026-12-27"), false);
+  assert.equal(E.proposalExpired({ ...past, status: "approuvee" }, "2026-12-30"), false, "une décision déjà tranchée n'expire pas");
+  assert.equal(E.proposalExpired({ ...past, kind: "calories" }, "2026-12-30"), false, "seules les semaines allégées sont datées");
+  const ids = E.queue(w, T(DAY, 10), { all: true }).filter(c => c.type === "decision").map(c => /** @type {any} */ (c.ref).decisionId);
+  assert.deepEqual(ids, [cur.id], "la semaine passée n'est plus une carte « Approuver »");
+});
