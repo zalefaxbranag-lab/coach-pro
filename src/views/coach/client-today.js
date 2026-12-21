@@ -19,7 +19,7 @@ import { WeekDots } from "../../ui/charts.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useConfirm } from "../../ui/screen.js";
-import { SessionSheet, PastSessions, costLine, dayWords, notedOn, planOn } from "./client-sessions.js";
+import { SessionSheet, PastSessions, costLine, dayWords, moneyLine, notedOn, planOn } from "./client-sessions.js";
 import { SetRows, draftOf, oddRow, setsOfRows } from "./sets-rows.js";
 import { TAP_GUARD_MS } from "./client-status.js";
 import { asSeenBy, nothingLine, keepUnits, deNom, LEVEL_LABEL } from "./queue-logic.js";
@@ -423,7 +423,7 @@ export function LogSessionSheet({ w: live, clientId, date, now, onClose, onDone,
   </div>`;
 
   if (noted) {
-    const busy = noted.status === "en_cours", mine = noted.by === "coach";
+    const busy = noted.status === "en_cours", mine = noted.by === "coach", money = busy ? "" : moneyLine(client, noted, day);
     return html`<${Sheet} open=${true} onClose=${onClose} title="Séance faite avec moi"
         footer=${html`<${Button} kind="secondary" onClick=${onClose}>Fermer<//><${Button} kind="primary" icon="eye" onClick=${() => { haptic("tap"); setSeen(true); }}>Voir la séance<//>`}>
       <div class="stack ca-scope ca-log" style="--gap:14px">
@@ -432,6 +432,7 @@ export function LogSessionSheet({ w: live, clientId, date, now, onClose, onDone,
           ${busy ? "La séance en cours se note toute seule, dans son app."
             : `${mine ? "Tu l'as notée" : `${first} l'a faite dans son app`}${noted.endedAt && day === today ? ` (fin à ${fmtTime(noted.endedAt, tz)})` : ""}. Une seule séance par jour : ouvre-la pour la ${mine ? "corriger ou la retirer" : "revoir"}, ou choisis un autre jour.`}
         <//>
+        ${money && html`<p class="xs muted" style="margin:0"><${Icon} name="wallet" class="ca-inline" />${money}</p>`}
       </div>
     <//>`;
   }
