@@ -123,6 +123,12 @@ test("P2-3 la première séance garde son titre de la carte d'Aujourd'hui à l'a
   assert.equal(sessionEyebrow({ express: true }, { first: false, fallback: "Ta séance" }), "Version express");
   assert.equal(sessionEyebrow({}, { first: false, chosen: true, fallback: "Aujourd'hui" }), "Séance choisie");
   assert.equal(sessionEyebrow({}, { first: false, fallback: "Ta séance" }), "Ta séance");
+  // CB-13 : la première séance d'un élève Essentiel est la version découverte, aux deux endroits ; une séance choisie
+  // (« Faire la séance entière ») ne l'est plus.
+  const disc = { express: true, optional: true, discovery: true };
+  assert.equal(sessionEyebrow(disc, { first: true, fallback: "Ta séance" }), "Première séance · version découverte");
+  assert.equal(sessionEyebrow(disc, { first: true, chosen: false, fallback: "Aujourd'hui" }), "Première séance · version découverte");
+  assert.equal(sessionEyebrow(disc, { first: true, chosen: true, fallback: "Aujourd'hui" }), "Ta première séance, quand tu veux");
 });
 
 test("P2-3 / P2-2 première séance : une séance annulée sans rien ne compte pas ; une séance légère ne passe pas le mot du programme", () => {
