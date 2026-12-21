@@ -162,7 +162,7 @@ function makeT({ page, ctx, base, rec, ctxDef, browser, shotDir, def }) {
     page, ctx, base, browser, rec, wide: ctxDef.wide, ctxName: ctxDef.name,
     /** Réponses du relais simulé : fonction (fn, input, n) → { status, json } | { status, text } | { abort } | null (coupé). */
     aiHandler: /** @type {null|((fn: string, input: any, n: number) => any)} */ (null),
-    aiCalls: /** @type {{fn: string, kind?: string, text?: string, at: number}[]} */ ([]),
+    aiCalls: /** @type {{fn: string, kind?: string, text?: string, own?: string, at: number}[]} */ ([]),
     /** IA coupée : le relais est injoignable. */
     aiOff() { t.aiHandler = null; },
     /** IA simulée. `map` : fn → cas enregistré | (input, n) → cas | réponse. */
@@ -559,6 +559,31 @@ J("C04", "coach", "Brouillon de réponse au bilan : IA simulée, puis IA coupée
     const m2 = await t.world((w, txt) => { const x = [...w.messages].reverse().find(m => m.from === "coach" && m.text === txt); return x ? { ai: !!x.ai } : null; }, `${aiText} À jeudi !`);
     ok(m2, "la réponse corrigée n'est pas dans le fil");
     ok(!m2.ai, "une réponse modifiée par le coach est marquée « IA »");
+  });
+  await t.step("le coach écrit sa réponse : « Améliorer » la fait relire au copilote, « Revenir à mon texte » la rend telle quelle", async () => {
+    await t.see(/Bilan \d+ sur/);
+    const mine = "Super semaine, tu as tenu tes seances malgre le boulot. On garde ce rythme !";
+    const area = t.page.getByRole("textbox", { name: /Ta réponse à/ }).first();
+    await area.fill(mine);
+    await t.see(/Améliorer/);
+    ok(!(await t.page.getByRole("button", { name: /Réécrire avec ton copilote/ }).count()), "« Réécrire » proposé sur le texte du coach : il serait remplacé");
+    const before = t.aiCalls.filter(c => c.fn === "brouillon").length;
+    await t.tap(/Améliorer mon texte/);
+    await t.page.waitForFunction(txt => { const a = document.querySelector("textarea"); return a && a.value.trim() === txt.trim(); }, aiText, { timeout: 10000 })
+      .catch(() => { throw new Check("la version relue par le copilote n'arrive pas dans le champ"); });
+    const calls = t.aiCalls.filter(c => c.fn === "brouillon");
+    ok(calls.length === before + 1, `${calls.length - before} appel(s) au copilote au lieu de 1`);
+    ok(calls[calls.length - 1].own === mine, "le texte du coach n'est pas envoyé au copilote pour être amélioré");
+    await t.see(/Brouillon IA/);
+    await t.see(/Revenir à mon texte/);
+    await t.shot("ameliorer-mon-texte");
+    await t.tap(/Revenir à mon texte/);
+    ok((await area.inputValue()).trim() === mine, "« Revenir à mon texte » ne rend pas le texte du coach tel quel");
+    await t.see(/Améliorer/);
+    await t.tap("Valider et suivant");
+    await t.toast(/réponse envoyée/);
+    const sent = await t.world((w, txt) => w.messages.some(m => m.from === "coach" && m.text === txt && !m.ai), mine);
+    ok(sent, "le texte du coach n'est pas parti tel quel");
   });
   await t.step("IA coupée : modèle local étiqueté, « Réécrire » explique le repli", async () => {
     t.aiOff();
@@ -3168,7 +3193,7 @@ async function installNetwork(ctx, t) {
       const fn = (body && body.fn) || "?";
       const input = (body && body.input) || {};
       const n = t.aiCalls.filter(c => c.fn === fn).length + 1;
-      t.aiCalls.push({ fn, kind: input.kind, text: typeof input.text === "string" ? input.text.slice(0, 200) : input.intent, at: Date.now(), step: t.rec.current });
+      t.aiCalls.push({ fn, kind: input.kind, text: typeof input.text === "string" ? input.text.slice(0, 200) : input.intent, own: typeof input.own === "string" ? input.own.slice(0, 200) : undefined, at: Date.now(), step: t.rec.current });
       const h = t.aiHandler;
       let r = null;
       if (h) { try { r = h(fn, input, n); } catch (e) { t.rec.errors.push({ step: t.rec.current, text: `simulation IA : ${e.message}` }); r = null; } }

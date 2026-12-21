@@ -134,6 +134,8 @@ export interface QuestionInput {
 export interface BrouillonInput {
   intent: Intent;
   ctx: { coachFirstName: string; clientFirstName: string; facts: string[]; lastMessages: { from: "coach" | "eleve"; text: string }[] };
+  /** Texte déjà écrit par le coach : le copilote l'améliore au lieu d'écrire un nouveau message. */
+  own?: string;
 }
 export interface ResumeInput {
   firstName: string;
@@ -294,7 +296,10 @@ export function parseInput(fn: Fn, input: unknown): InputResult {
       }
       const ctx = { coachFirstName: line(c.coachFirstName, 40), clientFirstName: line(c.clientFirstName, 40), facts, lastMessages };
       if (ctxTooBig(ctx)) return tooLarge("Contexte trop volumineux.");
-      return { ok: true, input: { fn, value: { intent: o.intent as Intent, ctx } } };
+      const value: BrouillonInput = { intent: o.intent as Intent, ctx };
+      const own = para(o.own, 1200);
+      if (own) value.own = own;
+      return { ok: true, input: { fn, value } };
     }
     case "resume_bilan": {
       if (!isObj(o.metrics)) return bad("Chiffres du bilan manquants.");

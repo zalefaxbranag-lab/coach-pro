@@ -2,8 +2,9 @@
 /* Rédaction d'une réponse du coach : modèle prérempli (« modèle »), réécriture par ton copilote (« Brouillon IA »,
    annulable, repli local), ou note vocale. Partagé par la file, la fiche élève et le parcours des bilans.
    Ce que le coach tape est gardé sur l'appareil (`draftKey`, un brouillon par élève) : tap à côté, retour, autre
-   onglet ou rechargement ne perdent rien, et il revient avec l'étiquette « Brouillon ». « Réécrire » met son texte de
-   côté : « Revenir à mon texte » le rend tel quel.
+   onglet ou rechargement ne perdent rien, et il revient avec l'étiquette « Brouillon ». S'il a écrit lui-même,
+   « Améliorer » envoie son texte au copilote, qui le retouche sans en écrire un autre ; son texte est mis de côté :
+   « Revenir à mon texte » le rend tel quel. Sans copilote, son texte reste tel quel.
    Bilans (`auto`) : le copilote écrit seulement si le coach l'a demandé (réglage « Copilote : préparer les bilans »),
    jamais par-dessus ce qu'il a tapé ; sinon le modèle du moteur. Un seul bouton « Réécrire ». */
 import { html, useState, useEffect, useMemo, useRef } from "../../lib/html.js";
@@ -73,6 +74,8 @@ export function useReply(o) {
   /** Ce que le coach a écrit lui-même (gardé jusqu'à l'envoi). */
   const typed = useRef(init.origin === "brouillon");
   const asked = useRef(/** @type {'auto'|'user'|null} */ (null));
+  /** La demande en cours améliore le texte du coach (au lieu d'écrire un nouveau message). */
+  const improving = useRef(false);
   const cop = useCopilot();
 
   // Passage automatique : à l'ouverture, puis quand le contexte change (décision validée), tant que rien n'est tapé.
@@ -96,16 +99,32 @@ export function useReply(o) {
       if (asked.current === "user") haptic("success");
     } else if (st.status === "fallback") {
       if (asked.current === "auto" && touched.current) return;
-      if (st.text) { setText(st.text); setOrigin("modele"); }
-    } else if (st.status === "danger") { setText(""); setOrigin("libre"); }
+      if (st.text) { setText(st.text); setOrigin(improving.current ? "libre" : "modele"); }
+    } else if (st.status === "danger") {
+      // Le texte du coach reste à l'écran ; seul un brouillon du copilote est retiré.
+      if (!improving.current) setText("");
+      setOrigin("libre");
+    }
   }, [cop.st]);
+
+  /** Texte du coach à améliorer : ce qu'il a écrit, sinon son texte mis de côté quand une version du copilote est
+   * affichée (« Réécrire » en propose une autre). Vide : le copilote écrit un nouveau message. */
+  const ownBase = typed.current && text.trim() && (origin === "libre" || origin === "brouillon") ? text
+    : origin === "ia" && own.trim() ? own : "";
 
   const rewrite = () => {
     haptic("tap");
-    // Le texte du coach n'est jamais perdu : il reste gardé (brouillon) et « Revenir à mon texte » le rend.
-    if (typed.current && text.trim()) { setOwn(text); saveDraft(o.w, key, text, { own: text }); }
     touched.current = false;
     asked.current = "user";
+    const base = ownBase;
+    if (base.trim()) {
+      // Le texte du coach n'est jamais perdu : il reste gardé (brouillon) et « Revenir à mon texte » le rend.
+      setOwn(base); saveDraft(o.w, key, base, { own: base });
+      improving.current = true;
+      cop.run("brouillon", { ...input, own: base.trim() }, () => base);
+      return;
+    }
+    improving.current = false;
     const intent = o.intent;
     const local = o.templateFacts && o.templateFacts.length ? { ...ctx, facts: o.templateFacts } : ctx;
     cop.run("brouillon", input, F => (o.auto ? o.draft || "" : templateOr(F, intent, local, o.draft || "", o.variant ?? 1)));
@@ -149,6 +168,8 @@ export function useReply(o) {
     : origin === "brouillon" ? html`<${Badge} icon="pencil">Brouillon<//>` : null;
   const showOwn = !loading && !!own.trim() && text.trim() !== own.trim();
   const waiting = loading && !text.trim();
+  const aiLabel = ownBase.trim() ? (origin === "ia" ? "Réécrire" : "Améliorer") : text.trim() ? "Réécrire" : "Écrire avec ton copilote";
+  const aiAria = ownBase.trim() ? "Améliorer mon texte avec ton copilote" : text.trim() ? "Réécrire avec ton copilote" : "Écrire avec ton copilote";
 
   const body = recording
     ? html`<${VoiceRecorder} onCancel=${() => setRecording(false)} onDone=${(/** @type {{blobId: string, sec: number}} */ r) => deliver({ blobId: r.blobId, sec: r.sec })}
@@ -161,14 +182,14 @@ export function useReply(o) {
           ${!loading && !showOwn && origin === "ia" && o.draft && html`<button type="button" class="ca-link" onClick=${backToModel}>Revenir au modèle</button>`}
           ${!loading && origin === "brouillon" && html`<button type="button" class="ca-link" onClick=${forget}>Effacer le brouillon</button>`}</span>
         ${aiOn && (loading
-          ? html`<span class="hstack ca-ai-wait" role="status"><${Icon} name="loader-circle" class="spin" /><span class="small">Ton copilote écrit…</span>
+          ? html`<span class="hstack ca-ai-wait" role="status"><${Icon} name="loader-circle" class="spin" /><span class="small">${improving.current ? "Ton copilote relit ton texte…" : "Ton copilote écrit…"}</span>
               <button type="button" class="btn ghost ca-tap" onClick=${stop}>Annuler</button></span>`
-          : html`<button type="button" class="btn soft ca-tap ca-ai-btn" aria-label=${text.trim() ? "Réécrire avec ton copilote" : "Écrire avec ton copilote"} onClick=${rewrite}><${Icon} name="sparkles" />${text.trim() ? "Réécrire" : "Écrire avec ton copilote"}</button>`)}
+          : html`<button type="button" class="btn soft ca-tap ca-ai-btn" aria-label=${aiAria} onClick=${rewrite}><${Icon} name="sparkles" />${aiLabel}</button>`)}
       </div>`}
       <${TextArea} value=${text} rows=${o.rows || 5} label=${o.label || "Ton message"}
         placeholder=${waiting ? "Ton copilote prépare ta réponse…" : o.placeholder || "Écris ta réponse…"}
-        onInput=${(/** @type {string} */ v) => { touched.current = true; typed.current = true; if (loading && asked.current === "auto") cop.cancel(); setText(v); if (origin !== "libre" && origin !== "brouillon") setOrigin("libre"); saveDraft(o.w, key, v, { own }); }} onSubmit=${o.submit || sendText} />
-      ${cop.st.status === "fallback" && asked.current !== "auto" && html`<p class="xs muted ca-note" role="status">${cop.st.note} ${cop.st.text ? "Modèle proposé à la place." : ""}</p>`}
+        onInput=${(/** @type {string} */ v) => { touched.current = true; typed.current = true; if (loading) cop.cancel(); setText(v); if (origin !== "libre" && origin !== "brouillon") setOrigin("libre"); saveDraft(o.w, key, v, { own }); }} onSubmit=${o.submit || sendText} />
+      ${cop.st.status === "fallback" && asked.current !== "auto" && html`<p class="xs muted ca-note" role="status">${cop.st.note} ${cop.st.text ? (improving.current ? "Ton texte reste tel quel." : "Modèle proposé à la place.") : ""}</p>`}
     </div>`;
 
   const startVoice = () => { cop.cancel(); haptic("tap"); setRecording(true); };
