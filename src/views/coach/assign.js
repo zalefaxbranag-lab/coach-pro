@@ -20,12 +20,13 @@ import { addDays, fmtDM, tsAt } from "../../lib/dates.js";
 import { joinFr } from "../../lib/format.js";
 import { APP_NAME } from "../../config.js";
 import * as E from "../../engine/index.js";
+import { awayTail } from "./away.js";
 import { programSummary, cleanProgramName, firstNamesIn } from "../../domain/program.js";
 import { normText } from "../../domain/exercises.js";
 import { isFlagged } from "../../domain/health.js";
 import { zoneLabel } from "../../domain/zones.js";
 import { TEMPLATES } from "../../domain/templates.js";
-import { Avatar, Button, Empty, Notice, SearchInput, TopBar, Field } from "../../ui/components.js";
+import { Avatar, Button, Empty, Notice, SearchInput, TopBar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useToast } from "../../ui/screen.js";
@@ -339,7 +340,7 @@ function Assign({ base, t, eleve, cycle }) {
       : one ? dot(`${isCycle ? "Nouveau cycle prévu" : "Programme prévu"} pour ${who} : il commence ${startWords(waits[0])}`)
       : !rest ? `Programme assigné à ${who}. Chacun le commence à la fin de son programme actuel.`
       : `Programme assigné à ${who} : ${waits.length > 1 ? `${waits.length} le commencent à la fin de leur programme actuel` : "1 le commence à la fin de son programme actuel"}, ${rest > 1 ? "les autres dès leur prochaine séance" : "l'autre dès sa prochaine séance"}.`;
-    toast(text, { tone: "ok", undo: () => store.revert(token) });
+    toast([text, awayTail(token, ids)].filter(Boolean).join(" "), { tone: "ok", undo: () => store.revert(token) });
     nav.go(afterAssign(base, isCycle, ids, target ? target.id : "", waits.length > 0), { replace: true });
   };
 

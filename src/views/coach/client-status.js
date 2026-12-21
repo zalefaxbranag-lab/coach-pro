@@ -8,7 +8,8 @@ import { haptic } from "../../lib/haptics.js";
 import { addDays, diffDays, fmtLong, fmtShort, isKey } from "../../lib/dates.js";
 import { cleanText, plural, eur } from "../../lib/format.js";
 import { saveText } from "../../lib/csv.js";
-import { setClientStatus, sendMessage, todayOf, coachTzOf, programProgress, endDot, daysOf, rulesOf, repriseOf, repriseCut, billOver, forfaitUsage, forfaitUnit } from "../../engine/index.js";
+import { setClientStatus, sendMessage, todayOf, coachTzOf, programProgress, endDot, daysOf, rulesOf, repriseOf, repriseCut, billOver, forfaitUsage, forfaitUnit, studentAway } from "../../engine/index.js";
+import { willRead } from "./away.js";
 import { Button, Chip, Chips, Field, TextArea, ToggleRow, List, Row } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
@@ -151,7 +152,7 @@ export function PauseSheet({ w, client, now, onClose }) {
   return html`<${Sheet} open=${true} onClose=${onClose} title=${already ? `Reprise du suivi ${deNom(first)}` : `Mettre en pause le suivi ${deNom(first)}`}
       footer=${html`<${Button} kind="secondary" disabled=${closing} onClick=${onClose}>Annuler<//><${Button} kind="primary" icon=${already ? "calendar" : "pause"} disabled=${!ok || closing} onClick=${go}>${already ? "Enregistrer" : "Mettre en pause"}<//>`}>
     <div class="stack ca-scope" style="--gap:14px">
-      <p class="small sub" style="margin:0">${said.plan} ${said.seen}</p>
+      <p class="small sub" style="margin:0">${said.plan} ${willRead(w, client, said.seen, first)}</p>
       <div class="ca-wrapchips"><${Chips} label="Reprise prévue">
         ${PAUSES.map(p => html`<${Chip} key=${p.id} pressed=${pick === p.id} onClick=${() => setPick(p.id)}>${p.label}<//>`)}
       <//></div>
@@ -178,7 +179,7 @@ export function EndSheet({ w, client, now, waiting, onClose }) {
   const [say, setSay] = useState(!waiting);
   const [text, setText] = useState(() => farewellText(client.provisionalName ? "" : client.firstName || "", client.since, today));
   const [busy, setBusy] = useState(false);
-  const msg = cleanText(text, 2000);
+  const msg = cleanText(text, 2000), away = studentAway(w, client);
   const unpaid = paymentsOf(client).filter(p => p.status !== "paye").length;
   // Séances au-delà du forfait : facturées en partant (coché), jamais oubliées en silence (C02).
   const f = forfaitUsage(client.billing), owed = f && f.over ? Math.round(f.over * forfaitUnit(client.billing) * 100) / 100 : 0;
@@ -194,7 +195,7 @@ export function EndSheet({ w, client, now, waiting, onClose }) {
     onClose();
     if (!token) return;
     haptic("success");
-    toast(waiting ? `Invitation ${deNom(first)} retirée.` : `Suivi ${deNom(first)} terminé${sends ? ", ton dernier message est parti" : ""} : son historique reste consultable.${owed > 0 && charge ? ` ${eur(owed)} en attente dans Activité.` : ""}`,
+    toast(waiting ? `Invitation ${deNom(first)} retirée.` : `Suivi ${deNom(first)} terminé${sends ? (away ? ", ton dernier message est gardé ici" : ", ton dernier message est parti") : ""} : son historique reste consultable.${owed > 0 && charge ? ` ${eur(owed)} en attente dans Activité.` : ""}`,
       { tone: "ok", undo: () => store.revert(token) });
   };
   const dossier = async () => {
@@ -205,7 +206,7 @@ export function EndSheet({ w, client, now, waiting, onClose }) {
     if (name) { haptic("success"); toast(`Dossier prêt : ${name}.`, { tone: "ok", icon: "download" }); }
   };
   return html`<${Sheet} open=${true} onClose=${onClose} title=${waiting ? `Retirer l'invitation ${deNom(first)} ?` : `Terminer le suivi ${deNom(first)} ?`}
-      footer=${html`<div class="ca-foot-wrap"><${Button} kind="secondary" onClick=${onClose}>Annuler<//><${Button} kind="danger" icon="circle-x" onClick=${go}>${waiting ? "Retirer l'invitation" : say && msg ? "Envoyer et terminer" : "Terminer le suivi"}<//></div>`}>
+      footer=${html`<div class="ca-foot-wrap"><${Button} kind="secondary" onClick=${onClose}>Annuler<//><${Button} kind="danger" icon="circle-x" onClick=${go}>${waiting ? "Retirer l'invitation" : say && msg && !away ? "Envoyer et terminer" : "Terminer le suivi"}<//></div>`}>
     <div class="stack ca-scope" style="--gap:14px">
       <p class="small sub" style="margin:0">${waiting ? `${first} n'a pas encore ouvert son lien : son invitation ne sert plus. Annulable juste après.`
         : `Plus de séances prévues, de bilans ni de relances. Son historique reste dans sa fiche, et tu peux reprendre le suivi plus tard.${unpaid ? ` ${plural(unpaid, "paiement encore en attente", "paiements encore en attente")} : ${unpaid > 1 ? "ils restent" : "il reste"} dans Activité.` : ""}`}</p>
@@ -213,7 +214,7 @@ export function EndSheet({ w, client, now, waiting, onClose }) {
         sub=${`${f && f.over > 1 ? `Ses ${f.over} séances` : "Sa séance"} au-delà du forfait${charge ? ", « en attente » dans Activité." : f && f.over > 1 ? " : elles ne seront plus demandées." : " : elle ne sera plus demandée."}`} />`}
       ${!waiting && html`<${List}>
         <${ToggleRow} title="Un dernier message" checked=${say} onChange=${setSay}
-          sub=${say ? "Relis-le : il part dans votre fil quand tu termines." : "Rien ne part : le suivi se termine sans message."} />
+          sub=${say ? willRead(w, client, "Relis-le : il part dans votre fil quand tu termines.", first) : "Rien ne part : le suivi se termine sans message."} />
       <//>`}
       ${!waiting && say && html`<${Field} label="Ton dernier message">
         <${TextArea} value=${text} onInput=${setText} rows=${4} maxLength=${2000} label="Ton dernier message" />

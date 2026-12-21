@@ -144,6 +144,7 @@
 
 /* Aperçu et fiche : phrase d'état */
 .ca-state { display: flex; flex-direction: column; gap: 6px; }
+.ca-state > p { margin: 0; }
 .ca-state-s { margin: 0; font-family: var(--font-display); font-size: 17px; font-weight: 650; letter-spacing: -.01em; line-height: 1.35; }
 .ca-state.t-danger { background: var(--danger-bg); border-color: transparent; box-shadow: none; }
 .ca-state.t-warn { background: var(--warn-bg); border-color: transparent; box-shadow: none; }

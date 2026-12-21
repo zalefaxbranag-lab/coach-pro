@@ -4,10 +4,10 @@
 import { html, useMemo, useState } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
-import { fmtTime, fmtAgo, fmtDuration, dayShort, weekday, fmtShort, addDays, diffDays, tsAt } from "../../lib/dates.js";
+import { fmtTime, fmtAgo, fmtDuration, dayShort, weekday, fmtShort, addDays, diffDays } from "../../lib/dates.js";
 import { kg as fmtKg, num, plural } from "../../lib/format.js";
 import {
-  todayFor, sessionInProgress, daysOf, coachDaysOf, coachNutrition, tzOf, agendaFor, receiptsFor, undoDecision, dayWord, weightSeries, clientOf, nutritionModeOf,
+  todayFor, sessionInProgress, coachDaysOf, coachNutrition, tzOf, agendaFor, receiptsFor, undoDecision, dayWord, weightSeries, clientOf, nutritionModeOf,
   programOn, todayOf, absenceKnown, shownName, logSessionForClient, painAnswered, activeMinutes, moveOptions, aJour, deJour, firstSessionPreview, plannedWord, decisionTitle, effortWordLow, inPersonOn,
   todayTitle,
   logSetCounts, setsWords, warmWord, planWords, liveWords, // comptes d'une séance, les mêmes que chez l'élève (NE-06, NC-06)
@@ -25,6 +25,7 @@ import { TAP_GUARD_MS } from "./client-status.js";
 import { asSeenBy, nothingLine, keepUnits, deNom, endDot, LEVEL_LABEL } from "./queue-logic.js";
 import { logCostText } from "./money-words.js";
 import { SessionMoney } from "./money-parts.js";
+import { farAway } from "./away.js";
 import { MoveSheet } from "../shared/move-sheet.js";
 import { recordsOfSets, recordsList, breakSaid, breakWords } from "../../engine/index.js";
 import { cap } from "../../lib/format.js";
@@ -153,8 +154,12 @@ export function waitingLine(f, pv, level = "Essentiel") {
  * @param {{ w: World, client: Client, now: number, waiting?: boolean, onOpen?: (date: string, logId: string) => void }} props
  */
 export function TodaySection({ w, client, now, waiting = false, onOpen }) {
-  if (!waiting) return html`<${TodayBody} w=${w} client=${client} now=${now} onOpen=${onOpen} />`;
   const f = (!client.provisionalName && client.firstName) || "ton élève";
+  if (!waiting) return !farAway(w, client) ? html`<${TodayBody} w=${w} client=${client} now=${now} onOpen=${onOpen} />` : html`<div class="ca-plan">
+    <span class="tile neutral" aria-hidden="true"><${Icon} name="smartphone" /></span>
+    <div class="grow stack" style="--gap:2px"><span class="strong">Tout se note sur son téléphone</span>
+      <span class="small sub">En démo, rien n'en arrive ici : ni séances, ni poids, ni bilans. Demande des nouvelles à ${f} par WhatsApp ou SMS, depuis son fil.</span></div>
+  </div>`;
   const pv = firstSessionPreview(w, client.id, now);
   return html`<div class="ca-plan">
     <span class="tile neutral" aria-hidden="true"><${Icon} name="send" /></span>

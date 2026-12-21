@@ -10,6 +10,7 @@ import { haptic } from "../../lib/haptics.js";
 import { fmtAgo, dayShort, weekday } from "../../lib/dates.js";
 import { cap, eur, plural } from "../../lib/format.js";
 import { lastActivityAt, agendaFor, doneOf, broadcast, todayOf, awaitingInvite, daysOf, weekGoal, absenceKnown, nextAskedDue } from "../../engine/index.js";
+import { farAway, groupWords } from "./away.js";
 import { PageHead, Avatar, Status, SearchInput, Chips, Chip, Empty, Button, IconButton, Segmented, TextArea, Check, Notice, Select } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useToast } from "../../ui/screen.js";
@@ -89,19 +90,20 @@ function BroadcastSheet({ w, listed, word, words, onClose }) {
   const n = ids.length;
   const left = 2000 - text.trim().length;
   const off = (w.clients || []).filter(c => c && !reachable(c)).length;
-  const toWho = `${n} ${n > 1 ? words : word}`;
+  // Élèves dont l'app est sur un autre téléphone (V1) : leur message reste ici, l'app le dit avant et après.
+  const g = groupWords(w, ids, word, words), toWho = g.who, allFar = n > 0 && g.far === n;
   const can = n > 0 && n <= 200 && text.trim().length > 0 && left >= 0;
 
   const send = () => {
     if (!can) return;
     const t = Date.now();
     const body = text.trim();
-    const token = store.update(`Message à ${toWho}`, x => broadcast(x, { clientIds: ids, text: body }, t));
+    const token = store.update(`Message à ${allFar ? "plusieurs" : toWho}`, x => broadcast(x, { clientIds: ids, text: body }, t));
     if (!token) { toast("Rien n'a été envoyé : vérifie le message et les destinataires.", { tone: "danger", icon: "triangle-alert" }); return; }
     haptic("success");
     sent.current = true;
     clearDraft(w, GROUP_KEY);
-    toast(`Message envoyé à ${toWho}, chacun dans son fil.`, { tone: "ok", icon: "send", undo: () => { const ok = store.revert(token); if (ok) saveDraft(w, GROUP_KEY, body); return ok; } });
+    toast(g.done, { tone: "ok", icon: "send", undo: () => { const ok = store.revert(token); if (ok) saveDraft(w, GROUP_KEY, body); return ok; } });
     onClose();
   };
   /** @param {string} id @param {boolean} on */
@@ -113,7 +115,7 @@ function BroadcastSheet({ w, listed, word, words, onClose }) {
 
   const footer = html`<div class="ca-bc-foot">
     <button type="button" class="btn ghost ca-tap" onClick=${close}>Fermer</button>
-    <${Button} kind="primary" icon="send" disabled=${!can} onClick=${send}>${n > 0 ? `Envoyer à ${toWho}` : "Envoyer"}<//>
+    <${Button} kind="primary" icon="send" disabled=${!can} onClick=${send}>${allFar ? "Garder ce message" : n > 0 ? `Envoyer à ${toWho}` : "Envoyer"}<//>
   </div>`;
   return html`<${Sheet} open=${true} onClose=${close} title="Message à plusieurs" footer=${footer}>
     <div class="stack ca-scope ca-bc" style="--gap:14px">
@@ -141,6 +143,7 @@ function BroadcastSheet({ w, listed, word, words, onClose }) {
           placeholder="Ex. : planning des fêtes. Pas de séance le 25 décembre, reprise le 27. Bonnes fêtes !" onSubmit=${send} />
         <div class="between xs muted"><span>Chacun le reçoit dans son fil ; les réponses arrivent une par une.</span><span class="tnum">${left < 200 ? `${Math.max(0, left)} caractères restants` : ""}</span></div>
       </div>
+      ${g.hint && html`<${Notice} icon="smartphone">${g.hint}<//>`}
       ${off > 0 && html`<${Notice} icon="info">Les suivis en pause ou terminés ne le reçoivent pas.<//>`}
     </div>
   <//>`;
@@ -311,7 +314,7 @@ export function ClientsView({ base }) {
                   <span class="stack" style="--gap:1px;min-width:0"><span class="strong clamp1">${fullName(c)}</span><span class="xs sub clamp2">${withoutLabel(st.sentence, st.label)}</span></span>
                 </button></td>
                 <td><span class="ca-pill">${LEVEL_LABEL[c.level] || "Essentiel"}</span></td>
-                <td><${MiniWeek} ag=${agendas.get(c.id) || null} goal=${goals.get(c.id) || null} known=${(/** @type {string} */ d) => absenceKnown(w, c.id, d)} /></td>
+                <td>${farAway(w, c) ? html`<span class="xs muted">Sur son téléphone</span>` : html`<${MiniWeek} ag=${agendas.get(c.id) || null} goal=${goals.get(c.id) || null} known=${(/** @type {string} */ d) => absenceKnown(w, c.id, d)} />`}</td>
                 <td class="tnum small">${last ? fmtAgo(last, now) : html`<span class="muted">Jamais</span>`}</td>
                 <td class="small"><span class="stack" style="--gap:4px;align-items:flex-start"><span class="clamp1">${c.billing ? `${FORMULA_LABEL[c.billing.formula] || "—"}${c.billing.price > 0 ? ` · ${eur(c.billing.price)}` : ""}` : "—"}</span>
                   ${latePill(late)}</span></td>

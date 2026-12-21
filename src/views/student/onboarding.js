@@ -11,7 +11,7 @@ import { useNav } from "../../lib/nav.js";
 import { store, useWorld } from "../../lib/store.js";
 import { isUnavailable } from "../../lib/idb.js";
 import * as E from "../../engine/index.js";
-import { Badge, Button, Card, Chip, Empty, Field, Input, Notice } from "../../ui/components.js";
+import { Badge, Button, Chip, Empty, Field, Input } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { UNAVAILABLE_LEAD } from "../../ui/app-overlays.js";

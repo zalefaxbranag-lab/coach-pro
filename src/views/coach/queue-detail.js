@@ -6,7 +6,6 @@ import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtDM, fmtShort } from "../../lib/dates.js";
 import { signed, eur } from "../../lib/format.js";
-import { store } from "../../lib/store.js";
 import { clientOf, agendaFor, draftFor, todayFor, doneOf, programProgress, todayOf, decisionTitle, todayTitle, planWords, shownName, absenceKnown, freshCheckin, coachWhy } from "../../engine/index.js";
 import { Avatar, Button, Status } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";

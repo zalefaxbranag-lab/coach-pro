@@ -226,3 +226,41 @@ test("ce qui n'est pas partagé ne fait ni carte de perte rapide, ni proposition
   // Redonné sans les pesées de la période privée : ce que le coach avait déjà vu avant de couper, lui, est de nouveau là.
   assert.equal(loss(E.setConsent(off, { clientId: "sam", scope: "corps", value: true }, now + 60000)), true);
 });
+
+test("élève invité dont l'app est sur un autre téléphone : ni « n'a rien noté », ni séance « manquée », ni bilan vide, ni reçu inventé", async () => {
+  const { startFollow, simulateArrival } = await import("../../src/views/coach/invite-data.js"), t = T(MON, 8);
+  /** @type {World} */
+  const blank = { v: 1, ns: "test", createdAt: t, coach: demoCoach(), clients: [], programs: [], days: {}, messages: [], checkins: [], decisions: [], cards: {}, me: { clientId: null } };
+  const w0 = E.addClient(blank, { firstName: "Sam", level: "complet", format: "distance", timezone: TZ, id: "sam", templateId: "tpl-fullbody-debutant" }, t);
+  assert.equal(E.studentAway(w0, S(w0)), true, "invitation partie : rien d'autre ne part");
+  const away = startFollow(w0, "sam", t), here = simulateArrival(w0, "sam", "Sam", t), later = T(D(12), 9);
+  assert.deepEqual([E.studentAway(away, S(away)), E.studentAway(here, S(here))], [true, false]);
+  /** @param {World} x */
+  const seen = x => { const w = E.syncWorld(x, later); return { silent: E.queue(w, later).some(c => c.type === "decrochage"), label: E.clientState(w, "sam", later).label, checkins: w.checkins.length, told: w.decisions.length,
+    missed: (E.agendaFor(w, "sam", later)?.days || []).filter(d => d.status === "manquee" && !d.absent).length }; };
+  assert.deepEqual(seen(away), { silent: false, label: "Sur son téléphone", checkins: 0, told: 0, missed: 0 });
+  const h = seen(here);
+  assert.ok(h.silent && h.missed > 0 && h.checkins > 0, "sur cet appareil, la règle ne change pas");
+  assert.match(E.clientState(E.syncWorld(away, later), "sam", later).sentence, /en démo, rien n'en arrive ici/);
+  assert.doesNotMatch(E.clientState(E.syncWorld(away, later), "sam", later).detail, /0 séance/);
+});
+
+test("élève dont l'app est sur un autre téléphone : chaque phrase dit ce qui part vraiment, prénoms élidés, un ou plusieurs", async () => {
+  const { awayTail, farAway, groupWords, keptHere, willRead } = await import("../../src/views/coach/away.js");
+  const inv = (/** @type {string} */ id, /** @type {string} */ firstName, /** @type {any} */ o = {}) => ({ id, firstName, status: "actif", format: "distance", consent: {}, invite: { code: "ABC234", sentAt: 5, joinedAt: 6, away: true }, ...o });
+  const w = /** @type {any} */ ({ v: 1, createdAt: 0, days: { tom: {}, emilie: {} }, clients: [inv("tom", "Tom"), inv("emilie", "Émilie"), { id: "julie", firstName: "Julie", status: "actif", format: "distance", consent: {} }, inv("sam", "Sam", { format: "presentiel" })] });
+  assert.equal(keptHere("Émilie"), "Message gardé ici : rien ne part vers le téléphone d'Émilie.");
+  assert.equal(keptHere("Tom", true), "Note vocale gardée ici : rien ne part vers le téléphone de Tom.");
+  assert.equal(awayTail(w, ["julie"]), "");
+  assert.equal(awayTail(w, ["julie", "tom"]), "En démo, rien ne part vers le téléphone de Tom : préviens Tom toi-même.");
+  assert.equal(awayTail(w, ["tom", "emilie"]), "En démo, rien ne part vers les téléphones de Tom et Émilie : préviens-les toi-même.");
+  assert.equal(willRead(w, w.clients[2], "Julie le lira dans votre fil.", "Julie"), "Julie le lira dans votre fil.");
+  assert.match(willRead(w, w.clients[0], "Tom le lira dans votre fil.", "Tom"), /rien ne part d'ici vers son téléphone : préviens Tom toi-même\.$/);
+  const all = groupWords(w, ["julie", "tom", "emilie"], "élève", "élèves"), one = groupWords(w, ["tom"], "élève", "élèves"), none = groupWords(w, ["julie"], "élève", "élèves");
+  assert.equal(all.done, "Message envoyé à 1 élève, dans son fil. Rien ne part vers les téléphones de Tom et Émilie.");
+  assert.match(all.hint, /^En démo, ce message n'arrive pas sur les téléphones de Tom et Émilie\. Envoie-le aussi par WhatsApp ou SMS, depuis leur fil\.$/);
+  assert.equal(one.done, "Message gardé ici : rien ne part vers le téléphone de Tom.");
+  assert.deepEqual([none.done, none.hint, none.far], ["Message envoyé à 1 élève, dans son fil.", "", 0]);
+  // Fiche muette : à distance, sans rien de noté ici. En présentiel, c'est le coach qui note : la fiche reste entière.
+  assert.deepEqual(w.clients.map((/** @type {any} */ c) => farAway(w, c)), [true, true, false, false]);
+});

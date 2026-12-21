@@ -14,7 +14,7 @@ import { VoicePlayer } from "./client-voice.js";
 import { useReply, undoSend } from "./queue-reply.js";
 import { groupBy, openQuestion } from "./queue-logic.js";
 import { useWide } from "./queue-data.js";
-import { AwayBox } from "./away.js";
+import { AwayBox, keptHere } from "./away.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -57,7 +57,7 @@ export function ThreadList({ w, client, now, limit = 14 }) {
   const shown = all.slice(-n);
   const groups = groupBy(shown, m => dayKey(m.at, tz));
   const first = client.firstName || "Élève";
-  if (!all.length) return html`<${Empty} icon="message-circle" title="Aucun message pour l'instant" text=${`Écris le premier mot à ${first} : il le verra dans son app.`} />`;
+  if (!all.length) return html`<${Empty} icon="message-circle" title="Aucun message pour l'instant" text=${studentAway(w, client) ? "Ce que vous vous écrivez par WhatsApp ou SMS n'apparaît pas ici." : `Écris le premier mot à ${first} : ton message s'affichera dans son app.`} />`;
   return html`<div class="ca-thread">
     ${all.length > shown.length && html`<button type="button" class="btn ghost ca-tap ca-older" onClick=${() => setN(x => x + 30)}>Voir les messages précédents</button>`}
     ${groups.map(g => html`<div key=${g.key} class="ca-tday">
@@ -134,7 +134,7 @@ export function ThreadSection({ w, client, now, focusKey = 0 }) {
       });
       if (!token) { toast("Rien n'a été envoyé.", { tone: "danger" }); return false; }
       haptic("success");
-      toast(away ? `${p.blobId ? "Note vocale gardée" : "Message gardé"} ici : rien ne part vers le téléphone de ${first}.` : p.blobId ? `Note vocale de ${fmtClock(p.sec || 0)} envoyée.` : `Message envoyé à ${first}.`, { tone: "ok", undo: () => undoSend(w, token, client.id, p) });
+      toast(away ? keptHere(first, !!p.blobId) : p.blobId ? `Note vocale de ${fmtClock(p.sec || 0)} envoyée.` : `Message envoyé à ${first}.`, { tone: "ok", undo: () => undoSend(w, token, client.id, p) });
       return true;
     },
   });
