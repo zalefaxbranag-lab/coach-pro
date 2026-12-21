@@ -77,6 +77,12 @@ export const dueLeft = (c, key) => paymentsOfDue(c, key).reduce((n, p) => n + (p
 export const paidAhead = c => paymentsOf(c).filter(p => p.kind === "abonnement" && !isKey(p.of) && p.status === "paye" && !p.restOf);
 
 /**
+ * Invitation pas encore ouverte : ce paiement est-il le reste de la première échéance, payée en partie d'avance (un
+ * acompte) ? Il n'est dû qu'à l'arrivée. @param {Client} c élève pas encore arrivé @param {Payment} p
+ */
+export const dueOnArrival = (c, p) => p.status !== "paye" && !!p.restOf && !!c.billing && payFor(c, p).of === c.billing.nextDue;
+
+/**
  * Échéance suivante : même jour `day` (1 à 31) le mois d'après, borné à la fin du mois (31 janv. → 28 févr. → 31 mars).
  * @param {string} key @param {number} day
  */
@@ -106,6 +112,31 @@ const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", 
 export const deMoisOf = key => { const m = MOIS[Number(key.slice(5, 7)) - 1] || ""; return /^[aeiouyéèêh]/i.test(m) ? `d'${m}` : `de ${m}`; };
 /** « janvier ». @param {string} key */
 export const moisOf = key => MOIS[Number(key.slice(5, 7)) - 1] || "";
+
+/**
+ * Un paiement d'échéance qui règle désormais celle du `to` : il en porte la date et le mois (« Abonnement de janvier »
+ * devient « Abonnement de février » ; un libellé écrit par le coach reste le sien). `to` null : échéance suspendue par une
+ * pause, il attend la première demandée ensuite (`paidAhead`).
+ * @param {any} b facturation @param {Payment} p @param {string|null} to @returns {Payment}
+ */
+export function onDue(b, p, to) {
+  const { of, ...same } = p, kind = dueKind(b);
+  if (!to) return { ...same, kind };
+  const label = String(p.label || "").replace(/^Abonnement d(?:e |')\p{L}+(?= \(reste\)$|$)/u, `Abonnement ${deMoisOf(to)}`);
+  return { ...same, kind, of: to, date: to, label };
+}
+/**
+ * L'échéance du `from` passe au `to` (jour de l'arrivée d'un invité, échéance déplacée par le coach) : ce qui est déjà réglé
+ * d'avance suit, la première au `to`, la suivante un mois après… Rien n'est donc demandé une deuxième fois.
+ * @param {Client} c @param {string} from @param {string} to @returns {Payment[]} tous ses paiements
+ */
+export function shiftDues(c, from, to) {
+  const b = c.billing, d0 = dueDayOf(b), d1 = Number(to.slice(8, 10));
+  /** @type {Map<Payment, string>} */
+  const at = new Map();
+  for (let k = from, t = to, i = 0; i < 36; k = nextDueAfter(k, d0), t = nextDueAfter(t, d1), i++) for (const p of paymentsOfDue(c, k)) at.set(p, t);
+  return (Array.isArray(b.payments) ? b.payments : []).map(p => { const t = at.get(p); return t ? onDue(b, p, t) : p; });
+}
 
 /** Libellé de ce qui reste dû après un paiement incomplet : « Abonnement de décembre (reste) ». @param {string} label */
 export const restLabel = label => (/\(reste\)$/.test(label) ? label : `${label.slice(0, 72).trim()} (reste)`);

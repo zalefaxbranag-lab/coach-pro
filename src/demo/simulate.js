@@ -832,11 +832,17 @@ export function simulate(opts) {
   const now = opts && isNum(opts.now) ? Math.floor(opts.now) : 0;
   const tz = DEFAULT_TZ;
   const today = todayOf(/** @type {any} */ ({ timezone: tz }), now);
-  // Léa répond « sous 24 h en semaine » et avait déjà encaissé 21 000 € cette année avant Élan (jauge des seuils).
-  const coach = { ...demoCoach(opts && opts.coachName, opts && opts.color), replyDelay: "sous 24 h en semaine", revenueBefore: { [today.slice(0, 4)]: 21000 } };
+  // Léa répond « sous 24 h en semaine ».
+  /** @type {Coach} */
+  const coach = { ...demoCoach(opts && opts.coachName, opts && opts.color), replyDelay: "sous 24 h en semaine" };
   /** @type {Ctx} */
   const ctx = { seed, now, today, tz, coach, own: coachPrograms(today, tz) };
   const worlds = PERSONAS.map(p => liveClient(p, ctx));
+  // Déjà encaissé cette année avant Élan (jauge des seuils) : 2 625 € par mois avant son premier paiement noté dans l'app
+  // (21 000 € en décembre) ; rien pour une démo ouverte en début d'année, l'app a déjà toute l'année.
+  const firstPaid = worlds.flatMap(x => x.clients[0].billing.payments.map(p => p.date)).sort()[0] || today;
+  const months = firstPaid.slice(0, 4) === today.slice(0, 4) ? Number(firstPaid.slice(5, 7)) - 1 : 0;
+  if (months > 0) coach.revenueBefore = { [today.slice(0, 4)]: 2625 * months };
   // Les copies des élèves, puis les programmes du coach, une fois (chaque élève qui en suit un l'avait dans son monde).
   // Le monde rendu a ses propres objets : ceux de `ctx.own` servent d'une démo à l'autre (mémo de programs.js).
   const ownIds = new Set(ctx.own.map(p => p.id));

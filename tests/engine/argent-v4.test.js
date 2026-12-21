@@ -16,7 +16,8 @@ import { tsAt, addDays } from "../../src/lib/dates.js";
 import { demoCoach, simulate } from "../../src/demo/simulate.js";
 import { activityOf, paymentRows, pauseMoneyText, awaitedWords } from "../../src/views/coach/activity-data.js";
 import { draftOf } from "../../src/views/coach/activity-remind.js";
-import { countRule, nextDueText, dueSub, spillNames, spillsExactly, shortText, takenText, overOptions, renewText, absenceBackText, logCostText, sessionMoneyText } from "../../src/views/coach/money-words.js";
+import { moneyOf } from "../../src/views/coach/clients.js";
+import { countRule, nextDueText, dueSub, spillNames, spillsExactly, shortText, takenText, movedText, deleteText, overOptions, renewText, absenceBackText, logCostText, sessionMoneyText } from "../../src/views/coach/money-words.js";
 
 /** @typedef {import("../../src/lib/types.js").World} World */
 const TZ = "Europe/Paris";
@@ -322,7 +323,10 @@ test("C03 : paiement supprimé, à part, ou payé d'avance : l'échéance est de
 test("C03 : l'échéance avancée ou reculée de quelques jours garde son paiement d'avance ; d'un mois, c'est la suivante", () => {
   const t = T(DAY), w = E.takePayment(tom({ ...MONTH, nextDue: "2026-12-28" }), { clientId: "tom", key: "ech:2026-12-28", amount: 150 }, t);
   const near = E.setBilling(w, { clientId: "tom", nextDue: "2027-01-02" }, t);
-  assert.deepEqual(pays(live(near, DAY, "2027-01-20")), ["2027-01-02 150 paye Abonnement de décembre"], "jamais demandée une deuxième fois");
+  assert.deepEqual(pays(live(near, DAY, "2027-01-20")), ["2027-01-02 150 paye Abonnement de janvier"], "jamais demandée une deuxième fois, et elle porte son nouveau mois");
+  // Deux mois payés d'avance, puis le jour d'échéance change : les deux suivent, mars est demandé.
+  const two = E.setBilling(E.takePayment(tom({ ...MONTH, nextDue: "2027-01-28" }), { clientId: "tom", key: "ech:2027-01-28", amount: 300, spill: true }, t), { clientId: "tom", nextDue: "2027-01-05" }, t);
+  assert.deepEqual(pays(live(two, DAY, "2027-03-05")), ["2027-01-05 150 paye Abonnement de janvier", "2027-02-05 150 paye Abonnement de février", "2027-03-05 150 en_attente Abonnement de mars"]);
   const far = E.setBilling(w, { clientId: "tom", nextDue: "2027-01-28" }, t);
   assert.deepEqual(pays(live(far, DAY, "2027-01-28")), ["2026-12-28 150 paye Abonnement de décembre", "2027-01-28 150 en_attente Abonnement de janvier"]);
 });
@@ -416,6 +420,16 @@ test("C04 : hybride et présentiel : seuls les jours avec le coach comptent tout
   assert.deepEqual([E.countsAlone(p, cl(p), DAY), E.countsAlone(p, cl(p), "2026-12-22")], [true, false]);
 });
 
+test("C04 : avec le coach, un rendez-vous compte une fois : notée par le coach puis aussi par l'élève, elle n'est pas facturée deux fois", () => {
+  const p = E.logSessionForClient(tom(UNIT, { format: "presentiel" }), { clientId: "tom", date: DAY, id: "logC" }, T(DAY, 12));
+  const twice = train(p, DAY, { h: 20 });
+  assert.deepEqual(pays(twice), ["2026-12-21 50 en_attente Séance du 21 déc."]);
+  assert.deepEqual(E.uncountedSessions(twice, cl(twice), DAY).map(x => x.log.id), [`log_tom_${DAY}`], "la fiche la montre, le coach décide");
+  // À distance aussi quand le coach a noté la sienne ; deux séances de l'élève, elles, comptent toutes les deux.
+  const far = E.logSessionForClient(tom({ formula: "forfait", price: 450, sessionsTotal: 10, sessionsUsed: 0 }), { clientId: "tom", date: DAY, id: "logC" }, T(DAY, 12));
+  assert.deepEqual([count(far), count(train(far, DAY, { h: 20 }))], ["1/10", "1/10"]);
+});
+
 test("C04 : séance retirée avant d'être payée : son paiement s'en va ; déjà encaissée : l'argent reste noté", () => {
   const w = train(tom(UNIT), DAY), id = `log_tom_${DAY}`, t = T(DAY, 20);
   const log = /** @type {any} */ (w.days.tom[DAY].sessions)[0];
@@ -469,6 +483,7 @@ test("C04 : ce que disent l'invitation, « Formule et tarif » et la fiche est c
   assert.match(countRule("forfait", "distance", { who: "Tom", demo: "fiche" }), /n'arrive pas ici : corrige alors le compte à la main, « Formule et tarif »\.$/);
   assert.equal(countRule("forfait", "presentiel", { who: "Tom" }), "Chaque séance avec toi se décompte du forfait, quand tu la notes ou quand Tom la termine dans son app.");
   assert.match(countRule("seance", "hybride", { who: "Tom", days: [1] }), /^Chaque séance d'un jour avec toi s'ajoute .* Les séances faites sans toi ne comptent pas\.$/);
+  assert.match(countRule("forfait", "presentiel", { who: "Tom", demo: true }), /n'arrive pas ici : note-la toi-même\.$/);
   assert.match(countRule("seance", "hybride", { days: [] }), /Une fois les jours avec toi choisis dans sa fiche, seulement celles de ces jours-là\.$/);
 });
 
@@ -534,6 +549,18 @@ test("paiement partiel : 150 € attendus, 100 € reçus : 50 € restent dus, 
   await undone(w, x => E.takePayment(x, { clientId: "tom", key, amount: 100 }, t));
 });
 
+test("« Supprimer » dit ce que deviennent l'argent et l'échéance, avant de le faire", () => {
+  const w = live(tom({ ...MONTH, nextDue: "2026-12-09" }), "2026-12-09", DAY), t = T(DAY, 10), id = bill(w).payments[0].id;
+  const text = (/** @type {World} */ x, i = 0) => sp(deleteText(cl(x), bill(x).payments[i]));
+  assert.equal(text(w), "Les 150 € ne seront plus demandés. Tu pourras annuler juste après.");
+  assert.equal(text(E.markPaid(w, { clientId: "tom", paymentId: id }, t)), "Il sort de tes revenus et de l'export. Tu pourras annuler juste après.");
+  const ahead = E.takePayment(w, { clientId: "tom", key: "ech:2027-01-09", amount: 150 }, t);
+  assert.equal(text(ahead, 1), "Il sort de tes revenus et de l'export. L'échéance du 9 janv. sera demandée. Tu pourras annuler juste après.");
+  const part = E.takePayment(w, { clientId: "tom", key: id, amount: 100 }, t);
+  assert.equal(text(part), "Il sort de tes revenus et de l'export. Les 50 € encore à payer restent demandés. S'il n'a pas été payé, choisis plutôt « Pas encore payé » : les 150 € seront de nouveau demandés.");
+  assert.equal(sp(movedText(cl(w), bill(w).payments[0])), " C'est toujours l'abonnement de décembre : les mois suivants seront demandés aussi.");
+});
+
 test("paiement partiel corrigé depuis « Modifier » : même règle ; repassé « pas encore payé », les deux redeviennent un seul", async () => {
   const w = live(tom({ ...MONTH, nextDue: "2026-12-09" }), "2026-12-09", DAY), t = T(DAY, 10), id = bill(w).payments[0].id;
   const part = E.editPayment(w, { clientId: "tom", paymentId: id, amount: 100, status: "paye" }, t);
@@ -547,12 +574,39 @@ test("paiement partiel corrigé depuis « Modifier » : même règle ; repassé 
   await undone(part, x => E.editPayment(x, { clientId: "tom", paymentId: id, status: "en_attente" }, t));
 });
 
+test("plusieurs retards : la phrase de la fiche dit leur total, comme Activité et la liste ; la liste trie sur la vraie échéance", () => {
+  let w = tom({ ...MONTH, nextDue: "2026-12-05" });
+  for (const k of ["2027-01-15", "2027-01-18"]) w = train(live(w, addDays(k, -7), k), k);
+  const now = T("2027-01-19", 9);
+  w = { ...E.syncWorld(w, now), checkins: [], decisions: [] };
+  assert.equal(agree(w, now).late, 300);
+  assert.deepEqual([E.clientState(w, "tom", now).label, sp(E.clientState(w, "tom", now).sentence)], ["Paiement", "300 € en retard (2 paiements)."]);
+  assert.deepEqual(moneyOf(cl(w), now), { late: 30000, due: "2026-12-05" });
+  const ahead = E.takePayment(tom({ ...MONTH, nextDue: "2026-12-28" }), { clientId: "tom", key: "ech:2026-12-28", amount: 150 }, T(DAY));
+  assert.equal(moneyOf(cl(ahead), T(DAY)).due, "2027-01-28");
+});
+
 test("Activité : plusieurs paiements attendus : la ligne dit le total, comme la fiche", () => {
   const w = live(tom({ ...MONTH, nextDue: "2027-01-05" }), "2027-01-05", "2027-01-05"), t = T("2027-01-06");
   const n = E.addPayment(w, { clientId: "tom", amount: 40, date: "2027-01-06", status: "en_attente", kind: "autre", label: "Bilan" }, t);
   const row = /** @type {any} */ (activityOf(n, t).rows.find(r => r.client.id === "tom"));
   assert.equal(sp(awaitedWords(row, "2027-01-06")), "190 € attendus (2 paiements, depuis hier)");
   assert.equal(agree(n, t).due, 190);
+});
+
+test("« Déjà encaissé en 2027 avant Élan ? » : jamais demandé à un coach qui note déjà ses paiements dans l'app depuis 2026", () => {
+  const w = live(tom({ ...MONTH, nextDue: "2026-12-05" }), "2026-12-05", "2026-12-06");
+  const paid = E.takePayment(w, { clientId: "tom", key: "tout", amount: 150 }, T("2026-12-06"));
+  assert.equal(activityOf(paid, T("2026-12-20")).covered, false, "2026 : l'app n'a pas toute l'année");
+  assert.equal(activityOf(paid, T("2027-01-02")).covered, true);
+  // App ouverte en 2027, avec un vieux paiement de décembre noté après coup : la question garde son sens.
+  const later = { ...paid, createdAt: T("2027-03-01") };
+  assert.equal(activityOf({ ...later, days: {} }, T("2027-03-05")).covered, false);
+  assert.equal(activityOf({ ...later, days: { tom: { "2026-12-21": { date: "2026-12-21" } } } }, T("2027-03-05")).covered, true, "journées notées en 2026 (démo rouverte en 2027)");
+  assert.equal(activityOf(w, T("2027-01-02")).covered, false, "rien d'encaissé dans l'app");
+  // La démo aussi : 21 000 € d'avant en décembre ; ouverte en janvier, ni montant d'avant inventé, ni question.
+  const demo = (/** @type {number} */ now) => { const a = activityOf(simulate({ seed: 7, now }), now); return [a.before / 100, a.covered]; };
+  assert.deepEqual([demo(T(DAY, 9, 30)), demo(T("2027-01-04", 9))], [[21000, false], [0, true]]);
 });
 
 /* ================= Avant l'arrivée ================= */
@@ -563,6 +617,7 @@ test("invitation pas encore ouverte : un acompte ou deux mois payés d'avance su
   assert.equal(sp(nextDueText(cl(part), "2026-12-05", true)), "Première échéance payée en partie : 100 € à payer le jour où Tom commence. Puis chaque mois.");
   const waiting = live(part, "2026-12-06", DAY);
   assert.equal(E.queue(waiting, T(DAY), { all: true }).filter(x => x.ref && x.ref.kind === "paiement").length, 0, "rien n'est en retard avant l'arrivée");
+  assert.equal(activityOf(waiting, T(DAY)).expected, 0, "ni attendu avant l'arrivée, comme l'échéance elle-même");
   const here = E.syncWorld(E.acceptInvite(waiting, { code: /** @type {any} */ (cl(waiting).invite).code }, T("2027-01-04", 8)), T("2027-01-04", 9));
   assert.deepEqual([pays(here), bill(here).nextDue], [["2027-01-04 50 paye Abonnement de janvier", "2027-01-04 100 en_attente Abonnement de janvier (reste)"], "2027-02-04"]);
   const two = E.takePayment(w, { clientId: "tom", key: "ech:2026-12-05", amount: 300, spill: true }, t);

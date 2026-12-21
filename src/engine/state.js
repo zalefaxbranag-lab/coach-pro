@@ -3,7 +3,7 @@
  * État d'un élève vu par le coach : dernière activité, phrase d'état (« Julie est en séance : 3 séries sur 16. »),
  * ton et icône. Respecte les consentements (rien de ce que l'élève ne partage pas n'apparaît).
  */
-import { signed } from "../lib/format.js";
+import { signed, eur } from "../lib/format.js";
 import { fmtLong } from "../lib/dates.js";
 import { fmtKg } from "./util.js";
 import { zoneLabel } from "../domain/zones.js";
@@ -132,8 +132,10 @@ export function clientState(world, clientId, now) {
   if (strat) return out("info", "À valider", "clock", `${first} : ${low(strat.title)}, à valider.`);
   if (props.length) return out("info", "À valider", "clock", props.length > 1 ? `${props.length} hausses de charge à valider.` : "Hausse de charge à valider.");
   if (arr(world.checkins).some(k => k && k.clientId === c.id && k.status === "a_valider")) return out("info", "Bilan", "clock", `Bilan ${deNom(first)} à valider.`);
-  const late = c.billing ? arr(c.billing.payments).find(p => p && p.status !== "paye" && typeof p.date === "string" && (p.status === "en_retard" || gap(p.date, today) > 7)) : null;
-  if (late) return out("warn", "Paiement", "triangle-alert", `${lateTxt(late.amount, gap(late.date, today))}.`);
+  const lates = c.billing ? arr(c.billing.payments).filter(p => p && p.status !== "paye" && typeof p.date === "string" && (p.status === "en_retard" || gap(p.date, today) > 7)) : [];
+  // Plusieurs : leur total, comme la fiche, Activité et la liste (jamais le premier seulement).
+  if (lates.length > 1) return out("warn", "Paiement", "triangle-alert", `${eur(lates.reduce((n, p) => n + p.amount, 0))} en retard (${lates.length} paiements).`);
+  if (lates.length) return out("warn", "Paiement", "triangle-alert", `${lateTxt(lates[0].amount, gap(lates[0].date, today))}.`);
   if (ag && program && (c.format === "presentiel" || c.format === "hybride")) {
     const abs = ag.days.filter(d => d.absent && !d.sick && d.date < today && gap(d.date, today) <= 7 && !(world.cards && world.cards[`c-act-abs-${c.id}-${d.date}`] && isNum(world.cards[`c-act-abs-${c.id}-${d.date}`].done))).pop();
     if (abs) return out("warn", "Absence", "triangle-alert", endDot(`Séance en présentiel non notée ${dayWord(abs.date, today)}`));
