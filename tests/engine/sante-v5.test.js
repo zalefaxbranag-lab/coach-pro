@@ -17,7 +17,7 @@ import { localDictee, painsToRate, healthRead, localAnswer, MALAISE_DO } from ".
 import { readPains, splitText } from "../../src/ai/pains.js";
 import { startRows, saidOf, rowsMissing, savedRows } from "../../src/views/student/pains-field.js";
 import { followAnswer } from "../../src/views/student/today-follow.js";
-import { lightWords, avoidZones, replaceChoices } from "../../src/views/student/session-plan.js";
+import { lightWords, avoidZones, replaceChoices, buildSteps } from "../../src/views/student/session-plan.js";
 import { readinessWords } from "../../src/views/student/today-parts.js";
 import { adaptToEquipment, EQUIP_PRESETS } from "../../src/views/student/onboarding-solo.js";
 
@@ -124,6 +124,10 @@ function sweep(budget) {
       }
     }
     for (const r of p.removed) if (!/^Retiré/.test(r.why) || /undefined|null/.test(r.why)) bad.push(`retiré sans raison : ${r.why} — ${where}`);
+    // Ce que dit le mode est ce qui est fait : « remplacés », « retirés », ou les deux.
+    const cut = p.removed.some(r => /sollicite/.test(r.why)), said = (p.modeWhy.match(/ sont (remplacés ou retirés|remplacés|retirés)/) || [])[1];
+    if (said && cut !== /retirés/.test(said)) bad.push(`« ${said} » mais retiré : ${cut} — ${where}`);
+    for (const b of p.blocks) if (["superset", "circuit"].includes(b.type) && b.items.length === 1) bad.push(`${b.type} d'un seul exercice : ${b.items[0].name} — ${where}`);
     // Jamais une séance presque vide sans le dire.
     const work = p.items.filter(it => it.blockType !== "mobilite" && /** @type {any} */ (getExercise(it.exerciseId)).region !== "mobilite").length;
     const wanted = c.session.blocks.filter((/** @type {any} */ b) => b.type !== "mobilite").flatMap((/** @type {any} */ b) => b.items || []).filter((/** @type {any} */ x) => { const e = getExercise(x.exerciseId); return !!e && e.region !== "mobilite"; }).length;
@@ -191,6 +195,10 @@ test("VE-15 : sans matériel, « Haut / Bas » ne garde ni machine ni haltères 
   const gone = p.removed.find(r => r.name === "Curl marteau");
   assert.equal(gone && gone.why, "Retiré : Curl marteau demande des haltères, et tu n'en as pas noté.");
   assert.ok((p.minutes || 0) < full, `${p.minutes} min < ${full} min`);
+  // Le superset dont le curl est parti devient un exercice seul ; l'étape garde sa clé (l'écran ne saute pas en pleine séance).
+  const lone = p.blocks.find(b => b.alone);
+  assert.ok(lone && lone.type === "series" && lone.items.length === 1 && lone.items[0].blockType === "series", JSON.stringify(p.blocks.map(b => b.type)));
+  assert.ok(buildSteps(p).some(x => x.key === `b:${lone.id}` && x.kind === "series"));
   assert.equal(missingGear("developpe-couche", ["banc"]), "une barre et un rack");
   assert.equal(missingGear("curl-marteau", kit), "des haltères");
   // Sans matériel et une épaule à ménager : il reste presque rien, la séance le dit.
@@ -287,6 +295,7 @@ test("VE-04, en séance : genou puis épaule, ce qui vient ménage les deux ; un
   l = E.reportPain(l, { clientId: ID, zone: "genou", score: 6 }, T(MON, 18, 5));
   p = plan(l, T(MON, 18, 6));
   assert.equal(p.mode, "legere");
+  assert.match(p.modeWhy, /feu vert d'un médecin.* Rien n'y sollicite ton genou\.$/, "la vraie raison, pas « comme tu l'as choisi »");
   assert.ok(!loads(p).has("genou"));
 });
 

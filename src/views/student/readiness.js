@@ -169,7 +169,8 @@ function ReadinessForm({ base, mode, me, plan, top }) {
     const strong = after && after.agenda.today.painStop ? now.filter(p => E.isSeverePain(p.score, p.note)) : [];
     setResult({ mode: after ? after.mode : plan.mode, modeWhy: after ? after.modeWhy : "", kind: after ? after.kind : plan.kind, changes, coachAware,
       consult: after ? after.consult : undefined, ...(strong.length ? { severe: strong } : {}) });
-    toast("Forme enregistrée.", { icon: "activity", undo: () => { const ok = store.revert(token); if (ok) setResult(null); return ok; } });
+    // Annuler : le formulaire revient tel qu'il était, questions sans réponse comprises.
+    toast("Forme enregistrée.", { icon: "activity", undo: () => { const ok = store.revert(token); if (ok) { setRows(rows); setResult(null); } return ok; } });
   };
 
   const sick = async () => {

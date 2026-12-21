@@ -99,7 +99,7 @@ export const lightWords = plan => cap((plan.light || "marche, mobilité").replac
 export const zoneWord = zone => zoneLe(zone).replace(/^(?:les? |la |l')/, "");
 
 /** « ton genou », « ton genou et ton épaule » : ce que la séance ménage aujourd'hui, douleurs du jour et sans nouvelles. @param {TodayPlan} plan */
-const spared = plan => zonesTon((plan.pains || painListOf(plan.readiness)).filter(p => p.zone !== "tete"));
+export const sparedWords = plan => zonesTon((plan.pains || painListOf(plan.readiness)).filter(p => p.zone !== "tete"));
 
 /**
  * Séance adaptée, en clair dans la séance (EQ-04) : « Séance prudente aujourd'hui, pour ménager ton genou »,
@@ -108,7 +108,7 @@ const spared = plan => zonesTon((plan.pains || painListOf(plan.readiness)).filte
  */
 export function modeWords(plan) {
   if (plan.modeBy === "reprise") return "Séance de reprise : un peu plus légère que d'habitude";
-  if (plan.mode === "prudente") return `Séance prudente aujourd'hui${spared(plan) ? `, pour ménager ${spared(plan)}` : ""}`;
+  if (plan.mode === "prudente") return `Séance prudente aujourd'hui${sparedWords(plan) ? `, pour ménager ${sparedWords(plan)}` : ""}`;
   return plan.mode === "legere" ? "Séance légère aujourd'hui" : "";
 }
 
@@ -121,7 +121,7 @@ export function modeWords(plan) {
 export function endModeLine(plan) {
   if (plan.mode !== "prudente" && plan.mode !== "legere") return "";
   if (plan.modeBy === "reprise") return "Séance de reprise faite : c'est reparti, bravo.";
-  if (plan.mode === "prudente" && spared(plan)) return `Tu as écouté ${spared(plan)} : bravo.`;
+  if (plan.mode === "prudente" && sparedWords(plan)) return `Tu as écouté ${sparedWords(plan)} : bravo.`;
   return `Séance ${plan.mode === "prudente" ? "prudente" : "légère"} : bravo d'avoir écouté ton corps.`;
 }
 
@@ -575,7 +575,8 @@ export function buildSteps(plan) {
     else if (b.type === "intervalles" && items.length === 1) steps.push({ key: `b:${b.id}`, kind: "intervalles", block: b, items });
     else if (b.type === "intervalles" || b.type === "emom") steps.push({ key: `b:${b.id}`, kind: "groupe", block: b, items });
     else if (b.type === "mobilite") steps.push({ key: `b:${b.id}`, kind: "mobilite", block: b, items });
-    else for (const it of items) steps.push({ key: `i:${it.itemId}`, kind: "series", block: b, items: [it] });
+    // Superset réduit à un exercice en pleine séance (douleur) : la même étape, l'écran ne saute pas ailleurs.
+    else for (const it of items) steps.push({ key: b.alone ? `b:${b.id}` : `i:${it.itemId}`, kind: "series", block: b, items: [it] });
   }
   return steps;
 }

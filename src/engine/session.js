@@ -45,8 +45,9 @@ import { doneOf, deEx } from "./words.js";
  */
 /**
  * @typedef {{ id:string, type:string, rounds?:number, minutes?:number, restSec?:number, text?:string, items:PlanItem[],
- *   warmup?:boolean }} PlanBlock
- * warmup : l'échauffement d'une séance courte (express, version découverte), compté à part des exercices.
+ *   warmup?:boolean, alone?:boolean }} PlanBlock
+ * warmup : l'échauffement d'une séance courte (express, version découverte), compté à part des exercices ; alone : un
+ * superset ou un circuit dont il ne reste qu'un exercice, montré comme un exercice seul (`type` « series »).
  */
 /** @typedef {import("./nutrition.js").DayNutrition} DayNutrition */
 /**
@@ -457,8 +458,11 @@ function thinWhy(session, planned, blocks, removed) {
   return { left, of, why: `${head}, ${rest}.` };
 }
 
-/** Raison d'un mode choisi à la main. @param {Mode} m */
-const chosenWhy = m => (m === "prudente" ? "Séance prudente, comme tu l'as choisi." : m === "legere" ? "Séance légère, comme tu l'as choisi." : "Séance normale, comme tu l'as choisi.");
+/** Raison d'un mode choisi à la main ; une séance légère dit aussi ce qu'elle ménage (VE-05). @param {Mode} m @param {readonly {zone:string}[]} sore */
+const chosenWhy = (m, sore) => {
+  const zones = m === "legere" ? sore.filter(p => p.zone !== "tete") : [];
+  return `Séance ${m === "prudente" ? "prudente" : m === "legere" ? "légère" : "normale"}, comme tu l'as choisi${zones.length ? `, sans rien qui sollicite ${zonesTon(zones)}` : ""}.`;
+};
 
 /**
  * Séance du jour, chiffrée.
@@ -582,7 +586,8 @@ function buildPlan(client, program, days, R, now, opts, carried) {
     mode = log.mode;
     if (mode !== rm.mode) {
       byPain = mode === "prudente" && pains.length + ask.length > 0;
-      modeWhy = byPain ? prudentText(over.length || ask.length ? over : pains, ask, on, undefined, over.length || ask.length ? mild : []) : chosenWhy(mode);
+      modeWhy = byPain ? prudentText(over.length || ask.length ? over : pains, ask, on, undefined, over.length || ask.length ? mild : [])
+        : mode === "legere" && waitClear ? CLEARANCE_WAIT : chosenWhy(mode, [...pains, ...ask]);
     }
   }
   else if (waitClear && rm.mode !== "repos") { mode = "legere"; modeWhy = CLEARANCE_WAIT; byPain = false; }
@@ -592,7 +597,7 @@ function buildPlan(client, program, days, R, now, opts, carried) {
     const wanted = opts.mode === "normale" && rm.firm && rm.mode !== "normale" ? "prudente" : opts.mode;
     if (wanted !== rm.mode) {
       byPain = wanted === "prudente" && over.length + ask.length > 0;
-      modeWhy = byPain ? prudentText(over, ask, on, undefined, mild) : chosenWhy(wanted);
+      modeWhy = byPain ? prudentText(over, ask, on, undefined, mild) : chosenWhy(wanted, [...pains, ...ask]);
     }
     mode = wanted;
   }
@@ -674,6 +679,8 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   // EXPRESS_EXERCISES exercices principaux, 2 séries chacun.
   let budget = short ? EXPRESS_EXERCISES : Infinity;
   let warm = false;
+  // Exercices remplacés, et retirés, pour ce qui fait mal : la phrase du mode ne dit « remplacés » que si c'est vrai.
+  let swapped = 0, cut = 0;
   if (session && mode !== "repos") {
     for (const b of session.blocks || []) {
       if (!b) continue;
@@ -711,7 +718,8 @@ function buildPlan(client, program, days, R, now, opts, carried) {
           const alt = preChosen(it.id) || painAlt(it, b.type === "mobilite", taken);
           // Une simple gêne n'arrête un mouvement que dans une séance légère : la règle le dit au coach (`LIGHT_RULE`).
           const rule = !p.date && !over.some(x => x.zone === p.zone) ? { rule: LIGHT_RULE } : {};
-          if (!alt) { removed.push({ itemId: it.id, name, why: `Retiré aujourd'hui : ${name} sollicite ${zoneLe(p.zone)}, et rien d'assez doux ne le remplace.`, ...rule }); continue; }
+          if (!alt) { cut++; removed.push({ itemId: it.id, name, why: `Retiré aujourd'hui : ${name} sollicite ${zoneLe(p.zone)}, et rien d'assez doux ne le remplace.`, ...rule }); continue; }
+          swapped++;
           const why = p.date ? `${zoneLabel(p.zone)} à ménager en attendant de tes nouvelles` : `Douleur ${zoneAu(p.zone)}`;
           sub = { from: exId || "", fromName: name, to: alt.ex.id, toName: alt.ex.name, why: `${why} : exercice remplacé, ${name} → ${alt.ex.name}${alt.soft ? " (mobilité douce)" : alt.byCoach ? (coach ? `, l'alternative prévue par ${coach}` : ", l'alternative prévue dans ton programme") : ""}.`, ...rule };
         } else if (care.length && !log && exId && zonesOf(exId).some(z => care.includes(z))) {
@@ -794,9 +802,13 @@ function buildPlan(client, program, days, R, now, opts, carried) {
         pb.items.push(pi);
         if (!warmup) budget--;
       }
-      // Des intervalles devenus de la mobilité : une ligne toute simple, jamais « 8 × 30 s / 1 min » au-dessus d'un chat-vache.
-      if (b.type === "intervalles" && pb.items.length && pb.items.every(x => { const e = x.sub ? getExercise(x.exerciseId) : null; return !!e && e.region === "mobilite"; })) {
+      // Une ligne toute simple pour des intervalles devenus de la mobilité (jamais « 8 × 30 s / 1 min » au-dessus d'un
+      // chat-vache), et pour un superset ou un circuit dont il ne reste qu'un exercice (« enchaîne les exercices » serait faux).
+      const calm = b.type === "intervalles" && pb.items.length > 0 && pb.items.every(x => { const e = x.sub ? getExercise(x.exerciseId) : null; return !!e && e.region === "mobilite"; });
+      const alone = (b.type === "superset" || b.type === "circuit") && pb.items.length === 1 && (b.items || []).length > 1;
+      if (calm || alone) {
         pb.type = "series";
+        if (alone) pb.alone = true;
         delete pb.rounds;
         delete pb.minutes;
         for (const x of pb.items) x.blockType = "series";
@@ -816,6 +828,7 @@ function buildPlan(client, program, days, R, now, opts, carried) {
     const counts = new Set(items.filter(it => it.blockType !== "mobilite" && it.sets.length).map(it => it.sets.length));
     modeWhy = prudentText(over.length || ask.length ? over : pains, ask, on, counts.size === 1 ? [...counts][0] : 0, over.length || ask.length ? mild : []);
   }
+  if (cut && byPain) modeWhy = modeWhy.replace(" sont remplacés", swapped ? " sont remplacés ou retirés" : " sont retirés");
   let minutes;
   if (session) minutes = short ? 20 : mode === "legere" ? 30 : Math.max(5, Math.round(minutesOf(session) * (mode === "prudente" || deload ? 0.85 : 1) * (removed.length || substitutions.length ? keptShare(session, items, (mode === "prudente" && !short) || deload ? 1 : 0) : 1) / 5) * 5);
   let kind = ag.today.kind, why = ag.today.why;
