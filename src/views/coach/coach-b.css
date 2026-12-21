@@ -522,3 +522,6 @@ div.cb-src-line { color: var(--text-2); }
 /* « Reps » au lieu de « Répétitions » quand le choix du volume serait coupé (iPhone SE, CP-37). */
 .cb-l-short { display: none; }
 @media (max-width: 359px) { .cb-l-long { display: none; } .cb-l-short { display: inline; } }
+/* Bloc placé tout en haut ou tout en bas de la séance (CP-34). */
+.cb-place { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.cb-place-btns { display: flex; flex-wrap: wrap; gap: 8px; }

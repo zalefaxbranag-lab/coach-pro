@@ -75,7 +75,7 @@ export function NodePanel({ program, sel, act, wide }) {
       actions=${html`<${Actions} wide=${wide} what="le bloc" up=${k > 0} down=${k < n - 1}
         onUp=${() => act.moveBlock(b.id, -1)} onDown=${() => act.moveBlock(b.id, 1)}
         onCopy=${() => act.duplicateBlock(b.id)} onDelete=${() => act.removeBlock(b.id)} />`}>
-      <${BlockPanel} b=${b} act=${act} />
+      <${BlockPanel} b=${b} act=${act} k=${k} n=${n} />
     <//>`;
   }
   if (sel.kind === "item" && path.item && path.block) {
@@ -206,8 +206,8 @@ function SessionPanel({ s, act }) {
 
 /* ================= Bloc ================= */
 
-/** @param {{ b: Block, act: Act }} props */
-function BlockPanel({ b, act }) {
+/** `k`, `n` : place du bloc dans sa séance et nombre de blocs. @param {{ b: Block, act: Act, k?: number, n?: number }} props */
+function BlockPanel({ b, act, k = 0, n = 1 }) {
   const t = BLOCK_TYPES.find(x => x.type === b.type);
   const rounds = (/** @type {string} */ label, /** @type {string} */ hint) => html`<${Group} label=${label} id="cb-g-rounds" hint=${hint}>
     <${NumField} label=${label} value=${b.rounds} min=${1} max=${100} step=${1} decimals=${0} allowEmpty=${true} from=${3}
@@ -222,6 +222,13 @@ function BlockPanel({ b, act }) {
       onChange=${v => act.patchBlock(b.id, { minutes: v })} />
   <//>`;
   return html`<div class="stack cb-fields" style="--gap:18px">
+    ${n > 2 && html`<div class="cb-place" role="group" aria-label="Place dans la séance">
+      <span class="small strong">Place dans la séance</span>
+      <div class="cb-place-btns">
+        <${Button} kind="secondary" size="s" icon="chevron-up" disabled=${k === 0} onClick=${() => act.placeBlock(b.id, "haut")}>Tout en haut<//>
+        <${Button} kind="secondary" size="s" icon="chevron-down" disabled=${k === n - 1} onClick=${() => act.placeBlock(b.id, "fin")}>Tout en bas<//>
+      </div>
+    </div>`}
     <${Field} label="Type de bloc" hint=${t ? t.hint : ""}>
       <${Select} value=${b.type} label="Type de bloc" options=${BLOCK_TYPES.map(x => ({ value: x.type, label: x.label }))}
         onChange=${v => act.setBlockType(b.id, v)} />

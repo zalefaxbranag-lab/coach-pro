@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { newProgram, isBlankProgram, describeItem, validateProgram, repairProgram } from "../../src/domain/program.js";
 import { getTemplate } from "../../src/domain/templates.js";
-import { tempoOf, setsFromBlock, reviewDraft, addBlock } from "../../src/views/coach/editor-model.js";
+import { tempoOf, setsFromBlock, reviewDraft, addBlock, moveBlockTo } from "../../src/views/coach/editor-model.js";
 import { cardioOnly } from "../../src/views/coach/editor-plan.js";
 
 /** @typedef {import("../../src/lib/types.js").Program} Program */
@@ -81,4 +81,18 @@ test("addBlock(…, { first }) : un échauffement ajouté en haut de la séance 
   assert.equal(blocks.length, s.blocks.length + 1);
   const end = addBlock(t, s.id, "texte", { afterId: s.blocks[s.blocks.length - 1].id, mkId: () => "blk-end" });
   assert.equal(end.program.sessions[0].blocks.at(-1)?.id, "blk-end");
+});
+
+test("moveBlockTo : un bloc tout en haut ou tout en bas d'un coup ; déjà à sa place : même programme (CP-34)", () => {
+  const t = /** @type {Program} */ (getTemplate("tpl-haut-bas"));
+  const s = t.sessions[0];
+  const ids = s.blocks.map(b => b.id);
+  assert.ok(ids.length >= 3);
+  const last = ids[ids.length - 1];
+  const up = moveBlockTo(t, last, "haut");
+  assert.deepEqual(up.sessions[0].blocks.map(b => b.id), [last, ...ids.slice(0, -1)]);
+  const down = moveBlockTo(up, last, "fin");
+  assert.deepEqual(down.sessions[0].blocks.map(b => b.id), ids);
+  assert.equal(moveBlockTo(t, ids[0], "haut").sessions[0], s, "déjà en haut : séance inchangée");
+  assert.equal(moveBlockTo(t, "inconnu", "fin").sessions[0], s);
 });

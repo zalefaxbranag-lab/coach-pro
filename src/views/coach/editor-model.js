@@ -277,6 +277,18 @@ export function moveBlock(p, bid, dir) {
     return blocks === s.blocks ? s : { ...s, blocks };
   });
 }
+/**
+ * Bloc placé tout en haut ou tout en bas de sa séance, d'un coup (CP-34 : plus cinq fois « Monter »).
+ * @param {Program} p @param {string} bid @param {'haut'|'fin'} end
+ */
+export function moveBlockTo(p, bid, end) {
+  return withSessions(p, s => {
+    const i = s.blocks.findIndex(b => b.id === bid);
+    if (i < 0 || (end === "haut" ? i === 0 : i === s.blocks.length - 1)) return s;
+    const rest = s.blocks.filter(b => b.id !== bid);
+    return { ...s, blocks: end === "haut" ? [s.blocks[i], ...rest] : [...rest, s.blocks[i]] };
+  });
+}
 /** @param {Program} p @param {string} bid */
 export function removeBlock(p, bid) {
   return withSessions(p, s => {

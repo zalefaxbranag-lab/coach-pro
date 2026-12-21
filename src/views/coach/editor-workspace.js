@@ -29,6 +29,7 @@ import { HowToPreview } from "./editor-fiche.js";
  *   duplicateSession: (id: string) => void, removeSession: (id: string) => void, addSession: () => void,
  *   patchBlock: (id: string, patch: Record<string, any>) => void, moveBlock: (id: string, dir: -1|1) => void,
  *   duplicateBlock: (id: string) => void, removeBlock: (id: string) => void, setBlockType: (id: string, type: Block["type"]) => void,
+ *   placeBlock: (id: string, end: 'haut'|'fin') => void,
  *   addBlock: (sessionId: string, afterId: string|null) => void,
  *   patchItem: (id: string, patch: Record<string, any>) => void, moveItem: (id: string, dir: -1|1) => void,
  *   duplicateItem: (id: string) => void, removeItem: (id: string) => void, addItem: (blockId: string) => void,
@@ -194,6 +195,7 @@ export function useWorkspace({ program, draft, wide, marks = null, hl = null, ro
 
       patchBlock: (id, patch) => edit(p => M.patchBlock(p, id, patch)),
       moveBlock: (id, dir) => { haptic("tick"); edit(p => M.moveBlock(p, id, dir)); scrollTo(id); },
+      placeBlock: (id, end) => { haptic("tick"); edit(p => M.moveBlockTo(p, id, end)); scrollTo(id); },
       duplicateBlock: id => {
         let nid = null;
         edit(p => { const r = M.duplicateBlock(p, id); nid = r.id; return r.program; });
