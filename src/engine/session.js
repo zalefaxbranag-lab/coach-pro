@@ -4,7 +4,7 @@
  * raison, les remplacements d'exercices (zone douloureuse → alternative du coach, sinon retrait), et pour les niveaux
  * Complet et Expert les cibles nutrition du jour. Les valeurs sont préremplies depuis la dernière fois + progression.
  */
-import { getExercise, alternativesFor, defaultPrescription } from "../domain/exercises.js";
+import { getExercise, alternativesFor, defaultPrescription, isFeasible, bodyweightVariant, EQUIPMENT } from "../domain/exercises.js";
 import { sessionMinutes } from "../domain/program.js";
 import { needsClearance, CLEARANCE_WAIT } from "../domain/health.js";
 import { agenda } from "./agenda.js";
@@ -33,7 +33,8 @@ import { normRules, isNum, round05, sessionOf, logsOf, setsOf, openLog, clientOf
 /**
  * @typedef {{ itemId:string, blockId:string, blockType:string, exerciseId?:string, name:string, unit:'reps'|'sec'|'m',
  *   sets:PlanSet[], target:Target, restSec?:number, note?:string, tempo?:string, rir?:number, zones:string[],
- *   sub?:{from:string, fromName:string, to:string, toName:string, why:string}, done:number, alternatives:string[] }} PlanItem
+ *   sub?:{from:string, fromName:string, to:string, toName:string, why:string, rule?:string}, done:number,
+ *   alternatives:string[] }} PlanItem
  */
 /** @typedef {{ id:string, type:string, rounds?:number, minutes?:number, restSec?:number, text?:string, items:PlanItem[] }} PlanBlock */
 /** @typedef {import("./nutrition.js").DayNutrition} DayNutrition */
@@ -41,10 +42,108 @@ import { normRules, isNum, round05, sessionOf, logsOf, setsOf, openLog, clientOf
  * @typedef {{ date:string, kind:'seance'|'repos'|'faite', why:string, sessionId?:string, name?:string, minutes?:number,
  *   express?:boolean, optional?:boolean, inProgress?:boolean, logId?:string, log?:SessionLog|null, deload?:boolean,
  *   mode:Mode, modeWhy:string, readiness:Readiness|null, sick:boolean, blocks:PlanBlock[], items:PlanItem[],
- *   substitutions:{itemId:string, from:string, to:string, toName:string, why:string}[],
+ *   substitutions:{itemId:string, from:string, to:string, toName:string, why:string, rule?:string}[],
  *   removed:{itemId:string, name:string, why:string}[], setsPlanned:number, setsDone:number,
  *   nutrition?:DayNutrition|null, agenda:Agenda, consult?:string, clearance?:boolean }} TodayPlan
  */
+
+/* ---------- Temps actif (EQ-17) ---------- */
+
+/** Plus de 20 min entre deux séries notées : c'est une pause, seules 20 min comptent (plus une série chronométrée). */
+export const PAUSE_MS = 20 * 60000;
+/**
+ * Plus d'une heure sans rien noter avant « Terminer » ou « Arrêter » : la séance était finie depuis sa dernière série
+ * (oubliée ouverte). En deçà, ce temps compte (marche finale, bloc sans série à noter, écran de fin).
+ */
+export const TAIL_MS = 60 * 60000;
+/** Dernière action d'une séance (début ou dernière série notée). @param {SessionLog} log */
+export function lastActivity(log) {
+  let t = log && isNum(log.startedAt) ? log.startedAt : 0;
+  for (const s of setsOf(log)) if (s && isNum(s.at) && s.at > t) t = s.at;
+  return t;
+}
+/**
+ * Temps actif d'une séance jusqu'à `until` (ms) : entre deux actions (début, séries notées), 20 min au plus comptent
+ * (plus la durée d'une série chronométrée qui finit l'intervalle) ; au-delà, c'est une pause. Une séance quittée le
+ * matin et reprise le soir ne dure pas toute la journée. Le temps après la dernière action compte jusqu'à `until`,
+ * au plus `tailCap` s'il est donné (chrono d'une séance en cours : `PAUSE_MS`).
+ * @param {SessionLog} log @param {number} [until]  fin : la fin notée de la séance, sinon maintenant
+ * @param {number} [tailCap]
+ */
+export function activeMs(log, until, tailCap) {
+  if (!log || !isNum(log.startedAt)) return 0;
+  const sets = setsOf(log).filter(x => x && isNum(x.at)).slice().sort((a, b) => a.at - b.at);
+  let t = log.startedAt, total = 0;
+  for (const x of sets) {
+    if (x.at > t) total += Math.min(x.at - t, PAUSE_MS + (isNum(x.sec) ? x.sec * 1000 : 0));
+    t = Math.max(t, x.at);
+  }
+  const end = isNum(until) ? until : isNum(log.endedAt) ? log.endedAt : t;
+  if (end > t) total += isNum(tailCap) ? Math.min(end - t, tailCap) : end - t;
+  return total;
+}
+/**
+ * Fin d'une séance terminée ou arrêtée à `now` : maintenant, ou sa dernière série si rien n'a été noté depuis plus
+ * d'une heure (une séance oubliée ouverte ne finit pas à l'heure où l'élève revient).
+ * @param {SessionLog} log @param {number} now
+ */
+export function activityEnd(log, now) {
+  const start = log && isNum(log.startedAt) ? log.startedAt : now;
+  const last = lastActivity(log);
+  if (setsOf(log).length && now - last > TAIL_MS) return Math.max(last, start);
+  return Math.max(now, start);
+}
+/**
+ * Durée d'une séance en minutes (temps actif, au moins 1) : celle notée à sa fin, sinon celle qu'elle aurait si elle
+ * finissait à `now`. null si elle n'a pas de début.
+ * @param {SessionLog} log @param {number} [now]
+ */
+export function activeMinutes(log, now) {
+  if (!log || !isNum(log.startedAt)) return null;
+  const end = isNum(log.endedAt) ? log.endedAt : activityEnd(log, isNum(now) ? now : lastActivity(log));
+  return Math.max(1, Math.round(activeMs(log, end) / 60000));
+}
+
+/* ---------- Matériel de l'élève (EQ-06, EQ-07, ED-12) ---------- */
+
+const GEAR_IDS = new Set(EQUIPMENT.map(e => e.id));
+/** Matériel noté pour l'élève (ids connus), ou null s'il n'a jamais été dit. @param {Client|null|undefined} client */
+export function equipmentOf(client) {
+  const eq = client && Array.isArray(client.equipment) ? client.equipment : null;
+  return eq ? eq.filter(x => typeof x === "string" && GEAR_IDS.has(x)) : null;
+}
+/** Règle affichée au coach pour un exercice adapté au matériel de l'élève. */
+export const EQUIP_RULE = "Matériel noté par l'élève : variante faisable avec ce qu'il y a sous la main.";
+/**
+ * Variante faisable avec le matériel de l'élève : le même mouvement sans charge, puis les alternatives du coach, puis
+ * celles de la bibliothèque et le même mouvement, enfin un repli proche (`NO_GEAR`). Jamais un exercice déjà dans la
+ * séance (`taken`). null : rien de faisable (l'exercice reste, « Remplacer » le propose encore).
+ * @param {Item} item @param {string[]} kit @param {Set<string>} taken
+ * @returns {{ex:Exercise, byCoach:boolean}|null}
+ */
+export function equipmentAlternative(item, kit, taken) {
+  const free = (/** @type {Exercise|undefined} */ e) => !!e && e.id !== item.exerciseId && !taken.has(e.id) && isFeasible(e.id, kit);
+  const ex = getExercise(item.exerciseId);
+  // Le même mouvement sans charge d'abord (squat goblet → squat au poids du corps), puis les alternatives du coach.
+  const bw = ex ? bodyweightVariant(ex.id, ex.name) : undefined;
+  if (bw && free(bw)) return { ex: bw, byCoach: false };
+  for (const a of Array.isArray(item.alternatives) ? item.alternatives : []) { const e = getExercise(a); if (e && free(e)) return { ex: e, byCoach: true }; }
+  if (!ex) return null;
+  const pick = alternativesFor(ex.id, [], 80).find(e => free(e) && (e.pattern === ex.pattern || ex.alternatives.includes(e.id)));
+  if (pick) return { ex: pick, byCoach: false };
+  // Mouvements sans équivalent au poids du corps (tirages, charnière) : le plus proche qui travaille les mêmes muscles.
+  for (const id of NO_GEAR[ex.pattern] || []) { const e = getExercise(id); if (e && free(e)) return { ex: e, byCoach: false }; }
+  return null;
+}
+/** Repli sans matériel par mouvement, quand la bibliothèque n'a pas le même mouvement faisable. @type {Record<string, string[]>} */
+const NO_GEAR = { tirage_horizontal: ["superman"], tirage_vertical: ["superman"], charniere: ["pont-fessier", "pont-fessier-une-jambe"] };
+
+/* ---------- Séance express (EQ-07) ---------- */
+
+/** Exercices principaux d'une séance express (la mobilité ne compte pas). */
+export const EXPRESS_EXERCISES = 3;
+/** Échauffement ajouté à une séance express si la séance n'a pas de bloc de mobilité. */
+const EXPRESS_WARMUP = "5 min pour te dérouiller : marche sur place, cercles des bras, puis cercles des hanches, tranquillement.";
 
 /** Zones sollicitées par un exercice. @param {string|undefined} exId */
 export const zonesOf = exId => { const e = getExercise(exId); return e ? e.zones : []; };
@@ -269,7 +368,9 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   if (opts.sessionId) session = sessionOf(program, opts.sessionId);
   else if (log) session = sessionOf(program, log.sessionId);
   else if (ag.today.kind === "seance" && ag.today.sessionId) session = sessionOf(program, ag.today.sessionId);
-  const express = !opts.sessionId && !log && !!ag.today.express;
+  // Séance express : celle proposée par l'agenda, et une fois commencée, celle notée dans son journal (elle reste
+  // express jusqu'au bout : jamais 20 min annoncées puis la séance entière).
+  const express = log ? !!log.express : !opts.sessionId && !!ag.today.express;
   // Zones sollicitées par la séance prévue
   const zonesUsed = new Set();
   if (session) for (const b of session.blocks || []) for (const it of b.items || []) for (const z of zonesOf(it.exerciseId)) zonesUsed.add(z);
@@ -286,6 +387,8 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   const painZones = pain && pain.score > 0 ? [pain.zone] : [];
   const subZones = mode === "prudente" && pain && pain.score >= R.painThreshold ? [pain.zone] : [];
   const deload = isDeloadWeek(opts.decisions, client.id, today);
+  // Une séance légère (ou le repos) reste ce qu'elle est : l'express ne s'y ajoute pas.
+  const short = express && mode !== "legere" && mode !== "repos";
   /** @type {PlanBlock[]} */
   const blocks = [];
   /** @type {TodayPlan["substitutions"]} */
@@ -298,11 +401,18 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   const taken = new Set();
   if (session) for (const b of session.blocks || []) for (const it of (b && b.items) || []) if (it && it.exerciseId) taken.add(it.exerciseId);
   for (const s of logSubs) if (s && s.to) taken.add(s.to);
-  let budget = express ? 4 : Infinity;
+  // Matériel noté par l'élève : un exercice impossible avec ce qu'il a est remplacé d'office par une variante faisable.
+  const kit = equipmentOf(client);
+  // Express (reprise après une pause) : la mobilité du début est gardée (5 min pour se dérouiller), puis
+  // EXPRESS_EXERCISES exercices principaux, 2 séries chacun.
+  let budget = short ? EXPRESS_EXERCISES : Infinity;
+  let warm = false;
   if (session && mode !== "repos") {
     for (const b of session.blocks || []) {
       if (!b) continue;
-      if (express && !["series", "superset", "circuit"].includes(b.type)) continue;
+      const warmup = short && b.type === "mobilite" && !warm;
+      if (short && !warmup && !["series", "superset", "circuit"].includes(b.type)) continue;
+      if (warmup) warm = true;
       if (mode === "legere" && b.type !== "mobilite") continue;
       /** @type {PlanBlock} */
       const pb = { id: b.id, type: b.type, items: [] };
@@ -312,7 +422,7 @@ function buildPlan(client, program, days, R, now, opts, carried) {
       if (b.text) pb.text = b.text;
       for (const it of b.items || []) {
         if (!it || typeof it.id !== "string") continue;
-        if (budget <= 0) break;
+        if (budget <= 0 && !warmup) break;
         let exId = it.exerciseId, name = it.name || "Exercice";
         /** @type {PlanItem["sub"]} */
         let sub;
@@ -326,8 +436,12 @@ function buildPlan(client, program, days, R, now, opts, carried) {
           const alt = alternativeFor(it, subZones, taken);
           if (!alt) { removed.push({ itemId: it.id, name, why: `Retiré aujourd'hui : sollicite la zone douloureuse, et aucune alternative n'est prévue.` }); continue; }
           sub = { from: exId || "", fromName: name, to: alt.ex.id, toName: alt.ex.name, why: `Douleur ${zoneAu(subZones[0])} : exercice remplacé, ${name} → ${alt.ex.name}${alt.soft ? " (mobilité douce)" : alt.byCoach ? (coach ? `, l'alternative prévue par ${coach}` : ", l'alternative prévue dans ton programme") : ""}.` };
+        } else if (kit && !log && exId && getExercise(exId) && !isFeasible(exId, kit)) {
+          // Pas le matériel (noté une fois dans « Remplacer ») : la variante faisable, d'office, avant de commencer.
+          const alt = equipmentAlternative(it, kit, taken);
+          if (alt) sub = { from: exId, fromName: name, to: alt.ex.id, toName: alt.ex.name, why: `Avec ton matériel : ${alt.ex.name} à la place de ${name}.`, rule: EQUIP_RULE };
         }
-        if (sub) { substitutions.push({ itemId: it.id, from: sub.from, to: sub.to, toName: sub.toName, why: sub.why }); exId = sub.to; name = sub.toName; taken.add(sub.to); }
+        if (sub) { substitutions.push({ itemId: it.id, from: sub.from, to: sub.to, toName: sub.toName, why: sub.why, ...(sub.rule ? { rule: sub.rule } : {}) }); exId = sub.to; name = sub.toName; taken.add(sub.to); }
         const ex = getExercise(exId);
         const unit = ex ? ex.unit : isNum(it.sec) && !it.reps ? "sec" : isNum(it.m) && !it.reps ? "m" : "reps";
         const hist = sub ? itemHistory(D, null, exId, today, 3) : itemHistory(D, it.id, exId || null, today, 3, it.exerciseId);
@@ -353,12 +467,12 @@ function buildPlan(client, program, days, R, now, opts, carried) {
         // Prescription de base, ou celle de l'exercice de remplacement (la sienne s'il se mesure autrement, S-P2-9)
         /** @type {Item} */
         const presc = !sub ? it : ex ? replacementItem(it, ex, b) : { ...it, exerciseId: exId, name, kg: undefined };
-        const target = nextTarget(hist, presc, R, { exercise: ex || null, hold, coachName: coach || undefined, block: b.type });
+        const target = nextTarget(hist, presc, R, { exercise: ex || null, hold, coachName: coach || undefined, block: b.type, level: client.level });
         let n = plannedSets(b, presc);
         // Mobilité de remplacement hors bloc enchaîné : jamais plus de séries que sa prescription (2 au plus).
         if (presc !== it && ex && ex.region === "mobilite" && !CHAINED.has(b.type) && isNum(presc.sets)) n = Math.min(n, presc.sets);
         if (mode === "prudente" || deload) n = Math.max(n ? 1 : 0, n - 1);
-        if (express) n = Math.min(n, 2);
+        if (short) n = Math.min(n, 2);
         let kg = target.kg;
         if (deload && isNum(kg)) kg = round05(kg * 0.9);
         /** @type {PlanSet[]} */
@@ -390,17 +504,22 @@ function buildPlan(client, program, days, R, now, opts, carried) {
         if (presc.tempo) pi.tempo = presc.tempo;
         if (isNum(presc.rir)) pi.rir = mode === "prudente" ? presc.rir + 1 : presc.rir;
         pb.items.push(pi);
-        budget--;
+        if (!warmup) budget--;
       }
       if (pb.items.length || (b.type === "texte" && b.text)) blocks.push(pb);
     }
+    if (short && !warm) blocks.unshift({ id: `express-${today}`, type: "texte", text: EXPRESS_WARMUP, items: [] });
     if (mode === "legere") blocks.push({ id: `legere-${today}`, type: "texte", text: "Marche ou vélo tranquille, 20 à 30 min, en pouvant parler. Puis quelques minutes de mobilité.", items: [] });
   }
   const items = blocks.flatMap(b => b.items);
   const setsPlanned = items.reduce((s, it) => s + it.sets.length, 0);
   let minutes;
-  if (session) minutes = express ? 20 : mode === "legere" ? 30 : Math.max(5, Math.round(minutesOf(session) * (mode === "prudente" || deload ? 0.85 : 1) / 5) * 5);
+  if (session) minutes = short ? 20 : mode === "legere" ? 30 : Math.max(5, Math.round(minutesOf(session) * (mode === "prudente" || deload ? 0.85 : 1) / 5) * 5);
   let kind = ag.today.kind, why = ag.today.why;
+  if (short && !log && session) {
+    const main = items.filter(it => it.blockType !== "mobilite").length;
+    why = `Tu as fait une pause : on reprend en douceur. 5 min pour te dérouiller, puis ${main > 1 ? `${main} exercices` : "un exercice"}, 20 min en tout.`;
+  }
   if (opts.sessionId && !log) { kind = "seance"; why = session ? `Séance choisie : ${session.name}.` : why; }
   if (open && logDay !== day) { kind = "seance"; why = `Séance en cours : ${open.name || (session && session.name) || "Séance"}.`; }
   /** @type {TodayPlan} */
@@ -409,7 +528,7 @@ function buildPlan(client, program, days, R, now, opts, carried) {
     setsDone: logSets.length, agenda: ag, log,
   };
   if (session) { plan.sessionId = session.id; plan.name = session.name; plan.minutes = minutes; }
-  if (express) plan.express = true;
+  if (short) plan.express = true;
   if (ag.today.optional && !opts.sessionId && !(open && logDay !== day)) plan.optional = true;
   if (open) { plan.inProgress = true; plan.logId = open.id; } else if (doneLog) plan.logId = doneLog.id;
   if (deload) plan.deload = true;
@@ -450,6 +569,31 @@ export function sessionInProgress(world, clientId, now) {
   const log = f.log;
   const plan = todayFor(world, clientId, now);
   return { log, date: f.date, setsDone: setsOf(log).length, setsPlanned: plan ? Math.max(plan.setsPlanned, setsOf(log).length) : setsOf(log).length, name: log.name, startedAt: log.startedAt };
+}
+
+/**
+ * Séances restées ouvertes les jours passés (ni terminées, ni arrêtées) des 7 derniers jours, sauf celle d'hier qui peut
+ * encore reprendre (commencée il y a moins de 12 h) : la plus récente d'abord. Pour la carte « pas terminée » (EQ-17) :
+ * l'élève garde ce qu'elle a fait (`abandonSession` avec son `logId`).
+ * @param {World} world @param {string} clientId @param {number} now
+ * @returns {{date:string, log:SessionLog, sets:number}[]}
+ */
+export function unfinishedSessions(world, clientId, now) {
+  const c = clientOf(world, clientId);
+  if (!c) return [];
+  const days = daysOf(world, clientId);
+  const t = dn(todayOf(c, now));
+  /** @type {{date:string, log:SessionLog, sets:number}[]} */
+  const out = [];
+  for (let i = 1; i <= 7; i++) {
+    const date = kn(t - i);
+    for (const l of logsOf(days[date])) {
+      if (!l || l.status !== "en_cours") continue;
+      if (i === 1 && isNum(l.startedAt) && now - l.startedAt < LIVE_MS) continue; // encore en cours (reprise possible)
+      out.push({ date, log: l, sets: setsOf(l).length });
+    }
+  }
+  return out;
 }
 
 export { ageAt };

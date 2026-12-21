@@ -119,6 +119,25 @@ const isEasy = s => s.feel === "facile" || (isNum(s.rir) && s.rir >= 3);
 /** @param {SetLog} s */
 const isHard = s => s.feel === "dur" || (isNum(s.rir) && s.rir < 1);
 
+/**
+ * Premier poids, sans charge prévue par le coach (« calibrage »). Niveau Essentiel : un repère concret selon le matériel,
+ * jamais une charge cible (EQ-05, ED-11) : commencer léger, et monter un peu à la série suivante si c'est facile. Autres
+ * niveaux : la règle des deux dernières répétitions.
+ * @param {Exercise|null|undefined} ex @param {string} [level]
+ */
+export function calibrageWhy(ex, level) {
+  if (level !== "essentiel") return "Première fois : choisis une charge où les deux dernières répétitions sont dures mais propres.";
+  const gear = new Set(ex ? ex.equipment : []);
+  const then = "Si c'est facile jusqu'au bout, prends un peu plus à la série suivante.";
+  if (gear.has("halteres") || gear.has("kettlebell")) {
+    const each = ex && ex.perHand && gear.has("halteres") ? " par haltère" : "";
+    return `Première fois : commence léger, 2 à 4 kg${each} (une bouteille d'eau d'1,5 L pèse 1,5 kg). ${then} Pas de poids ? Fais-le sans, c'est très bien aussi.`;
+  }
+  if (gear.has("barre")) return `Première fois : commence avec la barre seule, sans disque. ${then}`;
+  if (gear.has("machine") || gear.has("poulie")) return `Première fois : commence avec un des plus petits poids de l'appareil. ${then}`;
+  return `Première fois : commence léger. ${then}`;
+}
+
 /** Résumé d'une séance passée pour l'affichage. @param {HistEntry} h */
 const summary = h => ({ date: h.date, sets: h.sets.map(s => { const o = {}; if (isNum(s.kg)) o.kg = s.kg; if (isNum(s.reps)) o.reps = s.reps; if (isNum(s.sec)) o.sec = s.sec; if (isNum(s.m)) o.m = s.m; return o; }) });
 
@@ -127,13 +146,14 @@ const summary = h => ({ date: h.date, sets: h.sets.map(s => { const o = {}; if (
  * @param {HistEntry[]} hist  séances passées de cet exercice (ordre chronologique)
  * @param {Item} item  prescription du coach
  * @param {CoachRules|null|undefined} rules
- * @param {{ exercise?:Exercise|null, hold?:string, coachName?:string, block?:string }} [opts]  hold : raison qui interdit
- *   une hausse aujourd'hui ; coachName : qui a prévu la charge (sans lui, textes neutres : « Comme prévu dans ton
- *   programme. ») ; block : type du bloc (« mobilite » : échauffement, consigne de mobilité pour tout exercice)
+ * @param {{ exercise?:Exercise|null, hold?:string, coachName?:string, block?:string, level?:string }} [opts]  hold : raison
+ *   qui interdit une hausse aujourd'hui ; coachName : qui a prévu la charge (sans lui, textes neutres : « Comme prévu
+ *   dans ton programme. ») ; block : type du bloc (« mobilite » : échauffement, consigne de mobilité pour tout exercice) ;
+ *   level : niveau de l'élève (« essentiel » : premier poids donné en repère concret, voir `calibrageWhy`)
  * @returns {Target}
  */
 export function nextTarget(hist, item, rules, opts = {}) {
-  const t = rawTarget(hist, item, normRules(rules), opts.exercise === undefined ? getExercise(item && item.exerciseId) : opts.exercise, opts.coachName, opts.block);
+  const t = rawTarget(hist, item, normRules(rules), opts.exercise === undefined ? getExercise(item && item.exerciseId) : opts.exercise, opts.coachName, opts.block, opts.level);
   if (opts.hold && t.increase && isNum(t.lastKg)) {
     return { ...t, kg: t.lastKg, kind: "maintien", increase: false, held: true, why: opts.hold };
   }
@@ -144,9 +164,10 @@ export function nextTarget(hist, item, rules, opts = {}) {
  * @param {HistEntry[]} hist @param {Item} item @param {CoachRules} R @param {Exercise|null|undefined} ex
  * @param {string} [coachName]  prénom du coach ; absent : textes neutres (mode solo compris)
  * @param {string} [block]  type du bloc de l'exercice
+ * @param {string} [level]  niveau de l'élève
  * @returns {Target}
  */
-function rawTarget(hist, item, R, ex, coachName, block) {
+function rawTarget(hist, item, R, ex, coachName, block, level) {
   const it = item || /** @type {Item} */ ({ id: "", name: "" });
   const unit = ex ? ex.unit : isNum(it.sec) ? "sec" : isNum(it.m) ? "m" : "reps";
   const reps = Array.isArray(it.reps) && it.reps.length === 2 && isNum(it.reps[0]) && isNum(it.reps[1]) ? it.reps : null;
@@ -194,7 +215,7 @@ function rawTarget(hist, item, R, ex, coachName, block) {
   // Répétitions (avec ou sans charge)
   if (!last) {
     if (loadable && isNum(it.kg) && it.kg > 0) return { ...base, kg: it.kg, reps: lo, kind: "premiere", increase: false, why: coachName ? `Charge prévue par ${coachName} : ${kgTxt(it.kg)}.` : `Charge prévue : ${kgTxt(it.kg)}.` };
-    if (loadable) return { ...base, reps: lo, kind: "calibrage", increase: false, why: "Première fois : choisis une charge où les deux dernières répétitions sont dures mais propres." };
+    if (loadable) return { ...base, reps: lo, kind: "calibrage", increase: false, why: calibrageWhy(ex, level) };
     return { ...base, reps: lo, kind: "premiere", increase: false, why: lo ? `Vise ${n0(lo)} répétitions propres.` : "Fais-le proprement, à ton rythme." };
   }
   const kgs = last.sets.map(s => (isNum(s.kg) ? s.kg : 0));

@@ -94,8 +94,10 @@
 /** @typedef {{ id:string, sessionId:string, name:string, mode:'normale'|'prudente'|'legere',
  *   status:'en_cours'|'faite'|'abandonnee', startedAt:number, endedAt?:number, sets:SetLog[], rpe?:number,
  *   note?:string, by:'eleve'|'coach', subs:{itemId:string, from:string, to:string, why:string}[],
- *   stopReason?:string, deload?:boolean }} SessionLog
- * stopReason : séance arrêtée par une alerte (K1), sa catégorie ; deload : séance d'une semaine allégée. */
+ *   stopReason?:string, deload?:boolean, express?:boolean, endReason?:string }} SessionLog
+ * stopReason : séance arrêtée par une alerte (K1), sa catégorie ; deload : séance d'une semaine allégée ;
+ * express : séance express (reprise après une pause), le reste une fois commencée ; endReason : raison d'un arrêt en
+ * route donnée par l'élève (`END_REASONS` : douleur, dur, peur, temps, autre), jamais une alerte. */
 /** @typedef {{ itemId:string, exerciseId?:string, set:number, reps?:number, kg?:number, sec?:number, m?:number,
  *   feel?:'facile'|'correct'|'dur', rir?:number, at:number, pr?:boolean }} SetLog */
 /** @typedef {{ id:string, at:number, label:string, kcal?:number, protein?:number, text?:string, by:'eleve'|'ia' }} Meal */

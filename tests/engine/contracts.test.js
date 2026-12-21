@@ -577,8 +577,10 @@ test("K8 absence en présentiel : rien de décalé, carte « n'est pas venue »,
   const cx = E.queue(x, now).find(y => y.id === c.id);
   assert.equal(cx?.title, "Sam : pas de séance notée hier");
   assert.deepEqual(cx?.actions.map(a => a.id), ["noter", "vu"], "mensuel : rien à décompter");
-  // Hybride : seuls les jours avec le coach (vendredi) ; le mercredi à distance suit la règle (décalé).
-  const h = E.syncWorld(E.updateClient(joined({ format: "hybride" }), { clientId: "julie", coachDays: [5] }, T(MON, 9, 30)), now);
+  // Hybride : seuls les jours avec le coach (vendredi) ; le mercredi à distance suit la règle (décalé). Elle a déjà
+  // commencé (séance du lundi) : avant la toute première séance, aucune règle ne s'applique (ED-18).
+  const h0 = E.updateClient(joined({ format: "hybride" }), { clientId: "julie", coachDays: [5] }, T(MON, 9, 30));
+  const h = E.syncWorld(E.logSessionForClient(h0, { clientId: "julie", date: MON }, T(MON, 20)), now);
   const hag = E.agendaFor(h, "julie", now);
   assert.deepEqual(hag?.days.filter(d => d.absent).map(d => d.date), [fri]);
   assert.ok(hag?.events.some(e => e.kind === "seance_decalee"));

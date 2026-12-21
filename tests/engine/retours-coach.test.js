@@ -175,7 +175,7 @@ test("résumé du bilan : forme du jour en mots (jamais « /3 »), un seul point
     assert.match(s, new RegExp(`Forme du jour ${word} en moyenne\\.`), s);
     assert.doesNotMatch(s, /\/3|2,2|\(\d/, s);
     assert.doesNotMatch(s, /\.\./, s);
-    assert.match(s, /séance ratée le 8 déc\. /, s);
+    assert.match(s, /séance pas faite le 8 déc\. /, s);
     assert.doesNotMatch(s, /en baisse/, "un niveau, pas une tendance");
   }
 });
