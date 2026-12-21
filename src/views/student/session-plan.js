@@ -72,6 +72,7 @@ export const SPORT_WORDS = Object.freeze([
   { word: "Banc", text: "Un banc de salle de sport, plat et solide, pour t'allonger ou t'appuyer." },
   { word: "Machine", text: "Un appareil de salle de sport qui guide le mouvement : tu t'assois, tu règles le siège à ta taille, et tu choisis le poids avec une broche glissée dans une pile de plaques." },
   { word: "Poulie", text: "Une machine avec un câble et une poignée, reliés à une pile de poids : tu choisis le poids avec la broche, puis tu tires la poignée." },
+  { word: "Séance de reprise", text: "Une séance un peu plus légère après deux semaines ou plus sans séance : moins de poids, une série de moins. Ça remonte ensuite, de séance en séance." },
   { word: "Séance prudente", text: "Une séance plus douce quand quelque chose fait mal : pas de poids en plus, et les exercices qui sollicitent la zone sont remplacés. Une séance complète perd aussi une série par exercice." },
 ]);
 
@@ -96,6 +97,7 @@ const yours = z => z.replace(/^les /, "tes ").replace(/^le /, "ton ").replace(/^
  * @param {TodayPlan} plan
  */
 export function modeWords(plan) {
+  if (plan.modeBy === "reprise") return "Séance de reprise : un peu plus légère que d'habitude";
   if (plan.mode === "prudente") {
     const p = plan.readiness && plan.readiness.pain;
     return `Séance prudente aujourd'hui${p && p.score > 0 && p.zone ? `, pour ménager ${yours(zoneLe(p.zone))}` : ""}`;
@@ -111,6 +113,7 @@ export function modeWords(plan) {
  */
 export function endModeLine(plan) {
   if (plan.mode !== "prudente" && plan.mode !== "legere") return "";
+  if (plan.modeBy === "reprise") return "Séance de reprise faite : c'est reparti, bravo.";
   const p = plan.readiness && plan.readiness.pain;
   if (plan.mode === "prudente" && p && p.score > 0 && p.zone) return `Tu as écouté ${yours(zoneLe(p.zone))} : bravo.`;
   return `Séance ${plan.mode === "prudente" ? "prudente" : "légère"} : bravo d'avoir écouté ton corps.`;

@@ -41,7 +41,10 @@ import { duplicateProgram } from "./editor-model.js";
 /** @typedef {{ date: string, name: string, today: boolean }} Upcoming */
 /** @typedef {{ upcoming: Upcoming[], souple: boolean, startsOn: string|null }} Preview */
 /** Quand commence le programme assigné (K7) : à la fin du programme actuel, ou tout de suite. @typedef {'apres'|'maintenant'} StartPick */
-/** Élève dont le programme actuel a une fin à venir : il peut commencer le lendemain. @typedef {{ id: string, startsOn: string, endsOn: string, week: number, weeks: number }} Later */
+/** Élève dont le programme actuel a une fin à venir : il peut commencer le lendemain (`startsOn` ; vide : suivi en pause sans date
+ * de reprise, le jour n'est pas connu). @typedef {{ id: string, startsOn: string, endsOn: string, week: number, weeks: number }} Later */
+/** « le lundi 28 déc. », « après la reprise du suivi ». @param {string} on */
+const startWords = on => (on ? `le ${dayLabel(on)}` : "après la reprise du suivi");
 /** Point à vérifier avant d'assigner (CP-15) : un groupe d'élèves, à décocher pour ne pas leur assigner. @typedef {{ id: string, icon: string, title: string, sub: string, ids: string[] }} Check */
 
 /** Largeur (px) de la vue à partir de laquelle la liste et le résumé sont côte à côte. */
@@ -77,7 +80,7 @@ export function laterOf(w, ids, now) {
   const out = [];
   for (const id of ids) {
     const pp = E.programProgress(w, id, now);
-    if (pp && !pp.over) out.push({ id, startsOn: addDays(pp.endsOn, 1), endsOn: pp.endsOn, week: pp.week, weeks: pp.weeks });
+    if (pp && !pp.over) out.push({ id, startsOn: pp.open ? "" : addDays(pp.endsOn, 1), endsOn: pp.endsOn, week: pp.week, weeks: pp.weeks });
   }
   return out;
 }
@@ -194,8 +197,15 @@ export function afterAssign(base, isCycle, ids, targetId, planned = false) {
  * @returns {Preview|null}
  */
 function previewFor(w, t, c, now, late) {
-  const sim = assignFrom(w, t, [c.id], "prg_apercu", now, late ? [c.id] : []);
+  let sim = assignFrom(w, t, [c.id], "prg_apercu", now, late ? [c.id] : []);
   if (sim === w) return null;
+  // Suivi en pause : l'agenda d'après la reprise prévue ; sans date, aucun jour à montrer.
+  if (c.status === "en_pause") {
+    const on = E.resumePlanned(c, E.todayOf(c, now));
+    if (!on) return { upcoming: [], souple: false, startsOn: late ? "" : null };
+    now = tsAt(on, 12, 0, E.tzOf(c));
+    sim = E.setClientStatus(sim, { clientId: c.id, status: "actif" }, now);
+  }
   const sc = E.clientOf(sim, c.id);
   const nx = sc && sc.nextProgram;
   const at = nx ? tsAt(nx.startsOn, 12, 0, E.tzOf(c)) : now;
@@ -252,7 +262,8 @@ function Assign({ base, t, eleve, cycle }) {
   const shownName = (typed ?? proposed).trim() || proposed;
 
   const clients = useMemo(() => {
-    const list = (w.clients || []).filter(isActive);
+    // Venu de la fiche d'un élève en pause (préparer son prochain cycle) : lui aussi, son programme l'attend.
+    const list = (w.clients || []).filter(c => isActive(c) || (!!c && c.id === eleve && c.status === "en_pause"));
     /** @param {Client} c */
     const has = c => (E.programFor(w, c.id) ? 1 : 0);
     // Nouveau cycle : l'élève concerné en tête de liste, déjà coché.
@@ -321,11 +332,11 @@ function Assign({ base, t, eleve, cycle }) {
     const one1 = one ? E.clientOf(token, ids[0]) : null;
     const who = one1 ? one1.firstName : studentsLabel(ids.length, word);
     // Jours réels relus dans le monde écrit : qui attend la fin de son programme actuel, et jusqu'à quand.
-    const waits = ids.map(id => { const c = E.clientOf(token, id); return c && c.nextProgram ? c.nextProgram.startsOn : ""; }).filter(Boolean);
+    const waits = ids.map(id => E.clientOf(token, id)).filter(c => !!c && !!c.nextProgram).map(c => E.nextStartOf(c, E.todayOf(c, now)) || "");
     const rest = ids.length - waits.length;
     const text = !waits.length
       ? `${isCycle && one ? "Nouveau cycle assigné" : "Programme assigné"} à ${who}. Il démarre à ${one ? "sa" : "leur"} prochaine séance.`
-      : one ? dot(`${isCycle ? "Nouveau cycle prévu" : "Programme prévu"} pour ${who} : il commence le ${dayLabel(waits[0])}`)
+      : one ? dot(`${isCycle ? "Nouveau cycle prévu" : "Programme prévu"} pour ${who} : il commence ${startWords(waits[0])}`)
       : !rest ? `Programme assigné à ${who}. Chacun le commence à la fin de son programme actuel.`
       : `Programme assigné à ${who} : ${waits.length > 1 ? `${waits.length} le commencent à la fin de leur programme actuel` : "1 le commence à la fin de son programme actuel"}, ${rest > 1 ? "les autres dès leur prochaine séance" : "l'autre dès sa prochaine séance"}.`;
     toast(text, { tone: "ok", undo: () => store.revert(token) });
@@ -368,7 +379,7 @@ function Assign({ base, t, eleve, cycle }) {
         ${shown.length
           ? html`<div class="list cb-as-list" role="group" aria-labelledby="cb-as-who-t">
               ${shown.map(c => { const e = late ? ends.get(c.id) : null; return html`<${ClientCheck} key=${c.id} c=${c} on=${sel.includes(c.id)} prog=${current.get(c.id) || null} t=${t}
-                onToggle=${toggle} cycle=${isCycle && !!target && c.id === target.id} after=${e ? e.startsOn : ""} />`; })}
+                onToggle=${toggle} cycle=${isCycle && !!target && c.id === target.id} after=${e ? (e.startsOn ? `dès le ${fmtDM(e.startsOn)}` : "après la reprise") : ""} />`; })}
             </div>`
           : html`<p class="cb-none">Aucun ${word} ne correspond à ${quote(q.trim())}.</p>`}
         ${single && clients.length > 1 && html`<button type="button" class="link small cb-as-more" onClick=${() => { haptic("tick"); setEveryone(true); }}>
@@ -536,7 +547,7 @@ function ProgramPicker({ open, onClose, w, t, goal, who, onPick }) {
 function nextOf(w, c) {
   const nx = c.nextProgram;
   const p = nx ? (w.programs || []).find(x => !!x && x.id === nx.programId) : null;
-  return nx && p ? { name: p.name, startsOn: nx.startsOn } : null;
+  return nx && p ? { name: p.name, startsOn: E.nextStartOf(c, E.todayOf(c, Date.now())) || "" } : null;
 }
 
 /**
@@ -551,11 +562,11 @@ function WhenChoice({ value, onChange, chosen, later, current }) {
   /** @param {string} id */
   const nameOf = id => (chosen.find(c => c.id === id) || { firstName: "" }).firstName;
   let lateSub = "";
-  if (one && p0) lateSub = `${dot(`Le ${dayLabel(later[0].startsOn)}`)} ${c0.firstName} termine d'abord ${quote(p0.name)}.`;
+  if (one && p0) lateSub = `${later[0].startsOn ? dot(`Le ${dayLabel(later[0].startsOn)}`) : "Après la reprise du suivi."} ${c0.firstName} termine d'abord ${quote(p0.name)}.`;
   else {
     const shown = later.length > 3 ? later.slice(0, 2) : later;
     const more = later.length - shown.length;
-    const dates = shown.map(l => `${nameOf(l.id)} le ${fmtDM(l.startsOn)}`);
+    const dates = shown.map(l => `${nameOf(l.id)} ${l.startsOn ? `le ${fmtDM(l.startsOn)}` : "après la reprise du suivi"}`);
     const rest = chosen.filter(c => !later.some(l => l.id === c.id));
     lateSub = dot(joinFr(more ? [...dates, `${more} autres, chacun à sa date`] : dates))
       + (rest.length === 1 ? ` ${rest[0].firstName} : dès sa prochaine séance.` : rest.length > 1 ? ` Les ${rest.length} autres : dès leur prochaine séance.` : "");
@@ -604,9 +615,9 @@ function ClientCheck({ c, on, prog, t, onToggle, cycle, after }) {
   const name = `${c.firstName} ${c.lastName || ""}`.trim();
   const same = !!prog && (prog.templateId === t.id || prog.id === t.id);
   const sub = cycle
-    ? (prog ? (after ? `Nouveau cycle après ${quote(prog.name)}, dès le ${fmtDM(after)}` : `Nouveau cycle, remplace ${quote(prog.name)}`) : "Nouveau cycle")
+    ? (prog ? (after ? `Nouveau cycle après ${quote(prog.name)}, ${after}` : `Nouveau cycle, remplace ${quote(prog.name)}`) : "Nouveau cycle")
     : same ? "Suit déjà ce programme"
-    : prog ? (after ? `Après ${quote(prog.name)}, dès le ${fmtDM(after)}` : `Remplace ${quote(prog.name)}`) : "Aucun programme";
+    : prog ? (after ? `Après ${quote(prog.name)}, ${after}` : `Remplace ${quote(prog.name)}`) : "Aucun programme";
   return html`<button type="button" class=${`row cb-check-row cb-as-row${on ? " is-on" : ""}`} role="checkbox" aria-checked=${String(on)}
       aria-label=${`${name}, ${sub}`} onClick=${() => onToggle(c.id)}>
     <span class="check" data-on=${String(on)} aria-hidden="true"><${Icon} name="check" stroke=${3} /></span>
@@ -622,12 +633,13 @@ function ClientCheck({ c, on, prog, t, onToggle, cycle, after }) {
 
 /**
  * Ce que verra le premier élève coché, ce que ça remplace (ou après quoi ça vient), et ce qui se passe pour les autres.
- * `startsOn` : jour où il commence quand il attend la fin de son programme actuel ; `othersLate` : combien des autres
+ * `startsOn` : jour où il commence quand il attend la fin de son programme actuel ("" : après la reprise du suivi, sans
+ * date ; null : tout de suite) ; `othersLate` : combien des autres
  * attendent aussi la fin du leur ; `pending` : cycle déjà prévu pour lui, que celui-ci remplace.
  * `checks` : ce qui mérite un regard (santé, reprise face à un programme exigeant), sous l'aperçu (CP-15) ;
  * `name` : le nom que verront les élèves (CP-17).
  * @param {{ t: Program, first: Client|null, n: number, preview: Preview|null, prog: Program|null,
- *   again: Client[], word: string, cycle?: boolean, progress?: { week: number, weeks: number, endsOn: string, daysLeft: number, over: boolean }|null,
+ *   again: Client[], word: string, cycle?: boolean, progress?: { week: number, weeks: number, endsOn: string, daysLeft: number, over: boolean, open?: boolean }|null,
  *   startsOn?: string|null, othersLate?: number, pending?: { name: string, startsOn: string }|null, checks?: Check[], name?: string }} props
  */
 function Summary({ t, first, n, preview, prog, again, word, cycle, progress, startsOn, othersLate = 0, pending, checks = [], name }) {
@@ -638,6 +650,7 @@ function Summary({ t, first, n, preview, prog, again, word, cycle, progress, sta
     </section>`;
   }
   const up = preview ? preview.upcoming : [];
+  const waits = typeof startsOn === "string"; // début différé ("" : après la reprise du suivi)
   const others = n - 1;
   const othersSoon = others - othersLate;
   const othersText = !othersLate ? `Et ${studentsLabel(others, word)} de plus, chacun à partir de sa prochaine séance.`
@@ -656,20 +669,20 @@ function Summary({ t, first, n, preview, prog, again, word, cycle, progress, sta
           </li>`)}
         </ol>
         ${preview && preview.souple && html`<p class="xs muted cb-as-note">Jours libres : ${programSummary(t).replace(/, jours libres$/, "")}, les dates sont des propositions.</p>`}`
-      : html`<p class="sub small">${programSummary(t)}, ${dot(startsOn ? `à partir du ${dayLabel(startsOn)}` : "à partir de sa prochaine séance")}</p>`}
+      : html`<p class="sub small">${programSummary(t)}, ${dot(startsOn ? `à partir du ${dayLabel(startsOn)}` : waits ? "après la reprise du suivi" : "à partir de sa prochaine séance")}</p>`}
     <ul class="cb-as-facts">
       ${cycle && progress && html`<li><${Icon} name="calendar-clock" size=${16} />
         <span>${progress.over
           ? `Son programme actuel est terminé depuis ${dayLabel(progress.endsOn)} (${progress.weeks} semaines).`
-          : dot(`Son programme actuel en est à la semaine ${progress.week} sur ${progress.weeks} et se termine ${dayLabel(progress.endsOn)}`)}</span></li>`}
+          : dot(`Son programme actuel en est à la semaine ${progress.week} sur ${progress.weeks} et ${progress.open ? "attend la reprise du suivi" : `se termine ${dayLabel(progress.endsOn)}`}`)}</span></li>`}
       <li><${Icon} name="repeat" size=${16} />
         <span>${prog
-          ? startsOn
-            ? html`Commence le ${dayLabel(startsOn)}, à la fin de <span class="wrap-any">${quote(prog.name)}</span>.`
+          ? waits
+            ? html`Commence ${startWords(startsOn || "")}, à la fin de <span class="wrap-any">${quote(prog.name)}</span>.`
             : html`Remplace <span class="wrap-any">${quote(prog.name)}</span> dès sa prochaine séance. Son historique reste intact.`
           : "Aucun programme en cours pour l'instant."}</span></li>
       ${pending && html`<li><${Icon} name="calendar-x" size=${16} />
-        <span>Le cycle déjà prévu, <span class="wrap-any">${quote(pending.name)}</span> (${dayLabel(pending.startsOn)}), est remplacé.</span></li>`}
+        <span>Le cycle déjà prévu, <span class="wrap-any">${quote(pending.name)}</span>${pending.startsOn ? ` (${dayLabel(pending.startsOn)})` : ""}, est remplacé.</span></li>`}
       <li><${Icon} name="message-circle" size=${16} /><span>Un message dans l'app lui annonce ${name ? html`<span class="wrap-any">${quote(name)}</span>` : "le changement"}.</span></li>
       ${others > 0 && html`<li><${Icon} name="users" size=${16} /><span>${othersText}</span></li>`}
     </ul>

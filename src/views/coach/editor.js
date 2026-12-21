@@ -332,7 +332,7 @@ function EditView({ base, saved }) {
     // Ce que l'élève verra vraiment changer à sa prochaine séance (même calcul que son message) : rien, rien d'annoncé.
     const after = token.programs.find(x => x && x.id === id);
     const seen = client && !isOld && !isNext && before && after ? E.studentChanges(before, token, client.id, was, after, at).length : 0;
-    const msg = client && isNext && pending ? dot(`Enregistré. ${client.firstName} commencera cette version le ${dayLabel(pending.startsOn)}`)
+    const msg = client && isNext && pending ? dot(`Enregistré. ${client.firstName} commencera cette version ${pending.startsOn ? `le ${dayLabel(pending.startsOn)}` : pending.when}`)
       : client && (isOld || !seen) ? "Enregistré."
       : client ? `Enregistré. ${client.firstName} voit ces changements à sa prochaine séance.`
       : nIssues ? `Programme enregistré. ${nIssues > 1 ? `${nIssues} points` : "1 point"} à vérifier.` : "Programme enregistré.";
@@ -471,7 +471,7 @@ function EditView({ base, saved }) {
       <div class="cb-next-head">
         <span class="tile" aria-hidden="true"><${Icon} name="calendar-clock" /></span>
         <div class="grow stack cb-next-text" style="--gap:2px">
-          <span class="strong wrap-any">Prochain cycle ${deNom(client.firstName)}, dès le ${dayLabel(pending.startsOn)}</span>
+          <span class="strong wrap-any">Prochain cycle ${deNom(client.firstName)}, ${pending.when}</span>
           <span class="small sub wrap-any">${pending.current ? `Il prend la suite de ${quote(pending.current.name)}. ` : ""}Tes changements ne touchent que ${client.firstName}.</span>
         </div>
         <${Button} kind="ghost" size="s" onClick=${() => nav.go(`${base}/eleve/${encodeURIComponent(client.id)}`)}>Fiche<//>

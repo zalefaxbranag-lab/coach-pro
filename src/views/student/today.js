@@ -480,7 +480,7 @@ function Hero({ base, mode, me, w, plan, now, hasCoach, onMove }) {
           <div class="sa-first-offer-name clamp2 wrap-any">${plan.name}</div>
           ${focus && html`<div class="small sub clamp2">${focus}</div>`}
           ${meta && html`<div class="small sub tnum">${meta}</div>`}
-          ${plan.mode !== "normale" && html`<div class="sa-hero-mode">${modeBadge(plan.mode)}<span class="small">${light || plan.modeWhy}</span></div>`}
+          ${plan.mode !== "normale" && html`<div class="sa-hero-mode">${modeBadge(plan.mode, plan.modeBy)}<span class="small">${light || plan.modeWhy}</span></div>`}
         </div>
         <${Button} kind="secondary" size="l" block icon="play" onClick=${go}>Commencer<//>
         <${MoveAsk} w=${w} me=${me} date=${nx.date} now=${now} hasCoach=${hasCoach} onOpen=${onMove} />
@@ -502,7 +502,7 @@ function Hero({ base, mode, me, w, plan, now, hasCoach, onMove }) {
         <h2 class="sa-hero-title clamp2 wrap-any">${plan.name}</h2>
         ${focus && html`<div class="sa-hero-focus clamp2">${focus}</div>`}
         ${meta && html`<div class="sa-hero-meta tnum">${meta}</div>`}
-        ${plan.mode !== "normale" && html`<div class="sa-hero-mode">${modeBadge(plan.mode)}<span class="small">${light || plan.modeWhy}</span></div>`}
+        ${plan.mode !== "normale" && html`<div class="sa-hero-mode">${modeBadge(plan.mode, plan.modeBy)}<span class="small">${light || plan.modeWhy}</span></div>`}
         ${special && html`<p class="small sa-hero-why sa-p">${plan.why}</p>`}
         <${Button} kind="inverse" size="l" block icon="play" onClick=${go}>Commencer<//>
         <${MoveAsk} w=${w} me=${me} date=${plan.date} now=${now} hasCoach=${hasCoach} onOpen=${onMove} />

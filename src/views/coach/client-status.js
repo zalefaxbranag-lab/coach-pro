@@ -8,7 +8,7 @@ import { haptic } from "../../lib/haptics.js";
 import { addDays, diffDays, fmtLong, fmtShort, isKey } from "../../lib/dates.js";
 import { cleanText, plural } from "../../lib/format.js";
 import { saveText } from "../../lib/csv.js";
-import { setClientStatus, sendMessage, todayOf, coachTzOf, programProgress, endDot } from "../../engine/index.js";
+import { setClientStatus, sendMessage, todayOf, coachTzOf, programProgress, endDot, daysOf, rulesOf, repriseOf, repriseCut } from "../../engine/index.js";
 import { Button, Chip, Chips, Field, TextArea, ToggleRow, List, Row } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
@@ -69,14 +69,16 @@ export async function exportDossier(w, c) {
 /**
  * Ce que la pause change, en mots, avant de la poser (NC-07, NC-08) : rien n'est prévu ni manqué, ce que l'élève en voit
  * (la pause et sa reprise prévue dans son app, un mot dans votre fil), l'argent, d'après la règle du moteur
- * (échéances suspendues jusqu'à la reprise prévue, la suivante demandée ; paiements en attente toujours dus), et le
- * programme, qui garde ses dates (`prog` : `E.programProgress`) : « Semaine 6 sur 10 » avant une pause de deux
- * semaines, « Semaine 8 sur 10 » à la reprise ; le coach le sait avant.
+ * (échéances suspendues jusqu'à la reprise prévue, la suivante demandée ; paiements en attente toujours dus), le
+ * programme, qui attend l'élève (`prog` : `E.programProgress`, aujourd'hui) : la même semaine à la reprise, une fin
+ * repoussée d'autant, le cycle suivant aussi ; et le retour, allégé après deux semaines sans séance (`rep` :
+ * `E.repriseOf` au jour de la reprise, null si la règle du coach n'allège pas).
  * @param {Client} client @param {string|null} until reprise prévue (null : sans date) @param {string} today
- * @param {{ endsOn: string, over: boolean }|null} [prog]
- * @returns {{ plan: string, seen: string, money: string, program: string }}
+ * @param {{ week: number, weeks: number, endsOn: string, daysLeft: number, over: boolean, paused?: boolean }|null} [prog]
+ * @param {{ days: number }|null} [rep]
+ * @returns {{ plan: string, seen: string, money: string, program: string, back: string }}
  */
-export function pauseSheetText(client, until, today, prog = null) {
+export function pauseSheetText(client, until, today, prog = null, rep = null) {
   const first = (!client.provisionalName && client.firstName) || "ton élève";
   const already = client.status === "en_pause";
   /** @type {Client} */
@@ -85,10 +87,27 @@ export function pauseSheetText(client, until, today, prog = null) {
   const plan = `Pendant la pause, rien n'est prévu pour ${first}, rien ne compte comme manqué et l'app ne relance pas.`;
   const seen = already ? `${cap1(first)} voit ${until ? "la nouvelle date" : "que la pause n'a plus de date"} dans son app, et un mot s'ajoute à votre fil.`
     : `${cap1(first)} voit la pause${until ? " et la date de reprise" : ""} dans son app, et un mot s'ajoute à votre fil.`;
-  const program = !prog || prog.over || !isKey(prog.endsOn) ? ""
-    : until && until > prog.endsOn ? `Son programme se termine le ${fmtShort(prog.endsOn)}, pendant la pause : à la reprise, tu choisiras la suite.`
-    : endDot(`La pause ne rallonge pas son programme : il se termine toujours le ${fmtShort(prog.endsOn)}`);
-  return { plan, seen, money: pauseMoneyText(next, today, { future: true }), program };
+  return { plan, seen, money: pauseMoneyText(next, today, { future: true }), program: programWaits(client, until, today, prog),
+    back: !rep ? "" : until ? `À la reprise, la première semaine est allégée : une série de moins, charges −${Math.round(repriseCut(rep.days) * 100)} %. Elles remontent ensuite de séance en séance.`
+      : "Après deux semaines ou plus sans séance, sa première semaine sera allégée, puis ses charges remonteront de séance en séance." };
+}
+/**
+ * Le programme pendant la pause : il attend. « Son programme attend : semaine 6 sur 10 à la reprise, fin le mar. 2 févr. au
+ * lieu du mar. 19 janv. » ; sans date de reprise, « sa fin recule d'autant » ; le cycle suivant déjà prévu recule aussi.
+ * @param {Client} client @param {string|null} until @param {string} today
+ * @param {{ week: number, weeks: number, endsOn: string, daysLeft: number, over: boolean, paused?: boolean }|null} prog
+ */
+function programWaits(client, until, today, prog) {
+  if (!prog || prog.over || !isKey(prog.endsOn)) return "";
+  const nx = client.nextProgram;
+  const head = `Son programme attend : semaine ${prog.week} sur ${prog.weeks} à la reprise`;
+  if (!until) return `${head}, sa fin recule d'autant.${nx ? " Le cycle suivant attend aussi." : ""}`;
+  // Jours de suivi qui restent, aujourd'hui compris (il devient un jour de pause) : la fin se recompte depuis la reprise.
+  const left = prog.paused ? prog.daysLeft : prog.daysLeft + 1;
+  const end = addDays(until, left - 1);
+  const was = prog.paused || end === prog.endsOn ? "" : ` au lieu du ${fmtShort(prog.endsOn)}`;
+  const wait = nx ? nx.wait ?? Math.max(0, diffDays(today, nx.startsOn)) : 0;
+  return `${endDot(`${head}, fin le ${fmtShort(end)}${was}`)}${nx ? ` ${endDot(`Le cycle suivant commencera le ${fmtShort(addDays(until, wait))}`)}` : ""}`;
 }
 /** @param {string} s */
 const cap1 = s => (s ? s[0].toUpperCase() + s.slice(1) : s);
@@ -108,7 +127,9 @@ export function PauseSheet({ w, client, now, onClose }) {
   const [date, setDate] = useState(kept || addDays(today, 21));
   const until = resumeDay(pick, date, today);
   const ok = until === null || (isKey(until) && until > today);
-  const said = pauseSheetText(client, ok ? until : null, today, programProgress(w, client.id, now));
+  // Retour après deux semaines ou plus sans séance : allégé (règle du coach). Sans date de reprise, on le dit au conditionnel.
+  const rep = rulesOf(w, client.id).reprise === "meme" ? null : until && ok ? repriseOf(daysOf(w, client.id), until) : { days: 14 };
+  const said = pauseSheetText(client, ok ? until : null, today, programProgress(w, client.id, now), rep);
   const [closing, setClosing] = useState(false);
   const go = () => {
     if (!ok || closing) return;
@@ -138,6 +159,7 @@ export function PauseSheet({ w, client, now, onClose }) {
       <//>`}
       <p class="small" style="margin:0">${until && ok ? `Reprise prévue le ${fmtLong(until)} : ce jour-là, une carte « À traiter » te propose de reprendre.` : until ? "" : "Sans date : tu reprendras quand tu voudras, depuis sa fiche."}</p>
       ${said.program && (ok || !until) && html`<p class="small ca-pause-money" style="margin:0"><${Icon} name="calendar" class="ca-inline" />${said.program}</p>`}
+      ${said.back && (ok || !until) && html`<p class="small ca-pause-money" style="margin:0"><${Icon} name="dumbbell" class="ca-inline" />${said.back}</p>`}
       ${said.money && (ok || !until) && html`<p class="small ca-pause-money" style="margin:0"><${Icon} name="wallet" class="ca-inline" />${said.money}</p>`}
     </div>
   <//>`;

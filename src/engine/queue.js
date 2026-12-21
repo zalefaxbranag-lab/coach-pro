@@ -128,7 +128,7 @@ function cardsFor(world, c, now, msgsBy) {
   }
   // ---------- 7. Activité : fin de programme (K7), quand il reste 7 jours ou moins (ou c'est dépassé) ; rien si le cycle
   // suivant est déjà prévu (`nextProgram`)
-  const pp = program && !c.nextProgram ? progressOf(c, program, today) : null;
+  const pp = program && !c.nextProgram ? progressOf(c, program, today, days) : null;
   if (program && pp && (pp.over || pp.daysLeft <= 7)) {
     const since = gap(pp.endsOn, today);
     const prog = `Programme ${deNom(first)}`;

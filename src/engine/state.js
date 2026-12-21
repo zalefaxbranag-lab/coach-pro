@@ -137,7 +137,7 @@ export function clientState(world, clientId, now) {
     const abs = ag.days.filter(d => d.absent && !d.sick && d.date < today && gap(d.date, today) <= 7 && !(world.cards && world.cards[`c-act-abs-${c.id}-${d.date}`] && isNum(world.cards[`c-act-abs-${c.id}-${d.date}`].done))).pop();
     if (abs) return out("warn", "Absence", "triangle-alert", endDot(`Séance en présentiel non notée ${dayWord(abs.date, today)}`));
   }
-  const pp = program && !c.nextProgram ? progressOf(c, program, today) : null;
+  const pp = program && !c.nextProgram ? progressOf(c, program, today, days) : null;
   if (pp && (pp.over || pp.daysLeft <= 7)) {
     const since = gap(pp.endsOn, today);
     return out("info", "Fin de programme", "clock", pp.over ? `Programme terminé ${since === 1 ? "hier" : `depuis ${since} jours`}.`

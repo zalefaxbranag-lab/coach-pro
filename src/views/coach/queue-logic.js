@@ -420,9 +420,10 @@ const NEXT_NAME_MAX = 24;
  */
 function nextText(nx, today) {
   const on = nx && typeof nx.startsOn === "string" && /^\d{4}-\d{2}-\d{2}$/.test(nx.startsOn) ? nx.startsOn : "";
-  if (!on) return "";
+  // Suivi en pause sans date de reprise : le cycle prévu attend, sans jour (`startsOn` vide).
+  if (!on && !(nx && nx.startsOn === "")) return "";
   // « lun. 28 déc. » ne se coupe pas en fin de ligne.
-  const when = today && on === addDays(today, 1) ? "dès demain" : today && on <= today ? "dès aujourd'hui" : `dès le ${fmtShort(on).replace(/ /g, "\u00a0")}`;
+  const when = !on ? "après la reprise" : today && on === addDays(today, 1) ? "dès demain" : today && on <= today ? "dès aujourd'hui" : `dès le ${fmtShort(on).replace(/ /g, "\u00a0")}`;
   const name = String((nx && nx.name) || "").trim();
   return `ensuite ${name && name.length <= NEXT_NAME_MAX ? `«\u00a0${name}\u00a0»` : "un nouveau cycle"} ${when}`;
 }

@@ -53,7 +53,8 @@ export function planSentence(plan) {
   }
   // Version courte du jour (CB-13, EQ-07) : l'assistant sait pourquoi la séance dure 20 min.
   const tag = plan.discovery ? " (version découverte de 20 min : sa toute première séance ; la séance entière viendra la fois suivante)"
-    : plan.express ? " (version express de 20 min : reprise en douceur après une pause)" : "";
+    : plan.express ? " (version express de 20 min : reprise en douceur après une pause)"
+    : plan.reprise ? ` (séance de reprise après ${E.breakSaid(plan.reprise)} : une série de moins et des objectifs plus légers cette semaine)` : "";
   const s = `${name}${tag} : ${parts.filter(Boolean).join(", ")}`;
   return s.length > 580 ? `${s.slice(0, 577)}…` : s;
 }

@@ -14,7 +14,7 @@ import { joinFr } from "../lib/format.js";
 import { num } from "./util.js";
 import { fmtDM, mondayOf } from "../lib/dates.js";
 import { agenda, AGENDA_KINDS } from "./agenda.js";
-import { itemHistory, nextTarget } from "./progression.js";
+import { itemHistory, nextTarget, goalKg } from "./progression.js";
 import { painOf } from "./readiness.js";
 import { sharedPlan, HEALTH_RULE } from "./session.js";
 import { rulesOf, clientOf, daysOf, programFor, tzOf, at, shift, isNum, findSessionAny, sessionItems, logsOf, setsOf, todayOf } from "./util.js";
@@ -122,7 +122,8 @@ export function syncAgendaDecisions(world, clientId, now) {
 
 /**
  * Décisions de progression après une séance faite : une par exercice dont la charge change la prochaine fois.
- * Rien si la séance était prudente ou légère, ni pour un exercice qui sollicite la zone douloureuse du jour.
+ * Rien si la séance était prudente ou légère (sauf une reprise après une coupure : la charge remonte ensuite,
+ * engine/reprise.js), ni pour un exercice qui sollicite la zone douloureuse du jour.
  * @param {World} world @param {string} clientId @param {string} date @param {string} logId @param {number} now
  * @returns {World}
  */
@@ -130,7 +131,7 @@ export function progressionDecisions(world, clientId, date, logId, now) {
   const days = daysOf(world, clientId);
   const day = days[date];
   const log = logsOf(day).find(l => l.id === logId);
-  if (!log || log.status !== "faite" || (log.mode && log.mode !== "normale") || log.by === "coach" || log.deload === true) return world;
+  if (!log || log.status !== "faite" || (log.mode && log.mode !== "normale" && !(log.reprise && log.mode === "prudente")) || log.by === "coach" || log.deload === true) return world;
   const R = rulesOf(world, clientId);
   const session = findSessionAny(world, clientId, log.sessionId);
   if (!session) return world;
@@ -142,8 +143,10 @@ export function progressionDecisions(world, clientId, date, logId, now) {
     if (subbed.has(it.id) || !sets.some(s => s.itemId === it.id)) continue;
     const ex = getExercise(it.exerciseId);
     if (pain && pain.score > 0 && ex && ex.zones.includes(pain.zone)) continue;
-    const hist = itemHistory(days, it.id, it.exerciseId || null, shift(date, 1), 3, it.exerciseId);
-    const t = nextTarget(hist, it, R, { exercise: ex || null });
+    const before = shift(date, 1);
+    const hist = itemHistory(days, it.id, it.exerciseId || null, before, 3, it.exerciseId);
+    const goal = (/** @type {string} */ last) => goalKg(days, it.id, it.exerciseId || null, last, before, it.exerciseId);
+    const t = nextTarget(hist, it, R, { exercise: ex || null, help: { goal } });
     if ((t.kind !== "hausse" && t.kind !== "baisse") || !isNum(t.kg) || !isNum(t.lastKg)) continue;
     const up = t.kind === "hausse";
     w = addDecision(w, {

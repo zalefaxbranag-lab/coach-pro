@@ -11,7 +11,8 @@ import { clearanceWait } from "./alerts.js";
 import { isCareZone, zoneLabel } from "../domain/zones.js";
 import { agenda } from "./agenda.js";
 import { readinessMode, painOf, zoneAu, zoneLe, longPain, prudentWhy } from "./readiness.js";
-import { itemHistory, nextTarget, coachSetting } from "./progression.js";
+import { itemHistory, nextTarget, coachSetting, targetHelp } from "./progression.js";
+import { repriseOf, repriseWhy } from "./reprise.js";
 import { nutritionFor, nutritionModeOf } from "./nutrition.js";
 import { normRules, isNum, round05, sessionOf, logsOf, setsOf, openLog, clientOf, daysOf, programFor, rulesOf, todayOf, ageAt, rulesKey, carriedLog, LIVE_MS, roundSec, dn, kn, mondayDn, findSessionAny } from "./util.js";
 import { plural } from "../lib/format.js";
@@ -52,8 +53,11 @@ import { doneOf } from "./words.js";
  *   mode:Mode, modeWhy:string, readiness:Readiness|null, sick:boolean, blocks:PlanBlock[], items:PlanItem[],
  *   substitutions:{itemId:string, from:string, to:string, toName:string, why:string, rule?:string}[],
  *   removed:{itemId:string, name:string, why:string, rule?:string}[], setsPlanned:number, setsDone:number,
- *   nutrition?:DayNutrition|null, agenda:Agenda, consult?:string, clearance?:boolean, talk?:boolean, discovery?:boolean }} TodayPlan
- * discovery : toute première séance d'un élève Essentiel, en version découverte de 20 min (express aussi, CB-13).
+ *   nutrition?:DayNutrition|null, agenda:Agenda, consult?:string, clearance?:boolean, talk?:boolean, discovery?:boolean,
+ *   reprise?:{days:number, soft?:boolean}, modeBy?:'reprise' }} TodayPlan
+ * discovery : toute première séance d'un élève Essentiel, en version découverte de 20 min (express aussi, CB-13) ;
+ * reprise : première semaine après une coupure de deux semaines ou plus (engine/reprise.js) ; modeBy « reprise » : la
+ * séance est prudente pour ça seulement (rien ne fait mal), et se dit « séance de reprise ».
  */
 
 /* ---------- Ce qui compte dans une séance (NE-06, NE-07, NC-06) ---------- */
@@ -656,6 +660,11 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   else if (waitClear && rm.mode !== "repos") { mode = "legere"; modeWhy = CLEARANCE_WAIT; }
   else if (jointNsp && rm.mode === "normale" && opts.mode !== "legere") { mode = "prudente"; modeWhy = jointWhy(); }
   else if (opts.mode && ["normale", "prudente", "legere"].includes(opts.mode)) { if (opts.mode !== rm.mode) modeWhy = chosenWhy(opts.mode); mode = opts.mode; }
+  // Reprise après une coupure (deux semaines ou plus sans séance d'entraînement) : la première semaine est prudente, une
+  // série de moins et des objectifs plus légers (engine/reprise.js). Une séance commencée garde la sienne.
+  const reprise = log ? log.reprise || null : session && R.reprise !== "meme" ? repriseOf(D, today) : null;
+  if (reprise && !log && mode === "normale" && !opts.mode) { mode = "prudente"; modeWhy = repriseWhy(reprise); }
+  else if (reprise && log && mode === "prudente" && rm.mode === "normale") modeWhy = repriseWhy(reprise);
   const pain = painOf(readiness);
   const painZones = pain && pain.score > 0 ? [pain.zone] : [];
   const subZones = mode === "prudente" && pain && pain.score >= R.painThreshold ? [pain.zone] : [];
@@ -781,7 +790,7 @@ function buildPlan(client, program, days, R, now, opts, carried) {
         else if (!sub && hist.length && !isNum(coachSetting(it, hist).kg)) { // charge choisie par le coach après ces séances : son accord
           const lastH = hist[hist.length - 1];
           const lastPain = painOf(D[lastH.date] && D[lastH.date].readiness);
-          if (lastH.mode && lastH.mode !== "normale") hold = "Dernière séance adaptée : on garde la même charge.";
+          if (lastH.mode && lastH.mode !== "normale" && !lastH.reprise) hold = "Dernière séance adaptée : on garde la même charge.";
           else if (lastPain && lastPain.score > 0 && ex && ex.zones.includes(lastPain.zone)) hold = `Douleur ${zoneAu(lastPain.zone)} la dernière fois : on garde la même charge.`;
           else if (lastH.by !== "coach") {
             const dec = progressionDecision(opts.decisions, client.id, it.id, lastH.logId);
@@ -794,7 +803,8 @@ function buildPlan(client, program, days, R, now, opts, carried) {
         // Prescription de base, ou celle de l'exercice de remplacement (la sienne s'il se mesure autrement, S-P2-9)
         /** @type {Item} */
         const presc = !sub ? it : ex ? replacementItem(it, ex, b) : { ...it, exerciseId: exId, name, kg: undefined };
-        const target = nextTarget(hist, presc, R, { exercise: ex || null, hold, coachName: coach || undefined, block: b.type, level: client.level });
+        const help = targetHelp(client, D, it, sub ? null : it.id, exId, today, today);
+        const target = nextTarget(hist, presc, R, { exercise: ex || null, hold, coachName: coach || undefined, block: b.type, level: client.level, help });
         let n = plannedSets(b, presc);
         // Mobilité de remplacement hors bloc enchaîné : jamais plus de séries que sa prescription (2 au plus).
         if (presc !== it && ex && ex.region === "mobilite" && !CHAINED.has(b.type) && isNum(presc.sets)) n = Math.min(n, presc.sets);
@@ -849,6 +859,7 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   const setsPlanned = items.filter(it => !isWarmBlock(it.blockType)).reduce((s, it) => s + it.sets.length, 0);
   // Séance courte prudente pour une douleur : ses séries restent (voir `n`) ; le texte dit ce qui est vraiment fait.
   if (jointNsp && modeWhy === jointWhy() && short) modeWhy = jointWhy(true); // séance courte : ses 2 séries restent
+  if (reprise && short && modeWhy === repriseWhy(reprise)) modeWhy = repriseWhy(reprise, true); // idem
   if (short && mode === "prudente" && pain && pain.score >= R.painThreshold && /^Douleur /.test(modeWhy)) {
     const counts = new Set(items.filter(it => it.blockType !== "mobilite" && it.sets.length).map(it => it.sets.length));
     modeWhy = prudentWhy(pain.zone, pain.score, counts.size === 1 ? [...counts][0] : 0);
@@ -876,6 +887,10 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   if (ag.today.optional && !opts.sessionId && !(open && logDay !== day)) plan.optional = true;
   if (open) { plan.inProgress = true; plan.logId = open.id; } else if (doneLog) plan.logId = doneLog.id;
   if (deload) plan.deload = true;
+  if (reprise && mode !== "legere" && mode !== "repos") {
+    plan.reprise = reprise;
+    if (modeWhy === repriseWhy(reprise, short)) plan.modeBy = "reprise";
+  }
   if (waitClear) plan.clearance = true;
   // Grossesse, autre raison : en parler à un professionnel de santé avant de commencer (rappel, EN-09).
   if (talkPending(client && client.health).length) plan.talk = true;

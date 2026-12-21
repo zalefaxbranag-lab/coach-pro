@@ -81,7 +81,7 @@ export function ReadinessQuick({ base, me, plan, compact = false }) {
         <div class="grow stack" style="--gap:2px">
           <div class="strong">Forme notée</div>
           <div class="small sub">${readinessWords(r)}</div>
-          ${plan.kind === "seance" && (plan.mode === "normale" ? html`<div class="small">${plan.modeWhy}</div>` : html`<div class="mt4">${modeBadge(plan.mode)}</div>`)}
+          ${plan.kind === "seance" && (plan.mode === "normale" ? html`<div class="small">${plan.modeWhy}</div>` : html`<div class="mt4">${modeBadge(plan.mode, plan.modeBy)}</div>`)}
         </div>
         <${Button} kind="ghost" size="s" onClick=${() => nav.go(`${base}/forme`)}>Modifier<//>
       </div>

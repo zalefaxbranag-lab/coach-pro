@@ -33,7 +33,8 @@ import { arr, newId, addMessage, decisionOf, patchDecision } from "./ops.js";
 import { ALERT_LABELS, alertsOf, activeAlertsOf, alertEventText, isAlertKind, physicalAlert, withdrawable, withdrawEventText, pressedByMistake, mistakeEventText, clearanceWait } from "./alerts.js";
 import { invitedPhone } from "./reach.js";
 import { recordsOfSets, recordsSentence } from "./records.js";
-import { pauseStart, pausesOf, offIn, breaksOf, MAX_BREAKS, dueSuspended, pauseEventText, pauseDateText, resumeEventText } from "./pause.js";
+import { pauseStart, pausesOf, offIn, breaksOf, MAX_BREAKS, dueSuspended, resumePlanned, nextStartOf, pauseEventText, pauseDateText, resumeEventText } from "./pause.js";
+import { repriseOf } from "./reprise.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -464,6 +465,7 @@ export const startSession = cmd((w, a, now) => {
   if (plan.deload) log.deload = true; // semaine allégée : jamais une référence pour la suite
   if (plan.express) log.express = true; // séance express : elle le reste une fois commencée (EQ-07)
   if (plan.discovery) log.discovery = true; // version découverte de la première séance (CB-13)
+  if (plan.reprise) log.reprise = { days: plan.reprise.days, ...(plan.reprise.soft ? { soft: true } : {}) }; // reprise après une coupure : la charge remontera
   const ruleOf = new Map([...plan.substitutions, ...plan.removed].map(s => [s.itemId, s.rule]));
   let n = setDay(w, c.id, today, d => ({ ...d, sessions: [...logsOf(d), log] }));
   const coach = coachName(w);
@@ -1468,7 +1470,7 @@ function startKeyOf(w, c, start, now) {
   if (start === undefined || start === null || start === "maintenant") return null;
   const today = todayOf(c, now);
   if (start === "apres_actuel") {
-    const pp = progressOf(c, programFor(w, c.id), today);
+    const pp = progressOf(c, programFor(w, c.id), today, daysOf(w, c.id));
     return pp && !pp.over ? shift(pp.endsOn, 1) : null;
   }
   if (typeof start === "string" && isKey(start)) return start > today ? start : null;
@@ -1506,12 +1508,16 @@ export const assignProgram = cmd((w, a, now) => {
     const programs = arr(n.programs).filter(p => !(queued && p && p.id === queued && p.id !== c.programId));
     n = upsertProgram({ ...n, programs }, copy);
     const old = programFor(n, cid);
+    // Suivi en pause : le cycle garde ses jours de suivi d'avance, la reprise fixera son jour (`moveNextCycle`).
+    const today = todayOf(c, now);
+    const wait = startKey && isOff(c) ? { wait: Math.max(0, gap(resumePlanned(c, today) || shift(today, 1), startKey)) } : {};
     n = setClient(n, cid, x => {
       const { nextProgram, ...rest } = x;
-      return startKey ? { ...x, nextProgram: { programId: id, startsOn: startKey } } : { ...withPast(rest, old, shift(todayOf(x, now), -1)), programId: id };
+      return startKey ? { ...x, nextProgram: { programId: id, startsOn: startKey, ...wait } } : { ...withPast(rest, old, shift(today, -1)), programId: id };
     });
-    const when = !startKey ? "Il commence à ta prochaine séance."
-      : endDot(a.start === "apres_actuel" ? `Il prend la suite de ton programme actuel le ${fmtDM(startKey)}` : `Il commence le ${fmtDM(startKey)}`);
+    const known = nextStartOf(clientOf(n, cid), today);
+    const on = known ? ` le ${fmtDM(known)}` : ", après la reprise du suivi";
+    const when = !startKey ? "Il commence à ta prochaine séance." : endDot(`${a.start === "apres_actuel" ? "Il prend la suite de ton programme actuel" : "Il commence"}${on}`);
     const text = coach ? `Nouveau programme de ${coach} : ${copy.name} (${rythme(copy)}). ${when}` : `Ton programme : ${copy.name} (${rythme(copy)}). ${when}`;
     n = addMessage(n, { clientId: cid, from: "app", at: now, kind: "evenement", text }, now);
   }
@@ -1533,18 +1539,42 @@ function withPast(c, old, lastDay) {
 
 /**
  * Cycle suivant (K7) : le jour venu, le programme en attente (`client.nextProgram`) devient le programme de l'élève.
- * Appelé par `syncWorld` ; sans effet avant le jour prévu.
+ * Appelé par `syncWorld` ; sans effet avant le jour prévu, ni tant que le suivi est arrêté (le programme attend l'élève).
  * @param {World} w @param {string} clientId @param {number} now
  */
 export function startNextProgram(w, clientId, now) {
   const c = clientOf(w, clientId);
   const nx = c && c.nextProgram;
-  if (!c || !nx || typeof nx.programId !== "string" || !isKey(nx.startsOn) || !isNum(now) || todayOf(c, now) < nx.startsOn) return w;
+  if (!c || isOff(c) || !nx || typeof nx.programId !== "string" || !isKey(nx.startsOn) || !isNum(now) || todayOf(c, now) < nx.startsOn) return w;
   const prog = arr(w.programs).find(p => p && p.id === nx.programId);
   const old = programFor(w, c.id);
   let n = setClient(w, c.id, x => { const { nextProgram, ...rest } = x; return prog ? { ...withPast(rest, old, shift(nx.startsOn, -1)), programId: prog.id } : rest; });
   if (prog) n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: `${prog.name} commence aujourd'hui.` }, now);
   return n;
+}
+
+/** Suivi arrêté (pause ou fin) ? @param {Client} c */
+const isOff = c => !!c.status && c.status !== "actif";
+
+/**
+ * Cycle suivant déjà prévu, quand le suivi s'arrête ou repart : il garde ses jours de suivi d'avance (`wait`, posé à
+ * l'arrêt) et son premier jour suit la reprise prévue, puis la vraie reprise ; sa copie est datée du même jour. Sans
+ * reprise prévue, le jour reste à fixer (`nextStartOf` : null). Rien de prévu : même monde.
+ * @param {World} w  monde où le statut a déjà changé @param {Client} was  l'élève juste avant @param {string} today
+ * @param {string|null} since  premier jour de l'arrêt en cours, avant ce changement (données d'avant `wait`)
+ */
+function moveNextCycle(w, was, today, since) {
+  const c = clientOf(w, was.id), nx = c && c.nextProgram;
+  if (!c || !nx || !isKey(nx.startsOn)) return w;
+  const wait = isNum(nx.wait) ? nx.wait : !isOff(was) ? Math.max(0, gap(today, nx.startsOn))
+    : since && since <= nx.startsOn ? gap(since, nx.startsOn) : null;
+  if (wait === null) return w;
+  const from = isOff(c) ? resumePlanned(c, today) : today;
+  const startsOn = from ? shift(from, wait) : nx.startsOn;
+  const n = setClient(w, c.id, x => ({ ...x, nextProgram: { programId: nx.programId, startsOn, ...(isOff(c) ? { wait } : {}) } }));
+  if (startsOn === nx.startsOn) return n;
+  const day = at(startsOn, 4, 0, tzOf(c));
+  return { ...n, programs: arr(n.programs).map(p => (p && p.id === nx.programId ? { ...p, assignedAt: day } : p)) };
 }
 
 /** Cycle en attente d'un élève (K7) : l'élève et la copie, ou null. @param {World} w @param {unknown} clientId */
@@ -1563,10 +1593,11 @@ function queuedOf(w, clientId) {
 export const cancelNextProgram = cmd((w, a, now) => {
   const q = queuedOf(w, a.clientId);
   if (!q) return w;
-  const { c, nx, prog } = q;
+  const { c, prog } = q;
   let n = setClient(w, c.id, x => { const { nextProgram, ...rest } = x; return rest; });
   if (prog && prog.id !== c.programId) n = { ...n, programs: arr(n.programs).filter(p => !(p && p.id === prog.id)) };
-  if (prog) n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: `Le programme ${prog.name} prévu le ${fmtDM(nx.startsOn)} est annulé.` }, now);
+  const on = nextStartOf(c, todayOf(c, now));
+  if (prog) n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: `Le programme ${prog.name} prévu ${on ? `le ${fmtDM(on)}` : "après la reprise du suivi"} est annulé.` }, now);
   return n;
 });
 
@@ -1653,8 +1684,11 @@ function pendingOf(w, c) {
   const id = c && c.nextProgram && c.nextProgram.programId;
   return (id && arr(w.programs).find(p => p && p.id === id && p.clientId === c.id)) || null;
 }
-/** « Ton prochain programme (« Force », dès le 27 déc.) a été modifié. » @param {Client} c @param {Program} p */
-const nextChanged = (c, p) => `Ton prochain programme (« ${p.name} »${c.nextProgram ? `, dès le ${fmtDM(c.nextProgram.startsOn)}` : ""}) a été modifié.`;
+/** « Ton prochain programme (« Force », dès le 27 déc.) a été modifié. » @param {Client} c @param {Program} p @param {number} now */
+const nextChanged = (c, p, now) => {
+  const on = nextStartOf(c, todayOf(c, now));
+  return `Ton prochain programme (« ${p.name} »${on ? `, dès le ${fmtDM(on)}` : ""}) a été modifié.`;
+};
 
 /**
  * Nouvelle version d'une copie élève à partir du modèle : fusion à trois voies (`mergeCopyDetail`, domain/program.js).
@@ -1718,7 +1752,7 @@ export const propagateTemplate = cmd((w, a, now) => {
       const seen = studentChanges(prev, n, c.id, p, next, now);
       if (!seen.length) continue;
       const what = `${plural(seen.length, "changement")} (${seen[0].label}). Effet à ta prochaine séance.`;
-      const text = pending ? nextChanged(c, next) : coach ? `Programme mis à jour par ${coach} : ${what}` : `Ton programme a été mis à jour : ${what}`;
+      const text = pending ? nextChanged(c, next, now) : coach ? `Programme mis à jour par ${coach} : ${what}` : `Ton programme a été mis à jour : ${what}`;
       n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text }, now);
     }
   }
@@ -1760,7 +1794,7 @@ export const updateProgram = cmd((w, a, now) => {
     const coach = coachName(w);
     // Jusqu'à trois changements dits un à un ; au-delà, leur nombre et les deux premiers.
     const what = ch.length <= 3 ? ch.map(x => x.label).join(" ; ") : `${ch.length} changements, dont ${ch[0].label} ; ${ch[1].label}`;
-    const text = pending ? nextChanged(c, next)
+    const text = pending ? nextChanged(c, next, now)
       : coach ? `Ton programme a été modifié par ${coach} : ${what}. Effet à ta prochaine séance.` : "Ton programme a été mis à jour.";
     if (ch.length) n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text }, now);
   }
@@ -2057,8 +2091,9 @@ export const editNote = cmd((w, a, now) => {
  * nouveau jour de reprise) ou valeur invalide : même monde.
  * Pause (pause.js, NC-07) : `pausedOn` est son premier jour ; une pause ou une fin qui se termine est gardée dans
  * `breaks` (`[premier jour, jour de la reprise)`) : jours neutres dans l'agenda et les bilans, échéances suspendues,
- * élèves actifs d'un mois passé. Avec un coach, le fil le dit (l'élève et le coach le voient) : la pause et sa reprise
- * prévue, une date de reprise changée, la reprise et la séance qui vient. Juste après la pause (rien d'autre dans le
+ * élèves actifs d'un mois passé. Le programme attend l'élève : ses semaines et le cycle suivant déjà prévu reculent
+ * d'autant (`progressOf`, `moveNextCycle`). Avec un coach, le fil le dit (l'élève et le coach le voient) : la pause et sa
+ * reprise prévue, une date de reprise changée, la reprise et la séance qui vient. Juste après la pause (rien d'autre dans le
  * fil, moins de 30 min), une date changée corrige ce message, une reprise le retire (une hésitation n'envoie pas trois
  * messages).
  */
@@ -2073,7 +2108,8 @@ export const setClientStatus = cmd((w, a, now) => {
   // Période sans suivi qui se termine : une pause (reprise, ou fin du suivi), ou une fin (reprise).
   const offFrom = was === "en_pause" && a.status !== "en_pause" ? pauseStart(c, daysOf(w, c.id), today)
     : was === "termine" && a.status !== "termine" && isNum(c.endedAt) ? dayKeyOf(/** @type {number} */ (c.endedAt), tzOf(c)) : null;
-  const n = setClient(w, c.id, x => {
+  const since = was === "en_pause" ? pauseStart(c, daysOf(w, c.id), today) : offFrom;
+  const n = moveNextCycle(setClient(w, c.id, x => {
     /** @type {Client} */
     const n = { ...x, status: a.status };
     if (until) n.pausedUntil = until;
@@ -2084,7 +2120,7 @@ export const setClientStatus = cmd((w, a, now) => {
     if (a.status === "termine") { n.endedBy = "coach"; n.endedAt = now; }
     else { delete n.endedBy; delete n.endedAt; }
     return n;
-  });
+  }), c, today, since);
   const coach = coachName(n);
   if (!coach || a.status === "termine") return n;
   const thread = arr(n.messages).filter(m => m && m.clientId === c.id);
@@ -2112,7 +2148,13 @@ export const setClientStatus = cmd((w, a, now) => {
   const ag = program ? agenda(/** @type {Client} */ (clientOf(back, c.id)), program, daysOf(back, c.id), rulesOf(back, c.id), now, { decisions: back.decisions }) : null;
   const td = ag ? ag.today : null;
   const next = !ag || !td ? null : td.kind === "seance" && !td.optional && !td.inProgress && td.name ? { date: today, name: td.name } : ag.next;
-  return addMessage(back, { clientId: c.id, from: "app", at: now, kind: "evenement", text: resumeEventText(coach, next) }, now);
+  // Deux semaines ou plus sans séance : les premières sont allégées (engine/reprise.js), on le dit aux deux.
+  const rep = next && rulesOf(back, c.id).reprise !== "meme" ? repriseOf(daysOf(back, c.id), next.date) : null;
+  const soft = !!rep && !!next && rep.back === next.date;
+  const nx = /** @type {Client} */ (clientOf(back, c.id)).nextProgram;
+  const np = nx && nx.startsOn > today ? arr(back.programs).find(p => p && p.id === nx.programId) : null;
+  const cycle = nx && np ? { name: np.name, startsOn: nx.startsOn } : null;
+  return addMessage(back, { clientId: c.id, from: "app", at: now, kind: "evenement", text: resumeEventText(coach, next, { soft, cycle }) }, now);
 });
 
 /**
@@ -2357,6 +2399,9 @@ export const logSessionForClient = cmd((w, a, now) => {
   /** @type {SessionLog} */
   const log = { id, sessionId: session.id, name: session.name, mode: "normale", status: "en_cours", startedAt: start, sets: [], by: "coach", subs: [] };
   if (isDeloadWeek(w.decisions, c.id, date)) log.deload = true;
+  // Reprise après une coupure, même notée par le coach : sans elle, la charge plus légère passerait pour une baisse.
+  const back = rulesOf(w, c.id).reprise !== "meme" ? repriseOf(days, date) : null;
+  if (back) log.reprise = { days: back.days, ...(back.soft ? { soft: true } : {}) };
   if (isNum(a.rpe)) log.rpe = Math.round(a.rpe);
   const note = cleanText(a.note, 1000);
   if (note) log.note = note;
@@ -2522,7 +2567,7 @@ export function resolveCard(world, cardId, actionId, now, payload) {
         if (weeks === prog.weeks) return world;
         let w = upsertProgram(world, { ...prog, weeks, version: (prog.version || 1) + 1, updatedAt: now });
         const c = clientOf(w, card.clientId);
-        const pp = c ? progressOf(c, programFor(w, card.clientId), todayOf(c, now)) : null;
+        const pp = c ? progressOf(c, programFor(w, card.clientId), todayOf(c, now), daysOf(w, c.id)) : null;
         const coach = coachName(world);
         const end = pp ? ` : fin le ${fmtDM(pp.endsOn)}` : "";
         w = addMessage(w, { clientId: card.clientId, from: "app", at: now, kind: "evenement", text: endDot(coach ? `${prog.name} prolongé de 4 semaines par ${coach}${end}` : `${prog.name} prolongé de 4 semaines${end}`) }, now);

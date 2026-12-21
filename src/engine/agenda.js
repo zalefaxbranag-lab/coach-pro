@@ -17,7 +17,7 @@ import { dn, kn, wdn, mondayDn, todayOf, normRules, dayWord, sessionOf, activeLo
 import { laSeance, SeanceNom } from "./words.js";
 import { activeAlertsOf, alertTodayWhy } from "./alerts.js";
 import { painOf, isSeverePain, severePainWhy } from "./readiness.js";
-import { pausesOf, offIn, pauseWhy } from "./pause.js";
+import { pausesOf, offIn, pauseWhy, resumePlanned } from "./pause.js";
 
 /** @typedef {import("../lib/types.js").Client} Client */
 /** @typedef {import("../lib/types.js").Program} Program */
@@ -193,16 +193,32 @@ export function overridesFrom(decisions, clientId) {
  * Avancement du programme en cours (K7). null : pas de programme, programme sans durée (`weeks`), ou élève pas encore
  * arrivé. `startedOn` : premier jour (assignation, jamais avant l'arrivée) ; `endsOn` : dernier jour inclus ;
  * `daysLeft` : jours restants après aujourd'hui (0 le dernier jour et après) ; `over` : aujourd'hui après `endsOn`.
- * @param {Client} client @param {Program|null|undefined} program @param {string} today
- * @returns {{ week:number, weeks:number, startedOn:string, endsOn:string, daysLeft:number, over:boolean }|null}
+ * Les jours sans suivi (pause, ou fin puis reprise : `pausesOf`) ne comptent pas : le programme attend l'élève, la
+ * semaine ne bouge pas pendant une pause et la fin recule d'autant. Pause en cours : `paused`, `daysLeft` compte les jours
+ * de suivi qui restent, et `endsOn` part de la reprise prévue ; sans date, de demain au plus tôt (`open` : la fin recule
+ * encore chaque jour, à ne pas annoncer).
+ * @param {Client} client @param {Program|null|undefined} program @param {string} today @param {Record<string, Day>} [days]
+ * @returns {{ week:number, weeks:number, startedOn:string, endsOn:string, daysLeft:number, over:boolean, paused?:boolean, open?:boolean }|null}
  */
-export function progressOf(client, program, today) {
+export function progressOf(client, program, today, days) {
   if (!client || !program || !isNum(program.weeks) || program.weeks < 1 || !isKey(today)) return null;
   const start = programStart(client, program).key;
   if (!start) return null;
   const weeks = Math.round(program.weeks);
-  const s = dn(start), t = dn(today), end = s + weeks * 7 - 1;
-  return { week: clamp(Math.floor((t - s) / 7) + 1, 1, weeks), weeks, startedOn: start, endsOn: kn(end), daysLeft: Math.max(0, end - t), over: t > end };
+  const s = dn(start), t = dn(today);
+  let end = s + weeks * 7 - 1, off = 0, paused = false;
+  const until = resumePlanned(client, today);
+  for (const p of pausesOf(client, days, today)) {
+    const a = Math.max(s, dn(p.from)), b = p.to !== null ? dn(p.to) : until ? dn(until) : t + 1;
+    if (a > end || b <= a) continue; // pause d'après la fin du programme, ou d'avant son début
+    end += b - a;
+    off += Math.max(0, Math.min(b, t) - a);
+    if (p.to === null) paused = true;
+  }
+  const done = t - s - off; // jours de suivi déjà passés, aujourd'hui non compris
+  const base = { week: clamp(Math.floor(done / 7) + 1, 1, weeks), weeks, startedOn: start, endsOn: kn(end) };
+  return paused ? { ...base, daysLeft: Math.max(0, weeks * 7 - done), over: false, paused: true, ...(until ? {} : { open: true }) }
+    : { ...base, daysLeft: Math.max(0, end - t), over: t > end };
 }
 
 /** Rythme lu dans le programme (repli sûr : souple, 3 par semaine). @param {Program|null|undefined} program */

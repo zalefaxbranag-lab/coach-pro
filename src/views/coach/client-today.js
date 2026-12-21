@@ -21,7 +21,7 @@ import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { asSeenBy, nothingLine, keepUnits, deNom, LEVEL_LABEL } from "./queue-logic.js";
 import { MoveSheet } from "../shared/move-sheet.js";
-import { recordsOfSets, recordsList } from "../../engine/index.js";
+import { recordsOfSets, recordsList, breakSaid, breakWords } from "../../engine/index.js";
 import { cap } from "../../lib/format.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
@@ -101,6 +101,7 @@ function DoneRecap({ w, log, client }) {
       ${tonnage > 0 && html`<span class="ca-pill tnum"><${Icon} name="dumbbell" />${num(Math.round(tonnage), 0)} kg soulevés</span>`}
       ${Number.isFinite(log.rpe) && html`<span class="ca-pill tnum"><${Icon} name="activity" />Effort ${log.rpe}/10 · ${effortWord(log.rpe)}</span>`}
       ${log.by === "coach" && html`<span class="ca-pill"><${Icon} name="users" />En présentiel</span>`}
+      ${log.reprise && html`<span class="ca-pill"><${Icon} name="circle-play" />Reprise après ${breakWords(log.reprise.days)}</span>`}
     </div>
     ${prs.length > 0 && html`<p class="small mt8"><${Badge} tone="ok" icon="trophy">${prs.length > 1 ? `${prs.length} records` : "Record"}<//> ${cap(recordsList(prs))}</p>`}
     ${log.note && html`<blockquote class="ca-quote mt8"><p class="pre wrap-any">${log.note}</p></blockquote>`}
@@ -181,7 +182,8 @@ function TodayBody({ w, client, now }) {
   else if (plan && plan.kind === "seance") {
     // Forme du jour non partagée : la séance adaptée se dit sans sa cause (ni « forme basse », ni « douleur »).
     const formShared = consent.forme !== false;
-    const mode = plan.mode === "prudente" ? (formShared ? "mode prudent (douleur signalée)" : "version adaptée aujourd'hui")
+    const mode = plan.modeBy === "reprise" && plan.reprise ? `séance de reprise (après ${breakSaid(plan.reprise)})`
+      : plan.mode === "prudente" ? (formShared ? "mode prudent (douleur signalée)" : "version adaptée aujourd'hui")
       : plan.mode === "legere" ? (formShared ? "version légère (forme basse)" : "version légère (adaptée aujourd'hui)") : "";
     // Ce que voit l'élève, d'après l'agenda (NC-05) : « Première séance prévue demain (Séance C), possible dès
     // aujourd'hui » un jour de repos, « Rattrapage possible aujourd'hui : … », sinon « Prévu aujourd'hui : … ».

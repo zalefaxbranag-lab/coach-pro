@@ -31,8 +31,9 @@ import { coachReceives, notReceivedLine } from "./coach-reach.js";
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").SessionLog} SessionLog */
 
-/** Mode lisible : pastille icône + mot. @param {string} m */
-export function modeBadge(m) {
+/** Mode lisible : pastille icône + mot. `by` « reprise » : allégée après une coupure, rien ne fait mal. @param {string} m @param {string} [by] */
+export function modeBadge(m, by) {
+  if (m === "prudente" && by === "reprise") return html`<${Status} tone="info" icon="circle-play" label="Séance de reprise" />`;
   if (m === "prudente") return html`<${Status} tone="warn" icon="shield-alert" label="Séance prudente" />`;
   if (m === "legere") return html`<${Status} tone="info" icon="footprints" label="Séance légère" />`;
   if (m === "repos") return html`<${Status} tone="neutral" icon="bed" label="Repos" />`;
@@ -224,7 +225,7 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
           </div>
         <//>
         <div class="stack mt16" style="--gap:10px">
-          ${plan.mode !== "normale" && html`<div class="sa-mode">${modeBadge(plan.mode)}<span class="small">${plan.clearance ? "Marche et mobilité, sans charge." : plan.modeWhy}</span></div>`}
+          ${plan.mode !== "normale" && html`<div class="sa-mode">${modeBadge(plan.mode, plan.modeBy)}<span class="small">${plan.clearance ? "Marche et mobilité, sans charge." : plan.modeWhy}</span></div>`}
           ${plan.mode === "normale" && readinessDone && html`<div class="sa-mode ok"><${Status} tone="ok" label="Séance normale" /><span class="small">${plan.modeWhy}</span></div>`}
           ${canOverride && html`<${Button} kind="secondary" size="s" icon="zap" onClick=${() => setOverride("normale")}>Faire la séance normale quand même<//>`}
           ${plan.clearance && html`<${ClearanceNotice} me=${me} coach=${coach && mode === "demo" ? coach.firstName : null} compact=${true} />`}

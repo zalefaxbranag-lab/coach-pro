@@ -469,7 +469,7 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
     <div class="scroll" ref=${scrollRef}>
       <div class="sa-body">
         <div class="sa-main">
-          ${modeText && html`<div class="sa-modeline"><${Icon} name=${plan.mode === "prudente" ? "shield-alert" : "footprints"} size=${16} /><span>${modeText}</span></div>`}
+          ${modeText && html`<div class=${`sa-modeline${plan.modeBy === "reprise" ? " info" : ""}`}><${Icon} name=${plan.modeBy === "reprise" ? "circle-play" : plan.mode === "prudente" ? "shield-alert" : "footprints"} size=${16} /><span>${modeText}</span></div>`}
           ${!steps.length && html`<${Notice} tone="warn" title="Plus rien à faire dans cette séance"
               action=${html`<${Button} icon="flag" onClick=${askFinish}>Terminer la séance<//>`}>
             Les exercices ont été retirés ou la séance n'existe plus dans ton programme. Ce que tu as fait est noté.<//>`}

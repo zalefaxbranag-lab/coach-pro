@@ -8,7 +8,9 @@
  * revenueBefore : € encaissés dans l'année avant Élan, par année (« 2026 » → 21000). */
 /** @typedef {{ missed:'decaler'|'sauter'|'rattraper_weekend', progression:'double'|'lineaire'|'ressenti',
  *   deload:{mode:'toutes'|'signaux'|'jamais', every:number}, painThreshold:number,
- *   assistant:'saisies'|'saisies_questions', autoProgression:boolean }} CoachRules */
+ *   assistant:'saisies'|'saisies_questions', autoProgression:boolean, reprise:'douceur'|'meme' }} CoachRules
+ * reprise : après deux semaines ou plus sans séance, séances allégées puis remontée (« douceur »), ou la charge d'avant,
+ *   sans hausse (« meme ») : engine/reprise.js. */
 /** @typedef {{ painThreshold?:number, autoProgression?:boolean, missed?:CoachRules['missed'] }} ClientRules
  * Règles propres d'un élève, fixées par le coach dans sa fiche (CP-31) : elles passent devant celles du coach. */
 /** @typedef {'aucune'|'habitudes'|'calories'|'macros'} NutritionMode */
@@ -20,7 +22,7 @@
  *   cycle?:{enabled:boolean, regular:boolean, unsure?:boolean, share:'rien'|'phase', showOnHome?:boolean}, tags:string[], weekly:{day:number},
  *   provisionalName?:boolean, endedBy?:'eleve'|'coach', endedAt?:number, coachDays?:number[], equipment?:string[],
  *   pausedUntil?:string, pausedOn?:string, breaks?:{from:string, to:string}[], rules?:ClientRules,
- *   nextProgram?:{programId:string, startsOn:string},
+ *   nextProgram?:{programId:string, startsOn:string, wait?:number},
  *   pastPrograms?:{programId:string, from:string, to:string, schedule:Schedule}[] }} Client
  * birthYear : seulement s'il est connu (jamais inventé). sex « X » : non précisé.
  * nutrition : mode choisi par le coach (absent : « aucune » en Essentiel, « habitudes » au-delà) ; ancienne forme
@@ -34,7 +36,8 @@
  * rules : règles propres à cet élève (seuil de douleur, montée des charges, séance manquée), sinon celles du coach.
  * invite.welcome : mot de bienvenue du coach (lien d'invitation).
  * nextProgram : cycle suivant assigné avec un début différé (K7, `assignProgram({start})`) ; il devient `programId` le
- *   jour `startsOn` (à la synchronisation, `syncWorld`).
+ *   jour `startsOn` (à la synchronisation, `syncWorld`), jamais pendant une pause : `wait`, jours de suivi qui restaient
+ *   avant lui quand le suivi s'est arrêté (posé avec la pause, retiré à la reprise, qui fixe le nouveau jour).
  * pastPrograms : programmes d'avant (K7, 8 au plus, posés par le moteur quand le programme change) : jours suivis
  *   (`from` → `to` inclus) et rythme ; l'assiduité des semaines d'avant le programme en cours se juge avec eux. */
 /** @typedef {{ seances:true, forme:boolean, corps:boolean, nutrition:boolean, photos:boolean, cycle:'rien'|'phase',
@@ -126,7 +129,10 @@
 /** @typedef {{ id:string, sessionId:string, name:string, mode:'normale'|'prudente'|'legere',
  *   status:'en_cours'|'faite'|'abandonnee', startedAt:number, endedAt?:number, sets:SetLog[], rpe?:number,
  *   note?:string, by:'eleve'|'coach', subs:{itemId:string, from:string, to:string, why:string}[],
- *   stopReason?:string, deload?:boolean, express?:boolean, discovery?:boolean, endReason?:string, warm?:string[] }} SessionLog
+ *   stopReason?:string, deload?:boolean, express?:boolean, discovery?:boolean, endReason?:string, warm?:string[],
+ *   reprise?:{days:number, soft?:boolean} }} SessionLog
+ * reprise : séance de reprise après une coupure (`days` jours sans séance d'entraînement, engine/reprise.js), notée au
+ * départ : prudente sans douleur, et la charge remonte ensuite vers celle d'avant ;
  * warm : lignes de mobilité de sa séance (échauffement, mobilité), posées à la première série notée : leurs séries ne
  * sont pas des séries de travail (`setCounts`, NE-06) ;
  * stopReason : séance arrêtée par une alerte (K1), sa catégorie ; deload : séance d'une semaine allégée ;

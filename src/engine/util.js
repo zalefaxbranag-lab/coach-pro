@@ -29,6 +29,7 @@ export const DEFAULT_RULES = Object.freeze({
   painThreshold: 4,
   assistant: "saisies_questions",
   autoProgression: true,
+  reprise: "douceur",
 });
 
 /* ---------------- Nombres ---------------- */
@@ -50,6 +51,7 @@ const MISSED = ["decaler", "sauter", "rattraper_weekend"];
 const PROG = ["double", "lineaire", "ressenti"];
 const DELOAD = ["toutes", "signaux", "jamais"];
 const ASSIST = ["saisies", "saisies_questions"];
+const REPRISE = ["douceur", "meme"];
 /**
  * Règles validées et complétées (une valeur abîmée reprend sa valeur par défaut).
  * @param {any} r @returns {CoachRules}
@@ -76,6 +78,7 @@ function normalize(r, d) {
     painThreshold: isNum(r.painThreshold) && r.painThreshold >= 1 && r.painThreshold <= 10 ? Math.round(r.painThreshold) : d.painThreshold,
     assistant: ASSIST.includes(r.assistant) ? r.assistant : d.assistant,
     autoProgression: typeof r.autoProgression === "boolean" ? r.autoProgression : d.autoProgression,
+    reprise: REPRISE.includes(r.reprise) ? r.reprise : d.reprise,
   };
 }
 /** Clé texte des règles (mémo). @type {WeakMap<object, string>} */

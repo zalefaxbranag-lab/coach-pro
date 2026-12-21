@@ -5,6 +5,7 @@
 import { TEMPLATES } from "../domain/templates.js";
 import { agenda, progressOf } from "./agenda.js";
 import { clientOf, daysOf, programFor, rulesOf, todayOf, isNum, awaitingInvite } from "./util.js";
+import { nextStartOf } from "./pause.js";
 import { arr } from "./ops.js";
 
 export { ENGINE_VERSION, DEFAULT_RULES, DEFAULT_TZ, normRules, rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, coachTzOf, dayWord, secTxt, roundSec, replyHoursOf, awaitingInvite, countsForAgenda, inPersonOn, endDot } from "./util.js";
@@ -24,7 +25,8 @@ export { weeklyCheckin, currentCheckin, dueOf, checkinId, checkinOpen, autoSumma
 export { queue, allClear, draftFor, decisionSentence, MAX_CARDS, forfaitSoon, FORFAIT_SOON_LEFT, FORFAIT_SOON_DAYS, proposalExpired } from "./queue.js";
 export { clientState, lastActivityAt, streakWeeks, unansweredOf, answersStudent, weekGoal, weekCount, todayTitle } from "./state.js";
 // Pause du suivi (NC-07, NC-08) : jours neutres, échéances suspendues, historique des pauses, mots de la pause.
-export { pauseStart, pausesOf, offIn, breaksOf, resumedOn, dueSuspended, monthlyDues, suspendedDues, nextAskedDue, pauseWhy } from "./pause.js";
+export { pauseStart, pausesOf, offIn, breaksOf, resumedOn, resumePlanned, nextStartOf, dueSuspended, monthlyDues, suspendedDues, nextAskedDue, pauseWhy } from "./pause.js";
+export { BREAK_DAYS, REPRISE_DAYS, repriseOf, repriseCut, repriseWhy, breakWords, breakSaid } from "./reprise.js";
 export { receiptsFor, canUndo, agendaTexts, isSafetyAdaptation, doneOnReplacement, isSupersededReplacement } from "./decisions.js";
 export { autopilot, SAVED_MINUTES, BILAN_REVIEW_MINUTES, bilansReviewMinutes } from "./autopilot.js";
 export { cycleInfo, coachCycleView } from "./cycle.js";
@@ -67,17 +69,19 @@ export function agendaFor(world, clientId, now) {
 /**
  * Avancement du programme en cours d'un élève (K7) : `{ week, weeks, startedOn, endsOn, daysLeft, over, next? }`, ou
  * null (élève inconnu, pas de programme, programme sans durée, invitation pas encore ouverte). `next` : cycle suivant
- * déjà assigné avec un début différé, `{ programId, name, startsOn }`.
+ * déjà assigné avec un début différé, `{ programId, name, startsOn }` (`startsOn` vide : suivi en pause sans date de
+ * reprise, il commencera après). `paused`, `open` : voir `progressOf`.
  * @param {World} world @param {string} clientId @param {number} now
  */
 export function programProgress(world, clientId, now) {
   const c = clientOf(world, clientId);
   if (!c || !isNum(now) || awaitingInvite(c, daysOf(world, clientId))) return null;
-  const pp = progressOf(c, programFor(world, clientId), todayOf(c, now));
-  // Cycle suivant déjà assigné, en attente de son jour (K7) : son nom et sa date de début.
+  const today = todayOf(c, now);
+  const pp = progressOf(c, programFor(world, clientId), today, daysOf(world, clientId));
+  // Cycle suivant déjà assigné, en attente de son jour (K7) : son nom et sa date de début ("" : après la reprise du suivi).
   const nx = c.nextProgram;
   const np = nx ? arr(world.programs).find(p => p && p.id === nx.programId) : null;
-  return pp && nx && np ? { ...pp, next: { programId: np.id, name: np.name, startsOn: nx.startsOn } } : pp;
+  return pp && nx && np ? { ...pp, next: { programId: np.id, name: np.name, startsOn: nextStartOf(c, today) || "" } } : pp;
 }
 
 /** Bilans à valider, du plus ancien au plus récent. @param {World} world @param {number} [now] @returns {Checkin[]} */
