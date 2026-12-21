@@ -4,7 +4,7 @@
  * Jamais de NaN, d'infini ni de valeur négative (sauf la pente du poids, qui a un signe). Une valeur absente faute
  * de données reste `undefined`. Vue du coach : ce que l'élève ne partage pas est retiré.
  */
-import { scheduleOf } from "./agenda.js";
+import { scheduleOf, moveAt } from "./agenda.js";
 import { isNum, roundTo, mean, dn, kn, wdn, mondayDn, isKey, logsOf, setsOf, countsForAgenda, programStart, awaitingInvite, hasCounted } from "./util.js";
 import { painOf } from "./readiness.js";
 import { isRecordSet } from "./progression.js";
@@ -134,7 +134,9 @@ export function plannedIn(client, program, days, from, to, today) {
   const judge = (s, lo, hi) => {
     if (s.mode === "fixe") {
       for (let d = lo; d <= hi; d++) {
-        if (!s.days.includes(wdn(d))) continue;
+        // Séance déplacée (voir `moveAt`) : prévue le jour d'arrivée, pas le jour de départ.
+        const mv = moveAt(days, kn(d));
+        if (mv ? mv.kind !== "in" : !s.days.includes(wdn(d))) continue;
         const day = days[kn(d)];
         if (day && day.sick) continue;
         const done = hasCounted(day);

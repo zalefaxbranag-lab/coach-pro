@@ -13,7 +13,7 @@ import { cloneForClient, repairProgram, diffPrograms, findItem, mergeCopyDetail 
 import { getTemplate } from "../domain/templates.js";
 import { setClient, setDay, upsertProgram, setCardState, upsertCheckin, setCoach as storeSetCoach } from "../lib/store.js";
 import { clean, cleanText, plural } from "../lib/format.js";
-import { fmtDM } from "../lib/dates.js";
+import { fmtDM, fmtLong } from "../lib/dates.js";
 import { hash } from "../lib/rng.js";
 import { sharedPlan, alternativeFor, zonesOf, isDeloadWeek, activityEnd, activeMinutes, careZonesOf } from "./session.js";
 import { bestsBeforeSet, beatsRecord, isRecordSet, mainItemsOf, addBestLog } from "./progression.js";
@@ -22,12 +22,13 @@ import { weeklyCheckin, currentCheckin, checkinId, checkinOpen, freshCheckin } f
 import { zoneAu, painOf, isSeverePain } from "./readiness.js";
 import { syncAgendaDecisions, progressionDecisions, substitutionDecision, dayRecalcDecision, proposalDecision, applyEffects, revertEffects } from "./decisions.js";
 import { queue, draftFor, proposalExpired } from "./queue.js";
-import { progressOf, scheduleOf } from "./agenda.js";
+import { agenda, progressOf, scheduleOf, moveAt } from "./agenda.js";
 import {
   normRules, rulesOf, cleanClientRules, isNum, clientOf, daysOf, programFor, todayOf, tzOf, coachTzOf, at, shift, gap, dn, wdn, isKey,
   cleanId, findSessionAny, sessionItems, logsOf, setsOf, openLog, countsForAgenda, validTz, dayKeyOf, logDays, num, LIVE_MS, endDot,
-  programStart, awaitingInvite,
+  programStart, awaitingInvite, hasCounted,
 } from "./util.js";
+import { laSeance, deNom } from "./words.js";
 import { arr, newId, addMessage, decisionOf, patchDecision } from "./ops.js";
 import { ALERT_LABELS, alertsOf, activeAlertsOf, alertEventText, isAlertKind, physicalAlert, withdrawable, withdrawEventText } from "./alerts.js";
 import { invitedPhone } from "./reach.js";
@@ -256,6 +257,122 @@ export const answerRecovery = cmd((w, a, now) => {
     delete n.sick;
     return n;
   });
+});
+
+/* ================= Séance déplacée (rythme fixe) ================= */
+
+/** Une séance se déplace d'aujourd'hui à 13 jours plus loin. */
+export const MOVE_DAYS = 13;
+
+/**
+ * Présentiel ce jour-là (élève en présentiel, ou jour `coachDays` d'un hybride ; une séance déplacée garde le
+ * présentiel de son jour d'origine). @param {Client} c @param {Record<string, Day>} days @param {string} key
+ */
+function inPersonOn(c, days, key) {
+  if (c.format === "presentiel") return true;
+  if (c.format !== "hybride" || !Array.isArray(c.coachDays)) return false;
+  const m = moveAt(days, key);
+  return c.coachDays.includes(wdn(dn(m && m.kind === "in" ? m.from : key)));
+}
+
+/**
+ * Où la séance prévue le jour `from` peut aller (rythme fixe) : les jours de repos d'aujourd'hui à 13 jours (ni séance
+ * prévue, ni séance faite ou commencée, ni jour malade, pas avant le début du programme), sauf `from`. null si elle ne
+ * peut pas bouger : jour passé ou trop loin, séance faite, en cours ou de rattrapage, rythme souple, élève pas actif ou
+ * pas encore arrivé. Une séance en présentiel se déplace seulement par le coach (c'est un rendez-vous).
+ * @param {World} w @param {string} clientId @param {string} from @param {number} now @param {'eleve'|'coach'} [by]
+ * @returns {{from:string, sessionId:string, name:string, inPerson:boolean, to:string[]}|null}
+ */
+export function moveOptions(w, clientId, from, now, by = "eleve") {
+  const c = clientOf(w, clientId);
+  if (!c || (c.status && c.status !== "actif") || !isKey(from)) return null;
+  const program = programFor(w, c.id);
+  if (!program || scheduleOf(program).mode !== "fixe") return null;
+  const days = daysOf(w, c.id);
+  if (awaitingInvite(c, days)) return null;
+  const today = todayOf(c, now);
+  if (from < today || gap(today, from) > MOVE_DAYS || hasCounted(days[from])) return null;
+  const inPerson = inPersonOn(c, days, from);
+  if (inPerson && by !== "coach") return null;
+  const ag = agenda(c, program, days, rulesOf(w, c.id), now, { decisions: w.decisions });
+  const src = ag.days.find(d => d.date === from);
+  if (!src || src.kind !== "seance" || !src.sessionId || src.optional || src.inProgress || (src.status !== "prevue" && src.status !== "aujourdhui")) return null;
+  const start = programStart(c, program).key;
+  /** @type {string[]} */
+  const to = [];
+  for (const d of ag.days) {
+    if (d.date < today || gap(today, d.date) > MOVE_DAYS || d.date === from || d.kind !== "repos" || d.sick) continue;
+    if ((start && d.date < start) || hasCounted(days[d.date])) continue;
+    to.push(d.date);
+  }
+  return { from, sessionId: src.sessionId, name: src.name || "Séance", inPerson, to };
+}
+
+/** Jour d'un événement du fil, gardé tel quel (« jeudi 24 décembre »). @param {string} key */
+const jourLong = key => fmtLong(key);
+
+/**
+ * Déplace la séance prévue un jour (rythme fixe) : `{ clientId, from, to, by: 'eleve'|'coach' }`, `to` parmi
+ * `moveOptions(…).to`. Le jour de départ passe en repos, le jour d'arrivée reçoit cette séance-là (les autres jours
+ * gardent les leurs, dans l'ordre du programme). Une séance déjà déplacée repart de son jour d'origine : la remettre à
+ * ce jour-là annule le déplacement. Avec un coach : événement dans le fil (l'élève et le coach le voient).
+ */
+export const moveSession = cmd((w, a, now) => {
+  const by = a.by === "coach" ? "coach" : "eleve";
+  if (by === "coach" && !w.coach) return w;
+  const opt = moveOptions(w, a.clientId, a.from, now, by);
+  if (!opt || typeof a.to !== "string" || !opt.to.includes(a.to)) return w;
+  const c = /** @type {Client} */ (clientOf(w, a.clientId));
+  const days = daysOf(w, c.id);
+  const sc = scheduleOf(programFor(w, c.id));
+  const m = moveAt(days, a.from);
+  const origin = m && m.kind === "in" ? m.from : a.from;
+  const sid = (m && m.kind === "in" && m.sessionId) || opt.sessionId;
+  /** @param {Day} d @param {'moveIn'|'moveOut'} f @returns {Day} */
+  const drop = (d, f) => { if (!d[f]) return d; const n = { ...d }; delete n[f]; return n; };
+  // Le jour de départ était lui-même une arrivée : il redevient un jour comme les autres.
+  let x = setDay(w, c.id, a.from, d => drop(d, "moveIn"));
+  const back = a.to === origin;
+  if (back) {
+    x = setDay(x, c.id, origin, d => drop(d, "moveOut"));
+    // Rythme changé depuis : le jour d'origine n'est plus un jour d'entraînement, la séance y revient quand même.
+    if (sc.mode === "fixe" && !sc.days.includes(wdn(dn(origin)))) x = setDay(x, c.id, origin, d => ({ ...d, moveIn: { from: a.from, sessionId: sid, by, at: now } }));
+  } else {
+    x = setDay(x, c.id, origin, d => ({ ...d, moveOut: { to: a.to, by, at: now } }));
+    x = setDay(x, c.id, a.to, d => ({ ...d, moveIn: { from: origin, sessionId: sid, by, at: now } }));
+  }
+  const coach = coachName(x);
+  if (!coach) return x;
+  const first = c.firstName || "Ton élève";
+  const what = laSeance(opt.name);
+  const text = by === "coach"
+    ? (back ? `${coach} a remis ${what} ${deNom(first)} au ${jourLong(a.to)}.` : `${coach} a déplacé ${what} ${deNom(first)} du ${jourLong(a.from)} au ${jourLong(a.to)}.`)
+    : (back ? `${first} a remis ${what} au ${jourLong(a.to)}.` : `${first} a déplacé ${what} du ${jourLong(a.from)} au ${jourLong(a.to)}.`);
+  return addMessage(x, { clientId: c.id, from: "app", at: now, kind: "evenement", text }, now);
+});
+
+/**
+ * Jour d'origine d'une séance déplacée, si on peut l'y remettre : `date` est le jour d'arrivée ou le jour de départ.
+ * null : pas de déplacement qui compte ce jour-là, jour d'origine passé, séance faite ou commencée au jour d'arrivée.
+ * @param {World} w @param {string} clientId @param {string} date @param {number} now @param {'eleve'|'coach'} [by]
+ * @returns {{from:string, to:string}|null}  from : jour d'arrivée (la séance y est) ; to : jour d'origine
+ */
+export function moveBack(w, clientId, date, now, by = "eleve") {
+  const c = clientOf(w, clientId);
+  if (!c || !isKey(date)) return null;
+  const days = daysOf(w, c.id);
+  const m = moveAt(days, date);
+  if (!m) return null;
+  const from = m.kind === "in" ? date : m.to;
+  const to = m.kind === "in" ? m.from : date;
+  const opt = moveOptions(w, c.id, from, now, by);
+  return opt && opt.to.includes(to) ? { from, to } : null;
+}
+
+/** Remet une séance déplacée à son jour d'origine : `{ clientId, date, by }` (voir `moveBack`). */
+export const unmoveSession = cmd((w, a, now) => {
+  const b = moveBack(w, a.clientId, a.date, now, a.by === "coach" ? "coach" : "eleve");
+  return b ? moveSession(w, { clientId: a.clientId, from: b.from, to: b.to, by: a.by }, now) : w;
 });
 
 /* ================= Élève : séance ================= */
@@ -2272,6 +2389,7 @@ export const COMMANDS = Object.freeze({
   markPaid, addPayment, setBilling, renewForfait, addNote, removeNote, setClientStatus, updateClient, addClient, logSessionForClient,
   editPayment, removePayment, editNote, cardBack,
   setCoachRules, setCoach, reportAlert, withdrawAlert, leaveCoach, broadcast, cancelNextProgram, startNextProgramNow,
+  moveSession, unmoveSession,
 });
 
 /**

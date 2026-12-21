@@ -8,7 +8,7 @@ import { clientOf, daysOf, programFor, rulesOf, todayOf, isNum, awaitingInvite }
 import { arr } from "./ops.js";
 
 export { ENGINE_VERSION, DEFAULT_RULES, DEFAULT_TZ, normRules, rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, coachTzOf, dayWord, secTxt, roundSec, replyHoursOf, awaitingInvite } from "./util.js";
-export { agenda, scheduleOf, AGENDA_KINDS, weekdayName, progressOf } from "./agenda.js";
+export { agenda, scheduleOf, AGENDA_KINDS, weekdayName, progressOf, moveAt, aJour, deJour } from "./agenda.js";
 export { todayPlan, todayFor, sessionInProgress, alternativeFor, zonesOf, activeMs, activeMinutes, activityEnd, lastActivity, PAUSE_MS, TAIL_MS, equipmentOf, unfinishedSessions } from "./session.js";
 // Libellés de blocs par niveau (S-P2-3) : EMOM et AMRAP en mots hors Expert. Définis avec les programmes.
 export { blockLabel, describeBlock } from "../domain/program.js";
@@ -34,6 +34,7 @@ export {
   setCoachRules, setCoach, syncWorld, tick, resolveCard, COMMANDS, run, canStartSession, canFinishSession, propagationPreview, templateOf,
   prepareCheckin, inviteCode, clearCycleDays, unreact, logFreeSet, removeFreeSet,
   reportAlert, withdrawAlert, clearHealth, clearanceEventText, leaveCoach, soloWorldFrom, broadcast, startNextProgram, cancelNextProgram, startNextProgramNow,
+  moveSession, unmoveSession, moveOptions, moveBack, MOVE_DAYS,
 } from "./commands.js";
 // Paiements corrigés ou supprimés, modes de règlement, notes privées modifiées (fiche élève, Activité).
 export { editPayment, removePayment, PAY_METHODS, editNote, cardBack, tomorrow4h } from "./commands.js";

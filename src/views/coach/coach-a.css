@@ -290,6 +290,12 @@
 .ca-agenda > .ca-day + .ca-day::before { left: 14px; }
 .ca-day.today { background: var(--accent-soft); }
 .ca-dayname { display: flex; flex-direction: column; width: 58px; flex: none; line-height: 1.15; }
+.ca-day-what { min-width: 0; }
+.ca-day-what > .small:first-child { font-weight: 600; }
+.ca-move { flex: none; padding: 0 10px; margin-right: -8px; color: var(--text-2); }
+.ca-moved { display: flex; align-items: center; gap: 4px; }
+.ca-moved svg { width: 13px; height: 13px; flex: none; }
+.ca-day-what > .small.muted:first-child { color: var(--text-2); }
 .ca-receipt { align-items: flex-start; }
 .ca-receipt .tile { margin-top: 2px; }
 .ca-receipt.off .ca-dec-title { text-decoration: line-through; text-decoration-color: var(--text-3); color: var(--text-2); }
@@ -530,10 +536,11 @@
 .ca-nut-target { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: var(--r-s); background: var(--surface-2); }
 .ca-nut-edit { padding: 12px 14px; border-radius: var(--r-s); border: 1px solid var(--line); }
 .ca-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
-.ca-day { min-height: 44px; min-width: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--surface);
+/* Boutons des jours (« Jours des séances avec toi ») : limités à `.ca-days`, sinon ils habillaient aussi les lignes de l'agenda. */
+.ca-days > .ca-day { min-height: 44px; min-width: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--surface);
   color: var(--text); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
-.ca-day[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
-.ca-day:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ca-days > .ca-day[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.ca-days > .ca-day:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* ---------- Moins d'animations ---------- */
 @media (prefers-reduced-motion: reduce) {
