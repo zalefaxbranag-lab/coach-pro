@@ -15,6 +15,7 @@ import { diffDays, fmtDM, fmtLong } from "../../lib/dates.js";
 import { cap, plural } from "../../lib/format.js";
 import { FLOWS, FEELS, flowLabel, feelLabel, cycleStrip, cycleObservation, longGap } from "./cycle-insight.js";
 import { consentReceipt } from "./privacy-scopes.js";
+import { coachUnreached } from "./coach-reach.js";
 import { NB } from "./settings-words.js";
 
 /** @typedef {import("./cycle-insight.js").Flow} Flow */
@@ -105,7 +106,7 @@ export function CycleView({ base }) {
   const setShare = v => {
     const t = Date.now();
     const token = store.update("Partage du cycle", x => E.setCycleSettings(x, { clientId: me.id, share: v }, t));
-    if (token) toast(consentReceipt("cycle", v, name), { icon: v === "rien" ? "eye-off" : "eye", undo: () => store.revert(token) });
+    if (token) toast(consentReceipt("cycle", v, name, coachUnreached(w)), { icon: v === "rien" ? "eye-off" : "eye", undo: () => store.revert(token) });
   };
   /** @param {'oui'|'non'|'nsp'} reg */
   const setReg = reg => {
@@ -204,7 +205,7 @@ export function CycleView({ base }) {
           <div class="seg-fit"><${Segmented} value=${share} label=${`Cycle : ce que ${name} voit`}
             options=${[{ value: "rien", label: "Rien" }, { value: "phase", label: "Phase seulement" }]} onChange=${setShare} /></div>
           <div class="sc-preview-line">${preview
-            ? html`<${Icon} name="eye" /><span>${name} voit${NB}: « ${preview.label} »</span>`
+            ? html`<${Icon} name="eye" /><span>${name} ${coachUnreached(w) ? "verrait" : "voit"}${NB}: « ${preview.label} »</span>`
             : html`<${Icon} name="eye-off" /><span>${name} ne voit rien de ton cycle.</span>`}</div>
           <p class="xs muted">Jamais les dates ni le détail de tes notes.</p>
         </div>

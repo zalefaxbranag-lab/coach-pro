@@ -152,7 +152,7 @@ function Weekly({ base, coach, c, today, week, chk, m, records, nextDue }) {
     if (win) answers.win = win;
     if (hard) answers.hard = hard;
     const t = Date.now();
-    const token = store.update(coach ? (danger ? "Bilan envoyé · alerte transmise" : "Bilan envoyé") : "Bilan gardé", x => {
+    const token = store.update(reach ? (danger ? "Bilan envoyé · alerte transmise" : "Bilan envoyé") : "Bilan gardé", x => {
       const n = E.submitCheckin(x, { clientId: c.id, answers, week }, t);
       return danger && n !== x ? E.reportAlert(n, { clientId: c.id, kind: danger.kind, note: said, source: "texte" }, t) : n;
     }, danger ? { undoable: false } : undefined);
@@ -201,12 +201,12 @@ function Weekly({ base, coach, c, today, week, chk, m, records, nextDue }) {
       <//>
     </section>
     <div class="sb-wk-submit">
-      <${Button} kind="primary" size="l" block icon=${coach ? "send" : "check"} disabled=${missing > 0 || validated} onClick=${submit}>
-        ${coach ? (sent ? "Mettre à jour" : `Envoyer à ${coachName}`) : "Garder mon bilan"}
+      <${Button} kind="primary" size="l" block icon=${reach ? "send" : "check"} disabled=${missing > 0 || validated} onClick=${submit}>
+        ${sent ? "Mettre à jour" : reach ? `Envoyer à ${coachName}` : "Garder mon bilan"}
       <//>
       <p class="xs muted text-center">${missing > 0
         ? `Encore ${plural(missing, "réglage")} à choisir.`
-        : coach ? `${coachName} le lit et te répond.` : "Ton bilan est gardé dans tes progrès."}</p>
+        : reach ? `${coachName} le lit et te répond.` : coach ? notReceivedLine(store.get(), coachName) : "Ton bilan est gardé dans tes progrès."}</p>
       ${editing && html`<${Button} kind="ghost" block onClick=${() => setEditing(false)}>Annuler les changements<//>`}
     </div>`;
 }

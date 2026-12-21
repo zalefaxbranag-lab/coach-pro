@@ -16,6 +16,7 @@ import { NumField } from "./session-ui.js";
 import { modeBadge } from "./session.js";
 import { dayRef } from "./today-follow.js";
 import { consentReceipt } from "./privacy-scopes.js";
+import { coachUnreached } from "./coach-reach.js";
 
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../lib/types.js").World} World */
@@ -235,7 +236,7 @@ export function WeighCard({ me, w, today, coach = null }) {
     toast(`Pesée notée : ${fmtKg(v)}.`, { icon: "scale", undo: () => store.revert(token) });
   };
   // Qui voit le poids : dit sur la carte, selon le partage choisi par l'élève (ED-04).
-  const seen = coach ? (me.consent && me.consent.corps === true ? `Visible par ${coach}.` : `Rien que pour toi : ${coach} ne voit pas ton poids.`) : "";
+  const seen = coach ? (me.consent && me.consent.corps === true ? (coachUnreached(store.get()) ? "Reste sur ce téléphone (démo)." : `Visible par ${coach}.`) : `Rien que pour toi : ${coach} ne voit pas ton poids.`) : "";
   if (cur && !edit) {
     return html`<${Card}>
       <div class="hstack">
@@ -374,10 +375,12 @@ export function MealsCard({ me, w, plan, coach = null }) {
     const token = store.update("Repas partagés", x => E.setConsent(x, { clientId: me.id, scope: "nutrition", value: true }, at));
     if (!token) return;
     haptic("ok");
-    toast(consentReceipt("nutrition", true, coach), { icon: "eye", undo: () => store.revert(token) });
+    toast(consentReceipt("nutrition", true, coach, coachUnreached(store.get())), { icon: "eye", undo: () => store.revert(token) });
   };
   // Modes chiffrés : la raison parle de la cible ; qui voit les repas est dit en plus (en « habitudes », la raison le dit).
   const privacy = n && n.shared === false && n.mode !== "habitudes" && coach ? `${coach} ne voit pas tes repas : c'est pour toi.` : "";
+  // Téléphone d'un élève invité (EQ-15) : même partagés, les repas ne partent pas d'ici (jamais « Léa voit tes repas »).
+  const keptHere = !!coach && !!n && n.shared === true && n.mode === "habitudes" && coachUnreached(store.get());
   const pending = check && check.text === text.trim() ? check : null;
   /** @param {string} id @param {string} label */
   const remove = (id, label) => {
@@ -397,7 +400,7 @@ export function MealsCard({ me, w, plan, coach = null }) {
             <${ProgressBar} value=${b.ratio} tone=${i === 0 ? "accent" : "ok"} label=${b.aria} />
           </div>`)}
           ${sum.note && html`<div class="small sub">${sum.note}</div>`}
-          ${sum.why && html`<div class="xs muted">${sum.why}</div>`}
+          ${sum.why && html`<div class="xs muted">${keptHere ? "Tes repas, sans chiffres. Ils restent sur ce téléphone (démo)." : sum.why}</div>`}
           ${privacy && html`<div class="xs muted">${privacy}</div>`}
           ${n && n.shared === false && coach && html`<div><button type="button" class="sa-link" onClick=${share}><${Icon} name="eye" size=${16} />Partager avec ${coach}</button></div>`}
         </div>`}

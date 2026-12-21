@@ -11,12 +11,14 @@ import { readFileSync } from "node:fs";
 // reçoit vraiment (`reach`, `coachReceives`, `told`), ou passer par coach-reach.js (`awareLine`, `alertLine`).
 const CLAIM_FILES = [
   "today.js", "session.js", "session-run.js", "session-end.js", "session-sheets.js", "readiness.js", "weekly.js", "clearance.js",
+  "health.js", "health-questions.js", "onboarding.js", "today-parts.js", "progress-photos.js", "privacy.js", "cycle.js",
 ].map(f => `src/views/student/${f}`);
 const CLAIMS = [
-  /est au courant/, /Alerte envoyée/, /envoyé à \$\{/, /Bilan envoyé à/, /verra (ta|pourquoi|que|dans)/, /la verra dans/,
+  /est au courant/, /Alerte envoyée/, /envoyé à \$\{/, /Bilan envoyé à/, /verra (ta|pourquoi|que|dans|avec)/, /la verra dans/,
   /le verra dans/, /voit ta séance/, /partie chez/, /prévient \$\{/, /s'en sert pour/, /te répond d'ici/, /En attente de \$\{/,
+  /Visible par \$\{/, /voit maintenant/,
 ];
-const GUARD = /\breach\b|coachReceives\(|\btold\b|awareLine\(|alertLine\(/;
+const GUARD = /\breach\b|\bunreached\b|coachReceives\(|coachUnreached\(|\btold\b|awareLine\(|alertLine\(/;
 
 test("EQ-15 : aucune phrase des vues élève n'affirme que le coach reçoit sans le vérifier", () => {
   /** @type {string[]} */

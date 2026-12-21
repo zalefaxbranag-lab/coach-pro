@@ -90,9 +90,9 @@ function texts() {
   const TZ = "Europe/Paris", NOW = tsAt("2026-12-20", 10, 0, TZ);
   for (const s of SCOPES) {
     all.push(s.title, s.what, s.why);
-    if (s.id !== "seances") all.push(consentReceipt(s.id, true, "Léa"), consentReceipt(s.id, false, "Léa"));
+    if (s.id !== "seances") all.push(consentReceipt(s.id, true, "Léa"), consentReceipt(s.id, false, "Léa"), consentReceipt(s.id, true, "Léa", true), consentReceipt(s.id, false, "Léa", true));
   }
-  all.push(consentReceipt("cycle", "phase", "Léa"), consentReceipt("cycle", "rien", "Léa"));
+  all.push(consentReceipt("cycle", "phase", "Léa"), consentReceipt("cycle", "rien", "Léa"), consentReceipt("cycle", "phase", "Léa", true), consentReceipt("cycle", "rien", "Léa", true));
   for (const ts of [undefined, NOW - 1000, tsAt("2026-12-20", 8, 2, TZ), tsAt("2026-12-19", 18, 12, TZ), tsAt("2026-12-16", 7, 0, TZ), tsAt("2026-11-02", 7, 0, TZ)]) all.push(seenText(ts, NOW, TZ, "Léa"));
   all.push(sharedSummary({ forme: true, corps: true, nutrition: true, photos: true, cycle: "phase" }, true), privateSummary({ forme: false, corps: false, nutrition: false, photos: false, cycle: "rien" }, true));
   const days = {};

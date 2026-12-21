@@ -15,6 +15,7 @@ import { Button, Card, Chip, Empty } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useToast, useConfirm } from "../../ui/screen.js";
+import { coachUnreached } from "./coach-reach.js";
 
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../lib/types.js").World} World */
@@ -94,6 +95,8 @@ export function PhotosSection({ base, me, w, mode }) {
   const all = photosOf(w, me.id);
   const coach = mode === "demo" ? w.coach : null;
   const shared = !!coach && !!(me.consent && me.consent.photos);
+  // Téléphone d'un élève invité (EQ-15) : même partagées, les photos ne partent pas d'ici.
+  const unreached = shared && coachUnreached(w);
   const samePose = all.filter(p => p.pose === pose && p.blobId);
   const canCompare = samePose.length >= 2;
 
@@ -133,7 +136,7 @@ export function PhotosSection({ base, me, w, mode }) {
 
   return html`<section class="section" aria-labelledby="sa-ph-h">
     <div class="section-head"><h2 class="h3" id="sa-ph-h">Photos</h2>
-      <span class="sa-privacy small"><${Icon} name=${shared ? "eye" : "lock"} size=${15} />${shared ? `Visible par ${coach ? coach.firstName : ""}` : "Visible seulement par toi"}</span></div>
+      <span class="sa-privacy small"><${Icon} name=${unreached ? "smartphone" : shared ? "eye" : "lock"} size=${15} />${unreached ? "Restent sur ce téléphone" : shared ? `Visible par ${coach ? coach.firstName : ""}` : "Visible seulement par toi"}</span></div>
     <${Card}>
       <div class="stack" style="--gap:14px">
         <div class="sa-ph-add">
@@ -151,7 +154,7 @@ export function PhotosSection({ base, me, w, mode }) {
           : html`<${Empty} icon="camera" title="Pas encore de photo" text="Même pose, même lumière, toutes les deux ou trois semaines : la comparaison parle d'elle-même." />`}
         ${coach
           ? html`<div class="sa-ph-foot">
-              <span class="xs muted grow">${shared ? `${coach.firstName} peut voir tes photos.` : `${coach.firstName} ne voit pas tes photos.`}</span>
+              <span class="xs muted grow">${unreached ? `${coach.firstName} ne reçoit pas tes photos d'ici (démo).` : shared ? `${coach.firstName} peut voir tes photos.` : `${coach.firstName} ne voit pas tes photos.`}</span>
               <${Button} kind="ghost" size="s" onClick=${() => nav.go(`${base}/confidentialite`)}>Changer<//>
             </div>`
           : html`<p class="xs muted sa-p">Personne d'autre que toi ne voit tes photos.</p>`}

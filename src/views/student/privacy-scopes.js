@@ -3,6 +3,7 @@
    utilisé par l'écran de confidentialité, l'accueil de l'élève invité et l'écran Moi. */
 import { dayKey, diffDays, dayName, weekday, fmtDM, fmtTime } from "../../lib/dates.js";
 import { joinFr } from "../../lib/format.js";
+import { NB } from "./settings-words.js";
 
 /** @typedef {import("../../lib/types.js").Consent} Consent */
 /** @typedef {import("../../lib/types.js").Level} Level */
@@ -85,13 +86,19 @@ export function consentPreset(level) {
 export const laterAsk = coach => `${coach} te proposera peut-être de partager ton poids plus tard. Tu décides.`;
 
 /**
- * Texte du reçu après un changement : « Léa ne voit plus ton poids. ».
- * @param {ScopeId} id @param {boolean|'rien'|'phase'} value @param {string} coach
+ * Texte du reçu après un changement : « Léa ne voit plus ton poids. ». Sur le téléphone d'un élève invité (`unreached`,
+ * EQ-15), rien ne part : le reçu dit le choix de l'élève, jamais « Léa voit maintenant ».
+ * @param {ScopeId} id @param {boolean|'rien'|'phase'} value @param {string} coach @param {boolean} [unreached]
  */
-export function consentReceipt(id, value, coach) {
-  if (id === "cycle") return value === "phase" ? `${coach} voit la phase de ton cycle, jamais les dates.` : `${coach} ne voit plus rien de ton cycle.`;
+export function consentReceipt(id, value, coach, unreached = false) {
+  const on = id === "cycle" ? value === "phase" : !!value;
+  if (unreached) {
+    const what = id === "cycle" ? (on ? "la phase de ton cycle" : "ton cycle") : scopeOf(id).noun;
+    return on ? `Partage de ${what} accepté. Démo${NB}: ${coach} ne reçoit rien de ce téléphone.` : `Partage de ${what} retiré.`;
+  }
+  if (id === "cycle") return on ? `${coach} voit la phase de ton cycle, jamais les dates.` : `${coach} ne voit plus rien de ton cycle.`;
   const s = scopeOf(id);
-  return value ? `${coach} voit maintenant ${s.noun}.` : `${coach} ne voit plus ${s.noun}.`;
+  return on ? `${coach} voit maintenant ${s.noun}.` : `${coach} ne voit plus ${s.noun}.`;
 }
 
 /**

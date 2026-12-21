@@ -8,6 +8,7 @@ import { APP_NAME, VERSION } from "../../config.js";
 import { dayKey, fmtTime, fmtClock, isKey } from "../../lib/dates.js";
 import { eur, kg, plural, cleanText } from "../../lib/format.js";
 import { slug, frDate, paymentsOf, statusOf, paidDayOf, PAY_METHOD_LABEL } from "./activity-data.js";
+import { activeMinutes } from "../../engine/session.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -124,7 +125,8 @@ export function clientDossier(w, clientId, now) {
   for (const k of keys) {
     for (const l of days[k].sessions || []) {
       if (!l || l.status !== "faite") continue;
-      const min = Number.isFinite(l.endedAt) && Number.isFinite(l.startedAt) ? Math.max(1, Math.round((/** @type {number} */ (l.endedAt) - l.startedAt) / 60000)) : 0;
+      // Temps actif (pauses de plus de 20 min exclues) : une séance laissée ouverte la nuit ne dure pas « 9 h ».
+      const min = Number.isFinite(l.endedAt) && Number.isFinite(l.startedAt) ? activeMinutes(l) || 0 : 0;
       const bits = [min ? `${min} min` : "", Number.isFinite(l.rpe) ? `effort ${l.rpe}/10` : "", l.by === "coach" ? "avec le coach" : ""].filter(Boolean);
       done.push(`${frDate(k)} : ${l.name || "Séance"}${bits.length ? ` (${bits.join(", ")})` : ""}`);
     }

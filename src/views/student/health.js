@@ -15,6 +15,7 @@ import { detectDanger } from "../../ai/safety.js";
 import { dayKey, fmtDM, fmtLong } from "../../lib/dates.js";
 import { cleanText } from "../../lib/format.js";
 import { HealthQuestions, HealthAdvice, allAnswered, zonesAsked } from "./health-questions.js";
+import { coachReceives } from "./coach-reach.js";
 import { ClearanceNotice, ClearanceStatus } from "./clearance.js";
 import { NB } from "./settings-words.js";
 
@@ -178,7 +179,7 @@ export function HealthView({ base }) {
           <span class="label">Une précision${NB}? <span class="muted">Facultatif</span></span>
           <${TextArea} value=${note} onInput=${setNote} rows=${3} maxLength=${200} label="Précision sur la zone"
             placeholder="Par exemple : gêne en montant les escaliers." />
-          <span class="hint">${coach ? `${name} la verra avec la zone.` : "Elle reste sur ce téléphone."}</span>
+          <span class="hint">${coach && coachReceives(w) ? `${name} la verra avec la zone.` : coach ? `Elle reste sur ce téléphone${NB}: ${name} ne la reçoit pas d'ici.` : "Elle reste sur ce téléphone."}</span>
         </label>
       </div>
     <//>

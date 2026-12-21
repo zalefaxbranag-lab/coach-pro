@@ -9,6 +9,7 @@ import * as E from "../../engine/index.js";
 import { setAssistant } from "../../lib/store.js";
 import { addDays, diffDays, weekday, dayName } from "../../lib/dates.js";
 import { num } from "../../lib/format.js";
+import { coachUnreached } from "./coach-reach.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {{ firstName:string, coachFirstName:string, level:'essentiel'|'complet'|'expert', goal:string, planToday:string, recent:string[] }} QuestionCtx */
@@ -93,7 +94,8 @@ export function questionCtx(w, clientId, now) {
 /**
  * @typedef {{ name: string, exerciseId?: string, restSec?: number, alternatives?: string[] }} LocalPlanItem
  * @typedef {QuestionCtx & { plan: { kind: string, name: string, items: LocalPlanItem[] }|null,
- *   missed: 'decaler'|'sauter'|'rattraper_weekend', schedule?: 'fixe'|'souple', equipment?: string[] }} LocalCtx
+ *   missed: 'decaler'|'sauter'|'rattraper_weekend', schedule?: 'fixe'|'souple', equipment?: string[],
+ *   coachUnreached?: boolean }} LocalCtx
  */
 
 /**
@@ -128,6 +130,8 @@ export function localCtx(w, clientId, now) {
   };
   if (mode === "fixe" || mode === "souple") ctx.schedule = mode;
   if (Array.isArray(c.equipment)) ctx.equipment = c.equipment.filter(x => typeof x === "string");
+  // Téléphone d'un élève invité (EQ-15) : la réponse automatique ne dit jamais que le coach est au courant.
+  if (coachUnreached(w)) ctx.coachUnreached = true;
   return ctx;
 }
 

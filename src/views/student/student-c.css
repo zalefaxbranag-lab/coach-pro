@@ -159,6 +159,7 @@
 
 /* ---------- Ce que mon coach voit ---------- */
 .sc-page-lead { margin: 6px 4px 0; font-size: 15.5px; line-height: 1.5; color: var(--text-2); }
+.sc-reach { margin-top: 12px; }
 .sc-glance { margin-top: 16px; display: grid; gap: 8px; padding: 14px 16px; border-radius: var(--r); background: var(--surface-2); }
 .sc-glance-row { display: flex; gap: 12px; align-items: baseline; min-width: 0; }
 .sc-glance-k { display: inline-flex; align-items: center; gap: 6px; flex: none; width: 88px; font-size: 13px; font-weight: 650; color: var(--text-3); }

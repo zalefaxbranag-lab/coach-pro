@@ -11,6 +11,8 @@ import { CARE_ZONES, zoneLabel } from "../../domain/zones.js";
 import { Chip, Notice } from "../../ui/components.js";
 import { haptic } from "../../lib/haptics.js";
 import { NB } from "./settings-words.js";
+import { store } from "../../lib/store.js";
+import { coachReceives, notReceivedLine } from "./coach-reach.js";
 
 /** @typedef {import("../../domain/health.js").HealthForm} HealthForm */
 /** @typedef {import("../../domain/health.js").HealthChoice} HealthChoice */
@@ -57,7 +59,9 @@ export function adviceLines(form, coach, zones = []) {
     const z = `Zones à ménager${NB}: ${zones.map(id => zoneLabel(id).toLowerCase()).join(", ")}. Tes séances évitent de forcer dessus.`;
     if (k >= 0) lines[k] = z; else lines.push(z);
   }
-  if (coach) lines.push(`${coach} le verra dans ton suivi et adaptera ton programme.`);
+  // « {coach} le verra » seulement s'il reçoit ce qui est noté ici (EQ-15) ; sinon, la phrase honnête.
+  const w = store.has() ? store.get() : null;
+  if (coach) lines.push(!w || coachReceives(w) ? `${coach} le verra dans ton suivi et adaptera ton programme.` : notReceivedLine(w, coach) || `${coach} le verra dans ton suivi et adaptera ton programme.`);
   lines.push("Ce questionnaire n'est pas un avis médical.");
   return lines;
 }

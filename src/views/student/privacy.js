@@ -6,13 +6,14 @@ import { html } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { store, useWorld, useNow } from "../../lib/store.js";
 import * as E from "../../engine/index.js";
-import { Badge, Button, Empty, Segmented, TopBar } from "../../ui/components.js";
+import { Badge, Button, Empty, Notice, Segmented, TopBar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { TOGGLE_SCOPES, consentReceipt, formeSafety, isShared, privateSummary, scopeOf, seenText, sharedSummary } from "./privacy-scopes.js";
 import { ScopeRow } from "./privacy-rows.js";
 import { downloadMyData } from "./settings-data.js";
 import { NB } from "./settings-words.js";
+import { coachUnreached } from "./coach-reach.js";
 
 /** @typedef {import("./privacy-scopes.js").ScopeId} ScopeId */
 
@@ -33,6 +34,8 @@ export function PrivacyView({ base }) {
     </div>`;
   }
   const name = coach.firstName;
+  // Téléphone d'un élève invité (EQ-15) : ces réglages disent ce que l'élève accepte de partager ; rien ne part d'ici.
+  const unreached = coachUnreached(w);
   const tz = E.tzOf(me);
   const consent = me.consent || /** @type {any} */ ({});
   const views = consent.lastCoachView || {};
@@ -44,7 +47,7 @@ export function PrivacyView({ base }) {
   const set = (id, value) => {
     const t = Date.now();
     const token = store.update(`Partage : ${scopeOf(id).title.toLowerCase()}`, x => E.setConsent(x, { clientId: me.id, scope: id, value }, t));
-    if (token) toast(consentReceipt(id, value, name), { icon: value === false || value === "rien" ? "eye-off" : "eye", undo: () => store.revert(token) });
+    if (token) toast(consentReceipt(id, value, name, unreached), { icon: value === false || value === "rien" ? "eye-off" : "eye", undo: () => store.revert(token) });
   };
   const exportData = () => {
     const file = downloadMyData(w, me.id, Date.now(), tz);
@@ -59,6 +62,7 @@ export function PrivacyView({ base }) {
     <${TopBar} title=${`Ce que ${name} voit`} fallback=${`${base}/moi`} />
     <div class="page">
       <p class="sc-page-lead">Tu choisis. ${name} ne voit que ce que tu partages, et tu peux changer d'avis à tout moment.</p>
+      ${unreached && html`<div class="sc-reach"><${Notice} tone="warn" icon="smartphone">Démo${NB}: ${name} ne reçoit rien de ce téléphone. Ces réglages disent seulement ce que tu acceptes de partager.<//></div>`}
 
       <div class="sc-glance" aria-label="En résumé">
         <div class="sc-glance-row"><span class="sc-glance-k"><${Icon} name="eye" />Partagé</span><span class="sc-glance-v">${sharedSummary(consent, cycleOn)}</span></div>
@@ -80,7 +84,7 @@ export function PrivacyView({ base }) {
                     onChange=${(/** @type {'rien'|'phase'} */ v) => set("cycle", v)} />
                 </div>
                 <div class="sc-preview-line">${cyclePreview
-                  ? html`<${Icon} name="eye" /><span>${name} voit${NB}: « ${cyclePreview.label} »</span>`
+                  ? html`<${Icon} name="eye" /><span>${name} ${unreached ? "verrait" : "voit"}${NB}: « ${cyclePreview.label} »</span>`
                   : html`<${Icon} name="eye-off" /><span>${name} ne voit rien de ton cycle.</span>`}</div>
               <//>`
             : html`<${ScopeRow} scope=${scopeOf("cycle")} on=${false} coach=${name} right=${html`<${Badge} icon="lock">Privé<//>`}

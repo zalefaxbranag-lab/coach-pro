@@ -380,6 +380,12 @@ test("K16 gêne : jamais d'avis sur la cause ; noter la gêne (« J'ai mal », f
   assert.equal(r.reply, "Je ne peux pas savoir d'où vient une gêne. Note-la : sur « Aujourd'hui », dans ta forme du jour (Douleur : Oui), ou avec « J'ai mal » pendant la séance. Si elle est forte, ta séance s'adapte pour ménager ton genou et Léa est au courant. Pendant l'effort, arrête l'exercice si la douleur augmente. Si elle dure plus de quelques jours, parles-en à un professionnel de santé.");
   assert.deepEqual(r.pain, { zone: "genou" });
   assert.equal(r.toCoach, true, "le coach doit pouvoir le savoir : transmission proposée");
+  const far = localAnswer("Je ressens une gêne au genou", { ...QCTX, coachUnreached: true });
+  assert.ok(!/est au courant/.test(far.reply), "téléphone d'un élève invité : rien ne part (EQ-15)");
+  assert.match(far.reply, /ta séance s'adapte pour ménager ton genou\. Pendant l'effort/);
+  const farQ = localAnswer("zzz", { ...QCTX, coachUnreached: true });
+  assert.equal(farQ.toCoach, false, "rien à transmettre d'un téléphone d'où rien ne part");
+  assert.match(farQ.reply, /Pose-la directement à Léa \(SMS ou appel\)\u00a0: rien ne part de ce téléphone \(démo\)\./);
   const solo = localAnswer("Je ressens une gêne au genou", { ...QCTX, coachFirstName: "" });
   assert.equal(solo.toCoach, false);
   assert.ok(!/Léa/.test(solo.reply));

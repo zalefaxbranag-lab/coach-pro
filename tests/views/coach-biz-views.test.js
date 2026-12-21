@@ -167,6 +167,22 @@ test("dossier d'un élève : lisible, sans les notes privées, et seulement ce q
   assert.equal(clientDossier(w, "inconnu", NOW), "");
 });
 
+test("dossier d'un élève : durée d'une séance = temps actif (laissée ouverte le matin, finie le soir : pas « 675 min »)", () => {
+  const c = /** @type {any} */ (WORLD.clients[0]);
+  const day = "2026-12-14";
+  const at = (/** @type {number} */ h, /** @type {number} */ m) => tsAt(day, h, m, c.timezone || TZ);
+  const log = {
+    id: "log_pause", sessionId: "s_x", name: "Séance coupée", status: "faite", startedAt: at(8, 0), endedAt: at(19, 15),
+    sets: [{ at: at(8, 10), reps: 10 }, { at: at(19, 0), reps: 10 }, { at: at(19, 10), reps: 10 }],
+  };
+  const days = { ...(WORLD.days[c.id] || {}) };
+  days[day] = { ...(days[day] || { date: day }), date: day, sessions: [log] };
+  const w = { ...WORLD, days: { ...WORLD.days, [c.id]: days } };
+  const txt = clientDossier(/** @type {any} */ (w), c.id, NOW);
+  assert.match(txt, /Séance coupée \(45 min/);
+  assert.doesNotMatch(txt, /675 min/);
+});
+
 test("délai de réponse : des choix fermés, « Autre » en heures, et la phrase exacte lue par l'élève", () => {
   assert.deepEqual(REPLY_PRESETS, ["dans la journée", "sous 24 h", "sous 24 h en semaine", "sous 48 h"]);
   for (const p of REPLY_PRESETS) assert.ok(E.replyHoursOf(/** @type {any} */ ({ replyDelay: p })), p);

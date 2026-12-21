@@ -48,6 +48,17 @@ test("reçus clairs après un changement", () => {
   assert.equal(consentReceipt("cycle", "rien", "Léa"), "Léa ne voit plus rien de ton cycle.");
 });
 
+test("téléphone d'un élève invité (EQ-15) : le reçu dit le choix, jamais « Léa voit maintenant »", () => {
+  const NB = "\u00A0";
+  assert.equal(consentReceipt("corps", true, "Léa", true), `Partage de ton poids accepté. Démo${NB}: Léa ne reçoit rien de ce téléphone.`);
+  assert.equal(consentReceipt("nutrition", false, "Léa", true), "Partage de tes repas retiré.");
+  assert.equal(consentReceipt("cycle", "phase", "Léa", true), `Partage de la phase de ton cycle accepté. Démo${NB}: Léa ne reçoit rien de ce téléphone.`);
+  assert.equal(consentReceipt("cycle", "rien", "Léa", true), "Partage de ton cycle retiré.");
+  for (const id of /** @type {const} */ (["forme", "corps", "nutrition", "photos"])) {
+    for (const v of [true, false]) assert.doesNotMatch(consentReceipt(id, v, "Léa", true), /\bvoit\b/, `${id} ${v}`);
+  }
+});
+
 test("dernier accès du coach, en mots", () => {
   assert.equal(seenText(undefined, NOW, TZ, "Léa"), "Pas encore consulté");
   assert.equal(seenText(0, NOW, TZ, "Léa"), "Pas encore consulté");

@@ -2906,13 +2906,15 @@ J("E12", "élève", "Bilan de la semaine : le jour venu, la carte de l'accueil, 
     await s.page.locator(".card.interactive").filter({ hasText: "Ton bilan de la semaine" }).first().click();
     await s.see(/Encore 4 réglages à choisir/);
   });
-  await s.step("Énergie 4, Faim 3, Stress 2, Sommeil 4, victoire, difficulté → « Envoyer à Samuel »", async () => {
+  await s.step("Énergie 4, Faim 3, Stress 2, Sommeil 4, victoire, difficulté → « Garder mon bilan » (rien ne part de ce téléphone)", async () => {
     for (const [label, n] of [["Énergie", 4], ["Faim", 3], ["Stress", 2], ["Sommeil", 4]]) {
       await s.page.getByRole("radiogroup", { name: label }).getByRole("radio").nth(n - 1).click();
     }
     await s.fill(/^Ta victoire de la semaine/, "J'ai tenu mes 3 séances");
     await s.fill(/^Ce qui a été dur/, "Peu de sommeil mardi");
-    await s.tap(/^Envoyer à Samuel$/);
+    ok(!(await s.page.getByRole("button", { name: /^Envoyer à Samuel$/ }).count()), "« Envoyer à Samuel » sur un téléphone d'où rien ne part");
+    await s.see(/Samuel ne reçoit pas ce que tu notes sur ce téléphone/);
+    await s.tap(/^Garder mon bilan$/);
     // Téléphone d'un élève invité : rien ne part chez Samuel (EQ-15), l'app le dit au lieu de « Bilan envoyé ».
     await s.toast(/Bilan gardé sur ce téléphone/);
     await s.see(/C'est gardé/);

@@ -19,7 +19,8 @@ import { modeBadge } from "./session.js";
 import { countRecords, alertView, painWord, focusOf, sessionAbout, nameWithAbout, lowerFirst, progressWords } from "./session-plan.js";
 import { WithdrawAlert, SessionNotices } from "./session-end.js";
 import { ClearanceNotice } from "./clearance.js";
-import { coachReceives, awareLine, alertLine } from "./coach-reach.js";
+import { coachReceives, coachUnreached, awareLine, alertLine } from "./coach-reach.js";
+import { NB } from "./settings-words.js";
 import { pendingDictationText, dropDictation } from "./dictation.js";
 import { LiveFollow, usePresenting } from "../shared/live-controls.js";
 
@@ -419,7 +420,10 @@ function Hero({ base, mode, me, w, plan, now }) {
   if (!program || !program.sessions || !program.sessions.length) {
     return html`<${Card} pad="l">
       <${Empty} icon="clipboard-list" title=${mode === "solo" ? "Choisis un programme" : "Ton programme arrive"}
-        text=${mode === "solo" ? "Quelques questions, et ton assistant te propose un programme adapté." : `${coachName || "Ton coach"} le prépare. Il apparaîtra ici dès qu'il sera prêt.`}
+        text=${mode === "solo" ? "Quelques questions, et ton assistant te propose un programme adapté."
+          // Téléphone d'un élève invité (EQ-15) : rien n'arrive ici tout seul ; un nouveau lien apporte le programme.
+          : coachUnreached(w) ? `${coachName || "Ton coach"} le prépare. Il n'arrivera pas tout seul sur ce téléphone (démo)${NB}: quand il est prêt, demande un nouveau lien à ${coachName || "ton coach"}.`
+          : `${coachName || "Ton coach"} le prépare. Il apparaîtra ici dès qu'il sera prêt.`}
         action=${mode === "solo" && html`<${Button} icon="arrow-right" onClick=${() => nav.go(`${base}/moi`)}>Choisir mon programme<//>`} />
     <//>`;
   }

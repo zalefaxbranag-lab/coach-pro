@@ -967,7 +967,8 @@ export function sampleImport(now = Date.now()) {
  *   alternatives : ids d'exercice prévus par le coach (comme `PlanItem.alternatives`)
  * @typedef {{ coachFirstName?:string, firstName?:string, level?:string, goal?:string, planToday?:string, recent?:string[],
  *   plan?:{ kind?:string, name?:string, items?:AnswerPlanItem[] }|null, missed?:'decaler'|'sauter'|'rattraper_weekend',
- *   schedule?:'fixe'|'souple', equipment?:string[] }} AnswerCtx
+ *   schedule?:'fixe'|'souple', equipment?:string[], coachUnreached?:boolean }} AnswerCtx
+ *   coachUnreached : téléphone d'un élève invité, d'où rien ne part (EQ-15) : jamais « {coach} est au courant ».
  */
 
 /** Réponse automatique. `known` : vraie réponse (pas une excuse) ; `generic` : excuse, la question n'est pas comprise ;
@@ -1198,6 +1199,7 @@ export function localAnswer(text, ctx = {}) {
     if (known) return { reply: known.reply, toCoach: known.toCoach, label, known: true, ...(known.pain ? { pain: known.pain } : {}) };
   } catch { /* réponse générale ci-dessous */ }
   if (!coach) return { reply: "Je n'ai pas de réponse toute prête à cette question sans l'IA. Réessaie un peu plus tard.", toCoach: false, label, generic: true };
+  if (c.coachUnreached === true) return { reply: `Je n'ai pas de réponse toute prête à cette question sans l'IA. Pose-la directement à ${coach} (SMS ou appel)${NB}: rien ne part de ce téléphone (démo).`, toCoach: false, label, generic: true };
   return { reply: `Je n'ai pas de réponse toute prête à cette question sans l'IA. Transmets-la à ${coach} : tu auras sa réponse dans le fil.`, toCoach: true, label, generic: true };
 }
 
@@ -1238,7 +1240,7 @@ function topicAnswer(n, c, coach) {
         : "Je ne peux pas savoir d'où vient une gêne. Note-la",
     ];
     parts[0] += " : sur « Aujourd'hui », dans ta forme du jour (Douleur : Oui), ou avec « J'ai mal » pendant la séance.";
-    parts.push(`Si elle est forte, ta séance s'adapte pour ménager ${where}${coach ? ` et ${coach} est au courant` : ""}.`);
+    parts.push(`Si elle est forte, ta séance s'adapte pour ménager ${where}${coach && c.coachUnreached !== true ? ` et ${coach} est au courant` : ""}.`);
     if (replaceWords) parts.push(`Pendant la séance, « Remplacer » puis « Gêne ou douleur » écarte les exercices qui sollicitent ${where}.`);
     parts.push("Pendant l'effort, arrête l'exercice si la douleur augmente. Si elle dure plus de quelques jours, parles-en à un professionnel de santé.");
     return { reply: parts.join(" "), toCoach: !!coach, pain: { zone } };
@@ -1246,7 +1248,7 @@ function topicAnswer(n, c, coach) {
 
   // 1 bis) Premier poids (EQ-05, ED-11) : une règle de départ, pas une charge cible.
   if (Q_LOAD.test(n) && !Q_BODYWEIGHT.test(n)) {
-    const later = coach ? ` Note le poids utilisé : ${coach} ajustera la suite.` : " Note le poids utilisé : la suite s'ajustera.";
+    const later = coach && c.coachUnreached !== true ? ` Note le poids utilisé : ${coach} ajustera la suite.` : " Note le poids utilisé : la suite s'ajustera.";
     return {
       reply: `Si ta séance indique déjà un poids pour cet exercice, prends celui-là. Sinon, pour une première fois : commence sans poids ou très léger, 2 à 4 kg (une bouteille d'eau d'1,5 L pèse environ 1,5 kg). Si c'était facile, prends un peu plus à la série suivante ; si c'était trop dur, garde ou baisse le poids. Pas d'haltère ? Une bouteille ou un sac à dos chargé fait l'affaire, ou fais le mouvement sans poids.${later}`,
       toCoach: false,

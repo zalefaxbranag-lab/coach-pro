@@ -35,6 +35,7 @@ import { welcomeOf } from "../shared/invite-link.js";
 import { usePresenting } from "../shared/live-controls.js";
 import { readJoinDraft, saveJoinDraft, clearJoinDraft, joinStepFor } from "./join-draft.js";
 import { InstallSheet, useInstallWay } from "./install-help.js";
+import { coachReceives, coachUnreached } from "./coach-reach.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -205,6 +206,8 @@ export function JoinFlow({ base, clientId }) {
   const coach = w.coach;
   const coachName = coach ? coach.firstName : "ton coach";
   const Coach = coach ? coach.firstName : "Ton coach";
+  // Téléphone d'un élève invité (EQ-15) : rien ne part d'ici ; l'accueil ne dit jamais « {Coach} voit » ou « le verra ».
+  const unreached = coachUnreached(w);
   const program = w.programs.find(p => p.id === me.programId) || null;
   const flagged = formFlagged(answers);
   const clearance = healthAdvice(answers, null).clearance;
@@ -268,7 +271,7 @@ export function JoinFlow({ base, clientId }) {
     const ok = !!clean(name, 40);
     body = html`
       <${StepTitle}>Comment <span class="sc-nowrap">veux-tu</span> qu'on <span class="sc-nowrap">t'appelle${NB}?</span><//>
-      <p class="sc-lead">${provisional ? `${Coach} le verra dans ton suivi.` : `${Coach} a créé ton espace sous ce prénom. Tu peux le changer.`}</p>
+      <p class="sc-lead">${provisional ? (coachReceives(w) ? `${Coach} le verra dans ton suivi.` : "C'est ainsi que l'app s'adressera à toi.") : `${Coach} a créé ton espace sous ce prénom. Tu peux le changer.`}</p>
       <${Field} hint=${NAME_HINT} class="sc-name-field">
         <${Input} value=${name} onInput=${setName} maxLength=${40} label="Ton prénom" placeholder="Ton prénom"
           autoComplete="given-name" enterKeyHint="next" onEnter=${() => ok && next()} class="sc-big-input" />
@@ -290,7 +293,9 @@ export function JoinFlow({ base, clientId }) {
     const showCycle = me.sex !== "M";
     body = html`
       <${StepTitle}>Ce que ${coachName} voit<//>
-      <p class="sc-lead">Tu choisis ce que tu partages. Tu pourras changer d'avis à tout moment dans Moi.</p>
+      <p class="sc-lead">${unreached
+        ? `Tu choisis ce que tu acceptes de partager, et tu pourras changer d'avis dans Moi. Démo${NB}: ${coachName} ne reçoit rien de ce téléphone.`
+        : "Tu choisis ce que tu partages. Tu pourras changer d'avis à tout moment dans Moi."}</p>
       <div class="sc-scopes">
         <${ScopeRow} scope=${scopeOf("seances")} on=${true} coach=${coachName} />
         ${TOGGLE_SCOPES.map(id => html`<${ScopeRow} key=${id} scope=${scopeOf(id)} on=${!!share[id]} coach=${coachName}
@@ -323,7 +328,9 @@ export function JoinFlow({ base, clientId }) {
             ${first.why && html`<div class="sc-first-s">${first.why}</div>`}`
           : html`<div class="sc-first-t">${Coach} la prépare en ce moment.</div>`}
       </div>
-      <p class="sc-note"><${Icon} name="eye" />${Coach} voit${NB}: ${lowerFirst(sharedSummary({ ...share, seances: true, cycle: "rien" }))}. Le reste est privé.</p>
+      <p class="sc-note"><${Icon} name=${unreached ? "smartphone" : "eye"} />${unreached
+        ? `Tu acceptes de partager${NB}: ${lowerFirst(sharedSummary({ ...share, seances: true, cycle: "rien" }))}. Démo${NB}: rien ne part de ce téléphone.`
+        : `${Coach} voit${NB}: ${lowerFirst(sharedSummary({ ...share, seances: true, cycle: "rien" }))}. Le reste est privé.`}</p>
       ${flagged && html`<${HealthAdvice} form=${answers} coach=${coach ? coach.firstName : null} zones=${zones} title="Avant ta première séance" />`}`;
     footer = html`<${Button} kind="primary" size="l" block loading=${saving} iconRight="arrow-right" onClick=${finish}>C'est parti<//>
       ${!presenting && installWay !== "deja" && html`<${Button} kind="ghost" block icon="smartphone" onClick=${() => setInstallOpen(true)}>Garde ${APP_NAME} sous la main<//>`}`;

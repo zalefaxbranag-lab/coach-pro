@@ -12,7 +12,7 @@ import { sessionMinutes } from "../../domain/program.js";
 import { Button, Card, Empty, PageHead, ProgressBar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { SessionPreviewSheet, HistorySheet, FreeSheet } from "./sessions-sheets.js";
-import { countRecords, setText } from "./session-plan.js";
+import { countRecords, setText, sessionAbout } from "./session-plan.js";
 
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../lib/types.js").Program} Program */
@@ -127,15 +127,20 @@ export function SessionsView({ base, mode }) {
                   <div class="section-head"><h2 class="h3" id="sa-next-h">À venir</h2></div>
                   ${upcoming.length
                     ? html`<div class="list">
-                        ${upcoming.map(u => html`<button type="button" class="row" key=${u.date}
+                        ${upcoming.map(u => {
+                          // Ce que la séance travaille et sa durée (« Corps entier · 40 min ») : « Séance B » ne dit rien (ED-26).
+                          // Version express : la durée du programme serait fausse, on ne dit que « version express ».
+                          const about = u.express ? "" : sessionAbout(program && Array.isArray(program.sessions) ? program.sessions.find(s => s && s.id === u.sessionId) : null);
+                          return html`<button type="button" class="row" key=${u.date}
                             onClick=${() => (u.date === today ? nav.go(`${base}/seance/aujourdhui`) : setPreview(u.sessionId))}>
                           <span class=${cx("tile", u.date === today ? "" : "neutral")} aria-hidden="true"><${Icon} name=${u.date === today ? "play" : "calendar"} /></span>
                           <span class="grow stack" style="--gap:2px">
                             <span class="title clamp1">${u.name}</span>
-                            <span class="subline">${cap(fmtDayRel(u.date, today))}${u.express ? " · version express" : ""}${u.optional ? " · si tu en as envie" : ""}</span>
+                            <span class="subline">${cap(fmtDayRel(u.date, today))}${about ? ` · ${about}` : ""}${u.express ? " · version express" : ""}${u.optional ? " · si tu en as envie" : ""}</span>
                           </span>
                           <${Icon} name="chevron-right" class="chev" />
-                        </button>`)}
+                        </button>`;
+                        })}
                       </div>`
                     : html`<p class="small muted sa-p sa-pad">Rien de prévu pour l'instant.</p>`}
                 </section>
