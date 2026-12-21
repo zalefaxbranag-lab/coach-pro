@@ -16,7 +16,7 @@ import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
 import { useClock, queueOf, stateOf, minuteOf, useWide, fullName } from "./queue-data.js";
 import { matchesQuery, searchFields, LEVEL_LABEL, FORMULA_LABEL, withoutLabel, wordPlural, topicState } from "./queue-logic.js";
-import { paymentsOf, isLate, cents } from "./activity-data.js";
+import { paymentsOf, isLate, cents, invitePending } from "./activity-data.js";
 import { loadDraft, saveDraft, clearDraft, GROUP_KEY } from "./queue-drafts.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
@@ -221,6 +221,8 @@ export function ClientsView({ base }) {
     pause: rows.filter(r => r.c.status === "en_pause").length,
     termines: rows.filter(r => r.c.status === "termine").length,
   };
+  // Invitation pas encore ouverte : pas encore suivi (dite à part, comme dans Activité).
+  const invited = rows.filter(r => invitePending(w, r.c)).length, followed = count.tous - invited;
   /** @param {{c: Client, see: boolean, late: number}} r */
   const inFilter = r => (filter === "avoir" ? r.see : filter === "retard" ? r.late > 0 : filter === "pause" ? r.c.status === "en_pause" : filter === "termines" ? r.c.status === "termine" : r.c.status !== "termine");
   /** « retard », « impayé » : trouvent les élèves qui doivent de l'argent. @param {{late: number}} r */
@@ -235,7 +237,7 @@ export function ClientsView({ base }) {
 
   return html`<div class="scroll ca-scope ca-clients" ref=${rootRef}>
     <div class=${`page${wide ? " wide" : ""}`}>
-      <${PageHead} eyebrow=${`${count.tous} ${count.tous > 1 ? words : word} suivi${count.tous > 1 ? "s" : ""}`} title=${cap(words)}
+      <${PageHead} eyebrow=${`${followed} ${followed > 1 ? words : word} suivi${followed > 1 ? "s" : ""}${invited ? ` · ${invited} invitation${invited > 1 ? "s" : ""} en attente` : ""}`} title=${cap(words)}
         right=${html`<div class="hstack ca-head-acts">
           ${rows.some(r => reachable(r.c)) && (wide
             ? html`<${Button} kind="secondary" icon="send" onClick=${() => { haptic("tap"); setBcOpen(true); }}>Message à plusieurs<//>`

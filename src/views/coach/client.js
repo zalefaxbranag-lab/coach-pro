@@ -23,6 +23,7 @@ import { HealthSection } from "./client-health.js";
 import { ActivitySection, NotesSection, NutritionSection } from "./client-admin.js";
 import { hasDraft, replyKey } from "./queue-drafts.js";
 import { PauseSheet, EndSheet, exportDossier } from "./client-status.js";
+import { StartFollowButton } from "./invite-share.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -228,7 +229,7 @@ function Fiche({ w, client, now, base }) {
             <${Status} tone="info" icon="send" label="En attente" />
           </div>
           <p class="small sub wrap-any">${client.invite && Number.isFinite(client.invite.sentAt) ? `Envoyée ${fmtAgo(client.invite.sentAt, now)}. ` : ""}Rien n'est prévu avant son arrivée : son programme démarre quand ${who} ouvre le lien.${provisional ? " Nom provisoire : son prénom s'affichera dès son arrivée." : ""}</p>
-          <div class="ca-row-acts"><${Button} kind="primary" icon="share-2" onClick=${invite}>Revoir le QR / renvoyer<//></div>
+          <div class="ca-row-acts"><${Button} kind="primary" icon="share-2" onClick=${invite}>Revoir le QR / renvoyer<//>${client.status !== "en_pause" && html`<${StartFollowButton} client=${client} who=${who} />`}</div>
         </div>`
       : html`<div class=${`card pad ca-state t-${state.tone}`}>
           <div class="between" style="align-items:flex-start">

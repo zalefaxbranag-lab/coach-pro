@@ -1,14 +1,16 @@
 // @ts-check
 /* Inviter un élève : valeurs par défaut intelligentes (prix habituels du coach, programme suggéré), message
-   d'invitation et création en un seul changement du monde. Fonctions pures (l'heure arrive en argument). */
+   d'invitation et création en un seul changement du monde ; sa première séance (version découverte, chiffres du
+   moteur) ; « {Prénom} a commencé : démarrer le suivi ». Fonctions pures (l'heure arrive en argument). */
 import * as E from "../../engine/index.js";
-import { clean, parseNum } from "../../lib/format.js";
-import { dayKey } from "../../lib/dates.js";
+import { clean, parseNum, plural } from "../../lib/format.js";
+import { dayKey, tsAt } from "../../lib/dates.js";
 import { GOALS } from "../../domain/program.js";
 import { APP_NAME } from "../../config.js";
 import { defaultWelcome, cleanWelcome, withWelcome, postWelcome } from "../shared/invite-link.js";
 import { adaptToEquipment, equipmentOf, withEquipment, homeName, NEAR_GOALS } from "../student/onboarding-solo.js";
 import { consentPreset, TOGGLE_SCOPES } from "../student/privacy-scopes.js";
+import { deNom } from "./queue-logic.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -173,7 +175,8 @@ export function newClientId(first, now) {
 
 /**
  * Crée l'élève invité et sa formule en un seul changement (rejouable : tout vient des arguments).
- * La première échéance est aujourd'hui (mensuel, forfait) ; à la séance, chaque séance faite est due.
+ * Échéance posée à aujourd'hui (mensuel, forfait), mais rien n'est dû avant l'arrivée : le moteur la reporte au jour
+ * où l'élève commence (`syncBilling`, K11). À la séance, chaque séance faite est due.
  * @param {World} w @param {InviteForm} f @param {string} id @param {number} now @returns {World}
  */
 export function createInvite(w, f, id, now) {
@@ -244,4 +247,69 @@ export function simulateArrival(w, clientId, firstName, now) {
   const after = joined.clients.find(x => x.id === clientId);
   if (joined === hello || !after || !after.invite || !after.invite.joinedAt) return w;
   return joined.me && w.me && joined.me.clientId === w.me.clientId ? joined : { ...joined, me: w.me };
+}
+
+/**
+ * Première séance de l'élève, si c'est une version découverte (élève Essentiel, CB-13) : ses chiffres, ceux que
+ * l'élève verra (durée, exercices principaux, séries), calculés par le moteur (`todayFor`) comme sur son téléphone.
+ * Invitation pas encore ouverte : calculée comme si l'élève arrivait maintenant. Pas de version découverte (présentiel, niveau
+ * Complet ou Expert, séance déjà faite, pas de programme) : null.
+ * @param {World} w @param {string} clientId @param {number} now
+ * @returns {{ minutes: number, exercises: number, sets: number, date: string }|null}
+ */
+export function discoveryOf(w, clientId, now) {
+  const c = Array.isArray(w.clients) ? w.clients.find(x => x && x.id === clientId) : null;
+  if (!c) return null;
+  try {
+    const n = c.invite && !Number.isFinite(c.invite.joinedAt) ? E.acceptInvite(w, { code: c.invite.code }, now) : w;
+    const ag = E.agendaFor(n, clientId, now);
+    const today = E.todayOf(c, now);
+    // Aujourd'hui (son jour d'arrivée), sinon le premier jour où l'agenda place la version découverte.
+    const date = !ag ? "" : ag.today && ag.today.discovery ? today : (ag.days.find(d => d.date >= today && d.kind === "seance" && d.discovery) || { date: "" }).date;
+    if (!date) return null;
+    const plan = E.todayFor(n, clientId, date === today ? now : tsAt(date, 12, 0, E.tzOf(c)));
+    if (!plan || !plan.discovery || !plan.sessionId || !Number.isFinite(plan.minutes)) return null;
+    const main = plan.items.filter(it => it.blockType !== "mobilite");
+    if (!main.length) return null;
+    return { minutes: /** @type {number} */ (plan.minutes), exercises: main.length, sets: Math.max(...main.map(it => it.sets.length)), date };
+  } catch { return null; }
+}
+
+/**
+ * La même chose pour le formulaire d'invitation, avant que l'élève existe : calculée sur l'invitation telle qu'elle
+ * serait créée. @param {World} w @param {InviteForm} f @param {number} now
+ */
+export function discoveryForForm(w, f, now) {
+  const id = "cli_apercu_decouverte";
+  const n = createInvite(w, f, id, now);
+  return n === w ? null : discoveryOf(n, id, now);
+}
+
+/**
+ * Phrase pour le coach, avec les chiffres que l'élève verra : « La première séance de Nadia sera une version
+ * découverte : 20 min, l'échauffement puis 3 exercices de deux séries. La séance entière viendra la fois suivante. »
+ * @param {{ minutes: number, exercises: number, sets: number }} d @param {string} who prénom, ou « ton élève »
+ */
+export function discoveryText(d, who) {
+  const sets = d.sets === 2 ? "deux séries" : plural(d.sets, "série");
+  return `La première séance ${deNom(who)} sera une version découverte : ${d.minutes} min, l'échauffement puis ${plural(d.exercises, "exercice")} de ${sets}. La séance entière viendra la fois suivante.`;
+}
+
+/**
+ * « {Prénom} a commencé : démarrer le suivi » (invité qui a ouvert son lien sur son téléphone : sans serveur, rien ne
+ * remonte en V1). Comme une arrivée : le mot de bienvenue ouvre le fil (une seule fois), l'invitation est acceptée ce
+ * jour-là, le programme démarre et la première échéance tombe aujourd'hui (son paiement « en attente » aussitôt).
+ * Ses réglages de partage restent ceux de l'invitation. L'élève affiché dans l'espace élève de la démo ne change pas.
+ * Déjà arrivé, ou invitation inconnue : le monde tel quel.
+ * @param {World} w @param {string} clientId @param {number} now @returns {World}
+ */
+export function startFollow(w, clientId, now) {
+  const c = Array.isArray(w.clients) ? w.clients.find(x => x && x.id === clientId) : null;
+  if (!c || !c.invite || Number.isFinite(c.invite.joinedAt) || c.status === "termine") return w;
+  const hello = postWelcome(w, clientId, now);
+  const joined = E.acceptInvite(hello, { code: c.invite.code }, now);
+  const after = joined.clients.find(x => x.id === clientId);
+  if (joined === hello || !after || !after.invite || !Number.isFinite(after.invite.joinedAt)) return w;
+  const synced = E.syncBilling(joined, clientId, now);
+  return synced.me && w.me && synced.me.clientId === w.me.clientId ? synced : { ...synced, me: w.me };
 }

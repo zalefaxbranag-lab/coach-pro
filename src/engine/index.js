@@ -25,6 +25,8 @@ export { receiptsFor, canUndo, agendaTexts } from "./decisions.js";
 export { autopilot, SAVED_MINUTES } from "./autopilot.js";
 export { cycleInfo, coachCycleView } from "./cycle.js";
 export { doneOf } from "./words.js";
+// Forfait : compte (absences décomptées comprises) et fin (agenda, sinon estimation), les mêmes partout.
+export { forfaitUsage, forfaitUsedText, forfaitEndFor } from "./forfait.js";
 export {
   saveReadiness, setSick, answerRecovery, startSession, logSet, logSets, updateSet, removeSet, substituteItem, reportPain, finishSession,
   abandonSession, END_REASONS, logWeight, logMeal, removeMeal, setHabit, logCycle, setCycleSettings, sendMessage, react, markSeen,

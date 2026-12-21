@@ -5,7 +5,7 @@ import * as E from "../../src/engine/index.js";
 import { tsAt } from "../../src/lib/dates.js";
 import { usualPrice, usualSessions, suggestTemplate, initialForm, createInvite, newClientId, inviteMessage, withLink, isCode, LEVEL_INFO,
   NUTRITION_INFO, welcomeText, knownFirst, nutritionOf, simulateArrival, suggestionHint, placeNote, defaultNutrition, parsePrice, priceText,
-  startName, PLACE_INFO } from "../../src/views/coach/invite-data.js";
+  startName, PLACE_INFO, startFollow } from "../../src/views/coach/invite-data.js";
 import { inviteLink, decodeInvite, defaultWelcome, welcomeOf, storedWelcome, withWelcome, inviteWorld, WELCOME_MAX,
   inviteTarget, inviteId, keepPath, landInvite, replaceTexts, postWelcome, NO_TEMPLATE } from "../../src/views/shared/invite-link.js";
 import { getTemplate } from "../../src/domain/templates.js";
@@ -198,10 +198,20 @@ test("arrivée simulée : prénom donné par le coach gardé, sans mot de bienve
   assert.equal(simulateArrival(n, "inconnu", "X", NOW), n);
 });
 
-test("création : attendu du mois mis à jour", () => {
+test("création : rien d'attendu avant l'arrivée (CR-04) ; « Nora a commencé » lance la première échéance ce jour-là", () => {
   const w = world();
   const n = createInvite(w, { ...initialForm(w), firstName: "Nora", formula: "mensuel", price: 130 }, "cli_nora", NOW);
-  assert.equal(activityOf(n, NOW).expected - activityOf(w, NOW).expected, 13000, "première échéance aujourd'hui : 130 € attendus");
+  const a0 = activityOf(w, NOW), a1 = activityOf(n, NOW);
+  assert.equal(a1.expected - a0.expected, 0, "invitation pas encore ouverte : rien d'attendu");
+  assert.equal(a1.active, a0.active, "pas encore élève actif");
+  assert.deepEqual(a1.invites.map(i => [i.client.id, i.formula, i.price]), [["cli_nora", "mensuel", 130]], "dite à part");
+  assert.equal(a1.rows.find(r => r.client.id === "cli_nora")?.nextDue, null, "pas d'échéance affichée avant l'arrivée");
+  const later = NOW + 2 * 86400000;
+  const s0 = startFollow(n, "cli_nora", later);
+  assert.ok(s0.clients.find((/** @type {any} */ x) => x.id === "cli_nora").invite.joinedAt, "« Nora a commencé » : arrivée posée");
+  const a2 = activityOf(s0, later);
+  assert.equal(a2.expected - activityOf(w, later).expected, 13000, "première échéance le jour où Nora commence : 130 € attendus");
+  assert.equal(a2.invites.length, 0);
   const s = createInvite(w, { ...initialForm(w), firstName: "Sam", formula: "seance", price: 55 }, "cli_sam", NOW);
   assert.equal(s.clients.find((/** @type {any} */ x) => x.id === "cli_sam").billing.nextDue, undefined, "à la séance : pas d'échéance");
 });

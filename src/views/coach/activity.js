@@ -1,13 +1,14 @@
 // @ts-check
 /* Activité (onglet coach) : l'argent du mois d'un coup d'œil, puis ce qui demande un geste (paiements en retard,
    forfaits à renouveler), les revenus des derniers mois, les seuils (franchise de TVA, plafond micro), le détail par
-   élève et l'export CSV. Tout est calculé depuis le monde (activity-data.js) : rien n'est écrit en dur. */
+   élève et l'export CSV. Tout est calculé depuis le monde (activity-data.js) : rien n'est écrit en dur. Une invitation
+   pas encore ouverte ne compte nulle part (ni attendu, ni élève actif, ni projection) : elle est dite à part. */
 import { html, useState, useMemo, useSeeded } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { store, useWorld, useNow, logError } from "../../lib/store.js";
 import * as E from "../../engine/index.js";
 import { eur, plural, cap, num, parseEuros } from "../../lib/format.js";
-import { fmtDM, fmtDayRel, fmtAgo } from "../../lib/dates.js";
+import { fmtDM, fmtDayRel, fmtAgo, fmtShort } from "../../lib/dates.js";
 import { toCSV, saveText } from "../../lib/csv.js";
 import { haptic } from "../../lib/haptics.js";
 import { APP_NAME } from "../../config.js";
@@ -15,7 +16,7 @@ import { PageHead, SectionHead, Card, Stat, Button, Avatar, Status, Chip, Chips,
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
-import { activityOf, paymentRows, paymentYears, monthLabel, monthShort, monthName, slug, nb, aroundText, followWords, awaitedWords, nextAfterOwed } from "./activity-data.js";
+import { activityOf, paymentRows, paymentYears, monthLabel, monthShort, monthName, slug, nb, aroundText, followWords, awaitedWords, nextAfterOwed, invitesText } from "./activity-data.js";
 import { RevenueChart } from "./activity-chart.js";
 import { RemindSheet, remindersSent } from "./activity-remind.js";
 import { RenewSheet, PaySheet } from "./client-admin.js";
@@ -64,11 +65,14 @@ const whole = s => s.replace(/ /g, "\u00a0");
  */
 export const followText = (c, today) => followWords(c, today);
 /**
- * Échéance d'une ligne : un retard prime ; puis un paiement attendu (« 130 € attendus depuis hier (5 janv.) · puis
- * ven. 5 févr. ») ; en pause ou terminé, on le dit ; sinon la prochaine échéance. @param {ClientRow} r @param {string} today
+ * Échéance d'une ligne : un retard prime ; invitation pas encore ouverte : « À son arrivée » ; puis un paiement attendu
+ * (« 130 € attendus depuis hier (5 janv.) · puis ven. 5 févr. ») ; en pause ou terminé, on le dit ; sinon la prochaine
+ * échéance. @param {ClientRow} r @param {string} today
  */
 export function dueText(r, today) {
   if (r.late.length) return keep(`Impayé depuis le ${dm(r.late[0].payment.date)}`);
+  // Invitation pas encore ouverte : rien n'est dû avant l'arrivée.
+  if (r.waiting) return r.formula === "seance" ? "À chaque séance" : r.formula ? "À son arrivée" : "Non prévue";
   const follow = followText(r.client, today);
   if (follow) return keep(follow);
   const awaited = awaitedWords(r, today);
@@ -79,10 +83,15 @@ export function dueText(r, today) {
 /**
  * Ligne courte pour le téléphone : « 150 €/mois · échéance dim. 27 déc. » ; un paiement attendu passe devant :
  * « 130 € attendus depuis hier (5 janv.) · puis échéance ven. 5 févr. » (jamais une échéance future à côté d'un
- * badge « en attente »). @param {ClientRow} r @param {string} today
+ * badge « en attente ») ; invitation pas encore ouverte : « 150 €/mois · première échéance à son arrivée ».
+ * @param {ClientRow} r @param {string} today
  */
 export function rowSub(r, today) {
   const price = r.price == null ? "prix non renseigné" : eur(r.price);
+  if (r.waiting && !r.late.length) {
+    if (r.formula === "mensuel") return keep(`${r.price == null ? price : `${price}/mois`} · première échéance à son arrivée`);
+    if (r.formula === "forfait") return keep(`Forfait · ${price} · à payer à son arrivée`);
+  }
   const follow = followText(r.client, today);
   const tail = follow ? ` · ${follow[0].toLowerCase()}${follow.slice(1)}` : "";
   if (r.formula === "forfait") return keep(`Forfait · ${price}${r.forfait ? ` · ${r.forfait.used}/${r.forfait.total} séances` : ""}${tail}`);
@@ -100,7 +109,8 @@ function sessionsText(r) {
 }
 /**
  * Où en sont ses paiements (icône + mot) : « 150 € en retard » (rouge) ; « Échéance sam. 26 » (neutre) pour un
- * paiement à venir, « En attente » une fois son échéance arrivée (la ligne dit depuis quand) ; sinon « À jour » (vert).
+ * paiement à venir, « En attente » une fois son échéance arrivée (la ligne dit depuis quand) ; sinon « À jour » (vert) ;
+ * invitation pas encore ouverte : « Invitation envoyée ».
  * @param {{ r: ClientRow, today: string }} p
  */
 function PayStatus({ r, today }) {
@@ -113,6 +123,7 @@ export function payBadge(r, today) {
   if (r.owed && r.owed.date <= today) return { tone: /** @type {const} */ ("neutral"), icon: "clock", label: "En attente" };
   if (r.owed) return { tone: /** @type {const} */ ("neutral"), icon: "clock", label: keep(`Échéance ${rel(r.owed.date, today)}`) };
   if (r.status === "paye") return { tone: /** @type {const} */ ("ok"), icon: undefined, label: "À jour" };
+  if (r.waiting) return { tone: /** @type {const} */ ("info"), icon: "send", label: "Invitation envoyée" };
   return null;
 }
 
@@ -226,7 +237,7 @@ function BeforeSheet({ open, year, before, onClose }) {
     const t = text.trim();
     if (!t) { if (before > 0) commit(null); else onClose(); return; }
     const v = parseEuros(t);
-    if (!Number.isFinite(v) || v < 0 || v > 1000000) { setError("Écris un montant comme 21000 ou 21 000, entre 0 et 1 000 000 €."); return; }
+    if (!Number.isFinite(v) || v < 0 || v > 1000000) { setError(`Écris un montant comme 21000 ou 21 000, entre 0 et ${eur(1000000)}.`); return; }
     commit(Math.round(v * 100) / 100);
   };
   return html`<${Sheet} open=${open} onClose=${onClose} title=${title}
@@ -289,7 +300,10 @@ function ExportSheet({ open, year, word, onClose }) {
   <//>`;
 }
 
-/** Les quatre chiffres du mois, comparés à la même période du mois dernier (ton neutre). @param {{ a: Activity, words: string }} p */
+/**
+ * Les quatre chiffres du mois, comparés à la même période du mois dernier (ton neutre), puis les invitations pas encore
+ * ouvertes, à part : elles ne comptent dans aucun chiffre avant l'arrivée. @param {{ a: Activity, words: string }} p
+ */
 function Kpis({ a, words }) {
   const prev = monthShort(a.prevYm);
   /** @param {number} d @param {(d: number) => string} fmt */
@@ -306,6 +320,7 @@ function Kpis({ a, words }) {
       <${Card} class="cc-kpi"><${Stat} k=${`Séances faites par tes ${words}`} v=${num(a.sessions, 0)} delta=${ses.delta} dir=${ses.dir}
         sub=${a.sessionsWithMe > 0 ? `dont ${a.sessionsWithMe} avec toi, en présentiel` : null} /><//>
     </div>
+    ${a.invites.length > 0 && html`<p class="small cc-invites"><${Icon} name="send" size=${16} /><span>${nb(`${cap(invitesText(a.invites))}.`)}</span></p>`}
     <p class="xs muted cc-foot">Comparaisons avec ${periodText(a.prevTo)}.</p>
   </div>`;
 }
@@ -339,16 +354,19 @@ function LateCard({ item, sentAt, now, onOpen, onPaid, onRemind }) {
 
 /**
  * Forfait bientôt fini, terminé ou dépassé : « Renouveler le forfait » (action principale), ou préparer un rappel.
- * Les séances faites au-delà du forfait sont dites telles quelles : elles sont dues.
+ * Les séances décomptées au-delà du forfait sont dites telles quelles : elles sont dues.
  * @param {{ item: ForfaitItem, onOpen: (c: Client) => void, onRenew: () => void, onRemind: () => void }} p
  */
 function ForfaitCard({ item, onOpen, onRenew, onRemind }) {
   const c = item.client, f = item.forfait;
   const name = `${c.firstName} ${c.lastName}`.trim();
+  // Fin : la dernière séance prévue par l'agenda quand il la place (la même que la file), sinon une estimation.
+  const end = !f.endsAround ? "" : f.endPlanned ? ` · dernière séance prévue ${fmtShort(f.endsAround)}` : ` · fin vers le ${dm(f.endsAround)}`;
   const line = f.over > 0 ? `${plural(f.over, "séance")} au-delà du forfait, encore ${f.over > 1 ? "dues" : "due"}`
-    : f.left <= 0 ? `${plural(f.used, "séance faite", "séances faites")} sur ${f.total}`
-    : `${plural(f.left, "séance restante", "séances restantes")}${f.endsAround ? ` · fin vers le ${dm(f.endsAround)}` : ""}`;
-  const done = `${plural(f.used, "séance faite", "séances faites")} sur ${f.total}${f.over ? `, dont ${f.over} au-delà du forfait` : ""}`;
+    : f.left <= 0 ? E.forfaitUsedText(f)
+    : `${plural(f.left, "séance restante", "séances restantes")}${end}`;
+  // Le compte dit « décomptées » : une absence décomptée en fait partie, ce n'est pas une séance faite.
+  const done = `${E.forfaitUsedText(f)}${f.over ? `, soit ${f.over} au-delà du forfait` : ""}`;
   return html`<${Card} class="cc-todo">
     <div class="cc-todo-head">
       <button type="button" class="cc-who" onClick=${() => onOpen(c)} aria-label=${`Fiche de ${name}`}>
@@ -415,6 +433,8 @@ function Thresholds({ a, onBefore }) {
   const what = (/** @type {{ id: string }} */ t) => (t.id === "tva" ? "la franchise de TVA" : "le plafond micro-entreprise");
   const pr = a.projection;
   const nextYear = String(Number(a.year) + 1);
+  // La projection compte aussi ce qui est en retard (il est attendu) : la phrase le dit.
+  const ifPaid = `si tout ce qui est attendu est payé${a.lateTotal > 0 ? ", retard compris" : ""}`;
   return html`<${Card}>
     <div class="between cc-rev-head">
       <div class="stack" style="--gap:2px">
@@ -448,10 +468,10 @@ function Thresholds({ a, onBefore }) {
       ? html`Encore <b class="tnum">${eur(Math.max(0, next.amount - Math.round(a.total) / 100))}</b> avant ${what(next)}.`
       : html`Les deux seuils sont dépassés.`}</p>
     ${pr && pr.target && html`<p class="small cc-gauge-text cc-proj">${pr.reachOn
-      ? html`${pr.later ? html`À ce rythme (≈${"\u00a0"}${about(pr.perMonth)}/mois)` : "Si tout ce qui est attendu est payé"}, <b class="tnum">${eur(pr.target.amount)}</b> atteints vers ${aroundText(pr.reachOn, a.year)}.`
+      ? html`${pr.later ? html`À ce rythme (≈${"\u00a0"}${about(pr.perMonth)}/mois)` : cap(ifPaid)}, <b class="tnum">${eur(pr.target.amount)}</b> atteints vers ${aroundText(pr.reachOn, a.year)}.`
       : html`${pr.later
         ? html`À ce rythme (≈${"\u00a0"}${about(pr.perMonth)}/mois), environ <b class="tnum">${about(pr.endOfYear)}</b> fin ${a.year}.`
-        : html`Fin ${a.year} : environ <b class="tnum">${about(pr.endOfYear)}</b> si tout ce qui est attendu est payé.`} ${pr.reachNextOn
+        : html`Fin ${a.year} : environ <b class="tnum">${about(pr.endOfYear)}</b> ${ifPaid}.`} ${pr.reachNextOn
         ? html`En ${nextYear}, à ce rythme (≈${"\u00a0"}${about(pr.perMonth)}/mois), ${eur(pr.target.amount)} seraient atteints vers ${aroundText(pr.reachNextOn, nextYear)}.`
         : html`Sur ${nextYear}, à ce rythme (≈${"\u00a0"}${about(pr.perMonth)}/mois) : environ ${about(pr.nextYear)}, ${pr.nextYear >= pr.target.amount * 90 ? "juste " : ""}sous ${what(pr.target)}.`}`}</p>`}
     ${alert && html`<div class="mt12"><${Notice} tone="warn" title=${near ? `Tu approches du seuil : ${lc1(near.short)} (${Math.round(near.ratio * 100)} %)` : `Seuil dépassé : ${lc1(passed[passed.length - 1].short)}`}>

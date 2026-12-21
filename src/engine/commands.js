@@ -1762,7 +1762,7 @@ export const setBilling = cmd((w, a, now) => {
   }
   if (b.formula === "forfait" && !isNum(b.sessionsTotal)) b.sessionsTotal = 10;
   if (b.formula === "forfait" && !isNum(b.sessionsUsed)) b.sessionsUsed = 0;
-  if (b.formula !== "forfait") delete b.carried;
+  if (b.formula !== "forfait") { delete b.carried; delete b.absences; }
   return setClient(w, c.id, { billing: b });
 });
 
@@ -1797,6 +1797,7 @@ export const renewForfait = cmd((w, a, now) => {
     const nb = { ...(x.billing || { payments: [] }), formula: "forfait", price, sessionsTotal: total + carry, sessionsUsed: used, start };
     delete nb.nextDue;
     delete nb.dueDay;
+    delete nb.absences; // absences décomptées : celles de l'ancien forfait
     if (carry > 0) nb.carried = carry;
     else delete nb.carried;
     return { ...x, billing: nb };
@@ -2329,7 +2330,8 @@ export function resolveCard(world, cardId, actionId, now, payload) {
         const b = c && c.billing;
         if (!c || !b) return world;
         let w = world;
-        if (b.formula === "forfait") w = setClient(world, c.id, x => ({ ...x, billing: { ...x.billing, sessionsUsed: Math.min(500, (x.billing.sessionsUsed || 0) + 1) } }));
+        // Forfait : le jour de l'absence est gardé (`absences`), pour dire « 9 séances décomptées sur 10 (dont 1 absence) ».
+        if (b.formula === "forfait") w = setClient(world, c.id, x => ({ ...x, billing: { ...x.billing, sessionsUsed: Math.min(500, (x.billing.sessionsUsed || 0) + 1), absences: [...arr(x.billing.absences).filter(isKey), ref.date].slice(-500) } }));
         else if (b.formula === "seance" && b.price > 0) w = addPayment(world, { clientId: c.id, amount: b.price, date: ref.date, label: `Séance du ${fmtDM(ref.date)} (absence)`, id: `pay_abs_${c.id}_${ref.date}` }, now);
         return w === world ? world : done(w);
       }
