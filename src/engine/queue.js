@@ -22,7 +22,7 @@ import { freshCheckin, decisionTitle, deloadWeek } from "./checkin.js";
 import { bilansReviewMinutes } from "./autopilot.js";
 import { recordsOfDay, recordsWord, recordsSentence, recordsList } from "./records.js";
 import { activeAlertsOf, alertTitle, alertWhy, clearanceWait } from "./alerts.js";
-import { HEALTH_IDS, HEALTH_SHORT } from "../domain/health.js";
+import { HEALTH_SHORT, flaggedAnswers, needsClearance } from "../domain/health.js";
 import { forfaitUsage, forfaitUsedText, forfaitEndFor } from "./forfait.js";
 import { fmtShort } from "../lib/dates.js";
 import { resumedOn } from "./pause.js";
@@ -166,16 +166,17 @@ function cardsFor(world, c, now, msgsBy) {
   }
   // ---------- 1. Sécurité
   if (c.health && c.health.flagged && !c.health.coachAck) {
-    // « Je ne sais pas » est enregistré « oui » (prudence) et marqué comme tel ; feu vert attendu : séances douces.
-    const unsure = new Set(arr(c.health.unsure));
-    const yes = HEALTH_IDS.filter(id => c.health && c.health.answers && c.health.answers[id] === true).map(id => `${HEALTH_SHORT[id]}${unsure.has(id) ? " (ne sait pas)" : ""}`);
+    // Chaque réponse telle qu'elle a été donnée (« oui », ou « je ne sais pas ») ; feu vert attendu : séances douces.
+    const said = flaggedAnswers(c.health);
+    const names = (/** @type {string[]} */ ids) => `${joinFr(ids.slice(0, 3).map(id => HEALTH_SHORT[id]))}${ids.length > 3 ? ` et ${plural(ids.length - 3, "autre")}` : ""}`;
+    const list = [said.yes.length || !said.unsure.length ? `Oui à : ${said.yes.length ? names(said.yes) : "une question"}` : "", said.unsure.length ? `Ne sait pas pour : ${names(said.unsure)}` : ""].filter(Boolean).join(". ");
     const t = c.invite && isNum(c.invite.joinedAt) && dayKeyOf(c.invite.joinedAt, tz) === c.health.date ? c.invite.joinedAt : at(c.health.date || today, 9, 0, tz);
     // Feu vert attendu : la règle unique du moteur (questionnaire et signe grave signalé, NE-01).
     const wait = clearanceWait(c, days)
       ? "En attendant le feu vert d'un médecin, ses séances restent douces (marche et mobilité, sans charge) ; note-le dans sa fiche quand il arrive."
-      : "Ses séances ne sont pas bloquées : son app lui a donné un conseil pour chaque « oui ».";
-    out.push(card(c, "securite", `c-sec-health-${c.id}-${c.health.date}`, `${first} a répondu « oui » au questionnaire santé`,
-      `Oui à : ${joinFr(yes.slice(0, 3)) || "une question"}${yes.length > 3 ? ` et ${plural(yes.length - 3, "autre")}` : ""}. ${wait} Confirme que tu en as tenu compte.`,
+      : `Ses séances ne sont pas bloquées : son app lui a donné un conseil pour ${said.unsure.length ? "chaque réponse" : "chaque « oui »"}.`;
+    out.push(card(c, "securite", `c-sec-health-${c.id}-${c.health.date}`, `${first} a répondu « ${said.word} » au questionnaire santé`,
+      `${list}. ${wait} Confirme que tu en as tenu compte.`,
       cap(t), [{ id: "vu", label: coachWord, primary: true }, { id: "repondre", label: "Répondre" }, { id: "ouvrir", label: "Voir les réponses" }],
       { kind: "sante", date: c.health.date }));
   }
@@ -612,9 +613,13 @@ export function draftFor(world, cardLike, now) {
   const pick = (/** @type {string[]} */ list) => variant(list, key);
   switch (cardLike.type) {
     case "securite": {
-      if (ref.kind === "sante") return pick([
-        `Bonjour ${first}, j'ai bien vu ta réponse au questionnaire santé. Avant qu'on démarre, parles-en à ton médecin et dis-moi son avis : j'adapterai le programme en conséquence.`,
-        `Merci pour tes réponses, ${first}. Tu as répondu « oui » à une question : prends l'avis d'un professionnel de santé avant de reprendre, et tiens-moi au courant. On construira la suite ensemble.`,
+      // Feu vert à demander, ou simple précision : le message suit ce que l'app fait vraiment de ses séances.
+      if (ref.kind === "sante") return needsClearance(c.health) ? pick([
+        `Bonjour ${first}, j'ai bien vu tes réponses au questionnaire santé. Avant les séances normales, parles-en à ton médecin et dis-moi son avis : j'adapterai le programme en conséquence.`,
+        `Merci pour tes réponses au questionnaire santé, ${first}. Prends l'avis d'un médecin avant les séances normales, et tiens-moi au courant. On construira la suite ensemble.`,
+      ]) : pick([
+        `Bonjour ${first}, j'ai bien vu tes réponses au questionnaire santé. Dis-m'en un peu plus quand tu peux : depuis quand, ce qui te gêne, ce qu'en dit ton médecin. J'adapterai ton programme en conséquence.`,
+        `Merci pour tes réponses au questionnaire santé, ${first}. Raconte-moi ce qui te gêne au quotidien et pendant l'effort : on ajuste ton programme ensemble.`,
       ]);
       if (ref.kind === "perte") return pick([
         `${first}, tu perds du poids plus vite que prévu ces dernières semaines. On va remonter un peu les apports pour aller à un rythme plus durable. Comment tu te sens en ce moment ?`,

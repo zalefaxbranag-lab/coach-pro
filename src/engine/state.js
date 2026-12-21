@@ -16,6 +16,7 @@ import { seanceNom, doneOf, deNom, low, lateTxt } from "./words.js";
 import { arr } from "./ops.js";
 import { recordsOfDay, recordsWord } from "./records.js";
 import { activeAlertsOf, alertTitle } from "./alerts.js";
+import { flaggedAnswers } from "../domain/health.js";
 import { pausesOf, offIn, resumedOn } from "./pause.js";
 
 /** @typedef {import("../lib/types.js").World} World */
@@ -96,7 +97,7 @@ export function clientState(world, clientId, now) {
   const live = sessionInProgress(world, c.id, now);
   if (live) return out("info", "En séance", "dumbbell", `${first} est en séance : ${liveWords(live).text}.`);
   // Sécurité
-  if (c.health && c.health.flagged && !c.health.coachAck) return out("danger", "Sécurité", "shield-alert", `${first} a répondu « oui » au questionnaire santé.`);
+  if (c.health && c.health.flagged && !c.health.coachAck) return out("danger", "Sécurité", "shield-alert", `${first} a répondu « ${flaggedAnswers(c.health).word} » au questionnaire santé.`);
   // Douleur à partir du seuil : transmise quel que soit le consentement « forme », comme la carte Sécurité (queue.js) ;
   // « Sécurité » tant que sa carte n'est pas traitée, comme une alerte.
   for (const date of [today, shift(today, -1)]) {

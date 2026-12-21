@@ -148,6 +148,21 @@ export const HEALTH_SHORT = Object.freeze(/** @type {Record<string, string>} */ 
   autre: "autre raison de faire attention",
 }));
 
+/**
+ * Réponses à signaler, telles qu'elles ont été données : `yes`, les « oui » ; `unsure`, les « je ne sais pas »
+ * (enregistrés « oui » par prudence, jamais dits « oui » à la place de l'élève) ; `word`, celle d'un titre : « oui » s'il
+ * y en a un, sinon « je ne sais pas ».
+ * @param {{ answers?: Record<string, boolean>, unsure?: string[] }|null|undefined} h
+ * @returns {{ yes: string[], unsure: string[], word: "oui"|"je ne sais pas" }}
+ */
+export function flaggedAnswers(h) {
+  const a = h && h.answers && typeof h.answers === "object" ? h.answers : {};
+  const nsp = new Set(h && Array.isArray(h.unsure) ? h.unsure : []);
+  const ids = HEALTH_IDS.filter(id => a[id] === true);
+  const yes = ids.filter(id => !nsp.has(id)), unsure = ids.filter(id => nsp.has(id));
+  return { yes, unsure, word: !yes.length && unsure.length ? "je ne sais pas" : "oui" };
+}
+
 /** Questions dont un « oui » demande le feu vert d'un médecin avant une vraie séance. */
 export const CLEARANCE_IDS = Object.freeze(["avis_medecin", "douleur_poitrine", "malaise"]);
 

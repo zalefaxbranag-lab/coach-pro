@@ -334,6 +334,8 @@ function EditView({ base, saved }) {
     const seen = client && !isOld && !isNext && before && after ? E.studentChanges(before, token, client.id, was, after, at).length : 0;
     const msg = client && isNext && pending ? dot(`Enregistré. ${client.firstName} commencera cette version ${pending.startsOn ? `le ${dayLabel(pending.startsOn)}` : pending.when}`)
       : client && (isOld || !seen) ? "Enregistré."
+      // Invitation pas encore ouverte : personne ne « voit » encore rien.
+      : client && E.awaitingInvite(client, E.daysOf(token, client.id)) ? `Enregistré dans le programme ${client.provisionalName ? "de ton élève" : deNom(client.firstName)}.`
       : client ? `Enregistré. ${client.firstName} voit ces changements à sa prochaine séance.`
       : nIssues ? `Programme enregistré. ${nIssues > 1 ? `${nIssues} points` : "1 point"} à vérifier.` : "Programme enregistré.";
     toast(msg, { tone: "ok", undo: () => store.revert(token) });

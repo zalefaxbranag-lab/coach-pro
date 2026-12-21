@@ -12,13 +12,14 @@ import {
   todayTitle,
   logSetCounts, setsWords, warmWord, planWords, liveWords, // comptes d'une séance, les mêmes que chez l'élève (NE-06, NC-06)
 } from "../../engine/index.js";
-import { getExercise } from "../../domain/exercises.js";
+import { getExercise, isPerHand } from "../../domain/exercises.js";
 import { zoneLabel } from "../../domain/zones.js";
 import { Badge, Status, ProgressBar, Notice, Empty, Button, Stepper, Check, Chips, Chip, Segmented } from "../../ui/components.js";
 import { WeekDots } from "../../ui/charts.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
-import { useToast } from "../../ui/screen.js";
+import { useToast, useConfirm } from "../../ui/screen.js";
+import { oddValues } from "../student/session-plan.js";
 import { asSeenBy, nothingLine, keepUnits, deNom, LEVEL_LABEL } from "./queue-logic.js";
 import { MoveSheet } from "../shared/move-sheet.js";
 import { recordsOfSets, recordsList, breakSaid, breakWords } from "../../engine/index.js";
@@ -320,6 +321,7 @@ function plannedSessionId(w, clientId, date, now) {
  */
 export function LogSessionSheet({ w, clientId, date, now, onClose, onDone }) {
   const toast = useToast();
+  const confirm = useConfirm();
   const client = clientOf(w, clientId);
   const program = programFor(w, clientId);
   const tz = client ? tzOf(client) : "Europe/Paris";
@@ -353,7 +355,14 @@ export function LogSessionSheet({ w, clientId, date, now, onClose, onDone }) {
   const chosen = items.filter(it => rows[it.itemId] && rows[it.itemId].on);
   const when = day === today ? "aujourd'hui" : fmtDayRel(day, today);
 
-  const save = () => {
+  const save = async () => {
+    // Un chiffre étonnant (140 kg au lieu de 14) : la même question que dans la séance de l'élève, avant qu'il devienne un
+    // record et la charge de la prochaine fois.
+    for (const it of chosen) {
+      const r = rows[it.itemId], p = it.sets[0] || /** @type {any} */ ({});
+      const odd = oddValues({ reps: r.reps ?? undefined, kg: r.kg ?? undefined, sec: r.sec ?? undefined }, p, isPerHand(it.exerciseId || ""));
+      if (odd && !(await confirm({ title: `${it.name} : ${odd.title}`, text: odd.text, confirmLabel: "Oui, c'est bien ça", cancelLabel: "Corriger" }))) { setOpen(it.itemId); return; }
+    }
     /** @type {any[]} */
     const sets = [];
     for (const it of chosen) {
