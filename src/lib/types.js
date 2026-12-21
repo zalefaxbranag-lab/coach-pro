@@ -90,7 +90,8 @@
  * @typedef {{ id:string, at:number, kind:'coeur'|'malaise'|'respiration'|'idees_noires'|'autre', note?:string,
  *   logId?:string, source?:'texte', msgId?:string, withdrawnAt?:number }} Alert */
 /** @typedef {{ at:number, sleepH?:number, sleep?:1|2|3, energy?:1|2|3,
- *   pain:{zone:string, score:number, note?:string}|null }} Readiness */
+ *   pain:{zone:string, score:number, note?:string}|null, afterSick?:'oui'|'unpeu' }} Readiness
+ * afterSick : réponse à « Tu vas mieux ? » le lendemain d'un jour malade (« un peu » : séance légère ce jour-là). */
 /** @typedef {{ id:string, sessionId:string, name:string, mode:'normale'|'prudente'|'legere',
  *   status:'en_cours'|'faite'|'abandonnee', startedAt:number, endedAt?:number, sets:SetLog[], rpe?:number,
  *   note?:string, by:'eleve'|'coach', subs:{itemId:string, from:string, to:string, why:string}[],

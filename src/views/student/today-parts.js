@@ -1,18 +1,21 @@
 // @ts-check
 /* Aujourd'hui : les cartes secondaires. Forme du jour en trois touches, reçus (décisions du moteur, annulables),
-   pesée, repas, habitudes. Chaque geste écrit tout de suite dans le monde, avec « Annuler ». */
+   pesée, repas, habitudes. Chaque geste écrit tout de suite dans le monde, avec « Annuler ». Pesée et repas disent
+   toujours si le coach les voit (partage choisi par l'élève). */
 import { html, useState } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { cap, kg as fmtKg, num, plural } from "../../lib/format.js";
-import { fmtAgo, fmtTime } from "../../lib/dates.js";
+import { diffDays, fmtAgo, fmtTime, isKey } from "../../lib/dates.js";
 import * as E from "../../engine/index.js";
 import { Button, Card, IconButton, Input, Notice, ProgressBar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { NumField } from "./session-ui.js";
 import { modeBadge } from "./session.js";
+import { dayRef } from "./today-follow.js";
+import { consentReceipt } from "./privacy-scopes.js";
 
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../lib/types.js").World} World */
@@ -21,7 +24,7 @@ import { modeBadge } from "./session.js";
 
 const cx = (/** @type {any[]} */ ...a) => a.filter(Boolean).join(" ");
 
-/** Le même libellé partout pour la dictée (en-tête et carte d'Aujourd'hui, carte Repas). */
+/** Le libellé de la dictée : une seule entrée, la carte d'Aujourd'hui (EQ-23, ED-25). */
 export const DICTATE = "Dis-moi ce que tu as fait";
 
 /* ================= Mots de la forme ================= */
@@ -46,16 +49,25 @@ export function readinessWords(r) {
 /* ================= Forme du jour, en trois touches ================= */
 
 /**
- * Trois rangées (sommeil, énergie, douleur). Dès que sommeil et énergie sont choisis et « pas de douleur », c'est
- * enregistré ; « Oui » à la douleur ouvre l'écran complet (zone, intensité) avec les deux premières réponses.
- * @param {{ base: string, me: Client, plan: TodayPlan }} p
+ * Trois rangées (sommeil, énergie, douleur). Dès que sommeil et énergie sont choisis et la douleur connue (« Aucune »,
+ * ou déjà notée aujourd'hui : suivi de la douleur, « J'ai mal »), c'est enregistré, sans effacer la douleur notée ;
+ * « Oui » à la douleur ouvre l'écran complet (zone, intensité) avec les deux premières réponses. `compact` (jours de
+ * repos, EQ-08) : la carte tient sur une ligne et s'ouvre d'un geste.
+ * @param {{ base: string, me: Client, plan: TodayPlan, compact?: boolean }} p
  */
-export function ReadinessQuick({ base, me, plan }) {
+export function ReadinessQuick({ base, me, plan, compact = false }) {
   const nav = useNav();
   const toast = useToast();
+  // Forme commencée aujourd'hui sans sommeil ni énergie : une douleur (ou « plus de douleur ») déjà dite.
+  const part = plan.readiness && !plan.readiness.sleep ? plan.readiness : null;
+  const told = !!part && part.pain !== undefined;
+  const painNow = told ? E.painOf(part) : null;
   const [sleep, setSleep] = useState(/** @type {number|null} */ (null));
   const [energy, setEnergy] = useState(/** @type {number|null} */ (null));
-  const [noPain, setNoPain] = useState(false);
+  const [picked, setNoPain] = useState(false);
+  // « Aucune » : choisie ici, ou déjà dite aujourd'hui (suivi de la douleur à 0).
+  const noPain = picked || (told && !painNow);
+  const [open, setOpen] = useState(!compact);
   const r = plan.readiness && plan.readiness.sleep ? plan.readiness : null;
   if (r) {
     return html`<${Card}>
@@ -70,11 +82,24 @@ export function ReadinessQuick({ base, me, plan }) {
       </div>
     <//>`;
   }
+  if (!open) {
+    return html`<${Card}>
+      <div class="sa-formdone sc-formfold">
+        <span class="tile" aria-hidden="true"><${Icon} name="activity" /></span>
+        <div class="grow stack" style="--gap:2px">
+          <div class="strong">Ta forme du jour</div>
+          <div class="small sub">${painNow ? `Douleur notée : ${E.zoneLe(painNow.zone)}, ${painNow.score}/10. Et ta nuit ?` : "Une mauvaise nuit, une douleur ? Note-le ici."}</div>
+        </div>
+        <${Button} kind="secondary" size="s" onClick=${() => { haptic("tick"); setOpen(true); }}>Noter<//>
+      </div>
+    <//>`;
+  }
   /** @param {number|null} s @param {number|null} e @param {boolean} none */
   const maybeSave = (s, e, none) => {
-    if (!s || !e || !none) return;
+    if (!s || !e || !(none || painNow)) return;
     const at = Date.now();
-    const token = store.update("Forme du jour", x => E.saveReadiness(x, { clientId: me.id, sleep: s, energy: e }, at));
+    const pain = !none && painNow ? { zone: painNow.zone, score: painNow.score } : null;
+    const token = store.update("Forme du jour", x => E.saveReadiness(x, { clientId: me.id, sleep: s, energy: e, ...(pain ? { pain } : {}) }, at));
     if (!token) { toast("Forme non enregistrée. Réessaie.", { tone: "danger" }); return; }
     haptic("success");
     const after = plan.kind === "seance" ? E.todayFor(token, me.id, at) : null;
@@ -88,6 +113,7 @@ export function ReadinessQuick({ base, me, plan }) {
         <${Icon} name=${o.icon} /><span>${o.label}</span></button>`)}
     </div>
   </div>`;
+  const painLink = `${base}/forme?sommeil=${sleep || ""}&energie=${energy || ""}&douleur=1${painNow ? `&zone=${painNow.zone}` : ""}`;
   return html`<${Card}>
     <div class="sa-quick">
       <div class="between"><div class="strong">Ta forme du jour</div><button type="button" class="sa-link" onClick=${() => nav.go(`${base}/forme`)}>Détails<${Icon} name="chevron-right" size=${16} /></button></div>
@@ -97,8 +123,11 @@ export function ReadinessQuick({ base, me, plan }) {
       <div class="sa-qrow">
         <span class="sa-qrow-k">Douleur</span>
         <div class="sa-qrow-opts two" role="group" aria-label="Douleur">
-          <button type="button" aria-pressed=${String(noPain)} onClick=${() => { haptic("tick"); setNoPain(true); maybeSave(sleep, energy, true); }}><${Icon} name="circle-check" /><span>Aucune</span></button>
-          <button type="button" aria-pressed="false" onClick=${() => nav.go(`${base}/forme?sommeil=${sleep || ""}&energie=${energy || ""}&douleur=1`)}><${Icon} name="hand" /><span>Oui</span></button>
+          ${painNow
+            ? html`<button type="button" aria-pressed="true" onClick=${() => nav.go(painLink)}><${Icon} name="hand" /><span>${cap(E.zoneLe(painNow.zone))} · ${painNow.score}/10</span></button>
+              <button type="button" aria-pressed="false" onClick=${() => nav.go(painLink)}><${Icon} name="pencil" /><span>Changer</span></button>`
+            : html`<button type="button" aria-pressed=${String(noPain)} onClick=${() => { haptic("tick"); setNoPain(true); maybeSave(sleep, energy, true); }}><${Icon} name="circle-check" /><span>Aucune</span></button>
+              <button type="button" aria-pressed="false" onClick=${() => nav.go(painLink)}><${Icon} name="hand" /><span>Oui</span></button>`}
         </div>
       </div>
     </div>
@@ -119,6 +148,7 @@ export function Receipts({ me, w, now }) {
   const list = E.receiptsFor(w, me.id, now).filter(r => r.decision.kind !== "journee_recalculee");
   if (!list.length) return null;
   const shown = all ? list : list.slice(0, 3);
+  const today = E.todayOf(me, now);
   /** @param {string} id */
   const undo = id => {
     const at = Date.now();
@@ -130,17 +160,36 @@ export function Receipts({ me, w, now }) {
   return html`<section class="section" aria-labelledby="sa-rec-h">
     <div class="section-head"><h2 class="h3" id="sa-rec-h">Ce qui a bougé</h2>${list.length > 3 && html`<button type="button" class="sa-link" onClick=${() => setAll(!all)}>${all ? "Moins" : `Tout (${list.length})`}</button>`}</div>
     <div class="list">
-      ${shown.map(r => html`<div class="row sa-receipt" key=${r.decision.id}>
+      ${shown.map(r => { const v = receiptView(r.decision, r.text, today, me); return html`<div class="row sa-receipt" key=${r.decision.id}>
         <span class="tile neutral" aria-hidden="true"><${Icon} name=${r.decision.family === "progression" ? "trending-up" : r.decision.kind === "exercice_remplace" || r.decision.kind === "exercice_retire" ? "repeat" : "calendar-clock"} /></span>
         <span class="grow stack" style="--gap:2px">
-          <span class="title wrap-any">${r.decision.title}</span>
-          <span class="subline wrap-any">${r.text}</span>
-          <span class="xs muted">${fmtAgo(r.decision.at, now)}${r.decision.status === "annulee" ? " · annulée" : ""}</span>
+          <span class="title wrap-any">${v.title}</span>
+          <span class="subline wrap-any">${v.text}</span>
+          <span class="xs muted">${v.past ? "" : fmtAgo(r.decision.at, now)}${r.decision.status === "annulee" ? `${v.past ? "" : " · "}annulée` : ""}</span>
         </span>
         ${r.canUndo && html`<${Button} kind="ghost" size="s" icon="undo-2" onClick=${() => undo(r.decision.id)}>Annuler<//>`}
-      </div>`)}
+      </div>`; })}
     </div>
   </section>`;
+}
+
+/* « … retiré aujourd'hui », « … pour aujourd'hui », « aujourd'hui » : ce qu'un reçu d'un jour d'avant ne dit plus. */
+const TODAY_END = / aujourd'hui$/;
+const FOR_TODAY = / pour aujourd'hui/g;
+const TODAY_WORD = /aujourd'hui/g;
+
+/**
+ * Un reçu tel que l'élève le lit aujourd'hui (EQ-19). Un exercice remplacé ou retiré un jour d'avant ne dit plus
+ * « aujourd'hui » : « Lundi : Tirage horizontal retiré », « Pas le matériel : Tirage horizontal retiré. ».
+ * @param {import("../../lib/types.js").Decision} d @param {string} text @param {string} today @param {Client} me
+ * @returns {{title: string, text: string, past: boolean}}
+ */
+export function receiptView(d, text, today, me) {
+  const sub = d.kind === "exercice_remplace" || d.kind === "exercice_retire";
+  const day = d.data && isKey(d.data.date) ? d.data.date : E.todayOf(me, d.at);
+  if (!sub || day >= today) return { title: d.title, text, past: false };
+  const what = d.title.replace(TODAY_END, "");
+  return { title: `${cap(dayRef(day, today))} : ${what}`, text: text.replace(FOR_TODAY, "").replace(TODAY_WORD, "ce jour-là"), past: true };
 }
 
 /* ================= Pesée ================= */
@@ -152,8 +201,23 @@ export function lastWeigh(days, today) {
   return null;
 }
 
-/** @param {{ me: Client, w: World, today: string }} p */
-export function WeighCard({ me, w, today }) {
+/**
+ * La carte Pesée s'affiche-t-elle (ED-04) ? En solo : selon le niveau ou l'objectif de poids. Avec un coach : seulement
+ * si l'élève partage son poids, ou s'il se pèse déjà de lui-même (dernière pesée de moins de 60 jours) ; jamais
+ * d'office le premier jour.
+ * @param {Client} me @param {Record<string, Day>} days @param {string} today @param {boolean} solo
+ */
+export function weighShown(me, days, today, solo) {
+  const level = me.level || "essentiel";
+  const wanted = level !== "essentiel" || !!(me.goal && me.goal.targetKg);
+  if (solo) return wanted;
+  const shared = !!(me.consent && me.consent.corps === true);
+  const recent = lastWeigh(days, today);
+  return (shared && wanted) || (!!recent && diffDays(recent.date, today) <= 60);
+}
+
+/** @param {{ me: Client, w: World, today: string, coach?: string|null }} p */
+export function WeighCard({ me, w, today, coach = null }) {
   const toast = useToast();
   const days = E.daysOf(w, me.id);
   const cur = days[today] && days[today].weight ? days[today].weight : null;
@@ -170,12 +234,14 @@ export function WeighCard({ me, w, today }) {
     setEdit(false);
     toast(`Pesée notée : ${fmtKg(v)}.`, { icon: "scale", undo: () => store.revert(token) });
   };
+  // Qui voit le poids : dit sur la carte, selon le partage choisi par l'élève (ED-04).
+  const seen = coach ? (me.consent && me.consent.corps === true ? `Visible par ${coach}.` : `Rien que pour toi : ${coach} ne voit pas ton poids.`) : "";
   if (cur && !edit) {
     return html`<${Card}>
       <div class="hstack">
         <span class="tile" aria-hidden="true"><${Icon} name="scale" /></span>
         <div class="grow stack" style="--gap:2px"><div class="small muted">Pesée du jour</div><div class="mid-num">${fmtKg(cur.kg)}</div>
-          <div class="xs muted">Notée à ${fmtTime(cur.at, E.tzOf(me))}</div></div>
+          <div class="xs muted">Notée à ${fmtTime(cur.at, E.tzOf(me))}${seen ? ` · ${seen}` : ""}</div></div>
         <${Button} kind="ghost" size="s" onClick=${() => { setVal(cur.kg); setEdit(true); }}>Modifier<//>
       </div>
     <//>`;
@@ -183,7 +249,8 @@ export function WeighCard({ me, w, today }) {
   return html`<${Card}>
     <div class="stack" style="--gap:10px">
       <div class="hstack"><span class="tile" aria-hidden="true"><${Icon} name="scale" /></span>
-        <div class="grow"><div class="strong">Pesée</div><div class="xs muted">${last ? `Dernière : ${fmtKg(last.kg)}` : "Le matin, à jeun : c'est le plus fiable."}</div></div></div>
+        <div class="grow"><div class="strong">Pesée</div><div class="xs muted">${last ? `Dernière : ${fmtKg(last.kg)}` : "Facultatif, quand tu veux."}</div>
+          ${seen && html`<div class="xs muted">${seen}</div>`}</div></div>
       <div class="sa-weigh">
         <${NumField} value=${val} onChange=${setVal} step=${0.1} min=${25} max=${350} unit="kg" label="Poids" decimals=${1}
           placeholder="—" from=${me.goal && typeof me.goal.targetKg === "number" ? me.goal.targetKg : 70} />
@@ -254,9 +321,11 @@ export function macrosNote(n) {
   return "Cibles du jour atteintes.";
 }
 
-/** Sous-ligne d'un repas : chiffres seulement si le mode en montre. @param {import("../../lib/types.js").Meal} m @param {MealsSummary['perMeal']} per @param {string} [tz] */
+/** Sous-ligne d'un repas : son moment (« Midi », EQ-24), l'heure, et les chiffres seulement si le mode en montre.
+ * @param {import("../../lib/types.js").Meal} m @param {MealsSummary['perMeal']} per @param {string} [tz] */
 export function mealSubline(m, per, tz) {
-  const time = typeof m.at === "number" ? fmtTime(m.at, tz) : "";
+  const moment = E.mealMoment(m, tz);
+  const time = [moment ? E.MEAL_MOMENTS[moment] : "", typeof m.at === "number" ? fmtTime(m.at, tz) : ""].filter(Boolean).join(" · ");
   if (per === "rien") return time;
   const kcal = typeof m.kcal === "number" ? `${num(m.kcal, 0)} kcal` : "";
   const prot = per === "macros" && typeof m.protein === "number" ? `${num(m.protein, 0)} g de protéines` : "";
@@ -265,26 +334,51 @@ export function mealSubline(m, per, tz) {
   return cap([time, ...tail].filter(Boolean).join(" · "));
 }
 
-/** @param {{ base: string, me: Client, w: World, plan: TodayPlan }} p */
-export function MealsCard({ base, me, w, plan }) {
-  const nav = useNav();
+/** Message quand le texte ne contient aucun aliment reconnu (EQ-24). */
+export const NO_FOOD = "Je n'ai pas reconnu d'aliment : écris par exemple « pâtes, salade ».";
+/** Réponse quand l'élève dit avoir craqué ou culpabiliser (EQ-24) : jamais de jugement. */
+export const NO_GUILT = "Un repas ne gâche rien. On continue.";
+
+/**
+ * Repas : le champ texte seul (une seule entrée de dictée, sur Aujourd'hui). Le texte reste tel que l'élève l'a écrit ;
+ * un texte sans aliment reconnu se fait confirmer, un texte vide de sens est refusé (EQ-24). La carte dit si le coach
+ * voit les repas, et propose de les partager quand il ne les voit pas (EQ-09).
+ * @param {{ me: Client, w: World, plan: TodayPlan, coach?: string|null }} p
+ */
+export function MealsCard({ me, w, plan, coach = null }) {
   const toast = useToast();
   const [text, setText] = useState("");
+  const [check, setCheck] = useState(/** @type {{text: string, status: 'inconnu'|'vide'}|null} */ (null));
   const n = plan.nutrition;
   const day = E.daysOf(w, me.id)[plan.date];
   const meals = day && Array.isArray(day.meals) ? day.meals : [];
   const sum = n ? mealsSummary(n, meals.length) : null;
   const tz = E.tzOf(me);
-  const add = () => {
+  /** @param {boolean} [anyway] noter même sans aliment reconnu */
+  const add = (anyway = false) => {
     const t = text.trim();
     if (!t) return;
+    const chk = E.mealCheck(t);
+    if (chk.status === "vide" || (chk.status === "inconnu" && !anyway)) { haptic("warn"); setCheck({ text: t, status: chk.status }); return; }
     const at = Date.now();
     const token = store.update("Repas noté", x => E.logMeal(x, { clientId: me.id, text: t }, at));
-    if (!token) { toast("Repas non compris. Écris par exemple « poulet riz haricots ».", { tone: "danger" }); return; }
+    if (!token) { setCheck({ text: t, status: "vide" }); return; }
     haptic("ok");
     setText("");
-    toast("Repas noté.", { icon: "utensils", undo: () => store.revert(token) });
+    setCheck(null);
+    toast(chk.feeling ? `Repas noté. ${NO_GUILT}` : "Repas noté.", { icon: chk.feeling ? "heart" : "utensils", undo: () => store.revert(token) });
   };
+  const share = () => {
+    if (!coach) return;
+    const at = Date.now();
+    const token = store.update("Repas partagés", x => E.setConsent(x, { clientId: me.id, scope: "nutrition", value: true }, at));
+    if (!token) return;
+    haptic("ok");
+    toast(consentReceipt("nutrition", true, coach), { icon: "eye", undo: () => store.revert(token) });
+  };
+  // Modes chiffrés : la raison parle de la cible ; qui voit les repas est dit en plus (en « habitudes », la raison le dit).
+  const privacy = n && n.shared === false && n.mode !== "habitudes" && coach ? `${coach} ne voit pas tes repas : c'est pour toi.` : "";
+  const pending = check && check.text === text.trim() ? check : null;
   /** @param {string} id @param {string} label */
   const remove = (id, label) => {
     const at = Date.now();
@@ -293,7 +387,7 @@ export function MealsCard({ base, me, w, plan }) {
     toast(`Repas retiré : ${label}.`, { icon: "trash-2", undo: () => store.revert(token) });
   };
   return html`<section class="section" aria-labelledby="sa-meals-h">
-    <div class="section-head"><h2 class="h3" id="sa-meals-h">Repas</h2><span class="small muted">${plural(meals.length, "repas", "repas")}</span></div>
+    <div class="section-head"><h2 class="h3" id="sa-meals-h">Repas</h2>${meals.length > 0 && html`<span class="small muted">${plural(meals.length, "repas", "repas")}</span>`}</div>
     <${Card}>
       <div class="stack" style="--gap:12px">
         ${sum && (sum.lines.length > 0 || sum.bars.length > 0 || sum.note || sum.why) && html`<div class="stack" style="--gap:10px">
@@ -304,6 +398,8 @@ export function MealsCard({ base, me, w, plan }) {
           </div>`)}
           ${sum.note && html`<div class="small sub">${sum.note}</div>`}
           ${sum.why && html`<div class="xs muted">${sum.why}</div>`}
+          ${privacy && html`<div class="xs muted">${privacy}</div>`}
+          ${n && n.shared === false && coach && html`<div><button type="button" class="sa-link" onClick=${share}><${Icon} name="eye" size=${16} />Partager avec ${coach}</button></div>`}
         </div>`}
         ${meals.length > 0 && html`<div class="list plain sa-meals">
           ${meals.map(m => html`<div class="row" key=${m.id}>
@@ -313,10 +409,13 @@ export function MealsCard({ base, me, w, plan }) {
           </div>`)}
         </div>`}
         <div class="sa-mealadd">
-          <${Input} value=${text} onInput=${setText} placeholder="Ex. : poulet, riz, haricots verts" label="Noter un repas" onEnter=${add} enterKeyHint="send" maxLength=${300} />
-          <${Button} icon="plus" onClick=${add} disabled=${!text.trim()}>Noter<//>
+          <${Input} value=${text} onInput=${setText} placeholder="Ex. : poulet, riz, haricots verts" label="Noter un repas" onEnter=${() => add(false)} enterKeyHint="send" maxLength=${300} />
+          <${Button} icon="plus" onClick=${() => add(false)} disabled=${!text.trim()}>Noter<//>
         </div>
-        <${Button} kind="soft" icon="mic" block onClick=${() => nav.go(`${base}/dicter`)}>${DICTATE}<//>
+        ${pending && html`<div class="sc-mealcheck" role="alert">
+          <span>${NO_FOOD}</span>
+          ${pending.status === "inconnu" && html`<button type="button" class="sa-link" onClick=${() => add(true)}>Noter quand même</button>`}
+        </div>`}
       </div>
     <//>
   </section>`;

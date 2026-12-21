@@ -14,8 +14,9 @@ export { todayPlan, todayFor, sessionInProgress, alternativeFor, zonesOf } from 
 export { blockLabel, describeBlock } from "../domain/program.js";
 export { nextTarget, itemHistory, incrementFor, recordable, isRecordSet, mainItemsOf } from "./progression.js";
 export { readinessMode, painOf, longPain, zoneAu, zoneLe, zoneDu, isSeverePain, severePainWhy, SEVERE_PAIN, SEVERE_PAIN_DO, SEVERE_PAIN_STEPS, PAIN_WATCH } from "./readiness.js";
+export { painAnswered, painToFollow, recoveryToFollow, PAIN_FOLLOW, PAIN_WORSE, AFTER_SICK_SOFT } from "./readiness.js";
 export { metrics, rapidLoss, plannedIn, exerciseSeries, weightSeries, weeklyAdherence, exercisesOf, recordsOf, sessionList, freeList, freeOf, PRS_MAX } from "./metrics.js";
-export { nutritionFor, baseTargets, nutritionModeOf, coachTargetsOf, targetFor, weekIntake, NUTRITION_MODES } from "./nutrition.js";
+export { nutritionFor, baseTargets, nutritionModeOf, coachTargetsOf, targetFor, weekIntake, NUTRITION_MODES, mealCheck, mealEmpty, mealMoment, MEAL_MOMENTS } from "./nutrition.js";
 export { alertsOf, activeAlertsOf, withdrawable, ALERT_LABELS, ALERT_KINDS } from "./alerts.js";
 export { weeklyCheckin, currentCheckin, dueOf, checkinId, checkinOpen, autoSummary } from "./checkin.js";
 export { queue, allClear, draftFor, decisionSentence, MAX_CARDS, forfaitSoon, FORFAIT_SOON_LEFT, FORFAIT_SOON_DAYS } from "./queue.js";
@@ -25,7 +26,7 @@ export { autopilot, SAVED_MINUTES } from "./autopilot.js";
 export { cycleInfo, coachCycleView } from "./cycle.js";
 export { doneOf } from "./words.js";
 export {
-  saveReadiness, setSick, startSession, logSet, logSets, updateSet, removeSet, substituteItem, reportPain, finishSession,
+  saveReadiness, setSick, answerRecovery, startSession, logSet, logSets, updateSet, removeSet, substituteItem, reportPain, finishSession,
   abandonSession, logWeight, logMeal, removeMeal, setHabit, logCycle, setCycleSettings, sendMessage, react, markSeen,
   submitCheckin, validateCheckin, setConsent, coachViewed, answerHealth, ackHealth, addZone, removeZone, acceptInvite,
   approveDecision, refuseDecision, undoDecision, cardDone, cardLater, assignProgram, propagateTemplate, updateProgram,

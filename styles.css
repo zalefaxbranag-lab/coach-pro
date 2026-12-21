@@ -139,6 +139,8 @@ img, svg { display: block; }
 .tabbar button[aria-current="page"] svg { stroke-width: 2.3; }
 .tabbar .dot { position: absolute; top: 5px; left: calc(50% + 7px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--danger-fill); color: #fff; font-size: 11px; font-weight: 760; display: grid; place-items: center; font-variant-numeric: tabular-nums; box-shadow: 0 0 0 2px var(--surface); }
 .tabbar .lbl { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 2px; }
+/* iPhone SE (320 px) : les libellés tiennent en entier (« Aujourd'hui », EQ-34) ; les points de suspension restent un repli. */
+@container screen (max-width: 360px) { .tabbar button { font-size: 10px; letter-spacing: -.01em; } .tabbar .lbl { padding: 0 1px; } }
 
 /* ---------- Barre latérale (large) ---------- */
 .sidebar { display: none; }

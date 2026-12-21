@@ -14,7 +14,7 @@ import { stopScreenFor } from "../ai/safety.js";
 /** @typedef {'coeur'|'malaise'|'respiration'|'idees_noires'|'autre'} StopKind */
 /** Où le signe est décrit : "seance" (pendant l'effort, par défaut) ou "repos" (fil, assistant, forme du jour).
  * @typedef {'seance'|'repos'} StopWhere */
-/** @typedef {{ toast: (text: string, opts?: ToastOpts) => string, dismiss: (id: string) => void,
+/** @typedef {{ toast: (text: string, opts?: ToastOpts) => string, dismiss: (id: string) => void, leave: () => void,
  *   confirm: (opts: ConfirmOpts) => Promise<boolean>, stop: (kind?: StopKind, where?: StopWhere) => void }} ScreenApi */
 
 /** @type {any} */
@@ -22,7 +22,7 @@ const Ctx = createContext(null);
 
 /** Repli hors écran (tests) : rien ne casse. @type {ScreenApi} */
 const fallback = {
-  toast: () => "", dismiss: () => {},
+  toast: () => "", dismiss: () => {}, leave: () => {},
   confirm: async opts => (typeof confirm === "function" ? confirm(opts.title) : false),
   stop: () => {},
 };
@@ -84,6 +84,32 @@ export function toastClearance(box) {
   return clear > 0 ? Math.round(clear + 10) : 0;
 }
 
+/* Règle : un toast ne suit pas l'utilisateur d'un écran à l'autre (EQ-21). En changeant d'écran (`useLeaveToasts`) ou
+   en ouvrant une feuille, seuls restent les toasts lancés par le geste qui a changé l'écran (« Séance enregistrée »,
+   puis retour à l'accueil), et depuis moins de LEAVE_GRACE : celui de l'écran d'avant (forme notée, puis
+   « Commencer ») ne couvre plus le titre d'une feuille ni la carte de série. */
+const LEAVE_GRACE = 1200;
+
+/** Dernier geste de l'utilisateur (toucher, touche) : celui qui change l'écran ou ouvre une feuille. */
+let lastGesture = 0;
+let listening = false;
+function listenGestures() {
+  if (listening || typeof document === "undefined") return;
+  listening = true;
+  const mark = () => { lastGesture = Date.now(); };
+  document.addEventListener("pointerdown", mark, { capture: true, passive: true });
+  document.addEventListener("keydown", mark, { capture: true, passive: true });
+}
+
+/**
+ * Toasts qui restent quand l'écran change : ceux lancés après le dernier geste (par lui), depuis moins de LEAVE_GRACE.
+ * @template {{born: number}} T @param {T[]} list @param {number} now @param {number} gesture instant du dernier geste
+ * @returns {T[]}
+ */
+export function leavingToasts(list, now, gesture) {
+  return list.filter(t => t.born >= gesture && now - t.born < LEAVE_GRACE);
+}
+
 /** Écrans affichés (le plus récent en dernier) : les messages de l'app elle-même y passent. @type {{api: ScreenApi, el: () => HTMLElement|null}[]} */
 const hosts = [];
 /** Messages arrivés quand aucun écran n'était affiché (chargement). @type {{text: string, opts: ToastOpts}[]} */
@@ -102,7 +128,7 @@ export function appToast(text, opts = {}) {
 
 /** @param {{ class?: string, noTabs?: boolean, children?: any }} props */
 export function Screen({ class: cls = "", noTabs = false, children }) {
-  const [toasts, setToasts] = useState(/** @type {(ToastOpts & {id: string, text: string})[]} */ ([]));
+  const [toasts, setToasts] = useState(/** @type {(ToastOpts & {id: string, text: string, born: number})[]} */ ([]));
   const [dialog, setDialog] = useState(/** @type {(ConfirmOpts & {resolve: (v: boolean) => void})|null} */ (null));
   const [stop, setStop] = useState(/** @type {{kind: StopKind, where: StopWhere}|null} */ (null));
   const timers = useRef(new Map());
@@ -119,7 +145,7 @@ export function Screen({ class: cls = "", noTabs = false, children }) {
           // Un seul « Annuler » (ou action) à la fois : le plus récent. Au plus deux toasts à l'écran.
           const keep = (actionable(opts) ? list.filter(t => !actionable(t)) : list).slice(-1);
           for (const t of list) if (!keep.includes(t)) { clearTimeout(timers.current.get(t.id)); timers.current.delete(t.id); }
-          return [...keep, { id, text, ...opts }];
+          return [...keep, { id, text, ...opts, born: Date.now() }];
         });
         const ms = opts.duration ?? (actionable(opts) ? 6500 : 3600);
         timers.current.set(id, setTimeout(() => a.dismiss(id), ms));
@@ -129,12 +155,21 @@ export function Screen({ class: cls = "", noTabs = false, children }) {
         clearTimeout(timers.current.get(id)); timers.current.delete(id);
         setToasts(list => list.filter(t => t.id !== id));
       },
+      leave() {
+        const now = Date.now();
+        setToasts(list => {
+          const keep = leavingToasts(list, now, lastGesture);
+          if (keep.length === list.length) return list;
+          for (const t of list) if (!keep.includes(t)) { clearTimeout(timers.current.get(t.id)); timers.current.delete(t.id); }
+          return keep;
+        });
+      },
       confirm(opts) { return new Promise(resolve => setDialog({ ...opts, resolve })); },
       stop(kind = "autre", where = "seance") { haptic("warn"); setStop({ kind, where }); },
     };
     return a;
   }, []);
-  useEffect(() => () => { for (const t of timers.current.values()) clearTimeout(t); }, []);
+  useEffect(() => { listenGestures(); return () => { for (const t of timers.current.values()) clearTimeout(t); }; }, []);
   // Messages de l'app (stockage, mise à jour) : cet écran les affiche tant qu'il est le plus récent.
   useEffect(() => {
     const me = { api, el: () => root.current };
@@ -148,7 +183,14 @@ export function Screen({ class: cls = "", noTabs = false, children }) {
   useEffect(() => {
     const el = box.current;
     if (!el) return undefined;
-    let raf = 0, rewatch = false;
+    let raf = 0, rewatch = false, sheet = false;
+    /** Une feuille vient-elle de s'ouvrir ? Les toasts d'avant se ferment (règle plus haut). */
+    const sheetOpened = () => {
+      const open = !!el.parentElement && !!el.parentElement.querySelector(".sheet");
+      const opened = open && !sheet;
+      sheet = open;
+      return opened;
+    };
     const measure = () => {
       const c = toastClearance(el);
       if (c) el.style.setProperty("--toast-clear", `${c}px`); else el.style.removeProperty("--toast-clear");
@@ -156,7 +198,7 @@ export function Screen({ class: cls = "", noTabs = false, children }) {
     // Tant qu'un toast est affiché : une barre qui grandit (dock de séance, zone de saisie sur plusieurs lignes) ou
     // un écran qui change dessous (toast lancé juste avant une navigation, barre qui apparaît) le fait se replacer.
     const ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => later(false)) : null;
-    const screenChanges = new MutationObserver(() => later(true));
+    const screenChanges = new MutationObserver(() => { if (sheetOpened()) api.leave(); later(true); });
     const observe = () => {
       ro?.disconnect();
       if (ro && el.parentElement) for (const b of el.parentElement.querySelectorAll(BOTTOM_BARS)) ro.observe(b);
@@ -176,6 +218,7 @@ export function Screen({ class: cls = "", noTabs = false, children }) {
     };
     const place = () => {
       if (!el.childElementCount) { ro?.disconnect(); screenChanges.disconnect(); el.style.removeProperty("--toast-clear"); return; }
+      sheetOpened();
       measure();
       observe();
       if (el.parentElement) screenChanges.observe(el.parentElement, { childList: true, subtree: true });
@@ -249,6 +292,15 @@ export function StopScreen({ kind, where = "seance", onClose }) {
 
 /** Affiche un toast ; renvoie son identifiant (pour le fermer avec useDismissToast). @returns {(text: string, opts?: ToastOpts) => string} */
 export function useToast() { const a = /** @type {ScreenApi|null} */ (useContext(Ctx)) || fallback; return a.toast; }
+/**
+ * À appeler par une coquille d'espace avec le chemin courant : en changeant d'écran, les toasts de l'écran d'avant se
+ * ferment (sauf ceux lancés par le geste qui a changé d'écran, voir `leavingToasts`). @param {string} key
+ */
+export function useLeaveToasts(key) {
+  const a = /** @type {ScreenApi|null} */ (useContext(Ctx)) || fallback;
+  const last = useRef(key);
+  useEffect(() => { if (last.current !== key) { last.current = key; a.leave(); } }, [key]);
+}
 /** @returns {(id: string) => void} */
 export function useDismissToast() { const a = /** @type {ScreenApi|null} */ (useContext(Ctx)) || fallback; return a.dismiss; }
 /** @returns {(opts: ConfirmOpts) => Promise<boolean>} */

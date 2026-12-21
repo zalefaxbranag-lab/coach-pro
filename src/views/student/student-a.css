@@ -100,12 +100,6 @@
 .sa-hero-ico.danger { background: var(--danger-bg); color: var(--danger); }
 .sa-hero-soft .sa-hero-title { font-size: 25px; }
 .sa-next-line { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--text-2); }
-/* Micro de l'en-tête d'Aujourd'hui : « Dis-moi ce que tu as fait » (rond sur téléphone, avec le libellé au-delà). */
-.sa-mic { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 44px; height: 44px; padding: 0 12px; border-radius: 999px; border: 0; background: var(--accent-soft); color: var(--accent-text); font-weight: 680; font-size: 14.5px; white-space: nowrap; }
-.sa-mic svg { width: 20px; height: 20px; flex: none; }
-.sa-mic:active { transform: scale(.96); }
-.sa-mic-t { display: none; }
-@container screen (min-width: 640px) { .sa-mic { padding: 0 16px 0 14px; } .sa-mic-t { display: inline; } }
 .sa-next-line svg { flex: none; color: var(--text-3); }
 .sa-recap { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
 .sa-recap > span { display: flex; flex-direction: column; gap: 1px; padding: 10px 12px; border-radius: 14px; background: var(--surface-2); min-width: 0; }
@@ -133,8 +127,7 @@
 .sa-dictate:hover { background: var(--surface); }
 .sa-dictate:active { transform: scale(.985); }
 .sa-dictate > svg { flex: none; }
-/* Grand écran : le bouton de l'en-tête porte déjà « Dis-moi ce que tu as fait » en toutes lettres, la carte du bas ferait doublon. */
-@container screen (min-width: 640px) { .sa-dictate { display: none; } }
+/* La carte est la seule entrée de la dictée, à toutes les largeurs (EQ-23, ED-25). */
 .sa-dictate-ico { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--accent-ink); flex: none; box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 30%, transparent); }
 .sa-dictate-ico svg { width: 22px; height: 22px; }
 

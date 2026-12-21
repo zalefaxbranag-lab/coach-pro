@@ -59,15 +59,19 @@ function ReadinessForm({ base, mode, me, plan, top }) {
   const w = useWorld();
   const coach = mode === "demo" ? w.coach : null;
   const r = plan.readiness && plan.readiness.sleep ? plan.readiness : null;
+  // Douleur déjà dite aujourd'hui, même sans sommeil ni énergie (suivi d'une douleur, « J'ai mal ») : elle préremplit
+  // l'écran, pour ne jamais l'effacer en enregistrant la forme (EQ-08).
+  const told = E.painAnswered(plan.readiness) ? plan.readiness : null;
+  const painNow = told ? E.painOf(told) : null;
   const q = nav.params || {};
   const [sleep, setSleep] = useState(/** @type {number|null} */ (p13(q.sommeil) || (r ? r.sleep : null)));
   const [sleepH, setSleepH] = useState(/** @type {number|null} */ (r && typeof r.sleepH === "number" ? r.sleepH : null));
   const [energy, setEnergy] = useState(/** @type {number|null} */ (p13(q.energie) || (r ? r.energy : null)));
-  const [pain, setPain] = useState(/** @type {boolean|null} */ (q.douleur === "1" ? true : r ? !!(r.pain && r.pain.score > 0) : null));
+  const [pain, setPain] = useState(/** @type {boolean|null} */ (q.douleur === "1" ? true : told ? !!(painNow && painNow.score > 0) : null));
   // Zone venue de l'assistant : cochée d'office. L'intensité déjà notée ne vaut que pour la même zone.
   const asked = zoneParam(q);
-  const [zone, setZone] = useState(/** @type {string|null} */ (asked || (r && r.pain ? r.pain.zone : null)));
-  const [score, setScore] = useState(/** @type {number|null} */ (r && r.pain && (!asked || r.pain.zone === asked) ? r.pain.score : null));
+  const [zone, setZone] = useState(/** @type {string|null} */ (asked || (painNow ? painNow.zone : null)));
+  const [score, setScore] = useState(/** @type {number|null} */ (painNow && (!asked || painNow.zone === asked) ? painNow.score : null));
   const [note, setNote] = useState("");
   const [result, setResult] = useState(/** @type {Result|null} */ (null));
   const healthZones = (me.health && Array.isArray(me.health.zones) ? me.health.zones : []).map(z => z.zone);

@@ -112,6 +112,9 @@ export function painOf(r) {
   return out;
 }
 
+/** Raison de la séance légère du lendemain d'un jour malade, quand l'élève va « un peu » mieux (EQ-31). */
+export const AFTER_SICK_SOFT = "Tu te remets d'un jour malade : séance légère aujourd'hui (marche, mobilité), pour reprendre en douceur.";
+
 /**
  * Mode de séance du jour.
  * @param {Readiness|null|undefined} readiness
@@ -124,6 +127,8 @@ export function readinessMode(readiness, rules, opts = {}) {
   const pain = painOf(readiness);
   if (opts.sick) return { mode: "repos", why: "Tu es malade : repos aujourd'hui. La séance t'attendra.", pain };
   if (pain && isSeverePain(pain.score, pain.note)) return { mode: "repos", why: severePainWhy(pain.zone, pain.score), pain, painActive: true, severe: true };
+  // Lendemain d'un jour malade, « un peu » mieux : séance légère, même avec une bonne nuit (EQ-31).
+  if (readiness && readiness.afterSick === "unpeu") return { mode: "legere", why: AFTER_SICK_SOFT, pain, painActive: !!pain && pain.score > 0 };
   const sleep = readiness && readiness.sleep, energy = readiness && readiness.energy;
   const solicited = !!pain && (!Array.isArray(opts.zones) || opts.zones.includes(pain.zone));
   if (sleep === 1 && energy === 1) {
@@ -164,4 +169,77 @@ export function longPain(days, today) {
   }
   for (const [zone, e] of z) if (e.last - e.first >= 7 && t - e.last <= 2) return { zone, since: kn(e.first), last: kn(e.last), max: e.max };
   return null;
+}
+
+/* ================= Suivis des jours d'après (EQ-08, EQ-31) ================= */
+
+/** Une douleur se suit les jours d'après à partir de 4/10 (ou du seuil du coach, s'il est plus bas). */
+export const PAIN_FOLLOW = 4;
+/** Combien de jours en arrière on cherche une douleur ou un jour malade à suivre. */
+const FOLLOW_DAYS = 7;
+
+/** Ce qu'on dit quand une douleur augmente d'un jour à l'autre (fixe, jamais généré). */
+export const PAIN_WORSE = "Elle augmente : fais-toi examiner par un professionnel de santé avant de forcer dessus. En attendant, ménage la zone.";
+
+/**
+ * La forme du jour dit-elle quelque chose de la douleur ? Oui pour une forme complète (la question y est posée), une
+ * douleur notée (« J'ai mal », suivi, dictée) ou « aucune ». Une réponse à « Tu vas mieux ? » seule n'en dit rien.
+ * @param {Readiness|null|undefined} r
+ */
+export function painAnswered(r) {
+  return !!r && (isNum(r.sleep) || r.pain !== undefined);
+}
+
+/**
+ * Douleur à suivre (EQ-08) : la dernière forme des 7 jours d'avant qui parle de douleur en notait une de 4/10 ou plus
+ * (ou au seuil du coach, s'il est plus bas), ou une douleur forte (signe de blessure dans la note, voir `isSeverePain` :
+ * `severe`). Aujourd'hui ne compte pas : la vue regarde à part si l'élève y a déjà répondu (`painAnswered`).
+ * @param {Record<string, import("../lib/types.js").Day>} days @param {string} today @param {CoachRules|null|undefined} [rules]
+ * @returns {{zone:string, score:number, date:string, note?:string, severe:boolean}|null}
+ */
+export function painToFollow(days, today, rules) {
+  const D = days || {};
+  const min = Math.min(PAIN_FOLLOW, normRules(rules).painThreshold);
+  const t = dn(today);
+  for (let d = t - 1; d >= t - FOLLOW_DAYS; d--) {
+    const r = D[kn(d)] && D[kn(d)].readiness;
+    if (!painAnswered(r)) continue;
+    const p = painOf(r);
+    const severe = !!p && isSeverePain(p.score, p.note);
+    if (!p || (p.score < min && !severe)) return null;
+    return { zone: p.zone, score: p.score, date: kn(d), ...(p.note ? { note: p.note } : {}), severe };
+  }
+  return null;
+}
+
+/**
+ * « Tu vas mieux ? » (EQ-31) : parmi les 7 jours d'avant, le dernier qui dit comment allait l'élève (malade, forme,
+ * séance) était un jour malade, ou un jour où elle allait seulement « un peu » mieux. Null sinon, et null si aujourd'hui
+ * a déjà sa réponse : malade, réponse donnée, forme complète, séance commencée ou faite.
+ * @param {Record<string, import("../lib/types.js").Day>} days @param {string} today
+ * @returns {{date:string, still:boolean}|null}  date : ce jour-là ; still : elle allait déjà « un peu » mieux
+ */
+export function recoveryToFollow(days, today) {
+  const D = days || {};
+  const cur = D[today];
+  if (cur && (cur.sick || said(cur))) return null;
+  const t = dn(today);
+  for (let d = t - 1; d >= t - FOLLOW_DAYS; d--) {
+    const day = D[kn(d)];
+    if (!day) continue;
+    if (day.sick) return { date: kn(d), still: false };
+    if (day.readiness && day.readiness.afterSick === "unpeu") return { date: kn(d), still: true };
+    if (said(day)) return null;
+  }
+  return null;
+}
+
+/**
+ * Le jour dit-il comment allait l'élève ? Réponse à « Tu vas mieux ? », forme complète, ou séance commencée.
+ * @param {import("../lib/types.js").Day} day
+ */
+function said(day) {
+  const r = day.readiness;
+  if (r && (r.afterSick || isNum(r.sleep))) return true;
+  return Array.isArray(day.sessions) && day.sessions.some(l => l && l.by !== "coach");
 }
