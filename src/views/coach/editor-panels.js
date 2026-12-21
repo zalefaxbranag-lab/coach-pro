@@ -11,7 +11,7 @@ import { GOALS, BLOCK_TYPES, describeItem, estimateMinutes, fmtSec } from "../..
 import { getExercise, searchExercises, alternativesFor, isPerHand, REGIONS, EQUIPMENT } from "../../domain/exercises.js";
 import { plural, cap } from "../../lib/format.js";
 import { NumField, DurationField, RepsField, DaysField, TextField, spreadDays } from "./editor-fields.js";
-import { findPath, isChained, letterOf, itemMoves, demoLinkOf, weekPlan, weekPlanParts, DAY_LONG } from "./editor-model.js";
+import { findPath, isChained, setsFromBlock, tempoOf, letterOf, itemMoves, demoLinkOf, weekPlan, weekPlanParts, DAY_LONG } from "./editor-model.js";
 import { blockLabel, WeekText } from "./editor-plan.js";
 import { useWord, leMot, auMot, quote, LEVEL_OPTS, AUDIENCE_OPTS, levelHelp } from "./programs-bits.js";
 
@@ -285,14 +285,54 @@ function DemoLinkField({ value, word, onChange }) {
   </div>`;
 }
 
+/**
+ * Tempo : quatre temps, chiffres ou X (CP-27). Un tempo écrit autrement est signalé quand le coach quitte le champ ;
+ * un tempo lisible y est remis en forme (« 31X1 » → « 3-1-X-1 »).
+ * @param {{ value: string, onChange: (v: string) => void }} p
+ */
+function TempoField({ value, onChange }) {
+  const [left, setLeft] = useState(false);
+  const bad = !!value.trim() && !tempoOf(value);
+  const out = () => {
+    setLeft(true);
+    const t = tempoOf(value);
+    if (t && t !== value) onChange(t);
+  };
+  return html`<div class="cb-tempo" onFocusIn=${() => setLeft(false)} onFocusOut=${out}>
+    <${Field} label="Tempo" error=${bad && left ? "Tempo : 4 chiffres (ou X), par exemple 3-1-X-0." : undefined}
+      hint="Facultatif. 4 temps : descente, pause, montée, pause ; X : le plus vite possible.">
+      <${TextField} value=${value} label="Tempo" maxLength=${16} placeholder="3-1-X-0" onChange=${onChange} />
+    <//>
+  </div>`;
+}
+
+/**
+ * Dernières valeurs tapées pour chaque exercice (par id), le temps de la visite : repasser de « % du max » à « kg »
+ * rend les kilos tapés (pas 5 kg), de « Durée » à « Répétitions » la fourchette tapée (CP-25).
+ * @type {Map<string, Record<string, any>>}
+ */
+const LAST = new Map();
+/** Garde les valeurs actuelles de ces champs et renvoie tout ce qui est gardé. @param {Item} it @param {string[]} keys */
+function remember(it, keys) {
+  const m = { ...(LAST.get(it.id) || {}) };
+  for (const k of keys) { const v = /** @type {any} */ (it)[k]; if (v !== undefined && v !== null) m[k] = v; }
+  LAST.set(it.id, m);
+  return m;
+}
+
+/** « Répétitions », ou « Reps » sur un écran étroit (iPhone SE) où le mot serait coupé (CP-37). */
+const REPS_LABEL = html`<span class="cb-l-long">Répétitions</span><span class="cb-l-short">Reps</span>`;
+
 /** @param {{ it: Item, b: Block, act: Act }} props */
 function ItemPanel({ it, b, act }) {
   const { word } = useWord();
   const ex = getExercise(it.exerciseId);
   const doubt = ex ? act.doubtOf(it.id) : "";
   const chained = isChained(b.type);
+  // Séries réglées par le bloc (tours d'un circuit…) : celles de l'exercice ne comptent pas, on ne les montre pas.
+  const fromBlock = setsFromBlock(b);
   const vm = volumeMode(it), lm = loadMode(it), em = effortMode(it);
-  const showSets = !chained || typeof it.sets === "number";
+  const showSets = !chained || (typeof it.sets === "number" && !fromBlock);
   const showRest = b.type === "series" || b.type === "mobilite" || typeof it.restSec === "number";
   const region = ex ? (REGIONS.find(r => r.id === ex.region) || { label: "" }).label : "";
   const equip = ex ? ex.equipment.map(e => (EQUIPMENT.find(x => x.id === e) || { label: "" }).label).filter(Boolean).slice(0, 3).join(", ") : "";
@@ -301,7 +341,7 @@ function ItemPanel({ it, b, act }) {
   // Même matériel d'abord pour un exercice fait hors de la salle (CP-28) ; le matériel de chacune est écrit.
   const altSugg = useMemo(() => (ex ? alternativesFor(ex.id, [], 12, { sameGear: true }).filter(a => !alts.includes(a.id)).slice(0, 4) : []), [ex, alts]);
   const kgStep = ex && ex.incrementKg ? Math.max(0.5, ex.incrementKg) : 2.5;
-  const summary = describeItem(it);
+  const summary = describeItem(fromBlock ? { ...it, sets: undefined } : it);
   /** @param {Record<string, any>} patch */
   const patch = patch => act.patchItem(it.id, patch);
   return html`<div class="stack cb-fields" style="--gap:18px">
@@ -320,6 +360,8 @@ function ItemPanel({ it, b, act }) {
                 <${Button} kind="secondary" size="s" icon="check" onClick=${() => act.confirmLink(it.id)}>C'est le bon<//>
               </span>`}
               ${ex.name !== it.name && html`<button type="button" class="link xs cb-link-act" onClick=${() => patch({ name: ex.name })}>Reprendre le nom ${quote(ex.name)}</button>`}
+              <button type="button" class="link xs cb-link-act" onClick=${() => act.howto(it)}>
+                <${Icon} name="eye" size=${14} />Voir la fiche de ${leMot(word)}</button>
             </div>
             <${Button} kind="ghost" size="s" onClick=${() => act.pickExercise("replace", it.id)}>Changer<//>
           </div>`
@@ -337,10 +379,13 @@ function ItemPanel({ it, b, act }) {
 
     <${Group} label="Volume" id="cb-g-vol" hint=${summary ? `En bref : ${summary}` : "Rien de précisé pour l'instant."}>
       <${Segmented} value=${vm} label="Type de volume"
-        options=${[{ value: "reps", label: "Répétitions" }, { value: "sec", label: "Durée" }, { value: "m", label: "Distance" }]}
-        onChange=${v => patch(v === "reps" ? { reps: it.reps || [8, 12], sec: undefined, m: undefined }
-          : v === "sec" ? { sec: it.sec || 30, reps: undefined, m: undefined }
-          : { m: it.m || 200, reps: undefined, sec: undefined })} />
+        options=${[{ value: "reps", label: REPS_LABEL }, { value: "sec", label: "Durée" }, { value: "m", label: "Distance" }]}
+        onChange=${v => {
+          const m = remember(it, ["reps", "sec", "m"]);
+          patch(v === "reps" ? { reps: it.reps || m.reps || [8, 12], sec: undefined, m: undefined }
+            : v === "sec" ? { sec: it.sec || m.sec || 30, reps: undefined, m: undefined }
+            : { m: it.m || m.m || 200, reps: undefined, sec: undefined });
+        }} />
       <div class="cb-vol">
         ${showSets && html`<div class="cb-sub">
           <span class="cb-sub-l">Séries</span>
@@ -367,19 +412,25 @@ function ItemPanel({ it, b, act }) {
     <${Group} label="Charge" id="cb-g-load" hint=${lm === "kg" && isPerHand(it.exerciseId) ? "Par main : c'est le poids de chaque haltère (ou kettlebell)." : null}>
       <${Segmented} value=${lm} label="Type de charge"
         options=${[{ value: "none", label: "Aucune" }, { value: "kg", label: "kg" }, { value: "pct", label: "% du max" }]}
-        onChange=${v => patch(v === "none" ? { kg: undefined, pct: undefined }
-          : v === "kg" ? { kg: it.kg ?? (ex && ex.load !== "charge" ? 5 : 20), pct: undefined }
-          : { pct: it.pct ?? 70, kg: undefined })} />
+        onChange=${v => {
+          const m = remember(it, ["kg", "pct"]);
+          patch(v === "none" ? { kg: undefined, pct: undefined }
+            : v === "kg" ? { kg: it.kg ?? m.kg ?? (ex && ex.load !== "charge" ? 5 : 20), pct: undefined }
+            : { pct: it.pct ?? m.pct ?? 70, kg: undefined });
+        }} />
       ${lm === "kg" && html`<${NumField} label=${isPerHand(it.exerciseId) ? "Charge en kilos, par main" : "Charge en kilos"} unit=${isPerHand(it.exerciseId) ? "kg par main" : "kg"} value=${it.kg} min=${0} max=${1000} step=${kgStep} decimals=${2}
         onChange=${v => patch({ kg: v ?? 0 })} />`}
-      ${lm === "pct" && html`<${NumField} label="Pourcentage du maximum" unit="%" value=${it.pct} min=${1} max=${150} step=${5} decimals=${0}
+      ${lm === "pct" && html`<${NumField} label="Pourcentage du maximum" unit="%" value=${it.pct} min=${1} max=${150} step=${2.5} decimals=${1}
         onChange=${v => patch({ pct: v ?? 70 })} />`}
     <//>
 
     <${Group} label="Effort" id="cb-g-eff" hint=${em === "rir" ? "RIR : répétitions gardées en réserve à la fin de la série." : em === "rpe" ? "RPE : effort ressenti, de 1 (très facile) à 10 (maximal)." : null}>
       <${Segmented} value=${em} label="Repère d'effort"
         options=${[{ value: "none", label: "Aucun" }, { value: "rir", label: "RIR" }, { value: "rpe", label: "RPE" }]}
-        onChange=${v => patch(v === "none" ? { rir: undefined, rpe: undefined } : v === "rir" ? { rir: it.rir ?? 2, rpe: undefined } : { rpe: it.rpe ?? 8, rir: undefined })} />
+        onChange=${v => {
+          const m = remember(it, ["rir", "rpe"]);
+          patch(v === "none" ? { rir: undefined, rpe: undefined } : v === "rir" ? { rir: it.rir ?? m.rir ?? 2, rpe: undefined } : { rpe: it.rpe ?? m.rpe ?? 8, rir: undefined });
+        }} />
       ${em === "rir" && html`<${NumField} label="RIR" value=${it.rir} min=${0} max=${10} step=${1} decimals=${0} onChange=${v => patch({ rir: v ?? 0 })} />`}
       ${em === "rpe" && html`<${NumField} label="RPE" value=${it.rpe} min=${1} max=${10} step=${0.5} decimals=${1} onChange=${v => patch({ rpe: v ?? 8 })} />`}
     <//>
@@ -389,9 +440,7 @@ function ItemPanel({ it, b, act }) {
       <${RestPresets} value=${it.restSec} onPick=${v => patch({ restSec: v })} />
     <//>`}
 
-    <${Field} label="Tempo" hint="Facultatif. Exemple : 3-1-1-0 (descente, pause, montée, pause).">
-      <${TextField} value=${it.tempo || ""} label="Tempo" maxLength=${16} placeholder="3-1-1-0" onChange=${v => patch({ tempo: v })} />
-    <//>
+    <${TempoField} value=${it.tempo || ""} onChange=${v => patch({ tempo: v.trim() ? v : undefined })} />
 
     <${Field} label=${`Note pour ${leMot(word)}`} hint=${`${(it.note || "").length} / 500`}>
       <${TextArea} value=${it.note || ""} rows=${2} maxLength=${500} label=${`Note pour ${leMot(word)}`} placeholder="Un repère technique, une sensation à chercher…"

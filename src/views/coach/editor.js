@@ -22,7 +22,7 @@ import { Sheet } from "../../ui/sheet.js";
 import { useToast, useConfirm } from "../../ui/screen.js";
 import * as E from "../../engine/index.js";
 import { getTemplate } from "../../domain/templates.js";
-import { programSummary } from "../../domain/program.js";
+import { programSummary, isBlankProgram } from "../../domain/program.js";
 import { duplicateProgram, programToSave, rebaseDraft, sameContent } from "./editor-model.js";
 import { getDraft, putDraft, dropDraft, restoreOf, useDrafts, draftsAtRisk, flushDrafts } from "./editor-drafts.js";
 import { useWidth } from "./editor-fields.js";
@@ -32,8 +32,9 @@ import { PropagateSheet } from "./editor-sheets.js";
 import { useWorkspace, useLocal } from "./editor-workspace.js";
 import { goalLabel, levelFact, audienceLabel, programFacts, AvatarStack, quote, approxMin, NextCycle, nextCycleOf, useNextCycle, dayLabel, deNom, dot,
   propagationGroups, propagationNote, ChangeList, appliedText, followersOf, followText, removeCopiesText, removeRowSub, NO_FOLLOW,
-  ConflictChoices, withTake } from "./programs-bits.js";
+  ConflictChoices, withTake, leMot } from "./programs-bits.js";
 import { wordPlural } from "./shell.js";
+import { HowToPreview } from "./editor-fiche.js";
 
 /** @typedef {import("../../lib/types.js").Program} Program */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -81,12 +82,15 @@ function LibraryView({ base, t }) {
   const follow = useMemo(() => followersOf(w, t.id), [w, t.id]);
   const followed = followText(follow, word);
   const [collapsed, setCollapsed] = useState(/** @type {Set<string>} */ (new Set()));
+  // Toucher un exercice ouvre la fiche « Comment faire ? » que lit l'élève (CP-22).
+  const [howto, setHowto] = useState(/** @type {import("../../lib/types.js").Item|null} */ (null));
   const f = programFacts(t);
   /** @type {Act} */
   const act = useMemo(() => /** @type {any} */ ({
     toggle: (/** @type {string} */ id) => setCollapsed(c => { const x = new Set(c); if (x.has(id)) x.delete(id); else x.add(id); return x; }),
     issueOf: () => "", markOf: () => "", doubtOf: () => "", confirmLink: () => {}, isHl: () => false, select: () => {}, addSession: () => {},
     addBlock: () => {}, addItem: () => {},
+    howto: (/** @type {import("../../lib/types.js").Item} */ it) => { haptic("tap"); setHowto(it); },
   }), []);
   const duplicate = () => {
     const now = Date.now();
@@ -115,7 +119,7 @@ function LibraryView({ base, t }) {
             : html`<span class="muted">Aucun ${word || "élève"} ne le suit pour l'instant.</span>`}
         </div>
       </div>
-      <${Notice} tone="info" icon="lock">Les modèles de la bibliothèque ne se modifient pas. Duplique-le pour l'adapter : ta copie rejoint ${quote("Mes programmes")}.<//>
+      <${Notice} tone="info" icon="lock">Les modèles de la bibliothèque ne se modifient pas. Duplique-le pour l'adapter : ta copie rejoint ${quote("Mes programmes")}. Touche un exercice pour voir la fiche que lit ${leMot(word || "élève")}.<//>
       <div class="cb-ro-plan">
         <${Plan} program=${t} act=${act} selId="" selSession="" open=${(/** @type {string} */ id) => !collapsed.has(id)} extKeys=${NO_KEYS} readOnly=${true} />
       </div>
@@ -126,6 +130,7 @@ function LibraryView({ base, t }) {
         <${Button} kind="primary" icon="copy" onClick=${duplicate}>Dupliquer pour l'adapter<//>
       </div>
     </div>
+    <${HowToPreview} item=${howto} onClose=${() => setHowto(null)} />
   </div>`;
 }
 /** @type {Map<string, string>} */
@@ -171,7 +176,9 @@ function EditView({ base, saved }) {
       return next;
     },
   }), []);
-  const ws = useWorkspace({ program: current, draft: draftApi, wide, rootRef });
+  // Programme tout juste créé par « + », encore vide : pas de « points à vérifier » avant la 1re modification (CP-23).
+  const blank = !saved.clientId && !draft && isBlankProgram(saved);
+  const ws = useWorkspace({ program: current, draft: draftApi, wide, rootRef, quiet: blank });
 
   // Brouillons rangés lus après l'ouverture (rechargement sur cet écran) : même reprise, si rien n'a encore été modifié.
   useEffect(() => {
@@ -196,6 +203,17 @@ function EditView({ base, saved }) {
     addEventListener("beforeunload", h);
     return () => removeEventListener("beforeunload", h);
   }, [dirty]);
+  // Sortie de l'éditeur (Retour, onglet, geste retour) : un programme resté vide depuis « + » est retiré, rien ne
+  // traîne dans « Mes programmes » (CP-23). Un brouillon gardé ou un élève qui le suit le gardent.
+  useEffect(() => () => {
+    const p = savedRef.current;
+    if (local.get() || getDraft(p.id) || !isBlankProgram(p)) return;
+    const now = store.get();
+    // Déjà retiré (« Supprimer »), ou assigné (une copie d'élève part de lui) : on n'y touche pas.
+    if (!now || !now.programs.some(x => x.id === p.id) || now.programs.some(x => x.templateId === p.id)) return;
+    const token = store.update("Programme vide retiré", x => removeProgram(x, p.id));
+    if (token) toast("Programme vide supprimé.", { undo: () => store.revert(token) });
+  }, []);
   // Nouveau programme : le nom est prêt à être tapé.
   useEffect(() => {
     if (nav.params.nouveau !== "1") return undefined;

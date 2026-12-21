@@ -501,3 +501,24 @@ div.cb-src-line { color: var(--text-2); }
 /* Recherche de programmes par exercice (CP-21) : « 3 programmes contiennent Développé couché ». */
 .cb-named { display: flex; align-items: center; gap: 8px; margin: 0; }
 .cb-named > svg { width: 16px; height: 16px; flex: none; color: var(--text-3); }
+
+/* Fiche « Comment faire ? » de l'élève, vue par le coach (CP-22) : même contenu, même lecture que chez l'élève. */
+.cb-item.is-ro.is-tap { cursor: pointer; }
+@media (hover: hover) { .cb-item.is-ro.is-tap:hover { box-shadow: inset 0 0 0 1px var(--line-2); } }
+.cb-link-act { display: inline-flex; align-items: center; gap: 5px; }
+.cb-link-act svg { flex: none; }
+.cb-howto-intro { display: flex; align-items: flex-start; gap: 6px; margin: 0; padding: 8px 10px; border-radius: 10px; background: var(--surface-2); color: var(--text-2); }
+.cb-howto-intro svg { flex: none; margin-top: 1px; }
+.cb-howto-steps { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 8px; line-height: 1.45; }
+.cb-howto-steps li::marker { font-weight: 750; color: var(--accent-text); }
+.cb-howto-box { padding: 12px 14px; border-radius: 14px; background: var(--surface-2); }
+.cb-howto-box.is-warn { background: var(--warn-bg); }
+.cb-howto-box p { margin: 4px 0 0; line-height: 1.45; }
+.cb-howto-k { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 750; letter-spacing: .02em; text-transform: uppercase; color: var(--text-2); }
+.cb-howto-box.is-warn .cb-howto-k { color: var(--warn); }
+/* Où ajouter un bloc (CP-34). */
+.cb-where { display: flex; align-items: center; gap: 12px; margin: 0 0 10px; }
+.cb-where .seg { flex: 1 1 auto; min-width: 0; }
+/* « Reps » au lieu de « Répétitions » quand le choix du volume serait coupé (iPhone SE, CP-37). */
+.cb-l-short { display: none; }
+@media (max-width: 359px) { .cb-l-long { display: none; } .cb-l-short { display: inline; } }

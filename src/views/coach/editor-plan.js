@@ -10,7 +10,7 @@ import { IconButton } from "../../ui/components.js";
 import { describeItem, describeBlock, sessionMinutes, itemsOf, programSummary, BLOCK_TYPES } from "../../domain/program.js";
 import { getExercise, isPerHand } from "../../domain/exercises.js";
 import { plural } from "../../lib/format.js";
-import { letterOf, isChained, weekPlan, weekPlanParts, DAY_SHORT, DAY_LONG } from "./editor-model.js";
+import { letterOf, isChained, setsFromBlock, weekPlan, weekPlanParts, DAY_SHORT, DAY_LONG } from "./editor-model.js";
 import { goalLabel, levelFact, audienceLabel, memo, approxMin, useWord, leMot } from "./programs-bits.js";
 
 /** @typedef {import("../../lib/types.js").Program} Program */
@@ -181,7 +181,7 @@ const PlanSession = memo(function PlanSession({ s, index, day, act, open, selId,
 function PlanBlock({ b, act, selId, readOnly, issue, mark }) {
   const selected = selId === b.id;
   const chained = isChained(b.type);
-  const head = b.type === "series" ? "Séries" : describeBlock(b);
+  const head = b.type === "series" ? (cardioOnly(b) ? "Cardio" : "Séries") : describeBlock(b);
   const hl = act.isHl(b.id) ? " is-hl" : "";
   if (b.type === "texte") {
     return html`<div class=${`cb-blk cb-blk-texte${selected ? " is-sel" : ""}${hl}`} data-node=${b.id}>
@@ -207,12 +207,22 @@ function PlanBlock({ b, act, selId, readOnly, issue, mark }) {
         </button>`}
     <div class="cb-items">
       ${b.items.map(it => html`<${PlanItem} key=${it.id} it=${it} act=${act} selected=${selId === it.id} readOnly=${readOnly}
-        free=${b.type === "mobilite"} issue=${act.issueOf(it.id)} mark=${act.markOf(it.id)} hl=${act.isHl(it.id)} />`)}
+        free=${b.type === "mobilite"} fromBlock=${setsFromBlock(b)} issue=${act.issueOf(it.id)} mark=${act.markOf(it.id)} hl=${act.isHl(it.id)} />`)}
     </div>
     ${!readOnly && html`<button type="button" class="cb-add cb-add-item" onClick=${() => act.addItem(b.id)}>
       <${Icon} name="plus" />Ajouter un exercice</button>`}
   </div>`;
 }
+
+/**
+ * Bloc de séries fait seulement de cardio en durée ou en distance (« Vélo · 10 min » de retour au calme) : son
+ * en-tête dit « Cardio », pas « Séries » (CP-36).
+ * @param {Block} b
+ */
+export const cardioOnly = b => b.items.length > 0 && b.items.every(it => {
+  const ex = getExercise(it.exerciseId);
+  return !!ex && ex.region === "cardio" && !Array.isArray(it.reps) && (typeof it.sec === "number" || typeof it.m === "number");
+});
 
 /**
  * Charge d'un exercice aux haltères (ou kettlebells) : « 12 kg par main ». Seule la partie « 12 kg » du résumé change.
@@ -231,16 +241,18 @@ function Chunks({ desc }) {
 }
 
 /**
- * `free` : exercice d'un bloc de mobilité (la durée est celle du bloc : rien « à préciser »).
- * @param {{ it: Item, act: Act, selected: boolean, readOnly: boolean, free?: boolean, issue: string, mark: string, hl: boolean }} props
+ * `free` : exercice d'un bloc de mobilité (la durée est celle du bloc : rien « à préciser »). `fromBlock` : les séries
+ * viennent du bloc (tours d'un circuit…) : « 8 répétitions » comme chez l'élève, pas « 1 × 8 » (CP-36).
+ * @param {{ it: Item, act: Act, selected: boolean, readOnly: boolean, free?: boolean, fromBlock?: boolean, issue: string, mark: string, hl: boolean }} props
  */
-function PlanItem({ it, act, selected, readOnly, free, issue, mark, hl }) {
-  const desc = perHandText(describeItem(it), it.exerciseId);
+function PlanItem({ it, act, selected, readOnly, free, fromBlock, issue, mark, hl }) {
+  const desc = perHandText(describeItem(fromBlock ? { ...it, sets: undefined } : it), it.exerciseId);
   const linked = !!(it.exerciseId && getExercise(it.exerciseId));
   // Relecture d'un import : liaison faite par devinette (« Step up bas » → Montée sur banc).
   const doubt = act.doubtOf(it.id);
   const alts = readOnly && Array.isArray(it.alternatives) ? it.alternatives.map(a => getExercise(a)?.name).filter(Boolean) : [];
-  // La note se lit dans le plan : « par jambe », « Minutes impaires », « max », « 2 × 14 kg »… (rien n'est coupé).
+  // La note se lit dans le plan : « par jambe », « Minutes impaires », « max », « 2 × 14 kg »… ; une longue note
+  // s'arrête à deux lignes (« … »), elle se lit en entier dans l'exercice (CP-27).
   const note = typeof it.note === "string" ? it.note.trim() : "";
   const body = html`
     <span class="cb-item-main">
@@ -248,14 +260,20 @@ function PlanItem({ it, act, selected, readOnly, free, issue, mark, hl }) {
       ${desc
         ? html`<span class="cb-item-desc"><${Chunks} desc=${desc} /></span>`
         : !free && html`<span class="cb-item-desc muted">${readOnly ? "Libre" : "À préciser"}</span>`}
-      ${note && html`<span class="cb-item-note">${note}</span>`}
+      ${note && html`<span class="cb-item-note clamp2">${note}</span>`}
       ${alts.length > 0 && html`<span class="cb-item-alts xs muted clamp1">ou : ${alts.join(", ")}</span>`}
     </span>
     ${mark && html`<span class="cb-mark">${mark}</span>`}
     ${!linked && !readOnly && html`<span class="cb-free" title="Exercice libre, hors bibliothèque">libre</span>`}
     ${linked && !readOnly && doubt && html`<span class="cb-check" title=${doubt}>à vérifier</span>`}
     ${issue && html`<span class="cb-warn" title=${issue}><${Icon} name="triangle-alert" /><span class="sr-only">${issue}</span></span>`}`;
-  if (readOnly) return html`<div class="cb-item is-ro" data-node=${it.id}>${body}</div>`;
+  if (readOnly) {
+    // Bibliothèque en lecture seule : toucher un exercice relié ouvre la fiche que lit l'élève (CP-22).
+    return linked
+      ? html`<button type="button" class="cb-item is-ro is-tap" data-node=${it.id} onClick=${() => act.howto(it)}
+          aria-label=${`${it.name}${desc ? ` : ${desc}` : ""}. Voir la fiche de l'élève`}>${body}<${Icon} name="eye" class="chev" /></button>`
+      : html`<div class="cb-item is-ro" data-node=${it.id}>${body}</div>`;
+  }
   return html`<button type="button" class=${`cb-item${hl ? " is-hl" : ""}`} aria-current=${selected ? "true" : undefined} data-node=${it.id} data-nav="1"
     onClick=${() => act.select("item", it.id)} aria-label=${`${it.name}${desc ? ` : ${desc}` : ""}${note ? `. ${note}` : ""}${doubt ? ". Exercice à vérifier" : ""}`}>
     ${body}

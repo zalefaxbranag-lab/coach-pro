@@ -200,6 +200,27 @@ export function countItems(p) {
 /** Le bloc enchaîne-t-il ses exercices (pas de séries par exercice) ? @param {BlockType} t */
 export const isChained = t => t === "superset" || t === "circuit" || t === "emom" || t === "amrap" || t === "intervalles";
 
+/**
+ * Les séries d'un exercice viennent-elles de son bloc ? Superset, circuit et intervalles avec des tours, EMOM avec
+ * ses minutes, AMRAP : l'élève fait le nombre du bloc, celui de l'exercice ne compte pas (comme `plannedSets` du
+ * moteur). Le plan écrit alors « 8 répétitions », pas « 1 × 8 » (CP-36).
+ * @param {Block} b
+ */
+export const setsFromBlock = b => b.type === "amrap" || (b.type === "emom" && !!b.minutes)
+  || ((b.type === "superset" || b.type === "circuit" || b.type === "intervalles") && !!b.rounds);
+
+/**
+ * Tempo lisible : quatre temps (chiffres ou X pour « explosif »), séparés ou non (« 31X1 », « 3-1-X-1 », « 3 1 x 1 »,
+ * « 3/1/1/0 »), rendus sous la forme « 3-1-X-1 ». "" si ce n'est pas un tempo (CP-27).
+ * @param {string|null|undefined} raw
+ */
+export function tempoOf(raw) {
+  const s = typeof raw === "string" ? raw.trim().toUpperCase() : "";
+  if (!s) return "";
+  const parts = /[\s\-–—/.:,]/.test(s) ? s.split(/[\s\-–—/.:,]+/).filter(Boolean) : s.split("");
+  return parts.length === 4 && parts.every(x => /^(?:\d{1,2}|X)$/.test(x)) ? parts.join("-") : "";
+}
+
 /* ================= Programme ================= */
 
 /** @param {Program} p @param {Record<string, any>} patch */
@@ -587,6 +608,9 @@ export function reviewDraft(p) {
       for (const it of b.items) {
         if (typeof it.videoUrl === "string" && it.videoUrl.trim() && !demoLinkOf(it.videoUrl)) {
           push({ id: `i:${it.id}:video`, level: "warn", sessionId: s.id, blockId: b.id, itemId: it.id, text: `${it.name} : lien de démo à corriger (copie-le en entier, il commence par https://).` });
+        }
+        if (typeof it.tempo === "string" && it.tempo.trim() && !tempoOf(it.tempo)) {
+          push({ id: `i:${it.id}:tempo`, level: "warn", sessionId: s.id, blockId: b.id, itemId: it.id, text: `${it.name} : tempo à corriger (4 temps, chiffres ou X, ex. 3-1-X-0).` });
         }
         const volume = !!(it.sets || it.reps || it.sec || it.m);
         if (b.type === "mobilite" ? false : !volume) {

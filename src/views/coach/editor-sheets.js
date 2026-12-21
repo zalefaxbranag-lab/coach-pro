@@ -6,7 +6,7 @@
 import { html, useSeeded, useState, useEffect, useRef, useMemo } from "../../lib/html.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
-import { Button, Chip, Chips } from "../../ui/components.js";
+import { Button, Chip, Chips, Segmented } from "../../ui/components.js";
 import { haptic } from "../../lib/haptics.js";
 import { searchExercises, suggestExercise, GEAR_FILTERS, SPARE_FILTERS, REGIONS, EQUIPMENT, getExercise } from "../../domain/exercises.js";
 import { BLOCK_TYPES } from "../../domain/program.js";
@@ -135,13 +135,21 @@ export function ExercisePicker({ open, onClose, title, onPick, allowFree = true,
 }
 
 /**
- * Choisir le type d'un nouveau bloc.
- * @param {{ open: boolean, onClose: () => void, onPick: (type: import("../../lib/types.js").Block["type"]) => void }} props
+ * Choisir le type d'un nouveau bloc, et sa place quand la séance en a déjà (CP-34) : à la fin (par défaut) ou en haut
+ * de la séance (un échauffement, une consigne de départ). `canTop` : la séance a déjà des blocs.
+ * @param {{ open: boolean, onClose: () => void, canTop?: boolean,
+ *   onPick: (type: import("../../lib/types.js").Block["type"], top: boolean) => void }} props
  */
-export function BlockTypePicker({ open, onClose, onPick }) {
+export function BlockTypePicker({ open, onClose, onPick, canTop = false }) {
+  const [where, setWhere] = useSeeded(open, () => /** @type {'fin'|'haut'} */ ("fin"));
   return html`<${Sheet} open=${open} onClose=${onClose} title="Ajouter un bloc" size="auto">
+    ${canTop && html`<div class="cb-where">
+      <span class="small strong" aria-hidden="true">Où ?</span>
+      <${Segmented} value=${where} label="Où ajouter le bloc dans la séance ?" onChange=${setWhere}
+        options=${[{ value: "fin", label: "À la fin" }, { value: "haut", label: "En haut" }]} />
+    </div>`}
     <div class="list plain cb-types" role="list" aria-label="Types de bloc">
-      ${BLOCK_TYPES.map(t => html`<div role="listitem" key=${t.type}><button type="button" class="row cb-type" onClick=${() => { haptic("tap"); onPick(t.type); }}>
+      ${BLOCK_TYPES.map(t => html`<div role="listitem" key=${t.type}><button type="button" class="row cb-type" onClick=${() => { haptic("tap"); onPick(t.type, canTop && where === "haut"); }}>
         <span class=${`tile${t.type === "texte" ? " neutral" : ""}`} aria-hidden="true"><${Icon} name=${BLOCK_ICON[t.type] || "list"} /></span>
         <span class="grow stack" style="--gap:2px">
           <span class="title">${t.label}</span>

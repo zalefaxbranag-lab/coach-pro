@@ -649,6 +649,21 @@ export function newProgram(patch = {}) {
 }
 
 /**
+ * Programme resté tel que « + » l'a créé (`newProgram`) : nom par défaut, une séance « Séance A » vide, planning,
+ * objectif et niveau par défaut, sans notes ni élève (CP-23). Il n'y a rien à garder : l'éditeur le retire à la sortie.
+ * @param {Program|null|undefined} p
+ */
+export function isBlankProgram(p) {
+  if (!isObj(p) || p.clientId || p.templateId || (p.version || 1) > 1) return false;
+  const sc = /** @type {any} */ (p.schedule) || {};
+  return p.name === "Nouveau programme" && p.goal === "remise_en_forme" && p.level === "tous"
+    && sc.mode === "souple" && sc.perWeek === 3 && !p.weeks && !p.audience
+    && !(p.notes || "").trim() && !(p.coachNotes || "").trim()
+    && Array.isArray(p.sessions) && p.sessions.length === 1
+    && isObj(p.sessions[0]) && p.sessions[0].name === "Séance A" && (!Array.isArray(p.sessions[0].blocks) || !p.sessions[0].blocks.length);
+}
+
+/**
  * Nouvelle séance (id aléatoire).
  * @param {Partial<Session>} [patch]
  * @returns {Session}
