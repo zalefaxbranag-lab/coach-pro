@@ -361,15 +361,16 @@ export const TEMPLATES = [
       schedule: { mode: "fixe", days: [1, 3, 5] },
       weeks: 12,
       notes:
-        "Séances A et B en alternance (A-B-A, puis B-A-B). Les pourcentages se rapportent à ton maximum sur une répétition. " +
-        "Quand les 5 × 5 passent avec au moins 1 répétition en réserve, ajoute 2,5 kg (1 kg au développé militaire).",
+        "Séances A et B en alternance (A-B-A, puis B-A-B). La première semaine, pars avec de la marge : environ 75 % de ton " +
+        "maximum sur une répétition (80 % au soulevé de terre). Quand les 5 × 5 passent avec au moins 1 répétition en réserve, " +
+        "la charge monte à la séance suivante.",
     },
     [
       ses("Séance A", "Squat · développé couché · rowing", [
         txt("Échauffement : 5 min de vélo, puis montée progressive : barre seule × 8, 50 % × 5, 70 % × 3."),
         blk("series", {}, [
-          it("squat", R(5, [5, 5], { pct: 75, rir: 2, restSec: 180 })),
-          it("developpe-couche", R(5, [5, 5], { pct: 75, rir: 2, restSec: 180 })),
+          it("squat", R(5, [5, 5], { rir: 2, restSec: 180 })),
+          it("developpe-couche", R(5, [5, 5], { rir: 2, restSec: 180 })),
           it("rowing-barre", R(5, [5, 5], { rir: 2, restSec: 120 })),
         ]),
         blk("series", {}, [it("dips", R(3, [6, 8], { rir: 2, restSec: 120, note: "Lesté si les 8 passent facilement." })), it("gainage-planche", { sets: 3, sec: 45, restSec: 60 })]),
@@ -377,9 +378,9 @@ export const TEMPLATES = [
       ses("Séance B", "Squat · développé militaire · soulevé de terre", [
         txt("Échauffement : 5 min de vélo, puis montée progressive : barre seule × 8, 50 % × 5, 70 % × 3."),
         blk("series", {}, [
-          it("squat", R(5, [5, 5], { pct: 75, rir: 2, restSec: 180 })),
-          it("developpe-militaire", R(5, [5, 5], { pct: 75, rir: 2, restSec: 150 })),
-          it("souleve-de-terre", R(1, [5, 5], { pct: 80, rir: 2, restSec: 180, note: "Une seule série lourde après tes séries d'approche." })),
+          it("squat", R(5, [5, 5], { rir: 2, restSec: 180 })),
+          it("developpe-militaire", R(5, [5, 5], { rir: 2, restSec: 150 })),
+          it("souleve-de-terre", R(1, [5, 5], { rir: 2, restSec: 180, note: "Une seule série lourde après tes séries d'approche." })),
         ]),
         blk("series", {}, [it("tractions", R(3, [5, 8], { rir: 2, restSec: 150 })), it("farmer-walk", { sets: 3, m: 30, kg: 20, restSec: 90, note: "Charge par main." })]),
       ], "Note tes charges à chaque série : c'est ce qui guide la progression."),

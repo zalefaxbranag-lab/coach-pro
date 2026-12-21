@@ -2399,6 +2399,25 @@ export const updateClient = cmd((w, a) => {
   return p.rules !== undefined ? applyOpenRaises(n) : n;
 });
 
+/**
+ * Max (une répétition) d'un élève sur un exercice, noté par son coach : `{ clientId, exerciseId, kg }` ; `kg: null`
+ * l'oublie (le max redevient une estimation d'après ses séries). Ses charges en « % du max » le suivent (engine/max.js).
+ */
+export const setMax = cmd((w, a, now) => {
+  const c = clientOf(w, a.clientId);
+  const ex = getExercise(a.exerciseId);
+  if (!c || !ex || ex.load !== "charge") return w;
+  const maxes = { ...(c.maxes && typeof c.maxes === "object" ? c.maxes : {}) };
+  if (a.kg === null) {
+    if (!maxes[ex.id]) return w;
+    delete maxes[ex.id];
+  } else {
+    if (!inRange(a.kg, 1, 1000)) return w;
+    maxes[ex.id] = { kg: snap(a.kg, 0.5), at: now };
+  }
+  return setClient(w, c.id, x => { const n = { ...x, maxes }; if (!Object.keys(maxes).length) delete n.maxes; return n; });
+});
+
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 /** Code d'invitation (6 caractères, sans caractères ambigus), déterministe. @param {string} seed */
 export function inviteCode(seed) {
@@ -2728,7 +2747,7 @@ export const COMMANDS = Object.freeze({
   markPaid, addPayment, setBilling, renewForfait, addNote, removeNote, setClientStatus, updateClient, addClient, logSessionForClient,
   editPayment, removePayment, editNote, cardBack,
   setCoachRules, setCoach, reportAlert, withdrawAlert, leaveCoach, broadcast, cancelNextProgram, startNextProgramNow,
-  moveSession, unmoveSession,
+  moveSession, unmoveSession, setMax,
 });
 
 /**

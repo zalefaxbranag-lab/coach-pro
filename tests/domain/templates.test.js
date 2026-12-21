@@ -94,7 +94,8 @@ test("chaque modèle respecte sa fiche", () => {
   const fo = T["tpl-force-5x5"];
   assert.equal(fo.level, "expert");
   assert.deepEqual(fo.schedule, { mode: "fixe", days: [1, 3, 5] });
-  assert.ok(items(fo).filter(i => i.pct).length >= 4, "%1RM");
+  assert.ok(items(fo).every(i => i.pct === undefined), "progression séance après séance : aucun pourcentage qui la figerait (engine/max.js)");
+  assert.match(fo.notes, /environ 75 % de ton maximum/, "le point de départ se dit dans les consignes");
   assert.ok(items(fo).filter(i => i.sets === 5 && i.reps && i.reps[0] === 5).length >= 4, "5 × 5");
 
   const pp = T["tpl-perte-poids-circuit"];

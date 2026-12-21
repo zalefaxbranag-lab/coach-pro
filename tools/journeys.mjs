@@ -6062,6 +6062,88 @@ J("C38", "coach", "Un mois de pause pour Julie : la feuille dit que son programm
   });
 });
 
+J("C39", "coach", "Plan de force en « % du max » pour Karim : l'éditeur donne les kilos (80 % de son max), le coach note le vrai max, la fiche et la séance de Karim suivent ; le modèle « Force 5×5 » n'est pas touché", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  const P = t.page;
+  const wide = async () => (await P.locator(".cb-ed.is-wide").count()) > 0;
+  const openSquat = async () => {
+    await P.getByRole("button", { name: /^Squat barre : / }).locator("visible=true").first().click().catch(() => { throw new Check("« Squat barre » introuvable dans l'éditeur"); });
+    if (!(await wide())) return t.sheetOpen(/^Squat barre/);
+    const r = P.locator(".cb-ed-right").first();
+    await r.locator(".cb-panel-title").filter({ hasText: /^Squat barre/ }).first().waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("panneau « Squat barre » non affiché"); });
+    return r;
+  };
+  let est = 0;
+  await t.step("« Modifier pour Karim » › Squat › « % du max » à 80 : les kilos de sa prochaine séance, sur son max estimé", async () => {
+    await t.openClient("Karim");
+    await t.ficheTab("Programme");
+    await t.notSee(/Max de Karim/, "la fiche parle de max alors qu'aucun exercice n'est en %");
+    await t.tap(/^Modifier pour Karim$/);
+    await P.waitForFunction(() => /#\/coach\/programme\//.test(location.hash), null, { timeout: 8000 }).catch(() => { throw new Check("l'éditeur ne s'ouvre pas"); });
+    await t.settle();
+    const s = await openSquat();
+    await s.getByRole("radio", { name: "% du max" }).or(s.getByRole("button", { name: "% du max" })).first().click();
+    const f = s.getByRole("textbox", { name: "Pourcentage du maximum", exact: true }).first();
+    await f.fill("80");
+    const hint = (await textOf(s)).match(/80 % de son max \(([\d,]+) kg, estimé\) : ([\d,]+) kg à la prochaine séance de Karim\./);
+    ok(hint, `pas de charge en kilos sous le pourcentage : « ${(await textOf(s)).match(/Type de charge.{0,200}|Charge.{0,300}/)?.[0] || ""} »`);
+    est = Number(hint[1].replace(",", "."));
+    const kg = Number(hint[2].replace(",", "."));
+    ok(est > 100 && Math.abs(kg - est * 0.8) <= 1.25, `80 % de ${est} kg donné à ${kg} kg`);
+    await t.notSee(/ne se voit pas dans la séance/, "l'éditeur dit encore que le pourcentage ne sert à rien");
+    await t.shot("editeur-pourcent");
+  });
+  await t.step("« Voir les max de Karim » : estimé d'après ses séries ; le coach note 200 kg, tout suit", async () => {
+    await t.tap(/^Voir les max de Karim$/);
+    const s = await t.sheetOpen(/^Max de Karim$/);
+    await t.see(/Estimé à [\d,]+ kg d'après ses séries\./);
+    await s.getByRole("textbox", { name: "Max sur Squat barre", exact: true }).fill("200");
+    await t.see(/80 % : 160 kg/);
+    await t.shot("max-de-karim");
+    await t.tap(/^Enregistrer$/, s);
+    await t.toast(/^Max de Karim enregistrés\. Ses charges suivent dès sa prochaine séance\./);
+    await t.see(/80 % de son max \(200 kg, noté par toi\) : 160 kg à la prochaine séance de Karim\./, { msg: "l'éditeur ne suit pas le max noté" });
+    if (!(await wide())) { await t.tap(/^Terminé$/); await t.sheetClosed(); }
+    await t.tap(/^Enregistrer$/);
+    await t.toast(/^Enregistré\. Karim voit ces changements à sa prochaine séance\./);
+  });
+  await t.step("fiche de Karim : « 80 % du max (160 kg) » et ses max d'un coup d'œil", async () => {
+    await t.openClient("Karim");
+    await t.ficheTab("Programme");
+    await t.see(/Max de Karim/);
+    await t.see(/Squat barre : 200 kg/);
+    await P.locator("li.ca-ses > button.row").first().click();
+    const line = await P.locator("li.ca-item").filter({ hasText: /^Squat barre/ }).first().innerText();
+    ok(/80 % du max \(160 kg\)/.test(line.replace(/[\u00a0\u202f]/g, " ")), `ligne du squat dans la fiche : « ${line} »`);
+    await t.shot("fiche-max");
+  });
+  await t.step("séance de Karim (la semaine d'après, celle-ci est allégée) : 160 kg, et pourquoi", async () => {
+    await t.pickStudent("Karim");
+    const plan = await t.world(w => w.clients.find(c => c.id === "karim").maxes);
+    ok(plan && plan.squat && plan.squat.kg === 200, `max noté : ${JSON.stringify(plan)}`);
+    const text = await P.evaluate(`(async () => {
+      const E = await import(${JSON.stringify(`${t.base}src/engine/index.js`)});
+      const S = (await import(${JSON.stringify(`${t.base}src/lib/store.js`)})).store;
+      const w = S.get(); const p = E.programFor(w, "karim");
+      for (const s of p.sessions) { const x = E.todayFor(w, "karim", Date.now() + 8 * 864e5, { sessionId: s.id }); const it = x && x.items.find(i => i.name === "Squat barre"); if (it) return it.target.why; }
+      return "";
+    })()`);
+    ok(/^80\s%\sde ton max, noté par Léa \(200\skg\) : 160\skg\.$/.test(text), `raison de la charge : « ${text} »`);
+  });
+  await t.step("retour en arrière : max vidé, l'app reprend son estimation", async () => {
+    await t.toCoach();
+    await t.openClient("Karim");
+    await t.ficheTab("Programme");
+    await P.locator(".cc-max-card button.row").first().click();
+    const s = await t.sheetOpen(/^Max de Karim$/);
+    await s.getByRole("textbox", { name: "Max sur Squat barre", exact: true }).fill("");
+    await t.tap(/^Enregistrer$/, s);
+    await t.toast(/^Max de Karim enregistrés\./);
+    await t.see(new RegExp(`Squat barre : ≈ ${String(est).replace(".", ",")} kg`), { msg: "le max vidé ne redevient pas l'estimation" });
+  });
+});
+
 J("C36", "coach", "Charges « Modifier pour Julie » : la fiche et l'éditeur montrent ses vraies charges, le coach baisse Tirage vertical (32 → 30 kg) et Fentes arrière (14 → 4 kg par haltère) ; le fil dit exactement ce qui change, et la séance de Julie les applique (NC-01)", { key: true, se: true }, async t => {
   await t.page.clock.install({ time: MONDAY_0930 });
   await t.enterCoach();

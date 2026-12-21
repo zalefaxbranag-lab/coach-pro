@@ -102,7 +102,7 @@ Ids des séances/blocs/exercices dérivés de la position : `tpl-…-s1`, `tpl-�
 | `tpl-haut-bas` | complet | fixe lun, mar, jeu, ven |
 | `tpl-seche-expert` | expert | fixe lun, mar, jeu, ven, sam (4 muscu + intervalles, RIR, tempos) |
 | `tpl-renfo-coureur` | complet | souple 2/sem (circuits, gainage, unilatéral, pliométrie légère) |
-| `tpl-force-5x5` | expert | fixe lun, mer, ven (A/B en alternance, % du max) |
+| `tpl-force-5x5` | expert | fixe lun, mer, ven (A/B en alternance) |
 | `tpl-perte-poids-circuit` | complet | souple 3/sem (EMOM, AMRAP, intervalles) |
 | `tpl-mobilite-sante` | essentiel | souple 2/sem |
 

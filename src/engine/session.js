@@ -12,6 +12,7 @@ import { isCareZone, zoneLabel } from "../domain/zones.js";
 import { agenda } from "./agenda.js";
 import { readinessMode, painOf, zoneAu, zoneLe, longPain, prudentWhy } from "./readiness.js";
 import { itemHistory, nextTarget, coachSetting, targetHelp, usableOf } from "./progression.js";
+import { byPercent } from "./max.js";
 import { repriseOf, repriseWhy } from "./reprise.js";
 import { nutritionFor, nutritionModeOf } from "./nutrition.js";
 import { normRules, isNum, round05, sessionOf, logsOf, setsOf, openLog, clientOf, daysOf, programFor, rulesOf, todayOf, ageAt, rulesKey, carriedLog, LIVE_MS, roundSec, dn, kn, mondayDn, sessionOfLog } from "./util.js";
@@ -797,7 +798,8 @@ function buildPlan(client, program, days, R, now, opts, carried) {
           else {
             // Seule la règle d'aujourd'hui compte : en automatique, une hausse restée « proposée » ne bloque plus rien.
             const dec = progressionDecision(opts.decisions, client.id, it.id, lastH.logId);
-            if (dec && dec.status === "proposee" && !R.autoProgression) hold = coach ? `Hausse proposée à ${coach} : même charge en attendant son accord.` : "Hausse en attente : même charge pour l'instant.";
+            if (byPercent(it, ex) && (!dec || dec.status === "proposee")) hold = ""; // plan du coach en « % du max » : rien à valider
+            else if (dec && dec.status === "proposee" && !R.autoProgression) hold = coach ? `Hausse proposée à ${coach} : même charge en attendant son accord.` : "Hausse en attente : même charge pour l'instant.";
             else if (dec && dec.status === "refusee") hold = coach ? `${coach === "ton coach" ? "Ton coach préfère" : `${coach} préfère`} garder la même charge pour l'instant.` : "Hausse écartée : même charge pour l'instant.";
             else if (dec && dec.status === "annulee") hold = "Hausse annulée : même charge.";
             else if (!dec && !R.autoProgression && lastH.by !== "coach") hold = coach ? `Hausse à valider par ${coach} : même charge pour l'instant.` : "Hausse en attente : même charge pour l'instant.";
@@ -806,7 +808,7 @@ function buildPlan(client, program, days, R, now, opts, carried) {
         // Prescription de base, ou celle de l'exercice de remplacement (la sienne s'il se mesure autrement, S-P2-9)
         /** @type {Item} */
         const presc = !sub ? it : ex ? replacementItem(it, ex, b) : { ...it, exerciseId: exId, name, kg: undefined };
-        const help = targetHelp(client, D, it, sub ? null : it.id, exId, today, today);
+        const help = targetHelp(client, D, it, sub ? null : it.id, exId, today, today, program);
         const target = nextTarget(hist, presc, R, { exercise: ex || null, hold, coachName: coach || undefined, block: b.type, level: client.level, help });
         let n = plannedSets(b, presc);
         // Mobilité de remplacement hors bloc enchaîné : jamais plus de séries que sa prescription (2 au plus).

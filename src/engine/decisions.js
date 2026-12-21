@@ -14,7 +14,8 @@ import { joinFr } from "../lib/format.js";
 import { num } from "./util.js";
 import { fmtDM, mondayOf } from "../lib/dates.js";
 import { agenda, AGENDA_KINDS } from "./agenda.js";
-import { itemHistory, nextTarget, goalKg } from "./progression.js";
+import { itemHistory, nextTarget, goalKg, targetHelp } from "./progression.js";
+import { byPercent } from "./max.js";
 import { painOf } from "./readiness.js";
 import { repriseOf } from "./reprise.js";
 import { sharedPlan, HEALTH_RULE } from "./session.js";
@@ -45,6 +46,7 @@ export const RULE_LABELS = {
   double: "Progression : double progression (ta règle).",
   lineaire: "Progression : linéaire (ta règle).",
   ressenti: "Progression : au ressenti (ta règle).",
+  pourcent: "Charge en pourcentage du max (ton programme).",
 };
 
 /** Identifiant stable d'une décision d'agenda. @param {string} clientId @param {string} kind @param {string} date */
@@ -191,8 +193,9 @@ export function progressionDecisions(world, clientId, date, logId, now) {
   if (log.stopReason || log.endReason === "douleur" || (log.by === "coach" && R.autoProgression)) return world;
   const session = sessionOfLog(world, clientId, log);
   if (!session) return world;
+  const client = clientOf(world, clientId), program = programFor(world, clientId);
   // Programme changé pendant la séance : rien à proposer pour un exercice qui n'y est plus.
-  const kept = log.session ? new Set(arr((programFor(world, clientId) || { sessions: [] }).sessions).flatMap(s => sessionItems(s).map(it => it.id))) : null;
+  const kept = log.session ? new Set(arr((program || { sessions: [] }).sessions).flatMap(s => sessionItems(s).map(it => it.id))) : null;
   const pain = painOf(day && day.readiness);
   const subbed = new Set(arr(log.subs).map(s => s && s.itemId));
   const sets = setsOf(log);
@@ -204,13 +207,15 @@ export function progressionDecisions(world, clientId, date, logId, now) {
     const before = shift(date, 1);
     const hist = itemHistory(days, it.id, it.exerciseId || null, before, 3, it.exerciseId);
     const goal = (/** @type {string} */ last) => goalKg(days, it.id, it.exerciseId || null, last, before, it.exerciseId);
-    const t = nextTarget(hist, it, R, { exercise: ex || null, help: { goal } });
-    if ((t.kind !== "hausse" && t.kind !== "baisse") || !isNum(t.kg) || !isNum(t.lastKg)) continue;
-    const up = t.kind === "hausse";
+    // « % du max » : le plan du coach donne la charge ; un changement se dit, il n'attend pas d'accord.
+    const pct = byPercent(it, ex) && client ? targetHelp(client, days, it, it.id, it.exerciseId || null, before, before, program) : null;
+    const t = nextTarget(hist, it, R, { exercise: ex || null, coachName: pct ? coachFirst(world) || undefined : undefined, level: client ? client.level : undefined, help: pct ? { goal, max: pct.max } : { goal } });
+    if ((t.kind !== "hausse" && t.kind !== "baisse" && !t.of) || !isNum(t.kg) || !isNum(t.lastKg) || t.kg === t.lastKg) continue;
+    const up = t.kg > t.lastKg;
     w = addDecision(w, {
       id: `dec_${clientId}_prog_${log.id}_${it.id}`, clientId, at: now, family: "progression", kind: up ? "hausse_charge" : "baisse_charge",
-      title: `${it.name} : ${kgTxt(t.lastKg)} → ${kgTxt(t.kg)}`, why: t.why, rule: RULE_LABELS[R.progression] || RULE_LABELS.double,
-      status: up && !R.autoProgression ? "proposee" : "appliquee",
+      title: `${it.name} : ${kgTxt(t.lastKg)} → ${kgTxt(t.kg)}`, why: t.why, rule: t.of ? RULE_LABELS.pourcent : RULE_LABELS[R.progression] || RULE_LABELS.double,
+      status: up && !R.autoProgression && !t.of ? "proposee" : "appliquee",
       data: { itemId: it.id, logId: log.id, sessionId: log.sessionId, exerciseId: it.exerciseId || null, fromKg: t.lastKg, toKg: t.kg, date },
     });
   }

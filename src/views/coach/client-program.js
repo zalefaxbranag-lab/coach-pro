@@ -17,6 +17,7 @@ import { useToast } from "../../ui/screen.js";
 import { useDrafts } from "./editor-drafts.js";
 import { ClientRulesCard } from "./client-rules.js";
 import { perHandText } from "./editor-plan.js";
+import { MaxRow } from "./client-maxes.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -151,6 +152,7 @@ export function ProgramSection({ w, client, base, now }) {
       </div>
     </div>
     ${comeback && html`<${Notice} tone="info" icon="circle-play" title="Reprise en douceur">${comeback}<//>`}
+    <${MaxRow} w=${w} client=${client} now=${now} />
     <${NextCycle} clientId=${client.id} base=${base} />
     ${t && (changes.length > 0 || conflicts.length > 0) && html`<${Notice} tone="info" icon="layers" title="Nouvelle version du modèle"
         action=${html`<${Button} kind="primary" icon="repeat" onClick=${update}>${changes.length ? "Mettre à jour" : "Valider mes choix"}<//>`}>

@@ -22,6 +22,7 @@
  *   cycle?:{enabled:boolean, regular:boolean, unsure?:boolean, share:'rien'|'phase', showOnHome?:boolean}, tags:string[], weekly:{day:number},
  *   provisionalName?:boolean, endedBy?:'eleve'|'coach', endedAt?:number, coachDays?:number[], equipment?:string[],
  *   pausedUntil?:string, pausedOn?:string, breaks?:{from:string, to:string}[], rules?:ClientRules,
+ *   maxes?:Record<string, {kg:number, at:number}>,
  *   nextProgram?:{programId:string, startsOn:string, wait?:number},
  *   pastPrograms?:{programId:string, from:string, to:string, schedule:Schedule}[] }} Client
  * birthYear : seulement s'il est connu (jamais inventé). sex « X » : non précisé.
@@ -34,6 +35,8 @@
  * pausedOn : premier jour de la pause en cours ; breaks : périodes passées sans suivi (pause, ou fin puis reprise),
  *   `[from, to)`, 24 au plus (src/engine/pause.js).
  * rules : règles propres à cet élève (seuil de douleur, montée des charges, séance manquée), sinon celles du coach.
+ * maxes : max (une répétition) notés par le coach, par exercice, pour les charges en « % du max » ; sans lui, le max est
+ *   estimé d'après ses séries (src/engine/max.js).
  * invite.welcome : mot de bienvenue du coach (lien d'invitation).
  * nextProgram : cycle suivant assigné avec un début différé (K7, `assignProgram({start})`) ; il devient `programId` le
  *   jour `startsOn` (à la synchronisation, `syncWorld`), jamais pendant une pause : `wait`, jours de suivi qui restaient
