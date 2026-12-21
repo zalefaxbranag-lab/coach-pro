@@ -1,5 +1,5 @@
 // @ts-check
-/* Accueil « Je m'entraîne seul » : choix du programme et construction du monde solo. Pur et testable (aucun DOM,
+/* Accueil « Je m'entraîne sans coach » : choix du programme et construction du monde solo. Pur et testable (aucun DOM,
    aucune horloge : `now` arrive en argument). Le monde solo n'a pas de coach (`coach: null`) ; l'élève est `me`.
    Le matériel déclaré compte pour de vrai : chaque exercice infaisable est remplacé par sa première alternative
    faisable (`feasibleAlternative`), à défaut par un exercice proche faisable au poids du corps (`STAND_INS`), dit en

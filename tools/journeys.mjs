@@ -3733,13 +3733,141 @@ J("E24", "élève", "Novice qui tape deux fois et revient en arrière : aucune �
   });
 });
 
+/* ---------- iPhone : passer son suivi de Safari à l'app de l'écran d'accueil ---------- */
+
+/** Ce contexte se comporte comme l'app ouverte depuis l'icône de l'écran d'accueil (iPhone : `navigator.standalone`). */
+const asHomeScreenApp = t => t.page.addInitScript(() => Object.defineProperty(Navigator.prototype, "standalone", { get: () => true, configurable: true }));
+
+/** Colle `text` dans « Retrouver mon suivi » (accueil de l'app de l'icône) et touche « Continuer » ; renvoie la feuille. */
+async function pasteSuivi(t, text) {
+  await t.tap(/Coller mon suivi/);
+  const sh = await t.sheetOpen(/Retrouver mon suivi/);
+  await t.fill("Ton suivi ou le lien de ton coach", text, sh);
+  await t.tap(/^Continuer$/, sh);
+  return sh;
+}
+
+J("E25", "élève", "iPhone : inscrite dans Safari, Nadia copie son suivi ; l'app de l'icône (vide) propose d'abord « Coller mon suivi » et rouvre SON app ; le lien du coach collé ouvre l'invitation ; un texte étranger est refusé", { only: "iphone", key: true }, async t => {
+  let inv = { link: "", cid: "" }, code = "";
+  await t.step("le coach (Samuel) invite Nadia", async () => {
+    await t.enterCoach("Samuel", "Bleu");
+    inv = await makeInvite(t, "Nadia");
+  });
+  const s = await t.spawn("Safari : ");
+  t.current = s;
+  await s.step("Safari : inscription par le lien, puis Moi › « Garde Élan sous la main » › « Copier mon suivi »", async () => {
+    await s.page.goto(inv.link);
+    await s.settle();
+    await joinFlow(s, { coach: "Samuel", first: "Nadia" });
+    await s.see(/Bonjour Nadia/);
+    await s.tap(/^Moi$/);
+    await s.tap(/Garde Élan sous la main/);
+    const sh = await s.sheetOpen(/Garde Élan sous la main/);
+    await s.see(/l'icône ouvre une app à part/);
+    await s.see(/Coller mon suivi/, { msg: "la feuille ne dit pas de coller le suivi dans l'app de l'icône" });
+    await s.tap(/^Copier mon suivi$/, sh, { timeout: 15000 });
+    await s.see(/Suivi copié/);
+    await s.see(/ne le colle que dans Élan/);
+    await s.shot("1-safari-copier");
+    code = await s.page.evaluate(() => navigator.clipboard.readText());
+    ok(/^ELAN1-SUIVI0?\./.test(code), `presse-papiers : « ${String(code).slice(0, 40)} »`);
+  });
+  const h = await t.spawn("icône : ");
+  t.current = h;
+  await h.step("l'app de l'icône, vide : « Bienvenue sur Élan », « Coller mon suivi » en première porte", async () => {
+    await asHomeScreenApp(h);
+    await h.open("#/");
+    await h.see(/Bienvenue sur Élan/);
+    await h.notSee(/Tes élèves suivis de près/, "l'app de l'icône, vide, montre la vitrine des coachs à l'élève");
+    const first = await h.page.locator("main.entry .door").first().innerText();
+    ok(/Coller mon suivi/.test(first), `première porte : « ${first.replace(/\s+/g, " ").slice(0, 60)} »`);
+    await h.shot("2-icone-vide");
+  });
+  await h.step("collé : « Le suivi de Nadia, avec Samuel » › « Ouvrir mon suivi » › son app, inscription comprise", async () => {
+    const sh = await pasteSuivi(h, code);
+    await h.see(/Suivi retrouvé/);
+    await h.see(/Le suivi de Nadia, avec Samuel/);
+    await h.notSee(/Il remplace/, "rien n'était rangé ici, et la feuille dit qu'il remplace quelque chose");
+    await h.shot("3-suivi-retrouve");
+    await h.tap(/^Ouvrir mon suivi$/, sh);
+    await h.see(/Bonjour Nadia/, { timeout: 20000 });
+    await h.see(/Avec Samuel/);
+    const v = await h.saved("demo", w => { const c = w.clients.find(x => x.id === w.me.clientId); return c ? { first: c.firstName, joined: !!(c.invite && c.invite.joinedAt), coach: w.coach && w.coach.firstName } : null; });
+    ok(!!v && v.joined && v.first === "Nadia" && v.coach === "Samuel", `suivi rangé : ${JSON.stringify(v)}`);
+    await h.shot("4-icone-app-nadia");
+  });
+  await h.step("rouverte depuis l'icône : directement l'app de Nadia", async () => {
+    await h.page.goto("about:blank"); // l'app fermée, puis rouverte : un vrai chargement, pas un changement d'adresse
+    await h.open("#/");
+    await h.see(/Bonjour Nadia/, { timeout: 15000 });
+  });
+  const k = await t.spawn("icône, lien : ");
+  t.current = k;
+  await k.step("un texte qui n'est ni un suivi ni un lien : refusé, avec quoi faire", async () => {
+    await asHomeScreenApp(k);
+    await k.open("#/");
+    await pasteSuivi(k, "bonjour");
+    await k.see(/ni ton suivi ni le lien de ton coach/);
+  });
+  await k.step("puis le message du coach collé (lien au milieu) : « Le lien de Samuel » › « Commencer » › l'invitation", async () => {
+    const sh = await k.sheetOpen(/Retrouver mon suivi/);
+    await k.fill("Ton suivi ou le lien de ton coach", `Salut Nadia ! Voici ton lien : ${inv.link} À bientôt.`, sh);
+    await k.tap(/^Continuer$/, sh);
+    await k.see(/Le lien de Samuel/);
+    await k.tap(/^Commencer$/);
+    await k.see(/Samuel t'invite sur Élan/, { timeout: 20000 });
+  });
+});
+
+J("E26", "élève", "iPhone : Nadia copie son suivi AVANT « C'est parti » ; dans l'app de l'icône, l'inscription reprend au même écran, réponses gardées, puis « C'est parti »", { only: "iphone" }, async t => {
+  let inv = { link: "", cid: "" }, code = "";
+  await t.step("le coach invite Nadia", async () => {
+    await t.enterCoach();
+    inv = await makeInvite(t, "Nadia");
+  });
+  const s = await t.spawn("Safari : ");
+  t.current = s;
+  await s.step("Safari : sur « Bienvenue, Nadia ! », « Garde Élan sous la main » › « Copier mon suivi »", async () => {
+    await s.page.goto(inv.link);
+    await s.settle();
+    await joinFlow(s, { coach: "Léa", first: "Nadia", yesAt: 3, zones: ["Genou"], before: async x => {
+      await x.tap(/Garde Élan sous la main/);
+      const sh = await x.sheetOpen(/Garde Élan sous la main/);
+      await x.tap(/^Copier mon suivi$/, sh, { timeout: 15000 });
+      await x.see(/Suivi copié/);
+      code = await x.page.evaluate(() => navigator.clipboard.readText());
+      await x.page.keyboard.press("Escape");
+      await x.sheetClosed();
+    } });
+    ok(/^ELAN1-SUIVI0?\./.test(code), "rien de copié");
+  });
+  const h = await t.spawn("icône : ");
+  t.current = h;
+  await h.step("l'app de l'icône : le suivi collé reprend l'inscription au dernier écran, réponses santé gardées", async () => {
+    await asHomeScreenApp(h);
+    await h.open("#/");
+    const sh = await pasteSuivi(h, code);
+    await h.see(/Le suivi de Nadia, avec Léa/);
+    await h.tap(/^Ouvrir mon suivi$/, sh);
+    await h.see(/Bienvenue, Nadia\s*!/, { timeout: 20000 });
+    await h.see(/On reprend où tu en étais/);
+    await h.shot("1-icone-reprise");
+    await h.tap(/^C'est parti$/);
+    await h.page.waitForFunction(() => /^#\/eleve\/?$/.test(location.hash), null, { timeout: 10000 }).catch(() => { throw new Check("« C'est parti » ne mène pas à l'app élève"); });
+    await h.see(/Bonjour Nadia/);
+    const v = await h.saved("demo", w => { const c = w.clients.find(x => x.id === w.me.clientId); return c ? { joined: !!(c.invite && c.invite.joinedAt), yes: !!(c.health && c.health.answers && c.health.answers.os_articulations === true), zones: c.health && Array.isArray(c.health.zones) ? c.health.zones.map(z => z && z.zone) : [] } : null; });
+    ok(!!v && v.joined, `inscription non rangée : ${JSON.stringify(v)}`);
+    ok(!!v && v.yes && v.zones.includes("genou"), `les réponses de Safari (« oui » aux articulations, genou) se sont perdues : ${JSON.stringify(v)}`);
+  });
+});
+
 /* ============================== Parcours : solo ============================== */
 
 /** Démarrer seul : questionnaire jusqu'à « Ton programme » (proposition `pick`, 0 = la plus adaptée), couleur, accueil. */
 async function soloStart(t, o = {}) {
   const first = o.first || "Marc";
   await t.open("#/");
-  await t.tap(/Je m'entraîne seul|Reprendre mon entraînement/);
+  await t.tap(/Je m'entraîne sans coach|Reprendre mon entraînement/);
   await t.see(/Comment t'appelles-tu/);
   await t.fill(/^Ton prénom/, first);
   await t.tap(/^Continuer$/);
@@ -3915,7 +4043,7 @@ J("S04", "solo", "Solo : exporter ses données, créer une sauvegarde, tout effa
     await t.tap(/^Tout effacer$/, s);
     await t.page.waitForFunction(() => location.hash === "#/" || location.hash === "", null, { timeout: 8000 });
     await t.settle();
-    await t.see(/Je m'entraîne seul/);
+    await t.see(/Je m'entraîne sans coach/);
   });
   await t.step("restaurer la sauvegarde (nouveau départ → Moi → « Restaurer une sauvegarde »)", async () => {
     await soloStart(t, { first: "Temp" });

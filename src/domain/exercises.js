@@ -14,7 +14,7 @@
  *  incrementKg:number, zones:string[], alternatives:string[], cue?:string, perHand?:true }} Exercise
  */
 
-/** Matériel connu (pour les filtres et l'accueil « Je m'entraîne seul »). */
+/** Matériel connu (pour les filtres et l'accueil « Je m'entraîne sans coach »). */
 export const EQUIPMENT = [
   { id: "barre", label: "Barre" },
   { id: "halteres", label: "Haltères" },

@@ -308,7 +308,7 @@ export function validateSoloBackup(raw) {
   if (r.format === EXPORT_FORMAT) return no("Ce fichier est un export de tes données, pas une sauvegarde : il ne peut pas être restauré.");
   if (r.format !== BACKUP_FORMAT || !isObj(r.world)) return no(`Ce fichier n'est pas une sauvegarde ${APP_NAME}.`);
   const w = r.world;
-  if (w.v !== 1 || w.ns !== "solo") return no("Cette sauvegarde ne vient pas du mode « Je m'entraîne seul ».");
+  if (w.v !== 1 || w.ns !== "solo") return no("Cette sauvegarde ne vient pas du mode « Je m'entraîne sans coach ».");
   if (w.coach !== null && w.coach !== undefined) return no("Cette sauvegarde contient un coach : elle ne vient pas du mode solo.");
   const clients = w.clients;
   if (!Array.isArray(clients) || clients.length < 1 || clients.length > 3) return no("Sauvegarde incomplète : le profil manque.");

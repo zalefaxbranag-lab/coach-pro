@@ -38,7 +38,7 @@ export function validateCoachBackup(raw) {
   const no = (/** @type {string} */ why) => /** @type {{ok: false, why: string}} */ ({ ok: false, why });
   if (!isObj(raw)) return no(`Ce fichier n'est pas une sauvegarde ${APP_NAME}.`);
   const r = /** @type {any} */ (raw);
-  if (r.format === "elan1-solo") return no("Ce fichier est une sauvegarde du mode « Je m'entraîne seul » : elle se restaure depuis l'espace élève.");
+  if (r.format === "elan1-solo") return no("Ce fichier est une sauvegarde du mode « Je m'entraîne sans coach » : elle se restaure depuis l'espace élève.");
   if (r.format === "elan1-mes-donnees") return no("Ce fichier est l'export des données d'un élève : il ne peut pas être restauré ici.");
   const legacy = r.format === undefined && r.v === 1 && isObj(r.coach);
   if (!legacy && (r.format !== COACH_BACKUP_FORMAT || !isObj(r.world))) return no(`Ce fichier n'est pas une sauvegarde ${APP_NAME}.`);

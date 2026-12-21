@@ -3,7 +3,7 @@
    - JoinFlow : l'élève invité par son coach est en ligne en 2 minutes, pas plus (bienvenue → prénom → santé → partage
      → c'est parti). Le monde ne change qu'à la fin, en UN seul changement ; d'ici là, un brouillon sur ce téléphone
      (join-draft.js) et une entrée d'historique par étape : recharger ou faire « retour » ne fait rien perdre.
-   - SoloOnboarding : « Je m'entraîne seul » (prénom → objectif → expérience → rythme → matériel → santé →
+   - SoloOnboarding : « Je m'entraîne sans coach » (prénom → objectif → expérience → rythme → matériel → santé →
      programme → couleur). Les données restent sur le téléphone ; le monde solo est construit par
      onboarding-solo.js (pur, testé). */
 import { html, useEffect, useLayoutEffect, useMemo, useRef, useState } from "../../lib/html.js";
@@ -338,7 +338,7 @@ export function JoinFlow({ base, clientId }) {
 }
 
 /* ================================================================================================================
-   Accueil solo : « Je m'entraîne seul »
+   Accueil solo : « Je m'entraîne sans coach »
    ================================================================================================================ */
 
 const SOLO_STEPS = ["Ton prénom", "Ton objectif", "Ton expérience", "Ton rythme", "Ton matériel", "Ta santé", "Ton programme", "Ta couleur"];
@@ -439,7 +439,7 @@ export function SoloOnboarding({ base }) {
     body = html`
       <div class="sc-hero left">
         <div class="app-logo" aria-hidden="true">${APP_NAME.slice(0, 1).toLowerCase()}</div>
-        <div class="eyebrow">Je m'entraîne seul</div>
+        <div class="eyebrow">Je m'entraîne sans coach</div>
         <${StepTitle}>Comment <span class="sc-nowrap">t'appelles-tu${NB}?</span><//>
         <p class="sc-lead">Quelques questions, et ${APP_NAME} te propose un programme adapté.</p>
       </div>
@@ -541,7 +541,7 @@ export function SoloOnboarding({ base }) {
     footer = html`<${Button} kind="primary" size="l" block loading=${creating} iconRight="arrow-right" onClick=${create}>C'est parti<//>`;
   }
 
-  return html`<${FlowFrame} label=${`Je m'entraîne seul : ${SOLO_STEPS[step]}`} step=${step} count=${SOLO_STEPS.length} dir=${dir}
+  return html`<${FlowFrame} label=${`Je m'entraîne sans coach : ${SOLO_STEPS[step]}`} step=${step} count=${SOLO_STEPS.length} dir=${dir}
     onBack=${step > 0 ? () => go(step - 1) : () => nav.go("/")} backLabel=${step > 0 ? "Retour" : "Retour à l'accueil"}
     footer=${footer}>${body}<//>`;
 }

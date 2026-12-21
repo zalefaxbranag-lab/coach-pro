@@ -2,7 +2,10 @@
 /* Accueil : trois portes (coach, élève, solo) + le mode présentation sur grand écran. Aucune inscription.
    Reprise (ED-02) : l'app rouverte sur l'accueil (icône de l'écran d'accueil, adresse tapée) ramène directement dans son
    app l'élève arrivé par un lien d'invitation, et l'utilisateur du mode solo, sauf si son dernier espace ouvert était
-   l'espace coach. Une seule tentative par ouverture : l'accueil choisi ensuite (menu Démo) reste l'accueil. */
+   l'espace coach. Une seule tentative par ouverture : l'accueil choisi ensuite (menu Démo) reste l'accueil.
+   App de l'écran d'accueil (iPhone) encore vide : elle ne voit rien de ce qui a été fait dans Safari (choix d'Apple).
+   L'élève qui y arrive ne trouve donc ni son app ni « Reprendre » : la première porte est « Coller mon suivi » (le suivi
+   copié dans Safari, ou le lien du coach), avant la vitrine des coachs. */
 import { html, useState, useEffect } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { logError } from "../../lib/store.js";
@@ -14,11 +17,16 @@ import { haptic } from "../../lib/haptics.js";
 import { demoProfile, soloAccent, storedSpaces, linkStudent, lastSpace, Boot } from "./spaces.js";
 import { PersonalizeSheet } from "./personalize.js";
 import { useWindowWidth } from "./window.js";
+import { isIosHomeApp } from "./transfer.js";
+import { PasteSheet } from "./transfer-ui.js";
 
 /** L'app a-t-elle démarré sur l'accueil ? Lu une fois, au chargement de la page. */
 const BOOT_HOME = /^#?\/?$/.test(typeof location !== "undefined" ? location.hash || "" : "");
 /** La reprise a-t-elle déjà été tentée pendant cette ouverture de l'app ? */
 let resumeTried = false;
+/** Ouverte depuis l'icône de l'écran d'accueil d'un iPhone ou d'un iPad ? Lu une fois, au chargement de la page. */
+const HOME_APP = isIosHomeApp();
+const NB = "\u00a0";
 
 /** @typedef {{ demo: boolean, solo: boolean, link: { student: string, coach: string }|null }} Found */
 
@@ -33,6 +41,7 @@ export function Entry() {
   const [leaving, setLeaving] = useState(false);
   const [check, setCheck] = useState(0);
   const [perso, setPerso] = useState(false);
+  const [paste, setPaste] = useState(false);
   const [theme, setTheme] = useState(themePref());
   const profile = demoProfile();
   useEffect(() => { applyAccent(profile?.color || DEFAULT_ACCENT); }, []);
@@ -57,6 +66,10 @@ export function Entry() {
     else if (known.link && last !== "coach" && last !== "presentation") { setLeaving(true); nav.go("/eleve", { replace: true }); }
   }, [known]);
   const coachName = profile ? profile.firstName : "Léa";
+  // App de l'écran d'accueil sans élève ni solo : « Coller mon suivi » d'abord ; tout neuve (rien de rangé), elle
+  // accueille sans la vitrine des coachs.
+  const bare = HOME_APP && !!known && !link && !solo;
+  const fresh = bare && !demo;
   const wide = width >= 1100;
   /** @param {string} to */
   const go = to => { haptic("tap"); nav.go(to); };
@@ -78,6 +91,9 @@ export function Entry() {
         ${link
           ? html`<h1 class="h1">${link.student ? `Bon retour, ${link.student}.` : "Bon retour."}</h1>
             <p class="lead">Ton programme, tes séances et ${link.coach || "ton coach"}, au même endroit.</p>`
+          : fresh
+          ? html`<h1 class="h1">Bienvenue sur ${APP_NAME}.</h1>
+            <p class="lead">Tu as commencé dans Safari, ou ton coach t'a envoyé un lien${NB}? Colle-le ici pour retrouver ton suivi. Tu es coach${NB}? Ton espace est juste en dessous.</p>`
           : html`<h1 class="h1">Tes élèves suivis de près, sans y passer tes soirées.</h1>
             <p class="lead">Programmes, bilans de la semaine, messages et suivi des paiements au même endroit. Tes élèves ont leur app, à tes couleurs.</p>`}
       </div>
@@ -92,7 +108,13 @@ export function Entry() {
             <span class="small sub">${[link.student, link.coach ? `avec ${link.coach}` : ""].filter(Boolean).join(", ") || "Ton suivi, là où tu l'as laissé"}</span></span>
           <${Icon} name="chevron-right" class="chev" />
         </button>`}
-        <button type="button" class=${link ? "door" : "door primary"} onClick=${enterCoach}>
+        ${bare && html`<button type="button" class="door primary" onClick=${() => { haptic("tap"); setPaste(true); }}>
+          <span class="tile ok"><${Icon} name="download" /></span>
+          <span class="grow"><span class="h3">Coller mon suivi</span>
+            <span class="small sub">Commencé dans Safari, ou lien reçu de ton coach</span></span>
+          <${Icon} name="chevron-right" class="chev" />
+        </button>`}
+        <button type="button" class=${link || bare ? "door" : "door primary"} onClick=${enterCoach}>
           <span class="tile"><${Icon} name="clipboard-list" /></span>
           <span class="grow"><span class="h3">${link ? `Espace coach de ${link.coach || coachName}` : demo && profile ? `Reprendre l'espace de ${coachName}` : "Je suis coach"}</span>
             <span class="small sub">${link ? "Démo du coach, avec des élèves fictifs" : demo && profile ? "Ta démo, 18 élèves fictifs" : "Ton espace en 10 secondes, avec 18 élèves fictifs"}</span></span>
@@ -106,7 +128,7 @@ export function Entry() {
         </button>`}
         ${FLAGS.solo && html`<button type="button" class="door" onClick=${() => { applyAccent(soloAccent() || DEFAULT_ACCENT); go("/solo"); }}>
           <span class="tile info"><${Icon} name="dumbbell" /></span>
-          <span class="grow"><span class="h3">${solo ? "Reprendre mon entraînement" : "Je m'entraîne seul"}</span>
+          <span class="grow"><span class="h3">${solo ? "Reprendre mon entraînement" : "Je m'entraîne sans coach"}</span>
             <span class="small sub">Pour de vrai : tes données restent sur ton téléphone</span></span>
           <${Icon} name="chevron-right" class="chev" />
         </button>`}
@@ -132,5 +154,6 @@ export function Entry() {
       </footer>
     </main>
     <${PersonalizeSheet} open=${perso} onClose=${() => setPerso(false)} onDone=${() => { setPerso(false); nav.go("/coach"); }} />
+    ${HOME_APP && html`<${PasteSheet} open=${paste} onClose=${() => setPaste(false)} stored=${[demo ? "demo" : "", solo ? "solo" : ""].filter(Boolean)} />`}
   </div>`;
 }

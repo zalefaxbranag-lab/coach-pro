@@ -137,7 +137,7 @@ test("sauvegarde complète : relue avant restauration, aperçu chiffré ; un anc
   assert.ok(legacy.ok);
   // Refusés, avec une raison lisible : rien n'est remplacé.
   for (const [raw, why] of /** @type {[any, RegExp][]} */ ([
-    [{ format: "elan1-solo", world: {} }, /Je m'entraîne seul/],
+    [{ format: "elan1-solo", world: {} }, /Je m'entraîne sans coach/],
     [{ format: "elan1-mes-donnees" }, /export des données d'un élève/],
     [{ hello: 1 }, /n'est pas une sauvegarde/],
     [{ ...b, world: { ...b.world, v: 2 } }, /autre version/],

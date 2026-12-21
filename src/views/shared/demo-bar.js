@@ -105,7 +105,7 @@ export function DemoMenu({ open, onClose, where }) {
             ? html`<${Row} icon="smartphone" tone="ok" title="App élève" sub=${me ? `Revenir à l'app de ${me.firstName}` : "Revenir à l'app"} chevron selected=${where === "eleve"} onClick=${() => go("/eleve")} />`
             : html`<${Row} icon="smartphone" tone="ok" title="App élève" sub=${me ? `Vue de ${me.firstName} ${me.lastName} · changer d'élève` : "Choisir un élève"} chevron selected=${where === "eleve"} onClick=${() => setPick(true)} />`}
           ${FLAGS.presentation && width >= 1100 && html`<${Row} icon="monitor" tone="neutral" title="Mode présentation" sub="Coach et élève côte à côte" chevron onClick=${() => go("/presentation")} />`}
-          <${Row} icon="dumbbell" tone="info" title="Je m'entraîne seul" sub="Quitter la démo : tes vraies données" chevron onClick=${() => go("/solo")} />
+          <${Row} icon="dumbbell" tone="info" title="Je m'entraîne sans coach" sub="Quitter la démo : tes vraies données" chevron onClick=${() => go("/solo")} />
         <//>
       </div>
       ${FLAGS.live && html`<div><${SectionHead} title="Scénario en direct" /><${LiveControls} onLaunched=${onClose} /></div>`}
