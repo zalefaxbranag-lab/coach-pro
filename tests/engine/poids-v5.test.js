@@ -118,6 +118,38 @@ test("VE-10 partage redonné : seulement la suite par défaut, « tout » si l'�
   assert.equal(nad(quick).consent.priv, undefined);
 });
 
+test("VE-10 et « Hier » : corriger après coup une pesée ou un repas d'une période privée ne les montre pas, et ne prévient pas le coach", () => {
+  let w = weigh(nadia({ nutrition: "calories" }), MON, 28, i => 70 - (i * 0.95) / 7); // perte rapide, partagée jusque-là
+  w = E.setConsent(w, { clientId: "nadia", scope: "corps", value: false }, T(addDays(MON, 28), 6));
+  w = E.setConsent(w, { clientId: "nadia", scope: "nutrition", value: false }, T(addDays(MON, 28), 6));
+  w = E.logMeal(weigh(w, addDays(MON, 28), 4, i => 66 - i * 0.1), { clientId: "nadia", text: "pâtes" }, T(addDays(MON, 29), 13));
+  const back = T(addDays(MON, 32), 9);
+  for (const scope of /** @type {const} */ (["corps", "nutrition"])) w = E.setConsent(w, { clientId: "nadia", scope, value: true }, back);
+  const seen = (/** @type {World} */ x, /** @type {number} */ d) => (E.coachDaysOf(x, "nadia")[addDays(MON, d)] || {}), msgs = w.messages.length;
+  const fixed = E.setPastWeight(w, { clientId: "nadia", date: addDays(MON, 30), kg: 60 }, T(addDays(MON, 33), 9));
+  assert.equal(E.daysOf(fixed, "nadia")[addDays(MON, 30)].weight?.kg, 60, "corrigée chez elle");
+  assert.equal(seen(fixed, 30).weight, undefined, "toujours privée chez Léa");
+  assert.equal(E.hiddenCount(nad(fixed), E.daysOf(fixed, "nadia"), "corps"), 4);
+  assert.equal(fixed.messages.length, msgs, "« Nadia a corrigé sa pesée du … » ne part pas pour une pesée privée");
+  const meal = E.logPastMeal(w, { clientId: "nadia", date: addDays(MON, 31), text: "une pizza" }, T(addDays(MON, 33), 9));
+  assert.deepEqual([E.daysOf(meal, "nadia")[addDays(MON, 31)].meals?.length, seen(meal, 31).meals], [1, undefined]);
+  // Partagée avant de couper : corrigée après, elle se voit toujours, et le coach est averti si son alerte change.
+  const shared = E.setPastWeight(w, { clientId: "nadia", date: addDays(MON, 27), kg: 69 }, T(addDays(MON, 33), 9));
+  assert.equal(seen(shared, 27).weight?.kg, 69);
+  // Le jour même : l'heure décide, ce qui est noté après avoir repartagé se voit.
+  assert.equal(seen(E.logWeight(w, { clientId: "nadia", kg: 65 }, T(addDays(MON, 32), 20)), 32).weight?.kg, 65);
+});
+
+test("C09 et « Hier » : une pesée corrigée ne fait jamais naître deux propositions de calories", () => {
+  // Deux bilans pas encore validés ; la pesée qui cachait le plateau est corrigée : une seule proposition, celle du dernier.
+  let w = plateau({}, i => (i === 20 ? 66.5 : 70));
+  w = E.syncWorld(weeksOf(weigh(w, DUE, 7, () => 70), 1, {}, DUE), T(addDays(DUE, 7), 9));
+  const pending = () => w.checkins.filter(c => c.clientId === "nadia" && c.status === "a_valider").length;
+  assert.ok(pending() >= 2);
+  const x = E.setPastWeight(w, { clientId: "nadia", date: addDays(DUE, 1), kg: 70.1 }, T(addDays(DUE, 7), 10));
+  assert.ok(decs(x, "calories").length <= 1, JSON.stringify(decs(x, "calories").map(d => d.id)));
+});
+
 test("VE-10 couper le partage : la proposition qui cite le poids tombe, le bilan validé et les reçus se taisent, et rien n'est effacé", () => {
   let w = plateau();
   const [cal] = decs(w, "calories");
@@ -194,6 +226,13 @@ test("VE-07 cible du coach d'avant la grossesse : sous ses besoins, elle n'est p
   // La réponse redevient « non » : la cible du coach revient.
   const no = E.answerHealth(w, { clientId: "nadia", answers: NOHEALTH }, T(MON, 13));
   assert.equal(E.nutritionFor(no, "nadia", T(addDays(MON, 2), 9))?.target?.kcal, 1500);
+  // Perte trop rapide que personne ne voit (poids pas partagé) : pareil, et le coach lit une phrase sans rien du poids.
+  let f = E.updateClient(weigh(nadia(), MON, 28, i => 70 - (i * 0.95) / 7), { clientId: "nadia", targets: { kcal: 1500, protein: 100 } }, T(MON, 10));
+  assert.equal(E.nutritionFor(f, "nadia", T(addDays(MON, 27), 9))?.target?.kcal, 1500, "le coach voit le poids : il décide");
+  f = E.setConsent(f, { clientId: "nadia", scope: "corps", value: false }, T(addDays(MON, 27), 9));
+  const g = E.nutritionFor(f, "nadia", T(addDays(MON, 27), 10));
+  assert.deepEqual([g?.held, g?.target?.rest], [1500, true]);
+  assert.doesNotMatch(sp(g?.coachNote), /poids|\d kg/);
 });
 
 test("VE-07 dit autrement : un message, un bilan ou l'assistant suffisent ; « Ce n'est pas ça » et le questionnaire font foi ; le privé le reste", () => {
@@ -270,6 +309,32 @@ test("VE-07 même famille : mineur, poids déjà bas, alimentation, feu vert att
   assert.notEqual(E.careOf(nad(cleared), E.daysOf(cleared, "nadia"), addDays(DUE, 95))?.kind, "alimentaire");
   const leg = E.reportAlert(base, { clientId: "nadia", kind: "autre", note: "mollet rouge et chaud", source: "texte" }, T(DUE, 12));
   assert.equal(E.careOf(nad(leg), E.daysOf(leg, "nadia"), DUE)?.kind, "feu_vert");
+});
+
+test("VE-07 « Mon profil » sans coach : la même phrase qu'Aujourd'hui, jamais une cible en déficit promise, ni celle d'un ancien coach", async () => {
+  const { formOf, targetLine } = await import("../../src/views/student/solo-profile.js");
+  const day = addDays(DUE, 1), now = T(day, 9);
+  /** @param {World} w @param {number} [kcal] cible fixée par le coach d'avant */
+  const alone = (w, kcal) => {
+    const s = /** @type {World} */ (E.soloWorldFrom(kcal ? E.updateClient(w, { clientId: "nadia", targets: { kcal, protein: 100 } }, T(DUE, 10)) : w, "nadia", T(DUE, 11)));
+    const me = nad(s), say = (/** @type {any} */ f = {}) => sp(targetLine(s, me, { ...formOf(me), ...f }, now));
+    return { s, me, say, why: sp(E.nutritionFor(s, "nadia", now)?.why) };
+  };
+  const base = plateau(), answer = (/** @type {any} */ h) => E.answerHealth(base, { clientId: "nadia", answers: { ...NOHEALTH, ...h } }, T(DUE, 9));
+  // Sans raison : la cible du calcul, ou celle d'avant.
+  assert.match(alone(base).say(), /^Ta cible : 1 \d{3} kcal par jour, en moyenne sur la semaine\. Calculée d'après ton poids/);
+  assert.match(alone(base, 1400).say(), /^Ta cible reste : 1 400 kcal/);
+  const fast = weeksOf(weigh(nadia(), MON, 23, i => 70 - (i * 0.95) / 7), 3), low = plateau({}, () => 49);
+  for (const [w, re] of /** @type {[World, RegExp][]} */ ([[answer({ grossesse: true }), /^Grossesse ou accouchement récent/], [low, /L'app ne propose pas de manger moins/], [answer({ malaise: true }), /L'app attend le feu vert d'un médecin/], [fast, /Ton poids baisse vite en ce moment/]])) {
+    const free = alone(w), old = alone(w, 1400);
+    assert.match(free.say(), re);
+    assert.equal(free.say(), free.why, "les mêmes mots qu'Aujourd'hui");
+    assert.equal(old.say(), `Ta cible de 1 400 kcal n'est pas affichée en ce moment. ${old.why}`);
+    assert.doesNotMatch(old.why, /1 400|undefined/);
+    assert.notEqual(E.nutritionFor(old.s, "nadia", now)?.target?.kcal, 1400);
+    const t = E.nutritionFor(free.s, "nadia", now)?.target;
+    assert.ok(!t || t.rest, "jamais un déficit");
+  }
 });
 
 test("textes de santé : vocabulaire permis, aucun genre supposé, aucun chiffre de poids", () => {
@@ -541,6 +606,10 @@ test("VE-11 dictée : les mêmes questions que les écrans, une ligne à la fois
   assert.match(ask({ type: "poids", kg: 56 }), /^56 kg, vraiment \? Ta dernière pesée : 65 kg\. Coche si c'est bien ça\.$/);
   assert.match(sp(doubtOf({ type: "poids", kg: 56 }, o)?.yes), /Tu as dit oui\.$/);
   assert.equal(ask({ type: "poids", kg: 64.6 }), "");
+  // « Hier je pesais 65 » : comparée aux jours autour, pas à la pesée fausse d'hier qu'elle corrige.
+  const wrong = E.logWeight(w, { clientId: "nadia", kg: 58 }, T(date, 8)), late = { ...o, w: wrong, ctx: /** @type {any} */ ({ date: addDays(date, 1) }) };
+  assert.equal(doubtOf({ type: "poids", kg: 65, day: { date } }, late), null);
+  assert.match(sp(doubtOf({ type: "poids", kg: 65 }, late)?.ask), /Ta dernière pesée : 58 kg/);
   assert.match(ask({ type: "serie", itemId: "i1", exerciseId: "squat-goblet", sets: 3, reps: 10, kg: 200 }), /^200 kg.*vraiment \? Il était prévu/);
   assert.match(ask({ type: "serie", itemId: "i1", exerciseId: "squat-goblet", sets: 3, reps: 100, kg: 12 }), /^100 répétitions, vraiment \? Il en était prévu 12\./);
   assert.equal(ask({ type: "serie", itemId: "i1", exerciseId: "squat-goblet", sets: 3, reps: 10, kg: 14 }), "");

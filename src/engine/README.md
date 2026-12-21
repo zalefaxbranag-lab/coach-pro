@@ -528,7 +528,9 @@ ou aucun destinataire actif, ou pas de coach → même monde. Un message `broadc
   message, un bilan, l'assistant : `health.said`, `noteSaid` / `clearSaid`), `alimentaire` (alerte qui parle d'alimentation), `mineur`,
   `imc` (sous 18,5), `feu_vert` (`clearanceWait`), `perte` (trop rapide, et personne d'autre ne voit le poids).
 - Effet : aucune baisse proposée, aucune cible calculée en déficit ; `grossesse`, `alimentaire`, `mineur` : pas de cible calculée du
-  tout. Une cible du coach sous les besoins d'entretien n'est pas montrée à l'élève (`held`), et le coach le lit.
+  tout. Une cible du coach sous les besoins d'entretien n'est pas montrée à l'élève (`held`), et le coach le lit ; sans coach
+  (`targetFor(…, { seen: false, solo: true })`), celle de l'ancien coach non plus, quelle que soit la raison.
+- `E.careLine(targetFor(…), mode)` : la phrase de l'élève, la même dans Aujourd'hui et dans « Mon profil » ; "" sans raison.
 - Le coach lit pourquoi (`E.careForCoach`, `nutrition.coachNote`, `checkin.care`), sans rien d'une donnée privée. `checkin.care` ne part
   jamais à l'IA (à ne pas mêler à `notes`).
 - `E.lossNotice(client, days, today)` : « Ton poids baisse vite » à l'élève, seule ou suivie ; `E.ackLoss` : « Compris », une semaine.
