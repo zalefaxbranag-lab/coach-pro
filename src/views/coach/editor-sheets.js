@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * Feuilles de l'éditeur : choix d'un exercice (recherche tolérante, exercice libre possible), choix d'un type de
- * bloc (8 types expliqués), application d'un modèle modifié aux élèves qui le suivent.
+ * bloc (8 types expliqués), bloc d'exercices passé en texte, application d'un modèle modifié aux élèves qui le suivent.
  */
 import { html, useSeeded, useEffect, useRef, useMemo } from "../../lib/html.js";
 import { Sheet } from "../../ui/sheet.js";
@@ -109,6 +109,41 @@ export function BlockTypePicker({ open, onClose, onPick }) {
         </span>
         <${Icon} name="chevron-right" class="chev" />
       </button></div>`)}
+    </div>
+  <//>`;
+}
+
+/**
+ * Passer en « Texte libre » un bloc qui a des exercices (CP-03) : une consigne ne montre que son texte. Deux choix
+ * clairs, rien de caché : ajouter la consigne au-dessus (le bloc garde ses exercices, choix proposé en premier), ou
+ * remplacer le bloc par une consigne (ses exercices sont retirés, nommés ici). Fermer ne change rien.
+ * @param {{ open: boolean, onClose: () => void, names: string[], onAbove: () => void, onReplace: () => void }} props
+ */
+export function TextBlockSheet({ open, onClose, names, onAbove, onReplace }) {
+  const n = names.length;
+  const listed = n > 3 ? `${names.slice(0, 3).join(", ")}… (${n})` : names.join(", ");
+  return html`<${Sheet} open=${open} onClose=${onClose} title=${`Ce bloc a ${plural(n, "exercice")}`} size="auto"
+    footer=${html`<${Button} kind="secondary" block onClick=${onClose}>Annuler<//>`}>
+    <div class="stack" style="--gap:10px">
+      <p class="sub small" style="margin:0">Une consigne ne montre que du texte : l'élève ne verrait plus ${n > 1 ? "ces exercices" : "cet exercice"}.</p>
+      <div class="list cb-totext" role="list" aria-label="Que faire des exercices ?">
+        <div role="listitem"><button type="button" class="row cb-totext-row" onClick=${() => { haptic("tap"); onAbove(); }}>
+          <span class="tile" aria-hidden="true"><${Icon} name="file-text" /></span>
+          <span class="grow stack" style="--gap:2px">
+            <span class="title">Ajouter une consigne au-dessus</span>
+            <span class="subline">${n > 1 ? `Les ${n} exercices restent dans ce bloc.` : "L'exercice reste dans ce bloc."}</span>
+          </span>
+          <${Icon} name="chevron-right" class="chev" />
+        </button></div>
+        <div role="listitem"><button type="button" class="row cb-totext-row" onClick=${() => { haptic("warn"); onReplace(); }}>
+          <span class="tile danger" aria-hidden="true"><${Icon} name="trash-2" /></span>
+          <span class="grow stack" style="--gap:2px">
+            <span class="title">Remplacer par une consigne</span>
+            <span class="subline wrap-any">Retire ${listed}.</span>
+          </span>
+          <${Icon} name="chevron-right" class="chev" />
+        </button></div>
+      </div>
     </div>
   <//>`;
 }

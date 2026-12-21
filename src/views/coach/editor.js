@@ -4,8 +4,9 @@
  *  - programme du coach (modèle) : modifiable, assignable ; après enregistrement, propose d'appliquer aux élèves qui le suivent ;
  *  - copie d'un élève : modifiable (l'élève reçoit un message), rappel du modèle d'origine et de ses changements ;
  *  - modèle de la bibliothèque : lecture seule, « Dupliquer pour l'adapter ».
- * Brouillon local (rien n'est écrit avant « Enregistrer »), gardé si l'on change d'onglet. Téléphone : édition dans
- * des feuilles ; ordinateur (≥ 860 px) : plan à gauche, panneau d'édition à droite. Ctrl/Cmd + S enregistre.
+ * Brouillon local (rien n'est écrit dans le monde avant « Enregistrer »), gardé si l'on change d'écran, recharge la
+ * page ou si iOS ferme l'app (`editor-drafts.js`). Téléphone : édition dans des feuilles ; ordinateur (≥ 860 px) : plan
+ * à gauche, panneau d'édition à droite. Ctrl/Cmd + S enregistre.
  */
 import { html, useMemo, useRef, useState, useEffect } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
@@ -13,6 +14,7 @@ import { store, useWorld, removeProgram } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { uid } from "../../lib/ids.js";
 import { plural } from "../../lib/format.js";
+import { fmtAgo } from "../../lib/dates.js";
 import { APP_NAME } from "../../config.js";
 import { Button, IconButton, Empty, Notice, TopBar, Row, List } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
@@ -21,7 +23,8 @@ import { useToast, useConfirm } from "../../ui/screen.js";
 import * as E from "../../engine/index.js";
 import { getTemplate } from "../../domain/templates.js";
 import { programSummary } from "../../domain/program.js";
-import { duplicateProgram, programToSave, sameContent } from "./editor-model.js";
+import { duplicateProgram, programToSave, rebaseDraft, sameContent } from "./editor-model.js";
+import { getDraft, putDraft, dropDraft, restoreOf, useDrafts, draftsAtRisk, flushDrafts } from "./editor-drafts.js";
 import { useWidth } from "./editor-fields.js";
 import { Plan, ProgramHead, IssuesBox } from "./editor-plan.js";
 import { NodePanel } from "./editor-panels.js";
@@ -36,9 +39,6 @@ import { wordPlural } from "./shell.js";
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("./editor-workspace.js").Act} Act */
 /** @typedef {import("./programs-bits.js").Take} Take */
-
-/** Brouillons non enregistrés, gardés le temps de la visite (changement d'onglet, retour). @type {Map<string, { draft: Program, version: number }>} */
-const DRAFTS = new Map();
 
 /** Largeur (px) à partir de laquelle l'éditeur passe en deux colonnes. */
 const WIDE = 860;
@@ -146,33 +146,52 @@ function EditView({ base, saved }) {
   const width = useWidth(rootRef);
   const wide = width >= WIDE;
 
-  // Brouillon : null = rien de modifié (on montre la version enregistrée).
+  // Brouillon : null = rien de modifié (on montre la version enregistrée). Un brouillon gardé (rechargement, app fermée
+  // par iOS, retour arrière) est repris s'il part de la version enregistrée ; sinon on demande (CP-02).
   const savedRef = useRef(saved);
   savedRef.current = saved;
-  const restored = useMemo(() => { const d = DRAFTS.get(id); return d && d.version === saved.version ? d.draft : null; }, []);
-  const [draft, local] = useLocal(/** @type {Program|null} */ (restored));
+  const drafts = useDrafts();
+  const first = useMemo(() => restoreOf(getDraft(id), saved), []);
+  const [draft, local] = useLocal(/** @type {Program|null} */ (first.kind === "same" && first.rec ? first.rec.draft : null));
+  // Version enregistrée d'où part le brouillon (jamais celle, plus récente, d'une mise à jour arrivée entre-temps).
+  const baseRef = useRef(first.kind === "same" && first.rec ? first.rec.version : (saved.version || 1));
+  const [restored, setRestored] = useState(first.kind === "same");
+  const [stale, setStale] = useState(/** @type {import("./editor-drafts.js").DraftRec|null} */ (first.kind === "stale" ? first.rec : null));
   const current = draft || saved;
   const dirty = useMemo(() => !!draft && !sameContent(draft, saved), [draft, saved]);
   const draftApi = useMemo(() => ({
     get: () => local.get() || savedRef.current,
-    set: (/** @type {Program} */ p) => local.set(p),
+    set: (/** @type {Program} */ p) => { if (!local.get()) baseRef.current = savedRef.current.version || 1; local.set(p); },
     edit: (/** @type {(p: Program) => Program} */ fn) => {
-      const cur = local.get() || savedRef.current;
+      const had = local.get();
+      const cur = had || savedRef.current;
       const next = fn(cur);
-      if (next && next !== cur) local.set(next);
+      if (next && next !== cur) { if (!had) baseRef.current = savedRef.current.version || 1; local.set(next); }
       return next;
     },
   }), []);
   const ws = useWorkspace({ program: current, draft: draftApi, wide, rootRef });
 
+  // Brouillons rangés lus après l'ouverture (rechargement sur cet écran) : même reprise, si rien n'a encore été modifié.
   useEffect(() => {
-    if (dirty && draft) DRAFTS.set(id, { draft, version: saved.version });
-    else DRAFTS.delete(id);
+    if (!drafts.ready || local.get() || restored || stale) return;
+    const r = restoreOf(getDraft(id), savedRef.current);
+    if (r.kind === "same" && r.rec) { baseRef.current = r.rec.version; local.set(r.rec.draft); setRestored(true); }
+    else if (r.kind === "stale" && r.rec) setStale(r.rec);
+  }, [drafts.ready]);
+  useEffect(() => {
+    if (dirty && draft) putDraft(id, draft, baseRef.current);
+    else if (draft) dropDraft(id); // revenu à la version enregistrée
   }, [draft, dirty]);
+  // Le brouillon est rangé : recharger ne perd rien, plus d'alerte du navigateur. Elle reste si le rangement n'est pas
+  // sûr (stockage refusé, écriture pas encore confirmée).
   useEffect(() => {
     if (!dirty) return undefined;
     /** @param {BeforeUnloadEvent} e */
-    const h = e => { e.preventDefault(); e.returnValue = ""; };
+    const h = e => {
+      flushDrafts();
+      if (draftsAtRisk()) { e.preventDefault(); e.returnValue = ""; }
+    };
     addEventListener("beforeunload", h);
     return () => removeEventListener("beforeunload", h);
   }, [dirty]);
@@ -207,7 +226,7 @@ function EditView({ base, saved }) {
   const isOld = !!client && !isNext && (!active || active.id !== id);
   const nextActs = useNextCycle(client ? client.id : "", {
     warn: dirty ? "Tes modifications non enregistrées seront perdues." : "",
-    onCancelled: () => { local.set(null); DRAFTS.delete(id); if (client) nav.go(`${base}/eleve/${encodeURIComponent(client.id)}`, { replace: true }); },
+    onCancelled: () => { local.set(null); dropDraft(id); if (client) nav.go(`${base}/eleve/${encodeURIComponent(client.id)}`, { replace: true }); },
   });
 
   // Feuille « Appliquer à… ? » : ouverte après l'enregistrement d'un modèle suivi. Son aperçu est recalculé à chaque
@@ -222,14 +241,17 @@ function EditView({ base, saved }) {
   /** @param {{ then?: () => void }} [o] */
   const save = (o = {}) => {
     const cur = local.get();
-    if (!cur || sameContent(cur, savedRef.current)) { local.set(null); DRAFTS.delete(id); o.then?.(); return; }
+    if (!cur || sameContent(cur, savedRef.current)) { local.set(null); dropDraft(id); setRestored(false); o.then?.(); return; }
     const at = Date.now();
-    // Le jour de début reste celui du monde (`updateProgram` le garde) : jamais celui, peut-être dépassé, du brouillon.
-    const program = programToSave(cur);
+    // Le jour de début reste celui du monde (`updateProgram` le garde) : jamais celui, peut-être dépassé, du brouillon ;
+    // les empreintes du modèle aussi (un brouillon repris peut dater d'avant une mise à jour).
+    const program = programToSave(rebaseDraft(cur, savedRef.current));
     const nIssues = ws.issues.length;
     const token = store.update("Programme enregistré", x => E.updateProgram(x, { program }, at));
     local.set(null);
-    DRAFTS.delete(id);
+    dropDraft(id);
+    setRestored(false);
+    setStale(null);
     if (!token) { toast("Rien à enregistrer.", { duration: 2000 }); o.then?.(); return; }
     haptic("success");
     const msg = client && isNext && pending ? dot(`Enregistré. ${client.firstName} commencera cette version le ${dayLabel(pending.startsOn)}`)
@@ -261,8 +283,34 @@ function EditView({ base, saved }) {
       confirmLabel: "Annuler les modifications", cancelLabel: "Garder", danger: true });
     if (!ok) return;
     local.set(null);
-    DRAFTS.delete(id);
+    dropDraft(id);
+    setRestored(false);
     haptic("tick");
+  };
+  // Brouillon repris : « Jeter » le retire tout de suite, « Annuler » dans le toast le rend.
+  const throwAway = () => {
+    const d = local.get();
+    const base = baseRef.current;
+    local.set(null);
+    dropDraft(id);
+    setRestored(false);
+    haptic("tick");
+    if (d) toast("Modifications jetées.", { undo: () => { baseRef.current = base; local.set(d); setRestored(true); } });
+  };
+  // Brouillon parti d'une version plus ancienne : le reprendre remplace la version enregistrée (au prochain « Enregistrer »).
+  const takeStale = () => {
+    if (!stale) return;
+    baseRef.current = savedRef.current.version || 1;
+    local.set(stale.draft);
+    setStale(null);
+    setRestored(true);
+    haptic("tick");
+  };
+  const dropStale = () => {
+    const rec = stale;
+    setStale(null);
+    dropDraft(id);
+    if (rec) toast("Modifications jetées.", { undo: () => { putDraft(id, rec.draft, rec.version); setStale(rec); } });
   };
   const leave = async () => {
     if (dirty) {
@@ -270,7 +318,7 @@ function EditView({ base, saved }) {
         confirmLabel: "Quitter sans enregistrer", cancelLabel: "Rester", danger: true });
       if (!ok) return;
       local.set(null);
-      DRAFTS.delete(id);
+      dropDraft(id);
     }
     nav.back(client ? `${base}/eleve/${encodeURIComponent(client.id)}` : `${base}/programmes`);
   };
@@ -325,7 +373,7 @@ function EditView({ base, saved }) {
     });
     if (!ok) return;
     const token = store.update("Programme supprimé", x => removeProgram(x, id));
-    DRAFTS.delete(id);
+    if (token) dropDraft(id);
     if (!token) return;
     haptic("warn");
     toast("Programme supprimé.", { undo: () => store.revert(token) });
@@ -333,7 +381,14 @@ function EditView({ base, saved }) {
   };
 
   const banners = html`
-    ${restored && dirty && html`<${Notice} tone="info" icon="undo-2">Tes modifications non enregistrées ont été gardées.<//>`}
+    ${restored && dirty && html`<${Notice} tone="info" icon="undo-2"
+      action=${html`<div class="cb-notice-acts"><${Button} kind="primary" size="s" onClick=${() => save()}>Enregistrer<//><${Button} kind="ghost" size="s" onClick=${throwAway}>Jeter<//></div>`}>
+      Tes modifications non enregistrées ont été gardées.
+    <//>`}
+    ${stale && !draft && html`<${Notice} tone="warn" icon="undo-2" title=${`Modifications non enregistrées (${fmtAgo(stale.at, Date.now())})`}
+      action=${html`<div class="cb-notice-acts"><${Button} kind="secondary" size="s" onClick=${takeStale}>Reprendre mes modifications<//><${Button} kind="ghost" size="s" onClick=${dropStale}>Jeter<//></div>`}>
+      ${client ? `Le programme ${deNom(client.firstName)}` : "Ce programme"} a été enregistré depuis. Si tu les reprends, elles remplaceront cette version quand tu enregistreras.
+    <//>`}
     ${client && isNext && pending && html`<section class="card cb-next" aria-label=${`Prochain cycle ${deNom(client.firstName)}`}>
       <div class="cb-next-head">
         <span class="tile" aria-hidden="true"><${Icon} name="calendar-clock" /></span>

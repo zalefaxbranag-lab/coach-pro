@@ -8,11 +8,12 @@ import { haptic } from "../../lib/haptics.js";
 import { fmtShort, dayKey, fmtDuration } from "../../lib/dates.js";
 import { programFor, templateOf, propagateTemplate, propagationPreview, tzOf, todayOf, programProgress } from "../../engine/index.js";
 import { describeItem, describeBlock, programSummary, sessionMinutes } from "../../domain/program.js";
-import { Button, Notice, Empty, ProgressBar } from "../../ui/components.js";
+import { Button, Notice, Empty, ProgressBar, Badge } from "../../ui/components.js";
 import { progressText, cycleEnding, deNom } from "./queue-logic.js";
 import { NextCycle, nextCycleOf, ChangeList, propagationNote, quote, ConflictChoices, withTake } from "./programs-bits.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
+import { useDrafts } from "./editor-drafts.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -70,6 +71,8 @@ export function ProgramSection({ w, client, base, now }) {
   const toast = useToast();
   const p = programFor(w, client.id);
   const [open, setOpen] = useState(/** @type {string|null} */ (null));
+  // Modifications commencées pour l'élève sans être enregistrées (brouillon gardé, CP-35).
+  const drafts = useDrafts();
   const first = client.firstName || "ton élève";
   const t = p && p.templateId ? templateOf(w, p.templateId) : null;
   const newer = !!t && (t.version || 1) > (p && p.templateVersion ? p.templateVersion : 0);
@@ -108,6 +111,7 @@ export function ProgramSection({ w, client, base, now }) {
           <span class="strong wrap-any">${p.name}</span>
           <span class="small sub">${programSummary(p)}${p.weeks && !progTxt ? ` · ${p.weeks} semaines` : ""}</span>
           <span class="xs muted">Version ${p.version || 1} · modifié le ${fmtShort(dayKey(p.updatedAt || now, tzOf(client)))}${t ? ` · d'après «\u00a0${t.name}\u00a0»` : ""}</span>
+          ${drafts.has(p.id) && html`<span class="cb-draft-badge"><${Badge} tone="warn" icon="pencil">Brouillon non enregistré<//></span>`}
         </div>
       </div>
       ${progTxt && html`<div class=${`stack ca-prog${ending ? " end" : ""}`} style="--gap:6px">

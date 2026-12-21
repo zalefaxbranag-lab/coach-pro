@@ -14,7 +14,7 @@ import { getExercise } from "../../domain/exercises.js";
 import { itemsOf } from "../../domain/program.js";
 import * as M from "./editor-model.js";
 import { NodePanel, panelTitle } from "./editor-panels.js";
-import { ExercisePicker, BlockTypePicker } from "./editor-sheets.js";
+import { ExercisePicker, BlockTypePicker, TextBlockSheet } from "./editor-sheets.js";
 
 /** @typedef {import("../../lib/types.js").Program} Program */
 /** @typedef {import("../../lib/types.js").Block} Block */
@@ -63,6 +63,8 @@ export function useWorkspace({ program, draft, wide, marks = null, hl = null, ro
   const [sheet, setSheet] = useState(false);
   const [picker, setPicker] = useState(/** @type {{ mode: 'add'|'replace'|'link'|'alt', id: string }|null} */ (null));
   const [typeFor, setTypeFor] = useState(/** @type {{ sessionId: string, afterId: string|null }|null} */ (null));
+  // Bloc d'exercices passé en « Texte libre » : on demande avant (CP-03).
+  const [toText, setToText] = useState(/** @type {{ id: string, names: string[] }|null} */ (null));
   const [collapsed, setCollapsed] = useState(() => {
     // Gros programme : seule la première séance est ouverte au départ.
     const total = program.sessions.reduce((n, s) => n + itemsOf(s).length, 0);
@@ -197,7 +199,12 @@ export function useWorkspace({ program, draft, wide, marks = null, hl = null, ro
         haptic("warn");
         setSheet(false); dropSel();
       },
-      setBlockType: (id, type) => edit(p => M.setBlockType(p, id, type)),
+      setBlockType: (id, type) => {
+        const path = M.findPath(draft.get(), id);
+        const b = path && path.block;
+        if (type === "texte" && b && b.type !== "texte" && b.items.length) { setToText({ id, names: b.items.map(it => it.name) }); return; }
+        edit(p => M.setBlockType(p, id, type));
+      },
       addBlock: (sessionId, afterId) => setTypeFor({ sessionId, afterId }),
 
       patchItem: (id, patch) => edit(p => M.patchItem(p, id, patch)),
@@ -281,6 +288,38 @@ export function useWorkspace({ program, draft, wide, marks = null, hl = null, ro
     else setTimeout(() => setPicker({ mode: "add", id }), 60);
   };
 
+  /** Consigne ajoutée au-dessus du bloc, qui garde ses exercices ; elle s'ouvre pour être écrite. */
+  const textAbove = () => {
+    const tt = toText;
+    if (!tt) return;
+    setToText(null);
+    let nid = null;
+    draft.edit(p => { const r = M.addTextAbove(p, tt.id); nid = r.id; return r.program; });
+    if (!nid) return;
+    const id = /** @type {string} */ (nid);
+    setTimeout(() => act.reveal(id), 60);
+  };
+  /** Bloc remplacé par une consigne : ses exercices sont retirés (« Annuler » dans le toast les remet). */
+  const textReplace = () => {
+    const tt = toText;
+    if (!tt) return;
+    setToText(null);
+    const path = M.findPath(draft.get(), tt.id);
+    const old = path && path.block;
+    if (!old) return;
+    draft.edit(p => M.setBlockType(p, tt.id, "texte"));
+    const n = old.items.length;
+    toast(`${plural(n, "exercice")} ${n > 1 ? "retirés" : "retiré"} : le bloc devient une consigne.`, {
+      undo: () => {
+        const cur = draft.get();
+        if (!M.findPath(cur, old.id)) return false;
+        draft.set(M.patchBlock(cur, old.id, { type: old.type, items: old.items, rounds: old.rounds ?? null, minutes: old.minutes ?? null,
+          restSec: old.restSec ?? null, text: old.text ?? null }));
+        return true;
+      },
+    });
+  };
+
   // La sélection disparaît (élément retiré, annulation) : on ferme la feuille.
   const selPath = sel && sel.kind !== "program" ? M.findPath(program, sel.id) : null;
   const selValid = !!sel && (sel.kind === "program" || !!selPath);
@@ -302,7 +341,9 @@ export function useWorkspace({ program, draft, wide, marks = null, hl = null, ro
     <${ExercisePicker} open=${!!picker} onClose=${() => setPicker(null)} title=${pickerTitle} onPick=${onPick}
       allowFree=${!!picker && (picker.mode === "add" || picker.mode === "replace")} exclude=${exclude}
       initial=${picker && picker.mode === "link" && pickerItem ? pickerItem.name : ""} />
-    <${BlockTypePicker} open=${!!typeFor} onClose=${() => setTypeFor(null)} onPick=${onType} />`;
+    <${BlockTypePicker} open=${!!typeFor} onClose=${() => setTypeFor(null)} onPick=${onType} />
+    <${TextBlockSheet} open=${!!toText} onClose=${() => setToText(null)} names=${toText ? toText.names : EMPTY}
+      onAbove=${textAbove} onReplace=${textReplace} />`;
 
   /** Flèches haut / bas pour passer d'une rangée du plan à l'autre (clavier). @param {KeyboardEvent} e */
   const onPlanKey = e => {

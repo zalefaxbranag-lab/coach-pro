@@ -8,6 +8,7 @@
  *   (`sourceIndex`, `keepUnmapped`).
  */
 import { uid } from "../../lib/ids.js";
+import { plural } from "../../lib/format.js";
 import { validateProgram, newSession, newBlock, newItem, itemsOf, sessionMinutes, videoUrlOf } from "../../domain/program.js";
 import { getExercise, defaultPrescription, normText } from "../../domain/exercises.js";
 import { scheduleOf } from "../../engine/index.js";
@@ -278,18 +279,43 @@ export function addBlock(p, sid, type, o = {}) {
 }
 /**
  * Change le type d'un bloc en gardant ses exercices ; ajoute les réglages par défaut du nouveau type s'ils manquent.
+ * Sauf en « Texte libre » (CP-03) : une consigne ne montre que son texte, l'élève ne verrait plus ses exercices ni
+ * ses réglages ; ils sont donc retirés, pour que rien ne reste caché (ni compté). L'éditeur le demande avant et
+ * propose plutôt d'ajouter une consigne au-dessus du bloc (`addTextAbove`).
+ * Un bloc devenu consigne alors qu'il gardait des exercices (programme plus ancien) les retrouve en changeant de type.
  * @param {Program} p @param {string} bid @param {BlockType} type
  */
 export function setBlockType(p, bid, type) {
   const defaults = newBlock(type, { id: "x" });
   return withSessions(p, s => withBlocks(s, b => {
     if (b.id !== bid || b.type === type) return b;
+    if (type === "texte") {
+      /** @type {Block} */
+      const text = { id: b.id, type, items: [], text: b.text || "" };
+      if (b.sourceText) text.sourceText = b.sourceText;
+      return text;
+    }
     /** @type {Block} */
     const next = { ...b, type };
     for (const k of /** @type {const} */ (["rounds", "minutes", "restSec"])) if (next[k] === undefined && defaults[k] !== undefined) next[k] = defaults[k];
-    if (type === "texte" && next.text === undefined) next.text = "";
     return next;
   }));
+}
+
+/**
+ * Nouvelle consigne (bloc « Texte libre » vide) juste au-dessus d'un bloc, qui garde son type et ses exercices (CP-03).
+ * @param {Program} p @param {string} bid @param {MkId} [mkId] @returns {{program: Program, id: string|null}}
+ */
+export function addTextAbove(p, bid, mkId = defaultMkId) {
+  const block = newBlock("texte", { id: mkId("blk"), text: "" });
+  let hit = false;
+  const program = withSessions(p, s => {
+    const i = s.blocks.findIndex(b => b.id === bid);
+    if (i < 0) return s;
+    hit = true;
+    return { ...s, blocks: [...s.blocks.slice(0, i), block, ...s.blocks.slice(i)] };
+  });
+  return hit ? { program, id: block.id } : { program: p, id: null };
 }
 
 /* ================= Exercices ================= */
@@ -480,6 +506,26 @@ export function programToSave(draft) {
   return p;
 }
 
+/** Champs que l'éditeur ne modifie jamais : lien et empreintes du modèle (base de la fusion), élève de la copie. */
+const BOOKKEEPING = /** @type {const} */ (["clientId", "templateId", "templateVersion", "templateItems", "templateHead", "templateSessions"]);
+
+/**
+ * Brouillon recalé sur la version enregistrée pour ses champs de suivi (CP-02) : un brouillon repris après un
+ * rechargement peut dater d'avant une mise à jour du modèle ; l'enregistrer ne doit jamais remettre d'anciennes
+ * empreintes (la fusion suivante redemanderait des choix déjà faits).
+ * @param {Program} draft @param {Program} saved @returns {Program}
+ */
+export function rebaseDraft(draft, saved) {
+  /** @type {any} */
+  const out = { ...draft };
+  const from = /** @type {any} */ (saved);
+  for (const k of BOOKKEEPING) {
+    if (from[k] === undefined) delete out[k];
+    else out[k] = from[k];
+  }
+  return out;
+}
+
 /**
  * Points à vérifier dans un brouillon, en français, rattachés à leur élément. Mélange la validation du domaine
  * (structure) et des contrôles de bon sens (séance vide, exercice sans consigne chiffrée…). Rien n'empêche
@@ -514,7 +560,9 @@ export function reviewDraft(p) {
     if (!s.blocks.length) { push({ id: `s:${s.id}:vide`, level: "warn", sessionId: s.id, text: `${sn} est vide : ajoute un exercice.` }); return; }
     for (const b of s.blocks) {
       if (b.type === "texte") {
-        if (!(b.text || "").trim()) push({ id: `b:${b.id}:texte`, level: "warn", sessionId: s.id, blockId: b.id, text: `${sn} : consigne vide.` });
+        // Consigne qui garde des exercices (programme plus ancien) : l'élève ne les voit pas (CP-03).
+        if (b.items.length) push({ id: `b:${b.id}:cache`, level: "warn", sessionId: s.id, blockId: b.id, text: `${sn} : cette consigne cache ${plural(b.items.length, "exercice")} que l'élève ne voit pas. Change le type du bloc pour ${b.items.length > 1 ? "les" : "le"} retrouver.` });
+        else if (!(b.text || "").trim()) push({ id: `b:${b.id}:texte`, level: "warn", sessionId: s.id, blockId: b.id, text: `${sn} : consigne vide.` });
         continue;
       }
       if (!b.items.length) { push({ id: `b:${b.id}:vide`, level: "warn", sessionId: s.id, blockId: b.id, text: `${sn} : bloc sans exercice.` }); continue; }

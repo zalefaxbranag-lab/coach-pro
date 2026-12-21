@@ -20,6 +20,7 @@ import { getTemplate } from "../../domain/templates.js";
 import { normText } from "../../domain/exercises.js";
 import { goalIcon, goalLabel, levelLabel, programFacts, AvatarStack, memo, approxMin, followersByTemplate, followText, NO_FOLLOW } from "./programs-bits.js";
 import { wordPlural } from "./shell.js";
+import { useDrafts } from "./editor-drafts.js";
 
 /** @typedef {import("../../lib/types.js").Program} Program */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -44,6 +45,8 @@ export function ProgramsView({ base }) {
   const [goal, setGoal] = useState(/** @type {string|null} */ (null));
   const [level, setLevel] = useState(/** @type {string|null} */ (null));
   const word = w.coach?.word;
+  // Programmes modifiés sans être enregistrés (brouillon gardé, CP-35) : badge « Brouillon ».
+  const drafts = useDrafts();
 
   const mine = useMemo(() => (w.programs || [])
     .filter(p => p && !p.clientId && !getTemplate(p.id))
@@ -119,7 +122,7 @@ export function ProgramsView({ base }) {
               action=${html`<${Button} kind="secondary" icon="plus" onClick=${create}>Créer un programme<//>`} /></div>`
           : !shownMine.length
             ? html`<p class="sub small cb-none">Aucun de tes programmes ne correspond.</p>`
-            : html`<${ProgramTable} list=${shownMine} followers=${followers} word=${word} onOpen=${open} label="Mes programmes" />`}
+            : html`<${ProgramTable} list=${shownMine} followers=${followers} word=${word} onOpen=${open} label="Mes programmes" draftOf=${drafts.has} />`}
       </section>
 
       <section class="section" aria-labelledby="cb-lib">
@@ -139,9 +142,9 @@ export function ProgramsView({ base }) {
 
 /**
  * Liste des programmes ; tableau sur grand écran.
- * @param {{ list: Program[], followers: Map<string, import("./programs-bits.js").Follow>, word?: string, onOpen: (p: Program) => void, lib?: boolean, label: string }} props
+ * @param {{ list: Program[], followers: Map<string, import("./programs-bits.js").Follow>, word?: string, onOpen: (p: Program) => void, lib?: boolean, label: string, draftOf?: (id: string) => boolean }} props
  */
-function ProgramTable({ list, followers, word, onOpen, lib, label }) {
+function ProgramTable({ list, followers, word, onOpen, lib, label, draftOf }) {
   // La colonne dit « Suivi par 2 élèves » ou « À venir pour 1 élève… » : son titre reste neutre (« Élèves »).
   const head = cap(wordPlural(word || "élève"));
   return html`<div class="cb-lib">
@@ -149,26 +152,27 @@ function ProgramTable({ list, followers, word, onOpen, lib, label }) {
       <div class="cb-thead" aria-hidden="true">
         <span>Programme</span><span>Planning</span><span>Durée</span><span>Niveau</span><span>${head}</span>
       </div>
-      ${list.map(p => html`<${ProgramRow} key=${p.id} p=${p} follow=${followers.get(p.id) || NO_FOLLOW} word=${word} onOpen=${onOpen} lib=${!!lib} />`)}
+      ${list.map(p => html`<${ProgramRow} key=${p.id} p=${p} follow=${followers.get(p.id) || NO_FOLLOW} word=${word} onOpen=${onOpen} lib=${!!lib} draft=${!!draftOf && draftOf(p.id)} />`)}
     </div>
   </div>`;
 }
 
-/** @param {{ p: Program, follow: import("./programs-bits.js").Follow, word?: string, onOpen: (p: Program) => void, lib: boolean }} props */
-const ProgramRow = memo(function ProgramRow({ p, follow, word, onOpen, lib }) {
+/** @param {{ p: Program, follow: import("./programs-bits.js").Follow, word?: string, onOpen: (p: Program) => void, lib: boolean, draft?: boolean }} props */
+const ProgramRow = memo(function ProgramRow({ p, follow, word, onOpen, lib, draft }) {
   const f = programFacts(p);
   const summary = programSummary(p);
   // Suivi (programme en cours) et à venir (cycle suivant prévu, K7) : « Suivi par 2 élèves · 1 à venir ».
   const who = followText(follow, word) || `Aucun ${word || "élève"}`;
   const anyone = follow.following.length + follow.upcoming.length > 0;
   const dur = f.minutes ? approxMin(f.minutes) : "—";
-  const aria = [p.name, lib ? `modèle ${APP_NAME}` : "", goalLabel(p.goal), levelLabel(p.level), summary, f.minutes ? `séance d'environ ${f.minutes} minutes` : "", who].filter(Boolean).join(", ");
+  const aria = [p.name, draft ? "brouillon non enregistré" : "", lib ? `modèle ${APP_NAME}` : "", goalLabel(p.goal), levelLabel(p.level), summary, f.minutes ? `séance d'environ ${f.minutes} minutes` : "", who].filter(Boolean).join(", ");
   return html`<div role="listitem" class="cb-li">
     <button type="button" class="row cb-prow" onClick=${() => onOpen(p)} aria-label=${aria}>
       <span class="tile cb-prow-ico" aria-hidden="true"><${Icon} name=${goalIcon(p.goal)} /></span>
       <span class="cb-prow-name">
         <span class="title cb-prow-title wrap-any">${p.name}</span>
         <span class="subline clamp1">${goalLabel(p.goal)}</span>
+        ${draft && html`<span class="cb-draft-badge"><${Badge} tone="warn" icon="pencil">Brouillon<//></span>`}
       </span>
       <span class="cb-prow-plan subline">${summary}${f.minutes ? html`<span class="cb-only-narrow"> · ${dur}</span>` : ""}</span>
       <span class="cb-prow-dur tnum subline">${dur}</span>

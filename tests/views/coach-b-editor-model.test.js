@@ -1,7 +1,7 @@
 // Brouillon de programme (src/views/coach/editor-model.js) : opérations pures de l'éditeur et de la relecture d'import.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { newProgram, newSession, newBlock, newItem, validateProgram, repairProgram } from "../../src/domain/program.js";
+import { newProgram, newSession, newBlock, newItem, validateProgram, repairProgram, diffPrograms } from "../../src/domain/program.js";
 import { getTemplate } from "../../src/domain/templates.js";
 import {
   patchOf, findPath, averageMinutes, countItems, isChained, nextSessionName, patchSession, moveSession, removeSession,
@@ -111,6 +111,41 @@ test("blocs : patch, déplacement, suppression, duplication, ajout en place, cha
   assert.equal(t.sessions[0].blocks[0].rounds, 3);
   assert.equal(t.sessions[0].blocks[0].items.length, 2, "les exercices sont gardés");
   assert.equal(setBlockType(p, "b1", "series"), p);
+});
+
+test("CP-03 : un bloc ne devient jamais une consigne qui cache ses exercices", async () => {
+  const { addTextAbove } = await import("../../src/views/coach/editor-model.js");
+  const p = sample();
+  const n0 = countItems(p).items;
+  // Remplacer par une consigne : les exercices sont retirés (comptes et changements justes), jamais cachés.
+  const t = setBlockType(p, "b1", "texte");
+  const b = t.sessions[0].blocks[0];
+  assert.equal(b.id, "b1");
+  assert.equal(b.type, "texte");
+  assert.deepEqual(b.items, []);
+  assert.equal(b.text, "");
+  assert.equal(b.rounds, undefined);
+  assert.equal(countItems(t).items, n0 - 2);
+  const diff = diffPrograms(p, t).map(c => c.label);
+  assert.ok(diff.some(l => /Retrait : Squat/.test(l)), diff.join(" | "));
+  // Garder les exercices : une consigne vide est ajoutée au-dessus du bloc, qui ne change pas.
+  const mk = ids();
+  const a = addTextAbove(p, "b1", mk);
+  assert.deepEqual(a.program.sessions[0].blocks.map(x => x.id), [a.id, "b1", "b2", "b3"]);
+  assert.equal(a.program.sessions[0].blocks[0].type, "texte");
+  assert.deepEqual(a.program.sessions[0].blocks[1], p.sessions[0].blocks[0]);
+  assert.equal(countItems(a.program).items, n0);
+  assert.deepEqual(diffPrograms(p, a.program).map(c => c.label), ["Ajout : consigne (Séance A)"]);
+  assert.deepEqual(addTextAbove(p, "nope", mk), { program: p, id: null });
+  // Programme plus ancien : une consigne qui garde des exercices est signalée, et un autre type les rend visibles.
+  /** @type {any} */
+  const old = structuredClone(p);
+  old.sessions[0].blocks[0].type = "texte";
+  old.sessions[0].blocks[0].text = "Échauffement";
+  assert.ok(reviewDraft(old).some(x => x.id === "b:b1:cache" && /cache 2 exercices/.test(x.text)));
+  const back = setBlockType(old, "b1", "series");
+  assert.equal(back.sessions[0].blocks[0].items.length, 2);
+  assert.ok(!reviewDraft(back).some(x => x.id === "b:b1:cache"));
 });
 
 test("exercices : consigne de départ selon le bloc, bibliothèque ou libre", () => {
