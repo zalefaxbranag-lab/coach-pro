@@ -291,7 +291,7 @@ proposée), `strategie` (`calories`, `semaine_allegee`, `volume` : toujours `pro
 
 `queue(world, now) → Card[]`, triées par rang puis du plus récent au plus ancien, jamais coupées (la vue replie au-delà de
 `MAX_CARDS`), regroupées (3 bilans ou plus → une carte ; plusieurs hausses de charge proposées d'un même élève → une carte ;
-séances en présentiel pas notées, K8). Dans la sécurité : un signe grave (K1), puis une douleur forte, puis le reste. Les ids
+séances en présentiel pas notées, K8 ; paiements en retard d'un même élève). Dans la sécurité : un signe grave (K1), puis une douleur forte, puis le reste. Les ids
 sont **stables** (dérivés de la cause).
 
 ```js
@@ -309,6 +309,11 @@ idées noires (une seule fois).
   pendant une séance, autre zone ; forfait terminé puis dépassé.
 - Entre-temps, le sujet est dans « À suivre » (`board().follow`), jamais dans « Tout roule » ; l'état de l'élève le dit aussi.
 - L'identifiant ne bouge pas tant que la cause dure ; la cause disparue, la carte n'existe plus.
+- **Argent : un élève, une carte, un rappel.** Deux paiements en retard ou plus : « Gérard : 715 € en retard (13 paiements) »
+  (`c-act-pays-<élève>-<hash>`, sans état à elle ; `ref: { kind: "paiement", paymentId, amount, date, to, cardIds, again }`, `amount` : le
+  total, `paymentId` et `date` : le plus ancien). `relancer` : un seul message, noté sur chaque paiement ; `plus_tard` : tous ;
+  `paye` : le plus ancien. Un paiement qui passe en retard après un rappel attend le prochain avec les autres
+  (`latePaymentsOf`) ; un rappel envoyé pour un seul d'entre eux (Activité) ne vaut que pour lui.
 - État gardé : `world.cards[id] = { done, log: [{ at, how, level? }], snoozedUntil?, reopened? }`. Un ancien état (`done` seul)
   se lit comme un geste.
 

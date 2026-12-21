@@ -8,7 +8,7 @@ import { fmtTime, fmtAgo, fmtDuration, dayShort, weekday, fmtShort, addDays, dif
 import { kg as fmtKg, num, plural } from "../../lib/format.js";
 import {
   todayFor, sessionInProgress, daysOf, coachDaysOf, coachNutrition, tzOf, agendaFor, receiptsFor, undoDecision, dayWord, weightSeries, clientOf, nutritionModeOf,
-  programOn, todayOf, absenceKnown, logSessionForClient, painAnswered, activeMinutes, moveOptions, aJour, deJour, firstSessionPreview, plannedWord, decisionTitle, effortWordLow, inPersonOn,
+  programOn, todayOf, absenceKnown, shownName, logSessionForClient, painAnswered, activeMinutes, moveOptions, aJour, deJour, firstSessionPreview, plannedWord, decisionTitle, effortWordLow, inPersonOn,
   todayTitle,
   logSetCounts, setsWords, warmWord, planWords, liveWords, // comptes d'une séance, les mêmes que chez l'élève (NE-06, NC-06)
 } from "../../engine/index.js";
@@ -22,7 +22,7 @@ import { useToast, useConfirm } from "../../ui/screen.js";
 import { SessionSheet, PastSessions, dayWords, notedOn, planOn } from "./client-sessions.js";
 import { SetRows, draftOf, oddRow, setsOfRows } from "./sets-rows.js";
 import { TAP_GUARD_MS } from "./client-status.js";
-import { asSeenBy, nothingLine, keepUnits, deNom, LEVEL_LABEL } from "./queue-logic.js";
+import { asSeenBy, nothingLine, keepUnits, deNom, endDot, LEVEL_LABEL } from "./queue-logic.js";
 import { logCostText } from "./money-words.js";
 import { SessionMoney } from "./money-parts.js";
 import { MoveSheet } from "../shared/move-sheet.js";
@@ -384,7 +384,7 @@ export function LogSessionSheet({ w: live, clientId, date, now, onClose, onDone,
   if (rowsFor !== `${day}|${sid}`) { setRowsFor(`${day}|${sid}`); setRows(init()); setOpen(null); }
   if (!client || !program) return null;
   const effect = logCostText(client, day); // ce que coûte cette séance, absence déjà comptée comprise
-  const first = client.firstName || "ton élève";
+  const first = shownName(w, client) || "ton élève"; // deux élèves au même prénom : l'initiale du nom
   const here = days.find(d => d.date === day) || { logs: notedOn(w, clientId, day) };
   const noted = here.logs[0] || null;
   if (seen && noted) return html`<${SessionSheet} w=${w} clientId=${clientId} date=${day} logId=${noted.id} now=${now} onClose=${onDone || onClose} onWrite=${onWrite} />`;
@@ -412,12 +412,12 @@ export function LogSessionSheet({ w: live, clientId, date, now, onClose, onDone,
     const args = { clientId, sessionId: sid, rpe, sets: setsOfRows(items, rows) };
     if (day !== today) args.date = day;
     const token = store.update(`Séance en présentiel ${deNom(first)}`, x => logSessionForClient(x, args, t));
-    if (!token) { toast(`Rien n'a été noté : une séance est déjà notée ${when} pour ${first}.`, { tone: "danger" }); return; }
+    if (!token) { toast(endDot(`Rien n'a été noté : une séance est déjà notée ${when} pour ${first}`), { tone: "danger" }); return; }
     haptic("success");
     setKept(live);
     setTimeout(() => {
       if (onDone) onDone(); else onClose();
-      toast(`Séance notée pour ${first}${day === today ? "" : `, ${when}`}${effect ? ` · ${effect.replace(/\.$/, "")}` : ""}.`, { tone: "ok", undo: () => store.revert(token) });
+      toast(endDot(`Séance notée pour ${first}${day === today ? "" : `, ${when}`}${effect ? ` · ${effect.replace(/\.$/, "")}` : ""}`), { tone: "ok", undo: () => store.revert(token) });
     }, TAP_GUARD_MS);
   };
 

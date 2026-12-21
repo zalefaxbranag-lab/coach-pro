@@ -49,6 +49,8 @@ export function jourTxt(key, ref) {
 
 /** « 150 € en retard de 12 jours » : la seule formule d'un paiement en retard. @param {number} amount @param {number} days */
 export const lateTxt = (amount, days) => `${eur(amount)} en retard de ${plural(Math.max(1, Math.round(days)), "jour")}`;
+/** Plusieurs paiements en retard d'un même élève : leur total, « 715 € en retard (13 paiements) ». @param {number} total @param {number} n */
+export const latesTxt = (total, n) => `${eur(total)} en retard (${plural(n, "paiement")})`;
 
 /** « de mardi » (moins d'une semaine d'écart), sinon « du 8 déc. ». @param {string} key @param {string} ref */
 export function deJour(key, ref) {

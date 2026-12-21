@@ -168,7 +168,8 @@ function safetyContacts(world, c, anchor) {
 function missedSince(c, program, days, from, today) {
   const a = shift(from, 1), b = shift(today, -1);
   if (b < a) return [];
-  const list = plannedIn(c, program, days, a, b, today).missed;
+  // Depuis le lundi : une séance faite plus tôt dans la semaine peut avoir pris la place d'un jour d'après (C15).
+  const list = plannedIn(c, program, days, kn(mondayDn(dn(a))), b, today).missed.filter(d => d >= a);
   if (!list.length) return [];
   const rest = new Set([...activeAlerts(days).map(x => x.date), ...severeDays(days)]);
   return list.filter(d => { const m = moveAt(days, d, today); return !rest.has(d) && !inPersonOn(c, d, m && m.kind === "in" ? m.from : null); });
@@ -241,7 +242,7 @@ export function silenceTitle(s, first) {
 export const silenceDone = (world, s, first, now) => gestureWords(world, s.follow, now, "relance", `Vu avec ${first}`);
 
 /**
- * Le pourquoi : dernière saisie, ce qui était prévu, et ce que le coach a déjà fait. Programme pas encore commencé (nouveau
+ * Le pourquoi : ce que le coach a déjà fait d'abord, puis la dernière saisie et ce qui était prévu. Programme pas encore commencé (nouveau
  * cycle, ou élève qui n'a rien fait) : on dit ça, comme la fiche ; rien n'est « manqué ».
  * @param {World} world @param {Silence} s @param {string} first @param {string} today @param {number} now
  */
@@ -250,11 +251,11 @@ export function silenceWhy(world, s, first, today, now) {
   const missed = s.missed.filter(d => !s.waiting.includes(d)), n = missed.length, w = s.waiting.length;
   const done = silenceDone(world, s, first, now);
   return [
+    done ? `${done}, ${s.quiet ? "toujours rien" : "toujours pas de séance"}.` : "",
     s.last && s.lastDay ? endDot(`Dernière saisie ${dayWord(s.lastDay, today)}${s.resumed ? `, avant la pause ; suivi repris ${day(s.from)}` : s.moved ? ", avant ce changement" : ""}`) : "Aucune saisie pour l'instant.",
     n > 3 ? endDot(`${n} séances manquées, les dernières ${joinFr(missed.slice(-3).map(day))}`)
       : n ? endDot(`${n > 1 ? "Séances manquées" : "Séance manquée"} : ${joinFr(missed.map(day))}`) : "",
     w ? endDot(`${!s.quiet && notStarted(s) ? "" : `Son ${n ? "nouveau " : ""}programme n'est pas encore commencé : `}${w > 1 ? `${w} séances prévues depuis ${day(s.waiting[0])}` : `1re séance prévue ${day(s.waiting[0])}`}`) : "",
     s.free ? `Rythme libre : ${plural(s.free, "séance")} par semaine, quand ça l'arrange.` : "",
-    done ? `${done}, ${s.quiet ? "toujours rien" : "toujours pas de séance"}.` : "",
   ].filter(Boolean).join(" ");
 }
