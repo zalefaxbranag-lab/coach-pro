@@ -17,7 +17,7 @@ import { detectDanger } from "../../ai/safety.js";
 import { Button, LinkButton, Notice, TextArea, TopBar, Stat } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useStopScreen, useConfirm } from "../../ui/screen.js";
-import { RPE_SIMPLE, rpeWord, sessionRecords, tonnage, clock, countRecords, alertView, finishGate, painWord, sessionAbout } from "./session-plan.js";
+import { RPE_SIMPLE, rpeWord, sessionRecords, tonnage, clock, countRecords, alertView, finishGate, painWord, sessionAbout, exerciseCount, endModeLine } from "./session-plan.js";
 import { coachReceives, notReceivedLine, awareLine, alertLine } from "./coach-reach.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
@@ -70,10 +70,12 @@ export function FinishView({ mode, me, w, plan, log, onBack, onDone }) {
   const prs = countRecords(sets);
   // Temps actif (EQ-17) : une séance quittée puis reprise des heures plus tard ne dure pas tout ce temps.
   const mins = E.activeMinutes(log, now) || 1;
-  // Exercices touchés / prévus : le même compte que « 8 exercices » sur Aujourd'hui.
-  const exPlanned = plan.items.length;
-  const exTouched = plan.items.filter(it => sets.some(s => s.itemId === it.itemId)).length;
-  const modeLine = plan.mode === "prudente" ? "Séance prudente aujourd'hui : c'était le bon choix." : plan.mode === "legere" ? "Séance légère aujourd'hui : c'était le bon choix." : "";
+  // Exercices touchés / prévus : le même compte que « 8 exercices » ou « 3 exercices + échauffement » sur Aujourd'hui
+  // et que l'en-tête de la séance (`exerciseCount`, EN-07).
+  const ec = exerciseCount(plan);
+  const exPlanned = ec.total;
+  const exTouched = ec.touched;
+  const modeLine = endModeLine(plan);
 
   /** @param {{blob: Blob, sec: number}|null} res */
   const keep = async res => {
@@ -139,7 +141,7 @@ export function FinishView({ mode, me, w, plan, log, onBack, onDone }) {
           ${!noRecTile && html`<div class="card pad"><${Stat} k="Records" v=${prs ? String(prs) : "—"} sub=${prs ? "" : "Pas cette fois"} /></div>`}
           ${level === "expert"
             ? html`<div class="card pad"><${Stat} k="Tonnage" v=${`${num(tonnage(sets), 0)} kg`} /></div>`
-            : html`<div class="card pad"><${Stat} k="Exercices" v=${html`${exTouched}<span class="sa-of"> / ${Math.max(exPlanned, exTouched)}</span>`} /></div>`}
+            : html`<div class="card pad"><${Stat} k="Exercices" v=${html`${exTouched}<span class="sa-of">${level === "essentiel" ? " sur " : " / "}${Math.max(exPlanned, exTouched)}</span>`} /></div>`}
         </div>
         ${modeLine && html`<p class="small sub mt12">${modeLine}</p>`}
         ${prs > 0 && html`<section class="section"><div class="section-head"><h2 class="h3">Tes records</h2></div><${Records} log=${log} /></section>`}
@@ -150,7 +152,7 @@ export function FinishView({ mode, me, w, plan, log, onBack, onDone }) {
                 aria-label=${level === "essentiel" ? o.label : `${o.value} sur 10 : ${rpeWord(o.value)}`}
                 onClick=${() => { haptic("tick"); setRpe(o.value); }}>${o.label}</button>`)}
           </div>
-          <p class="small sub sa-rpe-word" aria-live="polite">${rpe === null ? (level === "essentiel" ? "Touche le mot qui te ressemble." : "1 : très facile · 10 : maximal") : level === "essentiel" ? "" : `${rpe}/10 · ${rpeWord(rpe)}`}</p>
+          <p class="small sub sa-rpe-word" aria-live="polite">${rpe === null ? (level === "essentiel" ? "Touche le mot qui te ressemble." : "1 : très facile · 10 : à fond") : level === "essentiel" ? "" : `${rpe}/10 · ${rpeWord(rpe)}`}</p>
         </section>
         <section class="section">
           <div class="section-head"><h2 class="h3">${reach && coach ? `Un mot pour ${coach.firstName} ?` : "Une note pour toi ?"}</h2><span class="small muted">Facultatif</span></div>

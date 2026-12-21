@@ -148,7 +148,8 @@ test("séance adaptée en clair, avancement en exercices", () => {
   assert.equal(modeWords(/** @type {any} */ ({ mode: "legere" })), "Séance légère aujourd'hui");
   assert.equal(modeWords(/** @type {any} */ ({ mode: "normale" })), "");
   const items = [planItem("squat-goblet", { done: 3 }), planItem("pompes", { done: 1 }), planItem("pont-fessier")];
-  assert.deepEqual(exerciseCount(/** @type {any} */ ({ items })), { done: 1, total: 3 });
+  const ec = exerciseCount(/** @type {any} */ ({ items }));
+  assert.deepEqual({ done: ec.done, total: ec.total, warmup: ec.warmup }, { done: 1, total: 3, warmup: false });
 });
 
 test("matériel : raison proposée selon le suivi, choix alignés sur le mode solo, mots courts", () => {

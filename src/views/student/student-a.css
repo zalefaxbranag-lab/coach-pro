@@ -684,3 +684,12 @@
 .live-pill .lp-btn::after { content: ""; position: absolute; inset: -8px -4px; }
 .live-pill .lp-btn:hover { background: rgba(255,255,255,.2); }
 .live-pill .lp-btn svg { width: 16px; height: 16px; }
+
+/* lot eleve-seance */
+/* « Ce qui a bougé » (EN-01) : le bouton dit ce qu'il défait (« Remettre … »), sous le texte, aligné sur lui ; un nom
+   long passe à la ligne au lieu de pousser la carte. */
+.sa-receipt-undo { display: block; margin-top: 2px; }
+.sa-receipt-undo .btn { margin-left: -13px; max-width: calc(100% + 13px); white-space: normal; text-align: left; justify-content: flex-start; padding-top: 6px; padding-bottom: 6px; }
+/* « C'est noté » après « J'ai mal » (EN-03) : arrêter la séance reste possible, dit simplement. */
+.sa-painres-end { display: flex; gap: 8px; align-items: flex-start; margin: 0; }
+.sa-painres-end svg { flex: none; width: 16px; height: 16px; margin-top: 2px; }

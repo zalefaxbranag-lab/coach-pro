@@ -79,6 +79,9 @@ export function HistorySheet({ me, w, entry, mode, base, onClose }) {
   const tz = E.tzOf(me);
   const groups = groupSets(log.sets || []);
   const prs = countRecords(log.sets);
+  // « 0 record » ne se dit pas quand il n'y a rien à comparer (toute première séance), ni en Essentiel, comme à la fin
+  // de la séance (EN-17).
+  const recTile = prs > 0 || (level !== "essentiel" && !firstLog(E.daysOf(w, me.id), entry.date, log));
   /** @param {string} itemId @param {string|undefined} exId */
   const nameOf = (itemId, exId) => {
     // Chaque série garde l'exercice réellement fait ; une série sans exercice date d'avant tout remplacement.
@@ -100,7 +103,7 @@ export function HistorySheet({ me, w, entry, mode, base, onClose }) {
       <div class="sa-recap tnum" role="list">
         ${entry.minutes && html`<span role="listitem"><b>${fmtDuration(entry.minutes)}</b><small>durée</small></span>`}
         <span role="listitem"><b>${entry.sets}</b><small>${entry.sets > 1 ? "séries" : "série"}</small></span>
-        <span role="listitem"><b>${prs}</b><small>${prs > 1 ? "records" : "record"}</small></span>
+        ${recTile && html`<span role="listitem"><b>${prs}</b><small>${prs > 1 ? "records" : "record"}</small></span>`}
         ${level === "expert" && entry.tonnage > 0 && html`<span role="listitem"><b>${num(entry.tonnage, 0)}</b><small>kg soulevés</small></span>`}
       </div>
       ${typeof log.rpe === "number" && html`<div class="small"><span class="muted">Effort ressenti : </span><b>${rpeWord(log.rpe)}</b>${level === "expert" ? html` <span class="muted tnum">(${log.rpe}/10)</span>` : null}</div>`}
@@ -151,6 +154,22 @@ export function FreeSheet({ me, entry, onClose }) {
       <p class="xs muted">${e.exerciseId ? "Elles comptent dans tes courbes de progrès, pas dans ton programme." : "Elles restent dans ton historique, hors programme."}</p>
     </div>
   <//>`;
+}
+
+/**
+ * Toute première séance notée de l'élève (aucune série notée avant, ce jour-là ou un jour d'avant) : rien à comparer.
+ * @param {Record<string, import("../../lib/types.js").Day>} days @param {string} date @param {SessionLog} log
+ */
+export function firstLog(days, date, log) {
+  const at = typeof log.startedAt === "number" ? log.startedAt : Infinity;
+  for (const [k, d] of Object.entries(days || {})) {
+    if (k > date || !d || !Array.isArray(d.sessions)) continue;
+    for (const l of d.sessions) {
+      if (!l || l === log || l.id === log.id || !Array.isArray(l.sets) || !l.sets.length) continue;
+      if (k < date || (typeof l.startedAt === "number" && l.startedAt < at)) return false;
+    }
+  }
+  return true;
 }
 
 /**

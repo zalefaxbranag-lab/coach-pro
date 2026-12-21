@@ -99,3 +99,28 @@ export function agoDays(key, today) {
   if (n === 1) return "hier";
   return `il y a ${n} jours`;
 }
+
+/* ---------- Effort ressenti de la séance (EN-05) ---------- */
+
+/**
+ * L'échelle de l'effort ressenti en fin de séance, la seule de l'app : cinq mots, chacun pour deux crans de 1 à 10
+ * (« Correct » : 5 ou 6). Le mot choisi par l'élève (enregistré 2, 4, 6, 8 ou 10) est réaffiché tel quel partout : fin
+ * de séance, historique, fil, coach. Un chiffre noté autrement (1 à 10) se lit avec le mot de son cran.
+ */
+export const EFFORT_WORDS = Object.freeze([
+  Object.freeze({ value: 2, word: "Très facile" }),
+  Object.freeze({ value: 4, word: "Facile" }),
+  Object.freeze({ value: 6, word: "Correct" }),
+  Object.freeze({ value: 8, word: "Dur" }),
+  Object.freeze({ value: 10, word: "À fond" }),
+]);
+/** Mot de l'effort ressenti (1 à 10) : « Correct » pour 5 ou 6, « À fond » pour 9 ou 10. @param {number} rpe */
+export function effortWord(rpe) {
+  const n = Math.max(1, Math.min(10, Math.round(Number(rpe) || 1)));
+  return EFFORT_WORDS[Math.ceil(n / 2) - 1].word;
+}
+/** Le même mot au fil d'une phrase : « correct », « à fond ». @param {number} rpe */
+export function effortWordLow(rpe) {
+  const w = effortWord(rpe);
+  return w.charAt(0).toLowerCase() + w.slice(1);
+}

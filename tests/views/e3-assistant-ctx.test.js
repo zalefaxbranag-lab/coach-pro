@@ -27,7 +27,7 @@ test("K16 : excuse générique, vide ou sécurité → suggestion masquée ; vra
 });
 
 test("K16 : avec la vraie réponse automatique, jamais d'exception ; une question sans rapport n'est jamais « connue »", () => {
-  for (const q of ["Quel poids prendre pour commencer ?", "Je peux remplacer le squat ?", "Combien de repos entre les séries ?", "J'ai raté ma séance, je fais quoi ?", "Je ressens une gêne au genou"]) {
+  for (const q of ["Quel poids prendre pour commencer ?", "Je peux remplacer le squat ?", "Combien de repos entre les séries ?", "Je n'ai pas pu faire ma séance, je fais quoi ?", "Je ressens une gêne au genou"]) {
     assert.equal(typeof answersLocally(localAnswer, q, CTX), "boolean", q);
     assert.equal(typeof answersLocally(localAnswer, q, { ...CTX, coachFirstName: "" }), "boolean", q);
   }

@@ -1268,11 +1268,14 @@ function topicAnswer(n, c, coach) {
     else if (c.missed === "rattraper_weekend") reply = `Pas de souci. ${cap(`${rules}tu peux la rattraper le week-end, sur un jour de repos, si tu en as envie : c'est facultatif.`)} Sinon, reprends avec la séance suivante.`;
     else reply = `Pas de souci. L'app recale ton programme toute seule${coach ? `, selon les règles de ${coach}` : ""} : regarde « Aujourd'hui » pour savoir quoi faire. ${never}`;
     const today = typeof c.planToday === "string" ? c.planToday : "";
-    const name = today.includes(" : ") && !/deja faite/.test(normMap(today).n) ? clean(today.slice(0, today.indexOf(" : ")), 60) : "";
+    let head = today.includes(" : ") && !/deja faite/.test(normMap(today).n) ? today.slice(0, today.indexOf(" : ")) : "";
+    // « Séance A (version découverte de 20 min : …) : … » : la parenthèse coupée est refermée (EN-15).
+    if (head.split("(").length > head.split(")").length) head += ")";
+    const name = head ? clean(head, 60) : "";
     if (name) reply += ` Au programme aujourd'hui : ${name}.`;
     const missedRecently = (Array.isArray(c.recent) ? c.recent : []).filter(r => typeof r === "string" && /pas faite/.test(r)).length;
     const heavy = !!coach && missedRecently >= 2;
-    if (heavy) reply += ` Tu as raté plusieurs séances ces derniers jours : si ton emploi du temps a changé, dis-le à ${coach} pour adapter le programme.`;
+    if (heavy) reply += ` Tu n'as pas pu faire plusieurs séances ces derniers jours : si ton emploi du temps a changé, dis-le à ${coach} pour adapter le programme.`;
     return { reply, toCoach: heavy };
   }
 

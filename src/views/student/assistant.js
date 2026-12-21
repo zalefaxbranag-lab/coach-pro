@@ -29,7 +29,8 @@ import { NB } from "./settings-words.js";
 /** @typedef {import("../../lib/types.js").AssistantTurn} AssistantTurn */
 
 const MAX_Q = 1500;
-const SUGGESTIONS = ["Quel poids prendre pour commencer ?", "Je peux remplacer le squat ?", "Combien de repos entre les séries ?", "J'ai raté ma séance, je fais quoi ?", "Je ressens une gêne au genou"];
+/** Questions proposées quand le fil est vide (des mots qui ne culpabilisent pas : « pas pu », jamais « raté », EN-15). */
+export const SUGGESTIONS = Object.freeze(["Quel poids prendre pour commencer ?", "Je peux remplacer le squat ?", "Combien de repos entre les séries ?", "Je n'ai pas pu faire ma séance, je fais quoi ?", "Je ressens une gêne au genou"]);
 /** Réponse fixe (jamais générée) quand le relais signale un danger que l'analyse locale n'avait pas vu. */
 const SAFE_REPLY = "Ce que tu décris peut être sérieux : je ne peux pas te répondre là-dessus. Si tu te sens mal maintenant, appelle le 15 ou le 112.";
 const reduced = () => { try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { return false; } };

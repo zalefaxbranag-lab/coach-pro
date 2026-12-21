@@ -74,7 +74,8 @@ export function questionCtx(w, clientId, now) {
     if (!s || s.date < from || s.date > today || !s.log) continue;
     const st = s.log.status;
     if (st !== "faite" && st !== "en_cours") continue;
-    const effort = st === "faite" && isNum(s.log.rpe) ? `, effort ${s.log.rpe}/10` : "";
+    // L'effort tel que l'élève l'a dit (EN-05) : le mot en Essentiel, le chiffre ailleurs.
+    const effort = st !== "faite" || !isNum(s.log.rpe) ? "" : c.level === "essentiel" ? `, effort ressenti : ${E.effortWordLow(s.log.rpe)}` : `, effort ${s.log.rpe}/10`;
     const what = /^séance\b/i.test(String(s.name || "")) ? s.name : `séance ${s.name}`;
     facts.push({ date: s.date, text: `${recentDay(s.date, today)} : ${what} ${st === "faite" ? "faite" : "commencée"}${effort}` });
   }
