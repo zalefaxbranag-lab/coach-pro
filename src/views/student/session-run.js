@@ -19,7 +19,7 @@ import {
   buildSteps, firstOpenStep, isStepDone, stepCounts, stepState, stepTitle, groupPosition, restAfter, restLeft, lastSet,
   targetText, prescText, nextValues, plannedValues, setText, clock, lastText, isRecord, countRecords,
   itemSets, setRank, beforeText, planChanges, followSet, feelLabel, blockName, blockDoneTitle, finishGate,
-  exerciseCount, oddValues, setWords, kgText, kgPicks, modeWords, progressWords,
+  exerciseCount, oddValues, setWords, kgText, kgPicks, modeWords, progressWords, prudentWords,
 } from "./session-plan.js";
 import { NumField, DoneRow, TodoRow, FeelPicker, SubPill, StepDone, useRunLocal } from "./session-ui.js";
 import { StepEmom, StepAmrap, StepIntervals, StepMobility } from "./session-blocks.js";
@@ -53,7 +53,8 @@ import { coachReceives } from "./coach-reach.js";
  *   onEdit: (s: SetLog, item: PlanItem) => void, onReplace: (item: PlanItem) => void,
  *   onHowTo: (item: PlanItem) => void, onWords: () => void, video: (item: PlanItem) => string, coach: string|null,
  *   close: () => void, next: Step|null, goNext: () => void, run: RunLocal, setRun: (fn: (r: RunLocal) => RunLocal) => void,
- *   setAnnounce: (t: string) => void, today: string, doneNow: (itemId: string) => number, setDo: SetDo }} StepProps
+ *   setAnnounce: (t: string) => void, today: string, doneNow: (itemId: string) => number, setDo: SetDo, planMode: string }} StepProps
+ * planMode : mode de la séance (« prudente », « legere » : jamais « Ajouter une série », EN-04).
  */
 
 const cx = (/** @type {any[]} */ ...a) => a.filter(Boolean).join(" ");
@@ -216,8 +217,9 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
     const note = /** @type {{note?: string}} */ (pain).note;
     // Douleur forte : la séance s'arrête (écran « Séance arrêtée »), rien à adapter ni à continuer.
     if (E.isSeverePain(pain.score, note)) return;
+    const prudent = plan.mode === "prudente" && before.mode !== "prudente";
     setSheet({ kind: "painres", note: typeof note === "string" ? note : "", result: {
-      above: pain.score >= R.painThreshold, changes: planChanges(before, plan), prudent: plan.mode === "prudente" && before.mode !== "prudente",
+      above: pain.score >= R.painThreshold, changes: planChanges(before, plan), prudent, prudentText: prudent ? prudentWords(before, plan) : undefined,
       consult: plan.consult, zone: pain.zone, score: pain.score,
     } });
   }, [plan]);
@@ -352,7 +354,7 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
   const stopped = (token, told) => {
     setSheet(null);
     nav.go(base, { replace: true });
-    toast(told && coachName ? `Séance arrêtée. ${coachName} verra pourquoi dans ton suivi.` : "Séance arrêtée : ce que tu as fait compte.",
+    toast(told && coachName ? `Séance arrêtée. ${coachName} verra pourquoi dans ton suivi.` : setsDone ? "Séance arrêtée : ce que tu as fait compte." : "Séance arrêtée : elle reste à faire.",
       { icon: "circle-pause", undo: () => store.revert(token) });
   };
   /** « J'avais mal » (Arrêter là › J'ai mal › Arrêter la séance) : la séance s'arrête avec la raison « douleur ». */
@@ -420,6 +422,7 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
     onHowTo: item => setSheet({ kind: "howto", item }), onWords: () => setSheet({ kind: "words" }), video, coach: coachName,
     close: () => closeStep(step.key), next: nextIdx >= 0 ? steps[nextIdx] : null, goNext, run, setRun, setAnnounce, today: plan.date,
     doneNow: itemId => { const l = logIn(store.get(), me.id, log.id); return l ? setsOfItem(l, itemId).length : 0; }, setDo: setAct,
+    planMode: plan.mode,
   } : null;
   const painItem = step && step.items.length ? (step.kind === "groupe" ? groupPosition(step).item || step.items[0] : step.items.find(i => i.done < i.sets.length) || step.items[0]) : null;
   // Temps actif (EQ-17) : après 20 min sans rien noter, le chrono s'arrête (pause) ; un bloc minuté en cours compte.
@@ -431,7 +434,12 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
   const ec = exerciseCount(plan);
   const essentiel = level === "essentiel";
   const ratio = essentiel ? (ec.total ? Math.min(1, ec.done / ec.total) : 0) : setsPlanned ? Math.min(1, setsDone / setsPlanned) : 0;
-  const where = progressWords(plan, setsDone, essentiel).text;
+  // Séance courte : « échauffement » tant que l'étape affichée est l'échauffement, puis « exercice 1 sur 3 » (EN-07) ;
+  // un exercice à l'écran dit son rang (« exercice 2 sur 3 » sur le deuxième, même si le premier a été passé).
+  const where = progressWords(plan, setsDone, essentiel, {
+    ...(plan.express && step ? { warmup: !!step.block.warmup || step.block.id.startsWith("express-") } : {}),
+    ...(step && step.kind === "series" && step.items[0] ? { at: step.items[0].itemId } : {}),
+  }).text;
   const doIt = act && !allDone && step && (step.kind === "series" || step.kind === "groupe") ? act : null;
   const modeText = modeWords(plan);
 
@@ -498,9 +506,9 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
       onGo=${(/** @type {number} */ i) => { setSheet(null); go(i); }} onFinish=${askFinish} onAbandon=${abandon} allDone=${allDone} level=${level} />
     ${sheet?.kind === "replace" && html`<${ReplaceSheet} onClose=${() => setSheet(null)} onPain=${() => setSheet({ kind: "pain" })} item=${sheet.item} me=${me} w=${w} plan=${plan} logId=${log.id} />`}
     ${sheet?.kind === "pain" && html`<${PainSheet} onClose=${() => setSheet(null)} item=${painItem} me=${me} w=${w} plan=${plan} mode=${mode}
-      onStop=${sheet.stopping ? stopForPain : undefined} />`}
+      onStop=${sheet.stopping ? stopForPain : undefined} onEnd=${sheet.stopping ? undefined : stopForPain} />`}
     ${sheet?.kind === "painres" && html`<${PainResultSheet} onClose=${() => setSheet(null)} result=${sheet.result} note=${sheet.note}
-      coach=${mode === "demo" ? w.coach : null} w=${w} session=${plan.name} />`}
+      coach=${mode === "demo" ? w.coach : null} w=${w} session=${plan.name} onEnd=${stopForPain} setsDone=${setsDone} />`}
     ${sheet?.kind === "stop" && html`<${StopSheet} onClose=${() => setSheet(null)} onPain=${() => setSheet({ kind: "pain", stopping: true })}
       onStopped=${(/** @type {World} */ token, /** @type {string|null} */ _why, /** @type {boolean} */ told) => stopped(token, told)}
       me=${me} w=${w} logId=${log.id} setsDone=${setsDone} mode=${mode} />`}
@@ -751,7 +759,7 @@ function StepSeries(p) {
       ${pending.map(i => html`<div role="listitem" key=${i}><${TodoRow} n=${i + 1} text=${pendingText(i)} words=${level === "essentiel"} /></div>`)}
     </div>
     ${doneAll && !extra && html`<${StepDone} level=${level} next=${next} goNext=${goNext} text=${`${doneName} : fait.`} />`}
-    ${doneAll && !extra && html`<button type="button" class="sa-add" onClick=${() => setExtra(true)}><${Icon} name="plus" />Ajouter une série</button>`}
+    ${doneAll && !extra && p.planMode !== "prudente" && p.planMode !== "legere" && html`<button type="button" class="sa-add" onClick=${() => setExtra(true)}><${Icon} name="plus" />Ajouter une série</button>`}
   </div>`;
 }
 

@@ -18,7 +18,7 @@ import { plainOf } from "../../domain/beginner.js";
 import { Button, Card, Badge, Notice, Empty, TopBar, Status } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useConfirm } from "../../ui/screen.js";
-import { targetText, prescText, kitWords, focusOf, noSessionYet, sessionEyebrow } from "./session-plan.js";
+import { targetText, prescText, kitWords, focusOf, noSessionYet, sessionEyebrow, exerciseCount } from "./session-plan.js";
 import { Running } from "./session-run.js";
 import { HowToSheet, WordsSheet, KitSheet } from "./session-sheets.js";
 import { Congrats, DoneToday, StoppedToday } from "./session-end.js";
@@ -100,13 +100,13 @@ function OtherInProgress({ base, name }) {
 
 /**
  * Nombre d'exercices d'une séance. Version courte (express, découverte) : les exercices, plus l'échauffement, comme
- * l'annonce son encadré (« l'échauffement, puis 3 exercices ») ; sinon tous les exercices.
- * @param {{ items: {blockType:string}[], express?: boolean }} plan
+ * l'annonce son encadré (« l'échauffement, puis 3 exercices ») ; sinon tous les exercices. Le même compte que l'en-tête
+ * de la séance et la fin de séance (`exerciseCount`, EN-07).
+ * @param {{ items: { blockType: string, sets: unknown[], done: number }[], express?: boolean }} plan
  */
 export function shortCount(plan) {
-  if (!plan.express) return plural(plan.items.length, "exercice");
-  const main = plan.items.filter(it => it.blockType !== "mobilite").length;
-  return `${plural(main, "exercice")} + échauffement`;
+  const ec = exerciseCount(plan);
+  return plan.express ? `${plural(ec.total, "exercice")} + échauffement` : plural(ec.total, "exercice");
 }
 
 /**

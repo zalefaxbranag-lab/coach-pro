@@ -2222,7 +2222,7 @@ J("E04", "élève", "Séance complète : séries, minuteur de repos (±15 s, pas
     await t.see(/Fin de séance/);
     await t.see(/Comment c'était, dans l'ensemble/);
     await t.tap(/^7 sur 10/);
-    await t.see(/7\/10 · Très dur/);
+    await t.see(/7\/10 · Dur\b/);
     await t.fill(/^Message pour Léa/, "Bonne séance, squat plus lourd que la semaine dernière.");
     await t.see(/Léa verra ta séance et ton mot dans ton suivi/);
     await t.tap(/^Enregistrer la séance$/);

@@ -119,9 +119,11 @@ test("fiche : 4 onglets, anciens liens, une ligne « rien noté », pas de doubl
   assert.equal(nothingLine(["", "poids"]), "Rien noté aujourd'hui : poids.");
   assert.equal(nothingLine([]), "");
   assert.equal(detailWithout("Semaine 13 · 2 séances sur 3 · poids +0,2 kg/sem.", "Tout roule : 2 séances sur 3 cette semaine."), "Semaine 13 · poids +0,2 kg/sem.");
+  // L'échelle unique du moteur, celle que l'élève touche en fin de séance (EN-05).
   assert.equal(effortWord(3), "facile");
+  assert.equal(effortWord(6), "correct");
   assert.equal(effortWord(7), "dur");
-  assert.equal(effortWord(10), "maximal");
+  assert.equal(effortWord(10), "à fond");
 });
 
 test("grand écran : l'état de l'élève ne répète pas la carte choisie", () => {

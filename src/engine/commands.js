@@ -15,12 +15,12 @@ import { setClient, setDay, upsertProgram, setCardState, upsertCheckin, setCoach
 import { clean, cleanText, plural } from "../lib/format.js";
 import { fmtDM, fmtLong } from "../lib/dates.js";
 import { hash } from "../lib/rng.js";
-import { sharedPlan, alternativeFor, zonesOf, isDeloadWeek, activityEnd, activeMinutes, careZonesOf } from "./session.js";
+import { sharedPlan, alternativeFor, zonesOf, isDeloadWeek, activityEnd, activeMinutes, careZonesOf, HEALTH_RULE, equipmentOf } from "./session.js";
 import { bestsBeforeSet, beatsRecord, isRecordSet, mainItemsOf, addBestLog } from "./progression.js";
 import { nutritionFor, nutritionModeOf, isNutritionMode, NUTRITION_MODES, mealEmpty } from "./nutrition.js";
 import { weeklyCheckin, currentCheckin, checkinId, checkinOpen, freshCheckin } from "./checkin.js";
 import { zoneAu, painOf, isSeverePain } from "./readiness.js";
-import { syncAgendaDecisions, progressionDecisions, substitutionDecision, dayRecalcDecision, proposalDecision, applyEffects, revertEffects } from "./decisions.js";
+import { syncAgendaDecisions, progressionDecisions, substitutionDecision, dayRecalcDecision, proposalDecision, applyEffects, revertEffects, isSafetyAdaptation, doneOnReplacement } from "./decisions.js";
 import { queue, draftFor, proposalExpired } from "./queue.js";
 import { agenda, progressOf, scheduleOf, moveAt } from "./agenda.js";
 import {
@@ -28,7 +28,7 @@ import {
   cleanId, findSessionAny, sessionItems, logsOf, setsOf, openLog, countsForAgenda, validTz, dayKeyOf, logDays, num, LIVE_MS, endDot,
   programStart, awaitingInvite, hasCounted,
 } from "./util.js";
-import { laSeance } from "./words.js";
+import { laSeance, effortWordLow } from "./words.js";
 import { arr, newId, addMessage, decisionOf, patchDecision } from "./ops.js";
 import { ALERT_LABELS, alertsOf, activeAlertsOf, alertEventText, isAlertKind, physicalAlert, withdrawable, withdrawEventText } from "./alerts.js";
 import { invitedPhone } from "./reach.js";
@@ -453,9 +453,13 @@ export const startSession = cmd((w, a, now) => {
   const coach = coachName(w);
   for (const s of subs) {
     const it = items.get(s.itemId);
+    // Sans règle à lui, un remplacement d'avant la séance vient de la douleur du jour : comme la zone à ménager, une
+    // adaptation de sécurité (jamais annulée d'un toucher, voir `isSafetyAdaptation`). Le matériel, lui, reste annulable.
+    const rule = ruleOf.get(s.itemId);
     n = substitutionDecision(n, {
       clientId: c.id, logId: id, date: today, itemId: s.itemId, from: s.from, fromName: it ? it.name : s.from, to: s.to || null,
-      toName: s.to ? (getExercise(s.to) || { name: s.to }).name : undefined, why: s.why, rule: ruleOf.get(s.itemId) || painRule(R.painThreshold, coach, ownPain(w, c)),
+      toName: s.to ? (getExercise(s.to) || { name: s.to }).name : undefined, why: s.why, rule: rule || painRule(R.painThreshold, coach, ownPain(w, c)),
+      safety: rule === HEALTH_RULE ? "zone" : rule ? undefined : "douleur",
     }, now);
   }
   return n;
@@ -537,10 +541,13 @@ export const substituteItem = cmd((w, a, now) => {
   const solo = !w.coach;
   const why = clean(a.why, 200) || (to ? `Exercice remplacé : ${it.name} → ${to.name}${coachAlt ? (solo ? ", une alternative prévue dans ton programme" : ", une alternative prévue par ton coach") : ""}.` : `Exercice retiré pour aujourd'hui : ${it.name}.`);
   const sub = { itemId: it.id, from: it.exerciseId || "", to: to ? to.id : "", why };
+  // Le remplacement d'avant (variante pour une zone à ménager, douleur…) : l'annulation le remettra (EN-01).
+  const prev = arr(open.log.subs).find(s => s && s.itemId === it.id);
   let n = setLog(w, c.id, open.date, open.log.id, l => ({ ...l, subs: [...arr(l.subs).filter(s => s && s.itemId !== it.id), sub] }));
   n = substitutionDecision(n, {
     clientId: c.id, logId: open.log.id, date: open.date, itemId: it.id, from: sub.from, fromName: it.name, to: to ? to.id : null,
     toName: to ? to.name : undefined, why, rule: coachAlt ? (solo ? "Alternative prévue dans ton programme." : "Alternative prévue par le coach.") : solo ? "Ton choix." : "Choix de l'élève.",
+    ...(prev ? { prev: { itemId: prev.itemId, from: prev.from, to: prev.to, why: prev.why } } : {}),
   }, now);
   return n;
 });
@@ -598,8 +605,9 @@ export const reportPain = cmd((w, a, now) => {
       const curEx = cur ? cur.to : it.exerciseId;
       if (!curEx || !zonesOf(curEx).includes(a.zone)) continue;
       if (pi.done >= pi.sets.length && pi.sets.length > 0) continue; // déjà terminé
-      // Jamais un remplaçant qui sollicite une zone à ménager du profil santé.
-      const alt = alternativeFor(it, [a.zone, ...careZonesOf(c)], taken);
+      // Jamais un remplaçant qui sollicite une zone à ménager du profil santé ; sans matériel d'abord pour un débutant
+      // dont le matériel n'est pas connu (EN-11).
+      const alt = alternativeFor(it, [a.zone, ...careZonesOf(c)], taken, { bare: c.level === "essentiel" && !equipmentOf(c) });
       if (alt) taken.add(alt.ex.id);
       const fromName = cur && cur.to ? (getExercise(cur.to) || { name: it.name }).name : it.name;
       const why = alt
@@ -609,7 +617,7 @@ export const reportPain = cmd((w, a, now) => {
       n = setLog(n, c.id, open.date, open.log.id, l => ({ ...l, subs: [...arr(l.subs).filter(s => s && s.itemId !== it.id), sub] }));
       n = substitutionDecision(n, {
         clientId: c.id, logId: open.log.id, date: open.date, itemId: it.id, from: sub.from, fromName, to: alt ? alt.ex.id : null,
-        toName: alt ? alt.ex.name : undefined, why, zone: a.zone, rule: painRule(R.painThreshold, coach, ownPain(w, c)),
+        toName: alt ? alt.ex.name : undefined, why, zone: a.zone, rule: painRule(R.painThreshold, coach, ownPain(w, c)), safety: "douleur",
       }, now);
       changes.push(alt ? `${fromName} → ${alt.ex.name}` : `${fromName} retiré`);
     }
@@ -661,7 +669,11 @@ export const finishSession = cmd((w, a, now) => {
   const min = activeMinutes(open.log, now) || 1; // temps actif : les pauses (plus de 20 min sans rien noter) exclues
   const prs = new Set(sets.filter(isRecordSet).map(s => s.exerciseId)).size; // un record par exercice au plus
   const done = sets.length ? `${num(sets.length, 0)} ${sets.length > 1 ? "séries" : "série"} en ${num(min, 0)} min` : `${num(min, 0)} min`;
-  const text = `Séance faite : ${open.log.name}, ${done}${isNum(a.rpe) ? `, effort ${Math.round(a.rpe)}/10` : ""}.${prs ? ` ${prs > 1 ? `${prs} records` : "Un record"} !` : ""}`;
+  // Effort ressenti : ce que l'élève a touché, tel quel (EN-05) : le mot de l'échelle unique (`effortWord`) en
+  // Essentiel, le chiffre de 1 à 10 ailleurs.
+  const rpe = isNum(a.rpe) ? Math.round(a.rpe) : null;
+  const effort = rpe === null ? "" : c.level === "essentiel" ? `, effort ressenti : ${effortWordLow(rpe)}` : `, effort ${rpe}/10`;
+  const text = `Séance faite : ${open.log.name}, ${done}${effort}.${prs ? ` ${prs > 1 ? `${prs} records` : "Un record"} !` : ""}`;
   n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text, ref: { type: "seance", id: open.log.id, label: open.log.name } }, now);
   if (note) n = addMessage(n, { clientId: c.id, from: "eleve", at: now, kind: "texte", text: note, ref: { type: "seance", id: open.log.id, label: open.log.name } }, now);
   return n;
@@ -1306,6 +1318,9 @@ export const undoDecision = cmd((w, a) => {
   const d = decisionOf(w, a.decisionId);
   if (!d || (d.status !== "appliquee" && d.status !== "approuvee")) return w;
   if (a.by === "eleve" && d.family !== "logistique") return w;
+  // Une protection santé (zone à ménager, douleur) ne saute jamais d'un toucher, et une annulation ne réécrit jamais des
+  // séries déjà faites sur un exercice de remplacement (voir `canUndo`).
+  if (isSafetyAdaptation(d) || doneOnReplacement(w, d) > 0) return w;
   const n = patchDecision(w, d.id, { status: "annulee" });
   return revertEffects(n, d);
 });

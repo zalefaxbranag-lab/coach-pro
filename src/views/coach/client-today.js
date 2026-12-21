@@ -8,7 +8,7 @@ import { fmtTime, fmtAgo, fmtDuration, dayShort, weekday, fmtShort, fmtDayRel, t
 import { kg as fmtKg, num, plural, eur } from "../../lib/format.js";
 import {
   todayFor, sessionInProgress, daysOf, tzOf, agendaFor, receiptsFor, undoDecision, dayWord, weightSeries, doneOf, clientOf, nutritionModeOf,
-  programFor, todayOf, logSessionForClient, painAnswered, activeMinutes, moveOptions, aJour, deJour, firstSessionPreview, plannedWord, decisionTitle,
+  programFor, todayOf, logSessionForClient, painAnswered, activeMinutes, moveOptions, aJour, deJour, firstSessionPreview, plannedWord, decisionTitle, effortWordLow,
 } from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
 import { zoneLabel } from "../../domain/zones.js";
@@ -95,7 +95,7 @@ function DoneRecap({ log, client }) {
       ${min && html`<span class="ca-pill tnum"><${Icon} name="clock" />${fmtDuration(min)}</span>`}
       <span class="ca-pill tnum"><${Icon} name="layers" />${plural(sets.length, "série")}</span>
       ${tonnage > 0 && html`<span class="ca-pill tnum"><${Icon} name="dumbbell" />${num(Math.round(tonnage), 0)} kg soulevés</span>`}
-      ${Number.isFinite(log.rpe) && html`<span class="ca-pill tnum"><${Icon} name="activity" />Effort ${log.rpe}/10</span>`}
+      ${Number.isFinite(log.rpe) && html`<span class="ca-pill tnum"><${Icon} name="activity" />Effort ${log.rpe}/10 · ${effortWord(log.rpe)}</span>`}
       ${log.by === "coach" && html`<span class="ca-pill"><${Icon} name="users" />En présentiel</span>`}
     </div>
     ${prs.length > 0 && html`<p class="small mt8"><${Badge} tone="ok" icon="trophy">${prs.length > 1 ? `${prs.length} records` : "Record"}<//> ${prs.slice(0, 2).map(s => `${exName(s.exerciseId)} ${setText(s)}`).join(", ")}</p>`}
@@ -287,8 +287,8 @@ function MealsBody({ nut }) {
 
 /* ---------------- « Séance faite avec moi » (présentiel) ---------------- */
 
-/** Mot de l'effort ressenti (échelle 1 à 10). @param {number} v */
-export const effortWord = v => (v <= 4 ? "facile" : v <= 6 ? "modéré" : v <= 8 ? "dur" : v === 9 ? "très dur" : "maximal");
+/** Mot de l'effort ressenti (échelle 1 à 10) : l'échelle unique du moteur, celle que l'élève touche (EN-05). @param {number} v */
+export const effortWord = v => effortWordLow(v);
 
 /**
  * Séances notables pour une date : celle prévue par l'agenda, sinon la première du programme.

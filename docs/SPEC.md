@@ -46,7 +46,10 @@ L'architecture de la V1 doit les rendre faciles (moteur pur, données par élèv
 - **Démo = données fictives**, bandeau discret « Démo — données fictives » toujours visible en mode démo.
 - **Le coach garde la main** : trois familles d'adaptation. Logistique (séance décalée, exercice remplacé par
   l'alternative choisie par le coach, portions du jour) = automatique ; progression = selon la règle du coach ;
-  stratégie (calories, semaine allégée, volume) = proposée, attend l'accord du coach. Tout est annulable et expliqué.
+  stratégie (calories, semaine allégée, volume) = proposée, attend l'accord du coach. Tout est annulable et expliqué,
+  sauf une adaptation de sécurité (exercice remplacé pour une zone à ménager ou une douleur) : elle ne saute jamais
+  d'un toucher, on la lève en changeant le profil santé ou la douleur du jour. Une annulation ne réécrit jamais des
+  séries déjà faites.
 - **Planchers de sécurité** non négociables : jamais de calories sous le métabolisme de base estimé ; alerte si perte
   > 1 % du poids/semaine sur 3 semaines ; pas de hausse de charge le jour d'une douleur sur la zone.
 - **Français partout**, tutoiement côté élève et côté coach, phrases courtes, aucun jargon technique.

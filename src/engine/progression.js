@@ -122,18 +122,26 @@ const isHard = s => s.feel === "dur" || (isNum(s.rir) && s.rir < 1);
 /**
  * Premier poids, sans charge prévue par le coach (« calibrage »). Niveau Essentiel : un repère concret selon le matériel,
  * jamais une charge cible (EQ-05, ED-11) : commencer léger, et monter un peu à la série suivante si c'est facile. Autres
- * niveaux : la règle des deux dernières répétitions.
- * @param {Exercise|null|undefined} ex @param {string} [level]
+ * niveaux : la règle des deux dernières répétitions. `hold` : pas de poids en plus aujourd'hui (séance prudente,
+ * douleur, semaine allégée) : le même premier poids pour toutes les séries, jamais « prends un peu plus » (EN-04).
+ * Un exercice à la barre qui se fait aussi au sol, sans poids (hip thrust → pont fessier) le dit (EN-11).
+ * @param {Exercise|null|undefined} ex @param {string} [level] @param {boolean} [hold]
  */
-export function calibrageWhy(ex, level) {
-  if (level !== "essentiel") return "Première fois : choisis une charge où les deux dernières répétitions sont dures mais propres.";
+export function calibrageWhy(ex, level, hold = false) {
+  if (level !== "essentiel") {
+    return hold ? "Première fois : choisis une charge légère, que tu soulèves sans forcer, et garde-la pour toutes tes séries."
+      : "Première fois : choisis une charge où les deux dernières répétitions sont dures mais propres.";
+  }
   const gear = new Set(ex ? ex.equipment : []);
-  const then = "Si c'est facile jusqu'au bout, prends un peu plus à la série suivante.";
+  const then = hold ? "Garde ce poids pour toutes tes séries aujourd'hui." : "Si c'est facile jusqu'au bout, prends un peu plus à la série suivante.";
   if (gear.has("halteres") || gear.has("kettlebell")) {
     const each = ex && ex.perHand && gear.has("halteres") ? " par haltère" : "";
     return `Première fois : commence léger, 2 à 4 kg${each} (une bouteille d'eau d'1,5 L pèse 1,5 kg). ${then} Pas de poids ? Fais-le sans, c'est très bien aussi.`;
   }
-  if (gear.has("barre")) return `Première fois : commence avec la barre seule, sans disque. ${then}`;
+  if (gear.has("barre")) {
+    const floor = ex && ex.pattern === "pont" ? " Pas de barre ? Fais-le au sol, sans poids." : "";
+    return `Première fois : commence avec la barre seule, sans disque. ${then}${floor}`;
+  }
   if (gear.has("machine") || gear.has("poulie")) return `Première fois : commence avec un des plus petits poids de l'appareil. ${then}`;
   return `Première fois : commence léger. ${then}`;
 }
@@ -153,10 +161,13 @@ const summary = h => ({ date: h.date, sets: h.sets.map(s => { const o = {}; if (
  * @returns {Target}
  */
 export function nextTarget(hist, item, rules, opts = {}) {
-  const t = rawTarget(hist, item, normRules(rules), opts.exercise === undefined ? getExercise(item && item.exerciseId) : opts.exercise, opts.coachName, opts.block, opts.level);
+  const ex = opts.exercise === undefined ? getExercise(item && item.exerciseId) : opts.exercise;
+  const t = rawTarget(hist, item, normRules(rules), ex, opts.coachName, opts.block, opts.level);
   if (opts.hold && t.increase && isNum(t.lastKg)) {
     return { ...t, kg: t.lastKg, kind: "maintien", increase: false, held: true, why: opts.hold };
   }
+  // Premier poids un jour sans hausse (séance prudente, douleur, semaine allégée) : jamais « prends un peu plus ».
+  if (opts.hold && t.kind === "calibrage") return { ...t, why: calibrageWhy(ex, opts.level, true) };
   return t;
 }
 
