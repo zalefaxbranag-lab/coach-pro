@@ -179,7 +179,8 @@ function validateOne(a, ctx) {
       return { action: any ? f : null, why: any || why.length ? why : ["forme : rien à enregistrer"] };
     }
     case "repas": {
-      const label = clean(a.label, 120);
+      // « Midi : pizza » deviendrait « Repas : Midi : pizza » à l'écran : un tiret long à la place des deux-points.
+      const label = clean(a.label, 120).replace(/\s*:\s*/g, " — ").replace(/^ — | — $/g, "").trim();
       if (!label) return { action: null, why: ["repas sans description"] };
       /** @type {RepasAction} */
       const r = { type: "repas", label };

@@ -346,10 +346,16 @@ function finishDictee(d: Record<string, unknown>, level: string): Outcome {
   if (alerte !== "aucune") return dangerResult(alerte);
   const actions = (d.actions as Record<string, unknown>[]).slice(0, 30).map((a) => cleanAction(a, level));
   let reply = line(d.reply, 300);
-  if (!reply || !checkVocabulary(reply).ok || claimsCoach(reply)) {
-    reply = actions.length ? "C'est noté." : "Je n'ai rien reconnu. Tu peux le saisir à la main.";
+  if (!reply || !checkVocabulary(reply).ok || claimsCoach(reply) || claimsSaved(reply)) {
+    reply = actions.length ? "Voici ce que j'ai compris." : "Je n'ai rien reconnu. Tu peux le saisir à la main.";
   }
   return { ok: true, result: { actions, reply } };
+}
+
+/** La dictée n'enregistre rien : l'élève relit l'aperçu, puis note. Une réponse qui dit « c'est noté » ment. */
+export function claimsSaved(text: string): boolean {
+  // normalize() : minuscules, sans accents, ponctuation et apostrophes changées en espaces (« c'est noté » → « c est note »).
+  return /\b(?:c est|j ai|tout est|bien) (?:bien |tout )?(?:note|notee|notes|notees|enregistre|enregistree|enregistres|enregistrees|sauvegarde|sauvegardee)\b/.test(normalize(text));
 }
 
 /* ─────────── Question ─────────── */

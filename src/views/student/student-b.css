@@ -242,6 +242,9 @@ button.sb-pill::after { content: ""; position: absolute; inset: -9px -4px; }
 .sb-dict-note svg { width: 13px; height: 13px; flex: none; }
 .sb-ai-reply { display: flex; gap: 12px; align-items: flex-start; padding: 16px; border-radius: var(--r-l); background: var(--accent-soft); margin-top: 8px; }
 .sb-ai-text { margin: 0; font-size: 15.5px; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
+/* « Rien n'est encore noté » : sous la réponse, tant que l'élève n'a pas validé (EQ-10). */
+.sb-dict-pending { margin: 2px 0 0; display: flex; align-items: center; gap: 6px; color: var(--text-2); font-weight: 600; }
+.sb-dict-pending svg { width: 14px; height: 14px; flex: none; }
 .sb-said { margin: 14px 4px 0; padding: 2px 0 2px 12px; border-left: 3px solid var(--line-2); color: var(--text-3); font-size: 14px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .sb-rejected-box { margin-top: 18px; }
 .sb-rejected-hint { margin: 10px 4px 0; }

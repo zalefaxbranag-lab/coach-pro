@@ -125,7 +125,7 @@ const DICTEE_OUT = {
     { type: "serie", itemId: "it-squat", exercise: "Squat", sets: 4, reps: 8, kg: 60 },
     { type: "poids", kg: 72.5 },
   ],
-  reply: "C'est noté : squat 4 × 8 à 60 kg et ta pesée à 72,5 kg.",
+  reply: "Voici ce que j'ai compris : squat 4 × 8 à 60 kg et ta pesée à 72,5 kg.",
 };
 const QUESTION_IN = {
   text: "Je n'ai pas de barre, je peux remplacer le squat ?",
@@ -414,18 +414,18 @@ test("dictee : niveau essentiel sans kcal ni protéines, textes bornés, 30 acti
     { type: "note_coach", text: "x".repeat(5000) },
     ...Array.from({ length: 40 }, () => ({ type: "habitude", id: "h-eau", done: true })),
   ];
-  const s = setup(() => message({ alerte: "aucune", actions, reply: "C'est noté." }));
+  const s = setup(() => message({ alerte: "aucune", actions, reply: "Voici ce que j'ai compris." }));
   const body = await read(await s.handle(req("dictee", { ...DICTEE_IN, ctx: { ...DICTEE_IN.ctx, level: "essentiel" } })));
   assert.equal(body.result.actions.length, 30);
   assert.deepEqual(body.result.actions[0], { type: "repas", label: "Riz et poulet" });
   assert.equal(body.result.actions[1].text.length, 1000);
 });
 
-test("dictee : réponse au vocabulaire interdit ou qui se dit coach remplacée", async () => {
-  for (const reply of ["Je vais traiter ta douleur.", "Je suis ton coach, c'est noté.", ""]) {
+test("dictee : réponse au vocabulaire interdit, qui se dit coach ou qui dit « c'est noté » avant validation, remplacée", async () => {
+  for (const reply of ["Je vais traiter ta douleur.", "Je suis ton coach, voici.", "", "C'est noté : squat 4 × 8.", "J'ai bien noté ta pesée.", "Tout est enregistré !", "Bien noté, bonne soirée."]) {
     const s = setup(() => message({ ...DICTEE_OUT, reply }));
     const body = await read(await s.handle(req("dictee", DICTEE_IN)));
-    assert.equal(body.result.reply, "C'est noté.", reply);
+    assert.equal(body.result.reply, "Voici ce que j'ai compris.", reply);
   }
   const s = setup(() => message({ alerte: "aucune", actions: [], reply: "Je ne peux pas diagnostiquer." }));
   assert.equal((await read(await s.handle(req("dictee", DICTEE_IN)))).result.reply, "Je n'ai rien reconnu. Tu peux le saisir à la main.");
@@ -693,7 +693,7 @@ test("alerte détectée par le modèle : écran d'urgence", async () => {
 
 test("journal : seulement { fn, ms, code }, jamais le contenu", async () => {
   const secret = "Mon secret Zorglub 1234";
-  const s = setup(() => message({ ...DICTEE_OUT, reply: `C'est noté : ${secret}.` }), { limits: { perIp: 3 } });
+  const s = setup(() => message({ ...DICTEE_OUT, reply: `Voici ce que j'ai compris : ${secret}.` }), { limits: { perIp: 3 } });
   await s.handle(req("dictee", { ...DICTEE_IN, text: `squat 4x8 ${secret}` }));
   await s.handle(req("dictee", { ...DICTEE_IN, text: `douleur thoracique ${secret}` }));
   await s.handle(req("dictee", { ...DICTEE_IN, text: "x".repeat(3000) }));

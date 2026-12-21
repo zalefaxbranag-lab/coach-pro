@@ -2373,6 +2373,41 @@ J("E09", "élève", "Dictée sans IA (relais coupé) : analyse sur le téléphon
     const d = await t.saved("demo", DAY_SETS, { kg: 16, reps: 10 });
     ok(d === 3, `${d} séries de 10 × 16 kg enregistrées (3 attendues)`);
   });
+  await t.step("quitter avant de noter : le texte est gardé, « rien n'a encore été noté »", async () => {
+    // Le rechargement garde l'écran de dictée : on en sort par « Retour », puis on y revient.
+    await t.tap(/^Retour$/);
+    await t.tap(/^Dis-moi ce que tu as fait/);
+    await t.fill(/^Ce que tu as fait/, "pompes sur les genoux 2 séries de 6, j'ai un peu mal au poignet");
+    await t.tap(/^Retour$/);
+    await t.tap(/^Dis-moi ce que tu as fait/);
+    await t.see(/Ton texte d'avant est gardé : rien n'a encore été noté/);
+    const kept = await t.page.getByRole("textbox", { name: /^Ce que tu as fait/ }).first().inputValue();
+    ok(/mal au poignet/.test(kept), `texte retrouvé : « ${kept} »`);
+  });
+  await t.step("douleur dite sans note → « Douleur à noter ? » → 3/10 → notée dans la forme du jour", async () => {
+    await t.tap(/^Analyser$/);
+    await t.see(/Rien n'est encore noté : vérifie, puis valide en bas/, { timeout: 15000 });
+    await t.see(/Douleur à noter \?/);
+    await t.tap(/^Douleur au poignet/);
+    const s = await t.sheetOpen(/Douleur au poignet/);
+    await t.see(/un peu mal au poignet/);
+    await t.tap(/^3 sur 10/, s);
+    await t.tap(/^Ajouter$/, s);
+    await t.sheetClosed();
+    await t.tap(/^Tout noter$|^Noter \d+ éléments?$/);
+    await t.toast(/notés?\./);
+    const pain = await t.world(w => { const id = w.me.clientId; const days = w.days[id]; const k = Object.keys(days).sort().pop(); return JSON.stringify(days[k].readiness?.pain ?? null); });
+    ok(/"zone":"poignet"/.test(pain) && /"score":3\b/.test(pain), `forme du jour : ${pain}`);
+  });
+  await t.step("revenir après avoir noté : page vierge, plus de brouillon", async () => {
+    await t.reload();
+    await t.tap(/^Retour$/);
+    await t.tap(/^Dis-moi ce que tu as fait/);
+    const txt = await t.text();
+    ok(!/Ton texte d'avant est gardé/.test(txt), "le brouillon revient alors que tout est noté");
+    const v = await t.page.getByRole("textbox", { name: /^Ce que tu as fait/ }).first().inputValue();
+    ok(v === "", `champ non vide : « ${v} »`);
+  });
 });
 
 J("E10", "élève", "Assistant (IA simulée) : « la tête qui tourne » → consignes de sécurité et prévenir Samuel ; « 25 minutes » → transmettre", { needsAI: true }, async t => {
@@ -2849,7 +2884,9 @@ J("E19", "élève", "Novice prudente : « oui » à la poitrine, « je ne sais p
     const ct = await textOf(card);
     ok(/poitrine/.test(ct) && /ne sait pas/.test(ct), `carte : ${ct.slice(0, 220)}`);
     ok(!/séances restent douces/.test(ct), "la carte parle encore de séances douces après le feu vert");
-    await t.tap("Voir les réponses", card);
+    // Grand écran : la carte se sélectionne, ses actions sont dans le panneau de droite.
+    if (t.wide) await card.click();
+    await t.tap("Voir les réponses", t.wide ? t.page.locator(".ca-q-side") : card);
     await t.page.waitForFunction(() => /#\/coach\/eleve\/[^?]+\?tab=sante/.test(location.hash), null, { timeout: 8000 });
     await t.see(/Feu vert médical déclaré par Lina/);
     await t.see(/Ne sait pas/);

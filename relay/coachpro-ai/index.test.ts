@@ -10,7 +10,7 @@ const IN_DENO = typeof (globalThis as { Deno?: unknown }).Deno !== "undefined";
 const skip = IN_DENO ? false : "Deno requis (import npm:)";
 const SITE = "https://zalefaxbranag-lab.github.io";
 
-const DICTEE_OUT = { alerte: "aucune", actions: [{ type: "poids", kg: 72.5 }], reply: "C'est noté : ta pesée à 72,5 kg." };
+const DICTEE_OUT = { alerte: "aucune", actions: [{ type: "poids", kg: 72.5 }], reply: "Voici ce que j'ai compris : ta pesée à 72,5 kg." };
 const DICTEE_IN = { text: "pesée 72,5", ctx: { firstName: "Léa", coachFirstName: "Marc", level: "complet", habits: [], zones: [] } };
 const IMPORT_OUT = {
   lines: [],

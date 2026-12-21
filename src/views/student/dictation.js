@@ -16,7 +16,7 @@ import { haptic } from "../../lib/haptics.js";
 import { cleanText, num, plural } from "../../lib/format.js";
 import { callAI, aiAvailable } from "../../ai/relay.js";
 import { validateActions, describeAction } from "../../ai/actions.js";
-import { localDictee } from "../../ai/fallback.js";
+import { localDictee, painsToRate } from "../../ai/fallback.js";
 import { detectDanger } from "../../ai/safety.js";
 import { TopBar, Button, IconButton, TextArea, Input, Field, Check, Chip, Chips, Notice, AiBadge, Badge, Empty, List, Row, Stepper, Segmented } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
@@ -28,6 +28,9 @@ import { applyActionsReport } from "./dictation-apply.js";
 import { getExercise } from "../../domain/exercises.js";
 import { allRejected, byKind, unclearLines, mealFigures, showMealNumbers, DUR_MAX, durScale, durField, durFromField, durHint, switchScale } from "./dictation-text.js";
 import { frSpace } from "./thread-model.js";
+import { PainScale } from "./session-ui.js";
+import { painWord } from "./session-plan.js";
+import { LS_PREFIX } from "../../config.js";
 
 /** @typedef {import("../../lib/types.js").Action} Action */
 /** @typedef {import("./dictation-ctx.js").DicteeCtx} DicteeCtx */
@@ -46,6 +49,33 @@ const AI_NOTE = "Le texte passe par l'IA d'Anthropic (États-Unis), qui peut le 
 const LOCAL_NOTE = "Analysé sur ton téléphone. Rien n'est noté sans ton accord.";
 /** Lignes modifiables dans l'aperçu. */
 const EDITABLE = new Set(["serie", "poids", "repas"]);
+
+/* ---------- Brouillon (EQ-10) : partir sans « Tout noter » ne perd rien ---------- */
+/** L'aperçu en cours (texte, analyse, cases), gardé en mémoire le temps de la visite : revenir le retrouve tel quel,
+ * sans rappeler l'IA. @type {{ clientId: string, text: string, res: Analysis|null, checked: boolean[], at: number }|null} */
+let KEPT = null;
+/** Le texte seul survit aussi à la fermeture de l'app (iOS la ferme souvent) : clé `elan1.dictee-brouillon.<élève>`. */
+const DRAFT_TTL = 18 * 3600 * 1000;
+/** @param {string} clientId @returns {string} */
+function readDraft(clientId) {
+  try {
+    const v = JSON.parse(localStorage.getItem(`${LS_PREFIX}dictee-brouillon.${clientId}`) || "null");
+    return v && typeof v.text === "string" && typeof v.at === "number" && Date.now() - v.at < DRAFT_TTL ? v.text.slice(0, MAX) : "";
+  } catch { return ""; }
+}
+/** @param {string} clientId @param {string} text */
+function writeDraft(clientId, text) {
+  try {
+    if (text.trim()) localStorage.setItem(`${LS_PREFIX}dictee-brouillon.${clientId}`, JSON.stringify({ text: text.slice(0, MAX), at: Date.now() }));
+    else localStorage.removeItem(`${LS_PREFIX}dictee-brouillon.${clientId}`);
+  } catch { /* stockage plein ou interdit : le brouillon reste en mémoire */ }
+}
+/** Une dictée analysée mais pas notée attend-elle cet élève ? (pour l'accueil) @param {string} clientId */
+export function pendingDictation(clientId) {
+  return !!(KEPT && KEPT.clientId === clientId && KEPT.res && Date.now() - KEPT.at < DRAFT_TTL) || !!readDraft(clientId);
+}
+/** Une réponse qui dit « c'est noté » avant « Tout noter » ment (ancienne version du relais) : texte par défaut. */
+const SAYS_SAVED = /\b(?:c[’']est|j[’']ai|tout est|bien) (?:bien |tout )?(?:not[ée]e?s?|enregistr[ée]e?s?)(?![a-zà-ÿ])/i;
 
 /** Icône, ton et destination d'une action. @param {any} a */
 function look(a) {
@@ -92,13 +122,19 @@ export function DictationView({ base, mode = "demo" }) {
   const coachName = coach ? coach.firstName : "";
   const who = coach ? `L'assistant de ${coachName}` : "Ton assistant";
   const showNums = showMealNumbers(me);
-  const [text, setText] = useState("");
+  // Brouillon : l'aperçu laissé en route (même élève, même visite), sinon le texte gardé sur le téléphone.
+  const kept = useMemo(() => (me && KEPT && KEPT.clientId === me.id && Date.now() - KEPT.at < DRAFT_TTL ? KEPT : null), []);
+  const [text, setText] = useState(() => (kept ? kept.text : me ? readDraft(me.id) : ""));
+  const [restored, setRestored] = useState(() => !!(kept ? kept.text : me && readDraft(me.id)));
   /** Texte qui décrit un signe grave : rien n'est noté, l'écran d'arrêt (hors séance) s'affiche, et on propose de
    * l'écrire au coach (le fil lève l'alerte à l'envoi). */
   const [blocked, setBlocked] = useState(/** @type {string|null} */ (null));
-  const [phase, setPhase] = useState(/** @type {'input'|'busy'|'preview'|'done'} */ ("input"));
-  const [res, setRes] = useState(/** @type {Analysis|null} */ (null));
-  const [checked, setChecked] = useState(/** @type {boolean[]} */ ([]));
+  const [phase, setPhase] = useState(/** @type {'input'|'busy'|'preview'|'done'} */ (kept && kept.res ? "preview" : "input"));
+  const [res, setRes] = useState(/** @type {Analysis|null} */ (kept ? kept.res : null));
+  const [checked, setChecked] = useState(/** @type {boolean[]} */ (kept ? kept.checked : []));
+  /** Douleur dite sans note, à noter depuis l'aperçu (EQ-11). */
+  const [rating, setRating] = useState(/** @type {{ zone: string, said: string }|null} */ (null));
+  const [score, setScore] = useState(/** @type {number|null} */ (null));
   const [done, setDone] = useState(/** @type {{ report: ApplyReport, token: any }|null} */ (null));
   const [edit, setEdit] = useState(/** @type {number|null} */ (null));
   const ac = useRef(/** @type {AbortController|null} */ (null));
@@ -106,6 +142,13 @@ export function DictationView({ base, mode = "demo" }) {
   const scroller = useRef(/** @type {HTMLDivElement|null} */ (null));
   const online = aiAvailable();
   useEffect(() => () => { alive.current = false; }, []);
+  // Le brouillon suit la saisie et l'aperçu ; il disparaît une fois noté (ou effacé).
+  useEffect(() => {
+    if (!me || phase === "busy") return;
+    if (phase === "done" || !text.trim()) { KEPT = null; writeDraft(me.id, phase === "done" ? "" : text); return; }
+    KEPT = { clientId: me.id, text, res: phase === "preview" ? res : null, checked: phase === "preview" ? checked : [], at: Date.now() };
+    writeDraft(me.id, text);
+  }, [me && me.id, text, res, checked, phase]);
   // Chaque étape (saisie, aperçu, reçu) commence en haut : le même cadre défilant sert aux trois.
   useEffect(() => { if (phase !== "busy" && scroller.current) scroller.current.scrollTop = 0; }, [phase]);
 
@@ -116,6 +159,9 @@ export function DictationView({ base, mode = "demo" }) {
     ? applyActionsReport(w, { clientId: me.id, date: res.ctx.date, text: res.text }, res.actions, Math.max(now, Date.now()))
     : null), [w, me, res, phase, minute]);
   const notable = res ? res.actions.map((_, i) => !trial || !trial.skipped.some(x => x.index === i)) : [];
+  const toRate = useMemo(() => (res && phase === "preview"
+    ? painsToRate(res.text, res.ctx.zones).filter(p => !res.actions.some(a => a.type === "forme" && /** @type {any} */ (a).pain && /** @type {any} */ (a).pain.zone === p.zone))
+    : []), [res, phase]);
 
   if (!me) return html`<div class="scroll sb-dict-scroll"><${TopBar} title="Dis-moi ce que tu as fait" fallback=${base} /><div class="page"><${Empty} icon="user" title="Profil introuvable" /></div></div>`;
 
@@ -141,6 +187,7 @@ export function DictationView({ base, mode = "demo" }) {
     const d = detectDanger(t);
     if (d) { setBlocked(t); stop(d.kind, "repos"); return; }
     setBlocked(null);
+    setRestored(false);
     const ctx = dicteeCtx(store.get(), me.id, Date.now());
     if (!ctx) return;
     haptic("tap");
@@ -199,7 +246,19 @@ export function DictationView({ base, mode = "demo" }) {
     if (store.revert(done.token)) { haptic("tick"); toast("Annulé : rien n'est noté.", { icon: "undo-2" }); setDone(null); setPhase("preview"); }
     else toast("Impossible d'annuler : quelque chose a changé depuis.", { tone: "danger" });
   };
-  const restart = () => { setText(""); setRes(null); setDone(null); setChecked([]); setEdit(null); setPhase("input"); };
+  const restart = () => { setText(""); setRes(null); setDone(null); setChecked([]); setEdit(null); setPhase("input"); KEPT = null; writeDraft(me.id, ""); };
+  /** Douleur notée depuis l'aperçu : une ligne « forme » de plus, cochée, sur le circuit de « J'ai mal ». */
+  const addPain = () => {
+    if (!res || !rating || score === null) return;
+    const v = validateActions([{ type: "forme", pain: { zone: rating.zone, score, note: rating.said } }], /** @type {any} */ (res.ctx));
+    const a = v.ok[0];
+    if (!a) { toast("Douleur impossible à noter ici : utilise « J'ai mal ».", { tone: "danger" }); return; }
+    setRes({ ...res, actions: [...res.actions, a] });
+    setChecked(cs => [...cs, true]);
+    setRating(null);
+    setScore(null);
+    haptic("success");
+  };
   /** Ligne modifiée dans la feuille : revalidée (bornes), puis cochée. @param {number} i @param {any} next */
   const saveEdit = (i, next) => {
     if (!res) return;
@@ -282,7 +341,8 @@ export function DictationView({ base, mode = "demo" }) {
         <div class="grow stack" style="--gap:6px">
           <div class="hstack wrap" style="--gap:8px"><span class="strong">${who}</span>
             ${res.ai ? html`<${AiBadge} />` : html`<${Badge} icon="scan-text">Analyse locale<//>`}</div>
-          <p class="sb-ai-text">${frSpace(res.reply) || (res.actions.length ? "Voici ce que j'ai compris. Touche une ligne pour la corriger, décoche ce qui est faux." : "Je n'ai rien reconnu à noter.")}</p>
+          <p class="sb-ai-text">${(!SAYS_SAVED.test(res.reply) && frSpace(res.reply)) || (res.actions.length ? "Voici ce que j'ai compris. Touche une ligne pour la corriger, décoche ce qui est faux." : "Je n'ai rien reconnu à noter.")}</p>
+          ${(res.actions.length > 0 || toRate.length > 0) && html`<p class="xs sb-dict-pending"><${Icon} name="info" />Rien n'est encore noté : vérifie, puis valide en bas.</p>`}
         </div>
       </div>
       ${res.note && html`<div class="mt12"><${Notice} tone="info" icon="cloud-off"
@@ -315,7 +375,14 @@ export function DictationView({ base, mode = "demo" }) {
               })}
             <//>
           </section>`
-        : html`<${Empty} icon="scan-text" title="Rien à noter" text="Essaie avec des chiffres : « squat 3 × 8 à 60 kg, bien dormi, midi riz poulet »." />`}
+        : toRate.length ? null : html`<${Empty} icon="scan-text" title="Rien à noter" text="Essaie avec des chiffres : « squat 3 × 8 à 60 kg, bien dormi, midi riz poulet »." />`}
+      ${toRate.length > 0 && html`<section class="section">
+        <div class="section-head"><h2 class="h3">Douleur à noter ?</h2></div>
+        <${List} label="Douleurs dites sans note">
+          ${toRate.map(p => html`<${Row} key=${p.zone} icon="triangle-alert" tone="warn" title=${`Douleur ${E.zoneAu(p.zone)}`}
+            sub="À quel point, de 1 à 10 ? Touche pour la noter." onClick=${() => { haptic("tick"); setScore(null); setRating(p); }} />`)}
+        <//>
+      </section>`}
       ${lines.length > 0 && html`<div class="sb-rejected-box">
         <ul class="sb-rejected" aria-label="Pas compris">${lines.map(l => html`<li key=${l}><${Icon} name="circle-help" /><span>Pas compris : ${l}</span></li>`)}</ul>
         ${redo && html`<p class="xs muted sb-rejected-hint">Redis-le autrement avec « Modifier le texte »${coach ? `, ou dis-le à ${coachName} une fois le reste noté` : ""}.</p>`}
@@ -330,7 +397,16 @@ export function DictationView({ base, mode = "demo" }) {
     </div></div>
     ${editing && html`<${EditSheet} key=${edit} action=${editing} showNumbers=${showNums}
       onClose=${() => setEdit(null)} onSave=${(/** @type {any} */ next) => saveEdit(/** @type {number} */ (edit), next)}
-      onSkip=${() => { pick(/** @type {number} */ (edit), false); setEdit(null); }} />`}`;
+      onSkip=${() => { pick(/** @type {number} */ (edit), false); setEdit(null); }} />`}
+    ${rating && html`<${Sheet} open=${true} onClose=${() => setRating(null)} title=${`Douleur ${E.zoneAu(rating.zone)}`}
+      footer=${html`<${Button} kind="secondary" onClick=${() => setRating(null)}>Annuler<//><${Button} icon="check" disabled=${score === null} onClick=${addPain}>Ajouter<//>`}>
+      <div class="stack" style="--gap:12px">
+        <blockquote class="sb-said pre">${rating.said}</blockquote>
+        <div class="sa-q">À quel point ? <span class="sa-q-word">${score === null ? "De 1 (gêne légère) à 10 (très forte)" : `${score}/10 · ${painWord(score)}`}</span></div>
+        <${PainScale} score=${score} onPick=${setScore} />
+        <p class="xs muted">Notée dans ta forme du jour, comme avec « J'ai mal » : si elle est forte, ta séance s'adapte${coachName ? ` et ${coachName} reçoit une alerte` : ""}.</p>
+      </div>
+    <//>`}`;
   }
 
   /* ---------- Saisie ---------- */
@@ -342,6 +418,8 @@ export function DictationView({ base, mode = "demo" }) {
   const addExample = ex => { haptic("tick"); setText(t => (t.trim() ? `${t.trim().replace(/[.,;]$/, "")}, ${ex}` : ex).slice(0, MAX)); };
   return html`<div class="scroll sb-dict-scroll" ref=${scroller}>${top}<div class="page sb-dict">
     <p class="sub sb-dict-lead">Raconte comme tu parles : séance, forme, repas. ${who} range tout au bon endroit, et tu valides.</p>
+    ${restored && text.trim() && !busy && html`<div class="mt12"><${Notice} tone="info" icon="file-text"
+      action=${html`<${Button} kind="ghost" size="s" icon="x" onClick=${restart}>Effacer<//>`}>Ton texte d'avant est gardé : rien n'a encore été noté.<//></div>`}
     <div class=${`sb-dict-box${busy ? " busy" : ""}`}>
       <${TextArea} value=${text} onInput=${setText} rows=${6} maxLength=${MAX} placeholder=${PLACEHOLDER} autoFocus=${true}
         label="Ce que tu as fait" onSubmit=${analyze} />

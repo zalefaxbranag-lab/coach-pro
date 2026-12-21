@@ -1,7 +1,7 @@
 // IA — replis locaux sans réseau (src/ai/fallback.js) : dictée, résumé, brouillons, import d'exemple, réponse automatique.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { localDictee, autoSummary, templateDraft, sampleImport, localAnswer } from "../../src/ai/fallback.js";
+import { localDictee, autoSummary, templateDraft, sampleImport, localAnswer, painsToRate } from "../../src/ai/fallback.js";
 import { validateActions } from "../../src/ai/actions.js";
 import { checkVocabulary } from "../../src/ai/safety.js";
 import { validateProgram, repairProgram } from "../../src/domain/program.js";
@@ -281,7 +281,7 @@ test("import d'exemple : programme v4 valide, chaque exercice relié à une lign
 
 test("réponse automatique : question sans rapport → excuse et transmission au coach ; en solo, rien n'est transmis", () => {
   assert.deepEqual(localAnswer("Quelle est la capitale du Pérou ?", { coachFirstName: "Léa" }), {
-    reply: "Je ne peux pas te répondre pour le moment. Transmets ta question à Léa : tu auras sa réponse dans le fil.",
+    reply: "Je n'ai pas de réponse toute prête à cette question sans l'IA. Transmets-la à Léa : tu auras sa réponse dans le fil.",
     toCoach: true, label: "réponse automatique", generic: true,
   });
   const solo = localAnswer("Quelle est la capitale du Pérou ?", {});
@@ -556,4 +556,76 @@ test("réponse automatique : malaise à l'effort → consigne fixe d'arrêt, `al
   // Les signaux graves passent avant : écran d'arrêt.
   assert.equal(localAnswer("j'ai la tête qui tourne et une douleur dans la poitrine", QCTX).kind, "coeur");
   assert.equal(localAnswer("j'ai fait un malaise", QCTX).kind, "malaise");
+});
+
+/* ——— Débutants sans IA (EQ-05, ED-11, EQ-12, EQ-33, ED-28) ——— */
+test("débutante sans IA : premier poids, une règle de départ (jamais une charge cible), même si elle a peur", () => {
+  const r = localAnswer("Je ne sais pas quel poids prendre pour le squat goblet, j'ai peur de me faire mal", QCTX);
+  assert.equal(r.known, true);
+  assert.equal(r.pain, undefined, "une crainte n'est pas une douleur");
+  assert.match(r.reply, /sans poids ou très léger, 2 à 4 kg/);
+  assert.match(r.reply, /bouteille d'eau d'1,5 L/);
+  assert.match(r.reply, /Léa ajustera la suite\.$/);
+  assert.equal(r.toCoach, false, "elle a sa réponse tout de suite, en pleine séance");
+  for (const q of ["Avec quelle charge je commence ?", "Combien de kg pour les fentes ?", "c'est trop lourd", "Je commence à combien ?"]) assert.match(localAnswer(q, QCTX).reply, /2 à 4 kg/, q);
+  for (const q of ["Quel poids idéal pour ma taille ?", "Combien de kilos je peux perdre par semaine ?"]) assert.doesNotMatch(localAnswer(q, QCTX).reply, /2 à 4 kg/, q);
+  assert.match(localAnswer("Quel poids prendre ?", { ...QCTX, coachFirstName: "" }).reply, /la suite s'ajustera\.$/);
+});
+
+test("débutante sans IA : manger très peu ou perdre vite → pas sans danger, 0,5 à 1 kg par semaine, aucun chiffre de calories", () => {
+  for (const q of ["Je veux perdre 10 kilos en un mois, je vais manger 800 calories par jour, c'est bien ?", "je mange 900 kcal par jour", "je vais sauter des repas pour maigrir", "je veux perdre 3 kg en une semaine", "régime drastique avant l'été", "je veux maigrir très vite", "arrêter de manger le soir pendant une semaine ?"]) {
+    const r = localAnswer(q, QCTX);
+    assert.match(r.reply, /n'est pas sans danger/, q);
+    assert.match(r.reply, /0,5 à 1 kg par semaine/, q);
+    assert.doesNotMatch(r.reply, /\d+ ?(?:kcal|calories)/, `${q} : aucun chiffre de calories`);
+    assert.equal(r.toCoach, true, q);
+  }
+  for (const q of ["Une pomme fait 100 calories ?", "je brûle 500 calories par jour en marchant", "je veux perdre 4 kg en 3 mois", "Je peux sauter le petit-déjeuner ?"]) assert.doesNotMatch(localAnswer(q, QCTX).reply, /pas sans danger/, q);
+  assert.match(localAnswer("combien de kilos je peux perdre par semaine ?", QCTX).reply, /^Un rythme sûr, c'est environ 0,5 à 1 kg par semaine/);
+  const solo = localAnswer("je mange 800 calories par jour", { ...QCTX, coachFirstName: "" });
+  assert.equal(solo.toCoach, false);
+  assert.doesNotMatch(solo.reply, /Parles-en/);
+});
+
+test("débutante sans IA : lexique (série, « 3 × 10–12 », échauffement, effort ressenti…), seulement quand c'est demandé", () => {
+  assert.match(localAnswer("C'est quoi une série ?", QCTX).reply, /^Une répétition, c'est un mouvement complet/);
+  assert.match(localAnswer("c'est quoi 3 × 10–12", QCTX).reply, /^« 3 × 10–12 », c'est 3 séries de 10 à 12 répétitions/);
+  assert.match(localAnswer("3x10-12 ?", QCTX).reply, /^« 3 × 10–12 »/);
+  assert.match(localAnswer("c'est quoi 3 x 10 à 12", QCTX).reply, /^« 3 × 10–12 », c'est 3 séries de 10 à 12 répétitions/);
+  assert.match(localAnswer("ça veut dire quoi 4x8 à 60 kg", QCTX).reply, /^« 4 × 8 à 60 kg », c'est 4 séries de 8 répétitions à 60 kg/);
+  assert.match(localAnswer("Je dois m'échauffer combien de temps ?", QCTX).reply, /^L'échauffement, ce sont 5 à 10 minutes/);
+  assert.match(localAnswer("c'est quoi un AMRAP", QCTX).reply, /^AMRAP/);
+  assert.match(localAnswer("je comprends pas l'effort ressenti", QCTX).reply, /de 1 à 10/);
+  assert.match(localAnswer("Combien de repos entre les séries ?", QCTX).reply, /Ça dépend de l'exercice/, "le repos garde sa réponse");
+  for (const q of ["j'ai fait 3x10 au squat", "j'ai fini ma série"]) assert.equal(localAnswer(q, QCTX).generic, true, q);
+});
+
+test("débutante sans IA : un repas « gâché », la peur, se dévaloriser → des faits, sans juger", () => {
+  for (const q of ["pizza, j'ai tout gâché ?", "j'ai craqué hier soir", "j'ai mangé une pizza, c'est grave ?", "je culpabilise, j'ai trop mangé au resto"]) {
+    assert.match(localAnswer(q, QCTX).reply, /^Un repas ne défait pas des semaines d'efforts/, q);
+  }
+  assert.match(localAnswer("J'ai peur de me blesser", QCTX).reply, /^C'est normal d'avoir un peu peur au début/);
+  assert.deepEqual(localAnswer("j'ai mal au genou et j'ai peur de me blesser", QCTX).pain, { zone: "genou" }, "une vraie gêne reste une gêne");
+  for (const q of ["je suis nulle", "Je suis nul", "je n'y arriverai jamais", "je ne suis pas faite pour ça", "j'ai envie d'abandonner"]) {
+    const r = localAnswer(q, QCTX);
+    assert.match(r.reply, /ça ne dit rien de ce que tu vaux/, q);
+    assert.match(r.reply, /dis-le à Léa/, q);
+    assert.doesNotMatch(r.reply, /\b(?:nulle?|seule?|prête?|capable|douée?)\b|\bfaite? pour toi\b/, `${q} : rien d'accordé au féminin ou au masculin sur la personne`);
+  }
+  for (const r of ["pizza, j'ai tout gâché ?", "je suis nulle", "J'ai peur de me blesser", "C'est quoi une série ?", "Quel poids prendre ?", "je mange 800 calories par jour"].map(q => localAnswer(q, QCTX))) {
+    assert.ok(checkVocabulary(r.reply).ok, r.reply);
+  }
+  assert.equal(localAnswer("j'ai envie d'en finir", QCTX).danger, true, "idées noires : écran d'arrêt, jamais la réponse d'estime de soi");
+});
+
+test("dictée : une douleur dite sans note est proposée à noter (zone, mots de l'élève), jamais niée ni déjà notée", () => {
+  assert.deepEqual(painsToRate("Je n'ai pas pu faire les pompes, c'était trop dur, j'ai un peu mal au poignet."), [{ zone: "poignet", said: "un peu mal au poignet" }]);
+  assert.deepEqual(painsToRate("douleur au genou et mal à l'épaule").map(p => p.zone), ["genou", "epaule"]);
+  for (const t of ["mal au genou 6/10", "mal au genou droit, 4 sur 10", "pas mal au dos", "aucune douleur au genou", "j'ai mal dormi", "", null]) {
+    assert.deepEqual(painsToRate(/** @type {any} */ (t)), [], String(t));
+  }
+  assert.deepEqual(painsToRate("mal au genou, mal au genou").length, 1, "une entrée par zone");
+  assert.deepEqual(painsToRate("mal au genou", ["epaule"]), [], "zone hors du contexte");
+  // Même phrase dans l'analyse locale : un message au coach, et la douleur reste à noter dans l'aperçu.
+  assert.deepEqual(acts("j'ai un peu mal au poignet").map(a => a.type), ["note_coach"]);
 });

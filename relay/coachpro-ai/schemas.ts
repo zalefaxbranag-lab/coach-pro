@@ -441,7 +441,7 @@ const SESSION_SCHEMA = obj(
 
 /** Schémas de sortie par fonction (transmis tels quels à l'API). */
 export const OUTPUT_SCHEMAS: Readonly<Record<Fn, JsonSchema>> = Object.freeze({
-  dictee: obj({ alerte: ALERT_SCHEMA, actions: arr({ anyOf: DICTEE_ACTIONS }), reply: str("une phrase : ce qui a été noté") }, ["alerte", "actions", "reply"]),
+  dictee: obj({ alerte: ALERT_SCHEMA, actions: arr({ anyOf: DICTEE_ACTIONS }), reply: str("une phrase : ce que tu as compris, rien n'est encore enregistré") }, ["alerte", "actions", "reply"]),
   question: obj({ alerte: ALERT_SCHEMA, reply: str(), toCoach: bool("vrai si la question relève du coach") }, ["alerte", "reply", "toCoach"]),
   brouillon: obj({ text: str("le message seul") }, ["text"]),
   resume_bilan: obj({ text: str("trois phrases") }, ["text"]),

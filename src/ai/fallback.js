@@ -249,6 +249,33 @@ const PAIN_CIRC = /^(?: ?\|)? ?(?:(?:surtout|seulement|uniquement|toujours|encor
 const rirOfRpe = rpe => (rpe >= 6 && rpe <= 10 ? Math.floor(10 - rpe) : undefined);
 
 /**
+ * Douleurs dites sans note (« j'ai un peu mal au poignet ») : zone connue, aucune note sur 10 juste après, pas niée.
+ * L'aperçu de la dictée les propose à noter (« À quel point ? »), comme « J'ai mal » (EQ-11) ; sans note, l'IA et
+ * l'analyse locale n'en font qu'un message au coach.
+ * @param {string} text @param {string[]} [zones] zones possibles (contexte de la dictée)
+ * @returns {{ zone: string, said: string }[]} une entrée par zone, dans l'ordre du texte
+ */
+export function painsToRate(text, zones) {
+  const t = typeof text === "string" ? text.slice(0, 2000) : "";
+  const { n, map } = normMap(t);
+  const allowed = Array.isArray(zones) && zones.length ? zones : ZONE_IDS;
+  const re = new RegExp(String.raw`\b(?:(?:un peu |tres |trop |grave |super )?mal|douleurs?|gene|douloureux|douloureuse)(?: (\d{1,2}) ?(?:\/|sur) ?10)? (?:(?:au|aux|a la|a l'|a l|a|dans le|dans la|dans les|du|de la|de l'|des|le|la|les|l')\s?)?(${ZONE_ALT})\b`, "g");
+  /** @type {{ zone: string, said: string }[]} */
+  const out = [];
+  for (const m of n.matchAll(re)) {
+    const start = /** @type {number} */ (m.index);
+    const end = start + m[0].length;
+    if (m[1] !== undefined || negated(n, start)) continue;
+    // Une note dite un peu plus loin (« mal au genou droit, 6/10 ») : déjà une vraie douleur.
+    if (PAIN_SCORE_AFTER.test(n.slice(end).split(/[.;!?]/)[0])) continue;
+    const zone = zoneOf(m[2]);
+    if (!zone || !allowed.includes(zone) || out.some(p => p.zone === zone)) continue;
+    out.push({ zone, said: clean(t.slice(map[start], map[end]), 120) });
+  }
+  return out;
+}
+
+/**
  * Analyse locale d'une dictée (sans IA). Reconnaît : séries (« squat 4x8 à 60 », « 3 séries de 12 pompes »,
  * « gainage 3 fois 45 secondes », « course 5 km »), séance terminée (« séance finie, effort 7 »), pesée (« pesée 72,5 »),
  * sommeil et énergie (« mal dormi, crevé », « dormi 7h30 »), douleur notée (« mal au genou 6/10 » ; sans note :
@@ -995,6 +1022,75 @@ const Q_MISS = /\b(?:rate\w*|manque\w*|loupe\w*|zappe\w*|oublie\w*|saute\w*|annu
 const Q_SESSION = /\b(?:seances?|entrainements?|sport|salle)\b/;
 const Q_REST = /\b(?:repos|recup\w*|pause|souffler)\b|\bcombien de temps entre\b|\bentre (?:les|deux|chaque) series\b/;
 const Q_REPLACE = /\b(?:rempla\w*|substitu\w*|altern\w*|equivalent\w*|au lieu|a la place)\b|\bautre (?:chose|exercice|mouvement)\b|\bpas (?:de|d'|le|la|les) ?(?:machine|materiel|barre|banc|halteres?|poulie|rack|cage)\b|\bmachine (?:est )?(?:prise|occupee)\b/;
+
+/* Débutants, sans IA (EQ-05, ED-11, EQ-12, EQ-33, ED-28) : réponses fixes, jamais de chiffre de calories ni de charge cible. */
+/** « Peur de me faire mal / de me blesser » : une crainte, pas une douleur (retirée avant de chercher une gêne). */
+const Q_FEAR_HURT = /\bpeur (?:de |d')?(?:me |te |se )?(?:faire (?:du )?mal|blesser|bless\w*)\b/;
+const Q_LOAD = /\b(?:quel|quelle|quels|quelles|avec quel|avec quelle) (?:poids|charges?|kilos?|kg|halteres?)\b|\bcombien de (?:kilos?|kg)\b|\b(?:poids|charge) (?:de depart|de debut|pour (?:commencer|debuter)|a (?:prendre|mettre))\b|\bje (?:commence|prends|mets|demarre) (?:a|avec) combien\b|\bpremier poids\b|\bc'?est (?:trop )?(?:lourd|leger)\b|\b(?:la charge|le poids|l'haltere) est trop (?:lourd|lourde|leger|legere)\b/;
+/** Poids du corps, pas charge d'un exercice. */
+const Q_BODYWEIGHT = /\b(?:ideal|atteindre|perdre|perdu|maigrir|peser|pese|balance|corporel|imc|taille|grossi\w*)\b/;
+const Q_PACE = /\bcombien (?:de )?(?:kilos?|kg)\b.*\b(?:perdre|maigrir|perd)\b|\b(?:perdre|maigrir) combien\b|\brythme (?:de perte|pour (?:perdre|maigrir))\b/;
+const Q_DEFINE = /\b(?:c'?est quoi|c est quoi|qu'?est[- ]ce qu|que veut dire|ca veut dire|veut dire quoi|ca signifie|signifie|definition|(?:je )?(?:ne )?comprends? pas|pas compris|explique)\b/;
+const Q_FOOD = /\b(?:pizzas?|burgers?|mcdo|macdo|kebabs?|tacos|frites|fast ?food|gateaux?|chocolats?|bonbons?|sucreries|biscuits?|glaces?|desserts?|apero|alcool|bieres?|vin|sodas?|coca|chips|resto|restaurant|repas|mange\w*|manger|diner|dejeuner|regime|calories?|kcal|bouffe)\b/;
+const Q_GUILT = /\b(?:gache\w*|foutu|fichu|ruine\w*|craque\w*|craquage|abuse|ecarts?|culpabilis\w*|honte|trop mange|n'importe quoi|pas raisonnable|tout perdu|tout casse)\b/;
+const Q_TREAT = /\b(?:pizzas?|burgers?|mcdo|macdo|kebabs?|tacos|frites|fast ?food|gateaux?|chocolats?|bonbons?|sucreries|biscuits?|glaces?|desserts?|apero|alcool|bieres?|vin|sodas?|coca|chips|resto|restaurant)\b/;
+const Q_SELF = new RegExp([
+  String.raw`\bje (?:suis|me sens|me trouve) (?:vraiment |tellement |si |super |completement |grave )?(?:nul|nulle|nuls|nulles|naze|incapable|une? (?:merde|catastrophe|cas desespere)|ridicule|bon a rien|bonne a rien|trop (?:gros|grosse|lent|lente|faible|vieux|vieille|nul|nulle))\b`,
+  String.raw`\bje (?:ne )?(?:suis|me sens) (?:vraiment )?pas (?:doue|douee|capable|fait pour|faite pour|a la hauteur)\b`,
+  String.raw`\bj'?(?:y )?arriverai (?:jamais|pas)\b`, String.raw`\bje n'?y arriverai (?:jamais|pas)\b`, String.raw`\bj'?(?:n'?)?arrive a rien\b`,
+  String.raw`\bje vais (?:tout )?(?:abandonner|lacher)\b`, String.raw`\bj'?ai (?:envie d'?)?(?:abandonner|tout lacher)\b`,
+  String.raw`\bpeur (?:de |d')?(?:mal faire|ne pas y arriver|me ridiculiser|etre ridicule)\b`,
+].join("|"));
+const NUM_WORDS = /** @type {Record<string, number>} */ ({ un: 1, une: 1, deux: 2, trois: 3, quatre: 4, cinq: 5, six: 6, sept: 7, huit: 8, dix: 10, quinze: 15 });
+
+/** Manger très peu, jeûner, sauter des repas ou viser plus d'environ 1 kg par semaine (texte normalisé). */
+function riskyDiet(/** @type {string} */ n) {
+  if (/\b(?:ne (?:plus|rien) manger|arreter de manger|sauter (?:des|les|mes|tous les|plusieurs) repas|un seul repas par jour|jeun\w* (?:de |pendant )?(?:\d+|deux|trois|quatre|cinq|plusieurs) jours|(?:regime|diete) (?:drastique|extreme|express|tres strict)|que de l'eau|maigrir (?:tres |super |le plus )?(?:vite|rapidement)|perdre (?:du poids )?(?:tres |super |le plus )?(?:vite|rapidement))\b/.test(n)) return true;
+  const kcal = n.match(/\b(\d{3,4}) ?(?:kcal|calories?|cal)\b/);
+  if (kcal && Number(kcal[1]) >= 300 && Number(kcal[1]) <= 1200 && /\bpar (?:jour|24 ?h)\b|\/ ?j(?:our)?\b|\bla journee\b|\bquotidien\w*\b|\bje (?:vais |veux )?(?:mange\w*|manger)\b/.test(n)
+    && !/\b(?:brul\w*|depens\w*|deficit|en moins|de moins|perd\w* \d+ ?(?:kcal|calories?))\b/.test(n)) return true;
+  const loss = n.match(/\b(?:perdre|maigrir de|enlever) (\d+(?:[.,]\d+)?|\w+) ?(?:kg|kilos?)\b.*?\ben (\d+|\w+) (jours?|semaines?|mois)\b/);
+  if (loss) {
+    const kg = Number(String(loss[1]).replace(",", ".")) || NUM_WORDS[loss[1]] || 0;
+    const k = Number(loss[2]) || NUM_WORDS[loss[2]] || 0;
+    const weeks = /^jour/.test(loss[3]) ? k / 7 : /^semaine/.test(loss[3]) ? k : k * 4.3;
+    if (kg > 0 && weeks > 0 && kg / weeks > 1.05) return true;
+  }
+  return false;
+}
+
+/** Lexique des débutants : [motif (texte normalisé), définition, toujours (sans « c'est quoi »)]. */
+const LEXICON = /** @type {[RegExp, string, boolean][]} */ ([
+  [/\b(?:series?|repetitions?|reps?)\b/, "Une répétition, c'est un mouvement complet : au squat, descendre puis remonter. Une série, c'est un groupe de répétitions faites d'affilée, sans pause ; entre deux séries, tu te reposes.", false],
+  [/\bechauff\w*/, "L'échauffement, ce sont 5 à 10 minutes de mouvements faciles avant la séance (marche, mobilité, premières séries très légères) pour préparer ton corps. Ne le saute pas.", true],
+  [/\b(?:rpe|effort ressenti|effort sur 10|note d'effort)\b/, "L'effort ressenti se note de 1 à 10 : 1, c'est très facile ; 10, c'est le maximum possible. Vers 7 ou 8, c'est dur, mais tu pourrais encore faire 2 ou 3 répétitions.", true],
+  [/\b(?:rir|en reserve|repetitions? en reserve)\b/, "Les répétitions en réserve, c'est le nombre de répétitions que tu aurais encore pu faire à la fin d'une série. « 2 en réserve » : tu t'arrêtes quand tu pourrais encore en faire 2.", true],
+  [/\b(?:superset|super set|bi-?set|a1)\b/, "Un superset, c'est enchaîner deux exercices sans repos entre eux (par exemple A1 puis A2), puis te reposer avant de recommencer.", false],
+  [/\bamrap\b/, "AMRAP : le plus de répétitions (ou de tours) possible dans le temps donné, en gardant un mouvement propre.", true],
+  [/\bemom\b/, "EMOM : au début de chaque minute, tu fais les répétitions prévues ; le reste de la minute, tu récupères.", true],
+  [/\btempo\b/, "Le tempo, c'est la vitesse du mouvement en secondes : « 3-1-1 », par exemple, c'est 3 s pour descendre, 1 s de pause en bas, 1 s pour remonter.", false],
+  [/\b(?:decharge|deload)\b/, "Une semaine de décharge est volontairement plus légère (moins de séries ou de poids) pour récupérer. C'est prévu dans ton programme : ce n'est pas un recul.", true],
+  [/\bdrop ?set\b/, "Un drop set : à la fin d'une série, tu baisses le poids et tu continues aussitôt, sans pause.", true],
+  [/\bcircuit\b/, "Un circuit, c'est enchaîner plusieurs exercices à la suite avec peu ou pas de repos, puis recommencer le tour.", false],
+  [/\bgainage\b/, "Le gainage, c'est tenir une position (la planche, par exemple) en serrant le ventre et les fessiers, sans bouger, pendant le temps indiqué.", false],
+  [/\bmobilite\b/, "La mobilité, ce sont des mouvements lents et amples pour assouplir tes articulations, sans forcer.", false],
+]);
+
+/** « 3 × 10–12 », « 4x8 à 60 » : la notation expliquée avec les chiffres de la question, ou null. */
+function notationAnswer(/** @type {string} */ n) {
+  const m = n.match(/\b(\d{1,2}) ?x ?(\d{1,3})(?: ?(?:-|–|—) ?(\d{1,3}))?(?: (?:a|@) ?(\d{1,3}(?:[.,]\d+)?)( ?(?:kg|kilos?)\b)?)?/);
+  if (!m) return null;
+  const sets = Number(m[1]), lo = Number(m[2]);
+  let hi = m[3] ? Number(m[3]) : 0;
+  let load = m[4] || "";
+  // « 3 × 10 à 12 » : une fourchette de répétitions ; « 4 × 8 à 60 (kg) » : une charge.
+  if (!hi && load && !m[5] && Number(load.replace(",", ".")) > lo && Number(load.replace(",", ".")) <= 30) { hi = Number(load); load = ""; }
+  if (!sets || !lo || (hi && hi <= lo)) return null;
+  const kg = load ? ` à ${load.replace(".", ",")} kg` : "";
+  const quoted = `« ${sets} × ${lo}${hi ? `–${hi}` : ""}${kg} »`;
+  const reps = hi ? `${lo} à ${hi} répétitions` : `${lo} répétition${lo > 1 ? "s" : ""}`;
+  return `${quoted}, c'est ${sets} série${sets > 1 ? "s" : ""} de ${reps}${kg}, avec un repos entre les séries. Une répétition, c'est un mouvement complet ; une série, un groupe de répétitions faites d'affilée.`;
+}
 /** Mots qui ferment le nom d'un exercice dans une question (« remplacer le squat par… »). */
 const EX_END = new Set(["par", "pour", "avec", "car", "parce", "si", "quand", "aujourd'", "aujourd", "demain", "ce", "cette", "mais", "alors", "je", "j'", "j", "qu'", "c'", "s'", "stp", "svp", "ou", "et", "aussi", "sinon", "vu", "comme"]);
 /** Petits mots qui ne suffisent pas à reconnaître un exercice du plan (« à » dans « Curl à la poulie »). */
@@ -1101,8 +1197,8 @@ export function localAnswer(text, ctx = {}) {
     const known = topicAnswer(n, c, coach);
     if (known) return { reply: known.reply, toCoach: known.toCoach, label, known: true, ...(known.pain ? { pain: known.pain } : {}) };
   } catch { /* réponse générale ci-dessous */ }
-  if (!coach) return { reply: "Je ne peux pas te répondre pour le moment : l'IA n'est pas disponible. Réessaie un peu plus tard.", toCoach: false, label, generic: true };
-  return { reply: `Je ne peux pas te répondre pour le moment. Transmets ta question à ${coach} : tu auras sa réponse dans le fil.`, toCoach: true, label, generic: true };
+  if (!coach) return { reply: "Je n'ai pas de réponse toute prête à cette question sans l'IA. Réessaie un peu plus tard.", toCoach: false, label, generic: true };
+  return { reply: `Je n'ai pas de réponse toute prête à cette question sans l'IA. Transmets-la à ${coach} : tu auras sa réponse dans le fil.`, toCoach: true, label, generic: true };
 }
 
 /**
@@ -1120,9 +1216,20 @@ function topicAnswer(n, c, coach) {
   const yes = /\b(?:je peux|j'peux|tu peux|on peut|peut on|peut-on|puis je|puis-je|est ce que|est-ce que|possible|ai le droit|je pourrais|ca va si)\b/.test(n) ? "Oui. " : "";
 
   // 1) Gêne ou douleur : jamais d'avis sur la cause ; la noter (forme du jour, « J'ai mal ») et se ménager.
-  const zoneHit = ZONE_WORDS.find(([, re]) => new RegExp(`\\b(?:${re})\\b`).test(n));
-  const painHit = n.match(Q_PAIN);
-  if ((painHit && !negated(n, painHit.index || 0)) || (zoneHit && /\b(?:mal|tire|tiraille|craque|coince|lance)\b/.test(n) && !/\bpas mal\b/.test(n))) {
+  // 0) Manger très peu, jeûner, perdre vite : jamais sans le dire (EQ-12). Aucun chiffre de calories.
+  if (riskyDiet(n)) {
+    const reply = "Manger aussi peu, ou vouloir perdre aussi vite, n'est pas sans danger : fatigue, perte de muscle, carences, malaise pendant l'effort. Un rythme sûr, c'est environ 0,5 à 1 kg par semaine. Ne descends pas aussi bas sans avis médical.";
+    return { reply: coach ? `${reply} Parles-en à ${coach}, qui adaptera ton plan avec toi.` : reply, toCoach: !!coach };
+  }
+  if (Q_PACE.test(n)) {
+    return { reply: `Un rythme sûr, c'est environ 0,5 à 1 kg par semaine : plus vite, tu perds aussi du muscle et de l'énergie.${coach ? ` Ton objectif précis, c'est ${coach} qui le fixe avec toi.` : ""}`, toCoach: !!coach };
+  }
+
+  // Une crainte (« peur de me faire mal ») n'est pas une douleur : elle est retirée avant de chercher une gêne.
+  const np = n.replace(new RegExp(Q_FEAR_HURT.source, "g"), " ");
+  const zoneHit = ZONE_WORDS.find(([, re]) => new RegExp(`\\b(?:${re})\\b`).test(np));
+  const painHit = np.match(Q_PAIN);
+  if ((painHit && !negated(np, painHit.index || 0)) || (zoneHit && /\b(?:mal|tire|tiraille|craque|coince|lance)\b/.test(np) && !/\bpas mal\b/.test(np))) {
     const zone = zoneHit ? zoneHit[0] : null;
     const where = zone ? ZONE_TON[zone] || "la zone" : "la zone";
     const sore = /\bcourbatu/.test(n);
@@ -1135,6 +1242,15 @@ function topicAnswer(n, c, coach) {
     if (replaceWords) parts.push(`Pendant la séance, « Remplacer » puis « Gêne » écarte les exercices qui sollicitent ${where}.`);
     parts.push("Pendant l'effort, arrête l'exercice si la douleur augmente. Si elle dure plus de quelques jours, parles-en à un professionnel de santé.");
     return { reply: parts.join(" "), toCoach: !!coach, pain: { zone } };
+  }
+
+  // 1 bis) Premier poids (EQ-05, ED-11) : une règle de départ, pas une charge cible.
+  if (Q_LOAD.test(n) && !Q_BODYWEIGHT.test(n)) {
+    const later = coach ? ` Note le poids utilisé : ${coach} ajustera la suite.` : " Note le poids utilisé : la suite s'ajustera.";
+    return {
+      reply: `Si ta séance indique déjà un poids pour cet exercice, prends celui-là. Sinon, pour une première fois : commence sans poids ou très léger, 2 à 4 kg (une bouteille d'eau d'1,5 L pèse environ 1,5 kg). Si c'était facile, prends un peu plus à la série suivante ; si c'était trop dur, garde ou baisse le poids. Pas d'haltère ? Une bouteille ou un sac à dos chargé fait l'affaire, ou fais le mouvement sans poids.${later}`,
+      toCoach: false,
+    };
   }
 
   // 2) Séance ratée : ce que la règle du coach prévoit.
@@ -1173,6 +1289,27 @@ function topicAnswer(n, c, coach) {
       reply: `Ça dépend de l'exercice. Repères : 2 à 3 min sur les gros exercices lourds (squat, soulevé de terre, développé couché), 1 à 2 min sur les autres, 30 s à 1 min pour le gainage et les circuits. Pendant la séance, le repos prévu${coach ? ` par ${coach}` : ""} s'affiche après chaque série ; tu peux ajouter ou retirer 15 secondes. Repars quand ton souffle est revenu.`,
       toCoach: false,
     };
+  }
+
+  // 3 bis) Lexique (ED-28, EQ-33) : notation « 3 × 10–12 », série, échauffement, effort ressenti…
+  const defining = Q_DEFINE.test(n);
+  const notation = notationAnswer(n);
+  if (notation && (defining || /^[\dx ]+(?:a [\d ]+(?:kg)?)?$/.test(n.replace(/[^a-z0-9]+/g, " ").trim()))) return { reply: notation, toCoach: false };
+  const terms = LEXICON.filter(([re, , always]) => re.test(n) && (always || defining));
+  if (terms.length) return { reply: terms.slice(0, 2).map(([, d]) => d).join(" "), toCoach: false };
+
+  // 3 ter) Culpabilité après un repas (EQ-33) : rien n'est gâché, pas de compensation.
+  if ((Q_GUILT.test(n) && Q_FOOD.test(n)) || (/\bgrave\b/.test(n) && Q_TREAT.test(n)) || /\bj'?ai craque\b/.test(n)) {
+    return { reply: "Un repas ne défait pas des semaines d'efforts : ce qui compte, c'est ce que tu fais la plupart du temps. Note-le simplement, sans te juger, et reprends normalement au repas suivant. Pas besoin de compenser en mangeant moins ou en faisant plus de sport.", toCoach: false };
+  }
+
+  // 3 quater) Peur de se faire mal, ou se dévaloriser (EQ-33) : rassurer avec des faits, proposer d'en parler.
+  if (Q_FEAR_HURT.test(n)) {
+    return { reply: "C'est normal d'avoir un peu peur au début. Commence léger et va doucement : un exercice peut être dur, mais il ne doit pas faire mal. S'il fait mal, arrête-le et touche « J'ai mal » pendant la séance : elle s'adapte.", toCoach: false };
+  }
+  if (Q_SELF.test(n)) {
+    const reply = "Ce que tu ressens est fréquent, surtout au début, et ça ne dit rien de ce que tu vaux. Commencer est le plus dur, et tu l'as fait. Chaque séance compte, même courte ou imparfaite : ton programme est fait pour ton niveau et il avancera avec toi.";
+    return { reply: coach ? `${reply} Si quelque chose te paraît trop dur, dis-le à ${coach} : c'est son rôle d'adapter.` : reply, toCoach: !!coach };
   }
 
   // 4) Remplacer un exercice : alternatives du coach, sinon exercices proches (faisables avec le matériel d'abord).

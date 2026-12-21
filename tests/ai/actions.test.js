@@ -72,6 +72,8 @@ test("niveau essentiel : ni kcal, ni protéines, ni répétitions en réserve", 
   assert.deepEqual(ok1({ type: "repas", label: "Bol de riz", kcal: 650, protein: 40 }), { type: "repas", label: "Bol de riz", kcal: 650, protein: 40 });
   const r = validateActions([{ type: "repas", label: "Pizza", kcal: 9000 }], CTX);
   assert.deepEqual(r.ok, [{ type: "repas", label: "Pizza" }], "le repas reste, la valeur aberrante part");
+  assert.deepEqual(ok1({ type: "repas", label: "Midi : pizza 4 fromages et un coca" }, ess), { type: "repas", label: "Midi — pizza 4 fromages et un coca" }, "jamais « Repas : Midi : … »");
+  assert.deepEqual(ok1({ type: "repas", label: "Soir: soupe :" }, ess), { type: "repas", label: "Soir — soupe" });
   assert.deepEqual(r.rejected.map(x => x.why), ["calories hors limites (0 à 5 000)"]);
 });
 
