@@ -276,3 +276,6 @@
 .ca-uncounted.held button { pointer-events: none; }
 .ca-smoney { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
 .ca-smoney > p { flex: 1 1 180px; min-width: 0; margin: 0; }
+/* Élève dont l'app est sur un autre téléphone : le dernier message, à envoyer soi-même (away.js). */
+.ca-away p { margin: 0; }
+.ca-away-msg { padding-left: 10px; border-left: 3px solid var(--line-2); }

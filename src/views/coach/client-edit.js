@@ -18,6 +18,7 @@ import { storedWelcome, welcomeFor, withWelcome } from "../shared/invite-link.js
 import { LEVEL_INFO } from "./invite-data.js";
 import { deNom } from "./queue-logic.js";
 import { countRule, invitedHere } from "./money-words.js";
+import { willRead } from "./away.js";
 import { TAP_GUARD_MS } from "./client-status.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
@@ -129,7 +130,7 @@ export function ficheEffects(w, c, patch, now, waiting) {
     if (gone) out.push({ icon: "circle-x", text: `La proposition « ${E.decisionTitle(gone)} », calculée sur l'ancien objectif, est retirée.` });
   }
   if (waiting) { if (patch.firstName || patch.level || patch.goal) out.push({ icon: "share-2", text: "Le lien déjà envoyé garde l'ancienne version : renvoie-le après avoir enregistré." }); }
-  else if (n.messages.length > w.messages.length) out.push({ icon: "message-circle", text: `${cap(first)} lira ce changement dans votre fil.` });
+  else if (n.messages.length > w.messages.length) out.push({ icon: "message-circle", text: willRead(w, c, `${cap(first)} lira ce changement dans votre fil.`, first) });
   return out;
 }
 
