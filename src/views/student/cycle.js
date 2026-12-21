@@ -147,7 +147,7 @@ export function CycleView({ base }) {
         </div>
         ${!info.day && html`<p class="small sub">Note le premier jour de tes prochaines règles : le compte des jours commence là.</p>`}
         ${info.nextPeriod && html`<p class="sc-cycle-next"><${Icon} name="calendar" /><span>${late
-          ? `Estimation${NB}: vers le ${fmtDM(info.nextPeriod)}. Les cycles varient d'un mois à l'autre.`
+          ? `${E.endDot(`Estimation${NB}: vers le ${fmtDM(info.nextPeriod)}`)} Les cycles varient d'un mois à l'autre.`
           : `Prochaines règles vers le ${fmtDM(info.nextPeriod)}, estimation`}</span></p>`}
         ${info.avgLength && html`<p class="xs muted">Cycle moyen${NB}: ${info.avgLength} jours, d'après tes notes.</p>`}
       </div>

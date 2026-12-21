@@ -178,7 +178,7 @@ function Weekly({ base, coach, c, today, week, chk, m, records, nextDue, done })
         <span class="sb-sent-ico" aria-hidden="true"><${Icon} name="circle-check" /></span>
         <div class="grow stack" style="--gap:4px">
           <div class="h3">${reach ? "Envoyé." : "C'est gardé."}</div>
-          <div class="sub">${reach ? `${coachName} te répond d'ici ${fmtDayRel(replyBy, today)}.` : coach ? notReceivedLine(store.get(), coachName) : "Ton bilan est gardé dans tes progrès."}</div>
+          <div class="sub">${reach ? E.endDot(`${coachName} te répond d'ici ${fmtDayRel(replyBy, today)}`) : coach ? notReceivedLine(store.get(), coachName) : "Ton bilan est gardé dans tes progrès."}</div>
           ${reach && html`<div class="mt4"><${Status} tone="info" icon="clock" label=${`En attente de ${coachName}`} /></div>`}
         </div>
       </div>
@@ -269,7 +269,7 @@ function Done({ coach, chk, c, today, nextDue, onThread }) {
       <div class="hstack" style="--gap:12px">
         ${coach ? html`<${Avatar} person=${coach} size="m" />` : html`<span class="tile ok" aria-hidden="true"><${Icon} name="circle-check" /></span>`}
         <div class="grow stack" style="--gap:2px">
-          <div class="h3">${coach ? (reply ? `La réponse de ${coachName}` : `${coachName} a validé ton bilan`) : "Bilan gardé"}</div>
+          <div class="h3">${coach ? (reply ? `La réponse ${E.deNom(coachName)}` : `${coachName} a validé ton bilan`) : "Bilan gardé"}</div>
           ${when && html`<div class="xs muted">${`${fmtDayRel(when, today)}${Number.isFinite(chk.validatedAt) ? ` à ${fmtTime(/** @type {number} */ (chk.validatedAt), tz)}` : ""}`}</div>`}
         </div>
         <${Status} tone="ok" label="Validé" />

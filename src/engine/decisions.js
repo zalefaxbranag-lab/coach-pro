@@ -18,7 +18,7 @@ import { itemHistory, nextTarget, goalKg } from "./progression.js";
 import { painOf } from "./readiness.js";
 import { repriseOf } from "./reprise.js";
 import { sharedPlan, HEALTH_RULE } from "./session.js";
-import { rulesOf, clientOf, daysOf, programFor, tzOf, at, shift, isNum, sessionOfLog, sessionItems, logsOf, setsOf, todayOf } from "./util.js";
+import { rulesOf, clientOf, daysOf, programFor, tzOf, at, shift, isNum, sessionOfLog, sessionItems, logsOf, setsOf, todayOf, endDot } from "./util.js";
 import { SeanceNom, laSeance, jourTxt, kgTxt, low } from "./words.js";
 import { arr, addDecision, addMessage, decisionOf, patchDecision } from "./ops.js";
 import { coachTargetsOf } from "./nutrition.js";
@@ -61,6 +61,8 @@ export function agendaTexts(ev, own) {
   const t = agendaTexts0(ev);
   return own && /\(ta règle\)\.$/.test(t.rule) ? { ...t, rule: t.rule.replace(/\(ta règle\)\.$/, `(règle fixée pour ${own}).`) } : t;
 }
+/** « à mercredi », « au 3 févr. » (jamais « à le »). @param {string} t `jourTxt` */
+const aTxt = t => (t.startsWith("le ") ? `au ${t.slice(3)}` : `à ${t}`);
 /** @param {AgendaEvent} ev @returns {{title:string, why:string, rule:string}} */
 function agendaTexts0(ev) {
   const jour = jourTxt(ev.date, ev.date);
@@ -68,7 +70,7 @@ function agendaTexts0(ev) {
   const missed = ev.sick ? `Tu étais malade ${jour}` : `Pas faite ${jour}`;
   switch (ev.kind) {
     case "seance_decalee":
-      return { title: `${SeanceNom(ev.name)} décalée${to ? ` à ${to}` : ""}`, why: `${missed} : ${laSeance(ev.name)} passe à ${to || "ta prochaine séance"}.`, rule: RULE_LABELS.decaler };
+      return { title: `${SeanceNom(ev.name)} décalée${to ? ` ${aTxt(to)}` : ""}`, why: endDot(`${missed} : ${laSeance(ev.name)} passe ${to ? aTxt(to) : "à ta prochaine séance"}`), rule: RULE_LABELS.decaler };
     case "seance_sautee":
       return { title: `${SeanceNom(ev.name)} sautée`, why: `${missed} : on passe directement à ${laSeance(ev.nextName)}.`, rule: RULE_LABELS.sauter };
     case "rattrapage_propose":
@@ -76,7 +78,7 @@ function agendaTexts0(ev) {
     case "seance_retiree":
       return { title: `${SeanceNom(ev.name)} retirée`, why: `Pour ne pas accumuler de retard, ${laSeance(ev.name)} est retirée : on reprend avec ${laSeance(ev.nextName)}.`, rule: RULE_LABELS.seance_retiree };
     default:
-      return { title: `Séance express${to ? ` ${to}` : ""}`, why: `Tu as fait une pause : on reprend en douceur avec une séance courte de 20 min${to ? ` ${to}` : ""}.`, rule: RULE_LABELS.seance_express };
+      return { title: `Séance express${to ? ` ${to}` : ""}`, why: endDot(`Tu as fait une pause : on reprend en douceur avec une séance courte de 20 min${to ? ` ${to}` : ""}`), rule: RULE_LABELS.seance_express };
   }
 }
 

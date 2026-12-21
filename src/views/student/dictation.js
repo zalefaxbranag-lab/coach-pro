@@ -6,7 +6,9 @@
  * modifiable : toucher une série ouvre séries, répétitions ou durée, charge) → reçus (liens vers la séance, la forme,
  * la journée, les progrès, le fil). L'aperçu dit où chaque ligne sera notée (séance du jour, hors programme) et ce
  * qui ne pourra pas l'être : il ne promet que ce que « Tout noter » notera.
- * Sécurité : `detectDanger` avant toute analyse (écran d'arrêt, aucun appel).
+ * Sécurité : `detectDanger` avant toute analyse (écran d'arrêt, aucun appel). Un mot d'alerte sans signe grave net (« j'ai
+ * la tête qui tourne », « des vertiges ») : la même lecture que le fil et l'assistant (`healthRead`, VE-14), et la même
+ * conduite fixe en tête de l'aperçu, avec « Prévenir {coach} » ; le reste de la dictée se note comme d'habitude.
  */
 import { html, useState, useEffect, useMemo, useRef } from "../../lib/html.js";
 import * as E from "../../engine/index.js";
@@ -17,7 +19,7 @@ import { cleanText, num, plural } from "../../lib/format.js";
 import { NB } from "./settings-words.js";
 import { callAI, aiAvailable } from "../../ai/relay.js";
 import { validateActions, describeAction } from "../../ai/actions.js";
-import { localDictee, painsToRate } from "../../ai/fallback.js";
+import { localDictee, painsToRate, healthRead, MALAISE_DO, DOUBT_DO } from "../../ai/fallback.js";
 import { detectDanger } from "../../ai/safety.js";
 import { TopBar, Button, IconButton, TextArea, Input, Field, Check, Chip, Chips, Notice, AiBadge, Badge, Empty, List, Row, Stepper, Segmented } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
@@ -33,7 +35,7 @@ import { frSpace } from "./thread-model.js";
 import { PainScale } from "./session-ui.js";
 import { painWord } from "./session-plan.js";
 import { LS_PREFIX } from "../../config.js";
-import { coachUnreached } from "./coach-reach.js";
+import { coachUnreached, alertLine } from "./coach-reach.js";
 
 /** @typedef {import("../../lib/types.js").Action} Action */
 /** @typedef {import("./dictation-ctx.js").DicteeCtx} DicteeCtx */
@@ -41,8 +43,9 @@ import { coachUnreached } from "./coach-reach.js";
 /**
  * `note` : l'IA n'a pas répondu, l'analyse locale a pris le relais (dit dans l'aperçu, pas dans un toast qui
  * couvrirait les boutons).
+ * `alert` : un mot d'alerte dans le texte (« malaise » : tête qui tourne, vertiges, nausée ; « doute » : souffle court).
  * @typedef {{ text: string, ctx: DicteeCtx, actions: Action[], rejected: { raw?: unknown, why: string }[], reply: string,
- *   ai: boolean, label: string, note?: string }} Analysis
+ *   ai: boolean, label: string, note?: string, alert?: 'malaise'|'doute' }} Analysis
  */
 
 const MAX = 2000;
@@ -150,7 +153,7 @@ export function DictationView({ base, mode = "demo" }) {
   const coachName = coach ? coach.firstName : "";
   /** Téléphone d'un élève invité (EQ-15) : rien ne part d'ici, ni message ni alerte. */
   const unreached = !!coach && coachUnreached(w);
-  const who = coach ? `L'assistant de ${coachName}` : "Ton assistant";
+  const who = coach ? `L'assistant ${E.deNom(coachName)}` : "Ton assistant";
   const showNums = showMealNumbers(me);
   // Brouillon : l'aperçu laissé en route (même élève, même visite), sinon le texte gardé sur le téléphone.
   const kept = useMemo(() => (me && KEPT && KEPT.clientId === me.id && Date.now() - KEPT.at < DRAFT_TTL ? KEPT : null), []);
@@ -167,6 +170,8 @@ export function DictationView({ base, mode = "demo" }) {
   const [score, setScore] = useState(/** @type {number|null} */ (null));
   const [done, setDone] = useState(/** @type {{ report: ApplyReport, token: any }|null} */ (null));
   const [edit, setEdit] = useState(/** @type {number|null} */ (null));
+  /** Le coach vient d'être prévenu du malaise dicté. */
+  const [told, setTold] = useState(false);
   const ac = useRef(/** @type {AbortController|null} */ (null));
   const alive = useRef(true);
   const scroller = useRef(/** @type {HTMLDivElement|null} */ (null));
@@ -241,8 +246,12 @@ export function DictationView({ base, mode = "demo" }) {
     } else a = local(t, ctx);
     if (!a) { setPhase("input"); return; }
     a = solo(a);
-    a = { ...a, actions: byKind(a.actions) };
+    // Mot d'alerte (VE-14) : la conduite passe en tête de l'aperçu, et la phrase n'est pas « pas comprise ».
+    const read = healthRead(t);
+    const alert = read && read.kind === "alerte" ? (read.malaise ? "malaise" : "doute") : undefined;
+    a = { ...a, actions: byKind(a.actions), ...(alert ? { alert, rejected: a.rejected.filter(r => !heardAlert(r)), reply: a.ai && a.actions.length ? a.reply : "" } : {}) };
     setRes(a);
+    setTold(false);
     setChecked(a.actions.map(() => true));
     setPhase("preview");
     haptic("tick");
@@ -322,6 +331,22 @@ export function DictationView({ base, mode = "demo" }) {
     haptic("success");
   };
   const cancel = () => { if (ac.current) ac.current.abort(); };
+  /** Prévenir le coach d'un malaise dicté (K1), comme dans l'assistant : l'alerte s'annule, et se retire (« écrit »). */
+  const warnCoach = () => {
+    if (!res) return;
+    const t = Date.now();
+    const token = store.update(`Alerte pour ${coachName}`, x => E.reportAlert(x, { clientId: me.id, kind: "malaise", note: cleanText(res.text, 500), source: "texte" }, t));
+    if (!token) { toast(`Impossible de prévenir ${coachName} d'ici. Écris-lui directement.`, { tone: "danger" }); return; }
+    haptic("success");
+    setTold(true);
+    toast(alertLine(store.get(), coachName), { tone: unreached ? "info" : "ok", icon: unreached ? "smartphone" : "shield-alert", undo: () => { const ok = store.revert(token); if (ok) setTold(false); return ok; } });
+  };
+  const alertCard = res && res.alert ? html`<div class="sb-dict-alert"><${Notice} tone=${res.alert === "malaise" ? "danger" : "info"} icon=${res.alert === "malaise" ? "shield-alert" : "info"}
+      title=${res.alert === "malaise" ? "D'abord, prends soin de toi" : undefined}
+      action=${html`<div class="hstack wrap" style="--gap:8px"><a class="btn secondary sm" href="tel:15"><${Icon} name="phone" />Appeler le 15</a>
+        ${res.alert === "malaise" && coach && !told && html`<${Button} kind="danger-soft" size="s" icon="shield-alert" onClick=${warnCoach}>Prévenir ${coachName}<//>`}</div>`}>
+    ${res.alert === "malaise" ? MALAISE_DO : DOUBT_DO}${told ? ` ${alertLine(w, coachName)}` : ""}
+  <//></div>` : null;
 
   const top = html`<${TopBar} title="Dis-moi ce que tu as fait" fallback=${base} />`;
   /** Basculer une case. @param {number} i @param {boolean} v */
@@ -388,12 +413,13 @@ export function DictationView({ base, mode = "demo" }) {
     const whyAt = new Map(trial ? trial.skipped.map(x => [x.index, x.why]) : []);
     const editing = edit !== null && res.actions[edit] ? res.actions[edit] : null;
     return html`<div class="scroll sb-dict-scroll" ref=${scroller}>${top}<div class="page sb-dict">
+      ${alertCard}
       <div class="sb-ai-reply">
         <span class="sb-ai-mark" aria-hidden="true"><${Icon} name="sparkles" /></span>
         <div class="grow stack" style="--gap:6px">
           <div class="hstack wrap" style="--gap:8px"><span class="strong">${who}</span>
             ${res.ai ? html`<${AiBadge} />` : html`<${Badge} icon="scan-text">Analyse locale<//>`}</div>
-          <p class="sb-ai-text">${(!SAYS_SAVED.test(res.reply) && frSpace(res.reply)) || (res.actions.length ? "Voici ce que j'ai compris. Touche une ligne pour la corriger, décoche ce qui est faux." : "Je n'ai rien reconnu à noter.")}</p>
+          <p class="sb-ai-text">${(!SAYS_SAVED.test(res.reply) && frSpace(res.reply)) || (res.actions.length ? "Voici ce que j'ai compris. Touche une ligne pour la corriger, décoche ce qui est faux." : res.alert ? "Rien d'autre à noter dans ce que tu as dit." : "Je n'ai rien reconnu à noter.")}</p>
           ${res.ai && (res.actions.length > 0 || toRate.length > 0) && html`<p class="xs sb-dict-pending"><${Icon} name="info" />Rien n'est encore noté tant que tu ne valides pas.</p>`}
         </div>
       </div>
@@ -427,7 +453,7 @@ export function DictationView({ base, mode = "demo" }) {
               })}
             <//>
           </section>`
-        : toRate.length ? null : html`<${Empty} icon="scan-text" title="Rien à noter" text="Essaie avec des chiffres : « squat 3 × 8 à 60 kg, bien dormi, midi riz poulet »." />`}
+        : toRate.length || res.alert ? null : html`<${Empty} icon="scan-text" title="Rien à noter" text="Essaie avec des chiffres : « squat 3 × 8 à 60 kg, bien dormi, midi riz poulet »." />`}
       ${toRate.length > 0 && html`<section class="section">
         <div class="section-head"><h2 class="h3">Douleur à noter ?</h2></div>
         <${List} label="Douleurs dites sans note">
@@ -506,6 +532,9 @@ export function DictationView({ base, mode = "demo" }) {
     <p class="xs muted text-center sb-dict-note"><${Icon} name=${online ? "lock" : "smartphone"} />${online ? AI_NOTE : "L'analyse se fait sur ton téléphone. Rien n'est noté sans ton accord."}</p>
   </div></div>`;
 }
+
+/** Le morceau « pas compris » est le mot d'alerte lui-même, déjà traité en tête. @param {{ raw?: unknown }} r */
+const heardAlert = r => { const t = r.raw && typeof r.raw === "object" ? /** @type {any} */ (r.raw).text : ""; const h = typeof t === "string" ? healthRead(t) : null; return !!h && h.kind === "alerte"; };
 
 /** Première lettre en minuscule (« Ta séance… » → « ta séance… »). @param {string} t */
 const lower1 = t => (t ? t[0].toLowerCase() + t.slice(1) : t);

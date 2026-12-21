@@ -354,7 +354,7 @@ export function Composer({ clientId, coachName, today, sessions, prefill = "", o
         <button type="button" class="sb-refchip-x" onClick=${() => setRef(null)} aria-label="Retirer la séance rattachée"><${Icon} name="x" /></button>
       </div>`}
       ${practical && html`<button type="button" class="sb-suggest sb-suggest-ai" onClick=${() => onAsk && onAsk(cleanText(text, 4000))}>
-        <${Icon} name="sparkles" /><span class="clamp1"><b>Question pratique ?</b> L'assistant de ${coachName} répond tout de suite</span>
+        <${Icon} name="sparkles" /><span class="clamp1"><b>Question pratique ?</b> L'assistant ${E.deNom(coachName)} répond tout de suite</span>
       </button>`}
       ${suggestion && !recording && !practical && html`<button type="button" class="sb-suggest" onClick=${() => pick(/** @type {RecentSession} */ (suggestion))}>
         <${Icon} name="paperclip" /><span class="clamp1">Rattacher à ta ${seanceDe(/** @type {RecentSession} */ (suggestion).date, today)}</span>

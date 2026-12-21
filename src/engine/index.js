@@ -16,8 +16,11 @@ export { isWarmBlock, warmItemIds, warmWord, setCounts, logSetCounts, planCounts
 // Libellés de blocs par niveau (S-P2-3) : EMOM et AMRAP en mots hors Expert. Définis avec les programmes.
 export { blockLabel, describeBlock } from "../domain/program.js";
 export { nextTarget, itemHistory, incrementFor, recordable, isRecordSet, mainItemsOf, coachSetting, nextTargets, showLoads, settleLoads, studentChanges } from "./progression.js";
-export { readinessMode, painOf, longPain, zoneAu, zoneLe, zoneDu, isSeverePain, severePainWhy, SEVERE_PAIN, SEVERE_PAIN_DO, SEVERE_PAIN_STEPS, PAIN_WATCH } from "./readiness.js";
+export { readinessMode, painOf, longPain, zoneAu, zoneLe, zoneDu, isSeverePain, severePainWhy, SEVERE_PAIN, PAIN_WATCH } from "./readiness.js";
 export { painAnswered, painToFollow, recoveryToFollow, PAIN_FOLLOW, PAIN_WORSE, AFTER_SICK_SOFT } from "./readiness.js";
+// Plusieurs douleurs le même jour, une par zone (VE-04), et celles qui attendent des nouvelles (VE-01).
+export { painListOf, painOn, painSaid, painsToFollow, strongPending, STRONG_DAYS, painAdvice, painsAu, zoneTon, zonesTon, askedText, severeText } from "./readiness.js";
+export { withPains, isSignal, alertToFollow } from "./hurt.js";
 export { metrics, rapidLoss, plannedIn, exerciseSeries, weightSeries, weeklyAdherence, sessionsCounted, exercisesOf, recordsOf, sessionList, freeList, freeOf, PRS_MAX } from "./metrics.js";
 export { nutritionFor, baseTargets, nutritionModeOf, coachTargetsOf, targetFor, weekIntake, NUTRITION_MODES, mealCheck, mealEmpty, mealMoment, MEAL_MOMENTS } from "./nutrition.js";
 export { alertsOf, activeAlertsOf, withdrawable, pressedByMistake, alertWhat, physicalAlertsOf, clearanceWait, ALERT_LABELS, ALERT_KINDS } from "./alerts.js";
@@ -30,7 +33,7 @@ export { BREAK_DAYS, REPRISE_DAYS, repriseOf, repriseCut, repriseWhy, breakWords
 export { receiptsFor, canUndo, agendaTexts, isSafetyAdaptation, doneOnReplacement, isSupersededReplacement } from "./decisions.js";
 export { autopilot, SAVED_MINUTES, BILAN_REVIEW_MINUTES, bilansReviewMinutes } from "./autopilot.js";
 export { cycleInfo, coachCycleView } from "./cycle.js";
-export { doneOf, plannedWord, laSeance, EFFORT_WORDS, effortWord, effortWordLow } from "./words.js";
+export { doneOf, plannedWord, laSeance, EFFORT_WORDS, effortWord, effortWordLow, deEx, deNom } from "./words.js";
 // Records d'une séance ou d'une journée, chacun cité : carte « Bravo », fiche et fil disent la même chose (NC-09).
 export { recordsOfSets, recordsOfDay, recordsList, recordsSentence, recordsWord } from "./records.js";
 // « Bonjour » ou « Bonsoir » selon l'heure, la même règle pour le coach et l'élève (NC-11).
@@ -40,7 +43,7 @@ export { firstSessionPreview } from "./preview.js";
 // Forfait : compte (absences décomptées comprises) et fin (agenda, sinon estimation), les mêmes partout.
 export { forfaitUsage, forfaitUsedText, forfaitEndFor } from "./forfait.js";
 export {
-  saveReadiness, setSick, answerRecovery, startSession, logSet, logSets, updateSet, removeSet, substituteItem, reportPain, finishSession,
+  saveReadiness, setSick, answerRecovery, answerAlert, startSession, logSet, logSets, updateSet, removeSet, substituteItem, reportPain, finishSession,
   abandonSession, END_REASONS, logWeight, logMeal, removeMeal, setHabit, logCycle, setCycleSettings, sendMessage, react, markSeen,
   submitCheckin, validateCheckin, setConsent, coachViewed, answerHealth, ackHealth, addZone, removeZone, acceptInvite,
   approveDecision, refuseDecision, undoDecision, cardDone, cardLater, assignProgram, propagateTemplate, updateProgram,

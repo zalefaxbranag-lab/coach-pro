@@ -1,7 +1,7 @@
 // @ts-check
 /* Aujourd'hui (`/eleve`, `/solo`) : une seule action dominante selon la journée (commencer, reprendre, repos,
-   malade, séance faite), les suivis des jours d'avant (douleur, malade, retour), puis la forme du jour en trois
-   touches (repliée les jours de repos), ce que le moteur a décidé (annulable), et le reste de la journée (pesée,
+   malade, séance faite), les suivis des jours d'avant (douleur, malade, retour ; une douleur forte sans nouvelles passe
+   avant l'action du jour, VE-01), puis la forme du jour en trois touches (repliée les jours de repos), ce que le moteur a décidé (annulable), et le reste de la journée (pesée,
    repas, habitudes, cycle, mot du coach, bilan). Le jour bascule à 4 h (moteur). */
 import { html, useMemo, useRef, useEffect, useState, Fragment } from "../../lib/html.js";
 import { store, useWorld, useNow } from "../../lib/store.js";
@@ -14,9 +14,10 @@ import { Button, Card, Empty, PageHead, ProgressBar, Notice } from "../../ui/com
 import { Icon } from "../../ui/icons.js";
 import { useToast, useStopScreen } from "../../ui/screen.js";
 import { ReadinessQuick, Receipts, WeighCard, MealsCard, HabitsCard, DICTATE, weighShown } from "./today-parts.js";
-import { PainFollow, RecoveryFollow, WelcomeBack, awayDays } from "./today-follow.js";
+import { PainFollow, StrongAsk, askPending, RecoveryFollow, WelcomeBack, awayDays } from "./today-follow.js";
+import { useGuardTwice } from "./session-ui.js";
 import { modeBadge } from "./session.js";
-import { countRecords, alertView, painWord, focusOf, sessionAbout, nameWithAbout, lowerFirst, progressWords, noSessionYet, sessionEyebrow } from "./session-plan.js";
+import { countRecords, alertView, painWord, focusOf, sessionAbout, nameWithAbout, lowerFirst, progressWords, noSessionYet, sessionEyebrow, lightWords } from "./session-plan.js";
 import { WithdrawAlert, SessionNotices } from "./session-end.js";
 import { ClearanceNotice, TalkNotice } from "./clearance.js";
 import { mistakeAgain } from "./emergency-mistake.js";
@@ -43,6 +44,11 @@ export function TodayView({ base, mode }) {
   const plan = useMemo(() => (me ? E.todayFor(w, me.id, now) : null), [w, me, now]);
   // « Pas possible aujourd'hui ? » : les feuilles vivent ici (la carte du jour change après un déplacement).
   const flow = useMoveFlow({ w, me, now, base, mode });
+  // Journée « calme » : ni séance en cours, ni pause, ni alerte, ni douleur forte, ni malade (le héros parle seul).
+  const calm = !!plan && !plan.sick && !(plan.inProgress && plan.log) && !plan.agenda.today.paused && !plan.agenda.today.alert && !plan.agenda.today.painStop;
+  // Une douleur forte ou un signe grave d'un jour d'avant, sans nouvelles : sa question passe avant tout le reste (VE-01).
+  const asking = calm && !!me && !!plan && askPending(w, me, plan);
+  useGuardTwice(asking);
   if (!me || !plan) {
     return html`<div class="scroll"><div class="page">
       <${PageHead} title="Aujourd'hui" />
@@ -57,8 +63,6 @@ export function TodayView({ base, mode }) {
   const formDone = !!(plan.readiness && plan.readiness.sleep);
   const program = E.programFor(w, me.id);
   const hasProgram = !!(program && program.sessions && program.sessions.length);
-  // Journée « calme » : ni séance en cours, ni pause, ni alerte, ni douleur forte, ni malade (le héros parle seul).
-  const calm = !plan.sick && !inProgress && !plan.agenda.today.paused && !plan.agenda.today.alert && !plan.agenda.today.painStop;
   // Suivis des jours d'avant (douleur, « Tu vas mieux ? ») : avant la séance du jour, ou un jour de repos (EQ-08, EQ-31).
   const followOk = calm && hasProgram && (plan.kind === "seance" || plan.kind === "repos");
   // Forme du jour : jours de séance, et repliée les jours de repos (EQ-08).
@@ -96,6 +100,7 @@ export function TodayView({ base, mode }) {
       <div class="sa-today-grid">
         <div class="sa-today-main stack" style="--gap:16px">
           ${welcome && html`<${WelcomeBack} me=${me} started=${!noSessionYet(days)} />`}
+          ${asking && html`<${Card} class="sc-follow sc-ask"><${StrongAsk} key=${`${me.id}:${today}`} me=${me} w=${w} plan=${plan} /><//>`}
           <${Hero} base=${base} mode=${mode} me=${me} w=${w} plan=${plan} now=${now} hasCoach=${flow.hasCoach} onMove=${flow.open} />
           <${SessionNotices} me=${me} w=${w} plan=${plan} now=${now} />
           ${plan.clearance && !plan.agenda.today.alert && html`<${ClearanceNotice} me=${me} coach=${coach ? coach.firstName : null} />`}
@@ -226,7 +231,8 @@ function AlertHero({ me, w, plan, coach }) {
 function PainStopHero({ base, me, w, plan, coach }) {
   const nav = useNav();
   const day = E.daysOf(w, me.id)[plan.date];
-  const pain = E.painOf(day && day.readiness);
+  // Toutes les douleurs fortes du jour (VE-04) ; la conduite est celle de la plus forte.
+  const strong = E.painListOf(day && day.readiness).filter(p => E.isSeverePain(p.score, p.note));
   const stopped = !!(day && Array.isArray(day.sessions) && day.sessions.some(l => l && /** @type {any} */ (l).stopReason === "douleur"));
   // « {coach} est au courant » seulement s'il reçoit vraiment ce qui est noté ici (EQ-15) ; sinon, le dire.
   const aware = coach ? awareLine(w, coach) : "";
@@ -234,13 +240,16 @@ function PainStopHero({ base, me, w, plan, coach }) {
     <div class="stack" style="--gap:10px">
       <span class="sa-hero-ico danger" aria-hidden="true"><${Icon} name="shield-alert" /></span>
       <h2 class="sa-hero-title">${stopped ? "Séance arrêtée : douleur forte" : "Douleur forte : pas de séance aujourd'hui"}</h2>
-      ${pain && html`<p class="strong sa-p">${painWord(pain.score)} ${E.zoneAu(pain.zone)} · ${pain.score}/10</p>`}
-      <p class="sub sa-p">${E.SEVERE_PAIN_DO}</p>
+      ${strong.map(p => html`<p class="strong sa-p" key=${p.zone}>${painWord(p.score)} ${E.zoneAu(p.zone)} · ${p.score}/10</p>`)}
+      <p class="sub sa-p">${E.painAdvice(strong[0] && strong[0].zone).do}</p>
       ${aware && html`<p class="small sub sa-p">${aware}</p>`}
       <${Button} kind="secondary" block icon="clipboard-list" onClick=${() => nav.go(`${base}/seance/aujourdhui`)}>Que faire maintenant<//>
     </div>
   <//>`;
 }
+
+/** « Pas encore bien » depuis un malaise ou un autre signe grave (VE-01) : le conseil fixe, à côté du repos. */
+const NOT_WELL = "Parles-en à un médecin. Si ça empire (douleur dans la poitrine, malaise, du mal à respirer) : appelle le 15.";
 
 /** Mot du coach déjà montré sur cet appareil : « Nouveau » ne s'affiche qu'à la première fois (EQ-20, ED-18). */
 const SHOWN_KEY = "elan1.mot-vu";
@@ -266,11 +275,11 @@ function CoachWord({ base, coach, msg, unread, now, clientId }) {
   useEffect(() => { if (unread > 0) markShown(clientId, key); }, [clientId, key, unread > 0]);
   const fresh = unread > 0 && first.current[key];
   const text = msg.kind === "vocal" ? `Note vocale${msg.sec ? ` · ${msg.sec} s` : ""}` : msg.kind === "photo" ? "Photo" : msg.text || "Message";
-  return html`<${Card} onClick=${() => nav.go(`${base}/fil`)} label=${`Le mot de ${coach.firstName}${fresh ? ", nouveau" : ""} : ${text}`}>
+  return html`<${Card} onClick=${() => nav.go(`${base}/fil`)} label=${`Le mot ${E.deNom(coach.firstName)}${fresh ? ", nouveau" : ""} : ${text}`}>
     <div class="sa-linkcard top">
       <span class="tile" aria-hidden="true"><${Icon} name=${msg.kind === "vocal" ? "mic" : "message-circle"} /></span>
       <span class="grow stack" style="--gap:3px">
-        <span class="between sa-word-head"><span class="strong">Le mot de ${coach.firstName}</span>
+        <span class="between sa-word-head"><span class="strong">Le mot ${E.deNom(coach.firstName)}</span>
           ${fresh && html`<span class="badge accent none"><span>${unread > 1 ? `${unread} nouveaux` : "Nouveau"}</span></span>`}</span>
         <span class="small clamp2 wrap-any">${text}</span>
         <span class="xs muted">${fmtAgo(msg.at, now)}</span>
@@ -410,6 +419,7 @@ function Hero({ base, mode, me, w, plan, now, hasCoach, onMove }) {
         <span class="sa-hero-ico" aria-hidden="true"><${Icon} name="heart" /></span>
         <h2 class="sa-hero-title">Repos : prends soin de toi</h2>
         <p class="sub sa-p">${plan.why}</p>
+        ${plan.readiness && plan.readiness.afterAlert === "non" && html`<p class="small sa-p">${NOT_WELL}</p>`}
         <${Button} kind="secondary" size="l" block icon="smile" onClick=${better}>Je vais mieux<//>
       </div>
     <//>`;
@@ -468,7 +478,7 @@ function Hero({ base, mode, me, w, plan, now, hasCoach, onMove }) {
   // séance est possible dès maintenant. Les mêmes mots dans Séances et à l'accueil (first-offer.js, EN-06).
   const nx = plan.agenda.next;
   if (plan.agenda.today.first && plan.kind === "seance" && plan.sessionId && nx) {
-    const focus = light ? "" : plan.mode === "legere" ? "Marche et mobilité, sans charge" : focusOf(sessionOf(plan.sessionId), plan);
+    const focus = light ? "" : plan.mode === "legere" ? `${lightWords(plan)}, sans charge` : focusOf(sessionOf(plan.sessionId), plan);
     const meta = planCount(plan);
     return html`<${Card} pad="l" class="sa-hero-soft">
       <div class="stack" style="--gap:10px">
@@ -493,7 +503,7 @@ function Hero({ base, mode, me, w, plan, now, hasCoach, onMove }) {
     const meta = planCount(plan);
     // Séance légère (marche et mobilité) : pas la liste des exercices du programme, qu'on ne fera pas aujourd'hui ; en
     // attendant le feu vert, la ligne du mode le dit déjà (« Marche et mobilité, 30 min : … »).
-    const focus = light ? "" : plan.mode === "legere" ? "Marche et mobilité, sans charge" : focusOf(sessionOf(plan.sessionId), plan);
+    const focus = light ? "" : plan.mode === "legere" ? `${lightWords(plan)}, sans charge` : focusOf(sessionOf(plan.sessionId), plan);
     // La version courte voulue par l'agenda (découverte, express) n'a pas lieu en séance douce : sa phrase serait fausse.
     const special = !shortLost && (plan.express || plan.optional || !/^Séance du jour/.test(plan.why));
     return html`<${Card} hero pad="l" class="sa-hero">

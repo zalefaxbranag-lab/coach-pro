@@ -91,13 +91,18 @@ Ces signatures sont figées. On peut **ajouter** des champs aux retours, jamais 
 | `canFinishSession(world, clientId, now, logId?)` | `{ok:true, why:""}` ; `{ok:false, reason:'none', why:"Aucune séance en cours."}` ; `{ok:false, reason:'empty', why:"Tu n'as noté aucune série. Reprends la séance pour les noter, ou abandonne-la : elle ne comptera pas."}` (aucune série notée alors que la séance a des exercices à noter : `finishSession` refuse, proposer Reprendre ou `abandonSession`) |
 | `sessionInProgress(world, clientId, now)` | `{log, date, setsDone, setsPlanned, name, startedAt} \| null` : séance ouverte du jour, ou celle d'hier commencée il y a moins de 12 h |
 | `nextTarget(history, item, rules, opts?)` | `{kg?, reps?, sec?, m?, why, kind, increase}` ; `opts: {exercise?, hold?, coachName?, block?}` (`block` = type du bloc : `'mobilite'` → consigne de mobilité) |
-| `alternativeFor(item, avoidZones, taken?)` | `{ex, byCoach, soft?} \| null` : alternative du coach, sinon de la bibliothèque, sinon une mobilité douce (`soft:true`) ; jamais un exercice de `taken` (déjà dans la séance ou déjà choisi) |
-| `painOf(readiness)` | `{zone, score, note?} \| null` (douleur du jour, note comprise) |
+| `alternativeFor(item, avoidZones, taken?)` | `{ex, byCoach, soft?} \| null` : alternative du coach, sinon de la bibliothèque, sinon une mobilité douce (`soft:true`) ; jamais un exercice de `taken` (déjà dans la séance ou déjà choisi). Une seule règle pour tous les remplacements d'office (`swap.js`), voir « Remplacer d'office » |
+| `painOf(readiness)` | `{zone, score, note?} \| null` : la plus forte douleur du jour, note comprise |
+| `painListOf(readiness)` | `{zone, score, note?}[]` : toutes les douleurs du jour, une par zone, la plus forte d'abord (une douleur forte, `isSeverePain`, passe devant une note plus haute) ; `[]` sinon |
+| `painSaid(readiness, zone)` | ce que ce jour dit de CETTE zone : sa note, 0 (elle n'a plus mal), ou `null` (rien de dit : une douleur ailleurs ne répond pas pour elle) |
+| `painsToFollow(days, today, rules?)` / `strongPending(days, today)` | douleurs des jours d'avant à suivre, une par zone ; celles qui sont fortes et sans nouvelles (`STRONG_DAYS`, 28 jours) : la question passe avant « Commencer », et la zone reste ménagée d'office |
+| `alertToFollow(client, days, today)` | le signe grave physique d'un jour d'avant sans nouvelles (« Comment ça va depuis ? »), ou `null` ; jamais les idées noires, ni après un feu vert |
+| `painAdvice(zone)` | `{do, steps, watch}` : la conduite fixe après une douleur, selon l'endroit (jambe, bras, dos, ventre, tête) |
 | `recordable(exerciseId)` / `isRecordSet(set)` | un record n'a de sens que pour un exercice de la bibliothèque chargé ou compté en répétitions (pas mobilité, étirement, respiration, cardio, gainage tenu) ; `isRecordSet` = `set.pr` sur un tel exercice (filtre aussi les marques anciennes) |
 | `recordsOfSets(sets)` / `recordsOfDay(day)` | `{exerciseId, name, kg?, reps?, sec?, at?}[]` : records d'une séance ou d'une journée (séances de l'élève qui comptent, pas celles notées par le coach), un par exercice (sa meilleure série), dans l'ordre où ils ont été battus. **Seule source** de la carte « Bravo », de la phrase d'état de la fiche, du message « Séance faite » du fil et du mot « Féliciter » (NC-09) ; `recordsList` / `recordsSentence(list, when?)` / `recordsWord(n)` les disent, chacun cité (« 2 records hier : squat barre 147,5 kg × 6 et soulevé de terre 195 kg × 7. ») |
 | `greeting(ts, tz?)` | « Bonjour », ou « Bonsoir » de 18 h à 4 h (heure de la personne) : accueil du coach et de l'élève (NC-11) |
 | `mainItemsOf(session)` | `Set<itemId>` : exercices principaux, les seuls où une série peut être un record (blocs de séries seulement : les deux premiers exercices à record, plus squat, soulevé de terre, développés couché et militaire à toute place ; jamais circuit, superset, EMOM, AMRAP, intervalles, mobilité) |
-| `readinessMode(readiness, rules, opts?)` | `{mode:'normale'\|'prudente'\|'legere'\|'repos', why}` ; `opts: {sick?, zones?}` |
+| `readinessMode(readiness, rules, opts?)` | `{mode:'normale'\|'prudente'\|'legere'\|'repos', why, firm?, severe?}` ; `opts: {sick?, zones?, ask?, today?}`. Dans l'ordre : malade ou douleur forte → repos ; « un peu » mieux, nuit difficile et peu d'énergie, mal de tête à 6/10 ou plus → légère (elle ménage aussi ce qui fait mal) ; douleur au seuil ou au-dessus sur une zone sollicitée, mal de tête au seuil, douleur forte sans nouvelles (`ask`) → prudente ; sinon normale. `firm` : jamais « la séance normale quand même » |
 | `metrics(client, days, from, to, opts?)` | `Metrics` ; `opts: {program, today, viewer:'coach'\|'eleve'}` (vue coach : consentements appliqués) ; `freeSets` = séries hors programme de la période ; `prs` : au plus un record par exercice (sa meilleure série de la période), les `PRS_MAX` (5) plus récents, dans l'ordre des dates ; `tonnagePrev`, `deload` / `prevDeload` (semaine allégée) |
 | `autoSummary(client, metrics, today)` | résumé du bilan en phrases courtes : forme du jour en mots (« Forme du jour plutôt bonne / correcte / plutôt basse en moyenne. »), jamais « /3 » |
 | `streakWeeks(agenda)` | semaines d'affilée sans séance manquée (au moins 2 séances faites) ; une séance manquée cette semaine, absence en présentiel comprise, remet à 0 |
@@ -160,8 +165,19 @@ bibliothèque, ses séries entrent dans `exerciseSeries` et `exercisesOf`.
             sub?: { from, fromName, to, toName, why },              // exercice remplacé aujourd'hui
             done, alternatives }],                                 // done = séries déjà notées
   substitutions: [{ itemId, from, to, toName, why }], removed: [{ itemId, name, why }],
-  setsPlanned, setsDone, nutrition?: DayNutrition /* Complet et Expert */, agenda }
+  setsPlanned, setsDone, nutrition?: DayNutrition /* Complet et Expert */, agenda,
+  pains?, ask?,        // ce qui fait mal ; les douleurs fortes d'un jour d'avant sans nouvelles
+  firm?, light?,       // pas de séance normale aujourd'hui ; ce que contient la séance légère (« vélo, mobilité »)
+  thin?: { left, of, why }, unsure? }   // séance réduite de moitié ou plus ; exercices écrits à la main, zones inconnues
 ```
+**Remplacer d'office** (`swap.js`, VE-02, VE-03, VE-15) : une seule règle pour la douleur du jour, une zone à ménager, une
+articulation, le matériel qui manque. Un remplaçant ne sollicite jamais une zone à épargner (douleurs au seuil ou au-dessus,
+douleurs fortes sans nouvelles, zones à ménager ; en séance légère, toute gêne) ; il n'est jamais plus exigeant ni avec plus
+de chocs que l'exercice prévu (`src/domain/effort.js`), même s'il vient des alternatives du coach ; pour ménager, il ne saute
+pas ; il se fait avec le matériel noté ; à choix égal, il laisse aussi tranquille une gêne sous le seuil. Rien ne convient :
+l'exercice est retiré, `removed[].why` dit pourquoi, et la durée de la séance suit. Balayage complet dans
+`tests/engine/sante-v5.test.js`.
+
 **Exercice remplacé** (douleur, ou choix de l'élève avec `substituteItem`) : `sets`, `target`, `restSec`, `rir` sont ceux
 du **nouvel** exercice (S-P2-9, `replacementItem(item, exercise, block)` dans `session.js`). Même unité et même famille
 (mobilité ou non) : la prescription du coach, sans charge ni consigne écrite (`note`). Sinon, la prescription par défaut
@@ -191,7 +207,7 @@ depuis 3 jours. », « Tout roule : 4 séances sur 4 cette semaine. ». `detail`
 | `updateSet` | `{clientId, logId, itemId, set, patch:{reps?,kg?,sec?,m?,feel?,rir?}, date?}` | corrige une série |
 | `removeSet` | `{clientId, logId, itemId, set, date?}` | retire une série (renumérote) |
 | `substituteItem` | `{clientId, itemId, toExerciseId:string\|null, why?, logId?}` | remplace (ou retire si `null`) un exercice pour aujourd'hui + décision logistique |
-| `reportPain` | `{clientId, zone, score:0..10, note?}` | « J'ai mal » : douleur du jour avec sa note (gardée quel que soit le score ; sans nouvelle note, celle de la même zone reste) ; ≥ seuil du coach → séance prudente, exercices de la zone remplacés par l'alternative du coach, sinon de la bibliothèque, sinon une mobilité douce (jamais deux fois le même remplaçant ni un exercice déjà dans la séance), sinon retirés ; message `app` dans le fil, carte Sécurité (la note y est citée) |
+| `reportPain` | `{clientId, zone, score:0..10, note?, at?}` | « J'ai mal » : la douleur de CETTE zone, avec sa note (gardée quel que soit le score ; sans nouvelle note, celle de la même zone reste) ; les autres douleurs du jour restent ; 0 = elle n'a plus mal. ≥ seuil du coach → séance prudente (une séance légère reste légère), exercices à venir qui sollicitent la zone remplacés ou retirés (« Remplacer d'office ») ; douleur forte → séance arrêtée ; un message `app` par zone dans le fil (et sa baisse le même jour), carte Sécurité (la note y est citée) |
 | `finishSession` | `{clientId, logId?, rpe?:1..10, note?}` | séance `faite` + décisions de progression (appliquées ou proposées selon les règles) ; message « Séance faite : Haut A, 12 séries en 48 min, effort 7/10. 2 records : squat barre 100 kg × 5 et développé couché 80 kg × 6 ! » (chaque record cité, `recordsOfSets`) (consigne seule : « Séance faite : Marche, 30 min. »). Aucune série notée alors qu'il y a des exercices à noter → **même monde** (voir `canFinishSession`) |
 | `abandonSession` | `{clientId, logId?}` | séance `abandonnee` : ne compte pour rien (ni assiduité, ni records), une autre séance peut commencer |
 | `logFreeSet` | `{clientId, name, sets:[{reps?, kg?, sec?, m?}], exerciseId?, date?, by?:'eleve'\|'coach', id?}` | séries hors programme (dictée, exercice en plus) dans `day.free` : nom de 1 à 60 caractères, 1 à 10 séries toutes mesurées (reps 1–1000, sec 1–36000 ou m 1–100000 ; kg 0–500), `exerciseId` de la bibliothèque ou rien, `date` ≤ 7 jours ; événement « Hors programme : Pompes au sol, 3 séries. » dans le fil. Aucune séance commencée ni comptée |
@@ -200,7 +216,8 @@ depuis 3 jours. », « Tout roule : 4 séances sur 4 cette semaine. ». `detail`
 Élève — journée, corps, fil, bilan, vie privée
 | Commande | Arguments | Effet |
 |---|---|---|
-| `saveReadiness` | `{clientId, sleep:1..3, energy:1..3, pain?:{zone, score, note?}\|null, sleepH?}` | bilan de forme du jour (la note de douleur déjà notée pour la même zone est gardée) |
+| `saveReadiness` | `{clientId, sleep:1..3, energy:1..3, pain?:{zone, score, note?}\|null, pains?:[…], sleepH?}` | bilan de forme du jour. Les douleurs se disent zone par zone (VE-04) : chaque entrée ne change que sa zone (0 = elle n'a plus mal) ; `null` ou rien n'efface ni une douleur déjà notée aujourd'hui, ni une douleur forte d'un jour d'avant sans nouvelles (`readiness.pain` reste alors absent). Au seuil ou au-dessus : les mêmes suites que `reportPain` |
+| `answerAlert` | `{clientId, answer:'oui'\|'non'}` | « Comment ça va depuis ton malaise ? » (VE-01) ; « non » : repos aujourd'hui, et le coach l'apprend. Le feu vert d'un médecin reste demandé |
 | `setSick` | `{clientId, sick:boolean}` | malade aujourd'hui (repos, séance non comptée ratée) |
 | `logWeight` | `{clientId, kg, date?}` | pesée |
 | `logMeal` | `{clientId, text?, label?, kcal?, protein?, by?:'eleve'\|'ia', id?, date?}` | repas (texte seul → analyse locale) ; niveaux ≥ Complet : journée recalculée |

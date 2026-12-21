@@ -47,7 +47,8 @@ export const ENERGY = [
  */
 export function readinessWords(r) {
   const s = SLEEP.find(x => x.value === r.sleep), e = ENERGY.find(x => x.value === r.energy);
-  const pain = r.pain && r.pain.score > 0 ? `douleur ${E.zoneAu(r.pain.zone)} (${r.pain.score}/10)` : "pas de douleur";
+  const pains = E.painListOf(r); // une par zone (VE-04) ; rien de dit sur la douleur : rien à résumer
+  const pain = pains.length ? `douleur ${E.painsAu(pains)}` : r.pain === null ? "pas de douleur" : "";
   return [s ? (s.value === 2 ? "Sommeil moyen" : s.label) : "", e ? `énergie ${e.label.toLowerCase()}` : "", pain].filter(Boolean).join(" · ");
 }
 
@@ -66,7 +67,7 @@ export function ReadinessQuick({ base, me, plan, compact = false }) {
   // Forme commencée aujourd'hui sans sommeil ni énergie : une douleur (ou « plus de douleur ») déjà dite.
   const part = plan.readiness && !plan.readiness.sleep ? plan.readiness : null;
   const told = !!part && part.pain !== undefined;
-  const painNow = told ? E.painOf(part) : null;
+  const pains = E.painListOf(part), painNow = pains[0] || null;
   const [sleep, setSleep] = useState(/** @type {number|null} */ (null));
   const [energy, setEnergy] = useState(/** @type {number|null} */ (null));
   const [picked, setNoPain] = useState(false);
@@ -129,7 +130,7 @@ export function ReadinessQuick({ base, me, plan, compact = false }) {
         <span class="sa-qrow-k">Douleur</span>
         <div class="sa-qrow-opts two" role="group" aria-label="Douleur">
           ${painNow
-            ? html`<button type="button" aria-pressed="true" onClick=${() => nav.go(painLink)}><${Icon} name="hand" /><span>${cap(E.zoneLe(painNow.zone))} · ${painNow.score}/10</span></button>
+            ? html`<button type="button" aria-pressed="true" onClick=${() => nav.go(painLink)}><${Icon} name="hand" /><span>${pains.length > 1 ? `${pains.length} douleurs notées` : `${cap(E.zoneLe(painNow.zone))} · ${painNow.score}/10`}</span></button>
               <button type="button" aria-pressed="false" onClick=${() => nav.go(painLink)}><${Icon} name="pencil" /><span>Changer</span></button>`
             : html`<button type="button" aria-pressed=${String(noPain)} onClick=${() => { haptic("tick"); setNoPain(true); maybeSave(sleep, energy, true); }}><${Icon} name="circle-check" /><span>Aucune</span></button>
               <button type="button" aria-pressed="false" onClick=${() => nav.go(painLink)}><${Icon} name="hand" /><span>Oui</span></button>`}

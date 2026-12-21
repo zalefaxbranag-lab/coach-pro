@@ -8,7 +8,7 @@ import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtShort, fmtLong, weekday, addDays } from "../../lib/dates.js";
 import { cap } from "../../lib/format.js";
-import { moveOptions, moveSession, agendaFor, clientOf, todayOf, dayWord, deJour, aJour } from "../../engine/index.js";
+import { moveOptions, moveSession, agendaFor, clientOf, todayOf, dayWord, deJour, aJour, endDot } from "../../engine/index.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Button, Notice, Badge } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
@@ -99,7 +99,7 @@ export function MoveSheet({ w, clientId, from, now, by, onClose, onDone, tellAft
     const token = store.update(to === origin ? "Séance remise à son jour" : "Séance déplacée", x => moveSession(x, { clientId, from, to, by }, t));
     if (!token) { toast("Cette séance ne peut plus être déplacée.", { tone: "danger" }); onClose(); return; }
     haptic("success");
-    toast(to === origin ? `${name} : remise ${aJour(to, today)}.` : `${name} : déplacée ${aJour(to, today)}.`,
+    toast(endDot(`${name} : ${to === origin ? "remise" : "déplacée"} ${aJour(to, today)}`),
       { tone: "ok", undo: () => { store.revert(token); if (onUndo) onUndo(); } });
     if (onDone) onDone(to); else onClose();
   };

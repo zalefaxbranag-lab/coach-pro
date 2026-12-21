@@ -9,6 +9,8 @@ import { dayKey, fmtTime, fmtClock, isKey } from "../../lib/dates.js";
 import { eur, kg, plural, cleanText } from "../../lib/format.js";
 import { slug, frDate, paymentsOf, statusOf, paidDayOf, PAY_METHOD_LABEL } from "./activity-data.js";
 import { activeMinutes } from "../../engine/session.js";
+import { painListOf } from "../../engine/readiness.js";
+import { zoneLabel } from "../../domain/zones.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -142,7 +144,7 @@ export function clientDossier(w, clientId, now) {
     const forms = keys.filter(k => days[k].readiness).map(k => {
       const r = /** @type {any} */ (days[k].readiness);
       const bits = [Number.isFinite(r.sleepH) ? `sommeil ${String(r.sleepH).replace(".", ",")} h` : "", r.energy ? `énergie ${["", "basse", "moyenne", "bonne"][r.energy] || ""}` : "",
-        r.pain && Number.isFinite(r.pain.score) ? `gêne ${r.pain.score}/10${r.pain.zone ? ` (${r.pain.zone})` : ""}` : ""].filter(Boolean);
+        ...painListOf(r).map(p => `gêne ${p.score}/10 (${zoneLabel(p.zone).toLowerCase()})`)].filter(Boolean); // une par zone (VE-04)
       return bits.length ? `${frDate(k)} : ${bits.join(", ")}` : "";
     }).filter(Boolean);
     if (forms.length) { head("Forme du jour"); out.push(...forms); }

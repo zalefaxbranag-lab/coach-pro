@@ -1,8 +1,11 @@
 // @ts-check
 /* Aujourd'hui : les suivis des jours d'avant, posés une fois, à la première ouverture.
-   - « Ton genou aujourd'hui ? Mieux · Pareil · Pire » après une douleur à 4/10 ou plus (EQ-08). La réponse passe par
-     `reportPain`, le même chemin que « J'ai mal » : séance prudente au-dessus du seuil du coach (exercices de la zone
-     remplacés), douleur forte à 8/10 ou plus (pas de séance, quoi faire, le coach prévenu).
+   - « Ton genou aujourd'hui ? Mieux · Pareil · Pire » après une douleur à 4/10 ou plus (EQ-08), une question par zone. La
+     réponse passe par `reportPain`, le même chemin que « J'ai mal » : séance prudente au-dessus du seuil du coach
+     (exercices de la zone remplacés), douleur forte à 8/10 ou plus (pas de séance, quoi faire, le coach prévenu).
+   - Une douleur forte, ou un signe grave (malaise, poitrine, souffle) d'un jour d'avant, sans nouvelles (VE-01,
+     `StrongAsk`) : la question passe avant « Commencer », ici et dans l'aperçu de la séance (session.js). Une réponse en un
+     toucher suffit ; jusque-là, la zone reste ménagée d'office (moteur).
    - « Tu vas mieux ? » le lendemain d'un jour malade (EQ-31) : séance normale, version douce, ou encore repos.
    - « Content de te revoir » après deux jours ou plus sans rien (ED-18) : pas de rattrapage, pas de reproche. */
 import { html, useState } from "../../lib/html.js";
@@ -42,7 +45,7 @@ export function yourZone(zone) {
 }
 
 /**
- * Intensités proposées après « Mieux » (de 0, « plus mal », à la douleur d'avant moins un) ou « Pire » (de la douleur
+ * Intensités proposées après « Mieux » (de 0, aucune douleur, à la douleur d'avant moins un) ou « Pire » (de la douleur
  * d'avant plus un à 10).
  * @param {number} score douleur suivie (1 à 10) @param {'mieux'|'pire'} how @returns {number[]}
  */
@@ -56,71 +59,125 @@ export function followScores(score, how) {
 
 /**
  * Comment va la douleur suivie aujourd'hui, une fois la réponse donnée (par ce suivi ou par la forme du jour) :
- * null si aujourd'hui ne dit rien d'elle (pas de réponse, ou une douleur ailleurs).
+ * null si aujourd'hui ne dit rien d'elle (pas de réponse, ou seulement une douleur ailleurs : `E.painSaid`).
  * @param {{zone: string, score: number}} follow @param {import("../../lib/types.js").Readiness|null|undefined} r
  * @returns {{trend: 'partie'|'mieux'|'pareil'|'pire', score: number}|null}
  */
 export function followAnswer(follow, r) {
-  if (!E.painAnswered(r)) return null;
-  const p = E.painOf(r);
-  if (!p || p.score <= 0) return { trend: "partie", score: 0 };
-  if (p.zone !== follow.zone) return null;
-  return { trend: p.score < follow.score ? "mieux" : p.score > follow.score ? "pire" : "pareil", score: p.score };
+  const score = E.painSaid(r, follow.zone);
+  if (score === null) return null;
+  return { trend: score <= 0 ? "partie" : score < follow.score ? "mieux" : score > follow.score ? "pire" : "pareil", score };
 }
 
 /* ================= « Ton genou aujourd'hui ? » ================= */
 
+/** @typedef {import("../../engine/readiness.js").FollowPain} FollowPain */
+
 const TRENDS = [
+  { id: "aucune", label: "Aucune douleur", icon: "circle-check" },
   { id: "mieux", label: "Mieux", icon: "smile" },
   { id: "pareil", label: "Pareil", icon: "meh" },
   { id: "pire", label: "Pire", icon: "frown" },
 ];
 
 /**
- * Suivi d'une douleur des jours d'avant (EQ-08). Question tant qu'aujourd'hui n'en dit rien ; ensuite, la réponse,
- * ce qu'elle change et, si elle augmente, le conseil de se faire examiner.
+ * Note la réponse à « Ton genou aujourd'hui ? » : une seule zone, les autres douleurs restent (VE-04). « Pareil » ou « Pire »
+ * après une douleur forte décrite (« ça a gonflé ») : la même note, pour garder le même signal d'arrêt.
+ * @param {{ me: Client, follow: FollowPain, score: number, trend: 'mieux'|'pareil'|'pire', toast: ReturnType<typeof useToast> }} p
+ * @returns {boolean}
+ */
+function answerPain({ me, follow, score, trend, toast }) {
+  const at = Date.now();
+  const note = trend !== "mieux" && follow.severe && follow.note ? follow.note : undefined;
+  const token = store.update(`Suivi de douleur : ${trend}`, x => E.reportPain(x, { clientId: me.id, zone: follow.zone, score, ...(note ? { note } : {}) }, at));
+  if (!token) { toast("Réponse non enregistrée. Réessaie.", { tone: "danger" }); return false; }
+  haptic(trend === "pire" ? "warn" : "ok");
+  const after = E.todayFor(token, me.id, at);
+  const stop = !!(after && after.agenda.today.painStop);
+  const text = stop ? "Douleur forte : pas de séance aujourd'hui."
+    : score === 0 ? "Tant mieux ! C'est noté."
+    : trend === "mieux" ? `Tant mieux. Noté : ${score}/10.`
+    : `Noté : ${score}/10.${after && after.kind === "seance" && after.mode === "prudente" ? " Séance prudente aujourd'hui." : ""}`;
+  toast(text, { icon: stop ? "shield-alert" : "activity", undo: () => store.revert(token) });
+  return true;
+}
+
+/**
+ * La question d'une douleur d'un jour d'avant, et ses réponses en un toucher : « Pareil », « Aucune douleur » (après une
+ * douleur forte) ; « Mieux » et « Pire » demandent à combien.
+ * @param {{ follow: FollowPain, today: string, onAnswer: (score: number, trend: 'mieux'|'pareil'|'pire') => void, more?: any, id: string }} p
+ *   more : un geste de plus sous les réponses
+ */
+function PainAsk({ follow, today, onAnswer, more, id }) {
+  const [how, setHow] = useState(/** @type {'mieux'|'pire'|null} */ (null));
+  const who = yourZone(follow.zone);
+  const scores = how ? followScores(follow.score, how) : [];
+  /** @param {string} t */
+  const pick = t => {
+    haptic("tick");
+    if (t === "pareil") onAnswer(follow.score, "pareil");
+    else if (t === "aucune") onAnswer(0, "mieux");
+    else setHow(/** @type {'mieux'|'pire'} */ (t));
+  };
+  return html`<section class="sc-follow-q" aria-labelledby=${id}>
+    <div class="hstack" style="--gap:12px">
+      <span class=${`tile ${follow.severe ? "danger" : "warn"}`} aria-hidden="true"><${Icon} name="hand" /></span>
+      <div class="grow stack" style="--gap:2px">
+        <h2 class="strong sc-follow-t" id=${id}>${who} aujourd'hui ?</h2>
+        <div class="small sub">${cap(dayRef(follow.date, today))}, ${follow.severe ? "douleur forte" : "tu avais mal"} : ${follow.score}/10.</div>
+      </div>
+    </div>
+    ${!how && html`<div class=${`sc-follow-opts${follow.severe ? " four" : ""}`} role="group" aria-label=${`${who} aujourd'hui ?`}>
+      ${TRENDS.filter(t => (t.id !== "pire" || follow.score < 10) && (t.id !== "aucune" || follow.severe)).map(t => html`<button type="button" key=${t.id} onClick=${() => pick(t.id)}>
+        <${Icon} name=${t.icon} /><span>${t.label}</span></button>`)}
+    </div>`}
+    ${how && html`<div class="stack" style="--gap:8px">
+      <div class="between"><span class="small strong">${how === "mieux" ? "Mieux : à combien aujourd'hui ?" : "Pire : à combien aujourd'hui ?"}</span>
+        <button type="button" class="sa-link" onClick=${() => setHow(null)}>Retour</button></div>
+      <div class="sa-scale sc-follow-scale" role="group" aria-label="Intensité aujourd'hui">
+        ${scores.map(n => html`<button type="button" key=${n} class=${n >= 7 ? "hi" : n >= 4 ? "mid" : "lo"}
+            aria-label=${n === 0 ? "Aucune douleur" : `${n} sur 10`} onClick=${() => onAnswer(n, how)}>${n === 0 ? "0" : n}</button>`)}
+      </div>
+      ${how === "mieux" && html`<div class="xs muted">0 : aucune douleur.</div>`}
+      ${how === "pire" && html`<div class="xs muted">À 8 ou plus, pas de séance aujourd'hui : on te dit quoi faire.</div>`}
+    </div>`}
+    ${!how && more}
+  </section>`;
+}
+
+/**
+ * Suivi des douleurs des jours d'avant (EQ-08), une carte par zone : la question tant qu'aujourd'hui n'en dit rien ;
+ * ensuite, la réponse, ce qu'elle change et, si elle augmente, le conseil de se faire examiner. Une douleur forte sans
+ * nouvelles a sa question plus haut (`StrongAsk`).
  * @param {{ base: string, me: Client, w: World, plan: TodayPlan }} p
  */
 export function PainFollow({ base, me, w, plan }) {
+  const days = E.daysOf(w, me.id) || {};
+  const today = days[plan.date] && days[plan.date].readiness;
+  const list = E.painsToFollow(days, plan.date, E.rulesOf(w, me.id)).filter(f => {
+    if (followAnswer(f, today)) return true;
+    // Pas de nouvelles : une douleur forte est demandée plus haut ; une autre, sauf si la forme du jour est déjà remplie
+    // (elle a dit ce qui fait mal aujourd'hui).
+    return !f.severe && !(today && today.sleep && E.painAnswered(today));
+  });
+  return html`${list.slice(0, 4).map(f => html`<${PainFollowOne} key=${f.zone} base=${base} me=${me} plan=${plan} follow=${f} ans=${followAnswer(f, today)} />`)}`;
+}
+
+/** @param {{ base: string, me: Client, plan: TodayPlan, follow: FollowPain, ans: ReturnType<typeof followAnswer> }} p */
+function PainFollowOne({ base, me, plan, follow, ans }) {
   const nav = useNav();
   const toast = useToast();
-  const [how, setHow] = useState(/** @type {'mieux'|'pire'|null} */ (null));
   const [again, setAgain] = useState(false);
-  const days = E.daysOf(w, me.id) || {};
-  const follow = E.painToFollow(days, plan.date, E.rulesOf(w, me.id));
-  if (!follow) return null;
-  const today = days[plan.date] && days[plan.date].readiness;
-  const ans = followAnswer(follow, today);
-  // Aujourd'hui parle d'une autre douleur (forme du jour) : celle-là a pris le relais.
-  if (E.painAnswered(today) && !ans) return null;
   const zone = follow.zone;
   const ref = dayRef(follow.date, plan.date);
   const who = yourZone(zone);
-
   /** @param {number} score @param {'mieux'|'pareil'|'pire'} trend */
-  const answer = (score, trend) => {
-    const at = Date.now();
-    // « Pareil » ou « Pire » après une douleur forte décrite (« ça a gonflé ») : la même note, pour garder le même
-    // signal d'arrêt (douleur forte : pas de séance, quoi faire).
-    const note = trend !== "mieux" && follow.severe && follow.note ? follow.note : undefined;
-    const token = store.update(`Suivi de douleur : ${trend}`, x => E.reportPain(x, { clientId: me.id, zone, score, ...(note ? { note } : {}) }, at));
-    if (!token) { toast("Réponse non enregistrée. Réessaie.", { tone: "danger" }); return; }
-    haptic(trend === "pire" ? "warn" : "ok");
-    setHow(null);
-    setAgain(false);
-    const after = E.todayFor(token, me.id, at);
-    const stop = !!(after && after.agenda.today.painStop);
-    const text = stop ? "Douleur forte : pas de séance aujourd'hui."
-      : score === 0 ? "Tant mieux ! C'est noté."
-      : trend === "mieux" ? `Tant mieux. Noté : ${score}/10.`
-      : `Noté : ${score}/10.${after && after.kind === "seance" && after.mode === "prudente" ? " Séance prudente aujourd'hui." : ""}`;
-    toast(text, { icon: stop ? "shield-alert" : "activity", undo: () => store.revert(token) });
-  };
+  const answer = (score, trend) => { if (answerPain({ me, follow, score, trend, toast })) setAgain(false); };
 
   // Réponse donnée : ce qu'elle change aujourd'hui.
   if (ans && !again) {
     // L'intensité reste collée au jour (« lundi (5/10) ») : jamais seule sur sa ligne.
-    const head = ans.trend === "partie" ? `${who} : plus de douleur aujourd'hui`
+    const head = ans.trend === "partie" ? `${who} : aucune douleur aujourd'hui`
       : `${who} : ${ans.trend === "mieux" ? "mieux" : ans.trend === "pire" ? "pire" : "pareil"} ${que(ref)}${NB}(${ans.score}/10)`;
     // Jour de repos : le héros le dit déjà ; « Pareil » et « Pire » ont leur conduite à tenir juste en dessous.
     const what = ans.trend === "partie" ? "Tant mieux ! Si elle revient, dis-le dans ta forme du jour."
@@ -133,43 +190,66 @@ export function PainFollow({ base, me, w, plan }) {
           <div class="strong sc-follow-t">${head}</div>
           ${what && html`<div class="small sub">${what}</div>`}
           ${ans.trend === "pire" && html`<${Notice} tone="warn" icon="triangle-alert">${E.PAIN_WORSE}<//>`}
-          ${ans.trend === "pareil" && html`<div class="small sub">${E.PAIN_WATCH}</div>`}
+          ${ans.trend === "pareil" && html`<div class="small sub">${E.painAdvice(zone).watch}</div>`}
           <button type="button" class="sa-link sc-follow-edit" onClick=${() => { haptic("tick"); setAgain(true); }}>Modifier ma réponse</button>
         </div>
       </div>
     <//>`;
   }
+  const more = again ? html`<button type="button" class="sa-link" onClick=${() => setAgain(false)}>Garder ma réponse</button>`
+    : html`<button type="button" class="sa-link sc-follow-more" onClick=${() => nav.go(`${base}/forme?douleur=1&zone=${zone}`)}>Ailleurs, ou plus de détails<${Icon} name="chevron-right" size=${16} /></button>`;
+  return html`<${Card} class="sc-follow"><${PainAsk} follow=${follow} today=${plan.date} onAnswer=${answer} more=${more} id=${`sc-follow-${zone}`} /><//>`;
+}
 
-  const scores = how ? followScores(follow.score, how) : [];
-  return html`<${Card} class="sc-follow">
-    <section class="sc-follow-q" aria-labelledby="sc-follow-h">
+/* ================= Une douleur forte, un signe grave, sans nouvelles ================= */
+
+/** Le signe grave d'un jour d'avant sans nouvelles, s'il y en a un. @param {World} w @param {Client} me @param {string} today */
+export const alertAsked = (w, me, today) => E.alertToFollow(me, E.daysOf(w, me.id), today);
+
+/**
+ * Avant « Commencer » (VE-01) : la question qui attend, une à la fois. D'abord un signe grave (malaise, douleur à la
+ * poitrine, souffle) : « Comment ça va depuis ? » ; puis chaque douleur forte, la plus forte d'abord. null : rien n'attend.
+ * Le feu vert d'un médecin reste demandé après un signe grave, quelle que soit la réponse.
+ * @param {{ me: Client, w: World, plan: TodayPlan }} p
+ */
+export function StrongAsk({ me, w, plan }) {
+  const toast = useToast();
+  const alert = alertAsked(w, me, plan.date);
+  if (alert) {
+    const ref = dayRef(alert.date, plan.date);
+    /** @param {'oui'|'non'} answer */
+    const pick = answer => {
+      const at = Date.now();
+      haptic("tick");
+      const token = store.update("Comment ça va depuis ?", x => E.answerAlert(x, { clientId: me.id, answer }, at));
+      if (!token) { toast("Réponse non enregistrée. Réessaie.", { tone: "danger" }); return; }
+      const after = E.todayFor(token, me.id, at);
+      toast(answer === "non" ? "Repos aujourd'hui. Parles-en à un médecin."
+        : after && after.clearance ? "Tant mieux. Tes séances restent douces jusqu'au feu vert d'un médecin." : "Tant mieux ! C'est noté.",
+        { icon: answer === "non" ? "heart" : "smile", undo: () => store.revert(token) });
+    };
+    return html`<section class="sc-follow-q" aria-labelledby="sc-ask-alert">
       <div class="hstack" style="--gap:12px">
-        <span class=${`tile ${follow.severe ? "danger" : "warn"}`} aria-hidden="true"><${Icon} name="hand" /></span>
+        <span class="tile danger" aria-hidden="true"><${Icon} name="shield-alert" /></span>
         <div class="grow stack" style="--gap:2px">
-          <h2 class="strong sc-follow-t" id="sc-follow-h">${who} aujourd'hui ?</h2>
-          <div class="small sub">${cap(ref)}, ${follow.severe ? "douleur forte" : "tu avais mal"} : ${follow.score}/10.</div>
+          <h2 class="strong sc-follow-t" id="sc-ask-alert">Comment ça va depuis ?</h2>
+          <div class="small sub">${cap(ref)}, tu as signalé ${E.alertWhat(alert.kind)}.</div>
         </div>
       </div>
-      ${!how && html`<div class="sc-follow-opts" role="group" aria-label=${`${who} aujourd'hui ?`}>
-        ${TRENDS.filter(t => t.id !== "pire" || follow.score < 10).map(t => html`<button type="button" key=${t.id}
-            onClick=${() => { haptic("tick"); if (t.id === "pareil") answer(follow.score, "pareil"); else setHow(/** @type {'mieux'|'pire'} */ (t.id)); }}>
-          <${Icon} name=${t.icon} /><span>${t.label}</span></button>`)}
-      </div>`}
-      ${how && html`<div class="stack" style="--gap:8px">
-        <div class="between"><span class="small strong">${how === "mieux" ? "Mieux : à combien aujourd'hui ?" : "Pire : à combien aujourd'hui ?"}</span>
-          <button type="button" class="sa-link" onClick=${() => setHow(null)}>Retour</button></div>
-        <div class="sa-scale sc-follow-scale" role="group" aria-label="Intensité aujourd'hui">
-          ${scores.map(n => html`<button type="button" key=${n} class=${n >= 7 ? "hi" : n >= 4 ? "mid" : "lo"}
-              aria-label=${n === 0 ? "Plus mal du tout" : `${n} sur 10`} onClick=${() => answer(n, how)}>${n === 0 ? "0" : n}</button>`)}
-        </div>
-        ${how === "mieux" && html`<div class="xs muted">0 : plus mal du tout.</div>`}
-        ${how === "pire" && html`<div class="xs muted">À 8 ou plus, pas de séance aujourd'hui : on te dit quoi faire.</div>`}
-      </div>`}
-      ${again && html`<button type="button" class="sa-link" onClick=${() => { setAgain(false); setHow(null); }}>Garder ma réponse</button>`}
-      ${!how && html`<button type="button" class="sa-link sc-follow-more" onClick=${() => nav.go(`${base}/forme?douleur=1&zone=${zone}`)}>Ailleurs, ou plus de détails<${Icon} name="chevron-right" size=${16} /></button>`}
-    </section>
-  <//>`;
+      <div class="sc-follow-list" role="group" aria-label="Comment ça va depuis ?">
+        <button type="button" onClick=${() => pick("oui")}><${Icon} name="smile" /><span>Ça va</span></button>
+        <button type="button" onClick=${() => pick("non")}><${Icon} name="frown" /><span>Pas encore bien</span></button>
+      </div>
+    </section>`;
+  }
+  const follow = plan.ask && plan.ask[0];
+  if (!follow) return null;
+  return html`<${PainAsk} key=${follow.zone} follow=${follow} today=${plan.date} id="sc-ask-pain"
+    onAnswer=${(/** @type {number} */ score, /** @type {'mieux'|'pareil'|'pire'} */ trend) => answerPain({ me, follow, score, trend, toast })} />`;
 }
+
+/** Une question attend-elle avant « Commencer » ? @param {World} w @param {Client} me @param {TodayPlan} plan */
+export const askPending = (w, me, plan) => !!(plan.ask && plan.ask.length) || !!alertAsked(w, me, plan.date);
 
 /* ================= « Tu vas mieux ? » ================= */
 

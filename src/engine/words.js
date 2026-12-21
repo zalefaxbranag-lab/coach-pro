@@ -61,6 +61,11 @@ export function deNom(first) {
   const f = (first || "").trim();
   return /^[aeiouyhàâäéèêëîïôöùûüœæ]/i.test(f) ? `d'${f}` : `de ${f}`;
 }
+/**
+ * « d'Extension thoracique », « de Hip thrust », « de Y-T-W » : un nom d'exercice après « à la place », « au lieu ». Le h des
+ * noms de la bibliothèque (haussements, hip thrust) ne s'élide pas, ni le y. @param {string} name
+ */
+export const deEx = name => (/^[aeiouàâäéèêëîïôöùûüœæ]/i.test((name || "").trim()) ? `d'${name.trim()}` : `de ${(name || "").trim()}`);
 /** « à Antoine ». @param {string} first */
 export const aNom = first => `à ${(first || "").trim()}`;
 

@@ -3339,7 +3339,7 @@ J("E19", "élève", "Novice prudente : « oui » à la poitrine, « je ne sais p
   await t.step("avant la séance : séance légère (marche et mobilité), sans « séance normale quand même »", async () => {
     await t.tap(/^Commencer$/);
     await t.see(/Séance légère/);
-    await t.see(/Marche ou vélo tranquille/);
+    await t.see(/Marche tranquille/); // genou à ménager : pas de vélo (VE-05)
     await t.notSee(/Faire la séance normale quand même/, "on peut forcer une séance normale sans feu vert");
     await t.see(/Feu vert médical en attente/);
     await t.shot("3-avant-seance");
@@ -3360,7 +3360,7 @@ J("E19", "élève", "Novice prudente : « oui » à la poitrine, « je ne sais p
   });
   await t.step("la séance redevient normale", async () => {
     await t.tap(/^Commencer$/);
-    await t.notSee(/Marche ou vélo tranquille/, "la séance reste en version douce après le feu vert");
+    await t.notSee(/Marche (?:ou vélo )?tranquille/, "la séance reste en version douce après le feu vert");
     await t.notSee(/Feu vert médical en attente/);
   });
   await t.step("Léa : la fiche santé dit « feu vert déclaré », « ne sait pas » est marqué, le fil le raconte", async () => {
@@ -3468,7 +3468,7 @@ J("E20", "élève", "Douleur suivie le lendemain : « Ton genou aujourd'hui ? »
     const p = await t.world(w => { const d = w.days[w.me.clientId]; const k = Object.keys(d).sort().pop(); return { k, pain: d[k].readiness && d[k].readiness.pain }; });
     const pl = await planNow(t);
     ok(p.k === pl.date && p.pain && p.pain.zone === "genou" && p.pain.score === 5, `douleur du jour : ${JSON.stringify(p)}`);
-    if (pl.kind === "seance") ok(pl.mode === "prudente" || /peu sollicitée/.test(pl.modeWhy), `séance après « Pareil » : ${pl.mode} (${pl.modeWhy})`);
+    if (pl.kind === "seance") ok(pl.mode === "prudente" || /aucun exercice ne l[ea]s? sollicite/.test(pl.modeWhy), `séance après « Pareil » : ${pl.mode} (${pl.modeWhy})`);
     else await t.see(/ménage la zone/);
     await t.shot("2-pareil");
   });

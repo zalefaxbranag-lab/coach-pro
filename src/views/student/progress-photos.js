@@ -199,6 +199,6 @@ function Compare({ before, after }) {
     <input type="range" class="sa-cmp-range" min="0" max="100" step="1" value=${pos}
       aria-label=${`Comparer avant (${fmtShort(before.date)}) et après (${fmtShort(after.date)})`}
       onInput=${(/** @type {any} */ e) => setPos(Number(e.currentTarget.value))} />
-    <figcaption class="xs muted">Fais glisser pour comparer : ${poseLabel(before.pose).toLowerCase()}, ${fmtShort(before.date)} et ${fmtShort(after.date)}.</figcaption>
+    <figcaption class="xs muted">Fais glisser pour comparer : ${poseLabel(before.pose).toLowerCase()}, ${E.endDot(`${fmtShort(before.date)} et ${fmtShort(after.date)}`)}</figcaption>
   </figure>`;
 }
