@@ -24,7 +24,8 @@
  *   pausedUntil?:string, pausedOn?:string, breaks?:{from:string, to:string}[], rules?:ClientRules,
  *   maxes?:Record<string, {kg:number, at:number}>,
  *   nextProgram?:{programId:string, startsOn:string, wait?:number},
- *   pastPrograms?:{programId:string, from:string, to:string, schedule:Schedule}[] }} Client
+ *   pastPrograms?:{programId:string, from:string, to:string, schedule:Schedule}[],
+ *   tzBefore?:{tz:string, to:number}[] }} Client
  * birthYear : seulement s'il est connu (jamais inventé). sex « X » : non précisé.
  * nutrition : mode choisi par le coach (absent : « aucune » en Essentiel, « habitudes » au-delà) ; ancienne forme
  *   `{kcal, protein}` encore lue comme une cible. targets : cible fixée par le coach.
@@ -42,7 +43,9 @@
  *   jour `startsOn` (à la synchronisation, `syncWorld`), jamais pendant une pause : `wait`, jours de suivi qui restaient
  *   avant lui quand le suivi s'est arrêté (posé avec la pause, retiré à la reprise, qui fixe le nouveau jour).
  * pastPrograms : programmes d'avant (K7, 8 au plus, posés par le moteur quand le programme change) : jours suivis
- *   (`from` → `to` inclus) et rythme ; l'assiduité des semaines d'avant le programme en cours se juge avec eux. */
+ *   (`from` → `to` inclus) et rythme ; l'assiduité des semaines d'avant le programme en cours se juge avec eux.
+ * tzBefore : fuseaux d'avant, en voyage (l'heure suit le téléphone de l'élève, engine/fuseau.js) : `to`, instant du
+ *   changement ; ce qui a été noté avant se lit à l'heure d'alors (`tzAt`). */
 /** @typedef {{ seances:true, forme:boolean, corps:boolean, nutrition:boolean, photos:boolean, cycle:'rien'|'phase',
  *   grantedAt:number, lastCoachView?:Record<string,number> }} Consent */
 /** Santé. unsure : questions répondues « je ne sais pas » (enregistrées « oui », par prudence). cleared : feu vert d'un
@@ -121,10 +124,12 @@
  * cible de sa prochaine séance, même avec un historique (engine/progression.js, `coachSetting`). */
 
 /** Journal d'un élève, un document par jour (la journée commence à 4 h, fuseau de l'élève) */
-/** @typedef {{ date:string, readiness?:Readiness, sessions:SessionLog[], weight?:{kg:number, at:number},
+/** `late` (pesée, repas, forme, séance) : noté après coup, à cet instant (engine/hier.js) ; son heure n'est pas connue, on
+ * ne la montre pas. backAt : dernière fois que l'élève a, ce jour-là, noté ou corrigé un jour passé (c'est une activité).
+ * @typedef {{ date:string, readiness?:Readiness, sessions:SessionLog[], weight?:{kg:number, at:number, late?:number},
  *   photos?:{id:string, blobId?:string, at:number, pose:'face'|'profil'|'dos'}[], sick?:boolean,
  *   meals?:Meal[], habits?:Record<string,boolean>, cycle?:{flow:'aucun'|'leger'|'moyen'|'abondant', feel?:1|2|3},
- *   steps?:number, free?:FreeEntry[], alerts?:Alert[], moveOut?:MoveOut, moveIn?:MoveIn }} Day */
+ *   steps?:number, free?:FreeEntry[], alerts?:Alert[], moveOut?:MoveOut, moveIn?:MoveIn, backAt?:number }} Day */
 /** Séance déplacée (rythme fixe) : celle prévue ce jour-là part au jour `to`. @typedef {{ to:string, by:'eleve'|'coach', at:number }} MoveOut */
 /** Séance déplacée (rythme fixe) : une séance arrive ce jour-là, venue du jour `from` (`sessionId` : la séance qui y
  * était prévue, gardée tant qu'elle reste à faire). @typedef {{ from:string, sessionId?:string, by:'eleve'|'coach', at:number }} MoveIn */
@@ -138,13 +143,13 @@
  * @typedef {{ id:string, at:number, kind:'coeur'|'malaise'|'respiration'|'idees_noires'|'autre', note?:string,
  *   logId?:string, source?:'texte'|'bouton', msgId?:string, withdrawnAt?:number }} Alert */
 /** @typedef {{ at:number, sleepH?:number, sleep?:1|2|3, energy?:1|2|3,
- *   pain:{zone:string, score:number, note?:string}|null, afterSick?:'oui'|'unpeu' }} Readiness
+ *   pain:{zone:string, score:number, note?:string}|null, afterSick?:'oui'|'unpeu', late?:number }} Readiness
  * afterSick : réponse à « Tu vas mieux ? » le lendemain d'un jour malade (« un peu » : séance légère ce jour-là). */
 /** @typedef {{ id:string, sessionId:string, name:string, mode:'normale'|'prudente'|'legere',
  *   status:'en_cours'|'faite'|'abandonnee', startedAt:number, endedAt?:number, sets:SetLog[], rpe?:number,
  *   note?:string, by:'eleve'|'coach', subs:{itemId:string, from:string, to:string, why:string}[],
  *   stopReason?:string, deload?:boolean, express?:boolean, discovery?:boolean, endReason?:string, warm?:string[],
- *   reprise?:{days:number, soft?:boolean}, session?:Session }} SessionLog
+ *   reprise?:{days:number, soft?:boolean}, session?:Session, late?:number }} SessionLog
  * session : contenu de la séance quand son programme a changé pendant qu'elle était en cours (`keepOpen`) : elle va
  * jusqu'au bout telle qu'elle a commencé ;
  * reprise : séance de reprise après une coupure (`days` jours sans séance d'entraînement, engine/reprise.js), notée au
@@ -156,7 +161,8 @@
  * route donnée par l'élève (`END_REASONS` : douleur, dur, peur, temps, autre), jamais une alerte. */
 /** @typedef {{ itemId:string, exerciseId?:string, set:number, reps?:number, kg?:number, sec?:number, m?:number,
  *   feel?:'facile'|'correct'|'dur', rir?:number, at:number, pr?:boolean }} SetLog */
-/** @typedef {{ id:string, at:number, label:string, kcal?:number, protein?:number, text?:string, by:'eleve'|'ia' }} Meal */
+/** @typedef {{ id:string, at:number, label:string, kcal?:number, protein?:number, text?:string, by:'eleve'|'ia', late?:number,
+ *   moment?:'matin'|'midi'|'gouter'|'soir' }} Meal */
 
 /** Fil de suivi */
 /** @typedef {{ id:string, clientId:string, from:'coach'|'eleve'|'app', at:number,

@@ -38,6 +38,7 @@ import { pushPayment, withCount, forfaitMemory, chargeAbsence, releaseAbsence, c
 import { recordsOfSets, recordsSentence } from "./records.js";
 import { pauseStart, pausesOf, offIn, breaksOf, MAX_BREAKS, dueSuspended, resumePlanned, nextStartOf, pauseEventText, pauseDateText, resumeEventText } from "./pause.js";
 import { repriseOf } from "./reprise.js";
+import { closeForgotten } from "./settle.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -702,8 +703,9 @@ export const finishSession = cmd((w, a, now) => {
   const open = findOpen(w, c, now, a.logId);
   if (!open) return w;
   if (a.rpe !== undefined && a.rpe !== null && !inRange(a.rpe, 1, 10)) return w;
-  // Rien de noté alors qu'il y avait des exercices à noter : refus (même monde), voir `canFinishSession`.
-  if (!canFinishSession(w, c.id, now, open.log.id).ok) return w;
+  // Rien de noté alors qu'il y avait des exercices à noter : refus (même monde), voir `canFinishSession` ; sauf une séance
+  // d'un jour passé dite faite, sans ses chiffres (`blank`, engine/hier.js).
+  if (a.blank !== true && !canFinishSession(w, c.id, now, open.log.id).ok) return w;
   const note = cleanText(a.note, 1000);
   const sets = setsOf(open.log);
   let n = setLog(w, c.id, open.date, open.log.id, l => {
@@ -2802,8 +2804,8 @@ export const setCoach = cmd((w, a) => {
 /* ================= Synchronisation ================= */
 
 /**
- * Met le monde à jour pour `now` : échéances de paiement atteintes (syncBilling, même en pause), décisions logistiques
- * de l'agenda, bilans hebdomadaires dus (et leurs propositions).
+ * Met le monde à jour pour `now` : échéances de paiement atteintes (syncBilling, même en pause), séances oubliées ouvertes
+ * (`closeForgotten`), décisions logistiques de l'agenda, bilans hebdomadaires dus (et leurs propositions).
  * Idempotent : renvoie le même monde s'il n'y a rien à faire.
  * @param {World} world @param {number} now @returns {World}
  */
@@ -2813,6 +2815,7 @@ export function syncWorld(world, now) {
     let w = world;
     for (const c of arr(world.clients)) {
       if (c) w = syncBilling(w, c.id, now);
+      if (c) w = closeForgotten(w, c.id, now); // laissée ouverte plus de sept jours : close à son jour (settle.js)
       if (!c || (c.status && c.status !== "actif")) continue;
       w = startNextProgram(w, c.id, now);
       w = syncAgendaDecisions(w, c.id, now);

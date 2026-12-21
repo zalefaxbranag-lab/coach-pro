@@ -99,6 +99,7 @@ export function lastEntryAt(d) {
   if (!d) return 0;
   let t = 0;
   const up = (/** @type {unknown} */ v) => { if (isNum(v) && v > t) t = v; };
+  up(d.backAt); // ce jour-là, un jour passé a été noté ou corrigé (engine/hier.js)
   if (d.readiness) up(d.readiness.at);
   if (d.weight) up(d.weight.at);
   for (const m of Array.isArray(d.meals) ? d.meals : []) up(m && m.at);

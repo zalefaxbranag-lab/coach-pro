@@ -211,11 +211,12 @@ export const PAIN_WORSE = "Elle augmente : fais-toi examiner par un professionne
 
 /**
  * La forme du jour dit-elle quelque chose de la douleur ? Oui pour une forme complète (la question y est posée), une
- * douleur notée (« J'ai mal », suivi, dictée) ou « aucune ». Une réponse à « Tu vas mieux ? » seule n'en dit rien.
+ * douleur notée (« J'ai mal », suivi, dictée) ou « aucune ». Une réponse à « Tu vas mieux ? » seule n'en dit rien ; une
+ * nuit notée après coup (`late`, engine/hier.js) non plus : elle ne clôt jamais le suivi d'une douleur.
  * @param {Readiness|null|undefined} r
  */
 export function painAnswered(r) {
-  return !!r && (isNum(r.sleep) || r.pain !== undefined);
+  return !!r && ((isNum(r.sleep) && !r.late) || r.pain !== undefined);
 }
 
 /**
