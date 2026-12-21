@@ -593,3 +593,18 @@
 .ca-foot-wrap { display: flex; flex-wrap: wrap; gap: 10px; }
 .ca-foot-wrap > .btn { flex: 1 1 0; min-width: max-content; }
 @media (max-width: 359px) { .ca-bc-foot { flex-wrap: wrap; } .ca-bc-foot > .btn { flex: 1 1 auto; } }
+/* lot coach-queue */
+/* Bilan, pied (CR-22) : quand « Valider et suivant » ne tient pas à côté du micro et de « Passer » (iPhone SE), il
+   passe dessous, sur toute la largeur, au lieu de déborder de l'écran. */
+.ca-ck-btns { flex-wrap: wrap; justify-content: center; row-gap: 6px; }
+/* En-tête du bilan : « Semaine du 14 décembre · Complet » en entier, sur deux lignes s'il le faut. */
+.ca-ck-sub { overflow-wrap: anywhere; }
+/* Question restée ouverte, en tête de l'étape du bilan (CR-03). */
+.ca-ck-q-h { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; font-weight: 680; line-height: 1.3; }
+.ca-ck-q-h svg { width: 18px; height: 18px; flex: none; color: var(--info); }
+.ca-ck-q-foot { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.ca-ck-q-foot p { margin: 0; }
+/* Fiche, grand écran (CR-21) : le fil défile seul, ouvert sur les derniers messages. */
+@container screen (min-width: 900px) {
+  .ca-thread-box.wide { max-height: min(56vh, 560px); overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
+}

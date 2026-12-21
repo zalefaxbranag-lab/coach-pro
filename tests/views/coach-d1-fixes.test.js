@@ -284,7 +284,7 @@ test("bilan hors IA : le modèle du moteur dit les décisions validées une seul
   // Inès : semaine allégée déjà validée par le coach.
   const ines = draftOf(WORLD, "chk_ines_2026-12-07");
   const said = E.decisionSentence(WORLD, ines.chk);
-  assert.match(said, /semaine prochaine sera allégée/);
+  assert.match(said, /semaine du \d+ \S+ sera allégée/);
   assert.equal(count(ines.text, said), 1, ines.text);
   assert.equal(count(ines.text, "allégée"), 1, "dit une seule fois");
   assert.doesNotMatch(ines.text, /garde le cap|même plan|Rien ne change/);

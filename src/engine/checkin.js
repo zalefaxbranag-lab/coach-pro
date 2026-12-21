@@ -6,6 +6,7 @@
  * sur 3 semaines → proposition de remonter les calories (et carte Sécurité dans la file).
  */
 import { signed, plural, joinFr } from "../lib/format.js";
+import { fmtLong } from "../lib/dates.js";
 import { fmtKg, num } from "./util.js";
 import { metrics, rapidLoss, weighIns } from "./metrics.js";
 import { baseTargets, coachTargetsOf, nutritionModeOf } from "./nutrition.js";
@@ -101,6 +102,45 @@ export function toCheckinMetrics(m) {
 }
 
 /**
+ * Records de la semaine en une phrase, sans en annoncer plus qu'on n'en cite (CR-18) : jusqu'à 3, tous cités
+ * (« 3 records : développé couché 106 kg × 6, squat barre 145 kg × 6 et tirage 80 kg × 8. ») ; au-delà, « dont ».
+ * @param {{ name:string, kg?:number, reps?:number, sec?:number }[]} prs
+ */
+export function recordsLine(prs) {
+  const list = Array.isArray(prs) ? prs.filter(Boolean) : [];
+  if (!list.length) return "";
+  const txt = (/** @type {any} */ p) => `${low(p.name)} ${setTxt(p)}`;
+  if (list.length === 1) return `Un record : ${txt(list[0])}.`;
+  if (list.length <= 3) return `${list.length} records : ${joinFr(list.map(txt))}.`;
+  return `${list.length} records, dont ${joinFr(list.slice(0, 2).map(txt))}.`;
+}
+
+/** « 21 décembre » (jour et mois, sans le jour de la semaine). @param {string} key */
+const dayMonth = key => fmtLong(key).replace(/^\S+\s/, "");
+
+/**
+ * Titre d'une semaine allégée, toujours en date absolue (CR-07) : « Semaine du 21 décembre allégée ». Jamais « la
+ * semaine prochaine » ni « cette semaine » : validé en retard, un bilan ferait glisser la semaine annoncée.
+ * @param {string} week lundi de la semaine allégée (`data.week`)
+ */
+export function deloadTitle(week) {
+  return isKey(week) ? `Semaine du ${dayMonth(week)} allégée` : "Semaine allégée";
+}
+/** « la semaine du 21 décembre », pour les phrases (réponse au bilan) ; « » sans semaine valide. @param {unknown} week */
+export const deloadWeek = week => (typeof week === "string" && isKey(week) ? `la semaine du ${dayMonth(week)}` : "");
+
+/**
+ * Titre d'une décision tel que le coach le lit partout (proposition, carte, reçu) : une semaine allégée se dit
+ * toujours d'après sa semaine (`deloadTitle`), même créée avec un ancien titre relatif (« … la semaine prochaine »).
+ * @param {{ kind?: string, title?: string, data?: any }|null|undefined} d
+ */
+export function decisionTitle(d) {
+  if (!d) return "";
+  if (d.kind === "semaine_allegee" && d.data && isKey(d.data.week)) return deloadTitle(d.data.week);
+  return typeof d.title === "string" ? d.title : "";
+}
+
+/**
  * Résumé automatique (quelques phrases courtes, à partir des chiffres seulement).
  * @param {Client} client @param {Metrics} m @param {string} today
  */
@@ -115,7 +155,7 @@ export function autoSummary(client, m, today) {
     out.push(endDot(s));
   } else out.push(`${first} : ${plural(m.done, "séance")} cette semaine.`);
   const prs = toCheckinMetrics(m).prs;
-  if (prs.length) out.push(`${prs.length > 1 ? `${prs.length} records` : "Un record"} : ${joinFr(prs.slice(0, 2).map(p => `${low(p.name)} ${setTxt(p)}`))}.`);
+  if (prs.length) out.push(recordsLine(prs));
   else if (m.tonnagePrev > 0 && m.tonnage > 0) {
     const d = (m.tonnage - m.tonnagePrev) / m.tonnagePrev;
     // Semaine allégée (celle-ci ou la précédente) : l'écart vient d'abord de là, on le dit.
@@ -233,7 +273,7 @@ export function weeklyCheckin(client, program, days, weekStart, rules, now, opts
   if (!hasDeload && R.deload.mode !== "jamais" && weeksIn >= 3) {
     if (R.deload.mode === "toutes" && sinceDeload >= R.deload.every) {
       proposals.push({
-        kind: "semaine_allegee", title: "Semaine allégée la semaine prochaine",
+        kind: "semaine_allegee", title: deloadTitle(target),
         why: `${sinceDeload} semaines d'entraînement sans coupure : une semaine plus légère (une série de moins, charges −10 %) pour récupérer.`,
         rule: `Semaine allégée toutes les ${R.deload.every} semaines (ta règle).`, data: { week: target },
       });
@@ -245,7 +285,7 @@ export function weeklyCheckin(client, program, days, weekStart, rules, now, opts
       if (signs.length >= 2 || (signs.length === 1 && sinceDeload >= R.deload.every)) {
         const txt = joinFr(signs);
         proposals.push({
-          kind: "semaine_allegee", title: "Semaine allégée la semaine prochaine",
+          kind: "semaine_allegee", title: deloadTitle(target),
           why: `${txt[0].toUpperCase()}${txt.slice(1)} : une semaine plus légère (une série de moins, charges −10 %) aide à récupérer.`,
           rule: "Semaine allégée sur signaux (ta règle).", data: { week: target },
         });

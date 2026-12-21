@@ -27,6 +27,15 @@ export const SAVED_MINUTES = Object.freeze({
   baisse_charge: 2,
   bilan_prepare: 10,
 });
+/**
+ * Temps pour valider un bilan déjà préparé dans le parcours des bilans (minutes, estimation) : la file l'annonce
+ * (« 5 bilans à valider · ≈ 8 min ») et le compte dans son temps estimé. Le temps gagné, lui, est `SAVED_MINUTES
+ * .bilan_prepare` par bilan validé. Même barème partout (CR-08) : aucune constante dans les vues.
+ */
+export const BILAN_REVIEW_MINUTES = 1.5;
+/** Minutes annoncées pour valider `n` bilans (« ≈ 8 min » pour 5) : entières, 1 au moins ; 0 sans bilan. @param {number} n */
+export const bilansReviewMinutes = n => (Number.isFinite(n) && n > 0 ? Math.max(1, Math.round(n * BILAN_REVIEW_MINUTES)) : 0);
+
 /** Libellés (un, plusieurs) par type compté. */
 const LABELS = {
   seance_decalee: ["séance décalée", "séances décalées"],
@@ -72,12 +81,13 @@ export function autopilot(world, from, to) {
     if (!(d.kind in SAVED_MINUTES) || d.kind === "bilan_prepare") continue;
     counts.set(d.kind, (counts.get(d.kind) || 0) + 1);
   }
-  // Bilans préparés automatiquement (chiffres + résumé), qu'ils soient validés ou non.
+  // Bilans préparés par l'app (chiffres, résumé, réponse), comptés quand le coach les valide : le temps est gagné à ce
+  // moment-là. La fin du parcours des bilans (« ≈ 50 min gagnées ») et « gagnées cette semaine » de la file disent
+  // donc la même chose, dès le retour à la file (CR-08). Un bilan pas encore validé ne compte pas encore.
   let bilans = 0;
   for (const c of arr(world && world.checkins)) {
-    if (!c || !isKey(c.week)) continue;
-    const t = at(c.week, 12, 0, coachTzOf(world)) + 7 * 86400000;
-    if (t >= a && t <= b) bilans++;
+    if (!c || c.status !== "valide" || !isNum(c.validatedAt)) continue;
+    if (c.validatedAt >= a && c.validatedAt <= b) bilans++;
   }
   if (bilans) counts.set("bilan_prepare", bilans);
   /** @type {SavedLine[]} */

@@ -7,7 +7,7 @@ import { haptic } from "../../lib/haptics.js";
 import { fmtDM, fmtClock } from "../../lib/dates.js";
 import { signed, eur } from "../../lib/format.js";
 import { store } from "../../lib/store.js";
-import { clientOf, agendaFor, draftFor, todayFor, doneOf, programProgress, todayOf } from "../../engine/index.js";
+import { clientOf, agendaFor, draftFor, todayFor, doneOf, programProgress, todayOf, decisionTitle } from "../../engine/index.js";
 import { Avatar, Button, Status } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
@@ -82,7 +82,7 @@ function DecisionDetail({ w, card }) {
   return html`<ul class="list plain">
     ${list.map(d => html`<li key=${d.id} class="row ca-receipt">
       <span class="tile" aria-hidden="true"><${Icon} name=${decIcon(d.kind)} /></span>
-      <span class="grow stack" style="--gap:3px"><span class="title wrap-any">${d.title}</span>
+      <span class="grow stack" style="--gap:3px"><span class="title wrap-any">${decisionTitle(d)}</span>
         <span class="subline wrap-any">${asSeenBy(d.why, firstNameOf(w, d.clientId))}</span>
         ${d.rule && html`<span class="ca-rule"><${Icon} name="sliders-horizontal" /><span>${d.rule}</span></span>`}</span>
     </li>`)}
