@@ -16,7 +16,7 @@ import { useToast, useStopScreen } from "../../ui/screen.js";
 import { ReadinessQuick, Receipts, WeighCard, MealsCard, HabitsCard, DICTATE, weighShown } from "./today-parts.js";
 import { PainFollow, RecoveryFollow, WelcomeBack, awayDays } from "./today-follow.js";
 import { modeBadge } from "./session.js";
-import { countRecords, alertView, painWord, focusOf, sessionAbout, nameWithAbout, lowerFirst, progressWords } from "./session-plan.js";
+import { countRecords, alertView, painWord, focusOf, sessionAbout, nameWithAbout, lowerFirst, progressWords, noSessionYet, sessionEyebrow } from "./session-plan.js";
 import { WithdrawAlert, SessionNotices } from "./session-end.js";
 import { ClearanceNotice } from "./clearance.js";
 import { coachReceives, coachUnreached, awareLine, alertLine } from "./coach-reach.js";
@@ -110,7 +110,7 @@ export function TodayView({ base, mode }) {
             </div>
           <//>`}
           ${coach && lastMsg && html`<${CoachWord} base=${base} coach=${coach} msg=${lastMsg} unread=${unread} now=${now} clientId=${me.id} />`}
-          <${DictateEntry} base=${base} me=${me} />
+          <${DictateEntry} base=${base} me=${me} meals=${showMeals} />
         </div>
         <div class="sa-today-side stack" style="--gap:16px">
           ${showWeigh && html`<${WeighCard} key=${`${me.id}:${today}`} me=${me} w=${w} today=${today} coach=${coach ? coach.firstName : null} />`}
@@ -274,10 +274,11 @@ function CoachWord({ base, coach, msg, unread, now, clientId }) {
 /**
  * « Dis-moi ce que tu as fait », et au-dessus la dictée qui attend (EQ-10) : un texte dicté pas encore noté (sans
  * « Tout noter ») reste sur le téléphone ; Aujourd'hui le rappelle, avec « Reprendre » (la dictée rouvre sur ce texte,
- * ou sur son aperçu) et « Écarter » (annulable).
- * @param {{ base: string, me: Client }} p
+ * ou sur son aperçu) et « Écarter » (annulable). Le sous-titre ne promet rien avant « Tout noter » (P2-12) et ne parle
+ * de repas que si l'élève suit ses repas (`meals` : pas en mode « aucun », ni en Essentiel sans repas).
+ * @param {{ base: string, me: Client, meals: boolean }} p
  */
-function DictateEntry({ base, me }) {
+function DictateEntry({ base, me, meals }) {
   const nav = useNav();
   const toast = useToast();
   const [, redraw] = useState(0);
@@ -302,9 +303,18 @@ function DictateEntry({ base, me }) {
     <button type="button" class="sa-dictate" onClick=${() => nav.go(`${base}/dicter`)}>
       <span class="sa-dictate-ico" aria-hidden="true"><${Icon} name="mic" /></span>
       <span class="grow stack" style="--gap:2px"><span class="strong">${DICTATE}</span>
-        <span class="small sub">Séance, repas, sommeil : dis-le, relis, c'est noté.</span></span>
+        <span class="small sub">${dictateSub(meals)}</span></span>
       <${Icon} name="chevron-right" class="muted" />
     </button>`;
+}
+
+/**
+ * Sous-titre de « Dis-moi ce que tu as fait » (P2-12) : ce qu'on peut dire, et les trois gestes (dire, relire, noter),
+ * sans « c'est noté » avant que l'élève ait relu et touché « Tout noter ». Les repas seulement s'ils sont suivis.
+ * @param {boolean} meals
+ */
+export function dictateSub(meals) {
+  return `${meals ? "Séance, repas, sommeil" : "Séance, sommeil, douleur"}${NB}: dis-le, relis, puis note-le.`;
 }
 
 /**
@@ -318,7 +328,8 @@ function Hero({ base, mode, me, w, plan, now }) {
   const go = () => { haptic("tap"); nav.go(`${base}/seance/aujourdhui`); };
   const coachName = w.coach ? w.coach.firstName : "";
   // Aucune séance encore notée : la première se fait quand l'élève veut, même un jour sans séance prévue.
-  const firstEver = !Object.values(E.daysOf(w, me.id) || {}).some(d => d && Array.isArray(d.sessions) && d.sessions.length > 0);
+  // Rien encore fait (une séance annulée sans rien noter ne compte pas) : le même test que l'aperçu (P2-3).
+  const firstEver = noSessionYet(E.daysOf(w, me.id));
   // Essentiel : « Séance B » seule ne dit rien ; on ajoute ce qu'elle travaille et sa durée (ED-26). Les noms restent
   // ceux du coach.
   const essentiel = (me.level || "essentiel") === "essentiel";
@@ -437,7 +448,7 @@ function Hero({ base, mode, me, w, plan, now }) {
     const special = plan.express || plan.optional || !/^Séance du jour/.test(plan.why);
     return html`<${Card} hero pad="l" class="sa-hero">
       <div class="stack" style="--gap:10px">
-        <div class="eyebrow">${firstEver ? "Ta première séance, quand tu veux" : plan.express ? "Version express" : plan.optional ? "Si tu en as envie" : "Ta séance"}</div>
+        <div class="eyebrow">${sessionEyebrow(plan, { first: firstEver, fallback: "Ta séance" })}</div>
         <h2 class="sa-hero-title clamp2 wrap-any">${plan.name}</h2>
         ${focus && html`<div class="sa-hero-focus clamp2">${focus}</div>`}
         ${meta && html`<div class="sa-hero-meta tnum">${meta}</div>`}

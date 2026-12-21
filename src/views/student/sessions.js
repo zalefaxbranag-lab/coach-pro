@@ -12,7 +12,7 @@ import { sessionMinutes } from "../../domain/program.js";
 import { Button, Card, Empty, PageHead, ProgressBar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { SessionPreviewSheet, HistorySheet, FreeSheet } from "./sessions-sheets.js";
-import { countRecords, setText, sessionAbout } from "./session-plan.js";
+import { countRecords, setText, sessionAbout, sessionsDoneText } from "./session-plan.js";
 
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../lib/types.js").Program} Program */
@@ -83,7 +83,9 @@ export function SessionsView({ base, mode }) {
 
   const week = ag ? ag.week : [];
   const planned = week.filter(d => d.kind === "seance" && !d.optional).length;
-  const done = week.filter(d => d.status === "faite").length;
+  // Ce qui compte : la règle du Bilan et de Progrès (une séance arrêtée ou laissée ouverte compte dès sa première série ;
+  // celle en cours aujourd'hui, pas encore), P2-4.
+  const done = week.length ? E.sessionsCounted(days, week[0].date, week[week.length - 1].date, today) : 0;
   const upcoming = ag ? upcomingOf(ag, today) : [];
 
   return html`<${Fragment}>
@@ -100,7 +102,7 @@ export function SessionsView({ base, mode }) {
               <div class="sa-sess-main">
                 <section class="section" aria-labelledby="sa-week-h">
                   <div class="section-head"><h2 class="h3" id="sa-week-h">Cette semaine</h2>
-                    <span class="small muted tnum">${planned > 0 ? E.doneOf(done, planned) : done > 0 ? plural(done, "séance faite", "séances faites") : ""}</span></div>
+                    <span class="small muted tnum">${planned > 0 || done > 0 ? sessionsDoneText(done, planned) : ""}</span></div>
                   <${Card} class="sa-weekcard">
                     <div class="sa-week" role="list" aria-label="Jours de la semaine">
                       ${week.map(d => {

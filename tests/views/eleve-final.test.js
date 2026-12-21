@@ -1,0 +1,138 @@
+// @ts-check
+// Finitions côté élève (rapport « élève novice », build figé) : les mêmes mots pour la même séance (P2-3), le mot du
+// coach sur le programme hors séance légère (P2-2), la carte de dictée sans promesse (P2-12), une seule règle pour
+// compter les séances de la semaine (P2-4).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import * as E from "../../src/engine/index.js";
+import { demoCoach } from "../../src/demo/simulate.js";
+import { tsAt, addDays } from "../../src/lib/dates.js";
+import { noSessionYet, sessionEyebrow, sessionsDoneText } from "../../src/views/student/session-plan.js";
+import { dictateSub } from "../../src/views/student/today.js";
+
+/** @typedef {import("../../src/lib/types.js").World} World */
+
+const TZ = "Europe/Paris";
+const MIN = 60000;
+/** @param {string} day @param {number} h @param {number} [m] */
+const T = (day, h, m = 0) => tsAt(day, h, m, TZ);
+
+/** Nadia, programme débutant le lundi, le mercredi et le vendredi, arrivée le lundi 7 décembre 2026. */
+function world() {
+  const t = T("2026-12-07", 9);
+  /** @type {World} */
+  let w = { v: 1, ns: "test", createdAt: t, coach: demoCoach(), clients: [], programs: [], days: {}, messages: [], checkins: [], decisions: [], cards: {}, me: { clientId: null } };
+  w = E.addClient(w, { firstName: "Nadia", level: "essentiel", timezone: TZ, id: "nadia", templateId: "tpl-fullbody-debutant" }, t);
+  w = E.acceptInvite(w, { code: /** @type {any} */ (w.clients[0].invite).code }, t);
+  const p = E.programFor(w, "nadia");
+  assert.ok(p);
+  return E.updateProgram(w, { program: { ...p, schedule: { mode: "fixe", days: [1, 3, 5] } } }, t);
+}
+
+/** Commence la séance du jour et note `n` séries. @param {World} w @param {number} t0 @param {number} n */
+function startWithSets(w, t0, n) {
+  let x = E.startSession(w, { clientId: "nadia" }, t0);
+  const plan = E.todayFor(x, "nadia", t0 + MIN);
+  assert.ok(plan && plan.log);
+  const it = plan.items.find(i => i.unit !== "sec" && i.unit !== "m") || plan.items[0];
+  for (let k = 0; k < n; k++) x = E.logSet(x, { clientId: "nadia", itemId: it.itemId, reps: 10, kg: 4 }, t0 + (2 + k) * MIN);
+  return { w: x, logId: /** @type {any} */ (plan.log).id };
+}
+
+/* ---------------- P2-4 : une seule règle pour compter les séances ---------------- */
+
+test("P2-4 séance arrêtée : Séances, Bilan et Progrès comptent pareil (1 sur 3), et « 0 séance », jamais « 0 séances »", () => {
+  let w = world();
+  const mon = "2026-12-14";
+  const s = startWithSets(w, T(mon, 18), 2);
+  w = E.abandonSession(s.w, { clientId: "nadia", logId: s.logId, why: "temps" }, T(mon, 18, 20));
+  const wed = T("2026-12-16", 8);
+  w = E.syncWorld(w, wed);
+  const days = E.daysOf(w, "nadia");
+  const today = E.todayOf(/** @type {any} */ (E.clientOf(w, "nadia")), wed);
+  // Séances : la semaine de l'agenda (lundi « Arrêtée »).
+  const ag = E.agendaFor(w, "nadia", wed);
+  assert.ok(ag);
+  const monDay = ag.week.find(d => d.date === mon);
+  assert.ok(monDay && monDay.status === "faite" && monDay.abandoned, "lundi : arrêtée");
+  const weekDone = E.sessionsCounted(days, ag.week[0].date, ag.week[ag.week.length - 1].date, today);
+  assert.equal(weekDone, 1);
+  // Bilan : la même semaine, jusqu'à aujourd'hui.
+  assert.equal(E.sessionsCounted(days, mon, today, today), 1);
+  // Progrès : la semaine du 14, comptée pareil (le moteur, vu par le coach, ne compte que les séances terminées).
+  const adh = E.weeklyAdherence(/** @type {any} */ (E.clientOf(w, "nadia")), E.programFor(w, "nadia"), days, 1, today);
+  assert.equal(adh[0].done, 0, "vue du coach : terminées seulement (inchangé)");
+  assert.equal(E.sessionsCounted(days, adh[0].week, addDays(adh[0].week, 6), today), 1);
+  // Les mots : les mêmes partout, accordés.
+  assert.equal(sessionsDoneText(1, 3), "1 séance sur 3");
+  assert.equal(sessionsDoneText(0, 3), "0 séance sur 3");
+  assert.equal(sessionsDoneText(4, 3), "4 séances faites (3 prévues)");
+  assert.equal(sessionsDoneText(1, 0), "1 séance faite");
+  assert.equal(sessionsDoneText(2, 0), "2 séances faites");
+  assert.equal(sessionsDoneText(0, 0), "Aucune séance faite");
+  for (const [d, p] of [[0, 0], [0, 1], [0, 3], [1, 0], [2, 5]]) assert.doesNotMatch(sessionsDoneText(d, p), /^0 séances/);
+});
+
+test("P2-4 séance laissée ouverte : comptée dès qu'un jour est passé ; en cours aujourd'hui, pas encore ; sans série, jamais", () => {
+  let w = world();
+  const mon = "2026-12-14";
+  w = startWithSets(w, T(mon, 18), 1).w; // jamais terminée
+  // Le soir même : en cours, elle ne compte pas encore.
+  assert.equal(E.sessionsCounted(E.daysOf(w, "nadia"), mon, mon, mon), 0);
+  // Le lendemain : laissée ouverte avec une série, elle compte (comme « Pas finie » dans Séances).
+  const tue = T("2026-12-15", 9);
+  w = E.syncWorld(w, tue);
+  assert.equal(E.sessionsCounted(E.daysOf(w, "nadia"), mon, "2026-12-15", "2026-12-15"), 1);
+  const ag = E.agendaFor(w, "nadia", tue);
+  assert.ok(ag);
+  const d = ag.week.find(x => x.date === mon);
+  assert.ok(d && d.status === "faite" && d.unfinished);
+  // Commencée puis annulée sans rien noter : ne compte nulle part.
+  let v = world();
+  const s = E.startSession(v, { clientId: "nadia" }, T(mon, 18));
+  const log = /** @type {any} */ (E.daysOf(s, "nadia")[mon]).sessions[0];
+  v = E.abandonSession(s, { clientId: "nadia", logId: log.id }, T(mon, 18, 5));
+  assert.equal(E.sessionsCounted(E.daysOf(v, "nadia"), mon, "2026-12-15", "2026-12-15"), 0);
+  assert.equal(E.sessionsCounted({}, "x", "y", "z"), 0, "clés illisibles : 0");
+});
+
+/* ---------------- P2-3 et P2-2 : la même séance, les mêmes mots ; le mot du coach hors séance légère ---------------- */
+
+test("P2-3 la première séance garde son titre de la carte d'Aujourd'hui à l'aperçu, même proposée en plus", () => {
+  const plan = { optional: true, express: false };
+  const today = sessionEyebrow(plan, { first: true, fallback: "Ta séance" });
+  const preview = sessionEyebrow(plan, { first: true, chosen: false, fallback: "Aujourd'hui" });
+  assert.equal(today, "Ta première séance, quand tu veux");
+  assert.equal(preview, today);
+  // Plus tard : une séance en plus dit la même chose aux deux endroits.
+  assert.equal(sessionEyebrow(plan, { first: false, fallback: "Ta séance" }), "Séance en plus, si tu veux");
+  assert.equal(sessionEyebrow(plan, { first: false, chosen: true, fallback: "Aujourd'hui" }), "Séance en plus, si tu veux");
+  assert.equal(sessionEyebrow({ express: true }, { first: false, fallback: "Ta séance" }), "Version express");
+  assert.equal(sessionEyebrow({}, { first: false, chosen: true, fallback: "Aujourd'hui" }), "Séance choisie");
+  assert.equal(sessionEyebrow({}, { first: false, fallback: "Ta séance" }), "Ta séance");
+});
+
+test("P2-3 / P2-2 première séance : une séance annulée sans rien ne compte pas ; une séance légère ne passe pas le mot du programme", () => {
+  /** @type {any} */
+  const days = {
+    "2026-12-14": { date: "2026-12-14", sessions: [{ id: "a", status: "abandonnee", mode: "normale", sets: [] }] },
+  };
+  assert.equal(noSessionYet(days), true, "annulée sans rien : toujours la première");
+  assert.equal(noSessionYet(null), true);
+  days["2026-12-15"] = { date: "2026-12-15", sessions: [{ id: "b", status: "faite", mode: "legere", sets: [{ itemId: "m", set: 1, sec: 600 }] }] };
+  assert.equal(noSessionYet(days), false, "une marche faite : plus la première séance");
+  assert.equal(noSessionYet(days, true), true, "mais le mot du coach attend la première vraie séance du programme");
+  days["2026-12-16"] = { date: "2026-12-16", sessions: [{ id: "c", status: "abandonnee", mode: "normale", sets: [{ itemId: "x", set: 1, reps: 8 }] }] };
+  assert.equal(noSessionYet(days, true), false);
+});
+
+test("P2-12 « Dis-moi ce que tu as fait » : rien de promis avant « Tout noter », les repas seulement s'ils sont suivis", () => {
+  const withMeals = dictateSub(true), without = dictateSub(false);
+  for (const t of [withMeals, without]) {
+    assert.doesNotMatch(t, /c'est noté|noté\b|c'est fait/i);
+    assert.match(t, /relis/);
+    assert.match(t, /\u00a0:/, "espace insécable avant « : »");
+  }
+  assert.match(withMeals, /repas/);
+  assert.doesNotMatch(without, /repas/);
+});

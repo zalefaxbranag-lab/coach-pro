@@ -386,6 +386,27 @@ export function weightSeries(days, from, to) {
 }
 
 /**
+ * Séances qui comptent pour l'élève sur [from, to] (clés de jour incluses) : faites, arrêtées en route ou laissées
+ * ouvertes un jour passé, dès qu'une série y est notée (la règle de l'agenda, `countsForAgenda`) ; une séance en cours
+ * aujourd'hui ne compte pas encore. Une seule règle pour Séances, le Bilan et Progrès côté élève (P2-4). (`metrics().done`
+ * et `weeklyAdherence`, vus par le coach, ne comptent que les séances terminées ; les arrêtées à part.)
+ * @param {Record<string, Day>} days @param {string} from @param {string} to @param {string} today
+ */
+export function sessionsCounted(days, from, to, today) {
+  if (!isKey(from) || !isKey(to) || !isKey(today)) return 0;
+  let n = 0;
+  const b = Math.min(dn(to), dn(today));
+  for (let d = dn(from); d <= b; d++) {
+    const key = kn(d);
+    for (const l of logsOf((days || {})[key])) {
+      if (l.status === "en_cours" && key === today) continue;
+      if (countsForAgenda(l)) n++;
+    }
+  }
+  return n;
+}
+
+/**
  * Assiduité semaine par semaine (les `weeks` dernières semaines, la courante comprise).
  * @param {Client} client @param {Program|null} program @param {Record<string, Day>} days @param {number} weeks @param {string} today
  * @returns {{week:string, planned:number, done:number}[]}
