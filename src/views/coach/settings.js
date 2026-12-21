@@ -2,7 +2,7 @@
 /* Moi (onglet coach) : profil, ma marque (couleur et mot pour ses élèves, aperçu en direct), ma façon de coacher,
    ton copilote (rien ne part sans un geste, sauf si le coach le demande ici), tarifs envisagés (masquables pour la
    démo), données (sauvegarde complète, restauration avec aperçu, repartir de zéro), affichage, mentions. */
-import { html, useState, useRef } from "../../lib/html.js";
+import { html, useState } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { store, useWorld, logError } from "../../lib/store.js";
 import { APP_NAME, VERSION, ACCENTS, FLAGS } from "../../config.js";
@@ -22,11 +22,21 @@ import { ProfileSheet, updateCoach } from "./settings-profile.js";
 import { nb, activeNowOf } from "./activity-data.js";
 import { autoBilans, setAutoBilans } from "./queue-ai.js";
 import { coachBackup, coachBackupName, validateCoachBackup, backupCounts, MAX_COACH_BACKUP_BYTES } from "./settings-backup.js";
+import { buildFile, mediaOf } from "../shared/backup-file.js";
+import { SaveSheet, useRestore } from "../shared/backup-ui.js";
 
 /** @typedef {import("../../lib/types.js").Coach} Coach */
 /** @typedef {'élève'|'client'|'athlète'} Word */
 
 const WORDS = /** @type {{ value: Word, label: string }[]} */ ([{ value: "élève", label: "Élève" }, { value: "client", label: "Client" }, { value: "athlète", label: "Athlète" }]);
+
+/** Ce que la restauration dit d'une sauvegarde de coach. @type {import("../shared/backup-ui.js").BackupKind} */
+const RESTORE = {
+  check: raw => { const r = validateCoachBackup(raw); return "why" in r ? { ...r, why: nb(r.why) } : r; },
+  say: r => nb(`Sauvegarde${r.savedAt ? ` du ${fmtLong(r.savedAt)} ${r.savedAt.slice(0, 4)}` : ""} : ${backupCounts(r, (r.world.coach && r.world.coach.word) || "élève")}`),
+  tail: "Elle remplace tout ce qui est sur cet appareil, côté coach. Pense à faire une sauvegarde d'abord si tu veux garder l'état actuel.",
+  maxPlain: MAX_COACH_BACKUP_BYTES,
+};
 
 /** @param {{ base: string, mode?: 'demo'|'solo' }} props */
 export function CoachSettings({ base }) {
@@ -38,9 +48,11 @@ export function CoachSettings({ base }) {
   const [pricing, setPricing] = useState(false);
   const [prices, setPrices] = useState(showPrices());
   const [theme, setTheme] = useState(themePref());
-  const [busy, setBusy] = useState(/** @type {''|'json'|'reset'|'restore'} */ (""));
+  const [busy, setBusy] = useState(/** @type {''|'json'|'reset'} */ (""));
   const [auto, setAuto] = useState(() => autoBilans());
-  const file = useRef(/** @type {HTMLInputElement|null} */ (null));
+  // Photos et notes vocales comprises (VE-08) : le fichier se prépare dans une feuille (instant du toucher).
+  const [saving, setSaving] = useState(0);
+  const restoring = useRestore({ kind: RESTORE, onDone: () => nav.go(base, { replace: true }) });
   const coach = w.coach;
   const presenting = nav.root !== "/";
   if (!coach) return html`<div class="scroll"><div class="page"><${PageHead} title="Moi" /><${Empty} icon="user" title="Aucun coach dans cet espace" /></div></div>`;
@@ -52,47 +64,20 @@ export function CoachSettings({ base }) {
   // Sauvegarde complète : un fichier qui se restaure ici (« Restaurer une sauvegarde »), sur ce téléphone ou un autre.
   const exportJson = async () => {
     if (busy) return;
+    const t = Date.now();
+    if (mediaOf(store.get()).length) { haptic("tap"); setSaving(t); return; }
     setBusy("json");
     try {
-      const t = Date.now();
       const name = coachBackupName(t, E.coachTzOf(w));
       const res = await saveText(name, JSON.stringify(coachBackup(store.get(), t)), "application/json");
-      if (res !== "annule") { haptic("success"); toast(nb(`Sauvegarde prête : ${name}. Garde-la en lieu sûr.`), { tone: "ok", icon: "download" }); }
+      if (res !== "annule") { haptic("success"); saved(name); }
     } catch (e) {
       logError("export-json", e);
       toast("La sauvegarde n'a pas pu se faire. Réessaie.", { tone: "danger" });
     } finally { setBusy(""); }
   };
-  /** @param {any} e */
-  const restore = async e => {
-    const input = /** @type {HTMLInputElement} */ (e.currentTarget);
-    const f = input.files && input.files[0];
-    input.value = "";
-    if (!f || busy) return;
-    if (f.size > MAX_COACH_BACKUP_BYTES) { toast("Ce fichier est trop gros pour être une sauvegarde.", { tone: "danger" }); return; }
-    /** @type {unknown} */
-    let raw = null;
-    try { raw = JSON.parse(await f.text()); } catch { toast(nb(`Ce fichier est illisible : ce n'est pas une sauvegarde ${APP_NAME}.`), { tone: "danger" }); return; }
-    const r = validateCoachBackup(raw);
-    if ("why" in r) { toast(nb(r.why), { tone: "danger", duration: 8000 }); return; }
-    const when = r.savedAt ? ` du ${fmtLong(r.savedAt)} ${r.savedAt.slice(0, 4)}` : "";
-    const ok = await confirm({
-      title: "Restaurer cette sauvegarde ?",
-      text: nb(`Sauvegarde${when} : ${backupCounts(r, (r.world.coach && r.world.coach.word) || "élève")}. Elle remplace tout ce qui est sur cet appareil, côté coach. Pense à faire une sauvegarde d'abord si tu veux garder l'état actuel.`),
-      confirmLabel: "Restaurer", cancelLabel: "Annuler", danger: true,
-    });
-    if (!ok) return;
-    setBusy("restore");
-    try {
-      await store.init(r.world);
-      haptic("success");
-      toast("Sauvegarde restaurée.", { tone: "ok" });
-      nav.go(base, { replace: true });
-    } catch (err) {
-      logError("restaurer", err);
-      toast("La sauvegarde n'a pas pu être restaurée. Rien n'a changé : réessaie.", { tone: "danger" });
-    } finally { setBusy(""); }
-  };
+  /** @param {string} name */
+  const saved = name => toast(nb(`Sauvegarde prête : ${name}. Garde-la en lieu sûr.`), { tone: "ok", icon: "download" });
   /** @param {boolean} v */
   const toggleAuto = v => {
     setAutoBilans(v); setAuto(autoBilans());
@@ -166,12 +151,17 @@ export function CoachSettings({ base }) {
         <${Row} icon="download" title="Sauvegarde complète" sub="Tout, dans un fichier à garder en lieu sûr."
           right=${busy === "json" ? html`<${Icon} name="loader-circle" class="spin" />` : undefined} onClick=${exportJson} />
         ${!presenting && html`<${Row} icon="upload" title="Restaurer" sub=${nb("Depuis une sauvegarde ; tu confirmes avant.")}
-          right=${busy === "restore" ? html`<${Icon} name="loader-circle" class="spin" />` : undefined} onClick=${() => { if (!busy && file.current) file.current.click(); }} />`}
+          right=${restoring.busy ? html`<${Icon} name="loader-circle" class="spin" />` : undefined} onClick=${() => { if (!busy) restoring.pick(); }} />`}
         ${store.ns === "demo" && html`<${Row} icon="rotate-ccw" tone="warn" title="Repartir de zéro" sub=${nb("Démo d'origine ; ton nom et ta couleur restent.")}
           right=${busy === "reset" ? html`<${Icon} name="loader-circle" class="spin" />` : undefined} onClick=${reset} />`}
       <//>
-      <p class="xs muted cc-lead">${nb(`La sauvegarde contient tes ${words}, programmes, messages, paiements et notes ; elle se restaure ici ou sur un autre téléphone. Restaurer remplace ce qui est sur cet appareil, après ta confirmation. Le dossier lisible d'un ${word} (séances, bilans, messages, paiements) se prépare depuis sa fiche, menu « ⋯ ».`)}</p>
-      ${!presenting && html`<input ref=${file} type="file" accept="application/json,.json" class="sr-only" tabindex="-1" aria-hidden="true" onChange=${restore} />`}
+      <p class="xs muted cc-lead">${nb(`La sauvegarde contient tes ${words}, programmes, messages (photos et notes vocales comprises), paiements et notes ; elle se restaure ici ou sur un autre téléphone. Restaurer remplace ce qui est sur cet appareil, après ta confirmation. Le dossier lisible d'un ${word} (séances, bilans, messages, paiements) se prépare depuis sa fiche, menu « ⋯ ».`)}</p>
+      ${!presenting && restoring.view}
+      ${saving > 0 && html`<${SaveSheet} title="Ta sauvegarde complète" name=${coachBackupName(saving, E.coachTzOf(w))}
+        make=${(/** @type {(done: number, total: number) => void} */ onStep) => buildFile(coachBackup(store.get(), saving), mediaOf(store.get()), onStep)}
+        lines=${[nb(`${w.clients.length} ${w.clients.length > 1 ? words : word}, programmes, messages, paiements et notes.`)]}
+        hint=${nb(`Garde-la en lieu sûr : elle contient tout le suivi de tes ${words}.`)}
+        onSaved=${() => saved(coachBackupName(saving, E.coachTzOf(w)))} onClose=${() => setSaving(0)} />`}
     </section>
 
     <section class="section" aria-labelledby="cc-affichage">

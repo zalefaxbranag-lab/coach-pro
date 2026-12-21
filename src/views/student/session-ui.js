@@ -3,7 +3,7 @@
    ressenti, état local de l'appareil). Cibles tactiles ≥ 48 px, chiffres tabulaires. */
 import { html, useState, useEffect, useRef } from "../../lib/html.js";
 import { Icon } from "../../ui/icons.js";
-import { num, parseNum } from "../../lib/format.js";
+import { num, parseTyped } from "../../lib/format.js";
 import { haptic } from "../../lib/haptics.js";
 import { LS_PREFIX } from "../../config.js";
 import { Button } from "../../ui/components.js";
@@ -138,11 +138,13 @@ export function clampNote(n, min, max, unit, decimals = 2) {
 /**
  * Nombre à gros boutons − / + (48 px) et saisie directe (« 42,5 » accepté).
  * Vide (`value` absent) : le premier appui sur − ou + pose `from` (sinon part de 0).
- * Une saisie hors bornes est ramenée au plafond (ou au plancher) et on le dit, sous le champ (`role="status"`).
+ * Une saisie hors bornes est ramenée au plafond (ou au plancher) et on le dit, sous le champ (`role="status"`). L'unité
+ * tapée avec le nombre se lit (« 66 kg », « 7h30 ») ; ce qui n'est pas un nombre est dit aussi, jamais remplacé en
+ * silence par l'ancienne valeur (`onBad` : l'écran oublie la valeur, il ne notera pas l'ancienne à la place).
  * @param {{ value: number|null|undefined, onChange: (v: number) => void, step: number, min?: number, max?: number,
- *   unit: string, label: string, decimals?: number, big?: boolean, from?: number, placeholder?: string }} p
+ *   unit: string, label: string, decimals?: number, big?: boolean, from?: number, placeholder?: string, onBad?: () => void }} p
  */
-export function NumField({ value, onChange, step, min = 0, max = 9999, unit, label, decimals = 2, big = false, from, placeholder }) {
+export function NumField({ value, onChange, step, min = 0, max = 9999, unit, label, decimals = 2, big = false, from, placeholder, onBad }) {
   const show = (/** @type {any} */ v) => (typeof v === "number" && Number.isFinite(v) ? num(v, decimals) : "");
   const [text, setText] = useState(show(value));
   const [note, setNote] = useState("");
@@ -168,8 +170,14 @@ export function NumField({ value, onChange, step, min = 0, max = 9999, unit, lab
   };
   const commit = () => {
     focused.current = false;
-    const n = parseNum(text);
-    if (!Number.isFinite(n)) { setText(show(value)); return; }
+    const n = parseTyped(text, unit);
+    if (!Number.isFinite(n)) {
+      if (!text.trim() || text === show(value)) { setText(show(value)); return; }
+      noteFor.current = onBad ? null : /** @type {number|null} */ (value ?? null);
+      setNote("Pas compris : écris un nombre.");
+      if (onBad) { setText(""); onBad(); } else setText(show(value));
+      return;
+    }
     const v = clamp(n);
     // Ramené au plafond (ou au plancher) : on le dit, pas en silence.
     const said = clampNote(n, min, max, unit, decimals);

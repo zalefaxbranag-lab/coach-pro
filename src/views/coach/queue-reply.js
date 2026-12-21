@@ -12,14 +12,14 @@ import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtAgo, fmtClock } from "../../lib/dates.js";
 import { FLAGS } from "../../config.js";
-import { clientOf, resolveCard, sendMessage } from "../../engine/index.js";
+import { resolveCard, sendMessage, shownName } from "../../engine/index.js";
 import { Button, IconButton, Badge, AiBadge, Notice, TextArea } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
 import { VoiceRecorder, VoicePlayer, canRecord } from "./client-voice.js";
 import { useCopilot, brouillonCtx, dangerIn, templateOr, copilotOn, readyCopilot, COACH_DANGER_NOTE, alertAside, asideNote } from "./queue-ai.js";
-import { actionToast, intentOf, deNom } from "./queue-logic.js";
+import { actionToast, intentOf, deNom, endDot } from "./queue-logic.js";
 import { loadDraft, saveDraft, clearDraft, replyKey } from "./queue-drafts.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
@@ -215,7 +215,7 @@ export function useReply(o) {
     if (!typed.current) return;
     const kept = loadDraft(o.w, key);
     if (!kept) return;
-    toast(who ? `Brouillon gardé pour ${who}.` : "Brouillon gardé.", { icon: "pencil", action: { label: "Effacer", onClick: () => clearDraft(o.w, key) } });
+    toast(who ? endDot(`Brouillon gardé pour ${who}`) : "Brouillon gardé.", { icon: "pencil", action: { label: "Effacer", onClick: () => clearDraft(o.w, key) } });
   };
   return { body, footer, recording, text, ai, busy: loading, startVoice, leave };
 }
@@ -229,6 +229,13 @@ export function undoSend(w, token, clientId, p) {
   if (ok && p.text) saveDraft(w, replyKey(clientId), p.text);
   return ok;
 }
+
+/**
+ * Le copilote peut-il écrire pour cette carte ? Jamais pour un paiement ou une alerte de sécurité, ni pour prendre des
+ * nouvelles après un signe grave ou une douleur forte (`ref.care`) : le modèle du moteur, ou les mots du coach.
+ * @param {Card} card
+ */
+export const aiForCard = card => card.type !== "activite" && card.type !== "securite" && !(card.ref && card.ref.care);
 
 /** Titre de la feuille selon l'action. @param {string} actionId @param {string} first */
 const sheetTitle = (actionId, first) => (actionId === "relancer" ? `Relancer ${first}` : actionId === "feliciter" ? `Féliciter ${first}` : `Répondre à ${first}`);
@@ -291,11 +298,9 @@ export function CardContext({ w, card, now }) {
  * @param {{ w: World, card: Card, actionId: string, now: number, draft: string, onClose: () => void, onDone: (token: World) => void }} props
  */
 export function ReplySheet({ w, card, actionId, now, draft, onClose, onDone }) {
-  const c = clientOf(w, card.clientId);
-  const first = (c && c.firstName) || "ton élève";
+  const first = shownName(w, card.clientId) || "ton élève";
   const toast = useToast();
-  // Jamais de brouillon IA pour un paiement ou une alerte de sécurité : le modèle du moteur, ou les mots du coach.
-  const aiAllowed = card.type !== "activite" && card.type !== "securite";
+  const aiAllowed = aiForCard(card);
   const r = useReply({
     w, clientId: card.clientId, now, intent: intentOf(actionId), draft, card, aiAllowed,
     sendLabel: "Envoyer", label: `Message à ${first}`,
@@ -303,7 +308,7 @@ export function ReplySheet({ w, card, actionId, now, draft, onClose, onDone }) {
       const token = sendForCard(card, actionId, p, first);
       if (!token) { toast("Rien n'a été envoyé : écris un message d'abord.", { tone: "danger" }); return false; }
       haptic("success");
-      toast(p.blobId ? `Note vocale de ${fmtClock(p.sec || 0)} envoyée à ${first}.` : actionToast(card, actionId, first), { tone: "ok", undo: () => undoSend(w, token, card.clientId, p) });
+      toast(p.blobId ? endDot(`Note vocale de ${fmtClock(p.sec || 0)} envoyée à ${first}`) : actionToast(card, actionId, first), { tone: "ok", undo: () => undoSend(w, token, card.clientId, p) });
       onDone(token);
       return true;
     },

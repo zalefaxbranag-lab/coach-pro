@@ -12,10 +12,12 @@
  *   (`progressOf`, agenda.js), et le cycle suivant déjà prévu aussi (`nextStartOf`, `nextProgram.wait`).
  * - Argent : une échéance mensuelle qui tombe pendant la pause, avant la reprise prévue, n'est pas demandée
  *   (abonnement suspendu) ; celles d'après la reprise prévue le sont, même si le coach n'a pas encore repris ; un
- *   paiement déjà en attente reste dû. Le forfait attend la reprise.
+ *   paiement déjà en attente reste dû. Déjà payée d'avance, une échéance suspendue compte pour la suivante (elle n'est
+ *   jamais payée pour rien, `syncBilling`). Le forfait attend la reprise.
  * Pur : tout vient des arguments.
  */
 import { isKey, isNum, shift, logsOf, countsForAgenda, dayKeyOf, tzOf } from "./util.js";
+import { dueCovered, duePaid, dueDayOf, nextDueAfter, paidAhead } from "./payments.js";
 import { fmtLong } from "../lib/dates.js";
 
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -123,25 +125,23 @@ function dueIn(ym, day) {
 }
 
 /**
- * Échéances mensuelles d'un élève entre deux jours (inclus) qui n'ont pas de paiement à leur date : jour du mois
- * `dueDay` (sinon celui de `nextDue`), jamais avant le début de la facturation ni l'arrivée. Formule mensuelle avec
- * un prix seulement ; sinon aucune.
+ * Échéances mensuelles d'un élève entre deux jours (inclus) qui n'ont pas leur paiement (`dueCovered` : un autre paiement
+ * daté du même jour n'en tient pas lieu, C03) : jour du mois `dueDay` (sinon celui de `nextDue`), jamais avant le début
+ * de la facturation ni l'arrivée. Formule mensuelle avec un prix seulement ; sinon aucune.
  * @param {Client} c @param {string} from @param {string} to @returns {string[]}
  */
 export function monthlyDues(c, from, to) {
   const b = c && c.billing;
   if (!b || b.formula !== "mensuel" || !(isNum(b.price) && b.price > 0) || !isKey(from) || !isKey(to) || from > to) return [];
-  const day = Number.isInteger(b.dueDay) && /** @type {number} */ (b.dueDay) >= 1 && /** @type {number} */ (b.dueDay) <= 31 ? /** @type {number} */ (b.dueDay)
-    : isKey(b.nextDue) ? Number(/** @type {string} */ (b.nextDue).slice(8, 10)) : 0;
+  const day = dueDayOf(b);
   if (!day) return [];
-  const pays = Array.isArray(b.payments) ? b.payments : [];
   const joined = c.invite && isNum(c.invite.joinedAt) ? dayKeyOf(/** @type {number} */ (c.invite.joinedAt), tzOf(c)) : "";
   const first = [isKey(b.start) ? b.start : "", isKey(c.since) ? c.since : "", joined].reduce((a, x) => (x > a ? x : a), "");
   /** @type {string[]} */
   const out = [];
   for (let ym = from.slice(0, 7), i = 0; ym <= to.slice(0, 7) && i < 240; ym = nextYm(ym), i++) {
     const k = dueIn(ym, day);
-    if (k < from || k > to || (first && k < first) || pays.some(p => p && p.date === k)) continue;
+    if (k < from || k > to || (first && k < first) || dueCovered(c, k)) continue;
     out.push(k);
   }
   return out;
@@ -154,16 +154,38 @@ export function monthlyDues(c, from, to) {
 export const suspendedDues = (c, from, to) => monthlyDues(c, from, to).filter(k => dueSuspended(c, k));
 
 /**
- * Prochaine échéance mensuelle vraiment demandée, à partir de `nextDue` : la première après la pause (reprise prévue
- * comprise) ; null sans échéance, ou pendant une pause sans date de reprise.
+ * Échéances à venir (à partir de `nextDue`, jusqu'à `to` inclus) suspendues par la pause alors qu'elles sont déjà payées
+ * d'avance : leur paiement comptera pour la première échéance demandée ensuite (`syncBilling`).
+ * @param {Client} c @param {string} [to] deux ans par défaut @returns {string[]}
+ */
+export function paidWhileOff(c, to = c && c.billing && isKey(c.billing.nextDue) ? shift(/** @type {string} */ (c.billing.nextDue), 24 * 31) : "") {
+  const b = c && c.billing;
+  if (!b || b.formula !== "mensuel" || !isKey(b.nextDue) || !isKey(to)) return [];
+  const day = dueDayOf(b);
+  /** @type {string[]} */
+  const out = [];
+  for (let k = /** @type {string} */ (b.nextDue), i = 0; k <= to && i < 60; k = nextDueAfter(k, day), i++) if (dueSuspended(c, k) && duePaid(c, k)) out.push(k);
+  return out;
+}
+
+/**
+ * Échéances à venir déjà réglées par un paiement d'avance que la pause a libéré, ou va libérer : les premières demandées
+ * après la pause ne le seront pas. @param {Client} c
+ */
+export const settledAhead = c => paidWhileOff(c).length + paidAhead(c).length;
+
+/**
+ * Prochaine échéance mensuelle vraiment demandée, à partir de `nextDue` : la première pas encore payée, après la pause
+ * (reprise prévue comprise) ; null sans échéance, ou pendant une pause sans date de reprise. Une échéance payée d'avance
+ * qui tombe pendant la pause compte pour la suivante : la demande recule d'autant.
  * @param {Client} c @returns {string|null}
  */
 export function nextAskedDue(c) {
   const b = c && c.billing;
   if (!b || b.formula !== "mensuel" || !isKey(b.nextDue)) return null;
-  const from = /** @type {string} */ (b.nextDue);
-  const list = [...new Set(monthlyDues(c, from, shift(from, 24 * 31)).concat(from))].sort();
-  return list.find(k => !dueSuspended(c, k)) || null;
+  const from = /** @type {string} */ (b.nextDue), to = shift(from, 24 * 31);
+  const list = [...new Set(monthlyDues(c, from, to).concat(dueCovered(c, from) ? [] : from))].sort().filter(k => !dueSuspended(c, k));
+  return list[settledAhead(c)] || null;
 }
 
 /* ---------------- Mots de la pause ---------------- */

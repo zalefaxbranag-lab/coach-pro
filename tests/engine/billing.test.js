@@ -150,14 +150,15 @@ test("forfait d'une invitation : son paiement arrive à l'arrivée, une fois ; l
   assert.equal(E.syncBilling(n, "lucas", T("2027-06-01", 10)), n, "plus rien ensuite");
 });
 
-test("renouveler le forfait : départ aujourd'hui, 0 séance, même total et même prix par défaut, paiement au choix", () => {
+test("renouveler le forfait : départ aujourd'hui, séances au-delà déduites, même total et même prix par défaut, paiement au choix", () => {
   let w = invited({ formula: "forfait", price: 450, sessionsTotal: 10, sessionsUsed: 0 }, "2026-11-02");
   w = E.syncWorld(w, T("2026-11-02", 10));
   w = E.setBilling(w, { clientId: "lucas", sessionsUsed: 22 }, T(DAY, 9)); // 12 séances au-delà, jamais plafonnées
   assert.equal(bill(w).sessionsUsed, 22);
   const t = T(DAY, 10);
+  // Les 12 séances au-delà ne disparaissent pas : sans autre choix, le nouveau forfait démarre avec elles (C02).
   const plain = E.renewForfait(w, { clientId: "lucas" }, t);
-  assert.deepEqual([bill(plain).formula, bill(plain).start, bill(plain).sessionsTotal, bill(plain).sessionsUsed, bill(plain).price], ["forfait", DAY, 10, 0, 450]);
+  assert.deepEqual([bill(plain).formula, bill(plain).start, bill(plain).sessionsTotal, bill(plain).sessionsUsed, bill(plain).price], ["forfait", DAY, 10, 12, 450]);
   assert.equal(bill(plain).payments.length, bill(w).payments.length, "sans `payment` : aucun paiement");
   // Paiement en attente, daté du début.
   const waiting = E.renewForfait(w, { clientId: "lucas", payment: "en_attente" }, t);
@@ -234,11 +235,12 @@ test("file : la carte forfait (bientôt fini, terminé, dépassé) a « Renouvel
   // Le compte dit « décomptées » (une absence décomptée en fait partie : ce n'est pas une séance faite, CR-17).
   assert.match(over.why, /22 séances décomptées sur 10 : 12 séances au-delà du forfait, encore dues\./);
   assert.deepEqual([over.ref.used, over.ref.total, over.ref.over, over.ref.remaining], [22, 10, 12, 0]);
-  // « Renouveler » depuis la carte : forfait neuf, paiement, carte faite ; plus de carte jusqu'au prochain « bientôt fini ».
-  const y0 = E.setBilling(w, { clientId: "lucas", sessionsUsed: 22 }, t);
+  // « Renouveler » depuis la carte : forfait neuf (ses 3 séances au-delà déduites), paiement, carte faite ; plus de carte
+  // jusqu'au prochain « bientôt fini ».
+  const y0 = E.setBilling(w, { clientId: "lucas", sessionsUsed: 13 }, t);
   const y = E.resolveCard(y0, over.id, "renouveler", t, { payment: "en_attente" });
   assert.notEqual(y, y0);
-  assert.deepEqual([bill(y).start, bill(y).sessionsUsed, bill(y).payments.at(-1).status], [DAY, 0, "en_attente"]);
+  assert.deepEqual([bill(y).start, bill(y).sessionsUsed, bill(y).payments.at(-1).status], [DAY, 3, "en_attente"]);
   assert.equal(cardOf(y), null);
   const again = E.setBilling(y, { clientId: "lucas", sessionsUsed: 9 }, t);
   const next = cardOf(again);

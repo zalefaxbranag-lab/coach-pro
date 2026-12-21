@@ -12,6 +12,7 @@ import { EXERCISES, exerciseByName, getExercise, isFeasible, feasibleAlternative
 import { noHarder } from "../domain/effort.js";
 import { parseMeal } from "../domain/nutrition.js";
 import { ZONE_IDS } from "../domain/zones.js";
+import { saysPregnant } from "../engine/care.js";
 import { num, plural, joinFr, cap, clean, signed } from "../lib/format.js";
 
 /** @typedef {import("./actions.js").DicteeCtx} DicteeCtx */
@@ -358,9 +359,10 @@ export function localDictee(text, ctx = {}) {
     }
     if (Object.keys(forme).length) raw.push({ type: "forme", ...forme });
 
-    // 5. Séance terminée (+ effort sur 10).
-    const doneRe = /\b(?:(?:j'ai |jai )?(?:fini|termine|boucle|valide)(?: ma| la| mon| cette)? (?:seance|entrainement|training|sortie)(?: du jour)?|(?:seance|entrainement|training)(?: du jour)? (?:finie?|terminee?|bouclee?|faite|validee?|dans la boite))\b/g;
-    const done = [...s.matchAll(doneRe)];
+    // 5. Séance terminée (+ effort sur 10), ou « j'ai fait ma séance » ; jamais « je n'ai pas fait ma séance ».
+    const doneRe = /\b(?:(?:j'ai |jai )?(?:fini|termine|boucle|valide)(?: ma| la| mon| cette)? (?:seance|entrainement|training|sortie)(?: du jour)?|(?:j'ai |jai )?fait (?:ma |la |mon |l'|cette )(?:seance|entrainement|training)(?: [a-f])?(?: du jour| complete| entiere| en entier| de muscu| de sport)?|(?:seance|entrainement|training)(?: du jour)? (?:finie?|terminee?|bouclee?|faite|validee?|dans la boite))\b/g;
+    const notDone = /\b(?:pas|jamais|rate|ratee|loupe|loupee|saute|sautee|zappe|zappee)\b[^|]{0,30}$/;
+    const done = [...s.matchAll(doneRe)].filter(m => !notDone.test(s.slice(Math.max(0, /** @type {number} */ (m.index) - 45), m.index)));
     if (done.length) {
       for (const m of done) blank(/** @type {number} */ (m.index), /** @type {number} */ (m.index) + m[0].length);
       /** @type {Record<string, any>} */
@@ -605,6 +607,8 @@ export function localDictee(text, ctx = {}) {
     }
 
     // 8. Repas : un aliment reconnu (avec un mot de repas, ou une description sûre), sinon un repas annoncé.
+    // « Ce midi », « le soir » : un moment, qui ne suffit pas à lui seul, mais fait d'un aliment reconnu un repas.
+    const MEAL_TIME = /\b(?:matin|midi|soir|brunch|apero)\b/;
     const MEAL_CUE = /\b(?:mange|mangee|manger|repas|petit dej|petit-dej|petit dejeuner|petit-dejeuner|dejeuner|dejeune|diner|dine|gouter|collation|en-cas|encas|snack)\b/;
     let leftover = 0;
     for (const frag of fragments(s)) {
@@ -624,7 +628,7 @@ export function localDictee(text, ctx = {}) {
       // Le libellé garde les mots de l'élève (« Ce midi une pizza 4 fromages et un coca », P2-10), sans « j'ai mangé »
       // en tête ; les aliments reconnus ne servent qu'à l'estimation.
       const lbl = clean(text0.replace(/^\s*(?:(?:et|puis|ensuite|apr[eè]s|aussi|enfin)\s+)*(?:(?:j'ai|j’ai|on a|ai)\s+)?(?:mang[ée]|manger)\s*(?::\s*)?/i, ""), 120);
-      if (meal && meal.items.length && meal.kcal > 0 && (cue || meal.confidence === "haute" || meal.items.length >= 2)) {
+      if (meal && meal.items.length && meal.kcal > 0 && (cue || MEAL_TIME.test(t) || meal.confidence === "haute" || meal.items.length >= 2)) {
         raw.push({ type: "repas", label: lbl ? cap(lbl) : meal.label, ...(isNum(meal.kcal) ? { kcal: Math.round(meal.kcal) } : {}), ...(isNum(meal.protein) ? { protein: Math.round(meal.protein) } : {}) });
       } else if (cue) {
         if (lbl) raw.push({ type: "repas", label: cap(lbl) });
@@ -1224,13 +1228,23 @@ export function localAnswer(text, ctx = {}) {
     return { reply: coach ? `${MALAISE_DO} Quand ça va mieux, préviens ${coach}.` : MALAISE_DO, toCoach: !!coach, label, known: true, alert: "malaise" };
   }
   try {
-    const known = topicAnswer(n, c, coach);
+    const known = saysPregnant(q) ? pregnantAnswer(coach) : topicAnswer(n, c, coach);
     if (known) return { reply: known.reply, toCoach: known.toCoach, label, known: true, ...(known.pain ? { pain: known.pain } : {}) };
   } catch { /* réponse générale ci-dessous */ }
   if (!coach) return { reply: "Je n'ai pas de réponse toute prête à cette question sans l'IA. Réessaie un peu plus tard.", toCoach: false, label, generic: true };
   if (c.coachUnreached === true) return { reply: `Je n'ai pas de réponse toute prête à cette question sans l'IA. Pose-la directement à ${coach} (SMS ou appel)${NB}: rien ne part de ce téléphone (démo).`, toCoach: false, label, generic: true };
   return { reply: `Je n'ai pas de réponse toute prête à cette question sans l'IA. Transmets-la à ${coach} : tu auras sa réponse dans le fil.`, toCoach: true, label, generic: true };
 }
+
+/**
+ * Grossesse ou accouchement récent (VE-07) : un conseil fixe et prudent, à qui en parler, et où le dire pour que l'app en
+ * tienne compte. Rien sur ce qu'il faudrait manger ou faire. @param {string} coach prénom du coach ('' en solo)
+ * @returns {{ reply:string, toCoach:boolean, pain?:{ zone:string|null } }}
+ */
+const pregnantAnswer = coach => ({
+  reply: `Enceinte, ou après un accouchement, demande d'abord à ta sage-femme ou à ton médecin ce que tu peux faire. Note-le aussi dans Moi › Santé : l'app en tient compte, et ne te propose pas de manger moins.${coach ? ` Dis-le à ${coach} si tu veux, pour adapter tes séances.` : ""}`,
+  toCoach: !!coach,
+});
 
 /**
  * Réponse à une question pratique reconnue, ou null.

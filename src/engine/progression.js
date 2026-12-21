@@ -11,14 +11,18 @@
  * Un exercice nouveau dans le programme mais déjà fait ailleurs garde sa mémoire (`knownTarget`).
  * Une charge (ou une durée) changée à la main par le coach pour un élève est la cible de sa prochaine séance, même avec
  * un historique, jusqu'à ce qu'il l'ait faite (`coachSetting`) ; la progression repart ensuite de ce qui a été fait.
+ * Une charge en « % du max » suit le plan du coach, pas la progression : pourcentage × max de l'élève (`pctTarget`,
+ * engine/max.js) ; ses hausses sont celles du plan, elles n'attendent pas d'accord.
  */
 import { getExercise } from "../domain/exercises.js";
 import { diffPrograms } from "../domain/program.js";
 import { fmtKg, num, secTxt, roundSec } from "./util.js";
-import { normRules, isNum, isKey, round05, dn, kn, logsOf, setsOf, countsForAgenda, logDays, clientOf, daysOf, rulesOf, todayOf, tzOf, shift } from "./util.js";
-import { painOf, zoneAu } from "./readiness.js";
+import { normRules, isNum, isKey, round05, dn, kn, logsOf, setsOf, countsForAgenda, logDays, clientOf, daysOf, rulesOf, todayOf, tzOf, shift, programStart } from "./util.js";
+import { painOn, zoneAu } from "./readiness.js";
 import { pausesOf } from "./pause.js";
-import { breakFor, breakWords, choiceKnown, climbKg, lastBreak } from "./reprise.js";
+import { breakFor, breakWords, choiceKnown, climbKg, lastBreak, repriseCut } from "./reprise.js";
+import { byPercent, maxRef, missedReps, provenOf } from "./max.js";
+import { BAR_KG, canLoad, firstLoad, minKg } from "./weights.js";
 
 /** Entier à la française (« 1 200 »). @param {number} n */
 const n0 = n => num(n, 0);
@@ -46,10 +50,13 @@ const MOBILITY_WHY = /** @type {Record<string, string>} */ ({
  * reprise : séance de reprise après une coupure (engine/reprise.js). */
 /**
  * kind « choisie » : charge ou durée choisie à la main par le coach pour cet élève (`coachSetting`) ; « reprise » : première
- * fois depuis une coupure, plus léger que la dernière fois (`backTarget`).
+ * fois depuis une coupure, plus léger que la dernière fois (`backTarget`) ; « pourcent » : pourcentage de son max
+ * (`pctTarget`). `of` : le max retenu et le pourcentage du plan, quand la charge en vient. `say` : raison à dire même à un
+ * débutant (Essentiel n'en montre pas d'ordinaire) : la charge change et il faut savoir pourquoi.
  * @typedef {{ kg?:number, reps?:number, sec?:number, m?:number, rir?:number, why:string,
- *   kind:'premiere'|'calibrage'|'hausse'|'maintien'|'reps'|'baisse'|'prevu'|'choisie'|'reprise', increase:boolean, held?:boolean,
- *   lastKg?:number, last?:{date:string, sets:{kg?:number, reps?:number, sec?:number, m?:number}[]} }} Target
+ *   kind:'premiere'|'calibrage'|'hausse'|'maintien'|'reps'|'baisse'|'prevu'|'choisie'|'reprise'|'pourcent', increase:boolean, held?:boolean,
+ *   lastKg?:number, last?:{date:string, sets:{kg?:number, reps?:number, sec?:number, m?:number}[]},
+ *   of?:import("./max.js").MaxRef & { pct:number }, say?:boolean }} Target
  */
 
 /** Cran de charge d'un exercice. @param {Exercise|undefined|null} ex */
@@ -284,8 +291,14 @@ export const usableOf = hist => (Array.isArray(hist) ? hist : []).filter(h => h 
  * - `elsewhere()` : historique du même exercice hors de cette ligne (autre programme, autre séance, ligne changée
  *   d'exercice), lu seulement quand la ligne n'a pas d'historique ;
  * - `back(last, own)` : coupure depuis `last`, dernière fois de l'exercice (`own` : faite sur cette ligne) ; null sinon ;
- * - `goal(last)` : après une reprise récente, la charge d'avant la coupure, vers laquelle remonter ; 0 sinon.
- * @typedef {{ elsewhere?: () => HistEntry[], back?: (last: string, own: boolean) => Back|null, goal?: (last: string) => number }} TargetHelp
+ * - `goal(last)` : après une reprise récente, la charge d'avant la coupure, vers laquelle remonter ; 0 sinon ;
+ * - `loaded()` : dernière séance de l'exercice faite avec du poids, quand la dernière l'a été sans, et les jours depuis ;
+ * - `noLoad` : rien pour charger dans le matériel noté (engine/weights.js) : pas de cible en kilos ;
+ * - `max(fixed)` : son max sur cet exercice (engine/max.js), lu seulement pour une charge en « % du max », et ses
+ *   dernières séances ; `fixed` : max estimé figé au début du programme (« Avec mon accord »).
+ * @typedef {{ elsewhere?: () => HistEntry[], back?: (last: string, own: boolean) => Back|null, goal?: (last: string) => number,
+ *   loaded?: () => { entry: HistEntry, days: number }|null, noLoad?: boolean,
+ *   max?: (fixed: boolean) => { ref: import("./max.js").MaxRef|null, recent: HistEntry[], lowOf: (itemId: string) => number|undefined } }} TargetHelp
  */
 
 /**
@@ -293,8 +306,9 @@ export const usableOf = hist => (Array.isArray(hist) ? hist : []).filter(h => h 
  * @param {HistEntry[]} hist  séances passées de cet exercice (ordre chronologique)
  * @param {Item} item  prescription du coach
  * @param {CoachRules|null|undefined} rules
- * @param {{ exercise?:Exercise|null, hold?:string, coachName?:string, block?:string, level?:string, help?:TargetHelp }} [opts]  hold : raison
- *   qui interdit une hausse aujourd'hui ; coachName : qui a prévu la charge (sans lui, textes neutres : « Comme prévu
+ * @param {{ exercise?:Exercise|null, hold?:string, ask?:boolean, coachName?:string, block?:string, level?:string, help?:TargetHelp }} [opts]  hold : raison
+ *   qui interdit une hausse aujourd'hui ; ask : cette raison est l'accord du coach, qu'un retour à une charge déjà faite
+ *   n'attend pas ; coachName : qui a prévu la charge (sans lui, textes neutres : « Comme prévu
  *   dans ton programme. ») ; block : type du bloc (« mobilite » : échauffement, consigne de mobilité pour tout exercice) ;
  *   level : niveau de l'élève (« essentiel » : premier poids donné en repère concret, voir `calibrageWhy`) ; help : le
  *   même exercice fait ailleurs, et la coupure éventuelle (sans lui : la ligne seule, sans reprise)
@@ -305,24 +319,115 @@ export function nextTarget(hist, item, rules, opts = {}) {
   const ex = opts.exercise === undefined ? getExercise(item && item.exerciseId) : opts.exercise;
   const set = coachSetting(item, hist);
   const help = opts.help;
-  let t = rawTarget(item ? sinceChoice(hist, item) : hist, item, R, ex, opts.coachName, opts.block, opts.level, set, help && help.goal);
   let own = true;
-  if (help && help.elsewhere && !t.last && (t.kind === "calibrage" || (t.kind === "premiere" && isNum(t.reps) && !isNum(t.kg)))) {
+  // Charge en « % du max » : le plan du coach, dès que le max est connu ; sinon la première fois sert à le trouver.
+  let t = help && help.max && !help.noLoad && byPercent(item, ex) && !isNum(set.kg) && opts.block !== "mobilite" ? pctTarget(hist, item, /** @type {Exercise} */ (ex), R, help, opts) : null;
+  if (t) own = usableOf(hist).length > 0;
+  else t = rawTarget(item ? sinceChoice(hist, item) : hist, item, R, ex, opts.coachName, opts.block, opts.level, set, help && help.goal, !!help && help.noLoad);
+  // Fait sans poids la dernière fois (oubli, vacances, chez soi) alors qu'il l'était avant : son poids revient.
+  let known = false;
+  if (help && help.loaded && !help.noLoad && !t.of && t.last && t.kind !== "choisie" && !isNum(set.kg)) {
+    const k = loadedTarget(t, hist, item, ex, R, help);
+    if (k) { t = k; known = true; }
+  }
+  if (help && help.elsewhere && !t.last && !t.of && (t.kind === "calibrage" || (t.kind === "premiere" && isNum(t.reps) && !isNum(t.kg)))) {
     const k = knownTarget(t, help.elsewhere(), item, ex);
     if (k) { t = k; own = false; }
   }
   // Première fois depuis une coupure : plus léger que la dernière fois, jamais plus lourd (sauf choix du coach).
-  if (help && help.back && t.last && (t.kind !== "prevu" || (isNum(t.m) && !(ex && ex.region === "mobilite") && opts.block !== "mobilite"))) {
+  if (help && help.back && t.last && !known && (t.kind !== "prevu" || (isNum(t.m) && !(ex && ex.region === "mobilite") && opts.block !== "mobilite"))) {
     const back = help.back(t.last.date, own);
     if (back) return backTarget(t, item, ex, R, back);
   }
   // Hausse retenue aujourd'hui : la charge de la dernière fois (celle choisie par le coach au-dessus aussi, venue d'une
   // séance sans charge : sans charge).
-  if (opts.hold && t.increase && (isNum(t.lastKg) || t.kind === "choisie")) {
-    return { ...t, kg: t.lastKg, kind: "maintien", increase: false, held: true, why: opts.hold };
+  if (opts.hold && t.increase && (isNum(t.lastKg) || t.kind === "choisie") && !(opts.ask && known)) {
+    const range = rangeOf(item);
+    /** @type {Target} */
+    const out = { ...t, kg: t.lastKg || undefined, kind: "maintien", increase: false, held: true, why: opts.hold };
+    if (t.lastKg === 0 && range) out.reps = range[1]; // sans poids la dernière fois : comme la dernière fois
+    delete out.say;
+    return out;
   }
   // Premier poids un jour sans hausse (séance prudente, douleur, semaine allégée) : jamais « prends un peu plus ».
   if (opts.hold && t.kind === "calibrage") return { ...t, why: calibrageWhy(ex, opts.level, true) };
+  // Plan en « % du max », max pas encore connu : cette première charge servira à le calculer.
+  if (t.kind === "calibrage" && help && help.max && byPercent(item, ex) && opts.level !== "essentiel") {
+    return { ...t, why: `${t.why} Tes ${num(/** @type {number} */ (item.pct))} % du max seront calculés d'après cette séance.` };
+  }
+  return t;
+}
+
+/**
+ * Exercice fait sans poids la dernière fois, avec avant (`TargetHelp.loaded`) : la charge d'avant, allégée comme après une
+ * coupure si elle date (`repriseCut`). null : la dernière fois sans poids a été dure, le coach l'a voulue sans charge
+ * depuis, ou jamais fait avec.
+ * @param {Target} t @param {HistEntry[]} hist @param {Item} item @param {Exercise|null|undefined} ex @param {CoachRules} R
+ * @param {TargetHelp} help @returns {Target|null}
+ */
+function loadedTarget(t, hist, item, ex, R, help) {
+  if (!ex || ex.load !== "charge" || ex.unit !== "reps") return null;
+  const last = usableOf(hist).pop();
+  const range = rangeOf(item);
+  if (!last || !range || topOf(last.sets, "kg") > 0 || bestSets(last).reps < range[0] || !last.sets.every(feelOk)) return null;
+  const was = /** @type {NonNullable<TargetHelp["loaded"]>} */ (help.loaded)();
+  if (!was || (isNum(item.kgAt) && was.entry.sets.every(s => !isNum(s.at) || s.at <= /** @type {number} */ (item.kgAt)))) return null;
+  const from = topOf(was.entry.sets, "kg"), inc = incrementFor(ex), hand = handOf(ex);
+  // Une semaine de plus qu'une vraie coupure : un exercice fait une fois par semaine, sans poids une seule fois, n'a rien perdu.
+  const cut = R.reprise === "meme" ? 0 : repriseCut(was.days - 7);
+  const kg = Math.max(Math.min(from, minKg(ex)), round05(from - Math.round((from * cut) / inc) * inc));
+  const why = kg < from ? `Avec du poids, il y a ${breakWords(was.days)} : ${kgTxt(from)}${hand}. On reprend à ${kgTxt(kg)}, le temps de te réhabituer.`
+    : `Sans poids la dernière fois : on reprend à ${kgTxt(kg)}${hand}.`;
+  return { ...t, kg, reps: range[0], lastKg: 0, kind: kg < from ? "reprise" : "maintien", increase: true, why, say: true };
+}
+
+/**
+ * Un pourcentage du max en kilos, au cran le plus proche ; une barre ne descend pas sous elle-même.
+ * @param {number} maxKg @param {number} pct @param {Exercise} ex
+ */
+export function percentKg(maxKg, pct, ex) {
+  const inc = incrementFor(ex);
+  const kg = round05(Math.round((maxKg * pct) / 100 / inc) * inc) || inc;
+  return ex.equipment.includes("barre") && maxKg > BAR_KG ? Math.max(BAR_KG, kg) : kg;
+}
+
+/**
+ * Charge en « % du max » (« 5 × 5 à 75 % du max ») : le pourcentage du plan appliqué au max de l'élève (engine/max.js), au
+ * cran le plus proche. Une séance ratée la dernière fois : pas plus lourd aujourd'hui ; après des séances ratées ou une
+ * reprise, la charge remonte vers celle du plan, la moitié du chemin à la fois (`climbKg`). null : max inconnu.
+ * @param {HistEntry[]} hist  séances de cette ligne @param {Item} item @param {Exercise} ex @param {CoachRules} R
+ * @param {TargetHelp} help @param {{ coachName?:string, level?:string }} opts @returns {Target|null}
+ */
+function pctTarget(hist, item, ex, R, help, opts) {
+  const found = /** @type {NonNullable<TargetHelp["max"]>} */ (help.max)(!R.autoProgression);
+  const max = found.ref;
+  if (!max) return null;
+  const pct = /** @type {number} */ (item.pct), inc = incrementFor(ex), hand = handOf(ex);
+  const last = usableOf(hist).pop() || found.recent[found.recent.length - 1];
+  const lastKg = last ? topOf(last.sets, "kg") : 0;
+  const plan = percentKg(max.kg, pct, ex);
+  const range = rangeOf(item);
+  /** @type {Target} */
+  const t = { kg: plan, kind: "pourcent", increase: false, why: "", of: { ...max, pct } };
+  if (range) t.reps = range[0];
+  if (isNum(item.rir)) t.rir = item.rir;
+  if (last) t.last = summary(last);
+  const words = opts.level === "essentiel";
+  const said = max.tired ? `Deux séances très dures : ton max est estimé plus bas pour l'instant (${kgTxt(Math.round(max.kg))}).`
+    : max.by === "coach" ? `ton max${opts.coachName ? `, noté par ${opts.coachName}` : ""} (${kgTxt(max.kg)})` : `ton max, estimé à ${kgTxt(Math.round(max.kg))}`;
+  t.why = words ? `Charge calculée pour toi : ${kgTxt(plan)}${hand}.`
+    : max.tired ? `${said} ${num(pct)} % : ${kgTxt(plan)}${hand}.` : `${num(pct)} % de ${said} : ${kgTxt(plan)}${hand}.`;
+  if (!(lastKg > 0)) return t;
+  t.lastKg = lastKg;
+  if (plan <= lastKg) return t;
+  if (last && missedReps(last, found.lowOf)) {
+    return { ...t, kg: lastKg, why: `Séance dure la dernière fois : on garde ${kgTxt(lastKg)}${hand}${range ? `, vise ${n0(range[0])} répétitions propres` : ""}.` };
+  }
+  t.increase = true;
+  if ((help.goal && last && help.goal(last.date) > lastKg) || found.recent.slice(-4).some(h => missedReps(h, found.lowOf))) {
+    const kg = climbKg(lastKg, plan, inc);
+    if (kg < plan) return { ...t, kg, why: words ? `Charge calculée pour toi : ${kgTxt(kg)}${hand}.` : `On remonte vers les ${num(pct)} % de ton max (${kgTxt(plan)}) : ${kgTxt(kg)}${hand} cette fois.` };
+  }
   return t;
 }
 
@@ -394,9 +499,9 @@ function backTarget(t, item, ex, R, back) {
   if (from > 0) {
     const inc = incrementFor(ex);
     let kg = round05(from - Math.round((from * cut) / inc) * inc);
-    if (!(kg > 0)) kg = from;
-    if (ex && Array.isArray(ex.equipment) && ex.equipment.includes("barre") && from >= BAR_KG) kg = Math.max(BAR_KG, kg);
+    kg = Math.max(Math.min(from, minKg(ex)), kg); // jamais sous la barre seule, le premier poids de l'appareil…
     out.kg = kg;
+    if (!back.whole) out.say = true;
     const range = rangeOf(item);
     if (range) out.reps = range[0];
     out.why = kg < from ? `${since} : ${kgTxt(kg)} au lieu de ${kgTxt(from)}${handOf(ex)}, le temps de te réhabituer.` : `${since} : on garde ${kgTxt(from)}${handOf(ex)}, sans forcer.`;
@@ -421,9 +526,6 @@ function backTarget(t, item, ex, R, back) {
   }
   return t;
 }
-/** Barre olympique, seule (kg) : une reprise à la barre ne descend pas en dessous. */
-const BAR_KG = 20;
-
 /**
  * Charge d'un exercice juste avant une coupure récente (`lastBreak`), s'il a été refait depuis (`last`) ; 0 sinon.
  * @param {Record<string, Day>} D @param {string|null} itemId @param {string|null|undefined} exId @param {string} last
@@ -437,12 +539,25 @@ export function goalKg(D, itemId, exId, last, before, itemExerciseId) {
 }
 
 /**
+ * Dernière séance d'un exercice faite avec du poids, avant le jour `before`, et les jours jusqu'à `key` ; null : jamais.
+ * @param {Record<string, Day>} D @param {string|null} itemId @param {string|null|undefined} exId @param {string} before
+ * @param {string} key @param {string} [itemExerciseId]
+ */
+export function loadedBefore(D, itemId, exId, before, key, itemExerciseId) {
+  const list = usableOf(itemHistory(D, itemId, exId, before, 60, itemExerciseId)).filter(h => topOf(h.sets, "kg") > 0);
+  const entry = list[list.length - 1];
+  return entry ? { entry, days: dn(key) - dn(entry.date) } : null;
+}
+
+/**
  * Ce que la séance du jour, la fiche et l'éditeur savent d'un exercice en plus de sa ligne, le jour `key` (`TargetHelp`).
  * @param {Client} c @param {Record<string, Day>} D @param {Item} it @param {string|null} itemId  null : exercice de remplacement
  * @param {string|null|undefined} exId  exercice vraiment fait @param {string} key  jour de la séance
- * @param {string} before  jour exclu de l'historique (le jour même, ou le lendemain) @returns {TargetHelp}
+ * @param {string} before  jour exclu de l'historique (le jour même, ou le lendemain)
+ * @param {Program|null|undefined} [program]  programme de la ligne (début et répétitions prévues, pour un « % du max »)
+ * @returns {TargetHelp}
  */
-export const targetHelp = (c, D, it, itemId, exId, key, before) => ({
+export const targetHelp = (c, D, it, itemId, exId, key, before, program) => ({
   elsewhere: () => (itemId && exId ? itemHistory(D, null, exId, before, 3) : []),
   back: (last, own) => {
     const br = breakFor(D, own ? itemId : null, last, key);
@@ -450,6 +565,15 @@ export const targetHelp = (c, D, it, itemId, exId, key, before) => ({
     return { ...br, chosen: isNum(it.kgAt) && choiceKnown(it.kgAt, br.since, pausesOf(c, D, key), tzOf(c)) };
   },
   goal: last => goalKg(D, itemId, exId, last, before, it.exerciseId),
+  loaded: () => loadedBefore(D, itemId, exId, before, key, it.exerciseId),
+  noLoad: !canLoad(c),
+  max: fixed => {
+    const recent = exId ? usableOf(itemHistory(D, null, exId, before, 90)) : [];
+    const lows = program ? itemsById(program) : new Map();
+    const lowOf = (/** @type {string} */ id) => { const r = rangeOf(lows.get(id)); return r ? r[0] : undefined; };
+    const noted = exId && c.maxes && typeof c.maxes === "object" ? c.maxes[exId] : null;
+    return { ref: maxRef(noted, recent, { lowOf, start: fixed ? programStart(c, program).key : null }), recent, lowOf };
+  },
 });
 
 /**
@@ -459,9 +583,10 @@ export const targetHelp = (c, D, it, itemId, exId, key, before) => ({
  * @param {string} [level]  niveau de l'élève
  * @param {{ kg?:number, sec?:number }} [set]  réglages choisis par le coach encore en vigueur (`coachSetting`)
  * @param {(last: string) => number} [goalOf]  charge d'avant une coupure récente (`TargetHelp.goal`)
+ * @param {boolean} [noLoad]  rien pour charger : répétitions seulement
  * @returns {Target}
  */
-function rawTarget(hist, item, R, ex, coachName, block, level, set = {}, goalOf) {
+function rawTarget(hist, item, R, ex, coachName, block, level, set = {}, goalOf, noLoad = false) {
   const it = item || /** @type {Item} */ ({ id: "", name: "" });
   const unit = ex ? ex.unit : isNum(it.sec) ? "sec" : isNum(it.m) ? "m" : "reps";
   const reps = Array.isArray(it.reps) && it.reps.length === 2 && isNum(it.reps[0]) && isNum(it.reps[1]) ? it.reps : null;
@@ -472,7 +597,7 @@ function rawTarget(hist, item, R, ex, coachName, block, level, set = {}, goalOf)
   const usable = usableOf(hist);
   const last = usable[usable.length - 1];
   const inc = incrementFor(ex);
-  const loadable = ex ? ex.load === "charge" : isNum(it.kg);
+  const loadable = !noLoad && (ex ? ex.load === "charge" : isNum(it.kg));
   /** @type {Partial<Target>} */
   const base = {};
   if (isNum(it.rir)) base.rir = it.rir;
@@ -521,7 +646,7 @@ function rawTarget(hist, item, R, ex, coachName, block, level, set = {}, goalOf)
       ? (coachName ? `Charge choisie par ${coachName} : ${kgTxt(k)}${handOf(ex)}.` : `Charge choisie dans ton programme : ${kgTxt(k)}${handOf(ex)}.`)
       : (coachName ? `Sans charge cette fois, à la demande de ${coachName}.` : "Sans charge cette fois, comme prévu dans ton programme.");
     /** @type {Target} */
-    const t = { ...base, reps: lo, kind: "choisie", increase: isNum(prevKg) && k > prevKg, why };
+    const t = { ...base, reps: lo, kind: "choisie", increase: isNum(prevKg) && k > prevKg, why, say: true };
     if (k > 0) t.kg = k;
     if (isNum(prevKg) && prevKg > 0) t.lastKg = prevKg;
     if (last) t.last = summary(last);
@@ -544,6 +669,16 @@ function rawTarget(hist, item, R, ex, coachName, block, level, set = {}, goalOf)
     // Poids du corps : on progresse en répétitions.
     if (!lo || !hi) return { ...out, reps: minReps || undefined, kind: "maintien", increase: false, why: minReps ? `Vise au moins ${n0(minReps)} répétitions.` : "Fais-le proprement, à ton rythme." };
     const r = Math.min(hi, Math.max(lo, minReps + 1));
+    // Exercice à charge fait sans poids, toutes les séries en haut de la fourchette : le premier poids, dès que c'est facile
+    // ou à la deuxième séance (VE-15).
+    if (loadable && ex && minReps >= hi && countOk && atKg.every(feelOk)) {
+      const before = usable[usable.length - 2];
+      const again = !!before && topOf(before.sets, "kg") === 0 && bestSets(before).reps >= hi;
+      if (again || atKg.filter(isEasy).length * 2 > atKg.length) {
+        const first = firstLoad(ex);
+        return { ...out, kg: first.kg, reps: lo, lastKg: 0, kind: "hausse", increase: true, why: `Tes séries passent bien sans poids : essaie ${first.say}.`, say: true };
+      }
+    }
     // « Ralentis la descente » : un conseil de force, pas de cardio (ni d'exercice inconnu).
     const force = !!ex && (ex.region === "haut" || ex.region === "bas" || ex.region === "tronc");
     if (minReps >= hi && countOk) return { ...out, reps: hi, kind: "maintien", increase: false, why: `Toutes tes séries à ${n0(hi)} répétitions : bravo !${force ? " Ralentis la descente pour corser." : ""}` };
@@ -559,9 +694,16 @@ function rawTarget(hist, item, R, ex, coachName, block, level, set = {}, goalOf)
   };
   const prev = usable[usable.length - 2];
   const up = round05(lastKg + inc);
-  const down = round05(Math.max(0, lastKg - inc));
+  const floor = Math.min(lastKg, minKg(ex)); // la barre seule, le plus petit haltère… : on ne descend pas en dessous
+  const down = round05(Math.max(floor, lastKg - inc));
   const hausse = (/** @type {string} */ why) => ({ ...out, kg: up, reps: low, lastKg, kind: /** @type {'hausse'} */ ("hausse"), increase: true, why });
-  const baisse = () => ({ ...out, kg: down, reps: low, lastKg, kind: /** @type {'baisse'} */ ("baisse"), increase: false, why: `Deux séances difficiles à ${kgTxt(lastKg)} : on redescend à ${kgTxt(down)} pour repartir proprement.` });
+  const baisse = () => ({ ...out, kg: down, reps: low, lastKg, kind: /** @type {'baisse'} */ ("baisse"), increase: false, why: `Deux séances difficiles à ${kgTxt(lastKg)} : on redescend à ${kgTxt(down)} pour repartir proprement.`, say: true });
+  // Déjà la plus petite charge, et encore ratée : moins de répétitions, une de plus que la dernière fois, puis on remonte.
+  const least = (/** @type {boolean} */ twice) => {
+    const r = Math.max(1, Math.min(low, minReps + 1));
+    return { ...out, kg: lastKg, reps: r, lastKg, kind: /** @type {'maintien'} */ ("maintien"), increase: false, say: true,
+      why: `C'est déjà la plus petite charge${ex && ex.equipment.includes("barre") ? " (la barre seule)" : ""} : vise ${n0(r)} ${r > 1 ? "répétitions" : "répétition"}, une de plus à chaque fois.${twice ? " Trop dur ? « Remplacer » te propose un exercice plus simple." : ""}` };
+  };
   const garde = () => ({ ...out, kg: lastKg, reps: low, lastKg, kind: /** @type {'maintien'} */ ("maintien"), increase: false, why: `Séance dure la dernière fois : on garde ${kgTxt(lastKg)}, vise ${n0(low)} répétitions propres.` });
   // Remontée après une coupure (`climbKg`) : tant que la séance passe (bas de la fourchette tenu, sans série dure) et que
   // la charge d'avant n'est pas retrouvée ; ensuite, la progression normale.
@@ -573,12 +715,14 @@ function rawTarget(hist, item, R, ex, coachName, block, level, set = {}, goalOf)
   if (R.progression === "lineaire") {
     const ok = countOk && minReps >= low && !atKg.some(s => isHard(s) && (isNum(s.reps) ? s.reps : 0) < low);
     if (ok) return hausse(`Séance réussie à ${kgTxt(lastKg)} : +${kgTxt(inc)} cette fois.`);
+    if (failed(last) && down === lastKg) return least(failed(prev));
     if (failed(last) && failed(prev)) return baisse();
     return garde();
   }
   if (R.progression === "ressenti") {
     const easy = atKg.filter(isEasy).length, hard = atKg.filter(isHard).length;
     if (countOk && easy * 2 > atKg.length && minReps >= low) return hausse(`Séries faciles la dernière fois : +${kgTxt(inc)}.`);
+    if (failed(last) && down === lastKg) return least(failed(prev));
     if (failed(last) && failed(prev)) return baisse();
     if (hard * 2 > atKg.length) return garde();
     if (minReps >= high && countOk && atKg.every(feelOk)) return hausse(`Toutes tes séries à ${n0(high)} répétitions, sans forcer : +${kgTxt(inc)}.`);
@@ -587,6 +731,7 @@ function rawTarget(hist, item, R, ex, coachName, block, level, set = {}, goalOf)
   }
   // double progression (par défaut)
   if (countOk && minReps >= high && atKg.every(feelOk)) return hausse(`Toutes tes séries à ${n0(high)} répétitions la dernière fois : +${kgTxt(inc)}.`);
+  if (failed(last) && down === lastKg) return least(failed(prev));
   if (failed(last) && failed(prev)) return baisse();
   if (failed(last)) return garde();
   const r = Math.min(high, Math.max(low, minReps + 1));
@@ -620,23 +765,28 @@ function progressionDecision(decisions, clientId, itemId, logId) {
  * Raison qui retient une hausse d'après les séances passées (mêmes règles et mêmes mots que la séance du jour,
  * engine/session.js) : dernière séance adaptée, douleur sur la zone la dernière fois, hausse en attente de l'accord du
  * coach, refusée ou annulée. Rien quand une charge choisie par le coach est en vigueur : son choix, fait après ces
- * séances, est l'accord. "" : aucune.
+ * séances, est l'accord. `why` vide : aucune ; `ask` : c'est l'accord du coach qui manque, rien d'autre.
  * @param {Record<string, Day>} D @param {string} clientId @param {Item} it @param {Exercise|null|undefined} ex
  * @param {HistEntry[]} hist @param {Decision[]|undefined} decisions @param {CoachRules} R
  * @param {string|null} coach  prénom du coach (« ton coach » s'il est inconnu) ; null en solo
+ * @returns {{ why:string, ask?:boolean }}
  */
-function historyHold(D, clientId, it, ex, hist, decisions, R, coach) {
+export function historyHold(D, clientId, it, ex, hist, decisions, R, coach) {
   const lastH = usableOf(hist).pop();
-  if (!lastH || isNum(coachSetting(it, hist).kg)) return "";
-  const lastPain = painOf(D[lastH.date] && D[lastH.date].readiness);
-  if (lastH.mode && lastH.mode !== "normale" && !lastH.reprise) return "Dernière séance adaptée : on garde la même charge.";
-  if (lastPain && lastPain.score > 0 && ex && ex.zones.includes(lastPain.zone)) return `Douleur ${zoneAu(lastPain.zone)} la dernière fois : on garde la même charge.`;
+  if (!lastH || isNum(coachSetting(it, hist).kg)) return { why: "" };
+  const lastPain = ex ? painOn(D[lastH.date] && D[lastH.date].readiness, ex.zones) : null;
+  if (lastH.mode && lastH.mode !== "normale" && !lastH.reprise) return { why: "Dernière séance adaptée : on garde la même charge." };
+  if (lastPain) return { why: `Douleur ${zoneAu(lastPain.zone)} la dernière fois : on garde la même charge.` };
   const dec = progressionDecision(decisions, clientId, it.id, lastH.logId);
-  if (dec && dec.status === "proposee" && !R.autoProgression) return coach ? `Hausse proposée à ${coach} : même charge en attendant son accord.` : "Hausse en attente : même charge pour l'instant.";
-  if (dec && dec.status === "refusee") return coach ? `${coach === "ton coach" ? "Ton coach préfère" : `${coach} préfère`} garder la même charge pour l'instant.` : "Hausse écartée : même charge pour l'instant.";
-  if (dec && dec.status === "annulee") return "Hausse annulée : même charge.";
-  if (!dec && !R.autoProgression && lastH.by !== "coach") return coach ? `Hausse à valider par ${coach} : même charge pour l'instant.` : "Hausse en attente : même charge pour l'instant.";
-  return "";
+  const ask = (/** @type {string} */ why) => ({ why, ask: true });
+  if (byPercent(it, ex) && (!dec || dec.status === "proposee")) return { why: "" }; // le plan du coach en « % du max » : rien à valider
+  // Seule la règle d'aujourd'hui compte : en automatique, une hausse restée « proposée » ne bloque plus rien.
+  if (dec && dec.status === "proposee" && !R.autoProgression) return ask(coach ? `Hausse proposée à ${coach} : même charge en attendant son accord.` : "Hausse en attente : même charge pour l'instant.");
+  if (dec && dec.status === "refusee") return ask(coach ? `${coach === "ton coach" ? "Ton coach préfère" : `${coach} préfère`} garder la même charge pour l'instant.` : "Hausse écartée : même charge pour l'instant.");
+  if (dec && dec.status === "annulee") return ask("Hausse annulée : même charge.");
+  // Aucune hausse dans la file du coach (séance jamais terminée) : ne pas annoncer un accord que personne n'attend.
+  if (!dec && !R.autoProgression && lastH.by !== "coach") return ask(coach ? `Même charge pour l'instant : avec ${coach}, une hausse se valide d'abord.` : "Même charge pour l'instant.");
+  return { why: "" };
 }
 
 /**
@@ -665,9 +815,9 @@ export function nextTargets(world, clientId, program, now) {
         if (!it || typeof it.id !== "string") continue;
         const ex = getExercise(it.exerciseId);
         const hist = itemHistory(D, it.id, it.exerciseId || null, before, 3, it.exerciseId);
-        const hold = historyHold(D, c.id, it, ex, hist, world.decisions, R, coach);
-        const help = targetHelp(c, D, it, it.id, it.exerciseId || null, next, before);
-        out.set(it.id, nextTarget(hist, it, R, { exercise: ex || null, hold, coachName: coach || undefined, block: b.type, level: c.level, help }));
+        const { why: hold, ask } = historyHold(D, c.id, it, ex, hist, world.decisions, R, coach);
+        const help = targetHelp(c, D, it, it.id, it.exerciseId || null, next, before, program);
+        out.set(it.id, nextTarget(hist, it, R, { exercise: ex || null, hold, ask, coachName: coach || undefined, block: b.type, level: c.level, help }));
       }
     }
   }
@@ -677,8 +827,11 @@ export function nextTargets(world, clientId, program, now) {
 /**
  * Ce que l'éditeur montre d'un exercice d'élève, noté dans l'exercice (`cur`) : sa charge (kg, ou % du max) et sa
  * durée tenue, telles que sa prochaine séance les affichera (null : rien) ; `chosen` : c'est un choix du coach encore en
- * vigueur. À l'enregistrement, une valeur restée telle quelle n'est pas un nouveau choix du coach (`settleLoads`).
- * @typedef {{ kg?:number|null, pct?:number|null, sec?:number|null, chosen?:boolean }} Shown
+ * vigueur ; `of` : pour un « % du max », les kilos de sa prochaine séance (`kg`) et le max retenu (`max`), null si son max
+ * n'est pas encore connu. À l'enregistrement, une valeur restée telle quelle n'est pas un nouveau choix du coach
+ * (`settleLoads`).
+ * @typedef {{ kg?:number|null, pct?:number|null, sec?:number|null, chosen?:boolean,
+ *   of?:{ kg:number, max:import("./max.js").MaxRef }|null }} Shown
  */
 /** @typedef {Item & { cur?: Shown }} ShownItem */
 
@@ -811,7 +964,13 @@ export function showLoads(world, clientId, program, saved, now) {
     delete out.secAt;
     /** @type {Shown} */
     const cur = {};
-    if (load) {
+    if (load && byPercent(it, ex) && (t.of || !isNum(t.kg))) {
+      // « % du max » : le pourcentage reste ce que le coach règle ; les kilos qu'il donne se lisent à côté.
+      delete out.kg;
+      cur.kg = null;
+      cur.pct = nOrNull(out.pct);
+      cur.of = t.of && isNum(t.kg) ? { kg: /** @type {number} */ (t.kg), max: { kg: t.of.kg, by: t.of.by, ...(t.of.tired ? { tired: true } : {}), ...(t.of.live ? { live: t.of.live } : {}) } } : null;
+    } else if (load) {
       const kg = isNum(t.kg) && /** @type {number} */ (t.kg) > 0 ? /** @type {number} */ (t.kg) : null;
       if (kg !== null) { out.kg = kg; delete out.pct; } else delete out.kg;
       cur.kg = kg;
@@ -837,6 +996,37 @@ export function showLoads(world, clientId, program, saved, now) {
  */
 export function studentChanges(before, after, clientId, a, b, now) {
   return diffPrograms(showLoads(before, clientId, a, a, now), showLoads(after, clientId, b, b, now));
+}
+
+/**
+ * Exercices en « % du max » du programme d'un élève (et de son cycle suivant), avec son max sur chacun, pour que le coach
+ * les voie et les note au même endroit : `ref`, le max retenu aujourd'hui (engine/max.js) ; `noted`, celui qu'il a noté ;
+ * `proven`, ce que donnent ses séries ; `pcts`, les pourcentages du plan. Vide : aucun exercice en « % du max ».
+ * @param {World} world @param {string} clientId @param {number} now @param {(Program|null|undefined)[]} [programs]
+ * @returns {{ exerciseId:string, name:string, pcts:number[], ref:import("./max.js").MaxRef|null, noted:{kg:number, at:number}|null, proven:number }[]}
+ */
+export function percentMaxes(world, clientId, now, programs) {
+  const c = clientOf(world, clientId);
+  if (!c) return [];
+  const own = Array.isArray(world.programs) ? world.programs : [];
+  const next = c.nextProgram ? own.find(p => p && p.id === /** @type {any} */ (c.nextProgram).programId) : null;
+  const program = own.find(p => p && p.id === c.programId) || null;
+  const D = daysOf(world, clientId), before = shift(todayOf(c, now), 1), fixed = !rulesOf(world, clientId).autoProgression;
+  /** @type {Map<string, { exerciseId:string, name:string, pcts:number[], ref:import("./max.js").MaxRef|null, noted:{kg:number, at:number}|null, proven:number }>} */
+  const out = new Map();
+  for (const p of programs || [program, next]) {
+    for (const it of itemsById(p).values()) {
+      const ex = getExercise(it.exerciseId);
+      if (!ex || !byPercent(it, ex)) continue;
+      const pct = /** @type {number} */ (it.pct);
+      const seen = out.get(ex.id);
+      if (seen) { if (!seen.pcts.includes(pct)) seen.pcts.push(pct); continue; }
+      const found = /** @type {NonNullable<TargetHelp["max"]>} */ (targetHelp(c, D, it, null, ex.id, before, before, p).max)(fixed);
+      const noted = c.maxes && c.maxes[ex.id] ? c.maxes[ex.id] : null;
+      out.set(ex.id, { exerciseId: ex.id, name: ex.name, pcts: [pct], ref: found.ref, noted, proven: provenOf(found.recent) });
+    }
+  }
+  return [...out.values()];
 }
 
 /* ---------------- Records ---------------- */

@@ -6,16 +6,16 @@ import { html, useState, useEffect, useMemo, useRef } from "../../lib/html.js";
 import { store, useWorld } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
-import { fmtAgo, fmtLong, isKey, dayKey } from "../../lib/dates.js";
+import { fmtAgo, fmtLong, isKey, dayKey, addDays } from "../../lib/dates.js";
 import { cap } from "../../lib/format.js";
-import { clientOf, coachViewed, markSeen, setClientStatus, sessionInProgress, coachCycleView, programFor, daysOf, todayOf, programProgress } from "../../engine/index.js";
+import { clientOf, coachViewed, markSeen, setClientStatus, sessionInProgress, coachCycleView, programFor, daysOf, todayOf, programProgress, withCoachSince } from "../../engine/index.js";
 import { TopBar, IconButton, Avatar, Badge, Status, Notice, Button, Empty, Tabs, LinkButton } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { useClock, stateOf, useWide, fullName, reducedMotion } from "./queue-data.js";
 import { LEVEL_LABEL, FORMAT_LABEL, monthYear, withoutLabel, detailWithout, FICHE_TABS, ficheTab, progressText, withProgress, extraTags, keepUnits, deNom, openQuestion } from "./queue-logic.js";
-import { TodaySection, WeekSection, LogSessionSheet } from "./client-today.js";
+import { TodaySection, WeekSection, LogSessionSheet, lastUnnoted } from "./client-today.js";
 import { TrendsSection } from "./client-trends.js";
 import { ProgramSection } from "./client-program.js";
 import { ThreadSection } from "./client-thread.js";
@@ -23,6 +23,8 @@ import { HealthSection } from "./client-health.js";
 import { ActivitySection, NotesSection, NutritionSection } from "./client-admin.js";
 import { hasDraft, replyKey } from "./queue-drafts.js";
 import { PauseSheet, EndSheet, exportDossier, TAP_GUARD_MS } from "./client-status.js";
+import { EditSheet } from "./client-edit.js";
+import { SessionSheet } from "./client-sessions.js";
 import { StartFollowButton } from "./invite-share.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
@@ -102,6 +104,9 @@ function Fiche({ w, client, now, base }) {
   const [tab, setTab] = useState(start.tab);
   const [menu, setMenu] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
+  // « Modifier la fiche », et une séance ouverte depuis la fiche (C17).
+  const [editOpen, setEditOpen] = useState(false);
+  const [seen, setSeen] = useState(/** @type {{ date: string, logId: string }|null} */ (null));
   // Pause (jour de reprise) et fin du suivi (confirmation, dernier message) : une feuille avant d'agir.
   const [statusSheet, setStatusSheet] = useState(/** @type {''|'pause'|'fin'} */ (""));
   // Juste après « Reprendre le suivi » (menu ou encadré, qui disparaissent) : un second toucher involontaire est absorbé.
@@ -185,8 +190,14 @@ function Fiche({ w, client, now, base }) {
     const name = await exportDossier(w, client);
     if (name) { haptic("success"); toast(`Dossier prêt : ${name}.`, { tone: "ok", icon: "download" }); }
   };
-  const canLog = (client.format === "presentiel" || client.format === "hybride") && !!programFor(w, id) && !paused && !waiting;
+  // « Séance faite avec moi » : en présentiel ou hybride ; dans le menu, deux semaines encore après un passage à distance
+  // (une séance oubliée d'avant le changement se note toujours pour son jour) ; en haut aussi, tant que la fiche la dit pas notée.
+  const logOk = !!programFor(w, id) && !paused && !waiting, canLog = logOk && (client.format === "presentiel" || client.format === "hybride");
+  const canLogLate = logOk && withCoachSince(client, addDays(todayOf(client, now), -14)), lateDay = !canLog && canLogLate ? lastUnnoted(w, client, now) : "";
+  const logTop = canLog || (!!lateDay && (state.label === "Absence" || state.label === "À noter"));
   const openLog = () => { setMenu(false); haptic("tap"); setLogOpen(true); };
+  const openEdit = () => { setMenu(false); haptic("tap"); setEditOpen(true); };
+  const openSession = (/** @type {string} */ date, /** @type {string} */ logId) => setSeen({ date, logId });
   // Nom provisoire (K11, « Nouvel élève ») : jamais repris dans une phrase ni dans un message.
   const provisional = !!client.provisionalName;
   const who = provisional ? "ton élève" : first;
@@ -194,8 +205,8 @@ function Fiche({ w, client, now, base }) {
 
   /** @type {Record<string, () => any>} */
   const bodies = {
-    aujourdhui: () => html`<${TodaySection} w=${w} client=${client} now=${now} waiting=${waiting} />`,
-    semaine: () => html`<${WeekSection} w=${w} client=${client} now=${now} />`,
+    aujourdhui: () => html`<${TodaySection} w=${w} client=${client} now=${now} waiting=${waiting} onOpen=${openSession} />`,
+    semaine: () => html`<${WeekSection} w=${w} client=${client} now=${now} onOpen=${openSession} />`,
     tendances: () => html`<${TrendsSection} w=${w} client=${client} now=${now} />`,
     programme: () => html`<${ProgramSection} w=${w} client=${client} base=${base} now=${now} />`,
     fil: () => html`<${ThreadSection} w=${w} client=${client} now=${now} focusKey=${focusKey} />`,
@@ -234,7 +245,8 @@ function Fiche({ w, client, now, base }) {
       <header class="ca-fhead">
         <${Avatar} person=${client} size="xl" presence=${live ? "live" : null} />
         <div class="grow stack" style="--gap:6px">
-          <div class="h2 wrap-any ca-fname" ref=${nameRef}>${name}</div>
+          <div class="ca-fname-row"><div class="h2 wrap-any ca-fname" ref=${nameRef}>${name}</div>
+            <${IconButton} icon="pencil" label="Modifier la fiche" onClick=${openEdit} /></div>
           ${client.goal && client.goal.label && html`<p class="sub wrap-any ca-goal"><${Icon} name="target" class="ca-inline" />${client.goal.label}</p>`}
           <div class="ca-chips">
             <${Badge} tone="accent">${LEVEL_LABEL[client.level] || "Essentiel"}<//>
@@ -242,7 +254,7 @@ function Fiche({ w, client, now, base }) {
             ${client.format && html`<span class="ca-pill">${FORMAT_LABEL[client.format] || ""}</span>`}
             ${extraTags(client).map(t => html`<span key=${t} class="ca-pill">${cap(t)}</span>`)}
           </div>
-          ${canLog && html`<div class="ca-fhead-acts"><${Button} kind="secondary" icon="users" onClick=${openLog}>Séance faite avec moi<//></div>`}
+          ${logTop && html`<div class="ca-fhead-acts"><${Button} kind="secondary" icon="users" onClick=${openLog}>Séance faite avec moi<//></div>`}
         </div>
       </header>
 
@@ -280,8 +292,10 @@ function Fiche({ w, client, now, base }) {
   </div>`,
   menu && html`<div key="menu" class="ca-scope"><${Sheet} open=${true} onClose=${() => setMenu(false)} title=${first}>
     <div class="list plain ca-menu ca-scope">
-      ${canLog && html`<button type="button" class="row" onClick=${openLog}><span class="tile" aria-hidden="true"><${Icon} name="users" /></span>
-        <span class="grow stack" style="--gap:2px"><span class="title">Séance faite avec moi</span><span class="subline">Noter une séance en présentiel, charges et effort compris.</span></span></button>`}
+      <button type="button" class="row" onClick=${openEdit}><span class="tile" aria-hidden="true"><${Icon} name="user" /></span>
+        <span class="grow stack" style="--gap:2px"><span class="title">Modifier la fiche</span><span class="subline">Nom, format, suivi dans l'app, objectif.</span></span></button>
+      ${canLogLate && html`<button type="button" class="row" onClick=${openLog}><span class="tile" aria-hidden="true"><${Icon} name="users" /></span>
+        <span class="grow stack" style="--gap:2px"><span class="title">Séance faite avec moi</span><span class="subline">Aujourd'hui, ou une séance oubliée des deux dernières semaines.</span></span></button>`}
       ${client.invite && html`<button type="button" class="row" onClick=${invite}><span class="tile" aria-hidden="true"><${Icon} name="share-2" /></span>
         <span class="grow stack" style="--gap:2px"><span class="title">Revoir l'invitation</span><span class="subline">${waiting ? "QR code et lien à renvoyer." : "Son QR code et son lien d'invitation."}</span></span></button>`}
       <button type="button" class="row" onClick=${() => { setMenu(false); nav.go(`${base}/programme/${encodeURIComponent((programFor(w, client.id) || { id: "" }).id)}`); }} disabled=${!programFor(w, client.id)}>
@@ -299,7 +313,9 @@ function Fiche({ w, client, now, base }) {
       <p class="xs muted ca-menu-note">WhatsApp s'ouvre sans numéro : choisis ${who} dans tes contacts.</p>
     </div>
   <//></div>`,
-  logOpen && html`<div key="log" class="ca-scope"><${LogSessionSheet} w=${w} clientId=${id} now=${now} onClose=${() => setLogOpen(false)} /></div>`,
+  logOpen && html`<div key="log" class="ca-scope"><${LogSessionSheet} w=${w} clientId=${id} date=${lateDay || undefined} now=${now} onClose=${() => setLogOpen(false)} onWrite=${() => { setLogOpen(false); write(); }} /></div>`,
+  seen && html`<div key="seance" class="ca-scope"><${SessionSheet} w=${w} clientId=${id} date=${seen.date} logId=${seen.logId} now=${now} onClose=${() => setSeen(null)} onWrite=${write} /></div>`,
+  editOpen && html`<div key="fiche-edit" class="ca-scope"><${EditSheet} w=${w} client=${client} now=${now} waiting=${waiting} onClose=${() => setEditOpen(false)} /></div>`,
   guard > 0 && html`<div key="guard" class="ca-tapguard" aria-hidden="true"></div>`,
   statusSheet === "pause" && html`<div key="pause" class="ca-scope"><${PauseSheet} w=${w} client=${client} now=${now} onClose=${() => setStatusSheet("")} /></div>`,
   statusSheet === "fin" && html`<div key="fin" class="ca-scope"><${EndSheet} w=${w} client=${client} now=${now} waiting=${waiting} onClose=${() => setStatusSheet("")} /></div>`];

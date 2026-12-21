@@ -6,9 +6,9 @@ import { html, useState } from "../../lib/html.js";
 import { store, logError } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { addDays, diffDays, fmtLong, fmtShort, isKey } from "../../lib/dates.js";
-import { cleanText, plural } from "../../lib/format.js";
+import { cleanText, plural, eur } from "../../lib/format.js";
 import { saveText } from "../../lib/csv.js";
-import { setClientStatus, sendMessage, todayOf, coachTzOf, programProgress, endDot, daysOf, rulesOf, repriseOf, repriseCut } from "../../engine/index.js";
+import { setClientStatus, sendMessage, todayOf, coachTzOf, programProgress, endDot, daysOf, rulesOf, repriseOf, repriseCut, billOver, forfaitUsage, forfaitUnit } from "../../engine/index.js";
 import { Button, Chip, Chips, Field, TextArea, ToggleRow, List, Row } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
@@ -17,6 +17,7 @@ import { DateInput } from "./client-admin.js";
 import { deNom } from "./queue-logic.js";
 import { paymentsOf, pauseMoneyText } from "./activity-data.js";
 import { clientDossier, dossierName } from "./settings-backup.js";
+import { MoneyRow } from "./money-parts.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -179,17 +180,21 @@ export function EndSheet({ w, client, now, waiting, onClose }) {
   const [busy, setBusy] = useState(false);
   const msg = cleanText(text, 2000);
   const unpaid = paymentsOf(client).filter(p => p.status !== "paye").length;
+  // Séances au-delà du forfait : facturées en partant (coché), jamais oubliées en silence (C02).
+  const f = forfaitUsage(client.billing), owed = f && f.over ? Math.round(f.over * forfaitUnit(client.billing) * 100) / 100 : 0;
+  const [charge, setCharge] = useState(true);
   const go = () => {
     const t = Date.now();
     const sends = say && !waiting && !!msg;
-    const token = store.update(`Fin du suivi ${deNom(first)}`, x => {
+    const token = store.update(`Fin du suivi ${deNom(first)}`, x0 => {
+      const x = owed > 0 && charge ? billOver(x0, { clientId: client.id }, t) : x0;
       const n = sends ? sendMessage(x, { clientId: client.id, from: "coach", kind: "texte", text: msg }, t) : x;
       return setClientStatus(n, { clientId: client.id, status: "termine" }, t);
     });
     onClose();
     if (!token) return;
     haptic("success");
-    toast(waiting ? `Invitation ${deNom(first)} retirée.` : `Suivi ${deNom(first)} terminé${sends ? ", ton dernier message est parti" : ""} : son historique reste consultable.`,
+    toast(waiting ? `Invitation ${deNom(first)} retirée.` : `Suivi ${deNom(first)} terminé${sends ? ", ton dernier message est parti" : ""} : son historique reste consultable.${owed > 0 && charge ? ` ${eur(owed)} en attente dans Activité.` : ""}`,
       { tone: "ok", undo: () => store.revert(token) });
   };
   const dossier = async () => {
@@ -204,6 +209,8 @@ export function EndSheet({ w, client, now, waiting, onClose }) {
     <div class="stack ca-scope" style="--gap:14px">
       <p class="small sub" style="margin:0">${waiting ? `${first} n'a pas encore ouvert son lien : son invitation ne sert plus. Annulable juste après.`
         : `Plus de séances prévues, de bilans ni de relances. Son historique reste dans sa fiche, et tu peux reprendre le suivi plus tard.${unpaid ? ` ${plural(unpaid, "paiement encore en attente", "paiements encore en attente")} : ${unpaid > 1 ? "ils restent" : "il reste"} dans Activité.` : ""}`}</p>
+      ${owed > 0 && html`<${MoneyRow} icon="clock" tone="warn" title=${`Facturer ${eur(owed)}`} checked=${charge} onChange=${setCharge}
+        sub=${`${f && f.over > 1 ? `Ses ${f.over} séances` : "Sa séance"} au-delà du forfait${charge ? ", « en attente » dans Activité." : f && f.over > 1 ? " : elles ne seront plus demandées." : " : elle ne sera plus demandée."}`} />`}
       ${!waiting && html`<${List}>
         <${ToggleRow} title="Un dernier message" checked=${say} onChange=${setSay}
           sub=${say ? "Relis-le : il part dans votre fil quand tu termines." : "Rien ne part : le suivi se termine sans message."} />

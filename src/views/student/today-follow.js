@@ -7,18 +7,20 @@
      `StrongAsk`) : la question passe avant « Commencer », ici et dans l'aperçu de la séance (session.js). Une réponse en un
      toucher suffit ; jusque-là, la zone reste ménagée d'office (moteur).
    - « Tu vas mieux ? » le lendemain d'un jour malade (EQ-31) : séance normale, version douce, ou encore repos.
-   - « Content de te revoir » après deux jours ou plus sans rien (ED-18) : pas de rattrapage, pas de reproche. */
+   - « Content de te revoir » après deux jours ou plus sans rien (ED-18), si quelque chose s'est vraiment arrêté
+     (`realReturn`) : pas de rattrapage, pas de reproche. */
 import { html, useState } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { cap } from "../../lib/format.js";
-import { DAY_START, dayName, diffDays, fmtDM, tsAt, weekday } from "../../lib/dates.js";
+import { DAY_START, addDays, dayName, diffDays, fmtDM, mondayOf, tsAt, weekday } from "../../lib/dates.js";
 import * as E from "../../engine/index.js";
 import { Card, Notice } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { NB } from "./settings-words.js";
+import { noSessionYet } from "./session-plan.js";
 
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../lib/types.js").World} World */
@@ -315,6 +317,29 @@ export function awayDays(w, me, today) {
   const ref = Math.max(last, joined);
   if (!ref) return null;
   return Math.max(0, diffDays(E.todayOf(me, ref), today) - 1);
+}
+
+/**
+ * Un vrai retour, après au moins deux jours sans rien ? « Content de te revoir » seulement si quelque chose s'est arrêté :
+ * une séance prévue pas faite pendant ces jours-là, un jour malade ou en pause, ou rien de commencé encore. Le week-end
+ * d'une élève qui fait toutes ses séances n'est pas une absence : elle le lisait presque chaque lundi. Rythme libre : rien
+ * n'est prévu au jour le jour ; seule une semaine finie sans toutes ses séances, ou qui ne peut plus les tenir, compte.
+ * Rendez-vous en présentiel pas noté : l'app ne sait pas si l'élève est venu, elle ne dit rien avant une semaine.
+ * @param {World} w @param {Client} me @param {import("../../engine/agenda.js").Agenda} ag @param {string} today
+ * @param {number|null} away jours entiers sans rien (`awayDays`)
+ */
+export function realReturn(w, me, ag, today, away) {
+  if (away === null || away < 2) return false;
+  const days = E.daysOf(w, me.id) || {}, from = addDays(today, -away);
+  if (noSessionYet(days)) return true;
+  if (ag.days.some(d => d.date >= from && d.date < today && (d.paused || d.sick || (d.status === "manquee" && (!d.absent || away >= 7))))) return true;
+  if (ag.schedule.mode !== "souple") return false;
+  const program = E.programFor(w, me.id), week = mondayOf(today);
+  for (let m = mondayOf(from); m < week; m = addDays(m, 7)) {
+    const end = addDays(m, 6);
+    if (E.sessionsCounted(days, m, end, today) < E.plannedIn(me, program, days, m, end, today).planned) return true;
+  }
+  return from >= week && !(me.since > week) && (ag.schedule.perWeek || 3) - E.sessionsCounted(days, week, today, today) > diffDays(today, addDays(week, 6)) + 1;
 }
 
 /**

@@ -239,8 +239,8 @@ function Thread({ base, me, coach, prefill }) {
   /** Téléphone d'un élève invité (EQ-15) : rien ne part d'ici ; le fil le dit avant qu'on écrive, et après (« Gardé sur ce téléphone »). */
   const unreached = coachUnreached(w);
   const sentTxt = sentLabel(w);
-  /** Délai de réponse annoncé par le coach (« sous 24 h en semaine ») : dit discrètement sous son nom. */
-  const delay = cleanDelay(coach.replyDelay);
+  /** Délai de réponse annoncé par le coach (« sous 24 h en semaine ») : dit discrètement sous son nom, et sous le bilan. */
+  const delay = E.replyWords(coach);
   /** Envoi groupé (K3) : dit en tête de la bulle. */
   const group = groupLabel(coach);
   /** Dernier message du coach : son bouton « Réagir » reste visible (sur mobile, toucher une bulle ouvre aussi le choix). */
@@ -306,13 +306,6 @@ function Thread({ base, me, coach, prefill }) {
       </div>`}
     <//>
   </div>`;
-}
-
-/** Délai de réponse affichable (texte du coach, 60 caractères au plus), vide sinon. @param {unknown} v */
-function cleanDelay(v) {
-  if (typeof v !== "string") return "";
-  const t = v.replace(/\s+/g, " ").trim().slice(0, 60);
-  return t ? t[0].toLowerCase() + t.slice(1) : "";
 }
 
 /**

@@ -258,3 +258,21 @@
 .ca-pause-money svg { flex: none; margin-top: 2px; }
 /* Activité : les échéances suspendues par une pause, dites sous les chiffres du mois (NC-08). */
 .cc-held svg { color: var(--text-2); }
+
+/* lot v4-argent */
+/* « C'est pour quoi ? » (Ajouter un paiement) : le montant à droite du nom, jamais coupé (C05). */
+.ca-mopt-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.ca-mopt-top > .tnum { flex: none; white-space: nowrap; }
+.ca-mopt .ca-late { color: var(--danger); }
+/* « Garder 50 € à payer », « Compter 150 € pour la suite », « Facturer 144 € » : titre et phrase entiers, même à 320 px. */
+.ca-mrow .title { white-space: normal; }
+.ca-mrow .clamp2 { -webkit-line-clamp: 5; }
+/* Paiement pas encore payé, sur la fiche : son nom entier, puis le statut et « Marquer payé » sur leur ligne. */
+.ca-pay-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 10px; flex: 1 1 auto; padding: 0 14px 11px; }
+.ca-pay-foot .ca-pay-act { margin: 0; }
+/* Séances pas comptées : le nom, puis le geste ; sur un petit écran, le bouton passe dessous (C04). */
+.ca-uncounted-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.ca-uncounted-row > span { flex: 1 1 180px; min-width: 0; }
+.ca-uncounted.held button { pointer-events: none; }
+.ca-smoney { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.ca-smoney > p { flex: 1 1 180px; min-width: 0; margin: 0; }

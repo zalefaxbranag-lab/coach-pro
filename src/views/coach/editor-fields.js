@@ -7,7 +7,7 @@
 import { html, useState, useEffect, useRef, useLayoutEffect } from "../../lib/html.js";
 import { Icon } from "../../ui/icons.js";
 import { haptic } from "../../lib/haptics.js";
-import { num, parseNum } from "../../lib/format.js";
+import { num, parseTyped } from "../../lib/format.js";
 import { dayName } from "../../lib/dates.js";
 
 /** Arrondi propre au pas (évite 0,30000000004). @param {number} v @param {number} step */
@@ -41,14 +41,14 @@ export function NumField({ value, onChange, step = 1, min = 0, max = 9999, unit,
     setText(t);
     const s = t.trim();
     if (!s) { if (allowEmpty && has) onChange(null); return; }
-    const n = parseNum(s);
+    const n = parseTyped(s, unit);
     if (Number.isFinite(n) && n >= min && n <= max && n !== value) onChange(Math.round(n * 1000) / 1000);
   };
   const blur = () => {
     focused.current = false;
     const s = text.trim();
     if (!s) { if (!allowEmpty) setText(show(value)); return; }
-    const n = parseNum(s);
+    const n = parseTyped(s, unit);
     if (!Number.isFinite(n)) { setText(show(value)); return; }
     const v = Math.min(max, Math.max(min, Math.round(n * 1000) / 1000));
     setText(show(v));

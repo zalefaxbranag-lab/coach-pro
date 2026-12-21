@@ -5,9 +5,9 @@ import { TEMPLATES, getTemplate } from "../../src/domain/templates.js";
 import { getExercise } from "../../src/domain/exercises.js";
 import { BLOCK_TYPES, validateProgram, repairProgram, itemsOf, describeItem, describeBlock } from "../../src/domain/program.js";
 
-const IDS = ["tpl-fullbody-debutant", "tpl-reprise-douce", "tpl-haut-bas", "tpl-seche-expert", "tpl-renfo-coureur", "tpl-force-5x5", "tpl-perte-poids-circuit", "tpl-mobilite-sante"];
+const IDS = ["tpl-fullbody-debutant", "tpl-reprise-douce", "tpl-haut-bas", "tpl-seche-expert", "tpl-renfo-coureur", "tpl-force-5x5", "tpl-force-pourcent", "tpl-perte-poids-circuit", "tpl-mobilite-sante"];
 
-test("exactement les 8 modèles attendus, valides, version 1, bibliothèque", () => {
+test("exactement les 9 modèles attendus, valides, version 1, bibliothèque", () => {
   assert.deepEqual(TEMPLATES.map(t => t.id), IDS);
   for (const t of TEMPLATES) {
     assert.deepEqual(validateProgram(t), [], t.id);
@@ -94,8 +94,14 @@ test("chaque modèle respecte sa fiche", () => {
   const fo = T["tpl-force-5x5"];
   assert.equal(fo.level, "expert");
   assert.deepEqual(fo.schedule, { mode: "fixe", days: [1, 3, 5] });
-  assert.ok(items(fo).filter(i => i.pct).length >= 4, "%1RM");
+  assert.ok(items(fo).every(i => i.pct === undefined), "progression séance après séance : aucun pourcentage qui la figerait (engine/max.js)");
+  assert.match(fo.notes, /environ 75 % de ton maximum/, "le point de départ se dit dans les consignes");
   assert.ok(items(fo).filter(i => i.sets === 5 && i.reps && i.reps[0] === 5).length >= 4, "5 × 5");
+
+  const fp = T["tpl-force-pourcent"];
+  assert.deepEqual([fp.level, fp.weeks, fp.sessions.length], ["expert", 4, 12]);
+  assert.deepEqual(fp.sessions.filter(s => /^Séance A/.test(s.name)).map(s => s.blocks[1].items[0].pct), [70, 77.5, 85, 60], "trois semaines de plus en plus lourdes, puis allégée");
+  assert.match(fp.sessions[11].name, /^Séance C · semaine 4 \(allégée\)$/);
 
   const pp = T["tpl-perte-poids-circuit"];
   assert.equal(pp.level, "complet");
@@ -115,7 +121,7 @@ test("prescriptions réalistes", () => {
       if (it.sets) assert.ok(it.sets >= 1 && it.sets <= 5, `${it.id} séries`);
       if (it.restSec) assert.ok(it.restSec >= 30 && it.restSec <= 180, `${it.id} repos`);
       if (it.rir !== undefined) assert.ok(it.rir >= 0 && it.rir <= 3, `${it.id} RIR`);
-      if (it.pct) assert.ok(it.pct >= 60 && it.pct <= 90, `${it.id} %`);
+      if (it.pct) assert.ok(it.pct >= 50 && it.pct <= 90, `${it.id} %`);
     }
     if (t.level !== "expert") assert.ok(t.sessions.flatMap(itemsOf).every(i => i.rir === undefined && !i.tempo && !i.pct), `${t.id} : pas de RIR hors expert`);
   }

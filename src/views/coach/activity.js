@@ -355,7 +355,7 @@ function LateCard({ item, sentAt, now, onOpen, onPaid, onRemind }) {
         <span class="grow stack" style="--gap:4px">
           <span class="strong clamp1">${name}</span>
           <span class="cc-todo-line"><${Status} tone="danger" icon="triangle-alert" label=${`En retard de ${plural(item.daysLate, "jour")}`} />
-            <span class="small muted">échéance du ${dm(p.date)}</span></span>
+            <span class="small muted">${p.restOf ? "reste d'un paiement, " : ""}échéance du ${whole(dm(p.date))}</span></span>
           ${sentAt && html`<span class="small muted cc-sent"><${Icon} name="send" size=${14} /> Rappel envoyé ${fmtAgo(sentAt, now)}</span>`}
         </span>
       </button>
@@ -458,13 +458,13 @@ function Thresholds({ a, onBefore }) {
         <span class="mid-num">${money(a.total)}</span>
       </div>
     </div>
-    <div class="cc-before">
+    ${(a.before > 0 || !a.covered) && html`<div class="cc-before">
       ${a.before > 0
         ? html`<span class="small sub">${nb(`dont ${money(a.before)} avant ${APP_NAME} et ${money(a.ytd)} notés dans ${APP_NAME}`)}</span>
           <${Button} kind="ghost" size="s" icon="pencil" class="cc-before-edit" onClick=${onBefore} label=${`Modifier le montant encaissé en ${a.year} avant ${APP_NAME}`}>Modifier<//>`
         : html`<span class="small sub">${nb(`Déjà encaissé en ${a.year} avant ${APP_NAME} ?`)}</span>
           <${Button} kind="secondary" size="s" icon="plus" class="cc-before-edit" onClick=${onBefore}>Indiquer<//>`}
-    </div>
+    </div>`}
     <div class="cc-gauge mt16" role="img" aria-label=${`${money(a.total)} encaissés en ${a.year}${a.before > 0 ? `, dont ${money(a.before)} avant ${APP_NAME}` : ""}. ${ts.map(t => `${t.label} : ${eur(t.amount)}, atteinte à ${Math.round(t.ratio * 100)} %`).join(". ")}.`}>
       <div class=${`cc-gauge-track${alert ? " warn" : ""}`}>
         <i style=${`width:${(fill * 100).toFixed(2)}%`}></i>

@@ -14,14 +14,16 @@ import { joinFr } from "../lib/format.js";
 import { num } from "./util.js";
 import { fmtDM, mondayOf } from "../lib/dates.js";
 import { agenda, AGENDA_KINDS } from "./agenda.js";
-import { itemHistory, nextTarget, goalKg } from "./progression.js";
-import { painOf } from "./readiness.js";
+import { itemHistory, nextTarget, targetHelp } from "./progression.js";
+import { byPercent } from "./max.js";
+import { painOn } from "./readiness.js";
 import { repriseOf } from "./reprise.js";
 import { sharedPlan, HEALTH_RULE } from "./session.js";
 import { rulesOf, clientOf, daysOf, programFor, tzOf, at, shift, isNum, sessionOfLog, sessionItems, logsOf, setsOf, todayOf, endDot } from "./util.js";
 import { SeanceNom, laSeance, jourTxt, kgTxt, low } from "./words.js";
 import { arr, addDecision, addMessage, decisionOf, patchDecision } from "./ops.js";
 import { coachTargetsOf } from "./nutrition.js";
+import { coachWhy, coachSees } from "./shared.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Decision} Decision */
@@ -45,6 +47,7 @@ export const RULE_LABELS = {
   double: "Progression : double progression (ta règle).",
   lineaire: "Progression : linéaire (ta règle).",
   ressenti: "Progression : au ressenti (ta règle).",
+  pourcent: "Charge en pourcentage du max (ton programme).",
 };
 
 /** Identifiant stable d'une décision d'agenda. @param {string} clientId @param {string} kind @param {string} date */
@@ -193,26 +196,27 @@ export function progressionDecisions(world, clientId, date, logId, now) {
   if (log.stopReason || log.endReason === "douleur" || (log.by === "coach" && R.autoProgression)) return world;
   const session = sessionOfLog(world, clientId, log);
   if (!session) return world;
+  const client = clientOf(world, clientId), program = programFor(world, clientId);
   // Programme changé pendant la séance : rien à proposer pour un exercice qui n'y est plus.
-  const kept = log.session ? new Set(arr((programFor(world, clientId) || { sessions: [] }).sessions).flatMap(s => sessionItems(s).map(it => it.id))) : null;
-  const pain = painOf(day && day.readiness);
+  const kept = log.session ? new Set(arr((program || { sessions: [] }).sessions).flatMap(s => sessionItems(s).map(it => it.id))) : null;
   const subbed = new Set(arr(log.subs).map(s => s && s.itemId));
   const sets = setsOf(log);
   let w = world;
   for (const it of sessionItems(session)) {
     if (subbed.has(it.id) || !sets.some(s => s.itemId === it.id) || (kept && !kept.has(it.id))) continue;
     const ex = getExercise(it.exerciseId);
-    if (pain && pain.score > 0 && ex && ex.zones.includes(pain.zone)) continue;
+    if (ex && painOn(day && day.readiness, ex.zones)) continue;
     const before = shift(date, 1);
     const hist = itemHistory(days, it.id, it.exerciseId || null, before, 3, it.exerciseId);
-    const goal = (/** @type {string} */ last) => goalKg(days, it.id, it.exerciseId || null, last, before, it.exerciseId);
-    const t = nextTarget(hist, it, R, { exercise: ex || null, help: { goal } });
-    if ((t.kind !== "hausse" && t.kind !== "baisse") || !isNum(t.kg) || !isNum(t.lastKg)) continue;
-    const up = t.kind === "hausse";
+    // Comme la prochaine séance la montrera (remontée, retour à une charge d'avant, « % du max »), sans la coupure éventuelle.
+    const all = client ? targetHelp(client, days, it, it.id, it.exerciseId || null, before, before, program) : {};
+    const t = nextTarget(hist, it, R, { exercise: ex || null, coachName: byPercent(it, ex) ? coachFirst(world) || undefined : undefined, level: client ? client.level : undefined, help: { ...all, elsewhere: undefined, back: undefined } });
+    if ((t.kind !== "hausse" && t.kind !== "baisse" && !t.of) || !isNum(t.kg) || !isNum(t.lastKg) || t.kg === t.lastKg) continue;
+    const up = t.kg > t.lastKg;
     w = addDecision(w, {
       id: `dec_${clientId}_prog_${log.id}_${it.id}`, clientId, at: now, family: "progression", kind: up ? "hausse_charge" : "baisse_charge",
-      title: `${it.name} : ${kgTxt(t.lastKg)} → ${kgTxt(t.kg)}`, why: t.why, rule: RULE_LABELS[R.progression] || RULE_LABELS.double,
-      status: up && !R.autoProgression ? "proposee" : "appliquee",
+      title: `${it.name} : ${t.lastKg > 0 ? kgTxt(t.lastKg) : "sans poids"} → ${kgTxt(t.kg)}`, why: t.why, rule: t.of ? RULE_LABELS.pourcent : RULE_LABELS[R.progression] || RULE_LABELS.double,
+      status: up && !R.autoProgression && !t.of ? "proposee" : "appliquee",
       data: { itemId: it.id, logId: log.id, sessionId: log.sessionId, exerciseId: it.exerciseId || null, fromKg: t.lastKg, toKg: t.kg, date },
     });
   }
@@ -341,15 +345,19 @@ export function applyEffects(w, d, now) {
     return addMessage(w, { clientId: d.clientId, from: "app", at: now, kind: "evenement", text: `Nouvel objectif validé${coach ? ` par ${coach}` : ""} : ${num(kcal, 0)} kcal${protein ? ` et ${num(protein, 0)} g de protéines` : ""} par jour.`, decision: d.id }, now);
   }
   if (d.kind === "volume" && Array.isArray(data.items)) {
-    const p = arr(w.programs).find(x => x && x.id === data.programId);
-    if (!p) return w;
-    const want = new Map(data.items.map((/** @type {any} */ i) => [i.itemId, i]));
+    // Seulement les exercices encore dans le programme en cours, à leur nombre de séries d'alors (C09) : jamais « une
+    // série de plus » sur un exercice que l'élève ne fait plus. Aucun : rien ne change, rien n'est écrit.
+    const p = programFor(w, d.clientId);
+    const live = !p || p.id !== data.programId ? new Map() : new Map(arr(p.sessions).flatMap(s => sessionItems(s).map(it => /** @type {[string, any]} */ ([it.id, it.sets]))));
+    const items = data.items.filter((/** @type {any} */ i) => i && live.get(i.itemId) === i.from);
+    if (!p || !items.length) return w;
+    const want = new Map(items.map((/** @type {any} */ i) => [i.itemId, i]));
     const next = {
       ...p, version: (p.version || 1) + 1, updatedAt: now,
       sessions: p.sessions.map(s => ({ ...s, blocks: s.blocks.map(b => ({ ...b, items: b.items.map(it => { const x = want.get(it.id); return x && it.sets === x.from ? { ...it, sets: x.to } : it; }) })) })),
     };
     w = upsertProgram(w, next);
-    return addMessage(w, { clientId: d.clientId, from: "app", at: now, kind: "evenement", text: `${coach ? `${coach} a validé` : "Validé"} : une série de plus sur ${joinFr(data.items.slice(0, 3).map((/** @type {any} */ i) => low(i.name)))}.`, decision: d.id }, now);
+    return addMessage(w, { clientId: d.clientId, from: "app", at: now, kind: "evenement", text: `${coach ? `${coach} a validé` : "Validé"} : une série de plus sur ${joinFr(items.slice(0, 3).map((/** @type {any} */ i) => low(i.name)))}.`, decision: d.id }, now);
   }
   if (d.kind === "semaine_allegee" && typeof data.week === "string") {
     return addMessage(w, { clientId: d.clientId, from: "app", at: now, kind: "evenement", text: `Semaine allégée validée${coach ? ` par ${coach}` : ""}, à partir du lundi ${fmtDM(data.week)} : une série de moins et des charges −10 %.`, decision: d.id }, now);
@@ -498,6 +506,9 @@ export function receiptsFor(world, clientId, now, opts = {}) {
   return arr(world.decisions)
     .filter(d => d && d.clientId === clientId && d.at >= from && d.at <= now && d.status !== "proposee" && d.status !== "refusee")
     .filter(d => d.family !== "strategie" || d.status === "approuvee")
+    // Le coach ne lit que ce que l'élève partage (VE-10) : ni « il te reste 840 kcal » de repas privés, ni une raison qui
+    // cite un poids dont le partage a été coupé depuis.
+    .filter(d => by !== "coach" || d.kind !== "journee_recalculee" || coachSees(clientOf(world, clientId), "nutrition"))
     .sort((a, b) => b.at - a.at)
-    .map(d => ({ decision: d, canUndo: canUndo(world, d, now, by), text: d.why }));
+    .map(d => ({ decision: d, canUndo: canUndo(world, d, now, by), text: by === "coach" ? coachWhy(clientOf(world, clientId), d) : d.why }));
 }

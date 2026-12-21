@@ -140,15 +140,16 @@ test("séance faite : termine la séance en cours (effort et note), sinon la not
   const mine = r.world.messages.filter(m => m.from === "eleve");
   assert.equal(mine.length, 1);
   assert.equal(mine[0].text, "Dure mais bien.");
-  // Sans aucune série (rien en cours) : rien n'est noté, on dit ce qui manque (une séance vide ne compte pas).
-  const empty = applyActionsReport(w, CTX, [{ type: "seance_faite", rpe: 6 }], NOW);
-  assert.equal(empty.world, w);
-  assert.equal(empty.finished, false);
-  assert.equal(empty.skipped[0].why, NO_SETS);
-  // Séance ouverte sans série : jamais « Séance arrêtée » quand l'élève dit l'avoir faite.
+  // Sans aucune série et rien en cours, « j'ai fait ma séance » : elle est notée faite, sans ses chiffres (VE-12).
+  const blank = applyActionsReport(w, CTX, [{ type: "seance_faite", rpe: 6 }], NOW);
+  assert.deepEqual(logs(blank.world).map(l => [l.status, l.sets.length, l.rpe]), [["faite", 0, 6]]);
+  assert.deepEqual(blank.past, [{ date: TODAY, name: logs(blank.world)[0].name, blank: true }]);
+  assert.equal(blank.applied[0].link, "seances");
+  // Séance ouverte sans série : jamais « Séance arrêtée » quand l'élève dit l'avoir faite ; on dit ce qui manque.
   const opened = E.startSession(w, { clientId: "julie" }, NOW);
   const stillOpen = applyActionsReport(opened, CTX, [{ type: "seance_faite", rpe: 6 }], NOW + 60000);
   assert.equal(stillOpen.world, opened);
+  assert.equal(stillOpen.skipped[0].why, NO_SETS);
   assert.equal(logs(stillOpen.world)[0].status, "en_cours");
   // Deuxième fois : déjà notée
   const again = applyActionsReport(r.world, CTX, [{ type: "seance_faite", rpe: 6 }], NOW + 60000);

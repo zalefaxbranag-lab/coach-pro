@@ -14,18 +14,20 @@ import { Button, Card, Empty, PageHead, ProgressBar, Notice } from "../../ui/com
 import { Icon } from "../../ui/icons.js";
 import { useToast, useStopScreen } from "../../ui/screen.js";
 import { ReadinessQuick, Receipts, WeighCard, MealsCard, HabitsCard, DICTATE, weighShown } from "./today-parts.js";
-import { PainFollow, StrongAsk, askPending, RecoveryFollow, WelcomeBack, awayDays } from "./today-follow.js";
+import { PainFollow, StrongAsk, askPending, RecoveryFollow, WelcomeBack, awayDays, realReturn } from "./today-follow.js";
 import { useGuardTwice } from "./session-ui.js";
 import { modeBadge } from "./session.js";
 import { countRecords, alertView, painWord, focusOf, sessionAbout, nameWithAbout, lowerFirst, progressWords, noSessionYet, sessionEyebrow, lightWords } from "./session-plan.js";
 import { WithdrawAlert, SessionNotices } from "./session-end.js";
 import { ClearanceNotice, TalkNotice } from "./clearance.js";
+import { LossCard, SaidNotice } from "./weight-care.js";
 import { mistakeAgain } from "./emergency-mistake.js";
 import { coachReceives, coachUnreached, awareLine, alertLine } from "./coach-reach.js";
 import { NB } from "./settings-words.js";
 import { pendingDictationText, dropDictation } from "./dictation.js";
 import { LiveFollow, usePresenting } from "../shared/live-controls.js";
 import { MoveAsk, useMoveFlow } from "./move-entry.js";
+import { usePastFlow } from "./past-day.js";
 import { FIRST_OFFER_TITLE, firstOfferLine, planCount, shortWords, clearanceLine, planOn } from "./first-offer.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
@@ -44,6 +46,7 @@ export function TodayView({ base, mode }) {
   const plan = useMemo(() => (me ? E.todayFor(w, me.id, now) : null), [w, me, now]);
   // « Pas possible aujourd'hui ? » : les feuilles vivent ici (la carte du jour change après un déplacement).
   const flow = useMoveFlow({ w, me, now, base, mode });
+  const past = usePastFlow({ w, me, now, base, mode }); // noter ou corriger un jour passé (VE-12)
   // Journée « calme » : ni séance en cours, ni pause, ni alerte, ni douleur forte, ni malade (le héros parle seul).
   const calm = !!plan && !plan.sick && !(plan.inProgress && plan.log) && !plan.agenda.today.paused && !plan.agenda.today.alert && !plan.agenda.today.painStop;
   // Une douleur forte ou un signe grave d'un jour d'avant, sans nouvelles : sa question passe avant tout le reste (VE-01).
@@ -77,9 +80,8 @@ export function TodayView({ base, mode }) {
   const lastMsg = coachMsgs.length ? coachMsgs.reduce((a, b) => (b.at >= a.at ? b : a)) : null;
   const unread = coachMsgs.filter(m => !m.seenAt).length;
   const bilan = bilanDue(w, me, today);
-  // Retour après deux jours ou plus sans rien : un mot d'accueil, pas de rattrapage (ED-18).
-  const away = awayDays(w, me, today);
-  const welcome = calm && away !== null && away >= 2 && plan.kind !== "faite";
+  // Retour après deux jours ou plus sans rien : un mot d'accueil, pas de rattrapage (ED-18). Pas après un simple week-end.
+  const welcome = calm && plan.kind !== "faite" && realReturn(w, me, plan.agenda, today, awayDays(w, me, today));
 
   return html`<${Fragment}><div class="scroll">
     <div class="page wide sa-today">
@@ -105,11 +107,13 @@ export function TodayView({ base, mode }) {
           <${SessionNotices} me=${me} w=${w} plan=${plan} now=${now} />
           ${plan.clearance && !plan.agenda.today.alert && html`<${ClearanceNotice} me=${me} coach=${coach ? coach.firstName : null} />`}
           ${plan.talk && html`<${TalkNotice} me=${me} coach=${coach ? coach.firstName : null} />`}
+          <${SaidNotice} me=${me} base=${base} coach=${coach ? coach.firstName : null} />
+          <${LossCard} me=${me} w=${w} today=${today} />
           ${followOk && html`<${RecoveryFollow} key=${`rec:${me.id}:${today}`} me=${me} w=${w} plan=${plan} />`}
           ${followOk && html`<${PainFollow} key=${`pain:${me.id}:${today}`} base=${base} me=${me} w=${w} plan=${plan} />`}
           ${formOk && html`<${ReadinessQuick} key=${`${me.id}:${today}`} base=${base} me=${me} plan=${plan} compact=${plan.kind === "repos"} />`}
           ${plan.consult && html`<${Notice} tone="warn" icon="info">${plan.consult}<//>`}
-          <${Receipts} me=${me} w=${w} now=${now} agenda=${plan.agenda} />
+          <${Receipts} me=${me} w=${w} now=${now} agenda=${plan.agenda} onLate=${past.openLate} />
           ${bilan && html`<${Card} onClick=${() => nav.go(`${base}/bilan`)} label="Ton bilan de la semaine, 2 minutes">
             <div class="sa-linkcard">
               <span class="tile info" aria-hidden="true"><${Icon} name="clipboard-list" /></span>
@@ -122,15 +126,16 @@ export function TodayView({ base, mode }) {
           <//>`}
           ${coach && lastMsg && html`<${CoachWord} base=${base} coach=${coach} msg=${lastMsg} unread=${unread} now=${now} clientId=${me.id} />`}
           <${DictateEntry} base=${base} me=${me} meals=${showMeals} />
+          ${past.days.length > 0 && html`<div class="sh-entry center"><button type="button" class="sa-link sh-quiet" onClick=${() => past.openDay(past.days[0])}><${Icon} name="pencil" size=${16} />Noter ou corriger hier</button></div>`}
         </div>
         <div class="sa-today-side stack" style="--gap:16px">
-          ${showWeigh && html`<${WeighCard} key=${`${me.id}:${today}`} me=${me} w=${w} today=${today} coach=${coach ? coach.firstName : null} />`}
-          ${showMeals && html`<${MealsCard} key=${me.id} me=${me} w=${w} plan=${plan} coach=${coach ? coach.firstName : null} />`}
+          ${showWeigh && html`<${WeighCard} key=${`${me.id}:${today}`} me=${me} w=${w} today=${today} coach=${coach ? coach.firstName : null} back=${past.days} onDay=${past.openDay} />`}
+          ${showMeals && html`<${MealsCard} key=${me.id} me=${me} w=${w} plan=${plan} coach=${coach ? coach.firstName : null} onPast=${past.days.length ? () => past.openDay(past.days[0], "repas") : null} />`}
           <${HabitsCard} key=${me.id} me=${me} w=${w} today=${today} />
         </div>
       </div>
     </div>
-  </div>${flow.sheets}<//>`;
+  </div>${flow.sheets}${past.sheets}<//>`;
 }
 
 /* `focusOf` (ce qu'on travaille dans la séance) vit dans session-plan.js, avec `sessionAbout` : réexporté ici. */
@@ -192,7 +197,7 @@ function bilanDue(w, me, today) {
   const cur = E.currentCheckin(me, today);
   if (!E.checkinOpen(me, cur.week)) return false;
   const chk = (w.checkins || []).find(x => x && x.id === E.checkinId(me.id, cur.week));
-  if (chk && (chk.answers || chk.status === "valide")) return false;
+  if (chk && (chk.answers || chk.status !== "a_valider")) return false; // envoyé, validé, ou rangé par le coach
   const late = diffDays(cur.due, today);
   return late >= 0 && late <= 2;
 }
@@ -435,7 +440,7 @@ function Hero({ base, mode, me, w, plan, now, hasCoach, onMove }) {
     const next = plan.agenda.next;
     const ok = log.status === "faite";
     // Première séance faite : la base est posée (jamais « 0 record », EQ-20).
-    const firstDone = ok && Object.values(E.daysOf(w, me.id) || {}).reduce((n, d) => n + (d && Array.isArray(d.sessions) ? d.sessions.filter(l => l && l.status === "faite").length : 0), 0) === 1;
+    const firstDone = ok && Object.values(E.daysOf(w, me.id) || {}).reduce((n, d) => n + (d && Array.isArray(d.sessions) ? d.sessions.filter(l => l && E.countsForAgenda(l)).length : 0), 0) === 1;
     const after = ok ? (next ? `Prochaine séance ${fmtDayRel(next.date, plan.date)} : ${nextName(next)}.` : "Bien joué. Récupère bien.") : plan.why;
     // Jamais de chiffre vide sur la carte du jour (EQ-13, EQ-20) : ni « 0 série », ni « 0 record ».
     const recap = recapOf(mins, plan.setsDone, prs); // séries de travail, sans l'échauffement (NE-06)

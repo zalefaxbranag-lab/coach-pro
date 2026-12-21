@@ -20,22 +20,26 @@ import { ZONE_IDS } from "../../domain/zones.js";
 const isNum = v => typeof v === "number" && Number.isFinite(v);
 
 /**
- * @param {World} w @param {string} clientId @param {number} now
+ * `date` : le jour dont parle ce morceau de dictée (hier, lundi…, voir dictation-days.js) : la séance envoyée est celle de
+ * ce jour-là. Absent : aujourd'hui.
+ * @param {World} w @param {string} clientId @param {number} now @param {string} [date]
  * @returns {DicteeCtx|null}
  */
-export function dicteeCtx(w, clientId, now) {
+export function dicteeCtx(w, clientId, now, date) {
   const c = E.clientOf(w, clientId);
   if (!c) return null;
+  const today = E.todayOf(c, now), past = typeof date === "string" && date < today ? date : null;
   /** @type {DicteeCtx} */
   const ctx = {
     firstName: String(c.firstName || "").trim(),
     coachFirstName: w.coach ? String(w.coach.firstName || "").trim() : "",
     level: c.level === "essentiel" || c.level === "expert" ? c.level : "complet",
-    date: E.todayOf(c, now),
+    date: past || today,
     habits: (Array.isArray(c.habits) ? c.habits : []).filter(h => typeof h === "string" && h.trim()).map(h => ({ id: h, label: h })),
     zones: [...ZONE_IDS],
   };
-  const plan = E.todayFor(w, clientId, now);
+  const late = past ? E.pastPlan(w, { clientId, date: past }, now) : null;
+  const plan = past ? late && late.plan : E.todayFor(w, clientId, now);
   if (plan && plan.kind === "seance" && plan.sessionId && Array.isArray(plan.items) && plan.items.length) {
     const program = E.programOfLog(w, clientId, plan.log);
     ctx.session = { name: plan.name || "Séance du jour", items: plan.items.slice(0, 40).map(pi => itemCtx(pi, program)) };

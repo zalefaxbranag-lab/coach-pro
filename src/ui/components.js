@@ -3,7 +3,7 @@
 import { html, Component, useState, useEffect, useRef } from "../lib/html.js";
 import { Icon } from "./icons.js";
 import { useNav } from "../lib/nav.js";
-import { initials, parseNum, parseEuros, num } from "../lib/format.js";
+import { initials, parseTyped, parseEuros, num } from "../lib/format.js";
 import { haptic } from "../lib/haptics.js";
 import { logError } from "../lib/store.js";
 
@@ -240,7 +240,7 @@ export function Stepper({ value, onChange, step = 1, min = 0, max = 9999, unit, 
     const t = text.trim();
     if (!t) { if (allowEmpty) onChange(null); else setText(show(value)); return; }
     // Un montant se lit comme un montant : « 1.500 » fait 1 500 €, pas 1,50 € ; « 1e3 » est refusé.
-    const n = unit === "€" ? parseEuros(t) : parseNum(t);
+    const n = unit === "€" ? parseEuros(t) : parseTyped(t, unit); // « 66 kg » se lit 66 (VE-11)
     if (n == null || !Number.isFinite(n)) { setText(show(value)); return; }
     const v = Math.min(max, Math.max(min, n));
     setText(show(v)); onChange(v);

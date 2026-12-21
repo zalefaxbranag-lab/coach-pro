@@ -22,8 +22,11 @@
  *   cycle?:{enabled:boolean, regular:boolean, unsure?:boolean, share:'rien'|'phase', showOnHome?:boolean}, tags:string[], weekly:{day:number},
  *   provisionalName?:boolean, endedBy?:'eleve'|'coach', endedAt?:number, coachDays?:number[], equipment?:string[],
  *   pausedUntil?:string, pausedOn?:string, breaks?:{from:string, to:string}[], rules?:ClientRules,
+ *   maxes?:Record<string, {kg:number, at:number}>, lossSeen?:string,
  *   nextProgram?:{programId:string, startsOn:string, wait?:number},
- *   pastPrograms?:{programId:string, from:string, to:string, schedule:Schedule}[] }} Client
+ *   pastPrograms?:{programId:string, from:string, to:string, schedule:Schedule}[],
+ *   tzBefore?:{tz:string, to:number}[],
+ *   formats?:{to:string, format?:'distance'|'presentiel'|'hybride', coachDays?:number[], level?:Level}[] }} Client
  * birthYear : seulement s'il est connu (jamais inventé). sex « X » : non précisé.
  * nutrition : mode choisi par le coach (absent : « aucune » en Essentiel, « habitudes » au-delà) ; ancienne forme
  *   `{kcal, protein}` encore lue comme une cible. targets : cible fixée par le coach.
@@ -34,21 +37,36 @@
  * pausedOn : premier jour de la pause en cours ; breaks : périodes passées sans suivi (pause, ou fin puis reprise),
  *   `[from, to)`, 24 au plus (src/engine/pause.js).
  * rules : règles propres à cet élève (seuil de douleur, montée des charges, séance manquée), sinon celles du coach.
+ * maxes : max (une répétition) notés par le coach, par exercice, pour les charges en « % du max » ; sans lui, le max est
+ *   estimé d'après ses séries (src/engine/max.js).
+ * lossSeen : jour où l'élève a lu « Ton poids baisse vite » (« Compris ») : pas redit avant une semaine (engine/weight.js).
  * invite.welcome : mot de bienvenue du coach (lien d'invitation).
  * nextProgram : cycle suivant assigné avec un début différé (K7, `assignProgram({start})`) ; il devient `programId` le
  *   jour `startsOn` (à la synchronisation, `syncWorld`), jamais pendant une pause : `wait`, jours de suivi qui restaient
  *   avant lui quand le suivi s'est arrêté (posé avec la pause, retiré à la reprise, qui fixe le nouveau jour).
  * pastPrograms : programmes d'avant (K7, 8 au plus, posés par le moteur quand le programme change) : jours suivis
- *   (`from` → `to` inclus) et rythme ; l'assiduité des semaines d'avant le programme en cours se juge avec eux. */
+ *   (`from` → `to` inclus) et rythme ; l'assiduité des semaines d'avant le programme en cours se juge avec eux.
+ * tzBefore : fuseaux d'avant, en voyage (l'heure suit le téléphone de l'élève, engine/fuseau.js) : `to`, instant du
+ *   changement ; ce qui a été noté avant se lit à l'heure d'alors (`tzAt`).
+ * formats : fiches d'avant (« Modifier la fiche », 12 au plus, la plus ancienne d'abord) : format, jours avec le coach et
+ *   niveau qui valaient jusqu'au jour `to` inclus ; chaque jour passé se juge avec la sienne (`ficheAt`, engine/util.js). */
 /** @typedef {{ seances:true, forme:boolean, corps:boolean, nutrition:boolean, photos:boolean, cycle:'rien'|'phase',
- *   grantedAt:number, lastCoachView?:Record<string,number> }} Consent */
+ *   grantedAt:number, lastCoachView?:Record<string,number>, off?:Partial<Record<ShareScope, number>>,
+ *   priv?:Partial<Record<ShareScope, {from:number, to:number}[]>> }} Consent
+ * off : quand chaque partage coupé l'a été ; priv : périodes restées privées après un partage redonné (« Seulement la
+ *   suite »), en instants, `[from, to)`. Lus par `coachDays` (engine/shared.js), jamais montrés au coach. */
+/** @typedef {'forme'|'corps'|'nutrition'|'photos'} ShareScope */
 /** Santé. unsure : questions répondues « je ne sais pas » (enregistrées « oui », par prudence). cleared : feu vert d'un
  *   médecin, déclaré par l'élève ou noté par le coach, pour les questions du feu vert à « oui » à ce moment-là (`ids`) ;
  *   un nouveau « oui » le redemande. Sans feu vert attendu, séances douces (`needsClearance`, domain/health.js).
  * talked : « J'en ai parlé » (grossesse, autre raison : en parler avant de commencer, EN-09), daté, questions couvertes.
  *   whereUnsure : « je ne sais pas où » sous les os et articulations (séance prudente tant qu'aucune zone n'est choisie,
  *   `jointWhere`). Le feu vert garde sa date : il couvre les signes graves signalés avant lui (`clearanceWait`).
+ * said : grossesse ou accouchement récent dit ailleurs qu'au questionnaire (message, bilan, assistant) : la même prudence
+ *   sur les calories, jusqu'à la réponse au questionnaire ou « Ce n'est pas ça ». priv : dit dans un échange privé (le
+ *   coach n'en sait rien) (engine/care.js).
  * @typedef {{ answers:Record<string,boolean>, date:string, flagged:boolean, coachAck?:number, unsure?:string[],
+ *   said?:{ at:number, priv?:boolean },
  *   cleared?:{ at:number, by:'eleve'|'coach', ids:string[] }, talked?:{ at:number, ids:string[] }, whereUnsure?:boolean,
  *   zones:{zone:string, since:string, note?:string}[] }} Health */
 /** Facturation. nextDue : prochaine échéance (mensuel ; forfait : paiement du forfait d'une invitation) ; dueDay : son
@@ -56,15 +74,25 @@
  *   séances faites au-delà du forfait (dues, jamais plafonnées en silence). carried : séances de l'ancien forfait
  *   reportées au renouvellement, comprises dans sessionsTotal (le forfait acheté vaut sessionsTotal − carried).
  *   absences : jours des absences décomptées du forfait en cours (comprises dans sessionsUsed), remis à zéro au
- *   renouvellement.
+ *   renouvellement ; absencesBefore : ceux des forfaits d'avant (deux derniers mois), pour qu'une absence ne se décompte
+ *   jamais deux fois. counted : séances (journaux) décomptées du forfait en cours, notées par le coach ou terminées par
+ *   l'élève ; countedBefore : celles des forfaits d'avant (les 40 dernières), pour rendre une séance retirée ; waived :
+ *   celles que le coach a choisi de ne pas compter (offertes). Voir engine/charges.js ; absents des mondes d'avant.
  * @typedef {{ formula:'mensuel'|'forfait'|'seance', price:number, sessionsTotal?:number, sessionsUsed?:number,
- *   carried?:number, absences?:string[], start:string, nextDue?:string, dueDay?:number, payments:Payment[] }} Billing */
+ *   carried?:number, absences?:string[], absencesBefore?:string[], counted?:string[], countedBefore?:string[], waived?:string[], start:string, nextDue?:string,
+ *   dueDay?:number, payments:Payment[] }} Billing */
 /** Paiement. date : échéance ; paidOn : jour de l'encaissement (jour du coach), posé quand il est payé. Un paiement payé
  *   compte comme encaissé au jour `paidOn` (repli : `date`, paiements enregistrés avant ce champ). method : mode de
  *   règlement d'un paiement payé (facultatif ; absent des paiements enregistrés avant ce champ).
+ *   Ce qu'il règle (engine/payments.js, `payFor` ; absents des paiements d'avant) : `kind`, et `of`, le jour réglé
+ *   (échéance d'origine, jour de la séance ou de l'absence), même si le coach repousse ensuite `date`. logId : la séance
+ *   réglée. restOf : reste d'un paiement incomplet (l'identifiant du paiement encaissé). owing : échéance payée en partie
+ *   d'avance puis suspendue par une pause, ce qui en reste à demander avec la suivante (€).
  * @typedef {{ id:string, date:string, amount:number, status:'paye'|'en_attente'|'en_retard', label:string, paidOn?:string,
- *   method?:PayMethod }} Payment */
+ *   method?:PayMethod, kind?:PayKind, of?:string, logId?:string, restOf?:string, owing?:number }} Payment */
 /** @typedef {'virement'|'especes'|'cheque'|'carte'|'autre'} PayMethod */
+/** Ce que règle un paiement ; au_dela : séances faites au-delà du forfait ; autre : un paiement à part (aucune échéance).
+ * @typedef {'abonnement'|'forfait'|'seance'|'absence'|'au_dela'|'autre'} PayKind */
 /** Note privée du coach. editedAt : dernière modification (absent : jamais modifiée).
  * @typedef {{ id:string, at:number, text:string, editedAt?:number }} Note */
 
@@ -109,10 +137,14 @@
  * cible de sa prochaine séance, même avec un historique (engine/progression.js, `coachSetting`). */
 
 /** Journal d'un élève, un document par jour (la journée commence à 4 h, fuseau de l'élève) */
-/** @typedef {{ date:string, readiness?:Readiness, sessions:SessionLog[], weight?:{kg:number, at:number},
+/** `late` (pesée, repas, forme, séance) : noté après coup, à cet instant (engine/hier.js) ; son heure n'est pas connue, on
+ * ne la montre pas. backAt : dernière fois que l'élève a, ce jour-là, noté ou corrigé un jour passé (c'est une activité).
+ * @typedef {{ date:string, readiness?:Readiness, sessions:SessionLog[], weight?:{kg:number, at:number, late?:number},
  *   photos?:{id:string, blobId?:string, at:number, pose:'face'|'profil'|'dos'}[], sick?:boolean,
  *   meals?:Meal[], habits?:Record<string,boolean>, cycle?:{flow:'aucun'|'leger'|'moyen'|'abondant', feel?:1|2|3},
- *   steps?:number, free?:FreeEntry[], alerts?:Alert[], moveOut?:MoveOut, moveIn?:MoveIn }} Day */
+ *   steps?:number, free?:FreeEntry[], alerts?:Alert[], moveOut?:MoveOut, moveIn?:MoveIn, backAt?:number, cancelled?:{by:'coach', at:number} }} Day
+ * cancelled : séance en présentiel de ce jour qui n'a pas eu lieu, dit par le coach (« Je n'étais pas là ») : rien n'est
+ *   décompté, rien ne compte comme manqué (engine/presence.js). */
 /** Séance déplacée (rythme fixe) : celle prévue ce jour-là part au jour `to`. @typedef {{ to:string, by:'eleve'|'coach', at:number }} MoveOut */
 /** Séance déplacée (rythme fixe) : une séance arrive ce jour-là, venue du jour `from` (`sessionId` : la séance qui y
  * était prévue, gardée tant qu'elle reste à faire). @typedef {{ from:string, sessionId?:string, by:'eleve'|'coach', at:number }} MoveIn */
@@ -127,19 +159,20 @@
  *   logId?:string, source?:'texte'|'bouton', msgId?:string, withdrawnAt?:number }} Alert */
 /** @typedef {{ at:number, sleepH?:number, sleep?:1|2|3, energy?:1|2|3,
  *   pain?:{zone:string, score:number, note?:string}|null, pains?:{zone:string, score:number, note?:string}[], noPain?:string[],
- *   afterSick?:'oui'|'unpeu', afterAlert?:'oui'|'non' }} Readiness
+ *   afterSick?:'oui'|'unpeu', afterAlert?:'oui'|'non', late?:number }} Readiness
  * pain : la plus forte douleur du jour ; null : « aucune douleur » ; absent : rien de dit (« Tu vas mieux ? » seul, ou une
  *   nuit notée alors qu'une douleur forte d'un jour d'avant attend toujours des nouvelles, VE-01).
  * pains : toutes les douleurs du jour, une par zone, la plus forte d'abord ; seulement s'il y en a au moins deux (VE-04).
  *   Se lisent avec `painListOf` (engine/readiness.js).
  * noPain : zones dont l'élève a dit « je n'ai plus mal » aujourd'hui (réponse à « Ton genou aujourd'hui ? », ou douleur retirée).
+ * late : noté après coup, à cet instant (engine/hier.js).
  * afterSick : réponse à « Tu vas mieux ? » le lendemain d'un jour malade (« un peu » : séance légère ce jour-là).
  * afterAlert : réponse à « Comment ça va depuis ? » après un signe grave d'un jour d'avant (« non » : repos ce jour-là). */
 /** @typedef {{ id:string, sessionId:string, name:string, mode:'normale'|'prudente'|'legere',
  *   status:'en_cours'|'faite'|'abandonnee', startedAt:number, endedAt?:number, sets:SetLog[], rpe?:number,
  *   note?:string, by:'eleve'|'coach', subs:{itemId:string, from:string, to:string, why:string}[],
  *   stopReason?:string, deload?:boolean, express?:boolean, discovery?:boolean, endReason?:string, warm?:string[],
- *   reprise?:{days:number, soft?:boolean}, session?:Session }} SessionLog
+ *   reprise?:{days:number, soft?:boolean}, session?:Session, late?:number }} SessionLog
  * session : contenu de la séance quand son programme a changé pendant qu'elle était en cours (`keepOpen`) : elle va
  * jusqu'au bout telle qu'elle a commencé ;
  * reprise : séance de reprise après une coupure (`days` jours sans séance d'entraînement, engine/reprise.js), notée au
@@ -151,26 +184,32 @@
  * route donnée par l'élève (`END_REASONS` : douleur, dur, peur, temps, autre), jamais une alerte. */
 /** @typedef {{ itemId:string, exerciseId?:string, set:number, reps?:number, kg?:number, sec?:number, m?:number,
  *   feel?:'facile'|'correct'|'dur', rir?:number, at:number, pr?:boolean }} SetLog */
-/** @typedef {{ id:string, at:number, label:string, kcal?:number, protein?:number, text?:string, by:'eleve'|'ia' }} Meal */
+/** @typedef {{ id:string, at:number, label:string, kcal?:number, protein?:number, text?:string, by:'eleve'|'ia', late?:number,
+ *   moment?:'matin'|'midi'|'gouter'|'soir' }} Meal */
 
 /** Fil de suivi */
 /** @typedef {{ id:string, clientId:string, from:'coach'|'eleve'|'app', at:number,
  *   kind:'texte'|'vocal'|'photo'|'evenement'|'reaction', text?:string, blobId?:string, sec?:number,
  *   ref?:{type:'seance'|'serie'|'bilan'|'alerte', id:string, label:string}, ai?:boolean, seenAt?:number,
  *   toCoach?:boolean, replyTo?:string, broadcast?:boolean, card?:'relance'|'felicitations',
- *   move?:{from:string, to:string, sessionId:string, by:'eleve'|'coach'}, pause?:{until:string|null, start?:boolean}, decision?:string }} Message
+ *   move?:{from:string, to:string, sessionId:string, by:'eleve'|'coach'}, pause?:{until:string|null, start?:boolean}, decision?:string,
+ *   fiche?:{format?:'distance'|'presentiel'|'hybride', coachDays?:number[], level?:Level, goal?:string} }} Message
  * replyTo : message visé par une réaction ; broadcast : envoi groupé du coach (ne vaut pas réponse à une question) ;
  * card : mot proposé par une carte de la file (relance, félicitations), qui ne vaut pas réponse à une question non plus ;
  * move : événement « séance déplacée » (jour d'origine, jour d'arrivée), pour fusionner les déplacements faits à la suite ;
  * pause : événement « suivi mis en pause » (reprise prévue), pour fusionner une date de reprise changée juste après ;
- * decision : décision du coach annoncée par cet événement (calories, volume, semaine allégée), pour dire son annulation. */
+ * decision : décision du coach annoncée par cet événement (calories, volume, semaine allégée), pour dire son annulation ;
+ * fiche : événement « suivi mis à jour », la fiche d'avant, pour fondre en un seul mot les corrections faites à la suite. */
 /** Bilan hebdomadaire */
 /** @typedef {{ id:string, clientId:string, week:string, metrics:CheckinMetrics,
  *   answers?:{energy:number, hunger:number, stress:number, sleep:number, win?:string, hard?:string},
  *   summary?:{text:string, by:'ia'|'auto'}, proposals:string[], reply?:{kind:'texte'|'vocal', text?:string,
- *   blobId?:string, sec?:number}, status:'a_valider'|'valide', validatedAt?:number, submittedAt?:number,
- *   notes?:string[] }} Checkin
- * notes : observations du moteur pour le coach (déjà reprises à la fin de `summary.text`). */
+ *   blobId?:string, sec?:number}, status:'a_valider'|'valide'|'archive', validatedAt?:number, submittedAt?:number,
+ *   archivedAt?:number, notes?:string[], care?:string }} Checkin
+ * notes : observations du moteur pour le coach (déjà reprises à la fin de `summary.text`). care : pourquoi l'app ne propose
+ *   aucune baisse de calories (grossesse, feu vert attendu…), pour le coach seulement : jamais envoyé à l'IA.
+ * archive : rangé par le coach sans réponse (`archivedAt`), ni lu ni validé ; l'élève peut encore l'envoyer, il redevient à
+ *   valider. submittedAt : premier envoi (des réponses modifiées le gardent : la promesse de réponse se compte depuis lui). */
 /** Décision du moteur (donnée, annulable) */
 /** @typedef {{ id:string, clientId:string, at:number, family:'logistique'|'progression'|'strategie', kind:string,
  *   title:string, why:string, rule:string, status:'appliquee'|'proposee'|'approuvee'|'refusee'|'annulee',
@@ -178,11 +217,20 @@
 /** Carte de la file « À traiter » (calculée, jamais stockée ; seul son état l'est) */
 /** @typedef {{ id:string, clientId:string, type:'securite'|'question'|'bilan'|'decrochage'|'decision'|'bravo'|'activite',
  *   rank:number, title:string, why:string, at:number, actions:{id:string, label:string, primary?:boolean}[], ref?:any,
- *   top?:boolean }} Card
- * top : alerte signalée par l'élève, avant toute autre carte Sécurité. */
+ *   top?:boolean, follow?:Follow }} Card
+ * top : alerte signalée par l'élève, avant toute autre carte Sécurité. follow : carte qui revient tant que sa cause dure
+ *   (engine/follow.js) ; sans lui, une carte faite l'est pour de bon. */
+/** Geste fait sur une carte : quand, lequel (« relancer », « vu », « repondre »…), et le cran du sujet à ce moment-là
+ *   (note d'une douleur, forfait terminé ou dépassé). @typedef {{ at:number, how:string, level?:number }} Gesture */
+/** Suivi d'une carte qui revient : gestes déjà faits, jour du rappel si rien ne change, du nouveau depuis (`news`), cran
+ *   d'aujourd'hui, et le geste que veut dire un ancien état sans `log` (`legacy`).
+ * @typedef {{ gestures:Gesture[], back:string|null, news:boolean, level?:number, legacy?:string }} Follow */
+/** État gardé d'une carte. done : dernier geste ; log : tous les gestes d'une carte qui revient ; snoozedUntil : « Plus
+ *   tard » ; reopened : « Remettre » touché à cet instant.
+ * @typedef {{ done?:number, snoozedUntil?:number, log?:Gesture[], reopened?:number }} CardState */
 /** @typedef {{ v:1, ns:'demo'|'solo', seed?:number, appVersion?:string, createdAt:number, coach:Coach|null, clients:Client[],
  *   programs:Program[], days:Record<string, Record<string, Day>>, messages:Message[], checkins:Checkin[],
- *   decisions:Decision[], cards:Record<string,{done?:number, snoozedUntil?:number}>, me:{clientId:string|null},
+ *   decisions:Decision[], cards:Record<string,CardState>, me:{clientId:string|null},
  *   live?:LiveRun, assistant?:Record<string, AssistantTurn[]> }} World */
 /** Direct de la démo (src/demo/live.js) : `elapsed` = temps du scénario déjà écoulé à `startedAt` ; `cursor` = la série
  * que l'élève fait en ce moment (`setIndex` = séries déjà notées sur cet exercice). */
@@ -198,7 +246,9 @@
 /** @typedef {{ planned:number, done:number, adherence:number, missed:string[], tonnage:number, tonnagePrev:number,
  *   prs:{exerciseId:string, name:string, kg?:number, reps?:number}[], weightAvg?:number, weightPrevAvg?:number,
  *   weightSlope?:number, readinessAvg?:number, pains:{zone:string, score:number, date:string, note?:string}[],
- *   loggedDays:number, mealsDays?:number, kcalAvg?:number, proteinAvg?:number, deload?:boolean, prevDeload?:boolean }} CheckinMetrics
+ *   loggedDays:number, mealsDays?:number, kcalAvg?:number, proteinAvg?:number, deload?:boolean, prevDeload?:boolean,
+ *   stopped?:number }} CheckinMetrics
+ * stopped : parmi les séances faites (`done`), celles arrêtées avant la fin (elles comptent : `countsForAgenda`).
  * deload : semaine allégée ; prevDeload : la semaine d'avant était allégée (le volume se compare alors à une semaine plus
  * légère). kcalAvg : moyenne des jours où des repas chiffrés sont notés (le résumé ne la cite qu'en mode calories ou macros). */
 /** @typedef {{ type:string, [k:string]:any }} Action */

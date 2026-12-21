@@ -2,16 +2,14 @@
 /* « Moi » : profil, ce que le coach voit, cycle, santé, mes données, affichage, mentions, version.
    Élève suivi : arrêter son suivi (K2 : l'historique part dans un espace solo), effacer ses données de ce téléphone.
    En solo (pas de coach) : changer de programme, sauvegarder, restaurer, effacer, couleur de l'app. */
-import { html, useEffect, useRef, useState } from "../../lib/html.js";
+import { html, useEffect, useState } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { store, useWorld, useNow, logError } from "../../lib/store.js";
-import { isUnavailable } from "../../lib/idb.js";
 import * as E from "../../engine/index.js";
 import { Avatar, Badge, Button, Card, Empty, List, Notice, PageHead, Row, SectionHead, Segmented } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useConfirm, useToast } from "../../ui/screen.js";
-import { UNAVAILABLE_LEAD } from "../../ui/app-overlays.js";
 import { applyAccent, setThemePref, themePref, setTextSizePref, textSizePref } from "../../ui/theme.js";
 import { haptic } from "../../lib/haptics.js";
 import { coachOnDevice, hasSolo, saveSoloAccent, saveSoloFrom, soloAccent, wipeSolo } from "../shared/spaces.js";
@@ -21,9 +19,12 @@ import { fmtDM, fmtLong } from "../../lib/dates.js";
 import { plural } from "../../lib/format.js";
 import { GOALS, LEVELS, programSummary, sessionMinutes } from "../../domain/program.js";
 import { sharedSummary } from "./privacy-scopes.js";
-import { downloadMyData, downloadMyDataJSON, soloBackup, validateSoloBackup, downloadJSON, backupFileName, MAX_BACKUP_BYTES } from "./settings-data.js";
+import { useRestore } from "../shared/backup-ui.js";
+import { lastBackup, mediaText, noteBackup } from "../shared/backup-file.js";
+import { WipeSheet, backupLine, ownCounts, useDataFiles } from "./settings-files.js";
 import { InstallSheet, useInstallWay } from "./install-help.js";
 import { WordsSheet } from "./session-sheets.js";
+import { SoloProfileSheet, profileSummary } from "./solo-profile.js";
 import { LEVEL_NAME, LEVEL_TEXT, monthText, NB, textSizeNote, wipeNothingElsewhere } from "./settings-words.js";
 
 /** Effacement refusé par le stockage : rien n'est parti, et on le dit. */
@@ -64,9 +65,12 @@ export function StudentSettings({ base, mode }) {
   const installWay = useInstallWay();
   const [accent, setAccent] = useState(() => soloAccent() || DEFAULT_ACCENT);
   const [programsOpen, setProgramsOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false); // sans coach : prénom, niveau, objectif, repas (VE-15)
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [leaving, setLeaving] = useState(false);
-  const file = useRef(/** @type {HTMLInputElement|null} */ (null));
+  const files = useDataFiles();
+  const [wiping, setWiping] = useState(false);
+  const restoring = useRestore();
   if (!w) return null; // espace solo en cours d'effacement : l'écran s'en va
   const me = w.clients.find(c => c.id === w.me.clientId) || null;
   if (!me) {
@@ -92,61 +96,17 @@ export function StudentSettings({ base, mode }) {
   // Téléphone d'un élève invité : le coach n'a rien reçu d'ici (EN-12).
   const unreached = !solo && coachUnreached(w);
 
+  // Ce qui est à l'élève sur ce téléphone, et ses photos et vocaux.
+  const own = ownCounts(w, me.id), media = own.photos + own.vocaux > 0;
   // Document lisible (EQ-29) ; le fichier technique (JSON) est à part, pour une autre application.
-  const exportData = () => {
-    const t = Date.now();
-    const name = downloadMyData(w, me.id, t, tz);
-    if (name) toast(`Document enregistré${NB}: ${name}. Il s'ouvre dans ton navigateur.`, { tone: "ok", icon: "download" });
-    else toast("L'export n'a pas pu se faire sur cet appareil.", { tone: "danger" });
-  };
-  const exportJSON = () => {
-    const t = Date.now();
-    const name = downloadMyDataJSON(w, me.id, t, tz);
-    if (name) toast(`Fichier enregistré${NB}: ${name}`, { tone: "ok", icon: "download" });
-    else toast("L'export n'a pas pu se faire sur cet appareil.", { tone: "danger" });
-  };
-  const backup = () => {
-    const t = Date.now();
-    const name = backupFileName(t, tz);
-    if (downloadJSON(soloBackup(w, t), name)) toast(`Sauvegarde enregistrée${NB}: ${name}`, { tone: "ok", icon: "download" });
-    else toast("La sauvegarde n'a pas pu se faire sur cet appareil.", { tone: "danger" });
-  };
-  /** @param {any} e */
-  const restore = async e => {
-    const input = /** @type {HTMLInputElement} */ (e.currentTarget);
-    const f = input.files && input.files[0];
-    input.value = "";
-    if (!f) return;
-    if (f.size > MAX_BACKUP_BYTES) { toast("Ce fichier est trop gros pour être une sauvegarde.", { tone: "danger" }); return; }
-    /** @type {unknown} */
-    let raw = null;
-    try { raw = JSON.parse(await f.text()); } catch { toast(`Ce fichier est illisible${NB}: ce n'est pas une sauvegarde ${APP_NAME}.`, { tone: "danger" }); return; }
-    const r = validateSoloBackup(raw);
-    if ("why" in r) { toast(r.why, { tone: "danger" }); return; }
-    const when = r.savedAt ? ` du ${fmtLong(r.savedAt)}` : "";
-    const ok = await confirm({
-      title: "Restaurer cette sauvegarde ?",
-      text: `Sauvegarde de ${r.firstName}${when}${NB}: ${plural(r.days, "journée notée", "journées notées")}, ${plural(r.sessions, "séance faite", "séances faites")}. Elle remplace tout ce qui est sur ce téléphone.`,
-      confirmLabel: "Restaurer", danger: true,
-    });
-    if (!ok) return;
-    try { await store.init(r.world); toast("Sauvegarde restaurée.", { tone: "ok" }); } catch (e) {
-      // Stockage refusé (navigation privée…) : réessayer n'y changerait rien ; même phrase que le reste de l'app.
-      if (isUnavailable(e)) toast(`${UNAVAILABLE_LEAD} : ta sauvegarde ne peut pas y être restaurée.`, { tone: "danger", duration: 9000 });
-      else toast("Le stockage du téléphone n'a pas répondu. Réessaie.", { tone: "danger" });
-    }
-  };
+  const exportData = () => files.save(w, me, "document");
   const wipe = async () => {
-    const ok = await confirm({
-      title: "Effacer toutes tes données ?",
-      text: "Ton programme, tes séances, tes notes et tes réglages seront supprimés de ce téléphone. Crée une sauvegarde avant si tu veux les garder. C'est définitif.",
-      confirmLabel: "Tout effacer", danger: true,
-    });
-    if (!ok) return;
     haptic("warn");
     // Monde, fichiers (vocaux, photos) et couleur ; puis retour à l'accueil, avec la couleur d'origine. En échec, rien
-    // n'est effacé (store.wipe) : on le dit et on reste ici, plutôt que de faire croire que tout est parti.
-    try { await wipeSolo(); } catch (e) { logError("effacer-solo", e); toast(WIPE_FAILED, { tone: "danger", duration: 9000 }); return; }
+    // n'est effacé (store.wipe) : on le dit et on reste ici, plutôt que de faire croire que tout est parti. La feuille
+    // reste ouverte jusqu'au départ : cet écran ne doit pas se redessiner pendant que son monde s'efface.
+    try { await wipeSolo(); } catch (e) { logError("effacer-solo", e); setWiping(false); toast(WIPE_FAILED, { tone: "danger", duration: 9000 }); return; }
+    noteBackup(null);
     applyAccent(DEFAULT_ACCENT);
     nav.go("/", { replace: true });
   };
@@ -163,8 +123,8 @@ export function StudentSettings({ base, mode }) {
     } : {
       title: "Effacer tes données de ce téléphone ?",
       text: unreached
-        ? `Ton programme, tes séances, tes notes et tes messages seront supprimés de ce téléphone. ${wipeNothingElsewhere(name)}`
-        : `Ton programme, tes séances, tes notes et tes messages seront supprimés de ce téléphone. ${name} garde son dossier de ton suivi : tu peux lui demander de l'effacer. Exporte tes données avant si tu veux les garder. C'est définitif.`,
+        ? `Ton programme, tes séances, tes notes${media ? `, tes messages, ${mediaText(own)}` : " et tes messages"} seront supprimés de ce téléphone. ${wipeNothingElsewhere(name)}`
+        : `Ton programme, tes séances, tes notes${media ? `, tes messages, ${mediaText(own)}` : " et tes messages"} seront supprimés de ce téléphone. ${name} garde son dossier de ton suivi : tu peux lui demander de l'effacer. Exporte tes données avant si tu veux les garder. C'est définitif.`,
       confirmLabel: "Tout effacer", danger: true,
     });
     if (!ok) return;
@@ -275,8 +235,9 @@ export function StudentSettings({ base, mode }) {
     </section>
 
     ${solo && html`<section class="section">
-      <${SectionHead} title="Mon programme" />
+      <${SectionHead} title="Mes réglages" />
       <${List}>
+        <${Row} icon="user" title="Mon profil" sub=${profileSummary(me)} onClick=${() => setProfileOpen(true)} />
         <${Row} icon="clipboard-list" title="Changer de programme"
           sub=${program ? `${program.name} · ${programSummary(program)}` : "Aucun programme en cours"} onClick=${() => setProgramsOpen(true)} />
       <//>
@@ -285,18 +246,19 @@ export function StudentSettings({ base, mode }) {
     <section class="section">
       <${SectionHead} title="Mes données" />
       <${List}>
-        <${Row} icon="download" title="Exporter mes données" sub="Tout ton suivi dans un document à lire ou imprimer." onClick=${exportData} />
-        <${Row} icon="share-2" title="Exporter vers une autre app" sub="Fichier technique (JSON), pour emporter tes données ailleurs." onClick=${exportJSON} />
-        ${solo && html`<${Row} icon="file-up" title="Créer une sauvegarde" sub="Pour retrouver tout ton suivi sur ce téléphone ou un autre." onClick=${backup} />`}
-        ${solo && html`<${Row} icon="upload" title="Restaurer une sauvegarde" sub="Remplace les données de ce téléphone." onClick=${() => file.current?.click()} />`}
-        ${solo && html`<${Row} icon="trash-2" tone="danger" title="Effacer mes données" sub="Tout ce qui est sur ce téléphone, définitivement." onClick=${wipe} />`}
+        <${Row} icon="download" title="Exporter mes données" sub=${`Tout ton suivi${own.photos ? ", photos comprises," : ""} dans un document à lire ou imprimer.`} onClick=${exportData} />
+        <${Row} icon="share-2" title="Exporter vers une autre app" sub="Fichier technique (JSON), pour emporter tes données ailleurs." onClick=${() => files.save(w, me, "technique")} />
+        ${own.photos > 0 && html`<${Row} icon="image" title="Enregistrer mes photos" sub=${`${own.photos > 1 ? `Tes ${own.photos} photos` : "Ta photo"}, à garder aussi hors de l'app.`} onClick=${() => files.save(w, me, "photos")} />`}
+        ${solo && html`<${Row} icon="file-up" title="Créer une sauvegarde" sub=${lastBackup() ? backupLine(lastBackup(), own, today, tz).text : `Pour retrouver tout ton suivi${own.photos ? ", photos comprises," : ""} sur ce téléphone ou un autre.`} onClick=${() => files.save(w, me, "sauvegarde")} />`}
+        ${solo && html`<${Row} icon="upload" title="Restaurer une sauvegarde" sub="Remplace les données de ce téléphone." onClick=${restoring.pick} />`}
+        ${solo && html`<${Row} icon="trash-2" tone="danger" title="Effacer mes données" sub="Tout ce qui est sur ce téléphone, définitivement." onClick=${() => { haptic("tap"); setWiping(true); }} />`}
         ${!solo && !presenting && html`<${Row} icon="trash-2" tone="danger" title="Effacer mes données"
           sub=${sharedDevice ? `Démo : tout repart de zéro, l'espace de ${name} compris.` : unreached ? `Tout ce qui est sur ce téléphone, pour de bon${NB}: ${name} n'en a rien reçu.` : `Tout ce qui est sur ce téléphone. ${name} garde son dossier de ton suivi.`}
           onClick=${wipeCoached} />`}
       <//>
-      ${solo && html`<input ref=${file} type="file" accept="application/json,.json" class="sr-only" tabindex="-1" aria-hidden="true" onChange=${restore} />`}
+      ${solo && restoring.view}
       <p class="sc-hint">${solo
-        ? "Tes données restent sur ce téléphone : ni compte, ni serveur."
+        ? `Tes données restent sur ce téléphone${NB}: ni compte, ni serveur. Sur un nouveau téléphone, seule une sauvegarde les ramène.`
         : `Tes données servent uniquement à ton suivi avec ${coach ? coach.firstName : "ton coach"}.`}</p>
     </section>
 
@@ -340,10 +302,14 @@ export function StudentSettings({ base, mode }) {
 
     <${InstallSheet} open=${installOpen} onClose=${() => setInstallOpen(false)} coach=${solo || !coach ? null : coach.firstName} />
     ${wordsOpen && html`<${WordsSheet} onClose=${() => setWordsOpen(false)} />`}
+    ${solo && profileOpen && html`<${SoloProfileSheet} w=${w} me=${me} onClose=${() => setProfileOpen(false)} />`}
     ${solo && html`<${ProgramSheet} open=${programsOpen} onClose=${() => setProgramsOpen(false)} w=${w} me=${me}
       current=${program} onPick=${changeProgram} />`}
     ${!solo && html`<${LeaveSheet} open=${leaveOpen} onClose=${() => setLeaveOpen(false)} name=${name} program=${program}
       busy=${leaving} onExport=${exportData} onLeave=${leave} />`}
+    ${wiping && html`<${WipeSheet} w=${w} me=${me} now=${now} onClose=${() => setWiping(false)} onWipe=${wipe}
+      onBackup=${() => { setWiping(false); files.save(w, me, "sauvegarde"); }} onPhotos=${() => { setWiping(false); files.save(w, me, "photos"); }} />`}
+    ${files.view}
   </div></div>`;
 }
 
@@ -420,6 +386,7 @@ export function EndedView() {
   const [soloExists, setSoloExists] = useState(/** @type {boolean|null|'error'} */ (null));
   const [check, setCheck] = useState(0);
   const [busy, setBusy] = useState(false);
+  const files = useDataFiles();
   useEffect(() => {
     let alive = true;
     setSoloExists(null);
@@ -446,11 +413,7 @@ export function EndedView() {
     haptic("success");
     openSolo();
   };
-  const exportData = () => {
-    const file = downloadMyData(w, me.id, Date.now(), E.tzOf(me));
-    if (file) toast(`Fichier enregistré${NB}: ${file}`, { tone: "ok", icon: "download" });
-    else toast("L'export n'a pas pu se faire sur cet appareil.", { tone: "danger" });
-  };
+  const exportData = () => files.save(w, me, "document");
   // Arrêté par l'élève : son espace solo a été préparé à ce moment-là. Sinon, il se crée ici (et remplace l'ancien).
   const ready = byMe && soloExists === true;
   return html`<div class="scroll"><div class="page top-safe">
@@ -472,6 +435,7 @@ export function EndedView() {
       </div>
       ${!ready && soloExists === true && html`<p class="sc-hint">Ton espace solo actuel sera remplacé par celui-ci.</p>`}
     </div>
+    ${files.view}
   </div></div>`;
 }
 
