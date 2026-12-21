@@ -1,0 +1,147 @@
+// @ts-check
+// Les raccords entre lots de « la vraie vie » : l'argent suit une séance notée après coup par l'élève, retirée, laissée
+// ouverte ou dite « pas eu lieu » ; un changement de format n'efface pas ce que le coach devait encore noter ; la file,
+// la fiche et le compte du forfait disent la même chose. Chaque lot est testé chez lui ; ici, seulement ce qui les relie.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import * as E from "../../src/engine/index.js";
+import { demoCoach } from "../../src/demo/simulate.js";
+import { tsAt, addDays } from "../../src/lib/dates.js";
+import { unnotedOpen } from "../../src/engine/presence.js";
+
+/** @typedef {import("../../src/lib/types.js").World} World */
+/** @typedef {import("../../src/lib/types.js").Client} Client */
+const TZ = "Europe/Paris", MON = "2026-11-02"; // lundi
+/** @param {string} k @param {number} h @param {number} [m] */
+const T = (k, h, m = 0) => tsAt(k, h, m, TZ);
+/** @param {number} n jours après MON */
+const D = n => addDays(MON, n);
+
+/** Sam, lundi, mercredi, vendredi depuis MON. @param {any} [extra] @param {any} [billing] @returns {World} */
+function sam(extra = {}, billing) {
+  const t = T(MON, 8);
+  /** @type {World} */
+  const blank = { v: 1, ns: "test", createdAt: t, coach: demoCoach(), clients: [], programs: [], days: {}, messages: [], checkins: [], decisions: [], cards: {}, me: { clientId: null } };
+  let w = E.addClient(blank, { firstName: "Sam", level: "complet", format: "distance", timezone: TZ, id: "sam", templateId: "tpl-fullbody-debutant", ...extra }, t);
+  w = E.acceptInvite(w, { code: /** @type {any} */ (w.clients[0].invite).code }, t);
+  const p = E.programFor(w, "sam");
+  assert.ok(p);
+  w = E.updateProgram(w, { program: { ...p, schedule: { mode: "fixe", days: [1, 3, 5] } } }, t);
+  return billing ? E.setBilling(w, { clientId: "sam", ...billing }, t) : w;
+}
+/** @param {World} w */
+const S = w => /** @type {Client} */ (E.clientOf(w, "sam"));
+/** @param {World} w @param {string} k */
+const logsOn = (w, k) => (E.daysOf(w, "sam")[k] || { sessions: [] }).sessions;
+/** @param {World} w */
+const pays = w => S(w).billing.payments.map(p => `${p.date} ${p.amount} ${p.status}`);
+/** @param {World} w */
+const used = w => { const u = E.forfaitUsage(S(w).billing); return u && [u.used, u.total]; };
+/** Cartes de Sam. @param {World} w @param {string} k */
+const cards = (w, k) => E.queue(E.syncWorld(w, T(k, 9)), T(k, 9), { split: true }).filter(c => c.clientId === "sam");
+/** L'élève fait la séance du jour dans son app ; `end: false` : il ne la termine jamais. @param {World} w @param {string} k @param {boolean} [end] */
+function train(w, k, end = true) {
+  let n = E.startSession(w, { clientId: "sam" }, T(k, 18));
+  assert.notEqual(n, w, k);
+  const it = E.todayFor(n, "sam", T(k, 18, 1))?.items.find(i => i.sets.length);
+  assert.ok(it);
+  n = E.logSet(n, { clientId: "sam", itemId: it.itemId, reps: 10, ...(it.sets[0].kg ? { kg: it.sets[0].kg } : {}), ...(it.sets[0].sec ? { sec: it.sets[0].sec } : {}) }, T(k, 18, 5));
+  return end ? E.finishSession(n, { clientId: "sam", rpe: 6 }, T(k, 18, 40)) : n;
+}
+
+test("à la séance : une séance notée après coup se facture une fois, à son jour ; retirée, son paiement s'en va, sauf encaissé", () => {
+  const w = E.syncWorld(sam({}, { formula: "seance", price: 45 }), T(D(1), 9));
+  const n = E.logPastSession(w, { clientId: "sam", date: D(0) }, T(D(1), 9));
+  assert.deepEqual(pays(n), [`${D(0)} 45 en_attente`]);
+  const id = logsOn(n, D(0))[0].id, args = { clientId: "sam", date: D(0), logId: id };
+  assert.equal(E.uncountedSessions(n, S(n), D(1)).length, 0);
+  // Complétée ensuite avec ses chiffres : toujours un seul paiement.
+  const p = E.pastPlan(n, { clientId: "sam", date: D(0) }, T(D(1), 9, 5)), it = p && p.plan.items.find(i => i.sets.length);
+  assert.ok(it);
+  const m = E.logPastSession(n, { clientId: "sam", date: D(0), sets: [{ itemId: it.itemId, reps: 10, kg: it.sets[0].kg, sec: it.sets[0].sec }] }, T(D(1), 9, 5));
+  assert.notEqual(m, n);
+  assert.deepEqual(pays(m), [`${D(0)} 45 en_attente`]);
+  assert.deepEqual(pays(E.dropPastSession(m, args, T(D(1), 9, 10))), []);
+  const paid = E.markPaid(m, { clientId: "sam", paymentId: S(m).billing.payments[0].id }, T(D(1), 9, 6));
+  assert.deepEqual(pays(E.dropPastSession(paid, args, T(D(1), 9, 10))), [`${D(0)} 45 paye`], "l'argent reçu ne s'efface pas");
+});
+
+test("au forfait : la séance notée après coup se décompte, retirée elle est rendue ; rien d'autre ne bouge", () => {
+  const w = E.syncWorld(sam({}, { formula: "forfait", price: 400, sessionsTotal: 10, sessionsUsed: 0 }), T(D(3), 9));
+  const n = E.logPastSession(w, { clientId: "sam", date: D(2) }, T(D(3), 9));
+  assert.deepEqual([used(w), used(n)], [[0, 10], [1, 10]]);
+  const back = E.dropPastSession(n, { clientId: "sam", date: D(2), logId: logsOn(n, D(2))[0].id }, T(D(3), 10));
+  assert.deepEqual(used(back), [0, 10]);
+  assert.deepEqual(used(E.syncWorld(back, T(D(3), 11))), [0, 10], "la synchronisation ne rend pas deux fois");
+  assert.equal(logsOn(back, D(2)).length, 0);
+});
+
+test("en présentiel : l'absence décomptée laisse sa place à la séance que l'élève note le lendemain, sans deuxième décompte", () => {
+  for (const [billing, want] of /** @type {[any, any][]} */ ([
+    [{ formula: "forfait", price: 400, sessionsTotal: 10, sessionsUsed: 0 }, [1, 10]],
+    [{ formula: "seance", price: 45 }, [`${D(0)} 45 en_attente`]],
+  ])) {
+    const w = E.syncWorld(sam({ format: "presentiel" }, billing), T(D(1), 9));
+    const card = cards(w, D(1)).find(c => c.ref && c.ref.kind === "absence");
+    assert.ok(card);
+    const charged = E.resolveCard(w, card.id, "decompter", T(D(1), 9));
+    assert.notEqual(charged, w);
+    const n = E.logPastSession(charged, { clientId: "sam", date: D(0) }, T(D(1), 10));
+    assert.notEqual(n, charged);
+    assert.deepEqual(billing.formula === "forfait" ? used(n) : pays(n), want, billing.formula);
+    assert.equal(E.absenceCharge(S(n), D(0)), null, "ce n'est plus une absence");
+    assert.ok(!cards(n, D(2)).some(c => c.ref && c.ref.kind === "absence" && c.ref.date === D(0)));
+  }
+});
+
+test("séance laissée ouverte plus d'une semaine : close à son jour, jamais comptée toute seule, montrée au coach", () => {
+  const w = train(sam({}, { formula: "seance", price: 45 }), D(0), false);
+  const n = E.syncWorld(w, T(D(9), 9)), l = logsOn(n, D(0))[0];
+  assert.equal(l.status, "abandonnee");
+  assert.deepEqual(pays(n), []);
+  assert.deepEqual(E.uncountedSessions(n, S(n), D(9)).map(x => x.date), [D(0)]);
+  const billed = E.billSession(n, { clientId: "sam", date: D(0), logId: l.id }, T(D(9), 9));
+  assert.deepEqual(pays(billed), [`${D(0)} 45 en_attente`]);
+  assert.equal(E.uncountedSessions(billed, S(billed), D(9)).length, 0);
+});
+
+test("« Pas eu lieu » : rien n'est décompté, même après une absence comptée puis remise ; « Remettre » rend l'état d'avant", () => {
+  const w = E.syncWorld(sam({ format: "presentiel" }, { formula: "forfait", price: 400, sessionsTotal: 10, sessionsUsed: 3 }), T(D(1), 9));
+  const id = `c-act-abs-sam-${D(0)}`;
+  const charged = E.resolveCard(w, id, "decompter", T(D(1), 9)), back = E.cardBack(charged, { cardId: id }, T(D(1), 10));
+  assert.deepEqual([used(charged), used(back)], [[4, 10], [3, 10]]);
+  const off = E.resolveCard(back, id, "pas_la", T(D(1), 11));
+  assert.notEqual(off, back);
+  assert.deepEqual(used(off), [3, 10]);
+  assert.ok(!cards(off, D(1)).some(c => c.id === id));
+  assert.deepEqual(E.plannedIn(S(off), E.programFor(off, "sam"), E.daysOf(off, "sam"), D(0), D(0), D(1)), { planned: 0, missed: [] }, "rien ne compte comme manqué");
+  const again = E.cardBack(off, { cardId: id }, T(D(1), 12));
+  assert.ok(cards(again, D(1)).some(c => c.id === id), "remise : la question se repose");
+  assert.equal(E.daysOf(again, "sam")[D(0)]?.cancelled, undefined);
+  // Notée finalement : elle compte, même après « Pas eu lieu ».
+  const held = E.logSessionForClient(off, { clientId: "sam", date: D(0) }, T(D(1), 13));
+  assert.deepEqual(used(held), [4, 10]);
+  assert.equal(E.agendaFor(held, "sam", T(D(1), 13))?.days.find(d => d.date === D(0))?.status, "faite");
+});
+
+test("format changé : les séances en présentiel d'avant attendent toujours le coach, et le silence repart de ce jour-là", () => {
+  let w = sam({ format: "presentiel" });
+  w = E.logSessionForClient(w, { clientId: "sam", date: D(0) }, T(D(0), 19));
+  const n = E.updateClient(E.syncWorld(w, T(D(7), 8)), { clientId: "sam", format: "distance" }, T(D(7), 8));
+  assert.deepEqual(cards(n, D(7)).filter(c => c.ref && c.ref.kind === "absence").map(c => c.ref.date).sort(), [D(2), D(4)]);
+  assert.equal(unnotedOpen(n, S(n), T(D(7), 9)).length, 2);
+  const late = cards(n, D(11)).find(c => c.type === "decrochage"), said = "Sam n'a rien noté depuis le passage à distance, il y a 4 jours";
+  assert.equal(late?.title, said);
+  assert.match(late?.why || "", /avant ce changement/);
+  // La liste ne dit pas autre chose que la file : la relance passe avant les séances à noter.
+  assert.equal(E.clientState(E.syncWorld(n, T(D(11), 9)), "sam", T(D(11), 9)).sentence, `${said}.`);
+});
+
+test("une séance notée par le coach jusqu'où sa carte existe : au retour de cinq semaines d'absence, rien n'est perdu", () => {
+  let w = sam({ format: "presentiel" }, { formula: "seance", price: 45 });
+  w = E.logSessionForClient(w, { clientId: "sam", date: D(0) }, T(D(0), 19));
+  const now = D(2 + 35), at = T(now, 9), open = unnotedOpen(E.syncWorld(w, at), S(w), at).map(u => u.date);
+  assert.equal(open[0], D(2), "la première séance pas notée est encore là");
+  const n = E.logSessionForClient(E.syncWorld(w, at), { clientId: "sam", date: open[0] }, at);
+  assert.equal(logsOn(n, D(2)).length, 1);
+});
