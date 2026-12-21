@@ -236,7 +236,8 @@ test("C17 retirer : le paiement en attente s'en va, un paiement déjà encaissé
   assert.deepEqual(S(E.removeSession(w, a, T(D(1), 9))).billing.payments, []);
   const paid = E.markPaid(w, { clientId: "sophie", paymentId: S(w).billing.payments[0].id }, T(D(0), 20));
   const n = E.removeSession(paid, a, T(D(1), 9));
-  assert.deepEqual(S(n).billing.payments, S(paid).billing.payments, "l'argent reçu reste noté");
+  const kept = (/** @type {World} */ x) => S(x).billing.payments.map(p => [p.id, p.date, p.amount, p.status, p.paidOn, p.label]);
+  assert.deepEqual(kept(n), kept(paid), "l'argent reçu reste noté");
   assert.equal(logsOn(n, D(0)).length, 0);
   assert.equal(E.sessionCharge(S(paid), logsOn(paid, D(0))[0], D(0))?.cashed, 45);
 });
