@@ -267,7 +267,18 @@ test("brouillon de bilan : avec un ajustement validé, la phrase d'avant ne dit 
   /** @param {any} answers @param {any} metrics */
   const variant = (answers, metrics) => {
     const k = { ...ines, answers: { ...ines.answers, ...answers }, metrics: { ...ines.metrics, ...metrics } };
-    return draft({ ...w, checkins: w.checkins.map(x => (x.id === ines.id ? k : x)) }, k);
+    // Bilan pas encore validé : ses chiffres sont recalculés sur les journées (freshCheckin). Une semaine « sans gêne »
+    // se dit donc dans les journées de la semaine, pas seulement dans les chiffres rangés.
+    let days = w.days;
+    if (Array.isArray(metrics.pains) && !metrics.pains.length) {
+      const mine = { ...w.days[ines.clientId] };
+      for (const key of Object.keys(mine)) {
+        const r = mine[key].readiness;
+        if (key >= ines.week && key <= addDays(ines.week, 6) && r && r.pain) mine[key] = { ...mine[key], readiness: { ...r, pain: null } };
+      }
+      days = { ...w.days, [ines.clientId]: mine };
+    }
+    return draft({ ...w, days, checkins: w.checkins.map(x => (x.id === ines.id ? k : x)) }, k);
   };
   // Poids cité comme difficulté : plus de « on ne change pas tout pour autant » devant l'allègement.
   const heavy = variant({ hard: "Le poids stagne" }, {});

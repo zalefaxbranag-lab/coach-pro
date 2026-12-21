@@ -10,7 +10,7 @@ import { fmtKg, num } from "./util.js";
 import { metrics, rapidLoss, weighIns } from "./metrics.js";
 import { baseTargets, coachTargetsOf, nutritionModeOf } from "./nutrition.js";
 import { zoneAu } from "./readiness.js";
-import { normRules, isNum, mean, roundTo, dn, kn, wdn, mondayDn, todayOf, gap, endDot } from "./util.js";
+import { normRules, isNum, mean, roundTo, dn, kn, wdn, mondayDn, todayOf, gap, endDot, clientOf, programFor, daysOf, rulesOf, isKey } from "./util.js";
 import { exName, low, setTxt, jourTxt, doneOf } from "./words.js";
 
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -19,6 +19,8 @@ import { exName, low, setTxt, jourTxt, doneOf } from "./words.js";
 /** @typedef {import("../lib/types.js").CoachRules} CoachRules */
 /** @typedef {import("../lib/types.js").Decision} Decision */
 /** @typedef {import("../lib/types.js").CheckinMetrics} CheckinMetrics */
+/** @typedef {import("../lib/types.js").Checkin} Checkin */
+/** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("./metrics.js").Metrics} Metrics */
 /** @typedef {{ kind:'calories'|'semaine_allegee'|'volume', title:string, why:string, rule:string, data:any }} Proposal */
 /**
@@ -272,4 +274,32 @@ export function weeklyCheckin(client, program, days, weekStart, rules, now, opts
   }
   // Observations pour le coach (ex. apport noté bien sous la cible) : à la suite du résumé, et à part dans `notes`.
   return { week, from, to, due, metrics: toCheckinMetrics(m), proposals, summary: { text: [autoSummary(client, m, today), ...notes].join(" "), by: "auto" }, notes };
+}
+
+/** Bilans recalculés, par monde (immuable) puis par bilan et jour. @type {WeakMap<object, Map<string, Checkin>>} */
+const FRESH = new WeakMap();
+
+/**
+ * Bilan pas encore validé, avec ses chiffres recalculés sur les saisies du moment (séance manquée ou rattrapée après la
+ * date du bilan, pesée tardive…) : le bilan, la fiche (Tendances), la carte de la file, le modèle de réponse et le
+ * copilote disent la même chose. Calcul pur, rien n'est écrit : les chiffres sont figés à la validation
+ * (`validateCheckin`). Les propositions ne bougent pas. Bilan validé (ou sans programme) : tel quel.
+ * @param {World} w @param {Checkin} chk @param {number} now @returns {Checkin}
+ */
+export function freshCheckin(w, chk, now) {
+  if (!w || !chk || chk.status !== "a_valider" || !isKey(chk.week) || !isNum(now)) return chk;
+  const c = clientOf(w, chk.clientId);
+  const program = c ? programFor(w, c.id) : null;
+  if (!c || !program) return chk;
+  const key = `${chk.id}|${todayOf(c, now)}`;
+  let memo = FRESH.get(w);
+  if (!memo) { memo = new Map(); FRESH.set(w, memo); }
+  const hit = memo.get(key);
+  if (hit) return hit;
+  const wc = weeklyCheckin(c, program, daysOf(w, c.id), chk.week, rulesOf(w), now, { decisions: w.decisions });
+  /** @type {Checkin} */
+  const out = { ...chk, metrics: wc.metrics, summary: wc.summary };
+  if (wc.notes.length) out.notes = wc.notes; else delete out.notes;
+  memo.set(key, out);
+  return out;
 }

@@ -17,6 +17,7 @@
  *   nutrition?:NutritionMode, targets?:{kcal:number, protein:number}, habits?:string[], billing:Billing, notes:Note[],
  *   cycle?:{enabled:boolean, regular:boolean, share:'rien'|'phase', showOnHome?:boolean}, tags:string[], weekly:{day:number},
  *   provisionalName?:boolean, endedBy?:'eleve'|'coach', endedAt?:number, coachDays?:number[], equipment?:string[],
+ *   pausedUntil?:string,
  *   nextProgram?:{programId:string, startsOn:string},
  *   pastPrograms?:{programId:string, from:string, to:string, schedule:Schedule}[] }} Client
  * birthYear : seulement s'il est connu (jamais inventé). sex « X » : non précisé.
@@ -24,6 +25,7 @@
  *   `{kcal, protein}` encore lue comme une cible. targets : cible fixée par le coach.
  * provisionalName : nom neutre (« Nouvel élève ») en attendant le prénom donné à l'arrivée.
  * endedBy / endedAt : qui a arrêté le suivi, et quand. coachDays : jours (1–7) des séances en présentiel d'un hybride.
+ * pausedUntil : jour de reprise prévu d'un suivi en pause (facultatif ; la reprise reste un geste du coach).
  * invite.welcome : mot de bienvenue du coach (lien d'invitation).
  * nextProgram : cycle suivant assigné avec un début différé (K7, `assignProgram({start})`) ; il devient `programId` le
  *   jour `startsOn` (à la synchronisation, `syncWorld`).
@@ -40,9 +42,13 @@
  * @typedef {{ formula:'mensuel'|'forfait'|'seance', price:number, sessionsTotal?:number, sessionsUsed?:number,
  *   carried?:number, start:string, nextDue?:string, dueDay?:number, payments:Payment[] }} Billing */
 /** Paiement. date : échéance ; paidOn : jour de l'encaissement (jour du coach), posé quand il est payé. Un paiement payé
- *   compte comme encaissé au jour `paidOn` (repli : `date`, paiements enregistrés avant ce champ).
- * @typedef {{ id:string, date:string, amount:number, status:'paye'|'en_attente'|'en_retard', label:string, paidOn?:string }} Payment */
-/** @typedef {{ id:string, at:number, text:string }} Note */
+ *   compte comme encaissé au jour `paidOn` (repli : `date`, paiements enregistrés avant ce champ). method : mode de
+ *   règlement d'un paiement payé (facultatif ; absent des paiements enregistrés avant ce champ).
+ * @typedef {{ id:string, date:string, amount:number, status:'paye'|'en_attente'|'en_retard', label:string, paidOn?:string,
+ *   method?:PayMethod }} Payment */
+/** @typedef {'virement'|'especes'|'cheque'|'carte'|'autre'} PayMethod */
+/** Note privée du coach. editedAt : dernière modification (absent : jamais modifiée).
+ * @typedef {{ id:string, at:number, text:string, editedAt?:number }} Note */
 
 /** Programme v4 */
 /** @typedef {{ id:string, name:string, goal:GoalType, level:Level|'tous', schedule:Schedule, weeks?:number,
