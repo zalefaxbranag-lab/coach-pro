@@ -174,6 +174,12 @@ test("renouveler le forfait : départ aujourd'hui, 0 séance, même total et mê
   assert.equal(E.renewForfait(w, { clientId: "inconnu" }, t), w);
   const ended = E.setClientStatus(w, { clientId: "lucas", status: "termine" }, t);
   assert.equal(E.renewForfait(ended, { clientId: "lucas" }, t), ended);
+  // Renouvelé avant la fin : les séances restantes passent dans le nouveau forfait, en plus, sans être refacturées.
+  const early = E.setBilling(w, { clientId: "lucas", sessionsUsed: 8 }, T(DAY, 9));
+  const kept = E.renewForfait(early, { clientId: "lucas", carry: 2, payment: "en_attente" }, t);
+  const k = bill(kept).payments.at(-1);
+  assert.deepEqual([bill(kept).sessionsTotal, bill(kept).sessionsUsed, k.amount, k.label], [12, 0, 450, "Forfait 10 séances"]);
+  for (const carry of [-1, 1.5, "2", 491]) assert.equal(E.renewForfait(early, { clientId: "lucas", carry }, t), early, `report ${carry}`);
   // Depuis une autre formule : démarre un forfait (10 séances par défaut).
   const m = E.renewForfait(invited({ formula: "mensuel", price: 80 }), { clientId: "lucas", price: 300 }, t);
   assert.deepEqual([bill(m).formula, bill(m).sessionsTotal, bill(m).price, bill(m).nextDue], ["forfait", 10, 300, undefined]);

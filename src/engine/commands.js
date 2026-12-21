@@ -1366,7 +1366,8 @@ export const setBilling = cmd((w, a, now) => {
 /**
  * Renouvelle le forfait (ou en démarre un) : début aujourd'hui pour l'élève, séances faites remises à 0 (ou
  * `sessionsUsed`, par exemple les séances faites au-delà du forfait précédent), même nombre de séances et même prix
- * par défaut (`sessionsTotal`, `price` pour changer). `payment` : « en_attente » ou « paye » enregistre le paiement du
+ * par défaut (`sessionsTotal`, `price` pour changer). `carry` : séances restantes de l'ancien forfait reportées dans le
+ * nouveau (comptées en plus, pas facturées : le paiement reste « Forfait N séances »). `payment` : « en_attente » ou « paye » enregistre le paiement du
  * forfait, daté du début (payé : `paidOn`, comme markPaid) ; absent ou null : aucun paiement. L'échéance (`nextDue`)
  * est retirée : le forfait suivant se prend au renouvellement. Suivi terminé ou valeur invalide : même monde.
  */
@@ -1378,13 +1379,14 @@ export const renewForfait = cmd((w, a, now) => {
   const total = a.sessionsTotal !== undefined ? a.sessionsTotal : was && intIn(b.sessionsTotal, 1, 500) ? b.sessionsTotal : 10;
   const price = a.price !== undefined ? a.price : b && inRange(b.price, 0, 100000) ? b.price : 0;
   const used = a.sessionsUsed !== undefined ? a.sessionsUsed : 0;
-  if (!intIn(total, 1, 500) || !inRange(price, 0, 100000) || !intIn(used, 0, 500)) return w;
+  const carry = a.carry !== undefined ? a.carry : 0;
+  if (!intIn(total, 1, 500) || !inRange(price, 0, 100000) || !intIn(used, 0, 500) || !intIn(carry, 0, 500) || total + carry > 500) return w;
   const pay = a.payment === undefined || a.payment === null ? null : a.payment;
   if (pay !== null && pay !== "en_attente" && pay !== "paye") return w;
   const start = todayOf(c, now);
   let n = setClient(w, c.id, x => {
     /** @type {import("../lib/types.js").Billing} */
-    const nb = { ...(x.billing || { payments: [] }), formula: "forfait", price, sessionsTotal: total, sessionsUsed: used, start };
+    const nb = { ...(x.billing || { payments: [] }), formula: "forfait", price, sessionsTotal: total + carry, sessionsUsed: used, start };
     delete nb.nextDue;
     delete nb.dueDay;
     return { ...x, billing: nb };
@@ -1877,7 +1879,7 @@ export function resolveCard(world, cardId, actionId, now, payload) {
         // Forfait terminé ou bientôt fini : nouveau forfait (mêmes séances et même prix par défaut, `payload` pour
         // changer, voir renewForfait). La vue ouvre d'abord la feuille « Renouveler le forfait ».
         if (ref.kind !== "forfait") return world;
-        const w = renewForfait(world, { clientId: card.clientId, sessionsTotal: p.sessionsTotal, price: p.price, sessionsUsed: p.sessionsUsed, payment: p.payment, paidOn: p.paidOn }, now);
+        const w = renewForfait(world, { clientId: card.clientId, sessionsTotal: p.sessionsTotal, price: p.price, sessionsUsed: p.sessionsUsed, carry: p.carry, payment: p.payment, paidOn: p.paidOn }, now);
         return w === world ? world : done(w);
       }
       case "remplacer": {

@@ -1444,11 +1444,12 @@ J("C23", "coach", "Activité : chiffres du mois, relancer un retard, filtres, ex
     ok(/Forfait actuel : 8 séances faites sur 10/.test(txt) && /Le nouveau commence aujourd'hui/.test(txt), `feuille : « ${txt.slice(0, 120)} »`);
     const price = await s.getByRole("textbox", { name: "Prix du forfait en euros" }).inputValue();
     ok(price === "480", `prix proposé : ${price} (attendu : celui du forfait actuel, 480)`);
+    ok(/Reporter les 2 séances restantes/.test(txt) && /Le nouveau forfait compte 12 séances : 10 \+ 2/.test(txt), `report des 2 séances restantes non proposé : « ${txt.slice(0, 400)} »`);
     await t.tap(/^Renouveler$/, s);
     await t.sheetClosed();
-    await t.toast(/Forfait de Sophie renouvelé : 10 séances, 480 €, paiement en attente/);
+    await t.toast(/Forfait de Sophie renouvelé : 10 séances \+ 2 reportées, 480 €, paiement en attente/);
     const r = await t.world(w => { const c = w.clients.find(c => c.firstName === "Sophie"); return { b: c.billing, p: c.billing.payments.filter(p => p.id === `pay_${c.id}_forfait_${c.billing.start}`) }; });
-    ok(r.b.sessionsUsed === 0 && r.b.sessionsTotal === 10 && r.b.price === 480, `forfait renouvelé : ${JSON.stringify({ ...r.b, payments: undefined })}`);
+    ok(r.b.sessionsUsed === 0 && r.b.sessionsTotal === 12 && r.b.price === 480, `forfait renouvelé (10 + 2 reportées) : ${JSON.stringify({ ...r.b, payments: undefined })}`);
     ok(r.p.length === 1 && r.p[0].status === "en_attente" && r.p[0].amount === 480, `paiement du nouveau forfait : ${JSON.stringify(r.p)}`);
     ok(await card.waitFor({ state: "detached", timeout: 4000 }).then(() => true, () => false), "la carte « Bientôt fini » de Sophie reste après le renouvellement");
     const a1 = await attendu();

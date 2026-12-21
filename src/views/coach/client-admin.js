@@ -398,20 +398,23 @@ export function RenewSheet({ client, now, onClose }) {
   const [total, setTotal] = useState(f0.total || 10);
   const [price, setPrice] = useState(priceField(b.price));
   const [carry, setCarry] = useState(false);
+  const [keep, setKeep] = useState(true);
   const [record, setRecord] = useState(true);
   const [status, setStatus] = useState(/** @type {'en_attente'|'paye'} */ ("en_attente"));
   const n = euros(price);
   const ok = n !== null;
   const used = carry ? Math.min(500, f0.over) : 0;
+  // Renouvelé avant la fin : les séances restantes (déjà payées) passent dans le nouveau forfait, en plus.
+  const left = f0.left > 0 && keep ? Math.min(500 - total, f0.left) : 0;
   const pays = record && n !== null && n > 0;
   const save = () => {
     if (!ok || n === null) return;
     const t = Date.now();
-    const args = { clientId: client.id, sessionsTotal: total, price: n, sessionsUsed: used, payment: pays ? status : null };
+    const args = { clientId: client.id, sessionsTotal: total, price: n, sessionsUsed: used, carry: left, payment: pays ? status : null };
     const token = store.update(`Forfait ${deNom(first)} renouvelé`, x => renewForfait(x, args, t));
     if (!token) { toast("Le forfait n'a pas pu être renouvelé.", { tone: "danger" }); return; }
     haptic("success");
-    toast(dot(`Forfait ${deNom(first)} renouvelé : ${plural(total, "séance")}, ${eur(n)}${pays ? (status === "paye" ? ", encaissé aujourd'hui" : ", paiement en attente") : ""}`), { tone: "ok", undo: () => store.revert(token) });
+    toast(dot(`Forfait ${deNom(first)} renouvelé : ${plural(total, "séance")}${left ? ` + ${plural(left, "reportée", "reportées")}` : ""}, ${eur(n)}${pays ? (status === "paye" ? ", encaissé aujourd'hui" : ", paiement en attente") : ""}`), { tone: "ok", undo: () => store.revert(token) });
     onClose();
   };
   return html`<${Sheet} open=${true} onClose=${onClose} title=${`Renouveler le forfait ${deNom(first)}`}
@@ -427,6 +430,8 @@ export function RenewSheet({ client, now, onClose }) {
         ${f0.over > 0 && html`<${ToggleRow} icon="repeat" tone="warn" title=${f0.over > 1 ? `Déduire les ${f0.over} séances` : "Déduire la séance en plus"} checked=${carry} onChange=${setCarry}
           sub=${carry ? (used > total ? `Il démarre à ${used} sur ${total} : ${used - total} déjà au-delà.` : `Le nouveau forfait démarre à ${used} sur ${total}.`)
             : `Sinon, ${f0.over > 1 ? "elles restent dues" : "elle reste due"} à part.`} />`}
+        ${f0.left > 0 && html`<${ToggleRow} icon="repeat" tone="ok" title=${f0.left > 1 ? `Reporter les ${f0.left} séances restantes` : "Reporter la séance restante"} checked=${keep} onChange=${setKeep}
+          sub=${keep ? `Le nouveau forfait compte ${total + left} séances : ${total} + ${left}.` : `Sinon, ${f0.left > 1 ? "elles ne comptent plus" : "elle ne compte plus"}.`} />`}
         <${ToggleRow} icon="euro" tone="neutral" title="Noter le paiement" checked=${pays} onChange=${setRecord}
           disabled=${n === null || n <= 0} sub=${n !== null && n > 0 ? `Forfait de ${eur(n)}, daté d'aujourd'hui.` : "Prix à 0 : aucun paiement."} />
       <//>
