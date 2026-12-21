@@ -4050,6 +4050,8 @@ J("E45", "élève", "Élève invitée par lien (rien ne part chez le coach) : do
     await s.page.waitForFunction(() => /^#\/eleve\/?$/.test(location.hash), null, { timeout: 8000 }).catch(() => { throw new Check("pas de retour à Aujourd'hui après l'arrêt"); });
     await s.see(/Séance arrêtée en route/);
     await s.notSee(SAID_SENT, "Aujourd'hui dit que Samuel reçoit");
+    const recap = await textOf(s.page.locator(".sa-recap").first());
+    ok(/\d+ min/.test(recap) && /\d+\s*séries/.test(recap) && !/\b0\b/.test(recap), `carte du jour (jamais de chiffre vide) : ${recap}`);
   });
   await s.step("deuxième séance : « Deuxième séance aujourd'hui ? » sans « Samuel le verra »", async () => {
     const sid = await otherSessionId(s);

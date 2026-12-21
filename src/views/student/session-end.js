@@ -194,7 +194,7 @@ export function Congrats({ base, mode, me, w, logId, date }) {
     <div class="page sa-congrats">
       <div class="sa-congrats-ico" aria-hidden="true"><${Icon} name="check" stroke=${3} /></div>
       <h1 class="h1">Séance enregistrée</h1>
-      <p class="sub tnum">${[log ? log.name : "", mins ? fmtDuration(mins) : "", plural(n, "série")].filter(Boolean).join(" · ")}</p>
+      <p class="sub tnum">${[log ? log.name : "", mins ? fmtDuration(mins) : "", n ? plural(n, "série") : ""].filter(Boolean).join(" · ")}</p>
       ${prs > 0 && html`<p class="sa-congrats-pr"><${Icon} name="trophy" />${prs > 1 ? `${prs} records aujourd'hui` : "Un record aujourd'hui"}</p>`}
       <p class="sa-congrats-msg">${coach && coachReceives(w) ? `Bien joué, ${me.firstName}. ${coach.firstName} la verra dans ton suivi.` : `Bien joué, ${me.firstName}. Récupère bien : c'est là que tu progresses.`}</p>
       ${log && prs > 0 && html`<div class="sa-congrats-recs"><${Records} log=${log} /></div>`}
@@ -223,7 +223,7 @@ export function DoneToday({ base, me, log, reason, more }) {
       <div class="card pad-l sa-donetoday">
         <div class="hstack"><span class="sa-alldone-ico" aria-hidden="true"><${Icon} name=${log.status === "faite" ? "badge-check" : "circle-pause"} /></span>
           <div class="grow"><h2 class="h2">${log.status === "faite" ? "Séance faite" : "Séance arrêtée en route"}</h2>
-            <div class="sub tnum">${[log.name, mins ? fmtDuration(mins) : "", plural(sets.length, "série"), level === "expert" && tonnage(sets) ? `${num(tonnage(sets), 0)} kg soulevés` : ""].filter(Boolean).join(" · ")}</div></div></div>
+            <div class="sub tnum">${[log.name, mins ? fmtDuration(mins) : "", sets.length ? plural(sets.length, "série") : "", level === "expert" && tonnage(sets) ? `${num(tonnage(sets), 0)} kg soulevés` : ""].filter(Boolean).join(" · ")}</div></div></div>
         ${typeof log.rpe === "number" && html`<p class="small sub mt8">Effort ressenti : ${level === "expert" ? `${log.rpe}/10 · ${rpeWord(log.rpe)}` : rpeWord(log.rpe)}</p>`}
       </div>
       <${Records} log=${log} />

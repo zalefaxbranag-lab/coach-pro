@@ -154,6 +154,20 @@ export function openSince(startedAt, now, tz) {
 }
 
 /**
+ * Récapitulatif de la carte « Séance faite / arrêtée » : la durée, les séries et les records, seulement ceux qui ne
+ * sont pas vides (jamais « 0 série » ni « 0 record », EQ-13, EQ-20).
+ * @param {number|null} mins @param {number} sets @param {number} prs @returns {{ v: string, k: string }[]}
+ */
+export function recapOf(mins, sets, prs) {
+  /** @type {{ v: string, k: string }[]} */
+  const out = [];
+  if (mins && mins > 0) out.push({ v: fmtDuration(mins), k: "durée" });
+  if (sets > 0) out.push({ v: String(sets), k: sets > 1 ? "séries" : "série" });
+  if (prs > 0) out.push({ v: String(prs), k: prs > 1 ? "records" : "record" });
+  return out;
+}
+
+/**
  * La pastille du cycle s'affiche-t-elle sur l'accueil ? Seulement si le suivi est actif et que l'élève a choisi
  * « Afficher sur l'accueil » (K13), et jamais dans le téléphone du mode présentation.
  * @param {Client} me @param {boolean} presenting
@@ -351,6 +365,8 @@ function Hero({ base, mode, me, w, plan, now }) {
     // Première séance faite : la base est posée (jamais « 0 record », EQ-20).
     const firstDone = ok && Object.values(E.daysOf(w, me.id) || {}).reduce((n, d) => n + (d && Array.isArray(d.sessions) ? d.sessions.filter(l => l && l.status === "faite").length : 0), 0) === 1;
     const after = ok ? (next ? `Prochaine séance ${fmtDayRel(next.date, plan.date)} : ${next.name}.` : "Bien joué. Récupère bien.") : plan.why;
+    // Jamais de chiffre vide sur la carte du jour (EQ-13, EQ-20) : ni « 0 série », ni « 0 record ».
+    const recap = recapOf(mins, sets.length, prs);
     return html`<${Card} pad="l" class="sa-hero-soft">
       <div class="stack" style="--gap:12px">
         <div class="hstack" style="--gap:12px">
@@ -360,11 +376,9 @@ function Hero({ base, mode, me, w, plan, now }) {
             <div class="small sub clamp1">${log.name}</div>
           </div>
         </div>
-        <div class="sa-recap tnum" role="list">
-          ${mins && html`<span role="listitem"><b>${fmtDuration(mins)}</b><small>durée</small></span>`}
-          <span role="listitem"><b>${sets.length}</b><small>${sets.length > 1 ? "séries" : "série"}</small></span>
-          ${prs > 0 && html`<span role="listitem"><b>${prs}</b><small>${prs > 1 ? "records" : "record"}</small></span>`}
-        </div>
+        ${recap.length > 0 && html`<div class="sa-recap tnum" role="list">
+          ${recap.map(x => html`<span role="listitem" key=${x.k}><b>${x.v}</b><small>${x.k}</small></span>`)}
+        </div>`}
         <p class="small sub sa-p">${firstDone ? `Ta base est posée : la prochaine fois, tu pourras comparer. ${after}` : after}</p>
         <${Button} kind="secondary" block icon="list" onClick=${() => nav.go(`${base}/seances`)}>Voir mes séances<//>
       </div>

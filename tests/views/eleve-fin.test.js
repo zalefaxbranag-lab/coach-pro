@@ -68,3 +68,14 @@ test("B : la durée d'une séance laissée ouverte la nuit est son temps actif, 
   const resumed = { ...log, sets: [...sets, { ...sets[0], set: 4, at: t0 + 240 * 60000 }], endedAt: t0 + 241 * 60000 };
   assert.ok(/** @type {number} */ (E.activeMinutes(resumed)) <= 30, `temps actif : ${E.activeMinutes(resumed)} min`);
 });
+
+/* ================= C. Carte du jour : jamais de statistique vide ================= */
+
+test("C : la carte « Séance faite / arrêtée » ne montre que des chiffres non vides (jamais « 0 série », « 0 record »)", async () => {
+  const { recapOf } = await import("../../src/views/student/today.js");
+  assert.deepEqual(recapOf(null, 0, 0), [], "rien à montrer : pas de rangée vide");
+  assert.deepEqual(recapOf(12, 0, 0), [{ v: "12 min", k: "durée" }]);
+  assert.deepEqual(recapOf(12, 4, 0), [{ v: "12 min", k: "durée" }, { v: "4", k: "séries" }], "séance arrêtée sans record : pas de « 0 record »");
+  assert.deepEqual(recapOf(65, 1, 2), [{ v: "1 h 05", k: "durée" }, { v: "1", k: "série" }, { v: "2", k: "records" }]);
+  for (const x of [recapOf(0, 0, 0), recapOf(5, 3, 0)]) assert.ok(x.every(i => !/^0\b/.test(i.v)));
+});
