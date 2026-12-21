@@ -180,7 +180,8 @@
 .sa-wd-k { font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: .04em; color: var(--text-3); }
 .sa-wd-n { font-family: var(--font-display); font-size: 16px; font-weight: 720; color: var(--text); line-height: 1.1; }
 .sa-wd-ico { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; margin-top: 2px; background: var(--surface-2); color: var(--text-3); }
-.sa-wd-w { font-size: 10.5px; font-weight: 650; line-height: 1.1; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 1px; }
+/* Le mot du jour sur deux lignes au besoin (« Pas faite », « En cours ») : jamais coupé en « Manq… ». */
+.sa-wd-w { font-size: 10.5px; font-weight: 650; line-height: 1.1; max-width: 100%; overflow: hidden; padding: 0 1px; text-align: center; overflow-wrap: break-word; -webkit-hyphens: auto; hyphens: auto; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .sa-wd.ok .sa-wd-ico { background: var(--ok-bg); color: var(--ok); }
 .sa-wd.ok .sa-wd-w { color: var(--ok); }
 .sa-wd.warn .sa-wd-ico { background: var(--warn-bg); color: var(--warn); }
@@ -243,13 +244,20 @@
 .sa-head { flex: none; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 4px; padding: calc(var(--safe-t) + 4px) 6px 4px; background: var(--glass-bar); -webkit-backdrop-filter: saturate(180%) blur(18px); backdrop-filter: saturate(180%) blur(18px); position: relative; z-index: 6; }
 .sa-head-btn { display: inline-flex; align-items: center; gap: 4px; min-height: 48px; padding: 0 10px; border: 0; border-radius: 13px; background: none; color: var(--text-2); font-weight: 640; font-size: 14.5px; justify-self: start; max-width: 100%; white-space: nowrap; }
 .sa-head-btn span { overflow: hidden; text-overflow: ellipsis; }
-@container screen (max-width: 360px) { .sa-head-btn span { display: none; } .sa-head-btn { padding: 0 12px; } }
+/* Étroit : « Quitter » passe en icône, « J'ai mal » garde toujours son mot (le bouton de sécurité, EQ-14, ED-14). */
+@container screen (max-width: 360px) { .sa-head-btn:not(.r) span { display: none; } .sa-head-btn { padding: 0 10px; } }
+/* Très étroit (zoom 200 %) : les deux boutons en haut, le titre de la séance dessous, en entier. */
+@container screen (max-width: 300px) {
+  .sa-head { grid-template-columns: auto minmax(0, 1fr); }
+  .sa-head-btn.r { grid-column: 2; grid-row: 1; }
+  .sa-head-mid { grid-column: 1 / -1; grid-row: 2; padding: 0 6px 2px; }
+}
 .sa-head-btn svg { width: 20px; height: 20px; flex: none; }
 .sa-head-btn:hover { background: var(--surface-2); }
 .sa-head-btn.r { justify-self: end; color: var(--danger); }
 .sa-head-mid { min-width: 0; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 1px; }
 .sa-head-title { font-family: var(--font-display); font-size: 15.5px; font-weight: 720; letter-spacing: -.01em; margin: 0; max-width: 100%; }
-.sa-head-sub { font-size: 12.5px; color: var(--text-3); font-weight: 600; white-space: nowrap; }
+.sa-head-sub { font-size: 12.5px; color: var(--text-3); font-weight: 600; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .sa-progress { flex: none; height: 4px; background: var(--surface-3); position: relative; z-index: 6; }
 .sa-progress > i { display: block; height: 100%; background: var(--accent); border-radius: 0 3px 3px 0; transition: width 360ms var(--ease); }
 .sa-body { padding: 18px 16px 28px; }
@@ -295,6 +303,17 @@
 .sa-rest-btn { min-width: 52px; height: 48px; padding: 0 10px; border-radius: 13px; border: 0; background: color-mix(in srgb, currentColor 14%, transparent); color: inherit; font-weight: 700; font-size: 14px; font-variant-numeric: tabular-nums; }
 .sa-rest-btn.strong { background: color-mix(in srgb, currentColor 22%, transparent); }
 .sa-rest-btn:active { transform: scale(.95); }
+/* iPhone SE : le repos prend moins de hauteur et le chiffre ne passe jamais sous « −15 s » (EQ-14). */
+@container screen (max-width: 360px) {
+  .sa-rest { padding: 10px 10px 8px 12px; gap: 6px; }
+  .sa-rest-v { font-size: 28px; }
+  .sa-rest-acts { gap: 4px; }
+  .sa-rest-btn { min-width: 48px; padding: 0 8px; font-size: 13.5px; }
+  .sa-rest-feel { gap: 8px; }
+  .sa-rest-fk { max-width: 72px; font-size: 12px; }
+  .sa-rest-feel .sa-feel { gap: 4px; }
+  .sa-rest-feel .sa-feel button { font-size: 13px; padding: 0 4px; }
+}
 .sa-rest-bar { height: 4px; border-radius: 3px; background: color-mix(in srgb, currentColor 18%, transparent); overflow: hidden; }
 .sa-rest-bar > i { display: block; height: 100%; background: currentColor; border-radius: inherit; transition: width 500ms linear; }
 .sa-rest-next { opacity: .82; }
@@ -322,11 +341,19 @@
 /* ================= Séance guidée : étapes ================= */
 .sa-step { display: flex; flex-direction: column; min-width: 0; animation: sa-in 180ms var(--ease); }
 .sa-step > .eyebrow { margin-bottom: 4px; }
-.sa-ex-name { font-size: 27px; line-height: 1.12; margin: 0; }
+/* Un nom long passe à la ligne entre les mots (césure en français), jamais lettre à lettre (ED-14). */
+.sa-ex-name { font-size: 27px; line-height: 1.12; margin: 0; min-width: 0; overflow-wrap: break-word; -webkit-hyphens: auto; hyphens: auto; }
 .sa-step > .sub, .sa-step > p.sub { margin: 8px 0 0; }
 .sa-exhead { display: flex; flex-direction: column; min-width: 0; }
 .sa-exhead > .eyebrow { margin-bottom: 4px; }
 .sa-ex-row { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
+/* Étroit (iPhone SE, zoom 200 %) : le nom garde toute la ligne (jamais « Mon-tée » à côté du bouton), « Remplacer »
+   passe dessous (ED-14). */
+@container screen (max-width: 360px) {
+  .sa-ex-row { flex-wrap: wrap; row-gap: 8px; }
+  .sa-ex-row .sa-ex-name { flex: 1 1 calc(100% - 40px); }
+  .sa-ex-row .sa-swap { margin-top: 0; }
+}
 .sa-letter { width: 30px; height: 30px; border-radius: 10px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent-text); font-weight: 780; font-size: 14px; flex: none; margin-top: 2px; }
 .sa-swap { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--surface); color: var(--text-2); font-weight: 640; font-size: 13.5px; flex: none; white-space: nowrap; margin-top: -4px; }
 .sa-swap svg { width: 16px; height: 16px; }
@@ -385,6 +412,9 @@
 .sa-entry-fields .sa-field-k { text-transform: none; letter-spacing: 0; font-size: 14.5px; font-weight: 640; color: var(--text-2); padding-left: 0; }
 @container screen (max-width: 350px) { .sa-entry-fields > .sa-field { grid-template-columns: minmax(0, 1fr); gap: 6px; } }
 .sa-do { min-height: 56px; font-size: 17px; }
+/* Valider reste à portée de pouce : collé au-dessus de la barre du bas tant que la carte de la série n'est pas entière
+   à l'écran (iPhone SE, consigne et dessin au-dessus : ED-30, EQ-14). */
+.sa-entry .sa-do { position: sticky; bottom: 10px; z-index: 2; }
 .sa-add { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 48px; margin-top: 10px; border: 1px dashed var(--line-2); border-radius: 15px; background: transparent; color: var(--text-2); font-weight: 650; font-size: 14.5px; }
 .sa-add svg { width: 18px; height: 18px; }
 
@@ -491,6 +521,84 @@
 .sa-congrats-next { width: 100%; margin-top: 16px; display: flex; align-items: center; gap: 12px; text-align: left; }
 .sa-congrats > .btn { width: 100%; }
 .sa-donetoday .sub { margin-top: 2px; }
+
+/* ================= Séance : pour qui débute (dessin du geste, mots du sport, matériel, premier poids) ================= */
+/* Dessin du geste (src/domain/beginner.js) : le corps de la couleur du texte, les poids en accent ; clair et sombre. */
+.sa-fig { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 10px 8px 8px; border-radius: 16px; background: var(--surface-2); color: var(--text); }
+.sa-fig-one { flex: 1 1 0; min-width: 0; max-width: 200px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.sa-fig-svg { display: block; width: 100%; height: auto; }
+.sa-fig-svg polyline, .sa-fig-svg path { fill: none; stroke: currentColor; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
+.sa-fig-svg .sa-fig-far { stroke-width: 4.5; opacity: .35; }
+.sa-fig-svg .sa-fig-floor { stroke-width: 2; opacity: .25; }
+.sa-fig-svg .sa-fig-prop { stroke: var(--text-3); stroke-width: 3; }
+.sa-fig-svg .sa-fig-cable { stroke: var(--text-3); stroke-width: 1.5; }
+.sa-fig-svg .sa-fig-head { fill: currentColor; }
+.sa-fig-svg .sa-fig-w, .sa-fig-svg .sa-fig-grip { fill: var(--accent); }
+.sa-fig-svg .sa-fig-disc { fill: none; stroke: var(--accent); stroke-width: 3; }
+.sa-fig-arrow { flex: none; display: grid; place-items: center; color: var(--text-3); }
+.sa-fig-cap { font-weight: 650; color: var(--text-2); text-align: center; }
+.sa-fig.small { flex: none; gap: 2px; padding: 4px 6px; border-radius: 12px; background: var(--surface); }
+.sa-fig.small .sa-fig-one { flex: none; width: 60px; }
+/* En séance (Essentiel) : le dessin et « Comment faire ? » en une seule touche de 64 px. */
+.sa-figbtn { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; margin-top: 10px; padding: 6px 12px 6px 6px; border-radius: 16px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); text-align: left; }
+.sa-figbtn-t { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--accent-text); font-weight: 650; font-size: 14.5px; }
+.sa-figbtn-t svg { flex: none; }
+@container screen (max-width: 340px) { .sa-fig.small .sa-fig-one { width: 52px; } .sa-figbtn { gap: 10px; } }
+.sa-howto-tip { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--accent-soft); color: var(--text); font-weight: 600; line-height: 1.45; }
+/* « ? » collé au dernier mot de la cible : les mots du sport (48 px sous le doigt, sans grandir la ligne). */
+.sa-wordsbtn { width: 48px; height: 48px; margin: -12px -10px -12px -4px; border: 0; border-radius: 14px; background: none; color: var(--accent-text); display: inline-grid; place-items: center; vertical-align: middle; }
+.sa-wordsbtn:hover { background: var(--surface-2); }
+.sa-glue { white-space: nowrap; }
+.sa-words { margin: 0; display: flex; flex-direction: column; gap: 12px; }
+.sa-words-row { padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.sa-words-row:last-child { padding-bottom: 0; border-bottom: 0; }
+.sa-words dt { margin: 0; }
+.sa-words dd { margin: 2px 0 0; line-height: 1.45; }
+/* Premier poids : des choix visibles, 48 px. */
+.sa-kgpick { display: flex; flex-wrap: wrap; gap: 8px; }
+.sa-kgpick .chip { height: 48px; padding: 0 16px; font-size: 15px; }
+/* Matériel : « Qu'as-tu sous la main ? » en un geste, et ce qui est retenu. */
+.sa-kit { display: flex; flex-direction: column; gap: 2px; padding: 14px; border-radius: 16px; background: var(--surface-2); }
+.sa-kit-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+@container screen (max-width: 340px) { .sa-kit-grid { grid-template-columns: minmax(0, 1fr); } }
+.sa-kit-btn { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; min-height: 60px; padding: 10px 12px; border-radius: 14px; border: 1.5px solid var(--line-2); background: var(--surface); color: var(--text); text-align: left; line-height: 1.25; }
+.sa-kit-btn.on { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.sa-kit-line { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 6px 4px 12px; border-radius: 12px; background: var(--surface-2); color: var(--text-2); }
+.sa-kit-line > svg { flex: none; color: var(--ok); }
+.sa-kit-line .sa-link { margin: 0; }
+.sa-gear { display: flex; flex-wrap: wrap; gap: 8px; }
+.sa-gear-i { display: inline-flex; align-items: center; min-height: 36px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--surface); color: var(--text); font-size: 14px; font-weight: 620; }
+/* Le mot du coach sur le programme (CP-06). */
+.sa-pre-notes { margin: 0; font-size: 14.5px; line-height: 1.5; color: var(--text); }
+.sa-prognotes .eyebrow { color: var(--accent-text); }
+/* Aujourd'hui : séance lancée par erreur (« Pas maintenant ? ») et séance restée ouverte un jour passé. */
+.sa-notnow { display: flex; justify-content: center; margin-top: -4px; }
+.sa-notnow .sa-link { color: var(--text-2); font-weight: 620; }
+.sa-stale .tile { flex: none; }
+/* Pied de feuille (src/ui/sheet.js) : quand les boutons ne tiennent pas côte à côte, l'action principale passe au-dessus,
+   en pleine largeur, au lieu de sortir de l'écran (ED-14). */
+.sheet-foot.sa-sheetfoot { flex-wrap: wrap-reverse; }
+/* Zoom 200 % (196 px utiles, ED-14) : chaque bouton entier, son texte passe à la ligne au lieu de sortir de l'écran ;
+   les cartes imbriquées de la séance rendent un peu de marge ; le plan met l'état sous le nom ; la semaine sur deux
+   rangées. */
+@container screen (max-width: 300px) {
+  .sheet-foot.sa-sheetfoot { flex-direction: column-reverse; }
+  .sheet-foot.sa-sheetfoot > * { flex: none; }
+  .sheet-foot.sa-sheetfoot .btn, .sa-body .btn { white-space: normal; text-align: center; padding-top: 8px; padding-bottom: 8px; }
+  .sa-ex-name { font-size: 22px; }
+  .sa-glue { white-space: normal; }
+  .sa-gitem { padding: 10px; }
+  .sa-entry { padding: 12px; }
+  .sa-entry-head { flex-wrap: wrap; row-gap: 2px; }
+  .sa-plan-row { flex-wrap: wrap; row-gap: 2px; }
+  .sa-plan-row > .grow { flex: 1 1 calc(100% - 42px); min-width: 0; }
+  .sa-plan-st { flex-basis: 100%; padding-left: 42px; }
+  .sa-plan-st:empty { display: none; }
+  .sa-weekcard { padding: 8px 4px 10px; }
+  .sa-week { grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 6px; }
+}
+/* Écran très bas (zoom 200 %, téléphone couché) : « Valider » reste à sa place, sous la valeur, au lieu de la couvrir. */
+@media (max-height: 440px) { .sa-entry .sa-do { position: static; } }
 
 /* ================= Mouvement ================= */
 @keyframes sa-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }

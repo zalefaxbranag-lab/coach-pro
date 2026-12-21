@@ -5,7 +5,7 @@
  * - Argument invalide ou rien à faire → le MÊME monde (même référence). Jamais d'exception.
  * - Identifiants déterministes (id fourni, sinon préfixe + élève + instant, jamais de hasard).
  */
-import { getExercise } from "../domain/exercises.js";
+import { getExercise, EQUIPMENT } from "../domain/exercises.js";
 import { isZone, isCareZone } from "../domain/zones.js";
 import { HEALTH_IDS, isFlagged, clearanceIds, needsClearance } from "../domain/health.js";
 import { parseMeal } from "../domain/nutrition.js";
@@ -15,7 +15,7 @@ import { setClient, setDay, upsertProgram, setCardState, upsertCheckin, setCoach
 import { clean, cleanText, plural } from "../lib/format.js";
 import { fmtDM } from "../lib/dates.js";
 import { hash } from "../lib/rng.js";
-import { sharedPlan, alternativeFor, zonesOf, isDeloadWeek } from "./session.js";
+import { sharedPlan, alternativeFor, zonesOf, isDeloadWeek, activityEnd, activeMinutes } from "./session.js";
 import { bestsBeforeSet, beatsRecord, isRecordSet, mainItemsOf, addBestLog } from "./progression.js";
 import { nutritionFor, nutritionModeOf, isNutritionMode, NUTRITION_MODES, mealEmpty } from "./nutrition.js";
 import { weeklyCheckin, currentCheckin, checkinId, checkinOpen, freshCheckin } from "./checkin.js";
@@ -305,13 +305,15 @@ export const startSession = cmd((w, a, now) => {
   /** @type {SessionLog} */
   const log = { id, sessionId: plan.sessionId, name: plan.name || "Séance", mode, status: "en_cours", startedAt: now, sets: [], by: "eleve", subs };
   if (plan.deload) log.deload = true; // semaine allégée : jamais une référence pour la suite
+  if (plan.express) log.express = true; // séance express : elle le reste une fois commencée (EQ-07)
+  const ruleOf = new Map(plan.substitutions.map(s => [s.itemId, s.rule]));
   let n = setDay(w, c.id, today, d => ({ ...d, sessions: [...logsOf(d), log] }));
   const coach = coachName(w);
   for (const s of subs) {
     const it = items.get(s.itemId);
     n = substitutionDecision(n, {
       clientId: c.id, logId: id, date: today, itemId: s.itemId, from: s.from, fromName: it ? it.name : s.from, to: s.to || null,
-      toName: s.to ? (getExercise(s.to) || { name: s.to }).name : undefined, why: s.why, rule: painRule(R.painThreshold, coach),
+      toName: s.to ? (getExercise(s.to) || { name: s.to }).name : undefined, why: s.why, rule: ruleOf.get(s.itemId) || painRule(R.painThreshold, coach),
     }, now);
   }
   return n;
@@ -507,13 +509,13 @@ export const finishSession = cmd((w, a, now) => {
   const sets = setsOf(open.log);
   let n = setLog(w, c.id, open.date, open.log.id, l => {
     /** @type {SessionLog} */
-    const x = { ...l, status: "faite", endedAt: Math.max(now, l.startedAt || now) };
+    const x = { ...l, status: "faite", endedAt: activityEnd(l, now) }; // oubliée ouverte : finie à sa dernière action
     if (isNum(a.rpe)) x.rpe = Math.round(a.rpe);
     if (note) x.note = note;
     return x;
   });
   n = progressionDecisions(n, c.id, open.date, open.log.id, now);
-  const min = Math.max(1, Math.round((now - (open.log.startedAt || now)) / 60000));
+  const min = activeMinutes(open.log, now) || 1; // temps actif : les pauses (plus de 20 min sans rien noter) exclues
   const prs = new Set(sets.filter(isRecordSet).map(s => s.exerciseId)).size; // un record par exercice au plus
   const done = sets.length ? `${num(sets.length, 0)} ${sets.length > 1 ? "séries" : "série"} en ${num(min, 0)} min` : `${num(min, 0)} min`;
   const text = `Séance faite : ${open.log.name}, ${done}${isNum(a.rpe) ? `, effort ${Math.round(a.rpe)}/10` : ""}.${prs ? ` ${prs > 1 ? `${prs} records` : "Un record"} !` : ""}`;
@@ -533,12 +535,55 @@ function loggable(w, clientId, log) {
   return arr(session.blocks).some(b => b && (log.mode !== "legere" || b.type === "mobilite") && arr(b.items).some(it => it && !removed.has(it.id)));
 }
 
+/** Raisons d'un arrêt en route (EQ-13) : le mot transmis au coach. */
+export const END_REASONS = Object.freeze({ douleur: "douleur", dur: "trop dur", peur: "peur de mal faire", temps: "plus le temps", autre: "autre raison" });
+/** Jours relus pour retrouver une séance restée ouverte (oubliée) et la clore. */
+const STALE_DAYS = 7;
+/**
+ * Séance restée ouverte un jour passé, plus vieille que la reprise possible (EQ-17) : retrouvée seulement par son id,
+ * dans les 7 derniers jours. @param {World} w @param {Client} c @param {number} now @param {unknown} logId
+ */
+function findStale(w, c, now, logId) {
+  if (typeof logId !== "string" || !logId) return null;
+  const days = daysOf(w, c.id);
+  const today = todayOf(c, now);
+  for (let i = 0; i <= STALE_DAYS; i++) {
+    const date = shift(today, -i);
+    const l = logsOf(days[date]).find(x => x.id === logId && x.status === "en_cours");
+    if (l) return { date, log: l };
+  }
+  return null;
+}
+
+/**
+ * Arrêter la séance en route : `{ clientId, logId?, why?, note? }`. Les séries notées restent (la séance compte si elle en
+ * a) ; sans série, elle ne compte pour rien (séance lancée par erreur, ED-20). `why` parmi `END_REASONS` (gardé dans
+ * `endReason`, jamais `stopReason`, réservé aux alertes) et `note` (500 caractères) : transmis au coach dans le fil
+ * (EQ-13). Avec `logId`, une séance oubliée ouverte (jusqu'à 7 jours) est close de la même façon, à sa dernière action.
+ */
 export const abandonSession = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
   if (!c) return w;
-  const open = findOpen(w, c, now, a.logId);
+  if (a.why !== undefined && a.why !== null && !Object.prototype.hasOwnProperty.call(END_REASONS, a.why)) return w;
+  if (a.note !== undefined && a.note !== null && typeof a.note !== "string") return w;
+  const open = findOpen(w, c, now, a.logId) || findStale(w, c, now, a.logId);
   if (!open) return w;
-  return setLog(w, c.id, open.date, open.log.id, l => ({ ...l, status: "abandonnee", endedAt: Math.max(now, l.startedAt || now) }));
+  const note = cleanText(a.note, 500);
+  const why = typeof a.why === "string" ? /** @type {keyof typeof END_REASONS} */ (a.why) : null;
+  let n = setLog(w, c.id, open.date, open.log.id, l => {
+    /** @type {SessionLog} */
+    const x = { ...l, status: "abandonnee", endedAt: activityEnd(l, now) };
+    if (why) x.endReason = why;
+    return x;
+  });
+  const sets = setsOf(open.log).length;
+  if (!coachName(n) || (!why && !note)) return n;
+  const ref = { type: /** @type {"seance"} */ ("seance"), id: open.log.id, label: open.log.name };
+  const did = sets ? `${num(sets, 0)} ${sets > 1 ? "séries notées" : "série notée"}` : "aucune série notée";
+  const text = `Séance arrêtée en route : ${open.log.name}, ${did}.${why ? ` Raison : ${END_REASONS[why]}.` : ""}`;
+  n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text, ref }, now);
+  if (note) n = addMessage(n, { clientId: c.id, from: "eleve", at: now, kind: "texte", text: note, ref }, now);
+  return n;
 });
 
 /* ================= Élève : alerte de sécurité (K1) ================= */
@@ -1809,7 +1854,7 @@ const GOALS = ["remise_en_forme", "perte_de_poids", "prise_de_muscle", "force", 
 /**
  * Fiche de l'élève, par le coach : `{ clientId, patch: { … } }`, ou les mêmes champs directement à côté de `clientId`
  * (`{ clientId, nutrition: "macros" }`). Champs : firstName, lastName, level, goal, weekly, habits, tags, timezone,
- * heightCm, format, birthYear, sex, `nutrition` (mode K6 : « aucune » | « habitudes » | « calories » | « macros » ;
+ * heightCm, format, birthYear, sex, `equipment` (matériel : ids de EQUIPMENT, null l'efface), `nutrition` (mode K6 : « aucune » | « habitudes » | « calories » | « macros » ;
  * null : défaut du niveau), `targets` (cible fixée par le coach : `{ kcal 800–8000, protein 0–500 }`, null l'efface),
  * `coachDays` (hybride : jours 1–7 des séances en présentiel, K8 ; null l'efface). Une valeur invalide : même monde.
  */
@@ -1862,6 +1907,14 @@ export const updateClient = cmd((w, a) => {
   if (p.format !== undefined) { if (!["distance", "presentiel", "hybride"].includes(p.format)) return w; o.format = p.format; }
   if (p.birthYear !== undefined) { if (!intIn(p.birthYear, 1920, 2015)) return w; o.birthYear = p.birthYear; }
   if (p.sex !== undefined) { if (!["F", "M", "X"].includes(p.sex)) return w; o.sex = p.sex; }
+  // Matériel sous la main (ids de EQUIPMENT ; liste vide : rien, le poids du corps). Dit par l'élève dans « Remplacer ».
+  if (p.equipment !== undefined) {
+    if (p.equipment === null) drop.push("equipment");
+    else {
+      if (!Array.isArray(p.equipment) || p.equipment.length > EQUIPMENT.length || p.equipment.some((/** @type {unknown} */ x) => !EQUIPMENT.some(e => e.id === x))) return w;
+      o.equipment = EQUIPMENT.map(e => e.id).filter(id => p.equipment.includes(id));
+    }
+  }
   const cur = /** @type {any} */ (c);
   const changed = Object.keys(o).some(k => JSON.stringify(cur[k]) !== JSON.stringify(o[k])) || drop.some(k => k in cur);
   if (!changed) return w;

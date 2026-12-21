@@ -67,7 +67,7 @@ export function agendaTexts(ev) {
     case "seance_retiree":
       return { title: `${SeanceNom(ev.name)} retirée`, why: `Pas de dette : une seule séance de retard au plus. ${cap(laSeance(ev.name))} est retirée, on reprend avec ${laSeance(ev.nextName)}.`, rule: RULE_LABELS.seance_retiree };
     default:
-      return { title: `Séance express${to ? ` ${to}` : ""}`, why: `Deux séances ratées : on reprend en douceur avec une séance express de 20 min${to ? ` ${to}` : ""}.`, rule: RULE_LABELS.seance_express };
+      return { title: `Séance express${to ? ` ${to}` : ""}`, why: `Tu as fait une pause : on reprend en douceur avec une séance courte de 20 min${to ? ` ${to}` : ""}.`, rule: RULE_LABELS.seance_express };
   }
 }
 

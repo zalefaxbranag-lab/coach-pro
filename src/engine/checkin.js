@@ -109,8 +109,9 @@ export function autoSummary(client, m, today) {
   const out = [];
   if (m.planned > 0) {
     let s = `${first} : ${doneOf(m.done, m.planned)} cette semaine`;
-    if (m.missed.length === 1) s += `, séance ratée ${jourTxt(m.missed[0], today)}`;
-    else if (m.missed.length > 1) s += `, ${m.missed.length} séances ratées`;
+    // Sans jugement (EQ-18) : une séance « pas faite », jamais « ratée ».
+    if (m.missed.length === 1) s += `, séance pas faite ${jourTxt(m.missed[0], today)}`;
+    else if (m.missed.length > 1) s += `, ${m.missed.length} séances pas faites`;
     out.push(endDot(s));
   } else out.push(`${first} : ${plural(m.done, "séance")} cette semaine.`);
   const prs = toCheckinMetrics(m).prs;

@@ -29,9 +29,13 @@ import { painOf, isSeverePain, severePainWhy } from "./readiness.js";
 /**
  * @typedef {{ date:string, kind:'seance'|'repos', status:'faite'|'manquee'|'prevue'|'repos'|'aujourdhui',
  *   sessionId?:string, name?:string, optional?:boolean, catchup?:boolean, express?:boolean, sick?:boolean,
- *   logId?:string, inProgress?:boolean, abandoned?:boolean, by?:'eleve'|'coach', count?:number, absent?:boolean }} AgendaDay
+ *   logId?:string, inProgress?:boolean, abandoned?:boolean, unfinished?:boolean, by?:'eleve'|'coach', count?:number,
+ *   absent?:boolean, before?:boolean }} AgendaDay
  * count : nombre de séances comptées ce jour-là (présent seulement s'il y en a plus d'une) ;
- * absent : séance en présentiel prévue et pas faite (jamais décalée, voir K8).
+ * absent : séance en présentiel prévue et pas faite (jamais décalée, voir K8) ;
+ * unfinished : jour passé dont la séance est restée ouverte (jamais terminée ni arrêtée) : ni « faite », ni « en cours » ;
+ * before : séance prévue et pas faite AVANT la toute première séance du programme : aucune règle ne s'applique (rien
+ *   n'est décalé, sauté ni raccourci, la première séance reste la première du programme).
  */
 /**
  * @typedef {{ kind:'seance_decalee'|'seance_sautee'|'rattrapage_propose'|'seance_retiree'|'seance_express',
@@ -209,10 +213,13 @@ function walk(client, program, days, rules, today, overrides) {
     }
   }
   // Tour en cours avant la fenêtre : rejoué depuis les séances faites (au plus un an).
+  // started : au moins une séance du programme comptée. Avant, une séance prévue et pas faite n'applique aucune règle :
+  // l'élève n'a pas encore commencé, rien n'est « en retard », la première séance reste la première (ED-18).
+  let started = progDn < startDn - 366;
   if (n) {
     for (let d = Math.max(progDn, startDn - 366); d < startDn; d++) {
       const day = days[kn(d)];
-      if (day) for (const l of counted(day)) if (ids.includes(l.sessionId) && ofProgram(d, l)) round = step(round, l.sessionId, ids);
+      if (day) for (const l of counted(day)) if (ofProgram(d, l)) { started = true; if (ids.includes(l.sessionId)) round = step(round, l.sessionId, ids); }
     }
   }
   let lag = 0, miss = 0, express = false, lagToday = 0, prevSession = false, weekDn = -1, doneWeek = 0;
@@ -241,6 +248,9 @@ function walk(client, program, days, rules, today, overrides) {
       const e = { date: key, kind: "seance", status: inProgress ? "aujourdhui" : "faite", sessionId: log.sessionId, name: log.name || (sid0 ? nameOf(sid0) : "Séance"), logId: log.id, by: log.by === "coach" ? "coach" : "eleve" };
       if (inProgress) e.inProgress = true;
       if (log.status === "abandonnee") e.abandoned = true;
+      // Séance restée ouverte un jour passé (l'élève a quitté sans terminer) : elle compte (séries notées), mais elle
+      // n'est pas « faite » (EQ-17).
+      else if (log.status === "en_cours" && !inProgress) e.unfinished = true;
       if (done.length > 1) e.count = done.length;
       out.push(e);
       // Chaque séance comptée avance la rotation ; la première d'un jour d'entraînement est la séance prévue, les autres
@@ -249,6 +259,7 @@ function walk(client, program, days, rules, today, overrides) {
       let first = true;
       for (const l of steps) {
         if (!ofProgram(d, l)) continue;
+        started = true;
         const sid = ids.includes(l.sessionId) ? l.sessionId : null;
         if (fixed) {
           if (catchup && !train && sid === catchup.sid) catchup = null;
@@ -273,6 +284,8 @@ function walk(client, program, days, rules, today, overrides) {
         // Présentiel (K8) : l'élève n'est pas venu (ou rien n'est noté). Jamais décalée, aucun événement, la rotation
         // ne bouge pas : la même séance attend le prochain rendez-vous. Le coach décide (carte « absence »).
         if (inPerson(wd)) { e.absent = true; out.push(e); prevSession = false; continue; }
+        // Pas encore commencé (ED-18) : aucune règle, aucun événement, rien de compté comme raté.
+        if (!started) { e.before = true; out.push(e); prevSession = false; continue; }
         let rule = rules.missed;
         if (overrides.has(`${key}|seance_decalee`)) rule = "sauter";
         else if (overrides.has(`${key}|seance_sautee`)) rule = "decaler";
@@ -361,6 +374,8 @@ export function agenda(client, program, days, rules, now, opts = {}) {
 }
 
 const NO_PROGRAM = "Pas encore de programme.";
+/** Séance express après une pause (niveau Essentiel) : jamais de culpabilité, juste la reprise (EQ-18). */
+export const EXPRESS_WHY = "Tu as fait une pause : on reprend en douceur avec une séance courte de 20 min.";
 /**
  * Textes qui dépendent de qui suit l'élève : le coach (prénom connu), personne (solo), ou inconnu (neutre).
  * @param {Agenda} a @param {AgendaOpts} opts
@@ -422,7 +437,7 @@ function compute(client, program, days, R, today, overrides) {
     t = { kind: "repos", painStop: true, why: severePainWhy(painNow.zone, painNow.score) };
   } else if (td.status === "faite") {
     t = td.abandoned
-      ? { kind: "faite", abandoned: true, sessionId: td.sessionId, name: td.name, logId: td.logId, why: "Séance arrêtée en route aujourd'hui. Repose-toi, on reprend à la prochaine." }
+      ? { kind: "faite", abandoned: true, sessionId: td.sessionId, name: td.name, logId: td.logId, why: "Séance arrêtée en route aujourd'hui : ce que tu as fait compte. Repose-toi, on reprend à la prochaine." }
       : { kind: "faite", sessionId: td.sessionId, name: td.name, logId: td.logId, why: `Séance faite aujourd'hui : ${td.name}. Bravo !` };
   } else if (td.sick) {
     const nx = next ? ` Prochaine séance ${dayWord(next.date, today)} : ${next.name}.` : "";
@@ -434,7 +449,7 @@ function compute(client, program, days, R, today, overrides) {
       const ev = [...w.events].reverse().find(e => e.kind === "rattrapage_propose" && e.sessionId === td.sessionId);
       why = ev ? `Tu as raté ${dayWord(ev.date, today)} : tu peux rattraper ${laSeance(name)} aujourd'hui, si tu veux.` : `Rattrapage possible aujourd'hui : ${name}, si tu veux.`;
     } else if (td.express) {
-      why = "Deux séances ratées : on reprend en douceur avec une séance express de 20 min.";
+      why = EXPRESS_WHY;
     } else {
       const ev = [...w.events].reverse().find(e => e.kind === "seance_decalee" && e.sessionId === td.sessionId && e.date >= kn(todayDn - 7));
       if (ev) why = `Tu as raté ${dayWord(ev.date, today)} : ${laSeance(name)} passe à aujourd'hui.`;

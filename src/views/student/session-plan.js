@@ -2,9 +2,10 @@
 /* Séance guidée : logique pure (étapes, textes de cible, repos, horloges des blocs minutés, récapitulatif).
    Aucun accès au DOM ni à Preact : ce module est testé sous Node (tests/views/e1-session.test.js). */
 import { fmtSec, fmtDist } from "../../domain/program.js";
-import { isPerHand, getExercise, alternativesFor, isFeasible } from "../../domain/exercises.js";
+import { isPerHand, getExercise, alternativesFor, isFeasible, EQUIPMENT } from "../../domain/exercises.js";
+import { easierFor } from "../../domain/beginner.js";
 import { num } from "../../lib/format.js";
-import { isRecordSet, doneOf, blockLabel, canFinishSession } from "../../engine/index.js";
+import { isRecordSet, doneOf, blockLabel, canFinishSession, zoneLe } from "../../engine/index.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
 /** @typedef {import("../../engine/session.js").PlanItem} PlanItem */
@@ -50,6 +51,61 @@ export const RPE_SIMPLE = [
   { value: 10, label: "À fond" },
 ];
 
+/**
+ * « Les mots du sport » (ED-09, EQ-04) : le petit lexique ouvert depuis la séance (« ? »), pour qui débute.
+ * @type {ReadonlyArray<{ word: string, text: string }>}
+ */
+export const SPORT_WORDS = Object.freeze([
+  { word: "Répétition", text: "Un mouvement fait une fois. Descendre puis remonter, c'est une répétition." },
+  { word: "Série", text: "Plusieurs répétitions à la suite, sans pause. Après une série, tu te reposes." },
+  { word: "3 séries de 10 répétitions", text: "Tu fais le mouvement 10 fois, tu te reposes un peu, et tu recommences : 3 fois en tout." },
+  { word: "Repos", text: "La pause entre deux séries, pour reprendre ton souffle." },
+  { word: "Poids", text: "Ce que tu tiens en main : un haltère, une bouteille d'eau… Il se compte en kilos (kg)." },
+  { word: "Haltère", text: "Un petit poids qui se tient d'une main. Une bouteille d'eau pleine peut le remplacer." },
+  { word: "Échauffement", text: "Quelques minutes de mouvements doux pour préparer ton corps." },
+  { word: "Mobilité", text: "Des mouvements lents pour assouplir tes articulations, sans forcer." },
+  { word: "Gainage", text: "Tenir une position sans bouger, le ventre serré, pour renforcer le milieu du corps." },
+  { word: "Séance prudente", text: "Une séance allégée quand quelque chose fait mal : une série de moins par exercice, pas de poids en plus, et les exercices qui sollicitent la zone sont remplacés." },
+]);
+
+/**
+ * Premiers poids proposés au niveau Essentiel quand rien n'est prévu (EQ-05, ED-11) : « Sans poids » puis de petits
+ * poids, selon ce que l'exercice tient en main. null : pas de choix rapides (barre, machine : la saisie s'ouvre).
+ * @param {Exercise|null|undefined} ex @returns {number[]|null}
+ */
+export function kgPicks(ex) {
+  if (!ex || ex.load !== "charge") return null;
+  if (ex.equipment.includes("kettlebell")) return [4, 6, 8];
+  if (ex.equipment.includes("halteres")) return [2, 4, 6];
+  return null;
+}
+
+/** « le genou » → « ton genou », « la hanche » → « ta hanche », « l'épaule » → « ton épaule ». @param {string} z */
+const yours = z => z.replace(/^les /, "tes ").replace(/^le /, "ton ").replace(/^la /, "ta ").replace(/^l'/, "ton ");
+
+/**
+ * Séance adaptée, en clair dans la séance (EQ-04) : « Séance prudente aujourd'hui, pour ménager ton genou »,
+ * « Séance légère aujourd'hui ». « » pour une séance normale.
+ * @param {TodayPlan} plan
+ */
+export function modeWords(plan) {
+  if (plan.mode === "prudente") {
+    const p = plan.readiness && plan.readiness.pain;
+    return `Séance prudente aujourd'hui${p && p.score > 0 && p.zone ? `, pour ménager ${yours(zoneLe(p.zone))}` : ""}`;
+  }
+  return plan.mode === "legere" ? "Séance légère aujourd'hui" : "";
+}
+
+/**
+ * Avancement d'une séance en exercices (ED-26 : « 2/8 exercices » plutôt que « 6/18 séries ») : exercices dont toutes
+ * les séries prévues sont notées, sur les exercices du jour.
+ * @param {TodayPlan} plan @returns {{ done: number, total: number }}
+ */
+export function exerciseCount(plan) {
+  const items = plan ? plan.items : [];
+  return { done: items.filter(it => it.sets.length > 0 && it.done >= it.sets.length).length, total: items.length };
+}
+
 /** Mot d'une douleur notée de 0 à 10. @param {number} s */
 export function painWord(s) {
   if (!(s > 0)) return "Aucune douleur";
@@ -88,30 +144,88 @@ export function setText(s, hand) {
 }
 
 /**
+ * Une série en mots, sans signe à décoder (niveau Essentiel, ED-09) : « 10 répétitions avec 4 kg », « 10 répétitions
+ * avec 4 kg par haltère » ; le reste comme `setText` (« 12 répétitions », « 30 s »).
+ * @param {{reps?:number, kg?:number, sec?:number, m?:number}} s @param {boolean} [hand]
+ */
+export function setWords(s, hand) {
+  if (!s) return "";
+  if (isNum(s.reps) && isNum(s.kg) && /** @type {number} */ (s.kg) > 0 && /** @type {number} */ (s.reps) > 0) {
+    const r = /** @type {number} */ (s.reps);
+    return `${r} ${r > 1 ? "répétitions" : "répétition"} avec ${kgText(/** @type {number} */ (s.kg), hand)}`;
+  }
+  return setText(s, hand);
+}
+
+/**
  * Cible d'un exercice : « 4 × 8–10 · 42,5 kg », « 3 × 45 s », « 20 min ». La fourchette de répétitions vient du
  * programme (si connue), la charge et le nombre de séries viennent du moteur.
+ * Niveau Essentiel (`level`), en mots, sans signe à décoder (ED-09, EQ-04) : « 3 séries de 10 à 12 répétitions · 4 kg »,
+ * « 3 fois 20 s », « 10 répétitions ».
  * @param {PlanItem} item @param {Item|null|undefined} [prog] @param {number} [count] séries à faire, si ce n'est pas tout le plan
+ * @param {string} [level]
  */
-export function targetText(item, prog, count) {
+export function targetText(item, prog, count, level) {
   // Après un remplacement en cours d'exercice : le nombre de séries qui restent sur le nouvel exercice.
   const n = isNum(count) && /** @type {number} */ (count) > 0 ? /** @type {number} */ (count) : item.sets.length;
   const first = item.sets[0] || /** @type {PlanSet} */ ({ set: 1 });
+  const words = level === "essentiel";
   let what = "";
+  /** Nombre de répétitions lu (« 10 », « 10–12 » ; « 10 à 12 » en mots). */
+  let many = false;
   if (item.unit === "reps" || isNum(first.reps)) {
     const range = prog && Array.isArray(prog.reps) ? prog.reps : null;
     const reps = isNum(item.target.reps) ? item.target.reps : first.reps;
     // La fourchette n'a de sens que si la cible du jour est dedans (sinon le moteur a choisi un autre nombre).
-    if (range && isNum(reps) && reps >= range[0] && reps <= range[1] && item.target.kind !== "reps") what = range[0] === range[1] ? `${range[0]}` : `${range[0]}–${range[1]}`;
-    else if (isNum(reps)) what = `${reps}`;
+    if (range && isNum(reps) && reps >= range[0] && reps <= range[1] && item.target.kind !== "reps") {
+      what = range[0] === range[1] ? `${range[0]}` : words ? `${range[0]} à ${range[1]}` : `${range[0]}–${range[1]}`;
+      many = range[1] > 1;
+    } else if (isNum(reps)) { what = `${reps}`; many = /** @type {number} */ (reps) > 1; }
   } else if (isNum(first.m)) what = fmtDist(/** @type {number} */ (first.m));
   else if (isNum(first.sec)) what = fmtSec(/** @type {number} */ (first.sec));
   const repsUnit = item.unit === "reps" || isNum(first.reps);
+  const repsWord = many ? "répétitions" : "répétition";
   let vol = "";
-  if (n > 1) vol = what ? `${n} × ${what}` : `${n} séries`;
+  if (words) {
+    if (n > 1) vol = !what ? `${n} séries` : repsUnit ? `${n} séries de ${what} ${repsWord}` : `${n} fois ${what}`;
+    else vol = what && repsUnit ? `${what} ${repsWord}` : what;
+  } else if (n > 1) vol = what ? `${n} × ${what}` : `${n} séries`;
   else if (what && repsUnit) vol = `${what} ${what === "1" ? "répétition" : "répétitions"}`;
   else vol = what;
   const kg = isNum(first.kg) && /** @type {number} */ (first.kg) > 0 ? kgText(/** @type {number} */ (first.kg), isPerHand(item.exerciseId || "")) : "";
   return [vol, kg].filter(Boolean).join(" · ");
+}
+
+/**
+ * Valeurs étonnantes avant de noter une série (EQ-22) : plus du double des répétitions prévues (au moins 5 de plus),
+ * une charge plus que doublée (au moins 10 kg de plus), une durée plus que triplée ; sans repère, au-delà de 100
+ * répétitions, 150 kg ou une heure. Renvoie la question à poser (null : rien d'étonnant).
+ * @param {{reps?:number, kg?:number, sec?:number}} v  valeurs tapées
+ * @param {{reps?:number, kg?:number, sec?:number}} ref  valeurs prévues
+ * @param {boolean} [hand]  charge par haltère
+ * @returns {{ title: string, text: string }|null}
+ */
+export function oddValues(v, ref, hand) {
+  const r = ref || {};
+  if (isNum(v.reps) && /** @type {number} */ (v.reps) > 0) {
+    const p = isNum(r.reps) && /** @type {number} */ (r.reps) > 0 ? /** @type {number} */ (r.reps) : 0;
+    if (/** @type {number} */ (v.reps) > (p ? Math.max(2 * p, p + 5) : 100)) {
+      return { title: `${v.reps} répétitions, vraiment ?`, text: p ? `Il en était prévu ${p}. Vérifie avant de noter.` : "Vérifie avant de noter." };
+    }
+  }
+  if (isNum(v.kg) && /** @type {number} */ (v.kg) > 0) {
+    const p = isNum(r.kg) && /** @type {number} */ (r.kg) > 0 ? /** @type {number} */ (r.kg) : 0;
+    if (/** @type {number} */ (v.kg) > (p ? Math.max(2 * p, p + 10) : 150)) {
+      return { title: `${kgText(/** @type {number} */ (v.kg), hand)}, vraiment ?`, text: p ? `Il était prévu ${kgText(p, hand)}. Vérifie avant de noter.` : "Vérifie avant de noter." };
+    }
+  }
+  if (isNum(v.sec) && /** @type {number} */ (v.sec) > 0) {
+    const p = isNum(r.sec) && /** @type {number} */ (r.sec) > 0 ? /** @type {number} */ (r.sec) : 0;
+    if (/** @type {number} */ (v.sec) > (p ? Math.max(3 * p, p + 60) : 3600)) {
+      return { title: `${fmtSec(/** @type {number} */ (v.sec))}, vraiment ?`, text: p ? `Il était prévu ${fmtSec(p)}. Vérifie avant de noter.` : "Vérifie avant de noter." };
+    }
+  }
+  return null;
 }
 
 /** Prescription d'un exercice sans séries prévues (AMRAP) : « 10 répétitions », « 30 s ». @param {PlanItem} item @param {Item|null|undefined} [prog] */
@@ -645,20 +759,21 @@ export function alertView({ kind, stopped, coach, why }) {
 /**
  * Ce que propose « Remplacer » : les alternatives prévues (par le coach, ou le programme) puis des idées proches.
  * Jamais l'exercice en cours ni celui d'origine ; aucun exercice qui sollicite une zone à ménager (zones du profil
- * santé, douleur du jour, et la zone principale de l'exercice si la raison est « Gêne »). Si le profil donne le
- * matériel de l'élève (`client.equipment`), seulement ce qui se fait avec ce matériel ; `byKit` dit que la liste en
- * a été réduite. Sans matériel au profil (élève d'un coach), rien n'est filtré sur le matériel.
- * @param {PlanItem} item @param {Client} me @param {TodayPlan} plan @param {string} why  'machine'|'materiel'|'gene'
- * @returns {{ coachAlts: Exercise[], others: Exercise[], avoid: string[], kit: string[]|null, byKit: boolean }}
+ * santé, douleur du jour). Une gêne ou une douleur ne passe pas par ici : elle ouvre « J'ai mal » (la douleur notée
+ * adapte la séance). Si le profil donne le matériel de l'élève (`client.equipment`), seulement ce qui se fait avec ce
+ * matériel ; `byKit` dit que la liste en a été réduite. Sans matériel au profil, rien n'est filtré sur le matériel.
+ * « Pas le matériel » : les idées qui demandent le moins de matériel d'abord (sans matériel en tête). « Trop
+ * difficile » (`dur`) : le même mouvement en plus facile (`easier`), et pas d'autres idées (souvent plus dures).
+ * @param {PlanItem} item @param {Client} me @param {TodayPlan} plan @param {string} why  'machine'|'materiel'|'dur'
+ * @returns {{ coachAlts: Exercise[], others: Exercise[], easier: Exercise[], avoid: string[], kit: string[]|null, byKit: boolean }}
  */
 export function replaceChoices(item, me, plan, why) {
   const cur = item.exerciseId || "";
   const orig = item.sub ? item.sub.from : cur;
-  const ex = getExercise(cur);
   const r = plan.readiness;
   const pain = r && r.pain && r.pain.score > 0 ? [r.pain.zone] : [];
   const health = (me.health && Array.isArray(me.health.zones) ? me.health.zones : []).map(z => z.zone);
-  const avoid = [...new Set([...health, ...pain, ...(why === "gene" && ex ? ex.zones.slice(0, 1) : [])])];
+  const avoid = [...new Set([...health, ...pain])];
   const kit = Array.isArray(me.equipment) ? me.equipment.filter(q => typeof q === "string") : null;
   const okBase = (/** @type {Exercise} */ e) => e.id !== cur && e.id !== orig && !e.zones.some(z => avoid.includes(z));
   const fits = (/** @type {Exercise} */ e) => !kit || isFeasible(e.id, kit);
@@ -666,9 +781,58 @@ export function replaceChoices(item, me, plan, why) {
   const coachAlts = planned.filter(fits);
   // Avec un matériel, toute la liste du même mouvement ou de la même région : le filtre peut en écarter beaucoup.
   const pool = alternativesFor(orig || cur, avoid, kit ? Infinity : 14).filter(e => okBase(e) && !planned.some(c => c.id === e.id));
-  const others = pool.filter(fits).slice(0, 8);
+  let others = pool.filter(fits);
+  // Pas le matériel : ce qui en demande le moins d'abord (le tapis et la chaise sont toujours là), dans l'ordre sinon.
+  if (why === "materiel") others = others.map((e, i) => ({ e, i, g: gearNeeded(e) })).sort((a, b) => a.g - b.g || a.i - b.i).map(x => x.e);
   const byKit = !!kit && (planned.length > coachAlts.length || pool.slice(0, 8).some(e => !fits(e)));
-  return { coachAlts, others, avoid, kit, byKit };
+  const easier = why === "dur" ? easierFor(cur).filter(e => okBase(e) && fits(e)) : [];
+  return { coachAlts, others: why === "dur" ? [] : others.slice(0, 8), easier, avoid, kit, byKit };
+}
+
+/** Matériel à prévoir pour un exercice (le tapis ou le sol, et une chaise, sont toujours là). @param {Exercise} e */
+const gearNeeded = e => e.equipment.filter(x => x !== "tapis" && x !== "chaise").length;
+
+/** Toujours là, comme dans les situations du mode solo (onboarding-solo.js) : le sol ou un tapis, une chaise, une marche, un bâton. */
+const HOME = ["tapis", "chaise", "box", "baton"];
+/**
+ * Matériel en un geste, dans « Remplacer › Pas le matériel » quand l'élève ne l'a jamais dit (ED-12) : retenu dans
+ * `client.equipment` (la clé du mode solo) pour les séances suivantes. Mêmes listes que les situations du mode solo.
+ * @type {ReadonlyArray<{ id: string, label: string, sub: string, kit: string[] }>}
+ */
+export const KIT_CHOICES = Object.freeze([
+  { id: "rien", label: "Rien de spécial", sub: "Le sol, une chaise, une marche", kit: [...HOME] },
+  { id: "elastique", label: "Un élastique", sub: "Une bande de résistance", kit: ["elastique", ...HOME] },
+  { id: "halteres", label: "Des haltères", sub: "Ou des bouteilles d'eau", kit: ["halteres", ...HOME] },
+  { id: "halteres-elastique", label: "Haltères et élastique", sub: "Un peu de tout", kit: ["halteres", "elastique", ...HOME] },
+  { id: "salle", label: "Une salle de sport", sub: "Machines, barres, haltères", kit: ["barre", "halteres", "kettlebell", "banc", "rack",
+    "machine", "poulie", "barre_traction", "barres_paralleles", "elastique", "tapis", "swiss_ball", "medecine_ball", "trx", "box",
+    "corde_sauter", "roue_abdos", "landmine", "rameur", "velo", "tapis_course", "elliptique", "ski_erg", "battle_rope", "chaise",
+    "rouleau", "baton"] },
+].map(c => ({ ...c, kit: c.kit.filter(id => EQUIPMENT.some(e => e.id === id)) })));
+
+/**
+ * Raison proposée d'office dans « Remplacer » : « Machine prise » en salle (suivi en présentiel ou matériel de salle
+ * noté), « Pas le matériel » à la maison et pour un suivi à distance (ED-12).
+ * @param {Client} me @returns {'machine'|'materiel'}
+ */
+export function defaultReason(me) {
+  if (me.format === "presentiel" || me.format === "hybride") return "machine";
+  if (Array.isArray(me.equipment)) return me.equipment.includes("machine") || me.equipment.includes("poulie") ? "machine" : "materiel";
+  return me.format === "distance" || (me.level || "essentiel") === "essentiel" ? "materiel" : "machine";
+}
+
+/**
+ * Le matériel noté, en mots courts : « Rien de spécial », « Des haltères », « Haltères, Banc » (le sol, la chaise, la
+ * marche et le bâton vont sans dire).
+ * @param {string[]} kit
+ */
+export function kitWords(kit) {
+  const k = [...new Set(Array.isArray(kit) ? kit : [])].sort();
+  const preset = KIT_CHOICES.find(c => c.kit.length === k.length && [...c.kit].sort().every((x, i) => x === k[i]));
+  if (preset) return preset.label;
+  // Dans l'ordre de la liste du matériel (« Haltères, Banc »), le sol, la chaise, la marche et le bâton allant sans dire.
+  const extra = EQUIPMENT.filter(e => k.includes(e.id) && !HOME.includes(e.id)).map(e => e.label);
+  return extra.length ? extra.join(", ") : KIT_CHOICES[0].label;
 }
 
 /**
@@ -697,7 +861,7 @@ export function splitWhy(why) {
 
 /**
  * Avant l'écran de fin (effort ressenti) : le moteur accepte-t-il de terminer (`canFinishSession`) ? Rien de noté alors
- * qu'il y avait des exercices à noter : `empty`, et la vue propose « Reprendre » ou « Abandonner la séance » (elle ne
+ * qu'il y avait des exercices à noter : `empty`, et la vue propose « Reprendre » ou « Annuler la séance » (elle ne
  * comptera pas, la séance prévue reste à faire). `none` : plus de séance en cours (terminée ailleurs).
  * @param {World} w @param {string} clientId @param {number} now @param {string} logId
  * @returns {{ kind: 'ok', title: string, text: string } | { kind: 'empty'|'none', title: string, text: string }}

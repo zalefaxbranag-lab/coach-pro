@@ -12,13 +12,15 @@ import { haptic } from "../../lib/haptics.js";
 import { plural } from "../../lib/format.js";
 import { fmtDayRel } from "../../lib/dates.js";
 import * as E from "../../engine/index.js";
-import { describeBlock, findItem } from "../../domain/program.js";
-import { getExercise } from "../../domain/exercises.js";
+import { describeBlock, findItem, videoUrlOf } from "../../domain/program.js";
+import { getExercise, EQUIPMENT } from "../../domain/exercises.js";
+import { plainOf } from "../../domain/beginner.js";
 import { Button, Card, Badge, Notice, Empty, TopBar, Status } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useConfirm } from "../../ui/screen.js";
-import { targetText, prescText } from "./session-plan.js";
+import { targetText, prescText, kitWords } from "./session-plan.js";
 import { Running } from "./session-run.js";
+import { HowToSheet, WordsSheet, KitSheet } from "./session-sheets.js";
 import { Congrats, DoneToday, StoppedToday } from "./session-end.js";
 import { ClearanceNotice } from "./clearance.js";
 
@@ -37,6 +39,31 @@ export function modeBadge(m) {
 
 /** Consigne de la bibliothèque pour un exercice du plan (note du coach d'abord). @param {{ exerciseId?: string, note?: string }} it */
 const cueOf = it => (it.note ? it.note : (it.exerciseId && getExercise(it.exerciseId)?.cue) || "");
+
+/** Matériel en mots pour l'aperçu (ED-10, EQ-04) : ce qui se remplace par ce qu'on a à la maison est dit. */
+const GEAR_WORDS = /** @type {Record<string, string>} */ ({
+  halteres: "Haltères (ou bouteilles d'eau)", tapis: "Tapis (ou serviette)", chaise: "Chaise", box: "Marche ou box",
+});
+/** Toujours là à la maison (le matériel « Rien de spécial ») : pas besoin de remplacer un exercice pour ça. */
+const AT_HOME = new Set(["tapis", "chaise", "box", "baton"]);
+
+/**
+ * Ce qu'il faut pour la séance : le matériel des exercices du jour, dans l'ordre de la liste du matériel.
+ * @param {TodayPlan} plan @returns {{ id: string, label: string }[]}
+ */
+export function gearOfPlan(plan) {
+  const need = new Set(plan.items.flatMap(it => (it.exerciseId && getExercise(it.exerciseId)?.equipment) || []));
+  return EQUIPMENT.filter(e => need.has(e.id)).map(e => ({ id: e.id, label: GEAR_WORDS[e.id] || e.label }));
+}
+
+/**
+ * Première séance du programme (aucune séance encore notée) : le mot du coach sur le programme s'y affiche (CP-06).
+ * @param {World} w @param {string} clientId
+ */
+function firstSession(w, clientId) {
+  const days = E.daysOf(w, clientId);
+  return !Object.keys(days).some(k => (days[k].sessions || []).some(l => l && (l.status === "faite" || (l.sets || []).length > 0)));
+}
 
 /** @param {string} path @param {string} base */
 const routeId = (path, base) => decodeURIComponent((path.startsWith(base) ? path.slice(base.length) : path).split("/").filter(Boolean)[1] || "aujourdhui");
@@ -88,6 +115,7 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
   const toast = useToast();
   const confirm = useConfirm();
   const [override, setOverride] = useState(/** @type {'normale'|null} */ (null));
+  const [sheet, setSheet] = useState(/** @type {null|{kind:'howto', item: import("../../engine/session.js").PlanItem}|{kind:'words'}|{kind:'kit'}} */ (null));
   const chosen = id !== "aujourdhui" ? id : undefined;
   const plan = useMemo(() => (chosen || override ? E.todayFor(w, me.id, now, { sessionId: chosen, mode: override || undefined }) : today), [w, me.id, now, chosen, override, today]);
   const check = E.canStartSession(w, me.id, now, chosen);
@@ -148,6 +176,14 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
     haptic("ok");
   };
   const nItems = plan.items.length;
+  const essentiel = level === "essentiel";
+  // Ce qu'il te faut (ED-10, EQ-04) : le matériel des exercices du jour, et ce qui se fait sans (« Remplacer »).
+  const gear = gearOfPlan(plan);
+  const kit = E.equipmentOf(me);
+  const special = gear.some(g => !AT_HOME.has(g.id));
+  // Le mot du coach sur le programme (CP-06), à la première séance.
+  const notes = program && typeof program.notes === "string" && program.notes.trim() && firstSession(w, me.id) ? program.notes.trim() : "";
+  const video = (/** @type {import("../../engine/session.js").PlanItem} */ it) => (it.sub ? "" : videoUrlOf(progItem(it.itemId)?.videoUrl));
   const readinessDone = !!(plan.readiness && plan.readiness.sleep);
   // Feu vert médical attendu : la séance reste douce, sans « séance normale quand même » (ED-01).
   const canOverride = plan.mode === "legere" && !override && !plan.clearance;
@@ -185,12 +221,26 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
           <//>`}
           ${plan.consult && html`<${Notice} tone="warn" icon="info">${plan.consult}<//>`}
         </div>
+        ${notes && html`<section class="section">
+          <div class="section-head"><h2 class="h3">${coach && mode === "demo" ? `Le mot de ${coach.firstName} sur ton programme` : "Notes du programme"}</h2></div>
+          <${Card}><p class="pre wrap-any sa-pre-notes">${notes}</p><//>
+        </section>`}
+        ${gear.length > 0 && html`<section class="section">
+          <div class="section-head"><h2 class="h3">Ce qu'il te faut</h2></div>
+          <div class="sa-gear">${gear.map(g => html`<span class="sa-gear-i" key=${g.id}>${g.label}</span>`)}</div>
+          ${special && !kit && html`<p class="small sub mt8">Pas ce matériel ? Dis ce que tu as sous la main : la séance s'adapte. Tu peux aussi toucher « Remplacer » pendant la séance.</p>
+            <${Button} kind="secondary" size="s" icon="house" class="mt8" onClick=${() => setSheet({ kind: "kit" })}>Je n'ai pas ce matériel<//>`}
+          ${special && kit && html`<p class="small sub mt8">Pas ce matériel ? Pendant la séance, touche « Remplacer » sur l'exercice.</p>`}
+          ${kit && html`<div class="sa-kit-line small mt8"><${Icon} name="house" size=${16} /><span class="grow">Ton matériel : ${kitWords(kit)}</span>
+            <button type="button" class="sa-link" onClick=${() => setSheet({ kind: "kit" })}>Changer</button></div>`}
+        </section>`}
         <section class="section">
-          <div class="section-head"><h2 class="h3">Au programme</h2><span class="small muted">${plural(plan.setsPlanned, "série")}</span></div>
+          <div class="section-head"><h2 class="h3">Au programme</h2>${!essentiel && html`<span class="small muted">${plural(plan.setsPlanned, "série")}</span>`}</div>
           <div class="stack" style="--gap:10px">
-            ${plan.blocks.map(b => html`<${PreBlock} key=${b.id} block=${b} level=${level} progItem=${progItem} />`)}
+            ${plan.blocks.map(b => html`<${PreBlock} key=${b.id} block=${b} level=${level} progItem=${progItem} onHowTo=${(/** @type {any} */ it) => setSheet({ kind: "howto", item: it })} />`)}
             ${!plan.blocks.length && html`<${Notice}>Rien de prévu dans cette séance pour aujourd'hui.<//>`}
           </div>
+          ${essentiel && html`<button type="button" class="sa-link mt12" onClick=${() => setSheet({ kind: "words" })}><${Icon} name="circle-help" size=${17} />Les mots du sport<//>`}
         </section>
         ${coach && mode === "demo" && html`<p class="small muted mt16 text-center">${coach.firstName} voit ta séance dès que tu la notes.</p>`}
       </div>
@@ -200,30 +250,41 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
         <${Button} size="l" block icon="play" onClick=${start} disabled=${!plan.blocks.length}>C'est parti<//>
       </div>
     </div>
+    ${sheet?.kind === "howto" && html`<${HowToSheet} onClose=${() => setSheet(null)} item=${sheet.item} video=${video(sheet.item)} coach=${coach && mode === "demo" ? coach.firstName : null} />`}
+    ${sheet?.kind === "words" && html`<${WordsSheet} onClose=${() => setSheet(null)} />`}
+    ${sheet?.kind === "kit" && html`<${KitSheet} onClose=${() => setSheet(null)} me=${me} />`}
   </div>`;
 }
 
 /**
  * Un bloc dans l'aperçu avant de commencer.
- * Avec `cues`, la consigne de l'exercice (bibliothèque) s'affiche sous la cible.
- * @param {{ block: import("../../engine/session.js").PlanBlock, level: string, progItem: (id: string) => any, cues?: boolean }} p
+ * Avec `cues`, la consigne de l'exercice (bibliothèque) s'affiche sous la cible. Avec `onHowTo`, chaque exercice a son
+ * « Comment faire ? » (ED-10). Niveau Essentiel : la cible en mots, et ce que l'on fait en une phrase simple.
+ * @param {{ block: import("../../engine/session.js").PlanBlock, level: string, progItem: (id: string) => any, cues?: boolean,
+ *   onHowTo?: (item: import("../../engine/session.js").PlanItem) => void }} p
  */
-export function PreBlock({ block, level, progItem, cues }) {
+export function PreBlock({ block, level, progItem, cues, onHowTo }) {
   if (block.type === "texte") {
     return html`<div class="sa-pre-text"><${Icon} name="info" size=${18} /><span class="pre wrap-any">${block.text}</span></div>`;
   }
+  const words = level === "essentiel";
   // En-tête selon le niveau de l'élève : « Circuit · 3 tours », « Chaque minute · 10 min » (« EMOM 10 min » en Expert).
   const head = block.type === "series" ? "" : describeBlock(/** @type {any} */ ({ ...block, items: block.items.map(i => progItem(i.itemId) || {}) }), level);
   return html`<div class="list sa-pre-block">
     ${head && html`<div class="sa-pre-head"><${Icon} name=${block.type === "mobilite" ? "person-standing" : block.type === "intervalles" ? "timer" : "layers"} size=${16} />${head}</div>`}
-    ${block.items.map(it => html`<div class="row" key=${it.itemId}>
-      <span class="grow stack" style="--gap:2px">
-        <span class="title clamp2 wrap-any">${it.name}</span>
-        <span class="subline tnum">${(block.type === "amrap" ? prescText(it, progItem(it.itemId)) : targetText(it, progItem(it.itemId))) || "Selon la consigne"}</span>
-        ${level !== "essentiel" && block.type !== "mobilite" && it.target.why && it.target.kind !== "prevu" && html`<span class="xs muted clamp2">${it.target.why}</span>`}
-        ${cues && cueOf(it) && html`<span class="xs sub clamp3 sa-cue-line"><${Icon} name="info" size=${13} />${cueOf(it)}</span>`}
-      </span>
-      ${it.sub && html`<${Badge} tone="warn" icon="repeat">Remplacé<//>`}
-    </div>`)}
+    ${block.items.map(it => {
+      const plain = words && !cues ? plainOf(it.exerciseId) : "";
+      return html`<div class="row" key=${it.itemId}>
+        <span class="grow stack" style="--gap:2px">
+          <span class="title clamp2 wrap-any">${it.name}</span>
+          ${plain && html`<span class="xs sub clamp3">${plain}</span>`}
+          <span class="subline tnum">${(block.type === "amrap" ? prescText(it, progItem(it.itemId)) : targetText(it, progItem(it.itemId), undefined, level)) || "Selon la consigne"}</span>
+          ${!words && block.type !== "mobilite" && it.target.why && it.target.kind !== "prevu" && html`<span class="xs muted clamp2">${it.target.why}</span>`}
+          ${cues && cueOf(it) && html`<span class="xs sub clamp3 sa-cue-line"><${Icon} name="info" size=${13} />${cueOf(it)}</span>`}
+        </span>
+        ${it.sub && html`<${Badge} tone="warn" icon="repeat">Remplacé<//>`}
+        ${onHowTo && it.exerciseId && html`<button type="button" class="sa-help" aria-label=${`Comment faire : ${it.name}`} onClick=${() => onHowTo(it)}><${Icon} name="circle-help" /></button>`}
+      </div>`;
+    })}
   </div>`;
 }

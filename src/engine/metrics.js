@@ -8,6 +8,7 @@ import { scheduleOf } from "./agenda.js";
 import { isNum, roundTo, mean, dn, kn, wdn, mondayDn, isKey, logsOf, setsOf, countsForAgenda, programStart, awaitingInvite, hasCounted } from "./util.js";
 import { painOf } from "./readiness.js";
 import { isRecordSet } from "./progression.js";
+import { activeMinutes } from "./session.js";
 
 /** @typedef {import("../lib/types.js").Client} Client */
 /** @typedef {import("../lib/types.js").Program} Program */
@@ -487,7 +488,8 @@ export function sessionList(days, limit = 50) {
       const sets = setsOf(l);
       let tonnage = 0;
       for (const s of sets) if (isNum(s.kg) && isNum(s.reps)) tonnage += s.kg * s.reps;
-      const minutes = isNum(l.endedAt) && isNum(l.startedAt) ? Math.max(1, Math.round((l.endedAt - l.startedAt) / 60000)) : undefined;
+      // Temps actif (EQ-17) : une séance quittée puis reprise des heures plus tard ne dure pas tout ce temps.
+      const minutes = isNum(l.endedAt) && isNum(l.startedAt) ? activeMinutes(l) ?? undefined : undefined;
       out.push({ date: key, log: l, name: l.name, sets: sets.length, tonnage: Math.round(tonnage), prs: new Set(sets.filter(isRecordSet).map(s => s.exerciseId)).size, minutes });
       if (out.length >= limit) return out;
     }

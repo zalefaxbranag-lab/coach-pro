@@ -1,13 +1,15 @@
 // @ts-check
 /* Séance guidée, après : récapitulatif (durée, séries, records, tonnage en Expert), effort ressenti, mot au coach
-   (texte, note vocale si possible), puis écran de félicitations sobre. Aussi : « séance déjà faite aujourd'hui ». */
+   (texte, note vocale si possible), puis écran de félicitations sobre. Aussi : « séance déjà faite aujourd'hui », et
+   sous le héros d'Aujourd'hui, la séance restée ouverte un jour passé ou lancée par erreur (`SessionNotices`).
+   Les durées sont du temps actif (`E.activeMinutes`) : une séance quittée puis reprise ne dure pas des heures. */
 import { html, useEffect, useRef, useState } from "../../lib/html.js";
 import { store, putBlob, useNow } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { setBusy } from "../../lib/busy.js";
 import { canRecord, startRecording, urlFor, release } from "../../lib/audio.js";
-import { num, plural } from "../../lib/format.js";
+import { num, plural, cap } from "../../lib/format.js";
 import { fmtDayRel, fmtDuration } from "../../lib/dates.js";
 import * as E from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
@@ -15,7 +17,7 @@ import { detectDanger } from "../../ai/safety.js";
 import { Button, LinkButton, Notice, TextArea, TopBar, Stat } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useStopScreen, useConfirm } from "../../ui/screen.js";
-import { RPE_SIMPLE, rpeWord, sessionRecords, tonnage, minutesSince, clock, countRecords, alertView, finishGate, painWord } from "./session-plan.js";
+import { RPE_SIMPLE, rpeWord, sessionRecords, tonnage, clock, countRecords, alertView, finishGate, painWord } from "./session-plan.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -63,7 +65,8 @@ export function FinishView({ mode, me, w, plan, log, onBack, onDone }) {
   const sets = log.sets || [];
   const planned = Math.max(plan.setsPlanned, sets.length);
   const prs = countRecords(sets);
-  const mins = minutesSince(log.startedAt, now);
+  // Temps actif (EQ-17) : une séance quittée puis reprise des heures plus tard ne dure pas tout ce temps.
+  const mins = E.activeMinutes(log, now) || 1;
   // Exercices touchés / prévus : le même compte que « 8 exercices » sur Aujourd'hui.
   const exPlanned = plan.items.length;
   const exTouched = plan.items.filter(it => sets.some(s => s.itemId === it.itemId)).length;
@@ -99,7 +102,7 @@ export function FinishView({ mode, me, w, plan, log, onBack, onDone }) {
     const at = Date.now();
     const v = voice;
     // Le moteur refuse de terminer une séance sans aucune série notée : retour à la séance, où « Terminer » propose
-    // « Reprendre » ou « Abandonner la séance » (rien n'est perdu de ce qui a été écrit ici tant qu'on n'a pas validé).
+    // « Reprendre » ou « Annuler la séance » (rien n'est perdu de ce qui a été écrit ici tant qu'on n'a pas validé).
     const gate = finishGate(store.get(), me.id, at, log.id);
     if (gate.kind !== "ok") { toast(gate.title, { icon: "info" }); onBack(); return; }
     setSaving(true);
@@ -181,7 +184,7 @@ export function Congrats({ base, mode, me, w, logId, date }) {
   const coach = mode === "demo" ? w.coach : null;
   const ag = E.agendaFor(w, me.id, now);
   const next = ag && ag.next;
-  const mins = log && log.endedAt ? Math.max(1, Math.round((log.endedAt - log.startedAt) / 60000)) : null;
+  const mins = log ? E.activeMinutes(log) : null;
   const n = log ? (log.sets || []).length : 0;
   const prs = log ? countRecords(log.sets) : 0;
   return html`<div class="scroll">
@@ -210,7 +213,7 @@ export function Congrats({ base, mode, me, w, logId, date }) {
 export function DoneToday({ base, me, log, reason, more }) {
   const nav = useNav();
   const sets = log.sets || [];
-  const mins = log.endedAt ? Math.max(1, Math.round((log.endedAt - log.startedAt) / 60000)) : null;
+  const mins = E.activeMinutes(log);
   const level = me.level || "essentiel";
   return html`<div class="scroll"><${TopBar} title="Séance du jour" fallback=${base} />
     <div class="page stack" style="--gap:16px">
@@ -243,7 +246,7 @@ export function StoppedToday({ base, me, w, today, coach }) {
   const log = logs.find(l => l && /** @type {any} */ (l).stopReason) || null;
   const v = alertView({ kind: alert ? alert.kind : "autre", stopped: !!log, coach: coach ? coach.firstName : null, why: today.agenda.today.why });
   const sets = log && Array.isArray(log.sets) ? log.sets : [];
-  const mins = log && log.endedAt ? Math.max(1, Math.round((log.endedAt - log.startedAt) / 60000)) : null;
+  const mins = log ? E.activeMinutes(log) : null;
   return html`<div class="scroll"><${TopBar} title="Séance du jour" fallback=${base} />
     <div class="page stack" style="--gap:16px">
       <div class="card pad-l sa-donetoday" role="status">
@@ -303,7 +306,7 @@ function PainStopped({ base, me, w, today, coach }) {
   const logs = day && Array.isArray(day.sessions) ? day.sessions : [];
   const log = logs.find(l => l && /** @type {any} */ (l).stopReason === "douleur") || null;
   const sets = log && Array.isArray(log.sets) ? log.sets : [];
-  const mins = log && log.endedAt ? Math.max(1, Math.round((log.endedAt - log.startedAt) / 60000)) : null;
+  const mins = log ? E.activeMinutes(log) : null;
   const note = pain && typeof /** @type {any} */ (pain).note === "string" ? /** @type {any} */ (pain).note.trim() : "";
   return html`<div class="scroll"><${TopBar} title="Séance du jour" fallback=${base} />
     <div class="page stack" style="--gap:16px">
@@ -326,4 +329,53 @@ function PainStopped({ base, me, w, today, coach }) {
       <${Button} kind="ghost" block icon="arrow-left" onClick=${() => nav.go(base, { replace: true })}>Retour à Aujourd'hui<//>
     </div>
   </div>`;
+}
+
+/**
+ * Sous le héros d'Aujourd'hui. Une séance d'un jour passé restée ouverte (EQ-17) : elle n'est ni faite ni en cours ;
+ * « Garder ce que j'ai fait » la range à sa dernière série (ses séries comptent), sans rien de noté elle s'annule. Une
+ * séance lancée par erreur aujourd'hui, sans rien de noté (ED-20) : « Pas maintenant ? » l'annule, elle reste à faire.
+ * Chaque geste s'annule depuis le message.
+ * @param {{ me: Client, w: World, plan: TodayPlan, now: number }} p
+ */
+export function SessionNotices({ me, w, plan, now }) {
+  const toast = useToast();
+  const stale = E.unfinishedSessions(w, me.id, now)[0] || null;
+  const open = plan.inProgress && plan.log && plan.log.status === "en_cours" ? plan.log : null;
+  const empty = open && !(open.sets || []).length ? open : null;
+  if (!stale && !empty) return null;
+  /** @param {string} logId @param {number} sets */
+  const close = (logId, sets) => {
+    const at = Date.now();
+    const token = store.update(sets ? "Séance gardée" : "Séance annulée", x => E.abandonSession(x, { clientId: me.id, logId }, at));
+    if (!token) { toast("Ça n'a pas marché. Réessaie.", { tone: "danger" }); return; }
+    haptic("tick");
+    toast(sets ? `C'est gardé : ${plural(sets, "série")} ${sets > 1 ? "comptent" : "compte"}.` : "Séance annulée : elle ne compte pas.",
+      { tone: "ok", undo: () => store.revert(token) });
+  };
+  const cancelToday = () => {
+    if (!empty) return;
+    const at = Date.now();
+    const token = store.update("Séance annulée", x => E.abandonSession(x, { clientId: me.id, logId: empty.id }, at));
+    if (!token) { toast("Ça n'a pas marché. Réessaie.", { tone: "danger" }); return; }
+    haptic("tick");
+    toast("Séance annulée : elle reste à faire.", { tone: "ok", undo: () => store.revert(token) });
+  };
+  return html`${empty && html`<div class="sa-notnow">
+      <button type="button" class="sa-link" onClick=${cancelToday}><${Icon} name="circle-x" size=${16} />Pas maintenant ? Annuler cette séance</button>
+    </div>`}
+    ${stale && html`<div class="card pad sa-stale" role="status">
+      <div class="hstack" style="--gap:12px">
+        <span class="tile" aria-hidden="true"><${Icon} name="circle-pause" /></span>
+        <div class="grow stack" style="--gap:2px">
+          <h2 class="h3">Séance pas terminée</h2>
+          <span class="small sub tnum clamp2">${[stale.log.name, cap(fmtDayRel(stale.date, plan.date)), stale.sets ? `${plural(stale.sets, "série notée", "séries notées")}` : ""].filter(Boolean).join(" · ")}</span>
+        </div>
+      </div>
+      <p class="small sub sa-p mt8">${stale.sets
+        ? "Ce que tu as fait compte : garde-le, et passe à la suite."
+        : "Rien n'y est noté : annule-la, elle ne comptera pas."}</p>
+      <div class="mt12"><${Button} kind="secondary" block icon=${stale.sets ? "check" : "circle-x"} onClick=${() => close(stale.log.id, stale.sets)}>
+        ${stale.sets ? "Garder ce que j'ai fait" : "Annuler cette séance"}<//></div>
+    </div>`}`;
 }
