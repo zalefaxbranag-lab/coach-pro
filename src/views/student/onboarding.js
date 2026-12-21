@@ -459,8 +459,8 @@ export function SoloOnboarding({ base }) {
         <div class="eyebrow">Ta première séance, quand tu veux</div>
         <div class="h2 clamp1">${first ? first.name : chosen ? chosen.template.sessions[0]?.name || "" : ""}</div>
         <div class="sub small">${first && first.why ? first.why
-          : first && !first.today ? `Prévue ${first.rel}${chosen ? ` · ${chosen.template.name}` : ""}`
-          : chosen ? `${chosen.template.name} · ${chosen.summary}` : ""}</div>
+          : first && !first.today ? `Prévue ${first.rel}${chosen ? ` · ${chosen.name}` : ""}`
+          : chosen ? `${chosen.name} · ${chosen.summary}` : ""}</div>
         <span class="sc-preview-btn"><${Icon} name="play" />Commencer</span>
       </div>`;
     footer = html`<${Button} kind="primary" size="l" block loading=${creating} iconRight="arrow-right" onClick=${create}>C'est parti<//>`;
@@ -484,7 +484,7 @@ function ProposalCard({ p, best, selected, onSelect }) {
     <span class="sc-prop-head">
       <span class="grow stack" style="--gap:4px">
         ${best && html`<span class="sc-prop-best"><${Icon} name="sparkles" />Le plus adapté</span>`}
-        <span class="sc-prop-t">${t.name}</span>
+        <span class="sc-prop-t">${p.name}</span>
         <span class="sc-prop-s">${p.summary}${mins ? ` · ${mins}` : ""}</span>
       </span>
       <span class="sc-radio" aria-hidden="true"></span>

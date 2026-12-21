@@ -127,12 +127,13 @@ export const TEMPLATES = [
   tpl(
     "tpl-reprise-douce",
     {
-      name: "Reprise en douceur (50 ans et +)",
+      name: "Reprise en douceur",
       goal: "sante_bien_etre",
       level: "essentiel",
       schedule: { mode: "souple", perWeek: 2 },
       weeks: 8,
       notes:
+        "Pour reprendre en douceur après une longue pause, à tout âge, y compris après 50 ans. " +
         "Deux séances par semaine, à ton rythme. Tu dois pouvoir parler pendant l'effort. " +
         "Si une gêne apparaît, arrête l'exercice et préviens ton coach. Marche aussi les autres jours.",
     },

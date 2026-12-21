@@ -2,8 +2,10 @@
 /* Accueil « Je m'entraîne seul » : choix du programme et construction du monde solo. Pur et testable (aucun DOM,
    aucune horloge : `now` arrive en argument). Le monde solo n'a pas de coach (`coach: null`) ; l'élève est `me`.
    Le matériel déclaré compte pour de vrai : chaque exercice infaisable est remplacé par sa première alternative
-   faisable (`feasibleAlternative`), dit en une ligne sur la carte du programme, et le matériel reste dans le profil
-   (`client.equipment`, pour la feuille « Remplacer »). */
+   faisable (`feasibleAlternative`), à défaut par un exercice proche faisable au poids du corps (`STAND_INS`), dit en
+   une ligne sur la carte du programme, et le matériel reste dans le profil (`client.equipment`, pour la feuille
+   « Remplacer »). Le rythme voulu compte aussi : un programme à jours fixes qui en demande plus passe en jours libres
+   au rythme choisi (jamais plus de séances que prévu). Le programme présélectionné respecte les deux. */
 import { emptyWorld, upsertProgram } from "../../lib/store.js";
 import { TEMPLATES, getTemplate } from "../../domain/templates.js";
 import { GOALS, programSummary, sessionMinutes, itemsOf } from "../../domain/program.js";
@@ -27,8 +29,8 @@ export const SOLO_HEALTH_NOTICE =
 /** Expérience → niveau de suivi. */
 export const EXPERIENCE = /** @type {{ value: Level, label: string, sub: string, icon: string }[]} */ ([
   { value: "essentiel", label: "Je débute", sub: "Des séances simples, l'essentiel à noter.", icon: "footprints" },
-  { value: "complet", label: "Je m'entraîne régulièrement", sub: "Séances, habitudes et repères pour tes repas.", icon: "dumbbell" },
-  { value: "expert", label: "Je suis confirmé·e", sub: "Tout le détail : RIR, tonnage, plan de repas.", icon: "trophy" },
+  { value: "complet", label: "Je m'entraîne régulièrement", sub: "Le pourquoi de chaque charge, tes repos et tes repas.", icon: "dumbbell" },
+  { value: "expert", label: "Je suis confirmé·e", sub: "Tout le détail : répétitions en réserve (RIR) et tonnage.", icon: "trophy" },
 ]);
 
 /** Icône de chaque objectif. @type {Record<GoalType, string>} */
@@ -63,13 +65,32 @@ export function equipmentOf(preset, extras = []) {
   return [...new Set([...(EQUIP_PRESETS[preset || "corps"] || EQUIP_PRESETS.corps), ...extras, ...ALWAYS])];
 }
 
+/**
+ * Situation dont c'est exactement le matériel (`equipmentOf`), sinon null (pas de matériel enregistré, ou matériel à
+ * la carte). Sert à redire le lieu d'entraînement d'un élève (lien d'invitation).
+ * @param {unknown} equipment @returns {EquipPreset|null}
+ */
+export function presetOf(equipment) {
+  if (!Array.isArray(equipment)) return null;
+  const have = new Set(equipment);
+  for (const k of /** @type {EquipPreset[]} */ (["corps", "halteres", "salle"])) {
+    const kit = equipmentOf(k);
+    if (kit.length === have.size && kit.every(q => have.has(q))) return k;
+  }
+  return null;
+}
+
 const RANK = { essentiel: 0, complet: 1, expert: 2, tous: 1 };
-/** Objectifs voisins (un modèle d'un objectif voisin convient à moitié). */
-const NEAR = {
-  remise_en_forme: ["sante_bien_etre", "perte_de_poids"], perte_de_poids: ["remise_en_forme"], prise_de_muscle: ["force"],
-  force: ["prise_de_muscle", "performance"], course: ["performance", "remise_en_forme"], sante_bien_etre: ["remise_en_forme"],
+/**
+ * Objectifs voisins (un modèle d'un objectif voisin convient à moitié). Un programme complet de remise en forme est un
+ * bon départ pour qui veut du muscle ou de la force (le niveau départage ensuite).
+ */
+export const NEAR_GOALS = /** @type {Record<GoalType, GoalType[]>} */ ({
+  remise_en_forme: ["sante_bien_etre", "perte_de_poids"], perte_de_poids: ["remise_en_forme"], prise_de_muscle: ["force", "remise_en_forme"],
+  force: ["prise_de_muscle", "performance", "remise_en_forme"], course: ["performance", "remise_en_forme"], sante_bien_etre: ["remise_en_forme"],
   performance: ["force", "course"],
-};
+});
+const NEAR = NEAR_GOALS;
 
 /** Séances par semaine d'un modèle (souple : réglable). @param {Program} t */
 function perWeekOf(t) {
@@ -77,6 +98,34 @@ function perWeekOf(t) {
   if (sc && sc.mode === "fixe") return { n: sc.days.length, fixed: true };
   return { n: sc && sc.mode === "souple" ? sc.perWeek : 3, fixed: false };
 }
+
+/**
+ * Rythme d'un modèle pour qui veut `days` séances par semaine. Un programme souple (jours libres) prend ce rythme. Un
+ * programme à jours fixes garde ses jours s'il en a autant ; s'il en a plus, il passe en jours libres au rythme voulu
+ * (`adapted` : moins de séances que prévu, la rotation des séances continue) ; s'il en a moins, il garde les siens
+ * (jamais plus de séances que ce que le programme prévoit).
+ * @param {Program} t @param {number} days
+ * @returns {{ perWeek: number, fixed: boolean, adapted: boolean }}
+ */
+export function rhythmFor(t, days) {
+  const want = Math.max(1, Math.min(7, Math.round(Number(days)) || 1));
+  const pw = perWeekOf(t);
+  if (!pw.fixed) return { perWeek: want, fixed: false, adapted: false };
+  if (want < pw.n) return { perWeek: want, fixed: false, adapted: true };
+  return { perWeek: pw.n, fixed: true, adapted: false };
+}
+
+/** Matériel du préréglage « Poids du corps » (avec ce qui est toujours là) : pour dire « au poids du corps ». */
+const BARE = new Set([...EQUIP_PRESETS.corps, ...ALWAYS]);
+
+/**
+ * Programmes pensés pour démarrer en douceur : en tête pour qui débute et choisit 2 séances par semaine (« Pour démarrer
+ * en douceur »), si l'objectif est le sien ou un objectif voisin. Le nom ne dit pas d'âge : il n'écarte personne.
+ */
+const GENTLE_START = new Set(["tpl-reprise-douce"]);
+
+/** Nom du programme adapté à la maison (« Full body débutant – maison »). @param {string} name */
+export const homeName = name => (/ – maison$/.test(name) ? name : `${name} – maison`);
 
 /** @typedef {import("../../lib/types.js").Item} Item */
 /** @typedef {{ itemId: string, from: string, to: string, fromName: string, toName: string }} Swap */
@@ -114,22 +163,38 @@ function swapItem(it, from, alt, have) {
 }
 
 /**
+ * Exercices proches, faisables avec un tapis, pour un mouvement qui n'a aucune variante sans matériel (un tirage, une
+ * charnière, une machine) : même région du corps, mêmes muscles autant que possible, dans l'ordre de préférence.
+ * Les autres mouvements (curl, élévations…) n'en ont pas : ils restent comptés dans le matériel manquant.
+ * @type {Record<string, string[]>}
+ */
+export const STAND_INS = {
+  tirage_horizontal: ["ytw", "superman"],
+  tirage_vertical: ["ytw", "superman"],
+  charniere: ["pont-fessier", "pont-fessier-une-jambe", "superman"],
+  quadriceps: ["chaise-murale", "squat-pdc"],
+  ecarte: ["pompes-inclinees", "pompes-genoux"],
+  complet: ["squat-pdc", "burpees-sans-saut"],
+};
+
+/**
  * Remplaçant faisable d'un exercice : la première alternative faisable (`feasibleAlternative`), sauf si elle est déjà
- * dans la séance (deux fois « Pompes » dans la même séance) : alors la suivante qui n'y est pas, s'il y en a une.
+ * dans la séance (deux fois « Pompes » dans la même séance) : alors la suivante qui n'y est pas, s'il y en a une ; sans
+ * variante faisable, un exercice proche (`STAND_INS`) qui n'est pas déjà dans la séance.
  * @param {import("../../domain/exercises.js").Exercise} from @param {string[]} have @param {Set<string>} taken
  */
 function replacementFor(from, have, taken) {
   const first = feasibleAlternative(from.id, have);
-  if (!first || !taken.has(first.id)) return first;
+  if (first && !taken.has(first.id)) return first;
   const pool = [...from.alternatives.map(id => getExercise(id)), ...EXERCISES.filter(e => e.pattern === from.pattern && e.load === from.load),
-    ...EXERCISES.filter(e => e.pattern === from.pattern)];
+    ...EXERCISES.filter(e => e.pattern === from.pattern), ...(STAND_INS[from.pattern] || []).map(id => getExercise(id))];
   return pool.find(e => !!e && e.id !== from.id && !taken.has(e.id) && isFeasible(e.id, have)) || first;
 }
 
 /**
- * Programme adapté au matériel : chaque exercice infaisable est remplacé par sa première alternative faisable. Un
- * exercice sans alternative faisable reste tel quel : il compte dans `need` et son matériel dans `missing`. Immuable
- * (même programme s'il n'y a rien à changer).
+ * Programme adapté au matériel : chaque exercice infaisable est remplacé par sa première alternative faisable, sinon
+ * par un exercice proche (`STAND_INS`). Un exercice sans remplaçant faisable reste tel quel : il compte dans `need` et
+ * son matériel dans `missing`. Immuable (même programme s'il n'y a rien à changer).
  * @param {Program} program @param {string[]} equipment
  * @returns {{ program: Program, swaps: Swap[], need: number, total: number, missing: string[] }}
  */
@@ -193,68 +258,114 @@ export function equipmentFit(t, equipment) {
 }
 
 /**
- * `swaps` : exercices remplacés pour ton matériel (dits en une ligne sur la carte).
- * @typedef {{ template: Program, score: number, reasons: string[], missing: string[], coverage: number,
- *   need: number, total: number, summary: string, minutes: [number, number], perWeek: number, swaps: Swap[] }} Proposal
+ * `swaps` : exercices remplacés pour ton matériel (dits en une ligne sur la carte). `name` : le nom que portera le
+ * programme (« – maison » s'il est adapté au matériel). `adapted` : rythme adapté (jours fixes passés en jours libres).
+ * `fits` : respecte le rythme voulu et se fait entièrement avec le matériel déclaré (après adaptation).
+ * @typedef {{ template: Program, name: string, score: number, reasons: string[], missing: string[], coverage: number,
+ *   need: number, total: number, summary: string, minutes: [number, number], perWeek: number, swaps: Swap[],
+ *   adapted: boolean, fits: boolean }} Proposal
  */
 
 /**
- * Programmes de la bibliothèque qui conviennent (1 à 3), du plus pertinent au moins pertinent.
+ * Programmes de la bibliothèque qui conviennent (1 à 3), du plus pertinent au moins pertinent. Le rythme et le
+ * matériel sont stricts pour le premier (présélectionné « Le plus adapté ») : s'il existe un programme qui respecte
+ * les deux (au besoin adapté : jours libres au rythme voulu, exercices remplacés), c'est lui.
  * @param {{ goal: GoalType, level: Level, days: number, equipment: string[] }} want
  * @param {Program[]} [templates]
  * @returns {Proposal[]}
  */
 export function recommendTemplates(want, templates = TEMPLATES) {
   const goalLabel = GOALS.find(g => g.id === want.goal)?.label || "";
+  const days = Math.max(1, Math.min(7, Math.round(Number(want.days)) || 1));
+  const bare = (Array.isArray(want.equipment) ? want.equipment : []).every(q => BARE.has(q));
   /** @type {Proposal[]} */
   const scored = templates.map(t => {
     /** @type {string[]} */
     const reasons = [];
     let score = 0;
+    const near = (NEAR[want.goal] || []).includes(t.goal);
     if (t.goal === want.goal) { score += 3; if (goalLabel) reasons.push(`Pour ton objectif : ${goalLabel.toLowerCase()}`); }
-    else if ((NEAR[want.goal] || []).includes(t.goal)) score += 1.2;
+    else if (near) score += 1.2;
     const diff = (RANK[t.level] ?? 1) - (RANK[want.level] ?? 1);
     if (diff === 0) { score += 2; reasons.push("Adapté à ton expérience"); }
     else if (diff === -1) score += 1;
     else if (diff === 1) score += 0.2;
     else score -= 2;
-    const pw = perWeekOf(t);
-    const perWeek = pw.fixed ? pw.n : Math.max(1, Math.min(7, want.days));
-    const gap = Math.abs(perWeek - want.days);
-    if (gap === 0) { score += 1.5; reasons.push(pw.fixed ? `${perWeek} séances par semaine, comme tu veux` : `${perWeek} séances par semaine, les jours que tu veux`); }
+    const r = rhythmFor(t, days);
+    const perWeek = r.perWeek;
+    const times = `${perWeek} ${perWeek > 1 ? "séances" : "séance"} par semaine`;
+    const gap = Math.abs(perWeek - days);
+    if (gap === 0 && r.adapted) { score += 1; reasons.push(`Adapté à ${times}, les jours que tu veux`); }
+    else if (gap === 0) { score += 1.5; reasons.push(r.fixed ? `${times}, comme tu veux` : `${times}, les jours que tu veux`); }
     else if (gap === 1) score += 0.6;
     const fit = equipmentFit(t, want.equipment);
-    if (fit.coverage >= 0.999) { score += 2; reasons.push("Faisable avec ton matériel"); }
+    const full = fit.coverage >= 0.999;
+    if (full) { score += fit.swaps.length ? 1.6 : 2; reasons.push(bare ? "Faisable au poids du corps" : "Faisable avec ton matériel"); }
     else if (fit.coverage >= 0.8) score += 1;
     else if (fit.coverage >= 0.6) score += 0.2;
     else score -= 2;
+    if (want.level === "essentiel" && days <= 2 && GENTLE_START.has(t.id) && (t.goal === want.goal || near)) {
+      score += 1.5;
+      reasons.push("Pensé pour démarrer en douceur");
+    }
     const mins = t.sessions.map(s => sessionMinutes(s)).filter(m => m > 0);
     const minutes = /** @type {[number, number]} */ (mins.length ? [Math.min(...mins), Math.max(...mins)] : [0, 0]);
-    const summary = pw.fixed ? programSummary(t) : `${perWeek} ${perWeek > 1 ? "séances" : "séance"} par semaine, jours libres`;
-    return { template: t, score, reasons, missing: fit.coverage >= 0.999 ? [] : fit.missing.slice(0, 3), coverage: fit.coverage, need: fit.need, total: fit.total, summary, minutes, perWeek, swaps: fit.swaps };
+    const summary = r.fixed ? programSummary(t) : `${times}, jours libres`;
+    return {
+      template: t, name: fit.swaps.length ? homeName(t.name) : t.name, score, reasons, missing: full ? [] : fit.missing.slice(0, 3),
+      coverage: fit.coverage, need: fit.need, total: fit.total, summary, minutes, perWeek, swaps: fit.swaps, adapted: r.adapted,
+      fits: gap === 0 && full,
+    };
   });
   scored.sort((a, b) => b.score - a.score || a.template.id.localeCompare(b.template.id));
+  // Présélection stricte : le meilleur programme de cet objectif (ou d'un objectif voisin) qui respecte le rythme et le
+  // matériel passe devant, s'il y en a un.
+  const strict = scored.findIndex(p => p.fits && (p.template.goal === want.goal || (NEAR[want.goal] || []).includes(p.template.goal)));
+  if (strict > 0) scored.unshift(...scored.splice(strict, 1));
   const best = scored[0];
   if (!best) return [];
   return scored.filter((p, i) => i === 0 || (i < 3 && p.score >= 4 && p.score >= best.score - 3));
 }
 
 /**
- * Rythme choisi à l'accueil : un programme « souple » (jours libres) prend le nombre de séances par semaine de l'élève.
- * Un programme à jours fixes garde les siens. Immuable.
+ * Rythme choisi à l'accueil (comme `rhythmFor`) : un programme souple (jours libres) prend le nombre de séances par
+ * semaine de l'élève ; un programme à jours fixes qui en prévoit plus passe en jours libres à ce rythme ; sinon il
+ * garde ses jours. Immuable.
  * @param {World} w @param {string} clientId @param {number} perWeek @returns {World}
  */
 export function withPerWeek(w, clientId, perWeek) {
   const c = w.clients.find(x => x.id === clientId);
   const p = c && w.programs.find(x => x.id === c.programId);
-  if (!p || !p.schedule || p.schedule.mode !== "souple" || !Number.isInteger(perWeek) || perWeek < 1 || perWeek > 7) return w;
-  if (p.schedule.perWeek === perWeek) return w;
-  return upsertProgram(w, { ...p, schedule: { mode: "souple", perWeek } });
+  if (!p || !p.schedule || !Number.isInteger(perWeek) || perWeek < 1 || perWeek > 7) return w;
+  const sc = p.schedule;
+  if (sc.mode === "souple") return sc.perWeek === perWeek ? w : upsertProgram(w, { ...p, schedule: { mode: "souple", perWeek } });
+  if (sc.mode === "fixe" && Array.isArray(sc.days) && perWeek < sc.days.length) return upsertProgram(w, { ...p, schedule: { mode: "souple", perWeek } });
+  return w;
 }
 
 /**
- * Le monde solo complet, prêt pour `store.init`. Avec `equipment` : programme adapté (exercices infaisables remplacés)
- * et matériel gardé dans le profil (`client.equipment`).
+ * Matériel de l'élève : rangé dans son profil (`client.equipment`, matériel connu seulement, sans doublon : la feuille
+ * « Remplacer » s'en sert) et son programme en cours adapté (exercices infaisables remplacés, « – maison » ajouté au
+ * nom s'il change). Immuable ; même monde si l'élève n'existe pas.
+ * @param {World} w @param {string} clientId @param {string[]} equipment @returns {World}
+ */
+export function withEquipment(w, clientId, equipment) {
+  const c = w.clients.find(x => x.id === clientId);
+  if (!c) return w;
+  const known = new Set(EQUIPMENT.map(q => q.id));
+  const list = [...new Set((Array.isArray(equipment) ? equipment : []).filter(q => typeof q === "string" && known.has(q)))];
+  let n = w;
+  const p = n.programs.find(x => x.id === c.programId);
+  if (p) {
+    const a = adaptToEquipment(p, list);
+    if (a.program !== p) n = upsertProgram(n, { ...a.program, name: homeName(p.name) });
+  }
+  return { ...n, clients: n.clients.map(x => (x.id === clientId ? /** @type {any} */ ({ ...x, equipment: list }) : x)) };
+}
+
+/**
+ * Le monde solo complet, prêt pour `store.init`. Rythme comme `withPerWeek` ; avec `equipment` : programme adapté
+ * (exercices infaisables remplacés) et matériel gardé dans le profil (`withEquipment`).
  * Santé : `answers` est le formulaire (oui, non ou « je ne sais pas », compté « oui ») ; `zones` : zones choisies sous
  * « Où ? » (os et articulations à « oui » ou « je ne sais pas »), qui deviennent des zones à ménager.
  * @param {{ firstName: string, goal: GoalType, level: Level, days: number, answers: import("../../domain/health.js").HealthForm,
@@ -275,14 +386,7 @@ export function buildSoloWorld(input, now) {
   if (!me || !me.invite) return null;
   w = E.assignProgram(w, { templateId: input.templateId, clientIds: [me.id] }, now);
   w = withPerWeek(w, me.id, input.days);
-  if (Array.isArray(input.equipment)) {
-    const known = new Set(EQUIPMENT.map(q => q.id));
-    const equipment = [...new Set(input.equipment.filter(q => typeof q === "string" && known.has(q)))];
-    const c = w.clients.find(x => x.id === me.id);
-    const p = c && w.programs.find(x => x.id === c.programId);
-    if (p) { const a = adaptToEquipment(p, equipment); if (a.program !== p) w = upsertProgram(w, a.program); }
-    w = { ...w, clients: w.clients.map(x => (x.id === me.id ? /** @type {any} */ ({ ...x, equipment }) : x)) };
-  }
+  if (Array.isArray(input.equipment)) w = withEquipment(w, me.id, input.equipment);
   // Un espace qui naît n'a pas d'historique : pas d'événement « Ton programme : … », le programme commence, tout simplement.
   w = { ...w, messages: [] };
   w = E.acceptInvite(w, { code: me.invite.code }, now);
