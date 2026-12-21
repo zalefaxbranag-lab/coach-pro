@@ -10,7 +10,9 @@ import { isFeasible } from "../../src/domain/exercises.js";
 import { itemsOf } from "../../src/domain/program.js";
 import {
   recommendTemplates, equipmentOf, equipmentFit, buildSoloWorld, withPerWeek, adaptToEquipment, EXPERIENCE, GOAL_ICON, EQUIP_CHOICES,
+  rhythmFor, withEquipment, STAND_INS,
 } from "../../src/views/student/onboarding-solo.js";
+import { getExercise } from "../../src/domain/exercises.js";
 import { firstSession } from "../../src/views/student/onboarding.js";
 
 const TZ = "Europe/Paris";
@@ -40,7 +42,10 @@ test("propositions : 1 à 3, triées, l'objectif d'abord", () => {
     assert.ok(r.length >= 1 && r.length <= 3);
     assert.equal(r[0].template.id, first);
     assert.equal(new Set(r.map(p => p.template.id)).size, r.length);
-    for (let i = 1; i < r.length; i++) assert.ok(r[i - 1].score >= r[i].score);
+    // Triées par pertinence ; le premier est le meilleur qui respecte rythme et matériel (présélection stricte).
+    for (let i = 2; i < r.length; i++) assert.ok(r[i - 1].score >= r[i].score);
+    assert.ok(r[0].fits || r.every(p => !p.fits));
+    if (r.length > 1 && r[1].score > r[0].score) assert.ok(r[0].fits && !r[1].fits);
     for (const p of r) {
       assert.ok(p.summary && !/undefined|NaN/.test(p.summary));
       assert.ok(p.minutes[0] > 0 && p.minutes[1] >= p.minutes[0]);
@@ -123,6 +128,99 @@ test("changer de programme en solo (commande du moteur) : nouvelle copie, histor
   assert.equal(new Set(again.programs.map(p => p.id)).size, 3);
 });
 
+test("ED-19 : « Je débute », 2 séances, poids du corps → programme présélectionné à 2 séances, faisable sans matériel, et dit", () => {
+  const want = { goal: /** @type {const} */ ("remise_en_forme"), level: /** @type {const} */ ("essentiel"), days: 2, equipment: equipmentOf("corps") };
+  const r = recommendTemplates(want);
+  assert.ok(r.length >= 2);
+  // ED-33 : le programme le plus doux en tête pour qui débute à 2 séances, sans âge dans son nom.
+  assert.equal(r[0].template.id, "tpl-reprise-douce");
+  assert.ok(r[0].reasons.includes("Pensé pour démarrer en douceur"));
+  for (const p of r) {
+    assert.equal(p.perWeek, 2, `${p.name} : 2 séances par semaine`);
+    assert.equal(p.coverage, 1, `${p.name} : tout se fait au poids du corps`);
+    assert.equal(p.need, 0);
+    assert.deepEqual(p.missing, []);
+    assert.ok(p.fits);
+    assert.ok(p.reasons.includes("Faisable au poids du corps"), p.reasons.join(" / "));
+  }
+  // Programme à jours fixes (3 jours) adapté au rythme voulu, et écrit.
+  const fb = r.find(p => p.template.id === "tpl-fullbody-debutant");
+  assert.ok(fb);
+  if (!fb) return;
+  assert.equal(fb.adapted, true);
+  assert.ok(fb.reasons.includes("Adapté à 2 séances par semaine, les jours que tu veux"), fb.reasons.join(" / "));
+  assert.equal(fb.summary, "2 séances par semaine, jours libres");
+  assert.equal(fb.name, "Full body débutant – maison");
+  // Le monde construit est celui de la carte : jours libres à 2 séances, chaque exercice faisable avec le tapis.
+  const w = buildSoloWorld({ ...base, goal: "remise_en_forme", level: "essentiel", days: 2, templateId: fb.template.id, equipment: equipmentOf("corps") }, NOW);
+  assert.ok(w);
+  if (!w) return;
+  const me = /** @type {any} */ (w.clients[0]);
+  const prog = w.programs.find(x => x.id === me.programId);
+  assert.deepEqual(prog?.schedule, { mode: "souple", perWeek: 2 });
+  assert.equal(prog?.name, "Full body débutant – maison");
+  for (const it of itemsOfProgram(prog)) assert.ok(!it.exerciseId || isFeasible(it.exerciseId, equipmentOf("corps")), it.exerciseId);
+  for (const s of prog?.sessions || []) {
+    const ids = itemsOf(s).map(it => it.exerciseId).filter(Boolean);
+    assert.equal(new Set(ids).size, ids.length, `${s.name} : ${ids.join(", ")}`);
+  }
+  const ag = E.agendaFor(w, "moi", NOW);
+  assert.ok(ag && ag.schedule.mode === "souple" && ag.schedule.perWeek === 2);
+});
+
+test("ED-19 : présélection stricte, mais jamais d'un programme hors de l'objectif ; plus de séances que prévu : jamais", () => {
+  // Prise de muscle, débutant, sans matériel : un programme complet adapté, pas « Mobilité et dos ».
+  const r = recommendTemplates({ goal: "prise_de_muscle", level: "essentiel", days: 2, equipment: equipmentOf("corps") });
+  assert.equal(r[0].template.id, "tpl-fullbody-debutant");
+  assert.ok(r[0].fits);
+  // 3 jours fixes pour qui en veut 5 : le programme garde ses 3 jours (pas plus de séances que prévu).
+  const t = getTemplate("tpl-fullbody-debutant");
+  assert.ok(t);
+  if (!t) return;
+  assert.deepEqual(rhythmFor(t, 5), { perWeek: 3, fixed: true, adapted: false });
+  assert.deepEqual(rhythmFor(t, 3), { perWeek: 3, fixed: true, adapted: false });
+  assert.deepEqual(rhythmFor(t, 2), { perWeek: 2, fixed: false, adapted: true });
+  const souple = getTemplate("tpl-reprise-douce");
+  assert.ok(souple);
+  if (souple) assert.deepEqual(rhythmFor(souple, 4), { perWeek: 4, fixed: false, adapted: false });
+});
+
+test("ED-33 : aucun nom de programme ne parle d'âge ; remplaçants sans matériel connus et faisables", () => {
+  for (const t of TEMPLATES) assert.ok(!/\bans\b|\d+\s*\+/.test(t.name), t.name);
+  assert.equal(getTemplate("tpl-reprise-douce")?.name, "Reprise en douceur");
+  for (const [pattern, ids] of Object.entries(STAND_INS)) {
+    for (const id of ids) {
+      const ex = getExercise(id);
+      assert.ok(ex, `${pattern} : ${id} inconnu`);
+      assert.ok(isFeasible(id, equipmentOf("corps")), `${id} : faisable avec un tapis`);
+    }
+  }
+  // Sans matériel, les programmes débutant de la bibliothèque se font entièrement.
+  for (const id of ["tpl-fullbody-debutant", "tpl-reprise-douce", "tpl-mobilite-sante"]) {
+    const tp = getTemplate(id);
+    assert.ok(tp);
+    if (tp) assert.equal(equipmentFit(tp, equipmentOf("corps")).coverage, 1, id);
+  }
+});
+
+test("matériel de l'élève : profil et programme adaptés, nom « – maison », immuable", () => {
+  const w = buildSoloWorld({ ...base, goal: "remise_en_forme", level: "essentiel", templateId: "tpl-fullbody-debutant" }, NOW);
+  assert.ok(w);
+  if (!w) return;
+  const snap = JSON.stringify(w);
+  const n = withEquipment(w, "moi", [...equipmentOf("halteres"), "inconnu"]);
+  assert.equal(JSON.stringify(w), snap);
+  const me = /** @type {any} */ (n.clients[0]);
+  assert.deepEqual(me.equipment, equipmentOf("halteres"));
+  const p = n.programs.find(x => x.id === me.programId);
+  assert.equal(p?.name, "Full body débutant – maison");
+  assert.equal(withEquipment(n, "moi", equipmentOf("halteres")).programs.find(x => x.id === me.programId)?.name, "Full body débutant – maison", "pas deux fois « maison »");
+  assert.equal(withEquipment(w, "personne", equipmentOf("corps")), w);
+  // Salle : rien à remplacer, le nom ne change pas.
+  const gym = withEquipment(w, "moi", equipmentOf("salle"));
+  assert.equal(gym.programs.find(x => x.id === me.programId)?.name, "Full body débutant");
+});
+
 test("rythme choisi à l'accueil : seulement pour un programme souple, immuable", () => {
   const w = buildSoloWorld({ ...base, goal: "course", level: "complet", days: 2, templateId: "tpl-renfo-coureur" }, NOW);
   assert.ok(w);
@@ -136,6 +234,16 @@ test("rythme choisi à l'accueil : seulement pour un programme souple, immuable"
   assert.equal(withPerWeek(w, "moi", 0), w);
   assert.equal(withPerWeek(w, "moi", 8), w);
   assert.equal(withPerWeek(w, "personne", 3), w);
+  // Jours fixes : moins de séances voulues → jours libres à ce rythme ; autant ou plus → les jours du programme.
+  const f = buildSoloWorld({ ...base, goal: "remise_en_forme", level: "essentiel", days: 3, templateId: "tpl-fullbody-debutant" }, NOW);
+  assert.ok(f);
+  if (!f) return;
+  const fp = () => f.programs.find(x => x.id === f.clients[0].programId);
+  assert.deepEqual(fp()?.schedule, { mode: "fixe", days: [1, 3, 5] });
+  assert.equal(withPerWeek(f, "moi", 3), f);
+  assert.equal(withPerWeek(f, "moi", 5), f);
+  const two = withPerWeek(f, "moi", 2);
+  assert.deepEqual(two.programs.find(x => x.id === two.clients[0].programId)?.schedule, { mode: "souple", perWeek: 2 });
 });
 
 /* ---------- S-P1-10 : programme adapté au matériel déclaré ---------- */

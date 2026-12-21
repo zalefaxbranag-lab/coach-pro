@@ -26,6 +26,8 @@ const REGULAR = /** @type {{ value: 'oui'|'non'|'nsp', label: string }[]} */ ([
   { value: "nsp", label: "Je ne sais pas" },
 ]);
 const WEEK = ["L", "M", "M", "J", "V", "S", "D"];
+/** Réponse « cycle régulier ? » pour le moteur : oui, non, ou « je ne sais pas » gardé tel quel. @param {'oui'|'non'|'nsp'} v */
+const regularArg = v => (v === "nsp" ? "nsp" : v === "oui");
 
 /** @param {{ base: string, mode?: 'demo'|'solo' }} props */
 export function CycleView({ base }) {
@@ -60,12 +62,13 @@ export function CycleView({ base }) {
   if (!enabled) {
     const enable = () => {
       const t = Date.now();
-      const token = store.update("Suivi du cycle activé", x => E.setCycleSettings(x, { clientId: me.id, enabled: true, regular: regular === "oui" }, t));
+      // Sans réponse, on ne sait pas : « je ne sais pas » (pas d'estimation de date), jamais un « non » inventé.
+      const token = store.update("Suivi du cycle activé", x => E.setCycleSettings(x, { clientId: me.id, enabled: true, regular: regularArg(regular || "nsp") }, t));
       if (token) toast(coach ? `Suivi activé. Il reste privé${NB}: ${name} ne voit rien.` : "Suivi activé. Tout reste sur ce téléphone.", { tone: "ok", undo: () => store.revert(token) });
     };
     return html`<div class="scroll">
       <${TopBar} title="Mon cycle" fallback=${`${base}/moi`} />
-      <div class="page">
+      <div class="page wrap-rows">
         <div class="sc-cycle-intro">
           <span class="sc-cycle-ico" aria-hidden="true"><${Icon} name="droplet" /></span>
           <h2 class="h2">Suivre ton cycle</h2>
@@ -104,11 +107,13 @@ export function CycleView({ base }) {
     const token = store.update("Partage du cycle", x => E.setCycleSettings(x, { clientId: me.id, share: v }, t));
     if (token) toast(consentReceipt("cycle", v, name), { icon: v === "rien" ? "eye-off" : "eye", undo: () => store.revert(token) });
   };
-  /** @param {boolean} reg */
+  /** @param {'oui'|'non'|'nsp'} reg */
   const setReg = reg => {
     const t = Date.now();
-    store.update("Cycle régulier", x => E.setCycleSettings(x, { clientId: me.id, regular: reg }, t));
+    store.update("Cycle régulier", x => E.setCycleSettings(x, { clientId: me.id, regular: regularArg(reg) }, t));
   };
+  // Les trois réponses de l'activation, gardées telles quelles (ED-32) : « Je ne sais pas » ne devient jamais « Non ».
+  const regNow = cy && cy.unsure ? "nsp" : cy && cy.regular ? "oui" : "non";
   // Pastille sur l'accueil (K13) : non par défaut, le cycle reste dans cet écran.
   const onHome = !!(cy && cy.showOnHome === true);
   /** @param {boolean} on */
@@ -130,7 +135,7 @@ export function CycleView({ base }) {
 
   return html`<div class="scroll">
     <${TopBar} title="Mon cycle" fallback=${`${base}/moi`} />
-    <div class="page">
+    <div class="page wrap-rows">
       <div class="card pad-l sc-cycle-now">
         <div class="sc-cycle-top">
           <div class="stack" style="--gap:2px">
@@ -196,8 +201,8 @@ export function CycleView({ base }) {
       ${coach && html`<section class="section">
         <${SectionHead} title=${`Avec ${name}`} />
         <div class="card pad stack" style="--gap:10px">
-          <${Segmented} value=${share} label=${`Cycle : ce que ${name} voit`}
-            options=${[{ value: "rien", label: "Rien" }, { value: "phase", label: "Phase seulement" }]} onChange=${setShare} />
+          <div class="seg-fit"><${Segmented} value=${share} label=${`Cycle : ce que ${name} voit`}
+            options=${[{ value: "rien", label: "Rien" }, { value: "phase", label: "Phase seulement" }]} onChange=${setShare} /></div>
           <div class="sc-preview-line">${preview
             ? html`<${Icon} name="eye" /><span>${name} voit${NB}: « ${preview.label} »</span>`
             : html`<${Icon} name="eye-off" /><span>${name} ne voit rien de ton cycle.</span>`}</div>
@@ -208,12 +213,12 @@ export function CycleView({ base }) {
       <section class="section">
         <${SectionHead} title="Réglages" />
         <div class="card pad stack" style="--gap:8px">
-          <div class="sc-set">
-            <span class="sc-set-l">Cycle plutôt régulier</span>
-            <${Segmented} value=${cy && cy.regular ? "oui" : "non"} label="Cycle plutôt régulier"
-              options=${[{ value: "oui", label: "Oui" }, { value: "non", label: "Non" }]} onChange=${(/** @type {string} */ v) => setReg(v === "oui")} />
+          <div class="stack" style="--gap:8px">
+            <span class="sc-set-l">Cycle plutôt régulier${NB}?</span>
+            <${Choices} value=${regNow} options=${REGULAR} cols=${3} label="Cycle plutôt régulier ?" onChange=${setReg} />
           </div>
-          <p class="xs muted">${cy && cy.regular ? "Une estimation de la date de tes prochaines règles s'affiche." : "Pas d'estimation de date : seulement tes notes."}</p>
+          <p class="xs muted">${regNow === "oui" ? "Une estimation de la date de tes prochaines règles s'affiche."
+            : regNow === "nsp" ? "Pas d'estimation de date : seulement tes notes. Tu pourras répondre plus tard." : "Pas d'estimation de date : seulement tes notes."}</p>
           <div class="sc-set sc-set-sep">
             <span class="sc-set-l">Afficher sur l'accueil</span>
             <${Toggle} checked=${onHome} label="Afficher le jour du cycle sur l'accueil" onChange=${setHome} />
@@ -260,7 +265,7 @@ function CycleLog({ value, onLog }) {
   return html`<div class="stack" style="--gap:14px">
     <div class="stack" style="--gap:8px">
       <div class="sc-set-l">Règles</div>
-      <div class="sc-flow-seg"><${Segmented} value=${flow} options=${FLOWS} label="Règles : flux" onChange=${(/** @type {Flow} */ f) => onLog(f, feel || undefined)} /></div>
+      <div class="sc-flow-seg seg-fit"><${Segmented} value=${flow} options=${FLOWS} label="Règles : flux" onChange=${(/** @type {Flow} */ f) => onLog(f, feel || undefined)} /></div>
     </div>
     <div class="stack" style="--gap:8px">
       <div class="sc-set-l">Ressenti <span class="muted">· facultatif</span></div>

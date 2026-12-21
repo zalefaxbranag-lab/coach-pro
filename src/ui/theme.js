@@ -1,5 +1,6 @@
 // @ts-check
-/* Thème (clair/sombre/auto) et couleur d'accent du coach. Préférence dans localStorage « elan1.theme ». */
+/* Affichage : thème (clair/sombre/auto), taille du texte et couleur d'accent du coach. Préférences dans localStorage
+   « elan1.theme » et « elan1.text-size ». */
 import { LS_PREFIX, DEFAULT_ACCENT } from "../config.js";
 
 /** @typedef {'auto'|'clair'|'sombre'} ThemePref */
@@ -14,11 +15,55 @@ export function setThemePref(p) {
   applyTheme(p);
 }
 const darkQuery = () => { try { return matchMedia("(prefers-color-scheme: dark)"); } catch { return null; } };
-/** @param {ThemePref} [p] */
+/** Thème, et taille du texte choisie (au démarrage de l'app). @param {ThemePref} [p] */
 export function applyTheme(p = themePref()) {
   const dark = p === "sombre" || (p === "auto" && !!darkQuery()?.matches);
   document.documentElement.dataset.theme = dark ? "dark" : "light";
   for (const m of document.querySelectorAll('meta[name="theme-color"]')) m.setAttribute("content", dark ? "#0A0B0F" : "#F2F3F6");
+  applyTextSize();
+}
+
+/* ---------- Taille du texte (ED-13) ----------
+   Une fois l'app sur l'écran d'accueil, plus de menu « aA » du navigateur : l'agrandissement se règle dans Moi →
+   Affichage. Tout l'écran de l'élève s'agrandit (`zoom` de .screen.text-scale, styles.css ; espaces élève, app.js) :
+   textes, marges et cibles ensemble. */
+/** @typedef {'normale'|'grande'|'tres-grande'} TextSizePref */
+const TEXT_KEY = `${LS_PREFIX}text-size`;
+/** Agrandissement de chaque taille. @type {Record<TextSizePref, number>} */
+export const TEXT_SCALE = { normale: 1, grande: 1.12, "tres-grande": 1.25 };
+/** Largeur utile minimale (px CSS) une fois agrandi : celle du plus petit téléphone pris en charge (iPhone SE 1re
+ * génération). L'écran agrandi n'est jamais plus étroit : la mise en page tient comme sur ce téléphone. */
+export const TEXT_MIN_WIDTH = 320;
+/** @returns {TextSizePref} */
+export function textSizePref() {
+  try { const v = localStorage.getItem(TEXT_KEY); return v === "grande" || v === "tres-grande" ? v : "normale"; } catch { return "normale"; }
+}
+/** @param {TextSizePref} p */
+export function setTextSizePref(p) {
+  try { if (p === "normale") localStorage.removeItem(TEXT_KEY); else localStorage.setItem(TEXT_KEY, p); } catch { /* rien */ }
+  applyTextSize(p);
+}
+/**
+ * Agrandissement appliqué (pur) : celui de la taille choisie, plafonné pour garder au moins `TEXT_MIN_WIDTH` de largeur
+ * utile (écran étroit : un peu moins d'agrandissement, jamais une mise en page qui déborde).
+ * @param {string} pref @param {number} width largeur de la fenêtre (px CSS)
+ */
+export function textZoom(pref, width) {
+  const want = TEXT_SCALE[/** @type {TextSizePref} */ (pref)] || 1;
+  if (!(width > 0)) return want;
+  return Math.max(1, Math.min(want, Math.floor((width / TEXT_MIN_WIDTH) * 100) / 100));
+}
+let followsWidth = false;
+/** Applique la taille du texte (et la suit quand la fenêtre change de largeur : rotation, mode présentation). @param {TextSizePref} [p] */
+export function applyTextSize(p = textSizePref()) {
+  if (typeof document === "undefined") return;
+  const root = document.documentElement;
+  const z = textZoom(p, typeof innerWidth === "number" ? innerWidth : 0);
+  if (z > 1) root.style.setProperty("--ui-zoom", String(z)); else root.style.removeProperty("--ui-zoom");
+  if (!followsWidth && typeof addEventListener === "function") {
+    followsWidth = true;
+    addEventListener("resize", () => applyTextSize());
+  }
 }
 /** Suit le réglage du système quand la préférence est « auto ». */
 export function watchSystemTheme() {
