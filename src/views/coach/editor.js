@@ -3,6 +3,8 @@
  * Éditeur de programme (`/coach/programme/:id`). Trois cas :
  *  - programme du coach (modèle) : modifiable, assignable ; après enregistrement, propose d'appliquer aux élèves qui le suivent ;
  *  - copie d'un élève : modifiable (l'élève reçoit un message), rappel du modèle d'origine et de ses changements ;
+ *    programme en cours ou cycle prévu : chaque charge et chaque durée tenue montrées sont celles de sa prochaine séance
+ *    (`E.showLoads`), et une valeur changée devient la cible de cette séance (NC-01) ;
  *  - modèle de la bibliothèque : lecture seule, « Dupliquer pour l'adapter ».
  * Brouillon local (rien n'est écrit dans le monde avant « Enregistrer »), gardé si l'on change d'écran, recharge la
  * page ou si iOS ferme l'app (`editor-drafts.js`). Téléphone : édition dans des feuilles ; ordinateur (≥ 860 px) : plan
@@ -139,6 +141,17 @@ function LibraryView({ base, t }) {
 /** @type {Map<string, string>} */
 const NO_KEYS = new Map();
 
+/**
+ * Copie que l'élève suit ou suivra : son programme en cours ou son cycle prévu (pas un ancien programme).
+ * @param {import("../../lib/types.js").World} w @param {string} clientId @param {string} programId
+ */
+function isLiveCopy(w, clientId, programId) {
+  const active = E.programFor(w, clientId);
+  if (active && active.id === programId) return true;
+  const nx = nextCycleOf(w, clientId);
+  return !!nx && nx.program.id === programId;
+}
+
 /* ================= Programme du coach ou copie d'un élève ================= */
 
 /** @param {{ base: string, saved: Program }} props */
@@ -159,15 +172,29 @@ function EditView({ base, saved }) {
   // par iOS, retour arrière) est repris s'il part de la version enregistrée ; sinon on demande (CP-02).
   const savedRef = useRef(saved);
   savedRef.current = saved;
+  // Copie d'un élève, programme en cours ou cycle prévu : on montre les charges et durées tenues de sa prochaine
+  // séance, telles que sa séance les affichera (`E.showLoads`), pas celles du modèle (NC-01). Un modèle et un ancien
+  // programme gardent les leurs.
+  const liveCopy = !!saved.clientId && isLiveCopy(w, saved.clientId, id);
+  const wRef = useRef(w);
+  wRef.current = w;
+  const liveRef = useRef(liveCopy);
+  liveRef.current = liveCopy;
+  /** Programme tel que l'éditeur le montre (brouillon compris : ce que le coach a changé reste tel qu'il l'a écrit). @param {Program} p */
+  const shownOf = p => (liveRef.current && savedRef.current.clientId ? E.showLoads(wRef.current, savedRef.current.clientId, p, savedRef.current, Date.now()) : p);
+  const shown = useMemo(() => (liveCopy && saved.clientId ? E.showLoads(w, saved.clientId, saved, saved, Date.now()) : saved), [w, saved, liveCopy]);
+  const shownRef = useRef(shown);
+  shownRef.current = shown;
   const drafts = useDrafts();
   const first = useMemo(() => restoreOf(getDraft(id), saved), []);
-  const [draft, local] = useLocal(/** @type {Program|null} */ (first.kind === "same" && first.rec ? first.rec.draft : null));
+  const kept = useMemo(() => (first.kind === "same" && first.rec ? shownOf(first.rec.draft) : null), []);
+  const [draft, local] = useLocal(/** @type {Program|null} */ (kept));
   // Version enregistrée d'où part le brouillon (jamais celle, plus récente, d'une mise à jour arrivée entre-temps).
   const baseRef = useRef(first.kind === "same" && first.rec ? first.rec.version : (saved.version || 1));
   const [restored, setRestored] = useState(first.kind === "same");
   const [stale, setStale] = useState(/** @type {import("./editor-drafts.js").DraftRec|null} */ (first.kind === "stale" ? first.rec : null));
-  const current = draft || saved;
-  const dirty = useMemo(() => !!draft && !sameContent(draft, saved), [draft, saved]);
+  const current = draft || shown;
+  const dirty = useMemo(() => !!draft && !sameContent(draft, shown), [draft, shown]);
   // Barre d'enregistrement : elle apparaît au premier changement, souvent sous le doigt (« Ajouter une séance » en bas
   // d'écran). Un 2e tap qui arrive dans la demi-seconde ne touche aucun de ses boutons (CP-24).
   const barSince = useMemo(() => (dirty ? Date.now() : 0), [dirty]);
@@ -180,15 +207,20 @@ function EditView({ base, saved }) {
   const barNew = dirty && Date.now() - barSince < BAR_CALM_MS;
   /** @param {() => any} fn */
   const barTap = fn => () => { if (Date.now() - barSince >= BAR_CALM_MS) fn(); };
+  // Chaque modification repasse par `shownOf` : une autre fourchette de répétitions peut changer la charge de la
+  // prochaine séance, et ce qui est montré doit rester ce que l'élève fera.
   const draftApi = useMemo(() => ({
-    get: () => local.get() || savedRef.current,
-    set: (/** @type {Program} */ p) => { if (!local.get()) baseRef.current = savedRef.current.version || 1; local.set(p); },
+    get: () => local.get() || shownRef.current,
+    set: (/** @type {Program} */ p) => { if (!local.get()) baseRef.current = savedRef.current.version || 1; local.set(shownOf(p)); },
     edit: (/** @type {(p: Program) => Program} */ fn) => {
       const had = local.get();
-      const cur = had || savedRef.current;
+      const cur = had || shownRef.current;
       const next = fn(cur);
-      if (next && next !== cur) { if (!had) baseRef.current = savedRef.current.version || 1; local.set(next); }
-      return next;
+      if (!next || next === cur) return next;
+      const out = shownOf(next);
+      if (!had) baseRef.current = savedRef.current.version || 1;
+      local.set(out);
+      return out;
     },
   }), []);
   // Programme tout juste créé par « + », encore vide : pas de « points à vérifier » avant la 1re modification (CP-23).
@@ -199,9 +231,16 @@ function EditView({ base, saved }) {
   useEffect(() => {
     if (!drafts.ready || local.get() || restored || stale) return;
     const r = restoreOf(getDraft(id), savedRef.current);
-    if (r.kind === "same" && r.rec) { baseRef.current = r.rec.version; local.set(r.rec.draft); setRestored(true); }
+    if (r.kind === "same" && r.rec) { baseRef.current = r.rec.version; local.set(shownOf(r.rec.draft)); setRestored(true); }
     else if (r.kind === "stale" && r.rec) setStale(r.rec);
   }, [drafts.ready]);
+  // Le monde change pendant la modification (séance faite, hausse validée) : ce que le coach n'a pas touché suit.
+  const firstWorld = useRef(true);
+  useEffect(() => {
+    if (firstWorld.current) { firstWorld.current = false; return; }
+    const d = local.get();
+    if (d && liveCopy) local.set(shownOf(d));
+  }, [w]);
   useEffect(() => {
     if (dirty && draft) putDraft(id, draft, baseRef.current);
     else if (draft) dropDraft(id); // revenu à la version enregistrée
@@ -244,7 +283,7 @@ function EditView({ base, saved }) {
   const [copyTake, setCopyTake] = useState(/** @type {Take} */ ({}));
   const tplInfo = useMemo(() => {
     if (!client || !saved.templateId || !tpl) return { changes: [], conflicts: [] };
-    const x = E.propagationPreview(w, saved.templateId, copyTake).find(p => p.clientId === client.id);
+    const x = E.propagationPreview(w, saved.templateId, copyTake, Date.now()).find(p => p.clientId === client.id);
     const mine = x ? x.copies.find(c => c.programId === id) : null;
     return mine ? { changes: mine.changes, conflicts: mine.conflicts } : { changes: [], conflicts: [] };
   }, [w, client, saved.templateId, tpl, id, copyTake]);
@@ -267,7 +306,7 @@ function EditView({ base, saved }) {
   // changement du monde et des choix (`take`) : annuler l'enregistrement depuis le toast le vide (CP-30).
   const [prop, setProp] = useState(/** @type {{ then?: (() => void)|null }|null} */ (null));
   const [take, setTake] = useState(/** @type {Take} */ ({}));
-  const livePreview = useMemo(() => (prop && isTemplate ? E.propagationPreview(w, id, take).map(e => ({ ...e, groups: propagationGroups(w, e) })) : []),
+  const livePreview = useMemo(() => (prop && isTemplate ? E.propagationPreview(w, id, take, Date.now()).map(e => ({ ...e, groups: propagationGroups(w, e) })) : []),
     [prop, w, take, id, isTemplate]);
   const [menu, setMenu] = useState(false);
   const [showChanges, setShowChanges] = useState(false);
@@ -275,12 +314,14 @@ function EditView({ base, saved }) {
   /** @param {{ then?: () => void }} [o] */
   const save = (o = {}) => {
     const cur = local.get();
-    if (!cur || sameContent(cur, savedRef.current)) { local.set(null); dropDraft(id); setRestored(false); o.then?.(); return; }
+    if (!cur || sameContent(cur, shownRef.current)) { local.set(null); dropDraft(id); setRestored(false); o.then?.(); return; }
     const at = Date.now();
     // Le jour de début reste celui du monde (`updateProgram` le garde) : jamais celui, peut-être dépassé, du brouillon ;
     // les empreintes du modèle aussi (un brouillon repris peut dater d'avant une mise à jour).
     const program = programToSave(rebaseDraft(cur, savedRef.current));
     const nIssues = ws.issues.length;
+    const before = store.get();
+    const was = savedRef.current;
     const token = store.update("Programme enregistré", x => E.updateProgram(x, { program }, at));
     local.set(null);
     dropDraft(id);
@@ -288,12 +329,15 @@ function EditView({ base, saved }) {
     setStale(null);
     if (!token) { toast("Rien à enregistrer.", { duration: 2000 }); o.then?.(); return; }
     haptic("success");
+    // Ce que l'élève verra vraiment changer à sa prochaine séance (même calcul que son message) : rien, rien d'annoncé.
+    const after = token.programs.find(x => x && x.id === id);
+    const seen = client && !isOld && !isNext && before && after ? E.studentChanges(before, token, client.id, was, after, at).length : 0;
     const msg = client && isNext && pending ? dot(`Enregistré. ${client.firstName} commencera cette version le ${dayLabel(pending.startsOn)}`)
-      : client && isOld ? "Enregistré."
+      : client && (isOld || !seen) ? "Enregistré."
       : client ? `Enregistré. ${client.firstName} voit ces changements à sa prochaine séance.`
       : nIssues ? `Programme enregistré. ${nIssues > 1 ? `${nIssues} points` : "1 point"} à vérifier.` : "Programme enregistré.";
     toast(msg, { tone: "ok", undo: () => store.revert(token) });
-    if (isTemplate && E.propagationPreview(token, id).length) {
+    if (isTemplate && E.propagationPreview(token, id, undefined, at).length) {
       // Changements par copie touchée ; copie en attente (cycle suivant, K7) : « Prochain programme, dès le … ».
       setTake({});
       setProp({ then: o.then || null });
@@ -329,13 +373,13 @@ function EditView({ base, saved }) {
     dropDraft(id);
     setRestored(false);
     haptic("tick");
-    if (d) toast("Modifications jetées.", { undo: () => { baseRef.current = base; local.set(d); setRestored(true); } });
+    if (d) toast("Modifications jetées.", { undo: () => { baseRef.current = base; local.set(shownOf(d)); setRestored(true); } });
   };
   // Brouillon parti d'une version plus ancienne : le reprendre remplace la version enregistrée (au prochain « Enregistrer »).
   const takeStale = () => {
     if (!stale) return;
     baseRef.current = savedRef.current.version || 1;
-    local.set(stale.draft);
+    local.set(shownOf(stale.draft));
     setStale(null);
     setRestored(true);
     haptic("tick");

@@ -93,8 +93,10 @@
  *   rounds?:number, minutes?:number, restSec?:number, items:Item[], text?:string, sourceText?:string }} Block */
 /** @typedef {{ id:string, exerciseId?:string, name:string, sets?:number, reps?:[number,number], sec?:number, m?:number,
  *   kg?:number, pct?:number, rir?:number, rpe?:number, tempo?:string, restSec?:number, note?:string,
- *   alternatives?:string[], sourceText?:string, videoUrl?:string }} Item
- * videoUrl : lien vers la démo du coach (https://, 300 caractères au plus). */
+ *   alternatives?:string[], sourceText?:string, videoUrl?:string, kgAt?:number, secAt?:number }} Item
+ * videoUrl : lien vers la démo du coach (https://, 300 caractères au plus).
+ * kgAt, secAt (copie d'un élève) : quand le coach a choisi à la main cette charge, cette durée pour l'élève ; elle est la
+ * cible de sa prochaine séance, même avec un historique (engine/progression.js, `coachSetting`). */
 
 /** Journal d'un élève, un document par jour (la journée commence à 4 h, fuseau de l'élève) */
 /** @typedef {{ date:string, readiness?:Readiness, sessions:SessionLog[], weight?:{kg:number, at:number},

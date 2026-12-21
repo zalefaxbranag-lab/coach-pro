@@ -10,7 +10,7 @@ import { needsClearance, CLEARANCE_WAIT } from "../domain/health.js";
 import { isCareZone, zoneLabel } from "../domain/zones.js";
 import { agenda } from "./agenda.js";
 import { readinessMode, painOf, zoneAu, zoneLe, longPain, prudentWhy } from "./readiness.js";
-import { itemHistory, nextTarget } from "./progression.js";
+import { itemHistory, nextTarget, coachSetting } from "./progression.js";
 import { nutritionFor, nutritionModeOf } from "./nutrition.js";
 import { normRules, isNum, round05, sessionOf, logsOf, setsOf, openLog, clientOf, daysOf, programFor, rulesOf, todayOf, ageAt, rulesKey, carriedLog, LIVE_MS, roundSec, dn, kn, mondayDn } from "./util.js";
 
@@ -619,7 +619,7 @@ function buildPlan(client, program, days, R, now, opts, carried) {
         if (hurt) hold = `Douleur ${zoneAu(hurt)} aujourd'hui : pas de hausse de charge sur cet exercice.`;
         else if (mode === "prudente") hold = "Séance prudente : on garde la même charge.";
         else if (deload) hold = "Semaine allégée : pas de hausse de charge.";
-        else if (!sub && hist.length) {
+        else if (!sub && hist.length && !isNum(coachSetting(it, hist).kg)) { // charge choisie par le coach après ces séances : son accord
           const lastH = hist[hist.length - 1];
           const lastPain = painOf(D[lastH.date] && D[lastH.date].readiness);
           if (lastH.mode && lastH.mode !== "normale") hold = "Dernière séance adaptée : on garde la même charge.";

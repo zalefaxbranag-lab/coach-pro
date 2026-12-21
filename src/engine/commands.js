@@ -16,7 +16,7 @@ import { clean, cleanText, plural } from "../lib/format.js";
 import { fmtDM, fmtLong } from "../lib/dates.js";
 import { hash } from "../lib/rng.js";
 import { sharedPlan, painAlternative, zonesOf, isDeloadWeek, activityEnd, activeMinutes, careZonesOf, HEALTH_RULE, equipmentOf } from "./session.js";
-import { bestsBeforeSet, beatsRecord, isRecordSet, mainItemsOf, addBestLog } from "./progression.js";
+import { bestsBeforeSet, beatsRecord, isRecordSet, mainItemsOf, addBestLog, settleLoads, studentChanges } from "./progression.js";
 import { nutritionFor, nutritionModeOf, isNutritionMode, NUTRITION_MODES, mealEmpty } from "./nutrition.js";
 import { weeklyCheckin, currentCheckin, checkinId, checkinOpen, freshCheckin } from "./checkin.js";
 import { zoneAu, painOf, isSeverePain } from "./readiness.js";
@@ -1523,9 +1523,12 @@ export const startNextProgramNow = cmd((w, a, now) => {
  * programme. `copies` : chaque copie touchée, ses changements et ses conflits (programme en cours d'abord) ;
  * `programIds` : leurs ids ; `pending: true` : seule la copie en attente l'est ; `changes` : ceux de la première copie
  * touchée ; `conflicts` : ceux de toutes ses copies, chacun avec son `programId`.
- * @param {World} w @param {string} templateId @param {Record<string, string[]>} [take]
+ * Avec `now` (ce que voit le coach) : les changements dits en valeurs de la prochaine séance de chaque élève
+ * (`studentChanges`, comme son message) ; une charge du modèle que sa progression remplace ne change rien pour lui et
+ * n'y est pas. Sans `now` : les changements de la copie, tels qu'enregistrés.
+ * @param {World} w @param {string} templateId @param {Record<string, string[]>} [take] @param {number} [now]
  */
-export function propagationPreview(w, templateId, take) {
+export function propagationPreview(w, templateId, take, now) {
   const t = templateOf(w, templateId);
   if (!t) return [];
   /** @typedef {ReturnType<typeof diffPrograms>} Changes */
@@ -1537,8 +1540,8 @@ export function propagationPreview(w, templateId, take) {
     const touched = copiesOf(w, c).filter(x => x.program.templateId === templateId && behind(t, x.program))
       .map(x => {
         const r = mergeTemplateDetail(t, x.program, 0, takeOf(take, x.program.id));
-        return { programId: x.program.id, pending: x.pending, changes: diffPrograms(x.program, r.program),
-          conflicts: r.conflicts.map(k => ({ ...k, programId: x.program.id })) };
+        const changes = isNum(now) ? studentChanges(w, w, c.id, x.program, r.program, now) : diffPrograms(x.program, r.program);
+        return { programId: x.program.id, pending: x.pending, changes, conflicts: r.conflicts.map(k => ({ ...k, programId: x.program.id })) };
       })
       .filter(x => x.changes.length || x.conflicts.length);
     if (!touched.length) continue;
@@ -1633,9 +1636,13 @@ export const propagateTemplate = cmd((w, a, now) => {
         if (r.conflicts.length || (next.coachNotes || "") !== (p.coachNotes || "")) n = upsertProgram(n, /** @type {Program} */ ({ ...next, version: p.version, updatedAt: p.updatedAt }));
         continue;
       }
+      const prev = n;
       n = upsertProgram(n, { ...next, version: (p.version || 1) + 1, updatedAt: now });
-      // Les changements réels de sa copie (fusion à trois voies), pas ceux du modèle.
-      const what = `${plural(changes.length, "changement")} (${changes[0].label}). Effet à ta prochaine séance.`;
+      // Les changements réels de sa copie (fusion à trois voies), pas ceux du modèle, en valeurs de sa prochaine séance :
+      // une charge du modèle qui ne change rien pour lui (sa progression la remplace) n'est pas annoncée.
+      const seen = studentChanges(prev, n, c.id, p, next, now);
+      if (!seen.length) continue;
+      const what = `${plural(seen.length, "changement")} (${seen[0].label}). Effet à ta prochaine séance.`;
       const text = pending ? nextChanged(c, next) : coach ? `Programme mis à jour par ${coach} : ${what}` : `Ton programme a été mis à jour : ${what}`;
       n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text }, now);
     }
@@ -1643,9 +1650,20 @@ export const propagateTemplate = cmd((w, a, now) => {
   return n;
 });
 
+/**
+ * Enregistre un programme (nouveau, modèle du coach ou copie d'un élève : nouvelle version). Copie d'un élève venue de
+ * l'éditeur, qui montre ses charges de la prochaine séance (`showLoads`) : ce que le coach n'a pas touché reprend sa
+ * valeur enregistrée (la progression continue) ; une charge ou une durée changée devient la cible de sa prochaine
+ * séance, même avec un historique (`settleLoads`, `coachSetting`), et une hausse encore proposée pour cet exercice est
+ * écartée (l'approuver annoncerait une charge qu'il ne fera pas). L'élève reçoit un message pour son programme en
+ * cours ou son cycle prévu, seulement si quelque chose change pour lui, dit en valeurs de sa prochaine séance
+ * (`studentChanges` : « Fentes arrière 14 kg → 4 kg par haltère »).
+ */
 export const updateProgram = cmd((w, a, now) => {
   if (!a.program || typeof a.program !== "object") return w;
-  const p = repairProgram(a.program);
+  const shown = /** @type {Program} */ (a.program);
+  const before = typeof shown.id === "string" ? arr(w.programs).find(x => x && x.id === shown.id) : undefined;
+  const p = repairProgram(settleLoads(shown, before, now));
   const old = arr(w.programs).find(x => x && x.id === p.id);
   if (old && old.clientId && p.clientId && old.clientId !== p.clientId) return w;
   /** @type {Program} */
@@ -1657,10 +1675,18 @@ export const updateProgram = cmd((w, a, now) => {
   // ancien programme (gardé pour l'historique) ni pour une copie qui n'est plus la sienne.
   const pending = !!c && !!c.nextProgram && c.nextProgram.programId === next.id && c.programId !== next.id;
   if (old && c && (c.programId === next.id || pending)) {
-    const ch = diffPrograms(old, next);
+    // Charges choisies à l'instant pour l'élève : ses hausses encore proposées sur ces exercices sont écartées.
+    const chosen = new Set();
+    for (const s of next.sessions) for (const it of sessionItems(s)) if (it.kgAt === now) chosen.add(it.id);
+    for (const d of chosen.size ? arr(n.decisions) : []) {
+      if (d && d.clientId === c.id && d.family === "progression" && d.status === "proposee" && d.data && chosen.has(d.data.itemId)) n = patchDecision(n, d.id, { status: "refusee" });
+    }
+    const ch = studentChanges(w, n, c.id, old, next, now);
     const coach = coachName(w);
+    // Jusqu'à trois changements dits un à un ; au-delà, leur nombre et les deux premiers.
+    const what = ch.length <= 3 ? ch.map(x => x.label).join(" ; ") : `${ch.length} changements, dont ${ch[0].label} ; ${ch[1].label}`;
     const text = pending ? nextChanged(c, next)
-      : coach ? `Ton programme a été modifié par ${coach} : ${ch.length > 1 ? `${ch.length} changements` : ch[0].label}. Effet à ta prochaine séance.` : "Ton programme a été mis à jour.";
+      : coach ? `Ton programme a été modifié par ${coach} : ${what}. Effet à ta prochaine séance.` : "Ton programme a été mis à jour.";
     if (ch.length) n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text }, now);
   }
   return n;
