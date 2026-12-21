@@ -18,7 +18,7 @@ export { metrics, rapidLoss, plannedIn, exerciseSeries, weightSeries, weeklyAdhe
 export { nutritionFor, baseTargets, nutritionModeOf, coachTargetsOf, targetFor, weekIntake, NUTRITION_MODES } from "./nutrition.js";
 export { alertsOf, ALERT_LABELS, ALERT_KINDS } from "./alerts.js";
 export { weeklyCheckin, currentCheckin, dueOf, checkinId, checkinOpen, autoSummary } from "./checkin.js";
-export { queue, allClear, draftFor, decisionSentence, MAX_CARDS } from "./queue.js";
+export { queue, allClear, draftFor, decisionSentence, MAX_CARDS, forfaitSoon, FORFAIT_SOON_LEFT, FORFAIT_SOON_DAYS } from "./queue.js";
 export { clientState, lastActivityAt, streakWeeks } from "./state.js";
 export { receiptsFor, canUndo } from "./decisions.js";
 export { autopilot, SAVED_MINUTES } from "./autopilot.js";

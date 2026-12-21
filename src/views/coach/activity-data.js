@@ -4,10 +4,11 @@
    posé par « Marquer payé » ; repli : l'échéance, pour les paiements notés avant ce champ) : mois, barres, chiffre
    d'affaires de l'année et seuils. L'attendu et les retards se jugent sur l'échéance (`date`).
    Règles alignées sur la file « À traiter » : un paiement est en retard s'il est marqué « en retard » ou en attente
-   depuis plus de 7 jours ; un forfait « finit bientôt » à 2 séances ou moins, ou si sa fin estimée tombe sous 14 jours.
+   depuis plus de 7 jours ; un forfait « finit bientôt » quand il est terminé, ou qu'il reste 3 séances ou moins et
+   que sa fin estimée tombe sous 14 jours (`forfaitSoon` du moteur).
    Séances faites au-delà du forfait : comptées telles quelles (`over`), jamais plafonnées. */
 import { dayKey, addDays, diffDays, isKey } from "../../lib/dates.js";
-import { coachTzOf, todayOf, programFor, scheduleOf } from "../../engine/index.js";
+import { coachTzOf, todayOf, programFor, scheduleOf, forfaitSoon, FORFAIT_SOON_LEFT as SOON_LEFT, FORFAIT_SOON_DAYS as SOON_DAYS } from "../../engine/index.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -42,8 +43,9 @@ export const RHYTHM_MONTHS = 3;
 export const ALERT_RATIO = 0.8;
 /** En attente depuis plus de 7 jours : en retard (même règle que la file « À traiter »). */
 export const LATE_GRACE_DAYS = 7;
-export const FORFAIT_SOON_DAYS = 14;
-export const FORFAIT_SOON_LEFT = 2;
+/** « Bientôt fini » : la règle du moteur (file « À traiter »), pour que l'écran Activité dise la même chose. */
+export const FORFAIT_SOON_DAYS = SOON_DAYS;
+export const FORFAIT_SOON_LEFT = SOON_LEFT;
 
 const MONTHS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
 const MONTHS_SHORT = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
@@ -116,7 +118,7 @@ export function forfaitOf(w, c, today) {
   const sc = scheduleOf(programFor(w, c.id));
   const perWeek = Math.max(1, sc.mode === "fixe" ? sc.days.length : sc.perWeek || 2);
   const endsAround = left > 0 ? addDays(today, Math.ceil((left / perWeek) * 7)) : null;
-  const soon = left <= FORFAIT_SOON_LEFT || (endsAround !== null && diffDays(today, endsAround) <= FORFAIT_SOON_DAYS);
+  const soon = forfaitSoon(left, endsAround === null ? 0 : diffDays(today, endsAround));
   return { used, total, left, over, endsAround, soon };
 }
 

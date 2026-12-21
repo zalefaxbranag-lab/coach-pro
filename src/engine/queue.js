@@ -49,6 +49,12 @@ const cut = (s, n) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
  */
 const card = (c, type, id, title, why, atTs, actions, ref) => ({ id, clientId: c.id, type, rank: RANK[type], title, why, at: atTs, actions, ref });
 
+/** Forfait « bientôt fini », même règle pour la file et l'écran Activité : au plus 3 séances restantes et fin estimée
+ * dans les 14 jours (au rythme du programme). Terminé ou dépassé compte aussi. */
+export const FORFAIT_SOON_LEFT = 3, FORFAIT_SOON_DAYS = 14;
+/** @param {number} left séances restantes (0 ou moins : terminé) @param {number} daysToEnd jours jusqu'à la fin estimée */
+export const forfaitSoon = (left, daysToEnd) => left <= 0 || (left <= FORFAIT_SOON_LEFT && daysToEnd <= FORFAIT_SOON_DAYS);
+
 /**
  * Cartes d'un élève (avant tri, regroupement et masquage).
  * @param {World} world @param {Client} c @param {number} now @param {Map<string, Message[]>} msgsBy @returns {Card[]}
@@ -311,7 +317,7 @@ function cardsFor(world, c, now, msgsBy) {
     const sc = scheduleOf(program);
     const perWeek = Math.max(1, sc.mode === "fixe" ? sc.days.length : sc.perWeek || 2);
     const end = shift(today, Math.max(0, Math.ceil((Math.max(0, left) / perWeek) * 7)));
-    if (left <= 0 || (left <= 3 && gap(today, end) <= 14)) {
+    if (forfaitSoon(left, gap(today, end))) {
       const usedTxt = `${plural(used, "séance")} sur ${total} ${used > 1 || used === 0 ? "utilisées" : "utilisée"}`;
       const title = `Forfait ${deNom(first)} : ${left > 0 ? plural(left, "séance restante", "séances restantes") : over > 0 ? `${plural(over, "séance")} au-delà` : "terminé"}`;
       const why = left > 0 ? `${usedTxt}. ${endDot(`À ce rythme, fin vers le ${fmtDM(end)}`)}`

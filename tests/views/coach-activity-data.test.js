@@ -91,6 +91,18 @@ test("forfait : restant, fin estimée, « bientôt fini »", () => {
   assert.equal(fresh.soon, false, "10 séances à 2 par semaine : 5 semaines");
 });
 
+test("forfait « bientôt fini » : la file « À traiter » et l'écran Activité disent la même chose", () => {
+  const w = /** @type {any} */ (world());
+  for (let used = 0; used <= 12; used++) {
+    const c = { ...w.clients[2], billing: { ...w.clients[2].billing, sessionsUsed: used } };
+    const ww = { ...w, clients: w.clients.map((/** @type {any} */ x, /** @type {number} */ i) => (i === 2 ? c : x)) };
+    const f = forfaitOf(ww, c, TODAY);
+    const card = E.queue(ww, NOW, { all: true }).some(k => k.type === "activite" && k.ref.kind === "forfait" && k.clientId === c.id);
+    assert.ok(f);
+    assert.equal(f.soon, card, `${used} séances faites sur 10`);
+  }
+});
+
 test("activité du mois : encaissé, attendu, retards, comparaison, seuils", () => {
   const a = activityOf(/** @type {any} */ (world()), NOW);
   assert.equal(a.today, TODAY);
