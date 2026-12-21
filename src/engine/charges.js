@@ -299,7 +299,7 @@ function absenceToSession(w, c, date, logId, abs) {
     return setClient(w, c.id, x => ({ ...x, billing: withCount(x.billing, n => {
       n.absences = n.absences.filter(d => d !== date);
       n.before = n.before.filter(d => d !== date);
-      n.counted.push(logId);
+      (abs.by === "avant" ? n.logsBefore : n.counted).push(logId); // l'absence comptait dans un forfait d'avant : la séance aussi
     }) }));
   }
   const paid = new Set(abs.payments.filter(p => p.status === "paye").map(p => p.id));

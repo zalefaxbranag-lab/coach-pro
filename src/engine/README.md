@@ -595,7 +595,8 @@ Jamais un montant demandé deux fois, jamais un montant dû qui disparaît sans 
   `autre` ; `of` : l'échéance d'origine, ou le jour de la séance). Le coach peut repousser `date` : il règle toujours la même chose. Paiements
   enregistrés avant ces champs : l'échéance d'origine se lit dans l'identifiant `pay_<élève>_<AAAA-MM-JJ>`.
 - **Échéances** : `E.dueCovered(c, jour)`, `duePaid`, `dueLeft` : couverte par SON paiement, jamais par un autre du même jour. Payée d'avance puis
-  suspendue par une pause : elle vaut pour la première demandée ensuite (`E.nextAskedDue` le dit).
+  suspendue par une pause : elle vaut pour la première demandée ensuite (`E.nextAskedDue` le dit), et ce qui en restait dû (`owing`)
+  est demandé avec elle. Échéance déplacée, ou invité arrivé plus tard : les mois payés d'avance suivent (`shiftDues`).
 - **Ce qui est à payer** : `E.dueItems(c, today)` (en attente, séances au-delà du forfait, prochaine échéance) et `E.payPlan(c, { key, amount, spill },
   today)` : la répartition d'un montant, écrite dans la feuille, puis suivie par `takePayment`. Le reste d'un paiement incomplet est un paiement
   « … (reste) » (`restOf`), même échéance : Activité, fiche, file, relance et export le comptent comme les autres.

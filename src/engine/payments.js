@@ -74,7 +74,16 @@ export const dueLeft = (c, key) => paymentsOfDue(c, key).reduce((n, p) => n + (p
  * Abonnements payés d'avance pour une échéance que la pause a suspendue : à valoir sur la première échéance demandée
  * ensuite (ils n'ont plus de `of` d'ici là, voir `syncBilling`). @param {Client|null|undefined} c @returns {Payment[]}
  */
-export const paidAhead = c => paymentsOf(c).filter(p => p.kind === "abonnement" && !isKey(p.of) && p.status === "paye" && !p.restOf);
+export function paidAhead(c) {
+  const list = paymentsOf(c);
+  return list.filter(p => p.kind === "abonnement" && !isKey(p.of) && p.status === "paye" && !(p.restOf && list.some(q => q.id === p.restOf)));
+}
+/** Un paiement et ce qui en est resté dû, puis payé (le reste, le reste du reste…). @param {Payment[]} list @param {string} id @returns {Payment[]} */
+export function withRests(list, id) {
+  const ids = new Set([id]);
+  for (let more = true; more;) { more = false; for (const p of list) if (p && p.restOf && ids.has(p.restOf) && !ids.has(p.id)) { ids.add(p.id); more = true; } }
+  return list.filter(p => p && ids.has(p.id));
+}
 
 /**
  * Invitation pas encore ouverte : ce paiement est-il le reste de la première échéance, payée en partie d'avance (un

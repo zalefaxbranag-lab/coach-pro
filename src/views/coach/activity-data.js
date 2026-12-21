@@ -15,7 +15,7 @@
    vrai nombre d'élèves actifs ce jour-là (arrivés, pas encore partis, pas en pause : historique des pauses). */
 import { dayKey, addDays, diffDays, isKey, fmtDM, fmtShort, fmtDayRel, tsAt } from "../../lib/dates.js";
 import { eur, plural, joinFr } from "../../lib/format.js";
-import { coachTzOf, todayOf, forfaitSoon, FORFAIT_SOON_LEFT as SOON_LEFT, FORFAIT_SOON_DAYS as SOON_DAYS, forfaitUsage, forfaitEndFor, awaitingInvite, daysOf, suspendedDues, nextAskedDue, paidWhileOff, dueCovered, dueOnArrival, pausesOf, offIn, endDot, breaksOf, cents, paymentsOf } from "../../engine/index.js";
+import { coachTzOf, todayOf, forfaitSoon, FORFAIT_SOON_LEFT as SOON_LEFT, FORFAIT_SOON_DAYS as SOON_DAYS, forfaitUsage, forfaitEndFor, awaitingInvite, daysOf, suspendedDues, nextAskedDue, paidWhileOff, paidAhead, dueLeft, dueCovered, dueOnArrival, pausesOf, offIn, endDot, breaksOf, cents, paymentsOf } from "../../engine/index.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -182,9 +182,11 @@ export function pauseMoneyText(c, today, o = {}) {
   if (b.formula === "mensuel" && price > 0) {
     const start = isKey(c.pausedOn) && /** @type {string} */ (c.pausedOn) < today ? /** @type {string} */ (c.pausedOn) : today;
     // Payées d'avance et suspendues par la pause : leur paiement n'est pas perdu, il vaut pour les suivantes.
-    const ahead = until ? paidWhileOff(c, addDays(until, -1)) : paidWhileOff(c);
-    const kept = !ahead.length ? "" : ahead.length === 1 ? `L'échéance du ${dayTxt(ahead[0])}, déjà payée, comptera pour la première après la pause.`
-      : `Les échéances ${joinFr(ahead.map(k => `du ${dayTxt(k)}`))}, déjà payées, compteront pour les premières après la pause.`;
+    const ahead = until ? paidWhileOff(c, addDays(until, -1)) : paidWhileOff(c), parked = paidAhead(c);
+    const left = (ahead.reduce((n, k) => n + dueLeft(c, k), 0) + parked.reduce((n, p) => n + cents(p.owing), 0)) / 100;
+    const kept = `${!ahead.length ? (parked.length ? `Son paiement d'avance (${eur(parked.reduce((n, p) => n + cents(p.amount), 0) / 100)}) comptera pour la première échéance après la pause.` : "")
+      : ahead.length === 1 ? `L'échéance du ${dayTxt(ahead[0])}, ${left ? "payée en partie" : "déjà payée"}, comptera pour la première après la pause.`
+      : `Les échéances ${joinFr(ahead.map(k => `du ${dayTxt(k)}`))}, déjà payées, compteront pour les premières après la pause.`}${left ? ` ${eur(left)} seront alors demandés.` : ""}`;
     if (!until) {
       const next = isKey(b.nextDue) && /** @type {string} */ (b.nextDue) >= today && !dueCovered(c, /** @type {string} */ (b.nextDue)) ? /** @type {string} */ (b.nextDue) : "";
       parts.push(next ? endDot(`Son abonnement est suspendu : aucune échéance n'est demandée tant que le suivi est en pause, à commencer par celle du ${dayTxt(next)}`)
