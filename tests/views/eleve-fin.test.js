@@ -79,3 +79,29 @@ test("C : la carte « Séance faite / arrêtée » ne montre que des chiffres no
   assert.deepEqual(recapOf(65, 1, 2), [{ v: "1 h 05", k: "durée" }, { v: "1", k: "série" }, { v: "2", k: "records" }]);
   for (const x of [recapOf(0, 0, 0), recapOf(5, 3, 0)]) assert.ok(x.every(i => !/^0\b/.test(i.v)));
 });
+
+/* ================= D. ED-26 : Essentiel, progression en exercices, séances dites en clair ================= */
+
+test("D : en Essentiel, « exercice 2 sur 8 » (pas « série 4 sur 18 ») ; les autres niveaux gardent les séries", async () => {
+  const { progressWords } = await import("../../src/views/student/session-plan.js");
+  const it = (/** @type {number} */ n, /** @type {number} */ done) => ({ sets: Array.from({ length: n }, (_, i) => ({ set: i + 1 })), done });
+  const plan = /** @type {any} */ ({ setsPlanned: 18, items: [it(3, 3), it(3, 1), it(3, 0), it(3, 0), it(2, 0), it(2, 0), it(1, 0), it(1, 0)] });
+  assert.deepEqual(progressWords(plan, 4, true), { text: "exercice 2 sur 8", value: 1 / 8, label: "Exercices faits" });
+  assert.deepEqual(progressWords(plan, 4, false), { text: "série 5 sur 18", value: 4 / 18, label: "Séries faites" });
+  const all = /** @type {any} */ ({ setsPlanned: 2, items: [it(1, 1), it(1, 1)] });
+  assert.equal(progressWords(all, 2, true).text, "exercice 2 sur 2", "jamais « exercice 3 sur 2 »");
+  assert.equal(progressWords(/** @type {any} */ ({ setsPlanned: 0, items: [] }), 0, true).text, "série 1 sur 1", "sans exercice : pas de « sur 0 »");
+});
+
+test("D : une séance du programme dite en clair (ce qu'elle travaille, sa durée), le nom du coach gardé", async () => {
+  const { sessionAbout, nameWithAbout } = await import("../../src/views/student/session-plan.js");
+  const block = (/** @type {string} */ type, /** @type {string[]} */ names) => ({ id: type, type, items: names.map((n, i) => ({ id: `${type}${i}`, exerciseId: `x${i}`, name: n, sets: 3, reps: [10, 12], restSec: 60 })) });
+  const withFocus = /** @type {any} */ ({ id: "a", name: "Séance A", focus: "Corps entier", minutes: 40, blocks: [block("series", ["Squat goblet"])] });
+  assert.equal(sessionAbout(withFocus), "Corps entier · 40 min");
+  assert.equal(nameWithAbout("Séance A", withFocus), "Séance A (corps entier · 40 min)");
+  // Sans focus écrit : les premiers exercices hors échauffement, et la durée estimée.
+  const noFocus = /** @type {any} */ ({ id: "b", name: "Séance B", blocks: [block("mobilite", ["Chat-vache"]), block("series", ["Fentes", "Pompes"])] });
+  assert.match(sessionAbout(noFocus), /^Fentes · pompes · \d+ min$/);
+  assert.equal(sessionAbout(undefined), "");
+  assert.equal(nameWithAbout("Séance C", undefined), "Séance C", "rien de plus à dire : le nom seul");
+});

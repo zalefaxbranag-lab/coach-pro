@@ -316,9 +316,13 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
     if (gate.kind === "empty") { setSheet(null); await emptyFinish(gate); return; }
     if (gate.kind === "none") { setSheet(null); toast(gate.title); return; }
     const missing = Math.max(0, plan.setsPlanned - steps.reduce((t, s) => t + stepCounts(s).done, 0));
+    // Essentiel : ce qui reste se compte en exercices, pas en séries (ED-26).
+    const left = plan.items.filter(it => it.sets.length > it.done).length;
     if (missing > 0 && !(await confirm({
       title: "Terminer la séance ?",
-      text: `Il reste ${missing} ${missing > 1 ? "séries prévues" : "série prévue"}. Ce que tu as fait est déjà noté.`,
+      text: level === "essentiel" && left > 0
+        ? `Il reste ${left} ${left > 1 ? "exercices" : "exercice"} à finir. Ce que tu as fait est déjà noté.`
+        : `Il reste ${missing} ${missing > 1 ? "séries prévues" : "série prévue"}. Ce que tu as fait est déjà noté.`,
       confirmLabel: "Terminer", cancelLabel: "Continuer",
     }))) return;
     setSheet(null);
@@ -408,14 +412,14 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
     doneNow: itemId => { const l = logIn(store.get(), me.id, log.id); return l ? setsOfItem(l, itemId).length : 0; },
   } : null;
   const painItem = step && step.items.length ? (step.kind === "groupe" ? groupPosition(step).item || step.items[0] : step.items.find(i => i.done < i.sets.length) || step.items[0]) : null;
-  const ratio = setsPlanned ? Math.min(1, setsDone / setsPlanned) : 0;
   // Temps actif (EQ-17) : après 20 min sans rien noter, le chrono s'arrête (pause) ; un bloc minuté en cours compte.
   const idle = now - E.lastActivity(log);
   const paused = !blockClock && idle > E.PAUSE_MS;
   const elapsed = clock(E.activeMs(log, now, blockClock ? undefined : E.PAUSE_MS) / 1000);
-  // Essentiel : l'avancement en exercices (« 2/8 exercices »), pas en séries (ED-26).
+  // Essentiel : l'avancement en exercices (« 2/8 exercices »), pas en séries (ED-26) ; la barre dit la même chose.
   const ec = exerciseCount(plan);
   const essentiel = level === "essentiel";
+  const ratio = essentiel ? (ec.total ? Math.min(1, ec.done / ec.total) : 0) : setsPlanned ? Math.min(1, setsDone / setsPlanned) : 0;
   const modeText = modeWords(plan);
 
   return html`<div class="sa-run">

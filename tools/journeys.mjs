@@ -4157,6 +4157,69 @@ J("E46", "élève", "Séance restée ouverte le soir : « Commencée à 18 h »,
   });
 });
 
+J("E47", "élève", "Essentiel (ED-26) : « exercice 4 sur 9 » et non « série 5 sur 13 », ce qui reste en exercices, et les séances dites en clair (ce qu'elles travaillent, leur durée)", {}, async t => {
+  await t.enterStudent("Sophie");
+  await t.step("Sophie (Essentiel), jour de repos : la prochaine séance dit ce qu'elle travaille et sa durée", async () => {
+    await t.see(/Repos aujourd'hui/);
+    await t.see(/Séance 2 \(équilibre et marche · 35 min\)/, { msg: "la prochaine séance n'est dite que par son nom" });
+    await t.shot("essentiel-repos");
+  });
+  await t.step("Martine (Essentiel) : avant la séance, ce qu'elle travaille sous son nom", async () => {
+    await t.pickStudent("Martine");
+    await t.see(/Bonjour Martine/);
+    await t.tap(/^Commencer$/);
+    await t.see(/Ta séance du jour|Séance choisie/);
+    const f = await textOf(t.page.locator(".sa-pre-focus").first());
+    ok(/Équilibre et marche/.test(f), `ce que travaille la séance : « ${f} »`);
+    await t.tap(/^C'est parti$/);
+    await t.page.locator(".sa-head").waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("la séance ne démarre pas"); });
+  });
+  await t.step("échauffement puis deux séries, « Quitter » : la carte du jour compte en exercices", async () => {
+    await runAllSteps(t, { sets: 5 });
+    const head = await textOf(t.page.locator(".sa-head-sub").first());
+    ok(/\d+\/9 exercices/.test(head) && !/séries?/.test(head), `en-tête de séance : « ${head} »`);
+    await t.tap(/^Quitter$/);
+    await t.toast(/Séance gardée/);
+    const hero = await textOf(t.page.locator(".sa-hero").first());
+    ok(/Séance 2 · exercice \d sur 9/.test(hero), `carte du jour : « ${hero} »`);
+    ok(!/série \d+ sur/.test(hero), `séries sur la carte du jour en Essentiel : « ${hero} »`);
+    ok(await t.page.getByRole("progressbar", { name: "Exercices faits" }).count() > 0, "barre de la carte du jour en séries");
+    await t.shot("essentiel-en-cours");
+  });
+  await t.step("« Terminer (j'ai fini) » : ce qui reste se compte en exercices ; la fin ne dit pas « 4 / 13 séries »", async () => {
+    await t.tap(/^Reprendre$/);
+    await t.page.locator(".sa-head").waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("« Reprendre » ne rouvre pas la séance"); });
+    await t.tap(/^Plan de la séance/);
+    const s = await t.sheetOpen(/^Plan de la séance$/);
+    await t.tap(/^Terminer \(j'ai fini\)$/, s);
+    const c = await t.sheetOpen(/Terminer la séance \?/);
+    const txt = await textOf(c);
+    ok(/Il reste \d+ exercices? à finir/.test(txt) && !/séries? prévues?/.test(txt), `boîte « Terminer » : « ${txt} »`);
+    await t.tap(/^Terminer$/, c);
+    await t.see(/Comment c'était, dans l'ensemble/);
+    const kpis = t.page.locator(".sa-finish .kpis .card");
+    const series = await textOf(kpis.nth(1));
+    ok(/Séries/.test(series) && !/\//.test(series), `tuile Séries : « ${series} »`);
+    ok(/Exercices/.test(await textOf(kpis.nth(2))), "tuile Exercices absente");
+    await t.tap(/^Enregistrer la séance$/);
+    await t.see(/Séance enregistrée/);
+  });
+  await t.step("félicitations puis Aujourd'hui : « Séance 1 (mobilité et renforcement léger · 45 min) »", async () => {
+    const card = await textOf(t.page.locator(".sa-congrats-next").first());
+    ok(/Séance 1/.test(card) && /Mobilité et renforcement léger · 45 min/.test(card), `prochaine séance : « ${card} »`);
+    await t.tap(/^Retour à Aujourd'hui$/);
+    await t.see(/Séance faite/);
+    await t.see(/Prochaine séance .+\s:\sSéance 1 \(mobilité et renforcement léger · 45 min\)\./, { msg: "la prochaine séance n'est dite que par son nom" });
+    await t.shot("essentiel-faite");
+  });
+  await t.step("Julie (Complet) : rien ne change, toujours les séries", async () => {
+    await t.pickStudent("Julie");
+    await t.tap(/^Commencer$/);
+    await t.see(/Ta séance du jour|Séance choisie/);
+    ok(!(await t.page.locator(".sa-pre-focus").count()), "ligne « ce qu'elle travaille » ajoutée hors Essentiel");
+  });
+});
+
 /* ============================== Exécution ============================== */
 
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type", "cache-control": "no-store" };

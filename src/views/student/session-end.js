@@ -17,7 +17,7 @@ import { detectDanger } from "../../ai/safety.js";
 import { Button, LinkButton, Notice, TextArea, TopBar, Stat } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useStopScreen, useConfirm } from "../../ui/screen.js";
-import { RPE_SIMPLE, rpeWord, sessionRecords, tonnage, clock, countRecords, alertView, finishGate, painWord } from "./session-plan.js";
+import { RPE_SIMPLE, rpeWord, sessionRecords, tonnage, clock, countRecords, alertView, finishGate, painWord, sessionAbout } from "./session-plan.js";
 import { coachReceives, notReceivedLine, awareLine, alertLine } from "./coach-reach.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
@@ -135,7 +135,7 @@ export function FinishView({ mode, me, w, plan, log, onBack, onDone }) {
       <div class="page sa-finish">
         <div class=${cx("kpis", noRecTile && "three")}>
           <div class="card pad"><${Stat} k="Durée" v=${fmtDuration(mins)} /></div>
-          <div class="card pad"><${Stat} k="Séries" v=${html`${sets.length}<span class="sa-of"> / ${planned}</span>`} /></div>
+          <div class="card pad"><${Stat} k="Séries" v=${level === "essentiel" ? String(sets.length) : html`${sets.length}<span class="sa-of"> / ${planned}</span>`} /></div>
           ${!noRecTile && html`<div class="card pad"><${Stat} k="Records" v=${prs ? String(prs) : "—"} sub=${prs ? "" : "Pas cette fois"} /></div>`}
           ${level === "expert"
             ? html`<div class="card pad"><${Stat} k="Tonnage" v=${`${num(tonnage(sets), 0)} kg`} /></div>`
@@ -187,6 +187,10 @@ export function Congrats({ base, mode, me, w, logId, date }) {
   const coach = mode === "demo" ? w.coach : null;
   const ag = E.agendaFor(w, me.id, now);
   const next = ag && ag.next;
+  // Essentiel : ce que la prochaine séance travaille et sa durée, sous son nom (ED-26).
+  const program = E.programFor(w, me.id);
+  const nextAbout = next && (me.level || "essentiel") === "essentiel" && program && Array.isArray(program.sessions)
+    ? sessionAbout(program.sessions.find(x => x && x.id === next.sessionId)) : "";
   const mins = log ? E.activeMinutes(log) : null;
   const n = log ? (log.sets || []).length : 0;
   const prs = log ? countRecords(log.sets) : 0;
@@ -200,7 +204,8 @@ export function Congrats({ base, mode, me, w, logId, date }) {
       ${log && prs > 0 && html`<div class="sa-congrats-recs"><${Records} log=${log} /></div>`}
       ${next && html`<div class="card pad sa-congrats-next">
         <span class="tile" aria-hidden="true"><${Icon} name="calendar" /></span>
-        <span class="grow stack" style="--gap:2px"><span class="small muted">Prochaine séance</span><span class="strong clamp1">${next.name} · ${fmtDayRel(next.date, ag ? ag.date : date)}</span></span>
+        <span class="grow stack" style="--gap:2px"><span class="small muted">Prochaine séance</span><span class="strong clamp1">${next.name} · ${fmtDayRel(next.date, ag ? ag.date : date)}</span>
+          ${nextAbout && html`<span class="small sub clamp2">${nextAbout}</span>`}</span>
       </div>`}
       <${Button} size="l" block icon="house" class="mt24" onClick=${() => nav.go(base, { replace: true })}>Retour à Aujourd'hui<//>
       <${Button} kind="ghost" block class="mt8" onClick=${() => nav.go(`${base}/progres`, { replace: true })}>Voir mes progrès<//>

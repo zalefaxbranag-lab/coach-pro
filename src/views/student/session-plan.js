@@ -1,10 +1,11 @@
 // @ts-check
 /* Séance guidée : logique pure (étapes, textes de cible, repos, horloges des blocs minutés, récapitulatif).
    Aucun accès au DOM ni à Preact : ce module est testé sous Node (tests/views/e1-session.test.js). */
-import { fmtSec, fmtDist } from "../../domain/program.js";
+import { fmtSec, fmtDist, sessionMinutes } from "../../domain/program.js";
 import { isPerHand, getExercise, alternativesFor, isFeasible, EQUIPMENT } from "../../domain/exercises.js";
 import { easierFor } from "../../domain/beginner.js";
 import { num } from "../../lib/format.js";
+import { fmtDuration } from "../../lib/dates.js";
 import { isRecordSet, doneOf, blockLabel, canFinishSession, zoneLe } from "../../engine/index.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
@@ -14,6 +15,7 @@ import { isRecordSet, doneOf, blockLabel, canFinishSession, zoneLe } from "../..
 /** @typedef {import("../../lib/types.js").SetLog} SetLog */
 /** @typedef {import("../../lib/types.js").SessionLog} SessionLog */
 /** @typedef {import("../../lib/types.js").Item} Item */
+/** @typedef {import("../../lib/types.js").Session} Session */
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../domain/exercises.js").Exercise} Exercise */
@@ -104,6 +106,65 @@ export function modeWords(plan) {
 export function exerciseCount(plan) {
   const items = plan ? plan.items : [];
   return { done: items.filter(it => it.sets.length > 0 && it.done >= it.sets.length).length, total: items.length };
+}
+
+/**
+ * Ce qu'on travaille dans la séance : son focus s'il est écrit (« Squat · développé couché · rowing »), sinon les
+ * trois premiers exercices hors échauffement.
+ * @param {Session|undefined} session @param {{ items: { blockType: string, exerciseId?: string, name: string }[] }} plan
+ */
+export function focusOf(session, plan) {
+  const f = session && typeof session.focus === "string" ? session.focus.trim() : "";
+  if (f) return f;
+  const names = plan.items.filter(i => i.blockType !== "mobilite" && i.exerciseId).slice(0, 3).map(i => i.name);
+  return names.map((x, k) => (k ? x.charAt(0).toLowerCase() + x.slice(1) : x)).join(" · ");
+}
+
+/**
+ * Ce qu'une séance du programme travaille et sa durée, pour les endroits où seul son nom apparaît (ED-26, Essentiel :
+ * « Séance B » ne dit rien) : « Corps entier · 40 min ». Vide si on ne sait ni l'un ni l'autre.
+ * @param {Session|null|undefined} session @returns {string}
+ */
+export function sessionAbout(session) {
+  if (!session || !Array.isArray(session.blocks)) return "";
+  const items = session.blocks.flatMap(b => (b && Array.isArray(b.items) ? b.items.filter(Boolean).map(it => ({ blockType: b.type, exerciseId: it.exerciseId, name: it.name || "" })) : []));
+  const mins = sessionMinutes(session);
+  return [focusOf(session, { items }), mins > 0 ? fmtDuration(mins) : ""].filter(Boolean).join(" · ");
+}
+
+/**
+ * La même chose, au fil d'une phrase : « Séance B (corps entier · 40 min) », ou le nom seul si on ne sait rien de plus.
+ * @param {string} name @param {Session|null|undefined} session
+ */
+export function nameWithAbout(name, session) {
+  const about = sessionAbout(session);
+  return about ? `${name} (${lowerFirst(about)})` : name;
+}
+
+/**
+ * Première lettre en minuscule, pour la suite d'une phrase (« Développé couché » → « développé couché »), sauf un sigle :
+ * un premier mot qui a deux majuscules ou plus reste tel quel (« HT au sol », « SDT roumain », « DC incliné », CP-29).
+ * @param {string} x
+ */
+export function lowerFirst(x) {
+  const first = x.split(/[\s'’-]/)[0] || "";
+  if ((first.match(/\p{Lu}/gu) || []).length >= 2) return x;
+  return x.charAt(0).toLowerCase() + x.slice(1);
+}
+
+/**
+ * Avancement d'une séance en cours pour la carte d'Aujourd'hui : en Essentiel, l'exercice en cours sur le nombre
+ * d'exercices (« exercice 2 sur 8 », ED-26) ; sinon la série en cours (« série 7 sur 18 »).
+ * @param {TodayPlan} plan @param {number} setsDone @param {boolean} essentiel
+ * @returns {{ text: string, value: number, label: string }}
+ */
+export function progressWords(plan, setsDone, essentiel) {
+  const ec = exerciseCount(plan);
+  if (essentiel && ec.total > 0) {
+    return { text: `exercice ${Math.min(ec.done + 1, ec.total)} sur ${ec.total}`, value: ec.done / ec.total, label: "Exercices faits" };
+  }
+  const planned = Math.max(plan ? plan.setsPlanned : 0, setsDone, 1);
+  return { text: `série ${Math.min(setsDone + 1, planned)} sur ${planned}`, value: setsDone / planned, label: "Séries faites" };
 }
 
 /** Mot d'une douleur notée de 0 à 10. @param {number} s */

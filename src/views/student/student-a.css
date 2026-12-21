@@ -327,6 +327,7 @@
 /* ================= Séance guidée : avant ================= */
 .sa-pre .card.hero { margin-top: 4px; }
 .sa-pre-title { font-size: 30px; }
+.sa-pre-focus { font-size: 16px; font-weight: 650; color: var(--accent-ink); }
 .sa-pre-meta { display: flex; flex-wrap: wrap; gap: 6px 16px; font-weight: 620; font-size: 15px; color: var(--accent-ink); }
 .sa-pre-meta span { display: inline-flex; align-items: center; gap: 6px; }
 .sa-mode { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); }

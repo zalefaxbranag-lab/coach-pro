@@ -18,7 +18,7 @@ import { plainOf } from "../../domain/beginner.js";
 import { Button, Card, Badge, Notice, Empty, TopBar, Status } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useConfirm } from "../../ui/screen.js";
-import { targetText, prescText, kitWords } from "./session-plan.js";
+import { targetText, prescText, kitWords, focusOf } from "./session-plan.js";
 import { Running } from "./session-run.js";
 import { HowToSheet, WordsSheet, KitSheet } from "./session-sheets.js";
 import { Congrats, DoneToday, StoppedToday } from "./session-end.js";
@@ -180,6 +180,9 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
   };
   const nItems = plan.items.length;
   const essentiel = level === "essentiel";
+  // Essentiel : ce que la séance travaille, sous son nom (« Séance A » seule ne dit rien, ED-26).
+  const focus = essentiel && plan.mode !== "legere" && program && Array.isArray(program.sessions)
+    ? focusOf(program.sessions.find(x => x && x.id === plan.sessionId), plan) : "";
   // Ce qu'il te faut (ED-10, EQ-04) : le matériel des exercices du jour, et ce qui se fait sans (« Remplacer »).
   const gear = gearOfPlan(plan);
   const kit = E.equipmentOf(me);
@@ -200,6 +203,7 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
           <div class="stack" style="--gap:6px">
             <div class="eyebrow">${plan.express ? "Version express" : plan.optional ? "Séance en plus, si tu veux" : chosen ? "Séance choisie" : "Aujourd'hui"}</div>
             <h2 class="h1 sa-pre-title wrap-any">${plan.name || "Séance"}</h2>
+            ${focus && html`<div class="sa-pre-focus clamp2">${focus}</div>`}
             <div class="sa-pre-meta tnum">
               ${plan.minutes ? html`<span><${Icon} name="clock" size=${16} />${plan.minutes} min</span>` : null}
               ${nItems ? html`<span><${Icon} name="dumbbell" size=${16} />${plural(nItems, "exercice")}</span>` : plan.mode === "legere" ? html`<span><${Icon} name="footprints" size=${16} />Marche et mobilité</span>` : null}
