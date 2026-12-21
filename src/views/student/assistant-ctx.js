@@ -51,7 +51,10 @@ export function planSentence(plan) {
     const kg = isNum(t.kg) && t.kg > 0 ? ` à ${num(t.kg, 2)} kg` : "";
     parts.push(`${low(String(it.name || ""))}${vol ? ` ${vol}` : ""}${kg}`.trim());
   }
-  const s = `${name} : ${parts.filter(Boolean).join(", ")}`;
+  // Version courte du jour (CB-13, EQ-07) : l'assistant sait pourquoi la séance dure 20 min.
+  const tag = plan.discovery ? " (version découverte de 20 min : sa toute première séance ; la séance entière viendra la fois suivante)"
+    : plan.express ? " (version express de 20 min : reprise en douceur après une pause)" : "";
+  const s = `${name}${tag} : ${parts.filter(Boolean).join(", ")}`;
   return s.length > 580 ? `${s.slice(0, 577)}…` : s;
 }
 
@@ -126,7 +129,7 @@ export function localCtx(w, clientId, now) {
   const ctx = {
     ...base,
     plan: plan ? { kind: String(plan.kind || ""), name: String(plan.name || ""), items } : null,
-    missed: E.rulesOf(w).missed, // en solo aussi : la règle par défaut s'applique
+    missed: E.rulesOf(w, clientId).missed, // en solo aussi : la règle par défaut s'applique
   };
   if (mode === "fixe" || mode === "souple") ctx.schedule = mode;
   if (Array.isArray(c.equipment)) ctx.equipment = c.equipment.filter(x => typeof x === "string");

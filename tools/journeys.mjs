@@ -2522,7 +2522,7 @@ J("E42", "élève", "Séance oubliée ouverte : quittée lundi après deux séri
   });
 });
 
-J("E43", "élève", "Retour après trois jours sans rien (nouvelle élève) : la première séance reste la séance A, pas de version express, pas de « Manquée »", {}, async t => {
+J("E43", "élève", "Retour après trois jours sans rien (nouvelle élève) : la première séance reste la séance A, en version découverte (jamais une reprise express), pas de « Manquée »", {}, async t => {
   let inv;
   await t.step("le coach Samuel invite Nadia", async () => {
     await t.enterCoach("Samuel");
@@ -2541,11 +2541,11 @@ J("E43", "élève", "Retour après trois jours sans rien (nouvelle élève) : la
       const { store } = await import(`${b}src/lib/store.js`);
       const w = store.get();
       const p = E.todayFor(w, w.me.clientId, Date.now());
-      return p ? p.name : "";
+      return p ? `${p.name}${p.discovery ? " (découverte)" : ""}` : "";
     }, s.base);
-    ok(/^Séance A$/.test(first), `première séance : « ${first} »`);
+    ok(/^Séance A \(découverte\)$/.test(first), `première séance : « ${first} »`);
   });
-  await s.step("trois jours plus tard (horloge avancée) : la séance A, en entier ; Séances : « Pas faite » en gris, jamais « Manquée »", async () => {
+  await s.step("trois jours plus tard (horloge avancée) : la séance A, toujours en découverte, jamais « pause » ni express ; Séances : « Pas faite » en gris, jamais « Manquée »", async () => {
     await s.idle();
     const now = await s.page.evaluate(() => Date.now());
     await s.page.clock.setSystemTime(new Date(now + 3 * 86400000));
@@ -2559,12 +2559,13 @@ J("E43", "élève", "Retour après trois jours sans rien (nouvelle élève) : la
       const now = Date.now();
       const plan = E.todayFor(w, w.me.clientId, now);
       const ag = E.agendaFor(w, w.me.clientId, now);
-      return { name: plan && plan.name, express: !!(plan && plan.express), missed: ag ? ag.week.filter(d => d.status === "manquee").length : 0 };
+      return { name: plan && plan.name, discovery: !!(plan && plan.discovery), why: plan ? plan.why : "", events: ag ? ag.events.map(e => e.kind) : [], missed: ag ? ag.week.filter(d => d.status === "manquee").length : 0 };
     }, s.base);
-    ok(p.name === "Séance A" && !p.express, `séance proposée : ${JSON.stringify(p)}`);
-    await s.notSee(/express/i, "version express proposée à une élève qui n'a pas encore commencé");
+    ok(p.name === "Séance A" && p.discovery && !/pause|raté/.test(p.why) && p.events.length === 0, `séance proposée : ${JSON.stringify(p)}`);
+    await s.notSee(/express|Tu as fait une pause/i, "reprise express proposée à une élève qui n'a pas encore commencé");
     await s.tap(/^Séances$/);
     await s.see(/À venir/);
+    await s.see(/version découverte/);
     await s.notSee(/Manquée/, "« Manquée » dans la semaine");
     if (p.missed > 0) await s.see(/Pas faite/);
     await s.notSee(/version express/, "« version express » dans À venir");
@@ -3297,6 +3298,8 @@ J("E19", "élève", "Novice prudente : « oui » à la poitrine, « je ne sais p
 const appDay = (ms = Date.now()) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms - 4 * 3600000));
 /** 10 h (heure d'hiver de Paris) le jour `key`. */
 const at10 = key => new Date(`${key}T10:00:00+01:00`);
+/** 8 h (heure d'hiver de Paris) le jour `key` : avant la séance de 10 h de Martine dans la démo (sinon elle l'a déjà faite). */
+const at8 = key => new Date(`${key}T08:00:00+01:00`);
 
 /** Jour de l'élève affichée, décalé de `n` jours (« AAAA-MM-JJ »). */
 async function studentDay(t, n = 0) {
@@ -4288,6 +4291,7 @@ J("E46", "élève", "Séance restée ouverte le soir : « Commencée à 18 h »,
 });
 
 J("E47", "élève", "Essentiel (ED-26) : « exercice 4 sur 9 » et non « série 5 sur 13 », ce qui reste en exercices, et les séances dites en clair (ce qu'elles travaillent, leur durée)", {}, async t => {
+  await t.page.clock.install({ time: at8(appDay()) });
   await t.enterStudent("Sophie");
   await t.step("Sophie (Essentiel), jour de repos : la prochaine séance dit ce qu'elle travaille et sa durée", async () => {
     await t.see(/Repos aujourd'hui/);
@@ -4351,6 +4355,7 @@ J("E47", "élève", "Essentiel (ED-26) : « exercice 4 sur 9 » et non « série
 });
 
 J("E48", "élève", "Essentiel : une charge tapée trop haute est ramenée au plafond et c'est dit ; les séries notées se lisent en mots (« 8 répétitions à 20 kg »)", {}, async t => {
+  await t.page.clock.install({ time: at8(appDay()) });
   await t.enterStudent("Martine");
   await t.step("séance : l'échauffement, puis le circuit", async () => {
     await startToday(t);
@@ -4464,6 +4469,7 @@ async function clipped(t, sel) {
 }
 
 J("E50", "élève", "iPhone SE (320 px) : « Le mot de Samuel » entier sur la carte d'Aujourd'hui, « Moyenne » tient dans son bouton, la dictée en attente, « Valider … » et les séries en mots aussi", {}, async t => {
+  await t.page.clock.install({ time: at8(appDay()) });
   await t.page.setViewportSize({ width: 320, height: 568 });
   await t.enterCoach("Samuel");
   await t.step("Sophie (12 messages non lus) : « Le mot de Samuel » entier, à côté de « 12 nouveaux »", async () => {
@@ -4601,6 +4607,180 @@ J("E52", "élève", "Zone à ménager « Genou » ajoutée dans Moi › Santé �
   await t.step("Léa : remplacements rangés avec la règle « Zone à ménager notée dans le profil santé »", async () => {
     const rules = await t.saved("demo", w => w.decisions.filter(d => d.clientId === w.me.clientId && d.kind === "exercice_remplace").map(d => d.rule || ""));
     ok(rules.length > 0 && rules.some(r => /Zone à ménager notée dans le profil santé/.test(r)), `décisions : ${JSON.stringify(rules)}`);
+  });
+});
+
+J("E53", "élève", "Nadia, novice invitée en Essentiel : sa première séance est une découverte de 20 min (« Faire la séance entière » à un geste), Léa le voit ; Léa fixe pour Nadia seule un seuil de douleur à 3/10 et « Mon accord » ; une douleur à 3/10 lui arrive « au seuil fixé pour Nadia » (CB-13, CP-31)", { key: true }, async t => {
+  t.aiOff();
+  await t.step("Léa invite Nadia (Essentiel, le réglage par défaut) et ouvre le lien sur cet appareil ; Nadia arrive", async () => {
+    await t.enterCoach();
+    const inv = await makeInvite(t, "Nadia");
+    await t.idle();
+    await t.page.goto(inv.link);
+    await t.settle();
+    await joinFlow(t, { coach: "Léa", first: "Nadia" });
+    const lvl = await t.world(w => (w.clients.find(c => c.id === w.me.clientId) || {}).level);
+    ok(lvl === "essentiel", `niveau de Nadia : ${lvl}`);
+  });
+  await t.step("sa première séance : « Première séance · version découverte », 20 min, et « Faire la séance entière » à un geste", async () => {
+    await t.go("#/eleve");
+    await t.tap(/^Commencer$/);
+    await t.see(/Première séance · version découverte/i);
+    await t.see(/Version découverte : 20 min/);
+    await t.see(/L'échauffement, puis 3 exercices de deux séries/);
+    await t.see(/3 exercices \+ échauffement/);
+    const p = await t.page.evaluate(`(async () => {
+      const E = await import(${JSON.stringify(`${t.base}src/engine/index.js`)});
+      const S = (await import(${JSON.stringify(`${t.base}src/lib/store.js`)})).store;
+      const w = S.get(); const p = E.todayFor(w, w.me.clientId, Date.now());
+      return p ? { express: !!p.express, discovery: !!p.discovery, minutes: p.minutes, why: p.why } : null;
+    })()`);
+    ok(p && p.express && p.discovery && p.minutes === 20, `plan du jour : ${JSON.stringify(p)}`);
+    ok(/^Ta première séance, en version découverte/.test(p.why) && !/pause|raté/.test(p.why), `raison : ${p.why}`);
+    await t.shot("1-premiere-seance-decouverte");
+    await t.tap(/^Faire la séance entière$/);
+    await t.page.waitForFunction(() => /\/seance\//.test(location.hash), null, { timeout: 8000 }).catch(() => { throw new Check("« Faire la séance entière » n'ouvre pas la séance choisie"); });
+    await t.settle();
+    await t.notSee(/Version découverte : 20 min/, "la séance entière garde l'encadré de la découverte");
+    await t.notSee(/version découverte/i, "la séance entière se dit encore « version découverte »");
+    await t.go("#/eleve");
+    await t.tap(/^Commencer$/);
+    await t.see(/Version découverte : 20 min/, { msg: "rien de commencé : la découverte est de nouveau proposée" });
+  });
+  await t.step("Léa : la fiche de Nadia dit la séance découverte ; « Règles pour Nadia » : seuil 3/10 et « Mon accord », pour elle seule", async () => {
+    await t.toCoach();
+    await t.openClient("Nadia");
+    await t.ficheTab("Aujourd'hui");
+    await t.see(/version découverte \(1re séance\)/);
+    await t.shot("2-fiche-decouverte");
+    await t.ficheTab("Programme");
+    await t.see(/Règles pour Nadia/);
+    await t.see(/Celles de « Ma façon de coacher »\./);
+    const base = await t.world(w => w.coach.rules.painThreshold);
+    ok(base > 3, `seuil du coach : ${base}`);
+    for (let i = base; i > 3; i--) await t.tap(/^Seuil de douleur pour Nadia, sur 10 : moins$/);
+    await t.toast(/Seuil de douleur de Nadia : 3\/10\./);
+    await t.see(new RegExp(`Pour Nadia seulement \\(tes règles : ${base}/10\\)\\.`));
+    await t.see(/Différentes de « Ma façon de coacher » pour Nadia\./);
+    await t.tap(/^Mon accord$/, t.page.getByRole("group", { name: "Montée des charges pour Nadia" }));
+    await t.toast(/Les hausses de charge de Nadia te seront proposées\./);
+    const r1 = await t.saved("demo", w => { const c = w.clients.find(x => x.firstName === "Nadia"); return { own: c && c.rules, coach: { p: w.coach.rules.painThreshold, a: w.coach.rules.autoProgression } }; });
+    ok(JSON.stringify(r1.own) === JSON.stringify({ painThreshold: 3, autoProgression: false }), `règles de Nadia : ${JSON.stringify(r1.own)}`);
+    ok(r1.coach.p === base && r1.coach.a === true, `« Ma façon de coacher » a bougé : ${JSON.stringify(r1.coach)}`);
+    await t.shot("3-regles-pour-nadia");
+    // « Mes règles » efface tout, et « Annuler » les remet.
+    await t.tap(/^Mes règles$/);
+    await t.undoToast(/Nadia suit de nouveau tes règles\./);
+    const r2 = await t.saved("demo", w => (w.clients.find(x => x.firstName === "Nadia") || {}).rules || null);
+    ok(JSON.stringify(r2) === JSON.stringify({ painThreshold: 3, autoProgression: false }), `après « Annuler » : ${JSON.stringify(r2)}`);
+  });
+  await t.step("Nadia commence sa découverte, puis « J'ai mal » : genou 3/10 → la séance s'adapte (seuil fixé pour elle)", async () => {
+    await t.pickStudent("Nadia");
+    await t.go("#/eleve");
+    await t.tap(/^Commencer$/);
+    await t.see(/Version découverte : 20 min/);
+    await t.tap(/^C'est parti$/);
+    await t.page.locator(".sa-head").waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("la séance ne démarre pas"); });
+    const log = await t.world(w => { const d = w.days[w.me.clientId] || {}; const k = Object.keys(d).sort().pop(); const l = k && (d[k].sessions || [])[0]; return l ? { express: !!l.express, discovery: !!l.discovery } : null; });
+    ok(log && log.express && log.discovery, `journal de la séance : ${JSON.stringify(log)}`);
+    await t.tap(/^J'ai mal$/);
+    const k = await t.sheetOpen(/^J'ai mal$/);
+    await t.chip("Genou", k);
+    await t.tap(/^3 sur 10/, k);
+    await t.tap(/^Signaler$/, k);
+    const r = await t.sheetOpen(/^C'est noté$/);
+    const txt = await textOf(r);
+    ok(/Ta séance s'adapte/.test(txt), `résultat : ${txt.slice(0, 240)}`);
+    await t.tap(/^Continuer la séance$/, r);
+    await t.sheetClosed();
+  });
+  await t.step("Léa : carte Sécurité « Nadia a mal au genou (3/10) … au seuil fixé pour Nadia (3/10) »", async () => {
+    await t.toCoach();
+    const card = t.card(/Nadia a mal au genou \(3\/10\)/);
+    await card.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("aucune carte Sécurité pour la douleur de Nadia"); });
+    const txt = await textOf(card);
+    ok(/Sécurité/.test(txt) && /au seuil fixé pour Nadia \(3\/10\)/.test(txt) && !/ton seuil/.test(txt), `carte : ${txt.slice(0, 260)}`);
+    await card.scrollIntoViewIfNeeded().catch(() => {});
+    await t.shot("4-carte-seuil-nadia");
+  });
+});
+
+J("E54", "élève", "Essentiel, deux séances ratées : la reprise express annoncée (20 min) reste express une fois « C'est parti » touché, jamais la séance entière (EQ-07)", {}, async t => {
+  t.aiOff();
+  await t.page.clock.install({ time: at8(appDay()) });
+  await t.step("Léa invite Nadia (Essentiel) avec des jours fixes (lundi, mercredi, vendredi) ; Nadia arrive et fait sa séance découverte", async () => {
+    await t.enterCoach();
+    const inv = await makeInvite(t, "Nadia");
+    await t.idle();
+    await t.page.goto(inv.link);
+    await t.settle();
+    await joinFlow(t, { coach: "Léa", first: "Nadia" });
+    // Jours fixes (comme dans l'éditeur du programme), puis la découverte faite et notée en entier (E53 en montre le début).
+    const done = await t.page.evaluate(`(async () => {
+      const E = await import(${JSON.stringify(`${t.base}src/engine/index.js`)});
+      const S = (await import(${JSON.stringify(`${t.base}src/lib/store.js`)})).store;
+      const id = S.get().me.clientId;
+      const t0 = Date.now() + 60000; // après son arrivée : une séance notée avant ne compte pas pour le programme
+      S.update("Jours fixes et séance faite", x => {
+        const p = E.programFor(x, id);
+        let n = E.updateProgram(x, { program: { ...p, schedule: { mode: "fixe", days: [1, 3, 5] } } }, t0 - 30000);
+        n = E.startSession(n, { clientId: id }, t0);
+        const plan = E.todayFor(n, id, t0 + 60000);
+        let k = 0;
+        for (const it of plan.items) for (const s of it.sets) {
+          const a = { clientId: id, itemId: it.itemId, feel: "correct" };
+          if (it.unit === "sec") a.sec = s.sec || 30; else if (it.unit === "m") a.m = s.m || 200; else a.reps = 12;
+          if (s.kg) a.kg = s.kg; else if (it.target && it.target.kind === "calibrage") a.kg = 8;
+          n = E.logSet(n, a, t0 + 120000 + 30000 * k++);
+        }
+        return E.finishSession(n, { clientId: id, rpe: 6 }, t0 + 40 * 60000);
+      }, { undoable: false });
+      const w = S.get(); const me = w.clients.find(c => c.id === id);
+      const l = ((E.daysOf(w, id)[E.todayOf(me, Date.now())] || {}).sessions || [])[0];
+      const ag = E.agendaFor(w, id, Date.now());
+      return { log: l ? { status: l.status, discovery: !!l.discovery } : null, mode: ag && ag.schedule ? ag.schedule.mode : "" };
+    })()`);
+    ok(done.log && done.log.status !== "en_cours" && done.log.discovery && done.mode === "fixe", `découverte et jours : ${JSON.stringify(done)}`);
+  });
+  let day = "";
+  await t.step("deux séances ratées plus tard : « Version express », 20 min, sans « version découverte »", async () => {
+    const r = await t.page.evaluate(`(async () => {
+      const E = await import(${JSON.stringify(`${t.base}src/engine/index.js`)});
+      const S = (await import(${JSON.stringify(`${t.base}src/lib/store.js`)})).store;
+      const w = S.get(); const id = w.me.clientId; const me = w.clients.find(c => c.id === id);
+      for (let k = 1; k <= 14; k++) {
+        const at = Date.now() + k * 86400000;
+        const p = E.todayFor(w, id, at);
+        if (p && p.express && !p.discovery && p.sessionId && p.kind !== "repos") return { day: E.todayOf(me, at), name: p.name, minutes: p.minutes };
+      }
+      return null;
+    })()`);
+    ok(r && r.minutes === 20, `aucune reprise express dans les 14 jours : ${JSON.stringify(r)}`);
+    day = r.day;
+    await t.idle();
+    await t.page.clock.setSystemTime(at8(day));
+    await t.page.reload();
+    await t.settle();
+    await t.go("#/eleve");
+    await t.tap(/^Commencer$/);
+    await t.see(/Version express/i);
+    await t.see(/20 min/);
+    await t.notSee(/version découverte/i, "la reprise après une pause se dit « version découverte »");
+    await t.shot("1-reprise-express");
+  });
+  await t.step("« C'est parti » : la séance commencée est l'express (journal, 3 exercices au plus, 20 min), pas la séance entière", async () => {
+    await t.tap(/^C'est parti$/);
+    await t.page.locator(".sa-head").waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("la séance ne démarre pas"); });
+    const r = await t.page.evaluate(`(async () => {
+      const E = await import(${JSON.stringify(`${t.base}src/engine/index.js`)});
+      const S = (await import(${JSON.stringify(`${t.base}src/lib/store.js`)})).store;
+      const w = S.get(); const id = w.me.clientId; const me = w.clients.find(c => c.id === id);
+      const l = ((E.daysOf(w, id)[E.todayOf(me, Date.now())] || {}).sessions || []).find(x => x.status === "en_cours");
+      const p = E.todayFor(w, id, Date.now());
+      return { log: l ? { express: !!l.express, discovery: !!l.discovery } : null, main: p ? p.items.filter(it => it.blockType !== "mobilite").length : -1, minutes: p ? p.minutes : 0, inProgress: !!(p && p.inProgress) };
+    })()`);
+    ok(r.log && r.log.express && !r.log.discovery && r.inProgress && r.main > 0 && r.main <= 3 && r.minutes === 20, `séance commencée : ${JSON.stringify(r)}`);
+    await t.shot("2-express-commencee");
   });
 });
 

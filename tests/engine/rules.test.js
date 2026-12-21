@@ -188,7 +188,8 @@ test("planchers : jamais sous le métabolisme de base ; perte rapide → ralenti
 });
 
 test("malade : repos, sans séance « manquée » comptée dans la reprise express", () => {
-  let w = world("2026-11-30", {}, { level: "essentiel" });
+  // Séance faite le lundi, malade le mercredi et le vendredi : le lundi suivant, la séance entière.
+  let w = strongSession(world("2026-11-30", {}, { level: "essentiel" }), "2026-11-30");
   for (const day of ["2026-12-02", "2026-12-04"]) w = E.setSick(w, { clientId: "alex", sick: true }, T(day, 8));
   const plan = E.todayFor(w, "alex", T("2026-12-04", 9));
   assert.equal(plan?.mode, "repos");
@@ -196,6 +197,13 @@ test("malade : repos, sans séance « manquée » comptée dans la reprise expre
   assert.equal(E.canStartSession(w, "alex", T("2026-12-04", 9)).ok, true, "l'élève garde la main");
   const ag = E.agendaFor(w, "alex", T("2026-12-07", 9));
   assert.ok(ag && !ag.today.express, "pas de séance express après deux jours malade");
+  // Jamais commencé, malade aussi : la seule version courte est la découverte de la première séance, pas une reprise.
+  let v = world("2026-11-30", {}, { level: "essentiel" });
+  for (const day of ["2026-12-02", "2026-12-04"]) v = E.setSick(v, { clientId: "alex", sick: true }, T(day, 8));
+  const ag2 = E.agendaFor(v, "alex", T("2026-12-07", 9));
+  assert.ok(ag2 && ag2.today.express && ag2.today.discovery);
+  assert.doesNotMatch(ag2.today.why || "", /pause/);
+  assert.ok(!ag2.events.some(e => e.kind === "seance_express"));
 });
 
 test("questions de l'élève : carte Question, faite ou remise à demain", () => {

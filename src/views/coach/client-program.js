@@ -14,6 +14,7 @@ import { NextCycle, nextCycleOf, ChangeList, propagationNote, quote, ConflictCho
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { useDrafts } from "./editor-drafts.js";
+import { ClientRulesCard } from "./client-rules.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -144,5 +145,6 @@ export function ProgramSection({ w, client, base, now }) {
       <span class="xs cb-phead-lbl"><${Icon} name="lock" size=${13} />Notes pour toi, ${first} ne les voit pas</span>
       <p class="small sub pre wrap-any cb-phead-notes">${p.coachNotes}</p>
     </div>`}
+    <${ClientRulesCard} w=${w} client=${client} />
   </div>`;
 }

@@ -24,7 +24,7 @@ import { syncAgendaDecisions, progressionDecisions, substitutionDecision, dayRec
 import { queue, draftFor, proposalExpired } from "./queue.js";
 import { progressOf, scheduleOf } from "./agenda.js";
 import {
-  normRules, rulesOf, isNum, clientOf, daysOf, programFor, todayOf, tzOf, coachTzOf, at, shift, gap, dn, wdn, isKey,
+  normRules, rulesOf, cleanClientRules, isNum, clientOf, daysOf, programFor, todayOf, tzOf, coachTzOf, at, shift, gap, dn, wdn, isKey,
   cleanId, findSessionAny, sessionItems, logsOf, setsOf, openLog, countsForAgenda, validTz, dayKeyOf, logDays, num, LIVE_MS, endDot,
   programStart, awaitingInvite,
 } from "./util.js";
@@ -114,8 +114,13 @@ function setLog(w, clientId, date, logId, fn) {
 const coachName = w => (w.coach ? w.coach.firstName || "ton coach" : null);
 /** « alternative prévue par Léa » / « … par le coach » / « … dans ton programme » (solo). @param {string|null} coach */
 const altBy = coach => (coach ? `alternative prévue par ${coach === "ton coach" ? "le coach" : coach}` : "alternative prévue dans ton programme");
-/** Règle affichée pour un remplacement sur douleur. @param {number} threshold @param {string|null} coach */
-const painRule = (threshold, coach) => `Douleur au-dessus de ton seuil (${threshold}/10) : ${altBy(coach)}, sinon exercice retiré.`;
+/**
+ * Règle affichée pour un remplacement sur douleur. `own` : prénom de l'élève quand son seuil lui est propre (CP-31).
+ * @param {number} threshold @param {string|null} coach @param {string} [own]
+ */
+const painRule = (threshold, coach, own) => `Douleur au-dessus ${own ? `du seuil fixé pour ${own}` : "de ton seuil"} (${threshold}/10) : ${altBy(coach)}, sinon exercice retiré.`;
+/** Prénom de l'élève si son seuil de douleur lui est propre (CP-31), sinon undefined. @param {World} w @param {Client} c */
+const ownPain = (w, c) => (rulesOf(w, c.id).painThreshold !== rulesOf(w).painThreshold ? c.firstName || "cet élève" : undefined);
 /** Pourquoi il n'y a pas encore de séance possible. @param {World} w */
 const noProgramWhy = w => { const c = coachName(w); return c ? `Pas encore de programme : ${c} le prépare.` : "Pas encore de programme : choisis-en un dans Séances."; };
 
@@ -287,7 +292,7 @@ export const startSession = cmd((w, a, now) => {
   if (a.mode !== undefined && !["normale", "prudente", "legere"].includes(a.mode)) return w;
   const program = /** @type {Program} */ (programFor(w, c.id));
   const days = daysOf(w, c.id);
-  const R = rulesOf(w);
+  const R = rulesOf(w, c.id);
   const base = { decisions: w.decisions, coachName: w.coach ? w.coach.firstName : undefined, solo: !w.coach };
   let plan = sharedPlan(c, program, days, R, now, { ...base, sessionId: a.sessionId, mode: a.mode });
   // Deuxième séance de la journée (K10) : la suivante du programme, pas celle déjà faite.
@@ -307,6 +312,7 @@ export const startSession = cmd((w, a, now) => {
   const log = { id, sessionId: plan.sessionId, name: plan.name || "Séance", mode, status: "en_cours", startedAt: now, sets: [], by: "eleve", subs };
   if (plan.deload) log.deload = true; // semaine allégée : jamais une référence pour la suite
   if (plan.express) log.express = true; // séance express : elle le reste une fois commencée (EQ-07)
+  if (plan.discovery) log.discovery = true; // version découverte de la première séance (CB-13)
   const ruleOf = new Map([...plan.substitutions, ...plan.removed].map(s => [s.itemId, s.rule]));
   let n = setDay(w, c.id, today, d => ({ ...d, sessions: [...logsOf(d), log] }));
   const coach = coachName(w);
@@ -314,7 +320,7 @@ export const startSession = cmd((w, a, now) => {
     const it = items.get(s.itemId);
     n = substitutionDecision(n, {
       clientId: c.id, logId: id, date: today, itemId: s.itemId, from: s.from, fromName: it ? it.name : s.from, to: s.to || null,
-      toName: s.to ? (getExercise(s.to) || { name: s.to }).name : undefined, why: s.why, rule: ruleOf.get(s.itemId) || painRule(R.painThreshold, coach),
+      toName: s.to ? (getExercise(s.to) || { name: s.to }).name : undefined, why: s.why, rule: ruleOf.get(s.itemId) || painRule(R.painThreshold, coach, ownPain(w, c)),
     }, now);
   }
   return n;
@@ -414,7 +420,7 @@ export const reportPain = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
   if (!c || !isZone(a.zone) || !inRange(a.score, 0, 10)) return w;
   const score = Math.round(a.score);
-  const R = rulesOf(w);
+  const R = rulesOf(w, c.id);
   const today = todayOf(c, now);
   const note = cleanText(a.note, 500);
   // L'entrée douleur garde la note de l'élève, quel que soit le seuil (sans nouvelle note : celle déjà notée pour cette
@@ -468,7 +474,7 @@ export const reportPain = cmd((w, a, now) => {
       n = setLog(n, c.id, open.date, open.log.id, l => ({ ...l, subs: [...arr(l.subs).filter(s => s && s.itemId !== it.id), sub] }));
       n = substitutionDecision(n, {
         clientId: c.id, logId: open.log.id, date: open.date, itemId: it.id, from: sub.from, fromName, to: alt ? alt.ex.id : null,
-        toName: alt ? alt.ex.name : undefined, why, zone: a.zone, rule: painRule(R.painThreshold, coach),
+        toName: alt ? alt.ex.name : undefined, why, zone: a.zone, rule: painRule(R.painThreshold, coach, ownPain(w, c)),
       }, now);
       changes.push(alt ? `${fromName} → ${alt.ex.name}` : `${fromName} retiré`);
     }
@@ -950,7 +956,7 @@ export function prepareCheckin(w, clientId, now, weekArg) {
   const id = checkinId(c.id, week);
   if (arr(w.checkins).some(x => x && x.id === id)) return w;
   if (!weekArg && gap(cur.due, today) > 6) return w;
-  const wc = weeklyCheckin(c, program, daysOf(w, c.id), week, rulesOf(w), now, { decisions: w.decisions });
+  const wc = weeklyCheckin(c, program, daysOf(w, c.id), week, rulesOf(w, c.id), now, { decisions: w.decisions });
   let n = w;
   const ids = [];
   for (const p of wc.proposals) {
@@ -982,7 +988,7 @@ export const submitCheckin = cmd((w, a, now) => {
   if (!chk || chk.status === "valide") return w;
   if (!existed) return upsertCheckin(n, /** @type {Checkin} */ ({ ...chk, answers, submittedAt: now })); // chiffres de l'instant
   const program = programFor(n, c.id);
-  const wc = weeklyCheckin(c, program, daysOf(n, c.id), week, rulesOf(n), now, { decisions: n.decisions });
+  const wc = weeklyCheckin(c, program, daysOf(n, c.id), week, rulesOf(n, c.id), now, { decisions: n.decisions });
   return upsertCheckin(n, /** @type {Checkin} */ ({ ...chk, answers, metrics: wc.metrics, summary: wc.summary, ...(wc.notes.length ? { notes: wc.notes } : {}), submittedAt: now }));
 });
 
@@ -1921,6 +1927,26 @@ export const updateClient = cmd((w, a) => {
       o.equipment = EQUIPMENT.map(e => e.id).filter(id => p.equipment.includes(id));
     }
   }
+  // Règles propres à cet élève (CP-31) : seuil de douleur, montée des charges, séance manquée. Le patch se fond dans les
+  // règles qu'il a déjà ; une clé à null revient à la règle du coach ; `rules: null` les efface toutes.
+  if (p.rules !== undefined) {
+    if (p.rules === null) drop.push("rules");
+    else {
+      if (typeof p.rules !== "object" || Array.isArray(p.rules)) return w;
+      for (const [k, v] of Object.entries(p.rules)) {
+        if (v === null) continue;
+        if (k === "painThreshold" && !intIn(v, 1, 10)) return w;
+        if (k === "autoProgression" && typeof v !== "boolean") return w;
+        if (k === "missed" && !["decaler", "sauter", "rattraper_weekend"].includes(/** @type {any} */ (v))) return w;
+        if (!["painThreshold", "autoProgression", "missed"].includes(k)) return w;
+      }
+      /** @type {any} */
+      const merged = { ...(/** @type {any} */ (c).rules || {}) };
+      for (const [k, v] of Object.entries(p.rules)) { if (v === null) delete merged[k]; else merged[k] = v; }
+      const r = cleanClientRules(merged);
+      if (r) o.rules = r; else drop.push("rules");
+    }
+  }
   const cur = /** @type {any} */ (c);
   const changed = Object.keys(o).some(k => JSON.stringify(cur[k]) !== JSON.stringify(o[k])) || drop.some(k => k in cur);
   if (!changed) return w;
@@ -1995,7 +2021,7 @@ export const logSessionForClient = cmd((w, a, now) => {
   let sid = a.sessionId;
   if (sid !== undefined && !program.sessions.some(s => s.id === sid)) return w;
   if (!sid) {
-    const plan = sharedPlan(c, program, days, rulesOf(w), date === todayOf(c, now) ? now : at(date, 12, 0, tzOf(c)), { decisions: w.decisions, coachName: w.coach ? w.coach.firstName : undefined, solo: !w.coach });
+    const plan = sharedPlan(c, program, days, rulesOf(w, c.id), date === todayOf(c, now) ? now : at(date, 12, 0, tzOf(c)), { decisions: w.decisions, coachName: w.coach ? w.coach.firstName : undefined, solo: !w.coach });
     sid = plan.sessionId || (plan.agenda.next && plan.agenda.next.sessionId) || program.sessions[0].id;
   }
   const session = program.sessions.find(s => s.id === sid);

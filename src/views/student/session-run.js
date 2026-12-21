@@ -204,7 +204,7 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
     const pain = plan.readiness && plan.readiness.pain;
     const was = before.readiness && before.readiness.pain;
     if (!pain || (was && was.zone === pain.zone && was.score === pain.score) || sheet?.kind === "pain") return;
-    const R = E.rulesOf(w);
+    const R = E.rulesOf(w, me.id);
     const note = /** @type {{note?: string}} */ (pain).note;
     // Douleur forte : la séance s'arrête (écran « Séance arrêtée »), rien à adapter ni à continuer.
     if (E.isSeverePain(pain.score, note)) return;

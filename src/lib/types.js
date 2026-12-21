@@ -9,6 +9,8 @@
 /** @typedef {{ missed:'decaler'|'sauter'|'rattraper_weekend', progression:'double'|'lineaire'|'ressenti',
  *   deload:{mode:'toutes'|'signaux'|'jamais', every:number}, painThreshold:number,
  *   assistant:'saisies'|'saisies_questions', autoProgression:boolean }} CoachRules */
+/** @typedef {{ painThreshold?:number, autoProgression?:boolean, missed?:CoachRules['missed'] }} ClientRules
+ * Règles propres d'un élève, fixées par le coach dans sa fiche (CP-31) : elles passent devant celles du coach. */
 /** @typedef {'aucune'|'habitudes'|'calories'|'macros'} NutritionMode */
 /** @typedef {{ id:string, firstName:string, lastName:string, hue:number, birthYear?:number, sex:'F'|'M'|'X',
  *   heightCm?:number, format?:'distance'|'presentiel'|'hybride', invite?:{code:string, sentAt:number, joinedAt?:number, welcome?:string},
@@ -17,7 +19,7 @@
  *   nutrition?:NutritionMode, targets?:{kcal:number, protein:number}, habits?:string[], billing:Billing, notes:Note[],
  *   cycle?:{enabled:boolean, regular:boolean, unsure?:boolean, share:'rien'|'phase', showOnHome?:boolean}, tags:string[], weekly:{day:number},
  *   provisionalName?:boolean, endedBy?:'eleve'|'coach', endedAt?:number, coachDays?:number[], equipment?:string[],
- *   pausedUntil?:string,
+ *   pausedUntil?:string, rules?:ClientRules,
  *   nextProgram?:{programId:string, startsOn:string},
  *   pastPrograms?:{programId:string, from:string, to:string, schedule:Schedule}[] }} Client
  * birthYear : seulement s'il est connu (jamais inventé). sex « X » : non précisé.
@@ -27,6 +29,7 @@
  * cycle.unsure : « cycle régulier ? » répondu « je ne sais pas » (regular reste false : pas d'estimation de date).
  * endedBy / endedAt : qui a arrêté le suivi, et quand. coachDays : jours (1–7) des séances en présentiel d'un hybride.
  * pausedUntil : jour de reprise prévu d'un suivi en pause (facultatif ; la reprise reste un geste du coach).
+ * rules : règles propres à cet élève (seuil de douleur, montée des charges, séance manquée), sinon celles du coach.
  * invite.welcome : mot de bienvenue du coach (lien d'invitation).
  * nextProgram : cycle suivant assigné avec un début différé (K7, `assignProgram({start})`) ; il devient `programId` le
  *   jour `startsOn` (à la synchronisation, `syncWorld`).
@@ -111,7 +114,7 @@
 /** @typedef {{ id:string, sessionId:string, name:string, mode:'normale'|'prudente'|'legere',
  *   status:'en_cours'|'faite'|'abandonnee', startedAt:number, endedAt?:number, sets:SetLog[], rpe?:number,
  *   note?:string, by:'eleve'|'coach', subs:{itemId:string, from:string, to:string, why:string}[],
- *   stopReason?:string, deload?:boolean, express?:boolean, endReason?:string }} SessionLog
+ *   stopReason?:string, deload?:boolean, express?:boolean, discovery?:boolean, endReason?:string }} SessionLog
  * stopReason : séance arrêtée par une alerte (K1), sa catégorie ; deload : séance d'une semaine allégée ;
  * express : séance express (reprise après une pause), le reste une fois commencée ; endReason : raison d'un arrêt en
  * route donnée par l'élève (`END_REASONS` : douleur, dur, peur, temps, autre), jamais une alerte. */

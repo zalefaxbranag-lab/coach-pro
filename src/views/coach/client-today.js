@@ -153,7 +153,7 @@ function TodayBody({ w, client, now }) {
       <span class="tile" aria-hidden="true"><${Icon} name="dumbbell" /></span>
       <div class="grow stack" style="--gap:2px">
         <span class="strong clamp1">Prévu aujourd'hui : ${plan.name || "séance"}</span>
-        <span class="small sub">${[plan.minutes ? `environ ${fmtDuration(plan.minutes)}` : "", plural(plan.setsPlanned, "série"), mode].filter(Boolean).join(" · ")}</span>
+        <span class="small sub">${[plan.minutes ? `environ ${fmtDuration(plan.minutes)}` : "", plural(plan.setsPlanned, "série"), plan.discovery ? "version découverte (1re séance)" : plan.express ? "version express (reprise en douceur)" : "", mode].filter(Boolean).join(" · ")}</span>
       </div>
     </div>`;
   } else if (plan && plan.sick) session = html`<div class="ca-plan"><span class="tile neutral" aria-hidden="true"><${Icon} name="moon" /></span><span class="strong">${first} est malade : repos aujourd'hui.</span></div>`;
@@ -383,7 +383,7 @@ export function dayStatus(d) {
   if (d.status === "faite") return { word: d.abandoned ? "Arrêtée" : d.by === "coach" ? "Faite (présentiel)" : "Faite", icon: "circle-check", tone: "ok" };
   if (d.status === "manquee") return { word: "Manquée", icon: "circle-x", tone: "danger" };
   if (d.status === "aujourdhui") return { word: "Aujourd'hui", icon: "circle-dot", tone: "accent" };
-  if (d.status === "prevue") return { word: d.optional ? "Rattrapage possible" : d.express ? "Express prévue" : "Prévue", icon: "calendar", tone: "neutral" };
+  if (d.status === "prevue") return { word: d.optional ? "Rattrapage possible" : d.discovery ? "Découverte prévue (20 min)" : d.express ? "Express prévue" : "Prévue", icon: "calendar", tone: "neutral" };
   return { word: "Repos", icon: "moon", tone: "neutral" };
 }
 

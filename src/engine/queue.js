@@ -64,7 +64,9 @@ function cardsFor(world, c, now, msgsBy) {
   const days = daysOf(world, c.id);
   const today = todayOf(c, now);
   const tz = tzOf(c);
-  const R = rulesOf(world);
+  const R = rulesOf(world, c.id);
+  // Seuil de douleur propre à cet élève (CP-31) : la carte le dit, pour que le coach sache quelle règle a joué.
+  const ownSeuil = R.painThreshold !== rulesOf(world).painThreshold;
   const consent = c.consent || /** @type {any} */ ({});
   const coachWord = "Vu avec " + first;
   const cap = (/** @type {number} */ t) => Math.min(now, t);
@@ -189,7 +191,9 @@ function cardsFor(world, c, now, msgsBy) {
     const stopped = logs.some(l => l && /** @type {any} */ (l).stopReason === "douleur");
     let why = severe
       ? `Douleur forte signalée ${during || stopped ? "pendant la séance" : momentTxt(pAt, now, tz)} : ${stopped ? "séance arrêtée, aucun exercice remplacé" : "pas de séance aujourd'hui"}. L'app lui a dit : repos, froid, et se faire examiner aujourd'hui si ça gonfle, bloque, a craqué ou ne porte plus.`
-      : `Douleur signalée ${during ? "pendant la séance" : momentTxt(pAt, now, tz)}, ${p.score > R.painThreshold ? "au-dessus de" : "à"} ton seuil (${R.painThreshold}/10).`;
+      : `Douleur signalée ${during ? "pendant la séance" : momentTxt(pAt, now, tz)}, ${ownSeuil
+        ? `${p.score > R.painThreshold ? "au-dessus du" : "au"} seuil fixé pour ${first} (${R.painThreshold}/10)`
+        : `${p.score > R.painThreshold ? "au-dessus de" : "à"} ton seuil (${R.painThreshold}/10)`}.`;
     if (severe) { /* rien n'est remplacé : la séance s'arrête */ } else if (coachAlt.length) {
       // L'exercice en cours d'abord, sinon le premier hors échauffement.
       const doing = new Set(logs.flatMap(l => setsOf(l).map(x => x.itemId)));

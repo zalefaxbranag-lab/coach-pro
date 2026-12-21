@@ -512,7 +512,7 @@ function liveClient(p, ctx) {
         const prog = programFor(x, id);
         if (!prog) return x;
         const days = daysOf(x, id);
-        const R = rulesOf(x);
+        const R = rulesOf(x, id);
         // Jours fixes : une séance ne tombe que sur un jour prévu (sauf rattrapage le week-end).
         const sc = prog.schedule;
         if (sc && sc.mode === "fixe" && R.missed !== "rattraper_weekend" && !sc.days.includes(wd)) return x;

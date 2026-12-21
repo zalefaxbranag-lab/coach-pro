@@ -13,6 +13,7 @@ import { kg as kgLib, num as numLib } from "../lib/format.js";
 /** @typedef {import("../lib/types.js").Day} Day */
 /** @typedef {import("../lib/types.js").SessionLog} SessionLog */
 /** @typedef {import("../lib/types.js").CoachRules} CoachRules */
+/** @typedef {import("../lib/types.js").ClientRules} ClientRules */
 /** @typedef {import("../lib/types.js").Program} Program */
 /** @typedef {import("../lib/types.js").Session} Session */
 /** @typedef {import("../lib/types.js").Item} Item */
@@ -130,8 +131,49 @@ export function roundSec(sec, how = "near") {
   const k = how === "next" ? Math.floor(s / st) + 1 : how === "down" ? Math.floor(s / st) : Math.round(s / st);
   return Math.max(5, k * st);
 }
-/** Règles du coach du monde. @param {World} w */
-export const rulesOf = w => normRules(w && w.coach && w.coach.rules);
+/**
+ * Règles du coach du monde. Avec un élève : ses règles à lui passent devant celles du coach (CP-31 : seuil de douleur,
+ * montée des charges, séance manquée, fixés par le coach dans la fiche de l'élève).
+ * @param {World} w @param {string} [clientId] @returns {CoachRules}
+ */
+export const rulesOf = (w, clientId) => {
+  const base = normRules(w && w.coach && w.coach.rules);
+  return clientId ? clientRules(base, clientOf(w, clientId)) : base;
+};
+/** Règles propres d'un élève, une fois appliquées (le monde est immuable : même objet → même résultat). @type {WeakMap<object, {base:CoachRules, out:CoachRules}>} */
+const OWN = new WeakMap();
+/**
+ * Règles d'un élève : `base` (les règles du coach), et ce que le coach a fixé pour lui (`client.rules`). Rien de propre,
+ * ou les mêmes valeurs : `base` lui-même.
+ * @param {CoachRules} base @param {Client|null|undefined} c @returns {CoachRules}
+ */
+export function clientRules(base, c) {
+  const o = /** @type {any} */ (c && c.rules);
+  if (!o || typeof o !== "object") return base;
+  const hit = OWN.get(o);
+  if (hit && hit.base === base) return hit.out;
+  const out = { ...base, deload: { ...base.deload } };
+  if (isNum(o.painThreshold) && o.painThreshold >= 1 && o.painThreshold <= 10) out.painThreshold = Math.round(o.painThreshold);
+  if (typeof o.autoProgression === "boolean") out.autoProgression = o.autoProgression;
+  if (MISSED.includes(o.missed)) out.missed = o.missed;
+  const res = out.painThreshold === base.painThreshold && out.autoProgression === base.autoProgression && out.missed === base.missed ? base : out;
+  NORM.set(res, res);
+  OWN.set(o, { base, out: res });
+  return res;
+}
+/**
+ * Règles propres valides d'un élève (`client.rules` nettoyé), ou null s'il n'en a aucune.
+ * @param {any} o @returns {ClientRules|null}
+ */
+export function cleanClientRules(o) {
+  if (!o || typeof o !== "object") return null;
+  /** @type {ClientRules} */
+  const r = {};
+  if (isNum(o.painThreshold) && o.painThreshold >= 1 && o.painThreshold <= 10) r.painThreshold = Math.round(o.painThreshold);
+  if (typeof o.autoProgression === "boolean") r.autoProgression = o.autoProgression;
+  if (MISSED.includes(o.missed)) r.missed = o.missed;
+  return Object.keys(r).length ? r : null;
+}
 
 /* ---------------- Fuseaux et jours ---------------- */
 /** @type {Map<string, boolean>} */

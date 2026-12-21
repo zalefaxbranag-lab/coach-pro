@@ -140,7 +140,7 @@ export function CoachSettings({ base }) {
 
     <section class="section" aria-labelledby="cc-facon">
       <${SectionHead} id="cc-facon" title="Ma façon de coacher" />
-      <p class="small muted cc-lead">${nb(`Ce que l'app fait seule, pour chaque ${word}, selon tes règles. Tu gardes la main : tout est annulable.`)}</p>
+      <p class="small muted cc-lead">${nb(`Ce que l'app fait seule, pour chaque ${word}, selon tes règles. Tu gardes la main : tout est annulable. Pour un ${word} en particulier : sa fiche › Programme › Règles.`)}</p>
       <${RulesCard} world=${w} />
     </section>
 

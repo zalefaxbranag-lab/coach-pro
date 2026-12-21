@@ -136,7 +136,7 @@ export function SessionsView({ base, mode }) {
                           <span class=${cx("tile", u.date === today ? "" : "neutral")} aria-hidden="true"><${Icon} name=${u.date === today ? "play" : "calendar"} /></span>
                           <span class="grow stack" style="--gap:2px">
                             <span class="title clamp1">${u.name}</span>
-                            <span class="subline">${cap(fmtDayRel(u.date, today))}${about ? ` · ${about}` : ""}${u.express ? " · version express" : ""}${u.optional ? " · si tu en as envie" : ""}</span>
+                            <span class="subline">${cap(fmtDayRel(u.date, today))}${about ? ` · ${about}` : ""}${u.discovery ? " · version découverte" : u.express ? " · version express" : ""}${u.optional ? " · si tu en as envie" : ""}</span>
                           </span>
                           <${Icon} name="chevron-right" class="chev" />
                         </button>`;
@@ -244,12 +244,12 @@ export function histLine(h, today) {
  * @param {ReturnType<typeof E.agendaFor>} ag @param {string} today
  */
 function upcomingOf(ag, today) {
-  /** @type {{date: string, sessionId: string, name: string, express?: boolean, optional?: boolean}[]} */
+  /** @type {{date: string, sessionId: string, name: string, express?: boolean, discovery?: boolean, optional?: boolean}[]} */
   const out = [];
   for (const d of ag.week) {
     if (d.date < today || d.kind !== "seance" || !d.sessionId) continue;
     if (d.status === "faite" || d.status === "manquee") continue;
-    out.push({ date: d.date, sessionId: d.sessionId, name: d.name || "Séance", express: d.express, optional: d.optional });
+    out.push({ date: d.date, sessionId: d.sessionId, name: d.name || "Séance", express: d.express, discovery: d.discovery, optional: d.optional });
   }
   if (ag.next && !out.some(u => u.date === ag.next?.date)) out.push({ date: ag.next.date, sessionId: ag.next.sessionId, name: ag.next.name });
   return out.slice(0, 5);

@@ -50,10 +50,16 @@ export const RULE_LABELS = {
 export const agendaDecisionId = (clientId, kind, date) => `dec_${clientId}_${kind}_${date}`;
 
 /**
- * Titre, raison et règle d'une décision d'agenda.
- * @param {AgendaEvent} ev @returns {{title:string, why:string, rule:string}}
+ * Titre, raison et règle d'une décision d'agenda. `own` : prénom de l'élève quand sa règle de séance manquée lui est
+ * propre (CP-31) : « (règle fixée pour Nadia) » au lieu de « (ta règle) ».
+ * @param {AgendaEvent} ev @param {string} [own] @returns {{title:string, why:string, rule:string}}
  */
-export function agendaTexts(ev) {
+export function agendaTexts(ev, own) {
+  const t = agendaTexts0(ev);
+  return own && /\(ta règle\)\.$/.test(t.rule) ? { ...t, rule: t.rule.replace(/\(ta règle\)\.$/, `(règle fixée pour ${own}).`) } : t;
+}
+/** @param {AgendaEvent} ev @returns {{title:string, why:string, rule:string}} */
+function agendaTexts0(ev) {
   const jour = jourTxt(ev.date, ev.date);
   const to = ev.toDate ? jourTxt(ev.toDate, ev.date) : null;
   const missed = ev.sick ? `Tu étais malade ${jour}` : `Tu as raté ${jour}`;
@@ -80,8 +86,10 @@ export function syncAgendaDecisions(world, clientId, now) {
   if (!c || (c.status && c.status !== "actif")) return world;
   const program = programFor(world, clientId);
   if (!program) return world;
-  const ag = agenda(c, program, daysOf(world, clientId), rulesOf(world), now, { decisions: world.decisions });
+  const R = rulesOf(world, clientId);
+  const ag = agenda(c, program, daysOf(world, clientId), R, now, { decisions: world.decisions });
   const today = ag.date, minDate = shift(today, -14), tz = tzOf(c);
+  const own = R.missed !== rulesOf(world).missed ? c.firstName || "cet élève" : undefined;
   /** @type {Map<string, Set<string>>} */
   const byDate = new Map();
   for (const d of arr(world.decisions)) {
@@ -95,7 +103,7 @@ export function syncAgendaDecisions(world, clientId, now) {
     if (ev.date < minDate || ev.date >= today || (c.since && ev.date < c.since)) continue;
     const kinds = byDate.get(ev.date) || new Set();
     if (groupOf(ev.kind).some(k => kinds.has(k))) continue;
-    const t = agendaTexts(ev);
+    const t = agendaTexts(ev, own);
     /** @type {any} */
     const data = { date: ev.date, sessionId: ev.sessionId, name: ev.name, toDate: ev.toDate || null };
     if (ev.nextId) { data.nextId = ev.nextId; data.nextName = ev.nextName; }
@@ -121,7 +129,7 @@ export function progressionDecisions(world, clientId, date, logId, now) {
   const day = days[date];
   const log = logsOf(day).find(l => l.id === logId);
   if (!log || log.status !== "faite" || (log.mode && log.mode !== "normale") || log.by === "coach" || log.deload === true) return world;
-  const R = rulesOf(world);
+  const R = rulesOf(world, clientId);
   const session = findSessionAny(world, clientId, log.sessionId);
   if (!session) return world;
   const pain = painOf(day && day.readiness);
@@ -267,7 +275,7 @@ export function revertEffects(w, d) {
 
 /** Agenda d'aujourd'hui et des deux semaines à venir, en une chaîne comparable. @param {World} w @param {Client} c @param {number} now */
 function agendaSig(w, c, now) {
-  const ag = agenda(c, programFor(w, c.id), daysOf(w, c.id), rulesOf(w), now, { decisions: w.decisions });
+  const ag = agenda(c, programFor(w, c.id), daysOf(w, c.id), rulesOf(w, c.id), now, { decisions: w.decisions });
   return ag.days.filter(x => x.date >= ag.date).map(x => `${x.date}:${x.status}:${x.sessionId || ""}:${x.express ? 1 : 0}:${x.optional ? 1 : 0}`).join("|");
 }
 /**
@@ -276,7 +284,7 @@ function agendaSig(w, c, now) {
  * @param {World} w @param {Client} c @param {number} t @param {string} [sessionId] @param {string} [itemId]
  */
 function planSig(w, c, t, sessionId, itemId) {
-  const p = sharedPlan(c, programFor(w, c.id), daysOf(w, c.id), rulesOf(w), t, { decisions: w.decisions, sessionId });
+  const p = sharedPlan(c, programFor(w, c.id), daysOf(w, c.id), rulesOf(w, c.id), t, { decisions: w.decisions, sessionId });
   if (p.log && p.log.status !== "en_cours") return "faite";
   const items = itemId ? p.items.filter(i => i.itemId === itemId) : p.items;
   return `${items.map(i => `${i.itemId}:${i.exerciseId || ""}:${i.sets.map(s => `${isNum(s.kg) ? s.kg : ""}/${isNum(s.reps) ? s.reps : ""}`).join(",")}`).join("|")}#${p.removed.map(r => r.itemId).join(",")}`;

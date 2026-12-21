@@ -75,7 +75,7 @@ export function PrivacyView({ base }) {
         <div class="sc-scopes">
           <${ScopeRow} scope=${scopeOf("seances")} on=${true} coach=${name} seen=${seen("seances")} />
           ${TOGGLE_SCOPES.map(id => html`<${ScopeRow} key=${id} scope=${scopeOf(id)} on=${!!consent[id]} coach=${name}
-            why=${id === "forme" ? `${scopeOf(id).why} ${formeSafety(name, E.rulesOf(w).painThreshold, unreached)}` : undefined}
+            why=${id === "forme" ? `${scopeOf(id).why} ${formeSafety(name, E.rulesOf(w, me.id).painThreshold, unreached)}` : undefined}
             seen=${seen(id)} onChange=${(/** @type {boolean} */ v) => set(id, v)} />`)}
           ${showCycle && (cycleOn
             ? html`<${ScopeRow} scope=${scopeOf("cycle")} on=${consent.cycle === "phase"} coach=${name} right=${null}

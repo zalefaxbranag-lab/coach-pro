@@ -42,7 +42,7 @@ export function ruleTexts(r, word) {
       : r.deload.mode === "signaux"
         ? `Proposée quand deux signaux se cumulent (forme en baisse, séances très dures, douleurs), ou un seul après ${r.deload.every} semaines ; pas en Essentiel.`
         : "Aucune semaine allégée proposée : tu la programmes toi-même si besoin.",
-    pain: `À partir de ${r.painThreshold}/10, la séance passe en prudente et l'exercice qui sollicite la zone est remplacé par ton alternative (sinon retiré). Tu reçois une carte Sécurité.`,
+    pain: `À partir de ${r.painThreshold}/10, la séance passe en mode prudent et l'exercice qui sollicite la zone est remplacé par ton alternative (sinon retiré). Tu reçois une carte Sécurité.`,
     assistant: r.assistant === "saisies"
       ? `L'assistant aide ${the} à noter séance, forme et repas ; toute question t'est transmise directement.`
       : `L'assistant répond aussi aux questions pratiques dans le cadre de ton plan (exercice, horaire, matériel) ; le reste t'est transmis.`,

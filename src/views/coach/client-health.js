@@ -29,7 +29,7 @@ export function HealthSection({ w, client, now }) {
   const consent = client.consent || /** @type {any} */ ({});
   const today = todayOf(client, now);
   const yes = HEALTH_QUESTIONS.filter(q => h.answers && h.answers[q.id] === true);
-  const threshold = rulesOf(w).painThreshold;
+  const threshold = rulesOf(w, client.id).painThreshold;
   const shared = consent.forme !== false;
   // Forme non partagée : seules les douleurs à partir du seuil, transmises pour sa sécurité (carte Sécurité).
   const pains = useMemo(() => {
@@ -102,7 +102,7 @@ export function HealthSection({ w, client, now }) {
 
     <div class="stack" style="--gap:8px">
       <h3 class="ca-h4">Douleurs des 3 dernières semaines</h3>
-      ${!shared && html`<${NotShared} text=${`${first} ne partage pas sa forme du jour : tu ne reçois que ses douleurs à partir de ton seuil (${threshold}/10), pour sa sécurité.`} />`}
+      ${!shared && html`<${NotShared} text=${`${first} ne partage pas sa forme du jour : tu ne reçois que ses douleurs à partir ${threshold !== rulesOf(w).painThreshold ? `du seuil fixé pour ${first}` : "de ton seuil"} (${threshold}/10), pour sa sécurité.`} />`}
       ${pains.length ? html`<ul class="list plain">
           ${pains.map(p => html`<li key=${p.date} class="row">
             <span class=${`tile ${p.score >= threshold ? "danger" : "warn"}`} aria-hidden="true"><${Icon} name="activity" /></span>

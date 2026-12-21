@@ -30,12 +30,13 @@ import { painOf, isSeverePain, severePainWhy } from "./readiness.js";
  * @typedef {{ date:string, kind:'seance'|'repos', status:'faite'|'manquee'|'prevue'|'repos'|'aujourdhui',
  *   sessionId?:string, name?:string, optional?:boolean, catchup?:boolean, express?:boolean, sick?:boolean,
  *   logId?:string, inProgress?:boolean, abandoned?:boolean, unfinished?:boolean, by?:'eleve'|'coach', count?:number,
- *   absent?:boolean, before?:boolean }} AgendaDay
+ *   absent?:boolean, before?:boolean, discovery?:boolean }} AgendaDay
  * count : nombre de séances comptées ce jour-là (présent seulement s'il y en a plus d'une) ;
  * absent : séance en présentiel prévue et pas faite (jamais décalée, voir K8) ;
  * unfinished : jour passé dont la séance est restée ouverte (jamais terminée ni arrêtée) : ni « faite », ni « en cours » ;
  * before : séance prévue et pas faite AVANT la toute première séance du programme : aucune règle ne s'applique (rien
  *   n'est décalé, sauté ni raccourci, la première séance reste la première du programme).
+ * discovery : toute première séance d'un élève Essentiel, en version découverte de 20 min (`express` aussi, CB-13).
  */
 /**
  * @typedef {{ kind:'seance_decalee'|'seance_sautee'|'rattrapage_propose'|'seance_retiree'|'seance_express',
@@ -45,7 +46,7 @@ import { painOf, isSeverePain, severePainWhy } from "./readiness.js";
 /**
  * @typedef {{ kind:'seance'|'repos'|'faite', why:string, session?:Session, sessionId?:string, name?:string,
  *   express?:boolean, optional?:boolean, inProgress?:boolean, logId?:string, sick?:boolean, paused?:boolean,
- *   abandoned?:boolean, alert?:boolean, painStop?:boolean, waiting?:boolean, first?:boolean }} AgendaToday
+ *   abandoned?:boolean, alert?:boolean, painStop?:boolean, waiting?:boolean, first?:boolean, discovery?:boolean }} AgendaToday
  * waiting : invitation pas encore ouverte (K11), rien n'est prévu.
  * first : nouvel élève sans séance faite, un jour sans séance prévue : la première séance (la prochaine prévue) est
  * proposée dès aujourd'hui (`kind:'seance'`, `optional`), « quand tu veux ». Jamais en présentiel.
@@ -194,6 +195,10 @@ function walk(client, program, days, rules, today, overrides) {
   /** @param {number} wd */
   const inPerson = wd => client.format === "presentiel" || coachSet.has(wd);
   const hasWeekendRest = fixed && (!trainSet.has(6) || !trainSet.has(7));
+  // Toute première séance d'un élève Essentiel (CB-13) : une version découverte de 20 min (l'échauffement, puis trois
+  // exercices de deux séries), pour découvrir sans s'épuiser. Jamais en présentiel (le coach la mène), jamais après une
+  // séance déjà comptée, même d'un ancien programme. Seule la première séance prévue la reçoit.
+  let discovery = essentiel && !anyCounted(days);
   /** @param {number} d */
   const nextTrain = d => { for (let x = d + 1; x <= d + 14; x++) if (trainSet.has(wdn(x))) return kn(x); return null; };
   /** @param {number} from @param {number} until */
@@ -253,6 +258,7 @@ function walk(client, program, days, rules, today, overrides) {
       else if (log.status === "en_cours" && !inProgress) e.unfinished = true;
       if (done.length > 1) e.count = done.length;
       out.push(e);
+      discovery = false;
       // Chaque séance comptée avance la rotation ; la première d'un jour d'entraînement est la séance prévue, les autres
       // (jour de repos, deuxième séance) mettent en avance. Séance d'avant l'assignation (ancien programme) : elle reste
       // faite, sans compter pour le nouveau.
@@ -332,6 +338,8 @@ function walk(client, program, days, rules, today, overrides) {
         /** @type {AgendaDay} */
         const e = { date: key, kind: "seance", status: isToday ? "aujourdhui" : "prevue", sessionId: pid, name: nameOf(pid) };
         if (express) e.express = true;
+        else if (discovery && !inPerson(wd)) { e.express = true; e.discovery = true; }
+        discovery = false;
         out.push(e);
         round = step(round, pid, ids); express = false; prevSession = true; doneWeek++;
         continue;
@@ -344,7 +352,11 @@ function walk(client, program, days, rules, today, overrides) {
     const left = mondayDn(d) + 7 - d, r = perWeek - doneWeek;
     if (r > 0 && (r >= left || !prevSession)) {
       const pid = pending(round, ids);
-      out.push({ date: key, kind: "seance", status: isToday ? "aujourdhui" : "prevue", sessionId: pid, name: nameOf(pid) });
+      /** @type {AgendaDay} */
+      const e = { date: key, kind: "seance", status: isToday ? "aujourdhui" : "prevue", sessionId: pid, name: nameOf(pid) };
+      if (discovery && !inPerson(wd)) { e.express = true; e.discovery = true; }
+      discovery = false;
+      out.push(e);
       round = step(round, pid, ids); doneWeek++; prevSession = true;
     } else {
       out.push({ date: key, kind: "repos", status: "repos" }); prevSession = false;
@@ -376,6 +388,8 @@ export function agenda(client, program, days, rules, now, opts = {}) {
 const NO_PROGRAM = "Pas encore de programme.";
 /** Séance express après une pause (niveau Essentiel) : jamais de culpabilité, juste la reprise (EQ-18). */
 export const EXPRESS_WHY = "Tu as fait une pause : on reprend en douceur avec une séance courte de 20 min.";
+/** Toute première séance d'un élève Essentiel : la version découverte (CB-13). */
+export const DISCOVERY_WHY = "Ta première séance : une version découverte de 20 min, pour apprendre les mouvements sans te presser. La séance entière viendra la fois suivante.";
 /**
  * Textes qui dépendent de qui suit l'élève : le coach (prénom connu), personne (solo), ou inconnu (neutre).
  * @param {Agenda} a @param {AgendaOpts} opts
@@ -449,17 +463,20 @@ function compute(client, program, days, R, today, overrides) {
       const ev = [...w.events].reverse().find(e => e.kind === "rattrapage_propose" && e.sessionId === td.sessionId);
       why = ev ? `Tu as raté ${dayWord(ev.date, today)} : tu peux rattraper ${laSeance(name)} aujourd'hui, si tu veux.` : `Rattrapage possible aujourd'hui : ${name}, si tu veux.`;
     } else if (td.express) {
-      why = EXPRESS_WHY;
+      why = td.discovery ? DISCOVERY_WHY : EXPRESS_WHY;
     } else {
       const ev = [...w.events].reverse().find(e => e.kind === "seance_decalee" && e.sessionId === td.sessionId && e.date >= kn(todayDn - 7));
       if (ev) why = `Tu as raté ${dayWord(ev.date, today)} : ${laSeance(name)} passe à aujourd'hui.`;
     }
     t = { kind: "seance", sessionId: td.sessionId, name, why };
     if (td.express) t.express = true;
+    if (td.discovery) t.discovery = true;
     if (td.optional) t.optional = true;
   } else if (next && client.format !== "presentiel" && !anyCounted(days)) {
     // Nouvel élève, pas encore de séance faite : la première est possible dès aujourd'hui, sans attendre le jour prévu.
     t = { kind: "seance", sessionId: next.sessionId, name: next.name, optional: true, first: true, why: `Prévue ${dayWord(next.date, today)}, mais tu peux la faire dès aujourd'hui.` };
+    // Version découverte (CB-13) : la même, faite aujourd'hui.
+    if (nextE && nextE.discovery) { t.express = true; t.discovery = true; t.why = `${t.why} ${DISCOVERY_WHY}`; }
   } else {
     // Les vues titrent déjà « Repos aujourd'hui » : l'explication ne le répète pas.
     let why = next ? `Prochaine séance ${dayWord(next.date, today)} : ${next.name}.` : "Rien de prévu pour l'instant : profite pour récupérer.";
