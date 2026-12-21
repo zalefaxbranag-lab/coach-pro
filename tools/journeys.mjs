@@ -2285,6 +2285,8 @@ J("E08", "élève", "Dictée avec l'IA simulée (dictee_1..3) : aperçu fidèle,
     await t.see(/À noter/, { timeout: 12000 });
     await t.see(/Squat goblet : 3 × 10 à 16 kg/);
     await t.see(/Rédigé par l'IA/);
+    await t.see(/Rien n'est encore noté tant que tu ne valides pas/);
+    await t.notSee(/c'est noté|j'ai noté/i, "l'aperçu dit « c'est noté » avant validation");
     const calls = t.aiCalls.filter(c => c.fn === "dictee");
     ok(calls.length === 1 && /squat goblet 3 séries/.test(calls[0].text || ""), `appels de dictée : ${JSON.stringify(calls)}`);
     if (/Pas compris : « h-eau »/.test(await t.text())) t.note("Réponse enregistrée dans un contexte synthétique (habitude « h-eau » absente chez Julie) : l'app affiche « Pas compris : « h-eau » (pas dans tes habitudes) », un identifiant brut sous les yeux de l'élève. Sans gravité, mais un libellé lisible serait mieux.");
@@ -2383,15 +2385,18 @@ J("E09", "élève", "Dictée sans IA (relais coupé) : analyse sur le téléphon
     await t.see(/Ton texte d'avant est gardé : rien n'a encore été noté/);
     const kept = await t.page.getByRole("textbox", { name: /^Ce que tu as fait/ }).first().inputValue();
     ok(/mal au poignet/.test(kept), `texte retrouvé : « ${kept} »`);
+    await t.shot("brouillon-garde");
   });
   await t.step("douleur dite sans note → « Douleur à noter ? » → 3/10 → notée dans la forme du jour", async () => {
     await t.tap(/^Analyser$/);
-    await t.see(/Rien n'est encore noté : vérifie, puis valide en bas/, { timeout: 15000 });
+    await t.see(/Vérifie avant de valider/, { timeout: 15000 });
     await t.see(/Douleur à noter \?/);
+    await t.shot("douleur-a-noter");
     await t.tap(/^Douleur au poignet/);
     const s = await t.sheetOpen(/Douleur au poignet/);
     await t.see(/un peu mal au poignet/);
     await t.tap(/^3 sur 10/, s);
+    await t.shot("feuille-douleur");
     await t.tap(/^Ajouter$/, s);
     await t.sheetClosed();
     await t.tap(/^Tout noter$|^Noter \d+ éléments?$/);

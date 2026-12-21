@@ -14,6 +14,7 @@ import { store, useWorld, useNow } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { cleanText, num, plural } from "../../lib/format.js";
+import { NB } from "./settings-words.js";
 import { callAI, aiAvailable } from "../../ai/relay.js";
 import { validateActions, describeAction } from "../../ai/actions.js";
 import { localDictee, painsToRate } from "../../ai/fallback.js";
@@ -96,7 +97,8 @@ function look(a) {
  */
 function titleOf(a, ctx) {
   if (a && a.type === "repas") return `Repas : ${cleanText(a.label, 120) || "sans description"}`;
-  return describeAction(a, ctx);
+  // « 2 × 6 » ne se coupe jamais en fin de ligne (« 2 » puis « × 6 » à la ligne suivante).
+  return describeAction(a, ctx).replace(/(\d) × (\d)/g, `$1${NB}×${NB}$2`);
 }
 /** Lien d'un reçu. @param {import("./dictation-apply.js").ApplyLink} link @param {string} base @param {string} coachName */
 function linkOf(link, base, coachName) {
@@ -342,7 +344,7 @@ export function DictationView({ base, mode = "demo" }) {
           <div class="hstack wrap" style="--gap:8px"><span class="strong">${who}</span>
             ${res.ai ? html`<${AiBadge} />` : html`<${Badge} icon="scan-text">Analyse locale<//>`}</div>
           <p class="sb-ai-text">${(!SAYS_SAVED.test(res.reply) && frSpace(res.reply)) || (res.actions.length ? "Voici ce que j'ai compris. Touche une ligne pour la corriger, décoche ce qui est faux." : "Je n'ai rien reconnu à noter.")}</p>
-          ${(res.actions.length > 0 || toRate.length > 0) && html`<p class="xs sb-dict-pending"><${Icon} name="info" />Rien n'est encore noté : vérifie, puis valide en bas.</p>`}
+          ${res.ai && (res.actions.length > 0 || toRate.length > 0) && html`<p class="xs sb-dict-pending"><${Icon} name="info" />Rien n'est encore noté tant que tu ne valides pas.</p>`}
         </div>
       </div>
       ${res.note && html`<div class="mt12"><${Notice} tone="info" icon="cloud-off"
