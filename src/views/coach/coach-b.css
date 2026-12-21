@@ -282,6 +282,16 @@ button.cb-blk-head::after { content: ""; position: absolute; inset: -4px 0; } /*
 .cb-changes-box.is-compact .cb-changes li { gap: 8px; font-size: 13.5px; line-height: 1.4; }
 .cb-changes-box.is-compact .cb-changes svg { width: 14px; height: 14px; margin-top: 2px; }
 .cb-changes-box.is-compact .cb-changes-more { margin-left: 20px; }
+/* Conflits (CP-01) : le modèle et le coach ont changé la même chose pour un élève. « Garder » (par défaut) ou « Prendre ». */
+.cb-conflict { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.cb-conflict-q { display: flex; align-items: flex-start; gap: 8px; color: var(--text); line-height: 1.35; }
+.cb-conflict-q svg { width: 15px; height: 15px; flex: none; margin-top: 2px; color: var(--warn); }
+.cb-conflict-why { margin: 0 0 2px 23px; line-height: 1.4; }
+.cb-conflict-opts { margin: 0; }
+.cb-conflict-opts .cb-when-row { min-height: 52px; padding-block: 10px; }
+.cb-conflict-opts .title { font-size: 14px; font-weight: 600; }
+.cb-conflict-opts .subline { font-size: 12.5px; }
+.cb-prop-none { margin: 0; color: var(--text-2); font-size: 14px; line-height: 1.45; }
 
 /* Modèle de la bibliothèque (lecture seule) */
 .cb-ro-page { display: flex; flex-direction: column; gap: 14px; padding-top: 16px; max-width: 880px; }

@@ -28,12 +28,14 @@ import { NodePanel } from "./editor-panels.js";
 import { PropagateSheet } from "./editor-sheets.js";
 import { useWorkspace, useLocal } from "./editor-workspace.js";
 import { goalLabel, levelLabel, programFacts, AvatarStack, quote, approxMin, NextCycle, nextCycleOf, useNextCycle, dayLabel, deNom, dot,
-  propagationGroups, propagationNote, ChangeList, appliedText, followersOf, followText, removeCopiesText, removeRowSub, NO_FOLLOW } from "./programs-bits.js";
+  propagationGroups, propagationNote, ChangeList, appliedText, followersOf, followText, removeCopiesText, removeRowSub, NO_FOLLOW,
+  ConflictChoices, withTake } from "./programs-bits.js";
 import { wordPlural } from "./shell.js";
 
 /** @typedef {import("../../lib/types.js").Program} Program */
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("./editor-workspace.js").Act} Act */
+/** @typedef {import("./programs-bits.js").Take} Take */
 
 /** Brouillons non enregistrés, gardés le temps de la visite (changement d'onglet, retour). @type {Map<string, { draft: Program, version: number }>} */
 const DRAFTS = new Map();
@@ -184,13 +186,16 @@ function EditView({ base, saved }) {
   // Contexte : élève de la copie, modèle d'origine, élèves qui suivent ce modèle
   const client = saved.clientId ? E.clientOf(w, saved.clientId) : null;
   const tpl = saved.templateId ? E.templateOf(w, saved.templateId) : null;
-  // Changements du modèle pour cette copie-ci (programme en cours ou cycle prévu), exactement ceux de la fusion.
-  const tplChanges = useMemo(() => {
-    if (!client || !saved.templateId || !tpl) return [];
-    const x = E.propagationPreview(w, saved.templateId).find(p => p.clientId === client.id);
+  // Changements du modèle pour cette copie-ci (programme en cours ou cycle prévu), exactement ceux de la fusion, avec
+  // les choix faits sur ses conflits (CP-01 : « Garder » par défaut, ou « Prendre » le modèle).
+  const [copyTake, setCopyTake] = useState(/** @type {Take} */ ({}));
+  const tplInfo = useMemo(() => {
+    if (!client || !saved.templateId || !tpl) return { changes: [], conflicts: [] };
+    const x = E.propagationPreview(w, saved.templateId, copyTake).find(p => p.clientId === client.id);
     const mine = x ? x.copies.find(c => c.programId === id) : null;
-    return mine ? mine.changes : [];
-  }, [w, client, saved.templateId, tpl, id]);
+    return mine ? { changes: mine.changes, conflicts: mine.conflicts } : { changes: [], conflicts: [] };
+  }, [w, client, saved.templateId, tpl, id, copyTake]);
+  const tplChanges = tplInfo.changes;
   // Suivi (programme en cours) ou à venir (cycle suivant prévu, K7) ; la propagation garde `E.assignedTo`.
   const follow = useMemo(() => (saved.clientId ? NO_FOLLOW : followersOf(w, id)), [w, id, saved.clientId]);
   const followed = followText(follow, word);
@@ -205,7 +210,12 @@ function EditView({ base, saved }) {
     onCancelled: () => { local.set(null); DRAFTS.delete(id); if (client) nav.go(`${base}/eleve/${encodeURIComponent(client.id)}`, { replace: true }); },
   });
 
-  const [prop, setProp] = useState(/** @type {{ preview: any[], then?: (() => void)|null }|null} */ (null));
+  // Feuille « Appliquer à… ? » : ouverte après l'enregistrement d'un modèle suivi. Son aperçu est recalculé à chaque
+  // changement du monde et des choix (`take`) : annuler l'enregistrement depuis le toast le vide (CP-30).
+  const [prop, setProp] = useState(/** @type {{ then?: (() => void)|null }|null} */ (null));
+  const [take, setTake] = useState(/** @type {Take} */ ({}));
+  const livePreview = useMemo(() => (prop && isTemplate ? E.propagationPreview(w, id, take).map(e => ({ ...e, groups: propagationGroups(w, e) })) : []),
+    [prop, w, take, id, isTemplate]);
   const [menu, setMenu] = useState(false);
   const [showChanges, setShowChanges] = useState(false);
 
@@ -227,10 +237,11 @@ function EditView({ base, saved }) {
       : client ? `Enregistré. ${client.firstName} voit ces changements à sa prochaine séance.`
       : nIssues ? `Programme enregistré. ${nIssues > 1 ? `${nIssues} points` : "1 point"} à vérifier.` : "Programme enregistré.";
     toast(msg, { tone: "ok", undo: () => store.revert(token) });
-    if (isTemplate) {
+    if (isTemplate && E.propagationPreview(token, id).length) {
       // Changements par copie touchée ; copie en attente (cycle suivant, K7) : « Prochain programme, dès le … ».
-      const preview = E.propagationPreview(token, id).map(e => ({ ...e, groups: propagationGroups(token, e) }));
-      if (preview.length) { setProp({ preview, then: o.then || null }); return; }
+      setTake({});
+      setProp({ then: o.then || null });
+      return;
     }
     o.then?.();
   };
@@ -273,12 +284,13 @@ function EditView({ base, saved }) {
   /** @param {string[]} ids */
   const apply = ids => {
     const then = prop && prop.then;
+    const shown = livePreview;
     setProp(null);
     const now = Date.now();
-    const token = store.update("Modèle appliqué", x => E.propagateTemplate(x, { templateId: id, clientIds: ids }, now));
+    const token = store.update("Modèle appliqué", x => E.propagateTemplate(x, { templateId: id, clientIds: ids, take }, now));
     if (token) {
       haptic("success");
-      toast(appliedText(prop ? prop.preview : [], ids, word), { tone: "ok", undo: () => store.revert(token) });
+      toast(appliedText(shown, ids, word), { tone: "ok", undo: () => store.revert(token) });
     }
     then?.();
   };
@@ -287,9 +299,10 @@ function EditView({ base, saved }) {
     if (!client || !saved.templateId) return;
     if (dirty) { toast("Enregistre ou annule d'abord tes modifications.", { tone: "danger" }); return; }
     const now = Date.now();
-    // Cette copie seulement : la liste montrée est la sienne.
-    const token = store.update("Changements du modèle repris", x => E.propagateTemplate(x, { templateId: /** @type {string} */ (saved.templateId), clientIds: [client.id], programIds: [id] }, now));
+    // Cette copie seulement : la liste montrée est la sienne, avec les choix faits sur ses conflits.
+    const token = store.update("Changements du modèle repris", x => E.propagateTemplate(x, { templateId: /** @type {string} */ (saved.templateId), clientIds: [client.id], programIds: [id], take: copyTake }, now));
     setShowChanges(false);
+    setCopyTake({});
     if (token) { haptic("success"); toast(`Programme ${deNom(client.firstName)} mis à jour.`, { tone: "ok", undo: () => store.revert(token) }); }
   };
   const duplicate = () => {
@@ -346,9 +359,10 @@ function EditView({ base, saved }) {
       <${Button} kind="ghost" size="s" onClick=${() => nav.go(`${base}/eleve/${encodeURIComponent(client.id)}`)}>Fiche<//>
     </div>`}
     ${client && !isNext && !isOld && html`<${NextCycle} clientId=${client.id} base=${base} />`}
-    ${client && tplChanges.length > 0 && html`<${Notice} tone="info" icon="sparkles" title="Le modèle a changé depuis cette copie"
-      action=${html`<${Button} kind="soft" size="s" onClick=${() => setShowChanges(true)}>${tplChanges.length > 1 ? `Voir les ${tplChanges.length} changements` : "Voir le changement"}<//>`}>
-      Tu peux reprendre ses changements : ce que tu as changé pour ${client.firstName} reste.
+    ${client && (tplChanges.length > 0 || tplInfo.conflicts.length > 0) && html`<${Notice} tone="info" icon="sparkles" title="Le modèle a changé depuis cette copie"
+      action=${html`<${Button} kind="soft" size="s" onClick=${() => setShowChanges(true)}>${tplChanges.length > 1 ? `Voir les ${tplChanges.length} changements` : tplChanges.length ? "Voir le changement" : "Voir"}<//>`}>
+      ${tplChanges.length ? `Tu peux reprendre ses changements : ce que tu as changé pour ${client.firstName} reste.`
+        : `Il a changé ce que tu avais réglé pour ${client.firstName} : ses réglages restent tant que tu ne choisis pas le modèle.`}
     <//>`}
     ${isTemplate && followed && html`<div class="cb-who small">
       <${AvatarStack} people=${follow.following} later=${follow.upcoming} />
@@ -391,7 +405,8 @@ function EditView({ base, saved }) {
       ${saveBar}
     </div>
     ${ws.sheets}
-    <${PropagateSheet} open=${!!prop} onClose=${closeProp} preview=${prop ? prop.preview : []} word=${word} onApply=${apply} />
+    <${PropagateSheet} open=${!!prop} onClose=${closeProp} preview=${livePreview} word=${word} onApply=${apply}
+      take=${take} onTake=${(/** @type {any} */ c, /** @type {boolean} */ on) => setTake(t => withTake(t, c, on))} />
     <${Sheet} open=${menu} onClose=${() => setMenu(false)} title=${current.name || "Programme"}>
       <${List} plain=${true}>
         ${isTemplate && html`<${Row} icon="users" title=${`Assigner à des ${words}`} onClick=${() => { setMenu(false); assign(); }} />`}
@@ -403,10 +418,12 @@ function EditView({ base, saved }) {
       <//>
     <//>
     <${Sheet} open=${showChanges} onClose=${() => setShowChanges(false)} title="Changements du modèle"
-      footer=${html`<${Button} kind="secondary" onClick=${() => setShowChanges(false)}>Plus tard<//><${Button} kind="primary" onClick=${takeTemplate}>Reprendre ces changements<//>`}>
+      footer=${html`<${Button} kind="secondary" onClick=${() => setShowChanges(false)}>Plus tard<//><${Button} kind="primary" onClick=${takeTemplate}>${tplChanges.length ? "Reprendre ces changements" : "Valider mes choix"}<//>`}>
       <div class="stack" style="--gap:10px">
-        <p class="sub small" style="margin:0">${propagationNote([{ clientId: client ? client.id : "", firstName: client ? client.firstName : "", pending: isNext }], word)}</p>
-        <${ChangeList} changes=${tplChanges} first=${Infinity} />
+        <p class="sub small" style="margin:0">${propagationNote([{ clientId: client ? client.id : "", firstName: client ? client.firstName : "", pending: isNext, conflicts: tplInfo.conflicts }], word)}</p>
+        ${tplChanges.length > 0 && html`<${ChangeList} changes=${tplChanges} first=${Infinity} />`}
+        ${tplInfo.conflicts.length > 0 && html`<${ConflictChoices} conflicts=${tplInfo.conflicts} take=${copyTake} first=${client ? client.firstName : ""}
+          onPick=${(/** @type {any} */ c, /** @type {boolean} */ on) => setCopyTake(t => withTake(t, c, on))} />`}
       </div>
     <//>`;
 }

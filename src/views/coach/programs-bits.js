@@ -119,11 +119,15 @@ export function nextCycleOf(w, clientId) {
 /* ---------- Modèle modifié, appliqué aux élèves (aperçu `E.propagationPreview`, K7) ---------- */
 
 /** @typedef {import("../../domain/program.js").Change} Change */
-/** @typedef {{ clientId: string, firstName: string, pending?: boolean, programIds?: string[] }} Touched */
+/** Conflit d'une copie (`E.propagationPreview`) : le modèle et le coach ont changé la même chose pour cet élève.
+ * @typedef {import("../../domain/program.js").MergeConflict & { programId: string }} Conflict */
+/** @typedef {{ clientId: string, firstName: string, pending?: boolean, programIds?: string[], conflicts?: Conflict[] }} Touched */
 /**
- * Entrée de `E.propagationPreview` : `copies`, chaque copie touchée et ses changements (programme en cours d'abord).
+ * Entrée de `E.propagationPreview` : `copies`, chaque copie touchée, ses changements et ses conflits (programme en cours
+ * d'abord).
  * @typedef {Touched & { changes: Change[], copies?: { programId: string, pending: boolean, changes: Change[] }[] }} TouchedChanges
  */
+/** Choix « prendre la version du modèle », par copie : clés des conflits (`take` de `E.propagationPreview`). @typedef {Record<string, string[]>} Take */
 
 /**
  * Quelle copie de l'élève change, quand ce n'est pas seulement son programme en cours. Seule la copie en attente
@@ -161,19 +165,89 @@ export function propagationGroups(w, entry) {
 
 /**
  * Texte au-dessus des changements d'un modèle à appliquer (feuille « Appliquer à… ? », changements repris depuis
- * l'éditeur ou la fiche élève). Vrai par construction (fusion à trois voies, `mergeCopy`) : seuls les changements
- * listés s'appliquent ; ce que le coach a changé pour l'élève reste, sauf là où le modèle a changé la même chose (le
- * modèle l'emporte, l'élève garde ses charges et ses alternatives). Puis quand l'effet arrive : prochaine séance, ou
- * rien sur le programme en cours quand seule la copie en attente change.
+ * l'éditeur ou la fiche élève). Vrai par construction (fusion à trois voies, `mergeCopyDetail`) : seuls les
+ * changements listés s'appliquent ; ce que le coach a changé pour l'élève reste ; là où le modèle a changé la même
+ * chose (conflit), le réglage de l'élève reste, sauf si le coach choisit le modèle. Puis quand l'effet arrive :
+ * prochaine séance, ou rien sur le programme en cours quand seule la copie en attente change.
  * @param {Touched[]} preview @param {string} [word]
  */
 export function propagationNote(preview, word) {
   const n = preview.length, later = preview.filter(e => e && e.pending).length, many = n > 1;
   const who = many ? `chaque ${word || "élève"}` : (preview[0] && preview[0].firstName) || leMot(word || "élève");
-  const keep = `Seuls ces changements s'appliquent. Ce que tu as changé pour ${who} reste, sauf là où le modèle a changé la même chose (${many ? "leurs" : "ses"} charges et alternatives restent).`;
+  const clash = preview.some(e => e && Array.isArray(e.conflicts) && e.conflicts.length);
+  const keep = `Seuls ces changements s'appliquent : ce que tu as changé pour ${who} reste.${clash
+    ? ` Là où le modèle a changé la même chose, ${many ? "leur" : "son"} réglage est gardé, sauf si tu choisis le modèle.` : ""}`;
   if (!later) return `${keep} Effet à partir de ${many ? "leur" : "sa"} prochaine séance.`;
   if (later === n) return `${keep} ${many ? "Leur" : "Son"} programme en cours ne change pas.`;
   return `${keep} Effet à leur prochaine séance, ou au début du prochain programme quand c'est indiqué.`;
+}
+
+/** Ce conflit est-il tranché pour le modèle ? @param {Take} take @param {Conflict} c */
+export const isTaken = (take, c) => !!take && Array.isArray(take[c.programId]) && take[c.programId].includes(c.key);
+/** Choix d'un conflit : nouvelle table `take` (garder : retiré ; prendre : ajouté). @param {Take} take @param {Conflict} c @param {boolean} on */
+export function withTake(take, c, on) {
+  const cur = (take && take[c.programId]) || [];
+  const next = on ? [...new Set([...cur, c.key])] : cur.filter(k => k !== c.key);
+  const out = { ...take };
+  if (next.length) out[c.programId] = next;
+  else delete out[c.programId];
+  return out;
+}
+/** Pourquoi ce choix est demandé. @param {Conflict} c @param {string} first */
+function conflictWhy(c, first) {
+  if (c.kind === "swap") return `Ce n'est plus le même exercice pour ${first} et dans le modèle : l'un ou l'autre, en entier.`;
+  if (c.kind === "order") return `Ordre changé pour ${first}, et aussi dans le modèle.`;
+  if (c.kind.endsWith("-gone")) return `Retiré du modèle, mais tu l'avais adapté pour ${first}.`;
+  return `Changé pour ${first}, et aussi dans le modèle.`;
+}
+
+/**
+ * Choix pour chaque conflit d'une copie : « Garder » (par défaut : ce qui a été réglé pour l'élève) ou « Prendre » la
+ * version du modèle ; pour ce que le modèle a retiré : « Garder pour Nadia » ou « Retirer, comme le modèle ».
+ * Boutons radio (flèches au clavier), textes entiers, jamais coupés.
+ * @param {{ conflicts: Conflict[], take: Take, onPick: (c: Conflict, theirs: boolean) => void, first: string }} props
+ */
+export function ConflictChoices({ conflicts, take, onPick, first }) {
+  return html`<div class="stack cb-conflicts" style="--gap:10px">
+    ${conflicts.map(c => {
+      const gone = c.kind.endsWith("-gone");
+      const theirs = isTaken(take, c);
+      const label = `${c.what}${c.where ? `, ${c.where}` : ""}`;
+      const opts = [
+        { v: false, title: gone ? `Garder pour ${first}` : `Garder : ${c.mine}`, sub: gone ? c.mine : `Réglé pour ${first}` },
+        { v: true, title: gone ? "Retirer, comme le modèle" : `Prendre : ${c.theirs}`, sub: gone ? "Retiré du modèle" : "Version du modèle" },
+      ];
+      /** @param {boolean} v */
+      const pick = v => { if (v !== theirs) { haptic("tick"); onPick(c, v); } };
+      /** @param {KeyboardEvent} e */
+      const onKey = e => {
+        const d = /** @type {Record<string, number>} */ ({ ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 })[e.key];
+        if (!d) return;
+        e.preventDefault();
+        const j = theirs ? 0 : 1;
+        pick(opts[j].v);
+        const btn = /** @type {HTMLElement|null} */ (/** @type {HTMLElement} */ (e.currentTarget).querySelectorAll('[role="radio"]')[j] || null);
+        if (btn) btn.focus();
+      };
+      return html`<div key=${`${c.programId}|${c.key}`} class="cb-conflict">
+        <div class="cb-conflict-q"><${Icon} name="triangle-alert" /><span class="small wrap-any"><span class="strong">${c.what}</span>${c.where ? ` · ${c.where}` : ""}</span></div>
+        <p class="xs sub cb-conflict-why">${conflictWhy(c, first)}</p>
+        <div class="list cb-when cb-conflict-opts" role="radiogroup" aria-label=${label} onKeyDown=${onKey}>
+          ${opts.map(o => {
+            const on = o.v === theirs;
+            return html`<button type="button" key=${String(o.v)} class=${`row cb-when-row${on ? " is-on" : ""}`} role="radio" aria-checked=${String(on)}
+                tabIndex=${on ? 0 : -1} onClick=${() => pick(o.v)}>
+              <span class="cb-radio" aria-hidden="true"></span>
+              <span class="grow stack" style="--gap:2px">
+                <span class="title wrap-any">${o.title}</span>
+                <span class="subline wrap-any">${o.sub}</span>
+              </span>
+            </button>`;
+          })}
+        </div>
+      </div>`;
+    })}
+  </div>`;
 }
 
 /** Icône de chaque sorte de changement. */

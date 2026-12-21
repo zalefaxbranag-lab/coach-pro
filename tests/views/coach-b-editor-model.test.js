@@ -548,15 +548,17 @@ test("modèle modifié (K7) : une copie en attente est dite « Prochain programm
   assert.deepEqual(E.programFor(applied, "emilie"), current);
   assert.equal(/** @type {any} */ (applied.programs.find(p => p.id === emilie.programIds[0])).sessions[0].name, "Séance A force");
   // En-tête de la feuille et toast, selon les copies touchées : seuls les changements listés s'appliquent, ce que le
-  // coach a changé pour l'élève reste (fusion à trois voies).
-  const only = "Seuls ces changements s'appliquent.";
-  const keep = (/** @type {string} */ who, /** @type {string} */ their) => `${only} Ce que tu as changé pour ${who} reste, sauf là où le modèle a changé la même chose (${their} charges et alternatives restent).`;
-  assert.equal(propagationNote([emilie]), `${keep("Émilie", "ses")} Son programme en cours ne change pas.`);
-  assert.equal(propagationNote([hugo]), `${keep("Hugo", "ses")} Effet à partir de sa prochaine séance.`);
-  assert.equal(propagationNote([hugo, { ...hugo, clientId: "x" }]), `${keep("chaque élève", "leurs")} Effet à partir de leur prochaine séance.`);
-  assert.equal(propagationNote([emilie, hugo], "client"), `${keep("chaque client", "leurs")} Effet à leur prochaine séance, ou au début du prochain programme quand c'est indiqué.`);
-  assert.equal(propagationNote([{ ...hugo, firstName: "" }], "athlète"), `${keep("l'athlète", "ses")} Effet à partir de sa prochaine séance.`);
-  assert.doesNotMatch(propagationNote([hugo]), /réglages propres/, "plus de promesse fausse");
+  // coach a changé pour l'élève reste (fusion à trois voies, CP-01) ; avec un conflit, le choix est dit.
+  const keep = (/** @type {string} */ who) => `Seuls ces changements s'appliquent : ce que tu as changé pour ${who} reste.`;
+  assert.equal(propagationNote([emilie]), `${keep("Émilie")} Son programme en cours ne change pas.`);
+  assert.equal(propagationNote([hugo]), `${keep("Hugo")} Effet à partir de sa prochaine séance.`);
+  assert.equal(propagationNote([hugo, { ...hugo, clientId: "x" }]), `${keep("chaque élève")} Effet à partir de leur prochaine séance.`);
+  assert.equal(propagationNote([emilie, hugo], "client"), `${keep("chaque client")} Effet à leur prochaine séance, ou au début du prochain programme quand c'est indiqué.`);
+  assert.equal(propagationNote([{ ...hugo, firstName: "" }], "athlète"), `${keep("l'athlète")} Effet à partir de sa prochaine séance.`);
+  const clash = /** @type {any} */ ({ key: "i:x", kind: "item", where: "Séance A", what: "Squat", mine: "5 × 5", theirs: "4 × 8", programId: "p" });
+  assert.equal(propagationNote([{ ...hugo, conflicts: [clash] }]), `${keep("Hugo")} Là où le modèle a changé la même chose, son réglage est gardé, sauf si tu choisis le modèle. Effet à partir de sa prochaine séance.`);
+  assert.equal(propagationNote([hugo, { ...hugo, clientId: "x", conflicts: [clash] }]), `${keep("chaque élève")} Là où le modèle a changé la même chose, leur réglage est gardé, sauf si tu choisis le modèle. Effet à partir de leur prochaine séance.`);
+  assert.doesNotMatch(propagationNote([hugo]), /réglages propres|l'emporte/, "plus de promesse fausse");
   // Une liste par élève : celle de la copie touchée, avec l'endroit quand ce n'est pas le programme en cours.
   assert.deepEqual(propagationGroups(w, emilie), [{ key: "all", where: propagationWhere(w, emilie), changes: emilie.changes }]);
   assert.deepEqual(propagationGroups(w, hugo), [{ key: "all", where: "", changes: hugo.changes }]);

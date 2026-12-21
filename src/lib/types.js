@@ -46,18 +46,27 @@
 
 /** Programme v4 */
 /** @typedef {{ id:string, name:string, goal:GoalType, level:Level|'tous', schedule:Schedule, weeks?:number,
- *   sessions:Session[], notes?:string, source?:{kind:'bibliotheque'|'import'|'manuel', title?:string, lines?:string[]},
+ *   sessions:Session[], notes?:string, coachNotes?:string, audience?:'debutant'|'intermediaire'|'confirme',
+ *   source?:{kind:'bibliotheque'|'import'|'manuel', title?:string, lines?:string[]},
  *   version:number, updatedAt:number, templateId?:string, templateVersion?:number, clientId?:string,
  *   assignedAt?:number, templateItems?:Record<string, string>,
- *   templateHead?:{ name?:string, weeks?:string, notes?:string, goal?:string, level?:string },
+ *   templateHead?:{ name?:string, weeks?:string, notes?:string, goal?:string, level?:string, coachNotes?:string, audience?:string },
  *   templateSessions?:TemplateSession[] }} Program
+ * name : le nom que l'élève voit (pour une copie d'élève, il peut différer du nom du modèle : nom nettoyé à
+ * l'assignation, modifiable par le coach). notes : consignes pour l'élève, montrées à l'élève (« Consignes pour
+ * l'élève » côté coach). coachNotes : notes privées du coach (doutes, ratures, abréviations, prénom d'un autre
+ * élève…), jamais montrées à l'élève, jamais dans un message ni dans la liste des changements envoyée à l'élève.
+ * level : niveau de suivi dans l'app (Essentiel, Complet, Expert : ce que l'app montre et demande à l'élève).
+ * audience : public visé (niveau sportif : débutant, intermédiaire, confirmé), facultatif.
  * assignedAt : assignation à l'élève (début du programme). Empreintes d'une copie d'élève : le modèle tel qu'il était
- * à la copie ou à la dernière mise à jour (base de la fusion à trois voies, `mergeCopy` : la copie ne reçoit que ce
- * que le modèle a changé depuis, ce que le coach a changé pour l'élève reste) ; posées par `cloneForClient` et à
- * chaque mise à jour, retirées quand la copie devient un programme à part. templateItems : empreinte de chaque
- * exercice ; templateHead : nom, durée, notes, objectif et niveau ; templateSessions : séances dans l'ordre (empreinte
- * de leurs champs, blocs dans l'ordre). Copie plus ancienne, sans templateSessions (ou sans goal / level) : repli
- * prudent, voir `mergeCopy`. */
+ * à la copie ou à la dernière mise à jour (base de la fusion à trois voies, `mergeCopyDetail` : la copie ne reçoit que
+ * ce que le modèle a changé depuis, ce que le coach a changé pour l'élève reste, champ par champ ; changé des deux
+ * côtés : conflit, la version de l'élève par défaut) ; posées par `cloneForClient` et à chaque mise à jour, retirées
+ * quand la copie devient un programme à part. templateItems : empreinte de chaque exercice (« 2: » puis une courte
+ * empreinte par groupe de champs ; une seule empreinte pour les copies plus anciennes) ; templateHead : nom, durée,
+ * notes, objectif, niveau, notes privées et public ; templateSessions : séances dans l'ordre (empreinte de leurs
+ * champs, blocs dans l'ordre avec l'empreinte de leurs réglages). Copie plus ancienne, sans templateSessions (ou sans
+ * goal / level) : repli prudent, voir `mergeCopyDetail`. */
 /** Empreinte d'une séance du modèle (`Program.templateSessions`) : empreintes de son nom, son objectif, sa durée et ses
  * notes ; ses blocs dans l'ordre, chacun avec l'empreinte de ses réglages (`sig`) et les ids de ses exercices dans l'ordre.
  * @typedef {{ id:string, name?:string, focus?:string, minutes?:string, notes?:string,

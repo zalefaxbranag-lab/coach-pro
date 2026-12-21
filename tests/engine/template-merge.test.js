@@ -55,6 +55,8 @@ const tweak = (p, id, fn) => { for (const s of p.sessions) for (const b of s.blo
 const copy = (w, who) => /** @type {Program} */ (E.programFor(w, who));
 /** @param {World} w @param {string} who */
 const entry = (w, who) => /** @type {any} */ (E.propagationPreview(w, "tpl_coach").find(e => e.clientId === who));
+/** @param {World} w @param {string} who @param {Record<string, string[]>} take */
+const entry2 = (w, who, take) => /** @type {any} */ (E.propagationPreview(w, "tpl_coach", take).find(e => e.clientId === who));
 /** @param {World} w @param {string} who */
 const lastMessage = (w, who) => (w.messages.filter(m => m.clientId === who).at(-1) || { text: "" }).text;
 
@@ -150,9 +152,18 @@ test("deux mises à jour de suite : les choix faits pour Julie tiennent, même q
   w = editTemplate(w, t => tweak(t, BUG, it => { it.sets = 4; }), T(MON, 12));
   w = E.propagateTemplate(w, { templateId: "tpl_coach" }, T(MON, 13));
   w = editTemplate(w, t => { tweak(t, HIPS, it => { it.sec = 60; }); t.sessions[0].notes = "Nouvelle note du modèle"; }, T(MON, 14));
-  // Les notes de la séance A ont changé des deux côtés : le modèle l'emporte. La hanche, retirée pour Julie, non.
-  assert.deepEqual(entry(w, "julie").changes.map((/** @type {any} */ c) => c.label), ["Séance A : notes modifiées"]);
-  w = E.propagateTemplate(w, { templateId: "tpl_coach" }, T(MON, 15));
+  // Les notes de la séance A ont changé des deux côtés : celles de Julie restent (conflit). La hanche, retirée pour elle, ne revient pas.
+  const e = entry(w, "julie");
+  assert.deepEqual([e.changes, e.conflicts.map((/** @type {any} */ c) => [c.key, c.kind, c.programId])], [[], [[`s:${S}-s1`, "session", copy(w, "julie").id]]]);
+  // « Prendre » la version du modèle : le changement apparaît dans l'aperçu, puis s'applique.
+  const take = { [copy(w, "julie").id]: [`s:${S}-s1`] };
+  assert.deepEqual(entry2(w, "julie", take).changes.map((/** @type {any} */ c) => c.label), ["Séance A : notes modifiées"]);
+  const kept = E.propagateTemplate(w, { templateId: "tpl_coach" }, T(MON, 15));
+  assert.equal(copy(kept, "julie").sessions[0].notes, "Julie : on ménage le genou cette semaine.");
+  assert.equal(copy(kept, "julie").version, copy(w, "julie").version, "rien ne change pour Julie : même version");
+  assert.equal(lastMessage(kept, "julie"), lastMessage(w, "julie"), "ni message");
+  assert.deepEqual(E.propagationPreview(kept, "tpl_coach"), [], "le conflit tranché ne revient pas");
+  w = E.propagateTemplate(w, { templateId: "tpl_coach", take }, T(MON, 15));
   const p = copy(w, "julie");
   assert.deepEqual([findItem(p, HIPS), !!findItem(p, "it_julie_genou"), p.sessions[0].notes, findItem(p, BUG)?.item.sets], [null, true, "Nouvelle note du modèle", 4]);
 });

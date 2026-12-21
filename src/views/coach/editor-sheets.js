@@ -12,11 +12,13 @@ import { searchExercises, REGIONS, EQUIPMENT, getExercise } from "../../domain/e
 import { BLOCK_TYPES } from "../../domain/program.js";
 import { plural, cap } from "../../lib/format.js";
 import { BLOCK_ICON } from "./editor-plan.js";
-import { studentsLabel, quote, propagationNote, leMot, ChangeList } from "./programs-bits.js";
+import { studentsLabel, quote, propagationNote, leMot, ChangeList, ConflictChoices } from "./programs-bits.js";
 import { wordPlural } from "./shell.js";
 
 /** @typedef {import("../../domain/exercises.js").Exercise} Exercise */
 /** @typedef {import("../../domain/program.js").Change} Change */
+/** @typedef {import("./programs-bits.js").Conflict} Conflict */
+/** @typedef {import("./programs-bits.js").Take} Take */
 
 const regionLabel = (/** @type {string} */ id) => (REGIONS.find(r => r.id === id) || { label: "" }).label;
 const equipLabel = (/** @type {string} */ id) => (EQUIPMENT.find(e => e.id === id) || { label: "" }).label;
@@ -116,16 +118,27 @@ export function BlockTypePicker({ open, onClose, onPick }) {
  * tous ses changements (les suivants se déplient), ceux de la fusion qui sera faite, rien d'autre. `groups` : ses
  * changements par copie touchée (`propagationGroups`), avec `where` quand ce n'est pas seulement le programme en cours
  * (« Prochain programme, dès le lundi 28 déc. », K7) ; sans `groups`, `changes` et `where`.
+ * Conflits (CP-01 : le modèle a changé ce que le coach avait aussi changé pour cet élève) : un choix par conflit,
+ * « Garder » par défaut ou « Prendre » le modèle (`take`, `onTake`) ; l'écran parent recalcule l'aperçu avec ces choix.
+ * Aperçu vide alors que la feuille est ouverte (enregistrement annulé depuis le toast, CP-30) : « Plus rien à
+ * appliquer », un seul bouton pour fermer.
  * @param {{ open: boolean, onClose: () => void, preview: { clientId: string, firstName: string, changes: Change[],
- *   pending?: boolean, where?: string, groups?: { key: string, where: string, changes: Change[] }[] }[], word?: string,
- *   onApply: (ids: string[]) => void }} props
+ *   pending?: boolean, where?: string, groups?: { key: string, where: string, changes: Change[] }[], conflicts?: Conflict[] }[],
+ *   word?: string, onApply: (ids: string[]) => void, take?: Take, onTake?: (c: Conflict, theirs: boolean) => void }} props
  */
-export function PropagateSheet({ open, onClose, preview, word, onApply }) {
+export function PropagateSheet({ open, onClose, preview, word, onApply, take = NO_TAKE, onTake }) {
   const [off, setOff] = useSeeded(open, () => /** @type {Set<string>} */ (new Set()));
   const ids = preview.map(p => p.clientId).filter(id => !off.has(id));
   const n = preview.length;
   /** @param {string} id */
   const toggle = id => { haptic("tick"); setOff(s => { const x = new Set(s); if (x.has(id)) x.delete(id); else x.add(id); return x; }); };
+  if (!n) {
+    // Plus rien à appliquer : l'enregistrement du modèle a été annulé pendant que la feuille était ouverte (CP-30).
+    return html`<${Sheet} open=${open} onClose=${onClose} title="Plus rien à appliquer" size="auto"
+      footer=${html`<${Button} kind="primary" block onClick=${onClose}>Fermer<//>`}>
+      <p class="cb-prop-none">L'enregistrement a été annulé : les programmes de tes ${wordPlural(word || "élève")} ne changent pas.</p>
+    <//>`;
+  }
   // Un seul élève : son prénom (« Appliquer à Émilie ? »), jamais « ces 1 élève ».
   const who = n === 1 ? (preview[0].firstName || leMot(word || "élève")) : `ces ${studentsLabel(n, word)}`;
   return html`<${Sheet} open=${open} onClose=${onClose} title=${`Appliquer à ${who} ?`} size="auto"
@@ -137,14 +150,16 @@ export function PropagateSheet({ open, onClose, preview, word, onApply }) {
       <div class="list cb-prop" role="group" aria-label=${`${cap(wordPlural(word || "élève"))} concernés`}>
         ${preview.map(p => {
           const on = !off.has(p.clientId);
-          const groups = p.groups && p.groups.length ? p.groups : [{ key: "all", where: p.where || "", changes: p.changes }];
+          const groups = (p.groups && p.groups.length ? p.groups : [{ key: "all", where: p.where || "", changes: p.changes }]).filter(g => g.changes.length);
           const total = groups.reduce((k, g) => k + g.changes.length, 0);
+          const conflicts = p.conflicts || [];
+          const sub = [total ? plural(total, "changement") : "Aucun changement", conflicts.length ? `${conflicts.length} choix` : ""].filter(Boolean).join(" · ");
           return html`<div key=${p.clientId} class="cb-prop-item" data-on=${String(on)}>
             <button type="button" class="row cb-check-row" role="checkbox" aria-checked=${String(on)} onClick=${() => toggle(p.clientId)}>
               <span class="check" data-on=${String(on)} aria-hidden="true"><${Icon} name="check" stroke=${3} /></span>
               <span class="grow stack" style="--gap:2px">
                 <span class="title clamp1">${p.firstName}</span>
-                <span class="subline">${plural(total, "changement")}</span>
+                <span class="subline">${sub}</span>
               </span>
             </button>
             <div class="cb-prop-body">
@@ -152,6 +167,7 @@ export function PropagateSheet({ open, onClose, preview, word, onApply }) {
                 ${g.where && html`<span class="cb-prop-when"><${Icon} name="calendar" /><span>${g.where}</span></span>`}
                 <${ChangeList} changes=${g.changes} compact=${true} />
               </div>`)}
+              ${conflicts.length > 0 && onTake && html`<${ConflictChoices} conflicts=${conflicts} take=${take} onPick=${onTake} first=${p.firstName || leMot(word || "élève")} />`}
             </div>
           </div>`;
         })}
@@ -159,6 +175,8 @@ export function PropagateSheet({ open, onClose, preview, word, onApply }) {
     </div>
   <//>`;
 }
+/** Aucun conflit tranché pour le modèle. @type {Take} */
+const NO_TAKE = {};
 
 /** Nom lisible d'un exercice de la bibliothèque. @param {string} id */
 export const exerciseName = id => getExercise(id)?.name || id;

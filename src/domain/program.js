@@ -47,14 +47,26 @@ export const LEVELS = [
   { id: "tous", label: "Tous niveaux" },
 ];
 
+/**
+ * Public visé par un programme (niveau sportif), à ne pas confondre avec le niveau de suivi dans l'app (`level` :
+ * Essentiel, Complet, Expert). Facultatif.
+ * @type {{id:'debutant'|'intermediaire'|'confirme', label:string}[]}
+ */
+export const AUDIENCES = [
+  { id: "debutant", label: "Débutant" },
+  { id: "intermediaire", label: "Intermédiaire" },
+  { id: "confirme", label: "Confirmé" },
+];
+
 const TYPES = new Set(BLOCK_TYPES.map(b => b.type));
+const AUDIENCE_IDS = new Set(AUDIENCES.map(a => a.id));
 const GOAL_IDS = new Set(GOALS.map(g => g.id));
 const LEVEL_IDS = new Set(LEVELS.map(l => l.id));
 const SOURCE_KINDS = new Set(["bibliotheque", "import", "manuel"]);
 const DAYS_SHORT = ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"];
 const LIMITS = { sessions: 40, blocks: 60, items: 60, alternatives: 10, lines: 2000, depth: 4 };
 /** Champs d'en-tête qu'une copie peut avoir à elle (`templateHead`). */
-const HEAD_KEYS = /** @type {const} */ (["name", "weeks", "notes", "goal", "level"]);
+const HEAD_KEYS = /** @type {const} */ (["name", "weeks", "notes", "goal", "level", "coachNotes", "audience"]);
 /** Champs d'une séance, fusionnés un à un (`templateSessions`). */
 const SESSION_KEYS = /** @type {const} */ (["name", "focus", "minutes", "notes"]);
 
@@ -340,6 +352,9 @@ function repairUnsafe(p, link) {
   if (weeks != null) out.weeks = weeks;
   const notes = para(r.notes, 4000);
   if (notes) out.notes = notes;
+  const coachNotes = para(r.coachNotes, 4000);
+  if (coachNotes) out.coachNotes = coachNotes;
+  if (AUDIENCE_IDS.has(r.audience)) out.audience = r.audience;
   if (isObj(r.source)) {
     /** @type {NonNullable<Program["source"]>} */
     const src = { kind: SOURCE_KINDS.has(r.source.kind) ? r.source.kind : "manuel" };
@@ -361,7 +376,7 @@ function repairUnsafe(p, link) {
     let k = 0;
     for (const [id, sig] of Object.entries(r.templateItems)) {
       if (k++ >= LIMITS.sessions * LIMITS.blocks) break;
-      const i = line(id, 80), v = line(sig, 16);
+      const i = line(id, 80), v = line(sig, 80);
       if (i && v) ti[i] = v;
     }
     if (Object.keys(ti).length) out.templateItems = ti;
@@ -382,7 +397,7 @@ function repairUnsafe(p, link) {
 
 /**
  * Empreinte de structure d'une copie (`templateSessions`) assainie : ids sur une ligne (80 caractères), empreintes
- * courtes (16), chaque id une seule fois, aux mêmes plafonds que le programme (séances, blocs par séance, exercices
+ * courtes (16 caractères par champ de séance, 64 pour les réglages d'un bloc), chaque id une seule fois, aux mêmes plafonds que le programme (séances, blocs par séance, exercices
  * par bloc) et, en tout, 2 400 blocs et 2 400 exercices au plus (le plafond de `templateItems`).
  * @param {unknown[]} raw @returns {NonNullable<Program["templateSessions"]>}
  */
@@ -419,7 +434,7 @@ function repairTree(raw) {
       }
       /** @type {(typeof e.blocks)[number]} */
       const eb = { id: bid, items };
-      const sig = line(/** @type {any} */ (b).sig, 16);
+      const sig = line(/** @type {any} */ (b).sig, 64);
       if (sig) eb.sig = sig;
       e.blocks.push(eb);
     }
@@ -429,14 +444,60 @@ function repairTree(raw) {
 }
 
 /**
- * Empreinte d'un exercice tel que le modèle le prescrit (sans la charge ni les alternatives, réglages propres à
- * l'élève) : sert à savoir si le modèle a changé cet exercice depuis la copie.
+ * Empreinte d'un seul tenant d'un exercice (sans la charge ni les alternatives) : celle des copies faites avant les
+ * empreintes par champ (`itemBase`). Sert seulement à fusionner ces copies plus anciennes.
  * @param {Item} it @returns {string}
  */
 export function itemSig(it) {
   if (!isObj(it)) return "";
   const { kg, alternatives, sourceText, id, ...rest } = /** @type {any} */ (it);
   return hash(safeJson(rest)).toString(36);
+}
+
+/**
+ * Groupes de champs d'un exercice, fusionnés un à un : l'exercice lui-même (id de la bibliothèque, sinon nom d'un
+ * exercice libre), son nom affiché, les séries, le volume (répétitions, durée ou distance), la charge (kg ou % du max),
+ * l'effort (RIR ou RPE), le tempo, le repos, la note, les alternatives, le lien de démo. Le texte d'origine (import)
+ * n'en fait pas partie.
+ * @type {{ k:string, f:string[], v:(it: any) => unknown }[]}
+ */
+const ITEM_GROUPS = [
+  { k: "ex", f: ["exerciseId"], v: it => (it.exerciseId ? `id:${it.exerciseId}` : `nom:${String(it.name || "").trim().toLowerCase()}`) },
+  { k: "name", f: ["name"], v: it => it.name },
+  { k: "sets", f: ["sets"], v: it => it.sets },
+  { k: "vol", f: ["reps", "sec", "m"], v: it => [it.reps, it.sec, it.m] },
+  { k: "load", f: ["kg", "pct"], v: it => [it.kg, it.pct] },
+  { k: "effort", f: ["rir", "rpe"], v: it => [it.rir, it.rpe] },
+  { k: "tempo", f: ["tempo"], v: it => it.tempo },
+  { k: "rest", f: ["restSec"], v: it => it.restSec },
+  { k: "note", f: ["note"], v: it => it.note },
+  { k: "alt", f: ["alternatives"], v: it => it.alternatives },
+  { k: "video", f: ["videoUrl"], v: it => it.videoUrl },
+];
+/** Réglages d'un bloc, fusionnés un à un. */
+const BLOCK_KEYS = /** @type {const} */ (["type", "rounds", "minutes", "restSec", "text"]);
+/** Préfixe des empreintes par champ (exercice, bloc). Sans lui : empreinte d'un seul tenant (copie plus ancienne). */
+const PER_FIELD = "2:";
+/** Empreinte courte d'une valeur (5 caractères au plus). @param {unknown} v */
+const short = v => (hash(safeJson(v === undefined ? null : v)) % 60466176).toString(36);
+/**
+ * Empreintes par champ d'une base récente, ou null (empreinte d'un seul tenant, ou illisible).
+ * @param {unknown} s @param {number} n nombre de champs attendus @returns {string[]|null}
+ */
+function partsOf(s, n) {
+  if (typeof s !== "string" || !s.startsWith(PER_FIELD)) return null;
+  const parts = s.slice(PER_FIELD.length).split(".");
+  return parts.length === n ? parts : null;
+}
+
+/**
+ * Empreinte d'un exercice tel que le modèle le prescrit, gardée dans la copie d'un élève (`templateItems`) : une courte
+ * empreinte par groupe de champs (`ITEM_GROUPS`). La fusion sait ainsi quel champ chaque côté a changé depuis la copie.
+ * @param {Item} it @returns {string}
+ */
+export function itemBase(it) {
+  const x = /** @type {any} */ (isObj(it) ? it : {});
+  return PER_FIELD + ITEM_GROUPS.map(g => short(g.v(x))).join(".");
 }
 /**
  * Empreintes de tous les exercices d'un programme, par id (gardées dans la copie d'un élève : `templateItems`).
@@ -445,35 +506,40 @@ export function itemSig(it) {
 export function templateSig(p) {
   /** @type {Record<string, string>} */
   const out = {};
-  for (const s of isObj(p) && Array.isArray(p.sessions) ? p.sessions : []) for (const it of itemsOf(s)) out[it.id] = itemSig(it);
+  for (const s of isObj(p) && Array.isArray(p.sessions) ? p.sessions : []) for (const it of itemsOf(s)) out[it.id] = itemBase(it);
   return out;
 }
 /**
- * Empreinte de l'en-tête d'un modèle (nom, durée, notes, objectif, niveau), gardée dans la copie d'un élève
- * (`templateHead`) : sert à savoir si le modèle a changé l'un d'eux depuis la copie. Sinon, la valeur de l'élève
- * (durée prolongée, nom, notes, objectif ou niveau choisis pour lui) est gardée quand le modèle est appliqué.
- * Durée, objectif et niveau sont gardés en clair (« 0 » : sans durée).
- * @param {Program} p @returns {{ name:string, weeks:string, notes:string, goal:string, level:string }}
+ * Empreinte de l'en-tête d'un modèle (nom, durée, consignes pour l'élève, objectif, niveau de suivi, notes privées du
+ * coach, public), gardée dans la copie d'un élève (`templateHead`) : sert à savoir si le modèle a changé l'un d'eux
+ * depuis la copie. Sinon, la valeur de l'élève (durée prolongée, nom, notes, objectif ou niveau choisis pour lui) est
+ * gardée quand le modèle est appliqué. Durée, objectif et niveau sont gardés en clair (« 0 » : sans durée).
+ * @param {Program} p
+ * @returns {{ name:string, weeks:string, notes:string, goal:string, level:string, coachNotes:string, audience:string }}
  */
 export function headSig(p) {
   const r = /** @type {any} */ (isObj(p) ? p : {});
   const weeks = typeof r.weeks === "number" && Number.isFinite(r.weeks) ? r.weeks : 0;
   return {
     name: hash(String(r.name || "")).toString(36), weeks: String(weeks), notes: hash(String(r.notes || "")).toString(36),
-    goal: line(r.goal, 16), level: line(r.level, 16),
+    goal: line(r.goal, 16), level: line(r.level, 16), coachNotes: hash(String(r.coachNotes || "")).toString(36),
+    audience: hash(String(r.audience || "")).toString(36),
   };
 }
 
 /** Empreinte d'un champ de séance (texte ou nombre ; absent = vide). @param {unknown} v */
 const fieldSig = v => hash(v === undefined || v === null ? "" : String(v)).toString(36);
 /**
- * Empreinte des réglages d'un bloc (type, tours, durée, repos, consigne), sans ses exercices ni son texte d'origine.
+ * Empreinte des réglages d'un bloc (type, tours, durée, repos, consigne), champ par champ, sans ses exercices ni son
+ * texte d'origine.
  * @param {Block} b @returns {string}
  */
 export function blockSig(b) {
   if (!isObj(b)) return "";
-  return hash(safeJson({ type: b.type, rounds: b.rounds, minutes: b.minutes, restSec: b.restSec, text: b.text })).toString(36);
+  return PER_FIELD + BLOCK_KEYS.map(k => short(/** @type {any} */ (b)[k])).join(".");
 }
+/** Empreinte d'un seul tenant des réglages d'un bloc (copies faites avant les empreintes par champ). @param {Block} b */
+const blockSigV1 = b => hash(safeJson({ type: b.type, rounds: b.rounds, minutes: b.minutes, restSec: b.restSec, text: b.text })).toString(36);
 /**
  * Empreinte de structure d'un modèle, gardée dans la copie d'un élève (`templateSessions`) : ses séances dans l'ordre,
  * avec l'empreinte de chacun de leurs champs (nom, objectif, durée, notes) et leurs blocs dans l'ordre (empreinte des
@@ -641,9 +707,11 @@ export function newItem(exerciseIdOrName, patch = {}) {
 /**
  * Modèle réparé (en JSON), empreintes de ses exercices, de sa structure et de son en-tête, par objet modèle. Les
  * modèles ne se modifient pas sur place (bibliothèque partagée, monde immuable : un changement crée un nouvel objet) ;
- * garde-fou en plus : version, date, liste des séances, nom, durée, notes, objectif et niveau doivent être les mêmes.
+ * garde-fou en plus : version, date, liste des séances, nom, durée, notes, objectif, niveau, notes privées et public
+ * doivent être les mêmes.
  * @type {WeakMap<object, { version:unknown, updatedAt:unknown, sessions:unknown, name:unknown, weeks:unknown, notes:unknown,
- *   goal:unknown, level:unknown, json:string, sig:Record<string, string>, tree:string, head:ReturnType<typeof headSig> }>}
+ *   goal:unknown, level:unknown, coachNotes:unknown, audience:unknown, json:string, sig:Record<string, string>, tree:string,
+ *   head:ReturnType<typeof headSig> }>}
  */
 const CLONE_BASE = new WeakMap();
 
@@ -661,11 +729,12 @@ export function cloneForClient(template, { clientId, id, now } = /** @type {any}
   const t = /** @type {any} */ (template);
   let hit = isObj(t) ? CLONE_BASE.get(t) : undefined;
   if (!hit || hit.version !== t.version || hit.updatedAt !== t.updatedAt || hit.sessions !== t.sessions
-    || hit.name !== t.name || hit.weeks !== t.weeks || hit.notes !== t.notes || hit.goal !== t.goal || hit.level !== t.level) {
+    || hit.name !== t.name || hit.weeks !== t.weeks || hit.notes !== t.notes || hit.goal !== t.goal || hit.level !== t.level
+    || hit.coachNotes !== t.coachNotes || hit.audience !== t.audience) {
     const fixed = repairProgram(template);
     const o = isObj(t) ? t : {};
     hit = { version: o.version, updatedAt: o.updatedAt, sessions: o.sessions, name: o.name, weeks: o.weeks, notes: o.notes,
-      goal: o.goal, level: o.level, json: JSON.stringify(fixed), sig: templateSig(fixed), tree: JSON.stringify(structureSig(fixed)), head: headSig(fixed) };
+      goal: o.goal, level: o.level, coachNotes: o.coachNotes, audience: o.audience, json: JSON.stringify(fixed), sig: templateSig(fixed), tree: JSON.stringify(structureSig(fixed)), head: headSig(fixed) };
     if (isObj(t)) CLONE_BASE.set(t, hit);
   }
   /** @type {Program} */
@@ -690,20 +759,40 @@ export function cloneForClient(template, { clientId, id, now } = /** @type {any}
 /* ================= Fusion à trois voies (copie ← nouvelle version du modèle) ================= */
 
 /**
- * Ordre fusionné des enfants d'un parent (séances du programme, blocs d'une séance, exercices d'un bloc) : l'ordre du
- * modèle s'il l'a changé depuis la base (ou si la base est inconnue), sinon celui de la copie. Un enfant absent de cet
- * ordre de référence se place juste après son voisin précédent dans sa propre liste (sinon avant le suivant, sinon à
- * la fin).
- * @param {Set<string>} keep enfants de ce parent dans la fusion @param {string[]|null} base ordre de la base (null : inconnu)
- * @param {string[]} mine ordre de la copie @param {string[]} theirs ordre du modèle @returns {string[]}
+ * Conflit de fusion : depuis la base, le modèle et le coach (pour cet élève) ont changé la même chose, chacun à sa
+ * façon. Par défaut la version de l'élève reste ; sa clé (`key`) dans `take` prend celle du modèle.
+ *  - "item" : réglages d'un exercice ; "swap" : exercice remplacé d'un côté, modifié de l'autre (tout l'exercice) ;
+ *    "block" : réglages d'un bloc ; "session" : nom, objectif, durée ou notes d'une séance ; "head" : un champ du
+ *    programme ; "order" : ordre des séances, des blocs d'une séance ou des exercices d'un bloc ;
+ *  - "item-gone", "block-gone", "session-gone" : retiré du modèle, mais adapté pour l'élève (le garder, ou le retirer).
+ * `where` : la séance (vide pour le programme) ; `what` : de quoi il s'agit ; `mine` et `theirs` : la version de
+ * l'élève et celle du modèle, en mots (`theirs` vide quand le modèle l'a retiré).
+ * @typedef {{ key:string, kind:"item"|"swap"|"block"|"session"|"head"|"order"|"item-gone"|"block-gone"|"session-gone",
+ *   where:string, what:string, mine:string, theirs:string }} MergeConflict
  */
-function mergeOrder(keep, base, mine, theirs) {
-  let lead = theirs, other = mine;
+
+/**
+ * Ordre fusionné des enfants d'un parent (séances du programme, blocs d'une séance, exercices d'un bloc) : celui de la
+ * copie, sauf si seul le modèle l'a changé depuis la base (ou si la base est inconnue : celui du modèle). Changé des deux
+ * côtés, chacun à sa façon : conflit (`clash`), l'ordre de la copie par défaut, celui du modèle avec `preferTheirs`.
+ * Un enfant absent de l'ordre de référence se place juste après son voisin précédent dans sa propre liste (sinon
+ * avant le suivant, sinon à la fin).
+ * @param {Set<string>} keep enfants de ce parent dans la fusion @param {string[]|null} base ordre de la base (null : inconnu)
+ * @param {string[]} mine ordre de la copie @param {string[]} theirs ordre du modèle @param {boolean} [preferTheirs]
+ * @returns {{ order:string[], clash:boolean }}
+ */
+function mergeOrder(keep, base, mine, theirs, preferTheirs = false) {
+  let lead = theirs, other = mine, clash = false;
   if (base) {
-    const inT = new Set(theirs);
-    const common = new Set(base.filter(id => keep.has(id) && inT.has(id)));
+    const inT = new Set(theirs), inM = new Set(mine);
+    const common = new Set(base.filter(id => keep.has(id) && inT.has(id) && inM.has(id)));
     const seq = (/** @type {string[]} */ l) => l.filter(id => common.has(id)).join("\u0000");
-    if (seq(theirs) === seq(base)) { lead = mine; other = theirs; }
+    const b = seq(base), tq = seq(theirs), mq = seq(mine);
+    if (tq === b) { lead = mine; other = theirs; }
+    else if (mq !== b && mq !== tq) {
+      clash = true;
+      if (!preferTheirs) { lead = mine; other = theirs; }
+    }
   }
   const out = lead.filter(id => keep.has(id));
   const placed = new Set(out);
@@ -718,7 +807,7 @@ function mergeOrder(keep, base, mine, theirs) {
     });
   }
   for (const id of keep) if (!placed.has(id)) out.push(id);
-  return out;
+  return { order: out, clash };
 }
 
 /**
@@ -743,35 +832,107 @@ function indexOf(p) {
 }
 /** @param {{ id:string }[]|undefined} list */
 const idsOf = list => (list || []).map(x => x.id);
+/** Copie un champ d'un objet à l'autre (absent : retiré). @param {any} dst @param {any} src @param {string} f */
+function setField(dst, src, f) {
+  if (src[f] === undefined || src[f] === null || src[f] === "") delete dst[f];
+  else dst[f] = src[f];
+}
+/** Texte sur une ligne, coupé à `n` caractères. @param {unknown} s @param {number} [n] */
+function clip(s, n = 60) {
+  const x = line(s, 400);
+  return x.length > n ? `${x.slice(0, n - 1).trimEnd()}…` : x;
+}
+/** Un exercice en mots : « Pont fessier 3 × 8–10 · 20 kg ». @param {Item} it */
+const itemLine = it => [it.name, describeItem(it)].filter(Boolean).join(" ");
+/** Nom d'un bloc : son type (« Superset »), « Consigne » pour un texte. @param {Block} b */
+const blockName = b => (b.type === "texte" ? "Consigne" : (BLOCK_TYPES.find(x => x.type === b.type) || { label: "Bloc" }).label);
+/** Réglages d'un bloc en mots : « Superset · 3 tours · repos 1 min 30 », avec sa consigne. @param {Block} b */
+function blockLine(b) {
+  const head = describeBlock(b);
+  const rest = typeof b.restSec === "number" && b.restSec > 0 && !head.includes("repos") && !head.includes("/") ? `repos ${fmtSec(b.restSec)}` : "";
+  return [head, rest, b.text ? `« ${clip(b.text, 50)} »` : ""].filter(Boolean).join(" · ");
+}
+/**
+ * Les champs en conflit d'un exercice, en mots : « 3 × 6–8, note « Genou gauche… » ».
+ * @param {Item} it @param {string[]} groups
+ */
+function groupsLine(it, groups) {
+  /** @type {string[]} */
+  const out = [];
+  const num = (/** @type {unknown} */ v) => typeof v === "number" && Number.isFinite(v);
+  for (const g of groups) {
+    if (g === "name" || g === "ex") out.push(`« ${it.name} »`);
+    else if (g === "sets" || g === "vol") {
+      const v = volume(it) || "volume libre";
+      if (!out.includes(v)) out.push(v);
+    } else if (g === "load") out.push(num(it.kg) ? `${fr(/** @type {number} */ (it.kg))} kg` : num(it.pct) ? `${fr(/** @type {number} */ (it.pct))} % du max` : "sans charge");
+    else if (g === "effort") out.push(num(it.rir) ? `RIR ${fr(/** @type {number} */ (it.rir))}` : num(it.rpe) ? `RPE ${fr(/** @type {number} */ (it.rpe))}` : "sans RIR ni RPE");
+    else if (g === "tempo") out.push(it.tempo ? `tempo ${it.tempo}` : "sans tempo");
+    else if (g === "rest") out.push(num(it.restSec) ? `repos ${fmtSec(/** @type {number} */ (it.restSec))}` : "repos non précisé");
+    else if (g === "note") out.push(it.note ? `note « ${clip(it.note, 50)} »` : "sans note");
+    else if (g === "alt") out.push(it.alternatives && it.alternatives.length ? `alternatives : ${it.alternatives.map(a => getExercise(a)?.name || a).slice(0, 3).join(", ")}` : "sans alternative");
+    else if (g === "video") out.push(it.videoUrl ? "avec lien de démo" : "sans lien de démo");
+  }
+  return out.join(", ");
+}
+/** Champs d'une séance en mots. @param {any} s @param {string[]} keys */
+function sessionLine(s, keys) {
+  return keys.map(k => k === "name" ? `« ${s.name || "Séance"} »`
+    : k === "focus" ? (s.focus ? `objectif « ${clip(s.focus, 40)} »` : "sans objectif")
+    : k === "minutes" ? (s.minutes ? `${fr(s.minutes)} min` : "durée estimée")
+    : s.notes ? `notes « ${clip(s.notes, 50)} »` : "sans notes").join(", ");
+}
+/** Libellé de chaque champ du programme dans un conflit. */
+const HEAD_LABEL = /** @type {Record<string, string>} */ ({
+  name: "Nom du programme", weeks: "Durée du programme", notes: "Consignes pour l'élève", goal: "Objectif", level: "Suivi dans l'app",
+  coachNotes: "Tes notes privées", audience: "Public",
+});
+/** Un champ du programme en mots. @param {any} p @param {string} k */
+function headLine(p, k) {
+  const v = p[k];
+  if (k === "name") return `« ${v || "Programme"} »`;
+  if (k === "weeks") return v ? `${v} ${v > 1 ? "semaines" : "semaine"}` : "sans durée";
+  if (k === "goal") return (GOALS.find(g => g.id === v) || { label: "objectif libre" }).label;
+  if (k === "level") return (LEVELS.find(l => l.id === v) || { label: "Tous niveaux" }).label;
+  if (k === "audience") return (AUDIENCES.find(a => a.id === v) || { label: "non précisé" }).label;
+  return v ? `« ${clip(v, 60)} »` : "aucune";
+}
 
 /**
  * Fusion à trois voies d'une copie d'élève avec la nouvelle version de son modèle. La base est le modèle tel qu'il
  * était à la copie (ou à la dernière mise à jour), gardé dans la copie par ses empreintes (`templateSessions`,
- * `templateItems`, `templateHead`). La copie reçoit seulement ce que le modèle a changé depuis la base ; ce que le
- * coach a changé pour l'élève depuis reste.
- *  - Exercice, bloc ou séance ajouté au modèle : ajouté à la copie, à côté de son voisin dans le modèle ; retiré du
- *    modèle : retiré de la copie (avec ce qu'il contenait). Ajouté pour l'élève (absent de la base) : gardé. Retiré pour
- *    l'élève (dans la base, absent de la copie) : reste retiré, avec ce que le modèle y a ajouté depuis.
- *  - Exercice modifié dans le modèle : sa version, avec la charge et les alternatives de l'élève (et sa vidéo si le
- *    modèle n'en a pas). Modifié pour l'élève seulement : gardé tel quel. Modifié des deux côtés : le modèle l'emporte
- *    pour la prescription, l'élève garde charge et alternatives.
- *  - Séance : nom, objectif, durée et notes champ par champ ; bloc : ses réglages (type, tours, durée, repos,
- *    consigne) en entier ; le modèle l'emporte quand les deux ont changé la même chose.
- *  - Place et ordre : ceux du modèle s'il les a changés depuis la base, sinon ceux de la copie.
- *  - Programme : nom, durée, notes, objectif et niveau suivent `templateHead` ; les jours (`schedule`) restent ceux
- *    de l'élève.
- * Copie plus ancienne, sans `templateSessions` : les exercices se fusionnent avec `templateItems` (un exercice retiré
- * pour l'élève ne revient pas, un exercice ajouté pour lui reste) ; une séance ou un bloc qui contient un exercice de
- * la base en faisait partie, un bloc ou une séance qui ne contient que des ajouts de l'élève est à lui ; le reste
- * (contenus des séances et des blocs, ordre, séance ou bloc sans exercice) suit le modèle, comme avant. Sans aucune
- * empreinte : la version du modèle, avec les charges et alternatives de l'élève (comme avant).
+ * `templateItems` champ par champ, `templateHead`). La copie reçoit seulement ce que le modèle a changé depuis la base ;
+ * ce que le coach a changé pour l'élève reste, champ par champ. Quand les deux ont changé la même chose, chacun à sa
+ * façon, c'est un conflit (`conflicts`) : la version de l'élève reste, sauf pour les clés de `take`.
+ *  - Exercice, bloc ou séance ajouté au modèle : ajouté à la copie, à côté de son voisin dans le modèle. Retiré du
+ *    modèle : retiré de la copie, sauf s'il a été adapté pour l'élève (exercice modifié, ajout dedans… : conflit
+ *    « …-gone », gardé par défaut, avec ce qu'il contient). Ajouté pour l'élève (absent de la base) : gardé. Retiré
+ *    pour l'élève (dans la base, absent de la copie) : reste retiré, avec ce que le modèle y a ajouté depuis.
+ *  - Exercice présent des deux côtés : chaque groupe de champs (`ITEM_GROUPS` : exercice, nom, séries, volume,
+ *    charge, effort, tempo, repos, note, alternatives, lien de démo) vient du modèle s'il est le seul à l'avoir changé,
+ *    sinon de l'élève ; changé des deux côtés : conflit « item ». Exercice remplacé d'un côté (« Changer d'exercice »)
+ *    et modifié de l'autre : conflit « swap », tout l'exercice de l'élève ou tout celui du modèle.
+ *  - Séance : nom, objectif, durée et notes champ par champ ; bloc : type, tours, durée, repos et consigne champ par
+ *    champ (type changé d'un côté, réglage changé de l'autre : tout le bloc) ; même règle, conflits compris.
+ *  - Place et ordre : ceux de la copie, sauf ce que seul le modèle a changé ; ordre changé des deux côtés : conflit.
+ *  - Programme : nom, durée, consignes, objectif, niveau de suivi, notes privées et public suivent `templateHead`
+ *    (même règle) ; les jours (`schedule`) restent ceux de l'élève.
+ * Copie plus ancienne, avec une empreinte d'un seul tenant par exercice : modifié des deux côtés → conflit (version
+ * de l'élève par défaut ; le modèle avec la charge, les alternatives et la vidéo de l'élève) ; sans `templateSessions`,
+ * une séance ou un bloc qui contient un exercice de la base en faisait partie, un bloc ou une séance qui ne contient que
+ * des ajouts de l'élève est à lui ; le reste (contenus des séances et des blocs, ordre, séance ou bloc sans exercice)
+ * suit le modèle, comme avant. Sans aucune empreinte : la version du modèle, avec les charges et alternatives de
+ * l'élève (comme avant), sans conflit.
  * Pure : ne modifie ni le modèle ni la copie ; ids conservés ; nouvelles empreintes = celles du modèle.
  * @param {Program} template
  * @param {Program} copy
  * @param {number} [now] date de la nouvelle version (sinon celle de la copie)
- * @returns {Program}
+ * @param {Iterable<string>} [take] clés des conflits tranchés pour le modèle
+ * @returns {{ program: Program, conflicts: MergeConflict[] }}
  */
-export function mergeCopy(template, copy, now) {
+export function mergeCopyDetail(template, copy, now, take) {
+  const theirsWins = new Set(take && typeof take === "object" && typeof (/** @type {any} */ (take))[Symbol.iterator] === "function"
+    ? [...take].filter(k => typeof k === "string") : []);
   const old = /** @type {any} */ (isObj(copy) ? copy : {});
   const fresh = cloneForClient(template, { clientId: line(old.clientId, 80), id: line(old.id, 80) || undefined,
     now: typeof now === "number" && Number.isFinite(now) ? now : old.updatedAt });
@@ -796,6 +957,14 @@ export function mergeCopy(template, copy, now) {
     }
   } else if (sigs) for (const [iid, sg] of Object.entries(sigs)) bItm.set(iid, { sig: sg });
   const known = !!(tree || sigs);
+  /** @type {MergeConflict[]} */
+  const conflicts = [];
+  /** Note le conflit ; vrai : tranché pour le modèle. @param {MergeConflict} c */
+  const clash = c => { conflicts.push(c); return theirsWins.has(c.key); };
+  /** Nom d'une séance (celui de la copie d'abord). @param {string|undefined} sid */
+  const sesName = sid => { const s = sid ? o.ses.get(sid) || t.ses.get(sid) : undefined; return s ? s.name || "Séance" : ""; };
+  /** Nom d'un exercice (celui de la copie d'abord). @param {string} id */
+  const itemName = id => (o.itm.get(id) || t.itm.get(id))?.it.name || "Exercice";
 
   /** Exercices d'une séance ou d'un bloc, dans le modèle et dans la copie. @param {"s"|"b"} kind @param {string} id */
   const contents = (kind, id) => {
@@ -821,12 +990,76 @@ export function mergeCopy(template, copy, now) {
     return prefs.find(p => p !== undefined && alive.has(p));
   };
 
-  const keepS = new Set([...new Set([...t.ses.keys(), ...o.ses.keys()])].filter(id => kept(t.ses.has(id), o.ses.has(id), () => containerInBase("s", id))));
+  /** Groupes de champs d'un exercice changés depuis une base par champ. @param {Item} it @param {string[]} parts */
+  const groupsOf = (it, parts) => new Set(ITEM_GROUPS.filter((g, i) => short(g.v(it)) !== parts[i]).map(g => g.k));
+  /** Réglages d'un bloc changés depuis la base ; null : base inconnue. @param {Block} b @param {string|undefined} bs @returns {string[]|null} */
+  const blockFields = (b, bs) => {
+    if (bs === undefined) return null;
+    const parts = partsOf(bs, BLOCK_KEYS.length);
+    if (parts) return BLOCK_KEYS.filter((k, i) => short(/** @type {any} */ (b)[k]) !== parts[i]);
+    return blockSigV1(b) === bs ? [] : ["*"];
+  };
+  // Ce que l'élève perdrait si le modèle retirait cet exercice, ce bloc ou cette séance : un ajout ou un changement
+  // fait pour lui (ce qui existe encore ailleurs dans le modèle ne se perd pas).
+  /** @param {string} id */
+  const itemTouched = id => {
+    const oi = o.itm.get(id)?.it;
+    if (!oi || !known) return false;
+    if (!bItm.has(id)) return true;
+    const bs = bItm.get(id)?.sig;
+    if (bs === undefined) return false;
+    const parts = partsOf(bs, ITEM_GROUPS.length);
+    return parts ? groupsOf(oi, parts).size > 0 : itemSig(oi) !== bs;
+  };
+  /** @param {string} id */
+  const blockTouched = id => {
+    const ob = o.blk.get(id)?.b;
+    if (!ob) return false;
+    if (tree && !bBlk.has(id)) return true;
+    const f = tree ? blockFields(ob, bBlk.get(id)?.sig) : null;
+    if (f && f.length) return true;
+    return ob.items.some(it => !t.itm.has(it.id) && itemTouched(it.id));
+  };
+  /** @param {string} id */
+  const sessionTouched = id => {
+    const os = o.ses.get(id);
+    if (!os) return false;
+    if (tree && !bSes.has(id)) return true;
+    const bs = /** @type {any} */ (bSes.get(id));
+    if (bs && SESSION_KEYS.some(k => typeof bs[k] === "string" && fieldSig(os[k]) !== bs[k])) return true;
+    return os.blocks.some(b => !t.blk.has(b.id) && blockTouched(b.id));
+  };
+
+  // Séances gardées ; retirées du modèle mais adaptées pour l'élève : conflit, gardées par défaut (`rescuedS`).
+  const keepS = new Set(), rescuedS = new Set();
+  for (const id of new Set([...t.ses.keys(), ...o.ses.keys()])) {
+    const inT = t.ses.has(id), inO = o.ses.has(id);
+    if (kept(inT, inO, () => containerInBase("s", id))) { keepS.add(id); continue; }
+    if (inT || !inO || containerInBase("s", id) !== true || !sessionTouched(id)) continue;
+    const os = /** @type {Session} */ (o.ses.get(id));
+    const n = os.blocks.reduce((k, b) => k + b.items.length, 0);
+    if (!clash({ key: `sr:${id}`, kind: "session-gone", where: "", what: sesName(id), mine: `${n} ${n > 1 ? "exercices" : "exercice"}`, theirs: "" })) {
+      keepS.add(id);
+      rescuedS.add(id);
+    }
+  }
   /** @type {Map<string, string>} bloc → séance */
   const blockAt = new Map();
+  const rescuedB = new Set();
   for (const id of new Set([...t.blk.keys(), ...o.blk.keys()])) {
     const tb = t.blk.get(id), ob = o.blk.get(id);
-    if (!kept(!!tb, !!ob, () => containerInBase("b", id))) continue;
+    let ok = kept(!!tb, !!ob, () => containerInBase("b", id));
+    if (!ok && !tb && ob && keepS.has(ob.parent) && containerInBase("b", id) === true) {
+      // Dans une séance gardée pour l'élève : gardé avec elle ; sinon, adapté pour l'élève : conflit, gardé par défaut.
+      if (rescuedS.has(ob.parent)) ok = true;
+      else if (blockTouched(id)) {
+        const names = ob.b.items.map(i => i.name);
+        const mine = ob.b.type === "texte" && ob.b.text ? `« ${clip(ob.b.text, 50)} »` : names.length > 3 ? `${names.slice(0, 3).join(", ")}…` : names.join(", ");
+        ok = !clash({ key: `br:${id}`, kind: "block-gone", where: sesName(ob.parent), what: blockName(ob.b), mine, theirs: "" });
+      }
+      if (ok) rescuedB.add(id);
+    }
+    if (!ok) continue;
     const at = placeOf(tb && tb.parent, ob && ob.parent, bBlk.get(id)?.parent, keepS);
     if (at) blockAt.set(id, at);
   }
@@ -834,34 +1067,107 @@ export function mergeCopy(template, copy, now) {
   const itemAt = new Map();
   for (const id of new Set([...t.itm.keys(), ...o.itm.keys()])) {
     const ti = t.itm.get(id), oi = o.itm.get(id);
-    if (!kept(!!ti, !!oi, () => (known ? bItm.has(id) : null))) continue;
+    let ok = kept(!!ti, !!oi, () => (known ? bItm.has(id) : null));
+    if (!ok && !ti && oi && known && bItm.has(id) && blockAt.has(oi.parent)) {
+      if (rescuedB.has(oi.parent)) ok = true;
+      else if (itemTouched(id)) ok = !clash({ key: `ir:${id}`, kind: "item-gone", where: sesName(blockAt.get(oi.parent)), what: oi.it.name, mine: itemLine(oi.it), theirs: "" });
+    }
+    if (!ok) continue;
     const at = placeOf(ti && ti.parent, oi && oi.parent, bItm.get(id)?.parent, blockAt);
     if (at) itemAt.set(id, at);
   }
   /** @param {Map<string, string>} m @param {string} parent */
   const kids = (m, parent) => new Set([...m].filter(([, p]) => p === parent).map(([id]) => id));
+  /**
+   * Ordre des enfants d'un parent, conflit noté. @param {string} key @param {string} where @param {string} what
+   * @param {Set<string>} keep @param {string[]|null} base @param {string[]} mine @param {string[]} theirs @param {(id: string) => string} nameOf
+   */
+  const orderOf = (key, where, what, keep, base, mine, theirs, nameOf) => {
+    const r = mergeOrder(keep, base, mine, theirs, theirsWins.has(key));
+    if (!r.clash) return r.order;
+    const list = (/** @type {string[]} */ ids) => { const n = ids.map(nameOf); return n.length > 5 ? `${n.slice(0, 5).join(", ")}…` : n.join(", "); };
+    const a = mergeOrder(keep, base, mine, theirs, false).order, b = mergeOrder(keep, base, mine, theirs, true).order;
+    clash({ key, kind: "order", where, what, mine: list(a), theirs: list(b) });
+    return r.order;
+  };
 
-  /** @param {string} id @returns {Item} */
-  const itemOf = id => {
-    const ti = t.itm.get(id)?.it, oi = o.itm.get(id)?.it;
-    if (!ti || !oi) return /** @type {Item} */ (ti || oi);
-    const bs = bItm.get(id)?.sig;
-    // Le modèle ne l'a pas changé depuis la base : la version de l'élève, telle quelle.
-    if (bs !== undefined && bs === itemSig(ti)) return oi;
+  /** Version d'un exercice copié pour l'élève, sans base utilisable : celle du modèle, ses charge, alternatives et vidéo. @param {Item} ti @param {Item} oi */
+  const legacy = (ti, oi) => {
     const x = { ...ti };
     if (typeof oi.kg === "number" && Number.isFinite(oi.kg)) x.kg = oi.kg;
     if (Array.isArray(oi.alternatives) && oi.alternatives.length) x.alternatives = oi.alternatives;
     if (!x.videoUrl && oi.videoUrl) x.videoUrl = oi.videoUrl;
     return x;
   };
-  /** @param {string} id @returns {Block} */
-  const blockOf = id => {
-    const tb = t.blk.get(id)?.b, ob = o.blk.get(id)?.b;
+  /** @param {string} id @param {string} sid @returns {Item} */
+  const itemOf = (id, sid) => {
+    const ti = t.itm.get(id)?.it, oi = o.itm.get(id)?.it;
+    if (!ti || !oi) return /** @type {Item} */ (ti || oi);
+    const bs = bItm.get(id)?.sig;
+    if (bs === undefined) return legacy(ti, oi);
+    const where = sesName(sid), key = `i:${id}`;
+    const parts = partsOf(bs, ITEM_GROUPS.length);
+    if (!parts) {
+      // Copie plus ancienne : une empreinte pour tout l'exercice (sans charge ni alternatives).
+      const ts = itemSig(ti), os = itemSig(oi);
+      if (ts === bs) return oi;
+      if (os === bs || ts === os) return legacy(ti, oi);
+      return clash({ key, kind: "item", where, what: oi.name, mine: itemLine(oi), theirs: itemLine(legacy(ti, oi)) }) ? legacy(ti, oi) : oi;
+    }
+    const tg = groupsOf(ti, parts), og = groupsOf(oi, parts);
+    if (!tg.size) return oi;
+    if (!og.size) return ti;
+    // Exercice remplacé d'un côté, modifié de l'autre : ses réglages ne vont pas à l'autre exercice. Tout l'un ou tout l'autre.
+    if ((tg.has("ex") || og.has("ex")) && short(ITEM_GROUPS[0].v(ti)) !== short(ITEM_GROUPS[0].v(oi))) {
+      return clash({ key, kind: "swap", where, what: oi.name, mine: itemLine(oi), theirs: itemLine(ti) }) ? ti : oi;
+    }
+    const mine = /** @type {any} */ ({ ...oi }), theirs = /** @type {any} */ ({ ...oi });
+    /** @type {string[]} */
+    const both = [];
+    for (const g of ITEM_GROUPS) {
+      if (!tg.has(g.k)) continue;
+      const differ = og.has(g.k) && short(g.v(ti)) !== short(g.v(oi));
+      for (const f of g.f) {
+        if (!differ) setField(mine, ti, f);
+        setField(theirs, ti, f);
+      }
+      if (differ) both.push(g.k);
+    }
+    if (!both.length) return mine;
+    return clash({ key, kind: "item", where, what: oi.name, mine: groupsLine(mine, both), theirs: groupsLine(theirs, both) }) ? theirs : mine;
+  };
+  /** Réglages d'un bloc présent des deux côtés. @param {string} id @param {string} sid @param {Block} tb @param {Block} ob @returns {Block} */
+  const settingsOf = (id, sid, tb, ob) => {
     const bs = bBlk.get(id)?.sig;
-    const own = /** @type {Block} */ (tb && ob ? (bs !== undefined && bs === blockSig(tb) ? ob : tb) : tb || ob);
+    // Base inconnue (copie plus ancienne) : les réglages du modèle, comme avant.
+    if (bs === undefined) return tb;
+    const where = sesName(sid), key = `b:${id}`;
+    const tf = /** @type {string[]} */ (blockFields(tb, bs)), of = /** @type {string[]} */ (blockFields(ob, bs));
+    if (!tf.length) return ob;
+    if (!of.length || blockSig(tb) === blockSig(ob)) return tb;
+    // Base d'un seul tenant, ou type changé d'un côté : tout le bloc de l'un ou de l'autre.
+    if (tf[0] === "*" || ((tf.includes("type") || of.includes("type")) && tb.type !== ob.type)) {
+      return clash({ key, kind: "block", where, what: blockName(ob), mine: blockLine(ob), theirs: blockLine(tb) }) ? tb : ob;
+    }
+    const mine = /** @type {any} */ ({ ...ob }), theirs = /** @type {any} */ ({ ...ob });
+    let differ = false;
+    for (const k of tf) {
+      const d = of.includes(k) && short(/** @type {any} */ (tb)[k]) !== short(/** @type {any} */ (ob)[k]);
+      if (!d) setField(mine, tb, k);
+      setField(theirs, tb, k);
+      differ = differ || d;
+    }
+    if (!differ) return mine;
+    return clash({ key, kind: "block", where, what: blockName(ob), mine: blockLine(mine), theirs: blockLine(theirs) }) ? theirs : mine;
+  };
+  /** @param {string} id @param {string} sid @returns {Block} */
+  const blockOf = (id, sid) => {
+    const tb = t.blk.get(id)?.b, ob = o.blk.get(id)?.b;
+    const own = /** @type {Block} */ (tb && ob ? settingsOf(id, sid, tb, ob) : tb || ob);
     const base = tree && bBlk.has(id) ? bBlk.get(id)?.items || [] : null;
-    const items = mergeOrder(kids(itemAt, id), base, idsOf(ob && ob.items), idsOf(tb && tb.items)).map(itemOf);
-    return { ...own, items };
+    const order = orderOf(`o:${id}`, sesName(sid), `Ordre des exercices (${blockName(own)})`, kids(itemAt, id), base,
+      idsOf(ob && ob.items), idsOf(tb && tb.items), itemName);
+    return { ...own, items: order.map(i => itemOf(i, sid)) };
   };
   /** @param {string} id @returns {Session} */
   const sessionOf = id => {
@@ -869,35 +1175,59 @@ export function mergeCopy(template, copy, now) {
     /** @type {any} */
     const s = { ...(ts || os) };
     if (ts && os) {
-      const bs = bSes.get(id);
+      const bs = /** @type {any} */ (bSes.get(id));
+      /** @type {string[]} */
+      const both = [];
       for (const k of SESSION_KEYS) {
         const sg = bs && bs[k];
-        // Le modèle n'a pas changé ce champ depuis la base : celui de l'élève.
-        const v = sg !== undefined && sg === fieldSig(ts[k]) ? os[k] : ts[k];
-        if (v === undefined || v === "") delete s[k];
-        else s[k] = v;
+        const tv = /** @type {any} */ (ts)[k], ov = /** @type {any} */ (os)[k];
+        // Base inconnue : le modèle (comme avant). Modèle inchangé : l'élève. Seul le modèle a changé : le modèle.
+        const theirs = typeof sg !== "string" || (sg !== fieldSig(tv) && (sg === fieldSig(ov) || fieldSig(ov) === fieldSig(tv)));
+        if (typeof sg === "string" && sg !== fieldSig(tv) && !theirs) both.push(k);
+        setField(s, theirs ? ts : os, k);
+      }
+      if (both.length) {
+        const mine = { ...s }, other = { ...s };
+        for (const k of both) setField(other, ts, k);
+        if (clash({ key: `s:${id}`, kind: "session", where: "", what: sesName(id), mine: sessionLine(mine, both), theirs: sessionLine(other, both) })) {
+          for (const k of both) setField(s, ts, k);
+        }
       }
     }
     const base = tree && bSes.has(id) ? idsOf(bSes.get(id)?.blocks) : null;
-    s.blocks = mergeOrder(kids(blockAt, id), base, idsOf(os && os.blocks), idsOf(ts && ts.blocks)).map(blockOf);
+    const blocks = orderOf(`o:${id}`, sesName(id), "Ordre des blocs", kids(blockAt, id), base, idsOf(os && os.blocks), idsOf(ts && ts.blocks),
+      b => { const x = (o.blk.get(b) || t.blk.get(b))?.b; return x ? blockName(x) : "Bloc"; });
+    s.blocks = blocks.map(b => blockOf(b, id));
     return s;
   };
-  const sessions = mergeOrder(keepS, tree ? idsOf(tree) : null, idsOf(O.sessions), idsOf(T.sessions)).map(sessionOf);
+  const order = orderOf("o:", "", "Ordre des séances", keepS, tree ? idsOf(tree) : null, idsOf(O.sessions), idsOf(T.sessions), sesName);
+  const sessions = order.map(sessionOf);
 
   /** @type {any} */
   const next = { ...T, sessions, schedule: old.schedule ? O.schedule : T.schedule, version: O.version };
-  // En-tête : la valeur de l'élève tant que le modèle n'a pas changé ce champ depuis la base. Copie sans empreinte
-  // d'en-tête : sa durée reste (un cycle en cours ne change pas de fin à l'aveugle), le reste suit le modèle.
+  // En-tête : la valeur de l'élève tant que le modèle n'a pas changé ce champ depuis la base ; changé des deux côtés :
+  // conflit (celle de l'élève par défaut). Copie sans empreinte d'en-tête : sa durée reste (un cycle en cours ne
+  // change pas de fin à l'aveugle), le reste suit le modèle.
   const head = /** @type {Record<string, string>|undefined} */ (O.templateHead);
   const cur = /** @type {Record<string, string>} */ (T.templateHead || {});
+  const own = /** @type {Record<string, string>} */ (headSig(O));
   for (const k of HEAD_KEYS) {
-    const mine = head && typeof head[k] === "string" ? head[k] === cur[k] : k === "weeks";
-    if (!mine) continue;
-    const v = /** @type {any} */ (O)[k];
-    if (v === undefined || v === null || v === "") delete next[k];
-    else next[k] = v;
+    const b = head && typeof head[k] === "string" ? head[k] : undefined;
+    const mine = b === undefined ? k === "weeks"
+      : b === cur[k] ? true
+        : own[k] === b || own[k] === cur[k] ? false
+          : !clash({ key: `h:${k}`, kind: "head", where: "", what: HEAD_LABEL[k] || k, mine: headLine(O, k), theirs: headLine(T, k) });
+    if (mine) setField(next, O, k);
   }
-  return repairProgram(next);
+  return { program: repairProgram(next), conflicts };
+}
+
+/**
+ * Fusion à trois voies (voir `mergeCopyDetail`), conflits tranchés pour l'élève : sa version reste.
+ * @param {Program} template @param {Program} copy @param {number} [now] @returns {Program}
+ */
+export function mergeCopy(template, copy, now) {
+  return mergeCopyDetail(template, copy, now).program;
 }
 
 /* ================= Descriptions ================= */

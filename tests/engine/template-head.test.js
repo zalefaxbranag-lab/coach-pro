@@ -73,10 +73,20 @@ test("propagation : durée prolongée, nom et notes de l'élève gardés tant qu
   assert.deepEqual([p.weeks, p.name, p.notes, p.sessions[0].blocks[1].items[1].sets], [12, "Full body de Julie", "Pour toi : genou d'abord.", 4]);
   assert.deepEqual(p.templateHead, headSig(repairProgram(/** @type {Program} */ (E.templateOf(w, "tpl_coach")))), "empreinte à jour");
   assert.deepEqual(E.propagationPreview(w, "tpl_coach"), [], "à jour");
-  // Le modèle change sa durée, son nom et ses notes : ses changements l'emportent, comme pour un exercice qu'il change.
+  // Le modèle change sa durée, son nom et ses notes, que le coach avait aussi changés pour Julie : ceux de Julie restent
+  // (trois conflits, tranchés pour elle par défaut) ; « prendre » (take) donne ceux du modèle.
   w = editTemplate(w, t => { t.weeks = 10; t.name = "Full body maison, version 2"; t.notes = "Trois séances, un jour de repos entre deux."; }, T(MON, 14));
-  assert.deepEqual(labels(w), ["Nom : Full body de Julie → Full body maison, version 2", "Durée : 12 semaines → 10 semaines", "Notes du programme modifiées"]);
-  w = E.propagateTemplate(w, { templateId: "tpl_coach" }, T(MON, 15));
+  assert.deepEqual(labels(w), []);
+  const conflicts = E.propagationPreview(w, "tpl_coach")[0].conflicts;
+  assert.deepEqual(conflicts.map(c => [c.key, c.mine, c.theirs]), [
+    ["h:name", "« Full body de Julie »", "« Full body maison, version 2 »"],
+    ["h:weeks", "12 semaines", "10 semaines"],
+    ["h:notes", "« Pour toi : genou d'abord. »", "« Trois séances, un jour de repos entre deux. »"],
+  ]);
+  const take = { [p.id]: conflicts.map(c => c.key) };
+  assert.deepEqual(E.propagationPreview(w, "tpl_coach", take).flatMap(e => e.changes.map(c => c.label)),
+    ["Nom : Full body de Julie → Full body maison, version 2", "Durée : 12 semaines → 10 semaines", "Notes du programme modifiées"]);
+  w = E.propagateTemplate(w, { templateId: "tpl_coach", take }, T(MON, 15));
   p = /** @type {Program} */ (E.programFor(w, "julie"));
   assert.deepEqual([p.weeks, p.name, p.notes], [10, "Full body maison, version 2", "Trois séances, un jour de repos entre deux."]);
   // Puis la durée seule : le nom et les notes (désormais ceux du modèle) ne bougent pas.
@@ -85,11 +95,15 @@ test("propagation : durée prolongée, nom et notes de l'élève gardés tant qu
   assert.deepEqual(labels(w), ["Notes du programme modifiées"]);
   w = E.propagateTemplate(w, { templateId: "tpl_coach" }, T(MON, 18));
   assert.equal(E.programFor(w, "julie")?.weeks, 14);
-  // Un modèle sans durée qui en reçoit une : elle est proposée ; une durée retirée par le modèle aussi.
+  // Le modèle retire sa durée alors que celle de Julie a été prolongée : la sienne reste, sauf si le coach prend celle du modèle.
   w = editTemplate(w, t => { delete t.weeks; }, T(MON, 19));
-  assert.deepEqual(labels(w), ["Durée : 14 semaines → non précisée"]);
-  w = E.propagateTemplate(w, { templateId: "tpl_coach" }, T(MON, 20));
+  assert.deepEqual(labels(w), []);
+  assert.deepEqual(E.propagationPreview(w, "tpl_coach")[0].conflicts.map(c => [c.key, c.mine, c.theirs]), [["h:weeks", "14 semaines", "sans durée"]]);
+  w = E.propagateTemplate(w, { templateId: "tpl_coach", take: { [p.id]: ["h:weeks"] } }, T(MON, 20));
   assert.equal(E.programFor(w, "julie")?.weeks, undefined);
+  // Un modèle sans durée qui en reçoit une, Julie n'y ayant plus touché : elle est proposée.
+  w = editTemplate(w, t => { t.weeks = 6; }, T(MON, 21));
+  assert.deepEqual(labels(w), ["Durée : non précisée → 6 semaines"]);
 });
 
 test("« Prolonger de 4 semaines » (K7), puis un changement du modèle : la fin du cycle ne bouge pas", () => {
