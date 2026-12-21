@@ -263,6 +263,8 @@ export const answerRecovery = cmd((w, a, now) => {
 
 /** Une séance se déplace d'aujourd'hui à 13 jours plus loin. */
 export const MOVE_DAYS = 13;
+/** Fenêtre où deux déplacements d'une même séance se fondent en un seul message (30 min). */
+const MOVE_MERGE_MS = 30 * 60000;
 
 /**
  * Présentiel ce jour-là (élève en présentiel, ou jour `coachDays` d'un hybride ; une séance déplacée garde le
@@ -347,8 +349,24 @@ export const moveSession = cmd((w, a, now) => {
   const what = laSeance(opt.name);
   // Le fil est celui de l'élève : « Léa a déplacé la séance B… », sans « de Julie » (comme « Léa a validé : … »).
   const who = by === "coach" ? coach : first;
+  // Déplacements d'une même séance faits à la suite, par la même personne (rien d'autre dans le fil entre-temps, moins
+  // de 30 min) : un seul message, du jour d'origine au dernier jour choisi ; revenue à son jour d'origine, plus rien
+  // n'est dit (CR-14 : une hésitation n'envoie pas trois messages à l'élève).
+  const thread = arr(x.messages).filter(m => m && m.clientId === c.id);
+  const last = thread[thread.length - 1];
+  const prev = last && last.kind === "evenement" && last.from === "app" && last.move && last.move.from === origin
+    && last.move.by === by && last.move.sessionId === sid && now - last.at >= 0 && now - last.at <= MOVE_MERGE_MS ? last : null;
+  if (prev && back) return { ...x, messages: arr(x.messages).filter(m => m !== prev) };
+  /** @type {Message['move']} */
+  const move = { from: origin, to: a.to, sessionId: sid, by };
+  if (prev) {
+    /** @type {Message} */
+    const merged = { ...prev, at: now, move, text: `${who} a déplacé ${what} du ${jourLong(origin)} au ${jourLong(a.to)}.` };
+    delete merged.seenAt;
+    return { ...x, messages: arr(x.messages).map(m => (m === prev ? merged : m)) };
+  }
   const text = back ? `${who} a remis ${what} au ${jourLong(a.to)}.` : `${who} a déplacé ${what} du ${jourLong(a.from)} au ${jourLong(a.to)}.`;
-  return addMessage(x, { clientId: c.id, from: "app", at: now, kind: "evenement", text }, now);
+  return addMessage(x, { clientId: c.id, from: "app", at: now, kind: "evenement", text, ...(back ? {} : { move }) }, now);
 });
 
 /**

@@ -263,38 +263,77 @@ function walk(client, program, days, rules, today, overrides) {
       if (i >= 0) { round = { a: i, done: 0, n: 0 }; break; }
     }
   }
+  // Premier jour rejoué (au plus un an avant la fenêtre, jamais avant le programme).
+  const firstDn = Math.max(progDn, startDn - 366);
+  // Séances déplacées (rythme fixe), CR-02 : la séance garde SA place dans l'ordre du programme, celle de son jour
+  // d'origine (« créneau » du départ) ; le jour d'arrivée la montre sans faire avancer l'ordre. Les autres jours gardent
+  // donc leur séance, que le déplacement aille en avant ou en arrière. Un déplacement compte s'il est « tenu » : jour
+  // d'arrivée à venir (ou aujourd'hui), ou passé avec une séance comptée (celle-ci prend la place du départ dans l'ordre).
+  // Arrivée passée sans séance : la règle du coach s'applique ce jour-là (comme une séance manquée), rien n'est compté au
+  // départ ; entre un départ et une arrivée plus loin, la séance reste gardée pour son jour d'arrivée.
+  /** @typedef {{f:number, t:number, sid:string, kept:boolean, vsid:string|null}} Pair */
+  /** Départs (clé : jour de départ) et arrivées (clé : jour d'arrivée) des déplacements valides. @type {Map<number, Pair>} */
+  const pairOut = new Map();
+  /** @type {Map<number, Pair>} */
+  const pairIn = new Map();
+  /** Séances gardées entre un départ et une arrivée manquée plus loin. @type {{from:number, to:number, sid:string}[]} */
+  const holds = [];
+  if (fixed && n) {
+    for (const k in days) {
+      if (!isKey(k)) continue;
+      const f = dn(k);
+      if (f < firstDn || f > endDn) continue;
+      const o = days[k] && days[k].moveOut;
+      if (!o || typeof o !== "object" || !isKey(o.to) || o.to === k) continue;
+      const t = dn(o.to);
+      if (t < firstDn || t > endDn) continue;
+      // L'arrivée doit pointer vers ce départ (et ce départ ne pas avoir de séance comptée : voir `moveAt`).
+      const m = moveAt(days, o.to);
+      if (!m || m.kind !== "in" || m.from !== k || !m.sessionId || !ids.includes(m.sessionId)) continue;
+      const tDay = days[o.to];
+      /** Séances du jour d'arrivée qui comptent pour le programme, dans l'ordre (aujourd'hui : en cours comprise). */
+      const tLogs = t <= todayDn ? counted(tDay).filter(l => ofProgram(t, l)) : [];
+      if (t === todayDn) { const op = logsOf(tDay).find(l => l.status === "en_cours"); if (op && !tLogs.includes(op) && ofProgram(t, op)) tLogs.push(op); }
+      let kept, vsid;
+      if (tLogs.length) { kept = true; vsid = ids.includes(tLogs[0].sessionId) ? tLogs[0].sessionId : null; }
+      else if (t < todayDn || (t === todayDn && tDay && tDay.sick)) { kept = false; vsid = null; }
+      else { kept = true; vsid = m.sessionId; }
+      /** @type {Pair} */
+      const p = { f, t, sid: m.sessionId, kept, vsid };
+      pairOut.set(f, p); pairIn.set(t, p);
+      if (!kept && f < t) holds.push({ from: f, to: t, sid: m.sessionId });
+    }
+  }
+  /** Le jour d est le départ d'un déplacement tenu : sa séance prend sa place dans l'ordre. @param {number} d */
+  const stepOut = d => { const p = pairOut.get(d); if (p && p.kept && p.vsid) round = step(round, p.vsid, ids); };
   // Tour en cours avant la fenêtre : rejoué depuis les séances faites (au plus un an).
   // started : au moins une séance du programme comptée. Avant, une séance prévue et pas faite n'applique aucune règle :
   // l'élève n'a pas encore commencé, rien n'est « en retard », la première séance reste la première (ED-18).
   let started = progDn < startDn - 366;
   if (n) {
-    for (let d = Math.max(progDn, startDn - 366); d < startDn; d++) {
+    for (let d = firstDn; d < startDn; d++) {
+      stepOut(d);
       const day = days[kn(d)];
-      if (day) for (const l of counted(day)) if (ofProgram(d, l)) { started = true; if (ids.includes(l.sessionId)) round = step(round, l.sessionId, ids); }
+      // Jour d'arrivée tenu : sa première séance a déjà sa place (au départ).
+      let held = !!(pairIn.get(d) || { kept: false }).kept;
+      if (day) for (const l of counted(day)) if (ofProgram(d, l)) { started = true; if (held) { held = false; continue; } if (ids.includes(l.sessionId)) round = step(round, l.sessionId, ids); }
     }
   }
-  // Séances déplacées (rythme fixe) : chaque jour d'arrivée garde sa séance ; avant lui, les jours d'entraînement prennent
-  // les suivantes de l'ordre (« jeudi → samedi » ne fait pas glisser la séance de jeudi à vendredi).
-  /** @type {{d:number, sid:string}[]} */
-  const holds = [];
-  if (fixed && n) {
-    for (const k in days) {
-      if (!isKey(k)) continue;
-      const d = dn(k);
-      if (d < startDn || d > endDn) continue;
-      const m = moved(d);
-      if (m && m.kind === "in" && m.sessionId && ids.includes(m.sessionId)) holds.push({ d, sid: m.sessionId });
-    }
-  }
-  /** Séance suivante de l'ordre au jour d, hors séances gardées pour un jour d'arrivée plus loin. @param {number} d */
+  /** Séance suivante de l'ordre au jour d, hors séance gardée pour une arrivée plus loin. @param {number} d */
   const nextOf = d => {
     if (!holds.length) return pending(round, ids);
     const skip = new Set();
-    for (const h of holds) if (h.d > d) skip.add(h.sid);
+    for (const h of holds) if (h.from < d && d < h.to) skip.add(h.sid);
     return pendingExcept(round, ids, skip);
   };
-  /** Séance prévue le jour d : celle déplacée ici si elle reste à faire dans le tour, sinon `nextOf`. @param {number} d */
+  /**
+   * Séance prévue le jour d : celle déplacée ici (toujours, pour un déplacement valide) ; arrivée sans départ connu (rythme
+   * changé depuis) : celle déplacée ici si elle reste à faire dans le tour ; sinon la suivante de l'ordre.
+   * @param {number} d
+   */
   const pick = d => {
+    const p = pairIn.get(d);
+    if (p) return p.sid;
     const m = moved(d);
     if (m && m.kind === "in" && m.sessionId && ids.includes(m.sessionId) && !doneIn(round, m.sessionId, ids)) return m.sessionId;
     return nextOf(d);
@@ -311,6 +350,8 @@ function walk(client, program, days, rules, today, overrides) {
       lagToday = fixed ? lag : Math.max(0, perWeek - doneWeek - (8 - wd));
     }
     if (!active || !n) { out.push({ date: key, kind: "repos", status: "repos" }); prevSession = false; continue; }
+    // Départ d'un déplacement tenu : la séance partie prend ici sa place dans l'ordre (le jour lui-même est au repos).
+    stepOut(d);
     const done = past || isToday ? counted(day) : [];
     // Aujourd'hui, une séance en cours passe devant (deuxième séance de la journée) ; sinon la première faite. Une séance
     // en cours compte déjà dans la projection (on suppose qu'elle sera finie).
@@ -335,6 +376,8 @@ function walk(client, program, days, rules, today, overrides) {
       // (jour de repos, deuxième séance) mettent en avance. Séance d'avant l'assignation (ancien programme) : elle reste
       // faite, sans compter pour le nouveau.
       let first = true;
+      // Jour d'arrivée d'un déplacement : la première séance a déjà sa place dans l'ordre (au jour de départ).
+      let held = !!(pairIn.get(d) || { kept: false }).kept;
       for (const l of steps) {
         if (!ofProgram(d, l)) continue;
         started = true;
@@ -343,7 +386,8 @@ function walk(client, program, days, rules, today, overrides) {
           if (catchup && !train && sid === catchup.sid) catchup = null;
           else if (!train || !first) lag -= 1;
         }
-        if (sid) round = step(round, sid, ids);
+        if (sid && !held) round = step(round, sid, ids);
+        held = false;
         miss = 0; express = false; first = false;
       }
       doneWeek += steps.length; prevSession = true;
@@ -417,7 +461,9 @@ function walk(client, program, days, rules, today, overrides) {
         else if (discovery && !inPersonAt(d)) { e.express = true; e.discovery = true; }
         discovery = false;
         out.push(e);
-        round = step(round, pid, ids); express = false; prevSession = true; doneWeek++;
+        // Séance déplacée ici : sa place dans l'ordre est au jour de départ (`stepOut`).
+        if (!pairIn.has(d)) round = step(round, pid, ids);
+        express = false; prevSession = true; doneWeek++;
         continue;
       }
       out.push(mv && mv.kind === "out" ? { date: key, kind: "repos", status: "repos", movedTo: mv.to } : { date: key, kind: "repos", status: "repos" }); prevSession = false; continue;
