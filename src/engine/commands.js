@@ -26,7 +26,7 @@ import { agenda, progressOf, scheduleOf, moveAt } from "./agenda.js";
 import {
   normRules, rulesOf, cleanClientRules, isNum, clientOf, daysOf, programFor, todayOf, tzOf, coachTzOf, at, shift, gap, dn, wdn, isKey,
   cleanId, findSessionAny, sessionItems, logsOf, setsOf, openLog, countsForAgenda, validTz, dayKeyOf, logDays, num, LIVE_MS, endDot,
-  programStart, awaitingInvite, hasCounted,
+  programStart, awaitingInvite, hasCounted, inPersonOn,
 } from "./util.js";
 import { laSeance, effortWordLow } from "./words.js";
 import { arr, newId, addMessage, decisionOf, patchDecision } from "./ops.js";
@@ -267,14 +267,12 @@ export const MOVE_DAYS = 13;
 const MOVE_MERGE_MS = 30 * 60000;
 
 /**
- * Présentiel ce jour-là (élève en présentiel, ou jour `coachDays` d'un hybride ; une séance déplacée garde le
- * présentiel de son jour d'origine). @param {Client} c @param {Record<string, Day>} days @param {string} key
+ * Présentiel ce jour-là : la règle commune (`inPersonOn`), avec le jour d'origine d'une séance déplacée ici.
+ * @param {Client} c @param {Record<string, Day>} days @param {string} key
  */
-function inPersonOn(c, days, key) {
-  if (c.format === "presentiel") return true;
-  if (c.format !== "hybride" || !Array.isArray(c.coachDays)) return false;
+function inPersonAt(c, days, key) {
   const m = moveAt(days, key);
-  return c.coachDays.includes(wdn(dn(m && m.kind === "in" ? m.from : key)));
+  return inPersonOn(c, key, m && m.kind === "in" ? m.from : null);
 }
 
 /**
@@ -294,7 +292,7 @@ export function moveOptions(w, clientId, from, now, by = "eleve") {
   if (awaitingInvite(c, days)) return null;
   const today = todayOf(c, now);
   if (from < today || gap(today, from) > MOVE_DAYS || hasCounted(days[from])) return null;
-  const inPerson = inPersonOn(c, days, from);
+  const inPerson = inPersonAt(c, days, from);
   if (inPerson && by !== "coach") return null;
   const ag = agenda(c, program, days, rulesOf(w, c.id), now, { decisions: w.decisions });
   const src = ag.days.find(d => d.date === from);

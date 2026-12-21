@@ -17,7 +17,7 @@ import { detectDanger } from "../../ai/safety.js";
 import { Button, LinkButton, Notice, TextArea, TopBar, Stat } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useStopScreen, useConfirm } from "../../ui/screen.js";
-import { RPE_SIMPLE, rpeWord, sessionRecords, tonnage, clock, countRecords, alertView, finishGate, painWord, sessionAbout, exerciseCount, endModeLine } from "./session-plan.js";
+import { RPE_SIMPLE, rpeWord, sessionRecords, tonnage, clock, countRecords, alertView, finishGate, painWord, sessionAbout, exerciseCount, endModeLine, workSetsOf } from "./session-plan.js";
 import { coachReceives, notReceivedLine, awareLine, alertLine } from "./coach-reach.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
@@ -66,7 +66,6 @@ export function FinishView({ mode, me, w, plan, log, onBack, onDone }) {
   voiceRef.current = voice;
   useEffect(() => () => { release(voiceRef.current?.url); setBusy("note-vocale", false); }, []);
   const sets = log.sets || [];
-  const planned = Math.max(plan.setsPlanned, sets.length);
   const prs = countRecords(sets);
   // Temps actif (EQ-17) : une séance quittée puis reprise des heures plus tard ne dure pas tout ce temps.
   const mins = E.activeMinutes(log, now) || 1;
@@ -75,6 +74,8 @@ export function FinishView({ mode, me, w, plan, log, onBack, onDone }) {
   const ec = exerciseCount(plan);
   const exPlanned = ec.total;
   const exTouched = ec.touched;
+  // Séance courte : la tuile « Séries » compte les séries des exercices, pas celles de l'échauffement (`workSetsOf`).
+  const work = workSetsOf(plan, sets);
   const modeLine = endModeLine(plan);
 
   /** @param {{blob: Blob, sec: number}|null} res */
@@ -137,7 +138,7 @@ export function FinishView({ mode, me, w, plan, log, onBack, onDone }) {
       <div class="page sa-finish">
         <div class=${cx("kpis", noRecTile && "three")}>
           <div class="card pad"><${Stat} k="Durée" v=${fmtDuration(mins)} /></div>
-          <div class="card pad"><${Stat} k="Séries" v=${level === "essentiel" ? String(sets.length) : html`${sets.length}<span class="sa-of"> / ${planned}</span>`} /></div>
+          <div class="card pad"><${Stat} k="Séries" v=${level === "essentiel" ? String(work.done) : html`${work.done}<span class="sa-of"> / ${work.planned}</span>`} /></div>
           ${!noRecTile && html`<div class="card pad"><${Stat} k="Records" v=${prs ? String(prs) : "—"} sub=${prs ? "" : "Pas cette fois"} /></div>`}
           ${level === "expert"
             ? html`<div class="card pad"><${Stat} k="Tonnage" v=${`${num(tonnage(sets), 0)} kg`} /></div>`

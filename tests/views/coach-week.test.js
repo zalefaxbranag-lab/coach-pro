@@ -190,3 +190,20 @@ test("liste : les suivis en pause et les invitations pas encore ouvertes ne comp
   assert.equal(followLine(/** @type {any} */ ({ clients: [] })), "0 élève suivi");
   assert.match(followText(invited), /^17\u00a0élèves suivis\u00a0· 1\u00a0en\u00a0pause\u00a0· 1\u00a0invitation en\u00a0attente$/);
 });
+
+test("présentiel : une seule règle du moteur (`inPersonOn`), pour l'agenda, les déplacements, la fiche et l'élève", () => {
+  const hyb = /** @type {any} */ ({ format: "hybride", coachDays: [6] });
+  assert.equal(E.inPersonOn(/** @type {any} */ ({ format: "presentiel" }), "2026-12-22"), true);
+  assert.equal(E.inPersonOn(/** @type {any} */ ({ format: "distance" }), "2026-12-26"), false);
+  assert.equal(E.inPersonOn(hyb, "2026-12-26"), true, "samedi au club");
+  assert.equal(E.inPersonOn(hyb, "2026-12-25"), false, "vendredi à distance");
+  assert.equal(E.inPersonOn(hyb, "2026-12-25", "2026-12-26"), true, "déplacée du samedi : reste un rendez-vous");
+  assert.equal(E.inPersonOn(hyb, "2026-12-26", "2026-12-25"), false, "déplacée au samedi depuis le vendredi : à distance");
+  assert.equal(E.inPersonOn(null, "2026-12-26"), false);
+  assert.equal(E.inPersonOn(/** @type {any} */ ({ format: "hybride" }), "2026-12-26"), false, "hybride sans jours au club");
+  // La fiche du coach dit la même chose que le moteur, jour par jour.
+  const mehdi = client(WORLD, "mehdi");
+  for (const d of E.agendaFor(WORLD, "mehdi", NOW).week.filter(x => x.kind === "seance")) {
+    assert.equal(inPersonOf(mehdi, d), E.inPersonOn(mehdi, d.date, d.movedFrom || null), d.date);
+  }
+});

@@ -154,6 +154,23 @@ export function exerciseCount(plan) {
 }
 
 /**
+ * Séries des exercices, pour la fin de séance : dans une séance courte (express, version découverte), l'échauffement
+ * compte à part, comme « 3 exercices + échauffement » partout ailleurs ; les séries du dérouillage ne s'ajoutent pas
+ * (6, pas 9). `planned` n'est jamais sous `done`.
+ * @param {{ express?: boolean, setsPlanned: number, items: { itemId?: string, blockType: string, sets: unknown[] }[] } | null | undefined} plan
+ * @param {{ itemId?: string }[]} sets
+ * @returns {{ done: number, planned: number }}
+ */
+export function workSetsOf(plan, sets) {
+  const list = Array.isArray(sets) ? sets : [];
+  if (!plan) return { done: list.length, planned: list.length };
+  const warm = new Set(plan.express ? plan.items.filter(it => it.blockType === "mobilite").map(it => String(it.itemId || "")) : []);
+  const done = warm.size ? list.filter(s => !warm.has(String((s && s.itemId) || ""))).length : list.length;
+  const planned = warm.size ? plan.items.filter(it => !warm.has(String(it.itemId || ""))).reduce((t, it) => t + it.sets.length, 0) : plan.setsPlanned;
+  return { done, planned: Math.max(planned, done) };
+}
+
+/**
  * Ce qu'on travaille dans la séance : son focus s'il est écrit (« Squat · développé couché · rowing »), sinon les
  * trois premiers exercices hors échauffement. Les sigles du coach restent tels quels (« Squat · HT au sol », CP-29).
  * @param {Session|undefined} session @param {{ items: { blockType: string, exerciseId?: string, name: string }[] }} plan

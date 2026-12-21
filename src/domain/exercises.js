@@ -603,6 +603,8 @@ const EASY = [
   "etirement-pectoraux", "fente-basse", "ytw",
 ];
 const EASY_RANK = new Map(EASY.map((id, i) => [id, i]));
+/** Exercice simple à apprendre et à doser (liste `EASY`) : ce qu'on propose à qui débute ou pour s'échauffer. @param {unknown} id */
+export const isEasy = id => typeof id === "string" && EASY_RANK.has(id);
 
 /**
  * Lecture d'un nom ou d'une requête dont les abréviations sont dépliées : les mots à trouver dans un nom, le matériel

@@ -13,7 +13,7 @@
  * de la règle pour le jour concerné.
  */
 import { dayName } from "../lib/dates.js";
-import { dn, kn, wdn, mondayDn, todayOf, normRules, dayWord, sessionOf, activeLog, countsForAgenda, isKey, clamp, isNum, programStart, logsOf, awaitingInvite, hasCounted } from "./util.js";
+import { dn, kn, wdn, mondayDn, todayOf, normRules, dayWord, sessionOf, activeLog, countsForAgenda, isKey, clamp, isNum, programStart, logsOf, awaitingInvite, hasCounted, inPersonOn } from "./util.js";
 import { laSeance, SeanceNom } from "./words.js";
 import { activeAlertsOf, alertTodayWhy } from "./alerts.js";
 import { painOf, isSeverePain, severePainWhy } from "./readiness.js";
@@ -234,12 +234,10 @@ function walk(client, program, days, rules, today, overrides) {
   // Invité pas encore arrivé (K11) : aucune séance prévue avant son arrivée.
   const active = (!client.status || client.status === "actif") && !awaitingInvite(client, days);
   const essentiel = client.level === "essentiel";
-  // Séances en présentiel (K8) : toutes pour un élève en présentiel, les jours `coachDays` pour un hybride.
-  const coachSet = new Set(client.format === "hybride" && Array.isArray(client.coachDays) ? client.coachDays : []);
-  /** @param {number} wd */
-  const inPerson = wd => client.format === "presentiel" || coachSet.has(wd);
-  /** Présentiel le jour d : une séance déplacée garde le présentiel de son jour d'origine. @param {number} d */
-  const inPersonAt = d => { const m = moved(d); return inPerson(m && m.kind === "in" ? wdn(dn(m.from)) : wdn(d)); };
+  // Séances en présentiel (K8) : la règle commune (`inPersonOn`) ; une séance déplacée garde le présentiel de son jour
+  // d'origine.
+  /** @param {number} d */
+  const inPersonAt = d => { const m = moved(d); return inPersonOn(client, kn(d), m && m.kind === "in" ? m.from : null); };
   const hasWeekendRest = fixed && (!trainSet.has(6) || !trainSet.has(7));
   // Toute première séance d'un élève Essentiel (CB-13) : une version découverte de 20 min (l'échauffement, puis trois
   // exercices de deux séries), pour découvrir sans s'épuiser. Jamais en présentiel (le coach la mène), jamais après une
@@ -476,7 +474,7 @@ function walk(client, program, days, rules, today, overrides) {
       const pid = pending(round, ids);
       /** @type {AgendaDay} */
       const e = { date: key, kind: "seance", status: isToday ? "aujourdhui" : "prevue", sessionId: pid, name: nameOf(pid) };
-      if (discovery && !inPerson(wd)) { e.express = true; e.discovery = true; }
+      if (discovery && !inPersonOn(client, key)) { e.express = true; e.discovery = true; }
       discovery = false;
       out.push(e);
       round = step(round, pid, ids); doneWeek++; prevSession = true;

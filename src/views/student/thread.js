@@ -256,7 +256,7 @@ function Thread({ base, me, coach, prefill }) {
         <div class="grow sb-chat-id">
           <h1 class="sb-chat-name clamp1">${`${coach.firstName} ${coach.lastName || ""}`.trim()}</h1>
           <div class="sb-chat-sub clamp1">${unreached
-            ? html`<${Icon} name="smartphone" /><span>Démo · rien ne part de ce téléphone</span>`
+            ? html`<${Icon} name="smartphone" /><span>Démo · rien ne part d'ici</span>`
             : delay ? html`<${Icon} name="clock" /><span>Répond ${delay}</span>` : `Ton coach${coach.proCard ? ` · ${coach.proCard}` : ""}`}</div>
         </div>
         <${IconButton} icon="sparkles" kind="soft" label=${`L'assistant de ${coachName}`} onClick=${() => nav.go(`${base}/assistant`)} />

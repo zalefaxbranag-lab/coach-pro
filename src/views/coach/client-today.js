@@ -8,7 +8,7 @@ import { fmtTime, fmtAgo, fmtDuration, dayShort, weekday, fmtShort, fmtDayRel, t
 import { kg as fmtKg, num, plural, eur } from "../../lib/format.js";
 import {
   todayFor, sessionInProgress, daysOf, tzOf, agendaFor, receiptsFor, undoDecision, dayWord, weightSeries, doneOf, clientOf, nutritionModeOf,
-  programFor, todayOf, logSessionForClient, painAnswered, activeMinutes, moveOptions, aJour, deJour, firstSessionPreview, plannedWord, decisionTitle, effortWordLow,
+  programFor, todayOf, logSessionForClient, painAnswered, activeMinutes, moveOptions, aJour, deJour, firstSessionPreview, plannedWord, decisionTitle, effortWordLow, inPersonOn,
 } from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
 import { zoneLabel } from "../../domain/zones.js";
@@ -424,16 +424,14 @@ export function dayStatus(d, mode) {
 }
 
 /**
- * Séance en présentiel ce jour-là : élève en présentiel, ou jour `coachDays` d'un hybride ; une séance déplacée garde
- * le présentiel de son jour d'origine. Même règle que la feuille de déplacement (`moveOptions(…).inPerson`) et que
- * l'agenda (séance jamais décalée) ; vérifiée contre `moveOptions` dans les tests.
+ * Séance en présentiel ce jour-là : la règle commune du moteur (`inPersonOn`) ; une séance déplacée garde le présentiel
+ * de son jour d'origine. La même que la feuille de déplacement (`moveOptions(…).inPerson`) et que l'agenda ; vérifiée
+ * contre `moveOptions` dans les tests.
  * @param {Client} client @param {import("../../engine/agenda.js").AgendaDay} d
  */
 export function inPersonOf(client, d) {
   if (!client || d.kind !== "seance") return false;
-  if (client.format === "presentiel") return true;
-  if (client.format !== "hybride" || !Array.isArray(client.coachDays)) return false;
-  return client.coachDays.includes(weekday(d.movedFrom || d.date));
+  return inPersonOn(client, d.date, d.movedFrom || null);
 }
 
 /**

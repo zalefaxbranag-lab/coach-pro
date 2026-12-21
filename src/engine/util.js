@@ -253,6 +253,19 @@ export function kn(n) {
 export const wdn = n => ((((n % 7) + 7 + 3) % 7) + 1);
 /** Lundi (numéro) de la semaine d'un numéro de jour. @param {number} n */
 export const mondayDn = n => n - (wdn(n) - 1);
+/**
+ * Séance en présentiel ce jour-là (K8) : élève en présentiel, ou jour `coachDays` d'un hybride. Une séance déplacée
+ * garde le présentiel de son jour d'origine (`from`). Une seule règle pour l'agenda, les déplacements, la fiche du
+ * coach et l'élève.
+ * @param {Client|null|undefined} c @param {string} key jour de la séance @param {string|null} [from] son jour d'origine, si elle a été déplacée
+ */
+export function inPersonOn(c, key, from = null) {
+  if (!c) return false;
+  if (c.format === "presentiel") return true;
+  if (c.format !== "hybride" || !Array.isArray(c.coachDays)) return false;
+  const k = isKey(from) ? from : key;
+  return isKey(k) && c.coachDays.includes(wdn(dn(k)));
+}
 /** Clé décalée de n jours (rapide). @param {string} key @param {number} n */
 export const shift = (key, n) => kn(dn(key) + n);
 /** Écart en jours de a à b (rapide). @param {string} a @param {string} b */

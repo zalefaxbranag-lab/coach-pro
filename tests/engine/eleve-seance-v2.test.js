@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import * as E from "../../src/engine/index.js";
 import { demoCoach } from "../../src/demo/simulate.js";
 import { tsAt } from "../../src/lib/dates.js";
-import { getExercise, isFeasible } from "../../src/domain/exercises.js";
+import { getExercise, isFeasible, isEasy } from "../../src/domain/exercises.js";
 import { HEALTH_RULE, zoneSafeAlternative, alternativeFor } from "../../src/engine/session.js";
 import { calibrageWhy } from "../../src/engine/progression.js";
 import { readinessMode, AVERAGE_FORM, prudentWhy } from "../../src/engine/readiness.js";
@@ -267,4 +267,28 @@ test("EN-11 la séance commencée garde la variante choisie avant le départ", (
   const during = E.todayFor(live, "emma", T(DAY, 18, 1));
   assert.deepEqual(during?.items.map(i => i.exerciseId), before?.items.map(i => i.exerciseId));
   assert.ok(logOf(live, DAY).subs.some((/** @type {any} */ s) => s.from === "squat-goblet" && s.to === "pont-fessier"));
+});
+
+test("Échauffement avec un genou à ménager : un remplaçant simple et sans matériel, jamais un renforcement plus dur", () => {
+  const w = world();
+  const plan = E.todayFor(w, "emma", T(DAY, 10));
+  assert.ok(plan && plan.discovery);
+  const warm = plan.items.filter(i => i.blockType === "mobilite");
+  assert.ok(warm.length >= 2, "l'échauffement est gardé");
+  const squat = plan.substitutions.find(s => s.from === "squat-pdc");
+  assert.ok(squat, "le squat de l'échauffement est remplacé");
+  assert.notEqual(squat.to, "pont-fessier-une-jambe", "pas un pont fessier sur une jambe pour se dérouiller");
+  const e = /** @type {any} */ (getExercise(squat.to));
+  assert.ok(e && !e.zones.includes("genou") && isFeasible(e.id, []), `${squat.to}`);
+  assert.ok(isEasy(e.id), `${e.id} : un exercice simple`);
+  // Même règle pour une séance entière (bloc de mobilité du début), et sans rien de libre : une mobilité douce.
+  const sid = /** @type {string} */ (E.agendaFor(w, "emma", T(DAY, 10))?.today.sessionId);
+  const whole = E.todayFor(w, "emma", T(DAY, 10), { sessionId: sid });
+  assert.ok(whole);
+  const s2 = whole.substitutions.find(s => s.from === "squat-pdc");
+  assert.ok(s2 && s2.to !== "pont-fessier-une-jambe", String(s2 && s2.to));
+  const item = /** @type {any} */ ({ id: "w", name: "Squat poids du corps", exerciseId: "squat-pdc" });
+  const all = new Set(["pont-fessier", "abduction-allongee"]);
+  const soft = zoneSafeAlternative(item, ["genou", "hanche"], null, all, { gentle: true });
+  assert.ok(soft && soft.soft, `mobilité douce : ${soft && soft.ex.id}`);
 });

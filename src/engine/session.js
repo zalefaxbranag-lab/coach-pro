@@ -4,7 +4,7 @@
  * raison, les remplacements d'exercices (zone douloureuse → alternative du coach, sinon retrait), et pour les niveaux
  * Complet et Expert les cibles nutrition du jour. Les valeurs sont préremplies depuis la dernière fois + progression.
  */
-import { getExercise, alternativesFor, defaultPrescription, isFeasible, bodyweightVariant, isDemanding, EQUIPMENT } from "../domain/exercises.js";
+import { getExercise, alternativesFor, defaultPrescription, isFeasible, bodyweightVariant, isDemanding, isEasy, EQUIPMENT } from "../domain/exercises.js";
 import { sessionMinutes } from "../domain/program.js";
 import { needsClearance, CLEARANCE_WAIT } from "../domain/health.js";
 import { isCareZone, zoneLabel } from "../domain/zones.js";
@@ -161,13 +161,25 @@ export function careZonesOf(client) {
  * région (jamais un exercice exigeant : sauts, pistol…), enfin une mobilité douce (`soft`). null : rien ne convient.
  * `opts.bare` (débutant, niveau Essentiel) : tant que son matériel n'est pas connu, ce qui se fait sans matériel passe
  * avant le reste de la bibliothèque (pont fessier au sol plutôt que hip thrust avec barre et banc, EN-11).
+ * `opts.gentle` (échauffement, bloc de mobilité) : seulement un exercice simple (`isEasy`), sans matériel, sinon une
+ * mobilité douce. On se dérouille : jamais un renforcement plus dur que ce qu'il remplace (pas de « Pont fessier une
+ * jambe » à la place du squat au poids du corps quand le genou est à ménager).
  * @param {Item} item @param {string[]} avoid @param {string[]|null} kit @param {Set<string>} taken
- * @param {{ bare?: boolean }} [opts]
+ * @param {{ bare?: boolean, gentle?: boolean }} [opts]
  * @returns {{ex:Exercise, byCoach:boolean, soft?:boolean}|null}
  */
 export function zoneSafeAlternative(item, avoid, kit, taken, opts = {}) {
   const fits = (/** @type {Exercise|undefined} */ e) => !!e && e.id !== item.exerciseId && !taken.has(e.id)
     && !e.zones.some(z => avoid.includes(z)) && (!kit || isFeasible(e.id, kit));
+  if (opts.gentle) {
+    const easy = (/** @type {Exercise|undefined} */ e) => !!e && fits(e) && isEasy(e.id) && isFeasible(e.id, []) && !isDemanding(e);
+    for (const a of Array.isArray(item.alternatives) ? item.alternatives : []) { const e = getExercise(a); if (e && easy(e)) return { ex: e, byCoach: true }; }
+    const from = getExercise(item.exerciseId);
+    const e = from ? alternativesFor(from.id, avoid, 400, { sameGear: true }).find(easy) : undefined;
+    if (e) return { ex: e, byCoach: false };
+    for (const id of SOFT) { const m = getExercise(id); if (m && fits(m)) return { ex: m, byCoach: false, soft: true }; }
+    return null;
+  }
   /** @type {Exercise[]} */
   const byCoach = [];
   for (const a of Array.isArray(item.alternatives) ? item.alternatives : []) { const e = getExercise(a); if (e && fits(e)) byCoach.push(e); }
@@ -509,7 +521,7 @@ function buildPlan(client, program, days, R, now, opts, carried) {
       /** @type {ReturnType<typeof zoneSafeAlternative>} */
       let alt;
       if (subZones.length && z.some(x => subZones.includes(x))) alt = alternativeFor(it, [...subZones, ...care], t, { bare });
-      else if (care.length && z.some(x => care.includes(x))) alt = zoneSafeAlternative(it, care, kit, t, { bare });
+      else if (care.length && z.some(x => care.includes(x))) alt = zoneSafeAlternative(it, care, kit, t, { bare, gentle: warmIds.has(it.id) });
       else continue;
       chosen.set(it.id, alt);
       if (alt) t.add(alt.ex.id);
@@ -555,7 +567,7 @@ function buildPlan(client, program, days, R, now, opts, carried) {
         } else if (care.length && !log && exId && zonesOf(exId).some(z => care.includes(z))) {
           // Zone à ménager : la variante qui l'épargne, d'office, avant de commencer (notée dans le journal au départ).
           const zone = /** @type {string} */ (zonesOf(exId).find(z => care.includes(z)));
-          const alt = preChosen(it.id) || zoneSafeAlternative(it, care, kit, taken, { bare });
+          const alt = preChosen(it.id) || zoneSafeAlternative(it, care, kit, taken, { bare, gentle: b.type === "mobilite" });
           if (!alt) { removed.push({ itemId: it.id, name, why: `Retiré : ${name} sollicite ${zoneLe(zone)}, une zone à ménager, et aucune variante ne l'épargne.`, rule: HEALTH_RULE }); continue; }
           sub = { from: exId, fromName: name, to: alt.ex.id, toName: alt.ex.name, why: `${zoneLabel(zone)} à ménager : ${name} → ${alt.ex.name}${alt.soft ? " (mobilité douce)" : alt.byCoach ? (coach ? `, l'alternative prévue par ${coach}` : ", l'alternative prévue dans ton programme") : ""}.`, rule: HEALTH_RULE };
         } else if (kit && !log && exId && getExercise(exId) && !isFeasible(exId, kit)) {

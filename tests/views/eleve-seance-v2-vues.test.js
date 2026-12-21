@@ -11,7 +11,7 @@ import { tsAt } from "../../src/lib/dates.js";
 import { worryOf, worried, practicalQuestion } from "../../src/views/student/thread-composer.js";
 import { detectDanger } from "../../src/ai/safety.js";
 import {
-  rpeWord, RPE_SIMPLE, SPORT_WORDS, exerciseCount, progressWords, endModeLine, prudentWords, buildSteps, stepTitle,
+  rpeWord, RPE_SIMPLE, SPORT_WORDS, exerciseCount, progressWords, endModeLine, prudentWords, buildSteps, stepTitle, workSetsOf,
 } from "../../src/views/student/session-plan.js";
 import { shortCount } from "../../src/views/student/session.js";
 import { effortWord as coachEffortWord } from "../../src/views/coach/client-today.js";
@@ -104,6 +104,10 @@ test("EN-07 version découverte : « 3 exercices + échauffement », « échauff
   assert.ok(p1);
   assert.equal(progressWords(p1, 5, true).text, "exercice 2 sur 3");
   assert.equal(shortCount(p1), "3 exercices + échauffement", "même compte, séance commencée");
+  // Fin de séance : la tuile « Séries » compte les séries des exercices (2), pas celles de l'échauffement (3 de plus).
+  const logged = /** @type {any} */ (E.daysOf(live, "emma")[DAY]).sessions[0].sets;
+  assert.equal(logged.length, p0.items.filter(i => i.blockType === "mobilite").length + first.sets.length);
+  assert.deepEqual(workSetsOf(p1, logged), { done: first.sets.length, planned: p1.items.filter(i => i.blockType !== "mobilite").reduce((t, i) => t + i.sets.length, 0) });
   // En séance, l'exercice à l'écran dit son rang : le premier exercice passé sans le finir, le deuxième reste « 2 sur 3 ».
   const main = p0.items.filter(i => i.blockType !== "mobilite");
   assert.equal(progressWords(p0, 0, true, { warmup: false, at: main[1].itemId }).text, "exercice 2 sur 3", "premier passé");
@@ -117,6 +121,7 @@ test("EN-07 version découverte : « 3 exercices + échauffement », « échauff
   assert.ok(whole && !whole.express);
   assert.equal(exerciseCount(whole).warmup, false);
   assert.doesNotMatch(shortCount(whole), /échauffement/);
+  assert.equal(workSetsOf(whole, []).planned, whole.setsPlanned, "séance entière : toutes les séries, comme « Au programme »");
 });
 
 /* ---------------- EN-04 : ce que la séance prudente change vraiment ---------------- */

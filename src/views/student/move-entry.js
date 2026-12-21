@@ -11,7 +11,7 @@ import { html, useState } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
-import { weekday, fmtLong } from "../../lib/dates.js";
+import { fmtLong } from "../../lib/dates.js";
 import * as E from "../../engine/index.js";
 import { Button } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
@@ -23,9 +23,6 @@ import { NB } from "./settings-words.js";
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {{ kind: 'move'|'ask'|'free', name: string, inPerson: boolean }} MoveWay */
-
-/** Rendez-vous en présentiel ce jour-là (rythme libre : pas de déplacement à suivre). @param {Client} c @param {string} key */
-const inPersonDay = (c, key) => c.format === "presentiel" || (c.format === "hybride" && Array.isArray(c.coachDays) && c.coachDays.includes(weekday(key)));
 
 /**
  * Ce que l'élève peut faire d'une séance prévue le jour `date` qu'il ne peut pas faire (fonction pure).
@@ -47,7 +44,8 @@ export function moveWay(w, me, date, now, hasCoach) {
   const d = E.agendaFor(w, me.id, now).days.find(x => x.date === date);
   if (!d || d.kind !== "seance" || !d.sessionId || d.optional || d.inProgress || d.status !== "aujourdhui") return null;
   const name = d.name || "Séance";
-  if (inPersonDay(me, date)) return hasCoach ? { kind: "ask", name, inPerson: true } : null;
+  // Rendez-vous en présentiel ce jour-là : la règle commune du moteur (`inPersonOn`, jour d'origine compris).
+  if (E.inPersonOn(me, date, d.movedFrom || null)) return hasCoach ? { kind: "ask", name, inPerson: true } : null;
   return { kind: "free", name, inPerson: false };
 }
 
