@@ -159,13 +159,14 @@ export const painOver = p => p.past || (!!p.latest && p.latest.score === 0);
 
 /**
  * Titre de la carte : « Ana a mal au genou (5/10) », « …, depuis 42 jours », « Ana : douleur au genou depuis 42 jours » ;
- * une douleur forte lue plus tard dit son jour (« Hugo : douleur forte au genou (9/10) mardi »).
+ * une douleur forte lue plus tard dit son jour (« Hugo : douleur forte au genou (9/10) mardi »), une douleur finie aussi.
  * @param {PainSubject} p @param {string} first @param {string} today
  */
 export function painTitle(p, first, today) {
-  const au = zoneAu(p.zone), n = `${p.note.score}/10`, since = p.long && !painOver(p) ? `, depuis ${p.days} jours` : "";
-  if (p.note.severe) return `${first} : douleur forte ${au} (${n})${since || (p.note.date === today ? "" : ` ${dayWord(p.note.date, today)}`)}`;
-  if (p.note.signal) return `${first} a ${painOver(p) ? "eu mal" : "mal"} ${au} (${n})${since}`;
+  const au = zoneAu(p.zone), n = `${p.note.score}/10`, over = painOver(p), since = p.long && !over ? `, depuis ${p.days} jours` : "";
+  const day = p.note.date === today ? "" : ` ${dayWord(p.note.date, today)}`;
+  if (p.note.severe) return `${first} : douleur forte ${au} (${n})${since || day}`;
+  if (p.note.signal) return over ? `${first} a eu mal ${au} (${n})${day}` : `${first} a mal ${au} (${n})${since}`;
   return `${first} : douleur ${au} depuis ${p.days} jours`;
 }
 

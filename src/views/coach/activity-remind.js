@@ -37,7 +37,7 @@ const dm = key => fmtDM(key).replace(/^1 /, "1er ");
  */
 export function cardFor(w, t, now) {
   try {
-    return E.queue(w, now, { all: true }).find(c => c.type === "activite" && c.clientId === t.client.id && c.ref
+    return E.queue(w, now, { all: !(t.kind === "paiement" && t.many) }).find(c => c.type === "activite" && c.clientId === t.client.id && c.ref
       && (t.kind === "forfait" ? c.ref.kind === "forfait" : t.many ? c.id === t.many.cardId : c.ref.kind === "paiement" && !c.ref.cardIds && c.ref.paymentId === t.payment.id)) || null;
   } catch { return null; }
 }

@@ -134,6 +134,13 @@ test("C07 : une carte vue revient quand il y a du nouveau : nettement plus forte
   assert.deepEqual(of(form(w, "ana", addDays(D, 7), null), T(addDays(D, 7)), "ana", "securite"), []);
 });
 
+test("C07 : deux douleurs finies au même endroit, jamais vues : deux cartes, chacune avec son jour", () => {
+  let w = join(blank(), "ana", "Ana", "2026-11-02");
+  for (const k of ["2026-12-01", "2026-12-09"]) w = form(w, "ana", k, { zone: "genou", score: 6 });
+  for (const k of ["2026-12-10", "2026-12-11", "2026-12-12"]) w = form(w, "ana", k, null);
+  assert.deepEqual(of(w, T("2026-12-12"), "ana", "securite").map(c => sp(c.title)), ["Ana a eu mal au genou (6/10) mercredi", "Ana a eu mal au genou (6/10) le 1er déc."]);
+});
+
 test("contrat `Readiness.pains` : deux douleurs le même jour, deux cartes, la plus forte d'abord ; une zone notée en deuxième compte dans sa durée", () => {
   let w = join(blank(), "ana", "Ana", "2026-11-02");
   const D = "2026-12-01";
@@ -312,7 +319,7 @@ test("C08 : plusieurs paiements en retard d'un élève : une carte, leur total, 
   assert.deepEqual(pays(w, "2026-11-13").map(c => [sp(c.title), sp(c.why)]), [["Gérard : 110 € en retard (2 paiements)", "55 € du 3 nov. et 55 € du 5 nov."]]);
   const [g] = pays(w, "2026-11-17");
   assert.deepEqual([sp(g.title), sp(g.why)], ["Gérard : 220 € en retard (4 paiements)", "Échéances du 3 nov. au 9 nov., 14 jours de retard pour la plus ancienne."]);
-  assert.equal(sp(E.clientState(w, "ger", T("2026-11-17")).sentence).split(" (")[0] !== "", true);
+  assert.equal(E.queue(w, T("2026-11-17"), { all: true }).filter(c => c.ref.kind === "paiement").reduce((n, c) => n + c.ref.amount, 0), 220, "toutes les cartes : chaque paiement une fois");
   // Un rappel : un seul message, le total ; tout va dans « À suivre », en une ligne.
   const t = T("2026-11-17"), n0 = w.messages.length;
   w = E.resolveCard(w, g.id, "relancer", t);

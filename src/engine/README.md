@@ -314,6 +314,7 @@ idées noires (une seule fois).
   total, `paymentId` et `date` : le plus ancien). `relancer` : un seul message, noté sur chaque paiement ; `plus_tard` : tous ;
   `paye` : le plus ancien. Un paiement qui passe en retard après un rappel attend le prochain avec les autres
   (`latePaymentsOf`) ; un rappel envoyé pour un seul d'entre eux (Activité) ne vaut que pour lui.
+  `queue(world, now, { all: true })` garde chaque paiement à part : les montants s'y additionnent sans doublon.
 - État gardé : `world.cards[id] = { done, log: [{ at, how, level? }], snoozedUntil?, reopened? }`. Un ancien état (`done` seul)
   se lit comme un geste.
 
