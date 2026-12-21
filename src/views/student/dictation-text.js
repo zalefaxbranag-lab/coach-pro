@@ -54,7 +54,10 @@ export function unclear(r) {
   if (/^poids/.test(why)) return "la pesée (poids à vérifier)";
   if (/^habitude inconnue/.test(why)) {
     // Les habitudes ont pour identifiant leur libellé (dictation-ctx.js) : l'id renvoyé est ce que l'IA a cru entendre.
-    const h = typeof raw.id === "string" && raw.id.trim() ? `« ${cleanText(raw.id, 60)} »` : quote;
+    // Un identifiant technique (« h-eau », « sommeil_8h ») se lit comme des mots, jamais tel quel.
+    const id = typeof raw.id === "string" ? raw.id.trim() : "";
+    const word = /^[a-z0-9]+(?:[-_][a-z0-9]+)+$/.test(id) ? id.replace(/^h[-_]/, "").replace(/[-_]+/g, " ") : id;
+    const h = word ? `« ${cleanText(word, 60)} »` : quote;
     return h ? `${h} (pas dans tes habitudes)` : "une habitude (pas dans ta liste)";
   }
   if (/^habitude/.test(why)) return "une habitude : faite ou pas ?";

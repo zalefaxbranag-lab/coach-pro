@@ -368,6 +368,9 @@ test("« Pas compris » : des mots simples, jamais le jargon du validateur", () 
   for (const l of lines) assert.doesNotMatch(l, /action|inconnu|illisible|hors limites|undefined|null|NaN/);
   assert.equal(unclear({ why: "pas de coach à prévenir : rien n'est envoyé" }), "le message pour un coach (en solo, rien n'est envoyé)");
   assert.equal(unclear({ why: "message vide" }), "", "rien à montrer");
+  assert.equal(unclear({ raw: { type: "habitude", id: "h-eau" }, why: "habitude inconnue" }), "« eau » (pas dans tes habitudes)", "identifiant technique lu comme des mots");
+  assert.equal(unclear({ raw: { type: "habitude", id: "sommeil_8h" }, why: "habitude inconnue" }), "« sommeil 8h » (pas dans tes habitudes)");
+  assert.equal(unclear({ raw: { type: "habitude", id: "Boire 2 L d'eau" }, why: "habitude inconnue" }), "« Boire 2 L d'eau » (pas dans tes habitudes)", "un libellé reste tel quel");
   assert.equal(unclear({ raw: { type: "x", text: "a".repeat(200) }, why: "type d'action inconnu" }).length <= 66, true, "texte venu de l'IA coupé");
   assert.deepEqual(unclearLines([{ why: "type d'action inconnu" }, { why: "action illisible" }]), ["une partie de ton texte"], "sans doublon");
 });
