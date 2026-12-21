@@ -6008,6 +6008,60 @@ J("C37", "coach", "File au pouce : « Reprendre le suivi » touché deux fois (1
   }
 });
 
+J("C38", "coach", "Un mois de pause pour Julie : la feuille dit que son programme l'attend et que le retour sera allégé ; à la reprise, la fiche et sa séance repartent plus léger (jamais plus lourd), à la même semaine", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  const P = t.page;
+  await t.step("fiche de Julie › « Mettre en pause le suivi », dans un mois : ce que la pause change, dit avant", async () => {
+    await t.openClient("Julie");
+    await t.tap(/^Plus d'actions$/);
+    await t.tap(/^Mettre en pause le suivi/, t.sheet());
+    const s = await t.sheetOpen(/Mettre en pause le suivi/);
+    await t.chip("Dans 1 mois", s);
+    await t.see(/Son programme attend : semaine 6 sur 10 à la reprise, fin le jeu\. 18 févr\. au lieu du mar\. 19 janv\./, { msg: "la feuille ne dit pas que le programme attend Julie" });
+    await t.see(/À la reprise, la première semaine est allégée : une série de moins, charges −20 %\./, { msg: "la feuille ne dit pas que le retour sera allégé" });
+    await t.notSee(/ne rallonge pas son programme/, "la feuille dit encore que la pause mange le programme");
+    await t.shot("feuille-de-pause");
+    await t.tap(/^Mettre en pause$/, s);
+    await t.toast(/en pause jusqu'au mercredi 20 janvier/);
+  });
+  await t.step("pendant la pause : Julie lit que son programme l'attend", async () => {
+    await t.pickStudent("Julie");
+    await t.see(/Ton programme reprendra là où tu l'as laissé\./);
+    await t.toCoach();
+  });
+  await t.step("un mois plus tard : « Reprendre le suivi » dans sa fiche, qui explique les charges plus basses ; semaine 6 sur 10", async () => {
+    await P.clock.setSystemTime(new Date("2027-01-20T09:30:00+01:00"));
+    await t.reload();
+    await t.openClient("Julie");
+    await t.tap(/^Reprendre le suivi$/);
+    await t.toast(/suivi/i);
+    await t.idle();
+    const msg = await t.world(w => w.messages.filter(m => m.clientId === "julie").map(m => m.text).pop());
+    ok(/^Léa a repris le suivi\. .*On reprend en douceur : la première semaine est plus légère\.$/.test(msg), `message du fil à la reprise : « ${msg} »`);
+    await t.ficheTab("Programme");
+    await t.see(/Reprise en douceur/);
+    await t.see(/Au retour de Julie, après 4 semaines sans séance, la première semaine est allégée/);
+    await t.see(/Semaine 6 sur 10/, { msg: "le programme a couru pendant la pause" });
+    await t.shot("fiche-reprise");
+  });
+  await t.step("séance de Julie : « Séance de reprise », une série de moins, chaque charge sous la dernière, aucune hausse", async () => {
+    await t.pickStudent("Julie");
+    await t.see(/Séance de reprise/);
+    await t.see(/Tu reprends après 4 semaines sans séance/);
+    await t.tap(/^Commencer$/);
+    await t.see(/Reprise : 55 kg au lieu de 67,5 kg, le temps de te réhabituer\./, { msg: "la presse à cuisses ne repart pas plus léger" });
+    await t.see(/Reprise : 12 kg au lieu de 14 kg par haltère/);
+    await t.notSee(/Toutes tes séries à .* la dernière fois : \+/, "une hausse de charge est proposée après un mois d'arrêt");
+    await t.shot("seance-de-reprise");
+    await t.tap(/^C'est parti$/);
+    await P.locator(".sa-head").first().waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("la séance ne s'ouvre pas"); });
+    await t.see(/Séance de reprise : un peu plus légère que d'habitude/);
+    const log = await t.world(w => { const d = w.days.julie["2027-01-20"]; const l = d && d.sessions[0]; return l ? { mode: l.mode, days: l.reprise && l.reprise.days } : null; });
+    ok(log && log.mode === "prudente" && log.days >= 28, `journal de la séance : ${JSON.stringify(log)}`);
+  });
+});
+
 J("C36", "coach", "Charges « Modifier pour Julie » : la fiche et l'éditeur montrent ses vraies charges, le coach baisse Tirage vertical (32 → 30 kg) et Fentes arrière (14 → 4 kg par haltère) ; le fil dit exactement ce qui change, et la séance de Julie les applique (NC-01)", { key: true, se: true }, async t => {
   await t.page.clock.install({ time: MONDAY_0930 });
   await t.enterCoach();
