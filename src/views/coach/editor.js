@@ -23,6 +23,7 @@ import { Icon } from "../../ui/icons.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useToast, useConfirm } from "../../ui/screen.js";
 import * as E from "../../engine/index.js";
+import { awayTail, willRead } from "./away.js";
 import { getTemplate } from "../../domain/templates.js";
 import { programSummary, isBlankProgram } from "../../domain/program.js";
 import { duplicateProgram, programToSave, rebaseDraft, sameContent } from "./editor-model.js";
@@ -336,7 +337,7 @@ function EditView({ base, saved }) {
       : client && (isOld || !seen) ? "Enregistré."
       // Invitation pas encore ouverte : personne ne « voit » encore rien.
       : client && E.awaitingInvite(client, E.daysOf(token, client.id)) ? `Enregistré dans le programme ${client.provisionalName ? "de ton élève" : deNom(client.firstName)}.`
-      : client ? `Enregistré. ${client.firstName} voit ces changements à sa prochaine séance.`
+      : client ? `Enregistré. ${willRead(token, client, `${client.firstName} voit ces changements à sa prochaine séance.`, client.firstName)}`
       : nIssues ? `Programme enregistré. ${nIssues > 1 ? `${nIssues} points` : "1 point"} à vérifier.` : "Programme enregistré.";
     toast(msg, { tone: "ok", undo: () => store.revert(token) });
     if (isTemplate && E.propagationPreview(token, id, undefined, at).length) {
@@ -418,7 +419,7 @@ function EditView({ base, saved }) {
     const token = store.update("Modèle appliqué", x => E.propagateTemplate(x, { templateId: id, clientIds: ids, take }, now));
     if (token) {
       haptic("success");
-      toast(appliedText(shown, ids, word), { tone: "ok", undo: () => store.revert(token) });
+      toast([appliedText(shown, ids, word), awayTail(token, ids)].filter(Boolean).join(" "), { tone: "ok", undo: () => store.revert(token) });
     }
     then?.();
   };

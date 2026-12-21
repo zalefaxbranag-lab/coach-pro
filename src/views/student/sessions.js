@@ -15,7 +15,7 @@ import { Button, Card, Empty, PageHead, ProgressBar } from "../../ui/components.
 import { Icon } from "../../ui/icons.js";
 import { SessionPreviewSheet, FreeSheet } from "./sessions-sheets.js";
 import { PastEntry, usePastFlow } from "./past-day.js";
-import { countRecords, setText, sessionAbout, sessionsDoneText, lowerFirst } from "./session-plan.js";
+import { countRecords, setText, sessionAbout, lowerFirst } from "./session-plan.js";
 import { MoveAsk, useMoveFlow } from "./move-entry.js";
 import { FIRST_OFFER_TITLE, FIRST_OFFER_SHORT, firstOfferLine, planCount, versionOf, shortWords, planOn } from "./first-offer.js";
 import { NB } from "./settings-words.js";

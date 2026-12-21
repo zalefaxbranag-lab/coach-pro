@@ -5,7 +5,8 @@
    clic sur le fond de page). Le geste retour du navigateur ferme aussi la feuille du dessus, sans quitter l'écran.
    Double toucher (NE-03, NE-04) : pendant `SETTLE_MS` après l'ouverture, la feuille ne réagit à aucun toucher. Le
    second toucher d'un doigt qui insiste (60 à 300 ms après le premier) tombe sinon sur le fond (la feuille se
-   refermait aussitôt) ou sur un bouton apparu sous le doigt (« Arrêter la séance » d'une fiche qui venait de s'ouvrir). */
+   refermait aussitôt) ou sur un bouton apparu sous le doigt (« Arrêter la séance » d'une fiche qui venait de s'ouvrir).
+   À la fermeture aussi (`isSecondTap`) : après « Envoyer », le second toucher tombait sur l'onglet « Activité », dessous. */
 import { html, useEffect, useRef, useState } from "../lib/html.js";
 import { onBackGesture } from "../lib/nav.js";
 import { Icon } from "./icons.js";
@@ -18,6 +19,25 @@ const OPEN = [];
  * même temps que le double toucher de la séance (`TWICE_MS`, session-ui.js).
  */
 export const SETTLE_MS = 600;
+/**
+ * Fermeture : un toucher au même endroit (`NEAR_PX`), moins de `SETTLE_MS` après celui qu'une feuille a reçu, et qui ne
+ * tombe plus sur une feuille, est le second du même geste. Il visait la feuille : il n'agit pas sur ce qu'elle cachait.
+ */
+const NEAR_PX = 30;
+/** Dernier toucher reçu par une feuille ou son fond. @type {{ x:number, y:number, at:number }|null} */
+let lastTap = null;
+/** @param {{ x:number, y:number, at:number }|null} first @param {{ x:number, y:number, at:number }} next */
+export const isSecondTap = (first, next) => !!first && next.at - first.at < SETTLE_MS && Math.hypot(next.x - first.x, next.y - first.y) <= NEAR_PX;
+/** Heure du toucher lui-même (pas celle où l'app le traite). @param {MouseEvent} e */
+const tapOf = e => ({ x: e.clientX, y: e.clientY, at: e.timeStamp });
+/** Toucher dans une feuille (pas Entrée ni Espace : `detail` vaut 0). @param {MouseEvent} e */
+const noteTap = e => { if (e.detail) lastTap = tapOf(e); };
+/** Au niveau de la page, avant tout le monde. @param {MouseEvent} e */
+function onDocClick(e) {
+  if (!e.detail || !isSecondTap(lastTap, tapOf(e)) || (e.target instanceof Element && e.target.closest(".sheet, .backdrop"))) return;
+  e.preventDefault();
+  e.stopPropagation();
+}
 let docKeys = false;
 /** Échap hors de toute feuille (focus sur la page) : la feuille du dessus se ferme. @param {KeyboardEvent} e */
 function onDocKey(e) {
@@ -59,7 +79,7 @@ export function Sheet({ open, onClose, title, children, footer, size = "auto", c
     const stopKeyboard = el ? followKeyboard(el) : () => {};
     const me = { close: () => { if (live.current.open && live.current.dismissable) live.current.onClose(); } };
     OPEN.push(me);
-    if (!docKeys) { docKeys = true; document.addEventListener("keydown", onDocKey); }
+    if (!docKeys) { docKeys = true; document.addEventListener("keydown", onDocKey); document.addEventListener("click", onDocClick, true); }
     // Geste retour : la feuille du dessus se ferme (ou reste, si elle ne se ferme pas), l'écran ne change pas.
     // Déjà rendue fermée : elle laisse passer le retour (ou la navigation) au lieu de le retenir.
     const stopBack = onBackGesture(() => { if (!live.current.open) return false; me.close(); return true; });
@@ -92,8 +112,8 @@ export function Sheet({ open, onClose, title, children, footer, size = "auto", c
   // Fond touché pendant l'arrivée : c'est le second toucher du geste qui a ouvert la feuille, pas un « fermer ».
   const onBackdrop = () => { if (dismissable && performance.now() - openedAt.current >= SETTLE_MS) onClose(); };
   return html`
-    <div class="backdrop" onClick=${onBackdrop} aria-hidden="true"></div>
-    <div class=${cls} role="dialog" aria-modal="true" aria-label=${typeof title === "string" ? title : undefined} tabindex="-1" ref=${ref}
+    <div class="backdrop" onClickCapture=${noteTap} onClick=${onBackdrop} aria-hidden="true"></div>
+    <div class=${cls} onClickCapture=${noteTap} role="dialog" aria-modal="true" aria-label=${typeof title === "string" ? title : undefined} tabindex="-1" ref=${ref}
       data-settling=${settling ? "" : undefined}>
       <div class="grab" aria-hidden="true"></div>
       ${(title || dismissable) && html`

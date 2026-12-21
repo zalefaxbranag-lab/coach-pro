@@ -4,10 +4,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { actionToast, approvedToast, cardMeta, cardSubjects, effortOf, seenWords, topicState, endDot } from "../../src/views/coach/queue-logic.js";
 import { foldLines } from "../../src/views/coach/queue.js";
-import { aiForCard } from "../../src/views/coach/queue-reply.js";
+import { aiForCard, sentToast } from "../../src/views/coach/queue-reply.js";
 import { alertAside, copilotFacts } from "../../src/views/coach/queue-ai.js";
 import { dayStatus } from "../../src/views/coach/client-today.js";
 import { dayStatus as studentDay } from "../../src/views/student/sessions.js";
+import { cardFor, draftOf, markRemindedOutside, remindersSent, sendRemind, targetOfCard } from "../../src/views/coach/activity-remind.js";
+import { isSecondTap } from "../../src/ui/sheet.js";
+import * as E from "../../src/engine/index.js";
 import { tsAt } from "../../src/lib/dates.js";
 
 const TZ = "Europe/Paris";
@@ -36,6 +39,28 @@ test("séances en présentiel pas notées : une carte ou trois, le même nombre 
   assert.deepEqual(foldLines([six, apart[0]], "élève").map(l => l.text), ["4 séances en présentiel à noter"]);
   const st = { tone: "ok", icon: "flame", label: "Régulier", sentence: "Séance de lundi pas notée." };
   assert.deepEqual(topicState(st, [six]), { tone: "warn", icon: "calendar-x", label: "À noter", sentence: "Séance de lundi pas notée." });
+});
+
+test("plusieurs paiements en retard dans une carte : un sujet, le bon nombre et le bon montant quand elle est repliée, un rappel pour le total", () => {
+  const four = card("activite", { kind: "paiement", paymentId: "p1", amount: 220, date: "2026-12-01", to: "2026-12-09", cardIds: ["c-act-pay-p1", "c-act-pay-p2", "c-act-pay-p3", "c-act-pay-p4"], again: 0 }, { id: "c-act-pays-j1-x", rank: 5 });
+  assert.deepEqual([effortOf([four], 0).subjects, cardMeta(four).label], [1, "Paiement"]);
+  assert.deepEqual(foldLines([four, card("activite", { kind: "paiement", paymentId: "p9", amount: 80, date: "2026-12-02" })], "élève").map(l => l.text.replace(/[\u00a0\u202f]/g, " ")), ["5 paiements en retard · 300 €"]);
+  const pay = (/** @type {string} */ id, /** @type {string} */ date) => ({ id, date, amount: 55, status: "en_attente", label: "Séance" });
+  const w = /** @type {any} */ ({ v: 1, coach: { firstName: "Léa" }, programs: [], messages: [], checkins: [], decisions: [], cards: {}, days: {},
+    clients: [{ id: "j1", firstName: "Gérard", lastName: "Blanc", status: "actif", since: "2026-11-02", timezone: TZ, billing: { formula: "seance", price: 55, payments: [pay("p1", "2026-12-01"), pay("p2", "2026-12-03"), pay("p3", "2026-12-07"), pay("p4", "2026-12-09")] } }] });
+  const c = E.queue(w, NOW).find(x => x.ref.kind === "paiement");
+  assert.ok(c && c.ref.cardIds.length === 4);
+  const many = targetOfCard(w, c, NOW);
+  assert.ok(many && many.kind === "paiement" && many.many && many.many.n === 4 && many.payment.id === "p1");
+  assert.equal(cardFor(w, many, NOW)?.id, c.id);
+  assert.match(draftOf(w, many, NOW).replace(/[\u00a0\u202f]/g, " "), /4 paiements.*220 €/);
+  // Depuis Activité, un paiement à la fois : son montant à lui, et lui seul est noté « relancé ».
+  const single = /** @type {any} */ ({ kind: "paiement", client: w.clients[0], payment: w.clients[0].billing.payments[0], daysLate: 20 });
+  assert.equal(cardFor(w, single, NOW)?.id, "c-act-pay-p1");
+  assert.match(draftOf(w, single, NOW).replace(/[\u00a0\u202f]/g, " "), /55 €/);
+  assert.deepEqual(Object.keys(remindersSent(markRemindedOutside(w, single, NOW), NOW)), ["p1"]);
+  assert.deepEqual(Object.keys(remindersSent(markRemindedOutside(w, many, NOW), NOW)).sort(), ["p1", "p2", "p3", "p4"], "par WhatsApp : le même rappel vaut pour les quatre");
+  assert.equal(sendRemind(w, many, "Bonjour Gérard, où en es-tu ?", NOW).messages.length, 1);
 });
 
 test("« Déjà vus aujourd'hui » dit le geste et son heure, ou quand la carte revient", () => {
@@ -68,4 +93,19 @@ test("copilote : ni après un signe grave, ni avec l'initiale du nom", () => {
   assert.ok(facts.some(f => /^Julie n'a rien noté depuis 4 jours/.test(f)) && !facts.some(f => /Julie M\./.test(f)), facts.join(" | "));
   // Neuf jours après, le message grave est toujours mis de côté : il est dans la carte Sécurité.
   assert.deepEqual([...alertAside(w, "j1", NOW, card("question", { messageIds: ["m2"] })).ids], ["m1"]);
+});
+
+test("double toucher : après la fermeture d'une feuille, le second toucher n'agit pas sur ce qu'elle cachait ; un autre geste, si", () => {
+  const first = { x: 292, y: 806, at: 1000 };
+  for (const ms of [60, 140, 300, 500]) assert.ok(isSecondTap(first, { x: 296, y: 800, at: 1000 + ms }), `${ms} ms, même endroit`);
+  assert.ok(!isSecondTap(first, { x: 292, y: 806, at: 1700 }), "plus tard : un vrai geste");
+  assert.ok(!isSecondTap(first, { x: 120, y: 806, at: 1100 }), "ailleurs : un vrai geste");
+  assert.ok(!isSecondTap(null, first), "aucune feuille touchée avant");
+});
+
+test("élève dont l'app est sur un autre téléphone : la file ne dit pas « envoyé » quand rien ne part", () => {
+  const w = /** @type {any} */ ({ v: 1, createdAt: 0, clients: [{ id: "j1", firstName: "Julie", invite: { code: "ABC234", sentAt: 5, away: true } }, { id: "j2", firstName: "Sarah" }] });
+  const pay = (/** @type {string} */ id) => card("activite", { kind: "paiement" }, { clientId: id });
+  assert.equal(sentToast(w, pay("j1"), "relancer", "Julie", { text: "Bonjour" }), "Message gardé ici : rien ne part vers le téléphone de Julie.");
+  assert.equal(sentToast(w, pay("j2"), "relancer", "Sarah", { text: "Bonjour" }), "Rappel envoyé à Sarah.");
 });

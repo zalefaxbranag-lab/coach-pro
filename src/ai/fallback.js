@@ -327,9 +327,15 @@ export function localDictee(text, ctx = {}) {
     }
 
     // 3. Pesée.
-    for (const m of [...s.matchAll(/\b(?:pesee|pese|poids(?! du corps)|balance)\b[^|\d]{0,15}?(\d{2,3}(?:\.\d{1,2})?)(?: ?(?:kg|kilos?|kilogrammes?))?/g)]) {
+    for (const m of [...s.matchAll(/\b(?:pesee|pese|pesais|poids(?! du corps)|balance)\b[^|\d]{0,15}?(\d{2,3}(?:\.\d{1,2})?)(?: ?(?:kg|kilos?|kilogrammes?))?/g)]) {
       raw.push({ type: "poids", kg: Number(m[1]) });
       blank(/** @type {number} */ (m.index), /** @type {number} */ (m.index) + m[0].length);
+    }
+    // « 63,9 sur la balance », « 64,1 à jeun » ; ou un poids tout seul, à la virgule près (« 64,2 kg »).
+    const onScale = s.match(/\b(\d{2,3}(?:\.\d{1,2})?)(?: ?(?:kg|kilos?|kilogrammes?))? (?:(?:ce matin|au reveil|ce soir) )?(?:sur (?:la|ma) balance|a la (?:balance|pesee)|a jeun)\b/) || s.match(/^[\s|]*(\d{2,3}\.\d{1,2}) ?(?:kg|kilos?|kilogrammes?)[\s|]*$/);
+    if (onScale && !raw.some(a => a.type === "poids")) {
+      raw.push({ type: "poids", kg: Number(onScale[1]) });
+      blank(/** @type {number} */ (onScale.index), /** @type {number} */ (onScale.index) + onScale[0].length);
     }
 
     // 4. Sommeil et énergie (une seule action « forme »).
@@ -363,7 +369,10 @@ export function localDictee(text, ctx = {}) {
     // 5. Séance terminée (+ effort sur 10), ou « j'ai fait ma séance » ; jamais « je n'ai pas fait ma séance ».
     const doneRe = /\b(?:(?:j'ai |jai )?(?:fini|termine|boucle|valide)(?: ma| la| mon| cette)? (?:seance|entrainement|training|sortie)(?: du jour)?|(?:j'ai |jai )?fait (?:ma |la |mon |l'|cette )(?:seance|entrainement|training)(?: [a-f])?(?: du jour| complete| entiere| en entier| de muscu| de sport)?|(?:seance|entrainement|training)(?: du jour)? (?:finie?|terminee?|bouclee?|faite|validee?|dans la boite))\b/g;
     const notDone = /\b(?:pas|jamais|rate|ratee|loupe|loupee|saute|sautee|zappe|zappee)\b[^|]{0,30}$/;
+    // « Ma séance, je l'ai faite » : dit en deux temps ; « je l'ai pas faite » n'en est pas.
+    const doneLater = /\b(?:seance|entrainement|training)\b[^\d.;]{0,45}?\b(?:je l'ai|elle est|c'est) (?:bien |enfin |quand meme |deja |toute? )?(?:faite?|finie?|terminee?|bouclee?)\b/g;
     const done = [...s.matchAll(doneRe)].filter(m => !notDone.test(s.slice(Math.max(0, /** @type {number} */ (m.index) - 45), m.index)));
+    if (!done.length) done.push(...s.matchAll(doneLater));
     if (done.length) {
       for (const m of done) blank(/** @type {number} */ (m.index), /** @type {number} */ (m.index) + m[0].length);
       /** @type {Record<string, any>} */

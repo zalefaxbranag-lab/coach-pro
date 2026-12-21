@@ -16,6 +16,7 @@ import { dayName, fmtDM, fmtShort, isKey, weekday } from "../../lib/dates.js";
 import { haptic } from "../../lib/haptics.js";
 import { store, useWorld } from "../../lib/store.js";
 import * as E from "../../engine/index.js";
+import { awayTail } from "./away.js";
 import { wordPlural } from "./shell.js";
 
 /** @typedef {import("../../lib/types.js").Program} Program */
@@ -417,7 +418,8 @@ export function useNextCycle(clientId, o = {}) {
   const cancel = async () => {
     const x = nextCycleOf(store.get(), clientId);
     if (!x) return;
-    const keep = x.current ? `${x.client.firstName} garde ${quote(x.current.name)} et reçoit un message.` : `${x.client.firstName} reçoit un message.`;
+    const who = x.client.firstName, far = awayTail(store.get(), [clientId]);
+    const keep = x.current ? `${who} garde ${quote(x.current.name)}${far ? "." : " et reçoit un message."}${far ? ` ${far}` : ""}` : far || `${who} reçoit un message.`;
     const ok = await confirm({
       title: "Annuler le cycle prévu ?",
       text: `${dot(`${quote(x.program.name)} ne commencera pas ${x.startsOn ? `le ${dayLabel(x.startsOn)}` : "après la reprise"}`)} ${keep}${o.warn ? ` ${o.warn}` : ""}`,

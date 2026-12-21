@@ -7,7 +7,7 @@
  */
 import { getExercise, EQUIPMENT } from "../domain/exercises.js";
 import { isZone, isCareZone } from "../domain/zones.js";
-import { HEALTH_IDS, isFlagged, clearanceIds, needsClearance, talkIds, talkPending } from "../domain/health.js";
+import { HEALTH_IDS, isFlagged, clearanceIds, talkIds, talkPending } from "../domain/health.js";
 import { parseMeal } from "../domain/nutrition.js";
 import { cloneForClient, repairProgram, diffPrograms, findItem, mergeCopyDetail, GOALS as GOAL_LIST } from "../domain/program.js";
 import { getTemplate } from "../domain/templates.js";
@@ -17,7 +17,7 @@ import { fmtDM, fmtLong } from "../lib/dates.js";
 import { hash } from "../lib/rng.js";
 import { sharedPlan, painAlternative, zonesOf, LIGHT_RULE, isDeloadWeek, activityEnd, activeMinutes, careZonesOf, HEALTH_RULE, equipmentOf, warmItemIds, logSetCounts, setsWords, warmWord } from "./session.js";
 import { bestsBeforeSet, beatsRecord, mainItemsOf, addBestLog, settleLoads, studentChanges } from "./progression.js";
-import { nutritionFor, nutritionModeOf, isNutritionMode, NUTRITION_MODES, mealEmpty } from "./nutrition.js";
+import { nutritionFor, nutritionModeOf, isNutritionMode, mealEmpty } from "./nutrition.js";
 import { weeklyCheckin, currentCheckin, checkinId, checkinOpen, freshCheckin } from "./checkin.js";
 import { zoneAu, zoneLe, painListOf, isSeverePain, strongPending } from "./readiness.js";
 import { withPains, isSignal, alertToFollow } from "./hurt.js";
@@ -32,7 +32,7 @@ import {
 import { laSeance, effortWordLow, deNom } from "./words.js";
 import { arr, newId, addMessage, decisionOf, patchDecision } from "./ops.js";
 import { ALERT_LABELS, alertsOf, activeAlertsOf, alertEventText, isAlertKind, physicalAlert, withdrawable, withdrawEventText, pressedByMistake, mistakeEventText, clearanceWait } from "./alerts.js";
-import { invitedPhone } from "./reach.js";
+import { invitedPhone, studentAway } from "./reach.js";
 import { cents, payFor, dueCovered, paymentsOfDue, duePaid, paidAhead, dueOnArrival, nextDueAfter, dueDayOf, deMoisOf, restLabel, onDue, shiftDues, withRests, PAY_KINDS } from "./payments.js";
 import { forfaitCounted, renewPlan } from "./forfait.js";
 import { pushPayment, withCount, forfaitMemory, forfaitUses, chargeAbsence, releaseAbsence, countSession, waiveSession, tidyMoney, dueItems, payPlan, overLabel, forfaitLabel } from "./charges.js";
@@ -1071,7 +1071,7 @@ export const logMeal = cmd((w, a, now) => {
   let n = setDay(w, c.id, date, d => ({ ...d, meals: [...arr(d.meals), meal] }));
   // Reste du jour recalculé seulement en mode « macros » avec une cible (K6) : ailleurs, aucun verdict quotidien.
   if (nutritionModeOf(c) === "macros" && date === todayOf(c, now) && isNum(meal.kcal)) {
-    const nu = /** @type {import("./nutrition.js").DayNutrition} */ (nutritionFor(c, daysOf(n, c.id), date, { program: programFor(n, c.id) }));
+    const nu = /** @type {import("./nutrition.js").DayNutrition} */ (nutritionFor(n, c.id, now, date)); // la cible de l'écran
     if (nu.target && (nu.meals >= 2 || nu.over > 0)) n = dayRecalcDecision(n, c.id, date, nu, now);
   }
   return n;
@@ -3011,6 +3011,7 @@ export function syncWorld(world, now) {
       if (c) w = closeForgotten(w, c.id, now); // laissée ouverte plus de sept jours : close à son jour (settle.js)
       if (!c || (c.status && c.status !== "actif")) continue;
       w = startNextProgram(w, c.id, now);
+      if (studentAway(w, clientOf(w, c.id))) continue; // app sur un autre téléphone : rien n'en arrive, ni reçu ni bilan à inventer
       w = syncAgendaDecisions(w, c.id, now);
       w = prepareCheckin(w, c.id, now);
     }
@@ -3031,11 +3032,14 @@ export const tick = syncWorld;
 export function resolveCard(world, cardId, actionId, now, payload) {
   if (!world || !isNum(now)) return world;
   try {
-    const card = queue(world, now, { all: true }).find(c => c.id === cardId);
+    const card = queue(world, now, { all: true }).find(c => c.id === cardId) || queue(world, now).find(c => c.id === cardId); // la 2e : paiements regroupés
     if (!card) return world;
     const p = payload && typeof payload === "object" ? payload : {};
-    const done = (/** @type {World} */ w) => putCard(w, card.id, closedState(w.cards && w.cards[card.id], now, actionId, card.follow));
     const ref = card.ref || {};
+    // Carte de plusieurs paiements : elle n'a pas d'état à elle, le geste s'écrit sur chacun (« Marquer payé » : le plus
+    // ancien, celui qu'il encaisse).
+    const owed = ref.kind === "paiement" && Array.isArray(ref.cardIds) ? /** @type {string[]} */ (ref.cardIds).slice(0, actionId === "paye" ? 1 : undefined) : null;
+    const done = (/** @type {World} */ w) => (owed ? owed.reduce((x, id) => cardDone(x, { cardId: id, how: actionId }, now), w) : putCard(w, card.id, closedState(w.cards && w.cards[card.id], now, actionId, card.follow)));
     /**
      * Message du coach (texte ou vocal) ; brouillon si demandé. `card` : relance ou félicitations proposées par la carte
      * (ne vaut pas réponse à une question de l'élève, comme une réponse de bilan).
@@ -3058,7 +3062,7 @@ export function resolveCard(world, cardId, actionId, now, payload) {
       case "une_par_une": // la vue déplie les séances du groupe
         return world;
       case "plus_tard":
-        return (ref.kind === "absences" ? /** @type {string[]} */ (ref.cardIds) : [card.id]).reduce((w, id) => cardLater(w, { cardId: id, until: p.until }, now), world);
+        return (Array.isArray(ref.cardIds) ? /** @type {string[]} */ (ref.cardIds) : [card.id]).reduce((w, id) => cardLater(w, { cardId: id, until: p.until }, now), world);
       case "pas_la":
         // Séances en présentiel qui n'ont pas eu lieu (« Je n'étais pas là ») : jours neutres, rien n'est décompté.
         return (ref.kind === "absences" ? /** @type {{id:string, clientId:string, date:string}[]} */ (ref.items) : ref.kind === "absence" ? [{ id: card.id, clientId: card.clientId, date: ref.date }] : [])

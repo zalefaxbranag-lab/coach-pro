@@ -137,6 +137,54 @@ test("format changé : les séances en présentiel d'avant attendent toujours le
   assert.equal(E.clientState(E.syncWorld(n, T(D(11), 9)), "sam", T(D(11), 9)).sentence, `${said}.`);
 });
 
+test("séance payée puis retirée : l'argent reçu vaut pour ce jour-là, jamais demandé deux fois ; un autre jour, c'est une autre séance", () => {
+  let w = E.logSessionForClient(sam({ format: "presentiel" }, { formula: "seance", price: 45 }), { clientId: "sam", date: D(0) }, T(D(0), 19));
+  const a = { clientId: "sam", date: D(0), logId: logsOn(w, D(0))[0].id }, key = S(w).billing.payments[0].id;
+  w = E.markPaid(w, { clientId: "sam", paymentId: key }, T(D(0), 20));
+  const off = E.removeSession(E.syncWorld(w, T(D(1), 9)), a, T(D(1), 9)), paid = [`${D(0)} 45 paye`];
+  assert.deepEqual(pays(off), paid);
+  const card = cards(off, D(1)).find(c => c.ref && c.ref.kind === "absence");
+  assert.match(card?.why || "", /^Déjà payée \(45/);
+  assert.ok(!card?.actions.some(x => x.id === "decompter"), "rien à facturer une deuxième fois");
+  const again = E.syncWorld(E.logSessionForClient(off, { clientId: "sam", date: D(0) }, T(D(1), 10)), T(D(1), 11));
+  assert.deepEqual(pays(again), paid);
+  assert.equal(E.sessionCharge(S(again), logsOn(again, D(0))[0], D(0))?.cashed, 45, "c'est son paiement");
+  assert.deepEqual(pays(E.logSessionForClient(off, { clientId: "sam", date: D(1) }, T(D(1), 19))), [...paid, `${D(1)} 45 en_attente`]);
+  // Payée en partie : le reste n'est plus demandé (la feuille le dit avant de retirer), ce qui est reçu reste.
+  const part = E.takePayment(E.logSessionForClient(sam({ format: "presentiel" }, { formula: "seance", price: 45 }), { clientId: "sam", date: D(0), id: "s1" }, T(D(0), 19)), { clientId: "sam", key: "pay_s1", amount: 30 }, T(D(0), 20));
+  assert.deepEqual(pays(part), [`${D(0)} 30 paye`, `${D(0)} 15 en_attente`]);
+  assert.deepEqual(pays(E.removeSession(part, { ...a, logId: "s1" }, T(D(1), 9))), [`${D(0)} 30 paye`]);
+});
+
+test("« Modifier la fiche » : le tarif se dit avec la phrase de la carte « Formule et tarif », seulement quand la règle change", async () => {
+  const { ficheEffects } = await import("../../src/views/coach/client-edit.js"), { countRule, invitedHere } = await import("../../src/views/coach/money-words.js");
+  const w = sam({ format: "presentiel" }, { formula: "forfait", price: 400, sessionsTotal: 10, sessionsUsed: 2 }), now = T(D(8), 9);
+  const money = (/** @type {any} */ patch, x = w) => ficheEffects(x, S(x), patch, now, false).filter(e => e.icon === "wallet").map(e => e.text);
+  const rule = (/** @type {string} */ format, /** @type {number[]} */ days) => `Son tarif reste le même. ${countRule("forfait", format, { who: "Sam", days, demo: invitedHere(w, S(w)) ? "fiche" : false })}`;
+  assert.deepEqual(money({ format: "distance" }), [rule("distance", [])]);
+  assert.deepEqual(money({ format: "hybride", coachDays: [3] }), [rule("hybride", [3])]);
+  const h = E.updateClient(w, { clientId: "sam", patch: { format: "hybride", coachDays: [3] } }, now);
+  assert.deepEqual([money({ coachDays: [3, 5] }, h), money({ level: "essentiel" }), money({ format: "distance" }, sam({ format: "presentiel" }))], [[], [], []]);
+});
+
+test("format ou jours changés : une séance faite seul, un jour sans rendez-vous, n'est pas proposée à facturer après coup", () => {
+  const w = train(sam({ format: "presentiel" }, { formula: "seance", price: 45 }), D(6)); // dimanche : rien de prévu avec le coach
+  assert.equal(logsOn(w, D(6)).length, 1);
+  assert.deepEqual([pays(w), E.uncountedSessions(w, S(w), D(8))], [[], []]);
+  for (const patch of [{ format: "distance" }, { format: "hybride", coachDays: [2] }, { format: "hybride", coachDays: [7] }]) {
+    const n = E.updateClient(E.syncWorld(w, T(D(8), 8)), { clientId: "sam", patch }, T(D(8), 8));
+    assert.deepEqual(E.uncountedSessions(n, S(n), D(8)), [], JSON.stringify(patch));
+  }
+  // Planning changé (le dimanche devient un jour d'entraînement) : le dimanche d'avant reste un jour sans rendez-vous.
+  const p = E.programFor(w, "sam");
+  assert.ok(p);
+  const n = E.updateProgram(E.syncWorld(w, T(D(8), 8)), { program: { ...p, schedule: { mode: "fixe", days: [2, 7] } } }, T(D(8), 8));
+  assert.deepEqual(E.uncountedSessions(n, S(n), D(8)), []);
+  // Une séance terminée à distance, elle, se compte toute seule dès le changement.
+  const d = train(E.updateClient(w, { clientId: "sam", patch: { format: "distance" } }, T(D(8), 8)), D(8));
+  assert.deepEqual(pays(d), [`${D(8)} 45 en_attente`]);
+});
+
 test("une séance notée par le coach jusqu'où sa carte existe : au retour de cinq semaines d'absence, rien n'est perdu", () => {
   let w = sam({ format: "presentiel" }, { formula: "seance", price: 45 });
   w = E.logSessionForClient(w, { clientId: "sam", date: D(0) }, T(D(0), 19));
@@ -177,4 +225,42 @@ test("ce qui n'est pas partagé ne fait ni carte de perte rapide, ni proposition
   assert.doesNotMatch(E.clientState(E.syncWorld(off, now), "sam", now).sentence, /poids/);
   // Redonné sans les pesées de la période privée : ce que le coach avait déjà vu avant de couper, lui, est de nouveau là.
   assert.equal(loss(E.setConsent(off, { clientId: "sam", scope: "corps", value: true }, now + 60000)), true);
+});
+
+test("élève invité dont l'app est sur un autre téléphone : ni « n'a rien noté », ni séance « manquée », ni bilan vide, ni reçu inventé", async () => {
+  const { startFollow, simulateArrival } = await import("../../src/views/coach/invite-data.js"), t = T(MON, 8);
+  /** @type {World} */
+  const blank = { v: 1, ns: "test", createdAt: t, coach: demoCoach(), clients: [], programs: [], days: {}, messages: [], checkins: [], decisions: [], cards: {}, me: { clientId: null } };
+  const w0 = E.addClient(blank, { firstName: "Sam", level: "complet", format: "distance", timezone: TZ, id: "sam", templateId: "tpl-fullbody-debutant" }, t);
+  assert.equal(E.studentAway(w0, S(w0)), true, "invitation partie : rien d'autre ne part");
+  const away = startFollow(w0, "sam", t), here = simulateArrival(w0, "sam", "Sam", t), later = T(D(12), 9);
+  assert.deepEqual([E.studentAway(away, S(away)), E.studentAway(here, S(here))], [true, false]);
+  /** @param {World} x */
+  const seen = x => { const w = E.syncWorld(x, later); return { silent: E.queue(w, later).some(c => c.type === "decrochage"), label: E.clientState(w, "sam", later).label, checkins: w.checkins.length, told: w.decisions.length,
+    missed: (E.agendaFor(w, "sam", later)?.days || []).filter(d => d.status === "manquee" && !d.absent).length }; };
+  assert.deepEqual(seen(away), { silent: false, label: "Sur son téléphone", checkins: 0, told: 0, missed: 0 });
+  const h = seen(here);
+  assert.ok(h.silent && h.missed > 0 && h.checkins > 0, "sur cet appareil, la règle ne change pas");
+  assert.match(E.clientState(E.syncWorld(away, later), "sam", later).sentence, /en démo, rien n'en arrive ici/);
+  assert.doesNotMatch(E.clientState(E.syncWorld(away, later), "sam", later).detail, /0 séance/);
+});
+
+test("élève dont l'app est sur un autre téléphone : chaque phrase dit ce qui part vraiment, prénoms élidés, un ou plusieurs", async () => {
+  const { awayTail, farAway, groupWords, keptHere, willRead } = await import("../../src/views/coach/away.js");
+  const inv = (/** @type {string} */ id, /** @type {string} */ firstName, /** @type {any} */ o = {}) => ({ id, firstName, status: "actif", format: "distance", consent: {}, invite: { code: "ABC234", sentAt: 5, joinedAt: 6, away: true }, ...o });
+  const w = /** @type {any} */ ({ v: 1, createdAt: 0, days: { tom: {}, emilie: {} }, clients: [inv("tom", "Tom"), inv("emilie", "Émilie"), { id: "julie", firstName: "Julie", status: "actif", format: "distance", consent: {} }, inv("sam", "Sam", { format: "presentiel" })] });
+  assert.equal(keptHere("Émilie"), "Message gardé ici : rien ne part vers le téléphone d'Émilie.");
+  assert.equal(keptHere("Tom", true), "Note vocale gardée ici : rien ne part vers le téléphone de Tom.");
+  assert.equal(awayTail(w, ["julie"]), "");
+  assert.equal(awayTail(w, ["julie", "tom"]), "En démo, rien ne part vers le téléphone de Tom : préviens Tom toi-même.");
+  assert.equal(awayTail(w, ["tom", "emilie"]), "En démo, rien ne part vers les téléphones de Tom et Émilie : préviens-les toi-même.");
+  assert.equal(willRead(w, w.clients[2], "Julie le lira dans votre fil.", "Julie"), "Julie le lira dans votre fil.");
+  assert.match(willRead(w, w.clients[0], "Tom le lira dans votre fil.", "Tom"), /rien ne part d'ici vers son téléphone : préviens Tom toi-même\.$/);
+  const all = groupWords(w, ["julie", "tom", "emilie"], "élève", "élèves"), one = groupWords(w, ["tom"], "élève", "élèves"), none = groupWords(w, ["julie"], "élève", "élèves");
+  assert.equal(all.done, "Message envoyé à 1 élève, dans son fil. Rien ne part vers les téléphones de Tom et Émilie.");
+  assert.match(all.hint, /^En démo, ce message n'arrive pas sur les téléphones de Tom et Émilie\. Envoie-le aussi par WhatsApp ou SMS, depuis leur fil\.$/);
+  assert.equal(one.done, "Message gardé ici : rien ne part vers le téléphone de Tom.");
+  assert.deepEqual([none.done, none.hint, none.far], ["Message envoyé à 1 élève, dans son fil.", "", 0]);
+  // Fiche muette : à distance, sans rien de noté ici. En présentiel, c'est le coach qui note : la fiche reste entière.
+  assert.deepEqual(w.clients.map((/** @type {any} */ c) => farAway(w, c)), [true, true, false, false]);
 });

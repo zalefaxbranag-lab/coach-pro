@@ -35,7 +35,7 @@ import { doubtOf, stillUnread, DoubtLine } from "./dictation-doubt.js";
 import { getExercise } from "../../domain/exercises.js";
 import { allRejected, byKind, unclearLines, mealFigures, showMealNumbers, DUR_MAX, durScale, durField, durFromField, durHint, switchScale, painsLeft, PAIN_TO_RATE, PAIN_NOT_NOTED } from "./dictation-text.js";
 import { DictMic, appendSaid } from "./dictation-mic.js";
-import { dated, dayGroups, joinReads, ratesOf, splitDays } from "./dictation-days.js";
+import { ctxOn, dated, dayGroups, joinReads, ratesOf, splitDays } from "./dictation-days.js";
 import { DayAsk, DayHead } from "./dictation-day-ui.js";
 import { ofPast, pastWord } from "./past-words.js";
 import { frSpace } from "./thread-model.js";
@@ -225,7 +225,7 @@ export function DictationView({ base, mode = "demo" }) {
 
   /** Chiffre étonnant (« 56 kg, vraiment ? ») : la question des écrans, sur la ligne, décochée d'office (VE-11).
    * @param {any} a @param {DicteeCtx} c */
-  const ask = (a, c) => doubtOf(a, { w, clientId: me.id, ctx: c, numbers: showNums });
+  const ask = (a, c) => doubtOf(a, { w, clientId: me.id, ctx: ctxOn(a, c), numbers: showNums });
 
   /** Analyse locale (repli honnête). @param {string} t @param {DicteeCtx} ctx @returns {Analysis|null} */
   const local = (t, ctx) => {

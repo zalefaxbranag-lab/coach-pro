@@ -6,7 +6,7 @@
  * feu vert et argent (subjects.js), séances en présentiel pas notées (presence.js), propositions périmées
  * (`proposalExpired`). Un sujet que le coach a déjà traité, mais qui dure, le dit (« Relance envoyée mardi »).
  */
-import { signed, plural, eur } from "../lib/format.js";
+import { signed, plural } from "../lib/format.js";
 import { fmtLong } from "../lib/dates.js";
 import { fmtKg } from "./util.js";
 import { zoneLabel } from "../domain/zones.js";
@@ -14,18 +14,19 @@ import { agenda, progressOf, moveAt, scheduleAt, deJour } from "./agenda.js";
 import { metrics, plannedIn, sessionsCounted } from "./metrics.js";
 import { sessionInProgress, liveWords } from "./session.js";
 import { rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, dn, kn, wdn, gap, shift, mondayDn, isNum, isKey, roundTo, dayWord, dayKeyOf, awaitingInvite, endDot, programStart, hasCounted } from "./util.js";
-import { seanceNom, doneOf, deNom, low, lateTxt } from "./words.js";
+import { seanceNom, doneOf, deNom, low, lateTxt, latesTxt } from "./words.js";
 import { arr } from "./ops.js";
 import { recordsOfDay, recordsWord } from "./records.js";
 import { alertTitle } from "./alerts.js";
 import { whyShared } from "./shared.js";
 import { flaggedAnswers } from "../domain/health.js";
 import { pausesOf, offIn } from "./pause.js";
+import { sessionsUnseen } from "./reach.js";
 import { shownName } from "./names.js";
 import { gestureWords, hiddenAs } from "./follow.js";
 import { lastActivityAt, silenceOf, silenceTitle, silenceDone, answersStudent } from "./silence.js";
 import { painsOf, painSentence } from "./pains.js";
-import { alertsToSee, alertCovers, healthOf, lossOf, clearanceOf, latePaymentsOf, spentForfaitOf } from "./subjects.js";
+import { alertsToSee, alertCovers, healthOf, lossOf, clearanceOf, latePaymentsOf, owedTogether, spentForfaitOf } from "./subjects.js";
 import { unnotedOpen } from "./presence.js";
 
 export { lastActivityAt, answersStudent } from "./silence.js";
@@ -158,10 +159,9 @@ export function clientState(world, clientId, now) {
   if (props.length) return out("info", "À valider", "clock", props.length > 1 ? `${props.length} hausses de charge à valider.` : "Hausse de charge à valider.");
   if (arr(world.checkins).some(k => k && k.clientId === c.id && k.status === "a_valider")) return out("info", "Bilan", "clock", `Bilan ${deNom(first)} à valider.`);
   const lates = latePaymentsOf(world, c, now), spent = spentForfaitOf(world, c, now);
-  /** Plusieurs paiements : leur total, comme la fiche, Activité et la liste. @param {typeof lates[number]} x */
-  const owes = x => out("warn", "Paiement", "triangle-alert", `${lates.length > 1 ? `${eur(lates.reduce((n, l) => n + l.payment.amount, 0))} en retard (${lates.length} paiements)` : lateTxt(x.payment.amount, x.late)}.${did(gestureWords(world, x.follow, now, "rappel"))}`);
-  const late = lates.find(x => x.shown);
-  if (late) return owes(late);
+  // Un paiement, ou plusieurs : leur total, comme la carte, la fiche et Activité (jamais le premier seulement).
+  const owes = () => { const { total, n, first: x, follow } = owedTogether(lates); return out("warn", "Paiement", "triangle-alert", `${n > 1 ? latesTxt(total, n) : lateTxt(x.payment.amount, x.late)}.${did(gestureWords(world, follow, now, "rappel"))}`); };
+  if (lates.some(x => x.shown)) return owes();
   const forfait = spent ? `${spent.over > 0 ? `Forfait dépassé : ${plural(spent.over, "séance")} au-delà, encore ${spent.over > 1 ? "dues" : "due"}.` : "Forfait terminé, pas encore renouvelé."}${did(gestureWords(world, spent.follow, now, "rappel"))}` : "";
   if (spent && spent.shown) return out("warn", "Forfait", "triangle-alert", forfait);
   const unnoted = unnotedOpen(world, c, now).pop();
@@ -174,7 +174,7 @@ export function clientState(world, clientId, now) {
   if (clearance) return out("warn", "Feu vert attendu", "clock", needsGo);
   if (loss) return out("warn", "À surveiller", "triangle-alert", losing);
   if (contact) return out("warn", contact.how === "relancer" ? "Relance envoyée" : contact.how === "vu" ? "À suivre" : "Message envoyé", "clock", silent);
-  if (lates.length) return owes(lates[0]);
+  if (lates.length) return owes();
   if (spent) return out("warn", "Forfait", "clock", forfait);
   const pp = program && !c.nextProgram ? progressOf(c, program, today, days) : null;
   if (pp && (pp.over || pp.daysLeft <= 7)) {
@@ -190,6 +190,8 @@ export function clientState(world, clientId, now) {
   }
   const td = ag.today;
   if (td.kind === "faite" && !td.abandoned) return out("ok", "Séance faite", "circle-check", `Séance faite aujourd'hui : ${td.name}.`);
+  // App sur un autre téléphone (V1) : ses séances sans le coach n'arrivent pas ici. Ni « 0 séance », ni « Tout roule ».
+  if (sessionsUnseen(world, c)) return out("info", "Sur son téléphone", "info", `${first} suit son programme sur son téléphone : en démo, rien n'en arrive ici.`);
   const streak = regularWeeks(world, c.id, now).weeks;
   if (streak >= 4) return out("ok", "Régulier", "flame", `${first} n'a manqué aucune séance depuis ${streak} semaines.`);
   // La semaine : le compteur que voit l'élève (`weekGoal`, une seule règle), dit dès qu'une séance compte.
@@ -258,8 +260,8 @@ function detailOf(world, c, now) {
   if (c.since) parts.push(`Semaine ${Math.max(1, Math.floor(gap(c.since, today) / 7) + 1)}`);
   const program = programFor(world, c.id);
   if (program) {
-    const goal = weekGoal(world, c.id, now);
-    if (goal.text) parts.push(goal.text);
+    const goal = sessionsUnseen(world, c) ? null : weekGoal(world, c.id, now); // ses séances n'arrivent pas ici : pas de « 0 sur 3 »
+    if (goal && goal.text) parts.push(goal.text);
     const consent = c.consent || /** @type {any} */ ({});
     if (consent.corps !== false) {
       const m4 = metrics(c, daysOf(world, c.id), shift(today, -27), today, { program, today, viewer: "coach" });

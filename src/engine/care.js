@@ -18,7 +18,7 @@
  * Ce que ça change : jamais de baisse proposée ; aucune cible calculée en déficit. Grossesse, alimentation, mineur :
  * aucune cible calculée du tout (les formules de l'app ne valent pas pour ces corps-là, une cible « d'entretien » y
  * serait déjà trop basse). Et une cible fixée par le coach sous les besoins d'entretien n'est pas montrée à l'élève
- * (`HOLDS`) : elle date souvent d'avant, et le coach lit pourquoi.
+ * (`HOLDS` ; sans coach, quelle que soit la raison) : elle date souvent d'avant, et le coach lit pourquoi.
  * Pur (`clearSaid` et `noteSaid` sont des commandes).
  */
 import { isNum, dn, ageOfYear, num, clientOf } from "./util.js";
@@ -43,7 +43,7 @@ import { needsClearance } from "../domain/health.js";
 /** Sans cible calculée du tout. @type {CareKind[]} */
 const NONE = ["grossesse", "alimentaire", "mineur"];
 /** Une cible du coach sous les besoins d'entretien n'est pas montrée à l'élève. @type {CareKind[]} */
-const HOLDS = ["grossesse", "alimentaire", "mineur", "imc"];
+const HOLDS = ["grossesse", "alimentaire", "mineur", "imc", "perte"];
 /** Jours après la dernière alerte sur l'alimentation avant qu'un feu vert d'un médecin puisse lever la prudence. */
 const EATING_DAYS = 90;
 

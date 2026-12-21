@@ -12,7 +12,8 @@ import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtAgo, fmtClock } from "../../lib/dates.js";
 import { FLAGS } from "../../config.js";
-import { resolveCard, sendMessage, shownName } from "../../engine/index.js";
+import { resolveCard, sendMessage, shownName, studentAway, clientOf } from "../../engine/index.js";
+import { keptHere } from "./away.js";
 import { Button, IconButton, Badge, AiBadge, Notice, TextArea } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useToast } from "../../ui/screen.js";
@@ -255,6 +256,14 @@ export function sendForCard(card, actionId, p, first) {
   });
 }
 
+/**
+ * Ce que dit l'app après un envoi depuis la file. Élève dont l'app est sur un autre téléphone (V1) : rien n'est parti, et
+ * elle le dit, comme dans le fil. @param {World} w @param {Card} card @param {string} actionId @param {string} first @param {ReplyPayload} p
+ */
+export const sentToast = (w, card, actionId, first, p) => (studentAway(w, clientOf(w, card.clientId))
+  ? keptHere(first, !!p.blobId)
+  : p.blobId ? endDot(`Note vocale de ${fmtClock(p.sec || 0)} envoyée à ${first}`) : actionToast(card, actionId, first));
+
 /** Message qui parle d'une gêne, d'une inquiétude ou d'une attente (« j'attends ta réponse ») : lu en premier. @param {unknown} text */
 export function isWorry(text) {
   const t = String(text || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
@@ -308,7 +317,7 @@ export function ReplySheet({ w, card, actionId, now, draft, onClose, onDone }) {
       const token = sendForCard(card, actionId, p, first);
       if (!token) { toast("Rien n'a été envoyé : écris un message d'abord.", { tone: "danger" }); return false; }
       haptic("success");
-      toast(p.blobId ? endDot(`Note vocale de ${fmtClock(p.sec || 0)} envoyée à ${first}`) : actionToast(card, actionId, first), { tone: "ok", undo: () => undoSend(w, token, card.clientId, p) });
+      toast(sentToast(w, card, actionId, first, p), { tone: "ok", undo: () => undoSend(w, token, card.clientId, p) });
       onDone(token);
       return true;
     },

@@ -20,3 +20,19 @@ export function coachOnDevice(w) {
  * @param {import("../lib/types.js").World|null|undefined} w
  */
 export const invitedPhone = w => !!(w && w.me && typeof w.me.clientId === "string" && w.me.clientId.startsWith("inv-"));
+
+/**
+ * L'app de cet élève vit-elle sur un AUTRE appareil que celui du coach ? Élève invité depuis cet espace dont l'invitation n'est
+ * pas encore ouverte (seul le lien est parti), ou que le coach a déclaré « a commencé » (`invite.away`) : ce que le coach
+ * écrit ici n'y arrive pas, et ce que l'élève note n'arrive pas ici. L'app ne dit donc ni « envoyé », ni « n'a rien noté »,
+ * et ne juge aucune semaine. Non pour les élèves de la démo, une arrivée simulée, ou un lien ouvert sur cet appareil.
+ * @param {import("../lib/types.js").World|null|undefined} w @param {import("../lib/types.js").Client|null|undefined} c
+ */
+export const studentAway = (w, c) => !!w && !!c && !!c.invite && (c.invite.away === true || (typeof c.invite.joinedAt !== "number" && c.invite.sentAt >= w.createdAt));
+
+/**
+ * Ses séances se font-elles là où ce monde ne les voit pas ? App sur un autre téléphone et séances sans le coach (à distance,
+ * hybride). En présentiel, c'est le coach qui les note ici : sa semaine et son état restent justes.
+ * @param {import("../lib/types.js").World|null|undefined} w @param {import("../lib/types.js").Client|null|undefined} c
+ */
+export const sessionsUnseen = (w, c) => studentAway(w, c) && !!c && c.format !== "presentiel";

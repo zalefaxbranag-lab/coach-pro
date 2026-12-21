@@ -4,11 +4,11 @@
 import { html, useMemo, useState } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
-import { fmtTime, fmtAgo, fmtDuration, dayShort, weekday, fmtShort, addDays, diffDays, tsAt } from "../../lib/dates.js";
+import { fmtTime, fmtAgo, fmtDuration, dayShort, weekday, fmtShort, addDays, diffDays } from "../../lib/dates.js";
 import { kg as fmtKg, num, plural } from "../../lib/format.js";
 import {
-  todayFor, sessionInProgress, daysOf, coachDaysOf, coachNutrition, tzOf, agendaFor, receiptsFor, undoDecision, dayWord, weightSeries, clientOf, nutritionModeOf,
-  programOn, todayOf, absenceKnown, logSessionForClient, painAnswered, activeMinutes, moveOptions, aJour, deJour, firstSessionPreview, plannedWord, decisionTitle, effortWordLow, inPersonOn,
+  todayFor, sessionInProgress, coachDaysOf, coachNutrition, tzOf, agendaFor, receiptsFor, undoDecision, dayWord, weightSeries, clientOf, nutritionModeOf,
+  programOn, todayOf, absenceKnown, shownName, logSessionForClient, painAnswered, activeMinutes, moveOptions, aJour, deJour, firstSessionPreview, plannedWord, decisionTitle, effortWordLow, inPersonOn,
   todayTitle,
   logSetCounts, setsWords, warmWord, planWords, liveWords, // comptes d'une séance, les mêmes que chez l'élève (NE-06, NC-06)
 } from "../../engine/index.js";
@@ -22,9 +22,10 @@ import { useToast, useConfirm } from "../../ui/screen.js";
 import { SessionSheet, PastSessions, dayWords, notedOn, planOn } from "./client-sessions.js";
 import { SetRows, draftOf, oddRow, setsOfRows } from "./sets-rows.js";
 import { TAP_GUARD_MS } from "./client-status.js";
-import { asSeenBy, nothingLine, keepUnits, deNom, LEVEL_LABEL } from "./queue-logic.js";
+import { asSeenBy, nothingLine, keepUnits, deNom, endDot, LEVEL_LABEL } from "./queue-logic.js";
 import { logCostText } from "./money-words.js";
 import { SessionMoney } from "./money-parts.js";
+import { farAway } from "./away.js";
 import { MoveSheet } from "../shared/move-sheet.js";
 import { recordsOfSets, recordsList, breakSaid, breakWords } from "../../engine/index.js";
 import { cap } from "../../lib/format.js";
@@ -98,7 +99,7 @@ function DoneRecap({ w, log, client, onOpen }) {
   return html`<div class="ca-done">
     <div class="between">
       <span class="hstack" style="--gap:8px"><${Icon} name="circle-check" class="ca-ok" /><span class="strong clamp1">${log.status === "abandonnee" ? "Séance arrêtée" : "Séance faite"} · ${log.name}</span></span>
-      <span class="xs muted tnum">${fmtTime(log.startedAt, tzOf(client))}</span>
+      <span class="xs muted tnum">${log.late ? "notée après coup" : fmtTime(log.startedAt, tzOf(client))}</span>
     </div>
     <div class="ca-chips mt8">
       ${min && html`<span class="ca-pill tnum"><${Icon} name="clock" />${fmtDuration(min)}</span>`}
@@ -153,8 +154,12 @@ export function waitingLine(f, pv, level = "Essentiel") {
  * @param {{ w: World, client: Client, now: number, waiting?: boolean, onOpen?: (date: string, logId: string) => void }} props
  */
 export function TodaySection({ w, client, now, waiting = false, onOpen }) {
-  if (!waiting) return html`<${TodayBody} w=${w} client=${client} now=${now} onOpen=${onOpen} />`;
   const f = (!client.provisionalName && client.firstName) || "ton élève";
+  if (!waiting) return !farAway(w, client) ? html`<${TodayBody} w=${w} client=${client} now=${now} onOpen=${onOpen} />` : html`<div class="ca-plan">
+    <span class="tile neutral" aria-hidden="true"><${Icon} name="smartphone" /></span>
+    <div class="grow stack" style="--gap:2px"><span class="strong">Tout se note sur son téléphone</span>
+      <span class="small sub">En démo, rien n'en arrive ici : ni séances, ni poids, ni bilans. Demande des nouvelles à ${f} par WhatsApp ou SMS, depuis son fil.</span></div>
+  </div>`;
   const pv = firstSessionPreview(w, client.id, now);
   return html`<div class="ca-plan">
     <span class="tile neutral" aria-hidden="true"><${Icon} name="send" /></span>
@@ -384,7 +389,7 @@ export function LogSessionSheet({ w: live, clientId, date, now, onClose, onDone,
   if (rowsFor !== `${day}|${sid}`) { setRowsFor(`${day}|${sid}`); setRows(init()); setOpen(null); }
   if (!client || !program) return null;
   const effect = logCostText(client, day); // ce que coûte cette séance, absence déjà comptée comprise
-  const first = client.firstName || "ton élève";
+  const first = shownName(w, client) || "ton élève"; // deux élèves au même prénom : l'initiale du nom
   const here = days.find(d => d.date === day) || { logs: notedOn(w, clientId, day) };
   const noted = here.logs[0] || null;
   if (seen && noted) return html`<${SessionSheet} w=${w} clientId=${clientId} date=${day} logId=${noted.id} now=${now} onClose=${onDone || onClose} onWrite=${onWrite} />`;
@@ -412,12 +417,12 @@ export function LogSessionSheet({ w: live, clientId, date, now, onClose, onDone,
     const args = { clientId, sessionId: sid, rpe, sets: setsOfRows(items, rows) };
     if (day !== today) args.date = day;
     const token = store.update(`Séance en présentiel ${deNom(first)}`, x => logSessionForClient(x, args, t));
-    if (!token) { toast(`Rien n'a été noté : une séance est déjà notée ${when} pour ${first}.`, { tone: "danger" }); return; }
+    if (!token) { toast(endDot(`Rien n'a été noté : une séance est déjà notée ${when} pour ${first}`), { tone: "danger" }); return; }
     haptic("success");
     setKept(live);
     setTimeout(() => {
       if (onDone) onDone(); else onClose();
-      toast(`Séance notée pour ${first}${day === today ? "" : `, ${when}`}${effect ? ` · ${effect.replace(/\.$/, "")}` : ""}.`, { tone: "ok", undo: () => store.revert(token) });
+      toast(endDot(`Séance notée pour ${first}${day === today ? "" : `, ${when}`}${effect ? ` · ${effect.replace(/\.$/, "")}` : ""}`), { tone: "ok", undo: () => store.revert(token) });
     }, TAP_GUARD_MS);
   };
 

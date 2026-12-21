@@ -475,6 +475,26 @@ export const NO_FOOD = "Je n'ai pas reconnu d'aliment : écris par exemple « p�
 /** Réponse quand l'élève dit avoir craqué ou culpabiliser (EQ-24) : jamais de jugement. */
 export const NO_GUILT = "Un repas ne gâche rien. On continue.";
 
+/** @typedef {{ text: string, status: 'inconnu'|'vide'|'kcal', msg?: string, yes?: string }} MealDoubt */
+/**
+ * La question avant de noter un repas tapé, aujourd'hui comme un jour passé (past-day.js) : aucun aliment reconnu (EQ-24),
+ * ou une énergie étonnante si l'élève voit des chiffres (« 10 400 kcal pour ce repas, vraiment ? », VE-11). null : aucune.
+ * @param {string} text @param {boolean} numbers @param {boolean} anyway déjà confirmé @returns {MealDoubt|null}
+ */
+export function mealQuestion(text, numbers, anyway) {
+  const { status } = E.mealCheck(text);
+  if (status === "vide" || (status === "inconnu" && !anyway)) return { text, status };
+  const read = numbers && !anyway ? parseMeal(text) : null, q = read ? mealAsk(read.kcal) : null;
+  return read && q ? { text, status: "kcal", msg: q.msg, yes: q.keep ? `Oui, ${num(read.kcal, 0)} kcal` : "Noter sans les calories" } : null;
+}
+/** Cette question, sous le champ du repas. @param {{ q: MealDoubt|null, onYes: () => void }} p */
+export function MealAsk({ q, onYes }) {
+  if (!q) return null;
+  const yes = q.status === "inconnu" ? "Noter quand même" : q.yes;
+  return html`<div class="sc-mealcheck" role="alert" data-toast-avoid><span>${q.msg || NO_FOOD}</span>
+    ${yes && html`<button type="button" class="sa-link" onClick=${onYes}>${yes}</button>`}</div>`;
+}
+
 /**
  * Repas : le champ texte seul (une seule entrée de dictée, sur Aujourd'hui). Le texte reste tel que l'élève l'a écrit ;
  * un texte sans aliment reconnu se fait confirmer, un texte vide de sens est refusé (EQ-24). La carte dit si le coach
@@ -484,7 +504,7 @@ export const NO_GUILT = "Un repas ne gâche rien. On continue.";
 export function MealsCard({ me, w, plan, coach = null, onPast = null }) {
   const toast = useToast();
   const [text, setText] = useState("");
-  const [check, setCheck] = useState(/** @type {{text: string, status: 'inconnu'|'vide'|'kcal', msg?: string, yes?: string}|null} */ (null));
+  const [check, setCheck] = useState(/** @type {MealDoubt|null} */ (null));
   const again = useShare({ w, me, coach: coach || "", unreached: coachUnreached(store.get()) });
   const n = plan.nutrition;
   const day = E.daysOf(w, me.id)[plan.date];
@@ -495,19 +515,15 @@ export function MealsCard({ me, w, plan, coach = null, onPast = null }) {
   const add = (anyway = false) => {
     const t = text.trim();
     if (!t) return;
-    const chk = E.mealCheck(t);
-    if (chk.status === "vide" || (chk.status === "inconnu" && !anyway)) { haptic("warn"); setCheck({ text: t, status: chk.status }); return; }
-    // « 104 000 kcal pour ce repas, vraiment ? » (VE-11) : seulement quand l'élève voit des chiffres.
-    const read = !anyway && sum && sum.perMeal !== "rien" ? parseMeal(t) : null;
-    const doubt = read ? mealAsk(read.kcal) : null;
-    if (read && doubt) { haptic("warn"); setCheck({ text: t, status: "kcal", msg: doubt.msg, yes: doubt.keep ? `Oui, ${num(read.kcal, 0)} kcal` : "Noter sans les calories" }); return; }
-    const at = Date.now();
+    const q = mealQuestion(t, !!sum && sum.perMeal !== "rien", anyway);
+    if (q) { haptic("warn"); setCheck(q); return; }
+    const feeling = E.mealCheck(t).feeling, at = Date.now();
     const token = store.update("Repas noté", x => E.logMeal(x, { clientId: me.id, text: t }, at));
     if (!token) { setCheck({ text: t, status: "vide" }); return; }
     haptic("ok");
     setText("");
     setCheck(null);
-    toast(chk.feeling ? `Repas noté. ${NO_GUILT}` : "Repas noté.", { icon: chk.feeling ? "heart" : "utensils", undo: () => store.revert(token) });
+    toast(feeling ? `Repas noté. ${NO_GUILT}` : "Repas noté.", { icon: feeling ? "heart" : "utensils", undo: () => store.revert(token) });
   };
   const share = () => { if (coach) again.share("nutrition"); };
   // Modes chiffrés : la raison parle de la cible ; qui voit les repas est dit en plus (en « habitudes », la raison le dit).
@@ -548,11 +564,7 @@ export function MealsCard({ me, w, plan, coach = null, onPast = null }) {
           <${Input} value=${text} onInput=${setText} placeholder="Ex. : poulet, riz, haricots verts" label="Noter un repas" onEnter=${() => add(false)} enterKeyHint="send" maxLength=${300} />
           <${Button} icon="plus" onClick=${() => add(false)} disabled=${!text.trim()}>Noter<//>
         </div>
-        ${pending && html`<div class="sc-mealcheck" role="alert" data-toast-avoid>
-          <span>${pending.status === "kcal" ? pending.msg : NO_FOOD}</span>
-          ${pending.status === "inconnu" && html`<button type="button" class="sa-link" onClick=${() => add(true)}>Noter quand même</button>`}
-          ${pending.status === "kcal" && html`<button type="button" class="sa-link" onClick=${() => add(true)}>${pending.yes}</button>`}
-        </div>`}
+        <${MealAsk} q=${pending} onYes=${() => add(true)} />
         ${onPast && html`<div><button type="button" class="sa-link sh-quiet" onClick=${onPast}><${Icon} name="pencil" size=${16} />Un repas d'hier à noter ou à corriger</button></div>`}
       </div>
     <//>
