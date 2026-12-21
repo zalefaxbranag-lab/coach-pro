@@ -214,4 +214,9 @@ test("semaine allégée proposée pour une semaine passée : plus proposée null
   assert.equal(E.proposalExpired({ ...past, kind: "calories" }, "2026-12-30"), false, "seules les semaines allégées sont datées");
   const ids = E.queue(w, T(DAY, 10), { all: true }).filter(c => c.type === "decision").map(c => /** @type {any} */ (c.ref).decisionId);
   assert.deepEqual(ids, [cur.id], "la semaine passée n'est plus une carte « Approuver »");
+  // Même depuis un écran resté ouvert : l'approuver ne fait rien (rien n'est écrit dans le passé).
+  const t = T("2026-12-22", 10);
+  assert.equal(E.approveDecision(w, { decisionId: past.id }, t), w, "une semaine allégée passée ne s'approuve plus");
+  const ok = E.approveDecision(w, { decisionId: cur.id }, t);
+  assert.equal(/** @type {any} */ (ok.decisions.find(d => d.id === cur.id)).status, "approuvee", "la semaine en cours, si");
 });

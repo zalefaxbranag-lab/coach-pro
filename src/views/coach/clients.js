@@ -271,7 +271,7 @@ export function ClientsView({ base }) {
       : wide ? html`<div class="card ca-table-wrap">
           <table class="ca-table">
             <thead><tr>
-              <th scope="col">${cap(word)}</th><th scope="col">Niveau</th><th scope="col">Cette semaine</th>
+              <th scope="col">${cap(word)}</th><th scope="col">Suivi dans l'app</th><th scope="col">Cette semaine</th>
               <th scope="col">Dernière saisie</th><th scope="col">Formule</th><th scope="col">Statut</th>
             </tr></thead>
             <tbody>

@@ -418,7 +418,7 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
       </div>
       <button type="button" class="sa-head-btn r" aria-label="J'ai mal" onClick=${() => setSheet({ kind: "pain" })}><${Icon} name="hand" /><span>J'ai mal</span></button>
     </header>
-    <div class="sa-progress" role="progressbar" aria-label=${essentiel ? "Exercices faits" : "Séries faites"} aria-valuemin="0" aria-valuemax=${essentiel ? ec.total : setsPlanned} aria-valuenow=${essentiel ? ec.done : setsDone}><i style=${`width:${ratio * 100}%`}></i></div>
+    <div class="sa-progress" data-toast-below role="progressbar" aria-label=${essentiel ? "Exercices faits" : "Séries faites"} aria-valuemin="0" aria-valuemax=${essentiel ? ec.total : setsPlanned} aria-valuenow=${essentiel ? ec.done : setsDone}><i style=${`width:${ratio * 100}%`}></i></div>
     <div class="scroll" ref=${scrollRef}>
       <div class="sa-body">
         <div class="sa-main">

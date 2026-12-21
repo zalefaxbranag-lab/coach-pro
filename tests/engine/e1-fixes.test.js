@@ -199,6 +199,9 @@ test("reçus : canUndo seulement si l'annulation change quelque chose (agenda, s
     dec("semaine_allegee", { week: mondayOf(mon) }),
     { ...dec("semaine_allegee", { week: "2026-11-23" }), id: "dec_alex_semaine_allegee_old" },
   ] });
+  // La semaine allégée du 23 nov. a été approuvée à temps (le 24) ; le 7 déc., elle ne s'approuverait plus.
+  assert.equal(E.approveDecision(s, { decisionId: "dec_alex_semaine_allegee_old" }, t), s, "semaine passée : plus approuvable");
+  s = E.approveDecision(s, { decisionId: "dec_alex_semaine_allegee_old" }, T("2026-11-24", 10));
   for (const d of s.decisions.filter(x => x.status === "proposee")) s = E.approveDecision(s, { decisionId: d.id }, t);
   const strat = E.receiptsFor(s, "alex", t + 60000, { by: "coach" }).filter(r => r.decision.family === "strategie");
   assert.deepEqual(strat.map(r => [r.decision.id, r.canUndo]).sort(), [

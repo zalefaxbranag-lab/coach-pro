@@ -92,6 +92,7 @@ export function PrivacyView({ base }) {
 
       <section class="section sc-privacy-foot">
         <p class="sc-hint">Tes données servent uniquement à ton suivi, et tu peux les exporter à tout moment. Ce que tu ne partages pas n'apparaît nulle part chez ${name}.</p>
+        <p class="sc-hint">Si ${name} le demande, son copilote IA peut résumer ce que tu partages, jamais le reste, pour l'aider à te répondre.</p>
         <${Button} kind="soft" icon="download" onClick=${exportData}>Exporter mes données<//>
       </section>
     </div>

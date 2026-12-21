@@ -31,7 +31,10 @@ const fallback = {
    (position sticky ou fixed, ancrée par le bas) est trouvée seule ; les vues peuvent aussi marquer une rangée d'actions
    du contenu avec `data-toast-clear`. Le toast se pose 10 px au-dessus de la plus haute ; en haut de l'écran si elle
    est trop haute. Le conteneur et la bulle laissent passer les taps (pointer-events: none) : un bouton recouvert un
-   instant reste utilisable ; seuls les boutons de la bulle (Annuler, Voir) prennent les taps. */
+   instant reste utilisable ; seuls les boutons de la bulle (Annuler, Voir) prennent les taps.
+   Un écran dont l'action est au milieu (séance en cours : la carte de série et son « Valider ») marque son en-tête
+   avec `data-toast-below` : le toast se pose alors juste sous cet en-tête, jamais sur la carte ni sur la barre du bas,
+   et l'en-tête (« J'ai mal », « Quitter ») reste visible (EQ-14). */
 /** Barres connues (zone de saisie, barres d'enregistrement, dock de séance) et rangées marquées par les vues. */
 const BOTTOM_BARS = ".sb-composer, .cb-bar, .cb-savebar, .cc-inv-cta, .sa-dock, [data-toast-clear]";
 /** Jamais des barres à éviter : les toasts, la barre d'onglets (déjà prise en compte), l'en-tête, les feuilles et calques. */
@@ -65,6 +68,24 @@ function stuckAtBottom(screen, sr) {
   }
   return found;
 }
+/**
+ * Écart depuis le haut de l'écran quand un en-tête demande les toasts sous lui (`data-toast-below`), 0 sinon.
+ * @param {HTMLElement} box conteneur `.toasts`, enfant direct de `.screen` @returns {number}
+ */
+export function toastTop(box) {
+  const screen = box.parentElement;
+  if (!screen || screen.querySelector(".sheet")) return 0; // feuille ouverte : sa propre règle (en haut de l'écran)
+  const sr = screen.getBoundingClientRect();
+  let top = 0;
+  for (const el of screen.querySelectorAll("[data-toast-below]")) {
+    if (el.closest(".screen") !== screen || el.closest(".sheet")) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < 1 || r.bottom <= sr.top || r.bottom > sr.top + sr.height / 2) continue;
+    top = Math.max(top, r.bottom - sr.top);
+  }
+  return top > 0 ? Math.round(top + 8) : 0;
+}
+
 /**
  * Hauteur à laisser libre sous les toasts : du bas de l'écran au haut de la plus haute barre du bas visible (0 : aucune).
  * @param {HTMLElement} box conteneur `.toasts`, enfant direct de `.screen` @returns {number}
@@ -192,7 +213,10 @@ export function Screen({ class: cls = "", noTabs = false, children }) {
       return opened;
     };
     const measure = () => {
-      const c = toastClearance(el);
+      const t = toastTop(el);
+      el.classList.toggle("below-head", t > 0);
+      if (t) el.style.setProperty("--toast-top", `${t}px`); else el.style.removeProperty("--toast-top");
+      const c = t ? 0 : toastClearance(el);
       if (c) el.style.setProperty("--toast-clear", `${c}px`); else el.style.removeProperty("--toast-clear");
     };
     // Tant qu'un toast est affiché : une barre qui grandit (dock de séance, zone de saisie sur plusieurs lignes) ou
@@ -217,7 +241,11 @@ export function Screen({ class: cls = "", noTabs = false, children }) {
       });
     };
     const place = () => {
-      if (!el.childElementCount) { ro?.disconnect(); screenChanges.disconnect(); el.style.removeProperty("--toast-clear"); return; }
+      if (!el.childElementCount) {
+        ro?.disconnect(); screenChanges.disconnect();
+        el.style.removeProperty("--toast-clear"); el.style.removeProperty("--toast-top"); el.classList.remove("below-head");
+        return;
+      }
       sheetOpened();
       measure();
       observe();

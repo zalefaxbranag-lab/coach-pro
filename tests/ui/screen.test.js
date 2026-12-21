@@ -3,7 +3,7 @@
 // d'enregistrement de l'éditeur, dock de séance), jamais sous une barre d'une autre vue ou d'une feuille.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { toastClearance, leavingToasts } from "../../src/ui/screen.js";
+import { toastClearance, toastTop, leavingToasts } from "../../src/ui/screen.js";
 
 /** @param {number} top @param {number} bottom @param {number} [width] */
 const rect = (top, bottom, width = 393) => ({ top, bottom, height: bottom - top, width, left: 0, right: width });
@@ -31,6 +31,21 @@ test("rien à éviter : placement par défaut (barre d'onglets)", () => {
   assert.equal(toastClearance(screenWith([{ top: 729, bottom: 790, sheet: true }])), 0, "barre d'une feuille : la feuille passe devant");
   assert.equal(toastClearance(screenWith([{ top: 729, bottom: 790, other: true }])), 0, "barre d'un autre écran (présentation)");
   assert.equal(toastClearance(/** @type {any} */ ({ parentElement: null })), 0);
+});
+
+test("séance en cours : le toast se pose 8 px sous l'en-tête marqué, jamais sur la carte de série (EQ-14)", () => {
+  /** @param {{ top: number, bottom: number, width?: number, sheet?: boolean }[]} heads @param {boolean} [sheetOpen] */
+  const withHeads = (heads, sheetOpen = false) => {
+    const box = screenWith(heads);
+    box.parentElement.querySelector = (/** @type {string} */ sel) => (sel === ".sheet" && sheetOpen ? {} : null);
+    return box;
+  };
+  assert.equal(toastTop(withHeads([{ top: 0, bottom: 104 }])), 104 + 8);
+  assert.equal(toastTop(withHeads([])), 0, "rien de marqué : placement habituel au-dessus des barres du bas");
+  assert.equal(toastTop(withHeads([{ top: 0, bottom: 104 }], true)), 0, "feuille ouverte : sa propre règle");
+  assert.equal(toastTop(withHeads([{ top: 0, bottom: 104, width: 0 }])), 0, "en-tête caché");
+  assert.equal(toastTop(withHeads([{ top: 500, bottom: 560 }])), 0, "pas un en-tête : dans la moitié basse");
+  assert.equal(toastTop(/** @type {any} */ ({ parentElement: null })), 0);
 });
 
 /* ---------- Barres collées en bas trouvées sans être déclarées (règle générale) ---------- */

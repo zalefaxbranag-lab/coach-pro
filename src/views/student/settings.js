@@ -22,6 +22,7 @@ import { GOALS, LEVELS, programSummary, sessionMinutes } from "../../domain/prog
 import { sharedSummary } from "./privacy-scopes.js";
 import { downloadMyData, downloadMyDataJSON, soloBackup, validateSoloBackup, downloadJSON, backupFileName, MAX_BACKUP_BYTES } from "./settings-data.js";
 import { InstallSheet, useInstallWay } from "./install-help.js";
+import { WordsSheet } from "./session-sheets.js";
 import { LEVEL_NAME, LEVEL_TEXT, monthText, NB } from "./settings-words.js";
 
 /** Effacement refusé par le stockage : rien n'est parti, et on le dit. */
@@ -58,6 +59,7 @@ export function StudentSettings({ base, mode }) {
   const [theme, setTheme] = useState(themePref());
   const [textSize, setTextSize] = useState(textSizePref());
   const [installOpen, setInstallOpen] = useState(false);
+  const [wordsOpen, setWordsOpen] = useState(false);
   const installWay = useInstallWay();
   const [accent, setAccent] = useState(() => soloAccent() || DEFAULT_ACCENT);
   const [programsOpen, setProgramsOpen] = useState(false);
@@ -324,12 +326,14 @@ export function StudentSettings({ base, mode }) {
     <section class="section">
       <${SectionHead} title="À propos" />
       <${List}>
+        <${Row} icon="circle-help" title="Les mots du sport" sub="Série, répétition, repos, gainage… expliqués simplement." onClick=${() => setWordsOpen(true)} />
         <${Row} icon="file-text" tone="neutral" title="Mentions et confidentialité" sub="Ce que fait l'app, où vont tes données." onClick=${openLegal} />
       <//>
       <p class="sc-version">${APP_NAME} · version ${VERSION}${solo ? "" : " · démo, personnes fictives"}</p>
     </section>
 
     <${InstallSheet} open=${installOpen} onClose=${() => setInstallOpen(false)} coach=${solo || !coach ? null : coach.firstName} />
+    ${wordsOpen && html`<${WordsSheet} onClose=${() => setWordsOpen(false)} />`}
     ${solo && html`<${ProgramSheet} open=${programsOpen} onClose=${() => setProgramsOpen(false)} w=${w} me=${me}
       current=${program} onPick=${changeProgram} />`}
     ${!solo && html`<${LeaveSheet} open=${leaveOpen} onClose=${() => setLeaveOpen(false)} name=${name} program=${program}

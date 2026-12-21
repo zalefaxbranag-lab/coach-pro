@@ -139,8 +139,9 @@ function InviteForm({ base }) {
                 <${Input} value=${f.lastName} onInput=${v => set({ lastName: v })} maxLength=${60} placeholder="Bernard" autoComplete="off" enterKeyHint="done" />
               <//>
               <div class="field">
-                <span class="label" id="cc-inv-level">Niveau de l'app</span>
-                <div class="cc-options" role="group" aria-labelledby="cc-inv-level">
+                <span class="label" id="cc-inv-level">Suivi dans l'app</span>
+                <span class="small muted" id="cc-inv-level-help">Ce que l'app montre et demande à ${first || `ton ${word}`}. Ce n'est pas son niveau sportif.</span>
+                <div class="cc-options" role="group" aria-labelledby="cc-inv-level" aria-describedby="cc-inv-level-help">
                   ${LEVEL_INFO.map(o => html`<button type="button" key=${o.value} class="cc-option" aria-pressed=${String(f.level === o.value)}
                       onClick=${() => { haptic("tick"); set({ level: o.value }); }}>
                     <span class="cc-radio" aria-hidden="true"></span>

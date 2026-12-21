@@ -21,7 +21,7 @@ import { nutritionFor, nutritionModeOf, isNutritionMode, NUTRITION_MODES, mealEm
 import { weeklyCheckin, currentCheckin, checkinId, checkinOpen, freshCheckin } from "./checkin.js";
 import { zoneAu, painOf, isSeverePain } from "./readiness.js";
 import { syncAgendaDecisions, progressionDecisions, substitutionDecision, dayRecalcDecision, proposalDecision, applyEffects, revertEffects } from "./decisions.js";
-import { queue, draftFor } from "./queue.js";
+import { queue, draftFor, proposalExpired } from "./queue.js";
 import { progressOf, scheduleOf } from "./agenda.js";
 import {
   normRules, rulesOf, isNum, clientOf, daysOf, programFor, todayOf, tzOf, coachTzOf, at, shift, gap, dn, wdn, isKey,
@@ -1143,6 +1143,10 @@ export const acceptInvite = cmd((w, a, now) => {
 export const approveDecision = cmd((w, a, now) => {
   const d = decisionOf(w, a.decisionId);
   if (!d || d.status !== "proposee") return w;
+  // Une proposition devenue sans objet (semaine allégée d'une semaine déjà finie) n'écrit jamais dans le passé, même
+  // depuis un écran resté ouvert ou une carte groupée : on l'ignore, elle reste « proposée » et n'est plus montrée.
+  const c = clientOf(w, d.clientId);
+  if (c && proposalExpired(d, todayOf(c, now))) return w;
   const n = patchDecision(w, d.id, { status: "approuvee" });
   return applyEffects(n, /** @type {Decision} */ (decisionOf(n, d.id)), now);
 });
