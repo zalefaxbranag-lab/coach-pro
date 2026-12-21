@@ -10,6 +10,8 @@ import { emptyWorld, upsertProgram } from "../../lib/store.js";
 import { TEMPLATES, getTemplate } from "../../domain/templates.js";
 import { GOALS, programSummary, sessionMinutes, itemsOf } from "../../domain/program.js";
 import { EQUIPMENT, EXERCISES, getExercise, isFeasible, feasibleAlternative, defaultPrescription } from "../../domain/exercises.js";
+import { noHarder } from "../../domain/effort.js";
+import { swapFor, NEAR as STAND_INS } from "../../engine/swap.js";
 import { HEALTH_IDS, isAnswered, splitForm } from "../../domain/health.js";
 import { isCareZone } from "../../domain/zones.js";
 import * as E from "../../engine/index.js";
@@ -162,33 +164,18 @@ function swapItem(it, from, alt, have) {
   return next;
 }
 
+export { STAND_INS };
 /**
- * Exercices proches, faisables avec un tapis, pour un mouvement qui n'a aucune variante sans matériel (un tirage, une
- * charnière, une machine) : même région du corps, mêmes muscles autant que possible, dans l'ordre de préférence.
- * Les autres mouvements (curl, élévations…) n'en ont pas : ils restent comptés dans le matériel manquant.
- * @type {Record<string, string[]>}
- */
-export const STAND_INS = {
-  tirage_horizontal: ["ytw", "superman"],
-  tirage_vertical: ["ytw", "superman"],
-  charniere: ["pont-fessier", "pont-fessier-une-jambe", "superman"],
-  quadriceps: ["chaise-murale", "squat-pdc"],
-  ecarte: ["pompes-inclinees", "pompes-genoux"],
-  complet: ["squat-pdc", "burpees-sans-saut"],
-};
-
-/**
- * Remplaçant faisable d'un exercice : la première alternative faisable (`feasibleAlternative`), sauf si elle est déjà
- * dans la séance (deux fois « Pompes » dans la même séance) : alors la suivante qui n'y est pas, s'il y en a une ; sans
- * variante faisable, un exercice proche (`STAND_INS`) qui n'est pas déjà dans la séance.
+ * Remplaçant faisable d'un exercice : la même règle que dans la séance (`swapFor`, engine/swap.js) : le même mouvement sans
+ * charge, une alternative, un mouvement proche des mêmes muscles ; jamais plus dur ni avec plus de chocs (VE-02 : des fentes
+ * ne deviennent pas un squat sur une jambe, un rameur ne devient pas une course fractionnée), ni un exercice déjà dans la
+ * séance. À défaut, la première variante faisable, même déjà là : deux fois un exercice simple plutôt qu'un trou.
  * @param {import("../../domain/exercises.js").Exercise} from @param {string[]} have @param {Set<string>} taken
  */
 function replacementFor(from, have, taken) {
-  const first = feasibleAlternative(from.id, have);
-  if (first && !taken.has(first.id)) return first;
-  const pool = [...from.alternatives.map(id => getExercise(id)), ...EXERCISES.filter(e => e.pattern === from.pattern && e.load === from.load),
-    ...EXERCISES.filter(e => e.pattern === from.pattern), ...(STAND_INS[from.pattern] || []).map(id => getExercise(id))];
-  return pool.find(e => !!e && e.id !== from.id && !taken.has(e.id) && isFeasible(e.id, have)) || first;
+  const found = swapFor({ id: from.id, exerciseId: from.id, name: from.name }, "materiel", { kit: have, taken });
+  if (found) return found.ex;
+  return feasibleAlternative(from.id, have) || (STAND_INS[from.pattern] || []).map(id => getExercise(id)).find(e => !!e && isFeasible(e.id, have) && noHarder(e.id, from.id)) || null;
 }
 
 /**

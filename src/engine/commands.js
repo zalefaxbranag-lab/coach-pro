@@ -15,11 +15,12 @@ import { setClient, setDay, upsertProgram, setCardState, upsertCheckin, setCoach
 import { clean, cleanText, plural } from "../lib/format.js";
 import { fmtDM, fmtLong } from "../lib/dates.js";
 import { hash } from "../lib/rng.js";
-import { sharedPlan, painAlternative, zonesOf, isDeloadWeek, activityEnd, activeMinutes, careZonesOf, HEALTH_RULE, equipmentOf, warmItemIds, logSetCounts, setsWords, warmWord } from "./session.js";
+import { sharedPlan, painAlternative, zonesOf, LIGHT_RULE, isDeloadWeek, activityEnd, activeMinutes, careZonesOf, HEALTH_RULE, equipmentOf, warmItemIds, logSetCounts, setsWords, warmWord } from "./session.js";
 import { bestsBeforeSet, beatsRecord, mainItemsOf, addBestLog, settleLoads, studentChanges } from "./progression.js";
 import { nutritionFor, nutritionModeOf, isNutritionMode, NUTRITION_MODES, mealEmpty } from "./nutrition.js";
 import { weeklyCheckin, currentCheckin, checkinId, checkinOpen, freshCheckin } from "./checkin.js";
-import { zoneAu, painOf, isSeverePain } from "./readiness.js";
+import { zoneAu, zoneLe, painListOf, isSeverePain, strongPending } from "./readiness.js";
+import { withPains, isSignal, alertToFollow } from "./hurt.js";
 import { syncAgendaDecisions, progressionDecisions, pruneRaises, applyOpenRaises, substitutionDecision, dayRecalcDecision, proposalDecision, applyEffects, revertEffects, undoNotice, isSafetyAdaptation, doneOnReplacement, isSupersededReplacement } from "./decisions.js";
 import { queue, draftFor, proposalExpired } from "./queue.js";
 import { agenda, progressOf, scheduleOf, moveAt } from "./agenda.js";
@@ -28,7 +29,7 @@ import {
   cleanId, findSessionAny, sessionOf, sessionOfLog, sessionItems, logsOf, setsOf, openLog, countsForAgenda, validTz, dayKeyOf, logDays, num, LIVE_MS, endDot,
   programStart, awaitingInvite, hasCounted, inPersonOn, programOn,
 } from "./util.js";
-import { laSeance, effortWordLow } from "./words.js";
+import { laSeance, effortWordLow, deNom } from "./words.js";
 import { arr, newId, addMessage, decisionOf, patchDecision } from "./ops.js";
 import { ALERT_LABELS, alertsOf, activeAlertsOf, alertEventText, isAlertKind, physicalAlert, withdrawable, withdrawEventText, pressedByMistake, mistakeEventText, clearanceWait } from "./alerts.js";
 import { invitedPhone } from "./reach.js";
@@ -240,28 +241,26 @@ function appendSets(w, c, open, list, now) {
 
 /* ================= Élève : forme du jour ================= */
 
+/**
+ * Forme du jour : `{ clientId, sleep, energy, sleepH?, pain?, pains? }`. Les douleurs se disent zone par zone (`pain`, ou
+ * `pains` pour plusieurs : `{ zone, score, note? }`, 0 : elle n'a plus mal) ; une zone dont rien n'est dit garde sa douleur du
+ * jour, même avec `pain: null` (VE-04 : la retirer demande un geste sur elle), et une douleur forte d'un jour d'avant garde
+ * sa question (VE-01). Au seuil du coach ou au-dessus : transmise et suivie d'effet, comme « J'ai mal » (`hurt`).
+ */
 export const saveReadiness = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
   if (!c || !intIn(a.sleep, 1, 3) || !intIn(a.energy, 1, 3)) return w;
-  /** @type {any} */
-  let pain = null;
-  if (a.pain) {
-    if (!isZone(a.pain.zone) || !inRange(a.pain.score, 0, 10)) return w;
-    if (a.pain.score > 0) {
-      pain = { zone: a.pain.zone, score: Math.round(a.pain.score) };
-      // La note de l'élève reste avec sa douleur (nouvelle note, sinon celle déjà notée aujourd'hui pour la même zone).
-      const prev = painOf((daysOf(w, c.id)[todayOf(c, now)] || {}).readiness);
-      const note = cleanText(a.pain.note, 500) || (prev && prev.zone === pain.zone ? prev.note : "");
-      if (note) pain.note = note;
-    }
-  }
-  /** @type {import("../lib/types.js").Readiness} */
-  const r = { at: now, sleep: a.sleep, energy: a.energy, pain };
-  if (a.sleepH !== undefined && inRange(a.sleepH, 0, 16)) r.sleepH = snap(a.sleepH, 0.25);
-  // La réponse à « Tu vas mieux ? » du jour reste avec la forme (EQ-31, voir answerRecovery).
+  const list = [...(a.pain ? [a.pain] : []), ...arr(a.pains)];
+  if (!list.every(p => p && isZone(p.zone) && inRange(p.score, 0, 10))) return w;
   const was = (daysOf(w, c.id)[todayOf(c, now)] || {}).readiness;
+  /** @type {import("../lib/types.js").Readiness} */
+  const r = { at: now, sleep: a.sleep, energy: a.energy };
+  if (a.sleepH !== undefined && inRange(a.sleepH, 0, 16)) r.sleepH = snap(a.sleepH, 0.25);
+  // Ce que la journée a déjà : les douleurs notées, les réponses à « Tu vas mieux ? » (EQ-31) et « Comment ça va depuis ? ».
+  if (was) for (const k of /** @type {const} */ (["pain", "pains", "noPain", "afterAlert"])) if (was[k] !== undefined) /** @type {any} */ (r)[k] = was[k];
   if (was && (was.afterSick === "oui" || was.afterSick === "unpeu")) r.afterSick = was.afterSick;
-  return setDay(w, c.id, todayOf(c, now), d => ({ ...d, readiness: r }));
+  // La note de l'élève reste avec sa douleur (nouvelle note, sinon celle déjà notée aujourd'hui pour la même zone).
+  return hurt(w, c, list.map(p => ({ zone: p.zone, score: Math.round(p.score), note: cleanText(p.note, 500) || undefined })), now, { base: r });
 });
 
 export const setSick = cmd((w, a, now) => {
@@ -457,8 +456,8 @@ export function canStartSession(w, clientId, now, sessionId) {
   if (findOpen(w, c, now)) return { ok: false, why: "Une séance est déjà en cours." };
   const day = daysOf(w, clientId)[todayOf(c, now)];
   if (activeAlertsOf(day).some(x => physicalAlert(x.kind))) return { ok: false, why: "Séance arrêtée après ton signalement : pas d'autre séance aujourd'hui." };
-  const pain = painOf(day && day.readiness);
-  if (pain && isSeverePain(pain.score, pain.note)) return { ok: false, why: "Douleur forte aujourd'hui : pas de séance. Mets la zone au repos ; si ça ne passe pas, fais-toi examiner." };
+  // N'importe laquelle des douleurs du jour, si elle est forte (VE-04) : noter autre chose ne lève pas l'arrêt.
+  if (painListOf(day && day.readiness).some(p => isSeverePain(p.score, p.note))) return { ok: false, why: "Douleur forte aujourd'hui : pas de séance. Repose-toi ; si ça ne passe pas, fais-toi examiner." };
   const done = logsOf(day).filter(countsForAgenda).length;
   if (done) {
     const nth = done === 1 ? "Deuxième" : done === 2 ? "Troisième" : `${done + 1}e`;
@@ -507,13 +506,14 @@ export const startSession = cmd((w, a, now) => {
   const coach = coachName(w);
   for (const s of subs) {
     const it = items.get(s.itemId);
-    // Sans règle à lui, un remplacement d'avant la séance vient de la douleur du jour : comme la zone à ménager, une
-    // adaptation de sécurité (jamais annulée d'un toucher, voir `isSafetyAdaptation`). Le matériel, lui, reste annulable.
+    // Sans règle à lui (ou `LIGHT_RULE`, séance légère), un remplacement d'avant la séance vient de la douleur du jour :
+    // comme la zone à ménager, une adaptation de sécurité (jamais annulée d'un toucher, voir `isSafetyAdaptation`). Le
+    // matériel, lui, reste annulable.
     const rule = ruleOf.get(s.itemId);
     n = substitutionDecision(n, {
       clientId: c.id, logId: id, date: today, itemId: s.itemId, from: s.from, fromName: it ? it.name : s.from, to: s.to || null,
       toName: s.to ? (getExercise(s.to) || { name: s.to }).name : undefined, why: s.why, rule: rule || painRule(R.painThreshold, coach, ownPain(w, c)),
-      safety: rule === HEALTH_RULE ? "zone" : rule ? undefined : "douleur",
+      safety: rule === HEALTH_RULE ? "zone" : rule && rule !== LIGHT_RULE ? undefined : "douleur",
     }, now);
   }
   return n;
@@ -608,83 +608,162 @@ export const substituteItem = cmd((w, a, now) => {
 
 /**
  * Douleur signalée : `{ clientId, zone, score 0–10, note?, at? }` (`at` : l'exercice en cours, pour n'adapter que ce qui
- * vient). Douleur forte (`isSeverePain` : 8/10 ou plus, blessure aiguë décrite dans la note) : la séance ouverte s'arrête
- * (`stopReason: "douleur"`), sans remplacement, et le coach est prévenu quel que soit son seuil ; la journée passe en repos.
- * Sinon, au-dessus du seuil du coach : séance prudente, exercices à venir qui sollicitent la zone remplacés.
+ * vient). Elle ne change que cette zone ; les autres douleurs du jour restent (VE-04). 0 : elle n'a plus mal. Suites : `hurt`.
  */
 export const reportPain = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
   if (!c || !isZone(a.zone) || !inRange(a.score, 0, 10)) return w;
-  const score = Math.round(a.score);
-  const R = rulesOf(w, c.id);
-  const today = todayOf(c, now);
-  const note = cleanText(a.note, 500);
-  // L'entrée douleur garde la note de l'élève, quel que soit le seuil (sans nouvelle note : celle déjà notée pour cette
-  // zone aujourd'hui). Le coach la voit selon les consentements (forme) : `metrics().pains`, carte Sécurité.
-  const prev = painOf((daysOf(w, c.id)[today] || {}).readiness);
-  const keep = note || (prev && prev.zone === a.zone ? prev.note || "" : "");
-  /** @type {any} */
-  const entry = score > 0 ? { zone: a.zone, score, ...(keep ? { note: keep } : {}) } : null;
-  let n = setDay(w, c.id, today, d => ({ ...d, readiness: d.readiness ? { ...d.readiness, pain: entry } : /** @type {any} */ ({ at: now, pain: entry }) }));
-  const severe = isSeverePain(score, keep);
-  if (score < R.painThreshold && !severe) return n;
-  const coach = coachName(n);
-  const changes = [];
+  return hurt(w, c, [{ zone: a.zone, score: Math.round(a.score), note: cleanText(a.note, 500) || undefined }], now, { at: a.at, live: true });
+});
+
+/**
+ * Ce que l'élève dit de ses douleurs, zone par zone, par n'importe quel chemin (forme du jour, « J'ai mal », dictée, suivi
+ * du lendemain) : la même chose se passe partout.
+ * - Notées dans la forme du jour (`withPains`), avec les mots de l'élève, quel que soit le seuil : le coach les voit selon
+ *   les consentements (`metrics().pains`).
+ * - Une douleur forte (`isSeverePain` : 8/10 ou plus, blessure aiguë décrite) arrête la séance ouverte (`stopReason:
+ *   "douleur"`), sans remplacement ; la journée passe en repos.
+ * - Sinon, au seuil du coach ou au-dessus : la séance ouverte devient prudente (une séance légère reste légère), et ses
+ *   exercices à venir qui sollicitent la zone sont remplacés ou retirés.
+ * - Le coach reçoit un événement par zone : une douleur à son seuil ou au-dessus (ou forte), et sa baisse le même jour.
+ * @param {World} w @param {Client} c @param {import("./hurt.js").Said[]} said @param {number} now
+ * @param {{ base?: import("../lib/types.js").Readiness, at?: unknown, live?: boolean }} o  base : la forme du jour à garder ;
+ *   live : « J'ai mal » dit à l'instant (toujours transmis), sinon une forme validée deux fois ne le redit pas
+ * @returns {World}
+ */
+function hurt(w, c, said, now, o) {
+  const R = rulesOf(w, c.id), today = todayOf(c, now), days = daysOf(w, c.id);
+  const old = (days[today] || {}).readiness;
+  const r = withPains(o.base || old || { at: now }, said, days, today);
+  let n = setDay(w, c.id, today, d => ({ ...d, readiness: r }));
+  if (!said.length) return n; // rien de dit sur une douleur
+  const before = painListOf(old), after = painListOf(r);
+  const signal = (/** @type {import("./hurt.js").Pain|null} */ p) => !!p && isSignal(p, R.painThreshold);
+  const told = said.map(s => {
+    const is = after.find(p => p.zone === s.zone) || null, was = before.find(p => p.zone === s.zone) || null, note = s.note || "";
+    // Du nouveau : une douleur de plus, plus forte, ou d'autres mots. Une forme validée deux fois n'en est pas.
+    const news = !!o.live || !was || (!!is && (is.score > was.score || (isSeverePain(is.score, is.note) && !isSeverePain(was.score, was.note)))) || (!!note && note !== was.note);
+    return { zone: s.zone, note, is, was, news };
+  });
   const open = findOpen(n, c, now);
+  const light = !!open && open.log.mode === "legere";
+  const severe = told.some(t => t.is && isSeverePain(t.is.score, t.is.note));
+  const hit = told.filter(t => t.is && t.news && (signal(t.is) || light)).map(t => /** @type {import("./hurt.js").Pain} */ (t.is));
+  /** @type {string[]} */
+  let changes = [];
   if (open && severe) {
     // Douleur forte : la séance s'arrête là, sans remplacement d'exercice (signal d'arrêt, voir isSeverePain).
     n = setLog(n, c.id, open.date, open.log.id, l => ({ ...l, status: "abandonnee", endedAt: Math.max(now, l.startedAt || now), stopReason: "douleur" }));
-  } else if (open) {
-    n = setLog(n, c.id, open.date, open.log.id, l => ({ ...l, mode: "prudente" }));
-    const plan = sharedPlan(c, programFor(n, c.id), daysOf(n, c.id), R, now, { decisions: n.decisions, coachName: n.coach ? n.coach.firstName : undefined, solo: !n.coach, sessionId: open.log.sessionId });
-    const sess = sessionOfLog(n, c.id, open.log);
-    const items = new Map(sessionItems(sess).map(it => [it.id, it]));
-    // Exercices des blocs de mobilité (échauffement) : un remplaçant doux, jamais un renforcement plus dur.
-    const mobility = new Set(arr(sess && sess.blocks).filter(b => b && b.type === "mobilite").flatMap(b => arr(b.items).map(it => it && it.id)));
-    const kit = equipmentOf(c);
-    const logNow = logsOf(daysOf(n, c.id)[open.date]).find(l => l.id === open.log.id);
-    const subs = new Map(arr(logNow && logNow.subs).map(s => [s.itemId, s]));
-    // Exercices de la séance tels qu'ils sont maintenant : un remplacement évite de les doubler.
-    const taken = new Set([...items.values()].map(it => { const s = subs.get(it.id); return s ? s.to : it.exerciseId; }).filter(Boolean));
-    // Seulement ce qui vient : à partir de l'exercice en cours (`a.at`), sinon après le dernier exercice déjà noté.
-    // Les étapes passées (échauffement, exercices faits) ne sont jamais réécrites.
-    const order = plan.items.map(pi => pi.itemId);
-    const fromAt = typeof a.at === "string" ? order.indexOf(a.at) : -1;
-    let lastDone = -1;
-    plan.items.forEach((pi, i) => { if (pi.done > 0) lastDone = i; });
-    // Sans exercice désigné : l'exercice en cours s'il n'est pas fini (ses séries restantes changent), sinon le suivant.
-    const cur = lastDone >= 0 ? plan.items[lastDone] : null;
-    const startAt = fromAt >= 0 ? fromAt : cur && cur.done < cur.sets.length ? lastDone : lastDone + 1;
-    for (const [idx, pi] of plan.items.entries()) {
-      if (idx < startAt) continue;
-      const it = items.get(pi.itemId);
-      if (!it) continue;
-      const cur = subs.get(it.id);
-      const curEx = cur ? cur.to : it.exerciseId;
-      if (!curEx || !zonesOf(curEx).includes(a.zone)) continue;
-      if (pi.done >= pi.sets.length && pi.sets.length > 0) continue; // déjà terminé
-      // Jamais un remplaçant qui sollicite une zone à ménager du profil santé ; sans matériel d'abord pour un débutant
-      // dont le matériel n'est pas connu (EN-11).
-      const alt = painAlternative(it, [a.zone, ...careZonesOf(c)], taken, { kit, bare: c.level === "essentiel" && !kit, gentle: mobility.has(it.id) });
-      if (alt) taken.add(alt.ex.id);
-      const fromName = cur && cur.to ? (getExercise(cur.to) || { name: it.name }).name : it.name;
-      const why = alt
-        ? `Douleur ${zoneAu(a.zone)} (${score}/10) : exercice remplacé, ${fromName} → ${alt.ex.name}${alt.soft ? " (mobilité douce)" : alt.byCoach ? `, l'${altBy(coach)}` : ""}.`
-        : `Douleur ${zoneAu(a.zone)} (${score}/10) : exercice retiré pour aujourd'hui (${fromName}), aucune alternative prévue.`;
-      const sub = { itemId: it.id, from: it.exerciseId || "", to: alt ? alt.ex.id : "", why };
-      n = setLog(n, c.id, open.date, open.log.id, l => ({ ...l, subs: [...arr(l.subs).filter(s => s && s.itemId !== it.id), sub] }));
-      n = substitutionDecision(n, {
-        clientId: c.id, logId: open.log.id, date: open.date, itemId: it.id, from: sub.from, fromName, to: alt ? alt.ex.id : null,
-        toName: alt ? alt.ex.name : undefined, why, zone: a.zone, rule: painRule(R.painThreshold, coach, ownPain(w, c)), safety: "douleur",
-      }, now);
-      changes.push(alt ? `${fromName} → ${alt.ex.name}` : `${fromName} retiré`);
-    }
+  } else if (open && hit.length) ({ world: n, changes } = spareOpen(n, w, c, open, hit, after, now, o.at));
+  if (!told.some(t => signal(t.is) || signal(t.was))) return n; // rien que le coach doive savoir
+  // Le fil : une zone, un événement. Ce que ça change à la séance ne se dit qu'une fois, avec la première.
+  let what = severe ? (open ? " Séance arrêtée : douleur forte, aucun exercice remplacé." : " Pas de séance aujourd'hui : douleur forte.")
+    : open ? (changes.length ? ` ${changes.join(", ")}.` : light ? " La séance légère continue." : " Séance passée en mode prudent.")
+    : adaptsToday(n, c, now) ? " La séance du jour sera adaptée." : "";
+  for (const t of told) {
+    const forte = !!t.is && isSeverePain(t.is.score, t.is.note);
+    const lower = !!t.was && signal(t.was) && (!t.is || t.is.score < t.was.score);
+    if (signal(t.is) ? !(t.news || lower || !signal(t.was)) : !lower) continue;
+    const mot = t.note ? ` Note ${deNom(c.firstName)} : « ${t.note} »` : "";
+    const then = t.was && lower ? ` (${t.was.score}/10 plus tôt aujourd'hui)` : "";
+    const p = t.is;
+    const text = p && signal(p) ? `${forte ? "Douleur forte" : "Douleur"} ${zoneAu(t.zone)} (${p.score}/10) signalée${open ? " pendant la séance" : ""}${then}.${what}${mot}`
+      : p ? `Douleur ${zoneAu(t.zone)} : ${p.score}/10 maintenant${then}.${mot}` : `${c.firstName || "Ton élève"} n'a plus mal ${zoneAu(t.zone)}${then}.${mot}`;
+    if (signal(p)) what = "";
+    n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text, ...(signal(p) ? { ref: { type: "alerte", id: `pain_${today}_${t.zone}`, label: `Douleur ${zoneAu(t.zone)}` } } : {}) }, now);
   }
-  const what = severe
-    ? (open ? " Séance arrêtée : douleur forte, aucun exercice remplacé." : " Pas de séance aujourd'hui : douleur forte.")
-    : open ? (changes.length ? ` ${changes.join(", ")}.` : " Séance passée en mode prudent.") : " La séance du jour sera adaptée.";
-  const text = `${severe ? "Douleur forte" : "Douleur"} ${zoneAu(a.zone)} (${score}/10) signalée${open ? " pendant la séance" : ""}.${what}${note ? ` Note de ${c.firstName} : « ${note} »` : ""}`;
-  return addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text, ref: { type: "alerte", id: `pain_${today}_${a.zone}`, label: `Douleur ${zoneAu(a.zone)}` } }, now);
+  return n;
+}
+
+/** La séance d'aujourd'hui, pas encore commencée, change-t-elle avec ce qui est noté ? @param {World} w @param {Client} c @param {number} now */
+function adaptsToday(w, c, now) {
+  const p = sharedPlan(c, programFor(w, c.id), daysOf(w, c.id), rulesOf(w, c.id), now, { decisions: w.decisions, coachName: w.coach ? w.coach.firstName : undefined, solo: !w.coach });
+  return p.kind === "seance" && !p.log && p.mode !== "normale";
+}
+
+/**
+ * Séance ouverte et douleur sans arrêt : ce qui vient est ménagé, ce qui est fait reste. `hit` : douleurs à ménager
+ * maintenant ; `all` : toutes celles du jour (un remplaçant n'en charge aucune à partir du seuil, et laisse aussi les gênes
+ * tranquilles quand il a le choix) ; `was` : le monde d'avant cette douleur, pour ce que l'élève avait à l'écran.
+ * @param {World} w @param {World} was @param {Client} c @param {{ date:string, log:SessionLog }} open @param {import("./hurt.js").Pain[]} hit
+ * @param {import("./hurt.js").Pain[]} all @param {number} now @param {unknown} itemAt
+ * @returns {{ world:World, changes:string[] }}
+ */
+function spareOpen(w, was, c, open, hit, all, now, itemAt) {
+  const R = rulesOf(w, c.id), coach = coachName(w), light = open.log.mode === "legere";
+  /** @type {string[]} */
+  const changes = [];
+  // Une séance légère reste légère (feu vert attendu, nuit difficile) : jamais une séance prudente complète à la place.
+  let n = light ? w : setLog(w, c.id, open.date, open.log.id, l => ({ ...l, mode: "prudente" }));
+  const planOf = (/** @type {World} */ x) => sharedPlan(c, programFor(x, c.id), daysOf(x, c.id), R, now, { decisions: x.decisions, coachName: x.coach ? x.coach.firstName : undefined, solo: !x.coach, sessionId: open.log.sessionId });
+  // Les lignes à l'écran, avec leurs séries d'après : une série de moins peut suffire à finir l'exercice en cours.
+  const left = new Map(planOf(n).items.map(pi => [pi.itemId, pi]));
+  const lines = planOf(was).items.map(pi => left.get(pi.itemId) || pi);
+  const sess = sessionOfLog(n, c.id, open.log);
+  const items = new Map(sessionItems(sess).map(it => [it.id, it]));
+  // Exercices des blocs de mobilité (échauffement) : un remplaçant doux, jamais un renforcement plus dur.
+  const mobility = new Set(arr(sess && sess.blocks).filter(b => b && b.type === "mobilite").flatMap(b => arr(b.items).map(it => it && it.id)));
+  const kit = equipmentOf(c);
+  const subs = new Map(arr(open.log.subs).map(s => [s.itemId, s]));
+  // Exercices de la séance tels qu'ils sont maintenant : un remplacement évite de les doubler.
+  const taken = new Set([...items.values()].map(it => { const s = subs.get(it.id); return s ? s.to : it.exerciseId; }).filter(Boolean));
+  // À épargner : ce qui fait mal aujourd'hui, les douleurs fortes sans nouvelles (VE-01), les zones à ménager.
+  const avoid = [...new Set([...[...hit, ...all.filter(p => light || isSignal(p, R.painThreshold)), ...strongPending(daysOf(w, c.id), todayOf(c, now))].map(p => p.zone), ...careZonesOf(c)])];
+  const sore = all.map(p => p.zone).filter(z => !avoid.includes(z));
+  // Seulement ce qui vient : à partir de l'exercice en cours (`itemAt`), sinon après le dernier exercice déjà noté.
+  // Les étapes passées (échauffement, exercices faits) ne sont jamais réécrites.
+  const order = lines.map(pi => pi.itemId);
+  const fromAt = typeof itemAt === "string" ? order.indexOf(itemAt) : -1;
+  let lastDone = -1;
+  lines.forEach((pi, i) => { if (pi.done > 0) lastDone = i; });
+  // Sans exercice désigné : l'exercice en cours s'il n'est pas fini (ses séries restantes changent), sinon le suivant.
+  const last = lastDone >= 0 ? lines[lastDone] : null;
+  const startAt = fromAt >= 0 ? fromAt : last && last.done < last.sets.length ? lastDone : lastDone + 1;
+  for (const [idx, pi] of lines.entries()) {
+    if (idx < startAt) continue;
+    const it = items.get(pi.itemId);
+    if (!it) continue;
+    const cur = subs.get(it.id);
+    const curEx = cur ? cur.to : it.exerciseId;
+    const p = curEx ? hit.find(x => zonesOf(curEx).includes(x.zone)) : undefined;
+    if (!curEx || !p) continue;
+    if (pi.done >= pi.sets.length && pi.sets.length > 0) continue; // déjà terminé
+    // Jamais un remplaçant qui sollicite une zone à ménager du profil santé ou une autre douleur du jour ; sans matériel
+    // d'abord pour un débutant dont le matériel n'est pas connu (EN-11).
+    const alt = painAlternative(it, avoid, taken, { kit, bare: c.level === "essentiel" && !kit, gentle: mobility.has(it.id), sore });
+    if (alt) taken.add(alt.ex.id);
+    const fromName = cur && cur.to ? (getExercise(cur.to) || { name: it.name }).name : it.name;
+    const why = alt
+      ? `Douleur ${zoneAu(p.zone)} (${p.score}/10) : exercice remplacé, ${fromName} → ${alt.ex.name}${alt.soft ? " (mobilité douce)" : alt.byCoach ? `, l'${altBy(coach)}` : ""}.`
+      : `Douleur ${zoneAu(p.zone)} (${p.score}/10) : exercice retiré pour aujourd'hui (${fromName} sollicite ${zoneLe(p.zone)}, et rien d'assez doux ne le remplace).`;
+    const sub = { itemId: it.id, from: it.exerciseId || "", to: alt ? alt.ex.id : "", why };
+    n = setLog(n, c.id, open.date, open.log.id, l => ({ ...l, subs: [...arr(l.subs).filter(s => s && s.itemId !== it.id), sub] }));
+    n = substitutionDecision(n, {
+      clientId: c.id, logId: open.log.id, date: open.date, itemId: it.id, from: sub.from, fromName, to: alt ? alt.ex.id : null,
+      toName: alt ? alt.ex.name : undefined, why, zone: p.zone, rule: isSignal(p, R.painThreshold) ? painRule(R.painThreshold, coach, ownPain(w, c)) : LIGHT_RULE, safety: "douleur",
+    }, now);
+    changes.push(alt ? `${fromName} → ${alt.ex.name}` : `${fromName} retiré`);
+  }
+  return { world: n, changes };
+}
+
+/**
+ * « Comment ça va depuis ton malaise de vendredi ? » (VE-01, `alertToFollow`) : `{ clientId, answer: "oui"|"non" }`, gardé
+ * avec la forme du jour (`readiness.afterAlert`) : la question n'est posée qu'une fois. « non » : repos aujourd'hui (la
+ * journée passe en « malade », « Tu vas mieux ? » prend la suite demain), et le coach l'apprend. Le feu vert d'un médecin
+ * reste demandé dans tous les cas (`clearanceWait`).
+ */
+export const answerAlert = cmd((w, a, now) => {
+  const c = clientOf(w, a.clientId);
+  if (!c || (a.answer !== "oui" && a.answer !== "non")) return w;
+  const today = todayOf(c, now), days = daysOf(w, c.id);
+  const al = alertToFollow(c, days, today);
+  if (!al) return w;
+  const n = setDay(w, c.id, today, d => ({ ...d, ...(a.answer === "non" ? { sick: true } : {}), readiness: { ...(d.readiness || { at: now }), afterAlert: a.answer } }));
+  const coach = coachName(n);
+  if (a.answer === "oui" || !coach) return n;
+  const first = c.firstName || "Ton élève";
+  return addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: `${first} ne va pas encore bien depuis son signalement (${ALERT_LABELS[al.kind].toLowerCase()}). Pas de séance aujourd'hui.`, ref: { type: "alerte", id: al.id, label: ALERT_LABELS[al.kind] } }, now);
 });
 
 /**
@@ -1370,7 +1449,7 @@ export const ackHealth = cmd((w, a, now) => {
 export const clearanceEventText = (by, first, coach, tomorrow = false) => {
   const when = tomorrow ? "demain" : "maintenant";
   return by === "coach"
-    ? `Feu vert médical de ${first} noté par ${coach} : séances normales à partir de ${when}.`
+    ? `Feu vert médical ${deNom(first)} noté par ${coach} : séances normales à partir de ${when}.`
     : `${first} a eu le feu vert d'un médecin : séances normales à partir de ${when}.`;
 };
 
@@ -1632,7 +1711,7 @@ export const assignProgram = cmd((w, a, now) => {
     const known = nextStartOf(clientOf(n, cid), today);
     const on = known ? ` le ${fmtDM(known)}` : ", après la reprise du suivi";
     const when = !startKey ? "Il commence à ta prochaine séance." : endDot(`${a.start === "apres_actuel" ? "Il prend la suite de ton programme actuel" : "Il commence"}${on}`);
-    const text = coach ? `Nouveau programme de ${coach} : ${copy.name} (${rythme(copy)}). ${when}` : `Ton programme : ${copy.name} (${rythme(copy)}). ${when}`;
+    const text = coach ? `Nouveau programme ${deNom(coach)} : ${copy.name} (${rythme(copy)}). ${when}` : `Ton programme : ${copy.name} (${rythme(copy)}). ${when}`;
     n = addMessage(n, { clientId: cid, from: "app", at: now, kind: "evenement", text }, now);
   }
   return n;
@@ -3092,7 +3171,7 @@ function notHeld(w, x, now) {
 
 /** Toutes les commandes `(world, args, now) → World`, par nom. */
 export const COMMANDS = Object.freeze({
-  saveReadiness, setSick, answerRecovery, startSession, logSet, logSets, updateSet, removeSet, substituteItem, reportPain, finishSession,
+  saveReadiness, setSick, answerRecovery, answerAlert, startSession, logSet, logSets, updateSet, removeSet, substituteItem, reportPain, finishSession,
   abandonSession, logWeight, logMeal, removeMeal, setHabit, logCycle, setCycleSettings, sendMessage, react, unreact, markSeen,
   submitCheckin, validateCheckin, archiveCheckins, setConsent, coachViewed, answerHealth, ackHealth, clearHealth, talkHealth, addZone, removeZone, acceptInvite, clearCycleDays,
   logFreeSet, removeFreeSet,

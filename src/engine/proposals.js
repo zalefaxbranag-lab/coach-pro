@@ -29,7 +29,8 @@ import { coachDays, coachSees, whyShared } from "./shared.js";
 import { careOf, careForCoach, pregnancyCare } from "./care.js";
 import { weightTrend, rapidLoss, lastWeighIn, STABLE, STABLE_KEEP } from "./weight.js";
 import { mealNums } from "../domain/plausible.js";
-import { painOf, longPain, isSeverePain } from "./readiness.js";
+import { painListOf, longPain } from "./readiness.js";
+import { isSignal } from "./hurt.js";
 import { clearanceWait } from "./alerts.js";
 import { repriseOf } from "./reprise.js";
 import { pausesOf, offIn } from "./pause.js";
@@ -241,8 +242,7 @@ function deloadTrue(w, c, d, today) {
 /** Douleur au seuil du coach (ou forte) entre deux jours, ou douleur qui dure ? @param {Record<string, Day>} days @param {string} from @param {string} today @param {CoachRules} R */
 function hurts(days, from, today, R) {
   for (let d = dn(from); d <= dn(today); d++) {
-    const p = painOf(days[kn(d)] && days[kn(d)].readiness);
-    if (p && (p.score >= R.painThreshold || isSeverePain(p))) return true;
+    if (painListOf(days[kn(d)] && days[kn(d)].readiness).some(p => isSignal(p, R.painThreshold))) return true;
   }
   return !!longPain(days, today);
 }

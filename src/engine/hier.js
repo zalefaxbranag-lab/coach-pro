@@ -20,7 +20,8 @@ import { startSession, logSet, logSets, updateSet, removeSet, finishSession, log
 import { todayFor, lastActivity, logSetCounts, setsWords, warmWord } from "./session.js";
 import { recordsOfSets, recordsSentence } from "./records.js";
 import { effortWordLow } from "./words.js";
-import { painOf, isSeverePain, zoneAu } from "./readiness.js";
+import { painListOf, isSeverePain, zoneAu } from "./readiness.js";
+import { withPains } from "./hurt.js";
 import { rapidLoss } from "./metrics.js";
 import { MEAL_MOMENTS } from "./nutrition.js";
 import { patchLog, settle } from "./settle.js";
@@ -420,8 +421,6 @@ export const setPastForm = safe((w, a, now) => {
   return back(w, setDay(w, c.id, a.date, d => ({ ...d, readiness: next })), c, a.date, now);
 });
 
-/** La plus forte d'abord : une douleur forte, puis la note. @param {any} x @param {any} y */
-const worse = (x, y) => Number(isSeverePain(y.score, y.note)) - Number(isSeverePain(x.score, x.note)) || y.score - x.score;
 /**
  * Douleur d'un jour passé : `{ clientId, date, zone, score, note? }`. Elle s'ajoute à celles de ce jour-là (une par zone, la
  * plus forte d'abord) et ne baisse jamais une douleur déjà notée : c'est l'élève qui dira aujourd'hui comment ça va (la
@@ -435,18 +434,12 @@ export const reportPastPain = safe((w, a, now) => {
   const stamp = { at: r && isNum(r.at) ? r.at : at(a.date, 12, 0, zoneOn(c, a.date)) };
   if (score === 0) return r && r.pain !== undefined ? w : back(w, setDay(w, c.id, a.date, d => ({ ...d, readiness: { late: now, ...stamp, ...(r || {}), pain: null } })), c, a.date, now);
   if (!isZone(a.zone)) return w;
-  const note = cleanText(a.note, 500), top = painOf(r);
-  /** @type {any[]} */
-  const list = r && Array.isArray(r.pains) && r.pains.length ? r.pains.slice() : top && top.score > 0 ? [top] : [];
-  const i = list.findIndex(p => p && p.zone === a.zone), cur = i >= 0 ? list[i] : null;
+  const note = cleanText(a.note, 500), cur = painListOf(r).find(p => p.zone === a.zone) || null;
   if (cur && cur.score >= score && (!note || cur.note === note)) return w;
-  const keep = note || (cur && cur.note) || "", one = { zone: a.zone, score: Math.max(score, cur ? cur.score : 0), ...(keep ? { note: keep } : {}) };
-  if (cur) list[i] = one; else list.push(one);
-  list.sort(worse);
-  const { pains, ...rest } = r || {};
-  const next = { ...(r ? {} : { late: now }), ...stamp, ...rest, pain: list[0], ...(list.length > 1 ? { pains: list } : {}) };
+  const one = { zone: a.zone, score: Math.max(score, cur ? cur.score : 0), ...(note ? { note } : {}) };
+  const next = withPains(/** @type {any} */ ({ ...(r ? {} : { late: now }), ...stamp, ...(r || {}) }), [one], daysOf(w, c.id), a.date);
   let n = setDay(w, c.id, a.date, d => ({ ...d, readiness: next }));
-  const severe = isSeverePain(one.score, one.note);
+  const severe = isSeverePain(one.score, note || (cur && cur.note));
   if (score >= rulesOf(w, c.id).painThreshold || severe) {
     const text = `${severe ? "Douleur forte" : "Douleur"} ${zoneAu(a.zone)} (${one.score}/10) signalée pour ${fmtLong(a.date)}.${note ? ` Note de ${c.firstName} : « ${note} »` : ""}`;
     n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text, ref: { type: "alerte", id: `pain_${a.date}_${a.zone}`, label: `Douleur ${zoneAu(a.zone)}` } }, now);

@@ -49,6 +49,27 @@ export function guardTwice(e) {
   }
   lastTap = { x, y, at: now, el };
 }
+/**
+ * Un bouton qui vient d'apparaître ne répond qu'après le temps d'un double toucher : `useSettled()()` est vrai ensuite.
+ * @returns {() => boolean}
+ */
+export function useSettled() {
+  const since = useRef(performance.now());
+  return () => performance.now() - since.current >= TWICE_MS;
+}
+/** Écrans qui posent la garde en ce moment : elle ne part qu'avec le dernier (de la forme du jour à la séance). */
+let guards = 0;
+/**
+ * Pose `guardTwice` sur le document tant que `on` est vrai, et le temps d'un double toucher après : la question d'une
+ * douleur laisse sa place à « Commencer », et le doigt qui insiste ne l'ouvre pas. @param {boolean} [on]
+ */
+export function useGuardTwice(on = true) {
+  useEffect(() => {
+    if (!on) return undefined;
+    if (++guards === 1) document.addEventListener("click", guardTwice, true);
+    return () => { setTimeout(() => { if (--guards === 0) document.removeEventListener("click", guardTwice, true); }, TWICE_MS); };
+  }, [on]);
+}
 
 /* ================= État local de la séance (appareil) ================= */
 
@@ -235,11 +256,13 @@ export function FeelPicker({ level, s, onFeel, compact }) {
 
 /**
  * Intensité d'une douleur, de 1 à 10, avec le mot (« Gêne légère » … « Douleur très forte »). Dix touches de 48 px de
- * haut : deux rangées de cinq sur téléphone, une rangée (avec la légende) sur grand écran.
- * @param {{ score: number|null, onPick: (n: number) => void, label?: string }} p
+ * haut : deux rangées de cinq sur téléphone, une rangée (avec la légende) sur grand écran. `none` : « Aucune douleur » (0)
+ * au-dessus, pour une douleur déjà notée (jamais « plus mal », qui se lit aussi « davantage »).
+ * @param {{ score: number|null, onPick: (n: number) => void, label?: string, none?: boolean }} p
  */
-export function PainScale({ score, onPick, label = "Intensité de 1 à 10" }) {
+export function PainScale({ score, onPick, label = "Intensité de 1 à 10", none = false }) {
   return html`<div class="sa-scale-wrap">
+    ${none && html`<button type="button" class="sa-scale-none" aria-pressed=${String(score === 0)} onClick=${() => { haptic("tick"); onPick(0); }}><${Icon} name="circle-check" size=${18} />Aucune douleur</button>`}
     <div class="sa-scale" role="group" aria-label=${label}>
       ${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => html`<button type="button" key=${n} class=${n >= 7 ? "hi" : n >= 4 ? "mid" : "lo"}
           aria-pressed=${String(score === n)} aria-label=${`${n} sur 10, ${painWord(n).toLowerCase()}`} onClick=${() => { haptic("tick"); onPick(n); }}>${n}</button>`)}

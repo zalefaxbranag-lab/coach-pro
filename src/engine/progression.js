@@ -18,7 +18,7 @@ import { getExercise } from "../domain/exercises.js";
 import { diffPrograms } from "../domain/program.js";
 import { fmtKg, num, secTxt, roundSec } from "./util.js";
 import { normRules, isNum, isKey, round05, dn, kn, logsOf, setsOf, countsForAgenda, logDays, clientOf, daysOf, rulesOf, todayOf, tzOf, shift, programStart } from "./util.js";
-import { painOf, zoneAu } from "./readiness.js";
+import { painOn, zoneAu } from "./readiness.js";
 import { pausesOf } from "./pause.js";
 import { breakFor, breakWords, choiceKnown, climbKg, lastBreak, repriseCut } from "./reprise.js";
 import { byPercent, maxRef, missedReps, provenOf } from "./max.js";
@@ -774,9 +774,9 @@ function progressionDecision(decisions, clientId, itemId, logId) {
 export function historyHold(D, clientId, it, ex, hist, decisions, R, coach) {
   const lastH = usableOf(hist).pop();
   if (!lastH || isNum(coachSetting(it, hist).kg)) return { why: "" };
-  const lastPain = painOf(D[lastH.date] && D[lastH.date].readiness);
+  const lastPain = ex ? painOn(D[lastH.date] && D[lastH.date].readiness, ex.zones) : null;
   if (lastH.mode && lastH.mode !== "normale" && !lastH.reprise) return { why: "Dernière séance adaptée : on garde la même charge." };
-  if (lastPain && lastPain.score > 0 && ex && ex.zones.includes(lastPain.zone)) return { why: `Douleur ${zoneAu(lastPain.zone)} la dernière fois : on garde la même charge.` };
+  if (lastPain) return { why: `Douleur ${zoneAu(lastPain.zone)} la dernière fois : on garde la même charge.` };
   const dec = progressionDecision(decisions, clientId, it.id, lastH.logId);
   const ask = (/** @type {string} */ why) => ({ why, ask: true });
   if (byPercent(it, ex) && (!dec || dec.status === "proposee")) return { why: "" }; // le plan du coach en « % du max » : rien à valider
