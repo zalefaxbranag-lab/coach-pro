@@ -28,6 +28,9 @@ export function ownCounts(w, clientId) {
   return { days: keys.length, sessions: keys.reduce((n, k) => n + (days[k].sessions || []).filter(l => l && E.countsForAgenda(l)).length, 0), ...countMedia(mediaOf(w, clientId)) };
 }
 
+/** « 42 journées notées, 18 séances faites » : ce qui vaut zéro ne se dit pas. @param {{ days: number, sessions: number }} o */
+const countWords = o => [o.days ? plural(o.days, "journée notée", "journées notées") : "", o.sessions ? plural(o.sessions, "séance faite", "séances faites") : ""].filter(Boolean);
+
 /* ================= Enregistrer ================= */
 
 /** Les trois fichiers : leur nom, le titre de la feuille, ce qu'on en dit. */
@@ -72,7 +75,7 @@ export function useDataFiles() {
   if (what === "photos") return { save, view: html`<${PhotosSheet} list=${mediaOf(w, me.id)} onClose=${close} />` };
   const own = ownCounts(w, me.id), name = FILES[what].name(at, E.tzOf(me)), yours = own.photos ? (own.photos > 1 ? "tes photos" : "ta photo") : "tes notes vocales";
   return { save, view: html`<${SaveSheet} key=${`${what}-${at}`} name=${name} title=${FILES[what].title}
-    lines=${[`Ton programme et tout ton suivi${NB}: ${plural(own.days, "journée notée", "journées notées")}, ${plural(own.sessions, "séance faite", "séances faites")}.`]}
+    lines=${[`Ton programme et tout ton suivi${countWords(own).length ? `${NB}: ${countWords(own).join(", ")}` : ""}.`]}
     hint=${what === "sauvegarde" ? `Range-la ailleurs que sur ce téléphone${NB}: iCloud, Drive, ou un e-mail à toi-même. Sur un nouveau téléphone, c'est elle qui remet tout. Elle contient ${yours}${NB}: garde-la pour toi.`
       : `Il contient ${yours} et tout ton suivi${NB}: garde-le pour toi.`}
     make=${(/** @type {(done: number, total: number) => void} */ onStep) => fileOf(what, w, me, at, onStep)}
@@ -105,7 +108,7 @@ export function WipeSheet({ w, me, now, onBackup, onPhotos, onWipe, onClose }) {
   const [busy, setBusy] = useState(false);
   const wipe = () => { if (!busy) { setBusy(true); onWipe(); } };
   const own = ownCounts(w, me.id), line = backupLine(lastBackup(), own, E.todayOf(me, now), E.tzOf(me));
-  const parts = ["Ton programme", "tes réglages", own.days ? plural(own.days, "journée notée", "journées notées") : "", own.sessions ? plural(own.sessions, "séance faite", "séances faites") : "", mediaText(own)].filter(Boolean);
+  const parts = ["Ton programme", "tes réglages", ...countWords(own), mediaText(own)].filter(Boolean);
   const action = line.next === "sauvegarde" ? html`<${Button} kind="secondary" size="s" icon="file-up" onClick=${onBackup}>Faire une sauvegarde d'abord<//>`
     : line.next === "photos" ? html`<${Button} kind="secondary" size="s" icon="image" onClick=${onPhotos}>Enregistrer mes photos<//>` : null;
   return html`<${Sheet} open=${true} onClose=${onClose} dismissable=${!busy} title=${`Effacer toutes tes données${NB}?`}
