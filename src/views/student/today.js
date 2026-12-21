@@ -3,7 +3,7 @@
    malade, séance faite), les suivis des jours d'avant (douleur, malade, retour), puis la forme du jour en trois
    touches (repliée les jours de repos), ce que le moteur a décidé (annulable), et le reste de la journée (pesée,
    repas, habitudes, cycle, mot du coach, bilan). Le jour bascule à 4 h (moteur). */
-import { html, useMemo, useRef, useEffect, useState } from "../../lib/html.js";
+import { html, useMemo, useRef, useEffect, useState, Fragment } from "../../lib/html.js";
 import { store, useWorld, useNow } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
@@ -23,6 +23,7 @@ import { coachReceives, coachUnreached, awareLine, alertLine } from "./coach-rea
 import { NB } from "./settings-words.js";
 import { pendingDictationText, dropDictation } from "./dictation.js";
 import { LiveFollow, usePresenting } from "../shared/live-controls.js";
+import { MoveAsk, useMoveFlow } from "./move-entry.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -38,6 +39,8 @@ export function TodayView({ base, mode }) {
   const presenting = usePresenting();
   const me = w.clients.find(c => c.id === w.me.clientId) || null;
   const plan = useMemo(() => (me ? E.todayFor(w, me.id, now) : null), [w, me, now]);
+  // « Pas possible aujourd'hui ? » : les feuilles vivent ici (la carte du jour change après un déplacement).
+  const flow = useMoveFlow({ w, me, now, base, mode });
   if (!me || !plan) {
     return html`<div class="scroll"><div class="page">
       <${PageHead} title="Aujourd'hui" />
@@ -72,7 +75,7 @@ export function TodayView({ base, mode }) {
   const away = awayDays(w, me, today);
   const welcome = calm && away !== null && away >= 2 && plan.kind !== "faite";
 
-  return html`<div class="scroll">
+  return html`<${Fragment}><div class="scroll">
     <div class="page wide sa-today">
       ${mode === "demo" && html`<${LiveFollow} base=${base} />`}
       <${PageHead} eyebrow=${cap(fmtLong(today))} title=${`Bonjour ${me.firstName}`} />
@@ -91,7 +94,7 @@ export function TodayView({ base, mode }) {
       <div class="sa-today-grid">
         <div class="sa-today-main stack" style="--gap:16px">
           ${welcome && html`<${WelcomeBack} me=${me} />`}
-          <${Hero} base=${base} mode=${mode} me=${me} w=${w} plan=${plan} now=${now} />
+          <${Hero} base=${base} mode=${mode} me=${me} w=${w} plan=${plan} now=${now} hasCoach=${flow.hasCoach} onMove=${flow.open} />
           <${SessionNotices} me=${me} w=${w} plan=${plan} now=${now} />
           ${plan.clearance && !plan.agenda.today.alert && html`<${ClearanceNotice} me=${me} coach=${coach ? coach.firstName : null} />`}
           ${followOk && html`<${RecoveryFollow} key=${`rec:${me.id}:${today}`} me=${me} w=${w} plan=${plan} />`}
@@ -119,7 +122,7 @@ export function TodayView({ base, mode }) {
         </div>
       </div>
     </div>
-  </div>`;
+  </div>${flow.sheets}<//>`;
 }
 
 /* `focusOf` (ce qu'on travaille dans la séance) vit dans session-plan.js, avec `sessionAbout` : réexporté ici. */
@@ -318,10 +321,10 @@ export function dictateSub(meals) {
 }
 
 /**
- * L'action dominante du jour.
- * @param {{ base: string, mode: 'demo'|'solo', me: Client, w: World, plan: TodayPlan, now: number }} p
+ * L'action dominante du jour. `onMove` : « Pas possible {jour} ? » (voir move-entry.js).
+ * @param {{ base: string, mode: 'demo'|'solo', me: Client, w: World, plan: TodayPlan, now: number, hasCoach: boolean, onMove: (date: string) => void }} p
  */
-function Hero({ base, mode, me, w, plan, now }) {
+function Hero({ base, mode, me, w, plan, now, hasCoach, onMove }) {
   const nav = useNav();
   const toast = useToast();
   const program = E.programFor(w, me.id);
@@ -334,8 +337,16 @@ function Hero({ base, mode, me, w, plan, now }) {
   // ceux du coach.
   const essentiel = (me.level || "essentiel") === "essentiel";
   const sessionOf = (/** @type {string} */ id) => (program && Array.isArray(program.sessions) ? program.sessions.find(x => x && x.id === id) : undefined);
-  /** @param {{ name: string, sessionId: string }} n */
-  const nextName = n => (essentiel ? nameWithAbout(n.name, sessionOf(n.sessionId)) : n.name);
+  /** Version courte prévue ce jour-là (découverte, express) : la durée du programme serait fausse. @param {string} date */
+  const shortOf = date => {
+    const d = plan.agenda.days.find(x => x.date === date);
+    return d && d.discovery ? "version découverte de 20 min" : d && d.express ? "version express" : "";
+  };
+  /** @param {{ name: string, sessionId: string, date: string }} n */
+  const nextName = n => {
+    const short = shortOf(n.date);
+    return short ? `${n.name} (${short})` : essentiel ? nameWithAbout(n.name, sessionOf(n.sessionId)) : n.name;
+  };
 
   // Séance en cours : reprendre. Restée ouverte des heures (oubliée, quittée la veille au soir) : l'heure où elle a
   // commencé, pas une durée absurde, et la terminer en un geste (le même que « Terminer (j'ai fini) » dans la séance).
@@ -455,6 +466,7 @@ function Hero({ base, mode, me, w, plan, now }) {
         ${plan.mode !== "normale" && html`<div class="sa-hero-mode">${modeBadge(plan.mode)}<span class="small">${plan.clearance ? "En attendant le feu vert d'un médecin." : plan.modeWhy}</span></div>`}
         ${special && html`<p class="small sa-hero-why sa-p">${plan.why}</p>`}
         <${Button} kind="inverse" size="l" block icon="play" onClick=${go}>Commencer<//>
+        <${MoveAsk} w=${w} me=${me} date=${plan.date} now=${now} hasCoach=${hasCoach} onOpen=${onMove} />
       </div>
     <//>`;
   }
@@ -464,29 +476,34 @@ function Hero({ base, mode, me, w, plan, now }) {
   if (firstEver && next && next.sessionId) {
     const first = sessionOf(next.sessionId);
     // Essentiel : ce qu'elle travaille et sa durée (« Prévue demain · Corps entier · 40 min »), même sans focus écrit.
-    const about = essentiel ? sessionAbout(first) : first && first.focus ? first.focus : "";
+    const about = shortOf(next.date) || (essentiel ? sessionAbout(first) : first && first.focus ? first.focus : "");
     return html`<${Card} hero pad="l" class="sa-hero">
       <div class="stack" style="--gap:10px">
         <div class="eyebrow">Ta première séance, quand tu veux</div>
         <h2 class="sa-hero-title clamp2 wrap-any">${next.name}</h2>
         <div class="sa-hero-meta">Prévue ${fmtDayRel(next.date, plan.date)}${about ? ` · ${about}` : ""}</div>
         <${Button} kind="inverse" size="l" block icon="play" onClick=${() => { haptic("tap"); nav.go(`${base}/seance/${next.sessionId}`); }}>Commencer<//>
+        <${MoveAsk} w=${w} me=${me} date=${next.date} now=${now} hasCoach=${hasCoach} onOpen=${onMove} />
       </div>
     <//>`;
   }
   // Le titre dit déjà « Repos aujourd'hui » : l'explication ne le répète pas.
   let why = plan.why.replace(/^Repos aujourd'hui\s*[.:,]?\s*/i, "");
   // Essentiel : « … : Séance B (corps entier · 40 min). » plutôt que la lettre seule (ED-26).
-  const about = next && essentiel ? sessionAbout(sessionOf(next.sessionId)) : "";
+  const about = next ? shortOf(next.date) || (essentiel ? sessionAbout(sessionOf(next.sessionId)) : "") : "";
   if (next && about && why.endsWith(`${next.name}.`)) why = `${why.slice(0, why.length - next.name.length - 1)}${nextName(next)}.`;
+  // L'explication nomme déjà la prochaine séance (« Prochaine séance demain : B. », « Séance déplacée à demain : B. ») :
+  // pas de seconde ligne qui le redit.
+  const nextSaid = !!next && (/prochaine séance/i.test(plan.why) || plan.why.endsWith(`${next.name}.`));
   return html`<${Card} pad="l" class="sa-hero-soft">
     <div class="stack" style="--gap:10px">
       <span class="sa-hero-ico" aria-hidden="true"><${Icon} name="bed" /></span>
       <h2 class="sa-hero-title">Repos aujourd'hui</h2>
       ${why && html`<p class="sub sa-p">${cap(why)}</p>`}
-      ${next && !/prochaine séance/i.test(plan.why) && html`<div class="sa-next-line"><${Icon} name="calendar" size=${16} />
+      ${next && !nextSaid && html`<div class="sa-next-line"><${Icon} name="calendar" size=${16} />
         <span>Prochaine séance ${fmtDayRel(next.date, plan.date)} : <b>${next.name}</b>${about ? ` (${lowerFirst(about)})` : ""}</span></div>`}
       ${next && html`<${Button} kind="secondary" block icon="eye" onClick=${() => nav.go(`${base}/seance/${next.sessionId}`)}>Voir ${next.name}<//>`}
+      ${next && html`<${MoveAsk} w=${w} me=${me} date=${next.date} now=${now} hasCoach=${hasCoach} onOpen=${onMove} />`}
     </div>
   <//>`;
 }

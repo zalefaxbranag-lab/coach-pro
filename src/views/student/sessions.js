@@ -13,6 +13,7 @@ import { Button, Card, Empty, PageHead, ProgressBar } from "../../ui/components.
 import { Icon } from "../../ui/icons.js";
 import { SessionPreviewSheet, HistorySheet, FreeSheet } from "./sessions-sheets.js";
 import { countRecords, setText, sessionAbout, sessionsDoneText } from "./session-plan.js";
+import { MoveAsk, useMoveFlow } from "./move-entry.js";
 
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../lib/types.js").Program} Program */
@@ -52,11 +53,13 @@ export function SessionsView({ base, mode }) {
   const w = useWorld();
   const nav = useNav();
   const now = useNow(60000);
-  const [preview, setPreview] = useState(/** @type {string|null} */ (null));
+  // Aperçu d'une séance : `date` quand elle est prévue un jour précis (« Pas possible jeudi ? »).
+  const [preview, setPreview] = useState(/** @type {{ id: string, date: string|null }|null} */ (null));
   const [hist, setHist] = useState(/** @type {HistEntry|null} */ (null));
   const [free, setFree] = useState(/** @type {FreeEntry|null} */ (null));
   const [more, setMore] = useState(false);
   const me = w.clients.find(c => c.id === w.me.clientId) || null;
+  const flow = useMoveFlow({ w, me, now, base, mode });
   if (!me) {
     return html`<div class="scroll"><div class="page"><${PageHead} title="Séances" />
       <${Empty} icon="user" title="Aucun profil élève" text="Choisis un élève dans le menu de la démo." /></div></div>`;
@@ -78,7 +81,7 @@ export function SessionsView({ base, mode }) {
   const openDay = d => {
     if (d.status === "faite") { const h = histOf(d); if (h) setHist(h); return; }
     if (d.date === today && d.kind === "seance") { nav.go(`${base}/seance/aujourdhui`); return; }
-    if (d.sessionId) setPreview(d.sessionId);
+    if (d.sessionId) setPreview({ id: d.sessionId, date: d.kind === "seance" && d.date >= today ? d.date : null });
   };
 
   const week = ag ? ag.week : [];
@@ -134,7 +137,7 @@ export function SessionsView({ base, mode }) {
                           // Version express : la durée du programme serait fausse, on ne dit que « version express ».
                           const about = u.express ? "" : sessionAbout(program && Array.isArray(program.sessions) ? program.sessions.find(s => s && s.id === u.sessionId) : null);
                           return html`<button type="button" class="row" key=${u.date}
-                            onClick=${() => (u.date === today ? nav.go(`${base}/seance/aujourdhui`) : setPreview(u.sessionId))}>
+                            onClick=${() => (u.date === today ? nav.go(`${base}/seance/aujourdhui`) : setPreview({ id: u.sessionId, date: u.date }))}>
                           <span class=${cx("tile", u.date === today ? "" : "neutral")} aria-hidden="true"><${Icon} name=${u.date === today ? "play" : "calendar"} /></span>
                           <span class="grow stack" style="--gap:2px">
                             <span class="title clamp1">${u.name}</span>
@@ -157,7 +160,7 @@ export function SessionsView({ base, mode }) {
                     ${program.sessions.map(s => {
                       const n = s.blocks.reduce((k, b) => k + (b.type === "texte" ? 0 : b.items.length), 0);
                       const mins = sessionMinutes(s);
-                      return html`<button type="button" class="row" key=${s.id} onClick=${() => setPreview(s.id)}>
+                      return html`<button type="button" class="row" key=${s.id} onClick=${() => setPreview({ id: s.id, date: null })}>
                         <span class="tile" aria-hidden="true"><${Icon} name="dumbbell" /></span>
                         <span class="grow stack" style="--gap:2px">
                           <span class="title clamp1">${s.name}</span>
@@ -202,7 +205,10 @@ export function SessionsView({ base, mode }) {
             </div>`}
       </div>
     </div>
-    ${preview && html`<${SessionPreviewSheet} base=${base} me=${me} w=${w} sessionId=${preview} now=${now} onClose=${() => setPreview(null)} />`}
+    ${preview && html`<${SessionPreviewSheet} base=${base} me=${me} w=${w} sessionId=${preview.id} now=${now} onClose=${() => setPreview(null)}
+      aside=${preview.date && html`<${MoveAsk} w=${w} me=${me} date=${preview.date} now=${now} hasCoach=${flow.hasCoach}
+        onOpen=${(/** @type {string} */ d) => { setPreview(null); flow.open(d); }} />`} />`}
+    ${flow.sheets}
     ${hist && html`<${HistorySheet} base=${base} me=${me} w=${w} entry=${hist} mode=${mode} onClose=${() => setHist(null)} />`}
     ${free && html`<${FreeSheet} me=${me} entry=${free} onClose=${() => setFree(null)} />`}
   <//>`;

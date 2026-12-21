@@ -13,6 +13,8 @@ import { Sheet } from "../../ui/sheet.js";
 import { Button, Notice, Badge } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
+import { coachUnreached } from "../student/coach-reach.js";
+import { NB } from "../student/settings-words.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../engine/agenda.js").Agenda} Agenda */
@@ -65,10 +67,12 @@ export function dayChoices(ag, from, list, origin) {
 }
 
 /**
- * Feuille « Déplacer la séance ».
- * @param {{ w: World, clientId: string, from: string, now: number, by: 'eleve'|'coach', onClose: () => void, onDone?: (to: string) => void }} props
+ * Feuille « Déplacer la séance ». Côté élève, sur un téléphone invité (le coach ne reçoit rien d'ici), elle le dit ;
+ * `tellAfter` : la vue ouvre juste après le message déjà écrit pour le coach. `onUndo` : « Annuler » du toast.
+ * @param {{ w: World, clientId: string, from: string, now: number, by: 'eleve'|'coach', onClose: () => void, onDone?: (to: string) => void,
+ *   tellAfter?: boolean, onUndo?: () => void }} props
  */
-export function MoveSheet({ w, clientId, from, now, by, onClose, onDone }) {
+export function MoveSheet({ w, clientId, from, now, by, onClose, onDone, tellAfter, onUndo }) {
   const toast = useToast();
   const minute = Math.floor(now / 60000);
   const opt = useMemo(() => moveOptions(w, clientId, from, now, by), [w, clientId, from, by, minute]);
@@ -95,12 +99,17 @@ export function MoveSheet({ w, clientId, from, now, by, onClose, onDone }) {
     const token = store.update(to === origin ? "Séance remise à son jour" : "Séance déplacée", x => moveSession(x, { clientId, from, to, by }, t));
     if (!token) { toast("Cette séance ne peut plus être déplacée.", { tone: "danger" }); onClose(); return; }
     haptic("success");
-    toast(to === origin ? `${name} : remise ${aJour(to, today)}.` : `${name} : déplacée ${aJour(to, today)}.`, { tone: "ok", undo: () => store.revert(token) });
+    toast(to === origin ? `${name} : remise ${aJour(to, today)}.` : `${name} : déplacée ${aJour(to, today)}.`,
+      { tone: "ok", undo: () => { store.revert(token); if (onUndo) onUndo(); } });
     if (onDone) onDone(to); else onClose();
   };
+  // Élève : le coach le voit dans le fil… sauf sur le téléphone d'un élève invité, d'où rien ne part (pas de synchro en V1).
   const who = by === "coach"
     ? `${cap(first)} voit le nouveau jour dans son agenda${coach ? ", et un mot s'ajoute à votre fil" : ""}.`
-    : coach ? `${coach} le voit dans votre fil.` : "";
+    : !coach ? ""
+      : coachUnreached(w)
+        ? `Démo${NB}: ${coach} ne reçoit rien de ce téléphone. ${tellAfter ? "Juste après, tu pourras lui envoyer un message déjà écrit (SMS, WhatsApp)." : `Préviens ${coach} toi-même (SMS ou appel).`}`
+        : `${coach} le voit dans votre fil.`;
   /** Titre du jour : « Demain », « Jeudi », « Mardi prochain », sinon « Dimanche 3 janvier ». @param {string} d */
   const titleOf = d => { const x = dayWord(d, today); return x.startsWith("le ") ? cap(fmtLong(d)) : cap(x); };
 

@@ -93,6 +93,8 @@
 .sa-hero .bar { background: color-mix(in srgb, var(--accent-ink) 26%, transparent); }
 .sa-hero .bar > i { background: var(--accent-ink); }
 .sa-hero .btn { margin-top: 4px; }
+.sa-hero .btn.ghost { color: var(--accent-ink); margin-top: -2px; } /* « Pas possible aujourd'hui ? » : encre pleine sur le dégradé */
+.sa-hero .btn.ghost:hover { background: var(--accent-veil, color-mix(in srgb, var(--accent-ink) 14%, transparent)); }
 .sa-hero-mode { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 14px; background: var(--accent-veil, color-mix(in srgb, var(--accent-ink) 14%, transparent)); } /* voile opposé à l'encre (theme.js) : ≥ 4,5:1 */
 .sa-hero-mode .small { color: var(--accent-ink); }
 .sa-hero-mode .badge { background: var(--surface); }

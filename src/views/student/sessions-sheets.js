@@ -24,9 +24,10 @@ import { setText, rpeWord, feelWord, isRecord, countRecords } from "./session-pl
 
 /**
  * Aperçu d'une séance du programme, telle qu'elle serait faite aujourd'hui (charges préremplies par le moteur).
- * @param {{ base: string, me: Client, w: World, sessionId: string, now: number, onClose: () => void }} p
+ * `aside` : sous l'en-tête (« Pas possible jeudi ? » pour une séance prévue un jour précis).
+ * @param {{ base: string, me: Client, w: World, sessionId: string, now: number, onClose: () => void, aside?: any }} p
  */
-export function SessionPreviewSheet({ base, me, w, sessionId, now, onClose }) {
+export function SessionPreviewSheet({ base, me, w, sessionId, now, onClose, aside }) {
   const nav = useNav();
   const program = E.programFor(w, me.id);
   const session = program ? program.sessions.find(s => s.id === sessionId) : null;
@@ -53,6 +54,7 @@ export function SessionPreviewSheet({ base, me, w, sessionId, now, onClose }) {
         ${mins > 0 && html`<span class="badge"><${Icon} name="clock" /><span>${mins} min</span></span>`}
         <span class="badge"><${Icon} name="dumbbell" /><span>${plural(nItems, "exercice")}</span></span>
       </div>
+      ${aside || null}
       ${!can.ok && !running && html`<${Notice} tone="info" icon="info">${can.why}<//>`}
       ${running && html`<${Notice} tone="info" icon="play">Une séance est en cours : termine-la d'abord.<//>`}
       ${session.notes && html`<p class="small sub pre wrap-any sa-p">${session.notes}</p>`}
