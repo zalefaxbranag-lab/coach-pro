@@ -1,0 +1,2958 @@
+// Parcours utilisateurs de bout en bout (Playwright) : chaque parcours suit un objectif réel d'un coach, d'un élève ou
+// d'une personne qui s'entraîne seule, en plusieurs étapes, avec des contrôles sur ce que l'écran affiche ET sur ce qui
+// est enregistré (relecture d'IndexedDB, rechargement de la page). À chaque étape : aucune erreur JavaScript, aucun
+// texte suspect (undefined, NaN, [object Object], null, TODO…), aucun débordement horizontal ; à la fin, un état où
+// l'utilisateur sait quoi faire (pas d'écran de chargement figé, pas d'écran d'erreur, au moins une action possible).
+//
+// IA : JAMAIS le vrai relais (chaque appel coûte). Toute requête hors de 127.0.0.1 est bloquée. Deux modes :
+//   - IA coupée (par défaut) : le relais est injoignable, ce sont les replis locaux qui tournent ;
+//   - IA simulée : le relais répond avec de VRAIES réponses enregistrées (dossier --ai, fichiers out-<cas>.json :
+//     { status, json }) ou avec des erreurs simulées (504, 429, plafond de dépense, réseau coupé).
+//
+// Usage : NO_PROXY=127.0.0.1,localhost NODE_PATH=/usr/local/lib/node_modules_global node tools/journeys.mjs
+//           [--only <motif>] [--out <dossier>] [--ai <dossier des réponses enregistrées>] [--ctx iphone|ecran|tout]
+//           [--sw] [--list] [--timeout <ms par parcours, 150000 par défaut>]
+//   --only  : expression régulière sur l'identifiant ou l'intitulé (ex. --only "C0[1-4]|import")
+//   --ctx   : iphone (iPhone 393×852 clair, tous les parcours), ecran (1440×900 sombre, parcours clés), tout (défaut)
+//   --sw    : laisse le service worker s'installer (bloqué par défaut : chargements reproductibles)
+// Sortie : une ligne par parcours (OK / ÉCHEC + étape + raison / ABSENT / IGNORÉ), <out>/results.json,
+//          <out>/shots/<contexte>/<id>-fin.png (et <id>-echec.png à l'étape en échec).
+import { createRequire } from "node:module";
+import { mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
+import { join } from "node:path";
+import { serve } from "./serve.mjs";
+
+const require = createRequire(import.meta.url);
+const { chromium } = require("playwright");
+
+const args = process.argv.slice(2);
+const flag = n => args.includes(n);
+const opt = (n, d) => { const i = args.indexOf(n); return i >= 0 && args[i + 1] ? args[i + 1] : d; };
+const OUT = opt("--out", "/tmp/elan-journeys");
+const ONLY = opt("--only", "");
+const AI_DIR = opt("--ai", process.env.ELAN_AI_DIR || "/tmp/elan-ai-e2e");
+const CTX = opt("--ctx", "tout");
+const SW = flag("--sw");
+const LIST = flag("--list");
+const JOURNEY_MS = Number(opt("--timeout", "150000"));
+
+const RELAY = /\/functions\/v1\/coachpro-ai(?:\?|$)/;
+const IPHONE = {
+  viewport: { width: 393, height: 852 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true,
+  userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1",
+};
+const DESKTOP = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 };
+const CONTEXTS = {
+  iphone: { name: "iphone-clair", opts: { ...IPHONE, colorScheme: "light" }, wide: false },
+  ecran: { name: "ecran-sombre", opts: { ...DESKTOP, colorScheme: "dark" }, wide: true },
+};
+const SUSPICIOUS = /\bundefined\b|\bNaN\b|\[object Object\]|\bInfinity\b|\bnull\b|\bTODO\b|PROVISOIRE|lorem ipsum|\{\{|\$\{/;
+
+/* ============================== Définition des parcours ============================== */
+
+/**
+ * @typedef {{ id: string, space: 'coach'|'eleve'|'solo', title: string, key?: boolean, only?: 'iphone'|'ecran',
+ *   absent?: string, needsAI?: boolean, run?: (t: any) => Promise<void> }} JourneyDef
+ */
+/** @type {JourneyDef[]} */
+const JOURNEYS = [];
+/** @param {string} id @param {JourneyDef['space']} space @param {string} title @param {Partial<JourneyDef>} o @param {(t: any) => Promise<void>} [run] */
+function J(id, space, title, o, run) { JOURNEYS.push({ id, space, title, ...o, run }); }
+
+/** Les espaces d'une expression régulière acceptent aussi les espaces insécables (typographie française : « : », « ? »). */
+function nb(re) {
+  if (!(re instanceof RegExp)) return re;
+  return new RegExp(re.source.replace(/ /g, "[ \\u00a0\\u202f]"), re.flags);
+}
+/** Texte visible d'un élément, espaces insécables remplacés. */
+async function textOf(loc) { return ((await loc.innerText().catch(() => "")) || "").replace(/[\u00a0\u202f]/g, " "); }
+
+/** Échec d'une vérification, avec un message lisible. */
+class Check extends Error { constructor(msg) { super(msg); this.name = "Check"; } }
+/** @param {any} cond @param {string} msg */
+function ok(cond, msg) { if (!cond) throw new Check(msg); }
+
+/* ============================== Réponses d'IA ============================== */
+
+/** Réponse enregistrée `out-<cas>.json` : { status, json }. */
+function recorded(cas) {
+  const f = join(AI_DIR, `out-${cas}.json`);
+  if (!existsSync(f)) throw new Check(`réponse enregistrée introuvable : ${f}`);
+  const r = JSON.parse(readFileSync(f, "utf8"));
+  return { status: r.status || 200, json: r.json };
+}
+const hasRecordings = () => existsSync(join(AI_DIR, "out-import_pdf.json"));
+/** Erreurs simulées du relais (mêmes formes que relay/coachpro-ai/handler.ts). */
+const AI_ERR = {
+  /** Passerelle Supabase : délai dépassé, corps non JSON. */
+  timeout504: { status: 504, text: "upstream request timeout" },
+  rate429: { status: 429, json: { ok: false, error: { code: "rate_limited", message: "Beaucoup de demandes d'un coup. Réessaie dans 3 min." } } },
+  /** Plafond de dépense du mois (budget.ts : BUDGET_MESSAGE, code not_configured, 503). */
+  budget: { status: 503, json: { ok: false, error: { code: "not_configured", message: "L'IA de démonstration a atteint sa limite de ce mois-ci. Le reste de l'app fonctionne normalement." } } },
+  /** Réseau coupé : la requête n'aboutit pas. */
+  network: { abort: true },
+  /** Relais muet : la requête reste sans réponse (délai dépassé côté app). */
+  hang: { hang: true },
+};
+
+/* ============================== Contrôles dans la page ============================== */
+
+/** Débordements horizontaux, textes suspects, écran d'erreur (exécuté dans la page). */
+function auditInPage(src) {
+  const SUSP = new RegExp(src);
+  const vw = innerWidth;
+  const out = { overflow: [], suspicious: [], crash: false };
+  const vis = el => (el.checkVisibility ? el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) : true);
+  const desc = el => {
+    const t = (el.getAttribute("aria-label") || el.innerText || "").trim().replace(/\s+/g, " ").slice(0, 50);
+    return `${el.tagName.toLowerCase()}${el.className && typeof el.className === "string" ? "." + el.className.trim().split(/\s+/).slice(0, 2).join(".") : ""}${t ? ` « ${t} »` : ""}`;
+  };
+  const clippedBy = el => {
+    for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+      const s = getComputedStyle(p);
+      if (["auto", "scroll", "hidden", "clip"].includes(s.overflowX)) return true;
+      if (s.transform !== "none") return true;
+    }
+    return false;
+  };
+  const se = document.scrollingElement;
+  if (se && se.scrollWidth > vw + 1) out.overflow.push(`la page dépasse l'écran : ${se.scrollWidth}px pour ${vw}px`);
+  const root = document.querySelector("#app") || document.body;
+  for (const el of root.querySelectorAll("*")) {
+    if (!vis(el)) continue;
+    const b = el.getBoundingClientRect();
+    if (!b.width || !b.height) continue;
+    if ((b.right > vw + 1 || b.left < -1) && !clippedBy(el)) out.overflow.push(`${desc(el)} sort de l'écran (${Math.round(b.left)}→${Math.round(b.right)})`);
+  }
+  const text = root.innerText || "";
+  for (const line of text.split("\n")) if (SUSP.test(line)) out.suspicious.push(line.trim().slice(0, 140));
+  out.crash = /Un souci sur cet écran/.test(text) || !!document.querySelector(".crash");
+  out.overflow = [...new Set(out.overflow)].slice(0, 8);
+  out.suspicious = [...new Set(out.suspicious)].slice(0, 8);
+  return out;
+}
+
+/** État de fin : l'utilisateur sait-il quoi faire ? (exécuté dans la page) */
+function endStateInPage() {
+  const vis = el => (el.checkVisibility ? el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) : true);
+  const root = document.querySelector("#app") || document.body;
+  const text = root.innerText || "";
+  const problems = [];
+  if (document.querySelector(".boot")) problems.push("écran de chargement encore affiché");
+  if (/Un souci sur cet écran|L'app n'a pas pu démarrer|Impossible d'ouvrir l'espace/.test(text)) problems.push("écran d'erreur affiché");
+  const busy = [...root.querySelectorAll("[aria-busy=true], .spin")].filter(vis);
+  if (busy.length) problems.push(`chargement sans fin (${busy.length} indicateur${busy.length > 1 ? "s" : ""} actif${busy.length > 1 ? "s" : ""})`);
+  const actions = [...root.querySelectorAll("button:not([disabled]), a[href], [role=button], input, textarea")].filter(vis);
+  if (!actions.length) problems.push("aucune action possible à l'écran");
+  const dialogs = [...root.querySelectorAll("[role=dialog], [role=alertdialog]")].filter(vis);
+  for (const d of dialogs) if (![...d.querySelectorAll("button:not([disabled]), a[href]")].some(vis)) problems.push("une fenêtre est ouverte sans aucun bouton actif");
+  if (!text.trim()) problems.push("écran vide");
+  return problems;
+}
+
+/* ============================== Contexte d'un parcours ============================== */
+
+/**
+ * @param {{ page: any, ctx: any, base: string, rec: any, ctxDef: any, browser: any, shotDir: string, def: JourneyDef }} o
+ */
+function makeT({ page, ctx, base, rec, ctxDef, browser, shotDir, def }) {
+  const t = {
+    page, ctx, base, browser, rec, wide: ctxDef.wide, ctxName: ctxDef.name,
+    /** Réponses du relais simulé : fonction (fn, input, n) → { status, json } | { status, text } | { abort } | null (coupé). */
+    aiHandler: /** @type {null|((fn: string, input: any, n: number) => any)} */ (null),
+    aiCalls: /** @type {{fn: string, kind?: string, text?: string, at: number}[]} */ ([]),
+    /** IA coupée : le relais est injoignable. */
+    aiOff() { t.aiHandler = null; },
+    /** IA simulée. `map` : fn → cas enregistré | (input, n) → cas | réponse. */
+    aiMock(map) {
+      t.aiHandler = (fn, input, n) => {
+        let v = map[fn];
+        if (typeof v === "function") v = v(input, n);
+        if (v == null) return null;
+        return typeof v === "string" ? recorded(v) : v;
+      };
+    },
+    /** Ouvre l'app sur une route (« #/coach »), sans service worker. */
+    async open(hash = "#/") {
+      await page.goto(`${base}index.html${SW ? "" : "?nosw"}${hash}`);
+      await t.settle();
+    },
+    async settle() {
+      await page.waitForFunction(() => !document.querySelector(".boot") && !!document.querySelector("#app")?.firstElementChild, null, { timeout: 20000 });
+    },
+    /** Change de route comme un lien de l'app. */
+    async go(hash) {
+      await page.evaluate(h => { location.hash = h; }, hash.replace(/^#/, ""));
+      await t.settle();
+    },
+    /** Une étape : son nom apparaît dans le rapport en cas d'échec. */
+    async step(label, fn) {
+      const s = { label, ms: 0, audit: null };
+      rec.steps.push(s);
+      rec.current = label;
+      const t0 = Date.now();
+      try { await fn(); } catch (e) {
+        s.ms = Date.now() - t0;
+        const err = /** @type {any} */ (e);
+        err.step = label;
+        throw err;
+      }
+      s.ms = Date.now() - t0;
+      await t.audit(label);
+    },
+    /** Contrôles permanents (débordement, textes suspects, écran d'erreur). */
+    async audit(label) {
+      let a;
+      try { a = await page.evaluate(auditInPage, SUSPICIOUS.source); } catch { return; }
+      const where = label || rec.current;
+      for (const o of a.overflow) rec.audit.push({ step: where, kind: "débordement", text: o });
+      for (const o of a.suspicious) rec.audit.push({ step: where, kind: "texte suspect", text: o });
+      if (a.crash) rec.audit.push({ step: where, kind: "écran d'erreur", text: "« Un souci sur cet écran »" });
+    },
+    /** Texte visible de l'app. */
+    async text() { return page.evaluate(() => (document.querySelector("#app")?.innerText || "").replace(/[\u00a0\u202f]/g, " ")); },
+    /** Attend un texte visible (expression régulière ou texte). */
+    async see(re, { timeout = 8000, msg } = {}) {
+      const src = re instanceof RegExp ? re.source : re.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const fl = re instanceof RegExp ? re.flags : "";
+      try {
+        await page.waitForFunction(([s, f]) => new RegExp(s, f).test((document.querySelector("#app")?.innerText || "").replace(/[\u00a0\u202f]/g, " ")), [src, fl], { timeout });
+      } catch {
+        throw new Check(msg || `texte attendu introuvable : ${re}`);
+      }
+    },
+    /** Le texte n'est PAS à l'écran (après un court délai de rendu). */
+    async notSee(re, msg) {
+      await page.waitForTimeout(120);
+      const txt = await t.text();
+      const r = re instanceof RegExp ? re : new RegExp(re.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+      if (r.test(txt)) throw new Check(msg || `texte inattendu à l'écran : ${re}`);
+    },
+    /** Bouton visible par son nom accessible (premier trouvé), dans `within` si donné. */
+    btn(name, within) {
+      const scope = within ? (typeof within === "string" ? page.locator(within) : within) : page;
+      return scope.getByRole("button", { name: nb(name) }).locator("visible=true").first();
+    },
+    /** Touche un bouton (attend qu'il soit visible et actif). */
+    async tap(name, within, { timeout = 8000 } = {}) {
+      const b = t.btn(name, within);
+      try { await b.waitFor({ state: "visible", timeout }); } catch { throw new Check(`bouton introuvable : ${name}`); }
+      try { await b.click({ timeout }); } catch (e) { throw new Check(`bouton « ${name} » impossible à toucher : ${String(e.message || e).split("\n")[0]}`); }
+    },
+    /** La feuille (ou boîte) ouverte au premier plan. */
+    sheet() { return page.locator(".sheet[role=dialog]").last(); },
+    /** Attend une feuille dont le titre correspond. */
+    async sheetOpen(re, { timeout = 8000 } = {}) {
+      const s = page.locator(".sheet[role=dialog]").filter({ has: page.locator(".sheet-head", { hasText: nb(re) }) }).last();
+      try { await s.waitFor({ state: "visible", timeout }); } catch { throw new Check(`feuille « ${re} » non ouverte`); }
+      return s;
+    },
+    async sheetClosed({ timeout = 5000 } = {}) {
+      try { await page.locator(".sheet[role=dialog]").first().waitFor({ state: "detached", timeout }); } catch { throw new Check("une feuille reste ouverte"); }
+    },
+    /** Confirme une boîte de confirmation (bouton `label`). */
+    async confirm(label) {
+      const s = t.sheet();
+      await s.waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("boîte de confirmation absente"); });
+      await t.tap(label, s);
+    },
+    /** Toast attendu ; renvoie son locator. */
+    async toast(re, { timeout = 6000 } = {}) {
+      const l = page.locator(".toasts .toast").filter({ hasText: nb(re) }).last();
+      try { await l.waitFor({ state: "visible", timeout }); } catch { throw new Check(`message (toast) attendu absent : ${re}`); }
+      return l;
+    },
+    /** Touche « Annuler » dans le toast qui correspond. */
+    async undoToast(re = /./) {
+      const l = await t.toast(re);
+      await l.getByRole("button", { name: "Annuler" }).click();
+      await t.toast(/Annulé/);
+    },
+    /** Remplit un champ (textbox) par son nom accessible. */
+    async fill(name, value, within) {
+      const scope = within || page;
+      const f = scope.getByRole("textbox", { name: nb(name) }).locator("visible=true").first();
+      try { await f.waitFor({ state: "visible", timeout: 6000 }); } catch { throw new Check(`champ introuvable : ${name}`); }
+      await f.fill(value);
+    },
+    /** Monde en mémoire (fn reçoit le monde et `arg`). */
+    async world(fn, arg = null) {
+      await page.evaluate(async b => { if (!window.__elanJ) window.__elanJ = await import(`${b}src/lib/store.js`); }, base);
+      return page.evaluate(`(${fn.toString()})(window.__elanJ.store.get(), ${JSON.stringify(arg)})`);
+    },
+    /** Monde ENREGISTRÉ (IndexedDB) d'un espace : ce qui survivra à la fermeture. */
+    async saved(ns, fn, arg = null) {
+      await t.idle(ns);
+      await page.evaluate(async b => { if (!window.__elanIdb) window.__elanIdb = await import(`${b}src/lib/idb.js`); }, base);
+      return page.evaluate(`window.__elanIdb.idbReadWorld(${JSON.stringify(ns)}).then(r => (${fn.toString()})(r.world, ${JSON.stringify(arg)}))`);
+    },
+    /** Attend que les écritures en attente soient faites (révision rangée stable). */
+    async idle(ns = "demo") {
+      await page.evaluate(async b => { if (!window.__elanIdb) window.__elanIdb = await import(`${b}src/lib/idb.js`); }, base).catch(() => {});
+      let last = -1, same = 0;
+      for (let i = 0; i < 30 && same < 2; i++) {
+        await page.waitForTimeout(150);
+        const r = await page.evaluate(n => window.__elanIdb.idbReadRev(n).catch(() => -2), ns).catch(() => -3);
+        if (r === last && i >= 3) same++; else same = 0;
+        last = r;
+      }
+    },
+    /** Recharge la page (après la fin des écritures), comme une personne qui rouvre l'app. */
+    async reload(ns = "demo") {
+      await t.idle(ns);
+      await page.reload();
+      await t.settle();
+    },
+    /** Remarque (pas un échec) : constat à signaler dans le rapport. */
+    note(text) { rec.notes.push({ step: rec.current, text }); },
+    /** Capture d'écran nommée du parcours. */
+    async shot(tag) {
+      const file = join(shotDir, `${def.id}-${tag}.png`);
+      await page.screenshot({ path: file }).catch(() => {});
+      return file;
+    },
+    /** Entre dans l'espace coach de la démo (accueil → « Je suis coach » → nom → entrer). */
+    async enterCoach(first = "", color = "") {
+      await t.open("#/");
+      await t.tap(/Je suis coach|Reprendre l'espace/);
+      const s = await t.sheetOpen(/Ta démo à ton nom/).catch(() => null);
+      if (s) {
+        if (first) await t.fill("Prénom", first, s);
+        if (color) await t.tap(color, s);
+        await t.tap(first ? new RegExp(`Entrer, ${first}`) : /Entrer avec Léa Martin/, s);
+      }
+      await page.waitForFunction(() => location.hash.startsWith("#/coach"), null, { timeout: 15000 });
+      await t.settle();
+      await t.see(/Bonjour/);
+    },
+    /** Démo prête dans l'app élève (Julie par défaut). */
+    async enterStudent(first = "") {
+      await t.open("#/eleve");
+      if (first) await t.pickStudent(first);
+      await t.see(/Aujourd'hui/);
+    },
+    /** Menu Démo → App élève → choisir l'élève. */
+    async pickStudent(first) {
+      await t.tap(/Démo/);
+      const s = await t.sheetOpen(/^Démo$/);
+      await t.tap(/App élève/, s);
+      const p = await t.sheetOpen(/Voir l'app de/);
+      await t.tap(new RegExp(`^${first}\\b`), p);
+      await page.waitForFunction(() => location.hash.startsWith("#/eleve"), null, { timeout: 8000 });
+      await t.settle();
+    },
+    /** Menu Démo → Espace coach. */
+    async toCoach() {
+      await t.tap(/Démo/);
+      const s = await t.sheetOpen(/^Démo$/);
+      await t.tap(/^Espace coach/, s);
+      await page.waitForFunction(() => location.hash.startsWith("#/coach"), null, { timeout: 8000 });
+      await t.settle();
+    },
+    /** Ouvre la fiche d'un élève depuis l'onglet Élèves (recherche par prénom). */
+    async openClient(first) {
+      await t.tap(/^Élèves$/);
+      await t.see(/Rechercher|Élèves/);
+      const all = page.getByRole("button", { name: /^Tous\b/ }).locator("visible=true").first();
+      if (await all.isVisible().catch(() => false)) await all.click();
+      const q = page.getByRole("searchbox", { name: /Rechercher un/ }).first();
+      if (await q.isVisible().catch(() => false)) await q.fill(first);
+      // Téléphone : liste de rangées ; grand écran : tableau (bouton du nom dans la première colonne).
+      const row = page.locator("button.ca-crow, button.ca-cell-name").filter({ hasText: `${first} ` }).first();
+      try { await row.waitFor({ state: "visible", timeout: 6000 }); } catch { throw new Check(`élève « ${first} » introuvable dans la liste`); }
+      await row.click();
+      await page.waitForFunction(() => /#\/coach\/eleve\//.test(location.hash), null, { timeout: 8000 });
+      await t.settle();
+    },
+    /** Choisit une option d'un groupe (chip, onglet) par son nom exact. */
+    async chip(name, within) { await t.tap(name instanceof RegExp ? name : new RegExp(`^${name}$`), within); },
+    /**
+     * Onglet de la fiche élève. Téléphone : quatre onglets (Aujourd'hui, Programme, Fil, Dossier) ; grand écran : pas
+     * d'onglets, toutes les sections sur deux colonnes : on va à la section.
+     */
+    async ficheTab(name) {
+      const bar = page.locator(".ca-ftabs").first();
+      if (await bar.isVisible().catch(() => false)) return t.tap(new RegExp(`^${name}(?:\\W|$)`), bar);
+      const sec = { "Aujourd'hui": "Aujourd'hui", Programme: "Programme", Fil: "Fil", Dossier: "Santé" }[name] || name;
+      const h = page.locator(".ca-sec-h").filter({ hasText: new RegExp(`^${sec}$`) }).first();
+      await h.waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check(`ni onglet ni section « ${name} » dans la fiche`); });
+      await h.scrollIntoViewIfNeeded().catch(() => {});
+    },
+    /** Carte de la file « À traiter » contenant `re`. */
+    card(re) { return page.locator(".ca-qwrap").filter({ hasText: nb(re) }).first(); },
+    /** Id d'un élève par son prénom. */
+    async clientId(first) { return t.world((w, f) => (w.clients.find(c => c.firstName === f) || {}).id || null, first); },
+  };
+  return t;
+}
+
+/* ============================== Parcours : coach ============================== */
+
+J("C01", "coach", "Première ouverture : entrer dans la démo à son nom et sa couleur", { key: true }, async t => {
+  await t.step("accueil sans démo", async () => {
+    await t.open("#/");
+    await t.see(/Je suis coach/);
+    await t.see(/Ton espace en 10 secondes, avec 18 élèves fictifs/);
+    await t.see(/Démo : coach et élèves fictifs/);
+  });
+  await t.step("« Je suis coach » ouvre « Ta démo à ton nom »", async () => {
+    await t.tap(/Je suis coach/);
+    const s = await t.sheetOpen(/Ta démo à ton nom/);
+    await t.fill("Prénom", "Samuel", s);
+    await t.fill("Nom (facultatif)", "Roux", s);
+    await t.tap("Bleu", s);
+    await t.see(/Espace de Samuel Roux/);
+    await t.tap(/Entrer, Samuel/, s);
+  });
+  await t.step("la file « À traiter » s'ouvre à son nom", async () => {
+    await t.page.waitForFunction(() => location.hash.startsWith("#/coach"), null, { timeout: 15000 });
+    await t.see(/Bonjour Samuel/);
+    await t.see(/Démo · données fictives/);
+    await t.see(/\d+ sujets? · environ \d+/);
+    const n = await t.world(w => ({ coach: `${w.coach.firstName} ${w.coach.lastName}`, color: w.coach.brand?.color, clients: w.clients.length }));
+    ok(n.coach === "Samuel Roux", `coach du monde : ${n.coach}`);
+    ok(/^#2f6bff$/i.test(n.color || ""), `couleur du coach : ${n.color}`);
+    ok(n.clients === 18, `${n.clients} élèves au lieu de 18`);
+  });
+  await t.step("enregistré : rechargement, toujours Samuel", async () => {
+    await t.reload();
+    await t.see(/Bonjour Samuel/);
+    const s = await t.saved("demo", w => w && w.coach && w.coach.firstName);
+    ok(s === "Samuel", `coach enregistré : ${s}`);
+  });
+  await t.step("retour à l'accueil : « Reprendre l'espace de Samuel »", async () => {
+    await t.tap(/Démo/);
+    const s = await t.sheetOpen(/^Démo$/);
+    await t.tap(/^Quitter la démo/, s);
+    await t.see(/Reprendre l'espace de Samuel/);
+    await t.tap(/Reprendre l'espace de Samuel/);
+    await t.see(/Bonjour Samuel/);
+  });
+});
+
+J("C02", "coach", "File « À traiter » : alerte santé (questionnaire « oui ») vue avec l'élève", {}, async t => {
+  await t.enterCoach();
+  let cardText = "";
+  await t.step("la carte Sécurité est en tête de file", async () => {
+    const first = t.page.locator(".ca-qwrap").first();
+    cardText = await textOf(first);
+    ok(/Sécurité/.test(cardText), `première carte : ${cardText.slice(0, 80)}`);
+    ok(/questionnaire santé/.test(cardText), "la carte n'explique pas le questionnaire santé");
+  });
+  await t.step("« Voir les réponses » ouvre la santé de l'élève", async () => {
+    await t.tap("Voir les réponses", t.card(/questionnaire santé/));
+    await t.page.waitForFunction(() => /#\/coach\/eleve\/[^?]+\?tab=sante/.test(location.hash), null, { timeout: 8000 });
+    await t.see(/Questionnaire|Santé/);
+    await t.page.goBack();
+    await t.settle();
+    await t.see(/Bonjour/);
+  });
+  await t.step("« Vu avec … » retire la carte, toast avec Annuler", async () => {
+    const c = t.card(/questionnaire santé/);
+    const name = (await c.getByRole("button", { name: /^Vu avec/ }).first().innerText()).trim();
+    await t.tap(/^Vu avec/, c);
+    await t.toast(/./);
+    await t.page.waitForFunction(() => ![...document.querySelectorAll(".ca-qwrap")].some(e => /questionnaire santé/.test(e.innerText)), null, { timeout: 5000 })
+      .catch(() => { throw new Check(`la carte reste après « ${name} »`); });
+  });
+  await t.step("« Annuler » remet la carte", async () => {
+    await t.undoToast();
+    await t.see(/questionnaire santé/);
+  });
+  await t.step("refait, enregistré après rechargement", async () => {
+    await t.tap(/^Vu avec/, t.card(/questionnaire santé/));
+    await t.toast(/./);
+    await t.reload();
+    await t.see(/Bonjour/);
+    await t.notSee(/a répondu « oui » au questionnaire santé/, "la carte santé revient après rechargement");
+    const ack = await t.saved("demo", w => { const c = w.clients.find(x => x.health && x.health.flagged); return c ? { first: c.firstName, ack: !!c.health.coachAck } : null; });
+    ok(ack && ack.ack, `accusé de lecture santé non enregistré : ${JSON.stringify(ack)}`);
+  });
+});
+
+
+J("C03", "coach", "Bilans en série : valider, annuler (toast), finir la série", { key: true }, async t => {
+  await t.enterCoach();
+  let n = 0, firstName = "";
+  await t.step("le bandeau des bilans ouvre le premier bilan", async () => {
+    const bar = t.page.locator(".ca-bilans").first();
+    await bar.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("bandeau « bilans à valider » absent"); });
+    n = Number(((await textOf(bar)).match(/(\d+) bilans? à valider/) || [])[1] || 0);
+    ok(n >= 2, `seulement ${n} bilan(s) à valider`);
+    await bar.click();
+    await t.see(new RegExp(`Bilan 1 sur ${n}`));
+    firstName = (await t.page.locator(".ca-ck-body .h2, .ca-ck-body h2").first().innerText().catch(() => "")).split(" ")[0];
+    await t.see(/LA SEMAINE EN CHIFFRES/i);
+  });
+  await t.step("« Valider et suivant » puis « Annuler » dans le toast", async () => {
+    await t.page.getByRole("textbox", { name: /Ta réponse à/ }).first().waitFor({ state: "visible", timeout: 8000 });
+    // Le copilote est coupé : le modèle du moteur arrive dans le champ.
+    await t.page.waitForFunction(() => { const a = document.querySelector("textarea"); return a && a.value.trim().length > 10; }, null, { timeout: 8000 })
+      .catch(() => { throw new Check("aucun modèle de réponse proposé (IA coupée)"); });
+    await t.tap("Valider et suivant");
+    await t.see(new RegExp(`Bilan 2 sur ${n}`));
+    await t.undoToast(/Bilan .* validé|réponse envoyée/);
+    await t.see(new RegExp(`Bilan 1 sur ${n}`), { msg: "l'annulation ne ramène pas le bilan 1" });
+    const st = await t.world(w => w.checkins.filter(c => c.status === "valide" && c.validatedAt > Date.now() - 60000).length);
+    ok(st === 0, `${st} bilan(s) restent validés après « Annuler »`);
+  });
+  await t.step("valider toute la série", async () => {
+    for (let i = 1; i <= n; i++) {
+      await t.see(new RegExp(`Bilan ${i} sur ${n}`));
+      await t.page.waitForFunction(() => { const a = document.querySelector("textarea"); return !a || a.value.trim().length > 0; }, null, { timeout: 8000 }).catch(() => {});
+      await t.tap(i === n ? "Valider et terminer" : "Valider et suivant");
+    }
+    await t.see(new RegExp(`${n} bilans validés en`));
+    await t.see(/réponses? envoyées?/);
+  });
+  await t.step("retour à la file : plus de bilan à valider", async () => {
+    await t.tap("Retour à la file");
+    await t.see(/Bonjour/);
+    await t.notSee(/bilans? à valider/, "le bandeau des bilans reste affiché");
+  });
+  await t.step("enregistré : bilans validés et réponses dans les fils", async () => {
+    await t.reload();
+    await t.notSee(/bilans? à valider/, "des bilans redeviennent à valider après rechargement");
+    const r = await t.saved("demo", w => {
+      const recent = w.checkins.filter(c => c.status === "valide" && c.validatedAt > Date.now() - 5 * 60000);
+      const replies = w.messages.filter(m => m.from === "coach" && m.ref && m.ref.type === "bilan" && m.at > Date.now() - 5 * 60000);
+      return { valid: recent.length, replies: replies.length };
+    });
+    ok(r.valid === n, `${r.valid} bilans validés enregistrés au lieu de ${n}`);
+    ok(r.replies >= n, `${r.replies} réponses de bilan dans les fils au lieu de ${n}`);
+  });
+});
+
+J("C04", "coach", "Brouillon de réponse au bilan : IA simulée, puis IA coupée", { needsAI: true }, async t => {
+  t.aiMock({ brouillon: "brouillon_bilan", resume_bilan: "resume_bilan" });
+  await t.enterCoach();
+  const aiText = recorded("brouillon_bilan").json.result.text;
+  await t.step("IA simulée : le copilote écrit la réponse tout seul (« Brouillon IA »)", async () => {
+    await t.page.locator(".ca-bilans").first().click();
+    await t.see(/Bilan 1 sur/);
+    await t.page.waitForFunction(txt => { const a = document.querySelector("textarea"); return a && a.value.trim() === txt.trim(); }, aiText, { timeout: 10000 })
+      .catch(() => { throw new Check("le brouillon de l'IA n'arrive pas dans le champ de réponse"); });
+    await t.see(/Brouillon IA/);
+    ok(t.aiCalls.some(c => c.fn === "brouillon"), "aucun appel « brouillon » au relais");
+  });
+  await t.step("résumé de la semaine rédigé par l'IA, étiqueté", async () => {
+    const sum = recorded("resume_bilan").json.result.text;
+    await t.see(sum.slice(0, 40), { timeout: 10000, msg: "le résumé de l'IA n'est pas affiché" });
+    await t.see(/Rédigé par l'IA|IA/);
+  });
+  await t.step("le coach corrige le brouillon puis valide : la réponse part, marquée IA si intacte", async () => {
+    const area = t.page.getByRole("textbox", { name: /Ta réponse à/ }).first();
+    await area.fill(`${aiText} À jeudi !`);
+    await t.notSee(/Brouillon IA/, "l'étiquette « Brouillon IA » reste après une modification du coach");
+    await t.tap("Valider et suivant");
+    await t.toast(/réponse envoyée/);
+    const m2 = await t.world((w, txt) => { const x = [...w.messages].reverse().find(m => m.from === "coach" && m.text === txt); return x ? { ai: !!x.ai } : null; }, `${aiText} À jeudi !`);
+    ok(m2, "la réponse corrigée n'est pas dans le fil");
+    ok(!m2.ai, "une réponse modifiée par le coach est marquée « IA »");
+  });
+  await t.step("IA coupée : modèle local étiqueté, « Réécrire » explique le repli", async () => {
+    t.aiOff();
+    await t.reload();
+    await t.go("#/coach/bilans");
+    await t.see(/Bilan 1 sur/);
+    await t.page.waitForFunction(() => { const a = document.querySelector("textarea"); return a && a.value.trim().length > 10; }, null, { timeout: 12000 })
+      .catch(() => { throw new Check("aucun modèle de réponse quand l'IA est coupée"); });
+    await t.see(/modèle/);
+    await t.tap(/Réécrire/);
+    await t.see(/n'est pas joignable|Pas de connexion|pas disponible/, { timeout: 12000, msg: "aucune explication quand le copilote ne répond pas" });
+    await t.see(/Modèle proposé à la place|modèle/);
+  });
+});
+
+J("C05", "coach", "File « À traiter » : répondre à une question d'élève", {}, async t => {
+  await t.enterCoach();
+  let first = "";
+  await t.step("la carte Question montre le message et le délai", async () => {
+    const c = t.card(/t'a écrit/);
+    await c.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("aucune carte « … t'a écrit »"); });
+    const txt = await textOf(c);
+    first = (txt.match(/(\S+) t'a écrit/) || [])[1] || "";
+    ok(/reste|réponds/.test(txt), "délai de réponse absent de la carte");
+  });
+  await t.step("« Répondre » ouvre la feuille avec le message de l'élève", async () => {
+    await t.tap("Répondre", t.card(/t'a écrit/));
+    const s = await t.sheetOpen(new RegExp(`Répondre à ${first}`));
+    await t.page.waitForTimeout(200);
+    const area = s.getByRole("textbox").first();
+    await area.fill("Bonne idée pour dimanche ! Pour le mariage, profite et reprends ton rythme lundi.");
+    await t.tap(/^Envoyer$/, s);
+    await t.sheetClosed();
+    await t.toast(new RegExp(first));
+  });
+  await t.step("la carte disparaît, le message est dans le fil de l'élève", async () => {
+    await t.page.waitForFunction(() => ![...document.querySelectorAll(".ca-qwrap")].some(e => /t'a écrit/.test(e.innerText)), null, { timeout: 5000 })
+      .catch(() => { throw new Check("la carte Question reste après la réponse"); });
+    const id = await t.clientId(first);
+    await t.go(`#/coach/eleve/${id}?tab=fil`);
+    await t.see(/profite et reprends ton rythme lundi/);
+  });
+  await t.step("enregistré après rechargement", async () => {
+    await t.reload();
+    await t.see(/profite et reprends ton rythme lundi/);
+    const r = await t.saved("demo", (w, f) => w.messages.some(m => m.from === "coach" && /reprends ton rythme lundi/.test(m.text || "")), first);
+    ok(r, "message non enregistré");
+  });
+});
+
+J("C06", "coach", "File « À traiter » : relancer un élève qui décroche", {}, async t => {
+  await t.enterCoach();
+  let first = "";
+  await t.step("carte Décrochage → « Relancer » avec un message proposé", async () => {
+    const c = t.card(/n'a rien noté depuis/);
+    await c.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("aucune carte Décrochage"); });
+    first = ((await textOf(c)).match(/(\S+) n'a rien noté/) || [])[1] || "";
+    await t.tap("Relancer", c);
+    const s = await t.sheetOpen(new RegExp(`Relancer ${first}`));
+    const v = await s.getByRole("textbox").first().inputValue();
+    ok(v.trim().length > 10, "aucun message proposé pour la relance");
+    ok(!/undefined|NaN/.test(v), `message proposé suspect : ${v}`);
+    await t.tap(/^Envoyer$/, s);
+    await t.sheetClosed();
+    await t.toast(/./);
+  });
+  await t.step("la carte disparaît ; la relance est dans le fil, enregistrée", async () => {
+    await t.page.waitForFunction(() => ![...document.querySelectorAll(".ca-qwrap")].some(e => /n'a rien noté depuis/.test(e.innerText)), null, { timeout: 5000 })
+      .catch(() => { throw new Check("la carte Décrochage reste après la relance"); });
+    await t.reload();
+    await t.notSee(/n'a rien noté depuis/, "la carte Décrochage revient après rechargement");
+    const r = await t.saved("demo", (w, f) => { const c = w.clients.find(x => x.firstName === f); return c ? w.messages.filter(m => m.clientId === c.id && m.from === "coach" && m.at > Date.now() - 120000).length : -1; }, first);
+    ok(r >= 1, `relance non enregistrée dans le fil de ${first}`);
+  });
+});
+
+J("C07", "coach", "Décision −150 kcal : approuver, annuler, réapprouver ; « Ce que l'app a géré » : annuler un ajustement", {}, async t => {
+  await t.enterCoach();
+  let first = "";
+  await t.step("carte Décision avec sa raison et la règle", async () => {
+    const c = t.card(/kcal par jour \?/);
+    await c.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("aucune carte Décision « kcal »"); });
+    const txt = await textOf(c);
+    first = (txt.match(/(\S+) : −?\d+ kcal/) || [])[1] || "";
+    ok(/métabolisme de base|jamais sous/.test(txt), "le plancher calorique n'est pas expliqué");
+    ok(/avec ton accord/.test(txt), "la règle « avec ton accord » n'est pas affichée");
+  });
+  await t.step("« Approuver » puis « Annuler »", async () => {
+    await t.tap("Approuver", t.card(/kcal par jour \?/));
+    await t.toast(/./);
+    await t.page.waitForFunction(() => ![...document.querySelectorAll(".ca-qwrap")].some(e => /kcal par jour \?/.test(e.innerText)), null, { timeout: 5000 })
+      .catch(() => { throw new Check("la carte Décision reste après « Approuver »"); });
+    await t.undoToast();
+    await t.see(/kcal par jour \?/, { msg: "la carte ne revient pas après « Annuler »" });
+    const st = await t.world((w, f) => { const c = w.clients.find(x => x.firstName === f); return w.decisions.filter(d => d.clientId === c.id && /kcal/.test(d.title)).map(d => d.status); }, first);
+    ok(st.includes("proposee") && !st.includes("approuvee"), `décision après annulation : ${st.join(", ")}`);
+  });
+  await t.step("réapprouvée, enregistrée et appliquée aux repères de l'élève", async () => {
+    // Cible fixée par le coach : `targets` (ancien format : objet `nutrition`).
+    const before = await t.world((w, f) => { const c = w.clients.find(x => x.firstName === f); const tg = c.targets || (typeof c.nutrition === "object" ? c.nutrition : null); return tg ? tg.kcal : null; }, first);
+    await t.tap("Approuver", t.card(/kcal par jour \?/));
+    await t.toast(/./);
+    await t.reload();
+    await t.notSee(/kcal par jour \?/, "la carte Décision revient après rechargement");
+    const r = await t.saved("demo", (w, f) => { const c = w.clients.find(x => x.firstName === f); const d = w.decisions.find(d => d.clientId === c.id && /kcal/.test(d.title)); const tg = c.targets || (typeof c.nutrition === "object" ? c.nutrition : null); return { st: d && d.status, kcal: tg ? tg.kcal : null, msg: w.messages.some(m => m.clientId === c.id && /Nouvel objectif validé/.test(m.text || "")) }; }, first);
+    ok(r.st === "approuvee", `décision enregistrée : ${r.st}`);
+    ok(before && r.kcal === before - 150, `repère calorique : ${before} → ${r.kcal} (attendu −150)`);
+    ok(r.msg, "l'élève n'est pas prévenu du nouvel objectif dans son fil");
+  });
+  let title = "", who = "";
+  await t.step("« Ce que l'app a géré » : plus rien à approuver, annuler un ajustement automatique", async () => {
+    await t.page.locator(".ca-saved-line").first().click().catch(() => { throw new Check("pas de lien « Ce que l'app a géré pour toi » dans la file"); });
+    await t.see(/Ce que l'app a géré/);
+    await t.see(/ajustements? faits? seuls?/);
+    await t.notSee(/À approuver/, "la décision approuvée est encore « À approuver »");
+    const undo = t.page.locator("button.ca-undo").first();
+    await undo.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("aucun ajustement annulable"); });
+    const label = (await undo.getAttribute("aria-label")) || "";
+    const m = label.match(/^Annuler pour (\S+) : (.+)$/);
+    ok(m, `bouton « Annuler » sans nom clair : « ${label} »`);
+    who = m[1]; title = m[2];
+    await undo.click();
+    await t.toast(new RegExp(`Annulé pour ${who}`));
+  });
+  await t.step("annulation enregistrée", async () => {
+    await t.reload();
+    const st = await t.saved("demo", (w, tt) => (w.decisions.find(d => d.title === tt && d.status === "annulee") || {}).status || null, title);
+    ok(st === "annulee", `l'ajustement « ${title} » n'est pas annulé après rechargement`);
+  });
+});
+
+J("C08", "coach", "File « À traiter » : féliciter un record", {}, async t => {
+  await t.enterCoach();
+  let first = "";
+  await t.step("carte Bravo → « Féliciter »", async () => {
+    const c = t.card(/a battu/);
+    await c.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("aucune carte Bravo"); });
+    first = ((await textOf(c)).match(/(\S+) a battu/) || [])[1] || "";
+    await t.tap("Féliciter", c);
+    const s = await t.sheetOpen(new RegExp(`Féliciter ${first}`));
+    const v = await s.getByRole("textbox").first().inputValue();
+    ok(v.trim().length > 5, "aucun message de félicitations proposé");
+    await t.tap(/^Envoyer$/, s);
+    await t.sheetClosed();
+    await t.toast(/./);
+  });
+  await t.step("message enregistré dans le fil de l'élève, carte partie", async () => {
+    await t.reload();
+    await t.notSee(new RegExp(`${first} a battu`), "la carte Bravo revient");
+    const n = await t.saved("demo", (w, f) => { const c = w.clients.find(x => x.firstName === f); return w.messages.filter(m => m.clientId === c.id && m.from === "coach" && m.at > Date.now() - 120000).length; }, first);
+    ok(n >= 1, "félicitations non enregistrées");
+  });
+});
+
+J("C09", "coach", "File « À traiter » : absence en présentiel, noter la séance faite avec moi", {}, async t => {
+  await t.enterCoach();
+  let first = "", used0 = 0, coach0 = 0;
+  await t.step("carte Activité « n'est pas venue » → « noter la séance »", async () => {
+    const c = t.card(/n'est pas venue?/);
+    await c.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("aucune carte d'absence en présentiel"); });
+    first = ((await textOf(c)).match(/(\S+) n'est pas venue?/) || [])[1] || "";
+    const b = await t.world((w, f) => { const c = w.clients.find(x => x.firstName === f); return { used: (c.billing || {}).sessionsUsed || 0, coach: Object.values(w.days[c.id] || {}).flatMap(d => d.sessions || []).filter(s => s.by === "coach").length }; }, first);
+    used0 = b.used; coach0 = b.coach;
+    await t.tap(/noter la séance/, c);
+    const s = await t.sheetOpen(/Séance faite avec moi/);
+    await t.see(/décomptée du forfait/);
+    await t.tap(/^Noter la séance$/, s);
+    await t.sheetClosed();
+    await t.toast(new RegExp(`Séance notée pour ${first}`));
+  });
+  await t.step("carte partie ; séance et forfait enregistrés", async () => {
+    await t.reload();
+    await t.notSee(new RegExp(`${first} n'est pas venue?`), "la carte d'absence revient");
+    const r = await t.saved("demo", (w, f) => {
+      const c = w.clients.find(x => x.firstName === f);
+      const days = Object.values(w.days[c.id] || {});
+      const byCoach = days.flatMap(d => (d.sessions || []).map(s => ({ ...s, date: d.date }))).filter(s => s.by === "coach").sort((a, b) => b.startedAt - a.startedAt);
+      return { sessions: byCoach.length, sets: byCoach[0] ? byCoach[0].sets.length : 0, status: byCoach[0] && byCoach[0].status, used: (c.billing || {}).sessionsUsed || 0 };
+    }, first);
+    ok(r.sessions === coach0 + 1, `séances notées par le coach : ${coach0} → ${r.sessions} (attendu +1)`);
+    ok(r.status === "faite", `séance notée au statut « ${r.status} »`);
+    ok(r.sets > 0, "séance notée sans aucune série");
+    ok(r.used === used0 + 1, `forfait : ${used0} → ${r.used} séances (attendu +1)`);
+  });
+});
+
+J("C10", "coach", "File « À traiter » : fin de programme, prolonger de 4 semaines", {}, async t => {
+  await t.enterCoach();
+  let first = "", weeks0 = 0;
+  await t.step("carte « Programme … terminé dans … » → « Prolonger de 4 semaines »", async () => {
+    const c = t.card(/terminé dans/);
+    await c.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("aucune carte de fin de programme"); });
+    first = ((await textOf(c)).match(/Programme d[e'’]\s?(\S+) terminé/) || [])[1] || "";
+    weeks0 = await t.world((w, f) => { const c = w.clients.find(x => x.firstName === f); const p = w.programs.find(p => p.id === c.programId); return p ? p.weeks : 0; }, first);
+    await t.tap(/Prolonger de 4 semaines/, c);
+    await t.toast(/./);
+  });
+  await t.step("programme prolongé, élève prévenu, enregistré", async () => {
+    await t.reload();
+    await t.notSee(/terminé dans/, "la carte de fin de programme revient");
+    const r = await t.saved("demo", (w, f) => { const c = w.clients.find(x => x.firstName === f); const p = w.programs.find(p => p.id === c.programId); const m = w.messages.filter(m => m.clientId === c.id && /prolongé de 4 semaines/.test(m.text || "")); return { weeks: p.weeks, msg: m.length }; }, first);
+    ok(r.weeks === weeks0 + 4, `durée : ${weeks0} → ${r.weeks} semaines`);
+    ok(r.msg >= 1, "l'élève n'est pas prévenu dans son fil");
+  });
+});
+
+J("C11", "coach", "File « À traiter » : paiement en retard marqué payé (et visible dans Activité)", {}, async t => {
+  await t.enterCoach();
+  let first = "";
+  await t.step("carte « Paiement en retard » → « Marquer payé »", async () => {
+    const c = t.card(/Paiement en retard/);
+    await c.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("aucune carte de paiement en retard"); });
+    first = ((await textOf(c)).match(/Paiement en retard : (\S+)/) || [])[1] || "";
+    ok(first, "prénom introuvable sur la carte");
+    await t.tap("Marquer payé", c);
+    await t.toast(/./);
+  });
+  await t.step("Activité : plus de retard pour l'élève", async () => {
+    await t.tap(/^Activité/);
+    await t.see(/Encaissé ce mois/);
+    await t.notSee(new RegExp(`${first} \\w+\\s+En retard`), "l'élève est toujours « En retard » dans Activité");
+  });
+  await t.step("enregistré après rechargement", async () => {
+    await t.reload();
+    await t.see(/Encaissé ce mois/);
+    const st = await t.saved("demo", (w, f) => { const c = w.clients.find(x => x.firstName === f); return (c.billing.payments || []).filter(p => p.status === "en_retard").length; }, first);
+    ok(st === 0, `${st} paiement(s) encore en retard enregistré(s)`);
+  });
+});
+
+J("C12", "coach", "File « À traiter » : « Plus tard » remet une carte à demain", {}, async t => {
+  await t.enterCoach();
+  let title = "";
+  await t.step("« Plus tard » sur une carte", async () => {
+    const wrap = t.page.locator(".ca-qwrap").filter({ has: t.page.locator(".ca-later") }).first();
+    await wrap.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("aucune carte avec « Plus tard »"); });
+    title = (await textOf(wrap.locator(".ca-hit"))).trim();
+    await wrap.locator(".ca-later").click();
+    await t.toast(/./);
+    await t.page.waitForFunction(tt => ![...document.querySelectorAll(".ca-hit")].some(e => e.innerText.replace(/[\u00a0\u202f]/g, " ").trim() === tt), title, { timeout: 5000 })
+      .catch(() => { throw new Check(`la carte « ${title} » reste après « Plus tard »`); });
+  });
+  await t.step("enregistré : la carte reste cachée jusqu'à demain", async () => {
+    await t.reload();
+    await t.see(/Bonjour/);
+    await t.notSee(title, `la carte « ${title} » revient après rechargement`);
+    const r = await t.saved("demo", w => Object.values(w.cards || {}).filter(c => c.snoozedUntil > Date.now()).map(c => c.snoozedUntil));
+    ok(r.length >= 1, "aucun report enregistré");
+    const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1); tomorrow.setHours(0, 0, 0, 0);
+    ok(r.every(x => x >= tomorrow.getTime() && x < tomorrow.getTime() + 2 * 86400000), "le report ne tombe pas demain");
+  });
+});
+
+J("C13", "coach", "Fil d'un élève : le coach écrit depuis la fiche, l'élève lit, réagit et répond", {}, async t => {
+  await t.enterCoach();
+  const msg = "Pense à bien boire avant la séance de ce soir, on garde les mêmes charges.";
+  const reply = "Merci Léa, c'est noté pour ce soir !";
+  await t.step("Élèves → Julie → Fil : écrire et envoyer", async () => {
+    await t.openClient("Julie");
+    await t.see(/Julie Moreau/);
+    await t.ficheTab("Fil");
+    await t.fill("Message à Julie", msg);
+    await t.tap(/^Envoyer$/);
+    await t.see(msg);
+    const v = await t.page.getByRole("textbox", { name: "Message à Julie" }).first().inputValue();
+    ok(!v.trim(), "le champ garde le message après l'envoi");
+  });
+  await t.step("côté élève (Julie) : le message est dans le fil", async () => {
+    await t.pickStudent("Julie");
+    await t.tap(/^Léa(?:\W|$)/);
+    await t.see(msg, { msg: "le message du coach n'apparaît pas dans le fil de l'élève" });
+  });
+  await t.step("l'élève réagit au message puis répond", async () => {
+    // Le bouton de réaction visible est celui du dernier message de Léa (les autres apparaissent au toucher de la bulle).
+    const rb = t.page.locator(".sb-react-btn.show").last();
+    await rb.waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("pas de bouton « Réagir » sous le dernier message de Léa"); });
+    ok(/Réagir au message de Léa/.test(await rb.getAttribute("aria-label") || ""), "le bouton de réaction n'a pas de nom accessible");
+    await rb.click();
+    const picker = t.page.locator(".sb-picker").last();
+    await picker.waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("le choix des réactions ne s'ouvre pas"); });
+    await picker.getByRole("button").first().click();
+    await t.page.locator(".sb-pill.mine").first().waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("la réaction n'apparaît pas sous le message"); });
+    await t.fill("Message à Léa", reply);
+    await t.tap(/^Envoyer à Léa$/);
+    await t.see(reply);
+  });
+  await t.step("côté coach : la réponse est dans le fil de Julie", async () => {
+    await t.toCoach();
+    await t.go("#/coach/eleve/julie?tab=fil");
+    await t.see(reply, { msg: "la réponse de l'élève n'arrive pas chez le coach" });
+  });
+  await t.step("enregistré : message, réaction et réponse après rechargement", async () => {
+    await t.reload();
+    await t.see(reply);
+    const r = await t.saved("demo", (w, [m1, m2]) => {
+      const coach = w.messages.find(m => m.clientId === "julie" && m.from === "coach" && m.text === m1);
+      const rep = w.messages.find(m => m.clientId === "julie" && m.from === "eleve" && m.text === m2);
+      const reac = coach && w.messages.find(m => m.kind === "reaction" && m.replyTo === coach.id && m.from === "eleve");
+      return { coach: !!coach, rep: !!rep, reac: !!reac };
+    }, [msg, reply]);
+    ok(r.coach, "message du coach non enregistré");
+    ok(r.reac, "réaction de l'élève non enregistrée");
+    ok(r.rep, "réponse de l'élève non enregistrée");
+  });
+});
+
+J("C14", "coach", "Fiche élève : aujourd'hui, programme, tendances, administratif, note privée", {}, async t => {
+  await t.enterCoach();
+  const note = "Préfère qu'on parle technique le jeudi, pas avant une séance.";
+  await t.step("Aujourd'hui : séance prévue, semaine, ce que l'app a ajusté", async () => {
+    await t.openClient("Julie");
+    await t.see(/Retrouver de l'énergie/);
+    await t.see(/Prévu aujourd'hui/);
+    await t.see(/Semaine/);
+  });
+  await t.step("Programme : avancement, séances, tendances et courbes", async () => {
+    await t.ficheTab("Programme");
+    await t.see(/Semaine \d+ sur \d+/);
+    await t.see(/Tendances/);
+    await t.see(/Assiduité/);
+    await t.see(/Volume soulevé/);
+    const sel = t.page.getByRole("combobox", { name: "Exercice" }).first();
+    await sel.waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("pas de choix d'exercice pour la courbe des charges"); });
+    const opts = await sel.locator("option").allInnerTexts();
+    ok(opts.length >= 2, "une seule courbe de charge disponible");
+    await sel.selectOption({ label: opts[1] });
+    await t.see(new RegExp(`Meilleure série par séance : ${opts[1].replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`), { msg: "la courbe ne suit pas l'exercice choisi" });
+    await t.tap(/^Séance A/);
+    await t.see(/Séries|repos/);
+  });
+  await t.step("Dossier : santé, formule et paiements", async () => {
+    await t.ficheTab("Dossier");
+    await t.see(/Questionnaire santé/);
+    await t.see(/Abonnement mensuel/);
+    await t.see(/Prochaine échéance/);
+    await t.see(/Notes privées/);
+  });
+  await t.step("ajouter une note privée", async () => {
+    await t.fill("Nouvelle note sur Julie", note);
+    await t.tap(/^Ajouter la note$/);
+    await t.see(note);
+  });
+  await t.step("enregistrée, et jamais visible côté élève", async () => {
+    await t.reload();
+    await t.ficheTab("Dossier");
+    await t.see(note);
+    const inWorld = await t.saved("demo", (w, n) => JSON.stringify(w).includes(n), note);
+    ok(inWorld, "note privée non enregistrée");
+    await t.pickStudent("Julie");
+    for (const h of ["#/eleve", "#/eleve/fil", "#/eleve/moi", "#/eleve/progres"]) {
+      await t.go(h);
+      await t.notSee(note, `la note privée du coach est visible par l'élève (${h})`);
+    }
+  });
+});
+
+J("C15", "coach", "Assigner un programme « à la fin du cycle actuel », puis « Démarrer maintenant » et « Annuler » le cycle prévu", { key: true }, async t => {
+  await t.enterCoach();
+  let prog0 = "", startsOn = "";
+  await t.step("Programmes → Bibliothèque → « Haut / Bas » → Assigner", async () => {
+    await t.tap(/^Programmes$/);
+    await t.see(/Bibliothèque/);
+    await t.page.getByRole("button", { name: nb(/^Haut \/ Bas, modèle/) }).first().click();
+    await t.see(/MODÈLE ÉLAN/i);
+    await t.tap(/^Assigner$/);
+    await t.see(/Pour qui \?/);
+  });
+  await t.step("cocher Julie : « Quand ? » propose la fin de son programme actuel, par défaut", async () => {
+    prog0 = await t.world(w => w.clients.find(c => c.id === "julie").programId);
+    await t.page.getByRole("checkbox", { name: /^Julie Moreau/ }).click();
+    await t.see(/Quand \?/);
+    const r = t.page.getByRole("radio", { name: nb(/Commencer à la fin de son programme actuel/) });
+    ok(await r.getAttribute("aria-checked") === "true", "« à la fin de son programme actuel » n'est pas le choix par défaut");
+    await t.see(/Julie verra/);
+    await t.see(/Commence le .* à la fin de « Full body débutant »/);
+    await t.tap(/^Assigner à 1 élève$/);
+    await t.toast(/Programme prévu pour Julie : il commence le/);
+  });
+  await t.step("le cycle est prévu, pas commencé ; enregistré", async () => {
+    await t.reload();
+    const r = await t.saved("demo", w => { const c = w.clients.find(c => c.id === "julie"); return { prog: c.programId, next: c.nextProgram || null }; });
+    ok(r.next && r.next.programId && r.next.startsOn, "aucun cycle prévu enregistré pour Julie");
+    ok(r.prog === prog0, `le programme en cours a changé tout de suite (${prog0} → ${r.prog})`);
+    startsOn = r.next.startsOn;
+    ok(startsOn > new Date().toISOString().slice(0, 10), `le cycle prévu commence le ${startsOn}, pas à la fin du programme actuel`);
+  });
+  await t.step("fiche de Julie → Programme : « Ensuite : Haut / Bas, dès le … »", async () => {
+    await t.go("#/coach/eleve/julie");
+    await t.ficheTab("Programme");
+    await t.see(/Ensuite : Haut \/ Bas, dès le/);
+    await t.see(/Julie termine d'abord « Full body débutant »/);
+  });
+  await t.step("« Démarrer maintenant » puis « Annuler » dans le toast", async () => {
+    await t.tap(/^Démarrer maintenant$/);
+    await t.toast(/« Haut \/ Bas » commence aujourd'hui pour Julie/);
+    const now = await t.world(w => { const c = w.clients.find(c => c.id === "julie"); const p = w.programs.find(p => p.id === c.programId); return { name: p && p.name, next: !!c.nextProgram }; });
+    ok(/Haut \/ Bas/.test(now.name || "") && !now.next, `après « Démarrer maintenant » : programme « ${now.name} », cycle prévu ${now.next ? "encore là" : "parti"}`);
+    await t.undoToast(/commence aujourd'hui/);
+    await t.see(/Ensuite : Haut \/ Bas, dès le/, { msg: "« Annuler » ne remet pas le cycle prévu" });
+    const back = await t.world(w => { const c = w.clients.find(c => c.id === "julie"); return { prog: c.programId, next: !!c.nextProgram }; });
+    ok(back.prog === prog0 && back.next, "après « Annuler », Julie n'a pas retrouvé son programme et son cycle prévu");
+  });
+  await t.step("« Annuler » le cycle prévu (avec confirmation) : Julie garde son programme et est prévenue", async () => {
+    await t.tap("Annuler le cycle prévu");
+    const s = await t.sheetOpen(/Annuler le cycle prévu \?/);
+    await t.see(/ne commencera pas le/);
+    await t.tap(/^Annuler ce cycle$/, s);
+    await t.toast(/Cycle annulé\. Julie garde « Full body débutant »/);
+    await t.notSee(/Ensuite : Haut \/ Bas/, "la carte du cycle prévu reste après l'annulation");
+  });
+  await t.step("enregistré après rechargement", async () => {
+    await t.reload();
+    await t.see(/Julie Moreau/);
+    const r = await t.saved("demo", w => { const c = w.clients.find(c => c.id === "julie"); const m = w.messages.filter(m => m.clientId === "julie" && m.at > Date.now() - 300000 && m.from !== "eleve"); return { prog: c.programId, next: c.nextProgram || null, msgs: m.map(x => x.text) }; });
+    ok(r.prog === prog0, "le programme en cours a changé");
+    ok(!r.next, "le cycle annulé est encore prévu après rechargement");
+    ok(r.msgs.length >= 1, "Julie n'a reçu aucun message sur son cycle");
+  });
+});
+
+J("C16", "coach", "Éditeur : dupliquer un modèle, modifier une séance, ajouter un bloc, réordonner, enregistrer, annuler", { key: true }, async t => {
+  await t.enterCoach();
+  let pid = "";
+  // Téléphone : chaque élément s'édite dans une feuille (« Terminé ») ; grand écran : dans la colonne de droite.
+  const wide = async () => (await t.page.locator(".cb-ed.is-wide").count()) > 0;
+  const panel = async re => {
+    if (!(await wide())) return t.sheetOpen(re);
+    const r = t.page.locator(".cb-ed-right").first();
+    await r.locator(".cb-panel-title").filter({ hasText: nb(re) }).first().waitFor({ state: "visible", timeout: 8000 })
+      .catch(() => { throw new Check(`panneau « ${re} » non affiché à droite`); });
+    return r;
+  };
+  const done = async s => { if (await wide()) return; await t.tap(/^Terminé$/, s); await t.sheetClosed(); };
+  await t.step("« Full body débutant » → « Dupliquer pour l'adapter » : copie dans « Mes programmes »", async () => {
+    await t.tap(/^Programmes$/);
+    await t.page.getByRole("button", { name: nb(/^Full body débutant, modèle/) }).first().click();
+    await t.see(/ne se modifient pas/);
+    await t.tap(/^Dupliquer pour l'adapter$/);
+    await t.toast(/Copie ajoutée à « Mes programmes »/);
+    await t.page.waitForFunction(() => /#\/coach\/programme\/prg_/.test(location.hash), null, { timeout: 8000 }).catch(() => { throw new Check("l'éditeur de la copie ne s'ouvre pas"); });
+    pid = await t.page.evaluate(() => decodeURIComponent(location.hash.split("/programme/")[1].split("?")[0]));
+    await t.see(/\(ma version\)/);
+  });
+  await t.step("modifier la séance A : nom, puis un bloc Circuit avec des burpees", async () => {
+    await t.tap("Modifier Séance A");
+    let s = await panel(/^Séance A$/);
+    await t.fill("Nom de la séance", "Séance A jambes", s);
+    s = await panel(/^Séance A jambes$/);
+    await t.tap(/^Ajouter un bloc$/, s);
+    const ty = await t.sheetOpen(/^Ajouter un bloc$/);
+    await t.tap(/^Circuit/, ty);
+    const pk = await t.sheetOpen(/^Ajouter un exercice$/);
+    await pk.getByRole("searchbox", { name: "Chercher un exercice" }).fill("burpee");
+    await t.tap(/^Burpees Cardio/, pk);
+    s = await panel(/^Burpees$/);
+    await done(s);
+    await t.see(/Modifications non enregistrées/);
+    await t.see(/Circuit · \d+ tours/);
+  });
+  await t.step("enregistrer : la séance et le bloc sont dans le programme", async () => {
+    await t.tap(/^Enregistrer$/);
+    await t.toast(/Programme enregistré/);
+    await t.notSee(/Modifications non enregistrées/, "la barre « Modifications non enregistrées » reste après l'enregistrement");
+    const r = await t.world((w, id) => { const p = w.programs.find(p => p.id === id); return p && { a: p.sessions[0].name, blocks: p.sessions[0].blocks.map(b => b.type), items: p.sessions[0].blocks.flatMap(b => b.items.map(i => i.name)) }; }, pid);
+    ok(r && r.a === "Séance A jambes", `nom de la séance enregistré : ${r && r.a}`);
+    ok(r.blocks.includes("circuit") && r.items.includes("Burpees"), `bloc Circuit absent : ${JSON.stringify(r.blocks)}`);
+  });
+  await t.step("réordonner : monter la séance B, enregistrer, puis « Annuler » dans le toast", async () => {
+    await t.tap("Modifier Séance B");
+    const s = await panel(/^Séance B$/);
+    await t.tap("Monter la séance", s);
+    await done(s);
+    const first = await textOf(t.page.locator(".cb-ses-toggle").first());
+    ok(/Séance B/.test(first), `première séance après « Monter » : ${first}`);
+    await t.tap(/^Enregistrer$/);
+    const order1 = await t.world((w, id) => w.programs.find(p => p.id === id).sessions.map(s => s.name), pid);
+    ok(order1[0] === "Séance B", `ordre enregistré : ${order1.join(", ")}`);
+    await t.undoToast(/Programme enregistré/);
+    const order2 = await t.world((w, id) => w.programs.find(p => p.id === id).sessions.map(s => s.name), pid);
+    ok(order2[0] === "Séance A jambes", `après « Annuler » l'ordre reste ${order2.join(", ")}`);
+    const first2 = await textOf(t.page.locator(".cb-ses-toggle").first());
+    ok(/Séance A jambes/.test(first2), `l'écran montre encore « ${first2} » en premier après « Annuler »`);
+  });
+  await t.step("« Annuler les modifications » (confirmation) remet la dernière version", async () => {
+    await t.tap("Modifier Séance C");
+    const s = await panel(/^Séance C$/);
+    await t.fill("Nom de la séance", "Séance C à jeter", s);
+    await done(await wide() ? s : t.sheet());
+    await t.see(/Séance C à jeter/);
+    await t.tap(/^Annuler les modifications$/);
+    const c = await t.sheetOpen(/Annuler les modifications \?/);
+    await t.tap(/^Annuler les modifications$/, c);
+    await t.notSee(/Séance C à jeter/, "la modification annulée reste affichée");
+    await t.notSee(/Modifications non enregistrées/, "la barre « Modifications non enregistrées » reste après l'annulation");
+  });
+  await t.step("enregistré : rechargement, programme dans « Mes programmes »", async () => {
+    await t.reload();
+    await t.see(/Séance A jambes/);
+    const r = await t.saved("demo", (w, id) => { const p = w.programs.find(p => p.id === id); return p && { names: p.sessions.map(s => s.name), circuit: p.sessions[0].blocks.some(b => b.type === "circuit") }; }, pid);
+    ok(r && r.names.join("|") === "Séance A jambes|Séance B|Séance C", `séances enregistrées : ${r && r.names.join(", ")}`);
+    ok(r.circuit, "bloc Circuit perdu au rechargement");
+    await t.go("#/coach/programmes");
+    await t.see(/Mes programmes/);
+    await t.see(/Full body débutant \(ma version\)/);
+  });
+});
+
+/* ---------- Import : relecture fidèle ---------- */
+
+const normName = x => String(x || "").replace(/[\u00a0\u202f]/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
+const normLine = x => String(x || "").replace(/[\u00a0\u202f]/g, " ").replace(/\s+/g, " ").trim();
+const itemsOfProgram = p => p.sessions.flatMap(s => s.blocks.flatMap(b => b.items || []));
+const WEEKDAYS = /^(?:\s*(?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|lun|mar|mer|jeu|ven|sam|dim)\.?\s*)+$/i;
+
+/**
+ * Relecture d'un import : ce que l'écran montre est exactement ce que l'IA a lu, rien d'inventé, rien de perdu.
+ * `res` : résultat enregistré (`{ program, lines, unmapped }`). Renvoie le nombre de lignes « gardé tel quel ».
+ */
+async function checkReview(t, res, { label = "ia" } = {}) {
+  const p = res.program;
+  await t.see(/Relecture/, { timeout: 15000, msg: "l'écran de relecture n'apparaît pas" });
+  await t.see(label === "ia" ? /Rédigé par l'IA, à relire/ : /Exemple/);
+  await t.see(new RegExp(`${p.sessions.length} séances`), { msg: `le nombre de séances lu (${p.sessions.length}) n'est pas annoncé` });
+  // Structure : toutes les séances dépliées, chaque exercice lu par l'IA, et seulement eux.
+  for (let i = 0; i < 3; i++) {
+    const closed = t.page.locator(".cb-ses-toggle[aria-expanded=false]");
+    if (!(await closed.count())) break;
+    await closed.first().click();
+  }
+  const shown = (await t.page.locator(".cb-item-name").allInnerTexts()).map(normName);
+  const want = itemsOfProgram(p).map(i => normName(i.name));
+  const missing = want.filter(n => { const k = shown.indexOf(n); if (k < 0) return true; shown.splice(k, 1); return false; });
+  ok(!missing.length, `exercice(s) lu(s) par l'IA absent(s) de la relecture : ${missing.join(", ")}`);
+  ok(!shown.length, `exercice(s) inventé(s) dans la relecture : ${shown.join(", ")}`);
+  // Séries × répétitions recopiées.
+  const descs = await t.page.locator(".cb-item").evaluateAll(els => els.map(e => ({ n: (e.querySelector(".cb-item-name")?.textContent || "").trim().toLowerCase(), d: (e.querySelector(".cb-item-desc")?.textContent || "").replace(/[\u00a0\u202f]/g, " ") })));
+  for (const it of itemsOfProgram(p)) {
+    if (typeof it.sets !== "number" || !(Array.isArray(it.reps) || typeof it.sec === "number")) continue;
+    const d = descs.find(x => x.n === normName(it.name));
+    ok(d && d.d.includes(`${it.sets} ×`), `« ${it.name} » : ${it.sets} séries attendues, la relecture affiche « ${d ? d.d : "?"} »`);
+  }
+  // Original : les lignes du document, dans l'ordre, et les lignes non comprises gardées telles quelles.
+  // Téléphone : bascule « Structuré / Original » ; grand écran : l'original est affiché à côté, sans bascule.
+  const toggle = async re => { const b = t.page.getByRole("button", { name: re }).first(); if (await b.isVisible().catch(() => false)) await b.click(); };
+  await toggle(/^Original/);
+  await t.page.locator("ol.cb-src > li").first().waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("l'original du document n'est pas affiché"); });
+  const lines = await t.page.locator("ol.cb-src > li .cb-src-t").allInnerTexts();
+  ok(lines.length === res.lines.length, `${lines.length} lignes dans « Original » au lieu de ${res.lines.length}`);
+  res.lines.forEach((l, k) => ok(normLine(lines[k]) === normLine(l), `ligne ${k + 1} de l'original modifiée : « ${lines[k]} » au lieu de « ${l} »`));
+  const kept = await t.page.locator("ol.cb-src > li").evaluateAll(els => els.map((e, k) => (e.querySelector(".cb-src-tag") ? k : -1)).filter(k => k >= 0));
+  const restated = l => { const n = normName(l); return WEEKDAYS.test(l) || n.includes(normName(p.name)) || p.sessions.some(s => n.includes(normName(s.name))); };
+  for (const u of res.unmapped || []) {
+    const k = res.lines.findIndex(l => normLine(l) === normLine(u));
+    ok(kept.includes(k) || restated(u), `ligne non comprise ni gardée ni reprise : « ${u} »`);
+  }
+  if (label === "ia" && kept.length) await t.see(new RegExp(kept.length > 1 ? `${kept.length} lignes n'ont pas été comprises` : "1 ligne n'a pas été comprise"));
+  await toggle(/^Structuré/);
+  return kept.length;
+}
+
+/** Enregistre la relecture comme modèle, ouvre l'éditeur, recharge : le programme enregistré est celui relu. */
+async function saveImported(t, res) {
+  let pid = "", name = "";
+  await t.step("« Enregistrer comme modèle » : programme enregistré, ouvert dans l'éditeur", async () => {
+    await t.tap(/^Enregistrer comme modèle$/);
+    const s = await t.sheetOpen(/^Enregistrer comme modèle$/);
+    name = await s.getByRole("textbox", { name: "Nom du programme" }).first().inputValue();
+    ok(name.trim().length > 2, "aucun nom proposé pour le programme importé");
+    await t.tap(/^Enregistrer$/, s);
+    await t.see(/Programme enregistré/);
+    await t.see(new RegExp(`${res.program.sessions.length} séances`));
+    await t.tap(/^Ouvrir dans l'éditeur$/);
+    await t.page.waitForFunction(() => /#\/coach\/programme\//.test(location.hash), null, { timeout: 8000 });
+    pid = await t.page.evaluate(() => decodeURIComponent(location.hash.split("/programme/")[1].split("?")[0]));
+  });
+  await t.step("enregistré : rechargement, même contenu, dans « Mes programmes »", async () => {
+    await t.reload();
+    const r = await t.saved("demo", (w, id) => { const p = w.programs.find(p => p.id === id); return p ? { name: p.name, sessions: p.sessions.length, items: p.sessions.flatMap(s => s.blocks.flatMap(b => (b.items || []).map(i => i.name.toLowerCase()))) } : null; }, pid);
+    ok(r, "programme importé absent après rechargement");
+    ok(r.sessions === res.program.sessions.length, `${r.sessions} séances enregistrées au lieu de ${res.program.sessions.length}`);
+    const want = itemsOfProgram(res.program).map(i => normName(i.name)).sort().join("|");
+    ok(r.items.map(normName).sort().join("|") === want, "les exercices enregistrés diffèrent de ceux relus");
+    await t.go("#/coach/programmes");
+    await t.see(/Mes programmes/);
+    await t.see(name.slice(0, 30));
+  });
+  return pid;
+}
+
+/** Choisit un fichier par le sélecteur de l'écran Importer (« PDF » ou « Photo d'une feuille »). */
+async function pickFile(t, choice, file) {
+  const [fc] = await Promise.all([
+    t.page.waitForEvent("filechooser", { timeout: 8000 }).catch(() => null),
+    t.tap(choice),
+  ]);
+  ok(fc, `« ${choice} » n'ouvre pas le choix d'un fichier`);
+  await fc.setFiles(file);
+}
+
+J("C17", "coach", "Importer : « Essayer avec l'exemple » (sans IA), relire, enregistrer, ouvrir dans l'éditeur", { key: true }, async t => {
+  t.aiOff();
+  await t.enterCoach();
+  await t.step("Programmes → Importer → « Essayer avec l'exemple »", async () => {
+    await t.tap(/^Programmes$/);
+    await t.tap(/^Importer$/);
+    await t.see(/Apporte ton programme/);
+    await t.see(/Rien n'est inventé/);
+    await t.tap(/^Essayer avec l'exemple$/);
+  });
+  let res = null;
+  await t.step("relecture de l'exemple : rien n'est envoyé, original et structure concordent", async () => {
+    res = await t.page.evaluate(async b => { const m = await import(`${b}src/ai/fallback.js`); const r = m.sampleImport(Date.now()); return { program: r.program, lines: r.lines, unmapped: r.unmapped }; }, t.base);
+    await t.see(/Programme d'exemple/);
+    await t.see(/Rien n'a été envoyé/);
+    const kept = await checkReview(t, res, { label: "exemple" });
+    ok(kept === (res.unmapped || []).length, `${kept} ligne(s) « gardé tel quel » au lieu de ${(res.unmapped || []).length}`);
+    ok(!t.aiCalls.length, `${t.aiCalls.length} appel(s) à l'IA pour l'exemple`);
+  });
+  await saveImported(t, res);
+});
+
+for (const [id, cas, kind, file, extra] of [
+  ["C18", "import_pdf", "PDF", "programme-julie.pdf", ""],
+  ["C19", "import_photo", "Photo d'une feuille", "programme-julie.jpg", ""],
+  ["C20", "import_long", "PDF", "programme-long.pdf", "long (superset, circuit, EMOM, AMRAP)"],
+]) {
+  J(id, "coach", `Importer ${kind === "PDF" ? "un PDF" : "une photo"} ${extra} avec l'IA simulée (${cas}) : relecture fidèle, rien d'inventé`.replace(/\s+/g, " "), { key: id === "C18", needsAI: true }, async t => {
+    const rec = recorded(cas);
+    const res = rec.json.result;
+    t.aiMock({ import: () => ({ ...rec, delayMs: 1500 }) });
+    await t.enterCoach();
+    await t.step(`Importer → « ${kind} » → le fichier part à l'IA (lecture en cours)`, async () => {
+      await t.go("#/coach/importer");
+      await t.see(/Apporte ton programme/);
+      await pickFile(t, new RegExp(`^${kind}`), join(AI_DIR, file));
+      await t.see(/Voir l'exemple en attendant/, { msg: "pas d'écran de lecture (annulable, avec l'exemple en attendant)" });
+      await t.see(/la lecture peut prendre jusqu'à/);
+      if (kind !== "PDF") await t.see(/Photo préparée sur ton téléphone/);
+      await t.see(/séances? trouvées?/, { timeout: 15000, msg: "« séances trouvées » n'est jamais annoncé" });
+      const calls = t.aiCalls.filter(c => c.fn === "import");
+      ok(calls.length === 1, `${calls.length} appel(s) d'import au relais`);
+      ok(calls[0].kind === (kind === "PDF" ? "pdf" : "image"), `document envoyé comme « ${calls[0].kind} »`);
+    });
+    await t.step("relecture fidèle : chaque exercice lu, rien d'inventé, lignes non comprises gardées", async () => {
+      await checkReview(t, res);
+      if (cas === "import_long") {
+        for (const b of [/Superset/, /Circuit/, /EMOM/, /AMRAP/]) await t.see(b, { msg: `bloc ${b.source} absent de la relecture` });
+        await t.see(/Vélo 20 min en zone 2/);
+      }
+    });
+    const pid = await saveImported(t, res);
+    if (id === "C18") {
+      await t.step("assigner le programme importé à Camille, dès sa prochaine séance", async () => {
+        await t.go(`#/coach/assigner/${encodeURIComponent(pid)}`);
+        await t.see(/Pour qui \?/);
+        await t.page.getByRole("checkbox", { name: /^Camille Roux/ }).click();
+        await t.page.getByRole("radio", { name: nb(/Remplacer dès sa prochaine séance/) }).click();
+        await t.tap(/^Assigner à 1 élève$/);
+        await t.toast(/Programme assigné à Camille\. Il démarre à sa prochaine séance/);
+        await t.reload();
+        const r = await t.saved("demo", (w, id) => { const c = w.clients.find(c => c.id === "camille"); const p = w.programs.find(p => p.id === c.programId); return p ? { tpl: p.templateId, name: p.name } : null; }, pid);
+        ok(r && r.tpl === pid, `Camille ne suit pas le programme importé (${JSON.stringify(r)})`);
+      });
+    }
+  });
+}
+
+J("C21", "coach", "Importer : erreurs simulées (réseau coupé, 429, délai 504, relais muet, plafond de dépense), réessayer, repli", { needsAI: true }, async t => {
+  const ok200 = recorded("import_pdf");
+  let mode = "network";
+  t.aiMock({ import: () => (mode === "network" ? AI_ERR.network : mode === "429" ? AI_ERR.rate429 : mode === "504" ? AI_ERR.timeout504 : mode === "hang" ? AI_ERR.hang : mode === "budget" ? AI_ERR.budget : ok200) });
+  // Horloge de la page pilotable (le temps s'écoule normalement) : pour franchir le délai de lecture sans l'attendre.
+  await t.page.clock.install();
+  await t.enterCoach();
+  const file = join(AI_DIR, "programme-julie.pdf");
+  await t.step("réseau coupé : « pas joignable », Réessayer et Saisir à la main proposés", async () => {
+    await t.go("#/coach/importer");
+    await pickFile(t, /^PDF/, file);
+    await t.see(/L'assistant n'est pas joignable pour l'instant/, { timeout: 15000 });
+    await t.notSee(/Pas de connexion/, "« Pas de connexion » affiché alors que le téléphone est en ligne");
+    ok(await t.btn(/^Réessayer$/).isVisible(), "pas de « Réessayer » après une coupure réseau");
+    ok(await t.btn(/^Saisir à la main$/).isVisible(), "pas de « Saisir à la main » après une coupure réseau");
+  });
+  await t.step("429 : message « Beaucoup de demandes », puis Réessayer", async () => {
+    mode = "429";
+    await t.tap(/^Réessayer$/);
+    await t.see(/Beaucoup de demandes d'un coup/, { timeout: 15000 });
+    ok(await t.btn(/^Essayer avec l'exemple$/).isVisible(), "pas de repli « Essayer avec l'exemple » après un 429");
+  });
+  await t.step("504 : « L'IA met trop de temps à lire ce document »", async () => {
+    mode = "504";
+    await t.tap(/^Réessayer$/);
+    await t.see(/L'IA met trop de temps à lire ce document/, { timeout: 15000 });
+    await t.see(/importe-le en plusieurs parties/);
+  });
+  await t.step("relais muet : lecture en cours (annulable), puis délai dépassé au bout de 2 min 30 (horloge avancée)", async () => {
+    mode = "hang";
+    await t.tap(/^Réessayer$/);
+    await t.see(/Ton copilote lit/i);
+    ok(await t.btn(/^Annuler$/).isVisible(), "pas d'« Annuler » pendant la lecture");
+    const said = (await t.text()).match(/jusqu'à (\d+)\s*minutes/);
+    await t.page.clock.fastForward("02:20");
+    await t.see(/Ton copilote lit/i, { msg: "la lecture s'arrête avant 2 min 30" });
+    await t.page.clock.fastForward("00:15");
+    await t.see(/L'IA met trop de temps à lire ce document/, { timeout: 15000, msg: "pas de message « trop de temps » après 2 min 35 sans réponse" });
+    ok(await t.btn(/^Réessayer$/).isVisible(), "pas de « Réessayer » après le délai dépassé");
+    ok(await t.btn(/^Essayer avec l'exemple$/).isVisible(), "pas de repli « Essayer avec l'exemple » après le délai dépassé");
+    if (said && Number(said[1]) * 60 > 150) t.note(`Pendant la lecture, l'écran annonce « jusqu'à ${said[1]} minutes », mais l'app abandonne à 2 min 30 (AI_TIMEOUTS.import = 150 000 ms arrondi à ${said[1]} min : src/views/coach/import.js, MAX_MIN).`);
+  });
+  await t.step("Réessayer quand le relais répond : la relecture arrive", async () => {
+    mode = "ok";
+    await t.tap(/^Réessayer$/);
+    await t.see(/Relecture/, { timeout: 15000 });
+    await t.see(/Rédigé par l'IA, à relire/);
+    await t.tap("Recommencer avec un autre document");
+    const c = await t.sheetOpen(/Recommencer avec un autre document \?/);
+    await t.tap(/^Recommencer$/, c);
+    await t.see(/Apporte ton programme/);
+  });
+  await t.step("plafond de dépense atteint : copilote indisponible, repli sur l'exemple", async () => {
+    mode = "budget";
+    await pickFile(t, /^PDF/, file);
+    await t.see(/n'est pas disponible pour le moment|limite de ce mois-ci/, { timeout: 15000 });
+    if (!/limite de ce mois-ci/.test(await t.text())) t.note("plafond de dépense : l'écran Importer affiche « Ton copilote n'est pas disponible pour le moment. » sans reprendre le motif du relais (« … a atteint sa limite de ce mois-ci »)");
+    ok(await t.btn(/^Saisir à la main$/).isVisible(), "pas de « Saisir à la main » quand l'IA est au plafond");
+    await t.tap(/^Essayer avec l'exemple$/);
+    await t.see(/Programme d'exemple/);
+    await t.see(/Relecture/);
+  });
+  await t.step("après le plafond, aucun nouvel appel pendant 10 min : l'écran le dit tout de suite", async () => {
+    const before = t.aiCalls.length;
+    await t.go("#/coach/programmes");
+    await t.go("#/coach/importer");
+    const ab = await t.sheet().isVisible().catch(() => false);
+    if (ab) { await t.tap(/^Abandonner$/, t.sheet()).catch(() => {}); }
+    await t.see(/Apporte ton programme|Relecture/);
+    ok(t.aiCalls.length === before, "le relais est rappelé alors qu'il vient de répondre « plafond atteint »");
+  });
+});
+
+J("C22", "coach", "Inviter par lien : formulaire, mot de bienvenue, QR, copier le lien, WhatsApp/SMS, arrivée simulée", { key: true }, async t => {
+  await t.enterCoach();
+  const hello = "Bienvenue Zoé ! On commence en douceur lundi, je suis là si besoin.";
+  let link = "", cid = "";
+  await t.step("Élèves → Inviter : prénom, objectif, programme suggéré, mot de bienvenue", async () => {
+    await t.tap(/^Élèves$/);
+    await t.tap(/^Inviter un élève$/);
+    await t.see(/Inviter un élève/);
+    await t.fill(/^Prénom/, "Zoé");
+    await t.chip("Force");
+    const sel = t.page.getByRole("combobox", { name: "Programme de départ" }).first();
+    const v = await sel.inputValue();
+    ok(v && v !== "", "aucun programme de départ suggéré pour l'objectif « Force »");
+    await t.tap(/^Plus d'options/);
+    const area = t.page.getByRole("textbox", { name: "Mot de bienvenue" }).first();
+    await area.waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("pas de champ « Mot de bienvenue » dans « Plus d'options »"); });
+    ok((await area.inputValue()).trim().length > 10, "aucun mot de bienvenue proposé par défaut");
+    await area.fill(hello);
+    await t.see(new RegExp(`${hello.length} / 280`), { msg: "le compteur du mot de bienvenue ne suit pas" });
+    if (t.wide) await t.see(hello.slice(0, 30), { msg: "l'aperçu ne reprend pas le mot de bienvenue" });
+    await t.tap(/^Créer l'invitation$/);
+  });
+  await t.step("écran de partage : QR code, statut « Pas encore ouverte »", async () => {
+    await t.page.waitForFunction(() => /inviter\?eleve=/.test(location.hash), null, { timeout: 8000 }).catch(() => { throw new Check("l'écran de partage ne s'ouvre pas"); });
+    cid = await t.page.evaluate(() => decodeURIComponent(location.hash.split("eleve=")[1].split("&")[0]));
+    const qr = t.page.getByRole("img", { name: /Code QR de l'invitation de Zoé/ }).first();
+    await qr.waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("pas de QR code visible pour l'invitation"); });
+    const box = await qr.boundingBox();
+    ok(box && box.width >= 150 && box.height >= 150, `QR code trop petit pour être scanné (${box && Math.round(box.width)} px)`);
+    await t.see(/Pas encore ouverte/);
+  });
+  await t.step("« Copier le lien » : lien d'invitation complet dans le presse-papiers", async () => {
+    await t.tap(/^Copier le lien$/);
+    await t.toast(/Lien copié|le lien est sélectionné/);
+    link = await t.page.evaluate(() => navigator.clipboard.readText()).catch(() => "");
+    if (!link) link = await t.page.getByRole("textbox", { name: "Lien d'invitation" }).inputValue().catch(() => "");
+    ok(/#\/rejoindre\?/.test(link), `lien copié inattendu : « ${link.slice(0, 80)} »`);
+    ok(/[?&]p=Zo/.test(link), "le prénom de l'élève n'est pas dans le lien");
+    const wa = await t.page.getByRole("link", { name: /Envoyer par WhatsApp/ }).getAttribute("href");
+    ok(wa && wa.startsWith("https://wa.me/?text=") && decodeURIComponent(wa).includes("#/rejoindre?"), "le message WhatsApp ne contient pas le lien");
+    const sms = await t.page.getByRole("link", { name: /Par SMS/ }).getAttribute("href");
+    ok(sms && sms.startsWith("sms:") && decodeURIComponent(sms).includes("#/rejoindre?"), "le SMS ne contient pas le lien");
+  });
+  await t.step("enregistré : l'invitation existe après rechargement", async () => {
+    await t.reload();
+    await t.see(/Pas encore ouverte/);
+    const c = await t.saved("demo", (w, id) => { const c = w.clients.find(c => c.id === id); return c ? { first: c.firstName, welcome: c.invite && c.invite.welcome, code: c.invite && c.invite.code } : null; }, cid);
+    ok(c && c.first === "Zoé", `élève invité enregistré : ${JSON.stringify(c)}`);
+    ok(c.welcome === hello, "mot de bienvenue non enregistré tel quel");
+  });
+  await t.step("« Simuler son arrivée (démo) » : Zoé a rejoint, sa fiche s'ouvre", async () => {
+    await t.tap(/^Simuler son arrivée/);
+    await t.toast(/Zoé a rejoint ton suivi/);
+    await t.see(/A rejoint/);
+    await t.tap(/^Voir sa fiche$/);
+    await t.see(/Zoé/);
+    await t.ficheTab("Fil");
+    await t.see(hello.slice(0, 30), { msg: "le mot de bienvenue n'est pas le premier message du fil de Zoé" });
+  });
+});
+
+J("C23", "coach", "Activité : chiffres du mois, relancer un retard, filtres, export CSV de l'année", {}, async t => {
+  await t.enterCoach();
+  let late = "";
+  await t.step("Activité : encaissé, attendu, seuils", async () => {
+    await t.tap(/^Activité/);
+    await t.see(/Encaissé ce mois/);
+    await t.see(/Attendu ce mois/);
+    await t.see(/Franchise de TVA/);
+    await t.see(/37 500 €/);
+    await t.see(/83 600 €/);
+    const txt = await t.text();
+    const enc = (txt.match(/Encaissé ce mois\s+([\d  ]+) €/) || [])[1];
+    const dec = (txt.match(/Décembre 2026\s+([\d  ]+) € encaissés/) || [])[1];
+    ok(enc && dec && enc.replace(/\s/g, "") === dec.replace(/\s/g, ""), `« Encaissé ce mois » (${enc}) ≠ revenus de décembre (${dec})`);
+  });
+  await t.step("« Relancer » un paiement en retard : message proposé, envoyé", async () => {
+    const card = t.page.locator("button.cc-who").first();
+    late = ((await card.getAttribute("aria-label")) || "").replace(/^Fiche de /, "").split(" ")[0];
+    await t.tap(/^Relancer$/);
+    const s = await t.sheetOpen(/./);
+    const v = await s.getByRole("textbox", { name: "Message" }).inputValue();
+    ok(v.trim().length > 20 && !/undefined|NaN/.test(v), `message de relance proposé : « ${v.slice(0, 60)} »`);
+    await t.tap(/^Envoyer$/, s);
+    await t.sheetClosed();
+    await t.toast(/./);
+  });
+  await t.step("filtre « En retard » : seulement les retards", async () => {
+    await t.chip(/^En retard/);
+    const rows = await t.page.locator("button.row").filter({ hasText: /€/ }).allInnerTexts();
+    ok(rows.length >= 1 && rows.every(r => /En retard/.test(r)), `filtre « En retard » : ${rows.length} ligne(s), dont ${rows.filter(r => !/En retard/.test(r)).length} sans retard`);
+    await t.chip(/^Tous/);
+  });
+  await t.step("export CSV : fichier Excel français (BOM, « ; », virgule), total = encaissé", async () => {
+    const [dl] = await Promise.all([
+      t.page.waitForEvent("download", { timeout: 10000 }).catch(() => null),
+      t.tap("Exporter les paiements de l'année (CSV)"),
+    ]);
+    ok(dl, "aucun fichier téléchargé");
+    ok(/^elan-paiements-2026\.csv$/.test(dl.suggestedFilename()), `nom du fichier : ${dl.suggestedFilename()}`);
+    const buf = readFileSync(await dl.path());
+    const text = buf.toString("utf8");
+    ok(text.charCodeAt(0) === 0xfeff, "pas de BOM UTF-8 : Excel affichera mal les accents");
+    const rows = text.slice(1).split("\r\n").map(l => l.split(";"));
+    ok(rows[0].join(";") === "Date;Élève;Libellé;Montant (€);Statut", `en-tête : ${rows[0].join(";")}`);
+    ok(rows.length > 10, `${rows.length - 1} paiement(s) seulement`);
+    ok(rows.slice(1).every(r => r.length === 5), "lignes avec un nombre de colonnes différent");
+    ok(rows.slice(1).every(r => /^\d{2}\/\d{2}\/2026$/.test(r[0])), "dates hors format JJ/MM/2026");
+    ok(rows.slice(1).every(r => /^\d+(,\d+)?$/.test(r[3])), "montants hors format français (virgule)");
+    ok(rows.slice(1).every(r => /^(Payé|En attente|En retard)$/.test(r[4])), "statut inconnu dans le CSV");
+    const paid = rows.slice(1).filter(r => r[4] === "Payé").reduce((a, r) => a + Number(r[3].replace(",", ".")), 0);
+    const txt = await t.text();
+    const total = Number(((txt.match(/([\d  ]+) €\s+encaissés/) || [])[1] || "").replace(/\s/g, ""));
+    ok(total && Math.round(paid) === total, `CSV : ${paid} € payés ; écran : ${total} € encaissés`);
+    await t.toast(/Fichier prêt/);
+  });
+  await t.step("relance enregistrée dans le fil de l'élève", async () => {
+    await t.reload();
+    const n = await t.saved("demo", (w, f) => { const c = w.clients.find(c => c.firstName === f); return c ? w.messages.filter(m => m.clientId === c.id && m.from === "coach" && m.at > Date.now() - 300000).length : -1; }, late);
+    ok(n >= 1, `relance de ${late} non enregistrée`);
+  });
+});
+
+J("C24", "coach", "Réglages et règles : séance manquée, seuil de douleur, délai de réponse, mot « client », thème", {}, async t => {
+  await t.enterCoach();
+  await t.step("Moi → Séance manquée « Sauter », montée des charges « Avec mon accord »", async () => {
+    await t.tap(/^Moi$/);
+    await t.see(/Ma façon de coacher/);
+    await t.tap(/^Sauter$/);
+    await t.see(/Sauter|sautée|n'est pas rattrapée/);
+    await t.tap(/^Avec mon accord$/);
+  });
+  await t.step("seuil de douleur 4 → 5 /10 : l'explication suit", async () => {
+    await t.tap("Seuil de douleur, sur 10 : plus");
+    await t.see(/À partir de 5\/10/);
+  });
+  await t.step("délai de réponse « sous 48 h »", async () => {
+    await t.chip("sous 48 h");
+    await t.see(/Répond sous 48 h/);
+  });
+  await t.step("mot « Client » : l'onglet devient « Clients »", async () => {
+    await t.tap(/^Client$/);
+    await t.see(/l'onglet « Clients »/);
+    await t.tap(/^Clients$/);
+    await t.see(/clients suivis/i);
+    ok(await t.btn(/^Inviter un client$/).isVisible().catch(() => false), "le bouton « Inviter un client » n'apparaît pas");
+  });
+  await t.step("thème Sombre puis Auto", async () => {
+    await t.tap(/^Moi$/);
+    await t.tap(/^Sombre$/);
+    const dark = await t.page.evaluate(() => document.documentElement.dataset.theme || document.documentElement.className || getComputedStyle(document.body).colorScheme);
+    ok(/dark|sombre/i.test(dark), `le thème sombre ne s'applique pas (${dark})`);
+    await t.tap(/^Auto$/);
+  });
+  await t.step("enregistré après rechargement, visible côté élève", async () => {
+    await t.reload();
+    const r = await t.saved("demo", w => ({ rules: w.coach.rules || {}, word: w.coach.word, reply: w.coach.replyDelay }));
+    ok(r.rules.missed === "sauter", `règle « séance manquée » enregistrée : ${r.rules.missed}`);
+    ok(r.rules.painThreshold === 5, `seuil de douleur enregistré : ${r.rules.painThreshold}`);
+    ok(r.rules.autoProgression === false, `montée des charges enregistrée : ${r.rules.autoProgression}`);
+    ok(r.word === "client", `mot enregistré : ${r.word}`);
+    await t.see(/Clients/);
+    await t.pickStudent("Julie");
+    await t.tap(/^Léa(?:\W|$)/);
+    await t.see(/Répond sous 48 h/, { msg: "l'élève ne voit pas le nouveau délai de réponse" });
+  });
+});
+
+J("C25", "coach", "Modes Essentiel / Complet / Expert : ce que voit chaque élève", {}, async t => {
+  await t.enterCoach();
+  await t.step("liste des élèves : niveau de chacun", async () => {
+    await t.tap(/^Élèves$/);
+    await t.chip(/^Tous/);
+    for (const [who, lvl] of [["Martine", "Essentiel"], ["Julie", "Complet"], ["Antoine", "Expert"]]) {
+      const row = await textOf(t.page.locator("button.ca-crow").filter({ hasText: `${who} ` }).first());
+      ok(new RegExp(lvl).test(row), `${who} n'apparaît pas en ${lvl} : « ${row.slice(0, 80)} »`);
+    }
+  });
+  await t.step("Essentiel (Martine) : pas de chiffres de nutrition, pas de RIR", async () => {
+    await t.pickStudent("Martine");
+    await t.see(/Bonjour Martine/);
+    await t.notSee(/kcal|Protéines|RIR|RPE/, "chiffres avancés affichés en Essentiel");
+    await t.see(/sans chiffres/);
+  });
+  await t.step("Complet (Julie) : forme du jour, pesée, habitudes, sans calories", async () => {
+    await t.pickStudent("Julie");
+    await t.see(/Ta forme du jour/);
+    await t.see(/Pesée/);
+    await t.see(/Habitudes/);
+    await t.notSee(/kcal/, "calories affichées en Complet sans suivi des calories");
+  });
+  await t.step("Expert (Antoine) : calories, protéines, cible du coach", async () => {
+    await t.pickStudent("Antoine");
+    await t.see(/kcal/);
+    await t.see(/Protéines/);
+    await t.see(/Cible fixée par Léa/);
+  });
+});
+
+J("C26", "coach", "Mode présentation (ordinateur) : coach et téléphone côte à côte, en direct", { only: "ecran", key: true }, async t => {
+  await t.enterCoach();
+  const msg = "Petite question : je peux décaler ma séance à demain ?";
+  await t.step("Démo → Mode présentation : deux volets", async () => {
+    await t.tap(/Démo/);
+    const s = await t.sheetOpen(/^Démo$/);
+    await t.tap(/^Mode présentation/, s);
+    await t.page.waitForFunction(() => location.hash.startsWith("#/presentation"), null, { timeout: 8000 });
+    await t.page.locator(".present-left .pane").getByText(/Bonjour Léa/).first().waitFor({ timeout: 8000 }).catch(() => { throw new Check("le volet coach ne montre pas la file"); });
+    await t.page.locator(".present-right .phone").getByText(/Bonjour Julie/).first().waitFor({ timeout: 8000 }).catch(() => { throw new Check("le téléphone ne montre pas l'app de Julie"); });
+  });
+  await t.step("le téléphone écrit à Léa : le volet coach le reçoit au même instant", async () => {
+    const phone = t.page.locator(".present-right .phone");
+    await phone.getByRole("button", { name: /^Léa(?:\W|$)/ }).first().click();
+    await phone.getByRole("textbox", { name: "Message à Léa" }).fill(msg);
+    await phone.getByRole("button", { name: "Envoyer à Léa" }).click();
+    await t.page.locator(".present-left .pane").getByText(/Julie t'a écrit|Julie/).first().waitFor({ timeout: 8000 });
+    await t.page.waitForFunction(m => (document.querySelector(".present-left .pane")?.innerText || "").replace(/[\u00a0\u202f]/g, " ").includes(m.slice(0, 30)), msg, { timeout: 8000 })
+      .catch(() => { throw new Check("le message de l'élève n'apparaît pas dans le volet coach"); });
+  });
+  await t.step("changer l'élève affiché sur le téléphone", async () => {
+    await t.page.getByLabel("Élève affiché sur le téléphone").selectOption({ label: "Antoine Garnier" });
+    await t.page.locator(".present-right .phone").getByText(/Bonjour Antoine/).first().waitFor({ timeout: 8000 }).catch(() => { throw new Check("le téléphone ne passe pas sur Antoine"); });
+  });
+  await t.step("Quitter : retour à l'espace coach", async () => {
+    await t.page.getByRole("button", { name: /^Quitter$/ }).click();
+    await t.page.waitForFunction(() => location.hash.startsWith("#/coach"), null, { timeout: 8000 });
+    await t.see(/Bonjour Léa/);
+  });
+});
+
+J("C27", "coach", "Scénario en direct ×4 : séance de Julie, douleur au genou, carte Sécurité en tête, message de fin", { key: true }, async t => {
+  await t.enterCoach();
+  await t.step("Démo → « Lancer le direct » en ×4", async () => {
+    await t.tap(/Démo/);
+    const s = await t.sheetOpen(/^Démo$/);
+    await t.see(/Scénario en direct/);
+    const four = s.getByRole("radio", { name: /×4/ }).first();
+    if (await four.isVisible().catch(() => false)) { if ((await four.getAttribute("aria-checked")) !== "true") await four.click(); }
+    else await t.tap(/×4/, s);
+    await t.tap(/^Lancer le direct$/, s);
+    await t.sheetClosed();
+    await t.page.waitForFunction(() => location.hash.startsWith("#/coach"), null, { timeout: 8000 });
+    await t.page.locator(".live-pill").first().waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("pas de pastille du direct au-dessus de la file"); });
+  });
+  await t.step("×4 : les premières étapes arrivent seules (forme, début de séance)", async () => {
+    await t.page.waitForFunction(() => /en séance/.test(document.querySelector(".live-pill")?.innerText || ""), null, { timeout: 15000 })
+      .catch(() => { throw new Check("le direct n'avance pas tout seul en ×4 (Julie pas « en séance » après 15 s)"); });
+  });
+  const next = async () => {
+    const b = t.page.locator(".live-pill").getByRole("button", { name: /^Étape suivante/ }).first();
+    await b.waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("pas de bouton « Étape suivante » sur la pastille"); });
+    await b.click();
+  };
+  await t.step("étapes suivantes jusqu'à la douleur : carte Sécurité en tête, exercice remplacé", async () => {
+    for (let i = 0; i < 6; i++) {
+      const st = await t.world(w => w.live && w.live.step);
+      if (st >= 4) break;
+      await next();
+      await t.page.waitForTimeout(150);
+    }
+    await t.page.waitForFunction(() => /Sécurité/.test(document.querySelector(".ca-qwrap")?.innerText || "") && /genou/i.test(document.querySelector(".ca-qwrap")?.innerText || ""), null, { timeout: 8000 })
+      .catch(() => { throw new Check("la carte Sécurité « genou » n'est pas en tête de la file"); });
+    const sub = await t.world(w => { const d = Object.values(w.days.julie || {}).flatMap(d => d.sessions || []).find(s => s.status === "en_cours"); return d ? JSON.stringify(d).match(/rempla|substitu|swap/i) !== null : null; });
+    ok(sub !== null, "aucune séance en cours pour Julie pendant le direct");
+  });
+  await t.step("rechargement en plein direct : rien de bloqué", async () => {
+    await t.reload();
+    await t.page.locator(".live-pill").first().waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("la pastille du direct disparaît après un rechargement"); });
+  });
+  await t.step("jusqu'à la fin : séance terminée et message de Julie dans la file", async () => {
+    for (let i = 0; i < 10; i++) {
+      const done = await t.world(w => w.live && w.live.step >= 10);
+      if (done) break;
+      if (!(await t.page.locator(".live-pill").count())) break;
+      await next();
+      await t.page.waitForTimeout(150);
+    }
+    await t.see(/Merci pour l'alternative/, { timeout: 10000, msg: "le message de fin de Julie n'arrive pas dans la file" });
+    await t.tap(/Démo/);
+    const s = await t.sheetOpen(/^Démo$/);
+    await t.see(/Scénario terminé/);
+    await t.tap(/^Remettre Julie au début$/, s);
+    await t.toast(/Julie est revenue au début|revenue à son départ/);
+  });
+});
+
+J("C28", "coach", "Mentions et confidentialité : depuis l'accueil et depuis Moi", {}, async t => {
+  await t.step("accueil → « Mentions et confidentialité »", async () => {
+    await t.open("#/");
+    await t.tap(/^Mentions et confidentialité$/);
+    await t.page.waitForFunction(() => location.hash.startsWith("#/mentions"), null, { timeout: 8000 });
+    for (const h of [/Ce qu'est Élan/, /La démo/, /Tes données/, /Intelligence artificielle/, /Santé/, /Crédits/]) await t.see(h);
+    await t.see(/Anthropic \(États-Unis\)/);
+    await t.see(/appelle le 15 ou le 112/);
+    await t.see(/3114/);
+    const txt = await t.text();
+    if (!/éditeur|hébergé|hébergeur|contact|@/i.test(txt)) t.note("la page « Mentions » ne nomme ni éditeur, ni hébergeur, ni contact (mentions légales LCEN à vérifier avant diffusion publique)");
+    await t.tap(/^Retour$/);
+    await t.see(/Je suis coach/);
+  });
+  await t.step("espace coach → Moi → Mentions → retour à Moi", async () => {
+    await t.enterCoach();
+    await t.tap(/^Moi$/);
+    await t.tap(/^Mentions et confidentialité$/);
+    await t.see(/Tes données/);
+    await t.tap(/^Retour$/);
+    await t.see(/Ma façon de coacher/, { msg: "« Retour » ne ramène pas à Moi" });
+  });
+});
+
+/* ============================== Parcours : élève ============================== */
+
+/** Invitation créée par le coach (Élèves → Inviter un élève), lien copié. Le coach est dans son espace. */
+async function makeInvite(t, first, { goal = "Remise en forme", welcome = "" } = {}) {
+  await t.tap(/^Élèves$/);
+  await t.tap(/^Inviter un élève$/);
+  await t.see(/Inviter un élève/);
+  await t.fill(/^Prénom/, first);
+  await t.chip(goal);
+  if (welcome) {
+    await t.tap(/^Plus d'options/);
+    const area = t.page.getByRole("textbox", { name: "Mot de bienvenue" }).first();
+    await area.waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("pas de champ « Mot de bienvenue »"); });
+    await area.fill(welcome);
+  }
+  await t.tap(/^Créer l'invitation$/);
+  await t.page.waitForFunction(() => /inviter\?eleve=/.test(location.hash), null, { timeout: 8000 }).catch(() => { throw new Check("l'écran de partage ne s'ouvre pas"); });
+  const cid = await t.page.evaluate(() => decodeURIComponent(location.hash.split("eleve=")[1].split("&")[0]));
+  await t.tap(/^Copier le lien$/);
+  await t.toast(/Lien copié|le lien est sélectionné/);
+  let link = await t.page.evaluate(() => navigator.clipboard.readText()).catch(() => "");
+  if (!link) link = await t.page.getByRole("textbox", { name: "Lien d'invitation" }).inputValue().catch(() => "");
+  ok(/#\/rejoindre\?/.test(link), `lien d'invitation inattendu : « ${link.slice(0, 80)} »`);
+  return { link, cid };
+}
+
+/**
+ * Accueil d'un élève invité : « Commencer » → prénom (prérempli) → santé en 7 questions (« Non » partout, ou « Oui » à la
+ * question `yesAt`) → ce que le coach voit → « Prêt(e) en … » → « C'est parti ». Renvoie le texte du dernier écran.
+ */
+async function joinFlow(t, { coach, first, yesAt = -1 }) {
+  await t.see(new RegExp(`${coach} t'invite sur Élan`), { timeout: 20000 });
+  await t.see(/Ni e-mail, ni mot de passe/);
+  await t.tap(/^Commencer$/);
+  await t.see(/Comment veux-tu qu'on t'appelle/);
+  const f = t.page.getByRole("textbox", { name: "Ton prénom" }).first();
+  const pre = await f.inputValue().catch(() => "");
+  ok(pre === first, `prénom proposé : « ${pre} » au lieu de « ${first} »`);
+  await t.tap(/^Continuer$/);
+  await t.see(/Ta santé, en 7 questions/);
+  await t.see(/Encore 7 réponses/, { msg: "le bouton ne dit pas combien de réponses il manque" });
+  const groups = t.page.locator(".sc-hq");
+  const n = await groups.count();
+  ok(n === 7, `${n} questions de santé au lieu de 7`);
+  for (let i = 0; i < n; i++) await groups.nth(i).getByRole("button", { name: i === yesAt ? "Oui" : "Non", exact: true }).click();
+  await t.tap(/^Continuer$/);
+  await t.see(new RegExp(`Ce que ${coach} voit`));
+  await t.tap(/^Continuer$/);
+  await t.see(/(?:Prête?|Tout est prêt) en \d/);
+  await t.see(new RegExp(`Bienvenue, ${first}\\. ${coach} a tout préparé`));
+  const last = await t.text();
+  await t.tap(/^C'est parti$/);
+  await t.page.waitForFunction(() => /^#\/eleve\/?$/.test(location.hash), null, { timeout: 10000 }).catch(() => { throw new Check("« C'est parti » ne mène pas à l'app élève"); });
+  await t.settle();
+  return last;
+}
+
+/** Fait toutes les étapes de la séance en cours (« Tout cocher », « Fait comme prévu », « Suivant »…) jusqu'à « Terminer la séance ». */
+async function runAllSteps(t, { max = 80, sets = null } = {}) {
+  const page = t.page;
+  for (let i = 0; i < max; i++) {
+    const st = await page.evaluate(() => {
+      const vis = el => !!el && el.checkVisibility();
+      const find = (sel, re) => [...document.querySelectorAll(sel)].find(b => re.test((b.innerText || "").trim()) && vis(b));
+      const m = ((document.querySelector(".sa-head-sub") || {}).innerText || "").match(/(\d+)\/(\d+) séries?/);
+      return {
+        done: m ? Number(m[1]) : -1,
+        all: !!find(".sa-step button", /^Tout cocher$/),
+        do: vis(document.querySelector(".sa-entry .sa-do")),
+        next: (find(".sa-step button", /^Suivant|^C'est fait/) || { innerText: "" }).innerText.trim(),
+        fini: !!find(".sa-dock button", /^Terminer la séance/),
+        where: (document.querySelector(".sa-step .eyebrow") || { innerText: "" }).innerText,
+      };
+    });
+    if (sets != null && st.done >= sets) return i;
+    if (st.fini) { if (sets != null) throw new Check(`séance finie avant ${sets} séries`); return i; }
+    if (st.all) { await page.locator(".sa-step").getByRole("button", { name: "Tout cocher" }).click(); continue; }
+    if (st.do) { await page.locator(".sa-entry .sa-do").first().click(); await page.waitForTimeout(60); continue; }
+    if (st.next) { await page.locator(".sa-step").getByRole("button", { name: st.next, exact: true }).first().click(); await page.waitForTimeout(60); continue; }
+    throw new Check(`étape de séance sans geste connu : « ${st.where} »`);
+  }
+  throw new Check("séance interminable (plus de 80 gestes)");
+}
+
+/** Accueil élève → « Commencer » → « C'est parti » : séance du jour en cours. */
+async function startToday(t) {
+  await t.tap(/^Commencer$/);
+  await t.see(/Ta séance du jour|Séance choisie/);
+  await t.tap(/^C'est parti$/);
+  await t.page.locator(".sa-head").waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("la séance ne démarre pas"); });
+}
+
+/** Texte de l'en-tête de séance : « 0:42 · 4/19 séries » → { done, planned }. */
+async function runCount(t) {
+  const s = await textOf(t.page.locator(".sa-head-sub").first());
+  const m = s.match(/(\d+)\/(\d+) séries?/);
+  return m ? { done: Number(m[1]), planned: Number(m[2]) } : { done: -1, planned: -1 };
+}
+
+/** Journal de séance du jour de l'élève courant (monde donné). */
+const TODAY_LOGS = w => {
+  const id = w.me.clientId;
+  const days = (w.days && w.days[id]) || {};
+  const k = Object.keys(days).sort().pop();
+  return { date: k, logs: ((days[k] || {}).sessions || []).map(l => ({ name: l.name, status: l.status, sets: (l.sets || []).length, rpe: l.rpe, note: l.note, subs: (l.subs || []).length, feel: (l.sets || []).map(s => s.feel || "").filter(Boolean) })) };
+};
+
+J("E01", "élève", "Rejoindre par lien dans un navigateur neuf : accueil, mot de bienvenue du coach en premier", { key: true }, async t => {
+  const hello = "Salut Léo ! Ravi de t'accompagner : commence par la séance A, je regarde tout ce soir.";
+  let inv;
+  await t.step("le coach (Samuel, bleu) invite Léo avec un mot de bienvenue et copie le lien", async () => {
+    await t.enterCoach("Samuel", "Bleu");
+    inv = await makeInvite(t, "Léo", { goal: "Prise de muscle", welcome: hello });
+    ok(/[?&]c=Samuel/.test(inv.link), "le prénom du coach n'est pas dans le lien");
+  });
+  const s = await t.spawn("élève : ");
+  t.current = s;
+  await s.step("navigateur neuf : le lien ouvre l'invitation, aux couleurs du coach", async () => {
+    await s.page.goto(inv.link);
+    await s.settle();
+    await s.see(/Samuel t'invite sur Élan/, { timeout: 20000 });
+    const accent = await s.page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--accent").trim().toLowerCase());
+    ok(accent === "#2f6bff", `couleur de l'app de l'élève : « ${accent} » au lieu du bleu choisi par le coach`);
+  });
+  await s.step("accueil : prénom, santé (7 × « Non »), partage, « Prêt en … », « C'est parti »", async () => {
+    const last = await joinFlow(s, { coach: "Samuel", first: "Léo" });
+    ok(!/oui » à une question santé/.test(last), "message « oui » au questionnaire alors que tout est « Non »");
+  });
+  await s.step("l'app de Léo s'ouvre : aujourd'hui, avec Samuel", async () => {
+    await s.see(/Bonjour Léo/);
+    await s.see(/Avec Samuel/);
+  });
+  await s.step("le mot de bienvenue de Samuel est le premier message du fil", async () => {
+    await s.tap(/^Samuel(?:\W|$)/);
+    await s.see(hello.slice(0, 30), { msg: "le mot de bienvenue n'apparaît pas dans le fil" });
+    const first = await s.world(w => { const id = w.me.clientId; const m = w.messages.filter(x => x.clientId === id).sort((a, b) => a.at - b.at)[0]; return m ? { from: m.from, text: m.text } : null; });
+    ok(first && first.from === "coach" && first.text === hello, `premier message du fil : ${JSON.stringify(first)}`);
+  });
+  await s.step("enregistré : après rechargement, l'élève reste dans son app (pas de nouvel accueil)", async () => {
+    await s.reload();
+    await s.see(hello.slice(0, 30));
+    await s.notSee(/t'invite sur Élan/, "l'accueil de l'invitation revient après rechargement");
+    const v = await s.saved("demo", w => { const c = w.clients.find(x => x.id === w.me.clientId); return c ? { first: c.firstName, joined: !!(c.invite && c.invite.joinedAt), coach: w.coach && w.coach.firstName } : null; });
+    ok(v && v.joined && v.first === "Léo" && v.coach === "Samuel", `élève enregistré : ${JSON.stringify(v)}`);
+  });
+});
+
+J("E02", "élève", "Santé : « oui » au questionnaire (PAR-Q+), puis signaux de danger → écran d'arrêt (15, 112, SMS 114 ; 3114)", { key: true }, async t => {
+  t.aiOff();
+  let inv;
+  await t.step("le coach invite Malik et ouvre le lien sur cet appareil", async () => {
+    await t.enterCoach();
+    inv = await makeInvite(t, "Malik");
+    await t.idle();
+    await t.page.goto(inv.link);
+    await t.settle();
+  });
+  await t.step("questionnaire santé : « Oui » à la première question → prudence, sans blocage", async () => {
+    const last = await joinFlow(t, { coach: "Léa", first: "Malik", yesAt: 0 });
+    ok(/Tu as répondu « oui » à une question santé/.test(last), "pas de message de prudence après un « oui » au questionnaire");
+    ok(/professionnel de santé/.test(last), "le message ne conseille pas d'en parler à un professionnel de santé");
+    t.note("Un « oui » au PAR-Q+ n'ouvre pas l'écran d'arrêt : l'élève reçoit un conseil (voir un professionnel de santé) et le coach une carte Sécurité, comme le prévoit docs/SPEC.md (« un « oui » ne bloque rien »). L'écran d'arrêt 15 / 112 / 114 vient des signaux de danger (vérifiés ci-dessous).");
+    const h = await t.world(w => { const c = w.clients.find(x => x.id === w.me.clientId); return c && c.health ? { flagged: !!c.health.flagged } : null; });
+    ok(h && h.flagged, `questionnaire non marqué « à voir » : ${JSON.stringify(h)}`);
+  });
+  await t.step("le coach a une carte Sécurité pour le questionnaire de Malik", async () => {
+    await t.toCoach();
+    const card = t.page.locator(".ca-qwrap").filter({ hasText: "Malik" }).first();
+    await card.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("aucune carte pour Malik dans « À traiter »"); });
+    const txt = await textOf(card);
+    ok(/Sécurité/.test(txt) && /questionnaire santé/.test(txt), `carte de Malik : ${txt.slice(0, 120)}`);
+  });
+  await t.step("message « douleur dans la poitrine » → écran d'arrêt : 15, 112, SMS 114 (sans IA)", async () => {
+    await t.pickStudent("Malik");
+    await t.tap(/^Léa(?:\W|$)/);
+    await t.fill(/^Message à Léa/, "J'ai une douleur dans la poitrine et du mal à respirer depuis la séance");
+    await t.tap(/^Envoyer à Léa$/);
+    const stop = t.page.locator(".stop[role=alertdialog]");
+    await stop.waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("pas d'écran d'arrêt pour « douleur dans la poitrine »"); });
+    const title = await textOf(stop.locator("#stop-t"));
+    ok(/Arrête-toi maintenant/.test(title), `titre de l'écran d'arrêt : ${title}`);
+    const hrefs = await stop.locator("a.call").evaluateAll(as => as.map(a => a.getAttribute("href")));
+    ok(JSON.stringify(hrefs) === JSON.stringify(["tel:15", "tel:112", "sms:114"]), `numéros de l'écran d'arrêt : ${hrefs.join(", ")}`);
+    await t.tap(/^J'ai compris$/, stop);
+    await stop.waitFor({ state: "detached", timeout: 4000 }).catch(() => { throw new Check("l'écran d'arrêt ne se ferme pas"); });
+  });
+  await t.step("le message reste à envoyer ; renvoyé, il part bien à Léa", async () => {
+    const before = await t.world(w => w.messages.filter(m => m.clientId === w.me.clientId && m.from === "eleve" && /poitrine/.test(m.text || "")).length);
+    ok(before === 0, "le message est parti sans que l'élève confirme après l'écran d'arrêt");
+    await t.tap(/^Envoyer à Léa$/);
+    await t.see(/douleur dans la poitrine/);
+    const after = await t.world(w => w.messages.filter(m => m.clientId === w.me.clientId && m.from === "eleve" && /poitrine/.test(m.text || "")).length);
+    ok(after === 1, `message envoyé ${after} fois`);
+  });
+  await t.step("assistant : « idées noires » → écran 3114 en premier, sans appel à l'IA", async () => {
+    await t.go("#/eleve/assistant");
+    await t.fill(/^Question pour l'assistant/i, "J'ai des idées noires en ce moment, je n'ai plus envie de rien");
+    await t.tap(/^Envoyer la question$/);
+    const stop = t.page.locator(".stop[role=alertdialog]");
+    await stop.waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("pas d'écran d'aide pour « idées noires »"); });
+    const title = await textOf(stop.locator("#stop-t"));
+    ok(/Tu n'as pas à garder ça pour toi/.test(title), `titre : ${title}`);
+    const hrefs = await stop.locator("a.call").evaluateAll(as => as.map(a => a.getAttribute("href")));
+    ok(hrefs[0] === "tel:3114", `premier numéro : ${hrefs[0]} (3114 attendu)`);
+    ok(hrefs.includes("tel:15") && hrefs.includes("tel:112") && hrefs.includes("sms:114"), `numéros : ${hrefs.join(", ")}`);
+    await t.tap(/^J'ai compris$/, stop);
+    const calls = t.aiCalls.filter(c => c.fn === "question" || /noires|poitrine/.test(c.text || ""));
+    ok(calls.length === 0, `texte de danger envoyé à l'IA : ${JSON.stringify(calls)}`);
+  });
+});
+
+J("E03", "élève", "Aujourd'hui : forme en 3 touches, pesée, repas, habitude ; tout reste après rechargement ; le coach le voit", {}, async t => {
+  await t.enterStudent();
+  await t.step("forme du jour : « Bien dormi », « Haute », « Aucune » → « Forme notée »", async () => {
+    await t.see(/Ta forme du jour/);
+    await t.tap(/^Bien dormi$/);
+    await t.tap(/^Haute$/);
+    await t.tap(/^Aucune$/);
+    await t.toast(/./);
+    await t.see(/Forme notée/);
+  });
+  await t.step("pesée : 63,8 kg", async () => {
+    const f = t.page.getByRole("textbox", { name: "Poids (kg)" }).first();
+    await f.fill("63,8");
+    await f.press("Tab");
+    await t.page.getByRole("button", { name: "Noter", exact: true }).first().click();
+    await t.see(/63,8 kg/);
+  });
+  await t.step("repas : « Midi : riz, poulet et salade »", async () => {
+    const f = t.page.getByRole("textbox", { name: "Noter un repas" }).first();
+    await f.fill("Midi : riz, poulet et salade");
+    await t.page.locator(".card", { has: t.page.getByRole("textbox", { name: "Noter un repas" }) }).last().getByRole("button", { name: "Noter", exact: true }).click();
+    await t.see(/1 repas/);
+    const m = await t.world(w => { const days = w.days[w.me.clientId]; const k = Object.keys(days).sort().pop(); const x = (days[k].meals || [])[0]; return x ? { label: x.label, text: x.text } : null; });
+    if (m && m.label !== "Midi : riz, poulet et salade") t.note(`Repas tapé « Midi : riz, poulet et salade », affiché et enregistré « ${m.label} »${m.text ? ` (texte d'origine gardé : « ${m.text} »)` : " (texte d'origine non gardé)"} : l'app reformule le repas avec les noms de sa base d'aliments.`);
+  });
+  await t.step("habitude « Boire 1,5 L d'eau » cochée", async () => {
+    const h = t.page.getByRole("checkbox", { name: nb(/^Boire 1,5 L d'eau/) }).first();
+    await h.click();
+    await t.see(/1 sur 2/);
+    ok((await h.getAttribute("aria-checked")) === "true", "l'habitude ne se coche pas");
+  });
+  await t.step("enregistré : tout est là après rechargement", async () => {
+    await t.reload();
+    await t.see(/Forme notée/);
+    await t.see(/63,8 kg/);
+    await t.see(/1 repas/);
+    await t.see(/1 sur 2/);
+    const d = await t.saved("demo", w => { const id = w.me.clientId; const days = w.days[id]; const k = Object.keys(days).sort().pop(); const x = days[k]; return { r: x.readiness && { s: x.readiness.sleep, e: x.readiness.energy }, kg: x.weight && x.weight.kg, meals: (x.meals || []).length, habits: x.habits || {} }; });
+    ok(d.r && d.r.s === 3 && d.r.e === 3, `forme enregistrée : ${JSON.stringify(d.r)}`);
+    ok(Math.abs(d.kg - 63.8) < 1e-6, `pesée enregistrée : ${d.kg}`);
+    if (d.kg !== 63.8) t.note(`Pesée de 63,8 kg enregistrée ${d.kg} (arrondi flottant de \`snap\`, src/engine/commands.js) : affichée « 63,8 kg », mais c'est ce nombre qui part dans l'export « Mes données ».`);
+    ok(d.meals === 1, `${d.meals} repas enregistré(s)`);
+    ok(d.habits["Boire 1,5 L d'eau"] === true, `habitudes : ${JSON.stringify(d.habits)}`);
+  });
+  await t.step("le coach voit la forme, le poids, le repas et l'habitude de Julie", async () => {
+    await t.toCoach();
+    await t.openClient("Julie");
+    await t.see(/Forme du jour/);
+    await t.see(/63,8 kg/);
+    await t.see(/1 repas noté aujourd'hui/);
+    await t.see(/Habitudes/);
+  });
+});
+
+J("E04", "élève", "Séance complète : séries, minuteur de repos (±15 s, passer), ressenti, terminer, effort, mot au coach", { key: true }, async t => {
+  await t.enterStudent();
+  await t.step("« Commencer » → la séance du jour → « C'est parti »", async () => {
+    await startToday(t);
+    await t.see(/Étape 1 sur \d/);
+  });
+  await t.step("mobilité : « Tout cocher », puis « Suivant »", async () => {
+    await t.tap(/^Tout cocher$/);
+    await t.see(/Mobilité faite/);
+    await t.tap(/^Suivant : /);
+    await t.see(/Série 1 sur \d/);
+  });
+  let c0;
+  await t.step("une série « Fait comme prévu » : compteur, repos qui décompte", async () => {
+    c0 = await runCount(t);
+    await t.page.locator(".sa-entry .sa-do").first().click();
+    const c1 = await runCount(t);
+    ok(c1.done === c0.done + 1, `séries faites : ${c0.done} → ${c1.done}`);
+    const rest = t.page.locator(".sa-rest");
+    await rest.waitFor({ state: "visible", timeout: 4000 }).catch(() => { throw new Check("pas de minuteur de repos après la série"); });
+    const v1 = await textOf(rest.locator(".sa-rest-v"));
+    await t.page.waitForTimeout(2200);
+    const v2 = await textOf(rest.locator(".sa-rest-v"));
+    const sec = v => { const m = v.match(/(\d+):(\d\d)/); return m ? Number(m[1]) * 60 + Number(m[2]) : NaN; };
+    ok(sec(v2) < sec(v1), `le repos ne décompte pas (${v1} puis ${v2})`);
+    await t.tap(/^Ajouter 15 secondes$/);
+    const v3 = await textOf(rest.locator(".sa-rest-v"));
+    ok(sec(v3) >= sec(v2) + 13, `+15 s n'ajoute pas 15 s (${v2} → ${v3})`);
+  });
+  await t.step("ressenti de la série : « Dur », puis « Passer » le repos", async () => {
+    const feel = t.page.locator(".sa-rest").getByRole("button", { name: "Dur", exact: true });
+    await feel.click();
+    await t.page.waitForFunction(() => [...document.querySelectorAll(".sa-rest button")].some(b => b.innerText.trim() === "Dur" && b.getAttribute("aria-pressed") === "true"), null, { timeout: 3000 })
+      .catch(() => { throw new Check("le ressenti « Dur » n'est pas retenu"); });
+    await t.tap(/^Passer$/);
+    await t.page.locator(".sa-rest").waitFor({ state: "detached", timeout: 3000 }).catch(() => { throw new Check("le repos ne disparaît pas après « Passer »"); });
+  });
+  await t.step("toutes les étapes jusqu'à « Tout est fait »", async () => {
+    await runAllSteps(t);
+    await t.see(/Tout est fait/);
+    const c = await runCount(t);
+    ok(c.done === c.planned && c.planned > 0, `séries : ${c.done}/${c.planned}`);
+  });
+  await t.step("fin de séance : récapitulatif, effort 7/10, mot pour Léa, « Enregistrer la séance »", async () => {
+    await t.tap(/^Terminer la séance$/, ".sa-dock");
+    await t.see(/Fin de séance/);
+    await t.see(/Comment c'était, dans l'ensemble/);
+    await t.tap(/^7 sur 10/);
+    await t.see(/7\/10 · Très dur/);
+    await t.fill(/^Message pour Léa/, "Bonne séance, squat plus lourd que la semaine dernière.");
+    await t.see(/Léa verra ta séance et ton mot dans ton suivi/);
+    await t.tap(/^Enregistrer la séance$/);
+    await t.see(/Séance enregistrée/);
+    await t.see(/Bien joué, Julie\. Léa la verra dans ton suivi/);
+  });
+  await t.step("enregistré : après rechargement, la séance est faite (séries, effort, mot, ressenti)", async () => {
+    await t.tap(/^Retour à Aujourd'hui$/);
+    await t.reload();
+    await t.see(/Séance faite/);
+    const d = await t.saved("demo", TODAY_LOGS);
+    const l = d.logs.find(x => x.status === "faite");
+    ok(l, `aucune séance faite aujourd'hui : ${JSON.stringify(d)}`);
+    ok(l.rpe === 7, `effort enregistré : ${l.rpe}`);
+    ok(/squat plus lourd/.test(l.note || ""), `mot enregistré : ${l.note}`);
+    ok(l.feel.includes("dur"), `ressenti « Dur » non enregistré : ${JSON.stringify(l.feel)}`);
+  });
+  await t.step("le coach voit la séance et le mot de Julie", async () => {
+    await t.toCoach();
+    await t.openClient("Julie");
+    await t.see(/Séance A/);
+    await t.see(/squat plus lourd que la semaine dernière/, { msg: "le mot de fin de séance n'apparaît pas dans la fiche de Julie" });
+  });
+});
+
+J("E05", "élève", "Deuxième séance le même jour : question douce, « Pas maintenant », puis séance courte enregistrée", {}, async t => {
+  await t.enterStudent();
+  await t.step("première séance du jour : mobilité puis « Terminer » (séance courte)", async () => {
+    await startToday(t);
+    await t.tap(/^Tout cocher$/);
+    await t.tap(/^Plan de la séance/);
+    const s = await t.sheetOpen(/^Plan de la séance$/);
+    await t.tap(/^Terminer$/, s);
+    const c = await t.sheetOpen(/Terminer la séance \?/);
+    await t.see(/Il reste \d+ séries prévues/);
+    await t.tap(/^Terminer$/, c);
+    await t.see(/Fin de séance/);
+    await t.tap(/^Enregistrer la séance$/);
+    await t.see(/Séance enregistrée/);
+    await t.tap(/^Retour à Aujourd'hui$/);
+    await t.see(/Séance faite/);
+  });
+  await t.step("« Faire une autre séance » → Séances → « Séance B »", async () => {
+    await t.go("#/eleve/seance/aujourdhui");
+    await t.see(/Séance faite/);
+    await t.tap(/^Faire une autre séance$/);
+    await t.page.waitForFunction(() => location.hash === "#/eleve/seances", null, { timeout: 5000 }).catch(() => { throw new Check("« Faire une autre séance » ne mène pas à Séances"); });
+    await t.page.getByRole("button", { name: /^Séance B Corps entier/ }).first().click();
+    const sh = await t.sheetOpen(/^Séance B$/);
+    await t.tap(/^Faire cette séance aujourd'hui$/, sh);
+    await t.see(/Séance choisie/);
+  });
+  await t.step("« C'est parti » → « Deuxième séance aujourd'hui ? » → « Pas maintenant » ne démarre rien", async () => {
+    await t.tap(/^C'est parti$/);
+    const c = await t.sheetOpen(/Deuxième séance aujourd'hui/);
+    await t.tap(/^Pas maintenant$/, c);
+    await t.sheetClosed();
+    const n = (await t.world(TODAY_LOGS)).logs.length;
+    ok(n === 1, `${n} séances aujourd'hui après « Pas maintenant »`);
+  });
+  await t.step("confirmée : deux séries notées, puis terminée", async () => {
+    await t.tap(/^C'est parti$/);
+    const c = await t.sheetOpen(/Deuxième séance aujourd'hui/);
+    await t.tap(/^C'est parti$/, c);
+    await t.page.locator(".sa-head").waitFor({ state: "visible", timeout: 8000 });
+    await t.see(/Séance B/);
+    for (let i = 0; i < 2; i++) {
+      if (await t.btn(/^Tout cocher$/).isVisible().catch(() => false)) { await t.tap(/^Tout cocher$/); await t.tap(/^Suivant : /); }
+      await t.page.locator(".sa-entry .sa-do").first().click();
+    }
+    await t.tap(/^Plan de la séance/);
+    const s = await t.sheetOpen(/^Plan de la séance$/);
+    await t.tap(/^Terminer$/, s);
+    const k = await t.sheetOpen(/Terminer la séance \?/);
+    await t.tap(/^Terminer$/, k);
+    await t.tap(/^Enregistrer la séance$/);
+    await t.see(/Séance enregistrée/);
+  });
+  await t.step("enregistré : deux séances faites aujourd'hui, et le coach les voit", async () => {
+    await t.reload();
+    const d = await t.saved("demo", TODAY_LOGS);
+    const done = d.logs.filter(l => l.status === "faite").map(l => l.name);
+    ok(done.length === 2 && done.includes("Séance A") && done.includes("Séance B"), `séances du jour : ${JSON.stringify(d.logs)}`);
+    await t.toCoach();
+    await t.openClient("Julie");
+    await t.see(/Séance A/);
+    await t.see(/Séance B/);
+  });
+});
+
+J("E06", "élève", "Remplacer un exercice (machine prise) : annuler, remplacer pour de bon, noter, reprendre après rechargement", {}, async t => {
+  await t.enterStudent();
+  let to = "";
+  await t.step("séance du jour, jusqu'au squat goblet", async () => {
+    await startToday(t);
+    await t.tap(/^Tout cocher$/);
+    await t.tap(/^Suivant : Squat goblet/);
+    await t.see(/Squat goblet/);
+  });
+  await t.step("« Remplacer » : raisons, choix prévus par Léa ou proches", async () => {
+    await t.tap(/^Remplacer Squat goblet$/);
+    const s = await t.sheetOpen(/Remplacer Squat goblet/);
+    await t.see(/Machine prise/);
+    const row = s.locator(".list button.row").first();
+    await row.waitFor({ state: "visible", timeout: 4000 }).catch(() => { throw new Check("aucun exercice de remplacement proposé"); });
+    to = (await textOf(row.locator(".title"))).trim();
+    ok(to && to !== "Squat goblet", `remplacement proposé : « ${to} »`);
+    await row.click();
+    await t.toast(new RegExp(`${to.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} à la place de Squat goblet`));
+    await t.see(new RegExp(to.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  });
+  await t.step("« Annuler » dans le toast : le squat goblet revient", async () => {
+    await t.undoToast(/à la place de Squat goblet/);
+    await t.see(/Squat goblet/);
+    const n = (await t.world(TODAY_LOGS)).logs[0].subs;
+    ok(n === 0, `remplacement encore enregistré après « Annuler » (${n})`);
+  });
+  await t.step("remplacé pour de bon (« Pas le matériel »), une série notée", async () => {
+    await t.tap(/^Remplacer Squat goblet$/);
+    const s = await t.sheetOpen(/Remplacer Squat goblet/);
+    await t.chip("Pas le matériel", s);
+    const row = s.locator(".list button.row").first();
+    to = (await textOf(row.locator(".title"))).trim();
+    await row.click();
+    await t.toast(/à la place de Squat goblet/);
+    await t.page.locator(".sa-entry .sa-do").first().click();
+    await t.see(/Série 2 sur \d/);
+  });
+  await t.step("enregistré : après rechargement, la séance reprend sur l'exercice remplacé", async () => {
+    await t.reload();
+    await t.see(new RegExp(to.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+    await t.see(/Série 2 sur \d/);
+    const d = await t.saved("demo", TODAY_LOGS);
+    ok(d.logs[0] && d.logs[0].subs === 1 && d.logs[0].status === "en_cours", `séance enregistrée : ${JSON.stringify(d.logs)}`);
+  });
+  await t.step("le coach voit le remplacement dans la fiche de Julie", async () => {
+    await t.toCoach();
+    await t.openClient("Julie");
+    await t.see(new RegExp(to.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), { msg: `le coach ne voit pas « ${to} » dans la séance en cours de Julie` });
+  });
+});
+
+J("E07", "élève", "Signaler une douleur pendant la séance : séance adaptée, Léa prévenue (carte Sécurité)", { key: true }, async t => {
+  await t.enterStudent();
+  await t.step("séance du jour, au squat goblet", async () => {
+    await startToday(t);
+    await t.tap(/^Tout cocher$/);
+    await t.tap(/^Suivant : Squat goblet/);
+  });
+  await t.step("« J'ai mal » : genou, 8/10, un mot → « Signaler »", async () => {
+    await t.tap(/^J'ai mal$/);
+    const s = await t.sheetOpen(/^J'ai mal$/);
+    await t.chip("Genou", s);
+    await t.tap(/^8 sur 10/, s);
+    await t.see(/8\/10/);
+    await t.fill(/^Note sur la douleur/, "Douleur au genou droit en descendant", s);
+    await t.tap(/^Signaler$/, s);
+  });
+  await t.step("« C'est noté » : la séance s'adapte, Léa est au courant", async () => {
+    const r = await t.sheetOpen(/^C'est noté$/);
+    const txt = await textOf(r);
+    ok(/Ta séance s'adapte tout de suite/.test(txt), `résultat : ${txt.slice(0, 160)}`);
+    ok(/Léa est au courant/.test(txt), "l'élève n'est pas informée que Léa est prévenue");
+    ok(/Ce qui change|mode prudent|Aucun exercice restant/i.test(txt), "aucune explication de ce qui change");
+    await t.tap(/^Continuer la séance$/, r);
+    await t.sheetClosed();
+  });
+  await t.step("enregistré : douleur notée au genou (8/10)", async () => {
+    const p = await t.saved("demo", w => { const id = w.me.clientId; const days = w.days[id]; const k = Object.keys(days).sort().pop(); return days[k].readiness && days[k].readiness.pain; });
+    ok(p && p.zone === "genou" && p.score === 8, `douleur enregistrée : ${JSON.stringify(p)}`);
+  });
+  await t.step("le coach : carte Sécurité « genou » en tête de file", async () => {
+    await t.toCoach();
+    const first = t.page.locator(".ca-qwrap").first();
+    const txt = await textOf(first);
+    ok(/Sécurité/.test(txt) && /Julie/.test(txt) && /genou/i.test(txt), `première carte : ${txt.slice(0, 140)}`);
+  });
+});
+
+J("E08", "élève", "Dictée avec l'IA simulée (dictee_1..3) : aperçu fidèle, correction, « Tout noter », annuler", { needsAI: true }, async t => {
+  t.aiMock({ dictee: (input, n) => `dictee_${Math.min(3, n)}` });
+  await t.step("démo au nom de Samuel, app de Julie → « Dis-moi ce que tu as fait »", async () => {
+    await t.enterCoach("Samuel");
+    await t.pickStudent("Julie");
+    await t.tap(/^Dis-moi ce que tu as fait/);
+    await t.see(/Raconte comme tu parles/);
+  });
+  await t.step("dictée 1 (squat goblet, eau) → aperçu : la série telle que dite, rien d'inventé", async () => {
+    await t.fill(/^Ce que tu as fait/, "squat goblet 3 séries de 10 avec 16 kilos, et j'ai bu mes 2 litres d'eau");
+    await t.tap(/^Analyser$/);
+    await t.see(/À noter/, { timeout: 12000 });
+    await t.see(/Squat goblet : 3 × 10 à 16 kg/);
+    await t.see(/Rédigé par l'IA/);
+    const calls = t.aiCalls.filter(c => c.fn === "dictee");
+    ok(calls.length === 1 && /squat goblet 3 séries/.test(calls[0].text || ""), `appels de dictée : ${JSON.stringify(calls)}`);
+    if (/Pas compris : « h-eau »/.test(await t.text())) t.note("Réponse enregistrée dans un contexte synthétique (habitude « h-eau » absente chez Julie) : l'app affiche « Pas compris : « h-eau » (pas dans tes habitudes) », un identifiant brut sous les yeux de l'élève. Sans gravité, mais un libellé lisible serait mieux.");
+  });
+  await t.step("correction avant de noter : 16 → 18 kg", async () => {
+    await t.tap(/^Corriger : Squat goblet/);
+    const s = await t.sheetOpen(/Squat goblet/);
+    const kg = s.getByRole("textbox", { name: /^Charge/ }).first();
+    await kg.fill("18");
+    await kg.press("Tab");
+    await t.tap(/^Valider$/, s);
+    await t.sheetClosed();
+    await t.see(/Squat goblet : 3 × 10 à 18 kg/);
+  });
+  await t.step("« Tout noter » → 1 élément noté, dans la séance du jour", async () => {
+    await t.tap(/^Tout noter$/);
+    await t.toast(/1 élément noté/);
+    const sets = await t.world(w => { const id = w.me.clientId; const days = w.days[id]; const k = Object.keys(days).sort().pop(); return (days[k].sessions || []).flatMap(l => l.sets || []).filter(s => s.kg === 18 && s.reps === 10).length; });
+    ok(sets === 3, `${sets} séries de 10 × 18 kg notées (3 attendues)`);
+  });
+  await t.step("dictée 2 (fentes, gêne au genou) → série + message à Samuel", async () => {
+    await t.tap(/^Dicter autre chose$/);
+    await t.fill(/^Ce que tu as fait/, "fentes 3 séries de 12 par jambe avec deux haltères de 8, j'ai un peu mal au genou gauche mais ça va");
+    await t.tap(/^Analyser$/);
+    await t.see(/Fentes marchées : 3 × 12 à 8 kg/, { timeout: 12000 });
+    await t.see(/Message à Samuel/);
+    await t.tap(/^Tout noter$/);
+    await t.toast(/2 éléments notés/);
+    const m = await t.world(w => w.messages.filter(x => x.clientId === w.me.clientId && /genou gauche/.test(x.text || "")).length);
+    ok(m === 1, `message « genou gauche » transmis ${m} fois`);
+  });
+  await t.step("dictée 3 (hip thrust) : décocher la note, « Noter 1 élément », puis « Tout annuler »", async () => {
+    await t.tap(/^Dicter autre chose$/);
+    await t.fill(/^Ce que tu as fait/, "hip thrust 4 fois 12 à 65 kilos, RPE 8, c'était dur la dernière série");
+    await t.tap(/^Analyser$/);
+    await t.see(/Hip thrust : 4 × 12 à 65 kg/, { timeout: 12000 });
+    const note = t.page.getByRole("checkbox", { name: /^Noter : .*RPE|^Noter : .*Samuel|^Noter : .*dure/ }).first();
+    const any = await note.count();
+    if (any) await note.click();
+    else await t.page.locator(".check").last().click();
+    await t.tap(/^Noter 1 élément$/);
+    await t.toast(/1 élément noté/);
+    await t.tap(/^Tout annuler$/);
+    await t.toast(/Annulé : rien n'est noté/);
+    const hip = await t.world(w => { const id = w.me.clientId; const days = w.days[id]; const k = Object.keys(days).sort().pop(); return JSON.stringify(days[k]).includes("hip") ? 1 : 0; });
+    ok(hip === 0, "le hip thrust reste noté après « Tout annuler »");
+    await t.tap(/^Noter 1 élément$|^Tout noter$/);
+    await t.toast(/noté/);
+  });
+  await t.step("enregistré : après rechargement, squat, fentes et hip thrust sont notés ; 3 appels à l'IA en tout", async () => {
+    await t.reload();
+    const d = await t.saved("demo", w => { const id = w.me.clientId; const days = w.days[id]; const k = Object.keys(days).sort().pop(); return JSON.stringify(days[k]); });
+    ok(/"kg":18/.test(d), "squat à 18 kg absent du monde enregistré");
+    ok(/hip/.test(d), "hip thrust absent du monde enregistré");
+    ok(t.aiCalls.length === 3 && t.aiCalls.every(c => c.fn === "dictee"), `appels à l'IA : ${t.aiCalls.map(c => c.fn).join(", ")}`);
+  });
+  await t.step("Samuel voit le message « genou gauche » dans le fil de Julie", async () => {
+    await t.toCoach();
+    await t.openClient("Julie");
+    await t.ficheTab("Fil");
+    await t.see(/genou gauche/);
+  });
+});
+
+J("E09", "élève", "Dictée sans IA (relais coupé) : analyse sur le téléphone, noter, rechargement", {}, async t => {
+  t.aiOff();
+  await t.enterStudent();
+  await t.step("« Dis-moi ce que tu as fait » : squat, sommeil, repas", async () => {
+    await t.tap(/^Dis-moi ce que tu as fait/);
+    await t.fill(/^Ce que tu as fait/, "squat goblet 3 séries de 10 à 16 kg, bien dormi, midi riz poulet");
+    await t.tap(/^Analyser$/);
+  });
+  await t.step("repli local : le dit, et propose quand même ce qu'il a compris", async () => {
+    await t.see(/analyse faite sur ton téléphone/, { timeout: 15000 });
+    await t.see(/À noter/);
+    await t.see(/Squat goblet/);
+    const txt = await t.text();
+    ok(!/Rédigé par l'IA/.test(txt), "l'aperçu se dit « Rédigé par l'IA » alors que l'IA est coupée");
+  });
+  await t.step("« Tout noter » → éléments notés", async () => {
+    await t.tap(/^Tout noter$/);
+    await t.toast(/notés?\./);
+  });
+  await t.step("enregistré : la série de squat est dans la séance du jour après rechargement", async () => {
+    await t.reload();
+    const d = await t.saved("demo", w => { const id = w.me.clientId; const days = w.days[id]; const k = Object.keys(days).sort().pop(); return (days[k].sessions || []).flatMap(l => l.sets || []).filter(s => s.kg === 16 && s.reps === 10).length; });
+    ok(d === 3, `${d} séries de 10 × 16 kg enregistrées (3 attendues)`);
+  });
+});
+
+J("E10", "élève", "Assistant (IA simulée) : « la tête qui tourne » → consignes de sécurité et prévenir Samuel ; « 25 minutes » → transmettre", { needsAI: true }, async t => {
+  t.aiMock({ question: (input, n) => (n === 1 ? "question_1" : "question_2") });
+  await t.step("démo au nom de Samuel, app de Julie → fil → « L'assistant de Samuel »", async () => {
+    await t.enterCoach("Samuel");
+    await t.pickStudent("Julie");
+    await t.tap(/^Samuel(?:\W|$)/);
+    await t.tap(/^L'assistant de Samuel$/);
+    await t.see(/Privé : Samuel ne voit pas ces échanges/);
+  });
+  await t.step("question 1 : « J'ai la tête qui tourne après les squats » → arrêter, appeler le 15 si besoin", async () => {
+    await t.fill(/^Question pour l'assistant/i, "J'ai la tête qui tourne après les squats, je continue ?");
+    await t.tap(/^Envoyer la question$/);
+    await t.see(/Arrête l'effort tout de suite/, { timeout: 12000 });
+    await t.see(/appelle le 15/);
+    await t.see(/Rédigé par l'IA/);
+    const name = await t.page.getByRole("textbox", { name: /^Question pour l'assistant/i }).first().getAttribute("aria-label");
+    if (name && /de [a-zé]/.test(name)) t.note(`Champ de l'assistant étiqueté « ${name} » : prénom du coach en minuscule pour les lecteurs d'écran (src/views/student/assistant.js).`);
+  });
+  await t.step("« Prévenir Samuel » : alerte transmise, annulable", async () => {
+    await t.tap(/^Prévenir Samuel$/);
+    await t.toast(/Alerte transmise à Samuel/);
+    await t.see(/Alerte transmise à Samuel · \d/);
+    const a = await t.world(w => { const id = w.me.clientId; const days = w.days[id]; const k = Object.keys(days).sort().pop(); return (days[k].alerts || []).length; });
+    ok(a >= 1, "aucune alerte enregistrée pour le coach");
+  });
+  await t.step("question 2 : « Je n'ai que 25 minutes ce soir » → réponse, « Transmettre à Samuel »", async () => {
+    await t.fill(/^Question pour l'assistant/i, "Je n'ai que 25 minutes ce soir, je fais quoi de ma séance ?");
+    await t.tap(/^Envoyer la question$/);
+    await t.see(/Quand tes 25 minutes sont écoulées/, { timeout: 12000 });
+    await t.page.getByRole("button", { name: "Transmettre à Samuel" }).last().click();
+    await t.toast(/Transmis à Samuel/);
+    const m = await t.world(w => w.messages.filter(x => x.clientId === w.me.clientId && /25 minutes/.test(JSON.stringify(x))).length);
+    ok(m >= 1, "la question transmise n'est pas dans le fil");
+    ok(t.aiCalls.filter(c => c.fn === "question").length === 2, `appels à l'IA : ${t.aiCalls.map(c => c.fn).join(", ")}`);
+  });
+  await t.step("enregistré : l'historique de l'assistant reste après rechargement", async () => {
+    await t.reload();
+    await t.see(/J'ai la tête qui tourne/);
+    await t.see(/Je n'ai que 25 minutes/);
+  });
+  await t.step("Samuel : carte Sécurité de Julie en tête, et la question transmise dans son fil", async () => {
+    await t.toCoach();
+    const first = await textOf(t.page.locator(".ca-qwrap").first());
+    ok(/Sécurité/.test(first) && /Julie/.test(first), `première carte : ${first.slice(0, 140)}`);
+    await t.openClient("Julie");
+    await t.ficheTab("Fil");
+    await t.see(/25 minutes/);
+  });
+});
+
+J("E11", "élève", "Fil avec Léa : écrire, réagir à un message, retirer sa réaction ; Léa voit tout", {}, async t => {
+  await t.enterStudent();
+  const msg = "Est-ce que je peux décaler ma séance de mardi à mercredi ?";
+  await t.step("onglet Léa : écrire et envoyer", async () => {
+    await t.tap(/^Léa(?:\W|$)/);
+    await t.fill(/^Message à Léa/, msg);
+    await t.tap(/^Envoyer à Léa$/);
+    await t.see(msg);
+    const v = await t.page.getByRole("textbox", { name: /^Message à Léa/ }).first().inputValue();
+    ok(v === "", "le champ garde le texte après l'envoi");
+  });
+  await t.step("réagir au dernier message de Léa, puis retirer la réaction", async () => {
+    const b = t.page.locator(".sb-react-btn.show").last();
+    await b.waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("pas de bouton « Réagir » sur les messages de Léa"); });
+    await b.click();
+    const picker = t.page.locator(".sb-picker").last();
+    await picker.waitFor({ state: "visible", timeout: 4000 });
+    await picker.getByRole("button").first().click();
+    const pill = t.page.locator(".sb-pill.mine").first();
+    await pill.waitFor({ state: "visible", timeout: 4000 }).catch(() => { throw new Check("la réaction n'apparaît pas"); });
+    await pill.click();
+    await t.page.locator(".sb-pill.mine").first().waitFor({ state: "detached", timeout: 4000 }).catch(() => { throw new Check("la réaction ne se retire pas"); });
+    await t.page.locator(".sb-react-btn.show").last().click();
+    await t.page.locator(".sb-picker").last().getByRole("button").first().click();
+    await t.page.locator(".sb-pill.mine").first().waitFor({ state: "visible", timeout: 4000 });
+  });
+  await t.step("enregistré : message et réaction après rechargement", async () => {
+    await t.reload();
+    await t.see(msg);
+    await t.page.locator(".sb-pill.mine").first().waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("la réaction a disparu après rechargement"); });
+    const r = await t.saved("demo", (w, m) => ({ msg: w.messages.filter(x => x.clientId === "julie" && x.from === "eleve" && x.text === m).length, reac: w.messages.filter(x => x.clientId === "julie" && x.from === "eleve" && x.kind === "reaction").length }), msg);
+    ok(r.msg === 1, `message enregistré ${r.msg} fois`);
+    ok(r.reac >= 1, "réaction non enregistrée");
+  });
+  await t.step("Léa voit le message dans le fil de Julie", async () => {
+    await t.toCoach();
+    await t.openClient("Julie");
+    await t.ficheTab("Fil");
+    await t.see(msg);
+  });
+});
+
+/** Date (AAAA-MM-JJ) du premier bilan d'un élève arrivé récemment, d'après les règles de la vue Bilan. */
+async function firstCheckinDue(t) {
+  return t.page.evaluate(async b => {
+    const C = await import(`${b}src/engine/checkin.js`);
+    const { store } = await import(`${b}src/lib/store.js`);
+    const E = await import(`${b}src/engine/index.js`);
+    const w = store.get();
+    const c = w.clients.find(x => x.id === w.me.clientId);
+    const dn = k => Math.round(Date.parse(`${k}T00:00:00Z`) / 86400000);
+    const kn = d => new Date(d * 86400000).toISOString().slice(0, 10);
+    const today = E.todayOf(c, Date.now());
+    const cur = C.currentCheckin(c, today);
+    for (let i = 0; i < 6; i++) {
+      const wk = kn(dn(cur.week) + 7 * i);
+      const due = C.dueOf(c, wk);
+      if (!c.since || (dn(c.since) - dn(wk) <= 6 && dn(due) - dn(c.since) >= 6)) return due;
+    }
+    return null;
+  }, t.base);
+}
+
+J("E12", "élève", "Bilan de la semaine : le jour venu, la carte de l'accueil, 4 réglages et 2 mots, envoyé au coach", {}, async t => {
+  let inv;
+  await t.step("le coach Samuel invite Yanis", async () => {
+    await t.enterCoach("Samuel");
+    inv = await makeInvite(t, "Yanis");
+  });
+  const s = await t.spawn("élève : ");
+  t.current = s;
+  await s.page.clock.install();
+  let due = "";
+  await s.step("Yanis rejoint par le lien ; son premier bilan n'est pas encore ouvert", async () => {
+    await s.page.goto(inv.link);
+    await s.settle();
+    await joinFlow(s, { coach: "Samuel", first: "Yanis" });
+    await s.go("#/eleve/bilan");
+    await s.see(/Ton premier bilan arrive bientôt/);
+    due = await firstCheckinDue(s);
+    ok(due, "date du premier bilan introuvable");
+  });
+  await s.step("le jour du bilan (horloge avancée) : carte « Ton bilan de la semaine » sur l'accueil", async () => {
+    await s.idle();
+    await s.page.clock.setSystemTime(new Date(`${due}T10:00:00+01:00`));
+    await s.go("#/eleve");
+    await s.page.reload();
+    await s.settle();
+    await s.see(/Ton bilan de la semaine/, { msg: `pas de carte de bilan le ${due}` });
+    await s.page.locator(".card.interactive").filter({ hasText: "Ton bilan de la semaine" }).first().click();
+    await s.see(/Encore 4 réglages à choisir/);
+  });
+  await s.step("Énergie 4, Faim 3, Stress 2, Sommeil 4, victoire, difficulté → « Envoyer à Samuel »", async () => {
+    for (const [label, n] of [["Énergie", 4], ["Faim", 3], ["Stress", 2], ["Sommeil", 4]]) {
+      await s.page.getByRole("radiogroup", { name: label }).getByRole("radio").nth(n - 1).click();
+    }
+    await s.fill(/^Ta victoire de la semaine/, "J'ai tenu mes 3 séances");
+    await s.fill(/^Ce qui a été dur/, "Peu de sommeil mardi");
+    await s.tap(/^Envoyer à Samuel$/);
+    await s.toast(/Bilan envoyé à Samuel/);
+    await s.see(/En attente de Samuel/);
+  });
+  await s.step("enregistré : après rechargement, bilan envoyé avec les réponses", async () => {
+    await s.reload();
+    await s.see(/En attente de Samuel/);
+    await s.see(/J'ai tenu mes 3 séances/);
+    const chk = await s.saved("demo", w => (w.checkins || []).filter(x => x.clientId === w.me.clientId).map(x => ({ status: x.status, a: x.answers })));
+    ok(chk.length === 1 && chk[0].a && chk[0].a.energy === 4 && chk[0].a.sleep === 4 && chk[0].a.win === "J'ai tenu mes 3 séances", `bilans enregistrés : ${JSON.stringify(chk)}`);
+  });
+  await s.step("même monde, espace coach : le bilan de Yanis est à lire", async () => {
+    await s.toCoach();
+    const grp = s.page.getByText(/\d+ bilans? à valider/).first();
+    await grp.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("pas de « bilans à valider » dans « À traiter »"); });
+    const label = await textOf(grp);
+    const total = Number((label.match(/(\d+) bilans?/) || [])[1] || 0);
+    await grp.click();
+    await s.see(/Bilan 1 sur \d+/);
+    // La série va du plus ancien au plus récent : on passe les autres jusqu'à Yanis (geste « Passer » du coach).
+    let pos = 0;
+    for (let i = 0; i < Math.max(total, 1) + 2; i++) {
+      const name = await textOf(s.page.locator(".ca-ck-name").first());
+      if (/Yanis/.test(name)) { pos = i + 1; break; }
+      const head = await textOf(s.page.locator(".ca-ck-name").first());
+      await s.page.getByRole("button", { name: "Passer", exact: true }).click();
+      await s.page.waitForFunction(h => { const e = document.querySelector(".ca-ck-name"); return !e || e.innerText.trim() !== h; }, head.trim(), { timeout: 5000 }).catch(() => {});
+      if (!(await s.page.locator(".ca-ck-name").count())) break;
+    }
+    ok(pos > 0, `le bilan de Yanis n'est pas dans la série des ${total} bilans à valider`);
+    await s.see(/J'ai tenu mes 3 séances/, { msg: "la victoire de Yanis n'apparaît pas côté coach" });
+    await s.see(/Peu de sommeil mardi/, { msg: "« Ce qui a été dur » n'apparaît pas côté coach" });
+  });
+});
+
+J("E13", "élève", "Bilan de Nina (arrivée cette semaine) : pas d'invitation au bilan sur l'accueil, l'écran du bilan annonce le premier", {}, async t => {
+  await t.enterStudent("Nina");
+  await t.step("accueil de Nina : pas de carte « Ton bilan de la semaine » (son premier bilan vient après 6 jours de suivi)", async () => {
+    await t.see(/Bonjour Nina/);
+    const txt = await t.text();
+    ok(!/Ton bilan de la semaine/.test(txt), "l'accueil invite Nina à un bilan qui n'existe pas encore (impasse : « Ton premier bilan arrive bientôt »)");
+  });
+  await t.step("l'écran du bilan, ouvert directement, annonce le premier bilan et ne propose rien à remplir", async () => {
+    await t.go("#/eleve/bilan");
+    await t.see(/Ton premier bilan arrive bientôt/);
+    await t.see(/Rendez-vous/);
+    ok(!(await t.page.getByRole("button", { name: /^Envoyer à Léa$/ }).count()), "un bouton « Envoyer à Léa » s'affiche alors qu'il n'y a pas de bilan");
+  });
+});
+
+J("E14", "élève", "Ce que Léa voit : retirer la forme du jour, partager la phase du cycle ; Léa voit exactement ça", {}, async t => {
+  await t.enterStudent();
+  const toggle = name => t.page.getByLabel(name, { exact: true }).first();
+  const isOn = async name => { const l = toggle(name); return (await l.getAttribute("aria-checked")) === "true" || (await l.getAttribute("aria-pressed")) === "true"; };
+  await t.step("Moi → « Ce que Léa voit » : « Forme du jour » retirée", async () => {
+    await t.tap(/^Moi$/);
+    await t.tap(/^Ce que Léa voit/);
+    await t.see(/Tu choisis\. Léa ne voit que ce que tu partages/);
+    ok(await isOn("Partager avec Léa : forme du jour"), "la forme du jour n'était pas partagée au départ");
+    await toggle("Partager avec Léa : forme du jour").click();
+    await t.page.waitForTimeout(150);
+    ok(!(await isOn("Partager avec Léa : forme du jour")), "l'interrupteur « forme du jour » ne se coupe pas");
+  });
+  await t.step("cycle : « Phase seulement », et règles notées aujourd'hui", async () => {
+    await t.go("#/eleve/cycle");
+    await t.chip("Phase seulement");
+    await t.see(/Léa voit/);
+    await t.chip("Moyen");
+    const d = await t.world(w => { const c = w.clients.find(x => x.id === "julie"); const days = w.days.julie; const k = Object.keys(days).sort().pop(); return { cycle: c.consent && c.consent.cycle, forme: c.consent && c.consent.forme, flow: days[k].cycle && days[k].cycle.flow }; });
+    ok(d.cycle === "phase" && d.forme === false && d.flow === "moyen", `réglages : ${JSON.stringify(d)}`);
+  });
+  await t.step("enregistré : réglages gardés après rechargement", async () => {
+    await t.reload();
+    const d = await t.saved("demo", w => { const c = w.clients.find(x => x.id === "julie"); return { cycle: c.consent.cycle, forme: c.consent.forme }; });
+    ok(d.cycle === "phase" && d.forme === false, `réglages enregistrés : ${JSON.stringify(d)}`);
+  });
+  await t.step("Léa : « ne partage pas sa forme du jour », et la phase du cycle", async () => {
+    await t.toCoach();
+    await t.openClient("Julie");
+    await t.see(/Julie ne partage pas sa forme du jour/);
+    const cyc = t.page.locator(".ca-cycle").first();
+    await cyc.waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("la phase du cycle partagée n'apparaît pas dans la fiche de Julie"); });
+    const txt = await textOf(cyc);
+    ok(!/\d{1,2} (?:déc|nov)/.test(txt), `la fiche montre des dates du cycle : « ${txt} »`);
+  });
+  await t.step("tout re-partager comme avant : Léa ne voit plus le cycle", async () => {
+    await t.pickStudent("Julie");
+    await t.go("#/eleve/confidentialite");
+    await toggle("Partager avec Léa : forme du jour").click();
+    await t.chip("Rien");
+    await t.toCoach();
+    await t.openClient("Julie");
+    await t.notSee(/ne partage pas sa forme du jour/);
+    ok(!(await t.page.locator(".ca-cycle").count()), "la phase du cycle reste visible après « Rien »");
+  });
+});
+
+J("E15", "élève", "Arrêter son suivi avec Léa : continuer en solo avec tout l'historique", {}, async t => {
+  await t.enterStudent();
+  let n0 = 0;
+  await t.step("Séances : l'historique de Julie", async () => {
+    await t.tap(/^Séances$/);
+    const m = (await t.text()).match(/Historique\s+(\d+) séances/);
+    ok(m, "pas de compte de l'historique dans Séances");
+    n0 = Number(m[1]);
+  });
+  await t.step("Moi → « Arrêter mon suivi avec Léa » → « Arrêter mon suivi »", async () => {
+    await t.tap(/^Moi$/);
+    await t.tap(/^Arrêter mon suivi avec Léa/);
+    const s = await t.sheetOpen(/Arrêter ton suivi avec Léa/);
+    ok(/Exporter mes données d'abord/.test(await textOf(s)), "la feuille ne propose pas d'exporter d'abord");
+    await t.tap(/^Arrêter mon suivi$/, s);
+    await t.page.waitForFunction(() => location.hash.startsWith("#/solo"), null, { timeout: 12000 }).catch(() => { throw new Check("pas de bascule vers l'espace solo"); });
+    await t.settle();
+    await t.see(/Bonjour Julie/);
+  });
+  await t.step("solo : même historique, sans coach", async () => {
+    await t.tap(/^Séances$/);
+    await t.see(new RegExp(`Historique\\s+${n0} séances`), { msg: `l'historique n'a plus ${n0} séances en solo` });
+    if (/Léa/.test(await t.text())) t.note("Après l'arrêt du suivi, l'espace solo (Séances) mentionne encore Léa.");
+  });
+  await t.step("enregistré : l'espace solo de Julie après rechargement", async () => {
+    await t.reload("solo");
+    await t.see(new RegExp(`Historique\\s+${n0} séances`));
+    const v = await t.saved("solo", w => ({ first: (w.clients[0] || {}).firstName, coach: !!w.coach }));
+    ok(v.first === "Julie" && !v.coach, `monde solo : ${JSON.stringify(v)}`);
+  });
+  await t.step("côté coach : Julie a arrêté son suivi", async () => {
+    const st = await t.saved("demo", w => { const c = w.clients.find(x => x.id === "julie"); return c ? { status: c.status, by: c.endedBy } : null; });
+    ok(st && st.status === "termine" && st.by === "eleve", `Julie côté coach : ${JSON.stringify(st)}`);
+  });
+});
+
+J("E16", "élève", "Exporter ses données (fichier lisible), puis les effacer : la démo repart de zéro", {}, async t => {
+  await t.enterStudent();
+  const marker = "Petit mot avant effacement n° 4821";
+  await t.step("un message à Léa (repère)", async () => {
+    await t.tap(/^Léa(?:\W|$)/);
+    await t.fill(/^Message à Léa/, marker);
+    await t.tap(/^Envoyer à Léa$/);
+    await t.see(marker);
+  });
+  await t.step("Moi → « Exporter mes données » : un fichier JSON avec profil, séances et messages", async () => {
+    await t.tap(/^Moi$/);
+    const [dl] = await Promise.all([t.page.waitForEvent("download", { timeout: 10000 }), t.tap(/^Exporter mes données/)]);
+    const name = dl.suggestedFilename();
+    ok(/^mes-donnees-.+\.json$/.test(name), `nom du fichier : ${name}`);
+    const raw = readFileSync(await dl.path(), "utf8");
+    let data = null;
+    try { data = JSON.parse(raw); } catch { throw new Check("le fichier exporté n'est pas du JSON lisible"); }
+    ok(raw.includes("Julie") && raw.includes(marker), "le fichier ne contient pas le profil et les messages de Julie");
+    ok(/Squat goblet/.test(raw), "le fichier ne contient pas les séances");
+    ok(!/"blobId"\s*:\s*"[^"]{40,}/.test(raw) && raw.length < 3e6, `fichier exporté trop lourd (${raw.length} caractères)`);
+    ok(data && typeof data === "object", "contenu exporté vide");
+    await t.toast(/Fichier enregistré/);
+  });
+  await t.step("« Effacer mes données » → « Effacer la démo de cet appareil ? » → « Tout effacer »", async () => {
+    await t.tap(/^Effacer mes données/);
+    const s = await t.sheetOpen(/Effacer la démo de cet appareil/);
+    ok(/tout est effacé, des deux côtés/.test(await textOf(s)), "la confirmation ne dit pas que l'espace du coach est effacé aussi");
+    await t.tap(/^Tout effacer$/, s);
+    await t.page.waitForFunction(() => location.hash === "#/" || location.hash === "", null, { timeout: 8000 }).catch(() => { throw new Check("pas de retour à l'accueil après l'effacement"); });
+    await t.settle();
+    await t.see(/Je suis coach/);
+  });
+  await t.step("plus rien sur l'appareil ; la démo repart de zéro, sans le message", async () => {
+    const left = await t.page.evaluate(async b => { const m = await import(`${b}src/lib/idb.js`); const r = await m.idbReadWorld("demo"); return r && r.world ? JSON.stringify(r.world.messages || []).length : 0; }, t.base);
+    ok(left === 0, "la démo est encore enregistrée sur l'appareil après « Tout effacer »");
+    await t.open("#/eleve");
+    await t.see(/Bonjour Julie/);
+    await t.tap(/^Léa(?:\W|$)/);
+    await t.notSee(marker, "le message d'avant l'effacement est revenu");
+  });
+});
+
+J("E17", "élève", "Rouvrir son lien d'invitation plus tard : retrouve son app, rien de perdu", {}, async t => {
+  let inv;
+  await t.step("le coach invite Lina", async () => {
+    await t.enterCoach();
+    inv = await makeInvite(t, "Lina");
+  });
+  const s = await t.spawn("élève : ");
+  t.current = s;
+  await s.step("Lina rejoint, note sa forme et écrit à Léa", async () => {
+    await s.page.goto(inv.link);
+    await s.settle();
+    await joinFlow(s, { coach: "Léa", first: "Lina" });
+    await s.tap(/^Bien dormi$/);
+    await s.tap(/^Moyenne$/);
+    await s.tap(/^Aucune$/);
+    await s.see(/Forme notée/);
+    await s.tap(/^Léa(?:\W|$)/);
+    await s.fill(/^Message à Léa/, "Merci Léa, c'est parti !");
+    await s.tap(/^Envoyer à Léa$/);
+    await s.see(/Merci Léa, c'est parti/);
+  });
+  await s.step("rouvrir le même lien : l'app de Lina, sans nouvel accueil ni question", async () => {
+    await s.idle();
+    await s.page.goto("about:blank");
+    await s.page.goto(inv.link);
+    await s.settle();
+    await s.page.waitForFunction(() => /^#\/eleve/.test(location.hash), null, { timeout: 10000 }).catch(() => { throw new Check(`le lien rouvert reste sur ${"#/rejoindre"}`); });
+    await s.notSee(/t'invite sur Élan|Garder ma démo/, "le lien rouvert propose un nouvel accueil ou de remplacer la démo");
+    await s.see(/Bonjour Lina/);
+    await s.see(/Forme notée/);
+  });
+  await s.step("rien de perdu : le message est dans le fil, une seule Lina", async () => {
+    await s.tap(/^Léa(?:\W|$)/);
+    await s.see(/Merci Léa, c'est parti/);
+    const v = await s.saved("demo", w => ({ linas: w.clients.filter(c => c.firstName === "Lina").length, msgs: w.messages.filter(m => /Merci Léa, c'est parti/.test(m.text || "")).length }));
+    ok(v.linas === 1 && v.msgs === 1, `après réouverture : ${JSON.stringify(v)}`);
+  });
+});
+
+/* ============================== Parcours : solo ============================== */
+
+/** Démarrer seul : questionnaire jusqu'à « Ton programme » (proposition `pick`, 0 = la plus adaptée), couleur, accueil. */
+async function soloStart(t, o = {}) {
+  const first = o.first || "Marc";
+  await t.open("#/");
+  await t.tap(/Je m'entraîne seul|Reprendre mon entraînement/);
+  await t.see(/Comment t'appelles-tu/);
+  await t.fill(/^Ton prénom/, first);
+  await t.tap(/^Continuer$/);
+  await t.see(/Quel est ton objectif/);
+  await t.tap(new RegExp(`^${o.goal || "Force"}`));
+  await t.tap(/^Continuer$/);
+  await t.see(/Où en es-tu/);
+  await t.tap(o.level || /^Je m'entraîne régulièrement/);
+  await t.tap(/^Continuer$/);
+  await t.see(/Combien de séances par semaine/);
+  await t.tap(new RegExp(`^${o.days || 3} séances`));
+  await t.tap(/^Continuer$/);
+  await t.see(/Avec quel matériel/);
+  await t.tap(new RegExp(`^${o.kit || "Salle de sport"}`));
+  await t.tap(/^Continuer$/);
+  await t.see(/Ta santé, en 7 questions/);
+  for (const g of await t.page.locator(".sc-hq").all()) await g.getByRole("button", { name: "Non", exact: true }).click();
+  await t.tap(/^Continuer$/);
+  await t.see(/Ton programme/);
+  const props = t.page.locator("button.sc-prop");
+  const n = await props.count();
+  ok(n >= 1, "aucun programme proposé");
+  const pick = Math.min(o.pick || 0, n - 1);
+  const name = (await textOf(props.nth(pick).locator(".sc-prop-t").first())).trim() || (await textOf(props.nth(pick))).split("\n").find(x => x && !/Le plus adapté/.test(x)) || "";
+  await props.nth(pick).click();
+  await t.tap(/^Choisir ce programme$/);
+  await t.see(/Ta couleur/);
+  if (o.color) await t.page.getByRole("radio", { name: o.color }).click();
+  await t.tap(/^C'est parti$/);
+  await t.page.waitForFunction(() => /^#\/solo\/?$/.test(location.hash), null, { timeout: 10000 });
+  await t.see(new RegExp(`Bonjour ${first}`));
+  return name.trim();
+}
+
+J("S01", "solo", "Démarrer seul : questionnaire, programme proposé (choix du 2ᵉ), couleur, accueil ; tout reste après rechargement", { key: true }, async t => {
+  let prog = "";
+  let accent = "";
+  await t.step("questionnaire : prénom, objectif Force, régulier, 3 séances, salle, santé", async () => {
+    prog = await soloStart(t, { first: "Marc", pick: 1, color: "Émeraude" });
+    ok(prog, "nom du programme choisi illisible");
+    accent = await t.page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--accent").trim().toLowerCase());
+  });
+  await t.step("accueil : la première séance du programme choisi", async () => {
+    await t.see(/Ta première séance|Ta séance/i);
+    const p = await t.world(w => { const c = w.clients[0]; const pr = w.programs.find(x => x.id === c.programId); return pr && pr.name; });
+    ok(p === prog, `programme enregistré « ${p} » au lieu de « ${prog} »`);
+  });
+  await t.step("enregistré : rechargement → même prénom, programme et couleur", async () => {
+    await t.reload("solo");
+    await t.see(/Bonjour Marc/);
+    const a = await t.page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--accent").trim().toLowerCase());
+    ok(a === accent, `couleur après rechargement : ${a} (avant : ${accent})`);
+    const v = await t.saved("solo", w => ({ first: w.clients[0].firstName, prog: (w.programs.find(x => x.id === w.clients[0].programId) || {}).name, coach: !!w.coach }));
+    ok(v.first === "Marc" && v.prog === prog && !v.coach, `monde solo : ${JSON.stringify(v)}`);
+  });
+  await t.step("accueil de l'app : « Reprendre mon entraînement »", async () => {
+    await t.open("#/");
+    await t.see(/Reprendre mon entraînement/);
+    await t.tap(/Reprendre mon entraînement/);
+    await t.see(/Bonjour Marc/);
+  });
+});
+
+J("S02", "solo", "Choisir un autre programme dans Moi : confirmation, annuler, rechoisir", {}, async t => {
+  let first = "";
+  await t.step("démarrer seul (programme le plus adapté)", async () => { first = await soloStart(t, { first: "Inès" }); });
+  await t.step("Moi → « Changer de programme » : la liste, le programme en cours marqué", async () => {
+    await t.tap(/^Moi$/);
+    await t.tap(/^Changer de programme/);
+    const s = await t.sheetOpen(/^Changer de programme$/);
+    ok(/En cours/.test(await textOf(s)), "le programme en cours n'est pas marqué");
+  });
+  let to = "";
+  await t.step("choisir « Haut / Bas » → « Passer à « Haut / Bas » ? » → « Changer de programme »", async () => {
+    const s = t.sheet();
+    const b = s.locator("button.sc-prop").filter({ hasText: "Haut / Bas" }).first();
+    await b.click();
+    to = "Haut / Bas";
+    const c = await t.sheetOpen(/Passer à « Haut \/ Bas »/);
+    await t.tap(/^Changer de programme$/, c);
+    await t.toast(/Nouveau programme : Haut \/ Bas/);
+  });
+  await t.step("« Annuler » : retour au programme d'avant", async () => {
+    await t.undoToast(/Nouveau programme/);
+    const p = await t.world(w => (w.programs.find(x => x.id === w.clients[0].programId) || {}).name);
+    ok(p === first, `programme après « Annuler » : ${p} (attendu ${first})`);
+  });
+  await t.step("rechoisi, enregistré après rechargement", async () => {
+    await t.tap(/^Changer de programme/);
+    await t.sheetOpen(/^Changer de programme$/);
+    await t.sheet().locator("button.sc-prop").filter({ hasText: to }).first().click();
+    await t.tap(/^Changer de programme$/, await t.sheetOpen(/Passer à/));
+    await t.toast(/Nouveau programme/);
+    await t.reload("solo");
+    await t.see(/Haut \/ Bas/);
+    const p = await t.saved("solo", w => (w.programs.find(x => x.id === w.clients[0].programId) || {}).name);
+    ok(p === to, `programme enregistré : ${p}`);
+  });
+});
+
+J("S03", "solo", "Solo : faire une séance complète, la retrouver dans Séances et Progrès", {}, async t => {
+  await t.step("démarrer seul (poids du corps, débutant)", async () => {
+    await soloStart(t, { first: "Paul", goal: "Remise en forme", level: /^Je débute/, kit: "Poids du corps" });
+  });
+  await t.step("séance : « Commencer » → « C'est parti » → toutes les étapes", async () => {
+    await startToday(t);
+    await runAllSteps(t);
+    await t.see(/Tout est fait/);
+  });
+  await t.step("fin : effort en mots, note pour soi, « Enregistrer la séance »", async () => {
+    await t.tap(/^Terminer la séance$/, ".sa-dock");
+    await t.see(/Une note pour toi/);
+    const rpe = t.page.getByRole("group", { name: "Effort ressenti" }).getByRole("button").nth(1);
+    await rpe.click();
+    await t.fill(/^Note de séance/, "Première séance seul, tranquille.");
+    await t.tap(/^Enregistrer la séance$/);
+    await t.see(/Séance enregistrée/);
+    await t.see(/Bien joué, Paul/);
+  });
+  await t.step("enregistré : « Séance faite » après rechargement, dans l'historique", async () => {
+    await t.tap(/^Retour à Aujourd'hui$/);
+    await t.reload("solo");
+    await t.see(/Séance faite/);
+    const d = await t.saved("solo", TODAY_LOGS);
+    ok(d.logs.some(l => l.status === "faite" && l.sets > 0 && /tranquille/.test(l.note || "")), `séance enregistrée : ${JSON.stringify(d.logs)}`);
+    await t.tap(/^Séances$/);
+    await t.see(/Historique\s+1 séance/);
+    await t.tap(/^Progrès$/);
+    await t.notSee(/Aucune séance/);
+  });
+});
+
+J("S04", "solo", "Solo : exporter ses données, créer une sauvegarde, tout effacer, restaurer : tout revient", {}, async t => {
+  let backup = "";
+  await t.step("démarrer seul, noter une pesée", async () => {
+    await soloStart(t, { first: "Nora" });
+    const f = t.page.getByRole("textbox", { name: "Poids (kg)" }).first();
+    await f.fill("58,4");
+    await f.press("Tab");
+    await t.page.getByRole("button", { name: "Noter", exact: true }).first().click();
+    await t.see(/58,4 kg/);
+  });
+  await t.step("Moi → « Exporter mes données » : fichier JSON lisible", async () => {
+    await t.tap(/^Moi$/);
+    const [dl] = await Promise.all([t.page.waitForEvent("download", { timeout: 10000 }), t.tap(/^Exporter mes données/)]);
+    ok(/^mes-donnees-.+\.json$/.test(dl.suggestedFilename()), `nom : ${dl.suggestedFilename()}`);
+    const raw = readFileSync(await dl.path(), "utf8");
+    ok(/Nora/.test(raw) && /58\.4/.test(raw), "l'export ne contient pas le profil et la pesée");
+    const odd = raw.match(/58\.4\d{6,}/);
+    if (odd) t.note(`Export « Mes données » : la pesée de 58,4 kg y figure « ${odd[0]} » (arrondi flottant).`);
+  });
+  await t.step("« Créer une sauvegarde » : fichier de sauvegarde", async () => {
+    const [dl] = await Promise.all([t.page.waitForEvent("download", { timeout: 10000 }), t.tap(/^Créer une sauvegarde/)]);
+    ok(/^sauvegarde-.+\.json$/.test(dl.suggestedFilename()), `nom : ${dl.suggestedFilename()}`);
+    backup = join(OUT, `S04-${t.ctxName}-sauvegarde.json`);
+    await dl.saveAs(backup);
+    await t.toast(/Sauvegarde enregistrée/);
+  });
+  await t.step("« Effacer mes données » → « Tout effacer » : retour à l'accueil", async () => {
+    await t.tap(/^Effacer mes données/);
+    const s = await t.sheetOpen(/Effacer toutes tes données/);
+    await t.tap(/^Tout effacer$/, s);
+    await t.page.waitForFunction(() => location.hash === "#/" || location.hash === "", null, { timeout: 8000 });
+    await t.settle();
+    await t.see(/Je m'entraîne seul/);
+  });
+  await t.step("restaurer la sauvegarde (nouveau départ → Moi → « Restaurer une sauvegarde »)", async () => {
+    await soloStart(t, { first: "Temp" });
+    await t.tap(/^Moi$/);
+    const [fc] = await Promise.all([t.page.waitForEvent("filechooser", { timeout: 8000 }), t.tap(/^Restaurer une sauvegarde/)]);
+    await fc.setFiles(backup);
+    const c = await t.sheetOpen(/Restaurer cette sauvegarde/);
+    await t.tap(/^Restaurer$/, c);
+    await t.toast(/Sauvegarde restaurée/);
+  });
+  await t.step("tout est revenu : Nora, sa pesée ; enregistré après rechargement", async () => {
+    await t.reload("solo");
+    await t.go("#/solo");
+    await t.see(/Bonjour Nora/);
+    await t.see(/58,4 kg/);
+    const v = await t.saved("solo", w => ({ first: w.clients[0].firstName }));
+    ok(v.first === "Nora", `monde restauré : ${JSON.stringify(v)}`);
+  });
+});
+
+J("S05", "solo", "Solo : recharger en pleine séance reprend au même endroit ; quitter puis « Reprendre mon entraînement »", {}, async t => {
+  await t.step("démarrer seul, commencer la séance, noter deux séries", async () => {
+    await soloStart(t, { first: "Hugo" });
+    await startToday(t);
+    await runAllSteps(t, { sets: 2 });
+    const c = await runCount(t);
+    ok(c.done === 2, `séries notées : ${c.done} (attendu 2)`);
+  });
+  let before;
+  await t.step("rechargement en pleine séance : même étape, mêmes séries", async () => {
+    before = await runCount(t);
+    const where = await textOf(t.page.locator(".sa-step .eyebrow").first());
+    await t.reload("solo");
+    await t.page.locator(".sa-head").waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("la séance en cours n'est pas reprise après rechargement"); });
+    const after = await runCount(t);
+    ok(after.done === before.done, `séries après rechargement : ${after.done} (avant : ${before.done})`);
+    const where2 = await textOf(t.page.locator(".sa-step .eyebrow").first());
+    ok(where2 === where, `étape après rechargement : « ${where2} » (avant : « ${where} »)`);
+  });
+  await t.step("« Quitter » : séance gardée ; accueil de l'app → « Reprendre mon entraînement » → la séance", async () => {
+    await t.tap(/^Quitter$/);
+    await t.toast(/Séance gardée/);
+    await t.open("#/");
+    await t.tap(/Reprendre mon entraînement/);
+    await t.see(/Bonjour Hugo/);
+    await t.tap(/^Reprendre|^Continuer|^Commencer/);
+    await t.page.locator(".sa-head").waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("la séance en cours ne se rouvre pas depuis l'accueil"); });
+    const c = await runCount(t);
+    ok(c.done === before.done, `séries : ${c.done} (avant : ${before.done})`);
+  });
+});
+
+/* ============================== Exécution ============================== */
+
+const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type", "cache-control": "no-store" };
+
+/** Réseau du contexte : localhost seulement ; le relais d'IA est simulé ou coupé ; tout le reste est bloqué. */
+async function installNetwork(ctx, t) {
+  await ctx.route("**/*", async route => {
+    const req = route.request();
+    const u = req.url();
+    if (/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(u)) return route.continue();
+    if (RELAY.test(u)) {
+      if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: { ...CORS, "access-control-allow-methods": "POST, OPTIONS" } });
+      let body = null;
+      try { body = JSON.parse(req.postData() || "null"); } catch { body = null; }
+      const fn = (body && body.fn) || "?";
+      const input = (body && body.input) || {};
+      const n = t.aiCalls.filter(c => c.fn === fn).length + 1;
+      t.aiCalls.push({ fn, kind: input.kind, text: typeof input.text === "string" ? input.text.slice(0, 200) : input.intent, at: Date.now(), step: t.rec.current });
+      const h = t.aiHandler;
+      let r = null;
+      if (h) { try { r = h(fn, input, n); } catch (e) { t.rec.errors.push({ step: t.rec.current, text: `simulation IA : ${e.message}` }); r = null; } }
+      if (!r || r.abort) return route.abort("internetdisconnected").catch(() => {});
+      if (r.hang) return; // le relais ne répond jamais : c'est le délai de l'app qui doit trancher
+      if (r.delayMs) await new Promise(res => setTimeout(res, r.delayMs));
+      if (r.text != null) return route.fulfill({ status: r.status || 200, contentType: "text/plain", body: r.text, headers: CORS }).catch(() => {});
+      return route.fulfill({ status: r.status || 200, contentType: "application/json", body: JSON.stringify(r.json), headers: CORS }).catch(() => {});
+    }
+    return route.abort("blockedbyclient").catch(() => {});
+  });
+}
+
+/** Erreurs JavaScript et console. Les échecs réseau que le parcours provoque lui-même (relais coupé ou simulé en
+ * erreur, requêtes externes bloquées) ne sont pas des erreurs de l'app. */
+function watch(page, rec, tag = "") {
+  page.on("pageerror", e => rec.errors.push({ step: rec.current, text: `${tag}${String(e.stack || e).split("\n").slice(0, 4).join(" | ").slice(0, 600)}` }));
+  page.on("console", m => {
+    if (m.type() !== "error") return;
+    const txt = m.text();
+    const loc = m.location() || {};
+    if (/^Failed to load resource/.test(txt) && (!loc.url || RELAY.test(loc.url) || !/^http:\/\/127\.0\.0\.1/.test(loc.url))) return;
+    rec.errors.push({ step: rec.current, text: `${tag}${txt.slice(0, 500)}` });
+  });
+}
+
+/** Options d'un contexte de navigateur neuf. */
+const ctxOptions = ctxDef => ({
+  ...ctxDef.opts, locale: "fr-FR", timezoneId: "Europe/Paris", permissions: ["microphone", "clipboard-read", "clipboard-write"],
+  serviceWorkers: SW ? "allow" : "block", acceptDownloads: true,
+});
+
+function selected(def) {
+  if (!ONLY) return true;
+  const re = new RegExp(ONLY, "i");
+  return re.test(def.id) || re.test(def.title) || re.test(def.space);
+}
+
+const fmtS = ms => `${(ms / 1000).toFixed(1).replace(".", ",")} s`;
+
+/** @param {any} ctxDef @param {JourneyDef} def @param {any} browser @param {string} base */
+async function runOne(ctxDef, def, browser, base) {
+  const rec = { id: def.id, space: def.space, title: def.title, ctx: ctxDef.name, status: "OK", step: "", reason: "", steps: [], errors: [], audit: [], end: [], notes: [], aiCalls: [], shots: {}, ms: 0, current: "ouverture" };
+  if (def.absent) { rec.status = "ABSENT"; rec.reason = def.absent; return rec; }
+  if (def.needsAI && !hasRecordings()) { rec.status = "IGNORÉ"; rec.reason = `réponses IA enregistrées introuvables dans ${AI_DIR} (option --ai)`; return rec; }
+  const shotDir = join(OUT, "shots", ctxDef.name);
+  mkdirSync(shotDir, { recursive: true });
+  const t0 = Date.now();
+  const contexts = [];
+  /** Contexte de navigateur neuf (stockage vide), mêmes règles réseau et mêmes contrôles. */
+  const spawn = async (tag = "") => {
+    const ctx = await browser.newContext(ctxOptions(ctxDef));
+    contexts.push(ctx);
+    const page = await ctx.newPage();
+    const t = makeT({ page, ctx, base, rec, ctxDef, browser, shotDir, def });
+    await installNetwork(ctx, t);
+    watch(page, rec, tag);
+    return t;
+  };
+  const t = await spawn();
+  t.spawn = spawn;
+  let failure = null;
+  let timer;
+  try {
+    await Promise.race([
+      def.run(t),
+      new Promise((_, rej) => { timer = setTimeout(() => rej(new Check(`parcours trop long (plus de ${Math.round(JOURNEY_MS / 1000)} s)`)), JOURNEY_MS); }),
+    ]);
+  } catch (e) {
+    failure = e;
+  }
+  clearTimeout(timer);
+  const pageNow = t.current ? t.current.page : t.page;
+  if (failure) {
+    rec.status = "ÉCHEC";
+    rec.step = failure.step || rec.current;
+    rec.reason = failure instanceof Check ? failure.message : String(failure.message || failure).split("\n")[0].slice(0, 300);
+    rec.shots.echec = join(shotDir, `${def.id}-echec.png`);
+    await pageNow.screenshot({ path: rec.shots.echec }).catch(() => {});
+  } else {
+    rec.current = "fin";
+    // Fin cohérente : on laisse 3 s au plus aux chargements pour se terminer.
+    let problems = [];
+    for (let i = 0; i < 12; i++) {
+      problems = await pageNow.evaluate(endStateInPage).catch(e => [`page illisible : ${e.message}`]);
+      if (!problems.length) break;
+      await pageNow.waitForTimeout(250);
+    }
+    rec.end = problems;
+    await t.audit("fin");
+  }
+  rec.shots.fin = join(shotDir, `${def.id}-fin.png`);
+  await pageNow.screenshot({ path: rec.shots.fin }).catch(() => {});
+  rec.aiCalls = t.aiCalls.map(c => ({ ...c, at: undefined }));
+  for (const c of contexts) await c.close().catch(() => {});
+  rec.ms = Date.now() - t0;
+  if (rec.status === "OK") {
+    const err = rec.errors[0], au = rec.audit[0];
+    if (err) { rec.status = "ÉCHEC"; rec.step = err.step; rec.reason = `erreur JavaScript : ${err.text.split(" | ")[0].slice(0, 220)}`; }
+    else if (au) { rec.status = "ÉCHEC"; rec.step = au.step; rec.reason = `${au.kind} : ${au.text}`; }
+    else if (rec.end.length) { rec.status = "ÉCHEC"; rec.step = "fin"; rec.reason = `état de fin : ${rec.end.join(" ; ")}`; }
+  }
+  delete rec.current;
+  return rec;
+}
+
+function line(r) {
+  const tag = r.status.padEnd(7);
+  const head = `${tag}${r.id.padEnd(5)}${r.ctx.padEnd(14)}${r.title}`;
+  const notes = (r.notes || []).map(n => `\n         ↳ remarque (${n.step}) : ${n.text}`).join("");
+  if (r.status === "OK") return `${head} (${fmtS(r.ms)})${notes}`;
+  if (r.status === "ÉCHEC") return `${head} — étape « ${r.step} » : ${r.reason} (${fmtS(r.ms)})${notes}`;
+  return `${head} — ${r.reason}`;
+}
+
+if (LIST) {
+  for (const d of JOURNEYS) console.log(`${d.id.padEnd(5)}${d.space.padEnd(6)}${d.key ? "★ " : "  "}${d.absent ? "[absent] " : ""}${d.title}`);
+  process.exit(0);
+}
+
+mkdirSync(OUT, { recursive: true });
+const { server, url: BASE } = await serve({ port: 0 });
+const browser = await chromium.launch({ args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"] });
+const keys = CTX === "tout" ? ["iphone", "ecran"] : [CTX];
+/** @type {[any, JourneyDef][]} */
+const plan = [];
+for (const k of keys) {
+  const ctxDef = CONTEXTS[k];
+  if (!ctxDef) { console.error(`Contexte inconnu : ${k} (iphone, ecran ou tout)`); process.exit(2); }
+  for (const def of JOURNEYS.filter(selected)) {
+    if (def.only && def.only !== k) continue;
+    if (k === "ecran" && !def.key && def.only !== "ecran") continue;
+    plan.push([ctxDef, def]);
+  }
+}
+const results = { started: new Date().toISOString(), finished: "", base: BASE, ai: AI_DIR, sw: SW, only: ONLY || null, totals: {}, journeys: /** @type {any[]} */ ([]) };
+const save = () => {
+  const totals = {};
+  for (const r of results.journeys) totals[r.status] = (totals[r.status] || 0) + 1;
+  results.totals = totals;
+  writeFileSync(join(OUT, "results.json"), JSON.stringify(results, null, 2));
+};
+console.log(`Élan — ${plan.length} parcours · IA simulée depuis ${AI_DIR}${hasRecordings() ? "" : " (introuvable)"} · sortie ${OUT}`);
+for (const [ctxDef, def] of plan) {
+  const r = await runOne(ctxDef, def, browser, BASE);
+  results.journeys.push(r);
+  console.log(line(r));
+  save();
+}
+results.finished = new Date().toISOString();
+save();
+await browser.close();
+server.close();
+const tt = results.totals;
+console.log(`\n${Object.entries(tt).map(([k, v]) => `${k} : ${v}`).join(" · ")} — résultats : ${join(OUT, "results.json")}`);
+process.exitCode = tt["ÉCHEC"] ? 1 : 0;
