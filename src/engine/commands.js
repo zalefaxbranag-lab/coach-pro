@@ -714,16 +714,23 @@ export const logCycle = cmd((w, a, now) => {
 });
 
 /**
- * Réglages du suivi du cycle : `{ clientId, enabled?, regular?, share?: 'rien'|'phase', showOnHome? }`.
+ * Réglages du suivi du cycle : `{ clientId, enabled?, regular?: boolean|'nsp', share?: 'rien'|'phase', showOnHome? }`.
+ * `regular: 'nsp'` (« Je ne sais pas », ED-32) : pas d'estimation de date, comme « non », et la réponse reste « je ne
+ * sais pas » (`unsure`) au lieu de devenir « non » ; oui ou non l'efface.
  * `showOnHome` (défaut false) : pastille « Cycle · J19 » sur l'accueil de l'élève. Rien ne change : même monde.
  */
 export const setCycleSettings = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
   if (!c) return w;
   const cur = c.cycle || { enabled: false, regular: true, share: /** @type {'rien'|'phase'} */ ("rien") };
+  /** @type {NonNullable<Client["cycle"]>} */
   const next = { ...cur };
   if (a.enabled !== undefined) { if (typeof a.enabled !== "boolean") return w; next.enabled = a.enabled; }
-  if (a.regular !== undefined) { if (typeof a.regular !== "boolean") return w; next.regular = a.regular; }
+  if (a.regular !== undefined) {
+    if (a.regular === "nsp") { next.regular = false; next.unsure = true; }
+    else if (typeof a.regular === "boolean") { next.regular = a.regular; delete next.unsure; }
+    else return w;
+  }
   if (a.share !== undefined) { if (a.share !== "rien" && a.share !== "phase") return w; next.share = a.share; }
   if (a.showOnHome !== undefined) { if (typeof a.showOnHome !== "boolean") return w; next.showOnHome = a.showOnHome; }
   if (!next.enabled) next.share = "rien";
