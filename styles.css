@@ -628,3 +628,8 @@ button.demo-ribbon::after { content: ""; position: absolute; inset: -9px -4px -1
 .mv-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .mv-day .badge { height: 20px; padding: 0 7px; font-size: 11.5px; }
 .mv-day .subline.mv-warn { color: var(--warn); }
+
+/* lot v3-seance */
+/* Feuille qui arrive (src/ui/sheet.js, NE-03, NE-04) : pendant 0,6 s, ni ses boutons ni ses champs ne répondent au doigt.
+   Le second toucher d'un doigt qui insiste tombe alors sur le fond, qui l'ignore aussi : rien ne se passe. */
+.sheet[data-settling], .sheet[data-settling] * { pointer-events: none; }

@@ -23,6 +23,7 @@ import { Running } from "./session-run.js";
 import { HowToSheet, WordsSheet, KitSheet } from "./session-sheets.js";
 import { Congrats, DoneToday, StoppedToday } from "./session-end.js";
 import { ClearanceNotice } from "./clearance.js";
+import { guardTwice } from "./session-ui.js";
 import { coachReceives, notReceivedLine } from "./coach-reach.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
@@ -70,6 +71,8 @@ export function SessionRunner({ base, mode }) {
   /** @type {[{kind:'run'}|{kind:'done', logId:string, date:string}, any]} */
   const [phase, setPhase] = useState(/** @type {any} */ ({ kind: "run" }));
   useEffect(() => { setBusy("seance", true); return () => setBusy("seance", false); }, []);
+  // Double toucher (NE-05) : pendant toute la séance, un second toucher au même endroit ne fait rien (`guardTwice`).
+  useEffect(() => { document.addEventListener("click", guardTwice, true); return () => document.removeEventListener("click", guardTwice, true); }, []);
   const today = useMemo(() => (me ? E.todayFor(w, me.id, planNow) : null), [w, me && me.id, planNow]);
 
   if (!me || !today) {
@@ -99,14 +102,15 @@ function OtherInProgress({ base, name }) {
 }
 
 /**
- * Nombre d'exercices d'une séance. Version courte (express, découverte) : les exercices, plus l'échauffement, comme
- * l'annonce son encadré (« l'échauffement, puis 3 exercices ») ; sinon tous les exercices. Le même compte que l'en-tête
- * de la séance et la fin de séance (`exerciseCount`, EN-07).
+ * Nombre d'exercices d'une séance, l'échauffement ou la mobilité à part : « 3 exercices + échauffement » (version courte :
+ * express, découverte, comme l'annonce son encadré « l'échauffement, puis 3 exercices »), « 5 exercices + mobilité »
+ * (séance entière), "" sans exercice (marche et mobilité). Le même compte que l'en-tête de la séance, la fin de séance,
+ * Séances et la fiche du coach (`exerciseCount`, `E.exercisesWords`, EN-07, NE-07).
  * @param {{ items: { blockType: string, sets: unknown[], done: number }[], express?: boolean }} plan
  */
 export function shortCount(plan) {
   const ec = exerciseCount(plan);
-  return plan.express ? `${plural(ec.total, "exercice")} + échauffement` : plural(ec.total, "exercice");
+  return E.exercisesWords({ exercises: ec.total, warm: ec.warm });
 }
 
 /**
@@ -210,7 +214,7 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
             ${focus && html`<div class="sa-pre-focus clamp2">${focus}</div>`}
             <div class="sa-pre-meta tnum">
               ${plan.minutes ? html`<span><${Icon} name="clock" size=${16} />${plan.minutes} min</span>` : null}
-              ${nItems ? html`<span><${Icon} name="dumbbell" size=${16} />${shortCount(plan)}</span>` : plan.mode === "legere" ? html`<span><${Icon} name="footprints" size=${16} />Marche et mobilité</span>` : null}
+              ${nItems && shortCount(plan) ? html`<span><${Icon} name="dumbbell" size=${16} />${shortCount(plan)}</span>` : plan.mode === "legere" ? html`<span><${Icon} name="footprints" size=${16} />Marche et mobilité</span>` : null}
             </div>
           </div>
         <//>
@@ -249,7 +253,7 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
             <button type="button" class="sa-link" onClick=${() => setSheet({ kind: "kit" })}>Changer</button></div>`}
         </section>`}
         <section class="section">
-          <div class="section-head"><h2 class="h3">Au programme</h2>${!essentiel && html`<span class="small muted">${plural(plan.setsPlanned, "série")}</span>`}</div>
+          <div class="section-head"><h2 class="h3">Au programme</h2>${!essentiel && plan.setsPlanned > 0 && html`<span class="small muted">${plural(plan.setsPlanned, "série")}${E.planCounts(plan).warm ? ` + ${E.planCounts(plan).warm}` : ""}</span>`}</div>
           <div class="stack" style="--gap:10px">
             ${plan.blocks.map(b => html`<${PreBlock} key=${b.id} block=${b} level=${level} progItem=${progItem} onHowTo=${(/** @type {any} */ it) => setSheet({ kind: "howto", item: it })} />`)}
             ${!plan.blocks.length && html`<${Notice}>Rien de prévu dans cette séance pour aujourd'hui.<//>`}

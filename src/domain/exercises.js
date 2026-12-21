@@ -605,6 +605,13 @@ const EASY = [
 const EASY_RANK = new Map(EASY.map((id, i) => [id, i]));
 /** Exercice simple à apprendre et à doser (liste `EASY`) : ce qu'on propose à qui débute ou pour s'échauffer. @param {unknown} id */
 export const isEasy = id => typeof id === "string" && EASY_RANK.has(id);
+/**
+ * En appui sur les genoux (à genoux, à quatre pattes) : ces exercices ne sollicitent pas le genou (zones), mais il
+ * porte le poids du corps. Avec un genou à ménager ou douloureux, jamais en premier choix, et c'est dit (NE-13).
+ */
+export const KNEELING = Object.freeze(["pompes-genoux", "gainage-planche-genoux", "gainage-lateral-genoux", "bird-dog", "chat-vache", "crunch-poulie", "roue-abdos"]);
+/** L'exercice se fait en appui sur les genoux (`KNEELING`). @param {unknown} id */
+export const onKnees = id => typeof id === "string" && KNEELING.includes(id);
 
 /**
  * Lecture d'un nom ou d'une requête dont les abréviations sont dépliées : les mots à trouver dans un nom, le matériel

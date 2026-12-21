@@ -358,7 +358,7 @@ function Hero({ base, mode, me, w, plan, now, hasCoach, onMove }) {
   if (plan.inProgress && plan.log) {
     const done = (plan.log.sets || []).length;
     // Essentiel : l'avancement en exercices (« exercice 2 sur 8 »), pas en séries (« série 1 sur 18 », ED-26).
-    const pw = progressWords(plan, done, essentiel);
+    const pw = progressWords(plan, plan.setsDone, essentiel); // séries de travail, sans l'échauffement (NE-06)
     const since = openSince(plan.log.startedAt, now, E.tzOf(me));
     return html`<${Card} hero pad="l" class="sa-hero">
       <div class="stack" style="--gap:10px">
@@ -424,7 +424,7 @@ function Hero({ base, mode, me, w, plan, now, hasCoach, onMove }) {
     const firstDone = ok && Object.values(E.daysOf(w, me.id) || {}).reduce((n, d) => n + (d && Array.isArray(d.sessions) ? d.sessions.filter(l => l && l.status === "faite").length : 0), 0) === 1;
     const after = ok ? (next ? `Prochaine séance ${fmtDayRel(next.date, plan.date)} : ${nextName(next)}.` : "Bien joué. Récupère bien.") : plan.why;
     // Jamais de chiffre vide sur la carte du jour (EQ-13, EQ-20) : ni « 0 série », ni « 0 record ».
-    const recap = recapOf(mins, sets.length, prs);
+    const recap = recapOf(mins, plan.setsDone, prs); // séries de travail, sans l'échauffement (NE-06)
     return html`<${Card} pad="l" class="sa-hero-soft">
       <div class="stack" style="--gap:12px">
         <div class="hstack" style="--gap:12px">

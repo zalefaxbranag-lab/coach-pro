@@ -7,11 +7,48 @@ import { num, parseNum } from "../../lib/format.js";
 import { haptic } from "../../lib/haptics.js";
 import { LS_PREFIX } from "../../config.js";
 import { Button } from "../../ui/components.js";
+import { SETTLE_MS } from "../../ui/sheet.js";
 import { FEELS, RIRS, setText, setWords, feelWord, stepTitle, painWord, isRecord } from "./session-plan.js";
 
 /** @typedef {import("../../lib/types.js").SetLog} SetLog */
 
 const cx = (/** @type {any[]} */ ...a) => a.filter(Boolean).join(" ");
+
+/* ================= Double toucher (NE-05) ================= */
+
+/** Un second toucher au même endroit moins de TWICE_MS après le premier : le doigt qui insiste, pas un nouveau geste.
+ *  Le même temps que l'arrivée d'une feuille (src/ui/sheet.js) : une feuille ouverte d'un toucher répond juste après. */
+export const TWICE_MS = SETTLE_MS;
+/** Même endroit : à moins de TWICE_PX du toucher précédent (le doigt ne retombe jamais exactement au même point). */
+const TWICE_PX = 40;
+/** Dernier toucher compté pendant la séance, partagé par ses écrans (aperçu, séance, fin, félicitations). */
+let lastTap = { x: 0, y: 0, at: -Infinity, el: /** @type {Element|null} */ (null) };
+
+/**
+ * Pendant la séance, un second toucher au même endroit moins de 0,6 s après le premier ne fait rien : ni une deuxième
+ * série notée (« Fait comme prévu » touché deux fois), ni un mouvement coché deux fois, ni le bouton apparu sous le doigt
+ * (« Suivant », « Terminer la séance », un bouton de feuille). Ce qui se touche vite exprès (`data-rapid` : + et − d'une
+ * valeur, ± 15 s de repos) et les champs de saisie restent libres. Au clavier (Entrée, Espace : `detail` 0), seulement
+ * le même bouton. À poser en capture sur le document le temps de la séance (`SessionRunner`).
+ * @param {MouseEvent} e
+ */
+export function guardTwice(e) {
+  if (!e.isTrusted) return;
+  const t = e.target instanceof Element ? e.target : null;
+  if (!t || t.closest("[data-rapid], input, textarea, select, [contenteditable]")) return;
+  const el = t.closest("button, a, [role=button], label, .backdrop") || t;
+  const now = performance.now();
+  const kb = e.detail === 0;
+  let x = e.clientX, y = e.clientY;
+  if (kb) { const r = el.getBoundingClientRect(); x = r.left + r.width / 2; y = r.top + r.height / 2; }
+  const near = kb ? el === lastTap.el : Math.hypot(x - lastTap.x, y - lastTap.y) < TWICE_PX;
+  if (near && now - lastTap.at < TWICE_MS) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    return;
+  }
+  lastTap = { x, y, at: now, el };
+}
 
 /* ================= État local de la séance (appareil) ================= */
 
@@ -121,7 +158,7 @@ export function NumField({ value, onChange, step, min = 0, max = 9999, unit, lab
     if (v !== value) onChange(v);
   };
   return html`<div class=${cx("sa-num", big && "big")} role="group" aria-label=${label}>
-    <button type="button" class="sa-num-btn" aria-label=${`${label} : moins ${num(step, 2)}`} disabled=${typeof value === "number" && value <= min}
+    <button type="button" class="sa-num-btn" data-rapid aria-label=${`${label} : moins ${num(step, 2)}`} disabled=${typeof value === "number" && value <= min}
       onClick=${() => bump(-step)}><${Icon} name="minus" /></button>
     <label class="sa-num-mid">
       <input class="sa-num-in" inputmode="decimal" enterkeyhint="done" autocomplete="off" value=${text} placeholder=${placeholder} aria-label=${`${label} (${unit})`}
@@ -131,7 +168,7 @@ export function NumField({ value, onChange, step, min = 0, max = 9999, unit, lab
         onKeyDown=${(/** @type {KeyboardEvent} */ e) => { if (e.key === "Enter") { e.preventDefault(); /** @type {any} */ (e.currentTarget).blur(); } }} />
       <span class="sa-num-unit" aria-hidden="true">${unit}</span>
     </label>
-    <button type="button" class="sa-num-btn" aria-label=${`${label} : plus ${num(step, 2)}`} disabled=${typeof value === "number" && value >= max}
+    <button type="button" class="sa-num-btn" data-rapid aria-label=${`${label} : plus ${num(step, 2)}`} disabled=${typeof value === "number" && value >= max}
       onClick=${() => bump(step)}><${Icon} name="plus" /></button>
     <span class=${cx("sa-num-note", !note && "sr-only")} role="status">${note}</span>
   </div>`;

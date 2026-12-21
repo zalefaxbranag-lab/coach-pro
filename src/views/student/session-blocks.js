@@ -7,13 +7,13 @@ import { html, useEffect, useRef, useState } from "../../lib/html.js";
 import { haptic } from "../../lib/haptics.js";
 import { plural } from "../../lib/format.js";
 import { fmtSec, fmtDist, blockLabel } from "../../domain/program.js";
-import { getExercise } from "../../domain/exercises.js";
+import { getExercise, onKnees } from "../../domain/exercises.js";
 import { plainOf } from "../../domain/beginner.js";
 import { Button } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import {
   emomClock, amrapClock, amrapRounds, amrapSet, amrapExtra, ivIdle, ivGo, ivAdvance, ivFinishEffort, ivTogglePause, ivClock,
-  plannedValues, prescText, setText, clock, blockDoneTitle,
+  plannedValues, prescText, setText, clock, blockDoneTitle, KNEE_PAD,
 } from "./session-plan.js";
 import { NumField, SubPill, StepDone } from "./session-ui.js";
 
@@ -399,6 +399,7 @@ export function StepMobility(p) {
             <span class="strong clamp2">${it.name}</span>
             <span class="small muted tnum">${prescText(it, progItem(it.itemId))}${it.sets.length > 1 ? ` · ${it.sets.length} fois` : ""}${it.note ? ` · ${it.note}` : ""}</span>
             ${cueOf(it, level) && !ok && html`<span class="sa-mob-cue">${cueOf(it, level)}</span>`}
+            ${p.knee && onKnees(it.exerciseId) && !ok && html`<span class="sa-mob-cue sa-knee"><${Icon} name="info" size=${14} /><span>${KNEE_PAD}</span></span>`}
             ${!ok && html`<span><${HowToLink} item=${it} onHowTo=${p.onHowTo} video=${p.video} small /></span>`}
           </span>
           ${timed && !ok && html`<button type="button" class=${cx("sa-mob-timer", running && "on")}

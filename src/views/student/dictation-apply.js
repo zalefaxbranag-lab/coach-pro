@@ -347,7 +347,7 @@ function applyFinish(w, clientId, a, now) {
   }
   // Sans aucune série (ni dictée, ni déjà notée), le moteur arrête la séance au lieu de la compter (« Séance
   // arrêtée ») : le contraire de ce que l'élève dit. On ne note rien et on dit ce qui manque.
-  if (!live || !live.setsDone) return { world: w, why: NO_SETS };
+  if (!live || !(live.log.sets || []).length) return { world: w, why: NO_SETS }; // toute série notée, échauffement compris
   const r = E.finishSession(w, args, now);
   if (r === w) return { world: w, why: "Impossible de terminer ta séance." };
   return { world: r };

@@ -5,10 +5,10 @@
  * de données reste `undefined`. Vue du coach : ce que l'élève ne partage pas est retiré.
  */
 import { scheduleOf, moveAt } from "./agenda.js";
-import { isNum, roundTo, mean, dn, kn, wdn, mondayDn, isKey, logsOf, setsOf, countsForAgenda, programStart, awaitingInvite, hasCounted } from "./util.js";
+import { isNum, roundTo, mean, dn, kn, wdn, mondayDn, isKey, logsOf, setsOf, countsForAgenda, programStart, awaitingInvite, hasCounted, sessionOf } from "./util.js";
 import { painOf } from "./readiness.js";
 import { isRecordSet } from "./progression.js";
-import { activeMinutes } from "./session.js";
+import { activeMinutes, setCounts } from "./session.js";
 
 /** @typedef {import("../lib/types.js").Client} Client */
 /** @typedef {import("../lib/types.js").Program} Program */
@@ -221,8 +221,9 @@ export function metrics(client, days, from, to, opts = {}) {
       else if (l.status === "abandonnee" && setsOf(l).length) abandoned++;
       if (!countsForAgenda(l)) continue;
       if (l.deload === true) deload = true;
+      // Séries de travail : sans l'échauffement ni la mobilité (`setCounts`, NE-06), comme la fin de séance et le fil.
+      sets += setCounts(l, Array.isArray(l.warm) ? null : sessionOf(opts.program || null, l.sessionId)).work;
       for (const s of setsOf(l)) {
-        sets++;
         if (isNum(s.kg) && s.kg > 0 && isNum(s.reps) && s.reps > 0) tonnage += s.kg * s.reps;
         if (isRecordSet(s) && typeof s.exerciseId === "string") {
           /** @type {Metrics["prs"][number]} */
@@ -500,10 +501,11 @@ export function freeList(days, limit = 50) {
 }
 
 /**
- * Séances passées (la plus récente d'abord) avec leurs chiffres.
- * @param {Record<string, Day>} days @param {number} [limit]
+ * Séances passées (la plus récente d'abord) avec leurs chiffres. `sets` : séries de travail, `warm` : séries
+ * d'échauffement ou de mobilité, dites à part (`setCounts`, NE-06) ; `program` : pour une séance notée ancienne.
+ * @param {Record<string, Day>} days @param {number} [limit] @param {Program|null} [program]
  */
-export function sessionList(days, limit = 50) {
+export function sessionList(days, limit = 50, program = null) {
   const out = [];
   for (const key of Object.keys(days || {}).sort().reverse()) {
     for (const l of logsOf(days[key])) {
@@ -513,7 +515,8 @@ export function sessionList(days, limit = 50) {
       for (const s of sets) if (isNum(s.kg) && isNum(s.reps)) tonnage += s.kg * s.reps;
       // Temps actif (EQ-17) : une séance quittée puis reprise des heures plus tard ne dure pas tout ce temps.
       const minutes = isNum(l.endedAt) && isNum(l.startedAt) ? activeMinutes(l) ?? undefined : undefined;
-      out.push({ date: key, log: l, name: l.name, sets: sets.length, tonnage: Math.round(tonnage), prs: new Set(sets.filter(isRecordSet).map(s => s.exerciseId)).size, minutes });
+      const sc = setCounts(l, Array.isArray(l.warm) ? null : sessionOf(program, l.sessionId));
+      out.push({ date: key, log: l, name: l.name, sets: sc.work, warm: sc.warm, tonnage: Math.round(tonnage), prs: new Set(sets.filter(isRecordSet).map(s => s.exerciseId)).size, minutes });
       if (out.length >= limit) return out;
     }
   }

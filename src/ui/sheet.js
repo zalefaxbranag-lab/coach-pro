@@ -2,13 +2,22 @@
 /* Feuille du bas (mobile) / boîte centrée (écran large). Rendue dans l'écran courant (.screen), jamais en plein
    document : elle reste donc dans le cadre « téléphone » du mode présentation. Échap ou fond = fermer.
    Échap ferme la feuille du dessus, une à la fois, même quand le focus est sorti de la feuille (lien qui disparaît,
-   clic sur le fond de page). Le geste retour du navigateur ferme aussi la feuille du dessus, sans quitter l'écran. */
-import { html, useEffect, useRef } from "../lib/html.js";
+   clic sur le fond de page). Le geste retour du navigateur ferme aussi la feuille du dessus, sans quitter l'écran.
+   Double toucher (NE-03, NE-04) : pendant `SETTLE_MS` après l'ouverture, la feuille ne réagit à aucun toucher. Le
+   second toucher d'un doigt qui insiste (60 à 300 ms après le premier) tombe sinon sur le fond (la feuille se
+   refermait aussitôt) ou sur un bouton apparu sous le doigt (« Arrêter la séance » d'une fiche qui venait de s'ouvrir). */
+import { html, useEffect, useRef, useState } from "../lib/html.js";
 import { onBackGesture } from "../lib/nav.js";
 import { Icon } from "./icons.js";
 
 /** Feuilles ouvertes, de la plus ancienne à celle du dessus. @type {{ close: () => void }[]} */
 const OPEN = [];
+/**
+ * Temps d'arrivée d'une feuille (l'animation dure 260 ms, un double toucher 60 à 300 ms) : pendant ce temps, ni ses
+ * boutons ni le fond ne répondent (`data-settling`, voir styles.css). Une personne ne lit pas une feuille en moins. Le
+ * même temps que le double toucher de la séance (`TWICE_MS`, session-ui.js).
+ */
+export const SETTLE_MS = 600;
 let docKeys = false;
 /** Échap hors de toute feuille (focus sur la page) : la feuille du dessus se ferme. @param {KeyboardEvent} e */
 function onDocKey(e) {
@@ -29,6 +38,9 @@ function onDocKey(e) {
 export function Sheet({ open, onClose, title, children, footer, size = "auto", closeLabel = "Fermer", dismissable = true }) {
   const ref = useRef(/** @type {HTMLDivElement|null} */ (null));
   const prevFocus = useRef(/** @type {Element|null} */ (null));
+  // Arrivée de la feuille : l'heure de son premier rendu ouvert (avant même ses effets), remise à zéro à la fermeture.
+  const openedAt = useRef(0);
+  const [, setSettled] = useState(0);
   // Valeurs du dernier rendu (une note vocale en cours rend la feuille non refermable le temps de l'enregistrement).
   // `open` aussi : une feuille rendue fermée ne retient plus rien, même avant que ses effets de fin aient tourné
   // (ils tournent après l'image suivante ; une navigation faite entre-temps était annulée).
@@ -36,6 +48,9 @@ export function Sheet({ open, onClose, title, children, footer, size = "auto", c
   live.current = { onClose, dismissable, open };
   useEffect(() => {
     if (!open) return undefined;
+    if (!openedAt.current) openedAt.current = performance.now();
+    // Fin de l'arrivée : un rendu de plus, qui retire `data-settling`.
+    const settled = setTimeout(() => setSettled(k => k + 1), Math.max(0, SETTLE_MS - (performance.now() - openedAt.current)) + 20);
     prevFocus.current = document.activeElement;
     const el = ref.current;
     // Focus sur la feuille (pas sur le premier champ : évite d'ouvrir le clavier iOS d'office). Sauf si un champ de
@@ -59,6 +74,8 @@ export function Sheet({ open, onClose, title, children, footer, size = "auto", c
     };
     el?.addEventListener("keydown", onKey);
     return () => {
+      clearTimeout(settled);
+      openedAt.current = 0;
       stopKeyboard();
       stopBack();
       const i = OPEN.lastIndexOf(me);
@@ -69,10 +86,15 @@ export function Sheet({ open, onClose, title, children, footer, size = "auto", c
     };
   }, [open]);
   if (!open) return null;
+  if (!openedAt.current) openedAt.current = performance.now();
+  const settling = performance.now() - openedAt.current < SETTLE_MS;
   const cls = `sheet${size === "full" ? " full" : size === "wide" ? " wide" : ""}`;
+  // Fond touché pendant l'arrivée : c'est le second toucher du geste qui a ouvert la feuille, pas un « fermer ».
+  const onBackdrop = () => { if (dismissable && performance.now() - openedAt.current >= SETTLE_MS) onClose(); };
   return html`
-    <div class="backdrop" onClick=${() => dismissable && onClose()} aria-hidden="true"></div>
-    <div class=${cls} role="dialog" aria-modal="true" aria-label=${typeof title === "string" ? title : undefined} tabindex="-1" ref=${ref}>
+    <div class="backdrop" onClick=${onBackdrop} aria-hidden="true"></div>
+    <div class=${cls} role="dialog" aria-modal="true" aria-label=${typeof title === "string" ? title : undefined} tabindex="-1" ref=${ref}
+      data-settling=${settling ? "" : undefined}>
       <div class="grab" aria-hidden="true"></div>
       ${(title || dismissable) && html`
         <div class="sheet-head">
