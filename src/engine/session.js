@@ -10,7 +10,7 @@ import { CLEARANCE_WAIT, jointWhere, jointWhy, JOINT_RULE, talkPending } from ".
 import { clearanceWait } from "./alerts.js";
 import { isCareZone, zoneLabel } from "../domain/zones.js";
 import { agenda } from "./agenda.js";
-import { readinessMode, painOf, zoneAu, zoneLe, longPain, prudentWhy } from "./readiness.js";
+import { readinessMode, painOf, painFree, zoneAu, zoneLe, longPain, prudentWhy } from "./readiness.js";
 import { itemHistory, nextTarget, historyHold, targetHelp } from "./progression.js";
 import { repriseOf, repriseWhy } from "./reprise.js";
 import { nutritionFor, nutritionModeOf } from "./nutrition.js";
@@ -866,8 +866,9 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   if (talkPending(client && client.health).length) plan.talk = true;
   // Nutrition selon le mode choisi par le coach (K6) : rien en mode « aucune ».
   if (nutritionModeOf(client) !== "aucune") plan.nutrition = /** @type {import("./nutrition.js").DayNutrition} */ (nutritionFor(client, D, today, { program, coachName: coach || undefined }));
+  // Douleur qui dure : le même nombre de jours que chez le coach ; plus rien une fois « aucune douleur » notée aujourd'hui.
   const lp = longPain(D, today);
-  if (lp) plan.consult = `Ta douleur ${zoneAu(lp.zone)} dure depuis plus de 7 jours : parles-en à un professionnel de santé.`;
+  if (lp && !painFree(D[today] && D[today].readiness)) plan.consult = `Ta douleur ${zoneAu(lp.zone)} dure depuis ${lp.days} jours : parles-en à un professionnel de santé.`;
   return plan;
 }
 

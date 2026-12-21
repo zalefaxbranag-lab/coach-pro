@@ -41,6 +41,9 @@ import { repriseOf } from "./reprise.js";
 import { closeForgotten } from "./settle.js";
 import { keepFiche, renameTexts, dropGoalProposals, tagsAfterFormat, tellFiche } from "./fiche.js";
 import { takeBack, correctSession, settleAfter } from "./retrait.js";
+import { shownName } from "./names.js";
+import { AWAY_MAX } from "./presence.js";
+import { closedState, followById, reopenedState } from "./follow.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -1469,9 +1472,18 @@ export const undoDecision = cmd((w, a, now) => {
 
 /* ================= Cartes ================= */
 
+/** Remplace l'état d'une carte. @param {World} w @param {string} id @param {import("../lib/types.js").CardState} state @returns {World} */
+const putCard = (w, id, state) => ({ ...w, cards: { ...(w.cards || {}), [id]: state } });
+
+/**
+ * Carte faite. `how` : le geste, pour une carte qui revient tant que sa cause dure (follow.js) : « relancer »,
+ * « rappel » (relance partie hors de l'app), « vu », « paye » ; `level` : le cran vu (`card.follow.level`).
+ */
 export const cardDone = cmd((w, a, now) => {
   if (typeof a.cardId !== "string" || !a.cardId || a.cardId.length > 200) return w;
-  return setCardState({ ...w, cards: w.cards || {} }, a.cardId, { done: now });
+  const follow = followById(a.cardId, a.level);
+  const how = ["relancer", "rappel", "vu", "repondre", "paye"].includes(a.how) ? a.how : (follow && follow.legacy) || "vu";
+  return putCard(w, a.cardId, closedState(w.cards && w.cards[a.cardId], now, how, follow));
 });
 
 /** Demain 4 h, fuseau du coach. @param {World} w @param {number} now */
@@ -1491,16 +1503,30 @@ export function absenceOfCard(cardId) {
 
 /**
  * Remet dans la file une carte traitée ou reportée (« Traités aujourd'hui › Remettre »). Même monde si rien à remettre.
- * Une absence décomptée ou facturée est rendue du même geste (`releaseAbsence`, C01) : la carte revient avec ses trois
- * choix, et rien n'est compté deux fois.
+ * Une absence décomptée ou facturée est rendue du même geste (`releaseAbsence`, C01) : la carte revient avec ses choix, et
+ * rien n'est compté deux fois. Une carte qui revient garde ce qui est vraiment parti (une relance envoyée reste dite,
+ * `reopenedState`) ; une séance « pas eu lieu » redevient à noter.
  */
-export const cardBack = cmd((w, a) => {
+export const cardBack = cmd((w, a, now) => {
   if (typeof a.cardId !== "string" || !w.cards || !w.cards[a.cardId]) return w;
+  const back = reopenedState(w.cards[a.cardId], now);
   const cards = { ...w.cards };
   delete cards[a.cardId];
-  const abs = absenceOfCard(a.cardId);
-  return { ...(abs ? releaseAbsence(w, abs.clientId, abs.date) : w), cards };
+  const abs = absenceOfCard(a.cardId), n = abs ? releaseAbsence(w, abs.clientId, abs.date) : w;
+  return heldAgain({ ...n, cards: back ? { ...cards, [a.cardId]: back } : cards }, abs);
 });
+/**
+ * « Remettre » une séance en présentiel dite « pas eu lieu » : elle n'est plus neutre, et une journée qui ne portait que
+ * cela disparaît (l'état d'avant, exactement). @param {World} w @param {ReturnType<typeof absenceOfCard>} x
+ */
+function heldAgain(w, x) {
+  const day = x && daysOf(w, x.clientId)[x.date];
+  if (!x || !day || !day.cancelled) return w;
+  const { cancelled, ...rest } = day;
+  const { [x.date]: gone, ...others } = w.days[x.clientId];
+  const empty = Object.keys(rest).every(k => k === "date" || (k === "sessions" && !logsOf(rest).length));
+  return { ...w, days: { ...w.days, [x.clientId]: empty ? others : { ...others, [x.date]: rest } } };
+}
 
 /* ================= Programmes ================= */
 
@@ -2743,7 +2769,7 @@ export const addClient = cmd((w, a, now) => {
  */
 export const logSessionForClient = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
-  const date = c && dateArg(c, now, a.date, 30);
+  const date = c && dateArg(c, now, a.date, AWAY_MAX);
   const program = c && date ? programOn(w, c.id, date) : null; // un jour d'avant le cycle en cours : le programme d'alors
   if (!c || !date || !program || !arr(program.sessions).length) return w;
   const days = daysOf(w, c.id);
@@ -2900,7 +2926,7 @@ export function resolveCard(world, cardId, actionId, now, payload) {
     const card = queue(world, now, { all: true }).find(c => c.id === cardId);
     if (!card) return world;
     const p = payload && typeof payload === "object" ? payload : {};
-    const done = (/** @type {World} */ w) => setCardState({ ...w, cards: w.cards || {} }, card.id, { done: now });
+    const done = (/** @type {World} */ w) => putCard(w, card.id, closedState(w.cards && w.cards[card.id], now, actionId, card.follow));
     const ref = card.ref || {};
     /**
      * Message du coach (texte ou vocal) ; brouillon si demandé. `card` : relance ou félicitations proposées par la carte
@@ -2913,16 +2939,22 @@ export function resolveCard(world, cardId, actionId, now, payload) {
       const args = { clientId: card.clientId, from: "coach", ai: p.ai === true };
       if (typeof p.blobId === "string" && p.blobId) Object.assign(args, { kind: "vocal", blobId: p.blobId, sec: p.sec, text: p.text });
       else Object.assign(args, { kind: "texte", text });
-      if (card.type === "securite") args.ref = { type: "alerte", id: ref.alertId || card.id.slice(0, 80), label: card.title.slice(0, 80) };
+      // L'étiquette se lit aussi côté élève : son prénom, jamais l'initiale que le coach voit (homonymes, names.js).
+      if (card.type === "securite") args.ref = { type: "alerte", id: ref.alertId || card.id.slice(0, 80), label: card.title.replace(shownName(world, card.clientId), (clientOf(world, card.clientId) || { firstName: "" }).firstName).slice(0, 80) };
       if (card.type === "bilan" && ref.checkinId) args.ref = { type: "bilan", id: ref.checkinId, label: "Bilan" };
       if (cardKind) args.card = cardKind;
       return sendMessage(w, args, now);
     };
     switch (actionId) {
       case "ouvrir":
+      case "une_par_une": // la vue déplie les séances du groupe
         return world;
       case "plus_tard":
-        return cardLater(world, { cardId: card.id, until: p.until }, now);
+        return (ref.kind === "absences" ? /** @type {string[]} */ (ref.cardIds) : [card.id]).reduce((w, id) => cardLater(w, { cardId: id, until: p.until }, now), world);
+      case "pas_la":
+        // Séances en présentiel qui n'ont pas eu lieu (« Je n'étais pas là ») : jours neutres, rien n'est décompté.
+        return (ref.kind === "absences" ? /** @type {{id:string, clientId:string, date:string}[]} */ (ref.items) : ref.kind === "absence" ? [{ id: card.id, clientId: card.clientId, date: ref.date }] : [])
+          .reduce((w, x) => notHeld(w, x, now), world);
       case "repondre": {
         const w = say(world, false);
         if (w === world) return world;
@@ -3015,6 +3047,17 @@ export function resolveCard(world, cardId, actionId, now, payload) {
   } catch {
     return world;
   }
+}
+
+/**
+ * La séance en présentiel de ce jour-là n'a pas eu lieu (`day.cancelled`, presence.js). Même monde si elle est déjà
+ * tranchée (décomptée, vue) ou si une séance y est notée.
+ * @param {World} w @param {{ id:string, clientId:string, date:string }} x @param {number} now
+ */
+function notHeld(w, x, now) {
+  const st = w.cards && w.cards[x.id];
+  if ((st && isNum(st.done)) || hasCounted(daysOf(w, x.clientId)[x.date])) return w;
+  return putCard(setDay(releaseAbsence(w, x.clientId, x.date), x.clientId, x.date, d => ({ ...d, cancelled: { by: "coach", at: now } })), x.id, { done: now });
 }
 
 /* ================= Dispatcher (actions de l'IA) ================= */

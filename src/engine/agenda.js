@@ -31,9 +31,10 @@ import { pausesOf, offIn, pauseWhy, resumePlanned } from "./pause.js";
  * @typedef {{ date:string, kind:'seance'|'repos', status:'faite'|'manquee'|'prevue'|'repos'|'aujourdhui',
  *   sessionId?:string, name?:string, optional?:boolean, catchup?:boolean, express?:boolean, sick?:boolean,
  *   logId?:string, inProgress?:boolean, abandoned?:boolean, unfinished?:boolean, by?:'eleve'|'coach', count?:number,
- *   absent?:boolean, before?:boolean, discovery?:boolean, movedFrom?:string, movedTo?:string, madeUp?:boolean, paused?:boolean }} AgendaDay
+ *   absent?:boolean, before?:boolean, discovery?:boolean, movedFrom?:string, movedTo?:string, madeUp?:boolean, paused?:boolean, cancelled?:boolean }} AgendaDay
  * count : nombre de séances comptées ce jour-là (présent seulement s'il y en a plus d'une) ;
  * absent : séance en présentiel prévue et pas faite (jamais décalée, voir K8) ;
+ * cancelled : séance qui n'a pas eu lieu, dit par le coach (`day.cancelled`, presence.js) : jour neutre, `name` la nomme ;
  * unfinished : jour passé dont la séance est restée ouverte (jamais terminée ni arrêtée) : ni « faite », ni « en cours » ;
  * before : séance prévue et pas faite AVANT la toute première séance du programme : aucune règle ne s'applique (rien
  *   n'est décalé, sauté ni raccourci, la première séance reste la première du programme).
@@ -506,6 +507,7 @@ function walk(client, program, days, rules, today, overrides) {
         if (mv && mv.kind === "in") e.movedFrom = mv.from;
         // Présentiel (K8) : l'élève n'est pas venu (ou rien n'est noté). Jamais décalée, aucun événement, la rotation
         // ne bouge pas : la même séance attend le prochain rendez-vous. Le coach décide (carte « absence »).
+        if (day && day.cancelled) { out.push({ date: key, kind: "repos", status: "repos", cancelled: true, sessionId: pid, name: pname }); prevSession = false; continue; }
         if (inPersonAt(d)) { e.absent = true; out.push(e); prevSession = false; continue; }
         // Pas encore commencé (ED-18) : aucune règle, aucun événement, rien de compté comme raté.
         if (!started) { e.before = true; out.push(e); prevSession = false; continue; }

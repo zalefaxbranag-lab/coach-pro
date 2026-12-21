@@ -101,12 +101,14 @@ export function momentTxt(ts, now, tz) {
 }
 
 /**
- * Moment passé pour « Arrêté … » : comme `momentTxt`, mais daté au-delà d'une semaine (« le 20 déc. », jamais « Arrêté 13
- * jours »). @param {number} ts @param {number} now @param {string} tz
+ * Moment passé d'un signal, toujours avec son heure : « ce matin, 8 h 40 », « hier soir, 21 h 30 », « vendredi à 18 h 12 »,
+ * « le 1er janv. à 18 h 12 » (une alerte lue trois jours après dit encore quand).
+ * @param {number} ts @param {number} now @param {string} tz
  */
 export function whenTxt(ts, now, tz) {
-  const day = dayKeyOf(ts, tz);
-  return gap(day, dayKeyOf(now, tz)) < 7 ? momentTxt(ts, now, tz) : `le ${fmtDM(day)}`;
+  const a = dayKeyOf(ts, tz), n = gap(a, dayKeyOf(now, tz));
+  if (n <= 1) return momentTxt(ts, now, tz);
+  return `${n < 7 ? dayName(wdn(dn(a))) : `le ${fmtDM(a)}`} à ${fmtTime(ts, tz)}`;
 }
 
 /** « il y a 3 jours », « hier », « aujourd'hui » pour une clé de jour. @param {string} key @param {string} today */

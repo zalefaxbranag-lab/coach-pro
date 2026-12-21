@@ -802,6 +802,9 @@ function settle(world, now) {
         w = done(hash(card.id) % 2 || card.type === "decrochage" ? say(w, draftFor(w, card, t)) : w);
         break;
       case "securite":
+        // Une douleur des jours passés (la file la garde tant qu'elle n'est pas vue) : Léa l'avait vue le jour même. Rien à
+        // écrire maintenant : un message répondrait à la question d'aujourd'hui.
+        if (ref.kind === "douleur" && now - card.at > 2 * 86400000) { w = C.cardDone(w, { cardId: card.id, level: card.follow && card.follow.level }, card.at + 60 * MIN); break; }
         if (ref.kind === "sante") w = C.ackHealth(w, { clientId: cid }, t);
         else if (ref.kind === "douleur" || ref.kind === "douleur_longue") w = say(w, draftFor(w, card, t));
         w = done(w);

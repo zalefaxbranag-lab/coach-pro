@@ -19,14 +19,20 @@ export { nextTarget, itemHistory, incrementFor, recordable, isRecordSet, mainIte
 // Charges en « % du max » : le max de l'élève (noté par le coach ou estimé) et les kilos du plan.
 export { percentMaxes, percentKg } from "./progression.js";
 export { byPercent } from "./max.js";
-export { readinessMode, painOf, longPain, zoneAu, zoneLe, zoneDu, isSeverePain, severePainWhy, SEVERE_PAIN, SEVERE_PAIN_DO, SEVERE_PAIN_STEPS, PAIN_WATCH } from "./readiness.js";
+export { readinessMode, painOf, painListOf, painsNow, longPain, zoneAu, zoneLe, zoneDu, isSeverePain, severePainWhy, SEVERE_PAIN, SEVERE_PAIN_DO, SEVERE_PAIN_STEPS, PAIN_WATCH } from "./readiness.js";
 export { painAnswered, painToFollow, recoveryToFollow, PAIN_FOLLOW, PAIN_WORSE, AFTER_SICK_SOFT } from "./readiness.js";
 export { metrics, rapidLoss, plannedIn, exerciseSeries, weightSeries, weeklyAdherence, sessionsCounted, exercisesOf, recordsOf, sessionList, freeList, freeOf, PRS_MAX } from "./metrics.js";
 export { nutritionFor, baseTargets, nutritionModeOf, coachTargetsOf, targetFor, weekIntake, NUTRITION_MODES, mealCheck, mealEmpty, mealMoment, MEAL_MOMENTS } from "./nutrition.js";
 export { alertsOf, activeAlertsOf, withdrawable, pressedByMistake, alertWhat, physicalAlertsOf, clearanceWait, ALERT_LABELS, ALERT_KINDS } from "./alerts.js";
 export { weeklyCheckin, currentCheckin, dueOf, checkinId, checkinOpen, autoSummary, recordsLine, deloadTitle, decisionTitle } from "./checkin.js";
-export { queue, allClear, draftFor, decisionSentence, MAX_CARDS, forfaitSoon, FORFAIT_SOON_LEFT, FORFAIT_SOON_DAYS, proposalExpired } from "./queue.js";
-export { clientState, lastActivityAt, streakWeeks, unansweredOf, answersStudent, weekGoal, weekCount, todayTitle } from "./state.js";
+export { queue, board, allClear, draftFor, decisionSentence, MAX_CARDS, forfaitSoon, FORFAIT_SOON_LEFT, FORFAIT_SOON_DAYS, proposalExpired } from "./queue.js";
+export { REMIND_DAYS } from "./follow.js";
+export { shownName } from "./names.js";
+export { silenceOf } from "./silence.js";
+export { painsOf } from "./pains.js";
+export { alertCovers } from "./subjects.js";
+export { absenceKnown } from "./presence.js";
+export { clientState, lastActivityAt, regularWeeks, openProposals, unansweredOf, answersStudent, weekGoal, weekCount, todayTitle } from "./state.js";
 // Pause du suivi (NC-07, NC-08) : jours neutres, échéances suspendues, historique des pauses, mots de la pause.
 export { pauseStart, pausesOf, offIn, breaksOf, resumedOn, resumePlanned, nextStartOf, dueSuspended, monthlyDues, suspendedDues, nextAskedDue, paidWhileOff, pauseWhy } from "./pause.js";
 export { BREAK_DAYS, REPRISE_DAYS, repriseOf, repriseCut, repriseWhy, breakWords, breakSaid } from "./reprise.js";

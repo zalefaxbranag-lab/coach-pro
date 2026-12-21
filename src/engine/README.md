@@ -96,14 +96,20 @@ Ces signatures sont figées. On peut **ajouter** des champs aux retours, jamais 
 | `repriseOf(days, key)` | reprise après une coupure : `{days, last, back, soft?} \| null` (§7) |
 | `alternativeFor(item, avoidZones, taken?)` | `{ex, byCoach, soft?} \| null` : alternative du coach, sinon de la bibliothèque, sinon une mobilité douce (`soft:true`) ; jamais un exercice de `taken` (déjà dans la séance ou déjà choisi) |
 | `painOf(readiness)` | `{zone, score, note?} \| null` (douleur du jour, note comprise) |
+| `painListOf(readiness)` | `{zone, score, note?}[]` : toutes les douleurs du jour, une par zone, la plus forte d'abord (`pains`, sinon `[pain]`, sinon `[]`) |
+| `painsNow(days, today, min?)` / `longPain(days, today, min?)` | `{zone, since, last, days, score, max}` : douleurs en cours et leur **vraie** durée (`days` : aujourd'hui compris), le même nombre sur la carte, la fiche, chez l'élève et dans le bilan. Finie après 7 jours pleins sans être notée, ou 3 réponses « aucune » de suite ; une bonne journée au milieu ne remet pas à zéro. `longPain` : plus de 7 jours |
+| `painsOf(world, client, now)` | les douleurs d'un élève vues par son coach (`src/engine/pains.js`) : une par épisode, avec ce qu'il en a déjà vu |
+| `silenceOf(world, client, now)` | `Silence \| null` : l'élève décroche-t-il ? **La seule règle** de la carte « Décrochage », de la liste, de la fiche et de « Tout roule » (`src/engine/silence.js`) |
+| `openProposals(world, client, today)` | `Decision[]` à trancher : ni périmées (`proposalExpired`), ni fondées sur un poids que l'élève ne partage pas (plus) |
+| `shownName(world, clientOuId)` | le nom que lit le **coach** : « Julie », ou « Julie M. » quand un autre élève a le même prénom (« Julie Mo. » si l'initiale ne suffit pas). Jamais dans un texte que l'élève lit, ni dans ce qui part au copilote |
 | `recordable(exerciseId)` / `isRecordSet(set)` | un record n'a de sens que pour un exercice de la bibliothèque chargé ou compté en répétitions (pas mobilité, étirement, respiration, cardio, gainage tenu) ; `isRecordSet` = `set.pr` sur un tel exercice (filtre aussi les marques anciennes) |
 | `recordsOfSets(sets)` / `recordsOfDay(day)` | `{exerciseId, name, kg?, reps?, sec?, at?}[]` : records d'une séance ou d'une journée (séances de l'élève qui comptent, pas celles notées par le coach), un par exercice (sa meilleure série), dans l'ordre où ils ont été battus. **Seule source** de la carte « Bravo », de la phrase d'état de la fiche, du message « Séance faite » du fil et du mot « Féliciter » (NC-09) ; `recordsList` / `recordsSentence(list, when?)` / `recordsWord(n)` les disent, chacun cité (« 2 records hier : squat barre 147,5 kg × 6 et soulevé de terre 195 kg × 7. ») |
 | `greeting(ts, tz?)` | « Bonjour », ou « Bonsoir » de 18 h à 4 h (heure de la personne) : accueil du coach et de l'élève (NC-11) |
 | `mainItemsOf(session)` | `Set<itemId>` : exercices principaux, les seuls où une série peut être un record (blocs de séries seulement : les deux premiers exercices à record, plus squat, soulevé de terre, développés couché et militaire à toute place ; jamais circuit, superset, EMOM, AMRAP, intervalles, mobilité) |
 | `readinessMode(readiness, rules, opts?)` | `{mode:'normale'\|'prudente'\|'legere'\|'repos', why}` ; `opts: {sick?, zones?}` |
 | `metrics(client, days, from, to, opts?)` | `Metrics` ; `opts: {program, today, viewer:'coach'\|'eleve'}` (vue coach : consentements appliqués) ; `freeSets` = séries hors programme de la période ; `prs` : au plus un record par exercice (sa meilleure série de la période), les `PRS_MAX` (5) plus récents, dans l'ordre des dates ; `tonnagePrev`, `deload` / `prevDeload` (semaine allégée) |
-| `autoSummary(client, metrics, today)` | résumé du bilan en phrases courtes : forme du jour en mots (« Forme du jour plutôt bonne / correcte / plutôt basse en moyenne. »), jamais « /3 » |
-| `streakWeeks(agenda)` | semaines d'affilée sans séance manquée (au moins 2 séances faites) ; une séance manquée cette semaine, absence en présentiel comprise, remet à 0 |
+| `autoSummary(client, metrics, today, long?)` | résumé du bilan en phrases courtes : forme du jour en mots (« Forme du jour plutôt bonne / correcte / plutôt basse en moyenne. »), jamais « /3 » ; `long` : douleur qui dure (`longPain`), dite avec sa vraie durée |
+| `regularWeeks(world, clientId, now)` | `{weeks, last}` : semaines d'affilée sans séance manquée (au moins 2 séances faites), **sans plafond** ; une séance manquée cette semaine, ou en présentiel et pas notée, remet à 0 ; ni comptée ni cassée : une semaine de pause, ou dont aucune séance n'a eu lieu à cause du coach. Remplace `streakWeeks(agenda)`, qui s'arrêtait à 8 |
 | `nutritionFor(client, days, today, opts?)` | `{kcal, protein, floorKcal, eaten:{kcal,protein}, left:{kcal,protein}, over, why, meals, byCoach, estimated}` ; `opts: {program?, coachName?}` |
 | `clientState(world, clientId, now)` | `{tone, label, icon, sentence, detail, lastActivityAt}` (ci-dessous) |
 | `receiptsFor(world, clientId, now, opts?)` | reçus de décisions des 7 derniers jours : `{decision, canUndo, text}[]` ; `opts.by: 'eleve'` (défaut) ou `'coach'` |
@@ -113,9 +119,10 @@ Ces signatures sont figées. On peut **ajouter** des champs aux retours, jamais 
 | `pendingCheckins(world, now)` | `Checkin[]` à valider, du plus ancien au plus récent |
 | `checkinDecisions(world, checkin)` | `Decision[]` des propositions du bilan (`checkin.proposals` = ids de décisions) |
 | `weeklyCheckin(client, program, days, weekStart, rules, now, opts?)` | `{week, from, to, due, metrics:CheckinMetrics, proposals, summary:{text, by:'auto'}, notes}` (calcul pur, sans écrire) |
-| `queue(world, now, opts?)` | `Card[]` triées (§4) ; `opts.all` : toutes les cartes, masquées comprises (faites, repoussées), sans plafond — pour retrouver une carte précise |
+| `queue(world, now, opts?)` | `Card[]` triées (§4) ; `opts.all` : toutes les cartes, masquées comprises (faites, repoussées, à suivre), pour retrouver une carte précise ; `opts.split` : séances en présentiel pas notées une par une |
+| `board(world, now, opts?)` | tout l'écran « À traiter » d'un seul calcul : `{cards, seen, follow, clear}` = la file, « Déjà vus aujourd'hui », « À suivre » (`{clientId, title, sub, card}[]`), « Tout roule ». Chaque élève suivi est dans au moins une partie |
 | `decisionSentence(world, checkin)` | `string` : phrase des ajustements validés (approuvés ou appliqués) d'un bilan, « » s'il n'y en a pas : « Je baisse ta cible à 2 350 kcal par jour (−150) à partir de demain. », « La semaine prochaine sera allégée : une série de moins et des charges −10 %, pour bien récupérer. », « J'ajoute une série sur tes exercices principaux la semaine prochaine. » ; deux : une phrase (« …, et la semaine prochaine sera allégée (une série de moins, charges −10 %). ») |
-| `allClear(world, now)` | `{clientId, sentence, tone, icon}[]` : élèves actifs sans carte (« Tout roule ») |
+| `allClear(world, now)` | `board().clear` : `{clientId, sentence, tone, icon}[]`, élèves actifs sans carte, sans sujet à suivre et sans état à surveiller (« Tout roule ») |
 | `draftFor(world, cardOrRef, now)` | `string` : brouillon déterministe à afficher avec l'étiquette « modèle » (§4) |
 | `autopilot(world, from, to)` | `{count, byKind:[{kind, label, n}], minutesSaved, minutesLabel, text, label:'estimation'}` ; `from`/`to` en ms (ou clés de jour) |
 | `templatesOf(world)` | modèles : bibliothèque intégrée + programmes du coach sans `clientId` |
@@ -230,7 +237,8 @@ Coach
 | `undoDecision` | `{decisionId, by?}` | décision appliquée ou approuvée → `annulee`, état d'avant restauré |
 | `validateCheckin` | `{checkinId, reply?:{kind:'texte'\|'vocal', text?, blobId?, sec?}, ai?}` | bilan `valide` + message du coach dans le fil |
 | `ackHealth` | `{clientId}` | « Vu avec l'élève » sur le questionnaire santé (`health.coachAck`) |
-| `cardDone` / `cardLater` | `{cardId}` / `{cardId, until?}` | carte faite / repoussée à demain 4 h (fuseau du coach) |
+| `cardDone` / `cardLater` | `{cardId, how?, level?}` / `{cardId, until?}` | carte faite (`how` : `'relancer'`, `'rappel'` hors de l'app, `'vu'`, `'repondre'` ; gardé dans `log` pour une carte qui revient, §4) / repoussée à demain 4 h (fuseau du coach) |
+| `cardBack` | `{cardId}` | « Remettre » : l'état d'avant le geste. Un message parti reste dit (« Relance envoyée aujourd'hui ») ; une séance « pas eu lieu » redevient à noter |
 | `assignProgram` | `{templateId, clientIds, id?, start?:'maintenant'\|'apres_actuel'\|'AAAA-MM-JJ', name?}` | `name` (CP-17) : nom vu par ces élèves (texte court, 120 caractères au plus ; vide : celui du modèle), porté par la copie et gardé comme un réglage de l'élève quand le modèle change ; copie liée par élève (`assignedAt` = `now`, voir « Début de programme » §1), remplace le programme à partir de la prochaine séance, message `app` à l'élève ; `start` différé : voir K7 (§6). L'ancien programme passe dans `client.pastPrograms` (`{programId, from, to, schedule}`, 8 au plus : ses jours restent jugés avec son rythme, `metrics().planned` compris) |
 | `startNextProgramNow` / `cancelNextProgram` | `{clientId}` | cycle en attente : commencé tout de suite / annulé (K7, §6) |
 | `propagateTemplate` | `{templateId, clientIds?, programIds?, take?}` | nouvelle version du modèle fusionnée (trois voies) dans le programme en cours **et la copie en attente** (cycle suivant) ; `programIds` : seulement ces copies (l'éditeur d'une copie, la fiche élève) ; `take` : conflits tranchés pour le modèle. Ce que le coach a changé pour l'élève reste, voir « Propagation d'un modèle » ; une copie que la fusion ne change pas n'est pas réécrite (avec des conflits gardés : nouvelle base sans bruit, même version, aucun message) ; message par copie changée, qui compte ses vrais changements (« Programme mis à jour par Léa : 2 changements (…). Effet à ta prochaine séance. » ; copie en attente : « Ton prochain programme (« Haut / Bas », dès le 28 déc.) a été modifié. ») |
@@ -263,22 +271,41 @@ proposée), `strategie` (`calories`, `semaine_allegee`, `volume` : toujours `pro
 
 ## 4. File « À traiter »
 
-`queue(world, now) → Card[]`, triées par rang puis du plus récent au plus ancien, au plus 12, regroupées (3 bilans ou
-plus → une carte ; plusieurs hausses de charge proposées d'un même élève → une carte). Cartes masquées si
-`world.cards[id].done` ou `snoozedUntil > now`. Les ids sont **stables** (dérivés de la cause).
+`queue(world, now) → Card[]`, triées par rang puis du plus récent au plus ancien, jamais coupées (la vue replie au-delà de
+`MAX_CARDS`), regroupées (3 bilans ou plus → une carte ; plusieurs hausses de charge proposées d'un même élève → une carte ;
+séances en présentiel pas notées, K8). Dans la sécurité : un signe grave (K1), puis une douleur forte, puis le reste. Les ids
+sont **stables** (dérivés de la cause).
 
 ```js
-Card = { id, clientId, type, rank, title, why, at, actions: [{ id, label, primary? }], ref }
+Card = { id, clientId, type, rank, title, why, at, actions: [{ id, label, primary? }], ref, follow? }
 ```
+
+**Ce qui revient** (`src/engine/follow.js`). Une carte réglée pour de bon (bravo, question, bilan…) est masquée par
+`world.cards[id].done` ; reportée, par `snoozedUntil > now`. Mais un sujet dont la **cause dure** a un `follow` : élève
+silencieux, paiement en retard, forfait terminé ou dépassé, douleur, perte de poids rapide, feu vert d'un médecin attendu,
+idées noires (une seule fois).
+- La carte traitée se tait 7 jours, puis revient ; ensuite tous les 14 jours (`E.REMIND_DAYS`). Une semaine laisse le temps de
+  répondre, de payer, de refaire une séance ou de prendre un rendez-vous ; après, le coach sait, il lui faut un repère, pas une
+  alarme. Elle dit ce qui a été fait : « Relance envoyée le 17 nov., toujours rien. »
+- Elle revient **tout de suite** s'il y a du nouveau : douleur forte, deux points de plus, seuil du coach atteint, « J'ai mal »
+  pendant une séance, autre zone ; forfait terminé puis dépassé.
+- Entre-temps, le sujet est dans « À suivre » (`board().follow`), jamais dans « Tout roule » ; l'état de l'élève le dit aussi.
+- L'identifiant ne bouge pas tant que la cause dure ; la cause disparue, la carte n'existe plus.
+- État gardé : `world.cards[id] = { done, log: [{ at, how, level? }], snoozedUntil?, reopened? }`. Un ancien état (`done` seul)
+  se lit comme un geste.
+
+**Les règles vivent dans leurs modules**, lus aussi par la liste et la fiche (`clientState`) : `silence.js` (décrochage),
+`pains.js` (douleurs), `subjects.js` (signes graves, feu vert, perte rapide, argent), `presence.js` (présentiel pas noté).
+
 | Rang | type | Exemple de titre | Actions (ids) | ref |
 |---|---|---|---|---|
-| 1 | `securite` | « Julie a mal au genou (6/10) » | `repondre`*, `vu`, `remplacer`/`ouvrir` | `{kind:'douleur'\|'sante'\|'perte', date?, zone?, score?, note?, logId?, subs?}` |
+| 1 | `securite` | « Julie a mal au genou (6/10) », « Ana : douleur au genou depuis 42 jours », « Nadia attend toujours le feu vert d'un médecin » | `repondre`*, `vu`, `remplacer`/`ouvrir` | `{kind:'alerte'\|'douleur'\|'douleur_longue'\|'sante'\|'perte'\|'feu_vert', date?, zone?, score?, severe?, since?, days?, note?, logId?, subs?}` |
 | 2 | `question` | « Inès t'a écrit » | `repondre`*, `vu`, `plus_tard` | `{messageIds, excerpt, firstAt}` |
 | 3 | `bilan` | « Bilan d'Antoine à valider » / « 4 bilans à valider » | `ouvrir`*, `plus_tard` | `{checkinId}` ou `{checkinIds}` |
-| 4 | `decrochage` | « Thomas n'a rien noté depuis 3 jours » | `relancer`*, `ouvrir`, `plus_tard` | `{lastActivityAt, missed}` |
+| 4 | `decrochage` | « Thomas n'a rien noté depuis 3 jours », « Julie n'a pas fait ses 3 dernières séances » | `relancer`*, `ouvrir`, `plus_tard` | `{lastActivityAt, missed, days, quiet, again, care?}` (`again` : relances déjà parties ; `care` : signe grave ou douleur forte depuis sa dernière séance, on prend des nouvelles) |
 | 5 | `decision` | « Antoine : −150 kcal par jour ? » | `approuver`*, `refuser`, `ouvrir` | `{decisionId}` ou `{decisionIds}` |
 | 6 | `bravo` | « Karim a battu 2 records » (pourquoi : « 2 records hier : squat barre 147,5 kg × 6 et soulevé de terre 195 kg × 7. ») | `feliciter`*, `vu` | `{kind:'record'\|'regularite', exerciseId?, kg?, reps?, records?, weeks?}` |
-| 7 | `activite` | « Forfait de Sophie : 2 séances restantes » / « Paiement en retard : Thomas » / « Sophie n'est pas venue vendredi » / « Programme d'Émilie terminé dans 6 jours » / « Julie a arrêté son suivi » / « Lucas a rejoint ton suivi » | `paye`* ou `relancer`*, `noter`*, `decompter`, `nouveau_cycle`*, `prolonger`, `vu`, `plus_tard` | `{kind:'forfait'\|'paiement'\|'absence'\|'fin_programme'\|'depart'\|'arrivee', …}` (§6) |
+| 7 | `activite` | « Forfait de Sophie : 2 séances restantes » / « Thomas : 150 € en retard de 12 jours » / « Sophie : séance de vendredi pas notée » / « Programme d'Émilie terminé dans 6 jours » / « Julie a arrêté son suivi » / « Lucas a rejoint ton suivi » | `paye`* ou `relancer`*, `noter`*, `decompter`, `pas_la`, `une_par_une`, `nouveau_cycle`*, `prolonger`, `vu`, `plus_tard` | `{kind:'forfait'\|'paiement'\|'absence'\|'absences'\|'fin_programme'\|'depart'\|'arrivee', …}` (§6) |
 
 (* = `primary`). `why` est toujours rempli (« Douleur signalée pendant la séance, au-dessus de ton seuil (4).
 Exercice remplacé : Squat goblet → pont fessier, l'alternative que tu as prévue. » ; avec une note : « … Julie précise :
@@ -293,7 +320,8 @@ n'est pas dans la file ou si l'action ne s'applique pas).
   en tête dans le programme de l'élève.
 - `approuver` / `refuser` : la ou les décisions de la carte. `paye` : paiement marqué payé.
 - `plus_tard` : repoussée à demain 4 h (fuseau du coach = celui du premier élève, sinon Europe/Paris). `payload {until?}`.
-- `ouvrir` : ne change rien (navigation de l'UI).
+- `ouvrir`, `une_par_une` : ne changent rien (navigation de l'UI ; la vue déplie les séances en présentiel avec `opts.split`).
+- `pas_la` : séances en présentiel qui n'ont pas eu lieu (K8).
 
 **Brouillons** : `draftFor(world, card, now) → string` pour `repondre`, `relancer`, `feliciter` (personnel, varié,
 jamais générique). Pour la réponse à un bilan : `draftFor(world, {type:'bilan', clientId, ref:{checkinId}}, now)`, en
@@ -308,8 +336,8 @@ on ajuste une seule chose. ». Chaque phrase a au moins deux tournures, alterné
 même phrase deux semaines de suite. Pas de mot sur le poids si l'objectif n'est pas le poids ou si le corps n'est pas
 partagé.
 
-**En-tête** : `autopilot(world, weekStartMs, now)` → « Ce que l'app a géré pour toi » ; `allClear(world, now)` →
-liste « Tout roule (12) ».
+**En-tête** : `autopilot(world, weekStartMs, now)` → « Ce que l'app a géré pour toi ». **Pied** : `board(world, now)` →
+« Déjà vus aujourd'hui », « À suivre », « Tout roule (12) ».
 
 ---
 
@@ -384,8 +412,15 @@ Formes exactes des retours ; un test par contrat dans `tests/engine/contracts.te
   ex. « Malaise signalé pendant la séance : séance arrêtée. Alerte transmise à Léa. Note de Julie : « … » » (idées noires : + 3114).
 - Carte : `type: "securite"`, id `c-sec-alert-<alert.id>`, **`top: true`** (en tête de toute la file), titre « Julie a signalé un malaise »,
   actions `repondre` (« Écrire », principale) · `vu` (« Vu avec Julie ») · `ouvrir` ;
-  `ref: { kind: "alerte", alertId, alertKind, date, logId?, note? }`. Visible le jour même et le lendemain, quel que soit le consentement « forme ».
-- `E.clientState` → `label: "Sécurité"` tant que la carte n'est pas faite.
+  `ref: { kind: "alerte", alertId, alertKind, date, logId?, note? }`. Quel que soit le consentement « forme » et l'état du suivi, elle reste en
+  tête **tant que le coach ne l'a pas vue**, sans limite de temps, avec sa date (« Signalé vendredi à 18 h 12 ») : l'app a dit à l'élève que
+  son coach était prévenu (VE-01). Une douleur forte (`isSeverePain`) suit la même règle.
+- Tant qu'elle est ouverte : ni carte « Décrochage », ni relance d'argent, ni « Tout roule » ; `E.clientState` → `label: "Sécurité"`. L'alerte compte
+  comme une saisie (`lastEntryAt`).
+- Un message de l'élève porté par une alerte active (`msgId`, ou le même texte au même moment : note de fin de séance) ne fait jamais une carte
+  « Question » (`E.alertCovers(world, client)` → `Map<msgId, kind>`). Alerte retirée (`withdrawnAt`) : il revient à la file.
+- Vue, elle ne tombe pas dans « Tout roule » : un signe physique laisse la place au feu vert attendu (`c-sec-wait-…`) ; des idées noires reviennent
+  une fois, une semaine après, « Nadia : reprendre des nouvelles ».
 - Ce jour-là : `agenda.today = { kind: "repos", alert: true, why }` (physique : « Séance arrêtée : pas d'autre séance aujourd'hui.
   Avant de reprendre, demande l'avis d'un médecin. » ; idées noires : 3114) ; `E.canStartSession` → `{ ok: false }` après une alerte physique.
 - Solo : alerte rangée + séance arrêtée, aucun message.
@@ -495,11 +530,19 @@ ou aucun destinataire actif, ou pas de coach → même monde. Un message `broadc
 - Élève `format: "presentiel"`, ou `"hybride"` les jours `client.coachDays: number[]` (1 = lundi … 7 = dimanche, via `E.updateClient(w, { clientId, coachDays })`, `null` l'efface).
 - Jours fixes seulement : séance prévue non faite → jamais décalée, aucun événement ni décision, la rotation n'avance pas (la même séance
   attend le prochain rendez-vous) ; jour d'agenda `{ status: "manquee", absent: true, sessionId, name }`.
-- Carte (7 derniers jours, pas les jours « malade ») : `type: "activite"`, id `c-act-abs-<clientId>-<date>`, titres
-  « Sophie n'est pas venue vendredi » / « Gérard n'est pas venu hier » / sexe X : « Sam : pas de séance notée vendredi » ;
-  actions `noter` (principale : « Elle est venue : noter la séance » / « Il est venu : noter la séance » / « Séance faite : la noter »),
-  `decompter` (« Décompter du forfait » si forfait, « Facturer la séance » si paiement à la séance > 0 €, absente sinon), `vu` (« Vu ») ;
-  `ref: { kind: "absence", date, sessionId, sessionName }`. La carte Décrochage ignore ces jours.
+- L'app ne sait pas ce qui s'est passé (séance faite et pas notée, élève absent, ou coach absent) : elle dit « **pas notée** », jamais « n'est pas
+  venu », dans la file, la liste (`À noter`) et la fiche. Carte (pas les jours « malade ») : `type: "activite"`, id `c-act-abs-<clientId>-<date>`,
+  titre « Sophie : séance de vendredi pas notée » ; actions `noter` (principale : « Séance faite : la noter »), `decompter` (« Décompter du
+  forfait » si forfait, « Facturer la séance » si paiement à la séance > 0 €, absente sinon), `pas_la` (« Pas eu lieu »), `vu` sans rien à
+  décompter ; `ref: { kind: "absence", date, sessionId, sessionName }`. La carte Décrochage ignore ces jours.
+- Durée : 7 jours **de travail du coach**. Le délai ne court pas tant qu'il n'a rien noté pour personne depuis cette séance (35 jours au plus) :
+  au retour de vacances, toutes les séances de la période sont là, et une première séance notée ne les efface pas.
+- Deux élèves, ou trois séances : **une seule carte** (`c-act-abs-groupe-<hash>`, sans état à elle), « 6 séances en présentiel pas notées »,
+  `ref: { kind: "absences", cardIds, clientIds, items: [{ id, clientId, date }], from, to }` ; actions `pas_la` (« Je n'étais pas là »), `une_par_une`,
+  `plus_tard`. Le geste principal est « Je n'étais pas là » si le coach n'a rien noté depuis la première, sinon « Une par une ».
+- `E.resolveCard(…, "pas_la")` : `day.cancelled = { by: "coach", at }` : jour neutre (agenda `{ kind: "repos", cancelled: true, name }`, bilans, série),
+  rien de décompté. « Remettre » rend l'état d'avant. Une séance notée ensuite quand même compte.
+- `E.absenceKnown(world, clientId, date)` : le coach a dit que l'élève manquait (décomptée, facturée, « Vu ») ; la fiche dit alors « Manquée ».
 - `E.resolveCard(…, "decompter")` : forfait `sessionsUsed + 1` (le jour est gardé dans `billing.absences`), ou paiement « en attente » id
   `pay_abs_<clientId>_<date>` ; une seule fois par date, carte faite. `E.cardBack` (« Remettre ») la rend : une séance de moins au compte, ou le
   paiement en attente retiré ; déjà encaissé, il reste (`E.absenceCharge(c, date)` dit avant ce qui sera rendu).
@@ -615,7 +658,7 @@ Jamais un montant demandé deux fois, jamais un montant dû qui disparaît sans 
   monde ne l'est plus qu'une.
 
 ### Divers livrés
-- `checkin.notes?: string[]` (voir K6). `Card.top?: boolean` (K1). `Message.broadcast?: true` (K3).
+- `checkin.notes?: string[]` (voir K6). `Card.top?: boolean` (K1). `Card.follow?`, `CardState.log?`, `CardState.reopened?` (§4). `Day.cancelled?` (K8). `Message.broadcast?: true` (K3).
 - `E.progressOf`, `E.awaitingInvite`, `E.replyHoursOf`, `E.targetFor`, `E.weekIntake`, `E.coachTargetsOf` exportés.
 
 ### Fiche corrigée en route, séance reprise, promesse de réponse (C16, C17)

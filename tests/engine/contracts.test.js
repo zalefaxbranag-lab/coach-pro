@@ -90,9 +90,9 @@ test("K1 reportAlert : séance arrêtée, alerte rangée, événement, carte Sé
   assert.ok(pain, "la carte douleur est là, consentement « forme » coupé ou non");
   const both = E.resolveCard(seen, pain.id, "vu", at + 200000);
   assert.notEqual(E.clientState(both, "julie", at + 240000).label, "Sécurité");
-  // Le lendemain matin, la carte est encore là (hier), plus après-demain.
-  assert.ok(E.queue(n, T(addDays(MON, 1), 9)).some(c => c.id === q[0].id));
-  assert.ok(!E.queue(n, T(addDays(MON, 2), 9)).some(c => c.id === q[0].id));
+  // Pas vue par le coach : la carte reste en tête, le lendemain comme trois semaines après, avec sa date (VE-01).
+  for (const d of [1, 2, 10, 21]) assert.equal(E.queue(n, T(addDays(MON, d), 9))[0].id, q[0].id, `${d} jours après`);
+  assert.match(E.queue(n, T(addDays(MON, 3), 9))[0].why, /^Signalé lundi à 18 h 12, séance arrêtée\./);
 });
 
 test("K1 reportAlert : idées noires (3114), hors séance, et en solo (arrêt seulement, aucun message)", () => {
@@ -538,7 +538,7 @@ test("rythme souple : une séance faite compte comme prévue (jamais « 1 faite 
 
 /* ================= K8 ================= */
 
-test("K8 absence en présentiel : rien de décalé, carte « n'est pas venue », décompter du forfait (une fois)", () => {
+test("K8 présentiel pas noté : rien de décalé, carte « pas notée » (jamais « n'est pas venue »), décompter du forfait (une fois)", () => {
   let w = joined({ format: "presentiel" });
   w = E.setBilling(w, { clientId: "julie", formula: "forfait", price: 480, sessionsTotal: 10, sessionsUsed: 4 }, T(MON, 9));
   w = E.logSessionForClient(w, { clientId: "julie", date: MON }, T(MON, 20));
@@ -557,10 +557,10 @@ test("K8 absence en présentiel : rien de décalé, carte « n'est pas venue »,
   assert.equal(absent[1].sessionId, absent[0].sessionId);
   assert.equal(ag.next?.sessionId, absent[0].sessionId);
   const cards = E.queue(w, now).filter(c => c.ref && c.ref.kind === "absence");
-  assert.deepEqual(cards.map(c => c.title), ["Julie n'est pas venue hier", "Julie n'est pas venue mercredi"]);
+  assert.deepEqual(cards.map(c => c.title), ["Julie : séance de vendredi pas notée", "Julie : séance de mercredi pas notée"]);
   const c = cards[0];
   assert.equal(c.id, `c-act-abs-julie-${fri}`);
-  assert.deepEqual(c.actions, [{ id: "noter", label: "Elle est venue : noter la séance", primary: true }, { id: "decompter", label: "Décompter du forfait" }, { id: "vu", label: "Vu" }]);
+  assert.deepEqual(c.actions, [{ id: "noter", label: "Séance faite : la noter", primary: true }, { id: "decompter", label: "Décompter du forfait" }, { id: "pas_la", label: "Pas eu lieu" }]);
   assert.deepEqual(c.ref, { kind: "absence", date: fri, sessionId: absent[1].sessionId, sessionName: absent[1].name });
   assert.equal(E.resolveCard(w, c.id, "noter", now), w, "noter : la vue ouvre « Séance faite avec moi »");
   const d1 = E.resolveCard(w, c.id, "decompter", now);
@@ -571,17 +571,17 @@ test("K8 absence en présentiel : rien de décalé, carte « n'est pas venue »,
   const noted = E.logSessionForClient(w, { clientId: "julie", date: fri }, now);
   assert.ok(!E.queue(noted, now + 1000).some(x => x.id === c.id));
   assert.ok(!E.agendaFor(noted, "julie", now + 1000)?.days.some(d => d.date === fri && d.absent));
-  // Masculin, neutre, paiement à la séance.
+  // Paiement à la séance, abonnement : le même titre pour tout le monde, sans supposer qui n'est pas venu.
   const m = E.updateClient(E.setBilling(w, { clientId: "julie", formula: "seance", price: 55 }, now), { clientId: "julie", sex: "M", firstName: "Gérard" }, now);
   const cm = E.queue(m, now).find(x => x.id === c.id);
-  assert.equal(cm?.title, "Gérard n'est pas venu hier");
-  assert.deepEqual(cm?.actions.map(a => a.label), ["Il est venu : noter la séance", "Facturer la séance", "Vu"]);
+  assert.equal(cm?.title, "Gérard : séance de vendredi pas notée");
+  assert.deepEqual(cm?.actions.map(a => a.label), ["Séance faite : la noter", "Facturer la séance", "Pas eu lieu"]);
   const paid = E.resolveCard(m, c.id, "decompter", now);
   assert.ok(E.clientOf(paid, "julie")?.billing.payments.some(p => p.id === `pay_abs_julie_${fri}` && p.amount === 55 && p.status === "en_attente"));
   const x = E.updateClient(E.setBilling(w, { clientId: "julie", formula: "mensuel", price: 150 }, now), { clientId: "julie", sex: "X", firstName: "Sam" }, now);
   const cx = E.queue(x, now).find(y => y.id === c.id);
-  assert.equal(cx?.title, "Sam : pas de séance notée hier");
-  assert.deepEqual(cx?.actions.map(a => a.id), ["noter", "vu"], "mensuel : rien à décompter");
+  assert.equal(cx?.title, "Sam : séance de vendredi pas notée");
+  assert.deepEqual(cx?.actions.map(a => a.id), ["noter", "pas_la", "vu"], "mensuel : rien à décompter");
   // Hybride : seuls les jours avec le coach (vendredi) ; le mercredi à distance suit la règle (décalé). Elle a déjà
   // commencé (séance du lundi) : avant la toute première séance, aucune règle ne s'applique (ED-18).
   const h0 = E.updateClient(joined({ format: "hybride" }), { clientId: "julie", coachDays: [5] }, T(MON, 9, 30));

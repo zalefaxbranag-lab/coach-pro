@@ -11,7 +11,7 @@
 import { useState, useRef, useEffect } from "../../lib/html.js";
 import { detectDangerIn, freeTexts, COACH_DANGER_NOTE } from "../../ai/safety.js";
 import { FLAGS, LS_PREFIX } from "../../config.js";
-import { clientOf, daysOf, programFor, todayOf, metrics, agendaFor, dayWord, checkinDecisions, doneOf, freshCheckin, activeAlertsOf } from "../../engine/index.js";
+import { clientOf, daysOf, programFor, todayOf, metrics, agendaFor, dayWord, checkinDecisions, doneOf, freshCheckin, alertCovers, shownName } from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
 import { mondayOf, addDays, fmtDM } from "../../lib/dates.js";
 import { kg as fmtKg, num, signed } from "../../lib/format.js";
@@ -147,8 +147,10 @@ export function copilotFacts(w, clientId, now, card) {
   const facts = [];
   // Titre et détail d'une carte, sauf argent et sécurité (zone d'une douleur, alerte, santé : rien de cela ne part).
   if (card && card.type !== "activite" && card.type !== "securite") {
-    facts.push(card.title);
-    if (card.type !== "question") facts.push(card.why);
+    // Le prénom seul : l'initiale du nom (deux élèves du même prénom) est pour le coach, elle ne part pas.
+    const shown = shownName(w, c), plain = (/** @type {string} */ t) => (shown && shown !== c.firstName ? t.split(shown).join(c.firstName) : t);
+    facts.push(plain(card.title));
+    if (card.type !== "question") facts.push(plain(card.why));
   }
   if (c.goal && c.goal.label) facts.push(`objectif : ${c.goal.label}`);
   const ag = agendaFor(w, clientId, now);
@@ -274,7 +276,7 @@ export function prefetchBilan(w, chk, now) {
 
 /**
  * Message grave mis de côté pour une réponse à une question (N-08) : le message de l'élève qui a levé une alerte encore
- * active (aujourd'hui ou hier) est porté par la carte Sécurité, pas par la carte Question. Quand le coach répond aux
+ * active (`alertCovers`, la règle de la file) est porté par la carte Sécurité, pas par la carte Question. Quand le coach répond aux
  * autres messages, le copilote ne le reçoit pas (il aide pour le reste) et la feuille dit où il est. Rien n'est mis
  * de côté hors d'une carte Question, ni quand le message grave fait partie de ceux auxquels le coach répond : le
  * copilote reste alors coupé.
@@ -287,15 +289,10 @@ export function alertAside(w, clientId, now, card) {
   const c = clientOf(w, clientId);
   if (!c || !card || card.type !== "question" || card.clientId !== clientId) return out;
   const answered = new Set(card.ref && Array.isArray(card.ref.messageIds) ? card.ref.messageIds : []);
-  const days = daysOf(w, clientId);
-  const today = todayOf(c, now);
-  for (const d of [addDays(today, -1), today]) {
-    for (const al of activeAlertsOf(days[d])) {
-      const id = /** @type {any} */ (al).msgId;
-      if (typeof id !== "string" || !id || answered.has(id)) continue;
-      out.ids.add(id);
-      if (!out.kinds.includes(al.kind)) out.kinds.push(al.kind);
-    }
+  for (const [id, kind] of alertCovers(w, c)) {
+    if (answered.has(id)) continue;
+    out.ids.add(id);
+    if (!out.kinds.includes(kind)) out.kinds.push(kind);
   }
   return out;
 }

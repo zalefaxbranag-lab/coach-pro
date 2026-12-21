@@ -651,3 +651,12 @@
 /* Séances passées : une ligne par séance, ouvrable. */
 .ca-past > li { list-style: none; position: relative; }
 .ca-past > li + li::before { content: ""; position: absolute; left: 14px; right: 0; top: 0; height: 1px; background: var(--line); }
+
+/* lot v4-file : « À suivre », carte de plusieurs séances en présentiel pas notées */
+.ca-follow-note { margin: 0 4px 10px; }
+.ca-qtile { width: 40px; height: 40px; border-radius: 50%; }
+.ca-qtile.s { width: 30px; height: 30px; }
+.ca-qtile.s svg { width: 16px; height: 16px; }
+/* iPhone SE : l'étiquette, « Nouveau », l'âge et « Plus tard » ne tiennent pas sur une ligne ; « Nouveau » suffit. */
+@container screen (max-width: 359px) { .ca-qtop:has(.badge.solid) .ca-qage { display: none; } .ca-qtop:has(.badge.solid) .ca-later { margin-left: auto; } }
+/* /lot v4-file */

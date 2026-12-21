@@ -1,0 +1,181 @@
+// @ts-check
+/**
+ * Les douleurs d'un élève, vues par son coach (C07, VE-01) : une par zone et par épisode (`painEpisode`, readiness.js),
+ * avec ce que le coach en a déjà vu. Lues par la carte Sécurité, la liste, la fiche et « Tout roule » : même durée, même
+ * note.
+ * - Un signal (note au seuil du coach ou au-dessus, ou douleur forte) reste dans la file tant qu'il n'est pas vu : l'app a
+ *   dit à l'élève que son coach était prévenu. Une douleur forte n'a pas de limite ; un signal plus léger, `SIGNAL_DAYS`.
+ * - Une carte vue ne revient pas chaque matin parce que la même douleur est notée au même niveau. Elle revient quand il y
+ *   a du nouveau : une douleur forte, une note nettement plus haute (`PAIN_STEP` points), le seuil du coach atteint,
+ *   « J'ai mal » pendant une séance, une autre zone ; sinon au rappel (follow.js), tant que la douleur dure.
+ * - Consentement : forme pas partagée, le coach ne sait que les signaux ; la durée se compte sur eux seuls.
+ */
+import { painListOf, painEpisode, painFree, isLongPain, isSeverePain, zoneAu, SEVERE_PAIN } from "./readiness.js";
+import { rulesOf, daysOf, todayOf, tzOf, gap, shift, logsOf, isNum, isKey, at, dayWord, endDot } from "./util.js";
+import { arr } from "./ops.js";
+import { followOf, gesturesOf, hiddenAs } from "./follow.js";
+
+/** @typedef {import("../lib/types.js").World} World */
+/** @typedef {import("../lib/types.js").Client} Client */
+/** @typedef {import("../lib/types.js").Day} Day */
+/** @typedef {import("../lib/types.js").Gesture} Gesture */
+/** Une note de douleur du journal. @typedef {{ date:string, zone:string, score:number, note?:string, severe:boolean }} PainEntry */
+/** La même, vue par le coach. `signal` : transmise quoi qu'il arrive (seuil atteint, ou forte) ; `during` : pendant une
+ *   séance. @typedef {PainEntry & { at:number, signal:boolean, during:boolean }} PainNote */
+/**
+ * `note` : la note montrée ; `latest` : ce que l'élève a dit depuis (null : rien de plus récent ; score 0 : « aucune
+ * douleur ») ; `days` : durée de l'épisode ; `long` : plus de 7 jours ; `past` : finie ; `shown` : la carte est dans la file.
+ * @typedef {{ id:string, zone:string, since:string, days:number, max:number, long:boolean, past:boolean, note:PainNote,
+ *   latest:{date:string, score:number}|null, follow:import("../lib/types.js").Follow, shown:boolean }} PainSubject
+ */
+
+/** « Nettement plus forte » : deux points de plus que ce que le coach a vu. */
+export const PAIN_STEP = 2;
+/** Un signal pas vu qui n'est pas une douleur forte se rappelle deux semaines (des vacances) ; une douleur forte, toujours. */
+export const SIGNAL_DAYS = 14;
+
+/** Le cran d'une note : une douleur forte par ses signes (« je ne peux plus appuyer ») vaut au moins 8. @param {PainNote} n */
+const levelOf = n => (n.severe ? Math.max(SEVERE_PAIN, n.score) : n.score);
+
+/** Toutes les douleurs du journal, de la plus ancienne à la plus récente (mémo : le journal est immuable). @type {WeakMap<object, PainEntry[]>} */
+const ENTRIES = new WeakMap();
+/** @param {Record<string, Day>} days @returns {PainEntry[]} */
+function entriesOf(days) {
+  let v = ENTRIES.get(days);
+  if (!v) {
+    v = [];
+    for (const date in days) {
+      const r = /** @type {any} */ (days[date] && days[date].readiness);
+      if (r && (r.pain || r.pains) && isKey(date)) for (const p of painListOf(r)) v.push({ date, ...p, severe: isSeverePain(p.score, p.note) });
+    }
+    v.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+    ENTRIES.set(days, v);
+  }
+  return v;
+}
+
+/** Jours où une douleur forte est notée (l'app a dit « pas de séance aujourd'hui »), dans l'ordre. @param {Record<string, Day>} days */
+export const severeDays = days => entriesOf(days).filter(e => e.severe).map(e => e.date);
+
+/** Une note telle que le coach la voit : son heure, et si elle arrive pendant une séance. @param {World} world @param {Client} c @param {Day} day @param {PainEntry} e @param {number} threshold @returns {PainNote} */
+function noteOf(world, c, day, e, threshold) {
+  // Heure du signal : celle de l'événement du fil (« J'ai mal »), sinon celle de la forme du jour.
+  const said = arr(world.messages).reduce((x, m) => (m && m.clientId === c.id && m.from === "app" && m.ref && m.ref.id === `pain_${e.date}_${e.zone}` ? Math.max(x, m.at) : x), 0);
+  const t = said || (day.readiness && isNum(day.readiness.at) ? day.readiness.at : at(e.date, 9, 0, tzOf(c)));
+  return { ...e, at: t, signal: e.severe || e.score >= threshold, during: logsOf(day).some(l => isNum(l.startedAt) && l.startedAt <= t && (!isNum(l.endedAt) || l.endedAt >= t)) };
+}
+
+/**
+ * Douleurs d'un élève à montrer au coach, ou déjà vues mais toujours là ; la plus forte d'abord.
+ * @param {World} world @param {Client} c @param {number} now @returns {PainSubject[]}
+ */
+export function painsOf(world, c, now) {
+  const days = daysOf(world, c.id), today = todayOf(c, now);
+  const threshold = rulesOf(world, c.id).painThreshold;
+  const min = c.consent && c.consent.forme === false ? threshold : 0;
+  const all = entriesOf(days);
+  /** Notes par épisode (la même zone, sans interruption), lues de la plus récente à la plus ancienne : une note comprise
+   * entre le début et la fin d'un épisode déjà trouvé en fait partie. @type {{ zone:string, since:string, list:PainEntry[] }[]} */
+  const groups = [];
+  for (let i = all.length - 1; i >= 0; i--) {
+    const e = all[i];
+    if (e.date > today || !(e.severe || (e.score >= min && gap(e.date, today) <= SIGNAL_DAYS))) continue;
+    const g = groups.find(x => x.zone === e.zone && e.date >= x.since);
+    if (g) { g.list.unshift(e); continue; }
+    const ep = painEpisode(days, e.date, e.zone, min);
+    if (ep) groups.push({ zone: e.zone, since: ep.since, list: [e] });
+  }
+  /** @type {PainSubject[]} */
+  const out = [];
+  for (const { zone, since, list } of groups) {
+    const last = list[list.length - 1].date;
+    const id = `c-sec-pain-${c.id}-${since}-${zone}`;
+    const legacy = legacyGestures(world, c.id, zone, since, last);
+    const own = [...gesturesOf(world.cards && world.cards[id]), ...legacy].sort((a, b) => a.at - b.at);
+    const seen = own[own.length - 1];
+    const cur = painEpisode(days, today, zone, min);
+    const past = !cur || cur.since !== since;
+    // Vue, et finie depuis : plus rien à dire (chaque ancienne douleur forte s'arrête ici).
+    if (seen && past && gap(last, today) > 1) continue;
+    const ep = /** @type {import("./readiness.js").PainEpisode} */ (past ? painEpisode(days, last, zone, min) : cur);
+    const notes = list.map(e => noteOf(world, c, days[e.date], e, threshold));
+    const long = isLongPain(ep);
+    /** Cran vu lors d'un geste d'avant `level` : la note connue à ce moment-là. @param {Gesture} g */
+    const seenLevel = g => (isNum(g.level) ? g.level : levelOf(notes.filter(n => n.at <= g.at).pop() || notes[0]));
+    /** Du nouveau depuis ce geste ? @param {PainNote} n @param {Gesture} g */
+    const isNews = (n, g) => n.at > g.at && (n.severe || (n.signal && n.during) || levelOf(n) >= seenLevel(g) + PAIN_STEP || (n.signal && seenLevel(g) < threshold));
+    const news = seen ? notes.filter(n => isNews(n, seen)) : [];
+    const signals = seen ? news : notes.filter(n => n.signal);
+    // Rien vu : il faut un signal, ou une douleur qui dure. Déjà vu : du nouveau, ou une douleur toujours là (une douleur
+    // courte que l'élève ne note plus depuis trois jours est finie pour le coach qui l'a vue).
+    if (seen ? !news.length && (past || (!long && gap(last, today) > 2)) : !signals.length && (past || !long)) continue;
+    const note = signals.filter(n => n.severe).pop() || signals.filter(n => n.signal).pop() || signals[signals.length - 1] || notes[notes.length - 1];
+    const follow = followOf(world, id, { others: legacy, level: levelOf(note), worse: () => news.length > 0 });
+    out.push({
+      id, zone, since, days: past ? ep.days : gap(since, today) + 1, max: ep.max, long, past, note, latest: latestOf(days, note, today, min), follow,
+      shown: !hiddenAs(world, /** @type {any} */ ({ id, follow }), now),
+    });
+  }
+  return out.sort((a, b) => levelOf(b.note) - levelOf(a.note) || b.note.at - a.note.at);
+}
+
+/** Une douleur forte que le coach n'a pas encore vue passe avant toute relance (VE-01). @param {World} world @param {Client} c @param {number} now */
+export const severeUnseen = (world, c, now) => painsOf(world, c, now).some(p => p.shown && p.note.severe);
+
+/**
+ * Ce que l'élève a dit de cette douleur après la note montrée : une autre note, ou « aucune douleur » (score 0). null :
+ * rien de plus récent, ou pas partagé.
+ * @param {Record<string, Day>} days @param {PainNote} note @param {string} today @param {number} min
+ */
+function latestOf(days, note, today, min) {
+  for (let d = today; d > note.date; d = shift(d, -1)) {
+    const r = days[d] && days[d].readiness;
+    if (!r) continue;
+    const p = painListOf(r).find(x => x.zone === note.zone);
+    if (p && (p.score >= min || isSeverePain(p.score, p.note))) return { date: d, score: p.score };
+    if (min === 0 && painFree(r)) return { date: d, score: 0 };
+  }
+  return null;
+}
+
+/**
+ * Gestes faits sur les cartes d'avant (une par jour de douleur, une par « douleur de plus de 7 jours ») : la même douleur,
+ * déjà vue. @param {World} world @param {string} id @param {string} zone @param {string} since @param {string} last
+ * @returns {Gesture[]}
+ */
+function legacyGestures(world, id, zone, since, last) {
+  const cards = world.cards || {};
+  /** @type {Gesture[]} */
+  const out = [];
+  for (let d = since; d <= last; d = shift(d, 1)) {
+    if (d !== since) out.push(...gesturesOf(cards[`c-sec-pain-${id}-${d}-${zone}`]));
+    out.push(...gesturesOf(cards[`c-sec-long-${id}-${zone}-${d}`]));
+  }
+  return out;
+}
+
+/** Plus de douleur depuis la note montrée ? @param {PainSubject} p */
+export const painOver = p => p.past || (!!p.latest && p.latest.score === 0);
+
+/**
+ * Titre de la carte : « Ana a mal au genou (5/10) », « …, depuis 42 jours », « Ana : douleur au genou depuis 42 jours » ;
+ * une douleur forte lue plus tard dit son jour (« Hugo : douleur forte au genou (9/10) mardi »).
+ * @param {PainSubject} p @param {string} first @param {string} today
+ */
+export function painTitle(p, first, today) {
+  const au = zoneAu(p.zone), n = `${p.note.score}/10`, since = p.long && !painOver(p) ? `, depuis ${p.days} jours` : "";
+  if (p.note.severe) return `${first} : douleur forte ${au} (${n})${since || (p.note.date === today ? "" : ` ${dayWord(p.note.date, today)}`)}`;
+  if (p.note.signal) return `${first} a ${painOver(p) ? "eu mal" : "mal"} ${au} (${n})${since}`;
+  return `${first} : douleur ${au} depuis ${p.days} jours`;
+}
+
+/**
+ * La même chose en une phrase, pour la liste et la fiche : « Ana a mal au genou (5/10) aujourd'hui. », « … depuis hier. »,
+ * « Ana signale une douleur au genou depuis 42 jours. » @param {PainSubject} p @param {string} first @param {string} today
+ */
+export function painSentence(p, first, today) {
+  const au = zoneAu(p.zone), n = `(${p.note.score}/10)`, day = dayWord(p.note.date, today);
+  if (painOver(p)) return endDot(`${first} a eu mal ${au} ${n} ${day}`);
+  if (p.long) return p.note.signal ? `${first} a mal ${au} ${n} depuis ${p.days} jours.` : `${first} signale une douleur ${au} depuis ${p.days} jours.`;
+  return endDot(`${first} a mal ${au} ${n} ${p.note.date === today ? day : `depuis ${day}`}`);
+}

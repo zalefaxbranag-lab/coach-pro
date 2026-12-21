@@ -140,7 +140,8 @@ function ReadinessForm({ base, mode, me, plan, top }) {
       for (const x of after.substitutions) if (!plan.substitutions.some(b => b.itemId === x.itemId && b.to === x.to)) changes.push(x.why);
       for (const x of after.removed) if (!plan.removed.some(b => b.itemId === x.itemId)) changes.push(x.why);
     }
-    const coachAware = !!coach && !!pain && E.queue(token, at).some(c => c.type === "securite" && c.clientId === me.id && c.ref && c.ref.kind === "douleur");
+    // `all` : une douleur que le coach a déjà vue n'a plus de carte dans sa file, mais il la suit (C07).
+    const coachAware = !!coach && !!pain && E.queue(token, at, { all: true }).some(c => c.type === "securite" && c.clientId === me.id && c.ref && c.ref.kind === "douleur");
     const severe = !!after && !!after.agenda.today.painStop && !!z && sc !== null ? { zone: z, score: sc } : undefined;
     setResult({ mode: after ? after.mode : plan.mode, modeWhy: after ? after.modeWhy : "", kind: after ? after.kind : plan.kind, changes, coachAware,
       consult: after ? after.consult : undefined, severe });

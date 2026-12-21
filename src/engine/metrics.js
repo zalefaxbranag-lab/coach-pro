@@ -6,10 +6,11 @@
  */
 import { scheduleOf, moveAt, pastRhythms, pairMadeUp } from "./agenda.js";
 import { isNum, roundTo, mean, dn, kn, wdn, mondayDn, isKey, logsOf, setsOf, countsForAgenda, programStart, awaitingInvite, hasCounted, sessionOf, inPersonOn } from "./util.js";
-import { painOf } from "./readiness.js";
+import { painListOf } from "./readiness.js";
 import { isRecordSet } from "./progression.js";
 import { activeMinutes, setCounts } from "./session.js";
 import { pausesOf, offIn } from "./pause.js";
+import { alertsOf } from "./alerts.js";
 
 /** @typedef {import("../lib/types.js").Client} Client */
 /** @typedef {import("../lib/types.js").Program} Program */
@@ -91,7 +92,7 @@ const isFree = e => !!e && typeof e === "object" && typeof e.id === "string" && 
 export function dayHasEntry(d) {
   if (!d) return false;
   if (d.readiness || d.weight || d.sick || d.cycle || (Array.isArray(d.meals) && d.meals.length) || (d.habits && Object.keys(d.habits).length)) return true;
-  if (freeOf(d).some(e => e.by !== "coach")) return true;
+  if (freeOf(d).some(e => e.by !== "coach") || alertsOf(d).length) return true;
   return logsOf(d).some(l => l.by !== "coach" && (setsOf(l).length > 0 || l.status === "faite"));
 }
 /** Dernier instant d'une saisie de l'élève dans une journée (0 si aucune). @param {Day|undefined} d */
@@ -104,6 +105,7 @@ export function lastEntryAt(d) {
   if (d.weight) up(d.weight.at);
   for (const m of Array.isArray(d.meals) ? d.meals : []) up(m && m.at);
   for (const e of freeOf(d)) if (e.by !== "coach") up(e.at);
+  for (const a of alertsOf(d)) up(a.at); // un signe grave signalé : l'élève a donné signe de vie (VE-01)
   for (const l of logsOf(d)) {
     if (l.by === "coach") continue;
     for (const s of setsOf(l)) up(s.at);
@@ -149,7 +151,7 @@ export function plannedIn(client, program, days, from, to, today) {
         const mv = moveAt(days, kn(d), today);
         const due = mv ? mv.kind === "in" : s.days.includes(wdn(d));
         for (let i = countedOn(day) - (due ? 1 : 0); i > 0; i--) extra.push(d);
-        if (!due || (day && day.sick)) continue;
+        if (!due || (day && (day.sick || (day.cancelled && !hasCounted(day))))) continue; // malade, ou pas eu lieu (presence.js)
         const done = hasCounted(day);
         if (d === t && !done) continue;
         planned++;
@@ -264,8 +266,7 @@ export function metrics(client, days, from, to, opts = {}) {
       if (isNum(r.sleep) && r.sleep >= 1 && r.sleep <= 3) sleeps.push(r.sleep);
       if (isNum(r.energy) && r.energy >= 1 && r.energy <= 3) energies.push(r.energy);
       if (isNum(r.sleep) && isNum(r.energy)) forms.push((r.sleep + r.energy) / 2);
-      const p = painOf(r);
-      if (p && p.score > 0) pains.push(p.note ? { zone: p.zone, score: p.score, date: key, note: p.note } : { zone: p.zone, score: p.score, date: key });
+      for (const p of painListOf(r)) pains.push({ zone: p.zone, score: p.score, date: key, ...(p.note ? { note: p.note } : {}) }); // une par zone
     }
     if (showFood && Array.isArray(day.meals) && day.meals.length) {
       mealsDays++;

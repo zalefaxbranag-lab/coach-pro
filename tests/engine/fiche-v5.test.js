@@ -101,7 +101,7 @@ test("C17 format : le silence se compte depuis le changement, séances notées p
   for (const k of [D(14), D(15), D(16)]) assert.ok(!cards(w, k).some(c => c.type === "decrochage"), `${k} : pas d'alerte`);
   const late = cards(w, D(18)).find(c => c.type === "decrochage");
   assert.equal(late?.title, "Sophie n'a rien noté depuis le passage à distance, il y a 4 jours");
-  assert.equal(E.clientState(E.syncWorld(w, T(D(18), 9)), "sophie", T(D(18), 9)).sentence, "Sophie n'a rien noté depuis 4 jours.");
+  assert.equal(E.clientState(E.syncWorld(w, T(D(18), 9)), "sophie", T(D(18), 9)).sentence, "Sophie n'a rien noté depuis le passage à distance, il y a 4 jours.", "la liste dit comme la carte");
   // Une séance faite seule : plus rien.
   assert.ok(!cards(train(w, D(16)), D(18)).some(c => c.type === "decrochage"));
 });

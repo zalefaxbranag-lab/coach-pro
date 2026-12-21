@@ -36,7 +36,7 @@ import { arr, newId } from "./ops.js";
 /** @typedef {import("../lib/types.js").SessionLog} SessionLog */
 /** @typedef {import("../lib/types.js").PayKind} PayKind */
 
-/** Absences des forfaits d'avant gardées en mémoire, en jours (la carte d'une absence vit 7 jours, une séance se note jusqu'à 30 jours après). */
+/** Absences des forfaits d'avant gardées en mémoire, en jours (une séance en présentiel se note jusqu'à `AWAY_MAX` jours après, presence.js). */
 const KEEP_BEFORE = 60;
 /** Séances des forfaits d'avant, et séances offertes, gardées en mémoire (les plus récentes). */
 const KEEP_LOGS = 40;

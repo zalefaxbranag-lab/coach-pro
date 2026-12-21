@@ -620,7 +620,7 @@ test("départ d'un élève au forfait dépassé : la carte dit les séances enco
   // « Arrêté 13 jours » : au-delà d'une semaine, le jour, jamais une durée.
   const later = /** @type {any} */ (E.queue(w, T("2027-01-03", 10), { all: true }).find(x => x.ref && x.ref.kind === "depart"));
   assert.match(sp(card.why), /^Arrêté ce matin, 9 h 00, depuis son app\./);
-  assert.match(sp(later.why), /^Arrêté le 21 déc\., depuis son app\./);
+  assert.match(sp(later.why), /^Arrêté le 21 déc\. à 9 h 00, depuis son app\./);
   // Le coach termine lui-même le suivi en facturant ses séances en plus.
   const end = E.setClientStatus(E.billOver(missed({ sessionsUsed: 13 }), { clientId: "tom" }, T(DAY)), { clientId: "tom", status: "termine" }, T(DAY));
   assert.deepEqual([pays(end), agree(end, T("2027-01-10")).late], [[`${DAY} 135 en_attente 3 séances au-delà du forfait`], 135]);

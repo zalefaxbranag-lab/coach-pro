@@ -112,6 +112,20 @@ export function painOf(r) {
   return out;
 }
 
+/**
+ * Toutes les douleurs notées ce jour-là, une par zone, la plus forte d'abord : `pains` (présent dès qu'il y en a deux),
+ * sinon `pain`, sinon aucune. Les notes à 0 et les entrées abîmées sont retirées.
+ * @param {Readiness|null|undefined} r @returns {{zone:string, score:number, note?:string}[]}
+ */
+export function painListOf(r) {
+  const many = /** @type {any} */ (r && /** @type {any} */ (r).pains);
+  if (!Array.isArray(many) || !many.length) { const p = painOf(r); return p && p.score > 0 ? [p] : []; }
+  /** @type {Map<string, {zone:string, score:number, note?:string}>} */
+  const by = new Map();
+  for (const p of many.map(x => painOf(/** @type {any} */ ({ pain: x })))) if (p && p.score > 0 && !(by.has(p.zone) && /** @type {{score:number}} */ (by.get(p.zone)).score >= p.score)) by.set(p.zone, p);
+  return [...by.values()].sort((a, b) => b.score - a.score);
+}
+
 /** Forme moyenne (nuit difficile ou peu d'énergie) : en mots simples, sans « avant l'échec » (EN-10). */
 export const AVERAGE_FORM = "Forme moyenne : séance normale. Arrête chaque série quand tu pourrais encore en faire 2 ou 3 : ça doit rester faisable.";
 
@@ -179,25 +193,85 @@ export function formWhy(sleep, energy) {
   return said ? `${said[0].toUpperCase()}${said.slice(1)} : séance normale.` : "Séance normale.";
 }
 
+/* ================= Depuis quand ? (C07) ================= */
+
 /**
- * Douleur qui dure : même zone signalée sur plus de 7 jours (14 derniers jours), encore signalée ces 2 derniers jours.
- * @param {Record<string, import("../lib/types.js").Day>} days @param {string} today
- * @returns {{zone:string, since:string, last:string, max:number}|null}
+ * Une douleur est finie, et la suivante est une nouvelle douleur, après :
+ * - `PAIN_GAP` jours pleins sans être notée (quelqu'un qui remplit sa forme une fois par semaine garde la même douleur) ;
+ * - ou `PAIN_CLEARS` réponses « aucune douleur » de suite. Une bonne journée au milieu ne remet pas le compte à zéro : elle
+ *   va et vient, c'est la même. Un jour où une autre zone est notée ne dit rien de celle-ci.
  */
-export function longPain(days, today) {
-  const t = dn(today);
-  /** @type {Map<string, {first:number, last:number, max:number}>} */
-  const z = new Map();
-  for (let d = t - 14; d <= t; d++) {
-    const p = painOf(days[kn(d)] && days[kn(d)].readiness);
-    if (!p || p.score <= 0) continue;
-    const e = z.get(p.zone) || { first: d, last: d, max: 0 };
-    e.last = d; e.max = Math.max(e.max, p.score);
-    z.set(p.zone, e);
+export const PAIN_GAP = 7, PAIN_CLEARS = 3;
+/** Au-delà de ce nombre de jours, une douleur « dure » : en parler à un professionnel de santé. */
+export const PAIN_LONG = 7;
+
+/**
+ * Une douleur en cours. `days` : sa durée en jours, aujourd'hui compris (« depuis 42 jours »), le même nombre partout ;
+ * `last` : dernier jour où elle est notée, à `score` ; `max` : au plus fort depuis le début.
+ * @typedef {{ zone:string, since:string, last:string, days:number, score:number, max:number }} PainEpisode
+ */
+
+/** Le jour dit-il « aucune douleur » ? @param {Readiness|null|undefined} r */
+export const painFree = r => painAnswered(r) && !painListOf(r).length;
+
+/**
+ * Une douleur d'une zone, en cours aujourd'hui, ou null (jamais notée, finie, ou plus notée depuis trois jours alors que
+ * l'élève a répondu « aucune douleur » entre-temps ; sans aucune réponse depuis, elle reste en cours `PAIN_GAP` jours).
+ * `min` : ne compter que les douleurs à partir de cette note, et les douleurs fortes (forme pas partagée avec le coach :
+ * il ne sait que celles-là, ni les jours sans douleur).
+ * @param {Record<string, import("../lib/types.js").Day>|undefined} days @param {string} today @param {string} zone
+ * @param {number} [min] @returns {PainEpisode|null}
+ */
+export function painEpisode(days, today, zone, min = 0) {
+  const D = days || {}, t = dn(today);
+  /** @param {number} d */
+  const at = d => D[kn(d)] && D[kn(d)].readiness;
+  /** @param {number} d */
+  const noted = d => painListOf(at(d)).find(p => p.zone === zone && (p.score >= min || isSeverePain(p.score, p.note))) || null;
+  /** @param {number} d */
+  const free = d => min === 0 && painFree(at(d));
+  let last = t, clears = 0;
+  while (!noted(last)) {
+    if (free(last)) clears++;
+    if (--last < t - PAIN_GAP || clears >= PAIN_CLEARS) return null;
   }
-  for (const [zone, e] of z) if (e.last - e.first >= 7 && t - e.last <= 2) return { zone, since: kn(e.first), last: kn(e.last), max: e.max };
-  return null;
+  if (clears && t - last > 2) return null;
+  let first = last, max = 0;
+  clears = 0;
+  for (let d = last; first - d <= PAIN_GAP && clears < PAIN_CLEARS; d--) {
+    const p = noted(d);
+    if (p) { first = d; clears = 0; max = Math.max(max, p.score); } else if (free(d)) clears++;
+  }
+  return { zone, since: kn(first), last: kn(last), days: t - first + 1, score: /** @type {{score:number}} */ (noted(last)).score, max };
 }
+
+/**
+ * Toutes les douleurs en cours (une par zone), la dernière notée d'abord.
+ * @param {Record<string, import("../lib/types.js").Day>|undefined} days @param {string} today @param {number} [min]
+ * @returns {PainEpisode[]}
+ */
+export function painsNow(days, today, min = 0) {
+  const D = days || {}, t = dn(today);
+  /** @type {Set<string>} */
+  const zones = new Set();
+  for (let d = t; d >= t - PAIN_GAP; d--) {
+    const r = /** @type {any} */ (D[kn(d)] && D[kn(d)].readiness);
+    if (r && (r.pain || r.pains)) for (const p of painListOf(r)) zones.add(p.zone);
+  }
+  if (!zones.size) return [];
+  return [...zones].map(z => painEpisode(D, today, z, min)).filter(e => !!e);
+}
+
+/**
+ * Douleur qui dure : notée sur plus de `PAIN_LONG` jours, et toujours en cours (la plus longue s'il y en a deux).
+ * @param {Record<string, import("../lib/types.js").Day>} days @param {string} today @param {number} [min]
+ * @returns {PainEpisode|null}
+ */
+export function longPain(days, today, min = 0) {
+  return painsNow(days, today, min).filter(isLongPain).sort((a, b) => b.days - a.days)[0] || null;
+}
+/** Plus de `PAIN_LONG` jours entre la première et la dernière note ? @param {PainEpisode} e */
+export const isLongPain = e => dn(e.last) - dn(e.since) >= PAIN_LONG;
 
 /* ================= Suivis des jours d'après (EQ-08, EQ-31) ================= */
 
