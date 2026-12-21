@@ -5962,6 +5962,52 @@ J("E61", "élève", "Séance au pouce : « Fait comme prévu » touché deux foi
   });
 });
 
+J("C37", "coach", "File au pouce : « Reprendre le suivi » touché deux fois (140 ms, puis 300 ms) reprend un seul suivi ; la carte qui remonte sous le doigt ne s'ouvre pas et ne se valide pas (NC-04, NC-07)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  const P = t.page;
+  await t.step("Julie et Karim en pause jusqu'à demain ; le lendemain, la file propose deux reprises", async () => {
+    await P.evaluate(async b => {
+      const S = await import(`${b}src/lib/store.js`), E = await import(`${b}src/engine/index.js`);
+      for (const id of ["julie", "karim"]) S.store.update(`Pause ${id}`, x => E.setClientStatus(x, { clientId: id, status: "en_pause", until: "2026-12-22" }, Date.now()));
+    }, t.base);
+    await t.idle();
+    await P.clock.setSystemTime(new Date("2026-12-22T09:30:00+01:00"));
+    await t.reload();
+    await t.see(/Julie : reprise prévue aujourd'hui/);
+    await t.see(/Karim : reprise prévue aujourd'hui/);
+  });
+  const status = () => t.world(w => w.clients.filter(c => c.id === "julie" || c.id === "karim").map(c => c.status).sort().join(","));
+  for (const [gap, who] of [[140, "Julie"], [300, "Karim"]]) {
+    await t.step(`« Reprendre le suivi » de ${who} touché deux fois (${gap} ms) : un seul suivi repris, aucune fiche ouverte`, async () => {
+      const before = await status();
+      const card = P.locator(".ca-qwrap").filter({ hasText: `${who} : reprise prévue aujourd'hui` }).first();
+      if (t.wide) await card.click();
+      const btn = (t.wide ? P : card).getByRole("button", { name: /^Reprendre le suivi$/ }).locator("visible=true").first();
+      await btn.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check(`« Reprendre le suivi » introuvable pour ${who}`); });
+      await btn.scrollIntoViewIfNeeded();
+      await P.waitForTimeout(900);
+      const b = await btn.boundingBox();
+      const vh = await P.evaluate(() => innerHeight);
+      ok(!!b && b.y >= 0 && b.y + b.height <= vh, `« Reprendre le suivi » de ${who} hors de l'écran : ${JSON.stringify(b)}`);
+      const x = b.x + b.width / 2, y = b.y + b.height / 2;
+      const hash0 = await P.evaluate(() => location.hash);
+      await P.mouse.click(x, y);
+      await P.waitForTimeout(gap);
+      await P.mouse.click(x, y);
+      await P.waitForTimeout(1200);
+      const after = await status(), hash = await P.evaluate(() => location.hash);
+      const resumed = (after.match(/actif/g) || []).length - (before.match(/actif/g) || []).length;
+      await t.shot(`double-${gap}`);
+      const sh = await P.locator(".sheet[role=dialog]").evaluateAll(ss => ss.map(x => (x.textContent || "").trim().slice(0, 160)));
+      ok(resumed === 1, `suivis repris par le double toucher : ${resumed} (${before} → ${after}) ; écran ${hash} ; feuilles ${JSON.stringify(sh)}`);
+      ok(hash === hash0, `le second toucher a changé d'écran : ${hash0} → ${hash}`);
+      const sheets = await P.locator(".sheet[role=dialog]").count();
+      ok(sheets === 0, `le second toucher a ouvert ${sheets} feuille(s)`);
+    });
+  }
+});
+
 J("C36", "coach", "Charges « Modifier pour Julie » : la fiche et l'éditeur montrent ses vraies charges, le coach baisse Tirage vertical (32 → 30 kg) et Fentes arrière (14 → 4 kg par haltère) ; le fil dit exactement ce qui change, et la séance de Julie les applique (NC-01)", { key: true, se: true }, async t => {
   await t.page.clock.install({ time: MONDAY_0930 });
   await t.enterCoach();
