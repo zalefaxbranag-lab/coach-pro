@@ -105,3 +105,17 @@ test("D : une séance du programme dite en clair (ce qu'elle travaille, sa duré
   assert.equal(sessionAbout(undefined), "");
   assert.equal(nameWithAbout("Séance C", undefined), "Séance C", "rien de plus à dire : le nom seul");
 });
+
+/* ================= G. CP-29 : les sigles du coach ne passent pas en minuscule ================= */
+
+test("G : focusOf garde « HT au sol », « SDT roumain », « DC incliné » ; « Développé couché » devient « développé couché »", async () => {
+  const { focusOf, lowerFirst } = await import("../../src/views/student/session-plan.js");
+  const item = (/** @type {string} */ name) => ({ blockType: "series", exerciseId: name, name });
+  assert.equal(focusOf(undefined, { items: [item("Squat"), item("HT au sol"), item("SDT roumain")] }), "Squat · HT au sol · SDT roumain");
+  assert.equal(focusOf(undefined, { items: [item("Rowing"), item("DC incliné"), item("Développé couché")] }), "Rowing · DC incliné · développé couché");
+  assert.equal(lowerFirst("HT au sol"), "HT au sol");
+  assert.equal(lowerFirst("McGill curl-up"), "McGill curl-up", "deux majuscules dans le premier mot : un nom propre ou un sigle");
+  assert.equal(lowerFirst("Pompes"), "pompes");
+  assert.equal(lowerFirst("L'haltère"), "l'haltère");
+  assert.equal(lowerFirst(""), "");
+});

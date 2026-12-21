@@ -110,14 +110,14 @@ export function exerciseCount(plan) {
 
 /**
  * Ce qu'on travaille dans la séance : son focus s'il est écrit (« Squat · développé couché · rowing »), sinon les
- * trois premiers exercices hors échauffement.
+ * trois premiers exercices hors échauffement. Les sigles du coach restent tels quels (« Squat · HT au sol », CP-29).
  * @param {Session|undefined} session @param {{ items: { blockType: string, exerciseId?: string, name: string }[] }} plan
  */
 export function focusOf(session, plan) {
   const f = session && typeof session.focus === "string" ? session.focus.trim() : "";
   if (f) return f;
   const names = plan.items.filter(i => i.blockType !== "mobilite" && i.exerciseId).slice(0, 3).map(i => i.name);
-  return names.map((x, k) => (k ? x.charAt(0).toLowerCase() + x.slice(1) : x)).join(" · ");
+  return names.map((x, k) => (k ? lowerFirst(x) : x)).join(" · ");
 }
 
 /**
