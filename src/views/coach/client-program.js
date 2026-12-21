@@ -6,7 +6,7 @@ import { store } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtShort, dayKey, fmtDuration } from "../../lib/dates.js";
-import { programFor, templateOf, propagateTemplate, propagationPreview, tzOf, todayOf, programProgress, showLoads } from "../../engine/index.js";
+import { programFor, templateOf, propagateTemplate, propagationPreview, tzOf, todayOf, programProgress, showLoads, sessionCounts, exercisesWords } from "../../engine/index.js";
 import { describeItem, describeBlock, programSummary, sessionMinutes } from "../../domain/program.js";
 import { Button, Notice, Empty, ProgressBar, Badge } from "../../ui/components.js";
 import { progressText, cycleEnding, deNom } from "./queue-logic.js";
@@ -24,13 +24,13 @@ import { perHandText } from "./editor-plan.js";
 /** Une séance dépliable. @param {{ s: Session, open: boolean, onToggle: () => void }} props */
 function SessionItem({ s, open, onToggle }) {
   const min = sessionMinutes(s);
-  const n = (s.blocks || []).reduce((k, b) => k + (b.items || []).length, 0);
+  const n = exercisesWords(sessionCounts(s)); // « 5 exercices + mobilité », comme chez l'élève (NE-07)
   const id = `ca-ses-${s.id}`;
   return html`<li class="ca-ses">
     <button type="button" class="row" aria-expanded=${String(open)} aria-controls=${id} onClick=${() => { haptic("tick"); onToggle(); }}>
       <span class="tile" aria-hidden="true"><${Icon} name="dumbbell" /></span>
       <span class="grow stack" style="--gap:2px"><span class="title clamp1">${s.name}</span>
-        <span class="subline clamp1">${[s.focus, min ? fmtDuration(min) : "", `${n} ${n > 1 ? "exercices" : "exercice"}`].filter(Boolean).join(" · ")}</span></span>
+        <span class="subline clamp1">${[s.focus, min ? fmtDuration(min) : "", n].filter(Boolean).join(" · ")}</span></span>
       <${Icon} name=${open ? "chevron-up" : "chevron-down"} class="chev" />
     </button>
     ${open && html`<div id=${id} class="ca-ses-body">

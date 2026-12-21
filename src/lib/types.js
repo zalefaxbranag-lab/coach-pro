@@ -126,7 +126,9 @@
 /** @typedef {{ id:string, sessionId:string, name:string, mode:'normale'|'prudente'|'legere',
  *   status:'en_cours'|'faite'|'abandonnee', startedAt:number, endedAt?:number, sets:SetLog[], rpe?:number,
  *   note?:string, by:'eleve'|'coach', subs:{itemId:string, from:string, to:string, why:string}[],
- *   stopReason?:string, deload?:boolean, express?:boolean, discovery?:boolean, endReason?:string }} SessionLog
+ *   stopReason?:string, deload?:boolean, express?:boolean, discovery?:boolean, endReason?:string, warm?:string[] }} SessionLog
+ * warm : lignes de mobilité de sa séance (échauffement, mobilité), posées à la première série notée : leurs séries ne
+ * sont pas des séries de travail (`setCounts`, NE-06) ;
  * stopReason : séance arrêtée par une alerte (K1), sa catégorie ; deload : séance d'une semaine allégée ;
  * express : séance express (reprise après une pause), le reste une fois commencée ; endReason : raison d'un arrêt en
  * route donnée par l'élève (`END_REASONS` : douleur, dur, peur, temps, autre), jamais une alerte. */

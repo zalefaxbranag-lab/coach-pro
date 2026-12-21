@@ -9,7 +9,7 @@ import { haptic } from "../../lib/haptics.js";
 import { fmtDayRel } from "../../lib/dates.js";
 import { num } from "../../lib/format.js";
 import * as E from "../../engine/index.js";
-import { getExercise, isPerHand } from "../../domain/exercises.js";
+import { getExercise, isPerHand, onKnees } from "../../domain/exercises.js";
 import { plainOf, drawingOf } from "../../domain/beginner.js";
 import { findItem, fmtSec, videoUrlOf } from "../../domain/program.js";
 import { Button, Chip, Notice } from "../../ui/components.js";
@@ -19,7 +19,7 @@ import {
   buildSteps, firstOpenStep, isStepDone, stepCounts, stepState, stepTitle, groupPosition, restAfter, restLeft, lastSet,
   targetText, prescText, nextValues, plannedValues, setText, clock, lastText, isRecord, countRecords,
   itemSets, setRank, beforeText, planChanges, followSet, feelLabel, blockName, blockDoneTitle, finishGate,
-  exerciseCount, oddValues, setWords, kgText, kgPicks, modeWords, progressWords, prudentWords,
+  oddValues, setWords, kgText, kgPicks, modeWords, progressWords, prudentWords, avoidZones, KNEE_PAD,
 } from "./session-plan.js";
 import { NumField, DoneRow, TodoRow, FeelPicker, SubPill, StepDone, useRunLocal } from "./session-ui.js";
 import { StepEmom, StepAmrap, StepIntervals, StepMobility } from "./session-blocks.js";
@@ -54,8 +54,9 @@ import { takePainReopen } from "./emergency-mistake.js";
  *   onEdit: (s: SetLog, item: PlanItem) => void, onReplace: (item: PlanItem) => void,
  *   onHowTo: (item: PlanItem) => void, onWords: () => void, video: (item: PlanItem) => string, coach: string|null,
  *   close: () => void, next: Step|null, goNext: () => void, run: RunLocal, setRun: (fn: (r: RunLocal) => RunLocal) => void,
- *   setAnnounce: (t: string) => void, today: string, doneNow: (itemId: string) => number, setDo: SetDo, planMode: string }} StepProps
+ *   setAnnounce: (t: string) => void, today: string, doneNow: (itemId: string) => number, setDo: SetDo, planMode: string, knee?: boolean }} StepProps
  * planMode : mode de la séance (« prudente », « legere » : jamais « Ajouter une série », EN-04).
+ * knee : le genou est à ménager ou douloureux ; un exercice en appui sur les genoux le dit (NE-13).
  */
 
 const cx = (/** @type {any[]} */ ...a) => a.filter(Boolean).join(" ");
@@ -139,15 +140,18 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
   const [act, setAct] = useState(/** @type {DockDo|null} */ (null));
   const scrollRef = useRef(/** @type {HTMLDivElement|null} */ (null));
 
-  const setsPlanned = Math.max(plan.setsPlanned, (log.sets || []).length);
-  const setsDone = (log.sets || []).length;
+  // Tout ce qui est noté (échauffement compris) : la séance compte et se garde. Les compteurs, eux, disent les séries de
+  // travail, sans l'échauffement ni la mobilité, comme partout (`E.setCounts`, NE-06).
+  const noted = (log.sets || []).length;
+  const setsDone = plan.setsDone;
+  const setsPlanned = Math.max(plan.setsPlanned, setsDone);
 
   /* Après une série notée, la saisie suivante (valeurs et choix de poids) reste visible au-dessus du repos (rien ne bouge
      si elle l'est déjà) ; plus haute que l'écran, son bas reste visible (les choix de poids) ; « Valider » est dans le dock. */
-  const prevDone = useRef(setsDone);
+  const prevDone = useRef(noted);
   useEffect(() => {
-    const grew = setsDone > prevDone.current;
-    prevDone.current = setsDone;
+    const grew = noted > prevDone.current;
+    prevDone.current = noted;
     if (!grew) return;
     const id = requestAnimationFrame(() => {
       const sc = scrollRef.current;
@@ -160,7 +164,7 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
       if (over > 0) sc.scrollBy({ top: over, behavior: smooth ? "smooth" : "auto" });
     });
     return () => cancelAnimationFrame(id);
-  }, [setsDone]);
+  }, [noted]);
 
   /* En-tête compact : quand le nom de l'exercice sort par le haut (après une série, le défilement montre la saisie
      suivante), l'en-tête le reprend à la place du nom de la séance. */
@@ -303,7 +307,7 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
     toast("Séance gardée, reprends quand tu veux.", { icon: "circle-pause" });
   };
   // Rien de noté (séance lancée par erreur, ED-20) : continuer, la garder pour plus tard, ou l'annuler.
-  const quit = () => { if (setsDone) keep(); else setSheet({ kind: "leave" }); };
+  const quit = () => { if (noted) keep(); else setSheet({ kind: "leave" }); };
   /** Annuler une séance où rien n'est noté : elle ne compte pas, la séance prévue reste à faire (annulable). */
   const cancel = () => {
     const t = Date.now();
@@ -327,21 +331,26 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
     const gate = finishGate(store.get(), me.id, Date.now(), log.id);
     if (gate.kind === "empty") { setSheet(null); await emptyFinish(gate); return; }
     if (gate.kind === "none") { setSheet(null); toast(gate.title); return; }
-    const missing = Math.max(0, plan.setsPlanned - steps.reduce((t, s) => t + stepCounts(s).done, 0));
+    // Séries de travail et exercices qui restent : sans l'échauffement ni la mobilité (NE-06, NE-07).
+    const missing = Math.max(0, plan.setsPlanned - steps.filter(s => !E.isWarmBlock(s.block.type)).reduce((t, s) => t + stepCounts(s).done, 0));
     // Essentiel : ce qui reste se compte en exercices, pas en séries (ED-26).
-    const left = plan.items.filter(it => it.sets.length > it.done).length;
-    if (missing > 0 && !(await confirm({
+    const left = plan.items.filter(it => !E.isWarmBlock(it.blockType) && it.sets.length > it.done).length;
+    // Journée légère (rien que de la mobilité) : ses mouvements qui restent.
+    const moves = plan.setsPlanned ? 0 : plan.items.filter(it => E.isWarmBlock(it.blockType) && it.sets.length > it.done).length;
+    if ((missing > 0 || moves > 0) && !(await confirm({
       title: "Terminer la séance ?",
-      text: level === "essentiel" && left > 0
-        ? `Il reste ${left} ${left > 1 ? "exercices" : "exercice"} à finir. Ce que tu as fait est déjà noté.`
-        : `Il reste ${missing} ${missing > 1 ? "séries prévues" : "série prévue"}. Ce que tu as fait est déjà noté.`,
+      text: moves > 0
+        ? `Il reste ${moves} ${moves > 1 ? "mouvements" : "mouvement"} de mobilité. Ce que tu as fait est déjà noté.`
+        : level === "essentiel" && left > 0
+          ? `Il reste ${left} ${left > 1 ? "exercices" : "exercice"} à finir. Ce que tu as fait est déjà noté.`
+          : `Il reste ${missing} ${missing > 1 ? "séries prévues" : "série prévue"}. Ce que tu as fait est déjà noté.`,
       confirmLabel: "Terminer", cancelLabel: "Continuer",
     }))) return;
     setSheet(null);
     setFinishing(true);
   };
   // « Arrêter là » : avec des séries notées, on demande pourquoi (EQ-13) ; sans rien de noté, comme « Quitter ».
-  const abandon = () => setSheet({ kind: setsDone ? "stop" : "leave" });
+  const abandon = () => setSheet({ kind: noted ? "stop" : "leave" });
   // Séance restée ouverte des heures : « Terminer (j'ai fini) » d'Aujourd'hui ouvre la séance sur ce même geste
   // (`?geste=terminer`), effacé aussitôt de l'adresse (un rechargement ne le refait pas).
   useEffect(() => {
@@ -356,7 +365,7 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
   const stopped = (token, told) => {
     setSheet(null);
     nav.go(base, { replace: true });
-    toast(told && coachName ? `Séance arrêtée. ${coachName} verra pourquoi dans ton suivi.` : setsDone ? "Séance arrêtée : ce que tu as fait compte." : "Séance arrêtée : elle reste à faire.",
+    toast(told && coachName ? `Séance arrêtée. ${coachName} verra pourquoi dans ton suivi.` : noted ? "Séance arrêtée : ce que tu as fait compte." : "Séance arrêtée : elle reste à faire.",
       { icon: "circle-pause", undo: () => store.revert(token) });
   };
   /** « J'avais mal » (Arrêter là › J'ai mal › Arrêter la séance) : la séance s'arrête avec la raison « douleur ». */
@@ -424,7 +433,7 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
     onHowTo: item => setSheet({ kind: "howto", item }), onWords: () => setSheet({ kind: "words" }), video, coach: coachName,
     close: () => closeStep(step.key), next: nextIdx >= 0 ? steps[nextIdx] : null, goNext, run, setRun, setAnnounce, today: plan.date,
     doneNow: itemId => { const l = logIn(store.get(), me.id, log.id); return l ? setsOfItem(l, itemId).length : 0; }, setDo: setAct,
-    planMode: plan.mode,
+    planMode: plan.mode, knee: avoidZones(me, plan).includes("genou"),
   } : null;
   const painItem = step && step.items.length ? (step.kind === "groupe" ? groupPosition(step).item || step.items[0] : step.items.find(i => i.done < i.sets.length) || step.items[0]) : null;
   // Temps actif (EQ-17) : après 20 min sans rien noter, le chrono s'arrête (pause) ; un bloc minuté en cours compte.
@@ -433,15 +442,17 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
   const elapsed = clock(E.activeMs(log, now, blockClock ? undefined : E.PAUSE_MS) / 1000);
   // Un seul compteur à l'écran (P2-5), les mêmes mots que la carte d'Aujourd'hui : « exercice 3 sur 8 » en Essentiel
   // (ED-26), « série 7 sur 18 » sinon ; la barre dit la même chose. Plus d'« Étape 2 sur 6 » en bas ni dans l'étape.
-  const ec = exerciseCount(plan);
   const essentiel = level === "essentiel";
-  const ratio = essentiel ? (ec.total ? Math.min(1, ec.done / ec.total) : 0) : setsPlanned ? Math.min(1, setsDone / setsPlanned) : 0;
-  // Séance courte : « échauffement » tant que l'étape affichée est l'échauffement, puis « exercice 1 sur 3 » (EN-07) ;
-  // un exercice à l'écran dit son rang (« exercice 2 sur 3 » sur le deuxième, même si le premier a été passé).
-  const where = progressWords(plan, setsDone, essentiel, {
-    ...(plan.express && step ? { warmup: !!step.block.warmup || step.block.id.startsWith("express-") } : {}),
+  // « échauffement » (séance courte) ou « mobilité » (séance entière) tant que l'étape affichée en est, puis « exercice 1
+  // sur 3 » (EN-07, NE-07) ; un exercice à l'écran dit son rang (« exercice 2 sur 3 » sur le deuxième, même si le
+  // premier a été passé). Hors Essentiel : « série 1 sur 15 », les séries de travail seulement. La barre dit la même
+  // chose (`value`).
+  const pw = progressWords(plan, setsDone, essentiel, {
+    ...(step ? { warmup: E.isWarmBlock(step.block.type) || !!step.block.warmup || step.block.id.startsWith("express-") } : {}),
     ...(step && step.kind === "series" && step.items[0] ? { at: step.items[0].itemId } : {}),
-  }).text;
+  });
+  const where = pw.text;
+  const ratio = Math.max(0, Math.min(1, pw.value));
   const doIt = act && !allDone && step && (step.kind === "series" || step.kind === "groupe") ? act : null;
   const modeText = modeWords(plan);
 
@@ -454,7 +465,7 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
       </div>
       <button type="button" class="sa-head-btn r" aria-label="J'ai mal" onClick=${() => setSheet({ kind: "pain" })}><${Icon} name="hand" /><span>J'ai mal</span></button>
     </header>
-    <div class="sa-progress" data-toast-below role="progressbar" aria-label=${essentiel ? "Exercices faits" : "Séries faites"} aria-valuemin="0" aria-valuemax=${essentiel ? ec.total : setsPlanned} aria-valuenow=${essentiel ? ec.done : setsDone}><i style=${`width:${ratio * 100}%`}></i></div>
+    <div class="sa-progress" data-toast-below role="progressbar" aria-label=${pw.label} aria-valuemin="0" aria-valuemax="100" aria-valuenow=${Math.round(ratio * 100)} aria-valuetext=${where}><i style=${`width:${ratio * 100}%`}></i></div>
     <div class="scroll" ref=${scrollRef}>
       <div class="sa-body">
         <div class="sa-main">
@@ -510,10 +521,10 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
     ${sheet?.kind === "pain" && html`<${PainSheet} onClose=${() => setSheet(null)} item=${painItem} me=${me} w=${w} plan=${plan} mode=${mode}
       onStop=${sheet.stopping ? stopForPain : undefined} onEnd=${sheet.stopping ? undefined : stopForPain} withdrawn=${sheet.withdrawn} />`}
     ${sheet?.kind === "painres" && html`<${PainResultSheet} onClose=${() => setSheet(null)} result=${sheet.result} note=${sheet.note}
-      coach=${mode === "demo" ? w.coach : null} w=${w} session=${plan.name} onEnd=${stopForPain} setsDone=${setsDone} />`}
+      coach=${mode === "demo" ? w.coach : null} w=${w} session=${plan.name} onEnd=${stopForPain} setsDone=${noted} />`}
     ${sheet?.kind === "stop" && html`<${StopSheet} onClose=${() => setSheet(null)} onPain=${() => setSheet({ kind: "pain", stopping: true })}
       onStopped=${(/** @type {World} */ token, /** @type {string|null} */ _why, /** @type {boolean} */ told) => stopped(token, told)}
-      me=${me} w=${w} logId=${log.id} setsDone=${setsDone} mode=${mode} />`}
+      me=${me} w=${w} logId=${log.id} setsDone=${setsDone} warm=${noted > setsDone ? E.warmWord(plan) : null} mode=${mode} />`}
     ${sheet?.kind === "leave" && html`<${LeaveSheet} onClose=${() => setSheet(null)} onKeep=${keep} onCancel=${cancel} />`}
     ${sheet?.kind === "words" && html`<${WordsSheet} onClose=${() => setSheet(null)} />`}
     ${sheet?.kind === "howto" && html`<${HowToSheet} onClose=${() => setSheet(null)} item=${sheet.item} video=${video(sheet.item)} coach=${coachName} />`}
@@ -545,8 +556,8 @@ function RestCard({ rest, left, now, adj, level, last, lastItem, nextText, feelL
       </div>
       <div class="sa-rest-acts">
         ${counting && !over && html`
-          <button type="button" class="sa-rest-btn" aria-label="Retirer 15 secondes" onClick=${() => onAdjust(-15)}>−15 s</button>
-          <button type="button" class="sa-rest-btn" aria-label="Ajouter 15 secondes" onClick=${() => onAdjust(15)}>+15 s</button>`}
+          <button type="button" class="sa-rest-btn" data-rapid aria-label="Retirer 15 secondes" onClick=${() => onAdjust(-15)}>−15 s</button>
+          <button type="button" class="sa-rest-btn" data-rapid aria-label="Ajouter 15 secondes" onClick=${() => onAdjust(15)}>+15 s</button>`}
         <button type="button" class="sa-rest-btn strong" onClick=${onSkip}>${over || !counting ? "Masquer" : "Passer"}</button>
       </div>
     </div>
@@ -590,11 +601,12 @@ function StepText({ step, level, close, goNext, next, run }) {
  * En-tête d'exercice : nom, remplacer, consigne, « Comment faire ? » et la démo du coach, cible du moteur et sa raison.
  * Niveau Essentiel (ED-09, ED-31, EQ-04) : ce que l'on fait en une phrase simple, le dessin du geste qui ouvre
  * « Comment faire ? », la cible en mots, et un « ? » qui ouvre les mots du sport.
- * `sets` : séries qui restent sur cet exercice quand d'autres ont été faites avant un remplacement.
+ * `sets` : séries qui restent sur cet exercice quand d'autres ont été faites avant un remplacement. `knee` : le genou est
+ * à ménager ou douloureux ; un exercice en appui sur les genoux dit comment les protéger (NE-13).
  * @param {{ item: PlanItem, level: string, eyebrow: string, onReplace: () => void, prog: any, today: string, letter?: string,
- *   onHowTo?: () => void, onWords?: () => void, video?: string, coach?: string|null, sets?: number }} p
+ *   onHowTo?: () => void, onWords?: () => void, video?: string, coach?: string|null, sets?: number, knee?: boolean }} p
  */
-export function ExerciseHead({ item, level, eyebrow, onReplace, prog, today, letter, onHowTo, onWords, video, coach, sets }) {
+export function ExerciseHead({ item, level, eyebrow, onReplace, prog, today, letter, onHowTo, onWords, video, coach, sets, knee }) {
   const ex = getExercise(item.exerciseId);
   const words = level === "essentiel";
   const last = item.target.last && lastText(item.target.last);
@@ -614,6 +626,7 @@ export function ExerciseHead({ item, level, eyebrow, onReplace, prog, today, let
     </div>
     ${item.sub && html`<${SubPill} why=${item.sub.why} />`}
     ${cue && html`<p class="sa-cue">${cue}</p>`}
+    ${knee && onKnees(item.exerciseId) && html`<p class="sa-note sa-knee"><${Icon} name="info" size=${16} /><span>${KNEE_PAD}</span></p>`}
     ${drawing && onHowTo && html`<button type="button" class="sa-figbtn" onClick=${onHowTo}>
       <${Figure} drawing=${drawing} name=${item.name} small />
       <span class="sa-figbtn-t"><${Icon} name="circle-help" size=${17} />Comment faire ?</span>
@@ -751,7 +764,7 @@ function StepSeries(p) {
   return html`<div class="sa-step">
     <${ExerciseHead} item=${item} level=${level} eyebrow="" onReplace=${() => onReplace(item)}
       prog=${progItem(item.itemId)} today=${p.today} onHowTo=${item.exerciseId ? () => p.onHowTo(item) : undefined} onWords=${p.onWords} video=${p.video(item)} coach=${p.coach}
-      sets=${before.length ? planned : undefined} />
+      sets=${before.length ? planned : undefined} knee=${p.knee} />
     ${before.length > 0 && html`<${BeforeSets} item=${item} before=${before} log=${log} level=${level} fresh=${fresh} onEdit=${onEdit} />`}
     <div class="sa-sets" role="list" aria-label="Séries">
       ${logged.map((s, i) => html`<div role="listitem" key=${`${s.itemId}:${s.set}`}><${DoneRow} s=${s} n=${i + 1} level=${level} fresh=${fresh === `${s.itemId}:${s.set}`} onEdit=${() => onEdit(s, item)} /></div>`)}
@@ -791,7 +804,7 @@ function StepGroup(p) {
         return html`<div key=${it.itemId} class=${cx("card pad sa-gitem", isCur && "cur", doneThisRound && "ok")}>
           ${isCur
             ? html`<${ExerciseHead} item=${it} level=${level} eyebrow="" letter=${letter} onReplace=${() => onReplace(it)} prog=${progItem(it.itemId)} today=${today}
-                  onHowTo=${it.exerciseId ? () => p.onHowTo(it) : undefined} onWords=${p.onWords} video=${p.video(it)} coach=${p.coach} />
+                  onHowTo=${it.exerciseId ? () => p.onHowTo(it) : undefined} onWords=${p.onWords} video=${p.video(it)} coach=${p.coach} knee=${p.knee} />
                 <${SetEntry} key=${`${it.itemId}:${it.exerciseId}:${logged.length}`} item=${it} values=${nextValues(it, logged, before.length)} level=${level} compact
                   title=${`Tour ${pos.round + 1} sur ${pos.rounds}`} setDo=${p.setDo} onLog=${(/** @type {any} */ v) => logOne(it, v)} />`
             : html`<div class="sa-gline">

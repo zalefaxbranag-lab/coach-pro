@@ -705,3 +705,16 @@
   .sa-wd-w { padding: 0; }
 }
 .sa-week.two-rows { grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 6px; }
+
+/* lot v3-seance */
+/* « C'est noté » après « Signaler » (NE-03) : le choix sûr, « Continuer la séance » (premier bouton, `sa-safe`), arrive
+   là où était « Signaler » : à droite quand les boutons tiennent côte à côte, en bas quand ils passent l'un sous
+   l'autre ; au zoom 200 % (boutons en colonne, « Signaler » en haut), en haut. « Arrêter la séance » est à l'écart. */
+.sheet-foot.sa-sheetfoot:has(> .sa-safe) { flex-direction: row-reverse; }
+@container screen (max-width: 300px) {
+  .sheet-foot.sa-sheetfoot:has(> .sa-safe) { flex-direction: column; }
+}
+/* Appui sur les genoux avec un genou à ménager ou douloureux (NE-13) : l'icône devant la phrase, alignée sur sa
+   première ligne (feuille « Remplacer », ligne de mobilité ; l'en-tête d'exercice garde le cadre de `.sa-note`). */
+.sa-knee { display: flex; gap: 6px; align-items: flex-start; }
+.sa-knee > svg { flex: none; margin-top: 2px; }

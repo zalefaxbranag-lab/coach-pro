@@ -7,9 +7,10 @@
 import { html, useRef, useEffect, useLayoutEffect, useState } from "../../lib/html.js";
 import { Icon } from "../../ui/icons.js";
 import { IconButton } from "../../ui/components.js";
-import { describeItem, describeBlock, sessionMinutes, itemsOf, programSummary, BLOCK_TYPES } from "../../domain/program.js";
+import { describeItem, describeBlock, sessionMinutes, programSummary, BLOCK_TYPES } from "../../domain/program.js";
 import { getExercise, isPerHand } from "../../domain/exercises.js";
 import { plural } from "../../lib/format.js";
+import { sessionCounts, exercisesWords } from "../../engine/index.js";
 import { letterOf, isChained, setsFromBlock, weekPlan, weekPlanParts, DAY_SHORT, DAY_LONG } from "./editor-model.js";
 import { goalLabel, levelFact, audienceLabel, memo, approxMin, useWord, leMot } from "./programs-bits.js";
 
@@ -145,8 +146,8 @@ export function Plan({ program, act, selId, selSession, open, extKeys, readOnly 
  */
 const PlanSession = memo(function PlanSession({ s, index, day, act, open, selId, readOnly }) {
   const mins = sessionMinutes(s);
-  const count = itemsOf(s).length;
-  const facts = [s.focus || "", mins ? approxMin(mins) : "", plural(count, "exercice")].filter(Boolean).join(" · ");
+  const count = sessionCounts(s); // « 5 exercices + mobilité », comme chez l'élève (NE-07)
+  const facts = [s.focus || "", mins ? approxMin(mins) : "", exercisesWords(count) || count.warm || plural(0, "exercice")].filter(Boolean).join(" · ");
   const issue = act.issueOf(s.id);
   const selected = selId === s.id;
   const bodyId = `cb-ses-${s.id}`;

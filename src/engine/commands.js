@@ -15,7 +15,7 @@ import { setClient, setDay, upsertProgram, setCardState, upsertCheckin, setCoach
 import { clean, cleanText, plural } from "../lib/format.js";
 import { fmtDM, fmtLong } from "../lib/dates.js";
 import { hash } from "../lib/rng.js";
-import { sharedPlan, painAlternative, zonesOf, isDeloadWeek, activityEnd, activeMinutes, careZonesOf, HEALTH_RULE, equipmentOf } from "./session.js";
+import { sharedPlan, painAlternative, zonesOf, isDeloadWeek, activityEnd, activeMinutes, careZonesOf, HEALTH_RULE, equipmentOf, warmItemIds, logSetCounts, setsWords, warmWord } from "./session.js";
 import { bestsBeforeSet, beatsRecord, mainItemsOf, addBestLog, settleLoads, studentChanges } from "./progression.js";
 import { nutritionFor, nutritionModeOf, isNutritionMode, NUTRITION_MODES, mealEmpty } from "./nutrition.js";
 import { weeklyCheckin, currentCheckin, checkinId, checkinOpen, freshCheckin } from "./checkin.js";
@@ -195,7 +195,10 @@ function appendSets(w, c, open, list, now) {
     }
     sets.push(s);
   }
-  return setLog(w, c.id, date, log.id, l => ({ ...l, sets }));
+  // Lignes de mobilité de la séance (échauffement, mobilité) : leurs séries ne sont pas des séries de travail, même si
+  // le programme change ensuite (`setCounts`, NE-06).
+  const warm = [...new Set([...(Array.isArray(log.warm) ? log.warm : []), ...warmItemIds(session)])];
+  return setLog(w, c.id, date, log.id, l => ({ ...l, sets, warm }));
 }
 
 /* ================= Élève : forme du jour ================= */
@@ -685,7 +688,9 @@ export const finishSession = cmd((w, a, now) => {
   n = progressionDecisions(n, c.id, open.date, open.log.id, now);
   const min = activeMinutes(open.log, now) || 1; // temps actif : les pauses (plus de 20 min sans rien noter) exclues
   const recs = recordsOfSets(sets); // un par exercice, chacun cité : même source que la carte « Bravo » et la fiche (NC-09)
-  const done = sets.length ? `${num(sets.length, 0)} ${sets.length > 1 ? "séries" : "série"} en ${num(min, 0)} min` : `${num(min, 0)} min`;
+  // Séries de travail, l'échauffement à part (« 6 séries + échauffement »), comme partout (NE-06).
+  const did = setsWords(logSetCounts(w, c.id, open.log), warmWord(open.log));
+  const done = did ? `${did} en ${num(min, 0)} min` : `${num(min, 0)} min`;
   // Effort ressenti : ce que l'élève a touché, tel quel (EN-05) : le mot de l'échelle unique (`effortWord`) en
   // Essentiel, le chiffre de 1 à 10 ailleurs.
   const rpe = isNum(a.rpe) ? Math.round(a.rpe) : null;
@@ -748,10 +753,13 @@ export const abandonSession = cmd((w, a, now) => {
     if (why) x.endReason = why;
     return x;
   });
-  const sets = setsOf(open.log).length;
+  // Séries de travail, l'échauffement à part, comme partout (NE-06).
+  const sc = logSetCounts(w, c.id, open.log);
   if (!coachName(n) || (!why && !note)) return n;
   const ref = { type: /** @type {"seance"} */ ("seance"), id: open.log.id, label: open.log.name };
-  const did = sets ? `${num(sets, 0)} ${sets > 1 ? "séries notées" : "série notée"}` : "aucune série notée";
+  const word = warmWord(open.log);
+  const sets = sc.work ? `${plural(sc.work, "série notée", "séries notées")}` : "aucune série notée";
+  const did = sc.warm ? (sc.work ? `${sets} + ${word}` : `${word} ${word === "mobilité" ? "faite" : "fait"}, ${sets}`) : sets;
   const text = `Séance arrêtée en route : ${open.log.name}, ${did}.${why ? ` Raison : ${END_REASONS[why]}.` : ""}`;
   n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text, ref }, now);
   if (note) n = addMessage(n, { clientId: c.id, from: "eleve", at: now, kind: "texte", text: note, ref }, now);

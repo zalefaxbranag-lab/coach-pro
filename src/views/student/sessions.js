@@ -121,7 +121,7 @@ export function SessionsView({ base, mode }) {
   const days = E.daysOf(w, me.id) || {};
   const today = E.todayOf(me, now);
   const ag = program && program.sessions.length ? E.agendaFor(w, me.id, now) : null;
-  const history = E.sessionList(days, 60);
+  const history = E.sessionList(days, 60, program);
   const frees = E.freeList(days, 60);
   const rows = mergeHistory(history, frees);
   const coach = mode === "demo" ? w.coach : null;
@@ -230,13 +230,14 @@ export function SessionsView({ base, mode }) {
                   <//>`}
                   <div class=${cx("list", coachNotes && "mt12")}>
                     ${program.sessions.map(s => {
-                      const n = s.blocks.reduce((k, b) => k + (b.type === "texte" ? 0 : b.items.length), 0);
+                      // Les exercices sans la mobilité, dite à part (« 5 exercices + mobilité »), comme l'aperçu (NE-07).
+                      const n = E.exercisesWords(E.sessionCounts(s));
                       const mins = sessionMinutes(s);
                       return html`<button type="button" class="row" key=${s.id} onClick=${() => setPreview({ id: s.id, date: null })}>
                         <span class="tile" aria-hidden="true"><${Icon} name="dumbbell" /></span>
                         <span class="grow stack" style="--gap:2px">
                           <span class="title clamp1">${s.name}</span>
-                          <span class="subline">${[s.focus, mins ? `${mins} min` : "", plural(n, "exercice")].filter(Boolean).join(" · ")}</span>
+                          <span class="subline">${[s.focus, mins ? `${mins} min` : "", n].filter(Boolean).join(" · ")}</span>
                           ${discovery && discovery.sessionId === s.id && html`<span class="subline">La première fois${NB}: ${shortWords(discovery.plan)}</span>`}
                         </span>
                         <${Icon} name="chevron-right" class="chev" />
@@ -311,13 +312,14 @@ function freeLine(f, today) {
 }
 
 /**
- * Une ligne d'historique : « Hier · 42 min · 17 séries » / « arrêtée en route » / « pas terminée » (restée ouverte un
- * jour passé). Durée : le temps actif (`E.sessionList`). @param {HistEntry} h @param {string} today
+ * Une ligne d'historique : « Hier · 42 min · 15 séries + mobilité » / « arrêtée en route » / « pas terminée » (restée
+ * ouverte un jour passé). Durée : le temps actif ; séries de travail, la mobilité à part (`E.sessionList`, NE-06).
+ * @param {HistEntry} h @param {string} today
  */
 export function histLine(h, today) {
   const when = diffDays(h.date, today) <= 6 ? cap(fmtDayRel(h.date, today)) : fmtShort(h.date);
   const status = h.log.status === "en_cours" ? (h.date < today ? "pas terminée" : "en cours") : h.log.status === "abandonnee" ? "arrêtée en route" : "";
-  return [when, status, h.minutes ? fmtDuration(h.minutes) : "", plural(h.sets, "série")].filter(Boolean).join(" · ");
+  return [when, status, h.minutes ? fmtDuration(h.minutes) : "", E.setsWords({ work: h.sets, warm: h.warm || 0 }, E.warmWord(h.log))].filter(Boolean).join(" · ");
 }
 
 /**

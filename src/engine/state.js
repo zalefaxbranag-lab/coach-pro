@@ -10,7 +10,7 @@ import { zoneLabel } from "../domain/zones.js";
 import { agenda, progressOf, moveAt } from "./agenda.js";
 import { metrics, lastEntryAt, rapidLoss, sessionsCounted } from "./metrics.js";
 import { painOf, zoneAu, longPain } from "./readiness.js";
-import { sessionInProgress } from "./session.js";
+import { sessionInProgress, liveWords } from "./session.js";
 import { rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, dn, kn, wdn, gap, shift, mondayDn, logsOf, countsForAgenda, isNum, isKey, roundTo, dayWord, dayKeyOf, awaitingInvite, endDot, programStart, hasCounted } from "./util.js";
 import { seanceNom, doneOf, deNom, low, lateTxt } from "./words.js";
 import { arr } from "./ops.js";
@@ -94,7 +94,7 @@ export function clientState(world, clientId, now) {
     if (al) return out("danger", "Sécurité", "shield-alert", `${alertTitle(al.kind, first)} ${date === today ? "aujourd'hui" : "hier"}.`);
   }
   const live = sessionInProgress(world, c.id, now);
-  if (live) return out("info", "En séance", "dumbbell", `${first} est en séance : ${doneOf(live.setsDone, live.setsPlanned, "série")}.`);
+  if (live) return out("info", "En séance", "dumbbell", `${first} est en séance : ${liveWords(live).text}.`);
   // Sécurité
   if (c.health && c.health.flagged && !c.health.coachAck) return out("danger", "Sécurité", "shield-alert", `${first} a répondu « oui » au questionnaire santé.`);
   // Douleur à partir du seuil : transmise quel que soit le consentement « forme », comme la carte Sécurité (queue.js) ;

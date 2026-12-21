@@ -15,7 +15,7 @@ import { Icon } from "../../ui/icons.js";
 import { useToast, useStopScreen, useConfirm } from "../../ui/screen.js";
 import { drawingOf } from "../../domain/beginner.js";
 import {
-  stepState, stepTitle, planRowSub, painWord, setText, isRecord, planChanges, replaceChoices, noReplaceText, defaultReason,
+  stepState, stepTitle, planRowSub, painWord, setText, isRecord, planChanges, replaceChoices, noReplaceText, defaultReason, KNEE_PAD,
   KIT_CHOICES, kitWords, SPORT_WORDS, oddValues, prudentWords,
 } from "./session-plan.js";
 import { NumField, FeelPicker, PainScale } from "./session-ui.js";
@@ -100,7 +100,7 @@ export function ReplaceSheet({ onClose, onPain, item, me, w, plan, logId }) {
   const [askKit, setAskKit] = useState(false);
   const coach = w.coach;
   // Zones à ménager, et matériel du profil : seulement des remplacements faisables.
-  const { coachAlts, others, easier, avoid, kit, byKit } = replaceChoices(item, me, plan, why);
+  const { coachAlts, others, easier, kneeling, avoid, kit, byKit } = replaceChoices(item, me, plan, why);
   const reason = (REASONS.find(r => r.value === why) || REASONS[0]).label;
   /** @param {import("../../domain/exercises.js").Exercise|null} to */
   const choose = to => {
@@ -120,7 +120,7 @@ export function ReplaceSheet({ onClose, onPain, item, me, w, plan, logId }) {
   </button>`;
   const asking = why === "materiel" && (kit === null || askKit);
   const hard = why === "dur";
-  const nothing = !coachAlts.length && !others.length && !easier.length;
+  const nothing = !coachAlts.length && !others.length && !easier.length && !kneeling.length;
   return html`<${Sheet} open=${true} onClose=${onClose} title=${`Remplacer ${item.name}`}>
     <div class="stack" style="--gap:14px">
       <div class="sa-reasons" role="group" aria-label="Pourquoi ?">
@@ -144,6 +144,11 @@ export function ReplaceSheet({ onClose, onPain, item, me, w, plan, logId }) {
       ${!hard && others.length > 0 && html`<div>
         <div class="eyebrow sa-sheet-eyebrow">${coachAlts.length ? "Autres idées" : why === "materiel" && kit === null ? "Avec le moins de matériel" : "Idées proches"}</div>
         <div class="list">${others.map(e => row(e, false))}</div>
+      </div>`}
+      ${kneeling.length > 0 && html`<div>
+        <div class="eyebrow sa-sheet-eyebrow">En appui sur les genoux</div>
+        <div class="list">${kneeling.map(k => row(k.e, k.byCoach))}</div>
+        <p class="xs sub mt8 sa-knee"><${Icon} name="info" size=${14} /><span>${KNEE_PAD} Si ça appuie ou fait mal, choisis-en un autre.</span></p>
       </div>`}
       ${nothing && !hard && html`<${Notice}>${noReplaceText(byKit, avoid.length)}<//>`}
       ${byKit && html`<p class="xs muted">Seulement ce qui se fait avec ton matériel.</p>`}
@@ -199,14 +204,26 @@ export const STOP_REASONS = [
 ];
 
 /**
+ * Ce qui reste noté quand on s'arrête : « Tes 6 séries restent notées, ton échauffement aussi », « Ta série reste
+ * notée », « Ton échauffement reste noté » (rien d'autre). @param {number} sets séries de travail @param {string|null} warm
+ */
+export function keptWords(sets, warm) {
+  const own = warm === "mobilité" ? "ta mobilité" : "ton échauffement";
+  if (sets <= 0) return warm ? `${own[0].toUpperCase()}${own.slice(1)} reste ${warm === "mobilité" ? "notée" : "noté"}` : "Rien n'est noté";
+  const main = sets > 1 ? `Tes ${sets} séries restent notées` : "Ta série reste notée";
+  return warm ? `${main}, ${own} aussi` : main;
+}
+
+/**
  * « Arrêter là » avec des séries notées (EQ-13) : pourquoi, en un geste (facultatif), et un mot pour le coach. La
  * raison et le mot partent dans son suivi ; « J'avais mal » ouvre « J'ai mal » (le même chemin que pendant la
  * séance). Un mot qui décrit un signe grave suit le chemin de l'alerte (écran d'arrêt). Téléphone d'un élève invité
  * (rien ne part chez le coach, EQ-15) : la raison et le mot sont gardés ici, et l'écran le dit une fois.
  * @param {{ onClose: () => void, onPain: () => void, onStopped: (token: World, why: string|null, told: boolean) => void,
- *   me: Client, w: World, logId: string, setsDone: number, mode: 'demo'|'solo' }} p
+ *   me: Client, w: World, logId: string, setsDone: number, warm?: string|null, mode: 'demo'|'solo' }} p
+ * `setsDone` : séries de travail notées ; `warm` : « échauffement » ou « mobilité » s'il en est noté (dit à part, NE-06).
  */
-export function StopSheet({ onClose, onPain, onStopped, me, w, logId, setsDone, mode }) {
+export function StopSheet({ onClose, onPain, onStopped, me, w, logId, setsDone, warm = null, mode }) {
   const toast = useToast();
   const stop = useStopScreen();
   const coach = mode === "demo" ? w.coach : null;
@@ -231,7 +248,7 @@ export function StopSheet({ onClose, onPain, onStopped, me, w, logId, setsDone, 
   return html`<${Sheet} open=${true} onClose=${onClose} title="Arrêter là ?"
     footer=${html`<${Button} kind="secondary" onClick=${onClose}>Continuer la séance<//><${Button} icon=${danger ? "shield-alert" : "circle-pause"} kind=${danger ? "danger" : "primary"} onClick=${go}>${danger ? "Arrêter et signaler" : "Arrêter là"}<//>`}>
     <div class="stack" style="--gap:16px">
-      <p class="sub">${setsDone > 1 ? `Tes ${setsDone} séries restent notées` : "Ta série reste notée"} : ce que tu as fait compte.</p>
+      <p class="sub">${keptWords(setsDone, warm)} : ce que tu as fait compte.</p>
       <div>
         <div class="sa-q">Pourquoi tu t'arrêtes ? <span class="sa-q-word">${reach && coach ? `Facultatif, envoyé à ${coach.firstName}` : coach ? "Facultatif, gardé avec ta séance" : "Facultatif"}</span></div>
         <div class="sa-reasons" role="group" aria-label="Pourquoi tu t'arrêtes">
@@ -368,7 +385,7 @@ export function PainSheet({ onClose, item, me, w, plan, mode, onStop, onEnd, wit
     const prudent = !!after && after.mode === "prudente" && before.mode !== "prudente";
     setResult({ above: sc >= R.painThreshold, changes, prudent, prudentText: prudent ? prudentWords(before, after) : undefined, consult: after ? after.consult : undefined, zone: z, score: sc });
   };
-  if (result) return html`<${PainResultSheet} onClose=${onClose} result=${result} coach=${coach} w=${w} note=${note} onStop=${onStop} onEnd=${onEnd} setsDone=${plan.setsDone} session=${plan.name} />`;
+  if (result) return html`<${PainResultSheet} onClose=${onClose} result=${result} coach=${coach} w=${w} note=${note} onStop=${onStop} onEnd=${onEnd} setsDone=${plan.log && Array.isArray(plan.log.sets) ? plan.log.sets.length : 0} session=${plan.name} />`;
   const stopBtn = !!danger || severe;
   return html`<${Sheet} open=${true} onClose=${onClose} title="J'ai mal"
     footer=${html`<${Button} kind="secondary" onClick=${onClose}>Annuler<//><${Button} icon=${stopBtn ? "shield-alert" : "check"} kind=${stopBtn ? "danger" : "primary"} class=${stopBtn ? "sa-alert-go" : undefined} disabled=${!stopBtn && (!zone || score === null)} onClick=${send}>${danger ? "Arrêter et signaler" : severe ? "Arrêter la séance" : "Signaler"}<//>`}>
@@ -410,7 +427,9 @@ export function PainSheet({ onClose, item, me, w, plan, mode, onStop, onEnd, wit
  * (direct de la démo) : le téléphone montre alors la même chose. Avec `onStop` (venu de « Arrêter là ») : arrêter la
  * séance est le geste principal, continuer reste possible. Avec `onEnd` (« J'ai mal » en pleine séance) : dès que la
  * fiche dit d'arrêter si ça empire (« Ce qui doit t'alerter »), « Arrêter la séance » en secondaire, qui mène à la même
- * fin que « Arrêter là › J'avais mal » (EN-03). Ce que le coach sait n'est dit que s'il reçoit vraiment ce
+ * fin que « Arrêter là › J'avais mal » (EN-03). « Continuer la séance » (`sa-safe`) arrive là où était « Signaler »
+ * (à droite, ou en bas quand les boutons passent l'un sous l'autre) : un double toucher sur « Signaler » ne peut pas
+ * arrêter la séance (NE-03). Ce que le coach sait n'est dit que s'il reçoit vraiment ce
  * qui est noté ici ; sinon (élève invité, EQ-15, P2-8), une ligne le dit et le message est déjà écrit : un toucher
  * l'envoie par SMS ou WhatsApp (l'élève choisit le contact).
  * @param {{ onClose: () => void, result: PainResult, coach: import("../../lib/types.js").Coach|null|undefined, w: World, note: string, onStop?: () => void,
@@ -428,9 +447,9 @@ export function PainResultSheet({ onClose, result, coach, w, note, onStop, onEnd
   const end = !onStop && warn && onEnd ? onEnd : null;
   return html`<${Sheet} open=${true} onClose=${onClose} title="C'est noté"
     footer=${onStop
-      ? html`<${Button} kind="secondary" onClick=${onClose}>Continuer la séance<//><${Button} icon="circle-pause" onClick=${onStop}>Arrêter la séance<//>`
+      ? html`<${Button} kind="secondary" class="sa-safe" onClick=${onClose}>Continuer la séance<//><${Button} icon="circle-pause" onClick=${onStop}>Arrêter la séance<//>`
       : end
-        ? html`<${Button} kind="secondary" icon="circle-pause" onClick=${end}>Arrêter la séance<//><${Button} icon="arrow-right" onClick=${onClose}>Continuer la séance<//>`
+        ? html`<${Button} icon="arrow-right" class="sa-safe" onClick=${onClose}>Continuer la séance<//><${Button} kind="secondary" icon="circle-pause" onClick=${end}>Arrêter la séance<//>`
         : html`<${Button} icon="arrow-right" onClick=${onClose}>Continuer la séance<//>`}>
     <div class="stack" style="--gap:12px">
       <div class="sa-painres">

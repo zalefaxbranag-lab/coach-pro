@@ -16,7 +16,7 @@ import { store, putBlob, logError } from "../../lib/store.js";
 import { canRecord, startRecording, urlFor, release } from "../../lib/audio.js";
 import { setBusy } from "../../lib/busy.js";
 import { haptic } from "../../lib/haptics.js";
-import { cleanText, plural, cap } from "../../lib/format.js";
+import { cleanText, cap } from "../../lib/format.js";
 import { fmtClock, fmtDayRel, diffDays } from "../../lib/dates.js";
 import { detectDanger, normalize } from "../../ai/safety.js";
 import { healthRead } from "../../ai/fallback.js";
@@ -29,7 +29,7 @@ import { shrinkPhoto } from "./thread-voice.js";
 import { NB } from "./settings-words.js";
 
 /** @typedef {{ type:'seance', id:string, label:string }} SessionRef */
-/** @typedef {{ id:string, date:string, name:string, sets:number }} RecentSession */
+/** @typedef {{ id:string, date:string, name:string, sets:number, warm?:number, express?:boolean }} RecentSession */
 
 const MAX_SEC = 120;
 /** Texte dont l'écran d'arrêt vient d'être montré ailleurs (assistant) : on ne le remontre pas ici. Mémoire seulement. */
@@ -387,7 +387,7 @@ export function Composer({ clientId, coachName, today, sessions, prefill = "", o
       <p class="sub small" style="margin:0 0 12px">${coachName} saura de quelle séance tu parles.</p>
       ${sessions.length
         ? html`<${List}>${sessions.map(s => html`<${Row} key=${s.id} icon="dumbbell" title=${s.name}
-            sub=${`${cap(dayOnly(s.date, today))} · ${plural(s.sets, "série")}`} selected=${!!ref && ref.id === s.id}
+            sub=${[cap(dayOnly(s.date, today)), E.setsWords({ work: s.sets, warm: s.warm || 0 }, E.warmWord(s))].filter(Boolean).join(" · ")} selected=${!!ref && ref.id === s.id}
             onClick=${() => pick(s)} />`)}<//>`
         : html`<${Empty} icon="dumbbell" title="Aucune séance récente" text="Les séances des 14 derniers jours apparaissent ici." />`}
     <//>

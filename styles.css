@@ -646,3 +646,7 @@ button.demo-ribbon::after { content: ""; position: absolute; inset: -9px -4px -1
 .stop .stop-yes:hover, .stop .stop-yes:active { background: rgba(255,255,255,.14); }
 /* Fiche du coach : ce que les séances font vraiment sous « os ou articulation » (NC-02). */
 .ca-yes-note { display: block; margin-top: 2px; color: var(--text-2); font-size: 12.5px; }
+/* lot v3-seance */
+/* Feuille qui arrive (src/ui/sheet.js, NE-03, NE-04) : pendant 0,6 s, ni ses boutons ni ses champs ne répondent au doigt.
+   Le second toucher d'un doigt qui insiste tombe alors sur le fond, qui l'ignore aussi : rien ne se passe. */
+.sheet[data-settling], .sheet[data-settling] * { pointer-events: none; }

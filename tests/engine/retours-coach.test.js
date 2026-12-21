@@ -430,7 +430,8 @@ test("séance sans aucune série notée : finishSession refuse (même monde), ab
   assert.deepEqual(E.canFinishSession(one, "alex", T(mon, 18, 40)), { ok: true, why: "" });
   const fin = E.finishSession(one, { clientId: "alex", rpe: 7 }, T(mon, 18, 40));
   assert.equal(/** @type {any} */ (E.daysOf(fin, "alex")[mon]).sessions[0].status, "faite");
-  assert.match(/** @type {string} */ (fin.messages[fin.messages.length - 1].text), /^Séance faite : .+, 1 série en 40 min, effort 7\/10\.$/);
+  // La ligne notée est de la mobilité : dite à part, jamais « 1 série » (NE-06).
+  assert.match(/** @type {string} */ (fin.messages[fin.messages.length - 1].text), /^Séance faite : .+, mobilité faite en 40 min, effort 7\/10\.$/);
 });
 
 test("séance sans exercice à noter (consigne seule) : se termine sans série et compte", () => {

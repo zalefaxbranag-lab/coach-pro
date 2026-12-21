@@ -7,9 +7,10 @@ import { haptic } from "../../lib/haptics.js";
 import { fmtTime, fmtAgo, fmtDuration, dayShort, weekday, fmtShort, fmtDayRel, tsAt } from "../../lib/dates.js";
 import { kg as fmtKg, num, plural, eur } from "../../lib/format.js";
 import {
-  todayFor, sessionInProgress, daysOf, tzOf, agendaFor, receiptsFor, undoDecision, dayWord, weightSeries, doneOf, clientOf, nutritionModeOf,
+  todayFor, sessionInProgress, daysOf, tzOf, agendaFor, receiptsFor, undoDecision, dayWord, weightSeries, clientOf, nutritionModeOf,
   programFor, todayOf, logSessionForClient, painAnswered, activeMinutes, moveOptions, aJour, deJour, firstSessionPreview, plannedWord, decisionTitle, effortWordLow, inPersonOn,
   todayTitle,
+  logSetCounts, setsWords, warmWord, planWords, liveWords, // comptes d'une séance, les mêmes que chez l'élève (NE-06, NC-06)
 } from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
 import { zoneLabel } from "../../domain/zones.js";
@@ -52,15 +53,15 @@ export function LiveSession({ w, client, now, limit = 6 }) {
   const names = new Map((plan ? plan.items : []).map(it => [it.itemId, it.name]));
   const sets = [...(live.log.sets || [])].sort((a, b) => b.at - a.at).slice(0, limit);
   const subs = (plan ? plan.substitutions : []).slice(-2);
-  const ratio = live.setsPlanned ? live.setsDone / live.setsPlanned : 0;
+  const lw = liveWords(live); // séries de travail, comme l'en-tête de l'élève (NE-06)
   return html`<div class="ca-live" aria-live="polite">
     <div class="between">
       <span class="hstack" style="--gap:8px"><span class="ca-livedot" aria-hidden="true"></span><span class="strong">En séance · ${live.name}</span></span>
       <span class="xs muted tnum">depuis ${fmtTime(live.startedAt, tzOf(client))}</span>
     </div>
     <div class="stack mt8" style="--gap:6px">
-      <${ProgressBar} value=${ratio} tone="ok" label=${doneOf(live.setsDone, live.setsPlanned, "série")} />
-      <span class="xs tnum sub">${doneOf(live.setsDone, live.setsPlanned, "série")}</span>
+      <${ProgressBar} value=${lw.value} tone="ok" label=${lw.text} />
+      <span class="xs tnum sub">${lw.text}</span>
     </div>
     ${sets.length > 0 && html`<ol class="ca-sets" aria-label="Dernières séries">
       ${sets.map(s => {
@@ -82,9 +83,9 @@ export function LiveSession({ w, client, now, limit = 6 }) {
 
 /**
  * Séance faite aujourd'hui : récapitulatif.
- * @param {{ log: SessionLog, client: Client }} props
+ * @param {{ w: World, log: SessionLog, client: Client }} props
  */
-function DoneRecap({ log, client }) {
+function DoneRecap({ w, log, client }) {
   const sets = log.sets || [];
   const tonnage = sets.reduce((s, x) => s + (Number.isFinite(x.kg) && Number.isFinite(x.reps) ? /** @type {number} */ (x.kg) * /** @type {number} */ (x.reps) : 0), 0);
   const min = log.endedAt && log.startedAt ? activeMinutes(log) : null; // temps actif : une séance oubliée ouverte ne dure pas des heures
@@ -96,7 +97,7 @@ function DoneRecap({ log, client }) {
     </div>
     <div class="ca-chips mt8">
       ${min && html`<span class="ca-pill tnum"><${Icon} name="clock" />${fmtDuration(min)}</span>`}
-      <span class="ca-pill tnum"><${Icon} name="layers" />${plural(sets.length, "série")}</span>
+      ${sets.length > 0 && html`<span class="ca-pill tnum"><${Icon} name="layers" />${setsWords(logSetCounts(w, client.id, log), warmWord(log))}</span>`}
       ${tonnage > 0 && html`<span class="ca-pill tnum"><${Icon} name="dumbbell" />${num(Math.round(tonnage), 0)} kg soulevés</span>`}
       ${Number.isFinite(log.rpe) && html`<span class="ca-pill tnum"><${Icon} name="activity" />Effort ${log.rpe}/10 · ${effortWord(log.rpe)}</span>`}
       ${log.by === "coach" && html`<span class="ca-pill"><${Icon} name="users" />En présentiel</span>`}
@@ -176,7 +177,7 @@ function TodayBody({ w, client, now }) {
   /** @type {any} */
   let session = null;
   if (live) session = html`<${LiveSession} w=${w} client=${client} now=${now} />`;
-  else if (done.length) session = html`<div class="stack" style="--gap:10px">${done.map(l => html`<${DoneRecap} key=${l.id} log=${l} client=${client} />`)}</div>`;
+  else if (done.length) session = html`<div class="stack" style="--gap:10px">${done.map(l => html`<${DoneRecap} key=${l.id} w=${w} log=${l} client=${client} />`)}</div>`;
   else if (plan && plan.kind === "seance") {
     // Forme du jour non partagée : la séance adaptée se dit sans sa cause (ni « forme basse », ni « douleur »).
     const formShared = consent.forme !== false;
@@ -189,7 +190,7 @@ function TodayBody({ w, client, now }) {
       <span class="tile" aria-hidden="true"><${Icon} name="dumbbell" /></span>
       <div class="grow stack" style="--gap:2px">
         <span class="strong clamp2">${head}</span>
-        <span class="small sub">${[plan.minutes ? `environ ${fmtDuration(plan.minutes)}` : "", plural(plan.setsPlanned, "série"), shortWords(plan), mode].filter(Boolean).join(" · ")}</span>
+        <span class="small sub">${[plan.minutes ? `environ ${fmtDuration(plan.minutes)}` : "", planWords(plan), shortWords(plan), mode].filter(Boolean).join(" · ")}</span>
       </div>
     </div>`;
   } else if (plan && plan.sick) session = html`<div class="ca-plan"><span class="tile neutral" aria-hidden="true"><${Icon} name="moon" /></span><span class="strong">${first} est malade : repos aujourd'hui.</span></div>`;

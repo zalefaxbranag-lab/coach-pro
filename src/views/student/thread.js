@@ -79,7 +79,7 @@ function Thread({ base, me, coach, prefill }) {
   const recent = useMemo(() => E.sessionList(days || {}, 30)
     .filter(s => s.log && s.log.status === "faite" && s.date >= addDays(today, -14))
     .slice(0, 8)
-    .map(s => ({ id: s.log.id, date: s.date, name: s.name, sets: s.sets })), [days, today]);
+    .map(s => ({ id: s.log.id, date: s.date, name: s.name, sets: s.sets, warm: s.warm, express: !!s.log.express })), [days, today]);
 
   const [picker, setPicker] = useState(/** @type {string|null} */ (null));
   const [viewer, setViewer] = useState(/** @type {{ url: string, m: Message }|null} */ (null));

@@ -159,9 +159,36 @@ function endStateInPage() {
 /* ============================== Contexte d'un parcours ============================== */
 
 /**
+ * Double toucher (NE-05) : pendant une séance, l'app ignore un second toucher au même endroit moins de 0,6 s après le
+ * premier (le doigt qui insiste). Les parcours enchaînent des gestes voulus (« Fait comme prévu » série après série,
+ * « Tout cocher » puis « Suivant ») : 0,65 s au moins entre deux touchers au même endroit d'une séance. Les doubles
+ * touchers voulus (`doubleTap`) passent par la souris, sans ce délai.
+ * @param {any} page
+ */
+function paceTaps(page) {
+  const L = Object.getPrototypeOf(page.locator("body"));
+  if (L.__paced) return;
+  L.__paced = true;
+  const click = L.click;
+  L.click = async function (/** @type {any} */ opts = {}) {
+    const pg = this.page();
+    if (!/\/seance\//.test(pg.url())) return click.call(this, opts);
+    const box = await this.scrollIntoViewIfNeeded({ timeout: opts.timeout ?? 8000 }).then(() => this.boundingBox({ timeout: 2000 })).catch(() => null);
+    const at = box ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : null;
+    const last = pg.__lastTap;
+    const wait = last ? 650 - (Date.now() - last.at) : 0;
+    if (wait > 0 && (!at || Math.hypot(at.x - last.x, at.y - last.y) < 48)) await pg.waitForTimeout(wait);
+    const r = await click.call(this, opts);
+    pg.__lastTap = { x: at ? at.x : -1e4, y: at ? at.y : -1e4, at: Date.now() };
+    return r;
+  };
+}
+
+/**
  * @param {{ page: any, ctx: any, base: string, rec: any, ctxDef: any, browser: any, shotDir: string, def: JourneyDef }} o
  */
 function makeT({ page, ctx, base, rec, ctxDef, browser, shotDir, def }) {
+  paceTaps(page);
   const t = {
     page, ctx, base, browser, rec, wide: ctxDef.wide, ctxName: ctxDef.name,
     /** Réponses du relais simulé : fonction (fn, input, n) → { status, json } | { status, text } | { abort } | null (coupé). */
@@ -1914,6 +1941,8 @@ const reEsc = x => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
  * @param {any} t @param {string} sel
  */
 async function touchZone(t, sel) {
+  // Une feuille qui arrive ne répond pas encore au doigt (0,6 s, NE-03) : sa zone se mesure une fois posée.
+  await t.page.waitForFunction(() => !document.querySelector(".sheet[data-settling]"), null, { timeout: 3000 }).catch(() => {});
   return t.page.evaluate(sel => {
     const el = [...document.querySelectorAll(sel)].filter(e => e.getBoundingClientRect().width > 0).pop();
     if (!el) return null;
@@ -2165,8 +2194,9 @@ J("E04", "élève", "Séance complète : séries, minuteur de repos (±15 s, pas
   await t.enterStudent();
   await t.step("« Commencer » → la séance du jour → « C'est parti »", async () => {
     await startToday(t);
-    // Un seul compteur (P2-5) : celui de l'en-tête, plus d'« Étape 1 sur 6 » en bas ni dans l'étape.
-    await t.see(/(?:série|exercice) 1 sur \d+/);
+    // Un seul compteur (P2-5) : celui de l'en-tête, plus d'« Étape 1 sur 6 » en bas ni dans l'étape. Pendant la
+    // mobilité du début, l'en-tête dit « mobilité » (NE-07).
+    await t.see(/(?:série|exercice) 1 sur \d+|\d:\d\d · (?:mobilité|échauffement)/);
     ok(!(await t.page.getByText(/Étape \d+ sur \d+/).count()), "« Étape … sur … » encore affiché");
   });
   await t.step("cibles d'au moins 44 px (zone touchable) : pastille « Démo », « Fermer » d'une feuille, feuille ouverte comprise", async () => {
@@ -2466,7 +2496,8 @@ J("E40", "élève", "Arrêter là avec une raison : « J'avais mal » ouvre « J
     ok(await t.btn(/^Terminer \(j'ai fini\)$/, s).isVisible(), "pas de « Terminer (j'ai fini) » dans le plan");
     await t.tap(/^Arrêter là$/, s);
     const k = await t.sheetOpen(/^Arrêter là \?$/);
-    await t.see(/restent? notées? : ce que tu as fait compte/);
+    // La mobilité (ou l'échauffement) notée se dit à part (NE-06).
+    await t.see(/restent? notées?(?:, (?:ta mobilité|ton échauffement) aussi)? : ce que tu as fait compte/);
     await t.see(/Pourquoi tu t'arrêtes \?/);
     await t.shot("raison");
     await t.chip("J'avais mal", k);
@@ -4350,7 +4381,7 @@ J("E46", "élève", "Séance restée ouverte le soir : « Commencée à 18 h »,
   });
 });
 
-J("E47", "élève", "Essentiel (ED-26) : « exercice 4 sur 9 » et non « série 5 sur 13 », ce qui reste en exercices, et les séances dites en clair (ce qu'elles travaillent, leur durée)", {}, async t => {
+J("E47", "élève", "Essentiel (ED-26, NE-07) : « exercice 1 sur 5 » (la mobilité à part) et non « série 3 sur 9 », ce qui reste en exercices, et les séances dites en clair (ce qu'elles travaillent, leur durée)", {}, async t => {
   await t.page.clock.install({ time: at8(appDay()) });
   await t.enterStudent("Sophie");
   await t.step("Sophie (Essentiel), jour de repos : la prochaine séance dit ce qu'elle travaille et sa durée", async () => {
@@ -4369,13 +4400,13 @@ J("E47", "élève", "Essentiel (ED-26) : « exercice 4 sur 9 » et non « série
     await t.page.locator(".sa-head").waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("la séance ne démarre pas"); });
   });
   await t.step("échauffement puis deux séries, « Quitter » : la carte du jour compte en exercices", async () => {
-    await runAllSteps(t, { sets: 5 });
+    await runAllSteps(t, { sets: 2 });
     const head = await textOf(t.page.locator(".sa-head-sub").first());
-    ok(/exercice \d+ sur 9/.test(head) && !/séries?/.test(head), `en-tête de séance : « ${head} »`);
+    ok(/exercice \d+ sur 5/.test(head) && !/séries?/.test(head), `en-tête de séance : « ${head} »`);
     await t.tap(/^Quitter$/);
     await t.toast(/Séance gardée/);
     const hero = await textOf(t.page.locator(".sa-hero").first());
-    ok(/Séance 2 · exercice \d sur 9/.test(hero), `carte du jour : « ${hero} »`);
+    ok(/Séance 2 · exercice \d sur 5/.test(hero), `carte du jour : « ${hero} »`);
     ok(!/série \d+ sur/.test(hero), `séries sur la carte du jour en Essentiel : « ${hero} »`);
     ok(await t.page.getByRole("progressbar", { name: "Exercices faits" }).count() > 0, "barre de la carte du jour en séries");
     await t.shot("essentiel-en-cours");
