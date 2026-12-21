@@ -72,7 +72,7 @@ test("C07 : genou 3/10 chaque matin depuis le 2 novembre : 42 jours, le même no
   const seen = [];
   const ids = new Set();
   for (const k of span("2026-11-02", "2026-12-13")) {
-    w = form(w, "ana", k, KNEE3);
+    w = train(form(w, "ana", k, KNEE3), "ana", k); // sa séance compte : la douleur est le seul sujet
     for (const c of of(w, T(k), "ana", "securite")) { ids.add(c.id); seen.push(k); w = E.resolveCard(w, c.id, "vu", T(k)); }
   }
   assert.deepEqual(seen, ["2026-11-09", "2026-11-16", "2026-11-30"], "au 8e jour, une semaine après, puis toutes les deux semaines");
@@ -730,6 +730,22 @@ test("VE-01 : une douleur forte non plus ne s'efface pas ; une fois vue, ce cont
   // Suivi mis en pause entre-temps : la carte d'une douleur forte jamais vue reste.
   const paused = E.setClientStatus(form(nadia(), "nadia", FRI, { zone: "genou", score: 9 }), { clientId: "nadia", status: "en_pause" }, T(FRI, 20));
   assert.ok(E.queue(paused, mon).some(x => x.ref.severe));
+});
+
+test("C08 : « Vu avec Julie » pour son genou, tous les quinze jours, ne cache pas qu'elle ne s'entraîne plus", () => {
+  let w = join(blank(), "ju", "Julie", "2026-11-02");
+  w = train(w, "ju", "2026-11-02");
+  /** @type {string[]} */
+  const shown = [];
+  let title = "";
+  for (const k of span("2026-11-03", "2026-12-20")) {
+    w = form(w, "ju", k, KNEE3);
+    const cards = of(w, T(k), "ju");
+    for (const c of cards.filter(x => x.type === "securite")) w = E.resolveCard(w, c.id, "vu", T(k, 10));
+    for (const c of of(w, T(k, 11), "ju", "decrochage")) { shown.push(k); title = sp(c.title); }
+  }
+  assert.deepEqual(shown.filter(k => k >= "2026-11-10"), [...span("2026-11-24", "2026-11-30"), ...span("2026-12-08", "2026-12-14")], "une semaine de répit après chaque « Vu » (10 et 17 novembre, 1er et 15 décembre), pas plus");
+  assert.equal(title, "Julie : pas de séance depuis 42 jours");
 });
 
 test("VE-01, C08 : après « Vu », le feu vert d'un médecin se suit jusqu'à ce qu'il arrive ; après des idées noires, un rappel pour prendre des nouvelles", () => {
