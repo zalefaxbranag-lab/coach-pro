@@ -19,6 +19,8 @@ import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { asSeenBy, nothingLine, keepUnits, deNom, LEVEL_LABEL } from "./queue-logic.js";
 import { MoveSheet } from "../shared/move-sheet.js";
+import { recordsOfSets, recordsList } from "../../engine/index.js";
+import { cap } from "../../lib/format.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -85,7 +87,7 @@ function DoneRecap({ log, client }) {
   const sets = log.sets || [];
   const tonnage = sets.reduce((s, x) => s + (Number.isFinite(x.kg) && Number.isFinite(x.reps) ? /** @type {number} */ (x.kg) * /** @type {number} */ (x.reps) : 0), 0);
   const min = log.endedAt && log.startedAt ? activeMinutes(log) : null; // temps actif : une séance oubliée ouverte ne dure pas des heures
-  const prs = sets.filter(s => s.pr);
+  const prs = recordsOfSets(sets); // un par exercice, chacun cité : même source que la carte « Bravo » et le fil (NC-09)
   return html`<div class="ca-done">
     <div class="between">
       <span class="hstack" style="--gap:8px"><${Icon} name="circle-check" class="ca-ok" /><span class="strong clamp1">${log.status === "abandonnee" ? "Séance arrêtée" : "Séance faite"} · ${log.name}</span></span>
@@ -98,7 +100,7 @@ function DoneRecap({ log, client }) {
       ${Number.isFinite(log.rpe) && html`<span class="ca-pill tnum"><${Icon} name="activity" />Effort ${log.rpe}/10 · ${effortWord(log.rpe)}</span>`}
       ${log.by === "coach" && html`<span class="ca-pill"><${Icon} name="users" />En présentiel</span>`}
     </div>
-    ${prs.length > 0 && html`<p class="small mt8"><${Badge} tone="ok" icon="trophy">${prs.length > 1 ? `${prs.length} records` : "Record"}<//> ${prs.slice(0, 2).map(s => `${exName(s.exerciseId)} ${setText(s)}`).join(", ")}</p>`}
+    ${prs.length > 0 && html`<p class="small mt8"><${Badge} tone="ok" icon="trophy">${prs.length > 1 ? `${prs.length} records` : "Record"}<//> ${cap(recordsList(prs))}</p>`}
     ${log.note && html`<blockquote class="ca-quote mt8"><p class="pre wrap-any">${log.note}</p></blockquote>`}
   </div>`;
 }

@@ -19,6 +19,9 @@ import { matchesQuery, searchFields, LEVEL_LABEL, FORMULA_LABEL, withoutLabel, w
 import { paymentsOf, isLate, cents } from "./activity-data.js";
 import { loadDraft, saveDraft, clearDraft, GROUP_KEY } from "./queue-drafts.js";
 
+/** Espace insécable : « Complet · il y a 2 h » ne se coupe qu'après un point médian (NC-10). */
+const NB = "\u00a0";
+
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../lib/types.js").Card} Card */
@@ -263,7 +266,7 @@ export function ClientsView({ base }) {
           <${Button} kind="soft" icon="user-plus" onClick=${() => { haptic("tap"); nav.go(`${base}/inviter`); }} label=${`Inviter un ${word}`}>Inviter<//>
         </div>`} />
       <div class="ca-tools">
-        <${SearchInput} value=${q} onInput=${setQ} placeholder="Prénom, objectif, forfait, retard…" label=${`Rechercher un ${word}`} />
+        <${SearchInput} value=${q} onInput=${setQ} placeholder="Prénom, objectif, retard…" label=${`Rechercher un ${word}`} />
         <${Chips} label="Filtrer la liste">
           <${Chip} pressed=${filter === "avoir"} count=${`· ${count.avoir} ${count.avoir > 1 ? words : word}`} onClick=${() => pick("avoir")}>À voir<//>
           <${Chip} pressed=${filter === "tous"} count=${count.tous} onClick=${() => pick("tous")}>Tous<//>
@@ -319,7 +322,7 @@ export function ClientsView({ base }) {
                 <span class="ca-crow-top"><span class="title clamp1">${fullName(c)}</span><${Status} tone=${st.tone} icon=${st.icon} label=${st.label} /></span>
                 <span class="subline clamp2">${withoutLabel(st.sentence, st.label)}</span>
                 ${latePill(late)}
-                <span class="xs muted clamp1"><span class="ca-lvl">${LEVEL_LABEL[c.level] || "Essentiel"}</span>${last ? ` · ${fmtAgo(last, now)}` : " · aucune saisie"}${topics > 0 && html` · <span class="ca-see-n">${topics} ${topics > 1 ? "sujets" : "sujet"} à voir</span>`}</span>
+                <span class="xs muted ca-crow-meta">${topics > 0 && html`<span class="ca-see-n ca-nw">${topics} ${topics > 1 ? "sujets" : "sujet"} à voir</span>${NB}· `}<span class="ca-lvl ca-nw">${LEVEL_LABEL[c.level] || "Essentiel"}</span>${NB}· <span class="ca-nw">${last ? fmtAgo(last, now) : "aucune saisie"}</span></span>
               </span>
               <${Icon} name="chevron-right" class="chev" />
             </button>

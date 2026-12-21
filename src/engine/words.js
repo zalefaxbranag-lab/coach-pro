@@ -8,6 +8,8 @@ import { fmtTime, dayName, fmtDM } from "../lib/dates.js";
 import { plural, eur } from "../lib/format.js";
 import { fmtKg, num, secTxt } from "./util.js";
 import { gap, wdn, dn, isNum, dayKeyOf } from "./util.js";
+import { partsIn, DAY_START } from "../lib/dates.js";
+import { DEFAULT_TZ } from "./util.js";
 
 /** « séance A », « séance « Haut A » ». @param {string|undefined} name */
 export function seanceNom(name) {
@@ -129,4 +131,16 @@ export function effortWord(rpe) {
 export function effortWordLow(rpe) {
   const w = effortWord(rpe);
   return w.charAt(0).toLowerCase() + w.slice(1);
+}
+
+/** Heure à partir de laquelle on dit « Bonsoir » (NC-11). */
+export const EVENING_FROM = 18;
+/**
+ * « Bonjour » ou « Bonsoir » selon l'heure locale (NC-11) : « Bonsoir » de 18 h jusqu'au début de la journée suivante
+ * (4 h, `DAY_START`). Une seule règle pour l'accueil du coach et celui de l'élève.
+ * @param {number} ts @param {string} [tz] fuseau de la personne accueillie
+ */
+export function greeting(ts, tz) {
+  const h = partsIn(ts, tz || DEFAULT_TZ).h;
+  return h >= EVENING_FROM || h < DAY_START ? "Bonsoir" : "Bonjour";
 }

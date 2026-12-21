@@ -1,9 +1,10 @@
 // @ts-check
 /* Lectures mémorisées du moteur pour le lot « À traiter » : une horloge qui avance, la file et l'état des élèves
    calculés une fois par monde et par minute (partagés entre la pastille des onglets et les écrans). */
-import { useMemo, useState, useLayoutEffect } from "../../lib/html.js";
+import { useMemo, useState, useLayoutEffect, useEffect, useRef } from "../../lib/html.js";
 import { useNow } from "../../lib/store.js";
 import { queue, clientState, pendingCheckins, clientOf } from "../../engine/index.js";
+import { HOLD_MS } from "../student/onboarding-flow.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Card} Card */
@@ -86,4 +87,37 @@ export function useWide(ref, min = 900) {
 /** Préfère-t-on moins d'animations ? */
 export function reducedMotion() {
   try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { return false; }
+}
+
+/**
+ * Double toucher (NC-04) : juste après l'arrivée de ce qui est sous le doigt (un nouveau bilan, la carte qui remonte à
+ * la place de celle qu'on vient de régler, une carte arrivée en direct), les touchers sont ignorés `HOLD_MS` ms (le
+ * même délai que l'accueil de l'élève, ED-03). Un deuxième toucher, 60 à 300 ms après le premier, visait ce qu'on
+ * vient de quitter : il n'agit jamais sur ce qu'on n'a pas vu. À poser sur le conteneur : `onClickCapture=${swallow}`
+ * avale les clics (souris, doigt, Entrée ou Espace sur un bouton) et la classe `held` coupe les boutons au toucher le
+ * temps du délai (CSS du lot). `holding()` sert aux raccourcis clavier.
+ * @param {unknown} key  ce qui est affiché : le délai repart quand cette clé change
+ * @param {{ ms?: number, atMount?: boolean }} [opts]  `atMount` : le délai court aussi à l'arrivée de l'écran (un bilan
+ *   qui s'ouvre sous le doigt) ; pas pour la file, qu'on ouvre d'un onglet et qu'on touche aussitôt (rien n'y a bougé)
+ * @returns {{ held: boolean, holding: () => boolean, swallow: (e: Event) => void }}
+ */
+export function useHold(key, { ms = HOLD_MS, atMount = true } = {}) {
+  const until = useRef(0);
+  const last = useRef(/** @type {{ key: unknown }|null} */ (null));
+  if (!last.current || !Object.is(last.current.key, key)) {
+    until.current = last.current || atMount ? Date.now() + ms : 0;
+    last.current = { key };
+  }
+  const [, tick] = useState(0);
+  const end = until.current;
+  useEffect(() => {
+    const left = end - Date.now();
+    if (left <= 0) return undefined;
+    const t = setTimeout(() => tick(x => x + 1), left + 16);
+    return () => clearTimeout(t);
+  }, [end]);
+  const holding = () => Date.now() < until.current;
+  /** @param {Event} e */
+  const swallow = e => { if (holding()) { e.preventDefault(); e.stopPropagation(); } };
+  return { held: holding(), holding, swallow };
 }

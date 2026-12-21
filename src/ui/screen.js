@@ -105,6 +105,112 @@ export function toastClearance(box) {
   return clear > 0 ? Math.round(clear + 10) : 0;
 }
 
+/* Règle (NC-03) : un toast ne recouvre jamais un bouton principal, et ses boutons (« Annuler », « Voir ») ne tombent
+   jamais là où l'on toucherait autre chose. Le coach qui valide ses bilans au pouce touche « Valider et suivant » une
+   seconde après le toast : ce toucher ne doit jamais tomber sur « Annuler ». Au-dessus des barres du bas, on remonte
+   le toast tant qu'il gêne, et on prend la première place qui convient, de la plus sûre à la moins sûre : la bulle ne
+   couvre aucune commande ; sinon ses boutons ne couvrent aucune commande et la bulle aucun bouton principal ; sinon la
+   bulle ne couvre aucun bouton principal ; sinon ses boutons n'en couvrent aucun ; sinon la place de départ. Le contenu
+   qui défile sous lui le fait se replacer, et ses boutons ne prennent les taps qu'une fois posés depuis TOAST_HOLD_MS
+   (un double toucher ne tombe jamais sur un « Annuler » qui vient d'arriver). */
+/** Boutons principaux : un toast ne les recouvre jamais. Une vue peut en marquer d'autres avec `data-toast-avoid`. */
+const PRIMARY = ".btn.primary, .btn.danger, [data-toast-avoid]";
+/** Tout ce qu'un toucher peut viser : jamais sous les boutons d'un toast quand une meilleure place existe. */
+const CONTROLS = "button, a[href], input:not([type=hidden]), select, textarea, label, summary, [role=button], [role=switch], [role=tab], [role=checkbox], [role=radio], [role=link], [role=option], [data-toast-avoid]";
+/** Boutons d'un toast : inactifs ce temps-là après son arrivée ou un changement de place (ms). */
+export const TOAST_HOLD_MS = 500;
+/** Marge autour d'un bouton principal (px) ; zone de toucher des boutons du toast (::after, 4 px) ; arrivée (12 px). */
+const GAP = 6, HIT = 4, SLIDE = 12;
+/** Pas de la recherche d'une place (px) et marge en haut de l'écran. */
+const STEP = 4, TOP_GAP = 8;
+
+/**
+ * Partie visible d'un élément dans l'écran (coupée par les conteneurs qui défilent), ou null.
+ * @param {Element} screen @param {{top: number, bottom: number, left: number, right: number}} sr
+ * @returns {(el: Element) => ({top: number, bottom: number, left: number, right: number}|null)}
+ */
+function visibleIn(screen, sr) {
+  /** @type {Map<Element, {top: number, bottom: number, left: number, right: number}|null>} */
+  const clips = new Map();
+  /** Rectangle de coupe d'un ancêtre (null s'il ne coupe pas). @param {Element} p */
+  const clipOf = p => {
+    if (clips.has(p)) return clips.get(p) || null;
+    const cs = getComputedStyle(p);
+    const r = cs && (cs.overflowY !== "visible" || cs.overflowX !== "visible") && cs.overflowY !== undefined ? p.getBoundingClientRect() : null;
+    clips.set(p, r);
+    return r;
+  };
+  return el => {
+    const r = el.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) return null;
+    let top = Math.max(r.top, sr.top), bottom = Math.min(r.bottom, sr.bottom), left = Math.max(r.left, sr.left), right = Math.min(r.right, sr.right);
+    for (let p = el.parentElement; p && p !== screen; p = p.parentElement) {
+      const c = clipOf(p);
+      if (!c) continue;
+      top = Math.max(top, c.top); bottom = Math.min(bottom, c.bottom); left = Math.max(left, c.left); right = Math.min(right, c.right);
+    }
+    return bottom - top >= 1 && right - left >= 1 ? { top, bottom, left, right } : null;
+  };
+}
+
+/**
+ * Place du bas de la pile de toasts (en px d'écran, depuis le bas) qui ne gêne rien (règle NC-03 plus haut), en
+ * partant de `from` (au-dessus des barres du bas) et en remontant ; `from` si rien ne convient.
+ * @param {HTMLElement} box conteneur `.toasts`, enfant direct de `.screen` @param {number} from @returns {number}
+ */
+export function toastLift(box, from) {
+  const screen = box.parentElement;
+  if (!screen || !box.children.length || typeof getComputedStyle !== "function") return from;
+  const sr = screen.getBoundingClientRect();
+  const br = box.getBoundingClientRect();
+  const kids = [...box.children].map(k => k.getBoundingClientRect()).filter(r => r.width >= 1 && r.height >= 1);
+  if (!kids.length) return from;
+  const h = br.height;
+  const span = { left: Math.min(...kids.map(r => r.left)), right: Math.max(...kids.map(r => r.right)) };
+  // Boutons du toast, repérés depuis le bas de la pile (zone de toucher comprise ; la bulle peut finir de monter).
+  const btns = [...box.querySelectorAll("button")].map(b => b.getBoundingClientRect()).filter(r => r.width >= 1 && r.height >= 1)
+    .map(r => ({ left: r.left, right: r.right, up: br.bottom - r.top + HIT + SLIDE, down: br.bottom - r.bottom - HIT }));
+  const seen = visibleIn(screen, sr);
+  /** @type {{top: number, bottom: number, left: number, right: number}[]} */
+  const primary = [], controls = [];
+  for (const e of screen.querySelectorAll(CONTROLS)) {
+    if (box.contains(e) || e.closest(".sheet, .sheet-backdrop, .tab-guard") || e.closest(".screen") !== screen) continue;
+    const r = seen(e);
+    if (!r) continue;
+    controls.push(r);
+    if (e.matches(PRIMARY)) primary.push(r);
+  }
+  if (!primary.length && !controls.length) return from;
+  /** @param {{left: number, right: number}} a @param {{left: number, right: number}} b */
+  const acrossX = (a, b) => a.left < b.right && b.left < a.right;
+  /** La bulle (de `top` à `bottom`) touche-t-elle l'un de ces rectangles, à `gap` près ? */
+  const covers = (/** @type {typeof primary} */ list, /** @type {number} */ top, /** @type {number} */ bottom, /** @type {number} */ gap) =>
+    list.some(p => acrossX(span, p) && top < p.bottom + gap && p.top - gap < bottom);
+  /** Les boutons du toast posé à `v` tombent-ils sur l'un de ces rectangles ? */
+  const presses = (/** @type {typeof primary} */ list, /** @type {number} */ v) => btns.some(b => {
+    const bt = sr.bottom - v - b.up, bb = sr.bottom - v - b.down;
+    return list.some(p => acrossX(b, p) && bt < p.bottom && p.top < bb);
+  });
+  /** @param {number} v @param {1|2|3|4} tier */
+  const fits = (v, tier) => {
+    const top = sr.bottom - v - h, bottom = sr.bottom - v;
+    if (tier === 1) return !covers(controls, top, bottom, 2) && !covers(primary, top, bottom, GAP);
+    if (tier === 2) return !covers(primary, top, bottom, GAP) && !presses(controls, v);
+    if (tier === 3) return !covers(primary, top, bottom, GAP);
+    return !presses(primary, v);
+  };
+  const max = sr.bottom - sr.top - h - TOP_GAP;
+  for (const tier of /** @type {(1|2|3|4)[]} */ ([1, 2, 3, 4])) for (let v = from; v <= max; v += STEP) if (fits(v, tier)) return v;
+  return from;
+}
+
+/** Facteur de zoom de l'écran (taille du texte de l'élève) : les px d'écran mesurés deviennent des px CSS. @param {Element|null} screen */
+function zoomOf(screen) {
+  if (!screen || typeof getComputedStyle !== "function") return 1;
+  const z = parseFloat(getComputedStyle(screen).zoom || "1");
+  return z > 0 && Number.isFinite(z) ? z : 1;
+}
+
 /* Règle : un toast ne suit pas l'utilisateur d'un écran à l'autre (EQ-21). En changeant d'écran (`useLeaveToasts`) ou
    en ouvrant une feuille, seuls restent les toasts lancés par le geste qui a changé l'écran (« Séance enregistrée »,
    puis retour à l'accueil), et depuis moins de LEAVE_GRACE : celui de l'écran d'avant (forme notée, puis
@@ -212,12 +318,32 @@ export function Screen({ class: cls = "", noTabs = false, children }) {
       sheet = open;
       return opened;
     };
+    /** Dernière place (px d'écran depuis le bas, ou depuis le haut sous un en-tête) : un changement tient les boutons. */
+    let spot = "";
+    let holdT = 0;
+    /** Boutons du toast inactifs `ms` (arrivée, changement de place, contenu qui défile dessous). @param {number} ms */
+    const hold = ms => {
+      clearTimeout(holdT);
+      el.classList.add("held");
+      holdT = /** @type {any} */ (setTimeout(() => el.classList.remove("held"), ms));
+    };
     const measure = () => {
+      const screen = el.parentElement;
+      const z = zoomOf(screen);
       const t = toastTop(el);
       el.classList.toggle("below-head", t > 0);
-      if (t) el.style.setProperty("--toast-top", `${t}px`); else el.style.removeProperty("--toast-top");
+      if (t) el.style.setProperty("--toast-top", `${Math.round(t / z)}px`); else el.style.removeProperty("--toast-top");
       const c = t ? 0 : toastClearance(el);
-      if (c) el.style.setProperty("--toast-clear", `${c}px`); else el.style.removeProperty("--toast-clear");
+      if (c) el.style.setProperty("--toast-clear", `${Math.round(c / z)}px`); else el.style.removeProperty("--toast-clear");
+      let at = t ? `t${t}` : "";
+      // Ni bouton principal sous la bulle, ni commande sous « Annuler » (NC-03) ; feuille ouverte : sa propre règle.
+      if (!t && screen && !screen.querySelector(".sheet")) {
+        const from = Math.round(screen.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom);
+        const v = toastLift(el, from);
+        if (v > from) el.style.setProperty("--toast-clear", `${Math.round(v / z)}px`);
+        at = `b${v}`;
+      }
+      if (at !== spot) { if (spot) hold(TOAST_HOLD_MS); spot = at; }
     };
     // Tant qu'un toast est affiché : une barre qui grandit (dock de séance, zone de saisie sur plusieurs lignes) ou
     // un écran qui change dessous (toast lancé juste avant une navigation, barre qui apparaît) le fait se replacer.
@@ -240,17 +366,34 @@ export function Screen({ class: cls = "", noTabs = false, children }) {
         if (again) observe();
       });
     };
+    let count = 0;
     const place = () => {
-      if (!el.childElementCount) {
+      const n = el.childElementCount;
+      const arrived = n > count;
+      count = n;
+      if (!n) {
         ro?.disconnect(); screenChanges.disconnect();
         el.style.removeProperty("--toast-clear"); el.style.removeProperty("--toast-top"); el.classList.remove("below-head");
+        clearTimeout(holdT); el.classList.remove("held"); spot = "";
         return;
       }
       sheetOpened();
       measure();
+      if (arrived) hold(TOAST_HOLD_MS); // un toast qui arrive : ses boutons attendent d'être vus
       observe();
       if (el.parentElement) screenChanges.observe(el.parentElement, { childList: true, subtree: true });
     };
+    // Contenu qui défile sous le toast : ses boutons ne prennent pas les taps pendant le défilement, puis le toast se
+    // replace (jamais « Annuler » sur un bouton arrivé dessous) et attend encore un instant.
+    let scrollT = 0;
+    const onScroll = () => {
+      if (!el.childElementCount) return;
+      hold(60000);
+      clearTimeout(scrollT);
+      scrollT = /** @type {any} */ (setTimeout(() => { if (!el.childElementCount) return; measure(); hold(TOAST_HOLD_MS); }, 120));
+    };
+    const host = el.parentElement;
+    host?.addEventListener("scroll", onScroll, { capture: true, passive: true });
     const mo = new MutationObserver(place); // avant l'affichage : pas de saut
     mo.observe(el, { childList: true });
     const onResize = () => later(false);
@@ -258,6 +401,8 @@ export function Screen({ class: cls = "", noTabs = false, children }) {
     return () => {
       mo.disconnect(); ro?.disconnect(); screenChanges.disconnect();
       removeEventListener("resize", onResize);
+      host?.removeEventListener("scroll", onScroll, { capture: true });
+      clearTimeout(scrollT); clearTimeout(holdT);
       if (raf) cancelAnimationFrame(raf);
     };
   }, []);

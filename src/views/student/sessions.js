@@ -4,7 +4,7 @@
    séance passée). Un jour sans séance est « Pas faite », en gris : jamais une croix (EQ-18, ED-18) ; avant la toute
    première séance, rien n'était commencé : un jour passé sans séance reste neutre (« Repos ») et le compteur dit ce qui
    reste possible (EN-14). */
-import { html, useState, Fragment } from "../../lib/html.js";
+import { html, useState, useRef, useEffect, Fragment } from "../../lib/html.js";
 import { useWorld, useNow } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { plural, cap, joinFr } from "../../lib/format.js";
@@ -37,6 +37,38 @@ const DAY_STATUS = {
   repos: { icon: "moon", word: "Repos", tone: "rest" },
   aujourdhui: { icon: "circle-play", word: "À faire", tone: "today" },
 };
+
+/**
+ * La semaine tient sur une rangée tant que chaque mot (« Prévue », « Arrêtée », « Suggérée »…) tient en entier dans sa
+ * case ; sinon (iPhone SE, grande taille de texte) elle passe sur deux rangées (4 + 3), jamais un mot coupé en deux
+ * (NC-10). Mesuré sur l'écran, quand la largeur ou les mots changent. Renvoie le `ref` à poser sur `.sa-week`.
+ * @returns {(el: HTMLElement|null) => void}
+ */
+function useWeekFit() {
+  const st = useRef(/** @type {{ el: HTMLElement|null, ro: ResizeObserver|null, mo: MutationObserver|null, ref: ((el: HTMLElement|null) => void)|null }} */ ({ el: null, ro: null, mo: null, ref: null }));
+  const s = st.current;
+  if (!s.ref) {
+    const fit = () => {
+      const el = s.el;
+      if (!el) return;
+      el.classList.remove("two-rows");
+      const over = [...el.querySelectorAll(".sa-wd-w")].some(x => x.scrollWidth > x.clientWidth + 0.5);
+      el.classList.toggle("two-rows", over);
+    };
+    s.ref = el => {
+      if (el === s.el) return;
+      s.ro?.disconnect(); s.mo?.disconnect(); s.ro = null; s.mo = null;
+      s.el = el;
+      if (!el) return;
+      fit();
+      if (typeof ResizeObserver === "function") { s.ro = new ResizeObserver(fit); s.ro.observe(el.parentElement || el); }
+      s.mo = new MutationObserver(fit);
+      s.mo.observe(el, { childList: true, subtree: true, characterData: true });
+    };
+  }
+  useEffect(() => () => { st.current.ref?.(null); }, []);
+  return /** @type {(el: HTMLElement|null) => void} */ (s.ref);
+}
 
 /**
  * Ce qu'affiche un jour de la semaine. Une séance arrêtée en route ou restée ouverte n'est pas « Faite » (EQ-17) :
@@ -81,6 +113,7 @@ export function SessionsView({ base, mode }) {
   const [hist, setHist] = useState(/** @type {HistEntry|null} */ (null));
   const [free, setFree] = useState(/** @type {FreeEntry|null} */ (null));
   const [more, setMore] = useState(false);
+  const weekRef = useWeekFit();
   const me = w.clients.find(c => c.id === w.me.clientId) || null;
   const flow = useMoveFlow({ w, me, now, base, mode });
   if (!me) {
@@ -139,7 +172,7 @@ export function SessionsView({ base, mode }) {
                   <div class="section-head"><h2 class="h3" id="sa-week-h">Cette semaine</h2>
                     <span class="small muted tnum">${count.text}</span></div>
                   <${Card} class="sa-weekcard">
-                    <div class="sa-week" role="list" aria-label="Jours de la semaine">
+                    <div class="sa-week" role="list" aria-label="Jours de la semaine" ref=${weekRef}>
                       ${week.map(d => {
                         // Rythme libre : « Suggérée », le même mot que chez le coach (E.plannedWord).
                         const st = d.status === "prevue" ? { ...dayStatus(d), word: E.plannedWord(ag && ag.schedule.mode) } : dayStatus(d);

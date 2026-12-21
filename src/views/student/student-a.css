@@ -693,3 +693,15 @@
 /* « C'est noté » après « J'ai mal » (EN-03) : arrêter la séance reste possible, dit simplement. */
 .sa-painres-end { display: flex; gap: 8px; align-items: flex-start; margin: 0; }
 .sa-painres-end svg { flex: none; width: 16px; height: 16px; margin-top: 2px; }
+/* lot v3-coach-file */
+/* Semaine de Séances (NC-10) : un mot n'est jamais coupé en deux (« Pré- / vue », « À / faire ») ; deux mots passent
+   proprement sur deux lignes (« Pas / faite »). Sur téléphone, les cases prennent toute la largeur de la carte ; si un
+   mot ne tient toujours pas en entier (« Suggérée » sur iPhone SE, grande taille de texte), la semaine passe sur deux
+   rangées, 4 + 3 (`two-rows`, mesuré par sessions.js). */
+.sa-wd-w { -webkit-hyphens: manual; hyphens: manual; overflow-wrap: normal; word-break: normal; }
+@container screen (max-width: 480px) {
+  .card.sa-weekcard { padding-left: 4px; padding-right: 4px; }
+  .sa-week { column-gap: 0; }
+  .sa-wd-w { padding: 0; }
+}
+.sa-week.two-rows { grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 6px; }

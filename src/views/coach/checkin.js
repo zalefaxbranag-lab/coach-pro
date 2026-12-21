@@ -16,7 +16,7 @@ import { clientOf, coachTzOf, SAVED_MINUTES, BILAN_REVIEW_MINUTES } from "../../
 import { Avatar, Button, IconButton, ProgressBar, Empty } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
-import { useClock, queueOf, pendingOf, useWide, firstNameOf, reducedMotion } from "./queue-data.js";
+import { useClock, queueOf, pendingOf, useWide, firstNameOf, reducedMotion, useHold } from "./queue-data.js";
 import { checkinOrder, savedMinutes, fmtElapsed, fmtChrono, nextCheckinDay, deNom, isOldBilan, validateBilan } from "./queue-logic.js";
 import { activeNowOf } from "./activity-data.js";
 import { clearDraft, saveDraft, replyKey } from "./queue-drafts.js";
@@ -137,6 +137,9 @@ export function CheckinFlow({ base }) {
 
   // Nouveau bilan à l'écran : on remonte en haut.
   const scrollTopKey = chk ? chk.id : finished ? "fin" : "vide";
+  // Double toucher (NC-04) : le bilan qui arrive (ou le récap) ignore les touchers un court instant ; le deuxième
+  // toucher sur « Valider et suivant » visait le bilan d'avant, il ne valide jamais celui qu'on n'a pas vu.
+  const hold = useHold(scrollTopKey);
   useEffect(() => {
     const el = rootRef.current && rootRef.current.querySelector(".ca-ck-scroll");
     if (el) el.scrollTop = 0;
@@ -191,7 +194,7 @@ export function CheckinFlow({ base }) {
     body = html`<${CheckinStep} key=${chk.id} w=${w} chk=${chk} client=${client} now=${now} flag=${flagOf(chk.clientId)}
       last=${alive.filter(id => !doneIds.has(id) && !skipped.includes(id)).length === 1} wide=${wide} focus=${done.length + skipped.length > 0}
       onValidate=${(/** @type {CheckinReply|undefined} */ r, /** @type {boolean} */ ai, /** @type {CheckinAnswer|undefined} */ a) => validate(chk, r, ai, a)}
-      onSkip=${() => skip(chk.id)} onOpenClient=${() => nav.go(`${base}/eleve/${encodeURIComponent(chk.clientId)}`)} />`;
+      onSkip=${() => skip(chk.id)} onOpenClient=${() => nav.go(`${base}/eleve/${encodeURIComponent(chk.clientId)}`)} holding=${hold.holding} />`;
   } else if (finished) {
     const each = /** @type {any} */ (SAVED_MINUTES).bilan_prepare;
     const saved = savedMinutes(done.length, each);
@@ -247,6 +250,6 @@ export function CheckinFlow({ base }) {
       </div>
       ${n > 0 && html`<${ProgressBar} value=${progress} label=${title} height=${4} />`}
     </header>
-    <div class=${`ca-ck-body${motion ? " ca-motion" : ""}`} key=${scrollTopKey}>${body}</div>
+    <div class=${`ca-ck-body${motion ? " ca-motion" : ""}${hold.held ? " held" : ""}`} key=${scrollTopKey} onClickCapture=${hold.swallow}>${body}</div>
   </div>`;
 }

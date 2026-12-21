@@ -24,6 +24,9 @@ import { wordPlural } from "./shell.js";
 import { useDrafts } from "./editor-drafts.js";
 import { loadKept } from "./import-keep.js";
 
+/** Espace insécable : « Remise en forme · Suivi Complet » ne se coupe qu'après le point médian (NC-10). */
+const NB = "\u00a0";
+
 /** @typedef {import("../../lib/types.js").Program} Program */
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../lib/types.js").World} World */
@@ -137,7 +140,7 @@ export function ProgramsView({ base }) {
       </section>
 
       <div class="cb-filters">
-        <${SearchInput} value=${q} onInput=${setQ} placeholder="Programme, objectif ou exercice" label="Rechercher un programme" />
+        <${SearchInput} value=${q} onInput=${setQ} placeholder="Nom, objectif ou exercice" label="Rechercher un programme" />
         <div class="cb-filter-rows">
           ${goals.length > 1 && html`<${Chips} label="Filtrer par objectif">
             ${goals.map(g => html`<${Chip} key=${g.id} icon=${goalIcon(g.id)} pressed=${goal === g.id}
@@ -220,7 +223,7 @@ const ProgramRow = memo(function ProgramRow({ p, follow, word, onOpen, lib, draf
       <span class="tile cb-prow-ico" aria-hidden="true"><${Icon} name=${goalIcon(p.goal)} /></span>
       <span class="cb-prow-name">
         <span class="title cb-prow-title wrap-any">${p.name}</span>
-        <span class="subline clamp1">${goalLabel(p.goal)}${aud ? html`<span class="cb-only-wide"> · ${aud}</span>` : ""}${lvl ? html`<span class="cb-only-narrow"> · ${lvl}</span>` : ""}</span>
+        <span class="subline clamp1 cb-prow-sub"><span class="cb-nw">${goalLabel(p.goal)}</span>${aud ? html`<span class="cb-only-wide"> · ${aud}</span>` : ""}${lvl ? html`<span class="cb-only-narrow">${NB}· <span class="cb-nw">${lvl}</span></span>` : ""}</span>
         ${draft && html`<span class="cb-draft-badge"><${Badge} tone="warn" icon="pencil">Brouillon<//></span>`}
       </span>
       <span class="cb-prow-plan subline">${summary}${f.minutes ? html`<span class="cb-only-narrow"> · ${dur}</span>` : ""}</span>

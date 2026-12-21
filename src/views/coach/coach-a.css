@@ -612,3 +612,12 @@
 @container screen (min-width: 900px) {
   .ca-thread-box.wide { max-height: min(56vh, 560px); overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
 }
+/* lot v3-coach-file */
+/* Double toucher (NC-04, `useHold`) : juste après l'arrivée d'un bilan, ou d'une carte qui remonte sous le doigt, ses
+   boutons ne prennent pas le toucher (il visait l'écran d'avant) ; rien ne change à l'œil. */
+.ca-ck-body.held :is(button, a, label, [role="button"], [role="switch"], [role="checkbox"]),
+.ca-q.held :is(button, a, label, [role="button"], [role="switch"], [role="checkbox"]) { pointer-events: none; }
+/* Élèves, ligne d'un élève sur téléphone (NC-10) : « 2 sujets à voir » d'abord, puis le suivi et la dernière saisie ;
+   la ligne passe à la ligne entre deux morceaux, jamais au milieu d'un morceau, et rien n'est coupé à 320 px. */
+.ca-crow-meta { display: block; min-width: 0; }
+.ca-nw { white-space: nowrap; }
