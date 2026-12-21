@@ -24,6 +24,7 @@ import { sharedSummary } from "./privacy-scopes.js";
 import { downloadMyData, downloadMyDataJSON, soloBackup, validateSoloBackup, downloadJSON, backupFileName, MAX_BACKUP_BYTES } from "./settings-data.js";
 import { InstallSheet, useInstallWay } from "./install-help.js";
 import { WordsSheet } from "./session-sheets.js";
+import { SoloProfileSheet, profileSummary } from "./solo-profile.js";
 import { LEVEL_NAME, LEVEL_TEXT, monthText, NB, textSizeNote, wipeNothingElsewhere } from "./settings-words.js";
 
 /** Effacement refusé par le stockage : rien n'est parti, et on le dit. */
@@ -64,6 +65,7 @@ export function StudentSettings({ base, mode }) {
   const installWay = useInstallWay();
   const [accent, setAccent] = useState(() => soloAccent() || DEFAULT_ACCENT);
   const [programsOpen, setProgramsOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false); // sans coach : prénom, niveau, objectif, repas (VE-15)
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const file = useRef(/** @type {HTMLInputElement|null} */ (null));
@@ -275,8 +277,9 @@ export function StudentSettings({ base, mode }) {
     </section>
 
     ${solo && html`<section class="section">
-      <${SectionHead} title="Mon programme" />
+      <${SectionHead} title="Mes réglages" />
       <${List}>
+        <${Row} icon="user" title="Mon profil" sub=${profileSummary(me)} onClick=${() => setProfileOpen(true)} />
         <${Row} icon="clipboard-list" title="Changer de programme"
           sub=${program ? `${program.name} · ${programSummary(program)}` : "Aucun programme en cours"} onClick=${() => setProgramsOpen(true)} />
       <//>
@@ -340,6 +343,7 @@ export function StudentSettings({ base, mode }) {
 
     <${InstallSheet} open=${installOpen} onClose=${() => setInstallOpen(false)} coach=${solo || !coach ? null : coach.firstName} />
     ${wordsOpen && html`<${WordsSheet} onClose=${() => setWordsOpen(false)} />`}
+    ${solo && profileOpen && html`<${SoloProfileSheet} w=${w} me=${me} onClose=${() => setProfileOpen(false)} />`}
     ${solo && html`<${ProgramSheet} open=${programsOpen} onClose=${() => setProgramsOpen(false)} w=${w} me=${me}
       current=${program} onPick=${changeProgram} />`}
     ${!solo && html`<${LeaveSheet} open=${leaveOpen} onClose=${() => setLeaveOpen(false)} name=${name} program=${program}

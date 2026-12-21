@@ -4213,6 +4213,53 @@ async function otherSessionId(t) {
   }, t.base);
 }
 
+J("S06", "solo", "Julie continue sans Léa : « Mon profil » montre la cible que Léa avait fixée, elle la recalcule, change d'objectif et passe en Essentiel ; tout reste après rechargement, un « Annuler » rend tout (VE-15)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  const P = t.page;
+  await t.step("cible de 1 400 kcal fixée par Léa ; Julie arrête son suivi et continue seule", async () => {
+    await P.evaluate(`(async () => {
+      const E = await import(${JSON.stringify(`${t.base}src/engine/index.js`)}), S = (await import(${JSON.stringify(`${t.base}src/lib/store.js`)})).store;
+      S.update("Cible de Léa", w => E.updateClient(w, { clientId: "julie", patch: { nutrition: "calories", targets: { kcal: 1400, protein: 100 } } }, Date.now()));
+    })()`);
+    await t.tap(/^Moi$/);
+    await t.tap(/Arrêter mon suivi avec Léa/);
+    const s = await t.sheetOpen(/Arrêter/);
+    await s.getByRole("button", { name: /^(?:Arrêter|Continuer)/ }).last().click();
+    await P.waitForFunction(() => location.hash.startsWith("#/solo"), null, { timeout: 12000 }).catch(() => { throw new Check("l'espace solo ne s'ouvre pas"); });
+    await t.settle();
+  });
+  await t.step("Moi › Mon profil : la cible gardée se voit, « Recalculer » dit la nouvelle", async () => {
+    await t.tap(/^Moi$/);
+    await t.tap(/^Mon profil/);
+    const s = await t.sheetOpen(/^Mon profil$/);
+    await t.see(/Ta cible reste : 1 [\d]{3} kcal par jour/);
+    await s.getByRole("button", { name: "Recalculer", exact: true }).click();
+    await t.see(/Ta cible : [12] \d{3} kcal par jour, en moyenne sur la semaine\. Calculée d'après ton poids/);
+    await s.getByRole("button", { name: "Force", exact: true }).click();
+    await s.getByRole("button", { name: "Essentiel", exact: true }).click();
+    await t.shot("mon-profil");
+    await t.tap(/^Enregistrer$/, s);
+    await t.toast(/^Profil enregistré\./);
+    await t.see(/Essentiel · Force · calories suivies/);
+  });
+  await t.step("enregistré : après rechargement, plus de cible du coach", async () => {
+    await t.reload("solo");
+    const me = await t.world(w => { const c = w.clients[0]; return { level: c.level, goal: c.goal.type, targets: c.targets || null }; });
+    ok(me.level === "essentiel" && me.goal === "force" && !me.targets, `profil enregistré : ${JSON.stringify(me)}`);
+  });
+  await t.step("encore un changement, puis « Annuler » : tout revient", async () => {
+    await t.tap(/^Moi$/);
+    await t.tap(/^Mon profil/);
+    const s = await t.sheetOpen(/^Mon profil$/);
+    await s.getByRole("button", { name: "Rien", exact: true }).click();
+    await t.tap(/^Enregistrer$/, s);
+    await t.see(/sans suivi des repas/);
+    await t.undoToast(/^Profil enregistré\./);
+    await t.see(/calories suivies/);
+  });
+});
+
 J("E45", "élève", "Élève invitée par lien (rien ne part chez le coach) : douleur 5/10 avec une note, séance arrêtée, puis malaise ; jamais « est au courant », « envoyé », « Alerte envoyée » ; dans la démo partagée, les phrases vraies restent", {}, async t => {
   let inv;
   await t.step("le coach Samuel invite Inès", async () => {
