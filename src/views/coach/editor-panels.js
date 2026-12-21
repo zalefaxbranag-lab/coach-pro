@@ -27,6 +27,8 @@ const LEVEL_OPTS = [
   { value: "expert", label: "Expert" }, { value: "tous", label: "Tous" },
 ];
 const REST_PRESETS = [30, 45, 60, 90, 120, 180];
+/** Matériel d'un exercice, en clair (« haltères, banc », « sans matériel »). @param {import("../../domain/exercises.js").Exercise} e */
+const gearText = e => e.equipment.map(q => (EQUIPMENT.find(x => x.id === q) || { label: "" }).label.toLowerCase()).filter(Boolean).slice(0, 2).join(", ") || "sans matériel";
 
 /** Groupe de contrôles avec un intitulé (pas un <label> : il déclencherait le premier bouton). @param {{ label: any, hint?: any, children?: any, id?: string }} p */
 function Group({ label, hint, children, id }) {
@@ -284,6 +286,7 @@ function DemoLinkField({ value, word, onChange }) {
 function ItemPanel({ it, b, act }) {
   const { word } = useWord();
   const ex = getExercise(it.exerciseId);
+  const doubt = ex ? act.doubtOf(it.id) : "";
   const chained = isChained(b.type);
   const vm = volumeMode(it), lm = loadMode(it), em = effortMode(it);
   const showSets = !chained || typeof it.sets === "number";
@@ -292,7 +295,8 @@ function ItemPanel({ it, b, act }) {
   const equip = ex ? ex.equipment.map(e => (EQUIPMENT.find(x => x.id === e) || { label: "" }).label).filter(Boolean).slice(0, 3).join(", ") : "";
   const suggestions = useMemo(() => (ex ? [] : searchExercises(it.name, 3)), [ex, it.name]);
   const alts = Array.isArray(it.alternatives) ? it.alternatives : [];
-  const altSugg = useMemo(() => (ex ? alternativesFor(ex.id, [], 8).filter(a => !alts.includes(a.id)).slice(0, 4) : []), [ex, alts]);
+  // Même matériel d'abord pour un exercice fait hors de la salle (CP-28) ; le matériel de chacune est écrit.
+  const altSugg = useMemo(() => (ex ? alternativesFor(ex.id, [], 12, { sameGear: true }).filter(a => !alts.includes(a.id)).slice(0, 4) : []), [ex, alts]);
   const kgStep = ex && ex.incrementKg ? Math.max(0.5, ex.incrementKg) : 2.5;
   const summary = describeItem(it);
   /** @param {Record<string, any>} patch */
@@ -303,11 +307,15 @@ function ItemPanel({ it, b, act }) {
         <${TextField} value=${it.name} label="Nom de l'exercice" maxLength=${120} onChange=${v => patch({ name: v })} />
       <//>
       ${ex
-        ? html`<div class="cb-link is-on">
-            <${Icon} name="badge-check" />
+        ? html`<div class=${`cb-link is-on${doubt ? " is-doubt" : ""}`}>
+            <${Icon} name=${doubt ? "triangle-alert" : "badge-check"} />
             <div class="grow stack" style="--gap:2px">
               <span class="small"><span class="strong">Bibliothèque :</span> ${ex.name}</span>
               ${(region || equip) && html`<span class="xs muted">${[region, equip].filter(Boolean).join(" · ")}</span>`}
+              ${doubt && html`<span class="xs cb-link-doubt">${doubt}</span>`}
+              ${doubt && html`<span class="cb-link-btns">
+                <${Button} kind="secondary" size="s" icon="check" onClick=${() => act.confirmLink(it.id)}>C'est le bon<//>
+              </span>`}
               ${ex.name !== it.name && html`<button type="button" class="link xs cb-link-act" onClick=${() => patch({ name: ex.name })}>Reprendre le nom ${quote(ex.name)}</button>`}
             </div>
             <${Button} kind="ghost" size="s" onClick=${() => act.pickExercise("replace", it.id)}>Changer<//>
@@ -392,14 +400,14 @@ function ItemPanel({ it, b, act }) {
     <${Group} label="Alternatives" id="cb-g-alt" hint=${`Proposées ${auMot(word)} si le matériel manque ou si une zone est à ménager.`}>
       ${alts.length > 0 && html`<div class="cb-alts">
         ${alts.map(a => html`<span class="cb-alt" key=${a}>
-          <span class="clamp1">${getExercise(a)?.name || a}</span>
+          <span class="clamp1">${getExercise(a)?.name || a}${getExercise(a) && html`<span class="cb-chip-gear">${gearText(/** @type {any} */ (getExercise(a)))}</span>`}</span>
           <button type="button" class="cb-alt-x" aria-label=${`Retirer ${getExercise(a)?.name || a}`}
             onClick=${() => patch({ alternatives: alts.filter(x => x !== a).length ? alts.filter(x => x !== a) : undefined })}><${Icon} name="x" /></button>
         </span>`)}
       </div>`}
       <div class="cb-sugg">
-        ${alts.length < 10 && altSugg.map(a => html`<${Chip} key=${a.id} icon="plus" label=${`Ajouter ${a.name} en alternative`}
-          onClick=${() => patch({ alternatives: [...alts, a.id] })}>${a.name}<//>`)}
+        ${alts.length < 10 && altSugg.map(a => html`<${Chip} key=${a.id} icon="plus" label=${`Ajouter ${a.name} (${gearText(a)}) en alternative`}
+          onClick=${() => patch({ alternatives: [...alts, a.id] })}>${a.name}<span class="cb-chip-gear">${gearText(a)}</span><//>`)}
         ${alts.length < 10 && html`<${Chip} icon="search" onClick=${() => act.pickExercise("alt", it.id)}>Chercher<//>`}
       </div>
     <//>

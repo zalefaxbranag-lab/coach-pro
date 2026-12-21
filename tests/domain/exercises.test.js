@@ -1,7 +1,7 @@
 // Tests de la bibliothèque d'exercices (node:test).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { EXERCISES, EQUIPMENT, getExercise, searchExercises, exerciseByName, gearIn, alternativesFor, normText, defaultPrescription, exercisesFor, isPerHand, isFeasible, feasibleAlternative } from "../../src/domain/exercises.js";
+import { EXERCISES, EQUIPMENT, getExercise, searchExercises, exerciseByName, gearIn, alternativesFor, normText, defaultPrescription, exercisesFor, isPerHand, isFeasible, feasibleAlternative, suggestExercise, exercisesNamed, linkDoubt, GEAR_FILTERS, SPARE_FILTERS } from "../../src/domain/exercises.js";
 import { ZONE_IDS, ZONES, zoneLabel, isZone } from "../../src/domain/zones.js";
 import { howTo, HOWTO_IDS } from "../../src/domain/howto.js";
 import { readFileSync, readdirSync, statSync } from "node:fs";
@@ -228,7 +228,7 @@ test("perHand : la charge se lit par haltère seulement quand chaque main tient 
   }
   // Tous les exercices chargés aux haltères ou à la kettlebell ont été tranchés : la liste des « une seule charge » est courte et voulue.
   const single = EXERCISES.filter(e => !e.perHand && e.load === "charge" && (e.equipment.includes("halteres") || e.equipment.includes("kettlebell"))).map(e => e.id).sort();
-  assert.deepEqual(single, ["extension-triceps-nuque", "kettlebell-swing", "pullover-haltere", "squat-goblet", "squat-sumo"]);
+  assert.deepEqual(single, ["extension-triceps-nuque", "kettlebell-swing", "pullover-haltere", "souleve-de-terre-kettlebell", "squat-goblet", "squat-sumo"]);
 });
 
 test("feasibleAlternative : première alternative faisable avec le matériel, puis même mouvement ; jamais l'exercice lui-même", () => {
@@ -259,7 +259,7 @@ test("feasibleAlternative : première alternative faisable avec le matériel, pu
 });
 
 test("Comment faire ? : une fiche pour chacun des exercices, ni plus ni moins", () => {
-  assert.equal(EXERCISES.length, 178);
+  assert.equal(EXERCISES.length, 184);
   assert.deepEqual([...HOWTO_IDS].sort(), EXERCISES.map(e => e.id).sort());
   for (const e of EXERCISES) assert.ok(howTo(e.id), e.id);
   for (const x of ["inconnu", "", null, undefined, 42, "toString", "__proto__", "constructor"]) assert.equal(howTo(/** @type {any} */ (x)), null, String(x));
@@ -320,4 +320,114 @@ test("matériel : un appui facultatif n'est jamais exigé (rowing haltère buste
     if (/\bchaise\b/.test(text)) assert.ok(!e.equipment.includes("banc") && !e.equipment.includes("box"), `${e.id} : ${e.equipment.join(", ")}`);
   }
   assert.match(howTo("rowing-haltere")?.steps[0] || "", /buste penché.*banc ou une chaise/i);
+});
+
+test("recherche du coach : sigles, fautes de frappe, mots collés et matériel comme à l'import (CP-10, CP-19)", () => {
+  const first = (/** @type {string} */ q) => searchExercises(q, 5)[0]?.id;
+  const cases = {
+    "HT": "hip-thrust", "hipthrust": "hip-thrust", "DM": "developpe-militaire", "DC incliné": "developpe-incline",
+    "squat PDC": "squat-pdc", "pompes PDC": "pompes", "KB goblet": "squat-goblet", "tirage élastik": "rowing-elastique",
+    "HT au sol": "pont-fessier", "SDT KB": "souleve-de-terre-kettlebell", "rowing 1 bras DM": "rowing-haltere",
+    "presse militaire": "developpe-militaire", "Dév. militaire": "developpe-militaire", "squatte": "squat", "squat maison": "squat-pdc",
+  };
+  for (const [q, id] of Object.entries(cases)) assert.equal(first(q), id, q);
+  // le matériel nommé écarte ce qui ne l'utilise pas
+  assert.ok(searchExercises("squat PDC", 40).every(e => isFeasible(e.id, []) || e.load === "poids_du_corps"), "squat PDC");
+  assert.ok(searchExercises("KB", 40).every(e => e.equipment.includes("kettlebell") || /kettlebell/.test(normText(e.aliases.join(" ")))), "KB");
+  assert.ok(searchExercises("élastique", 40).length >= 6);
+  // « sans matériel », « maison » : tout ce qui se fait sans matériel, les plus courants d'abord
+  for (const q of ["sans matériel", "maison", "à la maison"]) {
+    const r = searchExercises(q, 200);
+    assert.ok(r.length >= 40, q);
+    assert.ok(r.every(e => isFeasible(e.id, [])), q);
+    assert.equal(r[0].id, "pompes", q);
+  }
+  // une faute de deux lettres n'est tolérée qu'entre mots longs : « traîneau » n'est pas un vélo (« home trainer »)
+  assert.deepEqual(searchExercises("traîneau"), []);
+  // « Tu voulais dire… ? » quand rien ne correspond
+  assert.deepEqual(searchExercises("step up bas"), []);
+  assert.equal(suggestExercise("step up bas")?.id, "step-up");
+  assert.equal(suggestExercise("traîneau"), undefined);
+  assert.equal(suggestExercise(""), undefined);
+});
+
+test("filtres du choix d'exercice : matériel et zone à ménager (CP-11)", () => {
+  assert.deepEqual(GEAR_FILTERS.map(f => f.id), ["aucun", "elastique", "halteres", "kettlebell", "chaise", "machine"]);
+  const none = searchExercises("", 500, { gear: "aucun" });
+  assert.ok(none.length >= 50 && none.every(e => isFeasible(e.id, [])));
+  assert.equal(none[0].id, "pompes", "les plus courants d'abord");
+  const band = searchExercises("", 500, { gear: "elastique" });
+  assert.ok(band.length >= 6 && band.every(e => e.equipment.includes("elastique") || /elastique/.test(normText([e.name, ...e.aliases].join(" ")))));
+  assert.ok(searchExercises("", 500, { gear: "kettlebell" }).some(e => e.id === "squat-goblet"), "le squat goblet se fait aussi à la kettlebell");
+  assert.ok(searchExercises("", 500, { gear: "chaise" }).every(e => e.equipment.some(q => ["chaise", "banc", "box"].includes(q))));
+  assert.ok(searchExercises("", 500, { gear: "machine" }).every(e => e.equipment.some(q => q === "machine" || q === "poulie")));
+  assert.deepEqual(SPARE_FILTERS.map(f => f.id), ["genou", "bas_dos"]);
+  const knees = searchExercises("squat", 500, { spare: ["genou"] });
+  assert.ok(knees.every(e => !e.zones.includes("genou")));
+  const both = searchExercises("", 500, { gear: "aucun", spare: ["genou", "bas_dos"] });
+  assert.ok(both.length > 10 && both.every(e => isFeasible(e.id, []) && !e.zones.includes("genou") && !e.zones.includes("bas_dos")));
+  assert.equal(searchExercises("pompes", 5, { gear: "aucun" })[0].id, "pompes");
+});
+
+test("import : le matériel précisé n'est jamais ignoré, une liaison devinée est à vérifier (CP-04, CP-19)", () => {
+  const cases = {
+    "HT au sol": "pont-fessier", "SDT KB": "souleve-de-terre-kettlebell", "SDT KB 12kg": "souleve-de-terre-kettlebell",
+    "Soulevé de terre kettlebell": "souleve-de-terre-kettlebell", "Tirage élastik": "rowing-elastique", "Dév. militaire": "developpe-militaire",
+    "DVP couché": "developpe-couche", "Presse militaire": "developpe-militaire", "KB goblet": "squat-goblet", "Hipthrust": "hip-thrust",
+    "Squat maison": "squat-pdc", "Gainage au sol": "gainage-planche", "Rowing 1 bras DM": "rowing-haltere", "Curl DM": "curl-halteres",
+  };
+  for (const [n, id] of Object.entries(cases)) assert.equal(exerciseByName(n)?.id, id, n);
+  // un matériel que l'exercice trouvé n'utilise pas : libre plutôt qu'un autre exercice
+  for (const n of ["Rowing KB", "Hip thrust élastique", "Développé couché kettlebell"]) assert.equal(exerciseByName(n), undefined, n);
+  assert.deepEqual(gearIn("DM"), [], "DM en premier mot : développé militaire, pas des haltères");
+  assert.deepEqual(gearIn("Rowing 1 bras DM"), ["halteres"]);
+  // à vérifier : seulement quand le nom ne désigne pas l'exercice mot pour mot
+  for (const [n, id] of [["HT au sol", "pont-fessier"], ["SDT KB", "souleve-de-terre-kettlebell"], ["DC haltères", "developpe-couche-halteres"], ["Pompes au mur", "pompes-murales"], ["squats", "squat"]]) {
+    assert.equal(linkDoubt(n, id), null, n);
+  }
+  assert.equal(linkDoubt("Rowing 1 bras DM", "rowing-haltere"), null, "alias « rowing un bras » + des haltères : sûr");
+  assert.equal(linkDoubt("Squat chaise PDC", "assis-debout"), null);
+  assert.deepEqual(linkDoubt("Step up bas", "step-up"), { gear: [] }, "« bas » n'est dans aucun nom : à vérifier");
+  assert.deepEqual(linkDoubt("Rowing 1 bras DM", "rowing-barre"), { gear: ["halteres"] });
+  assert.deepEqual(linkDoubt("SDT KB", "souleve-de-terre"), { gear: ["kettlebell"] });
+  assert.equal(linkDoubt("Squat", "inconnu"), null);
+  assert.equal(linkDoubt("", "squat"), null);
+});
+
+test("programmes par exercice : ce que la requête nomme vraiment (CP-21)", () => {
+  assert.deepEqual(exercisesNamed("DC").map(e => e.id), ["developpe-couche", "developpe-couche-halteres", "developpe-couche-serre"]);
+  assert.deepEqual(exercisesNamed("HT").map(e => e.id), ["hip-thrust"]);
+  assert.equal(exercisesNamed("PDC")[0]?.id, "squat-pdc");
+  assert.ok(exercisesNamed("squat").length >= 8);
+  assert.deepEqual(exercisesNamed("dévloppé"), [], "rien d'approché");
+  assert.deepEqual(exercisesNamed(""), []);
+});
+
+test("alternatives dans l'éditeur : même matériel d'abord pour un exercice fait hors de la salle (CP-28)", () => {
+  const home = alternativesFor("assis-debout", [], 8, { sameGear: true });
+  const fit = (/** @type {import("../../src/domain/exercises.js").Exercise} */ e) => isFeasible(e.id, ["chaise"]);
+  assert.deepEqual(home.slice(0, 3).map(e => e.id), ["squat-pdc", "pont-fessier", "chaise-murale"]);
+  // plus facile d'abord : les exercices exigeants (pistol, Copenhague, sauts) viennent après les autres
+  assert.deepEqual(home.slice(3, 6).map(e => e.id), ["presse-cuisses", "pont-fessier-une-jambe", "abduction-allongee"]);
+  assert.ok(!home.some(e => ["squat", "squat-avant"].includes(e.id)), home.map(e => e.id).join(", "));
+  const firstMiss = home.findIndex(e => !fit(e));
+  assert.ok(firstMiss < 0 || home.slice(firstMiss).every(e => !fit(e) || !getExercise("assis-debout")?.alternatives.includes(e.id)));
+  // un exercice de salle garde l'ordre choisi (alternatives listées d'abord)
+  assert.deepEqual(alternativesFor("squat", [], 3, { sameGear: true }).map(e => e.id), getExercise("squat")?.alternatives);
+  // un exercice à l'élastique garde ses alternatives listées avant les exercices d'un autre mouvement
+  assert.deepEqual(alternativesFor("rowing-elastique", [], 3, { sameGear: true }).map(e => e.id), ["rowing-haltere", "tirage-horizontal", "rowing-trx"]);
+  // sans l'option : inchangé
+  assert.deepEqual(alternativesFor("assis-debout", [], 3).map(e => e.id), getExercise("assis-debout")?.alternatives);
+});
+
+test("bibliothèque : les exercices de base qui manquaient (CP-33)", () => {
+  const cases = {
+    "soulevé de terre kettlebell": "souleve-de-terre-kettlebell", "épaulé": "power-clean", "power clean": "power-clean",
+    "arraché": "arrache", "snatch": "arrache", "rowing menton": "rowing-menton", "presse militaire": "developpe-militaire",
+    "oblique": "crunch-oblique", "périnée": "contraction-perinee",
+  };
+  for (const [q, id] of Object.entries(cases)) assert.equal(searchExercises(q)[0]?.id, id, q);
+  assert.equal(isPerHand("souleve-de-terre-kettlebell"), false, "une seule kettlebell, à deux mains");
+  assert.equal(getExercise("contraction-perinee")?.load, "aucune");
+  assert.equal(isFeasible("contraction-perinee", []), true);
 });

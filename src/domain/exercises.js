@@ -102,7 +102,7 @@ export const EXERCISES = [
   E("squat", "Squat barre", "bas", "squat", ["barre", "rack"], ["genou", "hanche", "bas_dos"], ["presse-cuisses", "squat-goblet", "hip-thrust"],
     { a: ["squat", "back squat", "squat arriere", "squat nuque", "squat barre haute"], cue: "Pieds largeur d'épaules, genoux dans l'axe des pieds, dos neutre." }),
   E("squat-goblet", "Squat goblet", "bas", "squat", ["halteres"], ["genou", "hanche"], ["presse-cuisses", "squat-boite", "pont-fessier", "hip-thrust"],
-    { a: ["goblet squat", "squat gobelet", "squat halteres", "squat kettlebell"], inc: 2, cue: "Charge contre la poitrine, coudes entre les genoux en bas." }),
+    { a: ["goblet squat", "squat gobelet", "squat halteres", "squat kettlebell", "goblet", "goblet kettlebell", "squat goblet kettlebell"], inc: 2, cue: "Charge contre la poitrine, coudes entre les genoux en bas." }),
   E("squat-pdc", "Squat poids du corps", "bas", "squat", [], ["genou", "hanche"], ["assis-debout", "squat-goblet", "pont-fessier"],
     { a: ["air squat", "squat sans charge", "squat au poids du corps", "squat libre"], load: PDC, cue: "Bras devant toi, talons au sol, descends sans te presser." }),
   E("presse-cuisses", "Presse à cuisses", "bas", "squat", ["machine"], ["genou", "hanche"], ["squat-goblet", "hack-squat", "hip-thrust"],
@@ -135,6 +135,8 @@ export const EXERCISES = [
     { a: ["trap bar", "hex bar", "deadlift trap bar", "sdt hexagonal", "souleve de terre trap bar", "souleve de terre barre hexagonale"], cue: "Au centre de la barre, pousse le sol, épaules basses." }),
   E("sdt-une-jambe", "Soulevé de terre une jambe", "bas", "charniere", ["halteres"], ["ischios", "hanche", "cheville"], ["sdt-roumain-halteres", "pont-fessier-une-jambe", "hip-thrust"],
     { a: ["sdt unijambiste", "rdl une jambe", "single leg deadlift", "souleve de terre unilateral"], inc: 2, cue: "Bassin face au sol, jambe arrière dans l'axe du dos." }),
+  E("souleve-de-terre-kettlebell", "Soulevé de terre kettlebell", "bas", "charniere", ["kettlebell"], ["bas_dos", "hanche", "ischios"], ["sdt-roumain-halteres", "kettlebell-swing", "pont-fessier"],
+    { a: ["sdt kettlebell", "sdt kb", "souleve de terre kb", "kettlebell deadlift"], inc: 2, cue: "Kettlebell entre les pieds, recule les fesses, dos plat, pousse le sol." }),
   E("good-morning", "Bascule du buste à la barre (good morning)", "bas", "charniere", ["barre"], ["bas_dos", "ischios", "hanche"], ["sdt-roumain", "hip-thrust", "extension-lombaires"],
     { a: ["goodmorning", "bonjour barre", "good morning", "bascule du buste"], cue: "Genoux légèrement fléchis, bascule depuis les hanches." }),
   E("kettlebell-swing", "Kettlebell swing", "bas", "charniere", ["kettlebell"], ["bas_dos", "hanche", "epaule"], ["hip-thrust", "sdt-roumain-halteres", "pont-fessier"],
@@ -146,7 +148,7 @@ export const EXERCISES = [
   E("hip-thrust", "Hip thrust", "bas", "pont", ["barre", "banc"], ["hanche"], ["pont-fessier", "kickback-poulie", "leg-curl"],
     { a: ["hip thrust barre", "poussee de hanche", "releve de bassin charge"], cue: "Menton rentré, serre les fessiers en haut une seconde." }),
   E("pont-fessier", "Pont fessier", "bas", "pont", ["tapis"], ["hanche"], ["hip-thrust", "pont-fessier-une-jambe", "leg-curl-ballon"],
-    { a: ["releve de bassin", "glute bridge", "pont", "pont des fessiers"], load: PDC, cue: "Pousse dans les talons, monte sans cambrer." }),
+    { a: ["releve de bassin", "glute bridge", "pont", "pont des fessiers", "hip thrust au sol"], load: PDC, cue: "Pousse dans les talons, monte sans cambrer." }),
   E("pont-fessier-une-jambe", "Pont fessier une jambe", "bas", "pont", ["tapis"], ["hanche", "ischios"], ["pont-fessier", "hip-thrust", "sdt-une-jambe"],
     { a: ["single leg glute bridge", "releve de bassin une jambe", "pont unipodal"], load: PDC, cue: "Bassin bien horizontal, ne laisse pas tomber un côté." }),
   E("kickback-poulie", "Extension de hanche à la poulie (kickback)", "bas", "pont", ["poulie"], ["hanche", "bas_dos"], ["hip-thrust", "pont-fessier", "abduction-machine"],
@@ -202,9 +204,9 @@ export const EXERCISES = [
   E("developpe-couche-halteres", "Développé couché haltères", "haut", "poussee_horizontale", ["halteres", "banc"], ["epaule", "coude"], ["developpe-couche", "pompes", "developpe-machine"],
     { a: ["dc halteres", "developpe halteres", "developpe couche avec halteres"], cue: "Coudes à 45°, descends jusqu'à l'étirement des pectoraux." }),
   E("developpe-incline", "Développé incliné", "haut", "poussee_horizontale", ["barre", "banc"], ["epaule", "coude", "poignet"], ["developpe-incline-halteres", "developpe-couche", "pompes-pieds-sureleves"],
-    { a: ["di", "developpe incline barre", "incline bench"], cue: "Banc à 30°, barre vers le haut de la poitrine." }),
+    { a: ["di", "developpe incline barre", "incline bench", "developpe couche incline"], cue: "Banc à 30°, barre vers le haut de la poitrine." }),
   E("developpe-incline-halteres", "Développé incliné haltères", "haut", "poussee_horizontale", ["halteres", "banc"], ["epaule", "coude"], ["developpe-incline", "developpe-couche-halteres", "developpe-machine"],
-    { a: ["di halteres", "developpe incline avec halteres"], cue: "Banc à 30°, coudes sous les poignets." }),
+    { a: ["di halteres", "developpe incline avec halteres", "developpe couche incline halteres"], cue: "Banc à 30°, coudes sous les poignets." }),
   E("developpe-machine", "Développé machine", "haut", "poussee_horizontale", ["machine"], ["epaule", "coude"], ["developpe-couche-halteres", "pompes", "pec-deck"],
     { a: ["chest press", "presse pectoraux", "developpe couche machine", "developpe assis machine"], cue: "Poignées à hauteur de poitrine, pousse sans verrouiller." }),
   E("developpe-sol", "Développé au sol haltères", "haut", "poussee_horizontale", ["halteres", "tapis"], ["coude", "epaule"], ["developpe-couche-halteres", "pompes-inclinees", "developpe-machine"],
@@ -236,7 +238,7 @@ export const EXERCISES = [
 
   // ——— Haut du corps : poussée verticale et épaules ———
   E("developpe-militaire", "Développé militaire", "haut", "poussee_verticale", ["barre"], ["epaule", "bas_dos", "coude"], ["developpe-epaules-halteres", "developpe-landmine", "developpe-epaules-machine"],
-    { a: ["overhead press", "ohp", "press debout", "developpe militaire barre", "developpe epaules barre", "militaire"], inc: 1, cue: "Fessiers serrés, barre au-dessus de la tête, tête passe devant." }),
+    { a: ["overhead press", "ohp", "press debout", "developpe militaire barre", "developpe epaules barre", "militaire", "presse militaire", "military press"], inc: 1, cue: "Fessiers serrés, barre au-dessus de la tête, tête passe devant." }),
   E("developpe-epaules-halteres", "Développé épaules haltères", "haut", "poussee_verticale", ["halteres"], ["epaule", "coude"], ["developpe-militaire", "developpe-epaules-machine", "developpe-landmine"],
     { a: ["developpe militaire halteres", "shoulder press halteres", "developpe assis halteres", "developpe epaules"], cue: "Assis dos calé ou debout, pousse vers le haut sans cambrer." }),
   E("developpe-epaules-machine", "Développé épaules machine", "haut", "poussee_verticale", ["machine"], ["epaule", "coude"], ["developpe-epaules-halteres", "developpe-landmine", "elevations-laterales"],
@@ -267,6 +269,8 @@ export const EXERCISES = [
     { a: ["y t w", "ytw", "ytw allonge"], load: NONE, cue: "Allongé sur le ventre, dessine Y, T puis W avec les bras." }),
   E("shrug", "Haussements d'épaules", "haut", "trapezes", ["halteres"], ["nuque", "haut_dos"], ["farmer-walk", "face-pull", "rowing-haltere"],
     { a: ["shrugs", "shrug", "trapezes", "haussement d epaules"], cue: "Monte les épaules vers les oreilles, sans rouler." }),
+  E("rowing-menton", "Rowing menton", "haut", "elevations", ["barre"], ["epaule", "poignet"], ["elevations-laterales", "shrug", "face-pull"],
+    { a: ["upright row", "tirage menton", "rowing debout"], cue: "Tire la barre le long du corps, coudes plus hauts que les mains." }),
 
   // ——— Haut du corps : tirage horizontal ———
   E("rowing-barre", "Rowing barre", "haut", "tirage_horizontal", ["barre"], ["haut_dos", "bas_dos", "coude"], ["rowing-poitrine-appuyee", "rowing-haltere", "tirage-horizontal"],
@@ -355,6 +359,8 @@ export const EXERCISES = [
     { a: ["crunchs", "abdos crunch", "crunch au sol", "abdos"], load: PDC, cue: "Enroule le haut du dos, regard vers le plafond." }),
   E("crunch-velo", "Crunch vélo", "tronc", "flexion_tronc", ["tapis"], ["abdos", "nuque"], ["crunch", "dead-bug", "russian-twist"],
     { a: ["bicycle crunch", "pedalage abdos", "crunch bicyclette"], load: PDC, cue: "Coude vers le genou opposé, sans tirer sur la nuque." }),
+  E("crunch-oblique", "Crunch oblique", "tronc", "rotation", ["tapis"], ["abdos", "nuque"], ["crunch-velo", "gainage-lateral", "russian-twist"],
+    { a: ["obliques", "abdos obliques", "oblique crunch"], load: PDC, cue: "Amène une épaule vers le genou opposé, sans tirer sur la nuque." }),
   E("releve-jambes", "Relevé de jambes", "tronc", "flexion_tronc", ["tapis"], ["abdos", "bas_dos", "hanche"], ["dead-bug", "crunch", "releve-genoux-suspendu"],
     { a: ["leg raise", "releves de jambes", "releve de jambes allonge"], load: PDC, cue: "Bas du dos collé, descends lentement." }),
   E("releve-genoux-suspendu", "Relevé de genoux suspendu", "tronc", "flexion_tronc", ["barre_traction"], ["abdos", "epaule", "hanche"], ["releve-jambes", "crunch", "dead-bug"],
@@ -371,6 +377,8 @@ export const EXERCISES = [
     { a: ["woodchop", "bucheron", "rotation poulie", "wood chop"], inc: 1, cue: "Pivote depuis les hanches, bras presque tendus." }),
   E("superman", "Superman", "tronc", "extension_dos", ["tapis"], ["bas_dos", "haut_dos"], ["bird-dog", "ytw", "extension-lombaires"],
     { a: ["extension du dos au sol", "superman au sol"], load: PDC, cue: "Allongé sur le ventre, décolle bras et jambes sans forcer." }),
+  E("contraction-perinee", "Contraction du périnée", "tronc", "perinee", [], [], ["respiration", "dead-bug", "pont-fessier"],
+    { a: ["perinee", "exercices du perinee", "plancher pelvien", "kegel", "contraction perineale"], load: NONE, cue: "Serre comme pour retenir une envie, tiens 5 secondes, puis relâche tout." }),
 
   // ——— Portés et mouvements complets ———
   E("farmer-walk", "Marche du fermier", "tronc", "porte", ["halteres"], ["poignet", "haut_dos"], ["suitcase-carry", "gainage-planche", "shrug"],
@@ -381,6 +389,10 @@ export const EXERCISES = [
     { a: ["thrusters", "squat developpe", "thruster"], inc: 2, cue: "Remonte du squat et pousse au-dessus de la tête d'un seul élan." }),
   E("wall-ball", "Lancer de ballon au mur (wall ball)", "bas", "complet", ["medecine_ball"], ["genou", "epaule", "hanche"], ["thruster", "squat-goblet", "kettlebell-swing"],
     { a: ["wallball", "lancer de medecine ball au mur", "wall balls", "wall ball", "lancer de ballon au mur"], inc: 1, cue: "Squat complet, lance la balle en te relevant." }),
+  E("power-clean", "Épaulé (power clean)", "bas", "complet", ["barre"], ["bas_dos", "hanche", "poignet", "genou"], ["kettlebell-swing", "souleve-de-terre", "thruster"],
+    { a: ["power clean", "clean", "epaule barre"], cue: "Tire la barre d'un élan des jambes et rattrape-la sur l'avant des épaules." }),
+  E("arrache", "Arraché (snatch)", "bas", "complet", ["barre"], ["epaule", "bas_dos", "poignet", "hanche"], ["power-clean", "kettlebell-swing", "souleve-de-terre"],
+    { a: ["snatch", "power snatch", "arrache barre"], cue: "Prise large, monte la barre d'un seul élan et reçois-la bras tendus." }),
   E("burpees", "Burpees", "cardio", "metabolique", [], ["poignet", "epaule", "genou"], ["burpees-sans-saut", "mountain-climbers", "jumping-jacks"],
     { a: ["burpee", "burpies"], load: PDC, cue: "Pose les mains, saute les pieds en arrière, reviens, saute." }),
   E("burpees-sans-saut", "Burpees sans saut", "cardio", "metabolique", [], ["poignet", "epaule"], ["burpees", "mountain-climbers", "squat-pdc"],
@@ -489,6 +501,9 @@ export const EXERCISES = [
 
 const BY_ID = new Map(EXERCISES.map(e => [e.id, e]));
 
+/** Matériel toujours là : le poids du corps, un tapis (ou le sol), une chaise. */
+const ALWAYS = new Set(["tapis", "chaise"]);
+
 /**
  * Normalise un texte pour comparer : minuscules, sans accents, ligatures dépliées, ponctuation → espaces.
  * @param {unknown} s
@@ -513,23 +528,35 @@ function stem(w) {
   if (w.length > 3 && (w.endsWith("s") || w.endsWith("x")) && !w.endsWith("ss")) return w.slice(0, -1);
   return w;
 }
+/**
+ * Autres écritures d'un mot (après la racine), pour la recherche comme pour l'import : « Dév. militaire », « DVP »,
+ * « élastik », « altères », et les mots anglais du matériel.
+ */
+const SPELL = new Map(Object.entries({
+  dev: "developpe", dvp: "developpe", elastik: "elastique", altere: "haltere", dumbbell: "haltere", barbell: "barre",
+}));
 /** @param {unknown} s @returns {string[]} */
 function tokens(s) {
   const all = normText(s).split(" ").filter(Boolean);
   const kept = all.filter(w => !STOP.has(w));
   // « pull-ups », « push-ups », « chin-ups » : « ups » a trois lettres, la racine simple ne l'enlève pas
-  return (kept.length ? kept : all).map(w => (w === "ups" ? "up" : stem(w)));
+  return (kept.length ? kept : all).map(w => {
+    const r = w === "ups" ? "up" : stem(w);
+    return SPELL.get(r) || r;
+  });
 }
 
-/* Replis de `exerciseByName`, essayés seulement quand le nom tel quel ne donne rien. */
-/** Abréviations d'exercice des fiches de salle : prises seulement en premier mot (« DC barre », pas « curl HT »). */
+/*
+ * Une seule table d'abréviations pour la recherche et l'import (`searchExercises`, `exerciseByName`) : les abréviations
+ * d'exercice des fiches de salle ne comptent qu'en premier mot (« DC barre », pas « curl HT ») ; celles du matériel
+ * comptent partout (« Swing KB », « Squat PDC », « Rowing 1 bras DM »).
+ */
 const ABBR_HEAD = new Map(Object.entries({
   dc: "developpe couche", di: "developpe incline", dd: "developpe decline", dm: "developpe militaire",
   sdt: "souleve de terre", sdtjt: "souleve de terre jambes tendues", rdl: "souleve de terre roumain",
   ht: "hip thrust", bss: "fentes bulgares", ohp: "developpe militaire", kbs: "kettlebell swing",
 }).map(([k, v]) => [k, tokens(v)]));
-/** Abréviations de matériel, où qu'elles soient : « Swing KB », « Squat PDC ». */
-const ABBR_ANY = new Map(Object.entries({ kb: "kettlebell", db: "halteres", bb: "barre", pdc: "poids du corps" }).map(([k, v]) => [k, tokens(v)]));
+const ABBR_ANY = new Map(Object.entries({ kb: "kettlebell", db: "halteres", dm: "halteres", bb: "barre", pdc: "poids du corps" }).map(([k, v]) => [k, tokens(v)]));
 /** Précisions de prise ou d'exécution qui ne changent pas l'exercice de la bibliothèque (« prise neutre », « strict »). */
 const QUALIF = new Set(tokens("prise neutre large pronation supination strict stricte pause tempo explosif explosive controle controlee unilateral unilaterale alterne alternee complet complete partiel partielle poids corps"));
 /** Mot de matériel → matériel de la bibliothèque. */
@@ -538,6 +565,37 @@ const GEAR_WORD = new Map([
   ["poulie", "poulie"], ["cable", "poulie"], ["kettlebell", "kettlebell"], ["elastique", "elastique"], ["banc", "banc"],
   ["trx", "trx"], ["landmine", "landmine"],
 ]);
+/** Mots qui veulent dire « sans matériel » : « à la maison », « au sol » (« sans matériel » se lit à part). */
+const HOME = new Set(["maison", "domicile", "sol"]);
+
+/**
+ * Lecture d'un nom ou d'une requête dont les abréviations sont dépliées : les mots à trouver dans un nom, le matériel
+ * nommé, « poids du corps » (ou « sans charge ») et « sans matériel » (ou « à la maison », « au sol »).
+ * `rest` : les mots dans l'ordre, matériel compris, sans « poids du corps » ni « sans matériel ».
+ * @param {string[]} toks
+ * @returns {{ words: string[], gear: string[], pdc: boolean, home: boolean, rest: string[] }}
+ */
+function readQuery(toks) {
+  /** @type {string[]} */
+  const words = [];
+  /** @type {string[]} */
+  const gear = [];
+  /** @type {string[]} */
+  const rest = [];
+  let pdc = false, home = false;
+  for (let i = 0; i < toks.length; i++) {
+    const w = toks[i], next = toks[i + 1];
+    if (w === "poid" && next === "corp") { pdc = true; i++; continue; }
+    if (w === "san" && (next === "materiel" || next === "equipement")) { home = true; i++; continue; }
+    if (w === "san" && next === "charge") { pdc = true; i++; continue; }
+    if (HOME.has(w)) { home = true; continue; }
+    rest.push(w);
+    const g = GEAR_WORD.get(w);
+    if (g) { if (!gear.includes(g)) gear.push(g); continue; }
+    words.push(w);
+  }
+  return { words, gear, pdc, home, rest };
+}
 
 /**
  * Matériel nommé dans un nom libre (« Fentes marchées haltères » → ["halteres"]), sans doublon.
@@ -545,17 +603,15 @@ const GEAR_WORD = new Map([
  * @returns {string[]}
  */
 export function gearIn(name) {
-  const out = [];
-  for (const w of tokens(name).flatMap(w => ABBR_ANY.get(w) || [w])) {
-    const g = GEAR_WORD.get(w);
-    if (g && !out.includes(g)) out.push(g);
-  }
-  return out;
+  return readQuery(expandAbbr(tokens(name))).gear;
 }
 
-/** Distance d'édition bornée (Levenshtein), pour tolérer une faute de frappe. @param {string} a @param {string} b */
-function lev(a, b) {
-  if (Math.abs(a.length - b.length) > 1) return 2;
+/**
+ * Distance d'édition bornée (Levenshtein), pour tolérer une faute de frappe : au-delà de `max`, renvoie `max + 1`.
+ * @param {string} a @param {string} b @param {number} [max]
+ */
+function lev(a, b, max = 1) {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
   const m = a.length, n = b.length;
   /** @type {number[]} */
   let prev = Array.from({ length: n + 1 }, (_, j) => j);
@@ -578,7 +634,12 @@ const REGION_LABEL = new Map(REGIONS.map(r => [r.id, r.label]));
 const EQUIP_LABEL = new Map(EQUIPMENT.map(q => [q.id, q.label]));
 
 /** @typedef {{toks:string[], joined:string, isName:boolean, weak:boolean}} IndexText */
-/** @typedef {{ ex:Exercise, idx:number, rank:number, texts:IndexText[] }} Entry */
+/**
+ * `gear` : le matériel de l'exercice, plus celui que nomment son nom ou ses alias (« squat kettlebell » pour le squat
+ * goblet) ; `bw` : faisable sans matériel ; `pdc` : au poids du corps (ou sans matériel) ; `bwSaid` : un nom ou un alias
+ * le dit (« Squat poids du corps », « crunch au sol »).
+ * @typedef {{ ex:Exercise, idx:number, rank:number, texts:IndexText[], gear:Set<string>, bw:boolean, pdc:boolean, bwSaid:boolean }} Entry
+ */
 /** @type {Entry[]} */
 const INDEX = EXERCISES.map((ex, idx) => {
   /** @param {string} t @param {boolean} isName @param {boolean} weak @returns {IndexText} */
@@ -588,13 +649,50 @@ const INDEX = EXERCISES.map((ex, idx) => {
   };
   // textes « faibles » : région et matériel (« cardio », « kettlebell », « élastique »), classés après les noms
   const weak = [REGION_LABEL.get(ex.region) || "", ...ex.equipment.map(q => EQUIP_LABEL.get(q) || "")].filter(Boolean);
-  return {
-    ex,
-    idx,
-    rank: POP_RANK.get(ex.id) ?? 1000 + idx,
-    texts: [mk(ex.name, true, false), ...ex.aliases.map(a => mk(a, false, false)), ...weak.map(w => mk(w, false, true))],
-  };
+  const texts = [mk(ex.name, true, false), ...ex.aliases.map(a => mk(a, false, false)), ...weak.map(w => mk(w, false, true))];
+  const gear = new Set(ex.equipment);
+  for (const t of texts) if (!t.weak) for (const w of t.toks) { const g = GEAR_WORD.get(w); if (g) gear.add(g); }
+  const bw = ex.equipment.every(x => ALWAYS.has(x));
+  const bwSaid = texts.some(t => { const r = readQuery(t.toks); return !t.weak && (r.pdc || r.home); });
+  return { ex, idx, rank: POP_RANK.get(ex.id) ?? 1000 + idx, texts, gear, bw, pdc: bw || ex.load === PDC, bwSaid };
 });
+const BY_ENTRY = new Map(INDEX.map(e => [e.ex.id, e]));
+
+/** Mots des noms et alias, pour séparer deux mots collés (« hipthrust », « legcurl »). */
+const VOCAB = new Set(INDEX.flatMap(e => e.texts.filter(t => !t.weak).flatMap(t => t.toks)));
+/** Deux mots connus collés (au moins 3 lettres chacun), ou null. @param {string} w @returns {string[]|null} */
+function splitWord(w) {
+  if (w.length < 6 || VOCAB.has(w) || /\d/.test(w)) return null;
+  /** @type {string[]|null} */
+  let best = null;
+  let size = 0;
+  for (let i = 3; i <= w.length - 3; i++) {
+    const a = w.slice(0, i), b = w.slice(i);
+    if (VOCAB.has(a) && VOCAB.has(b) && Math.min(a.length, b.length) > size) { best = [a, b]; size = Math.min(a.length, b.length); }
+  }
+  return best;
+}
+/**
+ * Mots d'un nom libre, abréviations dépliées (`ABBR_HEAD` en premier mot, `ABBR_ANY` partout) et mots collés séparés.
+ * @param {string[]} toks
+ */
+function expandAbbr(toks) {
+  return toks.flatMap((w, i) => (i === 0 && ABBR_HEAD.get(w)) || ABBR_ANY.get(w) || splitWord(w) || [w]);
+}
+
+/**
+ * Ressemblance d'un mot de la requête avec un mot d'un nom : identique, début du mot, mot un peu plus long
+ * (« squatte »), une faute de frappe (deux entre mots d'au moins 8 lettres). 0 : aucune.
+ * @param {string} w @param {string} tw
+ */
+function wordScore(w, tw) {
+  if (tw === w) return 12;
+  if (tw.startsWith(w)) return w.length >= 3 ? 8 : 5;
+  if (w.length >= 5 && tw.length >= 4 && w.startsWith(tw) && w.length - tw.length <= 2) return 6;
+  if (w.length >= 5 && lev(w, tw, 1) <= 1) return 4;
+  if (w.length >= 8 && tw.length >= 8 && lev(w, tw, 2) <= 2) return 3;
+  return 0;
+}
 
 /**
  * Score d'un texte (nom ou alias) pour une requête ; −1 si un mot de la requête manque.
@@ -609,10 +707,7 @@ function scoreText(q, qj, t) {
     let best = 0, at = -1;
     t.toks.forEach((tw, i) => {
       if (used.has(i)) return;
-      let s = 0;
-      if (tw === w) s = 12;
-      else if (tw.startsWith(w)) s = w.length >= 3 ? 8 : 5;
-      else if (w.length >= 5 && lev(w, tw) <= 1) s = 4;
+      const s = wordScore(w, tw);
       if (s > best) { best = s; at = i; }
     });
     if (!best) return -1;
@@ -631,6 +726,98 @@ function scoreWeak(q, t) {
 }
 
 /**
+ * Le matériel et « sans matériel » lus comme des conditions sur l'exercice, pas comme des mots de son nom :
+ * « KB goblet » → squat goblet (il se fait aussi à la kettlebell), « pompes PDC », « gainage maison ». −1 si une condition
+ * manque ou si un mot restant n'est dans aucun nom ni alias.
+ * @param {{ words: string[], gear: string[], pdc: boolean, home: boolean }} r @param {Entry} e
+ */
+function scoreSoft(r, e) {
+  if (r.gear.some(g => !e.gear.has(g)) || (r.home && !e.bw) || (r.pdc && !e.pdc)) return -1;
+  let sc = 0;
+  if (r.words.length) {
+    const qj = r.words.join(" ");
+    sc = -1;
+    for (const t of e.texts) if (!t.weak) sc = Math.max(sc, scoreText(r.words, qj, t));
+    if (sc < 0) return -1;
+    // le nom entier sans le matériel : très proche, mais après un nom qui reprend toute la requête
+    if (sc >= 1000) sc = 60;
+  }
+  // « squat maison » : Squat poids du corps avant Squat sauté ; seul (« sans matériel »), l'ordre habituel
+  const said = r.words.length && (r.pdc || r.home) && e.bwSaid ? 6 : 0;
+  return sc + 2 * (r.gear.length + (r.pdc ? 1 : 0) + (r.home ? 1 : 0)) + said;
+}
+
+/**
+ * Filtres du choix d'un exercice (éditeur) : matériel (« Sans matériel », « Élastique »…) et zone à ménager.
+ * `aucun` : faisable sans matériel (un tapis ou une chaise suffisent, comme pour `isFeasible`).
+ */
+export const GEAR_FILTERS = [
+  { id: "aucun", label: "Sans matériel" },
+  { id: "elastique", label: "Élastique" },
+  { id: "halteres", label: "Haltères" },
+  { id: "kettlebell", label: "Kettlebell" },
+  { id: "chaise", label: "Chaise ou banc" },
+  { id: "machine", label: "Machine ou poulie" },
+];
+/** Zones à ménager proposées en filtre : l'exercice ne les sollicite pas (`zones`). */
+export const SPARE_FILTERS = [
+  { id: "genou", label: "Ménage les genoux" },
+  { id: "bas_dos", label: "Ménage le bas du dos" },
+];
+/** @typedef {{ gear?: string|null, spare?: string[] }} ExerciseFilter */
+
+/** @param {Entry} e @param {string} id */
+function fitsGear(e, id) {
+  if (id === "aucun") return e.bw;
+  if (id === "chaise") return e.ex.equipment.some(q => q === "chaise" || q === "banc" || q === "box");
+  if (id === "machine") return e.ex.equipment.some(q => q === "machine" || q === "poulie");
+  return e.gear.has(id);
+}
+/** @param {Entry} e @param {ExerciseFilter} f */
+function passes(e, f) {
+  if (f.gear && !fitsGear(e, f.gear)) return false;
+  return !(Array.isArray(f.spare) && f.spare.some(z => e.ex.zones.includes(z)));
+}
+
+/** @param {{e:Entry, sc:number}[]} hits */
+function sortHits(hits) {
+  return hits.sort((a, b) => b.sc - a.sc || a.e.rank - b.e.rank || a.e.ex.name.length - b.e.ex.name.length);
+}
+
+/**
+ * Exercices qui répondent à une requête, meilleurs d'abord. Trois lectures, la meilleure compte : a) les mots tels
+ * quels ; b) abréviations dépliées et mots collés séparés (« HT », « DC incliné », « hipthrust ») ; c) le matériel et
+ * « sans matériel » comme conditions (`scoreSoft`). Les nombres seuls ne comptent pas (« rowing 1 bras »).
+ * @param {unknown} q @param {ExerciseFilter} f
+ */
+function ranked(q, f) {
+  let raw = tokens(q);
+  const words = raw.filter(w => !/^\d+$/.test(w));
+  if (words.length) raw = words;
+  /** @type {{e:Entry, sc:number}[]} */
+  const hits = [];
+  if (!raw.length) {
+    for (const e of INDEX) if (passes(e, f)) hits.push({ e, sc: 0 });
+    return sortHits(hits);
+  }
+  const exp = expandAbbr(raw);
+  const hard = exp.join(" ") === raw.join(" ") ? [raw] : [raw, exp];
+  const r = readQuery(exp.filter(w => !NOISE.has(w)));
+  const soft = r.gear.length || r.pdc || r.home ? r : null;
+  for (const e of INDEX) {
+    if (!passes(e, f)) continue;
+    let best = -1;
+    for (const h of hard) {
+      const hj = h.join(" ");
+      for (const t of e.texts) best = Math.max(best, scoreText(h, hj, t));
+    }
+    if (soft) best = Math.max(best, scoreSoft(soft, e));
+    if (best >= 0) hits.push({ e, sc: best });
+  }
+  return sortHits(hits);
+}
+
+/**
  * Exercice par id.
  * @param {unknown} id
  * @returns {Exercise|undefined}
@@ -640,31 +827,94 @@ export function getExercise(id) {
 }
 
 /**
- * Recherche tolérante (casse, accents, pluriels, mots dans le désordre), meilleurs d'abord.
- * Requête vide : les premiers exercices de la bibliothèque.
+ * Recherche tolérante (casse, accents, pluriels, mots dans le désordre, fautes de frappe, abréviations des fiches de
+ * salle, matériel), meilleurs d'abord. Requête vide : les exercices les plus courants. `filter` : matériel et zone à
+ * ménager (`GEAR_FILTERS`, `SPARE_FILTERS`).
  * @param {unknown} q
  * @param {number} [limit]
+ * @param {ExerciseFilter} [filter]
  * @returns {Exercise[]}
  */
-export function searchExercises(q, limit = 20) {
+export function searchExercises(q, limit = 20, filter) {
   const n = Math.max(0, Math.min(500, Math.floor(Number(limit) || 0)));
-  const qt = tokens(q);
-  if (!qt.length) return [...INDEX].sort((a, b) => a.rank - b.rank).slice(0, n).map(e => e.ex);
-  const qj = qt.join(" ");
-  /** @type {{ex:Exercise, sc:number, rank:number}[]} */
-  const hits = [];
-  for (const e of INDEX) {
-    let best = -1;
-    for (const t of e.texts) best = Math.max(best, scoreText(qt, qj, t));
-    if (best >= 0) hits.push({ ex: e.ex, sc: best, rank: e.rank });
-  }
-  hits.sort((a, b) => b.sc - a.sc || a.rank - b.rank || a.ex.name.length - b.ex.name.length);
-  return hits.slice(0, n).map(h => h.ex);
+  return ranked(q, filter || {}).slice(0, n).map(h => h.e.ex);
 }
 
 /**
- * Correspondance floue d'un nom libre (import, dictée) : « dc », « développé-couché barre », « squats ».
- * Renvoie undefined en cas de doute (rien de proche, ou deux exercices aussi plausibles).
+ * « Tu voulais dire… ? » quand `searchExercises` ne trouve rien : l'exercice dont un nom ou un alias reprend le plus de
+ * mots de la requête (au moins la moitié, dont un d'au moins 4 lettres ; « step up bas » → Montée sur banc).
+ * undefined si rien n'approche.
+ * @param {unknown} q
+ * @param {ExerciseFilter} [filter]
+ * @returns {Exercise|undefined}
+ */
+export function suggestExercise(q, filter) {
+  const r = readQuery(expandAbbr(tokens(q).filter(w => !/^\d+$/.test(w) && !NOISE.has(w))));
+  const words = r.words;
+  if (!words.length) return undefined;
+  /** @type {{e:Entry, found:number, sc:number}|null} */
+  let best = null;
+  for (const e of INDEX) {
+    if (!passes(e, filter || {}) || r.gear.some(g => !e.gear.has(g)) || (r.home && !e.bw) || (r.pdc && !e.pdc)) continue;
+    for (const t of e.texts) {
+      if (t.weak) continue;
+      let found = 0, sc = 0, long = false;
+      const used = new Set();
+      for (const w of words) {
+        let bs = 0, at = -1;
+        t.toks.forEach((tw, i) => {
+          if (used.has(i)) return;
+          const s = wordScore(w, tw);
+          if (s > bs) { bs = s; at = i; }
+        });
+        if (!bs) continue;
+        used.add(at);
+        found++;
+        sc += bs;
+        if (w.length >= 4) long = true;
+      }
+      if (!long || found * 2 < words.length) continue;
+      sc -= (t.toks.length - found) * 2;
+      if (!best || found > best.found || (found === best.found && (sc > best.sc || (sc === best.sc && e.rank < best.e.rank)))) best = { e, found, sc };
+    }
+  }
+  return best ? best.e.ex : undefined;
+}
+
+/**
+ * Exercices qu'une requête nomme vraiment, pour retrouver les programmes qui les contiennent : un nom ou un alias
+ * identique (abréviations dépliées : « DC », « HT »), ou un nom qui contient tous ses mots (« développé couché » →
+ * aussi Développé couché haltères). Rien d'approché : ni faute de frappe, ni début de mot, ni matériel seul.
+ * @param {unknown} q
+ * @returns {Exercise[]} le plus proche d'abord
+ */
+export function exercisesNamed(q) {
+  const raw = tokens(q);
+  if (!raw.length) return [];
+  const exp = expandAbbr(raw);
+  const reads = exp.join(" ") === raw.join(" ") ? [raw] : [raw, exp];
+  /** @type {{e:Entry, sc:number}[]} */
+  const hits = [];
+  for (const e of INDEX) {
+    let sc = -1;
+    for (const h of reads) {
+      const hj = h.join(" ");
+      for (const t of e.texts) {
+        if (t.weak) continue;
+        if (t.joined === hj) sc = Math.max(sc, 1000 + (t.isName ? 5 : 0));
+        else if (t.isName && h.every(w => t.toks.includes(w))) sc = Math.max(sc, 100 - t.toks.length);
+      }
+    }
+    if (sc >= 0) hits.push({ e, sc });
+  }
+  return sortHits(hits).map(h => h.e.ex);
+}
+
+/**
+ * Correspondance floue d'un nom libre (import, dictée) : « dc », « développé-couché barre », « squats », « HT au sol ».
+ * Renvoie undefined en cas de doute (rien de proche, ou deux exercices aussi plausibles) et quand le nom précise un
+ * matériel que l'exercice trouvé n'utilise pas (« SDT KB » n'est jamais le soulevé de terre à la barre) ; « maison »,
+ * « au sol », « sans matériel » ou « PDC » mènent à la version sans matériel du mouvement, sinon à undefined.
  * @param {unknown} name
  * @returns {Exercise|undefined}
  */
@@ -673,24 +923,38 @@ export function exerciseByName(name) {
   const direct = BY_ID.get(name.trim());
   if (direct) return direct;
   const all = tokens(name);
-  const found = matchTokens(all);
-  if (found) return found;
-  // 3) replis, du plus sûr au plus large, seulement quand le nom tel quel ne donne rien :
-  //    abréviations (« DC barre »), puis sans les précisions (« Tirage vertical prise neutre »), puis sans le matériel
-  //    (« Fentes marchées haltères »), gardé seulement si l'exercice trouvé se fait avec ce matériel.
-  const expanded = all.flatMap((w, i) => (i === 0 && ABBR_HEAD.get(w)) || ABBR_ANY.get(w) || [w]);
-  const plain = expanded.filter(w => !QUALIF.has(w));
+  // replis, du plus sûr au plus large, seulement quand le nom tel quel ne donne rien : abréviations (« DC barre »),
+  // puis sans les précisions (« Tirage vertical prise neutre »), puis sans le matériel (« Fentes marchées haltères »).
+  const expanded = expandAbbr(all);
+  const r = readQuery(expanded);
+  const plain = r.rest.filter(w => !QUALIF.has(w));
   const bare = plain.filter(w => !GEAR_WORD.has(w));
-  const gear = plain.flatMap(w => GEAR_WORD.get(w) || []);
-  let prev = all.join(" ");
-  for (const [toks, need] of /** @type {[string[], string[]][]} */ ([[expanded, []], [plain, []], [bare, gear]])) {
+  let prev = "";
+  for (const toks of [all, expanded, plain, bare]) {
     const key = toks.join(" ");
     if (!toks.length || key === prev) continue;
     prev = key;
-    const ex = matchTokens(toks);
-    if (ex) return need.every(g => ex.equipment.includes(g)) ? ex : undefined;
+    const m = matchTokens(toks);
+    if (m) return checkedMatch(m, toks, r, name);
   }
   return undefined;
+}
+
+/**
+ * Garde-fou de `exerciseByName` : ce que le nom précise (matériel, poids du corps, sans matériel) et que la
+ * correspondance n'a pas lu mot pour mot doit convenir à l'exercice trouvé.
+ * @param {{ e: Entry, exact: boolean }} m @param {string[]} toks  mots comparés
+ * @param {{ gear: string[], pdc: boolean, home: boolean }} r  ce que dit le nom entier @param {string} name
+ * @returns {Exercise|undefined}
+ */
+function checkedMatch(m, toks, r, name) {
+  const said = readQuery(toks);
+  const read = (/** @type {boolean} */ inToks) => m.exact && inToks;
+  for (const g of r.gear) if (!read(said.gear.includes(g)) && !m.e.gear.has(g)) return undefined;
+  const needHome = r.home && !read(said.home) && !m.e.bw;
+  const needPdc = r.pdc && !read(said.pdc) && !m.e.pdc;
+  if (needHome || needPdc) return bodyweightVariant(m.e.ex.id, name);
+  return m.e.ex;
 }
 
 /**
@@ -713,7 +977,7 @@ export function bodyweightVariant(id, name) {
 /**
  * Cœur de `exerciseByName` sur des mots déjà normalisés : exact (nom ou alias), puis recouvrement avec une marge.
  * @param {string[]} all
- * @returns {Exercise|undefined}
+ * @returns {{ e: Entry, exact: boolean }|undefined}
  */
 function matchTokens(all) {
   // 1) correspondance exacte sur le nom ou un alias (avant ou après retrait des chiffres et mots parasites)
@@ -721,16 +985,16 @@ function matchTokens(all) {
   for (const qj of [all.join(" "), q.join(" ")]) {
     if (!qj) continue;
     const exact = INDEX.filter(e => e.texts.some(t => !t.weak && t.joined === qj));
-    if (exact.length === 1) return exact[0].ex;
+    if (exact.length === 1) return { e: exact[0], exact: true };
     if (exact.length > 1) {
       const byName = exact.filter(e => e.texts[0].joined === qj);
-      return byName.length === 1 ? byName[0].ex : undefined;
+      return byName.length === 1 ? { e: byName[0], exact: true } : undefined;
     }
   }
   if (!q.length) return undefined;
   // 2) recouvrement des mots (précision × rappel), avec une marge sur le second
   const qs = new Set(q);
-  /** @type {{ex:Exercise, f:number}[]} */
+  /** @type {{e:Entry, f:number}[]} */
   const scored = [];
   for (const e of INDEX) {
     let best = 0;
@@ -746,24 +1010,61 @@ function matchTokens(all) {
       const p = m / qs.size, r = m / t.toks.length, f = (2 * p * r) / (p + r);
       if (f > best) best = f;
     }
-    if (best > 0) scored.push({ ex: e.ex, f: best });
+    if (best > 0) scored.push({ e, f: best });
   }
   scored.sort((a, b) => b.f - a.f);
   const [a, b] = scored;
   if (!a || a.f < 0.75) return undefined;
   if (b && a.f - b.f < 0.1) return undefined;
-  return a.ex;
+  return { e: a.e, exact: false };
 }
+
+/**
+ * Liaison faite par devinette, à faire vérifier (relecture d'un import) : le nom écrit par le coach ne désigne pas
+ * l'exercice mot pour mot (nom ou alias, abréviations dépliées). null quand le nom désigne bien cet exercice, ou pour
+ * un exercice inconnu.
+ * @param {unknown} name  le nom écrit par le coach
+ * @param {unknown} id  l'exercice relié
+ * @returns {{ gear: string[] }|null}  `gear` : matériel nommé que l'exercice n'utilise pas
+ */
+export function linkDoubt(name, id) {
+  const e = typeof id === "string" ? BY_ENTRY.get(id) : undefined;
+  if (!e || typeof name !== "string" || !name.trim()) return null;
+  const all = tokens(name);
+  const q = all.filter(w => !NOISE.has(w) && !/\d/.test(w));
+  const exp = expandAbbr(q);
+  const r = readQuery(exp);
+  // Les mots du nom sans le matériel ni « PDC » (« Rowing 1 bras DM », « Squat chaise PDC ») suffisent quand l'exercice
+  // fait bien ce que ces précisions disent.
+  const core = r.words.filter(w => !QUALIF.has(w));
+  const fits = r.gear.every(g => e.gear.has(g)) && (!r.pdc || e.pdc) && (!r.home || e.bw);
+  const sure = [all, q, exp, ...(fits ? [core] : [])].some(toks => toks.length > 0 && e.texts.some(t => !t.weak && t.joined === toks.join(" ")));
+  if (sure) return null;
+  return { gear: r.gear.filter(g => !e.gear.has(g)) };
+}
+
+/** Matériel qu'on a chez soi ou qu'on emporte : un exercice qui n'utilise que lui se fait hors de la salle. */
+const LIGHT_GEAR = new Set(["tapis", "chaise", "elastique", "halteres", "kettlebell", "swiss_ball", "medecine_ball", "corde_sauter", "box", "rouleau", "baton", "trx"]);
+
+/** Exercices exigeants (force, équilibre ou impacts) : proposés après les autres pour remplacer un exercice simple. */
+const DEMANDING = new Set(["copenhague", "squat-une-jambe", "nordic", "pompes-diamant", "pompes-pike", "pompes-pieds-sureleves", "dips",
+  "tractions", "tractions-supination", "toes-to-bar", "releve-jambes-suspendu", "roue-abdos", "burpees", "double-unders", "sprint"]);
+const demanding = (/** @type {Exercise} */ e) => DEMANDING.has(e.id) || e.pattern === "pliometrie";
 
 /**
  * Alternatives à un exercice qui ne sollicitent aucune des zones à éviter :
  * d'abord celles listées pour l'exercice, puis même mouvement, puis même région.
+ * `sameGear` (éditeur du coach) : pour un exercice qui se fait hors de la salle (assis-debout sur chaise, rowing
+ * élastique), d'abord celles qui ne demandent pas plus de matériel que lui (listées, puis même mouvement), puis les
+ * autres listées, puis le reste qui ne demande pas plus de matériel : on ne propose pas un squat barre à qui fait des
+ * assis-debout. Dans chaque groupe, un exercice exigeant (pistol, sauts…) passe après les plus simples.
  * @param {unknown} id
  * @param {string[]} [avoidZones]
  * @param {number} [limit]
+ * @param {{ sameGear?: boolean }} [opts]
  * @returns {Exercise[]}
  */
-export function alternativesFor(id, avoidZones = [], limit = 8) {
+export function alternativesFor(id, avoidZones = [], limit = 8, opts = {}) {
   const ex = getExercise(id);
   if (!ex) return [];
   const avoid = new Set(Array.isArray(avoidZones) ? avoidZones.filter(z => typeof z === "string") : []);
@@ -780,7 +1081,16 @@ export function alternativesFor(id, avoidZones = [], limit = 8) {
     .map((e, i) => ({ e, i, s: (e.pattern === ex.pattern ? 10 : 0) + (e.load === ex.load ? 2 : 0) + e.equipment.filter(x => eq.has(x)).length }))
     .sort((a, b) => b.s - a.s || a.i - b.i)
     .map(x => x.e);
-  return out.concat(rest).slice(0, Math.max(0, Math.floor(Number(limit) || 0)));
+  let all = out.concat(rest);
+  if (opts && opts.sameGear && ex.equipment.every(x => LIGHT_GEAR.has(x))) {
+    const fits = (/** @type {Exercise} */ e) => e.equipment.every(x => ALWAYS.has(x) || eq.has(x));
+    const listed = new Set(ex.alternatives);
+    // Les alternatives listées gardent leur rang ; un exercice exigeant passe après les autres si celui-ci ne l'est pas.
+    const harder = (/** @type {Exercise} */ e) => (!listed.has(e.id) && demanding(e) && !demanding(ex) ? 0.5 : 0);
+    const tier = (/** @type {Exercise} */ e) => (fits(e) ? (listed.has(e.id) ? 0 : e.pattern === ex.pattern ? 1 : 3) : listed.has(e.id) ? 2 : 4) + harder(e);
+    all = all.map((e, i) => ({ e, i, t: tier(e) })).sort((a, b) => a.t - b.t || a.i - b.i).map(x => x.e);
+  }
+  return all.slice(0, Math.max(0, Math.floor(Number(limit) || 0)));
 }
 
 /**
@@ -801,9 +1111,6 @@ export function exercisesFor(equipment) {
 export function isPerHand(id) {
   return getExercise(id)?.perHand === true;
 }
-
-/** Matériel toujours là : le poids du corps, un tapis (ou le sol), une chaise. */
-const ALWAYS = new Set(["tapis", "chaise"]);
 
 /**
  * Exercice faisable avec ce matériel (même règle que `exercisesFor`) ?

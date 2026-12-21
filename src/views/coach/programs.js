@@ -8,7 +8,7 @@ import { html, useMemo, useState } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { store, useWorld } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
-import { cap } from "../../lib/format.js";
+import { cap, plural } from "../../lib/format.js";
 import { APP_NAME } from "../../config.js";
 import { Button, IconButton, Chip, Chips, Empty, PageHead, SearchInput, SectionHead, Badge } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
@@ -17,7 +17,7 @@ import * as E from "../../engine/index.js";
 import { TEMPLATES } from "../../domain/templates.js";
 import { newProgram, programSummary, itemsOf, GOALS, LEVELS } from "../../domain/program.js";
 import { getTemplate } from "../../domain/templates.js";
-import { normText } from "../../domain/exercises.js";
+import { normText, exercisesNamed } from "../../domain/exercises.js";
 import { goalIcon, goalLabel, levelLabel, programFacts, AvatarStack, memo, approxMin, followersByTemplate, followText, NO_FOLLOW } from "./programs-bits.js";
 import { wordPlural } from "./shell.js";
 import { useDrafts } from "./editor-drafts.js";
@@ -64,12 +64,24 @@ export function ProgramsView({ base }) {
   const levels = useMemo(() => LEVELS.filter(l => all.some(p => p.level === l.id)), [all]);
 
   const words = normText(q).split(" ").filter(Boolean);
+  // Les exercices que la recherche nomme, sigles compris (« DC », « HT », « SDT ») : un programme qui en contient un
+  // correspond aussi (CP-21).
+  const named = useMemo(() => exercisesNamed(q), [q]);
+  const withNamed = useMemo(() => {
+    const ids = new Set(named.map(e => e.id));
+    /** @type {Set<string>} */
+    const out = new Set();
+    if (ids.size) for (const p of all) if ((p.sessions || []).some(s => itemsOf(s).some(it => !!it.exerciseId && ids.has(it.exerciseId)))) out.add(p.id);
+    return out;
+  }, [named, all]);
   /** @param {Program} p */
-  const keep = p => (!goal || p.goal === goal) && (!level || p.level === level)
-    && words.every(t => (index.get(p.id) || "").includes(t));
+  const filters = p => (!goal || p.goal === goal) && (!level || p.level === level);
+  /** @param {Program} p */
+  const keep = p => filters(p) && (words.every(t => (index.get(p.id) || "").includes(t)) || withNamed.has(p.id));
   const shownMine = mine.filter(keep);
   const shownLib = TEMPLATES.filter(keep);
   const filtering = words.length > 0 || !!goal || !!level;
+  const nNamed = all.filter(p => filters(p) && withNamed.has(p.id)).length;
 
   /** @param {Program} p */
   const open = p => { haptic("tap"); nav.go(`${base}/programme/${encodeURIComponent(p.id)}`); };
@@ -112,6 +124,10 @@ export function ProgramsView({ base }) {
               onClick=${() => setLevel(level === l.id ? null : l.id)}>${l.label}<//>`)}
           <//>`}
         </div>
+        ${nNamed > 0 && html`<p class="small sub cb-named" aria-live="polite">
+          <${Icon} name="dumbbell" />
+          <span>${plural(nNamed, "programme")} ${nNamed > 1 ? "contiennent" : "contient"} <span class="strong">${named[0].name}</span>${named.length > 1 ? " ou une variante" : ""}.</span>
+        </p>`}
       </div>
 
       <section class="section" aria-labelledby="cb-mine">

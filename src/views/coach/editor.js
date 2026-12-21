@@ -85,7 +85,8 @@ function LibraryView({ base, t }) {
   /** @type {Act} */
   const act = useMemo(() => /** @type {any} */ ({
     toggle: (/** @type {string} */ id) => setCollapsed(c => { const x = new Set(c); if (x.has(id)) x.delete(id); else x.add(id); return x; }),
-    issueOf: () => "", markOf: () => "", isHl: () => false, select: () => {}, addSession: () => {}, addBlock: () => {}, addItem: () => {},
+    issueOf: () => "", markOf: () => "", doubtOf: () => "", confirmLink: () => {}, isHl: () => false, select: () => {}, addSession: () => {},
+    addBlock: () => {}, addItem: () => {},
   }), []);
   const duplicate = () => {
     const now = Date.now();

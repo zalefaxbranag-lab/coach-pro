@@ -13,6 +13,7 @@ import { useConfirm } from "../../ui/screen.js";
 import { haptic } from "../../lib/haptics.js";
 import { plural } from "../../lib/format.js";
 import { GOALS } from "../../domain/program.js";
+import { getExercise, linkDoubt, EQUIPMENT } from "../../domain/exercises.js";
 import { sourceIndex, countItems } from "./editor-model.js";
 import { useWidth, TextField } from "./editor-fields.js";
 import { Plan, ProgramHead, IssuesBox } from "./editor-plan.js";
@@ -21,7 +22,12 @@ import { useWord, quote } from "./programs-bits.js";
 
 /** @typedef {import("../../lib/types.js").Program} Program */
 /** @typedef {{ id: string, lines: string[], at: number[], sessionId: string|null, blockId: string|null }} Kept */
-/** @typedef {{ draft: Program, lines: string[], kept: Kept[], label: 'ia'|'exemple', fileName: string, edited?: boolean }} Review */
+/**
+ * `auto` : exercice relié par son nom à l'import, par id d'exercice du programme ; `checked` : liaisons « à vérifier »
+ * que le coach a confirmées.
+ * @typedef {{ draft: Program, lines: string[], kept: Kept[], label: 'ia'|'exemple', fileName: string, edited?: boolean,
+ *   auto?: Record<string, string>, checked?: string[] }} Review
+ */
 
 const WIDE = 860;
 const LEVEL_OPTS = [
@@ -39,10 +45,11 @@ function lineLabel(at) {
 /**
  * `banner` : bandeau de la lecture qui continue pendant que le coach regarde l'exemple ; `sent` : où en est l'envoi du
  * vrai document (« reading » en cours, « done » lu ou interrompu, absent : rien n'est parti).
+ * `onChecked` : liaisons confirmées par le coach (gardées avec la relecture).
  * @param {{ review: Review, onChange: (draft: Program) => void, onSave: (program: Program) => void, onRestart: () => void, back: () => void,
- *   banner?: any, sent?: 'reading'|'done'|null }} props
+ *   banner?: any, sent?: 'reading'|'done'|null, onChecked?: (ids: string[]) => void }} props
  */
-export function ReviewStep({ review, onChange, onSave, onRestart, back, banner, sent }) {
+export function ReviewStep({ review, onChange, onSave, onRestart, back, banner, sent, onChecked }) {
   const confirm = useConfirm();
   const rootRef = useRef(/** @type {HTMLElement|null} */ (null));
   const width = useWidth(rootRef);
@@ -73,9 +80,41 @@ export function ReviewStep({ review, onChange, onSave, onRestart, back, banner, 
     return m;
   }, [idx, keptIds, draft.id]);
 
+  // Liaisons devinées à l'import (« Step up bas » → Montée sur banc) : pastille « à vérifier » jusqu'à ce que le coach
+  // confirme, change l'exercice ou reprenne le nom de la bibliothèque (CP-04, CP-19).
+  const [checked, setChecked] = useState(() => new Set(review.checked || []));
+  const doubts = useMemo(() => {
+    /** @type {Map<string, string>} */
+    const m = new Map();
+    const auto = review.auto || {};
+    for (const s of draft.sessions) for (const b of s.blocks) for (const it of b.items) {
+      if (!it.exerciseId || auto[it.id] !== it.exerciseId || checked.has(it.id)) continue;
+      const d = linkDoubt(it.name, it.exerciseId);
+      if (d) m.set(it.id, doubtText(it.name, it.exerciseId, d.gear));
+    }
+    return m;
+  }, [draft, checked, review.auto]);
+  /** @param {string} id */
+  const confirmLink = id => {
+    haptic("tick");
+    setChecked(c => {
+      const n = new Set(c).add(id);
+      if (onChecked) onChecked([...n]);
+      return n;
+    });
+  };
+
   const [focus, setFocus] = useState(/** @type {{ lines: number[], ids: string[] }|null} */ (null));
   const hl = useMemo(() => (focus ? new Set(focus.ids) : null), [focus]);
-  const ws = useWorkspace({ program: draft, draft: draftApi, wide: false, marks, hl, rootRef });
+  const ws = useWorkspace({ program: draft, draft: draftApi, wide: false, marks, hl, rootRef, doubts, onConfirm: confirmLink });
+  /** Les liaisons à vérifier passent en tête des points à vérifier. */
+  const issues = useMemo(() => [
+    ...[...doubts.keys()].map(id => {
+      const it = findItem(draft, id);
+      return { id: `doubt:${id}`, level: /** @type {'warn'} */ ("warn"), itemId: id, text: `${it ? quote(it.name) : "Un exercice"} : relié à ${getExercise(it?.exerciseId)?.name || "un exercice"}, à vérifier.` };
+    }),
+    ...ws.issues,
+  ], [doubts, ws.issues, draft]);
   const [tab, setTab] = useState(/** @type {'structure'|'original'} */ ("structure"));
   const [saveOpen, setSaveOpen] = useState(false);
 
@@ -102,6 +141,7 @@ export function ReviewStep({ review, onChange, onSave, onRestart, back, banner, 
   const c = countItems(draft);
   const nKept = review.kept.reduce((n, k) => n + k.lines.length, 0);
   const stats = [plural(draft.sessions.length, "séance"), `${plural(c.items, "exercice")}${c.items ? `, dont ${c.linked} ${c.linked > 1 ? "reliés" : "relié"} à la bibliothèque` : ""}`,
+    doubts.size ? `${doubts.size} à vérifier` : "",
     nKept ? `${plural(nKept, "ligne")} ${nKept > 1 ? "gardées" : "gardée"} en texte` : ""].filter(Boolean).join(" · ");
 
   const leave = async () => {
@@ -128,7 +168,7 @@ export function ReviewStep({ review, onChange, onSave, onRestart, back, banner, 
     linked=${idx.byLine} onLine=${onLine} visible=${wide || tab === "original"} title=${review.fileName} />`;
   const structure = html`<div class="cb-rv-struct" onKeyDown=${ws.onPlanKey}>
     <${ProgramHead} p=${draft} act=${ws.act} selected=${false} fullNotes=${true} />
-    <${IssuesBox} issues=${ws.issues} act=${ws.act} />
+    <${IssuesBox} issues=${issues} act=${ws.act} />
     <${Plan} ...${ws.planProps} />
   </div>`;
 
@@ -163,6 +203,26 @@ export function ReviewStep({ review, onChange, onSave, onRestart, back, banner, 
 }
 /** @type {number[]} */
 const NO_LINES = [];
+
+/** @param {Program} p @param {string} id */
+function findItem(p, id) {
+  for (const s of p.sessions) for (const b of s.blocks) for (const it of b.items) if (it.id === id) return it;
+  return null;
+}
+
+/**
+ * Pourquoi vérifier une liaison faite à l'import.
+ * @param {string} name  le nom écrit par le coach @param {string} exerciseId @param {string[]} gear  matériel nommé que l'exercice n'utilise pas
+ */
+export function doubtText(name, exerciseId, gear) {
+  const ex = getExercise(exerciseId);
+  const label = (/** @type {string} */ q) => (EQUIPMENT.find(x => x.id === q) || { label: q }).label.toLowerCase();
+  if (ex && gear.length) {
+    const uses = ex.equipment.map(label).join(", ") || "sans matériel";
+    return `Ton texte dit ${quote(name)} (${gear.map(label).join(", ")}), mais ${ex.name} se fait avec : ${uses}. Vérifie l'exercice.`;
+  }
+  return `Relié d'après ton texte ${quote(name)} : vérifie que c'est bien cet exercice.`;
+}
 
 /**
  * Lignes du document d'origine.

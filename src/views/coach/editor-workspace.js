@@ -33,6 +33,7 @@ import { ExercisePicker, BlockTypePicker, TextBlockSheet } from "./editor-sheets
  *   duplicateItem: (id: string) => void, removeItem: (id: string) => void, addItem: (blockId: string) => void,
  *   pickExercise: (mode: 'replace'|'link'|'alt', itemId: string) => void,
  *   issueOf: (id: string) => string, markOf: (id: string) => string, isHl: (id: string) => boolean,
+ *   doubtOf: (id: string) => string, confirmLink: (id: string) => void,
  * }} Act
  */
 /** @typedef {{ get: () => Program, set: (p: Program) => void, edit: (fn: (p: Program) => Program) => Program }} DraftApi */
@@ -53,10 +54,13 @@ export function useLocal(initial) {
 }
 
 /**
+ * `doubts` (relecture d'un import) : exercice relié par devinette → pourquoi le vérifier ; `onConfirm` : le coach
+ * confirme la liaison.
  * @param {{ program: Program, draft: DraftApi, wide: boolean, readOnly?: boolean,
- *   marks?: Map<string, string>|null, hl?: Set<string>|null, rootRef: { current: HTMLElement|null } }} o
+ *   marks?: Map<string, string>|null, hl?: Set<string>|null, rootRef: { current: HTMLElement|null },
+ *   doubts?: Map<string, string>|null, onConfirm?: ((id: string) => void)|null }} o
  */
-export function useWorkspace({ program, draft, wide, marks = null, hl = null, rootRef }) {
+export function useWorkspace({ program, draft, wide, marks = null, hl = null, rootRef, doubts = null, onConfirm = null }) {
   const toast = useToast();
   const confirm = useConfirm();
   const [sel, setSel] = useState(/** @type {Sel|null} */ (null));
@@ -99,11 +103,12 @@ export function useWorkspace({ program, draft, wide, marks = null, hl = null, ro
     for (const [id, t] of issueMap) add(id, t);
     if (marks) for (const [id, t] of marks) add(id, `m${t}`);
     if (hl) for (const id of hl) add(id, "h");
+    if (doubts) for (const [id, t] of doubts) add(id, `d${t}`);
     return k;
-  }, [issueMap, marks, hl, nodeSession]);
+  }, [issueMap, marks, hl, doubts, nodeSession]);
 
   const live = useRef(/** @type {any} */ ({}));
-  live.current = { wide, issueMap, marks, hl, program };
+  live.current = { wide, issueMap, marks, hl, program, doubts, onConfirm };
 
   /** @type {Act} */
   const act = useMemo(() => {
@@ -236,6 +241,8 @@ export function useWorkspace({ program, draft, wide, marks = null, hl = null, ro
       issueOf: id => live.current.issueMap.get(id) || "",
       markOf: id => (live.current.marks && live.current.marks.get(id)) || "",
       isHl: id => !!(live.current.hl && live.current.hl.has(id)),
+      doubtOf: id => (live.current.doubts && live.current.doubts.get(id)) || "",
+      confirmLink: id => { if (live.current.onConfirm) live.current.onConfirm(id); },
     };
   }, []);
 

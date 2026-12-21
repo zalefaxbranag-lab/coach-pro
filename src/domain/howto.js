@@ -129,6 +129,12 @@ const HOWTO = Object.freeze({
     "Redresse-toi d'un coup de hanches : la kettlebell monte à hauteur de poitrine.",
   ], "Lever la kettlebell avec les bras ou plier les genoux comme pour un squat.",
   "Muscle fessiers et arrière des cuisses tout en faisant monter le souffle."],
+  "souleve-de-terre-kettlebell": [[
+    "Pieds largeur de hanches, kettlebell posée au sol entre tes pieds.",
+    "Recule les fesses, plie un peu les genoux et prends la poignée à deux mains, dos plat.",
+    "Pousse dans le sol pour te redresser, puis repose la kettlebell en contrôlant.",
+  ], "Arrondir le dos pour aller chercher la kettlebell au sol.",
+  "Apprend à soulever une charge du sol et muscle fessiers et arrière des cuisses."],
   "extension-lombaires": [[
     "Cale tes hanches sur l'appui, pieds bloqués, bras croisés sur la poitrine.",
     "Descends le buste lentement en gardant le dos plat.",
@@ -495,6 +501,12 @@ const HOWTO = Object.freeze({
     "Redescends lentement, sans rouler les épaules.",
   ], "Faire tourner les épaules ou plier les coudes.",
   "Muscle les trapèzes, en haut du dos, qui soutiennent les épaules."],
+  "rowing-menton": [[
+    "Debout, barre devant les cuisses, mains un peu plus écartées que les hanches.",
+    "Tire la barre le long du corps jusqu'au bas de la poitrine, coudes vers le haut.",
+    "Redescends lentement, sans balancer le buste.",
+  ], "Monter trop haut avec les mains trop serrées : les épaules se coincent.",
+  "Muscle le haut des épaules et les trapèzes."],
 
   // ——— Haut du corps : tirer vers soi ———
   "rowing-barre": [[
@@ -745,6 +757,12 @@ const HOWTO = Object.freeze({
     "Alterne de chaque côté, lentement et sans tirer sur la nuque.",
   ], "Aller trop vite en tirant sur la nuque.",
   "Muscle l'avant et les côtés du ventre en un seul exercice."],
+  "crunch-oblique": [[
+    "Allonge-toi sur le dos, genoux pliés, pieds au sol, mains sur les tempes.",
+    "Enroule le haut du dos en amenant une épaule vers le genou opposé.",
+    "Redescends lentement, puis change de côté.",
+  ], "Tirer sur la nuque avec les mains au lieu d'enrouler le buste.",
+  "Muscle les côtés du ventre, qui aident à tourner et à garder le buste stable."],
   "releve-jambes": [[
     "Allonge-toi sur le dos, mains sous les fesses, jambes tendues.",
     "Monte les jambes jusqu'à la verticale, bas du dos collé au sol.",
@@ -793,6 +811,12 @@ const HOWTO = Object.freeze({
     "Tiens deux secondes, puis redescends lentement.",
   ], "Monter trop haut en relevant la tête et en creusant fort le dos.",
   "Muscle le dos et les fessiers, sans matériel."],
+  "contraction-perinee": [[
+    "Assieds-toi ou allonge-toi, le ventre et les fesses relâchés.",
+    "Serre le périnée comme pour retenir une envie, et tiens 5 secondes en respirant.",
+    "Relâche complètement pendant 10 secondes avant de recommencer.",
+  ], "Bloquer sa respiration, ou serrer les fesses et le ventre à la place.",
+  "Muscle le plancher du bassin, qui soutient le ventre au quotidien et pendant l'effort."],
 
   // ——— Porter ———
   "farmer-walk": [[
@@ -821,6 +845,18 @@ const HOWTO = Object.freeze({
     "Rattrape la balle et enchaîne directement le squat suivant.",
   ], "Lancer seulement avec les bras, sans pousser avec les jambes.",
   "Fait travailler jambes, épaules et souffle en même temps."],
+  "power-clean": [[
+    "Pieds largeur de hanches, barre contre les tibias, dos plat, bras tendus.",
+    "Pousse fort dans le sol et redresse-toi d'un coup en haussant les épaules.",
+    "Passe vite les coudes sous la barre et rattrape-la sur l'avant des épaules.",
+  ], "Tirer la barre avec les bras au lieu de l'élan des jambes et des hanches.",
+  "Rend tout le corps explosif : sauter, sprinter, soulever d'un coup."],
+  "arrache": [[
+    "Prise très large, barre contre les tibias, dos plat, bras tendus.",
+    "Pousse fort dans le sol et redresse-toi d'un coup, barre près du corps.",
+    "Passe sous la barre et reçois-la bras tendus au-dessus de la tête, puis redresse-toi.",
+  ], "Laisser la barre s'éloigner du corps pendant la montée.",
+  "Rend tout le corps explosif et demande des épaules souples et de l'équilibre."],
 
   // ——— Cardio au poids du corps ———
   "burpees": [[

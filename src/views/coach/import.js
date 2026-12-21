@@ -276,7 +276,8 @@ export function ImportView({ base }) {
     const review = st.review;
     return html`<${ReviewStep} key=${review.draft.id} review=${review} onSave=${save} onRestart=${restart} back=${toPrograms} banner=${banner}
       sent=${bg ? (bg.status === "reading" ? "reading" : "done") : null}
-      onChange=${(/** @type {Program} */ d) => { if (KEEP && KEEP.step === "review") KEEP = { step: "review", review: { ...review, draft: d, edited: true } }; }} />`;
+      onChange=${(/** @type {Program} */ d) => { if (KEEP && KEEP.step === "review") KEEP = { step: "review", review: { ...KEEP.review, draft: d, edited: true } }; }}
+      onChecked=${(/** @type {string[]} */ ids) => { if (KEEP && KEEP.step === "review") KEEP = { step: "review", review: { ...KEEP.review, checked: ids } }; }} />`;
   }
   if (st.step === "reading") {
     return html`<${Reading} name=${st.name} kind=${st.kind} startedAt=${st.startedAt} prepared=${st.prepared} found=${st.found || null}

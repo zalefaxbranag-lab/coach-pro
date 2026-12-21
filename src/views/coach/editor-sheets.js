@@ -3,12 +3,12 @@
  * Feuilles de l'éditeur : choix d'un exercice (recherche tolérante, exercice libre possible), choix d'un type de
  * bloc (8 types expliqués), bloc d'exercices passé en texte, application d'un modèle modifié aux élèves qui le suivent.
  */
-import { html, useSeeded, useEffect, useRef, useMemo } from "../../lib/html.js";
+import { html, useSeeded, useState, useEffect, useRef, useMemo } from "../../lib/html.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
-import { Button } from "../../ui/components.js";
+import { Button, Chip, Chips } from "../../ui/components.js";
 import { haptic } from "../../lib/haptics.js";
-import { searchExercises, REGIONS, EQUIPMENT, getExercise } from "../../domain/exercises.js";
+import { searchExercises, suggestExercise, GEAR_FILTERS, SPARE_FILTERS, REGIONS, EQUIPMENT, getExercise } from "../../domain/exercises.js";
 import { BLOCK_TYPES } from "../../domain/program.js";
 import { plural, cap } from "../../lib/format.js";
 import { BLOCK_ICON } from "./editor-plan.js";
@@ -23,13 +23,23 @@ import { wordPlural } from "./shell.js";
 const regionLabel = (/** @type {string} */ id) => (REGIONS.find(r => r.id === id) || { label: "" }).label;
 const equipLabel = (/** @type {string} */ id) => (EQUIPMENT.find(e => e.id === id) || { label: "" }).label;
 
+/** Sous-titre d'un exercice de la liste : région et matériel. @param {Exercise} e */
+const pickSub = e => [regionLabel(e.region), e.equipment.map(equipLabel).filter(Boolean).slice(0, 2).join(", ") || "Sans matériel"].filter(Boolean).join(" · ");
+/** @param {Exercise} e */
+const pickIcon = e => (e.region === "cardio" ? "activity" : e.region === "mobilite" ? "person-standing" : "dumbbell");
+
 /**
- * Choisir un exercice de la bibliothèque, ou en créer un libre.
+ * Choisir un exercice de la bibliothèque, ou en créer un libre. La recherche comprend les sigles des fiches de salle
+ * (« HT », « DC », « PDC »), les fautes de frappe et le matériel ; des filtres (matériel, zone à ménager) affinent la
+ * liste. Quand rien ne correspond, « Tu voulais dire… ? » passe avant l'exercice libre, qui dit ce qu'il n'aura pas.
  * @param {{ open: boolean, onClose: () => void, title: string, onPick: (what: { exerciseId?: string, name?: string }) => void,
  *   allowFree?: boolean, exclude?: string[], initial?: string }} props
  */
 export function ExercisePicker({ open, onClose, title, onPick, allowFree = true, exclude = [], initial = "" }) {
   const [q, setQ] = useSeeded(open, () => initial);
+  // Les filtres restent d'un ajout à l'autre tant que l'éditeur est ouvert (programme maison : « Sans matériel »).
+  const [gear, setGear] = useState(/** @type {string|null} */ (null));
+  const [spare, setSpare] = useState(/** @type {string[]} */ ([]));
   const inputRef = useRef(/** @type {HTMLInputElement|null} */ (null));
   const listRef = useRef(/** @type {HTMLDivElement|null} */ (null));
   useEffect(() => {
@@ -38,16 +48,29 @@ export function ExercisePicker({ open, onClose, title, onPick, allowFree = true,
     const t = setTimeout(() => { try { inputRef.current?.focus({ preventScroll: true }); } catch { /* rien */ } }, 90);
     return () => clearTimeout(t);
   }, [open]);
-  const results = useMemo(() => (open ? searchExercises(q, 40).filter(e => !exclude.includes(e.id)) : []), [open, q, exclude]);
+  const filtered = !!gear || spare.length > 0;
+  const filter = useMemo(() => ({ gear, spare }), [gear, spare]);
   const query = q.trim();
+  // Avec un filtre et sans texte : toute la sélection (les plus courants d'abord).
+  const results = useMemo(() => (open ? searchExercises(q, filtered && !query ? 200 : 40, filter).filter(e => !exclude.includes(e.id)) : []),
+    [open, q, filter, exclude]);
+  const suggestion = useMemo(() => {
+    if (!open || results.length || !query) return undefined;
+    const s = suggestExercise(q, filter);
+    return s && !exclude.includes(s.id) ? s : undefined;
+  }, [open, results, q, filter, exclude]);
+  // Rien avec les filtres, mais quelque chose sans eux : le dire.
+  const hiddenByFilter = useMemo(() => open && filtered && !!query && !results.length && searchExercises(q, 1).length > 0, [open, filtered, query, results, q]);
   const exact = !!query && results.some(e => e.name.toLowerCase() === query.toLowerCase());
   /** @param {{ exerciseId?: string, name?: string }} what */
   const pick = what => { haptic("tap"); onPick(what); };
+  const clearFilters = () => { haptic("tick"); setGear(null); setSpare([]); };
   /** @param {KeyboardEvent} e */
   const onKey = e => {
     if (e.key === "Enter" && !e.isComposing) {
       e.preventDefault();
       if (results.length) pick({ exerciseId: results[0].id });
+      else if (suggestion) /** @type {HTMLElement|null} */ (listRef.current?.querySelector("button"))?.focus();
       else if (allowFree && query) pick({ name: query });
     } else if (e.key === "ArrowDown") {
       const first = /** @type {HTMLElement|null} */ (listRef.current?.querySelector("button"));
@@ -64,28 +87,45 @@ export function ExercisePicker({ open, onClose, title, onPick, allowFree = true,
     if (e.key === "ArrowUp" && i === 0) inputRef.current?.focus();
     else items[Math.max(0, Math.min(items.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)))]?.focus();
   };
+  /** @param {Exercise} e @param {any} [lead] */
+  const row = (e, lead) => html`<div role="listitem" key=${e.id}><button type="button" class="row cb-pick" onClick=${() => pick({ exerciseId: e.id })}>
+    <span class="tile" aria-hidden="true"><${Icon} name=${pickIcon(e)} /></span>
+    <span class="grow stack" style="--gap:2px">
+      ${lead ? html`<span class="title clamp2">${lead}</span>` : html`<span class="title clamp1">${e.name}</span>`}
+      <span class="subline clamp1">${pickSub(e)}</span>
+    </span>
+    <${Icon} name="plus" class="chev" />
+  </button></div>`;
   return html`<${Sheet} open=${open} onClose=${onClose} title=${title} size="full">
     <div class="cb-picker">
       <div class="search cb-picker-search">
         <${Icon} name="search" />
-        <input ref=${inputRef} class="input" type="search" value=${q} placeholder="Squat, tirage, gainage…" aria-label="Chercher un exercice"
+        <input ref=${inputRef} class="input" type="search" value=${q} placeholder="Squat, HT, tirage élastique…" aria-label="Chercher un exercice"
           enterkeyhint="go" autocomplete="off" spellcheck="false" onInput=${(/** @type {any} */ e) => setQ(e.currentTarget.value)} onKeyDown=${onKey} />
       </div>
-      ${!results.length && html`<p class="sub small cb-picker-none">Aucun exercice de la bibliothèque ne ressemble à ${quote(query)}.${allowFree ? " Tu peux l'ajouter comme exercice libre." : ""}</p>`}
+      <${Chips} label="Filtrer les exercices">
+        ${GEAR_FILTERS.map(f => html`<${Chip} key=${f.id} pressed=${gear === f.id}
+          onClick=${() => { haptic("tick"); setGear(gear === f.id ? null : f.id); }}>${f.label}<//>`)}
+        ${SPARE_FILTERS.map(f => html`<${Chip} key=${f.id} pressed=${spare.includes(f.id)}
+          onClick=${() => { haptic("tick"); setSpare(spare.includes(f.id) ? spare.filter(x => x !== f.id) : [...spare, f.id]); }}>${f.label}<//>`)}
+      <//>
+      ${filtered && !query && html`<p class="xs muted cb-picker-count" aria-live="polite">${plural(results.length, "exercice")}${spare.length ? ` qui ${results.length > 1 ? "ménagent" : "ménage"} ${spare.map(z => (z === "genou" ? "les genoux" : "le bas du dos")).join(" et ")}` : ""}</p>`}
+      ${!results.length && !!query && html`<div class="cb-picker-none">
+        <p class="sub small">${hiddenByFilter ? `Rien ne correspond à ${quote(query)} avec ces filtres.` : `Aucun exercice de la bibliothèque ne s'appelle ${quote(query)}.`}</p>
+        ${hiddenByFilter && html`<${Button} kind="ghost" size="s" icon="x" onClick=${clearFilters}>Retirer les filtres<//>`}
+      </div>`}
+      ${!results.length && !query && filtered && html`<div class="cb-picker-none">
+        <p class="sub small">Aucun exercice avec ces filtres.</p>
+        <${Button} kind="ghost" size="s" icon="x" onClick=${clearFilters}>Retirer les filtres<//>
+      </div>`}
       <div class="cb-picker-list" ref=${listRef} onKeyDown=${onListKey} role="list" aria-label="Exercices">
-        ${results.map(e => html`<div role="listitem" key=${e.id}><button type="button" class="row cb-pick" onClick=${() => pick({ exerciseId: e.id })}>
-          <span class="tile" aria-hidden="true"><${Icon} name=${e.region === "cardio" ? "activity" : e.region === "mobilite" ? "person-standing" : "dumbbell"} /></span>
-          <span class="grow stack" style="--gap:2px">
-            <span class="title clamp1">${e.name}</span>
-            <span class="subline clamp1">${[regionLabel(e.region), e.equipment.map(equipLabel).filter(Boolean).slice(0, 2).join(", ") || "Sans matériel"].filter(Boolean).join(" · ")}</span>
-          </span>
-          <${Icon} name="plus" class="chev" />
-        </button></div>`)}
+        ${suggestion && row(suggestion, html`Tu voulais dire <span class="strong">${suggestion.name}</span> ?`)}
+        ${results.map(e => row(e))}
         ${allowFree && query && !exact && html`<div role="listitem"><button type="button" class="row cb-pick cb-pick-free" onClick=${() => pick({ name: query })}>
           <span class="tile neutral" aria-hidden="true"><${Icon} name="pencil" /></span>
           <span class="grow stack" style="--gap:2px">
-            <span class="title clamp1">Ajouter ${quote(query)}</span>
-            <span class="subline">Exercice libre, hors bibliothèque</span>
+            <span class="title clamp1">Ajouter ${quote(query)} tel quel</span>
+            <span class="subline">Hors bibliothèque : pas de suivi des charges, d'alternatives ni de fiche.</span>
           </span>
           <${Icon} name="plus" class="chev" />
         </button></div>`}

@@ -209,5 +209,9 @@ export function importDraft(result, label, fileName) {
   const lines = Array.isArray(result.lines) ? result.lines.filter(l => typeof l === "string") : [];
   const unmapped = Array.isArray(result.unmapped) ? result.unmapped.filter(l => typeof l === "string") : [];
   const { program, kept } = keepUnmapped(linked, lines, stillUnmapped(linked, unmapped));
-  return { draft: program, lines, kept, label, fileName };
+  // Exercices reliés par leur nom à l'import : ceux dont le nom ne désigne pas l'exercice mot pour mot sont « à vérifier ».
+  /** @type {Record<string, string>} */
+  const auto = {};
+  for (const s of program.sessions) for (const b of s.blocks) for (const it of b.items) if (it.exerciseId) auto[it.id] = it.exerciseId;
+  return { draft: program, lines, kept, label, fileName, auto };
 }

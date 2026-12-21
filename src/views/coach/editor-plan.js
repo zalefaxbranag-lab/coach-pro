@@ -224,6 +224,8 @@ function Chunks({ desc }) {
 function PlanItem({ it, act, selected, readOnly, free, issue, mark, hl }) {
   const desc = perHandText(describeItem(it), it.exerciseId);
   const linked = !!(it.exerciseId && getExercise(it.exerciseId));
+  // Relecture d'un import : liaison faite par devinette (« Step up bas » → Montée sur banc).
+  const doubt = act.doubtOf(it.id);
   const alts = readOnly && Array.isArray(it.alternatives) ? it.alternatives.map(a => getExercise(a)?.name).filter(Boolean) : [];
   // La note se lit dans le plan : « par jambe », « Minutes impaires », « max », « 2 × 14 kg »… (rien n'est coupé).
   const note = typeof it.note === "string" ? it.note.trim() : "";
@@ -238,10 +240,11 @@ function PlanItem({ it, act, selected, readOnly, free, issue, mark, hl }) {
     </span>
     ${mark && html`<span class="cb-mark">${mark}</span>`}
     ${!linked && !readOnly && html`<span class="cb-free" title="Exercice libre, hors bibliothèque">libre</span>`}
+    ${linked && !readOnly && doubt && html`<span class="cb-check" title=${doubt}>à vérifier</span>`}
     ${issue && html`<span class="cb-warn" title=${issue}><${Icon} name="triangle-alert" /><span class="sr-only">${issue}</span></span>`}`;
   if (readOnly) return html`<div class="cb-item is-ro" data-node=${it.id}>${body}</div>`;
   return html`<button type="button" class=${`cb-item${hl ? " is-hl" : ""}`} aria-current=${selected ? "true" : undefined} data-node=${it.id} data-nav="1"
-    onClick=${() => act.select("item", it.id)} aria-label=${`${it.name}${desc ? ` : ${desc}` : ""}${note ? `. ${note}` : ""}`}>
+    onClick=${() => act.select("item", it.id)} aria-label=${`${it.name}${desc ? ` : ${desc}` : ""}${note ? `. ${note}` : ""}${doubt ? ". Exercice à vérifier" : ""}`}>
     ${body}
     <${Icon} name="chevron-right" class="chev" />
   </button>`;
