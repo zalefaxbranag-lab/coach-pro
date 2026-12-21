@@ -139,15 +139,16 @@ export function ReadinessQuick({ base, me, plan, compact = false }) {
 
 /**
  * Ce que le moteur a décidé ces 7 derniers jours (avec sa raison) ; les décisions d'organisation sont annulables.
- * @param {{ me: Client, w: World, now: number }} p
+ * `agenda` : celui de la carte du jour, pour qu'aucun reçu n'annonce une séance aujourd'hui quand la journée est bloquée.
+ * @param {{ me: Client, w: World, now: number, agenda?: { today: any } | null }} p
  */
-export function Receipts({ me, w, now }) {
+export function Receipts({ me, w, now, agenda }) {
   const toast = useToast();
   const [all, setAll] = useState(false);
   // « Journée recalculée » reste cachée : c'est un verdict du jour (« il te reste… », « objectif dépassé ») que
   // l'élève ne doit voir qu'en mode « macros », sur la carte Repas (K6) ; l'annuler ne changerait rien.
   const today = E.todayOf(me, now);
-  const list = receiptsShown(E.receiptsFor(w, me.id, now).filter(r => r.decision.kind !== "journee_recalculee"), today, me);
+  const list = receiptsShown(E.receiptsFor(w, me.id, now).filter(r => r.decision.kind !== "journee_recalculee"), today, me, { blocked: blockedToday(agenda) });
   if (!list.length) return null;
   const shown = all ? list : list.slice(0, 3);
   /** @param {string} id */
@@ -174,6 +175,15 @@ export function Receipts({ me, w, now }) {
   </section>`;
 }
 
+/**
+ * Journée sans séance possible (alerte, douleur forte, malade, suivi en pause) : la carte du jour dit « repos ».
+ * @param {{ today: any } | null | undefined} agenda @returns {boolean}
+ */
+export function blockedToday(agenda) {
+  const t = agenda && agenda.today;
+  return !!t && t.kind === "repos" && !!(t.alert || t.painStop || t.sick || t.paused);
+}
+
 /** Décisions d'agenda qui disent où va une séance donnée : pour une même séance, seule la dernière reste vraie. */
 const MOVES = ["seance_decalee", "seance_sautee", "rattrapage_propose", "seance_retiree"];
 /** Même jour raté : le moteur retire la séance après l'avoir décalée ; la séance retirée est la dernière décision. @param {any} d */
@@ -186,12 +196,15 @@ const moveRank = d => (d.kind === "seance_retiree" ? 1 : 0);
  * - pour une même séance, seule la dernière décision appliquée reste (« Séance B retirée » remplace « Séance B
  *   décalée à lundi », qui remplaçait « décalée à vendredi ») ; une seule séance express, la dernière ;
  * - « Annuler » seulement si l'annulation change encore quelque chose (`canUndo` du moteur), pour une décision
- *   d'aujourd'hui ou d'hier dont le jour visé n'est pas passé.
+ *   d'aujourd'hui ou d'hier dont le jour visé n'est pas passé ;
+ * - journée bloquée (`blocked` : alerte, douleur forte, malade, pause) : un reçu qui visait aujourd'hui ne dit plus de
+ *   jour (« la séance B passe à ta prochaine séance », « Séance express »), la carte du jour disant « repos ».
  * @param {{ decision: import("../../lib/types.js").Decision, canUndo: boolean, text: string }[]} list
- * @param {string} today @param {Client} me
+ * @param {string} today @param {Client} me @param {{ blocked?: boolean }} [opts]
  * @returns {{ decision: import("../../lib/types.js").Decision, canUndo: boolean, text: string }[]}
  */
-export function receiptsShown(list, today, me) {
+export function receiptsShown(list, today, me, opts) {
+  const blocked = !!(opts && opts.blocked);
   const rows = Array.isArray(list) ? list.filter(r => r && r.decision) : [];
   /** @param {import("../../lib/types.js").Decision} d */
   const keyOf = d => {
@@ -211,7 +224,8 @@ export function receiptsShown(list, today, me) {
   }
   return rows.filter(r => { const k = keyOf(r.decision); return !k || last.get(k) === r.decision; }).map(r => {
     const d = r.decision;
-    const data = /** @type {any} */ (d.data || {});
+    const data0 = /** @type {any} */ (d.data || {});
+    const data = blocked && data0.toDate === today ? { ...data0, toDate: null } : data0;
     const voiced = (MOVES.includes(d.kind) || d.kind === "seance_express") && isKey(data.date) ? E.agendaTexts({ ...data, kind: d.kind }) : null;
     const day = E.todayOf(me, d.at);
     const recent = isKey(day) && diffDays(day, today) <= 1;

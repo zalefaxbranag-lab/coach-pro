@@ -183,11 +183,8 @@ const EXPRESS_WARMUP = "5 min pour te dérouiller : marche sur place, cercles de
 /** Zones sollicitées par un exercice. @param {string|undefined} exId */
 export const zonesOf = exId => { const e = getExercise(exId); return e ? e.zones : []; };
 
-/**
- * Mobilité douce, dernier recours d'un remplacement : l'exercice « mobilite-douce » s'il entre un jour dans la
- * bibliothèque, sinon un mouvement de mobilité simple, dans cet ordre.
- */
-const SOFT = ["mobilite-douce", "chat-vache", "rotation-thoracique", "cercles-epaules", "mobilite-chevilles", "etirement-nuque", "respiration"];
+/** Mobilité douce, dernier recours d'un remplacement : un mouvement de mobilité simple, dans cet ordre. */
+const SOFT = ["chat-vache", "rotation-thoracique", "cercles-epaules", "mobilite-chevilles", "etirement-nuque", "respiration"];
 
 /**
  * Semaine allégée approuvée par le coach pour la semaine de ce jour ?

@@ -19,7 +19,7 @@ import { validateActions } from "../../src/ai/actions.js";
 import { painsLeft, PAIN_TO_RATE, PAIN_NOT_NOTED } from "../../src/views/student/dictation-text.js";
 import { applyActionsReport } from "../../src/views/student/dictation-apply.js";
 import { dicteeCtx } from "../../src/views/student/dictation-ctx.js";
-import { receiptsShown } from "../../src/views/student/today-parts.js";
+import { receiptsShown, blockedToday } from "../../src/views/student/today-parts.js";
 import { EXERCISES } from "../../src/domain/exercises.js";
 import { DRAWING_IDS, drawingOf } from "../../src/domain/beginner.js";
 
@@ -290,6 +290,41 @@ test("EQ-18 « Pas faite mercredi », jamais « Tu as raté », même pour une d
   const late = receiptsShown([{ decision: dec, canUndo: true, text: dec.why }], E.todayOf(me, sat), me);
   assert.equal(late[0].canUndo, false);
   assert.deepEqual(receiptsShown(/** @type {any} */ (null), "2026-12-26", me), []);
+});
+
+test("Journée bloquée (douleur forte) : aucun reçu n'annonce la séance pour aujourd'hui, la carte du jour disant « repos »", () => {
+  const w = twoMissed();
+  // Vendredi 25 : douleur forte notée le matin ; le reçu de mercredi annonçait « passe à vendredi ».
+  const fri = T("2026-12-25", 9);
+  const f = E.syncWorld(E.reportPain(E.syncWorld(w, T("2026-12-25", 8)), { clientId: "nadia", zone: "genou", score: 9 }, T("2026-12-25", 8, 30)), fri);
+  const me = /** @type {any} */ (E.clientOf(f, "nadia"));
+  const agF = /** @type {any} */ (E.agendaFor(f, "nadia", fri));
+  assert.equal(agF.today.painStop, true);
+  assert.equal(blockedToday(agF), true);
+  const rawF = receiptsShown(E.receiptsFor(f, "nadia", fri), E.todayOf(me, fri), me);
+  assert.deepEqual(rawF.map(r => r.decision.title), ["Séance B décalée à vendredi"], "sans blocage : le jour reste");
+  const rowsF = receiptsShown(E.receiptsFor(f, "nadia", fri), E.todayOf(me, fri), me, { blocked: true });
+  assert.deepEqual(rowsF.map(r => r.decision.title), ["Séance B décalée"]);
+  assert.equal(rowsF[0].text, "Pas faite mercredi : la séance B passe à ta prochaine séance.");
+  assert.equal(rowsF[0].canUndo, true);
+  // Lundi 28 : la séance express visait lundi ; douleur forte le matin : « Séance express », sans jour.
+  const mon = T("2026-12-28", 9);
+  const m = E.syncWorld(E.reportPain(E.syncWorld(w, T("2026-12-28", 8)), { clientId: "nadia", zone: "epaule", score: 9 }, T("2026-12-28", 8, 30)), mon);
+  const agM = /** @type {any} */ (E.agendaFor(m, "nadia", mon));
+  assert.equal(blockedToday(agM), true);
+  const rowsM = receiptsShown(E.receiptsFor(m, "nadia", mon), E.todayOf(me, mon), me, { blocked: true });
+  assert.deepEqual(rowsM.map(r => r.decision.title), ["Séance B retirée", "Séance express"]);
+  assert.equal(rowsM[1].text, "Tu as fait une pause : on reprend en douceur avec une séance courte de 20 min.");
+  // Un jour sans blocage, ou un reçu qui visait un autre jour : rien ne change.
+  const ok = /** @type {any} */ (E.agendaFor(w, "nadia", T("2026-12-24", 9)));
+  assert.equal(blockedToday(ok), false);
+  assert.equal(blockedToday(null), false);
+  assert.equal(blockedToday(/** @type {any} */ ({ today: { kind: "repos", sick: true } })), true);
+  assert.equal(blockedToday(/** @type {any} */ ({ today: { kind: "repos", paused: true } })), true);
+  assert.equal(blockedToday(/** @type {any} */ ({ today: { kind: "repos" } })), false, "simple repos : pas de blocage");
+  const thu = T("2026-12-24", 9);
+  const rowsT = receiptsShown(E.receiptsFor(E.syncWorld(w, thu), "nadia", thu), E.todayOf(me, thu), me, { blocked: true });
+  assert.deepEqual(rowsT.map(r => r.decision.title), ["Séance B décalée à vendredi"], "le reçu vise vendredi, pas aujourd'hui");
 });
 
 test("ED-31 chaque exercice de la bibliothèque a un dessin, échauffements compris, avec des légendes courtes et propres", () => {

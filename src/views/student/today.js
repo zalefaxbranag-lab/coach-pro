@@ -101,7 +101,7 @@ export function TodayView({ base, mode }) {
           ${followOk && html`<${PainFollow} key=${`pain:${me.id}:${today}`} base=${base} me=${me} w=${w} plan=${plan} />`}
           ${formOk && html`<${ReadinessQuick} key=${`${me.id}:${today}`} base=${base} me=${me} plan=${plan} compact=${plan.kind === "repos"} />`}
           ${plan.consult && html`<${Notice} tone="warn" icon="info">${plan.consult}<//>`}
-          <${Receipts} me=${me} w=${w} now=${now} />
+          <${Receipts} me=${me} w=${w} now=${now} agenda=${plan.agenda} />
           ${bilan && html`<${Card} onClick=${() => nav.go(`${base}/bilan`)} label="Ton bilan de la semaine, 2 minutes">
             <div class="sa-linkcard">
               <span class="tile info" aria-hidden="true"><${Icon} name="clipboard-list" /></span>
