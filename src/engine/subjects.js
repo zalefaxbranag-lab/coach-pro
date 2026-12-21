@@ -150,23 +150,45 @@ export function lossOf(world, c, now) {
 
 /** En attente depuis plus de 7 jours : en retard (la règle d'Activité, `isLate`). */
 const LATE_AFTER = 7;
+/** Un paiement en retard, vu par le coach. @typedef {{ id:string, payment:Payment, late:number, follow:Follow, shown:boolean }} Owed */
 /**
- * Paiements en retard d'un élève, comme dans Activité : marqués en retard, ou en attente depuis plus de 7 jours.
- * @param {World} world @param {Client} c @param {number} now
- * @returns {{ id:string, payment:Payment, late:number, follow:Follow, shown:boolean }[]}
+ * Paiements en retard d'un élève, comme dans Activité : marqués en retard, ou en attente depuis plus de 7 jours ; le plus
+ * ancien d'abord. Le rappel vaut pour l'élève, pas pour chaque paiement : une séance à 55 € qui passe en retard deux jours
+ * après un rappel rejoint les autres dans « À suivre » et revient avec elles ; elle ne refait pas une carte à part.
+ * @param {World} world @param {Client} c @param {number} now @returns {Owed[]}
  */
 export function latePaymentsOf(world, c, now) {
-  const today = todayOf(c, now);
-  const out = [];
-  for (const p of c.billing ? arr(c.billing.payments) : []) {
-    if (!p || p.status === "paye" || typeof p.date !== "string") continue;
-    const late = gap(p.date, today);
-    if (!(p.status === "en_retard" || (p.status === "en_attente" && late > LATE_AFTER))) continue;
-    const id = `c-act-pay-${p.id}`;
-    const follow = followOf(world, id, { legacy: "relancer" });
-    out.push({ id, payment: p, late, follow, shown: isShown(world, id, follow, now) });
-  }
-  return out;
+  const today = todayOf(c, now), tz = coachTzOf(world);
+  const lates = arr(c.billing && c.billing.payments).filter(p => p && p.status !== "paye" && typeof p.date === "string"
+    && (p.status === "en_retard" || (p.status === "en_attente" && gap(p.date, today) > LATE_AFTER)))
+    .map(p => ({ id: `c-act-pay-${p.id}`, payment: p, late: gap(p.date, today) })).sort((a, b) => b.late - a.late);
+  // Rappels encore valables pour chacun (« Remettre » les a rouverts : ils ne couvrent plus les autres).
+  const sent = lates.map(x => {
+    const s = world.cards && world.cards[x.id], own = gesturesOf(s, "relancer").filter(g => g.how === "relancer" || g.how === "rappel");
+    return s && isNum(s.reopened) && own.every(g => g.at <= /** @type {number} */ (s.reopened)) ? [] : own;
+  });
+  return lates.map((x, i) => {
+    const from = shift(x.payment.date, LATE_AFTER + 1); // premier jour de retard
+    const own = new Set(gesturesOf(world.cards && world.cards[x.id], "relancer").map(g => g.at));
+    /** @type {Map<number, import("../lib/types.js").Gesture>} */
+    const others = new Map();
+    sent.forEach((list, k) => { if (k !== i) for (const g of list) if (!own.has(g.at) && dayKeyOf(g.at, tz) < from) others.set(g.at, g); });
+    const follow = followOf(world, x.id, { legacy: "relancer", others: [...others.values()] });
+    return { ...x, follow, shown: isShown(world, x.id, follow, now) };
+  });
+}
+
+/**
+ * Plusieurs paiements en retard, d'un bloc : le plus ancien (celui que « Marquer payé » ouvre), le total, et leurs rappels
+ * communs (seulement si tous en ont eu un : on ne dit pas « Rappel envoyé » d'un paiement dont on n'a pas parlé).
+ * @param {Owed[]} list du plus ancien au plus récent, un au moins
+ * @returns {{ total:number, n:number, first:Owed, last:Owed, follow:Follow }}
+ */
+export function owedTogether(list) {
+  const total = Math.round(list.reduce((n, x) => n + (isNum(x.payment.amount) ? x.payment.amount : 0), 0) * 100) / 100;
+  const all = new Map(list.flatMap(x => x.follow.gestures).map(g => [g.at, g]));
+  const gestures = list.every(x => x.follow.gestures.length) ? [...all.values()].sort((a, b) => a.at - b.at) : [];
+  return { total, n: list.length, first: list[0], last: list[list.length - 1], follow: { gestures, back: list[0].follow.back, news: false } };
 }
 
 /** Crans d'un forfait qui n'a plus de séance : terminé, puis dépassé (des séances sont dues) : ce passage est du nouveau. */

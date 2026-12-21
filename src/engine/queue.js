@@ -19,7 +19,7 @@ import { openLog } from "./util.js";
 import { rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, coachTzOf, at, shift, gap, dn, kn, logsOf, setsOf, countsForAgenda, isNum, isKey, variant, dayKeyOf, endDot, replyHoursOf, awaitingInvite, dayWord } from "./util.js";
 import { getExercise } from "../domain/exercises.js";
 import { regularWeeks, clientState, openMessages, openProposals } from "./state.js";
-import { deNom, deJour, lateTxt, momentTxt, whenTxt, setTxt, low, exName, doneOf } from "./words.js";
+import { deNom, deJour, lateTxt, latesTxt, momentTxt, signalTxt, setTxt, low, exName, doneOf } from "./words.js";
 import { arr } from "./ops.js";
 import { freshCheckin, decisionTitle, deloadWeek } from "./checkin.js";
 import { bilansReviewMinutes } from "./autopilot.js";
@@ -32,7 +32,7 @@ import { shownName } from "./names.js";
 import { gestureWords, hiddenAs } from "./follow.js";
 import { silenceOf, silenceTitle, silenceWhy } from "./silence.js";
 import { painsOf, painTitle, painOver } from "./pains.js";
-import { alertsToSee, alertCardId, alertCovers, alertUnseen, healthOf, clearanceOf, lossOf, latePaymentsOf, spentForfaitOf } from "./subjects.js";
+import { alertsToSee, alertCardId, alertCovers, alertUnseen, healthOf, clearanceOf, lossOf, latePaymentsOf, owedTogether, spentForfaitOf } from "./subjects.js";
 import { unnotedOf, coachNotedSince } from "./presence.js";
 import { todayFor, careZonesOf } from "./session.js";
 
@@ -104,11 +104,11 @@ function painCard(world, c, now, p) {
   const stopped = logs.some(l => l.stopReason === "douleur");
   const said = [];
   if (severe) {
-    said.push(`Douleur forte signalée ${(p.note.during || stopped) && isToday ? "pendant la séance" : `${whenTxt(p.note.at, now, tz)}${p.note.during || stopped ? ", pendant la séance" : ""}`} : ${stopped ? "séance arrêtée, aucun exercice remplacé" : `pas ${logs.some(countsForAgenda) ? "d'autre séance" : "de séance"} ${isToday ? "aujourd'hui" : "ce jour-là"}`}. L'app lui a dit : repos, froid, et se faire examiner ${isToday ? "aujourd'hui" : "le jour même"} si ça gonfle, bloque, a craqué ou ne porte plus.`);
+    said.push(`Douleur forte signalée ${(p.note.during || stopped) && isToday ? "pendant la séance" : `${signalTxt(p.note.at, now, tz)}${p.note.during || stopped ? ", pendant la séance" : ""}`} : ${stopped ? "séance arrêtée, aucun exercice remplacé" : `pas ${logs.some(countsForAgenda) ? "d'autre séance" : "de séance"} ${isToday ? "aujourd'hui" : "ce jour-là"}`}. L'app lui a dit : repos, froid, et se faire examiner ${isToday ? "aujourd'hui" : "le jour même"} si ça gonfle, bloque, a craqué ou ne porte plus.`);
   } else if (p.note.signal) {
     // Seuil de douleur propre à cet élève (CP-31) : la carte le dit, pour que le coach sache quelle règle a joué.
     const own = R.painThreshold !== rulesOf(world).painThreshold, over = score > R.painThreshold;
-    said.push(`Douleur signalée ${p.note.during && isToday ? "pendant la séance" : `${whenTxt(p.note.at, now, tz)}${p.note.during ? ", pendant la séance" : ""}`}, ${own ? `${over ? "au-dessus du" : "au"} seuil fixé pour ${first} (${R.painThreshold}/10)` : `${over ? "au-dessus de" : "à"} ton seuil (${R.painThreshold}/10)`}.`);
+    said.push(`Douleur signalée ${p.note.during && isToday ? "pendant la séance" : `${signalTxt(p.note.at, now, tz)}${p.note.during ? ", pendant la séance" : ""}`}, ${own ? `${over ? "au-dessus du" : "au"} seuil fixé pour ${first} (${R.painThreshold}/10)` : `${over ? "au-dessus de" : "à"} ton seuil (${R.painThreshold}/10)`}.`);
     const swaps = subs.filter(s => s.to);
     if (swaps.length) {
       // L'exercice en cours d'abord, sinon le premier hors échauffement.
@@ -123,7 +123,7 @@ function painCard(world, c, now, p) {
   if (p.latest) said.push(p.latest.score ? endDot(`Depuis : ${p.latest.score}/10 ${dayWord(p.latest.date, today)}`) : endDot(`Depuis, plus de douleur : « aucune » notée ${dayWord(p.latest.date, today)}`));
   if (note) { const t = cut(note.replace(/\s+/g, " "), 120); said.push(`${first} précise : « ${t} »${/[.!?…]$/.test(t) ? "" : "."}`); }
   const done = gestureWords(world, p.follow, now, "relance", `Vu avec ${first}`);
-  if (done) said.push(p.follow.news || painOver(p) ? endDot(done) : `${done}, toujours là.`);
+  if (done && p.follow.news) said.push(endDot(done)); else if (done) said.unshift(painOver(p) ? endDot(done) : `${done}, toujours là.`);
   const live = isToday ? openLog(day) : null;
   const seen = { id: "vu", label: `Vu avec ${first}` }, reply = { id: "repondre", label: "Répondre", primary: true };
   return card(c, "securite", p.id, painTitle(p, first, today), said.filter(Boolean).join(" "), Math.min(now, p.note.at),
@@ -156,7 +156,7 @@ function cardsFor(world, c, now, msgsBy) {
     // de l'argent dû passe avant les bravos. Relancé et toujours dû : la carte revient et le dit (C08).
     const done = gestureWords(world, follow, now, "rappel");
     out.push({ ...card(c, "activite", id, `${first} : ${lateTxt(p.amount, late)}`,
-      `${endDot(`${p.label ? `${p.label.charAt(0).toUpperCase()}${p.label.slice(1)}, échéance` : "Échéance"} du ${fmtDM(p.date)}`)}${done ? ` ${done}, toujours rien reçu.` : ""}`,
+      `${done ? `${done}, toujours rien reçu. ` : ""}${endDot(`${p.label ? `${p.label.charAt(0).toUpperCase()}${p.label.slice(1)}, échéance` : "Échéance"} du ${fmtDM(p.date)}`)}`,
       cap(at(shift(p.date, 7), 9, 0, tz)), [{ id: "paye", label: "Marquer payé", primary: true }, ...(alarmed ? [] : [{ id: "relancer", label: "Relancer" }]), { id: "plus_tard", label: "Plus tard" }],
       { kind: "paiement", paymentId: p.id, amount: p.amount, date: p.date, again: sent(follow) }, follow), rank: RANK.decision });
   }
@@ -186,7 +186,7 @@ function cardsFor(world, c, now, msgsBy) {
     // La date dans le titre dès le lendemain : deux signes de la même sorte ne se confondent pas.
     const dated = date === today ? alertTitle(al.kind, first) : `${alertTitle(al.kind, first)} ${dayWord(date, today)}`;
     const x = card(c, "securite", alertCardId(al), again ? `${first} : reprendre des nouvelles` : dated,
-      again ? `${endDot(dated)} ${gestureWords(world, follow, now, "relance", `Vu avec ${first}`)} : une semaine après, un mot ou un appel compte.` : alertWhy(al.kind, whenTxt(al.at, now, tz), stopped, first, al.note), cap(al.at),
+      again ? `${endDot(dated)} ${gestureWords(world, follow, now, "relance", `Vu avec ${first}`)} : une semaine après, un mot ou un appel compte.` : alertWhy(al.kind, signalTxt(al.at, now, tz), stopped, first, al.note), cap(al.at),
       [{ id: "repondre", label: "Écrire", primary: true }, { id: "vu", label: coachWord }, { id: "ouvrir", label: "Ouvrir la fiche" }],
       { kind: "alerte", alertId: al.id, alertKind: al.kind, date, ...(again ? { again: true } : {}), ...(al.logId ? { logId: al.logId } : {}), ...(al.note ? { note: al.note } : {}) }, follow);
     x.top = true;
@@ -251,7 +251,7 @@ function cardsFor(world, c, now, msgsBy) {
       : `Ses séances ne sont pas bloquées : son app lui a donné un conseil pour ${said.unsure.length ? "chaque réponse" : "chaque « oui »"}.`;
     const done = gestureWords(world, asked.follow, now, "relance");
     out.push(card(c, "securite", asked.id, `${first} a répondu « ${said.word} » au questionnaire santé`,
-      `${list}. ${wait} ${done ? `${endDot(done)} ` : ""}Confirme que tu en as tenu compte.`,
+      `${done ? `${endDot(done)} ` : ""}${list}. ${wait} Confirme que tu en as tenu compte.`,
       cap(t), [{ id: "vu", label: coachWord, primary: true }, { id: "repondre", label: "Répondre" }, { id: "ouvrir", label: "Voir les réponses" }],
       { kind: "sante", date: c.health.date }, asked.follow));
   }
@@ -260,7 +260,7 @@ function cardsFor(world, c, now, msgsBy) {
   if (go) {
     const done = gestureWords(world, go.follow, now, "relance", `Vu avec ${first}`);
     out.push(card(c, "securite", go.id, `${first} attend toujours le feu vert d'un médecin`,
-      `Depuis le ${fmtDM(go.since)} : ses séances restent douces (marche et mobilité, sans charge) jusque-là. Quand il arrive, note-le dans sa fiche.${done ? ` ${endDot(done)}` : ""}`,
+      `${done ? `${endDot(done)} ` : ""}${endDot(`Ses séances restent douces (marche et mobilité, sans charge) depuis le ${fmtDM(go.since)}`)} Quand le feu vert arrive, note-le dans sa fiche.`,
       cap(at(go.since, 9, 0, tz)), [{ id: "repondre", label: "Écrire", primary: true }, { id: "vu", label: coachWord }, { id: "ouvrir", label: "Ouvrir la fiche" }],
       { kind: "feu_vert", since: go.since }, go.follow));
   }
@@ -268,7 +268,7 @@ function cardsFor(world, c, now, msgsBy) {
   if (lose) {
     const { loss, follow } = lose, done = gestureWords(world, follow, now, "relance");
     out.push(card(c, "securite", lose.id, `${first} perd du poids vite`,
-      `−${num(loss.rate * 100, 1)} % par semaine sur 3 semaines (${fmtKg(loss.from)} → ${fmtKg(loss.to)}). Au-delà de 1 %, mieux vaut ralentir.${done ? ` ${done}, ça continue.` : ""}`,
+      `${done ? `${done}, ça continue. ` : ""}−${num(loss.rate * 100, 1)} % par semaine sur 3 semaines (${fmtKg(loss.from)} → ${fmtKg(loss.to)}). Au-delà de 1 %, mieux vaut ralentir.`,
       cap(at(today, 7, 0, tz)), [{ id: "ouvrir", label: "Ouvrir la fiche", primary: true }, { id: "repondre", label: "Écrire" }, { id: "vu", label: "Vu" }],
       { kind: "perte", rate: loss.rate, from: loss.from, to: loss.to }, follow));
   }
@@ -375,7 +375,7 @@ function cardsFor(world, c, now, msgsBy) {
       const spent = left > 0 ? null : spentForfaitOf(world, c, now);
       const done = spent ? gestureWords(world, spent.follow, now, "rappel") : "";
       const why = left > 0 ? `${usedTxt}. ${endDot(fe && fe.planned ? `Dernière séance prévue ${fmtShort(end)}` : `À ce rythme, fin vers le ${fmtDM(end)}`)}`
-        : `${over > 0 ? `${usedTxt} : ${plural(over, "séance")} au-delà du forfait, encore ${over > 1 ? "dues" : "due"}.` : `${usedTxt}.`} ${done ? `${done}, toujours pas renouvelé.` : "Pense au renouvellement."}`;
+        : `${done ? `${done}, toujours pas renouvelé. ` : ""}${over > 0 ? `${usedTxt} : ${plural(over, "séance")} au-delà du forfait, encore ${over > 1 ? "dues" : "due"}.` : `${usedTxt}.`}${done ? "" : " Pense au renouvellement."}`;
       out.push(card(c, "activite", spent ? spent.id : `c-act-forfait-${c.id}-${b.start}`, title, why, cap(at(today, 6, 0, tz)),
         [{ id: "renouveler", label: "Renouveler le forfait", primary: true }, ...(alarmed ? [] : [{ id: "relancer", label: "Préparer un rappel" }]), { id: "vu", label: "Vu" }],
         { kind: "forfait", remaining: Math.max(0, left), total, used, over, absences: fu.absences, endsAround: end, endPlanned: !!(fe && fe.planned), again: spent ? sent(spent.follow) : 0 }, spent ? spent.follow : undefined));
@@ -421,17 +421,53 @@ function everyCard(world, now) {
   return cards;
 }
 
-/** Élèves d'une liste de cartes, chacun une fois, avec son nombre s'il en a plusieurs (VE-13) : « Nadia (4), Julie et Karim ». @param {World} world @param {Card[]} cards */
+/**
+ * Élèves d'une liste de cartes, chacun une fois, avec son nombre s'il en a plusieurs (VE-13) : « Nadia (4), Julie et
+ * Karim » ; un seul élève : son nom, le nombre est déjà dans le titre. @param {World} world @param {Card[]} cards
+ */
 function whoIn(world, cards) {
   /** @type {Map<string, number>} */
   const by = new Map();
   for (const c of cards) by.set(c.clientId, (by.get(c.clientId) || 0) + 1);
-  const names = [...by].map(([id, n]) => `${shownName(world, id) || "?"}${n > 1 ? ` (${n})` : ""}`);
+  const names = [...by].map(([id, n]) => `${shownName(world, id) || "?"}${n > 1 && by.size > 1 ? ` (${n})` : ""}`);
   return joinFr(names.length > 4 ? [...names.slice(0, 3), `${names.length - 3} autres`] : names);
 }
 
 /** La carte est-elle une séance en présentiel pas notée ? @param {Card} c */
 const isUnnoted = c => c.type === "activite" && !!c.ref && c.ref.kind === "absence";
+/** Un paiement en retard, seul (pas un groupe) ? @param {Card} c */
+const isOwed = c => c.type === "activite" && !!c.ref && c.ref.kind === "paiement" && !c.ref.cardIds;
+
+/** Les paiements en retard de ces cartes, d'un bloc (`owedTogether`). @param {World} world @param {Client} c @param {Card[]} list @param {number} now */
+const owedOf = (world, c, list, now) => { const ids = new Set(list.map(x => x.id)), all = latePaymentsOf(world, c, now).filter(x => ids.has(x.id)); return { ...owedTogether(all), all }; };
+
+/**
+ * Plusieurs paiements en retard d'un même élève (des séances à l'unité, deux mois d'abonnement) : une seule carte, leur
+ * total, un seul rappel, au lieu de treize « Gérard : 55 € en retard ». Comme pour les séances, elle n'a pas d'état à elle :
+ * le rappel et le report valent pour chaque paiement ; « Marquer payé » ouvre le plus ancien.
+ * @param {World} world @param {Card[]} list cartes de cet élève, deux au moins @param {number} now @returns {Card}
+ */
+function owedCard(world, list, now) {
+  const c = /** @type {Client} */ (clientOf(world, list[0].clientId)), today = todayOf(c, now);
+  const { total, n, first, last, follow, all } = owedOf(world, c, list, now);
+  const from = first.payment.date, to = last.payment.date, done = gestureWords(world, follow, now, "rappel");
+  const dues = n > 3 ? `${from === to ? `Échéance du ${fmtDM(from)}` : `Échéances du ${fmtDM(from)} au ${fmtDM(to)}`}, ${plural(gap(from, today), "jour")} de retard pour la plus ancienne`
+    : joinFr(all.map(x => `${eur(x.payment.amount)} du ${fmtDM(x.payment.date)}`));
+  const { follow: _own, ...base } = list[0];
+  return {
+    ...base, id: `c-act-pays-${c.id}-${hash(all.map(x => x.id).sort().join("|")).toString(36)}`, title: `${shownName(world, c) || "Ton élève"} : ${latesTxt(total, n)}`,
+    why: `${done ? `${done}, toujours rien reçu. ` : ""}${endDot(dues)}`, at: Math.max(...list.map(x => x.at)),
+    ref: { kind: "paiement", paymentId: first.payment.id, amount: total, date: from, to, cardIds: all.map(x => x.id), again: sent(follow) },
+  };
+}
+
+/** Cartes de même élève, par élève. @param {Card[]} list @returns {Card[][]} */
+function byClient(list) {
+  /** @type {Map<string, Card[]>} */
+  const by = new Map();
+  for (const c of list) { const l = by.get(c.clientId); if (l) l.push(c); else by.set(c.clientId, [c]); }
+  return [...by.values()];
+}
 
 /**
  * Plusieurs séances en présentiel pas notées (deux élèves, ou trois séances) : une seule carte, avec un geste pour « Je
@@ -491,6 +527,10 @@ function arrange(world, list, now, opts) {
   const open = cards.filter(c => isUnnoted(c) && !hiddenAs(world, c, now));
   const away = opts.split ? null : awayCard(world, open, now);
   if (away) cards = [...(opts.all ? cards : cards.filter(c => !isUnnoted(c))), away];
+  // Paiements en retard : un élève, une carte, un rappel.
+  for (const due of byClient(cards.filter(c => isOwed(c) && !hiddenAs(world, c, now)))) {
+    if (due.length > 1) cards = [...(opts.all ? cards : cards.filter(c => !due.includes(c))), owedCard(world, due, now)];
+  }
   return cards.sort((a, b) => a.rank - b.rank || lead(b) - lead(a) || b.at - a.at || (a.id < b.id ? -1 : 1));
 }
 
@@ -537,11 +577,14 @@ export function board(world, now, opts = {}) {
   const doneToday = (/** @type {Card} */ c) => { const t = ((world.cards && world.cards[c.id]) || {}).done; return isNum(t) && dayKeyOf(t, tz) === today; };
   const away = [...why.keys()].filter(c => why.get(c) === "plus_tard" || doneToday(c));
   const lasting = [...why.keys()].filter(c => why.get(c) === "suivi");
+  const rows = lasting.filter(c => !doneToday(c));
+  /** @type {{ card:Card, f:import("../lib/types.js").Follow }[]} */
+  const topics = rows.filter(c => !isOwed(c)).map(c => ({ card: c, f: /** @type {import("../lib/types.js").Follow} */ (c.follow) }));
+  for (const due of byClient(rows.filter(isOwed))) topics.push(due.length > 1 ? { card: owedCard(world, due, now), f: owedOf(world, /** @type {Client} */ (clientOf(world, due[0].clientId)), due, now).follow } : { card: due[0], f: /** @type {import("../lib/types.js").Follow} */ (due[0].follow) });
   /** @type {FollowRow[]} */
-  const follow = lasting.filter(c => !doneToday(c)).sort((a, b) => ((a.follow && a.follow.back) || "") < ((b.follow && b.follow.back) || "") ? -1 : 1).map(c => {
-    const f = /** @type {import("../lib/types.js").Follow} */ (c.follow);
+  const follow = topics.sort((a, b) => ((a.f.back || "") < (b.f.back || "") ? -1 : 1)).map(({ card: c, f }) => {
     const did = gestureWords(world, f, now, c.type === "activite" ? "rappel" : "relance", c.type === "securite" || c.type === "decrochage" ? `Vu avec ${shownName(world, c.clientId)}` : "Vu");
-    return { clientId: c.clientId, card: c, title: c.title, sub: `${did}${f.back ? ` · revient ${dayWord(f.back, today)} si rien ne change` : ""}` };
+    return { clientId: c.clientId, card: c, title: c.title, sub: `${did}${f.back ? ` · revient ${inDays(f.back, today)} si rien ne change` : ""}` };
   });
   // Un sujet ouvert, reporté ou à suivre : pas « Tout roule ».
   const busy = new Set([...cards, ...lasting, ...away.filter(c => why.get(c) === "plus_tard")].flatMap(peopleOf));
@@ -554,8 +597,14 @@ export function board(world, now, opts = {}) {
     // Un état à surveiller sans carte : dit ici, jamais perdu ni rangé dans « Tout roule ».
     else follow.push({ clientId: c.id, card: null, title: s.sentence.replace(/\.$/, ""), sub: s.label });
   }
-  return { cards, seen: sameGesture(world, away), follow, clear };
+  return { cards, seen: sameGesture(world, away, now), follow, clear };
 }
+
+/**
+ * Dans combien de temps : « demain », « dans 5 jours ». Jamais le nom du jour : le rappel tombe une ou deux semaines après
+ * le geste, donc le même jour (« Relance envoyée mardi · revient mardi »). @param {string} key @param {string} today
+ */
+const inDays = (key, today) => { const n = gap(today, key); return n <= 1 ? "demain" : `dans ${n} jours`; };
 
 /** Bilans regroupés et reportés d'un bloc (« Plus tard ») : leur carte, absente de la file. @param {World} world @param {Card[]} every @param {number} now */
 function laterBilans(world, every, now) {
@@ -567,9 +616,10 @@ function laterBilans(world, every, now) {
 
 /**
  * Cartes vues ou reportées, la dernière d'abord ; des séances en présentiel réglées d'un même geste (« Je n'étais pas
- * là ») : une ligne, et un seul « Remettre » (`ref.cardIds`). @param {World} world @param {Card[]} list
+ * là »), ou les paiements d'un élève rappelés d'un même message : une ligne, et un seul « Remettre » (`ref.cardIds`).
+ * @param {World} world @param {Card[]} list @param {number} now
  */
-function sameGesture(world, list) {
+function sameGesture(world, list, now) {
   const stamp = (/** @type {Card} */ c) => { const s = (world.cards && world.cards[(c.ref && c.ref.cardIds && c.ref.cardIds[0]) || c.id]) || {}; return isNum(s.done) ? s.done : 0; };
   /** @type {Map<string, Card[]>} */
   const by = new Map();
@@ -577,13 +627,14 @@ function sameGesture(world, list) {
   const out = [];
   for (const c of list) {
     const s = (world.cards && world.cards[c.id]) || {};
-    if (!isUnnoted(c)) { out.push(c); continue; }
-    const k = `${s.done || ""}|${s.snoozedUntil || ""}`;
+    if (!isUnnoted(c) && !isOwed(c)) { out.push(c); continue; }
+    const k = `${isOwed(c) ? c.clientId : ""}|${s.done || ""}|${s.snoozedUntil || ""}`;
     const l = by.get(k);
     if (l) l.push(c); else by.set(k, [c]);
   }
   for (const l of by.values()) {
     if (l.length < 2) { out.push(...l); continue; }
+    if (isOwed(l[0])) { out.push(owedCard(world, l, now)); continue; }
     const clients = [...new Set(l.map(c => c.clientId))];
     out.push({ ...l[0], id: `${l[0].id}+${l.length - 1}`, title: `${plural(l.length, "séance")} en présentiel : ${whoIn(world, l)}`, ref: { kind: "absences", cardIds: l.map(c => c.id), clientIds: clients } });
   }
@@ -897,6 +948,17 @@ export function draftFor(world, cardLike, now) {
       ]);
     }
     case "activite": {
+      // Plusieurs paiements dus : un seul message, leur total, jamais treize rappels de 55 €.
+      if (ref.kind === "paiement" && Array.isArray(ref.cardIds) && ref.cardIds.length > 1) {
+        const n = plural(ref.cardIds.length, "paiement"), when = ref.to && ref.to !== ref.date ? `du ${fmtDM(ref.date)} au ${fmtDM(ref.to)}` : `du ${fmtDM(ref.date)}`;
+        return isNum(ref.again) && ref.again > 0 ? pick([
+          `Bonjour ${first}, je reviens vers toi pour tes ${n} en attente (${when}) : ${eur(ref.amount)} au total, que je n'ai pas encore reçus. Si c'est compliqué en ce moment, dis-le-moi, on trouve un arrangement.`,
+          `Salut ${first}, il reste ${n} en attente (${when}), ${eur(ref.amount)} au total. Peux-tu me dire quand tu penses pouvoir les régler ? Merci !`,
+        ]) : pick([
+          `Bonjour ${first}, petit rappel : ${n} sont toujours en attente (${when}), pour ${eur(ref.amount)} au total. Dis-moi si tu as besoin d'un autre moyen de paiement.`,
+          `Salut ${first}, je crois que ${n} m'ont échappé (${when}), ${eur(ref.amount)} au total. Tu peux regarder quand tu as un moment ? Merci !`,
+        ]);
+      }
       if (ref.kind === "paiement") return isNum(ref.again) && ref.again > 0 ? pick([
         `Bonjour ${first}, je reviens vers toi pour le paiement de ${eur(ref.amount)} du ${fmtDM(ref.date)} : je ne l'ai pas encore reçu. Si c'est compliqué en ce moment, dis-le-moi, on trouve un arrangement.`,
         `Salut ${first}, le règlement du ${fmtDM(ref.date)} (${eur(ref.amount)}) est toujours en attente. Peux-tu me dire quand tu penses pouvoir le faire ? Merci !`,

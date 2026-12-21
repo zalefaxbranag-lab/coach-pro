@@ -8,7 +8,7 @@ import { fmtTime, fmtAgo, fmtDuration, dayShort, weekday, fmtShort, fmtDayRel, t
 import { kg as fmtKg, num, plural, eur } from "../../lib/format.js";
 import {
   todayFor, sessionInProgress, daysOf, tzOf, agendaFor, receiptsFor, undoDecision, dayWord, weightSeries, clientOf, nutritionModeOf,
-  programFor, todayOf, absenceKnown, logSessionForClient, painAnswered, activeMinutes, moveOptions, aJour, deJour, firstSessionPreview, plannedWord, decisionTitle, effortWordLow, inPersonOn,
+  programFor, todayOf, absenceKnown, shownName, logSessionForClient, painAnswered, activeMinutes, moveOptions, aJour, deJour, firstSessionPreview, plannedWord, decisionTitle, effortWordLow, inPersonOn,
   todayTitle,
   logSetCounts, setsWords, warmWord, planWords, liveWords, // comptes d'une séance, les mêmes que chez l'élève (NE-06, NC-06)
 } from "../../engine/index.js";
@@ -20,7 +20,7 @@ import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useConfirm } from "../../ui/screen.js";
 import { oddValues } from "../student/session-plan.js";
-import { asSeenBy, nothingLine, keepUnits, deNom, LEVEL_LABEL } from "./queue-logic.js";
+import { asSeenBy, nothingLine, keepUnits, deNom, endDot, LEVEL_LABEL } from "./queue-logic.js";
 import { MoveSheet } from "../shared/move-sheet.js";
 import { recordsOfSets, recordsList, breakSaid, breakWords } from "../../engine/index.js";
 import { cap } from "../../lib/format.js";
@@ -342,7 +342,7 @@ export function LogSessionSheet({ w, clientId, date, now, onClose, onDone }) {
   const [rpe, setRpe] = useState(7);
   if (rowsFor !== sid) { setRowsFor(sid); setRows(init()); setOpen(null); }
   if (!client || !program) return null;
-  const first = client.firstName || "ton élève";
+  const first = shownName(w, client) || "ton élève"; // deux élèves au même prénom : l'initiale du nom
   const b = client.billing || /** @type {any} */ ({});
   const total = Number.isFinite(b.sessionsTotal) ? b.sessionsTotal : 0;
   const used = Number.isFinite(b.sessionsUsed) ? b.sessionsUsed : 0;
@@ -382,9 +382,9 @@ export function LogSessionSheet({ w, clientId, date, now, onClose, onDone }) {
     const args = { clientId, sessionId: sid, rpe, sets };
     if (day !== today) args.date = day;
     const token = store.update(`Séance en présentiel ${deNom(first)}`, x => logSessionForClient(x, args, t));
-    if (!token) { toast(`Rien n'a été noté : une séance est déjà notée ${when} pour ${first}.`, { tone: "danger" }); return; }
+    if (!token) { toast(endDot(`Rien n'a été noté : une séance est déjà notée ${when} pour ${first}`), { tone: "danger" }); return; }
     haptic("success");
-    toast(`Séance notée pour ${first}${effect ? ` · ${effect.replace(/\.$/, "")}` : ""}.`, { tone: "ok", undo: () => store.revert(token) });
+    toast(endDot(`Séance notée pour ${first}${effect ? ` · ${effect.replace(/\.$/, "")}` : ""}`), { tone: "ok", undo: () => store.revert(token) });
     if (onDone) onDone(); else onClose();
   };
 

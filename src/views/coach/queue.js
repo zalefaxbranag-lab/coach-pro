@@ -215,7 +215,7 @@ export function foldLines(cards, word) {
     const own = c.type === "activite" && c.ref && typeof c.ref.kind === "string" ? c.ref.kind : c.type;
     const kind = own === "absences" ? "absence" : own;
     const g = by.get(kind) || { n: 0, amount: 0 };
-    g.n += cardSubjects(c);
+    g.n += kind === "paiement" && c.ref && Array.isArray(c.ref.cardIds) ? c.ref.cardIds.length : cardSubjects(c);
     if (kind === "paiement" && c.ref && Number.isFinite(c.ref.amount)) g.amount += c.ref.amount;
     by.set(kind, g);
   }
@@ -326,7 +326,7 @@ function HandledToday({ w, now, list }) {
       <ul class="list" aria-label="Cartes vues ou reportées aujourd'hui">
         ${list.map(card => {
           const day = card.ref && typeof card.ref.date === "string" ? card.ref.date : "";
-          const held = !!(card.ref && card.ref.kind === "absences") || (!!day && !!/** @type {any} */ (daysOf(w, card.clientId)[day] || {}).cancelled);
+          const kind = card.ref && card.ref.kind, held = kind === "absences" || (kind === "absence" && !!/** @type {any} */ (daysOf(w, card.clientId)[day] || {}).cancelled);
           return html`<li key=${card.id} class="row ca-handled-row">
             <${Avatar} person=${clientOf(w, card.clientId)} size="s" />
             <span class="grow stack" style="--gap:2px"><span class="title clamp1">${card.title}</span><span class="subline clamp1">${cardMeta(card).label} · ${seenWords(card, (w.cards || {})[idsOf(card)[0]], tz, now, held)}</span></span>

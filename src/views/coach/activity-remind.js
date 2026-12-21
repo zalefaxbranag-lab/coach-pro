@@ -24,7 +24,11 @@ const dm = key => fmtDM(key).replace(/^1 /, "1er ");
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../lib/types.js").Payment} Payment */
 /** @typedef {import("./activity-data.js").ForfaitInfo} ForfaitInfo */
-/** @typedef {{ kind: 'paiement', client: Client, payment: Payment, daysLate: number } | { kind: 'forfait', client: Client, forfait: ForfaitInfo }} RemindTarget */
+/**
+ * `many` : la carte de la file porte plusieurs paiements de cet élève, un seul rappel pour leur total (`payment` : le plus ancien).
+ * @typedef {{ kind: 'paiement', client: Client, payment: Payment, daysLate: number, many?: { cardId: string, n: number, amount: number } }
+ *   | { kind: 'forfait', client: Client, forfait: ForfaitInfo }} RemindTarget
+ */
 
 /**
  * Carte de la file qui parle de la même chose (masquée ou non), ou null.
@@ -33,7 +37,7 @@ const dm = key => fmtDM(key).replace(/^1 /, "1er ");
 export function cardFor(w, t, now) {
   try {
     return E.queue(w, now, { all: true }).find(c => c.type === "activite" && c.clientId === t.client.id && c.ref
-      && (t.kind === "paiement" ? c.ref.kind === "paiement" && c.ref.paymentId === t.payment.id : c.ref.kind === "forfait")) || null;
+      && (t.kind === "forfait" ? c.ref.kind === "forfait" : t.many ? c.id === t.many.cardId : c.ref.kind === "paiement" && !c.ref.cardIds && c.ref.paymentId === t.payment.id)) || null;
   } catch { return null; }
 }
 
@@ -48,7 +52,8 @@ export function targetOfCard(w, card, now) {
   const today = E.todayOf(c, now);
   if (card.ref.kind === "paiement") {
     const p = (c.billing && Array.isArray(c.billing.payments) ? c.billing.payments : []).find(x => x && x.id === card.ref.paymentId);
-    return p && p.status !== "paye" ? { kind: "paiement", client: c, payment: p, daysLate: daysLate(p, today) } : null;
+    const many = Array.isArray(card.ref.cardIds) ? { many: { cardId: card.id, n: card.ref.cardIds.length, amount: card.ref.amount } } : {};
+    return p && p.status !== "paye" ? { kind: "paiement", client: c, payment: p, daysLate: daysLate(p, today), ...many } : null;
   }
   if (card.ref.kind === "forfait") {
     const f = forfaitOf(w, c, today, now);
@@ -67,7 +72,7 @@ export function remindersSent(w, now) {
   const out = {};
   try {
     for (const c of E.queue(w, now, { all: true })) {
-      const s = c.type === "activite" && c.ref && c.ref.kind === "paiement" && w.cards ? w.cards[c.id] : null;
+      const s = c.type === "activite" && c.ref && c.ref.kind === "paiement" && !c.ref.cardIds && w.cards ? w.cards[c.id] : null;
       if (s && typeof s.done === "number" && Number.isFinite(s.done)) out[c.ref.paymentId] = s.done;
     }
   } catch (e) { logError("activite", e); }
@@ -120,7 +125,9 @@ export function sendRemind(w, t, text, now) {
  */
 export function markRemindedOutside(w, t, now) {
   const card = cardFor(w, t, now);
-  return card ? E.cardDone(w, { cardId: card.id, how: "rappel", level: card.follow && card.follow.level }, now) : w;
+  if (!card) return w;
+  const ids = card.ref && Array.isArray(card.ref.cardIds) ? card.ref.cardIds : [card.id];
+  return ids.reduce((/** @type {World} */ x, /** @type {string} */ id) => E.cardDone(x, { cardId: id, how: "rappel", level: card.follow && card.follow.level }, now), w);
 }
 
 /** Liens WhatsApp et SMS avec le message (le coach choisit le contact) : partagés avec l'élève (« Prévenir {coach} »). */
@@ -130,7 +137,7 @@ export { outsideLinks };
 export function RemindSheet({ target, onClose }) {
   const w = useWorld();
   const toast = useToast();
-  const key = target ? `${target.kind}:${target.client.id}:${target.kind === "paiement" ? target.payment.id : ""}` : "";
+  const key = target ? `${target.kind}:${target.client.id}:${target.kind === "paiement" ? (target.many ? target.many.cardId : target.payment.id) : ""}` : "";
   const [text, setText] = useSeeded(key, () => (target ? draftOf(store.get(), target, Date.now()) : ""));
   if (!target) return html`<${Sheet} open=${false} onClose=${onClose} />`;
   const c = target.client;
@@ -138,7 +145,7 @@ export function RemindSheet({ target, onClose }) {
   const who = E.shownName(w, c); // avec l'initiale du nom si deux élèves ont le même prénom
   const title = target.kind === "paiement" ? `Relancer ${who}` : nb(`Renouvellement : ${who}`);
   const ctx = target.kind === "paiement"
-    ? `Paiement de ${eur(target.payment.amount)} du ${dm(target.payment.date)}, en retard de ${plural(target.daysLate, "jour")}.`
+    ? target.many ? `${target.many.n} paiements en retard, ${eur(target.many.amount)} au total.` : `Paiement de ${eur(target.payment.amount)} du ${dm(target.payment.date)}, en retard de ${plural(target.daysLate, "jour")}.`
     : target.forfait.left <= 0
       ? `Forfait de ${target.forfait.total} séances terminé.`
       : `Forfait de ${target.forfait.total} séances : ${plural(target.forfait.left, "séance restante", "séances restantes")}.`;

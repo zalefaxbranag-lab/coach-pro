@@ -14,7 +14,7 @@ import { agenda, progressOf, moveAt, deJour } from "./agenda.js";
 import { metrics, plannedIn, sessionsCounted } from "./metrics.js";
 import { sessionInProgress, liveWords } from "./session.js";
 import { rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, dn, kn, wdn, gap, shift, mondayDn, isNum, isKey, roundTo, dayWord, dayKeyOf, awaitingInvite, endDot, programStart, hasCounted } from "./util.js";
-import { seanceNom, doneOf, deNom, low, lateTxt } from "./words.js";
+import { seanceNom, doneOf, deNom, low, lateTxt, latesTxt } from "./words.js";
 import { arr } from "./ops.js";
 import { recordsOfDay, recordsWord } from "./records.js";
 import { alertTitle } from "./alerts.js";
@@ -24,7 +24,7 @@ import { shownName } from "./names.js";
 import { gestureWords, hiddenAs } from "./follow.js";
 import { lastActivityAt, silenceOf, silenceTitle, silenceDone, answersStudent } from "./silence.js";
 import { painsOf, painSentence } from "./pains.js";
-import { alertsToSee, alertCovers, healthOf, lossOf, clearanceOf, latePaymentsOf, spentForfaitOf } from "./subjects.js";
+import { alertsToSee, alertCovers, healthOf, lossOf, clearanceOf, latePaymentsOf, owedTogether, spentForfaitOf } from "./subjects.js";
 import { unnotedOpen } from "./presence.js";
 
 export { lastActivityAt, answersStudent } from "./silence.js";
@@ -158,10 +158,9 @@ export function clientState(world, clientId, now) {
   if (props.length) return out("info", "À valider", "clock", props.length > 1 ? `${props.length} hausses de charge à valider.` : "Hausse de charge à valider.");
   if (arr(world.checkins).some(k => k && k.clientId === c.id && k.status === "a_valider")) return out("info", "Bilan", "clock", `Bilan ${deNom(first)} à valider.`);
   const lates = latePaymentsOf(world, c, now), spent = spentForfaitOf(world, c, now);
-  /** @param {typeof lates[number]} x */
-  const owes = x => out("warn", "Paiement", "triangle-alert", `${lateTxt(x.payment.amount, x.late)}.${did(gestureWords(world, x.follow, now, "rappel"))}`);
-  const late = lates.find(x => x.shown);
-  if (late) return owes(late);
+  // Un paiement, ou plusieurs : leur total, comme la carte, la fiche et Activité (jamais le premier seulement).
+  const owes = () => { const { total, n, first: x, follow } = owedTogether(lates); return out("warn", "Paiement", "triangle-alert", `${n > 1 ? latesTxt(total, n) : lateTxt(x.payment.amount, x.late)}.${did(gestureWords(world, follow, now, "rappel"))}`); };
+  if (lates.some(x => x.shown)) return owes();
   const forfait = spent ? `${spent.over > 0 ? `Forfait dépassé : ${plural(spent.over, "séance")} au-delà, encore ${spent.over > 1 ? "dues" : "due"}.` : "Forfait terminé, pas encore renouvelé."}${did(gestureWords(world, spent.follow, now, "rappel"))}` : "";
   if (spent && spent.shown) return out("warn", "Forfait", "triangle-alert", forfait);
   const unnoted = unnotedOpen(world, c, now).pop();
@@ -174,7 +173,7 @@ export function clientState(world, clientId, now) {
   if (clearance) return out("warn", "Feu vert attendu", "clock", needsGo);
   if (loss) return out("warn", "À surveiller", "triangle-alert", losing);
   if (contact) return out("warn", contact.how === "relancer" ? "Relance envoyée" : contact.how === "vu" ? "À suivre" : "Message envoyé", "clock", silent);
-  if (lates.length) return owes(lates[0]);
+  if (lates.length) return owes();
   if (spent) return out("warn", "Forfait", "clock", forfait);
   const pp = program && !c.nextProgram ? progressOf(c, program, today, days) : null;
   if (pp && (pp.over || pp.daysLeft <= 7)) {

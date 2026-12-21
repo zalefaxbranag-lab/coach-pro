@@ -2541,8 +2541,11 @@ export function resolveCard(world, cardId, actionId, now, payload) {
     const card = queue(world, now, { all: true }).find(c => c.id === cardId);
     if (!card) return world;
     const p = payload && typeof payload === "object" ? payload : {};
-    const done = (/** @type {World} */ w) => putCard(w, card.id, closedState(w.cards && w.cards[card.id], now, actionId, card.follow));
     const ref = card.ref || {};
+    // Carte de plusieurs paiements : elle n'a pas d'état à elle, le geste s'écrit sur chacun (« Marquer payé » : le plus
+    // ancien, celui qu'il encaisse).
+    const owed = ref.kind === "paiement" && Array.isArray(ref.cardIds) ? /** @type {string[]} */ (ref.cardIds).slice(0, actionId === "paye" ? 1 : undefined) : null;
+    const done = (/** @type {World} */ w) => (owed ? owed.reduce((x, id) => cardDone(x, { cardId: id, how: actionId }, now), w) : putCard(w, card.id, closedState(w.cards && w.cards[card.id], now, actionId, card.follow)));
     /**
      * Message du coach (texte ou vocal) ; brouillon si demandé. `card` : relance ou félicitations proposées par la carte
      * (ne vaut pas réponse à une question de l'élève, comme une réponse de bilan).
@@ -2565,7 +2568,7 @@ export function resolveCard(world, cardId, actionId, now, payload) {
       case "une_par_une": // la vue déplie les séances du groupe
         return world;
       case "plus_tard":
-        return (ref.kind === "absences" ? /** @type {string[]} */ (ref.cardIds) : [card.id]).reduce((w, id) => cardLater(w, { cardId: id, until: p.until }, now), world);
+        return (Array.isArray(ref.cardIds) ? /** @type {string[]} */ (ref.cardIds) : [card.id]).reduce((w, id) => cardLater(w, { cardId: id, until: p.until }, now), world);
       case "pas_la":
         // Séances en présentiel qui n'ont pas eu lieu (« Je n'étais pas là ») : jours neutres, rien n'est décompté.
         return (ref.kind === "absences" ? /** @type {{id:string, clientId:string, date:string}[]} */ (ref.items) : ref.kind === "absence" ? [{ id: card.id, clientId: card.clientId, date: ref.date }] : [])

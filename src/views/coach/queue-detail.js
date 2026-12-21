@@ -152,7 +152,7 @@ export function QueueContext({ w, card, now, base, onAction }) {
       ${others.map(a => html`<button type="button" key=${a.id} class=${`btn ${a.primary ? "primary" : a.id === "plus_tard" ? "ghost" : "secondary"} ca-act`}
         onClick=${() => onAction(card, a)}>${a.label}</button>`)}
     </div>`}
-    ${card.type === "activite" && card.ref && card.ref.kind === "paiement" && html`<p class="xs muted">${eur(card.ref.amount)} · échéance du ${fmtDM(card.ref.date)}</p>`}
+    ${card.type === "activite" && card.ref && card.ref.kind === "paiement" && html`<p class="xs muted">${eur(card.ref.amount)}${card.ref.cardIds ? " au total" : ""} · ${card.ref.to && card.ref.to !== card.ref.date ? `échéances du ${fmtDM(card.ref.date)} au ${fmtDM(card.ref.to)}` : `échéance du ${fmtDM(card.ref.date)}`}</p>`}
     ${card.type !== "bilan" && !held.length && html`<button type="button" class="ca-link" onClick=${() => onAction(card, { id: "ouvrir", label: "Ouvrir" })}>
       ${openPath(card, base).includes("/bilans") ? "Ouvrir le bilan" : `Tout voir dans la fiche ${deNom(first)}`}</button>`}
   </div>`;

@@ -145,7 +145,7 @@ export function useCardActions({ w, now, base, onSplit }) {
       onDone=${() => setLogFor(null)} />`}
     ${renewing && html`<${RenewSheet} key=${renewing.id} client=${renewing} now=${now} onClose=${() => setRenew(null)} />`}
     ${paying && payClient && payment && html`<${PaySheet} key=${paying.id} w=${w} client=${payClient} payment=${payment} mode="encaisser" now=${now}
-      onClose=${() => setPaying(null)} andThen=${(/** @type {World} */ x, /** @type {number} */ t) => cardDone(x, { cardId: paying.id, how: "paye" }, t)} />`}
+      onClose=${() => setPaying(null)} andThen=${(/** @type {World} */ x, /** @type {number} */ t) => cardDone(x, { cardId: paying.ref.cardIds ? paying.ref.cardIds[0] : paying.id, how: "paye" }, t)} />`}
     ${remind && html`<${RemindSheet} target=${remind} onClose=${() => setRemind(null)} />`}
     ${later && html`<${LaterSheet} w=${w} card=${later} onClose=${() => setLater(null)} onPick=${(/** @type {number} */ u) => snooze(later, u)}
       onReply=${() => { const c = later; setLater(null); setReply({ card: c, actionId: "repondre", draft: draftFor(w, c, Date.now()) }); }} />`}`;

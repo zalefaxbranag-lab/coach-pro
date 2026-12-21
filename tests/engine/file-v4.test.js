@@ -80,7 +80,7 @@ test("C07 : genou 3/10 chaque matin depuis le 2 novembre : 42 jours, le même no
   const t = T("2026-12-13");
   const card = E.queue(w, t, { all: true }).find(c => c.clientId === "ana" && c.type === "securite");
   assert.equal(card?.title, "Ana : douleur au genou depuis 42 jours");
-  assert.match(sp(card?.why), /^Signalée depuis le 2 nov\., jusqu'à 3\/10\./);
+  assert.match(sp(card?.why), /^Vu avec Ana le 30 nov\., toujours là\. Signalée depuis le 2 nov\., jusqu'à 3\/10\./, "ce qui a été fait se lit en premier");
   assert.equal(E.clientState(w, "ana", t).sentence, "Ana signale une douleur au genou depuis 42 jours.");
   assert.equal(E.todayFor(w, "ana", t)?.consult, "Ta douleur au genou dure depuis 42 jours : parles-en à un professionnel de santé.");
   assert.match(sp(E.weeklyCheckin(/** @type {any} */ (E.clientOf(w, "ana")), E.programFor(w, "ana"), E.daysOf(w, "ana"), "2026-12-07", E.rulesOf(w), t).summary.text), /Douleur au genou depuis 42 jours \(2 nov\.\), jusqu'à 3\/10\./);
@@ -129,7 +129,7 @@ test("C07 : une carte vue revient quand il y a du nouveau : nettement plus forte
   // Toujours là une semaine après : un rappel, qui dit ce qui a été fait.
   let x = w;
   for (let i = 1; i <= 7; i++) { x = form(x, "ana", addDays(D, i), { zone: "genou", score: 5 }); assert.equal(of(x, T(addDays(D, i)), "ana", "securite").length, i === 7 ? 1 : 0, `jour ${i}`); }
-  assert.match(of(x, T(addDays(D, 7)), "ana", "securite")[0].why, /Vu avec Ana le 7 déc\., toujours là\.$/);
+  assert.match(of(x, T(addDays(D, 7)), "ana", "securite")[0].why, /^Vu avec Ana le 7 déc\., toujours là\. Douleur signalée/);
   // Plus notée depuis trois jours : pas de rappel.
   assert.deepEqual(of(form(w, "ana", addDays(D, 7), null), T(addDays(D, 7)), "ana", "securite"), []);
 });
@@ -230,8 +230,8 @@ test("C08 : élève relancé, toujours muet : la carte revient au 7e jour, dit c
     assert.equal(c.id, c0.id, "même identifiant tant que la cause dure");
     assert.equal(E.clientState(w, "tom", t).label, "À relancer");
     drafts.push(E.draftFor(w, c, t));
-    if (back.length === 1) assert.match(c.why, /Relance envoyée mardi dernier|Relance envoyée le 17 nov\., toujours rien\.$/);
-    if (back.length === 2) assert.match(sp(c.why), /2 relances envoyées, la dernière le 24 nov\., toujours rien\.$/);
+    if (back.length === 1) assert.match(c.why, /^Relance envoyée le 17 nov\., toujours rien\. Dernière saisie/);
+    if (back.length === 2) assert.match(sp(c.why), /^2 relances envoyées, la dernière le 24 nov\., toujours rien\. Dernière saisie/);
     w = E.resolveCard(w, c.id, "relancer", t);
   }
   assert.deepEqual(back, ["2026-11-24", "2026-12-08", "2026-12-22", "2027-01-05"]);
@@ -247,7 +247,7 @@ test("C08 : un message écrit depuis le fil à un élève déjà silencieux vaut
   w = E.sendMessage(w, { clientId: "tom", from: "coach", kind: "texte", text: "Tout va bien Tom ?" }, T("2026-11-17", 12));
   assert.deepEqual(of(w, T("2026-11-18"), "tom", "decrochage"), []);
   assert.equal(E.clientState(w, "tom", T("2026-11-18")).label, "Message envoyé");
-  assert.match(of(w, T("2026-11-24"), "tom", "decrochage")[0].why, /Message envoyé le 17 nov\., toujours rien\.$/);
+  assert.match(of(w, T("2026-11-24"), "tom", "decrochage")[0].why, /^Message envoyé le 17 nov\., toujours rien\./);
   // Il se pèse le 20 : toujours pas de séance, mais la carte ne repart pas de zéro.
   const x = E.logWeight(w, { clientId: "tom", kg: 80 }, T("2026-11-20", 7));
   assert.deepEqual(of(x, T("2026-11-21"), "tom", "decrochage"), []);
@@ -262,7 +262,7 @@ test("C08 : paiement relancé et toujours dû, forfait vu puis dépassé, perte 
   for (const k of span("2026-11-05", "2026-12-20")) for (const c of of(w, T(k), "eve").filter(x => x.ref.kind === "paiement" && x.ref.date === "2026-11-05")) { asked.push(k); w = E.resolveCard(w, c.id, "relancer", T(k)); }
   assert.deepEqual(asked, ["2026-11-13", "2026-11-20", "2026-12-04", "2026-12-18"]);
   const pay = E.queue(w, T("2026-12-20"), { all: true }).find(c => c.ref.kind === "paiement" && c.ref.date === "2026-11-05");
-  assert.match(sp(pay?.why), /4 rappels envoyés, le dernier vendredi, toujours rien reçu\.$/);
+  assert.match(sp(pay?.why), /^4 rappels envoyés, le dernier vendredi, toujours rien reçu\. /);
   assert.ok(!clearOf(w, T("2026-12-20"), "eve"));
   // Marqué payé : plus rien, ni carte ni suivi. Par erreur, puis corrigé : la carte revient tout de suite, neuve.
   const paid = E.resolveCard(w, String(pay?.id), "paye", T("2026-12-20"));
@@ -283,7 +283,7 @@ test("C08 : paiement relancé et toujours dû, forfait vu puis dépassé, perte 
   f = coached(f, "seb", "2026-11-09");
   const over = of(f, T("2026-11-10"), "seb").find(c => c.ref.kind === "forfait");
   assert.equal(over?.title, "Forfait de Seb : 1 séance au-delà");
-  assert.match(sp(over?.why), /encore due\. Vu (samedi|le 7 nov\.), toujours pas renouvelé\.$/);
+  assert.match(sp(over?.why), /^Vu (samedi|le 7 nov\.), toujours pas renouvelé\. .* encore due\.$/);
   f = E.resolveCard(f, String(over?.id), "vu", T("2026-11-10"));
   for (const k of span("2026-11-11", "2026-11-23")) assert.ok(!of(f, T(k), "seb").some(c => c.ref.kind === "forfait"), k);
   assert.ok(of(f, T("2026-11-24"), "seb").some(c => c.ref.kind === "forfait"), "toujours dépassé deux semaines après");
@@ -298,7 +298,61 @@ test("C08 : paiement relancé et toujours dû, forfait vu puis dépassé, perte 
   assert.equal(E.clientState(y, "yan", T("2026-12-11")).label, "À relancer", "il ne s'entraîne pas : ce qui attend d'abord");
   assert.ok(!clearOf(y, T("2026-12-11"), "yan"));
   assert.deepEqual(of(y, T("2026-12-14"), "yan", "securite"), [], "lundi : la même perte");
-  assert.match(of(y, T("2026-12-17"), "yan", "securite")[0].why, /Vu le 10 déc\., ça continue\.$/);
+  assert.match(of(y, T("2026-12-17"), "yan", "securite")[0].why, /^Vu le 10 déc\., ça continue\. −/);
+});
+
+test("C08 : plusieurs paiements en retard d'un élève : une carte, leur total, un seul rappel, et une séance de plus ne refait pas une carte", () => {
+  let w = join(blank(), "ger", "Gérard", "2026-11-02", { billing: { formula: "seance", price: 55 } });
+  /** Séances à 55 €, le 3, le 5, le 7… : chacune passe en retard huit jours après. */
+  const due = ["2026-11-03", "2026-11-05", "2026-11-07", "2026-11-09", "2026-11-11"];
+  for (const k of due) w = E.addPayment(w, { clientId: "ger", amount: 55, date: k, label: "Séance", id: `p${k}` }, T(k, 20));
+  const pays = (/** @type {World} */ x, /** @type {string} */ k) => of(x, T(k), "ger").filter(c => c.ref.kind === "paiement");
+  // Un seul : la carte de toujours. Deux, trois : leurs montants ; plus : du premier au dernier.
+  assert.deepEqual(pays(w, "2026-11-11").map(c => [c.id, sp(c.title)]), [["c-act-pay-p2026-11-03", "Gérard : 55 € en retard de 8 jours"]]);
+  assert.deepEqual(pays(w, "2026-11-13").map(c => [sp(c.title), sp(c.why)]), [["Gérard : 110 € en retard (2 paiements)", "55 € du 3 nov. et 55 € du 5 nov."]]);
+  const [g] = pays(w, "2026-11-17");
+  assert.deepEqual([sp(g.title), sp(g.why)], ["Gérard : 220 € en retard (4 paiements)", "Échéances du 3 nov. au 9 nov., 14 jours de retard pour la plus ancienne."]);
+  assert.equal(sp(E.clientState(w, "ger", T("2026-11-17")).sentence).split(" (")[0] !== "", true);
+  // Un rappel : un seul message, le total ; tout va dans « À suivre », en une ligne.
+  const t = T("2026-11-17"), n0 = w.messages.length;
+  w = E.resolveCard(w, g.id, "relancer", t);
+  const sentNow = w.messages.slice(n0);
+  assert.equal(sentNow.length, 1);
+  assert.match(sp(sentNow[0].text), /4 paiements.*\(du 3 nov\. au 9 nov\.\).*220 €/);
+  assert.deepEqual(pays(w, "2026-11-17"), []);
+  const seen = E.board(w, t).seen.filter(c => c.clientId === "ger");
+  assert.deepEqual([seen.length, sp(seen[0].title), seen[0].ref.cardIds.length], [1, "Gérard : 220 € en retard (4 paiements)", 4], "« Déjà vus » : une ligne, un seul « Remettre »");
+  // Deux jours après, la séance du 11 passe en retard : elle rejoint les autres, sans carte à part ; le total suit.
+  const k2 = "2026-11-19";
+  assert.deepEqual(pays(w, k2), []);
+  const row = E.board(w, T(k2)).follow.filter(x => x.clientId === "ger" && /paiement/.test(x.title));
+  assert.deepEqual(row.map(x => [sp(x.title), sp(x.sub)]), [["Gérard : 275 € en retard (5 paiements)", "Rappel envoyé mardi · revient dans 5 jours si rien ne change"]]);
+  assert.ok(!clearOf(w, T(k2), "ger"));
+  // Au 7e jour, tout revient ensemble, et le message suivant est un autre message.
+  const [b] = pays(w, "2026-11-24");
+  assert.deepEqual([sp(b.title), /^Rappel envoyé .*, toujours rien reçu\. Échéances du 3 nov\. au 11 nov\./.test(sp(b.why))], ["Gérard : 275 € en retard (5 paiements)", true], b.why);
+  assert.notEqual(E.draftFor(w, b, T("2026-11-24")), E.draftFor(w, { ...b, ref: { ...b.ref, again: 0 } }, T("2026-11-24")));
+  // « Marquer payé » : le plus ancien seulement ; un autre payé dans Activité : plus que ceux qui restent dus.
+  const one = E.resolveCard(w, b.id, "paye", T("2026-11-24"));
+  assert.deepEqual(pays(one, "2026-11-24").map(c => [sp(c.title), c.ref.date]), [["Gérard : 220 € en retard (4 paiements)", "2026-11-05"]]);
+  // « Plus tard » reporte tout, « Remettre » rend tout.
+  const later = E.resolveCard(w, b.id, "plus_tard", T("2026-11-24"));
+  assert.deepEqual([pays(later, "2026-11-24").length, pays(later, "2026-11-25").length], [0, 1]);
+  const again = E.resolveCard(w, b.id, "relancer", T("2026-11-24"));
+  const back = E.board(again, T("2026-11-24")).seen.filter(c => c.clientId === "ger" && c.ref.cardIds).reduce((x, c) => c.ref.cardIds.reduce((/** @type {World} */ y, /** @type {string} */ id) => E.cardBack(y, { cardId: id }, T("2026-11-24", 9, 5)), x), again);
+  assert.match(sp(pays(back, "2026-11-24")[0].why), /^2 rappels envoyés, le dernier aujourd'hui, toujours rien reçu\. /, "le message est parti : la carte le dit");
+});
+
+test("C08 : rappel envoyé pour un seul de ses paiements (Activité) : les autres attendent toujours, et la carte ne dit pas « rappel envoyé » pour tous", () => {
+  let w = join(blank(), "ger", "Gérard", "2026-11-02");
+  for (const k of ["2026-11-03", "2026-11-05", "2026-11-07"]) w = E.addPayment(w, { clientId: "ger", amount: 55, date: k, id: `p${k}` }, T(k, 20));
+  const t = T("2026-11-17");
+  w = E.resolveCard(w, "c-act-pay-p2026-11-05", "relancer", t, { text: "Bonjour Gérard, et la séance du 5 ?" });
+  const [g] = of(w, t, "ger").filter(c => c.ref.kind === "paiement");
+  assert.deepEqual([sp(g.title), sp(g.why)], ["Gérard : 110 € en retard (2 paiements)", "55 € du 3 nov. et 55 € du 7 nov."]);
+  // Son retour, une semaine après : les trois ensemble, sans prétendre que chacun a été rappelé.
+  const [b] = of(w, T("2026-11-24"), "ger").filter(c => c.ref.kind === "paiement");
+  assert.deepEqual([sp(b.title), /rappel/i.test(b.why)], ["Gérard : 165 € en retard (3 paiements)", false]);
 });
 
 test("C08 : idempotence : la file ne bouge pas d'un calcul à l'autre, « Remettre » rend l'état d'avant, « Plus tard » ne compte pas comme un geste", () => {
@@ -327,7 +381,7 @@ test("C08 : idempotence : la file ne bouge pas d'un calcul à l'autre, « Remett
   const c = of(w, D, "tom", "decrochage")[0];
   w = E.resolveCard(w, c.id, "relancer", D);
   w = E.cardBack(w, { cardId: c.id }, D + 60000);
-  assert.match(of(w, D + 120000, "tom", "decrochage")[0].why, /Relance envoyée aujourd'hui, toujours rien\.$/);
+  assert.match(of(w, D + 120000, "tom", "decrochage")[0].why, /^Relance envoyée aujourd'hui, toujours rien\./);
   // Deux relances le même jour : une seule journée de rappel.
   w = E.resolveCard(w, c.id, "relancer", D + 180000);
   assert.ok(of(w, T("2026-11-24"), "tom", "decrochage").length, "toujours sept jours");
@@ -342,7 +396,7 @@ test("C08 : écrire à l'élève sur son questionnaire santé ne règle pas la c
   assert.deepEqual(of(w, t + 1, "nina", "securite"), []);
   assert.equal(E.clientState(w, "nina", T("2026-12-19")).tone, "warn", "plus « Sécurité », pas « Tout roule »");
   const back = of(w, T("2026-12-21"), "nina", "securite")[0];
-  assert.match(sp(back.why), /Message envoyé le 14 déc\. Confirme que tu en as tenu compte\.$/);
+  assert.match(sp(back.why), /^Message envoyé le 14 déc\. Oui à : .* Confirme que tu en as tenu compte\.$/);
   const done = E.resolveCard(w, back.id, "vu", T("2026-12-21"));
   assert.ok(!E.queue(done, T("2027-01-10"), { all: true }).some(x => x.ref.kind === "sante"));
 });
@@ -362,6 +416,9 @@ test("C08 : répondre à une douleur ne fait pas disparaître la question posée
   assert.deepEqual(E.unansweredOf(E.sendMessage(w, { clientId: "ana", from: "coach", kind: "texte", text: "Oui, et ménage-toi." }, t), "ana", t + 1), []);
 });
 
+/** Un texte cassé : un trou, deux points ou deux espaces de suite (« 3 janv.. », « Julie M.. »). */
+const BROKEN = /\bNaN\b|undefined|\bnull\b|\[object|\s,|\(\)| {2}|(?<!\.)\.\.(?!\.)/;
+
 test("C08 : chaque élève suivi est quelque part, et « Tout roule » ne contient ni carte, ni sujet à suivre, ni état à surveiller", () => {
   for (const [seed, from] of /** @type {[number, string][]} */ ([[7, "2026-12-21"], [40, "2027-01-04"], [99, "2026-11-30"]])) {
     let w = simulate({ seed, now: T(from, 9, 30) });
@@ -379,6 +436,8 @@ test("C08 : chaque élève suivi est quelque part, et « Tout roule » ne contie
         const s = E.clientState(w, x.clientId, t);
         assert.ok(s.tone !== "warn" && s.tone !== "danger", `${x.clientId} : ${s.sentence}`);
       }
+      const said = [...E.queue(w, t, { all: true }).flatMap(c => [c.title, c.why, E.draftFor(w, c, t)]), ...b.seen.map(c => c.title), ...b.follow.flatMap(x => [x.title, x.sub]), ...active.map(id => E.clientState(w, id, t).sentence)];
+      for (const s of said) assert.ok(!BROKEN.test(s), `${addDays(from, d)} : ${s}`);
       // Le coach règle une carte sur deux, de façons différentes.
       b.cards.forEach((c, i) => { if (i % 2) return; const a = c.actions[(i + d) % c.actions.length].id; w = E.resolveCard(w, c.id, a === "noter" || a === "ouvrir" || a === "une_par_une" ? "vu" : a, t, a === "repondre" ? { text: "Je regarde ça." } : undefined); });
     }
@@ -389,7 +448,7 @@ test("C08 : un monde d'avant (états `done` seuls, sans gestes) se lit sans erre
   let w = mute();
   const old = { ...w, cards: { "c-dec-tom-2026-11-13": { done: T("2026-11-17") }, "c-inconnue": { done: 1 }, "c-dec-tom-2026-11-14": { snoozedUntil: 5 } } };
   assert.deepEqual(of(old, T("2026-11-20"), "tom", "decrochage"), []);
-  assert.match(of(old, T("2026-11-24"), "tom", "decrochage")[0].why, /Relance envoyée le 17 nov\., toujours rien\.$/);
+  assert.match(of(old, T("2026-11-24"), "tom", "decrochage")[0].why, /^Relance envoyée le 17 nov\., toujours rien\./);
   for (const cards of [undefined, {}, { "c-dec-tom-2026-11-13": null }, { "c-dec-tom-2026-11-13": { log: "?" } }, { "c-dec-tom-2026-11-13": { log: [null, { at: "x" }] } }]) {
     const x = /** @type {any} */ ({ ...w, cards });
     assert.equal(of(x, T("2026-11-24"), "tom", "decrochage").length, 1);
@@ -645,7 +704,7 @@ test("VE-01 : une douleur forte non plus ne s'efface pas ; une fois vue, ce cont
   assert.deepEqual(of(w, T("2026-12-22"), "nadia", "decrochage"), []);
   assert.ok(!clearOf(w, T("2026-12-22"), "nadia"));
   const c = of(w, T("2026-12-28"), "nadia", "decrochage")[0];
-  assert.match(c.why, /Vu avec Nadia le 21 déc\., toujours rien\.$/);
+  assert.match(c.why, /^Vu avec Nadia le 21 déc\., toujours rien\./);
   assert.doesNotMatch(E.draftFor(w, c, T("2026-12-28")), /séance (de|du)|manqué/);
   // Suivi mis en pause entre-temps : la carte d'une douleur forte jamais vue reste.
   const paused = E.setClientStatus(form(nadia(), "nadia", FRI, { zone: "genou", score: 9 }), { clientId: "nadia", status: "en_pause" }, T(FRI, 20));
@@ -661,7 +720,7 @@ test("VE-01, C08 : après « Vu », le feu vert d'un médecin se suit jusqu'à c
   assert.ok(E.board(w, t1).follow.some(x => x.title === "Nadia attend toujours le feu vert d'un médecin"));
   assert.ok(!clearOf(w, t1, "nadia"));
   const go = E.queue(w, T("2026-12-28")).find(c => c.ref.kind === "feu_vert");
-  assert.match(sp(go?.why), /^Depuis le 18 déc\..*Vu avec Nadia le 21 déc\.$/);
+  assert.match(sp(go?.why), /^Vu avec Nadia le 21 déc\. Ses séances restent douces .* depuis le 18 déc\. /);
   const ok = E.clearHealth(w, { clientId: "nadia", by: "coach" }, T("2026-12-28", 10));
   assert.ok(!E.queue(ok, T("2026-12-28", 11), { all: true }).some(c => c.ref.kind === "feu_vert"), "feu vert reçu : fini");
   // Idées noires : une fois, une semaine après ; un deuxième contact clôt le suivi.
@@ -713,6 +772,7 @@ test("VE-13 : plusieurs bilans : chaque élève une fois, avec son nombre, et le
   for (const [id, first, n] of /** @type {[string, string, number][]} */ ([["n", "Nadia", 4], ["j", "Julie", 1], ["k", "Karim", 1]])) {
     w = join(w, id, first, "2026-11-02");
     w = { ...w, checkins: [...w.checkins, ...Array.from({ length: n }, (_, i) => /** @type {any} */ ({ id: `chk_${id}_${i}`, clientId: id, week: addDays("2026-11-09", 7 * i), status: "a_valider", metrics: {}, proposals: [] }))] };
+    if (id === "n") assert.match(sp(E.queue(w, T("2026-12-14")).find(x => x.type === "bilan")?.why), /^Nadia : environ \d+ min/, "seule : le nombre est déjà dans le titre");
   }
   const c = E.queue(w, T("2026-12-14")).find(x => x.type === "bilan");
   assert.equal(c?.title, "6 bilans à valider");

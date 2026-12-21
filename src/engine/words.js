@@ -49,6 +49,8 @@ export function jourTxt(key, ref) {
 
 /** « 150 € en retard de 12 jours » : la seule formule d'un paiement en retard. @param {number} amount @param {number} days */
 export const lateTxt = (amount, days) => `${eur(amount)} en retard de ${plural(Math.max(1, Math.round(days)), "jour")}`;
+/** Plusieurs paiements en retard d'un même élève : leur total, « 715 € en retard (13 paiements) ». @param {number} total @param {number} n */
+export const latesTxt = (total, n) => `${eur(total)} en retard (${plural(n, "paiement")})`;
 
 /** « de mardi » (moins d'une semaine d'écart), sinon « du 8 déc. ». @param {string} key @param {string} ref */
 export function deJour(key, ref) {
@@ -105,7 +107,7 @@ export function momentTxt(ts, now, tz) {
  * « le 1er janv. à 18 h 12 » (une alerte lue trois jours après dit encore quand).
  * @param {number} ts @param {number} now @param {string} tz
  */
-export function whenTxt(ts, now, tz) {
+export function signalTxt(ts, now, tz) {
   const a = dayKeyOf(ts, tz), n = gap(a, dayKeyOf(now, tz));
   if (n <= 1) return momentTxt(ts, now, tz);
   return `${n < 7 ? dayName(wdn(dn(a))) : `le ${fmtDM(a)}`} à ${fmtTime(ts, tz)}`;
