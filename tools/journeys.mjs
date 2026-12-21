@@ -5841,6 +5841,104 @@ J("C35", "coach", "Bilans au pouce : le message « Bilan validé » ne couvre ni
   });
 });
 
+J("C36", "coach", "Charges « Modifier pour Julie » : la fiche et l'éditeur montrent ses vraies charges, le coach baisse Tirage vertical (32 → 30 kg) et Fentes arrière (14 → 4 kg par haltère) ; le fil dit exactement ce qui change, et la séance de Julie les applique (NC-01)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  const P = t.page;
+  // Téléphone : un exercice s'édite dans une feuille (« Terminé ») ; grand écran : dans la colonne de droite.
+  const wide = async () => (await P.locator(".cb-ed.is-wide").count()) > 0;
+  const panel = async (/** @type {RegExp} */ re) => {
+    if (!(await wide())) return t.sheetOpen(re);
+    const r = P.locator(".cb-ed-right").first();
+    await r.locator(".cb-panel-title").filter({ hasText: nb(re) }).first().waitFor({ state: "visible", timeout: 8000 })
+      .catch(() => { throw new Check(`panneau « ${re} » non affiché à droite`); });
+    return r;
+  };
+  const done = async (/** @type {any} */ s) => { if (await wide()) return; await t.tap(/^Terminé$/, s); await t.sheetClosed(); };
+  /** Ouvre un exercice de l'éditeur, lit sa charge, en tape une autre (ou rien), et renvoie la valeur lue. */
+  const setLoad = async (/** @type {string} */ name, /** @type {string} */ field, /** @type {string|null} */ value) => {
+    await P.getByRole("button", { name: new RegExp(`^${reEsc(name)} : `) }).locator("visible=true").first().click()
+      .catch(() => { throw new Check(`exercice « ${name} » introuvable dans l'éditeur`); });
+    const s = await panel(new RegExp(`^${reEsc(name)}`));
+    const f = s.getByRole("textbox", { name: field, exact: true }).locator("visible=true").first();
+    await f.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check(`champ « ${field} » introuvable pour ${name}`); });
+    const was = await f.inputValue();
+    if (value !== null) await f.fill(value);
+    return { s, was };
+  };
+  const julieMsgs = () => t.world(w => w.messages.filter(m => m.clientId === "julie" && m.at > Date.now() - 30 * 60000 && m.from !== "eleve").map(m => m.text));
+  const WANT = "Ton programme a été modifié par Léa : Séance B : Tirage vertical 32 kg → 30 kg ; Séance B : Fentes arrière 14 kg → 4 kg par haltère. Effet à ta prochaine séance.";
+
+  await t.step("fiche de Julie › Programme : ses charges de la prochaine séance (32 kg, 14 kg par haltère), pas celles du modèle", async () => {
+    await t.openClient("Julie");
+    await t.ficheTab("Programme");
+    await t.see(/Modifier pour Julie/);
+    await P.locator("li.ca-ses > button.row").filter({ has: P.locator(".title", { hasText: /^Séance B$/ }) }).first().click()
+      .catch(() => { throw new Check("« Séance B » introuvable dans l'onglet Programme de Julie"); });
+    await P.locator("li.ca-item").first().waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("« Séance B » ne s'ouvre pas"); });
+    const names = await P.locator("li.ca-item").evaluateAll(ls => ls.map(l => (/** @type {HTMLElement} */ (l)).innerText.replace(/\s+/g, " ").trim()));
+    const tir = names.find(n => /^Tirage vertical /.test(n)) || "", fen = names.find(n => /^Fentes arrière /.test(n)) || "";
+    ok(/32\s?kg/.test(tir), `Tirage vertical dans la fiche : « ${tir} » (32 kg attendus)`);
+    ok(/14\s?kg par haltère/.test(fen), `Fentes arrière dans la fiche : « ${fen} » (14 kg par haltère attendus)`);
+    ok(!/28\s?kg/.test(tir) && !/\b6\s?kg/.test(fen), `la fiche montre encore les charges du modèle : « ${tir} » / « ${fen} »`);
+  });
+  await t.step("« Modifier pour Julie » : 32 → 30 kg et 14 → 4 kg par haltère, avec l'aide qui dit ce que Julie fera", async () => {
+    await t.tap(/^Modifier pour Julie$/);
+    await P.waitForFunction(() => /#\/coach\/programme\//.test(location.hash), null, { timeout: 8000 }).catch(() => { throw new Check("« Modifier pour Julie » n'ouvre pas l'éditeur de son programme"); });
+    await t.settle();
+    let r = await setLoad("Tirage vertical", "Charge en kilos", "30");
+    ok(r.was === "32", `le champ de Tirage vertical montrait « ${r.was} » au lieu de 32`);
+    await t.see(/Julie fera 30 kg à sa prochaine séance, au lieu de 32 kg\. Ensuite, sa progression repartira de ce que Julie aura fait\./);
+    await t.shot("aide-30kg");
+    await done(r.s);
+    r = await setLoad("Fentes arrière", "Charge en kilos, par haltère", "4");
+    ok(r.was === "14", `le champ de Fentes arrière montrait « ${r.was} » au lieu de 14`);
+    await t.see(/Julie fera 4 kg par haltère à sa prochaine séance, au lieu de 14 kg par haltère\./);
+    await done(r.s);
+    await t.see(/Modifications non enregistrées/);
+  });
+  await t.step("« Enregistrer » : « Julie voit ces changements à sa prochaine séance. » et un seul message, exact, dans son fil", async () => {
+    const before = (await julieMsgs()).length;
+    await t.tap(/^Enregistrer$/);
+    await t.toast(/^Enregistré\. Julie voit ces changements à sa prochaine séance\./);
+    const msgs = await julieMsgs();
+    ok(msgs.length === before + 1, `${msgs.length - before} message(s) ajouté(s) au fil de Julie (1 attendu)`);
+    ok(msgs[msgs.length - 1] === WANT, `message du fil : « ${msgs[msgs.length - 1]} »`);
+  });
+  await t.step("rouvert : 30 et 4, « Charge que tu as choisie » ; 4 → 5 → 4 ne laisse rien à enregistrer", async () => {
+    let r = await setLoad("Tirage vertical", "Charge en kilos", null);
+    ok(r.was === "30", `après enregistrement, Tirage vertical montre « ${r.was} » (30 attendu)`);
+    await t.see(/Charge que tu as choisie pour la prochaine séance de Julie\./);
+    await done(r.s);
+    r = await setLoad("Fentes arrière", "Charge en kilos, par haltère", "5");
+    ok(r.was === "4", `après enregistrement, Fentes arrière montre « ${r.was} » (4 attendu)`);
+    await done(r.s);
+    await t.see(/Modifications non enregistrées/);
+    r = await setLoad("Fentes arrière", "Charge en kilos, par haltère", "4");
+    await done(r.s);
+    await t.notSee(/Modifications non enregistrées/, "remettre 4 laisse une modification à enregistrer");
+  });
+  await t.step("côté Julie : l'aperçu de sa séance dit « Charge choisie par Léa » (30 kg ; 4 kg par haltère)", async () => {
+    await t.pickStudent("Julie");
+    await t.tap(/^Commencer$/);
+    await t.see(/Charge choisie par Léa : 30 kg\./, { msg: "l'aperçu de Julie ne montre pas 30 kg choisis par Léa pour Tirage vertical" });
+    await t.see(/Charge choisie par Léa : 4 kg par haltère\./, { msg: "l'aperçu de Julie ne montre pas 4 kg par haltère choisis par Léa pour Fentes arrière" });
+    await t.notSee(/14 kg par haltère/, "l'aperçu de Julie montre encore 14 kg par haltère");
+    await t.shot("apercu-julie");
+  });
+  await t.step("enregistré : après rechargement, le programme de Julie garde 30 et 4, notés comme choix du coach", async () => {
+    await t.reload();
+    const r = await t.saved("demo", w => {
+      const c = w.clients.find(x => x.id === "julie"); const p = w.programs.find(x => x.id === c.programId);
+      const items = p.sessions.flatMap(s => s.blocks.flatMap(b => b.items || []));
+      const pick = n => { const it = items.find(i => i.name === n); return it ? { kg: it.kg, at: typeof it.kgAt === "number" } : null; };
+      return { tir: pick("Tirage vertical"), fen: pick("Fentes arrière") };
+    });
+    ok(r.tir && r.tir.kg === 30 && r.tir.at, `Tirage vertical enregistré : ${JSON.stringify(r.tir)}`);
+    ok(r.fen && r.fen.kg === 4 && r.fen.at, `Fentes arrière enregistrée : ${JSON.stringify(r.fen)}`);
+  });
+});
+
 /* ============================== Exécution ============================== */
 
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type", "cache-control": "no-store" };
