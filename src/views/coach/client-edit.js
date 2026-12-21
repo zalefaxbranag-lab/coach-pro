@@ -17,6 +17,7 @@ import { useConfirm, useToast } from "../../ui/screen.js";
 import { storedWelcome, welcomeFor, withWelcome } from "../shared/invite-link.js";
 import { LEVEL_INFO } from "./invite-data.js";
 import { deNom } from "./queue-logic.js";
+import { countRule, invitedHere } from "./money-words.js";
 import { TAP_GUARD_MS } from "./client-status.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
@@ -86,18 +87,14 @@ export function saveFiche(w, c, patch, now) {
 }
 
 /**
- * Ce que l'argent devient avec ce format, si la formule compte les séances. Règle lue dans le moteur : avec `countsAlone`
- * (lot argent), une séance terminée par l'élève se compte toute seule ; sans lui, seulement quand le coach la note.
- * @param {Client} c @param {Format} format @param {string} first
+ * Ce qui se compte tout seul avec cette fiche, si la formule compte les séances : la phrase de la carte « Formule et tarif »
+ * (`countRule`), qui dit aussi, pour un élève invité, qu'une séance faite sur son téléphone n'arrive pas ici.
+ * @param {World} w @param {Client} c élève avant le changement @param {Client} f sa fiche @param {string} who
  */
-function moneyRule(c, format, first) {
+const moneyRule = (w, c, f, who) => {
   const b = c.billing;
-  if (!b || (b.formula !== "forfait" && !(b.formula === "seance" && b.price > 0))) return "";
-  const does = b.formula === "forfait" ? "se décompte du forfait" : "s'ajoute à ses paiements";
-  if (typeof (/** @type {any} */ (E).countsAlone) !== "function") return `Son tarif reste le même : une séance ${does} quand tu la notes.`;
-  if (format === "distance") return `Son tarif reste le même : chaque séance que ${first} termine dans son app ${does}.`;
-  return `Son tarif reste le même : ${format === "hybride" ? "chaque séance d'un jour avec toi" : "chaque séance avec toi"} ${does}.`;
-}
+  return b && (b.formula === "forfait" || b.price > 0) ? countRule(b.formula, f.format || "distance", { who, days: f.coachDays, demo: invitedHere(w, c) ? "fiche" : false }) : "";
+};
 
 /**
  * Ce que l'enregistrement fera, en phrases courtes, d'après la commande jouée à blanc.
@@ -116,8 +113,8 @@ export function ficheEffects(w, c, patch, now, waiting) {
     const days = next.format === "hybride" && next.coachDays ? next.coachDays.map(d => `du ${dayName(d)}`) : [];
     const who = next.format === "presentiel" ? "ses séances se font avec toi" : next.format !== "hybride" ? `${first} s'entraîne sans toi` : days.length ? `ses séances ${joinFr(days)} se font avec toi` : "plus aucun jour fixe avec toi";
     if (!waiting) out.push({ icon: "calendar", text: `Dès aujourd'hui, ${who}. Les semaines passées ne changent pas.` });
-    const money = patch.format ? moneyRule(c, next.format || "distance", first) : "";
-    if (money) out.push({ icon: "wallet", text: money });
+    const money = moneyRule(w, c, next, first);
+    if (money && money !== moneyRule(w, c, c, first)) out.push({ icon: "wallet", text: `Son tarif reste le même. ${money}` });
     const program = E.programFor(w, c.id), sc = program ? E.scheduleOf(program) : null;
     const none = sc && sc.mode === "fixe" && next.format === "hybride" ? (next.coachDays || []).filter(d => !(sc.days || []).includes(d)) : [];
     if (none.length) out.push({ icon: "info", text: `Pas de séance ${joinFr(none.map(d => `le ${dayName(d)}`))} dans son programme : pense à changer ses jours, onglet « Programme ».` });

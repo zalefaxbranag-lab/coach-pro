@@ -228,7 +228,7 @@ export function logCostText(client, date) {
   const b = client.billing || /** @type {any} */ ({});
   const ch = absenceCharge(client, date), u = forfaitUsage(b);
   if (ch && ch.by === "paiement") {
-    return ch.paid ? `Déjà payée avec l'absence de ce jour-là (${eur(ch.amount)}) : rien de plus n'est demandé.`
+    return ch.paid ? `Déjà payée pour ce jour-là (${eur(ch.amount)}) : rien de plus n'est demandé.`
       : `Le paiement de ${eur(ch.amount)} de l'absence devient celui de la séance : rien de plus n'est demandé.`;
   }
   if (ch) return `Déjà décomptée du forfait avec l'absence de ce jour-là : rien de plus${u ? ` (${u.used} sur ${u.total})` : ""}.`;

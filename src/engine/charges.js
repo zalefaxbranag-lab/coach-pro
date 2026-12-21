@@ -22,11 +22,11 @@
 import { setClient } from "../lib/store.js";
 import { plural } from "../lib/format.js";
 import { fmtDM } from "../lib/dates.js";
-import { moveAt, scheduleOf } from "./agenda.js";
+import { moveAt, scheduleAt } from "./agenda.js";
 import { dueSuspended, settledAhead } from "./pause.js";
 import { forfaitCounted, forfaitUsage, forfaitUnit } from "./forfait.js";
 import { cents, paymentsOf, payFor, dueCovered, dueDayOf, nextDueAfter, deMoisOf, restLabel } from "./payments.js";
-import { clientOf, daysOf, programFor, isKey, isNum, inPersonOn, logsOf, setsOf, countsForAgenda, logDays, wdn, dn, gap, shift } from "./util.js";
+import { clientOf, daysOf, programOn, ficheAt, isKey, isNum, inPersonOn, logsOf, setsOf, countsForAgenda, logDays, wdn, dn, gap, shift } from "./util.js";
 import { arr, newId } from "./ops.js";
 
 /** @typedef {import("../lib/types.js").World} World */
@@ -202,7 +202,9 @@ export function sessionCharge(c, log, date) {
  *   l'ancien (rien si la formule a changé) ;
  * - facturée à la séance : son paiement « en attente » est retiré, et ce qui en restait dû aussi.
  * Elle n'efface JAMAIS un paiement déjà encaissé, même en partie : cet argent a été reçu, il reste dans les revenus et dans
- * l'export ; c'est au coach de le rembourser ou de le supprimer lui-même depuis la fiche. Rien de compté : même monde.
+ * l'export ; c'est au coach de le rembourser ou de le supprimer lui-même depuis la fiche. Rien de compté : même monde. Séance
+ * retirée (pas seulement rouverte) : cet argent vaut pour ce jour-là, comme une absence déjà payée ; renotée, ou facturée en
+ * absence, la séance de ce jour n'est pas redemandée (`absenceCharge`).
  * L'absence que la séance avait remplacée n'est pas recomptée : la carte revient dans la file, le coach choisit.
  * @param {World} w @param {string} clientId @param {string} logId @returns {World}
  */
@@ -214,8 +216,13 @@ export function releaseSession(w, clientId, logId) {
   const ch = sessionCharge(c, f ? f.log : /** @type {any} */ ({ id: logId }), f ? f.date : "");
   if (!ch) return w;
   if (ch.by === "paiement") {
-    const drop = new Set(ch.payments.filter(p => p.status !== "paye").map(p => p.id));
-    return drop.size ? mapPayments(w, c.id, list => list.filter(p => !(p && drop.has(p.id)))) : w;
+    const own = new Map(ch.payments.map(p => [p.id, p.status === "paye"])), open = !!f && f.log.status === "en_cours";
+    if (open && ![...own.values()].includes(false)) return w;
+    return mapPayments(w, c.id, list => list.filter(p => !(p && own.get(p.id) === false)).map(p => {
+      if (!p || !own.has(p.id) || open) return p;
+      const { logId: gone, ...same } = p;
+      return { ...same, kind: /** @type {const} */ ("absence"), of: f ? f.date : payFor(c, p).of || p.date };
+    }));
   }
   return setClient(w, c.id, x => ({ ...x, billing: withCount(x.billing, n => {
     n.counted = n.counted.filter(id => id !== logId);
@@ -229,14 +236,17 @@ export function releaseSession(w, clientId, logId) {
  * Une séance que l'élève termine dans son app compte-t-elle toute seule ? À distance : toujours. Avec le coach : les jours
  * prévus avec lui (jours `coachDays` d'un hybride, jours d'entraînement d'un élève en présentiel, une séance déplacée
  * gardant le présentiel de son jour d'origine). Jours inconnus (hybride sans jours choisis, rythme libre) : toujours.
+ * Format, jours avec le coach et planning de ce jour-là (`ficheAt`, `scheduleAt`) : en changer ensuite ne propose pas de
+ * facturer une séance d'avant, faite seul un jour sans rendez-vous (C17).
  * @param {World} w @param {Client} c @param {string} date
  */
 export function countsAlone(w, c, date) {
-  if (c.format !== "presentiel" && c.format !== "hybride") return true;
+  const f = ficheAt(c, date);
+  if (f.format !== "presentiel" && f.format !== "hybride") return true;
   const m = moveAt(daysOf(w, c.id), date);
   const from = m && m.kind === "in" ? m.from : null;
-  if (c.format === "hybride") return !(Array.isArray(c.coachDays) && c.coachDays.length) || inPersonOn(c, date, from);
-  const sc = scheduleOf(programFor(w, c.id));
+  if (f.format === "hybride") return !(Array.isArray(f.coachDays) && f.coachDays.length) || inPersonOn(c, date, from);
+  const sc = scheduleAt(programOn(w, c.id, date), date);
   return sc.mode !== "fixe" || !!from || sc.days.includes(wdn(dn(date)));
 }
 
