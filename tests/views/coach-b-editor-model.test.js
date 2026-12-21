@@ -482,12 +482,12 @@ test("éditeur : enregistrer un brouillon ne remet jamais un ancien jour de déb
   assert.equal(/** @type {any} */ (programToSave({ ...draft, name: "  " })).name, "Programme sans nom");
 });
 
-test("charges par main : « 12 kg par main » pour un exercice aux haltères, rien d'autre ne change", async () => {
+test("charges par haltère : « 12 kg par haltère » pour un exercice aux haltères (les mots de l'élève), rien d'autre ne change", async () => {
   const { perHandText } = await import("../../src/views/coach/editor-plan.js");
   const { isPerHand } = await import("../../src/domain/exercises.js");
   assert.equal(isPerHand("fentes-marchees"), true);
-  assert.equal(perHandText("3 × 10 · 12 kg · repos 1 min 30", "fentes-marchees"), "3 × 10 · 12 kg par main · repos 1 min 30");
-  assert.equal(perHandText("3 × 10 · 12,5 kg", "developpe-couche-halteres"), "3 × 10 · 12,5 kg par main");
+  assert.equal(perHandText("3 × 10 · 12 kg · repos 1 min 30", "fentes-marchees"), "3 × 10 · 12 kg par haltère · repos 1 min 30");
+  assert.equal(perHandText("3 × 10 · 12,5 kg", "developpe-couche-halteres"), "3 × 10 · 12,5 kg par haltère");
   assert.equal(perHandText("4 × 6 · 60 kg", "squat"), "4 × 6 · 60 kg", "barre : charge totale");
   assert.equal(perHandText("3 × 10 · 75 % du max", "fentes-marchees"), "3 × 10 · 75 % du max");
   assert.equal(perHandText("3 × 10 · 12 kg", undefined), "3 × 10 · 12 kg");

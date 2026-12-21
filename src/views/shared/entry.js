@@ -57,6 +57,17 @@ export function Entry() {
       .catch(e => { logError("accueil-espaces", e); if (alive) setFound("error"); });
     return () => { alive = false; };
   }, [check]);
+  // Le temps de lire ce qui est rangé (quelques millisecondes), l'accueil reste en place mais invisible : les portes
+  // n'apparaissent qu'une fois justes. Sinon « Reprendre mon app » s'insérait au-dessus de « Je suis coach » un instant
+  // après l'affichage, et un doigt rapide touchait la mauvaise porte. Une lecture qui traîne n'y laisse pas l'écran
+  // vide : au bout d'une seconde, l'accueil s'affiche tel quel.
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    setWaited(false);
+    const t = setTimeout(() => setWaited(true), 1000);
+    return () => clearTimeout(t);
+  }, [check]);
+  const settling = found === null && !waited;
   const known = found === "error" ? null : found;
   const demo = !!known?.demo, solo = !!known?.solo, link = known ? known.link : null;
   useEffect(() => {
@@ -79,7 +90,7 @@ export function Entry() {
   // Le temps de savoir s'il faut reprendre une app : l'écran d'attente, pas la vitrine des coachs.
   if (leaving || (resume && found === null)) return html`<${Boot} />`;
   return html`<div class="scroll">
-    <main class="entry">
+    <main class="entry" aria-busy=${settling ? "true" : "false"} style=${settling ? "visibility:hidden" : ""}>
       <div class="hstack" style="--gap:12px">
         <div class="app-logo" aria-hidden="true">é</div>
         <div class="stack" style="--gap:0">

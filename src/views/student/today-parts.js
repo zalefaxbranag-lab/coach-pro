@@ -9,6 +9,7 @@ import { haptic } from "../../lib/haptics.js";
 import { cap, kg as fmtKg, num, plural } from "../../lib/format.js";
 import { addDays, diffDays, fmtAgo, fmtTime, isKey } from "../../lib/dates.js";
 import * as E from "../../engine/index.js";
+import { getExercise } from "../../domain/exercises.js";
 import { Button, Card, IconButton, Input, Notice, ProgressBar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
@@ -40,11 +41,14 @@ export const ENERGY = [
   { value: 2, label: "Moyenne", icon: "activity" },
   { value: 3, label: "Haute", icon: "zap" },
 ];
-/** Résumé d'une forme en mots : « Bien dormi · énergie haute · pas de douleur ». @param {import("../../lib/types.js").Readiness} r */
+/**
+ * Résumé d'une forme en mots : « Bien dormi · énergie haute · pas de douleur » ; « Moyen » se lit « Sommeil moyen »
+ * (seul, « Moyen » ne dit pas de quoi il s'agit, NE-10). @param {import("../../lib/types.js").Readiness} r
+ */
 export function readinessWords(r) {
   const s = SLEEP.find(x => x.value === r.sleep), e = ENERGY.find(x => x.value === r.energy);
   const pain = r.pain && r.pain.score > 0 ? `douleur ${E.zoneAu(r.pain.zone)} (${r.pain.score}/10)` : "pas de douleur";
-  return [s ? s.label : "", e ? `énergie ${e.label.toLowerCase()}` : "", pain].filter(Boolean).join(" · ");
+  return [s ? (s.value === 2 ? "Sommeil moyen" : s.label) : "", e ? `énergie ${e.label.toLowerCase()}` : "", pain].filter(Boolean).join(" · ");
 }
 
 /* ================= Forme du jour, en trois touches ================= */
@@ -138,7 +142,9 @@ export function ReadinessQuick({ base, me, plan, compact = false }) {
 /* ================= Reçus ================= */
 
 /**
- * Ce que le moteur a décidé ces 7 derniers jours (avec sa raison) ; les décisions d'organisation sont annulables.
+ * Ce que le moteur a décidé ces 7 derniers jours (avec sa raison) ; les décisions d'organisation sont annulables, et le
+ * bouton dit ce qu'il fait (« Remettre la séance B », « Remettre « Presse à cuisses » », EN-01). Une adaptation de sécurité
+ * (zone à ménager, douleur) n'en a jamais : le moteur la refuse (`E.canUndo`).
  * `agenda` : celui de la carte du jour, pour qu'aucun reçu n'annonce une séance aujourd'hui quand la journée est bloquée.
  * @param {{ me: Client, w: World, now: number, agenda?: { today: any } | null }} p
  */
@@ -151,13 +157,14 @@ export function Receipts({ me, w, now, agenda }) {
   const list = receiptsShown(E.receiptsFor(w, me.id, now).filter(r => r.decision.kind !== "journee_recalculee"), today, me, { blocked: blockedToday(agenda) });
   if (!list.length) return null;
   const shown = all ? list : list.slice(0, 3);
-  /** @param {string} id */
-  const undo = id => {
+  /** @param {import("../../lib/types.js").Decision} d */
+  const undo = d => {
     const at = Date.now();
-    const token = store.update("Décision annulée", x => E.undoDecision(x, { decisionId: id, by: "eleve" }, at));
-    if (!token) { toast("Impossible d'annuler cette décision.", { tone: "danger" }); return; }
+    const u = undoWords(d);
+    const token = store.update(u.label, x => E.undoDecision(x, { decisionId: d.id, by: "eleve" }, at));
+    if (!token) { toast("Impossible de revenir en arrière ici.", { tone: "danger" }); return; }
     haptic("ok");
-    toast("Décision annulée : ton planning est revenu comme avant.", { icon: "undo-2", undo: () => store.revert(token) });
+    toast(u.done, { icon: "undo-2", undo: () => store.revert(token) });
   };
   return html`<section class="section" aria-labelledby="sa-rec-h">
     <div class="section-head"><h2 class="h3" id="sa-rec-h">Ce qui a bougé</h2>${list.length > 3 && html`<button type="button" class="sa-link" onClick=${() => setAll(!all)}>${all ? "Moins" : `Tout (${list.length})`}</button>`}</div>
@@ -168,11 +175,37 @@ export function Receipts({ me, w, now, agenda }) {
           <span class="title wrap-any">${v.title}</span>
           <span class="subline wrap-any">${v.text}</span>
           <span class="xs muted">${v.past ? "" : fmtAgo(r.decision.at, now)}${r.decision.status === "annulee" ? `${v.past ? "" : " · "}annulée` : ""}</span>
+          ${r.canUndo && html`<span class="sa-receipt-undo"><${Button} kind="ghost" size="s" icon="undo-2" onClick=${() => undo(r.decision)}>${undoWords(r.decision).label}<//></span>`}
         </span>
-        ${r.canUndo && html`<${Button} kind="ghost" size="s" icon="undo-2" onClick=${() => undo(r.decision.id)}>Annuler<//>`}
       </div>`; })}
     </div>
   </section>`;
+}
+
+/**
+ * Ce que fait « Annuler » d'un reçu, en clair (EN-01) : le libellé du bouton et ce que dit le toast ensuite. Jamais un
+ * « Annuler » nu, qu'on lirait comme « fermer ce message ».
+ * @param {import("../../lib/types.js").Decision} d @returns {{ label: string, done: string }}
+ */
+export function undoWords(d) {
+  const data = /** @type {any} */ (d.data || {});
+  const name = typeof data.name === "string" && data.name ? data.name : "";
+  switch (d.kind) {
+    case "exercice_remplace": case "exercice_retire": {
+      // Ce qui revient : le remplacement d'avant s'il y en avait un (variante pour le genou…), sinon l'exercice prévu.
+      const prev = data.prev && typeof data.prev === "object" ? data.prev : null;
+      if (prev && !prev.to) return { label: "Revenir en arrière", done: "Retour en arrière : l'exercice est de nouveau retiré pour aujourd'hui." };
+      const ex = getExercise(prev ? prev.to : typeof data.from === "string" ? data.from : "");
+      const was = ex ? ex.name : d.title.replace(/ → .*$/, "").replace(/ retiré aujourd'hui$/, "");
+      return { label: `Remettre « ${was} »`, done: `« ${was} » revient dans ta séance.` };
+    }
+    case "seance_decalee": return { label: "Passer à la suivante", done: `${name ? cap(E.laSeance(name)) : "La séance"} n'est plus décalée : on passe à la suivante.` };
+    case "seance_sautee": return { label: `Décaler ${name ? E.laSeance(name) : "la séance"}`, done: `${name ? cap(E.laSeance(name)) : "La séance"} passe à ta prochaine séance.` };
+    case "rattrapage_propose": return { label: "Pas de rattrapage", done: "Pas de rattrapage : on continue avec la suite du programme." };
+    case "seance_retiree": return { label: `Remettre ${name ? E.laSeance(name) : "la séance"}`, done: `${name ? cap(E.laSeance(name)) : "La séance"} revient dans ton planning.` };
+    case "seance_express": return { label: "Faire la séance entière", done: "Séance entière : la version courte est retirée." };
+    default: return { label: "Revenir en arrière", done: "C'est fait : ton planning est revenu comme avant." };
+  }
 }
 
 /**

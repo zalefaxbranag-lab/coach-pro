@@ -105,12 +105,35 @@ test("séance faite, jour passé ou trop loin : rien à proposer", () => {
   assert.equal(moveWay(fresh, alex(fresh), "2026-12-18", T(WED, 9), true), null, "à plus de 13 jours");
 });
 
-test("messages déjà écrits pour le coach", () => {
+test("messages déjà écrits pour le coach : les jours en clair, vrais même envoyés plus tard (EN-19)", () => {
   assert.equal(askText({ kind: "ask", name: "Séance B", inPerson: true }, WED, WED),
-    `Je ne pourrai pas être là pour notre séance d'aujourd'hui (Séance B). Peut-on la déplacer${NB}?`);
+    `Je ne pourrai pas être là pour notre séance du mercredi 2 décembre (Séance B). Peut-on la déplacer${NB}?`);
   assert.equal(askText({ kind: "ask", name: "Séance B", inPerson: true }, "2026-12-04", WED),
-    `Je ne pourrai pas être là pour notre séance de vendredi (Séance B). Peut-on la déplacer${NB}?`);
-  assert.match(askText({ kind: "ask", name: "Séance B", inPerson: false }, WED, WED), /^Je ne pourrai pas faire ma séance d'aujourd'hui \(Séance B\), et je n'ai aucun jour libre/);
-  assert.equal(movedText("Séance B", WED, "2026-12-05", WED), `J'ai changé le jour de ma séance (Séance B)${NB}: je la ferai samedi au lieu d'aujourd'hui.`);
-  assert.equal(movedText("Séance B", "2026-12-04", "2026-12-17", WED), `J'ai changé le jour de ma séance (Séance B)${NB}: je la ferai le 17 déc. au lieu de vendredi.`);
+    `Je ne pourrai pas être là pour notre séance du vendredi 4 décembre (Séance B). Peut-on la déplacer${NB}?`);
+  assert.match(askText({ kind: "ask", name: "Séance B", inPerson: false }, WED, WED), /^Je ne pourrai pas faire ma séance du mercredi 2 décembre \(Séance B\), et je n'ai aucun jour libre/);
+  assert.equal(movedText("Séance B", WED, "2026-12-05", WED), `J'ai changé le jour de ma séance (Séance B)${NB}: je la ferai samedi 5 décembre au lieu de mercredi 2 décembre.`);
+  assert.equal(movedText("Séance B", "2026-12-04", "2026-12-17", WED), `J'ai changé le jour de ma séance (Séance B)${NB}: je la ferai jeudi 17 décembre au lieu de vendredi 4 décembre.`);
+  // Aucun jour relatif : le même message, qu'il parte aujourd'hui ou dans trois jours.
+  for (const t of [askText({ kind: "ask", name: "A", inPerson: true }, WED, WED), movedText("A", WED, "2026-12-03", WED)]) {
+    assert.doesNotMatch(t, /aujourd'hui|demain|hier/, t);
+  }
+  assert.equal(movedText("A", "2026-12-21", "2026-12-22", "2026-12-21"), movedText("A", "2026-12-21", "2026-12-22", "2026-12-24"));
+  assert.match(movedText("A", "2026-12-31", "2027-01-01"), /je la ferai vendredi 1er janvier au lieu de jeudi 31 décembre\.$/);
+});
+
+test("« Finalement, je la fais aujourd'hui » : le geste qui remet la séance, dit depuis aujourd'hui (EN-13)", async () => {
+  const { backLabel } = await import("../../src/views/student/move-entry.js");
+  assert.equal(backLabel(WED, WED), "Finalement, je la fais aujourd'hui");
+  assert.equal(backLabel("2026-12-04", WED), "Finalement, je la garde vendredi");
+  // La commande de retour du moteur : déplacée de mercredi à jeudi, puis remise à mercredi.
+  let w = world();
+  const now = T(WED, 9);
+  const opt = E.moveOptions(w, "alex", WED, now, "eleve");
+  assert.ok(opt && opt.to.length, "mercredi peut changer de jour");
+  const to = /** @type {string} */ (opt && opt.to[0]);
+  w = E.moveSession(w, { clientId: "alex", from: WED, to, by: "eleve" }, now);
+  assert.deepEqual(E.moveBack(w, "alex", to, now, "eleve"), { from: to, to: WED });
+  const back = E.unmoveSession(w, { clientId: "alex", date: to, by: "eleve" }, now + 60000);
+  assert.notEqual(back, w);
+  assert.equal(E.agendaFor(back, "alex", now + 60000).today.kind, "seance", "la séance est revenue à aujourd'hui");
 });

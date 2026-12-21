@@ -342,7 +342,7 @@ const HOWTO = Object.freeze({
   ], "Garder les fesses en l'air : le corps n'est plus aligné.",
   "Pompes plus faciles, pour prendre de la force avant les pompes complètes."],
   "pompes-inclinees": [[
-    "Mains sur un banc, une chaise calée ou une table stable, corps droit, pieds au sol.",
+    "Mains sur une table ou un plan de travail stable, corps droit, pieds au sol.",
     "Descends la poitrine vers le bord, coudes à environ 45° du corps.",
     "Pousse pour remonter. Plus les mains sont hautes, plus c'est facile.",
   ], "Laisser le bassin tomber ou avancer la tête vers le bord.",

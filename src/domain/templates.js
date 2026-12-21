@@ -85,8 +85,9 @@ export const TEMPLATES = [
       schedule: { mode: "fixe", days: [1, 3, 5] },
       weeks: 8,
       notes:
-        "Trois séances complètes par semaine, un jour de repos entre deux. Garde toujours 2 ou 3 répétitions en réserve. " +
-        "Quand toutes tes séries atteignent le haut de la fourchette, ajoute un peu de charge.",
+        "Trois séances par semaine, avec un jour de repos entre deux. Sur chaque série, arrête-toi quand tu pourrais " +
+        "encore en faire 2 ou 3 : c'est un effort, jamais une souffrance. Quand il est temps d'ajouter un peu de poids, " +
+        "l'appli te le propose.",
     },
     [
       ses("Séance A", "Corps entier", [

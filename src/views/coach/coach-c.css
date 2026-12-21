@@ -229,3 +229,32 @@
 }
 /* Activité › Par élève : les filtres passent à la ligne plutôt que de sortir de l'écran (compteurs toujours visibles). */
 .cc-act .chips { flex-wrap: wrap; overflow: visible; }
+
+/* lot coach-biz */
+/* Activité : chiffres à chasse fixe sur tout l'écran. Le séparateur des milliers (espace fine insécable, `eur()`) y
+   reste visible partout : « 1 620 € » dans la légende comme dans les chiffres du mois, jamais « 1620 € » (CR-20). */
+.cc-act { font-variant-numeric: tabular-nums; }
+/* Invitations pas encore ouvertes : dites à part, sous les chiffres du mois, où elles ne comptent pas (CR-04). */
+.cc-invites { display: flex; align-items: flex-start; gap: 8px; margin: 12px 4px 0; color: var(--text-2); }
+.cc-invites svg { flex: none; margin-top: 1px; color: var(--info); }
+/* Première séance en version découverte, dite au coach : formulaire d'invitation et écran de partage (CR-09). */
+.cc-disco { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 10px 12px; border-radius: var(--r-s, 12px); background: var(--info-bg); color: var(--text); }
+.cc-disco svg { flex: none; margin-top: 2px; color: var(--info); }
+/* « Voir ce que reçoit … » : l'écran de l'élève dans une feuille, à la taille d'un téléphone (CR-10). Sur un petit
+   écran, il garde la hauteur d'un téléphone (la feuille défile) plutôt que d'être écrasé. */
+.sheet .sheet-body:has(> .cc-peek) { display: flex; flex-direction: column; padding: 0 12px 12px; }
+.cc-peek { flex: 1 0 auto; display: flex; flex-direction: column; gap: 8px; }
+.cc-peek-lead { margin: 0 8px; }
+.cc-peek-frame { flex: 1 0 auto; height: 0; min-height: 450px; width: 100%; max-width: 420px; margin: 0 auto; position: relative; overflow: hidden; border-radius: 24px; border: 1px solid var(--line); background: var(--bg); --safe-t: 0px; --safe-b: 0px; }
+/* Petit écran : la place va à l'écran de l'élève ; seule reste la ligne qui dit que rien n'est gardé. */
+@container screen (max-width: 759px) { .cc-peek-real { display: none; } }
+
+/* lot v3-coach-suivi */
+/* Juste après « Reprendre le suivi » : une couche transparente absorbe, 400 ms, un second toucher involontaire (il ne
+   tombe jamais sur ce qui apparaît dessous). */
+.ca-tapguard { position: fixed; inset: 0; z-index: 2147483000; background: transparent; }
+/* Feuille de pause : l'argent pendant la pause, avec son icône (NC-08). */
+.ca-pause-money { display: flex; align-items: flex-start; gap: 8px; color: var(--text-2); }
+.ca-pause-money svg { flex: none; margin-top: 2px; }
+/* Activité : les échéances suspendues par une pause, dites sous les chiffres du mois (NC-08). */
+.cc-held svg { color: var(--text-2); }

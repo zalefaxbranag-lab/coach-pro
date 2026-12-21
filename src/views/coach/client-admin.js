@@ -6,13 +6,13 @@ import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtShort, fmtDM, fmtLong, dayKey, fmtAgo, isKey } from "../../lib/dates.js";
 import { eur, parseEuros, num, joinFr, plural } from "../../lib/format.js";
-import { editPayment, removePayment, addPayment, setBilling, renewForfait, syncBilling, awaitingInvite, daysOf, addNote, removeNote, editNote, todayOf, tzOf, coachTzOf, updateClient, nutritionModeOf, coachTargetsOf, nutritionFor, PAY_METHODS } from "../../engine/index.js";
+import { editPayment, removePayment, addPayment, setBilling, renewForfait, syncBilling, awaitingInvite, daysOf, addNote, removeNote, editNote, todayOf, tzOf, coachTzOf, updateClient, nutritionModeOf, coachTargetsOf, nutritionFor, PAY_METHODS, forfaitUsedText } from "../../engine/index.js";
 import { Button, IconButton, Status, ProgressBar, Field, Input, TextArea, Segmented, Choices, Stepper, Notice, List, ToggleRow, Chip, Chips } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useConfirm } from "../../ui/screen.js";
 import { FORMULA_LABEL, PAY_STATUS, deNom, queNom } from "./queue-logic.js";
-import { forfaitCount, FORFAIT_SOON_LEFT, statusOf, isLate, payStatusText, PAY_METHOD_LABEL, methodPhrase, amountDoubt, cents } from "./activity-data.js";
+import { forfaitCount, FORFAIT_SOON_LEFT, statusOf, isLate, payStatusText, PAY_METHOD_LABEL, methodPhrase, amountDoubt, cents, pauseMoneyText, pastPauseDues } from "./activity-data.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -111,7 +111,7 @@ const domOf = key => Number(String(key).slice(8, 10));
 /** Point final, sauf après une abréviation (« 20 déc. ») : jamais « déc.. ». @param {string} s */
 const dot = s => (/[.!?…]$/.test(s) ? s : `${s}.`);
 /** Séances du forfait (le compte de l'écran Activité) ; zéros hors forfait. @param {any} b */
-const forfaitNums = b => forfaitCount(b) || { total: 0, used: 0, left: 0, over: 0 };
+const forfaitNums = b => forfaitCount(b) || { total: 0, used: 0, left: 0, over: 0, absences: 0 };
 /**
  * Montant saisi en euros, de 0 à 100 000 ; sinon null. « 1.500 » et « 1 500 » font 1 500 €, « 59,90 » 59,90 €,
  * « 1e3 » est refusé (voir parseEuros). @param {string} s
@@ -122,7 +122,7 @@ export function amountHelp(text) {
   const t = String(text || "").trim();
   if (!t) return { hint: null, error: null };
   const n = euros(t);
-  if (n === null) return { hint: null, error: Number.isFinite(parseEuros(t)) ? "Au plus 100 000 €." : "Écris 1500 ou 59,90." };
+  if (n === null) return { hint: null, error: Number.isFinite(parseEuros(t)) ? `Au plus ${eur(100000)}.` : "Écris 1500 ou 59,90." };
   return { hint: `Montant lu : ${eur(n)}`, error: null };
 }
 /** Montant dans un champ (« 59,9 »), vide s'il n'y en a pas. @param {unknown} v */
@@ -160,13 +160,18 @@ export function ActivitySection({ w, client, now }) {
   const next = !closed && b.price > 0 && isKey(b.nextDue) ? /** @type {string} */ (b.nextDue) : "";
   const waiting = !!next && awaitingInvite(client, daysOf(w, client.id));
   const day = Number.isInteger(b.dueDay) && b.dueDay >= 1 && b.dueDay <= 31 ? b.dueDay : next ? domOf(next) : 0;
-  const later = waiting ? `, ou le jour où ${first} rejoint ton suivi si c'est plus tard` : "";
+  // Invitation pas encore ouverte : rien n'est dû avant l'arrivée ; l'échéance tombe le jour où l'élève commence
+  // (ou à la date prévue, si elle est plus tard).
+  const arrival = `le jour où ${first} commence`;
+  const when = waiting ? (next > ctoday ? `${fmtShort(next)}, ou ${arrival} si c'est plus tard` : arrival) : fmtShort(next);
   const nextLine = !next ? ""
-    : b.formula === "forfait" ? `${dot(`Paiement du forfait : ${fmtShort(next)}${later}`)} Il s'ajoute « en attente » ce jour-là.`
+    // En pause : les mêmes mots que la feuille de pause et qu'Activité (échéances suspendues, la suivante demandée).
+    : client.status === "en_pause" && !waiting && (b.formula === "mensuel" || b.formula === "forfait") ? pauseMoneyText(client, ctoday, { pending: false })
+    : b.formula === "forfait" ? `${dot(`Paiement du forfait : ${when}`)} Il s'ajoute « en attente » ce jour-là.`
     : b.formula !== "mensuel" ? ""
-    : waiting ? `${dot(`Première échéance : ${fmtShort(next)}${later}`)} Puis chaque mois.`
-    : `Prochaine échéance : ${fmtShort(next)}, puis ${everyMonth(day)}.${client.status === "en_pause" ? " Rien n'est dû pendant la pause." : ""}`;
-  const forfaitText = !f ? "" : f.left > 0 ? plural(f.left, "séance restante", "séances restantes")
+    : waiting ? `${dot(`Première échéance : ${when}`)} Puis chaque mois.`
+    : `Prochaine échéance : ${fmtShort(next)}, puis ${everyMonth(day)}.`;
+  const forfaitText = !f ? "" : f.left > 0 ? `${plural(f.left, "séance restante", "séances restantes")}${f.absences ? ` · ${plural(f.absences, "absence décomptée", "absences décomptées")}` : ""}`
     : f.over > 0 ? `${plural(f.over, "séance")} au-delà du forfait, encore ${f.over > 1 ? "dues" : "due"}. Renouvelle-le, ou ajoute un paiement.`
     : "Forfait terminé : pense au renouvellement.";
   const close = () => setSheet("");
@@ -195,9 +200,9 @@ export function ActivitySection({ w, client, now }) {
       </div>
       ${nextLine && html`<span class="xs muted">${nextLine}</span>`}
       ${f && html`<div class="stack" style="--gap:6px">
-        <div class="between xs"><span>Séances du forfait</span><span class="tnum strong">${f.used} sur ${f.total}</span></div>
+        <div class="between xs"><span>Séances décomptées</span><span class="tnum strong">${f.used} sur ${f.total}</span></div>
         <${ProgressBar} value=${f.used / f.total} tone=${f.left <= 1 ? "warn" : "accent"}
-          label=${`${plural(f.used, "séance faite", "séances faites")} sur ${f.total}${f.over ? `, dont ${f.over} au-delà du forfait` : ""}`} />
+          label=${`${forfaitUsedText(f)}${f.over ? `, soit ${f.over} au-delà du forfait` : ""}`} />
         <span class=${f.over ? "xs strong" : "xs muted"}>${forfaitText}</span>
       </div>`}
       <div class="ca-row-acts">
@@ -226,6 +231,7 @@ export function ActivitySection({ w, client, now }) {
     </ul>
     <p class="xs muted">Touche un paiement pour le corriger ou le supprimer.</p>` : html`<p class="small muted">Aucun paiement enregistré.</p>`}
     ${pays.length > 12 && html`<p class="xs muted">Les 12 derniers sur ${pays.length}. L'export CSV de l'écran Activité les donne tous, année par année.</p>`}
+    ${pastPauseDues(client, ctoday).map(t => html`<p key=${t} class="xs muted">${t}</p>`)}
     ${editing && edit && html`<${PaySheet} key=${editing.id} w=${w} client=${client} payment=${editing} mode=${edit.mode} now=${now} onClose=${() => setEdit(null)} />`}
     ${sheet === "paiement" && html`<${PaymentSheet} w=${w} client=${client} now=${now} onClose=${close} />`}
     ${sheet === "formule" && html`<${BillingSheet} client=${client} now=${now} onClose=${close} />`}
@@ -442,7 +448,7 @@ function PaymentSheet({ w, client, now, onClose }) {
 /** @typedef {'mensuel'|'forfait'|'seance'} Formula */
 
 /**
- * Feuille « Formule et tarif » : formule (mensuel, forfait, à la séance), prix ; forfait : séances prévues, déjà faites,
+ * Feuille « Formule et tarif » : formule (mensuel, forfait, à la séance), prix ; forfait : séances prévues, déjà décomptées,
  * début ; mensuel : prochaine échéance (puis le même jour chaque mois, le paiement s'ajoutant « en attente »). Passer au
  * forfait peut enregistrer son paiement (coché). Les paiements déjà notés ne changent pas. Annulable.
  * @param {{ client: Client, now: number, onClose: () => void }} props
@@ -511,8 +517,8 @@ export function BillingSheet({ client, now, onClose }) {
       ${formula === "forfait" && html`
         <div class="ca-log-f"><span class="small">Séances dans le forfait</span>
           <${Stepper} value=${total} onChange=${(/** @type {number|null} */ v) => setTotal(Math.max(1, Math.round(v || 1)))} min=${1} max=${100} step=${1} decimals=${0} label="Séances dans le forfait" /></div>
-        <div class="ca-log-f"><span class="small">Séances déjà faites</span>
-          <${Stepper} value=${used} onChange=${(/** @type {number|null} */ v) => setUsed(Math.max(0, Math.round(v || 0)))} min=${0} max=${500} step=${1} decimals=${0} label="Séances déjà faites" />
+        <div class="ca-log-f"><span class="small">Séances déjà décomptées</span>
+          <${Stepper} value=${used} onChange=${(/** @type {number|null} */ v) => setUsed(Math.max(0, Math.round(v || 0)))} min=${0} max=${500} step=${1} decimals=${0} label="Séances déjà décomptées" />
           ${over > 0 && html`<span class="xs strong">${plural(over, "séance")} au-delà du forfait, encore ${over > 1 ? "dues" : "due"}.</span>`}</div>
         <${Field} label="Début du forfait" error=${startOk ? null : "Choisis aujourd'hui ou un jour passé."} hint=${`Le ${fmtLong(start)}.`}>
           <${DateInput} value=${start} onInput=${setStart} max=${today} label="Début du forfait" />
@@ -534,8 +540,9 @@ export function BillingSheet({ client, now, onClose }) {
 }
 
 /**
- * Feuille « Renouveler le forfait » : nouveau forfait dès aujourd'hui, 0 séance faite, même nombre de séances et même
- * prix par défaut (modifiables). Séances faites au-delà de l'ancien : dites telles quelles ; le coach peut les déduire
+ * Feuille « Renouveler le forfait » : nouveau forfait dès aujourd'hui, 0 séance décomptée, même nombre de séances et même
+ * prix par défaut (modifiables). L'ancien est dit tel quel (« 9 séances décomptées sur 10 (dont 1 absence) ») : une
+ * absence décomptée n'est pas une séance faite. Séances au-delà de l'ancien : dites telles quelles ; le coach peut les déduire
  * du nouveau. Paiement du nouveau forfait enregistré par défaut : en attente, ou déjà payé (encaissé aujourd'hui).
  * @param {{ client: Client, now: number, onClose: () => void }} props
  */
@@ -578,7 +585,7 @@ export function RenewSheet({ client, now, onClose }) {
       <p style="margin:0"><strong>Forfait déjà pris aujourd'hui.</strong> ${dot(`Le forfait ${deNom(first)} (${plural(f0.total, "séance")}${b.price > 0 ? `, ${eur(b.price)}` : ""}) a commencé aujourd'hui`)}</p>
       <p class="small sub" style="margin:0">Le renouveler une deuxième fois aujourd'hui doublerait les séances. Pour corriger un chiffre, passe par « Formule et tarif » ; pour un paiement, par « Paiements ».</p>
     </div>` : html`<div class="stack ca-scope" style="--gap:14px">
-      <p class="small sub" style="margin:0">${f0.total > 0 ? `${dot(`Forfait actuel : ${plural(f0.used, "séance faite", "séances faites")} sur ${f0.total}${isKey(b.start) ? `, depuis le ${fmtShort(b.start)}` : ""}${f0.over ? `, dont ${f0.over} au-delà` : ""}`)} ` : ""}Le nouveau commence aujourd'hui, ${fmtLong(today)}.</p>
+      <p class="small sub" style="margin:0">${f0.total > 0 ? `${dot(`Forfait actuel : ${forfaitUsedText(f0)}${f0.over ? `, soit ${f0.over} au-delà` : ""}${isKey(b.start) ? `, depuis le ${fmtShort(b.start)}` : ""}`)} ` : ""}Le nouveau commence aujourd'hui, ${fmtLong(today)}.</p>
       <div class="ca-log-f"><span class="small">Séances dans le nouveau forfait</span>
         <${Stepper} value=${total} onChange=${(/** @type {number|null} */ v) => setTotal(Math.max(1, Math.round(v || 1)))} min=${1} max=${100} step=${1} decimals=${0} label="Séances dans le nouveau forfait" /></div>
       <${Field} label="Prix du forfait (€)" error=${amountHelp(price).error} hint=${amountHelp(price).hint}>

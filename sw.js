@@ -3,7 +3,7 @@
    même origine (zalefaxbranag-lab.github.io) a les siens : on n'y touche jamais. Si un autre service worker vide nos
    caches, on se replie sur le réseau et on remet en cache au passage. */
 // <precache> (écrit par tools/sw-manifest.mjs : ne pas modifier à la main)
-const BUILD = "1d87b3eb67cc";
+const BUILD = "691ce2e65a08";
 const FILES = [
   "./",
   "fonts/inter-tight.woff2",
@@ -42,14 +42,18 @@ const FILES = [
   "src/engine/commands.js",
   "src/engine/cycle.js",
   "src/engine/decisions.js",
+  "src/engine/forfait.js",
   "src/engine/index.js",
   "src/engine/metrics.js",
   "src/engine/nutrition.js",
   "src/engine/ops.js",
+  "src/engine/pause.js",
+  "src/engine/preview.js",
   "src/engine/progression.js",
   "src/engine/queue.js",
   "src/engine/reach.js",
   "src/engine/readiness.js",
+  "src/engine/records.js",
   "src/engine/session.js",
   "src/engine/state.js",
   "src/engine/util.js",
@@ -116,6 +120,7 @@ const FILES = [
   "src/views/coach/import-review.js",
   "src/views/coach/import.js",
   "src/views/coach/invite-data.js",
+  "src/views/coach/invite-peek.js",
   "src/views/coach/invite-share.js",
   "src/views/coach/invite.js",
   "src/views/coach/programs-bits.js",
@@ -159,6 +164,8 @@ const FILES = [
   "src/views/student/dictation-mic.js",
   "src/views/student/dictation-text.js",
   "src/views/student/dictation.js",
+  "src/views/student/emergency-mistake.js",
+  "src/views/student/first-offer.js",
   "src/views/student/health-questions.js",
   "src/views/student/health.js",
   "src/views/student/install-help.js",

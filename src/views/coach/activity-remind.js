@@ -50,7 +50,7 @@ export function targetOfCard(w, card, now) {
     return p && p.status !== "paye" ? { kind: "paiement", client: c, payment: p, daysLate: daysLate(p, today) } : null;
   }
   if (card.ref.kind === "forfait") {
-    const f = forfaitOf(w, c, today);
+    const f = forfaitOf(w, c, today, now);
     return f ? { kind: "forfait", client: c, forfait: f } : null;
   }
   return null;
@@ -85,7 +85,8 @@ export function draftOf(w, t, now) {
     const text = E.draftFor(w, card || { id: `c-act-pay-${p.id}`, type: "activite", clientId: t.client.id, ref: { kind: "paiement", paymentId: p.id, amount: p.amount, date: p.date } }, now);
     return text || `Bonjour ${first}, petit rappel : le paiement de ${eur(p.amount)} du ${dm(p.date)} est toujours en attente. Dis-moi si tu as besoin d'un autre moyen de paiement.`;
   }
-  // Forfait : le brouillon du moteur dit aussi la fin, et les séances faites au-delà (« 12 séances de plus »).
+  // Forfait : le brouillon du moteur dit aussi la fin, et les séances décomptées au-delà (« 12 séances de plus ont été
+  // décomptées » : une absence décomptée n'est pas une séance faite).
   const f = t.forfait;
   const card = cardFor(w, t, now);
   const start = t.client.billing && t.client.billing.start;
@@ -93,7 +94,7 @@ export function draftOf(w, t, now) {
   const text = E.draftFor(w, card || { id: `c-act-forfait-${t.client.id}-${start}${f.left <= 0 ? "-fin" : ""}`, type: "activite", clientId: t.client.id, ref }, now);
   if (text) return text;
   const of = `ton forfait de ${plural(f.total, "séance")}`;
-  return f.over > 0 ? `Salut ${first}, ${of} est terminé, et on a fait ${plural(f.over, "séance")} de plus depuis. On en reprend un pour la suite ?`
+  return f.over > 0 ? `Salut ${first}, ${of} est terminé, et ${plural(f.over, "séance")} de plus ${f.over > 1 ? "ont été décomptées" : "a été décomptée"} depuis. On en reprend un pour la suite ?`
     : f.left <= 0 ? `Salut ${first}, ${of} est terminé. On en reprend un pour continuer sur ta lancée ?`
     : `Salut ${first}, il te reste ${plural(f.left, "séance")} sur ${of}. On en reprend un pour la suite ?`;
 }

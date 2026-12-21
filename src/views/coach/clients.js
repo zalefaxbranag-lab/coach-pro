@@ -8,16 +8,19 @@ import { store, useWorld } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtAgo, dayShort, weekday } from "../../lib/dates.js";
-import { cap, eur } from "../../lib/format.js";
-import { lastActivityAt, agendaFor, doneOf, broadcast, todayOf } from "../../engine/index.js";
+import { cap, eur, plural } from "../../lib/format.js";
+import { lastActivityAt, agendaFor, doneOf, broadcast, todayOf, awaitingInvite, daysOf, weekGoal } from "../../engine/index.js";
 import { PageHead, Avatar, Status, SearchInput, Chips, Chip, Empty, Button, IconButton, Segmented, TextArea, Check, Notice, Select } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
 import { useClock, queueOf, stateOf, minuteOf, useWide, fullName } from "./queue-data.js";
-import { matchesQuery, searchFields, LEVEL_LABEL, FORMULA_LABEL, withoutLabel, wordPlural, topicState } from "./queue-logic.js";
+import { matchesQuery, searchFields, LEVEL_LABEL, FORMULA_LABEL, withoutLabel, wordPlural, topicState, cardSubjects } from "./queue-logic.js";
 import { paymentsOf, isLate, cents } from "./activity-data.js";
 import { loadDraft, saveDraft, clearDraft, GROUP_KEY } from "./queue-drafts.js";
+
+/** Espace insécable : « Complet · il y a 2 h » ne se coupe qu'après un point médian (NC-10). */
+const NB = "\u00a0";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -28,6 +31,23 @@ import { loadDraft, saveDraft, clearDraft, GROUP_KEY } from "./queue-drafts.js";
 
 /** Un suivi reçoit les messages groupés : actif (ni en pause, ni terminé). @param {Client} c */
 const reachable = c => !c.status || c.status === "actif";
+
+/**
+ * En-tête de la liste : « 17 élèves suivis · 1 en pause · 1 invitation en attente ». Un suivi en pause, ou une invitation
+ * que personne n'a encore ouverte (`awaitingInvite`, la règle de l'arrivée), ne compte pas comme suivi ; chacun est dit à
+ * part. Les suivis terminés n'y figurent pas (filtre « Terminés »). Espaces insécables : sur un écran étroit, la ligne
+ * se coupe entre deux parties, jamais dans « 1 en pause ».
+ * @param {World} w @param {string} [word] mot du coach pour ses élèves
+ */
+export function followLine(w, word = "élève") {
+  const list = (w.clients || []).filter(Boolean);
+  const active = list.filter(reachable);
+  const waiting = active.filter(c => awaitingInvite(c, daysOf(w, c.id))).length;
+  const n = active.length - waiting;
+  const pause = list.filter(c => c.status === "en_pause").length;
+  return [`${n}\u00a0${n > 1 ? wordPlural(word) : word} suivi${n > 1 ? "s" : ""}`, pause > 0 ? `${pause}\u00a0en\u00a0pause` : "",
+    waiting > 0 ? `${plural(waiting, "invitation").replace(" ", "\u00a0")} en\u00a0attente` : ""].filter(Boolean).join("\u00a0· ");
+}
 
 /**
  * Destinataires d'un message à plusieurs (identifiants, sans doublon, suivis actifs seulement).
@@ -126,16 +146,20 @@ function BroadcastSheet({ w, listed, word, words, onClose }) {
   <//>`;
 }
 
-/** Pastilles de semaine compactes pour le tableau. @param {{ ag: import("../../engine/agenda.js").Agenda|null }} props */
-function MiniWeek({ ag }) {
+/**
+ * Pastilles de semaine compactes pour le tableau. `goal` : l'objectif de la semaine, celui de la fiche et de l'élève
+ * (`weekGoal`, NC-05). @param {{ ag: import("../../engine/agenda.js").Agenda|null, goal?: { text: string }|null }} props
+ */
+function MiniWeek({ ag, goal }) {
   if (!ag) return html`<span class="xs muted">Sans programme</span>`;
   const planned = ag.week.filter(d => d.kind === "seance" && !d.optional).length;
   const done = ag.week.filter(d => d.status === "faite").length;
-  const missed = ag.week.filter(d => d.status === "manquee" && !d.sick).length;
-  const label = `Cette semaine : ${doneOf(done, planned)}${missed ? `, ${missed} manquée${missed > 1 ? "s" : ""}` : ""}`;
+  const missed = ag.week.filter(d => d.status === "manquee" && !d.sick && !d.before).length;
+  const label = `Cette semaine : ${goal && goal.text ? goal.text : doneOf(done, planned)}${missed ? `, ${missed} manquée${missed > 1 ? "s" : ""}` : ""}`;
   return html`<span class="ca-mweek" role="img" aria-label=${label} title=${label}>
     ${ag.week.map(d => {
-      const st = d.status === "faite" ? "ok" : d.status === "manquee" && !d.sick ? "ko" : d.kind === "seance" ? "plan" : "rest";
+      // Rythme libre : jour suggéré (contour en tirets), pas un rendez-vous ; comme les pastilles de la fiche.
+      const st = d.status === "faite" ? "ok" : d.status === "manquee" && !d.sick && !d.before ? "ko" : d.status === "manquee" ? "rest" : d.kind === "seance" ? (ag.schedule.mode === "souple" && !d.optional ? "plan sugg" : "plan") : "rest";
       return html`<i key=${d.date} class=${`${st}${d.date === ag.date ? " today" : ""}`}><b>${dayShort(weekday(d.date)).slice(0, 1).toUpperCase()}</b></i>`;
     })}
   </span>`;
@@ -208,11 +232,13 @@ export function ClientsView({ base }) {
     return (w.clients || []).filter(Boolean).map(c => {
       const mine = see.get(c.id) || [];
       const money = moneyOf(c, now);
-      return { c, st: topicState(stateOf(w, c.id, now), mine), last: lastActivityAt(w, c, now), see: mine.length > 0, topics: mine.length,
+      // Chaque bilan est un sujet, comme dans la file et le badge « À traiter » (lot coach-queue, CR-06).
+      return { c, st: topicState(stateOf(w, c.id, now), mine), last: lastActivityAt(w, c, now), see: mine.length > 0, topics: mine.reduce((n, x) => n + cardSubjects(x, c.id), 0),
         order: order.has(c.id) ? /** @type {number} */ (order.get(c.id)) : 1e6, late: money.late, due: money.due };
     });
   }, [w, k]);
   const agendas = useMemo(() => (wide ? new Map(rows.map(r => [r.c.id, agendaFor(w, r.c.id, now)])) : new Map()), [w, k, wide]);
+  const goals = useMemo(() => (wide ? new Map(rows.map(r => [r.c.id, weekGoal(w, r.c.id, now)])) : new Map()), [w, k, wide]);
 
   const count = {
     avoir: rows.filter(r => r.see).length,
@@ -221,6 +247,7 @@ export function ClientsView({ base }) {
     pause: rows.filter(r => r.c.status === "en_pause").length,
     termines: rows.filter(r => r.c.status === "termine").length,
   };
+  // Invitation pas encore ouverte : pas encore suivi (dite à part, comme dans Activité).
   /** @param {{c: Client, see: boolean, late: number}} r */
   const inFilter = r => (filter === "avoir" ? r.see : filter === "retard" ? r.late > 0 : filter === "pause" ? r.c.status === "en_pause" : filter === "termines" ? r.c.status === "termine" : r.c.status !== "termine");
   /** « retard », « impayé » : trouvent les élèves qui doivent de l'argent. @param {{late: number}} r */
@@ -235,7 +262,7 @@ export function ClientsView({ base }) {
 
   return html`<div class="scroll ca-scope ca-clients" ref=${rootRef}>
     <div class=${`page${wide ? " wide" : ""}`}>
-      <${PageHead} eyebrow=${`${count.tous} ${count.tous > 1 ? words : word} suivi${count.tous > 1 ? "s" : ""}`} title=${cap(words)}
+      <${PageHead} eyebrow=${followLine(w, word)} title=${cap(words)}
         right=${html`<div class="hstack ca-head-acts">
           ${rows.some(r => reachable(r.c)) && (wide
             ? html`<${Button} kind="secondary" icon="send" onClick=${() => { haptic("tap"); setBcOpen(true); }}>Message à plusieurs<//>`
@@ -243,9 +270,9 @@ export function ClientsView({ base }) {
           <${Button} kind="soft" icon="user-plus" onClick=${() => { haptic("tap"); nav.go(`${base}/inviter`); }} label=${`Inviter un ${word}`}>Inviter<//>
         </div>`} />
       <div class="ca-tools">
-        <${SearchInput} value=${q} onInput=${setQ} placeholder="Prénom, objectif, forfait, retard…" label=${`Rechercher un ${word}`} />
+        <${SearchInput} value=${q} onInput=${setQ} placeholder="Prénom, objectif, retard…" label=${`Rechercher un ${word}`} />
         <${Chips} label="Filtrer la liste">
-          <${Chip} pressed=${filter === "avoir"} count=${count.avoir} onClick=${() => pick("avoir")}>À voir<//>
+          <${Chip} pressed=${filter === "avoir"} count=${`· ${count.avoir} ${count.avoir > 1 ? words : word}`} onClick=${() => pick("avoir")}>À voir<//>
           <${Chip} pressed=${filter === "tous"} count=${count.tous} onClick=${() => pick("tous")}>Tous<//>
           ${(count.retard > 0 || filter === "retard") && html`<${Chip} pressed=${filter === "retard"} count=${count.retard} onClick=${() => pick("retard")}>Impayés<//>`}
           ${(count.pause > 0 || filter === "pause") && html`<${Chip} pressed=${filter === "pause"} count=${count.pause} onClick=${() => pick("pause")}>En pause<//>`}
@@ -281,7 +308,7 @@ export function ClientsView({ base }) {
                   <span class="stack" style="--gap:1px;min-width:0"><span class="strong clamp1">${fullName(c)}</span><span class="xs sub clamp2">${withoutLabel(st.sentence, st.label)}</span></span>
                 </button></td>
                 <td><span class="ca-pill">${LEVEL_LABEL[c.level] || "Essentiel"}</span></td>
-                <td><${MiniWeek} ag=${agendas.get(c.id) || null} /></td>
+                <td><${MiniWeek} ag=${agendas.get(c.id) || null} goal=${goals.get(c.id) || null} /></td>
                 <td class="tnum small">${last ? fmtAgo(last, now) : html`<span class="muted">Jamais</span>`}</td>
                 <td class="small"><span class="stack" style="--gap:4px;align-items:flex-start"><span class="clamp1">${c.billing ? `${FORMULA_LABEL[c.billing.formula] || "—"}${c.billing.price > 0 ? ` · ${eur(c.billing.price)}` : ""}` : "—"}</span>
                   ${latePill(late)}</span></td>
@@ -299,7 +326,7 @@ export function ClientsView({ base }) {
                 <span class="ca-crow-top"><span class="title clamp1">${fullName(c)}</span><${Status} tone=${st.tone} icon=${st.icon} label=${st.label} /></span>
                 <span class="subline clamp2">${withoutLabel(st.sentence, st.label)}</span>
                 ${latePill(late)}
-                <span class="xs muted clamp1"><span class="ca-lvl">${LEVEL_LABEL[c.level] || "Essentiel"}</span>${last ? ` · ${fmtAgo(last, now)}` : " · aucune saisie"}${topics > 0 && html` · <span class="ca-see-n">${topics} ${topics > 1 ? "sujets" : "sujet"} à voir</span>`}</span>
+                <span class="xs muted ca-crow-meta">${topics > 0 && html`<span class="ca-see-n ca-nw">${topics} ${topics > 1 ? "sujets" : "sujet"} à voir</span>${NB}· `}<span class="ca-lvl ca-nw">${LEVEL_LABEL[c.level] || "Essentiel"}</span>${NB}· <span class="ca-nw">${last ? fmtAgo(last, now) : "aucune saisie"}</span></span>
               </span>
               <${Icon} name="chevron-right" class="chev" />
             </button>

@@ -7,13 +7,13 @@ import { html, useEffect, useRef, useState } from "../../lib/html.js";
 import { haptic } from "../../lib/haptics.js";
 import { plural } from "../../lib/format.js";
 import { fmtSec, fmtDist, blockLabel } from "../../domain/program.js";
-import { getExercise } from "../../domain/exercises.js";
+import { getExercise, onKnees } from "../../domain/exercises.js";
 import { plainOf } from "../../domain/beginner.js";
 import { Button } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import {
   emomClock, amrapClock, amrapRounds, amrapSet, amrapExtra, ivIdle, ivGo, ivAdvance, ivFinishEffort, ivTogglePause, ivClock,
-  plannedValues, prescText, setText, clock, blockDoneTitle,
+  plannedValues, prescText, setText, clock, blockDoneTitle, KNEE_PAD,
 } from "./session-plan.js";
 import { NumField, SubPill, StepDone } from "./session-ui.js";
 
@@ -372,13 +372,15 @@ export function StepMobility(p) {
       saveBlock(p, { timer: null });
     }
   }, [now]);
-  const head = html`<div class="eyebrow">Mobilité${step.block.minutes ? ` · ${step.block.minutes} min` : ""}</div>`;
+  // L'échauffement d'une séance courte porte ce nom, comme la carte d'Aujourd'hui (« 3 exercices + échauffement », EN-07).
+  const warm = !!step.block.warmup;
+  const head = html`<div class="eyebrow">${warm ? "Échauffement" : "Mobilité"}${step.block.minutes ? ` · ${step.block.minutes} min` : ""}</div>`;
   const all = () => {
     const sets = items.flatMap(it => Array.from({ length: Math.max(0, it.sets.length - it.done) }, (_, k) => ({ itemId: it.itemId, ...plannedValues(it, it.done + k) })));
-    if (sets.length) logMany(sets, "Mobilité notée");
+    if (sets.length) logMany(sets, warm ? "Échauffement noté" : "Mobilité notée");
   };
   return html`<div class="sa-step">${head}
-    <h2 class="h1 sa-ex-name">${finished ? "Mobilité faite" : "Mobilité"}</h2>
+    <h2 class="h1 sa-ex-name">${warm ? (finished ? "Échauffement fait" : "Échauffement") : finished ? "Mobilité faite" : "Mobilité"}</h2>
     ${!finished && html`<p class="sub">Coche chaque mouvement une fois fait. Sans forcer, en respirant.</p>`}
     <div class="sa-mob mt12" role="list">
       ${items.map(it => {
@@ -397,6 +399,7 @@ export function StepMobility(p) {
             <span class="strong clamp2">${it.name}</span>
             <span class="small muted tnum">${prescText(it, progItem(it.itemId))}${it.sets.length > 1 ? ` · ${it.sets.length} fois` : ""}${it.note ? ` · ${it.note}` : ""}</span>
             ${cueOf(it, level) && !ok && html`<span class="sa-mob-cue">${cueOf(it, level)}</span>`}
+            ${p.knee && onKnees(it.exerciseId) && !ok && html`<span class="sa-mob-cue sa-knee"><${Icon} name="info" size=${14} /><span>${KNEE_PAD}</span></span>`}
             ${!ok && html`<span><${HowToLink} item=${it} onHowTo=${p.onHowTo} video=${p.video} small /></span>`}
           </span>
           ${timed && !ok && html`<button type="button" class=${cx("sa-mob-timer", running && "on")}
@@ -411,7 +414,7 @@ export function StepMobility(p) {
       ? html`<${StepDone} level=${level} next=${next} goNext=${goNext} text="Corps prêt." />`
       : html`<div class="stack mt16" style="--gap:8px">
           <${Button} kind="secondary" block icon="check" onClick=${all}>Tout cocher<//>
-          <${Button} kind="ghost" block onClick=${() => { close(); goNext(); }}>Passer la mobilité<//>
+          <${Button} kind="ghost" block onClick=${() => { close(); goNext(); }}>${warm ? "Passer l'échauffement" : "Passer la mobilité"}<//>
         </div>`}
   </div>`;
 }

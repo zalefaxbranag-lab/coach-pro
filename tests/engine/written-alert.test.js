@@ -108,9 +108,9 @@ test("ne se retirent pas : le bouton rouge, les idées noires, une alerte d'un a
   const a3 = E.alertsOf(E.daysOf(old, "alex")[MON]).pop();
   assert.ok(a3);
   assert.equal(E.withdrawAlert(old, { clientId: "alex", id: a3.id }, T("2026-12-08", 10)), old, "le lendemain : plus retirable");
-  // Une source inconnue est refusée.
+  // Une source inconnue est refusée (« bouton » est connue : le bouton rouge de « J'ai mal », NE-02).
   const bad = world();
-  assert.equal(E.reportAlert(bad, { clientId: "alex", kind: "malaise", source: "bouton" }, now), bad);
+  assert.equal(E.reportAlert(bad, { clientId: "alex", kind: "malaise", source: "inconnue" }, now), bad);
 });
 
 test("msgId inconnu ou d'un autre élève : l'alerte est levée sans s'y rattacher", () => {

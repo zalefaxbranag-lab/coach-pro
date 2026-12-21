@@ -4,15 +4,18 @@
  * raison, les remplacements d'exercices (zone douloureuse → alternative du coach, sinon retrait), et pour les niveaux
  * Complet et Expert les cibles nutrition du jour. Les valeurs sont préremplies depuis la dernière fois + progression.
  */
-import { getExercise, alternativesFor, defaultPrescription, isFeasible, bodyweightVariant, isDemanding, EQUIPMENT } from "../domain/exercises.js";
+import { getExercise, alternativesFor, defaultPrescription, isFeasible, bodyweightVariant, isDemanding, isEasy, EQUIPMENT, KNEELING } from "../domain/exercises.js";
 import { sessionMinutes } from "../domain/program.js";
-import { needsClearance, CLEARANCE_WAIT } from "../domain/health.js";
+import { CLEARANCE_WAIT, jointWhere, jointWhy, JOINT_RULE, talkPending } from "../domain/health.js";
+import { clearanceWait } from "./alerts.js";
 import { isCareZone, zoneLabel } from "../domain/zones.js";
 import { agenda } from "./agenda.js";
-import { readinessMode, painOf, zoneAu, zoneLe, longPain } from "./readiness.js";
-import { itemHistory, nextTarget } from "./progression.js";
+import { readinessMode, painOf, zoneAu, zoneLe, longPain, prudentWhy } from "./readiness.js";
+import { itemHistory, nextTarget, coachSetting } from "./progression.js";
 import { nutritionFor, nutritionModeOf } from "./nutrition.js";
-import { normRules, isNum, round05, sessionOf, logsOf, setsOf, openLog, clientOf, daysOf, programFor, rulesOf, todayOf, ageAt, rulesKey, carriedLog, LIVE_MS, roundSec, dn, kn, mondayDn } from "./util.js";
+import { normRules, isNum, round05, sessionOf, logsOf, setsOf, openLog, clientOf, daysOf, programFor, rulesOf, todayOf, ageAt, rulesKey, carriedLog, LIVE_MS, roundSec, dn, kn, mondayDn, findSessionAny } from "./util.js";
+import { plural } from "../lib/format.js";
+import { doneOf } from "./words.js";
 
 /** @typedef {import("../lib/types.js").Client} Client */
 /** @typedef {import("../lib/types.js").Program} Program */
@@ -37,7 +40,11 @@ import { normRules, isNum, round05, sessionOf, logsOf, setsOf, openLog, clientOf
  *   sub?:{from:string, fromName:string, to:string, toName:string, why:string, rule?:string}, done:number, before?:number,
  *   alternatives:string[] }} PlanItem
  */
-/** @typedef {{ id:string, type:string, rounds?:number, minutes?:number, restSec?:number, text?:string, items:PlanItem[] }} PlanBlock */
+/**
+ * @typedef {{ id:string, type:string, rounds?:number, minutes?:number, restSec?:number, text?:string, items:PlanItem[],
+ *   warmup?:boolean }} PlanBlock
+ * warmup : l'échauffement d'une séance courte (express, version découverte), compté à part des exercices.
+ */
 /** @typedef {import("./nutrition.js").DayNutrition} DayNutrition */
 /**
  * @typedef {{ date:string, kind:'seance'|'repos'|'faite', why:string, sessionId?:string, name?:string, minutes?:number,
@@ -45,9 +52,135 @@ import { normRules, isNum, round05, sessionOf, logsOf, setsOf, openLog, clientOf
  *   mode:Mode, modeWhy:string, readiness:Readiness|null, sick:boolean, blocks:PlanBlock[], items:PlanItem[],
  *   substitutions:{itemId:string, from:string, to:string, toName:string, why:string, rule?:string}[],
  *   removed:{itemId:string, name:string, why:string, rule?:string}[], setsPlanned:number, setsDone:number,
- *   nutrition?:DayNutrition|null, agenda:Agenda, consult?:string, clearance?:boolean, discovery?:boolean }} TodayPlan
+ *   nutrition?:DayNutrition|null, agenda:Agenda, consult?:string, clearance?:boolean, talk?:boolean, discovery?:boolean }} TodayPlan
  * discovery : toute première séance d'un élève Essentiel, en version découverte de 20 min (express aussi, CB-13).
  */
+
+/* ---------- Ce qui compte dans une séance (NE-06, NE-07, NC-06) ---------- */
+
+/**
+ * Une seule règle pour compter une séance, prévue (aperçu, Aujourd'hui, Séances, fiche du coach), en cours (en-tête,
+ * direct du coach) ou faite (fin de séance, « Séance enregistrée », historique, fil, bilans, Progrès) : les blocs de
+ * mobilité (l'échauffement d'une séance courte, la mobilité d'une séance entière, le retour au calme) ne sont ni des
+ * exercices ni des séries de travail. On les dit à part : « 3 exercices + échauffement », « 5 exercices + mobilité »,
+ * « 6 séries + échauffement ».
+ * @param {unknown} type type du bloc
+ */
+export const isWarmBlock = type => type === "mobilite";
+
+/** Lignes des blocs de mobilité d'une séance du programme. @param {Session|null|undefined} session @returns {string[]} */
+export function warmItemIds(session) {
+  /** @type {string[]} */
+  const out = [];
+  for (const b of session && Array.isArray(session.blocks) ? session.blocks : []) {
+    if (!b || !isWarmBlock(b.type) || !Array.isArray(b.items)) continue;
+    for (const it of b.items) if (it && typeof it.id === "string") out.push(it.id);
+  }
+  return out;
+}
+
+/**
+ * Le mot de ce qui se compte à part : « échauffement » dans une séance courte (express, version découverte),
+ * « mobilité » dans une séance entière. @param {{ express?: boolean }|null|undefined} x plan du jour ou séance notée
+ */
+export const warmWord = x => (x && x.express ? "échauffement" : "mobilité");
+
+/** Mouvement de mobilité de la bibliothèque (dernier recours, quand la séance d'une série est introuvable). @param {unknown} id */
+const mobilityMove = id => { const e = typeof id === "string" ? getExercise(id) : null; return !!e && e.region === "mobilite"; };
+
+/**
+ * Séries d'une séance notée : celles de travail, et à part celles de l'échauffement ou de la mobilité. La séance notée
+ * garde les lignes de mobilité de sa séance (`log.warm`, posé dès la première série notée) ; une séance notée plus
+ * ancienne les retrouve dans `session` (la séance du programme), sinon par l'exercice (un mouvement de mobilité).
+ * @param {SessionLog|null|undefined} log @param {Session|null} [session]
+ * @returns {{ work: number, warm: number }}
+ */
+export function setCounts(log, session = null) {
+  if (!log) return { work: 0, warm: 0 };
+  const own = Array.isArray(log.warm) ? log.warm : null;
+  const ids = new Set([...(own || []), ...warmItemIds(session)]);
+  const known = !!own || !!session;
+  let work = 0, warm = 0;
+  for (const s of setsOf(log)) {
+    if (ids.has(s.itemId) || (!known && mobilityMove(s.exerciseId))) warm++;
+    else work++;
+  }
+  return { work, warm };
+}
+
+/**
+ * `setCounts`, la séance retrouvée dans les programmes de l'élève (l'actuel, puis les anciens).
+ * @param {World} world @param {string} clientId @param {SessionLog|null|undefined} log
+ */
+export function logSetCounts(world, clientId, log) {
+  if (!log) return { work: 0, warm: 0 };
+  return setCounts(log, Array.isArray(log.warm) ? null : findSessionAny(world, clientId, log.sessionId));
+}
+
+/**
+ * Ce que compte la séance du jour : ses exercices (sans l'échauffement ni la mobilité) en tout, finis et commencés, ses
+ * séries de travail prévues et notées (`setsPlanned`, `setsDone` : sans l'échauffement ni la mobilité), et ce qui se
+ * dit à part (`warm` : « échauffement », « mobilité », ou null ; `moves`, `movesDone` : ses mouvements, et ceux qui
+ * sont faits, pour une séance qui n'a que de la mobilité, la journée légère).
+ * @param {{ items: PlanItem[], express?: boolean, setsPlanned: number, setsDone: number }} plan
+ */
+export function planCounts(plan) {
+  const items = plan && Array.isArray(plan.items) ? plan.items : [];
+  const main = items.filter(it => !isWarmBlock(it.blockType));
+  const warmIt = items.filter(it => isWarmBlock(it.blockType));
+  const full = (/** @type {PlanItem} */ it) => it.sets.length > 0 && it.done >= it.sets.length;
+  return {
+    exercises: main.length, exercisesDone: main.filter(full).length, exercisesTouched: main.filter(it => it.done > 0).length,
+    ids: main.map(it => it.itemId), sets: plan ? plan.setsPlanned : 0, setsDone: plan ? plan.setsDone : 0,
+    warm: plan && (plan.express || warmIt.length) ? warmWord(plan) : null, warmDone: warmIt.every(full),
+    warmTouched: warmIt.some(it => it.done > 0), moves: warmIt.length, movesDone: warmIt.filter(full).length,
+  };
+}
+
+/**
+ * Exercices d'une séance du programme, sans ses blocs de mobilité (dite à part) : pour Séances, la fiche du coach.
+ * @param {Session|null|undefined} session @returns {{ exercises: number, warm: string|null }}
+ */
+export function sessionCounts(session) {
+  let exercises = 0, warm = false;
+  for (const b of session && Array.isArray(session.blocks) ? session.blocks : []) {
+    const n = b && Array.isArray(b.items) ? b.items.filter(it => it && typeof it.id === "string").length : 0;
+    if (!n) continue;
+    if (isWarmBlock(b.type)) warm = true;
+    else exercises += n;
+  }
+  return { exercises, warm: warm ? warmWord(null) : null };
+}
+
+/**
+ * Les exercices en mots, partout les mêmes : « 3 exercices + échauffement », « 5 exercices + mobilité », « 1 exercice » ;
+ * "" sans exercice (marche et mobilité).
+ * @param {{ exercises: number, warm?: string|null }} c
+ */
+export function exercisesWords(c) {
+  return c && c.exercises > 0 ? `${plural(c.exercises, "exercice")}${c.warm ? ` + ${c.warm}` : ""}` : "";
+}
+
+/**
+ * La séance prévue en mots, partout la même (aperçu, Aujourd'hui, fiche du coach, file) : « 3 exercices +
+ * échauffement », « 5 exercices + mobilité », « marche et mobilité » (journée légère) ; "" sans rien à faire.
+ * @param {{ items: PlanItem[], express?: boolean, mode?: string, setsPlanned: number, setsDone: number }|null|undefined} plan
+ */
+export function planWords(plan) {
+  if (!plan) return "";
+  return exercisesWords(planCounts(plan)) || (plan.mode === "legere" ? "marche et mobilité" : "");
+}
+
+/**
+ * Séries notées en mots, l'échauffement (ou la mobilité) à part : « 6 séries + échauffement », « 1 série »,
+ * « échauffement fait » (rien d'autre), "" (rien de noté).
+ * @param {{ work: number, warm: number }} c @param {string} word `warmWord` de la séance
+ */
+export function setsWords(c, word) {
+  const s = c.work > 0 ? plural(c.work, "série") : "";
+  if (!c.warm) return s;
+  return s ? `${s} + ${word}` : `${word} ${word === "mobilité" ? "faite" : "fait"}`;
+}
 
 /* ---------- Temps actif (EQ-17) ---------- */
 
@@ -114,6 +247,14 @@ export function equipmentOf(client) {
   const eq = client && Array.isArray(client.equipment) ? client.equipment : null;
   return eq ? eq.filter(x => typeof x === "string" && GEAR_IDS.has(x)) : null;
 }
+/**
+ * Genou à ménager ou douloureux (`avoid`) : les exercices en appui sur les genoux (à genoux, à quatre pattes) sont
+ * écartés d'un premier choix (`taken` élargi) ; ils ne reviennent que si rien d'autre ne convient (NE-13). null : le
+ * genou n'est pas à épargner.
+ * @param {string[]} avoid @param {Set<string>|undefined} taken
+ */
+const notKneeling = (avoid, taken) => (avoid.includes("genou") ? new Set([...(taken || []), ...KNEELING]) : null);
+
 /** Règle affichée au coach pour un exercice adapté au matériel de l'élève. */
 export const EQUIP_RULE = "Matériel noté par l'élève : variante faisable avec ce qu'il y a sous la main.";
 /**
@@ -121,10 +262,14 @@ export const EQUIP_RULE = "Matériel noté par l'élève : variante faisable ave
  * celles de la bibliothèque et le même mouvement, enfin un repli proche (`NO_GEAR`). Jamais un exercice déjà dans la
  * séance (`taken`), jamais un exercice qui sollicite une zone de `avoid` (zones à ménager du profil santé).
  * null : rien de faisable (l'exercice reste, « Remplacer » le propose encore).
- * @param {Item} item @param {string[]} kit @param {Set<string>} taken @param {string[]} [avoid]
+ * Genou à ménager ou douloureux : un exercice en appui sur les genoux seulement si rien d'autre ne convient (NE-13).
+ * @param {Item} item @param {string[]} kit @param {Set<string>} taken @param {string[]} [avoid] @param {boolean} [kneel]
  * @returns {{ex:Exercise, byCoach:boolean}|null}
  */
-export function equipmentAlternative(item, kit, taken, avoid = []) {
+export function equipmentAlternative(item, kit, taken, avoid = [], kneel = false) {
+  // Genou à épargner : sans appui sur les genoux d'abord (NE-13) ; `kneel` : ce second passage est en cours.
+  const first = kneel ? null : notKneeling(avoid, taken);
+  if (first) return equipmentAlternative(item, kit, first, avoid, true) || equipmentAlternative(item, kit, taken, avoid, true);
   const free = (/** @type {Exercise|undefined} */ e) => !!e && e.id !== item.exerciseId && !taken.has(e.id) && isFeasible(e.id, kit) && !e.zones.some(z => avoid.includes(z));
   const ex = getExercise(item.exerciseId);
   // Le même mouvement sans charge d'abord (squat goblet → squat au poids du corps), puis les alternatives du coach.
@@ -155,20 +300,47 @@ export function careZonesOf(client) {
  * exercice déjà dans la séance (`taken`), et faisable avec le matériel noté (`kit`, s'il est connu). D'abord les
  * alternatives prévues par le coach, puis celles de la bibliothèque, le même mouvement, un exercice simple de la même
  * région (jamais un exercice exigeant : sauts, pistol…), enfin une mobilité douce (`soft`). null : rien ne convient.
+ * `opts.bare` (débutant, niveau Essentiel) : tant que son matériel n'est pas connu, ce qui se fait sans matériel passe
+ * avant le reste de la bibliothèque (pont fessier au sol plutôt que hip thrust avec barre et banc, EN-11).
+ * `opts.gentle` (échauffement, bloc de mobilité) : seulement un mouvement de mobilité ou un exercice simple (`isEasy`),
+ * sans matériel, sinon une mobilité douce. On se dérouille : jamais un renforcement plus dur que ce qu'il remplace (pas de « Pont fessier une
+ * jambe » à la place du squat au poids du corps quand le genou est à ménager).
+ * Genou à ménager ou douloureux : un exercice en appui sur les genoux (à quatre pattes : « Chat-vache ») seulement si
+ * rien d'autre ne convient (NE-13 ; `opts.kneel` : ce second passage est en cours).
  * @param {Item} item @param {string[]} avoid @param {string[]|null} kit @param {Set<string>} taken
+ * @param {{ bare?: boolean, gentle?: boolean, kneel?: boolean }} [opts]
  * @returns {{ex:Exercise, byCoach:boolean, soft?:boolean}|null}
  */
-export function zoneSafeAlternative(item, avoid, kit, taken) {
+export function zoneSafeAlternative(item, avoid, kit, taken, opts = {}) {
+  const first = opts.kneel ? null : notKneeling(avoid, taken);
+  if (first) return zoneSafeAlternative(item, avoid, kit, first, { ...opts, kneel: true }) || zoneSafeAlternative(item, avoid, kit, taken, { ...opts, kneel: true });
   const fits = (/** @type {Exercise|undefined} */ e) => !!e && e.id !== item.exerciseId && !taken.has(e.id)
     && !e.zones.some(z => avoid.includes(z)) && (!kit || isFeasible(e.id, kit));
-  for (const a of Array.isArray(item.alternatives) ? item.alternatives : []) { const e = getExercise(a); if (e && fits(e)) return { ex: e, byCoach: true }; }
-  const ex = getExercise(item.exerciseId);
-  if (ex) {
-    // alternativesFor range déjà : alternatives prévues, même mouvement, puis même région (même type de charge d'abord) ;
-    // `sameGear` : pour un exercice qui se fait hors de la salle, ce qui ne demande pas plus de matériel passe d'abord.
-    const pick = alternativesFor(ex.id, avoid, 400, { sameGear: true }).find(e => fits(e) && (!isDemanding(e) || isDemanding(ex)));
-    if (pick) return { ex: pick, byCoach: false };
+  if (opts.gentle) {
+    // Un mouvement de mobilité (déjà doux), ou un exercice simple ; toujours sans matériel.
+    const easy = (/** @type {Exercise|undefined} */ e) => !!e && fits(e) && (e.region === "mobilite" || isEasy(e.id)) && isFeasible(e.id, []) && !isDemanding(e);
+    for (const a of Array.isArray(item.alternatives) ? item.alternatives : []) { const e = getExercise(a); if (e && easy(e)) return { ex: e, byCoach: true }; }
+    const from = getExercise(item.exerciseId);
+    const e = from ? alternativesFor(from.id, avoid, 400, { sameGear: true }).find(easy) : undefined;
+    if (e) return { ex: e, byCoach: false };
+    for (const id of SOFT) { const m = getExercise(id); if (m && fits(m)) return { ex: m, byCoach: false, soft: true }; }
+    return null;
   }
+  /** @type {Exercise[]} */
+  const byCoach = [];
+  for (const a of Array.isArray(item.alternatives) ? item.alternatives : []) { const e = getExercise(a); if (e && fits(e)) byCoach.push(e); }
+  const bare = !!opts.bare && !kit;
+  const plain = (/** @type {Exercise} */ e) => isFeasible(e.id, []);
+  const coachPick = bare ? byCoach.find(plain) : byCoach[0];
+  if (coachPick) return { ex: coachPick, byCoach: true };
+  const ex = getExercise(item.exerciseId);
+  // alternativesFor range déjà : alternatives prévues, même mouvement, puis même région (même type de charge d'abord) ;
+  // `sameGear` : pour un exercice qui se fait hors de la salle, ce qui ne demande pas plus de matériel passe d'abord.
+  const lib = ex ? alternativesFor(ex.id, avoid, 400, { sameGear: true }).filter(e => fits(e) && (!isDemanding(e) || isDemanding(ex))) : [];
+  const libPick = bare ? lib.find(plain) : undefined;
+  if (libPick) return { ex: libPick, byCoach: false };
+  if (byCoach.length) return { ex: byCoach[0], byCoach: true };
+  if (lib.length) return { ex: lib[0], byCoach: false };
   for (const id of SOFT) { const e = getExercise(id); if (e && fits(e)) return { ex: e, byCoach: false, soft: true }; }
   return null;
 }
@@ -185,6 +357,31 @@ export const zonesOf = exId => { const e = getExercise(exId); return e ? e.zones
 
 /** Mobilité douce, dernier recours d'un remplacement : un mouvement de mobilité simple, dans cet ordre. */
 const SOFT = ["chat-vache", "rotation-thoracique", "cercles-epaules", "mobilite-chevilles", "etirement-nuque", "respiration"];
+
+/**
+ * Lignes de la séance que le plan du jour garde : toutes, ou pour une séance courte (express, version découverte)
+ * l'échauffement (premier bloc de mobilité) et les `EXPRESS_EXERCISES` premiers exercices des blocs de séries (sans
+ * compter un exercice qui serait retiré, comme `buildPlan`).
+ * @param {Session} session @param {boolean} short @returns {Item[]}
+ */
+function keptItems(session, short) {
+  /** @type {Item[]} */
+  const out = [];
+  let budget = short ? EXPRESS_EXERCISES : Infinity, warm = false;
+  for (const b of session.blocks || []) {
+    if (!b) continue;
+    const warmup = short && b.type === "mobilite" && !warm;
+    if (short && !warmup && !["series", "superset", "circuit"].includes(b.type)) continue;
+    if (warmup) warm = true;
+    for (const it of b.items || []) {
+      if (!it || typeof it.id !== "string") continue;
+      if (budget <= 0 && !warmup) break;
+      out.push(it);
+      if (!warmup) budget--;
+    }
+  }
+  return out;
+}
 
 /**
  * Semaine allégée approuvée par le coach pour la semaine de ce jour ?
@@ -206,10 +403,18 @@ export function isDeloadWeek(decisions, clientId, date) {
  * prévues par la bibliothèque pour cet exercice, enfin une mobilité douce (`soft`). Jamais un exercice déjà présent dans
  * la séance (`taken` : exercices de la séance et remplacements déjà choisis) : pas deux fois le même exercice.
  * null : rien ne convient, l'exercice est retiré.
- * @param {Item} item @param {string[]} avoid @param {Set<string>} [taken]
+ * `opts.bare` (débutant, niveau Essentiel, matériel pas encore noté) : ce qui se fait sans matériel passe d'abord, même
+ * pris plus loin dans la bibliothèque (pont fessier au sol plutôt que hip thrust avec barre et banc, EN-11) ; à défaut,
+ * le choix habituel.
+ * `opts.kit` (matériel noté) : un remplaçant faisable avec ce matériel passe d'abord ; à défaut, le choix habituel.
+ * Genou à ménager ou douloureux : un exercice en appui sur les genoux seulement si rien d'autre ne convient (NE-13 ;
+ * `opts.kneel` : ce second passage est en cours).
+ * @param {Item} item @param {string[]} avoid @param {Set<string>} [taken] @param {{ bare?: boolean, kit?: string[]|null, kneel?: boolean }} [opts]
  * @returns {{ex:Exercise, byCoach:boolean, soft?:boolean}|null}
  */
-export function alternativeFor(item, avoid, taken) {
+export function alternativeFor(item, avoid, taken, opts = {}) {
+  const first = opts.kneel ? null : notKneeling(avoid, taken);
+  if (first) return alternativeFor(item, avoid, first, { ...opts, kneel: true }) || alternativeFor(item, avoid, taken, { ...opts, kneel: true });
   const bad = (/** @type {Exercise|undefined} */ e) => !e || e.zones.some(z => avoid.includes(z));
   /** @type {{ex:Exercise, byCoach:boolean}[]} */
   const ok = [];
@@ -221,12 +426,41 @@ export function alternativeFor(item, avoid, taken) {
   if (ex) for (const e of alternativesFor(ex.id, avoid, 8)) if (ex.alternatives.includes(e.id) && !bad(e)) ok.push({ ex: e, byCoach: false });
   const free = (/** @type {{ex:Exercise}} */ x) => x.ex.id !== item.exerciseId && !(taken && taken.has(x.ex.id));
   const pick = ok.find(x => x.byCoach && free(x)) || ok.find(x => !x.byCoach && free(x));
+  const kit = opts.kit;
+  if (kit && !(pick && isFeasible(pick.ex.id, kit))) {
+    const can = ok.find(x => free(x) && isFeasible(x.ex.id, kit));
+    if (can) return can;
+    const e = ex ? alternativesFor(ex.id, avoid, 400, { sameGear: true })
+      .find(e => !bad(e) && free({ ex: e }) && isFeasible(e.id, kit) && (!isDemanding(e) || isDemanding(ex))) : undefined;
+    if (e) return { ex: e, byCoach: false };
+  }
+  if (opts.bare && !(pick && isFeasible(pick.ex.id, []))) {
+    const plain = ok.find(x => free(x) && isFeasible(x.ex.id, []));
+    if (plain) return plain;
+    const e = ex ? alternativesFor(ex.id, avoid, 400, { sameGear: true })
+      .find(e => !bad(e) && free({ ex: e }) && isFeasible(e.id, []) && (!isDemanding(e) || isDemanding(ex))) : undefined;
+    if (e) return { ex: e, byCoach: false };
+  }
   if (pick) return pick;
   for (const id of SOFT) {
     const e = getExercise(id);
     if (e && !bad(e) && free({ ex: e })) return { ex: e, byCoach: false, soft: true };
   }
   return null;
+}
+
+/**
+ * Remplaçant d'un exercice qui sollicite la zone douloureuse du jour : jamais un exercice qui sollicite une zone de
+ * `avoid` (douleur du jour et zones à ménager du profil santé). Échauffement ou bloc de mobilité (`opts.gentle`) : un
+ * mouvement simple et sans matériel, sinon une mobilité douce, jamais un renforcement plus dur que ce qu'il remplace ;
+ * ailleurs, l'alternative habituelle (`alternativeFor`), faisable avec le matériel noté d'abord.
+ * @param {Item} it @param {string[]} avoid @param {Set<string>} taken
+ * @param {{ kit?: string[]|null, bare?: boolean, gentle?: boolean }} [opts]
+ * @returns {{ex:Exercise, byCoach:boolean, soft?:boolean}|null}
+ */
+export function painAlternative(it, avoid, taken, opts = {}) {
+  const kit = opts.kit || null;
+  return opts.gentle ? zoneSafeAlternative(it, avoid, kit, taken, { bare: opts.bare, gentle: true }) : alternativeFor(it, avoid, taken, { bare: opts.bare, kit });
 }
 
 /** Nombre de séries prévues pour un exercice dans son bloc. @param {Block} b @param {Item} it */
@@ -316,8 +550,9 @@ const PROG_INDEX = new WeakMap();
 /**
  * Séance du jour, chiffrée.
  * @param {Client} client @param {Program|null} program @param {Record<string, Day>} days @param {CoachRules} rules @param {number} now
- * @param {{ decisions?:Decision[], sessionId?:string, mode?:Mode, agenda?:Agenda, coachName?:string, solo?:boolean }} [opts]
- *   coachName : prénom du coach pour les textes ; solo : mode sans coach, aucun texte ne parle d'un coach.
+ * @param {{ decisions?:Decision[], sessionId?:string, mode?:Mode, agenda?:Agenda, coachName?:string, solo?:boolean, fresh?:boolean }} [opts]
+ *   coachName : prénom du coach pour les textes ; solo : mode sans coach, aucun texte ne parle d'un coach ; fresh : une
+ *   nouvelle séance, qui ne reprend rien d'une séance déjà faite aujourd'hui (remplacements, mode, séries).
  * @returns {TodayPlan}
  */
 export function todayPlan(client, program, days, rules, now, opts = {}) {
@@ -327,7 +562,7 @@ export function todayPlan(client, program, days, rules, now, opts = {}) {
 /**
  * Même chose que `todayPlan`, sans copie : réservé au moteur, qui ne modifie jamais la séance reçue.
  * @param {Client} client @param {Program|null} program @param {Record<string, Day>} days @param {CoachRules} rules @param {number} now
- * @param {{ decisions?:Decision[], sessionId?:string, mode?:Mode, agenda?:Agenda, coachName?:string, solo?:boolean }} [opts]
+ * @param {{ decisions?:Decision[], sessionId?:string, mode?:Mode, agenda?:Agenda, coachName?:string, solo?:boolean, fresh?:boolean }} [opts]
  * @returns {TodayPlan}
  */
 export function sharedPlan(client, program, days, rules, now, opts = {}) {
@@ -337,7 +572,7 @@ export function sharedPlan(client, program, days, rules, now, opts = {}) {
   const today = todayOf(client, now);
   // Séance d'hier encore en cours (moins de 12 h) : elle passe avant celle du jour, et entre dans la clé du mémo.
   const carried = days && typeof days === "object" && !openLog(days[today]) ? carriedLog(days, today, now) : null;
-  const key = `${client && client.id}|${today}|${rulesKey(R)}|${opts.sessionId || ""}|${opts.mode || ""}|${opts.coachName || ""}|${opts.solo ? 1 : 0}|${carried ? carried.log.id : ""}`;
+  const key = `${client && client.id}|${today}|${rulesKey(R)}|${opts.sessionId || ""}|${opts.mode || ""}|${opts.coachName || ""}|${opts.solo ? 1 : 0}|${opts.fresh ? 1 : 0}|${carried ? carried.log.id : ""}`;
   const hit = memo && memo.get(key);
   if (hit && hit.client === client && hit.program === (program || null) && hit.decisions === opts.decisions) return hit.plan;
   const plan = buildPlan(client, program, days, R, now, opts, carried);
@@ -375,7 +610,7 @@ function copyPlan(p) {
 
 /**
  * @param {Client} client @param {Program|null} program @param {Record<string, Day>} days @param {CoachRules} R @param {number} now
- * @param {{ decisions?:Decision[], sessionId?:string, mode?:Mode, agenda?:Agenda, coachName?:string, solo?:boolean }} opts
+ * @param {{ decisions?:Decision[], sessionId?:string, mode?:Mode, agenda?:Agenda, coachName?:string, solo?:boolean, fresh?:boolean }} opts
  * @param {{date:string, log:SessionLog}|null} [carried]  séance commencée hier, encore en cours (moins de 12 h)
  * @returns {TodayPlan}
  */
@@ -387,7 +622,8 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   const open = openLog(day) || (carried ? carried.log : null);
   // La séance et sa forme du jour vont ensemble : celle d'hier si la séance a commencé hier.
   const logDay = !openLog(day) && carried ? D[carried.date] : day;
-  let doneLog = open ? null : logsOf(day).find(l => l.status === "faite" || (l.status === "abandonnee" && setsOf(l).length > 0)) || null;
+  // Nouvelle séance (`fresh`) : elle part de zéro, même si c'est la même séance qu'une déjà faite aujourd'hui.
+  let doneLog = open || opts.fresh ? null : logsOf(day).find(l => l.status === "faite" || (l.status === "abandonnee" && setsOf(l).length > 0)) || null;
   // Deuxième séance de la journée (K10) : une autre séance choisie ne reprend rien de celle déjà faite.
   if (doneLog && opts.sessionId && opts.sessionId !== doneLog.sessionId) doneLog = null;
   const log = open || doneLog;
@@ -409,11 +645,16 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   const rm = readinessMode(readiness, R, { sick, zones: [...zonesUsed] });
   /** @type {Mode} */
   let mode = rm.mode, modeWhy = rm.why;
-  // Feu vert d'un médecin attendu (« oui » à l'avis du médecin, à la poitrine ou au malaise) : séance douce, sans choix,
-  // tant que le feu vert n'est pas déclaré. Une séance déjà commencée garde son mode ; le repos reste le repos.
-  const waitClear = needsClearance(client && client.health);
+  // Feu vert d'un médecin attendu (« oui » à l'avis du médecin, à la poitrine ou au malaise, ou signe grave signalé
+  // depuis le dernier feu vert : `clearanceWait`) : séance douce, sans choix, tant que le feu vert n'est pas déclaré.
+  // Une séance déjà commencée garde son mode ; le repos reste le repos.
+  const waitClear = !!clearanceWait(client, D);
+  // « Je ne sais pas où » (os ou articulation, sans zone choisie, NC-02) : séance prudente, sans exercice exigeant ;
+  // une séance légère choisie reste possible, jamais la séance normale.
+  const jointNsp = jointWhere(client && client.health) === "nsp";
   if (log && log.mode) { mode = log.mode; if (mode !== rm.mode) modeWhy = mode === "prudente" && rm.pain ? rm.why.replace(/^Gêne légère/, "Douleur") : chosenWhy(mode); }
   else if (waitClear && rm.mode !== "repos") { mode = "legere"; modeWhy = CLEARANCE_WAIT; }
+  else if (jointNsp && rm.mode === "normale" && opts.mode !== "legere") { mode = "prudente"; modeWhy = jointWhy(); }
   else if (opts.mode && ["normale", "prudente", "legere"].includes(opts.mode)) { if (opts.mode !== rm.mode) modeWhy = chosenWhy(opts.mode); mode = opts.mode; }
   const pain = painOf(readiness);
   const painZones = pain && pain.score > 0 ? [pain.zone] : [];
@@ -429,15 +670,51 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   const removed = [];
   const logSubs = log && Array.isArray(log.subs) ? log.subs : [];
   const logSets = log ? setsOf(log) : [];
-  // Exercices déjà au programme de la séance : un remplacement évite de les doubler.
+  // Exercices déjà au programme de la séance : un remplacement évite de les doubler. Séance courte (express, version
+  // découverte) : seulement ceux qu'elle garde aujourd'hui, pas ceux laissés de côté (EN-11 : le pont fessier, gardé
+  // pour la séance entière, peut remplacer le squat goblet de la version découverte).
   const taken = new Set();
-  if (session) for (const b of session.blocks || []) for (const it of (b && b.items) || []) if (it && it.exerciseId) taken.add(it.exerciseId);
+  if (session) for (const it of keptItems(session, short)) if (it.exerciseId) taken.add(it.exerciseId);
   for (const s of logSubs) if (s && s.to) taken.add(s.to);
+  // Remplaçants placés dans le plan du jour (séance courte : une ligne de plus, venue après un retrait, ne double jamais
+  // un remplaçant déjà choisi).
+  const subbed = new Set();
   // Matériel noté par l'élève : un exercice impossible avec ce qu'il a est remplacé d'office par une variante faisable.
   const kit = equipmentOf(client);
   // Zones à ménager du profil santé (ED-07) : avant de commencer, un exercice qui en sollicite une est remplacé d'office
   // par une variante qui l'épargne, et aucun remplacement (douleur, matériel) n'en choisit un qui la sollicite.
   const care = careZonesOf(client);
+  // Débutant (Essentiel) dont le matériel n'est pas connu : un remplaçant sans matériel d'abord (EN-11).
+  const bare = client.level === "essentiel" && !kit;
+  // Tout remplaçant (douleur, zone à ménager, matériel) épargne à la fois la zone douloureuse du jour et les zones à
+  // ménager : jamais un exercice qui charge le genou douloureux pour ménager le bas du dos.
+  const avoid = [...subZones, ...care];
+  /** Remplaçant pour la douleur du jour (voir `painAlternative`). @param {Item} it @param {boolean} gentle @param {Set<string>} tk */
+  const painAlt = (it, gentle, tk) => painAlternative(it, avoid, tk, { kit, bare, gentle });
+  // Séance courte (express, version découverte) pas encore commencée, avec une zone à ménager ou une douleur : les
+  // exercices choisissent leur variante avant l'échauffement, qui prend ce qui reste (le pont fessier va à l'exercice
+  // principal, pas au dérouillage, EN-11). Mêmes règles que plus bas (douleur du jour, puis zone à ménager).
+  /** @type {Map<string, ReturnType<typeof zoneSafeAlternative>>} */
+  const chosen = new Map();
+  if (short && !log && session && mode !== "repos" && (care.length || subZones.length)) {
+    const firstMob = (session.blocks || []).find(b => b && b.type === "mobilite");
+    const warmIds = new Set(firstMob ? (firstMob.items || []).map(it => it && it.id) : []);
+    const kept = keptItems(session, short);
+    const t = new Set(taken);
+    for (const it of [...kept.filter(x => !warmIds.has(x.id)), ...kept.filter(x => warmIds.has(x.id))]) {
+      const z = zonesOf(it.exerciseId);
+      const gentle = warmIds.has(it.id);
+      /** @type {ReturnType<typeof zoneSafeAlternative>} */
+      let alt;
+      if (subZones.length && z.some(x => subZones.includes(x))) alt = painAlt(it, gentle, t);
+      else if (care.length && z.some(x => care.includes(x))) alt = zoneSafeAlternative(it, avoid, kit, t, { bare, gentle });
+      else continue;
+      chosen.set(it.id, alt);
+      if (alt) t.add(alt.ex.id);
+    }
+  }
+  /** Variante choisie d'avance (séance courte), si elle est encore libre. @param {string} id */
+  const preChosen = id => { const a = chosen.get(id); return a && !taken.has(a.ex.id) ? a : null; };
   // Express (reprise après une pause) : la mobilité du début est gardée (5 min pour se dérouiller), puis
   // EXPRESS_EXERCISES exercices principaux, 2 séries chacun.
   let budget = short ? EXPRESS_EXERCISES : Infinity;
@@ -451,6 +728,7 @@ function buildPlan(client, program, days, R, now, opts, carried) {
       if (mode === "legere" && b.type !== "mobilite") continue;
       /** @type {PlanBlock} */
       const pb = { id: b.id, type: b.type, items: [] };
+      if (warmup) pb.warmup = true;
       if (isNum(b.rounds)) pb.rounds = b.rounds;
       if (isNum(b.minutes)) pb.minutes = b.minutes;
       if (isNum(b.restSec)) pb.restSec = b.restSec;
@@ -462,27 +740,35 @@ function buildPlan(client, program, days, R, now, opts, carried) {
         /** @type {PlanItem["sub"]} */
         let sub;
         const ls = logSubs.find(s => s && s.itemId === it.id);
+        if (short && !warmup && !ls && exId && subbed.has(exId)) continue; // déjà dans la séance du jour, comme remplaçant
         if (ls) {
           if (!ls.to) { removed.push({ itemId: it.id, name, why: ls.why || "Retiré pour aujourd'hui." }); continue; }
           const e = getExercise(ls.to);
           sub = { from: ls.from || exId || "", fromName: name, to: ls.to, toName: e ? e.name : ls.to, why: ls.why || "Exercice remplacé." };
         } else if (subZones.length && zonesOf(exId).some(z => subZones.includes(z)) && !logSets.some(x => x && x.itemId === it.id)) {
           // Un exercice déjà commencé (séries notées) reste tel qu'il a été fait : seul ce qui vient est remplacé.
-          const alt = alternativeFor(it, [...subZones, ...care], taken);
+          const alt = preChosen(it.id) || painAlt(it, b.type === "mobilite", taken);
           if (!alt) { removed.push({ itemId: it.id, name, why: `Retiré aujourd'hui : sollicite la zone douloureuse, et aucune alternative n'est prévue.` }); continue; }
           sub = { from: exId || "", fromName: name, to: alt.ex.id, toName: alt.ex.name, why: `Douleur ${zoneAu(subZones[0])} : exercice remplacé, ${name} → ${alt.ex.name}${alt.soft ? " (mobilité douce)" : alt.byCoach ? (coach ? `, l'alternative prévue par ${coach}` : ", l'alternative prévue dans ton programme") : ""}.` };
         } else if (care.length && !log && exId && zonesOf(exId).some(z => care.includes(z))) {
           // Zone à ménager : la variante qui l'épargne, d'office, avant de commencer (notée dans le journal au départ).
           const zone = /** @type {string} */ (zonesOf(exId).find(z => care.includes(z)));
-          const alt = zoneSafeAlternative(it, care, kit, taken);
+          const alt = preChosen(it.id) || zoneSafeAlternative(it, avoid, kit, taken, { bare, gentle: b.type === "mobilite" });
           if (!alt) { removed.push({ itemId: it.id, name, why: `Retiré : ${name} sollicite ${zoneLe(zone)}, une zone à ménager, et aucune variante ne l'épargne.`, rule: HEALTH_RULE }); continue; }
           sub = { from: exId, fromName: name, to: alt.ex.id, toName: alt.ex.name, why: `${zoneLabel(zone)} à ménager : ${name} → ${alt.ex.name}${alt.soft ? " (mobilité douce)" : alt.byCoach ? (coach ? `, l'alternative prévue par ${coach}` : ", l'alternative prévue dans ton programme") : ""}.`, rule: HEALTH_RULE };
+        } else if (jointNsp && !log && exId && isDemanding(/** @type {Exercise} */ (getExercise(exId) || { id: exId }))) {
+          // « Je ne sais pas où » : un exercice exigeant (sauts, tractions…) laisse sa place à une variante simple.
+          const alt = zoneSafeAlternative(it, avoid, kit, taken, { bare, gentle: true });
+          if (!alt) { removed.push({ itemId: it.id, name, why: `Retiré : ${name} est exigeant pour les articulations, et aucune variante simple ne le remplace.`, rule: JOINT_RULE }); continue; }
+          sub = { from: exId, fromName: name, to: alt.ex.id, toName: alt.ex.name, why: `Os ou articulation : ${name} → ${alt.ex.name}, plus simple pour les articulations.`, rule: JOINT_RULE };
         } else if (kit && !log && exId && getExercise(exId) && !isFeasible(exId, kit)) {
           // Pas le matériel (noté une fois dans « Remplacer ») : la variante faisable, d'office, avant de commencer.
-          const alt = equipmentAlternative(it, kit, taken, care);
+          const alt = equipmentAlternative(it, kit, taken, avoid);
           if (alt) sub = { from: exId, fromName: name, to: alt.ex.id, toName: alt.ex.name, why: `Avec ton matériel : ${alt.ex.name} à la place de ${name}.`, rule: EQUIP_RULE };
         }
         if (sub) { substitutions.push({ itemId: it.id, from: sub.from, to: sub.to, toName: sub.toName, why: sub.why, ...(sub.rule ? { rule: sub.rule } : {}) }); exId = sub.to; name = sub.toName; taken.add(sub.to); }
+        if (sub) subbed.add(sub.to);
+        if (exId) taken.add(exId);
         const ex = getExercise(exId);
         const unit = ex ? ex.unit : isNum(it.sec) && !it.reps ? "sec" : isNum(it.m) && !it.reps ? "m" : "reps";
         const hist = sub ? itemHistory(D, null, exId, today, 3) : itemHistory(D, it.id, exId || null, today, 3, it.exerciseId);
@@ -492,7 +778,7 @@ function buildPlan(client, program, days, R, now, opts, carried) {
         if (hurt) hold = `Douleur ${zoneAu(hurt)} aujourd'hui : pas de hausse de charge sur cet exercice.`;
         else if (mode === "prudente") hold = "Séance prudente : on garde la même charge.";
         else if (deload) hold = "Semaine allégée : pas de hausse de charge.";
-        else if (!sub && hist.length) {
+        else if (!sub && hist.length && !isNum(coachSetting(it, hist).kg)) { // charge choisie par le coach après ces séances : son accord
           const lastH = hist[hist.length - 1];
           const lastPain = painOf(D[lastH.date] && D[lastH.date].readiness);
           if (lastH.mode && lastH.mode !== "normale") hold = "Dernière séance adaptée : on garde la même charge.";
@@ -512,7 +798,9 @@ function buildPlan(client, program, days, R, now, opts, carried) {
         let n = plannedSets(b, presc);
         // Mobilité de remplacement hors bloc enchaîné : jamais plus de séries que sa prescription (2 au plus).
         if (presc !== it && ex && ex.region === "mobilite" && !CHAINED.has(b.type) && isNum(presc.sets)) n = Math.min(n, presc.sets);
-        if (mode === "prudente" || deload) n = Math.max(n ? 1 : 0, n - 1);
+        // Séance prudente : une série de moins, sauf dans une séance courte (express, version découverte), déjà à 2 séries
+        // au plus : elle les garde (EN-04, le texte du mode le dit, voir plus bas).
+        if ((mode === "prudente" && !short) || deload) n = Math.max(n ? 1 : 0, n - 1);
         if (short) n = Math.min(n, 2);
         let kg = target.kg;
         if (deload && isNum(kg)) kg = round05(kg * 0.9);
@@ -557,7 +845,14 @@ function buildPlan(client, program, days, R, now, opts, carried) {
     if (mode === "legere") blocks.push({ id: `legere-${today}`, type: "texte", text: "Marche ou vélo tranquille, 20 à 30 min, en pouvant parler. Puis quelques minutes de mobilité.", items: [] });
   }
   const items = blocks.flatMap(b => b.items);
-  const setsPlanned = items.reduce((s, it) => s + it.sets.length, 0);
+  // Séries de travail : sans l'échauffement ni la mobilité (`planCounts`), ici comme partout.
+  const setsPlanned = items.filter(it => !isWarmBlock(it.blockType)).reduce((s, it) => s + it.sets.length, 0);
+  // Séance courte prudente pour une douleur : ses séries restent (voir `n`) ; le texte dit ce qui est vraiment fait.
+  if (jointNsp && modeWhy === jointWhy() && short) modeWhy = jointWhy(true); // séance courte : ses 2 séries restent
+  if (short && mode === "prudente" && pain && pain.score >= R.painThreshold && /^Douleur /.test(modeWhy)) {
+    const counts = new Set(items.filter(it => it.blockType !== "mobilite" && it.sets.length).map(it => it.sets.length));
+    modeWhy = prudentWhy(pain.zone, pain.score, counts.size === 1 ? [...counts][0] : 0);
+  }
   let minutes;
   if (session) minutes = short ? 20 : mode === "legere" ? 30 : Math.max(5, Math.round(minutesOf(session) * (mode === "prudente" || deload ? 0.85 : 1) / 5) * 5);
   let kind = ag.today.kind, why = ag.today.why;
@@ -573,7 +868,7 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   /** @type {TodayPlan} */
   const plan = {
     date: today, kind, why, mode, modeWhy, readiness, sick, blocks, items, substitutions, removed, setsPlanned,
-    setsDone: logSets.length, agenda: ag, log,
+    setsDone: setCounts(log, session).work, agenda: ag, log,
   };
   if (session) { plan.sessionId = session.id; plan.name = session.name; plan.minutes = minutes; }
   if (short) plan.express = true;
@@ -582,6 +877,8 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   if (open) { plan.inProgress = true; plan.logId = open.id; } else if (doneLog) plan.logId = doneLog.id;
   if (deload) plan.deload = true;
   if (waitClear) plan.clearance = true;
+  // Grossesse, autre raison : en parler à un professionnel de santé avant de commencer (rappel, EN-09).
+  if (talkPending(client && client.health).length) plan.talk = true;
   // Nutrition selon le mode choisi par le coach (K6) : rien en mode « aucune ».
   if (nutritionModeOf(client) !== "aucune") plan.nutrition = /** @type {import("./nutrition.js").DayNutrition} */ (nutritionFor(client, D, today, { program, coachName: coach || undefined }));
   const lp = longPain(D, today);
@@ -605,7 +902,10 @@ export function todayFor(world, clientId, now, opts = {}) {
  * Séance en cours d'un élève, commencée il y a moins de 12 h : celle du jour, ou celle d'hier qui a passé minuit ou la
  * frontière de 4 h (`date` = jour où elle a commencé, à passer aux commandes). Sinon null.
  * @param {World} world @param {string} clientId @param {number} now
- * @returns {{ log:SessionLog, date:string, setsDone:number, setsPlanned:number, name:string, startedAt:number }|null}
+ * `setsDone`, `setsPlanned` : séries de travail ; `warmDone`, `warmPlanned` : séries de l'échauffement ou de la mobilité,
+ * dites à part (`warm` : leur mot), comme partout (`setCounts`, `liveWords`).
+ * @returns {{ log:SessionLog, date:string, setsDone:number, setsPlanned:number, warmDone:number, warmPlanned:number,
+ *   warm:string, name:string, startedAt:number }|null}
  */
 export function sessionInProgress(world, clientId, now) {
   const c = clientOf(world, clientId);
@@ -617,7 +917,26 @@ export function sessionInProgress(world, clientId, now) {
   if (!f || !(isNum(f.log.startedAt) && now - f.log.startedAt < LIVE_MS)) return null;
   const log = f.log;
   const plan = todayFor(world, clientId, now);
-  return { log, date: f.date, setsDone: setsOf(log).length, setsPlanned: plan ? Math.max(plan.setsPlanned, setsOf(log).length) : setsOf(log).length, name: log.name, startedAt: log.startedAt };
+  const sc = logSetCounts(world, clientId, log); // séries de travail, l'échauffement et la mobilité à part
+  const warmPlanned = plan ? plan.items.filter(it => isWarmBlock(it.blockType)).reduce((t, it) => t + it.sets.length, 0) : 0;
+  return {
+    log, date: f.date, setsDone: sc.work, setsPlanned: plan ? Math.max(plan.setsPlanned, sc.work) : sc.work,
+    warmDone: sc.warm, warmPlanned: Math.max(warmPlanned, sc.warm), warm: warmWord(log), name: log.name, startedAt: log.startedAt,
+  };
+}
+
+/**
+ * Avancement d'une séance en cours, en mots et en part (0 à 1), pour le coach : les séries de travail (« 2 séries sur
+ * 6 »), comme l'en-tête de l'élève ; une séance sans séries de travail (journée légère : marche et mobilité) le dit
+ * ainsi (« mobilité en cours »), jamais « 0 série sur 0 ».
+ * @param {{ setsDone: number, setsPlanned: number, warmDone: number, warmPlanned: number, warm: string }} live
+ * @returns {{ text: string, value: number }}
+ */
+export function liveWords(live) {
+  if (live.setsPlanned > 0 || live.setsDone > 0 || !live.warmPlanned) {
+    return { text: doneOf(live.setsDone, live.setsPlanned, "série"), value: live.setsPlanned ? Math.min(1, live.setsDone / live.setsPlanned) : 0 };
+  }
+  return { text: `${live.warm} en cours`, value: Math.min(1, live.warmDone / live.warmPlanned) };
 }
 
 /**
@@ -625,21 +944,23 @@ export function sessionInProgress(world, clientId, now) {
  * encore reprendre (commencée il y a moins de 12 h) : la plus récente d'abord. Pour la carte « pas terminée » (EQ-17) :
  * l'élève garde ce qu'elle a fait (`abandonSession` avec son `logId`).
  * @param {World} world @param {string} clientId @param {number} now
- * @returns {{date:string, log:SessionLog, sets:number}[]}
+ * `sets` : séries de travail ; `warm` : séries d'échauffement ou de mobilité (`setCounts`).
+ * @returns {{date:string, log:SessionLog, sets:number, warm:number}[]}
  */
 export function unfinishedSessions(world, clientId, now) {
   const c = clientOf(world, clientId);
   if (!c) return [];
   const days = daysOf(world, clientId);
   const t = dn(todayOf(c, now));
-  /** @type {{date:string, log:SessionLog, sets:number}[]} */
+  /** @type {{date:string, log:SessionLog, sets:number, warm:number}[]} */
   const out = [];
   for (let i = 1; i <= 7; i++) {
     const date = kn(t - i);
     for (const l of logsOf(days[date])) {
       if (!l || l.status !== "en_cours") continue;
       if (i === 1 && isNum(l.startedAt) && now - l.startedAt < LIVE_MS) continue; // encore en cours (reprise possible)
-      out.push({ date, log: l, sets: setsOf(l).length });
+      const sc = logSetCounts(world, clientId, l);
+      out.push({ date, log: l, sets: sc.work, warm: sc.warm });
     }
   }
   return out;

@@ -55,13 +55,27 @@ export function textZoom(pref, width) {
   if (!(width > 0)) return want;
   return Math.max(1, Math.min(want, Math.floor((width / TEXT_MIN_WIDTH) * 100) / 100));
 }
+/**
+ * Écran trop étroit pour tout agrandir : les textes à lire (consignes, fiches, cartes) grandissent quand même, de ce qui
+ * manque pour atteindre la taille choisie (`--read-zoom`, styles des vues élève). Ils passent à la ligne : rien ne
+ * déborde. 1 quand l'écran entier grandit déjà comme demandé.
+ * @param {string} pref @param {number} width largeur de la fenêtre (px CSS)
+ */
+export function readZoom(pref, width) {
+  const want = TEXT_SCALE[/** @type {TextSizePref} */ (pref)] || 1;
+  const r = Math.round((want / textZoom(pref, width)) * 100) / 100;
+  return r > 1.01 ? r : 1;
+}
 let followsWidth = false;
 /** Applique la taille du texte (et la suit quand la fenêtre change de largeur : rotation, mode présentation). @param {TextSizePref} [p] */
 export function applyTextSize(p = textSizePref()) {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
-  const z = textZoom(p, typeof innerWidth === "number" ? innerWidth : 0);
+  const width = typeof innerWidth === "number" ? innerWidth : 0;
+  const z = textZoom(p, width);
   if (z > 1) root.style.setProperty("--ui-zoom", String(z)); else root.style.removeProperty("--ui-zoom");
+  const r = readZoom(p, width);
+  if (r > 1) root.style.setProperty("--read-zoom", String(r)); else root.style.removeProperty("--read-zoom");
   if (!followsWidth && typeof addEventListener === "function") {
     followsWidth = true;
     addEventListener("resize", () => applyTextSize());

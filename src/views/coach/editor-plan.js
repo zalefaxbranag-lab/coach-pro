@@ -7,9 +7,10 @@
 import { html, useRef, useEffect, useLayoutEffect, useState } from "../../lib/html.js";
 import { Icon } from "../../ui/icons.js";
 import { IconButton } from "../../ui/components.js";
-import { describeItem, describeBlock, sessionMinutes, itemsOf, programSummary, BLOCK_TYPES } from "../../domain/program.js";
+import { describeItem, describeBlock, sessionMinutes, programSummary, BLOCK_TYPES } from "../../domain/program.js";
 import { getExercise, isPerHand } from "../../domain/exercises.js";
 import { plural } from "../../lib/format.js";
+import { sessionCounts, exercisesWords } from "../../engine/index.js";
 import { letterOf, isChained, setsFromBlock, weekPlan, weekPlanParts, DAY_SHORT, DAY_LONG } from "./editor-model.js";
 import { goalLabel, levelFact, audienceLabel, memo, approxMin, useWord, leMot } from "./programs-bits.js";
 
@@ -145,8 +146,8 @@ export function Plan({ program, act, selId, selSession, open, extKeys, readOnly 
  */
 const PlanSession = memo(function PlanSession({ s, index, day, act, open, selId, readOnly }) {
   const mins = sessionMinutes(s);
-  const count = itemsOf(s).length;
-  const facts = [s.focus || "", mins ? approxMin(mins) : "", plural(count, "exercice")].filter(Boolean).join(" · ");
+  const count = sessionCounts(s); // « 5 exercices + mobilité », comme chez l'élève (NE-07)
+  const facts = [s.focus || "", mins ? approxMin(mins) : "", exercisesWords(count) || count.warm || plural(0, "exercice")].filter(Boolean).join(" · ");
   const issue = act.issueOf(s.id);
   const selected = selId === s.id;
   const bodyId = `cb-ses-${s.id}`;
@@ -225,11 +226,12 @@ export const cardioOnly = b => b.items.length > 0 && b.items.every(it => {
 });
 
 /**
- * Charge d'un exercice aux haltères (ou kettlebells) : « 12 kg par main ». Seule la partie « 12 kg » du résumé change.
+ * Charge d'un exercice aux haltères : « 12 kg par haltère », les mots de la séance de l'élève. Seule la partie
+ * « 12 kg » du résumé change.
  * @param {string} desc résumé de `describeItem` (« 3 × 10 · 12 kg · repos 1 min 30 ») @param {string|undefined} exerciseId
  */
 export const perHandText = (desc, exerciseId) =>
-  exerciseId && isPerHand(exerciseId) ? desc.split(" · ").map(p => (/^\d+(?:[.,]\d+)?\s?kg$/.test(p) ? `${p} par main` : p)).join(" · ") : desc;
+  exerciseId && isPerHand(exerciseId) ? desc.split(" · ").map(p => (/^\d+(?:[.,]\d+)?\s?kg$/.test(p) ? `${p} par haltère` : p)).join(" · ") : desc;
 
 /**
  * Résumé d'un exercice en morceaux insécables (« tempo 3-1-1-0 », « repos 1 min 30 ») : le retour à la ligne se fait
@@ -261,7 +263,7 @@ function PlanItem({ it, act, selected, readOnly, free, fromBlock, issue, mark, h
         ? html`<span class="cb-item-desc"><${Chunks} desc=${desc} /></span>`
         : !free && html`<span class="cb-item-desc muted">${readOnly ? "Libre" : "À préciser"}</span>`}
       ${note && html`<span class="cb-item-note clamp2">${note}</span>`}
-      ${alts.length > 0 && html`<span class="cb-item-alts xs muted clamp1">ou : ${alts.join(", ")}</span>`}
+      ${alts.length > 0 && html`<span class="cb-item-alts xs muted clamp2">ou : ${alts.join(", ")}</span>`}
     </span>
     ${mark && html`<span class="cb-mark">${mark}</span>`}
     ${!linked && !readOnly && html`<span class="cb-free" title="Exercice libre, hors bibliothèque">libre</span>`}

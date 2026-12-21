@@ -15,15 +15,17 @@ import { Icon } from "../../ui/icons.js";
 import { useToast, useStopScreen } from "../../ui/screen.js";
 import { ReadinessQuick, Receipts, WeighCard, MealsCard, HabitsCard, DICTATE, weighShown } from "./today-parts.js";
 import { PainFollow, RecoveryFollow, WelcomeBack, awayDays } from "./today-follow.js";
-import { modeBadge, shortCount } from "./session.js";
+import { modeBadge } from "./session.js";
 import { countRecords, alertView, painWord, focusOf, sessionAbout, nameWithAbout, lowerFirst, progressWords, noSessionYet, sessionEyebrow } from "./session-plan.js";
 import { WithdrawAlert, SessionNotices } from "./session-end.js";
-import { ClearanceNotice } from "./clearance.js";
+import { ClearanceNotice, TalkNotice } from "./clearance.js";
+import { mistakeAgain } from "./emergency-mistake.js";
 import { coachReceives, coachUnreached, awareLine, alertLine } from "./coach-reach.js";
 import { NB } from "./settings-words.js";
 import { pendingDictationText, dropDictation } from "./dictation.js";
 import { LiveFollow, usePresenting } from "../shared/live-controls.js";
 import { MoveAsk, useMoveFlow } from "./move-entry.js";
+import { FIRST_OFFER_TITLE, firstOfferLine, planCount, shortWords, clearanceLine, planOn } from "./first-offer.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -78,7 +80,7 @@ export function TodayView({ base, mode }) {
   return html`<${Fragment}><div class="scroll">
     <div class="page wide sa-today">
       ${mode === "demo" && html`<${LiveFollow} base=${base} />`}
-      <${PageHead} eyebrow=${cap(fmtLong(today))} title=${`Bonjour ${me.firstName}`} />
+      <${PageHead} eyebrow=${cap(fmtLong(today))} title=${`${E.greeting(now, E.tzOf(me))} ${me.firstName}`} />
       ${(coach || (cyc && cyc.day)) && html`<div class="sa-chiprow">
         ${coach && html`<button type="button" class="sa-coachchip" onClick=${() => nav.go(`${base}/fil`)}
             aria-label=${`Avec ${coach.firstName}${unread ? `, ${plural(unread, "message non lu", "messages non lus")}` : ""}`}>
@@ -93,10 +95,11 @@ export function TodayView({ base, mode }) {
       </div>`}
       <div class="sa-today-grid">
         <div class="sa-today-main stack" style="--gap:16px">
-          ${welcome && html`<${WelcomeBack} me=${me} />`}
+          ${welcome && html`<${WelcomeBack} me=${me} started=${!noSessionYet(days)} />`}
           <${Hero} base=${base} mode=${mode} me=${me} w=${w} plan=${plan} now=${now} hasCoach=${flow.hasCoach} onMove=${flow.open} />
           <${SessionNotices} me=${me} w=${w} plan=${plan} now=${now} />
           ${plan.clearance && !plan.agenda.today.alert && html`<${ClearanceNotice} me=${me} coach=${coach ? coach.firstName : null} />`}
+          ${plan.talk && html`<${TalkNotice} me=${me} coach=${coach ? coach.firstName : null} />`}
           ${followOk && html`<${RecoveryFollow} key=${`rec:${me.id}:${today}`} me=${me} w=${w} plan=${plan} />`}
           ${followOk && html`<${PainFollow} key=${`pain:${me.id}:${today}`} base=${base} me=${me} w=${w} plan=${plan} />`}
           ${formOk && html`<${ReadinessQuick} key=${`${me.id}:${today}`} base=${base} me=${me} plan=${plan} compact=${plan.kind === "repos"} />`}
@@ -196,6 +199,7 @@ function bilanDue(w, me, today) {
  */
 function AlertHero({ me, w, plan, coach }) {
   const stop = useStopScreen();
+  const toast = useToast();
   const day = E.daysOf(w, me.id)[plan.date];
   const alert = E.activeAlertsOf(day).slice(-1)[0];
   const stopped = !!(day && Array.isArray(day.sessions) && day.sessions.some(l => l && /** @type {any} */ (l).stopReason));
@@ -207,7 +211,8 @@ function AlertHero({ me, w, plan, coach }) {
       <h2 class="sa-hero-title">${v.title}</h2>
       ${sent && html`<p class="strong sa-p">${sent}</p>`}
       ${v.text && html`<p class="sub sa-p">${v.text}</p>`}
-      <${Button} kind="danger-soft" block icon="phone" onClick=${() => stop(v.screen, "repos")}>${v.again}<//>
+      <${Button} kind="danger-soft" block icon="phone"
+        onClick=${() => stop(v.screen, "repos", mistakeAgain({ me, alert, coach, reach: !!coach && coachReceives(store.get()), toast }))}>${v.again}<//>
       <${WithdrawAlert} me=${me} alert=${alert || null} coach=${coach} />
     </div>
   <//>`;
@@ -337,14 +342,18 @@ function Hero({ base, mode, me, w, plan, now, hasCoach, onMove }) {
   // ceux du coach.
   const essentiel = (me.level || "essentiel") === "essentiel";
   const sessionOf = (/** @type {string} */ id) => (program && Array.isArray(program.sessions) ? program.sessions.find(x => x && x.id === id) : undefined);
-  /** Version courte prévue ce jour-là (découverte, express) : la durée du programme serait fausse. @param {string} date */
-  const shortOf = date => {
-    const d = plan.agenda.days.find(x => x.date === date);
-    return d && d.discovery ? "version découverte de 20 min" : d && d.express ? "version express" : "";
+  /**
+   * Version prévue ce jour-là quand ce n'est pas la séance entière (découverte, express, séance douce) : les chiffres du
+   * moteur pour ce jour-là (« version découverte, 20 min »), jamais la durée du programme (EN-07).
+   * @param {{ sessionId: string, date: string }} n
+   */
+  const shortOf = n => {
+    const d = plan.agenda.days.find(x => x.date === n.date);
+    return shortWords(planOn(w, me, { date: n.date, sessionId: n.sessionId, express: !!(d && d.express) }, now));
   };
   /** @param {{ name: string, sessionId: string, date: string }} n */
   const nextName = n => {
-    const short = shortOf(n.date);
+    const short = shortOf(n);
     return short ? `${n.name} (${short})` : essentiel ? nameWithAbout(n.name, sessionOf(n.sessionId)) : n.name;
   };
 
@@ -353,7 +362,7 @@ function Hero({ base, mode, me, w, plan, now, hasCoach, onMove }) {
   if (plan.inProgress && plan.log) {
     const done = (plan.log.sets || []).length;
     // Essentiel : l'avancement en exercices (« exercice 2 sur 8 »), pas en séries (« série 1 sur 18 », ED-26).
-    const pw = progressWords(plan, done, essentiel);
+    const pw = progressWords(plan, plan.setsDone, essentiel); // séries de travail, sans l'échauffement (NE-06)
     const since = openSince(plan.log.startedAt, now, E.tzOf(me));
     return html`<${Card} hero pad="l" class="sa-hero">
       <div class="stack" style="--gap:10px">
@@ -419,7 +428,7 @@ function Hero({ base, mode, me, w, plan, now, hasCoach, onMove }) {
     const firstDone = ok && Object.values(E.daysOf(w, me.id) || {}).reduce((n, d) => n + (d && Array.isArray(d.sessions) ? d.sessions.filter(l => l && l.status === "faite").length : 0), 0) === 1;
     const after = ok ? (next ? `Prochaine séance ${fmtDayRel(next.date, plan.date)} : ${nextName(next)}.` : "Bien joué. Récupère bien.") : plan.why;
     // Jamais de chiffre vide sur la carte du jour (EQ-13, EQ-20) : ni « 0 série », ni « 0 record ».
-    const recap = recapOf(mins, sets.length, prs);
+    const recap = recapOf(mins, plan.setsDone, prs); // séries de travail, sans l'échauffement (NE-06)
     return html`<${Card} pad="l" class="sa-hero-soft">
       <div class="stack" style="--gap:12px">
         <div class="hstack" style="--gap:12px">
@@ -450,20 +459,50 @@ function Hero({ base, mode, me, w, plan, now, hasCoach, onMove }) {
     <//>`;
   }
 
+  // Séance douce en attendant le feu vert d'un médecin : une seule phrase, avec ses vrais chiffres (EN-08) ; jamais la
+  // phrase de la version découverte ou express, qui n'a pas lieu en séance douce.
+  const light = clearanceLine(plan);
+  const shortLost = !!plan.agenda.today.express && !plan.express;
+
+  // Première séance proposée un jour de repos (agenda : `today.first`) : la journée reste un repos, et la première
+  // séance est possible dès maintenant. Les mêmes mots dans Séances et à l'accueil (first-offer.js, EN-06).
+  const nx = plan.agenda.next;
+  if (plan.agenda.today.first && plan.kind === "seance" && plan.sessionId && nx) {
+    const focus = light ? "" : plan.mode === "legere" ? "Marche et mobilité, sans charge" : focusOf(sessionOf(plan.sessionId), plan);
+    const meta = planCount(plan);
+    return html`<${Card} pad="l" class="sa-hero-soft">
+      <div class="stack" style="--gap:10px">
+        <span class="sa-hero-ico" aria-hidden="true"><${Icon} name="bed" /></span>
+        <h2 class="sa-hero-title">${FIRST_OFFER_TITLE}</h2>
+        <p class="sub sa-p">${firstOfferLine(nx.date, plan.date)}</p>
+        <div class="sa-first-offer stack" style="--gap:4px">
+          <div class="eyebrow">${sessionEyebrow(plan, { first: true, fallback: "Ta première séance" })}</div>
+          <div class="sa-first-offer-name clamp2 wrap-any">${plan.name}</div>
+          ${focus && html`<div class="small sub clamp2">${focus}</div>`}
+          ${meta && html`<div class="small sub tnum">${meta}</div>`}
+          ${plan.mode !== "normale" && html`<div class="sa-hero-mode">${modeBadge(plan.mode)}<span class="small">${light || plan.modeWhy}</span></div>`}
+        </div>
+        <${Button} kind="secondary" size="l" block icon="play" onClick=${go}>Commencer<//>
+        <${MoveAsk} w=${w} me=${me} date=${nx.date} now=${now} hasCoach=${hasCoach} onOpen=${onMove} />
+      </div>
+    <//>`;
+  }
+
   // Séance prévue : commencer.
   if (plan.kind === "seance" && plan.sessionId) {
-    const n = plan.items.length;
-    const meta = [plan.minutes ? `${plan.minutes} min` : "", n ? shortCount(plan) : ""].filter(Boolean).join(" · ");
-    // Séance légère (marche et mobilité) : pas la liste des exercices du programme, qu'on ne fera pas aujourd'hui.
-    const focus = plan.mode === "legere" ? "Marche et mobilité, sans charge" : focusOf(program.sessions.find(x => x && x.id === plan.sessionId), plan);
-    const special = plan.express || plan.optional || !/^Séance du jour/.test(plan.why);
+    const meta = planCount(plan);
+    // Séance légère (marche et mobilité) : pas la liste des exercices du programme, qu'on ne fera pas aujourd'hui ; en
+    // attendant le feu vert, la ligne du mode le dit déjà (« Marche et mobilité, 30 min : … »).
+    const focus = light ? "" : plan.mode === "legere" ? "Marche et mobilité, sans charge" : focusOf(sessionOf(plan.sessionId), plan);
+    // La version courte voulue par l'agenda (découverte, express) n'a pas lieu en séance douce : sa phrase serait fausse.
+    const special = !shortLost && (plan.express || plan.optional || !/^Séance du jour/.test(plan.why));
     return html`<${Card} hero pad="l" class="sa-hero">
       <div class="stack" style="--gap:10px">
         <div class="eyebrow">${sessionEyebrow(plan, { first: firstEver, fallback: "Ta séance" })}</div>
         <h2 class="sa-hero-title clamp2 wrap-any">${plan.name}</h2>
         ${focus && html`<div class="sa-hero-focus clamp2">${focus}</div>`}
         ${meta && html`<div class="sa-hero-meta tnum">${meta}</div>`}
-        ${plan.mode !== "normale" && html`<div class="sa-hero-mode">${modeBadge(plan.mode)}<span class="small">${plan.clearance ? "En attendant le feu vert d'un médecin." : plan.modeWhy}</span></div>`}
+        ${plan.mode !== "normale" && html`<div class="sa-hero-mode">${modeBadge(plan.mode)}<span class="small">${light || plan.modeWhy}</span></div>`}
         ${special && html`<p class="small sa-hero-why sa-p">${plan.why}</p>`}
         <${Button} kind="inverse" size="l" block icon="play" onClick=${go}>Commencer<//>
         <${MoveAsk} w=${w} me=${me} date=${plan.date} now=${now} hasCoach=${hasCoach} onOpen=${onMove} />
@@ -471,29 +510,13 @@ function Hero({ base, mode, me, w, plan, now, hasCoach, onMove }) {
     <//>`;
   }
 
-  // Repos.
-  const next = plan.agenda.next;
-  // Séance d'aujourd'hui déplacée (« Pas possible aujourd'hui ? ») : pas de « Commencer » aujourd'hui ; la carte de repos
-  // dit où elle est partie (comme le moteur, qui ne propose alors pas la première séance dès aujourd'hui).
-  const movedAway = !!(plan.agenda.days.find(d => d.date === plan.date) || {}).movedTo;
-  if (firstEver && next && next.sessionId && !movedAway) {
-    const first = sessionOf(next.sessionId);
-    // Essentiel : ce qu'elle travaille et sa durée (« Prévue demain · Corps entier · 40 min »), même sans focus écrit.
-    const about = shortOf(next.date) || (essentiel ? sessionAbout(first) : first && first.focus ? first.focus : "");
-    return html`<${Card} hero pad="l" class="sa-hero">
-      <div class="stack" style="--gap:10px">
-        <div class="eyebrow">Ta première séance, quand tu veux</div>
-        <h2 class="sa-hero-title clamp2 wrap-any">${next.name}</h2>
-        <div class="sa-hero-meta">Prévue ${fmtDayRel(next.date, plan.date)}${about ? ` · ${about}` : ""}</div>
-        <${Button} kind="inverse" size="l" block icon="play" onClick=${() => { haptic("tap"); nav.go(`${base}/seance/${next.sessionId}`); }}>Commencer<//>
-        <${MoveAsk} w=${w} me=${me} date=${next.date} now=${now} hasCoach=${hasCoach} onOpen=${onMove} />
-      </div>
-    <//>`;
-  }
+  // Repos. La première séance proposée dès aujourd'hui, c'est le moteur qui le dit (`today.first`, plus haut) : jamais
+  // ici (rendez-vous en présentiel, séance du jour déplacée), pour que Séances et Aujourd'hui disent la même chose.
+  const next = nx;
   // Le titre dit déjà « Repos aujourd'hui » : l'explication ne le répète pas.
   let why = plan.why.replace(/^Repos aujourd'hui\s*[.:,]?\s*/i, "");
   // Essentiel : « … : Séance B (corps entier · 40 min). » plutôt que la lettre seule (ED-26).
-  const about = next ? shortOf(next.date) || (essentiel ? sessionAbout(sessionOf(next.sessionId)) : "") : "";
+  const about = next ? shortOf(next) || (essentiel ? sessionAbout(sessionOf(next.sessionId)) : "") : "";
   if (next && about && why.endsWith(`${next.name}.`)) why = `${why.slice(0, why.length - next.name.length - 1)}${nextName(next)}.`;
   // L'explication nomme déjà la prochaine séance (« Prochaine séance demain : B. », « Séance déplacée à demain : B. ») :
   // pas de seconde ligne qui le redit.

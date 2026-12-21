@@ -6,7 +6,7 @@
  * Consentements respectés : une donnée non partagée ne crée pas de carte.
  */
 import { fmtDM } from "../lib/dates.js";
-import { eur, plural, joinFr } from "../lib/format.js";
+import { eur, plural, joinFr, cap as capFirst } from "../lib/format.js";
 import { fmtKg, num } from "./util.js";
 import { hash } from "../lib/rng.js";
 import { agenda, scheduleOf, progressOf } from "./agenda.js";
@@ -15,13 +15,17 @@ import { painOf, zoneAu, zoneLe, longPain, isSeverePain } from "./readiness.js";
 import { openLog } from "./util.js";
 import { rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, coachTzOf, at, shift, gap, dn, kn, logsOf, setsOf, countsForAgenda, isNum, isKey, variant, mondayDn, dayKeyOf, endDot, replyHoursOf, awaitingInvite, dayWord } from "./util.js";
 import { getExercise } from "../domain/exercises.js";
-import { lastActivityAt, isAck, streakWeeks, clientState } from "./state.js";
+import { lastActivityAt, isAck, streakWeeks, clientState, answersStudent } from "./state.js";
 import { deNom, deJour, lateTxt, momentTxt, jourTxt, setTxt, low, exName, doneOf } from "./words.js";
 import { arr } from "./ops.js";
-import { freshCheckin } from "./checkin.js";
-import { isRecordSet } from "./progression.js";
-import { activeAlertsOf, alertTitle, alertWhy } from "./alerts.js";
-import { HEALTH_IDS, HEALTH_SHORT, needsClearance } from "../domain/health.js";
+import { freshCheckin, decisionTitle, deloadWeek } from "./checkin.js";
+import { bilansReviewMinutes } from "./autopilot.js";
+import { recordsOfDay, recordsWord, recordsSentence, recordsList } from "./records.js";
+import { activeAlertsOf, alertTitle, alertWhy, clearanceWait } from "./alerts.js";
+import { HEALTH_IDS, HEALTH_SHORT } from "../domain/health.js";
+import { forfaitUsage, forfaitUsedText, forfaitEndFor } from "./forfait.js";
+import { fmtShort } from "../lib/dates.js";
+import { resumedOn } from "./pause.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -46,8 +50,8 @@ const cut = (s, n) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
  */
 const card = (c, type, id, title, why, atTs, actions, ref) => ({ id, clientId: c.id, type, rank: RANK[type], title, why, at: atTs, actions, ref });
 
-/** Forfait « bientôt fini », même règle pour la file et l'écran Activité : au plus 3 séances restantes et fin estimée
- * dans les 14 jours (au rythme du programme). Terminé ou dépassé compte aussi. */
+/** Forfait « bientôt fini », même règle pour la file et l'écran Activité : au plus 3 séances restantes et fin dans les
+ * 14 jours (dernière séance prévue par l'agenda, sinon estimée : `forfaitEndFor`). Terminé ou dépassé compte aussi. */
 export const FORFAIT_SOON_LEFT = 3, FORFAIT_SOON_DAYS = 14;
 /** @param {number} left séances restantes (0 ou moins : terminé) @param {number} daysToEnd jours jusqu'à la fin estimée */
 export const forfaitSoon = (left, daysToEnd) => left <= 0 || (left <= FORFAIT_SOON_LEFT && daysToEnd <= FORFAIT_SOON_DAYS);
@@ -89,7 +93,7 @@ function cardsFor(world, c, now, msgsBy) {
   if (c.status === "en_pause" && isKey(c.pausedUntil) && /** @type {string} */ (c.pausedUntil) <= today) {
     const day = /** @type {string} */ (c.pausedUntil);
     out.push({ ...card(c, "activite", `c-act-reprise-${c.id}-${day}`, `${first} : reprise prévue ${day === today ? "aujourd'hui" : `le ${fmtDM(day)}`}`,
-      `Son suivi est en pause${day === today ? "" : ` depuis le ${fmtDM(day)}, date de reprise passée`}. Reprends-le : son programme et les rappels repartent. Pour repousser, change la date depuis sa fiche.`,
+      `Son suivi est ${day === today ? "en pause" : `toujours en pause, date de reprise passée (le ${fmtDM(day)})`}. Reprends-le : son programme et les rappels repartent, et un mot s'ajoute à votre fil. Pour repousser, change la date depuis sa fiche.`,
       cap(at(day, 8, 0, tz)), [{ id: "reprendre", label: "Reprendre le suivi", primary: true }, { id: "ouvrir", label: "Ouvrir la fiche" }, { id: "plus_tard", label: "Plus tard" }],
       { kind: "reprise", until: day }), rank: RANK.decision });
   }
@@ -148,7 +152,9 @@ function cardsFor(world, c, now, msgsBy) {
       const dw = dayWord(d.date, today);
       const title = c.sex === "F" ? `${first} n'est pas venue ${dw}` : c.sex === "M" ? `${first} n'est pas venu ${dw}` : `${first} : pas de séance notée ${dw}`;
       const noter = c.sex === "F" ? "Elle est venue : noter la séance" : c.sex === "M" ? "Il est venu : noter la séance" : "Séance faite : la noter";
-      const rest = b && b.formula === "forfait" && isNum(b.sessionsTotal) ? b.sessionsTotal - (b.sessionsUsed || 0) : null;
+      // Le même compte que la carte forfait, Activité et la fiche (forfait.js), absences déjà décomptées comprises.
+      const fu = forfaitUsage(b);
+      const rest = fu ? fu.total - fu.used : null;
       const left = rest === null ? "" : rest < 0 ? ` Déjà ${plural(-rest, "séance")} au-delà du forfait de ${b && b.sessionsTotal}.`
         : ` Forfait : ${plural(rest, "séance restante", "séances restantes")} sur ${b && b.sessionsTotal}.`;
       out.push(card(c, "activite", `c-act-abs-${c.id}-${d.date}`, title,
@@ -164,7 +170,8 @@ function cardsFor(world, c, now, msgsBy) {
     const unsure = new Set(arr(c.health.unsure));
     const yes = HEALTH_IDS.filter(id => c.health && c.health.answers && c.health.answers[id] === true).map(id => `${HEALTH_SHORT[id]}${unsure.has(id) ? " (ne sait pas)" : ""}`);
     const t = c.invite && isNum(c.invite.joinedAt) && dayKeyOf(c.invite.joinedAt, tz) === c.health.date ? c.invite.joinedAt : at(c.health.date || today, 9, 0, tz);
-    const wait = needsClearance(c.health)
+    // Feu vert attendu : la règle unique du moteur (questionnaire et signe grave signalé, NE-01).
+    const wait = clearanceWait(c, days)
       ? "En attendant le feu vert d'un médecin, ses séances restent douces (marche et mobilité, sans charge) ; note-le dans sa fiche quand il arrive."
       : "Ses séances ne sont pas bloquées : son app lui a donné un conseil pour chaque « oui ».";
     out.push(card(c, "securite", `c-sec-health-${c.id}-${c.health.date}`, `${first} a répondu « oui » au questionnaire santé`,
@@ -233,8 +240,9 @@ function cardsFor(world, c, now, msgsBy) {
   // ---------- 2. Question sans réponse
   const msgs = msgsBy.get(c.id) || [];
   let lastCoach = 0;
-  // Un message groupé (`broadcast`) ne répond à personne en particulier : la question reste ouverte.
-  for (const m of msgs) if (m.from === "coach" && !m.broadcast && m.at <= now && m.at > lastCoach) lastCoach = m.at;
+  // Un message groupé (`broadcast`) ne répond à personne en particulier, une réponse de bilan parle du bilan (CR-03) :
+  // la question reste ouverte (même règle que `unansweredOf`).
+  for (const m of msgs) if (answersStudent(m) && m.at <= now && m.at > lastCoach) lastCoach = m.at;
   // Un message qui a levé une alerte encore active (signe grave écrit) est porté par la carte Sécurité (rang 1, sans
   // « Plus tard ») : il ne fait pas, en plus, une carte « Question » à 24 h. Retirée, l'alerte rend le message à la file.
   const alertMsgs = new Set([today, shift(today, -1)].flatMap(d => activeAlertsOf(days[d]).map(x => x.msgId).filter(Boolean)));
@@ -278,7 +286,10 @@ function cardsFor(world, c, now, msgsBy) {
     const sickRecent = [0, 1, 2].some(i => days[shift(today, -i)] && days[shift(today, -i)].sick);
     const last = lastActivityAt(world, c, now);
     const lastDay = last ? dayKeyOf(last, tz) : c.since;
-    const silent = gap(lastDay, today);
+    // Après une pause du suivi, le silence se compte depuis la reprise (src/engine/pause.js).
+    const back = resumedOn(c, today);
+    const since = back && back > lastDay ? back : null;
+    const silent = gap(since || lastDay, today);
     const ag = agenda(c, program, days, R, now, { decisions: world.decisions });
     const past = ag.days.filter(d => d.date < today && d.kind === "seance" && !d.absent && (d.status === "faite" || d.status === "manquee"));
     let streak = 0;
@@ -288,8 +299,8 @@ function cardsFor(world, c, now, msgsBy) {
     const perWeek = ag.schedule.perWeek || 3;
     const hit = !sickRecent && ((silent >= 3 && missed.length >= 1) || streak >= 2 || (souple && silent >= Math.max(4, Math.ceil(7 / perWeek) + 1)));
     if (hit) {
-      const title = silent >= 3 ? `${first} n'a rien noté depuis ${silent} jours` : `${first} a raté ${streak} séances de suite`;
-      const lastTxt = last ? endDot(`Dernière saisie ${jourTxt(lastDay, today)}`) : "Aucune saisie pour l'instant.";
+      const title = silent >= 3 ? (since ? `${first} n'a rien noté depuis la reprise, il y a ${silent} jours` : `${first} n'a rien noté depuis ${silent} jours`) : `${first} a raté ${streak} séances de suite`;
+      const lastTxt = last ? endDot(`Dernière saisie ${jourTxt(lastDay, today)}${since ? `, avant la pause ; suivi repris ${jourTxt(since, today)}` : ""}`) : "Aucune saisie pour l'instant.";
       const mTxt = missed.length ? ` ${endDot(`${missed.length > 1 ? "Séances manquées" : "Séance manquée"} : ${joinFr(missed.slice(-3).map(d => jourTxt(d, today)))}`)}` : "";
       // Âge de la carte = celui de l'événement (dernière saisie), pas l'heure du calcul de la file.
       out.push(card(c, "decrochage", `c-dec-${c.id}-${lastDay}`, title, `${lastTxt}${mTxt}`,
@@ -302,7 +313,7 @@ function cardsFor(world, c, now, msgsBy) {
   const props = arr(world.decisions).filter(d => d && d.clientId === c.id && d.status === "proposee" && !proposalExpired(d, today));
   const prog = props.filter(d => d.family === "progression");
   for (const d of props.filter(x => x.family !== "progression")) {
-    out.push(card(c, "decision", `c-decision-${d.id}`, `${first} : ${low(d.title)} ?`, d.why, cap(d.at),
+    out.push(card(c, "decision", `c-decision-${d.id}`, `${first} : ${low(decisionTitle(d))} ?`, d.why, cap(d.at),
       [{ id: "approuver", label: "Approuver", primary: true }, { id: "refuser", label: "Refuser" }, { id: "ouvrir", label: "Voir le détail" }], { decisionId: d.id, kind: d.kind }));
   }
   if (prog.length === 1) {
@@ -315,16 +326,17 @@ function cardsFor(world, c, now, msgsBy) {
       `${joinFr(prog.slice(0, 3).map(d => d.title))}${prog.length > 3 ? "…" : ""}. Selon ta règle de progression.`, cap(Math.max(...prog.map(d => d.at))),
       [{ id: "approuver", label: "Tout approuver", primary: true }, { id: "refuser", label: "Tout refuser" }, { id: "ouvrir", label: "Voir le détail" }], { decisionIds: ids, kind: "hausse_charge" }));
   }
-  // ---------- 6. Bravo
+  // ---------- 6. Bravo : les records du jour (ou d'hier), chacun cité, comptés comme la fiche et le fil (records.js, NC-09)
   for (const date of [today, shift(today, -1)]) {
-    const prs = logsOf(days[date]).filter(l => l.by !== "coach" && countsForAgenda(l)).flatMap(l => setsOf(l)).filter(s => isRecordSet(s) && s.exerciseId);
-    if (!prs.length) continue;
-    const best = prs.reduce((a, s) => ((s.kg || 0) > (a.kg || 0) ? s : a), prs[0]);
-    const name = exName(best.exerciseId);
-    const nEx = new Set(prs.map(s => s.exerciseId)).size;
-    out.push(card(c, "bravo", `c-bravo-pr-${c.id}-${date}`, `${first} a battu ${nEx > 1 ? `${nEx} records` : "un record"}`,
-      `${name} : ${setTxt(best)}, ${date === today ? "aujourd'hui" : "hier"}. Meilleur résultat jusqu'ici.`, cap(best.at),
-      [{ id: "feliciter", label: "Féliciter", primary: true }, { id: "vu", label: "Vu" }], { kind: "record", date, exerciseId: best.exerciseId, kg: best.kg, reps: best.reps, sec: best.sec }));
+    const recs = recordsOfDay(days[date]);
+    if (!recs.length) continue;
+    const r0 = recs[0];
+    const recAt = recs.reduce((x, r) => Math.max(x, isNum(r.at) ? r.at : 0), 0) || at(date, 18, 0, tz);
+    out.push(card(c, "bravo", `c-bravo-pr-${c.id}-${date}`, `${first} a battu ${recordsWord(recs.length)}`,
+      recordsSentence(recs, date === today ? "aujourd'hui" : "hier"), cap(recAt),
+      [{ id: "feliciter", label: "Féliciter", primary: true }, { id: "vu", label: "Vu" }],
+      { kind: "record", date, exerciseId: r0.exerciseId, kg: r0.kg, reps: r0.reps, sec: r0.sec,
+        records: recs.map(r => ({ exerciseId: r.exerciseId, kg: r.kg, reps: r.reps, sec: r.sec })) }));
     break;
   }
   if (program && scheduleOf(program).mode === "fixe") {
@@ -340,23 +352,24 @@ function cardsFor(world, c, now, msgsBy) {
   // ---------- 7. Activité : forfait qui se termine, terminé ou dépassé. Les séances faites au-delà du forfait sont dites
   // telles quelles (dues, jamais plafonnées). Terminé : autre carte que « bientôt fini » (un « Vu » sur l'une ne cache
   // pas l'autre) ; un renouvellement (nouveau `start`) en fait de nouvelles.
-  if (b && b.formula === "forfait" && isNum(b.sessionsTotal) && b.sessionsTotal > 0) {
-    const total = b.sessionsTotal;
-    const used = isNum(b.sessionsUsed) ? b.sessionsUsed : 0;
+  // Compte et fin du forfait : ceux de l'écran Activité et de la fiche (forfait.js). La fin vient de l'agenda quand il
+  // place la dernière séance (« Dernière séance prévue sam. 26 déc. »), sinon d'une estimation (« fin vers le … »).
+  const fu = forfaitUsage(b);
+  if (b && fu) {
+    const { total, used, over } = fu;
     const left = total - used;
-    const over = Math.max(0, -left);
-    const sc = scheduleOf(program);
-    const perWeek = Math.max(1, sc.mode === "fixe" ? sc.days.length : sc.perWeek || 2);
-    const end = shift(today, Math.max(0, Math.ceil((Math.max(0, left) / perWeek) * 7)));
+    const fe = forfaitEndFor(world, c, now, left);
+    const end = fe ? fe.date : today;
     if (forfaitSoon(left, gap(today, end))) {
-      const usedTxt = `${plural(used, "séance")} sur ${total} ${used > 1 || used === 0 ? "utilisées" : "utilisée"}`;
+      const counted = forfaitUsedText(fu);
+      const usedTxt = `${counted[0].toUpperCase()}${counted.slice(1)}`;
       const title = `Forfait ${deNom(first)} : ${left > 0 ? plural(left, "séance restante", "séances restantes") : over > 0 ? `${plural(over, "séance")} au-delà` : "terminé"}`;
-      const why = left > 0 ? `${usedTxt}. ${endDot(`À ce rythme, fin vers le ${fmtDM(end)}`)}`
-        : over > 0 ? `${used} séances faites pour un forfait de ${total} : ${plural(over, "séance")} au-delà du forfait, encore ${over > 1 ? "dues" : "due"}. Pense au renouvellement.`
+      const why = left > 0 ? `${usedTxt}. ${endDot(fe && fe.planned ? `Dernière séance prévue ${fmtShort(end)}` : `À ce rythme, fin vers le ${fmtDM(end)}`)}`
+        : over > 0 ? `${usedTxt} : ${plural(over, "séance")} au-delà du forfait, encore ${over > 1 ? "dues" : "due"}. Pense au renouvellement.`
         : `${usedTxt}. Pense au renouvellement.`;
       out.push(card(c, "activite", `c-act-forfait-${c.id}-${b.start}${left <= 0 ? "-fin" : ""}`, title, why, cap(at(today, 6, 0, tz)),
         [{ id: "renouveler", label: "Renouveler le forfait", primary: true }, { id: "relancer", label: "Préparer un rappel" }, { id: "vu", label: "Vu" }],
-        { kind: "forfait", remaining: Math.max(0, left), total, used, over, endsAround: end }));
+        { kind: "forfait", remaining: Math.max(0, left), total, used, over, absences: fu.absences, endsAround: end, endPlanned: !!(fe && fe.planned) }));
     }
   }
   return out;
@@ -427,7 +440,7 @@ export function queue(world, now, opts = {}) {
     if (opts.all || !hidden(world, gid, now)) {
       const oldest = bilans.reduce((a, c) => (c.at < a.at ? c : a), bilans[0]);
       cards.push({ id: gid, clientId: oldest.clientId, type: "bilan", rank: RANK.bilan, title: `${bilans.length} bilans à valider`,
-        why: `${joinFr(names.length > 3 ? [...shown, `${names.length - 3} autre${names.length - 3 > 1 ? "s" : ""}`] : shown)} : environ ${Math.max(1, Math.round(bilans.length * 1.5))} min avec le parcours des bilans.`,
+        why: `${joinFr(names.length > 3 ? [...shown, `${names.length - 3} autre${names.length - 3 > 1 ? "s" : ""}`] : shown)} : environ ${bilansReviewMinutes(bilans.length)} min avec le parcours des bilans.`,
         at: Math.max(...bilans.map(c => c.at)), actions: [{ id: "ouvrir", label: "Ouvrir les bilans", primary: true }, { id: "plus_tard", label: "Plus tard" }],
         ref: { checkinIds: ids, clientIds: bilans.map(c => c.clientId) } });
     }
@@ -477,7 +490,7 @@ const quote = s => `« ${s.trim().replace(/[.!…:;,\s]+$/, "")} »`;
 
 /**
  * Phrase des décisions validées par le coach pour un bilan (« » si aucune) : nouvelle cible de calories, semaine
- * allégée ou série en plus. Deux décisions : une seule phrase (« …, et la semaine prochaine sera allégée (…). »).
+ * allégée ou série en plus. Deux décisions : une seule phrase (« …, et la semaine du 21 décembre sera allégée (…). »).
  * @param {World} world @param {Checkin} chk @returns {string}
  */
 export function decisionSentence(world, chk) {
@@ -501,15 +514,22 @@ function decisionParts(world, chk) {
   const decs = ids.map(id => all.find(d => d && d.id === id)).filter(d => d && (d.status === "approuvee" || d.status === "appliquee"));
   /** @type {any} */
   const cal = decs.find(d => d && d.kind === "calories" && d.data && isNum(d.data.from) && isNum(d.data.to) && Math.round(d.data.to) !== Math.round(d.data.from));
-  const del = decs.some(d => d && d.kind === "semaine_allegee");
+  /** @type {any} */
+  const del = decs.find(d => d && d.kind === "semaine_allegee");
   const vol = decs.some(d => d && d.kind === "volume");
   const parts = [];
   if (cal) {
     const to = num(cal.data.to, 0), diff = Math.round(cal.data.to - cal.data.from);
     parts.push(diff < 0 ? `je baisse ta cible à ${to} kcal par jour (−${num(-diff, 0)}) à partir de demain` : `j'augmente ta cible à ${to} kcal par jour (+${num(diff, 0)}) à partir de demain`);
   }
-  if (del) parts.push(parts.length ? "la semaine prochaine sera allégée (une série de moins, charges −10 %)" : "la semaine prochaine sera allégée : une série de moins et des charges −10 %, pour bien récupérer");
-  else if (vol) parts.push("j'ajoute une série sur tes exercices principaux la semaine prochaine");
+  // Semaine allégée : sa semaine en date absolue (« la semaine du 21 décembre »), jamais « la semaine prochaine » :
+  // un bilan validé en retard annoncerait une autre semaine que celle décidée (CR-07).
+  if (del) {
+    const wk = deloadWeek(del.data && del.data.week) || "ta prochaine semaine";
+    parts.push(parts.length ? `${wk} sera allégée (une série de moins, charges −10 %)` : `${wk} sera allégée : une série de moins et des charges −10 %, pour bien récupérer`);
+  }
+  // Série en plus : le programme change dès l'accord, donc dès sa prochaine séance (comme le reçu du coach).
+  else if (vol) parts.push("j'ajoute une série sur tes exercices principaux dès ta prochaine séance");
   return parts;
 }
 
@@ -532,7 +552,8 @@ function bilanDraft(world, c, chk) {
   if (isNum(m.planned) && m.planned > 0) facts.push(doneOf(m.done, m.planned));
   else if (isNum(m.done) && m.done > 0) facts.push(plural(m.done, "séance"));
   const prs = Array.isArray(m.prs) ? m.prs : [];
-  if (prs.length) facts.push(prs.length > 1 ? `${prs.length} records (dont ${low(prs[0].name)} à ${setTxt(prs[0])})` : `un record (${low(prs[0].name)} à ${setTxt(prs[0])})`);
+  // Chaque record cité jusqu'à 3, jamais un nombre avec un seul exemple (NC-09, même règle que `recordsLine`).
+  if (prs.length) facts.push(prs.length > 3 ? `${prs.length} records (dont ${recordsList(prs.slice(0, 2))})` : `${recordsWord(prs.length)} (${recordsList(prs)})`);
   const goal = c.goal && c.goal.type;
   const body = (c.consent || /** @type {any} */ ({})).corps !== false && (goal === "perte_de_poids" || goal === "prise_de_muscle");
   if (body && isNum(m.weightAvg) && isNum(m.weightPrevAvg)) {
@@ -668,6 +689,16 @@ export function draftFor(world, cardLike, now) {
         `Bravo ${first} : ${ref.weeks} semaines sans manquer une séance ! C'est cette régularité qui fait les résultats.`,
         `${ref.weeks} semaines d'affilée, ${first} ! Chapeau pour la régularité, continue comme ça.`,
       ]);
+      // Plusieurs records le même jour : chacun cité, comme sur la carte (NC-09).
+      const recs = Array.isArray(ref.records) ? ref.records.filter(r => r && typeof r.exerciseId === "string") : [];
+      if (recs.length > 1) {
+        const list = recordsList(recs.map(r => ({ ...r, name: exName(r.exerciseId) })));
+        return pick([
+          `Bravo ${first} ! ${recs.length} records : ${list}. Le travail paie, continue comme ça.`,
+          `${recs.length} records battus, ${first} ! ${capFirst(list)}. Ça mérite d'être fêté.`,
+          `Énorme, ${first} ! ${recs.length} records dans la journée : ${list}. On garde cet élan pour la suite.`,
+        ]);
+      }
       const ex = ref.exerciseId ? exName(ref.exerciseId) : "Exercice";
       const perf = setTxt(ref);
       return pick([
@@ -695,7 +726,7 @@ export function draftFor(world, cardLike, now) {
         const left = isNum(ref.remaining) ? Math.max(0, ref.remaining) : 0;
         const over = isNum(ref.over) ? Math.max(0, ref.over) : 0;
         if (over > 0) return pick([
-          `Salut ${first}, ${of} est terminé, et on a fait ${plural(over, "séance")} de plus depuis. On en reprend un pour la suite ?`,
+          `Salut ${first}, ${of} est terminé, et ${plural(over, "séance")} de plus ${over > 1 ? "ont été décomptées" : "a été décomptée"} depuis. On en reprend un pour la suite ?`,
           `Bonjour ${first}, ${of} est bouclé depuis ${plural(over, "séance")}. Je te prépare le suivant ?`,
         ]);
         if (left <= 0) return pick([

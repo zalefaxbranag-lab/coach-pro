@@ -4,7 +4,7 @@
 
 import { fmtDuration, calendarKey, weekday, fmtDM, fmtShort, addDays, dayKey, diffDays, tsAt, fmtTime } from "../../lib/dates.js";
 import { num, joinFr, kg as fmtKg } from "../../lib/format.js";
-import { replyHoursOf, clientOf, dueOf, todayOf, queue, unansweredOf } from "../../engine/index.js";
+import { replyHoursOf, clientOf, dueOf, todayOf, queue, unansweredOf, BILAN_REVIEW_MINUTES, bilansReviewMinutes, validateCheckin, resolveCard, sendMessage, decisionTitle } from "../../engine/index.js";
 import { GOALS } from "../../domain/program.js";
 
 /** @typedef {import("../../lib/types.js").Card} Card */
@@ -23,7 +23,8 @@ export const wordPlural = word => `${word || "élève"}s`;
 export const CARD_META = {
   securite: { label: "Sécurité", icon: "shield-alert", tone: "danger", sec: 120 },
   question: { label: "Question", icon: "message-circle", tone: "info", sec: 60 },
-  bilan: { label: "Bilan", icon: "clipboard-list", tone: "accent", sec: 90 },
+  // Un bilan : le barème du moteur (`E.BILAN_REVIEW_MINUTES`), le même que le bandeau et la carte des bilans (CR-08).
+  bilan: { label: "Bilan", icon: "clipboard-list", tone: "accent", sec: Math.round(BILAN_REVIEW_MINUTES * 60) },
   decrochage: { label: "Décrochage", icon: "clock", tone: "warn", sec: 60 },
   decision: { label: "Décision", icon: "sliders-horizontal", tone: "accent", sec: 30 },
   bravo: { label: "Bravo", icon: "trophy", tone: "ok", sec: 15 },
@@ -45,6 +46,20 @@ export const cardMeta = card => {
 /** Nombre de bilans d'une carte bilan (regroupée ou non). @param {Card} card */
 export const bilansIn = card => (card && card.ref && Array.isArray(card.ref.checkinIds) ? card.ref.checkinIds.length : 1);
 
+/**
+ * Sujets d'une carte (CR-06) : chaque bilan est un sujet, partout (en-tête de la file, badge « À traiter », lignes de
+ * la liste des élèves). La carte « 5 bilans à valider » compte donc 5 ; pour un élève (`clientId`), ses bilans à lui.
+ * Toute autre carte : 1.
+ * @param {Card|null|undefined} card @param {string} [clientId]
+ */
+export function cardSubjects(card, clientId) {
+  if (!card) return 0;
+  if (card.type !== "bilan") return 1;
+  if (!clientId) return bilansIn(card);
+  const ids = card.ref && Array.isArray(card.ref.clientIds) ? card.ref.clientIds : null;
+  return ids ? ids.filter((/** @type {unknown} */ x) => x === clientId).length : card.clientId === clientId ? 1 : 0;
+}
+
 /** Temps estimé d'une carte, en secondes. @param {Card} card */
 export function cardSeconds(card) {
   const m = cardMeta(card);
@@ -52,19 +67,20 @@ export function cardSeconds(card) {
 }
 
 /**
- * Sujets et temps de la file. Quand le parcours des bilans est en tête (`pending` > 0), les cartes de bilan
- * sont remplacées par les bilans à valider (1,5 min chacun).
+ * Sujets et temps de la file : chaque bilan est un sujet (CR-06), qu'il soit dans une carte regroupée ou dans le
+ * bandeau des bilans (`pending` : bilans à valider). Le badge « À traiter » et les lignes de la liste des élèves
+ * comptent pareil (`cardSubjects`) : valider un bilan fait toujours baisser le compte d'un, jamais remonter (CR-08).
  * @param {Card[]} cards @param {number} pending
  * @returns {{subjects:number, seconds:number}}
  */
 export function effortOf(cards, pending) {
-  const list = Array.isArray(cards) ? cards : [];
+  const list = Array.isArray(cards) ? cards.filter(Boolean) : [];
   const n = Number.isFinite(pending) && pending > 0 ? pending : 0;
-  const others = n ? list.filter(c => c.type !== "bilan") : list;
-  const hasBilanCard = list.some(c => c.type === "bilan");
-  const subjects = list.length + (n && !hasBilanCard ? 1 : 0);
-  const seconds = others.reduce((s, c) => s + cardSeconds(c), 0) + n * CARD_META.bilan.sec;
-  return { subjects, seconds };
+  const others = list.filter(c => c.type !== "bilan");
+  const inCards = list.reduce((s, c) => s + (c.type === "bilan" ? cardSubjects(c) : 0), 0);
+  const bilans = Math.max(n, inCards);
+  const seconds = others.reduce((s, c) => s + cardSeconds(c), 0) + bilans * CARD_META.bilan.sec;
+  return { subjects: others.length + bilans, seconds };
 }
 
 /** « environ 12 min » (arrondi à la minute supérieure, 1 min au moins). @param {number} sec */
@@ -92,8 +108,8 @@ export function splitQueue(cards, hero) {
   return { top: list.filter(urgent), rest: list.filter(c => !urgent(c)) };
 }
 
-/** Temps d'un parcours de bilans (1,5 min chacun), arrondi à la minute : « ≈ 9 min ». @param {number} n */
-export const bilansMinutes = n => (Number.isFinite(n) && n > 0 ? Math.max(1, Math.round((n * CARD_META.bilan.sec) / 60)) : 0);
+/** Temps d'un parcours de bilans, barème du moteur (1,5 min chacun), arrondi à la minute : « ≈ 8 min » pour 5. @param {number} n */
+export const bilansMinutes = n => bilansReviewMinutes(n);
 
 /**
  * Ligne « Ce que l'app a géré » sous le titre de la file : « ≈ 4 h gagnées cette semaine », sinon le nombre
@@ -190,9 +206,9 @@ export function approvedToast(decs, first, group = false) {
     return `Semaine allégée pour ${first} à partir du lundi ${fmtDM(data.week)}.`;
   }
   if ((d.kind === "hausse_charge" || d.kind === "baisse_charge") && isN(data.toKg)) {
-    return `Validé pour ${first} : ${flatTitle(d.title)}, dès sa prochaine séance.`;
+    return `Validé pour ${first} : ${flatTitle(decisionTitle(d))}, dès sa prochaine séance.`;
   }
-  return `Approuvé pour ${first} : ${flatTitle(d.title)}.`;
+  return `Approuvé pour ${first} : ${flatTitle(decisionTitle(d))}.`;
 }
 
 /* ---------------- Délai de réponse promis (cartes Question) ---------------- */
@@ -487,6 +503,31 @@ export function queNom(first) {
 }
 
 /**
+ * Valide un bilan (réponse écrite ou vocale, ou rien) et, si le coach l'a demandé, répond dans le même envoi à la
+ * question restée ouverte (CR-03) : la réponse part juste après celle du bilan, comme depuis la carte « Question »
+ * (`resolveCard … repondre` : question fermée, messages lus). Sans `answer`, la question reste ouverte : une réponse
+ * de bilan ne vaut jamais réponse (`E.answersStudent`). Même monde si le bilan a changé entre-temps.
+ * @param {import("../../lib/types.js").World} w
+ * @param {{ checkinId: string, reply?: {kind:'texte', text:string}|{kind:'vocal', blobId:string, sec:number}, ai?: boolean,
+ *   answer?: { cardId: string, clientId: string, text: string, ai?: boolean }|null }} a
+ * @param {number} now
+ * @returns {import("../../lib/types.js").World}
+ */
+export function validateBilan(w, a, now) {
+  /** @type {any} */
+  const args = { checkinId: a.checkinId };
+  if (a.reply) { args.reply = a.reply; if (a.ai) args.ai = true; }
+  const x = validateCheckin(w, args, now);
+  const ans = a.answer;
+  const text = ans && typeof ans.text === "string" ? ans.text.trim() : "";
+  if (x === w || !ans || !text) return x;
+  const y = resolveCard(x, ans.cardId, "repondre", now, { text, ai: ans.ai === true });
+  if (y !== x) return y;
+  // La carte a changé entre-temps (nouveau message de l'élève) : la réponse part quand même, et vaut réponse.
+  return sendMessage(x, { clientId: ans.clientId, from: "coach", kind: "texte", text, ai: ans.ai === true }, now);
+}
+
+/**
  * Carte « Question » encore ouverte d'un élève, même hors des 12 cartes montrées par la file ou remise à plus tard ;
  * null quand rien n'attend de réponse, ou que le coach a dit « Pas besoin de réponse » (un nouveau message la rouvre).
  * @param {import("../../lib/types.js").World} w @param {string} clientId @param {number} now @returns {Card|null}
@@ -761,7 +802,7 @@ export function decisionFact(d) {
   if (d.kind === "semaine_allegee" && typeof data.week === "string" && /^\d{4}-\d{2}-\d{2}$/.test(data.week)) {
     return `${head}semaine allégée à partir du lundi ${fmtDM(data.week)} (une série de moins, charges un peu plus légères)`;
   }
-  return `${head}${flatTitle(d.title) || "proposition approuvée"}`;
+  return `${head}${flatTitle(decisionTitle(d)) || "proposition approuvée"}`;
 }
 
 /**

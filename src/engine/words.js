@@ -8,6 +8,8 @@ import { fmtTime, dayName, fmtDM } from "../lib/dates.js";
 import { plural, eur } from "../lib/format.js";
 import { fmtKg, num, secTxt } from "./util.js";
 import { gap, wdn, dn, isNum, dayKeyOf } from "./util.js";
+import { partsIn, DAY_START } from "../lib/dates.js";
+import { DEFAULT_TZ } from "./util.js";
 
 /** « séance A », « séance « Haut A » ». @param {string|undefined} name */
 export function seanceNom(name) {
@@ -25,6 +27,12 @@ export function doneOf(done, planned, unit = "séance") {
   if (d > p) return `${d} ${unit}s faites (${p} ${p > 1 ? "prévues" : "prévue"})`;
   return `${d} ${d > 1 ? `${unit}s` : unit} sur ${p}`;
 }
+/**
+ * Une séance à venir dans la semaine, en un mot, le même pour le coach et pour l'élève : « Prévue » (jours fixes, un
+ * rendez-vous), « Suggérée » (rythme libre : l'élève choisit ses jours, l'agenda ne fait que proposer).
+ * @param {string|null|undefined} mode  rythme de l'agenda (`agenda.schedule.mode`)
+ */
+export const plannedWord = mode => (mode === "souple" ? "Suggérée" : "Prévue");
 /** « la séance A ». @param {string|undefined} name */
 export const laSeance = name => `la ${seanceNom(name)}`;
 /** « Séance A ». @param {string|undefined} name */
@@ -98,4 +106,41 @@ export function agoDays(key, today) {
   if (n <= 0) return "aujourd'hui";
   if (n === 1) return "hier";
   return `il y a ${n} jours`;
+}
+
+/* ---------- Effort ressenti de la séance (EN-05) ---------- */
+
+/**
+ * L'échelle de l'effort ressenti en fin de séance, la seule de l'app : cinq mots, chacun pour deux crans de 1 à 10
+ * (« Correct » : 5 ou 6). Le mot choisi par l'élève (enregistré 2, 4, 6, 8 ou 10) est réaffiché tel quel partout : fin
+ * de séance, historique, fil, coach. Un chiffre noté autrement (1 à 10) se lit avec le mot de son cran.
+ */
+export const EFFORT_WORDS = Object.freeze([
+  Object.freeze({ value: 2, word: "Très facile" }),
+  Object.freeze({ value: 4, word: "Facile" }),
+  Object.freeze({ value: 6, word: "Correct" }),
+  Object.freeze({ value: 8, word: "Dur" }),
+  Object.freeze({ value: 10, word: "À fond" }),
+]);
+/** Mot de l'effort ressenti (1 à 10) : « Correct » pour 5 ou 6, « À fond » pour 9 ou 10. @param {number} rpe */
+export function effortWord(rpe) {
+  const n = Math.max(1, Math.min(10, Math.round(Number(rpe) || 1)));
+  return EFFORT_WORDS[Math.ceil(n / 2) - 1].word;
+}
+/** Le même mot au fil d'une phrase : « correct », « à fond ». @param {number} rpe */
+export function effortWordLow(rpe) {
+  const w = effortWord(rpe);
+  return w.charAt(0).toLowerCase() + w.slice(1);
+}
+
+/** Heure à partir de laquelle on dit « Bonsoir » (NC-11). */
+export const EVENING_FROM = 18;
+/**
+ * « Bonjour » ou « Bonsoir » selon l'heure locale (NC-11) : « Bonsoir » de 18 h jusqu'au début de la journée suivante
+ * (4 h, `DAY_START`). Une seule règle pour l'accueil du coach et celui de l'élève.
+ * @param {number} ts @param {string} [tz] fuseau de la personne accueillie
+ */
+export function greeting(ts, tz) {
+  const h = partsIn(ts, tz || DEFAULT_TZ).h;
+  return h >= EVENING_FROM || h < DAY_START ? "Bonsoir" : "Bonjour";
 }

@@ -132,7 +132,11 @@ test("remettre : retour au jour d'origine, et déplacer encore repart du jour d'
   assert.equal(week(y, now), "30:A✓ 01:- 02:B 03:- 04:C 05:- 06:-");
   const yd = E.daysOf(y, "alex");
   assert.ok(!(/** @type {any} */ (yd["2026-12-02"]).moveOut) && !(/** @type {any} */ (yd["2026-12-05"]).moveIn));
-  assert.equal(y.messages.filter(m => m.kind === "evenement").pop()?.text, "Alex a remis la séance B au mercredi 2 décembre.");
+  // Aller-retour fait à la suite (CR-14) : rien n'a changé, rien n'est envoyé.
+  assert.ok(!y.messages.some(m => m.kind === "evenement" && /séance B/.test(m.text || "")));
+  // Remise plus tard (hors de la fenêtre de 30 min) : dite dans le fil.
+  const y2 = E.unmoveSession(x, { clientId: "alex", date: "2026-12-02", by: "eleve" }, now + 2 * 3600e3);
+  assert.equal(y2.messages.filter(m => m.kind === "evenement").pop()?.text, "Alex a remis la séance B au mercredi 2 décembre.");
   // Jour d'origine passé : on ne la remet plus (elle y serait « manquée »), on peut encore la déplacer ailleurs.
   const later = T("2026-12-03", 10);
   assert.equal(E.moveBack(x, "alex", "2026-12-05", later), null);
@@ -240,4 +244,180 @@ test("deux séances qui se croisent : chacune garde la sienne", () => {
   let x = E.moveSession(w, { clientId: "alex", from: "2026-12-01", to: "2026-12-02", by: "eleve" }, now);
   x = E.moveSession(x, { clientId: "alex", from: "2026-12-03", to: "2026-12-05", by: "eleve" }, now);
   assert.equal(week(x, now), "30:A✓ 01:- 02:B 03:- 04:A 05:C 06:-");
+});
+
+/** Jours [from, to] de l'agenda vu à `now`, en mots (« 14:- 15:- 16:B »). @param {World} w @param {number} now @param {string} from @param {string} to */
+function span(w, now, from, to) {
+  const ag = E.agendaFor(w, "alex", now);
+  assert.ok(ag);
+  return ag.days.filter(d => d.date >= from && d.date <= to).map(d => `${d.date.slice(8)}:${d.kind === "seance" ? `${(d.name || "").replace("Séance ", "")}${d.status === "manquee" ? "!" : d.status === "faite" ? "✓" : ""}` : "-"}`).join(" ");
+}
+/** Alex a fait A, B, C la première semaine (lun. 30 nov., mer. 2, ven. 4 déc.). @param {{level?: string}} [o] */
+function weekOneDone(o = {}) {
+  let w = world(o);
+  for (const d of ["2026-11-30", "2026-12-02", "2026-12-04"]) { w = E.syncWorld(w, T(d, 6)); w = doToday(w, d); }
+  return w;
+}
+
+test("CR-02 : avancer la séance de lundi prochain à demain ne change aucun autre jour (aujourd'hui compris)", () => {
+  let w = E.syncWorld(weekOneDone(), T("2026-12-07", 6));
+  const now = T("2026-12-07", 9, 30);
+  assert.equal(week(w, now), "07:A 08:- 09:B 10:- 11:C 12:- 13:-");
+  assert.equal(span(w, now, "2026-12-14", "2026-12-20"), "14:A 15:- 16:B 17:- 18:C 19:- 20:-");
+  const x = E.moveSession(w, { clientId: "alex", from: "2026-12-14", to: "2026-12-08", by: "coach" }, now);
+  assert.notEqual(x, w);
+  // Aujourd'hui garde A ; mardi reçoit l'A de lundi prochain ; mercredi B et vendredi C ne bougent pas.
+  assert.equal(week(x, now), "07:A 08:A 09:B 10:- 11:C 12:- 13:-");
+  assert.equal(span(x, now, "2026-12-14", "2026-12-20"), "14:- 15:- 16:B 17:- 18:C 19:- 20:-");
+  const ag = /** @type {any} */ (E.agendaFor(x, "alex", now));
+  assert.equal(ag.today.name, "Séance A");
+  assert.equal(ag.days.find((/** @type {any} */ d) => d.date === "2026-12-08").movedFrom, "2026-12-14");
+  assert.equal(ag.days.find((/** @type {any} */ d) => d.date === "2026-12-14").movedTo, "2026-12-08");
+  // Dans le temps : l'élève fait chaque séance prévue ; la semaine suivante reste celle annoncée, rien de manqué.
+  let y = x;
+  for (const d of ["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-11"]) { y = E.syncWorld(y, T(d, 6)); y = doToday(y, d); }
+  y = E.syncWorld(y, T("2026-12-14", 6));
+  const later = T("2026-12-14", 10);
+  assert.equal(week(y, later), "14:- 15:- 16:B 17:- 18:C 19:- 20:-");
+  assert.equal(span(y, later, "2026-12-07", "2026-12-13"), "07:A✓ 08:A✓ 09:B✓ 10:- 11:C✓ 12:- 13:-");
+  const lag = /** @type {any} */ (E.agendaFor(y, "alex", later));
+  assert.equal(lag.lag, 0);
+  assert.equal(lag.today.kind, "repos");
+  assert.ok(!(y.decisions || []).some(d => d.clientId === "alex" && ["seance_decalee", "seance_sautee", "rattrapage_propose"].includes(d.kind)));
+  // Le tour d'après reprend l'ordre : B mercredi, C vendredi, A lundi 21.
+  assert.equal(span(y, later, "2026-12-21", "2026-12-21"), "21:A");
+});
+
+test("CR-02 : reculer une séance par-dessus d'autres : chacune garde son jour", () => {
+  let w = E.syncWorld(weekOneDone(), T("2026-12-07", 6));
+  const now = T("2026-12-07", 9, 30);
+  // Lundi A → samedi : mercredi B, vendredi C, et lundi 14 garde son A.
+  const x = E.moveSession(w, { clientId: "alex", from: "2026-12-07", to: "2026-12-12", by: "coach" }, now);
+  assert.equal(week(x, now), "07:- 08:- 09:B 10:- 11:C 12:A 13:-");
+  assert.equal(span(x, now, "2026-12-14", "2026-12-18"), "14:A 15:- 16:B 17:- 18:C");
+  // Fait comme prévu : mercredi B, vendredi C, samedi A ; lundi 14 : A, rien de manqué.
+  let y = x;
+  for (const d of ["2026-12-09", "2026-12-11", "2026-12-12"]) { y = E.syncWorld(y, T(d, 6)); y = doToday(y, d); }
+  y = E.syncWorld(y, T("2026-12-14", 6));
+  assert.equal(week(y, T("2026-12-14", 10)), "14:A 15:- 16:B 17:- 18:C 19:- 20:-");
+  assert.equal(/** @type {any} */ (E.agendaFor(y, "alex", T("2026-12-14", 10))).lag, 0);
+});
+
+test("CR-02 : la séance déplacée s'affiche même si la même séance est déjà faite dans le tour", () => {
+  let w = E.syncWorld(weekOneDone(), T("2026-12-07", 6));
+  w = doToday(w, "2026-12-07");
+  const now = T("2026-12-08", 9);
+  assert.equal(week(w, now), "07:A✓ 08:- 09:B 10:- 11:C 12:- 13:-");
+  // L'A de lundi 14 → jeudi 10 (l'A de lundi 7 est déjà faite) : jeudi montre A, pas une autre séance.
+  const x = E.moveSession(w, { clientId: "alex", from: "2026-12-14", to: "2026-12-10", by: "coach" }, now);
+  assert.equal(week(x, now), "07:A✓ 08:- 09:B 10:A 11:C 12:- 13:-");
+  assert.equal(span(x, now, "2026-12-14", "2026-12-18"), "14:- 15:- 16:B 17:- 18:C");
+});
+
+test("CR-02 : séance avancée par-dessus d'autres et pas faite au jour d'arrivée : la règle du coach s'y applique", () => {
+  let w = E.syncWorld(weekOneDone(), T("2026-12-07", 6));
+  const now = T("2026-12-07", 9, 30);
+  let x = E.moveSession(w, { clientId: "alex", from: "2026-12-07", to: "2026-12-12", by: "coach" }, now);
+  for (const d of ["2026-12-09", "2026-12-11"]) { x = E.syncWorld(x, T(d, 6)); x = doToday(x, d); }
+  x = E.syncWorld(x, T("2026-12-13", 6));
+  // Samedi A pas faite : décalée (règle par défaut) au prochain jour d'entraînement, lundi 14.
+  assert.equal(week(x, T("2026-12-13", 10)), "07:- 08:- 09:B✓ 10:- 11:C✓ 12:A! 13:-");
+  assert.equal(span(x, T("2026-12-13", 10), "2026-12-14", "2026-12-14"), "14:A");
+  const dec = (x.decisions || []).find(d => d.clientId === "alex" && d.kind === "seance_decalee");
+  assert.ok(dec);
+  assert.equal(/** @type {any} */ (dec.data).date, "2026-12-12");
+});
+
+test("CR-14 : déplacements d'une même séance faits à la suite : un seul message, rien si elle revient", () => {
+  let w = E.syncWorld(weekOneDone(), T("2026-12-07", 6));
+  const now = T("2026-12-07", 9, 30);
+  const n0 = w.messages.length;
+  let x = E.moveSession(w, { clientId: "alex", from: "2026-12-07", to: "2026-12-08", by: "coach" }, now);
+  x = E.moveSession(x, { clientId: "alex", from: "2026-12-08", to: "2026-12-12", by: "coach" }, now + 60e3);
+  const evs = x.messages.slice(n0).filter(m => m.kind === "evenement");
+  assert.equal(evs.length, 1);
+  assert.equal(evs[0].text, "Léa a déplacé la séance A du lundi 7 décembre au samedi 12 décembre.");
+  // Remise à son jour d'origine dans la foulée : plus aucun message.
+  const back = E.unmoveSession(x, { clientId: "alex", date: "2026-12-12", by: "coach" }, now + 120e3);
+  assert.equal(week(back, now), "07:A 08:- 09:B 10:- 11:C 12:- 13:-");
+  assert.equal(back.messages.slice(n0).filter(m => m.kind === "evenement").length, 0);
+  // Un message de l'élève entre deux : le déplacement suivant a son propre message.
+  let y = E.moveSession(w, { clientId: "alex", from: "2026-12-07", to: "2026-12-08", by: "coach" }, now);
+  y = E.sendMessage(y, { clientId: "alex", from: "eleve", kind: "texte", text: "Merci !" }, now + 30e3);
+  assert.equal(y.messages[y.messages.length - 1].text, "Merci !");
+  y = E.moveSession(y, { clientId: "alex", from: "2026-12-08", to: "2026-12-12", by: "coach" }, now + 60e3);
+  assert.deepEqual(y.messages.slice(n0).filter(m => m.kind === "evenement").map(m => m.text), [
+    "Léa a déplacé la séance A du lundi 7 décembre au mardi 8 décembre.",
+    "Léa a déplacé la séance A du mardi 8 décembre au samedi 12 décembre.",
+  ]);
+  // Plus de 30 min après : un nouveau message.
+  const z = E.moveSession(E.moveSession(w, { clientId: "alex", from: "2026-12-07", to: "2026-12-08", by: "coach" }, now), { clientId: "alex", from: "2026-12-08", to: "2026-12-12", by: "coach" }, now + 45 * 60e3);
+  assert.equal(z.messages.slice(n0).filter(m => m.kind === "evenement").length, 2);
+});
+
+test("séance avancée et pas faite au jour d'arrivée : elle revient à son jour d'origine, rien de décalé ni de manqué", () => {
+  let w = E.syncWorld(weekOneDone(), T("2026-12-07", 6));
+  w = doToday(w, "2026-12-07");
+  const evening = T("2026-12-07", 20);
+  // L'A de lundi 14 avancée à demain (mardi 8)… puis mardi passe sans séance.
+  let x = E.moveSession(w, { clientId: "alex", from: "2026-12-14", to: "2026-12-08", by: "eleve" }, evening);
+  assert.equal(span(x, evening, "2026-12-07", "2026-12-14"), "07:A✓ 08:A 09:B 10:- 11:C 12:- 13:- 14:-");
+  x = E.syncWorld(x, T("2026-12-09", 6));
+  const wed = T("2026-12-09", 8);
+  assert.equal(span(x, wed, "2026-12-07", "2026-12-18"), "07:A✓ 08:- 09:B 10:- 11:C 12:- 13:- 14:A 15:- 16:B 17:- 18:C");
+  const ag = /** @type {any} */ (E.agendaFor(x, "alex", wed));
+  assert.equal(ag.today.name, "Séance B");
+  assert.deepEqual(ag.events.filter((/** @type {any} */ e) => e.date === "2026-12-08"), [], "aucune règle de séance manquée");
+  assert.ok(!(x.decisions || []).some(d => d.clientId === "alex" && /** @type {any} */ (d.data).date === "2026-12-08"));
+  // L'assiduité ne compte rien de manqué mardi.
+  const c = /** @type {any} */ (E.clientOf(x, "alex"));
+  const { missed } = E.plannedIn(c, E.programFor(x, "alex"), E.daysOf(x, "alex"), "2026-12-07", "2026-12-09", "2026-12-09");
+  assert.deepEqual(missed, []);
+});
+
+test("séance reculée et pas faite : « décalée à » nomme le jour où l'agenda la montre vraiment", () => {
+  let w = E.syncWorld(weekOneDone(), T("2026-12-07", 6));
+  w = doToday(w, "2026-12-07");
+  w = doToday(E.syncWorld(w, T("2026-12-09", 6)), "2026-12-09");
+  // Le C de vendredi 11 reculé à mardi 15 ; lundi 14 A faite ; mardi 15 passe sans séance.
+  let x = E.moveSession(w, { clientId: "alex", from: "2026-12-11", to: "2026-12-15", by: "eleve" }, T("2026-12-10", 10));
+  x = doToday(E.syncWorld(x, T("2026-12-14", 6)), "2026-12-14");
+  x = E.syncWorld(x, T("2026-12-16", 6));
+  const now = T("2026-12-16", 8);
+  const dec = /** @type {any} */ ((x.decisions || []).find(d => d.clientId === "alex" && d.kind === "seance_decalee" && /** @type {any} */ (d.data).date === "2026-12-15"));
+  assert.ok(dec);
+  const ag = /** @type {any} */ (E.agendaFor(x, "alex", now));
+  const there = ag.days.find((/** @type {any} */ d) => d.date > "2026-12-15" && d.kind === "seance" && d.sessionId === dec.data.sessionId);
+  assert.equal(there && there.date, "2026-12-18", "mercredi garde B ; C revient vendredi");
+  assert.equal(dec.data.toDate, "2026-12-18");
+  assert.equal(dec.title, "Séance C décalée à vendredi");
+  assert.equal(dec.why, "Pas faite mardi : la séance C passe à vendredi.");
+});
+
+test("Essentiel, deuxième séance manquée d'affilée : « retirée », jamais aussi « décalée » le même jour", () => {
+  let w = E.syncWorld(weekOneDone({ level: "essentiel" }), T("2026-12-07", 6));
+  w = E.syncWorld(w, T("2026-12-10", 6));
+  const on9 = (w.decisions || []).filter(d => d.clientId === "alex" && /** @type {any} */ (d.data).date === "2026-12-09").map(d => d.kind);
+  assert.ok(on9.includes("seance_retiree"), on9.join(","));
+  assert.ok(!on9.includes("seance_decalee"), on9.join(","));
+  const on7 = (w.decisions || []).find(d => d.clientId === "alex" && d.kind === "seance_decalee" && /** @type {any} */ (d.data).date === "2026-12-07");
+  assert.ok(on7 && /** @type {any} */ (on7.data).toDate === "2026-12-09", "lundi : décalée à mercredi (où l'agenda la montre)");
+});
+
+test("jour quitté par une séance déplacée : jamais proposé à une autre (sauf pour la remettre chez elle)", () => {
+  let w = E.syncWorld(weekOneDone(), T("2026-12-07", 6));
+  w = doToday(w, "2026-12-07");
+  const now = T("2026-12-08", 10);
+  // B mercredi → samedi : mercredi est libre en apparence, mais c'est encore le jour de B.
+  const x = E.moveSession(w, { clientId: "alex", from: "2026-12-09", to: "2026-12-12", by: "eleve" }, now);
+  assert.equal(week(x, now), "07:A✓ 08:- 09:- 10:- 11:C 12:B 13:-");
+  const c = /** @type {any} */ (E.moveOptions(x, "alex", "2026-12-11", now));
+  assert.ok(c && !c.to.includes("2026-12-09"), "C ne va pas mercredi");
+  assert.ok(c.to.includes("2026-12-08") && c.to.includes("2026-12-10"));
+  assert.equal(E.moveSession(x, { clientId: "alex", from: "2026-12-11", to: "2026-12-09", by: "coach" }, now), x, "refusé aussi au coach");
+  // B, elle, peut revenir à mercredi : le déplacement s'annule.
+  const b = /** @type {any} */ (E.moveOptions(x, "alex", "2026-12-12", now));
+  assert.ok(b && b.to.includes("2026-12-09"));
+  const back = E.moveSession(x, { clientId: "alex", from: "2026-12-12", to: "2026-12-09", by: "eleve" }, now);
+  assert.equal(week(back, now), "07:A✓ 08:- 09:B 10:- 11:C 12:- 13:-");
 });

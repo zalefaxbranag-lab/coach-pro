@@ -7,7 +7,7 @@
  */
 import { getExercise, EQUIPMENT } from "../domain/exercises.js";
 import { isZone, isCareZone } from "../domain/zones.js";
-import { HEALTH_IDS, isFlagged, clearanceIds, needsClearance } from "../domain/health.js";
+import { HEALTH_IDS, isFlagged, clearanceIds, needsClearance, talkIds, talkPending } from "../domain/health.js";
 import { parseMeal } from "../domain/nutrition.js";
 import { cloneForClient, repairProgram, diffPrograms, findItem, mergeCopyDetail } from "../domain/program.js";
 import { getTemplate } from "../domain/templates.js";
@@ -15,23 +15,25 @@ import { setClient, setDay, upsertProgram, setCardState, upsertCheckin, setCoach
 import { clean, cleanText, plural } from "../lib/format.js";
 import { fmtDM, fmtLong } from "../lib/dates.js";
 import { hash } from "../lib/rng.js";
-import { sharedPlan, alternativeFor, zonesOf, isDeloadWeek, activityEnd, activeMinutes, careZonesOf } from "./session.js";
-import { bestsBeforeSet, beatsRecord, isRecordSet, mainItemsOf, addBestLog } from "./progression.js";
+import { sharedPlan, painAlternative, zonesOf, isDeloadWeek, activityEnd, activeMinutes, careZonesOf, HEALTH_RULE, equipmentOf, warmItemIds, logSetCounts, setsWords, warmWord } from "./session.js";
+import { bestsBeforeSet, beatsRecord, mainItemsOf, addBestLog, settleLoads, studentChanges } from "./progression.js";
 import { nutritionFor, nutritionModeOf, isNutritionMode, NUTRITION_MODES, mealEmpty } from "./nutrition.js";
 import { weeklyCheckin, currentCheckin, checkinId, checkinOpen, freshCheckin } from "./checkin.js";
 import { zoneAu, painOf, isSeverePain } from "./readiness.js";
-import { syncAgendaDecisions, progressionDecisions, substitutionDecision, dayRecalcDecision, proposalDecision, applyEffects, revertEffects } from "./decisions.js";
+import { syncAgendaDecisions, progressionDecisions, substitutionDecision, dayRecalcDecision, proposalDecision, applyEffects, revertEffects, isSafetyAdaptation, doneOnReplacement, isSupersededReplacement } from "./decisions.js";
 import { queue, draftFor, proposalExpired } from "./queue.js";
 import { agenda, progressOf, scheduleOf, moveAt } from "./agenda.js";
 import {
   normRules, rulesOf, cleanClientRules, isNum, clientOf, daysOf, programFor, todayOf, tzOf, coachTzOf, at, shift, gap, dn, wdn, isKey,
   cleanId, findSessionAny, sessionItems, logsOf, setsOf, openLog, countsForAgenda, validTz, dayKeyOf, logDays, num, LIVE_MS, endDot,
-  programStart, awaitingInvite, hasCounted,
+  programStart, awaitingInvite, hasCounted, inPersonOn,
 } from "./util.js";
-import { laSeance } from "./words.js";
+import { laSeance, effortWordLow } from "./words.js";
 import { arr, newId, addMessage, decisionOf, patchDecision } from "./ops.js";
-import { ALERT_LABELS, alertsOf, activeAlertsOf, alertEventText, isAlertKind, physicalAlert, withdrawable, withdrawEventText } from "./alerts.js";
+import { ALERT_LABELS, alertsOf, activeAlertsOf, alertEventText, isAlertKind, physicalAlert, withdrawable, withdrawEventText, pressedByMistake, mistakeEventText, clearanceWait } from "./alerts.js";
 import { invitedPhone } from "./reach.js";
+import { recordsOfSets, recordsSentence } from "./records.js";
+import { pauseStart, pausesOf, offIn, breaksOf, MAX_BREAKS, dueSuspended, pauseEventText, pauseDateText, resumeEventText } from "./pause.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -193,7 +195,10 @@ function appendSets(w, c, open, list, now) {
     }
     sets.push(s);
   }
-  return setLog(w, c.id, date, log.id, l => ({ ...l, sets }));
+  // Lignes de mobilité de la séance (échauffement, mobilité) : leurs séries ne sont pas des séries de travail, même si
+  // le programme change ensuite (`setCounts`, NE-06).
+  const warm = [...new Set([...(Array.isArray(log.warm) ? log.warm : []), ...warmItemIds(session)])];
+  return setLog(w, c.id, date, log.id, l => ({ ...l, sets, warm }));
 }
 
 /* ================= Élève : forme du jour ================= */
@@ -263,16 +268,16 @@ export const answerRecovery = cmd((w, a, now) => {
 
 /** Une séance se déplace d'aujourd'hui à 13 jours plus loin. */
 export const MOVE_DAYS = 13;
+/** Fenêtre où deux déplacements d'une même séance se fondent en un seul message (30 min). */
+const MOVE_MERGE_MS = 30 * 60000;
 
 /**
- * Présentiel ce jour-là (élève en présentiel, ou jour `coachDays` d'un hybride ; une séance déplacée garde le
- * présentiel de son jour d'origine). @param {Client} c @param {Record<string, Day>} days @param {string} key
+ * Présentiel ce jour-là : la règle commune (`inPersonOn`), avec le jour d'origine d'une séance déplacée ici.
+ * @param {Client} c @param {Record<string, Day>} days @param {string} key @param {string} [today]
  */
-function inPersonOn(c, days, key) {
-  if (c.format === "presentiel") return true;
-  if (c.format !== "hybride" || !Array.isArray(c.coachDays)) return false;
-  const m = moveAt(days, key);
-  return c.coachDays.includes(wdn(dn(m && m.kind === "in" ? m.from : key)));
+function inPersonAt(c, days, key, today) {
+  const m = moveAt(days, key, today);
+  return inPersonOn(c, key, m && m.kind === "in" ? m.from : null);
 }
 
 /**
@@ -292,17 +297,24 @@ export function moveOptions(w, clientId, from, now, by = "eleve") {
   if (awaitingInvite(c, days)) return null;
   const today = todayOf(c, now);
   if (from < today || gap(today, from) > MOVE_DAYS || hasCounted(days[from])) return null;
-  const inPerson = inPersonOn(c, days, from);
+  const inPerson = inPersonAt(c, days, from, today);
   if (inPerson && by !== "coach") return null;
   const ag = agenda(c, program, days, rulesOf(w, c.id), now, { decisions: w.decisions });
   const src = ag.days.find(d => d.date === from);
   if (!src || src.kind !== "seance" || !src.sessionId || src.optional || src.inProgress || (src.status !== "prevue" && src.status !== "aujourdhui")) return null;
   const start = programStart(c, program).key;
+  // Séance déjà déplacée : son jour d'origine la reprend (le déplacement s'annule).
+  const here = moveAt(days, from, today);
+  const origin = here && here.kind === "in" ? here.from : null;
   /** @type {string[]} */
   const to = [];
   for (const d of ag.days) {
     if (d.date < today || gap(today, d.date) > MOVE_DAYS || d.date === from || d.kind !== "repos" || d.sick) continue;
     if ((start && d.date < start) || hasCounted(days[d.date])) continue;
+    // Jour quitté par une autre séance déplacée : il reste le sien. Une séance faite ce jour-là défaisait ce
+    // déplacement sans rien dire (la séance partie revenait, puis glissait plus loin).
+    const m = moveAt(days, d.date, today);
+    if (m && m.kind === "out" && d.date !== origin) continue;
     to.push(d.date);
   }
   return { from, sessionId: src.sessionId, name: src.name || "Séance", inPerson, to };
@@ -325,7 +337,7 @@ export const moveSession = cmd((w, a, now) => {
   const c = /** @type {Client} */ (clientOf(w, a.clientId));
   const days = daysOf(w, c.id);
   const sc = scheduleOf(programFor(w, c.id));
-  const m = moveAt(days, a.from);
+  const m = moveAt(days, a.from, todayOf(c, now));
   const origin = m && m.kind === "in" ? m.from : a.from;
   const sid = (m && m.kind === "in" && m.sessionId) || opt.sessionId;
   /** @param {Day} d @param {'moveIn'|'moveOut'} f @returns {Day} */
@@ -347,8 +359,24 @@ export const moveSession = cmd((w, a, now) => {
   const what = laSeance(opt.name);
   // Le fil est celui de l'élève : « Léa a déplacé la séance B… », sans « de Julie » (comme « Léa a validé : … »).
   const who = by === "coach" ? coach : first;
+  // Déplacements d'une même séance faits à la suite, par la même personne (rien d'autre dans le fil entre-temps, moins
+  // de 30 min) : un seul message, du jour d'origine au dernier jour choisi ; revenue à son jour d'origine, plus rien
+  // n'est dit (CR-14 : une hésitation n'envoie pas trois messages à l'élève).
+  const thread = arr(x.messages).filter(m => m && m.clientId === c.id);
+  const last = thread[thread.length - 1];
+  const prev = last && last.kind === "evenement" && last.from === "app" && last.move && last.move.from === origin
+    && last.move.by === by && last.move.sessionId === sid && now - last.at >= 0 && now - last.at <= MOVE_MERGE_MS ? last : null;
+  if (prev && back) return { ...x, messages: arr(x.messages).filter(m => m !== prev) };
+  /** @type {Message['move']} */
+  const move = { from: origin, to: a.to, sessionId: sid, by };
+  if (prev) {
+    /** @type {Message} */
+    const merged = { ...prev, at: now, move, text: `${who} a déplacé ${what} du ${jourLong(origin)} au ${jourLong(a.to)}.` };
+    delete merged.seenAt;
+    return { ...x, messages: arr(x.messages).map(m => (m === prev ? merged : m)) };
+  }
   const text = back ? `${who} a remis ${what} au ${jourLong(a.to)}.` : `${who} a déplacé ${what} du ${jourLong(a.from)} au ${jourLong(a.to)}.`;
-  return addMessage(x, { clientId: c.id, from: "app", at: now, kind: "evenement", text }, now);
+  return addMessage(x, { clientId: c.id, from: "app", at: now, kind: "evenement", text, ...(back ? {} : { move }) }, now);
 });
 
 /**
@@ -361,7 +389,7 @@ export function moveBack(w, clientId, date, now, by = "eleve") {
   const c = clientOf(w, clientId);
   if (!c || !isKey(date)) return null;
   const days = daysOf(w, c.id);
-  const m = moveAt(days, date);
+  const m = moveAt(days, date, todayOf(c, now));
   if (!m) return null;
   const from = m.kind === "in" ? date : m.to;
   const to = m.kind === "in" ? m.from : date;
@@ -415,7 +443,13 @@ export const startSession = cmd((w, a, now) => {
   // Deuxième séance de la journée (K10) : la suivante du programme, pas celle déjà faite.
   const again = !a.sessionId && !!plan.log && plan.log.status !== "en_cours";
   let sid = a.sessionId || (again && plan.agenda.next ? plan.agenda.next.sessionId : plan.sessionId) || (plan.agenda.next && plan.agenda.next.sessionId) || program.sessions[0].id;
-  if (sid !== plan.sessionId || plan.mode === "repos") plan = sharedPlan(c, program, days, R, now, { ...base, sessionId: sid, mode: a.mode || (plan.mode === "repos" ? "legere" : undefined) });
+  // Une nouvelle séance part de zéro : rien n'est repris d'une séance déjà faite aujourd'hui, même la même (ses
+  // remplacements, son mode et ses séries restent les siens ; recopiés, ils passaient pour des adaptations de douleur).
+  const fresh = (/** @type {import("./readiness.js").Mode|undefined} */ m) => sharedPlan(c, program, days, R, now, { ...base, sessionId: sid, mode: m, fresh: true });
+  if (sid !== plan.sessionId || plan.mode === "repos" || plan.log) {
+    plan = fresh(a.mode);
+    if (plan.mode === "repos") plan = fresh("legere");
+  }
   if (!plan.sessionId) return w;
   const today = todayOf(c, now);
   const id = newId(a.id, "log", c.id, now, x => logIdTaken(w, c.id, x));
@@ -435,9 +469,13 @@ export const startSession = cmd((w, a, now) => {
   const coach = coachName(w);
   for (const s of subs) {
     const it = items.get(s.itemId);
+    // Sans règle à lui, un remplacement d'avant la séance vient de la douleur du jour : comme la zone à ménager, une
+    // adaptation de sécurité (jamais annulée d'un toucher, voir `isSafetyAdaptation`). Le matériel, lui, reste annulable.
+    const rule = ruleOf.get(s.itemId);
     n = substitutionDecision(n, {
       clientId: c.id, logId: id, date: today, itemId: s.itemId, from: s.from, fromName: it ? it.name : s.from, to: s.to || null,
-      toName: s.to ? (getExercise(s.to) || { name: s.to }).name : undefined, why: s.why, rule: ruleOf.get(s.itemId) || painRule(R.painThreshold, coach, ownPain(w, c)),
+      toName: s.to ? (getExercise(s.to) || { name: s.to }).name : undefined, why: s.why, rule: rule || painRule(R.painThreshold, coach, ownPain(w, c)),
+      safety: rule === HEALTH_RULE ? "zone" : rule ? undefined : "douleur",
     }, now);
   }
   return n;
@@ -519,10 +557,13 @@ export const substituteItem = cmd((w, a, now) => {
   const solo = !w.coach;
   const why = clean(a.why, 200) || (to ? `Exercice remplacé : ${it.name} → ${to.name}${coachAlt ? (solo ? ", une alternative prévue dans ton programme" : ", une alternative prévue par ton coach") : ""}.` : `Exercice retiré pour aujourd'hui : ${it.name}.`);
   const sub = { itemId: it.id, from: it.exerciseId || "", to: to ? to.id : "", why };
+  // Le remplacement d'avant (variante pour une zone à ménager, douleur…) : l'annulation le remettra (EN-01).
+  const prev = arr(open.log.subs).find(s => s && s.itemId === it.id);
   let n = setLog(w, c.id, open.date, open.log.id, l => ({ ...l, subs: [...arr(l.subs).filter(s => s && s.itemId !== it.id), sub] }));
   n = substitutionDecision(n, {
     clientId: c.id, logId: open.log.id, date: open.date, itemId: it.id, from: sub.from, fromName: it.name, to: to ? to.id : null,
     toName: to ? to.name : undefined, why, rule: coachAlt ? (solo ? "Alternative prévue dans ton programme." : "Alternative prévue par le coach.") : solo ? "Ton choix." : "Choix de l'élève.",
+    ...(prev ? { prev: { itemId: prev.itemId, from: prev.from, to: prev.to, why: prev.why } } : {}),
   }, now);
   return n;
 });
@@ -558,7 +599,11 @@ export const reportPain = cmd((w, a, now) => {
   } else if (open) {
     n = setLog(n, c.id, open.date, open.log.id, l => ({ ...l, mode: "prudente" }));
     const plan = sharedPlan(c, programFor(n, c.id), daysOf(n, c.id), R, now, { decisions: n.decisions, coachName: n.coach ? n.coach.firstName : undefined, solo: !n.coach, sessionId: open.log.sessionId });
-    const items = new Map(sessionItems(findSessionAny(n, c.id, open.log.sessionId)).map(it => [it.id, it]));
+    const sess = findSessionAny(n, c.id, open.log.sessionId);
+    const items = new Map(sessionItems(sess).map(it => [it.id, it]));
+    // Exercices des blocs de mobilité (échauffement) : un remplaçant doux, jamais un renforcement plus dur.
+    const mobility = new Set(arr(sess && sess.blocks).filter(b => b && b.type === "mobilite").flatMap(b => arr(b.items).map(it => it && it.id)));
+    const kit = equipmentOf(c);
     const logNow = logsOf(daysOf(n, c.id)[open.date]).find(l => l.id === open.log.id);
     const subs = new Map(arr(logNow && logNow.subs).map(s => [s.itemId, s]));
     // Exercices de la séance tels qu'ils sont maintenant : un remplacement évite de les doubler.
@@ -580,8 +625,9 @@ export const reportPain = cmd((w, a, now) => {
       const curEx = cur ? cur.to : it.exerciseId;
       if (!curEx || !zonesOf(curEx).includes(a.zone)) continue;
       if (pi.done >= pi.sets.length && pi.sets.length > 0) continue; // déjà terminé
-      // Jamais un remplaçant qui sollicite une zone à ménager du profil santé.
-      const alt = alternativeFor(it, [a.zone, ...careZonesOf(c)], taken);
+      // Jamais un remplaçant qui sollicite une zone à ménager du profil santé ; sans matériel d'abord pour un débutant
+      // dont le matériel n'est pas connu (EN-11).
+      const alt = painAlternative(it, [a.zone, ...careZonesOf(c)], taken, { kit, bare: c.level === "essentiel" && !kit, gentle: mobility.has(it.id) });
       if (alt) taken.add(alt.ex.id);
       const fromName = cur && cur.to ? (getExercise(cur.to) || { name: it.name }).name : it.name;
       const why = alt
@@ -591,7 +637,7 @@ export const reportPain = cmd((w, a, now) => {
       n = setLog(n, c.id, open.date, open.log.id, l => ({ ...l, subs: [...arr(l.subs).filter(s => s && s.itemId !== it.id), sub] }));
       n = substitutionDecision(n, {
         clientId: c.id, logId: open.log.id, date: open.date, itemId: it.id, from: sub.from, fromName, to: alt ? alt.ex.id : null,
-        toName: alt ? alt.ex.name : undefined, why, zone: a.zone, rule: painRule(R.painThreshold, coach, ownPain(w, c)),
+        toName: alt ? alt.ex.name : undefined, why, zone: a.zone, rule: painRule(R.painThreshold, coach, ownPain(w, c)), safety: "douleur",
       }, now);
       changes.push(alt ? `${fromName} → ${alt.ex.name}` : `${fromName} retiré`);
     }
@@ -641,9 +687,15 @@ export const finishSession = cmd((w, a, now) => {
   });
   n = progressionDecisions(n, c.id, open.date, open.log.id, now);
   const min = activeMinutes(open.log, now) || 1; // temps actif : les pauses (plus de 20 min sans rien noter) exclues
-  const prs = new Set(sets.filter(isRecordSet).map(s => s.exerciseId)).size; // un record par exercice au plus
-  const done = sets.length ? `${num(sets.length, 0)} ${sets.length > 1 ? "séries" : "série"} en ${num(min, 0)} min` : `${num(min, 0)} min`;
-  const text = `Séance faite : ${open.log.name}, ${done}${isNum(a.rpe) ? `, effort ${Math.round(a.rpe)}/10` : ""}.${prs ? ` ${prs > 1 ? `${prs} records` : "Un record"} !` : ""}`;
+  const recs = recordsOfSets(sets); // un par exercice, chacun cité : même source que la carte « Bravo » et la fiche (NC-09)
+  // Séries de travail, l'échauffement à part (« 6 séries + échauffement »), comme partout (NE-06).
+  const did = setsWords(logSetCounts(w, c.id, open.log), warmWord(open.log));
+  const done = did ? `${did} en ${num(min, 0)} min` : `${num(min, 0)} min`;
+  // Effort ressenti : ce que l'élève a touché, tel quel (EN-05) : le mot de l'échelle unique (`effortWord`) en
+  // Essentiel, le chiffre de 1 à 10 ailleurs.
+  const rpe = isNum(a.rpe) ? Math.round(a.rpe) : null;
+  const effort = rpe === null ? "" : c.level === "essentiel" ? `, effort ressenti : ${effortWordLow(rpe)}` : `, effort ${rpe}/10`;
+  const text = `Séance faite : ${open.log.name}, ${done}${effort}.${recs.length ? ` ${recordsSentence(recs).replace(/\.$/, " !")}` : ""}`;
   n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text, ref: { type: "seance", id: open.log.id, label: open.log.name } }, now);
   if (note) n = addMessage(n, { clientId: c.id, from: "eleve", at: now, kind: "texte", text: note, ref: { type: "seance", id: open.log.id, label: open.log.name } }, now);
   return n;
@@ -701,10 +753,13 @@ export const abandonSession = cmd((w, a, now) => {
     if (why) x.endReason = why;
     return x;
   });
-  const sets = setsOf(open.log).length;
+  // Séries de travail, l'échauffement à part, comme partout (NE-06).
+  const sc = logSetCounts(w, c.id, open.log);
   if (!coachName(n) || (!why && !note)) return n;
   const ref = { type: /** @type {"seance"} */ ("seance"), id: open.log.id, label: open.log.name };
-  const did = sets ? `${num(sets, 0)} ${sets > 1 ? "séries notées" : "série notée"}` : "aucune série notée";
+  const word = warmWord(open.log);
+  const sets = sc.work ? `${plural(sc.work, "série notée", "séries notées")}` : "aucune série notée";
+  const did = sc.warm ? (sc.work ? `${sets} + ${word}` : `${word} ${word === "mobilité" ? "faite" : "fait"}, ${sets}`) : sets;
   const text = `Séance arrêtée en route : ${open.log.name}, ${did}.${why ? ` Raison : ${END_REASONS[why]}.` : ""}`;
   n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text, ref }, now);
   if (note) n = addMessage(n, { clientId: c.id, from: "eleve", at: now, kind: "texte", text: note, ref }, now);
@@ -731,7 +786,7 @@ export const reportAlert = cmd((w, a, now) => {
   if (!c || !isAlertKind(a.kind)) return w;
   if (a.logId !== undefined && a.logId !== null && typeof a.logId !== "string") return w;
   if (a.note !== undefined && a.note !== null && typeof a.note !== "string") return w;
-  if (a.source !== undefined && a.source !== null && a.source !== "texte") return w;
+  if (a.source !== undefined && a.source !== null && a.source !== "texte" && a.source !== "bouton") return w;
   if (a.msgId !== undefined && a.msgId !== null && typeof a.msgId !== "string") return w;
   const note = cleanText(a.note, 500);
   const today = todayOf(c, now);
@@ -745,7 +800,7 @@ export const reportAlert = cmd((w, a, now) => {
   const alert = { id, at: now, kind: a.kind };
   if (note) alert.note = note;
   if (logId) alert.logId = logId;
-  if (a.source === "texte") alert.source = "texte";
+  if (a.source === "texte" || a.source === "bouton") alert.source = a.source;
   // Le message de l'élève qui a levé l'alerte : la carte Sécurité le porte (il ne refait pas une carte « Question »).
   if (typeof a.msgId === "string" && arr(w.messages).some(m => m && m.id === a.msgId && m.clientId === c.id && m.from === "eleve")) alert.msgId = a.msgId;
   let n = setDay(w, c.id, today, d => ({ ...d, alerts: [...alertsOf(d), alert] }));
@@ -757,19 +812,36 @@ export const reportAlert = cmd((w, a, now) => {
 });
 
 /**
- * L'élève retire une alerte ÉCRITE d'aujourd'hui (« ce n'était pas un signe grave chez moi ») : elle ne bloque plus
- * la journée et sa carte Sécurité s'efface ; l'alerte reste datée dans l'historique et le fil garde son message,
- * l'événement de l'alerte et celui du retrait. Le bouton rouge et les idées noires ne se retirent pas (`withdrawable`).
+ * L'élève retire une alerte d'aujourd'hui : elle ne bloque plus la journée, sa carte Sécurité s'efface et elle ne
+ * demande plus de feu vert (`clearanceWait`) ; l'alerte reste datée dans l'historique (`withdrawnAt`) et le fil garde
+ * l'événement de l'alerte et celui du retrait. Deux cas, le même retrait :
+ * - alerte ÉCRITE (« ce n'était pas un signe grave chez moi », `withdrawable`) : son message reste dans le fil ;
+ * - bouton d'urgence touché par erreur (`mistake: true`, depuis l'écran d'urgence seulement, `pressedByMistake`) : la
+ *   séance que l'alerte venait d'arrêter reprend telle qu'elle était (séries gardées, rien de réécrit).
+ * Jamais les idées noires, ni une alerte d'un autre jour.
  */
 export const withdrawAlert = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
   if (!c || typeof a.id !== "string") return w;
   const today = todayOf(c, now);
   const al = alertsOf(daysOf(w, c.id)[today]).find(x => x.id === a.id);
-  if (!al || !withdrawable(al) || al.at > now) return w;
-  const n = setDay(w, c.id, today, d => ({ ...d, alerts: alertsOf(d).map(x => (x.id === al.id ? { ...x, withdrawnAt: now } : x)) }));
+  const mistake = a.mistake === true;
+  if (!al || al.at > now || !(mistake ? pressedByMistake(al) : withdrawable(al))) return w;
+  let n = setDay(w, c.id, today, d => ({ ...d, alerts: alertsOf(d).map(x => (x.id === al.id ? { ...x, withdrawnAt: now } : x)) }));
+  // Bouton touché par erreur en pleine séance : la séance arrêtée par CETTE alerte reprend, si aucune autre n'est ouverte.
+  let resumed = false;
+  if (mistake && al.logId && !findOpen(n, c, now)) {
+    const days = daysOf(n, c.id);
+    const date = [today, shift(today, -1)].find(k => logsOf(days[k]).some(l => l.id === al.logId));
+    const log = date ? logsOf(days[date]).find(l => l.id === al.logId) : null;
+    if (date && log && log.status === "abandonnee" && log.stopReason === al.kind && log.endedAt === Math.max(al.at, log.startedAt || al.at) && now - (log.startedAt || 0) < LIVE_MS) {
+      n = setLog(n, c.id, date, log.id, l => { const { endedAt, stopReason, ...rest } = l; return { ...rest, status: "en_cours" }; });
+      resumed = true;
+    }
+  }
   if (!coachName(n)) return n;
-  return addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: withdrawEventText(c.firstName || "ton élève"), ref: { type: "alerte", id: al.id, label: ALERT_LABELS[al.kind] } }, now);
+  const text = mistake ? mistakeEventText(c.firstName || "ton élève", resumed) : withdrawEventText(c.firstName || "ton élève");
+  return addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text, ref: { type: "alerte", id: al.id, label: ALERT_LABELS[al.kind] } }, now);
 });
 
 /* ================= Élève : séries hors programme ================= */
@@ -989,6 +1061,8 @@ export const sendMessage = cmd((w, a, now) => {
   if (ref) m.ref = ref;
   if (a.ai === true && a.from === "coach") m.ai = true;
   if (a.toCoach === true && a.from === "eleve") m.toCoach = true;
+  // Relance, félicitations proposées par la file : le message part, mais une question de l'élève reste ouverte.
+  if (a.from === "coach" && (a.card === "relance" || a.card === "felicitations")) m.card = a.card;
   return addMessage(w, m, now);
 });
 
@@ -1070,6 +1144,9 @@ export function prepareCheckin(w, clientId, now, weekArg) {
   const week = weekArg || cur.week;
   if (gap(week, today) < 0 || gap(week, today) > 20) return w;
   if (!checkinOpen(c, week)) return w; // pas de semaine d'avant l'arrivée ; premier bilan après au moins 6 jours de suivi
+  // Semaine entière en pause (pause.js) : rien n'était prévu, pas de bilan.
+  const spans = pausesOf(c, daysOf(w, c.id), today);
+  if (spans.length && [0, 1, 2, 3, 4, 5, 6].every(i => offIn(spans, shift(week, i)))) return w;
   const id = checkinId(c.id, week);
   if (arr(w.checkins).some(x => x && x.id === id)) return w;
   if (!weekArg && gap(cur.due, today) > 6) return w;
@@ -1162,14 +1239,18 @@ export const coachViewed = cmd((w, a, now) => {
 });
 
 /**
- * Questionnaire santé : `{ clientId, answers: {id: bool} (les 7), unsure?: string[] }`. `unsure` : questions répondues
- * « je ne sais pas », enregistrées « oui » (une question à « non » ou inconnue y est ignorée). Le feu vert d'un médecin
- * déjà donné reste s'il couvre encore toutes les questions du feu vert à « oui » ; un nouveau « oui » le redemande.
+ * Questionnaire santé : `{ clientId, answers: {id: bool} (les 7), unsure?: string[], whereUnsure?: boolean }`.
+ * `unsure` : questions répondues « je ne sais pas », enregistrées « oui » (une question à « non » ou inconnue y est
+ * ignorée). `whereUnsure` : « je ne sais pas où » sous les os et articulations (gardé tel quel s'il n'est pas donné ;
+ * seulement avec un « oui » à cette question). Le feu vert d'un médecin déjà déclaré garde sa date (il couvre les signes
+ * graves signalés avant lui) et les questions qu'il couvrait et qui restent à « oui » ; un nouveau « oui » le redemande.
+ * « J'en ai parlé » (`talked`) suit la même règle.
  */
 export const answerHealth = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
   if (!c || !a.answers || typeof a.answers !== "object") return w;
   if (a.unsure !== undefined && !Array.isArray(a.unsure)) return w;
+  if (a.whereUnsure !== undefined && typeof a.whereUnsure !== "boolean") return w;
   /** @type {Record<string, boolean>} */
   const answers = {};
   for (const id of HEALTH_IDS) { if (typeof a.answers[id] !== "boolean") return w; answers[id] = a.answers[id]; }
@@ -1183,8 +1264,15 @@ export const answerHealth = cmd((w, a, now) => {
     // Le coach a déjà vu ces réponses : son « avis médical vu » reste, sauf si un nouveau « oui » apparaît.
     const before = x.health && x.health.answers ? x.health.answers : {};
     if (x.health && x.health.coachAck && !HEALTH_IDS.some(id => answers[id] === true && before[id] !== true)) h.coachAck = x.health.coachAck;
+    // « Je ne sais pas où » : seulement sous un « oui » aux os et articulations.
+    const where = a.whereUnsure === undefined ? !!(x.health && x.health.whereUnsure) : a.whereUnsure;
+    if (where && answers.os_articulations === true) h.whereUnsure = true;
+    // Feu vert et « J'en ai parlé » déjà donnés : leur date reste ; ils couvrent encore les « oui » d'avant qui restent.
+    const still = new Set([...clearanceIds(h), ...talkIds(h)]);
     const was = x.health && x.health.cleared;
-    if (was && clearanceIds(h).length && !needsClearance({ answers, cleared: was })) h.cleared = was;
+    if (was && isNum(was.at)) h.cleared = { at: was.at, by: was.by, ids: arr(was.ids).filter(id => still.has(id)) };
+    const said = x.health && x.health.talked;
+    if (said && isNum(said.at)) { const ids = arr(said.ids).filter(id => still.has(id)); if (ids.length) h.talked = { at: said.at, ids }; }
     return { ...x, health: h };
   });
 });
@@ -1195,25 +1283,58 @@ export const ackHealth = cmd((w, a, now) => {
   return setClient(w, c.id, x => ({ ...x, health: { ...x.health, coachAck: now } }));
 });
 
-/** Événement du fil : feu vert d'un médecin déclaré par l'élève, ou noté par le coach. @param {'eleve'|'coach'} by @param {string} first @param {string} coach */
-export const clearanceEventText = (by, first, coach) => (by === "coach"
-  ? `Feu vert médical de ${first} noté par ${coach} : séances normales à partir de maintenant.`
-  : `${first} a eu le feu vert d'un médecin : séances normales à partir de maintenant.`);
+/**
+ * Événement du fil : feu vert d'un médecin déclaré par l'élève, ou noté par le coach. `tomorrow` : déclaré le jour
+ * d'un signe grave (la journée reste au repos) : séances normales à partir de demain.
+ * @param {'eleve'|'coach'} by @param {string} first @param {string} coach @param {boolean} [tomorrow]
+ */
+export const clearanceEventText = (by, first, coach, tomorrow = false) => {
+  const when = tomorrow ? "demain" : "maintenant";
+  return by === "coach"
+    ? `Feu vert médical de ${first} noté par ${coach} : séances normales à partir de ${when}.`
+    : `${first} a eu le feu vert d'un médecin : séances normales à partir de ${when}.`;
+};
+
+/** Aujourd'hui, la journée est-elle au repos après un signe grave (alerte physique active) ? @param {World} w @param {Client} c @param {number} now */
+export const stoppedToday = (w, c, now) => activeAlertsOf(daysOf(w, c.id)[todayOf(c, now)]).some(x => physicalAlert(x.kind));
 
 /**
- * Feu vert d'un médecin (questions du feu vert à « oui » : `needsClearance`) : `{ clientId, by: 'eleve'|'coach' }`.
- * Daté, avec les questions qu'il couvre ; les séances redeviennent normales. Avec un coach : événement dans le fil.
- * Rien à couvrir (aucun « oui » du feu vert, ou déjà couvert) : même monde.
+ * Feu vert d'un médecin (`clearanceWait` : questions du feu vert à « oui », ou signe grave signalé depuis le dernier
+ * feu vert) : `{ clientId, by: 'eleve'|'coach' }`. Daté (il couvre les signes graves signalés avant lui), avec les
+ * questions qu'il couvre (celles du feu vert, et « en parler avant » : un médecin a été vu) ; les séances redeviennent
+ * normales (le jour d'un signe grave, à partir de demain : la journée reste au repos). Avec un coach : événement dans
+ * le fil. Rien n'attend de feu vert : même monde.
  */
 export const clearHealth = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
-  if (!c || (a.by !== "eleve" && a.by !== "coach") || !needsClearance(c.health)) return w;
+  if (!c || (a.by !== "eleve" && a.by !== "coach") || !clearanceWait(c, daysOf(w, c.id))) return w;
   if (a.by === "coach" && !w.coach) return w;
-  const ids = clearanceIds(c.health);
-  const n = setClient(w, c.id, x => ({ ...x, health: { ...x.health, cleared: { at: now, by: a.by, ids } } }));
+  const ids = [...clearanceIds(c.health), ...talkIds(c.health)];
+  /** @type {import("../lib/types.js").Health} */
+  const base = c.health || { answers: {}, date: "", flagged: false, zones: [] };
+  const n = setClient(w, c.id, x => ({ ...x, health: { ...(x.health || base), cleared: { at: now, by: a.by, ids } } }));
   const coach = coachName(n);
   if (!coach) return n;
-  return addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: clearanceEventText(a.by, c.firstName || "Ton élève", coach) }, now);
+  return addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: clearanceEventText(a.by, c.firstName || "Ton élève", coach, stoppedToday(n, c, now)) }, now);
+});
+
+/** Événement du fil : l'élève dit en avoir parlé à un professionnel de santé. @param {string} first */
+export const talkEventText = first => `${first} dit en avoir parlé à un professionnel de santé (questionnaire santé).`;
+
+/**
+ * « J'en ai parlé » (EN-09) : l'élève dit avoir parlé à un professionnel de santé de ce que le questionnaire demande
+ * d'aborder avant de commencer (grossesse, autre raison : `talkPending`) : `{ clientId }`. Daté, avec les questions
+ * qu'il couvre ; le rappel d'Aujourd'hui et d'avant la séance s'efface. Ne couvre jamais le feu vert d'un médecin.
+ * Avec un coach : événement dans le fil. Rien à couvrir : même monde.
+ */
+export const talkHealth = cmd((w, a, now) => {
+  const c = clientOf(w, a.clientId);
+  if (!c || !c.health || !talkPending(c.health).length) return w;
+  const said = c.health.talked;
+  const ids = [...new Set([...(said ? arr(said.ids) : []), ...talkIds(c.health)])];
+  const n = setClient(w, c.id, x => ({ ...x, health: { ...x.health, talked: { at: now, ids } } }));
+  if (!coachName(n)) return n;
+  return addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: talkEventText(c.firstName || "Ton élève") }, now);
 });
 
 export const addZone = cmd((w, a, now) => {
@@ -1224,7 +1345,8 @@ export const addZone = cmd((w, a, now) => {
   const z = { zone: a.zone, since: todayOf(c, now) };
   const note = clean(a.note, 200);
   if (note) z.note = note;
-  return setClient(w, c.id, x => ({ ...x, health: { ...(x.health || { answers: {}, date: "", flagged: false }), zones: [...zones, z] } }));
+  // Une zone choisie répond à « Où ? » : plus de « je ne sais pas où » (NC-02).
+  return setClient(w, c.id, x => { const { whereUnsure, ...h } = x.health || { answers: {}, date: "", flagged: false, zones: [] }; return { ...x, health: { ...h, zones: [...zones, z] } }; });
 });
 
 export const removeZone = cmd((w, a) => {
@@ -1286,6 +1408,10 @@ export const undoDecision = cmd((w, a) => {
   const d = decisionOf(w, a.decisionId);
   if (!d || (d.status !== "appliquee" && d.status !== "approuvee")) return w;
   if (a.by === "eleve" && d.family !== "logistique") return w;
+  // Une protection santé (zone à ménager, douleur) ne saute jamais d'un toucher, et une annulation ne réécrit jamais des
+  // séries déjà faites sur un exercice de remplacement (voir `canUndo`).
+  // Seul le remplacement en vigueur d'un exercice s'annule (`isSupersededReplacement`).
+  if (isSafetyAdaptation(d) || doneOnReplacement(w, d) > 0 || isSupersededReplacement(w, d)) return w;
   const n = patchDecision(w, d.id, { status: "annulee" });
   return revertEffects(n, d);
 });
@@ -1472,9 +1598,12 @@ export const startNextProgramNow = cmd((w, a, now) => {
  * programme. `copies` : chaque copie touchée, ses changements et ses conflits (programme en cours d'abord) ;
  * `programIds` : leurs ids ; `pending: true` : seule la copie en attente l'est ; `changes` : ceux de la première copie
  * touchée ; `conflicts` : ceux de toutes ses copies, chacun avec son `programId`.
- * @param {World} w @param {string} templateId @param {Record<string, string[]>} [take]
+ * Avec `now` (ce que voit le coach) : les changements dits en valeurs de la prochaine séance de chaque élève
+ * (`studentChanges`, comme son message) ; une charge du modèle que sa progression remplace ne change rien pour lui et
+ * n'y est pas. Sans `now` : les changements de la copie, tels qu'enregistrés.
+ * @param {World} w @param {string} templateId @param {Record<string, string[]>} [take] @param {number} [now]
  */
-export function propagationPreview(w, templateId, take) {
+export function propagationPreview(w, templateId, take, now) {
   const t = templateOf(w, templateId);
   if (!t) return [];
   /** @typedef {ReturnType<typeof diffPrograms>} Changes */
@@ -1486,8 +1615,8 @@ export function propagationPreview(w, templateId, take) {
     const touched = copiesOf(w, c).filter(x => x.program.templateId === templateId && behind(t, x.program))
       .map(x => {
         const r = mergeTemplateDetail(t, x.program, 0, takeOf(take, x.program.id));
-        return { programId: x.program.id, pending: x.pending, changes: diffPrograms(x.program, r.program),
-          conflicts: r.conflicts.map(k => ({ ...k, programId: x.program.id })) };
+        const changes = isNum(now) ? studentChanges(w, w, c.id, x.program, r.program, now) : diffPrograms(x.program, r.program);
+        return { programId: x.program.id, pending: x.pending, changes, conflicts: r.conflicts.map(k => ({ ...k, programId: x.program.id })) };
       })
       .filter(x => x.changes.length || x.conflicts.length);
     if (!touched.length) continue;
@@ -1582,9 +1711,13 @@ export const propagateTemplate = cmd((w, a, now) => {
         if (r.conflicts.length || (next.coachNotes || "") !== (p.coachNotes || "")) n = upsertProgram(n, /** @type {Program} */ ({ ...next, version: p.version, updatedAt: p.updatedAt }));
         continue;
       }
+      const prev = n;
       n = upsertProgram(n, { ...next, version: (p.version || 1) + 1, updatedAt: now });
-      // Les changements réels de sa copie (fusion à trois voies), pas ceux du modèle.
-      const what = `${plural(changes.length, "changement")} (${changes[0].label}). Effet à ta prochaine séance.`;
+      // Les changements réels de sa copie (fusion à trois voies), pas ceux du modèle, en valeurs de sa prochaine séance :
+      // une charge du modèle qui ne change rien pour lui (sa progression la remplace) n'est pas annoncée.
+      const seen = studentChanges(prev, n, c.id, p, next, now);
+      if (!seen.length) continue;
+      const what = `${plural(seen.length, "changement")} (${seen[0].label}). Effet à ta prochaine séance.`;
       const text = pending ? nextChanged(c, next) : coach ? `Programme mis à jour par ${coach} : ${what}` : `Ton programme a été mis à jour : ${what}`;
       n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text }, now);
     }
@@ -1592,9 +1725,20 @@ export const propagateTemplate = cmd((w, a, now) => {
   return n;
 });
 
+/**
+ * Enregistre un programme (nouveau, modèle du coach ou copie d'un élève : nouvelle version). Copie d'un élève venue de
+ * l'éditeur, qui montre ses charges de la prochaine séance (`showLoads`) : ce que le coach n'a pas touché reprend sa
+ * valeur enregistrée (la progression continue) ; une charge ou une durée changée devient la cible de sa prochaine
+ * séance, même avec un historique (`settleLoads`, `coachSetting`), et une hausse encore proposée pour cet exercice est
+ * écartée (l'approuver annoncerait une charge qu'il ne fera pas). L'élève reçoit un message pour son programme en
+ * cours ou son cycle prévu, seulement si quelque chose change pour lui, dit en valeurs de sa prochaine séance
+ * (`studentChanges` : « Fentes arrière 14 kg → 4 kg par haltère »).
+ */
 export const updateProgram = cmd((w, a, now) => {
   if (!a.program || typeof a.program !== "object") return w;
-  const p = repairProgram(a.program);
+  const shown = /** @type {Program} */ (a.program);
+  const before = typeof shown.id === "string" ? arr(w.programs).find(x => x && x.id === shown.id) : undefined;
+  const p = repairProgram(settleLoads(shown, before, now));
   const old = arr(w.programs).find(x => x && x.id === p.id);
   if (old && old.clientId && p.clientId && old.clientId !== p.clientId) return w;
   /** @type {Program} */
@@ -1606,10 +1750,18 @@ export const updateProgram = cmd((w, a, now) => {
   // ancien programme (gardé pour l'historique) ni pour une copie qui n'est plus la sienne.
   const pending = !!c && !!c.nextProgram && c.nextProgram.programId === next.id && c.programId !== next.id;
   if (old && c && (c.programId === next.id || pending)) {
-    const ch = diffPrograms(old, next);
+    // Charges choisies à l'instant pour l'élève : ses hausses encore proposées sur ces exercices sont écartées.
+    const chosen = new Set();
+    for (const s of next.sessions) for (const it of sessionItems(s)) if (it.kgAt === now) chosen.add(it.id);
+    for (const d of chosen.size ? arr(n.decisions) : []) {
+      if (d && d.clientId === c.id && d.family === "progression" && d.status === "proposee" && d.data && chosen.has(d.data.itemId)) n = patchDecision(n, d.id, { status: "refusee" });
+    }
+    const ch = studentChanges(w, n, c.id, old, next, now);
     const coach = coachName(w);
+    // Jusqu'à trois changements dits un à un ; au-delà, leur nombre et les deux premiers.
+    const what = ch.length <= 3 ? ch.map(x => x.label).join(" ; ") : `${ch.length} changements, dont ${ch[0].label} ; ${ch[1].label}`;
     const text = pending ? nextChanged(c, next)
-      : coach ? `Ton programme a été modifié par ${coach} : ${ch.length > 1 ? `${ch.length} changements` : ch[0].label}. Effet à ta prochaine séance.` : "Ton programme a été mis à jour.";
+      : coach ? `Ton programme a été modifié par ${coach} : ${what}. Effet à ta prochaine séance.` : "Ton programme a été mis à jour.";
     if (ch.length) n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text }, now);
   }
   return n;
@@ -1762,7 +1914,15 @@ export const setBilling = cmd((w, a, now) => {
   }
   if (b.formula === "forfait" && !isNum(b.sessionsTotal)) b.sessionsTotal = 10;
   if (b.formula === "forfait" && !isNum(b.sessionsUsed)) b.sessionsUsed = 0;
-  if (b.formula !== "forfait") delete b.carried;
+  if (b.formula !== "forfait") { delete b.carried; delete b.absences; }
+  else if (b.absences !== undefined) {
+    // Compte corrigé à la main : les absences gardées sont celles du forfait en cours (depuis son début) et jamais plus
+    // que les séances décomptées. Sinon « (dont 1 absence) » survit à une remise à zéro et revient à la séance suivante.
+    const used = Math.max(0, Math.round(b.sessionsUsed));
+    const kept = arr(b.absences).filter(d => isKey(d) && !(isKey(b.start) && d < b.start)).sort();
+    const keep = used > 0 ? kept.slice(-used) : [];
+    if (keep.length) b.absences = keep; else delete b.absences;
+  }
   return setClient(w, c.id, { billing: b });
 });
 
@@ -1797,6 +1957,7 @@ export const renewForfait = cmd((w, a, now) => {
     const nb = { ...(x.billing || { payments: [] }), formula: "forfait", price, sessionsTotal: total + carry, sessionsUsed: used, start };
     delete nb.nextDue;
     delete nb.dueDay;
+    delete nb.absences; // absences décomptées : celles de l'ancien forfait
     if (carry > 0) nb.carried = carry;
     else delete nb.carried;
     return { ...x, billing: nb };
@@ -1818,8 +1979,9 @@ export const renewForfait = cmd((w, a, now) => {
  *   suivant se prend au renouvellement, `renewForfait`).
  * - Jamais de doublon : un paiement déjà daté du jour de l'échéance (saisi à la main, payé d'avance, ou de la démo) en
  *   tient lieu. Prix à 0 : l'échéance avance, sans paiement.
- * - En pause : rien n'est prévu, l'échéance mensuelle avance sans paiement (le forfait attend la reprise). Suivi
- *   terminé, invitation pas encore ouverte : rien.
+ * - En pause (pause.js) : une échéance mensuelle qui tombe pendant la pause, avant la reprise prévue (sans date :
+ *   toutes), avance sans paiement (abonnement suspendu), même rattrapée après la reprise ; celles d'après la reprise
+ *   prévue sont demandées. Le forfait attend la reprise. Suivi terminé, invitation pas encore ouverte : rien.
  * - Invité arrivé après sa première échéance (aucun paiement encore) : elle passe au jour de son arrivée.
  * Idempotent : même monde s'il n'y a rien à faire.
  * @param {World} world @param {string} clientId @param {number} now @returns {World}
@@ -1847,8 +2009,9 @@ export function syncBilling(world, clientId, now) {
   else for (let i = 0; next <= today && i < 2400; i++) { dues.push(next); next = nextDueAfter(next, day); }
   const amount = inRange(b.price, 0, 100000) ? b.price : 0;
   let w = world;
-  if (!paused && amount > 0) {
+  if (amount > 0) {
     for (const k of dues.slice(-DUE_CATCHUP)) {
+      if (b.formula === "mensuel" && dueSuspended(c, k)) continue;
       const id = `pay_${c.id}_${k}`;
       if (pays.some(p => p && (p.id === id || p.date === k))) continue;
       const label = b.formula === "forfait" ? (intIn(b.sessionsTotal, 1, 500) ? `Forfait ${plural(/** @type {number} */ (b.sessionsTotal), "séance")}` : "Forfait") : `Abonnement ${deMoisOf(k)}`;
@@ -1892,22 +2055,64 @@ export const editNote = cmd((w, a, now) => {
  * Statut du suivi : `actif`, `en_pause` (`until` : jour de reprise prévu, facultatif, après aujourd'hui), `termine`
  * (par le coach : `endedBy: "coach"`, `endedAt`). Reprise : la pause et la fin sont effacées. Même statut (sans
  * nouveau jour de reprise) ou valeur invalide : même monde.
+ * Pause (pause.js, NC-07) : `pausedOn` est son premier jour ; une pause ou une fin qui se termine est gardée dans
+ * `breaks` (`[premier jour, jour de la reprise)`) : jours neutres dans l'agenda et les bilans, échéances suspendues,
+ * élèves actifs d'un mois passé. Avec un coach, le fil le dit (l'élève et le coach le voient) : la pause et sa reprise
+ * prévue, une date de reprise changée, la reprise et la séance qui vient. Juste après la pause (rien d'autre dans le
+ * fil, moins de 30 min), une date changée corrige ce message, une reprise le retire (une hésitation n'envoie pas trois
+ * messages).
  */
 export const setClientStatus = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
   if (!c || !["actif", "en_pause", "termine"].includes(a.status)) return w;
+  const today = todayOf(c, now);
   const until = a.status === "en_pause" && a.until !== undefined && a.until !== null && a.until !== "" ? a.until : null;
-  if (until !== null && (!isKey(until) || until <= todayOf(c, now))) return w;
+  if (until !== null && (!isKey(until) || until <= today)) return w;
   if (c.status === a.status && (a.status !== "en_pause" || (c.pausedUntil || null) === until)) return w;
-  return setClient(w, c.id, x => {
+  const was = c.status || "actif";
+  // Période sans suivi qui se termine : une pause (reprise, ou fin du suivi), ou une fin (reprise).
+  const offFrom = was === "en_pause" && a.status !== "en_pause" ? pauseStart(c, daysOf(w, c.id), today)
+    : was === "termine" && a.status !== "termine" && isNum(c.endedAt) ? dayKeyOf(/** @type {number} */ (c.endedAt), tzOf(c)) : null;
+  const n = setClient(w, c.id, x => {
     /** @type {Client} */
     const n = { ...x, status: a.status };
     if (until) n.pausedUntil = until;
     else delete n.pausedUntil;
+    if (a.status !== "en_pause") delete n.pausedOn;
+    else if (was !== "en_pause") n.pausedOn = today;
+    if (offFrom && offFrom < today) n.breaks = [...breaksOf(x), { from: offFrom, to: today }].slice(-MAX_BREAKS);
     if (a.status === "termine") { n.endedBy = "coach"; n.endedAt = now; }
     else { delete n.endedBy; delete n.endedAt; }
     return n;
   });
+  const coach = coachName(n);
+  if (!coach || a.status === "termine") return n;
+  const thread = arr(n.messages).filter(m => m && m.clientId === c.id);
+  const last = thread[thread.length - 1];
+  const fresh = last && last.kind === "evenement" && last.from === "app" && last.pause && now - last.at >= 0 && now - last.at <= MOVE_MERGE_MS ? last : null;
+  // `start` : le mot du début de la pause (« Léa a mis le suivi en pause… »), pas celui d'une date changée.
+  const freshStart = !!(fresh && fresh.pause && fresh.pause.start);
+  if (a.status === "en_pause") {
+    const start = fresh ? freshStart : was !== "en_pause";
+    const text = start ? pauseEventText(coach, until) : pauseDateText(coach, until);
+    if (fresh) {
+      /** @type {Message} */
+      const m = { ...fresh, at: now, text, pause: start ? { until, start: true } : { until } };
+      delete m.seenAt;
+      return { ...n, messages: arr(n.messages).map(x => (x === fresh ? m : x)) };
+    }
+    return addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text, pause: start ? { until, start: true } : { until } }, now);
+  }
+  // Reprise juste après le début de la pause : le mot de la pause est retiré, rien d'autre (une hésitation). Juste
+  // après une date changée : ce mot-là est retiré, et la reprise est dite (le début de la pause reste dans le fil).
+  if (freshStart) return { ...n, messages: arr(n.messages).filter(x => x !== fresh) };
+  const back = fresh ? { ...n, messages: arr(n.messages).filter(x => x !== fresh) } : n;
+  // Reprise : la séance qui vient, d'après l'agenda (aujourd'hui, ou la prochaine).
+  const program = programFor(back, c.id);
+  const ag = program ? agenda(/** @type {Client} */ (clientOf(back, c.id)), program, daysOf(back, c.id), rulesOf(back, c.id), now, { decisions: back.decisions }) : null;
+  const td = ag ? ag.today : null;
+  const next = !ag || !td ? null : td.kind === "seance" && !td.optional && !td.inProgress && td.name ? { date: today, name: td.name } : ag.next;
+  return addMessage(back, { clientId: c.id, from: "app", at: now, kind: "evenement", text: resumeEventText(coach, next) }, now);
 });
 
 /**
@@ -1944,6 +2149,8 @@ export function soloWorldFrom(world, clientId, now) {
   const h = c.health || { answers: {}, date: "", flagged: false, zones: [] };
   /** @type {any} */
   const health = { answers: { ...(h.answers || {}) }, date: h.date || "", flagged: !!h.flagged, zones: arr(h.zones).map(z => ({ ...z })) };
+  // Ce que l'élève a dit de sa santé la suit (feu vert et sa date, « J'en ai parlé », « je ne sais pas »).
+  for (const k of ["unsure", "cleared", "talked", "whereUnsure"]) if (/** @type {any} */ (h)[k] !== undefined) health[k] = JSON.parse(JSON.stringify(/** @type {any} */ (h)[k]));
   const { lastCoachView, ...consent } = /** @type {any} */ (c.consent || {});
   /** @type {any} */
   const me = {
@@ -2262,8 +2469,12 @@ export function resolveCard(world, cardId, actionId, now, payload) {
     const p = payload && typeof payload === "object" ? payload : {};
     const done = (/** @type {World} */ w) => setCardState({ ...w, cards: w.cards || {} }, card.id, { done: now });
     const ref = card.ref || {};
-    /** Message du coach (texte ou vocal) ; brouillon si demandé. @param {boolean} useDraft */
-    const say = (w, useDraft) => {
+    /**
+     * Message du coach (texte ou vocal) ; brouillon si demandé. `card` : relance ou félicitations proposées par la carte
+     * (ne vaut pas réponse à une question de l'élève, comme une réponse de bilan).
+     * @param {World} w @param {boolean} useDraft @param {'relance'|'felicitations'} [cardKind]
+     */
+    const say = (w, useDraft, cardKind) => {
       const text = typeof p.text === "string" && p.text.trim() ? p.text : useDraft ? draftFor(world, card, now) : "";
       /** @type {any} */
       const args = { clientId: card.clientId, from: "coach", ai: p.ai === true };
@@ -2271,6 +2482,7 @@ export function resolveCard(world, cardId, actionId, now, payload) {
       else Object.assign(args, { kind: "texte", text });
       if (card.type === "securite") args.ref = { type: "alerte", id: ref.alertId || card.id.slice(0, 80), label: card.title.slice(0, 80) };
       if (card.type === "bilan" && ref.checkinId) args.ref = { type: "bilan", id: ref.checkinId, label: "Bilan" };
+      if (cardKind) args.card = cardKind;
       return sendMessage(w, args, now);
     };
     switch (actionId) {
@@ -2285,7 +2497,7 @@ export function resolveCard(world, cardId, actionId, now, payload) {
       }
       case "relancer":
       case "feliciter": {
-        const w = say(world, true);
+        const w = say(world, true, actionId === "relancer" ? "relance" : "felicitations");
         return w === world ? world : done(w);
       }
       case "vu": {
@@ -2329,7 +2541,8 @@ export function resolveCard(world, cardId, actionId, now, payload) {
         const b = c && c.billing;
         if (!c || !b) return world;
         let w = world;
-        if (b.formula === "forfait") w = setClient(world, c.id, x => ({ ...x, billing: { ...x.billing, sessionsUsed: Math.min(500, (x.billing.sessionsUsed || 0) + 1) } }));
+        // Forfait : le jour de l'absence est gardé (`absences`), pour dire « 9 séances décomptées sur 10 (dont 1 absence) ».
+        if (b.formula === "forfait") w = setClient(world, c.id, x => ({ ...x, billing: { ...x.billing, sessionsUsed: Math.min(500, (x.billing.sessionsUsed || 0) + 1), absences: [...arr(x.billing.absences).filter(isKey), ref.date].slice(-500) } }));
         else if (b.formula === "seance" && b.price > 0) w = addPayment(world, { clientId: c.id, amount: b.price, date: ref.date, label: `Séance du ${fmtDM(ref.date)} (absence)`, id: `pay_abs_${c.id}_${ref.date}` }, now);
         return w === world ? world : done(w);
       }
@@ -2383,7 +2596,7 @@ export function resolveCard(world, cardId, actionId, now, payload) {
 export const COMMANDS = Object.freeze({
   saveReadiness, setSick, answerRecovery, startSession, logSet, logSets, updateSet, removeSet, substituteItem, reportPain, finishSession,
   abandonSession, logWeight, logMeal, removeMeal, setHabit, logCycle, setCycleSettings, sendMessage, react, unreact, markSeen,
-  submitCheckin, validateCheckin, setConsent, coachViewed, answerHealth, ackHealth, clearHealth, addZone, removeZone, acceptInvite, clearCycleDays,
+  submitCheckin, validateCheckin, setConsent, coachViewed, answerHealth, ackHealth, clearHealth, talkHealth, addZone, removeZone, acceptInvite, clearCycleDays,
   logFreeSet, removeFreeSet,
   approveDecision, refuseDecision, undoDecision, cardDone, cardLater, assignProgram, propagateTemplate, updateProgram,
   markPaid, addPayment, setBilling, renewForfait, addNote, removeNote, setClientStatus, updateClient, addClient, logSessionForClient,

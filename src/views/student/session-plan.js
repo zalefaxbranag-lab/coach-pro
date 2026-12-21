@@ -2,11 +2,12 @@
 /* Séance guidée : logique pure (étapes, textes de cible, repos, horloges des blocs minutés, récapitulatif).
    Aucun accès au DOM ni à Preact : ce module est testé sous Node (tests/views/e1-session.test.js). */
 import { fmtSec, fmtDist, sessionMinutes } from "../../domain/program.js";
-import { isPerHand, getExercise, alternativesFor, isFeasible, EQUIPMENT } from "../../domain/exercises.js";
+import { isPerHand, getExercise, alternativesFor, isFeasible, EQUIPMENT, onKnees } from "../../domain/exercises.js";
 import { easierFor } from "../../domain/beginner.js";
 import { num } from "../../lib/format.js";
 import { fmtDuration } from "../../lib/dates.js";
-import { isRecordSet, doneOf, blockLabel, canFinishSession, zoneLe } from "../../engine/index.js";
+import { isRecordSet, doneOf, blockLabel, canFinishSession, zoneLe, EFFORT_WORDS, effortWord, replacementItem } from "../../engine/index.js";
+import * as E from "../../engine/index.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
 /** @typedef {import("../../engine/session.js").PlanItem} PlanItem */
@@ -40,18 +41,14 @@ export const rirWord = r => (r <= 0 ? "Plus rien en réserve" : r === 1 ? "1 ré
 /** @param {string|undefined} f */
 export const feelWord = f => (f === "facile" ? "Facile" : f === "dur" ? "Dur" : f === "correct" ? "Correct" : "");
 
-/** Effort global de la séance (RPE 1 à 10). */
-export const RPE_WORDS = ["Très facile", "Facile", "Assez facile", "Modéré", "Un peu dur", "Dur", "Très dur", "Très, très dur", "Presque à fond", "Maximal"];
-/** @param {number} n 1..10 */
-export const rpeWord = n => RPE_WORDS[Math.max(1, Math.min(10, Math.round(n))) - 1];
-/** Essentiel : cinq mots, convertis en RPE. */
-export const RPE_SIMPLE = [
-  { value: 2, label: "Très facile" },
-  { value: 4, label: "Facile" },
-  { value: 6, label: "Correct" },
-  { value: 8, label: "Dur" },
-  { value: 10, label: "À fond" },
-];
+/**
+ * Effort global de la séance (1 à 10) en mots : l'échelle unique du moteur (`effortWord`, EN-05). Le mot touché en fin
+ * de séance est celui que l'historique, le fil et le coach réaffichent.
+ * @param {number} n 1..10
+ */
+export const rpeWord = n => effortWord(n);
+/** Essentiel : les cinq mots de l'échelle, enregistrés 2, 4, 6, 8 ou 10. */
+export const RPE_SIMPLE = EFFORT_WORDS.map(e => ({ value: e.value, label: e.word }));
 
 /**
  * « Les mots du sport » (ED-09, EQ-04) : le petit lexique ouvert depuis la séance (« ? »), pour qui débute.
@@ -67,7 +64,15 @@ export const SPORT_WORDS = Object.freeze([
   { word: "Échauffement", text: "Quelques minutes de mouvements doux pour préparer ton corps." },
   { word: "Mobilité", text: "Des mouvements lents pour assouplir tes articulations, sans forcer." },
   { word: "Gainage", text: "Tenir une position sans bouger, le ventre serré, pour renforcer le milieu du corps." },
-  { word: "Séance prudente", text: "Une séance allégée quand quelque chose fait mal : une série de moins par exercice, pas de poids en plus, et les exercices qui sollicitent la zone sont remplacés." },
+  { word: "Charge", text: "Le poids que tu soulèves : un haltère, une barre, une bouteille d'eau…" },
+  { word: "Fourchette", text: "« 10 à 12 répétitions » : tu en fais au moins 10, et jusqu'à 12 si ça va bien." },
+  { word: "En réserve", text: "Les répétitions que tu pourrais encore faire à la fin d'une série. « 2 en réserve » : tu t'arrêtes quand tu pourrais en faire encore 2." },
+  { word: "Barre", text: "Une longue barre en métal, tenue à deux mains. On peut y ajouter des disques." },
+  { word: "Disque", text: "Un poids rond qu'on glisse au bout d'une barre pour l'alourdir." },
+  { word: "Banc", text: "Un banc de salle de sport, plat et solide, pour t'allonger ou t'appuyer." },
+  { word: "Machine", text: "Un appareil de salle de sport qui guide le mouvement : tu t'assois, tu règles le siège à ta taille, et tu choisis le poids avec une broche glissée dans une pile de plaques." },
+  { word: "Poulie", text: "Une machine avec un câble et une poignée, reliés à une pile de poids : tu choisis le poids avec la broche, puis tu tires la poignée." },
+  { word: "Séance prudente", text: "Une séance plus douce quand quelque chose fait mal : pas de poids en plus, et les exercices qui sollicitent la zone sont remplacés. Une séance complète perd aussi une série par exercice." },
 ]);
 
 /**
@@ -99,13 +104,76 @@ export function modeWords(plan) {
 }
 
 /**
+ * Fin d'une séance adaptée (EN-17) : ce que l'élève a fait de bien, jamais un « choix » qu'il n'a pas fait.
+ * « Tu as écouté ton genou : bravo. » (douleur du jour) ; sinon « Séance prudente : bravo d'avoir écouté ton corps. ».
+ * « » pour une séance normale.
+ * @param {TodayPlan} plan
+ */
+export function endModeLine(plan) {
+  if (plan.mode !== "prudente" && plan.mode !== "legere") return "";
+  const p = plan.readiness && plan.readiness.pain;
+  if (plan.mode === "prudente" && p && p.score > 0 && p.zone) return `Tu as écouté ${yours(zoneLe(p.zone))} : bravo.`;
+  return `Séance ${plan.mode === "prudente" ? "prudente" : "légère"} : bravo d'avoir écouté ton corps.`;
+}
+
+/**
+ * Ce que la séance prudente change vraiment, après « J'ai mal » (EN-04) : « une série de moins » seulement si des séries
+ * sont retirées ; une séance courte (version découverte) garde ses séries : « on garde 2 séries par exercice ».
+ * @param {{ items: { itemId: string, blockType: string, sets: unknown[], done: number }[] }|null|undefined} before
+ * @param {{ items: { itemId: string, blockType: string, sets: unknown[], done: number }[] }|null|undefined} after
+ */
+export function prudentWords(before, after) {
+  const was = new Map((before ? before.items : []).map(it => [it.itemId, it.sets.length]));
+  const left = (after ? after.items : []).filter(it => it.sets.length > 0 && it.done < it.sets.length);
+  if (left.some(it => (was.get(it.itemId) ?? 0) > it.sets.length)) {
+    return "Ta séance passe en mode prudent : une série de moins par exercice, et pas de poids en plus aujourd'hui.";
+  }
+  const counts = new Set(left.filter(it => it.blockType !== "mobilite").map(it => it.sets.length));
+  const k = counts.size === 1 ? [...counts][0] : 0;
+  return `Ta séance passe en mode prudent : on garde ${k > 1 ? `${k} séries par exercice` : k === 1 ? "une série par exercice" : "tes séries"}, sans ajouter de poids aujourd'hui.`;
+}
+
+/**
  * Avancement d'une séance en exercices (ED-26 : « 2/8 exercices » plutôt que « 6/18 séries ») : exercices dont toutes
- * les séries prévues sont notées, sur les exercices du jour.
- * @param {TodayPlan} plan @returns {{ done: number, total: number }}
+ * les séries prévues sont notées (`done`), touchés (`touched`), sur les exercices du jour (`total`). Une seule règle,
+ * celle du moteur (`E.planCounts`, NE-07) : les blocs de mobilité ne sont pas des exercices, ils se disent à part
+ * (`warm` : « échauffement » dans une séance courte, « mobilité » dans une séance entière ; « 3 exercices +
+ * échauffement », « 5 exercices + mobilité »). `warmup` : séance courte (express, version découverte), qui commence par
+ * son échauffement ; `warmFirst` : la séance commence par l'échauffement ou la mobilité ; `warmDone` : ils sont faits ;
+ * `started` : une série d'exercice est notée ; `moves`, `movesDone` : mouvements d'échauffement ou de mobilité, et ceux
+ * qui sont faits (la journée légère n'a qu'eux). Le seul calcul du nombre d'exercices : carte d'Aujourd'hui
+ * (`shortCount`), en-tête de la séance, fin de séance. `ids` : les exercices comptés, dans l'ordre (pour dire lequel est
+ * à l'écran).
+ * @param {{ items: { blockType: string, sets: unknown[], done: number, itemId?: string }[], express?: boolean }|null|undefined} plan
+ * @returns {{ done: number, total: number, touched: number, warmup: boolean, warm: string|null, warmFirst: boolean,
+ *   warmDone: boolean, started: boolean, ids: string[], moves: number, movesDone: number }}
  */
 export function exerciseCount(plan) {
   const items = plan ? plan.items : [];
-  return { done: items.filter(it => it.sets.length > 0 && it.done >= it.sets.length).length, total: items.length };
+  const c = E.planCounts(/** @type {any} */ ({ items, express: !!(plan && plan.express), setsPlanned: 0, setsDone: 0 }));
+  const short = !!(plan && plan.express);
+  return {
+    done: c.exercisesDone, total: c.exercises, touched: c.exercisesTouched, warmup: short, warm: c.warm,
+    warmFirst: short || (items.length > 0 && E.isWarmBlock(items[0].blockType)), warmDone: c.warmDone,
+    started: c.exercisesTouched > 0, ids: c.ids.map(id => String(id || "")), moves: c.moves, movesDone: c.movesDone,
+  };
+}
+
+/**
+ * Séries de travail, pour la fin de séance : sans celles de l'échauffement ni de la mobilité, dites à part (« 6 séries
+ * + échauffement »), comme partout ailleurs (`E.setCounts`, NE-06). Le plan du moteur les a déjà comptées
+ * (`setsDone`, `setsPlanned`) ; sans elles, les séries `sets` des lignes qui ne sont pas de la mobilité.
+ * `planned` n'est jamais sous `done`.
+ * @param {{ express?: boolean, setsPlanned: number, setsDone?: number, items: { itemId?: string, blockType: string, sets: unknown[] }[] } | null | undefined} plan
+ * @param {{ itemId?: string }[]} sets
+ * @returns {{ done: number, planned: number }}
+ */
+export function workSetsOf(plan, sets) {
+  const list = Array.isArray(sets) ? sets : [];
+  if (!plan) return { done: list.length, planned: list.length };
+  const warm = new Set(plan.items.filter(it => E.isWarmBlock(it.blockType)).map(it => String(it.itemId || "")));
+  const done = typeof plan.setsDone === "number" ? plan.setsDone : list.filter(s => !warm.has(String((s && s.itemId) || ""))).length;
+  return { done, planned: Math.max(plan.setsPlanned, done) };
 }
 
 /**
@@ -153,18 +221,34 @@ export function lowerFirst(x) {
 }
 
 /**
- * Avancement d'une séance en cours pour la carte d'Aujourd'hui : en Essentiel, l'exercice en cours sur le nombre
- * d'exercices (« exercice 2 sur 8 », ED-26) ; sinon la série en cours (« série 7 sur 18 »).
- * @param {TodayPlan} plan @param {number} setsDone @param {boolean} essentiel
+ * Avancement d'une séance en cours pour la carte d'Aujourd'hui et l'en-tête de la séance : en Essentiel, l'exercice en
+ * cours sur le nombre d'exercices (« exercice 2 sur 8 », ED-26) ; séance courte : « échauffement », puis « exercice 1
+ * sur 3 » (EN-07) ; séance entière : « mobilité », puis « exercice 1 sur 5 » (NE-07). `opts.warmup` : l'étape affichée
+ * est l'échauffement ou la mobilité (en séance) ; sans lui (carte d'Aujourd'hui), l'échauffement (ou la mobilité du
+ * début) tant qu'il n'est pas fini et qu'aucune série d'exercice n'est notée. `setsDone` : séries de travail notées. `opts.at` : l'exercice à l'écran
+ * (en séance) ; son rang est dit tel quel, même si l'élève est passée au suivant sans finir (« exercice 2 sur 3 », pas
+ * « exercice 1 sur 3 » sur le deuxième exercice). Sinon la série en cours (« série 7 sur 18 »).
+ * @param {TodayPlan} plan @param {number} setsDone @param {boolean} essentiel @param {{ warmup?: boolean, at?: string }} [opts]
  * @returns {{ text: string, value: number, label: string }}
  */
-export function progressWords(plan, setsDone, essentiel) {
+export function progressWords(plan, setsDone, essentiel, opts = {}) {
   const ec = exerciseCount(plan);
-  if (essentiel && ec.total > 0) {
-    return { text: `exercice ${Math.min(ec.done + 1, ec.total)} sur ${ec.total}`, value: ec.done / ec.total, label: "Exercices faits" };
+  // Pendant l'échauffement ou la mobilité : le mot, pas un rang (« mobilité », jamais « exercice 1 sur 8 », NE-07).
+  const warming = !!ec.warm && (opts.warmup !== undefined ? opts.warmup : ec.warmFirst && !ec.started && !ec.warmDone);
+  // Rien que de la mobilité (journée légère : marche et mobilité) : le mot, et la barre avance avec ses mouvements.
+  if (plan && !ec.total && !(plan.setsPlanned > 0) && !(setsDone > 0) && ec.warm) {
+    const warm = plan.items.filter(it => E.isWarmBlock(it.blockType));
+    const all = warm.reduce((t, it) => t + it.sets.length, 0);
+    const did = warm.reduce((t, it) => t + Math.min(it.done, it.sets.length), 0);
+    return { text: ec.warm, value: all ? did / all : 0, label: ec.warm === "mobilité" ? "Mobilité faite" : "Échauffement fait" };
   }
+  if (essentiel && ec.total > 0) {
+    const pos = opts.at ? ec.ids.indexOf(opts.at) + 1 : 0;
+    return { text: warming ? /** @type {string} */ (ec.warm) : `exercice ${pos > 0 ? pos : Math.min(ec.done + 1, ec.total)} sur ${ec.total}`, value: ec.done / ec.total, label: "Exercices faits" };
+  }
+  // Séries de travail seulement (`setsPlanned`, `setsDone` du moteur) : « série 1 sur 15 », pas « sur 18 ».
   const planned = Math.max(plan ? plan.setsPlanned : 0, setsDone, 1);
-  return { text: `série ${Math.min(setsDone + 1, planned)} sur ${planned}`, value: setsDone / planned, label: "Séries faites" };
+  return { text: warming ? /** @type {string} */ (ec.warm) : `série ${Math.min(setsDone + 1, planned)} sur ${planned}`, value: setsDone / planned, label: "Séries faites" };
 }
 
 /**
@@ -192,12 +276,13 @@ export function sessionsDoneText(done, planned) {
  * Petit titre d'une séance proposée : les mêmes mots sur la carte d'Aujourd'hui et dans l'aperçu (P2-3). « Première
  * séance · version découverte » (CB-13, sauf séance choisie), « Ta première séance, quand tu veux » (rien encore fait),
  * « Version express », « Séance en plus, si tu veux », « Séance choisie », sinon `fallback`.
- * @param {{ express?: boolean, optional?: boolean, discovery?: boolean }} plan
+ * @param {{ express?: boolean, optional?: boolean, discovery?: boolean, clearance?: boolean, talk?: boolean }} plan
  * @param {{ first: boolean, chosen?: boolean, fallback: string }} o
  */
 export function sessionEyebrow(plan, { first, chosen, fallback }) {
   if (plan.discovery && !chosen) return "Première séance · version découverte";
-  if (first) return "Ta première séance, quand tu veux";
+  // Feu vert attendu, ou « en parler avant » : jamais « quand tu veux » (EN-09).
+  if (first) return plan.clearance || plan.talk ? "Ta première séance, en douceur" : "Ta première séance, quand tu veux";
   if (plan.express) return "Version express";
   if (plan.optional) return "Séance en plus, si tu veux";
   if (chosen) return "Séance choisie";
@@ -264,6 +349,7 @@ export function setWords(s, hand) {
  * @param {string} [level]
  */
 export function targetText(item, prog, count, level) {
+  prog = progFor(item, prog);
   // Après un remplacement en cours d'exercice : le nombre de séries qui restent sur le nouvel exercice.
   const n = isNum(count) && /** @type {number} */ (count) > 0 ? /** @type {number} */ (count) : item.sets.length;
   const first = item.sets[0] || /** @type {PlanSet} */ ({ set: 1 });
@@ -326,8 +412,23 @@ export function oddValues(v, ref, hand) {
   return null;
 }
 
+/**
+ * La prescription du programme qui vaut pour cette ligne (NE-09) : celle du programme, ou, après un remplacement, celle
+ * que le moteur a donnée au remplaçant (`replacementItem`). « Mobilité des chevilles, 8 répétitions » remplacée par
+ * « Étirement des mollets » se lit « 30 s », comme son minuteur : jamais « 8 répétitions » sur la même ligne.
+ * @param {PlanItem} item @param {Item|null|undefined} prog
+ * @returns {Item|null}
+ */
+export function progFor(item, prog) {
+  if (!prog) return null;
+  if (!item.sub || prog.exerciseId === item.exerciseId) return prog;
+  const ex = getExercise(item.exerciseId || "");
+  return ex ? replacementItem(prog, ex, /** @type {any} */ ({ type: item.blockType })) : null;
+}
+
 /** Prescription d'un exercice sans séries prévues (AMRAP) : « 10 répétitions », « 30 s ». @param {PlanItem} item @param {Item|null|undefined} [prog] */
 export function prescText(item, prog) {
+  prog = progFor(item, prog);
   const p = prog || /** @type {Partial<Item>} */ ({});
   const reps = Array.isArray(p.reps) ? p.reps : null;
   const kg = isNum(item.target.kg) && /** @type {number} */ (item.target.kg) > 0 ? ` · ${kgText(/** @type {number} */ (item.target.kg), isPerHand(item.exerciseId || ""))}` : "";
@@ -560,11 +661,12 @@ export function blockDoneTitle(type, level, word) {
  * @param {Step} step @param {string} [level]
  */
 export function stepTitle(step, level) {
-  if (step.kind === "texte") return "Consigne";
+  if (step.kind === "texte") return step.block.id.startsWith("express-") ? "Échauffement" : "Consigne";
   if (step.kind === "series") return step.items[0].name;
   const names = step.items.map(i => i.name);
   if (step.kind === "groupe" || step.kind === "mobilite") {
-    const head = blockName(step.block, level);
+    // L'échauffement d'une séance courte porte ce nom, comme sur la carte d'Aujourd'hui (« 3 exercices + échauffement »).
+    const head = step.block.warmup ? "Échauffement" : blockName(step.block, level);
     return names.length ? `${head} · ${names.join(", ")}` : head;
   }
   if (step.kind === "emom" || step.kind === "amrap") return blockName(step.block, level, true);
@@ -871,16 +973,17 @@ export function alertView({ kind, stopped, why }) {
  * matériel ; `byKit` dit que la liste en a été réduite. Sans matériel au profil, rien n'est filtré sur le matériel.
  * « Pas le matériel » : les idées qui demandent le moins de matériel d'abord (sans matériel en tête). « Trop
  * difficile » (`dur`) : le même mouvement en plus facile (`easier`), et pas d'autres idées (souvent plus dures).
+ * Genou à ménager ou douloureux : ce qui se fait en appui sur les genoux (« Pompes sur les genoux », à quatre pattes)
+ * ne vient jamais en premier ; il passe à part, en dernier (`kneeling`, avec `byCoach` s'il était prévu par le coach),
+ * et la feuille dit comment protéger les genoux (NE-13).
  * @param {PlanItem} item @param {Client} me @param {TodayPlan} plan @param {string} why  'machine'|'materiel'|'dur'
- * @returns {{ coachAlts: Exercise[], others: Exercise[], easier: Exercise[], avoid: string[], kit: string[]|null, byKit: boolean }}
+ * @returns {{ coachAlts: Exercise[], others: Exercise[], easier: Exercise[], kneeling: { e: Exercise, byCoach: boolean }[],
+ *   avoid: string[], kit: string[]|null, byKit: boolean }}
  */
 export function replaceChoices(item, me, plan, why) {
   const cur = item.exerciseId || "";
   const orig = item.sub ? item.sub.from : cur;
-  const r = plan.readiness;
-  const pain = r && r.pain && r.pain.score > 0 ? [r.pain.zone] : [];
-  const health = (me.health && Array.isArray(me.health.zones) ? me.health.zones : []).map(z => z.zone);
-  const avoid = [...new Set([...health, ...pain])];
+  const avoid = avoidZones(me, plan);
   const kit = Array.isArray(me.equipment) ? me.equipment.filter(q => typeof q === "string") : null;
   const okBase = (/** @type {Exercise} */ e) => e.id !== cur && e.id !== orig && !e.zones.some(z => avoid.includes(z));
   const fits = (/** @type {Exercise} */ e) => !kit || isFeasible(e.id, kit);
@@ -893,8 +996,31 @@ export function replaceChoices(item, me, plan, why) {
   if (why === "materiel") others = others.map((e, i) => ({ e, i, g: gearNeeded(e) })).sort((a, b) => a.g - b.g || a.i - b.i).map(x => x.e);
   const byKit = !!kit && (planned.length > coachAlts.length || pool.slice(0, 8).some(e => !fits(e)));
   const easier = why === "dur" ? easierFor(cur).filter(e => okBase(e) && fits(e)) : [];
-  return { coachAlts, others: why === "dur" ? [] : others.slice(0, 8), easier, avoid, kit, byKit };
+  /** @type {{ e: Exercise, byCoach: boolean }[]} */
+  const kneeling = [];
+  /** Sans ce qui se fait en appui sur les genoux, mis à part (genou à ménager ou douloureux). @param {Exercise[]} list @param {boolean} byCoach */
+  const apart = (list, byCoach) => {
+    if (!avoid.includes("genou")) return list;
+    for (const e of list) if (onKnees(e.id) && !kneeling.some(k => k.e.id === e.id)) kneeling.push({ e, byCoach });
+    return list.filter(e => !onKnees(e.id));
+  };
+  const mine = apart(coachAlts, true);
+  return { coachAlts: mine, others: why === "dur" ? [] : apart(others.slice(0, 8), false), easier: apart(easier, false), kneeling, avoid, kit, byKit };
 }
+
+/**
+ * Zones à épargner aujourd'hui : celles du profil santé (zones à ménager) et la douleur du jour.
+ * @param {Client} me @param {TodayPlan} plan @returns {string[]}
+ */
+export function avoidZones(me, plan) {
+  const r = plan ? plan.readiness : null;
+  const pain = r && r.pain && r.pain.score > 0 ? [r.pain.zone] : [];
+  const health = (me && me.health && Array.isArray(me.health.zones) ? me.health.zones : []).map(z => z && z.zone).filter(Boolean);
+  return [...new Set([...health, ...pain])];
+}
+
+/** Ce qu'il faut savoir d'un exercice en appui sur les genoux quand le genou est à ménager ou douloureux (NE-13). */
+export const KNEE_PAD = "Appui sur les genoux : pose-les sur un coussin ou un tapis plié.";
 
 /** Matériel à prévoir pour un exercice (le tapis ou le sol, et une chaise, sont toujours là). @param {Exercise} e */
 const gearNeeded = e => e.equipment.filter(x => x !== "tapis" && x !== "chaise").length;

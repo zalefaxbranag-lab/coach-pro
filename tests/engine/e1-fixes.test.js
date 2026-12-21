@@ -371,7 +371,8 @@ test("séance en cours : retrouvée le lendemain si elle a commencé il y a moin
   assert.equal(E.canStartSession(w, "alex", after).ok, false);
   const first = plan.items[0];
   w = E.logSet(w, { clientId: "alex", itemId: first.itemId, reps: 10, feel: "correct" }, after + 60000);
-  assert.equal(E.sessionInProgress(w, "alex", after + 120000)?.setsDone, 1);
+  // La première ligne est de la mobilité : elle se compte à part, pas comme une série de travail (NE-06).
+  assert.deepEqual([E.sessionInProgress(w, "alex", after + 120000)?.setsDone, E.sessionInProgress(w, "alex", after + 120000)?.warmDone], [0, 1]);
   assert.match(E.clientState(w, "alex", after + 120000).sentence, /est en séance/);
   w = E.finishSession(w, { clientId: "alex", rpe: 6 }, after + 30 * 60000);
   assert.equal(/** @type {any} */ (E.daysOf(w, "alex")["2026-12-06"]).sessions.at(-1).status, "faite");

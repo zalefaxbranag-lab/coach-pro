@@ -19,7 +19,7 @@ import { makeDemo } from "../shared/spaces.js";
 import { RulesCard } from "./settings-rules.js";
 import { PricingSheet, showPrices, setShowPrices, plansLine } from "./settings-pricing.js";
 import { ProfileSheet, updateCoach } from "./settings-profile.js";
-import { nb } from "./activity-data.js";
+import { nb, activeNowOf } from "./activity-data.js";
 import { autoBilans, setAutoBilans } from "./queue-ai.js";
 import { coachBackup, coachBackupName, validateCoachBackup, backupCounts, MAX_COACH_BACKUP_BYTES } from "./settings-backup.js";
 
@@ -46,7 +46,7 @@ export function CoachSettings({ base }) {
   if (!coach) return html`<div class="scroll"><div class="page"><${PageHead} title="Moi" /><${Empty} icon="user" title="Aucun coach dans cet espace" /></div></div>`;
   const word = coach.word || "élève";
   const words = `${word}s`;
-  const active = w.clients.filter(c => !c.status || c.status === "actif").length;
+  const active = w.clients.filter(c => activeNowOf(w, c)).length; // comme Activité : une invitation pas encore ouverte ne compte pas
   const name = `${coach.firstName} ${coach.lastName}`.trim();
 
   // Sauvegarde complète : un fichier qui se restaure ici (« Restaurer une sauvegarde »), sur ce téléphone ou un autre.

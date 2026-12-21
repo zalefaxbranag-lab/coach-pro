@@ -10,7 +10,7 @@ import { TEMPLATES } from "../../src/domain/templates.js";
 import { tsAt } from "../../src/lib/dates.js";
 import { checkVocabulary } from "../../src/ai/safety.js";
 import {
-  FEELS, RIRS, RPE_SIMPLE, RPE_WORDS, rirWord, feelWord, rpeWord, painWord,
+  FEELS, RIRS, RPE_SIMPLE, rirWord, feelWord, rpeWord, painWord,
   setText, targetText, prescText, plannedValues, nextValues, lastText,
   buildSteps, stepCounts, isStepDone, firstOpenStep, stepState, stepTitle, groupPosition,
   lastSet, restAfter, restLeft, emomClock, amrapClock, amrapRounds, amrapExtra, amrapSet,
@@ -51,11 +51,14 @@ test("mots : ressenti, réserve, effort, douleur", () => {
   assert.equal(rirWord(6), "4 répétitions ou plus en réserve");
   assert.equal(feelWord("dur"), "Dur");
   assert.equal(feelWord(undefined), "");
-  assert.equal(RPE_WORDS.length, 10);
+  // Une seule échelle (EN-05) : le mot touché en fin de séance est celui qu'on relit partout.
   assert.equal(rpeWord(0), "Très facile");
-  assert.equal(rpeWord(7.4), "Très dur");
-  assert.equal(rpeWord(99), "Maximal");
+  assert.equal(rpeWord(4), "Facile");
+  assert.equal(rpeWord(6), "Correct");
+  assert.equal(rpeWord(7.4), "Dur");
+  assert.equal(rpeWord(99), "À fond");
   assert.deepEqual(RPE_SIMPLE.map(r => r.value), [2, 4, 6, 8, 10]);
+  for (const r of RPE_SIMPLE) assert.equal(rpeWord(r.value), r.label, `${r.value} se relit « ${r.label} »`);
   assert.equal(painWord(0), "Aucune douleur");
   assert.equal(painWord(3), "Gêne légère");
   assert.equal(painWord(6), "Douleur nette");
@@ -414,7 +417,7 @@ test("vocabulaire du lot : aucun mot médical, pas de « coach IA », pas d'emoj
   }
   // Textes composés par les fonctions pures.
   const composed = [
-    ...RPE_WORDS, ...RPE_SIMPLE.map(r => r.label), ...FEELS.map(f => f.label), ...RIRS.map(rirWord),
+    ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(rpeWord), ...RPE_SIMPLE.map(r => r.label), ...FEELS.map(f => f.label), ...RIRS.map(rirWord),
     ...[0, 2, 5, 8, 10].map(painWord),
   ];
   for (const t of composed) {

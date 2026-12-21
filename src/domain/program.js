@@ -5,7 +5,7 @@
  */
 import { uid } from "../lib/ids.js";
 import { hash } from "../lib/rng.js";
-import { getExercise, exerciseByName, gearIn, bodyweightVariant, isFeasible, normText } from "./exercises.js";
+import { getExercise, exerciseByName, gearIn, bodyweightVariant, isFeasible, normText, isPerHand } from "./exercises.js";
 
 /** @typedef {import("../lib/types.js").Program} Program */
 /** @typedef {import("../lib/types.js").Session} Session */
@@ -150,8 +150,9 @@ export function fmtDist(m) {
 /* ================= Réparation ================= */
 
 /**
- * auto : exercices reliés à la bibliothèque par leur nom pendant cette réparation (avec le nom écrit).
- * @typedef {{ used:Set<string>, link:boolean, auto?:{ it:Item, name:string }[] }} Ctx
+ * auto : exercices reliés à la bibliothèque par leur nom pendant cette réparation (avec le nom écrit) ; client : copie
+ * d'un élève (seule à garder les choix du coach faits pour lui : `kgAt`, `secAt`).
+ * @typedef {{ used:Set<string>, link:boolean, auto?:{ it:Item, name:string }[], client?:boolean }} Ctx
  */
 
 /** Id unique dans le programme : garde l'id donné s'il est propre et libre, sinon en dérive un. @param {unknown} v @param {string} fallback @param {Ctx} ctx */
@@ -187,10 +188,15 @@ function repairItem(raw, fallbackId, ctx) {
   if (reps) it.reps = reps;
   const sec = numIn(r.sec, 1, 36000, true);
   if (sec != null) it.sec = sec;
+  const secAt = ctx.client && sec != null ? numIn(r.secAt, 1, 8.64e15, true) : null;
+  if (secAt != null) it.secAt = secAt;
   const m = numIn(r.m, 1, 100000);
   if (m != null) it.m = m;
   const kg = numIn(r.kg, 0, 1000);
   if (kg != null) it.kg = kg;
+  // Charge ou durée choisie à la main par le coach pour cet élève, et quand (engine/progression.js, `coachSetting`).
+  const kgAt = ctx.client && kg != null ? numIn(r.kgAt, 1, 8.64e15, true) : null;
+  if (kgAt != null) it.kgAt = kgAt;
   const pct = numIn(r.pct, 1, 150);
   if (pct != null) it.pct = pct;
   const rir = numIn(r.rir, 0, 10);
@@ -333,6 +339,7 @@ function repairUnsafe(p, link) {
   const r = isObj(p) ? p : Array.isArray(p) ? { sessions: p } : typeof p === "string" ? { name: "", sessions: [p] } : {};
   /** @type {Ctx} */
   const ctx = link ? { used: new Set(), link, auto: [] } : { used: new Set(), link };
+  if (line(r.clientId, 80)) ctx.client = true;
   // Repli dérivé du contenu, calculé seulement sans id lisible (sérialiser tout le programme coûte cher).
   const pid = idOf(r.id, line(r.id, 80) ? "" : `prg-${hash(safeJson(p)).toString(36)}`, ctx);
   const sessions = flat(r.sessions).slice(0, LIMITS.sessions).map((s, i) => repairSession(s, i, pid, ctx));
@@ -450,7 +457,7 @@ function repairTree(raw) {
  */
 export function itemSig(it) {
   if (!isObj(it)) return "";
-  const { kg, alternatives, sourceText, id, ...rest } = /** @type {any} */ (it);
+  const { kg, kgAt, secAt, alternatives, sourceText, id, ...rest } = /** @type {any} */ (it);
   return hash(safeJson(rest)).toString(36);
 }
 
@@ -458,15 +465,16 @@ export function itemSig(it) {
  * Groupes de champs d'un exercice, fusionnés un à un : l'exercice lui-même (id de la bibliothèque, sinon nom d'un
  * exercice libre), son nom affiché, les séries, le volume (répétitions, durée ou distance), la charge (kg ou % du max),
  * l'effort (RIR ou RPE), le tempo, le repos, la note, les alternatives, le lien de démo. Le texte d'origine (import)
- * n'en fait pas partie.
+ * n'en fait pas partie. Une charge ou une durée choisie par le coach pour l'élève (`kgAt`, `secAt`) va avec sa valeur,
+ * et compte comme un changement fait pour lui (gardé quand le modèle change la sienne), même à la valeur du modèle.
  * @type {{ k:string, f:string[], v:(it: any) => unknown }[]}
  */
 const ITEM_GROUPS = [
   { k: "ex", f: ["exerciseId"], v: it => (it.exerciseId ? `id:${it.exerciseId}` : `nom:${String(it.name || "").trim().toLowerCase()}`) },
   { k: "name", f: ["name"], v: it => it.name },
   { k: "sets", f: ["sets"], v: it => it.sets },
-  { k: "vol", f: ["reps", "sec", "m"], v: it => [it.reps, it.sec, it.m] },
-  { k: "load", f: ["kg", "pct"], v: it => [it.kg, it.pct] },
+  { k: "vol", f: ["reps", "sec", "m", "secAt"], v: it => (it.secAt ? [it.reps, it.sec, it.m, "choisie"] : [it.reps, it.sec, it.m]) },
+  { k: "load", f: ["kg", "pct", "kgAt"], v: it => (it.kgAt ? [it.kg, it.pct, "choisie"] : [it.kg, it.pct]) },
   { k: "effort", f: ["rir", "rpe"], v: it => [it.rir, it.rpe] },
   { k: "tempo", f: ["tempo"], v: it => it.tempo },
   { k: "rest", f: ["restSec"], v: it => it.restSec },
@@ -1110,6 +1118,7 @@ export function mergeCopyDetail(template, copy, now, take) {
   const legacy = (ti, oi) => {
     const x = { ...ti };
     if (typeof oi.kg === "number" && Number.isFinite(oi.kg)) x.kg = oi.kg;
+    if (typeof oi.kg === "number" && typeof oi.kgAt === "number") x.kgAt = oi.kgAt;
     if (Array.isArray(oi.alternatives) && oi.alternatives.length) x.alternatives = oi.alternatives;
     if (!x.videoUrl && oi.videoUrl) x.videoUrl = oi.videoUrl;
     return x;
@@ -1599,18 +1608,35 @@ export function findItem(program, itemId) {
 
 /** @typedef {{ kind:'ajout'|'retrait'|'modif', label:string }} Change */
 
+/** Charge d'un exercice pour les différences : « 60 kg », « 12 kg par haltère » (comme dans la séance de l'élève). @param {Item} it */
+const loadText = it => (typeof it.kg === "number" && it.kg > 0 ? `${fr(it.kg)} kg${it.exerciseId && isPerHand(it.exerciseId) ? " par haltère" : ""}` : "");
 /** Prescription compacte pour les différences. @param {Item} it */
 function shortPresc(it) {
   const parts = [];
   const vol = volume(it, "×");
   if (vol) parts.push(vol);
-  if (typeof it.kg === "number" && it.kg > 0) parts.push(`${fr(it.kg)} kg`);
+  const load = loadText(it);
+  if (load) parts.push(load);
   if (typeof it.pct === "number") parts.push(`${fr(it.pct)} %`);
   if (typeof it.rir === "number") parts.push(`RIR ${fr(it.rir)}`);
   if (typeof it.rpe === "number") parts.push(`RPE ${fr(it.rpe)}`);
   if (it.tempo) parts.push(`tempo ${it.tempo}`);
   if (typeof it.restSec === "number" && it.restSec > 0) parts.push(`repos ${fmtSec(it.restSec)}`);
   return parts.join(" · ");
+}
+/**
+ * « 14 kg → 4 kg par haltère », « 20 kg → sans charge » quand seule la charge en kilos change entre deux versions d'un
+ * exercice (le reste de sa prescription identique) ; sinon "".
+ * @param {Item} a @param {Item} b
+ */
+function loadOnly(a, b) {
+  const kgOf = (/** @type {Item} */ x) => (typeof x.kg === "number" && x.kg > 0 ? x.kg : 0);
+  if (kgOf(a) === kgOf(b) || (a.exerciseId || "") !== (b.exerciseId || "")) return "";
+  if (shortPresc({ ...a, kg: undefined }) !== shortPresc({ ...b, kg: undefined })) return "";
+  const hand = b.exerciseId && isPerHand(b.exerciseId) ? " par haltère" : "";
+  if (!kgOf(b)) return `${fr(kgOf(a))} kg${hand} → sans charge`;
+  if (!kgOf(a)) return `sans charge → ${fr(kgOf(b))} kg${hand}`;
+  return `${fr(kgOf(a))} kg → ${fr(kgOf(b))} kg${hand}`;
 }
 /** @param {Schedule} s */
 function schedText(s) {
@@ -1720,7 +1746,10 @@ function diffSession(a, b, out) {
       out.push({ kind: "modif", label: `${where} : ${old.name} remplacé par ${it.name}` });
     }
     const op = shortPresc(old), np = shortPresc(it);
-    if (op !== np) out.push({ kind: "modif", label: `${where} : ${it.name} ${op || "—"} → ${np || "—"}` });
+    // Seule la charge change : on la dit seule (« Fentes arrière 14 kg → 4 kg par haltère »).
+    const lo = loadOnly(old, it);
+    if (lo) out.push({ kind: "modif", label: `${where} : ${it.name} ${lo}` });
+    else if (op !== np) out.push({ kind: "modif", label: `${where} : ${it.name} ${op || "—"} → ${np || "—"}` });
     if ((old.note || "") !== (it.note || "")) out.push({ kind: "modif", label: `${where} : ${it.name}, note modifiée` });
     if (!same(old.alternatives || [], it.alternatives || [])) out.push({ kind: "modif", label: `${where} : ${it.name}, alternatives modifiées` });
     if ((old.videoUrl || "") !== (it.videoUrl || "")) out.push({ kind: "modif", label: `${where} : ${it.name}, lien de démo ${!it.videoUrl ? "retiré" : old.videoUrl ? "modifié" : "ajouté"}` });

@@ -231,7 +231,8 @@ test("file : la carte forfait (bientôt fini, terminé, dépassé) a « Renouvel
   const over = cardOf(E.setBilling(w, { clientId: "lucas", sessionsUsed: 22 }, t));
   assert.ok(over);
   assert.equal(over.title, "Forfait de Lucas : 12 séances au-delà");
-  assert.match(over.why, /22 séances faites pour un forfait de 10 : 12 séances au-delà du forfait, encore dues\./);
+  // Le compte dit « décomptées » (une absence décomptée en fait partie : ce n'est pas une séance faite, CR-17).
+  assert.match(over.why, /22 séances décomptées sur 10 : 12 séances au-delà du forfait, encore dues\./);
   assert.deepEqual([over.ref.used, over.ref.total, over.ref.over, over.ref.remaining], [22, 10, 12, 0]);
   // « Renouveler » depuis la carte : forfait neuf, paiement, carte faite ; plus de carte jusqu'au prochain « bientôt fini ».
   const y0 = E.setBilling(w, { clientId: "lucas", sessionsUsed: 22 }, t);

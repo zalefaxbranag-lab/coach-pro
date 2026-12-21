@@ -178,7 +178,7 @@ test("EQ-17 quittée le matin, terminée le soir : finie à sa dernière série,
   assert.equal(log.status, "faite");
   assert.equal(log.endedAt, T(mon, 9, 45), "pas à l'heure du retour");
   assert.equal(E.activeMinutes(log), 15);
-  assert.equal(fin.messages[fin.messages.length - 1].text, "Séance faite : Séance A, 3 séries en 15 min, effort 5/10.");
+  assert.equal(fin.messages[fin.messages.length - 1].text, "Séance faite : Séance A, 3 séries en 15 min, effort ressenti : correct.");
   // Reprise le soir avec une nouvelle série : la pause compte 20 min, pas 5 h.
   const more = E.logSet(w, { clientId: "nadia", itemId: it.itemId, reps: 10, kg: 4 }, T(mon, 14, 50));
   const fin2 = E.finishSession(more, { clientId: "nadia", rpe: 5 }, T(mon, 14, 55));

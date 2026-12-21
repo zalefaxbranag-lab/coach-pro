@@ -18,6 +18,7 @@ import { painWord } from "./session-plan.js";
 import { SLEEP, ENERGY } from "./today-parts.js";
 import { coachReceives, coachUnreached, awareLine, alertLine } from "./coach-reach.js";
 import { ALERT_BUTTON, CHEST } from "./session-sheets.js";
+import { undoPress, MISTAKE_NOTE, MISTAKE_NOTE_DAY } from "./emergency-mistake.js";
 
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
@@ -88,18 +89,21 @@ function ReadinessForm({ base, mode, me, plan, top }) {
     : pain && !zone ? "Où as-tu mal ?" : pain && score === null ? "À quel point ?" : "";
 
   /**
-   * Signe grave (P1-1) : bouton rouge « Malaise, douleur dans la poitrine, souffle anormal », ou puce « Poitrine ».
+   * Signe grave (P1-1) : bouton rouge « Urgence : malaise, douleur dans la poitrine, souffle anormal », ou puce « Poitrine ».
    * Écran d'arrêt d'abord, puis l'alerte (la journée passe au repos) ; sommeil et énergie gardés s'ils sont donnés.
-   * @param {"malaise"|"coeur"} kind @param {string} why
+   * @param {"malaise"|"coeur"} kind @param {string} why @param {boolean} [button] le bouton rouge (« J'ai appuyé par erreur », NE-02)
    */
-  const raise = (kind, why) => {
+  const raise = (kind, why, button = false) => {
     const at = Date.now();
     const typed = note.trim();
     const s = sleep, e = energy, h = sleepH;
-    stop(kind === "coeur" ? "coeur" : "autre", E.sessionInProgress(store.get(), me.id, at) ? "seance" : "repos");
+    const running = E.sessionInProgress(store.get(), me.id, at);
+    const id = `alert_${me.id}_${at.toString(36)}`;
+    stop(kind === "coeur" ? "coeur" : "autre", running ? "seance" : "repos", button
+      ? { onMistake: undoPress({ me, id, coach: coach ? coach.firstName : null, reach, toast, inSession: false }), note: running ? MISTAKE_NOTE : MISTAKE_NOTE_DAY } : undefined);
     store.update("Alerte signalée", x => {
       const n = s && e ? E.saveReadiness(x, { clientId: me.id, sleep: s, energy: e, pain: null, ...(typeof h === "number" ? { sleepH: h } : {}) }, at) : x;
-      return E.reportAlert(n, { clientId: me.id, kind, note: [why, typed].filter(Boolean).join(" ") }, at);
+      return E.reportAlert(n, { clientId: me.id, kind, note: [why, typed].filter(Boolean).join(" "), id, source: button ? "bouton" : undefined }, at);
     }, { undoable: false });
     nav.go(base, { replace: true });
   };
@@ -193,7 +197,7 @@ function ReadinessForm({ base, mode, me, plan, top }) {
           <button type="button" class="choice" aria-pressed=${String(pain === true)} onClick=${() => { haptic("tick"); setPain(true); }}><${Icon} name="hand" /><span>Oui</span></button>
         </div>
         ${pain && html`<div class="sa-paindetail stack" style="--gap:16px">
-          <button type="button" class="btn danger block sa-alert-btn" onClick=${() => raise("malaise", "")}>
+          <button type="button" class="btn danger block sa-alert-btn" onClick=${() => raise("malaise", "", true)}>
             <${Icon} name="shield-alert" /><span>${ALERT_BUTTON}</span>
           </button>
           <div>

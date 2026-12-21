@@ -8,7 +8,7 @@ import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { dayKey, mondayOf, addDays, tsAt, fmtDayRel, fmtLong, fmtDuration, fmtTime } from "../../lib/dates.js";
 import { cap, pluralWord, joinFr } from "../../lib/format.js";
-import { autopilot, clientOf, coachTzOf, undoDecision, approveDecision, refuseDecision, canUndo, todayOf, proposalExpired } from "../../engine/index.js";
+import { autopilot, clientOf, coachTzOf, undoDecision, approveDecision, refuseDecision, canUndo, todayOf, proposalExpired, decisionTitle } from "../../engine/index.js";
 import { TopBar, Segmented, Avatar, Status, Empty, Button } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useToast } from "../../ui/screen.js";
@@ -171,10 +171,10 @@ export function AutopilotView({ base }) {
   /** @param {Decision} d */
   const cancel = d => {
     const t = Date.now();
-    const token = store.update(`Annulation : ${d.title}`, x => undoDecision(x, { decisionId: d.id, by: "coach" }, t));
+    const token = store.update(`Annulation : ${decisionTitle(d)}`, x => undoDecision(x, { decisionId: d.id, by: "coach" }, t));
     if (!token) { toast("Impossible d'annuler : la décision a changé.", { tone: "danger", icon: "triangle-alert" }); return; }
     haptic("success");
-    toast(`Annulé pour ${firstNameOf(w, d.clientId)} : ${d.title}`, { icon: "undo-2", undo: () => store.revert(token) });
+    toast(`Annulé pour ${firstNameOf(w, d.clientId)} : ${decisionTitle(d)}`, { icon: "undo-2", undo: () => store.revert(token) });
   };
   /** @param {Decision} d @param {boolean} ok */
   const decide = (d, ok) => {
@@ -223,7 +223,7 @@ export function AutopilotView({ base }) {
           <${Avatar} person=${c} size="s" />
           <span class="grow stack" style="--gap:0">
             <span class="xs muted clamp1">${(c && c.firstName) || "Élève"} · ${fmtDayRel(dayKey(d.at, tz), today)}</span>
-            <h3 class="ca-h4">${d.title}</h3>
+            <h3 class="ca-h4">${decisionTitle(d)}</h3>
           </span>
           <span class="tile" aria-hidden="true"><${Icon} name=${decIcon(d.kind)} /></span>
         </div>
@@ -274,13 +274,13 @@ export function AutopilotView({ base }) {
                     <span class="strong clamp1">${(c && c.firstName) || "Élève"}</span>
                     <span class="xs muted tnum">${fmtTime(d.at, tz)}</span>
                   </div>
-                  <span class="ca-dec-title">${d.title}</span>
+                  <span class="ca-dec-title">${decisionTitle(d)}</span>
                   <span class="small sub clamp2 wrap-any">${asSeenBy(d.why, (c && c.firstName) || "")}</span>
                   ${d.rule && html`<span class="ca-rule"><${Icon} name="sliders-horizontal" /><span>${d.rule}</span></span>`}
                   <div class="ca-decrow-foot">
                     <${Status} tone=${st.tone} icon=${st.icon} label=${st.label} />
                     ${cancellable.has(d.id) && html`<button type="button" class="btn ghost ca-tap ca-undo" onClick=${() => cancel(d)}
-                        aria-label=${`Annuler pour ${(c && c.firstName) || "l'élève"} : ${d.title}`}><${Icon} name="undo-2" />Annuler</button>`}
+                        aria-label=${`Annuler pour ${(c && c.firstName) || "l'élève"} : ${decisionTitle(d)}`}><${Icon} name="undo-2" />Annuler</button>`}
                   </div>
                 </div>
               </li>`;

@@ -604,6 +604,6 @@ function examplesFor(w, clientId, now) {
   if (habits.length && c.level !== "essentiel") out.push(`${habits[0]} : fait`);
   // « Séance finie » seule ne note rien sans séries (dictation-apply.js) : proposée seulement pendant une séance commencée.
   const live = E.sessionInProgress(w, clientId, now);
-  if (live && live.setsDone > 0) out.push("Séance finie, dure mais bien, effort 8 sur 10");
+  if (live && (live.log.sets || []).length > 0) out.push("Séance finie, dure mais bien, effort 8 sur 10");
   return out.slice(0, 4);
 }

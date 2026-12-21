@@ -112,6 +112,22 @@ export function painOf(r) {
   return out;
 }
 
+/** Forme moyenne (nuit difficile ou peu d'énergie) : en mots simples, sans « avant l'échec » (EN-10). */
+export const AVERAGE_FORM = "Forme moyenne : séance normale. Arrête chaque série quand tu pourrais encore en faire 2 ou 3 : ça doit rester faisable.";
+
+/**
+ * Séance prudente pour une douleur, en disant ce qui est vraiment fait (EN-04). `kept` : une séance courte (express,
+ * version découverte) garde ses séries, déjà 2 au plus : leur nombre s'il est le même pour chaque exercice, sinon 0 ;
+ * absent : une séance complète, une série de moins.
+ * @param {string} zone @param {number} score @param {number} [kept]
+ */
+export function prudentWhy(zone, score, kept) {
+  const head = `Douleur ${zoneAu(zone)} (${score}/10) : séance prudente.`;
+  if (kept === undefined) return `${head} Une série de moins, et les exercices qui sollicitent ${zoneLe(zone)} sont remplacés.`;
+  const sets = kept > 1 ? `${kept} séries par exercice` : kept === 1 ? "une série par exercice" : "tes séries";
+  return `${head} On garde ${sets}, sans ajouter de poids, et les exercices qui sollicitent ${zoneLe(zone)} sont remplacés.`;
+}
+
 /** Raison de la séance légère du lendemain d'un jour malade, quand l'élève va « un peu » mieux (EQ-31). */
 export const AFTER_SICK_SOFT = "Tu te remets d'un jour malade : séance légère aujourd'hui (marche, mobilité), pour reprendre en douceur.";
 
@@ -134,9 +150,7 @@ export function readinessMode(readiness, rules, opts = {}) {
   if (sleep === 1 && energy === 1) {
     return { mode: "legere", why: "Nuit difficile et peu d'énergie : séance légère aujourd'hui (marche, mobilité). Tu peux faire la séance normale quand même.", pain, painActive: !!pain && pain.score > 0 };
   }
-  if (pain && pain.score >= R.painThreshold && solicited) {
-    return { mode: "prudente", why: `Douleur ${zoneAu(pain.zone)} (${pain.score}/10) : séance prudente. Une série de moins, et les exercices qui sollicitent ${zoneLe(pain.zone)} sont remplacés.`, pain, painActive: true };
-  }
+  if (pain && pain.score >= R.painThreshold && solicited) return { mode: "prudente", why: prudentWhy(pain.zone, pain.score), pain, painActive: true };
   if (pain && pain.score > 0) {
     return {
       mode: "normale",
@@ -147,8 +161,22 @@ export function readinessMode(readiness, rules, opts = {}) {
     };
   }
   if (!readiness) return { mode: "normale", why: "Séance normale. Remplis ta forme du jour (20 s) pour l'adapter à ta journée.", pain: null };
-  if (sleep === 1 || energy === 1) return { mode: "normale", why: "Forme moyenne : séance normale. Sur les dernières séries, arrête-toi 2 mouvements avant de ne plus pouvoir.", pain: null };
-  return { mode: "normale", why: "Bonne forme : séance normale.", pain: null };
+  if (sleep === 1 || energy === 1) return { mode: "normale", why: AVERAGE_FORM, pain: null };
+  return { mode: "normale", why: formWhy(sleep, energy), pain: null };
+}
+
+/** Mots de la forme du jour, ceux des boutons (« Moyen » = « sommeil moyen »). */
+const SLEEP_SAID = { 1: "mal dormi", 2: "sommeil moyen", 3: "bien dormi" };
+const ENERGY_SAID = { 1: "énergie basse", 2: "énergie moyenne", 3: "énergie haute" };
+/**
+ * Forme sans nuit difficile ni énergie basse, dite avec les mots de l'élève (NE-10 : « Moyen » et « Moyenne » ne
+ * deviennent jamais « Bonne forme ») : « Bonne forme » seulement pour bien dormi et énergie haute.
+ * @param {number|undefined} sleep @param {number|undefined} energy
+ */
+export function formWhy(sleep, energy) {
+  if (sleep === 3 && energy === 3) return "Bonne forme : séance normale.";
+  const said = [SLEEP_SAID[/** @type {1|2|3} */ (sleep)], ENERGY_SAID[/** @type {1|2|3} */ (energy)]].filter(Boolean).join(", ");
+  return said ? `${said[0].toUpperCase()}${said.slice(1)} : séance normale.` : "Séance normale.";
 }
 
 /**

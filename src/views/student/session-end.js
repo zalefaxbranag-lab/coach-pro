@@ -17,8 +17,9 @@ import { detectDanger } from "../../ai/safety.js";
 import { Button, LinkButton, Notice, TextArea, TopBar, Stat } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useStopScreen, useConfirm } from "../../ui/screen.js";
-import { RPE_SIMPLE, rpeWord, sessionRecords, tonnage, clock, countRecords, alertView, finishGate, painWord, sessionAbout } from "./session-plan.js";
+import { RPE_SIMPLE, rpeWord, sessionRecords, tonnage, clock, countRecords, alertView, finishGate, painWord, sessionAbout, exerciseCount, endModeLine, workSetsOf } from "./session-plan.js";
 import { coachReceives, notReceivedLine, awareLine, alertLine } from "./coach-reach.js";
+import { mistakeAgain } from "./emergency-mistake.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -28,6 +29,12 @@ import { coachReceives, notReceivedLine, awareLine, alertLine } from "./coach-re
 const cx = (/** @type {any[]} */ ...a) => a.filter(Boolean).join(" ");
 /** @param {string} id */
 const nameOf = id => getExercise(id)?.name || "Exercice";
+/**
+ * Séries notées en mots, l'échauffement (ou la mobilité) à part, comme partout (`E.setsWords`, NE-06) : « 6 séries
+ * notées + échauffement », « échauffement fait », "" (rien de noté).
+ * @param {{ work: number, warm: number }} c @param {string} word `E.warmWord` de la séance
+ */
+const notedWords = (c, word) => c.work ? `${plural(c.work, "série notée", "séries notées")}${c.warm ? ` + ${word}` : ""}` : E.setsWords(c, word);
 
 /** Records d'une séance, en liste. @param {{ log: SessionLog }} p */
 function Records({ log }) {
@@ -66,14 +73,22 @@ export function FinishView({ mode, me, w, plan, log, onBack, onDone }) {
   voiceRef.current = voice;
   useEffect(() => () => { release(voiceRef.current?.url); setBusy("note-vocale", false); }, []);
   const sets = log.sets || [];
-  const planned = Math.max(plan.setsPlanned, sets.length);
   const prs = countRecords(sets);
   // Temps actif (EQ-17) : une séance quittée puis reprise des heures plus tard ne dure pas tout ce temps.
   const mins = E.activeMinutes(log, now) || 1;
-  // Exercices touchés / prévus : le même compte que « 8 exercices » sur Aujourd'hui.
-  const exPlanned = plan.items.length;
-  const exTouched = plan.items.filter(it => sets.some(s => s.itemId === it.itemId)).length;
-  const modeLine = plan.mode === "prudente" ? "Séance prudente aujourd'hui : c'était le bon choix." : plan.mode === "legere" ? "Séance légère aujourd'hui : c'était le bon choix." : "";
+  // Exercices touchés / prévus : le même compte que « 8 exercices » ou « 3 exercices + échauffement » sur Aujourd'hui
+  // et que l'en-tête de la séance (`exerciseCount`, EN-07).
+  const ec = exerciseCount(plan);
+  const exPlanned = ec.total;
+  const exTouched = ec.touched;
+  // Séance courte : la tuile « Séries » compte les séries des exercices, pas celles de l'échauffement (`workSetsOf`).
+  const work = workSetsOf(plan, sets);
+  // L'échauffement (ou la mobilité) fait se dit sous le chiffre, à part : « 6 » puis « + échauffement » (NE-06).
+  const warmSub = sets.length > work.done && ec.warm ? `+ ${ec.warm}` : "";
+  // Journée légère (marche et mobilité) : pas d'exercice ni de série de travail ; ses mouvements de mobilité, jamais
+  // « Séries 0 » ni « Exercices 0 sur 0 ».
+  const onlyWarm = !ec.total && !work.planned && ec.moves > 0;
+  const modeLine = endModeLine(plan);
 
   /** @param {{blob: Blob, sec: number}|null} res */
   const keep = async res => {
@@ -128,18 +143,21 @@ export function FinishView({ mode, me, w, plan, log, onBack, onDone }) {
 
   // Essentiel : pas de tuile « Records — Pas cette fois » à chaque séance sans record.
   const noRecTile = level === "essentiel" && prs === 0;
+  const tiles = 2 + (noRecTile ? 0 : 1) + (onlyWarm && level !== "expert" ? 0 : 1);
   const rpeOptions = level === "essentiel" ? RPE_SIMPLE : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => ({ value: n, label: String(n) }));
   return html`<div class="sa-run">
     <div class="scroll">
       <${TopBar} title="Fin de séance" onBack=${onBack} />
       <div class="page sa-finish">
-        <div class=${cx("kpis", noRecTile && "three")}>
+        <div class=${cx("kpis", tiles === 3 && "three")}>
           <div class="card pad"><${Stat} k="Durée" v=${fmtDuration(mins)} /></div>
-          <div class="card pad"><${Stat} k="Séries" v=${level === "essentiel" ? String(sets.length) : html`${sets.length}<span class="sa-of"> / ${planned}</span>`} /></div>
+          ${onlyWarm
+            ? html`<div class="card pad"><${Stat} k=${cap(ec.warm || "mobilité")} v=${html`${ec.movesDone}<span class="sa-of">${level === "essentiel" ? " sur " : " / "}${ec.moves}</span>`} sub=${ec.moves > 1 ? "mouvements" : "mouvement"} /></div>`
+            : html`<div class="card pad"><${Stat} k="Séries" v=${level === "essentiel" ? String(work.done) : html`${work.done}<span class="sa-of"> / ${work.planned}</span>`} sub=${warmSub} /></div>`}
           ${!noRecTile && html`<div class="card pad"><${Stat} k="Records" v=${prs ? String(prs) : "—"} sub=${prs ? "" : "Pas cette fois"} /></div>`}
           ${level === "expert"
             ? html`<div class="card pad"><${Stat} k="Tonnage" v=${`${num(tonnage(sets), 0)} kg`} /></div>`
-            : html`<div class="card pad"><${Stat} k="Exercices" v=${html`${exTouched}<span class="sa-of"> / ${Math.max(exPlanned, exTouched)}</span>`} /></div>`}
+            : !onlyWarm && html`<div class="card pad"><${Stat} k="Exercices" v=${html`${exTouched}<span class="sa-of">${level === "essentiel" ? " sur " : " / "}${Math.max(exPlanned, exTouched)}</span>`} /></div>`}
         </div>
         ${modeLine && html`<p class="small sub mt12">${modeLine}</p>`}
         ${prs > 0 && html`<section class="section"><div class="section-head"><h2 class="h3">Tes records</h2></div><${Records} log=${log} /></section>`}
@@ -150,7 +168,7 @@ export function FinishView({ mode, me, w, plan, log, onBack, onDone }) {
                 aria-label=${level === "essentiel" ? o.label : `${o.value} sur 10 : ${rpeWord(o.value)}`}
                 onClick=${() => { haptic("tick"); setRpe(o.value); }}>${o.label}</button>`)}
           </div>
-          <p class="small sub sa-rpe-word" aria-live="polite">${rpe === null ? (level === "essentiel" ? "Touche le mot qui te ressemble." : "1 : très facile · 10 : maximal") : level === "essentiel" ? "" : `${rpe}/10 · ${rpeWord(rpe)}`}</p>
+          <p class="small sub sa-rpe-word" aria-live="polite">${rpe === null ? (level === "essentiel" ? "Touche le mot qui te ressemble." : "1 : très facile · 10 : à fond") : level === "essentiel" ? "" : `${rpe}/10 · ${rpeWord(rpe)}`}</p>
         </section>
         <section class="section">
           <div class="section-head"><h2 class="h3">${reach && coach ? `Un mot pour ${coach.firstName} ?` : "Une note pour toi ?"}</h2><span class="small muted">Facultatif</span></div>
@@ -192,13 +210,14 @@ export function Congrats({ base, mode, me, w, logId, date }) {
   const nextAbout = next && (me.level || "essentiel") === "essentiel" && program && Array.isArray(program.sessions)
     ? sessionAbout(program.sessions.find(x => x && x.id === next.sessionId)) : "";
   const mins = log ? E.activeMinutes(log) : null;
-  const n = log ? (log.sets || []).length : 0;
+  // Les séries de travail, l'échauffement à part : « 6 séries + échauffement », comme la fin de séance (NE-06).
+  const did = log ? E.setsWords(E.logSetCounts(w, me.id, log), E.warmWord(log)) : "";
   const prs = log ? countRecords(log.sets) : 0;
   return html`<div class="scroll">
     <div class="page sa-congrats">
       <div class="sa-congrats-ico" aria-hidden="true"><${Icon} name="check" stroke=${3} /></div>
       <h1 class="h1">Séance enregistrée</h1>
-      <p class="sub tnum">${[log ? log.name : "", mins ? fmtDuration(mins) : "", n ? plural(n, "série") : ""].filter(Boolean).join(" · ")}</p>
+      <p class="sub tnum">${[log ? log.name : "", mins ? fmtDuration(mins) : "", did].filter(Boolean).join(" · ")}</p>
       ${prs > 0 && html`<p class="sa-congrats-pr"><${Icon} name="trophy" />${prs > 1 ? `${prs} records aujourd'hui` : "Un record aujourd'hui"}</p>`}
       <p class="sa-congrats-msg">${coach && coachReceives(w) ? `Bien joué, ${me.firstName}. ${coach.firstName} la verra dans ton suivi.` : `Bien joué, ${me.firstName}. Récupère bien : c'est là que tu progresses.`}</p>
       ${log && prs > 0 && html`<div class="sa-congrats-recs"><${Records} log=${log} /></div>`}
@@ -218,9 +237,10 @@ export function Congrats({ base, mode, me, w, logId, date }) {
  * si une autre séance reste possible) ; `more` : proposer d'en choisir une autre dans Séances.
  * @param {{ base: string, me: Client, w: World, log: SessionLog, date: string, reason: string, more?: boolean }} p
  */
-export function DoneToday({ base, me, log, reason, more }) {
+export function DoneToday({ base, me, w, log, reason, more }) {
   const nav = useNav();
   const sets = log.sets || [];
+  const did = E.setsWords(E.logSetCounts(w, me.id, log), E.warmWord(log)); // « 6 séries + échauffement » (NE-06)
   const mins = E.activeMinutes(log);
   const level = me.level || "essentiel";
   return html`<div class="scroll"><${TopBar} title="Séance du jour" fallback=${base} />
@@ -228,7 +248,7 @@ export function DoneToday({ base, me, log, reason, more }) {
       <div class="card pad-l sa-donetoday">
         <div class="hstack"><span class="sa-alldone-ico" aria-hidden="true"><${Icon} name=${log.status === "faite" ? "badge-check" : "circle-pause"} /></span>
           <div class="grow"><h2 class="h2">${log.status === "faite" ? "Séance faite" : "Séance arrêtée en route"}</h2>
-            <div class="sub tnum">${[log.name, mins ? fmtDuration(mins) : "", sets.length ? plural(sets.length, "série") : "", level === "expert" && tonnage(sets) ? `${num(tonnage(sets), 0)} kg soulevés` : ""].filter(Boolean).join(" · ")}</div></div></div>
+            <div class="sub tnum">${[log.name, mins ? fmtDuration(mins) : "", did, level === "expert" && tonnage(sets) ? `${num(tonnage(sets), 0)} kg soulevés` : ""].filter(Boolean).join(" · ")}</div></div></div>
         ${typeof log.rpe === "number" && html`<p class="small sub mt8">Effort ressenti : ${level === "expert" ? `${log.rpe}/10 · ${rpeWord(log.rpe)}` : rpeWord(log.rpe)}</p>`}
       </div>
       <${Records} log=${log} />
@@ -247,6 +267,7 @@ export function DoneToday({ base, me, log, reason, more }) {
 export function StoppedToday({ base, me, w, today, coach }) {
   const nav = useNav();
   const stop = useStopScreen();
+  const toast = useToast();
   const day = E.daysOf(w, me.id)[today.date];
   if (today.agenda.today.painStop && !today.agenda.today.alert) return html`<${PainStopped} base=${base} me=${me} w=${w} today=${today} coach=${coach} />`;
   const alert = E.activeAlertsOf(day).slice(-1)[0];
@@ -255,18 +276,19 @@ export function StoppedToday({ base, me, w, today, coach }) {
   const v = alertView({ kind: alert ? alert.kind : "autre", stopped: !!log, why: today.agenda.today.why });
   // « Alerte envoyée » seulement si le coach la reçoit vraiment (EQ-15) ; sinon, la transmettre soi-même.
   const sent = coach ? alertLine(w, coach.firstName) : "";
-  const sets = log && Array.isArray(log.sets) ? log.sets : [];
+  const did = log ? E.setsWords(E.logSetCounts(w, me.id, log), E.warmWord(log)) : ""; // NE-06
   const mins = log ? E.activeMinutes(log) : null;
   return html`<div class="scroll"><${TopBar} title="Séance du jour" fallback=${base} />
     <div class="page stack" style="--gap:16px">
       <div class="card pad-l sa-donetoday" role="status">
         <div class="hstack"><span class="sa-alldone-ico danger" aria-hidden="true"><${Icon} name="shield-alert" /></span>
           <div class="grow"><h2 class="h2">${v.title}</h2>
-            ${log && html`<div class="sub tnum">${[log.name, mins ? fmtDuration(mins) : "", sets.length ? plural(sets.length, "série") : ""].filter(Boolean).join(" · ")}</div>`}</div></div>
+            ${log && html`<div class="sub tnum">${[log.name, mins ? fmtDuration(mins) : "", did].filter(Boolean).join(" · ")}</div>`}</div></div>
         ${sent && html`<p class="strong mt12">${sent}</p>`}
         ${v.text && html`<p class="sub sa-p mt8">${v.text}</p>`}
       </div>
-      <${Button} kind="danger-soft" block icon="phone" onClick=${() => stop(v.screen, "repos")}>${v.again}<//>
+      <${Button} kind="danger-soft" block icon="phone" onClick=${() => stop(v.screen, "repos",
+        mistakeAgain({ me, alert, coach: coach ? coach.firstName : null, reach: !!coach && coachReceives(store.get()), toast, inSession: true }))}>${v.again}<//>
       <${Button} kind="secondary" block icon="arrow-left" onClick=${() => nav.go(base, { replace: true })}>Retour à Aujourd'hui<//>
       <${WithdrawAlert} me=${me} alert=${alert || null} coach=${coach ? coach.firstName : null} />
     </div>
@@ -315,7 +337,7 @@ function PainStopped({ base, me, w, today, coach }) {
   const pain = E.painOf(day && day.readiness);
   const logs = day && Array.isArray(day.sessions) ? day.sessions : [];
   const log = logs.find(l => l && /** @type {any} */ (l).stopReason === "douleur") || null;
-  const sets = log && Array.isArray(log.sets) ? log.sets : [];
+  const did = log ? notedWords(E.logSetCounts(w, me.id, log), E.warmWord(log)) : ""; // NE-06
   const mins = log ? E.activeMinutes(log) : null;
   const note = pain && typeof /** @type {any} */ (pain).note === "string" ? /** @type {any} */ (pain).note.trim() : "";
   return html`<div class="scroll"><${TopBar} title="Séance du jour" fallback=${base} />
@@ -323,7 +345,7 @@ function PainStopped({ base, me, w, today, coach }) {
       <div class="card pad-l sa-donetoday" role="status">
         <div class="hstack"><span class="sa-alldone-ico danger" aria-hidden="true"><${Icon} name="shield-alert" /></span>
           <div class="grow"><h2 class="h2">${log ? "Séance arrêtée" : "Pas de séance aujourd'hui"}</h2>
-            ${log && html`<div class="sub tnum">${[log.name, mins ? fmtDuration(mins) : "", sets.length ? `${plural(sets.length, "série")} notée${sets.length > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ")}</div>`}</div></div>
+            ${log && html`<div class="sub tnum">${[log.name, mins ? fmtDuration(mins) : "", did].filter(Boolean).join(" · ")}</div>`}</div></div>
         ${pain && html`<p class="strong mt12">${painWord(pain.score)} ${E.zoneAu(pain.zone)} · ${pain.score}/10</p>`}
         ${note && html`<p class="small sub mt4">« ${note} »</p>`}
         <p class="sub sa-p mt8">Une douleur aussi forte est un signal d'arrêt : ne force pas, aucun exercice ne la remplace aujourd'hui.</p>
@@ -356,13 +378,20 @@ export function SessionNotices({ me, w, plan, now }) {
   const open = plan.inProgress && plan.log && plan.log.status === "en_cours" ? plan.log : null;
   const empty = open && !(open.sets || []).length ? open : null;
   if (!stale && !empty) return null;
-  /** @param {string} logId @param {number} sets */
-  const close = (logId, sets) => {
+  // Séries de travail et, à part, celles de l'échauffement ou de la mobilité (NE-06) : une séance où seul
+  // l'échauffement est noté se garde aussi (elle a quelque chose de noté), et le dit.
+  const sc = stale ? { work: stale.sets, warm: stale.warm } : { work: 0, warm: 0 };
+  const word = stale ? E.warmWord(stale.log) : "";
+  const noted = sc.work + sc.warm;
+  const yours = word === "mobilité" ? "ta mobilité" : "ton échauffement";
+  /** @param {string} logId */
+  const close = logId => {
     const at = Date.now();
-    const token = store.update(sets ? "Séance gardée" : "Séance annulée", x => E.abandonSession(x, { clientId: me.id, logId }, at));
+    const token = store.update(noted ? "Séance gardée" : "Séance annulée", x => E.abandonSession(x, { clientId: me.id, logId }, at));
     if (!token) { toast("Ça n'a pas marché. Réessaie.", { tone: "danger" }); return; }
     haptic("tick");
-    toast(sets ? `C'est gardé : ${plural(sets, "série")} ${sets > 1 ? "comptent" : "compte"}.` : "Séance annulée : elle ne compte pas.",
+    toast(sc.work ? `C'est gardé : ${plural(sc.work, "série")} ${sc.work > 1 ? "comptent" : "compte"}${sc.warm ? `, ${yours} aussi` : ""}.`
+      : noted ? `C'est gardé : ${yours} compte.` : "Séance annulée : elle ne compte pas.",
       { tone: "ok", undo: () => store.revert(token) });
   };
   const cancelToday = () => {
@@ -381,13 +410,13 @@ export function SessionNotices({ me, w, plan, now }) {
         <span class="tile" aria-hidden="true"><${Icon} name="circle-pause" /></span>
         <div class="grow stack" style="--gap:2px">
           <h2 class="h3">Séance pas terminée</h2>
-          <span class="small sub tnum clamp2">${[stale.log.name, cap(fmtDayRel(stale.date, plan.date)), stale.sets ? `${plural(stale.sets, "série notée", "séries notées")}` : ""].filter(Boolean).join(" · ")}</span>
+          <span class="small sub tnum clamp2">${[stale.log.name, cap(fmtDayRel(stale.date, plan.date)), notedWords(sc, word)].filter(Boolean).join(" · ")}</span>
         </div>
       </div>
-      <p class="small sub sa-p mt8">${stale.sets
+      <p class="small sub sa-p mt8">${noted
         ? "Ce que tu as fait compte : garde-le, et passe à la suite."
         : "Rien n'y est noté : annule-la, elle ne comptera pas."}</p>
-      <div class="mt12"><${Button} kind="secondary" block icon=${stale.sets ? "check" : "circle-x"} onClick=${() => close(stale.log.id, stale.sets)}>
-        ${stale.sets ? "Garder ce que j'ai fait" : "Annuler cette séance"}<//></div>
+      <div class="mt12"><${Button} kind="secondary" block icon=${noted ? "check" : "circle-x"} onClick=${() => close(stale.log.id)}>
+        ${noted ? "Garder ce que j'ai fait" : "Annuler cette séance"}<//></div>
     </div>`}`;
 }

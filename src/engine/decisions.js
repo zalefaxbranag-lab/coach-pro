@@ -16,7 +16,7 @@ import { fmtDM, mondayOf } from "../lib/dates.js";
 import { agenda, AGENDA_KINDS } from "./agenda.js";
 import { itemHistory, nextTarget } from "./progression.js";
 import { painOf } from "./readiness.js";
-import { sharedPlan } from "./session.js";
+import { sharedPlan, HEALTH_RULE } from "./session.js";
 import { rulesOf, clientOf, daysOf, programFor, tzOf, at, shift, isNum, findSessionAny, sessionItems, logsOf, setsOf, todayOf } from "./util.js";
 import { SeanceNom, laSeance, jourTxt, kgTxt, low } from "./words.js";
 import { arr, addDecision, addMessage, decisionOf, patchDecision } from "./ops.js";
@@ -157,9 +157,13 @@ export function progressionDecisions(world, clientId, date, logId, now) {
 }
 
 /**
- * Décision logistique « exercice remplacé / retiré ».
+ * Décision logistique « exercice remplacé / retiré ». `safety` : adaptation de sécurité (« zone » : zone à ménager du
+ * profil santé ; « douleur » : douleur du jour), jamais annulée d'un toucher (`isSafetyAdaptation`). `prev` : le
+ * remplacement que celui-ci a pris (un exercice déjà remplacé pour le genou, puis remplacé à la main) : l'annuler le
+ * remet, jamais l'exercice d'origine qu'il protégeait (EN-01).
  * @param {World} w @param {{clientId:string, logId:string, date:string, itemId:string, from:string, fromName:string,
- *   to:string|null, toName?:string, why:string, rule:string, zone?:string}} a @param {number} now
+ *   to:string|null, toName?:string, why:string, rule:string, zone?:string, safety?:'zone'|'douleur',
+ *   prev?:{itemId:string, from:string, to:string, why:string}}} a @param {number} now
  */
 export function substitutionDecision(w, a, now) {
   const base = `dec_${a.clientId}_sub_${a.logId}_${a.itemId}`;
@@ -168,8 +172,65 @@ export function substitutionDecision(w, a, now) {
   return addDecision(w, {
     id, clientId: a.clientId, at: now, family: "logistique", kind: a.to ? "exercice_remplace" : "exercice_retire",
     title: a.to ? `${a.fromName} → ${a.toName}` : `${a.fromName} retiré aujourd'hui`, why: a.why, rule: a.rule,
-    status: "appliquee", data: { logId: a.logId, date: a.date, itemId: a.itemId, from: a.from, to: a.to, zone: a.zone || null },
+    status: "appliquee",
+    data: { logId: a.logId, date: a.date, itemId: a.itemId, from: a.from, to: a.to, zone: a.zone || null, ...(a.safety ? { safety: a.safety } : {}), ...(a.prev ? { prev: a.prev } : {}) },
   });
+}
+
+/** Règle d'un remplacement imposé par une douleur (`painRule` des commandes) : « Douleur au-dessus … ». */
+const PAIN_RULE = /^Douleur au-dessus\b/;
+
+/**
+ * Adaptation de sécurité : un exercice remplacé ou retiré pour protéger une zone à ménager du profil santé (règle santé,
+ * `data.safety: "zone"`) ou une zone douloureuse (douleur signalée, `data.safety: "douleur"`). Elle ne s'annule jamais
+ * d'un toucher, ni par l'élève, ni depuis un reçu du coach : pour la lever, on change le profil santé (zones à ménager)
+ * ou la douleur du jour, et les séances suivantes suivent. Les décisions écrites avant `safety` se lisent à leur règle.
+ * @param {Decision|null|undefined} d
+ */
+export function isSafetyAdaptation(d) {
+  if (!d || (d.kind !== "exercice_remplace" && d.kind !== "exercice_retire")) return false;
+  const data = d.data || {};
+  return data.safety === "zone" || data.safety === "douleur" || !!data.zone || d.rule === HEALTH_RULE || PAIN_RULE.test(d.rule || "");
+}
+
+/**
+ * Séries déjà notées sur l'exercice de remplacement d'un « exercice remplacé » (dans la séance de la décision). Défaire
+ * le remplacement les rangerait sous l'exercice d'avant (« Squat goblet — Fait » pour des séries de hip thrust) : une
+ * annulation ne réécrit jamais des séries déjà faites.
+ * @param {World} w @param {Decision} d @returns {number}
+ */
+export function doneOnReplacement(w, d) {
+  const data = d && d.data ? d.data : {};
+  if (!d || d.kind !== "exercice_remplace" || typeof data.date !== "string" || typeof data.logId !== "string") return 0;
+  const log = logsOf(daysOf(w, d.clientId)[data.date]).find(l => l && l.id === data.logId);
+  if (!log) return 0;
+  // Chaque série garde l'exercice réellement fait (sans lui, une série notée après la décision est sur le remplaçant).
+  return setsOf(log).filter(s => s && s.itemId === data.itemId && (s.exerciseId ? s.exerciseId === data.to : isNum(s.at) && s.at >= d.at)).length;
+}
+
+/**
+ * Remplacement (ou retrait) d'un exercice qui n'est plus celui en vigueur : un autre, plus récent, a remplacé le même
+ * exercice dans la même séance, ou le journal ne le porte plus. Seul le dernier s'annule (il remet le précédent) : défaire
+ * un remplacement plus ancien changerait l'exercice actuel, séries déjà notées comprises, et ferait revenir plus tard le
+ * choix d'une décision déjà annulée.
+ * @param {World} w @param {Decision} d @returns {boolean}
+ */
+export function isSupersededReplacement(w, d) {
+  if (!d || (d.kind !== "exercice_remplace" && d.kind !== "exercice_retire")) return false;
+  const data = d.data || {};
+  if (typeof data.logId !== "string" || typeof data.itemId !== "string" || typeof data.date !== "string") return true;
+  /** @type {Decision|null} */
+  let last = null;
+  for (const x of arr(w.decisions)) {
+    if (!x || x.clientId !== d.clientId || (x.kind !== "exercice_remplace" && x.kind !== "exercice_retire")) continue;
+    if (x.status !== "appliquee" && x.status !== "approuvee") continue;
+    const xd = x.data || {};
+    if (xd.logId === data.logId && xd.itemId === data.itemId && (!last || x.at >= last.at)) last = x;
+  }
+  if (!last || last.id !== d.id) return true;
+  const log = logsOf(daysOf(w, d.clientId)[data.date]).find(l => l && l.id === data.logId);
+  const cur = log ? arr(log.subs).find(s => s && s.itemId === data.itemId) : null;
+  return !cur || (cur.to || "") !== (data.to || "");
 }
 
 /**
@@ -263,8 +324,13 @@ export function revertEffects(w, d) {
       const i = logs.findIndex(l => l.id === data.logId && l.status === "en_cours");
       if (i < 0) return day;
       const l = logs[i];
+      // Seulement si ce remplacement est celui en vigueur (voir `isSupersededReplacement`).
+      const cur = arr(l.subs).find(s => s && s.itemId === data.itemId);
+      if (!cur || (cur.to || "") !== (data.to || "")) return day;
       const subs = arr(l.subs).filter(s => s && s.itemId !== data.itemId);
-      if (subs.length === arr(l.subs).length) return day;
+      // Le remplacement d'avant revient (variante pour une zone à ménager…), jamais l'exercice d'origine.
+      const prev = data.prev;
+      if (prev && typeof prev === "object" && prev.itemId === data.itemId) subs.push({ ...prev });
       const sessions = logs.slice();
       sessions[i] = { ...l, subs };
       return { ...day, sessions };
@@ -302,7 +368,9 @@ function setsSig(w, programId) {
  * `revertEffects`) et on compare ce qu'elle doit défaire : l'agenda à venir (séances décalées, sautées, express…), la
  * séance en cours (exercice remplacé ou retiré), la charge prévue la prochaine fois (hausse ou baisse), l'objectif
  * calorique, les séries du programme, la semaine allégée à venir. Faux pour une journée recalculée, un remplacement
- * d'une séance finie ou imposé par la douleur, une hausse déjà dépassée par une séance plus récente.
+ * d'une séance finie, une adaptation de sécurité (zone à ménager, douleur : `isSafetyAdaptation`), un remplaçant sur
+ * lequel des séries sont déjà notées (`doneOnReplacement`), un remplacement qu'un autre a remplacé depuis
+ * (`isSupersededReplacement`), une hausse déjà dépassée par une séance plus récente.
  * `by` : qui annule ; l'élève n'annule que la logistique (comme `undoDecision`).
  * @param {World} world @param {Decision} d @param {number} now @param {'eleve'|'coach'} [by]
  */
@@ -316,6 +384,7 @@ export function canUndo(world, d, now, by = "eleve") {
   const known = agendaKind || ["exercice_remplace", "exercice_retire", "hausse_charge", "baisse_charge", "calories", "volume", "semaine_allegee"].includes(d.kind);
   if (!known) return false; // journée recalculée… : rien à défaire
   if (d.kind === "semaine_allegee") return d.status === "approuvee" && typeof data.week === "string" && data.week >= mondayOf(todayOf(c, now));
+  if (isSafetyAdaptation(d) || doneOnReplacement(world, d) > 0 || isSupersededReplacement(world, d)) return false;
   const after = revertEffects(patchDecision(world, d.id, { status: "annulee" }), d);
   if (agendaKind) return agendaSig(world, c, now) !== agendaSig(after, c, now);
   if (d.kind === "exercice_remplace" || d.kind === "exercice_retire") return after !== world && planSig(world, c, now) !== planSig(after, c, now);

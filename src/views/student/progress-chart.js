@@ -18,7 +18,7 @@ function ticks(min, max, n = 4) {
 }
 
 /**
- * `legend` : nom des points dans la légende (« Ton meilleur passage » en Essentiel).
+ * `legend` : nom des points dans la légende (« Ta meilleure série » en Essentiel).
  * @param {{ points: LoadPoint[], label: string, fmt: (v: number) => string, height?: number, legend?: string }} p
  */
 export function LoadChart({ points, label, fmt, height = 190, legend = "Meilleure série du jour" }) {

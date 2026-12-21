@@ -145,7 +145,8 @@ test("N-03 : pause dont la date de reprise est passée : « reprise prévue le 4
   assert.equal(followWords({ ...antoine, pausedUntil: undefined }, "2027-01-06"), "En pause");
   const r = activityOf(w, T("2027-01-06", 10)).rows.find(x => x.client.id === "antoine");
   assert.ok(r);
-  assert.equal(rowSub(r, "2027-01-06"), "220\u00a0€/mois · reprise prévue le 4\u00a0janv., à confirmer");
-  assert.equal(dueText(r, "2027-01-06"), "Reprise prévue le 4\u00a0janv., à confirmer");
-  assert.equal(rowSub(r, "2027-01-02"), "220\u00a0€/mois · en pause jusqu'au 4\u00a0janv.");
+  // NC-08 : l'échéance suspendue par la pause et la prochaine vraiment demandée restent dites.
+  assert.equal(rowSub(r, "2027-01-06"), "220\u00a0€/mois · reprise prévue le 4\u00a0janv., à confirmer · échéance du 1er\u00a0janv. suspendue, puis lun.\u00a01er\u00a0févr.");
+  assert.equal(dueText(r, "2027-01-06"), "Reprise prévue le 4\u00a0janv., à confirmer · échéance du 1er\u00a0janv. suspendue, puis lun.\u00a01er\u00a0févr.");
+  assert.equal(rowSub(r, "2027-01-02"), "220\u00a0€/mois · en pause jusqu'au 4\u00a0janv. · échéance du 1er\u00a0janv. suspendue, puis lun.\u00a01er\u00a0févr.");
 });

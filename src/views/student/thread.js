@@ -79,7 +79,7 @@ function Thread({ base, me, coach, prefill }) {
   const recent = useMemo(() => E.sessionList(days || {}, 30)
     .filter(s => s.log && s.log.status === "faite" && s.date >= addDays(today, -14))
     .slice(0, 8)
-    .map(s => ({ id: s.log.id, date: s.date, name: s.name, sets: s.sets })), [days, today]);
+    .map(s => ({ id: s.log.id, date: s.date, name: s.name, sets: s.sets, warm: s.warm, express: !!s.log.express })), [days, today]);
 
   const [picker, setPicker] = useState(/** @type {string|null} */ (null));
   const [viewer, setViewer] = useState(/** @type {{ url: string, m: Message }|null} */ (null));
@@ -256,7 +256,7 @@ function Thread({ base, me, coach, prefill }) {
         <div class="grow sb-chat-id">
           <h1 class="sb-chat-name clamp1">${`${coach.firstName} ${coach.lastName || ""}`.trim()}</h1>
           <div class="sb-chat-sub clamp1">${unreached
-            ? html`<${Icon} name="smartphone" /><span>Démo · rien ne part de ce téléphone</span>`
+            ? html`<${Icon} name="smartphone" /><span>Démo · rien ne part d'ici</span>`
             : delay ? html`<${Icon} name="clock" /><span>Répond ${delay}</span>` : `Ton coach${coach.proCard ? ` · ${coach.proCard}` : ""}`}</div>
         </div>
         <${IconButton} icon="sparkles" kind="soft" label=${`L'assistant de ${coachName}`} onClick=${() => nav.go(`${base}/assistant`)} />
@@ -379,9 +379,15 @@ function RowView({ r, tz, coachName, group, today, reactions, picking, lastMine,
               aria-label=${`Ta réaction ${p.emoji}${p.count > 1 ? `, ${p.count} au total` : ""} : toucher pour la retirer`}>${p.emoji}${p.count > 1 ? html`<span class="tnum">${p.count}</span>` : null}</button>`
           : html`<span key=${p.emoji} class="sb-pill" role="img" aria-label=${`Réaction ${p.coach ? `de ${coachName}` : ""} ${p.emoji}`}>${p.emoji}${p.count > 1 ? html`<span class="tnum">${p.count}</span>` : null}</span>`))}
       </div>`}
-      ${r.last && html`<div class="sb-time">${fmtTime(m.at, tz)}${status ? html` · <span class=${m.seenAt ? "sb-seen" : ""}>${status}</span>` : null}${mine && m.id === undoId
-        ? html`<button type="button" class="sb-undo" onClick=${onUndo} aria-label="Annuler l'envoi">Annuler</button>` : null}${mine && m.id === lastMine && onForward && m.kind === "texte" && m.text
-        ? html`<button type="button" class="sb-undo sb-fwd" onClick=${() => onForward(m)} aria-label=${`Envoyer ce message à ${coachName} par SMS ou WhatsApp`}>${`Envoyer à ${coachName}`}</button>` : null}</div>`}
+      ${r.last && (() => {
+        // L'heure et le statut d'abord, en entier ; les gestes (« Annuler », « Envoyer à … ») passent dessous quand la
+        // ligne ne tient pas (iPhone SE : « Gardé sur ce téléphone » ne se coupe plus, EN-16).
+        const undo = mine && m.id === undoId;
+        const fwd = mine && m.id === lastMine && !!onForward && m.kind === "texte" && !!m.text;
+        return html`<div class="sb-time"><span class="sb-time-t">${fmtTime(m.at, tz)}${status ? html` · <span class=${m.seenAt ? "sb-seen" : ""}>${status}</span>` : null}</span>${undo || fwd
+          ? html`<span class="sb-time-acts">${undo ? html`<button type="button" class="sb-undo" onClick=${onUndo} aria-label="Annuler l'envoi">Annuler</button>` : null}${fwd
+            ? html`<button type="button" class="sb-undo sb-fwd" onClick=${() => onForward(m)} aria-label=${`Envoyer ce message à ${coachName} par SMS ou WhatsApp`}>${`Envoyer à ${coachName}`}</button>` : null}</span>` : null}</div>`;
+      })()}
     </div>
     ${!mine && html`<button type="button" class=${`sb-react-btn${m.id === lastMsg ? " show" : ""}`} onClick=${() => onPick(picking ? null : m.id)}
       aria-label=${`Réagir au message de ${coachName}`} aria-expanded=${String(picking)}><${Icon} name="smile" /></button>`}

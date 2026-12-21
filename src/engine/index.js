@@ -7,24 +7,36 @@ import { agenda, progressOf } from "./agenda.js";
 import { clientOf, daysOf, programFor, rulesOf, todayOf, isNum, awaitingInvite } from "./util.js";
 import { arr } from "./ops.js";
 
-export { ENGINE_VERSION, DEFAULT_RULES, DEFAULT_TZ, normRules, rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, coachTzOf, dayWord, secTxt, roundSec, replyHoursOf, awaitingInvite, countsForAgenda } from "./util.js";
+export { ENGINE_VERSION, DEFAULT_RULES, DEFAULT_TZ, normRules, rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, coachTzOf, dayWord, secTxt, roundSec, replyHoursOf, awaitingInvite, countsForAgenda, inPersonOn, endDot } from "./util.js";
 export { agenda, scheduleOf, AGENDA_KINDS, weekdayName, progressOf, moveAt, aJour, deJour } from "./agenda.js";
-export { todayPlan, todayFor, sessionInProgress, alternativeFor, zonesOf, activeMs, activeMinutes, activityEnd, lastActivity, PAUSE_MS, TAIL_MS, equipmentOf, unfinishedSessions } from "./session.js";
+export { todayPlan, todayFor, sessionInProgress, alternativeFor, replacementItem, zonesOf, activeMs, activeMinutes, activityEnd, lastActivity, PAUSE_MS, TAIL_MS, equipmentOf, unfinishedSessions } from "./session.js";
+// Ce qui compte dans une séance (NE-06, NE-07) : une seule règle, l'échauffement et la mobilité à part.
+export { isWarmBlock, warmItemIds, warmWord, setCounts, logSetCounts, planCounts, sessionCounts, exercisesWords, planWords, setsWords, liveWords } from "./session.js";
 // Libellés de blocs par niveau (S-P2-3) : EMOM et AMRAP en mots hors Expert. Définis avec les programmes.
 export { blockLabel, describeBlock } from "../domain/program.js";
-export { nextTarget, itemHistory, incrementFor, recordable, isRecordSet, mainItemsOf } from "./progression.js";
+export { nextTarget, itemHistory, incrementFor, recordable, isRecordSet, mainItemsOf, coachSetting, nextTargets, showLoads, settleLoads, studentChanges } from "./progression.js";
 export { readinessMode, painOf, longPain, zoneAu, zoneLe, zoneDu, isSeverePain, severePainWhy, SEVERE_PAIN, SEVERE_PAIN_DO, SEVERE_PAIN_STEPS, PAIN_WATCH } from "./readiness.js";
 export { painAnswered, painToFollow, recoveryToFollow, PAIN_FOLLOW, PAIN_WORSE, AFTER_SICK_SOFT } from "./readiness.js";
 export { metrics, rapidLoss, plannedIn, exerciseSeries, weightSeries, weeklyAdherence, sessionsCounted, exercisesOf, recordsOf, sessionList, freeList, freeOf, PRS_MAX } from "./metrics.js";
 export { nutritionFor, baseTargets, nutritionModeOf, coachTargetsOf, targetFor, weekIntake, NUTRITION_MODES, mealCheck, mealEmpty, mealMoment, MEAL_MOMENTS } from "./nutrition.js";
-export { alertsOf, activeAlertsOf, withdrawable, ALERT_LABELS, ALERT_KINDS } from "./alerts.js";
-export { weeklyCheckin, currentCheckin, dueOf, checkinId, checkinOpen, autoSummary } from "./checkin.js";
+export { alertsOf, activeAlertsOf, withdrawable, pressedByMistake, alertWhat, physicalAlertsOf, clearanceWait, ALERT_LABELS, ALERT_KINDS } from "./alerts.js";
+export { weeklyCheckin, currentCheckin, dueOf, checkinId, checkinOpen, autoSummary, recordsLine, deloadTitle, decisionTitle } from "./checkin.js";
 export { queue, allClear, draftFor, decisionSentence, MAX_CARDS, forfaitSoon, FORFAIT_SOON_LEFT, FORFAIT_SOON_DAYS, proposalExpired } from "./queue.js";
-export { clientState, lastActivityAt, streakWeeks, unansweredOf } from "./state.js";
-export { receiptsFor, canUndo, agendaTexts } from "./decisions.js";
-export { autopilot, SAVED_MINUTES } from "./autopilot.js";
+export { clientState, lastActivityAt, streakWeeks, unansweredOf, answersStudent, weekGoal, weekCount, todayTitle } from "./state.js";
+// Pause du suivi (NC-07, NC-08) : jours neutres, échéances suspendues, historique des pauses, mots de la pause.
+export { pauseStart, pausesOf, offIn, breaksOf, resumedOn, dueSuspended, monthlyDues, suspendedDues, nextAskedDue, pauseWhy } from "./pause.js";
+export { receiptsFor, canUndo, agendaTexts, isSafetyAdaptation, doneOnReplacement, isSupersededReplacement } from "./decisions.js";
+export { autopilot, SAVED_MINUTES, BILAN_REVIEW_MINUTES, bilansReviewMinutes } from "./autopilot.js";
 export { cycleInfo, coachCycleView } from "./cycle.js";
-export { doneOf } from "./words.js";
+export { doneOf, plannedWord, laSeance, EFFORT_WORDS, effortWord, effortWordLow } from "./words.js";
+// Records d'une séance ou d'une journée, chacun cité : carte « Bravo », fiche et fil disent la même chose (NC-09).
+export { recordsOfSets, recordsOfDay, recordsList, recordsSentence, recordsWord } from "./records.js";
+// « Bonjour » ou « Bonsoir » selon l'heure, la même règle pour le coach et l'élève (NC-11).
+export { greeting } from "./words.js";
+// Première séance d'un invité pas encore arrivé (version découverte comprise), calculée comme l'agenda.
+export { firstSessionPreview } from "./preview.js";
+// Forfait : compte (absences décomptées comprises) et fin (agenda, sinon estimation), les mêmes partout.
+export { forfaitUsage, forfaitUsedText, forfaitEndFor } from "./forfait.js";
 export {
   saveReadiness, setSick, answerRecovery, startSession, logSet, logSets, updateSet, removeSet, substituteItem, reportPain, finishSession,
   abandonSession, END_REASONS, logWeight, logMeal, removeMeal, setHabit, logCycle, setCycleSettings, sendMessage, react, markSeen,
@@ -33,7 +45,7 @@ export {
   markPaid, addPayment, setBilling, renewForfait, syncBilling, DUE_CATCHUP, addNote, removeNote, setClientStatus, updateClient, addClient, logSessionForClient,
   setCoachRules, setCoach, syncWorld, tick, resolveCard, COMMANDS, run, canStartSession, canFinishSession, propagationPreview, templateOf,
   prepareCheckin, inviteCode, clearCycleDays, unreact, logFreeSet, removeFreeSet,
-  reportAlert, withdrawAlert, clearHealth, clearanceEventText, leaveCoach, soloWorldFrom, broadcast, startNextProgram, cancelNextProgram, startNextProgramNow,
+  reportAlert, withdrawAlert, clearHealth, clearanceEventText, talkHealth, talkEventText, stoppedToday, leaveCoach, soloWorldFrom, broadcast, startNextProgram, cancelNextProgram, startNextProgramNow,
   moveSession, unmoveSession, moveOptions, moveBack, MOVE_DAYS,
 } from "./commands.js";
 // Paiements corrigés ou supprimés, modes de règlement, notes privées modifiées (fiche élève, Activité).

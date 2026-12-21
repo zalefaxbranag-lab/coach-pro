@@ -7,7 +7,7 @@ import { haptic } from "../../lib/haptics.js";
 import { fmtDM, fmtClock } from "../../lib/dates.js";
 import { signed, eur } from "../../lib/format.js";
 import { store } from "../../lib/store.js";
-import { clientOf, agendaFor, draftFor, todayFor, doneOf, programProgress, todayOf } from "../../engine/index.js";
+import { clientOf, agendaFor, draftFor, todayFor, doneOf, programProgress, todayOf, decisionTitle, todayTitle, planWords } from "../../engine/index.js";
 import { Avatar, Button, Status } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
@@ -62,8 +62,8 @@ export function QueuePreview({ w, card, now, base }) {
       : plan && html`<div class="ca-plan">
           <span class=${`tile ${planTone}`} aria-hidden="true"><${Icon} name=${planIcon} /></span>
           <div class="grow stack" style="--gap:2px">
-            <span class="strong clamp2">${plan.kind === "faite" ? `Séance faite aujourd'hui : ${plan.name || "séance"}` : plan.kind === "seance" ? `Prévu aujourd'hui : ${plan.name || "séance"}` : plan.sick ? "Malade : repos aujourd'hui" : "Repos aujourd'hui"}</span>
-            ${plan.kind === "seance" && html`<span class="small sub">${plan.setsDone ? doneOf(plan.setsDone, plan.setsPlanned, "série") : `${plan.setsPlanned} ${plan.setsPlanned > 1 ? "séries prévues" : "série prévue"}`}</span>`}
+            <span class="strong clamp2">${plan.kind === "faite" ? `Séance faite aujourd'hui : ${plan.name || "séance"}` : plan.kind === "seance" ? (plan.agenda.today.kind === "seance" ? todayTitle(plan.agenda.today, plan.date, plan.agenda.next) : `Prévu aujourd'hui : ${plan.name || "séance"}`) : plan.agenda.today.paused ? todayTitle(plan.agenda.today, plan.date, plan.agenda.next) : plan.sick ? "Malade : repos aujourd'hui" : "Repos aujourd'hui"}</span>
+            ${plan.kind === "seance" && html`<span class="small sub">${plan.setsDone ? doneOf(plan.setsDone, plan.setsPlanned, "série") : planWords(plan) || `${plan.setsPlanned} ${plan.setsPlanned > 1 ? "séries prévues" : "série prévue"}`}</span>`}
           </div>
         </div>`}
     ${ag && html`<div class="stack" style="--gap:8px"><span class="ca-h4">Cette semaine</span><${WeekStrip} ag=${ag} /></div>`}
@@ -82,7 +82,7 @@ function DecisionDetail({ w, card }) {
   return html`<ul class="list plain">
     ${list.map(d => html`<li key=${d.id} class="row ca-receipt">
       <span class="tile" aria-hidden="true"><${Icon} name=${decIcon(d.kind)} /></span>
-      <span class="grow stack" style="--gap:3px"><span class="title wrap-any">${d.title}</span>
+      <span class="grow stack" style="--gap:3px"><span class="title wrap-any">${decisionTitle(d)}</span>
         <span class="subline wrap-any">${asSeenBy(d.why, firstNameOf(w, d.clientId))}</span>
         ${d.rule && html`<span class="ca-rule"><${Icon} name="sliders-horizontal" /><span>${d.rule}</span></span>`}</span>
     </li>`)}

@@ -1,9 +1,10 @@
 // @ts-check
 /* Écran de partage d'une invitation : carte aux couleurs du coach avec le QR code (lien qui reconstruit la démo sur
-   l'autre téléphone), WhatsApp, SMS, copie du lien, message modifiable, et « Voir ce que reçoit {Prénom} ».
+   l'autre téléphone), WhatsApp, SMS, copie du lien, message modifiable, sa première séance (version découverte), et
+   « Voir ce que reçoit {Prénom} » : un aperçu dans une feuille, par-dessus l'invitation, qu'on ferme d'un geste.
    L'état « arrivé » se met à jour tout seul dès que l'élève a fini son accueil ; en démo, « Simuler son arrivée »
-   le montre sans deuxième téléphone. */
-import { html, useState, useSeeded } from "../../lib/html.js";
+   le montre sans deuxième téléphone. « {Prénom} a commencé : démarrer le suivi » (fiche) : `StartFollowButton`. */
+import { html, useState, useSeeded, useMemo } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { store, useWorld, useNow } from "../../lib/store.js";
 import * as E from "../../engine/index.js";
@@ -16,8 +17,10 @@ import { useToast } from "../../ui/screen.js";
 import { inviteLink, storedWelcome, NO_TEMPLATE } from "../shared/invite-link.js";
 import { presetOf } from "../student/onboarding-solo.js";
 import { pickStudent } from "../shared/demo-bar.js";
-import { LEVEL_INFO, goalLabel, inviteMessage, withLink, knownFirst, nutritionOf, simulateArrival, DEMO_ARRIVAL_NAME } from "./invite-data.js";
+import { LEVEL_INFO, goalLabel, inviteMessage, withLink, knownFirst, nutritionOf, simulateArrival, DEMO_ARRIVAL_NAME, discoveryOf, discoveryText, startFollow } from "./invite-data.js";
 import { nb } from "./activity-data.js";
+import { deNom } from "./queue-logic.js";
+import { InvitePeek } from "./invite-peek.js";
 
 /** @param {{ base: string, id: string }} props */
 export function InviteShare({ base, id }) {
@@ -32,6 +35,8 @@ export function InviteShare({ base, id }) {
   const [own, setOwn] = useSeeded(id, () => /** @type {string|null} */ (null));
   const [showLink, setShowLink] = useState(false);
   const [looking, setLooking] = useState(false);
+  // Aperçu de ce que reçoit l'élève : une feuille par-dessus l'invitation (« Fermer l'aperçu », geste retour).
+  const [peek, setPeek] = useState(false);
   const word = coach?.word || "élève";
   const program = c ? E.programFor(w, c.id) : null;
   const first = c ? knownFirst(c) : "";
@@ -44,6 +49,8 @@ export function InviteShare({ base, id }) {
     code: c.invite?.code, welcome: storedWelcome(c),
   }) : "";
   const msg = own ?? (c ? inviteMessage(first, link, !!program) : "");
+  // Sa première séance, si c'est une version découverte : les chiffres que l'élève verra (moteur).
+  const disco = useMemo(() => (c ? discoveryOf(w, c.id, now) : null), [w, c && c.id, Math.floor(now / 60000)]);
 
   if (!c || !coach) {
     return html`<div class="scroll">
@@ -75,9 +82,8 @@ export function InviteShare({ base, id }) {
   };
   const viewAs = () => {
     haptic("tap");
-    pickStudent(c.id);
-    if (presenting) setLooking(true);
-    else nav.go("/eleve");
+    // Mode présentation : le téléphone de l'élève est déjà à droite. Sinon : l'aperçu, sans quitter l'invitation.
+    if (presenting) { pickStudent(c.id); setLooking(true); } else setPeek(true);
   };
   const arrive = () => {
     const t = Date.now();
@@ -115,6 +121,7 @@ export function InviteShare({ base, id }) {
                 </div>
                 ${demo && html`<${Button} kind="secondary" size="s" icon="play" class="cc-arrival-sim" onClick=${arrive}>Simuler son arrivée (démo)<//>`}`}
           </div>
+          ${disco && html`<p class="small cc-disco"><${Icon} name="sparkles" size=${16} /><span>${nb(discoveryText(disco, who))}</span></p>`}
         </div>
 
         <div class="stack" style="--gap:14px">
@@ -149,5 +156,28 @@ export function InviteShare({ base, id }) {
         </div>
       </div>
     </div>
+    <${InvitePeek} open=${peek && !presenting} clientId=${c.id} who=${who} onClose=${() => setPeek(false)} />
   </div>`;
+}
+
+/**
+ * « {Prénom} a commencé : démarrer le suivi » (bloc « Invitation envoyée » de la fiche) : l'élève a ouvert son lien sur
+ * son téléphone, mais rien ne remonte sans serveur (V1). Le programme démarre et la première échéance tombe ce jour-là
+ * (`startFollow`) ; annulable.
+ * @param {{ client: import("../../lib/types.js").Client, who: string }} props who : prénom, ou « ton élève »
+ */
+export function StartFollowButton({ client, who }) {
+  const toast = useToast();
+  const b = client.billing;
+  const paid = !!b && b.price > 0 && (b.formula === "mensuel" || b.formula === "forfait");
+  const start = () => {
+    const t = Date.now();
+    const token = store.update(`Suivi ${deNom(who)} démarré`, x => startFollow(x, client.id, t));
+    if (!token) { toast("Le suivi n'a pas pu démarrer. Réessaie.", { tone: "danger" }); return; }
+    haptic("success");
+    const what = !paid ? "son programme commence aujourd'hui" : b && b.formula === "forfait" ? "programme et paiement du forfait aujourd'hui" : "programme et première échéance aujourd'hui";
+    toast(`Suivi ${deNom(who)} démarré : ${what}.`, { tone: "ok", undo: () => store.revert(token) });
+  };
+  const label = `${who[0].toUpperCase()}${who.slice(1)} a commencé : démarrer le suivi`;
+  return html`<${Button} kind="secondary" icon="play" onClick=${start} label=${label}><span class="clamp2">${label}</span><//>`;
 }

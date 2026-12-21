@@ -1,7 +1,7 @@
 // @ts-check
 /* Fiche élève : le fil (messages, notes vocales, photos, réactions, événements de l'app) et la réponse du coach
    (texte, copilote, note vocale). */
-import { html, useState, useEffect, useMemo, useRef } from "../../lib/html.js";
+import { html, useState, useEffect, useLayoutEffect, useMemo, useRef } from "../../lib/html.js";
 import { store, getBlob } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtTime, fmtDayRel, fmtClock, dayKey } from "../../lib/dates.js";
@@ -13,6 +13,7 @@ import { useToast } from "../../ui/screen.js";
 import { VoicePlayer } from "./client-voice.js";
 import { useReply, undoSend } from "./queue-reply.js";
 import { groupBy, openQuestion } from "./queue-logic.js";
+import { useWide } from "./queue-data.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -108,6 +109,15 @@ export function ThreadSection({ w, client, now, focusKey = 0 }) {
   const pending = useMemo(() => openQuestion(w, client.id, now), [w, client.id, Math.floor(now / 60000)]);
   const draft = useMemo(() => (pending ? draftFor(w, pending, now) : ""), [pending && pending.id]);
   const boxRef = useRef(/** @type {HTMLDivElement|null} */ (null));
+  const rootRef = useRef(/** @type {HTMLDivElement|null} */ (null));
+  const listRef = useRef(/** @type {HTMLDivElement|null} */ (null));
+  // Grand écran : le fil est une colonne qui défile seule, ouverte sur les derniers messages (CR-21).
+  const wide = useWide(rootRef);
+  const lastId = useMemo(() => {
+    let last = null;
+    for (const m of w.messages || []) if (m && m.clientId === client.id && m.at <= now && (!last || m.at >= last.at)) last = m;
+    return last ? last.id : "";
+  }, [w.messages, client.id, now]);
   const r = useReply({
     w, clientId: client.id, now, intent: "repondre", draft, card: pending, label: `Message à ${first}`,
     placeholder: `Écris à ${first}…`, rows: 3, sendLabel: "Envoyer",
@@ -132,8 +142,26 @@ export function ThreadSection({ w, client, now, focusKey = 0 }) {
     const ta = /** @type {HTMLTextAreaElement|null} */ (el.querySelector("textarea"));
     if (ta) setTimeout(() => ta.focus({ preventScroll: true }), 250);
   }, [focusKey]);
-  return html`<div class="stack" style="--gap:14px">
-    <${ThreadList} w=${w} client=${client} now=${now} />
+  // À l'ouverture et à chaque nouveau message (déplacement de séance compris) : le fil descend au dernier message.
+  // « Voir les messages précédents » ne change pas le dernier : la lecture reste où elle est.
+  useLayoutEffect(() => {
+    const el = listRef.current;
+    if (!el || !wide) return;
+    el.scrollTop = el.scrollHeight;
+  }, [lastId, wide]);
+  // Téléphone : l'onglet Fil s'ouvre aussi sur les derniers messages, juste au-dessus de la réponse (les onglets
+  // restent collés en haut). « Écrire à … » (focusKey) centre déjà la réponse : rien à faire de plus.
+  useLayoutEffect(() => {
+    const box = boxRef.current;
+    const screen = box && box.closest(".screen");
+    if (!box || !screen || screen.clientWidth >= 900 || focusKey) return;
+    try { box.scrollIntoView({ block: "end" }); } catch { /* rien */ }
+  }, []);
+  return html`<div class="stack" style="--gap:14px" ref=${rootRef}>
+    <div class=${`ca-thread-box${wide ? " wide" : ""}`} ref=${listRef} role=${wide ? "region" : undefined} tabindex=${wide ? "0" : undefined}
+        aria-label=${wide ? `Messages avec ${first}` : undefined}>
+      <${ThreadList} w=${w} client=${client} now=${now} />
+    </div>
     <div class="card pad ca-composer" ref=${boxRef}>
       ${pending && html`<p class="xs muted ca-mb8"><${Icon} name="clock" class="ca-inline" />${first} attend ta réponse : un modèle est prêt.</p>`}
       ${r.body}

@@ -7,8 +7,10 @@ import { haptic } from "../../lib/haptics.js";
 import { fmtTime, fmtAgo, fmtDuration, dayShort, weekday, fmtShort, fmtDayRel, tsAt } from "../../lib/dates.js";
 import { kg as fmtKg, num, plural, eur } from "../../lib/format.js";
 import {
-  todayFor, sessionInProgress, daysOf, tzOf, agendaFor, receiptsFor, undoDecision, dayWord, weightSeries, doneOf, clientOf, nutritionModeOf,
-  programFor, todayOf, logSessionForClient, painAnswered, activeMinutes, moveOptions, aJour, deJour,
+  todayFor, sessionInProgress, daysOf, tzOf, agendaFor, receiptsFor, undoDecision, dayWord, weightSeries, clientOf, nutritionModeOf,
+  programFor, todayOf, logSessionForClient, painAnswered, activeMinutes, moveOptions, aJour, deJour, firstSessionPreview, plannedWord, decisionTitle, effortWordLow, inPersonOn,
+  todayTitle,
+  logSetCounts, setsWords, warmWord, planWords, liveWords, // comptes d'une séance, les mêmes que chez l'élève (NE-06, NC-06)
 } from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
 import { zoneLabel } from "../../domain/zones.js";
@@ -17,8 +19,10 @@ import { WeekDots } from "../../ui/charts.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
-import { asSeenBy, nothingLine, keepUnits, deNom } from "./queue-logic.js";
+import { asSeenBy, nothingLine, keepUnits, deNom, LEVEL_LABEL } from "./queue-logic.js";
 import { MoveSheet } from "../shared/move-sheet.js";
+import { recordsOfSets, recordsList } from "../../engine/index.js";
+import { cap } from "../../lib/format.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -49,15 +53,15 @@ export function LiveSession({ w, client, now, limit = 6 }) {
   const names = new Map((plan ? plan.items : []).map(it => [it.itemId, it.name]));
   const sets = [...(live.log.sets || [])].sort((a, b) => b.at - a.at).slice(0, limit);
   const subs = (plan ? plan.substitutions : []).slice(-2);
-  const ratio = live.setsPlanned ? live.setsDone / live.setsPlanned : 0;
+  const lw = liveWords(live); // séries de travail, comme l'en-tête de l'élève (NE-06)
   return html`<div class="ca-live" aria-live="polite">
     <div class="between">
       <span class="hstack" style="--gap:8px"><span class="ca-livedot" aria-hidden="true"></span><span class="strong">En séance · ${live.name}</span></span>
       <span class="xs muted tnum">depuis ${fmtTime(live.startedAt, tzOf(client))}</span>
     </div>
     <div class="stack mt8" style="--gap:6px">
-      <${ProgressBar} value=${ratio} tone="ok" label=${doneOf(live.setsDone, live.setsPlanned, "série")} />
-      <span class="xs tnum sub">${doneOf(live.setsDone, live.setsPlanned, "série")}</span>
+      <${ProgressBar} value=${lw.value} tone="ok" label=${lw.text} />
+      <span class="xs tnum sub">${lw.text}</span>
     </div>
     ${sets.length > 0 && html`<ol class="ca-sets" aria-label="Dernières séries">
       ${sets.map(s => {
@@ -79,13 +83,13 @@ export function LiveSession({ w, client, now, limit = 6 }) {
 
 /**
  * Séance faite aujourd'hui : récapitulatif.
- * @param {{ log: SessionLog, client: Client }} props
+ * @param {{ w: World, log: SessionLog, client: Client }} props
  */
-function DoneRecap({ log, client }) {
+function DoneRecap({ w, log, client }) {
   const sets = log.sets || [];
   const tonnage = sets.reduce((s, x) => s + (Number.isFinite(x.kg) && Number.isFinite(x.reps) ? /** @type {number} */ (x.kg) * /** @type {number} */ (x.reps) : 0), 0);
   const min = log.endedAt && log.startedAt ? activeMinutes(log) : null; // temps actif : une séance oubliée ouverte ne dure pas des heures
-  const prs = sets.filter(s => s.pr);
+  const prs = recordsOfSets(sets); // un par exercice, chacun cité : même source que la carte « Bravo » et le fil (NC-09)
   return html`<div class="ca-done">
     <div class="between">
       <span class="hstack" style="--gap:8px"><${Icon} name="circle-check" class="ca-ok" /><span class="strong clamp1">${log.status === "abandonnee" ? "Séance arrêtée" : "Séance faite"} · ${log.name}</span></span>
@@ -93,12 +97,12 @@ function DoneRecap({ log, client }) {
     </div>
     <div class="ca-chips mt8">
       ${min && html`<span class="ca-pill tnum"><${Icon} name="clock" />${fmtDuration(min)}</span>`}
-      <span class="ca-pill tnum"><${Icon} name="layers" />${plural(sets.length, "série")}</span>
+      ${sets.length > 0 && html`<span class="ca-pill tnum"><${Icon} name="layers" />${setsWords(logSetCounts(w, client.id, log), warmWord(log))}</span>`}
       ${tonnage > 0 && html`<span class="ca-pill tnum"><${Icon} name="dumbbell" />${num(Math.round(tonnage), 0)} kg soulevés</span>`}
-      ${Number.isFinite(log.rpe) && html`<span class="ca-pill tnum"><${Icon} name="activity" />Effort ${log.rpe}/10</span>`}
+      ${Number.isFinite(log.rpe) && html`<span class="ca-pill tnum"><${Icon} name="activity" />Effort ${log.rpe}/10 · ${effortWord(log.rpe)}</span>`}
       ${log.by === "coach" && html`<span class="ca-pill"><${Icon} name="users" />En présentiel</span>`}
     </div>
-    ${prs.length > 0 && html`<p class="small mt8"><${Badge} tone="ok" icon="trophy">${prs.length > 1 ? `${prs.length} records` : "Record"}<//> ${prs.slice(0, 2).map(s => `${exName(s.exerciseId)} ${setText(s)}`).join(", ")}</p>`}
+    ${prs.length > 0 && html`<p class="small mt8"><${Badge} tone="ok" icon="trophy">${prs.length > 1 ? `${prs.length} records` : "Record"}<//> ${cap(recordsList(prs))}</p>`}
     ${log.note && html`<blockquote class="ca-quote mt8"><p class="pre wrap-any">${log.note}</p></blockquote>`}
   </div>`;
 }
@@ -110,16 +114,45 @@ const FormLine = ({ icon, label, tone }) => html`<span class=${`ca-form${tone ? 
 export const NotShared = ({ text }) => html`<${Notice} icon="lock">${text}<//>`;
 
 /**
- * Section « Aujourd'hui ». `waiting` : invitation pas encore ouverte, rien n'est prévu avant son arrivée.
+ * Version courte d'une séance (moteur : `discovery`, `express`), dite pareil dans « Aujourd'hui » et dans la semaine.
+ * La durée n'est pas répétée ici : « Aujourd'hui » la donne, calculée par le moteur.
+ * @param {{ discovery?: boolean, express?: boolean }} x
+ */
+export const shortWords = x => (x.discovery ? "version découverte (1re séance)" : x.express ? "version express (reprise en douceur)" : "");
+
+/**
+ * Ce qui attend un invité à son arrivée, d'après le moteur (`firstSessionPreview` : même calcul que l'agenda). Version
+ * découverte (niveau Essentiel, CB-13) : « Dès que Nadia ouvre l'invitation, sa première séance l'attend en version
+ * découverte, plus courte, car Nadia est au niveau Essentiel : Séance A en 20 min au lieu de 40 min (un échauffement,
+ * puis 3 exercices). La séance entière viendra la fois suivante. » Aucun chiffre écrit à la main.
+ * @param {string} f prénom (ou « ton élève ») @param {import("../../engine/preview.js").FirstSession|null} pv
+ * @param {string} [level] niveau en mots (« Essentiel »)
+ */
+export function waitingLine(f, pv, level = "Essentiel") {
+  const que = /^[aeiouyhàâäéèêëîïôöùûü]/i.test(f) ? "qu'" : "que ";
+  if (!pv) return `Sa première séance l'attend dès ${que}${f} ouvre l'invitation.`;
+  const des = `Dès ${que}${f} ouvre l'invitation`;
+  const dur = pv.minutes ? fmtDuration(pv.minutes) : "";
+  if (pv.discovery) {
+    const instead = dur && pv.fullMinutes && pv.minutes && pv.fullMinutes > pv.minutes ? ` au lieu de ${fmtDuration(pv.fullMinutes)}` : "";
+    return `${des}, sa première séance l'attend en version découverte, plus courte, car ${f} est au niveau ${level} : ${pv.name}${dur ? ` en ${dur}${instead}` : ""} (un échauffement, puis ${plural(pv.exercises, "exercice")}). La séance entière viendra la fois suivante.`;
+  }
+  return `${des}, sa première séance l'attend : ${pv.name}${dur ? `, ${dur}` : ""}.`;
+}
+
+/**
+ * Section « Aujourd'hui ». `waiting` : invitation pas encore ouverte, rien n'est prévu avant son arrivée ; on dit ce qui
+ * l'attendra (sa première séance, en version découverte pour un élève Essentiel).
  * @param {{ w: World, client: Client, now: number, waiting?: boolean }} props
  */
 export function TodaySection({ w, client, now, waiting = false }) {
   if (!waiting) return html`<${TodayBody} w=${w} client=${client} now=${now} />`;
   const f = (!client.provisionalName && client.firstName) || "ton élève";
+  const pv = firstSessionPreview(w, client.id, now);
   return html`<div class="ca-plan">
     <span class="tile neutral" aria-hidden="true"><${Icon} name="send" /></span>
     <div class="grow stack" style="--gap:2px"><span class="strong">Rien de prévu avant son arrivée</span>
-      <span class="small sub">Sa première séance l'attend dès ${/^[aeiouyhàâäéèêëîïôöùûü]/i.test(f) ? "qu'" : "que "}${f} ouvre l'invitation.</span></div>
+      <span class="small sub">${waitingLine(f, pv, LEVEL_LABEL[client.level] || "Essentiel")}</span></div>
   </div>`;
 }
 
@@ -144,25 +177,30 @@ function TodayBody({ w, client, now }) {
   /** @type {any} */
   let session = null;
   if (live) session = html`<${LiveSession} w=${w} client=${client} now=${now} />`;
-  else if (done.length) session = html`<div class="stack" style="--gap:10px">${done.map(l => html`<${DoneRecap} key=${l.id} log=${l} client=${client} />`)}</div>`;
+  else if (done.length) session = html`<div class="stack" style="--gap:10px">${done.map(l => html`<${DoneRecap} key=${l.id} w=${w} log=${l} client=${client} />`)}</div>`;
   else if (plan && plan.kind === "seance") {
     // Forme du jour non partagée : la séance adaptée se dit sans sa cause (ni « forme basse », ni « douleur »).
     const formShared = consent.forme !== false;
     const mode = plan.mode === "prudente" ? (formShared ? "mode prudent (douleur signalée)" : "version adaptée aujourd'hui")
       : plan.mode === "legere" ? (formShared ? "version légère (forme basse)" : "version légère (adaptée aujourd'hui)") : "";
+    // Ce que voit l'élève, d'après l'agenda (NC-05) : « Première séance prévue demain (Séance C), possible dès
+    // aujourd'hui » un jour de repos, « Rattrapage possible aujourd'hui : … », sinon « Prévu aujourd'hui : … ».
+    const head = plan.agenda.today.kind === "seance" ? todayTitle(plan.agenda.today, plan.date, plan.agenda.next) : `Prévu aujourd'hui : ${plan.name || "séance"}`;
     session = html`<div class="ca-plan">
       <span class="tile" aria-hidden="true"><${Icon} name="dumbbell" /></span>
       <div class="grow stack" style="--gap:2px">
-        <span class="strong clamp1">Prévu aujourd'hui : ${plan.name || "séance"}</span>
-        <span class="small sub">${[plan.minutes ? `environ ${fmtDuration(plan.minutes)}` : "", plural(plan.setsPlanned, "série"), plan.discovery ? "version découverte (1re séance)" : plan.express ? "version express (reprise en douceur)" : "", mode].filter(Boolean).join(" · ")}</span>
+        <span class="strong clamp2">${head}</span>
+        <span class="small sub">${[plan.minutes ? `environ ${fmtDuration(plan.minutes)}` : "", planWords(plan), shortWords(plan), mode].filter(Boolean).join(" · ")}</span>
       </div>
     </div>`;
   } else if (plan && plan.sick) session = html`<div class="ca-plan"><span class="tile neutral" aria-hidden="true"><${Icon} name="moon" /></span><span class="strong">${first} est malade : repos aujourd'hui.</span></div>`;
   else if (plan) {
     const nx = plan.agenda && plan.agenda.next;
+    // Suivi en pause : « Suivi en pause : rien de prévu aujourd'hui » (la date de reprise est dite en haut de la fiche).
+    const paused = !!plan.agenda.today.paused;
     session = html`<div class="ca-plan">
-      <span class="tile neutral" aria-hidden="true"><${Icon} name="moon" /></span>
-      <div class="grow stack" style="--gap:2px"><span class="strong">Repos aujourd'hui</span>
+      <span class="tile neutral" aria-hidden="true"><${Icon} name=${paused ? "circle-pause" : "moon"} /></span>
+      <div class="grow stack" style="--gap:2px"><span class="strong">${paused ? todayTitle(plan.agenda.today, plan.date, nx) : "Repos aujourd'hui"}</span>
         ${nx && html`<span class="small sub">Prochaine séance ${dayWord(nx.date, date)} : ${nx.name}</span>`}</div>
     </div>`;
   }
@@ -258,8 +296,8 @@ function MealsBody({ nut }) {
 
 /* ---------------- « Séance faite avec moi » (présentiel) ---------------- */
 
-/** Mot de l'effort ressenti (échelle 1 à 10). @param {number} v */
-export const effortWord = v => (v <= 4 ? "facile" : v <= 6 ? "modéré" : v <= 8 ? "dur" : v === 9 ? "très dur" : "maximal");
+/** Mot de l'effort ressenti (échelle 1 à 10) : l'échelle unique du moteur, celle que l'élève touche (EN-05). @param {number} v */
+export const effortWord = v => effortWordLow(v);
 
 /**
  * Séances notables pour une date : celle prévue par l'agenda, sinon la première du programme.
@@ -377,25 +415,73 @@ export function LogSessionSheet({ w, clientId, date, now, onClose, onDone }) {
   <//>`;
 }
 
-/** Statut d'un jour d'agenda en mots + icône + ton. @param {import("../../engine/agenda.js").AgendaDay} d */
-export function dayStatus(d) {
+/**
+ * Statut d'un jour d'agenda en mots + icône + ton. Rythme libre (`mode` « souple ») : une séance à venir est
+ * « Suggérée », pas « Prévue » (l'élève choisit ses jours ; même mot que chez l'élève, `plannedWord`). La version
+ * courte (découverte, express) se lit sous le nom de la séance (`shortWords`), pas dans le statut.
+ * @param {import("../../engine/agenda.js").AgendaDay} d @param {string} [mode] rythme de l'agenda
+ */
+export function dayStatus(d, mode) {
   if (d.inProgress) return { word: "En cours", icon: "dumbbell", tone: "info" };
   if (d.sick) return { word: "Malade", icon: "moon", tone: "neutral" };
   if (d.status === "faite") return { word: d.abandoned ? "Arrêtée" : d.by === "coach" ? "Faite (présentiel)" : "Faite", icon: "circle-check", tone: "ok" };
+  // Pause du suivi : rien n'était prévu (src/engine/pause.js).
+  if (d.paused) return { word: "En pause", icon: "circle-pause", tone: "neutral" };
+  // Avant la toute première séance : rien n'était commencé, rien de manqué (l'élève y voit « Repos », EN-14).
+  if (d.before && d.status === "manquee") return { word: "Avant la 1re séance", icon: "circle-dot", tone: "neutral" };
   if (d.status === "manquee") return { word: "Manquée", icon: "circle-x", tone: "danger" };
   if (d.status === "aujourdhui") return { word: "Aujourd'hui", icon: "circle-dot", tone: "accent" };
-  if (d.status === "prevue") return { word: d.optional ? "Rattrapage possible" : d.discovery ? "Découverte prévue (20 min)" : d.express ? "Express prévue" : "Prévue", icon: "calendar", tone: "neutral" };
+  if (d.status === "prevue") return { word: d.optional ? "Rattrapage possible" : plannedWord(mode), icon: "calendar", tone: "neutral" };
   if (d.movedTo) return { word: "Déplacée", icon: "calendar-clock", tone: "neutral" };
   return { word: "Repos", icon: "moon", tone: "neutral" };
 }
 
-/** Pastilles de la semaine (lundi → dimanche). @param {{ ag: import("../../engine/agenda.js").Agenda }} p */
-export function WeekStrip({ ag }) {
-  const days = ag.week.map(d => ({
-    date: d.date, label: dayShort(weekday(d.date)).slice(0, 1).toUpperCase(), title: fmtShort(d.date),
-    status: /** @type {'faite'|'manquee'|'prevue'|'repos'|'aujourdhui'} */ (d.date === ag.date && d.status !== "faite" && d.status !== "manquee" ? "aujourdhui" : d.status === "faite" || d.status === "manquee" || d.status === "prevue" ? d.status : d.kind === "seance" ? "prevue" : "repos"),
-  }));
-  return html`<${WeekDots} days=${days} />`;
+/**
+ * Séance en présentiel ce jour-là : la règle commune du moteur (`inPersonOn`) ; une séance déplacée garde le présentiel
+ * de son jour d'origine. La même que la feuille de déplacement (`moveOptions(…).inPerson`) et que l'agenda ; vérifiée
+ * contre `moveOptions` dans les tests.
+ * @param {Client} client @param {import("../../engine/agenda.js").AgendaDay} d
+ */
+export function inPersonOf(client, d) {
+  if (!client || d.kind !== "seance") return false;
+  return inPersonOn(client, d.date, d.movedFrom || null);
+}
+
+/**
+ * Pastilles de la semaine (lundi → dimanche) : celles des jours affichés (`days`, la semaine en cours par défaut ; « La
+ * suivante » : la semaine prochaine, sans « aujourd'hui »). Rythme libre : contour en tirets, « suggérée ».
+ * @param {{ ag: import("../../engine/agenda.js").Agenda, days?: import("../../engine/agenda.js").AgendaDay[], label?: string }} p
+ */
+export function WeekStrip({ ag, days, label }) {
+  const souple = !!ag.schedule && ag.schedule.mode === "souple";
+  const dots = (days || ag.week).map(d => {
+    /** @type {'faite'|'manquee'|'prevue'|'suggeree'|'repos'|'aujourdhui'} */
+    let status = d.date === ag.date && d.status !== "faite" && d.status !== "manquee" ? "aujourdhui" : d.status === "faite" || d.status === "manquee" || d.status === "prevue" ? d.status : d.kind === "seance" ? "prevue" : "repos";
+    // Avant la toute première séance : rien de manqué (comme chez l'élève).
+    if (status === "manquee" && d.before) status = "repos";
+    if (status === "prevue" && souple && !d.optional) status = "suggeree";
+    return { date: d.date, label: dayShort(weekday(d.date)).slice(0, 1).toUpperCase(), title: fmtShort(d.date), status };
+  });
+  return html`<${WeekDots} days=${dots} label=${label} />`;
+}
+
+/**
+ * La phrase sous la semaine : ce que le coach peut en faire, seulement quand elle a un objet. Jours fixes avec une
+ * séance à déplacer : « Un empêchement ? … » ; rythme libre : l'élève choisit ses jours, rien à déplacer ; suivi en pause
+ * ou terminé : rien n'est prévu. Sinon (rien à déplacer cette semaine) : rien.
+ * @param {Client} client @param {import("../../engine/agenda.js").Agenda} ag @param {boolean} movable
+ * @returns {{ kind: 'move'|'libre'|'pause'|'fin', text: string }|null}
+ */
+export function weekNote(client, ag, movable) {
+  const f = (!client.provisionalName && client.firstName) || "ton élève";
+  if (client.status === "en_pause") return { kind: "pause", text: "Suivi en pause : rien n'est prévu d'ici la reprise, rien à déplacer." };
+  if (client.status === "termine") return { kind: "fin", text: "Suivi terminé : plus rien n'est prévu." };
+  if (ag.schedule.mode === "souple") {
+    const per = ag.schedule.perWeek || 0;
+    return { kind: "libre", text: `Rythme libre : ${f} choisit ses jours${per > 0 ? ` (${plural(per, "séance")} par semaine)` : ""}, rien à déplacer.` };
+  }
+  // Texte lu par un lecteur d'écran ; à l'écran, l'icône du bouton remplace « Déplacer ».
+  return movable ? { kind: "move", text: "Un empêchement ? Touche « Déplacer » pour déplacer une séance à un autre jour." } : null;
 }
 
 const DEC_ICON = { seance_decalee: "calendar-clock", seance_sautee: "calendar-x", rattrapage_propose: "calendar-check", seance_retiree: "calendar-x",
@@ -418,55 +504,73 @@ export function WeekSection({ w, client, now }) {
   /** @param {import("../../lib/types.js").Decision} d */
   const undo = d => {
     const t = Date.now();
-    const token = store.update(`Annuler : ${d.title}`, x => undoDecision(x, { decisionId: d.id, by: "coach" }, t));
+    const token = store.update(`Annuler : ${decisionTitle(d)}`, x => undoDecision(x, { decisionId: d.id, by: "coach" }, t));
     if (!token) { toast("Cette décision ne peut plus être annulée.", { tone: "danger" }); return; }
     haptic("success");
     toast("Décision annulée : l'agenda est revenu comme avant.", { tone: "ok", undo: () => store.revert(token) });
   };
   // Semaine prochaine (lundi → dimanche suivants) : pour déplacer une séance qui vient après dimanche.
   const nextWeek = ag.days.filter(d => d.date > ag.week[6].date).slice(0, 7);
-  const shown = later && nextWeek.length ? nextWeek : ag.week;
   const fixed = ag.schedule.mode === "fixe";
+  const isLater = fixed && later && nextWeek.length > 0;
+  const shown = isLater ? nextWeek : ag.week;
+  const rows = shown.map(d => ({ d,
+    canMove: fixed && d.kind === "seance" && (d.status === "prevue" || d.status === "aujourdhui") && !d.optional && !d.inProgress
+      && !!moveOptions(w, client.id, d.date, now, "coach") }));
+  // La phrase sous la semaine n'apparaît que si elle a un objet (une séance à déplacer, un rythme libre, une pause).
+  const note = weekNote(client, ag, rows.some(r => r.canMove));
   return html`<div class="stack" style="--gap:14px">
-    <${WeekStrip} ag=${ag} />
-    ${fixed && nextWeek.length > 0 && html`<${Segmented} label="Semaine affichée" value=${later} onChange=${(/** @type {boolean} */ v) => { haptic("tick"); setLater(v); }}
+    <${WeekStrip} ag=${ag} days=${shown} label=${isLater ? "Semaine prochaine" : "Semaine"} />
+    ${fixed && nextWeek.length > 0 && html`<${Segmented} label="Semaine affichée" value=${isLater} onChange=${(/** @type {boolean} */ v) => { haptic("tick"); setLater(v); }}
       options=${[{ value: false, label: "Cette semaine" }, { value: true, label: "La suivante" }]} />`}
-    <ul class="list ca-agenda" aria-label=${later ? "Agenda de la semaine prochaine" : "Agenda de la semaine"}>
-      ${shown.map(d => {
-        const st = dayStatus(d.date === ag.date && d.status === "prevue" ? { ...d, status: "aujourdhui" } : d);
-        const canMove = fixed && d.kind === "seance" && (d.status === "prevue" || d.status === "aujourdhui") && !d.optional && !d.inProgress
-          && !!moveOptions(w, client.id, d.date, now, "coach");
+    <ul class="list ca-agenda" aria-label=${isLater ? "Agenda de la semaine prochaine" : "Agenda de la semaine"}>
+      ${rows.map(({ d, canMove }) => {
+        // Aujourd'hui, jour de repos où la toute première séance est possible (NC-05) : comme chez l'élève.
+        const st = d.date === ag.date && ag.today.first && d.kind !== "seance" ? { word: "1re séance possible", icon: "calendar", tone: "neutral" }
+          : dayStatus(d.date === ag.date && d.status === "prevue" ? { ...d, status: "aujourdhui" } : d, ag.schedule.mode);
         // Jour quitté : le nom de la séance partie (en gris) et « à jeudi » ; jour d'arrivée : « de lundi ».
         const gone = d.kind !== "seance" && d.movedTo ? ag.days.find(x => x.date === d.movedTo) : null;
         const what = d.kind === "seance" ? d.name || "Séance" : d.movedTo ? (gone && gone.name) || "Séance" : "";
         const moved = d.movedFrom ? deJour(d.movedFrom, ag.date) : d.movedTo ? aJour(d.movedTo, ag.date) : "";
+        const short = d.kind === "seance" && d.status !== "faite" ? shortWords(d) : "";
+        // Hybride : le samedi au club se voit dans la semaine (même règle que la feuille de déplacement).
+        const inPerson = client.format === "hybride" && d.kind === "seance" && (d.status === "prevue" || d.status === "aujourdhui") && inPersonOf(client, d);
+        // Le nom ne se coupe jamais : sur un écran étroit, les étiquettes passent à la ligne sous le nom.
         return html`<li key=${d.date} class=${`row ca-day${d.date === ag.date ? " today" : ""}`}>
           <span class="ca-dayname"><span class="strong">${dayShort(weekday(d.date))}</span><span class="xs muted tnum">${fmtShort(d.date).split(" ").slice(1).join(" ")}</span></span>
-          <span class="grow stack ca-day-what" style="--gap:0">
-            <span class=${`small clamp1${d.movedTo ? " muted" : ""}`}>${what}${d.catchup ? " · rattrapage" : ""}</span>
-            ${moved && html`<span class="xs muted clamp1 ca-moved"><${Icon} name="calendar-clock" /><span class="sr-only">Déplacée </span>${moved}</span>`}
+          <span class="ca-day-main">
+            <span class="stack ca-day-what" style="--gap:0">
+              ${what && html`<span class=${`small ca-day-name${d.movedTo ? " muted" : ""}`}>${what}${d.catchup ? " · rattrapage" : ""}</span>`}
+              ${moved && html`<span class="xs muted ca-moved"><${Icon} name="calendar-clock" /><span><span class="sr-only">Déplacée </span>${moved}</span></span>`}
+              ${short && html`<span class="xs muted ca-short">${short}</span>`}
+            </span>
+            <span class="ca-day-tags">
+              ${inPerson && html`<${Badge} tone="info" icon="users">Présentiel<//>`}
+              <${Status} tone=${st.tone} icon=${st.icon} label=${st.word} />
+            </span>
           </span>
-          <${Status} tone=${st.tone} icon=${st.icon} label=${st.word} />
           ${canMove && html`<button type="button" class="btn ghost ca-tap ca-move" title="Déplacer"
-              aria-label=${`Déplacer ${d.name || "la séance"} ${dayWord(d.date, ag.date) === "aujourd'hui" ? "d'aujourd'hui" : `de ${dayWord(d.date, ag.date)}`}`}
+              aria-label=${`Déplacer ${d.name || "la séance"} ${deJour(d.date, ag.date)}`}
               onClick=${() => { haptic("tick"); setMoving(d.date); }}><${Icon} name="calendar-clock" /></button>`}
         </li>`;
       })}
     </ul>
-    ${fixed && html`<p class="xs muted" style="margin:-6px 0 0">${`Un empêchement ? Touche `}<${Icon} name="calendar-clock" class="ca-inline" />${` pour déplacer une séance à un autre jour.`}</p>`}
+    ${note && html`<p class="xs muted ca-week-note">${note.kind === "move"
+      ? html`${"Un empêchement ? Touche "}<${Icon} name="calendar-clock" class="ca-inline" /><span class="sr-only">« Déplacer »</span>${" pour déplacer une séance à un autre jour."}`
+      : note.text}</p>`}
     ${receipts.length > 0 && html`<div class="stack" style="--gap:8px">
       <h3 class="ca-h4">Ce que l'app a ajusté (7 jours)</h3>
       <ul class="list plain">
         ${receipts.map(r => html`<li key=${r.decision.id} class=${`row ca-receipt${r.decision.status === "annulee" ? " off" : ""}`}>
           <span class=${`tile ${r.decision.status === "annulee" ? "neutral" : ""}`} aria-hidden="true"><${Icon} name=${decIcon(r.decision.kind)} /></span>
           <span class="grow stack" style="--gap:2px">
-            <span class="title ca-dec-title">${r.decision.title}</span>
+            <span class="title ca-dec-title">${decisionTitle(r.decision)}</span>
             <span class="subline clamp3 wrap-any">${asSeenBy(r.text, client.firstName)}</span>
             <span class="xs muted">${r.decision.rule ? `${r.decision.rule} · ` : ""}${fmtAgo(r.decision.at, now)}</span>
             ${(r.canUndo || r.decision.status === "annulee") && html`<span class="ca-decrow-foot">
               ${r.decision.status === "annulee" ? html`<${Status} tone="neutral" icon="undo-2" label="Annulée" />` : html`<span></span>`}
               ${r.canUndo && html`<button type="button" class="btn ghost ca-tap ca-undo" onClick=${() => undo(r.decision)}
-                aria-label=${`Annuler : ${r.decision.title}`}><${Icon} name="undo-2" />Annuler</button>`}
+                aria-label=${`Annuler : ${decisionTitle(r.decision)}`}><${Icon} name="undo-2" />Annuler</button>`}
             </span>`}
           </span>
         </li>`)}

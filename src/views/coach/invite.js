@@ -2,7 +2,9 @@
 /* Inviter un élève (« ton élève est en ligne en 2 minutes ») : un formulaire court (prénom facultatif, objectif,
    lieu d'entraînement, programme suggéré pour cet objectif), le reste replié sous « Plus d'options » avec des valeurs
    par défaut intelligentes (niveau Essentiel, repas selon le niveau) ; puis l'écran de partage (QR code aux couleurs
-   du coach, WhatsApp, SMS, lien) à l'adresse …/inviter?eleve=<id>, pour qu'on puisse y revenir. */
+   du coach, WhatsApp, SMS, lien) à l'adresse …/inviter?eleve=<id>, pour qu'on puisse y revenir. Rien n'est dû avant
+   l'arrivée de l'élève : la première échéance tombe le jour de son arrivée. Sa première séance en version découverte
+   (Essentiel) est dite au coach avec les chiffres que l'élève verra (`discoveryForForm`). */
 import { html, useState, useMemo } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { store, useWorld } from "../../lib/store.js";
@@ -16,7 +18,7 @@ import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import {
   LEVEL_INFO, NUTRITION_INFO, PLACE_INFO, initialForm, suggestTemplate, suggestionHint, placeNote, defaultNutrition, newClientId, createInvite,
-  goalLabel, usualPrice, welcomeText, parsePrice, priceText, startName,
+  goalLabel, usualPrice, welcomeText, parsePrice, priceText, startName, discoveryForForm, discoveryText,
 } from "./invite-data.js";
 import { WELCOME_MAX, defaultWelcome } from "../shared/invite-link.js";
 import { InviteShare } from "./invite-share.js";
@@ -76,6 +78,9 @@ function InviteForm({ base }) {
   const tplHint = tpl
     ? [!tplTouched ? suggestionHint(tpl, f.goal) : "", programSummary(tpl), placeNote(tpl, f.place)].filter(Boolean).join(" · ")
     : "Tu pourras en assigner un depuis sa fiche.";
+  // Première séance en version découverte (Essentiel, à distance) : les chiffres du moteur, ceux que l'élève verra.
+  const disco = useMemo(() => discoveryForForm(store.get(), f, Date.now()), [f.level, f.format, f.templateId, f.place, f.goal]);
+  const who = first || `ton ${word}`;
 
   const create = () => {
     if (!priceOk) { setMore(true); toast("Indique un prix, par exemple 120 ou 59,90.", { tone: "danger" }); return; }
@@ -115,14 +120,16 @@ function InviteForm({ base }) {
               </div>
               <div class="field">
                 <span class="label" id="cc-inv-place">${first ? `Où s'entraîne ${first}${"\u00a0"}?` : `Où s'entraîne ton ${word}${"\u00a0"}?`}</span>
-                <${Segmented} label="Lieu d'entraînement" value=${f.place} onChange=${(/** @type {InviteForm['place']} */ v) => set({ place: v })}
-                  options=${PLACE_INFO.map(o => ({ value: o.value, label: o.label }))} />
+                <div class="cc-wrap-chips" role="group" aria-labelledby="cc-inv-place">
+                  ${PLACE_INFO.map(o => html`<${Chip} key=${o.value} pressed=${f.place === o.value} icon=${o.icon} onClick=${() => set({ place: o.value })}>${o.label}<//>`)}
+                </div>
               </div>
               <${Field} label="Programme de départ" hint=${tplHint}>
                 <${Select} label="Programme de départ" value=${f.templateId}
                   options=${[{ value: "", label: "Choisir plus tard" }, ...templates.map(t => ({ value: t.id, label: `${t.name} · ${LEVEL_LABEL[/** @type {keyof typeof LEVEL_LABEL} */ (t.level)] || "Tous niveaux"}` }))]}
                   onChange=${(/** @type {string} */ v) => { setTplTouched(true); setF(prev => ({ ...prev, templateId: v })); }} />
               <//>
+              ${disco && html`<p class="small cc-disco"><${Icon} name="sparkles" size=${16} /><span>${nb(discoveryText(disco, who))}</span></p>`}
             </div>
           <//>
 
@@ -171,7 +178,7 @@ function InviteForm({ base }) {
                     <${Input} value=${priceRaw} onInput=${onPrice} inputMode="decimal" placeholder="120" label=${`${priceLabel} en euros`} enterKeyHint="done" />
                   <//>
                 </div>
-                <span class="small muted">${f.formula === "mensuel" ? `Première échéance aujourd'hui, puis chaque mois.` : f.formula === "forfait" ? `${plural(f.sessions, "séance")} pour ${eur(f.price)}, à payer aujourd'hui. Tu le suis dans Activité.` : "Chaque séance faite est à payer. Tu le suis dans Activité."}</span>
+                <span class="small muted">${f.formula === "mensuel" ? `Première échéance le jour où ${who} commence, puis chaque mois. Rien n'est dû avant.` : f.formula === "forfait" ? `${plural(f.sessions, "séance")} pour ${eur(f.price)}, à payer le jour où ${who} commence. Tu le suis dans Activité.` : "Chaque séance faite est à payer. Tu le suis dans Activité."}</span>
               </div>
               <div class="field">
                 <span class="label" id="cc-inv-food">Suivi des repas</span>

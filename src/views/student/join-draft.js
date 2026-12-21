@@ -37,7 +37,8 @@ export function draftFrom(raw, clientId, now) {
   const answers = {};
   const a = d.answers && typeof d.answers === "object" ? d.answers : {};
   for (const id of HEALTH_IDS) if (a[id] === true || a[id] === false || a[id] === UNSURE) answers[id] = a[id];
-  const known = new Set(CARE_ZONES.map(z => z.id));
+  // Zones connues, et « Je ne sais pas où » (NC-02).
+  const known = new Set([...CARE_ZONES.map(z => z.id), UNSURE]);
   const zones = Array.isArray(d.zones) ? [...new Set(d.zones.filter((/** @type {unknown} */ z) => typeof z === "string" && known.has(z)))] : [];
   /** @type {Record<string, boolean>} */
   const share = {};

@@ -1029,6 +1029,76 @@ const Q_REPLACE = /\b(?:rempla\w*|substitu\w*|altern\w*|equivalent\w*|au lieu|a 
 /* Débutants, sans IA (EQ-05, ED-11, EQ-12, EQ-33, ED-28) : réponses fixes, jamais de chiffre de calories ni de charge cible. */
 /** « Peur de me faire mal / de me blesser » : une crainte, pas une douleur (retirée avant de chercher une gêne). */
 const Q_FEAR_HURT = /\bpeur (?:de |d')?(?:me |te |se )?(?:faire (?:du )?mal|blesser|bless\w*)\b/;
+
+/* ═══════════ Ce que dit un message sur la santé : UNE lecture, pour l'assistant et pour le fil (NE-08) ═══════════ */
+
+/** Peur de se faire mal, de mal faire, de se blesser : une crainte, pas une douleur (retirée avant de chercher une gêne). */
+const Q_FEAR_HARM = /\b(?:peur|crainte|angoisse|stresse?) (?:de |d'|d )?(?:ne pas |pas )?(?:me |te |se |m'|t'|s'|m |t |s )?(?:faire (?:du )?mal|mal faire|avoir mal|blesser|bless\w*|faire une erreur)\b|\b(?:veux|voudrais|veut) pas (?:me |m'|m |te |t'|t )?(?:faire (?:du )?mal|blesser)\b/g;
+/** « du mal à suivre » (difficulté), « pas mal », « mal dormi », « mal compris », « je craque » : pas une douleur. */
+const Q_NOT_PAIN = /\b(?:du mal a|pas mal|mal faire|mal fait|mal dormi|mal compris|mal explique|je craque)\b/g;
+/** Autres gênes, sans signe d'alerte : ça saigne, ça enfle, un gros bleu, ça craque, ça bloque, ça coince. */
+const Q_GENE_MORE = /\b(?:saign\w*|enfl\w*|bleu enorme|hematome|craqu\w*|bloque[es]?|coince[es]?)\b/;
+/** Souffle (« essoufflée », « souffle court ») : un mot d'alerte, comme le malaise. */
+const Q_BREATH = /\b(?:e?ss?ou?ff?l\w*|souffle (?:court|coupe))\b/;
+/** Peur, stress, crainte de décevoir (« j'ai peur de mal faire », « je ne veux pas te décevoir »). */
+const Q_FEAR = /\b(?:peur|crainte|angoiss\w*|stress\w*|inquie\w*|anxi\w*|panique\w*|decevoir|decu[es]?|deception|honte|trouille|flipp?\w*|je craque|pas a la hauteur|pas capable)\b/;
+
+/** Le premier mot de `re` dans `s`, s'il n'est pas nié juste avant. @param {string} s @param {RegExp} re */
+function saidIn(s, re) {
+  const g = new RegExp(re.source, "g");
+  for (const m of s.matchAll(g)) if (!negated(s, m.index || 0)) return true;
+  return false;
+}
+
+/**
+ * Gêne ou douleur dite (et pas niée), après avoir retiré les peurs de se faire mal et ce qui n'est pas une douleur ;
+ * avec la zone, si elle est nommée. La même lecture pour la réponse de l'assistant et pour le fil.
+ * @param {string} n texte normalisé (`normMap`) @returns {{ zone: string|null }|null}
+ */
+function painIn(n) {
+  const np = n.replace(Q_FEAR_HARM, " ").replace(Q_NOT_PAIN, " ");
+  const zoneHit = ZONE_WORDS.find(([, re]) => new RegExp(`\\b(?:${re})\\b`).test(np));
+  const painHit = np.match(Q_PAIN);
+  if ((painHit && !negated(np, painHit.index || 0)) || (zoneHit && /\b(?:mal|tire|tiraille|craque|coince|lance)\b/.test(np))) {
+    return { zone: zoneHit ? zoneHit[0] : null };
+  }
+  return null;
+}
+
+/**
+ * @typedef {{ kind: 'danger', danger: DangerKind }|{ kind: 'alerte', malaise: boolean }|{ kind: 'gene', zone: string|null }
+ *   |{ kind: 'peur' }} HealthRead
+ */
+
+/**
+ * Ce qu'un message dit de la santé : UNE lecture, pour l'assistant (`localAnswer`) et pour le fil (repère sous le
+ * message envoyé), pour que les deux disent la même chose (NE-08) :
+ * - `danger` : signe grave (src/ai/safety.js) → écran d'arrêt et alerte ;
+ * - `alerte` : mot d'alerte sans signe grave net : malaise à l'effort (tête qui tourne, nausée, « je me sens pas
+ *   bien »… : `malaise`), souffle (« essoufflée »), ou « urgences » sans autre symptôme → arrêter l'effort, et le 15 ;
+ * - `gene` : gêne ou douleur d'une zone, ça gonfle, ça saigne, « c'est grave ? »… sans mot d'alerte → la noter (forme
+ *   du jour, « J'ai mal ») et ce qui doit alerter ; jamais le 15 ;
+ * - `peur` : peur de se faire mal, stress, crainte de décevoir, sans symptôme → rassurer ;
+ * - null : rien de tout ça.
+ * @param {unknown} text @returns {HealthRead|null}
+ */
+export function healthRead(text) {
+  const q = typeof text === "string" ? text.slice(0, 1500) : "";
+  if (!q.trim()) return null;
+  const d = detectDanger(q);
+  if (d) return { kind: "danger", danger: d.kind };
+  const n = normMap(q).n.replace(/\s+/g, " ");
+  if (malaiseIn(n)) return { kind: "alerte", malaise: true };
+  const calm = n.replace(/\b(?:pas|rien de) (?:si |trop |tres )?grave\b/g, " ");
+  const free = calm.replace(Q_FEAR_HARM, " ");
+  if (saidIn(free, Q_BREATH)) return { kind: "alerte", malaise: false };
+  const pain = painIn(calm);
+  if (pain) return { kind: "gene", zone: pain.zone };
+  if (saidIn(free.replace(Q_NOT_PAIN, " "), Q_GENE_MORE) || /\bgrave\b/.test(free)) return { kind: "gene", zone: null };
+  if (saidIn(free, /\burgences?\b/)) return { kind: "alerte", malaise: false };
+  if (free !== calm || Q_FEAR.test(calm)) return { kind: "peur" };
+  return null;
+}
 const Q_LOAD = /\b(?:quel|quelle|quels|quelles|avec quel|avec quelle) (?:poids|charges?|kilos?|kg|halteres?)\b|\bcombien de (?:kilos?|kg)\b|\b(?:poids|charge) (?:de depart|de debut|pour (?:commencer|debuter)|a (?:prendre|mettre))\b|\bje (?:commence|prends|mets|demarre) (?:a|avec) combien\b|\bpremier poids\b|\bc'?est (?:trop )?(?:lourd|leger)\b|\b(?:la charge|le poids|l'haltere) est trop (?:lourd|lourde|leger|legere)\b/;
 /** Poids du corps, pas charge d'un exercice. */
 const Q_BODYWEIGHT = /\b(?:ideal|atteindre|perdre|perdu|maigrir|peser|pese|balance|corporel|imc|taille|grossi\w*)\b/;
@@ -1187,12 +1257,13 @@ export function localAnswer(text, ctx = {}) {
   const label = /** @type {'réponse automatique'} */ ("réponse automatique");
   const q = typeof text === "string" ? text.slice(0, 1500) : "";
   const c = isObj(ctx) ? ctx : {};
-  const d = detectDanger(q);
+  // La même lecture que le fil (`healthRead`) : signe grave, malaise, gêne, peur.
+  const read = healthRead(q);
   const coach = clean(c.coachFirstName, 40);
-  if (d) return { reply: "", toCoach: !!coach, label, danger: true, kind: d.kind };
+  if (read && read.kind === "danger") return { reply: "", toCoach: !!coach, label, danger: true, kind: read.danger };
   const n = normMap(q).n.replace(/\s+/g, " ");
   // Malaise à l'effort : consigne fixe d'arrêt, avant toute autre réponse.
-  if (malaiseIn(n)) {
+  if (read && read.kind === "alerte" && read.malaise) {
     const reply = "Arrête l'effort maintenant. Assieds-toi, ou allonge-toi les jambes un peu surélevées, et bois quelques gorgées d'eau. Si ça ne passe pas en quelques minutes, ou s'il y a une douleur dans la poitrine, le cœur qui s'emballe ou du mal à respirer, appelle le 15.";
     return { reply: coach ? `${reply} Quand ça va mieux, préviens ${coach}.` : reply, toCoach: !!coach, label, known: true, alert: "malaise" };
   }
@@ -1229,12 +1300,10 @@ function topicAnswer(n, c, coach) {
     return { reply: `Un rythme sûr, c'est environ 0,5 à 1 kg par semaine : plus vite, tu perds aussi du muscle et de l'énergie.${coach ? ` Ton objectif précis, c'est ${coach} qui le fixe avec toi.` : ""}`, toCoach: !!coach };
   }
 
-  // Une crainte (« peur de me faire mal ») n'est pas une douleur : elle est retirée avant de chercher une gêne.
-  const np = n.replace(new RegExp(Q_FEAR_HURT.source, "g"), " ");
-  const zoneHit = ZONE_WORDS.find(([, re]) => new RegExp(`\\b(?:${re})\\b`).test(np));
-  const painHit = np.match(Q_PAIN);
-  if ((painHit && !negated(np, painHit.index || 0)) || (zoneHit && /\b(?:mal|tire|tiraille|craque|coince|lance)\b/.test(np) && !/\bpas mal\b/.test(np))) {
-    const zone = zoneHit ? zoneHit[0] : null;
+  // Une crainte (« peur de me faire mal ») n'est pas une douleur : la même lecture que le fil (`painIn`).
+  const painSaid = painIn(n);
+  if (painSaid) {
+    const zone = painSaid.zone;
     const where = zone ? ZONE_TON[zone] || "la zone" : "la zone";
     const sore = /\bcourbatu/.test(n);
     const parts = [
@@ -1268,11 +1337,14 @@ function topicAnswer(n, c, coach) {
     else if (c.missed === "rattraper_weekend") reply = `Pas de souci. ${cap(`${rules}tu peux la rattraper le week-end, sur un jour de repos, si tu en as envie : c'est facultatif.`)} Sinon, reprends avec la séance suivante.`;
     else reply = `Pas de souci. L'app recale ton programme toute seule${coach ? `, selon les règles de ${coach}` : ""} : regarde « Aujourd'hui » pour savoir quoi faire. ${never}`;
     const today = typeof c.planToday === "string" ? c.planToday : "";
-    const name = today.includes(" : ") && !/deja faite/.test(normMap(today).n) ? clean(today.slice(0, today.indexOf(" : ")), 60) : "";
+    let head = today.includes(" : ") && !/deja faite/.test(normMap(today).n) ? today.slice(0, today.indexOf(" : ")) : "";
+    // « Séance A (version découverte de 20 min : …) : … » : la parenthèse coupée est refermée (EN-15).
+    if (head.split("(").length > head.split(")").length) head += ")";
+    const name = head ? clean(head, 60) : "";
     if (name) reply += ` Au programme aujourd'hui : ${name}.`;
     const missedRecently = (Array.isArray(c.recent) ? c.recent : []).filter(r => typeof r === "string" && /pas faite/.test(r)).length;
     const heavy = !!coach && missedRecently >= 2;
-    if (heavy) reply += ` Tu as raté plusieurs séances ces derniers jours : si ton emploi du temps a changé, dis-le à ${coach} pour adapter le programme.`;
+    if (heavy) reply += ` Tu n'as pas pu faire plusieurs séances ces derniers jours : si ton emploi du temps a changé, dis-le à ${coach} pour adapter le programme.`;
     return { reply, toCoach: heavy };
   }
 

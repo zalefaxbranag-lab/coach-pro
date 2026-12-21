@@ -18,11 +18,12 @@ import { plainOf } from "../../domain/beginner.js";
 import { Button, Card, Badge, Notice, Empty, TopBar, Status } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useConfirm } from "../../ui/screen.js";
-import { targetText, prescText, kitWords, focusOf, noSessionYet, sessionEyebrow } from "./session-plan.js";
+import { targetText, prescText, kitWords, focusOf, noSessionYet, sessionEyebrow, exerciseCount } from "./session-plan.js";
 import { Running } from "./session-run.js";
 import { HowToSheet, WordsSheet, KitSheet } from "./session-sheets.js";
 import { Congrats, DoneToday, StoppedToday } from "./session-end.js";
-import { ClearanceNotice } from "./clearance.js";
+import { ClearanceNotice, TalkNotice } from "./clearance.js";
+import { guardTwice } from "./session-ui.js";
 import { coachReceives, notReceivedLine } from "./coach-reach.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
@@ -49,12 +50,17 @@ const GEAR_WORDS = /** @type {Record<string, string>} */ ({
 const AT_HOME = new Set(["tapis", "chaise", "box", "baton"]);
 
 /**
- * Ce qu'il faut pour la séance : le matériel des exercices du jour, dans l'ordre de la liste du matériel.
- * @param {TodayPlan} plan @returns {{ id: string, label: string }[]}
+ * Ce qu'il faut pour la séance : le matériel des exercices du jour, dans l'ordre de la liste du matériel, puis ce qui
+ * n'est pas du matériel mais se prévoit (« Table ou plan de travail (stable) », NE-12), toujours là à la maison.
+ * @param {TodayPlan} plan @returns {{ id: string, label: string, home?: true }[]}
  */
 export function gearOfPlan(plan) {
-  const need = new Set(plan.items.flatMap(it => (it.exerciseId && getExercise(it.exerciseId)?.equipment) || []));
-  return EQUIPMENT.filter(e => need.has(e.id)).map(e => ({ id: e.id, label: GEAR_WORDS[e.id] || e.label }));
+  const exs = plan.items.map(it => (it.exerciseId && getExercise(it.exerciseId)) || null);
+  const need = new Set(exs.flatMap(e => (e ? e.equipment : [])));
+  /** @type {{ id: string, label: string, home?: true }[]} */
+  const out = EQUIPMENT.filter(e => need.has(e.id)).map(e => ({ id: e.id, label: GEAR_WORDS[e.id] || e.label }));
+  for (const e of exs) if (e && e.setup && !out.some(g => g.label === e.setup)) out.push({ id: `appui-${e.id}`, label: e.setup, home: true });
+  return out;
 }
 
 /** @param {string} path @param {string} base */
@@ -70,6 +76,8 @@ export function SessionRunner({ base, mode }) {
   /** @type {[{kind:'run'}|{kind:'done', logId:string, date:string}, any]} */
   const [phase, setPhase] = useState(/** @type {any} */ ({ kind: "run" }));
   useEffect(() => { setBusy("seance", true); return () => setBusy("seance", false); }, []);
+  // Double toucher (NE-05) : pendant toute la séance, un second toucher au même endroit ne fait rien (`guardTwice`).
+  useEffect(() => { document.addEventListener("click", guardTwice, true); return () => document.removeEventListener("click", guardTwice, true); }, []);
   const today = useMemo(() => (me ? E.todayFor(w, me.id, planNow) : null), [w, me && me.id, planNow]);
 
   if (!me || !today) {
@@ -99,14 +107,15 @@ function OtherInProgress({ base, name }) {
 }
 
 /**
- * Nombre d'exercices d'une séance. Version courte (express, découverte) : les exercices, plus l'échauffement, comme
- * l'annonce son encadré (« l'échauffement, puis 3 exercices ») ; sinon tous les exercices.
- * @param {{ items: {blockType:string}[], express?: boolean }} plan
+ * Nombre d'exercices d'une séance, l'échauffement ou la mobilité à part : « 3 exercices + échauffement » (version courte :
+ * express, découverte, comme l'annonce son encadré « l'échauffement, puis 3 exercices »), « 5 exercices + mobilité »
+ * (séance entière), "" sans exercice (marche et mobilité). Le même compte que l'en-tête de la séance, la fin de séance,
+ * Séances et la fiche du coach (`exerciseCount`, `E.exercisesWords`, EN-07, NE-07).
+ * @param {{ items: { blockType: string, sets: unknown[], done: number }[], express?: boolean }} plan
  */
 export function shortCount(plan) {
-  if (!plan.express) return plural(plan.items.length, "exercice");
-  const main = plan.items.filter(it => it.blockType !== "mobilite").length;
-  return `${plural(main, "exercice")} + échauffement`;
+  const ec = exerciseCount(plan);
+  return E.exercisesWords({ exercises: ec.total, warm: ec.warm });
 }
 
 /**
@@ -187,7 +196,7 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
   // Ce qu'il te faut (ED-10, EQ-04) : le matériel des exercices du jour, et ce qui se fait sans (« Remplacer »).
   const gear = gearOfPlan(plan);
   const kit = E.equipmentOf(me);
-  const special = gear.some(g => !AT_HOME.has(g.id));
+  const special = gear.some(g => !g.home && !AT_HOME.has(g.id));
   // Le mot du coach sur le programme (CP-06), à la première vraie séance du programme : pas sous une séance légère
   // (marche et mobilité, feu vert médical attendu), à qui ses charges et ses répétitions en réserve ne disent rien (P2-2).
   const days = E.daysOf(w, me.id);
@@ -210,7 +219,7 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
             ${focus && html`<div class="sa-pre-focus clamp2">${focus}</div>`}
             <div class="sa-pre-meta tnum">
               ${plan.minutes ? html`<span><${Icon} name="clock" size=${16} />${plan.minutes} min</span>` : null}
-              ${nItems ? html`<span><${Icon} name="dumbbell" size=${16} />${shortCount(plan)}</span>` : plan.mode === "legere" ? html`<span><${Icon} name="footprints" size=${16} />Marche et mobilité</span>` : null}
+              ${nItems && shortCount(plan) ? html`<span><${Icon} name="dumbbell" size=${16} />${shortCount(plan)}</span>` : plan.mode === "legere" ? html`<span><${Icon} name="footprints" size=${16} />Marche et mobilité</span>` : null}
             </div>
           </div>
         <//>
@@ -219,6 +228,7 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
           ${plan.mode === "normale" && readinessDone && html`<div class="sa-mode ok"><${Status} tone="ok" label="Séance normale" /><span class="small">${plan.modeWhy}</span></div>`}
           ${canOverride && html`<${Button} kind="secondary" size="s" icon="zap" onClick=${() => setOverride("normale")}>Faire la séance normale quand même<//>`}
           ${plan.clearance && html`<${ClearanceNotice} me=${me} coach=${coach && mode === "demo" ? coach.firstName : null} compact=${true} />`}
+          ${plan.talk && html`<${TalkNotice} me=${me} coach=${coach && mode === "demo" ? coach.firstName : null} compact=${true} />`}
           ${override && html`<${Notice} tone="info" title="Séance normale, comme tu l'as choisi">Écoute tes sensations : tu peux alléger à tout moment.<//>`}
           ${!readinessDone && !plan.sick && html`<${Notice} tone="info" icon="activity" title="Ta forme du jour adapte la séance"
               action=${html`<${Button} kind="soft" size="s" icon="activity" onClick=${() => nav.go(`${base}/forme`)}>Remplir ma forme (20 s)<//>`}>
@@ -249,7 +259,7 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
             <button type="button" class="sa-link" onClick=${() => setSheet({ kind: "kit" })}>Changer</button></div>`}
         </section>`}
         <section class="section">
-          <div class="section-head"><h2 class="h3">Au programme</h2>${!essentiel && html`<span class="small muted">${plural(plan.setsPlanned, "série")}</span>`}</div>
+          <div class="section-head"><h2 class="h3">Au programme</h2>${!essentiel && plan.setsPlanned > 0 && html`<span class="small muted">${plural(plan.setsPlanned, "série")}${E.planCounts(plan).warm ? ` + ${E.planCounts(plan).warm}` : ""}</span>`}</div>
           <div class="stack" style="--gap:10px">
             ${plan.blocks.map(b => html`<${PreBlock} key=${b.id} block=${b} level=${level} progItem=${progItem} onHowTo=${(/** @type {any} */ it) => setSheet({ kind: "howto", item: it })} />`)}
             ${!plan.blocks.length && html`<${Notice}>Rien de prévu dans cette séance pour aujourd'hui.<//>`}

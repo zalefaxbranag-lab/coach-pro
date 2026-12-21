@@ -2,6 +2,10 @@
    Grand écran : requêtes de conteneur (@container screen), jamais la fenêtre. Aucune position fixe.
    Espacements 4/8/12/16/20/24/32, rayons 12/16/22, chiffres en tabular-nums, couleurs par jetons (clair et sombre). */
 
+/* Chiffres à chasse fixe dans tout l'espace coach (CR-20) : l'espace fine des milliers reste visible après un « 1 »
+   (« 1 620 € » et pas « 1620 € »), et les montants s'alignent d'une ligne à l'autre, sur tous les écrans. */
+.ca-shell { font-variant-numeric: tabular-nums; }
+
 /* ---------- Cibles tactiles : les zones de 44 px des composants partagés sont dans styles.css ---------- */
 .ca-tap { min-height: 44px; }
 .ca-scope ul.list, .ca-scope ol.list { margin: 0; padding: 0; list-style: none; }
@@ -296,6 +300,19 @@
 .ca-moved { display: flex; align-items: center; gap: 4px; }
 .ca-moved svg { width: 13px; height: 13px; flex: none; }
 .ca-day-what > .small.muted:first-child { color: var(--text-2); }
+/* lot coach-week */
+/* Semaine : le nom de la séance et la mention du déplacement ne se coupent jamais (iPhone SE). Nom à gauche, étiquettes
+   (« Présentiel », statut) à droite ; si la place manque, les étiquettes passent à la ligne sous le nom. */
+.ca-agenda .ca-day-main { flex: 1 1 0; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.ca-agenda .ca-day-what { flex: 1 1 auto; min-width: 0; }
+.ca-agenda .ca-day-name, .ca-agenda .ca-moved, .ca-agenda .ca-short { overflow-wrap: anywhere; }
+.ca-agenda .ca-moved { align-items: flex-start; }
+.ca-agenda .ca-moved svg { margin-top: 2px; }
+.ca-agenda .ca-day-tags { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; min-width: 0; margin-left: auto; }
+.ca-week-note { margin: -6px 0 0; }
+/* Tableau des élèves, rythme libre : un jour suggéré n'est pas un rendez-vous (contour en tirets, comme la fiche). */
+.ca-mweek i.plan.sugg { box-shadow: none; border: 1.5px dashed var(--line-2); }
+/* fin lot coach-week */
 .ca-receipt { align-items: flex-start; }
 .ca-receipt .tile { margin-top: 2px; }
 .ca-receipt.off .ca-dec-title { text-decoration: line-through; text-decoration-color: var(--text-3); color: var(--text-2); }
@@ -580,3 +597,27 @@
 .ca-foot-wrap { display: flex; flex-wrap: wrap; gap: 10px; }
 .ca-foot-wrap > .btn { flex: 1 1 0; min-width: max-content; }
 @media (max-width: 359px) { .ca-bc-foot { flex-wrap: wrap; } .ca-bc-foot > .btn { flex: 1 1 auto; } }
+/* lot coach-queue */
+/* Bilan, pied (CR-22) : quand « Valider et suivant » ne tient pas à côté du micro et de « Passer » (iPhone SE), il
+   passe dessous, sur toute la largeur, au lieu de déborder de l'écran. */
+.ca-ck-btns { flex-wrap: wrap; justify-content: center; row-gap: 6px; }
+/* En-tête du bilan : « Semaine du 14 décembre · Complet » en entier, sur deux lignes s'il le faut. */
+.ca-ck-sub { overflow-wrap: anywhere; }
+/* Question restée ouverte, en tête de l'étape du bilan (CR-03). */
+.ca-ck-q-h { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; font-weight: 680; line-height: 1.3; }
+.ca-ck-q-h svg { width: 18px; height: 18px; flex: none; color: var(--info); }
+.ca-ck-q-foot { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.ca-ck-q-foot p { margin: 0; }
+/* Fiche, grand écran (CR-21) : le fil défile seul, ouvert sur les derniers messages. */
+@container screen (min-width: 900px) {
+  .ca-thread-box.wide { max-height: min(56vh, 560px); overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
+}
+/* lot v3-coach-file */
+/* Double toucher (NC-04, `useHold`) : juste après l'arrivée d'un bilan, ou d'une carte qui remonte sous le doigt, ses
+   boutons ne prennent pas le toucher (il visait l'écran d'avant) ; rien ne change à l'œil. */
+.ca-ck-body.held :is(button, a, label, [role="button"], [role="switch"], [role="checkbox"]),
+.ca-q.held :is(button, a, label, [role="button"], [role="switch"], [role="checkbox"]) { pointer-events: none; }
+/* Élèves, ligne d'un élève sur téléphone (NC-10) : « 2 sujets à voir » d'abord, puis le suivi et la dernière saisie ;
+   la ligne passe à la ligne entre deux morceaux, jamais au milieu d'un morceau, et rien n'est coupé à 320 px. */
+.ca-crow-meta { display: block; min-width: 0; }
+.ca-nw { white-space: nowrap; }
