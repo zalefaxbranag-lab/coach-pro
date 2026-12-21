@@ -13,6 +13,10 @@ let docKeys = false;
 /** Échap hors de toute feuille (focus sur la page) : la feuille du dessus se ferme. @param {KeyboardEvent} e */
 function onDocKey(e) {
   if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || !OPEN.length) return;
+  // Focus dans une autre boîte modale (écran d'arrêt de sécurité, onglet en double) : elle seule décide, la feuille
+  // en dessous reste.
+  const t = e.target instanceof Element ? e.target : null;
+  if (t && t.closest('[aria-modal="true"]')) return;
   e.preventDefault();
   e.stopPropagation();
   OPEN[OPEN.length - 1].close();
