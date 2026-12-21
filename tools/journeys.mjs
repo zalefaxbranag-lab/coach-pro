@@ -4102,6 +4102,59 @@ J("E45", "élève", "Élève invitée par lien (rien ne part chez le coach) : do
   });
 });
 
+J("E46", "élève", "Séance restée ouverte le soir : « Commencée à 18 h », pas « depuis 4 h 30 » ; « Terminer (j'ai fini) » depuis Aujourd'hui ; durée au temps actif sur la carte du jour et chez le coach", {}, async t => {
+  await t.page.clock.install({ time: new Date("2026-12-21T18:00:00+01:00") });
+  await t.enterStudent();
+  await t.step("18 h : deux séries notées, puis « Quitter » (séance gardée) : « En cours · depuis … min »", async () => {
+    await startToday(t);
+    await t.tap(/^Tout cocher$/);
+    await nextExercise(t);
+    for (let i = 0; i < 2; i++) { await t.page.locator(".sa-entry .sa-do").first().click(); await t.page.waitForTimeout(80); }
+    await t.tap(/^Quitter$/);
+    await t.toast(/Séance gardée/);
+    await t.see(/En cours · depuis \d+ min/i);
+    await t.notSee(/Terminer \(j'ai fini\)/, "« Terminer » proposé sur Aujourd'hui pour une séance en cours depuis quelques minutes");
+  });
+  await t.step("22 h 30 (horloge avancée) : « Commencée à 18 h », « Ta séance n'est pas terminée », aucune durée absurde", async () => {
+    await t.idle();
+    await t.page.clock.setSystemTime(new Date("2026-12-21T22:30:00+01:00"));
+    await t.page.reload();
+    await t.settle();
+    await t.see(/Commencée à 18 h 0\d/i, { msg: "l'heure de début de la séance restée ouverte n'est pas dite" });
+    await t.see(/Ta séance n'est pas terminée/);
+    await t.notSee(/depuis \d+ h/i, "durée absurde « depuis 4 h … » sur Aujourd'hui");
+    await t.shot("restee-ouverte");
+  });
+  await t.step("« Terminer (j'ai fini) » : la séance s'ouvre sur « Terminer la séance ? », puis la fin au temps actif", async () => {
+    await t.tap(/^Terminer \(j'ai fini\)$/);
+    const c = t.sheet();
+    await c.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("« Terminer (j'ai fini) » n'ouvre pas « Terminer la séance ? »"); });
+    ok(/Terminer la séance \?/.test(await textOf(c)), `boîte : ${await textOf(c)}`);
+    await t.tap(/^Terminer$/, c);
+    await t.see(/Comment c'était, dans l'ensemble/);
+    const dur = await textOf(t.page.locator(".sa-finish .kpis .card").first());
+    ok(/\d+ min/.test(dur) && !/\d+ h/.test(dur), `durée de fin de séance : ${dur}`);
+    ok(!/geste=/.test(await t.page.evaluate(() => location.hash)), "le geste reste dans l'adresse (un rechargement le referait)");
+    await t.tap(/^Enregistrer la séance$/);
+    await t.see(/Séance enregistrée/);
+    await t.tap(/^Retour à Aujourd'hui$/);
+  });
+  await t.step("Aujourd'hui : « Séance faite », durée en minutes (pas 4 h 30)", async () => {
+    await t.see(/Séance faite/);
+    const r = await textOf(t.page.locator(".sa-recap").first());
+    ok(/\d+ min/.test(r) && !/\d+ h/.test(r), `carte du jour : ${r}`);
+  });
+  await t.step("le coach : « Séance faite », la même durée au temps actif", async () => {
+    await t.toCoach();
+    await t.openClient("Julie");
+    await t.ficheTab("Aujourd'hui");
+    const done = t.page.locator(".ca-done").first();
+    await done.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("pas de « Séance faite » chez le coach"); });
+    const pills = await textOf(done.locator(".ca-chips"));
+    ok(/\d+ min/.test(pills) && !/\d+ h/.test(pills), `durée chez le coach : ${pills}`);
+  });
+});
+
 /* ============================== Exécution ============================== */
 
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type", "cache-control": "no-store" };

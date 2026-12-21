@@ -326,6 +326,13 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
   };
   // « Arrêter là » : avec des séries notées, on demande pourquoi (EQ-13) ; sans rien de noté, comme « Quitter ».
   const abandon = () => setSheet({ kind: setsDone ? "stop" : "leave" });
+  // Séance restée ouverte des heures : « Terminer (j'ai fini) » d'Aujourd'hui ouvre la séance sur ce même geste
+  // (`?geste=terminer`), effacé aussitôt de l'adresse (un rechargement ne le refait pas).
+  useEffect(() => {
+    if (!nav.params || nav.params.geste !== "terminer") return;
+    nav.go(`${base}/seance/aujourdhui`, { replace: true });
+    askFinish();
+  }, []);
   /**
    * Séance arrêtée en route (raison et mot déjà transmis par le moteur) : retour à Aujourd'hui, annulable.
    * @param {World} token @param {boolean} told  le coach reçoit une raison ou un mot

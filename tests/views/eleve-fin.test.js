@@ -38,3 +38,33 @@ test("EQ-15 : alertView ne dit plus rien du coach (la ligne vient d'alertLine, v
   assert.ok(!("sent" in v));
   assert.ok(!/envoy|courant/i.test(Object.values(v).join(" ")));
 });
+
+/* ================= B. Durées : temps actif, séance restée ouverte ================= */
+
+test("B : « En cours · depuis 25 min », puis au-delà de 3 h l'heure de début (« Commencée hier à 22 h 10 »)", async () => {
+  const { openSince, LONG_OPEN_MS } = await import("../../src/views/student/today.js");
+  const { tsAt } = await import("../../src/lib/dates.js");
+  const tz = "Europe/Paris";
+  const start = tsAt("2026-12-21", 18, 5, tz);
+  assert.deepEqual(openSince(start, start + 25 * 60000, tz), { long: false, text: "En cours · depuis 25 min" });
+  assert.deepEqual(openSince(start, start + LONG_OPEN_MS, tz), { long: false, text: "En cours · depuis 3 h" });
+  const late = openSince(start, tsAt("2026-12-21", 22, 55, tz), tz);
+  assert.deepEqual(late, { long: true, text: "Commencée à 18 h 05" }, "pas « depuis 4 h 50 »");
+  const night = openSince(tsAt("2026-12-20", 22, 10, tz), tsAt("2026-12-21", 7, 0, tz), tz);
+  assert.deepEqual(night, { long: true, text: "Commencée hier à 22 h 10" });
+});
+
+test("B : la durée d'une séance laissée ouverte la nuit est son temps actif, pas « 4 h 50 »", async () => {
+  const E = await import("../../src/engine/index.js");
+  const { tsAt } = await import("../../src/lib/dates.js");
+  const t0 = tsAt("2026-12-21", 18, 0, "Europe/Paris");
+  const sets = [1, 2, 3].map(i => ({ itemId: "i1", exerciseId: "squat_goblet", set: i, reps: 10, kg: 8, at: t0 + i * 3 * 60000 }));
+  // Terminée à 22 h 50 (l'élève revient le soir) : le moteur la range à sa dernière série.
+  const log = /** @type {any} */ ({ id: "l1", sessionId: "s1", name: "Séance A", status: "faite", startedAt: t0, sets, endedAt: E.activityEnd({ startedAt: t0, sets }, t0 + 290 * 60000) });
+  const wall = Math.round((log.endedAt - log.startedAt) / 60000);
+  assert.equal(E.activeMinutes(log), 9);
+  assert.equal(wall, 9, "fin rangée à la dernière série");
+  // Une pause de plus de 20 min entre deux séries ne compte pas (la séance quittée puis reprise).
+  const resumed = { ...log, sets: [...sets, { ...sets[0], set: 4, at: t0 + 240 * 60000 }], endedAt: t0 + 241 * 60000 };
+  assert.ok(/** @type {number} */ (E.activeMinutes(resumed)) <= 30, `temps actif : ${E.activeMinutes(resumed)} min`);
+});

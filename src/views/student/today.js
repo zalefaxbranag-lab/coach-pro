@@ -8,7 +8,7 @@ import { store, useWorld, useNow } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { plural, initials, cap } from "../../lib/format.js";
-import { fmtLong, fmtDayRel, fmtAgo, fmtDuration, diffDays } from "../../lib/dates.js";
+import { fmtLong, fmtDayRel, fmtAgo, fmtDuration, fmtTime, calendarKey, diffDays } from "../../lib/dates.js";
 import * as E from "../../engine/index.js";
 import { Button, Card, Empty, PageHead, ProgressBar, Notice } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
@@ -135,6 +135,22 @@ export function focusOf(session, plan) {
   if (f) return f;
   const names = plan.items.filter(i => i.blockType !== "mobilite" && i.exerciseId).slice(0, 3).map(i => i.name);
   return names.map((x, k) => (k ? x.charAt(0).toLowerCase() + x.slice(1) : x)).join(" · ");
+}
+
+/** Au-delà de 3 h, « En cours · depuis 4 h 50 » ne veut plus rien dire : la séance est restée ouverte (EQ-17). */
+export const LONG_OPEN_MS = 3 * 3600000;
+
+/**
+ * Depuis quand la séance en cours est ouverte : « En cours · depuis 25 min » ; au-delà de 3 h, l'heure où elle a
+ * commencé (« Commencée à 8 h 05 », « Commencée hier à 22 h 10 »), jamais une durée qui ne veut rien dire.
+ * @param {number} startedAt @param {number} now @param {string} tz
+ * @returns {{ long: boolean, text: string }}
+ */
+export function openSince(startedAt, now, tz) {
+  const ms = Math.max(0, now - startedAt);
+  if (ms <= LONG_OPEN_MS) return { long: false, text: `En cours · depuis ${fmtDuration(Math.max(1, Math.round(ms / 60000)))}` };
+  const day = fmtDayRel(calendarKey(startedAt, tz), calendarKey(now, tz));
+  return { long: true, text: `Commencée ${day === "aujourd'hui" ? "" : `${day} `}à ${fmtTime(startedAt, tz)}` };
 }
 
 /**
@@ -266,17 +282,21 @@ function Hero({ base, mode, me, w, plan, now }) {
   // Aucune séance encore notée : la première se fait quand l'élève veut, même un jour sans séance prévue.
   const firstEver = !Object.values(E.daysOf(w, me.id) || {}).some(d => d && Array.isArray(d.sessions) && d.sessions.length > 0);
 
-  // Séance en cours : reprendre.
+  // Séance en cours : reprendre. Restée ouverte des heures (oubliée, quittée la veille au soir) : l'heure où elle a
+  // commencé, pas une durée absurde, et la terminer en un geste (le même que « Terminer (j'ai fini) » dans la séance).
   if (plan.inProgress && plan.log) {
     const done = (plan.log.sets || []).length;
     const planned = Math.max(plan.setsPlanned, done, 1);
+    const since = openSince(plan.log.startedAt, now, E.tzOf(me));
     return html`<${Card} hero pad="l" class="sa-hero">
       <div class="stack" style="--gap:10px">
-        <div class="eyebrow">En cours · depuis ${fmtDuration(Math.max(1, Math.round((now - plan.log.startedAt) / 60000)))}</div>
-        <h2 class="sa-hero-title clamp2 wrap-any">Reprendre ta séance</h2>
+        <div class="eyebrow">${since.text}</div>
+        <h2 class="sa-hero-title clamp2 wrap-any">${since.long ? "Ta séance n'est pas terminée" : "Reprendre ta séance"}</h2>
         <div class="sa-hero-meta tnum clamp1">${plan.log.name} · série ${Math.min(done + 1, planned)} sur ${planned}</div>
         <${ProgressBar} value=${done / planned} label="Séries faites" />
         <${Button} kind="inverse" size="l" block icon="play" onClick=${go}>Reprendre<//>
+        ${since.long && done > 0 && html`<${Button} kind="secondary" block icon="flag"
+          onClick=${() => { haptic("tap"); nav.go(`${base}/seance/aujourdhui?geste=terminer`); }}>Terminer (j'ai fini)<//>`}
       </div>
     <//>`;
   }
@@ -324,7 +344,8 @@ function Hero({ base, mode, me, w, plan, now }) {
     const log = plan.log;
     const sets = log.sets || [];
     const prs = countRecords(sets);
-    const mins = log.endedAt ? Math.max(1, Math.round((log.endedAt - log.startedAt) / 60000)) : null;
+    // Temps actif (EQ-17) : une séance laissée ouverte la nuit ne dure pas « 4 h 50 ».
+    const mins = E.activeMinutes(log);
     const next = plan.agenda.next;
     const ok = log.status === "faite";
     // Première séance faite : la base est posée (jamais « 0 record », EQ-20).
