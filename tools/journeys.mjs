@@ -6995,6 +6995,134 @@ J("C52", "coach", "Tom, invité pour de vrai : son app est sur son téléphone ;
   });
 });
 
+/** Une petite photo JPEG, d'une couleur donnée, telle que l'appareil la donnerait. @param {any} t @param {string} color @param {string} name */
+const photoFile = async (t, color, name) => {
+  const url = await t.page.evaluate((/** @type {string} */ c) => { const k = document.createElement("canvas"); k.width = 240; k.height = 320; const x = /** @type {any} */ (k.getContext("2d")); x.fillStyle = c; x.fillRect(0, 0, 240, 320); x.fillStyle = "#fff"; x.fillRect(80, 60, 80, 200); return k.toDataURL("image/jpeg", 0.8); }, color);
+  return { name, mimeType: "image/jpeg", buffer: Buffer.from(url.split(",")[1], "base64") };
+};
+/** Progrès → « Ajouter une photo », puis attend `n` photos vraiment lisibles. @param {any} t @param {string} color @param {number} n */
+const addPhoto = async (t, color, n) => {
+  const btn = t.page.getByRole("button", { name: /^Ajouter une photo$/ }).locator("visible=true").first();
+  await btn.scrollIntoViewIfNeeded().catch(() => { throw new Check("pas de bouton « Ajouter une photo » dans Progrès"); });
+  const [fc] = await Promise.all([t.page.waitForEvent("filechooser", { timeout: 8000 }), btn.click()]);
+  await fc.setFiles(await photoFile(t, color, `photo-${n}.jpg`));
+  await photosSeen(t, n);
+};
+/** `n` photos affichées dans Progrès, chacune décodée (jamais une case grise). @param {any} t @param {number} n */
+const photosSeen = async (t, n) => {
+  await t.page.waitForFunction((/** @type {number} */ k) => { const l = [...document.querySelectorAll(".sa-ph-grid img")]; return l.length === k && l.every(i => /** @type {any} */ (i).naturalWidth > 0); }, n, { timeout: 9000 })
+    .catch(async () => { throw new Check(`photos lisibles : ${await t.page.evaluate(() => [...document.querySelectorAll(".sa-ph-grid img")].map(i => /** @type {any} */ (i).naturalWidth).join(", "))} (attendu ${n})`); });
+};
+
+J("E63", "élève", "Élève invitée, nouveau téléphone : Moi › « Créer une sauvegarde », photo comprise ; sur un téléphone neuf, « J'ai une sauvegarde de mon suivi » rend SON app, sa pesée et sa photo, sans refaire l'invitation (VE-08)", { key: true, se: true }, async t => {
+  let link = "", file = "";
+  await t.step("Samuel invite Nadia", async () => {
+    await t.enterCoach("Samuel", "Bleu");
+    link = (await makeInvite(t, "Nadia")).link;
+  });
+  const s = await t.spawn("ancien téléphone : ");
+  t.current = s;
+  await s.step("Nadia s'inscrit, note son poids et ajoute une photo", async () => {
+    await s.page.goto(link);
+    await s.settle();
+    await joinFlow(s, { coach: "Samuel", first: "Nadia" });
+    await s.see(/Bon(?:jour|soir) Nadia/);
+    await s.world(async () => { const E = await import(new URL("src/engine/index.js", document.baseURI).href), { store } = window.__elanJ; store.update("Pesée", w => E.logWeight(w, { clientId: w.me.clientId, kg: 61.4 }, Date.now())); await store.flush(); });
+    await s.tap(/^Progrès$/);
+    await addPhoto(s, "#335577", 1);
+  });
+  await s.step("Moi : rien n'existe ailleurs, « Créer une sauvegarde » dit ce qu'elle contient et où la ranger", async () => {
+    await s.tap(/^Moi$/);
+    await s.see(/en démo, Samuel n'en reçoit rien\. Sur un nouveau téléphone, seule une sauvegarde les ramène\./);
+    await s.tap(/^Créer une sauvegarde/);
+    const sh = await s.sheetOpen(/Ta sauvegarde/);
+    await s.see(/Une photo, dans le fichier\./);
+    await s.see(/Sur un nouveau téléphone, ouvre l'app et touche « J'ai une sauvegarde »/);
+    await s.shot("1-sauvegarde");
+    const [dl] = await Promise.all([s.page.waitForEvent("download", { timeout: 10000 }), s.tap(/^Enregistrer le fichier$/, sh)]);
+    ok(/^mon-suivi-complet-.+\.json$/.test(dl.suggestedFilename()), `nom : ${dl.suggestedFilename()}`);
+    file = join(OUT, `E63-${t.ctxName}-sauvegarde.json`);
+    await dl.saveAs(file);
+    await s.toast(/Sauvegarde enregistrée/);
+    await s.see(/Dernière sauvegarde : aujourd'hui, avec une photo\./);
+  });
+  const n = await t.spawn("nouveau téléphone : ");
+  t.current = n;
+  await n.step("téléphone neuf : un autre fichier est refusé, le sien rend tout", async () => {
+    await n.open("#/");
+    await n.tap(/J'ai une sauvegarde de mon suivi/);
+    const sh = await n.sheetOpen(/Retrouver mon suivi/);
+    const pick = async (/** @type {any} */ f) => { const [fc] = await Promise.all([n.page.waitForEvent("filechooser", { timeout: 8000 }), n.tap(/^Choisir mon fichier$/, sh)]); await fc.setFiles(f); };
+    await pick({ name: "liste.json", mimeType: "application/json", buffer: Buffer.from('{"courses":["lait"]}') });
+    await n.see(/Ce fichier n'est ni ton suivi ni une sauvegarde Élan/);
+    await pick(file);
+    await n.see(/Suivi retrouvé/);
+    await n.see(/Le suivi de Nadia, avec Samuel/);
+    await n.see(/Ta photo revient avec\./);
+    await n.shot("2-retrouve");
+    await n.tap(/^Ouvrir mon suivi$/, sh);
+    await n.see(/Bon(?:jour|soir) Nadia/, { timeout: 12000, msg: "le suivi de Nadia ne s'ouvre pas sur le nouveau téléphone" });
+  });
+  await n.step("sa pesée et sa photo y sont ; elle reste l'élève de Samuel", async () => {
+    await n.tap(/^Progrès$/);
+    await photosSeen(n, 1);
+    const r = await n.saved("demo", (/** @type {any} */ w) => ({ me: w.clients.find((/** @type {any} */ c) => c.id === w.me.clientId).firstName, coach: w.coach.firstName, kg: Object.values(w.days[w.me.clientId]).map((/** @type {any} */ d) => d.weight && d.weight.kg).filter(Boolean) }));
+    ok(r.me === "Nadia" && r.coach === "Samuel" && r.kg.length === 1 && r.kg[0] === 61.4, `monde rendu : ${JSON.stringify(r)}`);
+  });
+});
+
+J("S07", "solo", "Solo, nouveau téléphone, photos comprises : sauvegarder, tout effacer, puis « J'ai déjà une sauvegarde » dès le premier écran ; un fichier coupé en route ne change rien (VE-08)", { key: true, se: true }, async t => {
+  let file = "";
+  await t.step("deux photos dans Progrès, puis « Créer une sauvegarde » : elles sont dans le fichier", async () => {
+    await soloStart(t, { first: "Nora" });
+    await t.tap(/^Progrès$/);
+    await addPhoto(t, "#335577", 1);
+    await addPhoto(t, "#775533", 2);
+    await t.tap(/^Moi$/);
+    await t.tap(/^Créer une sauvegarde/);
+    const s = await t.sheetOpen(/Ta sauvegarde/);
+    await t.see(/2 photos, dans le fichier\./);
+    const [dl] = await Promise.all([t.page.waitForEvent("download", { timeout: 10000 }), t.tap(/^Enregistrer le fichier$/, s)]);
+    ok(/^sauvegarde-.+\.json$/.test(dl.suggestedFilename()), `nom : ${dl.suggestedFilename()}`);
+    file = join(OUT, `S07-${t.ctxName}-sauvegarde.json`);
+    await dl.saveAs(file);
+    await t.see(/Dernière sauvegarde : aujourd'hui, avec 2 photos\./);
+  });
+  await t.step("« Effacer mes données » compte ce qui part, puis efface tout", async () => {
+    await t.tap(/^Effacer mes données/);
+    const s = await t.sheetOpen(/Effacer toutes tes données/);
+    ok(/2 photos/.test(await textOf(s)), "la feuille ne compte pas les photos");
+    await t.tap(/^Tout effacer$/, s);
+    await t.page.waitForFunction(() => location.hash === "#/" || location.hash === "", null, { timeout: 8000 });
+  });
+  const restore = async (/** @type {any} */ f) => {
+    const [fc] = await Promise.all([t.page.waitForEvent("filechooser", { timeout: 8000 }), t.tap(/^J'ai déjà une sauvegarde/)]);
+    await fc.setFiles(f);
+  };
+  await t.step("fichier coupé en route (au milieu de la deuxième photo) : annoncé, « Annuler » ne laisse rien ici", async () => {
+    await t.tap(/Je m'entraîne sans coach/);
+    const all = readFileSync(file);
+    await restore({ name: "sauvegarde.json", mimeType: "application/json", buffer: all.subarray(0, all.lastIndexOf('"data":"') + 60) });
+    const c = await t.sheetOpen(/Restaurer cette sauvegarde|Ce fichier est incomplet/);
+    if (/Restaurer cette/.test(await textOf(c))) await t.tap(/^Restaurer$/, c);
+    const cut = await t.sheetOpen(/Ce fichier est incomplet/);
+    await t.tap(/^Annuler$/, cut);
+    await t.sheetClosed();
+    await t.see(/J'ai déjà une sauvegarde/);
+  });
+  await t.step("le bon fichier : tout revient, les deux photos s'ouvrent", async () => {
+    await restore(file);
+    const c = await t.sheetOpen(/Restaurer cette sauvegarde/);
+    ok(/2 photos/.test(await textOf(c)), "la confirmation ne dit pas les photos");
+    await t.tap(/^Restaurer$/, c);
+    await t.toast(/Sauvegarde restaurée, 2 photos comprises\./);
+    await t.see(/Bon(?:jour|soir) Nora/);
+    await t.tap(/^Progrès$/);
+    await photosSeen(t, 2);
+    await t.notSee(/Image introuvable/);
+  });
+});
+
 /* ============================== Exécution ============================== */
 
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type", "cache-control": "no-store" };

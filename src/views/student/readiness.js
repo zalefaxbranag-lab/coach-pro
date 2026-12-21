@@ -9,6 +9,7 @@ import { html, useEffect, useRef, useState } from "../../lib/html.js";
 import { store, useWorld, useNow } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
+import { scrollInto } from "../../lib/scroll.js";
 import { num } from "../../lib/format.js";
 import * as E from "../../engine/index.js";
 import { isZone } from "../../domain/zones.js";
@@ -130,7 +131,7 @@ function ReadinessForm({ base, mode, me, plan, top }) {
   const save = () => {
     if (chest) { raise("coeur", "Douleur dans la poitrine."); return; }
     if (!ready || !sleep || !energy) return;
-    if (sleepAsk) { haptic("warn"); askRef.current?.scrollIntoView({ block: "center" }); return; }
+    if (sleepAsk) { haptic("warn"); scrollInto(askRef.current, "center", false); return; }
     const said = saidOf(rows, pain);
     // Mots nouveaux : ceux d'une ligne ajoutée ou réécrite ici. Un signe grave (poitrine, malaise…) : une alerte au coach
     // (K1), pas une douleur de zone.
@@ -192,7 +193,7 @@ function ReadinessForm({ base, mode, me, plan, top }) {
     const el = painRef.current;
     if (!jump.current || !el) return;
     jump.current = false;
-    el.scrollIntoView({ block: "start" });
+    scrollInto(el, "start", false);
   }, []);
 
   if (result) return html`<${ResultView} base=${base} result=${result} coach=${coach} onEdit=${() => setResult(null)} top=${top} />`;

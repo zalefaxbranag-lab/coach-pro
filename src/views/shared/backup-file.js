@@ -364,8 +364,8 @@ export async function savePhotos(files) {
 /* ================= Dernière sauvegarde ================= */
 
 const LAST_KEY = `${LS_PREFIX}derniere-sauvegarde`;
-/** `left` : laissés dehors (trop lourds) ; `all` : combien il y en avait, ceux déjà perdus compris.
- * @typedef {{ at: number, photos: number, vocaux: number, left: number, all: number }} LastBackup */
+/** `left` : laissés dehors (trop lourds) ; `all` : combien il y en avait, ceux déjà perdus compris ; `full` : tout ce qui est
+ * sur ce téléphone, le suivi avec un coach compris (élève invité). @typedef {{ at: number, photos: number, vocaux: number, left: number, all: number, full?: boolean }} LastBackup */
 /** @param {number} at @param {Pick<Load, "kept"|"left"|"lost">|null} load @returns {LastBackup} */
 export function backupMark(at, load) {
   const n = (/** @type {Count} */ c) => c.photos + c.vocaux;
@@ -375,7 +375,7 @@ export function backupMark(at, load) {
 export function lastBackup() {
   try {
     const v = JSON.parse(localStorage.getItem(LAST_KEY) || "null"), n = (/** @type {unknown} */ x) => (typeof x === "number" && x > 0 ? x : 0);
-    return v && typeof v.at === "number" ? { at: v.at, photos: n(v.photos), vocaux: n(v.vocaux), left: n(v.left), all: n(v.all) } : null;
+    return v && typeof v.at === "number" ? { at: v.at, photos: n(v.photos), vocaux: n(v.vocaux), left: n(v.left), all: n(v.all), full: v.full === true } : null;
   } catch { return null; }
 }
 /** @param {LastBackup|null} v */

@@ -14,13 +14,14 @@ import { useToast } from "../../ui/screen.js";
 import { backupMark, countMedia, lastBackup, mediaOf, mediaText, noteBackup, saveFile } from "../shared/backup-file.js";
 import { PhotosSheet, SaveSheet } from "../shared/backup-ui.js";
 import { backupFile, backupFileName, documentFile, exportFile, exportFileName, myDataExport, myDataHtml, readableFileName, soloBackup } from "./settings-data.js";
+import { transferFile, transferFileName } from "../shared/transfer.js";
 import { NB } from "./settings-words.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../shared/backup-file.js").LastBackup} LastBackup */
 /** @typedef {import("../shared/backup-file.js").Load} Load */
-/** @typedef {'sauvegarde'|'document'|'technique'} FileKind */
+/** « complet » : la sauvegarde d'un élève invité (tout ce qui est sur ce téléphone, relu depuis l'accueil). @typedef {'sauvegarde'|'complet'|'document'|'technique'} FileKind */
 
 /** Ce que l'élève a sur ce téléphone, en nombres. @param {World} w @param {string} clientId */
 export function ownCounts(w, clientId) {
@@ -33,8 +34,9 @@ const countWords = o => [o.days ? plural(o.days, "journée notée", "journées n
 
 /* ================= Enregistrer ================= */
 
-/** Les trois fichiers : leur nom, le titre de la feuille, ce qu'on en dit. */
+/** Les fichiers : leur nom, le titre de la feuille, ce qu'on en dit. */
 const FILES = {
+  complet: { name: (/** @type {number} */ at) => transferFileName(at), title: "Ta sauvegarde", word: "Sauvegarde", e: "e", refus: "La sauvegarde" },
   sauvegarde: { name: backupFileName, title: "Ta sauvegarde", word: "Sauvegarde", e: "e", refus: "La sauvegarde" },
   document: { name: readableFileName, title: "Ton suivi, à lire ou imprimer", word: "Document", e: "", refus: "L'export" },
   technique: { name: exportFileName, title: "Tes données, pour une autre app", word: "Fichier", e: "", refus: "L'export" },
@@ -43,7 +45,7 @@ const FILES = {
 const savedText = (what, name, how) => `${FILES[what].word} ${how === "partage" ? "prêt" : "enregistré"}${FILES[what].e}${NB}: ${name}${what === "document" ? ". Il s'ouvre dans ton navigateur." : ""}`;
 
 /** Le fichier et ses photos. @param {FileKind} what @param {World} w @param {Client} me @param {number} at @param {(done: number, total: number) => void} onStep */
-const fileOf = (what, w, me, at, onStep) => (what === "sauvegarde" ? backupFile(w, at, onStep) : what === "document" ? documentFile(w, me.id, at, E.tzOf(me), onStep) : exportFile(w, me.id, at, onStep));
+const fileOf = (what, w, me, at, onStep) => (what === "complet" ? transferFile(at, onStep) : what === "sauvegarde" ? backupFile(w, at, onStep) : what === "document" ? documentFile(w, me.id, at, E.tzOf(me), onStep) : exportFile(w, me.id, at, onStep));
 /** Le même, sans photo : du texte. @param {FileKind} what @param {World} w @param {Client} me @param {number} at */
 const textOf = (what, w, me, at) => (what === "document" ? myDataHtml(w, me.id, at, E.tzOf(me)) || "" : JSON.stringify(what === "sauvegarde" ? soloBackup(w, at) : myDataExport(w, me.id, at), null, 2));
 
@@ -56,13 +58,13 @@ export function useDataFiles() {
   const [open, setOpen] = useState(/** @type {{ what: FileKind|'photos', w: World, me: Client, at: number }|null} */ (null));
   /** @param {FileKind} what @param {string} name @param {string} how @param {number} at @param {Load|null} load */
   const done = (what, name, how, at, load) => {
-    if (what === "sauvegarde") noteBackup(backupMark(at, load));
+    if (what === "sauvegarde" || what === "complet") noteBackup({ ...backupMark(at, load), full: what === "complet" });
     toast(savedText(what, name, how), { tone: "ok", icon: "download" });
   };
   /** @param {World} w @param {Client} me @param {FileKind|'photos'} what */
   const save = async (w, me, what) => {
     const at = Date.now();
-    if (what === "photos" || mediaOf(w, me.id).length) { haptic("tap"); setOpen({ what, w, me, at }); return; }
+    if (what === "photos" || what === "complet" || mediaOf(w, me.id).length) { haptic("tap"); setOpen({ what, w, me, at }); return; }
     const f = FILES[what], name = f.name(at, E.tzOf(me));
     const how = await saveFile(name, new Blob([textOf(what, w, me, at)], { type: `${what === "document" ? "text/html" : "application/json"};charset=utf-8` }))
       .catch(e => { logError("mes-donnees", e); return "refus"; });
@@ -73,10 +75,11 @@ export function useDataFiles() {
   if (!open) return { save, view: null };
   const { what, w, me, at } = open;
   if (what === "photos") return { save, view: html`<${PhotosSheet} list=${mediaOf(w, me.id)} onClose=${close} />` };
-  const own = ownCounts(w, me.id), name = FILES[what].name(at, E.tzOf(me)), yours = own.photos ? (own.photos > 1 ? "tes photos" : "ta photo") : "tes notes vocales";
+  const own = ownCounts(w, me.id), name = FILES[what].name(at, E.tzOf(me)), yours = own.photos ? (own.photos > 1 ? "tes photos" : "ta photo") : own.vocaux ? "tes notes vocales" : "";
   return { save, view: html`<${SaveSheet} key=${`${what}-${at}`} name=${name} title=${FILES[what].title}
     lines=${[`Ton programme et tout ton suivi${countWords(own).length ? `${NB}: ${countWords(own).join(", ")}` : ""}.`]}
-    hint=${what === "sauvegarde" ? `Range-la ailleurs que sur ce téléphone${NB}: iCloud, Drive, ou un e-mail à toi-même. Sur un nouveau téléphone, c'est elle qui remet tout. Elle contient ${yours}${NB}: garde-la pour toi.`
+    hint=${what === "sauvegarde" || what === "complet" ? `Range-la ailleurs que sur ce téléphone${NB}: iCloud, Drive, ou un e-mail à toi-même. ${what === "complet"
+        ? `Sur un nouveau téléphone, ouvre l'app et touche «${NB}J'ai une sauvegarde${NB}»${NB}: tu retrouves tout.` : "Sur un nouveau téléphone, c'est elle qui remet tout."} ${yours ? `Elle contient ${yours}${NB}: garde-la` : "Garde-la"} pour toi.`
       : `Il contient ${yours} et tout ton suivi${NB}: garde-le pour toi.`}
     make=${(/** @type {(done: number, total: number) => void} */ onStep) => fileOf(what, w, me, at, onStep)}
     onSaved=${(/** @type {string} */ how, /** @type {Load} */ load) => done(what, name, how, at, load)} onClose=${close} />` };
