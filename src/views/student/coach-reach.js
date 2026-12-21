@@ -37,3 +37,38 @@ export function alertLine(w, name) {
 
 /** Étiquette d'un message de l'élève dans le fil. @param {World|null|undefined} w */
 export const sentLabel = w => (coachUnreached(w) ? "Gardé sur ce téléphone" : "Envoyé");
+
+/* ---------- Prévenir le coach soi-même (SMS, WhatsApp) : le message est déjà écrit ---------- */
+
+const GREETS = /^(bonjour|bonsoir|salut|coucou|hello|hey|yo)\b/i;
+
+/** « Bonjour Léa, c'est Nadia. » @param {string} coach @param {string} [first] */
+export const greet = (coach, first) => `Bonjour ${coach}${first ? `, c'est ${first}` : ""}.`;
+
+/**
+ * Message à envoyer soi-même au coach : la salutation, puis le texte de l'élève tel quel (sans seconde salutation s'il
+ * salue déjà). Sans texte : la salutation seule, suivie d'un espace pour écrire la suite.
+ * @param {string} coach @param {string} [first] @param {string} [text]
+ */
+export function reachText(coach, first, text = "") {
+  const t = String(text || "").trim();
+  if (!t) return `${greet(coach, first)} `;
+  return GREETS.test(t) ? t : `${greet(coach, first)} ${t}`;
+}
+
+/** Alerte (malaise, souffle, poitrine…) : ce que l'élève a ressenti, et une demande d'appel. Les idées noires ne
+ * s'écrivent pas pour l'élève : « J'ai besoin de te parler », l'élève dit le reste s'il le veut.
+ * @param {string} kind @param {string} coach @param {string} [first] */
+export function alertReachText(kind, coach, first) {
+  const what = { coeur: "une douleur à la poitrine", malaise: "un malaise", respiration: "du mal à respirer", autre: "un signe qui m'inquiète" };
+  const k = /** @type {Record<string, string>} */ (what)[kind];
+  return k ? `${greet(coach, first)} J'ai eu ${k}. Peux-tu m'appeler ?` : `${greet(coach, first)} J'ai besoin de te parler. Peux-tu m'appeler ?`;
+}
+
+/** Douleur notée pendant une séance. @param {string} coach @param {string|undefined} first
+ * @param {{ where: string, score: number, session?: string, note?: string, stopped?: boolean }} p */
+export function painReachText(coach, first, { where, score, session, note, stopped }) {
+  const during = session ? `Pendant ma séance (${session})` : "Pendant ma séance";
+  const n = String(note || "").trim();
+  return `${greet(coach, first)} ${during}, j'ai eu mal ${where} : ${score}/10.${stopped ? " J'ai arrêté la séance." : ""}${n ? ` ${n}` : ""}`;
+}

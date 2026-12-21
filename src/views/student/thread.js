@@ -20,7 +20,8 @@ import { useToast } from "../../ui/screen.js";
 import { threadOf, buildRows, reactionsByTarget, firstUnread, REACTIONS, frSpace, plainEvent, groupLabel } from "./thread-model.js";
 import { VoicePlayer, PhotoThumb } from "./thread-voice.js";
 import { Composer, seanceDe } from "./thread-composer.js";
-import { coachUnreached, notReceivedLine, sentLabel } from "./coach-reach.js";
+import { coachUnreached, notReceivedLine, sentLabel, reachText } from "./coach-reach.js";
+import { ReachSheet } from "./reach-sheet.js";
 
 /** @typedef {import("../../lib/types.js").Message} Message */
 /** @typedef {import("./thread-model.js").Row} Row */
@@ -86,6 +87,8 @@ function Thread({ base, me, coach, prefill }) {
   /** Dernier envoi, annulable quelques secondes depuis sa bulle (« Envoyé · Annuler ») : pas de toast sur le composer. */
   const [undo, setUndo] = useState(/** @type {{ id: string, token: any, text: string, ref: any }|null} */ (null));
   const [draftBack, setDraftBack] = useState(/** @type {{ text: string, ref: any, n: number }|null} */ (null));
+  /** Téléphone d'un élève invité : message prêt à envoyer soi-même au coach (SMS, WhatsApp), feuille ouverte. */
+  const [reach, setReach] = useState(/** @type {string|null} */ (null));
   const mine = useRef(/** @type {Map<string, any>} */ (new Map()));
   const scroller = useRef(/** @type {HTMLDivElement|null} */ (null));
   const atBottom = useRef(true);
@@ -268,7 +271,8 @@ function Thread({ base, me, coach, prefill }) {
             <span class="grow sb-assist-t"><span class="strong">Une question pratique ?</span> <span>L'assistant de ${coachName} répond tout de suite.</span></span>
             <${Icon} name="chevron-right" class="sb-chev" />
           </button>
-          ${unreached && html`<div class="sb-reach"><${Notice} tone="warn" icon="smartphone">${notReceivedLine(w, coachName)}<//></div>`}
+          ${unreached && html`<div class="sb-reach stack" style="--gap:8px"><${Notice} tone="warn" icon="smartphone">${notReceivedLine(w, coachName)}<//>
+            <${Button} kind="secondary" icon="send" onClick=${() => { haptic("tap"); setReach(reachText(coachName, me.firstName)); }}>${`Écrire à ${coachName} (SMS, WhatsApp)`}<//></div>`}
           ${hidden > 0 && html`<div class="sb-older"><${Button} kind="ghost" icon="chevron-up" onClick=${older}>Messages précédents<//></div>`}
           <div class="spacer"></div>
           ${list.length === 0 && html`<${Empty} icon="message-circle" title=${`Écris à ${coachName}`}
@@ -277,6 +281,7 @@ function Thread({ base, me, coach, prefill }) {
             ${rows.map(r => html`<${RowView} key=${r.key} r=${r} tz=${tz} coachName=${coachName} group=${group} today=${today}
               reactions=${r.t === "msg" ? reactions.get(r.m.id) : undefined} picking=${r.t === "msg" && picker === r.m.id}
               lastMine=${lastMine} lastMsg=${lastCoach} about=${about} undoId=${undo ? undo.id : null} onUndo=${cancelSend} sentTxt=${sentTxt}
+              onForward=${unreached ? (/** @type {Message} */ m) => { haptic("tap"); setReach(reachText(coachName, me.firstName, m.text || "")); } : null}
               onPick=${(/** @type {string|null} */ id) => setPicker(id)} onReact=${react}
               onOpenPhoto=${(/** @type {string} */ url, /** @type {Message} */ m) => setViewer({ url, m })} />`)}
           </div>
@@ -290,6 +295,8 @@ function Thread({ base, me, coach, prefill }) {
     <${Composer} clientId=${me.id} coachName=${coachName} today=${today} sessions=${recent} prefill=${prefill}
       onSent=${onSent} restore=${draftBack} delay=${unreached ? "" : delay} unreached=${unreached}
       onAsk=${E.rulesOf(w).assistant === "saisies" ? null : (/** @type {string} */ q) => nav.go(`${base}/assistant?q=${encodeURIComponent(q)}`)} />
+
+    <${ReachSheet} open=${reach !== null} coach=${coachName} text=${reach || ""} onClose=${() => setReach(null)} />
 
     <${Sheet} open=${!!viewer} onClose=${() => setViewer(null)} size="full"
       title=${viewer ? `Photo ${viewer.m.from === "coach" ? `de ${coachName}` : "envoyée"} · ${fmtTime(viewer.m.at, tz)}` : "Photo"}>
@@ -313,9 +320,9 @@ function cleanDelay(v) {
  * @param {{ r: Row, tz: string, coachName: string, group: string, today: string, reactions?: ReactionPill[], picking: boolean,
  *   lastMine: string|null, lastMsg: string|null, about: (ref: any) => string, onPick: (id: string|null) => void,
  *   onReact: (m: Message, emoji: string) => void, onOpenPhoto: (url: string, m: Message) => void,
- *   undoId: string|null, onUndo: () => void, sentTxt?: string }} p
+ *   undoId: string|null, onUndo: () => void, sentTxt?: string, onForward?: ((m: Message) => void)|null }} p
  */
-function RowView({ r, tz, coachName, group, today, reactions, picking, lastMine, lastMsg, about, onPick, onReact, onOpenPhoto, undoId, onUndo, sentTxt = "Envoyé" }) {
+function RowView({ r, tz, coachName, group, today, reactions, picking, lastMine, lastMsg, about, onPick, onReact, onOpenPhoto, undoId, onUndo, sentTxt = "Envoyé", onForward = null }) {
   if (r.t === "day") return html`<div class="sb-day" role="separator"><span>${r.label}</span></div>`;
   if (r.t === "unread") return html`<div class="sb-unread" role="separator"><span>Nouveaux messages</span></div>`;
   if (r.t === "event") {
@@ -373,7 +380,8 @@ function RowView({ r, tz, coachName, group, today, reactions, picking, lastMine,
           : html`<span key=${p.emoji} class="sb-pill" role="img" aria-label=${`Réaction ${p.coach ? `de ${coachName}` : ""} ${p.emoji}`}>${p.emoji}${p.count > 1 ? html`<span class="tnum">${p.count}</span>` : null}</span>`))}
       </div>`}
       ${r.last && html`<div class="sb-time">${fmtTime(m.at, tz)}${status ? html` · <span class=${m.seenAt ? "sb-seen" : ""}>${status}</span>` : null}${mine && m.id === undoId
-        ? html`<button type="button" class="sb-undo" onClick=${onUndo} aria-label="Annuler l'envoi">Annuler</button>` : null}</div>`}
+        ? html`<button type="button" class="sb-undo" onClick=${onUndo} aria-label="Annuler l'envoi">Annuler</button>` : null}${mine && m.id === lastMine && onForward && m.kind === "texte" && m.text
+        ? html`<button type="button" class="sb-undo sb-fwd" onClick=${() => onForward(m)} aria-label=${`Envoyer ce message à ${coachName} par SMS ou WhatsApp`}>${`Envoyer à ${coachName}`}</button>` : null}</div>`}
     </div>
     ${!mine && html`<button type="button" class=${`sb-react-btn${m.id === lastMsg ? " show" : ""}`} onClick=${() => onPick(picking ? null : m.id)}
       aria-label=${`Réagir au message de ${coachName}`} aria-expanded=${String(picking)}><${Icon} name="smile" /></button>`}

@@ -14,6 +14,7 @@ import { Button, Badge, TextArea, Avatar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { nb, daysLate, forfaitOf } from "./activity-data.js";
+import { outsideLinks } from "../shared/outside-links.js";
 
 /** « 8 déc. », « 1er déc. » @param {string} key */
 const dm = key => fmtDM(key).replace(/^1 /, "1er ");
@@ -120,8 +121,8 @@ export function markRemindedOutside(w, t, now) {
   return card ? E.cardDone(w, { cardId: card.id }, now) : w;
 }
 
-/** Liens WhatsApp et SMS avec le message (le coach choisit le contact). @param {string} text */
-export const outsideLinks = text => ({ whatsapp: `https://wa.me/?text=${encodeURIComponent(text)}`, sms: `sms:?&body=${encodeURIComponent(text)}` });
+/** Liens WhatsApp et SMS avec le message (le coach choisit le contact) : partagés avec l'élève (« Prévenir {coach} »). */
+export { outsideLinks };
 
 /** @param {{ target: RemindTarget|null, onClose: () => void }} props */
 export function RemindSheet({ target, onClose }) {
