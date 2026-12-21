@@ -1898,6 +1898,27 @@ async function startToday(t) {
 const reEsc = x => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
+ * Zone qui répond vraiment au doigt (ED-24) : depuis le centre du dernier élément visible de `sel`, on s'écarte pixel par
+ * pixel tant que le point touche encore l'élément (zone invisible comprise) → { w, h }, ou null s'il est introuvable.
+ * @param {any} t @param {string} sel
+ */
+async function touchZone(t, sel) {
+  return t.page.evaluate(sel => {
+    const el = [...document.querySelectorAll(sel)].filter(e => e.getBoundingClientRect().width > 0).pop();
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    const hit = (x, y) => { const e = document.elementFromPoint(x, y); return !!e && el.contains(e); };
+    let l = 0, rt = 0, up = 0, dn = 0;
+    while (cx - l - 1 >= 0 && hit(cx - l - 1, cy)) l++;
+    while (cx + rt + 1 < innerWidth && hit(cx + rt + 1, cy)) rt++;
+    while (cy - up - 1 >= 0 && hit(cx, cy - up - 1)) up++;
+    while (cy + dn + 1 < innerHeight && hit(cx, cy + dn + 1)) dn++;
+    return { w: l + rt + 1, h: up + dn + 1 };
+  }, sel);
+}
+
+/**
  * Touche « Suivant : X » et renvoie X, l'exercice suivant de la séance du jour. La séance du jour de la démo dépend de
  * la date (séance A : Squat goblet ; B : Presse à cuisses ; C : Soulevé de terre roumain) : les parcours suivent
  * l'exercice réel au lieu d'en supposer un.
@@ -2136,6 +2157,21 @@ J("E04", "élève", "Séance complète : séries, minuteur de repos (±15 s, pas
     // Un seul compteur (P2-5) : celui de l'en-tête, plus d'« Étape 1 sur 6 » en bas ni dans l'étape.
     await t.see(/(?:série|exercice) 1 sur \d+/);
     ok(!(await t.page.getByText(/Étape \d+ sur \d+/).count()), "« Étape … sur … » encore affiché");
+  });
+  await t.step("cibles d'au moins 44 px (zone touchable) : pastille « Démo », « Fermer » d'une feuille, feuille ouverte comprise", async () => {
+    const big = z => !!z && z.w >= 44 && z.h >= 44;
+    const pill = await touchZone(t, "button.demo-ribbon");
+    ok(big(pill), `pastille « Démo » : zone ${JSON.stringify(pill)}`);
+    await t.page.locator("button.sa-howto-link, button.sa-help").first().click();
+    const sheet = t.page.locator("[role=dialog]").last();
+    await sheet.waitFor({ state: "visible", timeout: 4000 }).catch(() => { throw new Check("« Comment faire ? » ne s'ouvre pas"); });
+    await t.page.waitForTimeout(350);
+    const close = await touchZone(t, "[role=dialog] .sheet-head button[aria-label='Fermer']");
+    ok(big(close), `« Fermer » de la feuille : zone ${JSON.stringify(close)}`);
+    const pill2 = await touchZone(t, "button.demo-ribbon");
+    ok(big(pill2), `pastille « Démo », feuille ouverte : zone ${JSON.stringify(pill2)}`);
+    await sheet.getByRole("button", { name: "Fermer", exact: true }).first().click();
+    await sheet.waitFor({ state: "detached", timeout: 3000 }).catch(() => { throw new Check("la feuille ne se ferme pas"); });
   });
   await t.step("mobilité : « Tout cocher », puis « Suivant »", async () => {
     await t.tap(/^Tout cocher$/);
