@@ -193,6 +193,16 @@ export function validTz(tz) {
 }
 /** Fuseau d'un élève (repli : Europe/Paris). @param {Client|null|undefined} c */
 export const tzOf = c => (c && validTz(c.timezone) ? c.timezone : DEFAULT_TZ);
+/**
+ * Fuseau d'un élève à l'instant `ts`. En voyage, son heure change (`moveZone`, fuseau.js) ; ce qui a été noté avant garde
+ * l'heure et le jour d'alors : une séance faite à 18 h à Paris ne devient pas une séance de 2 h du matin à Tokyo.
+ * @param {Client|null|undefined} c @param {unknown} ts
+ */
+export function tzAt(c, ts) {
+  const list = c && Array.isArray(c.tzBefore) ? c.tzBefore : null;
+  if (list && isNum(ts)) for (const z of list) if (z && isNum(z.to) && ts < z.to && validTz(z.tz)) return z.tz;
+  return tzOf(c);
+}
 const MS_DAY = 86400000;
 /** Décalage du fuseau (minutes) par jour UTC ; null : changement d'heure ce jour-là. @type {Map<string, Map<number, number|null>>} */
 const OFFSETS = new Map();
@@ -300,10 +310,10 @@ export function programStart(client, program) {
   let since = client && isKey(client.since) ? client.since : null;
   // Invité arrivé un autre jour que l'invitation : rien n'est jugé avant son arrivée (K11).
   const inv = client && client.invite;
-  const jk = inv && isNum(inv.joinedAt) ? dayKeyOf(inv.joinedAt, tzOf(client)) : null;
+  const jk = inv && isNum(inv.joinedAt) ? dayKeyOf(inv.joinedAt, tzAt(client, inv.joinedAt)) : null;
   if (jk && (!since || jk > since)) since = jk;
   if (at === null) return { key: since, at: null };
-  const k = dayKeyOf(at, tzOf(client));
+  const k = dayKeyOf(at, tzAt(client, at)); // l'heure d'alors : un voyage ne change pas le premier jour
   return since && since > k ? { key: since, at: null } : { key: k, at };
 }
 

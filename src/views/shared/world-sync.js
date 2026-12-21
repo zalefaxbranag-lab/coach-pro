@@ -10,13 +10,14 @@ import { phoneTz } from "../../lib/dates.js";
 
 /**
  * Téléphone de l'élève lui-même (espace solo, ou arrivé par un lien) : sa journée suit l'heure de son téléphone, en
- * voyage aussi (C14). Jamais dans la démo partagée : le téléphone du coach n'est pas celui de l'élève.
+ * voyage aussi (C14). Jamais dans la démo partagée : le téléphone du coach n'est pas celui de l'élève. Le moteur garde les
+ * jours déjà notés et leurs heures d'alors (`moveZone`, engine/fuseau.js).
  * @param {import("../../lib/types.js").World} w @param {'demo'|'solo'} ns @param {string|undefined} tz @param {number} now
  */
 export function followPhone(w, ns, tz, now) {
   const me = w.me ? E.clientOf(w, w.me.clientId) : null;
   if (!me || !tz || me.timezone === tz || !(ns === "solo" || invitedPhone(w))) return w;
-  return E.updateClient(w, { clientId: me.id, patch: { timezone: tz } }, now);
+  return E.moveZone(w, { clientId: me.id, timezone: tz }, now);
 }
 
 /** @param {'demo'|'solo'} ns */

@@ -268,6 +268,7 @@ export const MEAL_MOMENTS = Object.freeze({ matin: "Matin", midi: "Midi", gouter
 /**
  * Moment d'un repas (EQ-24) : celui que l'élève a écrit (« ce midi », « au dîner »), sinon celui de l'heure où il a été
  * noté : avant 10 h 30, matin ; avant 15 h, midi ; avant 18 h, goûter ; ensuite, soir (jusqu'à 4 h, début de la journée).
+ * Repas noté un autre jour (`late`, engine/hier.js) : le moment choisi, sinon aucun, l'heure n'est pas connue.
  * @param {Meal} meal @param {string} [tz] @returns {keyof typeof MEAL_MOMENTS|null}
  */
 export function mealMoment(meal, tz) {
@@ -277,6 +278,7 @@ export function mealMoment(meal, tz) {
   if (/\b(?:midi|dejeuner|dej)\b/.test(t)) return "midi";
   if (/\b(?:gouter|collation|en cas|encas)\b/.test(t)) return "gouter";
   if (/\b(?:soir|diner|souper)\b/.test(t)) return "soir";
+  if (meal.late) return meal.moment || null;
   if (!isNum(meal.at)) return null;
   const p = partsIn(meal.at, tz || DEFAULT_TZ);
   const h = p.h + p.mi / 60;

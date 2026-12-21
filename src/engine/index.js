@@ -52,6 +52,11 @@ export {
 } from "./commands.js";
 // Paiements corrigés ou supprimés, modes de règlement, notes privées modifiées (fiche élève, Activité).
 export { editPayment, removePayment, PAY_METHODS, editNote, cardBack, tomorrow4h } from "./commands.js";
+// Noter ou corriger après coup, sept jours en arrière (VE-12) ; séance oubliée ouverte ; fuseau du téléphone de l'élève.
+export { BACK_DAYS, backDays, backFrom, pastSessions, pastPlan, logPastSession, fixableLog, fixPastSet, addPastSet, dropPastSession, setPastWeight, logPastMeal, dropPastMeal, setPastHabit, setPastForm, reportPastPain, missedDays } from "./hier.js";
+export { settle, closeForgotten, FORGOTTEN_DAYS } from "./settle.js";
+export { moveZone } from "./fuseau.js";
+export { tzAt } from "./util.js";
 // Bilan pas encore validé, chiffres recalculés sur les saisies du moment (écran du bilan, copilote).
 export { freshCheckin } from "./checkin.js";
 

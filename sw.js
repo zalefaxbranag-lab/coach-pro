@@ -3,7 +3,7 @@
    même origine (zalefaxbranag-lab.github.io) a les siens : on n'y touche jamais. Si un autre service worker vide nos
    caches, on se replie sur le réseau et on remet en cache au passage. */
 // <precache> (écrit par tools/sw-manifest.mjs : ne pas modifier à la main)
-const BUILD = "cac069ba5af8";
+const BUILD = "7d22ee4f3b6a";
 const FILES = [
   "./",
   "fonts/inter-tight.woff2",
@@ -43,6 +43,8 @@ const FILES = [
   "src/engine/cycle.js",
   "src/engine/decisions.js",
   "src/engine/forfait.js",
+  "src/engine/fuseau.js",
+  "src/engine/hier.js",
   "src/engine/index.js",
   "src/engine/metrics.js",
   "src/engine/nutrition.js",
@@ -56,6 +58,7 @@ const FILES = [
   "src/engine/records.js",
   "src/engine/reprise.js",
   "src/engine/session.js",
+  "src/engine/settle.js",
   "src/engine/state.js",
   "src/engine/util.js",
   "src/engine/words.js",
@@ -162,6 +165,8 @@ const FILES = [
   "src/views/student/cycle.js",
   "src/views/student/dictation-apply.js",
   "src/views/student/dictation-ctx.js",
+  "src/views/student/dictation-day-ui.js",
+  "src/views/student/dictation-days.js",
   "src/views/student/dictation-mic.js",
   "src/views/student/dictation-text.js",
   "src/views/student/dictation.js",
@@ -175,6 +180,9 @@ const FILES = [
   "src/views/student/onboarding-flow.js",
   "src/views/student/onboarding-solo.js",
   "src/views/student/onboarding.js",
+  "src/views/student/past-day.js",
+  "src/views/student/past-session.js",
+  "src/views/student/past-words.js",
   "src/views/student/privacy-rows.js",
   "src/views/student/privacy-scopes.js",
   "src/views/student/privacy.js",

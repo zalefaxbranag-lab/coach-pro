@@ -25,6 +25,7 @@ import { NB } from "./settings-words.js";
 import { pendingDictationText, dropDictation } from "./dictation.js";
 import { LiveFollow, usePresenting } from "../shared/live-controls.js";
 import { MoveAsk, useMoveFlow } from "./move-entry.js";
+import { usePastFlow } from "./past-day.js";
 import { FIRST_OFFER_TITLE, firstOfferLine, planCount, shortWords, clearanceLine, planOn } from "./first-offer.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
@@ -43,6 +44,7 @@ export function TodayView({ base, mode }) {
   const plan = useMemo(() => (me ? E.todayFor(w, me.id, now) : null), [w, me, now]);
   // « Pas possible aujourd'hui ? » : les feuilles vivent ici (la carte du jour change après un déplacement).
   const flow = useMoveFlow({ w, me, now, base, mode });
+  const past = usePastFlow({ w, me, now, base, mode }); // noter ou corriger un jour passé (VE-12)
   if (!me || !plan) {
     return html`<div class="scroll"><div class="page">
       <${PageHead} title="Aujourd'hui" />
@@ -104,7 +106,7 @@ export function TodayView({ base, mode }) {
           ${followOk && html`<${PainFollow} key=${`pain:${me.id}:${today}`} base=${base} me=${me} w=${w} plan=${plan} />`}
           ${formOk && html`<${ReadinessQuick} key=${`${me.id}:${today}`} base=${base} me=${me} plan=${plan} compact=${plan.kind === "repos"} />`}
           ${plan.consult && html`<${Notice} tone="warn" icon="info">${plan.consult}<//>`}
-          <${Receipts} me=${me} w=${w} now=${now} agenda=${plan.agenda} />
+          <${Receipts} me=${me} w=${w} now=${now} agenda=${plan.agenda} onLate=${past.openLate} />
           ${bilan && html`<${Card} onClick=${() => nav.go(`${base}/bilan`)} label="Ton bilan de la semaine, 2 minutes">
             <div class="sa-linkcard">
               <span class="tile info" aria-hidden="true"><${Icon} name="clipboard-list" /></span>
@@ -117,15 +119,16 @@ export function TodayView({ base, mode }) {
           <//>`}
           ${coach && lastMsg && html`<${CoachWord} base=${base} coach=${coach} msg=${lastMsg} unread=${unread} now=${now} clientId=${me.id} />`}
           <${DictateEntry} base=${base} me=${me} meals=${showMeals} />
+          ${past.days.length > 0 && html`<div class="sh-entry center"><button type="button" class="sa-link sh-quiet" onClick=${() => past.openDay(past.days[0])}><${Icon} name="pencil" size=${16} />Noter ou corriger hier</button></div>`}
         </div>
         <div class="sa-today-side stack" style="--gap:16px">
-          ${showWeigh && html`<${WeighCard} key=${`${me.id}:${today}`} me=${me} w=${w} today=${today} coach=${coach ? coach.firstName : null} />`}
-          ${showMeals && html`<${MealsCard} key=${me.id} me=${me} w=${w} plan=${plan} coach=${coach ? coach.firstName : null} />`}
+          ${showWeigh && html`<${WeighCard} key=${`${me.id}:${today}`} me=${me} w=${w} today=${today} coach=${coach ? coach.firstName : null} back=${past.days} onDay=${past.openDay} />`}
+          ${showMeals && html`<${MealsCard} key=${me.id} me=${me} w=${w} plan=${plan} coach=${coach ? coach.firstName : null} onPast=${past.days.length ? () => past.openDay(past.days[0], "repas") : null} />`}
           <${HabitsCard} key=${me.id} me=${me} w=${w} today=${today} />
         </div>
       </div>
     </div>
-  </div>${flow.sheets}<//>`;
+  </div>${flow.sheets}${past.sheets}<//>`;
 }
 
 /* `focusOf` (ce qu'on travaille dans la séance) vit dans session-plan.js, avec `sessionAbout` : réexporté ici. */
