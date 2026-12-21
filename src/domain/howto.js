@@ -959,6 +959,12 @@ const HOWTO = Object.freeze({
     "Récupère complètement en marchant avant le sprint suivant.",
   ], "Sprinter sans échauffement, ou sans récupérer assez entre deux sprints.",
   "Développe la vitesse et la puissance des jambes."],
+  "marche": [[
+    "Marche à ton rythme, dehors ou à l'intérieur, avec des chaussures confortables.",
+    "Garde le dos droit, les épaules relâchées, et laisse les bras se balancer.",
+    "Tu dois pouvoir parler en marchant : si le souffle te manque, ralentis.",
+  ], "Partir trop vite et devoir s'arrêter au bout de quelques minutes.",
+  "Fait bouger tout le corps en douceur, sans choc ni matériel."],
   "marche-rapide": [[
     "Marche assez vite pour que le souffle s'accélère, en pouvant encore parler.",
     "Fais des pas rapides, bras pliés qui accompagnent le mouvement.",

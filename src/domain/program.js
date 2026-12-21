@@ -1349,7 +1349,7 @@ function execSec(it, fallback = 40) {
   if (it.sec) return it.sec;
   if (it.m) {
     const ex = getExercise(it.exerciseId);
-    const speed = ex?.pattern === "porte" || ex?.region === "mobilite" ? 1 : ex?.id === "natation" ? 0.8 : ex?.id === "marche-rapide" ? 1.6 : 3.3; // m/s
+    const speed = ex?.pattern === "porte" || ex?.region === "mobilite" ? 1 : ex?.id === "natation" ? 0.8 : ex?.id === "marche-rapide" ? 1.6 : ex?.id === "marche" ? 1.3 : 3.3; // m/s
     return it.m / speed;
   }
   if (Array.isArray(it.reps)) {

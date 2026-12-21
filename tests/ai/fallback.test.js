@@ -629,3 +629,11 @@ test("dictée : une douleur dite sans note est proposée à noter (zone, mots de
   // Même phrase dans l'analyse locale : un message au coach, et la douleur reste à noter dans l'aperçu.
   assert.deepEqual(acts("j'ai un peu mal au poignet").map(a => a.type), ["note_coach"]);
 });
+
+test("EQ-25 : « j'ai marché 20 minutes » est une marche, pas une marche rapide", () => {
+  const walk = acts("ce matin j'ai marché 20 minutes, j'ai mal dormi").find(a => a.type === "serie");
+  assert.equal(walk && walk.exerciseId, "marche");
+  assert.equal(walk && walk.sec, 1200);
+  assert.equal(acts("balade de 45 min").find(a => a.type === "serie")?.exerciseId, "marche");
+  assert.equal(acts("marche rapide 30 min").find(a => a.type === "serie")?.exerciseId, "marche-rapide");
+});

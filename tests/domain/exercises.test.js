@@ -260,7 +260,7 @@ test("feasibleAlternative : première alternative faisable avec le matériel, pu
 });
 
 test("Comment faire ? : une fiche pour chacun des exercices, ni plus ni moins", () => {
-  assert.equal(EXERCISES.length, 184);
+  assert.equal(EXERCISES.length, 185);
   assert.deepEqual([...HOWTO_IDS].sort(), EXERCISES.map(e => e.id).sort());
   for (const e of EXERCISES) assert.ok(howTo(e.id), e.id);
   for (const x of ["inconnu", "", null, undefined, 42, "toString", "__proto__", "constructor"]) assert.equal(howTo(/** @type {any} */ (x)), null, String(x));

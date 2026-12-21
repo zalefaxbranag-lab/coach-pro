@@ -225,7 +225,7 @@ const runVerb = (t, prev) => /^(?:couru|courue|courus|courues)$/.test(t) || (t =
 /** Unités devant lesquelles « un » ou « une » est un nombre (« une heure », « un km »). */
 const ONE_UNIT = /^(?:heures?|h|minutes?|min|km|kilometres?|series?|tours?)$/;
 /** Efforts continus, qui se notent en durée ou en distance (« course 30 minutes », « vélo 20 km »). */
-const STEADY = new Set(["course", "marche-rapide", "marche-inclinee", "velo", "velo-air", "rameur", "elliptique", "ski-erg", "natation", "stepper"]);
+const STEADY = new Set(["course", "marche", "marche-rapide", "marche-inclinee", "velo", "velo-air", "rameur", "elliptique", "ski-erg", "natation", "stepper"]);
 /** « Sortie » d'un effort continu (« sortie vélo de 2h30 », « sortie à vélo », « longue sortie course ») : le mot fait partie de l'activité. */
 const OUTING = new Set(["sortie", "sorties"]);
 /** Ce qui peut précéder « sortie » (« grosse sortie », « longue sortie »). */

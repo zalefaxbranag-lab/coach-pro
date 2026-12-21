@@ -429,8 +429,11 @@ export const EXERCISES = [
     { a: ["fractionne", "intervalles course", "30 30", "vma", "fractionne course", "interval training"], unit: "sec", cue: "Effort soutenu mais régulier sur chaque répétition." }),
   E("sprint", "Sprint", "cardio", "cardio", [], ["ischios", "mollet", "cheville"], ["course-fractionnee", "velo", "rameur"],
     { a: ["sprints", "acceleration", "course en cote"], unit: "m", cue: "Échauffe-toi bien avant. Relâche les épaules." }),
-  E("marche-rapide", "Marche rapide", "cardio", "cardio", [], ["pied", "cheville"], ["marche-inclinee", "velo", "elliptique"],
-    { a: ["marche", "marche active", "walking", "balade rapide", "marche nordique"], unit: "sec", cue: "Pas rapides, bras qui accompagnent." }),
+  // « J'ai marché 20 minutes » : une marche, pas une « marche rapide » (EQ-25).
+  E("marche", "Marche", "cardio", "cardio", [], ["pied", "cheville"], ["marche-rapide", "velo", "elliptique"],
+    { a: ["marcher", "balade", "promenade", "marche tranquille", "walking", "walk", "marche a pied"], unit: "sec", cue: "À ton rythme : tu dois pouvoir parler en marchant." }),
+  E("marche-rapide", "Marche rapide", "cardio", "cardio", [], ["pied", "cheville"], ["marche", "marche-inclinee", "velo"],
+    { a: ["marche active", "balade rapide", "marche nordique", "marche soutenue"], unit: "sec", cue: "Pas rapides, bras qui accompagnent." }),
   E("marche-inclinee", "Marche inclinée sur tapis", "cardio", "cardio", ["tapis_course"], ["mollet", "cheville", "pied"], ["marche-rapide", "elliptique", "velo"],
     { a: ["incline walk", "tapis incline", "marche tapis incline", "marche en pente"], unit: "sec", cue: "Ne te tiens pas aux poignées." }),
   E("velo", "Vélo", "cardio", "cardio", ["velo"], ["genou", "hanche"], ["elliptique", "rameur", "marche-rapide"],
