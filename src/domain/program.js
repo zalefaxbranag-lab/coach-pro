@@ -1271,7 +1271,17 @@ function volume(it, sep = " × ") {
 }
 
 /**
- * Prescription lisible : « 4 × 8–10 · 60 kg · RIR 2 · repos 1 min 30 », « 3 × 45 s », « 400 m ».
+ * Les kilos d'un « % du max » pour l'élève d'une copie, notés à côté du pourcentage par le moteur (`showLoads`) :
+ * « (75 kg) », « (12 kg par haltère) » ; "" pour un modèle, ou un pourcentage changé depuis. @param {Item} it
+ */
+function pctKg(it) {
+  const cur = /** @type {any} */ (it).cur;
+  if (!cur || !cur.of || cur.pct !== it.pct || typeof cur.of.kg !== "number") return "";
+  return ` (${fr(cur.of.kg)} kg${it.exerciseId && isPerHand(it.exerciseId) ? " par haltère" : ""})`;
+}
+
+/**
+ * Prescription lisible : « 4 × 8–10 · 60 kg · RIR 2 · repos 1 min 30 », « 3 × 45 s », « 400 m », « 5 × 5 · 75 % du max ».
  * Omet ce qui manque ; chaîne vide si rien.
  * @param {Item} item
  * @returns {string}
@@ -1283,7 +1293,7 @@ export function describeItem(item) {
   const vol = volume(it);
   if (vol) parts.push(vol);
   if (typeof it.kg === "number" && Number.isFinite(it.kg) && it.kg > 0) parts.push(`${fr(it.kg)} kg`);
-  if (typeof it.pct === "number" && Number.isFinite(it.pct)) parts.push(`${fr(it.pct)} % du max`);
+  if (typeof it.pct === "number" && Number.isFinite(it.pct)) parts.push(`${fr(it.pct)} % du max${pctKg(it)}`);
   if (typeof it.rir === "number" && Number.isFinite(it.rir)) parts.push(`RIR ${fr(it.rir)}`);
   if (typeof it.rpe === "number" && Number.isFinite(it.rpe)) parts.push(`RPE ${fr(it.rpe)}`);
   if (it.tempo) parts.push(`tempo ${it.tempo}`);

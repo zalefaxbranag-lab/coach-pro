@@ -88,7 +88,7 @@ export function draftOf(w, t, now) {
   if (t.kind === "paiement") {
     const p = t.payment;
     const card = cardFor(w, t, now);
-    const text = E.draftFor(w, card || { id: `c-act-pay-${p.id}`, type: "activite", clientId: t.client.id, ref: { kind: "paiement", paymentId: p.id, amount: p.amount, date: p.date } }, now);
+    const text = E.draftFor(w, card || { id: `c-act-pay-${p.id}`, type: "activite", clientId: t.client.id, ref: { kind: "paiement", paymentId: p.id, amount: p.amount, date: p.date, ...(p.restOf ? { rest: true } : {}) } }, now);
     return text || `Bonjour ${first}, petit rappel : le paiement de ${eur(p.amount)} du ${dm(p.date)} est toujours en attente. Dis-moi si tu as besoin d'un autre moyen de paiement.`;
   }
   // Forfait : le brouillon du moteur dit aussi la fin, et les séances décomptées au-delà (« 12 séances de plus ont été

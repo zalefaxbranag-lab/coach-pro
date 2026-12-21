@@ -9,6 +9,7 @@
  * la période sont donc encore là, dans une seule carte (queue.js).
  */
 import { agenda } from "./agenda.js";
+import { withCoachSince } from "./fiche.js";
 import { daysOf, programFor, rulesOf, todayOf, shift, gap, logDays, logsOf, countsForAgenda, isNum } from "./util.js";
 
 /** @typedef {import("../lib/types.js").World} World */
@@ -19,9 +20,6 @@ import { daysOf, programFor, rulesOf, todayOf, shift, gap, logDays, logsOf, coun
 export const UNNOTED_DAYS = 7;
 /** Au plus loin, quand le coach n'a plus rien noté du tout. */
 export const AWAY_MAX = 35;
-
-/** L'élève s'entraîne-t-il avec le coach (toujours, ou certains jours) ? @param {Client} c */
-const withCoach = c => c.format === "presentiel" || c.format === "hybride";
 
 /** Identifiant de la carte d'une séance pas notée. @param {string} clientId @param {string} date */
 export const unnotedId = (clientId, date) => `c-act-abs-${clientId}-${date}`;
@@ -55,15 +53,14 @@ function waits(world, date, today) {
 }
 
 /**
- * Séances en présentiel d'un élève qui attendent une réponse du coach, jusqu'à hier, dans l'ordre. `cancelled` : il a dit
+ * Séances en présentiel d'un élève qui attendent une réponse du coach, jusqu'à hier, dans l'ordre (celles d'avant un passage
+ * à distance aussi : `withCoachSince`). `cancelled` : il a dit
  * qu'elle n'a pas eu lieu (elle n'attend plus rien, mais « Remettre » la retrouve).
  * @param {World} world @param {Client} c @param {number} now @returns {Unnoted[]}
  */
 export function unnotedOf(world, c, now) {
-  if (!withCoach(c) || (c.status && c.status !== "actif")) return [];
-  const program = programFor(world, c.id);
-  if (!program) return [];
-  const today = todayOf(c, now), start = shift(today, -AWAY_MAX);
+  const program = programFor(world, c.id), today = todayOf(c, now), start = shift(today, -AWAY_MAX);
+  if (!program || (c.status && c.status !== "actif") || !withCoachSince(c, start)) return [];
   return agenda(c, program, daysOf(world, c.id), rulesOf(world, c.id), now, { decisions: world.decisions }).days
     .filter(d => (d.absent || d.cancelled) && !d.sick && d.date < today && d.date >= start && waits(world, d.date, today))
     .map(d => ({ id: unnotedId(c.id, d.date), clientId: c.id, date: d.date, sessionId: d.sessionId || "", name: d.name || "Séance", cancelled: !!d.cancelled }));

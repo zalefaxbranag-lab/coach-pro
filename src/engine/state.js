@@ -6,11 +6,11 @@
  * feu vert et argent (subjects.js), séances en présentiel pas notées (presence.js), propositions périmées
  * (`proposalExpired`). Un sujet que le coach a déjà traité, mais qui dure, le dit (« Relance envoyée mardi »).
  */
-import { signed, plural } from "../lib/format.js";
+import { signed, plural, eur } from "../lib/format.js";
 import { fmtLong } from "../lib/dates.js";
 import { fmtKg } from "./util.js";
 import { zoneLabel } from "../domain/zones.js";
-import { agenda, progressOf, moveAt, deJour } from "./agenda.js";
+import { agenda, progressOf, moveAt, scheduleAt, deJour } from "./agenda.js";
 import { metrics, plannedIn, sessionsCounted } from "./metrics.js";
 import { sessionInProgress, liveWords } from "./session.js";
 import { rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, dn, kn, wdn, gap, shift, mondayDn, isNum, isKey, roundTo, dayWord, dayKeyOf, awaitingInvite, endDot, programStart, hasCounted } from "./util.js";
@@ -18,6 +18,7 @@ import { seanceNom, doneOf, deNom, low, lateTxt, latesTxt } from "./words.js";
 import { arr } from "./ops.js";
 import { recordsOfDay, recordsWord } from "./records.js";
 import { alertTitle } from "./alerts.js";
+import { whyShared } from "./shared.js";
 import { flaggedAnswers } from "../domain/health.js";
 import { pausesOf, offIn } from "./pause.js";
 import { shownName } from "./names.js";
@@ -86,13 +87,12 @@ export function proposalExpired(d, today) {
 }
 
 /**
- * Propositions d'un élève à trancher, les mêmes dans la file, la liste et la fiche : pas périmées, et rien qui cite un
- * poids que l'élève ne partage pas, ou plus (VE-10 : une cible de calories se propose toujours d'après son poids).
+ * Propositions d'un élève à trancher, les mêmes dans la file, la liste et la fiche : pas périmées, et rien qui cite ce que
+ * l'élève ne partage pas, ou plus (`whyShared`, VE-10).
  * @param {World} world @param {Client} c @param {string} today @returns {import("../lib/types.js").Decision[]}
  */
 export function openProposals(world, c, today) {
-  const hidden = c.consent && c.consent.corps === false;
-  return arr(world.decisions).filter(d => d && d.clientId === c.id && d.status === "proposee" && !proposalExpired(d, today) && !(hidden && d.kind === "calories"));
+  return arr(world.decisions).filter(d => d && d.clientId === c.id && d.status === "proposee" && !proposalExpired(d, today) && whyShared(c, d));
 }
 
 /**
@@ -369,14 +369,14 @@ function weekGoalOf(c, program, days, ag, today) {
     const live = week.filter(d => d.date >= start && !offIn(spans, d.date) && !(days[d.date] && days[d.date].sick)).length;
     return weekCount(week, done, first, { perWeek: ag.schedule.perWeek || 3, live });
   }
-  const sched = ag.schedule.days || [];
   let firstEver = "";
   for (const k in days) if (isKey(k) && (!firstEver || k < firstEver) && hasCounted(days[k])) firstEver = k;
-  /** Séance faite ce jour-là : était-elle prévue ? Jours neutres (pause, avant le programme) : oui, comme au Bilan. @param {{ date: string }} d */
+  /** Séance faite ce jour-là : était-elle prévue ? Jours neutres (pause, avant le programme) : oui, comme au Bilan. @param {{ date: string, movedFrom?: string }} d */
   const planned = d => {
-    if (offIn(spans, d.date) || (start && d.date < start)) return true;
+    if (offIn(spans, d.date) || (start && d.date < start) || d.movedFrom) return true; // movedFrom : faite ici au lieu d'un autre jour
     const mv = moveAt(days, d.date, today);
-    if (mv ? mv.kind === "in" : sched.includes(wdn(dn(d.date)))) return true;
+    const sc = scheduleAt(program, d.date); // le planning de ce jour-là (C06)
+    if (mv ? mv.kind === "in" : sc.mode === "fixe" && sc.days.includes(wdn(dn(d.date)))) return true;
     return d.date === firstEver;
   };
   return weekCount(week, done, first, { planned });

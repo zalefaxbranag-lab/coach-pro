@@ -13,7 +13,8 @@ import * as E from "../../engine/index.js";
 import { sessionMinutes } from "../../domain/program.js";
 import { Button, Card, Empty, PageHead, ProgressBar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
-import { SessionPreviewSheet, HistorySheet, FreeSheet } from "./sessions-sheets.js";
+import { SessionPreviewSheet, FreeSheet } from "./sessions-sheets.js";
+import { PastEntry, usePastFlow } from "./past-day.js";
 import { countRecords, setText, sessionAbout, sessionsDoneText, lowerFirst } from "./session-plan.js";
 import { MoveAsk, useMoveFlow } from "./move-entry.js";
 import { FIRST_OFFER_TITLE, FIRST_OFFER_SHORT, firstOfferLine, planCount, versionOf, shortWords, planOn } from "./first-offer.js";
@@ -109,12 +110,22 @@ export function SessionsView({ base, mode }) {
   const now = useNow(60000);
   // Aperçu d'une séance : `date` quand elle est prévue un jour précis (« Pas possible jeudi ? »).
   const [preview, setPreview] = useState(/** @type {{ id: string, date: string|null }|null} */ (null));
-  const [hist, setHist] = useState(/** @type {HistEntry|null} */ (null));
   const [free, setFree] = useState(/** @type {FreeEntry|null} */ (null));
   const [more, setMore] = useState(false);
   const weekRef = useWeekFit();
   const me = w.clients.find(c => c.id === w.me.clientId) || null;
   const flow = useMoveFlow({ w, me, now, base, mode });
+  // Détail d'une séance passée, et noter ou corriger un jour passé (VE-12) : les feuilles vivent dans past-day.js.
+  const past = usePastFlow({ w, me, now, base, mode });
+  const openHist = (/** @type {HistEntry} */ h) => past.openLog(h.log.id);
+  // `?jour=2026-12-23` (« Ajouter les chiffres », depuis la dictée) : la séance de ce jour-là s'ouvre d'emblée.
+  const asked = nav.params.jour;
+  useEffect(() => {
+    if (!me || !asked) return;
+    nav.go(`${base}/seances`, { replace: true });
+    if (E.pastSessions(w, me.id, asked, now).ok) past.openLate(asked);
+    else if (past.days.includes(asked)) past.openDay(asked);
+  }, [asked]);
   if (!me) {
     return html`<div class="scroll"><div class="page"><${PageHead} title="Séances" />
       <${Empty} icon="user" title="Aucun profil élève" text="Choisis un élève dans le menu de la démo." /></div></div>`;
@@ -132,9 +143,14 @@ export function SessionsView({ base, mode }) {
   const histOf = d => (d.logId && history.find(h => h.log.id === d.logId)) || history.find(h => h.date === d.date && h.log.status !== "en_cours") || null;
   const coachNotes = program && typeof program.notes === "string" ? program.notes.trim() : "";
 
-  /** Un jour de la semaine : séance faite → détail ; à venir → aperçu ; aujourd'hui → séance. @param {any} d */
+  /**
+   * Un jour de la semaine : séance faite → son détail ; à venir → aperçu ; aujourd'hui → séance ; un jour passé (pas faite,
+   * pas finie, repos) → sa feuille, pour noter ou corriger ce qui manque (VE-12).
+   * @param {any} d
+   */
   const openDay = d => {
-    if (d.status === "faite") { const h = histOf(d); if (h) setHist(h); return; }
+    if (past.days.includes(d.date) && (d.status !== "faite" || d.unfinished || !histOf(d))) { past.openDay(d.date); return; }
+    if (d.status === "faite") { const h = histOf(d); if (h) openHist(h); return; }
     if (d.date === today && d.kind === "seance") { nav.go(`${base}/seance/aujourdhui`); return; }
     if (d.sessionId) setPreview({ id: d.sessionId, date: d.kind === "seance" && d.date >= today ? d.date : null });
   };
@@ -177,8 +193,8 @@ export function SessionsView({ base, mode }) {
                         // Rythme libre : « Suggérée », le même mot que chez le coach (E.plannedWord).
                         const st = d.status === "prevue" ? { ...dayStatus(d), word: E.plannedWord(ag && ag.schedule.mode) } : dayStatus(d);
                         const isToday = d.date === today;
-                        // Jour d'avant la première séance : un repos, rien à ouvrir.
-                        const can = d.status === "faite" ? !!histOf(d) : !!d.sessionId && !d.before;
+                        // Jour d'avant la première séance : un repos, rien à ouvrir ; un jour passé s'ouvre toujours (VE-12).
+                        const can = past.days.includes(d.date) || (d.status === "faite" ? !!histOf(d) : !!d.sessionId && !d.before);
                         const what = d.before ? "" : isToday && offer ? `, ${FIRST_OFFER_SHORT}` : d.name ? `, ${d.name}` : "";
                         const label = `${cap(dayName(weekday(d.date)))} ${Number(d.date.slice(8))}${isToday ? ", aujourd'hui" : ""} : ${st.word}${what}`;
                         return html`<div role="listitem" key=${d.date} class="sa-wd-cell">
@@ -194,6 +210,7 @@ export function SessionsView({ base, mode }) {
                     </div>
                     ${offer && html`<p class="small sa-p sa-week-offer"><${Icon} name="bed" size=${16} /><span><b>${FIRST_OFFER_TITLE}.</b> ${firstOfferLine(offer.date, today)}</span></p>`}
                     ${count.of > 0 && html`<div class="sa-week-bar"><${ProgressBar} value=${Math.min(1, done / count.of)} tone="ok" label="Séances faites cette semaine" /></div>`}
+                    <${PastEntry} me=${me} w=${w} now=${now} days=${past.days} onLate=${past.openLate} onDay=${past.openDay} />
                   <//>
                 </section>
 
@@ -227,7 +244,7 @@ export function SessionsView({ base, mode }) {
                 <section class="section" aria-labelledby="sa-prog-h">
                   <div class="section-head"><h2 class="h3" id="sa-prog-h">Ton programme</h2><span class="small muted">${scheduleText(program)}</span></div>
                   ${coachNotes && html`<${Card} class="sa-prognotes">
-                    <div class="eyebrow">${coach ? `Le mot de ${coach.firstName} sur ton programme` : "Notes du programme"}</div>
+                    <div class="eyebrow">${coach ? `Le mot ${E.deNom(coach.firstName)} sur ton programme` : "Notes du programme"}</div>
                     <p class="pre wrap-any sa-pre-notes mt4">${coachNotes}</p>
                   <//>`}
                   <div class=${cx("list", coachNotes && "mt12")}>
@@ -263,7 +280,7 @@ export function SessionsView({ base, mode }) {
                               </span>
                               <${Icon} name="chevron-right" class="chev" />
                             </button>`
-                          : html`<button type="button" class="row" key=${r.h.log.id} onClick=${() => setHist(r.h)}>
+                          : html`<button type="button" class="row" key=${r.h.log.id} onClick=${() => openHist(r.h)}>
                               <span class=${cx("tile", r.h.log.status === "faite" ? "ok" : r.h.log.status === "en_cours" ? "info" : "neutral")} aria-hidden="true">
                                 <${Icon} name=${r.h.log.status === "faite" ? "circle-check" : r.h.log.status === "en_cours" ? "circle-play" : "circle-pause"} /></span>
                               <span class="grow stack" style="--gap:2px">
@@ -282,10 +299,11 @@ export function SessionsView({ base, mode }) {
       </div>
     </div>
     ${preview && html`<${SessionPreviewSheet} base=${base} me=${me} w=${w} sessionId=${preview.id} now=${now} onClose=${() => setPreview(null)}
+      onLate=${!preview.date || preview.date === today ? () => { const id = preview.id; setPreview(null); past.openLate(today, undefined, id); } : null}
       aside=${preview.date && html`<${MoveAsk} w=${w} me=${me} date=${preview.date} now=${now} hasCoach=${flow.hasCoach}
         onOpen=${(/** @type {string} */ d) => { setPreview(null); flow.open(d); }} />`} />`}
     ${flow.sheets}
-    ${hist && html`<${HistorySheet} base=${base} me=${me} w=${w} entry=${hist} mode=${mode} onClose=${() => setHist(null)} />`}
+    ${past.sheets}
     ${free && html`<${FreeSheet} me=${me} entry=${free} onClose=${() => setFree(null)} />`}
   <//>`;
 }

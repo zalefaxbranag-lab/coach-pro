@@ -42,6 +42,30 @@ const ses = (name, focus, blocks, notes) => (notes ? { name, focus, blocks, note
 const txt = text => ({ type: "texte", text, items: [] });
 
 /**
+ * Quatre semaines de force, trois séances par semaine, une séance par semaine du cycle (comme un document importé
+ * « S1 : 70 %, S2 : 77,5 % » : `splitByWeek`) : 70, 77,5 puis 85 % du max, et une semaine allégée à 60 %.
+ * @returns {SessionDraft[]}
+ */
+function forceWeeks() {
+  const weeks = [{ pct: 70, sets: 5, reps: 5 }, { pct: 77.5, sets: 5, reps: 4 }, { pct: 85, sets: 4, reps: 3 }, { pct: 60, sets: 3, reps: 5, light: true }];
+  const warm = () => txt("Échauffement : 5 min de vélo, puis monte par paliers : barre seule × 8, puis deux ou trois séries légères.");
+  return weeks.flatMap((w, k) => {
+    /** @param {number} d écart de pourcentage avec le mouvement principal @param {number} rest */
+    const main = (d, rest) => R(w.sets, [w.reps, w.reps], { pct: w.pct + d, restSec: rest });
+    const side = w.light ? 2 : 3;
+    const name = (/** @type {string} */ l) => `Séance ${l} · semaine ${k + 1}${w.light ? " (allégée)" : ""}`;
+    return [
+      ses(name("A"), "Squat · développé couché", [warm(), blk("series", {}, [it("squat", main(0, 180)), it("developpe-couche", main(0, 180)), it("rowing-barre", R(side, [6, 8], { rir: 2, restSec: 120 }))]),
+        blk("series", {}, [it("gainage-planche", { sets: side, sec: 45, restSec: 60 })])]),
+      ses(name("B"), "Soulevé de terre · développé militaire", [warm(), blk("series", {}, [it("souleve-de-terre", main(0, 180)), it("developpe-militaire", main(0, 150)), it("tractions", R(side, [5, 8], { rir: 2, restSec: 150 }))]),
+        blk("series", {}, [it("gainage-lateral", { sets: side, sec: 30, restSec: 45 })])]),
+      ses(name("C"), "Squat plus léger · développé couché", [warm(), blk("series", {}, [it("squat", main(-10, 150)), it("developpe-couche", main(-5, 150)), it("hip-thrust", R(side, [6, 8], { rir: 2, restSec: 120 }))]),
+        blk("series", {}, [it("dips", R(side, [6, 10], { rir: 2, restSec: 90 }))])]),
+    ];
+  });
+}
+
+/**
  * Assemble un modèle et attribue les ids stables.
  * @param {string} id
  * @param {Omit<Program, "id"|"sessions"|"version"|"updatedAt"|"source">} fields
@@ -361,15 +385,16 @@ export const TEMPLATES = [
       schedule: { mode: "fixe", days: [1, 3, 5] },
       weeks: 12,
       notes:
-        "Séances A et B en alternance (A-B-A, puis B-A-B). Les pourcentages se rapportent à ton maximum sur une répétition. " +
-        "Quand les 5 × 5 passent avec au moins 1 répétition en réserve, ajoute 2,5 kg (1 kg au développé militaire).",
+        "Séances A et B en alternance (A-B-A, puis B-A-B). La première semaine, pars avec de la marge : environ 75 % de ton " +
+        "maximum sur une répétition (80 % au soulevé de terre). Quand les 5 × 5 passent avec au moins 1 répétition en réserve, " +
+        "la charge monte à la séance suivante.",
     },
     [
       ses("Séance A", "Squat · développé couché · rowing", [
         txt("Échauffement : 5 min de vélo, puis montée progressive : barre seule × 8, 50 % × 5, 70 % × 3."),
         blk("series", {}, [
-          it("squat", R(5, [5, 5], { pct: 75, rir: 2, restSec: 180 })),
-          it("developpe-couche", R(5, [5, 5], { pct: 75, rir: 2, restSec: 180 })),
+          it("squat", R(5, [5, 5], { rir: 2, restSec: 180 })),
+          it("developpe-couche", R(5, [5, 5], { rir: 2, restSec: 180 })),
           it("rowing-barre", R(5, [5, 5], { rir: 2, restSec: 120 })),
         ]),
         blk("series", {}, [it("dips", R(3, [6, 8], { rir: 2, restSec: 120, note: "Lesté si les 8 passent facilement." })), it("gainage-planche", { sets: 3, sec: 45, restSec: 60 })]),
@@ -377,16 +402,32 @@ export const TEMPLATES = [
       ses("Séance B", "Squat · développé militaire · soulevé de terre", [
         txt("Échauffement : 5 min de vélo, puis montée progressive : barre seule × 8, 50 % × 5, 70 % × 3."),
         blk("series", {}, [
-          it("squat", R(5, [5, 5], { pct: 75, rir: 2, restSec: 180 })),
-          it("developpe-militaire", R(5, [5, 5], { pct: 75, rir: 2, restSec: 150 })),
-          it("souleve-de-terre", R(1, [5, 5], { pct: 80, rir: 2, restSec: 180, note: "Une seule série lourde après tes séries d'approche." })),
+          it("squat", R(5, [5, 5], { rir: 2, restSec: 180 })),
+          it("developpe-militaire", R(5, [5, 5], { rir: 2, restSec: 150 })),
+          it("souleve-de-terre", R(1, [5, 5], { rir: 2, restSec: 180, note: "Une seule série lourde après tes séries d'approche." })),
         ]),
         blk("series", {}, [it("tractions", R(3, [5, 8], { rir: 2, restSec: 150 })), it("farmer-walk", { sets: 3, m: 30, kg: 20, restSec: 90, note: "Charge par main." })]),
       ], "Note tes charges à chaque série : c'est ce qui guide la progression."),
     ]
   ),
 
-  /* ——— 7. Perte de poids : circuits et cardio ——— */
+  /* ——— 7. Force : quatre semaines en % du max ——— */
+  tpl(
+    "tpl-force-pourcent",
+    {
+      name: "Force : 4 semaines en % du max",
+      goal: "force",
+      level: "expert",
+      schedule: { mode: "fixe", days: [1, 3, 5] },
+      weeks: 4,
+      notes:
+        "Tes charges sont des pourcentages de ton max sur une répétition : l'app les calcule en kilos, d'après tes séries. " +
+        "De plus en plus lourd pendant trois semaines, puis une semaine allégée. Arrête une série dès que la technique se dégrade.",
+    },
+    forceWeeks()
+  ),
+
+  /* ——— 8. Perte de poids : circuits et cardio ——— */
   tpl(
     "tpl-perte-poids-circuit",
     {
@@ -434,7 +475,7 @@ export const TEMPLATES = [
     ]
   ),
 
-  /* ——— 8. Mobilité et dos ——— */
+  /* ——— 9. Mobilité et dos ——— */
   tpl(
     "tpl-mobilite-sante",
     {

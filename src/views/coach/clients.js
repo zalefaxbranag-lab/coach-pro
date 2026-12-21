@@ -9,7 +9,7 @@ import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtAgo, dayShort, weekday } from "../../lib/dates.js";
 import { cap, eur, plural } from "../../lib/format.js";
-import { lastActivityAt, agendaFor, doneOf, broadcast, todayOf, awaitingInvite, daysOf, weekGoal, absenceKnown } from "../../engine/index.js";
+import { lastActivityAt, agendaFor, doneOf, broadcast, todayOf, awaitingInvite, daysOf, weekGoal, absenceKnown, nextAskedDue } from "../../engine/index.js";
 import { PageHead, Avatar, Status, SearchInput, Chips, Chip, Empty, Button, IconButton, Segmented, TextArea, Check, Notice, Select } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useToast } from "../../ui/screen.js";
@@ -179,8 +179,9 @@ export function moneyOf(c, now) {
     if (isLate(p, today)) late += cents(p.amount);
     if (!due || p.date < due) due = p.date;
   }
-  const next = c.billing && typeof c.billing.nextDue === "string" ? c.billing.nextDue : "";
-  return { late, due: due || next };
+  // Mensuel : la prochaine échéance vraiment demandée (ni payée d'avance, ni suspendue), la même qu'Activité.
+  const next = c.billing && c.billing.formula === "mensuel" ? nextAskedDue(c) : c.billing && c.billing.nextDue;
+  return { late, due: due || next || "" };
 }
 
 /**

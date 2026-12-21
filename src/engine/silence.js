@@ -7,7 +7,8 @@
  *   danger (`freeBase` jours sans séance, comptés après la semaine quand elle est complète) ET si c'est plus long que
  *   d'habitude pour cet élève (deux séances le lundi et le jeudi, ou le samedi et le dimanche : deux rythmes sains).
  * - Jamais : en présentiel (le coach voit l'élève), malade ces trois derniers jours, arrivé depuis moins de trois jours,
- *   en pause. Après une pause, le silence se compte depuis la reprise.
+ *   en pause. Après une pause, le silence se compte depuis la reprise ; après un passage à distance ou en hybride, depuis
+ *   ce jour-là (`aloneSince`, fiche.js) : avant, c'est le coach qui notait.
  * - Jamais non plus tant qu'un signe grave ou une douleur forte attend le coach (VE-01) : la carte Sécurité passe avant,
  *   aucune relance type. Une fois vue, ce contact vaut relance : le décrochage laisse une semaine avant de revenir.
  * - La cause est stable : `id` vient de la dernière séance faite (sinon l'arrivée, ou la reprise). Une pesée notée entre
@@ -18,6 +19,7 @@ import { plural, joinFr } from "../lib/format.js";
 import { agenda, moveAt } from "./agenda.js";
 import { lastEntryAt, plannedIn } from "./metrics.js";
 import { resumedOn } from "./pause.js";
+import { aloneSince, aloneWords } from "./fiche.js";
 import { rulesOf, daysOf, programFor, programStart, todayOf, tzOf, dn, kn, gap, shift, mondayDn, logsOf, logDays, hasCounted, countsForAgenda, inPersonOn, isNum, isKey, dayKeyOf, dayWord, awaitingInvite, endDot, at } from "./util.js";
 import { jourTxt } from "./words.js";
 import { arr } from "./ops.js";
@@ -37,8 +39,8 @@ import { severeDays, severeUnseen } from "./pains.js";
  * `missed` : séances prévues et pas faites (jours, dans l'ordre) ; `waiting` : celles d'entre elles que la fiche dit
  * « Avant la 1re séance » (son programme n'a pas encore commencé) ; `noSession` : jours sans séance. `last` : dernière
  * saisie ou dernier message. `care` : un signe grave ou une douleur forte depuis sa dernière séance (on prend des
- * nouvelles, on ne relance pas).
- * @typedef {{ id:string, quiet:boolean, days:number, from:string, resumed:boolean, last:number|null, lastDay:string|null,
+ * nouvelles, on ne relance pas). `resumed` : compté depuis la reprise ; `moved` : depuis « le passage à distance », sinon "".
+ * @typedef {{ id:string, quiet:boolean, days:number, from:string, resumed:boolean, moved:string, last:number|null, lastDay:string|null,
  *   missed:string[], waiting:string[], noSession:number, free:number, care:boolean, at:number, follow:Follow }} Silence
  */
 
@@ -166,7 +168,8 @@ function safetyContacts(world, c, anchor) {
 function missedSince(c, program, days, from, today) {
   const a = shift(from, 1), b = shift(today, -1);
   if (b < a) return [];
-  const list = plannedIn(c, program, days, a, b, today).missed;
+  // Depuis le lundi : une séance faite plus tôt dans la semaine peut avoir pris la place d'un jour d'après (C15).
+  const list = plannedIn(c, program, days, kn(mondayDn(dn(a))), b, today).missed.filter(d => d >= a);
   if (!list.length) return [];
   const rest = new Set([...activeAlerts(days).map(x => x.date), ...severeDays(days)]);
   return list.filter(d => { const m = moveAt(days, d, today); return !rest.has(d) && !inPersonOn(c, d, m && m.kind === "in" ? m.from : null); });
@@ -188,12 +191,13 @@ export function silenceOf(world, c, now) {
   if ([0, 1, 2].some(i => { const d = days[shift(today, -i)]; return !!(d && d.sick); })) return null;
   const last = lastActivityAt(world, c, now);
   const lastDay = last ? dayKeyOf(last, tz) : null;
-  const back = resumedOn(c, today);
-  const from = later(later(arrived, back), lastDay);
+  const back = resumedOn(c, today), alone = aloneSince(c), start0 = later(later(arrived, back), alone);
+  const from = later(start0, lastDay);
   const resumed = !!back && back === from && back !== lastDay;
+  const moved = !resumed && alone && alone === from && alone !== lastDay ? aloneWords(c) : "";
   const silent = gap(from, today);
   const trained = lastTrained(days, today);
-  const anchor = later(later(arrived, back), trained);
+  const anchor = later(start0, trained);
   const ag = agenda(c, program, days, rulesOf(world, c.id), now, { decisions: world.decisions });
   const free = ag.schedule.mode === "souple" ? ag.schedule.perWeek || 3 : 0;
   // Depuis sa dernière séance, et parmi elles depuis sa dernière saisie.
@@ -212,7 +216,7 @@ export function silenceOf(world, c, now) {
   // Carte d'avant (identifiant tiré de la dernière saisie) : la relance déjà envoyée compte.
   const legacy = lastDay && lastDay !== anchor && world.cards ? gesturesOf(world.cards[`c-dec-${c.id}-${lastDay}`], "relancer") : [];
   return {
-    id, quiet, days: silent, from, resumed, last, lastDay, missed: list, waiting, noSession: gap(anchor, today), free,
+    id, quiet, days: silent, from, resumed, moved, last, lastDay, missed: list, waiting, noSession: gap(anchor, today), free,
     care: activeAlerts(days).some(x => x.date >= anchor) || severeDays(days).some(d => d >= anchor),
     at: quiet ? last || at(from, 20, 0, tz) : at(list.length ? list[list.length - 1] : anchor, 20, 0, tz),
     follow: followOf(world, id, { legacy: "relancer", others: [...legacy, ...reachedOut(world, c, anchor, now), ...safetyContacts(world, c, anchor)] }),
@@ -227,7 +231,7 @@ const notStarted = s => s.missed.length > 0 && s.waiting.length === s.missed.len
  * depuis 11 jours », « Julie n'a pas fait ses 3 dernières séances ». @param {Silence} s @param {string} first
  */
 export function silenceTitle(s, first) {
-  if (s.quiet) return s.resumed ? `${first} n'a rien noté depuis la reprise, il y a ${s.days} jours` : `${first} n'a rien noté depuis ${s.days} jours`;
+  if (s.quiet) return s.resumed || s.moved ? `${first} n'a rien noté depuis ${s.moved || "la reprise"}, il y a ${s.days} jours` : `${first} n'a rien noté depuis ${s.days} jours`;
   if (notStarted(s)) return `${first} n'a pas encore commencé son programme`;
   if (s.free || s.missed.length > COUNT_MAX) return `${first} : pas de séance depuis ${s.noSession} jours`;
   return `${first} n'a pas fait ses ${s.missed.length} dernières séances`;
@@ -248,7 +252,7 @@ export function silenceWhy(world, s, first, today, now) {
   const done = silenceDone(world, s, first, now);
   return [
     done ? `${done}, ${s.quiet ? "toujours rien" : "toujours pas de séance"}.` : "",
-    s.last && s.lastDay ? endDot(`Dernière saisie ${dayWord(s.lastDay, today)}${s.resumed ? `, avant la pause ; suivi repris ${day(s.from)}` : ""}`) : "Aucune saisie pour l'instant.",
+    s.last && s.lastDay ? endDot(`Dernière saisie ${dayWord(s.lastDay, today)}${s.resumed ? `, avant la pause ; suivi repris ${day(s.from)}` : s.moved ? ", avant ce changement" : ""}`) : "Aucune saisie pour l'instant.",
     n > 3 ? endDot(`${n} séances manquées, les dernières ${joinFr(missed.slice(-3).map(day))}`)
       : n ? endDot(`${n > 1 ? "Séances manquées" : "Séance manquée"} : ${joinFr(missed.map(day))}`) : "",
     w ? endDot(`${!s.quiet && notStarted(s) ? "" : `Son ${n ? "nouveau " : ""}programme n'est pas encore commencé : `}${w > 1 ? `${w} séances prévues depuis ${day(s.waiting[0])}` : `1re séance prévue ${day(s.waiting[0])}`}`) : "",

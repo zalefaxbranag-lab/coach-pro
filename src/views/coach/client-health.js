@@ -9,7 +9,7 @@ import { html, useMemo } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtShort, fmtLong, fmtDM, dayKey, addDays } from "../../lib/dates.js";
-import { ackHealth, clearHealth, daysOf, todayOf, tzOf, painListOf, painsNow, isSeverePain, rulesOf, clearanceWait, physicalAlertsOf, alertWhat, stoppedToday } from "../../engine/index.js";
+import { ackHealth, clearHealth, daysOf, coachPainDays, todayOf, tzOf, painListOf, painsNow, isSeverePain, rulesOf, clearanceWait, physicalAlertsOf, alertWhat, stoppedToday } from "../../engine/index.js";
 import { HEALTH_QUESTIONS, HEALTH_SHORT, clearanceIds, jointWhere, talkPending, JOINT_ID } from "../../domain/health.js";
 import { zoneLabel } from "../../domain/zones.js";
 import { Button, Notice, Check, Status } from "../../ui/components.js";
@@ -34,17 +34,18 @@ export function HealthSection({ w, client, now }) {
   const yes = HEALTH_QUESTIONS.filter(q => h.answers && h.answers[q.id] === true);
   const threshold = rulesOf(w, client.id).painThreshold;
   const shared = consent.forme !== false;
-  // Forme non partagée : seules les douleurs à partir du seuil (ou fortes), transmises pour sa sécurité (carte Sécurité).
+  // Ce que le coach voit (`coachPainDays`) : forme partagée, tout ; sinon, ou pour une période restée privée, seulement les
+  // douleurs à partir du seuil ou fortes, transmises pour sa sécurité (carte Sécurité).
   const { pains, ongoing } = useMemo(() => {
-    const days = daysOf(w, client.id);
+    const days = coachPainDays(client, daysOf(w, client.id), threshold);
     const out = [];
     for (let i = 0; i < 21; i++) {
       const key = addDays(today, -i);
-      for (const p of painListOf(days[key] && days[key].readiness)) if (shared || p.score >= threshold || isSeverePain(p.score, p.note)) out.push({ date: key, zone: p.zone, score: p.score });
+      for (const p of painListOf(days[key] && days[key].readiness)) out.push({ date: key, zone: p.zone, score: p.score });
     }
     // En cours, avec leur vraie durée : le même nombre de jours que la carte de la file et que chez l'élève (C07).
-    return { pains: out.slice(0, 8), ongoing: painsNow(days, today, shared ? 0 : threshold).filter(e => e.days > 1) };
-  }, [w, client.id, today, shared, threshold]);
+    return { pains: out.slice(0, 8), ongoing: painsNow(days, today).filter(e => e.days > 1) };
+  }, [w, client, today, threshold]);
   const ack = () => {
     const t = Date.now();
     const token = store.update(`Réponses santé vues avec ${first}`, x => ackHealth(x, { clientId: client.id }, t));

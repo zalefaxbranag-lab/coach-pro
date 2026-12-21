@@ -1,20 +1,31 @@
 // @ts-check
 /**
- * Bilan de forme → mode de la séance du jour. Règles lisibles, raison toujours donnée, l'élève peut passer outre.
- * - malade (ou fièvre) → repos ;
- * - nuit difficile ET peu d'énergie → séance légère (marche, mobilité) ;
- * - douleur au-dessus du seuil du coach sur une zone sollicitée → séance prudente (une série de moins, plus de marge,
- *   exercices de la zone remplacés par l'alternative du coach) ;
+ * Bilan de forme → mode de la séance du jour. Règles lisibles, raison toujours donnée. Dans l'ordre (VE-05 : la douleur
+ * passe avant le sommeil et l'énergie, elle n'est jamais oubliée en route) :
+ * - malade (ou fièvre) → repos ; douleur forte → repos ;
+ * - nuit difficile ET peu d'énergie, lendemain d'un jour malade, gros mal de tête → séance légère (marche, mobilité), sans
+ *   rien qui sollicite une zone douloureuse ;
+ * - douleur au seuil du coach ou au-dessus sur une zone sollicitée, ou douleur forte d'un jour d'avant sans nouvelles
+ *   (VE-01) → séance prudente (une série de moins, plus de marge, exercices de la zone remplacés) ;
  * - sinon → séance normale. Une douleur sous le seuil n'interdit que la hausse de charge sur la zone.
- * Le cycle ne change jamais le mode tout seul.
+ * Plusieurs douleurs le même jour (VE-04) : la plus forte décide, toutes les zones sont ménagées. Au seuil ou au-dessus,
+ * jamais « la séance normale quand même » (`firm`). Le cycle ne change jamais le mode tout seul.
  */
 import { zoneLabel } from "../domain/zones.js";
-import { normRules, isNum, dn, kn } from "./util.js";
+import { getExercise } from "../domain/exercises.js";
+import { cap, joinFr } from "../lib/format.js";
+import { normRules, isNum, dn, kn, dayWord } from "./util.js";
 
 /** @typedef {import("../lib/types.js").Readiness} Readiness */
 /** @typedef {import("../lib/types.js").CoachRules} CoachRules */
 /** @typedef {'normale'|'prudente'|'legere'|'repos'} Mode */
-/** @typedef {{ mode:Mode, why:string, pain?:{zone:string, score:number, note?:string}|null, painActive?:boolean, severe?:boolean }} ModeResult */
+/** @typedef {{ zone:string, score:number, note?:string }} Pain */
+/** Douleur forte d'un jour d'avant (`date`), sans nouvelles aujourd'hui. @typedef {Pain & { date:string }} Asked */
+/**
+ * pain : la plus forte douleur du jour ; firm : jamais « la séance normale quand même » ; byPain : le mode vient d'une
+ * douleur (texte refait pour une séance courte, `prudentText`).
+ * @typedef {{ mode:Mode, why:string, pain?:Pain|null, painActive?:boolean, severe?:boolean, firm?:boolean, byPain?:boolean }} ModeResult
+ */
 
 /** Formes grammaticales des zones : [à la zone, la zone, de la zone]. */
 const FORMS = {
@@ -46,6 +57,20 @@ export const zoneAu = zone => forms(zone)[0];
 export const zoneLe = zone => forms(zone)[1];
 /** « du genou », « de l'épaule ». @param {string} zone */
 export const zoneDu = zone => forms(zone)[2];
+/** « ne le sollicite pas », « ne la… », « ne les… » : le pronom de la zone. @param {string} zone */
+const zoneIt = zone => (zone === "abdos" ? "les" : ["genou", "coude", "poignet", "haut_dos", "bas_dos", "ischios", "mollet", "pied"].includes(zone) ? "le" : "la");
+/** « au genou (7/10) et à l'épaule (3/10) ». @param {readonly {zone:string, score:number}[]} list */
+export const painsAu = list => joinFr(list.map(p => `${zoneAu(p.zone)} (${p.score}/10)`));
+/** « le genou ou l'épaule » : zones à épargner, dites avec « ou ». @param {readonly {zone:string}[]} list */
+const zonesOu = list => joinFr([...new Set(list.map(p => zoneLe(p.zone)))]).replace(/ et (?=[^,]*$)/, " ou ");
+/** « ton genou », « ta hanche », « tes abdos », « le bas de ton dos ». @param {string} zone */
+export function zoneTon(zone) {
+  if (zone === "haut_dos" || zone === "bas_dos") return `le ${zone === "bas_dos" ? "bas" : "haut"} de ton dos`;
+  if (zone === "ischios") return "l'arrière de ta cuisse";
+  return zoneLe(zone).replace(/^les /, "tes ").replace(/^le /, "ton ").replace(/^la /, "ta ").replace(/^l'/, "ton ");
+}
+/** « ton genou et ton épaule ». @param {readonly {zone:string}[]} list */
+export const zonesTon = list => joinFr([...new Set(list.map(p => zoneTon(p.zone)))]);
 
 /** Douleur qui arrête la séance du jour, quelle que soit la zone (signal d'arrêt, pas de remplacement d'exercice). */
 export const SEVERE_PAIN = 8;
@@ -80,99 +105,225 @@ export function isSeverePain(score, note) {
 }
 
 /**
- * Ce qu'il faut faire après une douleur forte (fixe, jamais généré).
- * @param {string} zone @param {number} score
+ * Ce qu'il faut faire après une douleur (textes fixes, prudents, jamais générés), selon l'endroit : une jambe ou un bras se
+ * met au froid et au repos, pas une tête ni un dos (VE-14). `do` : la conduite en une phrase après une douleur forte ;
+ * `steps` : les gestes, pour les écrans ; `watch` : ce qui doit alerter après une douleur moins forte, et quoi faire sinon.
+ * @typedef {{ do:string, steps:readonly string[], watch:string }} PainAdvice
  */
-export const severePainWhy = (zone, score) => `Douleur forte ${zoneAu(zone)} (${score}/10) : pas de séance aujourd'hui. ${SEVERE_PAIN_DO}`;
-
-/** La conduite après une douleur forte, en une phrase (fixe, jamais générée). */
-export const SEVERE_PAIN_DO = "Mets la zone au repos, avec du froid. Si ça gonfle, si ça bloque, si ça a craqué ou si tu ne peux plus t'appuyer dessus : fais-toi examiner aujourd'hui.";
-
-/** Les gestes après une douleur forte, pour les écrans (fixes). */
-export const SEVERE_PAIN_STEPS = Object.freeze([
-  "Arrête l'effort et mets la zone au repos.",
-  "Du froid (glace dans un linge), 15 à 20 minutes, et surélève la zone si tu peux.",
-  "Ça gonfle, ça bloque, ça a craqué, ou tu ne peux plus t'appuyer dessus : fais-toi examiner aujourd'hui (médecin ou urgences).",
-  "Douleur insupportable ou membre déformé : appelle le 15.",
-]);
-
-/** Ce qui doit alerter après une douleur (fixe), et la conduite à tenir sinon. */
-export const PAIN_WATCH = "Arrête et fais-toi examiner si la douleur augmente, si ça gonfle, si ça bloque ou si tu ne peux plus t'appuyer dessus. Sinon : ménage la zone, et on refait le point demain.";
+/** @param {string} lost « t'appuyer dessus », « t'en servir » @returns {PainAdvice} */
+const limb = lost => ({
+  do: `Mets la zone au repos, avec du froid. Si ça gonfle, si ça bloque, si ça a craqué ou si tu ne peux plus ${lost} : fais-toi examiner aujourd'hui.`,
+  steps: Object.freeze([
+    "Arrête l'effort et mets la zone au repos.",
+    "Du froid (glace dans un linge), 15 à 20 minutes, et surélève la zone si tu peux.",
+    `Ça gonfle, ça bloque, ça a craqué, ou tu ne peux plus ${lost} : fais-toi examiner aujourd'hui (médecin ou urgences).`,
+    "Douleur insupportable ou membre déformé : appelle le 15.",
+  ]),
+  watch: `Arrête et fais-toi examiner si la douleur augmente, si ça gonfle, si ça bloque ou si tu ne peux plus ${lost}. Sinon : ménage la zone, et on refait le point demain.`,
+});
+const LEG = limb("t'appuyer dessus"), ARM = limb("t'en servir");
+/** @type {PainAdvice} */
+const BACK = {
+  do: "Repose-toi dans la position qui te soulage, sans rien porter. Si la douleur descend dans un bras ou une jambe, si tu perds de la force ou des sensations, ou si elle ne se calme pas : fais-toi examiner aujourd'hui.",
+  steps: Object.freeze([
+    "Arrête l'effort et installe-toi dans la position qui te soulage.",
+    "Ne porte rien et ne force pas pour bouger ou t'étirer.",
+    "La douleur descend dans un bras ou une jambe, tu perds de la force ou des sensations, ou elle ne se calme pas : fais-toi examiner aujourd'hui (médecin ou urgences).",
+    "Du mal à marcher ou à uriner, de la fièvre, ou une douleur insupportable : appelle le 15.",
+  ]),
+  watch: "Arrête et fais-toi examiner si la douleur augmente, si elle descend dans un bras ou une jambe, ou si tu perds de la force. Sinon : ménage la zone, et on refait le point demain.",
+};
+/** @type {PainAdvice} */
+const BELLY = {
+  do: "Repose-toi, sans effort du ventre. Si ton ventre est dur, si tu vomis, si tu as de la fièvre ou si la douleur ne se calme pas : fais-toi examiner aujourd'hui.",
+  steps: Object.freeze([
+    "Arrête l'effort et allonge-toi, les genoux pliés si ça te soulage.",
+    "Ton ventre est dur, tu vomis, tu as de la fièvre, ou la douleur ne se calme pas : fais-toi examiner aujourd'hui (médecin ou urgences).",
+    "Douleur insupportable, ou tu ne tiens pas debout : appelle le 15.",
+  ]),
+  watch: "Arrête et fais-toi examiner si la douleur augmente, si ton ventre devient dur, si tu vomis ou si tu as de la fièvre. Sinon : ménage la zone, et on refait le point demain.",
+};
+/** @type {PainAdvice} */
+const HEAD = {
+  do: "Repose-toi au calme et bois un peu d'eau. Une douleur soudaine et très forte, après un choc, ou avec de la fièvre, des vomissements, la nuque raide, du mal à voir, à parler ou à bouger : appelle le 15. Sinon, si elle ne passe pas, vois un médecin aujourd'hui.",
+  steps: Object.freeze([
+    "Arrête l'effort et repose-toi au calme, sans écran si tu peux.",
+    "Bois un peu d'eau.",
+    "Douleur soudaine et très forte, après un choc, ou avec de la fièvre, des vomissements, la nuque raide, du mal à voir, à parler ou à bouger : appelle le 15.",
+    "Elle ne passe pas : vois un médecin aujourd'hui.",
+  ]),
+  watch: "Arrête l'effort si elle augmente. Soudaine et très forte, après un choc, ou avec de la fièvre, des vomissements, la nuque raide, du mal à voir ou à parler : appelle le 15. Sinon : repose-toi, bois de l'eau, et on refait le point demain.",
+};
+/** @type {Record<string, PainAdvice>} */
+const ADVICE = { tete: HEAD, nuque: BACK, haut_dos: BACK, bas_dos: BACK, abdos: BELLY, epaule: ARM, coude: ARM, poignet: ARM };
+/** La conduite pour cette zone (jambe par défaut). @param {string|null|undefined} zone @returns {PainAdvice} */
+export const painAdvice = zone => (zone && ADVICE[zone]) || LEG;
 
 /**
- * Douleur valide d'un bilan de forme, avec la note de l'élève s'il en a laissé une.
- * @param {Readiness|null|undefined} r @returns {{zone:string, score:number, note?:string}|null}
+ * Pas de séance pour une douleur forte, et quoi faire. @param {string} zone @param {number} score
  */
-export function painOf(r) {
-  const p = /** @type {any} */ (r && r.pain);
+export const severePainWhy = (zone, score) => severeText([{ zone, score }]);
+/** La même chose pour toutes les douleurs fortes du jour : « Douleur forte au genou (9/10) et à l'épaule (8/10) : … ». @param {readonly Pain[]} list */
+export const severeText = list => `${list.length > 1 ? "Douleurs fortes" : "Douleur forte"} ${painsAu(list)} : pas de séance aujourd'hui. ${painAdvice(list[0].zone).do}`;
+
+/** Ce qui doit alerter après une douleur (jambe ; pour une zone précise : `painAdvice(zone).watch`). */
+export const PAIN_WATCH = LEG.watch;
+
+/** Douleur valide (zone, note de 0 à 10, mots de l'élève), ou null. @param {any} p @returns {Pain|null} */
+function cleanPain(p) {
   if (!p || typeof p.zone !== "string" || !p.zone || !isNum(p.score)) return null;
-  /** @type {{zone:string, score:number, note?:string}} */
+  /** @type {Pain} */
   const out = { zone: p.zone, score: Math.max(0, Math.min(10, Math.round(p.score))) };
   if (typeof p.note === "string" && p.note.trim()) out.note = p.note.trim();
   return out;
 }
-
 /**
- * Toutes les douleurs notées ce jour-là, une par zone, la plus forte d'abord : `pains` (présent dès qu'il y en a deux),
- * sinon `pain`, sinon aucune. Les notes à 0 et les entrées abîmées sont retirées.
- * @param {Readiness|null|undefined} r @returns {{zone:string, score:number, note?:string}[]}
+ * Douleur valide d'un bilan de forme (la plus forte s'il y en a plusieurs), avec la note de l'élève s'il en a laissé une.
+ * @param {Readiness|null|undefined} r @returns {Pain|null}
+ */
+export const painOf = r => cleanPain(r && r.pain);
+/**
+ * Toutes les douleurs du jour (VE-04), une par zone, la plus forte d'abord : une douleur forte (`isSeverePain`), puis la
+ * note. Un jour noté avant ce champ n'en a qu'une. @param {Readiness|null|undefined} r @returns {Pain[]}
  */
 export function painListOf(r) {
-  const many = /** @type {any} */ (r && /** @type {any} */ (r).pains);
-  if (!Array.isArray(many) || !many.length) { const p = painOf(r); return p && p.score > 0 ? [p] : []; }
-  /** @type {Map<string, {zone:string, score:number, note?:string}>} */
-  const by = new Map();
-  for (const p of many.map(x => painOf(/** @type {any} */ ({ pain: x })))) if (p && p.score > 0 && !(by.has(p.zone) && /** @type {{score:number}} */ (by.get(p.zone)).score >= p.score)) by.set(p.zone, p);
-  return [...by.values()].sort((a, b) => b.score - a.score);
+  const main = painOf(r);
+  const more = r && Array.isArray(r.pains) ? r.pains : null;
+  if (!more) return main && main.score > 0 ? [main] : [];
+  /** @type {Pain[]} */
+  const out = [];
+  for (const p of [main, ...more.map(cleanPain)]) {
+    if (!p || !(p.score > 0)) continue;
+    const i = out.findIndex(x => x.zone === p.zone);
+    if (i < 0) out.push(p); else if (p.score > out[i].score) out[i] = p;
+  }
+  return out.length > 1 ? out.sort(byStrength) : out;
+}
+/** La plus forte d'abord. @param {Pain} a @param {Pain} b */
+export const byStrength = (a, b) => (isSeverePain(b.score, b.note) ? 1 : 0) - (isSeverePain(a.score, a.note) ? 1 : 0) || b.score - a.score;
+/** La douleur du jour qui touche une de ces zones, la plus forte (ou null). @param {Readiness|null|undefined} r @param {readonly string[]} zones */
+export const painOn = (r, zones) => painListOf(r).find(p => zones.includes(p.zone)) || null;
+/**
+ * Ce que ce jour dit de CETTE zone : sa note, 0 (aucune douleur), ou null s'il n'en dit rien (une
+ * douleur ailleurs ne répond pas pour le genou). @param {Readiness|null|undefined} r @param {string} zone @returns {number|null}
+ */
+export function painSaid(r, zone) {
+  if (!r) return null;
+  const p = painListOf(r).find(x => x.zone === zone);
+  if (p) return p.score;
+  return r.pain === null || (Array.isArray(r.noPain) && r.noPain.includes(zone)) ? 0 : null;
 }
 
 /** Forme moyenne (nuit difficile ou peu d'énergie) : en mots simples, sans « avant l'échec » (EN-10). */
 export const AVERAGE_FORM = "Forme moyenne : séance normale. Arrête chaque série quand tu pourrais encore en faire 2 ou 3 : ça doit rester faisable.";
 
 /**
- * Séance prudente pour une douleur, en disant ce qui est vraiment fait (EN-04). `kept` : une séance courte (express,
- * version découverte) garde ses séries, déjà 2 au plus : leur nombre s'il est le même pour chaque exercice, sinon 0 ;
- * absent : une séance complète, une série de moins.
- * @param {string} zone @param {number} score @param {number} [kept]
+ * Séance prudente pour une ou plusieurs douleurs, en disant ce qui est vraiment fait (EN-04). `kept` : une séance courte
+ * (express, version découverte) garde ses séries, déjà 2 au plus : leur nombre s'il est le même pour chaque exercice, sinon
+ * 0 ; absent : une séance complète, une série de moins. `ask` : douleurs fortes d'un jour d'avant, sans nouvelles ; `small` :
+ * gênes sous le seuil, sollicitées aussi : elles se disent (VE-04), sans exercice remplacé.
+ * @param {readonly Pain[]} list @param {readonly Asked[]} ask @param {string} today @param {number} [kept] @param {readonly Pain[]} [small]
  */
-export function prudentWhy(zone, score, kept) {
-  const head = `Douleur ${zoneAu(zone)} (${score}/10) : séance prudente.`;
-  if (kept === undefined) return `${head} Une série de moins, et les exercices qui sollicitent ${zoneLe(zone)} sont remplacés.`;
-  const sets = kept > 1 ? `${kept} séries par exercice` : kept === 1 ? "une série par exercice" : "tes séries";
-  return `${head} On garde ${sets}, sans ajouter de poids, et les exercices qui sollicitent ${zoneLe(zone)} sont remplacés.`;
+export function prudentText(list, ask, today, kept, small = []) {
+  const sets = kept === undefined ? "une série de moins" : `on garde ${kept > 1 ? `${kept} séries par exercice` : kept === 1 ? "une série par exercice" : "tes séries"}, sans ajouter de poids`;
+  const zones = [...list, ...ask].filter(p => p.zone !== "tete");
+  const swap = zones.length ? `, et les exercices qui sollicitent ${zonesOu(zones)} sont remplacés` : kept === undefined ? ", sans ajouter de poids" : "";
+  const head = list.some(p => p.zone === "tete") ? " Si ta tête te fait plus mal, arrête-toi." : ask.some(p => p.zone === "tete") ? " Si ta tête te fait mal, arrête-toi." : "";
+  const mild = small.length ? ` ${small.length > 1 ? "Gênes légères" : "Gêne légère"} ${painsAu(small)} : pas de poids en plus.` : "";
+  const also = ask.length ? ` Et ${zonesTon(ask)}, comment ça va depuis ${dayWord(ask[0].date, today)} ?` : "";
+  if (list.length) return `${painsHead(list)} : séance prudente. ${cap(sets)}${swap}.${head}${mild}${also}`;
+  return `${askedText(ask, today)} : en attendant de tes nouvelles, séance prudente, ${sets}${swap}.${head}${mild}`;
 }
+/** Les gênes sous le seuil sur une zone que la séance sollicite. @param {readonly Pain[]} list @param {number} threshold @param {readonly string[]} [zones] */
+export const mildOf = (list, threshold, zones) => list.filter(p => p.score < threshold && p.zone !== "tete" && !isSeverePain(p.score, p.note) && (!zones || zones.includes(p.zone)));
+/** « Douleur au genou (7/10) », « Douleurs au genou (7/10) et à l'épaule (5/10) ». @param {readonly Pain[]} list */
+const painsHead = list => `${list.length > 1 ? "Douleurs" : "Douleur"} ${painsAu(list)}`;
+/** « Tu avais très mal au genou lundi (9/10) et à l'épaule le 3 févr. (8/10) ». @param {readonly Asked[]} ask @param {string} today */
+export const askedText = (ask, today) => `Tu avais ${ask.every(p => p.score >= 7) ? "très mal" : "mal"} ${joinFr(ask.map(p => `${zoneAu(p.zone)} ${dayWord(p.date, today)} (${p.score}/10)`))}`;
+/** Pour une seule douleur du jour (textes, tests). @param {string} zone @param {number} score @param {number} [kept] */
+export const prudentWhy = (zone, score, kept) => prudentText([{ zone, score }], [], "", kept);
 
 /** Raison de la séance légère du lendemain d'un jour malade, quand l'élève va « un peu » mieux (EQ-31). */
 export const AFTER_SICK_SOFT = "Tu te remets d'un jour malade : séance légère aujourd'hui (marche, mobilité), pour reprendre en douceur.";
+
+/** À partir de cette note, un mal de tête met la séance en version légère : rien à remplacer, c'est l'effort qui l'aggrave. */
+export const HEAD_SOFT = 6;
+
+/**
+ * Ce qu'une séance légère peut contenir sans solliciter ces zones (VE-05) : pas de marche avec une cheville douloureuse, pas
+ * de vélo avec un genou douloureux. `words` : « marche, mobilité ».
+ * @param {readonly string[]} zones @returns {{ walk:boolean, bike:boolean, words:string }}
+ */
+export function lightParts(zones) {
+  const free = (/** @type {string} */ id) => !(getExercise(id) || { zones: [] }).zones.some(z => zones.includes(z));
+  const walk = free("marche"), bike = free("velo");
+  return { walk, bike, words: walk ? "marche, mobilité" : bike ? "vélo, mobilité" : "mobilité" };
+}
+
+/** La consigne d'une séance légère, avec ce qui reste possible. @param {{ walk:boolean, bike:boolean }} p */
+export function lightText({ walk, bike }) {
+  if (walk && bike) return "Marche ou vélo tranquille, 20 à 30 min, en pouvant parler. Puis quelques minutes de mobilité.";
+  if (walk) return "Marche tranquille, 20 à 30 min, en pouvant parler. Arrête si ça fait mal. Puis quelques minutes de mobilité.";
+  if (bike) return "Si tu as un vélo : 20 à 30 min tranquilles, en pouvant parler. Pas de marche aujourd'hui. Puis quelques minutes de mobilité.";
+  return "Pas de marche ni de vélo aujourd'hui : quelques minutes de mobilité suffisent.";
+}
 
 /**
  * Mode de séance du jour.
  * @param {Readiness|null|undefined} readiness
  * @param {CoachRules|null|undefined} rules
- * @param {{ sick?:boolean, zones?:string[] }} [opts]  zones : zones sollicitées par la séance prévue (si connues)
+ * @param {{ sick?:boolean, zones?:string[], ask?:Asked[], today?:string }} [opts]  zones : zones sollicitées par la séance
+ *   prévue (si connues) ; ask : douleurs fortes d'un jour d'avant, sans nouvelles aujourd'hui (`today`)
  * @returns {ModeResult}
  */
 export function readinessMode(readiness, rules, opts = {}) {
   const R = normRules(rules);
-  const pain = painOf(readiness);
+  const list = painListOf(readiness);
+  const pain = list[0] || painOf(readiness);
   if (opts.sick) return { mode: "repos", why: "Tu es malade : repos aujourd'hui. La séance t'attendra.", pain };
-  if (pain && isSeverePain(pain.score, pain.note)) return { mode: "repos", why: severePainWhy(pain.zone, pain.score), pain, painActive: true, severe: true };
+  const strong = list.filter(p => isSeverePain(p.score, p.note));
+  if (strong.length) return { mode: "repos", why: severeText(strong), pain, painActive: true, severe: true, firm: true };
+  const ask = opts.ask || [], today = opts.today || "";
+  const hits = (/** @type {Pain} */ p) => !Array.isArray(opts.zones) || opts.zones.includes(p.zone);
+  const over = list.filter(p => p.score >= R.painThreshold);
+  const head = list.find(p => p.zone === "tete") || null;
+  const firm = over.length > 0 || ask.length > 0;
+  /** @type {Omit<ModeResult, "mode"|"why">} */
+  const base = { pain, ...(list.length ? { painActive: true } : {}), ...(firm ? { firm: true } : {}) };
+  // ---------- Séance légère : elle ménage aussi ce qui fait mal, et le dit. La douleur d'abord.
+  const body = [...list, ...ask].filter(p => p.zone !== "tete");
+  const light = () => `séance légère aujourd'hui (${lightParts(body.map(p => p.zone)).words})${body.length ? `, sans rien qui sollicite ${zonesTon(body).replace(/ et (?=[^,]*$)/, " ou ")}` : ""}`;
   // Lendemain d'un jour malade, « un peu » mieux : séance légère, même avec une bonne nuit (EQ-31).
-  if (readiness && readiness.afterSick === "unpeu") return { mode: "legere", why: AFTER_SICK_SOFT, pain, painActive: !!pain && pain.score > 0 };
+  if (readiness && readiness.afterSick === "unpeu") return { mode: "legere", why: AFTER_SICK_SOFT.replace("séance légère aujourd'hui (marche, mobilité)", light()), ...base };
   const sleep = readiness && readiness.sleep, energy = readiness && readiness.energy;
-  const solicited = !!pain && (!Array.isArray(opts.zones) || opts.zones.includes(pain.zone));
   if (sleep === 1 && energy === 1) {
-    return { mode: "legere", why: "Nuit difficile et peu d'énergie : séance légère aujourd'hui (marche, mobilité). Tu peux faire la séance normale quand même.", pain, painActive: !!pain && pain.score > 0 };
+    const why = over.length ? `${painsHead(over)}, nuit difficile et peu d'énergie : ${light()}.`
+      : ask.length ? `${askedText(ask, today)}. En attendant de tes nouvelles, et après une nuit difficile : ${light()}.`
+      : `Nuit difficile et peu d'énergie : ${light()}. Tu peux faire la séance normale quand même.`;
+    return { mode: "legere", why, ...base };
   }
-  if (pain && pain.score >= R.painThreshold && solicited) return { mode: "prudente", why: prudentWhy(pain.zone, pain.score), pain, painActive: true };
-  if (pain && pain.score > 0) {
-    return {
-      mode: "normale",
-      why: solicited
-        ? `Gêne légère ${zoneAu(pain.zone)} (${pain.score}/10) : séance normale, sans hausse de charge sur les exercices ${zoneDu(pain.zone)}.`
-        : `Douleur ${zoneAu(pain.zone)} (${pain.score}/10), zone peu sollicitée aujourd'hui : séance normale, à l'écoute de tes sensations.`,
-      pain, painActive: true,
-    };
+  if (head && head.score >= HEAD_SOFT) return { mode: "legere", why: `Mal de tête (${head.score}/10) : ${light()}. S'il augmente, arrête-toi.`, ...base };
+  // ---------- Séance prudente : une douleur au seuil ou au-dessus sur une zone sollicitée, ou un mal de tête.
+  const now = (/** @type {Pain} */ p) => hits(p) || p.zone === "tete";
+  if (over.some(now) || ask.some(now)) return { mode: "prudente", why: prudentText(over, ask, today, undefined, mildOf(list, R.painThreshold, opts.zones)), ...base, byPain: true };
+  if (list.length || ask.length) {
+    // Rien ne sollicite ce qui fait vraiment mal ; les gênes sollicitées gardent leur charge.
+    const calm = [...over, ...ask];
+    const held = mildOf(list, R.painThreshold, opts.zones);
+    const small = list.filter(p => p.score < R.painThreshold && !held.includes(p));
+    const untouched = (/** @type {readonly Pain[]} */ l) => `aucun exercice ne ${l.length > 1 ? "les" : zoneIt(l[0].zone)} sollicite aujourd'hui`;
+    const parts2 = [];
+    if (over.length) parts2.push(`${painsHead(over)} : ${untouched(over)}. Séance normale, à l'écoute de tes sensations.`);
+    if (ask.length) parts2.push(`${askedText(ask, today)} : ${untouched(ask)}.`);
+    if (held.length) {
+      const on = held.length > 1 ? "qui les sollicitent" : zoneDu(held[0].zone);
+      parts2.push(calm.length ? `${held.length > 1 ? "Gênes légères" : "Gêne légère"} ${painsAu(held)} : pas de hausse de charge sur les exercices ${on}.`
+        : `${held.length > 1 ? "Gênes légères" : "Gêne légère"} ${painsAu(held)} : séance normale, sans hausse de charge sur les exercices ${on}.`);
+    } else if (!calm.length && small.length) {
+      parts2.push(small.length === 1 && head ? `Mal de tête léger (${head.score}/10) : séance normale. Bois un peu d'eau, et arrête-toi s'il augmente.`
+        : `${small.length > 1 ? "Gênes légères" : "Gêne légère"} ${painsAu(small)} : ${untouched(small)}, séance normale.`);
+    }
+    return { mode: "normale", why: parts2.join(" "), ...base };
   }
   if (!readiness) return { mode: "normale", why: "Séance normale. Remplis ta forme du jour (20 s) pour l'adapter à ta journée.", pain: null };
   if (sleep === 1 || energy === 1) return { mode: "normale", why: AVERAGE_FORM, pain: null };
@@ -198,8 +349,9 @@ export function formWhy(sleep, energy) {
 /**
  * Une douleur est finie, et la suivante est une nouvelle douleur, après :
  * - `PAIN_GAP` jours pleins sans être notée (quelqu'un qui remplit sa forme une fois par semaine garde la même douleur) ;
- * - ou `PAIN_CLEARS` réponses « aucune douleur » de suite. Une bonne journée au milieu ne remet pas le compte à zéro : elle
- *   va et vient, c'est la même. Un jour où une autre zone est notée ne dit rien de celle-ci.
+ * - ou `PAIN_CLEARS` réponses « aucune douleur » (ou « je n'ai plus mal » pour cette zone) de suite. Une bonne journée au milieu
+ *   ne remet pas le compte à zéro : elle va et vient, c'est la même. Un jour où une autre zone est notée ne dit rien de
+ *   celle-ci (`painSaid`).
  */
 export const PAIN_GAP = 7, PAIN_CLEARS = 3;
 /** Au-delà de ce nombre de jours, une douleur « dure » : en parler à un professionnel de santé. */
@@ -211,25 +363,21 @@ export const PAIN_LONG = 7;
  * @typedef {{ zone:string, since:string, last:string, days:number, score:number, max:number }} PainEpisode
  */
 
-/** Le jour dit-il « aucune douleur » ? @param {Readiness|null|undefined} r */
-export const painFree = r => painAnswered(r) && !painListOf(r).length;
-
 /**
  * Une douleur d'une zone, en cours aujourd'hui, ou null (jamais notée, finie, ou plus notée depuis trois jours alors que
  * l'élève a répondu « aucune douleur » entre-temps ; sans aucune réponse depuis, elle reste en cours `PAIN_GAP` jours).
- * `min` : ne compter que les douleurs à partir de cette note, et les douleurs fortes (forme pas partagée avec le coach :
- * il ne sait que celles-là, ni les jours sans douleur).
+ * Pour le coach : les journées telles qu'il les voit (`coachPainDays`, shared.js).
  * @param {Record<string, import("../lib/types.js").Day>|undefined} days @param {string} today @param {string} zone
- * @param {number} [min] @returns {PainEpisode|null}
+ * @returns {PainEpisode|null}
  */
-export function painEpisode(days, today, zone, min = 0) {
+export function painEpisode(days, today, zone) {
   const D = days || {}, t = dn(today);
   /** @param {number} d */
   const at = d => D[kn(d)] && D[kn(d)].readiness;
   /** @param {number} d */
-  const noted = d => painListOf(at(d)).find(p => p.zone === zone && (p.score >= min || isSeverePain(p.score, p.note))) || null;
+  const noted = d => painListOf(at(d)).find(p => p.zone === zone) || null;
   /** @param {number} d */
-  const free = d => min === 0 && painFree(at(d));
+  const free = d => painSaid(at(d), zone) === 0;
   let last = t, clears = 0;
   while (!noted(last)) {
     if (free(last)) clears++;
@@ -247,10 +395,9 @@ export function painEpisode(days, today, zone, min = 0) {
 
 /**
  * Toutes les douleurs en cours (une par zone), la dernière notée d'abord.
- * @param {Record<string, import("../lib/types.js").Day>|undefined} days @param {string} today @param {number} [min]
- * @returns {PainEpisode[]}
+ * @param {Record<string, import("../lib/types.js").Day>|undefined} days @param {string} today @returns {PainEpisode[]}
  */
-export function painsNow(days, today, min = 0) {
+export function painsNow(days, today) {
   const D = days || {}, t = dn(today);
   /** @type {Set<string>} */
   const zones = new Set();
@@ -259,16 +406,15 @@ export function painsNow(days, today, min = 0) {
     if (r && (r.pain || r.pains)) for (const p of painListOf(r)) zones.add(p.zone);
   }
   if (!zones.size) return [];
-  return [...zones].map(z => painEpisode(D, today, z, min)).filter(e => !!e);
+  return [...zones].map(z => painEpisode(D, today, z)).filter(e => !!e);
 }
 
 /**
  * Douleur qui dure : notée sur plus de `PAIN_LONG` jours, et toujours en cours (la plus longue s'il y en a deux).
- * @param {Record<string, import("../lib/types.js").Day>} days @param {string} today @param {number} [min]
- * @returns {PainEpisode|null}
+ * @param {Record<string, import("../lib/types.js").Day>} days @param {string} today @returns {PainEpisode|null}
  */
-export function longPain(days, today, min = 0) {
-  return painsNow(days, today, min).filter(isLongPain).sort((a, b) => b.days - a.days)[0] || null;
+export function longPain(days, today) {
+  return painsNow(days, today).filter(isLongPain).sort((a, b) => b.days - a.days)[0] || null;
 }
 /** Plus de `PAIN_LONG` jours entre la première et la dernière note ? @param {PainEpisode} e */
 export const isLongPain = e => dn(e.last) - dn(e.since) >= PAIN_LONG;
@@ -284,34 +430,69 @@ const FOLLOW_DAYS = 7;
 export const PAIN_WORSE = "Elle augmente : fais-toi examiner par un professionnel de santé avant de forcer dessus. En attendant, ménage la zone.";
 
 /**
- * La forme du jour dit-elle quelque chose de la douleur ? Oui pour une forme complète (la question y est posée), une
- * douleur notée (« J'ai mal », suivi, dictée) ou « aucune ». Une réponse à « Tu vas mieux ? » seule n'en dit rien.
+ * La forme du jour dit-elle quelque chose de la douleur ? Oui pour une douleur notée (forme, « J'ai mal », suivi, dictée),
+ * « aucune » (`pain: null`) ou « je n'ai plus mal » pour une zone (`noPain`). Une réponse à « Tu vas mieux ? » seule n'en dit rien,
+ * ni une forme notée sans répondre pour une douleur forte d'un jour d'avant (`pain` absent, VE-01), ni une nuit notée après
+ * coup (`late`, engine/hier.js) : elles ne closent jamais le suivi d'une douleur.
  * @param {Readiness|null|undefined} r
  */
 export function painAnswered(r) {
-  return !!r && (isNum(r.sleep) || r.pain !== undefined);
+  return !!r && (r.pain !== undefined || (Array.isArray(r.noPain) && r.noPain.length > 0));
 }
 
+/** Une douleur forte (8/10 ou plus, signe de blessure) attend des nouvelles bien plus longtemps qu'une gêne : quatre semaines. */
+export const STRONG_DAYS = 28;
+
+/** Douleur d'un jour d'avant, à suivre. @typedef {{ zone:string, score:number, date:string, note?:string, severe:boolean }} FollowPain */
 /**
- * Douleur à suivre (EQ-08) : la dernière forme des 7 jours d'avant qui parle de douleur en notait une de 4/10 ou plus
- * (ou au seuil du coach, s'il est plus bas), ou une douleur forte (signe de blessure dans la note, voir `isSeverePain` :
- * `severe`). Aujourd'hui ne compte pas : la vue regarde à part si l'élève y a déjà répondu (`painAnswered`).
+ * Les douleurs des jours d'avant à suivre (EQ-08, VE-01, VE-04), une par zone, d'après la dernière chose dite de CETTE zone,
+ * les fortes d'abord :
+ * - une douleur forte (`isSeverePain`) reste à suivre `STRONG_DAYS` jours tant que la zone n'a pas eu de nouvelles : une
+ *   autre douleur notée depuis, ou une nuit notée seule, n'en est pas une ;
+ * - une douleur de 4/10 ou plus (ou au seuil du coach, s'il est plus bas) : 7 jours, sauf si une forme complète est venue
+ *   après sans la noter ;
+ * - « aucune douleur » répond pour toutes. Aujourd'hui ne compte pas : la vue regarde à part ce qu'aujourd'hui en dit
+ *   (`painSaid`).
  * @param {Record<string, import("../lib/types.js").Day>} days @param {string} today @param {CoachRules|null|undefined} [rules]
- * @returns {{zone:string, score:number, date:string, note?:string, severe:boolean}|null}
+ * @returns {FollowPain[]}
  */
-export function painToFollow(days, today, rules) {
+export function painsToFollow(days, today, rules) {
   const D = days || {};
   const min = Math.min(PAIN_FOLLOW, normRules(rules).painThreshold);
   const t = dn(today);
-  for (let d = t - 1; d >= t - FOLLOW_DAYS; d--) {
-    const r = D[kn(d)] && D[kn(d)].readiness;
-    if (!painAnswered(r)) continue;
-    const p = painOf(r);
-    const severe = !!p && isSeverePain(p.score, p.note);
-    if (!p || (p.score < min && !severe)) return null;
-    return { zone: p.zone, score: p.score, date: kn(d), ...(p.note ? { note: p.note } : {}), severe };
+  /** @type {FollowPain[]} */
+  const out = [];
+  /** @type {string[]} */
+  const known = [];
+  let past = false;
+  for (let d = t - 1; d >= t - STRONG_DAYS; d--) {
+    const key = kn(d), r = D[key] && D[key].readiness;
+    if (!r) continue;
+    if (Array.isArray(r.noPain)) known.push(...r.noPain);
+    for (const p of painListOf(r)) {
+      if (known.includes(p.zone)) continue;
+      known.push(p.zone);
+      const severe = isSeverePain(p.score, p.note);
+      if (severe || (!past && t - d <= FOLLOW_DAYS && p.score >= min)) out.push({ zone: p.zone, score: p.score, date: key, ...(p.note ? { note: p.note } : {}), severe });
+    }
+    if (r.pain === null) break;
+    if (isNum(r.sleep) && painAnswered(r)) past = true;
   }
-  return null;
+  return out.length > 1 ? out.sort(byStrength) : out;
+}
+/** La première douleur à suivre, ou null. @param {Record<string, import("../lib/types.js").Day>} days @param {string} today @param {CoachRules|null|undefined} [rules] @returns {FollowPain|null} */
+export const painToFollow = (days, today, rules) => painsToFollow(days, today, rules)[0] || null;
+
+/**
+ * Les douleurs fortes d'un jour d'avant dont aujourd'hui ne dit rien (VE-01) : la question passe avant « Commencer », et la
+ * zone reste ménagée d'office jusqu'à la réponse.
+ * @param {Record<string, import("../lib/types.js").Day>} days @param {string} today @returns {FollowPain[]}
+ */
+export const strongPending = (days, today) => unanswered(days, today, days && days[today] && days[today].readiness);
+/** La même chose avec la forme du jour en train d'être notée. @param {Record<string, import("../lib/types.js").Day>} days @param {string} today @param {Readiness|null|undefined} r @returns {FollowPain[]} */
+export function unanswered(days, today, r) {
+  const list = painsToFollow(days, today);
+  return list.length ? list.filter(p => p.severe && painSaid(r, p.zone) === null) : list;
 }
 
 /**

@@ -492,6 +492,20 @@ test("C13 : la file et la liste disent « à relancer » les mêmes jours, et la
   }
 });
 
+test("C13 : la séance du mercredi faite mardi n'est « manquée » nulle part, ni sur la fiche, ni dans le décrochage", () => {
+  let w = join(blank(), "ana", "Ana", "2026-11-02");
+  for (const k of ["2026-11-02", "2026-11-04", "2026-11-06", "2026-11-09"]) w = train(w, "ana", k);
+  const next = E.agendaFor(w, "ana", T("2026-11-10"))?.next;
+  w = train(w, "ana", "2026-11-10", next?.sessionId);
+  const t = T("2026-11-13"); // vendredi : trois jours sans rien, sa séance du jour l'attend
+  assert.ok(E.agendaFor(w, "ana", t)?.days.find(d => d.date === "2026-11-11")?.madeUp, "mercredi : faite mardi");
+  assert.deepEqual(of(w, t, "ana", "decrochage"), []);
+  assert.notEqual(E.clientState(w, "ana", t).label, "À relancer");
+  // Vendredi non plus : là, il y a une vraie séance manquée, et une seule.
+  const [c] = of(w, T("2026-11-14"), "ana", "decrochage");
+  assert.deepEqual(c?.ref.missed, ["2026-11-13"]);
+});
+
 test("C13 : une semaine allégée dont la semaine est passée n'est plus « à valider » nulle part", () => {
   let w = join(blank(), "lucas", "Lucas", "2026-11-02");
   w = { ...w, decisions: [/** @type {any} */ ({ id: "d1", clientId: "lucas", at: T("2026-12-23"), family: "strategie", kind: "semaine_allegee", title: "Semaine allégée", why: "Séances très dures.", rule: "", status: "proposee", data: { week: "2026-12-28" } })] };

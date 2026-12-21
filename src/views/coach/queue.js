@@ -11,12 +11,13 @@ import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { dayKey, fmtLong, fmtDM, mondayOf, tsAt } from "../../lib/dates.js";
 import { cap, eur } from "../../lib/format.js";
-import { autopilot, sessionInProgress, clientOf, coachTzOf, validateCheckin, cardBack, daysOf, MAX_CARDS, greeting } from "../../engine/index.js";
+import { autopilot, sessionInProgress, clientOf, coachTzOf, archiveCheckins, cardBack, absenceOfCard, daysOf, MAX_CARDS, greeting } from "../../engine/index.js";
 import { PageHead, Avatar, Empty, Collapsible, Button } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
 import { useClock, boardOf, splitBoardOf, firstNameOf, pendingOf, minuteOf, useWide, useHold } from "./queue-data.js";
 import { activeNowOf, invitePending } from "./activity-data.js";
+import { absenceBackText } from "./money-words.js";
 import { effortOf, effortLabel, roundMin, withoutLabel, wordPlural, splitQueue, bilansMinutes, savedLine, savedOf, isOldBilan, cardMeta, cardSubjects, sessionsIn, seenWords } from "./queue-logic.js";
 import { QueueCard, useCardActions, openPath } from "./queue-card.js";
 import { QueuePreview, QueueContext, NothingSelected } from "./queue-detail.js";
@@ -271,7 +272,7 @@ function BilansBar({ w, n, ids, onStart }) {
 
 /**
  * Bilans de plus de 7 jours, à part : « 30 bilans de plus de 7 jours », « Archiver sans réponse » (un geste, annulable :
- * chacun est validé sans message) ou « Les ouvrir ».
+ * rangés, ni lus ni validés, aucune minute gagnée ; l'élève ne lit pas « validé », C16) ou « Les ouvrir ».
  * @param {{ list: import("../../lib/types.js").Checkin[], onOpen: () => void }} props
  */
 function OldBilans({ list, onOpen }) {
@@ -281,7 +282,7 @@ function OldBilans({ list, onOpen }) {
   const archive = () => {
     const t = Date.now();
     const ids = list.map(c => c.id);
-    const token = store.update(`${n} bilans archivés`, x => ids.reduce((y, id) => validateCheckin(y, { checkinId: id }, t), x));
+    const token = store.update(`${n} bilans archivés`, x => archiveCheckins(x, { checkinIds: ids }, t));
     if (!token) { toast("Ces bilans viennent de changer : rien n'a été archivé.", { tone: "danger", icon: "triangle-alert" }); return; }
     haptic("success");
     toast(`${n} bilans archivés sans réponse.`, { tone: "ok", icon: "inbox", undo: () => store.revert(token) });
@@ -315,11 +316,13 @@ function HandledToday({ w, now, list }) {
   const idsOf = card => (card.ref && Array.isArray(card.ref.cardIds) ? card.ref.cardIds : [card.id]);
   /** @param {Card} card */
   const back = card => {
-    const t = Date.now();
-    const token = store.update("Carte remise dans la file", x => idsOf(card).reduce((y, id) => cardBack(y, { cardId: id }, t), x));
+    // Absence décomptée ou facturée : « Remettre » la rend, et le dit (C01). Lu avant le geste.
+    const t = Date.now(), ids = idsOf(card), abs = ids.length === 1 ? absenceOfCard(ids[0]) : null;
+    const said = abs ? absenceBackText(clientOf(store.get(), abs.clientId), abs.date) : "";
+    const token = store.update("Carte remise dans la file", x => ids.reduce((y, id) => cardBack(y, { cardId: id }, t), x));
     if (!token) return;
     haptic("tap");
-    toast("Remise dans la file.", { icon: "undo-2", undo: () => store.revert(token) });
+    toast(said || "Remise dans la file.", { icon: "undo-2", undo: () => store.revert(token) });
   };
   return html`<div class="ca-clear ca-handled">
     <${Collapsible} title="Déjà vus aujourd'hui" count=${list.length}>

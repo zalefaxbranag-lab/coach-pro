@@ -1,0 +1,221 @@
+// @ts-check
+/* Fiche élève : « Modifier la fiche » (C17). Une feuille courte, enregistrée d'un geste et annulable : prénom, nom, format
+   (à distance, présentiel, hybride et ses jours), suivi dans l'app, objectif. Sous chaque choix, ce qu'il change, en mots
+   simples ; en bas, ce que l'enregistrement fera vraiment (programme, cible, fil, lien d'invitation), d'après le moteur :
+   la commande est jouée à blanc sur le monde du moment, la feuille ne promet donc rien d'autre. */
+import { html, useMemo, useState } from "../../lib/html.js";
+import { store } from "../../lib/store.js";
+import { haptic } from "../../lib/haptics.js";
+import { cap, clean, joinFr, kg as fmtKg, num } from "../../lib/format.js";
+import { addDays, dayName } from "../../lib/dates.js";
+import * as E from "../../engine/index.js";
+import { GOALS } from "../../domain/program.js";
+import { Button, Field, Input, Segmented, Select, Stepper } from "../../ui/components.js";
+import { Sheet } from "../../ui/sheet.js";
+import { Icon } from "../../ui/icons.js";
+import { useConfirm, useToast } from "../../ui/screen.js";
+import { storedWelcome, welcomeFor, withWelcome } from "../shared/invite-link.js";
+import { LEVEL_INFO } from "./invite-data.js";
+import { deNom } from "./queue-logic.js";
+import { TAP_GUARD_MS } from "./client-status.js";
+
+/** @typedef {import("../../lib/types.js").World} World */
+/** @typedef {import("../../lib/types.js").Client} Client */
+/** @typedef {import("../../lib/types.js").GoalType} GoalType */
+/** @typedef {'distance'|'presentiel'|'hybride'} Format */
+/** Ce que la feuille montre. @typedef {{ first: string, last: string, format: Format, days: number[], level: Client["level"], type: GoalType, phrase: string, kg: number|null }} FicheForm */
+
+/** Ce que devient une séance pas faite sans le coach, selon sa règle. @type {Record<string, string>} */
+const MISSED = { decaler: "est décalée", sauter: "est sautée", rattraper_weekend: "peut se rattraper le week-end" };
+const FORMATS = /** @type {{ value: Format, label: string, sub: (f: string, missed: string) => string }[]} */ ([
+  { value: "distance", label: "À distance", sub: (f, missed) => `${f} s'entraîne sans toi et note ses séances. Pas faite, une séance ${MISSED[missed] || MISSED.decaler} (ta règle).` },
+  { value: "presentiel", label: "Présentiel", sub: () => "Toutes ses séances se font avec toi, et c'est toi qui les notes. Pas notée, une séance attend ta réponse : rien n'est décalé tout seul." },
+  { value: "hybride", label: "Hybride", sub: f => `Certains jours avec toi, les autres sans toi. Choisis les jours où ${f} s'entraîne avec toi.` },
+]);
+/** Objectifs où un poids visé a un sens. */
+const WEIGHT_GOALS = new Set(["perte_de_poids", "prise_de_muscle"]);
+const DAY_SHORT = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"];
+/** @param {string} type */
+const goalLabelOf = type => (GOALS.find(g => g.id === type) || { label: "" }).label;
+
+/** La fiche telle qu'elle est. Prénom provisoire (« Nouvel élève ») : champ vide, à remplir. @param {Client} c @returns {FicheForm} */
+export const ficheForm = c => ({
+  first: c.provisionalName ? "" : c.firstName || "", last: c.lastName || "", format: c.format || "distance",
+  days: Array.isArray(c.coachDays) ? c.coachDays : [], level: c.level || "essentiel",
+  type: (c.goal && c.goal.type) || "remise_en_forme", phrase: (c.goal && c.goal.label) || "", kg: c.goal && typeof c.goal.targetKg === "number" ? c.goal.targetKg : null,
+});
+
+/** Ce qui change vraiment, prêt pour `E.updateClient` ; null : rien à enregistrer. @param {Client} c @param {FicheForm} f */
+export function fichePatch(c, f) {
+  const was = ficheForm(c), first = clean(f.first, 40), last = clean(f.last, 60), phrase = clean(f.phrase, 120) || goalLabelOf(f.type);
+  /** @type {any} */
+  const p = {};
+  if (first && (first !== c.firstName || c.provisionalName)) p.firstName = first;
+  if (last !== was.last) p.lastName = last;
+  if (f.format !== was.format) p.format = f.format;
+  if (f.format === "hybride" && f.days.join() !== was.days.join()) p.coachDays = f.days.length ? f.days : null;
+  if (f.level !== was.level) p.level = f.level;
+  if (f.type !== was.type || phrase !== was.phrase || f.kg !== was.kg) p.goal = { type: f.type, label: phrase, targetKg: f.kg };
+  return Object.keys(p).length ? p : null;
+}
+
+/** Ce qui empêche d'enregistrer, champ par champ (vide : rien). @param {Client} c @param {FicheForm} f */
+export function ficheErrors(c, f) {
+  const min = E.minTargetKg(c), low = f.kg !== null && f.kg < min && f.kg !== (c.goal && c.goal.targetKg);
+  return {
+    first: clean(f.first, 40) || c.provisionalName ? "" : "Écris son prénom.",
+    days: f.format === "hybride" && !f.days.length && c.format !== "hybride" ? "Choisis au moins un jour avec toi." : "",
+    // Poids pas partagé : le repère, qui vient de sa taille, ne se dit pas.
+    kg: !low ? "" : c.consent && c.consent.corps === false ? "Ce poids visé est trop bas : choisis plus haut, ou laisse vide."
+      : `${fmtKg(min)} au moins : plus bas, l'app n'affiche pas de poids visé. Tu peux laisser vide.`,
+  };
+}
+
+/** Le mot de bienvenue d'une invitation pas encore ouverte, au nouveau prénom. @param {World} w @param {Client} was @param {string} first */
+function renameWelcome(w, was, first) {
+  const text = storedWelcome(was);
+  if (!text || (was.invite && Number.isFinite(was.invite.joinedAt))) return w;
+  const next = welcomeFor(text, was.provisionalName ? "" : was.firstName, first);
+  return withWelcome(w, was.id, next !== text || was.provisionalName ? next : E.renameIn(text, was.firstName, first));
+}
+
+/** Enregistre la fiche : le changement, le mot du fil et le mot de bienvenue, d'un seul geste. @param {World} w @param {Client} c @param {any} patch @param {number} now */
+export function saveFiche(w, c, patch, now) {
+  const n = E.updateClient(w, { clientId: c.id, patch, tell: true }, now);
+  return n !== w && patch.firstName ? renameWelcome(n, c, patch.firstName) : n;
+}
+
+/**
+ * Ce que l'argent devient avec ce format, si la formule compte les séances. Règle lue dans le moteur : avec `countsAlone`
+ * (lot argent), une séance terminée par l'élève se compte toute seule ; sans lui, seulement quand le coach la note.
+ * @param {Client} c @param {Format} format @param {string} first
+ */
+function moneyRule(c, format, first) {
+  const b = c.billing;
+  if (!b || (b.formula !== "forfait" && !(b.formula === "seance" && b.price > 0))) return "";
+  const does = b.formula === "forfait" ? "se décompte du forfait" : "s'ajoute à ses paiements";
+  if (typeof (/** @type {any} */ (E).countsAlone) !== "function") return `Son tarif reste le même : une séance ${does} quand tu la notes.`;
+  if (format === "distance") return `Son tarif reste le même : chaque séance que ${first} termine dans son app ${does}.`;
+  return `Son tarif reste le même : ${format === "hybride" ? "chaque séance d'un jour avec toi" : "chaque séance avec toi"} ${does}.`;
+}
+
+/**
+ * Ce que l'enregistrement fera, en phrases courtes, d'après la commande jouée à blanc.
+ * @param {World} w @param {Client} c @param {any} patch @param {number} now @param {boolean} waiting invitation pas encore ouverte
+ * @returns {{ icon: string, text: string }[]}
+ */
+export function ficheEffects(w, c, patch, now, waiting) {
+  if (!patch) return [];
+  const n = saveFiche(w, c, patch, now), next = E.clientOf(n, c.id);
+  if (n === w || !next) return [];
+  const first = patch.firstName || (!c.provisionalName && c.firstName) || "ton élève";
+  /** @type {{ icon: string, text: string }[]} */
+  const out = [];
+  if (patch.firstName && !c.provisionalName) out.push({ icon: "user", text: "Son prénom change partout où l'app l'écrit. Les messages déjà envoyés restent tels quels." });
+  if (patch.format || patch.coachDays !== undefined) {
+    const days = next.format === "hybride" && next.coachDays ? next.coachDays.map(d => `du ${dayName(d)}`) : [];
+    const who = next.format === "presentiel" ? "ses séances se font avec toi" : next.format !== "hybride" ? `${first} s'entraîne sans toi` : days.length ? `ses séances ${joinFr(days)} se font avec toi` : "plus aucun jour fixe avec toi";
+    if (!waiting) out.push({ icon: "calendar", text: `Dès aujourd'hui, ${who}. Les semaines passées ne changent pas.` });
+    const money = patch.format ? moneyRule(c, next.format || "distance", first) : "";
+    if (money) out.push({ icon: "wallet", text: money });
+    const program = E.programFor(w, c.id), sc = program ? E.scheduleOf(program) : null;
+    const none = sc && sc.mode === "fixe" && next.format === "hybride" ? (next.coachDays || []).filter(d => !(sc.days || []).includes(d)) : [];
+    if (none.length) out.push({ icon: "info", text: `Pas de séance ${joinFr(none.map(d => `le ${dayName(d)}`))} dans son programme : pense à changer ses jours, onglet « Programme ».` });
+  }
+  if (patch.format || patch.level || patch.goal) {
+    const kcal = (/** @type {World} */ x) => { const d = E.nutritionFor(x, c.id, now); return d && d.target ? d.target.kcal : null; };
+    const a = kcal(w), b = kcal(n), fixed = E.coachTargetsOf(c);
+    const same = a && fixed && a === b ? `, ses charges et sa cible de ${num(a, 0)} kcal` : " et ses charges";
+    out.push({ icon: "circle-check", text: `Son programme${same} ne bougent pas.` });
+    if (a && b && a !== b) out.push({ icon: "utensils", text: `Sa cible du jour, calculée d'après l'objectif, passe de ${num(a, 0)} à ${num(b, 0)} kcal.` });
+    const kept = new Set(n.decisions.map(d => d.id)), gone = w.decisions.find(d => d.clientId === c.id && !kept.has(d.id));
+    if (gone) out.push({ icon: "circle-x", text: `La proposition « ${E.decisionTitle(gone)} », calculée sur l'ancien objectif, est retirée.` });
+  }
+  if (waiting) { if (patch.firstName || patch.level || patch.goal) out.push({ icon: "share-2", text: "Le lien déjà envoyé garde l'ancienne version : renvoie-le après avoir enregistré." }); }
+  else if (n.messages.length > w.messages.length) out.push({ icon: "message-circle", text: `${cap(first)} lira ce changement dans votre fil.` });
+  return out;
+}
+
+/**
+ * La feuille. `waiting` : invitation pas encore ouverte (le lien déjà envoyé est à renvoyer).
+ * @param {{ w: World, client: Client, now: number, waiting: boolean, onClose: () => void }} props
+ */
+export function EditSheet({ w: live, client: c0, now, waiting, onClose }) {
+  const toast = useToast(), confirm = useConfirm();
+  // Enregistrée, la feuille garde ce qu'elle montrait le temps d'absorber un second toucher (comme la pause).
+  const [kept, setKept] = useState(/** @type {{ w: World, c: Client }|null} */ (null));
+  const w = kept ? kept.w : live, client = kept ? kept.c : c0, closing = !!kept;
+  const [f, setF] = useState(() => ficheForm(client));
+  const [typed, setTyped] = useState(false);
+  const set = (/** @type {Partial<FicheForm>} */ p) => { if (!closing) setF(x => ({ ...x, ...p })); };
+  const first = clean(f.first, 40) || (!client.provisionalName && client.firstName) || "ton élève", start = ficheForm(client);
+  const patch = fichePatch(client, f), err = ficheErrors(client, f), bad = Object.values(err).some(Boolean);
+  const key = JSON.stringify(patch);
+  const effects = useMemo(() => (bad ? [] : ficheEffects(w, client, patch, now, waiting)), [w, key, bad]);
+  const level = LEVEL_INFO.find(l => l.value === f.level), format = FORMATS.find(x => x.value === f.format);
+  /** @param {GoalType} type */
+  const setType = type => {
+    // Phrase laissée telle quelle : elle suit l'objectif. Écrite par le coach : elle reste, il la change s'il veut.
+    const mine = clean(f.phrase, 120);
+    set({ type, phrase: !mine || mine === goalLabelOf(f.type) ? goalLabelOf(type) : f.phrase, ...(type !== start.type && f.kg === start.kg ? { kg: null } : type === start.type && f.kg === null ? { kg: start.kg } : {}) });
+  };
+  // Champ vide, premier « + » : on part de son poids s'il est partagé, jamais du plus bas possible.
+  const near = useMemo(() => {
+    const today = E.todayOf(client, now), l = client.consent && client.consent.corps === false ? [] : E.weightSeries(E.daysOf(w, client.id), addDays(today, -60), today);
+    return l.length ? Math.round(l[l.length - 1].kg) : 70;
+  }, [client.id]);
+  const stale = f.type !== start.type && clean(f.phrase, 120) === start.phrase && start.phrase !== goalLabelOf(start.type);
+  const leave = async () => {
+    if (closing) return;
+    if (patch && !(await confirm({ title: "Fermer sans enregistrer ?", text: "Ce que tu viens de changer sur la fiche sera perdu.", confirmLabel: "Fermer", cancelLabel: "Continuer" }))) return;
+    onClose();
+  };
+  const save = () => {
+    if (!patch || bad || closing) return;
+    const t = Date.now(), resend = waiting && !!(patch.firstName || patch.level || patch.goal);
+    const token = store.update(`Fiche ${deNom(first)} modifiée`, x => { const c = E.clientOf(x, client.id); return c ? saveFiche(x, c, patch, t) : x; });
+    if (!token) { toast("Rien n'a changé.", { tone: "danger" }); return; }
+    haptic("success");
+    setKept({ w: live, c: c0 });
+    setTimeout(() => {
+      onClose();
+      toast(`Fiche ${deNom(first)} enregistrée.${resend ? " Renvoie-lui le lien : l'ancien garde l'ancienne version." : ""}`, { tone: "ok", undo: () => store.revert(token) });
+    }, TAP_GUARD_MS);
+  };
+  const daysOn = f.days;
+  return html`<${Sheet} open=${true} onClose=${leave} title="Modifier la fiche"
+      footer=${html`<${Button} kind="secondary" disabled=${closing} onClick=${onClose}>Annuler<//><${Button} kind="primary" icon="check" disabled=${closing || !patch || bad} onClick=${save}>Enregistrer<//>`}>
+    <div class="stack ca-scope ca-edit" style="--gap:18px">
+      <div class="ca-edit-names">
+        <${Field} label="Prénom" error=${typed && err.first ? err.first : null} hint=${client.provisionalName ? `Pour l'instant : « ${client.firstName} ».` : null}>
+          <${Input} value=${f.first} onInput=${(/** @type {string} */ v) => set({ first: v })} onBlur=${() => setTyped(true)} maxLength=${40} label="Prénom" autoComplete="off" />
+        <//>
+        <${Field} label="Nom"><${Input} value=${f.last} onInput=${(/** @type {string} */ v) => set({ last: v })} maxLength=${60} label="Nom" autoComplete="off" /><//>
+      </div>
+      <div class="field"><span class="label">Format</span>
+        <${Segmented} label="Format" value=${f.format} options=${FORMATS.map(x => ({ value: x.value, label: x.label }))} onChange=${(/** @type {Format} */ v) => set({ format: v })} />
+        ${f.format === "hybride" && html`<div class="ca-days" role="group" aria-label="Jours avec toi">
+          ${DAY_SHORT.map((l, i) => html`<button type="button" key=${l} class="ca-day" aria-pressed=${String(daysOn.includes(i + 1))} aria-label=${dayName(i + 1)}
+            onClick=${() => { haptic("tick"); set({ days: daysOn.includes(i + 1) ? daysOn.filter(d => d !== i + 1) : [...daysOn, i + 1].sort((a, b) => a - b) }); }}>${l}</button>`)}
+        </div>`}
+        ${err.days ? html`<span class="error" role="alert">${err.days}</span>` : html`<span class="hint">${format && format.sub(cap(first), E.rulesOf(w, client.id).missed)}</span>`}
+      </div>
+      <div class="field"><span class="label">Suivi dans l'app</span>
+        <${Segmented} label="Suivi dans l'app" value=${f.level} options=${LEVEL_INFO.map(l => ({ value: l.value, label: l.label }))} onChange=${(/** @type {Client["level"]} */ v) => set({ level: v })} />
+        <span class="hint">${level && level.sub}</span>
+      </div>
+      <div class="stack" style="--gap:12px">
+        <${Field} label="Objectif"><${Select} label="Objectif" value=${f.type} options=${GOALS.map(g => ({ value: g.id, label: g.label }))} onChange=${setType} /><//>
+        <${Field} label="Avec ses mots" hint=${stale ? `Cette phrase parle encore de l'ancien objectif : ${first} la lit dans son app.` : `${cap(first)} lit cette phrase dans son app.`}>
+          <${Input} value=${f.phrase} onInput=${(/** @type {string} */ v) => set({ phrase: v })} placeholder=${goalLabelOf(f.type)} maxLength=${120} label="Objectif, avec ses mots" />
+        <//>
+        ${(WEIGHT_GOALS.has(f.type) || f.kg !== null) && html`<${Field} label="Poids visé (facultatif)" error=${err.kg || null} hint=${f.level === "essentiel" ? "Une ligne sur sa courbe de poids. Son app lui propose alors de se peser." : "Une ligne sur sa courbe de poids."}>
+          <${Stepper} value=${f.kg} allowEmpty step=${0.5} min=${0} max=${300} decimals=${1} unit="kg" label="Poids visé en kilos" onChange=${(/** @type {number|null} */ v) => set({ kg: !v ? null : f.kg === null && v <= 0.5 ? near : v })} />
+        <//>`}
+      </div>
+      ${effects.length > 0 && html`<ul class="ca-edit-fx" aria-label="Ce que l'enregistrement change" aria-live="polite">
+        ${effects.map(x => html`<li key=${x.text} class="small"><${Icon} name=${x.icon} class="ca-inline" /><span>${x.text}</span></li>`)}
+      </ul>`}
+    </div>
+  <//>`;
+}

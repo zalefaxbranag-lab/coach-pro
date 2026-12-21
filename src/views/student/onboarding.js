@@ -18,13 +18,14 @@ import { UNAVAILABLE_LEAD } from "../../ui/app-overlays.js";
 import { haptic } from "../../lib/haptics.js";
 import { applyAccent } from "../../ui/theme.js";
 import { saveSoloAccent, soloAccent } from "../shared/spaces.js";
+import { useRestore } from "../shared/backup-ui.js";
 import { APP_NAME, ACCENTS, DEFAULT_ACCENT, VERSION } from "../../config.js";
 import { HEALTH_IDS, HEALTH_INTRO, HEALTH_OK, UNSURE, TALK_IDS, splitForm, formFlagged, healthAdvice, isAnswered, talkLine } from "../../domain/health.js";
 import { isCareZone } from "../../domain/zones.js";
 import { GOALS, programSummary, sessionMinutes, itemsOf } from "../../domain/program.js";
 import { firstOfferLine, planCount, planOn, versionOf } from "./first-offer.js";
 import { initials, clean, cap, plural } from "../../lib/format.js";
-import { dayName, fmtDayRel, weekday } from "../../lib/dates.js";
+import { dayName, fmtDayRel, weekday, phoneTz } from "../../lib/dates.js";
 import { FlowFrame, Chrono, StepTitle, BigChoice, PendingButton, pointTo, HOLD_MS } from "./onboarding-flow.js";
 import { HealthQuestions, HealthAdvice, allAnswered, answeredCount, zonesAsked } from "./health-questions.js";
 import { ScopeRow } from "./privacy-rows.js";
@@ -428,7 +429,6 @@ const RHYTHM = [
 /** Réponses santé complètes pour un aperçu (les manquantes à « non » : l'aperçu ne s'en sert pas). @param {HealthForm} a @returns {HealthForm} */
 const fullAnswers = a => Object.fromEntries(HEALTH_IDS.map(id => [id, isAnswered(a[id]) ? a[id] : false]));
 /** Fuseau de l'appareil (sinon celui par défaut du moteur). */
-function deviceTz() { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined; } catch { return undefined; } }
 
 /** @param {{ base: string }} props */
 export function SoloOnboarding({ base }) {
@@ -447,6 +447,8 @@ export function SoloOnboarding({ base }) {
   const [picked, setPicked] = useState(/** @type {string|null} */ (null));
   const [accent, setAccent] = useState(() => soloAccent() || DEFAULT_ACCENT);
   const [creating, setCreating] = useState(false);
+  // Nouveau téléphone : tout le suivi revient d'un fichier, sans refaire l'inscription (VE-08).
+  const restoring = useRestore({ fresh: true, onDone: () => nav.go(base, { replace: true }) });
   const timer = useRef(/** @type {any} */ (null));
   const last = SOLO_STEPS.length - 1;
 
@@ -463,7 +465,7 @@ export function SoloOnboarding({ base }) {
     if (step !== last || !chosen || !goal || !level || !days) return null;
     const now = Date.now();
     const draft = buildSoloWorld({ firstName: clean(name, 40) || "Moi", goal, level, days, answers: fullAnswers(answers),
-      templateId: chosen.template.id, timezone: deviceTz(), equipment: equipmentOf(preset, extras) }, now);
+      templateId: chosen.template.id, timezone: phoneTz(), equipment: equipmentOf(preset, extras) }, now);
     const me = draft ? draft.clients[0] : null;
     return draft && me ? firstSession(draft, me, now) : null;
   }, [step, chosen, goal, level, days, preset, extras]);
@@ -485,7 +487,7 @@ export function SoloOnboarding({ base }) {
     const now = Date.now();
     const world = buildSoloWorld({
       firstName: clean(name, 40), goal, level, days, answers, zones, templateId: chosen.template.id,
-      timezone: deviceTz(), appVersion: VERSION, equipment: equipmentOf(preset, extras),
+      timezone: phoneTz(), appVersion: VERSION, equipment: equipmentOf(preset, extras),
     }, now);
     if (!world) {
       setCreating(false);
@@ -526,6 +528,7 @@ export function SoloOnboarding({ base }) {
       <p class="sc-note"><${Icon} name="smartphone" />Tes données restent sur ce téléphone${NB}: ni compte, ni serveur.</p>`;
     footer = html`
       <${Button} kind="primary" size="l" block disabled=${!ok} onClick=${next}>Continuer<//>
+      <${Button} kind="ghost" block icon="upload" onClick=${() => { haptic("tap"); restoring.pick(); }}>J'ai déjà une sauvegarde<//>
       <${Button} kind="ghost" block onClick=${() => nav.go("/")}>Retour à l'accueil<//>`;
   } else if (step === 1) {
     body = html`
@@ -619,7 +622,7 @@ export function SoloOnboarding({ base }) {
 
   return html`<${FlowFrame} label=${`Je m'entraîne sans coach : ${SOLO_STEPS[step]}`} step=${step} count=${SOLO_STEPS.length} dir=${dir}
     onBack=${step > 0 ? () => go(step - 1) : () => nav.go("/")} backLabel=${step > 0 ? "Retour" : "Retour à l'accueil"}
-    footer=${footer}>${body}<//>`;
+    footer=${footer}>${body}<//>${step === 0 && restoring.view}`;
 }
 
 /**

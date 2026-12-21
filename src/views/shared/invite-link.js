@@ -23,6 +23,7 @@ import { useNav } from "../../lib/nav.js";
 import { store, logError, clearBlobs, repair } from "../../lib/store.js";
 import { idbGet } from "../../lib/idb.js";
 import { clean, cleanText } from "../../lib/format.js";
+import { phoneTz } from "../../lib/dates.js";
 import { isHex } from "../../ui/theme.js";
 import { DEFAULT_ACCENT, DEMO_SEED, VERSION } from "../../config.js";
 import { simulate } from "../../demo/simulate.js";
@@ -279,10 +280,11 @@ function decodeV1(raw) {
 
 /**
  * Monde de démo de CET appareil, au nom du coach du lien, avec l'élève invité comme élève courant (pur : `now` en
- * argument). null si l'élève n'a pas pu être ajouté.
- * @param {Invite} inv @param {number} now @returns {World|null}
+ * argument). null si l'élève n'a pas pu être ajouté. `tz` : fuseau du téléphone qui ouvre le lien (C14) : à La Réunion ou à
+ * Montréal, sa journée commence à 4 h chez lui, pas à Paris.
+ * @param {Invite} inv @param {number} now @param {string} [tz] @returns {World|null}
  */
-export function inviteWorld(inv, now) {
+export function inviteWorld(inv, now, tz) {
   const c = inv.coach, s = inv.student;
   let w = simulate({ seed: DEMO_SEED, now, coachName: `${c.firstName} ${c.lastName}`.trim(), color: c.color || undefined });
   w = E.setCoach(w, { word: c.word }, now);
@@ -292,7 +294,7 @@ export function inviteWorld(inv, now) {
   // Aucun programme (« Choisir plus tard ») : l'élève n'en a pas non plus ici, comme chez son coach.
   const templateId = s.templateId === NO_TEMPLATE ? undefined
     : s.templateId && E.templateOf(w, s.templateId) ? s.templateId : DEFAULT_TEMPLATE[level];
-  w = E.addClient(w, { firstName: s.firstName, level, goal: { type: s.goal, label }, templateId, id, nutrition: s.nutrition }, now);
+  w = E.addClient(w, { firstName: s.firstName, level, goal: { type: s.goal, label }, templateId, id, nutrition: s.nutrition, timezone: tz }, now);
   if (!w.clients.some(x => x.id === id)) return null;
   // Lieu d'entraînement : même programme adapté que chez le coach (exercices remplacés, matériel dans le profil).
   if (s.place && s.place !== "salle" && EQUIP_PRESETS[s.place]) w = withEquipment(w, id, equipmentOf(s.place));
@@ -311,7 +313,7 @@ export function inviteWorld(inv, now) {
  */
 export async function openInvite(inv, now = Date.now()) {
   const c = inv.coach;
-  const w = inviteWorld(inv, now);
+  const w = inviteWorld(inv, now, phoneTz());
   if (!w) return false;
   // L'espace ouvert d'abord : s'il garde des changements non écrits (stockage plein), rien n'est touché ici.
   await store.leaveFor("demo");

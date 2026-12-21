@@ -19,7 +19,7 @@ import { openLog } from "./util.js";
 import { rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, coachTzOf, at, shift, gap, dn, kn, logsOf, setsOf, countsForAgenda, isNum, isKey, variant, dayKeyOf, endDot, replyHoursOf, awaitingInvite, dayWord } from "./util.js";
 import { getExercise } from "../domain/exercises.js";
 import { regularWeeks, clientState, openMessages, openProposals } from "./state.js";
-import { deNom, deJour, lateTxt, latesTxt, momentTxt, signalTxt, setTxt, low, exName, doneOf } from "./words.js";
+import { deNom, deJour, lateTxt, latesTxt, momentTxt, whenTxt, setTxt, low, exName, doneOf } from "./words.js";
 import { arr } from "./ops.js";
 import { freshCheckin, decisionTitle, deloadWeek } from "./checkin.js";
 import { bilansReviewMinutes } from "./autopilot.js";
@@ -27,6 +27,7 @@ import { recordsOfDay, recordsWord, recordsSentence, recordsList } from "./recor
 import { alertTitle, alertWhat, alertWhy, clearanceWait } from "./alerts.js";
 import { HEALTH_SHORT, flaggedAnswers, needsClearance } from "../domain/health.js";
 import { forfaitUsage, forfaitUsedText, forfaitEndFor } from "./forfait.js";
+import { absenceCharge } from "./charges.js";
 import { fmtShort } from "../lib/dates.js";
 import { shownName } from "./names.js";
 import { gestureWords, hiddenAs } from "./follow.js";
@@ -104,11 +105,11 @@ function painCard(world, c, now, p) {
   const stopped = logs.some(l => l.stopReason === "douleur");
   const said = [];
   if (severe) {
-    said.push(`Douleur forte signalée ${(p.note.during || stopped) && isToday ? "pendant la séance" : `${signalTxt(p.note.at, now, tz)}${p.note.during || stopped ? ", pendant la séance" : ""}`} : ${stopped ? "séance arrêtée, aucun exercice remplacé" : `pas ${logs.some(countsForAgenda) ? "d'autre séance" : "de séance"} ${isToday ? "aujourd'hui" : "ce jour-là"}`}. L'app lui a dit : repos, froid, et se faire examiner ${isToday ? "aujourd'hui" : "le jour même"} si ça gonfle, bloque, a craqué ou ne porte plus.`);
+    said.push(`Douleur forte signalée ${(p.note.during || stopped) && isToday ? "pendant la séance" : `${whenTxt(p.note.at, now, tz)}${p.note.during || stopped ? ", pendant la séance" : ""}`} : ${stopped ? "séance arrêtée, aucun exercice remplacé" : `pas ${logs.some(countsForAgenda) ? "d'autre séance" : "de séance"} ${isToday ? "aujourd'hui" : "ce jour-là"}`}. L'app lui a dit : repos, froid, et se faire examiner ${isToday ? "aujourd'hui" : "le jour même"} si ça gonfle, bloque, a craqué ou ne porte plus.`);
   } else if (p.note.signal) {
     // Seuil de douleur propre à cet élève (CP-31) : la carte le dit, pour que le coach sache quelle règle a joué.
     const own = R.painThreshold !== rulesOf(world).painThreshold, over = score > R.painThreshold;
-    said.push(`Douleur signalée ${p.note.during && isToday ? "pendant la séance" : `${signalTxt(p.note.at, now, tz)}${p.note.during ? ", pendant la séance" : ""}`}, ${own ? `${over ? "au-dessus du" : "au"} seuil fixé pour ${first} (${R.painThreshold}/10)` : `${over ? "au-dessus de" : "à"} ton seuil (${R.painThreshold}/10)`}.`);
+    said.push(`Douleur signalée ${p.note.during && isToday ? "pendant la séance" : `${whenTxt(p.note.at, now, tz)}${p.note.during ? ", pendant la séance" : ""}`}, ${own ? `${over ? "au-dessus du" : "au"} seuil fixé pour ${first} (${R.painThreshold}/10)` : `${over ? "au-dessus de" : "à"} ton seuil (${R.painThreshold}/10)`}.`);
     const swaps = subs.filter(s => s.to);
     if (swaps.length) {
       // L'exercice en cours d'abord, sinon le premier hors échauffement.
@@ -158,7 +159,7 @@ function cardsFor(world, c, now, msgsBy) {
     out.push({ ...card(c, "activite", id, `${first} : ${lateTxt(p.amount, late)}`,
       `${done ? `${done}, toujours rien reçu. ` : ""}${endDot(`${p.label ? `${p.label.charAt(0).toUpperCase()}${p.label.slice(1)}, échéance` : "Échéance"} du ${fmtDM(p.date)}`)}`,
       cap(at(shift(p.date, 7), 9, 0, tz)), [{ id: "paye", label: "Marquer payé", primary: true }, ...(alarmed ? [] : [{ id: "relancer", label: "Relancer" }]), { id: "plus_tard", label: "Plus tard" }],
-      { kind: "paiement", paymentId: p.id, amount: p.amount, date: p.date, again: sent(follow) }, follow), rank: RANK.decision });
+      { kind: "paiement", paymentId: p.id, amount: p.amount, date: p.date, again: sent(follow), ...(p.restOf ? { rest: true } : {}) }, follow), rank: RANK.decision });
   }
   // ---------- 7. Activité : reprise prévue d'un suivi en pause, dès le jour dit (la reprise reste un geste du coach).
   // Rangée avec les décisions (rang 5), comme l'argent dû : la date promise au coach (« la file te le rappellera ce
@@ -173,8 +174,9 @@ function cardsFor(world, c, now, msgsBy) {
   // ---------- 7. Activité : l'élève a arrêté son suivi (K2), pendant 14 jours
   if (c.status === "termine" && c.endedBy === "eleve" && isNum(c.endedAt) && c.endedAt <= now && now - c.endedAt < 14 * 86400000) {
     const pays = b ? arr(b.payments).filter(p => p && p.status !== "paye").length : 0;
+    const more = (forfaitUsage(b) || { over: 0 }).over; // séances au-delà du forfait : dues, même après son départ
     out.push(card(c, "activite", `c-act-left-${c.id}-${c.endedAt}`, `${first} a arrêté son suivi`,
-      `Arrêté ${momentTxt(c.endedAt, now, tz)}, depuis son app. Son historique reste dans sa fiche.${b && b.formula === "mensuel" && b.price > 0 ? " Pense à arrêter son abonnement." : ""}${pays ? ` ${pays > 1 ? `${pays} paiements` : "Un paiement"} encore en attente.` : ""}`,
+      `Arrêté ${whenTxt(c.endedAt, now, tz)}, depuis son app. Son historique reste dans sa fiche.${b && b.formula === "mensuel" && b.price > 0 ? " Pense à arrêter son abonnement." : ""}${pays ? ` ${pays > 1 ? `${pays} paiements` : "Un paiement"} encore en attente.` : ""}${more ? ` ${plural(more, "séance")} au-delà du forfait, encore ${more > 1 ? "dues" : "due"}.` : ""}`,
       cap(c.endedAt), [{ id: "vu", label: "Vu", primary: true }, { id: "ouvrir", label: "Ouvrir la fiche" }], { kind: "depart", endedAt: c.endedAt }));
   }
   // ---------- 1. Sécurité : alerte signalée par l'élève (K1), quel que soit le consentement « forme », en tête de file,
@@ -186,7 +188,7 @@ function cardsFor(world, c, now, msgsBy) {
     // La date dans le titre dès le lendemain : deux signes de la même sorte ne se confondent pas.
     const dated = date === today ? alertTitle(al.kind, first) : `${alertTitle(al.kind, first)} ${dayWord(date, today)}`;
     const x = card(c, "securite", alertCardId(al), again ? `${first} : reprendre des nouvelles` : dated,
-      again ? `${endDot(dated)} ${gestureWords(world, follow, now, "relance", `Vu avec ${first}`)} : une semaine après, un mot ou un appel compte.` : alertWhy(al.kind, signalTxt(al.at, now, tz), stopped, first, al.note), cap(al.at),
+      again ? `${endDot(dated)} ${gestureWords(world, follow, now, "relance", `Vu avec ${first}`)} : une semaine après, un mot ou un appel compte.` : alertWhy(al.kind, whenTxt(al.at, now, tz), stopped, first, al.note), cap(al.at),
       [{ id: "repondre", label: "Écrire", primary: true }, { id: "vu", label: coachWord }, { id: "ouvrir", label: "Ouvrir la fiche" }],
       { kind: "alerte", alertId: al.id, alertKind: al.kind, date, ...(again ? { again: true } : {}), ...(al.logId ? { logId: al.logId } : {}), ...(al.note ? { note: al.note } : {}) }, follow);
     x.top = true;
@@ -225,14 +227,17 @@ function cardsFor(world, c, now, msgsBy) {
   // si le coach était là : elle ne l'affirme pas (presence.js). Rien n'est décalé ni décompté, le coach décide.
   for (const u of unnotedOf(world, c, now)) {
     if (u.cancelled && !isNum((world.cards && world.cards[u.id] || {}).done)) continue;
-    const charge = b && b.formula === "forfait" ? "Décompter du forfait" : b && b.formula === "seance" && b.price > 0 ? "Facturer la séance" : "";
+    // Déjà comptée (paiement encaissé, puis carte remise dans la file) : on le dit, et rien ne se compte deux fois (C01).
+    const ch = absenceCharge(c, u.date);
+    const already = !ch ? "" : ch.by !== "paiement" ? "Déjà décomptée du forfait. " : `Déjà ${!ch.paid ? "facturée" : ch.payments.some(p => p.status !== "paye") ? "payée en partie" : "payée"} (${eur(ch.amount)}). `;
+    const charge = ch ? "" : b && b.formula === "forfait" ? "Décompter du forfait" : b && b.formula === "seance" && b.price > 0 ? "Facturer la séance" : "";
     // Le même compte que la carte forfait, Activité et la fiche (forfait.js), absences déjà décomptées comprises.
     const fu = forfaitUsage(b);
     const rest = fu ? fu.total - fu.used : null;
     const left = rest === null ? "" : rest < 0 ? ` Déjà ${plural(-rest, "séance")} au-delà du forfait de ${b && b.sessionsTotal}.`
       : ` Forfait : ${plural(rest, "séance restante", "séances restantes")} sur ${b && b.sessionsTotal}.`;
     out.push(card(c, "activite", u.id, `${first} : séance ${deJour(u.date, today)} pas notée`,
-      `Séance en présentiel prévue : ${u.name}. Rien n'est noté, et rien n'est décalé : tu choisis la suite.${left}`,
+      `${already}Séance en présentiel prévue : ${u.name}. Rien n'est noté, et rien n'est décalé : tu choisis la suite.${left}`,
       cap(at(shift(u.date, 1), 8, 0, tz)),
       [{ id: "noter", label: UNNOTED.noter, primary: true }, ...(charge ? [{ id: "decompter", label: charge }] : []), { id: "pas_la", label: UNNOTED.pas_la }, ...(charge ? [] : [{ id: "vu", label: "Vu" }])],
       { kind: "absence", date: u.date, sessionId: u.sessionId, sessionName: u.name }));
@@ -959,6 +964,11 @@ export function draftFor(world, cardLike, now) {
           `Salut ${first}, je crois que ${n} m'ont échappé (${when}), ${eur(ref.amount)} au total. Tu peux regarder quand tu as un moment ? Merci !`,
         ]);
       }
+      // Reste d'un paiement incomplet : on remercie pour ce qui est reçu, on dit ce qui manque, jamais le montant entier.
+      if (ref.kind === "paiement" && ref.rest) return pick([
+        `Bonjour ${first}, merci pour ton paiement. Il reste ${eur(ref.amount)} à régler sur celui du ${fmtDM(ref.date)}. Dis-moi si tu as besoin d'un autre moyen de paiement.`,
+        `Salut ${first}, j'ai bien reçu une partie du règlement du ${fmtDM(ref.date)}, merci. Il manque ${eur(ref.amount)} : tu peux regarder quand tu as un moment ?`,
+      ]);
       if (ref.kind === "paiement") return isNum(ref.again) && ref.again > 0 ? pick([
         `Bonjour ${first}, je reviens vers toi pour le paiement de ${eur(ref.amount)} du ${fmtDM(ref.date)} : je ne l'ai pas encore reçu. Si c'est compliqué en ce moment, dis-le-moi, on trouve un arrangement.`,
         `Salut ${first}, le règlement du ${fmtDM(ref.date)} (${eur(ref.amount)}) est toujours en attente. Peux-tu me dire quand tu penses pouvoir le faire ? Merci !`,

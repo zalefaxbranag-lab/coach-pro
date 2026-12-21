@@ -8,12 +8,14 @@
  * - Une carte vue ne revient pas chaque matin parce que la même douleur est notée au même niveau. Elle revient quand il y
  *   a du nouveau : une douleur forte, une note nettement plus haute (`PAIN_STEP` points), le seuil du coach atteint,
  *   « J'ai mal » pendant une séance, une autre zone ; sinon au rappel (follow.js), tant que la douleur dure.
- * - Consentement : forme pas partagée, le coach ne sait que les signaux ; la durée se compte sur eux seuls.
+ * - Consentement : forme pas partagée (ou pendant une période restée privée), le coach ne sait que les signaux ; la durée se
+ *   compte sur eux seuls (`coachPainDays`, shared.js).
  */
-import { painListOf, painEpisode, painFree, isLongPain, isSeverePain, zoneAu, SEVERE_PAIN } from "./readiness.js";
+import { painListOf, painEpisode, painSaid, isLongPain, isSeverePain, zoneAu, SEVERE_PAIN } from "./readiness.js";
 import { rulesOf, daysOf, todayOf, tzOf, gap, shift, logsOf, isNum, isKey, at, dayWord, endDot } from "./util.js";
 import { arr } from "./ops.js";
 import { followOf, gesturesOf, hiddenAs } from "./follow.js";
+import { coachPainDays } from "./shared.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -70,19 +72,18 @@ function noteOf(world, c, day, e, threshold) {
  * @param {World} world @param {Client} c @param {number} now @returns {PainSubject[]}
  */
 export function painsOf(world, c, now) {
-  const days = daysOf(world, c.id), today = todayOf(c, now);
-  const threshold = rulesOf(world, c.id).painThreshold;
-  const min = c.consent && c.consent.forme === false ? threshold : 0;
+  const today = todayOf(c, now), threshold = rulesOf(world, c.id).painThreshold;
+  const days = coachPainDays(c, daysOf(world, c.id), threshold);
   const all = entriesOf(days);
   /** Notes par épisode (la même zone, sans interruption), lues de la plus récente à la plus ancienne : une note comprise
    * entre le début et la fin d'un épisode déjà trouvé en fait partie. @type {{ zone:string, since:string, list:PainEntry[] }[]} */
   const groups = [];
   for (let i = all.length - 1; i >= 0; i--) {
     const e = all[i];
-    if (e.date > today || !(e.severe || (e.score >= min && gap(e.date, today) <= SIGNAL_DAYS))) continue;
+    if (e.date > today || !(e.severe || gap(e.date, today) <= SIGNAL_DAYS)) continue;
     const g = groups.find(x => x.zone === e.zone && e.date >= x.since);
     if (g) { g.list.unshift(e); continue; }
-    const ep = painEpisode(days, e.date, e.zone, min);
+    const ep = painEpisode(days, e.date, e.zone);
     if (ep) groups.push({ zone: e.zone, since: ep.since, list: [e] });
   }
   /** @type {PainSubject[]} */
@@ -93,11 +94,11 @@ export function painsOf(world, c, now) {
     const legacy = legacyGestures(world, c.id, zone, since, last);
     const own = [...gesturesOf(world.cards && world.cards[id]), ...legacy].sort((a, b) => a.at - b.at);
     const seen = own[own.length - 1];
-    const cur = painEpisode(days, today, zone, min);
+    const cur = painEpisode(days, today, zone);
     const past = !cur || cur.since !== since;
     // Vue, et finie depuis : plus rien à dire (chaque ancienne douleur forte s'arrête ici).
     if (seen && past && gap(last, today) > 1) continue;
-    const ep = /** @type {import("./readiness.js").PainEpisode} */ (past ? painEpisode(days, last, zone, min) : cur);
+    const ep = /** @type {import("./readiness.js").PainEpisode} */ (past ? painEpisode(days, last, zone) : cur);
     const notes = list.map(e => noteOf(world, c, days[e.date], e, threshold));
     const long = isLongPain(ep);
     /** Cran vu lors d'un geste d'avant `level` : la note connue à ce moment-là. @param {Gesture} g */
@@ -112,7 +113,7 @@ export function painsOf(world, c, now) {
     const note = signals.filter(n => n.severe).pop() || signals.filter(n => n.signal).pop() || signals[signals.length - 1] || notes[notes.length - 1];
     const follow = followOf(world, id, { others: legacy, level: levelOf(note), worse: () => news.length > 0 });
     out.push({
-      id, zone, since, days: past ? ep.days : gap(since, today) + 1, max: ep.max, long, past, note, latest: latestOf(days, note, today, min), follow,
+      id, zone, since, days: past ? ep.days : gap(since, today) + 1, max: ep.max, long, past, note, latest: latestOf(days, note, today), follow,
       shown: !hiddenAs(world, /** @type {any} */ ({ id, follow }), now),
     });
   }
@@ -125,15 +126,14 @@ export const severeUnseen = (world, c, now) => painsOf(world, c, now).some(p => 
 /**
  * Ce que l'élève a dit de cette douleur après la note montrée : une autre note, ou « aucune douleur » (score 0). null :
  * rien de plus récent, ou pas partagé.
- * @param {Record<string, Day>} days @param {PainNote} note @param {string} today @param {number} min
+ * @param {Record<string, Day>} days @param {PainNote} note @param {string} today
  */
-function latestOf(days, note, today, min) {
+function latestOf(days, note, today) {
   for (let d = today; d > note.date; d = shift(d, -1)) {
     const r = days[d] && days[d].readiness;
     if (!r) continue;
-    const p = painListOf(r).find(x => x.zone === note.zone);
-    if (p && (p.score >= min || isSeverePain(p.score, p.note))) return { date: d, score: p.score };
-    if (min === 0 && painFree(r)) return { date: d, score: 0 };
+    const score = painSaid(r, note.zone);
+    if (score !== null) return { date: d, score };
   }
   return null;
 }

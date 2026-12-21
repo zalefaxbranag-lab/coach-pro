@@ -13,7 +13,7 @@
  * de la règle pour le jour concerné.
  */
 import { dayName } from "../lib/dates.js";
-import { dn, kn, wdn, mondayDn, todayOf, normRules, dayWord, sessionOf, activeLog, countsForAgenda, isKey, clamp, isNum, programStart, logsOf, awaitingInvite, hasCounted, inPersonOn } from "./util.js";
+import { dn, kn, wdn, mondayDn, todayOf, normRules, dayWord, sessionOf, activeLog, countsForAgenda, isKey, clamp, isNum, programStart, logsOf, awaitingInvite, hasCounted, inPersonOn, ficheAt, endDot } from "./util.js";
 import { laSeance, SeanceNom } from "./words.js";
 import { activeAlertsOf, alertTodayWhy } from "./alerts.js";
 import { painOf, isSeverePain, severePainWhy } from "./readiness.js";
@@ -31,7 +31,7 @@ import { pausesOf, offIn, pauseWhy, resumePlanned } from "./pause.js";
  * @typedef {{ date:string, kind:'seance'|'repos', status:'faite'|'manquee'|'prevue'|'repos'|'aujourdhui',
  *   sessionId?:string, name?:string, optional?:boolean, catchup?:boolean, express?:boolean, sick?:boolean,
  *   logId?:string, inProgress?:boolean, abandoned?:boolean, unfinished?:boolean, by?:'eleve'|'coach', count?:number,
- *   absent?:boolean, before?:boolean, discovery?:boolean, movedFrom?:string, movedTo?:string, paused?:boolean, cancelled?:boolean }} AgendaDay
+ *   absent?:boolean, before?:boolean, discovery?:boolean, movedFrom?:string, movedTo?:string, madeUp?:boolean, paused?:boolean, cancelled?:boolean }} AgendaDay
  * count : nombre de séances comptées ce jour-là (présent seulement s'il y en a plus d'une) ;
  * absent : séance en présentiel prévue et pas faite (jamais décalée, voir K8) ;
  * cancelled : séance qui n'a pas eu lieu, dit par le coach (`day.cancelled`, presence.js) : jour neutre, `name` la nomme ;
@@ -40,7 +40,8 @@ import { pausesOf, offIn, pauseWhy, resumePlanned } from "./pause.js";
  *   n'est décalé, sauté ni raccourci, la première séance reste la première du programme).
  * discovery : toute première séance d'un élève Essentiel, en version découverte de 20 min (`express` aussi, CB-13).
  * movedFrom : séance déplacée ici depuis ce jour-là ; movedTo : la séance prévue ce jour-là est partie à ce jour-là
- *   (rythme fixe, voir `moveAt`).
+ *   (rythme fixe, voir `moveAt`) ; madeUp : personne ne l'avait déplacée, l'élève l'a simplement faite un autre jour de
+ *   la même semaine (C15) : rien de manqué, ni série cassée, ni « pas faite ».
  * paused : jour d'une pause du suivi (en cours, ou passée : `breaks`, voir pause.js) : neutre, rien n'y est prévu ni
  *   manqué, aucune règle ne s'applique (le retard repart de zéro).
  */
@@ -176,15 +177,22 @@ export function moveAt(days, key, today) {
   return null;
 }
 
+/** Règle d'une séance manquée, d'après la décision qui l'a annoncée. @type {Record<string, string>} */
+const RULE_TOLD = { seance_decalee: "decaler", seance_retiree: "decaler", seance_sautee: "sauter", rattrapage_propose: "rattraper_weekend" };
 /**
- * Jours annulés : « AAAA-MM-JJ|type » pour chaque décision d'agenda annulée de cet élève.
- * @param {Decision[]|undefined} decisions @param {string} clientId @returns {Set<string>}
+ * Ce que les décisions d'agenda de cet élève imposent, jour par jour :
+ * - annulée : « AAAA-MM-JJ|type » ;
+ * - déjà annoncée avec une autre règle que celle d'aujourd'hui (`missed`, changée depuis) : « AAAA-MM-JJ|regle:decaler ».
+ *   « La séance A passe à mercredi » reste vrai : une règle changée vaut pour les séances suivantes.
+ * @param {Decision[]|undefined} decisions @param {string} clientId @param {string} [missed] @returns {Set<string>}
  */
-export function overridesFrom(decisions, clientId) {
+export function overridesFrom(decisions, clientId, missed) {
   const s = new Set();
   if (Array.isArray(decisions)) {
     for (const d of decisions) {
-      if (d && d.clientId === clientId && d.status === "annulee" && d.data && typeof d.data.date === "string" && AGENDA_KINDS.includes(d.kind)) s.add(`${d.data.date}|${d.kind}`);
+      if (!d || d.clientId !== clientId || !AGENDA_KINDS.includes(d.kind) || !d.data || typeof d.data.date !== "string") continue;
+      if (d.status === "annulee") s.add(`${d.data.date}|${d.kind}`);
+      else if (missed && d.status === "appliquee" && RULE_TOLD[d.kind] && RULE_TOLD[d.kind] !== missed) s.add(`${d.data.date}|regle:${RULE_TOLD[d.kind]}`);
     }
   }
   return s;
@@ -234,6 +242,38 @@ export function scheduleOf(program) {
 }
 
 /**
+ * Plannings d'avant d'un programme (`program.rhythms`, posés quand le coach change les jours, C06), du plus ancien au plus
+ * récent : `to`, dernier jour où il valait (numéro de jour). @param {Program|null|undefined} program
+ * @returns {{ to:number, sc:ReturnType<typeof scheduleOf> }[]}
+ */
+export function pastRhythms(program) {
+  const list = program && Array.isArray(program.rhythms) ? program.rhythms : [];
+  return list.filter(r => r && isKey(r.to) && r.schedule && typeof r.schedule === "object")
+    .map(r => ({ to: dn(r.to), sc: scheduleOf(/** @type {any} */ ({ schedule: r.schedule })) })).sort((a, b) => a.to - b.to);
+}
+/** Planning en vigueur un jour donné : celui d'aujourd'hui, ou celui d'alors si le coach l'a changé depuis. @param {Program|null|undefined} program @param {string} key */
+export const scheduleAt = (program, key) => { const p = pastRhythms(program).find(r => dn(key) <= r.to); return p ? p.sc : scheduleOf(program); };
+
+/**
+ * Séances faites un autre jour de la semaine que prévu (C15) : chaque jour manqué prend la première séance en plus
+ * d'après, sinon la dernière d'avant, dans la même semaine (lundi → dimanche). « Lundi fait mardi » n'est pas manqué.
+ * @param {number[]} missed @param {number[]} extra  numéros de jour, croissants (un jour répété : autant de séances en plus)
+ * @returns {Map<number, number>}  jour manqué → jour où la séance a été faite
+ */
+export function pairMadeUp(missed, extra) {
+  const left = extra.slice();
+  /** @type {Map<number, number>} */
+  const out = new Map();
+  for (const d of missed) {
+    const mon = mondayDn(d);
+    let i = left.findIndex(x => x > d && mondayDn(x) === mon);
+    if (i < 0) for (let k = left.length - 1; k >= 0; k--) if (left[k] < d && mondayDn(left[k]) === mon) { i = k; break; }
+    if (i >= 0) out.set(d, left.splice(i, 1)[0]);
+  }
+  return out;
+}
+
+/**
  * Parcourt les jours de la fenêtre (9 semaines avant aujourd'hui → 2 semaines après).
  * @param {Client} client @param {Program|null} program @param {Record<string, Day>} days @param {CoachRules} rules
  * @param {string} today @param {Set<string>} overrides
@@ -251,12 +291,19 @@ function walk(client, program, days, rules, today, overrides) {
   const nameOf = (/** @type {string} */ id) => names.get(id) || "Séance";
   const n = ids.length;
   const sc = scheduleOf(program);
-  const fixed = sc.mode === "fixe";
-  const trainSet = new Set(sc.mode === "fixe" ? sc.days : []);
+  // Planning en vigueur le jour d : chaque jour passé se juge avec les jours d'alors, jamais avec ceux d'aujourd'hui (C06).
+  const rhythms = pastRhythms(program);
+  /** @param {number} d */
+  const scAt = d => { for (const r of rhythms) if (d <= r.to) return r.sc; return sc; };
+  /** @param {number} d */
+  const fixedAt = d => scAt(d).mode === "fixe";
+  const fixed = sc.mode === "fixe"; // aujourd'hui et après
+  /** Jour prévu par le planning. @param {number} d */
+  const inPlan = d => { const s = scAt(d); return s.mode === "fixe" && s.days.includes(wdn(d)); };
   /** Déplacement du jour d (rythme fixe seulement, voir `moveAt`). @param {number} d */
-  const moved = d => (fixed ? moveAt(days, kn(d), today) : null);
+  const moved = d => (fixedAt(d) ? moveAt(days, kn(d), today) : null);
   /** Jour d'entraînement, séances déplacées comprises. @param {number} d */
-  const isTrain = d => { const m = moved(d); return m ? m.kind === "in" : trainSet.has(wdn(d)); };
+  const isTrain = d => { const m = moved(d); return m ? m.kind === "in" : inPlan(d); };
   const perWeek = sc.mode === "souple" ? sc.perWeek : 0;
   const todayDn = dn(today);
   const sinceDn = isKey(client.since) ? Math.min(dn(client.since), todayDn + HORIZON) : todayDn;
@@ -271,12 +318,16 @@ function walk(client, program, days, rules, today, overrides) {
   // gardent leur sens ; dès son premier jour, et pendant les pauses passées (`breaks`), jours neutres (pause.js).
   const active = (!client.status || client.status === "actif" || client.status === "en_pause") && !awaitingInvite(client, days);
   const offSpans = pausesOf(client, days, today);
-  const essentiel = client.level === "essentiel";
+  // Niveau de ce jour-là : un niveau changé en route ne refait pas les reçus des jours passés (C17).
+  const essentiel = client.level === "essentiel", dated = Array.isArray(client.formats) && client.formats.length > 0;
+  /** @param {string} key */
+  const essentielOn = key => (dated ? ficheAt(client, key).level === "essentiel" : essentiel);
   // Séances en présentiel (K8) : la règle commune (`inPersonOn`) ; une séance déplacée garde le présentiel de son jour
   // d'origine.
   /** @param {number} d */
   const inPersonAt = d => { const m = moved(d); return inPersonOn(client, kn(d), m && m.kind === "in" ? m.from : null); };
-  const hasWeekendRest = fixed && (!trainSet.has(6) || !trainSet.has(7));
+  /** Un jour de repos le week-end, avec le planning du jour d ? @param {number} d */
+  const hasWeekendRest = d => { const s = scAt(d); return s.mode === "fixe" && (!s.days.includes(6) || !s.days.includes(7)); };
   // Toute première séance d'un élève Essentiel (CB-13) : une version découverte de 20 min (l'échauffement, puis trois
   // exercices de deux séries), pour découvrir sans s'épuiser. Jamais en présentiel (le coach la mène), jamais après une
   // séance déjà comptée, même d'un ancien programme. Seule la première séance prévue la reçoit.
@@ -292,7 +343,7 @@ function walk(client, program, days, rules, today, overrides) {
   // continue dans l'ordre. Autres cas : le tour commence à la première séance de la liste.
   /** @type {Round|null} */
   let round = null;
-  const fixedDays = sc.mode === "fixe" ? sc.days : [];
+  const sc0 = scAt(progDn), fixedDays = sc0.mode === "fixe" ? sc0.days : [];
   if (n && fixedDays.length && n % fixedDays.length === 0) {
     for (let d = progDn; d < progDn + 7; d++) {
       const i = fixedDays.indexOf(wdn(d));
@@ -314,7 +365,7 @@ function walk(client, program, days, rules, today, overrides) {
   const pairIn = new Map();
   /** Séances gardées entre un départ et une arrivée manquée plus loin. @type {{from:number, to:number, sid:string}[]} */
   const holds = [];
-  if (fixed && n) {
+  if ((fixed || rhythms.length) && n) {
     for (const k in days) {
       if (!isKey(k)) continue;
       const f = dn(k);
@@ -377,8 +428,13 @@ function walk(client, program, days, rules, today, overrides) {
   let lag = 0, miss = 0, express = false, lagToday = 0, prevSession = false, weekDn = -1, doneWeek = 0;
   /** @type {{sid:string, until:number}|null} */
   let catchup = null;
+  /** Séances en plus du planning, jour par jour (rythme fixe) : celles qui rattrapent un jour manqué (C15). @type {number[]} */
+  const extra = [];
+  const changes = new Set(rhythms.map(r => r.to + 1)); // premier jour d'un nouveau planning
   for (let d = startDn; d <= endDn; d++) {
     const key = kn(d), day = days[key], wd = wdn(d);
+    const fixed = fixedAt(d); // le planning de ce jour-là
+    if (changes.has(d)) { lag = 0; miss = 0; express = false; catchup = null; } // nouveau planning : ni retard, ni rattrapage d'avant
     const past = d < todayDn, isToday = d === todayDn;
     if (mondayDn(d) !== weekDn) { weekDn = mondayDn(d); doneWeek = 0; }
     if (catchup && d > catchup.until) catchup = null;
@@ -414,6 +470,7 @@ function walk(client, program, days, rules, today, overrides) {
       let first = true;
       // Jour d'arrivée d'un déplacement : la première séance a déjà sa place dans l'ordre (au jour de départ).
       let held = !!(pairIn.get(d) || { kept: false }).kept;
+      if (fixed) for (let i = train || held ? 1 : 0; i < done.length; i++) if (ofProgram(d, done[i])) extra.push(d);
       for (const l of steps) {
         if (!ofProgram(d, l)) continue;
         started = true;
@@ -455,15 +512,16 @@ function walk(client, program, days, rules, today, overrides) {
         // Pas encore commencé (ED-18) : aucune règle, aucun événement, rien de compté comme raté.
         if (!started) { e.before = true; out.push(e); prevSession = false; continue; }
         let rule = rules.missed;
+        if (overrides.size) for (const told of /** @type {const} */ (["decaler", "sauter", "rattraper_weekend"])) if (overrides.has(`${key}|regle:${told}`)) rule = told;
         if (overrides.has(`${key}|seance_decalee`)) rule = "sauter";
         else if (overrides.has(`${key}|seance_sautee`)) rule = "decaler";
         else if (overrides.has(`${key}|rattrapage_propose`)) rule = "sauter";
-        if (rule === "rattraper_weekend" && (!hasWeekendRest || catchup)) rule = "sauter";
+        if (rule === "rattraper_weekend" && (!hasWeekendRest(d) || catchup)) rule = "sauter";
         const toDate = nextTrain(d);
         if (rule === "decaler") {
           lag += 1;
           // Niveau Essentiel, deuxième retard d'affilée : la séance est retirée (jamais « décalée » et « retirée » le même jour).
-          if (essentiel && lag > 1 && !overrides.has(`${key}|seance_retiree`)) {
+          if (lag > 1 && essentielOn(key) && !overrides.has(`${key}|seance_retiree`)) {
             round = step(round, pid, ids);
             lag = 1;
             const nid = nextOf(d);
@@ -481,7 +539,7 @@ function walk(client, program, days, rules, today, overrides) {
         }
         if (!sick) {
           miss += 1;
-          if (essentiel && miss >= 2 && !express && !overrides.has(`${key}|seance_express`)) {
+          if (miss >= 2 && !express && essentielOn(key) && !overrides.has(`${key}|seance_express`)) {
             express = true;
             const xid = nextOf(d);
             events.push({ kind: "seance_express", date: key, toDate: nextTrain(d), sessionId: xid, name: nameOf(xid) });
@@ -528,6 +586,17 @@ function walk(client, program, days, rules, today, overrides) {
       out.push({ date: key, kind: "repos", status: "repos" }); prevSession = false;
     }
   }
+  // Séance faite un autre jour de la même semaine que prévu : le jour manqué devient un jour de repos, comme après un
+  // déplacement, et la règle des séances manquées n'a rien à dire (C15). Un rendez-vous en présentiel reste au coach.
+  if (extra.length) {
+    const lost = out.filter(e => e.status === "manquee" && !e.sick && !e.absent && !e.before).map(e => dn(e.date));
+    for (const [d, on] of pairMadeUp(lost, extra)) {
+      out[d - startDn] = { date: kn(d), kind: "repos", status: "repos", movedTo: kn(on), madeUp: true };
+      const to = out[on - startDn];
+      if (to && !to.movedFrom) to.movedFrom = kn(d);
+      for (let i = events.length - 1; i >= 0; i--) if (events[i].date === kn(d)) events.splice(i, 1);
+    }
+  }
   // « Décalée à <jour> » : le jour où l'agenda montre vraiment cette séance ensuite, pas seulement le jour d'entraînement
   // suivant (une séance déplacée plus loin, un tour déjà repris peuvent la mettre ailleurs).
   for (const ev of events) {
@@ -547,7 +616,7 @@ function walk(client, program, days, rules, today, overrides) {
 export function agenda(client, program, days, rules, now, opts = {}) {
   const R = normRules(rules);
   const today = todayOf(client, now);
-  const overrides = opts.overrides || overridesFrom(opts.decisions, client.id);
+  const overrides = opts.overrides || overridesFrom(opts.decisions, client.id, R.missed);
   // Mémo : mêmes objets (élève, programme, journal) et mêmes réglages → même agenda (le monde est immuable).
   const key = `${client.id}|${today}|${R.missed}|${[...overrides].sort().join(",")}`;
   const memo = days && typeof days === "object" ? memoOf(days) : null;
@@ -648,7 +717,7 @@ function compute(client, program, days, R, today, overrides) {
       if (ev) why = `Pas faite ${dayWord(ev.date, today)} : ${laSeance(name)} passe à aujourd'hui.`;
     }
     // Séance déplacée ici (rythme fixe) : d'où elle vient.
-    if (td.movedFrom && why === `Séance du jour : ${name}.`) why = `Séance du jour : ${name}, déplacée ${deJour(td.movedFrom, today)}.`;
+    if (td.movedFrom && why === `Séance du jour : ${name}.`) why = endDot(`Séance du jour : ${name}, déplacée ${deJour(td.movedFrom, today)}`);
     t = { kind: "seance", sessionId: td.sessionId, name, why };
     if (td.express) t.express = true;
     if (td.discovery) t.discovery = true;
@@ -692,11 +761,12 @@ export const deJour = (key, ref) => { const w = dayWord(key, ref); return w.star
 /**
  * Repos d'un jour dont la séance est partie ailleurs (voir `moveAt`).
  * « Séance déplacée à demain : Séance B. » quand c'est la prochaine ; sinon la séance partie est nommée :
- * « Séance A déplacée à jeudi. Prochaine séance mercredi : Séance B. »
+ * « Séance A déplacée à jeudi. Prochaine séance mercredi : Séance B. » Partie à un jour passé, elle y a été faite (sinon le
+ * déplacement tombe, `lapsedAdvance`) : « Séance B faite en avance hier. »
  * @param {string} to @param {string} today @param {{date:string, name:string}|null} next @param {string} [movedName]
  */
 function movedWhy(to, today, next, movedName) {
-  const verb = `${to < today ? "avancée" : "déplacée"} ${aJour(to, today)}`;
+  const verb = to < today ? `faite en avance ${dayWord(to, today)}` : `déplacée ${aJour(to, today)}`;
   if (next && next.date === to) return `Séance ${verb} : ${next.name}.`;
-  return `${movedName ? SeanceNom(movedName) : "Séance"} ${verb}.${next ? ` Prochaine séance ${dayWord(next.date, today)} : ${next.name}.` : ""}`;
+  return `${endDot(`${movedName ? SeanceNom(movedName) : "Séance"} ${verb}`)}${next ? ` Prochaine séance ${dayWord(next.date, today)} : ${next.name}.` : ""}`;
 }

@@ -69,7 +69,9 @@ export function replyText(delay, hours, word) {
   const d = clean(delay, 60);
   if (!d) return nb(`Rien n'est annoncé : ${the} ne sait pas quand attendre ta réponse.`);
   const shown = d[0].toLowerCase() + d.slice(1);
-  return nb(`Dans votre fil, sous ton nom, ${the} lit « Répond ${shown} ». ${hours ? "Chaque question en attente te montre le temps qui reste." : "Chaque question en attente te rappelle ta promesse."}`);
+  // Le bilan envoyé dit la même chose que le fil (engine/reply.js) : le jour promis, compté depuis l'envoi, ou ton texte.
+  return nb(hours ? `Dans votre fil, sous ton nom, ${the} lit « Répond ${shown} » ; après l'envoi de son bilan, le jour promis. Chaque question en attente te montre le temps qui reste.`
+    : `Dans votre fil, sous ton nom, et après l'envoi de son bilan, ${the} lit « Répond ${shown} ». Chaque question en attente te rappelle ta promesse.`);
 }
 
 /** @param {{ world: World }} props */

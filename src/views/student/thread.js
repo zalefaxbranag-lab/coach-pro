@@ -239,8 +239,8 @@ function Thread({ base, me, coach, prefill }) {
   /** Téléphone d'un élève invité (EQ-15) : rien ne part d'ici ; le fil le dit avant qu'on écrive, et après (« Gardé sur ce téléphone »). */
   const unreached = coachUnreached(w);
   const sentTxt = sentLabel(w);
-  /** Délai de réponse annoncé par le coach (« sous 24 h en semaine ») : dit discrètement sous son nom. */
-  const delay = cleanDelay(coach.replyDelay);
+  /** Délai de réponse annoncé par le coach (« sous 24 h en semaine ») : dit discrètement sous son nom, et sous le bilan. */
+  const delay = E.replyWords(coach);
   /** Envoi groupé (K3) : dit en tête de la bulle. */
   const group = groupLabel(coach);
   /** Dernier message du coach : son bouton « Réagir » reste visible (sur mobile, toucher une bulle ouvre aussi le choix). */
@@ -259,7 +259,7 @@ function Thread({ base, me, coach, prefill }) {
             ? html`<${Icon} name="smartphone" /><span>Démo · rien ne part d'ici</span>`
             : delay ? html`<${Icon} name="clock" /><span>Répond ${delay}</span>` : `Ton coach${coach.proCard ? ` · ${coach.proCard}` : ""}`}</div>
         </div>
-        <${IconButton} icon="sparkles" kind="soft" label=${`L'assistant de ${coachName}`} onClick=${() => nav.go(`${base}/assistant`)} />
+        <${IconButton} icon="sparkles" kind="soft" label=${`L'assistant ${E.deNom(coachName)}`} onClick=${() => nav.go(`${base}/assistant`)} />
       </div>
     </header>
 
@@ -268,7 +268,7 @@ function Thread({ base, me, coach, prefill }) {
         <div class="sb-list">
           <button type="button" class="sb-assist" onClick=${() => nav.go(`${base}/assistant`)}>
             <span class="tile" aria-hidden="true"><${Icon} name="sparkles" /></span>
-            <span class="grow sb-assist-t"><span class="strong">Une question pratique ?</span> <span>L'assistant de ${coachName} répond tout de suite.</span></span>
+            <span class="grow sb-assist-t"><span class="strong">Une question pratique ?</span> <span>L'assistant ${E.deNom(coachName)} répond tout de suite.</span></span>
             <${Icon} name="chevron-right" class="sb-chev" />
           </button>
           ${unreached && html`<div class="sb-reach stack" style="--gap:8px"><${Notice} tone="warn" icon="smartphone">${notReceivedLine(w, coachName)}<//>
@@ -299,20 +299,13 @@ function Thread({ base, me, coach, prefill }) {
     <${ReachSheet} open=${reach !== null} coach=${coachName} text=${reach || ""} onClose=${() => setReach(null)} />
 
     <${Sheet} open=${!!viewer} onClose=${() => setViewer(null)} size="full"
-      title=${viewer ? `Photo ${viewer.m.from === "coach" ? `de ${coachName}` : "envoyée"} · ${fmtTime(viewer.m.at, tz)}` : "Photo"}>
+      title=${viewer ? `Photo ${viewer.m.from === "coach" ? E.deNom(coachName) : "envoyée"} · ${fmtTime(viewer.m.at, tz)}` : "Photo"}>
       ${viewer && html`<div class="sb-viewer">
         <img src=${viewer.url} alt=${viewer.m.text ? viewer.m.text : "Photo du fil"} />
         ${viewer.m.text && html`<p class="pre sub">${frSpace(viewer.m.text)}</p>`}
       </div>`}
     <//>
   </div>`;
-}
-
-/** Délai de réponse affichable (texte du coach, 60 caractères au plus), vide sinon. @param {unknown} v */
-function cleanDelay(v) {
-  if (typeof v !== "string") return "";
-  const t = v.replace(/\s+/g, " ").trim().slice(0, 60);
-  return t ? t[0].toLowerCase() + t.slice(1) : "";
 }
 
 /**
@@ -366,7 +359,7 @@ function RowView({ r, tz, coachName, group, today, reactions, picking, lastMine,
         ${!mine && m.broadcast === true && html`<div class="sb-about sb-group"><${Icon} name="users" /><span>${group}</span></div>`}
         ${ref && html`<div class="sb-about"><${Icon} name=${refIcon(ref)} /><span>À propos de : ${about(ref)}</span></div>`}
         ${m.kind === "vocal" && html`<${VoicePlayer} blobId=${m.blobId} sec=${m.sec} mine=${mine} who=${who} />`}
-        ${m.kind === "photo" && html`<${PhotoThumb} blobId=${m.blobId} alt=${mine ? "Ta photo" : `Photo de ${coachName}`} onOpen=${(/** @type {string} */ url) => onOpenPhoto(url, m)} />`}
+        ${m.kind === "photo" && html`<${PhotoThumb} blobId=${m.blobId} alt=${mine ? "Ta photo" : `Photo ${E.deNom(coachName)}`} onOpen=${(/** @type {string} */ url) => onOpenPhoto(url, m)} />`}
         ${m.text && html`<div class="sb-text pre">${frSpace(m.text)}</div>`}
       </div>
       ${picking && html`<div class="sb-picker" role="group" aria-label="Réagir">
@@ -377,7 +370,7 @@ function RowView({ r, tz, coachName, group, today, reactions, picking, lastMine,
         ${pills.map(p => (p.mine
           ? html`<button type="button" key=${p.emoji} class="sb-pill mine" onClick=${() => onReact(m, p.emoji)}
               aria-label=${`Ta réaction ${p.emoji}${p.count > 1 ? `, ${p.count} au total` : ""} : toucher pour la retirer`}>${p.emoji}${p.count > 1 ? html`<span class="tnum">${p.count}</span>` : null}</button>`
-          : html`<span key=${p.emoji} class="sb-pill" role="img" aria-label=${`Réaction ${p.coach ? `de ${coachName}` : ""} ${p.emoji}`}>${p.emoji}${p.count > 1 ? html`<span class="tnum">${p.count}</span>` : null}</span>`))}
+          : html`<span key=${p.emoji} class="sb-pill" role="img" aria-label=${`Réaction ${p.coach ? E.deNom(coachName) : ""} ${p.emoji}`}>${p.emoji}${p.count > 1 ? html`<span class="tnum">${p.count}</span>` : null}</span>`))}
       </div>`}
       ${r.last && (() => {
         // L'heure et le statut d'abord, en entier ; les gestes (« Annuler », « Envoyer à … ») passent dessous quand la
@@ -390,6 +383,6 @@ function RowView({ r, tz, coachName, group, today, reactions, picking, lastMine,
       })()}
     </div>
     ${!mine && html`<button type="button" class=${`sb-react-btn${m.id === lastMsg ? " show" : ""}`} onClick=${() => onPick(picking ? null : m.id)}
-      aria-label=${`Réagir au message de ${coachName}`} aria-expanded=${String(picking)}><${Icon} name="smile" /></button>`}
+      aria-label=${`Réagir au message ${E.deNom(coachName)}`} aria-expanded=${String(picking)}><${Icon} name="smile" /></button>`}
   </div>`;
 }

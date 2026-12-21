@@ -7,7 +7,8 @@
 import { daysOf, todayOf, dn, kn, gap, shift, mondayDn, isNum, isKey, dayKeyOf, coachTzOf } from "./util.js";
 import { arr } from "./ops.js";
 import { activeAlertsOf, clearanceWait } from "./alerts.js";
-import { rapidLoss } from "./metrics.js";
+import { rapidLoss } from "./weight.js";
+import { coachDays } from "./shared.js";
 import { forfaitUsage } from "./forfait.js";
 import { followOf, gesturesOf, hiddenAs } from "./follow.js";
 
@@ -139,7 +140,7 @@ export function clearanceOf(world, c, now) {
 export function lossOf(world, c, now) {
   if (c.consent && c.consent.corps === false) return null;
   const today = todayOf(c, now);
-  const loss = rapidLoss(daysOf(world, c.id), today);
+  const loss = rapidLoss(coachDays(c, daysOf(world, c.id)), today); // sans les pesées d'une période restée privée (VE-10)
   if (!loss) return null;
   const monday = mondayDn(dn(today));
   const idOf = (/** @type {number} */ w) => `c-sec-loss-${c.id}-${kn(monday - 7 * w)}`;

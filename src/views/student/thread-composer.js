@@ -90,7 +90,7 @@ export const GENE_WATCH_ANY = `Ce qui doit t'alerter${NB}: la douleur augmente o
 export function geneText(coach, unreached, delay, photo, zone = null) {
   const reach = unreached
     ? `Démo${NB}: ce message reste sur ce téléphone, ${coach} ne le reçoit pas. Préviens ${coach} toi-même${photo ? " (SMS ou appel)" : ` : « Envoyer à ${coach} », sous ton message`}.`
-    : `${coach} a ton message et te répond ${delay || "dès que possible"}.`;
+    : `${coach} a ton message et te répond ${delay || E.REPLY_ASAP}.`;
   return `${reach} Note ta gêne dans ta forme du jour, ou avec «${NB}J'ai mal${NB}» pendant la séance${NB}: ta séance s'adapte. ${isCareZone(zone) ? GENE_WATCH : GENE_WATCH_ANY}`;
 }
 
@@ -336,7 +336,7 @@ export function Composer({ clientId, coachName, today, sessions, prefill = "", o
         </div>`}>
         ${unreached
           ? `Démo${NB}: ce message reste sur ce téléphone, ${coachName} ne le reçoit pas. Préviens ${coachName} toi-même (SMS ou appel). Un doute sur ta santé maintenant${NB}? Appelle ton médecin, ou le 15 en cas d'urgence.`
-          : `${coachName} te répond ${delay || "dès que possible"}. Un doute sur ta santé maintenant${NB}? Appelle ton médecin, ou le 15 en cas d'urgence.`}
+          : `${coachName} te répond ${delay || E.REPLY_ASAP}. Un doute sur ta santé maintenant${NB}? Appelle ton médecin, ou le 15 en cas d'urgence.`}
       <//></div>`}
       ${showCare && care && care.kind === "gene" && html`<div class="sb-composer-note" role="status"><${Notice} tone="info" icon="hand"
         action=${html`<button type="button" class="btn ghost sm" onClick=${() => setCare(null)}>Compris</button>`}>
@@ -346,7 +346,7 @@ export function Composer({ clientId, coachName, today, sessions, prefill = "", o
         action=${html`<button type="button" class="btn ghost sm" onClick=${() => setCare(null)}>Compris</button>`}>
         ${unreached
           ? `Avoir peur au début, c'est normal : tu avances à ton rythme. Démo${NB}: ce message reste sur ce téléphone, ${coachName} ne le reçoit pas. Préviens ${coachName} toi-même${care.photo ? " (SMS ou appel)" : ` : « Envoyer à ${coachName} », sous ton message`}.`
-          : `Avoir peur au début, c'est normal : tu avances à ton rythme. ${coachName} a ton message et te répond ${delay || "dès que possible"}.`}
+          : `Avoir peur au début, c'est normal : tu avances à ton rythme. ${coachName} a ton message et te répond ${delay || E.REPLY_ASAP}.`}
       <//></div>`}
       ${ref && html`<div class="sb-refchip" role="group" aria-label="Séance rattachée">
         <${Icon} name="dumbbell" />
@@ -354,7 +354,7 @@ export function Composer({ clientId, coachName, today, sessions, prefill = "", o
         <button type="button" class="sb-refchip-x" onClick=${() => setRef(null)} aria-label="Retirer la séance rattachée"><${Icon} name="x" /></button>
       </div>`}
       ${practical && html`<button type="button" class="sb-suggest sb-suggest-ai" onClick=${() => onAsk && onAsk(cleanText(text, 4000))}>
-        <${Icon} name="sparkles" /><span class="clamp1"><b>Question pratique ?</b> L'assistant de ${coachName} répond tout de suite</span>
+        <${Icon} name="sparkles" /><span class="clamp1"><b>Question pratique ?</b> L'assistant ${E.deNom(coachName)} répond tout de suite</span>
       </button>`}
       ${suggestion && !recording && !practical && html`<button type="button" class="sb-suggest" onClick=${() => pick(/** @type {RecentSession} */ (suggestion))}>
         <${Icon} name="paperclip" /><span class="clamp1">Rattacher à ta ${seanceDe(/** @type {RecentSession} */ (suggestion).date, today)}</span>
