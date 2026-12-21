@@ -82,9 +82,14 @@ test("K1 reportAlert : séance arrêtée, alerte rangée, événement, carte Sé
   assert.equal(ag?.today.alert, true);
   assert.match(ag?.today.why || "", /demande l'avis d'un médecin/);
   assert.deepEqual([E.canStartSession(n, "julie", at + 60000).ok, E.startSession(n, { clientId: "julie" }, at + 60000) === n], [false, true]);
-  // Le coach traite la carte : le statut redevient normal.
+  // Le coach traite la carte : il reste la douleur 7/10 du matin, transmise même sans le partage de la forme (au seuil
+  // du coach ou au-delà : sécurité) ; une fois sa carte traitée aussi, le statut redevient normal.
   const seen = E.resolveCard(n, q[0].id, "vu", at + 120000);
-  assert.notEqual(E.clientState(seen, "julie", at + 180000).label, "Sécurité");
+  assert.equal(E.clientState(seen, "julie", at + 180000).sentence, "Julie a mal au genou (7/10) aujourd'hui.");
+  const pain = E.queue(seen, at + 180000).find(c => c.type === "securite" && c.ref && c.ref.kind === "douleur");
+  assert.ok(pain, "la carte douleur est là, consentement « forme » coupé ou non");
+  const both = E.resolveCard(seen, pain.id, "vu", at + 200000);
+  assert.notEqual(E.clientState(both, "julie", at + 240000).label, "Sécurité");
   // Le lendemain matin, la carte est encore là (hier), plus après-demain.
   assert.ok(E.queue(n, T(addDays(MON, 1), 9)).some(c => c.id === q[0].id));
   assert.ok(!E.queue(n, T(addDays(MON, 2), 9)).some(c => c.id === q[0].id));

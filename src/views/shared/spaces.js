@@ -189,16 +189,30 @@ function hash53(s) {
  * journées (séances notées, forme, repas, alertes), messages, file du coach, assistant, bilans remplis ou validés,
  * décisions d'origine. Sans ce qui bouge tout seul : élève affiché (`me`), état du direct (`live` ; ses séances et
  * messages, eux, comptent), messages lus (`seenAt`), fiche ouverte par le coach (`lastCoachView`), bilans préparés et
- * décisions prises par le moteur après la création (le lendemain, par exemple). Pur.
+ * décisions prises par le moteur après la création (le lendemain, par exemple), facturation qui avance avec le temps
+ * (`syncBilling` : prochaine échéance, mensualités « en attente » qu'il crée). Pur.
  * @param {World} w @returns {string}
  */
 export function demoPrint(w) {
   const t0 = w.createdAt;
-  const clients = (w.clients || []).map(c => (c && c.consent && c.consent.lastCoachView ? { ...c, consent: { ...c.consent, lastCoachView: null } } : c));
+  const clients = (w.clients || []).map(c => billingPrint(c && c.consent && c.consent.lastCoachView ? { ...c, consent: { ...c.consent, lastCoachView: null } } : c));
   const messages = (w.messages || []).map(m => (m && m.seenAt ? { ...m, seenAt: null } : m));
   const checkins = (w.checkins || []).filter(c => c && (c.submittedAt || c.validatedAt || c.reply || c.answers));
   const decisions = (w.decisions || []).filter(d => d && !(d.at > t0)).map(d => [d.id, d.status]);
   return hash53(JSON.stringify([w.coach, clients, w.programs, w.days, messages, w.cards, w.assistant || {}, checkins, decisions]));
+}
+
+/**
+ * Facturation d'un élève sans ce que le moteur y fait tout seul au fil des jours (`syncBilling`) : l'échéance qui avance
+ * (`nextDue`, `dueDay`) et les paiements « en attente » qu'il crée (id `pay_<élève>_<échéance>`). Payé, relancé ou
+ * changé par le coach, le paiement compte (statut, ou fil et file). @param {any} c
+ */
+function billingPrint(c) {
+  const b = c && c.billing;
+  if (!b || typeof b !== "object") return c;
+  const { nextDue, dueDay, ...rest } = b;
+  const payments = Array.isArray(b.payments) ? b.payments.filter((/** @type {any} */ p) => !(p && p.status === "en_attente" && p.id === `pay_${c.id}_${p.date}`)) : b.payments;
+  return { ...c, billing: { ...rest, payments } };
 }
 
 /**
@@ -344,6 +358,10 @@ export function Boot() {
  * @returns {{ title: string, text: string, home: boolean }} `home` : proposer « Retour à l'accueil »
  */
 export function spaceFailure(e) {
+  // Des changements de l'espace d'avant n'ont pas pu être écrits (store.js `settle`) : il reste ouvert, rien n'est perdu.
+  if (e instanceof Error && e.name === "UnsavedChanges") {
+    return { title: "Tes derniers changements ne sont pas encore enregistrés", text: "Le stockage de ce téléphone est plein ou ne répond pas. Pour ne rien perdre, ton espace reste tel quel : libère de la place, puis réessaie.", home: true };
+  }
   if (e instanceof DemoBuildError) {
     return { title: "La démo n'a pas pu se préparer", text: "Un souci est survenu pendant sa création. Rien n'a été effacé : réessaie dans un instant.", home: true };
   }

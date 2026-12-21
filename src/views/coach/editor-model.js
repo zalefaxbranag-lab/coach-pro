@@ -398,7 +398,7 @@ export function duplicateProgram(t, { id, now, name }) {
   const c = deep(t);
   // Une copie d'élève dupliquée devient un programme à part : sans lien vers son modèle ni empreintes de la copie.
   delete c.clientId; delete c.templateId; delete c.templateVersion;
-  delete c.assignedAt; delete c.templateItems; delete c.templateHead;
+  delete c.assignedAt; delete c.templateItems; delete c.templateHead; delete c.templateSessions;
   const library = !!(t.source && t.source.kind === "bibliotheque");
   c.source = library ? { kind: "bibliotheque", title: t.name } : { ...(t.source || { kind: "manuel" }) };
   return { ...c, id, name: (name || t.name).slice(0, 120), version: 1, updatedAt: now };

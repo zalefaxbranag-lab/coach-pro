@@ -4,7 +4,7 @@
  * libellés d'objectif et de niveau, icône d'objectif, pile d'avatars, chiffres d'un programme, `memo` léger,
  * et le cycle suivant déjà prévu pour un élève (K7 : `NextCycle`, aussi pour la fiche élève).
  */
-import { html, h, useRef, useEffect } from "../../lib/html.js";
+import { html, h, useRef, useEffect, useState } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { Avatar, Button } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
@@ -118,7 +118,12 @@ export function nextCycleOf(w, clientId) {
 
 /* ---------- Modèle modifié, appliqué aux élèves (aperçu `E.propagationPreview`, K7) ---------- */
 
+/** @typedef {import("../../domain/program.js").Change} Change */
 /** @typedef {{ clientId: string, firstName: string, pending?: boolean, programIds?: string[] }} Touched */
+/**
+ * Entrée de `E.propagationPreview` : `copies`, chaque copie touchée et ses changements (programme en cours d'abord).
+ * @typedef {Touched & { changes: Change[], copies?: { programId: string, pending: boolean, changes: Change[] }[] }} TouchedChanges
+ */
 
 /**
  * Quelle copie de l'élève change, quand ce n'est pas seulement son programme en cours. Seule la copie en attente
@@ -136,16 +141,58 @@ export function propagationWhere(w, entry) {
 }
 
 /**
- * En-tête de la feuille « Appliquer à… ? » : réglages gardés, et quand l'effet arrive (prochaine séance, ou rien sur le
- * programme en cours quand seule la copie en attente change).
- * @param {Touched[]} preview
+ * Changements d'un élève à montrer, par copie touchée : une seule liste quand une seule copie change, ou que ses deux
+ * copies changent pareil (`where` : `propagationWhere`) ; sinon le programme en cours, puis la copie en attente
+ * (« Prochain programme, dès le lundi 28 déc. »), chacun avec ses changements.
+ * @param {World} w @param {TouchedChanges} entry @returns {{ key: string, where: string, changes: Change[] }[]}
  */
-export function propagationNote(preview) {
+export function propagationGroups(w, entry) {
+  const copies = Array.isArray(entry.copies) && entry.copies.length ? entry.copies : null;
+  const labels = (/** @type {Change[]} */ ch) => ch.map(c => c.label).join("\n");
+  if (!copies || copies.every(c => labels(c.changes) === labels(copies[0].changes))) {
+    return [{ key: "all", where: propagationWhere(w, entry), changes: copies ? copies[0].changes : entry.changes || [] }];
+  }
+  return copies.map(c => ({
+    key: c.programId,
+    where: c.pending ? propagationWhere(w, { clientId: entry.clientId, firstName: entry.firstName, pending: true }) : "Programme en cours",
+    changes: c.changes,
+  }));
+}
+
+/**
+ * Texte au-dessus des changements d'un modèle à appliquer (feuille « Appliquer à… ? », changements repris depuis
+ * l'éditeur ou la fiche élève). Vrai par construction (fusion à trois voies, `mergeCopy`) : seuls les changements
+ * listés s'appliquent ; ce que le coach a changé pour l'élève reste, sauf là où le modèle a changé la même chose (le
+ * modèle l'emporte, l'élève garde ses charges et ses alternatives). Puis quand l'effet arrive : prochaine séance, ou
+ * rien sur le programme en cours quand seule la copie en attente change.
+ * @param {Touched[]} preview @param {string} [word]
+ */
+export function propagationNote(preview, word) {
   const n = preview.length, later = preview.filter(e => e && e.pending).length, many = n > 1;
-  const keep = `${many ? "Leurs" : "Ses"} réglages propres sont gardés (charges, alternatives, jours).`;
+  const who = many ? `chaque ${word || "élève"}` : (preview[0] && preview[0].firstName) || leMot(word || "élève");
+  const keep = `Seuls ces changements s'appliquent. Ce que tu as changé pour ${who} reste, sauf là où le modèle a changé la même chose (${many ? "leurs" : "ses"} charges et alternatives restent).`;
   if (!later) return `${keep} Effet à partir de ${many ? "leur" : "sa"} prochaine séance.`;
   if (later === n) return `${keep} ${many ? "Leur" : "Son"} programme en cours ne change pas.`;
   return `${keep} Effet à leur prochaine séance, ou au début du prochain programme quand c'est indiqué.`;
+}
+
+/** Icône de chaque sorte de changement. */
+const CHANGE_ICON = /** @type {Record<string, string>} */ ({ ajout: "plus", retrait: "minus", modif: "pencil" });
+
+/**
+ * Changements d'une copie, en entier (jamais coupés). Au-delà de `first` + 1, les suivants se déplient
+ * (« Voir les 4 autres changements ») ; `compact` : texte plus petit (liste par élève).
+ * @param {{ changes: Change[], first?: number, compact?: boolean }} props
+ */
+export function ChangeList({ changes, first = 3, compact = false }) {
+  const [all, setAll] = useState(false);
+  const fold = changes.length > first + 1;
+  const shown = fold && !all ? changes.slice(0, first) : changes;
+  return html`<div class=${`cb-changes-box${compact ? " is-compact" : ""}`}>
+    <ul class="cb-changes">${shown.map((c, i) => html`<li key=${i}><${Icon} name=${CHANGE_ICON[c.kind] || "pencil"} /><span class="wrap-any">${c.label}</span></li>`)}</ul>
+    ${fold && html`<button type="button" class="link small cb-changes-more" aria-expanded=${String(all)} onClick=${() => { haptic("tick"); setAll(!all); }}>${all
+      ? "Voir moins" : `Voir les ${plural(changes.length - first, "autre changement", "autres changements")}`}</button>`}
+  </div>`;
 }
 
 /**

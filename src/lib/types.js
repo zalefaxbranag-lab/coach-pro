@@ -33,20 +33,34 @@
  *   grantedAt:number, lastCoachView?:Record<string,number> }} Consent */
 /** @typedef {{ answers:Record<string,boolean>, date:string, flagged:boolean, coachAck?:number,
  *   zones:{zone:string, since:string, note?:string}[] }} Health */
-/** @typedef {{ formula:'mensuel'|'forfait'|'seance', price:number, sessionsTotal?:number, sessionsUsed?:number,
- *   start:string, nextDue?:string, payments:Payment[] }} Billing */
-/** @typedef {{ id:string, date:string, amount:number, status:'paye'|'en_attente'|'en_retard', label:string }} Payment */
+/** Facturation. nextDue : prochaine échéance (mensuel ; forfait : paiement du forfait d'une invitation) ; dueDay : son
+ *   jour du mois (1–31), gardé d'un mois à l'autre, borné à la fin du mois. sessionsUsed peut dépasser sessionsTotal :
+ *   séances faites au-delà du forfait (dues, jamais plafonnées en silence).
+ * @typedef {{ formula:'mensuel'|'forfait'|'seance', price:number, sessionsTotal?:number, sessionsUsed?:number,
+ *   start:string, nextDue?:string, dueDay?:number, payments:Payment[] }} Billing */
+/** Paiement. date : échéance ; paidOn : jour de l'encaissement (jour du coach), posé quand il est payé. Un paiement payé
+ *   compte comme encaissé au jour `paidOn` (repli : `date`, paiements enregistrés avant ce champ).
+ * @typedef {{ id:string, date:string, amount:number, status:'paye'|'en_attente'|'en_retard', label:string, paidOn?:string }} Payment */
 /** @typedef {{ id:string, at:number, text:string }} Note */
 
 /** Programme v4 */
 /** @typedef {{ id:string, name:string, goal:GoalType, level:Level|'tous', schedule:Schedule, weeks?:number,
  *   sessions:Session[], notes?:string, source?:{kind:'bibliotheque'|'import'|'manuel', title?:string, lines?:string[]},
  *   version:number, updatedAt:number, templateId?:string, templateVersion?:number, clientId?:string,
- *   assignedAt?:number, templateItems?:Record<string, string>, templateHead?:{ name?:string, weeks?:string, notes?:string } }} Program
- * assignedAt : assignation à l'élève (début du programme) ; templateItems : empreinte de chaque exercice du modèle au
- * moment de la copie (ce que le modèle change ensuite est seul proposé à l'élève) ; templateHead : empreinte du nom,
- * de la durée et des notes du modèle au moment de la copie (la durée prolongée ou le nom donné à l'élève restent les
- * siens tant que le modèle ne change pas ce champ). */
+ *   assignedAt?:number, templateItems?:Record<string, string>,
+ *   templateHead?:{ name?:string, weeks?:string, notes?:string, goal?:string, level?:string },
+ *   templateSessions?:TemplateSession[] }} Program
+ * assignedAt : assignation à l'élève (début du programme). Empreintes d'une copie d'élève : le modèle tel qu'il était
+ * à la copie ou à la dernière mise à jour (base de la fusion à trois voies, `mergeCopy` : la copie ne reçoit que ce
+ * que le modèle a changé depuis, ce que le coach a changé pour l'élève reste) ; posées par `cloneForClient` et à
+ * chaque mise à jour, retirées quand la copie devient un programme à part. templateItems : empreinte de chaque
+ * exercice ; templateHead : nom, durée, notes, objectif et niveau ; templateSessions : séances dans l'ordre (empreinte
+ * de leurs champs, blocs dans l'ordre). Copie plus ancienne, sans templateSessions (ou sans goal / level) : repli
+ * prudent, voir `mergeCopy`. */
+/** Empreinte d'une séance du modèle (`Program.templateSessions`) : empreintes de son nom, son objectif, sa durée et ses
+ * notes ; ses blocs dans l'ordre, chacun avec l'empreinte de ses réglages (`sig`) et les ids de ses exercices dans l'ordre.
+ * @typedef {{ id:string, name?:string, focus?:string, minutes?:string, notes?:string,
+ *   blocks:{ id:string, sig?:string, items:string[] }[] }} TemplateSession */
 /** @typedef {{mode:'fixe', days:number[]}|{mode:'souple', perWeek:number}} Schedule  // days: 1=lundi … 7=dimanche */
 /** @typedef {{ id:string, name:string, focus?:string, minutes?:number, blocks:Block[], notes?:string }} Session */
 /** @typedef {{ id:string, type:'series'|'superset'|'circuit'|'emom'|'amrap'|'intervalles'|'mobilite'|'texte',

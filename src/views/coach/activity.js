@@ -18,6 +18,7 @@ import { useToast } from "../../ui/screen.js";
 import { activityOf, paymentRows, monthLabel, monthShort, monthName, slug, nb, aroundText } from "./activity-data.js";
 import { RevenueChart } from "./activity-chart.js";
 import { RemindSheet, remindersSent } from "./activity-remind.js";
+import { RenewSheet } from "./client-admin.js";
 
 /** « 8 déc. », « 1er déc. » @param {string} key */
 const dm = key => fmtDM(key).replace(/^1 /, "1er ");
@@ -90,6 +91,7 @@ export function ActivityView({ base }) {
   const now = useNow(60000);
   const [filter, setFilter] = useState(/** @type {'tous'|'retard'|'forfaits'} */ ("tous"));
   const [remind, setRemind] = useState(/** @type {RemindTarget|null} */ (null));
+  const [renew, setRenew] = useState(/** @type {string|null} */ (null));
   const [beforeOpen, setBeforeOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const a = activityOf(w, now);
@@ -106,7 +108,7 @@ export function ActivityView({ base }) {
     const token = store.update(`Paiement de ${c.firstName} marqué payé`, x => E.markPaid(x, { clientId: c.id, paymentId: p.id }, t));
     if (!token) { toast("Ce paiement est déjà noté comme payé.", { tone: "info" }); return; }
     haptic("success");
-    toast(nb(`${eur(p.amount)} de ${c.firstName} : payé.`), { tone: "ok", undo: () => store.revert(token) });
+    toast(nb(`${eur(p.amount)} de ${c.firstName} : payé, encaissé aujourd'hui.`), { tone: "ok", undo: () => store.revert(token) });
   };
 
   const exportCsv = async () => {
@@ -123,6 +125,7 @@ export function ActivityView({ base }) {
   };
 
   const todoCount = a.late.length + a.forfaits.length;
+  const renewing = renew ? E.clientOf(w, renew) : null;
   const rows = filter === "retard" ? a.rows.filter(r => r.late.length) : filter === "forfaits" ? a.rows.filter(r => r.forfaitSoon) : a.rows;
   return html`<div class="scroll"><div class="page wide cc-act">
     <${PageHead} eyebrow=${monthLabel(a.ym)} title="Activité"
@@ -140,7 +143,8 @@ export function ActivityView({ base }) {
               ${a.late.map(item => html`<${LateCard} key=${`p-${item.payment.id}`} item=${item} sentAt=${sent[item.payment.id] || null} now=${now} onOpen=${open} onPaid=${markPaid}
                 onRemind=${() => setRemind({ kind: "paiement", client: item.client, payment: item.payment, daysLate: item.daysLate })} />`)}
               ${a.forfaits.map(item => html`<${ForfaitCard} key=${`f-${item.client.id}`} item=${item} onOpen=${open}
-                onRenew=${() => setRemind({ kind: "forfait", client: item.client, forfait: item.forfait })} />`)}
+                onRenew=${() => { haptic("tap"); setRenew(item.client.id); }}
+                onRemind=${() => setRemind({ kind: "forfait", client: item.client, forfait: item.forfait })} />`)}
             </div>`}
       </section>
       <div class="cc-act-side">
@@ -176,6 +180,7 @@ export function ActivityView({ base }) {
       <${Notice} icon="info">${nb("Encaissement en ligne (carte, prélèvement), relances automatiques et factures conformes : dans la prochaine version.")}<//>
     </section>
     <${RemindSheet} target=${remind} onClose=${() => setRemind(null)} />
+    ${renewing && html`<${RenewSheet} client=${renewing} now=${now} onClose=${() => setRenew(null)} />`}
     <${BeforeSheet} open=${beforeOpen} year=${a.year} before=${a.before} onClose=${() => setBeforeOpen(false)} />
   </div></div>`;
 }
@@ -266,27 +271,34 @@ function LateCard({ item, sentAt, now, onOpen, onPaid, onRemind }) {
   <//>`;
 }
 
-/** Forfait presque fini : proposer le renouvellement. @param {{ item: ForfaitItem, onOpen: (c: Client) => void, onRenew: () => void }} p */
-function ForfaitCard({ item, onOpen, onRenew }) {
+/**
+ * Forfait bientôt fini, terminé ou dépassé : « Renouveler le forfait » (action principale), ou préparer un rappel.
+ * Les séances faites au-delà du forfait sont dites telles quelles : elles sont dues.
+ * @param {{ item: ForfaitItem, onOpen: (c: Client) => void, onRenew: () => void, onRemind: () => void }} p
+ */
+function ForfaitCard({ item, onOpen, onRenew, onRemind }) {
   const c = item.client, f = item.forfait;
   const name = `${c.firstName} ${c.lastName}`.trim();
-  const line = f.left <= 0 ? `${f.total} séances utilisées`
+  const line = f.over > 0 ? `${plural(f.over, "séance")} au-delà du forfait, encore ${f.over > 1 ? "dues" : "due"}`
+    : f.left <= 0 ? `${plural(f.used, "séance faite", "séances faites")} sur ${f.total}`
     : `${plural(f.left, "séance restante", "séances restantes")}${f.endsAround ? ` · fin vers le ${dm(f.endsAround)}` : ""}`;
+  const done = `${plural(f.used, "séance faite", "séances faites")} sur ${f.total}${f.over ? `, dont ${f.over} au-delà du forfait` : ""}`;
   return html`<${Card} class="cc-todo">
     <div class="cc-todo-head">
       <button type="button" class="cc-who" onClick=${() => onOpen(c)} aria-label=${`Fiche de ${name}`}>
         <${Avatar} person=${c} />
         <span class="grow stack" style="--gap:4px">
           <span class="strong clamp1">${name}</span>
-          <span class="cc-todo-line"><${Status} tone="warn" icon="hourglass" label=${f.left <= 0 ? "Forfait terminé" : "Bientôt fini"} />
-            <span class="small muted">${line}</span></span>
+          <span class="cc-todo-line"><${Status} tone="warn" icon=${f.over > 0 ? "triangle-alert" : "hourglass"} label=${f.over > 0 ? "Forfait dépassé" : f.left <= 0 ? "Forfait terminé" : "Bientôt fini"} />
+            <span class=${f.over > 0 ? "small strong" : "small muted"}>${line}</span></span>
         </span>
       </button>
-      <span class="cc-amount tnum" aria-label=${`${f.used} séances utilisées sur ${f.total}`}>${f.used}/${f.total}</span>
+      <span class="cc-amount tnum" aria-label=${done}>${f.used}/${f.total}</span>
     </div>
-    <${ProgressBar} value=${f.total ? f.used / f.total : 0} tone="warn" label=${`Forfait : ${f.used} séances sur ${f.total}`} height=${6} />
-    <div class="cc-todo-actions one">
-      <${Button} kind="secondary" icon="repeat" onClick=${onRenew}>Proposer le renouvellement<//>
+    <${ProgressBar} value=${f.total ? f.used / f.total : 0} tone="warn" label=${`Forfait : ${done}`} height=${6} />
+    <div class="cc-todo-actions fit">
+      <${Button} kind="primary" icon="repeat" onClick=${onRenew}>Renouveler le forfait<//>
+      <${Button} kind="secondary" icon="send" onClick=${onRemind}>Préparer un rappel<//>
     </div>
   <//>`;
 }
@@ -400,7 +412,8 @@ function ClientTable({ rows, today, word, onOpen }) {
                 <td><span class="clamp1">${keep(formulaText(r))}</span></td>
                 <td class="tnum"><span class="clamp1">${keep(priceText(r))}</span></td>
                 <td><span class="clamp1">${dueText(r, today)}</span></td>
-                <td class="tnum">${r.forfait ? html`<span class="cc-ses">${sessionsText(r)}${r.forfaitSoon ? html` <${Icon} name="hourglass" size=${14} title="Forfait bientôt fini" />` : null}</span>` : sessionsText(r)}</td>
+                <td class="tnum">${r.forfait ? html`<span class="cc-ses">${sessionsText(r)}${r.forfaitSoon ? html` <${Icon} name=${r.forfait.over > 0 ? "triangle-alert" : "hourglass"} size=${14}
+                  title=${r.forfait.over > 0 ? `Forfait dépassé : ${plural(r.forfait.over, "séance")} au-delà` : r.forfait.left <= 0 ? "Forfait terminé" : "Forfait bientôt fini"} />` : null}</span>` : sessionsText(r)}</td>
                 <td><${PayStatus} r=${r} /></td>
               </tr>`;
             })}

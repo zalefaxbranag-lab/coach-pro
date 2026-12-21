@@ -25,7 +25,7 @@ import { dayName, fmtDayRel, weekday } from "../../lib/dates.js";
 import { FlowFrame, Chrono, StepTitle, BigChoice } from "./onboarding-flow.js";
 import { HealthQuestions, allAnswered, answeredCount } from "./health-questions.js";
 import { ScopeRow } from "./privacy-rows.js";
-import { TOGGLE_SCOPES, consentPreset, sharedSummary, scopeOf } from "./privacy-scopes.js";
+import { TOGGLE_SCOPES, consentPreset, formeSafety, sharedSummary, scopeOf } from "./privacy-scopes.js";
 import {
   buildSoloWorld, recommendTemplates, equipmentOf, EXPERIENCE, GOAL_ICON, EQUIP_CHOICES, EQUIP_EXTRAS, equipLabel,
   SOLO_HEALTH_NOTICE,
@@ -221,6 +221,7 @@ export function JoinFlow({ base, clientId }) {
       <div class="sc-scopes">
         <${ScopeRow} scope=${scopeOf("seances")} on=${true} coach=${coachName} />
         ${TOGGLE_SCOPES.map(id => html`<${ScopeRow} key=${id} scope=${scopeOf(id)} on=${!!share[id]} coach=${coachName}
+          why=${id === "forme" ? `${scopeOf(id).why} ${formeSafety(coachName, E.rulesOf(w).painThreshold)}` : undefined}
           onChange=${(/** @type {boolean} */ v) => setShare({ ...share, [id]: v })} />`)}
         ${showCycle && html`<${ScopeRow} scope=${scopeOf("cycle")} on=${false} coach=${coachName}
           what="Rien n'est partagé." why=${`Si tu suis ton cycle dans Moi, c'est toi qui choisis ce que ${coachName} en voit.`}

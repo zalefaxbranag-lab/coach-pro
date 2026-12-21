@@ -273,6 +273,8 @@ export async function openInvite(inv, now = Date.now()) {
   const c = inv.coach;
   const w = inviteWorld(inv, now);
   if (!w) return false;
+  // L'espace ouvert d'abord : s'il garde des changements non écrits (stockage plein), rien n'est touché ici.
+  await store.leaveFor("demo");
   saveDemoProfile({ firstName: c.firstName, lastName: c.lastName, color: c.color });
   await clearBlobs("demo");
   await store.init({ ...w, appVersion: VERSION });
@@ -369,10 +371,13 @@ export function replaceTexts(inv) {
   };
 }
 
+/** Changements de l'espace ouvert pas encore écrits (store.js `settle`). @param {unknown} e */
+const unsavedError = e => e instanceof Error && e.name === "UnsavedChanges";
+
 /** Page d'arrivée d'un lien d'invitation (#/rejoindre?v=2&… ou #/rejoindre?i=…). */
 export function InviteLanding() {
   const nav = useNav();
-  const [state, setState] = useState(/** @type {'loading'|'bad'|'error'|'ask'} */ ("loading"));
+  const [state, setState] = useState(/** @type {'loading'|'bad'|'error'|'ask'|'unsaved'} */ ("loading"));
   const [ask, setAsk] = useState(/** @type {{ inv: Invite, keep: string }|null} */ (null));
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -386,7 +391,7 @@ export function InviteLanding() {
         else if (r.kind === "ask") { setAsk({ inv, keep: r.keep }); setState("ask"); }
         else setState("error");
       })
-      .catch(e => { logError("invitation", e); if (alive) setState("error"); });
+      .catch(e => { logError("invitation", e); if (alive) setState(unsavedError(e) ? "unsaved" : "error"); });
     return () => { alive = false; };
   }, []);
   if (state === "loading") return html`<${Boot} />`;
@@ -397,7 +402,7 @@ export function InviteLanding() {
       setBusy(true);
       try {
         if (await openInvite(ask.inv)) { nav.go("/eleve", { replace: true }); return; }
-      } catch (e) { logError("invitation", e); }
+      } catch (e) { logError("invitation", e); if (unsavedError(e)) { setBusy(false); setState("unsaved"); return; } }
       setBusy(false);
       setState("error");
     };
@@ -411,6 +416,13 @@ export function InviteLanding() {
           <${Button} kind="secondary" size="l" block disabled=${busy} onClick=${() => nav.go(ask.keep, { replace: true })}>Garder ma démo<//>
         </div>
       </div>
+    </div></div>`;
+  }
+  if (state === "unsaved") {
+    return html`<div class="scroll"><div class="page top-safe">
+      <${Empty} icon="triangle-alert" title="Tes derniers changements ne sont pas encore enregistrés"
+        text="Le stockage de ce téléphone est plein ou ne répond pas : l'invitation attend, pour ne rien perdre. Libère de la place, puis rouvre le lien."
+        action=${html`<${Button} kind="primary" onClick=${() => nav.go("/", { replace: true })}>Aller à l'accueil<//>`} />
     </div></div>`;
   }
   return html`<div class="scroll"><div class="page top-safe">

@@ -104,6 +104,30 @@ test("écriture refusée : signalée une seule fois par série, gardée en mémo
   off();
 });
 
+test("changer d'espace avec des changements non écrits (stockage plein) : refusé, rien de perdu ; passe dès que ça remarche", T, async () => {
+  reset();
+  const a = await tab();
+  await a.store.init(world("demo", "Julie"));
+  await a.store.flush();
+  fake.faults.quota = true;
+  a.store.update("Séance notée", w => ({ ...w, mark: "séance du jour" }));
+  await a.store.flush();
+  await assert.rejects(a.store.load("solo"), { name: "UnsavedChanges" });
+  assert.equal(a.store.ns, "demo", "l'espace ouvert reste celui d'avant");
+  assert.equal(a.store.get().mark, "séance du jour", "le changement est toujours là");
+  // Créer l'autre espace (démo → solo, ou l'inverse) : même refus ; le lien d'invitation demande la même chose avant de toucher à quoi que ce soit.
+  await assert.rejects(a.store.init(world("solo", "Camille")), { name: "UnsavedChanges" });
+  await assert.rejects(a.store.leaveFor("solo"), { name: "UnsavedChanges" });
+  assert.equal(worlds().get("solo"), undefined, "rien d'écrit pour le solo");
+  // Remplacer exprès le même espace (démo du jour) reste possible.
+  await a.store.leaveFor("demo");
+  fake.faults.quota = false;
+  assert.equal(await a.store.load("solo"), false, "le stockage remarche : on passe (et le solo n'existe pas encore)");
+  assert.equal(worlds().get("demo").mark, "séance du jour", "écrit avant de partir");
+  assert.equal(await a.store.load("demo"), true);
+  assert.equal(a.store.get().mark, "séance du jour");
+});
+
 test("deux onglets sur le même espace : l'écriture du premier ne fait pas disparaître celle du second", T, async () => {
   reset();
   const a = await tab(), b = await tab();
@@ -167,6 +191,30 @@ test("effacer : sans argument, démo et solo ; rejette si l'effacement échoue",
   assert.equal(worlds().get("demo"), undefined);
   assert.equal(worlds().get("solo"), undefined);
   assert.equal(a.store.has(), false);
+});
+
+test("effacer l'espace ouvert : en échec, il reste ouvert et intact (fichiers compris), rien ne prétend l'avoir effacé", T, async () => {
+  reset();
+  const a = await tab();
+  await a.store.init(world("solo", "Camille"));
+  a.store.update("Séance", w => ({ ...w, mark: "à garder" }));
+  await a.store.flush();
+  const photo = await a.putBlob(new Blob(["x"]));
+  fake.faults.quota = true;
+  await assert.rejects(a.store.wipe("solo"), { name: "QuotaExceededError" });
+  assert.equal(a.store.has(), true, "l'espace est toujours ouvert");
+  assert.equal(a.store.ns, "solo");
+  assert.equal(a.store.get().mark, "à garder");
+  assert.equal(worlds().get("solo").mark, "à garder", "rangé, intact");
+  assert.ok(await a.getBlob(photo), "ses fichiers aussi");
+  // Il reste utilisable : un changement s'écrit dès que le stockage remarche.
+  fake.faults.quota = false;
+  a.store.update("Après", w => ({ ...w, mark2: 1 }));
+  await a.store.flush();
+  assert.equal(worlds().get("solo").mark2, 1);
+  await a.store.wipe("solo");
+  assert.equal(a.store.has(), false);
+  assert.equal(worlds().get("solo"), undefined);
 });
 
 test("journal d'erreurs borné : une entrée par message et par minute, 200 entrées au plus", T, async () => {

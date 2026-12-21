@@ -21,6 +21,8 @@
 .cc-amount { font-family: var(--font-display); font-weight: 730; font-size: 18px; letter-spacing: -.015em; flex: none; padding-top: 1px; }
 .cc-todo-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .cc-todo-actions.one { grid-template-columns: minmax(0, 1fr); }
+/* Libellés longs (« Renouveler le forfait ») : côte à côte s'il y a la place, l'un sous l'autre sur téléphone. */
+.cc-todo-actions.fit { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
 .cc-todo-actions .btn { min-width: 0; padding: 0 12px; }
 .cc-remind-who { padding: 12px 14px; border-radius: 16px; background: var(--surface-2); align-items: center; }
 

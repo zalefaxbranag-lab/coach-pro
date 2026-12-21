@@ -91,11 +91,14 @@ export function clientState(world, clientId, now) {
   if (live) return out("info", "En séance", "dumbbell", `${first} est en séance : ${doneOf(live.setsDone, live.setsPlanned, "série")}.`);
   // Sécurité
   if (c.health && c.health.flagged && !c.health.coachAck) return out("danger", "Sécurité", "shield-alert", `${first} a répondu « oui » au questionnaire santé.`);
+  // Douleur à partir du seuil : transmise quel que soit le consentement « forme », comme la carte Sécurité (queue.js) ;
+  // « Sécurité » tant que sa carte n'est pas traitée, comme une alerte.
+  for (const date of [today, shift(today, -1)]) {
+    const p = painOf(days[date] && days[date].readiness);
+    const handled = p && world.cards && world.cards[`c-sec-pain-${c.id}-${date}-${p.zone}`] && isNum(world.cards[`c-sec-pain-${c.id}-${date}-${p.zone}`].done);
+    if (p && p.score >= R.painThreshold && !handled) return out("danger", "Sécurité", "shield-alert", `${first} a mal ${zoneAu(p.zone)} (${p.score}/10) ${date === today ? "aujourd'hui" : "depuis hier"}.`);
+  }
   if (consent.forme !== false) {
-    for (const date of [today, shift(today, -1)]) {
-      const p = painOf(days[date] && days[date].readiness);
-      if (p && p.score >= R.painThreshold) return out("danger", "Sécurité", "shield-alert", `${first} a mal ${zoneAu(p.zone)} (${p.score}/10) ${date === today ? "aujourd'hui" : "depuis hier"}.`);
-    }
     const lp = longPain(days, today);
     if (lp) return out("warn", "À surveiller", "triangle-alert", `${first} signale une douleur ${zoneAu(lp.zone)} depuis plus de 7 jours.`);
   }

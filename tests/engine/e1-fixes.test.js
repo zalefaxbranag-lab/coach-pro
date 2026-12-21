@@ -405,7 +405,18 @@ test("douleur : la note reste dans l'entrée, sous le seuil aussi ; le coach la 
   assert.ok(card);
   assert.match(card.why, /Alex précise : « Ça tire un peu en descente »\./);
   assert.equal(/** @type {any} */ (card.ref).note, "Ça tire un peu en descente");
-  // Consentement « forme » retiré : ni carte, ni note.
+  // Consentement « forme » retiré : au seuil ou au-delà, la carte reste (sécurité, comme l'élève le lit dans
+  // « J'ai mal ») avec sa note, et le statut de l'élève dit « Sécurité » ; sous le seuil, plus rien.
   const hidden = E.setConsent(w, { clientId: "alex", scope: "forme", value: false }, T(mon, 11, 2));
-  assert.ok(!E.queue(hidden, T(mon, 11, 3)).some(x => x.type === "securite" && /précise/.test(x.why)));
+  const kept = E.queue(hidden, T(mon, 11, 3)).find(x => x.type === "securite" && x.ref && x.ref.kind === "douleur");
+  assert.ok(kept, "forme non partagée : la douleur au-delà du seuil arrive quand même");
+  assert.match(kept.why, /au-dessus de ton seuil \(4\/10\)\. .*Alex précise : « Ça tire un peu en descente »\./);
+  assert.equal(E.clientState(hidden, "alex", T(mon, 11, 3)).label, "Sécurité");
+  const below = E.reportPain(hidden, { clientId: "alex", zone: "genou", score: 2 }, T(mon, 12));
+  assert.ok(!E.queue(below, T(mon, 12, 1)).some(x => x.type === "securite" && x.ref && /douleur/.test(x.ref.kind)), "sous le seuil : rien");
+  // Pile au seuil : « à ton seuil », pas « au-dessus ».
+  const at4 = E.reportPain(below, { clientId: "alex", zone: "genou", score: 4 }, T(mon, 12, 5));
+  const c4 = E.queue(at4, T(mon, 12, 6)).find(x => x.type === "securite" && x.ref && x.ref.kind === "douleur");
+  assert.ok(c4);
+  assert.match(c4.why, /, à ton seuil \(4\/10\)\./);
 });

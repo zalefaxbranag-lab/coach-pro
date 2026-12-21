@@ -261,7 +261,11 @@ button.cb-blk-head::after { content: ""; position: absolute; inset: -4px 0; } /*
 .cb-types { background: transparent; border: 0; box-shadow: none; border-radius: 0; margin: 0 -14px; overflow: visible; }
 .cb-type { border-radius: 14px; }
 .cb-type .subline { line-height: 1.35; }
-.cb-prop > .row + .row::before { left: 54px; }
+/* Un élève par bloc : la case à cocher, puis tous ses changements, alignés sur son prénom (14 + 28 + 12 px). */
+.cb-prop-item { position: relative; }
+.cb-prop-item + .cb-prop-item::before { content: ""; position: absolute; top: 0; left: 54px; right: 0; height: 1px; background: var(--line); pointer-events: none; }
+.cb-prop-body { display: flex; flex-direction: column; gap: 10px; padding: 0 14px 12px 54px; margin-top: -4px; transition: opacity var(--dur); }
+.cb-prop-item[data-on="false"] .cb-prop-body { opacity: .55; }
 .cb-check-row { align-items: flex-start; }
 .cb-check-row > .check { margin-top: 2px; }
 /* Copie touchée quand ce n'est pas le programme en cours : « Prochain programme, dès le lundi 28 déc. » (K7). */
@@ -270,6 +274,14 @@ button.cb-blk-head::after { content: ""; position: absolute; inset: -4px 0; } /*
 .cb-changes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .cb-changes li { display: flex; align-items: flex-start; gap: 10px; font-size: 14.5px; }
 .cb-changes svg { width: 16px; height: 16px; margin-top: 2px; flex: none; color: var(--accent-text); }
+/* Liste entière, les suivants dépliables (`ChangeList`) ; « Voir les … » aligné sur le texte, pas sur l'icône. */
+.cb-changes-box { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+.cb-changes-box > .cb-changes { align-self: stretch; }
+.cb-changes-more { margin-left: 24px; }
+.cb-changes-box.is-compact .cb-changes { gap: 6px; }
+.cb-changes-box.is-compact .cb-changes li { gap: 8px; font-size: 13.5px; line-height: 1.4; }
+.cb-changes-box.is-compact .cb-changes svg { width: 14px; height: 14px; margin-top: 2px; }
+.cb-changes-box.is-compact .cb-changes-more { margin-left: 20px; }
 
 /* Modèle de la bibliothèque (lecture seule) */
 .cb-ro-page { display: flex; flex-direction: column; gap: 14px; padding-top: 16px; max-width: 880px; }

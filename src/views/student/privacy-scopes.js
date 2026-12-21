@@ -91,6 +91,14 @@ export function consentReceipt(id, value, coach) {
 }
 
 /**
+ * Ce qui reste transmis au coach sans le partage de la forme : la sécurité (carte Sécurité au-delà de son seuil de
+ * douleur, alerte « malaise »). Dit sous l'interrupteur « Forme du jour », partagé ou non.
+ * @param {string} coach @param {number} threshold
+ */
+export const formeSafety = (coach, threshold) =>
+  `Même sans partage, une douleur à partir de ${threshold}/10 et les alertes (malaise…) sont transmises à ${coach}, pour ta sécurité.`;
+
+/**
  * Dernier accès du coach à un périmètre : « Vu par Léa hier à 18 h 12 », « Vu par Léa le 3 déc. » ;
  * « Pas encore consulté » si jamais.
  * @param {number|undefined} ts @param {number} now @param {string} tz @param {string} coach

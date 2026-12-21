@@ -138,12 +138,13 @@ export const store = {
    * Installe un monde neuf (démo générée, solo créé ou restauré) à la place de celui qui est rangé.
    * Solo : rejette si l'écriture échoue, sans rien changer (l'accueil et la restauration le disent).
    * Démo : installée tout de suite ; si l'écriture échoue, elle tourne en mémoire, c'est signalé et retenté.
+   * Venant de l'autre espace avec des changements qui n'ont pas pu être écrits : rejette `UnsavedChanges` (`settle`).
    * @param {World} w
    */
   async init(w) {
     const n = w.ns;
     const fresh = repair(w, n);
-    await store.flush();
+    await settle(ns !== n);
     loads++; inflight = null;
     const keepMemory = memoryOnly && ns === n;
     if (n === "solo") {
@@ -213,6 +214,11 @@ export const store = {
   },
   /** @param {(w: World) => void} fn */
   subscribe(fn) { subs.add(fn); return () => { subs.delete(fn); }; },
+  /**
+   * Avant de passer à l'espace `n` (lien d'invitation…) : écrit ce qui attend dans l'espace ouvert, et rejette
+   * `UnsavedChanges` si ça ne part pas, sans rien toucher (voir `settle`). @param {'demo'|'solo'} n @returns {Promise<void>}
+   */
+  leaveFor(n) { return settle(ns !== n); },
   /** Écrit maintenant ce qui attend. Ne rejette jamais : un échec est signalé (`onError`) et retenté. @returns {Promise<void>} */
   flush() {
     if (timer) { clearTimeout(timer); timer = null; }
@@ -222,7 +228,8 @@ export const store = {
   },
   /**
    * Efface un espace (sans argument : les deux) : son monde et ses fichiers (notes vocales, photos).
-   * Rejette si l'effacement n'a pas pu se faire. @param {'demo'|'solo'} [n]
+   * Rejette si l'effacement n'a pas pu se faire : cet espace reste alors tel quel, ouvert s'il l'était (ses fichiers
+   * aussi), pour que l'écran puisse le dire au lieu de faire croire que tout est effacé. @param {'demo'|'solo'} [n]
    */
   async wipe(n) {
     /** @type {('demo'|'solo')[]} */
@@ -230,12 +237,25 @@ export const store = {
     /** @type {unknown} */
     let err = null;
     for (const k of list) {
-      if (k === ns) { loads++; inflight = null; install(k, null, rev); held = false; }
+      const mine = k === ns, kept = mine ? world : null, keptRev = rev, waiting = mine && unsaved(), wasHeld = held;
+      if (mine) { loads++; inflight = null; install(k, null, rev); held = false; }
       try {
         const res = await idbWriteWorld(k, undefined);
         if (k === ns) rev = res.rev;
         post({ t: "wrote", ns: k, rev: res.rev });
-      } catch (e) { logError("idb-del", e); if (!isUnavailable(e)) err = e; }
+      } catch (e) {
+        logError("idb-del", e);
+        if (!isUnavailable(e)) {
+          err = e;
+          // Rien n'a été effacé : l'espace ouvert revient tel qu'il était (rien d'autre ne s'est installé entre-temps).
+          if (mine && kept && ns === k && !world) {
+            install(k, kept, keptRev); held = wasHeld;
+            if (waiting) schedule();
+            emit();
+          }
+          continue;
+        }
+      }
       await clearBlobs(k);
     }
     if (err) throw err;
@@ -264,7 +284,7 @@ export const store = {
 
 /** @param {'demo'|'solo'} n @returns {Promise<boolean>} */
 async function loadNow(n) {
-  await store.flush(); // l'espace d'avant d'abord
+  await settle(true); // l'espace d'avant d'abord : écrit, sinon rien n'est remplacé
   const my = ++loads;
   install(n, null, 0);
   held = true; memoryOnly = false;
@@ -284,6 +304,24 @@ async function loadNow(n) {
   return !!world;
 }
 const superseded = () => new DOMException("chargement remplacé par un autre", "AbortError");
+
+/**
+ * Avant de remplacer le monde ouvert : tout ce qui attend est écrit (deux essais : un changement arrivé pendant la
+ * première écriture part avec la seconde). `keep` (on quitte cet espace, ou on le relit) : si l'écriture ne passe pas
+ * (stockage plein, refus), rejet `UnsavedChanges` et rien n'est remplacé ni perdu ; l'écran le dit et propose de
+ * réessayer. Sans `keep` (même espace remplacé exprès : démo du jour, restauration) ou en mémoire seulement (stockage
+ * refusé, déjà signalé) : rien de plus à garder.
+ * @param {boolean} keep @returns {Promise<void>}
+ */
+async function settle(keep) {
+  for (let i = 0; i < 2; i++) {
+    await store.flush();
+    if (!keep || !world || memoryOnly || !unsaved()) return;
+  }
+  const e = new Error("des changements de l'espace ouvert n'ont pas pu être enregistrés");
+  e.name = "UnsavedChanges";
+  throw e;
+}
 
 /** Installe l'état d'un espace (monde ou null) ; tout ce qui concernait le précédent est oublié. */
 /** @param {'demo'|'solo'} n @param {World|null} w @param {number} r */

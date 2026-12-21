@@ -9,7 +9,7 @@ import * as E from "../../engine/index.js";
 import { Badge, Button, Empty, Segmented, TopBar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
-import { TOGGLE_SCOPES, consentReceipt, isShared, privateSummary, scopeOf, seenText, sharedSummary } from "./privacy-scopes.js";
+import { TOGGLE_SCOPES, consentReceipt, formeSafety, isShared, privateSummary, scopeOf, seenText, sharedSummary } from "./privacy-scopes.js";
 import { ScopeRow } from "./privacy-rows.js";
 import { downloadMyData } from "./settings-data.js";
 import { NB } from "./settings-words.js";
@@ -69,6 +69,7 @@ export function PrivacyView({ base }) {
         <div class="sc-scopes">
           <${ScopeRow} scope=${scopeOf("seances")} on=${true} coach=${name} seen=${seen("seances")} />
           ${TOGGLE_SCOPES.map(id => html`<${ScopeRow} key=${id} scope=${scopeOf(id)} on=${!!consent[id]} coach=${name}
+            why=${id === "forme" ? `${scopeOf(id).why} ${formeSafety(name, E.rulesOf(w).painThreshold)}` : undefined}
             seen=${seen(id)} onChange=${(/** @type {boolean} */ v) => set(id, v)} />`)}
           ${showCycle && (cycleOn
             ? html`<${ScopeRow} scope=${scopeOf("cycle")} on=${consent.cycle === "phase"} coach=${name} right=${null}

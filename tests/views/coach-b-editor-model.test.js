@@ -177,11 +177,13 @@ test("duplicateProgram : la copie d'un élève devient un programme à part, san
   const t = getTemplate("tpl-haut-bas");
   assert.ok(t);
   const own = /** @type {any} */ ({ ...JSON.parse(JSON.stringify(t)), id: "prg-eleve", clientId: "c1", templateId: "tpl-haut-bas", templateVersion: 3,
-    assignedAt: 500, templateItems: { x: "abc" }, templateHead: { name: "n1", weeks: "8", notes: "n2" } });
+    assignedAt: 500, templateItems: { x: "abc" }, templateHead: { name: "n1", weeks: "8", notes: "n2" },
+    templateSessions: [{ id: "s1", name: "a", blocks: [{ id: "b1", sig: "c", items: ["x"] }] }] });
   const c = /** @type {any} */ (duplicateProgram(own, { id: "prg-neuf", now: 2000 }));
-  for (const k of ["clientId", "templateId", "templateVersion", "assignedAt", "templateItems", "templateHead"]) assert.equal(c[k], undefined, k);
+  for (const k of ["clientId", "templateId", "templateVersion", "assignedAt", "templateItems", "templateHead", "templateSessions"]) assert.equal(c[k], undefined, k);
   assert.deepEqual(validateProgram(c), []);
   assert.equal(own.templateHead.weeks, "8", "la copie de l'élève n'est pas modifiée");
+  assert.equal(own.templateSessions.length, 1, "ses empreintes non plus");
 });
 
 test("reviewDraft : signalements lisibles rattachés à leur élément", () => {
@@ -514,7 +516,7 @@ test("modèle modifié (K7) : une copie en attente est dite « Prochain programm
   const E = await import("../../src/engine/index.js");
   const { simulate } = await import("../../src/demo/simulate.js");
   const { DEMO_SEED } = await import("../../src/config.js");
-  const { propagationWhere, propagationNote, appliedText, dayLabel } = await import("../../src/views/coach/programs-bits.js");
+  const { propagationWhere, propagationNote, propagationGroups, appliedText, dayLabel } = await import("../../src/views/coach/programs-bits.js");
   const now = Date.parse("2026-12-20T09:00:00Z");
   let w = simulate({ seed: DEMO_SEED, now });
   w = E.updateProgram(w, { program: { ...karimProgram(), id: "prg-karim", updatedAt: now } }, now);
@@ -539,12 +541,19 @@ test("modèle modifié (K7) : une copie en attente est dite « Prochain programm
   const applied = E.propagateTemplate(w, { templateId: "prg-karim", clientIds: ["emilie"] }, later + 1);
   assert.deepEqual(E.programFor(applied, "emilie"), current);
   assert.equal(/** @type {any} */ (applied.programs.find(p => p.id === emilie.programIds[0])).sessions[0].name, "Séance A force");
-  // En-tête de la feuille et toast, selon les copies touchées.
-  const keep = "réglages propres sont gardés (charges, alternatives, jours).";
-  assert.equal(propagationNote([emilie]), `Ses ${keep} Son programme en cours ne change pas.`);
-  assert.equal(propagationNote([hugo]), `Ses ${keep} Effet à partir de sa prochaine séance.`);
-  assert.equal(propagationNote([hugo, { ...hugo, clientId: "x" }]), `Leurs ${keep} Effet à partir de leur prochaine séance.`);
-  assert.equal(propagationNote([emilie, hugo]), `Leurs ${keep} Effet à leur prochaine séance, ou au début du prochain programme quand c'est indiqué.`);
+  // En-tête de la feuille et toast, selon les copies touchées : seuls les changements listés s'appliquent, ce que le
+  // coach a changé pour l'élève reste (fusion à trois voies).
+  const only = "Seuls ces changements s'appliquent.";
+  const keep = (/** @type {string} */ who, /** @type {string} */ their) => `${only} Ce que tu as changé pour ${who} reste, sauf là où le modèle a changé la même chose (${their} charges et alternatives restent).`;
+  assert.equal(propagationNote([emilie]), `${keep("Émilie", "ses")} Son programme en cours ne change pas.`);
+  assert.equal(propagationNote([hugo]), `${keep("Hugo", "ses")} Effet à partir de sa prochaine séance.`);
+  assert.equal(propagationNote([hugo, { ...hugo, clientId: "x" }]), `${keep("chaque élève", "leurs")} Effet à partir de leur prochaine séance.`);
+  assert.equal(propagationNote([emilie, hugo], "client"), `${keep("chaque client", "leurs")} Effet à leur prochaine séance, ou au début du prochain programme quand c'est indiqué.`);
+  assert.equal(propagationNote([{ ...hugo, firstName: "" }], "athlète"), `${keep("l'athlète", "ses")} Effet à partir de sa prochaine séance.`);
+  assert.doesNotMatch(propagationNote([hugo]), /réglages propres/, "plus de promesse fausse");
+  // Une liste par élève : celle de la copie touchée, avec l'endroit quand ce n'est pas le programme en cours.
+  assert.deepEqual(propagationGroups(w, emilie), [{ key: "all", where: propagationWhere(w, emilie), changes: emilie.changes }]);
+  assert.deepEqual(propagationGroups(w, hugo), [{ key: "all", where: "", changes: hugo.changes }]);
   assert.equal(appliedText(preview, ["emilie"]), "Appliqué au prochain programme d'Émilie.");
   assert.equal(appliedText(preview, ["hugo"]), "Appliqué au programme d'Hugo. Effet à sa prochaine séance.");
   assert.equal(appliedText(preview, ["emilie", "hugo"]), "Appliqué à 2 élèves. Effet à leur prochaine séance, ou au début de leur prochain programme.");
@@ -554,7 +563,23 @@ test("modèle modifié (K7) : une copie en attente est dite « Prochain programm
   w = E.updateProgram(w, { program: { ...E.templateOf(w, "prg-karim"), name: "Force & condition" } }, later + 3);
   const both = /** @type {any} */ (E.propagationPreview(w, "prg-karim").find(e => e.clientId === "hugo"));
   assert.equal(both.programIds.length, 2);
-  assert.equal(nb(propagationWhere(w, both)), `Programme en cours, et le prochain dès le ${dayLabel(/** @type {any} */ (E.clientOf(w, "hugo")).nextProgram.startsOn)}`);
+  const hugoNext = dayLabel(/** @type {any} */ (E.clientOf(w, "hugo")).nextProgram.startsOn);
+  assert.equal(nb(propagationWhere(w, both)), `Programme en cours, et le prochain dès le ${hugoNext}`);
+  // Le programme en cours d'Hugo date d'avant « Séance A force », sa copie prévue d'après : chacune a ses changements,
+  // et la feuille les montre à part.
+  const labels = (/** @type {any[]} */ ch) => ch.map(c => c.label);
+  assert.deepEqual(both.copies.map((/** @type {any} */ c) => labels(c.changes)), [
+    ["Nom : Force & condition 10 semaines → Force & condition", "Séance A renommée : Séance A force"],
+    ["Nom : Force & condition 10 semaines → Force & condition"],
+  ]);
+  assert.deepEqual(propagationGroups(w, both).map(g => [nb(g.where), labels(g.changes)]), [
+    ["Programme en cours", labels(both.copies[0].changes)],
+    [`Prochain programme, dès le ${hugoNext}`, labels(both.copies[1].changes)],
+  ]);
+  // Mêmes changements sur les deux copies : une seule liste, « Programme en cours, et le prochain dès le … ».
+  const same = { ...both, copies: [both.copies[1], { ...both.copies[1], programId: both.copies[0].programId, pending: false }] };
+  assert.deepEqual(propagationGroups(w, same).map(g => [nb(g.where), labels(g.changes)]),
+    [[`Programme en cours, et le prochain dès le ${hugoNext}`, labels(both.copies[1].changes)]]);
 });
 
 test("nouveau cycle prévu ou lancé depuis la fiche : retour sur l'onglet Programme de l'élève, sinon la liste", async () => {

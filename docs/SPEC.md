@@ -121,8 +121,8 @@ useNow(intervalMs)              // horloge (démo : réelle)
 /** @typedef {{ answers:Record<string,boolean>, date:string, flagged:boolean, coachAck?:number,
  *   zones:{zone:string, since:string, note?:string}[] }} Health */
 /** @typedef {{ formula:'mensuel'|'forfait'|'seance', price:number, sessionsTotal?:number, sessionsUsed?:number,
- *   start:string, nextDue?:string, payments:Payment[] }} Billing */
-/** @typedef {{ id:string, date:string, amount:number, status:'paye'|'en_attente'|'en_retard', label:string }} Payment */
+ *   start:string, nextDue?:string, dueDay?:number, payments:Payment[] }} Billing */
+/** @typedef {{ id:string, date:string, amount:number, status:'paye'|'en_attente'|'en_retard', label:string, paidOn?:string }} Payment */
 /** @typedef {{ id:string, at:number, text:string }} Note */
 
 /** Programme v4 */

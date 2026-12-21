@@ -10,7 +10,7 @@ import { programFor, templateOf, propagateTemplate, propagationPreview, tzOf, to
 import { describeItem, describeBlock, programSummary, sessionMinutes } from "../../domain/program.js";
 import { Button, Notice, Empty, ProgressBar } from "../../ui/components.js";
 import { progressText, cycleEnding, deNom } from "./queue-logic.js";
-import { NextCycle, nextCycleOf } from "./programs-bits.js";
+import { NextCycle, nextCycleOf, ChangeList, propagationNote, quote } from "./programs-bits.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 
@@ -73,7 +73,12 @@ export function ProgramSection({ w, client, base, now }) {
   const first = client.firstName || "ton élève";
   const t = p && p.templateId ? templateOf(w, p.templateId) : null;
   const newer = !!t && (t.version || 1) > (p && p.templateVersion ? p.templateVersion : 0);
-  const changes = useMemo(() => (newer && t ? (propagationPreview(w, t.id).find(x => x.clientId === client.id) || { changes: [] }).changes : []), [w, newer, t && t.id, client.id]);
+  // Ce que la mise à jour change dans le programme en cours (fusion à trois voies) ; rien : pas d'encart.
+  const changes = useMemo(() => {
+    const x = newer && t && p ? propagationPreview(w, t.id).find(e => e.clientId === client.id) : null;
+    const mine = x ? x.copies.find(c => c.programId === p.id) : null;
+    return mine ? mine.changes : [];
+  }, [w, newer, t && t.id, p && p.id, client.id]);
   // Avancement (K7) : « Semaine 6 sur 8 », fin proche ou dépassée, sauf si le cycle suivant est déjà prévu.
   const { prog, newCycle: ending, tone, card } = programEnd(w, client, now);
   // La suite prévue n'est pas redite ici : la carte du cycle suivant est juste dessous.
@@ -87,7 +92,8 @@ export function ProgramSection({ w, client, base, now }) {
   const update = () => {
     if (!t) return;
     const at = Date.now();
-    const token = store.update(`Mise à jour du programme ${deNom(first)}`, x => propagateTemplate(x, { templateId: t.id, clientIds: [client.id] }, at));
+    // Le programme en cours seulement : celui de l'encart et de sa liste.
+    const token = store.update(`Mise à jour du programme ${deNom(first)}`, x => propagateTemplate(x, { templateId: t.id, clientIds: [client.id], programIds: [p.id] }, at));
     if (!token) { toast("Le programme est déjà à jour.", { tone: "ok" }); return; }
     haptic("success");
     toast(`Programme ${deNom(first)} mis à jour.`, { tone: "ok", undo: () => store.revert(token) });
@@ -111,9 +117,12 @@ export function ProgramSection({ w, client, base, now }) {
       </div>
     </div>
     <${NextCycle} clientId=${client.id} base=${base} />
-    ${newer && t && html`<${Notice} tone="info" icon="layers" title="Nouvelle version du modèle"
+    ${t && changes.length > 0 && html`<${Notice} tone="info" icon="layers" title="Nouvelle version du modèle"
         action=${html`<${Button} kind="primary" icon="repeat" onClick=${update}>Mettre à jour<//>`}>
-      « ${t.name} » a changé${changes.length ? ` : ${changes.slice(0, 2).map(c => c.label).join(", ")}${changes.length > 2 ? "…" : ""}` : ""}. Les charges et réglages propres à ${first} sont gardés.
+      <div class="stack" style="--gap:8px">
+        <span>${quote(t.name)} a changé. ${propagationNote([{ clientId: client.id, firstName: first }])}</span>
+        <${ChangeList} changes=${changes} compact=${true} />
+      </div>
     <//>`}
     <ul class="list ca-sessions">
       ${(p.sessions || []).map(s => html`<${SessionItem} key=${s.id} s=${s} open=${open === s.id} onToggle=${() => setOpen(open === s.id ? null : s.id)} />`)}

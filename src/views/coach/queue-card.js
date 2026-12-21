@@ -16,6 +16,7 @@ import { metaOf, visibleActions, isWriting, actionToast, cut, questionDue, keepU
 import { firstNameOf, reducedMotion } from "./queue-data.js";
 import { ReplySheet } from "./queue-reply.js";
 import { LogSessionSheet } from "./client-today.js";
+import { RenewSheet } from "./client-admin.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Card} Card */
@@ -77,6 +78,7 @@ export function useCardActions({ w, now, base }) {
   const [reply, setReply] = useState(/** @type {{card: Card, actionId: string, draft: string}|null} */ (null));
   const [swap, setSwap] = useState(/** @type {Card|null} */ (null));
   const [logFor, setLogFor] = useState(/** @type {{card: Card, date: string}|null} */ (null));
+  const [renew, setRenew] = useState(/** @type {Card|null} */ (null));
   const [leaving, setLeaving] = useState(/** @type {Set<string>} */ (new Set()));
 
   /** @param {string} id @param {boolean} on */
@@ -107,16 +109,19 @@ export function useCardActions({ w, now, base }) {
     if (a.id === "ouvrir") { nav.go(openPath(card, base)); return; }
     if (a.id === "nouveau_cycle") { const to = newCyclePath(w, card, base); if (to) nav.go(to); else nav.go(`${base}/programmes`); return; }
     if (a.id === "noter") { setLogFor({ card, date: card.ref && typeof card.ref.date === "string" ? card.ref.date : "" }); return; }
+    if (a.id === "renouveler") { setRenew(card); return; }
     leaveThen(card, () => { resolveNow(card, a.id); });
   };
 
+  const renewing = renew ? clientOf(w, renew.clientId) : null;
   const sheets = html`
     ${reply && html`<${ReplySheet} key=${`${reply.card.id}:${reply.actionId}`} w=${w} card=${reply.card} actionId=${reply.actionId} now=${now}
       draft=${reply.draft} onClose=${() => setReply(null)} onDone=${() => setReply(null)} />`}
     ${swap && html`<${SwapSheet} w=${w} card=${swap} now=${now} onClose=${() => setSwap(null)}
       onPick=${(/** @type {{itemId: string, toExerciseId: string}} */ p) => { const c = swap; setSwap(null); leaveThen(c, () => { resolveNow(c, "remplacer", p); }); }} />`}
     ${logFor && html`<${LogSessionSheet} w=${w} clientId=${logFor.card.clientId} date=${logFor.date} now=${now} onClose=${() => setLogFor(null)}
-      onDone=${() => setLogFor(null)} />`}`;
+      onDone=${() => setLogFor(null)} />`}
+    ${renewing && html`<${RenewSheet} key=${renewing.id} client=${renewing} now=${now} onClose=${() => setRenew(null)} />`}`;
   return { run, leaving, sheets };
 }
 

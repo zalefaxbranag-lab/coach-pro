@@ -92,7 +92,8 @@ export function assignFrom(w, src, clientIds, copyId, now, later = []) {
     return r;
   };
   if (!src.clientId) return give(w, src.id);
-  // duplicateProgram retire déjà le lien vers le modèle et les empreintes de la copie (templateItems, templateHead).
+  // duplicateProgram retire déjà le lien vers le modèle et les empreintes de la copie (templateItems, templateHead,
+  // templateSessions).
   const copy = duplicateProgram(src, { id: copyId, now, name: src.name });
   const n = E.updateProgram(w, { program: copy }, now);
   if (n === w || !E.templateOf(n, copyId)) return w;

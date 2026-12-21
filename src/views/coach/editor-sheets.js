@@ -12,10 +12,11 @@ import { searchExercises, REGIONS, EQUIPMENT, getExercise } from "../../domain/e
 import { BLOCK_TYPES } from "../../domain/program.js";
 import { plural, cap } from "../../lib/format.js";
 import { BLOCK_ICON } from "./editor-plan.js";
-import { studentsLabel, quote, propagationNote, leMot } from "./programs-bits.js";
+import { studentsLabel, quote, propagationNote, leMot, ChangeList } from "./programs-bits.js";
 import { wordPlural } from "./shell.js";
 
 /** @typedef {import("../../domain/exercises.js").Exercise} Exercise */
+/** @typedef {import("../../domain/program.js").Change} Change */
 
 const regionLabel = (/** @type {string} */ id) => (REGIONS.find(r => r.id === id) || { label: "" }).label;
 const equipLabel = (/** @type {string} */ id) => (EQUIPMENT.find(e => e.id === id) || { label: "" }).label;
@@ -111,10 +112,13 @@ export function BlockTypePicker({ open, onClose, onPick }) {
 }
 
 /**
- * Après l'enregistrement d'un modèle suivi : appliquer les changements aux élèves (cases à cocher). `where` dit quelle
- * copie change quand ce n'est pas seulement le programme en cours (« Prochain programme, dès le lundi 28 déc. », K7).
- * @param {{ open: boolean, onClose: () => void, preview: { clientId: string, firstName: string, changes: { kind: string, label: string }[],
- *   pending?: boolean, where?: string }[], word?: string, onApply: (ids: string[]) => void }} props
+ * Après l'enregistrement d'un modèle suivi : appliquer les changements aux élèves (cases à cocher). Chaque élève montre
+ * tous ses changements (les suivants se déplient), ceux de la fusion qui sera faite, rien d'autre. `groups` : ses
+ * changements par copie touchée (`propagationGroups`), avec `where` quand ce n'est pas seulement le programme en cours
+ * (« Prochain programme, dès le lundi 28 déc. », K7) ; sans `groups`, `changes` et `where`.
+ * @param {{ open: boolean, onClose: () => void, preview: { clientId: string, firstName: string, changes: Change[],
+ *   pending?: boolean, where?: string, groups?: { key: string, where: string, changes: Change[] }[] }[], word?: string,
+ *   onApply: (ids: string[]) => void }} props
  */
 export function PropagateSheet({ open, onClose, preview, word, onApply }) {
   const [off, setOff] = useSeeded(open, () => /** @type {Set<string>} */ (new Set()));
@@ -129,20 +133,27 @@ export function PropagateSheet({ open, onClose, preview, word, onApply }) {
       <${Button} kind="secondary" onClick=${onClose}>Plus tard<//>
       <${Button} kind="primary" disabled=${!ids.length} onClick=${() => onApply(ids)}>${!ids.length ? "Aucun choisi" : n === 1 ? "Appliquer" : `Appliquer à ${studentsLabel(ids.length, word)}`}<//>`}>
     <div class="stack" style="--gap:12px">
-      <p class="sub small" style="margin:0">${propagationNote(preview)}</p>
+      <p class="sub small" style="margin:0">${propagationNote(preview, word)}</p>
       <div class="list cb-prop" role="group" aria-label=${`${cap(wordPlural(word || "élève"))} concernés`}>
         ${preview.map(p => {
           const on = !off.has(p.clientId);
-          const shown = p.changes.slice(0, 3);
-          return html`<button type="button" key=${p.clientId} class="row cb-check-row" role="checkbox" aria-checked=${String(on)} onClick=${() => toggle(p.clientId)}>
-            <span class="check" data-on=${String(on)} aria-hidden="true"><${Icon} name="check" stroke=${3} /></span>
-            <span class="grow stack" style="--gap:2px">
-              <span class="title clamp1">${p.firstName}</span>
-              ${p.where && html`<span class="cb-prop-when"><${Icon} name="calendar" /><span>${p.where}</span></span>`}
-              ${shown.map((c, i) => html`<span key=${i} class="subline clamp2 wrap-any">${c.label}</span>`)}
-              ${p.changes.length > shown.length && html`<span class="xs muted">et ${plural(p.changes.length - shown.length, "autre changement")}</span>`}
-            </span>
-          </button>`;
+          const groups = p.groups && p.groups.length ? p.groups : [{ key: "all", where: p.where || "", changes: p.changes }];
+          const total = groups.reduce((k, g) => k + g.changes.length, 0);
+          return html`<div key=${p.clientId} class="cb-prop-item" data-on=${String(on)}>
+            <button type="button" class="row cb-check-row" role="checkbox" aria-checked=${String(on)} onClick=${() => toggle(p.clientId)}>
+              <span class="check" data-on=${String(on)} aria-hidden="true"><${Icon} name="check" stroke=${3} /></span>
+              <span class="grow stack" style="--gap:2px">
+                <span class="title clamp1">${p.firstName}</span>
+                <span class="subline">${plural(total, "changement")}</span>
+              </span>
+            </button>
+            <div class="cb-prop-body">
+              ${groups.map(g => html`<div key=${g.key} class="stack" style="--gap:6px">
+                ${g.where && html`<span class="cb-prop-when"><${Icon} name="calendar" /><span>${g.where}</span></span>`}
+                <${ChangeList} changes=${g.changes} compact=${true} />
+              </div>`)}
+            </div>
+          </div>`;
         })}
       </div>
     </div>

@@ -49,6 +49,20 @@ test("J+1, démo intacte : régénérée (même après les mises à jour automat
   assert.equal(demoPrint(repair(structuredClone(w), "demo")), base.print);
 });
 
+test("démo intacte : la mensualité que le moteur crée à l'échéance n'est pas un changement ; la marquer payée, si", () => {
+  const { w, base } = freshDemo();
+  const c = /** @type {any} */ (w.clients.find(x => x.status === "actif" && x.billing && x.billing.formula === "mensuel" && x.billing.price > 0 && x.billing.nextDue));
+  assert.ok(c, "un élève au mois avec une prochaine échéance");
+  const due = tsAt(c.billing.nextDue, 10, 0, "Europe/Paris");
+  const x = E.syncWorld(w, due);
+  const made = /** @type {any} */ (E.clientOf(x, c.id)).billing.payments.find((/** @type {any} */ p) => p.date === c.billing.nextDue);
+  assert.ok(made && made.status === "en_attente", "la mensualité est arrivée");
+  assert.equal(demoTouched(x, base), false);
+  assert.equal(keepsDemo(x, due, "1.0.0", base), false, "démo neuve, aux dates du jour");
+  const paid = E.markPaid(x, { clientId: c.id, paymentId: made.id }, due + 60_000);
+  assert.equal(demoTouched(paid, base), true, "payée par le coach : la démo est modifiée");
+});
+
 test("J+1, démo modifiée : gardée telle quelle, choix « Ta démo date du … » une fois par jour", () => {
   const { w, base } = freshDemo();
   const today = "2026-12-21";
@@ -195,4 +209,14 @@ test("écran d'erreur, stockage en panne : le message du stockage, comme avant",
     assert.equal(f.text, "Le stockage de l'appareil n'a pas répondu. Réessaie ; si ça persiste, ferme puis rouvre l'app.");
     assert.equal(f.home, false);
   }
+});
+
+test("écran d'erreur, changements de l'espace d'avant pas encore écrits : on le dit, rien n'est perdu, retour possible", () => {
+  const e = new Error("des changements de l'espace ouvert n'ont pas pu être enregistrés");
+  e.name = "UnsavedChanges";
+  const f = spaceFailure(e);
+  assert.equal(f.title, "Tes derniers changements ne sont pas encore enregistrés");
+  assert.match(f.text, /plein ou ne répond pas/);
+  assert.match(f.text, /libère de la place, puis réessaie/);
+  assert.equal(f.home, true, "« Retour à l'accueil » : l'espace d'avant est toujours ouvert");
 });

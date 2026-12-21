@@ -64,12 +64,17 @@ export function draftOf(w, t, now) {
     const text = E.draftFor(w, card || { id: `c-act-pay-${p.id}`, type: "activite", clientId: t.client.id, ref: { kind: "paiement", paymentId: p.id, amount: p.amount, date: p.date } }, now);
     return text || `Bonjour ${first}, petit rappel : le paiement de ${eur(p.amount)} du ${dm(p.date)} est toujours en attente. Dis-moi si tu as besoin d'un autre moyen de paiement.`;
   }
+  // Forfait : le brouillon du moteur dit aussi la fin, et les séances faites au-delà (« 12 séances de plus »).
   const f = t.forfait;
-  if (f.left <= 0) return `Salut ${first}, ton forfait de ${f.total} séances est terminé. On en reprend un pour continuer sur ta lancée ?`;
   const card = cardFor(w, t, now);
   const start = t.client.billing && t.client.billing.start;
-  const text = E.draftFor(w, card || { id: `c-act-forfait-${t.client.id}-${start}`, type: "activite", clientId: t.client.id, ref: { kind: "forfait", remaining: f.left, total: f.total } }, now);
-  return text || `Salut ${first}, il te reste ${plural(f.left, "séance")} sur ton forfait de ${f.total}. On en reprend un pour la suite ?`;
+  const ref = { kind: "forfait", remaining: f.left, total: f.total, used: f.used, over: f.over || 0 };
+  const text = E.draftFor(w, card || { id: `c-act-forfait-${t.client.id}-${start}${f.left <= 0 ? "-fin" : ""}`, type: "activite", clientId: t.client.id, ref }, now);
+  if (text) return text;
+  const of = `ton forfait de ${plural(f.total, "séance")}`;
+  return f.over > 0 ? `Salut ${first}, ${of} est terminé, et on a fait ${plural(f.over, "séance")} de plus depuis. On en reprend un pour la suite ?`
+    : f.left <= 0 ? `Salut ${first}, ${of} est terminé. On en reprend un pour continuer sur ta lancée ?`
+    : `Salut ${first}, il te reste ${plural(f.left, "séance")} sur ${of}. On en reprend un pour la suite ?`;
 }
 
 /**

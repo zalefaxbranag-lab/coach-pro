@@ -224,3 +224,23 @@ test("textes : français propre, sans mot interdit ni nombre de 4 chiffres coll�
   // Les grands nombres ont l'espace fine insécable des milliers.
   assert.ok(allTexts(W, NOW).some(([, t]) => /\d\u202f\d{3} kcal/.test(t)), "« 1 630 kcal »");
 });
+
+test("paiements de la démo : chaque payé a son jour d'encaissement plausible (l'échéance ou quelques jours après)", () => {
+  for (const iso of ["2026-12-20T09:30:00Z", "2027-01-05T09:00:00Z", "2027-03-28T03:30:00Z"]) {
+    const now = Date.parse(iso);
+    const w = iso === "2026-12-20T09:30:00Z" ? W : simulate({ seed: 20261220, now });
+    let paid = 0;
+    for (const c of w.clients) {
+      const today = E.todayOf(c, now);
+      for (const p of (c.billing && c.billing.payments) || []) {
+        if (p.status !== "paye") { assert.equal(p.paidOn, undefined, `${iso} ${p.id} : pas payé, pas encaissé`); continue; }
+        paid++;
+        assert.ok(p.paidOn && KEY.test(p.paidOn), `${iso} ${p.id} : jour d'encaissement`);
+        const gap = Math.round((Date.parse(p.paidOn) - Date.parse(p.date)) / 864e5);
+        assert.ok(gap >= 0 && gap <= 5, `${iso} ${p.id} : encaissé ${gap} jour(s) après l'échéance`);
+        assert.ok(p.paidOn <= today, `${iso} ${p.id} : encaissé dans le futur (${p.paidOn})`);
+      }
+    }
+    assert.ok(paid > 10, `${iso} : ${paid} paiements payés`);
+  }
+});

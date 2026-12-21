@@ -443,7 +443,8 @@ function compute(client, program, days, R, today, overrides) {
     let why = next ? `Prochaine séance ${dayWord(next.date, today)} : ${next.name}.` : "Rien de prévu pour l'instant : profite pour récupérer.";
     if (w.sc.mode === "souple") {
       const done = week.filter(e => e.date < today && e.status === "faite").length;
-      if (done >= (w.sc.perWeek || 3)) why = `Tes ${w.sc.perWeek} séances de la semaine sont faites : profite pour récupérer.`;
+      const per = w.sc.perWeek || 3;
+      if (done >= per) why = `${per > 1 ? `Tes ${per} séances de la semaine sont faites` : "Ta séance de la semaine est faite"} : profite pour récupérer.`;
       else if (next && next.date === kn(todayDn + 1)) why = `Récupère bien : prochaine séance demain, ${next.name}.`;
     }
     t = { kind: "repos", why };

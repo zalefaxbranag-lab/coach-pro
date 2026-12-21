@@ -28,7 +28,7 @@ import { NodePanel } from "./editor-panels.js";
 import { PropagateSheet } from "./editor-sheets.js";
 import { useWorkspace, useLocal } from "./editor-workspace.js";
 import { goalLabel, levelLabel, programFacts, AvatarStack, quote, approxMin, NextCycle, nextCycleOf, useNextCycle, dayLabel, deNom, dot,
-  propagationWhere, appliedText, followersOf, followText, removeCopiesText, removeRowSub, NO_FOLLOW } from "./programs-bits.js";
+  propagationGroups, propagationNote, ChangeList, appliedText, followersOf, followText, removeCopiesText, removeRowSub, NO_FOLLOW } from "./programs-bits.js";
 import { wordPlural } from "./shell.js";
 
 /** @typedef {import("../../lib/types.js").Program} Program */
@@ -184,11 +184,13 @@ function EditView({ base, saved }) {
   // Contexte : élève de la copie, modèle d'origine, élèves qui suivent ce modèle
   const client = saved.clientId ? E.clientOf(w, saved.clientId) : null;
   const tpl = saved.templateId ? E.templateOf(w, saved.templateId) : null;
+  // Changements du modèle pour cette copie-ci (programme en cours ou cycle prévu), exactement ceux de la fusion.
   const tplChanges = useMemo(() => {
     if (!client || !saved.templateId || !tpl) return [];
     const x = E.propagationPreview(w, saved.templateId).find(p => p.clientId === client.id);
-    return x ? x.changes : [];
-  }, [w, client, saved.templateId, tpl]);
+    const mine = x ? x.copies.find(c => c.programId === id) : null;
+    return mine ? mine.changes : [];
+  }, [w, client, saved.templateId, tpl, id]);
   // Suivi (programme en cours) ou à venir (cycle suivant prévu, K7) ; la propagation garde `E.assignedTo`.
   const follow = useMemo(() => (saved.clientId ? NO_FOLLOW : followersOf(w, id)), [w, id, saved.clientId]);
   const followed = followText(follow, word);
@@ -226,8 +228,8 @@ function EditView({ base, saved }) {
       : nIssues ? `Programme enregistré. ${nIssues > 1 ? `${nIssues} points` : "1 point"} à vérifier.` : "Programme enregistré.";
     toast(msg, { tone: "ok", undo: () => store.revert(token) });
     if (isTemplate) {
-      // Copie en attente seule (cycle suivant, K7) : « Prochain programme, dès le … » à côté de l'élève.
-      const preview = E.propagationPreview(token, id).map(e => ({ ...e, where: propagationWhere(token, e) }));
+      // Changements par copie touchée ; copie en attente (cycle suivant, K7) : « Prochain programme, dès le … ».
+      const preview = E.propagationPreview(token, id).map(e => ({ ...e, groups: propagationGroups(token, e) }));
       if (preview.length) { setProp({ preview, then: o.then || null }); return; }
     }
     o.then?.();
@@ -285,7 +287,8 @@ function EditView({ base, saved }) {
     if (!client || !saved.templateId) return;
     if (dirty) { toast("Enregistre ou annule d'abord tes modifications.", { tone: "danger" }); return; }
     const now = Date.now();
-    const token = store.update("Changements du modèle repris", x => E.propagateTemplate(x, { templateId: /** @type {string} */ (saved.templateId), clientIds: [client.id] }, now));
+    // Cette copie seulement : la liste montrée est la sienne.
+    const token = store.update("Changements du modèle repris", x => E.propagateTemplate(x, { templateId: /** @type {string} */ (saved.templateId), clientIds: [client.id], programIds: [id] }, now));
     setShowChanges(false);
     if (token) { haptic("success"); toast(`Programme ${deNom(client.firstName)} mis à jour.`, { tone: "ok", undo: () => store.revert(token) }); }
   };
@@ -344,8 +347,8 @@ function EditView({ base, saved }) {
     </div>`}
     ${client && !isNext && !isOld && html`<${NextCycle} clientId=${client.id} base=${base} />`}
     ${client && tplChanges.length > 0 && html`<${Notice} tone="info" icon="sparkles" title="Le modèle a changé depuis cette copie"
-      action=${html`<${Button} kind="soft" size="s" onClick=${() => setShowChanges(true)}>Voir les ${plural(tplChanges.length, "changement")}<//>`}>
-      Tu peux reprendre ses changements en gardant les réglages propres ${deNom(client.firstName)}.
+      action=${html`<${Button} kind="soft" size="s" onClick=${() => setShowChanges(true)}>${tplChanges.length > 1 ? `Voir les ${tplChanges.length} changements` : "Voir le changement"}<//>`}>
+      Tu peux reprendre ses changements : ce que tu as changé pour ${client.firstName} reste.
     <//>`}
     ${isTemplate && followed && html`<div class="cb-who small">
       <${AvatarStack} people=${follow.following} later=${follow.upcoming} />
@@ -402,8 +405,8 @@ function EditView({ base, saved }) {
     <${Sheet} open=${showChanges} onClose=${() => setShowChanges(false)} title="Changements du modèle"
       footer=${html`<${Button} kind="secondary" onClick=${() => setShowChanges(false)}>Plus tard<//><${Button} kind="primary" onClick=${takeTemplate}>Reprendre ces changements<//>`}>
       <div class="stack" style="--gap:10px">
-        <p class="sub small" style="margin:0">${client ? `Les réglages propres ${deNom(client.firstName)} sont gardés` : "Les réglages propres sont gardés"} (charges, alternatives, jours). Effet à sa prochaine séance.</p>
-        <ul class="cb-changes">${tplChanges.map((c, i) => html`<li key=${i}><${Icon} name=${c.kind === "ajout" ? "plus" : c.kind === "retrait" ? "minus" : "pencil"} /><span class="wrap-any">${c.label}</span></li>`)}</ul>
+        <p class="sub small" style="margin:0">${propagationNote([{ clientId: client ? client.id : "", firstName: client ? client.firstName : "", pending: isNext }], word)}</p>
+        <${ChangeList} changes=${tplChanges} first=${Infinity} />
       </div>
     <//>`;
 }

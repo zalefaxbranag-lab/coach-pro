@@ -7,7 +7,7 @@ import * as E from "../../src/engine/index.js";
 import { simulate } from "../../src/demo/simulate.js";
 import { COACH_PROGRAM_IDS, coachPrograms } from "../../src/demo/programs.js";
 import { getTemplate } from "../../src/domain/templates.js";
-import { headSig, repairProgram, validateProgram } from "../../src/domain/program.js";
+import { headSig, repairProgram, validateProgram, structureSig, templateSig } from "../../src/domain/program.js";
 import { followersByTemplate, followText, propagationWhere } from "../../src/views/coach/programs-bits.js";
 
 /** @typedef {import("../../src/lib/types.js").World} World */
@@ -80,10 +80,13 @@ test("démo : la moitié des élèves suit une copie d'un programme du coach ; J
     byTpl.set(p.templateId, [...(byTpl.get(p.templateId) || []), c.id]);
     const t = /** @type {Program} */ (E.templateOf(W, /** @type {string} */ (p.templateId)));
     assert.ok(t, `${c.id} : modèle ${p.templateId}`);
-    // La copie porte le nom du programme suivi, à jour (version), avec l'empreinte de son en-tête.
+    // La copie porte le nom du programme suivi, à jour (version), avec les empreintes de sa base (en-tête, exercices,
+    // structure) : la première mise à jour sera une vraie fusion à trois voies.
     assert.equal(p.name, t.name, c.id);
     assert.equal(p.templateVersion, t.version || 1, c.id);
     assert.deepEqual(p.templateHead, headSig(repairProgram(t)), c.id);
+    assert.deepEqual(p.templateItems, templateSig(repairProgram(t)), c.id);
+    assert.deepEqual(p.templateSessions, structureSig(repairProgram(t)), c.id);
     // Ancien cycle : copie du même programme.
     for (const past of c.pastPrograms || []) assert.equal(W.programs.find(x => x.id === past.programId)?.templateId, p.templateId, `${c.id} : cycle d'avant`);
   }

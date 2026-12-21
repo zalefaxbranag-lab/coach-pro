@@ -9,10 +9,10 @@ import { getExercise } from "../domain/exercises.js";
 import { isZone } from "../domain/zones.js";
 import { HEALTH_IDS, isFlagged } from "../domain/health.js";
 import { parseMeal } from "../domain/nutrition.js";
-import { cloneForClient, repairProgram, diffPrograms, findItem, itemSig } from "../domain/program.js";
+import { cloneForClient, repairProgram, diffPrograms, findItem, mergeCopy } from "../domain/program.js";
 import { getTemplate } from "../domain/templates.js";
 import { setClient, setDay, upsertProgram, setCardState, upsertCheckin, setCoach as storeSetCoach } from "../lib/store.js";
-import { clean, cleanText } from "../lib/format.js";
+import { clean, cleanText, plural } from "../lib/format.js";
 import { fmtDM } from "../lib/dates.js";
 import { hash } from "../lib/rng.js";
 import { sharedPlan, alternativeFor, zonesOf, isDeloadWeek } from "./session.js";
@@ -26,7 +26,7 @@ import { progressOf, scheduleOf } from "./agenda.js";
 import {
   normRules, rulesOf, isNum, clientOf, daysOf, programFor, todayOf, tzOf, coachTzOf, at, shift, gap, dn, wdn, isKey,
   cleanId, findSessionAny, sessionItems, logsOf, setsOf, openLog, countsForAgenda, validTz, dayKeyOf, logDays, num, LIVE_MS, endDot,
-  programStart,
+  programStart, awaitingInvite,
 } from "./util.js";
 import { arr, newId, addMessage, decisionOf, patchDecision } from "./ops.js";
 import { ALERT_LABELS, alertsOf, alertEventText, isAlertKind, physicalAlert } from "./alerts.js";
@@ -1021,8 +1021,10 @@ export function templateOf(w, id) {
 /** Texte du rythme d'un programme. @param {Program} p */
 function rythme(p) {
   const sc = p.schedule;
-  if (sc && sc.mode === "fixe") return `${sc.days.length} séances par semaine`;
-  if (sc && sc.mode === "souple") return `${sc.perWeek} séances par semaine, quand tu veux`;
+  /** @param {number} n */
+  const per = n => (n > 1 ? `${n} séances par semaine` : "1 séance par semaine");
+  if (sc && sc.mode === "fixe") return per(sc.days.length);
+  if (sc && sc.mode === "souple") return `${per(sc.perWeek)}, quand tu veux`;
   return "à ton rythme";
 }
 
@@ -1146,26 +1148,31 @@ export const startNextProgramNow = cmd((w, a, now) => {
 });
 
 /**
- * Aperçu de l'application d'un modèle à ses copies : changements par élève. Seulement les copies en retard sur le modèle
- * (`modèle.version > copie.templateVersion`), et seulement ce que le modèle a changé : les réglages propres de l'élève
- * (charges, alternatives, séries ajoutées par une décision validée…) ne sont jamais listés ni écrasés.
+ * Aperçu de l'application d'un modèle à ses copies : changements par élève, exactement ceux que `propagateTemplate`
+ * fera (même fusion à trois voies, `mergeCopy`). Seulement les copies en retard sur le modèle
+ * (`modèle.version > copie.templateVersion`), et seulement ce que le modèle a changé depuis la copie : ce que le coach a
+ * changé pour l'élève (exercice ajouté ou retiré, note de séance, charges, alternatives, séries ajoutées par une
+ * décision validée…) n'est ni listé ni écrasé, sauf là où le modèle a changé la même chose. Un élève pour qui rien ne
+ * change n'a pas d'entrée.
  * Une entrée par élève : le programme en cours et la copie en attente (cycle suivant, K7) comptent, jamais un ancien
- * programme. `programIds` : les copies touchées ; `pending: true` : seule la copie en attente l'est ; `changes` : ceux
- * de la première copie touchée (le programme en cours s'il l'est).
+ * programme. `copies` : chaque copie touchée et ses changements (programme en cours d'abord) ; `programIds` : leurs
+ * ids ; `pending: true` : seule la copie en attente l'est ; `changes` : ceux de la première copie touchée.
  * @param {World} w @param {string} templateId
  */
 export function propagationPreview(w, templateId) {
   const t = templateOf(w, templateId);
   if (!t) return [];
-  /** @type {{clientId:string, firstName:string, changes:ReturnType<typeof diffPrograms>, programIds:string[], pending?:true}[]} */
+  /** @typedef {ReturnType<typeof diffPrograms>} Changes */
+  /** @type {{clientId:string, firstName:string, changes:Changes, programIds:string[], copies:{programId:string, pending:boolean, changes:Changes}[], pending?:true}[]} */
   const out = [];
   for (const c of arr(w.clients)) {
     // Programme en cours d'abord, puis la copie en attente (cycle suivant, K7) : une entrée par élève.
     const touched = copiesOf(w, c).filter(x => x.program.templateId === templateId && behind(t, x.program))
-      .map(x => ({ ...x, changes: diffPrograms(x.program, mergeTemplate(t, x.program, 0)) })).filter(x => x.changes.length);
+      .map(x => ({ programId: x.program.id, pending: x.pending, changes: diffPrograms(x.program, mergeTemplate(t, x.program, 0)) }))
+      .filter(x => x.changes.length);
     if (!touched.length) continue;
     /** @type {(typeof out)[number]} */
-    const e = { clientId: c.id, firstName: c.firstName, changes: touched[0].changes, programIds: touched.map(x => x.program.id) };
+    const e = { clientId: c.id, firstName: c.firstName, changes: touched[0].changes, programIds: touched.map(x => x.programId), copies: touched };
     if (touched.every(x => x.pending)) e.pending = true;
     out.push(e);
   }
@@ -1194,48 +1201,17 @@ function pendingOf(w, c) {
 /** « Ton prochain programme (« Force », dès le 27 déc.) a été modifié. » @param {Client} c @param {Program} p */
 const nextChanged = (c, p) => `Ton prochain programme (« ${p.name} »${c.nextProgram ? `, dès le ${fmtDM(c.nextProgram.startsOn)}` : ""}) a été modifié.`;
 
-/** Champs d'en-tête qu'une copie peut avoir à elle (voir `templateHead`). */
-const HEAD_KEYS = /** @type {const} */ (["name", "weeks", "notes"]);
-
 /**
- * Nouvelle version d'une copie élève à partir du modèle, en gardant ses réglages propres (jours, charges, alternatives).
- * Nom, durée et notes : ceux de l'élève tant que le modèle n'a pas changé ce champ depuis la copie (empreinte
- * `templateHead`) : une durée prolongée (K7) ou un nom donné pour lui restent les siens. Copie ancienne, sans
- * empreinte : le nom et les notes du modèle, la durée de l'élève (un cycle en cours ne change pas de fin à l'aveugle).
+ * Nouvelle version d'une copie élève à partir du modèle : fusion à trois voies (`mergeCopy`, domain/program.js). La
+ * copie ne reçoit que ce que le modèle a changé depuis la copie ou la dernière mise à jour ; ce que le coach a changé
+ * pour l'élève reste (exercices ajoutés, retirés ou modifiés, séances, blocs, notes, charges, alternatives, jours ;
+ * nom, durée, notes, objectif et niveau du programme tant que le modèle ne les a pas changés). Le modèle l'emporte là
+ * où les deux ont changé la même chose (l'élève garde alors sa charge et ses alternatives). Empreintes remises à jour ;
+ * date d'assignation gardée.
  * @param {Program} t @param {Program} old @param {number} now @returns {Program}
  */
 function mergeTemplate(t, old, now) {
-  const fresh = cloneForClient(t, { clientId: old.clientId || "", id: old.id, now: now || old.updatedAt });
-  const base = /** @type {Record<string, string>|undefined} */ (old.templateItems);
-  const sessions = fresh.sessions.map(s => ({
-    ...s,
-    blocks: s.blocks.map(b => ({
-      ...b,
-      items: b.items.map(it => {
-        const f = findItem(old, it.id);
-        if (!f) return it;
-        // Exercice que le modèle n'a pas changé depuis la copie : la version de l'élève est gardée telle quelle.
-        if (base && base[it.id] && base[it.id] === itemSig(it)) return f.item;
-        const x = { ...it };
-        if (isNum(f.item.kg)) x.kg = f.item.kg;
-        if (Array.isArray(f.item.alternatives) && f.item.alternatives.length) x.alternatives = f.item.alternatives;
-        if (!x.videoUrl && f.item.videoUrl) x.videoUrl = f.item.videoUrl;
-        return x;
-      }),
-    })),
-  }));
-  /** @type {any} */
-  const next = { ...fresh, sessions, schedule: old.schedule || fresh.schedule, version: old.version || 1, templateVersion: t.version };
-  const head = /** @type {Record<string, string>|undefined} */ (old.templateHead);
-  const cur = /** @type {Record<string, string>} */ (fresh.templateHead || {});
-  for (const k of HEAD_KEYS) {
-    const mine = head && typeof head[k] === "string" ? head[k] === cur[k] : k === "weeks";
-    if (!mine) continue;
-    const v = /** @type {any} */ (old)[k];
-    if (v === undefined || v === null || v === "") delete next[k];
-    else next[k] = v;
-  }
-  return keepAssigned(old, next);
+  return keepAssigned(old, mergeCopy(t, old, now || old.updatedAt));
 }
 /** Copie en retard sur son modèle ? (version du modèle plus récente que celle de la copie) @param {Program} t @param {Program} p */
 const behind = (t, p) => (t.version || 1) > (isNum(p.templateVersion) ? p.templateVersion : 0);
@@ -1248,22 +1224,29 @@ function keepAssigned(old, next) {
   return isNum(at) && !isNum(/** @type {any} */ (next).assignedAt) ? /** @type {any} */ ({ ...next, assignedAt: at }) : next;
 }
 
+/**
+ * Applique la nouvelle version d'un modèle à ses copies (fusion à trois voies, `mergeTemplate`) : élèves `clientIds`
+ * (tous si absent), et seulement les copies `programIds` si fourni (la copie ouverte dans l'éditeur, le programme en
+ * cours de la fiche). Une copie que la fusion ne change pas n'est pas réécrite ; un message par copie changée.
+ */
 export const propagateTemplate = cmd((w, a, now) => {
   const t = typeof a.templateId === "string" ? templateOf(w, a.templateId) : null;
   if (!t) return w;
   const only = Array.isArray(a.clientIds) ? new Set(a.clientIds) : null;
+  const onlyP = Array.isArray(a.programIds) ? new Set(a.programIds) : null;
   let n = w;
   const coach = coachName(w);
   for (const c of arr(w.clients)) {
     if (only && !only.has(c.id)) continue;
     // Le programme en cours et la copie en attente (cycle suivant) ; jamais un ancien programme.
     for (const { program: p, pending } of copiesOf(n, c)) {
-      if (p.templateId !== t.id || !behind(t, p)) continue;
+      if (p.templateId !== t.id || !behind(t, p) || (onlyP && !onlyP.has(p.id))) continue;
       const next = mergeTemplate(t, p, now);
       const changes = diffPrograms(p, next);
       if (!changes.length) continue;
       n = upsertProgram(n, { ...next, version: (p.version || 1) + 1, updatedAt: now });
-      const what = `${changes.length > 1 ? `${changes.length} changements` : "1 changement"} (${changes[0].label}). Effet à ta prochaine séance.`;
+      // Les changements réels de sa copie (fusion à trois voies), pas ceux du modèle.
+      const what = `${plural(changes.length, "changement")} (${changes[0].label}). Effet à ta prochaine séance.`;
       const text = pending ? nextChanged(c, next) : coach ? `Programme mis à jour par ${coach} : ${what}` : `Ton programme a été mis à jour : ${what}`;
       n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text }, now);
     }
@@ -1296,25 +1279,72 @@ export const updateProgram = cmd((w, a, now) => {
 
 /* ================= Activité ================= */
 
-export const markPaid = cmd((w, a) => {
+/** Mois des libellés « Abonnement de janvier » (comme la démo). */
+const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+/** « de janvier », « d'avril », « d'août ». @param {string} key */
+const deMoisOf = key => { const m = MOIS[Number(key.slice(5, 7)) - 1] || ""; return /^[aeiouyéèêh]/i.test(m) ? `d'${m}` : `de ${m}`; };
+/** Échéances mensuelles rattrapées en une fois, au plus (app restée fermée longtemps) : les plus récentes. */
+export const DUE_CATCHUP = 12;
+
+/** Jour du coach (fuseau du premier élève, comme la file) : celui des encaissements. @param {World} w @param {number} now */
+const coachDay = (w, now) => dayKeyOf(now, coachTzOf(w));
+/**
+ * Jour d'encaissement : `paidOn` fourni (jamais après aujourd'hui pour le coach), sinon aujourd'hui ; null s'il n'a pas de sens.
+ * @param {World} w @param {unknown} v @param {number} now @returns {string|null}
+ */
+function paidOnArg(w, v, now) {
+  const today = coachDay(w, now);
+  if (v === undefined || v === null || v === "") return today;
+  return typeof v === "string" && isKey(v) && v <= today ? v : null;
+}
+/**
+ * Échéance suivante : même jour `day` (1 à 31) le mois d'après, borné à la fin du mois (31 janv. → 28 févr. → 31 mars).
+ * @param {string} key @param {number} day
+ */
+function nextDueAfter(key, day) {
+  const y = Number(key.slice(0, 4)), m = Number(key.slice(5, 7));
+  const ny = m === 12 ? y + 1 : y, nm = m === 12 ? 1 : m + 1;
+  const last = new Date(Date.UTC(ny, nm, 0)).getUTCDate();
+  return `${ny}-${String(nm).padStart(2, "0")}-${String(Math.min(day, last)).padStart(2, "0")}`;
+}
+
+/**
+ * Paiement encaissé : `status: "paye"` et `paidOn`, jour de l'encaissement (aujourd'hui pour le coach, ou `paidOn`
+ * fourni, jamais dans le futur). L'échéance (`date`) ne bouge pas : l'écran Activité compte l'argent au jour où il
+ * est encaissé. Déjà payé, inconnu ou date invalide : même monde.
+ */
+export const markPaid = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
   const pays = c && c.billing ? arr(c.billing.payments) : [];
-  if (!c || !pays.some(p => p && p.id === a.paymentId && p.status !== "paye")) return w;
-  return setClient(w, c.id, x => ({ ...x, billing: { ...x.billing, payments: pays.map(p => (p.id === a.paymentId ? { ...p, status: /** @type {const} */ ("paye") } : p)) } }));
+  const paidOn = paidOnArg(w, a.paidOn, now);
+  if (!c || !paidOn || !pays.some(p => p && p.id === a.paymentId && p.status !== "paye")) return w;
+  return setClient(w, c.id, x => ({ ...x, billing: { ...x.billing, payments: pays.map(p => (p.id === a.paymentId ? { ...p, status: /** @type {const} */ ("paye"), paidOn } : p)) } }));
 });
 
+/**
+ * Nouveau paiement : `date` (échéance ; aujourd'hui pour l'élève si absente), `amount` (0 à 100 000 €), `status`
+ * (« en_attente » par défaut), `label`, `id`. Déjà payé (`status: "paye"`) : `paidOn`, comme pour markPaid.
+ */
 export const addPayment = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
   const date = c && (a.date === undefined ? todayOf(c, now) : isKey(a.date) ? a.date : null);
   if (!c || !date || !inRange(a.amount, 0, 100000)) return w;
   if (a.status !== undefined && !["paye", "en_attente", "en_retard"].includes(a.status)) return w;
+  const paidOn = a.status === "paye" ? paidOnArg(w, a.paidOn, now) : null;
+  if (a.status === "paye" && !paidOn) return w;
   const pays = c.billing ? arr(c.billing.payments) : [];
   const id = newId(a.id, "pay", c.id, now, x => pays.some(p => p && p.id === x));
   /** @type {Payment} */
   const p = { id, date, amount: Math.round(a.amount * 100) / 100, status: a.status || "en_attente", label: clean(a.label, 80) || `Paiement du ${fmtDM(date)}` };
+  if (paidOn) p.paidOn = paidOn;
   return setClient(w, c.id, x => ({ ...x, billing: { ...(x.billing || { formula: "mensuel", price: 0, start: date, payments: [] }), payments: [...pays, p] } }));
 });
 
+/**
+ * Formule de l'élève : `formula` (mensuel, forfait, seance), `price`, `sessionsTotal` et `sessionsUsed` (forfait),
+ * `start`, `nextDue` (prochaine échéance ; `null` la retire). L'échéance garde son jour du mois (`dueDay`) : les
+ * suivantes tombent le même jour, bornées à la fin du mois (voir syncBilling). Valeur invalide : même monde.
+ */
 export const setBilling = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
   if (!c) return w;
@@ -1324,11 +1354,101 @@ export const setBilling = cmd((w, a, now) => {
   if (a.sessionsTotal !== undefined) { if (!intIn(a.sessionsTotal, 1, 500)) return w; b.sessionsTotal = a.sessionsTotal; }
   if (a.sessionsUsed !== undefined) { if (!intIn(a.sessionsUsed, 0, 500)) return w; b.sessionsUsed = a.sessionsUsed; }
   if (a.start !== undefined) { if (!isKey(a.start)) return w; b.start = a.start; }
-  if (a.nextDue !== undefined) { if (a.nextDue !== null && !isKey(a.nextDue)) return w; if (a.nextDue) b.nextDue = a.nextDue; else delete b.nextDue; }
+  if (a.nextDue !== undefined) {
+    if (a.nextDue !== null && !isKey(a.nextDue)) return w;
+    if (a.nextDue) { b.nextDue = a.nextDue; b.dueDay = Number(a.nextDue.slice(8, 10)); } else { delete b.nextDue; delete b.dueDay; }
+  }
   if (b.formula === "forfait" && !isNum(b.sessionsTotal)) b.sessionsTotal = 10;
   if (b.formula === "forfait" && !isNum(b.sessionsUsed)) b.sessionsUsed = 0;
   return setClient(w, c.id, { billing: b });
 });
+
+/**
+ * Renouvelle le forfait (ou en démarre un) : début aujourd'hui pour l'élève, séances faites remises à 0 (ou
+ * `sessionsUsed`, par exemple les séances faites au-delà du forfait précédent), même nombre de séances et même prix
+ * par défaut (`sessionsTotal`, `price` pour changer). `payment` : « en_attente » ou « paye » enregistre le paiement du
+ * forfait, daté du début (payé : `paidOn`, comme markPaid) ; absent ou null : aucun paiement. L'échéance (`nextDue`)
+ * est retirée : le forfait suivant se prend au renouvellement. Suivi terminé ou valeur invalide : même monde.
+ */
+export const renewForfait = cmd((w, a, now) => {
+  const c = clientOf(w, a.clientId);
+  if (!c || c.status === "termine") return w;
+  const b = c.billing;
+  const was = !!b && b.formula === "forfait";
+  const total = a.sessionsTotal !== undefined ? a.sessionsTotal : was && intIn(b.sessionsTotal, 1, 500) ? b.sessionsTotal : 10;
+  const price = a.price !== undefined ? a.price : b && inRange(b.price, 0, 100000) ? b.price : 0;
+  const used = a.sessionsUsed !== undefined ? a.sessionsUsed : 0;
+  if (!intIn(total, 1, 500) || !inRange(price, 0, 100000) || !intIn(used, 0, 500)) return w;
+  const pay = a.payment === undefined || a.payment === null ? null : a.payment;
+  if (pay !== null && pay !== "en_attente" && pay !== "paye") return w;
+  const start = todayOf(c, now);
+  let n = setClient(w, c.id, x => {
+    /** @type {import("../lib/types.js").Billing} */
+    const nb = { ...(x.billing || { payments: [] }), formula: "forfait", price, sessionsTotal: total, sessionsUsed: used, start };
+    delete nb.nextDue;
+    delete nb.dueDay;
+    return { ...x, billing: nb };
+  });
+  if (pay && price > 0) {
+    const m = addPayment(n, { clientId: c.id, amount: price, date: start, status: pay, paidOn: a.paidOn, label: `Forfait ${plural(total, "séance")}`, id: `pay_${c.id}_forfait_${start}` }, now);
+    if (m === n) return w;
+    n = m;
+  }
+  return n;
+});
+
+/**
+ * Facturation qui avance avec le temps (appelée par `syncWorld`), au jour du coach :
+ * - mensuel : chaque échéance atteinte (`nextDue` ≤ aujourd'hui) devient un paiement « en attente » daté de
+ *   l'échéance (« Abonnement de janvier », id `pay_<élève>_<date>`, comme la démo), puis `nextDue` passe au mois
+ *   suivant, même jour (`dueDay`). App fermée longtemps : 12 échéances rattrapées au plus (DUE_CATCHUP), les plus récentes.
+ * - forfait : l'échéance posée à l'invitation devient le paiement du forfait, puis `nextDue` est retiré (le forfait
+ *   suivant se prend au renouvellement, `renewForfait`).
+ * - Jamais de doublon : un paiement déjà daté du jour de l'échéance (saisi à la main, payé d'avance, ou de la démo) en
+ *   tient lieu. Prix à 0 : l'échéance avance, sans paiement.
+ * - En pause : rien n'est prévu, l'échéance mensuelle avance sans paiement (le forfait attend la reprise). Suivi
+ *   terminé, invitation pas encore ouverte : rien.
+ * - Invité arrivé après sa première échéance (aucun paiement encore) : elle passe au jour de son arrivée.
+ * Idempotent : même monde s'il n'y a rien à faire.
+ * @param {World} world @param {string} clientId @param {number} now @returns {World}
+ */
+export function syncBilling(world, clientId, now) {
+  const c = clientOf(world, clientId);
+  const b = c && c.billing;
+  if (!c || !b || !isKey(b.nextDue) || c.status === "termine" || (b.formula !== "mensuel" && b.formula !== "forfait")) return world;
+  const today = coachDay(world, now);
+  let due = /** @type {string} */ (b.nextDue);
+  if (due > today || awaitingInvite(c, daysOf(world, c.id))) return world;
+  const paused = c.status === "en_pause";
+  if (paused && b.formula === "forfait") return world;
+  const pays = arr(b.payments);
+  let day = intIn(b.dueDay, 1, 31) ? /** @type {number} */ (b.dueDay) : Number(due.slice(8, 10));
+  const jAt = c.invite && isNum(c.invite.joinedAt) ? c.invite.joinedAt : null;
+  if (jAt !== null && !pays.length) {
+    const jk = dayKeyOf(jAt, coachTzOf(world));
+    if (jk > due && jk <= today) { due = jk; day = Number(jk.slice(8, 10)); }
+  }
+  /** @type {string[]} */
+  const dues = [];
+  let next = due;
+  if (b.formula === "forfait") dues.push(due);
+  else for (let i = 0; next <= today && i < 2400; i++) { dues.push(next); next = nextDueAfter(next, day); }
+  const amount = inRange(b.price, 0, 100000) ? b.price : 0;
+  let w = world;
+  if (!paused && amount > 0) {
+    for (const k of dues.slice(-DUE_CATCHUP)) {
+      const id = `pay_${c.id}_${k}`;
+      if (pays.some(p => p && (p.id === id || p.date === k))) continue;
+      const label = b.formula === "forfait" ? (intIn(b.sessionsTotal, 1, 500) ? `Forfait ${plural(/** @type {number} */ (b.sessionsTotal), "séance")}` : "Forfait") : `Abonnement ${deMoisOf(k)}`;
+      w = addPayment(w, { clientId: c.id, amount, date: k, status: "en_attente", label, id }, now);
+    }
+  }
+  return setClient(w, c.id, x => {
+    const nb = { ...x.billing };
+    if (b.formula === "forfait") { delete nb.nextDue; delete nb.dueDay; } else { nb.nextDue = next; nb.dueDay = day; }
+    return { ...x, billing: nb };
+  });
+}
 
 /* ================= Élèves, notes, coach ================= */
 
@@ -1380,7 +1500,7 @@ export function soloWorldFrom(world, clientId, now) {
   /** @type {Program|null} */
   let program = null;
   if (p) {
-    const { templateId, templateVersion, templateItems, templateHead, ...own } = /** @type {any} */ (p);
+    const { templateId, templateVersion, templateItems, templateHead, templateSessions, ...own } = /** @type {any} */ (p);
     program = { ...own, clientId: c.id };
   }
   const { invite, notes, billing, tags, endedBy, endedAt, provisionalName, coachDays, format, targets, ...rest } = /** @type {any} */ (c);
@@ -1639,7 +1759,8 @@ export const setCoach = cmd((w, a) => {
 /* ================= Synchronisation ================= */
 
 /**
- * Met le monde à jour pour `now` : décisions logistiques de l'agenda, bilans hebdomadaires dus (et leurs propositions).
+ * Met le monde à jour pour `now` : échéances de paiement atteintes (syncBilling, même en pause), décisions logistiques
+ * de l'agenda, bilans hebdomadaires dus (et leurs propositions).
  * Idempotent : renvoie le même monde s'il n'y a rien à faire.
  * @param {World} world @param {number} now @returns {World}
  */
@@ -1648,6 +1769,7 @@ export function syncWorld(world, now) {
   try {
     let w = world;
     for (const c of arr(world.clients)) {
+      if (c) w = syncBilling(w, c.id, now);
       if (!c || (c.status && c.status !== "actif")) continue;
       w = startNextProgram(w, c.id, now);
       w = syncAgendaDecisions(w, c.id, now);
@@ -1751,6 +1873,13 @@ export function resolveCard(world, cardId, actionId, now, payload) {
         const w = markPaid(world, { clientId: card.clientId, paymentId: ref.paymentId }, now);
         return w === world ? world : done(w);
       }
+      case "renouveler": {
+        // Forfait terminé ou bientôt fini : nouveau forfait (mêmes séances et même prix par défaut, `payload` pour
+        // changer, voir renewForfait). La vue ouvre d'abord la feuille « Renouveler le forfait ».
+        if (ref.kind !== "forfait") return world;
+        const w = renewForfait(world, { clientId: card.clientId, sessionsTotal: p.sessionsTotal, price: p.price, sessionsUsed: p.sessionsUsed, payment: p.payment, paidOn: p.paidOn }, now);
+        return w === world ? world : done(w);
+      }
       case "remplacer": {
         if (typeof p.itemId !== "string" || !getExercise(p.toExerciseId)) return world;
         const c = clientOf(world, card.clientId);
@@ -1785,7 +1914,7 @@ export const COMMANDS = Object.freeze({
   submitCheckin, validateCheckin, setConsent, coachViewed, answerHealth, ackHealth, addZone, removeZone, acceptInvite, clearCycleDays,
   logFreeSet, removeFreeSet,
   approveDecision, refuseDecision, undoDecision, cardDone, cardLater, assignProgram, propagateTemplate, updateProgram,
-  markPaid, addPayment, setBilling, addNote, removeNote, setClientStatus, updateClient, addClient, logSessionForClient,
+  markPaid, addPayment, setBilling, renewForfait, addNote, removeNote, setClientStatus, updateClient, addClient, logSessionForClient,
   setCoachRules, setCoach, reportAlert, leaveCoach, broadcast, cancelNextProgram, startNextProgramNow,
 });
 

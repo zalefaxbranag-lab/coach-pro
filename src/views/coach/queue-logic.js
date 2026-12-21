@@ -133,7 +133,8 @@ export function actionToast(card, actionId, first, decs) {
     case "vu": return card.type === "question" ? "Marqué comme lu." : card.type === "securite" ? `Noté : vu avec ${first}.` : `Noté pour ${first}.`;
     case "approuver": return approvedToast(Array.isArray(decs) ? decs : [], first, !!(card.ref && Array.isArray(card.ref.decisionIds)));
     case "refuser": return card.ref && Array.isArray(card.ref.decisionIds) ? `Hausses refusées : rien ne change pour ${first}.` : `Refusé : rien ne change pour ${first}.`;
-    case "paye": return "Paiement marqué payé.";
+    case "paye": return "Paiement marqué payé, encaissé aujourd'hui.";
+    case "renouveler": return `Forfait ${deNom(first)} renouvelé.`;
     case "plus_tard": return "Reporté à demain.";
     case "remplacer": return "Exercice changé.";
     case "prolonger": return `Programme ${deNom(first)} prolongé de 4 semaines.`;

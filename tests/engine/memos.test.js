@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as E from "../../src/engine/index.js";
 import { demoCoach, simulate } from "../../src/demo/simulate.js";
-import { cloneForClient, repairProgram, templateSig, headSig } from "../../src/domain/program.js";
+import { cloneForClient, repairProgram, templateSig, headSig, structureSig } from "../../src/domain/program.js";
 import { getTemplate } from "../../src/domain/templates.js";
 import { isKey as libIsKey, tsAt } from "../../src/lib/dates.js";
 import { isKey, hasCounted, logsOf, countsForAgenda } from "../../src/engine/util.js";
@@ -28,15 +28,19 @@ test("copie d'un modèle : chaque copie est neuve, le modèle ne bouge pas, un m
   // Ce que donnait la copie complète : modèle réparé, copié, avec l'empreinte de chaque exercice.
   const fixed = repairProgram(tpl);
   assert.deepEqual(a.templateItems, templateSig(fixed));
-  assert.deepEqual(a.templateHead, headSig(fixed), "empreinte du nom, de la durée et des notes du modèle");
-  assert.deepEqual({ ...a, templateItems: undefined, templateHead: undefined }, { ...JSON.parse(JSON.stringify(fixed)), id: "x1", templateId: tpl.id, templateVersion: 1, clientId: "c1", version: 1, updatedAt: 5, templateItems: undefined, templateHead: undefined });
+  assert.deepEqual(a.templateHead, headSig(fixed), "empreinte du nom, de la durée, des notes, de l'objectif et du niveau du modèle");
+  assert.deepEqual(a.templateSessions, structureSig(fixed), "empreinte de structure : séances, blocs et ordre");
+  const bare = { templateItems: undefined, templateHead: undefined, templateSessions: undefined };
+  assert.deepEqual({ ...a, ...bare }, { ...JSON.parse(JSON.stringify(fixed)), id: "x1", templateId: tpl.id, templateVersion: 1, clientId: "c1", version: 1, updatedAt: 5, ...bare });
   // Modifier une copie en profondeur ne touche ni le modèle, ni la copie suivante.
   a.sessions[0].name = "Modifiée";
   a.sessions[0].blocks[0].items[0].kg = 999;
   /** @type {any} */ (a.templateItems)[a.sessions[0].blocks[0].items[0].id] = "zz";
   /** @type {any} */ (a.templateHead).weeks = "99";
+  /** @type {any} */ (a.templateSessions)[0].blocks[0].items.push("zz");
   const b = cloneForClient(tpl, { clientId: "c1", id: "x1", now: 5 });
   assert.deepEqual(b.templateHead, headSig(fixed));
+  assert.deepEqual(b.templateSessions, structureSig(fixed), "chaque copie a sa propre empreinte de structure");
   assert.equal(JSON.stringify(tpl), before);
   assert.notEqual(b.sessions[0].name, "Modifiée");
   assert.equal(b.sessions[0].blocks[0].items[0].kg, undefined);
@@ -58,6 +62,7 @@ test("copie d'un modèle : chaque copie est neuve, le modèle ne bouge pas, un m
   assert.equal(c.sessions.length, 1);
   assert.equal(c.templateVersion, 3);
   assert.deepEqual(Object.keys(/** @type {any} */ (c.templateItems)), Object.keys(templateSig(repairProgram(own))));
+  assert.deepEqual(c.templateSessions, structureSig(repairProgram(own)));
   // Nom, durée ou notes changés sur place, même version : l'empreinte d'en-tête suit aussi.
   own.weeks = 11;
   own.name = "Full body maison";
@@ -65,6 +70,9 @@ test("copie d'un modèle : chaque copie est neuve, le modèle ne bouge pas, un m
   assert.equal(d.name, "Full body maison");
   assert.deepEqual(d.templateHead, headSig(repairProgram(own)));
   assert.equal(/** @type {any} */ (d.templateHead).weeks, "11");
+  // Objectif ou niveau changés sur place : l'empreinte d'en-tête suit aussi.
+  own.level = "expert";
+  assert.equal(/** @type {any} */ (cloneForClient(own, { clientId: "c2" }).templateHead).level, "expert");
 });
 
 test("marques : deux séances retenues suffisent, le record reste exigé après deux séances passées", () => {

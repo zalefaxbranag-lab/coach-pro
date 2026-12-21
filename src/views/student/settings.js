@@ -23,6 +23,9 @@ import { sharedSummary } from "./privacy-scopes.js";
 import { downloadMyData, soloBackup, validateSoloBackup, downloadJSON, backupFileName, MAX_BACKUP_BYTES } from "./settings-data.js";
 import { LEVEL_NAME, LEVEL_TEXT, monthText, NB } from "./settings-words.js";
 
+/** Effacement refusé par le stockage : rien n'est parti, et on le dit. */
+export const WIPE_FAILED = "L'effacement n'a pas pu se faire : tes données sont toujours sur ce téléphone. Réessaie dans un instant.";
+
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../lib/types.js").Program} Program */
@@ -116,8 +119,9 @@ export function StudentSettings({ base, mode }) {
     });
     if (!ok) return;
     haptic("warn");
-    // Monde, fichiers (vocaux, photos) et couleur ; puis retour à l'accueil, avec la couleur d'origine.
-    try { await wipeSolo(); } catch (e) { logError("effacer-solo", e); }
+    // Monde, fichiers (vocaux, photos) et couleur ; puis retour à l'accueil, avec la couleur d'origine. En échec, rien
+    // n'est effacé (store.wipe) : on le dit et on reste ici, plutôt que de faire croire que tout est parti.
+    try { await wipeSolo(); } catch (e) { logError("effacer-solo", e); toast(WIPE_FAILED, { tone: "danger", duration: 9000 }); return; }
     applyAccent(DEFAULT_ACCENT);
     nav.go("/", { replace: true });
   };
@@ -137,7 +141,7 @@ export function StudentSettings({ base, mode }) {
     });
     if (!ok) return;
     haptic("warn");
-    try { await store.wipe(store.ns); } catch (e) { logError("effacer-eleve", e); }
+    try { await store.wipe(store.ns); } catch (e) { logError("effacer-eleve", e); toast(WIPE_FAILED, { tone: "danger", duration: 9000 }); return; }
     applyAccent(DEFAULT_ACCENT);
     nav.go("/", { replace: true });
   };

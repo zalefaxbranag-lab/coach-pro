@@ -797,8 +797,13 @@ J("C12", "coach", "File « À traiter » : « Plus tard » remet une carte à de
     await t.notSee(title, `la carte « ${title} » revient après rechargement`);
     const r = await t.saved("demo", w => Object.values(w.cards || {}).filter(c => c.snoozedUntil > Date.now()).map(c => c.snoozedUntil));
     ok(r.length >= 1, "aucun report enregistré");
-    const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1); tomorrow.setHours(0, 0, 0, 0);
-    ok(r.every(x => x >= tomorrow.getTime() && x < tomorrow.getTime() + 2 * 86400000), "le report ne tombe pas demain");
+    // « Demain » au sens de l'app : sa journée change à 4 h (heure de Paris), donc le report tombe au prochain 4 h,
+    // dans les 24 h (à 2 h du matin, c'est 4 h le même jour civil ; à 15 h, 4 h le lendemain).
+    const hourParis = x => Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Paris", hour: "2-digit", hourCycle: "h23" })
+      .formatToParts(x).find(p => p.type === "hour")?.value);
+    const now = Date.now();
+    ok(r.every(x => x > now && x <= now + 25 * 3600000 && hourParis(x) === 4 && new Date(x).getUTCMinutes() === 0),
+      `le report ne tombe pas au prochain 4 h (${r.map(x => new Date(x).toISOString()).join(", ")})`);
   });
 });
 
@@ -885,6 +890,21 @@ J("C14", "coach", "Fiche élève : aujourd'hui, programme, tendances, administra
     await t.see(/Abonnement mensuel/);
     await t.see(/Prochaine échéance/);
     await t.see(/Notes privées/);
+  });
+  await t.step("« Formule et tarif » : nouveau prix enregistré, puis « Annuler » rend la formule d'avant", async () => {
+    const before = await t.world(w => JSON.stringify(w.clients.find(c => c.id === "julie").billing));
+    await t.tap(/^Formule et tarif$/);
+    const s = await t.sheetOpen(/Formule et tarif de Julie/);
+    await t.fill("Prix par mois en euros", "95", s);
+    await t.tap(/^Enregistrer$/, s);
+    await t.sheetClosed();
+    await t.toast(/Formule de Julie : 95 € par mois/);
+    await t.see(/95 € par mois/, { msg: "la fiche n'affiche pas le nouveau prix" });
+    const b = await t.world(w => w.clients.find(c => c.id === "julie").billing);
+    ok(b.formula === "mensuel" && b.price === 95, `formule de Julie après l'enregistrement : ${JSON.stringify(b)}`);
+    await t.undoToast(/Formule de Julie/);
+    const back = await t.world(w => JSON.stringify(w.clients.find(c => c.id === "julie").billing));
+    ok(back === before, "« Annuler » ne rend pas la formule d'avant");
   });
   await t.step("ajouter une note privée", async () => {
     await t.fill("Nouvelle note sur Julie", note);
@@ -1350,7 +1370,7 @@ J("C22", "coach", "Inviter par lien : formulaire, mot de bienvenue, QR, copier l
   });
 });
 
-J("C23", "coach", "Activité : chiffres du mois, relancer un retard, filtres, export CSV de l'année", {}, async t => {
+J("C23", "coach", "Activité : chiffres du mois, relancer un retard, filtres, export CSV de l'année, renouveler un forfait", {}, async t => {
   await t.enterCoach();
   let late = "";
   await t.step("Activité : encaissé, attendu, seuils", async () => {
@@ -1382,7 +1402,7 @@ J("C23", "coach", "Activité : chiffres du mois, relancer un retard, filtres, ex
     ok(rows.length >= 1 && rows.every(r => /En retard/.test(r)), `filtre « En retard » : ${rows.length} ligne(s), dont ${rows.filter(r => !/En retard/.test(r)).length} sans retard`);
     await t.chip(/^Tous/);
   });
-  await t.step("export CSV : fichier Excel français (BOM, « ; », virgule), total = encaissé", async () => {
+  await t.step("export CSV : livre des recettes (échéance, encaissé le), fichier Excel français (BOM, « ; », virgule), total = encaissé", async () => {
     const [dl] = await Promise.all([
       t.page.waitForEvent("download", { timeout: 10000 }).catch(() => null),
       t.tap("Exporter les paiements de l'année (CSV)"),
@@ -1393,13 +1413,15 @@ J("C23", "coach", "Activité : chiffres du mois, relancer un retard, filtres, ex
     const text = buf.toString("utf8");
     ok(text.charCodeAt(0) === 0xfeff, "pas de BOM UTF-8 : Excel affichera mal les accents");
     const rows = text.slice(1).split("\r\n").map(l => l.split(";"));
-    ok(rows[0].join(";") === "Date;Élève;Libellé;Montant (€);Statut", `en-tête : ${rows[0].join(";")}`);
+    ok(rows[0].join(";") === "Échéance;Encaissé le;Élève;Libellé;Montant (€);Statut", `en-tête : ${rows[0].join(";")}`);
     ok(rows.length > 10, `${rows.length - 1} paiement(s) seulement`);
-    ok(rows.slice(1).every(r => r.length === 5), "lignes avec un nombre de colonnes différent");
-    ok(rows.slice(1).every(r => /^\d{2}\/\d{2}\/2026$/.test(r[0])), "dates hors format JJ/MM/2026");
-    ok(rows.slice(1).every(r => /^\d+(,\d+)?$/.test(r[3])), "montants hors format français (virgule)");
-    ok(rows.slice(1).every(r => /^(Payé|En attente|En retard)$/.test(r[4])), "statut inconnu dans le CSV");
-    const paid = rows.slice(1).filter(r => r[4] === "Payé").reduce((a, r) => a + Number(r[3].replace(",", ".")), 0);
+    ok(rows.slice(1).every(r => r.length === 6), "lignes avec un nombre de colonnes différent");
+    ok(rows.slice(1).every(r => /^\d{2}\/\d{2}\/\d{4}$/.test(r[0])), "échéances hors format JJ/MM/AAAA");
+    // Payé : encaissé en 2026 (l'année du fichier) ; pas encore payé : pas de date d'encaissement, échéance en 2026.
+    ok(rows.slice(1).every(r => (r[5] === "Payé" ? /^\d{2}\/\d{2}\/2026$/.test(r[1]) : r[1] === "" && /\/2026$/.test(r[0]))), "« Encaissé le » absent d'un paiement payé, ou présent sur un impayé");
+    ok(rows.slice(1).every(r => /^\d+(,\d+)?$/.test(r[4])), "montants hors format français (virgule)");
+    ok(rows.slice(1).every(r => /^(Payé|En attente|En retard)$/.test(r[5])), "statut inconnu dans le CSV");
+    const paid = rows.slice(1).filter(r => r[5] === "Payé").reduce((a, r) => a + Number(r[4].replace(",", ".")), 0);
     const txt = await t.text();
     const total = Number(((txt.match(/([\d  ]+) €\s+encaissés/) || [])[1] || "").replace(/\s/g, ""));
     ok(total && Math.round(paid) === total, `CSV : ${paid} € payés ; écran : ${total} € encaissés`);
@@ -1409,6 +1431,33 @@ J("C23", "coach", "Activité : chiffres du mois, relancer un retard, filtres, ex
     await t.reload();
     const n = await t.saved("demo", (w, f) => { const c = w.clients.find(c => c.firstName === f); return c ? w.messages.filter(m => m.clientId === c.id && m.from === "coach" && m.at > Date.now() - 300000).length : -1; }, late);
     ok(n >= 1, `relance de ${late} non enregistrée`);
+  });
+  await t.step("« Renouveler le forfait » depuis la carte de Sophie (bientôt fini) : pré-rempli, paiement en attente, annulable", async () => {
+    await t.tap(/^Activité/);
+    const attendu = async () => Number((((await t.text()).match(/Attendu ce mois\s+([\d ]+) €/) || [])[1] || "").replace(/\s/g, "") || NaN);
+    const sophie = () => t.world(w => { const c = w.clients.find(c => c.firstName === "Sophie"); return { b: c.billing, n: c.billing.payments.length }; });
+    const card = t.page.locator(".cc-todo").filter({ has: t.page.getByRole("button", { name: /^Fiche de Sophie / }) });
+    const a0 = await attendu(), s0 = await sophie();
+    await t.tap(/^Renouveler le forfait$/, card);
+    const s = await t.sheetOpen(/Renouveler le forfait de Sophie/);
+    const txt = await textOf(s);
+    ok(/Forfait actuel : 8 séances faites sur 10/.test(txt) && /Le nouveau commence aujourd'hui/.test(txt), `feuille : « ${txt.slice(0, 120)} »`);
+    const price = await s.getByRole("textbox", { name: "Prix du forfait en euros" }).inputValue();
+    ok(price === "480", `prix proposé : ${price} (attendu : celui du forfait actuel, 480)`);
+    await t.tap(/^Renouveler$/, s);
+    await t.sheetClosed();
+    await t.toast(/Forfait de Sophie renouvelé : 10 séances, 480 €, paiement en attente/);
+    const r = await t.world(w => { const c = w.clients.find(c => c.firstName === "Sophie"); return { b: c.billing, p: c.billing.payments.filter(p => p.id === `pay_${c.id}_forfait_${c.billing.start}`) }; });
+    ok(r.b.sessionsUsed === 0 && r.b.sessionsTotal === 10 && r.b.price === 480, `forfait renouvelé : ${JSON.stringify({ ...r.b, payments: undefined })}`);
+    ok(r.p.length === 1 && r.p[0].status === "en_attente" && r.p[0].amount === 480, `paiement du nouveau forfait : ${JSON.stringify(r.p)}`);
+    ok(await card.waitFor({ state: "detached", timeout: 4000 }).then(() => true, () => false), "la carte « Bientôt fini » de Sophie reste après le renouvellement");
+    const a1 = await attendu();
+    ok(a1 - a0 === 480, `« Attendu ce mois » : ${a0} € → ${a1} € (le forfait de 480 € en attente doit s'y ajouter)`);
+    await t.undoToast(/renouvelé/);
+    ok(await card.waitFor({ state: "visible", timeout: 4000 }).then(() => true, () => false), "« Annuler » : la carte du forfait de Sophie ne revient pas");
+    const back = await sophie();
+    ok(JSON.stringify(back) === JSON.stringify(s0), "« Annuler » ne rend pas le forfait d'avant (ou laisse le paiement)");
+    ok(await attendu() === a0, "« Annuler » : « Attendu ce mois » ne revient pas");
   });
 });
 

@@ -132,8 +132,9 @@ function cardsFor(world, c, now, msgsBy) {
       const dw = dayWord(d.date, today);
       const title = c.sex === "F" ? `${first} n'est pas venue ${dw}` : c.sex === "M" ? `${first} n'est pas venu ${dw}` : `${first} : pas de séance notée ${dw}`;
       const noter = c.sex === "F" ? "Elle est venue : noter la séance" : c.sex === "M" ? "Il est venu : noter la séance" : "Séance faite : la noter";
-      const rest = b && b.formula === "forfait" && isNum(b.sessionsTotal) ? Math.max(0, b.sessionsTotal - (b.sessionsUsed || 0)) : null;
-      const left = rest === null ? "" : ` Forfait : ${rest} ${rest > 1 ? "séances restantes" : "séance restante"} sur ${b && b.sessionsTotal}.`;
+      const rest = b && b.formula === "forfait" && isNum(b.sessionsTotal) ? b.sessionsTotal - (b.sessionsUsed || 0) : null;
+      const left = rest === null ? "" : rest < 0 ? ` Déjà ${plural(-rest, "séance")} au-delà du forfait de ${b && b.sessionsTotal}.`
+        : ` Forfait : ${plural(rest, "séance restante", "séances restantes")} sur ${b && b.sessionsTotal}.`;
       out.push(card(c, "activite", `c-act-abs-${c.id}-${d.date}`, title,
         `Séance en présentiel prévue : ${d.name || "Séance"}. Rien n'est noté, et rien n'est décalé : tu choisis la suite.${left}`,
         cap(at(shift(d.date, 1), 8, 0, tz)),
@@ -150,35 +151,38 @@ function cardsFor(world, c, now, msgsBy) {
       cap(t), [{ id: "vu", label: coachWord, primary: true }, { id: "repondre", label: "Répondre" }, { id: "ouvrir", label: "Voir les réponses" }],
       { kind: "sante", date: c.health.date }));
   }
+  // Douleur à partir du seuil du coach : un signal de sécurité, transmis quel que soit le consentement « forme » (comme
+  // les alertes K1). L'élève le lit dans « J'ai mal » et dans « Ce que {coach} voit ». Sous le seuil, et pour la douleur
+  // qui dure (elle compte aussi les jours sous le seuil), le consentement décide.
+  for (const date of [today, shift(today, -1)]) {
+    const day = days[date];
+    const p = painOf(day && day.readiness);
+    if (!p || p.score < R.painThreshold) continue;
+    const logs = logsOf(day);
+    const subs = logs.flatMap(l => arr(l.subs).filter(s => s && /douleur/i.test(s.why || "")).map(s => ({ ...s, logId: l.id })));
+    const pAt = arr(world.messages).filter(m => m && m.clientId === c.id && m.from === "app" && m.ref && m.ref.id === `pain_${date}_${p.zone}`).reduce((x, m) => Math.max(x, m.at), 0)
+      || (day.readiness && isNum(day.readiness.at) ? day.readiness.at : at(date, 9, 0, tz));
+    const during = logs.some(l => isNum(l.startedAt) && l.startedAt <= pAt && (!isNum(l.endedAt) || l.endedAt >= pAt));
+    const coachAlt = subs.filter(s => s.to);
+    let why = `Douleur signalée ${during ? "pendant la séance" : momentTxt(pAt, now, tz)}, ${p.score > R.painThreshold ? "au-dessus de" : "à"} ton seuil (${R.painThreshold}/10).`;
+    if (coachAlt.length) {
+      // L'exercice en cours d'abord, sinon le premier hors échauffement.
+      const doing = new Set(logs.flatMap(l => setsOf(l).map(x => x.itemId)));
+      const s = coachAlt.find(x => doing.has(x.itemId)) || coachAlt.find(x => { const e = getExercise(x.from); return !e || e.region !== "mobilite"; }) || coachAlt[0];
+      const swap = `${exName(s.from)} → ${low(exName(s.to))}${/prévue par/.test(s.why || "") ? ", l'alternative que tu as prévue" : ""}`;
+      why += coachAlt.length > 1 ? ` ${coachAlt.length} exercices remplacés, dont ${swap}.` : ` Exercice remplacé : ${swap}.`;
+    } else if (subs.length) why += " Exercice retiré, aucune alternative prévue.";
+    else why += date === today && !logs.some(countsForAgenda) ? " La séance du jour passe en mode prudent." : "";
+    if (p.note) { const t = cut(p.note.replace(/\s+/g, " "), 120); why += ` ${first} précise : « ${t} »${/[.!?…]$/.test(t) ? "" : "."}`; }
+    const live = openLog(day);
+    const actions = live
+      ? [{ id: "repondre", label: "Répondre", primary: true }, { id: "remplacer", label: "Changer l'exercice" }, { id: "vu", label: coachWord }]
+      : [{ id: "repondre", label: "Répondre", primary: true }, { id: "vu", label: coachWord }, { id: "ouvrir", label: "Ouvrir la fiche" }];
+    out.push(card(c, "securite", `c-sec-pain-${c.id}-${date}-${p.zone}`, `${first} a mal ${zoneAu(p.zone)} (${p.score}/10)`, why, cap(pAt), actions,
+      { kind: "douleur", date, zone: p.zone, score: p.score, logId: live ? live.id : subs.length ? subs[0].logId : undefined, subs: subs.map(s => ({ itemId: s.itemId, from: s.from, to: s.to })), alertId: `pain_${date}_${p.zone}`, ...(p.note ? { note: p.note } : {}) }));
+    break;
+  }
   if (consent.forme !== false) {
-    for (const date of [today, shift(today, -1)]) {
-      const day = days[date];
-      const p = painOf(day && day.readiness);
-      if (!p || p.score < R.painThreshold) continue;
-      const logs = logsOf(day);
-      const subs = logs.flatMap(l => arr(l.subs).filter(s => s && /douleur/i.test(s.why || "")).map(s => ({ ...s, logId: l.id })));
-      const pAt = arr(world.messages).filter(m => m && m.clientId === c.id && m.from === "app" && m.ref && m.ref.id === `pain_${date}_${p.zone}`).reduce((x, m) => Math.max(x, m.at), 0)
-        || (day.readiness && isNum(day.readiness.at) ? day.readiness.at : at(date, 9, 0, tz));
-      const during = logs.some(l => isNum(l.startedAt) && l.startedAt <= pAt && (!isNum(l.endedAt) || l.endedAt >= pAt));
-      const coachAlt = subs.filter(s => s.to);
-      let why = `Douleur signalée ${during ? "pendant la séance" : momentTxt(pAt, now, tz)}, au-dessus de ton seuil (${R.painThreshold}).`;
-      if (coachAlt.length) {
-        // L'exercice en cours d'abord, sinon le premier hors échauffement.
-        const doing = new Set(logs.flatMap(l => setsOf(l).map(x => x.itemId)));
-        const s = coachAlt.find(x => doing.has(x.itemId)) || coachAlt.find(x => { const e = getExercise(x.from); return !e || e.region !== "mobilite"; }) || coachAlt[0];
-        const swap = `${exName(s.from)} → ${low(exName(s.to))}${/prévue par/.test(s.why || "") ? ", l'alternative que tu as prévue" : ""}`;
-        why += coachAlt.length > 1 ? ` ${coachAlt.length} exercices remplacés, dont ${swap}.` : ` Exercice remplacé : ${swap}.`;
-      } else if (subs.length) why += " Exercice retiré, aucune alternative prévue.";
-      else why += date === today && !logs.some(countsForAgenda) ? " La séance du jour passe en mode prudent." : "";
-      if (p.note) { const t = cut(p.note.replace(/\s+/g, " "), 120); why += ` ${first} précise : « ${t} »${/[.!?…]$/.test(t) ? "" : "."}`; }
-      const live = openLog(day);
-      const actions = live
-        ? [{ id: "repondre", label: "Répondre", primary: true }, { id: "remplacer", label: "Changer l'exercice" }, { id: "vu", label: coachWord }]
-        : [{ id: "repondre", label: "Répondre", primary: true }, { id: "vu", label: coachWord }, { id: "ouvrir", label: "Ouvrir la fiche" }];
-      out.push(card(c, "securite", `c-sec-pain-${c.id}-${date}-${p.zone}`, `${first} a mal ${zoneAu(p.zone)} (${p.score}/10)`, why, cap(pAt), actions,
-        { kind: "douleur", date, zone: p.zone, score: p.score, logId: live ? live.id : subs.length ? subs[0].logId : undefined, subs: subs.map(s => ({ itemId: s.itemId, from: s.from, to: s.to })), alertId: `pain_${date}_${p.zone}`, ...(p.note ? { note: p.note } : {}) }));
-      break;
-    }
     const lp = longPain(days, today);
     if (lp) {
       const n = gap(lp.since, today) + 1;
@@ -296,18 +300,26 @@ function cardsFor(world, c, now, msgsBy) {
         [{ id: "feliciter", label: "Féliciter", primary: true }, { id: "vu", label: "Vu" }], { kind: "regularite", weeks: st }));
     }
   }
-  // ---------- 7. Activité : forfait qui se termine
+  // ---------- 7. Activité : forfait qui se termine, terminé ou dépassé. Les séances faites au-delà du forfait sont dites
+  // telles quelles (dues, jamais plafonnées). Terminé : autre carte que « bientôt fini » (un « Vu » sur l'une ne cache
+  // pas l'autre) ; un renouvellement (nouveau `start`) en fait de nouvelles.
   if (b && b.formula === "forfait" && isNum(b.sessionsTotal) && b.sessionsTotal > 0) {
+    const total = b.sessionsTotal;
     const used = isNum(b.sessionsUsed) ? b.sessionsUsed : 0;
-    const left = b.sessionsTotal - used;
+    const left = total - used;
+    const over = Math.max(0, -left);
     const sc = scheduleOf(program);
-    const perWeek = sc.mode === "fixe" ? sc.days.length : sc.perWeek || 2;
+    const perWeek = Math.max(1, sc.mode === "fixe" ? sc.days.length : sc.perWeek || 2);
     const end = shift(today, Math.max(0, Math.ceil((Math.max(0, left) / perWeek) * 7)));
     if (left <= 0 || (left <= 3 && gap(today, end) <= 14)) {
-      out.push(card(c, "activite", `c-act-forfait-${c.id}-${b.start}`, `Forfait ${deNom(first)} : ${left > 0 ? `${left} ${left > 1 ? "séances restantes" : "séance restante"}` : "terminé"}`,
-        `${used > b.sessionsTotal ? `${used} séances utilisées pour un forfait de ${b.sessionsTotal}.` : `${used} ${used > 1 ? "séances" : "séance"} sur ${b.sessionsTotal} ${used > 1 ? "utilisées" : "utilisée"}.`}${left > 0 ? ` ${endDot(`À ce rythme, fin vers le ${fmtDM(end)}`)}` : " Pense au renouvellement."}`,
-        cap(at(today, 6, 0, tz)), [{ id: "relancer", label: "Préparer un rappel", primary: true }, { id: "vu", label: "Vu" }, { id: "plus_tard", label: "Plus tard" }],
-        { kind: "forfait", remaining: left, total: b.sessionsTotal, endsAround: end }));
+      const usedTxt = `${plural(used, "séance")} sur ${total} ${used > 1 || used === 0 ? "utilisées" : "utilisée"}`;
+      const title = `Forfait ${deNom(first)} : ${left > 0 ? plural(left, "séance restante", "séances restantes") : over > 0 ? `${plural(over, "séance")} au-delà` : "terminé"}`;
+      const why = left > 0 ? `${usedTxt}. ${endDot(`À ce rythme, fin vers le ${fmtDM(end)}`)}`
+        : over > 0 ? `${used} séances faites pour un forfait de ${total} : ${plural(over, "séance")} au-delà du forfait, encore ${over > 1 ? "dues" : "due"}. Pense au renouvellement.`
+        : `${usedTxt}. Pense au renouvellement.`;
+      out.push(card(c, "activite", `c-act-forfait-${c.id}-${b.start}${left <= 0 ? "-fin" : ""}`, title, why, cap(at(today, 6, 0, tz)),
+        [{ id: "renouveler", label: "Renouveler le forfait", primary: true }, { id: "relancer", label: "Préparer un rappel" }, { id: "vu", label: "Vu" }],
+        { kind: "forfait", remaining: Math.max(0, left), total, used, over, endsAround: end }));
     }
   }
   return out;
@@ -606,11 +618,34 @@ export function draftFor(world, cardLike, now) {
         `Bonjour ${first}, petit rappel : le paiement de ${eur(ref.amount)} du ${fmtDM(ref.date)} est toujours en attente. Dis-moi si tu as besoin d'un autre moyen de paiement.`,
         `Salut ${first}, je crois que le règlement du ${fmtDM(ref.date)} (${eur(ref.amount)}) m'a échappé. Tu peux regarder quand tu as un moment ? Merci !`,
       ]);
-      const left = isNum(ref.remaining) ? ref.remaining : 0;
-      return pick([
-        `Salut ${first}, il te reste ${plural(Math.max(0, left), "séance")} sur ton forfait de ${num(ref.total, 0)}. On en reprend un pour la suite ?`,
-        `Bonjour ${first}, ton forfait arrive bientôt au bout (${plural(Math.max(0, left), "séance")} ${left > 1 ? "restantes" : "restante"}). Je te prépare le suivant ?`,
-      ]);
+      // Arrivée (« a rejoint ton suivi ») : son mot de bienvenue est déjà le premier message de son fil ; on enchaîne.
+      if (ref.kind === "arrivee") {
+        const prog = programFor(world, c.id);
+        if (!prog) return `Bienvenue dans ton suivi, ${first} ! Je prépare ton programme et je te fais signe dès qu'il est prêt.`;
+        return pick([
+          `Salut ${first}, ça y est, ton suivi commence ! Fais ta première séance quand tu veux et dis-moi comment elle s'est passée.`,
+          `Bienvenue dans ton suivi, ${first} ! Ton programme « ${prog.name} » t'attend. Si tu as une question avant ta première séance, écris-moi ici.`,
+        ]);
+      }
+      if (ref.kind === "forfait") {
+        const of = isNum(ref.total) && ref.total > 0 ? `ton forfait de ${plural(ref.total, "séance")}` : "ton forfait";
+        const left = isNum(ref.remaining) ? Math.max(0, ref.remaining) : 0;
+        const over = isNum(ref.over) ? Math.max(0, ref.over) : 0;
+        if (over > 0) return pick([
+          `Salut ${first}, ${of} est terminé, et on a fait ${plural(over, "séance")} de plus depuis. On en reprend un pour la suite ?`,
+          `Bonjour ${first}, ${of} est bouclé depuis ${plural(over, "séance")}. Je te prépare le suivant ?`,
+        ]);
+        if (left <= 0) return pick([
+          `Salut ${first}, ${of} est terminé. On en reprend un pour continuer sur ta lancée ?`,
+          `Bonjour ${first}, ${of} est bouclé, bravo pour la régularité ! Je te prépare le suivant ?`,
+        ]);
+        return pick([
+          `Salut ${first}, il te reste ${plural(left, "séance")} sur ${of}. On en reprend un pour la suite ?`,
+          `Bonjour ${first}, ${of} arrive bientôt au bout (${plural(left, "séance restante", "séances restantes")}). Je te prépare le suivant ?`,
+        ]);
+      }
+      // Autres sujets (absence, fin de programme, départ) : un mot neutre, jamais un rappel d'argent.
+      return `Salut ${first} !`;
     }
     case "bilan": {
       const chk = arr(world.checkins).find(x => x && x.id === ref.checkinId);

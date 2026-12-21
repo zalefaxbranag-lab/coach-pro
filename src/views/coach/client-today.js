@@ -299,7 +299,9 @@ export function LogSessionSheet({ w, clientId, date, now, onClose, onDone }) {
   const b = client.billing || /** @type {any} */ ({});
   const total = Number.isFinite(b.sessionsTotal) ? b.sessionsTotal : 0;
   const used = Number.isFinite(b.sessionsUsed) ? b.sessionsUsed : 0;
-  const effect = b.formula === "forfait" && total > 0 ? `1 séance décomptée du forfait (${used + 1} sur ${total} après celle-ci).`
+  // Au-delà du forfait, on le dit (la séance est due), sans plafonner le compte.
+  const effect = b.formula === "forfait" && total > 0
+    ? `1 séance décomptée du forfait (${used + 1} sur ${total} après celle-ci)${used + 1 > total ? ` : ${plural(used + 1 - total, "séance")} au-delà, à régler` : ""}.`
     : b.formula === "seance" && b.price > 0 ? `Un paiement de ${eur(b.price)} est créé (séance à l'unité).` : "";
   /** @param {string} id @param {Partial<Row>} patch */
   const edit = (id, patch) => setRows(x => ({ ...x, [id]: { ...x[id], ...patch } }));

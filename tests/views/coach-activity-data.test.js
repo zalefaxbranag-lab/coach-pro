@@ -145,19 +145,64 @@ test("fin de mois : la période comparée est bornée (31 mars → 28 février)"
   assert.equal(a.prevTo, "2026-02-28");
 });
 
-test("export CSV : paiements de l'année, triés, statut réel", () => {
+test("export CSV : livre des recettes de l'année (échéance, encaissé le), triés, statut réel", () => {
   const rows = paymentRows(/** @type {any} */ (world()), NOW, "client");
-  assert.deepEqual(rows[0], ["Date", "Client", "Libellé", "Montant (€)", "Statut"]);
+  assert.deepEqual(rows[0], ["Échéance", "Encaissé le", "Client", "Libellé", "Montant (€)", "Statut"]);
   assert.equal(rows.length, 1 + 8, "8 paiements en 2026 (celui d'Emma date de 2025)");
-  assert.deepEqual(rows[1], ["01/10/2026", "Alice Aubert", "Paiement a10", 120, "Payé"]);
-  const late = rows.find(r => r[2] === "Paiement b12");
+  // Paiements notés avant `paidOn` : encaissés à leur échéance.
+  assert.deepEqual(rows[1], ["01/10/2026", "01/10/2026", "Alice Aubert", "Paiement a10", 120, "Payé"]);
+  const late = rows.find(r => r[3] === "Paiement b12");
   assert.ok(late);
-  assert.equal(late[4], "En retard");
-  const waiting = rows.find(r => r[2] === "Paiement d2");
+  assert.equal(late[1], "", "pas encore encaissé : pas de date d'encaissement");
+  assert.equal(late[5], "En retard");
+  const waiting = rows.find(r => r[3] === "Paiement d2");
   assert.ok(waiting);
-  assert.equal(waiting[4], "En attente");
+  assert.equal(waiting[5], "En attente");
   const csv = toCSV(rows);
-  assert.ok(csv.includes("01/10/2026;Alice Aubert;Paiement a10;120;Payé"));
+  assert.ok(csv.startsWith("\ufeffÉchéance;Encaissé le;Client;Libellé;Montant (€);Statut\r\n"), "BOM, « ; », fin de ligne Excel");
+  assert.ok(csv.includes("01/10/2026;01/10/2026;Alice Aubert;Paiement a10;120;Payé"));
+});
+
+test("encaissé : compté au jour de l'encaissement (paidOn), l'attendu et les retards restent sur l'échéance", () => {
+  // Scénario de la revue : 5 janvier 2027, Thomas doit 150 € échus le 24 décembre ; « Marquer payé » ce jour-là.
+  const now = tsAt("2027-01-05", 10, 0, TZ);
+  const w = /** @type {any} */ (world());
+  w.clients.push(client({ id: "t", firstName: "Thomas", lastName: "Roy", billing: { formula: "mensuel", price: 150, start: "2026-06-24", nextDue: "2027-01-24",
+    payments: [pay("t12", "2026-12-24", 150, "en_attente")] } }));
+  const before = activityOf(w, now);
+  assert.deepEqual(before.late.map(l => l.payment.id), ["b12", "d2", "t12"]);
+  const n = /** @type {any} */ (E.markPaid(w, { clientId: "t", paymentId: "t12" }, now));
+  const p = n.clients.find((/** @type {any} */ c) => c.id === "t").billing.payments[0];
+  assert.deepEqual([p.date, p.paidOn], ["2026-12-24", "2027-01-05"]);
+  const after = activityOf(n, now);
+  assert.equal(after.paidMonth - before.paidMonth, 15000, "« Encaissé ce mois » (janvier) : +150 €");
+  assert.deepEqual(after.months.map(m => m.paid).slice(0, -1), before.months.map(m => m.paid).slice(0, -1), "la barre de décembre ne bouge pas");
+  assert.equal(after.months.at(-1)?.paid, before.months.at(-1)?.paid + 15000);
+  assert.equal(after.ytd - before.ytd, 15000, "chiffre d'affaires 2027 (seuils)");
+  assert.deepEqual(after.late.map(l => l.payment.id), ["b12", "d2"], "Thomas n'est plus en retard");
+  // Livre des recettes : dans 2027 (encaissement), plus dans 2026 (échéance).
+  const r27 = paymentRows(n, now).find(r => r[3] === "Paiement t12");
+  assert.deepEqual(r27, ["24/12/2026", "05/01/2027", "Thomas Roy", "Paiement t12", 150, "Payé"]);
+  assert.equal(paymentRows(n, tsAt("2026-12-31", 12, 0, TZ)).some(r => r[3] === "Paiement t12"), false, "encaissé en 2027 : pas dans 2026");
+  assert.ok(paymentRows(w, tsAt("2026-12-31", 12, 0, TZ)).some(r => r[3] === "Paiement t12"), "pas encore payé : dans l'année de son échéance");
+});
+
+test("encaissé d'avance ou en retard : le mois de l'encaissement, pas celui de l'échéance", () => {
+  const w = /** @type {any} */ (world());
+  // Alice paie le 28 novembre l'échéance du 1er décembre ; Farid paie aujourd'hui son échéance du 28 décembre.
+  w.clients[0].billing.payments[2] = { ...pay("a12", "2026-12-01", 120), paidOn: "2026-11-28" };
+  w.clients[5].billing.payments = [{ ...pay("f12", "2026-12-28", 100), paidOn: TODAY }];
+  const a = activityOf(w, NOW);
+  assert.deepEqual(a.months.map(m => m.paid), [0, 0, 0, 12000, 78000, 15000], "novembre : +120 € ; décembre : −120 € (Alice) +100 € (Farid)");
+  assert.equal(a.paidMonth, 15000);
+  assert.equal(a.paidPrev, 66000, "du 1er au 20 novembre : le 28 novembre n'y est pas");
+  assert.equal(a.expected, 14000, "Farid a payé d'avance : reste Bruno (90 €) et David (50 €)");
+  const rows = paymentRows(w, NOW);
+  assert.deepEqual(rows.find(r => r[3] === "Paiement f12"), ["28/12/2026", "20/12/2026", "Farid Fort", "Paiement f12", 100, "Payé"]);
+  // Tri par jour d'encaissement (sinon par échéance) : le paiement d'Alice du 1er décembre se range au 28 novembre.
+  assert.deepEqual(rows.slice(1, 6).map(r => r[3]), ["Paiement a10", "Paiement a11", "Paiement b11", "Paiement c11", "Paiement a12"]);
+  const days = rows.slice(1).map(r => (r[1] || r[0]).toString().split("/").reverse().join("-"));
+  assert.deepEqual(days, [...days].sort(), "trié par jour d'encaissement (sinon d'échéance)");
 });
 
 test("monde vide ou abîmé : aucun plantage, aucun NaN", () => {

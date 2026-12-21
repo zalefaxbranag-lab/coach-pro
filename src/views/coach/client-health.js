@@ -4,7 +4,7 @@ import { html, useMemo } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtShort, fmtLong, dayKey, addDays } from "../../lib/dates.js";
-import { ackHealth, daysOf, todayOf, tzOf, painOf } from "../../engine/index.js";
+import { ackHealth, daysOf, todayOf, tzOf, painOf, rulesOf } from "../../engine/index.js";
 import { HEALTH_QUESTIONS } from "../../domain/health.js";
 import { zoneLabel } from "../../domain/zones.js";
 import { Notice, Check, Status } from "../../ui/components.js";
@@ -26,17 +26,19 @@ export function HealthSection({ w, client, now }) {
   const consent = client.consent || /** @type {any} */ ({});
   const today = todayOf(client, now);
   const yes = HEALTH_QUESTIONS.filter(q => h.answers && h.answers[q.id] === true);
+  const threshold = rulesOf(w).painThreshold;
+  const shared = consent.forme !== false;
+  // Forme non partagée : seules les douleurs à partir du seuil, transmises pour sa sécurité (carte Sécurité).
   const pains = useMemo(() => {
-    if (consent.forme === false) return [];
     const days = daysOf(w, client.id);
     const out = [];
     for (let i = 0; i < 21; i++) {
       const key = addDays(today, -i);
       const p = painOf(days[key] && days[key].readiness);
-      if (p && p.score > 0) out.push({ date: key, zone: p.zone, score: p.score });
+      if (p && p.score > 0 && (shared || p.score >= threshold)) out.push({ date: key, zone: p.zone, score: p.score });
     }
     return out.slice(0, 8);
-  }, [w, client.id, today, consent.forme]);
+  }, [w, client.id, today, shared, threshold]);
   const ack = () => {
     const t = Date.now();
     const token = store.update(`Avis médical vu avec ${first}`, x => ackHealth(x, { clientId: client.id }, t));
@@ -75,14 +77,14 @@ export function HealthSection({ w, client, now }) {
 
     <div class="stack" style="--gap:8px">
       <h3 class="ca-h4">Douleurs des 3 dernières semaines</h3>
-      ${consent.forme === false ? html`<${NotShared} text=${`${first} ne partage pas sa forme du jour.`} />`
-        : pains.length ? html`<ul class="list plain">
+      ${!shared && html`<${NotShared} text=${`${first} ne partage pas sa forme du jour : tu ne reçois que ses douleurs à partir de ton seuil (${threshold}/10), pour sa sécurité.`} />`}
+      ${pains.length ? html`<ul class="list plain">
           ${pains.map(p => html`<li key=${p.date} class="row">
-            <span class=${`tile ${p.score >= 6 ? "danger" : "warn"}`} aria-hidden="true"><${Icon} name="activity" /></span>
+            <span class=${`tile ${p.score >= threshold ? "danger" : "warn"}`} aria-hidden="true"><${Icon} name="activity" /></span>
             <span class="grow stack" style="--gap:2px"><span class="title clamp1">${zoneLabel(p.zone)}</span><span class="subline">${fmtShort(p.date)}</span></span>
             <span class="ca-score tnum">${p.score}/10</span>
           </li>`)}
-        </ul>` : html`<p class="small muted">Aucune douleur signalée.</p>`}
+        </ul>` : shared ? html`<p class="small muted">Aucune douleur signalée.</p>` : null}
     </div>
   </div>`;
 }
