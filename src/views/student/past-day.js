@@ -21,7 +21,7 @@ import { NumField, PainScale, TWICE_MS } from "./session-ui.js";
 import { painWord } from "./session-plan.js";
 import { CHEST } from "./session-sheets.js";
 import { HistorySheet } from "./sessions-sheets.js";
-import { ENERGY, NO_FOOD, NO_GUILT, SLEEP, mealSubline, readinessWords, weighCheck, weighShown } from "./today-parts.js";
+import { ENERGY, MealAsk, NO_GUILT, SLEEP, mealQuestion, mealSubline, readinessWords, weighCheck, weighShown } from "./today-parts.js";
 import { LateSheet, useReveal } from "./past-session.js";
 import { didIt, ofPast, pastTitle, weighNear } from "./past-words.js";
 
@@ -221,7 +221,8 @@ function WeighEdit({ me, w, date, today, day, onDone }) {
   };
   return html`<div class="stack" style="--gap:10px">
     <div class="sa-weigh">
-      <${NumField} value=${val} onChange=${(/** @type {number} */ v) => { setVal(v); setCheck(null); }} step=${0.1} min=${0} max=${9999} unit="kg" label=${`Poids ${ofPast(date, today)}`} decimals=${1} placeholder="—" from=${near ?? 70} />
+      <${NumField} value=${val} onChange=${(/** @type {number} */ v) => { setVal(v); setCheck(null); }} step=${0.1} min=${0} max=${9999} unit="kg" label=${`Poids ${ofPast(date, today)}`} decimals=${1} placeholder="—" from=${near ?? 70}
+        onBad=${() => { setVal(null); setCheck(null); }} />
       <${Button} icon="check" onClick=${save}>Noter<//>
     </div>
     ${check && html`<${Notice} tone="warn" icon="scale" action=${html`<div class="hstack wrap" style="--gap:8px">
@@ -240,15 +241,15 @@ function MealsEdit({ me, date, today, meals }) {
   const toast = useToast();
   const [text, setText] = useState("");
   const [moment, setMoment] = useState(/** @type {string|null} */ (null));
-  const [check, setCheck] = useState(/** @type {{ text: string, status: string }|null} */ (null));
+  const [check, setCheck] = useState(/** @type {import("./today-parts.js").MealDoubt|null} */ (null));
   const per = E.nutritionModeOf(me) === "macros" ? "macros" : E.nutritionModeOf(me) === "calories" ? "kcal" : "rien";
   /** @param {boolean} [anyway] */
   const add = (anyway = false) => {
     const t = text.trim();
     if (!t) return;
-    const c = E.mealCheck(t);
-    if (c.status === "vide" || (c.status === "inconnu" && !anyway)) { haptic("warn"); setCheck({ text: t, status: c.status }); return; }
-    const at = Date.now();
+    const q = mealQuestion(t, per !== "rien", anyway); // les mêmes questions qu'aujourd'hui (EQ-24, VE-11)
+    if (q) { haptic("warn"); setCheck(q); return; }
+    const c = E.mealCheck(t), at = Date.now();
     const token = store.update("Repas noté", x => E.logPastMeal(x, { clientId: me.id, date, text: t, ...(moment ? { moment } : {}) }, at));
     if (!token) { setCheck({ text: t, status: "vide" }); return; }
     haptic("ok");
@@ -273,8 +274,7 @@ function MealsEdit({ me, date, today, meals }) {
     <div class="sa-zones" role="group" aria-label="À quel moment ?">
       ${Object.entries(E.MEAL_MOMENTS).map(([k, v]) => html`<${Chip} key=${k} pressed=${moment === k} onClick=${() => { haptic("tick"); setMoment(moment === k ? null : k); }}>${v}<//>`)}
     </div>
-    ${pending && html`<div class="sc-mealcheck" role="alert"><span>${NO_FOOD}</span>
-      ${pending.status === "inconnu" && html`<button type="button" class="sa-link" onClick=${() => add(true)}>Noter quand même</button>`}</div>`}
+    <${MealAsk} q=${pending} onYes=${() => add(true)} />
     <div><${Button} size="s" icon="plus" onClick=${() => add(false)} disabled=${!text.trim()}>Noter ce repas<//></div>
   </div>`;
 }

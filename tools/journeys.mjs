@@ -3643,8 +3643,9 @@ J("E23", "élève", "Repas et pesée selon le partage : « Léa ne les voit pas 
     ok(m.includes(pizza), `repas réécrit : ${JSON.stringify(m)}`);
     await t.shot("1-repas");
   });
-  await t.step("« Partager avec Léa » → « Léa voit tes repas » ; « Annuler » → de nouveau rien que pour elle", async () => {
+  await t.step("« Partager avec Léa » → « Seulement la suite » → « Léa voit tes repas » ; « Annuler » → de nouveau rien que pour elle", async () => {
     await t.tap(/^Partager avec Léa$/);
+    await t.tap(/^Seulement la suite/); // ses repas d'avant restent pour elle, sauf si elle choisit de les montrer (VE-10)
     await t.toast(/Léa voit maintenant tes repas/);
     await t.see(/Léa voit tes repas, sans chiffres\./);
     ok((await consent()).nutrition === true, "partage des repas non enregistré");

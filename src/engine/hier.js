@@ -23,6 +23,7 @@ import { effortWordLow } from "./words.js";
 import { painOf, isSeverePain, zoneAu } from "./readiness.js";
 import { rapidLoss } from "./metrics.js";
 import { MEAL_MOMENTS } from "./nutrition.js";
+import { coachDays } from "./shared.js";
 import { patchLog, settle } from "./settle.js";
 import { releaseSession } from "./charges.js";
 import { addMessage, arr, newId } from "./ops.js";
@@ -369,8 +370,9 @@ export const setPastWeight = safe((w, a, now) => {
     if (a.date < today) n = setDay(n, c.id, a.date, d => ({ ...d, weight: { ...is, late: now } }));
   }
   const r = back(w, n, c, a.date, now);
-  if (!was || !c.consent || c.consent.corps === false) return r;
-  const seen = (/** @type {World} */ x) => JSON.stringify([rapidLoss(daysOf(x, c.id), today), arr(x.decisions).filter(d => d && d.clientId === c.id && d.kind === "calories" && d.status === "proposee").map(d => [d.id, d.title])]);
+  // Ce que le coach avait sous les yeux : jamais une pesée privée, ni celle d'une période restée privée (VE-10).
+  if (!c.consent || !(coachDays(c, daysOf(w, c.id))[a.date] || {}).weight) return r;
+  const seen = (/** @type {World} */ x) => JSON.stringify([rapidLoss(coachDays(c, daysOf(x, c.id)), today), arr(x.decisions).filter(d => d && d.clientId === c.id && d.kind === "calories" && d.status === "proposee").map(d => [d.id, d.title])]);
   return seen(w) === seen(r) ? r : tell(r, c, a.date, `${c.firstName || "Ton élève"} a corrigé sa pesée du ${fmtLong(a.date)}.`, now);
 });
 

@@ -118,6 +118,38 @@ test("VE-10 partage redonné : seulement la suite par défaut, « tout » si l'�
   assert.equal(nad(quick).consent.priv, undefined);
 });
 
+test("VE-10 et « Hier » : corriger après coup une pesée ou un repas d'une période privée ne les montre pas, et ne prévient pas le coach", () => {
+  let w = weigh(nadia({ nutrition: "calories" }), MON, 28, i => 70 - (i * 0.95) / 7); // perte rapide, partagée jusque-là
+  w = E.setConsent(w, { clientId: "nadia", scope: "corps", value: false }, T(addDays(MON, 28), 6));
+  w = E.setConsent(w, { clientId: "nadia", scope: "nutrition", value: false }, T(addDays(MON, 28), 6));
+  w = E.logMeal(weigh(w, addDays(MON, 28), 4, i => 66 - i * 0.1), { clientId: "nadia", text: "pâtes" }, T(addDays(MON, 29), 13));
+  const back = T(addDays(MON, 32), 9);
+  for (const scope of /** @type {const} */ (["corps", "nutrition"])) w = E.setConsent(w, { clientId: "nadia", scope, value: true }, back);
+  const seen = (/** @type {World} */ x, /** @type {number} */ d) => (E.coachDaysOf(x, "nadia")[addDays(MON, d)] || {}), msgs = w.messages.length;
+  const fixed = E.setPastWeight(w, { clientId: "nadia", date: addDays(MON, 30), kg: 60 }, T(addDays(MON, 33), 9));
+  assert.equal(E.daysOf(fixed, "nadia")[addDays(MON, 30)].weight?.kg, 60, "corrigée chez elle");
+  assert.equal(seen(fixed, 30).weight, undefined, "toujours privée chez Léa");
+  assert.equal(E.hiddenCount(nad(fixed), E.daysOf(fixed, "nadia"), "corps"), 4);
+  assert.equal(fixed.messages.length, msgs, "« Nadia a corrigé sa pesée du … » ne part pas pour une pesée privée");
+  const meal = E.logPastMeal(w, { clientId: "nadia", date: addDays(MON, 31), text: "une pizza" }, T(addDays(MON, 33), 9));
+  assert.deepEqual([E.daysOf(meal, "nadia")[addDays(MON, 31)].meals?.length, seen(meal, 31).meals], [1, undefined]);
+  // Partagée avant de couper : corrigée après, elle se voit toujours, et le coach est averti si son alerte change.
+  const shared = E.setPastWeight(w, { clientId: "nadia", date: addDays(MON, 27), kg: 69 }, T(addDays(MON, 33), 9));
+  assert.equal(seen(shared, 27).weight?.kg, 69);
+  // Le jour même : l'heure décide, ce qui est noté après avoir repartagé se voit.
+  assert.equal(seen(E.logWeight(w, { clientId: "nadia", kg: 65 }, T(addDays(MON, 32), 20)), 32).weight?.kg, 65);
+});
+
+test("C09 et « Hier » : une pesée corrigée ne fait jamais naître deux propositions de calories", () => {
+  // Deux bilans pas encore validés ; la pesée qui cachait le plateau est corrigée : une seule proposition, celle du dernier.
+  let w = plateau({}, i => (i === 20 ? 66.5 : 70));
+  w = E.syncWorld(weeksOf(weigh(w, DUE, 7, () => 70), 1, {}, DUE), T(addDays(DUE, 7), 9));
+  const pending = () => w.checkins.filter(c => c.clientId === "nadia" && c.status === "a_valider").length;
+  assert.ok(pending() >= 2);
+  const x = E.setPastWeight(w, { clientId: "nadia", date: addDays(DUE, 1), kg: 70.1 }, T(addDays(DUE, 7), 10));
+  assert.ok(decs(x, "calories").length <= 1, JSON.stringify(decs(x, "calories").map(d => d.id)));
+});
+
 test("VE-10 couper le partage : la proposition qui cite le poids tombe, le bilan validé et les reçus se taisent, et rien n'est effacé", () => {
   let w = plateau();
   const [cal] = decs(w, "calories");
@@ -541,6 +573,10 @@ test("VE-11 dictée : les mêmes questions que les écrans, une ligne à la fois
   assert.match(ask({ type: "poids", kg: 56 }), /^56 kg, vraiment \? Ta dernière pesée : 65 kg\. Coche si c'est bien ça\.$/);
   assert.match(sp(doubtOf({ type: "poids", kg: 56 }, o)?.yes), /Tu as dit oui\.$/);
   assert.equal(ask({ type: "poids", kg: 64.6 }), "");
+  // « Hier je pesais 65 » : comparée aux jours autour, pas à la pesée fausse d'hier qu'elle corrige.
+  const wrong = E.logWeight(w, { clientId: "nadia", kg: 58 }, T(date, 8)), late = { ...o, w: wrong, ctx: /** @type {any} */ ({ date: addDays(date, 1) }) };
+  assert.equal(doubtOf({ type: "poids", kg: 65, day: { date } }, late), null);
+  assert.match(sp(doubtOf({ type: "poids", kg: 65 }, late)?.ask), /Ta dernière pesée : 58 kg/);
   assert.match(ask({ type: "serie", itemId: "i1", exerciseId: "squat-goblet", sets: 3, reps: 10, kg: 200 }), /^200 kg.*vraiment \? Il était prévu/);
   assert.match(ask({ type: "serie", itemId: "i1", exerciseId: "squat-goblet", sets: 3, reps: 100, kg: 12 }), /^100 répétitions, vraiment \? Il en était prévu 12\./);
   assert.equal(ask({ type: "serie", itemId: "i1", exerciseId: "squat-goblet", sets: 3, reps: 10, kg: 14 }), "");

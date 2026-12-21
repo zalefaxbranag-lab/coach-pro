@@ -172,6 +172,8 @@ function settleProposals(before, w, clientId, from, now) {
   const c = clientOf(w, clientId), p = programFor(w, clientId);
   if (!c || !p) return w;
   let n = w;
+  // Calories et volume : une seule proposition de chaque, celle du dernier bilan (`supersede`, proposals.js).
+  const last = arr(w.checkins).reduce((m, k) => (k && k.clientId === clientId && isKey(k.week) && k.week > m ? k.week : m), "");
   for (const chk of arr(w.checkins)) {
     if (!chk || chk.clientId !== clientId || chk.status !== "a_valider" || !isKey(chk.week)) continue;
     // Une proposition lit la semaine revue et les trois d'avant (tendance du poids, semaines complètes).
@@ -189,7 +191,7 @@ function settleProposals(before, w, clientId, from, now) {
       if (cur && cur.status !== "proposee") continue;
       if (!b) { n = { ...n, decisions: arr(n.decisions).filter(d => d.id !== id) }; ids = ids.filter(x => x !== id); }
       else if (cur) n = patchDecision(n, id, { title: b.title, why: b.why, rule: b.rule, data: b.data });
-      else { n = proposalDecision(n, clientId, b, chk.week, now); ids = [...ids, id]; }
+      else if (chk.week === last || kind === "semaine_allegee") { n = proposalDecision(n, clientId, b, chk.week, now); ids = [...ids, id]; }
     }
     if (ids !== chk.proposals) n = { ...n, checkins: arr(n.checkins).map(x => (x === chk ? { ...chk, proposals: ids } : x)) };
   }
