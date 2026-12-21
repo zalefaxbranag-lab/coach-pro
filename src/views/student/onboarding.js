@@ -1,16 +1,17 @@
 // @ts-check
 /* Accueils de l'app élève.
-   - JoinFlow : l'élève invité par son coach est en ligne en 30 secondes (bienvenue → prénom → santé → partage →
-     prêt). Rien n'est enregistré avant la fin ; tout part en UN seul changement du monde.
+   - JoinFlow : l'élève invité par son coach est en ligne en 2 minutes, pas plus (bienvenue → prénom → santé → partage
+     → c'est parti). Le monde ne change qu'à la fin, en UN seul changement ; d'ici là, un brouillon sur ce téléphone
+     (join-draft.js) et une entrée d'historique par étape : recharger ou faire « retour » ne fait rien perdre.
    - SoloOnboarding : « Je m'entraîne seul » (prénom → objectif → expérience → rythme → matériel → santé →
      programme → couleur). Les données restent sur le téléphone ; le monde solo est construit par
      onboarding-solo.js (pur, testé). */
-import { html, useEffect, useMemo, useRef, useState } from "../../lib/html.js";
+import { html, useEffect, useLayoutEffect, useMemo, useRef, useState } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { store, useWorld } from "../../lib/store.js";
 import { isUnavailable } from "../../lib/idb.js";
 import * as E from "../../engine/index.js";
-import { Badge, Button, Card, Chip, Empty, Input, Notice } from "../../ui/components.js";
+import { Badge, Button, Card, Chip, Empty, Field, Input, Notice } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { UNAVAILABLE_LEAD } from "../../ui/app-overlays.js";
@@ -22,15 +23,18 @@ import { HEALTH_IDS, HEALTH_INTRO, HEALTH_OK, splitForm, formFlagged, healthAdvi
 import { GOALS, programSummary, sessionMinutes, itemsOf } from "../../domain/program.js";
 import { initials, clean, cap, plural } from "../../lib/format.js";
 import { dayName, fmtDayRel, weekday } from "../../lib/dates.js";
-import { FlowFrame, Chrono, StepTitle, BigChoice } from "./onboarding-flow.js";
+import { FlowFrame, Chrono, StepTitle, BigChoice, PendingButton, pointTo, HOLD_MS } from "./onboarding-flow.js";
 import { HealthQuestions, HealthAdvice, allAnswered, answeredCount, zonesAsked } from "./health-questions.js";
 import { ScopeRow } from "./privacy-rows.js";
-import { TOGGLE_SCOPES, consentPreset, formeSafety, sharedSummary, scopeOf } from "./privacy-scopes.js";
+import { TOGGLE_SCOPES, consentPreset, formeSafety, laterAsk, sharedSummary, scopeOf } from "./privacy-scopes.js";
 import {
   buildSoloWorld, recommendTemplates, equipmentOf, EXPERIENCE, GOAL_ICON, EQUIP_CHOICES, EQUIP_EXTRAS, equipLabel,
 } from "./onboarding-solo.js";
 import { agree, fmtChrono, lowerFirst, NB } from "./settings-words.js";
 import { welcomeOf } from "../shared/invite-link.js";
+import { usePresenting } from "../shared/live-controls.js";
+import { readJoinDraft, saveJoinDraft, clearJoinDraft, joinStepFor } from "./join-draft.js";
+import { InstallSheet, useInstallWay } from "./install-help.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -121,26 +125,77 @@ export function joinWorld(w0, a, now) {
    ================================================================================================================ */
 
 const JOIN_STEPS = ["Bienvenue", "Ton prénom", "Ta santé", "Ce que ton coach voit", "C'est parti"];
+/** Étape « Ce que ton coach voit » : un accord se lit ; « J'ai lu, continuer » attend un peu plus (ED-03). */
+const SHARE_HOLD_MS = 800;
+/** Aide sous le champ du prénom (ED-34) : la limite est dite avant, jamais découverte en coupant le prénom. */
+export const NAME_HINT = "Ton prénom suffit (40 caractères au plus).";
+
+/**
+ * Amène à la première question santé sans réponse (bouton « Encore N réponses pour continuer »).
+ * @param {HealthForm} form
+ */
+function showMissing(form) {
+  const id = HEALTH_IDS.find(q => !isAnswered(form[q]));
+  if (!id || typeof document === "undefined") return;
+  const el = /** @type {HTMLElement|null} */ (document.querySelector(`.sc-flow [data-q="${id}"]`));
+  pointTo(el, el ? /** @type {HTMLElement|null} */ (el.querySelector(".sc-yn")) : null);
+}
 
 /** @param {{ base: string, clientId: string }} props */
 export function JoinFlow({ base, clientId }) {
   const w = useWorld();
   const nav = useNav();
   const toast = useToast();
+  // Le chrono et « Prête en 48 s » servent la démonstration du coach (mode présentation), jamais l'élève (ED-21).
+  const presenting = usePresenting();
   const me = w.clients.find(c => c.id === clientId) || null;
   const t0 = useRef(Date.now());
-  const [step, setStep] = useState(0);
-  const [dir, setDir] = useState(1);
+  // Brouillon de cet élève (rechargement, « retour », lien rouvert) : relu une fois, à l'ouverture (ED-08).
+  const [draft] = useState(() => readJoinDraft(clientId));
   // Prénom provisoire (« Nouvel élève », invitation sans prénom) : champ vide, l'élève écrit le sien.
   const provisional = !!me && me.provisionalName === true;
-  const [name, setName] = useState(me && !provisional ? me.firstName : "");
-  const [answers, setAnswers] = useState(/** @type {HealthForm} */ ({}));
-  const [zones, setZones] = useState(/** @type {string[]} */ ([]));
-  const [share, setShare] = useState(() => consentPreset(me ? me.level : undefined));
+  const [name, setName] = useState(() => (draft ? draft.name : me && !provisional ? me.firstName : ""));
+  const [answers, setAnswers] = useState(/** @type {HealthForm} */ (draft ? draft.answers : {}));
+  const [zones, setZones] = useState(/** @type {string[]} */ (draft ? draft.zones : []));
+  const [share, setShare] = useState(() => ({ ...consentPreset(me ? me.level : undefined), ...(draft ? draft.share : {}) }));
   const [sec, setSec] = useState(0);
   const [saving, setSaving] = useState(false);
+  const [installOpen, setInstallOpen] = useState(false);
+  const installWay = useInstallWay();
+  const lastGo = useRef({ to: -1, at: 0 });
+  // Chaque étape est une entrée de l'historique (`?e=2`) : « retour » (bouton, geste, Android) ramène à l'étape d'avant.
+  // Ouverture sans étape dans l'adresse avec un brouillon : on reprend à son étape (`boot`, le temps de refaire
+  // l'historique des étapes d'avant).
+  const [boot, setBoot] = useState(() => (nav.params.e === undefined && draft && draft.step > 0 ? draft.step : -1));
+  const want = boot >= 0 ? boot : nav.params.e === undefined ? 0 : Number(nav.params.e);
+  const step = joinStepFor(want, { name, answers });
+  // Sens de la transition : seulement quand l'étape change (le reste du temps, la classe ne bouge pas).
+  const motion = useRef({ step, dir: 1, resumeAt: draft && draft.step > 0 ? step : -1 });
+  if (motion.current.step !== step) motion.current = { step, dir: step > motion.current.step ? 1 : -1, resumeAt: -1 };
   const stepNow = useMemo(() => Date.now(), [step]);
   const first = useMemo(() => (me ? firstSession(w, me, stepNow) : null), [w, me, stepNow]);
+  /** @param {number} n */
+  const pathOf = n => (n > 0 ? `${base}?e=${n}` : base);
+
+  // Reprise : l'historique des étapes d'avant est refait, pour que « retour » y mène ; l'étape reprise reste montrée
+  // jusqu'à ce que l'adresse la porte.
+  useLayoutEffect(() => {
+    if (boot < 0) return;
+    for (let i = 1; i <= step; i++) nav.go(pathOf(i));
+  }, []);
+  // Adresse alignée sur l'étape montrée (étape demandée pas encore permise : prénom ou réponses manquants).
+  const urlStep = nav.params.e === undefined ? 0 : Number(nav.params.e);
+  useEffect(() => {
+    if (boot >= 0) { if (urlStep === step) setBoot(-1); return; }
+    if (urlStep !== step) nav.go(pathOf(step), { replace: true });
+  }, [boot, urlStep, step]);
+  // Brouillon gardé à chaque réponse, dès que l'accueil a commencé (une fois parti de « Bienvenue »).
+  const started = useRef(!!draft);
+  if (step > 0) started.current = true;
+  useEffect(() => {
+    if (!me || !started.current) return;
+    saveJoinDraft({ clientId, step, name, answers, zones, share, at: Date.now() });
+  }, [step, name, answers, zones, share]);
 
   if (!me) {
     return html`<div class="scroll"><div class="page top-safe">
@@ -154,13 +209,20 @@ export function JoinFlow({ base, clientId }) {
   const flagged = formFlagged(answers);
   const clearance = healthAdvice(answers, null).clearance;
   const last = JOIN_STEPS.length - 1;
+  const resumed = motion.current.resumeAt === step && step > 0;
 
   /** @param {number} n */
   const go = n => {
     const to = Math.max(0, Math.min(last, n));
+    if (to === step) return;
+    // Deuxième tap d'un double tap arrivé avant le nouvel écran : même demande, ignorée (une seule entrée d'historique).
+    const at = Date.now();
+    if (lastGo.current.to === to && at - lastGo.current.at < HOLD_MS) return;
+    lastGo.current = { to, at };
     if (to === last) setSec(Math.max(1, Math.round((Date.now() - t0.current) / 1000)));
-    setDir(to >= step ? 1 : -1);
-    setStep(to);
+    if (to > step) nav.go(pathOf(to));
+    else if (nav.canBack && to === step - 1) nav.back(pathOf(to));
+    else nav.go(pathOf(to), { replace: true });
   };
   const next = () => { haptic("tap"); go(step + 1); };
 
@@ -172,6 +234,7 @@ export function JoinFlow({ base, clientId }) {
     store.update("Bienvenue", w0 => joinWorld(w0, { clientId, firstName, answers, zones, share }, now), { undoable: false });
     const after = store.get().clients.find(c => c.id === clientId);
     if (after && after.invite && after.invite.joinedAt) {
+      clearJoinDraft();
       haptic("success");
       nav.go(base, { replace: true });
     } else {
@@ -200,14 +263,16 @@ export function JoinFlow({ base, clientId }) {
     </div>`;
     footer = html`
       <${Button} kind="primary" size="l" block iconRight="arrow-right" onClick=${next}>Commencer<//>
-      <p class="sc-foot-note">Moins d'une minute. Ni e-mail, ni mot de passe.</p>`;
+      <p class="sc-foot-note">2 minutes, pas plus. Ni e-mail, ni mot de passe.</p>`;
   } else if (step === 1) {
     const ok = !!clean(name, 40);
     body = html`
       <${StepTitle}>Comment <span class="sc-nowrap">veux-tu</span> qu'on <span class="sc-nowrap">t'appelle${NB}?</span><//>
       <p class="sc-lead">${provisional ? `${Coach} le verra dans ton suivi.` : `${Coach} a créé ton espace sous ce prénom. Tu peux le changer.`}</p>
-      <${Input} value=${name} onInput=${setName} maxLength=${40} label="Ton prénom" placeholder="Ton prénom"
-        autoComplete="given-name" enterKeyHint="next" onEnter=${() => ok && next()} class="sc-big-input" />
+      <${Field} hint=${NAME_HINT} class="sc-name-field">
+        <${Input} value=${name} onInput=${setName} maxLength=${40} label="Ton prénom" placeholder="Ton prénom"
+          autoComplete="given-name" enterKeyHint="next" onEnter=${() => ok && next()} class="sc-big-input" />
+      <//>
       <p class="sc-note"><${Icon} name="lock" />Pas d'e-mail ni de mot de passe${NB}: ton espace est déjà prêt.</p>`;
     footer = html`<${Button} kind="primary" size="l" block disabled=${!ok} onClick=${next}>Continuer<//>`;
   } else if (step === 2) {
@@ -218,8 +283,9 @@ export function JoinFlow({ base, clientId }) {
       <p class="sc-lead">${HEALTH_INTRO.replace("ton coach", coachName)}</p>
       <${HealthQuestions} form=${answers} onChange=${setAnswers} coach=${coach ? coach.firstName : null} idPrefix="join-hq"
         okText=${HEALTH_OK} zones=${zones} onZones=${setZones} />`;
-    footer = html`<${Button} kind="primary" size="l" block disabled=${!done} onClick=${next}>
-      ${done ? "Continuer" : `Encore ${plural(remaining(answers), "réponse")}`}<//>`;
+    footer = done
+      ? html`<${Button} kind="primary" size="l" block onClick=${next}>Continuer<//>`
+      : html`<${PendingButton} onShow=${() => showMissing(answers)}>Encore ${plural(remaining(answers), "réponse")} pour continuer<//>`;
   } else if (step === 3) {
     const showCycle = me.sex !== "M";
     body = html`
@@ -233,17 +299,19 @@ export function JoinFlow({ base, clientId }) {
         ${showCycle && html`<${ScopeRow} scope=${scopeOf("cycle")} on=${false} coach=${coachName}
           what="Rien n'est partagé." why=${`Si tu suis ton cycle dans Moi, c'est toi qui choisis ce que ${coachName} en voit.`}
           right=${html`<${Badge} icon="lock">Privé<//>`} />`}
-      </div>`;
-    footer = html`<${Button} kind="primary" size="l" block onClick=${next}>Continuer<//>`;
+      </div>
+      ${!share.corps && html`<p class="sc-note"><${Icon} name="scale" />${laterAsk(Coach)}</p>`}`;
+    footer = html`<${Button} kind="primary" size="l" block onClick=${next}>J'ai lu, continuer<//>`;
   } else {
     center = true;
-    const ready = `${agree(me.sex, "Prêt", "Prête", "Tout est prêt")} en ${fmtChrono(sec).replace(/ /g, NB)}`;
     const firstName = clean(name, 40) || me.firstName;
+    const ready = `${agree(me.sex, "Prêt", "Prête", "Tout est prêt")} en ${fmtChrono(sec).replace(/ /g, NB)}`;
     body = html`
       <div class="sc-hero">
         <div class="sc-done-mark" aria-hidden="true"><${Icon} name="check" stroke=${2.6} /></div>
-        <${StepTitle}>${ready}<//>
-        <p class="sc-lead">Bienvenue, ${firstName}. ${Coach} a tout préparé.</p>
+        ${presenting
+          ? html`<${StepTitle}>${ready}<//><p class="sc-lead">Bienvenue, ${firstName}. ${Coach} a tout préparé.</p>`
+          : html`<${StepTitle}>Bienvenue, ${firstName}${NB}!<//><p class="sc-lead">${Coach} a tout préparé.</p>`}
       </div>
       <div class="sc-first">
         <div class="eyebrow">${first ? "Ta première séance, quand tu veux" : "Ta première séance"}</div>
@@ -257,12 +325,16 @@ export function JoinFlow({ base, clientId }) {
       </div>
       <p class="sc-note"><${Icon} name="eye" />${Coach} voit${NB}: ${lowerFirst(sharedSummary({ ...share, seances: true, cycle: "rien" }))}. Le reste est privé.</p>
       ${flagged && html`<${HealthAdvice} form=${answers} coach=${coach ? coach.firstName : null} zones=${zones} title="Avant ta première séance" />`}`;
-    footer = html`<${Button} kind="primary" size="l" block loading=${saving} iconRight="arrow-right" onClick=${finish}>C'est parti<//>`;
+    footer = html`<${Button} kind="primary" size="l" block loading=${saving} iconRight="arrow-right" onClick=${finish}>C'est parti<//>
+      ${!presenting && installWay !== "deja" && html`<${Button} kind="ghost" block icon="smartphone" onClick=${() => setInstallOpen(true)}>Garde ${APP_NAME} sous la main<//>`}`;
   }
 
-  return html`<${FlowFrame} label=${`Accueil : ${JOIN_STEPS[step]}`} step=${step} count=${JOIN_STEPS.length} dir=${dir}
-    center=${center} onBack=${step > 0 ? () => go(step - 1) : null} footer=${footer}
-    aside=${step < last ? html`<${Chrono} start=${t0.current} />` : null}>${body}<//>`;
+  return html`<${FlowFrame} label=${`Accueil : ${JOIN_STEPS[step]}`} step=${step} count=${JOIN_STEPS.length} dir=${motion.current.dir}
+    center=${center} onBack=${step > 0 ? () => go(step - 1) : null} footer=${footer} hold=${step === 3 ? SHARE_HOLD_MS : HOLD_MS}
+    aside=${presenting && step < last ? html`<${Chrono} start=${t0.current} />` : null}>
+    ${resumed && html`<div class="sc-resume" role="status"><${Icon} name="rotate-ccw" />On reprend où tu en étais${NB}: tes réponses sont gardées.</div>`}
+    ${body}<//>
+  <${InstallSheet} open=${installOpen} onClose=${() => setInstallOpen(false)} coach=${coach ? coach.firstName : null} />`;
 }
 
 /* ================================================================================================================
@@ -371,8 +443,10 @@ export function SoloOnboarding({ base }) {
         <${StepTitle}>Comment <span class="sc-nowrap">t'appelles-tu${NB}?</span><//>
         <p class="sc-lead">Quelques questions, et ${APP_NAME} te propose un programme adapté.</p>
       </div>
-      <${Input} value=${name} onInput=${setName} maxLength=${40} label="Ton prénom" placeholder="Ton prénom"
-        autoComplete="given-name" enterKeyHint="next" onEnter=${() => ok && next()} class="sc-big-input" />
+      <${Field} hint=${NAME_HINT} class="sc-name-field">
+        <${Input} value=${name} onInput=${setName} maxLength=${40} label="Ton prénom" placeholder="Ton prénom"
+          autoComplete="given-name" enterKeyHint="next" onEnter=${() => ok && next()} class="sc-big-input" />
+      <//>
       <p class="sc-note"><${Icon} name="smartphone" />Tes données restent sur ce téléphone${NB}: ni compte, ni serveur.</p>`;
     footer = html`
       <${Button} kind="primary" size="l" block disabled=${!ok} onClick=${next}>Continuer<//>
@@ -429,8 +503,9 @@ export function SoloOnboarding({ base }) {
       <p class="sc-lead">Si tu hésites, réponds «${NB}Je ne sais pas${NB}»${NB}: ça compte comme un oui, par prudence. Tes réponses restent sur ce téléphone.</p>
       <${HealthQuestions} form=${answers} onChange=${setAnswers} coach=${null} idPrefix="solo-hq" okText=${HEALTH_OK}
         zones=${zones} onZones=${setZones} />`;
-    footer = html`<${Button} kind="primary" size="l" block disabled=${!done} onClick=${next}>
-      ${done ? "Continuer" : `Encore ${plural(remaining(answers), "réponse")}`}<//>`;
+    footer = done
+      ? html`<${Button} kind="primary" size="l" block onClick=${next}>Continuer<//>`
+      : html`<${PendingButton} onShow=${() => showMissing(answers)}>Encore ${plural(remaining(answers), "réponse")} pour continuer<//>`;
   } else if (step === 6) {
     body = html`
       <${StepTitle}>Ton programme<//>

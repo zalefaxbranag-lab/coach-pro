@@ -12,7 +12,7 @@ import { Icon } from "../../ui/icons.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useConfirm, useToast } from "../../ui/screen.js";
 import { UNAVAILABLE_LEAD } from "../../ui/app-overlays.js";
-import { applyAccent, setThemePref, themePref } from "../../ui/theme.js";
+import { applyAccent, setThemePref, themePref, setTextSizePref, textSizePref, textZoom, TEXT_SCALE } from "../../ui/theme.js";
 import { haptic } from "../../lib/haptics.js";
 import { coachOnDevice, hasSolo, saveSoloAccent, saveSoloFrom, soloAccent, wipeSolo } from "../shared/spaces.js";
 import { APP_NAME, VERSION, ACCENTS, DEFAULT_ACCENT } from "../../config.js";
@@ -20,7 +20,8 @@ import { fmtDM, fmtLong } from "../../lib/dates.js";
 import { plural } from "../../lib/format.js";
 import { GOALS, LEVELS, programSummary, sessionMinutes } from "../../domain/program.js";
 import { sharedSummary } from "./privacy-scopes.js";
-import { downloadMyData, soloBackup, validateSoloBackup, downloadJSON, backupFileName, MAX_BACKUP_BYTES } from "./settings-data.js";
+import { downloadMyData, downloadMyDataJSON, soloBackup, validateSoloBackup, downloadJSON, backupFileName, MAX_BACKUP_BYTES } from "./settings-data.js";
+import { InstallSheet, useInstallWay } from "./install-help.js";
 import { LEVEL_NAME, LEVEL_TEXT, monthText, NB } from "./settings-words.js";
 
 /** Effacement refusé par le stockage : rien n'est parti, et on le dit. */
@@ -30,6 +31,7 @@ export const WIPE_FAILED = "L'effacement n'a pas pu se faire : tes données sont
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../lib/types.js").Program} Program */
 /** @typedef {import("../../ui/theme.js").ThemePref} ThemePref */
+/** @typedef {import("../../ui/theme.js").TextSizePref} TextSizePref */
 
 /** @type {{ value: ThemePref, label: string, icon: string }[]} */
 const THEMES = [
@@ -37,6 +39,14 @@ const THEMES = [
   { value: "clair", label: "Clair", icon: "sun" },
   { value: "sombre", label: "Sombre", icon: "moon" },
 ];
+/** Taille du texte (ED-13) : un « A » de plus en plus grand montre l'effet avant de toucher. @type {{ value: TextSizePref, label: string, px: number }[]} */
+const TEXT_SIZES = [
+  { value: "normale", label: "Normale", px: 15 },
+  { value: "grande", label: "Grande", px: 18 },
+  { value: "tres-grande", label: "Très grande", px: 22 },
+];
+/** Largeur de la fenêtre (px CSS), 0 si inconnue. */
+const viewWidth = () => (typeof innerWidth === "number" ? innerWidth : 0);
 
 /** @param {{ base: string, mode?: 'demo'|'solo' }} props */
 export function StudentSettings({ base, mode }) {
@@ -46,6 +56,9 @@ export function StudentSettings({ base, mode }) {
   const confirm = useConfirm();
   const now = useNow(60000);
   const [theme, setTheme] = useState(themePref());
+  const [textSize, setTextSize] = useState(textSizePref());
+  const [installOpen, setInstallOpen] = useState(false);
+  const installWay = useInstallWay();
   const [accent, setAccent] = useState(() => soloAccent() || DEFAULT_ACCENT);
   const [programsOpen, setProgramsOpen] = useState(false);
   const [leaveOpen, setLeaveOpen] = useState(false);
@@ -74,9 +87,16 @@ export function StudentSettings({ base, mode }) {
   // Démo sur l'appareil du coach : effacer remet toute la démo à zéro, espace du coach compris (dit avant, jamais caché).
   const sharedDevice = !solo && coachOnDevice(w);
 
+  // Document lisible (EQ-29) ; le fichier technique (JSON) est à part, pour une autre application.
   const exportData = () => {
     const t = Date.now();
     const name = downloadMyData(w, me.id, t, tz);
+    if (name) toast(`Document enregistré${NB}: ${name}. Il s'ouvre dans ton navigateur.`, { tone: "ok", icon: "download" });
+    else toast("L'export n'a pas pu se faire sur cet appareil.", { tone: "danger" });
+  };
+  const exportJSON = () => {
+    const t = Date.now();
+    const name = downloadMyDataJSON(w, me.id, t, tz);
     if (name) toast(`Fichier enregistré${NB}: ${name}`, { tone: "ok", icon: "download" });
     else toast("L'export n'a pas pu se faire sur cet appareil.", { tone: "danger" });
   };
@@ -163,6 +183,10 @@ export function StudentSettings({ base, mode }) {
   };
   /** @param {ThemePref} v */
   const pickTheme = v => { setThemePref(v); setTheme(v); };
+  /** @param {TextSizePref} v */
+  const pickTextSize = v => { haptic("tick"); setTextSizePref(v); setTextSize(v); };
+  // Écran étroit : l'agrandissement est un peu réduit pour que tout reste affiché ; on le dit.
+  const textCapped = textZoom(textSize, viewWidth()) < TEXT_SCALE[textSize];
   /** @param {string} c */
   const pickAccent = c => { haptic("tick"); saveSoloAccent(c); applyAccent(c); setAccent(c); };
   const openLegal = () => {
@@ -192,7 +216,7 @@ export function StudentSettings({ base, mode }) {
   ].join(" · ");
   const goalLabel = me.goal && me.goal.label ? me.goal.label : (GOALS.find(g => g.id === me.goal?.type)?.label || "");
 
-  return html`<div class="scroll"><div class="page">
+  return html`<div class="scroll"><div class="page wrap-rows">
     <${PageHead} title="Moi" />
 
     <section class="section">
@@ -223,6 +247,13 @@ export function StudentSettings({ base, mode }) {
       <//>
     </section>
 
+    ${!presenting && installWay !== "deja" && html`<section class="section">
+      <${List}>
+        <${Row} icon="smartphone" title=${`Garde ${APP_NAME} sous la main`} sub="Mets l'app sur ton écran d'accueil."
+          onClick=${() => setInstallOpen(true)} />
+      <//>
+    </section>`}
+
     <section class="section">
       <${SectionHead} title="Mon suivi" />
       <${List}>
@@ -246,7 +277,8 @@ export function StudentSettings({ base, mode }) {
     <section class="section">
       <${SectionHead} title="Mes données" />
       <${List}>
-        <${Row} icon="download" title="Exporter mes données" sub="Un fichier lisible : profil, séances, messages, bilans." onClick=${exportData} />
+        <${Row} icon="download" title="Exporter mes données" sub="Tout ton suivi dans un document à lire ou imprimer." onClick=${exportData} />
+        <${Row} icon="share-2" title="Exporter vers une autre app" sub="Fichier technique (JSON), pour emporter tes données ailleurs." onClick=${exportJSON} />
         ${solo && html`<${Row} icon="file-up" title="Créer une sauvegarde" sub="Pour retrouver tout ton suivi sur ce téléphone ou un autre." onClick=${backup} />`}
         ${solo && html`<${Row} icon="upload" title="Restaurer une sauvegarde" sub="Remplace les données de ce téléphone." onClick=${() => file.current?.click()} />`}
         ${solo && html`<${Row} icon="trash-2" tone="danger" title="Effacer mes données" sub="Tout ce qui est sur ce téléphone, définitivement." onClick=${wipe} />`}
@@ -263,10 +295,20 @@ export function StudentSettings({ base, mode }) {
     <section class="section">
       <${SectionHead} title="Affichage" />
       <div class="card pad stack" style="--gap:14px">
-        <div class="sc-set">
+        <div class="sc-set sc-set-col sc-set-tiles">
           <span class="sc-set-l" id="sc-theme">Thème</span>
           <${Segmented} value=${theme} options=${THEMES} onChange=${pickTheme} label="Thème" />
         </div>
+        ${!presenting && html`<div class="sc-set sc-set-col">
+          <span class="sc-set-l" id="sc-textsize">Taille du texte</span>
+          <div class="textsize" role="radiogroup" aria-labelledby="sc-textsize">
+            ${TEXT_SIZES.map(o => html`<button type="button" key=${o.value} class="textsize-opt" role="radio" aria-checked=${String(textSize === o.value)}
+                onClick=${() => pickTextSize(o.value)}>
+              <span class="textsize-a" aria-hidden="true" style=${`font-size:${o.px}px`}>A</span><span class="textsize-l">${o.label}</span>
+            </button>`)}
+          </div>
+          ${textCapped && html`<p class="sc-hint sc-textsize-hint">Ton écran est étroit${NB}: le texte grandit un peu moins, pour que tout reste affiché.</p>`}
+        </div>`}
         ${solo && html`<div class="sc-set">
           <span class="sc-set-l">Couleur</span>
           <div class="sc-swatches compact" role="radiogroup" aria-label="Couleur de l'app">
@@ -287,6 +329,7 @@ export function StudentSettings({ base, mode }) {
       <p class="sc-version">${APP_NAME} · version ${VERSION}${solo ? "" : " · démo, personnes fictives"}</p>
     </section>
 
+    <${InstallSheet} open=${installOpen} onClose=${() => setInstallOpen(false)} coach=${solo || !coach ? null : coach.firstName} />
     ${solo && html`<${ProgramSheet} open=${programsOpen} onClose=${() => setProgramsOpen(false)} w=${w} me=${me}
       current=${program} onPick=${changeProgram} />`}
     ${!solo && html`<${LeaveSheet} open=${leaveOpen} onClose=${() => setLeaveOpen(false)} name=${name} program=${program}

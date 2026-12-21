@@ -1,11 +1,14 @@
 // @ts-check
 /* Bandeau « Démo — données fictives », toujours visible en démo, et son menu : changer d'espace ou d'élève,
    scénario en direct, nom de la démo, repartir de zéro. Pendant le direct, l'espace coach montre à côté la pastille
-   du direct (LivePill : où en est Julie, pause, étape suivante), sans changer la hauteur du bandeau. */
+   du direct (LivePill : où en est Julie, pause, étape suivante), sans changer la hauteur du bandeau.
+   Sur le téléphone d'un élève arrivé par un lien (ED-16, ED-17), le menu reste simple : ce qu'est la démo, et
+   « Effacer et recommencer » qui refait SON inscription (jamais une bascule vers une autre élève). L'espace coach n'y
+   est qu'après « Je suis le coach », confirmé. */
 import { html, useState } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
-import { store, useWorld } from "../../lib/store.js";
-import { FLAGS } from "../../config.js";
+import { store, useWorld, logError } from "../../lib/store.js";
+import { APP_NAME, FLAGS } from "../../config.js";
 import * as LIVE from "../../demo/live.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
@@ -13,6 +16,7 @@ import { List, Row, Avatar, Badge, SectionHead, Notice } from "../../ui/componen
 import { useConfirm, useToast } from "../../ui/screen.js";
 import { haptic } from "../../lib/haptics.js";
 import { makeDemo } from "./spaces.js";
+import { inviteOf, isLinkApp, openInvite } from "./invite-link.js";
 import { PersonalizeSheet } from "./personalize.js";
 import { LiveControls, LivePill, liveStudent } from "./live-controls.js";
 import { useWindowWidth } from "./window.js";
@@ -61,12 +65,26 @@ export function DemoMenu({ open, onClose, where }) {
   const me = w.clients.find(c => c.id === w.me.clientId) || null;
   /** @param {string} to */
   const go = to => { onClose(); nav.go(to); };
+  // Téléphone d'un élève arrivé par un lien : menu simple (ED-16).
+  const linkApp = isLinkApp(w);
+  if (where === "eleve" && linkApp) return html`<${LinkMenu} open=${open} onClose=${onClose} />`;
+  // Espace coach ouvert depuis ce téléphone (« Je suis le coach ») : « App élève » ramène à l'app de cet élève, et
+  // « Repartir de zéro » refait SON inscription avec la même invitation, jamais une bascule vers une autre élève (ED-17).
+  const linkInvite = linkApp ? inviteOf(w) : null;
   const reset = async () => {
-    const ok = await confirm({ title: "Repartir de zéro ?", text: "La démo revient à son état de départ : tes changements sont effacés. Le nom et la couleur restent.", confirmLabel: "Repartir de zéro", danger: true });
+    const ok = await confirm(linkInvite
+      ? { title: "Repartir de zéro ?", text: `Tout repart de zéro sur ce téléphone : l'inscription de ${me && !me.provisionalName ? me.firstName : "l'élève"} recommence et l'espace de ${coach ? coach.firstName : "ton coach"} revient à son état de départ.`, confirmLabel: "Repartir de zéro", danger: true }
+      : { title: "Repartir de zéro ?", text: "La démo revient à son état de départ : tes changements sont effacés. Le nom et la couleur restent.", confirmLabel: "Repartir de zéro", danger: true });
     if (!ok) return;
     onClose();
-    try { await makeDemo(); toast("Démo remise à zéro.", { tone: "ok" }); nav.go(where === "eleve" ? "/eleve" : "/coach", { replace: true }); }
-    catch { toast("La démo n'a pas pu être recréée. Réessaie.", { tone: "danger" }); }
+    try {
+      if (linkInvite) { if (!(await openInvite(linkInvite))) throw new Error("invitation illisible"); }
+      else await makeDemo();
+      toast("Démo remise à zéro.", { tone: "ok" }); nav.go(where === "eleve" ? "/eleve" : "/coach", { replace: true });
+    } catch (e) {
+      logError("demo-recommencer", e);
+      toast("La démo n'a pas pu être recréée. Réessaie.", { tone: "danger" });
+    }
   };
   return html`
   <${Sheet} open=${open && !pick && !perso} onClose=${onClose} title="Démo">
@@ -80,7 +98,9 @@ export function DemoMenu({ open, onClose, where }) {
         <${SectionHead} title="Changer d'espace" />
         <${List}>
           <${Row} icon="clipboard-list" title="Espace coach" sub=${coach ? `${coach.firstName} · ${w.clients.length} élèves` : ""} chevron selected=${where === "coach"} onClick=${() => go("/coach")} />
-          <${Row} icon="smartphone" tone="ok" title="App élève" sub=${me ? `Vue de ${me.firstName} ${me.lastName} · changer d'élève` : "Choisir un élève"} chevron selected=${where === "eleve"} onClick=${() => setPick(true)} />
+          ${linkApp
+            ? html`<${Row} icon="smartphone" tone="ok" title="App élève" sub=${me ? `Revenir à l'app de ${me.firstName}` : "Revenir à l'app"} chevron selected=${where === "eleve"} onClick=${() => go("/eleve")} />`
+            : html`<${Row} icon="smartphone" tone="ok" title="App élève" sub=${me ? `Vue de ${me.firstName} ${me.lastName} · changer d'élève` : "Choisir un élève"} chevron selected=${where === "eleve"} onClick=${() => setPick(true)} />`}
           ${FLAGS.presentation && width >= 1100 && html`<${Row} icon="monitor" tone="neutral" title="Mode présentation" sub="Coach et élève côte à côte" chevron onClick=${() => go("/presentation")} />`}
           <${Row} icon="dumbbell" tone="info" title="Je m'entraîne seul" sub="Quitter la démo : tes vraies données" chevron onClick=${() => go("/solo")} />
         <//>
@@ -98,6 +118,70 @@ export function DemoMenu({ open, onClose, where }) {
   <//>
   <${StudentPicker} open=${open && pick} onClose=${() => setPick(false)} onPick=${(/** @type {string} */ id) => { setPick(false); onClose(); pickStudent(id); nav.go("/eleve"); }} />
   <${PersonalizeSheet} open=${open && perso} onClose=${() => setPerso(false)} onDone=${() => { setPerso(false); onClose(); toast("Ta démo est prête.", { tone: "ok" }); nav.go(where === "eleve" ? "/eleve" : "/coach", { replace: true }); }} />`;
+}
+
+/**
+ * Menu de la démo sur le téléphone d'un élève arrivé par un lien (ED-16, ED-17) : ce qu'est cette démo, « Effacer et
+ * recommencer » (son inscription, de zéro, avec la même invitation) et, à part, « Je suis le coach » (confirmé).
+ * @param {{ open: boolean, onClose: () => void }} props
+ */
+function LinkMenu({ open, onClose }) {
+  const w = useWorld();
+  const nav = useNav();
+  const confirm = useConfirm();
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const coach = w.coach ? w.coach.firstName : "ton coach";
+  const me = w.clients.find(c => c.id === w.me.clientId) || null;
+  const first = me && !me.provisionalName ? me.firstName : "";
+  const restart = async () => {
+    const inv = inviteOf(w);
+    if (!inv || busy) return;
+    const ok = await confirm({
+      title: "Effacer et recommencer ?",
+      text: "Tout ce que tu as noté sur ce téléphone sera effacé : tes réponses santé, ta forme, tes séances. Tu recommenceras l'inscription.",
+      confirmLabel: "Tout effacer", danger: true, // court : tient à côté d'« Annuler » sur un écran de 320 px
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      if (!(await openInvite(inv))) throw new Error("invitation illisible");
+      onClose();
+      nav.go("/eleve", { replace: true });
+    } catch (e) {
+      logError("lien-recommencer", e);
+      toast("L'inscription n'a pas pu repartir de zéro. Rien n'a changé : réessaie.", { tone: "danger" });
+    }
+    setBusy(false);
+  };
+  const coachSpace = async () => {
+    const ok = await confirm({
+      title: "Ouvrir l'espace coach ?",
+      text: `C'est l'espace de démo de ${coach}, avec des élèves fictifs. Ton app reste telle quelle : tu y reviens par ce menu.`,
+      confirmLabel: "Ouvrir", // court : tient à côté d'« Annuler » sur un écran de 320 px
+    });
+    if (!ok) return;
+    onClose();
+    nav.go("/coach");
+  };
+  return html`<${Sheet} open=${open} onClose=${onClose} title="Démo">
+    <div class="stack wrap-rows" style="--gap:18px">
+      <div class="who">
+        <div class="app-logo s" aria-hidden="true">é</div>
+        <div class="grow"><div class="strong clamp1">${first ? `App de ${first}` : `Ton app avec ${coach}`}</div>
+          <div class="small muted">${`C'est une démo d'${APP_NAME} : ce que tu notes reste sur ce téléphone, rien n'est envoyé à ${coach}.`}</div></div>
+      </div>
+      <${List}>
+        <${Row} icon="rotate-ccw" tone="warn" title="Effacer et recommencer" sub="Tout effacer ici et refaire ton inscription" onClick=${restart} />
+      <//>
+      <div>
+        <${SectionHead} title="Pour le coach" />
+        <${List}>
+          <${Row} icon="clipboard-list" tone="neutral" title="Je suis le coach" sub="Ouvrir l'espace coach de cette démo" chevron onClick=${coachSpace} />
+        <//>
+      </div>
+    </div>
+  <//>`;
 }
 
 /** L'élève dont on montre l'app (démo et présentation). @param {string} id */

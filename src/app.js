@@ -51,7 +51,7 @@ function Router() {
   if (seg === "") content = html`<${Screen} noTabs><${Entry} /><//>`;
   else if (seg === "mentions") content = html`<${Screen} noTabs><${Legal} /><//>`;
   else if (seg === "presentation") content = html`<${Presentation} />`;
-  else if (seg === "rejoindre") content = html`<${Screen} noTabs><${InviteLanding} /><//>`;
+  else if (seg === "rejoindre") content = html`<${Screen} noTabs class="text-scale"><${InviteLanding} /><//>`;
   else if (seg === "coach") {
     content = html`<${Space} ns="demo"><${Screen}>
       <${DemoTop} where="coach" />
@@ -59,14 +59,15 @@ function Router() {
       <div class="space-body"><${CoachShell} base="/coach" /></div>
     <//><//>`;
   } else if (seg === "eleve") {
-    content = html`<${Space} ns="demo"><${Screen}>
+    // text-scale : taille du texte choisie par l'élève (Moi → Affichage, ED-13), espaces élève seulement.
+    content = html`<${Space} ns="demo"><${Screen} class="text-scale">
       <${DemoTop} where="eleve" />
       <${DemoAge} where="eleve" />
       <div class="space-body"><${StudentShell} base="/eleve" mode="demo" /></div>
     <//><//>`;
   } else if (seg === "solo") {
-    content = html`<${Space} ns="solo" fallback=${html`<${Screen} noTabs><${SoloOnboarding} base="/solo" /><//>`}>
-      <${Screen}><div class="space-body"><${StudentShell} base="/solo" mode="solo" /></div><//>
+    content = html`<${Space} ns="solo" fallback=${html`<${Screen} noTabs class="text-scale"><${SoloOnboarding} base="/solo" /><//>`}>
+      <${Screen} class="text-scale"><div class="space-body"><${StudentShell} base="/solo" mode="solo" /></div><//>
     <//>`;
   } else {
     content = html`<${Redirect} to="/" />`;

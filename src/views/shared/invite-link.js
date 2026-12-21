@@ -30,7 +30,8 @@ import * as E from "../../engine/index.js";
 import { getTemplate } from "../../domain/templates.js";
 import { GOALS } from "../../domain/program.js";
 import { saveDemoProfile, Boot } from "./spaces.js";
-import { EQUIP_PRESETS, equipmentOf, withEquipment } from "../student/onboarding-solo.js";
+import { EQUIP_PRESETS, equipmentOf, presetOf, withEquipment } from "../student/onboarding-solo.js";
+import { clearJoinDraft } from "../student/join-draft.js";
 import { Button, Empty } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 
@@ -304,6 +305,8 @@ export async function openInvite(inv, now = Date.now()) {
   saveDemoProfile({ firstName: c.firstName, lastName: c.lastName, color: c.color });
   await clearBlobs("demo");
   await store.init({ ...w, appVersion: VERSION });
+  // Invitation neuve : l'accueil repart de zéro (un brouillon d'avant, même pour ce lien, appartenait à l'app effacée).
+  clearJoinDraft();
   return true;
 }
 
@@ -336,10 +339,51 @@ export function inviteTarget(inv, demo) {
 }
 
 /**
+ * L'app ouverte est-elle celle d'un élève arrivé sur CE téléphone par un lien (élève courant `inv-…`, monde fabriqué
+ * par `inviteWorld`) ? Le menu de la démo y reste simple (ED-16). @param {World|null|undefined} w
+ */
+export const isLinkApp = w => !!(w && w.me && typeof w.me.clientId === "string" && w.me.clientId.startsWith("inv-"));
+
+/**
  * Où « Garder ma démo » ramène : l'app de l'élève si cette démo vient d'un lien ouvert ici (élève `inv-…`), sinon
  * l'espace coach. @param {World|null} demo
  */
-export const keepPath = demo => (demo && demo.me && typeof demo.me.clientId === "string" && demo.me.clientId.startsWith("inv-") ? "/eleve" : "/coach");
+export const keepPath = demo => (isLinkApp(demo) ? "/eleve" : "/coach");
+
+/**
+ * L'invitation d'où vient l'app de cet élève (pur), pour la rouvrir de zéro sur ce téléphone (« Effacer et recommencer »,
+ * ED-17) : même coach, même prénom proposé, niveau, objectif, programme de départ, repas, lieu et mot de bienvenue, et
+ * même code, pour que le lien du coach, rouvert plus tard, retrouve cette app (même `inviteId`). Jamais une autre
+ * élève. null si l'app n'est pas celle d'un élève arrivé par un lien.
+ * @param {World|null|undefined} w @returns {Invite|null}
+ */
+export function inviteOf(w) {
+  if (!w || !isLinkApp(w) || !w.coach) return null;
+  const c = w.clients.find(x => x && x.id === w.me.clientId);
+  if (!c) return null;
+  const coach = w.coach;
+  const program = c.programId ? w.programs.find(p => p.id === c.programId) : null;
+  const place = presetOf(c.equipment);
+  const welcome = storedWelcome(c);
+  /** @type {Invite} */
+  const base = {
+    coach: { firstName: clean(coach.firstName, 30), lastName: clean(coach.lastName, 30), color: isHex(coach.brand && coach.brand.color) ? coach.brand.color : DEFAULT_ACCENT, word: WORDS.includes(coach.word) ? coach.word : "élève" },
+    student: {
+      firstName: clean(c.provisionalName ? "" : c.firstName, 30),
+      level: LEVELS.includes(c.level) ? c.level : "complet",
+      goal: c.goal && GOALS.some(g => g.id === c.goal.type) ? c.goal.type : "remise_en_forme",
+      templateId: !program ? NO_TEMPLATE : program.templateId || "",
+      ...(typeof c.nutrition === "string" && NUTRITION_MODES.includes(c.nutrition) ? { nutrition: c.nutrition } : {}),
+      ...(place && place !== "salle" ? { place } : {}),
+    },
+    ...(welcome !== undefined ? { welcome } : {}),
+  };
+  // Le code du lien : celui que l'élève garde (forme du moteur), sinon celui que dit son identifiant.
+  const fromId = /^inv-([a-z0-9]{4,12})$/.exec(c.id);
+  const codes = [c.invite && c.invite.code, fromId && fromId[1].toUpperCase()].filter(x => typeof x === "string" && cleanCode(x));
+  for (const code of codes) if (inviteId({ ...base, code: /** @type {string} */ (code) }) === c.id) return { ...base, code: /** @type {string} */ (code) };
+  return base;
+}
 
 /**
  * @typedef {{ demo: () => Promise<World|null>, show: (clientId: string) => Promise<boolean>,

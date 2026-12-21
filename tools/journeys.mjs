@@ -345,11 +345,16 @@ function makeT({ page, ctx, base, rec, ctxDef, browser, shotDir, def }) {
       await page.waitForFunction(() => location.hash.startsWith("#/eleve"), null, { timeout: 8000 });
       await t.settle();
     },
-    /** Menu Démo → Espace coach. */
+    /** Menu Démo → Espace coach. Sur le téléphone d'un élève arrivé par un lien, le menu est simple (ED-16) : « Je suis
+     *  le coach », puis « Ouvrir » dans la confirmation. */
     async toCoach() {
       await t.tap(/Démo/);
       const s = await t.sheetOpen(/^Démo$/);
-      await t.tap(/^Espace coach/, s);
+      if (await s.getByRole("button", { name: /^Je suis le coach/ }).count()) {
+        await t.tap(/^Je suis le coach/, s);
+        const c = await t.sheetOpen(/Ouvrir l'espace coach/);
+        await t.tap(/^Ouvrir$/, c);
+      } else await t.tap(/^Espace coach/, s);
       await page.waitForFunction(() => location.hash.startsWith("#/coach"), null, { timeout: 8000 });
       await t.settle();
     },
@@ -1672,6 +1677,74 @@ J("C28", "coach", "Mentions et confidentialité : depuis l'accueil et depuis Moi
   });
 });
 
+J("C29", "coach", "Inviter une novice : Essentiel et repas « Aucun » par défaut, programme suggéré selon l'objectif, « Choisir plus tard » → mot de bienvenue sans programme ; l'élève lit les mêmes mots", {}, async t => {
+  await t.enterCoach();
+  let link = "";
+  await t.step("Inviter : niveau Essentiel et repas « Aucun » par défaut", async () => {
+    await t.tap(/^Élèves$/);
+    await t.tap(/^Inviter un élève$/);
+    await t.see(/Inviter un élève/);
+    await t.fill(/^Prénom/, "Nadia");
+    await t.see(/Niveau Essentiel/, { msg: "le niveau proposé n'est pas Essentiel" });
+    await t.see(/Repas : Aucun/, { msg: "le suivi des repas proposé en Essentiel n'est pas « Aucun »" });
+  });
+  const sel = t.page.getByRole("combobox", { name: "Programme de départ" }).first();
+  await t.step("objectif « Perte de poids », puis « Force » : le programme suggéré suit l'objectif (CB-13, CP-13)", async () => {
+    await t.chip("Perte de poids");
+    await t.see(/Suggéré pour Perte de poids/, { msg: "aucun programme suggéré pour « Perte de poids »" });
+    const lose = await sel.inputValue();
+    ok(lose, "aucun programme de départ choisi pour « Perte de poids »");
+    await t.chip("Force");
+    await t.see(/Suggéré pour Force/, { msg: "le programme suggéré ne suit pas l'objectif « Force »" });
+    const force = await sel.inputValue();
+    ok(force && force !== lose, `même programme pour « Perte de poids » et « Force » (${force})`);
+    await t.chip("Perte de poids");
+    ok((await sel.inputValue()) === lose, "revenir à « Perte de poids » ne redonne pas son programme");
+  });
+  await t.step("« Plus d'options » : Essentiel décrit comme l'élève le verra ; repas « Aucun » coché", async () => {
+    await t.tap(/^Plus d'options/);
+    const ess = t.page.locator(".cc-option").filter({ hasText: /^Essentiel/ }).first();
+    ok((await ess.getAttribute("aria-pressed")) === "true", "Essentiel n'est pas coché");
+    ok(/séance guidée/.test(await textOf(ess)) && /ressenti en mots/.test(await textOf(ess)), `Essentiel décrit : ${await textOf(ess)}`);
+    const none = t.page.locator(".cc-option").filter({ hasText: /^Aucun/ }).first();
+    ok((await none.getAttribute("aria-pressed")) === "true", "le suivi des repas « Aucun » n'est pas coché");
+  });
+  await t.step("« Choisir plus tard » : le mot de bienvenue ne promet plus un programme prêt (CP-14)", async () => {
+    await sel.selectOption({ label: "Choisir plus tard" });
+    const area = t.page.getByRole("textbox", { name: "Mot de bienvenue" }).first();
+    await t.page.waitForFunction(() => /Je prépare ton programme/.test(document.querySelector("textarea")?.value || ""), null, { timeout: 4000 })
+      .catch(() => { throw new Check("le mot de bienvenue promet encore un programme prêt"); });
+    ok(!/programme est prêt/.test(await area.inputValue()), "le mot de bienvenue dit « Ton programme est prêt » sans programme");
+    await t.tap(/^Créer l'invitation$/);
+    await t.page.waitForFunction(() => /inviter\?eleve=/.test(location.hash), null, { timeout: 8000 }).catch(() => { throw new Check("l'écran de partage ne s'ouvre pas"); });
+    await t.tap(/^Copier le lien$/);
+    await t.toast(/Lien copié|le lien est sélectionné/);
+    link = await t.page.evaluate(() => navigator.clipboard.readText()).catch(() => "");
+    if (!link) link = await t.page.getByRole("textbox", { name: "Lien d'invitation" }).inputValue().catch(() => "");
+    ok(/[?&]t=-(?:&|$)/.test(link), `le lien ne dit pas « aucun programme » : ${link.slice(0, 160)}`);
+  });
+  const s = await t.spawn("élève : ");
+  t.current = s;
+  await s.step("Nadia ouvre le lien : « Léa prépare ton programme », puis son accueil", async () => {
+    await s.page.goto(link);
+    await s.settle();
+    await s.see(/Léa prépare ton programme/, { timeout: 20000 });
+    await s.notSee(/Ton programme est prêt/, "l'accueil promet un programme prêt");
+    const last = await joinFlow(s, { coach: "Léa", first: "Nadia" });
+    ok(/Léa la prépare en ce moment/.test(last), "le dernier écran ne dit pas que Léa prépare la première séance");
+  });
+  await s.step("le fil s'ouvre sur le mot de Léa, sans programme promis", async () => {
+    const first = await s.world(w => { const id = w.me.clientId; const m = w.messages.filter(x => x.clientId === id).sort((a, b) => a.at - b.at)[0]; return m ? { from: m.from, text: m.text } : null; });
+    ok(first && first.from === "coach" && /Je prépare ton programme/.test(first.text) && !/programme est prêt/.test(first.text), `premier message : ${JSON.stringify(first)}`);
+  });
+  await s.step("Moi : « Niveau Essentiel, choisi par Léa », décrit avec les mots que Léa a lus (EQ-30)", async () => {
+    await s.tap(/^Moi$/);
+    await s.see(/Niveau Essentiel, choisi par Léa/);
+    await s.see(/ta séance guidée, ton ressenti en mots/);
+    await s.notSee(/calories à compter|plan de repas/, "Moi parle de repas que le niveau ne montre pas");
+  });
+});
+
 /* ============================== Parcours : élève ============================== */
 
 /** Invitation créée par le coach (Élèves → Inviter un élève), lien copié. Le coach est dans son espace. */
@@ -1701,8 +1774,8 @@ async function makeInvite(t, first, { goal = "Remise en forme", welcome = "" } =
 /**
  * Accueil d'un élève invité : « Commencer » → prénom (prérempli) → santé en 7 questions (« Non » partout, ou « Oui » à la
  * question `yesAt`, ou les réponses `answers` dans l'ordre : "Non" | "Oui" | "Je ne sais pas" ; `zones` : libellés à
- * cocher sous « Où ? ») → ce que le coach voit → « Prêt(e) en … » → `before(t)` → « C'est parti ». Renvoie le texte du
- * dernier écran.
+ * cocher sous « Où ? ») → ce que le coach voit (« J'ai lu, continuer ») → « Bienvenue, Léo ! » (sans chrono) → `before(t)`
+ * → « C'est parti ». Renvoie le texte du dernier écran.
  */
 async function joinFlow(t, { coach, first, yesAt = -1, answers = null, zones = [], before = null }) {
   await t.see(new RegExp(`${coach} t'invite sur Élan`), { timeout: 20000 });
@@ -1729,10 +1802,12 @@ async function joinFlow(t, { coach, first, yesAt = -1, answers = null, zones = [
   }
   await t.tap(/^Continuer$/);
   await t.see(new RegExp(`Ce que ${coach} voit`));
-  await t.tap(/^Continuer$/);
-  await t.see(/(?:Prête?|Tout est prêt) en \d/);
-  await t.see(new RegExp(`Bienvenue, ${first}\\. ${coach} a tout préparé`));
+  await t.tap(/^J'ai lu, continuer$/);
+  // ED-21 : pas de chrono pour l'élève (réservé au mode présentation) ; « Bienvenue, Nadia ! », puis le coach.
+  await t.see(new RegExp(`Bienvenue, ${first}\\s*!`));
+  await t.see(new RegExp(`${coach} a tout préparé`));
   const last = await t.text();
+  ok(!/(?:Prête?|Tout est prêt) en \d/.test(last) && !(await t.page.locator(".sc-chrono").count()), "un chrono s'affiche pendant l'accueil de l'élève");
   if (before) await before(t);
   await t.tap(/^C'est parti$/);
   await t.page.waitForFunction(() => /^#\/eleve\/?$/.test(location.hash), null, { timeout: 10000 }).catch(() => { throw new Check("« C'est parti » ne mène pas à l'app élève"); });
@@ -1836,7 +1911,7 @@ J("E01", "élève", "Rejoindre par lien dans un navigateur neuf : accueil, mot d
     const accent = await s.page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--accent").trim().toLowerCase());
     ok(accent === "#2f6bff", `couleur de l'app de l'élève : « ${accent} » au lieu du bleu choisi par le coach`);
   });
-  await s.step("accueil : prénom, santé (7 × « Non »), partage, « Prêt en … », « C'est parti »", async () => {
+  await s.step("accueil : prénom, santé (7 × « Non »), partage, « Bienvenue, Léo ! », « C'est parti »", async () => {
     const last = await joinFlow(s, { coach: "Samuel", first: "Léo" });
     ok(!/oui » à une question santé/.test(last), "message « oui » au questionnaire alors que tout est « Non »");
   });
@@ -2656,7 +2731,7 @@ J("E15", "élève", "Arrêter son suivi avec Léa : continuer en solo avec tout 
   });
 });
 
-J("E16", "élève", "Exporter ses données (fichier lisible), puis les effacer : la démo repart de zéro", {}, async t => {
+J("E16", "élève", "Exporter ses données (document lisible, puis fichier technique), puis les effacer : la démo repart de zéro", {}, async t => {
   await t.enterStudent();
   const marker = "Petit mot avant effacement n° 4821";
   await t.step("un message à Léa (repère)", async () => {
@@ -2665,18 +2740,35 @@ J("E16", "élève", "Exporter ses données (fichier lisible), puis les effacer :
     await t.tap(/^Envoyer à Léa$/);
     await t.see(marker);
   });
-  await t.step("Moi → « Exporter mes données » : un fichier JSON avec profil, séances et messages", async () => {
+  await t.step("Moi → « Exporter mes données » : un document lisible (HTML) avec profil, santé, séances et messages", async () => {
     await t.tap(/^Moi$/);
     const [dl] = await Promise.all([t.page.waitForEvent("download", { timeout: 10000 }), t.tap(/^Exporter mes données/)]);
+    const name = dl.suggestedFilename();
+    ok(/^mon-suivi-.+\.html$/.test(name), `nom du document : ${name}`);
+    const raw = readFileSync(await dl.path(), "utf8");
+    ok(/^<!DOCTYPE html>/.test(raw) && /<title>Mon suivi — Julie<\/title>/.test(raw), "le document n'est pas une page lisible « Mon suivi »");
+    ok(raw.includes(marker), "le document ne contient pas les messages de Julie");
+    ok(/Squat goblet/.test(raw) && /Santé/.test(raw) && /Forme du jour/.test(raw), "le document ne contient pas les séances, la santé et la forme");
+    ok(!/\{"|":\s*"|undefined|NaN/.test(raw.replace(/<style>[\s\S]*?<\/style>/, "")), "le document montre du code ou des valeurs vides");
+    ok(raw.length < 3e6, `document trop lourd (${raw.length} caractères)`);
+    await t.toast(/Document enregistré/);
+    // Le document s'ouvre et se lit sur un téléphone (aucun script, rien qui déborde).
+    const view = await t.ctx.newPage();
+    await view.setContent(raw);
+    const wide = await view.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    ok(wide <= 1, `le document déborde de ${wide} px sur ce téléphone`);
+    await view.screenshot({ path: join(OUT, "shots", t.ctxName, `E16-${"mon-suivi"}.png`), fullPage: false }).catch(() => {});
+    await view.close();
+  });
+  await t.step("« Exporter vers une autre app » : le fichier technique (JSON), à part", async () => {
+    const [dl] = await Promise.all([t.page.waitForEvent("download", { timeout: 10000 }), t.tap(/^Exporter vers une autre app/)]);
     const name = dl.suggestedFilename();
     ok(/^mes-donnees-.+\.json$/.test(name), `nom du fichier : ${name}`);
     const raw = readFileSync(await dl.path(), "utf8");
     let data = null;
-    try { data = JSON.parse(raw); } catch { throw new Check("le fichier exporté n'est pas du JSON lisible"); }
-    ok(raw.includes("Julie") && raw.includes(marker), "le fichier ne contient pas le profil et les messages de Julie");
-    ok(/Squat goblet/.test(raw), "le fichier ne contient pas les séances");
+    try { data = JSON.parse(raw); } catch { throw new Check("le fichier technique n'est pas du JSON"); }
+    ok(data && typeof data === "object" && raw.includes(marker) && /Squat goblet/.test(raw), "le fichier technique ne contient pas tout");
     ok(!/"blobId"\s*:\s*"[^"]{40,}/.test(raw) && raw.length < 3e6, `fichier exporté trop lourd (${raw.length} caractères)`);
-    ok(data && typeof data === "object", "contenu exporté vide");
     await t.toast(/Fichier enregistré/);
   });
   await t.step("« Effacer mes données » → « Effacer la démo de cet appareil ? » → « Tout effacer »", async () => {
@@ -2860,6 +2952,153 @@ J("E19", "élève", "Novice prudente : « oui » à la poitrine, « je ne sais p
   });
 });
 
+/** Deux taps rapides au même endroit (le doigt qui insiste), sans attendre que l'écran suivant réponde. */
+async function doubleTap(t, name) {
+  const b = t.btn(name);
+  await b.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check(`bouton introuvable : ${name}`); });
+  // Le premier tap attend que l'écran réponde (fin de l'arrivée de l'étape), comme une personne qui lit puis tape.
+  await t.page.waitForFunction(() => !document.querySelector(".sc-flow[aria-disabled=true]"), null, { timeout: 4000 }).catch(() => {});
+  const box = await b.boundingBox();
+  if (!box) throw new Check(`bouton « ${name} » hors de l'écran`);
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await t.page.mouse.click(x, y);
+  await t.page.waitForTimeout(140);
+  await t.page.mouse.click(x, y);
+  await t.page.waitForTimeout(900);
+}
+/** Réponses santé cochées (« Oui », « Non », « Je ne sais pas » ou « »), question par question. */
+const healthPicked = t => t.page.evaluate(() => [...document.querySelectorAll(".sc-hq")].map(g => (g.querySelector('.sc-yn[aria-pressed="true"]')?.textContent || "").trim()));
+
+J("E20", "élève", "Novice qui tape deux fois et revient en arrière : aucune étape sautée, réponses gardées après « retour » et rechargement, menu Démo simple, « Effacer et recommencer » refait SON inscription", {}, async t => {
+  let inv;
+  await t.step("le coach (Léa) invite Nadia et copie le lien", async () => {
+    await t.enterCoach();
+    inv = await makeInvite(t, "Nadia", { goal: "Perte de poids" });
+  });
+  const s = await t.spawn("élève : ");
+  t.current = s;
+  let id = "";
+  await s.step("double tap sur « Commencer » : l'écran du prénom, pas plus loin ; une seule promesse (2 minutes)", async () => {
+    await s.page.goto(inv.link);
+    await s.settle();
+    await s.see(/Léa t'invite sur Élan/, { timeout: 20000 });
+    await s.see(/2 minutes, pas plus/);
+    await s.notSee(/Moins d'une minute|30 secondes/, "deux promesses de durée différentes");
+    ok(!(await s.page.locator(".sc-chrono").count()), "un chrono tourne pendant l'accueil de l'élève");
+    await doubleTap(s, /^Commencer$/);
+    await s.see(/Comment veux-tu qu'on t'appelle/);
+    await s.see(/Ton prénom suffit \(40 caractères au plus\)/, { msg: "pas d'aide sous le prénom (limite de 40 caractères)" });
+    id = await s.world(w => w.me.clientId);
+  });
+  await s.step("double tap sur « Continuer » : la santé, pas plus loin ; « Encore 7 réponses pour continuer » montre la question qui manque", async () => {
+    await doubleTap(s, /^Continuer$/);
+    await s.see(/Ta santé, en 7 questions/);
+    await s.see(/Encore 7 réponses pour continuer/);
+    const picked = await healthPicked(s);
+    ok(picked.length === 7 && picked.every(x => !x), `réponses cochées par le second tap : ${JSON.stringify(picked)}`);
+    await s.tap(/^Encore 7 réponses pour continuer$/);
+    await s.page.waitForTimeout(500);
+    const focused = await s.page.evaluate(() => !!document.activeElement?.closest(".sc-hq"));
+    ok(focused, "toucher le bouton en attente ne montre pas la première question sans réponse");
+  });
+  await s.step("3 réponses, puis rechargement : « On reprend où tu en étais », réponses gardées", async () => {
+    const groups = s.page.locator(".sc-hq");
+    for (let i = 0; i < 3; i++) await groups.nth(i).getByRole("button", { name: "Non", exact: true }).click();
+    await s.see(/Encore 4 réponses pour continuer/);
+    await s.page.waitForTimeout(300);
+    await s.page.reload();
+    await s.settle();
+    await s.see(/On reprend où tu en étais/, { msg: "après rechargement, rien ne dit que l'accueil reprend" });
+    await s.see(/Ta santé, en 7 questions/);
+    const picked = await healthPicked(s);
+    ok(picked.slice(0, 3).every(x => x === "Non") && picked.slice(3).every(x => !x), `réponses après rechargement : ${JSON.stringify(picked)}`);
+    await s.see(/Encore 4 réponses pour continuer/);
+  });
+  await s.step("« Retour » (bouton, puis geste du navigateur) : l'étape d'avant, prénom et réponses gardés", async () => {
+    await s.tap(/^Retour$/);
+    await s.see(/Comment veux-tu qu'on t'appelle/);
+    const f = s.page.getByRole("textbox", { name: "Ton prénom" }).first();
+    ok((await f.inputValue()) === "Nadia", "le prénom est perdu au retour");
+    await s.tap(/^Continuer$/);
+    await s.see(/Encore 4 réponses pour continuer/);
+    await s.page.goBack();
+    await s.see(/Comment veux-tu qu'on t'appelle/, { msg: "le « retour » du navigateur ne ramène pas à l'étape d'avant" });
+    await s.page.goForward();
+    await s.see(/Encore 4 réponses pour continuer/, { msg: "« suivant » du navigateur : réponses perdues" });
+  });
+  await s.step("santé complète, double tap sur « Continuer » : « Ce que Léa voit » reste à l'écran, à lire", async () => {
+    const groups = s.page.locator(".sc-hq");
+    for (let i = 3; i < 7; i++) await groups.nth(i).getByRole("button", { name: "Non", exact: true }).click();
+    await doubleTap(s, /^Continuer$/);
+    await s.see(/Ce que Léa voit/);
+    await s.see(/J'ai lu, continuer/);
+    await s.notSee(/Bienvenue, Nadia/, "le second tap a passé l'écran « Ce que Léa voit » sans le lire");
+  });
+  await s.step("partage : forme du jour seulement par défaut ; toute la rangée « Photos » bascule son interrupteur", async () => {
+    const sw = n => s.page.getByRole("switch", { name: new RegExp(`Partager avec Léa : ${n}`, "i") }).first();
+    ok((await sw("forme du jour").getAttribute("aria-checked")) === "true", "la forme du jour n'est pas partagée par défaut");
+    for (const n of ["corps", "nutrition", "photos"]) ok((await sw(n).getAttribute("aria-checked")) === "false", `« ${n} » partagé par défaut`);
+    await s.see(/Léa te proposera peut-être de partager ton poids plus tard/);
+    await s.page.locator(".sc-scope.tap .sc-scope-t").filter({ hasText: /^Photos$/ }).first().click();
+    ok((await sw("photos").getAttribute("aria-checked")) === "true", "toucher la rangée « Photos » ne bascule pas l'interrupteur");
+    await s.page.locator(".sc-scope.tap .sc-scope-t").filter({ hasText: /^Photos$/ }).first().click();
+    ok((await sw("photos").getAttribute("aria-checked")) === "false", "la rangée « Photos » ne se décoche pas");
+  });
+  await s.step("« J'ai lu, continuer » : « Bienvenue, Nadia ! », sans chrono ; « Garde Élan sous la main » explique l'écran d'accueil", async () => {
+    await s.tap(/^J'ai lu, continuer$/);
+    await s.see(/Bienvenue, Nadia\s*!/);
+    await s.see(/Léa a tout préparé/);
+    await s.notSee(/(?:Prête?|Tout est prêt) en \d/, "chrono montré à l'élève");
+    await s.tap(/^Garde Élan sous la main$/);
+    const sh = await s.sheetOpen(/Garde Élan sous la main/);
+    ok(/Sur l'écran d'accueil/.test(await textOf(sh)) && /Ajouter/.test(await textOf(sh)), `étapes d'installation : ${(await textOf(sh)).slice(0, 200)}`);
+    await s.shot("garde-elan");
+    await s.page.keyboard.press("Escape");
+    await s.sheetClosed();
+    await s.tap(/^C'est parti$/);
+    await s.page.waitForFunction(() => /^#\/eleve\/?$/.test(location.hash), null, { timeout: 10000 }).catch(() => { throw new Check("« C'est parti » ne mène pas à l'app élève"); });
+    await s.see(/Bonjour Nadia/);
+  });
+  await s.step("menu Démo : simple, honnête, sans espace coach ni direct (ED-16)", async () => {
+    await s.tap(/Démo/);
+    const m = await s.sheetOpen(/^Démo$/);
+    const txt = await textOf(m);
+    ok(/rien n'est envoyé à Léa/.test(txt), `le menu ne dit pas ce qu'est la démo : ${txt.slice(0, 200)}`);
+    ok(!/Espace coach|Lancer le direct|Repartir de zéro|Quitter la démo|élèves/.test(txt), `le menu propose encore : ${txt.slice(0, 300)}`);
+    await s.shot("menu-demo-lien");
+  });
+  await s.step("« Je suis le coach » : confirmé, l'espace de Léa s'ouvre ; « App élève » ramène droit à l'app de Nadia (ED-16)", async () => {
+    await s.tap(/^Je suis le coach/, s.sheet());
+    const c = await s.sheetOpen(/Ouvrir l'espace coach/);
+    ok(/Ton app reste telle quelle/.test(await textOf(c)), `confirmation : ${await textOf(c)}`);
+    await s.tap(/^Ouvrir$/, c);
+    await s.page.waitForFunction(() => location.hash.startsWith("#/coach"), null, { timeout: 8000 }).catch(() => { throw new Check("« Je suis le coach » n'ouvre pas l'espace coach"); });
+    await s.settle();
+    await s.tap(/Démo/);
+    const d = await s.sheetOpen(/^Démo$/);
+    ok(/Revenir à l'app de Nadia/.test(await textOf(d)), `le menu de l'espace coach ne ramène pas à Nadia : ${(await textOf(d)).slice(0, 300)}`);
+    await s.tap(/^App élève/, d);
+    await s.page.waitForFunction(() => /^#\/eleve\/?$/.test(location.hash), null, { timeout: 8000 }).catch(() => { throw new Check("« App élève » ne ramène pas à l'app de Nadia"); });
+    await s.see(/Bonjour Nadia/);
+    await s.tap(/Démo/);
+    await s.sheetOpen(/^Démo$/);
+  });
+  await s.step("« Effacer et recommencer » : confirmé, puis l'inscription de Nadia repart de zéro, jamais l'app de Julie (ED-17)", async () => {
+    const m = s.sheet();
+    await s.tap(/^Effacer et recommencer/, m);
+    const c = await s.sheetOpen(/Effacer et recommencer/);
+    ok(/tes réponses santé, ta forme, tes séances\. Tu recommenceras l'inscription/.test(await textOf(c)), `confirmation : ${await textOf(c)}`);
+    await s.tap(/^Tout effacer$/, c);
+    await s.see(/Léa t'invite sur Élan/, { timeout: 15000 });
+    await s.notSee(/On reprend où tu en étais|Julie/, "après « Effacer et recommencer », l'accueil reprend l'ancien ou montre Julie");
+    const v = await s.saved("demo", w => { const c = w.clients.find(x => x.id === w.me.clientId); return { id: w.me.clientId, first: c && c.firstName, joined: !!(c && c.invite && c.invite.joinedAt) }; });
+    ok(v.id === id && v.first === "Nadia" && !v.joined, `après « Effacer et recommencer » : ${JSON.stringify(v)} (avant : ${id})`);
+    await s.tap(/^Commencer$/);
+    const f = s.page.getByRole("textbox", { name: "Ton prénom" }).first();
+    ok((await f.inputValue()) === "Nadia", "le prénom proposé n'est plus celui de l'invitation");
+  });
+});
+
 /* ============================== Parcours : solo ============================== */
 
 /** Démarrer seul : questionnaire jusqu'à « Ton programme » (proposition `pick`, 0 = la plus adaptée), couleur, accueil. */
@@ -3016,9 +3255,13 @@ J("S04", "solo", "Solo : exporter ses données, créer une sauvegarde, tout effa
     await t.page.getByRole("button", { name: "Noter", exact: true }).first().click();
     await t.see(/58,4 kg/);
   });
-  await t.step("Moi → « Exporter mes données » : fichier JSON lisible", async () => {
+  await t.step("Moi → « Exporter mes données » : document lisible ; « vers une autre app » : fichier JSON", async () => {
     await t.tap(/^Moi$/);
-    const [dl] = await Promise.all([t.page.waitForEvent("download", { timeout: 10000 }), t.tap(/^Exporter mes données/)]);
+    const [doc] = await Promise.all([t.page.waitForEvent("download", { timeout: 10000 }), t.tap(/^Exporter mes données/)]);
+    ok(/^mon-suivi-.+\.html$/.test(doc.suggestedFilename()), `nom : ${doc.suggestedFilename()}`);
+    const page = readFileSync(await doc.path(), "utf8");
+    ok(/Mon suivi — Nora/.test(page) && /58,4 kg/.test(page), "le document ne contient pas le profil et la pesée");
+    const [dl] = await Promise.all([t.page.waitForEvent("download", { timeout: 10000 }), t.tap(/^Exporter vers une autre app/)]);
     ok(/^mes-donnees-.+\.json$/.test(dl.suggestedFilename()), `nom : ${dl.suggestedFilename()}`);
     const raw = readFileSync(await dl.path(), "utf8");
     ok(/Nora/.test(raw) && /58\.4/.test(raw), "l'export ne contient pas le profil et la pesée");

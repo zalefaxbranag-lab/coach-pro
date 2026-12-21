@@ -44,11 +44,15 @@ export function fmtChrono(sec) {
 /** Nom des niveaux de suivi. @type {Record<Level, string>} */
 export const LEVEL_NAME = { essentiel: "Essentiel", complet: "Complet", expert: "Expert" };
 
-/** Ce que chaque niveau montre, en une phrase. @type {Record<Level, string>} */
+/**
+ * Ce que chaque niveau montre, en une phrase : exactement ce que le coach lit en invitant (LEVEL_INFO, invite-data.js,
+ * EQ-30). Les repas sont un réglage à part (le coach choisit), jamais promis par le niveau.
+ * @type {Record<Level, string>}
+ */
 export const LEVEL_TEXT = {
-  essentiel: "L'essentiel : tes séances et ta forme du jour, sans calories à compter.",
-  complet: "Tes séances, tes habitudes et des repères de calories et de protéines.",
-  expert: "Tout le détail : plan de repas, RIR et tonnage.",
+  essentiel: "Le plus simple : ta séance guidée, ton ressenti en mots, ta forme du jour et tes progrès.",
+  complet: "En plus de l'essentiel : la raison de chaque charge, la dernière fois, les repos, l'effort sur 10 et ton poids.",
+  expert: "Tout le détail : en plus du niveau Complet, les répétitions en réserve (RIR) à chaque série et le tonnage de chaque séance.",
 };
 
 /** Espace insécable, pour qu'un « ? » ou un « : » ne parte jamais seul à la ligne. */
