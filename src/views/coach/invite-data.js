@@ -35,7 +35,7 @@ import { deNom } from "./queue-logic.js";
  * l'effort noté sur 10, la pesée et la courbe de poids. Expert : en plus, le RIR de chaque série et le tonnage.
  */
 export const LEVEL_INFO = /** @type {{ value: Level, label: string, sub: string }[]} */ ([
-  { value: "essentiel", label: "Essentiel", sub: "Le plus simple : séance guidée, ressenti en mots, forme du jour, progrès et votre fil." },
+  { value: "essentiel", label: "Essentiel", sub: "Le plus simple, peu de chiffres : séance guidée, ressenti en mots, forme du jour, progrès et votre fil." },
   { value: "complet", label: "Complet", sub: "En plus : la raison de chaque charge, la dernière fois, les repos, l'effort sur 10 et le poids." },
   { value: "expert", label: "Expert", sub: "En plus : répétitions en réserve (RIR) à chaque série et tonnage de chaque séance." },
 ]);

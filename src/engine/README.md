@@ -236,7 +236,8 @@ Coach
 | `setBilling` | `{clientId, formula?, price?, sessionsTotal?, sessionsUsed?, start?, nextDue?}` | formule |
 | `addNote` / `removeNote` | `{clientId, text, id?}` / `{clientId, noteId}` | notes privées (jamais visibles par l'élève) |
 | `setClientStatus` | `{clientId, status:'actif'\|'en_pause'\|'termine'}` | statut |
-| `updateClient` | `{clientId, patch}` | profil : `firstName, lastName, level, goal, weekly, habits, nutrition, tags, timezone, heightCm, format, birthYear, sex` |
+| `archiveCheckins` | `{checkinIds}` | bilans rangés sans réponse (`archive`), ni lus ni validés, aucune minute gagnée |
+| `updateClient` | `{clientId, patch, tell?}` | profil : `firstName, lastName, level, goal, weekly, habits, nutrition, tags, timezone, heightCm, format, birthYear, sex` ; voir « Fiche corrigée » |
 | `addClient` | `{firstName, lastName?, sex?, birthYear?, level?, goal?, format?, timezone?, templateId?, email?, id?}` | élève invité, `invite.code` (6 caractères `[A-Z2-9]`, déterministe, unique dans le monde) |
 | `logSessionForClient` | `{clientId, sessionId?, date?, sets?:[{itemId, reps?, kg?, sec?, m?}], rpe?, note?, id?}` | séance en présentiel notée par le coach (`by:'coach'`), forfait décompté, paiement à la séance créé |
 | `setCoachRules` | `{rules: Partial<CoachRules>}` | « Ma façon de coacher » |
@@ -469,7 +470,8 @@ ou aucun destinataire actif, ou pas de coach → même monde. Un message `broadc
   assignProgram immédiat efface `nextProgram`. Message à l'élève : « Nouveau programme de Léa : Haut / Bas (4 séances par
   semaine). Il prend la suite de ton programme actuel le 28 déc. » (date choisie : « Il commence le 4 janv. »).
   Le jour `startsOn`, **`E.syncWorld`** (et `E.startNextProgram(world, clientId, now)`, exporté) bascule :
-  `programId = nextProgram.programId`, `nextProgram` supprimé, événement « Haut / Bas commence aujourd'hui. ».
+  `programId = nextProgram.programId`, `nextProgram` supprimé, événement « Haut / Bas commence aujourd'hui. » (app ouverte plus
+  tard : « Haut / Bas a commencé le lundi 28 décembre. »).
   Tant qu'un cycle est en attente : **pas de carte ni de statut « fin de programme »**, et `E.programProgress` ajoute
   `next: { programId, name, startsOn }`.
 - `E.cancelNextProgram(world, { clientId }, now)` (commande, aussi dans `E.COMMANDS`) : retire `client.nextProgram` et sa
@@ -508,7 +510,7 @@ ou aucun destinataire actif, ou pas de coach → même monde. Un message `broadc
 ```
 `second` n'existe que s'il vaut `true`. `E.startSession` accepte la 2e séance : sans `sessionId`, c'est la **suivante** du programme
 (pas celle déjà faite). Agenda : jour `{ status: "faite", count: 2 }` (`count` seulement au-delà d'une) ; chaque séance avance la rotation.
-`E.logSessionForClient` (coach) refuse toujours un jour déjà noté.
+`E.logSessionForClient` (coach) refuse toujours un jour déjà noté ; pour corriger ou retirer la séance, voir « Fiche corrigée ».
 
 ### K11. Invitation sans prénom
 - `E.addClient(world, { firstName: "", … }, now)` : `firstName` doit être une chaîne (vide permise ; absent → même monde).
@@ -585,3 +587,20 @@ sont ni annoncées à l'élève ni listées dans l'aperçu.
 ### Divers livrés
 - `checkin.notes?: string[]` (voir K6). `Card.top?: boolean` (K1). `Message.broadcast?: true` (K3).
 - `E.progressOf`, `E.awaitingInvite`, `E.replyHoursOf`, `E.targetFor`, `E.weekIntake`, `E.coachTargetsOf` exportés.
+
+### Fiche corrigée en route, séance reprise, promesse de réponse (C16, C17)
+- **Format, jours avec le coach, niveau** (`updateClient`) : la nouvelle fiche vaut dès aujourd'hui, l'ancienne reste celle des
+  jours passés (`client.formats: { to, format, coachDays?, level }[]`, 12 au plus). `E.ficheAt(client, jour)` la lit ;
+  `E.inPersonOn` et l'agenda jugent chaque jour avec la sienne : aucune absence, séance décalée ou retirée inventée dans le passé.
+  `E.aloneSince(client)` : jour où l'élève a commencé à noter sans le coach (présentiel ou hybride passé à autre chose) ; le
+  silence se compte au plus tôt de ce jour-là. `E.withCoachSince(client, jour)` : s'entraînait-il encore avec le coach depuis ce jour ?
+- **Prénom** : changé dans les textes écrits par l'app (événements du fil, décisions, bilans), jamais dans un message envoyé ni
+  entre « … ». **Objectif** : une proposition de calories ouverte, calculée sur l'ancien, tombe. **Niveau** : le suivi des repas reste.
+  `tell: true` : un événement « Léa a mis à jour ton suivi : … » (corrections de moins de 30 min fondues en une seule).
+- **Séance notée par le coach** : `E.removeSession(w, { clientId, date, logId }, now)` la retire de partout (journal, rotation,
+  records, hausses qui en venaient, fil) et rend l'argent (`releaseSession`) ; un paiement encaissé reste. `E.fixSession(w, {
+  clientId, date, logId, sets, rpe? }, now)` : `sets` est la liste entière, telle qu'elle doit être (`set` : la série corrigée, absent :
+  une série en plus). `E.coachSession(w, clientId, date, logId)` : la séance si elle est au coach, sinon null (celle de l'élève ne se
+  touche pas). `E.logSessionForClient` un jour passé : l'événement dit le jour, records et hausses des séances d'après suivent.
+- **Délai de réponse** (`engine/reply.js`) : `E.replyPromise(coach, envoyéÀ, now, tz) → { text, by, late }` (« d'ici demain »,
+  délai libre tel quel, « dès que possible »), `E.replyWords`, `E.replyDeadline`, `E.replyHours` : fil, bilan et file lisent le même.

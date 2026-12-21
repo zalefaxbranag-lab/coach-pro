@@ -187,10 +187,11 @@ function ProposalCard({ d, today, onDecide }) {
  * @param {{ w: World, chk: Checkin, client: Client, now: number, flag: {tone:'danger'|'warn', icon:string, label:string}|null,
  *   last: boolean, wide: boolean, focus: boolean,
  *   onValidate: (reply: CheckinReply|undefined, ai: boolean, answer?: CheckinAnswer) => boolean,
- *   onSkip: () => void, onOpenClient: () => void, holding?: () => boolean }} props
- *   holding : vrai juste après l'arrivée du bilan (double toucher, NC-04) : le raccourci clavier attend aussi.
+ *   onArchive: () => void, onSkip: () => void, onOpenClient: () => void, holding?: () => boolean }} props
+ *   onArchive : range un vieux bilan sans réponse, sans le valider ; holding : vrai juste après l'arrivée du bilan (double
+ *   toucher, NC-04) : le raccourci clavier attend aussi.
  */
-export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, focus, onValidate, onSkip, onOpenClient, holding }) {
+export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, focus, onValidate, onArchive, onSkip, onOpenClient, holding }) {
   const toast = useToast();
   const first = client.firstName || "Ton élève";
   // Réglage lu une fois par bilan : le copilote ne part seul que si le coach l'a demandé.
@@ -385,7 +386,7 @@ export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, foc
         </header>
         ${blocked && html`<div class="ca-mt12"><${Notice} tone="danger" icon="shield-alert" title="Signe grave dans ses réponses">${COACH_DANGER_NOTE}<//></div>`}
         ${old && html`<div class="ca-mt12"><${Notice} tone="warn" icon="clock" title=${late ? `En retard : semaine du ${fmtDM(chk.week)}` : `Bilan d'il y a ${weeksAgo} semaines`}
-          action=${html`<${Button} kind="secondary" icon="inbox" onClick=${() => { haptic("tap"); onValidate(undefined, false); }}>Archiver sans réponse<//>`}>
+          action=${html`<${Button} kind="secondary" icon="inbox" onClick=${() => { if (!(holding && holding())) onArchive(); }}>Archiver sans réponse<//>`}>
           ${`${late ? "" : `Ce bilan porte sur la semaine du ${weekTxt}.`}${ago}${open ? " Vérifie ses propositions avant d'approuver : elles datent de ce bilan." : ""}`.trim()}
         <//></div>`}
         ${question}

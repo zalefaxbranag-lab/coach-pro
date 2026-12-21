@@ -9,7 +9,7 @@ import { getExercise, EQUIPMENT } from "../domain/exercises.js";
 import { isZone, isCareZone } from "../domain/zones.js";
 import { HEALTH_IDS, isFlagged, clearanceIds, needsClearance, talkIds, talkPending } from "../domain/health.js";
 import { parseMeal } from "../domain/nutrition.js";
-import { cloneForClient, repairProgram, diffPrograms, findItem, mergeCopyDetail } from "../domain/program.js";
+import { cloneForClient, repairProgram, diffPrograms, findItem, mergeCopyDetail, GOALS as GOAL_LIST } from "../domain/program.js";
 import { getTemplate } from "../domain/templates.js";
 import { setClient, setDay, upsertProgram, setCardState, upsertCheckin, setCoach as storeSetCoach } from "../lib/store.js";
 import { clean, cleanText, plural } from "../lib/format.js";
@@ -26,7 +26,7 @@ import { agenda, progressOf, scheduleOf, moveAt } from "./agenda.js";
 import {
   normRules, rulesOf, cleanClientRules, isNum, clientOf, daysOf, programFor, todayOf, tzOf, coachTzOf, at, shift, gap, dn, wdn, isKey,
   cleanId, findSessionAny, sessionOf, sessionOfLog, sessionItems, logsOf, setsOf, openLog, countsForAgenda, validTz, dayKeyOf, logDays, num, LIVE_MS, endDot,
-  programStart, awaitingInvite, hasCounted, inPersonOn,
+  programStart, awaitingInvite, hasCounted, inPersonOn, programOn,
 } from "./util.js";
 import { laSeance, effortWordLow } from "./words.js";
 import { arr, newId, addMessage, decisionOf, patchDecision } from "./ops.js";
@@ -35,6 +35,8 @@ import { invitedPhone } from "./reach.js";
 import { recordsOfSets, recordsSentence } from "./records.js";
 import { pauseStart, pausesOf, offIn, breaksOf, MAX_BREAKS, dueSuspended, resumePlanned, nextStartOf, pauseEventText, pauseDateText, resumeEventText } from "./pause.js";
 import { repriseOf } from "./reprise.js";
+import { keepFiche, renameTexts, dropGoalProposals, tagsAfterFormat, tellFiche } from "./fiche.js";
+import { takeBack, correctSession, settleAfter } from "./retrait.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -1204,12 +1206,17 @@ export const submitCheckin = cmd((w, a, now) => {
   const id = checkinId(c.id, week);
   const existed = arr(w.checkins).some(x => x && x.id === id);
   let n = prepareCheckin(w, c.id, now, week);
-  const chk = arr(n.checkins).find(x => x && x.id === id);
-  if (!chk || chk.status === "valide") return w;
+  const was = arr(n.checkins).find(x => x && x.id === id);
+  if (!was || was.status === "valide") return w;
+  // Bilan archivé sans réponse, puis envoyé (ou complété) par l'élève : il redevient à valider.
+  const { archivedAt, ...chk } = was;
+  chk.status = "a_valider";
   if (!existed) return upsertCheckin(n, /** @type {Checkin} */ ({ ...chk, answers, submittedAt: now })); // chiffres de l'instant
   const program = programFor(n, c.id);
   const wc = weeklyCheckin(c, program, daysOf(n, c.id), week, rulesOf(n, c.id), now, { decisions: n.decisions });
-  return upsertCheckin(n, /** @type {Checkin} */ ({ ...chk, answers, metrics: wc.metrics, summary: wc.summary, ...(wc.notes.length ? { notes: wc.notes } : {}), submittedAt: now }));
+  // Réponses modifiées : l'heure du premier envoi reste, la promesse de réponse se compte depuis elle (engine/reply.js, C16).
+  const sentAt = was.status === "a_valider" && was.answers && isNum(was.submittedAt) ? was.submittedAt : now;
+  return upsertCheckin(n, /** @type {Checkin} */ ({ ...chk, answers, metrics: wc.metrics, summary: wc.summary, ...(wc.notes.length ? { notes: wc.notes } : {}), submittedAt: sentAt }));
 });
 
 export const validateCheckin = cmd((w, a, now) => {
@@ -1237,6 +1244,18 @@ export const validateCheckin = cmd((w, a, now) => {
     n = addMessage(n, m, now);
   }
   return n;
+});
+
+/**
+ * Bilans rangés sans réponse : `{ checkinIds }`. Archiver n'est ni lire, ni valider (C16) : `status: "archive"`, daté
+ * (`archivedAt`), chiffres figés comme à la validation. L'élève ne lit jamais « a validé ton bilan », et aucune minute n'est
+ * comptée comme gagnée (autopilot.js). Un bilan déjà validé, archivé ou inconnu ne bouge pas.
+ */
+export const archiveCheckins = cmd((w, a, now) => {
+  const ids = new Set(Array.isArray(a.checkinIds) ? a.checkinIds : []);
+  const pick = (/** @type {Checkin} */ k) => !!k && ids.has(k.id) && k.status === "a_valider";
+  if (!arr(w.checkins).some(pick)) return w;
+  return { ...w, checkins: w.checkins.map(k => (pick(k) ? { ...freshCheckin(w, k, now), status: /** @type {const} */ ("archive"), archivedAt: now } : k)) };
 });
 
 /* ================= Consentement, santé ================= */
@@ -1574,7 +1593,9 @@ export function startNextProgram(w, clientId, now) {
   const prog = arr(w.programs).find(p => p && p.id === nx.programId);
   const old = programFor(w, c.id);
   let n = keepOpen(w, setClient(w, c.id, x => { const { nextProgram, ...rest } = x; return prog ? { ...withPast(rest, old, shift(nx.startsOn, -1)), programId: prog.id } : rest; }), now);
-  if (prog) n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: `${prog.name} commence aujourd'hui.` }, now);
+  // Écrit quand l'app est ouverte, parfois des jours après : on dit alors quand il a commencé (jamais « aujourd'hui »).
+  const when = todayOf(c, now) === nx.startsOn ? "commence aujourd'hui" : `a commencé le ${fmtLong(nx.startsOn)}`;
+  if (prog) n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: `${prog.name} ${when}.` }, now);
   return n;
 }
 
@@ -2266,7 +2287,7 @@ export function soloWorldFrom(world, clientId, now) {
     const { templateId, templateVersion, templateItems, templateHead, templateSessions, ...own } = /** @type {any} */ (p);
     program = { ...own, clientId: c.id };
   }
-  const { invite, notes, billing, tags, endedBy, endedAt, provisionalName, coachDays, format, targets, ...rest } = /** @type {any} */ (c);
+  const { invite, notes, billing, tags, endedBy, endedAt, provisionalName, coachDays, format, formats, targets, ...rest } = /** @type {any} */ (c);
   const h = c.health || { answers: {}, date: "", flagged: false, zones: [] };
   /** @type {any} */
   const health = { answers: { ...(h.answers || {}) }, date: h.date || "", flagged: !!h.flagged, zones: arr(h.zones).map(z => ({ ...z })) };
@@ -2307,6 +2328,8 @@ function ownDays(days) {
 }
 
 const GOALS = ["remise_en_forme", "perte_de_poids", "prise_de_muscle", "force", "course", "sante_bien_etre", "performance"];
+/** Nom d'un objectif (« Prise de muscle »). @param {string} type */
+const goalName = type => (GOAL_LIST.find(g => g.id === type) || { label: "Remise en forme" }).label;
 
 /**
  * Fiche de l'élève, par le coach : `{ clientId, patch: { … } }`, ou les mêmes champs directement à côté de `clientId`
@@ -2314,8 +2337,13 @@ const GOALS = ["remise_en_forme", "perte_de_poids", "prise_de_muscle", "force", 
  * heightCm, format, birthYear, sex, `equipment` (matériel : ids de EQUIPMENT, null l'efface), `nutrition` (mode K6 : « aucune » | « habitudes » | « calories » | « macros » ;
  * null : défaut du niveau), `targets` (cible fixée par le coach : `{ kcal 800–8000, protein 0–500 }`, null l'efface),
  * `coachDays` (hybride : jours 1–7 des séances en présentiel, K8 ; null l'efface). Une valeur invalide : même monde.
+ * Ce qui change en route ne réécrit pas le passé (engine/fiche.js) : format, jours avec le coach et niveau valent dès
+ * aujourd'hui, les jours d'avant gardent les leurs ; un nouveau prénom passe dans tout ce que l'app a écrit ; un niveau
+ * changé garde le suivi des repas tel qu'il était. `goal` : `{ type, label?, targetKg? }`, `targetKg: null` retire le poids
+ * visé (absent : gardé si le type ne change pas). `tell: true`, à côté de `patch` : l'élève lit dans le fil ce qui change
+ * pour lui (format, niveau, objectif).
  */
-export const updateClient = cmd((w, a) => {
+export const updateClient = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
   const p = a.patch && typeof a.patch === "object" ? a.patch : a;
   if (!c || !p || typeof p !== "object") return w;
@@ -2328,8 +2356,10 @@ export const updateClient = cmd((w, a) => {
   if (p.level !== undefined) { if (!["essentiel", "complet", "expert"].includes(p.level)) return w; o.level = p.level; }
   if (p.goal !== undefined) {
     if (!p.goal || !GOALS.includes(p.goal.type)) return w;
-    o.goal = { type: p.goal.type, label: clean(p.goal.label, 120) || c.goal.label };
-    if (p.goal.targetKg !== undefined && inRange(p.goal.targetKg, 30, 300)) o.goal.targetKg = p.goal.targetKg;
+    const was = c.goal || /** @type {any} */ ({}), kept = p.goal.type === was.type, kg = p.goal.targetKg;
+    o.goal = { type: p.goal.type, label: clean(p.goal.label, 120) || (kept && was.label) || goalName(p.goal.type) };
+    if (inRange(kg, 30, 300)) o.goal.targetKg = kg;
+    else if (kg === undefined && kept && isNum(was.targetKg)) o.goal.targetKg = was.targetKg;
   }
   if (p.weekly !== undefined) { if (!p.weekly || !intIn(p.weekly.day, 1, 7)) return w; o.weekly = { day: p.weekly.day }; }
   if (p.habits !== undefined) { if (!Array.isArray(p.habits)) return w; o.habits = p.habits.map((/** @type {unknown} */ h) => clean(h, 60)).filter(Boolean).slice(0, 8); }
@@ -2395,7 +2425,17 @@ export const updateClient = cmd((w, a) => {
   const cur = /** @type {any} */ (c);
   const changed = Object.keys(o).some(k => JSON.stringify(cur[k]) !== JSON.stringify(o[k])) || drop.some(k => k in cur);
   if (!changed) return w;
-  const n = setClient(w, c.id, x => { const n = /** @type {any} */ ({ ...x, ...o }); for (const k of drop) delete n[k]; return n; });
+  // Le suivi des repas ne dépend pas du niveau : celui d'avant reste, même s'il venait du niveau par défaut.
+  if (o.level && o.level !== c.level && p.nutrition === undefined && cur.nutrition === undefined) o.nutrition = nutritionModeOf(c);
+  if (o.format && o.format !== c.format && p.tags === undefined && arr(c.tags).length) o.tags = tagsAfterFormat(c.tags);
+  let n = setClient(w, c.id, x => {
+    const n = /** @type {any} */ ({ ...x, ...o });
+    for (const k of drop) delete n[k];
+    return keepFiche(x, n, todayOf(x, now), awaitingInvite(x, daysOf(w, x.id)));
+  });
+  if (o.firstName && o.firstName !== c.firstName) n = renameTexts(n, c.id, c.firstName, o.firstName);
+  if (o.goal && c.goal && o.goal.type !== c.goal.type) n = dropGoalProposals(n, c.id);
+  if (a.tell === true && !awaitingInvite(c, daysOf(w, c.id))) n = tellFiche(n, c, now);
   return p.rules !== undefined ? applyOpenRaises(n) : n;
 });
 
@@ -2457,10 +2497,15 @@ export const addClient = cmd((w, a, now) => {
   return n;
 });
 
+/**
+ * « Séance faite avec moi » : `{ clientId, date?, sessionId?, sets?, rpe?, minutes?, note?, startedAt? }`. `date` : aujourd'hui,
+ * ou un jour passé (30 jours au plus) ; une séance par jour. Sans `sessionId`, celle prévue ce jour-là. Une séance oubliée
+ * compte comme si elle avait été notée le jour même : records et hausses des séances faites depuis suivent (retrait.js).
+ */
 export const logSessionForClient = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
   const date = c && dateArg(c, now, a.date, 30);
-  const program = c && programFor(w, c.id);
+  const program = c && date ? programOn(w, c.id, date) : null; // un jour d'avant le cycle en cours : le programme d'alors
   if (!c || !date || !program || !arr(program.sessions).length) return w;
   const days = daysOf(w, c.id);
   if (logsOf(days[date]).some(l => countsForAgenda(l) || l.status === "en_cours")) return w;
@@ -2495,11 +2540,25 @@ export const logSessionForClient = cmd((w, a, now) => {
   }
   n = setLog(n, c.id, date, id, l => ({ ...l, status: "faite", endedAt: Math.min(now, start + minutes * 60000) }));
   n = progressionDecisions(n, c.id, date, id, now); // « Avec mon accord » : ses hausses aussi sont proposées (C10)
+  const past = date !== todayOf(c, now); // séance oubliée : le fil dit de quel jour, ce qui a suivi la prend en compte (C17)
+  if (past) n = settleAfter(w, n, c.id, date, id, now);
   const b = c.billing;
   if (b && b.formula === "forfait") n = setClient(n, c.id, x => ({ ...x, billing: { ...x.billing, sessionsUsed: (x.billing.sessionsUsed || 0) + 1 } }));
   if (b && b.formula === "seance" && b.price > 0) n = addPayment(n, { clientId: c.id, amount: b.price, date, label: `Séance du ${fmtDM(date)}`, id: `pay_${id}` }, now);
-  return addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: w.coach ? `Séance en présentiel notée par ${coachName(w)} : ${session.name}.` : `Séance notée : ${session.name}.`, ref: { type: "seance", id, label: session.name } }, now);
+  return addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: w.coach ? `Séance en présentiel${past ? ` du ${fmtLong(date)}` : ""} notée par ${coachName(w)} : ${session.name}.` : `Séance notée : ${session.name}.`, ref: { type: "seance", id, label: session.name } }, now);
 });
+
+/**
+ * Séance notée par le coach, retirée (C17) : `{ clientId, date, logId }`. Elle disparaît du journal, du fil, des records, de
+ * la rotation, des hausses de charge ; l'argent est rendu, un paiement déjà encaissé reste (retrait.js). Une séance faite
+ * par l'élève ne se retire pas : même monde.
+ */
+export const removeSession = cmd((w, a, now) => takeBack(w, a, now));
+/**
+ * Séance notée par le coach, corrigée (C17) : `{ clientId, date, logId, sets, rpe? }`, `sets` : la liste entière des séries,
+ * telle qu'elle doit être (`{ itemId, set?, reps?, kg?, sec?, m? }`, voir `correctSession`).
+ */
+export const fixSession = cmd((w, a, now) => correctSession(w, a, now, setFields));
 
 export const setCoachRules = cmd((w, a) => {
   if (!w.coach || !a.rules || typeof a.rules !== "object") return w;
@@ -2722,13 +2781,13 @@ export function resolveCard(world, cardId, actionId, now, payload) {
 export const COMMANDS = Object.freeze({
   saveReadiness, setSick, answerRecovery, startSession, logSet, logSets, updateSet, removeSet, substituteItem, reportPain, finishSession,
   abandonSession, logWeight, logMeal, removeMeal, setHabit, logCycle, setCycleSettings, sendMessage, react, unreact, markSeen,
-  submitCheckin, validateCheckin, setConsent, coachViewed, answerHealth, ackHealth, clearHealth, talkHealth, addZone, removeZone, acceptInvite, clearCycleDays,
+  submitCheckin, validateCheckin, archiveCheckins, setConsent, coachViewed, answerHealth, ackHealth, clearHealth, talkHealth, addZone, removeZone, acceptInvite, clearCycleDays,
   logFreeSet, removeFreeSet,
   approveDecision, refuseDecision, undoDecision, cardDone, cardLater, assignProgram, propagateTemplate, updateProgram,
   markPaid, addPayment, setBilling, renewForfait, addNote, removeNote, setClientStatus, updateClient, addClient, logSessionForClient,
   editPayment, removePayment, editNote, cardBack,
   setCoachRules, setCoach, reportAlert, withdrawAlert, leaveCoach, broadcast, cancelNextProgram, startNextProgramNow,
-  moveSession, unmoveSession,
+  moveSession, unmoveSession, removeSession, fixSession,
 });
 
 /**

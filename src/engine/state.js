@@ -18,6 +18,7 @@ import { recordsOfDay, recordsWord } from "./records.js";
 import { activeAlertsOf, alertTitle } from "./alerts.js";
 import { flaggedAnswers } from "../domain/health.js";
 import { pausesOf, offIn, resumedOn } from "./pause.js";
+import { aloneSince, withCoachSince } from "./fiche.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -41,7 +42,8 @@ export function lastActivityAt(world, c, now) {
     const day = days[kn(d)];
     if (!day) continue;
     last = Math.max(last, lastEntryAt(day));
-    if (c.format !== "distance") for (const l of logsOf(day)) if (l.by === "coach" && countsForAgenda(l)) last = Math.max(last, l.endedAt || l.startedAt || 0);
+    // Notée par le coach, quel que soit le format d'aujourd'hui : passer à distance n'efface pas ces séances (C17).
+    for (const l of logsOf(day)) if (l.by === "coach" && countsForAgenda(l)) last = Math.max(last, l.endedAt || l.startedAt || 0);
   }
   for (const m of arr(world.messages)) if (m && m.clientId === c.id && m.from === "eleve" && m.at <= now && m.at > last) last = m.at;
   return last > 0 && last <= now ? last : last > now ? now : null;
@@ -113,14 +115,15 @@ export function clientState(world, clientId, now) {
   // Nouvel élève : arrivé (invitation ouverte) il y a moins de 3 jours
   const joined = c.invite && isNum(c.invite.joinedAt) ? dayKeyOf(c.invite.joinedAt, tzOf(c)) : c.since;
   if (joined && gap(joined, today) < 3 && gap(joined, today) >= 0) return out("info", "Nouveau", "info", endDot(`${first} a rejoint ton suivi ${dayWord(joined, today)}`));
-  // Décrochage. Après une pause, le silence se compte depuis la reprise, pas depuis la dernière saisie d'avant.
+  // Décrochage. Après une pause, ou un passage à distance (`aloneSince`), le silence se compte depuis ce jour-là, pas depuis
+  // la dernière saisie d'avant.
   const lastDay = last ? dayKeyOf(last, tzOf(c)) : null;
-  const back = resumedOn(c, today);
+  const back = [resumedOn(c, today), aloneSince(c)].filter(Boolean).sort().pop() || null;
   const quietFrom = lastDay && (!back || lastDay > back) ? lastDay : back || c.since;
   const silent = quietFrom ? gap(quietFrom, today) : 0;
   const ag = program ? agenda(c, program, days, R, now, { decisions: world.decisions }) : null;
   if (c.format !== "presentiel" && silent >= 3 && ag) {
-    const missed = ag.days.filter(d => d.status === "manquee" && !d.sick && (!lastDay || d.date > lastDay) && d.date < today);
+    const missed = ag.days.filter(d => d.status === "manquee" && !d.sick && !d.absent && (!lastDay || d.date > lastDay) && d.date < today);
     if (missed.length || (ag.schedule.mode === "souple" && silent >= 4)) return out("warn", "À relancer", "triangle-alert", `${first} n'a rien noté depuis ${silent} jours.`);
   }
   // Question sans réponse : la même que la carte « Question » de la file. « Pas besoin de réponse » la ferme ; un
@@ -134,7 +137,7 @@ export function clientState(world, clientId, now) {
   if (arr(world.checkins).some(k => k && k.clientId === c.id && k.status === "a_valider")) return out("info", "Bilan", "clock", `Bilan ${deNom(first)} à valider.`);
   const late = c.billing ? arr(c.billing.payments).find(p => p && p.status !== "paye" && typeof p.date === "string" && (p.status === "en_retard" || gap(p.date, today) > 7)) : null;
   if (late) return out("warn", "Paiement", "triangle-alert", `${lateTxt(late.amount, gap(late.date, today))}.`);
-  if (ag && program && (c.format === "presentiel" || c.format === "hybride")) {
+  if (ag && program && withCoachSince(c, shift(today, -7))) {
     const abs = ag.days.filter(d => d.absent && !d.sick && d.date < today && gap(d.date, today) <= 7 && !(world.cards && world.cards[`c-act-abs-${c.id}-${d.date}`] && isNum(world.cards[`c-act-abs-${c.id}-${d.date}`].done))).pop();
     if (abs) return out("warn", "Absence", "triangle-alert", endDot(`Séance en présentiel non notée ${dayWord(abs.date, today)}`));
   }

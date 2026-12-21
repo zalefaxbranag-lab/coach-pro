@@ -257,17 +257,29 @@ export const wdn = n => ((((n % 7) + 7 + 3) % 7) + 1);
 /** Lundi (numéro) de la semaine d'un numéro de jour. @param {number} n */
 export const mondayDn = n => n - (wdn(n) - 1);
 /**
- * Séance en présentiel ce jour-là (K8) : élève en présentiel, ou jour `coachDays` d'un hybride. Une séance déplacée
- * garde le présentiel de son jour d'origine (`from`). Une seule règle pour l'agenda, les déplacements, la fiche du
- * coach et l'élève.
+ * Format, jours avec le coach et niveau d'un élève un jour donné : ceux d'aujourd'hui, ou ceux d'alors si le coach les a
+ * changés depuis (`client.formats`, engine/fiche.js). Chaque jour passé se juge avec la fiche de ce jour-là : passer à
+ * distance n'invente ni absence ni séance manquée la semaine d'avant (C17).
+ * @param {Client} c @param {string} key @returns {{ format?:Client["format"], coachDays?:number[], level?:Client["level"] }}
+ */
+export function ficheAt(c, key) {
+  const list = c.formats;
+  if (Array.isArray(list)) for (let i = 0; i < list.length; i++) { const r = list[i]; if (r && typeof r.to === "string" && key <= r.to) return r; }
+  return c;
+}
+/**
+ * Séance en présentiel ce jour-là (K8) : élève en présentiel, ou jour `coachDays` d'un hybride, avec le format de ce
+ * jour-là (`ficheAt`). Une séance déplacée garde le présentiel de son jour d'origine (`from`). Une seule règle pour
+ * l'agenda, les déplacements, la fiche du coach et l'élève.
  * @param {Client|null|undefined} c @param {string} key jour de la séance @param {string|null} [from] son jour d'origine, si elle a été déplacée
  */
 export function inPersonOn(c, key, from = null) {
   if (!c) return false;
-  if (c.format === "presentiel") return true;
-  if (c.format !== "hybride" || !Array.isArray(c.coachDays)) return false;
+  const f = ficheAt(c, key);
+  if (f.format === "presentiel") return true;
+  if (f.format !== "hybride" || !Array.isArray(f.coachDays)) return false;
   const k = isKey(from) ? from : key;
-  return isKey(k) && c.coachDays.includes(wdn(dn(k)));
+  return isKey(k) && f.coachDays.includes(wdn(dn(k)));
 }
 /** Clé décalée de n jours (rapide). @param {string} key @param {number} n */
 export const shift = (key, n) => kn(dn(key) + n);
@@ -402,6 +414,17 @@ export function programFor(w, clientId) {
   const c = clientOf(w, clientId);
   if (!c || !Array.isArray(w.programs)) return null;
   return w.programs.find(p => p && p.id === c.programId) || null;
+}
+/**
+ * Programme d'un élève un jour donné : celui d'aujourd'hui, ou celui d'avant (`client.pastPrograms`) pour un jour d'avant son
+ * début. Une séance oubliée de vendredi se note avec le programme de vendredi, même si le cycle suivant a commencé lundi.
+ * @param {World} w @param {string} clientId @param {string} key @returns {Program|null}
+ */
+export function programOn(w, clientId, key) {
+  const c = clientOf(w, clientId), cur = programFor(w, clientId), start = c && cur ? programStart(c, cur).key : null;
+  if (!c || !start || key >= start || !Array.isArray(c.pastPrograms)) return cur;
+  const e = c.pastPrograms.find(x => x && x.from <= key && key <= x.to);
+  return (e && w.programs.find(p => p && p.id === e.programId && Array.isArray(p.sessions) && p.sessions.length > 0)) || cur;
 }
 /** Séance d'un programme. @param {Program|null|undefined} p @param {string} id @returns {Session|null} */
 export const sessionOf = (p, id) => (p && Array.isArray(p.sessions) ? p.sessions.find(s => s && s.id === id) || null : null);

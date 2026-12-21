@@ -23,7 +23,8 @@
  *   provisionalName?:boolean, endedBy?:'eleve'|'coach', endedAt?:number, coachDays?:number[], equipment?:string[],
  *   pausedUntil?:string, pausedOn?:string, breaks?:{from:string, to:string}[], rules?:ClientRules,
  *   nextProgram?:{programId:string, startsOn:string, wait?:number},
- *   pastPrograms?:{programId:string, from:string, to:string, schedule:Schedule}[] }} Client
+ *   pastPrograms?:{programId:string, from:string, to:string, schedule:Schedule}[],
+ *   formats?:{to:string, format?:'distance'|'presentiel'|'hybride', coachDays?:number[], level?:Level}[] }} Client
  * birthYear : seulement s'il est connu (jamais inventé). sex « X » : non précisé.
  * nutrition : mode choisi par le coach (absent : « aucune » en Essentiel, « habitudes » au-delà) ; ancienne forme
  *   `{kcal, protein}` encore lue comme une cible. targets : cible fixée par le coach.
@@ -39,7 +40,9 @@
  *   jour `startsOn` (à la synchronisation, `syncWorld`), jamais pendant une pause : `wait`, jours de suivi qui restaient
  *   avant lui quand le suivi s'est arrêté (posé avec la pause, retiré à la reprise, qui fixe le nouveau jour).
  * pastPrograms : programmes d'avant (K7, 8 au plus, posés par le moteur quand le programme change) : jours suivis
- *   (`from` → `to` inclus) et rythme ; l'assiduité des semaines d'avant le programme en cours se juge avec eux. */
+ *   (`from` → `to` inclus) et rythme ; l'assiduité des semaines d'avant le programme en cours se juge avec eux.
+ * formats : fiches d'avant (« Modifier la fiche », 12 au plus, la plus ancienne d'abord) : format, jours avec le coach et
+ *   niveau qui valaient jusqu'au jour `to` inclus ; chaque jour passé se juge avec la sienne (`ficheAt`, engine/util.js). */
 /** @typedef {{ seances:true, forme:boolean, corps:boolean, nutrition:boolean, photos:boolean, cycle:'rien'|'phase',
  *   grantedAt:number, lastCoachView?:Record<string,number> }} Consent */
 /** Santé. unsure : questions répondues « je ne sais pas » (enregistrées « oui », par prudence). cleared : feu vert d'un
@@ -151,19 +154,23 @@
  *   kind:'texte'|'vocal'|'photo'|'evenement'|'reaction', text?:string, blobId?:string, sec?:number,
  *   ref?:{type:'seance'|'serie'|'bilan'|'alerte', id:string, label:string}, ai?:boolean, seenAt?:number,
  *   toCoach?:boolean, replyTo?:string, broadcast?:boolean, card?:'relance'|'felicitations',
- *   move?:{from:string, to:string, sessionId:string, by:'eleve'|'coach'}, pause?:{until:string|null, start?:boolean}, decision?:string }} Message
+ *   move?:{from:string, to:string, sessionId:string, by:'eleve'|'coach'}, pause?:{until:string|null, start?:boolean}, decision?:string,
+ *   fiche?:{format?:'distance'|'presentiel'|'hybride', coachDays?:number[], level?:Level, goal?:string} }} Message
  * replyTo : message visé par une réaction ; broadcast : envoi groupé du coach (ne vaut pas réponse à une question) ;
  * card : mot proposé par une carte de la file (relance, félicitations), qui ne vaut pas réponse à une question non plus ;
  * move : événement « séance déplacée » (jour d'origine, jour d'arrivée), pour fusionner les déplacements faits à la suite ;
  * pause : événement « suivi mis en pause » (reprise prévue), pour fusionner une date de reprise changée juste après ;
- * decision : décision du coach annoncée par cet événement (calories, volume, semaine allégée), pour dire son annulation. */
+ * decision : décision du coach annoncée par cet événement (calories, volume, semaine allégée), pour dire son annulation ;
+ * fiche : événement « suivi mis à jour », la fiche d'avant, pour fondre en un seul mot les corrections faites à la suite. */
 /** Bilan hebdomadaire */
 /** @typedef {{ id:string, clientId:string, week:string, metrics:CheckinMetrics,
  *   answers?:{energy:number, hunger:number, stress:number, sleep:number, win?:string, hard?:string},
  *   summary?:{text:string, by:'ia'|'auto'}, proposals:string[], reply?:{kind:'texte'|'vocal', text?:string,
- *   blobId?:string, sec?:number}, status:'a_valider'|'valide', validatedAt?:number, submittedAt?:number,
- *   notes?:string[] }} Checkin
- * notes : observations du moteur pour le coach (déjà reprises à la fin de `summary.text`). */
+ *   blobId?:string, sec?:number}, status:'a_valider'|'valide'|'archive', validatedAt?:number, submittedAt?:number,
+ *   archivedAt?:number, notes?:string[] }} Checkin
+ * notes : observations du moteur pour le coach (déjà reprises à la fin de `summary.text`).
+ * archive : rangé par le coach sans réponse (`archivedAt`), ni lu ni validé ; l'élève peut encore l'envoyer, il redevient à
+ *   valider. submittedAt : premier envoi (des réponses modifiées le gardent : la promesse de réponse se compte depuis lui). */
 /** Décision du moteur (donnée, annulable) */
 /** @typedef {{ id:string, clientId:string, at:number, family:'logistique'|'progression'|'strategie', kind:string,
  *   title:string, why:string, rule:string, status:'appliquee'|'proposee'|'approuvee'|'refusee'|'annulee',
