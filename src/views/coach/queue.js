@@ -9,12 +9,13 @@ import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { dayKey, fmtLong, fmtDM, fmtTime, mondayOf, tsAt } from "../../lib/dates.js";
 import { cap, eur } from "../../lib/format.js";
-import { autopilot, allClear, sessionInProgress, clientOf, coachTzOf, validateCheckin, queue as fullQueue, cardBack, MAX_CARDS, greeting } from "../../engine/index.js";
+import { autopilot, allClear, sessionInProgress, clientOf, coachTzOf, validateCheckin, queue as fullQueue, cardBack, absenceOfCard, MAX_CARDS, greeting } from "../../engine/index.js";
 import { PageHead, Avatar, Empty, Collapsible, Button } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
 import { useClock, queueOf, pendingOf, minuteOf, useWide, useHold } from "./queue-data.js";
 import { activeNowOf, invitePending } from "./activity-data.js";
+import { absenceBackText } from "./money-words.js";
 import { effortOf, effortLabel, roundMin, withoutLabel, wordPlural, splitQueue, bilansMinutes, savedLine, savedOf, isOldBilan, cardMeta } from "./queue-logic.js";
 import { QueueCard, useCardActions } from "./queue-card.js";
 import { QueuePreview, QueueContext, NothingSelected } from "./queue-detail.js";
@@ -296,10 +297,12 @@ function HandledToday({ w, now }) {
   if (!list.length) return null;
   /** @param {Card} card */
   const back = card => {
+    // Absence décomptée ou facturée : « Remettre » la rend, et le dit (C01). Lu avant le geste.
+    const abs = absenceOfCard(card.id), said = abs ? absenceBackText(clientOf(store.get(), abs.clientId), abs.date) : "";
     const token = store.update("Carte remise dans la file", x => cardBack(x, { cardId: card.id }, Date.now()));
     if (!token) return;
     haptic("tap");
-    toast("Remise dans la file.", { icon: "undo-2", undo: () => store.revert(token) });
+    toast(said || "Remise dans la file.", { icon: "undo-2", undo: () => store.revert(token) });
   };
   return html`<div class="ca-clear ca-handled">
     <${Collapsible} title="Déjà vus aujourd'hui" count=${list.length}>

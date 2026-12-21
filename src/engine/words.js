@@ -100,6 +100,15 @@ export function momentTxt(ts, now, tz) {
   return `${n} jours`;
 }
 
+/**
+ * Moment passé pour « Arrêté … » : comme `momentTxt`, mais daté au-delà d'une semaine (« le 20 déc. », jamais « Arrêté 13
+ * jours »). @param {number} ts @param {number} now @param {string} tz
+ */
+export function whenTxt(ts, now, tz) {
+  const day = dayKeyOf(ts, tz);
+  return gap(day, dayKeyOf(now, tz)) < 7 ? momentTxt(ts, now, tz) : `le ${fmtDM(day)}`;
+}
+
 /** « il y a 3 jours », « hier », « aujourd'hui » pour une clé de jour. @param {string} key @param {string} today */
 export function agoDays(key, today) {
   const n = gap(key, today);

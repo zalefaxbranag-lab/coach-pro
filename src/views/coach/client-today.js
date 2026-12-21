@@ -5,7 +5,7 @@ import { html, useMemo, useState } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtTime, fmtAgo, fmtDuration, dayShort, weekday, fmtShort, fmtDayRel, tsAt } from "../../lib/dates.js";
-import { kg as fmtKg, num, plural, eur } from "../../lib/format.js";
+import { kg as fmtKg, num, plural } from "../../lib/format.js";
 import {
   todayFor, sessionInProgress, daysOf, tzOf, agendaFor, receiptsFor, undoDecision, dayWord, weightSeries, clientOf, nutritionModeOf,
   programFor, todayOf, logSessionForClient, painAnswered, activeMinutes, moveOptions, aJour, deJour, firstSessionPreview, plannedWord, decisionTitle, effortWordLow, inPersonOn,
@@ -21,6 +21,8 @@ import { Icon } from "../../ui/icons.js";
 import { useToast, useConfirm } from "../../ui/screen.js";
 import { oddValues } from "../student/session-plan.js";
 import { asSeenBy, nothingLine, keepUnits, deNom, LEVEL_LABEL } from "./queue-logic.js";
+import { logCostText } from "./money-words.js";
+import { LoggedMoney, loggedOn } from "./money-parts.js";
 import { MoveSheet } from "../shared/move-sheet.js";
 import { recordsOfSets, recordsList, breakSaid, breakWords } from "../../engine/index.js";
 import { cap } from "../../lib/format.js";
@@ -343,13 +345,8 @@ export function LogSessionSheet({ w, clientId, date, now, onClose, onDone }) {
   if (rowsFor !== sid) { setRowsFor(sid); setRows(init()); setOpen(null); }
   if (!client || !program) return null;
   const first = client.firstName || "ton élève";
-  const b = client.billing || /** @type {any} */ ({});
-  const total = Number.isFinite(b.sessionsTotal) ? b.sessionsTotal : 0;
-  const used = Number.isFinite(b.sessionsUsed) ? b.sessionsUsed : 0;
-  // Au-delà du forfait, on le dit (la séance est due), sans plafonner le compte.
-  const effect = b.formula === "forfait" && total > 0
-    ? `1 séance décomptée du forfait (${used + 1} sur ${total} après celle-ci)${used + 1 > total ? ` : ${plural(used + 1 - total, "séance")} au-delà, à régler` : ""}.`
-    : b.formula === "seance" && b.price > 0 ? `Un paiement de ${eur(b.price)} est créé (séance à l'unité).` : "";
+  // Ce que coûte cette séance, absence déjà comptée comprise (money-words.js) ; déjà notée ce jour-là : voir `LoggedMoney`.
+  const effect = loggedOn(w, clientId, day).length ? "" : logCostText(client, day);
   /** @param {string} id @param {Partial<Row>} patch */
   const edit = (id, patch) => setRows(x => ({ ...x, [id]: { ...x[id], ...patch } }));
   const chosen = items.filter(it => rows[it.itemId] && rows[it.itemId].on);
@@ -392,6 +389,7 @@ export function LogSessionSheet({ w, clientId, date, now, onClose, onDone }) {
       footer=${html`<${Button} kind="secondary" onClick=${onClose}>Annuler<//><${Button} kind="primary" icon="check" disabled=${!chosen.length} onClick=${save}>Noter la séance<//>`}>
     <div class="stack ca-scope ca-log" style="--gap:14px">
       <p class="small sub" style="margin:0">${first}, ${when}${day !== today ? ` (${fmtShort(day)})` : ""}. Coche ce qui a été fait, ajuste si besoin.</p>
+      <${LoggedMoney} w=${w} client=${client} date=${day} onDone=${onDone || onClose} />
       ${program.sessions.length > 1 && html`<${Chips} label="Séance">
         ${program.sessions.map(se => html`<${Chip} key=${se.id} pressed=${se.id === sid} onClick=${() => setSid(se.id)}>${se.name}<//>`)}
       <//>`}
