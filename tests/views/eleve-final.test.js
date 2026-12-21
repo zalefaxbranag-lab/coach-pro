@@ -2,7 +2,7 @@
 // Finitions côté élève (rapport « élève novice », build figé) : les mêmes mots pour la même séance (P2-3), le mot du
 // coach sur le programme hors séance légère (P2-2), la carte de dictée sans promesse (P2-12), une seule règle pour
 // compter les séances de la semaine (P2-4), le prénom du mot d'accueil (P2-1), la douleur dictée sans note (EQ-11),
-// « Ce qui a bougé » sans jugement ni contradiction (EQ-18, EQ-19).
+// « Ce qui a bougé » sans jugement ni contradiction (EQ-18, EQ-19), un dessin pour chaque exercice (ED-31).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as E from "../../src/engine/index.js";
@@ -20,6 +20,8 @@ import { painsLeft, PAIN_TO_RATE, PAIN_NOT_NOTED } from "../../src/views/student
 import { applyActionsReport } from "../../src/views/student/dictation-apply.js";
 import { dicteeCtx } from "../../src/views/student/dictation-ctx.js";
 import { receiptsShown } from "../../src/views/student/today-parts.js";
+import { EXERCISES } from "../../src/domain/exercises.js";
+import { DRAWING_IDS, drawingOf } from "../../src/domain/beginner.js";
 
 /** @typedef {import("../../src/lib/types.js").World} World */
 
@@ -288,4 +290,26 @@ test("EQ-18 « Pas faite mercredi », jamais « Tu as raté », même pour une d
   const late = receiptsShown([{ decision: dec, canUndo: true, text: dec.why }], E.todayOf(me, sat), me);
   assert.equal(late[0].canUndo, false);
   assert.deepEqual(receiptsShown(/** @type {any} */ (null), "2026-12-26", me), []);
+});
+
+test("ED-31 chaque exercice de la bibliothèque a un dessin, échauffements compris, avec des légendes courtes et propres", () => {
+  const drawn = new Set(DRAWING_IDS);
+  assert.deepEqual(EXERCISES.filter(e => !drawn.has(e.id)).map(e => e.id), [], "aucun exercice sans dessin");
+  for (const id of ["cercles-epaules", "rotation-thoracique", "passage-baton", "marche", "respiration", "squat", "pompes-diamant"]) {
+    assert.ok(drawn.has(id), id);
+  }
+  // Les dessins faits à la main restent tels quels ; les pompes diamant reprennent celui des pompes.
+  assert.deepEqual(drawingOf("pompes-diamant"), drawingOf("pompes"));
+  assert.deepEqual(/** @type {any} */ (drawingOf("cercles-epaules")).caps, ["Monte les épaules", "Fais-les tourner vers l'arrière"]);
+  const forbidden = /\b(trait\w*|soign\w*|guéri\w*|rééduc\w*|diagnost\w*|thérap\w*|patiente?s?|ordonnance|prescri\w*)\b/i;
+  for (const id of DRAWING_IDS) {
+    const d = /** @type {import("../../src/domain/beginner.js").Drawing} */ (drawingOf(id));
+    for (const c of d.caps) {
+      assert.ok(c.length > 0 && c.length <= 40, `${id} : légende courte « ${c} »`);
+      assert.match(c, /^[A-ZÀ-Ý]/, `${id} : « ${c} » commence par une majuscule (lue après « Dessin de … : »)`);
+      assert.doesNotMatch(c, /^Puis\b/, `${id} : le lecteur d'écran dit déjà « puis » entre deux positions`);
+      assert.doesNotMatch(c, forbidden, `${id} : « ${c} »`);
+      assert.doesNotMatch(c, /\b(assise?|allongée?|couchée?|debout seule?)\b/i, `${id} : pas d'accord au féminin ou au masculin dans « ${c} »`);
+    }
+  }
 });

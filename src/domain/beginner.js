@@ -4,6 +4,7 @@
 // « Comment faire ? » (EQ-27, ED-31). Petit module à part : la fiche complète (howto.js, 70 ko) reste chargée à la
 // demande, le dessin s'affiche tout de suite.
 import { EXERCISES, getExercise, isFeasible } from "./exercises.js";
+import { COMPUTED_DRAWINGS, COMPUTED_CAPS } from "./drawings.js";
 
 /** @typedef {import("./exercises.js").Exercise} Exercise */
 
@@ -163,8 +164,8 @@ export function easierFor(id) {
 /* ================= Dessins (départ et arrivée) ================= */
 
 /**
- * Une position dessinée, dans un cadre de 120 × 100 (sol à y = 94) : de profil tourné vers la droite, ou de face pour le
- * développé épaules. `h` : centre de la tête ; `n` : traits du corps (suite de points « x,y ») ; `f` : membres du côté
+ * Une position dessinée, dans un cadre de 120 × 100 (sol à y = 94) : de profil tourné vers la droite, ou de face quand
+ * le geste se voit mieux ainsi. `h` : centre de la tête ; `n` : traits du corps (suite de points « x,y ») ; `f` : membres du côté
  * éloigné, dessinés plus pâles ; `w` : haltères, `d` : disque de barre, `g` : poignée (points tenus en main) ;
  * `o` : objets (mur, chaise, banc, machine) et `c` : câbles, en chemins SVG.
  * @typedef {{ h: number[], n: string[], f?: string[], w?: number[][], d?: number[][], g?: number[][], o?: string[], c?: string[] }} Pose
@@ -172,10 +173,10 @@ export function easierFor(id) {
 /** @typedef {{ poses: Pose[], caps: string[] }} Drawing */
 
 /**
- * Mouvements de base : position de départ puis d'arrivée (une seule pour une position tenue).
+ * Mouvements de base, dessinés à la main : position de départ puis d'arrivée (une seule pour une position tenue).
  * @type {Readonly<Record<string, readonly Pose[]>>}
  */
-const DRAWINGS = Object.freeze({
+const HAND_DRAWN = Object.freeze({
   "squat-goblet": [
     { h: [56, 10], n: ["65,91 56,91 57,71 56,50 56,22 61,36 64,25"], w: [[64, 25]] },
     { h: [68, 36], n: ["69,91 60,91 68,68 44,70 63,47 69,60 74,50"], w: [[74, 50]] },
@@ -275,8 +276,17 @@ const DRAWINGS = Object.freeze({
   ],
 });
 
+/**
+ * Tous les dessins : ceux faits à la main, et pour chaque autre exercice de la bibliothèque une position calculée
+ * dans le même style (drawings.js, ED-31). Les pompes diamant reprennent le dessin des pompes : vues de profil, seul
+ * l'écart des mains change.
+ * @type {Readonly<Record<string, readonly Pose[]>>}
+ */
+const DRAWINGS = Object.freeze({ ...COMPUTED_DRAWINGS, "pompes-diamant": HAND_DRAWN["pompes"], ...HAND_DRAWN });
+
 /** Légendes quand « Départ » / « Arrivée » ne disent pas assez. @type {Readonly<Record<string, readonly string[]>>} */
 const DRAWING_CAPS = Object.freeze({
+  ...COMPUTED_CAPS,
   "chat-vache": ["Dos rond", "Dos creux"],
   "dead-bug": ["Départ", "Bras et jambe opposés"],
   "bird-dog": ["Départ", "Bras et jambe opposés"],
