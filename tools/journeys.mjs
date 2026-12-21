@@ -5872,6 +5872,96 @@ J("C35", "coach", "Bilans au pouce : le message « Bilan validé » ne couvre ni
   });
 });
 
+J("E61", "élève", "Séance au pouce : « Fait comme prévu » touché deux fois note une série ; « J'ai mal » touché deux fois s'ouvre et reste ouvert ; « Signaler » touché deux fois laisse la séance en cours, « Continuer la séance » sous le doigt ; le bouton rouge touché par erreur se retire et la séance reprend (NE-02, NE-03, NE-04, NE-05)", { key: true, se: true }, async t => {
+  await t.enterStudent();
+  const P = t.page;
+  /** Deux touchers au même endroit, `gap` ms d'écart, au centre de `loc` ; renvoie le point touché. */
+  const twice = async (/** @type {any} */ loc, gap = 140) => {
+    await loc.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("bouton à toucher deux fois introuvable"); });
+    await P.waitForFunction(() => !document.querySelector(".sheet[data-settling]"), null, { timeout: 3000 }).catch(() => {});
+    const b = await loc.boundingBox();
+    if (!b) throw new Check("bouton sans place à l'écran");
+    const x = b.x + b.width / 2, y = b.y + b.height / 2;
+    await P.mouse.click(x, y);
+    await P.waitForTimeout(gap);
+    await P.mouse.click(x, y);
+    return { x, y };
+  };
+  /** La séance du jour : statut et nombre de séries notées. */
+  const live = () => t.world(w => {
+    const days = w.days[w.me.clientId] || {};
+    const logs = Object.values(days).flatMap(d => (d && d.sessions) || []).sort((a, b) => (a.startedAt || 0) - (b.startedAt || 0));
+    const l = logs.pop();
+    return l ? { id: l.id, status: l.status, sets: (l.sets || []).length } : null;
+  });
+  await t.step("séance du jour, premier exercice après l'échauffement", async () => {
+    await startToday(t);
+    await t.tap(/^Tout cocher$/);
+    await nextExercise(t);
+  });
+  await t.step("« Fait comme prévu » touché deux fois (140 ms) : une seule série notée", async () => {
+    const before = await live();
+    await twice(P.locator(".sa-dock .sa-do").first());
+    await P.waitForTimeout(900);
+    const after = await live();
+    ok(after && before && after.sets === before.sets + 1, `séries notées : ${before && before.sets} → ${after && after.sets} (une de plus attendue)`);
+  });
+  await t.step("« J'ai mal » touché deux fois (140 ms) : la fiche s'ouvre une fois et reste ouverte", async () => {
+    await P.keyboard.press("Escape").catch(() => {});
+    await twice(P.locator(".sa-head-btn.r").first());
+    await P.waitForTimeout(900);
+    const sheets = await P.locator(".sheet[role=dialog]").evaluateAll(ss => ss.map(s => (s.querySelector(".sheet-head") || s).textContent.trim()));
+    ok(sheets.length === 1 && /^J'ai mal/.test(sheets[0]), `fiches ouvertes après le double toucher : ${JSON.stringify(sheets)}`);
+  });
+  await t.step("« Signaler » (genou, 4/10) touché deux fois : « C'est noté », séance en cours, « Continuer la séance » sous le doigt", async () => {
+    const s = await t.sheetOpen(/^J'ai mal$/);
+    await t.chip("Genou", s);
+    await t.tap(/^4 sur 10/, s);
+    const pt = await twice(s.getByRole("button", { name: /^Signaler$/ }));
+    const r = await t.sheetOpen(/^C'est noté$/);
+    await P.waitForTimeout(700);
+    const l = await live();
+    ok(l && l.status === "en_cours", `séance après le double toucher sur « Signaler » : ${l && l.status} (en_cours attendu)`);
+    const box = async (/** @type {RegExp} */ re) => r.getByRole("button", { name: re }).first().boundingBox();
+    const keep = await box(/^Continuer la séance$/), stop = await box(/^Arrêter la séance$/);
+    const inside = (/** @type {any} */ b) => !!b && pt.x >= b.x && pt.x <= b.x + b.width && pt.y >= b.y && pt.y <= b.y + b.height;
+    // Téléphone : « Continuer la séance » arrive sous le doigt qui a touché « Signaler ». Grand écran (souris) : jamais
+    // « Arrêter la séance » sous le pointeur.
+    if (!t.wide) ok(inside(keep), `le doigt (${Math.round(pt.x)}, ${Math.round(pt.y)}) n'est pas sur « Continuer la séance » ${JSON.stringify(keep)}`);
+    ok(!inside(stop), `le pointeur (${Math.round(pt.x)}, ${Math.round(pt.y)}) est sur « Arrêter la séance » ${JSON.stringify(stop)}`);
+    await t.shot("cest-note-sous-le-doigt");
+    await t.tap(/^Continuer la séance$/, r);
+    await t.sheetClosed();
+    await P.locator(".sa-head").waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("la séance n'est plus à l'écran"); });
+  });
+  await t.step("bouton rouge touché par erreur : écran d'urgence, « J'ai appuyé par erreur » › « Aucun de ces signes » → alerte retirée, séance reprise, Léa le lit", async () => {
+    const id0 = (await live()).id;
+    await t.tap(/^J'ai mal$/);
+    const s = await t.sheetOpen(/^J'ai mal$/);
+    await t.tap(/^Urgence/, s);
+    const stop = P.locator(".stop[role=alertdialog]");
+    await stop.waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("pas d'écran d'urgence après le bouton rouge"); });
+    const hrefs = await stop.locator("a.call").evaluateAll(as => as.map(a => a.getAttribute("href")));
+    ok(hrefs.includes("tel:15"), `numéros de l'écran d'urgence : ${hrefs.join(", ")}`);
+    const stopped = await live();
+    ok(stopped && stopped.status !== "en_cours", "la séance n'est pas arrêtée par le bouton rouge");
+    await stop.getByRole("button", { name: "J'ai appuyé par erreur" }).click();
+    await t.see(/Pas de malaise, pas de douleur dans la poitrine, pas de souffle anormal/);
+    await t.see(/L'alerte sera retirée, et ta séance reprendra sur «\s*J'ai mal\s*»\./);
+    await t.shot("appuye-par-erreur");
+    await stop.getByRole("button", { name: "Aucun de ces signes" }).click();
+    await stop.waitFor({ state: "detached", timeout: 4000 }).catch(() => { throw new Check("l'écran d'urgence reste après « Aucun de ces signes »"); });
+    const back = await live();
+    ok(back && back.id === id0 && back.status === "en_cours", `séance après le retrait : ${JSON.stringify(back)} (la même, en cours)`);
+    const al = await t.world(w => Object.values(w.days[w.me.clientId] || {}).flatMap(d => (d && d.alerts) || []).filter(a => a.source === "bouton").map(a => ({ kind: a.kind, out: typeof a.withdrawnAt === "number" })));
+    ok(al.length === 1 && al[0].out, `alerte du bouton : ${JSON.stringify(al)} (retirée attendue)`);
+    const said = await t.world(w => w.messages.filter(m => m.clientId === w.me.clientId && m.from === "app" && m.ref && m.ref.type === "alerte").map(m => m.text).pop() || "");
+    ok(/^Alerte retirée par Julie : bouton d'urgence touché par erreur.*La séance reprend\.$/.test(said), `fil : « ${said} »`);
+    const k = await t.sheetOpen(/^J'ai mal$/);
+    ok(/Alerte retirée/.test(await textOf(k)), "« J'ai mal » ne se rouvre pas en disant que l'alerte est retirée");
+  });
+});
+
 J("C36", "coach", "Charges « Modifier pour Julie » : la fiche et l'éditeur montrent ses vraies charges, le coach baisse Tirage vertical (32 → 30 kg) et Fentes arrière (14 → 4 kg par haltère) ; le fil dit exactement ce qui change, et la séance de Julie les applique (NC-01)", { key: true, se: true }, async t => {
   await t.page.clock.install({ time: MONDAY_0930 });
   await t.enterCoach();
