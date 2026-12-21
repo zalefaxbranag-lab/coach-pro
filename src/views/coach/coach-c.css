@@ -246,4 +246,5 @@
 .cc-peek { flex: 1 0 auto; display: flex; flex-direction: column; gap: 8px; }
 .cc-peek-lead { margin: 0 8px; }
 .cc-peek-frame { flex: 1 0 auto; height: 0; min-height: 450px; width: 100%; max-width: 420px; margin: 0 auto; position: relative; overflow: hidden; border-radius: 24px; border: 1px solid var(--line); background: var(--bg); --safe-t: 0px; --safe-b: 0px; }
-@container screen (max-width: 759px) { .cc-peek-lead { display: none; } }
+/* Petit écran : la place va à l'écran de l'élève ; seule reste la ligne qui dit que rien n'est gardé. */
+@container screen (max-width: 759px) { .cc-peek-real { display: none; } }

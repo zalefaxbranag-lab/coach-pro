@@ -18,6 +18,7 @@ import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
 import { useClock, queueOf, pendingOf, useWide, firstNameOf, reducedMotion } from "./queue-data.js";
 import { checkinOrder, savedMinutes, fmtElapsed, fmtChrono, nextCheckinDay, deNom, isOldBilan, validateBilan } from "./queue-logic.js";
+import { activeNowOf } from "./activity-data.js";
 import { clearDraft, saveDraft, replyKey } from "./queue-drafts.js";
 import { CheckinStep } from "./checkin-step.js";
 import { prefetchBilan } from "./queue-ai.js";
@@ -226,7 +227,8 @@ export function CheckinFlow({ base }) {
     </div></div></div>`;
   } else {
     const tz = coachTzOf(w);
-    const next = nextCheckinDay(w.clients || [], weekday(dayKey(now, tz)));
+    // Élèves arrivés seulement : une invitation pas encore ouverte n'a pas de bilan (le même compte qu'Activité).
+    const next = nextCheckinDay((w.clients || []).filter(c => c && activeNowOf(w, c)), weekday(dayKey(now, tz)));
     const word = (w.coach && w.coach.word) || "élève";
     const when = next ? (next.inDays === 1 ? "demain" : next.inDays === 7 ? `${next.day} prochain` : next.day) : "";
     body = html`<div class="scroll ca-ck-scroll"><div class="page"><div class="card pad-l">

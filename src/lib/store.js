@@ -26,6 +26,7 @@ import { LS_PREFIX } from "../config.js";
  * l'espace tourne en mémoire), `conflict` (une annulation n'a pas pu être gardée face à un autre onglet).
  * @typedef {{ kind: 'write'|'unavailable'|'conflict', ns: 'demo'|'solo', error?: unknown }} StoreError
  */
+/** Repère de `store.mark()` : le numéro de changement, le chargement et le monde de cet instant. @typedef {{ seq: number, gen: number, rebases: number, world: World|null }} StoreMark */
 
 const HISTORY_MAX = 60;
 /**
@@ -60,6 +61,8 @@ let seq = 0, savedSeq = 0, writingSeq = 0;
 let pending = [];
 /** Numéro de la dernière annulation d'un changement déjà écrit : celle-là ne se rejoue pas sur une autre version. */
 let opaqueAt = 0;
+/** Reprises sur la version d'un autre onglet (`rebase`) : un repère (`mark`) pris avant ne décrit plus ce qui est rangé. */
+let rebases = 0;
 /** Cet onglet tient l'espace `ns` (chargé, en chargement ou en création). */
 let held = false;
 /** Stockage refusé pour cet espace : il tourne en mémoire, rien n'est écrit (ni écrasé). */
@@ -211,6 +214,29 @@ export const store = {
     if (!token) return false;
     const i = history.findIndex(h => h.next === token);
     return i >= 0 && revertAt(i);
+  },
+  /**
+   * Repère de l'état présent, pour `rollback` : l'aperçu « Ce que reçoit Nadia » s'ouvre sur un repère et y revient à
+   * la fermeture, pour que rien de ce qu'on y essaie ne reste.
+   * @returns {StoreMark}
+   */
+  mark() { return { seq, gen, rebases, world }; },
+  /**
+   * Retire tous les changements faits depuis le repère, annulables ou non, comme s'ils n'avaient pas eu lieu (déjà
+   * écrits : le monde du repère est réécrit). Les mises à jour automatiques (direct de la démo, jour qui change)
+   * repartent du repère à leur passage suivant. false si c'est impossible (un autre onglet a la main, espace rechargé
+   * ou repris sur la version d'un autre onglet depuis le repère) : rien n'est changé.
+   * @param {StoreMark} m @returns {boolean}
+   */
+  rollback(m) {
+    if (!m || !m.world || !world || passive || m.gen !== gen || m.rebases !== rebases || m.seq > seq) return false;
+    if (world === m.world) return true;
+    const written = Math.max(savedSeq, writingSeq) > m.seq;
+    history = history.filter(h => h.seq <= m.seq);
+    pending = pending.filter(p => p.seq <= m.seq);
+    if (written) opaqueAt = ++seq;
+    world = m.world; schedule(); emit();
+    return true;
   },
   /** @param {(w: World) => void} fn */
   subscribe(fn) { subs.add(fn); return () => { subs.delete(fn); }; },
@@ -422,7 +448,7 @@ async function rebase(g) {
   let r;
   try { r = await idbReadWorld(ns); } catch (e) { if (g === gen) failed(e); return false; }
   if (g !== gen) return false;
-  rev = r.rev; history = []; // l'historique portait sur l'ancienne version : on n'annule plus au travers
+  rev = r.rev; history = []; rebases++; // l'historique portait sur l'ancienne version : on n'annule plus au travers
   if (!r.world) { gone(); return false; }
   const theirs = repair(r.world, ns);
   if (world && theirs.createdAt !== world.createdAt) {

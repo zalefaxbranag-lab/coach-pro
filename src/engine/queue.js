@@ -151,7 +151,9 @@ function cardsFor(world, c, now, msgsBy) {
       const dw = dayWord(d.date, today);
       const title = c.sex === "F" ? `${first} n'est pas venue ${dw}` : c.sex === "M" ? `${first} n'est pas venu ${dw}` : `${first} : pas de séance notée ${dw}`;
       const noter = c.sex === "F" ? "Elle est venue : noter la séance" : c.sex === "M" ? "Il est venu : noter la séance" : "Séance faite : la noter";
-      const rest = b && b.formula === "forfait" && isNum(b.sessionsTotal) ? b.sessionsTotal - (b.sessionsUsed || 0) : null;
+      // Le même compte que la carte forfait, Activité et la fiche (forfait.js), absences déjà décomptées comprises.
+      const fu = forfaitUsage(b);
+      const rest = fu ? fu.total - fu.used : null;
       const left = rest === null ? "" : rest < 0 ? ` Déjà ${plural(-rest, "séance")} au-delà du forfait de ${b && b.sessionsTotal}.`
         : ` Forfait : ${plural(rest, "séance restante", "séances restantes")} sur ${b && b.sessionsTotal}.`;
       out.push(card(c, "activite", `c-act-abs-${c.id}-${d.date}`, title,
@@ -707,7 +709,7 @@ export function draftFor(world, cardLike, now) {
         const left = isNum(ref.remaining) ? Math.max(0, ref.remaining) : 0;
         const over = isNum(ref.over) ? Math.max(0, ref.over) : 0;
         if (over > 0) return pick([
-          `Salut ${first}, ${of} est terminé, et on a fait ${plural(over, "séance")} de plus depuis. On en reprend un pour la suite ?`,
+          `Salut ${first}, ${of} est terminé, et ${plural(over, "séance")} de plus ${over > 1 ? "ont été décomptées" : "a été décomptée"} depuis. On en reprend un pour la suite ?`,
           `Bonjour ${first}, ${of} est bouclé depuis ${plural(over, "séance")}. Je te prépare le suivant ?`,
         ]);
         if (left <= 0) return pick([

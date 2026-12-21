@@ -2,6 +2,10 @@
    Grand écran : requêtes de conteneur (@container screen), jamais la fenêtre. Aucune position fixe.
    Espacements 4/8/12/16/20/24/32, rayons 12/16/22, chiffres en tabular-nums, couleurs par jetons (clair et sombre). */
 
+/* Chiffres à chasse fixe dans tout l'espace coach (CR-20) : l'espace fine des milliers reste visible après un « 1 »
+   (« 1 620 € » et pas « 1620 € »), et les montants s'alignent d'une ligne à l'autre, sur tous les écrans. */
+.ca-shell { font-variant-numeric: tabular-nums; }
+
 /* ---------- Cibles tactiles : les zones de 44 px des composants partagés sont dans styles.css ---------- */
 .ca-tap { min-height: 44px; }
 .ca-scope ul.list, .ca-scope ol.list { margin: 0; padding: 0; list-style: none; }

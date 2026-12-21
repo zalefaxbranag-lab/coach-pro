@@ -228,3 +228,31 @@ test("journal d'erreurs borné : une entrée par message et par minute, 200 entr
   assert.ok(log.size <= 225, `${log.size} entrées`);
   assert.equal([...log.values()].filter(e => e.msg === "Error: toujours la même").length <= 1, true);
 });
+
+test("aperçu : retour au repère, rien de ce qui s'y est fait ne reste (même écrit, même non annulable)", T, async () => {
+  reset();
+  const a = await tab();
+  await a.store.init(world("demo", "Nadia"));
+  a.store.update("Avant", w => ({ ...w, clients: [{ ...w.clients[0], lastName: "Benali" }] }));
+  await a.store.flush();
+  const m = a.store.mark();
+  const kept = a.store.get();
+  a.store.update("Arrivée essayée", w => ({ ...w, clients: [{ ...w.clients[0], invite: { joinedAt: 1 } }] }));
+  await a.store.flush();
+  a.store.update("Changer d'élève", w => ({ ...w, me: { clientId: "x" } }), { undoable: false });
+  assert.equal(a.store.rollback(m), true);
+  assert.equal(a.store.get(), kept, "le monde du repère, tel quel");
+  assert.equal(a.store.lastLabel(), "Avant", "l'historique d'après le repère est retiré");
+  await a.store.flush();
+  const b = await tab();
+  assert.equal(await b.store.load("demo"), true);
+  assert.equal(b.store.get().clients[0].invite, undefined, "relu ailleurs : l'arrivée essayée n'a pas été gardée");
+  assert.equal(b.store.get().clients[0].lastName, "Benali");
+  assert.equal(b.store.get().me.clientId, "c1");
+  // Repère d'un autre chargement : refusé, rien ne change.
+  const old = { ...m, gen: m.gen - 1 };
+  a.store.update("Après", w => ({ ...w, clients: [{ ...w.clients[0], lastName: "B." }] }));
+  assert.equal(a.store.rollback(old), false);
+  assert.equal(a.store.get().clients[0].lastName, "B.");
+});
+

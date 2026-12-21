@@ -14,6 +14,7 @@ import { PageHead, Avatar, Empty, Collapsible, Button } from "../../ui/component
 import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
 import { useClock, queueOf, pendingOf, minuteOf, useWide } from "./queue-data.js";
+import { activeNowOf, invitePending } from "./activity-data.js";
 import { effortOf, effortLabel, roundMin, withoutLabel, wordPlural, splitQueue, bilansMinutes, savedLine, savedOf, isOldBilan, cardMeta } from "./queue-logic.js";
 import { QueueCard, useCardActions } from "./queue-card.js";
 import { QueuePreview, QueueContext, NothingSelected } from "./queue-detail.js";
@@ -55,7 +56,9 @@ export function QueueView({ base }) {
   const actions = useCardActions({ w, now, base });
   const coach = w.coach;
   const word = (coach && coach.word) || "élève";
-  const active = (w.clients || []).filter(c => c && (!c.status || c.status === "actif")).length;
+  // Élèves arrivés seulement : une invitation pas encore ouverte ne « suit » rien (le même compte qu'Activité et Moi).
+  const active = (w.clients || []).filter(c => c && activeNowOf(w, c)).length;
+  const invited = (w.clients || []).filter(c => c && invitePending(w, c)).length;
 
   // « Nouveau » : cartes arrivées pendant que l'écran est ouvert (pas au premier affichage, pas après une annulation).
   const seen = useRef(/** @type {Set<string>|null} */ (null));
@@ -125,7 +128,8 @@ export function QueueView({ base }) {
         ${folded.length > 0 && html`<${MoreSubjects} cards=${folded} word=${word} onShow=${() => { haptic("tap"); setUnfolded(true); }} />`}
         ${!list.length && !hero && html`<div class="card pad-l ca-done-all">
           <${Empty} icon="circle-check" title="Tout est à jour."
-            text=${active ? `${active} ${active > 1 ? wordPlural(word) : word} ${active > 1 ? "suivent" : "suit"} leur plan.` : "Invite ton premier élève pour commencer."}
+            text=${active ? `${active} ${active > 1 ? wordPlural(word) : word} ${active > 1 ? "suivent" : "suit"} leur plan.`
+              : invited ? `${invited > 1 ? `${invited} invitations attendent` : "Ton invitation attend"} : le suivi commence à l'arrivée.` : "Invite ton premier élève pour commencer."}
             action=${html`<button type="button" class="ca-link" onClick=${() => nav.go(`${base}/gere`)}>Voir ce que l'app a géré</button>`} />
         </div>`}
 

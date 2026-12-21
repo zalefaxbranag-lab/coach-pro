@@ -2,7 +2,9 @@
 /* « Voir ce que reçoit {Prénom} » : l'accueil de l'élève, le vrai, dans une feuille par-dessus l'invitation (écran du
    téléphone de l'élève, à sa taille). On en sort d'un geste : « Fermer l'aperçu », la croix, Échap, le fond, ou le
    geste retour du téléphone (la feuille se ferme, l'écran ne change pas). L'invitation (QR, lien, message) reste là,
-   intacte, en dessous. L'élève montré dans l'espace élève de la démo est remis comme avant à la fermeture. */
+   intacte, en dessous. C'est un aperçu : ce qu'on y essaie (aller au bout de l'arrivée, répondre au questionnaire
+   santé…) n'est jamais gardé. À la fermeture, tout revient comme à l'ouverture, élève affiché compris : l'invitation
+   n'est pas acceptée, rien ne compte dans Activité. */
 import { html, useEffect, useRef } from "../../lib/html.js";
 import { MemoryNav } from "../../lib/nav.js";
 import { store, useWorld } from "../../lib/store.js";
@@ -21,10 +23,13 @@ export function InvitePeek({ open, clientId, who, onClose }) {
   const before = useRef(/** @type {string|null} */ (null));
   useEffect(() => {
     if (!open) return undefined;
+    const mark = store.mark();
     const cur = store.get().me ? store.get().me.clientId : null;
     before.current = cur && cur !== clientId ? cur : null;
     if (cur !== clientId) pickStudent(clientId);
     return () => {
+      // Retour au repère : rien de l'aperçu ne reste (invitation acceptée pour essayer, réponses…), élève affiché compris.
+      if (store.rollback(mark)) { before.current = null; return; }
       const back = before.current;
       before.current = null;
       const x = store.get();
@@ -35,7 +40,7 @@ export function InvitePeek({ open, clientId, who, onClose }) {
   return html`<${Sheet} open=${open} onClose=${onClose} size="full" title=${`Ce que reçoit ${who}`} closeLabel="Fermer l'aperçu"
       footer=${html`<${Button} kind="secondary" icon="arrow-left" onClick=${onClose}>Fermer l'aperçu<//>`}>
     <div class="cc-peek">
-      <p class="xs muted cc-peek-lead">Son écran quand le lien s'ouvre, en vrai.</p>
+      <p class="xs muted cc-peek-lead"><span class="cc-peek-real">Son écran quand le lien s'ouvre, en vrai. </span>Tu peux tout essayer : rien n'est gardé quand tu fermes l'aperçu.</p>
       <div class="cc-peek-frame">
         ${ready && html`<${Screen}>
           <${MemoryNav} start="/eleve">

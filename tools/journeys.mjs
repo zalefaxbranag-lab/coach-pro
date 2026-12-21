@@ -5178,6 +5178,218 @@ J("E58", "élève", "« J'ai peur de mal faire » écrit à Léa : ni « Appeler
   });
 });
 
+/** Pastille « À traiter » : son nombre (0 sans pastille). @param {any} u */
+async function queueBadge(u) {
+  const labels = await u.page.locator('[aria-label^="À traiter"]').evaluateAll(els => els.map(e => e.getAttribute("aria-label") || ""));
+  const m = labels.map(a => a.match(/(\d+) à voir/)).find(Boolean);
+  return m ? Number(m[1]) : 0;
+}
+
+/**
+ * Ouvre la série de bilans et valide ceux d'avant Inès ; s'arrête sur le bilan d'Inès.
+ * @param {any} u @returns {Promise<{ i: number, n: number }>}
+ */
+async function bilansToInes(u) {
+  const bar = u.page.locator(".ca-bilans").first();
+  await bar.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("bandeau « bilans à valider » absent"); });
+  const n = Number(((await textOf(bar)).match(/(\d+) bilans? à valider/) || [])[1] || 0);
+  ok(n >= 2, `seulement ${n} bilan(s) à valider`);
+  await bar.click();
+  for (let i = 1; i <= n; i++) {
+    await u.see(new RegExp(`Bilan ${i} sur ${n}`));
+    const name = (await u.page.locator(".ca-ck-body .h2, .ca-ck-body h2").first().innerText().catch(() => "")).trim();
+    if (/^Inès(\s|$)/.test(name)) return { i, n };
+    await u.page.waitForFunction(() => { const a = document.querySelector("textarea"); return !a || a.value.trim().length > 0; }, null, { timeout: 8000 }).catch(() => {});
+    await u.tap(i === n ? "Valider et terminer" : "Valider et suivant");
+  }
+  throw new Check("pas de bilan d'Inès dans la série");
+}
+
+/** Valide les bilans restants, de `from` à `n`, puis attend l'écran de fin. @param {any} u @param {number} from @param {number} n */
+async function bilansFinish(u, from, n) {
+  for (let i = from; i <= n; i++) {
+    await u.see(new RegExp(`Bilan ${i} sur ${n}`));
+    await u.page.waitForFunction(() => { const a = document.querySelector("textarea"); return !a || a.value.trim().length > 0; }, null, { timeout: 8000 }).catch(() => {});
+    await u.tap(i === n ? "Valider et terminer" : "Valider et suivant");
+  }
+  await u.see(new RegExp(`${n} bilans validés en`));
+}
+
+J("C32", "coach", "Bilan d'Inès et sa question restée ouverte (le mariage) : valider le bilan seul laisse la question dans la file ; « Répondre aussi à sa question » la ferme dans le même envoi (CR-03, CR-08)", { key: true }, async t => {
+  await t.enterCoach();
+  let at = { i: 0, n: 0 }, badge0 = 0;
+  await t.step("la série s'arrête sur Inès : sa question (mariage) est en tête, avec « Répondre aussi à sa question »", async () => {
+    await t.see(/Bonjour/);
+    badge0 = await queueBadge(t);
+    await t.card(/Inès t'a écrit/).waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("pas de carte « Inès t'a écrit » dans la file au départ"); });
+    at = await bilansToInes(t);
+    await t.see(/Inès t'a aussi écrit/, { msg: "la question d'Inès n'est pas montrée dans son bilan" });
+    await t.see(/mariage/);
+    await t.see(/reste dans ta file/, { msg: "rien ne dit que la question reste dans la file si on ne répond qu'au bilan" });
+    ok(await t.btn("Répondre aussi à sa question").isVisible(), "pas de bouton « Répondre aussi à sa question »");
+    await t.shot("bilan-ines-question");
+  });
+  await t.step("valider le bilan seul : la question d'Inès n'est pas fermée", async () => {
+    await t.page.waitForFunction(() => { const a = document.querySelector("textarea"); return !a || a.value.trim().length > 0; }, null, { timeout: 8000 }).catch(() => {});
+    await t.tap(at.i === at.n ? "Valider et terminer" : "Valider et suivant");
+    const l = await t.toast(/Bilan validé, réponse envoyée à Inès|Bilan d'Inès validé/);
+    ok(!/sa question/.test(await textOf(l)), "le message dit que sa question a reçu une réponse");
+    if (at.i < at.n) await bilansFinish(t, at.i + 1, at.n);
+    else await t.see(new RegExp(`${at.n} bilans validés en`));
+  });
+  await t.step("retour à la file : « Inès t'a écrit » est toujours là, et la pastille n'a pas monté", async () => {
+    await t.tap("Retour à la file");
+    await t.see(/Bonjour/);
+    await t.card(/Inès t'a écrit/).waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("la carte « Inès t'a écrit » a disparu alors que sa question n'a pas eu de réponse"); });
+    const badge1 = await queueBadge(t);
+    ok(badge1 < badge0, `pastille « À traiter » : ${badge0} au départ, ${badge1} après la série (elle doit baisser)`);
+    const r = await t.saved("demo", w => {
+      const ines = w.clients.find(c => c.firstName === "Inès");
+      const coachMsgs = w.messages.filter(m => m.clientId === ines.id && m.from === "coach" && m.at > Date.now() - 5 * 60000);
+      return { bilan: coachMsgs.filter(m => m.ref && m.ref.type === "bilan").length, other: coachMsgs.filter(m => !(m.ref && m.ref.type === "bilan")).length };
+    });
+    ok(r.bilan === 1 && r.other === 0, `messages du coach à Inès enregistrés : ${JSON.stringify(r)}`);
+  });
+  const s = await t.spawn("2e passage : ");
+  t.current = s;
+  const answer = "Pour le mariage, profite ! Mange normalement ce jour-là, et on reprend le plan dimanche.";
+  await s.step("2e passage : « Répondre aussi à sa question », la réponse part avec la validation", async () => {
+    await s.enterCoach();
+    await s.see(/Bonjour/);
+    at = await bilansToInes(s);
+    await s.tap("Répondre aussi à sa question");
+    await s.fill(/^Ta réponse à la question d'Inès/, answer);
+    await s.page.waitForFunction(() => { const a = document.querySelector("textarea"); return !a || a.value.trim().length > 0; }, null, { timeout: 8000 }).catch(() => {});
+    await s.tap(at.i === at.n ? "Valider et terminer" : "Valider et suivant");
+    await s.toast(/Bilan validé, réponses au bilan et à sa question envoyées à Inès|Bilan validé, réponse à sa question envoyée à Inès/);
+    if (at.i < at.n) await bilansFinish(s, at.i + 1, at.n);
+    else await s.see(new RegExp(`${at.n} bilans validés en`));
+  });
+  await s.step("la question est fermée : plus de carte « Inès t'a écrit », la réponse est dans son fil", async () => {
+    await s.tap("Retour à la file");
+    await s.see(/Bonjour/);
+    await s.page.waitForFunction(() => ![...document.querySelectorAll(".ca-qwrap")].some(e => /Inès t'a écrit/.test(e.innerText)), null, { timeout: 5000 })
+      .catch(() => { throw new Check("la carte « Inès t'a écrit » reste après la réponse à sa question"); });
+    const r = await s.saved("demo", (w, a) => {
+      const ines = w.clients.find(c => c.firstName === "Inès");
+      const m = w.messages.filter(x => x.clientId === ines.id && x.from === "coach" && x.text === a);
+      return { n: m.length, bilanRef: m.some(x => x.ref && x.ref.type === "bilan") };
+    }, answer);
+    ok(r.n === 1 && !r.bilanRef, `réponse à la question d'Inès enregistrée : ${JSON.stringify(r)}`);
+    await s.shot("file-apres-reponse-ines");
+  });
+});
+
+J("C33", "coach", "Invitation comptée à l'arrivée, aperçu sans effet, forfait dit pareil partout (CR-04, CR-05, CR-09, CR-10, CR-17, CR-19)", { key: true }, async t => {
+  await t.enterCoach();
+  const pick = (/** @type {string} */ s, /** @type {RegExp} */ re) => (s.match(re) || [""])[0];
+  const flat = (/** @type {string} */ s) => s.replace(/\n+/g, " | ");
+  const activity = async () => { await t.tap(/^Activité/); await t.see(/Attendu ce mois/); await t.page.waitForTimeout(300); return flat(await t.text()); };
+  let nadiaId = "", share = "";
+  await t.step("Activité au départ : 1 620 € attendus, 18 élèves actifs, projection « retard compris », forfait de Sophie daté par l'agenda", async () => {
+    const a = await activity();
+    ok(/Attendu ce mois \| 1 620 €/.test(a), `attendu au départ : ${pick(a, /Attendu ce mois[^|]*\|[^|]*/)}`);
+    ok(/Élèves actifs \| 18\b/.test(a), `élèves actifs au départ : ${pick(a, /Élèves actifs[^|]*\|[^|]*/)}`);
+    ok(/Fin 2026 : environ 32 000 € si tout ce qui est attendu est payé, retard compris\./.test(a), `projection : ${pick(a, /(Fin 2026|À ce rythme)[^|]*/)}`);
+    ok(/2 séances restantes · dernière séance prévue sam\. 26 déc\./.test(a), `forfait de Sophie dans Activité : ${pick(a, /Sophie[^|]*\|[^|]*\|[^|]*/)}`);
+    const tnum = await t.page.evaluate(() => { const el = document.querySelector(".cc-act"); return el ? getComputedStyle(el).fontVariantNumeric : ""; });
+    ok(tnum === "tabular-nums", `chiffres de l'écran Activité : ${tnum || "?"}`);
+  });
+  await t.step("inviter Nadia : la version découverte (20 min, 3 exercices) et l'échéance « le jour où Nadia commence » dites avant de créer", async () => {
+    await t.tap(/^Élèves$/);
+    await t.tap(/^Inviter un élève$/);
+    await t.fill(/^Prénom/, "Nadia");
+    await t.see(/La première séance de Nadia sera une version découverte : 20 min, l'échauffement puis 3 exercices de deux séries\./);
+    await t.tap(/^Plus d'options/);
+    await t.see(/Première échéance le jour où Nadia commence, puis chaque mois\. Rien n'est dû avant\./);
+    await t.tap(/^Créer l'invitation$/);
+    await t.page.waitForFunction(() => /inviter\?eleve=/.test(location.hash), null, { timeout: 8000 }).catch(() => { throw new Check("l'écran de partage ne s'ouvre pas"); });
+    share = await t.page.evaluate(() => location.hash);
+    nadiaId = await t.page.evaluate(() => decodeURIComponent(location.hash.split("eleve=")[1].split("&")[0]));
+    await t.see(/La première séance de Nadia sera une version découverte : 20 min/);
+  });
+  await t.step("aperçu « Ce que reçoit Nadia » : on va au bout de son arrivée dedans, on ferme, rien n'est gardé", async () => {
+    const me0 = await t.world(w => w.me.clientId);
+    await t.tap(/^Voir ce que reçoit Nadia/);
+    const sh = t.sheet();
+    await sh.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("l'aperçu ne s'ouvre pas dans une feuille"); });
+    await sh.getByText(/t'invite sur Élan/).first().waitFor({ state: "visible", timeout: 8000 }).catch(() => {});
+    const txt = await textOf(sh);
+    ok(/Ce que reçoit Nadia/.test(txt) && /t'invite sur Élan/.test(txt), `aperçu : ${txt.slice(0, 160)}`);
+    ok(/rien n'est gardé/.test(txt), "l'aperçu ne dit pas que rien n'y est gardé");
+    ok((await t.page.evaluate(() => location.hash)) === share, "l'adresse change à l'ouverture de l'aperçu");
+    // Le coach essaie tout : il va au bout de l'arrivée de Nadia, dans l'aperçu (prénom, santé « Non » partout, « C'est parti »).
+    const inSheet = async (/** @type {RegExp} */ re) => {
+      const b = sh.getByRole("button", { name: re }).locator("visible=true").first();
+      await b.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check(`aperçu : bouton introuvable : ${re}`); });
+      await b.click();
+    };
+    await inSheet(/^Commencer$/);
+    await inSheet(/^Continuer$/);
+    const groups = sh.locator(".sc-hq");
+    await groups.first().waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("aperçu : pas de questionnaire santé"); });
+    const nq = await groups.count();
+    for (let i = 0; i < nq; i++) await groups.nth(i).getByRole("button", { name: "Non", exact: true }).click();
+    await inSheet(/^Continuer$/);
+    await inSheet(/^J'ai lu, continuer$/);
+    await inSheet(/^C'est parti$/);
+    await t.page.waitForFunction(async id => {
+      const { store } = await import(`${location.pathname.replace(/[^/]*$/, "")}src/lib/store.js`);
+      const c = store.get().clients.find(x => x.id === id);
+      return !!(c && c.invite && c.invite.joinedAt);
+    }, nadiaId, { timeout: 8000 }).catch(() => { throw new Check("aperçu : l'arrivée de Nadia ne va pas au bout dans l'aperçu (test impossible)"); });
+    await t.shot("apercu-au-bout");
+    await t.tap(/^Fermer l'aperçu$/, sh);
+    await t.page.waitForFunction(() => !document.querySelector(".sheet[role=dialog]"), null, { timeout: 5000 }).catch(() => { throw new Check("l'aperçu ne se ferme pas"); });
+    ok((await t.page.evaluate(() => location.hash)) === share, "on ne revient pas sur l'invitation à la fermeture de l'aperçu");
+    await t.see(/Pas encore ouverte/, { msg: "l'invitation ne dit plus « Pas encore ouverte » après l'aperçu" });
+    const r = await t.world((w, id) => { const c = w.clients.find(x => x.id === id); return { joined: !!(c && c.invite && c.invite.joinedAt), me: w.me.clientId }; }, nadiaId);
+    ok(!r.joined, "l'aperçu a accepté l'invitation de Nadia pour de vrai");
+    ok(r.me === me0, `élève affiché dans l'espace élève de la démo changé par l'aperçu : ${r.me} au lieu de ${me0}`);
+  });
+  await t.step("les chiffres ne bougent pas tant que Nadia n'est pas arrivée : Activité, Élèves, Moi", async () => {
+    const a = await activity();
+    ok(/Attendu ce mois \| 1 620 €/.test(a) && /Élèves actifs \| 18\b/.test(a), `Activité après l'invitation : ${pick(a, /Attendu ce mois[^|]*\|[^|]*/)} · ${pick(a, /Élèves actifs[^|]*\|[^|]*/)}`);
+    ok(/1 invitation en attente · 150 €\/mois, comptée à l'arrivée de Nadia\./.test(a), "Activité ne dit pas l'invitation à part");
+    await t.tap(/^Élèves$/);
+    await t.see(/18 élèves suivis · 1 invitation en attente/i);
+    await t.tap(/^Moi$/);
+    await t.see(/Coach · 18 élèves actifs/);
+  });
+  await t.step("« Nadia a commencé : démarrer le suivi » : Annuler remet tout, refaire compte Nadia partout", async () => {
+    await t.go(`#/coach/eleve/${encodeURIComponent(nadiaId)}`);
+    await t.tap(/^Nadia a commencé : démarrer le suivi$/);
+    await t.undoToast(/Suivi de Nadia démarré : programme et première échéance aujourd'hui\./);
+    let a = await activity();
+    ok(/Attendu ce mois \| 1 620 €/.test(a) && /Élèves actifs \| 18\b/.test(a), "« Annuler » ne remet pas les chiffres d'avant");
+    await t.go(`#/coach/eleve/${encodeURIComponent(nadiaId)}`);
+    await t.tap(/^Nadia a commencé : démarrer le suivi$/);
+    await t.toast(/Suivi de Nadia démarré/);
+    a = await activity();
+    ok(/Attendu ce mois \| 1 770 €/.test(a) && /Élèves actifs \| 19\b/.test(a) && !/invitation en attente/.test(a), `après le démarrage : ${pick(a, /Attendu ce mois[^|]*\|[^|]*/)} · ${pick(a, /Élèves actifs[^|]*\|[^|]*/)}`);
+  });
+  await t.step("absence de Sophie décomptée : la file, Activité, le renouvellement et la fiche disent la même chose", async () => {
+    await t.tap(/^À traiter/);
+    const card = t.page.locator(".ca-qwrap").filter({ hasText: /Sophie/ }).filter({ hasText: /pas venue|pas de séance notée/ }).first();
+    await card.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("pas de carte d'absence de Sophie dans la file"); });
+    ok(/2 séances restantes sur 10/.test(await textOf(card)), `carte d'absence : ${(await textOf(card)).replace(/\s+/g, " ").slice(0, 220)}`);
+    if (!(await card.getByRole("button", { name: /Décompter du forfait/ }).count())) await card.click().catch(() => {});
+    await t.tap(/^Décompter du forfait$/);
+    const a = await activity();
+    ok(/1 séance restante · dernière séance prévue mer\. 23 déc\./.test(a), `Activité après le décompte : ${pick(a, /Sophie[^|]*\|[^|]*\|[^|]*/)}`);
+    const sc = t.page.locator(".cc-todo").filter({ has: t.page.getByRole("button", { name: /^Fiche de Sophie / }) });
+    await t.tap(/^Renouveler le forfait$/, sc);
+    const rs = (await textOf(t.sheet())).replace(/\s+/g, " ");
+    ok(/Forfait actuel : 9 séances décomptées sur 10 \(dont 1 absence\), depuis le sam\. 21 nov\./.test(rs), `renouvellement : ${rs.slice(0, 200)}`);
+    await t.tap(/^Annuler$/, t.sheet()).catch(() => {});
+    const sophieId = await t.world(w => w.clients.find(c => c.firstName === "Sophie").id);
+    await t.go(`#/coach/eleve/${encodeURIComponent(sophieId)}`);
+    await t.ficheTab("Dossier");
+    await t.see(/Séances décomptées\s*9 sur 10\s*1 séance restante · 1 absence décomptée/, { msg: "la fiche de Sophie ne dit pas « 9 sur 10 · 1 séance restante · 1 absence décomptée »" });
+    await t.shot("fiche-sophie-forfait");
+  });
+});
+
 /* ============================== Exécution ============================== */
 
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type", "cache-control": "no-store" };
