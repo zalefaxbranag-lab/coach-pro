@@ -9,18 +9,21 @@ import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtAgo, dayShort, weekday } from "../../lib/dates.js";
 import { cap, eur } from "../../lib/format.js";
-import { lastActivityAt, agendaFor, doneOf, broadcast } from "../../engine/index.js";
-import { PageHead, Avatar, Status, SearchInput, Chips, Chip, Empty, Button, IconButton, Segmented, TextArea, Check, Notice } from "../../ui/components.js";
+import { lastActivityAt, agendaFor, doneOf, broadcast, todayOf } from "../../engine/index.js";
+import { PageHead, Avatar, Status, SearchInput, Chips, Chip, Empty, Button, IconButton, Segmented, TextArea, Check, Notice, Select } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
 import { useClock, queueOf, stateOf, minuteOf, useWide, fullName } from "./queue-data.js";
 import { matchesQuery, searchFields, LEVEL_LABEL, FORMULA_LABEL, withoutLabel, wordPlural, topicState } from "./queue-logic.js";
+import { paymentsOf, isLate, cents } from "./activity-data.js";
+import { loadDraft, saveDraft, clearDraft, GROUP_KEY } from "./queue-drafts.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../lib/types.js").Card} Card */
-/** @typedef {'avoir'|'tous'|'pause'|'termines'} Filter */
+/** @typedef {'avoir'|'tous'|'retard'|'pause'|'termines'} Filter */
+/** @typedef {'priorite'|'prenom'|'activite'|'echeance'} Sort */
 /** @typedef {'tous'|'liste'|'choix'} Audience */
 
 /** Un suivi reçoit les messages groupés : actif (ni en pause, ni terminé). @param {Client} c */
@@ -46,7 +49,22 @@ function BroadcastSheet({ w, listed, word, words, onClose }) {
   const narrowed = shownActive.length > 0 && shownActive.length < all.length;
   const [who, setWho] = useState(/** @type {Audience} */ (narrowed ? "liste" : "tous"));
   const [picked, setPicked] = useState(() => new Set(/** @type {string[]} */ ([])));
-  const [text, setText] = useState("");
+  // Brouillon gardé sur l'appareil : tap à côté, retour ou rechargement ne perdent pas le message en cours.
+  const kept = useMemo(() => loadDraft(w, GROUP_KEY), []);
+  const [text, setText] = useState(kept ? kept.text : "");
+  const [restored, setRestored] = useState(!!kept);
+  /** @param {string} v */
+  const type = v => { setText(v); saveDraft(w, GROUP_KEY, v); };
+  const sent = useRef(false);
+  /** Fermer : un texte en cours reste en brouillon (le toast permet de l'effacer). */
+  const close = () => {
+    if (!sent.current && text.trim()) {
+      saveDraft(w, GROUP_KEY, text);
+      toast("Brouillon gardé : tu le retrouveras en rouvrant « Message à plusieurs ».", { icon: "file-text", action: { label: "Effacer", onClick: () => clearDraft(w, GROUP_KEY) } });
+    }
+    onClose();
+  };
+  const forget = () => { clearDraft(w, GROUP_KEY); setText(""); setRestored(false); };
   const ids = audienceOf(who, all, shownActive, picked);
   const n = ids.length;
   const left = 2000 - text.trim().length;
@@ -61,7 +79,9 @@ function BroadcastSheet({ w, listed, word, words, onClose }) {
     const token = store.update(`Message à ${toWho}`, x => broadcast(x, { clientIds: ids, text: body }, t));
     if (!token) { toast("Rien n'a été envoyé : vérifie le message et les destinataires.", { tone: "danger", icon: "triangle-alert" }); return; }
     haptic("success");
-    toast(`Message envoyé à ${toWho}, chacun dans son fil.`, { tone: "ok", icon: "send", undo: () => store.revert(token) });
+    sent.current = true;
+    clearDraft(w, GROUP_KEY);
+    toast(`Message envoyé à ${toWho}, chacun dans son fil.`, { tone: "ok", icon: "send", undo: () => { const ok = store.revert(token); if (ok) saveDraft(w, GROUP_KEY, body); return ok; } });
     onClose();
   };
   /** @param {string} id @param {boolean} on */
@@ -72,10 +92,10 @@ function BroadcastSheet({ w, listed, word, words, onClose }) {
   options.push({ value: "choix", label: "Choisir" });
 
   const footer = html`<div class="ca-bc-foot">
-    <button type="button" class="btn ghost ca-tap" onClick=${onClose}>Annuler</button>
+    <button type="button" class="btn ghost ca-tap" onClick=${close}>Fermer</button>
     <${Button} kind="primary" icon="send" disabled=${!can} onClick=${send}>${n > 0 ? `Envoyer à ${toWho}` : "Envoyer"}<//>
   </div>`;
-  return html`<${Sheet} open=${true} onClose=${onClose} title="Message à plusieurs" footer=${footer}>
+  return html`<${Sheet} open=${true} onClose=${close} title="Message à plusieurs" footer=${footer}>
     <div class="stack ca-scope ca-bc" style="--gap:14px">
       <div class="stack" style="--gap:8px">
         <span class="ca-field-l">À qui ?</span>
@@ -95,7 +115,9 @@ function BroadcastSheet({ w, listed, word, words, onClose }) {
         ${who === "liste" && html`<p class="xs muted clamp2">${shownActive.slice(0, 6).map(c => c.firstName).join(", ")}${shownActive.length > 6 ? ` et ${shownActive.length - 6} autres` : ""}.</p>`}
       </div>
       <div class="stack" style="--gap:6px">
-        <${TextArea} value=${text} onInput=${setText} rows=${5} maxLength=${2000} label="Ton message"
+        ${restored && kept && html`<div class="between ca-draft-line" role="status"><span class="hstack xs"><${Icon} name="file-text" />Brouillon gardé · ${fmtAgo(kept.at, Date.now())}</span>
+          <button type="button" class="ca-link" onClick=${forget}>Effacer</button></div>`}
+        <${TextArea} value=${text} onInput=${type} rows=${5} maxLength=${2000} label="Ton message"
           placeholder="Ex. : planning des fêtes. Pas de séance le 25 décembre, reprise le 27. Bonnes fêtes !" onSubmit=${send} />
         <div class="between xs muted"><span>Chacun le reçoit dans son fil ; les réponses arrivent une par une.</span><span class="tnum">${left < 200 ? `${Math.max(0, left)} caractères restants` : ""}</span></div>
       </div>
@@ -119,6 +141,39 @@ function MiniWeek({ ag }) {
   </span>`;
 }
 
+/**
+ * Paiements d'un élève : centimes en retard (même règle que la file et Activité) et prochaine échéance à payer.
+ * @param {Client} c @param {number} now @returns {{ late: number, due: string }}
+ */
+export function moneyOf(c, now) {
+  const today = todayOf(c, now);
+  let late = 0, due = "";
+  for (const p of paymentsOf(c)) {
+    if (p.status === "paye") continue;
+    if (isLate(p, today)) late += cents(p.amount);
+    if (!due || p.date < due) due = p.date;
+  }
+  const next = c.billing && typeof c.billing.nextDue === "string" ? c.billing.nextDue : "";
+  return { late, due: due || next };
+}
+
+/**
+ * Ordre de la liste. « priorite » : celui de la file À traiter (sécurité d'abord, puis questions, bilans…), puis les
+ * autres par dernière activité ; « prenom » ; « activite » (dernière saisie d'abord) ; « echeance » (retards d'abord,
+ * puis la prochaine échéance). Pure, testée.
+ * @template {{ c: Client, order: number, last: number|null, late: number, due: string }} R
+ * @param {R[]} rows @param {Sort} sort @returns {R[]}
+ */
+export function sortRows(rows, sort) {
+  const name = (/** @type {R} */ a, /** @type {R} */ b) => `${a.c.firstName} ${a.c.lastName}`.localeCompare(`${b.c.firstName} ${b.c.lastName}`, "fr", { sensitivity: "base" });
+  const recent = (/** @type {R} */ a, /** @type {R} */ b) => (b.last || 0) - (a.last || 0);
+  const list = rows.slice();
+  if (sort === "prenom") return list.sort(name);
+  if (sort === "activite") return list.sort((a, b) => recent(a, b) || name(a, b));
+  if (sort === "echeance") return list.sort((a, b) => b.late - a.late || (a.due || "9999") .localeCompare(b.due || "9999") || name(a, b));
+  return list.sort((a, b) => a.order - b.order || recent(a, b) || name(a, b));
+}
+
 /** « d'élèves », « de clients », « d'athlètes ». @param {string} words */
 const deMot = words => (/^[aeiouyhàâéèêîôû]/i.test(words) ? `d'${words}` : `de ${words}`);
 
@@ -132,6 +187,7 @@ export function ClientsView({ base }) {
   const wide = useWide(rootRef);
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState(/** @type {Filter} */ ("tous"));
+  const [sort, setSort] = useState(/** @type {Sort} */ ("priorite"));
   const [bcOpen, setBcOpen] = useState(false);
   const word = (w.coach && w.coach.word) || "élève";
   const words = wordPlural(word);
@@ -139,29 +195,39 @@ export function ClientsView({ base }) {
   const rows = useMemo(() => {
     /** @type {Map<string, Card[]>} */
     const see = new Map();
-    for (const card of queueOf(w, now)) {
+    /** Rang de l'élève dans la file (sa première carte) : la liste suit le même ordre. @type {Map<string, number>} */
+    const order = new Map();
+    queueOf(w, now).forEach((card, i) => {
       for (const id of new Set([card.clientId, ...(card.ref && Array.isArray(card.ref.clientIds) ? card.ref.clientIds : [])])) {
         if (!id) continue;
         const l = see.get(id);
         if (l) l.push(card); else see.set(id, [card]);
+        if (!order.has(id)) order.set(id, i);
       }
-    }
+    });
     return (w.clients || []).filter(Boolean).map(c => {
       const mine = see.get(c.id) || [];
-      return { c, st: topicState(stateOf(w, c.id, now), mine), last: lastActivityAt(w, c, now), see: mine.length > 0, topics: mine.length };
-    }).sort((a, b) => Number(b.see) - Number(a.see) || (b.last || 0) - (a.last || 0) || a.c.firstName.localeCompare(b.c.firstName, "fr"));
+      const money = moneyOf(c, now);
+      return { c, st: topicState(stateOf(w, c.id, now), mine), last: lastActivityAt(w, c, now), see: mine.length > 0, topics: mine.length,
+        order: order.has(c.id) ? /** @type {number} */ (order.get(c.id)) : 1e6, late: money.late, due: money.due };
+    });
   }, [w, k]);
   const agendas = useMemo(() => (wide ? new Map(rows.map(r => [r.c.id, agendaFor(w, r.c.id, now)])) : new Map()), [w, k, wide]);
 
   const count = {
     avoir: rows.filter(r => r.see).length,
     tous: rows.filter(r => r.c.status !== "termine").length,
+    retard: rows.filter(r => r.late > 0).length,
     pause: rows.filter(r => r.c.status === "en_pause").length,
     termines: rows.filter(r => r.c.status === "termine").length,
   };
-  /** @param {{c: Client, see: boolean}} r */
-  const inFilter = r => (filter === "avoir" ? r.see : filter === "pause" ? r.c.status === "en_pause" : filter === "termines" ? r.c.status === "termine" : r.c.status !== "termine");
-  const shown = rows.filter(r => inFilter(r) && matchesQuery(searchFields(r.c), q));
+  /** @param {{c: Client, see: boolean, late: number}} r */
+  const inFilter = r => (filter === "avoir" ? r.see : filter === "retard" ? r.late > 0 : filter === "pause" ? r.c.status === "en_pause" : filter === "termines" ? r.c.status === "termine" : r.c.status !== "termine");
+  /** « retard », « impayé » : trouvent les élèves qui doivent de l'argent. @param {{late: number}} r */
+  const extra = r => (r.late > 0 ? ["retard", "paiement en retard", "impayé"] : []);
+  const shown = sortRows(rows.filter(r => inFilter(r) && matchesQuery(searchFields(r.c, extra(r)), q)), sort);
+  /** Pastille « 150 € en retard » (rouge). @param {number} late centimes */
+  const latePill = late => (late > 0 ? html`<span class="ca-latepill"><${Icon} name="euro" />${eur(late / 100)} en retard</span>` : null);
   /** @param {string} id */
   const go = id => { haptic("tap"); nav.go(`${base}/eleve/${encodeURIComponent(id)}`); };
   /** @param {Filter} f */
@@ -177,13 +243,18 @@ export function ClientsView({ base }) {
           <${Button} kind="soft" icon="user-plus" onClick=${() => { haptic("tap"); nav.go(`${base}/inviter`); }} label=${`Inviter un ${word}`}>Inviter<//>
         </div>`} />
       <div class="ca-tools">
-        <${SearchInput} value=${q} onInput=${setQ} placeholder="Prénom, objectif, étiquette…" label=${`Rechercher un ${word}`} />
+        <${SearchInput} value=${q} onInput=${setQ} placeholder="Prénom, objectif, forfait, retard…" label=${`Rechercher un ${word}`} />
         <${Chips} label="Filtrer la liste">
           <${Chip} pressed=${filter === "avoir"} count=${count.avoir} onClick=${() => pick("avoir")}>À voir<//>
           <${Chip} pressed=${filter === "tous"} count=${count.tous} onClick=${() => pick("tous")}>Tous<//>
-          <${Chip} pressed=${filter === "pause"} count=${count.pause} onClick=${() => pick("pause")}>En pause<//>
+          ${(count.retard > 0 || filter === "retard") && html`<${Chip} pressed=${filter === "retard"} count=${count.retard} onClick=${() => pick("retard")}>Impayés<//>`}
+          ${(count.pause > 0 || filter === "pause") && html`<${Chip} pressed=${filter === "pause"} count=${count.pause} onClick=${() => pick("pause")}>En pause<//>`}
           ${count.termines > 0 && html`<${Chip} pressed=${filter === "termines"} count=${count.termines} onClick=${() => pick("termines")}>Terminés<//>`}
         <//>
+        <label class="ca-sort"><span class="xs muted">Trier :</span>
+          <${Select} label="Trier la liste" value=${sort} onChange=${(/** @type {Sort} */ v) => { haptic("tick"); setSort(v); }}
+            options=${[{ value: "priorite", label: "Priorité (comme À traiter)" }, { value: "prenom", label: "Prénom" }, { value: "activite", label: "Dernière activité" }, { value: "echeance", label: "Échéance de paiement" }]} />
+        </label>
       </div>
 
       ${!shown.length ? html`<div class="card pad-l">
@@ -192,6 +263,8 @@ export function ClientsView({ base }) {
                 action=${html`<${Button} kind="secondary" onClick=${() => setQ("")}>Effacer<//>`} />`
             : filter === "avoir" ? html`<${Empty} icon="circle-check" title="Personne à voir pour l'instant." text="Tout roule : l'app te préviendra." />`
             : filter === "pause" ? html`<${Empty} icon="moon" title="Aucun suivi en pause." />`
+            : filter === "retard" ? html`<${Empty} icon="circle-check" title="Aucun paiement en retard." text="Tout est à jour." />`
+            : filter === "termines" ? html`<${Empty} icon="flag" title="Aucun suivi terminé." />`
             : html`<${Empty} icon="users" title=${`Pas encore ${deMot(words)}`} text=${`Invite ton premier ${word} : il reçoit un lien et son programme.`}
                 action=${html`<${Button} kind="primary" icon="user-plus" onClick=${() => nav.go(`${base}/inviter`)}>Inviter<//>`} />`}
         </div>`
@@ -202,7 +275,7 @@ export function ClientsView({ base }) {
               <th scope="col">Dernière saisie</th><th scope="col">Formule</th><th scope="col">Statut</th>
             </tr></thead>
             <tbody>
-              ${shown.map(({ c, st, last, see, topics }) => html`<tr key=${c.id} class=${see ? "see" : ""} onClick=${() => go(c.id)}>
+              ${shown.map(({ c, st, last, see, topics, late }) => html`<tr key=${c.id} class=${see ? "see" : ""} onClick=${() => go(c.id)}>
                 <td><button type="button" class="ca-cell-name" onClick=${(/** @type {Event} */ e) => { e.stopPropagation(); go(c.id); }}>
                   <${Avatar} person=${c} size="s" presence=${st.label === "En séance" ? "live" : null} />
                   <span class="stack" style="--gap:1px;min-width:0"><span class="strong clamp1">${fullName(c)}</span><span class="xs sub clamp2">${withoutLabel(st.sentence, st.label)}</span></span>
@@ -210,7 +283,8 @@ export function ClientsView({ base }) {
                 <td><span class="ca-pill">${LEVEL_LABEL[c.level] || "Essentiel"}</span></td>
                 <td><${MiniWeek} ag=${agendas.get(c.id) || null} /></td>
                 <td class="tnum small">${last ? fmtAgo(last, now) : html`<span class="muted">Jamais</span>`}</td>
-                <td class="small"><span class="clamp1">${c.billing ? `${FORMULA_LABEL[c.billing.formula] || "—"}${c.billing.price > 0 ? ` · ${eur(c.billing.price)}` : ""}` : "—"}</span></td>
+                <td class="small"><span class="stack" style="--gap:4px;align-items:flex-start"><span class="clamp1">${c.billing ? `${FORMULA_LABEL[c.billing.formula] || "—"}${c.billing.price > 0 ? ` · ${eur(c.billing.price)}` : ""}` : "—"}</span>
+                  ${latePill(late)}</span></td>
                 <td><span class="stack" style="--gap:4px;align-items:flex-start"><${Status} tone=${st.tone} icon=${st.icon} label=${st.label} />
                   ${topics > 0 && html`<span class="xs ca-see-n">${topics} ${topics > 1 ? "sujets" : "sujet"} à voir</span>`}</span></td>
               </tr>`)}
@@ -218,12 +292,13 @@ export function ClientsView({ base }) {
           </table>
         </div>`
       : html`<ul class="list ca-clist" aria-label=${cap(words)}>
-          ${shown.map(({ c, st, last, topics }) => html`<li key=${c.id}>
+          ${shown.map(({ c, st, last, topics, late }) => html`<li key=${c.id}>
             <button type="button" class="row ca-crow" onClick=${() => go(c.id)}>
               <${Avatar} person=${c} presence=${st.label === "En séance" ? "live" : null} />
               <span class="grow stack" style="--gap:3px">
                 <span class="ca-crow-top"><span class="title clamp1">${fullName(c)}</span><${Status} tone=${st.tone} icon=${st.icon} label=${st.label} /></span>
                 <span class="subline clamp2">${withoutLabel(st.sentence, st.label)}</span>
+                ${latePill(late)}
                 <span class="xs muted clamp1"><span class="ca-lvl">${LEVEL_LABEL[c.level] || "Essentiel"}</span>${last ? ` · ${fmtAgo(last, now)}` : " · aucune saisie"}${topics > 0 && html` · <span class="ca-see-n">${topics} ${topics > 1 ? "sujets" : "sujet"} à voir</span>`}</span>
               </span>
               <${Icon} name="chevron-right" class="chev" />

@@ -1,17 +1,20 @@
 // @ts-check
 /* « À traiter » : la file du jour du coach. Téléphone : une colonne, toucher une carte ouvre la fiche.
-   Grand écran : file compacte à gauche (flèches haut/bas), aperçu de l'élève au centre, contexte et réponse à droite. */
+   Grand écran : file compacte à gauche (flèches haut/bas), aperçu de l'élève au centre, contexte et réponse à droite.
+   Bilans de plus de 7 jours (2 ou plus) : une carte à part, « Archiver sans réponse » (annulable). En bas, « Déjà vus
+   aujourd'hui » : chaque carte vue ou reportée se remet dans la file d'un geste (pas seulement la dernière). */
 import { html, useState, useEffect, useMemo, useRef } from "../../lib/html.js";
-import { useWorld } from "../../lib/store.js";
+import { store, useWorld } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
-import { dayKey, fmtLong, mondayOf, tsAt } from "../../lib/dates.js";
+import { dayKey, fmtLong, fmtDM, fmtTime, mondayOf, tsAt } from "../../lib/dates.js";
 import { cap } from "../../lib/format.js";
-import { autopilot, allClear, sessionInProgress, clientOf, coachTzOf } from "../../engine/index.js";
-import { PageHead, Avatar, Empty, Collapsible } from "../../ui/components.js";
+import { autopilot, allClear, sessionInProgress, clientOf, coachTzOf, validateCheckin, queue as fullQueue, cardBack } from "../../engine/index.js";
+import { PageHead, Avatar, Empty, Collapsible, Button } from "../../ui/components.js";
+import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
 import { useClock, queueOf, pendingOf, minuteOf, useWide } from "./queue-data.js";
-import { effortOf, effortLabel, roundMin, withoutLabel, wordPlural, splitQueue, bilansMinutes, savedLine, savedOf } from "./queue-logic.js";
+import { effortOf, effortLabel, roundMin, withoutLabel, wordPlural, splitQueue, bilansMinutes, savedLine, savedOf, isOldBilan, cardMeta } from "./queue-logic.js";
 import { QueueCard, useCardActions } from "./queue-card.js";
 import { QueuePreview, QueueContext, NothingSelected } from "./queue-detail.js";
 
@@ -29,6 +32,10 @@ export function QueueView({ base }) {
   const cards = queueOf(w, now);
   const pending = pendingOf(w, now);
   const hero = pending.length > 0;
+  // Bilans de plus de 7 jours : à part dès qu'il y en a deux (retour de vacances), pour ne pas tout ouvrir un par un.
+  const old = pending.filter(c => isOldBilan(w, c, now));
+  const split = old.length >= 2;
+  const recent = split ? pending.filter(c => !old.includes(c)) : pending;
   // Ordre affiché : sécurité et questions, bandeau des bilans, puis le reste.
   const parts = splitQueue(cards, hero);
   const list = [...parts.top, ...parts.rest];
@@ -105,13 +112,16 @@ export function QueueView({ base }) {
         </button>`}
 
         ${cardList(parts.top, "top")}
-        ${hero && html`<${BilansBar} w=${w} n=${pending.length} ids=${pending.map(p => p.clientId)} onStart=${() => { haptic("tap"); nav.go(`${base}/bilans`); }} />`}
+        ${recent.length > 0 && html`<${BilansBar} w=${w} n=${recent.length} ids=${recent.map(p => p.clientId)} onStart=${() => { haptic("tap"); nav.go(`${base}/bilans${split ? "?recents=1" : ""}`); }} />`}
+        ${split && html`<${OldBilans} list=${old} onOpen=${() => { haptic("tap"); nav.go(`${base}/bilans`); }} />`}
         ${cardList(parts.rest, "rest")}
         ${!list.length && !hero && html`<div class="card pad-l ca-done-all">
           <${Empty} icon="circle-check" title="Tout est à jour."
             text=${active ? `${active} ${active > 1 ? wordPlural(word) : word} ${active > 1 ? "suivent" : "suit"} leur plan.` : "Invite ton premier élève pour commencer."}
             action=${html`<button type="button" class="ca-link" onClick=${() => nav.go(`${base}/gere`)}>Voir ce que l'app a géré</button>`} />
         </div>`}
+
+        <${HandledToday} w=${w} now=${now} />
 
         ${clear.length > 0 && html`<div class="ca-clear">
           <${Collapsible} title="Tout roule" count=${clear.length} defaultOpen=${!list.length}>
@@ -152,4 +162,80 @@ function BilansBar({ w, n, ids, onStart }) {
     <span class="ca-bilans-go" aria-hidden="true">Commencer</span>
     <${Icon} name="chevron-right" class="chev" />
   </button>`;
+}
+
+/**
+ * Bilans de plus de 7 jours, à part : « 30 bilans de plus de 7 jours », « Archiver sans réponse » (un geste, annulable :
+ * chacun est validé sans message) ou « Les ouvrir ».
+ * @param {{ list: import("../../lib/types.js").Checkin[], onOpen: () => void }} props
+ */
+function OldBilans({ list, onOpen }) {
+  const toast = useToast();
+  const weeks = list.map(c => c.week).sort();
+  const n = list.length;
+  const archive = () => {
+    const t = Date.now();
+    const ids = list.map(c => c.id);
+    const token = store.update(`${n} bilans archivés`, x => ids.reduce((y, id) => validateCheckin(y, { checkinId: id }, t), x));
+    if (!token) { toast("Ces bilans viennent de changer : rien n'a été archivé.", { tone: "danger", icon: "triangle-alert" }); return; }
+    haptic("success");
+    toast(`${n} bilans archivés sans réponse.`, { tone: "ok", icon: "inbox", undo: () => store.revert(token) });
+  };
+  const span = weeks[0] === weeks[weeks.length - 1] ? `Semaine du ${fmtDM(weeks[0])}` : `Semaines du ${fmtDM(weeks[0])} au ${fmtDM(weeks[weeks.length - 1])}`;
+  return html`<div class="card pad ca-bilans-old">
+    <div class="ca-bilans-old-top">
+      <span class="tile neutral" aria-hidden="true"><${Icon} name="hourglass" /></span>
+      <div class="grow stack" style="--gap:2px">
+        <span class="strong tnum">${n} bilans de plus de 7 jours</span>
+        <span class="small sub">${span} : archive-les sans réponse (annulable), ou ouvre-les un par un.</span>
+      </div>
+    </div>
+    <div class="ca-row-acts">
+      <${Button} kind="primary" icon="inbox" onClick=${archive}>Archiver sans réponse<//>
+      <${Button} kind="secondary" onClick=${onOpen}>Les ouvrir<//>
+    </div>
+  </div>`;
+}
+
+/**
+ * « Déjà vus aujourd'hui (5) » : les cartes vues ou reportées depuis le début de la journée, chacune avec « Remettre ».
+ * Les cartes réglées par un vrai changement (réponse envoyée, paiement noté, proposition tranchée) ne reviennent pas :
+ * leur sujet est clos (le toast « Annuler » les défait juste après).
+ * @param {{ w: World, now: number }} props
+ */
+function HandledToday({ w, now }) {
+  const toast = useToast();
+  const tz = coachTzOf(w);
+  const start = tsAt(dayKey(now, tz), 4, 0, tz);
+  const list = useMemo(() => {
+    const st = w.cards || {};
+    return fullQueue(w, now, { all: true })
+      .filter(c => { const s = st[c.id]; return !!s && ((typeof s.done === "number" && s.done >= start) || (typeof s.snoozedUntil === "number" && s.snoozedUntil > now)); })
+      .sort((a, b) => ((st[b.id] && (st[b.id].done || 0)) || 0) - ((st[a.id] && (st[a.id].done || 0)) || 0));
+  }, [w, Math.floor(now / 60000)]);
+  if (!list.length) return null;
+  /** @param {Card} card */
+  const back = card => {
+    const token = store.update("Carte remise dans la file", x => cardBack(x, { cardId: card.id }, Date.now()));
+    if (!token) return;
+    haptic("tap");
+    toast("Remise dans la file.", { icon: "undo-2", undo: () => store.revert(token) });
+  };
+  return html`<div class="ca-clear ca-handled">
+    <${Collapsible} title="Déjà vus aujourd'hui" count=${list.length}>
+      <ul class="list" aria-label="Cartes vues ou reportées aujourd'hui">
+        ${list.map(card => {
+          const s = (w.cards || {})[card.id] || {};
+          const c = clientOf(w, card.clientId);
+          const when = typeof s.done === "number" ? `${cardMeta(card).label} · vu à ${fmtTime(s.done, tz)}`
+            : `${cardMeta(card).label} · revient ${dayKey(/** @type {number} */ (s.snoozedUntil), tz) === dayKey(now, tz) ? `à ${fmtTime(/** @type {number} */ (s.snoozedUntil), tz)}` : `le ${fmtDM(dayKey(/** @type {number} */ (s.snoozedUntil), tz))} à ${fmtTime(/** @type {number} */ (s.snoozedUntil), tz)}`}`;
+          return html`<li key=${card.id} class="row ca-handled-row">
+            <${Avatar} person=${c} size="s" />
+            <span class="grow stack" style="--gap:2px"><span class="title clamp1">${card.title}</span><span class="subline clamp1">${when}</span></span>
+            <button type="button" class="btn ghost ca-tap" onClick=${() => back(card)} aria-label=${`Remettre « ${card.title} » dans la file`}>Remettre</button>
+          </li>`;
+        })}
+      </ul>
+    <//>
+  </div>`;
 }

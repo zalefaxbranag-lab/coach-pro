@@ -2,9 +2,10 @@
 /* Logique pure du lot « À traiter » (sans DOM ni Preact) : métadonnées des cartes, temps estimé, recherche,
    libellés, regroupements. Testée par node (tests/views/coach-d1.test.js). */
 
-import { fmtDuration, calendarKey, weekday, fmtDM, fmtShort, addDays } from "../../lib/dates.js";
+import { fmtDuration, calendarKey, weekday, fmtDM, fmtShort, addDays, dayKey, diffDays, tsAt, fmtTime } from "../../lib/dates.js";
 import { num, joinFr, kg as fmtKg } from "../../lib/format.js";
-import { replyHoursOf } from "../../engine/index.js";
+import { replyHoursOf, clientOf, dueOf, todayOf } from "../../engine/index.js";
+import { GOALS } from "../../domain/program.js";
 
 /** @typedef {import("../../lib/types.js").Card} Card */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -31,13 +32,22 @@ export const CARD_META = {
 
 /** Métadonnées d'un type (repli prudent pour un type inconnu). @param {string} type */
 export const metaOf = type => /** @type {any} */ (CARD_META)[type] || { label: "À voir", icon: "circle-dot", tone: "neutral", sec: 30 };
+/** Paiement en retard : sa propre étiquette (€, orange), pas « Activité ». */
+export const PAYMENT_META = { label: "Paiement", icon: "euro", tone: "warn", sec: 30 };
+/** Reprise prévue d'un suivi en pause. */
+export const RESUME_META = { label: "Reprise", icon: "circle-play", tone: "info", sec: 15 };
+/** Métadonnées d'une carte : celles de son type, sauf un paiement en retard (« Paiement ») et une reprise prévue (« Reprise »). @param {Card|null|undefined} card */
+export const cardMeta = card => {
+  const kind = card && card.type === "activite" && card.ref ? /** @type {any} */ (card.ref).kind : "";
+  return kind === "paiement" ? PAYMENT_META : kind === "reprise" ? RESUME_META : metaOf(card ? card.type : "");
+};
 
 /** Nombre de bilans d'une carte bilan (regroupée ou non). @param {Card} card */
 export const bilansIn = card => (card && card.ref && Array.isArray(card.ref.checkinIds) ? card.ref.checkinIds.length : 1);
 
 /** Temps estimé d'une carte, en secondes. @param {Card} card */
 export function cardSeconds(card) {
-  const m = metaOf(card && card.type);
+  const m = cardMeta(card);
   return card && card.type === "bilan" ? m.sec * bilansIn(card) : m.sec;
 }
 
@@ -130,7 +140,7 @@ export function actionToast(card, actionId, first, decs) {
     case "repondre": return `Réponse envoyée à ${first}.`;
     case "relancer": return card.type === "activite" ? `Rappel envoyé à ${first}.` : `Relance envoyée à ${first}.`;
     case "feliciter": return `Bravo envoyé à ${first}.`;
-    case "vu": return card.type === "question" ? "Marqué comme lu." : card.type === "securite" ? `Noté : vu avec ${first}.` : `Noté pour ${first}.`;
+    case "vu": return card.type === "question" ? "Noté : pas besoin de réponse." : card.type === "securite" ? `Noté : vu avec ${first}.` : `Noté pour ${first}.`;
     case "approuver": return approvedToast(Array.isArray(decs) ? decs : [], first, !!(card.ref && Array.isArray(card.ref.decisionIds)));
     case "refuser": return card.ref && Array.isArray(card.ref.decisionIds) ? `Hausses refusées : rien ne change pour ${first}.` : `Refusé : rien ne change pour ${first}.`;
     case "paye": return "Paiement marqué payé, encaissé aujourd'hui.";
@@ -138,6 +148,7 @@ export function actionToast(card, actionId, first, decs) {
     case "plus_tard": return "Reporté à demain.";
     case "remplacer": return "Exercice changé.";
     case "prolonger": return `Programme ${deNom(first)} prolongé de 4 semaines.`;
+    case "reprendre": return `Suivi ${deNom(first)} repris : son programme et les rappels repartent.`;
     case "decompter": {
       const act = (Array.isArray(card.actions) ? card.actions : []).find(x => x && x.id === "decompter");
       return act && /^factur/i.test(act.label) ? `Séance ${deNom(first)} facturée : le paiement est dans son activité.` : `Séance décomptée du forfait ${deNom(first)}.`;
@@ -201,8 +212,16 @@ export function replyHours(text) {
  * @param {number} at @param {string} text @param {string} tz @returns {number|null}
  */
 export function replyDeadline(at, text, tz) {
+  if (!Number.isFinite(at)) return null;
+  // « dans la journée » : avant 21 h le jour même ; reçu après 18 h, le lendemain midi.
+  if (sameDay(text)) {
+    const day = dayKey(at, tz);
+    const p = Number(fmtTime(at, tz).split(" ")[0]);
+    // (Entre minuit et 4 h, la journée de l'app est encore la veille : l'échéance est le soir qui vient.)
+    return p < 4 ? tsAt(addDays(day, 1), 21, 0, tz) : p >= 18 ? tsAt(addDays(day, 1), 12, 0, tz) : tsAt(day, 21, 0, tz);
+  }
   const h = replyHours(text);
-  if (!h || !Number.isFinite(at)) return null;
+  if (!h) return null;
   if (!/semaine|ouvr/i.test(String(text))) return at + h * 3600000;
   const H = 3600000;
   let t = at, left = h;
@@ -212,6 +231,9 @@ export function replyDeadline(at, text, tz) {
   }
   return left > 0 ? null : t;
 }
+
+/** Le délai promis est-il « dans la journée » ? @param {unknown} text */
+const sameDay = text => typeof text === "string" && /dans la journ[ée]e/i.test(text);
 
 /** Durée courte : « 35 min », « 4 h », « 3 jours ». @param {number} ms */
 function span(ms) {
@@ -229,11 +251,70 @@ function span(ms) {
  */
 export function questionDue(card, coachDelay, now, tz) {
   if (!card || card.type !== "question") return null;
+  const q = questionStart(card, coachDelay);
+  return replyDue(q.from, q.delay, now, tz);
+}
+
+/** Départ et délai promis d'une carte Question. @param {Card} card @param {unknown} coachDelay */
+function questionStart(card, coachDelay) {
   const ref = /** @type {any} */ (card.ref || {});
   const delay = typeof ref.replyDelay === "string" && ref.replyDelay.trim() ? ref.replyDelay : coachDelay;
   const h = replyHours(delay);
-  const from = typeof ref.replyBy === "number" && Number.isFinite(ref.replyBy) && h ? ref.replyBy - h * 3600000 : card.at;
-  return replyDue(from, delay, now, tz);
+  // « dans la journée » : départ = premier message sans réponse (le moteur compte 24 h, l'échéance réelle est le soir).
+  const first = typeof ref.firstAt === "number" && Number.isFinite(ref.firstAt) ? ref.firstAt : null;
+  const from = sameDay(delay) && first !== null ? first
+    : typeof ref.replyBy === "number" && Number.isFinite(ref.replyBy) && h ? ref.replyBy - h * 3600000 : card.at;
+  return { from, delay };
+}
+
+/**
+ * Échéance promise d'une carte Question (ms), ou null (pas de délai réglé, ou délai sans heure).
+ * @param {Card} card @param {unknown} coachDelay @param {string} tz
+ */
+export function questionDeadline(card, coachDelay, tz) {
+  if (!card || card.type !== "question") return null;
+  const q = questionStart(card, coachDelay);
+  const raw = typeof q.delay === "string" ? q.delay.replace(/\s+/g, " ").trim() : "";
+  return raw ? replyDeadline(q.from, raw, tz) : null;
+}
+
+/**
+ * Âge d'une carte : même règle de journée (elle commence à 4 h) que les phrases du moteur (« ce matin, 8 h 54 ») ;
+ * entre minuit et 4 h, un message de la veille au matin est « il y a 19 h », pas « hier ».
+ * @param {number} ts @param {number} now @param {string} tz
+ */
+export function ageText(ts, now, tz) {
+  const s = Math.max(0, Math.round((now - ts) / 1000));
+  if (s < 45) return "à l'instant";
+  const mi = Math.round(s / 60);
+  if (mi < 60) return `il y a ${mi} min`;
+  const h = Math.min(23, Math.round(mi / 60));
+  const d = diffDays(dayKey(ts, tz), dayKey(now, tz));
+  if (d <= 0 || (d === 1 && mi < 12 * 60)) return `il y a ${h} h`;
+  if (d === 1) return "hier";
+  if (d < 30) return `il y a ${d} j`;
+  return `il y a ${Math.round(d / 30)} mois`;
+}
+
+/**
+ * Choix de « Plus tard » : dans 2 h, ce soir 19 h (avant 18 h), demain matin (début de journée, 4 h). Pour une question
+ * avec un délai promis : rien au-delà d'une heure avant l'échéance, et « 1 h avant ta promesse ».
+ * @param {number} now @param {string} tz @param {number|null} deadline @param {number} tomorrowAt
+ * @returns {{ id: string, label: string, sub: string, until: number }[]}
+ */
+export function laterChoices(now, tz, deadline, tomorrowAt) {
+  const today = dayKey(now, tz);
+  const H = 3600000;
+  /** @type {{ id: string, label: string, sub: string, until: number }[]} */
+  const out = [{ id: "2h", label: "Dans 2 h", sub: `vers ${fmtTime(now + 2 * H, tz)}`, until: now + 2 * H }];
+  const evening = tsAt(today, 19, 0, tz);
+  if (evening - now >= 3 * H) out.push({ id: "soir", label: "Ce soir", sub: "à 19 h", until: evening });
+  out.push({ id: "demain", label: "Demain matin", sub: "au début de ta journée", until: tomorrowAt });
+  if (deadline === null) return out;
+  const limit = deadline - H;
+  const kept = out.filter(o => o.until <= limit);
+  if (limit - now >= 10 * 60000) kept.push({ id: "promesse", label: "1 h avant ta promesse", sub: `à ${fmtTime(limit, tz)}`, until: limit });
+  return kept;
 }
 
 /**
@@ -252,7 +333,9 @@ export function replyDue(at, delay, now, tz) {
   // « en semaine » reste écrit quand le week-end allonge l'attente (« sous 24 h en semaine · reste 32 h »).
   const stretched = due !== null && !!h && diff > h * 3600000;
   const promise = due === null || stretched ? raw : raw.replace(/\s*(?:en semaine|les jours ouvrés|jours ouvrés)\s*$/i, "").trim() || raw;
-  const base = `tu réponds ${promise}`;
+  // « dans la journée » : l'échéance en clair (« avant 21 h », « demain avant 12 h »).
+  const sd = sameDay(raw) && due !== null ? `, ${dayKey(due, tz) === dayKey(now, tz) ? "" : "demain "}avant ${fmtTime(due, tz).replace(/ 00$/, "")}` : "";
+  const base = `tu réponds ${promise}${sd}`;
   if (due === null) return { text: base, tone: "neutral" };
   if (diff < 0) return { text: `${base} · en retard de ${span(-diff)}`, tone: "danger" };
   return { text: `${base} · reste ${span(diff)}`, tone: diff < 2 * 3600000 ? "warn" : "neutral" };
@@ -395,7 +478,7 @@ export function queNom(first) {
 function topicMeta(card) {
   const kind = card.ref && /** @type {any} */ (card.ref).kind;
   if (card.type === "activite") {
-    if (kind === "paiement") return { tone: "warn", icon: "wallet", label: "Paiement" };
+    if (kind === "paiement") return { tone: "warn", icon: "euro", label: "Paiement" };
     if (kind === "forfait") return { tone: "info", icon: "wallet", label: "Forfait" };
     if (kind === "fin_programme") return { tone: "accent", icon: "calendar-clock", label: "Fin de cycle" };
     if (kind === "absence") return { tone: "warn", icon: "calendar-x", label: "Absence" };
@@ -439,8 +522,19 @@ export function matchesQuery(fields, q) {
   return words.every(wd => hay.includes(wd));
 }
 
-/** Champs recherchables d'un élève : prénom, nom, objectif, étiquettes. @param {Client} c */
-export const searchFields = c => [c.firstName, c.lastName, c.goal && c.goal.label, ...(Array.isArray(c.tags) ? c.tags : [])];
+/** Statut du suivi, en mots cherchables. @type {Record<string, string>} */
+const STATUS_WORDS = { actif: "actif", en_pause: "en pause", termine: "terminé" };
+/**
+ * Champs recherchables d'un élève : prénom, nom, objectif (son libellé et son type : « perte de poids »), étiquettes,
+ * niveau, format (« à distance », « présentiel »), formule (« forfait », « mensuel », « à la séance »), statut du suivi,
+ * et `extra` (« retard » quand un paiement est en retard).
+ * @param {Client} c @param {string[]} [extra]
+ */
+export const searchFields = (c, extra = []) => [
+  c.firstName, c.lastName, c.goal && c.goal.label, c.goal && (GOALS.find(g => g.id === c.goal.type) || { label: "" }).label,
+  ...(Array.isArray(c.tags) ? c.tags : []), LEVEL_LABEL[c.level] || "", c.format ? FORMAT_LABEL[c.format] || "" : "",
+  c.billing ? `${FORMULA_LABEL[c.billing.formula] || ""} ${c.billing.formula || ""}` : "", STATUS_WORDS[c.status] || "", ...extra,
+];
 
 /* ---------------- Libellés ---------------- */
 
@@ -578,6 +672,19 @@ export function prTxt(p) {
   if (isN(p.reps)) return `${p.reps} ${/** @type {number} */ (p.reps) > 1 ? "répétitions" : "répétition"}`;
   return "nouveau record";
 }
+
+/**
+ * Jours depuis la date d'un bilan (0 le jour même) ; un bilan est « ancien » au-delà de 7 jours (le suivant est dû).
+ * @param {import("../../lib/types.js").World} w @param {Checkin} chk @param {number} now
+ */
+export function bilanLateDays(w, chk, now) {
+  const c = chk ? clientOf(w, chk.clientId) : null;
+  if (!c || typeof chk.week !== "string") return 0;
+  const a = dueOf(c, chk.week), b = todayOf(c, now);
+  return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000) || 0;
+}
+/** @param {import("../../lib/types.js").World} w @param {Checkin} chk @param {number} now */
+export const isOldBilan = (w, chk, now) => bilanLateDays(w, chk, now) > 7;
 
 /**
  * Ordre du parcours des bilans : d'abord les élèves avec une carte de sécurité, puis en décrochage, puis l'ordre du

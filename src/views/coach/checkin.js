@@ -1,19 +1,23 @@
 // @ts-check
 /* Bilans de la semaine — « le dimanche soir en 10 minutes ». Un élève par écran (sécurité et décrochage d'abord),
    « Valider et suivant », transition latérale, chrono, puis récap du temps gagné (estimation, barème du moteur).
-   Pendant qu'on lit un bilan, ton copilote prépare le suivant (résumé et brouillon). */
+   La série du jour (bilans validés, temps passé) est gardée dans l'onglet tant que des bilans attendent : en revenant,
+   « Bilan 3 sur 5 » et le chrono reprennent où ils en étaient. `?recents=1` : seulement les bilans des 7 derniers jours
+   (les plus anciens s'archivent depuis la file). Si le coach l'a choisi (Moi), ton copilote prépare le bilan suivant
+   pendant qu'on lit celui-ci ; sinon, rien ne part à l'IA sans geste. */
 import { html, useState, useEffect, useRef } from "../../lib/html.js";
 import { store, useWorld } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { dayKey, weekday, fmtDuration } from "../../lib/dates.js";
+import { LS_PREFIX } from "../../config.js";
 import { plural, pluralWord } from "../../lib/format.js";
 import { clientOf, validateCheckin, coachTzOf, SAVED_MINUTES } from "../../engine/index.js";
 import { Avatar, Button, IconButton, ProgressBar, Empty } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
 import { useClock, queueOf, pendingOf, useWide, firstNameOf, reducedMotion } from "./queue-data.js";
-import { checkinOrder, savedMinutes, fmtElapsed, fmtChrono, nextCheckinDay, deNom } from "./queue-logic.js";
+import { checkinOrder, savedMinutes, fmtElapsed, fmtChrono, nextCheckinDay, deNom, isOldBilan } from "./queue-logic.js";
 import { CheckinStep } from "./checkin-step.js";
 import { prefetchBilan } from "./queue-ai.js";
 import { EstimateSheet, EstimateButton } from "./autopilot.js";
@@ -22,6 +26,31 @@ import { EstimateSheet, EstimateButton } from "./autopilot.js";
 /** @typedef {import("../../lib/types.js").Checkin} Checkin */
 /** @typedef {import("./checkin-step.js").CheckinReply} CheckinReply */
 /** @typedef {{ id: string, clientId: string, reply: 'texte'|'vocal'|null }} DoneItem */
+
+/** Série du jour dans cet onglet : bilans validés et temps passé (jamais sur le disque). */
+const SERIES_KEY = `${LS_PREFIX}bilans-serie`;
+/** @typedef {{ done: DoneItem[], spent: number }} Series */
+
+/** Série gardée pour cet espace et ce jour, limitée aux bilans toujours validés. @param {World} w @param {number} now @returns {Series|null} */
+function loadSeries(w, now) {
+  try {
+    const raw = sessionStorage.getItem(SERIES_KEY);
+    const s = raw ? JSON.parse(raw) : null;
+    if (!s || s.of !== w.createdAt || s.day !== dayKey(now, coachTzOf(w)) || !Array.isArray(s.done) || typeof s.spent !== "number") return null;
+    const valid = new Set((w.checkins || []).filter(c => c && c.status === "valide").map(c => c.id));
+    const done = s.done.filter((/** @type {any} */ d) => d && typeof d.id === "string" && valid.has(d.id));
+    return done.length ? { done, spent: Math.max(0, Math.min(s.spent, 6 * 3600000)) } : null;
+  } catch {
+    return null;
+  }
+}
+/** @param {World} w @param {number} now @param {Series|null} s */
+function saveSeries(w, now, s) {
+  try {
+    if (!s || !s.done.length) sessionStorage.removeItem(SERIES_KEY);
+    else sessionStorage.setItem(SERIES_KEY, JSON.stringify({ of: w.createdAt, day: dayKey(now, coachTzOf(w)), done: s.done, spent: s.spent }));
+  } catch { /* stockage refusé : la série repart de zéro, rien d'autre */ }
+}
 
 /** Chrono du parcours (se met à jour chaque seconde sans re-rendre l'écran). @param {{ since: number, until: number|null }} props */
 function Chrono({ since, until }) {
@@ -45,16 +74,22 @@ export function CheckinFlow({ base }) {
   const now = useClock(w);
   const rootRef = useRef(/** @type {HTMLDivElement|null} */ (null));
   const wide = useWide(rootRef);
-  const pending = pendingOf(w, now);
+  const recents = nav.params.recents === "1";
+  const pendingAll = pendingOf(w, now);
+  const pending = recents ? pendingAll.filter(c => !isOldBilan(w, c, now)) : pendingAll;
   const cards = queueOf(w, now);
+  // Série du jour reprise (bilans déjà validés dans cet onglet, temps passé).
+  const kept = useRef(/** @type {Series|null|undefined} */ (undefined));
+  if (kept.current === undefined) kept.current = loadSeries(w, Date.now());
+  const keptDone = kept.current ? kept.current.done : [];
 
   // Ordre figé à l'ouverture (sécurité, décrochage, puis moteur ; ?id= en tête), les arrivées en direct à la fin.
   const order = useRef(/** @type {string[]|null} */ (null));
-  if (!order.current) order.current = checkinOrder(pending, cards, nav.params.id || null);
+  if (!order.current) order.current = [...new Set([...keptDone.map(d => d.id), ...checkinOrder(pending, cards, nav.params.id || null)])];
   else for (const c of pending) if (!order.current.includes(c.id)) order.current = [...order.current, c.id];
-  const startedAt = useRef(Date.now());
+  const startedAt = useRef(Date.now() - (kept.current ? kept.current.spent : 0));
   const endedAt = useRef(/** @type {number|null} */ (null));
-  const [done, setDone] = useState(/** @type {DoneItem[]} */ ([]));
+  const [done, setDone] = useState(/** @type {DoneItem[]} */ (keptDone));
   const [skipped, setSkipped] = useState(/** @type {string[]} */ ([]));
   const [est, setEst] = useState(false);
 
@@ -80,6 +115,15 @@ export function CheckinFlow({ base }) {
   }, [nextId]);
   if (finished && !endedAt.current) endedAt.current = Date.now();
   if (!finished && endedAt.current) endedAt.current = null;
+  // Série gardée à chaque bilan validé, et en quittant ; oubliée quand plus aucun bilan n'attend.
+  const live = useRef({ done, left: pending.length });
+  live.current = { done, left: pending.length };
+  useEffect(() => { saveSeries(w, Date.now(), pending.length ? { done, spent: Date.now() - startedAt.current } : null); }, [done]);
+  useEffect(() => () => {
+    const t = Date.now();
+    const x = store.has() ? store.get() : w;
+    saveSeries(x, t, live.current.left ? { done: live.current.done, spent: (endedAt.current || t) - startedAt.current } : null);
+  }, []);
 
   // Nouveau bilan à l'écran : on remonte en haut.
   const scrollTopKey = chk ? chk.id : finished ? "fin" : "vide";

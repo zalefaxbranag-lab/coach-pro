@@ -346,8 +346,20 @@
 .ca-yes svg { width: 14px; height: 14px; flex: none; margin-top: 3px; color: var(--danger); }
 .ca-check { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
 .ca-score { font-weight: 720; flex: none; }
-.ca-pay { flex-wrap: wrap; }
-.ca-paycol { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: none; }
+.ca-pay { flex-wrap: wrap; padding: 0; gap: 0; }
+.ca-pay-main { display: flex; align-items: center; gap: 10px; flex: 1 1 260px; min-width: 0; min-height: 58px; padding: 11px 14px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: inherit; -webkit-tap-highlight-color: transparent; }
+.ca-pay-main:hover { background: var(--surface-2); }
+.ca-pay-main .badge { flex: none; max-width: 48%; }
+.ca-pay-main .chev { color: var(--text-3); width: 18px; height: 18px; flex: none; }
+.ca-pay-act { margin: 0 14px 11px auto; }
+.ca-methods .chips, .ca-wrapchips .chips, .ca-clients .ca-tools .chips { flex-wrap: wrap; overflow: visible; } /* tous les choix visibles, sans défilement caché */
+.ca-clients .ca-tools .chips { column-gap: 6px; } /* « À voir · Tous · Impayés » sur une ligne, même à 320 px */
+.ca-pay-del { display: flex; justify-content: flex-start; padding-top: 4px; border-top: 1px solid var(--line); }
+.ca-danger-link { color: var(--danger); }
+.ca-danger-link svg { width: 18px; height: 18px; }
+.ca-note-open { border: 0; background: none; padding: 0; margin: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; min-height: 44px; min-width: 0; }
+.ca-note-open .pre { white-space: pre-wrap; }
+.ca-note-edit .textarea { width: 100%; }
 .ca-private { display: flex; gap: 8px; align-items: flex-start; margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); font-size: 13.5px; color: var(--text-2); line-height: 1.4; }
 .ca-private svg { width: 16px; height: 16px; flex: none; margin-top: 1px; }
 .ca-notes { display: flex; flex-direction: column; gap: 8px; }
@@ -527,3 +539,36 @@
   .ca-enter, .ca-leave, .ca-ck-body.ca-motion, .ca-pop, .ca-set, .ca-livedot, .ca-rec.on .ca-rec-ico { animation: none !important; }
   .ca-qcard, .ca-table tbody tr, .ca-vp-track i { transition: none; }
 }
+
+/* ---------- Brouillons gardés, contexte d'une question, traités aujourd'hui, notes vocales, paiements en retard ---------- */
+.ca-draft-line { gap: 8px; padding: 6px 12px; border-radius: 12px; background: var(--surface-2); color: var(--text-2); }
+.ca-draft-line svg { width: 14px; height: 14px; flex: none; }
+.ca-tab-draft { display: inline-flex; align-items: center; margin-left: 4px; color: var(--accent-text); }
+.ca-tab-draft svg { width: 13px; height: 13px; }
+.ca-reply-links { flex-wrap: wrap; row-gap: 0; }
+.ca-ctx-head { margin: 0; }
+.ca-ctx-more { align-self: flex-start; }
+.ca-quote.ca-pin { border-left-color: var(--warn); background: var(--warn-bg); }
+.ca-bilans-old { display: flex; flex-direction: column; gap: 12px; margin: 4px 0 12px; }
+.ca-bilans-old-top { display: flex; align-items: flex-start; gap: 12px; }
+.ca-handled .list { margin-top: 8px; }
+.ca-handled-row { gap: 10px; }
+.ca-handled-row .btn { flex: none; }
+.ca-rec-review { flex-direction: column; align-items: stretch; gap: 10px; }
+.ca-rec-take { width: 100%; }
+.ca-rec-note { margin: -4px 0 0; }
+.ca-rec-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.ca-latepill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; background: var(--warn-bg); color: var(--warn); font-size: 12px; font-weight: 680; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ca-latepill svg { width: 12px; height: 12px; flex: none; }
+.ca-sort { display: flex; align-items: center; gap: 8px; }
+.ca-sort .select { flex: 1 1 auto; min-width: 0; }
+/* iPhone SE (320 px) : « Programmes » en entier. Un onglet n'est jamais plus étroit que son libellé ;
+   les autres se partagent le reste (63 px chacun au lieu de 64). */
+@media (max-width: 359px) {
+  .ca-shell .tabbar button { flex: 1 1 0; min-width: max-content; }
+  .ca-shell .tabbar .lbl { padding: 0; letter-spacing: -.01em; }
+}
+/* Pied de feuille dont le bouton d'action est long (« Envoyer et terminer ») : à 320 px, les boutons passent l'un sous l'autre. */
+.ca-foot-wrap { display: flex; flex-wrap: wrap; gap: 10px; }
+.ca-foot-wrap > .btn { flex: 1 1 0; min-width: max-content; }
+@media (max-width: 359px) { .ca-bc-foot { flex-wrap: wrap; } .ca-bc-foot > .btn { flex: 1 1 auto; } }

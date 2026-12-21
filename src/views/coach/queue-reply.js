@@ -1,8 +1,11 @@
 // @ts-check
 /* Rédaction d'une réponse du coach : modèle prérempli (« modèle »), réécriture par ton copilote (« Brouillon IA »,
    annulable, repli local), ou note vocale. Partagé par la file, la fiche élève et le parcours des bilans.
-   Bilans (`auto`) : le copilote écrit tout seul dès l'ouverture, sans écraser ce que le coach a tapé ; hors IA, le
-   modèle du moteur. Un seul bouton « Réécrire ». */
+   Ce que le coach tape est gardé sur l'appareil (`draftKey`, un brouillon par élève) : tap à côté, retour, autre
+   onglet ou rechargement ne perdent rien, et il revient avec l'étiquette « Brouillon ». « Réécrire » met son texte de
+   côté : « Revenir à mon texte » le rend tel quel.
+   Bilans (`auto`) : le copilote écrit seulement si le coach l'a demandé (réglage « Copilote : préparer les bilans »),
+   jamais par-dessus ce qu'il a tapé ; sinon le modèle du moteur. Un seul bouton « Réécrire ». */
 import { html, useState, useEffect, useMemo, useRef } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
@@ -16,10 +19,12 @@ import { Icon } from "../../ui/icons.js";
 import { VoiceRecorder, VoicePlayer, canRecord } from "./client-voice.js";
 import { useCopilot, brouillonCtx, dangerIn, templateOr, copilotOn, readyCopilot, COACH_DANGER_NOTE } from "./queue-ai.js";
 import { actionToast, intentOf, deNom } from "./queue-logic.js";
+import { loadDraft, saveDraft, clearDraft, replyKey } from "./queue-drafts.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Card} Card */
 /** @typedef {{ text?: string, blobId?: string, sec?: number, ai?: boolean }} ReplyPayload */
+/** @typedef {'modele'|'ia'|'libre'|'brouillon'} Origin */
 
 /**
  * État et rendu d'une réponse. Renvoie le corps (champ, étiquettes, copilote) et le pied (micro, envoyer) séparément,
@@ -27,12 +32,15 @@ import { actionToast, intentOf, deNom } from "./queue-logic.js";
  * @param {{ w: World, clientId: string, now: number, intent: 'repondre'|'relancer'|'feliciter'|'bilan', draft: string,
  *   card?: Card|null, aiAllowed?: boolean, sendLabel?: string, onSend: (p: ReplyPayload) => boolean,
  *   extraFacts?: string[], placeholder?: string, rows?: number, voice?: boolean, label?: string, submit?: () => void,
- *   hideDangerNote?: boolean, templateFacts?: string[], variant?: number, auto?: boolean, ctxKey?: string }} o
+ *   hideDangerNote?: boolean, templateFacts?: string[], variant?: number, auto?: boolean, follow?: boolean, ctxKey?: string,
+ *   draftKey?: string }} o
  * `submit` remplace l'envoi du raccourci ⌘/Ctrl+Entrée (bilans : « Valider et suivant »). `hideDangerNote` : l'écran
  * affiche déjà l'avertissement de signal grave plus haut (pas de doublon). `templateFacts` et `variant` : faits et
- * tournure du modèle local quand le copilote ne répond pas. `auto` : le copilote part seul (bilans), repli sur `draft`
- * (modèle du moteur). `ctxKey` : ce qui change le contexte en cours de route (décisions validées d'un bilan) ; tant
- * que le coach n'a rien tapé, le brouillon se réécrit avec.
+ * tournure du modèle local quand le copilote ne répond pas. `auto` : le copilote part seul (bilans, seulement si le
+ * coach l'a demandé dans Moi), repli sur `draft` (modèle du moteur). `follow` : le brouillon suit le contexte (bilans).
+ * `ctxKey` : ce qui change le contexte en cours de route (décisions validées d'un bilan) ; tant que le coach n'a rien
+ * tapé, le brouillon se réécrit avec : le modèle, ou le copilote s'il part seul ou si le coach l'a déjà demandé. `draftKey` : où garder ce que le coach tape (par défaut, le
+ * brouillon de l'élève, partagé par la file et le fil de sa fiche).
  */
 export function useReply(o) {
   const ctx = useMemo(() => brouillonCtx(o.w, o.clientId, o.now, o.card || null, o.extraFacts), [o.clientId, o.card && o.card.id, o.ctxKey || ""]);
@@ -40,32 +48,43 @@ export function useReply(o) {
   const aiOn = FLAGS.ai && o.aiAllowed !== false && !alarm;
   const auto = !!o.auto && aiOn;
   const input = { intent: o.intent, ctx };
-  // Brouillon déjà prêt (préparé en avance) : affiché tout de suite, sans attente ; sinon champ vide le temps que
-  // le copilote écrive ; hors IA, le modèle.
+  const key = o.draftKey || replyKey(o.clientId);
+  const toast = useToast();
+  // Brouillon du coach gardé sur l'appareil : il passe avant tout (jamais écrasé). Sinon brouillon déjà prêt (préparé
+  // en avance) : affiché tout de suite, sans attente ; sinon champ vide le temps que le copilote écrive ; hors IA, le
+  // modèle.
   const init = useMemo(() => {
+    const kept = loadDraft(o.w, key);
+    if (kept) return { text: kept.text, origin: /** @type {Origin} */ ("brouillon"), ai: "", own: kept.own || "", at: kept.at };
     const ready = auto ? readyCopilot("brouillon", input) : "";
     const waits = auto && !ready && copilotOn();
-    if (alarm) return { text: "", origin: /** @type {'modele'|'ia'|'libre'} */ ("libre"), ai: "" };
-    if (ready) return { text: ready, origin: /** @type {'modele'|'ia'|'libre'} */ ("ia"), ai: ready };
-    if (waits || !o.draft) return { text: "", origin: /** @type {'modele'|'ia'|'libre'} */ ("libre"), ai: "" };
-    return { text: o.draft, origin: /** @type {'modele'|'ia'|'libre'} */ ("modele"), ai: "" };
+    if (alarm) return { text: "", origin: /** @type {Origin} */ ("libre"), ai: "", own: "", at: 0 };
+    if (ready) return { text: ready, origin: /** @type {Origin} */ ("ia"), ai: ready, own: "", at: 0 };
+    if (waits || !o.draft) return { text: "", origin: /** @type {Origin} */ ("libre"), ai: "", own: "", at: 0 };
+    return { text: o.draft, origin: /** @type {Origin} */ ("modele"), ai: "", own: "", at: 0 };
   }, []);
   const [text, setText] = useState(init.text);
   const [origin, setOrigin] = useState(init.origin);
   const [aiText, setAiText] = useState(init.ai);
+  // Texte du coach mis de côté avant une réécriture : « Revenir à mon texte ».
+  const [own, setOwn] = useState(init.own);
   const [recording, setRecording] = useState(false);
-  const touched = useRef(false);
+  const touched = useRef(init.origin === "brouillon");
+  /** Ce que le coach a écrit lui-même (gardé jusqu'à l'envoi). */
+  const typed = useRef(init.origin === "brouillon");
   const asked = useRef(/** @type {'auto'|'user'|null} */ (null));
   const cop = useCopilot();
 
   // Passage automatique : à l'ouverture, puis quand le contexte change (décision validée), tant que rien n'est tapé.
-  // Hors IA, le modèle du moteur suit les mêmes changements.
+  // Le copilote ne repart que s'il part seul (réglage du coach) ou si le coach l'a déjà demandé pour ce bilan ; sinon
+  // le modèle du moteur suit les mêmes changements.
   useEffect(() => {
-    if (!o.auto || alarm || touched.current) return;
+    if (!(o.follow || o.auto) || alarm || touched.current) return;
     const ready = auto ? readyCopilot("brouillon", input) : "";
     if (ready) { cop.cancel(); setText(ready); setOrigin("ia"); setAiText(ready); return; }
-    if (!auto || !copilotOn()) { setText(o.draft || ""); setOrigin(o.draft ? "modele" : "libre"); return; }
-    asked.current = "auto";
+    const again = aiOn && asked.current === "user" && origin === "ia";
+    if (!(auto || again) || !copilotOn()) { setText(o.draft || ""); setOrigin(o.draft ? "modele" : "libre"); return; }
+    if (!again) asked.current = "auto";
     cop.run("brouillon", input, () => o.draft || "", { shared: true });
   }, [ctx, o.draft]);
 
@@ -83,6 +102,8 @@ export function useReply(o) {
 
   const rewrite = () => {
     haptic("tap");
+    // Le texte du coach n'est jamais perdu : il reste gardé (brouillon) et « Revenir à mon texte » le rend.
+    if (typed.current && text.trim()) { setOwn(text); saveDraft(o.w, key, text, { own: text }); }
     touched.current = false;
     asked.current = "user";
     const intent = o.intent;
@@ -90,6 +111,20 @@ export function useReply(o) {
     cop.run("brouillon", input, F => (o.auto ? o.draft || "" : templateOr(F, intent, local, o.draft || "", o.variant ?? 1)));
   };
   const backToModel = () => { cop.cancel(); touched.current = true; setText(o.draft || ""); setOrigin(o.draft ? "modele" : "libre"); setAiText(""); };
+  const backToOwn = () => {
+    cop.cancel(); haptic("tap");
+    touched.current = true; typed.current = true;
+    setText(own); setOrigin("libre"); setAiText(""); setOwn("");
+    saveDraft(o.w, key, own);
+  };
+  /** « Effacer le brouillon » : retour au modèle (ou champ vide), plus rien de gardé. */
+  const forget = () => {
+    cop.cancel(); haptic("tap");
+    clearDraft(o.w, key);
+    typed.current = false; touched.current = false;
+    setOwn(""); setAiText("");
+    setText(o.draft || ""); setOrigin(o.draft ? "modele" : "libre");
+  };
   /** Annuler l'écriture en cours : le modèle prend la place d'un champ resté vide. */
   const stop = () => {
     cop.cancel();
@@ -99,7 +134,7 @@ export function useReply(o) {
   /** @param {ReplyPayload} p */
   const deliver = p => {
     const ok = o.onSend(p);
-    if (ok) { setRecording(false); setText(""); setOrigin("libre"); setAiText(""); }
+    if (ok) { clearDraft(o.w, key); typed.current = false; setRecording(false); setText(""); setOrigin("libre"); setAiText(""); setOwn(""); }
     return ok;
   };
   const sendText = () => {
@@ -110,7 +145,9 @@ export function useReply(o) {
 
   const loading = cop.st.status === "loading";
   const showDanger = alarm || cop.st.status === "danger";
-  const badge = origin === "ia" ? html`<${AiBadge} label="Brouillon IA" />` : origin === "modele" ? html`<${Badge} icon="file-text">modèle<//>` : null;
+  const badge = origin === "ia" ? html`<${AiBadge} label="Brouillon IA" />` : origin === "modele" ? html`<${Badge} icon="file-text">modèle<//>`
+    : origin === "brouillon" ? html`<${Badge} icon="pencil">Brouillon<//>` : null;
+  const showOwn = !loading && !!own.trim() && text.trim() !== own.trim();
   const waiting = loading && !text.trim();
 
   const body = recording
@@ -119,7 +156,10 @@ export function useReply(o) {
     : html`<div class="ca-reply stack" style="--gap:8px">
       ${showDanger && !o.hideDangerNote && html`<${Notice} tone="danger" icon="shield-alert">${COACH_DANGER_NOTE}<//>`}
       ${(badge || aiOn) && html`<div class="ca-reply-tools">
-        <span class="hstack" style="--gap:6px">${!loading && badge}${!loading && origin === "ia" && o.draft && html`<button type="button" class="ca-link" onClick=${backToModel}>Revenir au modèle</button>`}</span>
+        <span class="hstack ca-reply-links" style="--gap:6px">${!loading && badge}
+          ${showOwn && html`<button type="button" class="ca-link" onClick=${backToOwn}>Revenir à mon texte</button>`}
+          ${!loading && !showOwn && origin === "ia" && o.draft && html`<button type="button" class="ca-link" onClick=${backToModel}>Revenir au modèle</button>`}
+          ${!loading && origin === "brouillon" && html`<button type="button" class="ca-link" onClick=${forget}>Effacer le brouillon</button>`}</span>
         ${aiOn && (loading
           ? html`<span class="hstack ca-ai-wait" role="status"><${Icon} name="loader-circle" class="spin" /><span class="small">Ton copilote écrit…</span>
               <button type="button" class="btn ghost ca-tap" onClick=${stop}>Annuler</button></span>`
@@ -127,7 +167,7 @@ export function useReply(o) {
       </div>`}
       <${TextArea} value=${text} rows=${o.rows || 5} label=${o.label || "Ton message"}
         placeholder=${waiting ? "Ton copilote prépare ta réponse…" : o.placeholder || "Écris ta réponse…"}
-        onInput=${(/** @type {string} */ v) => { touched.current = true; if (loading && asked.current === "auto") cop.cancel(); setText(v); if (origin !== "libre") setOrigin("libre"); }} onSubmit=${o.submit || sendText} />
+        onInput=${(/** @type {string} */ v) => { touched.current = true; typed.current = true; if (loading && asked.current === "auto") cop.cancel(); setText(v); if (origin !== "libre" && origin !== "brouillon") setOrigin("libre"); saveDraft(o.w, key, v, { own }); }} onSubmit=${o.submit || sendText} />
       ${cop.st.status === "fallback" && asked.current !== "auto" && html`<p class="xs muted ca-note" role="status">${cop.st.note} ${cop.st.text ? "Modèle proposé à la place." : ""}</p>`}
     </div>`;
 
@@ -137,7 +177,24 @@ export function useReply(o) {
     <${Button} kind="primary" icon="send" disabled=${!text.trim() || loading} onClick=${sendText}>${o.sendLabel || "Envoyer"}<//>
   </div>`;
   const ai = origin === "ia" && !!aiText.trim() && text.trim() === aiText.trim();
-  return { body, footer, recording, text, ai, busy: loading, startVoice };
+  /** En quittant (feuille fermée, tap à côté) : ce que le coach a tapé reste en brouillon, il le sait. @param {string} [who] */
+  const leave = who => {
+    if (!typed.current) return;
+    const kept = loadDraft(o.w, key);
+    if (!kept) return;
+    toast(who ? `Brouillon gardé pour ${who}.` : "Brouillon gardé.", { icon: "pencil", action: { label: "Effacer", onClick: () => clearDraft(o.w, key) } });
+  };
+  return { body, footer, recording, text, ai, busy: loading, startVoice, leave };
+}
+
+/**
+ * Annule un envoi : le message repart, et son texte redevient le brouillon de l'élève (rien de perdu).
+ * @param {World} w @param {World} token @param {string} clientId @param {ReplyPayload} p @returns {boolean}
+ */
+export function undoSend(w, token, clientId, p) {
+  const ok = store.revert(token);
+  if (ok && p.text) saveDraft(w, replyKey(clientId), p.text);
+  return ok;
 }
 
 /** Titre de la feuille selon l'action. @param {string} actionId @param {string} first */
@@ -158,20 +215,39 @@ export function sendForCard(card, actionId, p, first) {
   });
 }
 
+/** Message qui parle d'une gêne, d'une inquiétude ou d'une attente (« j'attends ta réponse ») : lu en premier. @param {unknown} text */
+export function isWorry(text) {
+  const t = String(text || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  return /(?<!pas )\bmal\b|douleur|bless|genou|\bdos\b|epaule|cheville|peur|inquiet|angoiss|attend\w* (?:ta|votre) reponse|avant de commencer/.test(t);
+}
+
 /**
- * Extrait du contexte : messages en attente (question) ou raison de la carte.
+ * Extrait du contexte : messages en attente (question) ou raison de la carte. Tous les messages sans réponse sont là :
+ * ceux qui parlent d'une gêne ou d'une attente d'abord (épinglés), puis les 3 derniers ; « Voir les 10 messages »
+ * déplie le reste, dans l'ordre.
  * @param {{ w: World, card: Card, now: number }} props
  */
 export function CardContext({ w, card, now }) {
+  const [all, setAll] = useState(false);
   const ids = card.ref && Array.isArray(card.ref.messageIds) ? new Set(card.ref.messageIds) : null;
-  const msgs = ids ? (w.messages || []).filter(m => ids.has(m.id)).slice(-3) : [];
+  const msgs = ids ? (w.messages || []).filter(m => ids.has(m.id)).sort((a, b) => a.at - b.at) : [];
   if (msgs.length) {
+    const pinned = msgs.filter(m => isWorry(m.text));
+    const others = msgs.filter(m => !pinned.includes(m));
+    const tail = others.slice(-3);
+    const hidden = msgs.length - pinned.length - tail.length;
+    /** @param {import("../../lib/types.js").Message} m @param {boolean} [pin] */
+    const quote = (m, pin = false) => html`<div key=${m.id} class=${`ca-quote${pin ? " ca-pin" : ""}`}>
+      ${m.kind === "vocal" ? html`<${VoicePlayer} blobId=${m.blobId} sec=${m.sec} />` : m.kind === "photo" ? html`<span class="hstack small"><${Icon} name="image" />Photo envoyée</span>` : null}
+      ${m.text && html`<p class="pre wrap-any">${m.text}</p>`}
+      <span class="xs muted">${pin ? html`<${Icon} name="triangle-alert" class="ca-inline" />À lire d'abord · ` : ""}${fmtAgo(m.at, now)}</span>
+    </div>`;
     return html`<div class="ca-ctx stack" style="--gap:8px">
-      ${msgs.map(m => html`<div key=${m.id} class="ca-quote">
-        ${m.kind === "vocal" ? html`<${VoicePlayer} blobId=${m.blobId} sec=${m.sec} />` : m.kind === "photo" ? html`<span class="hstack small"><${Icon} name="image" />Photo envoyée</span>` : null}
-        ${m.text && html`<p class="pre wrap-any">${m.text}</p>`}
-        <span class="xs muted">${fmtAgo(m.at, now)}</span>
-      </div>`)}
+      ${msgs.length > 1 && html`<p class="xs muted ca-ctx-head">${msgs.length} messages sans réponse${pinned.length ? ` · ${pinned.length > 1 ? `${pinned.length} à lire d'abord, en tête` : "1 à lire d'abord, en tête"}` : ""}</p>`}
+      ${all ? msgs.map(m => quote(m, pinned.includes(m))) : html`
+        ${pinned.map(m => quote(m, true))}
+        ${hidden > 0 && html`<button type="button" class="ca-link ca-ctx-more" onClick=${() => setAll(true)}>Voir les ${msgs.length} messages</button>`}
+        ${tail.map(m => quote(m))}`}
     </div>`;
   }
   return html`<p class="ca-ctx small sub wrap-any">${card.why}</p>`;
@@ -194,14 +270,14 @@ export function ReplySheet({ w, card, actionId, now, draft, onClose, onDone }) {
       const token = sendForCard(card, actionId, p, first);
       if (!token) { toast("Rien n'a été envoyé : écris un message d'abord.", { tone: "danger" }); return false; }
       haptic("success");
-      toast(p.blobId ? `Note vocale de ${fmtClock(p.sec || 0)} envoyée à ${first}.` : actionToast(card, actionId, first), { tone: "ok", undo: () => store.revert(token) });
+      toast(p.blobId ? `Note vocale de ${fmtClock(p.sec || 0)} envoyée à ${first}.` : actionToast(card, actionId, first), { tone: "ok", undo: () => undoSend(w, token, card.clientId, p) });
       onDone(token);
       return true;
     },
   });
   const busyRef = useRef(false);
   busyRef.current = r.recording;
-  return html`<${Sheet} open=${true} onClose=${() => { if (!busyRef.current) onClose(); }} title=${sheetTitle(actionId, first)} size="auto"
+  return html`<${Sheet} open=${true} onClose=${() => { if (!busyRef.current) { r.leave(first); onClose(); } }} title=${sheetTitle(actionId, first)} size="auto"
       dismissable=${!r.recording} footer=${r.footer}>
     <div class="stack" style="--gap:14px">
       <${CardContext} w=${w} card=${card} now=${now} />
