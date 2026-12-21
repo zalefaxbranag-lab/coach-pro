@@ -4,19 +4,19 @@
 import { html, useMemo } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
-import { fmtDM, fmtClock } from "../../lib/dates.js";
+import { fmtDM, fmtShort, fmtClock } from "../../lib/dates.js";
 import { signed, eur } from "../../lib/format.js";
 import { store } from "../../lib/store.js";
-import { clientOf, agendaFor, draftFor, todayFor, doneOf, programProgress, todayOf, decisionTitle, todayTitle, planWords } from "../../engine/index.js";
+import { clientOf, agendaFor, draftFor, todayFor, doneOf, programProgress, todayOf, decisionTitle, todayTitle, planWords, shownName, absenceKnown, freshCheckin, coachWhy } from "../../engine/index.js";
 import { Avatar, Button, Status } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { LiveSession, WeekStrip, decIcon } from "./client-today.js";
 import { MiniTrends } from "./client-trends.js";
 import { ThreadList } from "./client-thread.js";
-import { useReply, sendForCard, CardContext, undoSend } from "./queue-reply.js";
+import { useReply, sendForCard, CardContext, undoSend, aiForCard } from "./queue-reply.js";
 import { stateOf, fullName, firstNameOf } from "./queue-data.js";
-import { cardMeta, visibleActions, isWriting, intentOf, actionToast, LEVEL_LABEL, withoutLabel, asSeenBy, detailWithout, progressText, withProgress, sameText, keepUnits, deNom } from "./queue-logic.js";
+import { cardMeta, visibleActions, isWriting, intentOf, actionToast, LEVEL_LABEL, withoutLabel, asSeenBy, detailWithout, progressText, withProgress, sameText, keepUnits, deNom, endDot, sessionsIn } from "./queue-logic.js";
 import { decisionsOfCard, openPath } from "./queue-card.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
@@ -33,6 +33,7 @@ export function QueuePreview({ w, card, now, base }) {
   const ag = useMemo(() => (c ? agendaFor(w, c.id, now) : null), [w, card.clientId, Math.floor(now / 60000)]);
   const plan = useMemo(() => (c ? todayFor(w, c.id, now) : null), [w, card.clientId, Math.floor(now / 60000)]);
   if (!c) return null;
+  if (sessionsIn(card).length) return html`<div class="ca-nosel"><${Icon} name="calendar-x" /><span class="small sub">${card.title}. Règle-les d'un geste à droite, ou vois-les une par une pour ouvrir chaque élève.</span></div>`;
   const st = stateOf(w, c.id, now);
   const live = st.label === "En séance";
   // Avancement du programme (« Semaine 1 sur 6 ») à la place du compteur du moteur, comme dans la fiche.
@@ -66,7 +67,7 @@ export function QueuePreview({ w, card, now, base }) {
             ${plan.kind === "seance" && html`<span class="small sub">${plan.setsDone ? doneOf(plan.setsDone, plan.setsPlanned, "série") : planWords(plan) || `${plan.setsPlanned} ${plan.setsPlanned > 1 ? "séries prévues" : "série prévue"}`}</span>`}
           </div>
         </div>`}
-    ${ag && html`<div class="stack" style="--gap:8px"><span class="ca-h4">Cette semaine</span><${WeekStrip} ag=${ag} /></div>`}
+    ${ag && html`<div class="stack" style="--gap:8px"><span class="ca-h4">Cette semaine</span><${WeekStrip} ag=${ag} known=${(/** @type {string} */ k) => absenceKnown(w, c.id, k)} /></div>`}
     <${MiniTrends} w=${w} client=${c} now=${now} />
   </div>`;
 }
@@ -83,7 +84,7 @@ function DecisionDetail({ w, card }) {
     ${list.map(d => html`<li key=${d.id} class="row ca-receipt">
       <span class="tile" aria-hidden="true"><${Icon} name=${decIcon(d.kind)} /></span>
       <span class="grow stack" style="--gap:3px"><span class="title wrap-any">${decisionTitle(d)}</span>
-        <span class="subline wrap-any">${asSeenBy(d.why, firstNameOf(w, d.clientId))}</span>
+        <span class="subline wrap-any">${asSeenBy(coachWhy(clientOf(w, d.clientId), d), firstNameOf(w, d.clientId))}</span>
         ${d.rule && html`<span class="ca-rule"><${Icon} name="sliders-horizontal" /><span>${d.rule}</span></span>`}</span>
     </li>`)}
   </ul>`;
@@ -91,22 +92,23 @@ function DecisionDetail({ w, card }) {
 
 /**
  * Détail d'un bilan (chiffres clés) avant d'ouvrir le parcours.
- * @param {{ w: World, card: Card }} props
+ * @param {{ w: World, card: Card, now: number }} props
  */
-function BilanDetail({ w, card }) {
+function BilanDetail({ w, card, now }) {
   const ids = card.ref && Array.isArray(card.ref.checkinIds) ? card.ref.checkinIds : card.ref && card.ref.checkinId ? [card.ref.checkinId] : [];
   const list = (w.checkins || []).filter(x => x && ids.includes(x.id));
   return html`<ul class="list plain">
     ${list.slice(0, 8).map(chk => {
       const c = clientOf(w, chk.clientId);
-      const m = chk.metrics || /** @type {any} */ ({});
+      // Les mêmes chiffres que le bilan ouvert, sans ce que l'élève ne partage pas (VE-10, VE-13).
+      const m = freshCheckin(w, chk, now).metrics || /** @type {any} */ ({});
       const k = (c && c.consent) || /** @type {any} */ ({});
       const bits = [m.planned ? doneOf(m.done || 0, m.planned) : `${m.done || 0} séance${(m.done || 0) > 1 ? "s" : ""}`];
       if (k.corps !== false && Number.isFinite(m.weightAvg) && Number.isFinite(m.weightPrevAvg)) bits.push(`poids ${signed(Math.round((m.weightAvg - m.weightPrevAvg) * 10) / 10)} kg`);
       if (Array.isArray(m.prs) && m.prs.length) bits.push(`${m.prs.length} record${m.prs.length > 1 ? "s" : ""}`);
       return html`<li key=${chk.id} class="row">
         <${Avatar} person=${c} size="s" />
-        <span class="grow stack" style="--gap:2px"><span class="title clamp1">${c ? c.firstName : "Élève"} · semaine du ${fmtDM(chk.week)}</span>
+        <span class="grow stack" style="--gap:2px"><span class="title clamp1">${firstNameOf(w, chk.clientId)} · semaine du ${fmtDM(chk.week)}</span>
           <span class="subline clamp2">${bits.join(" · ")}${chk.answers ? " · réponses reçues" : ""}</span></span>
       </li>`;
     })}
@@ -123,7 +125,8 @@ export function QueueContext({ w, card, now, base, onAction }) {
   const meta = cardMeta(card);
   const others = acts.filter(a => a !== writer);
   const c = clientOf(w, card.clientId);
-  const first = (c && c.firstName) || "ton élève";
+  const first = shownName(w, card.clientId) || "ton élève";
+  const held = sessionsIn(card);
   // Une décision : son « pourquoi » est dans le détail juste en dessous, une seule fois.
   const hasDetail = card.type === "decision" && decisionsOfCard(w, card).length > 0;
   return html`<div class="ca-ctxcol stack" style="--gap:14px">
@@ -133,8 +136,14 @@ export function QueueContext({ w, card, now, base, onAction }) {
       ${card.type !== "question" && !hasDetail && html`<p class="small sub wrap-any" style="margin:0">${card.why}</p>`}
     </div>
     ${card.type === "decision" && html`<${DecisionDetail} w=${w} card=${card} />`}
-    ${card.type === "bilan" && html`<${BilanDetail} w=${w} card=${card} />`}
+    ${card.type === "bilan" && html`<${BilanDetail} w=${w} card=${card} now=${now} />`}
     ${card.type === "question" && html`<${CardContext} w=${w} card=${card} now=${now} />`}
+    ${held.length > 0 && html`<ul class="list plain">
+      ${held.map(x => html`<li key=${x.id} class="row">
+        <${Avatar} person=${clientOf(w, x.clientId)} size="s" />
+        <span class="grow stack" style="--gap:2px"><span class="title clamp1">${firstNameOf(w, x.clientId)}</span><span class="subline">${fmtShort(x.date)}</span></span>
+      </li>`)}
+    </ul>`}
     ${(card.type === "securite" || card.type === "decrochage" || card.type === "bravo") && c && html`<div class="stack" style="--gap:8px">
       <span class="ca-h4">Derniers échanges</span>
       <div class="ca-thread-mini"><${ThreadList} w=${w} client=${c} now=${now} limit=${5} /></div>
@@ -145,7 +154,7 @@ export function QueueContext({ w, card, now, base, onAction }) {
         onClick=${() => onAction(card, a)}>${a.label}</button>`)}
     </div>`}
     ${card.type === "activite" && card.ref && card.ref.kind === "paiement" && html`<p class="xs muted">${eur(card.ref.amount)} · échéance du ${fmtDM(card.ref.date)}</p>`}
-    ${card.type !== "bilan" && html`<button type="button" class="ca-link" onClick=${() => onAction(card, { id: "ouvrir", label: "Ouvrir" })}>
+    ${card.type !== "bilan" && !held.length && html`<button type="button" class="ca-link" onClick=${() => onAction(card, { id: "ouvrir", label: "Ouvrir" })}>
       ${openPath(card, base).includes("/bilans") ? "Ouvrir le bilan" : `Tout voir dans la fiche ${deNom(first)}`}</button>`}
   </div>`;
 }
@@ -157,8 +166,7 @@ export function QueueContext({ w, card, now, base, onAction }) {
 function InlineReply({ w, card, actionId, now, first }) {
   const toast = useToast();
   const draft = useMemo(() => draftFor(w, card, now), [card.id]);
-  // Comme la feuille Répondre : pas de copilote sur l'argent ni sur la sécurité (une douleur, une alerte ne partent pas).
-  const aiAllowed = card.type !== "activite" && card.type !== "securite";
+  const aiAllowed = aiForCard(card);
   const r = useReply({
     w, clientId: card.clientId, now, intent: intentOf(actionId), draft, card, aiAllowed, rows: 4,
     sendLabel: actionId === "feliciter" ? "Envoyer le bravo" : actionId === "relancer" ? "Envoyer la relance" : "Envoyer", label: `Message à ${first}`,
@@ -166,7 +174,7 @@ function InlineReply({ w, card, actionId, now, first }) {
       const token = sendForCard(card, actionId, p, first);
       if (!token) { toast("Rien n'a été envoyé : écris un message d'abord.", { tone: "danger" }); return false; }
       haptic("success");
-      toast(p.blobId ? `Note vocale de ${fmtClock(p.sec || 0)} envoyée à ${first}.` : actionToast(card, actionId, first), { tone: "ok", undo: () => undoSend(w, token, card.clientId, p) });
+      toast(p.blobId ? endDot(`Note vocale de ${fmtClock(p.sec || 0)} envoyée à ${first}`) : actionToast(card, actionId, first), { tone: "ok", undo: () => undoSend(w, token, card.clientId, p) });
       return true;
     },
   });

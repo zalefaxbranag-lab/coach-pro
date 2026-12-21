@@ -13,7 +13,7 @@
  * de la règle pour le jour concerné.
  */
 import { dayName } from "../lib/dates.js";
-import { dn, kn, wdn, mondayDn, todayOf, normRules, dayWord, sessionOf, activeLog, countsForAgenda, isKey, clamp, isNum, programStart, logsOf, awaitingInvite, hasCounted, inPersonOn } from "./util.js";
+import { dn, kn, wdn, mondayDn, todayOf, normRules, dayWord, sessionOf, activeLog, countsForAgenda, isKey, clamp, isNum, programStart, logsOf, awaitingInvite, hasCounted, inPersonOn, ficheAt, endDot } from "./util.js";
 import { laSeance, SeanceNom } from "./words.js";
 import { activeAlertsOf, alertTodayWhy } from "./alerts.js";
 import { painOf, isSeverePain, severePainWhy } from "./readiness.js";
@@ -31,9 +31,10 @@ import { pausesOf, offIn, pauseWhy, resumePlanned } from "./pause.js";
  * @typedef {{ date:string, kind:'seance'|'repos', status:'faite'|'manquee'|'prevue'|'repos'|'aujourdhui',
  *   sessionId?:string, name?:string, optional?:boolean, catchup?:boolean, express?:boolean, sick?:boolean,
  *   logId?:string, inProgress?:boolean, abandoned?:boolean, unfinished?:boolean, by?:'eleve'|'coach', count?:number,
- *   absent?:boolean, before?:boolean, discovery?:boolean, movedFrom?:string, movedTo?:string, madeUp?:boolean, paused?:boolean }} AgendaDay
+ *   absent?:boolean, before?:boolean, discovery?:boolean, movedFrom?:string, movedTo?:string, madeUp?:boolean, paused?:boolean, cancelled?:boolean }} AgendaDay
  * count : nombre de séances comptées ce jour-là (présent seulement s'il y en a plus d'une) ;
  * absent : séance en présentiel prévue et pas faite (jamais décalée, voir K8) ;
+ * cancelled : séance qui n'a pas eu lieu, dit par le coach (`day.cancelled`, presence.js) : jour neutre, `name` la nomme ;
  * unfinished : jour passé dont la séance est restée ouverte (jamais terminée ni arrêtée) : ni « faite », ni « en cours » ;
  * before : séance prévue et pas faite AVANT la toute première séance du programme : aucune règle ne s'applique (rien
  *   n'est décalé, sauté ni raccourci, la première séance reste la première du programme).
@@ -317,7 +318,10 @@ function walk(client, program, days, rules, today, overrides) {
   // gardent leur sens ; dès son premier jour, et pendant les pauses passées (`breaks`), jours neutres (pause.js).
   const active = (!client.status || client.status === "actif" || client.status === "en_pause") && !awaitingInvite(client, days);
   const offSpans = pausesOf(client, days, today);
-  const essentiel = client.level === "essentiel";
+  // Niveau de ce jour-là : un niveau changé en route ne refait pas les reçus des jours passés (C17).
+  const essentiel = client.level === "essentiel", dated = Array.isArray(client.formats) && client.formats.length > 0;
+  /** @param {string} key */
+  const essentielOn = key => (dated ? ficheAt(client, key).level === "essentiel" : essentiel);
   // Séances en présentiel (K8) : la règle commune (`inPersonOn`) ; une séance déplacée garde le présentiel de son jour
   // d'origine.
   /** @param {number} d */
@@ -503,6 +507,7 @@ function walk(client, program, days, rules, today, overrides) {
         if (mv && mv.kind === "in") e.movedFrom = mv.from;
         // Présentiel (K8) : l'élève n'est pas venu (ou rien n'est noté). Jamais décalée, aucun événement, la rotation
         // ne bouge pas : la même séance attend le prochain rendez-vous. Le coach décide (carte « absence »).
+        if (day && day.cancelled) { out.push({ date: key, kind: "repos", status: "repos", cancelled: true, sessionId: pid, name: pname }); prevSession = false; continue; }
         if (inPersonAt(d)) { e.absent = true; out.push(e); prevSession = false; continue; }
         // Pas encore commencé (ED-18) : aucune règle, aucun événement, rien de compté comme raté.
         if (!started) { e.before = true; out.push(e); prevSession = false; continue; }
@@ -516,7 +521,7 @@ function walk(client, program, days, rules, today, overrides) {
         if (rule === "decaler") {
           lag += 1;
           // Niveau Essentiel, deuxième retard d'affilée : la séance est retirée (jamais « décalée » et « retirée » le même jour).
-          if (essentiel && lag > 1 && !overrides.has(`${key}|seance_retiree`)) {
+          if (lag > 1 && essentielOn(key) && !overrides.has(`${key}|seance_retiree`)) {
             round = step(round, pid, ids);
             lag = 1;
             const nid = nextOf(d);
@@ -534,7 +539,7 @@ function walk(client, program, days, rules, today, overrides) {
         }
         if (!sick) {
           miss += 1;
-          if (essentiel && miss >= 2 && !express && !overrides.has(`${key}|seance_express`)) {
+          if (miss >= 2 && !express && essentielOn(key) && !overrides.has(`${key}|seance_express`)) {
             express = true;
             const xid = nextOf(d);
             events.push({ kind: "seance_express", date: key, toDate: nextTrain(d), sessionId: xid, name: nameOf(xid) });
@@ -712,7 +717,7 @@ function compute(client, program, days, R, today, overrides) {
       if (ev) why = `Pas faite ${dayWord(ev.date, today)} : ${laSeance(name)} passe à aujourd'hui.`;
     }
     // Séance déplacée ici (rythme fixe) : d'où elle vient.
-    if (td.movedFrom && why === `Séance du jour : ${name}.`) why = `Séance du jour : ${name}, déplacée ${deJour(td.movedFrom, today)}.`;
+    if (td.movedFrom && why === `Séance du jour : ${name}.`) why = endDot(`Séance du jour : ${name}, déplacée ${deJour(td.movedFrom, today)}`);
     t = { kind: "seance", sessionId: td.sessionId, name, why };
     if (td.express) t.express = true;
     if (td.discovery) t.discovery = true;
@@ -756,11 +761,12 @@ export const deJour = (key, ref) => { const w = dayWord(key, ref); return w.star
 /**
  * Repos d'un jour dont la séance est partie ailleurs (voir `moveAt`).
  * « Séance déplacée à demain : Séance B. » quand c'est la prochaine ; sinon la séance partie est nommée :
- * « Séance A déplacée à jeudi. Prochaine séance mercredi : Séance B. »
+ * « Séance A déplacée à jeudi. Prochaine séance mercredi : Séance B. » Partie à un jour passé, elle y a été faite (sinon le
+ * déplacement tombe, `lapsedAdvance`) : « Séance B faite en avance hier. »
  * @param {string} to @param {string} today @param {{date:string, name:string}|null} next @param {string} [movedName]
  */
 function movedWhy(to, today, next, movedName) {
-  const verb = `${to < today ? "avancée" : "déplacée"} ${aJour(to, today)}`;
+  const verb = to < today ? `faite en avance ${dayWord(to, today)}` : `déplacée ${aJour(to, today)}`;
   if (next && next.date === to) return `Séance ${verb} : ${next.name}.`;
-  return `${movedName ? SeanceNom(movedName) : "Séance"} ${verb}.${next ? ` Prochaine séance ${dayWord(next.date, today)} : ${next.name}.` : ""}`;
+  return `${endDot(`${movedName ? SeanceNom(movedName) : "Séance"} ${verb}`)}${next ? ` Prochaine séance ${dayWord(next.date, today)} : ${next.name}.` : ""}`;
 }

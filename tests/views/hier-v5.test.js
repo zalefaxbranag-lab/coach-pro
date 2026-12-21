@@ -8,7 +8,8 @@ import { tsAt } from "../../src/lib/dates.js";
 import { simulate } from "../../src/demo/simulate.js";
 import { localDictee } from "../../src/ai/fallback.js";
 import { validateActions } from "../../src/ai/actions.js";
-import { dated, dayGroups, joinReads, ratesOf, splitDays } from "../../src/views/student/dictation-days.js";
+import { ctxOn, dated, dayGroups, joinReads, ratesOf, splitDays } from "../../src/views/student/dictation-days.js";
+import { doubtOf } from "../../src/views/student/dictation-doubt.js";
 import { dayChoice, dayTitle } from "../../src/views/student/dictation-day-ui.js";
 import { dicteeCtx } from "../../src/views/student/dictation-ctx.js";
 import { applyActionsReport } from "../../src/views/student/dictation-apply.js";
@@ -185,6 +186,14 @@ test("dictée : « hier j'ai fait ma séance… avant-hier soir pizza… ce mati
   assert.equal((day(r.world, JEUDI).meals || []).length, 0);
   assert.equal(E.sessionInProgress(r.world, "julie", NOW), null);
   assert.equal(E.agendaFor(r.world, "julie", NOW)?.days.find(d => d.date === MERCREDI)?.status, "faite");
+});
+
+test("dictée : corriger une pesée fausse d'hier ne se compare pas à cette pesée fausse", () => {
+  const w = E.logWeight(E.logWeight(demo(), { clientId: "julie", date: MARDI, kg: 64 }, NOW), { clientId: "julie", date: MERCREDI, kg: 57.4 }, NOW);
+  const res = read(w, "Hier 64,2 kg"), a = res.actions[0], ctx = ctxOn(a, /** @type {any} */ (res.ctx));
+  assert.deepEqual([a.type, /** @type {any} */ (a).kg, a.day?.date, ctx.date], ["poids", 64.2, MERCREDI, MERCREDI], "la question part du jour de la ligne");
+  assert.equal(doubtOf(a, { w, clientId: "julie", ctx, numbers: true }), null, "comparée à mardi : rien à demander");
+  assert.equal(day(note(w, res).world, MERCREDI).weight.kg, 64.2);
 });
 
 test("dictée : la bonne séance se reconnaît à ses exercices ; le reste est hors programme, à ce jour-là", () => {

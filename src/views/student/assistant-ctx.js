@@ -10,6 +10,7 @@ import { setAssistant } from "../../lib/store.js";
 import { addDays, diffDays, weekday, dayName } from "../../lib/dates.js";
 import { num } from "../../lib/format.js";
 import { coachUnreached } from "./coach-reach.js";
+import { avoidZones } from "./session-plan.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {{ firstName:string, coachFirstName:string, level:'essentiel'|'complet'|'expert', goal:string, planToday:string, recent:string[] }} QuestionCtx */
@@ -74,11 +75,12 @@ export function questionCtx(w, clientId, now) {
   for (const s of E.sessionList(days, 40)) {
     if (!s || s.date < from || s.date > today || !s.log) continue;
     const st = s.log.status;
-    if (st !== "faite" && st !== "en_cours") continue;
+    // Arrêtée avant la fin avec des séries : elle a été faite (VE-13), et l'assistant sait qu'elle s'est arrêtée.
+    if (st !== "faite" && st !== "en_cours" && !E.countsForAgenda(s.log)) continue;
     // L'effort tel que l'élève l'a dit (EN-05) : le mot en Essentiel, le chiffre ailleurs.
     const effort = st !== "faite" || !isNum(s.log.rpe) ? "" : c.level === "essentiel" ? `, effort ressenti : ${E.effortWordLow(s.log.rpe)}` : `, effort ${s.log.rpe}/10`;
     const what = /^séance\b/i.test(String(s.name || "")) ? s.name : `séance ${s.name}`;
-    facts.push({ date: s.date, text: `${recentDay(s.date, today)} : ${what} ${st === "faite" ? "faite" : "commencée"}${effort}` });
+    facts.push({ date: s.date, text: `${recentDay(s.date, today)} : ${what} ${st === "faite" ? "faite" : st === "en_cours" ? "commencée" : "faite en partie, arrêtée avant la fin"}${effort}` });
   }
   const program = E.programFor(w, clientId);
   if (program) {
@@ -99,7 +101,7 @@ export function questionCtx(w, clientId, now) {
 /**
  * @typedef {{ name: string, exerciseId?: string, restSec?: number, alternatives?: string[] }} LocalPlanItem
  * @typedef {QuestionCtx & { plan: { kind: string, name: string, items: LocalPlanItem[] }|null,
- *   missed: 'decaler'|'sauter'|'rattraper_weekend', schedule?: 'fixe'|'souple', equipment?: string[],
+ *   missed: 'decaler'|'sauter'|'rattraper_weekend', schedule?: 'fixe'|'souple', equipment?: string[], avoid?: string[],
  *   coachUnreached?: boolean }} LocalCtx
  */
 
@@ -135,6 +137,9 @@ export function localCtx(w, clientId, now) {
   };
   if (mode === "fixe" || mode === "souple") ctx.schedule = mode;
   if (Array.isArray(c.equipment)) ctx.equipment = c.equipment.filter(x => typeof x === "string");
+  // Zones à épargner aujourd'hui : aucun remplacement proposé n'en sollicite une (VE-03).
+  const avoid = plan ? avoidZones(c, plan) : [];
+  if (avoid.length) ctx.avoid = avoid;
   // Téléphone d'un élève invité (EQ-15) : la réponse automatique ne dit jamais que le coach est au courant.
   if (coachUnreached(w)) ctx.coachUnreached = true;
   return ctx;

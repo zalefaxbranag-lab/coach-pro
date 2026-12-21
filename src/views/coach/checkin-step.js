@@ -10,14 +10,14 @@ import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtLong, fmtDM, dayName, dayShort, weekday, diffDays, mondayOf } from "../../lib/dates.js";
 import { num, kg as fmtKg, signed, cap, pluralWord } from "../../lib/format.js";
-import { approveDecision, refuseDecision, draftFor, zoneAu, checkinDecisions, freshCheckin, dueOf, todayOf, proposalExpired, decisionTitle } from "../../engine/index.js";
+import { approveDecision, refuseDecision, draftFor, zoneAu, checkinDecisions, freshCheckin, dueOf, todayOf, proposalExpired, decisionTitle, coachWhy, shownName } from "../../engine/index.js";
 import { Avatar, Badge, AiBadge, Status, Notice, Stat, Button, IconButton, Skeleton } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
 import { detectDangerIn } from "../../ai/safety.js";
 import { FLAGS } from "../../config.js";
 import { fullName } from "./queue-data.js";
-import { answerWord, cut, LEVEL_LABEL, shareableMetrics, prTxt, approvedToast, lightOf, checkinNotes, deNom, keepUnits, openQuestion, bilanLateDays } from "./queue-logic.js";
+import { answerWord, cut, LEVEL_LABEL, shareableMetrics, prTxt, approvedToast, lightOf, checkinNotes, deNom, endDot, keepUnits, openQuestion, bilanLateDays } from "./queue-logic.js";
 import { useCopilot, summaryOr, bilanCard, bilanRequests, readyCopilot, copilotOn, autoBilans, COACH_DANGER_NOTE } from "./queue-ai.js";
 import { useReply, CardContext } from "./queue-reply.js";
 import { bilanKey } from "./queue-drafts.js";
@@ -67,10 +67,12 @@ export function checkinKpis(m, c, light = {}) {
   const out = [];
   const planned = isNum(m.planned) ? m.planned : 0, done = isNum(m.done) ? m.done : 0;
   const missed = Array.isArray(m.missed) ? m.missed.length : 0;
+  // Arrêtées avant la fin : comptées comme chez l'élève, et dites à côté (VE-13).
+  const early = isNum(m.stopped) && m.stopped > 0 ? ` · ${m.stopped} ${m.stopped > 1 ? "arrêtées" : "arrêtée"} avant la fin` : "";
   out.push({
     key: "seances", k: "Assiduité", v: planned > 0 && done <= planned ? `${done} sur ${planned}` : String(done),
-    sub: planned > 0 && done > planned ? `${pluralWord(done, "séance faite", "séances faites")} (${planned} ${planned > 1 ? "prévues" : "prévue"})`
-      : planned > 0 ? `séances${missed ? ` · ${missed} manquée${missed > 1 ? "s" : ""}${missedDays(m.missed)}` : ""}` : done ? pluralWord(done, "séance faite", "séances faites") : "aucune séance prévue",
+    sub: planned > 0 && done > planned ? `${pluralWord(done, "séance faite", "séances faites")} (${planned} ${planned > 1 ? "prévues" : "prévue"})${early}`
+      : planned > 0 ? `séances${early}${missed ? ` · ${missed} manquée${missed > 1 ? "s" : ""}${missedDays(m.missed)}` : ""}` : done ? `${pluralWord(done, "séance faite", "séances faites")}${early}` : "aucune séance prévue",
   });
   const t = isNum(m.tonnage) ? m.tonnage : 0, tp = isNum(m.tonnagePrev) ? m.tonnagePrev : 0;
   if (t > 0 || tp > 0) {
@@ -159,9 +161,9 @@ export const proposalTitle = d => decisionTitle(d);
 /**
  * Une proposition du moteur : titre, raison, règle, puis Approuver / Refuser (un geste) ou son statut. Une semaine
  * allégée dont la semaine est passée ne s'approuve plus : elle écrirait dans le passé.
- * @param {{ d: Decision, today: string, onDecide: (d: Decision, ok: boolean) => void }} props
+ * @param {{ d: Decision, client: Client, today: string, onDecide: (d: Decision, ok: boolean) => void }} props
  */
-function ProposalCard({ d, today, onDecide }) {
+function ProposalCard({ d, client, today, onDecide }) {
   const data = d.data || {};
   const expired = proposalExpired(d, today);
   const st = expired ? { tone: "neutral", icon: "clock", label: "Semaine passée" } : d.status !== "proposee" ? /** @type {any} */ (DEC_STATUS)[d.status] : null;
@@ -172,7 +174,7 @@ function ProposalCard({ d, today, onDecide }) {
       ${st && html`<${Status} tone=${st.tone} icon=${st.icon} label=${st.label} />`}
     </div>
     ${kcal && html`<p class="ca-kcal tnum"><span>${num(data.from, 0)}</span><${Icon} name="arrow-right" /><span class="strong">${num(data.to, 0)} kcal</span><span class="muted">par jour</span></p>`}
-    <p class="small sub wrap-any">${d.why}</p>
+    <p class="small sub wrap-any">${coachWhy(client, d)}</p>
     ${d.rule && html`<p class="ca-rule"><${Icon} name="sliders-horizontal" /><span>${d.rule}</span></p>`}
     ${expired && html`<p class="small strong">${`Elle visait la semaine du ${fmtDM(data.week)}, déjà passée : rien ne change.`}</p>`}
     ${!st && html`<div class="ca-prop-acts">
@@ -187,12 +189,13 @@ function ProposalCard({ d, today, onDecide }) {
  * @param {{ w: World, chk: Checkin, client: Client, now: number, flag: {tone:'danger'|'warn', icon:string, label:string}|null,
  *   last: boolean, wide: boolean, focus: boolean,
  *   onValidate: (reply: CheckinReply|undefined, ai: boolean, answer?: CheckinAnswer) => boolean,
- *   onSkip: () => void, onOpenClient: () => void, holding?: () => boolean }} props
- *   holding : vrai juste après l'arrivée du bilan (double toucher, NC-04) : le raccourci clavier attend aussi.
+ *   onArchive: () => void, onSkip: () => void, onOpenClient: () => void, holding?: () => boolean }} props
+ *   onArchive : range un vieux bilan sans réponse, sans le valider ; holding : vrai juste après l'arrivée du bilan (double
+ *   toucher, NC-04) : le raccourci clavier attend aussi.
  */
-export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, focus, onValidate, onSkip, onOpenClient, holding }) {
+export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, focus, onValidate, onArchive, onSkip, onOpenClient, holding }) {
   const toast = useToast();
-  const first = client.firstName || "Ton élève";
+  const first = shownName(w, client) || "Ton élève";
   // Réglage lu une fois par bilan : le copilote ne part seul que si le coach l'a demandé.
   const [auto] = useState(() => autoBilans());
   // Chiffres recalculés sur les saisies du moment (séance manquée ou rattrapée depuis la date du bilan) : les mêmes
@@ -267,7 +270,7 @@ export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, foc
       x => (ok ? approveDecision : refuseDecision)(x, { decisionId: d.id }, t));
     if (!token) { toast("Cette proposition vient de changer.", { tone: "danger", icon: "triangle-alert" }); return; }
     haptic(ok ? "success" : "tap");
-    toast(ok ? approvedToast([d], first) : `Refusé : rien ne change pour ${first}.`, { icon: ok ? "circle-check" : "circle-x", tone: ok ? "ok" : undefined, undo: () => store.revert(token) });
+    toast(ok ? approvedToast([d], first) : endDot(`Refusé : rien ne change pour ${first}`), { icon: ok ? "circle-check" : "circle-x", tone: ok ? "ok" : undefined, undo: () => store.revert(token) });
   };
 
   const weekTxt = fmtLong(chk.week).replace(/^\S+\s/, "");
@@ -363,8 +366,9 @@ export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, foc
     ${decisions.length > 0 && html`<section class="ca-ck-sec" aria-labelledby=${`ck-d-${chk.id}`}>
       <h3 class="ca-ck-h" id=${`ck-d-${chk.id}`}>Propositions${open ? html` <span class="muted tnum">(${open})</span>` : null}</h3>
       ${open > 0 && html`<p class="xs muted ca-mb8">Sans décision, ${open > 1 ? "elles restent" : "elle reste"} dans ta file « À traiter ».</p>`}
-      <div class="stack" style="--gap:10px">${decisions.map(d => html`<${ProposalCard} key=${d.id} d=${d} today=${today} onDecide=${decide} />`)}</div>
+      <div class="stack" style="--gap:10px">${decisions.map(d => html`<${ProposalCard} key=${d.id} d=${d} client=${client} today=${today} onDecide=${decide} />`)}</div>
     </section>`}
+    ${chk.care && html`<div class="ca-mt12"><${Notice} tone="info" icon="heart" title="Pas de baisse de calories">${chk.care}<//></div>`}
     <section class="ca-ck-sec" aria-labelledby=${`ck-r-${chk.id}`}>
       <h3 class="ca-ck-h" id=${`ck-r-${chk.id}`}>Ta réponse à ${first}</h3>
       ${r.recording ? html`<p class="small muted ca-rec-hint"><${Icon} name="mic" />Note vocale en cours, en bas de l'écran.</p>` : r.body}
@@ -385,7 +389,7 @@ export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, foc
         </header>
         ${blocked && html`<div class="ca-mt12"><${Notice} tone="danger" icon="shield-alert" title="Signe grave dans ses réponses">${COACH_DANGER_NOTE}<//></div>`}
         ${old && html`<div class="ca-mt12"><${Notice} tone="warn" icon="clock" title=${late ? `En retard : semaine du ${fmtDM(chk.week)}` : `Bilan d'il y a ${weeksAgo} semaines`}
-          action=${html`<${Button} kind="secondary" icon="inbox" onClick=${() => { haptic("tap"); onValidate(undefined, false); }}>Archiver sans réponse<//>`}>
+          action=${html`<${Button} kind="secondary" icon="inbox" onClick=${() => { if (!(holding && holding())) onArchive(); }}>Archiver sans réponse<//>`}>
           ${`${late ? "" : `Ce bilan porte sur la semaine du ${weekTxt}.`}${ago}${open ? " Vérifie ses propositions avant d'approuver : elles datent de ce bilan." : ""}`.trim()}
         <//></div>`}
         ${question}

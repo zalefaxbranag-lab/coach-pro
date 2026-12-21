@@ -43,6 +43,8 @@ export function firstWeekWords(weekly) {
   const { first } = splitWeeks(weekly || { weeks: [], deload: [], items: {} });
   return first > 1 ? `de S${first}, la première semaine de ton document` : "de la semaine 1";
 }
+/** Des charges en « % du max » dans les semaines suivantes ? @param {import("./import-model.js").Weekly} weekly */
+export const percentWeeks = weekly => Object.values(weekly.items || {}).some(m => Object.values(m).some(l => typeof l.pct === "number"));
 /**
  * Semaines créées par « Une séance par semaine » : « de la semaine 1 à la semaine 4 », suivi des semaines du document
  * quand elles diffèrent (« (S5 à S8 de ton document) »). @param {import("./import-model.js").Weekly} weekly
@@ -228,7 +230,7 @@ export function ReviewStep({ review, onChange, onSave, onRestart, back, banner, 
       action=${html`<${Button} kind="secondary" size="s" onClick=${() => ws.act.select("program", draft.id)}>Voir mes notes<//>`}>${privateText}<//>`}
     ${canSplit && weekly && html`<${Notice} tone="warn" icon="calendar" title=${`Charges différentes chaque semaine (${joinFr(weekly.weeks.map(x => `S${x}`))})`}
       action=${html`<${Button} kind="secondary" size="s" icon="layers" onClick=${doSplit}>Une séance par semaine<//>`}>
-      ${`L'app part des charges ${firstWeekWords(weekly)}, puis les ajuste d'après les séances. La suite de ton document est gardée dans tes notes privées.`}
+      ${`${percentWeeks(weekly) ? `Sans ça, les pourcentages ${firstWeekWords(weekly)} valent pour tout le programme.` : `L'app part des charges ${firstWeekWords(weekly)}, puis les ajuste d'après les séances.`} La suite de ton document est gardée dans tes notes privées.`}
     <//>`}
     ${split && html`<${Notice} tone="ok" icon="check" title="Une séance par semaine"
       action=${beforeSplit.current ? html`<${Button} kind="ghost" size="s" icon="undo-2" onClick=${undoSplit}>Revenir<//>` : null}>

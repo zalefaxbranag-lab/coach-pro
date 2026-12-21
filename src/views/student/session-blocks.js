@@ -9,6 +9,7 @@ import { plural } from "../../lib/format.js";
 import { fmtSec, fmtDist, blockLabel } from "../../domain/program.js";
 import { getExercise, onKnees } from "../../domain/exercises.js";
 import { plainOf } from "../../domain/beginner.js";
+import { deEx } from "../../engine/index.js";
 import { Button } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import {
@@ -403,7 +404,7 @@ export function StepMobility(p) {
             ${!ok && html`<span><${HowToLink} item=${it} onHowTo=${p.onHowTo} video=${p.video} small /></span>`}
           </span>
           ${timed && !ok && html`<button type="button" class=${cx("sa-mob-timer", running && "on")}
-              aria-label=${running ? `Arrêter le minuteur de ${it.name}` : `Lancer un minuteur de ${fmtSec(/** @type {number} */ (v.sec))}`}
+              aria-label=${running ? `Arrêter le minuteur ${deEx(it.name)}` : `Lancer un minuteur de ${fmtSec(/** @type {number} */ (v.sec))}`}
               onClick=${() => saveBlock(p, { timer: running ? null : { itemId: it.itemId, start: Date.now(), sec: v.sec, idx: it.done } })}>
             ${running ? html`<span class="tnum">${clock(left)}</span>` : html`<${Icon} name="play" /><span class="tnum">${fmtSec(/** @type {number} */ (v.sec))}</span>`}
           </button>`}

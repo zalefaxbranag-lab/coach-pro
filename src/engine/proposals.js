@@ -1,0 +1,341 @@
+// @ts-check
+/**
+ * Propositions de stratégie (calories, semaine allégée, volume) : quand les faire, et jusqu'à quand elles sont vraies.
+ * Elles attendent toujours l'accord du coach.
+ *
+ * Une proposition ne survit pas à ses raisons (C09). « −150 kcal ? Poids stable depuis 2 semaines » laissée en attente
+ * pendant que l'élève perd 1,4 kg par semaine est fausse, et dangereuse : elle disparaît dès que ses chiffres ne tiennent
+ * plus (`pruneProposals`, à la synchronisation et dès qu'un partage, un objectif, une cible ou une réponse santé change),
+ * elle ne bloque plus la bonne (chaque bilan refait le calcul), et l'accord vérifie qu'elle est encore vraie à cet
+ * instant (`stillTrue`, dans `approveDecision`).
+ *
+ * Calories, selon l'objectif :
+ * - perte trop rapide (`rapidLoss`), quel que soit l'objectif : on remonte ;
+ * - perte de poids : poids stable → un peu moins, si l'apport noté n'est pas déjà bas ; poids en hausse → d'abord une
+ *   question sur les repas, et une baisse seulement si l'élève les note et tourne autour de sa cible ;
+ * - prise de muscle : stable ou en baisse → un peu plus ; prise trop rapide → un peu moins, après la même question ;
+ * - force, performance, course : une vraie baisse → un peu plus, pour tenir les séances.
+ * Jamais de baisse quand manger moins n'a pas de sens (care.js). Seuils du poids : weight.js.
+ * Pur.
+ */
+import { isNum, roundTo, dn, kn, gap, isKey, normRules, clientOf, daysOf, programFor, rulesOf, todayOf, sessionItems } from "./util.js";
+import { num, fmtKg } from "./util.js";
+import { joinFr } from "../lib/format.js";
+import { low } from "./words.js";
+import { arr } from "./ops.js";
+import { metrics, plannedIn, sessionsCounted } from "./metrics.js";
+import { baseTargets, coachTargetsOf, nutritionModeOf } from "./nutrition.js";
+import { coachDays, coachSees, whyShared } from "./shared.js";
+import { careOf, careForCoach, pregnancyCare } from "./care.js";
+import { weightTrend, rapidLoss, lastWeighIn, STABLE, STABLE_KEEP } from "./weight.js";
+import { mealNums } from "../domain/plausible.js";
+import { painListOf, longPain } from "./readiness.js";
+import { isSignal } from "./hurt.js";
+import { clearanceWait } from "./alerts.js";
+import { repriseOf } from "./reprise.js";
+import { pausesOf, offIn } from "./pause.js";
+
+/** @typedef {import("../lib/types.js").Client} Client */
+/** @typedef {import("../lib/types.js").Program} Program */
+/** @typedef {import("../lib/types.js").Day} Day */
+/** @typedef {import("../lib/types.js").Decision} Decision */
+/** @typedef {import("../lib/types.js").World} World */
+/** @typedef {import("../lib/types.js").CoachRules} CoachRules */
+/** @typedef {import("./metrics.js").Metrics} Metrics */
+/** @typedef {{ kind:'calories'|'semaine_allegee'|'volume', title:string, why:string, rule:string, data:any }} Proposal */
+
+/** Un cran de calories : assez pour changer quelque chose, assez petit pour ne rien brusquer. */
+const STEP = 150;
+/** Prise de poids par semaine (deux semaines de suite) trop rapide pour une prise de muscle ; et baisse qui compte pour la force. */
+const QUICK = 0.005;
+/** Écart toléré entre la cible d'une proposition et celle d'aujourd'hui (un calcul bouge de 10 kcal par kilo). */
+const TARGET_SLACK = 25;
+/** Jours sans pesée après lesquels « poids stable » n'est plus qu'un souvenir. */
+const WEIGH_STALE = 14;
+
+/** Mode chiffré choisi par le coach ? @param {Client} c */
+const chiffre = c => { const m = nutritionModeOf(c); return m === "calories" || m === "macros"; };
+
+/**
+ * Apport noté sur une période : jours avec des repas chiffrés et moyenne de ces jours (`mealNums` : un repas absurde
+ * enregistré avant ne compte pas). @param {Record<string, Day>} days @param {string} from @param {string} to
+ */
+export function intakeOf(days, from, to) {
+  let n = 0, sum = 0;
+  for (let d = dn(from); d <= dn(to); d++) {
+    const day = days[kn(d)];
+    let k = 0;
+    if (day && Array.isArray(day.meals)) for (const m of day.meals) k += mealNums(m).kcal;
+    if (k > 0) { n++; sum += k; }
+  }
+  return { days: n, kcalAvg: n ? Math.round(sum / n) : 0 };
+}
+
+/* ================= Calories ================= */
+
+/**
+ * Proposition de calories pour la semaine qui finit le jour `to`, avec les données que l'élève partage. `notes` : ce que
+ * le coach doit savoir ou demander avant ; `care` : pourquoi aucune baisse n'est proposée (care.js).
+ * @param {Client} client @param {Program|null} program @param {Record<string, Day>} all @param {string} to
+ * @param {{ week:string, from:string, trained:boolean, decisions:Decision[] }} o `trained` : assiduité correcte aux séances
+ * @returns {{ proposal:Proposal|null, notes:string[], care:string }}
+ */
+export function caloriesProposal(client, program, all, to, o) {
+  /** @type {{ proposal:Proposal|null, notes:string[], care:string }} */
+  const out = { proposal: null, notes: [], care: "" };
+  if (!chiffre(client)) return out;
+  const days = coachDays(client, all); // sans une période restée privée (VE-10)
+  const goal = client.goal && client.goal.type, first = client.firstName || "ton élève";
+  const loss = goal === "perte_de_poids", muscle = goal === "prise_de_muscle";
+  // Poids non partagé : la cible et les raisons santé restent lisibles, sans rien dire du poids (careForCoach).
+  const care = careOf(client, days, to);
+  if (care && loss) out.care = careForCoach(client, care, days, to);
+  if ((care && care.none) || !coachSees(client, "corps")) return out;
+  const base = baseTargets(client, days, to, { program });
+  if (!base) return out;
+  const cur = base.kcal, floor = base.floorKcal;
+  // Accord récent : on attend de voir ce qu'il change. Une perte trop rapide n'attend pas, sauf si on vient de remonter.
+  const recent = o.decisions.filter(d => d.kind === "calories" && (d.status === "approuvee" || d.status === "appliquee") && gap(kn(Math.floor(d.at / 86400000)), to) < 13);
+  /** @type {import("./shared.js").ShareScope[]} */
+  const cites = ["corps"];
+  /** @param {number} next @param {string} why @param {string} reason */
+  const add = (next, why, reason) => {
+    const n = Math.abs(next - cur);
+    out.proposal = {
+      kind: "calories", title: `${next > cur ? "+" : "−"}${num(n, 0)} kcal par jour`, why, rule: "Stratégie : calories, avec ton accord.",
+      data: { from: cur, to: next, protein: base.protein, floorKcal: floor, week: o.week, before: coachTargetsOf(client), goal, reason, cites },
+    };
+  };
+  const step = (/** @type {number} */ next) => `${num(cur, 0)} → ${num(next, 0)} kcal par jour`;
+  const fast = rapidLoss(days, to);
+  if (fast) {
+    if (!recent.some(d => d.data && d.data.to > d.data.from)) {
+      add(cur + STEP, `Perte rapide : −${num(fast.rate * 100, 1)} % par semaine sur 3 semaines (${fmtKg(fast.from)} → ${fmtKg(fast.to)}). Au-delà de 1 %, on ralentit : ${step(cur + STEP)}.`, "perte");
+    }
+    return out;
+  }
+  const tr = weightTrend(days, to);
+  if (recent.length || !tr) return out;
+  const kgs = `${fmtKg(roundTo(tr.from, 1))} → ${fmtKg(roundTo(tr.to, 1))}`;
+  const shared = coachSees(client, "nutrition");
+  const eaten = shared ? intakeOf(days, o.from, to) : null, before = shared ? intakeOf(days, kn(dn(o.from) - 7), kn(dn(o.from) - 1)) : null;
+  // Repas notés au moins 5 jours sur la semaine : on sait ce que l'élève mange. Bien sous la cible, baisser n'a pas de sens.
+  const known = !!eaten && eaten.days >= 5, under = known && eaten.kcalAvg < 0.85 * cur;
+  // « Autour de la cible » deux semaines de suite : la question de l'assiduité aux repas a sa réponse.
+  const near = (/** @type {{days:number, kcalAvg:number}|null} */ x) => !!x && x.days >= 5 && x.kcalAvg >= 0.85 * cur && x.kcalAvg <= 1.15 * cur;
+  const followed = near(eaten) && near(before);
+  const mealsWord = !shared ? `${first} ne partage pas ses repas` : eaten && eaten.days ? `repas notés ${eaten.days} ${eaten.days > 1 ? "jours" : "jour"} sur 7 cette semaine` : "aucun repas noté cette semaine";
+  const never = `jamais sous ${num(floor, 0)} kcal (métabolisme de base estimé)`;
+  const lower = (/** @type {number} */ by, /** @type {(next:number) => string} */ why, /** @type {string} */ reason, /** @type {string} */ stuck) => {
+    if (care) return; // la phrase « pourquoi » est dans `care`
+    const next = Math.max(floor, cur - by);
+    if (cur - next >= 50) add(next, why(next), reason);
+    else out.notes.push(`${stuck} la cible est déjà au plancher (${num(floor, 0)} kcal) : pas de baisse proposée.`);
+  };
+  // « Stable » avant une baisse : aucune des deux semaines ne montre encore une perte (elle a peut-être seulement ralenti).
+  // Avant une hausse, l'inverse : aucune ne montre une prise.
+  if (loss) {
+    if (tr.kind === "stable" && tr.last > -STABLE && tr.before > -STABLE && o.trained) {
+      if (under && eaten) out.notes.push(`Apport noté bien sous la cible (${num(eaten.kcalAvg, 0)} / ${num(cur, 0)} kcal) : vérifier avec ${first} avant de baisser.`);
+      else {
+        if (known) cites.push("nutrition");
+        lower(STEP, next => `Poids stable depuis 2 semaines (${kgs}) avec une bonne assiduité${known && eaten ? ` et des repas notés ${eaten.days} jours sur 7 (${num(eaten.kcalAvg, 0)} kcal en moyenne)` : ""}. Proposition : ${step(next)}, ${never}.`, "stable", "Poids stable, mais");
+      }
+    } else if (tr.kind === "hausse") {
+      if (followed && eaten) {
+        cites.push("nutrition");
+        lower(STEP, next => `Poids en hausse depuis 2 semaines (${kgs}), avec des repas notés ${eaten.days} jours sur 7 autour de la cible (${num(eaten.kcalAvg, 0)} kcal en moyenne). Proposition : ${step(next)}, ${never}.`, "hausse", "Poids en hausse, mais");
+      } else if (!care) out.notes.push(`Poids en hausse depuis 2 semaines (${kgs}). Avant de toucher aux calories, demande à ${first} comment se passent ses repas (${mealsWord}).`);
+    }
+  } else if (muscle) {
+    if (tr.kind === "baisse") add(cur + STEP, `Poids en baisse depuis 2 semaines (${kgs}) : il manque de l'énergie pour prendre du muscle. Proposition : ${step(cur + STEP)}.`, "baisse");
+    else if (tr.kind === "stable" && tr.last < STABLE && tr.before < STABLE && o.trained) add(cur + STEP, `Poids stable depuis 2 semaines (${kgs}) : un peu plus d'énergie pour la prise de muscle, ${step(cur + STEP)}.`, "stable");
+    else if (tr.kind === "hausse" && tr.last > QUICK && tr.before > QUICK) {
+      const pace = `+${num(tr.last * 100, 1)} % la dernière semaine`;
+      if (followed) { cites.push("nutrition"); lower(100, next => `Prise rapide (${pace}), avec des repas notés autour de la cible : on ralentit un peu, ${step(next)}.`, "prise", "Prise rapide, mais"); }
+      else if (!care) out.notes.push(`Prise rapide (${pace}). Avant de toucher aux calories, demande à ${first} comment se passent ses repas (${mealsWord}).`);
+    }
+  } else if ((goal === "force" || goal === "performance" || goal === "course") && tr.kind === "baisse" && tr.rate <= -QUICK) {
+    add(cur + STEP, `Poids en baisse depuis 2 semaines (${kgs}) : un peu plus d'énergie pour tenir les séances, ${step(cur + STEP)}.`, "baisse");
+  }
+  return out;
+}
+
+/** Raison d'une proposition de calories (`data.reason` ; avant ce champ, les premiers mots de sa phrase). @param {Decision} d */
+function reasonOf(d) {
+  const r = d.data && d.data.reason;
+  if (typeof r === "string") return r;
+  const w = String(d.why || "");
+  return /^Perte rapide/.test(w) ? "perte" : /^Prise rapide/.test(w) ? "prise" : /en hausse/.test(w) ? "hausse" : /en baisse/.test(w) ? "baisse" : "stable";
+}
+
+/** @param {World} w @param {Client} c @param {Decision} d @param {string} today */
+function caloriesTrue(w, c, d, today) {
+  const data = d.data || {};
+  if (!isNum(data.from) || !isNum(data.to) || !chiffre(c)) return false;
+  if (data.goal && data.goal !== (c.goal && c.goal.type)) return false;
+  const days = coachDays(c, daysOf(w, c.id)), down = data.to < data.from, reason = reasonOf(d);
+  const care = careOf(c, days, today);
+  if (care && (care.none || down)) return false;
+  const base = baseTargets(c, days, today, { program: programFor(w, c.id) });
+  if (!base || Math.abs(base.kcal - data.from) > TARGET_SLACK) return false;
+  const fast = !!rapidLoss(days, today);
+  if (fast) return reason === "perte";
+  if (reason === "perte") return false;
+  const last = lastWeighIn(days, today);
+  if (last && gap(last.date, today) > WEIGH_STALE) return false;
+  const tr = weightTrend(days, today, reason === "stable" ? STABLE_KEEP : STABLE);
+  if (!tr) return true; // pas assez de pesées ces jours-ci : le prochain bilan refera le calcul
+  if (reason === "stable") return tr.kind === "stable" || tr.kind === "variable";
+  if (reason === "hausse") return tr.rate > STABLE / 2;
+  if (reason === "baisse") return tr.rate < -STABLE / 2;
+  return tr.last > STABLE; // prise rapide
+}
+
+/* ================= Semaine allégée ================= */
+
+/**
+ * Semaines d'affilée vraiment entraînées avant la semaine `target` (son lundi) : au moins la moitié des séances prévues,
+ * faites (VE-13). Une semaine d'absence, de maladie ou de pause arrête le compte : le corps a déjà récupéré. La semaine
+ * en cours compte, sauf si l'élève n'y a encore rien fait de ce qui était prévu. `max` : on s'arrête là (assez pour décider).
+ * @param {Client} client @param {Program|null} program @param {Record<string, Day>} days @param {string} target @param {string} today @param {number} [max]
+ */
+export function trainedWeeks(client, program, days, target, today, max = 52) {
+  if (!client.since || !isKey(client.since)) return 0;
+  const t = dn(today), start = dn(client.since), offs = pausesOf(client, days, today);
+  let n = 0;
+  for (let w = dn(target) - 7; w + 6 >= start && n < max; w -= 7) {
+    const live = w + 6 >= t;
+    let sick = 0, off = 0;
+    for (let d = w; d <= Math.min(w + 6, t); d++) { const day = days[kn(d)]; if (day && day.sick) sick++; if (offIn(offs, kn(d))) off++; }
+    const { planned } = plannedIn(client, program, days, kn(w), kn(live ? Math.max(w, t - 1) : w + 6), today);
+    const done = sessionsCounted(days, kn(w), kn(w + 6), today);
+    const cut = live ? sick >= 3 || off >= 3 || (planned >= 2 && done === 0) : done < Math.max(1, Math.ceil(planned / 2));
+    if (cut) break;
+    n++;
+  }
+  return n;
+}
+
+/** L'élève vient-il déjà de se reposer ? Coupure de deux semaines, maladie, ou sept jours sans séance alors qu'il y en avait
+ * au programme et qu'il s'entraînait avant. @param {Client} c @param {Program|null} program @param {Record<string, Day>} days @param {string} today */
+function rested(c, program, days, today) {
+  if (repriseOf(days, today)) return true;
+  const t = dn(today);
+  let sick = 0;
+  for (let d = t - 7; d < t; d++) if (days[kn(d)] && days[kn(d)].sick) sick++;
+  if (sick >= 3) return true;
+  const done = (/** @type {number} */ a, /** @type {number} */ b) => sessionsCounted(days, kn(a), kn(b), today);
+  return done(t - 7, t - 1) === 0 && done(t - 35, t - 8) > 0 && plannedIn(c, program, days, kn(t - 7), kn(t - 1), today).planned >= 2;
+}
+
+/** @param {World} w @param {Client} c @param {Decision} d @param {string} today */
+function deloadTrue(w, c, d, today) {
+  const week = d.data && d.data.week;
+  if (!isKey(week) || gap(week, today) > 6 || rulesOf(w, c.id).deload.mode === "jamais") return false;
+  const days = daysOf(w, c.id);
+  return !clearanceWait(c, days) && !rested(c, programFor(w, c.id), days, today);
+}
+
+/* ================= Volume ================= */
+
+/** Douleur au seuil du coach (ou forte) entre deux jours, ou douleur qui dure ? @param {Record<string, Day>} days @param {string} from @param {string} today @param {CoachRules} R */
+function hurts(days, from, today, R) {
+  for (let d = dn(from); d <= dn(today); d++) {
+    if (painListOf(days[kn(d)] && days[kn(d)].readiness).some(p => isSignal(p, R.painThreshold))) return true;
+  }
+  return !!longPain(days, today);
+}
+
+/**
+ * Proposition « +1 série » (Complet et Expert) : trois semaines complètes, séances jugées faciles, bonne forme, et rien
+ * qui dise le contraire (douleur, feu vert attendu, grossesse, reprise après une coupure).
+ * @param {Client} client @param {Program|null} program @param {Record<string, Day>} days @param {Metrics} m chiffres de la semaine
+ * @param {{ week:string, to:string, today:string, rules:CoachRules, decisions:Decision[] }} o @returns {Proposal|null}
+ */
+export function volumeProposal(client, program, days, m, o) {
+  const lvl = client.level || "essentiel", { week, to, today } = o;
+  if ((lvl !== "complet" && lvl !== "expert") || !program || m.planned < 2 || m.adherence < 1) return null;
+  if (!isNum(m.rpeAvg) || m.rpeAvg > 7 || !isNum(m.readinessAvg) || m.readinessAvg < 2.3) return null;
+  if (o.decisions.some(d => d.kind === "volume" && d.status !== "proposee" && gap(kn(Math.floor(d.at / 86400000)), to) < 28)) return null;
+  if (hurts(days, kn(dn(week) - 14), to, o.rules) || clearanceWait(client, days) || pregnancyCare(client) || repriseOf(days, to)) return null;
+  for (const back of [7, 14]) {
+    const p = metrics(client, days, kn(dn(week) - back), kn(dn(week) - back + 6), { program, today, viewer: "coach" });
+    if (p.planned < 2 || p.adherence < 1) return null;
+  }
+  const items = [];
+  for (const s of program.sessions || []) {
+    const b = (s.blocks || []).find(x => x && x.type === "series" && Array.isArray(x.items) && x.items.length);
+    const it = b && b.items[0];
+    if (it && isNum(it.sets) && it.sets < 5) items.push({ sessionId: s.id, itemId: it.id, name: it.name, from: it.sets, to: it.sets + 1 });
+  }
+  if (!items.length) return null;
+  return {
+    kind: "volume", title: `+1 série sur ${items.length > 1 ? `${items.length} exercices principaux` : "l'exercice principal"}`,
+    why: `Trois semaines complètes, séances jugées faciles (RPE ${num(m.rpeAvg, 1)}) et bonne forme : on peut ajouter un peu de volume (${joinFr(items.slice(0, 3).map(i => low(i.name)))}).`,
+    rule: "Stratégie : volume, avec ton accord.", data: { programId: program.id, items, week, cites: ["forme"] },
+  };
+}
+
+/** @param {World} w @param {Client} c @param {Decision} d @param {string} today */
+function volumeTrue(w, c, d, today) {
+  const data = d.data || {}, p = programFor(w, c.id), days = daysOf(w, c.id), R = normRules(rulesOf(w, c.id));
+  if (!p || p.id !== data.programId || !Array.isArray(data.items) || !data.items.length) return false;
+  const sets = new Map(arr(p.sessions).flatMap(s => sessionItems(s).map(it => /** @type {[string, number|undefined]} */ ([it.id, it.sets]))));
+  if (!data.items.every((/** @type {any} */ i) => i && sets.get(i.itemId) === i.from)) return false;
+  const from = isKey(data.week) ? data.week : kn(Math.floor(d.at / 86400000) - 6);
+  if (hurts(days, from, today, R) || clearanceWait(c, days) || pregnancyCare(c) || rested(c, p, days, today)) return false;
+  const yesterday = kn(dn(today) - 1);
+  if (from > yesterday) return true;
+  if (plannedIn(c, p, days, from, yesterday, today).missed.length) return false;
+  for (let k = dn(from); k <= dn(today); k++) if (days[kn(k)] && days[kn(k)].sick) return false;
+  return true;
+}
+
+/* ================= Encore vraie ? ================= */
+
+/** Proposition de stratégie sans réponse ? @param {Decision} d */
+const isOpen = d => !!d && d.status === "proposee" && d.family === "strategie";
+
+/**
+ * Une proposition en attente est-elle encore vraie, à cet instant ? Pas pendant une pause du suivi, ni quand sa raison
+ * cite une donnée que l'élève ne partage plus.
+ * @param {World} w @param {Decision} d @param {number} now
+ */
+export function stillTrue(w, d, now) {
+  const c = clientOf(w, d.clientId);
+  if (!c || (c.status && c.status !== "actif") || !whyShared(c, d)) return false;
+  const today = todayOf(c, now);
+  if (d.kind === "calories") return caloriesTrue(w, c, d, today);
+  if (d.kind === "volume") return volumeTrue(w, c, d, today);
+  if (d.kind === "semaine_allegee") return deloadTrue(w, c, d, today);
+  return true;
+}
+
+/**
+ * Retire les propositions qui ne sont plus vraies (d'un élève, ou de tous). Une semaine allégée dont la semaine est passée
+ * reste dans son bilan, dite telle quelle (« Semaine passée ») : elle ne s'approuve plus. Rien à retirer : même monde.
+ * @param {World} world @param {number} now @param {string} [clientId] @returns {World}
+ */
+export function pruneProposals(world, now, clientId) {
+  const list = arr(world.decisions);
+  if (!list.some(isOpen)) return world;
+  const keep = (/** @type {Decision} */ d) => {
+    if (!isOpen(d) || (clientId && d.clientId !== clientId)) return true;
+    const c = d.kind === "semaine_allegee" ? clientOf(world, d.clientId) : null;
+    if (c && d.data && isKey(d.data.week) && gap(d.data.week, todayOf(c, now)) > 6) return true;
+    return stillTrue(world, d, now);
+  };
+  const next = list.filter(keep);
+  return next.length === list.length ? world : { ...world, decisions: next };
+}
+
+/**
+ * Avant un nouveau bilan : les propositions de calories et de volume encore ouvertes d'un élève laissent la place au calcul
+ * de la semaine (la même avec ses chiffres du jour, une autre, ou aucune). Une seule de chaque, la dernière.
+ * @param {World} world @param {string} clientId @returns {World}
+ */
+export function supersede(world, clientId) {
+  const old = (/** @type {Decision} */ d) => isOpen(d) && d.clientId === clientId && (d.kind === "calories" || d.kind === "volume");
+  return arr(world.decisions).some(old) ? { ...world, decisions: world.decisions.filter(d => !old(d)) } : world;
+}

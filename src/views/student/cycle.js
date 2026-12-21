@@ -2,9 +2,12 @@
 /* « Mon cycle » : facultatif et privé. Jour du cycle, règles en cours ou non, estimation des prochaines règles si le
    cycle est régulier (simple moyenne), bande des 5 dernières semaines, saisie en deux gestes, observation
    personnelle après deux cycles notés. Jamais d'ovulation, de « fenêtre » ni de conseil automatique ; le plan ne
-   change pas tout seul. Partage avec le coach : « Rien » ou « Phase seulement », avec l'aperçu exact. */
+   change pas tout seul. Partage avec le coach : « Rien » ou « Phase seulement », avec l'aperçu exact.
+   Grossesse ou accouchement récent (`info.paused`, VE-07) : ni compte des jours, ni date, ni « aucune règle depuis trois
+   mois » ; des saignements notés là renvoient vers la sage-femme, le médecin ou la maternité. */
 import { html, useState } from "../../lib/html.js";
 import { store, useWorld, useNow } from "../../lib/store.js";
+import { useNav } from "../../lib/nav.js";
 import * as E from "../../engine/index.js";
 import { Button, Choices, Empty, Notice, SectionHead, Segmented, Toggle, TopBar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
@@ -34,6 +37,7 @@ const regularArg = v => (v === "nsp" ? "nsp" : v === "oui");
 export function CycleView({ base }) {
   const w = useWorld();
   const toast = useToast();
+  const nav = useNav();
   const now = useNow(60000);
   const [regular, setRegular] = useState(/** @type {'oui'|'non'|'nsp'|null} */ (null));
   const [offOpen, setOffOpen] = useState(false);
@@ -96,7 +100,8 @@ export function CycleView({ base }) {
   const info = E.cycleInfo(me, days, today);
   const strip = cycleStrip(days, today);
   const obs = cycleObservation(days, today);
-  const gap = longGap(cy, days, today);
+  const paused = info.paused;
+  const gap = !paused && longGap(cy, days, today);
   const todayNote = days[today] && days[today].cycle;
   const share = me.consent && me.consent.cycle === "phase" ? "phase" : "rien";
   const preview = coach && share === "phase" ? E.coachCycleView(w, me.id, now) : null;
@@ -141,17 +146,22 @@ export function CycleView({ base }) {
         <div class="sc-cycle-top">
           <div class="stack" style="--gap:2px">
             <div class="eyebrow">Aujourd'hui</div>
-            <div class="sc-cycle-day">${info.day ? `Jour ${info.day}` : "Pas encore de règles notées"}</div>
+            <div class="sc-cycle-day">${paused ? "Pas de compte des jours" : info.day ? `Jour ${info.day}` : "Pas encore de règles notées"}</div>
           </div>
           ${info.day && html`<span class=${`sc-period${info.inPeriod ? " on" : ""}`}><${Icon} name="droplet" />${info.inPeriod ? "Règles en cours" : "Hors règles"}</span>`}
         </div>
-        ${!info.day && html`<p class="small sub">Note le premier jour de tes prochaines règles : le compte des jours commence là.</p>`}
+        ${paused && html`<p class="small sub">${paused === "nsp"
+          ? "Tu as répondu « je ne sais pas » à la question sur la grossesse : pas de date estimée en attendant. Quand tu sais, mets à jour ta santé."
+          : "Grossesse ou accouchement récent : ni jour du cycle, ni date estimée. Tes notes restent là, et tu peux continuer à en ajouter."}</p>
+          <div class="mt4"><button type="button" class="link" onClick=${() => nav.go(`${base}/sante`)}>Mettre à jour ma santé</button></div>`}
+        ${!paused && !info.day && html`<p class="small sub">Note le premier jour de tes prochaines règles : le compte des jours commence là.</p>`}
         ${info.nextPeriod && html`<p class="sc-cycle-next"><${Icon} name="calendar" /><span>${late
-          ? `Estimation${NB}: vers le ${fmtDM(info.nextPeriod)}. Les cycles varient d'un mois à l'autre.`
+          ? `${E.endDot(`Estimation${NB}: vers le ${fmtDM(info.nextPeriod)}`)} Les cycles varient d'un mois à l'autre.`
           : `Prochaines règles vers le ${fmtDM(info.nextPeriod)}, estimation`}</span></p>`}
         ${info.avgLength && html`<p class="xs muted">Cycle moyen${NB}: ${info.avgLength} jours, d'après tes notes.</p>`}
       </div>
 
+      ${info.bleeding && paused === "grossesse" && html`<div class="mt12"><${Notice} tone="warn" icon="heart" title="Des saignements ?">Pendant une grossesse, ou s'ils sont abondants après un accouchement, appelle ta sage-femme, ton médecin ou la maternité. S'ils sont très abondants ou si tu te sens mal, appelle le 15.<//></div>`}
       ${gap && html`<div class="mt12"><${Notice} tone="info" icon="info">Aucune règle notée depuis plus de 3 mois. Si ce n'est pas un oubli de saisie, parles-en à un professionnel de santé.<//></div>`}
 
       <section class="section">
@@ -186,7 +196,7 @@ export function CycleView({ base }) {
         </div>
       </section>
 
-      <section class="section">
+      ${!paused && html`<section class="section">
         <${SectionHead} title="Ce que tes notes montrent" />
         ${obs
           ? html`<div class="card pad stack" style="--gap:8px">
@@ -197,7 +207,7 @@ export function CycleView({ base }) {
               <p class="xs muted">${`D'après ${plural(obs.cycles, "début de règles noté", "débuts de règles notés")}. Une observation, pas une règle.`}</p>
             </div>`
           : html`<p class="sc-hint">Après deux cycles notés, tu verras ici ce que tes notes montrent. Rien n'est déduit avant.</p>`}
-      </section>
+      </section>`}
 
       ${coach && html`<section class="section">
         <${SectionHead} title=${`Avec ${name}`} />
@@ -218,14 +228,14 @@ export function CycleView({ base }) {
             <span class="sc-set-l">Cycle plutôt régulier${NB}?</span>
             <${Choices} value=${regNow} options=${REGULAR} cols=${3} label="Cycle plutôt régulier ?" onChange=${setReg} />
           </div>
-          <p class="xs muted">${regNow === "oui" ? "Une estimation de la date de tes prochaines règles s'affiche."
+          <p class="xs muted">${paused ? "En ce moment, aucune date n'est estimée." : regNow === "oui" ? "Une estimation de la date de tes prochaines règles s'affiche."
             : regNow === "nsp" ? "Pas d'estimation de date : seulement tes notes. Tu pourras répondre plus tard." : "Pas d'estimation de date : seulement tes notes."}</p>
           <div class="sc-set sc-set-sep">
             <span class="sc-set-l">Afficher sur l'accueil</span>
             <${Toggle} checked=${onHome} label="Afficher le jour du cycle sur l'accueil" onChange=${setHome} />
           </div>
           <p class="xs muted">${onHome
-            ? (info.day ? `Une pastille « Cycle · J${info.day} » en haut de ton accueil.` : "Une pastille avec le jour de ton cycle, en haut de ton accueil.")
+            ? (paused ? "Pas de pastille en ce moment : les jours ne sont pas comptés." : info.day ? `Une pastille « Cycle · J${info.day} » en haut de ton accueil.` : "Une pastille avec le jour de ton cycle, en haut de ton accueil.")
             : "Rien sur ton accueil : ton cycle reste dans cet écran."}</p>
         </div>
         <div class="mt12"><${Button} kind="danger-soft" block icon="pause" onClick=${() => setOffOpen(true)}>Désactiver le suivi<//></div>

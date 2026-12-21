@@ -12,12 +12,12 @@ import { haptic } from "../../lib/haptics.js";
 import { dayKey, weekday, fmtDuration } from "../../lib/dates.js";
 import { LS_PREFIX } from "../../config.js";
 import { plural, pluralWord } from "../../lib/format.js";
-import { clientOf, coachTzOf, SAVED_MINUTES, BILAN_REVIEW_MINUTES } from "../../engine/index.js";
+import { clientOf, coachTzOf, SAVED_MINUTES, BILAN_REVIEW_MINUTES, archiveCheckins } from "../../engine/index.js";
 import { Avatar, Button, IconButton, ProgressBar, Empty } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
 import { useClock, queueOf, pendingOf, useWide, firstNameOf, reducedMotion, useHold } from "./queue-data.js";
-import { checkinOrder, savedMinutes, fmtElapsed, fmtChrono, nextCheckinDay, deNom, isOldBilan, validateBilan } from "./queue-logic.js";
+import { checkinOrder, savedMinutes, fmtElapsed, fmtChrono, nextCheckinDay, deNom, endDot, isOldBilan, validateBilan } from "./queue-logic.js";
 import { activeNowOf } from "./activity-data.js";
 import { clearDraft, saveDraft, replyKey } from "./queue-drafts.js";
 import { CheckinStep } from "./checkin-step.js";
@@ -101,6 +101,8 @@ export function CheckinFlow({ base }) {
   const endedAt = useRef(/** @type {number|null} */ (null));
   const [done, setDone] = useState(/** @type {DoneItem[]} */ (keptDone));
   const [skipped, setSkipped] = useState(/** @type {string[]} */ ([]));
+  /** Bilans archivés sans réponse pendant ce passage : dits à part dans le récap, jamais comptés comme validés (C16). */
+  const [stored, setStored] = useState(0);
   const [est, setEst] = useState(false);
 
   const pendingIds = new Set(pending.map(c => c.id));
@@ -160,10 +162,10 @@ export function CheckinFlow({ base }) {
     // La réponse à sa question est partie : son brouillon (partagé avec la file et le fil de la fiche) s'efface.
     if (answer) clearDraft(w, replyKey(c.clientId));
     setDone(d => [...d.filter(x => x.id !== c.id), { id: c.id, clientId: c.clientId, reply: reply ? reply.kind : null, answered: !!answer }]);
-    const msg = answer
-      ? (!reply ? `Bilan validé, réponse à sa question envoyée à ${first}.` : reply.kind === "vocal" ? `Bilan validé, note vocale et réponse à sa question envoyées à ${first}.`
-        : `Bilan validé, réponses au bilan et à sa question envoyées à ${first}.`)
-      : !reply ? `Bilan ${deNom(first)} validé.` : reply.kind === "vocal" ? `Bilan validé, note vocale envoyée à ${first}.` : `Bilan validé, réponse envoyée à ${first}.`;
+    const msg = endDot(answer
+      ? (!reply ? `Bilan validé, réponse à sa question envoyée à ${first}` : reply.kind === "vocal" ? `Bilan validé, note vocale et réponse à sa question envoyées à ${first}`
+        : `Bilan validé, réponses au bilan et à sa question envoyées à ${first}`)
+      : !reply ? `Bilan ${deNom(first)} validé` : reply.kind === "vocal" ? `Bilan validé, note vocale envoyée à ${first}` : `Bilan validé, réponse envoyée à ${first}`);
     toast(msg, {
       icon: "circle-check", tone: "ok",
       undo: () => {
@@ -173,6 +175,15 @@ export function CheckinFlow({ base }) {
       },
     });
     return true;
+  };
+  /** Range le bilan sans réponse : ni lu, ni validé, aucune minute gagnée. @param {Checkin} c */
+  const archive = c => {
+    const t = Date.now(), first = firstNameOf(w, c.clientId);
+    const token = store.update(`Bilan ${deNom(first)} archivé`, x => archiveCheckins(x, { checkinIds: [c.id] }, t));
+    if (!token) { toast("Ce bilan vient de changer. Réessaie.", { tone: "danger", icon: "triangle-alert" }); return; }
+    haptic("success");
+    setStored(x => x + 1);
+    toast(`Bilan ${deNom(first)} archivé sans réponse.`, { icon: "inbox", tone: "ok", undo: () => { const ok = store.revert(token); if (ok) setStored(x => Math.max(0, x - 1)); return ok; } });
   };
   /** @param {string} id */
   const skip = id => { haptic("tap"); setSkipped(s => (s.includes(id) ? s : [...s, id])); };
@@ -194,7 +205,7 @@ export function CheckinFlow({ base }) {
     body = html`<${CheckinStep} key=${chk.id} w=${w} chk=${chk} client=${client} now=${now} flag=${flagOf(chk.clientId)}
       last=${alive.filter(id => !doneIds.has(id) && !skipped.includes(id)).length === 1} wide=${wide} focus=${done.length + skipped.length > 0}
       onValidate=${(/** @type {CheckinReply|undefined} */ r, /** @type {boolean} */ ai, /** @type {CheckinAnswer|undefined} */ a) => validate(chk, r, ai, a)}
-      onSkip=${() => skip(chk.id)} onOpenClient=${() => nav.go(`${base}/eleve/${encodeURIComponent(chk.clientId)}`)} holding=${hold.holding} />`;
+      onArchive=${() => archive(chk)} onSkip=${() => skip(chk.id)} onOpenClient=${() => nav.go(`${base}/eleve/${encodeURIComponent(chk.clientId)}`)} holding=${hold.holding} />`;
   } else if (finished) {
     const each = /** @type {any} */ (SAVED_MINUTES).bilan_prepare;
     const saved = savedMinutes(done.length, each);
@@ -208,10 +219,11 @@ export function CheckinFlow({ base }) {
         <ul class="ca-ck-people" aria-label="Bilans validés">
           ${done.map(d => { const c = clientOf(w, d.clientId); return html`<li key=${d.id}>
             <${Avatar} person=${c} size="s" />
-            <span class="grow clamp1">${(c && c.firstName) || "Élève"}</span>
+            <span class="grow clamp1">${firstNameOf(w, d.clientId)}</span>
             <span class="xs muted">${d.reply === "vocal" ? "note vocale" : d.reply === "texte" ? "réponse écrite" : d.answered ? "" : "sans réponse"}${d.answered ? `${d.reply ? " + " : ""}réponse à sa question` : ""}</span>
           </li>`; })}
         </ul>
+        ${stored > 0 && html`<p class="small muted text-center">${plural(stored, "bilan archivé", "bilans archivés")} sans réponse.</p>`}
         ${leftSkipped.length > 0 && html`<div class="ca-ck-left">
           <p class="small">${plural(leftSkipped.length, "bilan passé", "bilans passés")}, toujours à valider.</p>
           <${Button} kind="secondary" icon="rotate-ccw" onClick=${() => setSkipped([])}>Reprendre<//>

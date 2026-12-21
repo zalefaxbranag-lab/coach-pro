@@ -84,7 +84,7 @@ const raises = w => (w.decisions || []).filter(d => d.clientId === "julie" && d.
 test("C06 : jours changés un dimanche soir : les semaines d'avant gardent leurs jours, rien n'est manqué ni inventé", () => {
   const w = live(base(), "2026-11-16");
   const now = T("2026-11-15", 20);
-  const before = E.streakWeeks(/** @type {any} */ (E.agendaFor(w, "julie", now)));
+  const before = E.regularWeeks(w, "julie", now).weeks;
   assert.equal(before, 5);
   const y = E.syncWorld(edit(w, p => { p.schedule = { mode: "fixe", days: [2, 4, 6] }; }, now), T("2026-11-16", 9));
   const p = E.programFor(y, "julie");
@@ -94,7 +94,7 @@ test("C06 : jours changés un dimanche soir : les semaines d'avant gardent leurs
   const ag = E.agendaFor(y, "julie", T("2026-11-16", 9));
   assert.ok(ag);
   assert.deepEqual(ag.days.filter(d => d.status === "manquee"), []);
-  assert.ok(E.streakWeeks(ag) >= before, "la série continue");
+  assert.ok(E.regularWeeks(y, "julie", T("2026-11-16", 9)).weeks >= before, "la série continue");
   assert.equal((y.decisions || []).filter(d => /^seance_/.test(d.kind)).length, 0, "aucun reçu inventé");
   assert.deepEqual(E.plannedIn(/** @type {any} */ (E.clientOf(y, "julie")), p, E.daysOf(y, "julie"), "2026-11-09", "2026-11-15", "2026-11-16"), { planned: 3, missed: [] });
   // Le nouveau planning vaut pour la suite.
@@ -145,7 +145,7 @@ test("C15 : la séance du lundi faite le mardi compte : rien de « pas faite »,
   const c = E.clientOf(w, "julie"), p = E.programFor(w, "julie");
   assert.ok(c && p);
   assert.deepEqual(E.plannedIn(c, p, E.daysOf(w, "julie"), "2026-11-16", "2026-11-22", "2026-11-23"), { planned: 3, missed: [] });
-  assert.ok(E.streakWeeks(ag) >= 6);
+  assert.ok(E.regularWeeks(w, "julie", T("2026-11-23", 9)).weeks >= 6);
   // Le compteur de la semaine, en cours de semaine : 2 sur 3, jamais « 2 séances faites (1 prévue) ».
   const thu = train(train(E.syncWorld(w0, T("2026-11-17", 12)), "2026-11-17", { sessionId: a?.sessionId }), "2026-11-18");
   assert.equal(E.weekGoal(thu, "julie", T("2026-11-19", 9)).text, "2 séances sur 3");

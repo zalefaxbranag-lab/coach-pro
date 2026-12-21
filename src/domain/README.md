@@ -18,14 +18,15 @@ dossier passé à `--test` comme un module). Types : `tsc -p .`.
 
 ## exercises.js
 
-`EXERCISES` : 178 exercices (salle, maison, extérieur), noms français usuels, ids ascii kebab-case **stables**.
+`EXERCISES` : 187 exercices (salle, maison, extérieur), noms français usuels, ids ascii kebab-case **stables**.
 
 ```js
 /** @typedef {{ id, name, aliases:string[], region:'haut'|'bas'|'tronc'|'cardio'|'mobilite', pattern, equipment:string[],
  *  unit:'reps'|'sec'|'m', load:'charge'|'poids_du_corps'|'aucune', incrementKg, zones:string[], alternatives:string[], cue? }} Exercise */
 ```
 
-- `zones` : zones **sollicitées**, la principale en premier (sert à « douleur sur une zone sollicitée »).
+- `zones` : zones **sollicitées**, la principale en premier (sert à « douleur sur une zone sollicitée ») : ce qui travaille, et
+  ce qui encaisse (une course ou un saut : genou, cheville, mollet, pied).
 - `incrementKg` : 2,5 bas du corps barre/machine ; 2 haltères, kettlebell, poulie et barre haut du corps ;
   1 isolation (bras, élévations, arrière d'épaule) et développé militaire ; 0 sans charge.
 - `alternatives` : 2 à 4 ids existants ; au moins une ménage la zone principale quand un exercice du même
@@ -45,6 +46,12 @@ dossier passé à `--test` comme un module). Types : `tsc -p .`.
 | `defaultPrescription(id)` | prescription de départ pour un ajout **manuel** dans l'éditeur (jamais pour un import) |
 | `normText(s)` | normalisation de comparaison (minuscules, sans accents, ponctuation → espaces) |
 | `EQUIPMENT`, `REGIONS` | `[{id, label}]` pour les filtres et l'accueil solo |
+
+## effort.js
+
+Ce que demande un exercice (VE-02) : `effortOf(id)` de 1 (doux) à 5 (exigeant), `impactOf(id)` de 0 (aucun choc) à 2 (sauts,
+sprints), et `noHarder(to, from)` : `to` ne demande pas plus que `from`, et n'a pas plus de chocs. Un exercice ajouté à la
+bibliothèque doit y avoir sa ligne (vérifié par les tests) ; sans elle, il compte comme exigeant.
 
 ## program.js
 
@@ -92,7 +99,7 @@ ou `m`) / `restSec` ; `mobilite` → `minutes` facultatif ; `texte` → `text`.
 
 ## templates.js
 
-`TEMPLATES` (8 modèles, `version: 1`, `updatedAt: 0`, `source: {kind:'bibliotheque'}`) et `getTemplate(id)`.
+`TEMPLATES` (9 modèles, `version: 1`, `updatedAt: 0`, `source: {kind:'bibliotheque'}`) et `getTemplate(id)`.
 Ids des séances/blocs/exercices dérivés de la position : `tpl-…-s1`, `tpl-…-s1-b2`, `tpl-…-s1-b2-i3`.
 
 | id | Niveau | Planning |
@@ -102,7 +109,8 @@ Ids des séances/blocs/exercices dérivés de la position : `tpl-…-s1`, `tpl-�
 | `tpl-haut-bas` | complet | fixe lun, mar, jeu, ven |
 | `tpl-seche-expert` | expert | fixe lun, mar, jeu, ven, sam (4 muscu + intervalles, RIR, tempos) |
 | `tpl-renfo-coureur` | complet | souple 2/sem (circuits, gainage, unilatéral, pliométrie légère) |
-| `tpl-force-5x5` | expert | fixe lun, mer, ven (A/B en alternance, % du max) |
+| `tpl-force-5x5` | expert | fixe lun, mer, ven (A/B en alternance) |
+| `tpl-force-pourcent` | expert | fixe lun, mer, ven (4 semaines, 12 séances, charges en % du max : `src/engine/max.js`) |
 | `tpl-perte-poids-circuit` | complet | souple 3/sem (EMOM, AMRAP, intervalles) |
 | `tpl-mobilite-sante` | essentiel | souple 2/sem |
 

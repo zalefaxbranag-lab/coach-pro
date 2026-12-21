@@ -23,6 +23,7 @@ import {
 import { WELCOME_MAX, defaultWelcome } from "../shared/invite-link.js";
 import { InviteShare } from "./invite-share.js";
 import { nb } from "./activity-data.js";
+import { countRule } from "./money-words.js";
 
 /** @typedef {import("./invite-data.js").InviteForm} InviteForm */
 /** @typedef {import("../../lib/types.js").Coach} Coach */
@@ -178,7 +179,8 @@ function InviteForm({ base }) {
                     <${Input} value=${priceRaw} onInput=${onPrice} inputMode="decimal" placeholder="120" label=${`${priceLabel} en euros`} enterKeyHint="done" />
                   <//>
                 </div>
-                <span class="small muted">${f.formula === "mensuel" ? `Première échéance le jour où ${who} commence, puis chaque mois. Rien n'est dû avant.` : f.formula === "forfait" ? `${plural(f.sessions, "séance")} pour ${eur(f.price)}, à payer le jour où ${who} commence. Tu le suis dans Activité.` : "Chaque séance faite est à payer. Tu le suis dans Activité."}</span>
+                <span class="small muted">${nb(f.formula === "mensuel" ? `Première échéance le jour où ${who} commence, puis chaque mois. Rien n'est dû avant.`
+                  : `${f.formula === "forfait" ? `${plural(f.sessions, "séance")} pour ${eur(f.price)}, à payer le jour où ${who} commence. ` : ""}${countRule(f.formula, f.format, { who, demo: true })}`)}</span>
               </div>
               <div class="field">
                 <span class="label" id="cc-inv-food">Suivi des repas</span>

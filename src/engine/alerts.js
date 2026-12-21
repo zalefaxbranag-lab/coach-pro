@@ -5,6 +5,7 @@
  * consentement « forme » (c'est l'élève qui appuie sur le bouton qui prévient son coach).
  */
 import { isNum } from "./util.js";
+import { deNom } from "./words.js";
 import { needsClearance, clearanceIds } from "../domain/health.js";
 
 /** @typedef {import("../lib/types.js").Day} Day */
@@ -80,7 +81,7 @@ export function alertEventText(kind, during, coach, first, note, reached = true)
   const head = `${SIGNALED[kind]}${during ? " pendant la séance : séance arrêtée" : ""}.`;
   const help = kind === "idees_noires" ? " Le 3114 répond 24 h/24, gratuitement." : "";
   const sent = reached ? ` Alerte transmise à ${coach}.` : ` Démo : cette alerte ne part pas de ce téléphone. Préviens ${coach} toi-même (SMS ou appel).`;
-  return `${head}${sent}${help}${note ? ` Note de ${first} : « ${note} »` : ""}`;
+  return `${head}${sent}${help}${note ? ` Note ${deNom(first)} : « ${note} »` : ""}`;
 }
 
 /** Titre de la carte Sécurité : « Julie a signalé un malaise ». @param {AlertKind} kind @param {string} first */

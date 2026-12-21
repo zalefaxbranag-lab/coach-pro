@@ -61,6 +61,11 @@ export function deNom(first) {
   const f = (first || "").trim();
   return /^[aeiouyhàâäéèêëîïôöùûüœæ]/i.test(f) ? `d'${f}` : `de ${f}`;
 }
+/**
+ * « d'Extension thoracique », « de Hip thrust », « de Y-T-W » : un nom d'exercice après « à la place », « au lieu ». Le h des
+ * noms de la bibliothèque (haussements, hip thrust) ne s'élide pas, ni le y. @param {string} name
+ */
+export const deEx = name => (/^[aeiouàâäéèêëîïôöùûüœæ]/i.test((name || "").trim()) ? `d'${name.trim()}` : `de ${(name || "").trim()}`);
 /** « à Antoine ». @param {string} first */
 export const aNom = first => `à ${(first || "").trim()}`;
 
@@ -98,6 +103,17 @@ export function momentTxt(ts, now, tz) {
   if (n === 1) return `hier${h >= 18 || h < 4 ? " soir" : ""}, ${t}`;
   if (n < 7) return dayName(wdn(dn(a)));
   return `${n} jours`;
+}
+
+/**
+ * Moment passé d'un signal, toujours avec son heure : « ce matin, 8 h 40 », « hier soir, 21 h 30 », « vendredi à 18 h 12 »,
+ * « le 1er janv. à 18 h 12 » (une alerte lue trois jours après dit encore quand).
+ * @param {number} ts @param {number} now @param {string} tz
+ */
+export function whenTxt(ts, now, tz) {
+  const a = dayKeyOf(ts, tz), n = gap(a, dayKeyOf(now, tz));
+  if (n <= 1) return momentTxt(ts, now, tz);
+  return `${n < 7 ? dayName(wdn(dn(a))) : `le ${fmtDM(a)}`} à ${fmtTime(ts, tz)}`;
 }
 
 /** « il y a 3 jours », « hier », « aujourd'hui » pour une clé de jour. @param {string} key @param {string} today */

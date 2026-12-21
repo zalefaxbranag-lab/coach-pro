@@ -775,16 +775,17 @@ J("C08", "coach", "File « À traiter » : féliciter un record", {}, async t =>
   });
 });
 
-J("C09", "coach", "File « À traiter » : absence en présentiel, noter la séance faite avec moi", {}, async t => {
+J("C09", "coach", "File « À traiter » : séance en présentiel pas notée, noter la séance faite avec moi", {}, async t => {
   await t.enterCoach();
   let first = "", used0 = 0, coach0 = 0;
-  await t.step("carte Activité « n'est pas venue » → « noter la séance »", async () => {
-    const c = t.card(/n'est pas venue?/);
-    await c.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("aucune carte d'absence en présentiel"); });
-    first = ((await textOf(c)).match(/(\S+) n'est pas venue?/) || [])[1] || "";
+  await t.step("carte « séance de … pas notée » (jamais « n'est pas venue ») → « Séance faite : la noter »", async () => {
+    const c = t.card(/ : séance .* pas notée/);
+    await c.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("aucune carte de séance en présentiel pas notée"); });
+    await t.notSee(/n'est pas venue?/, "la file affirme une absence");
+    first = ((await textOf(c)).match(/(\S+) : séance .* pas notée/) || [])[1] || "";
     const b = await t.world((w, f) => { const c = w.clients.find(x => x.firstName === f); return { used: (c.billing || {}).sessionsUsed || 0, coach: Object.values(w.days[c.id] || {}).flatMap(d => d.sessions || []).filter(s => s.by === "coach").length }; }, first);
     used0 = b.used; coach0 = b.coach;
-    await t.tap(/noter la séance/, c);
+    await t.tap(/Séance faite : la noter/, c);
     const s = await t.sheetOpen(/Séance faite avec moi/);
     await t.see(/décomptée du forfait/);
     await t.tap(/^Noter la séance$/, s);
@@ -793,7 +794,7 @@ J("C09", "coach", "File « À traiter » : absence en présentiel, noter la séa
   });
   await t.step("carte partie ; séance et forfait enregistrés", async () => {
     await t.reload();
-    await t.notSee(new RegExp(`${first} n'est pas venue?`), "la carte d'absence revient");
+    await t.notSee(new RegExp(`${first} : séance .* pas notée`), "la carte de la séance pas notée revient");
     const r = await t.saved("demo", (w, f) => {
       const c = w.clients.find(x => x.firstName === f);
       const days = Object.values(w.days[c.id] || {});
@@ -3339,7 +3340,7 @@ J("E19", "élève", "Novice prudente : « oui » à la poitrine, « je ne sais p
   await t.step("avant la séance : séance légère (marche et mobilité), sans « séance normale quand même »", async () => {
     await t.tap(/^Commencer$/);
     await t.see(/Séance légère/);
-    await t.see(/Marche ou vélo tranquille/);
+    await t.see(/Marche tranquille/); // genou à ménager : pas de vélo (VE-05)
     await t.notSee(/Faire la séance normale quand même/, "on peut forcer une séance normale sans feu vert");
     await t.see(/Feu vert médical en attente/);
     await t.shot("3-avant-seance");
@@ -3360,7 +3361,7 @@ J("E19", "élève", "Novice prudente : « oui » à la poitrine, « je ne sais p
   });
   await t.step("la séance redevient normale", async () => {
     await t.tap(/^Commencer$/);
-    await t.notSee(/Marche ou vélo tranquille/, "la séance reste en version douce après le feu vert");
+    await t.notSee(/Marche (?:ou vélo )?tranquille/, "la séance reste en version douce après le feu vert");
     await t.notSee(/Feu vert médical en attente/);
   });
   await t.step("Léa : la fiche santé dit « feu vert déclaré », « ne sait pas » est marqué, le fil le raconte", async () => {
@@ -3468,7 +3469,7 @@ J("E20", "élève", "Douleur suivie le lendemain : « Ton genou aujourd'hui ? »
     const p = await t.world(w => { const d = w.days[w.me.clientId]; const k = Object.keys(d).sort().pop(); return { k, pain: d[k].readiness && d[k].readiness.pain }; });
     const pl = await planNow(t);
     ok(p.k === pl.date && p.pain && p.pain.zone === "genou" && p.pain.score === 5, `douleur du jour : ${JSON.stringify(p)}`);
-    if (pl.kind === "seance") ok(pl.mode === "prudente" || /peu sollicitée/.test(pl.modeWhy), `séance après « Pareil » : ${pl.mode} (${pl.modeWhy})`);
+    if (pl.kind === "seance") ok(pl.mode === "prudente" || /aucun exercice ne l[ea]s? sollicite/.test(pl.modeWhy), `séance après « Pareil » : ${pl.mode} (${pl.modeWhy})`);
     else await t.see(/ménage la zone/);
     await t.shot("2-pareil");
   });
@@ -4212,6 +4213,53 @@ async function otherSessionId(t) {
     return other ? other.id : "";
   }, t.base);
 }
+
+J("S06", "solo", "Julie continue sans Léa : « Mon profil » montre la cible que Léa avait fixée, elle la recalcule, change d'objectif et passe en Essentiel ; tout reste après rechargement, un « Annuler » rend tout (VE-15)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  const P = t.page;
+  await t.step("cible de 1 400 kcal fixée par Léa ; Julie arrête son suivi et continue seule", async () => {
+    await P.evaluate(`(async () => {
+      const E = await import(${JSON.stringify(`${t.base}src/engine/index.js`)}), S = (await import(${JSON.stringify(`${t.base}src/lib/store.js`)})).store;
+      S.update("Cible de Léa", w => E.updateClient(w, { clientId: "julie", patch: { nutrition: "calories", targets: { kcal: 1400, protein: 100 } } }, Date.now()));
+    })()`);
+    await t.tap(/^Moi$/);
+    await t.tap(/Arrêter mon suivi avec Léa/);
+    const s = await t.sheetOpen(/Arrêter/);
+    await s.getByRole("button", { name: /^(?:Arrêter|Continuer)/ }).last().click();
+    await P.waitForFunction(() => location.hash.startsWith("#/solo"), null, { timeout: 12000 }).catch(() => { throw new Check("l'espace solo ne s'ouvre pas"); });
+    await t.settle();
+  });
+  await t.step("Moi › Mon profil : la cible gardée se voit, « Recalculer » dit la nouvelle", async () => {
+    await t.tap(/^Moi$/);
+    await t.tap(/^Mon profil/);
+    const s = await t.sheetOpen(/^Mon profil$/);
+    await t.see(/Ta cible reste : 1 [\d]{3} kcal par jour/);
+    await s.getByRole("button", { name: "Recalculer", exact: true }).click();
+    await t.see(/Ta cible : [12] \d{3} kcal par jour, en moyenne sur la semaine\. Calculée d'après ton poids/);
+    await s.getByRole("button", { name: "Force", exact: true }).click();
+    await s.getByRole("button", { name: "Essentiel", exact: true }).click();
+    await t.shot("mon-profil");
+    await t.tap(/^Enregistrer$/, s);
+    await t.toast(/^Profil enregistré\./);
+    await t.see(/Essentiel · Force · calories suivies/);
+  });
+  await t.step("enregistré : après rechargement, plus de cible du coach", async () => {
+    await t.reload("solo");
+    const me = await t.world(w => { const c = w.clients[0]; return { level: c.level, goal: c.goal.type, targets: c.targets || null }; });
+    ok(me.level === "essentiel" && me.goal === "force" && !me.targets, `profil enregistré : ${JSON.stringify(me)}`);
+  });
+  await t.step("encore un changement, puis « Annuler » : tout revient", async () => {
+    await t.tap(/^Moi$/);
+    await t.tap(/^Mon profil/);
+    const s = await t.sheetOpen(/^Mon profil$/);
+    await s.getByRole("button", { name: "Rien", exact: true }).click();
+    await t.tap(/^Enregistrer$/, s);
+    await t.see(/sans suivi des repas/);
+    await t.undoToast(/^Profil enregistré\./);
+    await t.see(/calories suivies/);
+  });
+});
 
 J("E45", "élève", "Élève invitée par lien (rien ne part chez le coach) : douleur 5/10 avec une note, séance arrêtée, puis malaise ; jamais « est au courant », « envoyé », « Alerte envoyée » ; dans la démo partagée, les phrases vraies restent", {}, async t => {
   let inv;
@@ -5405,8 +5453,8 @@ J("C33", "coach", "Invitation comptée à l'arrivée, aperçu sans effet, forfai
   });
   await t.step("absence de Sophie décomptée : la file, Activité, le renouvellement et la fiche disent la même chose", async () => {
     await t.tap(/^À traiter/);
-    const card = t.page.locator(".ca-qwrap").filter({ hasText: /Sophie/ }).filter({ hasText: /pas venue|pas de séance notée/ }).first();
-    await card.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("pas de carte d'absence de Sophie dans la file"); });
+    const card = t.page.locator(".ca-qwrap").filter({ hasText: /Sophie/ }).filter({ hasText: /séance .* pas notée/ }).first();
+    await card.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("pas de carte de séance pas notée de Sophie dans la file"); });
     ok(/2 séances restantes sur 10/.test(await textOf(card)), `carte d'absence : ${(await textOf(card)).replace(/\s+/g, " ").slice(0, 220)}`);
     if (!(await card.getByRole("button", { name: /Décompter du forfait/ }).count())) await card.click().catch(() => {});
     await t.tap(/^Décompter du forfait$/);
@@ -6059,6 +6107,352 @@ J("C38", "coach", "Un mois de pause pour Julie : la feuille dit que son programm
     await t.see(/Séance de reprise : un peu plus légère que d'habitude/);
     const log = await t.world(w => { const d = w.days.julie["2027-01-20"]; const l = d && d.sessions[0]; return l ? { mode: l.mode, days: l.reprise && l.reprise.days } : null; });
     ok(log && log.mode === "prudente" && log.days >= 28, `journal de la séance : ${JSON.stringify(log)}`);
+  });
+});
+
+/**
+ * Fait vivre un élève par le moteur, sans l'écran : ses séances des jours `days` à 18 h, comme prévu, avec les valeurs que
+ * `how(it, s, range)` change (fonction, exécutée dans la page). L'horloge de la page ne bouge pas : la régler ensuite.
+ * @param {any} t @param {string} id @param {string[]} days @param {Function} [how]
+ */
+async function liveDays(t, id, days, how = () => ({})) {
+  const n = await t.page.evaluate(`(async () => {
+    const at = m => import(${JSON.stringify(t.base)} + m);
+    const E = await at("src/engine/index.js"), { store } = await at("src/lib/store.js"), { getExercise } = await at("src/domain/exercises.js"), { tsAt } = await at("src/lib/dates.js");
+    const how = ${how.toString()}, id = ${JSON.stringify(id)};
+    let n = 0;
+    for (const k of ${JSON.stringify(days)}) {
+      const t0 = tsAt(k, 18, 0, "Europe/Paris");
+      store.update("Séance (parcours)", w0 => {
+        let w = E.syncWorld(w0, t0);
+        const today = E.todayFor(w, id, t0);
+        if (!today || today.kind !== "seance" || today.optional) return w;
+        w = E.startSession(w, { clientId: id, id: "jr_" + k }, t0);
+        const plan = E.todayFor(w, id, t0 + 1000), p = E.programFor(w, id);
+        const items = new Map(p.sessions.flatMap(s => s.blocks.flatMap(b => b.items || [])).map(i => [i.id, i]));
+        let i = 0;
+        for (const it of plan.items) {
+          const r = items.get(it.itemId) && items.get(it.itemId).reps, ex = getExercise(it.exerciseId);
+          const loads = !!ex && ex.load === "charge" && ex.unit === "reps";
+          w = E.logSets(w, { clientId: id, sets: it.sets.map(s => ({ itemId: it.itemId, exerciseId: it.exerciseId, set: s.set, reps: s.reps, kg: s.kg, sec: s.sec, m: s.m, feel: "correct", ...how({ ...it, loads }, s, Array.isArray(r) ? r : null) })) }, t0 + ++i * 60000);
+        }
+        n++;
+        return E.finishSession(w, { clientId: id, rpe: 6 }, t0 + 3600000);
+      });
+    }
+    return n;
+  })()`);
+  await t.idle();
+  return n;
+}
+/** Les sept jours de la semaine affichée dans la fiche (« lun. 21 déc. Séance B Faite »). */
+const weekRows = t => t.page.evaluate(() => [...document.querySelectorAll("ul.ca-agenda > li")].filter(li => /** @type {HTMLElement} */ (li).offsetParent)
+  .map(li => /** @type {HTMLElement} */ (li).innerText.replace(/[\u00a0\u202f]/g, " ").replace(/\s+/g, " ").trim()));
+
+J("C40", "coach", "Le coach retire un exercice pendant que Julie fait sa séance : elle la finit telle qu'elle l'a commencée, rien ne disparaît sous ses doigts ; le changement vaut dès la suivante, comme le dit le fil (C12)", { key: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  const P = t.page;
+  let left = "";
+  await t.step("Julie commence sa séance du jour et note une série", async () => {
+    await startToday(t);
+    await t.tap(/^Tout cocher$/);
+    await nextExercise(t);
+    await t.page.locator(".sa-dock .sa-do").first().click();
+    const r = await t.world(w => {
+      const c = w.clients.find(x => x.id === "julie"), p = w.programs.find(x => x.id === c.programId), l = w.days.julie["2026-12-21"].sessions[0];
+      const s = p.sessions.find(x => x.id === l.sessionId), items = s.blocks.flatMap(b => b.items || []);
+      return { session: s.name, last: items[items.length - 1].name, sets: l.sets.length };
+    });
+    left = r.last;
+    ok(r.sets >= 1 && left, `séance commencée : ${JSON.stringify(r)}`);
+  });
+  await t.step("chez Léa : le dernier exercice de cette séance est supprimé du programme de Julie, enregistré", async () => {
+    await t.toCoach();
+    await t.openClient("Julie");
+    await t.ficheTab("Programme");
+    await t.tap(/^Modifier pour Julie$/);
+    await P.waitForFunction(() => /#\/coach\/programme\//.test(location.hash), null, { timeout: 8000 }).catch(() => { throw new Check("l'éditeur ne s'ouvre pas"); });
+    await t.settle();
+    const open = P.getByRole("button", { name: new RegExp(`^${reEsc(left)} : `) }).locator("visible=true").first();
+    if (!(await open.isVisible().catch(() => false))) await t.tap(/^(?:Déplier|Ouvrir).*Séance B/).catch(() => {});
+    await open.click().catch(() => { throw new Check(`« ${left} » introuvable dans l'éditeur`); });
+    await P.getByRole("button", { name: /^Supprimer l'exercice$|^Supprimer$/ }).locator("visible=true").first().click().catch(() => { throw new Check("pas de bouton pour supprimer l'exercice"); });
+    await t.toast(new RegExp(`${reEsc(left)} retiré\\.`));
+    await t.tap(/^Enregistrer$/);
+    await t.toast(/^Enregistré\./);
+    const msg = await t.world(w => w.messages.filter(m => m.clientId === "julie").map(m => m.text).pop());
+    ok(new RegExp(reEsc(left)).test(msg) && /Effet à ta prochaine séance\.$/.test(msg), `message du fil : « ${msg} »`);
+  });
+  await t.step("Julie reprend : l'exercice est toujours dans sa séance, qu'elle finit", async () => {
+    await t.pickStudent("Julie");
+    await t.tap(/^Reprendre/);
+    await P.locator(".sa-head").first().waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("la séance ne reprend pas"); });
+    await t.notSee(/Plus rien à faire dans cette séance/, "la séance s'est vidée sous ses doigts");
+    const r = await P.evaluate(`(async () => {
+      const E = await import(${JSON.stringify(`${t.base}src/engine/index.js`)}), S = (await import(${JSON.stringify(`${t.base}src/lib/store.js`)})).store;
+      const plan = E.todayFor(S.get(), "julie", Date.now());
+      return { names: plan.items.map(i => i.name), open: !!plan.inProgress };
+    })()`);
+    ok(r.open && r.names.includes(left), `séance en cours : ${JSON.stringify(r)}`);
+    await t.shot("seance-intacte");
+  });
+  await t.step("la semaine d'après, l'exercice n'y est plus", async () => {
+    const r = await P.evaluate(`(async () => {
+      const E = await import(${JSON.stringify(`${t.base}src/engine/index.js`)}), S = (await import(${JSON.stringify(`${t.base}src/lib/store.js`)})).store;
+      const w = S.get(), p = E.programFor(w, "julie"), sid = w.days.julie["2026-12-21"].sessions[0].sessionId;
+      const next = E.todayFor(w, "julie", Date.now() + 7 * 864e5, { sessionId: sid, });
+      return next.items.map(i => i.name);
+    })()`);
+    ok(r.length && !r.includes(left), `la séance de la semaine d'après : ${r.join(", ")}`);
+  });
+});
+
+J("C41", "coach", "Jours de Julie changés un jeudi (lundi, mercredi, vendredi → mardi, jeudi, samedi) : lundi et mercredi restent « Faite », mardi n'est pas « Pas faite », la suite prend les nouveaux jours (C06)", { key: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  const P = t.page;
+  await t.step("Julie fait ses séances de lundi et mercredi ; jeudi matin, Léa ouvre son programme", async () => {
+    ok((await liveDays(t, "julie", ["2026-12-21", "2026-12-23"])) === 2, "les deux séances ne sont pas faites");
+    await P.clock.setSystemTime(new Date("2026-12-24T09:30:00+01:00"));
+    await t.reload();
+    await t.openClient("Julie");
+    await t.ficheTab("Programme");
+    await t.tap(/^Modifier pour Julie$/);
+    await P.waitForFunction(() => /#\/coach\/programme\//.test(location.hash), null, { timeout: 8000 }).catch(() => { throw new Check("l'éditeur ne s'ouvre pas"); });
+    await t.settle();
+  });
+  await t.step("Réglages : mardi, jeudi, samedi ; enregistré", async () => {
+    await t.tap(/^Réglages/);
+    const days = P.getByRole("group", { name: "Jours d'entraînement" }).locator("visible=true").first();
+    await days.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("pas de choix des jours"); });
+    for (const d of ["mardi", "jeudi", "samedi", "lundi", "mercredi", "vendredi"]) await days.getByRole("button", { name: d, exact: true }).click();
+    if (await t.sheet().isVisible().catch(() => false)) { await t.tap(/^Terminé$/, t.sheet()); await t.sheetClosed(); }
+    await t.tap(/^Enregistrer$/);
+    await t.toast(/^Enregistré\./);
+    const p = await t.world(w => { const c = w.clients.find(x => x.id === "julie"); return w.programs.find(x => x.id === c.programId).schedule; });
+    ok(JSON.stringify(p.days) === "[2,4,6]", `jours enregistrés : ${JSON.stringify(p)}`);
+  });
+  await t.step("fiche › semaine : rien de « Pas faite », le passé reste vrai ; assiduité et série intactes", async () => {
+    await t.openClient("Julie");
+    await t.ficheTab("Aujourd'hui");
+    const rs = await weekRows(t);
+    ok(rs.length === 7, `semaine : ${rs.join(" | ")}`);
+    ok(/Faite$/.test(rs[0]) && /Faite$/.test(rs[2]), `lundi et mercredi : ${rs[0]} | ${rs[2]}`);
+    ok(!rs.some(r => /Pas faite|Manquée/.test(r)), `un jour passé jugé avec les nouveaux jours : ${rs.join(" | ")}`);
+    ok(/Séance [A-C]/.test(rs[3]) && /Séance [A-C]/.test(rs[5]), `jeudi et samedi : ${rs[3]} | ${rs[5]}`);
+    await P.locator("ul.ca-agenda > li").last().scrollIntoViewIfNeeded().catch(() => {});
+    await t.shot("semaine-apres-changement");
+  });
+  await t.step("côté Julie : aucune séance manquée, la séance du jour est là", async () => {
+    await t.pickStudent("Julie");
+    await t.see(/Commencer/);
+    await t.notSee(/Pas faite|manquée/i, "Julie lit une séance manquée qu'elle n'a jamais eue");
+  });
+});
+
+J("C42", "coach", "Julie fait mardi sa séance de lundi, puis mercredi et vendredi : « 3 séances sur 3 », jamais « pas faite » au bilan ni dans sa semaine (C15, VE-13)", { key: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  const P = t.page;
+  await t.step("lundi sans rien ; mardi, Julie choisit la séance de lundi ; puis mercredi et vendredi", async () => {
+    const n = await P.evaluate(`(async () => {
+      const at = m => import(${JSON.stringify(t.base)} + m);
+      const E = await at("src/engine/index.js"), { store } = await at("src/lib/store.js"), { tsAt } = await at("src/lib/dates.js");
+      const mon = E.todayFor(store.get(), "julie", tsAt("2026-12-21", 18, 0, "Europe/Paris")), sid = mon.sessionId;
+      const t0 = tsAt("2026-12-22", 18, 0, "Europe/Paris");
+      store.update("Séance de lundi, faite mardi", w0 => {
+        let w = E.syncWorld(w0, t0);
+        w = E.startSession(w, { clientId: "julie", sessionId: sid, id: "jr_mardi" }, t0);
+        const plan = E.todayFor(w, "julie", t0 + 1000);
+        let i = 0;
+        for (const it of plan.items) w = E.logSets(w, { clientId: "julie", sets: it.sets.map(s => ({ itemId: it.itemId, exerciseId: it.exerciseId, set: s.set, reps: s.reps, kg: s.kg, sec: s.sec, m: s.m, feel: "correct" })) }, t0 + ++i * 60000);
+        return E.finishSession(w, { clientId: "julie", rpe: 6 }, t0 + 3600000);
+      });
+      return store.get().days.julie["2026-12-22"].sessions.length;
+    })()`);
+    ok(n === 1, "la séance de mardi n'est pas notée");
+    ok((await liveDays(t, "julie", ["2026-12-23", "2026-12-25"])) === 2, "mercredi et vendredi ne sont pas faits");
+    await P.clock.setSystemTime(new Date("2026-12-27T19:30:00+01:00"));
+    await t.reload();
+  });
+  await t.step("sa semaine dans la fiche : trois « Faite », aucun « Pas faite »", async () => {
+    await t.openClient("Julie");
+    await t.ficheTab("Aujourd'hui");
+    const rs = await weekRows(t);
+    ok(rs.filter(r => /Faite/.test(r) && !/Pas faite/.test(r)).length >= 3, `semaine : ${rs.join(" | ")}`);
+    ok(!rs.some(r => /Pas faite|Manquée/.test(r)), `la séance de lundi, faite mardi, est dite « pas faite » : ${rs.join(" | ")}`);
+    await P.locator("ul.ca-agenda > li").last().scrollIntoViewIfNeeded().catch(() => {});
+    await t.shot("semaine-complete");
+  });
+  await t.step("le bilan compte 3 séances sur 3, sans séance « pas faite »", async () => {
+    const c = await P.evaluate(`(async () => {
+      const E = await import(${JSON.stringify(`${t.base}src/engine/index.js`)}), S = (await import(${JSON.stringify(`${t.base}src/lib/store.js`)})).store;
+      const w = S.get(), c = E.weeklyCheckin(E.clientOf(w, "julie"), E.programFor(w, "julie"), E.daysOf(w, "julie"), "2026-12-21", E.rulesOf(w, "julie"), Date.now(), { decisions: w.decisions });
+      return { planned: c.metrics.planned, done: c.metrics.done, missed: c.metrics.missed, text: c.summary ? c.summary.text || c.summary : "" };
+    })()`);
+    ok(c.planned === 3 && c.done === 3 && !c.missed.length, `bilan : ${JSON.stringify(c)}`);
+    ok(/3 séances sur 3/.test(c.text.replace(/\u00a0/g, " ")) && !/pas faite/.test(c.text), `résumé : « ${c.text} »`);
+  });
+});
+
+J("C43", "coach", "« Mon accord » pour Julie pendant deux semaines : une seule hausse par exercice dans la file, jamais la même deux fois ; en repassant à « Automatique », celles qui attendaient s'appliquent, rien ne reste bloqué (C09, C10)", { key: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  const P = t.page;
+  const card = () => P.getByRole("radiogroup", { name: "Montée des charges pour Julie" }).or(P.getByRole("group", { name: "Montée des charges pour Julie" })).locator("visible=true").first();
+  const setRule = async (/** @type {string} */ name) => {
+    await t.openClient("Julie");
+    await t.ficheTab("Programme");
+    const g = card();
+    await g.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("pas de réglage « Montée des charges » dans la fiche"); });
+    await g.scrollIntoViewIfNeeded();
+    await g.getByRole("radio", { name }).or(g.getByRole("button", { name })).first().click();
+  };
+  const queueTitles = () => P.evaluate(`(async () => {
+    const E = await import(${JSON.stringify(`${t.base}src/engine/index.js`)}), S = (await import(${JSON.stringify(`${t.base}src/lib/store.js`)})).store;
+    return E.queue(S.get(), Date.now()).filter(c => c.clientId === "julie").map(c => c.title.replace(/\\s/g, " "));
+  })()`);
+  const raises = () => t.world(w => w.decisions.filter(d => d.clientId === "julie" && d.family === "progression" && d.status === "proposee").map(d => ({ item: d.data.itemId, title: d.title, date: d.data.date })));
+  await t.step("fiche de Julie : « Mon accord » ; elle fait six séances en deux semaines", async () => {
+    await setRule("Mon accord");
+    await t.toast(/^Les hausses de charge de Julie te seront proposées\./);
+    const days = ["2026-12-21", "2026-12-23", "2026-12-25", "2026-12-28", "2026-12-30", "2027-01-01"];
+    ok((await liveDays(t, "julie", days, (it, s, r) => (it.loads ? { reps: r ? r[1] : s.reps } : {}))) === 6, "les six séances ne sont pas faites");
+    await P.clock.setSystemTime(new Date("2027-01-04T09:30:00+01:00"));
+    await t.reload();
+  });
+  let first = "";
+  await t.step("dans la file : une hausse par exercice, celle de la dernière séance", async () => {
+    const list = await raises();
+    ok(list.length >= 3, `hausses proposées : ${JSON.stringify(list)}`);
+    ok(new Set(list.map(x => x.item)).size === list.length, `la même hausse proposée deux fois : ${list.map(x => `${x.title} (${x.date})`).join(" | ")}`);
+    first = list[0].title;
+    // La file est longue deux semaines plus tard (toute la démo a vieilli) : la carte se lit dans la file du moteur.
+    const cards = await queueTitles();
+    ok(cards.some(c => c === `${list.length} hausses de charge pour Julie`), `cartes de Julie : ${cards.join(" | ")}`);
+  });
+  await t.step("« Automatique » : les hausses en attente s'appliquent, la prochaine séance les montre", async () => {
+    await setRule("Automatique");
+    await t.toast(/^Les hausses de charge de Julie s'appliquent seules\./);
+    ok(!(await raises()).length, "des hausses attendent encore un accord que plus personne n'a à donner");
+    ok(!(await queueTitles()).some(c => /hausses? de charge pour Julie/.test(c)), "la carte des hausses reste dans la file");
+    await t.pickStudent("Julie");
+    await t.notSee(/en attendant son accord/, "Julie attend encore un accord");
+    ok(!!first, "aucune hausse vue");
+  });
+});
+
+J("E62", "élève", "Débutante qui valide tout « sans poids » : au bout de deux séances qui passent, l'app propose le premier poids et dit pourquoi, sans jargon ; sans matériel, jamais de kilos (VE-15)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  const P = t.page;
+  await t.step("Nina (Essentiel) reçoit le programme « Full body débutant » et fait deux semaines sans aucun poids", async () => {
+    await P.evaluate(`(async () => {
+      const E = await import(${JSON.stringify(`${t.base}src/engine/index.js`)}), S = (await import(${JSON.stringify(`${t.base}src/lib/store.js`)})).store;
+      S.update("Programme de Nina", w => E.updateClient(E.clearHealth(E.assignProgram(w, { templateId: "tpl-fullbody-debutant", clientIds: ["nina"] }, Date.now()), { clientId: "nina", by: "coach" }, Date.now()), { clientId: "nina", patch: { equipment: null } }, Date.now()));
+    })()`);
+    const n = await liveDays(t, "nina", ["2026-12-21", "2026-12-23", "2026-12-25", "2026-12-28", "2026-12-30", "2027-01-01"], (it, s, r) => (it.loads ? { kg: undefined, reps: r ? r[1] : s.reps } : {}));
+    ok(n === 6, `${n} séances faites sur 6`);
+    await P.clock.setSystemTime(new Date("2027-01-04T18:00:00+01:00"));
+    await t.reload();
+  });
+  await t.step("troisième semaine : 2 kg proposés, et pourquoi, dans l'aperçu et pendant la séance", async () => {
+    await t.pickStudent("Nina");
+    await t.tap(/^Commencer$/);
+    await t.see(/Tes séries passent bien sans poids : essaie \d+ kg/, { msg: "douze semaines sans poids : l'app ne propose jamais le premier" });
+    await t.see(/bouteille d'eau d'1,5 L/);
+    await P.getByText(/Tes séries passent bien sans poids/).first().scrollIntoViewIfNeeded().catch(() => {});
+    await t.shot("premier-poids");
+  });
+  await t.step("« Rien de spécial » sous la main : plus aucun kilo dans la séance", async () => {
+    await P.evaluate(`(async () => {
+      const E = await import(${JSON.stringify(`${t.base}src/engine/index.js`)}), S = (await import(${JSON.stringify(`${t.base}src/lib/store.js`)})).store;
+      S.update("Matériel de Nina", w => E.updateClient(w, { clientId: "nina", patch: { equipment: ["tapis", "chaise", "box", "baton"] } }, Date.now()));
+    })()`);
+    await t.notSee(/\d+ kg/, "des kilos dans une séance sans rien pour charger");
+  });
+});
+
+J("C39", "coach", "Plan de force en « % du max » pour Karim : l'éditeur donne les kilos (80 % de son max), le coach note le vrai max, la fiche et la séance de Karim suivent ; le modèle « Force 5×5 » n'est pas touché", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  const P = t.page;
+  const wide = async () => (await P.locator(".cb-ed.is-wide").count()) > 0;
+  const openSquat = async () => {
+    await P.getByRole("button", { name: /^Squat barre : / }).locator("visible=true").first().click().catch(() => { throw new Check("« Squat barre » introuvable dans l'éditeur"); });
+    if (!(await wide())) return t.sheetOpen(/^Squat barre/);
+    const r = P.locator(".cb-ed-right").first();
+    await r.locator(".cb-panel-title").filter({ hasText: /^Squat barre/ }).first().waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("panneau « Squat barre » non affiché"); });
+    return r;
+  };
+  let est = 0;
+  await t.step("« Modifier pour Karim » › Squat › « % du max » à 80 : les kilos de sa prochaine séance, sur son max estimé", async () => {
+    await t.openClient("Karim");
+    await t.ficheTab("Programme");
+    await t.notSee(/Max de Karim/, "la fiche parle de max alors qu'aucun exercice n'est en %");
+    await t.tap(/^Modifier pour Karim$/);
+    await P.waitForFunction(() => /#\/coach\/programme\//.test(location.hash), null, { timeout: 8000 }).catch(() => { throw new Check("l'éditeur ne s'ouvre pas"); });
+    await t.settle();
+    const s = await openSquat();
+    await s.getByRole("radio", { name: "% du max" }).or(s.getByRole("button", { name: "% du max" })).first().click();
+    const f = s.getByRole("textbox", { name: "Pourcentage du maximum", exact: true }).first();
+    await f.fill("80");
+    const hint = (await textOf(s)).match(/80 % de son max \(([\d,]+) kg, estimé\) : ([\d,]+) kg à la prochaine séance de Karim\./);
+    ok(hint, `pas de charge en kilos sous le pourcentage : « ${(await textOf(s)).match(/Type de charge.{0,200}|Charge.{0,300}/)?.[0] || ""} »`);
+    est = Number(hint[1].replace(",", "."));
+    const kg = Number(hint[2].replace(",", "."));
+    ok(est > 100 && Math.abs(kg - est * 0.8) <= 1.25, `80 % de ${est} kg donné à ${kg} kg`);
+    await t.notSee(/ne se voit pas dans la séance/, "l'éditeur dit encore que le pourcentage ne sert à rien");
+    await t.shot("editeur-pourcent");
+  });
+  await t.step("« Voir les max de Karim » : estimé d'après ses séries ; le coach note 200 kg, tout suit", async () => {
+    await t.tap(/^Voir les max de Karim$/);
+    const s = await t.sheetOpen(/^Max de Karim$/);
+    await t.see(/Estimé à [\d,]+ kg d'après ses séries\./);
+    await s.getByRole("textbox", { name: "Max sur Squat barre", exact: true }).fill("200");
+    await t.see(/80 % : 160 kg/);
+    await t.shot("max-de-karim");
+    await t.tap(/^Enregistrer$/, s);
+    await t.toast(/^Max de Karim enregistrés\. Ses charges suivent dès sa prochaine séance\./);
+    await t.see(/80 % de son max \(200 kg, noté par toi\) : 160 kg à la prochaine séance de Karim\./, { msg: "l'éditeur ne suit pas le max noté" });
+    if (!(await wide())) { await t.tap(/^Terminé$/); await t.sheetClosed(); }
+    await t.tap(/^Enregistrer$/);
+    await t.toast(/^Enregistré\. Karim voit ces changements à sa prochaine séance\./);
+  });
+  await t.step("fiche de Karim : « 80 % du max (160 kg) » et ses max d'un coup d'œil", async () => {
+    await t.openClient("Karim");
+    await t.ficheTab("Programme");
+    await t.see(/Max de Karim/);
+    await t.see(/Squat barre : 200 kg/);
+    await P.locator("li.ca-ses > button.row").first().click();
+    const line = await P.locator("li.ca-item").filter({ hasText: /^Squat barre/ }).first().innerText();
+    ok(/80 % du max \(160 kg\)/.test(line.replace(/[\u00a0\u202f]/g, " ")), `ligne du squat dans la fiche : « ${line} »`);
+    await t.shot("fiche-max");
+  });
+  await t.step("séance de Karim (la semaine d'après, celle-ci est allégée) : 160 kg, et pourquoi", async () => {
+    await t.pickStudent("Karim");
+    const plan = await t.world(w => w.clients.find(c => c.id === "karim").maxes);
+    ok(plan && plan.squat && plan.squat.kg === 200, `max noté : ${JSON.stringify(plan)}`);
+    const text = await P.evaluate(`(async () => {
+      const E = await import(${JSON.stringify(`${t.base}src/engine/index.js`)});
+      const S = (await import(${JSON.stringify(`${t.base}src/lib/store.js`)})).store;
+      const w = S.get(); const p = E.programFor(w, "karim");
+      for (const s of p.sessions) { const x = E.todayFor(w, "karim", Date.now() + 8 * 864e5, { sessionId: s.id }); const it = x && x.items.find(i => i.name === "Squat barre"); if (it) return it.target.why; }
+      return "";
+    })()`);
+    ok(/^80\s%\sde ton max, noté par Léa \(200\skg\) : 160\skg\.$/.test(text), `raison de la charge : « ${text} »`);
+  });
+  await t.step("retour en arrière : max vidé, l'app reprend son estimation", async () => {
+    await t.toCoach();
+    await t.openClient("Karim");
+    await t.ficheTab("Programme");
+    await P.locator(".cc-max-card button.row").first().click();
+    const s = await t.sheetOpen(/^Max de Karim$/);
+    await s.getByRole("textbox", { name: "Max sur Squat barre", exact: true }).fill("");
+    await t.tap(/^Enregistrer$/, s);
+    await t.toast(/^Max de Karim enregistrés\./);
+    await t.see(new RegExp(`Squat barre : ≈ ${String(est).replace(".", ",")} kg`), { msg: "le max vidé ne redevient pas l'estimation" });
   });
 });
 

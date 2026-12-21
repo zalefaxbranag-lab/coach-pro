@@ -8,7 +8,9 @@
  * qui ne pourra pas l'être : il ne promet que ce que « Tout noter » notera.
  * Un autre jour (« hier », « lundi », VE-12) : le texte est lu jour par jour (dictation-days.js), l'aperçu range les lignes
  * par jour, et demande le jour quand il n'est pas sûr ; rien d'un autre jour n'est noté aujourd'hui.
- * Sécurité : `detectDanger` avant toute analyse (écran d'arrêt, aucun appel).
+ * Sécurité : `detectDanger` avant toute analyse (écran d'arrêt, aucun appel). Un mot d'alerte sans signe grave net (« j'ai
+ * la tête qui tourne », « des vertiges ») : la même lecture que le fil et l'assistant (`healthRead`, VE-14), et la même
+ * conduite fixe en tête de l'aperçu, avec « Prévenir {coach} » ; le reste de la dictée se note comme d'habitude.
  */
 import { html, useState, useEffect, useMemo, useRef } from "../../lib/html.js";
 import * as E from "../../engine/index.js";
@@ -19,7 +21,7 @@ import { cap, cleanText, num, plural } from "../../lib/format.js";
 import { NB } from "./settings-words.js";
 import { callAI, aiAvailable } from "../../ai/relay.js";
 import { validateActions, describeAction } from "../../ai/actions.js";
-import { localDictee } from "../../ai/fallback.js";
+import { localDictee, healthRead, MALAISE_DO, DOUBT_DO } from "../../ai/fallback.js";
 import { detectDanger } from "../../ai/safety.js";
 import { addDays, fmtLong, partsIn } from "../../lib/dates.js";
 import { TopBar, Button, IconButton, TextArea, Input, Field, Check, Chip, Chips, Notice, AiBadge, Badge, Empty, List, Row, Stepper, Segmented } from "../../ui/components.js";
@@ -29,17 +31,18 @@ import { useToast, useStopScreen } from "../../ui/screen.js";
 import { dangerAlreadyShown } from "./thread-composer.js";
 import { dicteeCtx } from "./dictation-ctx.js";
 import { applyActionsReport } from "./dictation-apply.js";
+import { doubtOf, stillUnread, DoubtLine } from "./dictation-doubt.js";
 import { getExercise } from "../../domain/exercises.js";
 import { allRejected, byKind, unclearLines, mealFigures, showMealNumbers, DUR_MAX, durScale, durField, durFromField, durHint, switchScale, painsLeft, PAIN_TO_RATE, PAIN_NOT_NOTED } from "./dictation-text.js";
 import { DictMic, appendSaid } from "./dictation-mic.js";
-import { dated, dayGroups, joinReads, ratesOf, splitDays } from "./dictation-days.js";
+import { ctxOn, dated, dayGroups, joinReads, ratesOf, splitDays } from "./dictation-days.js";
 import { DayAsk, DayHead } from "./dictation-day-ui.js";
 import { ofPast, pastWord } from "./past-words.js";
 import { frSpace } from "./thread-model.js";
 import { PainScale } from "./session-ui.js";
 import { painWord } from "./session-plan.js";
 import { LS_PREFIX } from "../../config.js";
-import { coachUnreached } from "./coach-reach.js";
+import { coachUnreached, alertLine } from "./coach-reach.js";
 
 /** @typedef {import("../../lib/types.js").Action} Action */
 /** @typedef {import("./dictation-ctx.js").DicteeCtx} DicteeCtx */
@@ -49,8 +52,9 @@ import { coachUnreached } from "./coach-reach.js";
 /**
  * `note` : l'IA n'a pas répondu, l'analyse locale a pris le relais (dit dans l'aperçu, pas dans un toast qui
  * couvrirait les boutons). `parts` : le texte, jour par jour (chaque action porte le jour du sien, `day`).
+ * `alert` : un mot d'alerte dans le texte (« malaise » : tête qui tourne, vertiges, nausée ; « doute » : souffle court).
  * @typedef {{ text: string, ctx: DicteeCtx, actions: import("./dictation-days.js").DatedAction[], rejected: { raw?: unknown, why: string }[], reply: string,
- *   ai: boolean, label: string, note?: string, parts?: DayPart[] }} Analysis
+ *   ai: boolean, label: string, note?: string, parts?: DayPart[], alert?: 'malaise'|'doute' }} Analysis
  */
 /** Morceaux lus par l'IA dans une même dictée, au plus (un appel par jour dit) ; au-delà, l'analyse du téléphone. */
 const MAX_CALLS = 4;
@@ -164,7 +168,7 @@ export function DictationView({ base, mode = "demo" }) {
   const coachName = coach ? coach.firstName : "";
   /** Téléphone d'un élève invité (EQ-15) : rien ne part d'ici, ni message ni alerte. */
   const unreached = !!coach && coachUnreached(w);
-  const who = coach ? `L'assistant de ${coachName}` : "Ton assistant";
+  const who = coach ? `L'assistant ${E.deNom(coachName)}` : "Ton assistant";
   const showNums = showMealNumbers(me);
   // Brouillon : l'aperçu laissé en route (même élève, même visite), sinon le texte gardé sur le téléphone.
   const kept = useMemo(() => (me && KEPT && KEPT.clientId === me.id && Date.now() - KEPT.at < DRAFT_TTL ? KEPT : null), []);
@@ -185,6 +189,8 @@ export function DictationView({ base, mode = "demo" }) {
   const [edit, setEdit] = useState(/** @type {number|null} */ (null));
   /** Jour à choisir pour ces lignes (VE-12). `then` : demandé par « Tout noter », qui suit. */
   const [asking, setAsking] = useState(/** @type {{ ids: number[], then?: boolean }|null} */ (null));
+  /** Le coach vient d'être prévenu du malaise dicté. */
+  const [told, setTold] = useState(false);
   const ac = useRef(/** @type {AbortController|null} */ (null));
   const alive = useRef(true);
   const scroller = useRef(/** @type {HTMLDivElement|null} */ (null));
@@ -216,6 +222,10 @@ export function DictationView({ base, mode = "demo" }) {
   const toRate = useMemo(() => (res && (phase === "preview" || phase === "done") ? ratesOf(res) : []), [res, phase]);
 
   if (!me) return html`<div class="scroll sb-dict-scroll"><${TopBar} title="Dis-moi ce que tu as fait" fallback=${base} /><div class="page"><${Empty} icon="user" title="Profil introuvable" /></div></div>`;
+
+  /** Chiffre étonnant (« 56 kg, vraiment ? ») : la question des écrans, sur la ligne, décochée d'office (VE-11).
+   * @param {any} a @param {DicteeCtx} c */
+  const ask = (a, c) => doubtOf(a, { w, clientId: me.id, ctx: ctxOn(a, c), numbers: showNums });
 
   /** Analyse locale (repli honnête). @param {string} t @param {DicteeCtx} ctx @returns {Analysis|null} */
   const local = (t, ctx) => {
@@ -274,9 +284,16 @@ export function DictationView({ base, mode = "demo" }) {
     if (got.some(g => !g || typeof g === "string")) { setPhase("input"); return; }
     let a = joinReads(t, ctx, parts, /** @type {Analysis[]} */ (got), cut.plain && !late);
     a = solo(a);
-    a = { ...a, actions: /** @type {any[]} */ (byKind(/** @type {any[]} */ (a.actions))) };
+    // Mot d'alerte (VE-14) : la conduite passe en tête de l'aperçu, et la phrase n'est pas « pas comprise ».
+    const heard = healthRead(t);
+    const alert = heard && heard.kind === "alerte" ? (heard.malaise ? "malaise" : "doute") : undefined;
+    const rejected = stillUnread(a.rejected, a.actions, { w, clientId: me.id, ctx, numbers: showNums });
+    a = { ...a, actions: /** @type {any[]} */ (byKind(/** @type {any[]} */ (a.actions))), rejected,
+      ...(alert ? { alert, rejected: rejected.filter(r => !heardAlert(r)), reply: a.ai && a.actions.length ? a.reply : "" } : {}) };
     setRes(a);
-    setChecked(a.actions.map(() => true));
+    setTold(false);
+    const ok = a.actions.map(x => !ask(x, ctx));
+    setChecked(ok);
     setPhase("preview");
     haptic("tick");
   };
@@ -299,7 +316,7 @@ export function DictationView({ base, mode = "demo" }) {
     const token = store.update("Dictée notée", x => {
       const r = applyActionsReport(x, ctx, acts, t);
       if (!report) report = r;
-      return r.world;
+      return E.noteSaid(r.world, { clientId: me.id, text: res.text, priv: true }, t); // grossesse dite ici (VE-07)
     });
     const rep = /** @type {ApplyReport} */ (report || applyActionsReport(store.get(), ctx, [], t));
     setDone({ report: rep, token });
@@ -376,11 +393,27 @@ export function DictationView({ base, mode = "demo" }) {
     const a = v.ok[0] ? { ...v.ok[0], ...(was.day ? { day: was.day } : {}), ...(was.moment ? { moment: was.moment } : {}) } : null;
     if (!a) { toast("Chiffres impossibles : vérifie-les.", { tone: "danger" }); return; }
     setRes({ ...res, actions: res.actions.map((x, j) => (j === i ? a : x)) });
-    setChecked(cs => cs.map((c, j) => (j === i ? true : c)));
+    setChecked(cs => cs.map((c, j) => (j === i ? !ask(a, res.ctx) : c)));
     setEdit(null);
     haptic("success");
   };
   const cancel = () => { if (ac.current) ac.current.abort(); };
+  /** Prévenir le coach d'un malaise dicté (K1), comme dans l'assistant : l'alerte s'annule, et se retire (« écrit »). */
+  const warnCoach = () => {
+    if (!res) return;
+    const t = Date.now();
+    const token = store.update(`Alerte pour ${coachName}`, x => E.reportAlert(x, { clientId: me.id, kind: "malaise", note: cleanText(res.text, 500), source: "texte" }, t));
+    if (!token) { toast(`Impossible de prévenir ${coachName} d'ici. Écris-lui directement.`, { tone: "danger" }); return; }
+    haptic("success");
+    setTold(true);
+    toast(alertLine(store.get(), coachName), { tone: unreached ? "info" : "ok", icon: unreached ? "smartphone" : "shield-alert", undo: () => { const ok = store.revert(token); if (ok) setTold(false); return ok; } });
+  };
+  const alertCard = res && res.alert ? html`<div class="sb-dict-alert"><${Notice} tone=${res.alert === "malaise" ? "danger" : "info"} icon=${res.alert === "malaise" ? "shield-alert" : "info"}
+      title=${res.alert === "malaise" ? "D'abord, prends soin de toi" : undefined}
+      action=${html`<div class="hstack wrap" style="--gap:8px"><a class="btn secondary sm" href="tel:15"><${Icon} name="phone" />Appeler le 15</a>
+        ${res.alert === "malaise" && coach && !told && html`<${Button} kind="danger-soft" size="s" icon="shield-alert" onClick=${warnCoach}>Prévenir ${coachName}<//>`}</div>`}>
+    ${res.alert === "malaise" ? MALAISE_DO : DOUBT_DO}${told ? ` ${alertLine(w, coachName)}` : ""}
+  <//></div>` : null;
 
   const top = html`<${TopBar} title="Dis-moi ce que tu as fait" fallback=${base} />`;
   /** Basculer une case. @param {number} i @param {boolean} v */
@@ -459,12 +492,13 @@ export function DictationView({ base, mode = "demo" }) {
     const lateOn = (/** @type {string} */ d) => (trial && d !== today ? trial.past.find(p => p.date === d) : null) || null;
     const isPast = (/** @type {number} */ i) => { const d = res.actions[i].day ? res.actions[i].day.date : res.ctx.date; return d !== today; };
     return html`<div class="scroll sb-dict-scroll" ref=${scroller}>${top}<div class="page sb-dict">
+      ${alertCard}
       <div class="sb-ai-reply">
         <span class="sb-ai-mark" aria-hidden="true"><${Icon} name="sparkles" /></span>
         <div class="grow stack" style="--gap:6px">
           <div class="hstack wrap" style="--gap:8px"><span class="strong">${who}</span>
             ${res.ai ? html`<${AiBadge} />` : html`<${Badge} icon="scan-text">Analyse locale<//>`}</div>
-          <p class="sb-ai-text">${(!SAYS_SAVED.test(res.reply) && frSpace(res.reply)) || (res.actions.length ? "Voici ce que j'ai compris. Touche une ligne pour la corriger, décoche ce qui est faux." : "Je n'ai rien reconnu à noter.")}</p>
+          <p class="sb-ai-text">${(!SAYS_SAVED.test(res.reply) && frSpace(res.reply)) || (res.actions.length ? "Voici ce que j'ai compris. Touche une ligne pour la corriger, décoche ce qui est faux." : res.alert ? "Rien d'autre à noter dans ce que tu as dit." : "Je n'ai rien reconnu à noter.")}</p>
           ${res.ai && (res.actions.length > 0 || toRate.length > 0) && html`<p class="xs sb-dict-pending"><${Icon} name="info" />Rien n'est encore noté tant que tu ne valides pas.</p>`}
         </div>
       </div>
@@ -486,24 +520,25 @@ export function DictationView({ base, mode = "demo" }) {
                   return html`<${Row} key=${i} icon="circle-x" tone="neutral" title=${d} sub=${`Ne sera pas noté : ${lower1(whyAt.get(i) || "impossible aujourd'hui.")}`} />`;
                 }
                 const canEdit = EDITABLE.has(a.type);
-                const sub = a.type === "note_coach" && coachName ? `Message à ${coachName}`
+                const odd = ask(a, res.ctx);
+                const sub = odd ? null : a.type === "note_coach" && coachName ? `Message à ${coachName}`
                   : a.type === "repas" ? mealFigures(/** @type {any} */ (a), showNums) || (isPast(i) ? "Repas de ce jour-là" : l.where)
                   : freeAt.has(i) ? (isPast(i) ? "Hors programme" : "Hors programme : ta séance du jour ne change pas")
                   : sessionAt.has(i) ? `${sessionAt.get(i)}${a.type === "seance_faite" && (trial ? trial.past : []).some(p => p.blank && p.name === sessionAt.get(i)) ? ", sans les chiffres" : ""}`
                   : isPast(i) ? (a.type === "forme" ? "Forme de ce jour-là" : a.type === "poids" ? "Pesée de ce jour-là" : "Ce jour-là")
                   : l.where;
-                return html`<${Row} key=${i} icon=${l.icon} tone=${l.tone} title=${d} sub=${sub}
+                return html`<${Row} key=${i} icon=${odd ? "circle-help" : l.icon} tone=${odd ? "warn" : l.tone} title=${d} sub=${sub}
                   tap=${(/** @type {MouseEvent} */ e) => {
                     if (e.target instanceof Element && e.target.closest(".check, a, button")) return;
                     haptic("tick");
                     if (canEdit) setEdit(i); else pick(i, !checked[i]);
                   }}
-                  right=${html`${canEdit && html`<${IconButton} icon="pencil" label=${`Corriger : ${d}`} onClick=${() => setEdit(i)} />`}<${Check} checked=${!!checked[i]} onChange=${v => pick(i, v)} label=${`Noter : ${d}`} />`} />`;
+                  right=${html`${canEdit && html`<${IconButton} icon="pencil" label=${`Corriger : ${d}`} onClick=${() => setEdit(i)} />`}<${Check} checked=${!!checked[i]} onChange=${v => pick(i, v)} label=${`Noter : ${d}`} />`}><${DoubtLine} odd=${odd} on=${!!checked[i]} /><//>`;
               })}
             <//>
             ${g.day && g.day.sure && lateOn(g.day.date) && !g.ids.some(i => res.actions[i].type === "seance_faite") && html`<p class="small muted sa-p sh-late-note">Ta séance ${ofPast(g.day.date, today)} sera notée faite : ${/** @type {any} */ (lateOn(g.day.date)).name}.</p>`}
           </section>`)
-        : toRate.length || outs.length ? null : html`<${Empty} icon="scan-text" title="Rien à noter" text="Essaie avec des chiffres : « squat 3 × 8 à 60 kg, bien dormi, midi riz poulet »." />`}
+        : toRate.length || outs.length || res.alert ? null : html`<${Empty} icon="scan-text" title="Rien à noter" text="Essaie avec des chiffres : « squat 3 × 8 à 60 kg, bien dormi, midi riz poulet »." />`}
       ${toRate.length > 0 && html`<section class="section">
         <div class="section-head"><h2 class="h3">Douleur à noter ?</h2></div>
         <${List} label="Douleurs dites sans note">
@@ -593,6 +628,9 @@ export function DictationView({ base, mode = "demo" }) {
     <p class="xs muted text-center sb-dict-note"><${Icon} name=${online ? "lock" : "smartphone"} />${online ? AI_NOTE : "L'analyse se fait sur ton téléphone. Rien n'est noté sans ton accord."}</p>
   </div></div>`;
 }
+
+/** Le morceau « pas compris » est le mot d'alerte lui-même, déjà traité en tête. @param {{ raw?: unknown }} r */
+const heardAlert = r => { const t = r.raw && typeof r.raw === "object" ? /** @type {any} */ (r.raw).text : ""; const h = typeof t === "string" ? healthRead(t) : null; return !!h && h.kind === "alerte"; };
 
 /** Première lettre en minuscule (« Ta séance… » → « ta séance… »). @param {string} t */
 const lower1 = t => (t ? t[0].toLowerCase() + t.slice(1) : t);

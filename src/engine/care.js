@@ -1,0 +1,216 @@
+// @ts-check
+/**
+ * Quand manger moins n'a pas de sens (VE-07, VE-09) : une seule règle, lue par la cible du jour (nutrition.js), les
+ * propositions au coach (proposals.js), le cycle et les écrans. Ce n'est pas un avis médical : l'app s'abstient, dit
+ * pourquoi, et renvoie vers un professionnel de santé.
+ *
+ * Les raisons, et ce qui les lève (jamais le temps seul, jamais un geste ambigu) :
+ * - `grossesse` : « oui » ou « je ne sais pas » au questionnaire (grossesse, ou accouchement de moins de 6 mois), ou dit
+ *   ailleurs dans l'app (`health.said`) ; levée par une nouvelle réponse au questionnaire, ou « Ce n'est pas ça » ;
+ * - `alimentaire` : une alerte de l'élève qui parle de son alimentation (« je me fais vomir », « rien mangé depuis trois
+ *   jours ») ; levée quand l'élève retire l'alerte, ou par un feu vert d'un médecin déclaré depuis, trois mois passés ;
+ * - `mineur` : moins de 18 ans, ou tout juste (l'app ne connaît que l'année de naissance) ;
+ * - `imc` : poids déjà bas pour la taille (`lowWeight`) ;
+ * - `feu_vert` : feu vert d'un médecin attendu (`clearanceWait`) ;
+ * - `perte` : perte trop rapide que personne d'autre ne voit (seul, ou poids non partagé). Quand le coach voit le poids,
+ *   c'est lui qui décide : carte Sécurité et proposition de remonter les calories.
+ *
+ * Ce que ça change : jamais de baisse proposée ; aucune cible calculée en déficit. Grossesse, alimentation, mineur :
+ * aucune cible calculée du tout (les formules de l'app ne valent pas pour ces corps-là, une cible « d'entretien » y
+ * serait déjà trop basse). Et une cible fixée par le coach sous les besoins d'entretien n'est pas montrée à l'élève
+ * (`HOLDS`) : elle date souvent d'avant, et le coach lit pourquoi.
+ * Pur (`clearSaid` et `noteSaid` sont des commandes).
+ */
+import { isNum, dn, ageOfYear, num, clientOf } from "./util.js";
+import { alertsOf, clearanceWait } from "./alerts.js";
+import { lowWeight, rapidLoss } from "./weight.js";
+import { coachSees, coachDays } from "./shared.js";
+import { fmtDM } from "../lib/dates.js";
+import { setClient } from "../lib/store.js";
+import { needsClearance } from "../domain/health.js";
+
+/** @typedef {import("../lib/types.js").Client} Client */
+/** @typedef {import("../lib/types.js").Day} Day */
+/** @typedef {import("../lib/types.js").World} World */
+/** @typedef {'grossesse'|'alimentaire'|'mineur'|'imc'|'feu_vert'|'perte'} CareKind */
+/**
+ * `kind` : la raison dite (la première de la liste) ; `none` : aucune cible calculée ; `holds` : une cible du coach sous
+ * les besoins n'est pas montrée ; `unsure` : « je ne sais pas » ; `said` : dit ailleurs qu'au questionnaire (`priv` : dans
+ * un échange privé) ; `date` : jour de l'alerte (alimentation).
+ * @typedef {{ kind:CareKind, none:boolean, holds:boolean, unsure?:boolean, said?:boolean, priv?:boolean, date?:string }} Care
+ */
+
+/** Sans cible calculée du tout. @type {CareKind[]} */
+const NONE = ["grossesse", "alimentaire", "mineur"];
+/** Une cible du coach sous les besoins d'entretien n'est pas montrée à l'élève. @type {CareKind[]} */
+const HOLDS = ["grossesse", "alimentaire", "mineur", "imc"];
+/** Jours après la dernière alerte sur l'alimentation avant qu'un feu vert d'un médecin puisse lever la prudence. */
+const EATING_DAYS = 90;
+
+/** Texte à plat : minuscules, sans accents, ponctuation → espace. @param {unknown} t */
+const flat = t => String(t ?? "").slice(0, 4000).toLowerCase().replace(/œ/g, "oe").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+
+/** Ce qu'une alerte « signe inquiétant » dit de l'alimentation (les motifs de src/ai/safety.js, et leurs noms courants). */
+const EATING = /\b(?:me|m) (?:fais|fait|faire|suis fait|suis faite|force a|forcer a|oblige a) vomir\b|\b(?:(?:rien|pas|presque rien) mange|mange (?:plus |presque )?rien) depuis\b|\barretee? de manger\b|\banorexi\w*|\bboulimi\w*|\btroubles? (?:du comportement )?alimentaires?\b|\blaxatifs?\b/;
+
+/** Une journée porte-t-elle une alerte ? (le cas rare : évite de relire tout l'historique) @param {Record<string, Day>|undefined} days */
+function anyAlert(days) {
+  for (const key in days) if (/** @type {any} */ (days)[key].alerts) return true;
+  return false;
+}
+
+/** Dernière alerte non retirée qui parle d'alimentation. @param {Record<string, Day>|undefined} days @returns {{ date:string, at:number }|null} */
+function eatingAlert(days) {
+  /** @type {{ date:string, at:number }|null} */
+  let last = null;
+  for (const key in days || {}) {
+    const d = /** @type {any} */ (days)[key];
+    if (!d || !d.alerts) continue;
+    for (const a of alertsOf(d)) if (a.kind === "autre" && !isNum(a.withdrawnAt) && a.note && (!last || a.at > last.at) && EATING.test(flat(a.note))) last = { date: key, at: a.at };
+  }
+  return last;
+}
+
+/** Grossesse ou accouchement récent, au questionnaire ou dit ailleurs. @param {Client|null|undefined} c @returns {Care|null} */
+export function pregnancyCare(c) {
+  const h = c && c.health;
+  if (!h) return null;
+  if (h.answers && h.answers.grossesse === true) {
+    const unsure = Array.isArray(h.unsure) && h.unsure.includes("grossesse");
+    return { kind: "grossesse", none: true, holds: true, ...(unsure ? { unsure: true } : {}) };
+  }
+  return h.said && isNum(h.said.at) ? { kind: "grossesse", none: true, holds: true, said: true, ...(h.said.priv ? { priv: true } : {}) } : null;
+}
+
+/**
+ * La raison de ne pas proposer de manger moins, ou null. `seen` : quelqu'un d'autre voit-il le poids de l'élève (coach, et
+ * poids partagé) ? Sinon l'app est seule à voir une perte trop rapide, et elle s'abstient elle-même. `quick` : seulement
+ * les raisons sans cible du tout (aucun déficit n'est en jeu).
+ * @param {Client|null|undefined} client @param {Record<string, Day>} days @param {string} today @param {{ seen?:boolean, quick?:boolean }} [o]
+ * @returns {Care|null}
+ */
+export function careOf(client, days, today, o = {}) {
+  if (!client) return null;
+  /** @param {CareKind} kind @param {Partial<Care>} [more] @returns {Care} */
+  const care = (kind, more = {}) => ({ kind, none: NONE.includes(kind), holds: HOLDS.includes(kind), ...more });
+  const p = pregnancyCare(client);
+  if (p) return p;
+  const alerts = anyAlert(days), eat = alerts ? eatingAlert(days) : null;
+  if (eat) {
+    const ok = client.health && client.health.cleared;
+    if (!(ok && isNum(ok.at) && ok.at > eat.at && dn(today) - dn(eat.date) >= EATING_DAYS)) return care("alimentaire", { date: eat.date });
+  }
+  if (isNum(client.birthYear) && client.birthYear > 1900 && ageOfYear(client.birthYear, today) <= 18) return care("mineur");
+  if (o.quick) return null;
+  if (lowWeight(client, days, today)) return care("imc");
+  if (alerts ? clearanceWait(client, days) : needsClearance(client.health)) return care("feu_vert");
+  if (o.seen === false && rapidLoss(days, today)) return care("perte");
+  return null;
+}
+
+/* ================= Phrases ================= */
+
+/** « 1 650 kcal par jour », « 1 650 kcal et 100 g de protéines par jour » @param {number} kcal @param {number|null|undefined} protein */
+const perDay = (kcal, protein) => `${num(kcal, 0)} kcal${protein ? ` et ${num(protein, 0)} g de protéines` : ""} par jour`;
+
+/**
+ * Ce que l'élève lit à la place d'une cible en déficit : simple, sans reproche, sans mot sur son corps.
+ * `kcal` : la cible d'entretien montrée (null : aucune) ; `week` : comparée à la moyenne de la semaine.
+ * @param {Care} care @param {{ kcal:number|null, protein?:number|null, week?:boolean }} t
+ */
+export function careWhy(care, t) {
+  const target = t.kcal ? `Ta cible, pour couvrir tes besoins : ${perDay(t.kcal, t.protein)}${t.week ? ", en moyenne sur la semaine" : ""}.` : "";
+  switch (care.kind) {
+    case "grossesse":
+      if (care.unsure) return "Tu as répondu « je ne sais pas » à la question sur la grossesse : par prudence, l'app ne calcule pas d'objectif de calories. Mange à ta faim, et mets à jour Moi › Santé quand tu sais.";
+      return "Grossesse ou accouchement récent : l'app ne calcule pas d'objectif de calories. Mange à ta faim ; ta sage-femme ou ton médecin peut te conseiller.";
+    case "alimentaire":
+      return "L'app ne calcule pas d'objectif de calories pour toi en ce moment : note tes repas sans chiffre à viser. Si manger est compliqué, parles-en à un professionnel de santé.";
+    case "mineur":
+      return "À ton âge, l'app ne calcule pas d'objectif de calories. Mange à ta faim ; pour un conseil, parles-en à un professionnel de santé.";
+    case "imc":
+      return `${target} L'app ne propose pas de manger moins. Pour en parler : ton médecin ou un autre professionnel de santé.`.trim();
+    case "feu_vert":
+      return `${target} L'app attend le feu vert d'un médecin avant de proposer autre chose.`.trim();
+    default:
+      return `${target} Ton poids baisse vite en ce moment : l'app ne vise plus de baisse.`.trim();
+  }
+}
+
+/**
+ * La même chose pour le coach, en une phrase, sans rien dire d'une donnée que l'élève ne partage pas (un poids privé, un
+ * mot écrit à l'assistant) : la phrase reste alors vraie, sans la raison. "" : rien à expliquer. `days`, `today` : les
+ * journées de l'élève, pour savoir si le poids dont on parle est parmi ceux que le coach voit.
+ * @param {Client} client @param {Care|null} care @param {Record<string, Day>} days @param {string} today @returns {string}
+ */
+export function careForCoach(client, care, days, today) {
+  if (!care) return "";
+  const first = client.firstName || "ton élève";
+  const no = "l'app ne calcule pas de cible et ne propose aucune baisse de calories";
+  switch (care.kind) {
+    case "grossesse":
+      if (care.priv) return `En ce moment, ${no} pour ${first}.`;
+      if (care.said) return `${first} t'a parlé d'une grossesse ou d'un accouchement récent : ${no}. À confirmer avec le questionnaire santé.`;
+      return `${first} a répondu « ${care.unsure ? "je ne sais pas" : "oui"} » à « grossesse ou accouchement récent » : ${no}.`;
+    case "alimentaire":
+      return `Depuis l'alerte${care.date ? ` du ${fmtDM(care.date)}` : ""} sur son alimentation, ${no}. Un professionnel de santé est la bonne personne pour en parler.`;
+    case "mineur":
+      return `${first} a moins de 18 ans, ou tout juste : ${no}.`;
+    case "imc":
+      return coachSees(client, "corps") && lowWeight(client, coachDays(client, days), today) ? `Le poids ${/^[aeiouyhéèêâîô]/i.test(first) ? "d'" : "de "}${first} est déjà bas pour sa taille : l'app vise l'entretien et ne propose aucune baisse de calories.`
+        : `En ce moment, l'app vise l'entretien pour ${first} et ne propose aucune baisse de calories.`;
+    case "feu_vert":
+      return `Le feu vert d'un médecin est attendu pour ${first} : l'app vise l'entretien et ne propose aucune baisse de calories d'ici là.`;
+    default:
+      return `En ce moment, l'app vise l'entretien pour ${first} et ne propose aucune baisse de calories.`;
+  }
+}
+
+/* ================= Dit ailleurs qu'au questionnaire ================= */
+
+const AGO = "(?:il y a|y a|ya|voila|depuis) (?:plus de |environ |presque |bientot )?(?:\\d+|un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|quelques|plusieurs|des) (?:ans?|annees?)";
+/** Ce qui peut se glisser entre « je suis » et « enceinte » : « peut-être », « de nouveau », « fatiguée et » (pas « avec une amie »). */
+const SO = "(?:(?:peut etre|surement|sans doute|probablement|certainement|de nouveau|a nouveau|encore|bien|deja|toujours|actuellement|aussi|moi|a priori|officiellement|juste|tout|aujourd hui|donc|en fait|fatiguee?|crevee?|car|et|mais) )*";
+/** L'élève parle de sa grossesse, au présent, ou d'un accouchement (celui d'il y a trois ans ne compte pas). */
+const PREGNANT = [
+  new RegExp(`(?<!\\bsi )\\bje (?:suis|serais|pense etre|crois etre|pense que je suis|crois que je suis) ${SO}enceinte\\b`),
+  new RegExp(`(?<!\\bsi )\\b(?:j ?suis|chuis?|jui|je sui) ${SO}enceinte\\b`),
+  new RegExp(`(?<!\\bsi )\\bje suis tombee? enceinte\\b(?!(?: \\w+){0,2} ${AGO})`),
+  /(?<!\b(?:etait|est|elle|femme|soeur|copine|fille|amie|cousine|collegue|etais) )\benceinte de \d+\b/,
+  /\bj attends (?:un|une|mon|ma) (?:bebe|enfant|petite?|premier|deuxieme|troisieme|heureux evenement)\b/,
+  new RegExp(`\\b(?:j ai|je viens d|je viens tout juste d) accouche(?:r|e)?\\b(?!(?: \\w+){0,3} ${AGO})`),
+  /\bj allaite\b/, /\bpost ?partum\b/, /\bma grossesse (?:se passe|avance|est)\b/, /\bmon (?:premier|deuxieme|troisieme|\d) ?e? trimestre\b/,
+];
+
+/**
+ * Un texte de l'élève dit-il qu'une grossesse est en cours, ou qu'un accouchement est récent ? Pas « ma sœur est enceinte »,
+ * « je ne suis pas enceinte », « et si je suis enceinte », « j'ai accouché il y a trois ans ». Une erreur se défait d'un
+ * geste (« Ce n'est pas ça »). @param {unknown} text
+ */
+export function saysPregnant(text) {
+  if (typeof text !== "string" || !/enceint|attend|accouch|allait|partum|grossesse|trimestre/i.test(text)) return false;
+  const t = flat(text);
+  return PREGNANT.some(re => re.test(t));
+}
+
+/**
+ * Garde ce que l'élève vient d'écrire (message, bilan, assistant, dictée) si ça parle de sa grossesse : la prudence sur
+ * les calories commence tout de suite, sans attendre le questionnaire. Déjà connu (questionnaire à « oui ») : rien.
+ * `priv` : écrit dans un échange que le coach ne voit pas. Un mot écrit ensuite au coach lève ce secret.
+ * @param {World} w @param {{ clientId?:string, text?:unknown, priv?:boolean }} a @param {number} now @returns {World}
+ */
+export function noteSaid(w, a, now) {
+  const c = w && a && typeof a.clientId === "string" ? clientOf(w, a.clientId) : null;
+  if (!c || !isNum(now) || !saysPregnant(a.text)) return w;
+  const h = c.health;
+  if (h && h.answers && h.answers.grossesse === true) return w;
+  if (h && h.said && !(h.said.priv && !a.priv)) return w;
+  return setClient(w, c.id, x => ({ ...x, health: { .../** @type {any} */ (x.health || { answers: {}, date: "", flagged: false, zones: [] }), said: a.priv ? { at: now, priv: true } : { at: now } } }));
+}
+
+/** « Ce n'est pas ça » : l'app ne tient plus compte de ce mot. @param {World} w @param {{ clientId?:string }} a @returns {World} */
+export function clearSaid(w, a) {
+  const c = w && a && typeof a.clientId === "string" ? clientOf(w, a.clientId) : null;
+  if (!c || !c.health || !c.health.said) return w;
+  return setClient(w, c.id, x => { const { said, ...h } = /** @type {any} */ (x.health); return { ...x, health: h }; });
+}

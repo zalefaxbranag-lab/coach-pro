@@ -14,6 +14,7 @@ import { Button, Badge, TextArea, Avatar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { nb, daysLate, forfaitOf } from "./activity-data.js";
+import { endDot } from "./queue-logic.js";
 import { outsideLinks } from "../shared/outside-links.js";
 
 /** « 8 déc. », « 1er déc. » @param {string} key */
@@ -82,7 +83,7 @@ export function draftOf(w, t, now) {
   if (t.kind === "paiement") {
     const p = t.payment;
     const card = cardFor(w, t, now);
-    const text = E.draftFor(w, card || { id: `c-act-pay-${p.id}`, type: "activite", clientId: t.client.id, ref: { kind: "paiement", paymentId: p.id, amount: p.amount, date: p.date } }, now);
+    const text = E.draftFor(w, card || { id: `c-act-pay-${p.id}`, type: "activite", clientId: t.client.id, ref: { kind: "paiement", paymentId: p.id, amount: p.amount, date: p.date, ...(p.restOf ? { rest: true } : {}) } }, now);
     return text || `Bonjour ${first}, petit rappel : le paiement de ${eur(p.amount)} du ${dm(p.date)} est toujours en attente. Dis-moi si tu as besoin d'un autre moyen de paiement.`;
   }
   // Forfait : le brouillon du moteur dit aussi la fin, et les séances décomptées au-delà (« 12 séances de plus ont été
@@ -119,7 +120,7 @@ export function sendRemind(w, t, text, now) {
  */
 export function markRemindedOutside(w, t, now) {
   const card = cardFor(w, t, now);
-  return card ? E.cardDone(w, { cardId: card.id }, now) : w;
+  return card ? E.cardDone(w, { cardId: card.id, how: "rappel", level: card.follow && card.follow.level }, now) : w;
 }
 
 /** Liens WhatsApp et SMS avec le message (le coach choisit le contact) : partagés avec l'élève (« Prévenir {coach} »). */
@@ -134,7 +135,8 @@ export function RemindSheet({ target, onClose }) {
   if (!target) return html`<${Sheet} open=${false} onClose=${onClose} />`;
   const c = target.client;
   const name = `${c.firstName} ${c.lastName}`.trim();
-  const title = target.kind === "paiement" ? `Relancer ${c.firstName}` : nb(`Renouvellement : ${c.firstName}`);
+  const who = E.shownName(w, c); // avec l'initiale du nom si deux élèves ont le même prénom
+  const title = target.kind === "paiement" ? `Relancer ${who}` : nb(`Renouvellement : ${who}`);
   const ctx = target.kind === "paiement"
     ? `Paiement de ${eur(target.payment.amount)} du ${dm(target.payment.date)}, en retard de ${plural(target.daysLate, "jour")}.`
     : target.forfait.left <= 0
@@ -145,20 +147,20 @@ export function RemindSheet({ target, onClose }) {
     if (!clean) return;
     const now = Date.now();
     const t = target;
-    const token = store.update(t.kind === "paiement" ? `Relance de ${c.firstName}` : `Renouvellement proposé à ${c.firstName}`, x => sendRemind(x, t, clean, now));
+    const token = store.update(t.kind === "paiement" ? `Relance de ${who}` : `Renouvellement proposé à ${who}`, x => sendRemind(x, t, clean, now));
     if (!token) { toast("Le message n'est pas parti. Réessaie.", { tone: "danger" }); return; }
     haptic("success");
     onClose();
-    toast(`Message envoyé à ${c.firstName}.`, { tone: "ok", undo: () => store.revert(token) });
+    toast(endDot(`Message envoyé à ${who}`), { tone: "ok", undo: () => store.revert(token) });
   };
   /** Le message part par WhatsApp ou SMS : la relance est notée (annulable). @param {string} via */
   const outside = via => {
     const now = Date.now();
     const t = target;
-    const token = store.update(`Relance de ${c.firstName} par ${via}`, x => markRemindedOutside(x, t, now));
+    const token = store.update(`Relance de ${who} par ${via}`, x => markRemindedOutside(x, t, now));
     haptic("tap");
     onClose();
-    if (token) toast(`Relance de ${c.firstName} notée (${via}).`, { tone: "ok", undo: () => store.revert(token) });
+    if (token) toast(`Relance de ${who} notée (${via}).`, { tone: "ok", undo: () => store.revert(token) });
   };
   const links = outsideLinks(clean);
   // Le monde peut changer pendant que la feuille est ouverte (direct de la démo) : l'élève doit toujours exister.

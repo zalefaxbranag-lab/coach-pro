@@ -9,13 +9,13 @@ import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtAgo, dayShort, weekday } from "../../lib/dates.js";
 import { cap, eur, plural } from "../../lib/format.js";
-import { lastActivityAt, agendaFor, doneOf, broadcast, todayOf, awaitingInvite, daysOf, weekGoal } from "../../engine/index.js";
+import { lastActivityAt, agendaFor, doneOf, broadcast, todayOf, awaitingInvite, daysOf, weekGoal, absenceKnown, nextAskedDue } from "../../engine/index.js";
 import { PageHead, Avatar, Status, SearchInput, Chips, Chip, Empty, Button, IconButton, Segmented, TextArea, Check, Notice, Select } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
-import { useClock, queueOf, stateOf, minuteOf, useWide, fullName } from "./queue-data.js";
-import { matchesQuery, searchFields, LEVEL_LABEL, FORMULA_LABEL, withoutLabel, wordPlural, topicState, cardSubjects } from "./queue-logic.js";
+import { useClock, queueOf, stateOf, minuteOf, useWide, fullName, firstNameOf } from "./queue-data.js";
+import { matchesQuery, searchFields, LEVEL_LABEL, FORMULA_LABEL, withoutLabel, wordPlural, topicState, cardSubjects, endDot } from "./queue-logic.js";
 import { paymentsOf, isLate, cents } from "./activity-data.js";
 import { loadDraft, saveDraft, clearDraft, GROUP_KEY } from "./queue-drafts.js";
 
@@ -132,7 +132,7 @@ function BroadcastSheet({ w, listed, word, words, onClose }) {
             </li>`)}
           </ul>
         </div>`}
-        ${who === "liste" && html`<p class="xs muted clamp2">${shownActive.slice(0, 6).map(c => c.firstName).join(", ")}${shownActive.length > 6 ? ` et ${shownActive.length - 6} autres` : ""}.</p>`}
+        ${who === "liste" && html`<p class="xs muted clamp2">${endDot(`${shownActive.slice(0, 6).map(c => firstNameOf(w, c.id)).join(", ")}${shownActive.length > 6 ? ` et ${shownActive.length - 6} autres` : ""}`)}</p>`}
       </div>
       <div class="stack" style="--gap:6px">
         ${restored && kept && html`<div class="between ca-draft-line" role="status"><span class="hstack xs"><${Icon} name="file-text" />Brouillon gardé · ${fmtAgo(kept.at, Date.now())}</span>
@@ -148,18 +148,20 @@ function BroadcastSheet({ w, listed, word, words, onClose }) {
 
 /**
  * Pastilles de semaine compactes pour le tableau. `goal` : l'objectif de la semaine, celui de la fiche et de l'élève
- * (`weekGoal`, NC-05). @param {{ ag: import("../../engine/agenda.js").Agenda|null, goal?: { text: string }|null }} props
+ * (`weekGoal`, NC-05). `known` : absences dites par le coach ; une autre séance en présentiel sans rien de noté n'est pas
+ * « manquée ». @param {{ ag: import("../../engine/agenda.js").Agenda|null, goal?: { text: string }|null, known: (date: string) => boolean }} props
  */
-function MiniWeek({ ag, goal }) {
+function MiniWeek({ ag, goal, known }) {
   if (!ag) return html`<span class="xs muted">Sans programme</span>`;
   const planned = ag.week.filter(d => d.kind === "seance" && !d.optional).length;
   const done = ag.week.filter(d => d.status === "faite").length;
-  const missed = ag.week.filter(d => d.status === "manquee" && !d.sick && !d.before).length;
+  const isMissed = (/** @type {import("../../engine/agenda.js").AgendaDay} */ d) => d.status === "manquee" && !d.sick && !d.before && !(d.absent && !known(d.date));
+  const missed = ag.week.filter(isMissed).length;
   const label = `Cette semaine : ${goal && goal.text ? goal.text : doneOf(done, planned)}${missed ? `, ${missed} manquée${missed > 1 ? "s" : ""}` : ""}`;
   return html`<span class="ca-mweek" role="img" aria-label=${label} title=${label}>
     ${ag.week.map(d => {
       // Rythme libre : jour suggéré (contour en tirets), pas un rendez-vous ; comme les pastilles de la fiche.
-      const st = d.status === "faite" ? "ok" : d.status === "manquee" && !d.sick && !d.before ? "ko" : d.status === "manquee" ? "rest" : d.kind === "seance" ? (ag.schedule.mode === "souple" && !d.optional ? "plan sugg" : "plan") : "rest";
+      const st = d.status === "faite" ? "ok" : isMissed(d) ? "ko" : d.status === "manquee" ? "rest" : d.kind === "seance" ? (ag.schedule.mode === "souple" && !d.optional ? "plan sugg" : "plan") : "rest";
       return html`<i key=${d.date} class=${`${st}${d.date === ag.date ? " today" : ""}`}><b>${dayShort(weekday(d.date)).slice(0, 1).toUpperCase()}</b></i>`;
     })}
   </span>`;
@@ -177,8 +179,9 @@ export function moneyOf(c, now) {
     if (isLate(p, today)) late += cents(p.amount);
     if (!due || p.date < due) due = p.date;
   }
-  const next = c.billing && typeof c.billing.nextDue === "string" ? c.billing.nextDue : "";
-  return { late, due: due || next };
+  // Mensuel : la prochaine échéance vraiment demandée (ni payée d'avance, ni suspendue), la même qu'Activité.
+  const next = c.billing && c.billing.formula === "mensuel" ? nextAskedDue(c) : c.billing && c.billing.nextDue;
+  return { late, due: due || next || "" };
 }
 
 /**
@@ -308,7 +311,7 @@ export function ClientsView({ base }) {
                   <span class="stack" style="--gap:1px;min-width:0"><span class="strong clamp1">${fullName(c)}</span><span class="xs sub clamp2">${withoutLabel(st.sentence, st.label)}</span></span>
                 </button></td>
                 <td><span class="ca-pill">${LEVEL_LABEL[c.level] || "Essentiel"}</span></td>
-                <td><${MiniWeek} ag=${agendas.get(c.id) || null} goal=${goals.get(c.id) || null} /></td>
+                <td><${MiniWeek} ag=${agendas.get(c.id) || null} goal=${goals.get(c.id) || null} known=${(/** @type {string} */ d) => absenceKnown(w, c.id, d)} /></td>
                 <td class="tnum small">${last ? fmtAgo(last, now) : html`<span class="muted">Jamais</span>`}</td>
                 <td class="small"><span class="stack" style="--gap:4px;align-items:flex-start"><span class="clamp1">${c.billing ? `${FORMULA_LABEL[c.billing.formula] || "—"}${c.billing.price > 0 ? ` · ${eur(c.billing.price)}` : ""}` : "—"}</span>
                   ${latePill(late)}</span></td>

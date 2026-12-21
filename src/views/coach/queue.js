@@ -2,21 +2,24 @@
 /* « À traiter » : la file du jour du coach. Téléphone : une colonne, toucher une carte ouvre la fiche.
    Grand écran : file compacte à gauche (flèches haut/bas), aperçu de l'élève au centre, contexte et réponse à droite.
    Bilans de plus de 7 jours (2 ou plus) : une carte à part, « Archiver sans réponse » (annulable). En bas, « Déjà vus
-   aujourd'hui » : chaque carte vue ou reportée se remet dans la file d'un geste (pas seulement la dernière). */
+   aujourd'hui » : chaque carte vue ou reportée se remet dans la file d'un geste (pas seulement la dernière) ; « À
+   suivre » : les sujets déjà vus dont la cause dure (élève relancé, paiement rappelé), et quand ils reviennent ;
+   puis « Tout roule ». Tout vient d'un seul calcul du moteur (`board`). */
 import { html, useState, useEffect, useMemo, useRef } from "../../lib/html.js";
 import { store, useWorld } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
-import { dayKey, fmtLong, fmtDM, fmtTime, mondayOf, tsAt } from "../../lib/dates.js";
+import { dayKey, fmtLong, fmtDM, mondayOf, tsAt } from "../../lib/dates.js";
 import { cap, eur } from "../../lib/format.js";
-import { autopilot, allClear, sessionInProgress, clientOf, coachTzOf, validateCheckin, queue as fullQueue, cardBack, MAX_CARDS, greeting } from "../../engine/index.js";
+import { autopilot, sessionInProgress, clientOf, coachTzOf, archiveCheckins, cardBack, absenceOfCard, daysOf, MAX_CARDS, greeting } from "../../engine/index.js";
 import { PageHead, Avatar, Empty, Collapsible, Button } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
-import { useClock, queueOf, pendingOf, minuteOf, useWide, useHold } from "./queue-data.js";
+import { useClock, boardOf, splitBoardOf, firstNameOf, pendingOf, minuteOf, useWide, useHold } from "./queue-data.js";
 import { activeNowOf, invitePending } from "./activity-data.js";
-import { effortOf, effortLabel, roundMin, withoutLabel, wordPlural, splitQueue, bilansMinutes, savedLine, savedOf, isOldBilan, cardMeta } from "./queue-logic.js";
-import { QueueCard, useCardActions } from "./queue-card.js";
+import { absenceBackText } from "./money-words.js";
+import { effortOf, effortLabel, roundMin, withoutLabel, wordPlural, splitQueue, bilansMinutes, savedLine, savedOf, isOldBilan, cardMeta, cardSubjects, sessionsIn, seenWords } from "./queue-logic.js";
+import { QueueCard, useCardActions, openPath } from "./queue-card.js";
 import { QueuePreview, QueueContext, NothingSelected } from "./queue-detail.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
@@ -30,13 +33,15 @@ export function QueueView({ base }) {
   const k = minuteOf(now);
   const rootRef = useRef(/** @type {HTMLDivElement|null} */ (null));
   const wide = useWide(rootRef);
-  const cards = queueOf(w, now);
+  // Séances en présentiel pas notées : une carte pour toutes, ou une par une quand le coach l'a demandé.
+  const [apart, setApart] = useState(false);
+  const { cards, seen: handled, follow, clear } = (apart ? splitBoardOf : boardOf)(w, now);
   const pending = pendingOf(w, now);
   const hero = pending.length > 0;
   // Bilans de plus de 7 jours : à part dès qu'il y en a deux (retour de vacances), pour ne pas tout ouvrir un par un.
   const old = pending.filter(c => isOldBilan(w, c, now));
-  const split = old.length >= 2;
-  const recent = split ? pending.filter(c => !old.includes(c)) : pending;
+  const late = old.length >= 2;
+  const recent = late ? pending.filter(c => !old.includes(c)) : pending;
   // Ordre affiché : sécurité et questions, bandeau des bilans, puis le reste.
   const parts = splitQueue(cards, hero);
   // Au-delà de 12 cartes, le reste se replie derrière « Encore N sujets », qui dit ce qu'il contient (N-01) : la
@@ -51,9 +56,13 @@ export function QueueView({ base }) {
   const tz = coachTzOf(w);
   const today = dayKey(now, tz);
   const auto = useMemo(() => autopilot(w, tsAt(mondayOf(today), 4, 0, tz), now), [w, k]);
-  const clear = useMemo(() => allClear(w, now), [w, k]);
-  const live = useMemo(() => new Set([...new Set([...cards.map(c => c.clientId), ...clear.map(x => x.clientId)])].filter(id => sessionInProgress(w, id, now))), [w, k]);
-  const actions = useCardActions({ w, now, base });
+  const live = useMemo(() => new Set([...new Set([...cards, ...follow, ...clear].map(x => x.clientId))].filter(id => sessionInProgress(w, id, now))), [w, k]);
+  /** « Une par une » : la carte groupée laisse la place à ses séances. @param {Card} card */
+  const split = card => {
+    for (const x of sessionsIn(card)) if (seen.current) seen.current.add(x.id); // déjà annoncées par la carte : pas « Nouveau »
+    setApart(true);
+  };
+  const actions = useCardActions({ w, now, base, onSplit: split });
   // Double toucher (NC-04) : quand une carte part (« Vu », « Approuver »…, dès le début de sa sortie) ou arrive, celle
   // qui prend sa place sous le doigt ignore les touchers un court instant : le deuxième toucher n'agit jamais sur une
   // carte qu'on n'a pas lue.
@@ -91,6 +100,7 @@ export function QueueView({ base }) {
   const open = card => {
     if (wide) { setSel(card.id); haptic("tick"); return; }
     haptic("tap");
+    if (sessionsIn(card).length) { split(card); return; }
     nav.go(`${base}/eleve/${encodeURIComponent(card.clientId)}`);
   };
   /** @param {KeyboardEvent} e */
@@ -126,8 +136,8 @@ export function QueueView({ base }) {
         </button>`}
 
         ${cardList(parts.top, "top")}
-        ${recent.length > 0 && html`<${BilansBar} w=${w} n=${recent.length} ids=${recent.map(p => p.clientId)} onStart=${() => { haptic("tap"); nav.go(`${base}/bilans${split ? "?recents=1" : ""}`); }} />`}
-        ${split && html`<${OldBilans} list=${old} onOpen=${() => { haptic("tap"); nav.go(`${base}/bilans?anciens=1`); }} />`}
+        ${recent.length > 0 && html`<${BilansBar} w=${w} n=${recent.length} ids=${recent.map(p => p.clientId)} onStart=${() => { haptic("tap"); nav.go(`${base}/bilans${late ? "?recents=1" : ""}`); }} />`}
+        ${late && html`<${OldBilans} list=${old} onOpen=${() => { haptic("tap"); nav.go(`${base}/bilans?anciens=1`); }} />`}
         ${cardList(restShown, "rest")}
         ${folded.length > 0 && html`<${MoreSubjects} cards=${folded} word=${word} onShow=${() => { haptic("tap"); setUnfolded(true); }} />`}
         ${!list.length && !hero && html`<div class="card pad-l ca-done-all">
@@ -137,7 +147,22 @@ export function QueueView({ base }) {
             action=${html`<button type="button" class="ca-link" onClick=${() => nav.go(`${base}/gere`)}>Voir ce que l'app a géré</button>`} />
         </div>`}
 
-        <${HandledToday} w=${w} now=${now} />
+        ${handled.length > 0 && html`<${HandledToday} w=${w} now=${now} list=${handled} />`}
+
+        ${follow.length > 0 && html`<div class="ca-clear ca-follow">
+          <${Collapsible} title="À suivre" count=${follow.length} defaultOpen=${!list.length}>
+            <p class="xs muted ca-follow-note">Déjà vus ou relancés, et toujours là. Chaque carte revient toute seule au jour dit.</p>
+            <ul class="list" aria-label="Sujets à suivre">
+              ${follow.map(x => html`<li key=${x.card ? x.card.id : x.clientId}>
+                <button type="button" class="row" onClick=${() => { haptic("tap"); nav.go(x.card ? openPath(x.card, base) : `${base}/eleve/${encodeURIComponent(x.clientId)}`); }}>
+                  <${Avatar} person=${clientOf(w, x.clientId)} size="s" presence=${live.has(x.clientId) ? "live" : null} />
+                  <span class="grow stack" style="--gap:2px"><span class="title wrap-any">${x.title}</span><span class="subline wrap-any">${x.sub}</span></span>
+                  <${Icon} name="chevron-right" class="chev" />
+                </button>
+              </li>`)}
+            </ul>
+          <//>
+        </div>`}
 
         ${clear.length > 0 && html`<div class="ca-clear">
           <${Collapsible} title="Tout roule" count=${clear.length} defaultOpen=${!list.length}>
@@ -146,7 +171,7 @@ export function QueueView({ base }) {
                 const c = clientOf(w, x.clientId);
                 return html`<button type="button" key=${x.clientId} class="row" onClick=${() => { haptic("tap"); nav.go(`${base}/eleve/${encodeURIComponent(x.clientId)}`); }}>
                   <${Avatar} person=${c} size="s" presence=${live.has(x.clientId) ? "live" : null} />
-                  <span class="grow stack" style="--gap:2px"><span class="title clamp1">${c ? c.firstName : "Élève"}</span><span class="subline clamp2">${withoutLabel(x.sentence, "Tout roule")}</span></span>
+                  <span class="grow stack" style="--gap:2px"><span class="title clamp1">${firstNameOf(w, x.clientId)}</span><span class="subline clamp2">${withoutLabel(x.sentence, "Tout roule")}</span></span>
                   <${Icon} name="chevron-right" class="chev" />
                 </button>`;
               })}
@@ -188,9 +213,10 @@ export function foldLines(cards, word) {
   const by = new Map();
   for (const c of Array.isArray(cards) ? cards : []) {
     if (!c) continue;
-    const kind = c.type === "activite" && c.ref && typeof c.ref.kind === "string" ? c.ref.kind : c.type;
+    const own = c.type === "activite" && c.ref && typeof c.ref.kind === "string" ? c.ref.kind : c.type;
+    const kind = own === "absences" ? "absence" : own;
     const g = by.get(kind) || { n: 0, amount: 0 };
-    g.n += c.type === "bilan" && c.ref && Array.isArray(c.ref.checkinIds) ? c.ref.checkinIds.length : 1;
+    g.n += cardSubjects(c);
     if (kind === "paiement" && c.ref && Number.isFinite(c.ref.amount)) g.amount += c.ref.amount;
     by.set(kind, g);
   }
@@ -210,7 +236,7 @@ export function foldLines(cards, word) {
  * @param {{ cards: Card[], word: string, onShow: () => void }} props
  */
 function MoreSubjects({ cards, word, onShow }) {
-  const n = cards.reduce((s, c) => s + (c.type === "bilan" && c.ref && Array.isArray(c.ref.checkinIds) ? c.ref.checkinIds.length : 1), 0);
+  const n = cards.reduce((s, c) => s + cardSubjects(c), 0);
   const lines = foldLines(cards, word);
   return html`<div class="card pad ca-bilans-old ca-more">
     <div class="ca-bilans-old-top">
@@ -246,7 +272,7 @@ function BilansBar({ w, n, ids, onStart }) {
 
 /**
  * Bilans de plus de 7 jours, à part : « 30 bilans de plus de 7 jours », « Archiver sans réponse » (un geste, annulable :
- * chacun est validé sans message) ou « Les ouvrir ».
+ * rangés, ni lus ni validés, aucune minute gagnée ; l'élève ne lit pas « validé », C16) ou « Les ouvrir ».
  * @param {{ list: import("../../lib/types.js").Checkin[], onOpen: () => void }} props
  */
 function OldBilans({ list, onOpen }) {
@@ -256,7 +282,7 @@ function OldBilans({ list, onOpen }) {
   const archive = () => {
     const t = Date.now();
     const ids = list.map(c => c.id);
-    const token = store.update(`${n} bilans archivés`, x => ids.reduce((y, id) => validateCheckin(y, { checkinId: id }, t), x));
+    const token = store.update(`${n} bilans archivés`, x => archiveCheckins(x, { checkinIds: ids }, t));
     if (!token) { toast("Ces bilans viennent de changer : rien n'a été archivé.", { tone: "danger", icon: "triangle-alert" }); return; }
     haptic("success");
     toast(`${n} bilans archivés sans réponse.`, { tone: "ok", icon: "inbox", undo: () => store.revert(token) });
@@ -278,40 +304,35 @@ function OldBilans({ list, onOpen }) {
 }
 
 /**
- * « Déjà vus aujourd'hui (5) » : les cartes vues ou reportées depuis le début de la journée, chacune avec « Remettre ».
- * Les cartes réglées par un vrai changement (réponse envoyée, paiement noté, proposition tranchée) ne reviennent pas :
- * leur sujet est clos (le toast « Annuler » les défait juste après).
- * @param {{ w: World, now: number }} props
+ * « Déjà vus aujourd'hui (5) » : les cartes vues ou reportées depuis le début de la journée, chacune avec « Remettre »
+ * (des séances réglées d'un même geste reviennent ensemble). Les cartes réglées par un vrai changement (réponse envoyée,
+ * paiement noté, proposition tranchée) ne reviennent pas : leur sujet est clos (le toast « Annuler » les défait juste après).
+ * @param {{ w: World, now: number, list: Card[] }} props `list` : `board().seen`
  */
-function HandledToday({ w, now }) {
+function HandledToday({ w, now, list }) {
   const toast = useToast();
   const tz = coachTzOf(w);
-  const start = tsAt(dayKey(now, tz), 4, 0, tz);
-  const list = useMemo(() => {
-    const st = w.cards || {};
-    return fullQueue(w, now, { all: true })
-      .filter(c => { const s = st[c.id]; return !!s && ((typeof s.done === "number" && s.done >= start) || (typeof s.snoozedUntil === "number" && s.snoozedUntil > now)); })
-      .sort((a, b) => ((st[b.id] && (st[b.id].done || 0)) || 0) - ((st[a.id] && (st[a.id].done || 0)) || 0));
-  }, [w, Math.floor(now / 60000)]);
-  if (!list.length) return null;
+  /** @param {Card} card @returns {string[]} */
+  const idsOf = card => (card.ref && Array.isArray(card.ref.cardIds) ? card.ref.cardIds : [card.id]);
   /** @param {Card} card */
   const back = card => {
-    const token = store.update("Carte remise dans la file", x => cardBack(x, { cardId: card.id }, Date.now()));
+    // Absence décomptée ou facturée : « Remettre » la rend, et le dit (C01). Lu avant le geste.
+    const t = Date.now(), ids = idsOf(card), abs = ids.length === 1 ? absenceOfCard(ids[0]) : null;
+    const said = abs ? absenceBackText(clientOf(store.get(), abs.clientId), abs.date) : "";
+    const token = store.update("Carte remise dans la file", x => ids.reduce((y, id) => cardBack(y, { cardId: id }, t), x));
     if (!token) return;
     haptic("tap");
-    toast("Remise dans la file.", { icon: "undo-2", undo: () => store.revert(token) });
+    toast(said || "Remise dans la file.", { icon: "undo-2", undo: () => store.revert(token) });
   };
   return html`<div class="ca-clear ca-handled">
     <${Collapsible} title="Déjà vus aujourd'hui" count=${list.length}>
       <ul class="list" aria-label="Cartes vues ou reportées aujourd'hui">
         ${list.map(card => {
-          const s = (w.cards || {})[card.id] || {};
-          const c = clientOf(w, card.clientId);
-          const when = typeof s.done === "number" ? `${cardMeta(card).label} · vu à ${fmtTime(s.done, tz)}`
-            : `${cardMeta(card).label} · revient ${dayKey(/** @type {number} */ (s.snoozedUntil), tz) === dayKey(now, tz) ? `à ${fmtTime(/** @type {number} */ (s.snoozedUntil), tz)}` : `le ${fmtDM(dayKey(/** @type {number} */ (s.snoozedUntil), tz))} à ${fmtTime(/** @type {number} */ (s.snoozedUntil), tz)}`}`;
+          const day = card.ref && typeof card.ref.date === "string" ? card.ref.date : "";
+          const held = !!(card.ref && card.ref.kind === "absences") || (!!day && !!/** @type {any} */ (daysOf(w, card.clientId)[day] || {}).cancelled);
           return html`<li key=${card.id} class="row ca-handled-row">
-            <${Avatar} person=${c} size="s" />
-            <span class="grow stack" style="--gap:2px"><span class="title clamp1">${card.title}</span><span class="subline clamp1">${when}</span></span>
+            <${Avatar} person=${clientOf(w, card.clientId)} size="s" />
+            <span class="grow stack" style="--gap:2px"><span class="title clamp1">${card.title}</span><span class="subline clamp1">${cardMeta(card).label} · ${seenWords(card, (w.cards || {})[idsOf(card)[0]], tz, now, held)}</span></span>
             <button type="button" class="btn ghost ca-tap" onClick=${() => back(card)} aria-label=${`Remettre « ${card.title} » dans la file`}>Remettre</button>
           </li>`;
         })}

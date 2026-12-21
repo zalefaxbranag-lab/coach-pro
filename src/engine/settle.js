@@ -17,7 +17,7 @@ import { weeklyCheckin } from "./checkin.js";
 import { progressionDecisions, syncAgendaDecisions, proposalDecision } from "./decisions.js";
 import { mainItemsOf, beatsRecord, bestsBeforeSet } from "./progression.js";
 import { recordsOfSets, recordsSentence } from "./records.js";
-import { painOf } from "./readiness.js";
+import { painListOf } from "./readiness.js";
 import { activityEnd, logSetCounts, setsWords, warmWord } from "./session.js";
 import { arr, decisionOf, patchDecision } from "./ops.js";
 import { clientOf, daysOf, programFor, rulesOf, todayOf, sessionOfLog, logsOf, setsOf, logDays, gap, shift, dn, isKey } from "./util.js";
@@ -56,7 +56,7 @@ function touchedBy(a, b) {
   for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
     if (a[k] === b[k]) continue;
     // Douleur signalée après coup : une séance faite ce jour-là ne monte plus les exercices de la zone.
-    if (JSON.stringify(painOf(a[k] && a[k].readiness)) !== JSON.stringify(painOf(b[k] && b[k].readiness))) for (const l of logsOf(b[k])) { t.logs.add(l.id); setsOf(l).forEach(add); }
+    if (JSON.stringify(painListOf(a[k] && a[k].readiness)) !== JSON.stringify(painListOf(b[k] && b[k].readiness))) for (const l of logsOf(b[k])) { t.logs.add(l.id); setsOf(l).forEach(add); }
     if (a[k] && b[k] && a[k].sessions === b[k].sessions) continue;
     const was = new Map(logsOf(a[k]).map(l => [l.id, l])), is = new Map(logsOf(b[k]).map(l => [l.id, l]));
     for (const id of new Set([...was.keys(), ...is.keys()])) {

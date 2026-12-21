@@ -770,3 +770,27 @@
 .transfer-copy p { margin: 0; }
 /* iPhone SE : le chiffre de la pesée se lit en entier, le bouton passe dessous (Aujourd'hui et jour passé). */
 @container screen (max-width: 360px) { .sa-weigh { grid-template-columns: minmax(0, 1fr); } }
+/* lot v5-sante */
+/* « Aucune douleur » (0) au-dessus de l'échelle, pour une douleur déjà notée : jamais « plus mal », qui se lit aussi
+   « davantage ». */
+.sa-scale-none { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 48px; padding: 8px 14px; border-radius: 12px; border: 1.5px solid var(--line-2); background: var(--surface); color: var(--text); font-weight: 680; font-size: 15px; }
+.sa-scale-none svg { flex: none; color: var(--text-2); }
+.sa-scale-none[aria-pressed="true"] { background: var(--ok-bg); border-color: var(--ok); color: var(--ok); }
+.sa-scale-none[aria-pressed="true"] svg { color: inherit; }
+/* Une ligne par douleur déjà notée (forme du jour) : la zone et sa note, « Modifier » à droite. */
+.sa-painrow { padding: 12px 14px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--line); }
+.sa-painrow-h { display: flex; align-items: center; gap: 12px; }
+.sa-painrow-h .sa-link { flex: none; }
+.sa-painadd:empty { display: none; }
+.sa-painnew { scroll-margin-top: calc(var(--top-h) + var(--safe-t) + 12px); }
+/* « Commencer en ménageant ton genou et ton épaule » : sur deux lignes s'il le faut, jamais coupé. */
+.btn.sa-wrapbtn { height: auto; min-height: 48px; padding-top: 8px; padding-bottom: 8px; white-space: normal; line-height: 1.25; }
+.btn.sa-wrapbtn svg { flex: none; }
+.sa-paindetail.first { margin-top: 0; }
+/* Deux douleurs fortes qui n'appellent pas les mêmes gestes (un genou, la tête) : ceux de chacune, l'un sous l'autre. */
+.sa-steps-of + .sa-steps-of { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+/* Question d'une douleur forte sans nouvelles, avant « Commencer » (VE-01). */
+.sa-pre > .sc-ask { margin-bottom: 14px; }
+.sc-follow-opts.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@container screen (min-width: 640px) { .sc-follow-opts.four { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.sb-dict-alert { margin-bottom: 14px; }

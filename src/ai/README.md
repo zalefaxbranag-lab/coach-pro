@@ -112,6 +112,8 @@ Le relais ne stocke ni ne journalise aucun contenu ; le traitement par le modèl
 
 | fonction | retour | libellé |
 |---|---|---|
+| `readPains(splitText(t))` (`pains.js`) | `{start, end, items:[{zone, score?, start, end, gone?}]}[]` : toutes les zones d'une phrase de douleur, avec leur note (« au genou et au dos 6 sur 10 » : la même pour les deux) ; une seule lecture pour `localDictee` et `painsToRate` | — |
+| `healthRead(text)` | ce qu'un texte dit de la santé (`danger`, `alerte`, `gene`, `peur`, ou `null`) : la même lecture pour le fil, l'assistant et la dictée ; `MALAISE_DO` : la conduite fixe après « j'ai la tête qui tourne » | — |
 | `localDictee(text, ctx: DicteeCtx)` | `{ actions (déjà validées), rejected?: { raw, why }[], reply, label, danger?:true, kind? }` (`rejected` : refusées par `validateActions`, « Squat barre : aucune répétition, durée ou distance », puis chaque morceau resté sans place, tel que dit, `{ raw: { text }, why: "texte non reconnu" }` ; tout est à montrer comme « pas compris », et une réponse « une partie n'a pas été comprise » a toujours de quoi le montrer ; `pain.note` : les mots de l'élève sur la douleur, côté et circonstances compris) | « analyse locale » |
 | `autoSummary(metrics, answers, firstName)` | `{ text, label }` (3 phrases déterministes) | « résumé automatique » |
 | `templateDraft(intent, ctx: BrouillonCtx, variant?)` | `{ text, label }` | « modèle » |

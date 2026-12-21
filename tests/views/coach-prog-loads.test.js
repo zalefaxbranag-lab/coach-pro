@@ -133,7 +133,7 @@ test("ce que dit l'éditeur sous la charge d'un élève : sans charge, première
   assert.equal(nextLoadHint(it({ cur: { kg: 14, pct: null } }), "Julie", true), `Julie le fera sans charge à sa prochaine séance, au lieu de 14 kg par haltère. ${then}`);
   assert.equal(nextLoadHint(it({ kg: 10, cur: { kg: null, pct: null } }), "Julie", false), `Julie fera 10 kg à sa prochaine séance. ${then}`);
   assert.equal(nextLoadHint(it({ cur: { kg: null, pct: null, chosen: true } }), "Julie", false), `Sans charge à la prochaine séance de Julie, comme tu l'as choisi. ${then}`);
-  assert.equal(nextLoadHint(it({ pct: 70, cur: { kg: 40, pct: null } }), "Julie", false), "Le % du max ne se voit pas dans la séance de Julie : sa charge suit sa progression.");
+  assert.equal(nextLoadHint(it({ pct: 70, cur: { kg: 40, pct: null } }), "Julie", false), "", "% du max : `pctHint` dit les kilos (tests/engine/percent.test.js)");
   assert.equal(nextLoadHint(it({ kg: 12 }), "", true), "", "modèle : rien");
   assert.equal(nextSecHint(it({ sec: 15, cur: { sec: 40 } }), "Julie"), "Julie tiendra 15 s à sa prochaine séance, au lieu de 40 s. Ensuite, sa progression repartira du temps tenu.");
   assert.equal(nextSecHint(it({ sec: 40, cur: { sec: 40 } }), "Julie"), "Durée de la prochaine séance de Julie, d'après sa progression.");

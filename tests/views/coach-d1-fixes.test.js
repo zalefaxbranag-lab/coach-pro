@@ -396,7 +396,7 @@ test("nutrition (K6) : mode du coach, jamais de cible inventée", () => {
   assert.deepEqual(NUTRITION_CHOICES.map(x => x.value), ["aucune", "habitudes", "calories", "macros"]);
   assert.equal(sp(targetLine({ target: { kcal: 2470, protein: 150, byCoach: true } }, "calories")), "Cible fixée par toi : 2 470 kcal par jour.");
   assert.equal(sp(targetLine({ target: { kcal: 2470, protein: 150, byCoach: true } }, "macros")), "Cible fixée par toi : 2 470 kcal et 150 g de protéines par jour.");
-  assert.equal(sp(targetLine({ target: { kcal: 2100, protein: 0, byCoach: false, refKg: 63.5 } }, "calories")), "Cible calculée pour 63,5 kg et son objectif : 2 100 kcal par jour.");
+  assert.equal(sp(targetLine({ target: { kcal: 2100, protein: 0, byCoach: false, refKg: 63.5 } }, "calories")), "Cible calculée pour son poids et son objectif : 2 100 kcal par jour.");
   assert.equal(targetLine({ target: null, missing: ["poids", "taille"] }, "calories"), "Pas encore de cible : il manque une pesée récente et sa taille. Tu peux aussi la fixer toi-même.");
   assert.equal(targetLine({ target: { kcal: 2000 } }, "habitudes"), "");
   // Branchement moteur : le mode change, la cible du coach se fixe et s'efface.

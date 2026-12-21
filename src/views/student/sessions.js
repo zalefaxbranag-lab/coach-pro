@@ -74,14 +74,16 @@ function useWeekFit() {
 /**
  * Ce qu'affiche un jour de la semaine. Une séance arrêtée en route ou restée ouverte n'est pas « Faite » (EQ-17) :
  * « Arrêtée » ou « Pas finie », même si ses séries comptent. Avant la toute première séance (agenda : `before`), rien
- * n'était commencé : un jour passé sans séance est un repos, jamais « Pas faite » (EN-14).
- * @param {{ status: string, inProgress?: boolean, sick?: boolean, abandoned?: boolean, unfinished?: boolean, before?: boolean }} d
+ * n'était commencé : un jour passé sans séance est un repos, jamais « Pas faite » (EN-14). Séance en présentiel que
+ * personne n'a notée (`absent`) : « Pas notée », l'app ne sait pas si elle a eu lieu.
+ * @param {{ status: string, inProgress?: boolean, sick?: boolean, abandoned?: boolean, unfinished?: boolean, before?: boolean, absent?: boolean }} d
  * @returns {{ icon: string, word: string, tone: string }}
  */
 export function dayStatus(d) {
   if (d.inProgress) return { icon: "circle-play", word: "En cours", tone: "today" };
   if (d.before && d.status === "manquee") return DAY_STATUS.repos;
   if (d.sick && d.status !== "faite") return { icon: "heart", word: "Malade", tone: "rest" };
+  if (d.absent) return { icon: "circle-dot", word: "Pas notée", tone: "rest" };
   if (d.status === "faite" && d.unfinished) return { icon: "circle-pause", word: "Pas finie", tone: "rest" };
   if (d.status === "faite" && d.abandoned) return { icon: "circle-pause", word: "Arrêtée", tone: "rest" };
   return DAY_STATUS[/** @type {keyof typeof DAY_STATUS} */ (d.status)] || DAY_STATUS.repos;
@@ -242,7 +244,7 @@ export function SessionsView({ base, mode }) {
                 <section class="section" aria-labelledby="sa-prog-h">
                   <div class="section-head"><h2 class="h3" id="sa-prog-h">Ton programme</h2><span class="small muted">${scheduleText(program)}</span></div>
                   ${coachNotes && html`<${Card} class="sa-prognotes">
-                    <div class="eyebrow">${coach ? `Le mot de ${coach.firstName} sur ton programme` : "Notes du programme"}</div>
+                    <div class="eyebrow">${coach ? `Le mot ${E.deNom(coach.firstName)} sur ton programme` : "Notes du programme"}</div>
                     <p class="pre wrap-any sa-pre-notes mt4">${coachNotes}</p>
                   <//>`}
                   <div class=${cx("list", coachNotes && "mt12")}>

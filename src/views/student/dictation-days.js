@@ -354,6 +354,10 @@ export function withDay(actions, part) {
 /** @param {DayPart} p @returns {ActionDay} */
 const dayOfPart = p => ({ date: p.date, sure: p.sure, ...(p.ask ? { ask: p.ask } : {}), options: p.options });
 
+/** Le contexte d'une ligne, au jour où elle sera notée : « hier 65 kg » se compare à la pesée d'avant-hier, pas à celle
+ * d'hier qu'elle corrige (dictation-doubt.js). @template {{ date: string }} C @param {{ day?: ActionDay }} a @param {C} ctx @returns {C} */
+export const ctxOn = (a, ctx) => (a && a.day ? { ...ctx, date: a.day.date } : ctx);
+
 /** Les lignes, avec leur jour là où l'application le lit (`date`, dictation-apply.js). @param {DatedAction[]} actions @returns {any[]} */
 export const dated = actions => actions.map(a => (a.day ? { ...a, date: a.day.date } : a));
 

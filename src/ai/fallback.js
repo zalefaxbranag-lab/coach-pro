@@ -6,10 +6,13 @@
  * Aucune fonction ne lève d'erreur.
  */
 import { detectDanger } from "./safety.js";
+import { readPains, wordsOf, splitText, negated, ZONE_WORDS, SIDE, LATER, CIRC } from "./pains.js";
 import { validateActions, zoneAu, durationText, ACTION_BOUNDS } from "./actions.js";
 import { EXERCISES, exerciseByName, getExercise, isFeasible, feasibleAlternative, alternativesFor } from "../domain/exercises.js";
+import { noHarder } from "../domain/effort.js";
 import { parseMeal } from "../domain/nutrition.js";
 import { ZONE_IDS } from "../domain/zones.js";
+import { saysPregnant } from "../engine/care.js";
 import { num, plural, joinFr, cap, clean, signed } from "../lib/format.js";
 
 /** @typedef {import("./actions.js").DicteeCtx} DicteeCtx */
@@ -76,35 +79,10 @@ const NUM_WORDS_RE = String.raw`(?:zero|deux|trois|quatre|cinq|six|sept|huit|neu
 const numOf = s => (/^\d/.test(s) ? Number(s) : wordValue(s));
 const NUM = String.raw`(\d{1,4}(?:\.\d{1,2})?|${NUM_WORDS_RE})`;
 
-/** Zones du corps dites à voix haute → identifiant (le plus précis d'abord). */
-const ZONE_WORDS = /** @type {[string, string][]} */ ([
-  ["haut_dos", String.raw`haut du dos|trapezes?|omoplates?`],
-  ["bas_dos", String.raw`bas du dos|lombaires?|reins|dos`],
-  ["ischios", String.raw`ischio-jambiers?|ischio jambiers?|ischios?|arriere (?:de la|des) cuisses?|derriere (?:de )?(?:la|les) cuisses?`],
-  ["nuque", String.raw`nuque|cou`],
-  ["epaule", String.raw`epaules?`],
-  ["coude", String.raw`coudes?`],
-  ["poignet", String.raw`poignets?`],
-  ["abdos", String.raw`abdominaux|abdos?`],
-  ["hanche", String.raw`hanches?|aine`],
-  ["genou", String.raw`genoux|genou|rotules?`],
-  ["mollet", String.raw`mollets?`],
-  ["cheville", String.raw`chevilles?|tendon d'?achille|achille`],
-  ["pied", String.raw`pieds?|talons?|voute plantaire`],
-  ["tete", String.raw`tete|crane`],
-]);
-const ZONE_ALT = ZONE_WORDS.map(([, re]) => re).join("|");
-/** @param {string} words */
-const zoneOf = words => ZONE_WORDS.find(([, re]) => new RegExp(`^(?:${re})$`).test(words))?.[0];
-
-const NEG_BEFORE = /(?:^|[\s|])(?:pas|plus|aucune?|sans|jamais|ni)(?: (?:du tout|trop|tres|vraiment|eu|de|d'|d))*\s*$/;
-/** Le mot en `index` est-il nié juste avant (« pas », « plus », « aucune ») ? @param {string} s @param {number} index */
-const negated = (s, index) => NEG_BEFORE.test(s.slice(Math.max(0, index - 24), index).replace(/\|/g, " "));
-
 const CONNECTORS = new Set(["et", "puis", "ensuite", "apres", "aussi", "enfin", "plus"]);
 const STOP = new Set([
   "de", "d", "du", "des", "la", "le", "les", "l", "a", "au", "aux", "en", "et", "puis", "avec", "sans", "pour", "par", "sur",
-  "un", "une", "j", "je", "jai", "j'ai", "ai", "fait", "faits", "fais", "mes", "ma", "mon", "ce", "cette", "ces", "matin",
+  "un", "une", "j", "je", "jai", "j'ai", "ai", "j'avais", "avais", "fait", "faits", "fais", "mes", "ma", "mon", "ce", "cette", "ces", "matin",
   "soir", "midi", "aujourd'hui", "aujourd", "hui", "serie", "series", "set", "sets", "fois", "x", "rep", "reps", "repetition",
   "repetitions", "kg", "kilo", "kilos", "seconde", "secondes", "sec", "s", "minute", "minutes", "min", "mn", "km", "m",
   "metre", "metres", "h", "heure", "heures", "tour", "tours", "plus", "encore", "tres", "bien", "super", "ensuite", "apres",
@@ -231,15 +209,8 @@ const OUTING = new Set(["sortie", "sorties"]);
 /** Ce qui peut précéder « sortie » (« grosse sortie », « longue sortie »). */
 const OUTING_ADJ = new Set(["grosse", "longue", "belle", "courte", "grande", "jolie", "petite", "bonne"]);
 
-/** Côté d'une douleur, dit après la zone (« genou droit », « épaule gauche », « à droite », « des deux côtés »). */
-const PAIN_SIDE = /^(?: (?:(?:du |de )?cote |a )?(?:droite?|gauche)\b| des deux cotes\b)/;
-/** Note sur 10 un peu après la zone (« mal au genou en descendant les escaliers 6/10 »), ou juste après une virgule. */
-const PAIN_SCORE_AFTER = /^[^|\d]{0,60}?(?: ?\| ?)?\b(\d{1,2}|zero|deux|trois|quatre|cinq|six|sept|huit|neuf|dix) ?(?:\/|sur) ?10\b/;
-/**
- * Circonstances d'une douleur, jusqu'à la fin du morceau (« en descendant les escaliers », « quand je cours »,
- * « depuis lundi »), au plus une virgule avant : elles restent dans les mots de la douleur.
- */
-const PAIN_CIRC = /^(?: ?\|)? ?(?:(?:surtout|seulement|uniquement|toujours|encore|un peu) )?(?:en|quand|lorsque|lorsqu'|pendant|depuis|apres|avant|au|aux|a la|a l'|dans|sur|des que|a chaque|chaque fois|le matin|le soir|la nuit|ce matin|ce soir|cette nuit|hier|si)\b[^|\d]{2,80}(?=\||$)/;
+/** Suite d'une gêne sans zone à ménager (« mal aux jambes ») : son côté, sa note, ses circonstances restent dans le message. */
+const PAIN_TAIL = [new RegExp(`^${SIDE}`), LATER, CIRC];
 
 /**
  * RPE (effort d'une série sur 10, échelle des répétitions en réserve) → répétitions en réserve : RPE 8 = 2 en réserve.
@@ -251,7 +222,8 @@ const rirOfRpe = rpe => (rpe >= 6 && rpe <= 10 ? Math.floor(10 - rpe) : undefine
 /**
  * Douleurs dites sans note (« j'ai un peu mal au poignet ») : zone connue, aucune note sur 10 juste après, pas niée.
  * L'aperçu de la dictée les propose à noter (« À quel point ? »), comme « J'ai mal » (EQ-11) ; sans note, l'IA et
- * l'analyse locale n'en font qu'un message au coach.
+ * l'analyse locale n'en font qu'un message au coach. Toutes les zones d'une phrase, pas seulement la première
+ * (`readPains`, VE-14).
  * @param {string} text @param {string[]} [zones] zones possibles (contexte de la dictée)
  * @returns {{ zone: string, said: string }[]} une entrée par zone, dans l'ordre du texte
  */
@@ -259,18 +231,14 @@ export function painsToRate(text, zones) {
   const t = typeof text === "string" ? text.slice(0, 2000) : "";
   const { n, map } = normMap(t);
   const allowed = Array.isArray(zones) && zones.length ? zones : ZONE_IDS;
-  const re = new RegExp(String.raw`\b(?:(?:un peu |tres |trop |grave |super )?mal|douleurs?|gene|douloureux|douloureuse)(?: (\d{1,2}) ?(?:\/|sur) ?10)? (?:(?:au|aux|a la|a l'|a l|a|dans le|dans la|dans les|du|de la|de l'|des|le|la|les|l')\s?)?(${ZONE_ALT})\b`, "g");
   /** @type {{ zone: string, said: string }[]} */
   const out = [];
-  for (const m of n.matchAll(re)) {
-    const start = /** @type {number} */ (m.index);
-    const end = start + m[0].length;
-    if (m[1] !== undefined || negated(n, start)) continue;
-    // Une note dite un peu plus loin (« mal au genou droit, 6/10 ») : déjà une vraie douleur.
-    if (PAIN_SCORE_AFTER.test(n.slice(end).split(/[.;!?]/)[0])) continue;
-    const zone = zoneOf(m[2]);
-    if (!zone || !allowed.includes(zone) || out.some(p => p.zone === zone)) continue;
-    out.push({ zone, said: clean(t.slice(map[start], map[end]), 120) });
+  for (const g of readPains(splitText(n))) {
+    for (const p of g.items) {
+      if (p.score !== undefined || p.gone || !allowed.includes(p.zone) || out.some(x => x.zone === p.zone)) continue;
+      const [a, b] = wordsOf(g, p);
+      out.push({ zone: p.zone, said: clean(t.slice(map[a], map[b]).replace(/^(?:et|puis|aussi)\s+/i, ""), 120) });
+    }
   }
   return out;
 }
@@ -330,37 +298,20 @@ export function localDictee(text, ctx = {}) {
       blank(start, start + m[0].length);
     }
 
-    // 2. Douleur : zone connue + note sur 10 → forme.pain, avec les mots de l'élève (côté, circonstances) ; sans note →
-    // message au coach. « Mal au genou droit en descendant les escaliers 6/10 » : une seule douleur, pas une série.
-    /**
-     * Suite d'une douleur dite : le côté, la note sur 10 un peu plus loin, puis les circonstances.
-     * @param {number} end fin de la zone @param {number|undefined} score note déjà lue @returns {{ end:number, score?:number }}
-     */
-    const painTail = (end, score) => {
-      const side = s.slice(end).match(PAIN_SIDE);
-      if (side) end += side[0].length;
-      if (score === undefined) {
-        const after = s.slice(end).match(PAIN_SCORE_AFTER);
-        if (after) {
-          score = numOf(after[1]);
-          end += after[0].length;
-        }
+    // 2. Douleurs : chaque zone dite, avec sa note sur 10 → forme.pain, avec les mots de l'élève (côté, circonstances) ; sans
+    // note → message au coach. « Mal au genou droit en descendant les escaliers 6/10 » : une seule douleur, pas une série.
+    const allowed = Array.isArray(c.zones) && c.zones.length ? c.zones : ZONE_IDS;
+    for (const g of readPains(s)) {
+      const mute = g.items.filter(p => p.score === undefined || !allowed.includes(p.zone));
+      for (const p of g.items) {
+        if (mute.includes(p)) continue;
+        const [a, b] = wordsOf(g, p);
+        raw.push({ type: "forme", pain: { zone: p.zone, score: p.score, note: clean(orig(a, b), 200) } });
       }
-      const circ = s.slice(end).match(PAIN_CIRC);
-      if (circ) end += circ[0].length;
-      return { end, score };
-    };
-    const painRe = new RegExp(String.raw`\b(?:(?:un peu |tres |trop |grave |super )?mal|douleurs?|gene|douloureux|douloureuse)(?: (\d{1,2}) ?(?:\/|sur) ?10)? (?:(?:au|aux|a la|a l'|a l|a|dans le|dans la|dans les|du|de la|de l'|des|le|la|les|l')\s?)?(${ZONE_ALT})\b`, "g");
-    for (const m of [...s.matchAll(painRe)]) {
-      const start = /** @type {number} */ (m.index);
-      if (negated(s, start)) continue;
-      const zone = zoneOf(m[2]);
-      const { end, score } = painTail(start + m[0].length, m[1] !== undefined ? Number(m[1]) : undefined);
-      const said = clean(orig(start, end), 200);
-      const allowed = Array.isArray(c.zones) && c.zones.length ? c.zones : ZONE_IDS;
-      if (zone && score !== undefined && allowed.includes(zone)) raw.push({ type: "forme", pain: { zone, score, note: said } });
-      else raw.push({ type: "note_coach", text: `${cap(said)}.` });
-      blank(start, end);
+      // Sans note : un message au coach, une fois pour la phrase (et l'aperçu propose de noter chaque zone, `painsToRate`).
+      if (mute.length === g.items.length) raw.push({ type: "note_coach", text: `${cap(clean(orig(g.start, g.end), 200))}.` });
+      else for (const p of mute) raw.push({ type: "note_coach", text: `Mal ${zoneAu(p.zone)}.` });
+      blank(g.start, g.end);
     }
 
     // Autre douleur ou gêne (« mal à la tête », « mal aux jambes ») : message au coach, jamais une action de forme.
@@ -368,7 +319,8 @@ export function localDictee(text, ctx = {}) {
     for (const m of [...s.matchAll(otherPain)]) {
       const start = /** @type {number} */ (m.index);
       if (negated(s, start)) continue;
-      const { end } = painTail(start + m[0].length, /(?:\/|sur) ?10$/.test(m[0]) ? 0 : undefined);
+      let end = start + m[0].length;
+      for (const re of PAIN_TAIL) { const x = re === LATER && /(?:\/|sur) ?10$/.test(m[0]) ? null : s.slice(end).match(re); if (x) end += x[0].length; }
       raw.push({ type: "note_coach", text: `${cap(clean(orig(start, end), 200))}.` });
       blank(start, end);
     }
@@ -981,7 +933,8 @@ export function sampleImport(now = Date.now()) {
  *   alternatives : ids d'exercice prévus par le coach (comme `PlanItem.alternatives`)
  * @typedef {{ coachFirstName?:string, firstName?:string, level?:string, goal?:string, planToday?:string, recent?:string[],
  *   plan?:{ kind?:string, name?:string, items?:AnswerPlanItem[] }|null, missed?:'decaler'|'sauter'|'rattraper_weekend',
- *   schedule?:'fixe'|'souple', equipment?:string[], coachUnreached?:boolean }} AnswerCtx
+ *   schedule?:'fixe'|'souple', equipment?:string[], avoid?:string[], coachUnreached?:boolean }} AnswerCtx
+ *   avoid : zones à épargner aujourd'hui (douleurs, zones à ménager) : aucun remplacement proposé n'en sollicite une ;
  *   coachUnreached : téléphone d'un élève invité, d'où rien ne part (EQ-15) : jamais « {coach} est au courant ».
  */
 
@@ -1011,6 +964,11 @@ const Q_MALAISE = new RegExp([
   String.raw`\b(?:des )?etoiles devant les yeux\b|\bpoints? (?:noirs?|blancs?|lumineux) devant les yeux\b`,
   String.raw`\bsueurs? froides?\b`,
 ].join("|"), "g");
+
+/** La conduite fixe devant ces symptômes, la même pour l'assistant et pour la dictée (VE-14). */
+export const MALAISE_DO = "Arrête l'effort maintenant. Assieds-toi, ou allonge-toi les jambes un peu surélevées, et bois quelques gorgées d'eau. Si ça ne passe pas en quelques minutes, ou s'il y a une douleur dans la poitrine, le cœur qui s'emballe ou du mal à respirer, appelle le 15.";
+/** Un autre mot d'alerte (souffle court, urgences), sans malaise dit : le même repère que dans le fil. */
+export const DOUBT_DO = "Un doute sur ta santé maintenant\u00a0? Appelle ton médecin, ou le 15 en cas d'urgence.";
 
 /** Symptôme de malaise dit (et pas nié : « pas de vertige », « aucune nausée ») ? @param {string} n texte normalisé */
 function malaiseIn(n) {
@@ -1083,8 +1041,8 @@ function painIn(n) {
  */
 
 /**
- * Ce qu'un message dit de la santé : UNE lecture, pour l'assistant (`localAnswer`) et pour le fil (repère sous le
- * message envoyé), pour que les deux disent la même chose (NE-08) :
+ * Ce qu'un message dit de la santé : UNE lecture, pour l'assistant (`localAnswer`), pour le fil (repère sous le message
+ * envoyé) et pour la dictée (en tête de l'aperçu, VE-14), pour que les trois disent la même chose (NE-08) :
  * - `danger` : signe grave (src/ai/safety.js) → écran d'arrêt et alerte ;
  * - `alerte` : mot d'alerte sans signe grave net : malaise à l'effort (tête qui tourne, nausée, « je me sens pas
  *   bien »… : `malaise`), souffle (« essoufflée »), ou « urgences » sans autre symptôme → arrêter l'effort, et le 15 ;
@@ -1276,17 +1234,26 @@ export function localAnswer(text, ctx = {}) {
   const n = normMap(q).n.replace(/\s+/g, " ");
   // Malaise à l'effort : consigne fixe d'arrêt, avant toute autre réponse.
   if (read && read.kind === "alerte" && read.malaise) {
-    const reply = "Arrête l'effort maintenant. Assieds-toi, ou allonge-toi les jambes un peu surélevées, et bois quelques gorgées d'eau. Si ça ne passe pas en quelques minutes, ou s'il y a une douleur dans la poitrine, le cœur qui s'emballe ou du mal à respirer, appelle le 15.";
-    return { reply: coach ? `${reply} Quand ça va mieux, préviens ${coach}.` : reply, toCoach: !!coach, label, known: true, alert: "malaise" };
+    return { reply: coach ? `${MALAISE_DO} Quand ça va mieux, préviens ${coach}.` : MALAISE_DO, toCoach: !!coach, label, known: true, alert: "malaise" };
   }
   try {
-    const known = topicAnswer(n, c, coach);
+    const known = saysPregnant(q) ? pregnantAnswer(coach) : topicAnswer(n, c, coach);
     if (known) return { reply: known.reply, toCoach: known.toCoach, label, known: true, ...(known.pain ? { pain: known.pain } : {}) };
   } catch { /* réponse générale ci-dessous */ }
   if (!coach) return { reply: "Je n'ai pas de réponse toute prête à cette question sans l'IA. Réessaie un peu plus tard.", toCoach: false, label, generic: true };
   if (c.coachUnreached === true) return { reply: `Je n'ai pas de réponse toute prête à cette question sans l'IA. Pose-la directement à ${coach} (SMS ou appel)${NB}: rien ne part de ce téléphone (démo).`, toCoach: false, label, generic: true };
   return { reply: `Je n'ai pas de réponse toute prête à cette question sans l'IA. Transmets-la à ${coach} : tu auras sa réponse dans le fil.`, toCoach: true, label, generic: true };
 }
+
+/**
+ * Grossesse ou accouchement récent (VE-07) : un conseil fixe et prudent, à qui en parler, et où le dire pour que l'app en
+ * tienne compte. Rien sur ce qu'il faudrait manger ou faire. @param {string} coach prénom du coach ('' en solo)
+ * @returns {{ reply:string, toCoach:boolean, pain?:{ zone:string|null } }}
+ */
+const pregnantAnswer = coach => ({
+  reply: `Enceinte, ou après un accouchement, demande d'abord à ta sage-femme ou à ton médecin ce que tu peux faire. Note-le aussi dans Moi › Santé : l'app en tient compte, et ne te propose pas de manger moins.${coach ? ` Dis-le à ${coach} si tu veux, pour adapter tes séances.` : ""}`,
+  toCoach: !!coach,
+});
 
 /**
  * Réponse à une question pratique reconnue, ou null.
@@ -1413,8 +1380,12 @@ function topicAnswer(n, c, coach) {
     }
     const ex = target.ex;
     const fits = (/** @type {string} */ id) => !equipment || isFeasible(id, equipment);
-    const coachIds = (target.item && Array.isArray(target.item.alternatives) ? target.item.alternatives : []).filter(id => typeof id === "string" && getExercise(id) && id !== ex.id);
-    const libIds = ex.alternatives.filter(id => !coachIds.includes(id));
+    // Une zone à épargner aujourd'hui : ni un exercice qui la sollicite, ni un plus dur (la même règle que la séance, VE-03).
+    const avoid = Array.isArray(c.avoid) ? c.avoid : [];
+    const loads = (/** @type {string} */ id) => avoid.find(z => /** @type {any} */ (getExercise(id)).zones.includes(z));
+    const safe = (/** @type {string} */ id) => !avoid.length || (!loads(id) && noHarder(id, ex.id));
+    const coachIds = (target.item && Array.isArray(target.item.alternatives) ? target.item.alternatives : []).filter(id => typeof id === "string" && getExercise(id) && id !== ex.id && safe(id));
+    const libIds = ex.alternatives.filter(id => !coachIds.includes(id) && safe(id));
     const firstFits = (/** @type {string[]} */ ids) => [...ids.filter(fits), ...ids.filter(id => !fits(id))];
     const names = (/** @type {string[]} */ ids) => ids.slice(0, 3).map(id => low(/** @type {any} */ (getExercise(id)).name));
     const quoted = `« ${clean(target.name, 60) || ex.name} »`;
@@ -1429,8 +1400,12 @@ function topicAnswer(n, c, coach) {
     if (instead && instead.ex) {
       const y = instead.ex;
       const yq = `« ${clean(instead.name, 60) || y.name} »`;
-      const offered = alternativesFor(ex.id, [], 8).map(e => e.id);
-      if (coachIds.includes(y.id)) parts.push(`Oui : ${coach ? `${coach} a prévu` : "ton programme prévoit"} ${yq} à la place de ${quoted}.`);
+      const offered = alternativesFor(ex.id, avoid, 8).map(e => e.id).filter(safe);
+      const hurt = loads(y.id);
+      if (hurt) {
+        const near = coachIds.length ? firstFits(coachIds) : firstFits(libIds).filter(fits);
+        parts.push(`${yq} sollicite ${ZONE_TON[hurt] || "la zone que tu ménages"}, à ménager en ce moment : mieux vaut un autre exercice.${near.length ? ` Par exemple : ${joinOu(names(near))}.` : ""}`);
+      } else if (coachIds.includes(y.id)) parts.push(`Oui : ${coach ? `${coach} a prévu` : "ton programme prévoit"} ${yq} à la place de ${quoted}.`);
       else if (ex.alternatives.includes(y.id) || offered.includes(y.id)) parts.push(`Oui : ${yq} fait partie des remplacements proposés pour ${quoted}.`);
       else {
         const near = coachIds.length ? coachIds : firstFits(libIds);
@@ -1442,8 +1417,8 @@ function topicAnswer(n, c, coach) {
     } else {
       let near = firstFits(libIds);
       if (equipment && !near.some(fits)) {
-        const alt = feasibleAlternative(ex.id, equipment);
-        near = alt ? [alt.id] : [];
+        const alt = feasibleAlternative(ex.id, equipment, avoid);
+        near = alt && safe(alt.id) ? [alt.id] : [];
       }
       if (near.length) parts.push(`${yes}Exercices proches de ${quoted} : ${joinOu(names(near))}.`);
       else parts.push(`Aucun exercice proche de ${quoted} ne se fait avec ton matériel : tu peux le retirer pour aujourd'hui.`);
