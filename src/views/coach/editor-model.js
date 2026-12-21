@@ -115,6 +115,19 @@ function withoutDay(name, d) {
 }
 
 /**
+ * Les versions d'une même séance découpée par semaine à l'import (« semaine 1 », « semaine 2 »…, « semaine 4 (allégée) »,
+ * avec le même début) en une fois : « semaines 1 à 4 ». "" si ce n'est pas une suite de semaines.
+ * @param {string[]} names
+ */
+function weekRun(names) {
+  if (names.length < 2) return "";
+  const m = names.map(x => /^(.*?)\bsemaine (\d+)(?: \(allégée\))?$/i.exec(x.trim()));
+  const first = m[0];
+  if (!first || m.some((x, i) => !x || x[1] !== first[1] || Number(x[2]) !== Number(first[2]) + i)) return "";
+  return `${first[1]}semaines ${first[2]} à ${Number(first[2]) + names.length - 1}`;
+}
+
+/**
  * La semaine en une ligne, morceau par morceau : « Lun : Séance A », « Mar : Séance C »… (un multiple :
  * « Lun : Séance A / Séance E », avec `note` « une semaine sur deux ») ; sinon l'ordre de rotation sans jours :
  * « Séances enchaînées dans l'ordre : Séance A, Séance B, Séance C », `note` « 4 jours par semaine (lun · mer · ven · sam) ».
@@ -128,9 +141,13 @@ export function weekPlanParts(p) {
   const name = (s, i) => (s.name || "").trim() || `Séance ${letterOf(i)}`;
   const n = plan.days.length;
   if (plan.kind === "jours") {
-    const parts = plan.days.map((d, k) => `${DAY_SHORT[d - 1]} : ${p.sessions.map(name).filter((_, i) => i % n === k).map(x => withoutDay(x, d)).join(" / ")}`);
+    const names = plan.days.map((d, k) => p.sessions.map(name).filter((_, i) => i % n === k).map(x => withoutDay(x, d)));
+    const runs = names.map(weekRun);
+    const parts = plan.days.map((d, k) => `${DAY_SHORT[d - 1]} : ${runs[k] || names[k].join(" / ")}`);
     const every = p.sessions.length / n;
-    return { parts, note: every > 1 ? ONE_IN[every] || `en alternance sur ${every} semaines` : "", byDay: true };
+    // « semaines 1 à 4 » dit déjà qu'une version revient chaque semaine : pas de « une semaine sur quatre ».
+    const note = every > 1 && !runs.every(Boolean) ? ONE_IN[every] || `en alternance sur ${every} semaines` : "";
+    return { parts, note, byDay: true };
   }
   return {
     parts: [p.sessions.length > 1 ? `Séances enchaînées dans l'ordre : ${p.sessions.map(name).join(", ")}` : `Toujours la même séance : ${name(p.sessions[0], 0)}`],
@@ -653,7 +670,7 @@ export function sourceIndex(p, lines) {
 /**
  * Garde dans le programme les lignes que l'IA n'a pas comprises (« rien n'est inventé, rien n'est perdu ») : chaque
  * groupe de lignes devient un bloc de texte, placé dans la séance où il se trouvait dans le document (après l'élément
- * de la ligne précédente) ; ce qui précède la première séance rejoint les notes du programme.
+ * de la ligne précédente) ; ce qui précède la première séance rejoint les notes privées du coach (`coachNotes`).
  * @param {Program} p @param {string[]} lines @param {string[]} unmapped @param {MkId} [mkId]
  * @returns {{ program: Program, kept: { id: string, lines: string[], at: number[], sessionId: string|null, blockId: string|null }[] }}
  */
@@ -717,6 +734,8 @@ export function keepUnmapped(p, lines, unmapped, mkId = defaultMkId) {
     chain.set(key, r.id);
     kept.push({ id: r.id, ...g, blockId: r.id });
   }
-  if (notes.length) program = { ...program, notes: [program.notes || "", ...notes].filter(Boolean).join("\n\n").slice(0, 4000) };
+  // Lignes d'avant la première séance (titre, planning, « Client : … ») : dans les notes privées du coach, jamais
+  // montrées à l'élève (CP-05, CP-20) ; le coach les retrouve dans les réglages du programme.
+  if (notes.length) program = { ...program, coachNotes: [program.coachNotes || "", ...notes].filter(Boolean).join("\n").slice(0, 4000) };
   return { program, kept };
 }

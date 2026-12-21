@@ -6,34 +6,34 @@
  * Téléphone : onglets « Structuré » / « Original ».
  */
 import { html, useMemo, useRef, useState, useEffect, useSeeded } from "../../lib/html.js";
-import { Button, IconButton, AiBadge, Badge, Notice, TopBar, Field, Select, Segmented, Tabs } from "../../ui/components.js";
+import { Button, IconButton, AiBadge, Badge, Notice, TopBar, Field, Select, Segmented, Tabs, List, ToggleRow } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useConfirm } from "../../ui/screen.js";
 import { haptic } from "../../lib/haptics.js";
-import { plural } from "../../lib/format.js";
-import { GOALS } from "../../domain/program.js";
+import { plural, joinFr, cap } from "../../lib/format.js";
+import { GOALS, firstNamesIn } from "../../domain/program.js";
 import { getExercise, linkDoubt, EQUIPMENT } from "../../domain/exercises.js";
 import { sourceIndex, countItems } from "./editor-model.js";
 import { useWidth, TextField } from "./editor-fields.js";
 import { Plan, ProgramHead, IssuesBox } from "./editor-plan.js";
 import { useWorkspace, useLocal } from "./editor-workspace.js";
-import { useWord, quote } from "./programs-bits.js";
+import { useWord, quote, leMot, LEVEL_OPTS, AUDIENCE_OPTS, levelHelp } from "./programs-bits.js";
+import { splitByWeek, withLibraryNames, libraryRenames } from "./import-model.js";
 
 /** @typedef {import("../../lib/types.js").Program} Program */
 /** @typedef {{ id: string, lines: string[], at: number[], sessionId: string|null, blockId: string|null }} Kept */
 /**
  * `auto` : exercice relié par son nom à l'import, par id d'exercice du programme ; `checked` : liaisons « à vérifier »
- * que le coach a confirmées.
+ * que le coach a confirmées ; `info` : ce que le tri des notes a rangé (`sortImportNotes`) ; `weekly` : charges semaine
+ * par semaine lues dans le document ; `split` : une séance par semaine a été créée ; `libNames` : choix du coach pour
+ * les noms de la bibliothèque chez l'élève (absent : selon le suivi choisi).
  * @typedef {{ draft: Program, lines: string[], kept: Kept[], label: 'ia'|'exemple', fileName: string, edited?: boolean,
- *   auto?: Record<string, string>, checked?: string[] }} Review
+ *   auto?: Record<string, string>, checked?: string[], info?: import("./import-model.js").SortInfo,
+ *   weekly?: import("./import-model.js").Weekly, split?: boolean, libNames?: boolean }} Review
  */
 
 const WIDE = 860;
-const LEVEL_OPTS = [
-  { value: "essentiel", label: "Essentiel" }, { value: "complet", label: "Complet" },
-  { value: "expert", label: "Expert" }, { value: "tous", label: "Tous" },
-];
 
 /** « l. 4 », « l. 4–6 ». @param {number[]} at */
 function lineLabel(at) {
@@ -45,12 +45,14 @@ function lineLabel(at) {
 /**
  * `banner` : bandeau de la lecture qui continue pendant que le coach regarde l'exemple ; `sent` : où en est l'envoi du
  * vrai document (« reading » en cours, « done » lu ou interrompu, absent : rien n'est parti).
- * `onChecked` : liaisons confirmées par le coach (gardées avec la relecture).
+ * `onMeta` : ce que le coach a décidé en relisant, gardé avec la relecture (liaisons confirmées, une séance par semaine,
+ * noms de la bibliothèque). `firstNames` : prénoms de ses élèves (alerte si le nom du programme en contient un).
  * @param {{ review: Review, onChange: (draft: Program) => void, onSave: (program: Program) => void, onRestart: () => void, back: () => void,
- *   banner?: any, sent?: 'reading'|'done'|null, onChecked?: (ids: string[]) => void }} props
+ *   banner?: any, sent?: 'reading'|'done'|null, onMeta?: (patch: Partial<Review>) => void, firstNames?: string[] }} props
  */
-export function ReviewStep({ review, onChange, onSave, onRestart, back, banner, sent, onChecked }) {
+export function ReviewStep({ review, onChange, onSave, onRestart, back, banner, sent, onMeta, firstNames = [] }) {
   const confirm = useConfirm();
+  const { word } = useWord();
   const rootRef = useRef(/** @type {HTMLElement|null} */ (null));
   const width = useWidth(rootRef);
   const wide = width >= WIDE;
@@ -94,14 +96,48 @@ export function ReviewStep({ review, onChange, onSave, onRestart, back, banner, 
     }
     return m;
   }, [draft, checked, review.auto]);
-  /** @param {string} id */
+  /** « C'est le bon » : vaut pour cet exercice partout où le même nom est relié au même exercice. @param {string} id */
   const confirmLink = id => {
     haptic("tick");
+    const it = findItem(draft, id);
     setChecked(c => {
       const n = new Set(c).add(id);
-      if (onChecked) onChecked([...n]);
+      if (it) for (const s of draft.sessions) for (const b of s.blocks) for (const x of b.items) if (x.name === it.name && x.exerciseId === it.exerciseId) n.add(x.id);
+      if (onMeta) onMeta({ checked: [...n] });
       return n;
     });
+  };
+
+  // Charges semaine par semaine (CP-07) : une séance par semaine, à la demande ; « Revenir » tant que la relecture est ouverte.
+  const [split, setSplit] = useState(!!review.split);
+  const beforeSplit = useRef(/** @type {Program|null} */ (null));
+  const weekly = review.weekly;
+  const canSplit = !!weekly && !split && splitByWeek(draft, weekly) !== draft;
+  const doSplit = async () => {
+    if (!weekly) return;
+    const next = splitByWeek(draft, weekly);
+    if (next === draft) return;
+    const last = Math.max(...weekly.weeks);
+    const ok = await confirm({
+      title: "Une séance par semaine ?",
+      text: `Tes ${plural(draft.sessions.length, "séance")} deviennent ${next.sessions.length} : de la semaine 1 à la semaine ${last}, chacune avec les charges de ton document. Une modification se fera ensuite semaine par semaine.`,
+      confirmLabel: "Créer les séances", cancelLabel: "Annuler",
+    });
+    if (!ok) return;
+    haptic("success");
+    beforeSplit.current = draft;
+    draftApi.set(next);
+    setSplit(true);
+    if (onMeta) onMeta({ split: true });
+  };
+  const undoSplit = () => {
+    const prev = beforeSplit.current;
+    if (!prev) return;
+    haptic("tick");
+    beforeSplit.current = null;
+    draftApi.set(prev);
+    setSplit(false);
+    if (onMeta) onMeta({ split: false });
   };
 
   const [focus, setFocus] = useState(/** @type {{ lines: number[], ids: string[] }|null} */ (null));
@@ -153,6 +189,7 @@ export function ReviewStep({ review, onChange, onSave, onRestart, back, banner, 
     if (ok) onRestart();
   };
 
+  const privateText = useMemo(() => privateNote(review.info, word), [review.info, word]);
   const head = html`<div class="cb-rv-head">
     ${banner || null}
     <div class="hstack wrap" style="--gap:8px">
@@ -162,6 +199,16 @@ export function ReviewStep({ review, onChange, onSave, onRestart, back, banner, 
     ${review.label === "exemple"
       ? html`<${Notice} tone="info" icon="info">Programme d'exemple : il montre ce que ton copilote fait d'un document.${sent === "reading" ? " Ton document est lu pendant ce temps." : sent ? "" : " Rien n'a été envoyé."}<//>`
       : nKept > 0 && html`<${Notice} tone="ai" icon="sparkles">${nKept > 1 ? `${nKept} lignes n'ont pas été comprises : elles restent en texte, à leur place.` : "1 ligne n'a pas été comprise : elle reste en texte, à sa place."} Rien n'est inventé.<//>`}
+    ${privateText && html`<${Notice} tone="neutral" icon="lock" title="Pour toi seulement"
+      action=${html`<${Button} kind="secondary" size="s" onClick=${() => ws.act.select("program", draft.id)}>Voir mes notes<//>`}>${privateText}<//>`}
+    ${canSplit && weekly && html`<${Notice} tone="warn" icon="calendar" title=${`Charges différentes chaque semaine (${joinFr(weekly.weeks.map(x => `S${x}`))})`}
+      action=${html`<${Button} kind="secondary" size="s" icon="layers" onClick=${doSplit}>Une séance par semaine<//>`}>
+      L'app part des charges de la semaine 1, puis les ajuste d'après les séances. La suite de ton document est gardée dans tes notes privées.
+    <//>`}
+    ${split && html`<${Notice} tone="ok" icon="check" title="Une séance par semaine"
+      action=${beforeSplit.current ? html`<${Button} kind="ghost" size="s" icon="undo-2" onClick=${undoSplit}>Revenir<//>` : null}>
+      ${`${plural(draft.sessions.length, "séance")}, chacune avec les charges de sa semaine${weekly && weekly.deload.length ? ` (semaine ${joinFr(weekly.deload.map(String))} allégée)` : ""}.`}
+    <//>`}
   </div>`;
 
   const original = html`<${OriginalPane} lines=${lines} focusLines=${focus ? focus.lines : NO_LINES} keptAt=${keptAt}
@@ -198,11 +245,28 @@ export function ReviewStep({ review, onChange, onSave, onRestart, back, banner, 
       </div>
     </div>
     ${ws.sheets}
-    <${SaveSheet} open=${saveOpen} onClose=${() => setSaveOpen(false)} draft=${draft}
+    <${SaveSheet} open=${saveOpen} onClose=${() => setSaveOpen(false)} draft=${draft} firstNames=${firstNames} libNames=${review.libNames}
+      onLibNames=${(/** @type {boolean} */ v) => { if (onMeta) onMeta({ libNames: v }); }}
       onSave=${(/** @type {Program} */ p) => { setSaveOpen(false); onSave(p); }} />`;
 }
 /** @type {number[]} */
 const NO_LINES = [];
+
+/**
+ * Ce que le rangement des notes a mis à l'abri de l'élève (CP-05, CP-06) : remarques rangées dans les notes privées,
+ * prénoms retirés du nom du programme ou gardés dans les notes privées. Vide s'il n'y a rien à dire.
+ * @param {import("./import-model.js").SortInfo|undefined} info @param {string|undefined} word
+ */
+export function privateNote(info, word) {
+  if (!info) return "";
+  const inTitle = info.title ? info.names.filter(n => firstNamesIn(info.title || "", [n]).length > 0) : [];
+  const rest = info.names.filter(n => !inTitle.includes(n));
+  return [
+    info.moved > 0 ? `${info.moved > 1 ? `${info.moved} remarques de ton document sont rangées` : "1 remarque de ton document est rangée"} dans tes notes privées (doutes, ratures, suite des charges…) : ${leMot(word)} ne ${info.moved > 1 ? "les" : "la"} voit pas.` : "",
+    inTitle.length ? `${inTitle.length > 1 ? `Les prénoms ${joinFr(inTitle)} ne sont plus` : `Le prénom ${inTitle[0]} n'est plus`} dans le nom du programme.` : "",
+    rest.length ? `${rest.length > 1 ? `Les prénoms ${joinFr(rest)} restent` : `Le prénom ${rest[0]} reste`} dans tes notes privées.` : "",
+  ].filter(Boolean).join(" ");
+}
 
 /** @param {Program} p @param {string} id */
 function findItem(p, id) {
@@ -264,29 +328,53 @@ function OriginalPane({ lines, focusLines, keptAt, linked, onLine, visible, titl
 }
 
 /**
- * Dernière vérification avant d'enregistrer : nom, objectif, niveau.
- * @param {{ open: boolean, onClose: () => void, draft: Program, onSave: (p: Program) => void }} props
+ * Dernière vérification avant d'enregistrer : nom (que tes élèves voient, alerte s'il contient le prénom d'un de tes
+ * élèves, CP-17), objectif, suivi dans l'app et public (CP-12), noms de la bibliothèque chez l'élève (CP-05 : activé
+ * par défaut, sauf en suivi Expert, tant que le coach ne l'a pas changé).
+ * @param {{ open: boolean, onClose: () => void, draft: Program, onSave: (p: Program) => void, firstNames: string[],
+ *   libNames?: boolean, onLibNames: (v: boolean) => void }} props
  */
-function SaveSheet({ open, onClose, draft, onSave }) {
-  const { words } = useWord();
+function SaveSheet({ open, onClose, draft, onSave, firstNames, libNames, onLibNames }) {
+  const { word, words } = useWord();
   const [name, setName] = useSeeded(open, () => draft.name);
   const [goal, setGoal] = useSeeded(open, () => draft.goal);
   const [level, setLevel] = useSeeded(open, () => draft.level);
-  const submit = () => onSave({ ...draft, name: name.trim() || "Programme importé", goal, level });
+  const [audience, setAudience] = useSeeded(open, () => draft.audience || "");
+  const [lib, setLib] = useSeeded(open, () => (typeof libNames === "boolean" ? libNames : null));
+  // Activé d'office pour le suivi Essentiel (CP-05) ; ailleurs, au choix du coach.
+  const libOn = lib === null ? level === "essentiel" : lib;
+  const renames = useMemo(() => (open ? libraryRenames(draft) : []), [open, draft]);
+  const named = firstNamesIn(name, firstNames);
+  const submit = () => {
+    const p = /** @type {Program} */ ({ ...draft, name: name.trim() || "Programme importé", goal, level, audience: audience || undefined });
+    if (!p.audience) delete p.audience;
+    onSave(libOn && renames.length ? withLibraryNames(p) : p);
+  };
+  const example = renames.slice(0, 2).map(r => `${quote(r.from)} → ${r.to}`).join(" ; ");
   return html`<${Sheet} open=${open} onClose=${onClose} title="Enregistrer comme modèle"
     footer=${html`<${Button} kind="secondary" onClick=${onClose}>Retour<//><${Button} kind="primary" icon="check" onClick=${submit}>Enregistrer<//>`}>
     <div class="stack cb-sv" style="--gap:16px">
       <p class="sub small" style="margin:0">Il rejoint ${quote("Mes programmes")}. Tu pourras l'assigner à tes ${words} juste après.</p>
-      <${Field} label="Nom du programme">
+      <${Field} label="Nom du programme" hint=${`Tes ${words} voient ce nom.`}
+        error=${named.length ? `Ce nom contient le prénom ${named.length > 1 ? `de ${joinFr(named)}` : `de ${named[0]}`} : tes autres ${words} le verraient.` : null}>
         <${TextField} value=${name} label="Nom du programme" maxLength=${120} onChange=${setName} onEnter=${submit} />
       <//>
       <${Field} label="Objectif">
         <${Select} value=${goal} label="Objectif" options=${GOALS.map(g => ({ value: g.id, label: g.label }))} onChange=${setGoal} />
       <//>
       <div class="field" role="group" aria-labelledby="cb-sv-level">
-        <span class="label" id="cb-sv-level">Niveau</span>
-        <${Segmented} value=${level} options=${LEVEL_OPTS} label="Niveau" onChange=${setLevel} />
+        <span class="label" id="cb-sv-level">Suivi dans l'app</span>
+        <${Segmented} value=${level} options=${LEVEL_OPTS} label="Suivi dans l'app" onChange=${setLevel} />
+        <span class="hint">${levelHelp(level, word)}</span>
       </div>
+      <${Field} label="Public" hint="Facultatif. Le niveau sportif visé.">
+        <${Select} value=${audience} label="Public" options=${AUDIENCE_OPTS} onChange=${setAudience} />
+      <//>
+      ${renames.length > 0 && html`<${List}>
+        <${ToggleRow} icon="dumbbell" tone="neutral" title="Noms de la bibliothèque" checked=${libOn}
+          sub=${libOn ? `${cap(leMot(word))} lit le nom de la bibliothèque : ${example}.` : `${cap(leMot(word))} lit tes noms tels quels (${quote(renames[0].from)}).`}
+          onChange=${(/** @type {boolean} */ v) => { setLib(v); onLibNames(v); }} />
+      <//>`}
     </div>
   <//>`;
 }

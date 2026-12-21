@@ -7,16 +7,17 @@
  * Attente honnête : seules les étapes vraiment finies sont cochées (« 4 séances trouvées » arrive avec la réponse),
  * et l'exemple se regarde pendant la lecture, qui continue : un bandeau prévient quand le document est lu.
  */
-import { html, useState, useRef, useEffect } from "../../lib/html.js";
+import { html, useState, useRef, useEffect, useMemo } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { store, useWorld } from "../../lib/store.js";
 import { setBusy } from "../../lib/busy.js";
 import { haptic } from "../../lib/haptics.js";
 import { uid } from "../../lib/ids.js";
 import { plural, joinFr } from "../../lib/format.js";
+import { fmtAgo } from "../../lib/dates.js";
 import { Button, Choices, Notice, TopBar, Field, Status } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
-import { useToast } from "../../ui/screen.js";
+import { useToast, useConfirm } from "../../ui/screen.js";
 import * as E from "../../engine/index.js";
 import { callAI, aiAvailable, AI_TIMEOUTS } from "../../ai/relay.js";
 import { sampleImport } from "../../ai/fallback.js";
@@ -26,10 +27,12 @@ import { countItems } from "./editor-model.js";
 import { importDraft } from "./import-model.js";
 import { ReviewStep } from "./import-review.js";
 import { useWord, quote } from "./programs-bits.js";
-import { toBase64, photoToJpeg, isPdf, isImage, fmtBytes, MAX_PDF, MAX_TEXT, MAX_PHOTO_IN, PHOTO_UNREADABLE } from "./import-file.js";
+import { toBase64, photoToJpeg, fileKind, officeMessage, fmtBytes, MAX_PDF, MAX_TEXT, MAX_PHOTO_IN, PHOTO_UNREADABLE } from "./import-file.js";
+import { keepReview, dropKept, loadKept } from "./import-keep.js";
 
 /** @typedef {import("../../lib/types.js").Program} Program */
 /** @typedef {import("./import-review.js").Review} Review */
+/** @typedef {import("./import-keep.js").KeptReview} KeptReview */
 /** @typedef {{ kind: 'pdf'|'image'|'texte', data: string, mediaType?: string, name?: string }} ImportInput */
 /** @typedef {{ code: string, message: string }} ImportError */
 /** @typedef {{ sessions: number, items: number, linked: number }} Found */
@@ -58,13 +61,19 @@ const READ = { pdf: ["Lecture du document", "Document lu"], image: ["Lecture de 
 /** Ce que la réponse contient vraiment. @param {Review} review @returns {Found} */
 const foundOf = review => ({ sessions: review.draft.sessions.length, ...countItems(review.draft) });
 /** Titre de l'alerte selon l'erreur (le message détaille quoi faire). @type {Record<string, string>} */
-const ERR_TITLE = { too_large: "Fichier trop lourd", file_type: "Fichier non pris en charge", file_read: "Fichier illisible", danger: "Import arrêté" };
+const ERR_TITLE = { too_large: "Fichier trop lourd", file_type: "Fichier non pris en charge", file_read: "Fichier illisible", danger: "Import arrêté",
+  office: "Ce fichier n'est pas encore lu" };
+/** Au-delà (ms) de lecture, « Annuler » demande confirmation : la lecture serait à relancer (CP-18). */
+const CANCEL_ASK_MS = 10000;
+/** Fichier texte (CSV, TXT) lu comme un texte collé : au-delà, ce n'est sans doute pas un programme. */
+const MAX_TEXT_FILE = 2 * 1024 * 1024;
 
 /** @param {{ base: string, mode?: 'demo'|'solo' }} props */
 export function ImportView({ base }) {
   const w = useWorld();
   const nav = useNav();
   const toast = useToast();
+  const confirm = useConfirm();
   const [st, setSt] = useState(/** @type {State} */ (KEEP && KEEP.step !== "reading" ? KEEP : { step: "source" }));
   const acRef = useRef(/** @type {AbortController|null} */ (null));
   /** Dernier document envoyé : après une annulation, le texte collé revient tel quel. */
@@ -75,9 +84,35 @@ export function ImportView({ base }) {
   const bgRef = useRef(/** @type {Background|null} */ (null));
   const [bg, setBgState] = useState(/** @type {Background|null} */ (null));
   const { words } = useWord();
+  /** Prénoms des élèves : retirés du nom proposé, et alerte s'il en garde un (CP-17). */
+  const firstNames = useMemo(() => (w.clients || []).map(c => c && c.firstName).filter(Boolean), [w.clients]);
+  /** Relecture rangée (rechargement, app fermée par iOS) : à reprendre ou abandonner (CP-08). */
+  const [saved, setSaved] = useState(/** @type {KeptReview|null} */ (null));
+  useEffect(() => {
+    if (st.step !== "source") return undefined;
+    let alive = true;
+    loadKept().then(r => {
+      // Le coach est déjà passé à autre chose (lecture lancée, relecture ouverte) : rien à proposer.
+      if (!alive || acRef.current || (KEEP && KEEP.step !== "source")) return;
+      if (r && nav.params.reprendre === "1") { showReview(r.review); return; }
+      setSaved(r);
+    });
+    return () => { alive = false; };
+  }, []);
 
-  /** @param {State} s */
-  const go = s => { KEEP = s.step === "source" && !s.text ? null : s; setSt(s); };
+  /** Relecture gardée jusqu'à « Enregistrer » ou « Abandonner » (en mémoire pour la visite, et dans IndexedDB). @param {State} s */
+  const go = s => {
+    KEEP = s.step === "source" && !s.text ? null : s;
+    if (s.step === "review") keepReview(s.review);
+    else if (s.step === "done") dropKept();
+    setSt(s);
+  };
+  /** La relecture change (exercice corrigé, liaison confirmée…) : gardée telle quelle. @param {Partial<Review>} patch */
+  const patchReview = patch => {
+    if (!KEEP || KEEP.step !== "review") return;
+    KEEP = { step: "review", review: { ...KEEP.review, ...patch } };
+    keepReview(KEEP.review);
+  };
   /** @param {Background|null} b */
   const setBg = b => { bgRef.current = b; setBgState(b); };
   const stopFound = () => { if (foundRef.current) { clearTimeout(foundRef.current); foundRef.current = null; } };
@@ -94,10 +129,11 @@ export function ImportView({ base }) {
    * (`repairProgram(…, { linkExercises: true })`) avant tout affichage et tout enregistrement.
    * @param {{ program: Program, lines: string[], unmapped: string[] }} r @param {'ia'|'exemple'} label @param {string} fileName
    */
-  const toReview = (r, label, fileName) => showReview(importDraft(r, label, fileName));
+  const toReview = (r, label, fileName) => showReview(importDraft(r, label, fileName, { firstNames }));
   /** @param {Review} review */
   const showReview = review => {
     stopFound();
+    setSaved(null);
     go({ step: "review", review });
     setBusy("import-review", true);
   };
@@ -160,7 +196,7 @@ export function ImportView({ base }) {
       return;
     }
     // Étape visible et vraie : ce qui a été trouvé, un court instant, puis la relecture.
-    const review = importDraft(res, "ia", name);
+    const review = importDraft(res, "ia", name, { firstNames });
     setSt(s => (s.step === "reading" ? { ...s, found: foundOf(review) } : s));
     stopFound();
     foundRef.current = setTimeout(() => { foundRef.current = null; showReview(review); }, FOUND_MS);
@@ -181,7 +217,10 @@ export function ImportView({ base }) {
     haptic("tap");
     toReview(b.res, "ia", b.name);
   };
-  const cancelBg = () => {
+  const cancelBg = async () => {
+    const b = bgRef.current;
+    if (b && Date.now() - b.startedAt >= CANCEL_ASK_MS && !(await askStop())) return;
+    if (!bgRef.current || bgRef.current.status !== "reading") return;
     const ac = acRef.current;
     acRef.current = null;
     if (ac) ac.abort();
@@ -196,12 +235,22 @@ export function ImportView({ base }) {
   };
   const banner = bg && html`<${BgBanner} bg=${bg} onOpen=${openBg} onCancel=${cancelBg} onRetry=${retryBg} onClose=${() => setBg(null)} />`;
 
-  /** @param {File|null|undefined} file @param {'pdf'|'image'} kind */
+  /**
+   * Un fichier choisi ou glissé, selon ce qu'il est vraiment (CP-09) : PDF, photo, texte (CSV, TXT : lu comme un texte
+   * collé), Excel ou Word (pas encore lus : comment faire), autre.
+   * @param {File|null|undefined} file @param {'pdf'|'image'} kind le bouton qui l'a choisi (glissé : selon le fichier)
+   */
   const fromFile = async (file, kind) => {
     if (!file) return;
     lastRef.current = null;
-    if (kind === "pdf") {
-      if (!isPdf(file)) { go({ step: "source", mode: "pdf", error: { code: "file_type", message: `Ce fichier n'est pas un PDF. Choisis un PDF, ou passe par ${quote("Photo d'une feuille")}.` } }); return; }
+    const what = fileKind(file);
+    if (what === "texte") { fromTextFile(file); return; }
+    if (what === "office") { go({ step: "source", mode: "texte", error: { code: "office", message: officeMessage(file) } }); return; }
+    if (what === "autre" && kind === "pdf") {
+      go({ step: "source", mode: "pdf", error: { code: "file_type", message: `Ce fichier n'est pas un PDF. Choisis un PDF ou une photo, ou colle le texte dans ${quote("Texte collé")}.` } });
+      return;
+    }
+    if (what === "pdf") {
       if (file.size > MAX_PDF) { go({ step: "source", mode: "pdf", error: { code: "too_large", message: `Ce PDF fait ${fmtBytes(file.size)} : c'est trop lourd pour l'IA (8 Mo au plus). Choisis un fichier plus léger.` } }); return; }
       try {
         const data = await toBase64(file);
@@ -211,7 +260,10 @@ export function ImportView({ base }) {
       }
       return;
     }
-    if (!isImage(file)) { go({ step: "source", mode: "image", error: { code: "file_type", message: `Ce fichier n'est pas une image. Choisis une photo, ou passe par ${quote("PDF")}.` } }); return; }
+    if (what === "autre" && !/^$|^application\/octet-stream$/.test(file.type || "")) {
+      go({ step: "source", mode: "image", error: { code: "file_type", message: `Ce fichier n'est ni une photo ni un PDF. Choisis une photo ou un PDF, ou colle le texte dans ${quote("Texte collé")}.` } });
+      return;
+    }
     if (file.size > MAX_PHOTO_IN) { go({ step: "source", mode: "image", error: { code: "too_large", message: `Cette photo fait ${fmtBytes(file.size)} : trop lourde à lire sur ce téléphone. Choisis une photo plus légère ou une capture d'écran.` } }); return; }
     // La photo est réduite avant l'envoi : l'écran de lecture s'affiche tout de suite, et reste annulable.
     if (acRef.current) acRef.current.abort();
@@ -234,20 +286,36 @@ export function ImportView({ base }) {
     }
   };
 
-  /** @param {string} text */
-  const fromText = text => {
+  /** @param {string} text @param {string} [name] nom du fichier texte lu */
+  const fromText = (text, name = "Texte collé") => {
     const t = text.trim();
     if (!t) return;
     if (t.length > MAX_TEXT) { go({ step: "source", error: { code: "too_large", message: `Ce texte fait ${t.length.toLocaleString("fr-FR")} caractères : 40 000 au plus. Raccourcis-le.` }, text, mode: "texte" }); return; }
-    run({ kind: "texte", data: t, name: "Texte collé" }, "Texte collé");
+    run({ kind: "texte", data: t, name: name.slice(0, 200) }, name);
+  };
+  /** CSV, TSV, TXT : lu comme un texte collé (CP-09). @param {File} file */
+  const fromTextFile = async file => {
+    if (file.size > MAX_TEXT_FILE) { go({ step: "source", mode: "texte", error: { code: "too_large", message: `Ce fichier fait ${fmtBytes(file.size)} : c'est trop long pour un programme. Copie seulement le programme et colle-le ici.` } }); return; }
+    try {
+      const text = await file.text();
+      if (!text.trim()) { go({ step: "source", mode: "texte", error: { code: "file_read", message: "Ce fichier est vide. Choisis-en un autre, ou colle le texte ici." } }); return; }
+      fromText(text, file.name || "Fichier texte");
+    } catch {
+      go({ step: "source", mode: "texte", error: { code: "file_read", message: "Impossible de lire ce fichier. Copie son contenu et colle-le ici." } });
+    }
   };
 
   const sample = () => {
     haptic("tap");
     toReview(sampleImport(Date.now()), "exemple", "Exemple de programme");
   };
-  const cancel = () => {
+  /** « Annuler » après 10 s de lecture : on demande, la lecture serait à relancer (CP-18). */
+  const askStop = () => confirm({ title: "Arrêter la lecture ?", text: "Il faudra la relancer depuis le début.", confirmLabel: "Arrêter", cancelLabel: "Continuer", danger: true });
+  const cancel = async () => {
+    if (st.step === "reading" && Date.now() - st.startedAt >= CANCEL_ASK_MS && !(await askStop())) return;
     const ac = acRef.current;
+    // La relecture s'est ouverte pendant la question : elle reste (« Abandonner » y est).
+    if (!ac && !foundRef.current) return;
     acRef.current = null;
     if (ac) ac.abort();
     stopFound();
@@ -269,15 +337,22 @@ export function ImportView({ base }) {
     const kept = st.step === "review" ? st.review.kept.reduce((n, k) => n + k.lines.length, 0) : 0;
     go({ step: "done", programId: program.id, sessions: program.sessions.length, linked: c.linked, kept, name: program.name });
   };
-  const restart = () => { setBusy("import-review", false); go({ step: "source" }); };
-  const toPrograms = () => { setBusy("import-review", false); KEEP = null; nav.go(`${base}/programmes`, { replace: true }); };
+  const restart = () => { setBusy("import-review", false); dropKept(); go({ step: "source" }); };
+  const toPrograms = () => { setBusy("import-review", false); if (st.step === "review") dropKept(); KEEP = null; nav.go(`${base}/programmes`, { replace: true }); };
+  const resumeSaved = () => { if (saved) { haptic("tap"); showReview(saved.review); } };
+  const dropSaved = async () => {
+    const ok = await confirm({ title: "Abandonner cette relecture ?", text: "Le programme lu sera oublié.", confirmLabel: "Abandonner", cancelLabel: "Garder", danger: true });
+    if (!ok) return;
+    dropKept();
+    setSaved(null);
+  };
 
   if (st.step === "review") {
     const review = st.review;
     return html`<${ReviewStep} key=${review.draft.id} review=${review} onSave=${save} onRestart=${restart} back=${toPrograms} banner=${banner}
-      sent=${bg ? (bg.status === "reading" ? "reading" : "done") : null}
-      onChange=${(/** @type {Program} */ d) => { if (KEEP && KEEP.step === "review") KEEP = { step: "review", review: { ...KEEP.review, draft: d, edited: true } }; }}
-      onChecked=${(/** @type {string[]} */ ids) => { if (KEEP && KEEP.step === "review") KEEP = { step: "review", review: { ...KEEP.review, checked: ids } }; }} />`;
+      sent=${bg ? (bg.status === "reading" ? "reading" : "done") : null} firstNames=${firstNames}
+      onChange=${(/** @type {Program} */ d) => patchReview({ draft: d, edited: true })}
+      onMeta=${patchReview} />`;
   }
   if (st.step === "reading") {
     return html`<${Reading} name=${st.name} kind=${st.kind} startedAt=${st.startedAt} prepared=${st.prepared} found=${st.found || null}
@@ -305,6 +380,7 @@ export function ImportView({ base }) {
     </div>`;
   }
   return html`<${Source} base=${base} st=${st} banner=${banner} onFile=${fromFile} onText=${fromText} onSample=${sample}
+    saved=${saved} onResume=${resumeSaved} onDropSaved=${dropSaved}
     onRetry=${() => { if (st.retry) run(st.retry, st.retry.name || "Document"); }}
     onClear=${() => go({ step: "source", text: st.text, mode: st.mode })}
     onText2=${(/** @type {string} */ text, /** @type {any} */ mode) => { KEEP = { step: "source", text, mode }; }}
@@ -318,17 +394,21 @@ export function ImportView({ base }) {
 
 /**
  * Étape 1 : choisir la source.
+ * `saved` : relecture rangée (rechargement, app fermée) : « Reprendre » ou « Abandonner » (CP-08).
  * @param {{ base: string, st: { error?: ImportError|null, retry?: ImportInput|null, text?: string, mode?: 'pdf'|'image'|'texte'|null },
  *   banner?: any, onFile: (f: File|null|undefined, kind: 'pdf'|'image') => void, onText: (t: string) => void, onSample: () => void,
- *   onRetry: () => void, onClear: () => void, onManual: () => void, onText2: (t: string, mode: any) => void }} props
+ *   onRetry: () => void, onClear: () => void, onManual: () => void, onText2: (t: string, mode: any) => void,
+ *   saved?: KeptReview|null, onResume?: () => void, onDropSaved?: () => void }} props
  */
-function Source({ base, st, banner, onFile, onText, onSample, onRetry, onClear, onManual, onText2 }) {
+function Source({ base, st, banner, onFile, onText, onSample, onRetry, onClear, onManual, onText2, saved, onResume, onDropSaved }) {
   const { words } = useWord();
   const [mode, setMode] = useState(/** @type {'pdf'|'image'|'texte'|null} */ (st.mode || null));
   const [text, setText] = useState(st.text || "");
   const [drag, setDrag] = useState(false);
   const pdfRef = useRef(/** @type {HTMLInputElement|null} */ (null));
   const imgRef = useRef(/** @type {HTMLInputElement|null} */ (null));
+  /** Fichier texte ou tableur choisi depuis « Texte collé » (CP-09). */
+  const txtRef = useRef(/** @type {HTMLInputElement|null} */ (null));
   const areaRef = useRef(/** @type {HTMLTextAreaElement|null} */ (null));
   const available = aiAvailable();
   const err = st.error;
@@ -354,7 +434,7 @@ function Source({ base, st, banner, onFile, onText, onSample, onRetry, onClear, 
     setDrag(false);
     const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
     if (!f) return;
-    onFile(f, isPdf(f) ? "pdf" : "image");
+    onFile(f, fileKind(f) === "pdf" ? "pdf" : "image");
   };
   const n = text.length;
   const retryable = err && st.retry && ["offline", "rate_limited", "upstream", "bad_request"].includes(err.code);
@@ -368,6 +448,17 @@ function Source({ base, st, banner, onFile, onText, onSample, onRetry, onClear, 
     <${TopBar} title="Importer" fallback=${`${base}/programmes`} />
     <div class="page cb-import-page">
       ${banner}
+      ${saved && html`<section class="card cb-resume" aria-labelledby="cb-resume-t">
+        <span class="tile" aria-hidden="true"><${Icon} name="file-text" /></span>
+        <div class="grow stack cb-resume-text" style="--gap:2px">
+          <span class="strong" id="cb-resume-t">Relecture en cours</span>
+          <span class="small sub wrap-any">${saved.review.fileName} · ${fmtAgo(saved.at, Date.now())}</span>
+        </div>
+        <div class="cb-resume-acts">
+          <${Button} kind="primary" size="s" icon="arrow-right" onClick=${onResume}>Reprendre<//>
+          <${Button} kind="ghost" size="s" onClick=${onDropSaved}>Abandonner<//>
+        </div>
+      </section>`}
       <div class="cb-import-intro">
         <h2 class="h2">Apporte ton programme</h2>
         <p class="sub">PDF, photo ou texte collé : ton copilote le met en forme, tu relis, c'est prêt. Rien n'est inventé.</p>
@@ -385,6 +476,7 @@ function Source({ base, st, banner, onFile, onText, onSample, onRetry, onClear, 
             ${fallbackOk && html`<${Button} kind="secondary" size="s" icon="sparkles" onClick=${onSample}>Essayer avec l'exemple<//>`}
             ${["refused", "danger", "not_configured", "offline"].includes(err.code) ? html`<${Button} kind="secondary" size="s" icon="pencil" onClick=${onManual}>Saisir à la main<//>` : null}
             ${(err.code === "too_large" || err.code === "file_type" || err.code === "file_read") && mode !== "texte" ? html`<${Button} kind="secondary" size="s" icon="file-up" onClick=${() => choose(mode === "image" ? "image" : "pdf")}>Choisir un autre fichier<//>` : null}
+            ${err.code === "office" ? html`<${Button} kind="secondary" size="s" icon="clipboard-list" onClick=${() => choose("texte")}>Coller le texte<//>` : null}
           </div>`}>
           ${err.message}
         <//>
@@ -394,10 +486,12 @@ function Source({ base, st, banner, onFile, onText, onSample, onRetry, onClear, 
         options=${[
           { value: "pdf", label: "PDF", icon: "file-text", sub: "8 Mo au plus" },
           { value: "image", label: "Photo d'une feuille", icon: "camera", sub: "nette et droite" },
-          { value: "texte", label: "Texte collé", icon: "clipboard-list", sub: "copié d'un message" },
+          { value: "texte", label: "Texte collé", icon: "clipboard-list", sub: "message ou tableur" },
         ]} />
       <input ref=${pdfRef} type="file" accept="application/pdf,.pdf" class="sr-only" tabindex="-1" aria-hidden="true" onChange=${(/** @type {any} */ e) => picked(e, "pdf")} />
       <input ref=${imgRef} type="file" accept="image/*,.heic,.heif" class="sr-only" tabindex="-1" aria-hidden="true" onChange=${(/** @type {any} */ e) => picked(e, "image")} />
+      <input ref=${txtRef} type="file" accept=".csv,.tsv,.txt,text/plain,text/csv,text/tab-separated-values,.xlsx,.xls,.numbers,.ods,.docx,.doc,.pages,.odt"
+        class="sr-only" tabindex="-1" aria-hidden="true" onChange=${(/** @type {any} */ e) => picked(e, "image")} />
 
       ${mode === "texte" && html`<div class="stack cb-paste" style="--gap:10px">
         <${Field} label="Colle ton programme" hint=${html`<span class=${`tnum${n > MAX_TEXT ? " cb-over" : ""}`}>${n.toLocaleString("fr-FR")} / 40 000 caractères</span>`}>
@@ -407,6 +501,7 @@ function Source({ base, st, banner, onFile, onText, onSample, onRetry, onClear, 
             onKeyDown=${(/** @type {KeyboardEvent} */ e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); onText(text); } }}></textarea>
         <//>
         <${Button} kind="primary" block icon="scan-text" disabled=${!text.trim()} onClick=${() => onText(text)}>Lire le texte<//>
+        <button type="button" class="link small cb-paste-file" onClick=${() => txtRef.current?.click()}>Ou choisis un fichier texte (.csv, .txt)</button>
       </div>`}
 
       ${!sampleInNotice && html`<div class="cb-import-more">
@@ -420,7 +515,7 @@ function Source({ base, st, banner, onFile, onText, onSample, onRetry, onClear, 
         <li><span class="cb-how-n">2</span><span>Tu relis côte à côte : l'original à gauche, le programme à droite.</span></li>
         <li><span class="cb-how-n">3</span><span>Tu l'enregistres, puis tu l'assignes à tes ${words}.</span></li>
       </ol>
-      <p class="xs muted cb-drop-hint wide-only">Sur ordinateur, tu peux aussi glisser un PDF ou une photo ici.</p>
+      <p class="xs muted cb-drop-hint wide-only">Sur ordinateur, tu peux aussi glisser ici un PDF, une photo ou un fichier texte (.csv, .txt).</p>
     </div>
   </div>`;
 }
@@ -470,9 +565,11 @@ function Reading({ name, kind, startedAt, prepared, found, onCancel, onPeek }) {
           <p class="small sub text-center cb-read-wait">Selon sa longueur, la lecture peut prendre jusqu'à ${MAX_WAIT}.</p>
           <div class="cb-read-acts">
             <${Button} kind="secondary" icon="sparkles" onClick=${onPeek}>Voir l'exemple en attendant<//>
-            <${Button} kind="ghost" icon="x" onClick=${onCancel}>Annuler<//>
           </div>
-          <p class="xs muted text-center cb-read-note">La lecture continue pendant que tu regardes l'exemple.</p>`}
+          <p class="xs muted text-center cb-read-note">La lecture continue pendant que tu regardes l'exemple.</p>
+          <div class="cb-read-stop">
+            <${Button} kind="ghost" size="s" icon="x" onClick=${onCancel}>Annuler<//>
+          </div>`}
       </div>
       <p class="xs muted text-center">Le document passe par l'IA d'Anthropic (États-Unis), qui peut le garder jusqu'à 30 jours sans s'en servir pour apprendre.</p>
     </div>

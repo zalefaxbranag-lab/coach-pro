@@ -9,7 +9,9 @@
 :is(.cb-ed, .cb-ro, .cb-rv, .cb-assign, .cb-import) > .page { flex-grow: 1; }
 .cb-none { margin: 2px 4px 0; color: var(--text-2); font-size: 13.5px; }
 .cb-empty-card .empty { padding: 28px 20px; }
-.cb-warn { display: inline-grid; place-items: center; flex: none; color: var(--warn); }
+/* Les textes « sr-only » (position absolue) restent dans leur rangée : sans parent positionné, ils sortent de la zone qui
+   défile, agrandissent l'écran entier, et un défilement automatique (scrollIntoView, lecteur d'écran) le décale. */
+.cb-warn { position: relative; display: inline-grid; place-items: center; flex: none; color: var(--warn); }
 .cb-warn svg { width: 18px; height: 18px; }
 .cb-mark { flex: none; display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; background: var(--surface-3); color: var(--text-2); font-size: 11.5px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; max-width: 48%; overflow: hidden; text-overflow: ellipsis; }
 .cb-free { flex: none; display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 999px; border: 1px dashed var(--line-2); color: var(--text-3); font-size: 11.5px; font-weight: 650; white-space: nowrap; }
@@ -120,18 +122,24 @@
 .cb-title-input::placeholder { color: var(--text-3); }
 .cb-phead-row { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
 .cb-phead-btn { flex: none; min-width: 44px; min-height: 44px; padding: 0 12px; }
-.cb-phead-btn-t { display: none; }
-.cb-ed.is-wide .cb-phead-btn-t { display: inline; }
+/* « Réglages » écrit aussi sur téléphone (CP-12) ; un peu plus serré sur iPhone SE. */
+.cb-phead-btn-t { display: inline; }
+@media (max-width: 359px) { .cb-phead-btn { padding: 0 10px; } .cb-title-input { font-size: 21px; } }
 .cb-phead-btn[aria-current="true"] { background: var(--accent); color: var(--accent-ink); }
 .cb-phead-notes { margin: 0; white-space: pre-line; }
 .cb-phead-notes-box { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+/* Pour qui sont les notes : consignes vues par l'élève, notes privées du coach (CP-06). */
+.cb-phead-lbl { display: inline-flex; align-items: center; gap: 5px; color: var(--text-2); font-weight: 650; }
+.cb-phead-lbl svg { width: 13px; height: 13px; flex: none; }
+.cb-phead-notes-box.is-private { align-self: stretch; margin-top: 2px; padding: 8px 10px; border-radius: 10px; border: 1px dashed var(--line-2); background: var(--surface-2); }
 .cb-more { position: relative; padding: 2px 0; font-weight: 620; }
 .cb-more::after { content: ""; position: absolute; inset: -12px -10px; }
 /* Semaine en rythme fixe : « Lun : Séance A · Mar : Séance C · … » ; chaque morceau reste d'un seul tenant. */
 .cb-week { margin: 0; display: flex; align-items: flex-start; gap: 8px; color: var(--text); font-weight: 560; }
 .cb-week svg { width: 16px; height: 16px; flex: none; margin-top: 2px; color: var(--accent-text); }
 .cb-week-t { min-width: 0; }
-.cb-week-p { white-space: nowrap; }
+/* D'un seul tenant tant que ça tient sur une ligne ; plus long que la ligne, le morceau passe à la ligne au lieu de déborder. */
+.cb-week-p { display: inline-block; max-width: 100%; }
 .cb-week .sub { font-weight: 450; }
 
 /* Points à vérifier */
@@ -152,7 +160,7 @@
 .cb-letter { width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; flex: none; background: var(--accent); color: var(--accent-ink); font-family: var(--font-display); font-weight: 760; font-size: 16px; }
 .cb-letter.is-day { font-size: 12.5px; letter-spacing: -.01em; }
 .cb-ses-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.cb-ses-name { font-family: var(--font-display); font-weight: 700; font-size: 16.5px; letter-spacing: -.01em; }
+.cb-ses-name { position: relative; font-family: var(--font-display); font-weight: 700; font-size: 16.5px; letter-spacing: -.01em; }
 .cb-ses-facts { font-size: 13px; color: var(--text-2); white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .cb-ses-body { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-top: 1px solid var(--line); }
 .cb-ses-notes { margin: 0 4px; }
@@ -313,6 +321,7 @@ button.cb-blk-head::after { content: ""; position: absolute; inset: -4px 0; } /*
 .cb-how li { display: flex; align-items: flex-start; gap: 12px; font-size: 14px; color: var(--text-2); }
 .cb-how-n { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; flex: none; margin-top: -2px; background: var(--surface-3); color: var(--text); font-weight: 700; font-size: 13px; font-variant-numeric: tabular-nums; }
 .cb-drop-hint { margin: 0; text-align: center; }
+.cb-paste-file { align-self: center; min-height: 44px; padding: 0 8px; font-weight: 620; }
 .cb-import.is-drag .cb-import-page { outline: 2px dashed var(--accent); outline-offset: -6px; border-radius: 22px; background: var(--accent-soft); }
 
 /* Lecture en cours */
@@ -329,6 +338,13 @@ button.cb-blk-head::after { content: ""; position: absolute; inset: -4px 0; } /*
 .cb-read-wait { margin: 0; }
 .cb-read-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 4px; }
 .cb-read-note { margin: 0; }
+/* « Annuler » à l'écart de « Voir l'exemple » (CP-18). */
+.cb-read-stop { align-self: stretch; display: flex; justify-content: center; margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
+/* Relecture rangée, à reprendre (CP-08). */
+.cb-resume { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 12px; padding: 12px 14px; border-color: color-mix(in srgb, var(--accent) 30%, var(--line)); }
+.cb-resume .tile { flex: none; }
+.cb-resume-text { flex: 1 1 160px; min-width: 0; }
+.cb-resume-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
 /* Lecture qui continue derrière l'exemple */
 .cb-bg { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; width: 100%; padding: 10px 12px 10px 14px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line-2); }
 .cb-bg.ok { background: var(--ok-bg); border-color: transparent; }

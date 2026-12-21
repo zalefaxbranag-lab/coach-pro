@@ -9,7 +9,7 @@ import { useNav } from "../../lib/nav.js";
 import { Avatar, Button } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useConfirm } from "../../ui/screen.js";
-import { GOALS, LEVELS, sessionMinutes, itemsOf } from "../../domain/program.js";
+import { GOALS, LEVELS, AUDIENCES, sessionMinutes, itemsOf } from "../../domain/program.js";
 import { getTemplate } from "../../domain/templates.js";
 import { plural, cap } from "../../lib/format.js";
 import { dayName, fmtDM, fmtShort, isKey, weekday } from "../../lib/dates.js";
@@ -33,6 +33,33 @@ export const goalIcon = id => GOAL_ICON[id || ""] || "clipboard-list";
 export const goalLabel = id => (GOALS.find(g => g.id === id) || { label: "Objectif libre" }).label;
 /** @param {string|undefined} id */
 export const levelLabel = id => (LEVELS.find(l => l.id === id) || { label: "Tous niveaux" }).label;
+/**
+ * Le suivi dans l'app pour lequel un programme est pensé (CP-12), dit comme tel pour ne pas le confondre avec un
+ * niveau sportif : « Suivi Essentiel », « Suivi Expert » ; « Tout suivi » pour un programme qui convient à tous.
+ * @param {string|undefined} id
+ */
+export const levelFact = id => (id === "essentiel" || id === "complet" || id === "expert" ? `Suivi ${levelLabel(id)}` : "Tout suivi");
+/** Public visé (niveau sportif), facultatif : « Débutant », ou "" s'il n'est pas précisé. @param {string|undefined} id */
+export const audienceLabel = id => (AUDIENCES.find(a => a.id === id) || { label: "" }).label;
+/** Choix du suivi dans l'app (éditeur, enregistrement d'un import). */
+export const LEVEL_OPTS = [
+  { value: "essentiel", label: "Essentiel" }, { value: "complet", label: "Complet" },
+  { value: "expert", label: "Expert" }, { value: "tous", label: "Tous" },
+];
+/** Choix du public visé ; "" : non précisé. */
+export const AUDIENCE_OPTS = [{ value: "", label: "Non précisé" }, ...AUDIENCES.map(a => ({ value: a.id, label: a.label }))];
+/**
+ * Ce que veut dire chaque suivi, sous le choix (CP-12) : c'est ce que l'app montre et demande à l'élève, pas son niveau
+ * sportif (« Public »).
+ * @param {string|undefined} id @param {string} word le mot du coach (« élève », « client »)
+ */
+export function levelHelp(id, word) {
+  const what = id === "essentiel" ? "Pensé pour le suivi Essentiel : consignes simples, sans RPE ni RIR."
+    : id === "complet" ? "Pensé pour le suivi Complet : charges, progrès et habitudes."
+    : id === "expert" ? "Pensé pour le suivi Expert : RPE, RIR et le détail de chaque décision."
+    : `Convient à tout suivi : l'app adapte les détails à celui de chaque ${word}.`;
+  return `${what} Ce n'est pas le niveau sportif : il se règle dans ${quote("Public")}.`;
+}
 
 /** Modèle de la bibliothèque intégrée (jamais modifiable). @param {Program|null|undefined} p */
 export const isLibrary = p => !!p && !p.clientId && !!getTemplate(p.id);

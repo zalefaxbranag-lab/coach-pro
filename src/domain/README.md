@@ -49,7 +49,9 @@ dossier passé à `--test` comme un module). Types : `tsc -p .`.
 ## program.js
 
 Champs d'un programme à bien distinguer (voir `Program` dans `src/lib/types.js`) :
-- `name` : le nom que l'élève voit. Pour une copie d'élève, il peut différer du nom du modèle.
+- `name` : le nom que l'élève voit. Pour une copie d'élève, il peut différer du nom du modèle : à l'assignation, le coach
+  donne aux élèves un nom propre (`E.assignProgram({ name })`, proposé par `cleanProgramName`, CP-17) ; ce nom compte
+  comme un réglage de l'élève, gardé quand le modèle change.
 - `notes` : **consignes pour l'élève**, montrées à l'élève (côté coach : « Consignes pour l'élève »). Une consigne de sécurité
   (« si douleur au genou au-dessus de 3 sur 10 : stop ») y a sa place, en français simple.
 - `coachNotes` : **notes privées du coach**, jamais montrées à l'élève, jamais dans `diffPrograms` (donc ni dans un message à
@@ -76,6 +78,9 @@ Champs d'un programme à bien distinguer (voir `Program` dans `src/lib/types.js`
 | `sessionMinutes(session)` | durée fixée par le coach (`session.minutes`) sinon estimation ; arrondie à 5 min |
 | `estimateMinutes(session)` | estimation seule : séries × (exécution + repos + 15 s) + installation, blocs minutés, intervalles |
 | `programSummary(p)` | « 4 séances · lun, mar, jeu, ven » / « 3 séances par semaine, jours libres » |
+| `cleanProgramName(name, { firstNames? })` | `{ name, removed }` : nom montrable à l'élève (CP-17, CP-20). Retire « (ma version) », une remarque après « ⚠ », les prénoms d'élèves donnés (et « de », « pour » devant), « PROG » en tête ; capitales en casse normale (sigles gardés : DC, EMOM…) ; morceaux joints par « – ». « NADIA — reprise ⚠ genou G » → « Reprise » ; « PROG FORCE – Karim – bloc 3 » → « Force – bloc 3 ». `removed` : ce qui a été retiré. Peut rendre "" (le nom n'était qu'un prénom) |
+| `calmCaps(name)` | casse normale pour un nom écrit en capitales (« LUNDI » → « Lundi », « SÈCHE EMOM » → « Sèche EMOM ») ; sinon inchangé |
+| `firstNamesIn(name, firstNames)` | les prénoms de la liste présents comme mots entiers dans le nom (accents et casse ignorés) |
 | `itemsOf(session)` | exercices à plat, ordre des blocs |
 | `findItem(program, itemId)` | `{session, block, item} \| null` |
 | `fmtSec(s)`, `fmtDist(m)` | « 1 min 30 », « 1,5 km » |

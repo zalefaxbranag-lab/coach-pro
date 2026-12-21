@@ -13,7 +13,7 @@ import { plural, cap } from "../../lib/format.js";
 import { NumField, DurationField, RepsField, DaysField, TextField, spreadDays } from "./editor-fields.js";
 import { findPath, isChained, letterOf, itemMoves, demoLinkOf, weekPlan, weekPlanParts, DAY_LONG } from "./editor-model.js";
 import { blockLabel, WeekText } from "./editor-plan.js";
-import { useWord, leMot, auMot, quote } from "./programs-bits.js";
+import { useWord, leMot, auMot, quote, LEVEL_OPTS, AUDIENCE_OPTS, levelHelp } from "./programs-bits.js";
 
 /** @typedef {import("../../lib/types.js").Program} Program */
 /** @typedef {import("../../lib/types.js").Session} Session */
@@ -22,10 +22,6 @@ import { useWord, leMot, auMot, quote } from "./programs-bits.js";
 /** @typedef {import("./editor-workspace.js").Act} Act */
 /** @typedef {import("./editor-workspace.js").Sel} Sel */
 
-const LEVEL_OPTS = [
-  { value: "essentiel", label: "Essentiel" }, { value: "complet", label: "Complet" },
-  { value: "expert", label: "Expert" }, { value: "tous", label: "Tous" },
-];
 const REST_PRESETS = [30, 45, 60, 90, 120, 180];
 /** Matériel d'un exercice, en clair (« haltères, banc », « sans matériel »). @param {import("../../domain/exercises.js").Exercise} e */
 const gearText = e => e.equipment.map(q => (EQUIPMENT.find(x => x.id === q) || { label: "" }).label.toLowerCase()).filter(Boolean).slice(0, 2).join(", ") || "sans matériel";
@@ -144,8 +140,11 @@ function ProgramPanel({ p, act }) {
     <${Field} label="Objectif">
       <${Select} value=${p.goal} label="Objectif" options=${GOALS.map(g => ({ value: g.id, label: g.label }))} onChange=${v => act.patchProgram({ goal: v })} />
     <//>
-    <${Group} label="Niveau" id="cb-g-level" hint=${p.level === "tous" ? `Convient à tous : l'app adapte les détails au niveau de chaque ${word}.` : null}>
-      <${Segmented} value=${p.level} options=${LEVEL_OPTS} label="Niveau" onChange=${v => act.patchProgram({ level: v })} />
+    <${Group} label="Suivi dans l'app" id="cb-g-level" hint=${levelHelp(p.level, word)}>
+      <${Segmented} value=${p.level} options=${LEVEL_OPTS} label="Suivi dans l'app" onChange=${v => act.patchProgram({ level: v })} />
+    <//>
+    <${Field} label="Public" hint="Facultatif. Le niveau sportif visé, pour t'y retrouver dans tes programmes.">
+      <${Select} value=${p.audience || ""} label="Public" options=${AUDIENCE_OPTS} onChange=${v => act.patchProgram({ audience: /** @type {any} */ (v || undefined) })} />
     <//>
     <${Group} label="Planning" id="cb-g-plan" hint=${fixe ? (week ? html`<${WeekText} week=${week} />` : "Les séances tombent ces jours-là, dans l'ordre.") : `${cap(leMot(word))} choisit ses jours ; l'app garde le rythme.`}>
       <${Segmented} value=${sc.mode} label="Type de planning"
@@ -164,9 +163,13 @@ function ProgramPanel({ p, act }) {
       <${NumField} label="Durée du cycle en semaines" unit="semaines" value=${p.weeks} min=${1} max=${104} step=${1} decimals=${0}
         allowEmpty=${true} from=${8} onChange=${v => act.patchProgram({ weeks: v })} />
     <//>
-    <${Field} label="Notes du programme" hint=${`${(p.notes || "").length} / 4 000`}>
-      <${TextArea} value=${p.notes || ""} rows=${4} maxLength=${4000} label="Notes du programme"
-        placeholder="Consignes générales, échauffement, conseils…" onInput=${v => act.patchProgram({ notes: v })} />
+    <${Field} label=${`Consignes pour ${leMot(word)}`} hint=${`${cap(leMot(word))} les voit avec son programme. ${(p.notes || "").length} / 4 000`}>
+      <${TextArea} value=${p.notes || ""} rows=${4} maxLength=${4000} label=${`Consignes pour ${leMot(word)}`}
+        placeholder="Échauffement, consigne de sécurité, conseils…" onInput=${v => act.patchProgram({ notes: v })} />
+    <//>
+    <${Field} label="Notes pour toi" hint=${`${cap(leMot(word))} ne les voit jamais. ${(p.coachNotes || "").length} / 4 000`}>
+      <${TextArea} value=${p.coachNotes || ""} rows=${3} maxLength=${4000} label="Notes pour toi"
+        placeholder="Doutes, idées, ce que tu veux surveiller…" onInput=${v => act.patchProgram({ coachNotes: v })} />
     <//>
     ${src && src.kind !== "manuel" && html`<p class="xs muted cb-source">
       <${Icon} name=${src.kind === "import" ? "file-up" : "clipboard-list"} />

@@ -30,7 +30,7 @@ import { Plan, ProgramHead, IssuesBox } from "./editor-plan.js";
 import { NodePanel } from "./editor-panels.js";
 import { PropagateSheet } from "./editor-sheets.js";
 import { useWorkspace, useLocal } from "./editor-workspace.js";
-import { goalLabel, levelLabel, programFacts, AvatarStack, quote, approxMin, NextCycle, nextCycleOf, useNextCycle, dayLabel, deNom, dot,
+import { goalLabel, levelFact, audienceLabel, programFacts, AvatarStack, quote, approxMin, NextCycle, nextCycleOf, useNextCycle, dayLabel, deNom, dot,
   propagationGroups, propagationNote, ChangeList, appliedText, followersOf, followText, removeCopiesText, removeRowSub, NO_FOLLOW,
   ConflictChoices, withTake } from "./programs-bits.js";
 import { wordPlural } from "./shell.js";
@@ -100,7 +100,7 @@ function LibraryView({ base, t }) {
     nav.go(`${base}/programme/${encodeURIComponent(copy.id)}`, { replace: true });
   };
   const assign = () => nav.go(`${base}/assigner/${encodeURIComponent(t.id)}`);
-  const facts = [goalLabel(t.goal), levelLabel(t.level), programSummary(t), f.minutes ? `${approxMin(f.minutes)} par séance` : "", t.weeks ? plural(t.weeks, "semaine") : ""].filter(Boolean);
+  const facts = [goalLabel(t.goal), audienceLabel(t.audience), t.level === "tous" ? "" : levelFact(t.level), programSummary(t), f.minutes ? `${approxMin(f.minutes)} par séance` : "", t.weeks ? plural(t.weeks, "semaine") : ""].filter(Boolean);
   return html`<div class="scroll cb-ro" ref=${rootRef}>
     <${TopBar} title=${t.name} fallback=${`${base}/programmes`} />
     <div class="page wide cb-ro-page">

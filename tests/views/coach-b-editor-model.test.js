@@ -303,8 +303,9 @@ test("keepUnmapped : rien n'est perdu, chaque ligne reste à sa place dans le do
   const { p, lines } = imported();
   const unmapped = ["PROGRAMME REPRISE - Coach Léa", "Objectif : se remettre en route", "Finir par 5 min de marche", "Respirer calmement", "Bien s'hydrater", "Ligne introuvable"];
   const { program, kept } = keepUnmapped(p, lines, unmapped, ids());
-  // En-tête → notes du programme
-  assert.match(program.notes || "", /PROGRAMME REPRISE - Coach Léa\nObjectif : se remettre en route/);
+  // En-tête → notes privées du coach (jamais montrées à l'élève), pas les consignes pour l'élève
+  assert.match(program.coachNotes || "", /PROGRAMME REPRISE - Coach Léa\nObjectif : se remettre en route/);
+  assert.doesNotMatch(program.notes || "", /PROGRAMME REPRISE/);
   // « Finir par 5 min de marche » : bloc de texte dans la séance A, après le bloc des exercices
   const a = program.sessions[0];
   assert.deepEqual(a.blocks.map(b => b.type), ["series", "texte"]);
@@ -318,7 +319,7 @@ test("keepUnmapped : rien n'est perdu, chaque ligne reste à sa place dans le do
   assert.equal(kept[0].id, "notes:0");
   assert.deepEqual(validateProgram(program), []);
   // Aucune ligne perdue
-  const text = [program.notes || "", ...program.sessions.flatMap(s => s.blocks.map(x => x.text || ""))].join("\n");
+  const text = [program.notes || "", program.coachNotes || "", ...program.sessions.flatMap(s => s.blocks.map(x => x.text || ""))].join("\n");
   for (const u of unmapped) assert.ok(text.includes(u), u);
   // Sans ligne non comprise : même objet
   assert.equal(keepUnmapped(p, lines, []).program, p);

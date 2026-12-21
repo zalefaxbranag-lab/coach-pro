@@ -5,7 +5,7 @@
  */
 import { uid } from "../lib/ids.js";
 import { hash } from "../lib/rng.js";
-import { getExercise, exerciseByName, gearIn, bodyweightVariant, isFeasible } from "./exercises.js";
+import { getExercise, exerciseByName, gearIn, bodyweightVariant, isFeasible, normText } from "./exercises.js";
 
 /** @typedef {import("../lib/types.js").Program} Program */
 /** @typedef {import("../lib/types.js").Session} Session */
@@ -1425,6 +1425,126 @@ export function programSummary(p) {
   let n = sc && sc.mode === "souple" && Number.isInteger(sc.perWeek) && sc.perWeek >= 1 ? sc.perWeek : 0;
   if (!n) n = Math.min(7, Math.max(1, Array.isArray(pr.sessions) ? pr.sessions.length : 3));
   return `${n} ${n > 1 ? "séances" : "séance"} par semaine, jours libres`;
+}
+
+/* ================= Nom vu par l'élève ================= */
+
+/** Sigles gardés en capitales quand un nom écrit en capitales passe en casse normale. */
+const NAME_CAPS = new Set(["dc", "ht", "sdt", "rdl", "pdc", "emom", "amrap", "hiit", "trx", "rpe", "rir", "kb", "wod", "pr", "1rm",
+  "dm", "db", "bb", "ez", "ghr"]);
+/** Abréviations de « programme » en tête d'un titre de document (« PROG FORCE » → « Force »). */
+const PROG_ABBR = new Set(["prog", "progr", "pgm", "prgm"]);
+/** Morceaux de nom sans contenu, retirés quand il reste autre chose (« Programme » de « Programme de Julie — Force »). */
+const GENERIC_NAMES = new Set(["programme", "prog", "programmation", "planning", "plan", "seances", "entrainement", "mon programme", "ton programme"]);
+/** Petits mots qui introduisent un prénom (« Programme de Karim », « pour Julie »). */
+const NAME_LINKS = new Set(["de", "pour", "chez", "avec"]);
+
+/** Morceau écrit surtout en capitales (au moins 3 lettres). @param {string} s */
+function shouting(s) {
+  const letters = s.match(/\p{L}/gu) || [];
+  const upper = s.match(/\p{Lu}/gu) || [];
+  return letters.length >= 3 && upper.length / letters.length >= 0.7;
+}
+
+/**
+ * Casse normale, sigles gardés (« FULL BODY EMOM » → « full body EMOM »). Une lettre seule en fin de nom ou devant un
+ * chiffre ou un séparateur reste une étiquette (« SÉANCE A » → « séance A ») ; devant un mot, « A » est « à » écrit
+ * sans accent (« A LA MAISON » → « à la maison »).
+ * @param {string} s
+ */
+function unshout(s) {
+  const words = s.split(" ");
+  return words.map((w, i) => {
+    const n = normText(w);
+    if (NAME_CAPS.has(n) || /^[sjw]\d{1,2}$/.test(n)) return w;
+    if (/^\p{Lu}$/u.test(w)) {
+      const next = words[i + 1];
+      if (!next || !/^\p{L}/u.test(next)) return w;
+      if (w === "A") return "à";
+    }
+    return w.toLocaleLowerCase("fr");
+  }).join(" ");
+}
+
+/**
+ * Nom d'un programme tel qu'un élève peut le voir (CP-17, CP-20), tiré d'un nom de modèle ou d'un titre de document :
+ * - sans le prénom d'un élève (`firstNames`) : « PROG FORCE – Karim – bloc 3 » → « Force – bloc 3 » ;
+ * - sans remarque marquée « ⚠ » (« reprise ⚠ genou G » → « Reprise ») ;
+ * - sans « (ma version) » ni « (copie) », mots du coach ;
+ * - en casse normale s'il était écrit en capitales, sigles gardés (« FULL BODY EMOM » → « Full body EMOM »).
+ * Les séparateurs entourés d'espaces (« – », « — », « - », « | », « · ») découpent le nom ; « Haut / Bas » reste
+ * entier. `removed` : les morceaux retirés (prénoms, remarques), à garder dans les notes privées du coach. `name` vide
+ * si rien ne reste : à l'appelant de garder un autre nom. Pure.
+ * @param {unknown} name @param {{ firstNames?: unknown[] }} [opts]
+ * @returns {{ name: string, removed: string[] }}
+ */
+export function cleanProgramName(name, opts = {}) {
+  /** @type {string[]} */
+  const removed = [];
+  const firsts = new Set((Array.isArray(opts.firstNames) ? opts.firstNames : []).map(x => normText(x)).filter(Boolean));
+  let s = typeof name === "string" ? name.replace(/\s+/g, " ").trim() : "";
+  s = s.replace(/\s*\((?:ma version|ma copie|copie)\)\s*$/iu, "").trim();
+  // « ⚠ genou G » : la remarque va jusqu'au séparateur suivant.
+  s = s.replace(/\s*\u26A0\uFE0F?\s*([^—–|·]*)/gu, (_, x) => {
+    const m = /^(.*?)(\s+-\s.*)?$/u.exec(String(x));
+    const note = m ? m[1].trim() : "";
+    if (note) removed.push(note);
+    return ` ${(m && m[2]) || ""}`;
+  }).trim();
+  /** @type {string[]} */
+  const kept = [];
+  for (const seg of s.split(/\s+(?:[—–|·]|-{1,2})\s+/u).map(x => x.trim()).filter(Boolean)) {
+    if (firsts.has(normText(seg))) { removed.push(seg); continue; }
+    /** @type {string[]} */
+    const out = [];
+    for (const tok of seg.split(" ")) {
+      const bare = tok.replace(/^[dl][’']/iu, "").replace(/[^\p{L}\p{M}’'-]+$/u, "");
+      if (bare && firsts.has(normText(bare))) {
+        removed.push(bare);
+        if (out.length && NAME_LINKS.has(normText(out[out.length - 1]))) out.pop();
+        continue;
+      }
+      out.push(tok);
+    }
+    // Un morceau entre guillemets (« Remise en forme ») : sans ses guillemets.
+    const left = out.join(" ").replace(/^[\s:,;–—-]+|[\s:,;–—-]+$/gu, "").replace(/^[«“"]\s*(.+?)\s*[»”"]$/u, "$1").trim();
+    if (left) kept.push(shouting(left) ? unshout(left) : left);
+  }
+  if (kept.length) {
+    const w = kept[0].split(" ");
+    if (w.length > 1 && PROG_ABBR.has(normText(w[0]))) kept[0] = w.slice(1).join(" ");
+  }
+  // « Programme de Julie — Remise en forme » : sans le prénom, « Programme » seul n'apprend rien.
+  const useful = kept.filter(k => !GENERIC_NAMES.has(normText(k)));
+  const out = (useful.length ? useful : kept).join(" – ").trim();
+  return { name: out ? out.charAt(0).toLocaleUpperCase("fr") + out.slice(1) : "", removed };
+}
+
+/**
+ * Nom écrit en capitales (titre de document, « LUNDI », « SQUAT BARRE ») → casse normale, sigles gardés (« SDT KB »
+ * reste tel quel). Un nom en casse normale est rendu tel quel.
+ * @param {unknown} name @returns {string}
+ */
+export function calmCaps(name) {
+  const s = typeof name === "string" ? name : "";
+  if (!shouting(s)) return s;
+  const out = unshout(s);
+  return out.charAt(0).toLocaleUpperCase("fr") + out.slice(1);
+}
+
+/**
+ * Prénoms d'élèves que contient un nom (mots entiers, sans accents ni majuscules), dans l'ordre de `firstNames`.
+ * @param {unknown} name @param {unknown[]} firstNames @returns {string[]}
+ */
+export function firstNamesIn(name, firstNames) {
+  const words = ` ${normText(name)} `;
+  /** @type {string[]} */
+  const out = [];
+  for (const f of Array.isArray(firstNames) ? firstNames : []) {
+    const n = normText(f);
+    if (n && typeof f === "string" && words.includes(` ${n} `) && !out.includes(f)) out.push(f);
+  }
+  return out;
 }
 
 /* ================= Parcours ================= */

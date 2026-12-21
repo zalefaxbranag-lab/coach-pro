@@ -11,7 +11,7 @@ import { describeItem, describeBlock, sessionMinutes, itemsOf, programSummary, B
 import { getExercise, isPerHand } from "../../domain/exercises.js";
 import { plural } from "../../lib/format.js";
 import { letterOf, isChained, weekPlan, weekPlanParts, DAY_SHORT, DAY_LONG } from "./editor-model.js";
-import { goalLabel, levelLabel, memo, approxMin } from "./programs-bits.js";
+import { goalLabel, levelFact, audienceLabel, memo, approxMin, useWord, leMot } from "./programs-bits.js";
 
 /** @typedef {import("../../lib/types.js").Program} Program */
 /** @typedef {import("../../lib/types.js").Session} Session */
@@ -34,12 +34,13 @@ export const blockLabel = t => (BLOCK_TYPES.find(b => b.type === t) || { label: 
  * @param {{ p: Program, act: Act, selected: boolean, readOnly?: boolean, nameRef?: any, fullNotes?: boolean }} props
  */
 export function ProgramHead({ p, act, selected, readOnly, nameRef, fullNotes }) {
-  const [more, setMore] = useState(!!fullNotes);
+  const { word } = useWord();
   const notes = (p.notes || "").trim();
-  const long = notes.length > 140 || notes.split("\n").length > 2;
-  const notesId = `cb-notes-${p.id}`;
+  const mine = readOnly ? "" : (p.coachNotes || "").trim();
   const week = weekPlanParts(p);
-  const facts = [goalLabel(p.goal), levelLabel(p.level), week ? "" : programSummary(p), p.weeks ? plural(p.weeks, "semaine") : ""].filter(Boolean);
+  // « Suivi Expert » plutôt qu'« Expert » : le suivi dans l'app, pas un niveau sportif (CP-12) ; « Tout suivi » n'apprend rien.
+  const facts = [goalLabel(p.goal), audienceLabel(p.audience), p.level === "tous" ? "" : levelFact(p.level), week ? "" : programSummary(p),
+    p.weeks ? plural(p.weeks, "semaine") : ""].filter(Boolean);
   return html`<div class=${`card cb-phead${selected ? " is-sel" : ""}`}>
     <div class="cb-phead-row">
       ${readOnly
@@ -51,11 +52,23 @@ export function ProgramHead({ p, act, selected, readOnly, nameRef, fullNotes }) 
     </div>
     <p class="sub small cb-facts">${facts.join(" · ")}</p>
     ${week && html`<${WeekLine} week=${week} />`}
-    ${notes && html`<div class="cb-phead-notes-box">
-      <p class=${`small sub cb-phead-notes wrap-any${long && !more ? " clamp2" : ""}`} id=${notesId}>${notes}</p>
-      ${long && html`<button type="button" class="link small cb-more" aria-expanded=${String(more)} aria-controls=${notesId}
-        onClick=${() => setMore(!more)}>${more ? "Réduire" : "Lire tout"}</button>`}
-    </div>`}
+    ${notes && html`<${NotesBox} id=${`cb-notes-${p.id}`} label=${`Consignes pour ${leMot(word)}`} icon="message-circle" text=${notes} full=${!!fullNotes} />`}
+    ${mine && html`<${NotesBox} id=${`cb-mine-${p.id}`} label=${`Notes pour toi, ${leMot(word)} ne les voit pas`} icon="lock" text=${mine} full=${!!fullNotes} private=${true} />`}
+  </div>`;
+}
+
+/**
+ * Notes de l'en-tête : un intitulé (pour qui elles sont), deux lignes et « Lire tout » quand elles sont longues.
+ * @param {{ id: string, label: string, icon: string, text: string, full: boolean, private?: boolean }} props
+ */
+function NotesBox({ id, label, icon, text, full, private: own }) {
+  const [more, setMore] = useState(full);
+  const long = text.length > 140 || text.split("\n").length > 2;
+  return html`<div class=${`cb-phead-notes-box${own ? " is-private" : ""}`}>
+    <span class="xs cb-phead-lbl"><${Icon} name=${icon} size=${13} />${label}</span>
+    <p class=${`small sub cb-phead-notes wrap-any${long && !more ? " clamp2" : ""}`} id=${id}>${text}</p>
+    ${long && html`<button type="button" class="link small cb-more" aria-expanded=${String(more)} aria-controls=${id}
+      onClick=${() => setMore(!more)}>${more ? "Réduire" : "Lire tout"}</button>`}
   </div>`;
 }
 
