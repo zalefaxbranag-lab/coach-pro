@@ -37,8 +37,9 @@ export function useSheetEnd(value, onClose) {
 }
 
 /**
- * Un choix parmi quelques-uns, chacun avec ce qu'il donne (mêmes cases que l'invitation), et son montant à droite.
- * @param {{ label: string, value: string, onChange: (v: string) => void, options: { value: string, label: string, sub?: string, right?: string, tone?: string }[] }} p
+ * Un choix parmi quelques-uns, chacun avec ce qu'il donne (mêmes cases que l'invitation), et son montant à droite. `then` : ce
+ * qui se glisse sous un choix. @param {{ label: string, value: string, onChange: (v: string) => void,
+ *   options: { value: string, label: string, sub?: string, right?: string, tone?: string, then?: any }[] }} p
  */
 export function MoneyOptions({ label, value, onChange, options }) {
   return html`<div class="cc-options" role="group" aria-label=${label}>
@@ -47,7 +48,7 @@ export function MoneyOptions({ label, value, onChange, options }) {
       <span class="cc-radio" aria-hidden="true"></span>
       <span class="grow stack" style="--gap:2px"><span class="ca-mopt-top"><span class="strong">${o.label}</span>${o.right && html`<span class="strong tnum">${o.right}</span>`}</span>
         ${o.sub && html`<span class=${`small ${o.tone === "danger" ? "ca-late" : "muted"}`}>${o.sub}</span>`}</span>
-    </button>`)}
+    </button>${o.then}`)}
   </div>`;
 }
 

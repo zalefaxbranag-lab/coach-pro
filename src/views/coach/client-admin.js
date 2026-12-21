@@ -7,15 +7,16 @@ import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtShort, fmtDM, fmtLong, dayKey, diffDays, fmtAgo, isKey } from "../../lib/dates.js";
 import { eur, parseEuros, num, joinFr, plural } from "../../lib/format.js";
-import { editPayment, removePayment, addPayment, takePayment, billOver, setBilling, renewForfait, syncBilling, awaitingInvite, daysOf, addNote, removeNote, editNote, todayOf, tzOf, coachTzOf, updateClient, nutritionModeOf, coachTargetsOf, nutritionFor, PAY_METHODS, forfaitUsedText, paymentsOf, dueItems, payPlan, payFor, duePaid, lastDue, renewPlan, forfaitUnit, forfaitBought, moisOf } from "../../engine/index.js";
+import { editPayment, removePayment, addPayment, takePayment, billOver, setBilling, renewForfait, syncBilling, awaitingInvite, daysOf, addNote, removeNote, editNote, todayOf, tzOf, coachTzOf, updateClient, nutritionModeOf, coachTargetsOf, nutritionFor, PAY_METHODS, forfaitUsedText, paymentsOf, dueItems, payPlan, duePaid, dueOnArrival, lastDue, renewPlan, forfaitUnit, forfaitBought, moisOf } from "../../engine/index.js";
 import { Button, IconButton, Status, ProgressBar, Field, Input, TextArea, Segmented, Choices, Stepper, Notice, List, ToggleRow, Chip, Chips } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useConfirm } from "../../ui/screen.js";
 import { FORMULA_LABEL, PAY_STATUS, deNom, queNom } from "./queue-logic.js";
 import { forfaitCount, FORFAIT_SOON_LEFT, statusOf, isLate, payStatusText, PAY_METHOD_LABEL, methodPhrase, amountDoubt, cents, pauseMoneyText, pastPauseDues } from "./activity-data.js";
-import { countRule, everyMonth, nextDueText, dueSub, takenText, times, overOptions, renewText } from "./money-words.js";
+import { countRule, invitedHere, everyMonth, nextDueText, dueSub, takenText, movedText, deleteText, times, overOptions, renewText } from "./money-words.js";
 import { usualPrice } from "./invite-data.js";
+import { useHold } from "./queue-data.js";
 import { useSheetEnd, MoneyOptions, MoneyRow, KeepRow, PlanRows, spillOn, Uncounted } from "./money-parts.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
@@ -168,7 +169,7 @@ export function ActivitySection({ w, client, now }) {
   const nextLine = !next ? "" : client.status === "en_pause" && !waiting && b.formula !== "seance" ? pauseMoneyText(client, ctoday, { pending: false })
     : nextDueText(client, ctoday, waiting);
   // Ce qui se compte tout seul (C04) : la même phrase que l'invitation et « Formule et tarif ».
-  const rule = closed || waiting ? "" : countRule(b.formula, client.format, { who: first, days: client.coachDays, demo: client.invite ? "fiche" : false });
+  const rule = closed || waiting ? "" : countRule(b.formula, client.format, { who: first, days: client.coachDays, demo: invitedHere(w, client) ? "fiche" : false });
   const forfaitText = !f ? "" : f.left > 0 ? `${plural(f.left, "séance restante", "séances restantes")}${f.absences ? ` · ${plural(f.absences, "absence décomptée", "absences décomptées")}` : ""}`
     : f.over > 0 ? `${plural(f.over, "séance")} au-delà du forfait, encore ${f.over > 1 ? "dues" : "due"}. Renouvelle-le, ou ajoute un paiement.`
     : "Forfait terminé : pense au renouvellement.";
@@ -183,7 +184,7 @@ export function ActivitySection({ w, client, now }) {
   const payLine = p => {
     // Une date ne se coupe jamais entre deux lignes (« 9 » / « déc. », iPhone SE).
     const one = (/** @type {string} */ s) => s.replace(/ /g, "\u00a0");
-    if (p.status !== "paye") return `${eur(p.amount)} · échéance ${one(fmtShort(p.date))}`;
+    if (p.status !== "paye") return `${eur(p.amount)} · ${waiting && dueOnArrival(client, p) ? "à son arrivée" : `échéance ${one(fmtShort(p.date))}`}`;
     const how = PAY_METHOD_LABEL[String(p.method)] || "";
     const on = isKey(p.paidOn) && p.paidOn !== p.date ? `échéance ${one(fmtDM(p.date))} · encaissé le ${one(fmtDM(/** @type {string} */ (p.paidOn)))}` : one(fmtShort(p.date));
     return `${eur(p.amount)} · ${on}${how ? ` · ${how.toLowerCase()}` : ""}`;
@@ -239,7 +240,7 @@ export function ActivitySection({ w, client, now }) {
     ${pastPauseDues(client, ctoday).map(t => html`<p key=${t} class="xs muted">${t}</p>`)}
     ${editing && edit && html`<${PaySheet} key=${editing.id} w=${w} client=${client} payment=${editing} mode=${edit.mode} now=${now} onClose=${() => setEdit(null)} />`}
     ${sheet === "paiement" && html`<${PaymentSheet} w=${w} client=${client} now=${now} onClose=${close} />`}
-    ${sheet === "formule" && html`<${BillingSheet} client=${client} now=${now} onClose=${close} />`}
+    ${sheet === "formule" && html`<${BillingSheet} w=${w} client=${client} now=${now} onClose=${close} />`}
     ${sheet === "forfait" && html`<${RenewSheet} client=${client} now=${now} onClose=${close} />`}
   </div>`;
 }
@@ -370,7 +371,7 @@ export function PaySheet({ w, client: client0, payment: p0, mode = "modifier", n
   };
   const del = async () => {
     if (done) return;
-    const yes = await confirm({ title: `Supprimer ce paiement de ${eur(p.amount)} ?`, text: deleteText(client, p, rest), confirmLabel: "Supprimer", danger: true });
+    const yes = await confirm({ title: `Supprimer ce paiement de ${eur(p.amount)} ?`, text: deleteText(client, p), confirmLabel: "Supprimer", danger: true });
     if (!yes) return;
     const token = store.update(`Paiement ${deNom(first)} supprimé`, x => removePayment(x, { clientId: client.id, paymentId: p.id }, Date.now()));
     if (!token) { onClose(); return; }
@@ -404,23 +405,6 @@ export function PaySheet({ w, client: client0, payment: p0, mode = "modifier", n
         <div class="ca-pay-del"><button type="button" class="btn ghost ca-tap ca-danger-link" disabled=${done} onClick=${del}><${Icon} name="trash-2" />Supprimer ce paiement</button></div>`}
     </div>
   <//>`;
-}
-/**
- * Échéance déplacée : le paiement règle toujours la même chose, et les suivantes seront demandées aussi (C03). « » pour un
- * paiement à part. @param {Client} client @param {Payment} p
- */
-function movedText(client, p) {
-  const f = payFor(client, p);
-  return f.kind === "abonnement" && f.of ? ` C'est toujours l'abonnement de ${moisOf(f.of)} : les mois suivants seront demandés aussi.` : "";
-}
-/** Ce que fait « Supprimer », avant de le faire. @param {Client} client @param {Payment} p @param {Payment|null} rest ce qui reste dû de ce paiement */
-function deleteText(client, p, rest) {
-  const undo = "Tu pourras annuler juste après.";
-  if (p.status !== "paye") return `Les ${eur(p.amount)} ne seront plus demandés. ${undo}`;
-  const f = payFor(client, p), b = client.billing;
-  // Payé d'avance : son échéance n'est plus réglée, elle sera demandée le moment venu.
-  const again = f.of && b && f.of === b.nextDue && (f.kind === "abonnement" || f.kind === "forfait" || f.kind === "libre") ? ` L'échéance du ${fmtDM(f.of)} sera demandée.` : "";
-  return `Il sort de tes revenus et de l'export.${again}${rest ? ` Les ${eur(rest.amount)} encore à payer restent demandés.` : ""} ${undo}`;
 }
 
 /** Prochaine échéance proposée d'office si elle tombe dans ce délai (en jours) ; plus loin, le coach choisit. */
@@ -460,6 +444,8 @@ function PaymentSheet({ w, client: client0, now, onClose }) {
   const [busy, setBusy] = useState(false);
   const other = key === "autre";
   const item = items.find(x => x.key === key) || null;
+  // Un choix change la hauteur de la feuille : un second toucher ne tombe jamais sur un autre choix, ni sur un mode de règlement.
+  const hold = useHold(key, { atMount: false });
   // Montant proposé : ce qui est dû sur le choix ; un paiement à part, le tarif d'une séance (ou rien à deviner).
   const want = key === "tout" ? sum / 100 : item ? item.cents / 100 : other && (!items.length || b.formula === "seance") ? b.price : 0;
   const amount = typed === null ? priceField(want) : typed;
@@ -492,18 +478,19 @@ function PaymentSheet({ w, client: client0, now, onClose }) {
   };
   const listed = everything || owed.length <= MAX_OWED + 1 ? owed : owed.slice(0, MAX_OWED);
   const unit = forfaitUnit(b);
+  const others = owed.length - listed.length;
+  const seeAll = others > 0 && html`<button type="button" class="btn ghost ca-tap" key="plus" onClick=${() => { haptic("tick"); setEverything(true); }}>Voir les ${others} autres en attente</button>`;
   const options = !items.length ? [] : [
-    ...listed.map(x => ({ value: x.key, label: x.label, sub: dueSub(x, today, { unit }), right: eur(x.cents / 100), tone: x.payment && isLate(x.payment, today) ? "danger" : "" })),
+    ...listed.map((x, i) => ({ value: x.key, label: x.label, sub: dueSub(x, today, { unit, waiting }), right: eur(x.cents / 100), tone: x.payment && isLate(x.payment, today) ? "danger" : "", then: i === listed.length - 1 ? seeAll : null })),
     ...(owed.length > 1 ? [{ value: "tout", label: "Tout ce qui est dû", sub: `${owed.length} paiements, du plus ancien au plus récent`, right: eur(sum / 100) }] : []),
     ...(next ? [{ value: next.key, label: waiting && b.formula === "mensuel" ? (next.of === b.nextDue ? "Sa première échéance" : "Le mois suivant") : next.label, sub: dueSub(next, today, { waiting }), right: eur(next.cents / 100) }] : []),
     { value: "autre", label: "Autre chose", sub: "À part : ce qui est dû ne change pas" },
   ];
   return html`<${Sheet} open=${true} onClose=${onClose} title="Ajouter un paiement"
       footer=${html`<${Button} kind="secondary" disabled=${done} onClick=${onClose}>Annuler<//><${Button} kind="primary" icon="check" disabled=${!ok || done} loading=${busy} onClick=${save}>Ajouter<//>`}>
-    <div class="stack ca-scope" style="--gap:14px">
+    <div class="stack ca-scope" style="--gap:14px" onClickCapture=${hold.swallow}>
       ${options.length > 0 && html`<div class="field"><span class="label">C'est pour quoi ?</span>
         <${MoneyOptions} label="C'est pour quoi ?" value=${key} onChange=${pick} options=${options} />
-        ${listed.length < owed.length && html`<button type="button" class="btn ghost ca-tap" onClick=${() => { haptic("tick"); setEverything(true); }}>Voir les ${owed.length - listed.length} autres paiements en attente</button>`}
       </div>`}
       ${key && html`
         <${Field} label="Montant (€)" error=${help.error} hint=${help.hint}>
@@ -528,9 +515,9 @@ function PaymentSheet({ w, client: client0, now, onClose }) {
  * séance : la règle dit ce qui se compte tout seul (`countRule`). Passer au forfait peut enregistrer son paiement (coché) ;
  * quitter un forfait dépassé facture ses séances en plus (coché : elles ne disparaissent pas), et dit les séances qui
  * restaient. Les paiements déjà notés ne changent pas. Annulable.
- * @param {{ client: Client, now: number, onClose: () => void }} props
+ * @param {{ w: World, client: Client, now: number, onClose: () => void }} props
  */
-export function BillingSheet({ client: client0, now, onClose }) {
+export function BillingSheet({ w, client: client0, now, onClose }) {
   const toast = useToast();
   const { shown: client, done, finish } = useSheetEnd(client0, onClose);
   const b = client.billing || /** @type {any} */ ({});
@@ -541,7 +528,7 @@ export function BillingSheet({ client: client0, now, onClose }) {
   const [formula, setFormula] = useState(cur);
   // Autre formule : le prix habituel du coach pour elle, jamais celui de l'ancienne (480 € le forfait n'est pas 480 € la séance).
   const [typed, setTyped] = useState(/** @type {string|null} */ (null));
-  const price = typed === null ? priceField(formula === cur ? b.price : usualPrice(store.get(), formula)) : typed;
+  const price = typed === null ? priceField(formula === cur ? b.price : usualPrice(w, formula)) : typed;
   const [total, setTotal] = useState(f0.total || 10);
   const [used, setUsed] = useState(f0.used);
   const [start, setStart] = useState(cur === "forfait" && isKey(b.start) ? /** @type {string} */ (b.start) : today);
@@ -561,7 +548,7 @@ export function BillingSheet({ client: client0, now, onClose }) {
   // Forfait quitté : ses séances au-delà (facturées à part, au prix de sa séance) et celles qui restaient.
   const leaving = cur === "forfait" && formula !== "forfait", unit = forfaitUnit(b);
   const owed = leaving && f0.over > 0 ? Math.round(unit * f0.over * 100) / 100 : 0;
-  const rule = countRule(formula, client.format, { who: first, days: client.coachDays, demo: client.invite ? "fiche" : false });
+  const rule = countRule(formula, client.format, { who: first, days: client.coachDays, demo: invitedHere(w, client) ? "fiche" : false });
   const ahead = cur === "mensuel" && isKey(b.nextDue) && duePaid(client, b.nextDue);
   const save = () => {
     if (!ok || n === null || done) return;

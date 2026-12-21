@@ -6,7 +6,7 @@
  * feu vert et argent (subjects.js), séances en présentiel pas notées (presence.js), propositions périmées
  * (`proposalExpired`). Un sujet que le coach a déjà traité, mais qui dure, le dit (« Relance envoyée mardi »).
  */
-import { signed, plural } from "../lib/format.js";
+import { signed, plural, eur } from "../lib/format.js";
 import { fmtLong } from "../lib/dates.js";
 import { fmtKg } from "./util.js";
 import { zoneLabel } from "../domain/zones.js";
@@ -158,8 +158,8 @@ export function clientState(world, clientId, now) {
   if (props.length) return out("info", "À valider", "clock", props.length > 1 ? `${props.length} hausses de charge à valider.` : "Hausse de charge à valider.");
   if (arr(world.checkins).some(k => k && k.clientId === c.id && k.status === "a_valider")) return out("info", "Bilan", "clock", `Bilan ${deNom(first)} à valider.`);
   const lates = latePaymentsOf(world, c, now), spent = spentForfaitOf(world, c, now);
-  /** @param {typeof lates[number]} x */
-  const owes = x => out("warn", "Paiement", "triangle-alert", `${lateTxt(x.payment.amount, x.late)}.${did(gestureWords(world, x.follow, now, "rappel"))}`);
+  /** Plusieurs paiements : leur total, comme la fiche, Activité et la liste. @param {typeof lates[number]} x */
+  const owes = x => out("warn", "Paiement", "triangle-alert", `${lates.length > 1 ? `${eur(lates.reduce((n, l) => n + l.payment.amount, 0))} en retard (${lates.length} paiements)` : lateTxt(x.payment.amount, x.late)}.${did(gestureWords(world, x.follow, now, "rappel"))}`);
   const late = lates.find(x => x.shown);
   if (late) return owes(late);
   const forfait = spent ? `${spent.over > 0 ? `Forfait dépassé : ${plural(spent.over, "séance")} au-delà, encore ${spent.over > 1 ? "dues" : "due"}.` : "Forfait terminé, pas encore renouvelé."}${did(gestureWords(world, spent.follow, now, "rappel"))}` : "";

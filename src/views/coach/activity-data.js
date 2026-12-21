@@ -15,7 +15,7 @@
    vrai nombre d'élèves actifs ce jour-là (arrivés, pas encore partis, pas en pause : historique des pauses). */
 import { dayKey, addDays, diffDays, isKey, fmtDM, fmtShort, fmtDayRel, tsAt } from "../../lib/dates.js";
 import { eur, plural, joinFr } from "../../lib/format.js";
-import { coachTzOf, todayOf, forfaitSoon, FORFAIT_SOON_LEFT as SOON_LEFT, FORFAIT_SOON_DAYS as SOON_DAYS, forfaitUsage, forfaitEndFor, awaitingInvite, daysOf, suspendedDues, nextAskedDue, paidWhileOff, dueCovered, pausesOf, offIn, endDot, breaksOf, cents, paymentsOf } from "../../engine/index.js";
+import { coachTzOf, todayOf, forfaitSoon, FORFAIT_SOON_LEFT as SOON_LEFT, FORFAIT_SOON_DAYS as SOON_DAYS, forfaitUsage, forfaitEndFor, awaitingInvite, daysOf, suspendedDues, nextAskedDue, paidWhileOff, dueCovered, dueOnArrival, pausesOf, offIn, endDot, breaksOf, cents, paymentsOf } from "../../engine/index.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -426,6 +426,8 @@ export function activityOf(w, now) {
         if (on.startsWith(`${year}-`)) ytd += amount;
         continue;
       }
+      // Invitation pas encore ouverte : le reste d'un acompte n'est dû qu'à l'arrivée, comme l'échéance elle-même.
+      if (waiting && dueOnArrival(c, p)) continue;
       // Reste à encaisser d'ici la fin du mois : échéances du mois et retards des mois passés.
       if (p.date <= to) dueMonth += amount;
       if (isLate(p, ctoday)) {
@@ -490,9 +492,9 @@ export function activityOf(w, now) {
     months.push({ ym: m, paid: paidByMonth.get(m) || 0, expected: i === 0 ? expected : 0 });
   }
   // Jauge des seuils : ce que le coach a encaissé cette année avant l'app (qu'il déclare), plus ce qui y est noté.
-  // Paiements notés ici avant le 1er janvier : l'année entière est dans l'app, il n'y a rien « avant » à demander.
+  // App utilisée et paiements notés avant le 1er janvier : l'année entière est ici, il n'y a rien « avant » à demander.
   const before = revenueBefore(w, year);
-  const covered = !!firstYm && firstYm < `${year}-01`;
+  const covered = !!firstYm && firstYm < `${year}-01` && usedBefore(w, `${year}-01-01`);
   const total = before + ytd;
   /** @type {ThresholdState[]} */
   const thresholds = THRESHOLDS.map(t => {
@@ -508,6 +510,13 @@ export function activityOf(w, now) {
     // « Si tout ce qui est attendu est payé » : l'attendu du mois entier, retards compris (la phrase le dit).
     projection: projectionOf(paidByMonth, firstYm, ym, today, total, thresholds, expected),
   };
+}
+
+/** L'app servait-elle déjà avant ce jour (espace ouvert, ou journées d'élèves notées) ? Un vieux paiement noté après coup ne suffit pas. @param {World} w @param {string} key */
+function usedBefore(w, key) {
+  if (Number.isFinite(w.createdAt) && dayKey(w.createdAt, coachTzOf(w)) < key) return true;
+  for (const id in w.days || {}) for (const k in w.days[id] || {}) if (k < key) return true;
+  return false;
 }
 
 /**

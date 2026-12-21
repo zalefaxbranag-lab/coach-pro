@@ -2,13 +2,14 @@
 /* Les mots de l'argent, côté coach : une phrase par geste, la même dans la fiche, Activité, la file et l'invitation, écrite
    d'après le calcul du moteur (payments.js, charges.js, forfait.js), jamais à côté. Pur : testé par node.
    En V1, rien ne passe d'un téléphone à l'autre : une séance faite sur le téléphone d'un élève invité n'arrive pas jusqu'au
-   coach. Les phrases qui promettent un compte « tout seul » à distance le disent (`countRule`, `demo`). */
+   coach. Les phrases qui promettent un compte « tout seul » le disent (`countRule`, `demo`). */
 import { eur, plural, joinFr } from "../../lib/format.js";
 import { fmtDM, fmtShort, isKey } from "../../lib/dates.js";
-import { absenceCharge, sessionCharge, forfaitUsage, forfaitUsedText, duePaid, dueLeft, dueDayOf, nextAskedDue, moisOf, endDot } from "../../engine/index.js";
+import { absenceCharge, sessionCharge, forfaitUsage, forfaitUsedText, payFor, paymentsOf, cents, duePaid, dueLeft, dueDayOf, nextAskedDue, moisOf, endDot } from "../../engine/index.js";
 import { isLate, daysLate } from "./activity-data.js";
 
 /** @typedef {import("../../lib/types.js").Client} Client */
+/** @typedef {import("../../lib/types.js").Payment} Payment */
 /** @typedef {import("../../engine/charges.js").DueItem} DueItem */
 /** @typedef {NonNullable<ReturnType<typeof import("../../engine/charges.js").payPlan>>} PayPlan */
 /** @typedef {ReturnType<typeof import("../../engine/forfait.js").renewPlan>} RenewPlan */
@@ -21,23 +22,30 @@ const day = key => fmtShort(key).replace(/ /g, "\u00a0");
 /**
  * Ce que devient une séance avec cette formule, d'après la règle du moteur (`countsAlone`) : à la séance, elle s'ajoute
  * « en attente » ; au forfait, elle se décompte. « » pour un abonnement. `days` : jours avec le coach d'un hybride, s'il en a
- * choisi ; `demo` : à distance, dire qu'une séance faite sur un autre téléphone n'arrive pas ici, et quoi faire (« fiche » :
+ * choisi ; `demo` : élève invité, dire qu'une séance faite sur un autre téléphone n'arrive pas ici, et quoi faire (« fiche » :
  * on y est déjà). @param {string|undefined} formula mensuel, forfait ou seance
  * @param {string|undefined} format distance, presentiel ou hybride @param {{ who?: string, days?: number[]|null, demo?: boolean|'fiche' }} [o]
  */
 export function countRule(formula, format, o = {}) {
   if (formula !== "seance" && formula !== "forfait") return "";
-  const does = formula === "seance" ? "s'ajoute « en attente » dans Activité" : "se décompte du forfait";
-  const who = o.who || "ton élève";
-  if (format === "presentiel") return `Chaque séance avec toi ${does}, quand tu la notes ou quand ${who} la termine dans son app.`;
+  const unit = formula === "seance", does = unit ? "s'ajoute « en attente » dans Activité" : "se décompte du forfait";
+  const who = o.who || "ton élève", here = o.demo === "fiche";
+  const far = (/** @type {string} */ what) => (o.demo ? ` En démo, une séance faite sur un autre téléphone n'arrive pas ici : ${what}.` : "");
+  const both = `quand tu la notes ou quand ${who} la termine dans son app`;
+  if (format === "presentiel") return `Chaque séance avec toi ${does}, ${both}.${far("note-la toi-même")}`;
   if (format === "hybride") {
-    return Array.isArray(o.days) && o.days.length ? `Chaque séance d'un jour avec toi ${does}, quand tu la notes ou quand ${who} la termine dans son app. Les séances faites sans toi ne comptent pas.`
+    const rule = Array.isArray(o.days) && o.days.length ? `Chaque séance d'un jour avec toi ${does}, ${both}. Les séances faites sans toi ne comptent pas.`
       : `Chaque séance faite ${does}. Une fois les jours avec toi choisis dans sa fiche, seulement celles de ces jours-là.`;
+    return `${rule}${far("note-la toi-même")}`;
   }
-  const here = o.demo === "fiche";
-  const by = formula === "seance" ? `ajoute alors son paiement ${here ? "à la main" : "depuis sa fiche"}` : `corrige alors le compte ${here ? "à la main" : "dans sa fiche"}, « Formule et tarif »`;
-  return `Chaque séance que ${who} termine dans son app ${does}.${o.demo ? ` En démo, une séance faite sur un autre téléphone n'arrive pas ici : ${by}.` : ""}`;
+  return `Chaque séance que ${who} termine dans son app ${does}.${far(unit ? `ajoute alors son paiement ${here ? "à la main" : "depuis sa fiche"}` : `corrige alors le compte ${here ? "à la main" : "dans sa fiche"}, « Formule et tarif »`)}`;
 }
+
+/**
+ * Élève invité depuis cet espace (pas un élève de la démo, arrivé avant elle) : son app est sans doute sur un autre
+ * téléphone, ses séances n'arrivent pas ici. @param {import("../../lib/types.js").World} w @param {Client} c
+ */
+export const invitedHere = (w, c) => !!c.invite && c.invite.sentAt >= w.createdAt;
 
 /* ---------------- Prochaine échéance ---------------- */
 
@@ -79,6 +87,7 @@ export function nextDueText(client, today, waiting = false) {
  * d'une séance du forfait. @param {DueItem} it @param {string} today @param {{ waiting?: boolean, unit?: number }} [o]
  */
 export function dueSub(it, today, o = {}) {
+  if (it.payment && o.waiting && it.payment.restOf && it.of) return "À payer à son arrivée";
   if (it.payment) return isLate(it.payment, today) ? `En retard de ${plural(daysLate(it.payment, today), "jour")} (${fmtDM(it.date)})` : `En attente, échéance du ${fmtDM(it.date)}`;
   if (it.kind === "au_dela") return `${o.unit ? `${eur(o.unit)} la séance, ` : ""}au prix du forfait`;
   return o.waiting ? "D'avance : rien de plus à son arrivée" : `D'avance, échéance du ${fmtDM(it.date)}`;
@@ -132,6 +141,29 @@ export function takenText({ who, amount, when, how = "", plan, keep, first = "to
   if (remains) return `${endDot(head)}${remains}.`;
   if (last.kind === "au_dela") return `${endDot(head)} Plus aucune séance au-delà du forfait n'est due.`;
   return endDot(head);
+}
+
+/* ---------------- Déplacer ou supprimer un paiement (C03) ---------------- */
+
+/**
+ * Échéance déplacée : le paiement règle toujours la même chose, et les suivantes seront demandées aussi. « » pour un paiement
+ * à part. @param {Client} client @param {Payment} p
+ */
+export function movedText(client, p) {
+  const f = payFor(client, p);
+  return f.kind === "abonnement" && f.of ? ` C'est toujours l'abonnement de ${moisOf(f.of)} : les mois suivants seront demandés aussi.` : "";
+}
+/** Ce que fait « Supprimer », avant de le faire. @param {Client} client @param {Payment} p */
+export function deleteText(client, p) {
+  const undo = "Tu pourras annuler juste après.", out = "Il sort de tes revenus et de l'export.";
+  if (p.status !== "paye") return `Les ${eur(p.amount)} ne seront plus demandés. ${undo}`;
+  // Payé en partie : seul le reste resterait demandé. S'il n'a pas été payé, « Pas encore payé » remet le tout.
+  const rest = paymentsOf(client).find(q => q.restOf === p.id && q.status !== "paye");
+  if (rest) return `${out} Les ${eur(rest.amount)} encore à payer restent demandés. S'il n'a pas été payé, choisis plutôt « Pas encore payé » : les ${eur((cents(p.amount) + cents(rest.amount)) / 100)} seront de nouveau demandés.`;
+  // Payé d'avance : son échéance n'est plus réglée, elle sera demandée le moment venu.
+  const f = payFor(client, p), next = client.billing && client.billing.nextDue;
+  const again = f.of && isKey(next) && f.of >= /** @type {string} */ (next) && ["abonnement", "forfait", "libre"].includes(f.kind) ? ` L'échéance du ${fmtDM(f.of)} sera demandée.` : "";
+  return `${out}${again} ${undo}`;
 }
 
 /* ---------------- Renouveler (C02) ---------------- */

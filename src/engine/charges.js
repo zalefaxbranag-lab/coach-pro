@@ -224,6 +224,16 @@ export function countsAlone(w, c, date) {
   return sc.mode !== "fixe" || !!from || sc.days.includes(wdn(dn(date)));
 }
 
+/**
+ * Avec le coach, un jour vaut un rendez-vous : une autre séance déjà comptée ce jour-là (le coach l'a notée, puis l'élève la
+ * note aussi dans son app) ne se compte pas toute seule une deuxième fois ; la fiche la propose. À distance, seulement si
+ * le coach en a noté une. @param {World} w @param {Client} c @param {string} date @param {string} logId
+ */
+function sameVisit(w, c, date, logId) {
+  const both = c.format === "presentiel" || c.format === "hybride";
+  return logsOf(daysOf(w, c.id)[date]).some(l => l.id !== logId && (both || l.by === "coach") && l.status !== "en_cours" && !!sessionCharge(c, l, date));
+}
+
 /** « Séance du 23 déc. », « 2e séance du 23 déc. » pour une autre séance du même jour. @param {Client} c @param {string} date */
 function sessionLabel(c, date) {
   const n = paymentsOf(c).filter(p => { const f = payFor(c, p); return f.kind === "seance" && f.of === date && !p.restOf; }).length;
@@ -261,7 +271,7 @@ export function countSession(w, clientId, date, logId, now, o = {}) {
   const log = c ? logsOf(daysOf(w, c.id)[date]).find(l => l.id === logId) : null;
   if (!c || !b || !log || arr(b.counted).includes(logId) || arr(b.countedBefore).includes(logId) || paymentsOfLog(c, logId).length) return w;
   const waived = waivedOf(b).includes(logId);
-  if (o.force ? log.status === "en_cours" || !countsForAgenda(log) : log.status !== "faite" || waived || !countsAlone(w, c, date)) return w;
+  if (o.force ? log.status === "en_cours" || !countsForAgenda(log) : log.status !== "faite" || waived || !countsAlone(w, c, date) || sameVisit(w, c, date, logId)) return w;
   if (waived) return countSession(setWaived(w, c.id, [logId], false), c.id, date, logId, now, o);
   const abs = absenceCharge(c, date);
   if (abs) return absenceToSession(forgetCard(w, `c-act-abs-${c.id}-${date}`), c, date, logId, abs);

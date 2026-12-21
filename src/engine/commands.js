@@ -32,7 +32,7 @@ import { laSeance, effortWordLow } from "./words.js";
 import { arr, newId, addMessage, decisionOf, patchDecision } from "./ops.js";
 import { ALERT_LABELS, alertsOf, activeAlertsOf, alertEventText, isAlertKind, physicalAlert, withdrawable, withdrawEventText, pressedByMistake, mistakeEventText, clearanceWait } from "./alerts.js";
 import { invitedPhone } from "./reach.js";
-import { cents, payFor, dueCovered, paymentsOfDue, duePaid, paidAhead, nextDueAfter, dueDayOf, deMoisOf, restLabel, PAY_KINDS } from "./payments.js";
+import { cents, payFor, dueCovered, paymentsOfDue, duePaid, paidAhead, dueOnArrival, nextDueAfter, dueDayOf, deMoisOf, restLabel, onDue, shiftDues, PAY_KINDS } from "./payments.js";
 import { forfaitCounted, renewPlan } from "./forfait.js";
 import { pushPayment, withCount, forfaitMemory, chargeAbsence, releaseAbsence, countSession, waiveSession, tidyMoney, dueItems, payPlan, overLabel, forfaitLabel } from "./charges.js";
 import { recordsOfSets, recordsSentence } from "./records.js";
@@ -2219,16 +2219,13 @@ export const setBilling = cmd((w, a, now) => {
 });
 
 /**
- * Échéance mensuelle déplacée au `to` : payée d'avance, son paiement la suit (sinon elle serait demandée une deuxième
- * fois). Repoussée d'un mois ou plus, c'est l'échéance suivante : le paiement reste à la sienne.
+ * Échéance mensuelle déplacée au `to` : payée d'avance, son paiement la suit, ceux des mois suivants aussi (sinon ils
+ * seraient demandés une deuxième fois). Repoussée d'un mois ou plus, c'est l'échéance suivante : chacun reste à la sienne.
  * @param {Client} c @param {import("../lib/types.js").Billing} b @param {string} to @returns {Payment[]}
  */
 function movedDue(c, b, to) {
-  const pays = arr(b.payments), from = b.nextDue;
-  const was = c.billing && c.billing.formula === "mensuel" && b.formula === "mensuel";
-  if (!was || !isKey(from) || to === from || to >= nextDueAfter(/** @type {string} */ (from), dueDayOf(c.billing)) || dueCovered(c, to)) return pays;
-  const mine = new Set(paymentsOfDue(c, /** @type {string} */ (from)));
-  return mine.size ? pays.map(p => (mine.has(p) ? { ...p, kind: "abonnement", of: to, date: p.date === from ? to : p.date } : p)) : pays;
+  const from = b.nextDue, was = c.billing && c.billing.formula === "mensuel" && b.formula === "mensuel";
+  return was && isKey(from) && to !== from && to < nextDueAfter(/** @type {string} */ (from), dueDayOf(c.billing)) ? shiftDues(c, /** @type {string} */ (from), to) : arr(b.payments);
 }
 
 /**
@@ -2332,13 +2329,9 @@ function advanceDues(world, clientId, now) {
   if (jAt !== null && !past) {
     const jk = dayKeyOf(jAt, coachTzOf(world));
     if (jk > due && jk <= today) {
-      const jd = Number(jk.slice(8, 10));
-      /** @type {{ list: Payment[], to: string }[]} */
-      const moves = [];
-      for (let k = due, to = jk, i = 0; i < 36; k = nextDueAfter(k, day), to = nextDueAfter(to, jd), i++) moves.push({ list: paymentsOfDue(c, k), to });
-      for (const m of moves) w = moveDuePayments(w, c.id, m.list, m.to);
+      if (arr(b.payments).length) { const list = shiftDues(c, due, jk); w = setClient(w, c.id, x => ({ ...x, billing: { ...x.billing, payments: list } })); }
       due = jk;
-      day = jd;
+      day = Number(jk.slice(8, 10));
     }
   }
   /** @type {string[]} */
@@ -2373,29 +2366,15 @@ function advanceDues(world, clientId, now) {
  * d'avance (un acompte), attend donc sans jamais être en retard. @param {World} w @param {Client} c @param {string} due @param {string} today @returns {World}
  */
 function holdRest(w, c, due, today) {
-  const ids = new Set(paymentsOfDue(c, due).filter(p => p.status !== "paye" && p.date < today).map(p => p.id));
+  const ids = new Set(paymentsOfDue(c, due).filter(p => dueOnArrival(c, p) && p.date < today).map(p => p.id));
   if (!ids.size) return w;
   return setClient(w, c.id, x => ({ ...x, billing: { ...x.billing, payments: arr(x.billing.payments).map(p => (p && ids.has(p.id) ? { ...p, date: today } : p)) } }));
 }
 
-/**
- * Ces paiements d'échéance règlent désormais celle du `to` : ils en portent la date et le mois. `to` null : échéance
- * suspendue par une pause, ils attendent la première demandée ensuite (`paidAhead`).
- * @param {World} w @param {string} clientId @param {Payment[]} list @param {string|null} to @returns {World}
- */
+/** Ces paiements règlent désormais l'échéance du `to` (null : ils attendent la première demandée après la pause), voir `onDue`. @param {World} w @param {string} clientId @param {Payment[]} list @param {string|null} to @returns {World} */
 function moveDuePayments(w, clientId, list, to) {
-  const c = clientOf(w, clientId);
   const mine = new Set(list.map(p => p.id));
-  if (!c || !mine.size) return w;
-  const kind = c.billing.formula === "forfait" ? "forfait" : "abonnement";
-  return setClient(w, c.id, x => ({ ...x, billing: { ...x.billing, payments: arr(x.billing.payments).map(p => {
-    if (!p || !mine.has(p.id)) return p;
-    const { of, ...same } = p;
-    if (!to) return { ...same, kind };
-    // « Abonnement de janvier » devient « Abonnement de février » ; un libellé écrit par le coach reste le sien.
-    const label = String(p.label || "").replace(/^Abonnement d(?:e |')\p{L}+(?= \(reste\)$|$)/u, `Abonnement ${deMoisOf(to)}`);
-    return { ...same, kind, of: to, date: to, label };
-  }) } }));
+  return mine.size ? setClient(w, clientId, x => ({ ...x, billing: { ...x.billing, payments: arr(x.billing.payments).map(p => (p && mine.has(p.id) ? onDue(x.billing, p, to) : p)) } })) : w;
 }
 
 /* ================= Élèves, notes, coach ================= */
