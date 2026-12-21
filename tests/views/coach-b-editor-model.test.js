@@ -480,6 +480,12 @@ test("semaine en rythme fixe : « Lun : Séance A · Mar : Séance C · … » s
   assert.deepEqual(weekPlan(three), { kind: "ordre", days: [1, 2, 4, 6] });
   assert.equal(weekPlanText(three), "Séances enchaînées dans l'ordre : Séance A, Séance C, Séance B — 4 jours par semaine (lun · mar · jeu · sam)");
   assert.equal(weekPlanText({ ...v7, sessions: v7.sessions.slice(0, 1), schedule: { mode: "fixe", days: [1, 4] } }), "Toujours la même séance : Séance A — 2 jours par semaine (lun · jeu)");
+  // Le jour déjà écrit dans le nom n'est pas répété (seulement s'il s'agit du même jour)
+  const named = (/** @type {string[]} */ ...names) => ({ ...v7, sessions: v7.sessions.map((/** @type {any} */ s, i) => ({ ...s, name: names[i] })) });
+  assert.equal(weekPlanText(named("LUNDI – PUSH", "Mardi : Pull", "jeu. Jambes", "Samedi")), "Lun : PUSH · Mar : Pull · Jeu : Jambes · Sam : Samedi");
+  assert.equal(weekPlanText(named("Mardi – Push", "Lunges", "Jeudi-Haut", "Dimanche long")), "Lun : Mardi – Push · Mar : Lunges · Jeu : Haut · Sam : Dimanche long");
+  const runs = { ...v7, sessions: ["S1", "S2", "S3"].flatMap(w => ["Lundi", "Mardi", "Jeudi", "Samedi"].map((d, i) => ({ ...v7.sessions[i], id: `${d}-${w}`, name: `${d} ${w}` }))) };
+  assert.equal(weekPlanText(runs), "Lun : S1 / S2 / S3 · Mar : S1 / S2 / S3 · Jeu : S1 / S2 / S3 · Sam : S1 / S2 / S3 (une semaine sur trois)");
   // Rythme souple ou sans séance : rien
   assert.equal(weekPlan({ ...v7, schedule: { mode: "souple", perWeek: 3 } }), null);
   assert.equal(weekPlanText({ ...v7, sessions: [] }), "");

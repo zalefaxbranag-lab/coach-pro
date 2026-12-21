@@ -101,6 +101,19 @@ export function weekPlan(p) {
 }
 
 /**
+ * Nom de séance sans le jour qu'il répète, quand la séance tombe ce jour-là : « LUNDI – PUSH » sous « Lun » donne
+ * « PUSH », « Mardi S2 » sous « Mar » donne « S2 ». Un autre jour, un mot qui commence seulement comme un jour
+ * (« Lunges ») ou un nom réduit au jour restent tels quels.
+ * @param {string} name @param {number} d jour (1 = lundi)
+ */
+function withoutDay(name, d) {
+  const m = /^\s*([A-Za-zÀ-ÿ]+)\.?(?:\s*[-–—:·,/]\s*|\s+)(.+)$/.exec(name);
+  if (!m) return name;
+  const w = normText(m[1]);
+  return w === normText(DAY_LONG[d - 1]) || w === normText(DAY_SHORT[d - 1]) ? m[2].trim() || name : name;
+}
+
+/**
  * La semaine en une ligne, morceau par morceau : « Lun : Séance A », « Mar : Séance C »… (un multiple :
  * « Lun : Séance A / Séance E », avec `note` « une semaine sur deux ») ; sinon l'ordre de rotation sans jours :
  * « Séances enchaînées dans l'ordre : Séance A, Séance B, Séance C », `note` « 4 jours par semaine (lun · mer · ven · sam) ».
@@ -114,7 +127,7 @@ export function weekPlanParts(p) {
   const name = (s, i) => (s.name || "").trim() || `Séance ${letterOf(i)}`;
   const n = plan.days.length;
   if (plan.kind === "jours") {
-    const parts = plan.days.map((d, k) => `${DAY_SHORT[d - 1]} : ${p.sessions.map(name).filter((_, i) => i % n === k).join(" / ")}`);
+    const parts = plan.days.map((d, k) => `${DAY_SHORT[d - 1]} : ${p.sessions.map(name).filter((_, i) => i % n === k).map(x => withoutDay(x, d)).join(" / ")}`);
     const every = p.sessions.length / n;
     return { parts, note: every > 1 ? ONE_IN[every] || `en alternance sur ${every} semaines` : "", byDay: true };
   }
