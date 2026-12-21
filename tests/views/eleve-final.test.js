@@ -1,7 +1,7 @@
 // @ts-check
 // Finitions côté élève (rapport « élève novice », build figé) : les mêmes mots pour la même séance (P2-3), le mot du
 // coach sur le programme hors séance légère (P2-2), la carte de dictée sans promesse (P2-12), une seule règle pour
-// compter les séances de la semaine (P2-4).
+// compter les séances de la semaine (P2-4), le prénom du mot d'accueil (P2-1), la douleur dictée sans note (EQ-11).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as E from "../../src/engine/index.js";
@@ -13,6 +13,11 @@ import { HEALTH_IDS } from "../../src/domain/health.js";
 import { decodeInvite, inviteWorld, defaultWelcome, welcomeFor, NO_TEMPLATE } from "../../src/views/shared/invite-link.js";
 import { joinWorld } from "../../src/views/student/onboarding.js";
 import { threadOf } from "../../src/views/student/thread-model.js";
+import { painsToRate } from "../../src/ai/fallback.js";
+import { validateActions } from "../../src/ai/actions.js";
+import { painsLeft, PAIN_TO_RATE, PAIN_NOT_NOTED } from "../../src/views/student/dictation-text.js";
+import { applyActionsReport } from "../../src/views/student/dictation-apply.js";
+import { dicteeCtx } from "../../src/views/student/dictation-ctx.js";
 
 /** @typedef {import("../../src/lib/types.js").World} World */
 
@@ -182,4 +187,38 @@ test("P2-1 un mot écrit par le coach reste tel quel, même si l'élève choisit
   assert.equal(welcomeFor("", "Nadia", "Sam"), "", "pas de mot : aucun");
   assert.equal(welcomeFor(defaultWelcome("Nadia"), "Nadia", ""), defaultWelcome("Nadia"), "prénom vide : rien ne change");
   assert.equal(welcomeFor(defaultWelcome(""), "", "Sam"), defaultWelcome("Sam"), "lien sans prénom : le prénom choisi");
+});
+
+/* ---------------- EQ-11 : une douleur dictée sans note n'est pas perdue en silence ---------------- */
+
+test("EQ-11 douleur dictée sans note : à noter avant « Tout noter », sinon dite « pas notée » ; notée, elle va dans la forme du jour", () => {
+  const w = world();
+  const now = T("2026-12-07", 18);
+  const ctx = dicteeCtx(w, "nadia", now);
+  assert.ok(ctx);
+  const text = "fentes 3 séries de 12 par jambe avec deux haltères de 8, j'ai un peu mal au genou gauche mais ça va";
+  const pains = painsToRate(text, ctx.zones);
+  assert.deepEqual(pains.map(p => p.zone), ["genou"]);
+  // Ce que l'IA propose (une série, un message au coach) ne note pas la douleur : elle reste à noter.
+  const proposed = validateActions([
+    { type: "serie", exercise: "Fentes marchées", sets: 3, reps: 12, kg: 8 },
+    { type: "note_coach", text: "J'ai un peu mal au genou gauche pendant les fentes, mais ça va." },
+  ], /** @type {any} */ (ctx)).ok;
+  assert.equal(proposed.length, 2);
+  assert.deepEqual(painsLeft(pains, proposed).map(p => p.zone), ["genou"], "« Tout noter » demande d'abord la note");
+  // Notée (3/10) : plus rien à demander, et elle arrive dans la forme du jour avec les mots de l'élève.
+  const pain = validateActions([{ type: "forme", pain: { zone: "genou", score: 3, note: pains[0].said } }], /** @type {any} */ (ctx)).ok;
+  assert.equal(pain.length, 1);
+  const all = [...proposed, ...pain];
+  assert.deepEqual(painsLeft(pains, all), []);
+  const r = applyActionsReport(w, { clientId: "nadia", date: ctx.date, text }, all, now);
+  assert.ok(r.applied.some(x => x.action.type === "forme"), "la douleur fait partie de ce qui est noté");
+  const day = /** @type {any} */ (r.world.days.nadia || {})[ctx.date];
+  assert.deepEqual(day && day.readiness && day.readiness.pain, { zone: "genou", score: 3, note: pains[0].said });
+  // Laissée sans note : le reçu le dit, avec des mots simples.
+  assert.equal(PAIN_NOT_NOTED, "Pas notée\u00a0: tu n'as pas donné de note de 1 à 10.");
+  assert.match(PAIN_TO_RATE, /^Sans note de 1 à 10, elle ne sera pas notée\./);
+  // Entrées bancales : jamais d'exception.
+  assert.deepEqual(painsLeft(/** @type {any} */ (null), all), []);
+  assert.deepEqual(painsLeft(pains, /** @type {any} */ (null)).length, 1);
 });

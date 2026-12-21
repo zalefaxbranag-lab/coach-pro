@@ -2664,8 +2664,17 @@ J("E08", "élève", "Dictée avec l'IA simulée (dictee_1..3) : aperçu fidèle,
     await t.tap(/^Analyser$/);
     await t.see(/Fentes marchées : 3 × 12 à 8 kg/, { timeout: 12000 });
     await t.see(/Message à Samuel/);
+    await t.see(/Douleur à noter \?/);
     await t.tap(/^Tout noter$/);
+    // La douleur dite sans note n'est pas perdue en silence (EQ-11) : « Tout noter » la demande d'abord.
+    const s = await t.sheetOpen(/Douleur au genou/);
+    await t.see(/sans dire à quel point/);
+    await t.shot("douleur-avant-tout-noter");
+    await t.tap(/^Ne pas la noter$/, s);
+    await t.sheetClosed();
     await t.toast(/2 éléments notés/);
+    await t.see(/Pas notée[ \u00a0]: tu n'as pas donné de note de 1 à 10/);
+    await t.shot("douleur-pas-notee");
     const m = await t.world(w => w.messages.filter(x => x.clientId === w.me.clientId && /genou gauche/.test(x.text || "")).length);
     ok(m === 1, `message « genou gauche » transmis ${m} fois`);
   });

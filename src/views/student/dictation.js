@@ -27,7 +27,7 @@ import { dangerAlreadyShown } from "./thread-composer.js";
 import { dicteeCtx } from "./dictation-ctx.js";
 import { applyActionsReport } from "./dictation-apply.js";
 import { getExercise } from "../../domain/exercises.js";
-import { allRejected, byKind, unclearLines, mealFigures, showMealNumbers, DUR_MAX, durScale, durField, durFromField, durHint, switchScale } from "./dictation-text.js";
+import { allRejected, byKind, unclearLines, mealFigures, showMealNumbers, DUR_MAX, durScale, durField, durFromField, durHint, switchScale, painsLeft, PAIN_TO_RATE, PAIN_NOT_NOTED } from "./dictation-text.js";
 import { DictMic, appendSaid } from "./dictation-mic.js";
 import { frSpace } from "./thread-model.js";
 import { PainScale } from "./session-ui.js";
@@ -162,8 +162,8 @@ export function DictationView({ base, mode = "demo" }) {
   const [phase, setPhase] = useState(/** @type {'input'|'busy'|'preview'|'done'} */ (kept && kept.res ? "preview" : "input"));
   const [res, setRes] = useState(/** @type {Analysis|null} */ (kept ? kept.res : null));
   const [checked, setChecked] = useState(/** @type {boolean[]} */ (kept ? kept.checked : []));
-  /** Douleur dite sans note, à noter depuis l'aperçu (EQ-11). */
-  const [rating, setRating] = useState(/** @type {{ zone: string, said: string }|null} */ (null));
+  /** Douleur dite sans note, à noter depuis l'aperçu (EQ-11). `then` : demandée par « Tout noter », qui suit. */
+  const [rating, setRating] = useState(/** @type {{ zone: string, said: string, then?: boolean }|null} */ (null));
   const [score, setScore] = useState(/** @type {number|null} */ (null));
   const [done, setDone] = useState(/** @type {{ report: ApplyReport, token: any }|null} */ (null));
   const [edit, setEdit] = useState(/** @type {number|null} */ (null));
@@ -189,9 +189,8 @@ export function DictationView({ base, mode = "demo" }) {
     ? applyActionsReport(w, { clientId: me.id, date: res.ctx.date, text: res.text }, res.actions, Math.max(now, Date.now()))
     : null), [w, me, res, phase, minute]);
   const notable = res ? res.actions.map((_, i) => !trial || !trial.skipped.some(x => x.index === i)) : [];
-  const toRate = useMemo(() => (res && phase === "preview"
-    ? painsToRate(res.text, res.ctx.zones).filter(p => !res.actions.some(a => a.type === "forme" && /** @type {any} */ (a).pain && /** @type {any} */ (a).pain.zone === p.zone))
-    : []), [res, phase]);
+  // Douleurs dites sans note et pas encore notées : à noter dans l'aperçu, puis « pas notées » dans le reçu (EQ-11).
+  const toRate = useMemo(() => (res && (phase === "preview" || phase === "done") ? painsLeft(painsToRate(res.text, res.ctx.zones), res.actions) : []), [res, phase]);
 
   if (!me) return html`<div class="scroll sb-dict-scroll"><${TopBar} title="Dis-moi ce que tu as fait" fallback=${base} /><div class="page"><${Empty} icon="user" title="Profil introuvable" /></div></div>`;
 
@@ -249,10 +248,17 @@ export function DictationView({ base, mode = "demo" }) {
     haptic("tick");
   };
 
-  const apply = () => {
+  /**
+   * Note les lignes cochées. `list` et `marks` : l'aperçu avec la douleur notée juste avant, dans la feuille ouverte
+   * par « Tout noter » (EQ-11). @param {Action[]} [list] @param {boolean[]} [marks]
+   */
+  const apply = (list, marks) => {
     if (!res) return;
-    const acts = res.actions.filter((_, i) => checked[i] && notable[i] !== false);
+    const all = list || res.actions;
+    const ck = marks || checked;
+    const acts = all.filter((_, i) => ck[i] && notable[i] !== false);
     if (!acts.length) return;
+    if (list) { setRes({ ...res, actions: all }); setChecked(ck); }
     const t = Date.now();
     const ctx = { clientId: me.id, date: res.ctx.date, text: res.text };
     /** @type {ApplyReport|null} */
@@ -277,17 +283,32 @@ export function DictationView({ base, mode = "demo" }) {
     else toast("Impossible d'annuler : quelque chose a changé depuis.", { tone: "danger" });
   };
   const restart = () => { setText(""); setRes(null); setDone(null); setChecked([]); setEdit(null); setPhase("input"); KEPT = null; writeDraft(me.id, ""); };
-  /** Douleur notée depuis l'aperçu : une ligne « forme » de plus, cochée, sur le circuit de « J'ai mal ». */
+  /**
+   * Douleur notée depuis l'aperçu : une ligne « forme » de plus, cochée, sur le circuit de « J'ai mal ». Demandée par
+   * « Tout noter » (EQ-11) : la douleur suivante sans note, s'il y en a une, sinon tout est noté.
+   */
   const addPain = () => {
     if (!res || !rating || score === null) return;
     const v = validateActions([{ type: "forme", pain: { zone: rating.zone, score, note: rating.said } }], /** @type {any} */ (res.ctx));
     const a = v.ok[0];
     if (!a) { toast("Douleur impossible à noter ici : utilise « J'ai mal ».", { tone: "danger" }); return; }
-    setRes({ ...res, actions: [...res.actions, a] });
-    setChecked(cs => [...cs, true]);
+    const actions = [...res.actions, a];
+    const marks = [...checked, true];
     setRating(null);
     setScore(null);
+    const next = rating.then ? painsLeft(toRate, actions)[0] : undefined;
+    if (rating.then && !next) { apply(actions, marks); return; }
+    setRes({ ...res, actions });
+    setChecked(marks);
     haptic("success");
+    if (next) setRating({ ...next, then: true });
+  };
+  /** « Tout noter » : une douleur dite sans note est demandée d'abord, pour ne pas la perdre sans le dire (EQ-11). */
+  const noteAll = () => {
+    if (!toRate.length) { apply(); return; }
+    haptic("tick");
+    setScore(null);
+    setRating({ ...toRate[0], then: true });
   };
   /** Ligne modifiée dans la feuille : revalidée (bornes), puis cochée. @param {number} i @param {any} next */
   const saveEdit = (i, next) => {
@@ -335,11 +356,12 @@ export function DictationView({ base, mode = "demo" }) {
               onClick=${() => nav.go(go.to)} label=${`${t}${x.free ? ", hors programme" : ""} : ${go.label}`} />`; })}
         <//>
       </section>`}
-      ${report.skipped.length > 0 && html`<section class="section">
+      ${(report.skipped.length > 0 || toRate.length > 0) && html`<section class="section">
         <div class="section-head"><h3 class="h3">Pas noté</h3></div>
         <${List} label="Ce qui n'a pas été noté">
           ${report.skipped.map(x => html`<${Row} key=${`s${x.index}`} icon="info" tone="neutral"
             title=${titleOf(x.action, res.ctx)} sub=${x.why} />`)}
+          ${toRate.map(p => html`<${Row} key=${`p${p.zone}`} icon="triangle-alert" tone="warn" title=${`Douleur ${E.zoneAu(p.zone)}`} sub=${PAIN_NOT_NOTED} />`)}
         <//>
       </section>`}
       ${coach && lost.length > 0 && html`<div class="mt16"><${Notice} tone="info" icon="circle-help"
@@ -410,7 +432,7 @@ export function DictationView({ base, mode = "demo" }) {
         <div class="section-head"><h2 class="h3">Douleur à noter ?</h2></div>
         <${List} label="Douleurs dites sans note">
           ${toRate.map(p => html`<${Row} key=${p.zone} icon="triangle-alert" tone="warn" title=${`Douleur ${E.zoneAu(p.zone)}`}
-            sub="À quel point, de 1 à 10 ? Touche pour la noter." onClick=${() => { haptic("tick"); setScore(null); setRating(p); }} />`)}
+            sub=${PAIN_TO_RATE} onClick=${() => { haptic("tick"); setScore(null); setRating(p); }} />`)}
         <//>
       </section>`}
       ${lines.length > 0 && html`<div class="sb-rejected-box">
@@ -418,7 +440,7 @@ export function DictationView({ base, mode = "demo" }) {
         ${redo && html`<p class="xs muted sb-rejected-hint">Redis-le autrement avec « Modifier le texte »${coach ? `, ou dis-le à ${coachName} une fois le reste noté` : ""}.</p>`}
       </div>`}
       <div class="sb-dict-actions">
-        ${total > 0 && html`<${Button} kind="primary" size="l" block icon="check" disabled=${count === 0} onClick=${apply}>
+        ${total > 0 && html`<${Button} kind="primary" size="l" block icon="check" disabled=${count === 0} onClick=${noteAll}>
           ${all ? "Tout noter" : count ? `Noter ${plural(count, "élément")}` : "Coche au moins un élément"}
         <//>`}
         <${Button} kind="secondary" size="l" block icon="pencil" onClick=${() => setPhase("input")}>Modifier le texte<//>
@@ -429,8 +451,11 @@ export function DictationView({ base, mode = "demo" }) {
       onClose=${() => setEdit(null)} onSave=${(/** @type {any} */ next) => saveEdit(/** @type {number} */ (edit), next)}
       onSkip=${() => { pick(/** @type {number} */ (edit), false); setEdit(null); }} />`}
     ${rating && html`<${Sheet} open=${true} onClose=${() => setRating(null)} title=${`Douleur ${E.zoneAu(rating.zone)}`}
-      footer=${html`<${Button} kind="secondary" onClick=${() => setRating(null)}>Annuler<//><${Button} icon="check" disabled=${score === null} onClick=${addPain}>Ajouter<//>`}>
+      footer=${rating.then
+        ? html`<${Button} kind="secondary" onClick=${() => { setRating(null); apply(); }}>Ne pas la noter<//><${Button} icon="check" disabled=${score === null} onClick=${addPain}>Noter<//>`
+        : html`<${Button} kind="secondary" onClick=${() => setRating(null)}>Annuler<//><${Button} icon="check" disabled=${score === null} onClick=${addPain}>Ajouter<//>`}>
       <div class="stack" style="--gap:12px">
+        ${rating.then && html`<p class="small">Tu as parlé d'une douleur sans dire à quel point. Donne-lui une note pour la noter avec le reste.</p>`}
         <blockquote class="sb-said pre">${rating.said}</blockquote>
         <div class="sa-q">À quel point ? <span class="sa-q-word">${score === null ? "De 1 (gêne légère) à 10 (très forte)" : `${score}/10 · ${painWord(score)}`}</span></div>
         <${PainScale} score=${score} onPick=${setScore} />
