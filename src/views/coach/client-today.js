@@ -535,7 +535,7 @@ export function WeekSection({ w, client, now }) {
             </span>
           </span>
           ${canMove && html`<button type="button" class="btn ghost ca-tap ca-move" title="Déplacer"
-              aria-label=${`Déplacer ${d.name || "la séance"} ${dayWord(d.date, ag.date) === "aujourd'hui" ? "d'aujourd'hui" : `de ${dayWord(d.date, ag.date)}`}`}
+              aria-label=${`Déplacer ${d.name || "la séance"} ${deJour(d.date, ag.date)}`}
               onClick=${() => { haptic("tick"); setMoving(d.date); }}><${Icon} name="calendar-clock" /></button>`}
         </li>`;
       })}
