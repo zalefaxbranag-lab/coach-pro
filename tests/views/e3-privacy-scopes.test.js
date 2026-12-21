@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { tsAt } from "../../src/lib/dates.js";
 import {
-  SCOPES, TOGGLE_SCOPES, scopeOf, isShared, sharedSummary, privateSummary, consentPreset, consentReceipt, seenText,
+  SCOPES, TOGGLE_SCOPES, scopeOf, isShared, sharedSummary, privateSummary, consentPreset, consentReceipt, seenText, laterAsk,
 } from "../../src/views/student/privacy-scopes.js";
 
 const TZ = "Europe/Paris";
@@ -33,11 +33,11 @@ test("résumés : partagé et privé", () => {
   assert.equal(privateSummary({ forme: true, corps: true, nutrition: true, photos: true, cycle: "phase" }, true), "");
 });
 
-test("réglages proposés à l'accueil selon le niveau", () => {
-  assert.deepEqual(consentPreset("essentiel"), { forme: true, corps: false, nutrition: false, photos: false });
-  assert.deepEqual(consentPreset("complet"), { forme: true, corps: true, nutrition: true, photos: false });
-  assert.deepEqual(consentPreset("expert"), { forme: true, corps: true, nutrition: true, photos: false });
-  assert.deepEqual(consentPreset(undefined), { forme: true, corps: false, nutrition: false, photos: false });
+test("réglages proposés à l'accueil : poids, repas et photos privés à tous les niveaux (ED-04)", () => {
+  for (const level of /** @type {const} */ (["essentiel", "complet", "expert", undefined])) {
+    assert.deepEqual(consentPreset(level), { forme: true, corps: false, nutrition: false, photos: false }, String(level));
+  }
+  assert.equal(laterAsk("Steeve"), "Steeve te proposera peut-être de partager ton poids plus tard. Tu décides.");
 });
 
 test("reçus clairs après un changement", () => {

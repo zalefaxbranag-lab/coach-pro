@@ -1,8 +1,8 @@
 // @ts-check
-/* Inviter un élève (« ton élève est en ligne en 30 secondes ») : un formulaire court (prénom facultatif, objectif,
-   programme), le reste replié sous « Plus d'options » avec des valeurs par défaut intelligentes ; puis l'écran de
-   partage (QR code aux couleurs du coach, WhatsApp, SMS, lien) à l'adresse …/inviter?eleve=<id>, pour qu'on puisse
-   y revenir. */
+/* Inviter un élève (« ton élève est en ligne en 2 minutes ») : un formulaire court (prénom facultatif, objectif,
+   lieu d'entraînement, programme suggéré pour cet objectif), le reste replié sous « Plus d'options » avec des valeurs
+   par défaut intelligentes (niveau Essentiel, repas selon le niveau) ; puis l'écran de partage (QR code aux couleurs
+   du coach, WhatsApp, SMS, lien) à l'adresse …/inviter?eleve=<id>, pour qu'on puisse y revenir. */
 import { html, useState, useMemo } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { store, useWorld } from "../../lib/store.js";
@@ -14,7 +14,10 @@ import { GOALS, programSummary } from "../../domain/program.js";
 import { TopBar, Card, Button, Field, Input, Segmented, Select, Stepper, Chip, TextArea } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
-import { LEVEL_INFO, NUTRITION_INFO, initialForm, suggestTemplate, newClientId, createInvite, goalLabel, usualPrice, welcomeText } from "./invite-data.js";
+import {
+  LEVEL_INFO, NUTRITION_INFO, PLACE_INFO, initialForm, suggestTemplate, suggestionHint, placeNote, defaultNutrition, newClientId, createInvite,
+  goalLabel, usualPrice, welcomeText, parsePrice, priceText, startName,
+} from "./invite-data.js";
 import { WELCOME_MAX, defaultWelcome } from "../shared/invite-link.js";
 import { InviteShare } from "./invite-share.js";
 import { nb } from "./activity-data.js";
@@ -47,23 +50,35 @@ function InviteForm({ base }) {
   const toast = useToast();
   const [f, setF] = useState(() => initialForm(store.get()));
   const [tplTouched, setTplTouched] = useState(false);
+  const [foodTouched, setFoodTouched] = useState(false);
   const [more, setMore] = useState(false);
+  // Prix tel que tapé (« 59,90 ») : jamais arrondi à l'euro ; le formulaire garde le montant lu, au centime.
+  const [priceRaw, setPriceRaw] = useState(() => priceText(f.price));
   const word = w.coach?.word || "élève";
   const templates = useMemo(() => E.templatesOf(w), [w.programs]);
   /** @param {Partial<InviteForm>} patch */
   const set = patch => setF(prev => {
     const next = { ...prev, ...patch };
-    // Le programme suit le niveau et l'objectif tant que le coach n'en a pas choisi un lui-même.
+    // Le programme suit l'objectif (puis le niveau) tant que le coach n'en a pas choisi un lui-même.
     if (!tplTouched && (patch.level || patch.goal)) next.templateId = suggestTemplate(store.get(), next.level, next.goal);
+    // Le suivi des repas suit le niveau (Essentiel : aucun) tant que le coach n'y a pas touché.
+    if (!foodTouched && patch.level) next.nutrition = defaultNutrition(next.level);
     return next;
   });
   const tpl = templates.find(t => t.id === f.templateId) || null;
   const first = clean(f.firstName, 40);
   const welcome = welcomeText(f);
   /** Texte affiché dans le champ, tel que tapé (jamais rogné pendant la saisie). */
-  const welcomeRaw = f.welcome === null ? defaultWelcome(first) : f.welcome;
+  const welcomeRaw = f.welcome === null ? defaultWelcome(first, !!f.templateId) : f.welcome;
+  const priceOk = parsePrice(priceRaw) !== null;
+  /** @param {string} v */
+  const onPrice = v => { setPriceRaw(v); const n = parsePrice(v); if (n !== null) set({ price: n }); };
+  const tplHint = tpl
+    ? [!tplTouched ? suggestionHint(tpl, f.goal) : "", programSummary(tpl), placeNote(tpl, f.place)].filter(Boolean).join(" · ")
+    : "Tu pourras en assigner un depuis sa fiche.";
 
   const create = () => {
+    if (!priceOk) { setMore(true); toast("Indique un prix, par exemple 120 ou 59,90.", { tone: "danger" }); return; }
     const now = Date.now();
     const id = newClientId(first, now);
     const form = { ...f };
@@ -84,7 +99,7 @@ function InviteForm({ base }) {
     <div class="page wide cc-inv">
       <div class="cc-inv-grid">
         <div class="stack cc-inv-form" style="--gap:14px">
-          <p class="sub cc-lead">${nb(`Ton ${word} reçoit un lien et retrouve son programme, à tes couleurs, en 30 secondes. Tout se modifie ensuite.`)}</p>
+          <p class="sub cc-lead">${nb(`Ton ${word} reçoit un lien et retrouve son programme, à tes couleurs, en 2 minutes. Tout se modifie ensuite.`)}</p>
 
           <${Card}>
             <div class="stack" style="--gap:16px">
@@ -98,9 +113,12 @@ function InviteForm({ base }) {
                   ${GOALS.map(g => html`<${Chip} key=${g.id} pressed=${f.goal === g.id} icon=${GOAL_ICON[g.id]} onClick=${() => set({ goal: g.id })}>${g.label}<//>`)}
                 </div>
               </div>
-              <${Field} label="Programme de départ" hint=${tpl
-                ? `${!tplTouched ? "Suggéré pour cet objectif · " : ""}${programSummary(tpl)}`
-                : "Tu pourras en assigner un depuis sa fiche."}>
+              <div class="field">
+                <span class="label" id="cc-inv-place">${first ? `Où s'entraîne ${first}${"\u00a0"}?` : `Où s'entraîne ton ${word}${"\u00a0"}?`}</span>
+                <${Segmented} label="Lieu d'entraînement" value=${f.place} onChange=${(/** @type {InviteForm['place']} */ v) => set({ place: v })}
+                  options=${PLACE_INFO.map(o => ({ value: o.value, label: o.label }))} />
+              </div>
+              <${Field} label="Programme de départ" hint=${tplHint}>
                 <${Select} label="Programme de départ" value=${f.templateId}
                   options=${[{ value: "", label: "Choisir plus tard" }, ...templates.map(t => ({ value: t.id, label: `${t.name} · ${LEVEL_LABEL[/** @type {keyof typeof LEVEL_LABEL} */ (t.level)] || "Tous niveaux"}` }))]}
                   onChange=${(/** @type {string} */ v) => { setTplTouched(true); setF(prev => ({ ...prev, templateId: v })); }} />
@@ -139,7 +157,7 @@ function InviteForm({ base }) {
                 <div class="field">
                   <span class="label" id="cc-inv-formula">Formule</span>
                   <${Segmented} label="Formule" value=${f.formula}
-                    onChange=${(/** @type {InviteForm['formula']} */ v) => set({ formula: v, price: usualPrice(store.get(), v) })}
+                    onChange=${(/** @type {InviteForm['formula']} */ v) => { const price = usualPrice(store.get(), v); setPriceRaw(priceText(price)); set({ formula: v, price }); }}
                     options=${[{ value: "mensuel", label: "Mensuel" }, { value: "forfait", label: "Forfait" }, { value: "seance", label: "À la séance" }]} />
                 </div>
                 <div class="cc-inv-prices">
@@ -148,11 +166,9 @@ function InviteForm({ base }) {
                     <${Stepper} label="Nombre de séances du forfait" value=${f.sessions} min=${1} max=${100} step=${1} decimals=${0}
                       onChange=${(/** @type {number|null} */ v) => { if (v != null) set({ sessions: Math.round(v) }); }} />
                   </div>`}
-                  <div class="field">
-                    <span class="label">${priceLabel}</span>
-                    <${Stepper} label=${`${priceLabel}, en euros`} value=${f.price} min=${0} max=${5000} step=${5} decimals=${0} unit="€"
-                      onChange=${(/** @type {number|null} */ v) => { if (v != null) set({ price: v }); }} />
-                  </div>
+                  <${Field} label=${`${priceLabel} (€)`} error=${priceOk ? null : "Indique un montant, par exemple 120 ou 59,90."}>
+                    <${Input} value=${priceRaw} onInput=${onPrice} inputMode="decimal" placeholder="120" label=${`${priceLabel} en euros`} enterKeyHint="done" />
+                  <//>
                 </div>
                 <span class="small muted">${f.formula === "mensuel" ? `Première échéance aujourd'hui, puis chaque mois.` : f.formula === "forfait" ? `${plural(f.sessions, "séance")} pour ${eur(f.price)}, à payer aujourd'hui. Tu le suis dans Activité.` : "Chaque séance faite est à payer. Tu le suis dans Activité."}</span>
               </div>
@@ -160,7 +176,7 @@ function InviteForm({ base }) {
                 <span class="label" id="cc-inv-food">Suivi des repas</span>
                 <div class="cc-options cc-options-2" role="group" aria-labelledby="cc-inv-food">
                   ${NUTRITION_INFO.map(o => html`<button type="button" key=${o.value} class="cc-option" aria-pressed=${String(f.nutrition === o.value)}
-                      onClick=${() => { haptic("tick"); set({ nutrition: o.value }); }}>
+                      onClick=${() => { haptic("tick"); setFoodTouched(true); set({ nutrition: o.value }); }}>
                     <span class="cc-radio" aria-hidden="true"></span>
                     <span class="grow stack" style="--gap:2px"><span class="strong">${o.label}</span><span class="small muted">${nb(o.sub)}</span></span>
                   </button>`)}
@@ -178,11 +194,11 @@ function InviteForm({ base }) {
           </div>
         </div>
         <aside class="cc-inv-aside" aria-label="Aperçu de l'invitation">
-          <${InvitePreview} coach=${w.coach} first=${first} f=${f} tplName=${tpl ? tpl.name : ""} welcome=${welcome} word=${word} />
+          <${InvitePreview} coach=${w.coach} first=${first} f=${f} tplName=${startName(tpl, f.place)} welcome=${welcome} word=${word} />
         </aside>
       </div>
       <div class="cc-inv-cta">
-        <${Button} kind="primary" size="l" block icon="user-plus" onClick=${create}>Créer l'invitation<//>
+        <${Button} kind="primary" size="l" block icon="user-plus" disabled=${!priceOk} onClick=${create}>Créer l'invitation<//>
       </div>
     </div>
   </div>`;
@@ -203,7 +219,7 @@ function InvitePreview({ coach, first, f, tplName, welcome, word }) {
         <div class="stack" style="--gap:0"><span class="strong clamp1">${coachName}</span><span class="xs muted">t'invite sur ${APP_NAME}</span></div>
       </div>
       <div class="h2 mt16 clamp2">Salut${first ? ` ${first}` : ""} !</div>
-      <p class="sub cc-inv-card-text">Ton programme t'attend${tplName ? html`${"\u00a0"}: <b>${tplName}</b>` : ""}.</p>
+      <p class="sub cc-inv-card-text">${tplName ? html`Ton programme t'attend${"\u00a0"}: <b>${tplName}</b>.` : `${coach ? coach.firstName : "Ton coach"} prépare ton programme.`}</p>
       <div class="cc-inv-tags">
         <span class="cc-inv-tag">${goalLabel(f.goal)}</span>
         <span class="cc-inv-tag">${level ? level.label : ""}</span>
@@ -215,6 +231,6 @@ function InvitePreview({ coach, first, f, tplName, welcome, word }) {
       <span class="xs muted">Son premier message${coach ? `, de ${coach.firstName}` : ""}</span>
       <p class="cc-inv-bubble small">${welcome}</p>
     </div>`}
-    <p class="xs muted cc-inv-preview-note">Le lien contient seulement son prénom, son niveau, son objectif, son programme de départ, le suivi des repas, ton mot de bienvenue, ton nom et tes couleurs. Pas de prix, rien de santé.</p>
+    <p class="xs muted cc-inv-preview-note">Le lien contient seulement son prénom, son niveau, son objectif, son programme de départ, son lieu d'entraînement, le suivi des repas, ton mot de bienvenue, ton nom et tes couleurs. Pas de prix, rien de santé.</p>
   </div>`;
 }

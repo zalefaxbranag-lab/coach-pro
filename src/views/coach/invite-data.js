@@ -2,11 +2,13 @@
 /* Inviter un élève : valeurs par défaut intelligentes (prix habituels du coach, programme suggéré), message
    d'invitation et création en un seul changement du monde. Fonctions pures (l'heure arrive en argument). */
 import * as E from "../../engine/index.js";
-import { clean } from "../../lib/format.js";
+import { clean, parseNum } from "../../lib/format.js";
 import { dayKey } from "../../lib/dates.js";
 import { GOALS } from "../../domain/program.js";
 import { APP_NAME } from "../../config.js";
 import { defaultWelcome, cleanWelcome, withWelcome, postWelcome } from "../shared/invite-link.js";
+import { adaptToEquipment, equipmentOf, withEquipment, homeName, NEAR_GOALS } from "../student/onboarding-solo.js";
+import { consentPreset, TOGGLE_SCOPES } from "../student/privacy-scopes.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -15,17 +17,32 @@ import { defaultWelcome, cleanWelcome, withWelcome, postWelcome } from "../share
 /** @typedef {'mensuel'|'forfait'|'seance'} Formula */
 /** @typedef {'distance'|'presentiel'|'hybride'} Format */
 /** @typedef {import("../shared/invite-link.js").NutritionMode} NutritionMode */
+/** @typedef {import("../student/onboarding-solo.js").EquipPreset} EquipPreset */
+/** @typedef {import("../../lib/types.js").Program} Program */
 /**
- * `welcome` : null tant que le coach n'a pas retouché le mot de bienvenue (il suit alors le prénom).
+ * `welcome` : null tant que le coach n'a pas retouché le mot de bienvenue (il suit alors le prénom et le programme).
+ * `place` : où l'élève s'entraîne (le programme de départ est adapté au matériel de la maison).
  * @typedef {{ firstName: string, lastName: string, goal: GoalType, level: Level, format: Format, formula: Formula,
- *   price: number, sessions: number, templateId: string, nutrition: NutritionMode, welcome: string|null }} InviteForm
+ *   price: number, sessions: number, templateId: string, nutrition: NutritionMode, welcome: string|null, place: EquipPreset }} InviteForm
  */
 
-/** Ce que l'élève voit selon son niveau (une phrase chacun). */
+/**
+ * Ce que l'élève voit selon son niveau, exactement (une phrase chacun ; les repas dépendent du « Suivi des repas »,
+ * pas du niveau). Essentiel : séance guidée et ressenti en mots (ni raison des charges, ni temps de repos), forme du
+ * jour, onglet Progrès, fil. Complet : en plus, la raison de chaque charge, « la dernière fois », les temps de repos,
+ * l'effort noté sur 10, la pesée et la courbe de poids. Expert : en plus, le RIR de chaque série et le tonnage.
+ */
 export const LEVEL_INFO = /** @type {{ value: Level, label: string, sub: string }[]} */ ([
-  { value: "essentiel", label: "Essentiel", sub: "La séance du jour, sa forme et votre fil." },
-  { value: "complet", label: "Complet", sub: "En plus : ses progrès, ses habitudes et ses repas dictés." },
-  { value: "expert", label: "Expert", sub: "En plus : plan de repas, RIR, tonnage et le détail de chaque décision." },
+  { value: "essentiel", label: "Essentiel", sub: "Le plus simple : séance guidée, ressenti en mots, forme du jour, progrès et votre fil." },
+  { value: "complet", label: "Complet", sub: "En plus : la raison de chaque charge, la dernière fois, les repos, l'effort sur 10 et le poids." },
+  { value: "expert", label: "Expert", sub: "En plus : répétitions en réserve (RIR) à chaque série et tonnage de chaque séance." },
+]);
+
+/** Où l'élève s'entraîne : le programme de départ est adapté au matériel (« Salle » : tel quel). */
+export const PLACE_INFO = /** @type {{ value: EquipPreset, label: string }[]} */ ([
+  { value: "salle", label: "Salle" },
+  { value: "halteres", label: "Maison, haltères" },
+  { value: "corps", label: "Sans matériel" },
 ]);
 const DEFAULT_PRICE = { mensuel: 100, forfait: 450, seance: 50 };
 const DEFAULT_SESSIONS = 10;
@@ -50,30 +67,91 @@ export function usualSessions(w) {
   return /** @type {number} */ ([...counts.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0][0]);
 }
 
+const RANK = { essentiel: 0, complet: 1, expert: 2 };
 /**
- * Programme de départ suggéré : même niveau et même objectif, sinon même niveau, sinon même objectif.
+ * Écart de niveau d'un programme pour un élève, en coût : même niveau (ou « tous ») 0 ; un cran plus doux 1 ; un cran
+ * plus exigeant 2 ; deux crans plus doux 3 ; deux crans plus exigeant 4.
+ * @param {Program} t @param {Level} level
+ */
+function levelCost(t, level) {
+  if (/** @type {string} */ (t.level) === "tous") return 0;
+  const d = (RANK[/** @type {Level} */ (t.level)] ?? 1) - (RANK[level] ?? 1);
+  return d === 0 ? 0 : d < 0 ? -2 * d - 1 : 2 * d;
+}
+
+/**
+ * Programme de départ suggéré : l'objectif d'abord (« Santé et bien-être » n'a jamais un programme de prise de
+ * muscle), puis le niveau le plus proche, le plus doux à écart égal ; à égalité, un programme du coach passe avant la
+ * bibliothèque. Sans programme pour cet objectif : le plus proche d'un objectif voisin ; sinon aucun (« »).
  * @param {World} w @param {Level} level @param {GoalType} goal @returns {string} id du modèle, ou ""
  */
 export function suggestTemplate(w, level, goal) {
   const all = E.templatesOf(w);
-  const fit = (/** @type {any} */ t) => t.level === level || t.level === "tous";
-  const t = all.find(x => fit(x) && x.goal === goal) || all.find(fit) || all.find(x => x.goal === goal);
+  /** @param {Program[]} list */
+  const best = list => list
+    .map((t, i) => ({ t, i, cost: levelCost(t, level), own: t.id.startsWith("tpl-") ? 1 : 0 }))
+    .sort((a, b) => a.cost - b.cost || a.own - b.own || a.i - b.i)[0]?.t;
+  const t = best(all.filter(x => x.goal === goal)) || best(all.filter(x => (NEAR_GOALS[goal] || []).includes(x.goal)));
   return t ? t.id : "";
 }
 
 /** @param {GoalType} goal */
 export const goalLabel = goal => (GOALS.find(g => g.id === goal) || GOALS[0]).label;
 
-/** Formulaire de départ. @param {World} w @returns {InviteForm} */
+/** @type {Record<string, string>} */
+const LEVEL_WORD = { essentiel: "Essentiel", complet: "Complet", expert: "Expert", tous: "tous niveaux" };
+/**
+ * Pourquoi ce programme, dit au coach sous « Programme de départ » : « Suggéré pour Santé et bien-être · niveau
+ * Essentiel » quand il est fait pour cet objectif ; sinon « Proche de cet objectif (Force) · niveau Expert ».
+ * @param {Program|null|undefined} t @param {GoalType} goal
+ */
+export function suggestionHint(t, goal) {
+  if (!t) return "";
+  const level = `niveau ${LEVEL_WORD[/** @type {string} */ (t.level)] || "Complet"}`;
+  return t.goal === goal ? `Suggéré pour ${goalLabel(goal)} · ${level}` : `Proche de cet objectif (${goalLabel(t.goal)}) · ${level}`;
+}
+
+/**
+ * Ce que change le lieu d'entraînement pour ce programme, dit au coach : « Adapté sans matériel : 10 exercices
+ * remplacés. » ; « » en salle (ou sans programme).
+ * @param {Program|null|undefined} t @param {EquipPreset} place
+ */
+export function placeNote(t, place) {
+  if (!t || place === "salle") return "";
+  const a = adaptToEquipment(t, equipmentOf(place));
+  const where = place === "corps" ? "sans matériel" : "à la maison, avec des haltères";
+  const swaps = a.swaps.length;
+  const done = swaps ? `Adapté ${where} : ${swaps} ${swaps > 1 ? "exercices remplacés" : "exercice remplacé"}` : `Rien à changer ${where}`;
+  return a.need ? `${done} ; ${a.need} ${a.need > 1 ? "exercices demandent" : "exercice demande"} encore du matériel.` : `${done}.`;
+}
+
+/** Nom du programme de départ tel que l'élève le verra (« … – maison » s'il est adapté au matériel). @param {Program|null|undefined} t @param {EquipPreset} place */
+export function startName(t, place) {
+  if (!t) return "";
+  return place !== "salle" && adaptToEquipment(t, equipmentOf(place)).swaps.length ? homeName(t.name) : t.name;
+}
+
+/** Suivi des repas par défaut d'un niveau, celui que le moteur applique (Essentiel : aucun ; sinon habitudes). @param {Level} level @returns {NutritionMode} */
+export const defaultNutrition = level => E.nutritionModeOf(/** @type {any} */ ({ level }));
+
+/** Formulaire de départ : niveau Essentiel (le coach monte d'un cran en un geste), repas selon le niveau, salle. @param {World} w @returns {InviteForm} */
 export function initialForm(w) {
   return {
-    firstName: "", lastName: "", goal: "remise_en_forme", level: "complet", format: "distance",
-    formula: "mensuel", price: usualPrice(w, "mensuel"), sessions: usualSessions(w), templateId: suggestTemplate(w, "complet", "remise_en_forme"),
-    nutrition: "habitudes", welcome: null,
+    firstName: "", lastName: "", goal: "remise_en_forme", level: "essentiel", format: "distance",
+    formula: "mensuel", price: usualPrice(w, "mensuel"), sessions: usualSessions(w), templateId: suggestTemplate(w, "essentiel", "remise_en_forme"),
+    nutrition: defaultNutrition("essentiel"), welcome: null, place: "salle",
   };
 }
 
-/** Suivi des repas proposé à l'invitation (une phrase chacun) ; « Habitudes » par défaut. */
+/** Montant saisi (« 59,90 », « 60 € ») en euros, de 0 à 100 000, au centime ; sinon null. @param {string} s */
+export const parsePrice = s => {
+  const n = parseNum(String(s).replace(/[\s€]/g, ""));
+  return Number.isFinite(n) && n >= 0 && n <= 100000 ? Math.round(n * 100) / 100 : null;
+};
+/** Montant dans un champ (« 59,9 »), vide s'il n'y en a pas. @param {number} n */
+export const priceText = n => (Number.isFinite(n) && n > 0 ? String(Math.round(n * 100) / 100).replace(".", ",") : "");
+
+/** Suivi des repas proposé à l'invitation (une phrase chacun) ; par défaut, celui du niveau (`defaultNutrition`). */
 export const NUTRITION_INFO = /** @type {{ value: NutritionMode, label: string, sub: string }[]} */ ([
   { value: "aucune", label: "Aucun", sub: "Pas de suivi des repas." },
   { value: "habitudes", label: "Habitudes", sub: "Repas notés et habitudes, sans aucun chiffre." },
@@ -81,8 +159,11 @@ export const NUTRITION_INFO = /** @type {{ value: NutritionMode, label: string, 
   { value: "macros", label: "Macros", sub: "Calories et protéines restantes dans la journée." },
 ]);
 
-/** Mot de bienvenue du formulaire : celui par défaut tant que le coach n'y a pas touché. @param {InviteForm} f */
-export const welcomeText = f => (f.welcome === null ? defaultWelcome(clean(f.firstName, 40)) : cleanWelcome(f.welcome));
+/**
+ * Mot de bienvenue du formulaire : celui par défaut tant que le coach n'y a pas touché (sans programme de départ, il
+ * dit que le programme arrive). @param {InviteForm} f
+ */
+export const welcomeText = f => (f.welcome === null ? defaultWelcome(clean(f.firstName, 40), !!f.templateId) : cleanWelcome(f.welcome));
 
 /** Identifiant lisible et unique. @param {string} first @param {number} now */
 export function newClientId(first, now) {
@@ -103,7 +184,9 @@ export function createInvite(w, f, id, now) {
   }, now);
   if (added === w) return w;
   const c = added.clients.find(x => x.id === id) || added.clients[added.clients.length - 1];
-  const n = withWelcome(added, c.id, welcomeText(f));
+  // Maison : programme de départ adapté au matériel, matériel rangé dans son profil (comme sur le téléphone de l'élève).
+  const placed = f.place && f.place !== "salle" ? withEquipment(added, c.id, equipmentOf(f.place)) : added;
+  const n = withWelcome(placed, c.id, welcomeText(f));
   const today = dayKey(now, c.timezone || E.coachTzOf(n));
   const price = Number.isFinite(f.price) ? Math.min(100000, Math.max(0, Math.round(f.price * 100) / 100)) : 0;
   /** @type {any} */
@@ -112,8 +195,14 @@ export function createInvite(w, f, id, now) {
   return E.setBilling(n, billing, now);
 }
 
-/** Message d'invitation prérempli (modifiable). @param {string} first prénom, ou « » @param {string} link */
-export const inviteMessage = (first, link) => `Salut${first ? ` ${first}` : ""} ! Je t'ai préparé ton programme sur ${APP_NAME}. Ouvre ce lien, ça prend 30 secondes : ${link}`;
+/**
+ * Message d'invitation prérempli (modifiable). Une seule promesse de durée, la même que l'accueil de l'élève
+ * (« 2 minutes, pas plus »), et le geste pour retrouver l'app ensuite.
+ * @param {string} first prénom, ou « » @param {string} link @param {boolean} [hasProgram] programme de départ choisi
+ */
+export const inviteMessage = (first, link, hasProgram = true) =>
+  `Salut${first ? ` ${first}` : ""} ! ${hasProgram ? `Je t'ai préparé ton programme sur ${APP_NAME}.` : `Je t'invite sur ${APP_NAME} : je prépare ton programme.`} `
+  + `Ouvre ce lien, ça prend 2 minutes, pas plus : ${link}\nEnsuite, ajoute l'app à ton écran d'accueil pour la retrouver en un geste.`;
 
 /** Le message envoyé contient toujours le lien, même si le coach l'a effacé en le retouchant. @param {string} text @param {string} link */
 export const withLink = (text, link) => {
@@ -138,14 +227,19 @@ export const nutritionOf = c => E.nutritionModeOf(c);
 
 /**
  * Arrivée simulée de l'élève (démo, contrat K11), dans l'ordre du vrai parcours : le mot de bienvenue du coach est
- * posté d'abord (premier message du fil, une seule fois, `postWelcome`), puis l'invitation est acceptée avec le prénom
- * qu'il donne (« Lucas a rejoint… » vient après). L'élève affiché dans l'espace élève de la démo ne change pas.
+ * posté d'abord (premier message du fil, une seule fois, `postWelcome`), les réglages de partage sont ceux proposés à
+ * l'accueil (forme oui ; poids, repas, photos et cycle non), puis l'invitation est acceptée avec le prénom qu'il donne
+ * (« Lucas a rejoint… » vient après). L'élève affiché dans l'espace élève de la démo ne change pas.
  * @param {World} w @param {string} clientId @param {string} firstName @param {number} now @returns {World}
  */
 export function simulateArrival(w, clientId, firstName, now) {
   const c = w.clients.find(x => x && x.id === clientId);
   if (!c || !c.invite || c.invite.joinedAt) return w;
-  const hello = postWelcome(w, clientId, now);
+  let hello = postWelcome(w, clientId, now);
+  // Comme à une vraie arrivée (accueil de l'élève) : les réglages de partage proposés par défaut, rien de plus.
+  const preset = consentPreset(c.level);
+  for (const s of TOGGLE_SCOPES) hello = E.setConsent(hello, { clientId, scope: s, value: !!preset[s] }, now);
+  hello = E.setConsent(hello, { clientId, scope: "cycle", value: "rien" }, now);
   const joined = E.acceptInvite(hello, { code: c.invite.code, firstName: clean(firstName, 40) || undefined }, now);
   const after = joined.clients.find(x => x.id === clientId);
   if (joined === hello || !after || !after.invite || !after.invite.joinedAt) return w;

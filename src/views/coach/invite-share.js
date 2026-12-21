@@ -13,7 +13,8 @@ import { TopBar, Card, Button, LinkButton, Badge, Notice, Empty, TextArea, Statu
 import { Icon } from "../../ui/icons.js";
 import { QrCode } from "../../ui/qr.js";
 import { useToast } from "../../ui/screen.js";
-import { inviteLink, storedWelcome } from "../shared/invite-link.js";
+import { inviteLink, storedWelcome, NO_TEMPLATE } from "../shared/invite-link.js";
+import { presetOf } from "../student/onboarding-solo.js";
 import { pickStudent } from "../shared/demo-bar.js";
 import { LEVEL_INFO, goalLabel, inviteMessage, withLink, knownFirst, nutritionOf, simulateArrival, DEMO_ARRIVAL_NAME } from "./invite-data.js";
 import { nb } from "./activity-data.js";
@@ -34,12 +35,15 @@ export function InviteShare({ base, id }) {
   const word = coach?.word || "élève";
   const program = c ? E.programFor(w, c.id) : null;
   const first = c ? knownFirst(c) : "";
+  const place = c ? presetOf(/** @type {any} */ (c).equipment) : null;
   const link = c && coach ? inviteLink({
     coach: { firstName: coach.firstName, lastName: coach.lastName, color: coach.brand?.color || "", word },
-    student: { firstName: first, level: c.level, goal: c.goal?.type || "remise_en_forme", templateId: program?.templateId || "", nutrition: nutritionOf(c) },
+    // Sans programme (« Choisir plus tard ») : le lien le dit, l'élève n'en reçoit pas un par défaut.
+    student: { firstName: first, level: c.level, goal: c.goal?.type || "remise_en_forme", templateId: program ? program.templateId || "" : NO_TEMPLATE,
+      nutrition: nutritionOf(c), ...(place && place !== "salle" ? { place } : {}) },
     code: c.invite?.code, welcome: storedWelcome(c),
   }) : "";
-  const msg = own ?? (c ? inviteMessage(first, link) : "");
+  const msg = own ?? (c ? inviteMessage(first, link, !!program) : "");
 
   if (!c || !coach) {
     return html`<div class="scroll">
@@ -99,7 +103,7 @@ export function InviteShare({ base, id }) {
             <div class="cc-qr"><${QrCode} text=${link} size=${208} label=${`Code QR de l'invitation${first ? ` de ${first}` : ""}`} /></div>
             <p class="small cc-share-scan">${nb(`Scanne avec un autre téléphone : tu vois ce que reçoit ${who}.`)}</p>
           </div>
-          <div class=${`cc-arrival${joined ? " ok" : ""}`} role="status">
+          <div class=${`cc-arrival${joined ? " ok" : ""}`} role="status" data-toast-clear>
             ${joined
               ? html`<div class="cc-arrival-line">
                   <${Status} tone="ok" label=${`A rejoint · ${fmtAgo(/** @type {number} */ (joinedAt), Math.max(now, /** @type {number} */ (joinedAt)))}`} />
@@ -141,7 +145,7 @@ export function InviteShare({ base, id }) {
             <${Button} kind="ghost" icon="user-plus" block onClick=${() => nav.go(`${base}/inviter`, { replace: true })}>Inviter quelqu'un d'autre<//>
           </div>
 
-          <${Notice} icon="lock">${nb("En démo, il n'y a pas de serveur : le lien contient seulement son prénom, son niveau, son objectif, son programme de départ, le suivi des repas, ton mot de bienvenue, ton nom, tes couleurs et le code de l'invitation.")}<//>
+          <${Notice} icon="lock">${nb("En démo, il n'y a pas de serveur : le lien contient seulement son prénom, son niveau, son objectif, son programme de départ, son lieu d'entraînement, le suivi des repas, ton mot de bienvenue, ton nom, tes couleurs et le code de l'invitation.")}<//>
         </div>
       </div>
     </div>

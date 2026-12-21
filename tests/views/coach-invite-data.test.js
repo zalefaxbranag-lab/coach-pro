@@ -4,9 +4,14 @@ import assert from "node:assert/strict";
 import * as E from "../../src/engine/index.js";
 import { tsAt } from "../../src/lib/dates.js";
 import { usualPrice, usualSessions, suggestTemplate, initialForm, createInvite, newClientId, inviteMessage, withLink, isCode, LEVEL_INFO,
-  NUTRITION_INFO, welcomeText, knownFirst, nutritionOf, simulateArrival } from "../../src/views/coach/invite-data.js";
+  NUTRITION_INFO, welcomeText, knownFirst, nutritionOf, simulateArrival, suggestionHint, placeNote, defaultNutrition, parsePrice, priceText,
+  startName, PLACE_INFO } from "../../src/views/coach/invite-data.js";
 import { inviteLink, decodeInvite, defaultWelcome, welcomeOf, storedWelcome, withWelcome, inviteWorld, WELCOME_MAX,
-  inviteTarget, inviteId, keepPath, landInvite, replaceTexts, postWelcome } from "../../src/views/shared/invite-link.js";
+  inviteTarget, inviteId, keepPath, landInvite, replaceTexts, postWelcome, NO_TEMPLATE } from "../../src/views/shared/invite-link.js";
+import { getTemplate } from "../../src/domain/templates.js";
+import { equipmentOf } from "../../src/views/student/onboarding-solo.js";
+import { isFeasible } from "../../src/domain/exercises.js";
+import { itemsOf } from "../../src/domain/program.js";
 import { joinWorld } from "../../src/views/student/onboarding.js";
 import { HEALTH_IDS } from "../../src/domain/health.js";
 import { simulate } from "../../src/demo/simulate.js";
@@ -51,11 +56,68 @@ test("valeurs par défaut : prix habituels du coach, programme suggéré", () =>
   assert.equal(usualSessions(world([])), 10);
   assert.equal(suggestTemplate(w, "expert", "force"), "tpl-force-5x5");
   assert.equal(suggestTemplate(w, "essentiel", "sante_bien_etre"), "tpl-reprise-douce");
-  assert.equal(suggestTemplate(w, "complet", "remise_en_forme"), "tpl-haut-bas", "même niveau à défaut d'objectif");
+  assert.equal(suggestTemplate(w, "complet", "remise_en_forme"), "tpl-fullbody-debutant", "l'objectif d'abord, puis le niveau le plus proche");
   const f = initialForm(w);
   assert.equal(f.price, 150);
-  assert.equal(f.level, "complet");
+  assert.equal(f.level, "essentiel", "Essentiel par défaut (ED-04) : le coach monte d'un cran en un geste");
+  assert.equal(f.nutrition, "aucune", "Essentiel : aucun suivi des repas par défaut (ED-05)");
+  assert.equal(f.place, "salle");
+  assert.equal(f.templateId, "tpl-fullbody-debutant");
   assert.equal(LEVEL_INFO.length, 3);
+  assert.deepEqual(PLACE_INFO.map(p => p.value), ["salle", "halteres", "corps"]);
+});
+
+test("CB-13 / CP-13 : le programme suggéré suit l'objectif d'abord, et le dit seulement quand c'est vrai", () => {
+  const w = world();
+  // Santé et bien-être : jamais un programme de prise de muscle, quel que soit le niveau.
+  for (const level of /** @type {const} */ (["essentiel", "complet", "expert"])) {
+    const id = suggestTemplate(w, level, "sante_bien_etre");
+    assert.equal(getTemplate(id)?.goal, "sante_bien_etre", `${level} : ${id}`);
+  }
+  assert.equal(suggestTemplate(w, "complet", "sante_bien_etre"), "tpl-reprise-douce", "le niveau le plus doux à écart égal");
+  // Un programme du coach pour cet objectif et ce niveau passe avant la bibliothèque.
+  const own = { ...getTemplate("tpl-reprise-douce"), id: "prg_coach_forme", name: "Forme et équilibre" };
+  const mine = { ...w, programs: [own] };
+  assert.equal(suggestTemplate(mine, "essentiel", "sante_bien_etre"), "prg_coach_forme");
+  // Aucun programme pour cet objectif : le plus proche d'un objectif voisin, dit comme tel.
+  const perf = suggestTemplate(w, "essentiel", "performance");
+  assert.ok(["tpl-force-5x5", "tpl-renfo-coureur"].includes(perf), perf);
+  const rd = getTemplate("tpl-reprise-douce");
+  assert.equal(suggestionHint(rd, "sante_bien_etre"), "Suggéré pour Santé et bien-être · niveau Essentiel");
+  assert.equal(suggestionHint(getTemplate("tpl-force-5x5"), "performance"), "Proche de cet objectif (Force) · niveau Expert");
+  assert.equal(suggestionHint(null, "force"), "");
+  // Dans la démo du coach : « Forme et équilibre » (le sien) pour une novice « Santé et bien-être ».
+  const demo = simulate({ seed: DEMO_SEED, now: NOW });
+  assert.equal(suggestTemplate(demo, "essentiel", "sante_bien_etre"), "prg_coach_forme");
+  assert.equal(suggestTemplate(demo, "complet", "sante_bien_etre"), "prg_coach_forme");
+});
+
+test("EQ-30 : ce que le coach lit de chaque niveau ne promet rien qui n'existe pas", () => {
+  const all = LEVEL_INFO.map(l => l.sub).join(" ");
+  assert.ok(!/plan de repas|détail de chaque décision/i.test(all), all);
+  assert.match(LEVEL_INFO[0].sub, /progrès/, "Essentiel montre aussi l'onglet Progrès");
+  assert.ok(!/repas/i.test(LEVEL_INFO[0].sub + LEVEL_INFO[1].sub), "les repas dépendent du suivi des repas, pas du niveau");
+  assert.match(LEVEL_INFO[2].sub, /RIR/);
+  assert.equal(defaultNutrition("essentiel"), "aucune");
+  assert.equal(defaultNutrition("complet"), "habitudes");
+  assert.equal(defaultNutrition("expert"), "habitudes");
+});
+
+test("CB-33 : prix au centime près, tapé comme dans « Formule et tarif »", () => {
+  assert.equal(parsePrice("59,90"), 59.9);
+  assert.equal(parsePrice("59.90 €"), 59.9);
+  assert.equal(parsePrice(" 1 200 "), 1200);
+  assert.equal(parsePrice("12,345"), 12.35);
+  assert.equal(parsePrice(""), null);
+  assert.equal(parsePrice("abc"), null);
+  assert.equal(parsePrice("-5"), null);
+  assert.equal(parsePrice("100001"), null);
+  assert.equal(priceText(59.9), "59,9");
+  assert.equal(priceText(150), "150");
+  assert.equal(priceText(0), "");
+  const w = world();
+  const n = createInvite(w, { ...initialForm(w), firstName: "Nadia", price: /** @type {number} */ (parsePrice("59,90")) }, "cli_nadia", NOW);
+  assert.equal(n.clients.find((/** @type {any} */ x) => x.id === "cli_nadia").billing.price, 59.9);
 });
 
 test("création : un seul changement, formule et programme, l'élève peut rejoindre", () => {
@@ -110,7 +172,8 @@ test("suivi des repas (K6) : choisi à l'invitation, porté par le lien, appliqu
   const w = world();
   const pick = (/** @type {any} */ f, /** @type {string} */ id) => createInvite(w, { ...initialForm(w), ...f }, id, NOW).clients.find((/** @type {any} */ x) => x.id === id);
   assert.equal(pick({ firstName: "Ana", nutrition: "macros" }, "cli_ana").nutrition, "macros");
-  assert.equal(pick({ firstName: "Eva", level: "essentiel" }, "cli_eva").nutrition, "habitudes", "« Habitudes » par défaut, même en Essentiel");
+  assert.equal(pick({ firstName: "Eva", level: "essentiel" }, "cli_eva").nutrition, "aucune", "Essentiel : « Aucun » par défaut (ED-05)");
+  assert.equal(pick({ firstName: "Léo", level: "complet", nutrition: defaultNutrition("complet") }, "cli_leo").nutrition, "habitudes");
   assert.equal(nutritionOf(/** @type {any} */ ({ level: "essentiel" })), "aucune", "élève d'avant K6 : le défaut du moteur");
   assert.equal(nutritionOf(/** @type {any} */ ({ level: "complet" })), "habitudes");
   for (const mode of /** @type {const} */ (["aucune", "habitudes", "calories", "macros"])) {
@@ -147,8 +210,14 @@ test("message et code", () => {
   const link = "https://exemple.test/#/rejoindre?v=2&c=L%C3%A9a";
   const m = inviteMessage("Lucas", link);
   assert.ok(m.startsWith("Salut Lucas ! "));
-  assert.ok(m.endsWith(link));
+  assert.ok(m.includes(` : ${link}\n`));
+  assert.match(m, /2 minutes, pas plus/, "une seule promesse de durée, la même que l'accueil (ED-21)");
+  assert.ok(!/30 secondes|minute\b/.test(m));
+  assert.match(m, /écran d'accueil/, "le geste pour retrouver l'app (ED-15)");
   assert.ok(inviteMessage("", link).startsWith("Salut ! Je t'ai préparé"), "sans prénom : « Salut ! »");
+  const later = inviteMessage("Nadia", link, false);
+  assert.ok(!/préparé ton programme/.test(later), "sans programme : pas de programme « préparé » (CP-14)");
+  assert.match(later, /je prépare ton programme/);
   assert.equal(withLink("Coucou", link), `Coucou\n${link}`);
   assert.equal(withLink(m, link), m);
   assert.equal(withLink("  ", link), link);
@@ -245,9 +314,10 @@ test("mot de bienvenue : rangé sur l'invitation, relu pour l'arrivée", () => {
   assert.equal(withWelcome(m, "inconnu", "x"), m);
   assert.equal(welcomeOf(null), "");
   const f = { ...initialForm(w), firstName: "Nora" };
-  assert.equal(f.nutrition, "habitudes", "suivi des repas par défaut : habitudes");
+  assert.equal(f.nutrition, "aucune", "suivi des repas par défaut : celui du niveau (Essentiel : aucun)");
   assert.equal(NUTRITION_INFO.length, 4);
   assert.equal(welcomeText(f), defaultWelcome("Nora"), "le mot suit le prénom tant qu'il n'est pas retouché");
+  assert.equal(welcomeText({ ...f, templateId: "" }), defaultWelcome("Nora", false), "sans programme : le mot le dit (CP-14)");
   assert.equal(welcomeText({ ...f, welcome: "" }), "", "effacé : aucun mot");
   const created = createInvite(w, { ...f, welcome: "On se voit lundi !" }, "cli_nora", NOW);
   assert.equal(welcomeOf(created.clients.find((/** @type {any} */ x) => x.id === "cli_nora")), "On se voit lundi !");
@@ -536,4 +606,92 @@ test("arrivée simulée : le mot de bienvenue part avant l'arrivée, en tête du
   assert.equal(postWelcome(n, "inconnu", later), n);
   const none = createInvite(w0, { ...initialForm(w0), firstName: "Nora", welcome: "" }, "cli_nora", NOW);
   assert.equal(postWelcome(none, "cli_nora", later), none);
+});
+
+test("CP-14 : « Choisir plus tard » : ni programme ni « Ton programme est prêt », chez le coach comme sur le téléphone", () => {
+  const w = world();
+  const f = { ...initialForm(w), firstName: "Nadia", goal: /** @type {const} */ ("sante_bien_etre"), templateId: "" };
+  const n = createInvite(w, f, "cli_nadia", NOW);
+  const c = /** @type {any} */ (n.clients.find(x => x.id === "cli_nadia"));
+  assert.equal(E.programFor(n, c.id), null);
+  const hello = welcomeOf(c);
+  assert.equal(hello, "Bienvenue Nadia ! Je prépare ton programme : tu le verras ici très vite. En attendant, écris-moi quand tu veux.");
+  assert.ok(!/programme est prêt/.test(hello));
+  const a = simulateArrival(n, "cli_nadia", "Nadia", NOW + 1000);
+  const first = a.messages.filter((/** @type {any} */ m) => m.clientId === "cli_nadia" && m.from === "coach");
+  assert.equal(first[0].text, hello);
+  // Le lien dit « aucun programme » (t=-) ; le mot par défaut n'y est pas écrit, il est recalculé à l'identique.
+  const link = inviteLink({ coach: { firstName: "Steeve", lastName: "", color: "#6D5BFF", word: "élève" },
+    student: { firstName: "Nadia", level: "essentiel", goal: "sante_bien_etre", templateId: NO_TEMPLATE, nutrition: "aucune" }, code: c.invite.code, welcome: hello }, BASE);
+  const p = paramsOf(link);
+  assert.equal(p.t, "-");
+  assert.equal(p.b, undefined);
+  const back = decodeInvite(p);
+  assert.ok(back);
+  if (!back) return;
+  assert.equal(back.student.templateId, NO_TEMPLATE);
+  assert.equal(back.welcome, hello);
+  const opened = inviteWorld(back, NOW);
+  assert.ok(opened);
+  if (!opened) return;
+  const me = /** @type {any} */ (opened.clients.find(x => x.id === opened.me.clientId));
+  assert.equal(E.programFor(opened, me.id), null, "pas de programme par défaut sur le téléphone non plus");
+  assert.equal(welcomeOf(me), hello);
+  // Un programme choisi : le mot habituel, rien d'écrit dans le lien pour le programme par défaut.
+  assert.equal(defaultWelcome("Nadia", true), defaultWelcome("Nadia"));
+});
+
+test("EQ-16 : lieu d'entraînement → même programme adapté chez le coach et sur le téléphone, matériel dans le profil", () => {
+  const w0 = simulate({ seed: DEMO_SEED, now: NOW });
+  const f = { ...initialForm(w0), firstName: "Nadia", place: /** @type {const} */ ("corps") };
+  const tpl = getTemplate(f.templateId);
+  assert.ok(tpl);
+  assert.match(placeNote(tpl, "corps"), /^Adapté sans matériel : \d+ exercices remplacés\.$/);
+  assert.equal(placeNote(tpl, "salle"), "");
+  assert.equal(startName(tpl, "corps"), "Full body débutant – maison");
+  assert.equal(startName(tpl, "salle"), "Full body débutant");
+  const n = createInvite(w0, f, "cli_nadia", NOW);
+  const c = /** @type {any} */ (n.clients.find(x => x.id === "cli_nadia"));
+  assert.deepEqual(c.equipment, equipmentOf("corps"));
+  const prog = E.programFor(n, c.id);
+  assert.ok(prog);
+  if (!prog) return;
+  assert.equal(prog.name, "Full body débutant – maison");
+  const items = prog.sessions.flatMap(s => itemsOf(s));
+  for (const it of items) assert.ok(!it.exerciseId || isFeasible(it.exerciseId, equipmentOf("corps")), it.exerciseId);
+  // Le lien porte le lieu (q=c), et le téléphone construit exactement le même programme.
+  const coach = /** @type {any} */ (n.coach);
+  const link = inviteLink({ coach: { firstName: coach.firstName, lastName: coach.lastName, color: coach.brand?.color || "", word: coach.word || "élève" },
+    student: { firstName: "Nadia", level: c.level, goal: c.goal.type, templateId: prog.templateId || "", nutrition: nutritionOf(c), place: "corps" },
+    code: c.invite.code, welcome: storedWelcome(c) }, BASE);
+  assert.equal(paramsOf(link).q, "c");
+  const back = decodeInvite(paramsOf(link));
+  assert.equal(back?.student.place, "corps");
+  const opened = back && inviteWorld(back, NOW);
+  assert.ok(opened);
+  if (!opened) return;
+  const me = /** @type {any} */ (opened.clients.find(x => x.id === opened.me.clientId));
+  assert.deepEqual(me.equipment, equipmentOf("corps"));
+  const theirs = E.programFor(opened, me.id);
+  assert.equal(theirs?.name, prog.name);
+  const ids = (/** @type {any} */ p) => p.sessions.flatMap((/** @type {any} */ s) => itemsOf(s).map(it => it.exerciseId));
+  assert.deepEqual(ids(theirs), ids(prog));
+  // Salle (par défaut) : rien d'écrit, rien d'adapté.
+  const plain = decodeInvite(paramsOf(inviteLink(inv(), BASE)));
+  assert.equal(plain?.student.place, undefined);
+});
+
+test("ED-04 : arrivée simulée comme une vraie arrivée : poids, repas, photos et cycle non partagés par défaut", () => {
+  const w0 = simulate({ seed: DEMO_SEED, now: NOW });
+  for (const level of /** @type {const} */ (["essentiel", "complet", "expert"])) {
+    const n = createInvite(w0, { ...initialForm(w0), firstName: "Nadia", level }, "cli_nadia", NOW);
+    const a = simulateArrival(n, "cli_nadia", "Nadia", NOW + 1000);
+    const c = /** @type {any} */ (a.clients.find(x => x.id === "cli_nadia"));
+    assert.ok(c.invite.joinedAt);
+    assert.equal(c.consent.forme, true, level);
+    assert.equal(c.consent.corps, false, level);
+    assert.equal(c.consent.nutrition, false, level);
+    assert.equal(c.consent.photos, false, level);
+    assert.equal(c.consent.cycle, "rien", level);
+  }
 });

@@ -71,14 +71,18 @@ export function privateSummary(consent, cycleOn = false) {
 }
 
 /**
- * Réglages proposés à l'accueil de l'élève invité : forme oui ; corps et nutrition à partir du niveau Complet ;
- * photos non ; cycle : rien.
+ * Réglages proposés à l'accueil de l'élève invité, à tous les niveaux (confidentialité par défaut) : la forme du jour
+ * oui (elle adapte la séance) ; poids, repas et photos non : l'élève les partage s'il le veut, ici ou plus tard dans
+ * Moi ; cycle : rien. Le niveau ne change rien (il règle l'affichage, pas le partage).
  * @param {Level|undefined} level @returns {Record<ToggleScope, boolean>}
  */
 export function consentPreset(level) {
-  const full = level === "complet" || level === "expert";
-  return { forme: true, corps: full, nutrition: full, photos: false };
+  void level;
+  return { forme: true, corps: false, nutrition: false, photos: false };
 }
+
+/** Dit sous les réglages de l'accueil : le coach peut demander, l'élève décide. @param {string} coach */
+export const laterAsk = coach => `${coach} te proposera peut-être de partager ton poids plus tard. Tu décides.`;
 
 /**
  * Texte du reçu après un changement : « Léa ne voit plus ton poids. ».
