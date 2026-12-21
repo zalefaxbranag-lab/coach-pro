@@ -23,8 +23,9 @@ import { keepUnmapped } from "./editor-model.js";
  */
 /**
  * Charges semaine par semaine lues dans les notes des exercices (CP-07) : semaines nommées (S2, S3…), semaines
- * allégées (« deload »), et pour chaque exercice (par id) sa charge de chaque semaine.
- * @typedef {{ weeks: number[], deload: number[], items: Record<string, Record<string, WeekLoad>> }} Weekly
+ * allégées (« deload »), et pour chaque exercice (par id) sa charge de chaque semaine. `first` : première semaine du
+ * document, celle des charges du programme (1 par défaut ; 5 pour un « Bloc 2 (S5 → S8) »).
+ * @typedef {{ weeks: number[], deload: number[], items: Record<string, Record<string, WeekLoad>>, first?: number }} Weekly
  */
 /**
  * Ce que le tri des notes a fait (CP-05, CP-06, CP-20) : `moved` remarques rangées dans les notes privées du coach,
@@ -452,16 +453,47 @@ export function sortImportNotes(p, opts = {}) {
   return { program, info, weekly };
 }
 
+/** « S5 », « Semaine 5 », « sem. 5 » dans un texte du document (pas « 30 s 3 fois »). */
+const WEEK_MENTION = /(?:^|[^\p{L}\d])(?:S(\d{1,2})|[Ss]em(?:aine)?s?\.?\s*(\d{1,2}))(?!\d)/gu;
+
 /**
- * Une séance par semaine (CP-07) : chaque séance devient une séance par semaine nommée dans le document (« Lundi ·
- * semaine 2 »), avec la charge de cette semaine pour chaque exercice qui en a une (`weekly`) ; semaine allégée nommée
- * « (allégée) ». Ordre : semaine 1 (toutes ses séances), puis semaine 2… : la rotation suit les semaines. La semaine 1
- * garde les ids d'origine (surlignage ligne ↔ exercice, liaisons) ; les suivantes prennent « -sem2 », « -sem3 »…
- * Rien si le document ne nomme pas de semaine 2 ou si le programme dépasserait 40 séances.
+ * Première semaine d'un document qui a des charges semaine par semaine (N-10) : la plus petite semaine qu'il nomme
+ * avant ses charges suivantes (« Bloc 2 (S5 → S8) » → 5), sinon celle d'avant la première charge écrite (« S2 :
+ * 85 kg » → 1, « S6 : 82,5 kg » seul → 5). Les charges du programme sont celles de cette semaine-là.
+ * @param {Weekly} weekly @param {unknown[]} texts titre, lignes et notes du document @returns {number}
+ */
+export function firstWeekOf(weekly, texts) {
+  const next = weekly.weeks.length ? Math.min(...weekly.weeks) : 2;
+  let first = Math.max(1, next - 1);
+  for (const t of texts) {
+    if (typeof t !== "string") continue;
+    for (const m of t.matchAll(WEEK_MENTION)) {
+      const n = Number(m[1] || m[2]);
+      if (n >= 1 && n < next && n < first) first = n;
+    }
+  }
+  return first;
+}
+
+/** Semaines du document couvertes par « Une séance par semaine » : de la première à la dernière, 8 au plus. @param {Weekly} weekly */
+export function splitWeeks(weekly) {
+  const first = Number.isInteger(weekly.first) && /** @type {number} */ (weekly.first) >= 1 ? /** @type {number} */ (weekly.first) : 1;
+  const last = Math.max(0, ...weekly.weeks);
+  return { first, last: Math.min(last, first + 7), count: Math.max(0, Math.min(last, first + 7) - first + 1) };
+}
+
+/**
+ * Une séance par semaine (CP-07) : chaque séance devient une séance par semaine du programme (« Lundi · semaine 2 »),
+ * avec la charge de la semaine du document qui lui correspond pour chaque exercice qui en a une (`weekly`) ; semaine
+ * allégée nommée « (allégée) ». Un document qui commence en S5 (`weekly.first`) donne les semaines 1 à 4 du
+ * programme : la semaine 1 garde les charges du programme (celles de S5), la semaine 2 prend celles de S6… Ordre :
+ * semaine 1 (toutes ses séances), puis semaine 2… : la rotation suit les semaines. La semaine 1 garde les ids
+ * d'origine (surlignage ligne ↔ exercice, liaisons) ; les suivantes prennent « -sem2 », « -sem3 »…
+ * Rien si le document ne nomme pas de semaine suivante ou si le programme dépasserait 40 séances.
  * @param {Program} p @param {Weekly} weekly @returns {Program}
  */
 export function splitByWeek(p, weekly) {
-  const last = Math.min(8, Math.max(0, ...weekly.weeks));
+  const { first, count: last } = splitWeeks(weekly);
   if (last < 2 || p.sessions.length * last > 40) return p;
   const deload = new Set(weekly.deload);
   /** @param {string} id @param {number} w */
@@ -469,15 +501,16 @@ export function splitByWeek(p, weekly) {
   /** @type {Session[]} */
   const sessions = [];
   for (let w = 1; w <= last; w++) {
+    const docWeek = first + w - 1;
     for (const s of p.sessions) {
       /** @type {Session} */
       const copy = JSON.parse(JSON.stringify(s));
       copy.id = idOf(s.id, w);
-      copy.name = `${s.name} · semaine ${w}${deload.has(w) ? " (allégée)" : ""}`.slice(0, 80);
+      copy.name = `${s.name} · semaine ${w}${deload.has(docWeek) ? " (allégée)" : ""}`.slice(0, 80);
       for (const b of copy.blocks) {
         b.id = idOf(b.id, w);
         b.items = b.items.map(it => {
-          const load = w > 1 ? (weekly.items[it.id] || {})[String(w)] : undefined;
+          const load = w > 1 ? (weekly.items[it.id] || {})[String(docWeek)] : undefined;
           const n = { ...it, id: idOf(it.id, w) };
           if (load && typeof load.pct === "number") { n.pct = load.pct; delete n.kg; }
           else if (load && typeof load.kg === "number") { n.kg = load.kg; delete n.pct; }
@@ -546,5 +579,9 @@ export function importDraft(result, label, fileName, opts = {}) {
   /** @type {Record<string, string>} */
   const auto = {};
   for (const s of program.sessions) for (const b of s.blocks) for (const it of b.items) if (it.exerciseId) auto[it.id] = it.exerciseId;
-  return { draft: program, lines, kept, label, fileName, auto, info: sorted.info, ...(sorted.weekly.weeks.length ? { weekly: sorted.weekly } : {}) };
+  // Première semaine du document (« Bloc 2 (S5 → S8) ») : lue dans le titre, les lignes et les notes d'origine.
+  const weekly = sorted.weekly.weeks.length
+    ? { ...sorted.weekly, first: firstWeekOf(sorted.weekly, [linked.name, result.program && result.program.name, linked.notes, linked.coachNotes, ...lines]) }
+    : null;
+  return { draft: program, lines, kept, label, fileName, auto, info: sorted.info, ...(weekly ? { weekly } : {}) };
 }

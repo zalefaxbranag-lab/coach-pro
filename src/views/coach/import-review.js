@@ -19,7 +19,7 @@ import { useWidth, TextField } from "./editor-fields.js";
 import { Plan, ProgramHead, IssuesBox } from "./editor-plan.js";
 import { useWorkspace, useLocal } from "./editor-workspace.js";
 import { useWord, quote, leMot, LEVEL_OPTS, AUDIENCE_OPTS, levelHelp } from "./programs-bits.js";
-import { splitByWeek, withLibraryNames, libraryRenames } from "./import-model.js";
+import { splitByWeek, splitWeeks, withLibraryNames, libraryRenames } from "./import-model.js";
 
 /** @typedef {import("../../lib/types.js").Program} Program */
 /** @typedef {{ id: string, lines: string[], at: number[], sessionId: string|null, blockId: string|null }} Kept */
@@ -34,6 +34,32 @@ import { splitByWeek, withLibraryNames, libraryRenames } from "./import-model.js
  */
 
 const WIDE = 860;
+
+/**
+ * D'où partent les charges du programme (N-10) : « de la semaine 1 », ou « de S5, la première semaine de ton
+ * document » pour un document qui commence en S5. @param {import("./import-model.js").Weekly|undefined} weekly
+ */
+export function firstWeekWords(weekly) {
+  const { first } = splitWeeks(weekly || { weeks: [], deload: [], items: {} });
+  return first > 1 ? `de S${first}, la première semaine de ton document` : "de la semaine 1";
+}
+/**
+ * Semaines créées par « Une séance par semaine » : « de la semaine 1 à la semaine 4 », suivi des semaines du document
+ * quand elles diffèrent (« (S5 à S8 de ton document) »). @param {import("./import-model.js").Weekly} weekly
+ */
+export function splitRange(weekly) {
+  const { first, last, count } = splitWeeks(weekly);
+  return `de la semaine 1 à la semaine ${count}${first > 1 ? ` (S${first} à S${last} de ton document)` : ""}`;
+}
+/**
+ * Semaines allégées, numérotées comme les séances créées : « (semaine 4 allégée) » pour un « S8 (décharge) » d'un
+ * document qui commence en S5. @param {import("./import-model.js").Weekly} weekly
+ */
+export function lightWeeks(weekly) {
+  const { first, count } = splitWeeks(weekly);
+  const ws = weekly.deload.map(d => d - first + 1).filter(w => w >= 1 && w <= count);
+  return ws.length ? ` (semaine${ws.length > 1 ? "s" : ""} ${joinFr(ws.map(String))} allégée${ws.length > 1 ? "s" : ""})` : "";
+}
 
 /** « l. 4 », « l. 4–6 ». @param {number[]} at */
 function lineLabel(at) {
@@ -117,10 +143,9 @@ export function ReviewStep({ review, onChange, onSave, onRestart, back, banner, 
     if (!weekly) return;
     const next = splitByWeek(draft, weekly);
     if (next === draft) return;
-    const last = Math.max(...weekly.weeks);
     const ok = await confirm({
       title: "Une séance par semaine ?",
-      text: `Tes ${plural(draft.sessions.length, "séance")} deviennent ${next.sessions.length} : de la semaine 1 à la semaine ${last}, chacune avec les charges de ton document. Une modification se fera ensuite semaine par semaine.`,
+      text: `Tes ${plural(draft.sessions.length, "séance")} deviennent ${next.sessions.length} : ${splitRange(weekly)}, chacune avec les charges de ton document. Une modification se fera ensuite semaine par semaine.`,
       confirmLabel: "Créer les séances", cancelLabel: "Annuler",
     });
     if (!ok) return;
@@ -203,11 +228,11 @@ export function ReviewStep({ review, onChange, onSave, onRestart, back, banner, 
       action=${html`<${Button} kind="secondary" size="s" onClick=${() => ws.act.select("program", draft.id)}>Voir mes notes<//>`}>${privateText}<//>`}
     ${canSplit && weekly && html`<${Notice} tone="warn" icon="calendar" title=${`Charges différentes chaque semaine (${joinFr(weekly.weeks.map(x => `S${x}`))})`}
       action=${html`<${Button} kind="secondary" size="s" icon="layers" onClick=${doSplit}>Une séance par semaine<//>`}>
-      L'app part des charges de la semaine 1, puis les ajuste d'après les séances. La suite de ton document est gardée dans tes notes privées.
+      ${`L'app part des charges ${firstWeekWords(weekly)}, puis les ajuste d'après les séances. La suite de ton document est gardée dans tes notes privées.`}
     <//>`}
     ${split && html`<${Notice} tone="ok" icon="check" title="Une séance par semaine"
       action=${beforeSplit.current ? html`<${Button} kind="ghost" size="s" icon="undo-2" onClick=${undoSplit}>Revenir<//>` : null}>
-      ${`${plural(draft.sessions.length, "séance")}, chacune avec les charges de sa semaine${weekly && weekly.deload.length ? ` (semaine ${joinFr(weekly.deload.map(String))} allégée)` : ""}.`}
+      ${`${plural(draft.sessions.length, "séance")}, chacune avec les charges de sa semaine${weekly ? lightWeeks(weekly) : ""}.`}
     <//>`}
   </div>`;
 

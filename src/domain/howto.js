@@ -831,6 +831,18 @@ const HOWTO = Object.freeze({
     "Pose l'haltère en pliant les jambes, puis change de main.",
   ], "Pencher le buste du côté de l'haltère.",
   "Muscle les côtés du tronc, comme pour porter un sac d'un seul côté."],
+  "poussee-traineau": [[
+    "Mains sur les poignées, bras tendus, buste penché vers l'avant.",
+    "Avance à petits pas puissants en poussant le sol avec l'avant du pied.",
+    "Garde le dos plat et le regard vers le sol, un peu devant toi.",
+  ], "Lever les fesses et arrondir le dos au lieu de pousser avec les jambes.",
+  "Muscle cuisses et fessiers et fait monter le souffle en quelques mètres."],
+  "tirage-traineau": [[
+    "Attache les sangles au traîneau et tiens-les à deux mains, bras tendus.",
+    "Recule à petits pas, genoux fléchis, en poussant dans l'avant du pied.",
+    "Garde les sangles tendues et le buste droit sur toute la distance.",
+  ], "Tirer avec les bras en se penchant en arrière au lieu de reculer avec les jambes.",
+  "Muscle surtout l'avant des cuisses et fait monter le souffle."],
 
   // ——— Tout le corps ———
   "thruster": [[

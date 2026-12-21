@@ -36,6 +36,9 @@ import { goalLabel, levelFact, audienceLabel, programFacts, AvatarStack, quote, 
 import { wordPlural } from "./shell.js";
 import { HowToPreview } from "./editor-fiche.js";
 
+/** Demi-seconde pendant laquelle la barre d'enregistrement qui vient d'apparaître ne prend aucun tap (CP-24). */
+export const BAR_CALM_MS = 500;
+
 /** @typedef {import("../../lib/types.js").Program} Program */
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("./editor-workspace.js").Act} Act */
@@ -165,6 +168,18 @@ function EditView({ base, saved }) {
   const [stale, setStale] = useState(/** @type {import("./editor-drafts.js").DraftRec|null} */ (first.kind === "stale" ? first.rec : null));
   const current = draft || saved;
   const dirty = useMemo(() => !!draft && !sameContent(draft, saved), [draft, saved]);
+  // Barre d'enregistrement : elle apparaît au premier changement, souvent sous le doigt (« Ajouter une séance » en bas
+  // d'écran). Un 2e tap qui arrive dans la demi-seconde ne touche aucun de ses boutons (CP-24).
+  const barSince = useMemo(() => (dirty ? Date.now() : 0), [dirty]);
+  const [, setBarTick] = useState(0);
+  useEffect(() => {
+    if (!dirty) return undefined;
+    const t = setTimeout(() => setBarTick(n => n + 1), BAR_CALM_MS + 20);
+    return () => clearTimeout(t);
+  }, [dirty]);
+  const barNew = dirty && Date.now() - barSince < BAR_CALM_MS;
+  /** @param {() => any} fn */
+  const barTap = fn => () => { if (Date.now() - barSince >= BAR_CALM_MS) fn(); };
   const draftApi = useMemo(() => ({
     get: () => local.get() || savedRef.current,
     set: (/** @type {Program} */ p) => { if (!local.get()) baseRef.current = savedRef.current.version || 1; local.set(p); },
@@ -455,12 +470,12 @@ function EditView({ base, saved }) {
     <${IconButton} icon="ellipsis" label="Plus d'actions" onClick=${() => setMenu(true)} />`;
 
   const nIssues = ws.issues.length;
-  const saveBar = dirty && html`<div class="cb-savebar" role="region" aria-label="Modifications non enregistrées">
+  const saveBar = dirty && html`<div class=${`cb-savebar${barNew ? " is-new" : ""}`} role="region" aria-label="Modifications non enregistrées">
     <div class="cb-savebar-in">
       <span class="cb-savebar-t"><i class="cb-dot" aria-hidden="true"></i>Modifications non enregistrées${nIssues ? html`<span class="muted"> · ${plural(nIssues, "point")} à vérifier</span>` : ""}</span>
       <div class="cb-savebar-btns">
-        <${Button} kind="ghost" size="s" onClick=${discard}>Annuler les modifications<//>
-        <${Button} kind="primary" icon=${wide ? "check" : undefined} onClick=${() => save()}>Enregistrer<//>
+        <${Button} kind="ghost" size="s" onClick=${barTap(discard)}>Annuler les modifications<//>
+        <${Button} kind="primary" icon=${wide ? "check" : undefined} onClick=${barTap(() => save())}>Enregistrer<//>
       </div>
     </div>
   </div>`;
