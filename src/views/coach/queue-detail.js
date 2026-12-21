@@ -14,9 +14,9 @@ import { useToast } from "../../ui/screen.js";
 import { LiveSession, WeekStrip, decIcon } from "./client-today.js";
 import { MiniTrends } from "./client-trends.js";
 import { ThreadList } from "./client-thread.js";
-import { useReply, sendForCard, CardContext } from "./queue-reply.js";
+import { useReply, sendForCard, CardContext, undoSend } from "./queue-reply.js";
 import { stateOf, fullName, firstNameOf } from "./queue-data.js";
-import { metaOf, visibleActions, isWriting, intentOf, actionToast, LEVEL_LABEL, withoutLabel, asSeenBy, detailWithout, progressText, withProgress, sameText, keepUnits, deNom } from "./queue-logic.js";
+import { cardMeta, visibleActions, isWriting, intentOf, actionToast, LEVEL_LABEL, withoutLabel, asSeenBy, detailWithout, progressText, withProgress, sameText, keepUnits, deNom } from "./queue-logic.js";
 import { decisionsOfCard, openPath } from "./queue-card.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
@@ -120,7 +120,7 @@ function BilanDetail({ w, card }) {
 export function QueueContext({ w, card, now, base, onAction }) {
   const acts = visibleActions(card);
   const writer = acts.find(a => isWriting(a.id)) || null;
-  const meta = metaOf(card.type);
+  const meta = cardMeta(card);
   const others = acts.filter(a => a !== writer);
   const c = clientOf(w, card.clientId);
   const first = (c && c.firstName) || "ton élève";
@@ -157,7 +157,8 @@ export function QueueContext({ w, card, now, base, onAction }) {
 function InlineReply({ w, card, actionId, now, first }) {
   const toast = useToast();
   const draft = useMemo(() => draftFor(w, card, now), [card.id]);
-  const aiAllowed = card.type !== "activite" && !(card.ref && card.ref.kind === "sante");
+  // Comme la feuille Répondre : pas de copilote sur l'argent ni sur la sécurité (une douleur, une alerte ne partent pas).
+  const aiAllowed = card.type !== "activite" && card.type !== "securite";
   const r = useReply({
     w, clientId: card.clientId, now, intent: intentOf(actionId), draft, card, aiAllowed, rows: 4,
     sendLabel: actionId === "feliciter" ? "Envoyer le bravo" : actionId === "relancer" ? "Envoyer la relance" : "Envoyer", label: `Message à ${first}`,
@@ -165,7 +166,7 @@ function InlineReply({ w, card, actionId, now, first }) {
       const token = sendForCard(card, actionId, p, first);
       if (!token) { toast("Rien n'a été envoyé : écris un message d'abord.", { tone: "danger" }); return false; }
       haptic("success");
-      toast(p.blobId ? `Note vocale de ${fmtClock(p.sec || 0)} envoyée à ${first}.` : actionToast(card, actionId, first), { tone: "ok", undo: () => store.revert(token) });
+      toast(p.blobId ? `Note vocale de ${fmtClock(p.sec || 0)} envoyée à ${first}.` : actionToast(card, actionId, first), { tone: "ok", undo: () => undoSend(w, token, card.clientId, p) });
       return true;
     },
   });

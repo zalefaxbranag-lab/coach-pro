@@ -34,6 +34,10 @@ export {
   prepareCheckin, inviteCode, clearCycleDays, unreact, logFreeSet, removeFreeSet,
   reportAlert, withdrawAlert, clearHealth, clearanceEventText, leaveCoach, soloWorldFrom, broadcast, startNextProgram, cancelNextProgram, startNextProgramNow,
 } from "./commands.js";
+// Paiements corrigés ou supprimés, modes de règlement, notes privées modifiées (fiche élève, Activité).
+export { editPayment, removePayment, PAY_METHODS, editNote, cardBack, tomorrow4h } from "./commands.js";
+// Bilan pas encore validé, chiffres recalculés sur les saisies du moment (écran du bilan, copilote).
+export { freshCheckin } from "./checkin.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Checkin} Checkin */

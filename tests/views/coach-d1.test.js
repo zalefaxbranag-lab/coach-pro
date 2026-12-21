@@ -52,7 +52,8 @@ test("actions des cartes : trois au plus, la principale d'abord, toasts au singu
   const health = mk({ type: "securite", ref: { kind: "sante" }, actions: [{ id: "vu", label: "Vu avec Nina", primary: true }, { id: "ouvrir", label: "Voir les réponses" }] });
   assert.deepEqual(visibleActions(health).map(a => a.id), ["vu", "ouvrir"]);
   assert.equal(actionToast(health, "vu", "Nina"), "Noté : vu avec Nina.");
-  assert.equal(actionToast(mk({ type: "question" }), "vu", "Inès"), "Marqué comme lu.");
+  // Question : « Pas besoin de réponse » (elle sort de la file sans réponse, et le toast le dit).
+  assert.equal(actionToast(mk({ type: "question" }), "vu", "Inès"), "Noté : pas besoin de réponse.");
   assert.equal(actionToast(mk({ type: "bravo" }), "feliciter", "Karim"), "Bravo envoyé à Karim.");
   for (const c of queue(WORLD, NOW)) {
     const acts = visibleActions(c);

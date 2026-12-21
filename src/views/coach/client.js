@@ -6,7 +6,7 @@ import { html, useState, useEffect, useMemo, useRef } from "../../lib/html.js";
 import { store, useWorld } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
-import { fmtAgo } from "../../lib/dates.js";
+import { fmtAgo, fmtLong, isKey, dayKey } from "../../lib/dates.js";
 import { cap } from "../../lib/format.js";
 import { clientOf, coachViewed, markSeen, setClientStatus, sessionInProgress, coachCycleView, programFor, daysOf, todayOf, programProgress } from "../../engine/index.js";
 import { TopBar, IconButton, Avatar, Badge, Status, Notice, Button, Empty, Tabs, LinkButton } from "../../ui/components.js";
@@ -21,6 +21,8 @@ import { ProgramSection } from "./client-program.js";
 import { ThreadSection } from "./client-thread.js";
 import { HealthSection } from "./client-health.js";
 import { ActivitySection, NotesSection, NutritionSection } from "./client-admin.js";
+import { hasDraft, replyKey } from "./queue-drafts.js";
+import { PauseSheet, EndSheet, exportDossier } from "./client-status.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -88,6 +90,8 @@ function Fiche({ w, client, now, base }) {
   const [tab, setTab] = useState(start.tab);
   const [menu, setMenu] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
+  // Pause (jour de reprise) et fin du suivi (confirmation, dernier message) : une feuille avant d'agir.
+  const [statusSheet, setStatusSheet] = useState(/** @type {''|'pause'|'fin'} */ (""));
   const [focusKey, setFocusKey] = useState(start.tab === "fil" ? 1 : 0);
   // Grand titre façon iOS : le nom ne passe dans la barre du haut qu'une fois le grand nom sorti de l'écran.
   const nameRef = useRef(/** @type {HTMLDivElement|null} */ (null));
@@ -127,12 +131,10 @@ function Fiche({ w, client, now, base }) {
     const t = Date.now();
     store.update(`Fiche ${deNom(first)} ouverte`, x => coachViewed(x, { clientId: id, scopes: sharedScopes(client) }, t), { undoable: false });
   }, [id]);
-  const seenOnce = useRef(false);
   useEffect(() => {
-    // À l'ouverture : tout est lu. Ensuite, seulement ce qui arrive pendant que le fil est sous les yeux.
-    const firstRun = !seenOnce.current;
-    seenOnce.current = true;
-    if (!unseen || (!firstRun && !(wide || tab === "fil"))) return;
+    // « Vu » chez l'élève seulement quand ses messages sont vraiment à l'écran : le fil (onglet Fil, ou grand écran où
+    // le fil est affiché). Ouvrir la fiche sur un autre onglet ne marque rien.
+    if (!unseen || !(wide || tab === "fil")) return;
     const t = Date.now();
     store.update(`Messages ${deNom(first)} lus`, x => markSeen(x, { clientId: id, by: "coach" }, t), { undoable: false });
   }, [unseen, tab, wide]);
@@ -151,6 +153,13 @@ function Fiche({ w, client, now, base }) {
     haptic("success");
     const msg = s === "actif" ? `Suivi ${deNom(first)} repris.` : s === "termine" ? `Suivi ${deNom(first)} terminé : son historique reste consultable.` : `Suivi ${deNom(first)} en pause : rien de prévu, aucune relance.`;
     toast(msg, { tone: "ok", undo: () => store.revert(token) });
+  };
+  /** @param {'pause'|'fin'} s */
+  const askStatus = s => { setMenu(false); haptic("tap"); setStatusSheet(s); };
+  const dossier = async () => {
+    setMenu(false);
+    const name = await exportDossier(w, client);
+    if (name) { haptic("success"); toast(`Dossier prêt : ${name}.`, { tone: "ok", icon: "download" }); }
   };
   const canLog = (client.format === "presentiel" || client.format === "hybride") && !!programFor(w, id) && !paused && !waiting;
   const openLog = () => { setMenu(false); haptic("tap"); setLogOpen(true); };
@@ -182,10 +191,16 @@ function Fiche({ w, client, now, base }) {
     </section>`;
   };
   const flagged = client.health && client.health.flagged && !client.health.coachAck;
-  const tabs = FICHE_TABS.map(t => ({ ...t, count: t.id === "fil" && pendingQ ? (pendingQ.ref && Array.isArray(pendingQ.ref.messageIds) ? pendingQ.ref.messageIds.length : 1) : t.id === "dossier" && flagged ? 1 : null }));
+  // Un message commencé dans le Fil reste en brouillon : l'onglet le signale (crayon) quand on est ailleurs.
+  const drafting = tab !== "fil" && hasDraft(w, replyKey(id));
+  const tabs = FICHE_TABS.map(t => ({ ...t,
+    label: t.id === "fil" && drafting ? html`${t.label}<span class="ca-tab-draft" title="Brouillon en cours"><${Icon} name="pencil" /><span class="sr-only"> (brouillon en cours)</span></span>` : t.label,
+    count: t.id === "fil" && pendingQ ? (pendingQ.ref && Array.isArray(pendingQ.ref.messageIds) ? pendingQ.ref.messageIds.length : 1) : t.id === "dossier" && flagged ? 1 : null }));
   // Avancement du programme (K7, `E.programProgress` dès que le moteur l'exporte) : « Semaine 6 sur 8 ».
   const prog = waiting ? null : programProgress(w, id, now);
-  const detail = keepUnits(withProgress(detailWithout(state.detail, state.sentence), progressText(prog, todayOf(client, now))));
+  // En pause ou terminé : rien n'est prévu, donc pas de « 0 séance sur 3 » ; l'encadré dit la date de reprise ou de fin.
+  const detail = paused ? "" : keepUnits(withProgress(detailWithout(state.detail, state.sentence), progressText(prog, todayOf(client, now))));
+  const endDay = client.status === "termine" && Number.isFinite(client.endedAt) ? dayKey(/** @type {number} */ (client.endedAt), client.timezone || "Europe/Paris") : "";
 
   return [html`<div class=${`scroll ca-scope ca-fiche${barName ? " ca-bar-name" : ""}`} ref=${rootRef} key="fiche">
     <${TopBar} title=${name} fallback=${`${base}/eleves`}
@@ -226,7 +241,7 @@ function Fiche({ w, client, now, base }) {
 
       ${paused && html`<${Notice} tone="info" icon="moon" title=${client.status === "termine" ? "Suivi terminé" : "Suivi en pause"}
         action=${html`<${Button} kind="secondary" icon="play" onClick=${() => setStatus("actif")}>Reprendre le suivi<//>`}>
-        ${client.status === "termine" ? `Le suivi avec ${first} est terminé. Son historique reste consultable.` : `Rien n'est prévu pour ${first} et l'app ne relance pas pendant la pause.`}
+        ${client.status === "termine" ? `${endDay ? `Le suivi avec ${first} s'est terminé le ${fmtLong(endDay)}.` : `Le suivi avec ${first} est terminé.`} Son historique reste consultable.` : `Rien n'est prévu pour ${first} et l'app ne relance pas pendant la pause.${isKey(client.pausedUntil) ? ` Reprise prévue le ${fmtLong(/** @type {string} */ (client.pausedUntil))}.` : ""}`}
       <//>`}
       ${notShared && html`<div class="ca-mt12"><${Notice} icon="lock">${notShared}<//></div>`}
 
@@ -248,13 +263,19 @@ function Fiche({ w, client, now, base }) {
       <button type="button" class="row" onClick=${() => { setMenu(false); nav.go(`${base}/programme/${encodeURIComponent((programFor(w, client.id) || { id: "" }).id)}`); }} disabled=${!programFor(w, client.id)}>
         <span class="tile" aria-hidden="true"><${Icon} name="pencil" /></span><span class="grow title">Modifier son programme</span></button>
       ${waiting ? null : client.status === "actif" || !client.status
-        ? html`<button type="button" class="row" onClick=${() => setStatus("en_pause")}><span class="tile neutral" aria-hidden="true"><${Icon} name="pause" /></span><span class="grow title">Mettre en pause le suivi</span></button>`
+        ? html`<button type="button" class="row" onClick=${() => askStatus("pause")}><span class="tile neutral" aria-hidden="true"><${Icon} name="pause" /></span><span class="grow title">Mettre en pause le suivi</span></button>`
         : html`<button type="button" class="row" onClick=${() => setStatus("actif")}><span class="tile ok" aria-hidden="true"><${Icon} name="play" /></span><span class="grow title">Reprendre le suivi</span></button>`}
-      ${client.status !== "termine" && html`<button type="button" class="row" onClick=${() => setStatus("termine")}><span class="tile neutral" aria-hidden="true"><${Icon} name="circle-x" /></span>
-        <span class="grow stack" style="--gap:2px"><span class="title">Terminer le suivi</span><span class="subline">${waiting ? "Pour une invitation qui n'a plus lieu d'être. Annulable juste après." : "Son historique reste consultable. Annulable juste après."}</span></span></button>`}
+      ${client.status === "en_pause" && html`<button type="button" class="row" onClick=${() => askStatus("pause")}><span class="tile neutral" aria-hidden="true"><${Icon} name="calendar" /></span>
+        <span class="grow stack" style="--gap:2px"><span class="title">Changer la date de reprise</span><span class="subline">${isKey(client.pausedUntil) ? `Prévue le ${fmtLong(/** @type {string} */ (client.pausedUntil))}.` : "Aucune date prévue."}</span></span></button>`}
+      ${client.status !== "termine" && html`<button type="button" class="row" onClick=${() => askStatus("fin")}><span class="tile neutral" aria-hidden="true"><${Icon} name="circle-x" /></span>
+        <span class="grow stack" style="--gap:2px"><span class="title">Terminer le suivi</span><span class="subline">${waiting ? "Pour une invitation qui n'a plus lieu d'être. Annulable juste après." : "Tu confirmes d'abord, avec un dernier message à relire. Son historique reste consultable."}</span></span></button>`}
+      ${!waiting && html`<button type="button" class="row" onClick=${dossier}><span class="tile neutral" aria-hidden="true"><${Icon} name="file-text" /></span>
+        <span class="grow stack" style="--gap:2px"><span class="title">Exporter son dossier</span><span class="subline">Un fichier texte lisible : séances, bilans, messages, paiements (sans tes notes privées).</span></span></button>`}
       <div class="ca-menu-link"><${LinkButton} href=${wa} kind="secondary" block=${true} icon="external-link" label=${`Continuer sur WhatsApp avec ${who} (nouvel onglet)`}>Continuer sur WhatsApp<//></div>
       <p class="xs muted ca-menu-note">WhatsApp s'ouvre sans numéro : choisis ${who} dans tes contacts.</p>
     </div>
   <//></div>`,
-  logOpen && html`<div key="log" class="ca-scope"><${LogSessionSheet} w=${w} clientId=${id} now=${now} onClose=${() => setLogOpen(false)} /></div>`];
+  logOpen && html`<div key="log" class="ca-scope"><${LogSessionSheet} w=${w} clientId=${id} now=${now} onClose=${() => setLogOpen(false)} /></div>`,
+  statusSheet === "pause" && html`<div key="pause" class="ca-scope"><${PauseSheet} w=${w} client=${client} now=${now} onClose=${() => setStatusSheet("")} /></div>`,
+  statusSheet === "fin" && html`<div key="fin" class="ca-scope"><${EndSheet} w=${w} client=${client} now=${now} waiting=${waiting} onClose=${() => setStatusSheet("")} /></div>`];
 }

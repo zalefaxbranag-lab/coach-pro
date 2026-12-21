@@ -61,7 +61,7 @@ export function CoachShell({ base }) {
     if (to !== nav.path) nav.go(to, { replace: true });
   };
   if (!coach) return html`<div class="shell"><div class="shell-main"><${Empty} icon="user" title="Aucun coach dans cet espace" /></div></div>`;
-  return html`<div class="shell">
+  return html`<div class="shell ca-shell">
     <${SideNav} brand=${{ mark: initials(coach.firstName, coach.lastName), name: `${coach.firstName} ${coach.lastName}`.trim() }}
       tabs=${tabs} active=${tab} onSelect=${select} />
     <div class="shell-main">

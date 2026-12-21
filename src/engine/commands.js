@@ -18,7 +18,7 @@ import { hash } from "../lib/rng.js";
 import { sharedPlan, alternativeFor, zonesOf, isDeloadWeek } from "./session.js";
 import { bestsBeforeSet, beatsRecord, isRecordSet, mainItemsOf, addBestLog } from "./progression.js";
 import { nutritionFor, nutritionModeOf, isNutritionMode, NUTRITION_MODES } from "./nutrition.js";
-import { weeklyCheckin, currentCheckin, checkinId, checkinOpen } from "./checkin.js";
+import { weeklyCheckin, currentCheckin, checkinId, checkinOpen, freshCheckin } from "./checkin.js";
 import { zoneAu, painOf, isSeverePain } from "./readiness.js";
 import { syncAgendaDecisions, progressionDecisions, substitutionDecision, dayRecalcDecision, proposalDecision, applyEffects, revertEffects } from "./decisions.js";
 import { queue, draftFor } from "./queue.js";
@@ -912,8 +912,9 @@ export const validateCheckin = cmd((w, a, now) => {
     else if (r.kind === "vocal") { if (typeof r.blobId !== "string" || !inRange(r.sec, 1, 120)) return w; reply = { kind: "vocal", blobId: r.blobId, sec: Math.round(r.sec) }; }
     else return w;
   }
+  // Chiffres figés à la validation, recalculés sur les saisies du moment : ceux que le coach a sous les yeux.
   /** @type {Checkin} */
-  const next = { ...chk, status: "valide", validatedAt: now };
+  const next = { ...freshCheckin(w, chk, now), status: "valide", validatedAt: now };
   if (reply) next.reply = reply;
   let n = upsertCheckin(w, next);
   if (reply) {
@@ -1091,6 +1092,14 @@ export const cardLater = cmd((w, a, now) => {
   if (typeof a.cardId !== "string" || !a.cardId || a.cardId.length > 200) return w;
   const until = isNum(a.until) && a.until > now ? a.until : tomorrow4h(w, now);
   return setCardState({ ...w, cards: w.cards || {} }, a.cardId, { snoozedUntil: until });
+});
+
+/** Remet dans la file une carte traitée ou reportée (« Traités aujourd'hui › Remettre »). Même monde si rien à remettre. */
+export const cardBack = cmd((w, a) => {
+  if (typeof a.cardId !== "string" || !w.cards || !w.cards[a.cardId]) return w;
+  const cards = { ...w.cards };
+  delete cards[a.cardId];
+  return { ...w, cards };
 });
 
 /* ================= Programmes ================= */
@@ -1391,22 +1400,40 @@ function nextDueAfter(key, day) {
   return `${ny}-${String(nm).padStart(2, "0")}-${String(Math.min(day, last)).padStart(2, "0")}`;
 }
 
+/** Modes de règlement d'un paiement encaissé (`Payment.method`). */
+export const PAY_METHODS = /** @type {const} */ (["virement", "especes", "cheque", "carte", "autre"]);
+/**
+ * Mode de règlement : absent (undefined), retiré (null ou ""), ou l'un de PAY_METHODS ; false s'il est invalide.
+ * @param {unknown} v @returns {import("../lib/types.js").PayMethod|null|undefined|false}
+ */
+const methodArg = v => (v === undefined ? undefined : v === null || v === "" ? null : PAY_METHODS.includes(/** @type {any} */ (v)) ? /** @type {any} */ (v) : false);
+
 /**
  * Paiement encaissé : `status: "paye"` et `paidOn`, jour de l'encaissement (aujourd'hui pour le coach, ou `paidOn`
- * fourni, jamais dans le futur). L'échéance (`date`) ne bouge pas : l'écran Activité compte l'argent au jour où il
- * est encaissé. Déjà payé, inconnu ou date invalide : même monde.
+ * fourni, jamais dans le futur), `method` (mode de règlement, facultatif : virement, espèces, chèque, carte, autre).
+ * L'échéance (`date`) ne bouge pas : l'écran Activité compte l'argent au jour où il est encaissé. Déjà payé, inconnu,
+ * date ou mode invalide : même monde.
  */
 export const markPaid = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
   const pays = c && c.billing ? arr(c.billing.payments) : [];
   const paidOn = paidOnArg(w, a.paidOn, now);
-  if (!c || !paidOn || !pays.some(p => p && p.id === a.paymentId && p.status !== "paye")) return w;
-  return setClient(w, c.id, x => ({ ...x, billing: { ...x.billing, payments: pays.map(p => (p.id === a.paymentId ? { ...p, status: /** @type {const} */ ("paye"), paidOn } : p)) } }));
+  const method = methodArg(a.method);
+  if (!c || !paidOn || method === false || !pays.some(p => p && p.id === a.paymentId && p.status !== "paye")) return w;
+  return setClient(w, c.id, x => ({ ...x, billing: { ...x.billing, payments: pays.map(p => {
+    if (p.id !== a.paymentId) return p;
+    /** @type {Payment} */
+    const n = { ...p, status: "paye", paidOn };
+    if (method) n.method = method;
+    else delete n.method;
+    return n;
+  }) } }));
 });
 
 /**
  * Nouveau paiement : `date` (échéance ; aujourd'hui pour l'élève si absente), `amount` (0 à 100 000 €), `status`
- * (« en_attente » par défaut), `label`, `id`. Déjà payé (`status: "paye"`) : `paidOn`, comme pour markPaid.
+ * (« en_attente » par défaut), `label`, `id`. Déjà payé (`status: "paye"`) : `paidOn` et `method`, comme pour markPaid
+ * (le mode n'est gardé que pour un paiement payé).
  */
 export const addPayment = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
@@ -1414,13 +1441,55 @@ export const addPayment = cmd((w, a, now) => {
   if (!c || !date || !inRange(a.amount, 0, 100000)) return w;
   if (a.status !== undefined && !["paye", "en_attente", "en_retard"].includes(a.status)) return w;
   const paidOn = a.status === "paye" ? paidOnArg(w, a.paidOn, now) : null;
-  if (a.status === "paye" && !paidOn) return w;
+  const method = methodArg(a.method);
+  if ((a.status === "paye" && !paidOn) || method === false) return w;
   const pays = c.billing ? arr(c.billing.payments) : [];
   const id = newId(a.id, "pay", c.id, now, x => pays.some(p => p && p.id === x));
   /** @type {Payment} */
   const p = { id, date, amount: Math.round(a.amount * 100) / 100, status: a.status || "en_attente", label: clean(a.label, 80) || `Paiement du ${fmtDM(date)}` };
   if (paidOn) p.paidOn = paidOn;
+  if (paidOn && method) p.method = method;
   return setClient(w, c.id, x => ({ ...x, billing: { ...(x.billing || { formula: "mensuel", price: 0, start: date, payments: [] }), payments: [...pays, p] } }));
+});
+
+/**
+ * Corrige un paiement (fiche élève, « Paiement du 21 déc. ») : `amount` (0 à 100 000 €), `date` (échéance), `status`,
+ * `paidOn` (jour de l'encaissement, jamais dans le futur), `method` (mode de règlement ; null le retire), `label`
+ * (vide : gardé). Passé à « payé » sans jour : aujourd'hui ; déjà payé : son jour reste (un vieux paiement sans
+ * `paidOn` reste compté à son échéance). Repassé « en attente » ou « en retard » : jour et mode d'encaissement
+ * retirés. Paiement inconnu, valeur invalide ou rien qui change : même monde.
+ */
+export const editPayment = cmd((w, a, now) => {
+  const c = clientOf(w, a.clientId);
+  const pays = c && c.billing ? arr(c.billing.payments) : [];
+  const old = pays.find(p => p && p.id === a.paymentId);
+  const method = methodArg(a.method);
+  if (!c || !old || method === false) return w;
+  /** @type {Payment} */
+  const p = { ...old };
+  if (a.amount !== undefined) { if (!inRange(a.amount, 0, 100000)) return w; p.amount = Math.round(a.amount * 100) / 100; }
+  if (a.date !== undefined) { if (!isKey(a.date)) return w; p.date = a.date; }
+  if (a.status !== undefined) { if (!["paye", "en_attente", "en_retard"].includes(a.status)) return w; p.status = a.status; }
+  if (a.label !== undefined) { if (typeof a.label !== "string") return w; const l = clean(a.label, 80); if (l) p.label = l; }
+  if (p.status === "paye") {
+    if (a.paidOn !== undefined) { const d = paidOnArg(w, a.paidOn, now); if (!d) return w; p.paidOn = d; }
+    else if (old.status !== "paye") p.paidOn = coachDay(w, now);
+    if (method) p.method = method;
+    else if (method === null) delete p.method;
+  } else { delete p.paidOn; delete p.method; }
+  if (JSON.stringify(p) === JSON.stringify(old)) return w;
+  return setClient(w, c.id, x => ({ ...x, billing: { ...x.billing, payments: pays.map(q => (q === old ? p : q)) } }));
+});
+
+/**
+ * Supprime un paiement (saisi par erreur, en double) : il sort des revenus et de l'export. Une échéance mensuelle déjà
+ * passée n'est pas recréée (`syncBilling` ne regarde que les échéances à venir). Inconnu : même monde.
+ */
+export const removePayment = cmd((w, a) => {
+  const c = clientOf(w, a.clientId);
+  const pays = c && c.billing ? arr(c.billing.payments) : [];
+  if (!c || typeof a.paymentId !== "string" || !pays.some(p => p && p.id === a.paymentId)) return w;
+  return setClient(w, c.id, x => ({ ...x, billing: { ...x.billing, payments: pays.filter(p => !(p && p.id === a.paymentId)) } }));
 });
 
 /**
@@ -1564,10 +1633,35 @@ export const removeNote = cmd((w, a) => {
   return setClient(w, c.id, { notes: arr(c.notes).filter(n => n && n.id !== a.noteId) });
 });
 
-export const setClientStatus = cmd((w, a) => {
+/** Modifie une note privée (`text`, 4 000 caractères) : `editedAt` posé, date de création gardée. Vide, inchangée ou inconnue : même monde. */
+export const editNote = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
-  if (!c || !["actif", "en_pause", "termine"].includes(a.status) || c.status === a.status) return w;
-  return setClient(w, c.id, { status: a.status });
+  const text = cleanText(a.text, 4000);
+  const note = c ? arr(c.notes).find(n => n && n.id === a.noteId) : null;
+  if (!c || !note || !text || note.text === text) return w;
+  return setClient(w, c.id, { notes: arr(c.notes).map(n => (n === note ? { ...n, text, editedAt: now } : n)) });
+});
+
+/**
+ * Statut du suivi : `actif`, `en_pause` (`until` : jour de reprise prévu, facultatif, après aujourd'hui), `termine`
+ * (par le coach : `endedBy: "coach"`, `endedAt`). Reprise : la pause et la fin sont effacées. Même statut (sans
+ * nouveau jour de reprise) ou valeur invalide : même monde.
+ */
+export const setClientStatus = cmd((w, a, now) => {
+  const c = clientOf(w, a.clientId);
+  if (!c || !["actif", "en_pause", "termine"].includes(a.status)) return w;
+  const until = a.status === "en_pause" && a.until !== undefined && a.until !== null && a.until !== "" ? a.until : null;
+  if (until !== null && (!isKey(until) || until <= todayOf(c, now))) return w;
+  if (c.status === a.status && (a.status !== "en_pause" || (c.pausedUntil || null) === until)) return w;
+  return setClient(w, c.id, x => {
+    /** @type {Client} */
+    const n = { ...x, status: a.status };
+    if (until) n.pausedUntil = until;
+    else delete n.pausedUntil;
+    if (a.status === "termine") { n.endedBy = "coach"; n.endedAt = now; }
+    else { delete n.endedBy; delete n.endedAt; }
+    return n;
+  });
 });
 
 /**
@@ -1965,9 +2059,16 @@ export function resolveCard(world, cardId, actionId, now, payload) {
         else if (b.formula === "seance" && b.price > 0) w = addPayment(world, { clientId: c.id, amount: b.price, date: ref.date, label: `Séance du ${fmtDM(ref.date)} (absence)`, id: `pay_abs_${c.id}_${ref.date}` }, now);
         return w === world ? world : done(w);
       }
+      case "reprendre": {
+        // Reprise prévue d'un suivi en pause (carte du jour dit) : le suivi repart.
+        if (ref.kind !== "reprise") return world;
+        const w = setClientStatus(world, { clientId: card.clientId, status: "actif" }, now);
+        return w === world ? world : done(w);
+      }
       case "paye": {
+        // `payload.paidOn` et `payload.method` : jour et mode de l'encaissement (feuille « Marquer payé »).
         if (!ref.paymentId) return world;
-        const w = markPaid(world, { clientId: card.clientId, paymentId: ref.paymentId }, now);
+        const w = markPaid(world, { clientId: card.clientId, paymentId: ref.paymentId, paidOn: p.paidOn, method: p.method }, now);
         return w === world ? world : done(w);
       }
       case "renouveler": {
@@ -2012,6 +2113,7 @@ export const COMMANDS = Object.freeze({
   logFreeSet, removeFreeSet,
   approveDecision, refuseDecision, undoDecision, cardDone, cardLater, assignProgram, propagateTemplate, updateProgram,
   markPaid, addPayment, setBilling, renewForfait, addNote, removeNote, setClientStatus, updateClient, addClient, logSessionForClient,
+  editPayment, removePayment, editNote, cardBack,
   setCoachRules, setCoach, reportAlert, withdrawAlert, leaveCoach, broadcast, cancelNextProgram, startNextProgramNow,
 });
 

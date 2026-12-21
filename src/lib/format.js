@@ -51,6 +51,42 @@ export function clean(v, max = 200) {
 export function cleanText(v, max = 4000) {
   return String(v ?? "").replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "").replace(/\n{3,}/g, "\n\n").trim().slice(0, max);
 }
+/**
+ * Lit un montant en euros tel qu'on le tape, à la française comme à l'anglaise : « 1500 », « 1 500 », « 1.500 »,
+ * « 21.000 », « 1,500 », « 1'500 », « 1.500,50 », « 1,500.50 », « 59,90 », « 59.9 », « 1,5 », « 1 500 € ».
+ * Un séparateur suivi d'exactement trois chiffres (en groupes réguliers) sépare les milliers ; suivi d'un ou deux
+ * chiffres, c'est la virgule des centimes. Tout le reste est refusé (NaN) : lettres, exposant (« 1e3 »), signe moins,
+ * fraction, plus de deux décimales, groupes irréguliers (« 1.50.0 »). Le résultat est arrondi au centime.
+ * @param {unknown} v @returns {number}
+ */
+export function parseEuros(v) {
+  if (typeof v === "number") return Number.isFinite(v) ? Math.round(v * 100) / 100 : NaN;
+  const s = String(v ?? "").trim().replace(/^€\s*/, "").replace(/\s*(€|eur|euros?)$/i, "")
+    .replace(/[\s\u00a0\u202f\u2009]/g, "").replace(/(\d)['’](?=\d{3}(\D|$))/g, "$1");
+  if (!s || !/^[\d.,]+$/.test(s) || !/\d/.test(s)) return NaN;
+  const seps = s.replace(/\d/g, "");
+  /** @param {string} int @param {string} [dec] */
+  const make = (int, dec = "") => {
+    const n = Number(`${int || "0"}.${dec || "0"}`);
+    return Number.isFinite(n) ? Math.round(n * 100) / 100 : NaN;
+  };
+  // Deux séparateurs différents : le dernier est celui des centimes, l'autre celui des milliers.
+  if (seps.includes(".") && seps.includes(",")) {
+    const decSep = s.lastIndexOf(",") > s.lastIndexOf(".") ? "," : ".", thou = decSep === "," ? "." : ",";
+    const [int, dec, extra] = s.split(decSep);
+    if (extra !== undefined || !/^\d{0,2}$/.test(dec)) return NaN;
+    const groups = int.split(thou);
+    if (!/^[1-9]\d{0,2}$/.test(groups[0]) || groups.slice(1).some(g => !/^\d{3}$/.test(g))) return NaN;
+    return make(groups.join(""), dec);
+  }
+  if (!seps) return make(s);
+  const sep = seps[0], parts = s.split(sep);
+  // Milliers : « 1.500 », « 21.000 », « 1,500,000 » (premier groupe sans zéro devant, puis des groupes de trois).
+  if (/^[1-9]\d{0,2}$/.test(parts[0]) && parts.length >= 2 && parts.slice(1).every(g => /^\d{3}$/.test(g))) return make(parts.join(""));
+  // Centimes : « 59,90 », « 1.5 », « ,5 », « 12, » (saisie en cours) ; « 0,500 » se lit 0,50.
+  if (parts.length === 2 && (/^\d{0,2}$/.test(parts[1]) || (/^0?$/.test(parts[0]) && /^\d{3}$/.test(parts[1])))) return make(parts[0], parts[1]);
+  return NaN;
+}
 /** Lit un nombre écrit à la française (« 72,5 », « 1/2 »). @param {unknown} v */
 export function parseNum(v) {
   if (typeof v === "number") return Number.isFinite(v) ? v : NaN;

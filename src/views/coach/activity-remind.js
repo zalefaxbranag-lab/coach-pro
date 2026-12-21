@@ -13,7 +13,7 @@ import { Sheet } from "../../ui/sheet.js";
 import { Button, Badge, TextArea, Avatar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
-import { nb } from "./activity-data.js";
+import { nb, daysLate, forfaitOf } from "./activity-data.js";
 
 /** « 8 déc. », « 1er déc. » @param {string} key */
 const dm = key => fmtDM(key).replace(/^1 /, "1er ");
@@ -33,6 +33,26 @@ export function cardFor(w, t, now) {
     return E.queue(w, now, { all: true }).find(c => c.type === "activite" && c.clientId === t.client.id && c.ref
       && (t.kind === "paiement" ? c.ref.kind === "paiement" && c.ref.paymentId === t.payment.id : c.ref.kind === "forfait")) || null;
   } catch { return null; }
+}
+
+/**
+ * Relance d'une carte de la file (paiement en retard, forfait) : la même feuille que l'écran Activité (dans l'app,
+ * WhatsApp, SMS). Null si la carte ne parle ni d'un paiement ni d'un forfait connus.
+ * @param {World} w @param {import("../../lib/types.js").Card} card @param {number} now @returns {RemindTarget|null}
+ */
+export function targetOfCard(w, card, now) {
+  const c = card && card.type === "activite" && card.ref ? E.clientOf(w, card.clientId) : null;
+  if (!c) return null;
+  const today = E.todayOf(c, now);
+  if (card.ref.kind === "paiement") {
+    const p = (c.billing && Array.isArray(c.billing.payments) ? c.billing.payments : []).find(x => x && x.id === card.ref.paymentId);
+    return p && p.status !== "paye" ? { kind: "paiement", client: c, payment: p, daysLate: daysLate(p, today) } : null;
+  }
+  if (card.ref.kind === "forfait") {
+    const f = forfaitOf(w, c, today);
+    return f ? { kind: "forfait", client: c, forfait: f } : null;
+  }
+  return null;
 }
 
 /**

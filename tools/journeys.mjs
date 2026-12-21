@@ -531,18 +531,24 @@ J("C04", "coach", "Brouillon de réponse au bilan : IA simulée, puis IA coupée
   t.aiMock({ brouillon: "brouillon_bilan", resume_bilan: "resume_bilan" });
   await t.enterCoach();
   const aiText = recorded("brouillon_bilan").json.result.text;
-  await t.step("IA simulée : le copilote écrit la réponse tout seul (« Brouillon IA »)", async () => {
+  await t.step("IA simulée : rien ne part sans un geste ; « Réécrire » : le copilote écrit la réponse (« Brouillon IA »)", async () => {
     await t.page.locator(".ca-bilans").first().click();
     await t.see(/Bilan 1 sur/);
+    await t.see(/modèle/);
+    await t.page.waitForTimeout(800);
+    ok(!t.aiCalls.length, `le copilote est parti sans geste du coach : ${t.aiCalls.map(c => c.fn).join(", ")}`);
+    await t.tap(/Réécrire/);
     await t.page.waitForFunction(txt => { const a = document.querySelector("textarea"); return a && a.value.trim() === txt.trim(); }, aiText, { timeout: 10000 })
       .catch(() => { throw new Check("le brouillon de l'IA n'arrive pas dans le champ de réponse"); });
     await t.see(/Brouillon IA/);
     ok(t.aiCalls.some(c => c.fn === "brouillon"), "aucun appel « brouillon » au relais");
+    ok(!t.aiCalls.some(c => c.fn === "resume_bilan"), "le résumé est parti sans être demandé");
   });
-  await t.step("résumé de la semaine rédigé par l'IA, étiqueté", async () => {
+  await t.step("« Résumer avec ton copilote » : résumé de la semaine rédigé par l'IA, étiqueté", async () => {
+    await t.tap(/Résumer avec ton copilote/);
     const sum = recorded("resume_bilan").json.result.text;
     await t.see(sum.slice(0, 40), { timeout: 10000, msg: "le résumé de l'IA n'est pas affiché" });
-    await t.see(/Rédigé par l'IA|IA/);
+    await t.see(/Résumé par ton copilote/);
   });
   await t.step("le coach corrige le brouillon puis valide : la réponse part, marquée IA si intacte", async () => {
     const area = t.page.getByRole("textbox", { name: /Ta réponse à/ }).first();
@@ -558,7 +564,8 @@ J("C04", "coach", "Brouillon de réponse au bilan : IA simulée, puis IA coupée
     t.aiOff();
     await t.reload();
     await t.go("#/coach/bilans");
-    await t.see(/Bilan 1 sur/);
+    // La série reprend là où le coach l'a laissée (bilan 2 après un rechargement).
+    await t.see(/Bilan \d+ sur/);
     await t.page.waitForFunction(() => { const a = document.querySelector("textarea"); return a && a.value.trim().length > 10; }, null, { timeout: 12000 })
       .catch(() => { throw new Check("aucun modèle de réponse quand l'IA est coupée"); });
     await t.see(/modèle/);
@@ -762,12 +769,16 @@ J("C10", "coach", "File « À traiter » : fin de programme, prolonger de 4 sema
 J("C11", "coach", "File « À traiter » : paiement en retard marqué payé (et visible dans Activité)", {}, async t => {
   await t.enterCoach();
   let first = "";
-  await t.step("carte « Paiement en retard » → « Marquer payé »", async () => {
-    const c = t.card(/Paiement en retard/);
+  await t.step("carte « Paiement » (« Thomas : 150 € en retard de 12 jours ») → « Marquer payé » : jour et mode, puis payé", async () => {
+    const c = t.card(/en retard de \d+ jours?/);
     await c.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("aucune carte de paiement en retard"); });
-    first = ((await textOf(c)).match(/Paiement en retard : (\S+)/) || [])[1] || "";
+    first = ((await textOf(c)).match(/(\S+) : [\d\s\u00a0\u202f,]+\s?€ en retard de/) || [])[1] || "";
     ok(first, "prénom introuvable sur la carte");
     await t.tap("Marquer payé", c);
+    const s = await t.sheetOpen(/./);
+    await t.see(/Encaissé le/);
+    await t.tap(/^Marquer payé$/, s);
+    await t.sheetClosed();
     await t.toast(/./);
   });
   await t.step("Activité : plus de retard pour l'élève", async () => {
@@ -791,6 +802,9 @@ J("C12", "coach", "File « À traiter » : « Plus tard » remet une carte à de
     await wrap.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("aucune carte avec « Plus tard »"); });
     title = (await textOf(wrap.locator(".ca-hit"))).trim();
     await wrap.locator(".ca-later").click();
+    const s = await t.sheetOpen(/Plus tard/);
+    await t.tap(/Demain matin/, s);
+    await t.sheetClosed();
     await t.toast(/./);
     await t.page.waitForFunction(tt => ![...document.querySelectorAll(".ca-hit")].some(e => e.innerText.replace(/[\u00a0\u202f]/g, " ").trim() === tt), title, { timeout: 5000 })
       .catch(() => { throw new Check(`la carte « ${title} » reste après « Plus tard »`); });
@@ -1403,13 +1417,15 @@ J("C23", "coach", "Activité : chiffres du mois, relancer un retard, filtres, ex
   await t.step("filtre « En retard » : seulement les retards", async () => {
     await t.chip(/^En retard/);
     const rows = await t.page.locator("button.row").filter({ hasText: /€/ }).allInnerTexts();
-    ok(rows.length >= 1 && rows.every(r => /En retard/.test(r)), `filtre « En retard » : ${rows.length} ligne(s), dont ${rows.filter(r => !/En retard/.test(r)).length} sans retard`);
+    ok(rows.length >= 1 && rows.every(r => /en retard/i.test(r)), `filtre « En retard » : ${rows.length} ligne(s), dont ${rows.filter(r => !/en retard/i.test(r)).length} sans retard`);
     await t.chip(/^Tous/);
   });
   await t.step("export CSV : livre des recettes (échéance, encaissé le), fichier Excel français (BOM, « ; », virgule), total = encaissé", async () => {
+    await t.tap("Exporter les paiements (CSV)");
+    const sheet = await t.sheetOpen(/Exporter les paiements/);
     const [dl] = await Promise.all([
       t.page.waitForEvent("download", { timeout: 10000 }).catch(() => null),
-      t.tap("Exporter les paiements de l'année (CSV)"),
+      t.tap("Exporter les paiements de l'année (CSV)", sheet),
     ]);
     ok(dl, "aucun fichier téléchargé");
     ok(/^elan-paiements-2026\.csv$/.test(dl.suggestedFilename()), `nom du fichier : ${dl.suggestedFilename()}`);
@@ -1417,9 +1433,10 @@ J("C23", "coach", "Activité : chiffres du mois, relancer un retard, filtres, ex
     const text = buf.toString("utf8");
     ok(text.charCodeAt(0) === 0xfeff, "pas de BOM UTF-8 : Excel affichera mal les accents");
     const rows = text.slice(1).split("\r\n").map(l => l.split(";"));
-    ok(rows[0].join(";") === "Échéance;Encaissé le;Élève;Libellé;Montant (€);Statut", `en-tête : ${rows[0].join(";")}`);
+    ok(rows[0].join(";") === "Échéance;Encaissé le;Élève;Libellé;Montant (€);Statut;Mode de règlement;Reste dû (€)", `en-tête : ${rows[0].join(";")}`);
     ok(rows.length > 10, `${rows.length - 1} paiement(s) seulement`);
-    ok(rows.slice(1).every(r => r.length === 6), "lignes avec un nombre de colonnes différent");
+    ok(rows.slice(1).every(r => r.length === 8), "lignes avec un nombre de colonnes différent");
+    ok(rows.slice(1).every(r => (r[5] === "Payé" ? r[7] === "0" : r[7] === r[4])), "« Reste dû » faux (0 si payé, le montant sinon)");
     ok(rows.slice(1).every(r => /^\d{2}\/\d{2}\/\d{4}$/.test(r[0])), "échéances hors format JJ/MM/AAAA");
     // Payé : encaissé en 2026 (l'année du fichier) ; pas encore payé : pas de date d'encaissement, échéance en 2026.
     ok(rows.slice(1).every(r => (r[5] === "Payé" ? /^\d{2}\/\d{2}\/2026$/.test(r[1]) : r[1] === "" && /\/2026$/.test(r[0]))), "« Encaissé le » absent d'un paiement payé, ou présent sur un impayé");

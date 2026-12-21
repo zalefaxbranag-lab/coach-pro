@@ -5,14 +5,14 @@ import { html, useState } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtShort, fmtDM, fmtLong, dayKey, fmtAgo, isKey } from "../../lib/dates.js";
-import { eur, parseNum, num, joinFr, plural } from "../../lib/format.js";
-import { markPaid, addPayment, setBilling, renewForfait, syncBilling, awaitingInvite, daysOf, addNote, removeNote, todayOf, tzOf, updateClient, nutritionModeOf, coachTargetsOf, nutritionFor } from "../../engine/index.js";
-import { Button, IconButton, Status, ProgressBar, Field, Input, TextArea, Segmented, Choices, Stepper, Notice, List, ToggleRow } from "../../ui/components.js";
+import { eur, parseEuros, num, joinFr, plural } from "../../lib/format.js";
+import { editPayment, removePayment, addPayment, setBilling, renewForfait, syncBilling, awaitingInvite, daysOf, addNote, removeNote, editNote, todayOf, tzOf, coachTzOf, updateClient, nutritionModeOf, coachTargetsOf, nutritionFor, PAY_METHODS } from "../../engine/index.js";
+import { Button, IconButton, Status, ProgressBar, Field, Input, TextArea, Segmented, Choices, Stepper, Notice, List, ToggleRow, Chip, Chips } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
-import { useToast } from "../../ui/screen.js";
+import { useToast, useConfirm } from "../../ui/screen.js";
 import { FORMULA_LABEL, PAY_STATUS, deNom, queNom } from "./queue-logic.js";
-import { forfaitCount, FORFAIT_SOON_LEFT } from "./activity-data.js";
+import { forfaitCount, FORFAIT_SOON_LEFT, statusOf, isLate, payStatusText, PAY_METHOD_LABEL, methodPhrase, amountDoubt, cents } from "./activity-data.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -112,8 +112,19 @@ const domOf = key => Number(String(key).slice(8, 10));
 const dot = s => (/[.!?…]$/.test(s) ? s : `${s}.`);
 /** Séances du forfait (le compte de l'écran Activité) ; zéros hors forfait. @param {any} b */
 const forfaitNums = b => forfaitCount(b) || { total: 0, used: 0, left: 0, over: 0 };
-/** Montant saisi (« 59,90 ») en euros, de 0 à 100 000 ; sinon null. @param {string} s */
-const euros = s => { const n = parseNum(String(s).replace(/[\s€]/g, "")); return n !== null && Number.isFinite(n) && n >= 0 && n <= 100000 ? Math.round(n * 100) / 100 : null; };
+/**
+ * Montant saisi en euros, de 0 à 100 000 ; sinon null. « 1.500 » et « 1 500 » font 1 500 €, « 59,90 » 59,90 €,
+ * « 1e3 » est refusé (voir parseEuros). @param {string} s
+ */
+export const euros = s => { const n = parseEuros(s); return Number.isFinite(n) && n >= 0 && n <= 100000 ? n : null; };
+/** Aide sous un champ de montant : ce que l'app a compris (« Montant lu : 1 500 € »), ou l'erreur. @param {string} text */
+export function amountHelp(text) {
+  const t = String(text || "").trim();
+  if (!t) return { hint: null, error: null };
+  const n = euros(t);
+  if (n === null) return { hint: null, error: Number.isFinite(parseEuros(t)) ? "Au plus 100 000 €." : "Écris 1500 ou 59,90." };
+  return { hint: `Montant lu : ${eur(n)}`, error: null };
+}
 /** Montant dans un champ (« 59,9 »), vide s'il n'y en a pas. @param {unknown} v */
 const priceField = v => (typeof v === "number" && Number.isFinite(v) && v > 0 ? String(v).replace(".", ",") : "");
 
@@ -121,7 +132,7 @@ const priceField = v => (typeof v === "number" && Number.isFinite(v) && v > 0 ? 
  * Champ date du navigateur (« AAAA-MM-JJ »), même style et même hauteur que les autres champs.
  * @param {{ value: string, onInput: (v: string) => void, min?: string, max?: string, label: string }} p
  */
-function DateInput({ value, onInput, min, max, label }) {
+export function DateInput({ value, onInput, min, max, label }) {
   /** @param {any} e */
   const on = e => onInput(e.currentTarget.value);
   return html`<input class="input" type="date" value=${value} min=${min} max=${max} aria-label=${label} onInput=${on} onChange=${on} />`;
@@ -134,14 +145,17 @@ function DateInput({ value, onInput, min, max, label }) {
  * @param {{ w: World, client: Client, now: number }} props
  */
 export function ActivitySection({ w, client, now }) {
-  const toast = useToast();
   const [sheet, setSheet] = useState(/** @type {''|'paiement'|'formule'|'forfait'} */ (""));
+  const [edit, setEdit] = useState(/** @type {{id: string, mode: 'encaisser'|'modifier'}|null} */ (null));
   const b = client.billing || /** @type {any} */ ({ formula: "mensuel", price: 0, start: "", payments: [] });
   const first = client.firstName || "ton élève";
-  const pays = [...(b.payments || [])].sort((x, y) => (x.date < y.date ? 1 : x.date > y.date ? -1 : 0));
+  const pays = [...(b.payments || [])].filter(p => p && typeof p.id === "string" && isKey(p.date)).sort((x, y) => (x.date < y.date ? 1 : x.date > y.date ? -1 : 0));
   const per = b.formula === "mensuel" ? " par mois" : b.formula === "forfait" ? " le forfait" : " la séance";
   const f = forfaitCount(b);
-  const due = pays.filter(p => p.status !== "paye").reduce((s, p) => s + (Number.isFinite(p.amount) ? p.amount : 0), 0);
+  const ctoday = todayOf(client, now);
+  // Même règle que la file et l'écran Activité : en attente depuis plus de 7 jours, c'est en retard.
+  const due = pays.filter(p => p.status !== "paye").reduce((s, p) => s + cents(p.amount), 0) / 100;
+  const late = pays.filter(p => isLate(p, ctoday)).reduce((s, p) => s + cents(p.amount), 0) / 100;
   const closed = client.status === "termine";
   const next = !closed && b.price > 0 && isKey(b.nextDue) ? /** @type {string} */ (b.nextDue) : "";
   const waiting = !!next && awaitingInvite(client, daysOf(w, client.id));
@@ -158,25 +172,24 @@ export function ActivitySection({ w, client, now }) {
   const close = () => setSheet("");
   /** @param {''|'paiement'|'formule'|'forfait'} s */
   const open = s => { haptic("tap"); setSheet(s); };
-  /** @param {import("../../lib/types.js").Payment} p */
-  const paid = p => {
-    const t = Date.now();
-    const token = store.update(`Paiement ${deNom(first)} marqué payé`, x => markPaid(x, { clientId: client.id, paymentId: p.id }, t));
-    if (!token) return;
-    haptic("success");
-    toast(`${eur(p.amount)} marqués payés, encaissés aujourd'hui.`, { tone: "ok", undo: () => store.revert(token) });
+  /** @param {import("../../lib/types.js").Payment} p @param {'encaisser'|'modifier'} mode */
+  const openPay = (p, mode) => { haptic("tap"); setEdit({ id: p.id, mode }); };
+  const editing = edit ? pays.find(p => p.id === edit.id) || null : null;
+  /** Montant et échéance ; payé : le jour de l'encaissement et le mode s'il est noté. @param {import("../../lib/types.js").Payment} p */
+  const payLine = p => {
+    if (p.status !== "paye") return `${eur(p.amount)} · échéance ${fmtShort(p.date)}`;
+    const how = PAY_METHOD_LABEL[String(p.method)] || "";
+    const on = isKey(p.paidOn) && p.paidOn !== p.date ? `échéance ${fmtDM(p.date)} · encaissé le ${fmtDM(/** @type {string} */ (p.paidOn))}` : fmtShort(p.date);
+    return `${eur(p.amount)} · ${on}${how ? ` · ${how.toLowerCase()}` : ""}`;
   };
-  /** Montant et échéance ; payé un autre jour : aussi le jour de l'encaissement. @param {import("../../lib/types.js").Payment} p */
-  const payLine = p => (p.status !== "paye" ? `${eur(p.amount)} · échéance ${fmtShort(p.date)}`
-    : isKey(p.paidOn) && p.paidOn !== p.date ? `${eur(p.amount)} · échéance ${fmtDM(p.date)} · encaissé le ${fmtDM(/** @type {string} */ (p.paidOn))}`
-    : `${eur(p.amount)} · ${fmtShort(p.date)}`);
   return html`<div class="stack" style="--gap:14px">
     ${client.format === "hybride" && html`<${CoachDays} client=${client} />`}
     <div class="card pad flat stack" style="--gap:10px">
       <div class="between" style="align-items:flex-start">
         <div class="stack" style="--gap:2px"><span class="strong">${f ? `Forfait de ${plural(f.total, "séance")}` : FORMULA_LABEL[b.formula] || "Formule"}</span>
           <span class="small sub tnum">${b.price > 0 ? `${eur(b.price)}${per}` : "Tarif non renseigné"}${b.start ? ` · depuis le ${fmtShort(b.start)}` : ""}</span></div>
-        ${due > 0 ? html`<${Status} tone="warn" icon="clock" label=${`${eur(due)} à recevoir`} />`
+        ${late > 0 ? html`<${Status} tone="danger" icon="triangle-alert" label=${`${eur(late)} en retard`} />`
+          : due > 0 ? html`<${Status} tone="warn" icon="clock" label=${`${eur(due)} à recevoir`} />`
           : f && f.over > 0 ? html`<${Status} tone="warn" icon="triangle-alert" label="Forfait dépassé" />`
           : html`<${Status} tone="ok" icon="circle-check" label="À jour" />`}
       </div>
@@ -194,20 +207,27 @@ export function ActivitySection({ w, client, now }) {
     </div>
     <div class="between"><h3 class="ca-h4">Paiements</h3>
       <button type="button" class="btn ghost ca-tap" onClick=${() => open("paiement")}><${Icon} name="plus" />Ajouter un paiement</button></div>
-    ${pays.length ? html`<ul class="list plain">
+    ${pays.length ? html`<ul class="list plain ca-pays">
       ${pays.slice(0, 12).map(p => {
-        const st = PAY_STATUS[p.status] || PAY_STATUS.en_attente;
+        const st = PAY_STATUS[statusOf(p, ctoday)] || PAY_STATUS.en_attente;
+        const label = p.label || `Paiement du ${fmtShort(p.date)}`;
+        const status = payStatusText(p, ctoday);
         return html`<li key=${p.id} class="row ca-pay">
-          <span class="grow stack" style="--gap:2px"><span class="title clamp1">${p.label || `Paiement du ${fmtShort(p.date)}`}</span>
-            <span class="subline tnum">${payLine(p)}</span></span>
-          ${p.status === "paye" ? html`<${Status} tone=${st.tone} icon=${st.icon} label=${st.label} />`
-            : html`<span class="ca-paycol"><${Status} tone=${st.tone} icon=${st.icon} label=${st.label} />
-                <button type="button" class="btn secondary ca-tap" onClick=${() => paid(p)}>Marquer payé</button></span>`}
+          <button type="button" class="ca-pay-main" onClick=${() => openPay(p, "modifier")}
+              aria-label=${`${label}, ${eur(p.amount)}, ${status.toLowerCase()} : corriger ou supprimer`}>
+            <span class="grow stack" style="--gap:2px"><span class="title clamp1">${label}</span>
+              <span class="subline tnum">${payLine(p)}</span></span>
+            <${Status} tone=${st.tone} icon=${st.icon} label=${status} />
+            <${Icon} name="chevron-right" class="chev" />
+          </button>
+          ${p.status !== "paye" && html`<button type="button" class="btn secondary ca-tap ca-pay-act" onClick=${() => openPay(p, "encaisser")}>Marquer payé</button>`}
         </li>`;
       })}
-    </ul>` : html`<p class="small muted">Aucun paiement enregistré.</p>`}
+    </ul>
+    <p class="xs muted">Touche un paiement pour le corriger ou le supprimer.</p>` : html`<p class="small muted">Aucun paiement enregistré.</p>`}
     ${pays.length > 12 && html`<p class="xs muted">Les 12 derniers sur ${pays.length}. L'export CSV de l'écran Activité les donne tous, année par année.</p>`}
-    ${sheet === "paiement" && html`<${PaymentSheet} client=${client} now=${now} onClose=${close} />`}
+    ${editing && edit && html`<${PaySheet} key=${editing.id} w=${w} client=${client} payment=${editing} mode=${edit.mode} now=${now} onClose=${() => setEdit(null)} />`}
+    ${sheet === "paiement" && html`<${PaymentSheet} w=${w} client=${client} now=${now} onClose=${close} />`}
     ${sheet === "formule" && html`<${BillingSheet} client=${client} now=${now} onClose=${close} />`}
     ${sheet === "forfait" && html`<${RenewSheet} client=${client} now=${now} onClose=${close} />`}
   </div>`;
@@ -243,41 +263,170 @@ function CoachDays({ client }) {
   </div>`;
 }
 
+/** Jour du coach (celui des encaissements dans le moteur). @param {World} w @param {number} now */
+const coachDayOf = (w, now) => dayKey(now, coachTzOf(w));
+
+/**
+ * Jour et mode d'un encaissement : « Encaissé le » (aujourd'hui par défaut, un jour passé possible, jamais le futur)
+ * et le mode de règlement (facultatif ; toucher le mode choisi le retire).
+ * @param {{ paidOn: string, onPaidOn: (v: string) => void, method: string, onMethod: (v: string) => void, today: string }} p
+ */
+function PaidFields({ paidOn, onPaidOn, method, onMethod, today }) {
+  const ok = isKey(paidOn) && paidOn <= today;
+  return html`<${Field} label="Encaissé le" error=${ok ? null : "Choisis aujourd'hui ou un jour passé."}
+      hint=${ok ? (paidOn === today ? "Aujourd'hui." : `Le ${fmtLong(paidOn)}.`) : null}>
+      <${DateInput} value=${paidOn} onInput=${onPaidOn} max=${today} label="Encaissé le" />
+    <//>
+    <div class="field"><span class="label">Mode de règlement (facultatif)</span>
+      <div class="ca-methods"><${Chips} label="Mode de règlement">
+        ${PAY_METHODS.map(m => html`<${Chip} key=${m} pressed=${method === m} onClick=${() => { haptic("tick"); onMethod(method === m ? "" : m); }}>${PAY_METHOD_LABEL[m]}<//>`)}
+      <//></div>
+    </div>`;
+}
+
+/**
+ * Montant à vérifier avant d'enregistrer (au-delà de 3 fois le tarif) : true si le coach confirme, ou s'il n'y a
+ * rien à vérifier. @param {(o: any) => Promise<boolean>} confirm @param {number} n @param {any} billing
+ */
+async function amountOk(confirm, n, billing) {
+  const doubt = amountDoubt(n, billing);
+  if (!doubt) return true;
+  return confirm({ title: doubt, text: "Vérifie le montant : il compte dans tes revenus, tes seuils et ton export.", confirmLabel: `Oui, ${eur(n)}`, cancelLabel: "Corriger" });
+}
+
+/**
+ * Feuille d'un paiement de la fiche, de l'écran Activité ou de la file. « encaisser » (Marquer payé) : jour de
+ * l'encaissement (aujourd'hui par défaut) et mode de règlement, montant corrigeable. « modifier » (toucher une ligne,
+ * « Paiement du 21 déc. ») : montant, payé ou pas, encaissement, échéance, libellé, et « Supprimer ce paiement ».
+ * Montant au-delà de 3 fois le tarif : une question avant d'enregistrer. Tout est annulable.
+ * `andThen` : geste ajouté dans la même écriture (la carte de la file est réglée du même geste).
+ * @param {{ w: World, client: Client, payment: import("../../lib/types.js").Payment, mode?: 'encaisser'|'modifier', now: number,
+ *   onClose: () => void, onDone?: () => void, andThen?: (w: World, t: number) => World }} props
+ */
+export function PaySheet({ w, client, payment: p, mode = "modifier", now, onClose, onDone, andThen }) {
+  const toast = useToast();
+  const confirm = useConfirm();
+  const first = client.firstName || "ton élève";
+  const today = coachDayOf(w, now);
+  const cash = mode === "encaisser";
+  const [amount, setAmount] = useState(priceField(p.amount));
+  const [paid, setPaid] = useState(cash || p.status === "paye");
+  const [paidOn, setPaidOn] = useState(isKey(p.paidOn) && /** @type {string} */ (p.paidOn) <= today ? /** @type {string} */ (p.paidOn) : p.status === "paye" && p.date <= today ? p.date : today);
+  const [method, setMethod] = useState(/** @type {string} */ (p.method || ""));
+  const [due, setDue] = useState(p.date);
+  const [label, setLabel] = useState(p.label || "");
+  const [busy, setBusy] = useState(false);
+  const n = euros(amount);
+  const help = amountHelp(amount);
+  const ok = n !== null && n > 0 && (!paid || (isKey(paidOn) && paidOn <= today)) && isKey(due);
+  const save = async () => {
+    if (!ok || n === null || busy) return;
+    setBusy(true);
+    try {
+      if (n !== p.amount && !(await amountOk(confirm, n, client.billing))) return;
+      /** @type {any} */
+      const args = { clientId: client.id, paymentId: p.id, amount: n, date: due, label };
+      if (paid) Object.assign(args, { status: "paye", paidOn, method: method || null });
+      else args.status = p.status === "paye" ? "en_attente" : p.status;
+      const t = Date.now();
+      const token = store.update(cash ? `Paiement ${deNom(first)} marqué payé` : `Paiement ${deNom(first)} modifié`, x => {
+        const y = editPayment(x, args, t);
+        return y !== x && andThen ? andThen(y, t) : y;
+      });
+      if (!token) { toast(cash ? "Ce paiement est déjà noté comme payé." : "Rien n'a changé.", { tone: "info" }); onClose(); return; }
+      haptic("success");
+      const how = methodPhrase(method);
+      const when = paidOn === today ? "aujourd'hui" : `le ${fmtShort(paidOn)}`;
+      toast(cash || (paid && p.status !== "paye")
+        ? dot(`${eur(n)} ${deNom(first)} : payé ${when}${how ? ` ${how}` : ""}`)
+        : dot(`Paiement modifié : ${eur(n)}, ${paid ? `payé ${when}${how ? ` ${how}` : ""}` : "pas encore payé"}`), { tone: "ok", undo: () => store.revert(token) });
+      onClose();
+      if (onDone) onDone();
+    } finally { setBusy(false); }
+  };
+  const del = async () => {
+    const yes = await confirm({ title: `Supprimer ce paiement de ${eur(p.amount)} ?`, text: "Il sort de tes revenus et de l'export. Tu pourras annuler juste après.", confirmLabel: "Supprimer", danger: true });
+    if (!yes) return;
+    const token = store.update(`Paiement ${deNom(first)} supprimé`, x => removePayment(x, { clientId: client.id, paymentId: p.id }, Date.now()));
+    onClose();
+    if (!token) return;
+    haptic("tap");
+    toast(`Paiement de ${eur(p.amount)} supprimé.`, { undo: () => store.revert(token) });
+  };
+  const title = cash ? `Marquer payé : ${eur(p.amount)}` : `Paiement du ${fmtDM(p.date)}`;
+  return html`<${Sheet} open=${true} onClose=${onClose} title=${title}
+      footer=${html`<${Button} kind="secondary" onClick=${onClose}>Annuler<//><${Button} kind="primary" icon="check" disabled=${!ok} loading=${busy} onClick=${save}>${cash ? "Marquer payé" : "Enregistrer"}<//>`}>
+    <div class="stack ca-scope" style="--gap:14px">
+      <p class="small sub" style="margin:0">${p.label || "Paiement"} ${deNom(first)} · échéance ${fmtShort(p.date)} · ${payStatusText(p, todayOf(client, now)).toLowerCase()}.</p>
+      <${Field} label="Montant (€)" error=${help.error} hint=${help.hint}>
+        <${Input} value=${amount} onInput=${setAmount} inputMode="decimal" placeholder="60" label="Montant en euros" onEnter=${save} />
+      <//>
+      ${!cash && html`<div class="field"><span class="label">Statut</span>
+        <${Segmented} label="Statut" value=${paid ? "paye" : "attente"} onChange=${(/** @type {string} */ v) => setPaid(v === "paye")}
+          options=${[{ value: "paye", label: "Payé", icon: "circle-check" }, { value: "attente", label: "Pas encore payé", icon: "clock" }]} />
+      </div>`}
+      ${paid && html`<${PaidFields} paidOn=${paidOn} onPaidOn=${setPaidOn} method=${method} onMethod=${setMethod} today=${today} />`}
+      ${!cash && html`
+        <${Field} label="Échéance" hint=${isKey(due) ? `Le ${fmtLong(due)}.` : null} error=${isKey(due) ? null : "Choisis une date."}>
+          <${DateInput} value=${due} onInput=${setDue} label="Échéance" />
+        <//>
+        <${Field} label="Libellé">
+          <${Input} value=${label} onInput=${setLabel} placeholder="Abonnement de décembre…" maxLength=${80} label="Libellé du paiement" />
+        <//>
+        <div class="ca-pay-del"><button type="button" class="btn ghost ca-tap ca-danger-link" onClick=${del}><${Icon} name="trash-2" />Supprimer ce paiement</button></div>`}
+    </div>
+  <//>`;
+}
+
 /**
  * Feuille « Ajouter un paiement ». Échéance à venir (mensuel) : le paiement peut être daté de cette échéance (payé
- * d'avance) ; ce jour-là, rien de plus ne sera demandé. Déjà payé : encaissé aujourd'hui.
- * @param {{ client: Client, now: number, onClose: () => void }} props
+ * d'avance) ; ce jour-là, rien de plus ne sera demandé. Déjà payé : jour de l'encaissement (aujourd'hui par défaut) et
+ * mode de règlement. Montant au-delà de 3 fois le tarif : une question avant d'ajouter.
+ * @param {{ w: World, client: Client, now: number, onClose: () => void }} props
  */
-function PaymentSheet({ client, now, onClose }) {
+function PaymentSheet({ w, client, now, onClose }) {
   const toast = useToast();
+  const confirm = useConfirm();
   const b = client.billing || /** @type {any} */ ({});
   const today = todayOf(client, now);
+  const cday = coachDayOf(w, now);
   const ahead = client.status !== "termine" && isKey(b.nextDue) && b.nextDue > today ? /** @type {string} */ (b.nextDue) : "";
   const [amount, setAmount] = useState(priceField(b.price));
   const [status, setStatus] = useState(/** @type {'paye'|'en_attente'} */ ("paye"));
   const [when, setWhen] = useState(/** @type {'today'|'due'} */ ("today"));
   const [label, setLabel] = useState("");
+  const [paidOn, setPaidOn] = useState(cday);
+  const [method, setMethod] = useState("");
+  const [busy, setBusy] = useState(false);
   const n = euros(amount);
-  const ok = n !== null && n > 0;
+  const help = amountHelp(amount);
+  const ok = n !== null && n > 0 && (status !== "paye" || (isKey(paidOn) && paidOn <= cday));
   const first = client.firstName || "ton élève";
   const date = when === "due" && ahead ? ahead : undefined;
-  const save = () => {
-    if (!ok) return;
-    const t = Date.now();
-    const token = store.update(`Paiement ajouté pour ${first}`, x => addPayment(x, { clientId: client.id, amount: n, status, date, label: label.trim() || undefined }, t));
-    if (!token) { toast("Ce paiement n'a pas pu être ajouté.", { tone: "danger" }); return; }
-    haptic("success");
-    toast(dot(`Paiement de ${eur(/** @type {number} */ (n))} ajouté${date ? ` pour l'échéance du ${fmtDM(date)}` : ""}${status === "paye" ? ", encaissé aujourd'hui" : ""}`), { tone: "ok", undo: () => store.revert(token) });
-    onClose();
+  const save = async () => {
+    if (!ok || n === null || busy) return;
+    setBusy(true);
+    try {
+      if (!(await amountOk(confirm, n, b))) return;
+      const t = Date.now();
+      const args = { clientId: client.id, amount: n, status, date, label: label.trim() || undefined, ...(status === "paye" ? { paidOn, method: method || undefined } : {}) };
+      const token = store.update(`Paiement ajouté pour ${first}`, x => addPayment(x, args, t));
+      if (!token) { toast("Ce paiement n'a pas pu être ajouté.", { tone: "danger" }); return; }
+      haptic("success");
+      const how = methodPhrase(method);
+      const paidTxt = status === "paye" ? `, payé ${paidOn === cday ? "aujourd'hui" : `le ${fmtShort(paidOn)}`}${how ? ` ${how}` : ""}` : "";
+      toast(dot(`Paiement de ${eur(n)} ajouté${date ? ` pour l'échéance du ${fmtDM(date)}` : ""}${paidTxt}`), { tone: "ok", undo: () => store.revert(token) });
+      onClose();
+    } finally { setBusy(false); }
   };
   return html`<${Sheet} open=${true} onClose=${onClose} title="Ajouter un paiement"
-      footer=${html`<${Button} kind="secondary" onClick=${onClose}>Annuler<//><${Button} kind="primary" icon="check" disabled=${!ok} onClick=${save}>Ajouter<//>`}>
+      footer=${html`<${Button} kind="secondary" onClick=${onClose}>Annuler<//><${Button} kind="primary" icon="check" disabled=${!ok} loading=${busy} onClick=${save}>Ajouter<//>`}>
     <div class="stack ca-scope" style="--gap:14px">
-      <${Field} label="Montant (€)" error=${amount && !ok ? "Indique un montant, par exemple 60 ou 59,90." : null}>
+      <${Field} label="Montant (€)" error=${help.error} hint=${help.hint}>
         <${Input} value=${amount} onInput=${setAmount} inputMode="decimal" placeholder="60" label="Montant en euros" onEnter=${save} autoFocus=${true} />
       <//>
-      ${ahead && html`<div class="field"><span class="label">Date du paiement</span>
-        <${Segmented} label="Date du paiement" value=${when} onChange=${(/** @type {'today'|'due'} */ v) => setWhen(v)}
+      ${ahead && html`<div class="field"><span class="label">Échéance du paiement</span>
+        <${Segmented} label="Échéance du paiement" value=${when} onChange=${(/** @type {'today'|'due'} */ v) => setWhen(v)}
           options=${[{ value: "today", label: "Aujourd'hui" }, { value: "due", label: `Échéance du ${fmtDM(ahead)}` }]} />
       </div>`}
       <${Field} label="Libellé (facultatif)" hint=${date ? `Daté de l'échéance du ${fmtShort(date)} : ce jour-là, rien de plus ne sera demandé.` : dot(`Daté d'aujourd'hui, ${fmtShort(today)}`)}>
@@ -285,6 +434,7 @@ function PaymentSheet({ client, now, onClose }) {
       <//>
       <${Segmented} label="Statut" value=${status} onChange=${(/** @type {'paye'|'en_attente'} */ v) => setStatus(v)}
         options=${[{ value: "paye", label: "Déjà payé", icon: "circle-check" }, { value: "en_attente", label: "En attente", icon: "clock" }]} />
+      ${status === "paye" && html`<${PaidFields} paidOn=${paidOn} onPaidOn=${setPaidOn} method=${method} onMethod=${setMethod} today=${cday} />`}
     </div>
   <//>`;
 }
@@ -355,7 +505,7 @@ export function BillingSheet({ client, now, onClose }) {
         <${Segmented} label="Formule" value=${formula} onChange=${(/** @type {Formula} */ v) => setFormula(v)}
           options=${[{ value: "mensuel", label: "Mensuel" }, { value: "forfait", label: "Forfait" }, { value: "seance", label: "À la séance" }]} />
       </div>
-      <${Field} label=${priceLabel} error=${price && n === null ? "Indique un montant, par exemple 120 ou 59,90." : null}>
+      <${Field} label=${priceLabel} error=${amountHelp(price).error} hint=${amountHelp(price).hint}>
         <${Input} value=${price} onInput=${setPrice} inputMode="decimal" placeholder="120" label=${priceLabel.replace(" (€)", " en euros")} onEnter=${save} />
       <//>
       ${formula === "forfait" && html`
@@ -431,7 +581,7 @@ export function RenewSheet({ client, now, onClose }) {
       <p class="small sub" style="margin:0">${f0.total > 0 ? `${dot(`Forfait actuel : ${plural(f0.used, "séance faite", "séances faites")} sur ${f0.total}${isKey(b.start) ? `, depuis le ${fmtShort(b.start)}` : ""}${f0.over ? `, dont ${f0.over} au-delà` : ""}`)} ` : ""}Le nouveau commence aujourd'hui, ${fmtLong(today)}.</p>
       <div class="ca-log-f"><span class="small">Séances dans le nouveau forfait</span>
         <${Stepper} value=${total} onChange=${(/** @type {number|null} */ v) => setTotal(Math.max(1, Math.round(v || 1)))} min=${1} max=${100} step=${1} decimals=${0} label="Séances dans le nouveau forfait" /></div>
-      <${Field} label="Prix du forfait (€)" error=${price && !ok ? "Indique un montant, par exemple 450 ou 59,90." : null}>
+      <${Field} label="Prix du forfait (€)" error=${amountHelp(price).error} hint=${amountHelp(price).hint}>
         <${Input} value=${price} onInput=${setPrice} inputMode="decimal" placeholder="450" label="Prix du forfait en euros" onEnter=${save} />
       <//>
       <${List}>
@@ -450,14 +600,17 @@ export function RenewSheet({ client, now, onClose }) {
 }
 
 /**
- * Section « Notes » privées.
+ * Section « Notes » privées : ajouter, corriger (toucher une note : modification sur place, « modifiée le… »),
+ * supprimer. Tout est annulable.
  * @param {{ w: World, client: Client, now: number }} props
  */
 export function NotesSection({ client, now }) {
   const toast = useToast();
   const [text, setText] = useState("");
+  const [editing, setEditing] = useState(/** @type {{id: string, text: string}|null} */ (null));
   const first = client.firstName || "ton élève";
-  const notes = [...(client.notes || [])].sort((a, b) => b.at - a.at);
+  const tz = tzOf(client);
+  const notes = [...(client.notes || [])].filter(n => n && typeof n.id === "string").sort((a, b) => b.at - a.at);
   const add = () => {
     const t0 = text.trim();
     if (!t0) return;
@@ -468,12 +621,29 @@ export function NotesSection({ client, now }) {
     setText("");
     toast("Note ajoutée.", { tone: "ok", undo: () => store.revert(token) });
   };
+  const saveEdit = () => {
+    if (!editing) return;
+    const t0 = editing.text.trim();
+    if (!t0) return;
+    const t = Date.now();
+    const token = store.update(`Note modifiée (${first})`, x => editNote(x, { clientId: client.id, noteId: editing.id, text: t0 }, t));
+    setEditing(null);
+    if (!token) return;
+    haptic("success");
+    toast("Note modifiée.", { tone: "ok", undo: () => store.revert(token) });
+  };
   /** @param {import("../../lib/types.js").Note} n */
   const del = n => {
     const token = store.update(`Note supprimée (${first})`, x => removeNote(x, { clientId: client.id, noteId: n.id }, Date.now()));
     if (!token) return;
     haptic("tap");
+    setEditing(null);
     toast("Note supprimée.", { undo: () => store.revert(token) });
+  };
+  /** « lun. 21 déc. · il y a 2 h », « … · modifiée le 22 déc. » @param {import("../../lib/types.js").Note} n */
+  const when = n => {
+    const made = `${fmtShort(dayKey(n.at, tz))} · ${fmtAgo(n.at, now)}`;
+    return Number.isFinite(n.editedAt) ? `${made} · modifiée ${fmtAgo(/** @type {number} */ (n.editedAt), now) === "à l'instant" ? "à l'instant" : `le ${fmtDM(dayKey(/** @type {number} */ (n.editedAt), tz))}`}` : made;
   };
   return html`<div class="stack" style="--gap:12px">
     <p class="ca-private"><${Icon} name="lock" /><span>Visibles par toi seulement. ${first} ne les voit jamais, ton copilote non plus.</span></p>
@@ -482,13 +652,28 @@ export function NotesSection({ client, now }) {
       <div class="ca-row-acts"><${Button} kind="secondary" icon="plus" disabled=${!text.trim()} onClick=${add}>Ajouter la note<//></div>
     </div>
     ${notes.length ? html`<ul class="ca-notes">
-      ${notes.map(n => html`<li key=${n.id} class="ca-note-item">
-        <div class="grow stack" style="--gap:4px">
-          <span class="xs muted">${fmtShort(dayKey(n.at, tzOf(client)))} · ${fmtAgo(n.at, now)}</span>
-          <p class="small pre wrap-any">${n.text}</p>
-        </div>
-        <${IconButton} icon="trash-2" label="Supprimer cette note" onClick=${() => del(n)} />
-      </li>`)}
-    </ul>` : html`<p class="small muted">Aucune note pour l'instant.</p>`}
+      ${notes.map(n => editing && editing.id === n.id
+        ? html`<li key=${n.id} class="ca-note-item ca-note-edit">
+            <div class="grow stack" style="--gap:8px">
+              <span class="xs muted">${when(n)}</span>
+              <${TextArea} value=${editing.text} onInput=${(/** @type {string} */ v) => setEditing({ id: n.id, text: v })} rows=${4} autoFocus=${true}
+                label="Modifier la note" onSubmit=${saveEdit} />
+              <div class="ca-row-acts">
+                <${Button} kind="primary" icon="check" disabled=${!editing.text.trim() || editing.text.trim() === n.text} onClick=${saveEdit}>Enregistrer<//>
+                <button type="button" class="btn ghost ca-tap" onClick=${() => setEditing(null)}>Annuler</button>
+                <button type="button" class="btn ghost ca-tap ca-danger-link" onClick=${() => del(n)}><${Icon} name="trash-2" />Supprimer</button>
+              </div>
+            </div>
+          </li>`
+        : html`<li key=${n.id} class="ca-note-item">
+            <button type="button" class="ca-note-open grow stack" style="--gap:4px" aria-label=${`Modifier la note : ${n.text.slice(0, 60)}`}
+                onClick=${() => { haptic("tap"); setEditing({ id: n.id, text: n.text }); }}>
+              <span class="xs muted">${when(n)}</span>
+              <span class="small pre wrap-any">${n.text}</span>
+            </button>
+            <${IconButton} icon="trash-2" label="Supprimer cette note" onClick=${() => del(n)} />
+          </li>`)}
+    </ul>
+    <p class="xs muted">Touche une note pour la corriger.</p>` : html`<p class="small muted">Aucune note pour l'instant.</p>`}
   </div>`;
 }

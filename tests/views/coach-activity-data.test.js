@@ -6,7 +6,7 @@ import { tsAt } from "../../src/lib/dates.js";
 import { toCSV } from "../../src/lib/csv.js";
 import {
   addMonths, monthEnd, monthLabel, monthShort, frDate, isLate, statusOf, daysLate, forfaitOf, activityOf, paymentRows, slug, cents,
-  THRESHOLDS, projectionOf, aroundText, revenueBefore,
+  THRESHOLDS, projectionOf, aroundText, revenueBefore, payStatusText, amountDoubt, methodPhrase, paymentYears, sessionsDone,
 } from "../../src/views/coach/activity-data.js";
 
 const TZ = "Europe/Paris";
@@ -159,20 +159,21 @@ test("fin de mois : la période comparée est bornée (31 mars → 28 février)"
 
 test("export CSV : livre des recettes de l'année (échéance, encaissé le), triés, statut réel", () => {
   const rows = paymentRows(/** @type {any} */ (world()), NOW, "client");
-  assert.deepEqual(rows[0], ["Échéance", "Encaissé le", "Client", "Libellé", "Montant (€)", "Statut"]);
+  assert.deepEqual(rows[0], ["Échéance", "Encaissé le", "Client", "Libellé", "Montant (€)", "Statut", "Mode de règlement", "Reste dû (€)"]);
   assert.equal(rows.length, 1 + 8, "8 paiements en 2026 (celui d'Emma date de 2025)");
   // Paiements notés avant `paidOn` : encaissés à leur échéance.
-  assert.deepEqual(rows[1], ["01/10/2026", "01/10/2026", "Alice Aubert", "Paiement a10", 120, "Payé"]);
+  assert.deepEqual(rows[1], ["01/10/2026", "01/10/2026", "Alice Aubert", "Paiement a10", 120, "Payé", "", 0]);
   const late = rows.find(r => r[3] === "Paiement b12");
   assert.ok(late);
   assert.equal(late[1], "", "pas encore encaissé : pas de date d'encaissement");
   assert.equal(late[5], "En retard");
+  assert.equal(late[7], late[4], "reste dû : tout le montant");
   const waiting = rows.find(r => r[3] === "Paiement d2");
   assert.ok(waiting);
   assert.equal(waiting[5], "En attente");
   const csv = toCSV(rows);
-  assert.ok(csv.startsWith("\ufeffÉchéance;Encaissé le;Client;Libellé;Montant (€);Statut\r\n"), "BOM, « ; », fin de ligne Excel");
-  assert.ok(csv.includes("01/10/2026;01/10/2026;Alice Aubert;Paiement a10;120;Payé"));
+  assert.ok(csv.startsWith("\ufeffÉchéance;Encaissé le;Client;Libellé;Montant (€);Statut;Mode de règlement;Reste dû (€)\r\n"), "BOM, « ; », fin de ligne Excel");
+  assert.ok(csv.includes("01/10/2026;01/10/2026;Alice Aubert;Paiement a10;120;Payé;;0"));
 });
 
 test("encaissé : compté au jour de l'encaissement (paidOn), l'attendu et les retards restent sur l'échéance", () => {
@@ -194,7 +195,7 @@ test("encaissé : compté au jour de l'encaissement (paidOn), l'attendu et les r
   assert.deepEqual(after.late.map(l => l.payment.id), ["b12", "d2"], "Thomas n'est plus en retard");
   // Livre des recettes : dans 2027 (encaissement), plus dans 2026 (échéance).
   const r27 = paymentRows(n, now).find(r => r[3] === "Paiement t12");
-  assert.deepEqual(r27, ["24/12/2026", "05/01/2027", "Thomas Roy", "Paiement t12", 150, "Payé"]);
+  assert.deepEqual(r27, ["24/12/2026", "05/01/2027", "Thomas Roy", "Paiement t12", 150, "Payé", "", 0]);
   assert.equal(paymentRows(n, tsAt("2026-12-31", 12, 0, TZ)).some(r => r[3] === "Paiement t12"), false, "encaissé en 2027 : pas dans 2026");
   assert.ok(paymentRows(w, tsAt("2026-12-31", 12, 0, TZ)).some(r => r[3] === "Paiement t12"), "pas encore payé : dans l'année de son échéance");
 });
@@ -210,7 +211,7 @@ test("encaissé d'avance ou en retard : le mois de l'encaissement, pas celui de 
   assert.equal(a.paidPrev, 66000, "du 1er au 20 novembre : le 28 novembre n'y est pas");
   assert.equal(a.expected, 14000, "Farid a payé d'avance : reste Bruno (90 €) et David (50 €)");
   const rows = paymentRows(w, NOW);
-  assert.deepEqual(rows.find(r => r[3] === "Paiement f12"), ["28/12/2026", "20/12/2026", "Farid Fort", "Paiement f12", 100, "Payé"]);
+  assert.deepEqual(rows.find(r => r[3] === "Paiement f12"), ["28/12/2026", "20/12/2026", "Farid Fort", "Paiement f12", 100, "Payé", "", 0]);
   // Tri par jour d'encaissement (sinon par échéance) : le paiement d'Alice du 1er décembre se range au 28 novembre.
   assert.deepEqual(rows.slice(1, 6).map(r => r[3]), ["Paiement a10", "Paiement a11", "Paiement b11", "Paiement c11", "Paiement a12"]);
   const days = rows.slice(1).map(r => (r[1] || r[0]).toString().split("/").reverse().join("-"));
@@ -283,20 +284,29 @@ test("projection : rythme des mois pleins, fin d'année, seuil atteint ou non", 
   // Démo : 21 000 € avant l'app, 9 390 € notés depuis fin septembre ; octobre et novembre sont les mois pleins.
   const months = new Map([["2026-09", 187500], ["2026-10", 269500], ["2026-11", 351000], ["2026-12", 131000]]);
   const total = 2100000 + 939000;
-  const p = projectionOf(months, "2026-09", "2026-12", "2026-12-20", total, ths(total));
+  // Attendu en décembre : 1 620 €, dont 150 € en retard (pas comptés).
+  const p = projectionOf(months, "2026-09", "2026-12", "2026-12-20", total, ths(total), 147000);
   assert.ok(p);
   assert.equal(p.perMonth, 310250, "≈ 3 100 €/mois (octobre, novembre ; septembre commencé en cours de mois)");
   assert.equal(p.months, 2);
   assert.equal(p.target?.id, "tva");
   assert.equal(p.reachOn, null, "pas atteint d'ici le 31 décembre");
-  assert.equal(Math.round(p.endOfYear / 10000) * 100, 31500, "environ 31 500 € fin 2026");
+  assert.equal(p.endOfYear, total + 147000, "décembre : encaissé + attendu, sans rythme inventé");
+  assert.equal(Math.round(p.endOfYear / 10000) * 100, 31900, "environ 31 900 € fin 2026 si tout ce qui est attendu est payé");
+  assert.equal(p.later, false, "plus de mois plein d'ici la fin de l'année");
+  assert.ok(p.endOfYear >= total, "jamais moins que l'encaissé");
   assert.equal(p.nextYear, 3723000, "environ 37 200 € sur 2027");
   assert.equal(p.reachNextOn, null, "sous la franchise en 2027");
   // Rythme plus soutenu en septembre : seuil atteint dans l'année.
-  const q = projectionOf(new Map([["2026-06", 400000], ["2026-07", 400000], ["2026-08", 400000]]), "2026-01", "2026-09", "2026-09-15", 3000000, ths(3000000));
+  // Septembre : ce qui est attendu d'ici le 30 (4 000 €), puis le rythme à partir d'octobre.
+  const q = projectionOf(new Map([["2026-06", 400000], ["2026-07", 400000], ["2026-08", 400000]]), "2026-01", "2026-09", "2026-09-15", 3000000, ths(3000000), 400000);
   assert.ok(q);
-  assert.equal(q.reachOn, "2026-11-12", "750 € de plus par jour : 58 jours après le 15 septembre");
-  assert.equal(aroundText(/** @type {string} */ (q.reachOn), "2026"), "mi-novembre");
+  assert.equal(q.later, true);
+  assert.equal(q.reachOn, "2026-10-27", "reste 3 500 € après septembre, à 131,5 € par jour : 27 jours après le 30 septembre");
+  assert.equal(aroundText(/** @type {string} */ (q.reachOn), "2026"), "fin octobre");
+  // Déjà assez avec ce qui est attendu ce mois-ci : atteint fin septembre.
+  const r0 = projectionOf(new Map([["2026-06", 400000], ["2026-07", 400000], ["2026-08", 400000]]), "2026-01", "2026-09", "2026-09-15", 3500000, ths(3500000), 300000);
+  assert.equal(r0?.reachOn, "2026-09-30");
   // Pas un mois plein de recul : pas de projection (rien d'inventé).
   assert.equal(projectionOf(new Map([["2026-12", 50000]]), "2026-12", "2026-12", "2026-12-20", 50000, ths(50000)), null);
   assert.equal(projectionOf(new Map(), "", "2026-12", "2026-12-20", 0, ths(0)), null);
@@ -305,4 +315,62 @@ test("projection : rythme des mois pleins, fin d'année, seuil atteint ou non", 
   // Les deux seuils dépassés : plus de cible.
   const r = projectionOf(months, "2026-09", "2026-12", "2026-12-20", 9000000, ths(9000000));
   assert.equal(r?.target, null);
+});
+
+test("statut d'un paiement en mots, le même partout : « En retard de 15 jours », jamais le statut enregistré seul", () => {
+  const p = pay("b12", "2026-12-05", 90, "en_attente");
+  assert.equal(payStatusText(p, TODAY), "En retard de 15 jours", "en attente depuis plus de 7 jours");
+  assert.equal(payStatusText(pay("x", "2026-12-18", 90, "en_attente"), TODAY), "En attente");
+  assert.equal(payStatusText(pay("y", "2026-12-19", 90, "en_retard"), TODAY), "En retard de 1 jour");
+  assert.equal(payStatusText(pay("z", "2026-12-01", 90), TODAY), "Payé");
+});
+
+test("garde-fou : un montant au-delà de 3 fois le tarif demande une confirmation", () => {
+  assert.equal(amountDoubt(150, { formula: "mensuel", price: 150 }), "");
+  assert.equal(amountDoubt(450, { formula: "mensuel", price: 150 }), "", "3 mois d'un coup : plausible");
+  const sp = (/** @type {string} */ t) => t.replace(/[\u00a0\u202f]/g, " ");
+  assert.equal(sp(amountDoubt(1500, { formula: "mensuel", price: 150 })), "1 500 € pour un tarif de 150 € par mois : c'est bien ça ?");
+  assert.match(sp(amountDoubt(4500, { formula: "forfait", price: 450 })), /tarif de 450 € le forfait/);
+  assert.equal(amountDoubt(900, { formula: "seance", price: 0 }), "", "sans tarif : jusqu'à 1 000 €");
+  assert.match(sp(amountDoubt(100000, null)), /^100 000 € pour un seul paiement/);
+  assert.equal(amountDoubt(NaN, { price: 150 }), "");
+  assert.deepEqual(["virement", "especes", "cheque", "carte", "autre", undefined].map(methodPhrase), ["par virement", "en espèces", "par chèque", "par carte", "", ""]);
+});
+
+test("export : année choisie, tout, impayés des années d'avant, mode de règlement et reste dû", () => {
+  const w = /** @type {any} */ (world());
+  // Bruno a encore une échéance impayée de 2025 ; Alice a payé en espèces.
+  w.clients[1].billing.payments.push(pay("b25", "2025-12-05", 90, "en_attente"));
+  w.clients[0].billing.payments[2] = { ...pay("a12", "2026-12-01", 120), paidOn: "2026-12-02", method: "especes" };
+  assert.deepEqual(paymentYears(w, NOW), ["2026", "2025"]);
+  const y26 = paymentRows(w, NOW, "élève", { year: "2026" });
+  assert.equal(y26.some(r => r[3] === "Paiement b25"), false, "sans les impayés d'avant");
+  const withOld = paymentRows(w, NOW, "élève", { year: "2026", unpaidBefore: true });
+  const old = withOld.find(r => r[3] === "Paiement b25");
+  assert.deepEqual(old, ["05/12/2025", "", "Bruno Bel", "Paiement b25", 90, "En retard", "", 90], "l'impayé de 2025 reste dans l'export 2026");
+  assert.deepEqual(withOld.find(r => r[3] === "Paiement a12"), ["01/12/2026", "02/12/2026", "Alice Aubert", "Paiement a12", 120, "Payé", "Espèces", 0]);
+  const y25 = paymentRows(w, NOW, "élève", { year: "2025" });
+  assert.deepEqual(y25.slice(1).map(r => r[3]).sort(), ["Paiement b25", "Paiement e1"]);
+  const all = paymentRows(w, NOW, "élève", { year: "tout" });
+  assert.equal(all.length, 1 + 10, "tout : les 10 paiements, toutes années");
+  // Janvier 2027 : l'export de l'année en cours garde ce qui reste dû de 2026 (cochée par défaut dans la feuille).
+  const jan = tsAt("2027-01-06", 10, 0, TZ);
+  const j27 = paymentRows(w, jan, "élève", { unpaidBefore: true });
+  assert.ok(j27.some(r => r[3] === "Paiement b12" && r[7] === 90), "l'impayé de décembre 2026 est dans le fichier de janvier 2027");
+  assert.equal(paymentRows(w, jan, "élève").some(r => r[3] === "Paiement b12"), false);
+});
+
+test("par élève : retard en euros, prochaine échéance due, pause et fin sans échéance ; séances avec le coach", () => {
+  const w = /** @type {any} */ (world());
+  w.clients[0].status = "en_pause";
+  w.clients[0].pausedUntil = "2027-01-05";
+  const a = activityOf(w, NOW);
+  const row = (/** @type {string} */ id) => /** @type {any} */ (a.rows.find(r => r.client.id === id));
+  assert.equal(row("b").lateSum, 9000, "Bruno : 90 € en retard");
+  assert.equal(row("d").owed?.id, "d2", "David : séance du 18 à recevoir, pas en retard");
+  assert.equal(row("a").nextDue, null, "en pause : pas d'échéance affichée");
+  assert.equal(row("a").owed, null);
+  w.days.a["2026-12-02"].sessions[0].by = "coach";
+  assert.equal(sessionsDone(w, "2026-12-01", TODAY, undefined, true), 1);
+  assert.equal(activityOf(w, NOW).sessionsWithMe, 1);
 });

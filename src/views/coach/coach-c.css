@@ -111,9 +111,6 @@
 .cc-rule-text { margin: 0; color: var(--text-2); line-height: 1.45; }
 .cc-rule-step { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; color: var(--text-2); }
 .cc-rule-sub { display: flex; flex-direction: column; gap: 8px; color: var(--text-2); }
-.cc-reply { display: flex; align-items: center; gap: 10px; }
-.cc-reply-pre { flex: none; color: var(--text-2); }
-.cc-reply .input { flex: 1; min-width: 0; }
 .cc-rule .chips { flex-wrap: wrap; overflow: visible; }
 .cc-version { text-align: center; margin: 16px 0 0; }
 .cc-plans { display: grid; gap: 10px; }
@@ -201,3 +198,5 @@
   .demo-top.with-live .dr-more, .demo-top.with-live .demo-ribbon > i, .demo-top.with-live .demo-ribbon > .ico { display: none; }
   .demo-top.with-live .live-pill .lp-text { white-space: normal; text-wrap: balance; line-height: 1.15; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 }
+/* Activité › Par élève : les filtres passent à la ligne plutôt que de sortir de l'écran (compteurs toujours visibles). */
+.cc-act .chips { flex-wrap: wrap; overflow: visible; }

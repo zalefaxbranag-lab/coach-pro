@@ -6,19 +6,19 @@ import { html, useState, useMemo, useSeeded } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { store, useWorld, useNow, logError } from "../../lib/store.js";
 import * as E from "../../engine/index.js";
-import { eur, plural, cap, num, parseNum } from "../../lib/format.js";
-import { fmtDM, fmtDayRel, fmtAgo } from "../../lib/dates.js";
+import { eur, plural, cap, num, parseEuros } from "../../lib/format.js";
+import { fmtDM, fmtDayRel, fmtAgo, dayKey } from "../../lib/dates.js";
 import { toCSV, saveText } from "../../lib/csv.js";
 import { haptic } from "../../lib/haptics.js";
 import { APP_NAME } from "../../config.js";
-import { PageHead, SectionHead, Card, Stat, Button, Avatar, Status, Chip, Chips, List, Row, Notice, Empty, ProgressBar, Field, Input } from "../../ui/components.js";
+import { PageHead, SectionHead, Card, Stat, Button, Avatar, Status, Chip, Chips, List, Row, Notice, Empty, ProgressBar, Field, Input, Segmented, ToggleRow } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
-import { activityOf, paymentRows, monthLabel, monthShort, monthName, slug, nb, aroundText } from "./activity-data.js";
+import { activityOf, paymentRows, paymentYears, monthLabel, monthShort, monthName, slug, nb, aroundText } from "./activity-data.js";
 import { RevenueChart } from "./activity-chart.js";
 import { RemindSheet, remindersSent } from "./activity-remind.js";
-import { RenewSheet } from "./client-admin.js";
+import { RenewSheet, PaySheet } from "./client-admin.js";
 
 /** « 8 déc. », « 1er déc. » @param {string} key */
 const dm = key => fmtDM(key).replace(/^1 /, "1er ");
@@ -55,19 +55,32 @@ function priceText(r) {
 }
 /** Garde un nombre avec son unité sur la même ligne (« 150 €/mois », « 8 déc. »). @param {string} s */
 const keep = s => s.replace(/(\d) (?=[€\p{L}])/gu, "$1\u00a0");
-/** Échéance d'une ligne : un retard prime sur la prochaine échéance. @param {ClientRow} r @param {string} today */
+/**
+ * Suivi en pause ou terminé, en mots : « En pause jusqu'au 5 janv. », « En pause », « Terminé le 21 déc. »,
+ * « Terminé » ; "" pour un suivi actif. @param {Client} c
+ */
+export function followText(c) {
+  if (c.status === "en_pause") return c.pausedUntil ? `En pause jusqu'au ${dm(c.pausedUntil)}` : "En pause";
+  if (c.status === "termine") return Number.isFinite(c.endedAt) ? `Terminé le ${dm(dayKey(/** @type {number} */ (c.endedAt), c.timezone || "Europe/Paris"))}` : "Terminé";
+  return "";
+}
+/** Échéance d'une ligne : un retard prime sur la prochaine échéance ; en pause ou terminé, on le dit. @param {ClientRow} r @param {string} today */
 function dueText(r, today) {
   if (r.late.length) return keep(`Impayé depuis le ${dm(r.late[0].payment.date)}`);
+  const follow = followText(r.client);
+  if (follow) return keep(follow);
   if (r.nextDue) return keep(cap(rel(r.nextDue, today)));
   return r.formula === "seance" ? "À chaque séance" : r.formula === "forfait" ? "Au renouvellement" : "Non prévue";
 }
 /** Ligne courte pour le téléphone : « 150 €/mois · échéance dim. 27 déc. ». @param {ClientRow} r @param {string} today */
 function rowSub(r, today) {
   const price = r.price == null ? "prix non renseigné" : eur(r.price);
-  if (r.formula === "forfait") return keep(`Forfait · ${price}${r.forfait ? ` · ${r.forfait.used}/${r.forfait.total} séances` : ""}`);
-  if (r.formula === "seance") return keep(`À la séance · ${price}`);
-  if (r.formula !== "mensuel") return "Formule non renseignée";
-  const due = r.late.length ? `impayé depuis le ${dm(r.late[0].payment.date)}` : r.nextDue ? `échéance ${rel(r.nextDue, today)}` : "";
+  const follow = followText(r.client);
+  const tail = follow ? ` · ${follow.toLowerCase()}` : "";
+  if (r.formula === "forfait") return keep(`Forfait · ${price}${r.forfait ? ` · ${r.forfait.used}/${r.forfait.total} séances` : ""}${tail}`);
+  if (r.formula === "seance") return keep(`À la séance · ${price}${tail}`);
+  if (r.formula !== "mensuel") return keep(`Formule non renseignée${tail}`);
+  const due = r.late.length ? `impayé depuis le ${dm(r.late[0].payment.date)}` : follow ? follow.toLowerCase() : r.nextDue ? `échéance ${rel(r.nextDue, today)}` : "";
   return keep(`${r.price == null ? price : `${price}/mois`}${due ? ` · ${due}` : ""}`);
 }
 /** @param {ClientRow} r */
@@ -75,11 +88,14 @@ function sessionsText(r) {
   if (r.forfait) return `${r.forfait.used}/${r.forfait.total}`;
   return `${r.monthSessions} ce mois`;
 }
-/** Statut du dernier paiement (icône + mot). @param {{ r: ClientRow }} p */
-function PayStatus({ r }) {
-  if (r.status === "en_retard") return html`<${Status} tone="danger" icon="triangle-alert" label="En retard" />`;
-  if (r.status === "en_attente") return html`<${Status} tone="neutral" icon="clock" label="En attente" />`;
-  if (r.status === "paye") return html`<${Status} tone="ok" label="Payé" />`;
+/**
+ * Où en sont ses paiements (icône + mot) : « 150 € en retard » (rouge), « Échéance sam. 26 » (neutre) pour ce qui est
+ * dû sans être en retard, sinon « À jour » (vert). @param {{ r: ClientRow, today: string }} p
+ */
+function PayStatus({ r, today }) {
+  if (r.late.length) return html`<${Status} tone="danger" icon="triangle-alert" label=${keep(`${eur(r.lateSum / 100)} en retard`)} />`;
+  if (r.owed) return html`<${Status} tone="neutral" icon="clock" label=${keep(`Échéance ${rel(r.owed.date, today)}`)} />`;
+  if (r.status === "paye") return html`<${Status} tone="ok" label="À jour" />`;
   return html`<span class="xs muted">Aucun paiement</span>`;
 }
 
@@ -93,7 +109,8 @@ export function ActivityView({ base }) {
   const [remind, setRemind] = useState(/** @type {RemindTarget|null} */ (null));
   const [renew, setRenew] = useState(/** @type {string|null} */ (null));
   const [beforeOpen, setBeforeOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [paying, setPaying] = useState(/** @type {{clientId: string, paymentId: string}|null} */ (null));
   const a = activityOf(w, now);
   const sent = useMemo(() => (a.late.length ? remindersSent(w, now) : {}), [w, now, a.late.length]);
   const word = w.coach?.word || "élève";
@@ -101,36 +118,18 @@ export function ActivityView({ base }) {
   /** @param {Client} c */
   const open = c => nav.go(`${base}/eleve/${encodeURIComponent(c.id)}`);
 
-  /** @param {LateItem} item */
-  const markPaid = item => {
-    const t = Date.now();
-    const c = item.client, p = item.payment;
-    const token = store.update(`Paiement de ${c.firstName} marqué payé`, x => E.markPaid(x, { clientId: c.id, paymentId: p.id }, t));
-    if (!token) { toast("Ce paiement est déjà noté comme payé.", { tone: "info" }); return; }
-    haptic("success");
-    toast(nb(`${eur(p.amount)} de ${c.firstName} : payé, encaissé aujourd'hui.`), { tone: "ok", undo: () => store.revert(token) });
-  };
-
-  const exportCsv = async () => {
-    if (busy) return;
-    setBusy(true);
-    try {
-      const rows = paymentRows(store.get(), Date.now(), word);
-      const res = await saveText(`${slug(APP_NAME)}-paiements-${a.year}.csv`, toCSV(rows));
-      if (res !== "annule") { haptic("success"); toast(rows.length > 1 ? "Fichier prêt." : "Fichier prêt (aucun paiement cette année).", { tone: "ok", icon: "download" }); }
-    } catch (e) {
-      logError("export-csv", e);
-      toast("L'export n'a pas pu se faire. Réessaie.", { tone: "danger" });
-    } finally { setBusy(false); }
-  };
+  /** « Marquer payé » : jour de l'encaissement et mode de règlement d'abord (feuille). @param {LateItem} item */
+  const markPaid = item => { haptic("tap"); setPaying({ clientId: item.client.id, paymentId: item.payment.id }); };
+  const payClient = paying ? E.clientOf(w, paying.clientId) : null;
+  const payment = payClient && payClient.billing ? (payClient.billing.payments || []).find(p => p && p.id === paying?.paymentId) || null : null;
 
   const todoCount = a.late.length + a.forfaits.length;
   const renewing = renew ? E.clientOf(w, renew) : null;
   const rows = filter === "retard" ? a.rows.filter(r => r.late.length) : filter === "forfaits" ? a.rows.filter(r => r.forfaitSoon) : a.rows;
   return html`<div class="scroll"><div class="page wide cc-act">
     <${PageHead} eyebrow=${monthLabel(a.ym)} title="Activité"
-      right=${html`<${Button} kind="secondary" size="s" icon="download" loading=${busy} onClick=${exportCsv}
-        label="Exporter les paiements de l'année (CSV)">Exporter (CSV)<//>`} />
+      right=${html`<${Button} kind="secondary" size="s" icon="download" class="cc-export" onClick=${() => { haptic("tap"); setExportOpen(true); }}
+        label="Exporter les paiements (CSV)">Exporter (CSV)<//>`} />
 
     <${Kpis} a=${a} words=${words} />
 
@@ -181,7 +180,9 @@ export function ActivityView({ base }) {
     </section>
     <${RemindSheet} target=${remind} onClose=${() => setRemind(null)} />
     ${renewing && html`<${RenewSheet} client=${renewing} now=${now} onClose=${() => setRenew(null)} />`}
+    ${payClient && payment && html`<${PaySheet} key=${payment.id} w=${w} client=${payClient} payment=${payment} mode="encaisser" now=${now} onClose=${() => setPaying(null)} />`}
     <${BeforeSheet} open=${beforeOpen} year=${a.year} before=${a.before} onClose=${() => setBeforeOpen(false)} />
+    <${ExportSheet} open=${exportOpen} year=${a.year} word=${word} onClose=${() => setExportOpen(false)} />
   </div></div>`;
 }
 
@@ -207,8 +208,8 @@ function BeforeSheet({ open, year, before, onClose }) {
   const save = () => {
     const t = text.trim();
     if (!t) { if (before > 0) commit(null); else onClose(); return; }
-    const v = parseNum(t.replace(/\s|€/g, ""));
-    if (!Number.isFinite(v) || v < 0 || v > 1000000) { setError("Indique un montant en euros, entre 0 et 1 000 000."); return; }
+    const v = parseEuros(t);
+    if (!Number.isFinite(v) || v < 0 || v > 1000000) { setError("Écris un montant comme 21000 ou 21 000, entre 0 et 1 000 000 €."); return; }
     commit(Math.round(v * 100) / 100);
   };
   return html`<${Sheet} open=${open} onClose=${onClose} title=${title}
@@ -220,6 +221,53 @@ function BeforeSheet({ open, year, before, onClose }) {
       <${Field} label="Montant en euros" error=${error} hint="Ton comptable ou ton relevé URSSAF te le donne.">
         <${Input} value=${text} onInput=${v => { setText(v); if (error) setError(""); }} inputMode="decimal" placeholder="21 000" label="Montant en euros" onEnter=${save} autoFocus=${true} />
       <//>
+    </div>
+  <//>`;
+}
+
+/**
+ * « Exporter les paiements » : quelle année (l'année en cours, les années d'avant, ou tout), et les impayés des années
+ * d'avant (cochés par défaut : ce qui reste dû ne disparaît jamais d'un export au 1er janvier). Livre des recettes en
+ * CSV, Excel français (voir paymentRows) ; nom du fichier : « elan-paiements-2026.csv ».
+ * @param {{ open: boolean, year: string, word: string, onClose: () => void }} p
+ */
+function ExportSheet({ open, year, word, onClose }) {
+  const toast = useToast();
+  const [pick, setPick] = useSeeded(open, () => year);
+  const [unpaid, setUnpaid] = useSeeded(open, () => true);
+  const [busy, setBusy] = useState(false);
+  const w = store.get();
+  const years = open ? paymentYears(w, Date.now()) : [year];
+  const options = [...years.slice(0, 3).map(y => ({ value: y, label: y })), { value: "tout", label: "Tout" }];
+  const older = pick !== "tout" && paymentRows(w, Date.now(), word, { year: pick, unpaidBefore: true }).length > paymentRows(w, Date.now(), word, { year: pick }).length;
+  const run = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const rows = paymentRows(store.get(), Date.now(), word, { year: pick, unpaidBefore: unpaid });
+      const res = await saveText(`${slug(APP_NAME)}-paiements-${pick}.csv`, toCSV(rows));
+      if (res !== "annule") {
+        haptic("success");
+        toast(rows.length > 1 ? "Fichier prêt." : `Fichier prêt (aucun paiement ${pick === "tout" ? "noté" : `en ${pick}`}).`, { tone: "ok", icon: "download" });
+        onClose();
+      }
+    } catch (e) {
+      logError("export-csv", e);
+      toast("L'export n'a pas pu se faire. Réessaie.", { tone: "danger" });
+    } finally { setBusy(false); }
+  };
+  return html`<${Sheet} open=${open} onClose=${onClose} title="Exporter les paiements"
+    footer=${html`<${Button} kind="secondary" onClick=${onClose}>Annuler<//>
+      <${Button} kind="primary" icon="download" loading=${busy} onClick=${run} label="Exporter les paiements de l'année (CSV)">Exporter (CSV)<//>`}>
+    <div class="stack" style="--gap:14px">
+      <div class="field"><span class="label">Quelle année ?</span>
+        <${Segmented} label="Année de l'export" value=${pick} onChange=${(/** @type {string} */ v) => setPick(v)} options=${options} />
+      </div>
+      ${pick !== "tout" && html`<${List}>
+        <${ToggleRow} icon="triangle-alert" tone="warn" title="Impayés d'avant" checked=${unpaid} onChange=${setUnpaid}
+          sub=${older ? `Ce qui reste dû d'avant ${pick}, avec son échéance.` : `Aucun impayé avant ${pick}.`} />
+      <//>`}
+      <p class="small sub" style="margin:0">${nb("Un paiement compte l'année où tu l'as encaissé ; un impayé, celle de son échéance. Colonnes : échéance, encaissé le, montant, statut, mode de règlement, reste dû.")}</p>
     </div>
   <//>`;
 }
@@ -238,7 +286,8 @@ function Kpis({ a, words }) {
       <${Card} class="cc-kpi"><${Stat} k="Encaissé ce mois" v=${money(a.paidMonth)} delta=${paid.delta} dir=${paid.dir} /><//>
       <${Card} class="cc-kpi"><${Stat} k="Attendu ce mois" v=${money(a.expected)} sub=${expectedSub} /><//>
       <${Card} class="cc-kpi"><${Stat} k=${`${cap(words)} actifs`} v=${num(a.active, 0)} delta=${act.delta} dir=${act.dir} /><//>
-      <${Card} class="cc-kpi"><${Stat} k="Séances réalisées" v=${num(a.sessions, 0)} delta=${ses.delta} dir=${ses.dir} /><//>
+      <${Card} class="cc-kpi"><${Stat} k=${`Séances faites par tes ${words}`} v=${num(a.sessions, 0)} delta=${ses.delta} dir=${ses.dir}
+        sub=${a.sessionsWithMe > 0 ? `dont ${a.sessionsWithMe} avec toi, en présentiel` : null} /><//>
     </div>
     <p class="xs muted cc-foot">Comparaisons avec ${periodText(a.prevTo)}.</p>
   </div>`;
@@ -257,8 +306,8 @@ function LateCard({ item, sentAt, now, onOpen, onPaid, onRemind }) {
         <${Avatar} person=${c} />
         <span class="grow stack" style="--gap:4px">
           <span class="strong clamp1">${name}</span>
-          <span class="cc-todo-line"><${Status} tone="danger" icon="triangle-alert" label="En retard" />
-            <span class="small muted">de ${plural(item.daysLate, "jour")} · échéance du ${dm(p.date)}</span></span>
+          <span class="cc-todo-line"><${Status} tone="danger" icon="triangle-alert" label=${`En retard de ${plural(item.daysLate, "jour")}`} />
+            <span class="small muted">échéance du ${dm(p.date)}</span></span>
           ${sentAt && html`<span class="small muted cc-sent"><${Icon} name="send" size=${14} /> Rappel envoyé ${fmtAgo(sentAt, now)}</span>`}
         </span>
       </button>
@@ -382,10 +431,12 @@ function Thresholds({ a, onBefore }) {
       ? html`Encore <b class="tnum">${eur(Math.max(0, next.amount - Math.round(a.total) / 100))}</b> avant ${what(next)}.`
       : html`Les deux seuils sont dépassés.`}</p>
     ${pr && pr.target && html`<p class="small cc-gauge-text cc-proj">${pr.reachOn
-      ? html`À ce rythme (≈${"\u00a0"}${about(pr.perMonth)}/mois), <b class="tnum">${eur(pr.target.amount)}</b> atteints vers ${aroundText(pr.reachOn, a.year)}.`
-      : html`À ce rythme (≈${"\u00a0"}${about(pr.perMonth)}/mois), environ <b class="tnum">${about(pr.endOfYear)}</b> fin ${a.year}. ${pr.reachNextOn
-        ? html`En ${nextYear}, ${eur(pr.target.amount)} seraient atteints vers ${aroundText(pr.reachNextOn, nextYear)}.`
-        : html`Sur ${nextYear} : environ ${about(pr.nextYear)}, ${pr.nextYear >= pr.target.amount * 90 ? "juste " : ""}sous ${what(pr.target)}.`}`}</p>`}
+      ? html`${pr.later ? html`À ce rythme (≈${"\u00a0"}${about(pr.perMonth)}/mois)` : "Si tout ce qui est attendu est payé"}, <b class="tnum">${eur(pr.target.amount)}</b> atteints vers ${aroundText(pr.reachOn, a.year)}.`
+      : html`${pr.later
+        ? html`À ce rythme (≈${"\u00a0"}${about(pr.perMonth)}/mois), environ <b class="tnum">${about(pr.endOfYear)}</b> fin ${a.year}.`
+        : html`Fin ${a.year} : environ <b class="tnum">${about(pr.endOfYear)}</b> si tout ce qui est attendu est payé.`} ${pr.reachNextOn
+        ? html`En ${nextYear}, à ce rythme (≈${"\u00a0"}${about(pr.perMonth)}/mois), ${eur(pr.target.amount)} seraient atteints vers ${aroundText(pr.reachNextOn, nextYear)}.`
+        : html`Sur ${nextYear}, à ce rythme (≈${"\u00a0"}${about(pr.perMonth)}/mois) : environ ${about(pr.nextYear)}, ${pr.nextYear >= pr.target.amount * 90 ? "juste " : ""}sous ${what(pr.target)}.`}`}</p>`}
     ${alert && html`<div class="mt12"><${Notice} tone="warn" title=${near ? `Tu approches du seuil : ${lc1(near.short)} (${Math.round(near.ratio * 100)} %)` : `Seuil dépassé : ${lc1(passed[passed.length - 1].short)}`}>
       Parles-en à ton comptable pour anticiper (TVA, statut).<//></div>`}
     <p class="xs muted mt12 cc-note"><${Icon} name="info" size=${14} />${nb(`Seuils indicatifs ${a.year} (prestations de services), à vérifier avec ton comptable. Calculé sur les paiements notés dans ${APP_NAME}${a.before > 0 ? " et le montant d'avant que tu as indiqué" : ""}${pr ? `, rythme des ${pr.months > 1 ? `${pr.months} derniers mois pleins` : "dernier mois plein"}` : ""}.`)}</p>
@@ -401,7 +452,7 @@ function ClientTable({ rows, today, word, onOpen }) {
           <caption class="sr-only">Paiements et formules par ${word}</caption>
           <thead><tr>
             <th scope="col">${cap(word)}</th><th scope="col">Formule</th><th scope="col">Prix</th>
-            <th scope="col">Prochaine échéance</th><th scope="col">Séances</th><th scope="col">Dernier paiement</th>
+            <th scope="col">Prochaine échéance</th><th scope="col">Séances</th><th scope="col">Paiements</th>
           </tr></thead>
           <tbody>
             ${rows.map(r => {
@@ -414,7 +465,7 @@ function ClientTable({ rows, today, word, onOpen }) {
                 <td><span class="clamp1">${dueText(r, today)}</span></td>
                 <td class="tnum">${r.forfait ? html`<span class="cc-ses">${sessionsText(r)}${r.forfaitSoon ? html` <${Icon} name=${r.forfait.over > 0 ? "triangle-alert" : "hourglass"} size=${14}
                   title=${r.forfait.over > 0 ? `Forfait dépassé : ${plural(r.forfait.over, "séance")} au-delà` : r.forfait.left <= 0 ? "Forfait terminé" : "Forfait bientôt fini"} />` : null}</span>` : sessionsText(r)}</td>
-                <td><${PayStatus} r=${r} /></td>
+                <td><${PayStatus} r=${r} today=${today} /></td>
               </tr>`;
             })}
           </tbody>
@@ -427,7 +478,7 @@ function ClientTable({ rows, today, word, onOpen }) {
           const c = r.client;
           return html`<${Row} key=${c.id} avatar=${html`<${Avatar} person=${c} />`} title=${`${c.firstName} ${c.lastName}`.trim()}
             sub=${rowSub(r, today)}
-            right=${html`<${PayStatus} r=${r} />`} onClick=${() => onOpen(c)} />`;
+            right=${html`<${PayStatus} r=${r} today=${today} />`} onClick=${() => onOpen(c)} />`;
         })}
       <//>
     </div>`;

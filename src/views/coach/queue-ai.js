@@ -2,15 +2,17 @@
 /* Ton copilote, côté coach : brouillons (repondre, relancer, feliciter, bilan) et résumé de bilan, par le relais IA,
    avec repli local étiqueté (« modèle », « résumé automatique »). On n'envoie que le strict nécessaire
    (src/ai/README.md §2) : prénoms, faits que l'élève partage, derniers messages. Jamais : nom de famille, âge,
-   questionnaire santé, cycle, photos, notes privées, forfait ou paiements, identifiants.
-   Bilans : le copilote part tout seul, et le bilan suivant se prépare pendant qu'on lit celui-ci (réponses gardées
-   en mémoire le temps de la session, jamais sur le disque). */
+   questionnaire santé, cycle, photos, notes privées, forfait ou paiements, identifiants ; une gêne se dit « gêne
+   signalée » (avec sa note sur 10 dans les chiffres d'un bilan), sans sa zone ni sa date.
+   Rien ne part sans un geste du coach (« Écrire avec ton copilote », « Réécrire », « Résumer avec ton copilote »),
+   sauf s'il a choisi « Bilans préparés » (Moi, éteint par défaut) : alors le résumé et le brouillon
+   d'un bilan partent à son ouverture, et le bilan suivant se prépare pendant qu'on lit celui-ci (réponses gardées en
+   mémoire le temps de la session, jamais sur le disque). */
 import { useState, useRef, useEffect } from "../../lib/html.js";
 import { detectDangerIn, freeTexts, COACH_DANGER_NOTE } from "../../ai/safety.js";
-import { FLAGS } from "../../config.js";
-import { clientOf, daysOf, programFor, todayOf, metrics, agendaFor, dayWord, checkinDecisions, doneOf } from "../../engine/index.js";
+import { FLAGS, LS_PREFIX } from "../../config.js";
+import { clientOf, daysOf, programFor, todayOf, metrics, agendaFor, dayWord, checkinDecisions, doneOf, freshCheckin } from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
-import { zoneLabel } from "../../domain/zones.js";
 import { mondayOf, addDays, fmtDM } from "../../lib/dates.js";
 import { kg as fmtKg, num, signed } from "../../lib/format.js";
 import { trimFacts, cut, answerWord, shareableMetrics, prTxt, decisionFact, lightWeeks, lightOf, summaryMetrics, checkinNotes } from "./queue-logic.js";
@@ -32,6 +34,18 @@ let fallbackP = null;
 let relayMod = null;
 const loadRelay = () => relayP || (relayP = import("../../ai/relay.js").then(R => (relayMod = R)).catch(() => null));
 const loadFallback = () => fallbackP || (fallbackP = import("../../ai/fallback.js").catch(() => null));
+
+/** Réglage du coach (cet appareil) : le copilote prépare les bilans tout seul. Éteint par défaut. */
+const AUTO_KEY = `${LS_PREFIX}copilote-bilans`;
+/** Le coach a-t-il demandé que le copilote prépare ses bilans sans geste ? */
+export function autoBilans() {
+  if (!FLAGS.ai) return false;
+  try { return localStorage.getItem(AUTO_KEY) === "1"; } catch { return false; }
+}
+/** @param {boolean} on */
+export function setAutoBilans(on) {
+  try { if (on) localStorage.setItem(AUTO_KEY, "1"); else localStorage.removeItem(AUTO_KEY); } catch { /* stockage refusé : reste éteint */ }
+}
 
 /** Le copilote peut-il partir maintenant ? Faux si l'IA est coupée, hors ligne ou indisponible depuis peu. */
 export function copilotOn() {
@@ -92,7 +106,9 @@ export function prefetchCopilot(fn, input) {
 export const exName = id => (getExercise(id) || { name: "" }).name || "exercice";
 
 /**
- * Derniers messages écrits du fil (8 au plus), pour le copilote.
+ * Derniers échanges écrits du fil, pour le copilote : les messages qui se suivent d'une même personne sont réunis (une
+ * ligne chacun, 600 caractères au plus par bloc), puis les 8 derniers blocs. Dix messages d'affilée sans réponse
+ * arrivent donc tous, pas seulement les 8 derniers (le relais garde 8 entrées).
  * @param {World} w @param {string} clientId @param {number} now
  * @returns {{from:'coach'|'eleve', text:string}[]}
  */
@@ -100,8 +116,17 @@ export function lastMessagesFor(w, clientId, now) {
   const list = (Array.isArray(w.messages) ? w.messages : [])
     .filter(m => m && m.clientId === clientId && (m.from === "coach" || m.from === "eleve") && m.at <= now && typeof m.text === "string" && m.text.trim() && m.kind !== "reaction")
     .sort((a, b) => a.at - b.at)
-    .slice(-8);
-  return list.map(m => ({ from: /** @type {'coach'|'eleve'} */ (m.from), text: cut(m.text, 600) }));
+    .slice(-40);
+  /** @type {{from:'coach'|'eleve', text:string}[]} */
+  const out = [];
+  for (const m of list) {
+    const from = /** @type {'coach'|'eleve'} */ (m.from);
+    const text = cut(m.text.replace(/\s+/g, " ").trim(), 600);
+    const prev = out[out.length - 1];
+    if (prev && prev.from === from && prev.text.length + 1 + text.length <= 600) prev.text = `${prev.text}\n${text}`;
+    else out.push({ from, text });
+  }
+  return out.slice(-8);
 }
 
 /**
@@ -114,11 +139,12 @@ export function copilotFacts(w, clientId, now, card) {
   if (!c) return [];
   if (card && card.type === "bilan" && card.ref && typeof card.ref.checkinId === "string") {
     const chk = (Array.isArray(w.checkins) ? w.checkins : []).find(x => x && x.id === card.ref.checkinId && x.clientId === clientId);
-    if (chk) return bilanFacts(w, chk, c, now);
+    if (chk) return bilanFacts(w, freshCheckin(w, chk, now), c, now);
   }
   const consent = c.consent || /** @type {any} */ ({});
   const facts = [];
-  if (card && card.type !== "activite" && !(card.ref && card.ref.kind === "sante")) {
+  // Titre et détail d'une carte, sauf argent et sécurité (zone d'une douleur, alerte, santé : rien de cela ne part).
+  if (card && card.type !== "activite" && card.type !== "securite") {
     facts.push(card.title);
     if (card.type !== "question") facts.push(card.why);
   }
@@ -142,8 +168,8 @@ export function copilotFacts(w, clientId, now, card) {
   for (const p of m.prs.slice(-2)) facts.push(`record ${p.name.toLowerCase()} : ${[p.kg ? fmtKg(p.kg) : "", p.reps ? `${p.reps} répétitions` : ""].filter(Boolean).join(", ")}`);
   if (consent.forme !== false) {
     if (Number.isFinite(m.readinessAvg)) facts.push(`forme moyenne de la semaine : ${num(/** @type {number} */ (m.readinessAvg), 1)} sur 3`);
-    const pain = m.pains[m.pains.length - 1];
-    if (pain) facts.push(`gêne signalée : ${zoneLabel(pain.zone).toLowerCase()}, ${pain.score} sur 10, ${dayWord(pain.date, today)}`);
+    // Une gêne se dit sans sa zone ni sa date : le copilote propose d'en parler, le coach voit le détail dans la fiche.
+    if (m.pains.length) facts.push("gêne signalée cette semaine");
   }
   if (consent.corps !== false && Number.isFinite(m.weightAvg)) {
     const d = Number.isFinite(m.weightPrevAvg) ? /** @type {number} */ (m.weightAvg) - /** @type {number} */ (m.weightPrevAvg) : null;
@@ -171,6 +197,8 @@ export function bilanFacts(w, chk, c, now) {
   const m = shareableMetrics(chk.metrics || /** @type {any} */ ({}), c);
   const a = /** @type {any} */ (chk.answers || {});
   const facts = [];
+  // Bilan non rempli : le dire en premier, pour qu'aucun brouillon ne remercie pour des réponses qui n'existent pas.
+  if (!chk.answers) facts.push(`${first} n'a pas rempli son bilan cette semaine : pas de réponses, seulement ses saisies`);
   if (typeof a.win === "string" && a.win.trim()) facts.push(`Victoire écrite par ${first} : « ${cut(a.win, 140)} »`);
   if (typeof a.hard === "string" && a.hard.trim()) facts.push(`Difficulté écrite par ${first} : « ${cut(a.hard, 140)} »`);
   for (const d of checkinDecisions(w, chk)) if (d.status === "approuvee" || d.status === "appliquee") facts.push(decisionFact(d));
@@ -185,8 +213,7 @@ export function bilanFacts(w, chk, c, now) {
     const d = isN(m.weightPrevAvg) ? Math.round((m.weightAvg - m.weightPrevAvg) * 10) / 10 : null;
     facts.push(`Poids moyen de la semaine : ${fmtKg(Math.round(m.weightAvg * 10) / 10)}${d === null ? "" : d === 0 ? " (stable)" : ` (${signed(d)} kg en une semaine)`}`);
   }
-  const pain = m.pains.slice().sort((x, y) => y.score - x.score)[0];
-  if (pain) facts.push(`Douleur notée : ${zoneLabel(pain.zone).toLowerCase()}, ${pain.score} sur 10`);
+  if (m.pains.length) facts.push("Gêne signalée cette semaine");
   const words = ANSWER_KEYS.map(k => answerWord(k, a[k])).filter(Boolean).map(x => `${/** @type {any} */ (x).label.toLowerCase()} ${/** @type {any} */ (x).word}`);
   if (words.length) facts.push(`Réponses au bilan : ${words.join(", ")}`);
   const light = lightWeeks(w.decisions || [], c.id);
@@ -213,20 +240,31 @@ export const bilanCard = chk => /** @type {Card} */ (/** @type {any} */ ({
 
 /**
  * Demandes au copilote pour un bilan (brouillon et résumé), identiques à l'ouverture et à la préparation en avance.
- * @param {World} w @param {Checkin} chk @param {Client} c @param {number} now
+ * @param {World} w @param {Checkin} stored @param {Client} c @param {number} now
  */
-export function bilanRequests(w, chk, c, now) {
+export function bilanRequests(w, stored, c, now) {
   const first = c.firstName || "";
+  // Chiffres du moment (bilan pas encore validé) : les mêmes qu'à l'écran.
+  const chk = freshCheckin(w, stored, now);
   return {
     draft: { intent: /** @type {'bilan'} */ ("bilan"), ctx: brouillonCtx(w, c.id, now, bilanCard(chk)) },
-    summary: { metrics: summaryMetrics(shareableMetrics(chk.metrics || /** @type {any} */ ({}), c), lightOf(w.decisions || [], c.id, chk.week)), answers: chk.answers || {}, firstName: first },
+    summary: { metrics: aiMetrics(summaryMetrics(shareableMetrics(chk.metrics || /** @type {any} */ ({}), c), lightOf(w.decisions || [], c.id, chk.week))), answers: chk.answers || {}, firstName: first },
   };
+}
+
+/**
+ * Chiffres d'un bilan tels qu'ils partent à l'IA : les gênes sans leur zone ni leur date (la note seulement).
+ * @param {import("../../lib/types.js").CheckinMetrics} m
+ */
+export function aiMetrics(m) {
+  const pains = Array.isArray(m.pains) ? m.pains : [];
+  return /** @type {import("../../lib/types.js").CheckinMetrics} */ (/** @type {any} */ ({ ...m, pains: pains.map(p => ({ score: p.score })) }));
 }
 
 /** Prépare en avance le brouillon et le résumé d'un bilan. @param {World} w @param {Checkin} chk @param {number} now */
 export function prefetchBilan(w, chk, now) {
   const c = clientOf(w, chk.clientId);
-  if (!c || !copilotOn()) return;
+  if (!c || !autoBilans() || !copilotOn()) return;
   const q = bilanRequests(w, chk, c, now);
   prefetchCopilot("brouillon", q.draft);
   prefetchCopilot("resume_bilan", q.summary);

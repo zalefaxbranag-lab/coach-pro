@@ -1,22 +1,24 @@
 // @ts-check
-/* Carte de la file « À traiter » et ses actions (un geste, retour immédiat, annulable). */
+/* Carte de la file « À traiter » et ses actions (un geste, retour immédiat, annulable). « Plus tard » propose dans 2 h,
+   ce soir ou demain matin ; pour une question, jamais au-delà d'une heure avant l'échéance promise. */
 import { html, useState, useRef, useLayoutEffect } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
-import { fmtAgo } from "../../lib/dates.js";
-import { clientOf, resolveCard, draftFor, todayFor, programFor, coachTzOf } from "../../engine/index.js";
+import { fmtTime, fmtDM, dayKey } from "../../lib/dates.js";
+import { clientOf, resolveCard, draftFor, todayFor, programFor, coachTzOf, cardDone, tomorrow4h } from "../../engine/index.js";
 import { alternativesFor, getExercise } from "../../domain/exercises.js";
 import { zoneLabel } from "../../domain/zones.js";
 import { Avatar, Badge, Status, Notice, Empty } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
-import { metaOf, visibleActions, isWriting, actionToast, cut, questionDue, keepUnits, deNom } from "./queue-logic.js";
+import { cardMeta, visibleActions, isWriting, actionToast, cut, questionDue, questionDeadline, laterChoices, ageText, keepUnits, deNom } from "./queue-logic.js";
 import { firstNameOf, reducedMotion } from "./queue-data.js";
 import { ReplySheet } from "./queue-reply.js";
 import { LogSessionSheet } from "./client-today.js";
-import { RenewSheet } from "./client-admin.js";
+import { RenewSheet, PaySheet } from "./client-admin.js";
+import { RemindSheet, targetOfCard } from "./activity-remind.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Card} Card */
@@ -79,20 +81,23 @@ export function useCardActions({ w, now, base }) {
   const [swap, setSwap] = useState(/** @type {Card|null} */ (null));
   const [logFor, setLogFor] = useState(/** @type {{card: Card, date: string}|null} */ (null));
   const [renew, setRenew] = useState(/** @type {Card|null} */ (null));
+  const [paying, setPaying] = useState(/** @type {Card|null} */ (null));
+  const [remind, setRemind] = useState(/** @type {import("./activity-remind.js").RemindTarget|null} */ (null));
+  const [later, setLater] = useState(/** @type {Card|null} */ (null));
   const [leaving, setLeaving] = useState(/** @type {Set<string>} */ (new Set()));
 
   /** @param {string} id @param {boolean} on */
   const mark = (id, on) => setLeaving(s => { const n = new Set(s); if (on) n.add(id); else n.delete(id); return n; });
 
-  /** @param {Card} card @param {string} actionId @param {any} [payload] */
-  const resolveNow = (card, actionId, payload) => {
+  /** @param {Card} card @param {string} actionId @param {any} [payload] @param {string} [said] texte du toast */
+  const resolveNow = (card, actionId, payload, said) => {
     const t = Date.now();
     const first = firstNameOf(w, card.clientId);
     const decs = card.type === "decision" ? decisionsOfCard(w, card) : [];
-    const token = store.update(`${metaOf(card.type).label} : ${first}`, x => resolveCard(x, card.id, actionId, t, payload));
+    const token = store.update(`${cardMeta(card).label} : ${first}`, x => resolveCard(x, card.id, actionId, t, payload));
     if (!token) { toast("Cette carte vient de changer. Rien n'a été modifié.", { tone: "danger" }); return null; }
     haptic("success");
-    toast(actionToast(card, actionId, first, decs), { tone: "ok", undo: () => store.revert(token) });
+    toast(said || actionToast(card, actionId, first, decs), { tone: "ok", undo: () => store.revert(token) });
     return token;
   };
   /** Sortie de la carte puis écriture (sans animation si l'utilisateur préfère). @param {Card} card @param {() => void} fn */
@@ -104,16 +109,31 @@ export function useCardActions({ w, now, base }) {
   /** @param {Card} card @param {CardAction} a */
   const run = (card, a) => {
     haptic("tap");
+    // Relancer un paiement ou un forfait : la même feuille que l'écran Activité (dans l'app, WhatsApp ou SMS).
+    if (a.id === "relancer") { const t = targetOfCard(w, card, Date.now()); if (t) { setRemind(t); return; } }
     if (isWriting(a.id)) { setReply({ card, actionId: a.id, draft: draftFor(w, card, Date.now()) }); return; }
     if (a.id === "remplacer") { setSwap(card); return; }
     if (a.id === "ouvrir") { nav.go(openPath(card, base)); return; }
     if (a.id === "nouveau_cycle") { const to = newCyclePath(w, card, base); if (to) nav.go(to); else nav.go(`${base}/programmes`); return; }
     if (a.id === "noter") { setLogFor({ card, date: card.ref && typeof card.ref.date === "string" ? card.ref.date : "" }); return; }
     if (a.id === "renouveler") { setRenew(card); return; }
+    // « Marquer payé » : le jour de l'encaissement et le mode de règlement d'abord (aujourd'hui par défaut).
+    if (a.id === "paye" && card.ref && card.ref.paymentId) { setPaying(card); return; }
+    if (a.id === "plus_tard") { setLater(card); return; }
     leaveThen(card, () => { resolveNow(card, a.id); });
+  };
+  /** @param {Card} card @param {number} until */
+  const snooze = (card, until) => {
+    setLater(null);
+    const tz = coachTzOf(w);
+    const t = Date.now();
+    const when = dayKey(until, tz) === dayKey(t, tz) ? `à ${fmtTime(until, tz)}` : `le ${fmtDM(dayKey(until, tz))} à ${fmtTime(until, tz)}`;
+    leaveThen(card, () => { resolveNow(card, "plus_tard", { until }, `Reporté : la carte revient ${when}.`); });
   };
 
   const renewing = renew ? clientOf(w, renew.clientId) : null;
+  const payClient = paying ? clientOf(w, paying.clientId) : null;
+  const payment = paying && payClient && payClient.billing ? (payClient.billing.payments || []).find(p => p && p.id === paying.ref.paymentId) || null : null;
   const sheets = html`
     ${reply && html`<${ReplySheet} key=${`${reply.card.id}:${reply.actionId}`} w=${w} card=${reply.card} actionId=${reply.actionId} now=${now}
       draft=${reply.draft} onClose=${() => setReply(null)} onDone=${() => setReply(null)} />`}
@@ -121,8 +141,38 @@ export function useCardActions({ w, now, base }) {
       onPick=${(/** @type {{itemId: string, toExerciseId: string}} */ p) => { const c = swap; setSwap(null); leaveThen(c, () => { resolveNow(c, "remplacer", p); }); }} />`}
     ${logFor && html`<${LogSessionSheet} w=${w} clientId=${logFor.card.clientId} date=${logFor.date} now=${now} onClose=${() => setLogFor(null)}
       onDone=${() => setLogFor(null)} />`}
-    ${renewing && html`<${RenewSheet} key=${renewing.id} client=${renewing} now=${now} onClose=${() => setRenew(null)} />`}`;
+    ${renewing && html`<${RenewSheet} key=${renewing.id} client=${renewing} now=${now} onClose=${() => setRenew(null)} />`}
+    ${paying && payClient && payment && html`<${PaySheet} key=${paying.id} w=${w} client=${payClient} payment=${payment} mode="encaisser" now=${now}
+      onClose=${() => setPaying(null)} andThen=${(/** @type {World} */ x, /** @type {number} */ t) => cardDone(x, { cardId: paying.id }, t)} />`}
+    ${remind && html`<${RemindSheet} target=${remind} onClose=${() => setRemind(null)} />`}
+    ${later && html`<${LaterSheet} w=${w} card=${later} onClose=${() => setLater(null)} onPick=${(/** @type {number} */ u) => snooze(later, u)}
+      onReply=${() => { const c = later; setLater(null); setReply({ card: c, actionId: "repondre", draft: draftFor(w, c, Date.now()) }); }} />`}`;
   return { run, leaving, sheets };
+}
+
+/**
+ * Feuille « Plus tard » : dans 2 h, ce soir, demain matin ; pour une question, au plus tard 1 h avant l'échéance promise
+ * (et rien si elle tombe dans moins d'une heure : mieux vaut répondre).
+ * @param {{ w: World, card: Card, onClose: () => void, onPick: (until: number) => void, onReply: () => void }} props
+ */
+function LaterSheet({ w, card, onClose, onPick, onReply }) {
+  const now = Date.now();
+  const tz = coachTzOf(w);
+  const deadline = questionDeadline(card, w.coach && /** @type {any} */ (w.coach).replyDelay, tz);
+  const choices = laterChoices(now, tz, deadline, tomorrow4h(w, now));
+  return html`<${Sheet} open=${true} onClose=${onClose} title="Plus tard">
+    <div class="stack ca-scope" style="--gap:12px">
+      ${deadline !== null && html`<p class="small sub" style="margin:0">${deadline > now ? `Ta promesse de réponse tombe ${dayKey(deadline, tz) === dayKey(now, tz) ? "" : `le ${fmtDM(dayKey(deadline, tz))} `}à ${fmtTime(deadline, tz)} : la carte revient avant.` : "Ta promesse de réponse est déjà passée."}</p>`}
+      ${choices.length ? html`<div class="list">
+        ${choices.map(o => html`<button type="button" key=${o.id} class="row" onClick=${() => { haptic("tap"); onPick(o.until); }}>
+          <span class="tile neutral" aria-hidden="true"><${Icon} name=${o.id === "promesse" ? "bell" : "clock"} /></span>
+          <span class="grow stack" style="--gap:2px"><span class="title">${o.label}</span><span class="subline">${o.sub}</span></span>
+          <${Icon} name="chevron-right" class="chev" />
+        </button>`)}
+      </div>` : html`<${Notice} tone="warn" icon="clock">Moins d'une heure avant ta promesse : réponds maintenant, même en deux mots.<//>`}
+      ${deadline !== null && html`<button type="button" class="btn secondary ca-act" onClick=${onReply}>Répondre maintenant</button>`}
+    </div>
+  <//>`;
 }
 
 /**
@@ -165,7 +215,7 @@ function SwapSheet({ w, card, now, onClose, onPick }) {
  */
 export function QueueCard({ w, card, now, live, selected, fresh, leaving, enter, onOpen, onAction, compact }) {
   const c = clientOf(w, card.clientId);
-  const meta = metaOf(card.type);
+  const meta = cardMeta(card);
   const [more, setMore] = useState(false);
   const [clipped, setClipped] = useState(false);
   const whyRef = useRef(/** @type {HTMLParagraphElement|null} */ (null));
@@ -191,9 +241,9 @@ export function QueueCard({ w, card, now, live, selected, fresh, leaving, enter,
             <div class="ca-qtop">
               <${Status} tone=${meta.tone} icon=${meta.icon} label=${meta.label} />
               ${fresh && html`<${Badge} tone="solid">Nouveau<//>`}
-              <span class="ca-qage xs tnum">${fmtAgo(card.at, now)}</span>
+              <span class="ca-qage xs tnum">${ageText(card.at, now, coachTzOf(w))}</span>
               ${later && html`<button type="button" disabled=${leaving} class="ca-later"
-                aria-label=${`${later.label} : revient demain`} onClick=${() => onAction(card, later)}><${Icon} name="clock" /></button>`}
+                aria-label=${`${later.label} : choisir quand la carte revient`} onClick=${() => onAction(card, later)}><${Icon} name="clock" /></button>`}
             </div>
             <h2 class="ca-qtitle" id=${titleId}>
               <button type="button" class="ca-hit" onClick=${() => onOpen(card)} aria-current=${selected ? "true" : undefined}

@@ -11,7 +11,7 @@ import { AiBadge, Empty } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { VoicePlayer } from "./client-voice.js";
-import { useReply } from "./queue-reply.js";
+import { useReply, undoSend } from "./queue-reply.js";
 import { queueOf } from "./queue-data.js";
 import { groupBy } from "./queue-logic.js";
 
@@ -120,7 +120,7 @@ export function ThreadSection({ w, client, now, focusKey = 0 }) {
       });
       if (!token) { toast("Rien n'a été envoyé.", { tone: "danger" }); return false; }
       haptic("success");
-      toast(p.blobId ? `Note vocale de ${fmtClock(p.sec || 0)} envoyée.` : `Message envoyé à ${first}.`, { tone: "ok", undo: () => store.revert(token) });
+      toast(p.blobId ? `Note vocale de ${fmtClock(p.sec || 0)} envoyée.` : `Message envoyé à ${first}.`, { tone: "ok", undo: () => undoSend(w, token, client.id, p) });
       return true;
     },
   });
