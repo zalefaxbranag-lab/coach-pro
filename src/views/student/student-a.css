@@ -132,6 +132,9 @@
 /* La carte est la seule entrée de la dictée, à toutes les largeurs (EQ-23, ED-25). */
 .sa-dictate-ico { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--accent-ink); flex: none; box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 30%, transparent); }
 .sa-dictate-ico svg { width: 22px; height: 22px; }
+/* Dictée pas encore notée (EQ-10) : discrète, comme « Dis-moi ce que tu as fait », avec « Reprendre » et « Écarter ». */
+.sa-dictwait { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: var(--r-l); border: 1px dashed var(--line-2); background: var(--surface); }
+.sa-dictwait-act { display: flex; flex-wrap: wrap; gap: 8px; padding-left: 50px; }
 
 .sa-weigh { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
 .sa-macro { display: flex; flex-direction: column; gap: 6px; }

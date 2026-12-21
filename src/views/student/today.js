@@ -3,7 +3,7 @@
    malade, séance faite), les suivis des jours d'avant (douleur, malade, retour), puis la forme du jour en trois
    touches (repliée les jours de repos), ce que le moteur a décidé (annulable), et le reste de la journée (pesée,
    repas, habitudes, cycle, mot du coach, bilan). Le jour bascule à 4 h (moteur). */
-import { html, useMemo, useRef, useEffect } from "../../lib/html.js";
+import { html, useMemo, useRef, useEffect, useState } from "../../lib/html.js";
 import { store, useWorld, useNow } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
@@ -20,6 +20,7 @@ import { countRecords, alertView, painWord, focusOf, sessionAbout, nameWithAbout
 import { WithdrawAlert, SessionNotices } from "./session-end.js";
 import { ClearanceNotice } from "./clearance.js";
 import { coachReceives, awareLine, alertLine } from "./coach-reach.js";
+import { pendingDictationText, dropDictation } from "./dictation.js";
 import { LiveFollow, usePresenting } from "../shared/live-controls.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
@@ -108,12 +109,7 @@ export function TodayView({ base, mode }) {
             </div>
           <//>`}
           ${coach && lastMsg && html`<${CoachWord} base=${base} coach=${coach} msg=${lastMsg} unread=${unread} now=${now} clientId=${me.id} />`}
-          <button type="button" class="sa-dictate" onClick=${() => nav.go(`${base}/dicter`)}>
-            <span class="sa-dictate-ico" aria-hidden="true"><${Icon} name="mic" /></span>
-            <span class="grow stack" style="--gap:2px"><span class="strong">${DICTATE}</span>
-              <span class="small sub">Séance, repas, sommeil : dis-le, c'est noté.</span></span>
-            <${Icon} name="chevron-right" class="muted" />
-          </button>
+          <${DictateEntry} base=${base} me=${me} />
         </div>
         <div class="sa-today-side stack" style="--gap:16px">
           ${showWeigh && html`<${WeighCard} key=${`${me.id}:${today}`} me=${me} w=${w} today=${today} coach=${coach ? coach.firstName : null} />`}
@@ -272,6 +268,42 @@ function CoachWord({ base, coach, msg, unread, now, clientId }) {
       </span>
     </div>
   <//>`;
+}
+
+/**
+ * « Dis-moi ce que tu as fait », et au-dessus la dictée qui attend (EQ-10) : un texte dicté pas encore noté (sans
+ * « Tout noter ») reste sur le téléphone ; Aujourd'hui le rappelle, avec « Reprendre » (la dictée rouvre sur ce texte,
+ * ou sur son aperçu) et « Écarter » (annulable).
+ * @param {{ base: string, me: Client }} p
+ */
+function DictateEntry({ base, me }) {
+  const nav = useNav();
+  const toast = useToast();
+  const [, redraw] = useState(0);
+  const draft = pendingDictationText(me.id).trim().replace(/\s+/g, " ");
+  const drop = () => {
+    const undo = dropDictation(me.id);
+    haptic("tick");
+    redraw(n => n + 1);
+    toast("Dictée écartée : rien n'a été noté.", { icon: "x", undo: () => { undo(); redraw(n => n + 1); } });
+  };
+  return html`${draft && html`<section class="sa-dictwait" aria-labelledby="sa-dictwait-t">
+      <div class="hstack" style="--gap:12px">
+        <span class="tile" aria-hidden="true"><${Icon} name="file-text" /></span>
+        <span class="grow stack" style="--gap:2px"><span class="strong" id="sa-dictwait-t">Ta dictée n'est pas encore notée</span>
+          <span class="small sub clamp2 wrap-any">« ${draft.length > 140 ? `${draft.slice(0, 139).trimEnd()}…` : draft} »</span></span>
+      </div>
+      <div class="sa-dictwait-act">
+        <${Button} kind="secondary" size="s" icon="mic" onClick=${() => nav.go(`${base}/dicter`)}>Reprendre<//>
+        <${Button} kind="ghost" size="s" icon="x" onClick=${drop}>Écarter<//>
+      </div>
+    </section>`}
+    <button type="button" class="sa-dictate" onClick=${() => nav.go(`${base}/dicter`)}>
+      <span class="sa-dictate-ico" aria-hidden="true"><${Icon} name="mic" /></span>
+      <span class="grow stack" style="--gap:2px"><span class="strong">${DICTATE}</span>
+        <span class="small sub">Séance, repas, sommeil : dis-le, c'est noté.</span></span>
+      <${Icon} name="chevron-right" class="muted" />
+    </button>`;
 }
 
 /**

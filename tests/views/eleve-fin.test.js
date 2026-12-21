@@ -145,3 +145,36 @@ test("E : en Essentiel, une série notée se lit « 10 répétitions à 4 kg » 
   const run = readFileSync("src/views/student/session-run.js", "utf8");
   assert.match(run, /level === "essentiel" \? setWords\(pv\) : setText\(pv\)/);
 });
+
+/* ================= H. Dictée pas encore notée ================= */
+
+test("H : un texte dicté pas encore noté attend l'élève (Aujourd'hui le rappelle) ; « Écarter » l'efface, annulable", async () => {
+  /** @type {Map<string, string>} */
+  const mem = new Map();
+  const had = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
+    getItem: (/** @type {string} */ k) => (mem.has(k) ? mem.get(k) : null),
+    setItem: (/** @type {string} */ k, /** @type {string} */ v) => { mem.set(k, String(v)); },
+    removeItem: (/** @type {string} */ k) => { mem.delete(k); },
+  } });
+  try {
+    const { pendingDictation, pendingDictationText, dropDictation } = await import("../../src/views/student/dictation.js");
+    assert.equal(pendingDictationText("c1"), "", "rien de dicté : pas de carte");
+    // Le brouillon du téléphone (`elan1.dictee-brouillon.<élève>`), tel que la dictée l'écrit en partant sans noter.
+    mem.set("elan1.dictee-brouillon.c1", JSON.stringify({ text: "pompes 2 séries de 10", at: Date.now() }));
+    assert.equal(pendingDictationText("c1"), "pompes 2 séries de 10");
+    assert.equal(pendingDictation("c1"), true);
+    assert.equal(pendingDictationText("c2"), "", "le brouillon d'un autre élève ne compte pas");
+    const undo = dropDictation("c1");
+    assert.equal(pendingDictationText("c1"), "");
+    assert.equal(mem.has("elan1.dictee-brouillon.c1"), false, "écarté : plus rien sur le téléphone");
+    undo();
+    assert.equal(pendingDictationText("c1"), "pompes 2 séries de 10", "« Annuler » remet le texte");
+    // Trop vieux (plus de 18 h) : il ne revient pas.
+    mem.set("elan1.dictee-brouillon.c1", JSON.stringify({ text: "vieux", at: Date.now() - 19 * 3600000 }));
+    assert.equal(pendingDictationText("c1"), "");
+  } finally {
+    if (had) Object.defineProperty(globalThis, "localStorage", had);
+    else delete (/** @type {any} */ (globalThis)).localStorage;
+  }
+});

@@ -4256,6 +4256,55 @@ J("E48", "élève", "Essentiel : une charge tapée trop haute est ramenée au pl
   });
 });
 
+J("E49", "élève", "Dictée pas encore notée : Aujourd'hui la rappelle (« Reprendre » rouvre le texte ou l'aperçu), « Écarter » l'efface, annulable", {}, async t => {
+  t.aiOff();
+  await t.enterStudent();
+  const card = () => t.page.locator(".sa-dictwait");
+  await t.step("texte dicté puis « Retour » sans rien noter : la carte « Ta dictée n'est pas encore notée »", async () => {
+    await t.tap(/^Dis-moi ce que tu as fait/);
+    await t.fill(/^Ce que tu as fait/, "pompes 2 séries de 10, bien dormi");
+    await t.tap(/^Retour$/);
+    await t.see(/Ta dictée n'est pas encore notée/, { msg: "rien ne rappelle la dictée laissée en route" });
+    ok(/pompes 2 séries de 10, bien dormi/.test(await textOf(card())), `carte : « ${await textOf(card())} »`);
+    const n = await t.page.getByRole("button", { name: /Dis-moi ce que tu as fait/ }).locator("visible=true").count();
+    ok(n === 1, `${n} entrées « Dis-moi ce que tu as fait » (1 attendue)`);
+    await card().scrollIntoViewIfNeeded();
+    await t.shot("dictee-en-attente");
+  });
+  await t.step("« Reprendre » : la dictée rouvre sur ce texte, rien n'est noté", async () => {
+    await t.tap(/^Reprendre$/, card());
+    await t.see(/Ton texte d'avant est gardé : rien n'a encore été noté/);
+    const v = await t.page.getByRole("textbox", { name: /^Ce que tu as fait/ }).first().inputValue();
+    ok(/pompes 2 séries de 10/.test(v), `texte rouvert : « ${v} »`);
+  });
+  await t.step("analysée mais pas notée : « Reprendre » rouvre l'aperçu, sans nouvelle analyse", async () => {
+    await t.tap(/^Analyser$/);
+    await t.see(/Vérifie avant de valider/, { timeout: 15000 });
+    await t.tap(/^Retour$/);
+    await t.see(/Ta dictée n'est pas encore notée/);
+    await t.tap(/^Reprendre$/, card());
+    await t.see(/Vérifie avant de valider/, { timeout: 6000 });
+    await t.tap(/^Retour$/);
+  });
+  await t.step("« Écarter » : la carte disparaît, « Annuler » la remet", async () => {
+    await t.tap(/^Écarter$/, card());
+    await t.undoToast(/Dictée écartée : rien n'a été noté/);
+    await t.see(/Ta dictée n'est pas encore notée/, { msg: "« Annuler » ne remet pas la dictée" });
+    await t.tap(/^Écarter$/, card());
+    await t.toast(/Dictée écartée/);
+    await t.notSee(/Ta dictée n'est pas encore notée/, "la carte reste après « Écarter »");
+  });
+  await t.step("après rechargement : plus de carte, la dictée s'ouvre vide ; rien n'a été noté", async () => {
+    await t.reload();
+    await t.notSee(/Ta dictée n'est pas encore notée/, "la dictée écartée revient au rechargement");
+    await t.tap(/^Dis-moi ce que tu as fait/);
+    const v = await t.page.getByRole("textbox", { name: /^Ce que tu as fait/ }).first().inputValue();
+    ok(v === "", `champ non vide : « ${v} »`);
+    const sets = await t.world(w => { const id = w.me.clientId; const days = w.days[id] || {}; const k = Object.keys(days).sort().pop(); const d = days[k] || {}; return (d.sessions || []).reduce((n, l) => n + (l.sets || []).filter(x => /pompe/.test(x.exerciseId || "")).length, 0); });
+    ok(sets === 0, `${sets} séries de pompes notées alors que rien n'a été validé`);
+  });
+});
+
 /* ============================== Exécution ============================== */
 
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type", "cache-control": "no-store" };
