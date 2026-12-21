@@ -4,7 +4,7 @@
 import { html, useMemo, useState } from "../../lib/html.js";
 import { fmtDM, fmtShort, addDays, mondayOf } from "../../lib/dates.js";
 import { kg as fmtKg, num, signed, pct } from "../../lib/format.js";
-import { daysOf, programFor, todayOf, exerciseSeries, weightSeries, weeklyAdherence, exercisesOf, recordsOf, metrics } from "../../engine/index.js";
+import { daysOf, coachDaysOf, programFor, todayOf, exerciseSeries, weightSeries, weeklyAdherence, exercisesOf, recordsOf, metrics } from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
 import { Select, Stat, Empty } from "../../ui/components.js";
 import { LineChart, BarChart, Sparkline } from "../../ui/charts.js";
@@ -20,6 +20,8 @@ const names = id => (getExercise(id) || { name: "Exercice" }).name;
 
 /** Valeur suivie d'un point de série d'exercice : charge, sinon répétitions, sinon secondes. @param {{kg?:number, reps?:number, sec?:number}} p @param {'kg'|'reps'|'sec'} unit */
 const pick = (p, unit) => (unit === "kg" ? p.kg : unit === "reps" ? p.reps : p.sec);
+/** Séances arrêtées avant la fin : comptées, et dites à côté (VE-13). @param {number|undefined} n */
+export const stoppedWord = n => (n ? ` · ${n} ${n > 1 ? "arrêtées" : "arrêtée"} avant la fin` : "");
 /** Unité d'une série (la plus parlante disponible). @param {{kg?:number, reps?:number, sec?:number}[]} s @returns {'kg'|'reps'|'sec'} */
 const unitOf = s => (s.some(p => Number.isFinite(p.kg) && /** @type {number} */ (p.kg) > 0) ? "kg" : s.some(p => Number.isFinite(p.reps)) ? "reps" : "sec");
 /** @param {number} v @param {'kg'|'reps'|'sec'} unit */
@@ -40,7 +42,8 @@ export function TrendsSection({ w, client, now }) {
   const cur = exId && exs.some(e => e.exerciseId === exId) ? exId : exs.length ? exs[0].exerciseId : null;
   const series = useMemo(() => (cur ? exerciseSeries(days, cur).slice(-24) : []), [days, cur]);
   const unit = unitOf(series);
-  const weights = useMemo(() => (consent.corps === false ? [] : weightSeries(days, addDays(today, -89), today)), [days, today, consent.corps]);
+  // Les pesées que l'élève partage, sans celles d'une période restée privée (VE-10).
+  const weights = useMemo(() => (consent.corps === false ? [] : weightSeries(coachDaysOf(w, client.id), addDays(today, -89), today)), [days, today, client.consent]);
   const weighed = weights.filter(p => Number.isFinite(p.kg));
   const adh = useMemo(() => weeklyAdherence(client, programFor(w, client.id), days, 12, today), [w, client.id, k]);
   const recs = useMemo(() => recordsOf(days, names).slice(0, 6), [days]);
@@ -51,7 +54,7 @@ export function TrendsSection({ w, client, now }) {
 
   return html`<div class="stack" style="--gap:18px">
     <div class="kpis">
-      <${Stat} k="Séances (4 sem.)" v=${`${m4.done}`} sub=${m4.planned ? `sur ${m4.planned} prévues` : "faites"} />
+      <${Stat} k="Séances (4 sem.)" v=${`${m4.done}`} sub=${`${m4.planned ? `sur ${m4.planned} prévues` : "faites"}${stoppedWord(m4.abandoned)}`} />
       <${Stat} k="Assiduité" v=${m4.planned ? pct(m4.adherence) : "—"} sub="4 dernières semaines" />
       <${Stat} k="Volume soulevé" v=${m4.tonnage ? `${num(Math.round(m4.tonnage / 100) / 10, 1)} t` : "—"} sub=${m4.tonnagePrev ? `${signed(Math.round(((m4.tonnage - m4.tonnagePrev) / m4.tonnagePrev) * 100), 0)} % vs avant` : "sur 4 semaines"} />
       <${Stat} k="Records" v=${`${m4.prs.length}`} sub="sur 4 semaines" />
@@ -74,7 +77,7 @@ export function TrendsSection({ w, client, now }) {
       <h3 class="ca-h4">Poids</h3>
       ${consent.corps === false ? html`<${NotShared} text=${`${first} ne partage pas son poids.`} />`
         : weighed.length >= 2 ? html`<div class="card pad flat">
-          <div class="between ca-mb8"><span class="small strong">${wLast ? fmtKg(/** @type {number} */ (wLast.kg)) : ""}</span>
+          <div class="between ca-mb8"><span class="small strong">${wLast ? `${fmtKg(/** @type {number} */ (wLast.kg))}${wLast.date < addDays(today, -14) ? ` le ${fmtDM(wLast.date)}` : ""}` : ""}</span>
             ${wFirst && wLast && html`<span class="small tnum muted">${signed(Math.round((/** @type {number} */ (wLast.kg) - /** @type {number} */ (wFirst.kg)) * 10) / 10)} kg depuis le ${fmtDM(wFirst.date)}</span>`}</div>
           <${LineChart} points=${weights.map(p => ({ x: p.date, y: p.kg }))} avg=${weights.map(p => ({ x: p.date, y: p.avg7 }))}
             goal=${client.goal && Number.isFinite(client.goal.targetKg) ? client.goal.targetKg : null} fmt=${(/** @type {number} */ v) => fmtKg(Math.round(v * 10) / 10)} fmtX=${fmtDM}
@@ -128,7 +131,7 @@ export function MiniTrends({ w, client, now }) {
       out.push({ key: "ex", label: ex.name, values: s.map(p => pick(p, unit)), value: fmtUnit(b, unit), delta: b - a, unit, good: b >= a });
     }
     if (consent.corps !== false) {
-      const ws = weightSeries(days, addDays(today, -41), today);
+      const ws = weightSeries(coachDaysOf(w, client.id), addDays(today, -41), today);
       const pts = ws.map(p => p.avg7 ?? p.kg);
       const known = ws.filter(p => Number.isFinite(p.kg));
       if (known.length >= 2) {

@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as E from "../../src/engine/index.js";
-import { demoCoach } from "../../src/demo/simulate.js";
+import { demoCoach, simulate } from "../../src/demo/simulate.js";
 import { tsAt, addDays } from "../../src/lib/dates.js";
 import { renameIn, keepFiche } from "../../src/engine/fiche.js";
 import { awayDays, realReturn } from "../../src/views/student/today-follow.js";
@@ -195,7 +195,10 @@ test("C17 objectif : le poids visé, la phrase, et une proposition de calories d
   const p = { ...w, decisions: [d], checkins: [k] };
   const m = set({ type: "prise_de_muscle", label: "Prendre du muscle" }, p);
   assert.deepEqual([m.decisions, m.checkins[0].proposals], [[], []]);
-  assert.equal(set({ type: "perte_de_poids", label: "Autre phrase" }, p).decisions.length, 1, "même objectif : elle attend toujours");
+  // Même objectif, une autre phrase : une proposition encore vraie attend toujours (celle d'Antoine, dans la démo).
+  const now = T("2026-12-21", 9, 40), demo = E.syncWorld(simulate({ seed: 7, now: T("2026-12-21", 9, 30) }), now), goal = E.clientOf(demo, "antoine")?.goal;
+  const open = (/** @type {World} */ x) => x.decisions.filter(y => y.clientId === "antoine" && y.kind === "calories" && y.status === "proposee").length;
+  assert.deepEqual([open(demo), open(E.updateClient(demo, { clientId: "antoine", goal: { ...goal, label: "Autre phrase" } }, now)), open(E.updateClient(demo, { clientId: "antoine", goal: { type: "force" } }, now))], [1, 1, 0]);
   const ok = { ...p, decisions: [{ ...d, status: "approuvee" }] };
   assert.equal(set({ type: "force", label: "Force" }, ok).decisions.length, 1, "une décision déjà prise reste");
   assert.equal(E.programFor(m, "sophie"), E.programFor(p, "sophie"));

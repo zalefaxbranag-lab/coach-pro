@@ -418,23 +418,23 @@ test("pesée fausse corrigée le lendemain : moyenne, cible, alerte et propositi
 });
 
 test("pesée corrigée : le coach n'a une phrase que si ce qu'il lisait change, et seulement si le poids est partagé", () => {
-  // Une fausse perte rapide : 63,8 lundi, puis 53,8 mardi, contre 63,5 il y a trois semaines.
+  // Une fausse perte rapide : 62,9 lundi, puis 60,4 mardi (possible, donc comptée), contre 64,6 il y a trois semaines.
   const now = T(MERCREDI, 8);
   let w = E.syncWorld(BASE(), now);
   w = setClient(w, "julie", c => ({ ...c, consent: /** @type {any} */ ({ ...c.consent, corps: true }) }));
   const wipe = (/** @type {World} */ x) => { let y = x; for (const k of ["2026-12-17", "2026-12-18", "2026-12-19", "2026-12-20", LUNDI, "2026-12-22", MERCREDI]) y = setDay(y, "julie", k, ({ weight, ...d }) => /** @type {any} */ (d)); return y; };
   w = wipe(w);
-  for (const k of ["2026-11-27", "2026-11-30"]) w = setDay(w, "julie", k, d => ({ ...d, weight: { kg: 63.6, at: T(k, 8) } }));
-  w = setDay(setDay(w, "julie", LUNDI, d => ({ ...d, weight: { kg: 63.8, at: T(LUNDI, 8) } })), "julie", "2026-12-22", d => ({ ...d, weight: { kg: 53.8, at: T("2026-12-22", 8) } }));
-  assert.ok(E.rapidLoss(E.daysOf(w, "julie"), MERCREDI), "63,8 puis 53,8 : une perte qui alerte");
-  const n = E.setPastWeight(w, { clientId: "julie", date: "2026-12-22", kg: 63.8 }, now);
+  for (const k of ["2026-11-27", "2026-11-30"]) w = setDay(w, "julie", k, d => ({ ...d, weight: { kg: 64.6, at: T(k, 8) } }));
+  w = setDay(setDay(w, "julie", LUNDI, d => ({ ...d, weight: { kg: 62.9, at: T(LUNDI, 8) } })), "julie", "2026-12-22", d => ({ ...d, weight: { kg: 60.4, at: T("2026-12-22", 8) } }));
+  assert.ok(E.rapidLoss(E.daysOf(w, "julie"), MERCREDI), "62,9 puis 60,4 : une perte qui alerte");
+  const n = E.setPastWeight(w, { clientId: "julie", date: "2026-12-22", kg: 62.9 }, now);
   assert.equal(E.rapidLoss(E.daysOf(n, "julie"), MERCREDI), null);
   assert.deepEqual(said(w, n), ["Julie a corrigé sa pesée du mardi 22 décembre."]);
   const hidden = setClient(w, "julie", c => ({ ...c, consent: /** @type {any} */ ({ ...c.consent, corps: false }) }));
-  assert.deepEqual(said(hidden, E.setPastWeight(hidden, { clientId: "julie", date: "2026-12-22", kg: 63.8 }, now)), []);
+  assert.deepEqual(said(hidden, E.setPastWeight(hidden, { clientId: "julie", date: "2026-12-22", kg: 62.9 }, now)), []);
   // Rien ne change pour le coach : pas de message. Une pesée ajoutée (pas corrigée) : pas de message non plus.
-  assert.deepEqual(said(n, E.setPastWeight(n, { clientId: "julie", date: "2026-12-22", kg: 63.7 }, now)), []);
-  assert.deepEqual(said(n, E.setPastWeight(n, { clientId: "julie", date: "2026-12-19", kg: 63.9 }, now)), []);
+  assert.deepEqual(said(n, E.setPastWeight(n, { clientId: "julie", date: "2026-12-22", kg: 62.8 }, now)), []);
+  assert.deepEqual(said(n, E.setPastWeight(n, { clientId: "julie", date: "2026-12-19", kg: 63 }, now)), []);
 });
 
 test("bilan pas encore validé : ses propositions lisent les pesées corrigées ; un bilan validé ne bouge pas", () => {

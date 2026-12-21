@@ -22,7 +22,7 @@
  *   cycle?:{enabled:boolean, regular:boolean, unsure?:boolean, share:'rien'|'phase', showOnHome?:boolean}, tags:string[], weekly:{day:number},
  *   provisionalName?:boolean, endedBy?:'eleve'|'coach', endedAt?:number, coachDays?:number[], equipment?:string[],
  *   pausedUntil?:string, pausedOn?:string, breaks?:{from:string, to:string}[], rules?:ClientRules,
- *   maxes?:Record<string, {kg:number, at:number}>,
+ *   maxes?:Record<string, {kg:number, at:number}>, lossSeen?:string,
  *   nextProgram?:{programId:string, startsOn:string, wait?:number},
  *   pastPrograms?:{programId:string, from:string, to:string, schedule:Schedule}[],
  *   tzBefore?:{tz:string, to:number}[],
@@ -39,6 +39,7 @@
  * rules : règles propres à cet élève (seuil de douleur, montée des charges, séance manquée), sinon celles du coach.
  * maxes : max (une répétition) notés par le coach, par exercice, pour les charges en « % du max » ; sans lui, le max est
  *   estimé d'après ses séries (src/engine/max.js).
+ * lossSeen : jour où l'élève a lu « Ton poids baisse vite » (« Compris ») : pas redit avant une semaine (engine/weight.js).
  * invite.welcome : mot de bienvenue du coach (lien d'invitation).
  * nextProgram : cycle suivant assigné avec un début différé (K7, `assignProgram({start})`) ; il devient `programId` le
  *   jour `startsOn` (à la synchronisation, `syncWorld`), jamais pendant une pause : `wait`, jours de suivi qui restaient
@@ -50,14 +51,22 @@
  * formats : fiches d'avant (« Modifier la fiche », 12 au plus, la plus ancienne d'abord) : format, jours avec le coach et
  *   niveau qui valaient jusqu'au jour `to` inclus ; chaque jour passé se juge avec la sienne (`ficheAt`, engine/util.js). */
 /** @typedef {{ seances:true, forme:boolean, corps:boolean, nutrition:boolean, photos:boolean, cycle:'rien'|'phase',
- *   grantedAt:number, lastCoachView?:Record<string,number> }} Consent */
+ *   grantedAt:number, lastCoachView?:Record<string,number>, off?:Partial<Record<ShareScope, number>>,
+ *   priv?:Partial<Record<ShareScope, {from:number, to:number}[]>> }} Consent
+ * off : quand chaque partage coupé l'a été ; priv : périodes restées privées après un partage redonné (« Seulement la
+ *   suite »), en instants, `[from, to)`. Lus par `coachDays` (engine/shared.js), jamais montrés au coach. */
+/** @typedef {'forme'|'corps'|'nutrition'|'photos'} ShareScope */
 /** Santé. unsure : questions répondues « je ne sais pas » (enregistrées « oui », par prudence). cleared : feu vert d'un
  *   médecin, déclaré par l'élève ou noté par le coach, pour les questions du feu vert à « oui » à ce moment-là (`ids`) ;
  *   un nouveau « oui » le redemande. Sans feu vert attendu, séances douces (`needsClearance`, domain/health.js).
  * talked : « J'en ai parlé » (grossesse, autre raison : en parler avant de commencer, EN-09), daté, questions couvertes.
  *   whereUnsure : « je ne sais pas où » sous les os et articulations (séance prudente tant qu'aucune zone n'est choisie,
  *   `jointWhere`). Le feu vert garde sa date : il couvre les signes graves signalés avant lui (`clearanceWait`).
+ * said : grossesse ou accouchement récent dit ailleurs qu'au questionnaire (message, bilan, assistant) : la même prudence
+ *   sur les calories, jusqu'à la réponse au questionnaire ou « Ce n'est pas ça ». priv : dit dans un échange privé (le
+ *   coach n'en sait rien) (engine/care.js).
  * @typedef {{ answers:Record<string,boolean>, date:string, flagged:boolean, coachAck?:number, unsure?:string[],
+ *   said?:{ at:number, priv?:boolean },
  *   cleared?:{ at:number, by:'eleve'|'coach', ids:string[] }, talked?:{ at:number, ids:string[] }, whereUnsure?:boolean,
  *   zones:{zone:string, since:string, note?:string}[] }} Health */
 /** Facturation. nextDue : prochaine échéance (mensuel ; forfait : paiement du forfait d'une invitation) ; dueDay : son
@@ -188,8 +197,9 @@
  *   answers?:{energy:number, hunger:number, stress:number, sleep:number, win?:string, hard?:string},
  *   summary?:{text:string, by:'ia'|'auto'}, proposals:string[], reply?:{kind:'texte'|'vocal', text?:string,
  *   blobId?:string, sec?:number}, status:'a_valider'|'valide'|'archive', validatedAt?:number, submittedAt?:number,
- *   archivedAt?:number, notes?:string[] }} Checkin
- * notes : observations du moteur pour le coach (déjà reprises à la fin de `summary.text`).
+ *   archivedAt?:number, notes?:string[], care?:string }} Checkin
+ * notes : observations du moteur pour le coach (déjà reprises à la fin de `summary.text`). care : pourquoi l'app ne propose
+ *   aucune baisse de calories (grossesse, feu vert attendu…), pour le coach seulement : jamais envoyé à l'IA.
  * archive : rangé par le coach sans réponse (`archivedAt`), ni lu ni validé ; l'élève peut encore l'envoyer, il redevient à
  *   valider. submittedAt : premier envoi (des réponses modifiées le gardent : la promesse de réponse se compte depuis lui). */
 /** Décision du moteur (donnée, annulable) */
@@ -228,7 +238,9 @@
 /** @typedef {{ planned:number, done:number, adherence:number, missed:string[], tonnage:number, tonnagePrev:number,
  *   prs:{exerciseId:string, name:string, kg?:number, reps?:number}[], weightAvg?:number, weightPrevAvg?:number,
  *   weightSlope?:number, readinessAvg?:number, pains:{zone:string, score:number, date:string, note?:string}[],
- *   loggedDays:number, mealsDays?:number, kcalAvg?:number, proteinAvg?:number, deload?:boolean, prevDeload?:boolean }} CheckinMetrics
+ *   loggedDays:number, mealsDays?:number, kcalAvg?:number, proteinAvg?:number, deload?:boolean, prevDeload?:boolean,
+ *   stopped?:number }} CheckinMetrics
+ * stopped : parmi les séances faites (`done`), celles arrêtées avant la fin (elles comptent : `countsForAgenda`).
  * deload : semaine allégée ; prevDeload : la semaine d'avant était allégée (le volume se compare alors à une semaine plus
  * légère). kcalAvg : moyenne des jours où des repas chiffrés sont notés (le résumé ne la cite qu'en mode calories ou macros). */
 /** @typedef {{ type:string, [k:string]:any }} Action */

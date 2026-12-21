@@ -18,6 +18,7 @@ import { seanceNom, doneOf, deNom, low, lateTxt } from "./words.js";
 import { arr } from "./ops.js";
 import { recordsOfDay, recordsWord } from "./records.js";
 import { alertTitle } from "./alerts.js";
+import { whyShared } from "./shared.js";
 import { flaggedAnswers } from "../domain/health.js";
 import { pausesOf, offIn } from "./pause.js";
 import { shownName } from "./names.js";
@@ -86,13 +87,12 @@ export function proposalExpired(d, today) {
 }
 
 /**
- * Propositions d'un élève à trancher, les mêmes dans la file, la liste et la fiche : pas périmées, et rien qui cite un
- * poids que l'élève ne partage pas, ou plus (VE-10 : une cible de calories se propose toujours d'après son poids).
+ * Propositions d'un élève à trancher, les mêmes dans la file, la liste et la fiche : pas périmées, et rien qui cite ce que
+ * l'élève ne partage pas, ou plus (`whyShared`, VE-10).
  * @param {World} world @param {Client} c @param {string} today @returns {import("../lib/types.js").Decision[]}
  */
 export function openProposals(world, c, today) {
-  const hidden = c.consent && c.consent.corps === false;
-  return arr(world.decisions).filter(d => d && d.clientId === c.id && d.status === "proposee" && !proposalExpired(d, today) && !(hidden && d.kind === "calories"));
+  return arr(world.decisions).filter(d => d && d.clientId === c.id && d.status === "proposee" && !proposalExpired(d, today) && whyShared(c, d));
 }
 
 /**

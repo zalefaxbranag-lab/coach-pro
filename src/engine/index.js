@@ -22,7 +22,13 @@ export { byPercent } from "./max.js";
 export { readinessMode, painOf, painListOf, painsNow, longPain, zoneAu, zoneLe, zoneDu, isSeverePain, severePainWhy, SEVERE_PAIN, SEVERE_PAIN_DO, SEVERE_PAIN_STEPS, PAIN_WATCH } from "./readiness.js";
 export { painAnswered, painToFollow, recoveryToFollow, PAIN_FOLLOW, PAIN_WORSE, AFTER_SICK_SOFT } from "./readiness.js";
 export { metrics, rapidLoss, plannedIn, exerciseSeries, weightSeries, weeklyAdherence, sessionsCounted, exercisesOf, recordsOf, sessionList, freeList, freeOf, PRS_MAX } from "./metrics.js";
-export { nutritionFor, baseTargets, nutritionModeOf, coachTargetsOf, targetFor, weekIntake, NUTRITION_MODES, mealCheck, mealEmpty, mealMoment, MEAL_MOMENTS } from "./nutrition.js";
+// Ce que le coach voit (partages, périodes privées), poids, prudence sur les calories, propositions encore vraies.
+export { coachDays, coachDaysOf, coachPainDays, coachSees, coachWhy, hiddenCount, privateCount, SHARE_SCOPES } from "./shared.js";
+export { weightTrend, lastWeighIn, lowWeight, lossNotice, ackLoss } from "./weight.js";
+export { careOf, careForCoach, pregnancyCare, saysPregnant, noteSaid, clearSaid } from "./care.js";
+export { stillTrue, pruneProposals } from "./proposals.js";
+export { coachCheckin, sharedMetrics } from "./checkin.js";
+export { nutritionFor, coachNutrition, baseTargets, nutritionModeOf, coachTargetsOf, targetFor, weekIntake, NUTRITION_MODES, mealCheck, mealEmpty, mealMoment, MEAL_MOMENTS } from "./nutrition.js";
 export { alertsOf, activeAlertsOf, withdrawable, pressedByMistake, alertWhat, physicalAlertsOf, clearanceWait, ALERT_LABELS, ALERT_KINDS } from "./alerts.js";
 export { weeklyCheckin, currentCheckin, dueOf, checkinId, checkinOpen, autoSummary, recordsLine, deloadTitle, decisionTitle } from "./checkin.js";
 export { queue, board, allClear, draftFor, decisionSentence, MAX_CARDS, forfaitSoon, FORFAIT_SOON_LEFT, FORFAIT_SOON_DAYS, proposalExpired } from "./queue.js";

@@ -11,6 +11,12 @@ import { isRecordSet } from "./progression.js";
 import { activeMinutes, setCounts } from "./session.js";
 import { pausesOf, offIn } from "./pause.js";
 import { alertsOf } from "./alerts.js";
+import { coachDays } from "./shared.js";
+import { soundWeighIns } from "./weight.js";
+import { mealNums } from "../domain/plausible.js";
+
+// Le poids (pesées, tendance, perte trop rapide) vit dans weight.js ; mêmes noms qu'avant ici.
+export { weighIns, rapidLoss } from "./weight.js";
 
 /** @typedef {import("../lib/types.js").Client} Client */
 /** @typedef {import("../lib/types.js").Program} Program */
@@ -29,6 +35,10 @@ import { alertsOf } from "./alerts.js";
  *   pains:{zone:string, score:number, date:string, note?:string}[], loggedDays:number, mealsDays:number, kcalAvg?:number,
  *   proteinAvg?:number, rpeAvg?:number, habitsRate?:number, lastActivityAt:number|null, freeSets:number,
  *   deload?:boolean, prevDeload?:boolean }} Metrics
+ * done, sessions : séances qui comptent (`countsForAgenda`) : terminées, ou arrêtées en route avec au moins une série
+ * notée (VE-13). Un seul compte partout : l'agenda, l'élève, la file, la fiche et le bilan. Une séance arrêtée à 14 séries
+ * sur 17 a été faite : dire « 0 sur 3 » à qui s'est entraîné trois fois est faux, et décourage. abandoned : combien, parmi
+ * elles, se sont arrêtées avant la fin ; le bilan le dit à côté, le coach ne perd pas l'information.
  * deload / prevDeload : une séance de semaine allégée dans la période / dans la période d'avant (le volume se compare
  * alors à une semaine plus légère, ou l'est lui-même).
  * prs : au plus un record par exercice (sa meilleure série de la période), dans l'ordre des dates, les PRS_MAX plus
@@ -51,21 +61,9 @@ export function slopePerWeek(pts) {
   return Number.isFinite(s) ? roundTo(s, 2) : undefined;
 }
 
-/**
- * Pesées d'une période (ordre chronologique).
- * @param {Record<string, Day>} days @param {string} from @param {string} to
- */
-export function weighIns(days, from, to) {
-  const out = [];
-  for (let d = dn(from); d <= dn(to); d++) {
-    const w = days[kn(d)] && days[kn(d)].weight;
-    if (w && isNum(w.kg) && w.kg > 0) out.push({ d, kg: w.kg, date: kn(d) });
-  }
-  return out;
-}
 /** Moyenne des pesées d'une période. @param {Record<string, Day>} days @param {string} from @param {string} to */
 export function weightAvgOf(days, from, to) {
-  const a = weighIns(days, from, to);
+  const a = soundWeighIns(days, from, to);
   const m = mean(a.map(p => p.kg));
   return isNum(m) ? roundTo(m, 2) : undefined;
 }
@@ -219,14 +217,17 @@ function pastProgramsOf(client) {
  * @returns {Metrics}
  */
 export function metrics(client, days, from, to, opts = {}) {
-  const D = days || {};
+  const all = days || {};
   const a = dn(from), b = dn(to);
   const coachView = opts.viewer === "coach";
   const consent = client.consent || /** @type {any} */ ({});
+  // Vue du coach : sans ce que l'élève ne partage pas (`showBody`, `showForm`, `showFood`), ni ce qui a été noté pendant
+  // une période restée privée (shared.js, VE-10).
+  const D = coachView && consent.priv ? coachDays(client, all) : all;
   const showBody = !coachView || consent.corps !== false;
   const showForm = !coachView || consent.forme !== false;
   const showFood = !coachView || consent.nutrition !== false;
-  const { planned, missed } = plannedIn(client, opts.program || null, D, from, to, opts.today);
+  const { planned, missed } = plannedIn(client, opts.program || null, all, from, to, opts.today);
   let done = 0, abandoned = 0, byCoach = 0, sets = 0, tonnage = 0, loggedDays = 0, mealsDays = 0, readinessDays = 0, freeSets = 0;
   /** @type {Map<string, Metrics["prs"][number]>} */
   const bestPr = new Map();
@@ -237,13 +238,19 @@ export function metrics(client, days, from, to, opts = {}) {
   for (let d = a; d <= b; d++) {
     const key = kn(d), day = D[key];
     if (!day) continue;
-    if (dayHasEntry(day)) loggedDays++;
-    lastAt = Math.max(lastAt, lastEntryAt(day));
+    // « Jours notés », dernière saisie : l'activité de l'élève, sans dire laquelle.
+    if (dayHasEntry(all[key])) loggedDays++;
+    lastAt = Math.max(lastAt, lastEntryAt(all[key]));
     for (const e of freeOf(day)) freeSets += e.sets.length;
     for (const l of logsOf(day)) {
-      if (l.status === "faite") { done++; if (l.by === "coach") byCoach++; if (isNum(l.rpe) && l.rpe >= 1 && l.rpe <= 10) rpes.push(l.rpe); }
-      else if (l.status === "abandonnee" && setsOf(l).length) abandoned++;
       if (!countsForAgenda(l)) continue;
+      // Une séance encore en cours aujourd'hui ne compte pas encore (`sessionsCounted`) ; ses séries, si.
+      if (l.status !== "en_cours" || key !== opts.today) {
+        done++;
+        if (l.status !== "faite") abandoned++;
+        else if (isNum(l.rpe) && l.rpe >= 1 && l.rpe <= 10) rpes.push(l.rpe);
+        if (l.by === "coach") byCoach++;
+      }
       if (l.deload === true) deload = true;
       // Séries de travail : sans l'échauffement ni la mobilité (`setCounts`, NE-06), comme la fin de séance et le fil.
       sets += setCounts(l, Array.isArray(l.warm) ? null : sessionOf(opts.program || null, l.sessionId)).work;
@@ -271,7 +278,7 @@ export function metrics(client, days, from, to, opts = {}) {
     if (showFood && Array.isArray(day.meals) && day.meals.length) {
       mealsDays++;
       let k = 0, pr = 0;
-      for (const m of day.meals) { if (m && isNum(m.kcal) && m.kcal > 0) k += m.kcal; if (m && isNum(m.protein) && m.protein > 0) pr += m.protein; }
+      for (const m of day.meals) { const n = mealNums(m); k += n.kcal; pr += n.protein; }
       if (k > 0) kcals.push(k);
       if (pr > 0) prots.push(pr);
     }
@@ -300,15 +307,16 @@ export function metrics(client, days, from, to, opts = {}) {
   if (deload) m.deload = true;
   if (prevDeload) m.prevDeload = true;
   if (showBody) {
-    const wsAll = weighIns(D, kn(b - 13), to);
+    const wsAll = soundWeighIns(D, kn(b - 13), to);
     const inRange = wsAll.filter(p => p.d >= a);
     m.weighIns = inRange.length;
     const last7 = wsAll.filter(p => p.d > b - 7), prev7 = wsAll.filter(p => p.d <= b - 7);
     const avg = mean(last7.map(p => p.kg)), prevAvg = mean(prev7.map(p => p.kg));
     if (isNum(avg)) m.weightAvg = roundTo(avg, 2);
     if (isNum(prevAvg)) m.weightPrevAvg = roundTo(prevAvg, 2);
-    const span = weighIns(D, from, to);
-    const sl = slopePerWeek(span.length >= 3 ? span : wsAll);
+    const span = a >= b - 13 ? inRange : soundWeighIns(D, from, to);
+    // Un rythme se dit au présent : sans pesée depuis deux semaines, on n'en annonce pas.
+    const sl = wsAll.length ? slopePerWeek(span.length >= 3 ? span : wsAll) : undefined;
     if (isNum(sl)) m.weightSlope = sl;
     else if (isNum(avg) && isNum(prevAvg)) m.weightSlope = roundTo(avg - prevAvg, 2);
     if (inRange.length) m.weightLast = inRange[inRange.length - 1].kg;
@@ -328,22 +336,6 @@ export function metrics(client, days, from, to, opts = {}) {
   const r = mean(rpes);
   if (isNum(r)) m.rpeAvg = roundTo(r, 1);
   return m;
-}
-
-/**
- * Perte de poids rapide : moyenne des 7 derniers jours comparée à celle d'il y a 3 semaines.
- * Renvoie le rythme de perte (fraction par semaine, positive) si elle dépasse 1 % par semaine, sinon null.
- * @param {Record<string, Day>} days @param {string} today
- * @returns {{rate:number, from:number, to:number}|null}
- */
-export function rapidLoss(days, today) {
-  const t = dn(today);
-  const now7 = weighIns(days, kn(t - 6), today), then7 = weighIns(days, kn(t - 27), kn(t - 21));
-  if (now7.length < 2 || then7.length < 2) return null;
-  const a = mean(then7.map(p => p.kg)) || 0, b = mean(now7.map(p => p.kg)) || 0;
-  if (!(a > 0 && b > 0)) return null;
-  const rate = (a - b) / a / 3;
-  return rate > 0.01 ? { rate: roundTo(rate, 4), from: roundTo(a, 1), to: roundTo(b, 1) } : null;
 }
 
 /* ---------------- Séries pour les graphiques ---------------- */
@@ -404,7 +396,7 @@ export function weightSeries(days, from, to) {
     /** @type {{date:string, kg?:number, avg7?:number}} */
     const e = { date: key };
     if (w && isNum(w.kg)) e.kg = w.kg;
-    const win = weighIns(D, kn(d - 6), key);
+    const win = soundWeighIns(D, kn(d - 6), key);
     if (win.length >= 2) e.avg7 = roundTo(/** @type {number} */ (mean(win.map(p => p.kg))), 2);
     out.push(e);
   }
@@ -412,10 +404,10 @@ export function weightSeries(days, from, to) {
 }
 
 /**
- * Séances qui comptent pour l'élève sur [from, to] (clés de jour incluses) : faites, arrêtées en route ou laissées
- * ouvertes un jour passé, dès qu'une série y est notée (la règle de l'agenda, `countsForAgenda`) ; une séance en cours
- * aujourd'hui ne compte pas encore. Une seule règle pour Séances, le Bilan et Progrès côté élève (P2-4). (`metrics().done`
- * et `weeklyAdherence`, vus par le coach, ne comptent que les séances terminées ; les arrêtées à part.)
+ * Séances qui comptent sur [from, to] (clés de jour incluses) : faites, arrêtées en route ou laissées ouvertes un jour
+ * passé, dès qu'une série y est notée (la règle de l'agenda, `countsForAgenda`) ; une séance en cours aujourd'hui ne
+ * compte pas encore. Une seule règle pour l'élève et le coach (P2-4, VE-13) : `metrics().done` et `weeklyAdherence`
+ * disent le même nombre.
  * @param {Record<string, Day>} days @param {string} from @param {string} to @param {string} today
  */
 export function sessionsCounted(days, from, to, today) {
@@ -443,9 +435,7 @@ export function weeklyAdherence(client, program, days, weeks, today) {
   for (let i = Math.max(1, Math.min(52, weeks)) - 1; i >= 0; i--) {
     const a = mon - 7 * i;
     const p = plannedIn(client, program, days || {}, kn(a), kn(a + 6), today);
-    let done = 0;
-    for (let d = a; d <= a + 6 && d <= dn(today); d++) for (const l of logsOf((days || {})[kn(d)])) if (l.status === "faite") done++;
-    out.push({ week: kn(a), planned: p.planned, done });
+    out.push({ week: kn(a), planned: p.planned, done: sessionsCounted(days, kn(a), kn(a + 6), today) });
   }
   return out;
 }

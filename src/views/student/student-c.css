@@ -409,3 +409,14 @@
 
 /* « Mon profil » en solo : tous les objectifs visibles, sans défilement caché */
 .sp-goals .chips { flex-wrap: wrap; overflow: visible; margin: 0; padding: 0; }
+/* lot v5-poids */
+/* Partage redonné « seulement la suite » : ce qui reste privé, sous la rangée (share-ask.js, VE-10). */
+.sc-still { display: grid; gap: 2px; margin-top: 8px; font-size: 13px; line-height: 1.4; color: var(--text-2); }
+.sc-still .link { justify-self: start; min-height: 40px; text-align: left; }
+/* « Ton poids baisse vite » au-dessus de la courbe (weight-care.js, VE-09). */
+.sc-losswrap:not(:empty) { margin-bottom: 12px; }
+/* Dictée, chiffre étonnant (dictation-doubt.js, VE-11) : la question se lit en entier, même sur une ligne décochée. */
+.sc-odd { font-size: 13.5px; line-height: 1.4; color: var(--text); }
+.sb-dict .row:has(.sc-odd):has(> .check[aria-checked="false"]) > :not(.check) { opacity: 1; }
+/* Pesée sur un écran étroit (iPhone SE, 320 px) : « Noter » passe dessous, sinon le nombre tapé ne se lit pas. */
+@container screen (max-width: 359px) { .sa-weigh { grid-template-columns: minmax(0, 1fr); } }

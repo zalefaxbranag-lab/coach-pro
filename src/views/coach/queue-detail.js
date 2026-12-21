@@ -7,7 +7,7 @@ import { haptic } from "../../lib/haptics.js";
 import { fmtDM, fmtShort, fmtClock } from "../../lib/dates.js";
 import { signed, eur } from "../../lib/format.js";
 import { store } from "../../lib/store.js";
-import { clientOf, agendaFor, draftFor, todayFor, doneOf, programProgress, todayOf, decisionTitle, todayTitle, planWords, shownName, absenceKnown } from "../../engine/index.js";
+import { clientOf, agendaFor, draftFor, todayFor, doneOf, programProgress, todayOf, decisionTitle, todayTitle, planWords, shownName, absenceKnown, freshCheckin, coachWhy } from "../../engine/index.js";
 import { Avatar, Button, Status } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
@@ -84,7 +84,7 @@ function DecisionDetail({ w, card }) {
     ${list.map(d => html`<li key=${d.id} class="row ca-receipt">
       <span class="tile" aria-hidden="true"><${Icon} name=${decIcon(d.kind)} /></span>
       <span class="grow stack" style="--gap:3px"><span class="title wrap-any">${decisionTitle(d)}</span>
-        <span class="subline wrap-any">${asSeenBy(d.why, firstNameOf(w, d.clientId))}</span>
+        <span class="subline wrap-any">${asSeenBy(coachWhy(clientOf(w, d.clientId), d), firstNameOf(w, d.clientId))}</span>
         ${d.rule && html`<span class="ca-rule"><${Icon} name="sliders-horizontal" /><span>${d.rule}</span></span>`}</span>
     </li>`)}
   </ul>`;
@@ -92,15 +92,16 @@ function DecisionDetail({ w, card }) {
 
 /**
  * Détail d'un bilan (chiffres clés) avant d'ouvrir le parcours.
- * @param {{ w: World, card: Card }} props
+ * @param {{ w: World, card: Card, now: number }} props
  */
-function BilanDetail({ w, card }) {
+function BilanDetail({ w, card, now }) {
   const ids = card.ref && Array.isArray(card.ref.checkinIds) ? card.ref.checkinIds : card.ref && card.ref.checkinId ? [card.ref.checkinId] : [];
   const list = (w.checkins || []).filter(x => x && ids.includes(x.id));
   return html`<ul class="list plain">
     ${list.slice(0, 8).map(chk => {
       const c = clientOf(w, chk.clientId);
-      const m = chk.metrics || /** @type {any} */ ({});
+      // Les mêmes chiffres que le bilan ouvert, sans ce que l'élève ne partage pas (VE-10, VE-13).
+      const m = freshCheckin(w, chk, now).metrics || /** @type {any} */ ({});
       const k = (c && c.consent) || /** @type {any} */ ({});
       const bits = [m.planned ? doneOf(m.done || 0, m.planned) : `${m.done || 0} séance${(m.done || 0) > 1 ? "s" : ""}`];
       if (k.corps !== false && Number.isFinite(m.weightAvg) && Number.isFinite(m.weightPrevAvg)) bits.push(`poids ${signed(Math.round((m.weightAvg - m.weightPrevAvg) * 10) / 10)} kg`);
@@ -135,7 +136,7 @@ export function QueueContext({ w, card, now, base, onAction }) {
       ${card.type !== "question" && !hasDetail && html`<p class="small sub wrap-any" style="margin:0">${card.why}</p>`}
     </div>
     ${card.type === "decision" && html`<${DecisionDetail} w=${w} card=${card} />`}
-    ${card.type === "bilan" && html`<${BilanDetail} w=${w} card=${card} />`}
+    ${card.type === "bilan" && html`<${BilanDetail} w=${w} card=${card} now=${now} />`}
     ${card.type === "question" && html`<${CardContext} w=${w} card=${card} now=${now} />`}
     ${held.length > 0 && html`<ul class="list plain">
       ${held.map(x => html`<li key=${x.id} class="row">

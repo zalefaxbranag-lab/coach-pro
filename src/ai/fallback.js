@@ -10,6 +10,7 @@ import { validateActions, zoneAu, durationText, ACTION_BOUNDS } from "./actions.
 import { EXERCISES, exerciseByName, getExercise, isFeasible, feasibleAlternative, alternativesFor } from "../domain/exercises.js";
 import { parseMeal } from "../domain/nutrition.js";
 import { ZONE_IDS } from "../domain/zones.js";
+import { saysPregnant } from "../engine/care.js";
 import { num, plural, joinFr, cap, clean, signed } from "../lib/format.js";
 
 /** @typedef {import("./actions.js").DicteeCtx} DicteeCtx */
@@ -1271,13 +1272,23 @@ export function localAnswer(text, ctx = {}) {
     return { reply: coach ? `${reply} Quand ça va mieux, préviens ${coach}.` : reply, toCoach: !!coach, label, known: true, alert: "malaise" };
   }
   try {
-    const known = topicAnswer(n, c, coach);
+    const known = saysPregnant(q) ? pregnantAnswer(coach) : topicAnswer(n, c, coach);
     if (known) return { reply: known.reply, toCoach: known.toCoach, label, known: true, ...(known.pain ? { pain: known.pain } : {}) };
   } catch { /* réponse générale ci-dessous */ }
   if (!coach) return { reply: "Je n'ai pas de réponse toute prête à cette question sans l'IA. Réessaie un peu plus tard.", toCoach: false, label, generic: true };
   if (c.coachUnreached === true) return { reply: `Je n'ai pas de réponse toute prête à cette question sans l'IA. Pose-la directement à ${coach} (SMS ou appel)${NB}: rien ne part de ce téléphone (démo).`, toCoach: false, label, generic: true };
   return { reply: `Je n'ai pas de réponse toute prête à cette question sans l'IA. Transmets-la à ${coach} : tu auras sa réponse dans le fil.`, toCoach: true, label, generic: true };
 }
+
+/**
+ * Grossesse ou accouchement récent (VE-07) : un conseil fixe et prudent, à qui en parler, et où le dire pour que l'app en
+ * tienne compte. Rien sur ce qu'il faudrait manger ou faire. @param {string} coach prénom du coach ('' en solo)
+ * @returns {{ reply:string, toCoach:boolean, pain?:{ zone:string|null } }}
+ */
+const pregnantAnswer = coach => ({
+  reply: `Enceinte, ou après un accouchement, demande d'abord à ta sage-femme ou à ton médecin ce que tu peux faire. Note-le aussi dans Moi › Santé : l'app en tient compte, et ne te propose pas de manger moins.${coach ? ` Dis-le à ${coach} si tu veux, pour adapter tes séances.` : ""}`,
+  toCoach: !!coach,
+});
 
 /**
  * Réponse à une question pratique reconnue, ou null.

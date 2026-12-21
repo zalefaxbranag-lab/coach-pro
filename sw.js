@@ -3,7 +3,7 @@
    même origine (zalefaxbranag-lab.github.io) a les siens : on n'y touche jamais. Si un autre service worker vide nos
    caches, on se replie sur le réseau et on remet en cache au passage. */
 // <precache> (écrit par tools/sw-manifest.mjs : ne pas modifier à la main)
-const BUILD = "a7f1c670e6ba";
+const BUILD = "b193b7de678e";
 const FILES = [
   "./",
   "fonts/inter-tight.woff2",
@@ -32,12 +32,14 @@ const FILES = [
   "src/domain/health.js",
   "src/domain/howto.js",
   "src/domain/nutrition.js",
+  "src/domain/plausible.js",
   "src/domain/program.js",
   "src/domain/templates.js",
   "src/domain/zones.js",
   "src/engine/agenda.js",
   "src/engine/alerts.js",
   "src/engine/autopilot.js",
+  "src/engine/care.js",
   "src/engine/charges.js",
   "src/engine/checkin.js",
   "src/engine/commands.js",
@@ -60,6 +62,7 @@ const FILES = [
   "src/engine/presence.js",
   "src/engine/preview.js",
   "src/engine/progression.js",
+  "src/engine/proposals.js",
   "src/engine/queue.js",
   "src/engine/reach.js",
   "src/engine/readiness.js",
@@ -69,10 +72,12 @@ const FILES = [
   "src/engine/retrait.js",
   "src/engine/session.js",
   "src/engine/settle.js",
+  "src/engine/shared.js",
   "src/engine/silence.js",
   "src/engine/state.js",
   "src/engine/subjects.js",
   "src/engine/util.js",
+  "src/engine/weight.js",
   "src/engine/weights.js",
   "src/engine/words.js",
   "src/lib/audio.js",
@@ -188,6 +193,7 @@ const FILES = [
   "src/views/student/dictation-ctx.js",
   "src/views/student/dictation-day-ui.js",
   "src/views/student/dictation-days.js",
+  "src/views/student/dictation-doubt.js",
   "src/views/student/dictation-mic.js",
   "src/views/student/dictation-text.js",
   "src/views/student/dictation.js",
@@ -225,6 +231,7 @@ const FILES = [
   "src/views/student/settings-files.js",
   "src/views/student/settings-words.js",
   "src/views/student/settings.js",
+  "src/views/student/share-ask.js",
   "src/views/student/shell.js",
   "src/views/student/solo-profile.js",
   "src/views/student/student-a.css",
@@ -238,6 +245,7 @@ const FILES = [
   "src/views/student/today-parts.js",
   "src/views/student/today.js",
   "src/views/student/weekly.js",
+  "src/views/student/weight-care.js",
   "styles.css",
   "vendor/hooks.mjs",
   "vendor/htm.mjs",

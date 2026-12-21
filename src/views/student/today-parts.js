@@ -10,13 +10,15 @@ import { cap, kg as fmtKg, num, plural } from "../../lib/format.js";
 import { addDays, diffDays, fmtAgo, fmtTime, isKey } from "../../lib/dates.js";
 import * as E from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
+import { parseMeal } from "../../domain/nutrition.js";
+import { mealAsk, mealNums, weighCheck } from "../../domain/plausible.js";
 import { Button, Card, IconButton, Input, Notice, ProgressBar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { NumField } from "./session-ui.js";
 import { modeBadge } from "./session.js";
 import { dayRef } from "./today-follow.js";
-import { consentReceipt } from "./privacy-scopes.js";
+import { useShare } from "./share-ask.js";
 import { coachUnreached } from "./coach-reach.js";
 import { didIt, pastWord } from "./past-words.js";
 
@@ -24,6 +26,9 @@ import { didIt, pastWord } from "./past-words.js";
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Day} Day */
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
+
+/** Question avant une pesée étonnante (domain/plausible.js, la même dans la dictée). */
+export { weighCheck };
 
 const cx = (/** @type {any[]} */ ...a) => a.filter(Boolean).join(" ");
 
@@ -321,31 +326,6 @@ export function weighShown(me, days, today, solo) {
 }
 
 /**
- * Pesée à faire confirmer avant de la noter (P1-2) : jamais ramenée en silence à 350 kg.
- * - hors de 25 à 350 kg : virgule oubliée ou en trop (« 698 » → 69,8 kg, « 6,98 » → 69,8 kg) proposée, sinon refus ;
- * - écart de plus de 10 % (et de 3 kg) avec la dernière pesée : « 96 kg, vraiment ? Ta dernière pesée : 69,8 kg. ».
- * `fix` : la valeur proposée (bouton « Noter 69,8 kg »), `keep` : la saisie peut être gardée telle quelle.
- * Rien à demander : null.
- * @param {number} v @param {number|null} lastKg
- * @returns {{ msg: string, fix: number|null, keep: boolean }|null}
- */
-export function weighCheck(v, lastKg) {
-  const last = typeof lastKg === "number" && Number.isFinite(lastKg) && lastKg >= 25 && lastKg <= 350 ? lastKg : null;
-  if (!(v >= 25 && v <= 350)) {
-    // Virgule oubliée (698, 7020) ; virgule mal placée (6,98) seulement si la saisie en a une : « 4 » n'est pas « 40 ».
-    const cands = [v / 10, v / 100, ...(Number.isInteger(v) ? [] : [v * 10])].map(x => Math.round(x * 10) / 10).filter(x => x >= 25 && x <= 350);
-    const fix = cands.length ? cands.reduce((a, b) => (last !== null && Math.abs(b - last) < Math.abs(a - last) ? b : a)) : null;
-    return fix !== null
-      ? { msg: `${fmtKg(v)}, vraiment ? Tu voulais sans doute dire ${fmtKg(fix)}.`, fix, keep: false }
-      : { msg: "Indique un poids entre 25 et 350 kg, par exemple 64,5.", fix: null, keep: false };
-  }
-  if (last !== null && Math.abs(v - last) >= 3 && Math.abs(v - last) / last > 0.1) {
-    return { msg: `${fmtKg(v)}, vraiment ? Ta dernière pesée : ${fmtKg(last)}.`, fix: null, keep: true };
-  }
-  return null;
-}
-
-/**
  * `back` : les jours qu'on peut encore corriger ; `onDay` ouvre la feuille de ce jour-là, à la pesée : la dernière pesée dit
  * son jour, et se corrige d'un geste (VE-12).
  * @param {{ me: Client, w: World, today: string, coach?: string|null, back?: string[], onDay?: (date: string, topic: 'poids') => void }} p
@@ -398,7 +378,7 @@ export function WeighCard({ me, w, today, coach = null, back = [], onDay }) {
         ${last && onDay && back.includes(last.date) && html`<${Button} kind="ghost" size="s" label=${`Corriger la pesée ${pastWord(last.date, today) === "hier" ? "d'hier" : `de ${pastWord(last.date, today)}`}`} onClick=${() => onDay(last.date, "poids")}>Corriger<//>`}</div>
       <div class="sa-weigh">
         <${NumField} value=${val} onChange=${(/** @type {number} */ v) => { setVal(v); setCheck(null); }} step=${0.1} min=${0} max=${9999} unit="kg" label="Poids" decimals=${1}
-          placeholder="—" from=${last ? last.kg : me.goal && typeof me.goal.targetKg === "number" ? me.goal.targetKg : 70} />
+          placeholder="—" onBad=${() => { setVal(null); setCheck(null); }} from=${last ? last.kg : me.goal && typeof me.goal.targetKg === "number" ? me.goal.targetKg : 70} />
         <${Button} icon="check" onClick=${save}>Noter<//>
       </div>
       ${check && html`<${Notice} tone="warn" icon="scale" action=${html`<div class="hstack wrap" style="--gap:8px">
@@ -480,8 +460,10 @@ export function mealSubline(m, per, tz) {
   // Noté un autre jour (`late`) : l'heure n'est pas connue, elle ne s'invente pas.
   const time = [moment ? E.MEAL_MOMENTS[moment] : "", typeof m.at === "number" && !m.late ? fmtTime(m.at, tz) : ""].filter(Boolean).join(" · ");
   if (per === "rien") return time;
-  const kcal = typeof m.kcal === "number" ? `${num(m.kcal, 0)} kcal` : "";
-  const prot = per === "macros" && typeof m.protein === "number" ? `${num(m.protein, 0)} g de protéines` : "";
+  // Un repas mal lu avant (« pizza 900 kcal » compté 936 000) se lit comme il compte : `mealNums`.
+  const n = mealNums(m), known = typeof m.kcal === "number" && (n.kcal > 0 || !m.kcal);
+  const kcal = known ? `${num(n.kcal, 0)} kcal` : "";
+  const prot = known && per === "macros" && typeof m.protein === "number" ? `${num(n.protein, 0)} g de protéines` : "";
   const nums = [kcal, prot].filter(Boolean);
   const tail = nums.length ? [...nums, m.by === "ia" ? "estimé" : ""] : ["sans estimation"];
   return cap([time, ...tail].filter(Boolean).join(" · "));
@@ -501,7 +483,8 @@ export const NO_GUILT = "Un repas ne gâche rien. On continue.";
 export function MealsCard({ me, w, plan, coach = null, onPast = null }) {
   const toast = useToast();
   const [text, setText] = useState("");
-  const [check, setCheck] = useState(/** @type {{text: string, status: 'inconnu'|'vide'}|null} */ (null));
+  const [check, setCheck] = useState(/** @type {{text: string, status: 'inconnu'|'vide'|'kcal', msg?: string, yes?: string}|null} */ (null));
+  const again = useShare({ w, me, coach: coach || "", unreached: coachUnreached(store.get()) });
   const n = plan.nutrition;
   const day = E.daysOf(w, me.id)[plan.date];
   const meals = day && Array.isArray(day.meals) ? day.meals : [];
@@ -513,6 +496,10 @@ export function MealsCard({ me, w, plan, coach = null, onPast = null }) {
     if (!t) return;
     const chk = E.mealCheck(t);
     if (chk.status === "vide" || (chk.status === "inconnu" && !anyway)) { haptic("warn"); setCheck({ text: t, status: chk.status }); return; }
+    // « 104 000 kcal pour ce repas, vraiment ? » (VE-11) : seulement quand l'élève voit des chiffres.
+    const read = !anyway && sum && sum.perMeal !== "rien" ? parseMeal(t) : null;
+    const doubt = read ? mealAsk(read.kcal) : null;
+    if (read && doubt) { haptic("warn"); setCheck({ text: t, status: "kcal", msg: doubt.msg, yes: doubt.keep ? `Oui, ${num(read.kcal, 0)} kcal` : "Noter sans les calories" }); return; }
     const at = Date.now();
     const token = store.update("Repas noté", x => E.logMeal(x, { clientId: me.id, text: t }, at));
     if (!token) { setCheck({ text: t, status: "vide" }); return; }
@@ -521,14 +508,7 @@ export function MealsCard({ me, w, plan, coach = null, onPast = null }) {
     setCheck(null);
     toast(chk.feeling ? `Repas noté. ${NO_GUILT}` : "Repas noté.", { icon: chk.feeling ? "heart" : "utensils", undo: () => store.revert(token) });
   };
-  const share = () => {
-    if (!coach) return;
-    const at = Date.now();
-    const token = store.update("Repas partagés", x => E.setConsent(x, { clientId: me.id, scope: "nutrition", value: true }, at));
-    if (!token) return;
-    haptic("ok");
-    toast(consentReceipt("nutrition", true, coach, coachUnreached(store.get())), { icon: "eye", undo: () => store.revert(token) });
-  };
+  const share = () => { if (coach) again.share("nutrition"); };
   // Modes chiffrés : la raison parle de la cible ; qui voit les repas est dit en plus (en « habitudes », la raison le dit).
   const privacy = n && n.shared === false && n.mode !== "habitudes" && coach ? `${coach} ne voit pas tes repas : c'est pour toi.` : "";
   // Téléphone d'un élève invité (EQ-15) : même partagés, les repas ne partent pas d'ici (jamais « Léa voit tes repas »).
@@ -567,13 +547,15 @@ export function MealsCard({ me, w, plan, coach = null, onPast = null }) {
           <${Input} value=${text} onInput=${setText} placeholder="Ex. : poulet, riz, haricots verts" label="Noter un repas" onEnter=${() => add(false)} enterKeyHint="send" maxLength=${300} />
           <${Button} icon="plus" onClick=${() => add(false)} disabled=${!text.trim()}>Noter<//>
         </div>
-        ${pending && html`<div class="sc-mealcheck" role="alert">
-          <span>${NO_FOOD}</span>
+        ${pending && html`<div class="sc-mealcheck" role="alert" data-toast-avoid>
+          <span>${pending.status === "kcal" ? pending.msg : NO_FOOD}</span>
           ${pending.status === "inconnu" && html`<button type="button" class="sa-link" onClick=${() => add(true)}>Noter quand même</button>`}
+          ${pending.status === "kcal" && html`<button type="button" class="sa-link" onClick=${() => add(true)}>${pending.yes}</button>`}
         </div>`}
         ${onPast && html`<div><button type="button" class="sa-link sh-quiet" onClick=${onPast}><${Icon} name="pencil" size=${16} />Un repas d'hier à noter ou à corriger</button></div>`}
       </div>
     <//>
+    ${again.sheet}
   </section>`;
 }
 

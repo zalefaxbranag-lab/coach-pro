@@ -42,12 +42,16 @@ const MISSING = { poids: "une pesée récente", taille: "sa taille", "âge": "so
 export function targetLine(nut, mode) {
   if (mode !== "calories" && mode !== "macros") return "";
   const t = nut && nut.target;
+  // Manger moins n'a pas de sens en ce moment (grossesse, feu vert attendu…) : le moteur dit pourquoi au coach.
+  const note = nut && nut.coachNote ? ` ${nut.coachNote}` : "";
+  if ((!t || !Number.isFinite(t.kcal)) && note) return note.trim();
   if (!t || !Number.isFinite(t.kcal)) {
     const miss = nut && Array.isArray(nut.missing) ? nut.missing.map((/** @type {string} */ k) => MISSING[k] || k) : [];
     return miss.length ? `Pas encore de cible : il manque ${joinFr(miss)}. Tu peux aussi la fixer toi-même.` : "Pas encore de cible : fixe-la toi-même.";
   }
   const what = mode === "macros" && Number.isFinite(t.protein) && t.protein > 0 ? `${num(t.kcal, 0)} kcal et ${num(t.protein, 0)} g de protéines par jour` : `${num(t.kcal, 0)} kcal par jour`;
-  return t.byCoach ? `Cible fixée par toi : ${what}.` : `Cible calculée${Number.isFinite(t.refKg) ? ` pour ${num(t.refKg, 1)} kg` : ""} et son objectif : ${what}.`;
+  // Jamais son poids ici : l'élève ne le partage peut-être pas (VE-10).
+  return `${t.byCoach ? `Cible fixée par toi : ${what}.` : t.rest ? `Cible d'entretien calculée par l'app : ${what}.` : `Cible calculée pour son poids et son objectif : ${what}.`}${note}`;
 }
 
 /**

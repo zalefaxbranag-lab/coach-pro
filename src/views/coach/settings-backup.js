@@ -9,6 +9,8 @@ import { dayKey, fmtTime, fmtClock, isKey } from "../../lib/dates.js";
 import { eur, kg, plural, cleanText } from "../../lib/format.js";
 import { slug, frDate, paymentsOf, statusOf, paidDayOf, PAY_METHOD_LABEL } from "./activity-data.js";
 import { activeMinutes } from "../../engine/session.js";
+import { coachDays } from "../../engine/shared.js";
+import { countsForAgenda } from "../../engine/util.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -118,16 +120,18 @@ export function clientDossier(w, clientId, now) {
     }
   }
 
-  const days = (w.days && w.days[c.id]) || {};
+  // Seulement ce que l'élève partage : ni un domaine coupé, ni une période restée privée (engine/shared.js).
+  const days = coachDays(c, (w.days && w.days[c.id]) || {});
   const keys = Object.keys(days).filter(isKey).sort();
   /** @type {string[]} */
   const done = [];
   for (const k of keys) {
     for (const l of days[k].sessions || []) {
-      if (!l || l.status !== "faite") continue;
+      // Le même compte que partout (VE-13) : une séance arrêtée avec des séries a été faite, et c'est dit.
+      if (!l || !countsForAgenda(l) || (l.status === "en_cours" && k === dayKey(now, tz))) continue;
       // Temps actif (pauses de plus de 20 min exclues) : une séance laissée ouverte la nuit ne dure pas « 9 h ».
       const min = Number.isFinite(l.endedAt) && Number.isFinite(l.startedAt) ? activeMinutes(l) || 0 : 0;
-      const bits = [min ? `${min} min` : "", Number.isFinite(l.rpe) ? `effort ${l.rpe}/10` : "", l.by === "coach" ? "avec le coach" : ""].filter(Boolean);
+      const bits = [min ? `${min} min` : "", Number.isFinite(l.rpe) ? `effort ${l.rpe}/10` : "", l.by === "coach" ? "avec le coach" : "", l.status !== "faite" ? "arrêtée avant la fin" : ""].filter(Boolean);
       done.push(`${frDate(k)} : ${l.name || "Séance"}${bits.length ? ` (${bits.join(", ")})` : ""}`);
     }
   }

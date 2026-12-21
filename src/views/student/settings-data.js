@@ -9,7 +9,8 @@ import { kg as fmtKg, eur, plural } from "../../lib/format.js";
 import { GOALS, itemsOf, programSummary } from "../../domain/program.js";
 import { HEALTH_QUESTIONS } from "../../domain/health.js";
 import { zoneLabel } from "../../domain/zones.js";
-import { nutritionModeOf } from "../../engine/index.js";
+import { nutritionModeOf, countsForAgenda } from "../../engine/index.js";
+import { mealNums } from "../../domain/plausible.js";
 import { SCOPES } from "./privacy-scopes.js";
 import { equipLabel } from "./onboarding-solo.js";
 import { LEVEL_NAME, LEVEL_TEXT } from "./settings-words.js";
@@ -238,7 +239,8 @@ export function myDataHtml(w, clientId, now, tz, load = null) {
     }
     if (d.weight && Number.isFinite(d.weight.kg)) weights.push([dayText(k), esc(fmtKg(d.weight.kg))]);
     for (const m of Array.isArray(d.meals) ? d.meals : []) {
-      const nums = [Number.isFinite(m.kcal) ? `${m.kcal} kcal` : "", Number.isFinite(m.protein) ? `${m.protein} g de protéines` : ""].filter(Boolean).join(", ");
+      const n = mealNums(m), known = n.kcal > 0 || !m.kcal; // un repas mal lu avant se lit comme il compte (VE-11)
+      const nums = [known && Number.isFinite(m.kcal) ? `${n.kcal} kcal` : "", known && Number.isFinite(m.protein) ? `${n.protein} g de protéines` : ""].filter(Boolean).join(", ");
       meals.push([dayText(k), esc(m.label || ""), `${esc(m.text || "")}${nums ? `<br><span class="muted">${esc(nums)}</span>` : ""}`]);
     }
     if (d.cycle && d.cycle.flow) cycle.push([dayText(k), esc(FLOW_WORDS[d.cycle.flow] || "")]);
@@ -372,7 +374,7 @@ export function validateSoloBackup(raw) {
     if (!clients.some((/** @type {any} */ c) => c.id === cid) || !isObj(byDay)) return no("Sauvegarde abîmée : des journées n'appartiennent à personne.");
     for (const [k, d] of Object.entries(/** @type {Record<string, any>} */ (byDay))) {
       if (!KEY_RE.test(k) || !isObj(d) || (d.sessions !== undefined && !Array.isArray(d.sessions))) return no("Sauvegarde abîmée : une journée est illisible.");
-      if (cid === me.id) { days++; sessions += (d.sessions || []).filter((/** @type {any} */ l) => l && l.status === "faite").length; }
+      if (cid === me.id) { days++; sessions += (d.sessions || []).filter((/** @type {any} */ l) => l && countsForAgenda(l)).length; }
     }
   }
   for (const key of ["messages", "checkins", "decisions"]) if (w[key] !== undefined && (!Array.isArray(w[key]) || w[key].length > 50000)) return no("Sauvegarde abîmée : une liste est illisible.");

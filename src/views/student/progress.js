@@ -16,6 +16,7 @@ import { Icon } from "../../ui/icons.js";
 import { LoadChart } from "./progress-chart.js";
 import { PhotosSection } from "./progress-photos.js";
 import { setText } from "./session-plan.js";
+import { LossNote } from "./weight-care.js";
 
 /** @typedef {import("../../lib/types.js").Client} Client */
 
@@ -108,8 +109,7 @@ function Progress({ base, mode, me, now }) {
     const weeks = regularityWeeks(arrivalOf(me, days), today);
     // Séances faites par semaine : la règle de Séances et du Bilan (arrêtée ou laissée ouverte : comptée dès sa première
     // série ; en cours aujourd'hui : pas encore), P2-4.
-    const adherence = program ? E.weeklyAdherence(me, program, days, weeks, today)
-      .map(a => ({ ...a, done: E.sessionsCounted(days, a.week, addDays(a.week, 6), today) })) : [];
+    const adherence = program ? E.weeklyAdherence(me, program, days, weeks, today) : [];
     const weights = E.weightSeries(days, addDays(today, -89), today);
     return { records, exercises, adherence, weights, fromArrival: weeks < 12 };
   }, [days, program, me, today]);
@@ -130,7 +130,7 @@ function Progress({ base, mode, me, now }) {
         </div>
         <div class="sa-prog-col">
           <${Regularity} adherence=${adherence} today=${today} fromArrival=${fromArrival} />
-          ${(level !== "essentiel" || weights.some(x => typeof x.kg === "number") || (me.goal && me.goal.targetKg)) && html`<${Weight} me=${me} weights=${weights} today=${today} />`}
+          ${(level !== "essentiel" || weights.some(x => typeof x.kg === "number") || (me.goal && me.goal.targetKg)) && html`<${Weight} me=${me} w=${w} weights=${weights} today=${today} />`}
           <${PhotosSection} base=${base} me=${me} w=${w} mode=${mode} />
         </div>
       </div>
@@ -272,8 +272,9 @@ function Regularity({ adherence, today, fromArrival = false }) {
   </section>`;
 }
 
-/** Poids : pesées et tendance sur 7 jours, sans jugement. @param {{ me: Client, weights: {date: string, kg?: number, avg7?: number}[], today: string }} p */
-function Weight({ me, weights, today }) {
+/** Poids : pesées et tendance sur 7 jours, sans jugement ; une perte trop rapide est dite ici aussi (weight-care.js).
+ * @param {{ me: Client, w: import("../../lib/types.js").World, weights: {date: string, kg?: number, avg7?: number}[], today: string }} p */
+function Weight({ me, w, weights, today }) {
   const has = weights.filter(x => typeof x.kg === "number");
   if (!has.length) {
     return html`<section class="section" aria-labelledby="sa-wt-h">
@@ -289,6 +290,7 @@ function Weight({ me, weights, today }) {
   const change = trend && past && trend !== past && typeof trend.avg7 === "number" && typeof past.avg7 === "number" ? trend.avg7 - past.avg7 : null;
   return html`<section class="section" aria-labelledby="sa-wt-h">
     <div class="section-head"><h2 class="h3" id="sa-wt-h">Poids</h2><span class="small muted">${plural(has.length, "pesée")} en 90 jours</span></div>
+    <div class="sc-losswrap"><${LossNote} me=${me} w=${w} today=${today} /></div>
     <${Card}>
       <div class="stack" style="--gap:12px">
         <div class="sa-load-head">

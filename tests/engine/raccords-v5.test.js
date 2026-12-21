@@ -145,3 +145,36 @@ test("une séance notée par le coach jusqu'où sa carte existe : au retour de c
   const n = E.logSessionForClient(E.syncWorld(w, at), { clientId: "sam", date: open[0] }, at);
   assert.equal(logsOn(n, D(2)).length, 1);
 });
+
+test("forme restée privée un temps : le coach n'en lit que les signaux de sécurité, partout, même une fois le partage redonné", () => {
+  const w0 = E.syncWorld(sam(), T(D(0), 9)), say = (/** @type {World} */ w, /** @type {number} */ n, /** @type {any} */ pain) => E.saveReadiness(w, { clientId: "sam", sleep: 2, energy: 2, pain }, T(D(n), 8));
+  let w = say(w0, 0, { zone: "genou", score: 2 });
+  w = E.setConsent(w, { clientId: "sam", scope: "forme", value: false }, T(D(1), 7));
+  for (let i = 1; i <= 9; i++) w = say(w, i, { zone: "genou", score: 3 });
+  w = say(w, 10, { zone: "bas_dos", score: 6 });
+  const painCards = (/** @type {World} */ x) => cards(x, D(10)).filter(c => c.id.startsWith("c-sec-pain-")).map(c => [c.ref.zone, c.ref.score, c.ref.long]);
+  assert.deepEqual(painCards(w), [["bas_dos", 6, false]], "coupé : seule la douleur au seuil");
+  // Redonné, « seulement la suite » : les dix jours privés le restent.
+  const later = E.setConsent(w, { clientId: "sam", scope: "forme", value: true }, T(D(10), 9));
+  assert.deepEqual(painCards(later), [["bas_dos", 6, false]]);
+  assert.doesNotMatch(E.clientState(later, "sam", T(D(10), 9)).sentence, /genou/);
+  const seen = E.coachPainDays(S(later), E.daysOf(later, "sam"), 5);
+  assert.deepEqual(E.painListOf(seen[D(5)]?.readiness), []);
+  assert.deepEqual([E.painListOf(seen[D(0)]?.readiness).length, E.painListOf(seen[D(10)]?.readiness).length], [1, 1], "partagée avant, ou au seuil : lue");
+  assert.equal(seen[D(10)].readiness?.sleep, undefined, "du jour privé, rien d'autre que la douleur");
+  // « Montrer aussi » : tout est là, avec la vraie durée.
+  const all = E.setConsent(w, { clientId: "sam", scope: "forme", value: true, past: "tout" }, T(D(10), 9));
+  assert.deepEqual(painCards(all).sort(), [["bas_dos", 6, false], ["genou", 3, true]]);
+});
+
+test("ce qui n'est pas partagé ne fait ni carte de perte rapide, ni proposition, ni phrase dans la liste", () => {
+  let w = E.updateClient(sam({ heightCm: 180 }), { clientId: "sam", nutrition: "macros", goal: { type: "perte_de_poids", label: "Perdre du poids" } }, T(D(0), 9));
+  for (let i = 0; i <= 28; i++) w = E.logWeight(w, { clientId: "sam", kg: Math.round((84 - i * 0.18) * 10) / 10 }, T(D(i), 8));
+  const now = T(D(28), 9), loss = (/** @type {World} */ x) => E.queue(E.syncWorld(x, now), now, { all: true }).some(c => c.id.startsWith("c-sec-loss-sam"));
+  assert.equal(loss(w), true);
+  const off = E.setConsent(w, { clientId: "sam", scope: "corps", value: false }, now);
+  assert.equal(loss(off), false);
+  assert.doesNotMatch(E.clientState(E.syncWorld(off, now), "sam", now).sentence, /poids/);
+  // Redonné sans les pesées de la période privée : ce que le coach avait déjà vu avant de couper, lui, est de nouveau là.
+  assert.equal(loss(E.setConsent(off, { clientId: "sam", scope: "corps", value: true }, now + 60000)), true);
+});

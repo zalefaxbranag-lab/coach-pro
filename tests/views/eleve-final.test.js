@@ -72,9 +72,9 @@ test("P2-4 séance arrêtée : Séances, Bilan et Progrès comptent pareil (1 su
   assert.equal(weekDone, 1);
   // Bilan : la même semaine, jusqu'à aujourd'hui.
   assert.equal(E.sessionsCounted(days, mon, today, today), 1);
-  // Progrès : la semaine du 14, comptée pareil (le moteur, vu par le coach, ne compte que les séances terminées).
+  // Progrès, et les chiffres du coach : la semaine du 14, comptée pareil partout (VE-13).
   const adh = E.weeklyAdherence(/** @type {any} */ (E.clientOf(w, "nadia")), E.programFor(w, "nadia"), days, 1, today);
-  assert.equal(adh[0].done, 0, "vue du coach : terminées seulement (inchangé)");
+  assert.equal(adh[0].done, 1, "vue du coach : le même compte que l'élève (VE-13)");
   assert.equal(E.sessionsCounted(days, adh[0].week, addDays(adh[0].week, 6), today), 1);
   // Les mots : les mêmes partout, accordés.
   assert.equal(sessionsDoneText(1, 3), "1 séance sur 3");
