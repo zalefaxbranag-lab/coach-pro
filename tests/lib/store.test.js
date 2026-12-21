@@ -256,3 +256,24 @@ test("aperçu : retour au repère, rien de ce qui s'y est fait ne reste (même �
   assert.equal(a.store.get().clients[0].lastName, "B.");
 });
 
+test("aperçu : après la relecture de la version d'un autre onglet, le retour au repère est refusé (rien n'est écrasé)", T, async () => {
+  reset();
+  const a = await tab();
+  await a.store.init(world("demo", "Nadia"));
+  await a.store.flush();
+  // Onglet A : le coach ouvre l'aperçu « Ce que reçoit Nadia » (repère).
+  const m = a.store.mark();
+  // Onglet B : un vrai changement, écrit (paiement noté).
+  const b = await tab();
+  assert.equal(await b.store.load("demo"), true);
+  b.store.update("Paiement noté", w => ({ ...w, clients: [{ ...w.clients[0], paid: "oui" }] }));
+  await b.store.flush();
+  // Onglet A relit la version de B (retour dans l'onglet), puis ferme l'aperçu.
+  assert.equal(await a.store.refresh(), true);
+  assert.equal(a.store.get().clients[0].paid, "oui");
+  assert.equal(a.store.rollback(m), false, "le repère ne décrit plus ce qui est rangé");
+  await a.store.flush();
+  assert.equal(a.store.get().clients[0].paid, "oui");
+  assert.equal(worlds().get("demo").clients[0].paid, "oui", "le paiement noté dans l'autre onglet est gardé");
+});
+

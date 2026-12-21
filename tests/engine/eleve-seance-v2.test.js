@@ -130,6 +130,52 @@ test("EN-01 remplacer à la main la variante du genou, puis annuler : la variant
   assert.ok(!KNEE(back?.exerciseId));
 });
 
+test("Deux remplacements à la main du même exercice : seul le dernier s'annule, et toujours dans l'ordre", () => {
+  let w = E.startSession(world(), { clientId: "emma" }, T(DAY, 18));
+  const it = E.todayFor(w, "emma", T(DAY, 18, 1))?.items.find(i => i.sub && i.sub.from === "squat-goblet");
+  assert.ok(it && it.exerciseId);
+  const safe = it.exerciseId;
+  const taken = new Set(E.todayFor(w, "emma", T(DAY, 18, 1))?.items.map(i => i.exerciseId));
+  const [y, z] = ["pont-fessier", "hip-thrust", "pont-fessier-une-jambe", "abduction-allongee", "superman"].filter(x => x !== safe && !taken.has(x) && !KNEE(x));
+  w = E.substituteItem(w, { clientId: "emma", itemId: it.itemId, toExerciseId: y }, T(DAY, 18, 2));
+  w = E.substituteItem(w, { clientId: "emma", itemId: it.itemId, toExerciseId: z }, T(DAY, 18, 3));
+  const d2 = /** @type {Decision} */ (subDecisions(w).find(d => d.data.itemId === it.itemId && d.data.to === y));
+  const d3 = /** @type {Decision} */ (subDecisions(w).find(d => d.data.itemId === it.itemId && d.data.to === z));
+  const now = T(DAY, 18, 4);
+  const cur = (/** @type {World} */ x) => E.todayFor(x, "emma", now)?.items.find(i => i.itemId === it.itemId)?.exerciseId;
+  assert.equal(cur(w), z);
+  // L'ancien choix n'est plus en vigueur : « Annuler » n'est pas proposé, et le moteur refuse.
+  assert.equal(E.isSupersededReplacement(w, d2), true);
+  assert.equal(E.canUndo(w, d2, now), false);
+  assert.equal(E.undoDecision(w, { decisionId: d2.id, by: "eleve" }, now), w);
+  assert.equal(E.receiptsFor(w, "emma", now).filter(r => r.canUndo && r.decision.data.itemId === it.itemId).length, 1, "un seul « Annuler » pour cet exercice");
+  // Dans l'ordre : le dernier remet le précédent, puis le précédent remet la variante pour le genou.
+  w = E.undoDecision(w, { decisionId: d3.id, by: "eleve" }, now);
+  assert.equal(cur(w), y);
+  const dec = (/** @type {World} */ x, /** @type {string} */ id) => /** @type {Decision} */ (x.decisions.find(d => d.id === id));
+  assert.equal(E.canUndo(w, dec(w, d2.id), now), true);
+  w = E.undoDecision(w, { decisionId: d2.id, by: "eleve" }, now);
+  assert.equal(cur(w), safe, "les deux choix annulés : la variante du genou, jamais le squat");
+  assert.deepEqual([dec(w, d2.id).status, dec(w, d3.id).status], ["annulee", "annulee"]);
+});
+
+test("Séries notées sur le dernier remplaçant : aucun remplacement de cet exercice ne s'annule (ni le dernier, ni l'ancien)", () => {
+  let w = E.startSession(world({ zones: [], level: "complet" }), { clientId: "emma" }, T(DAY, 18));
+  const it = E.todayFor(w, "emma", T(DAY, 18, 1))?.items.find(i => i.exerciseId === "squat-goblet");
+  assert.ok(it);
+  w = E.substituteItem(w, { clientId: "emma", itemId: it.itemId, toExerciseId: "squat-pdc" }, T(DAY, 18, 2));
+  w = E.substituteItem(w, { clientId: "emma", itemId: it.itemId, toExerciseId: "fentes-arriere" }, T(DAY, 18, 3));
+  w = E.logSet(w, { clientId: "emma", itemId: it.itemId, reps: 10, kg: 0, feel: "correct" }, T(DAY, 18, 5));
+  w = E.logSet(w, { clientId: "emma", itemId: it.itemId, reps: 10, kg: 0, feel: "correct" }, T(DAY, 18, 7));
+  const now = T(DAY, 18, 8);
+  for (const d of subDecisions(w).filter(x => x.data.itemId === it.itemId)) {
+    assert.equal(E.canUndo(w, d, now), false, d.title);
+    assert.equal(E.undoDecision(w, { decisionId: d.id, by: "eleve" }, now), w, d.title);
+  }
+  const after = E.todayFor(w, "emma", now)?.items.find(i => i.itemId === it.itemId);
+  assert.deepEqual([after?.exerciseId, after?.done], ["fentes-arriere", 2], "les séries restent sur l'exercice fait");
+});
+
 /* ---------------- EN-04 : la séance prudente dit ce qu'elle fait ---------------- */
 
 test("EN-04 version découverte en séance prudente : 2 séries gardées, dit tel quel, et jamais « prends un peu plus »", () => {
@@ -291,4 +337,31 @@ test("Échauffement avec un genou à ménager : un remplaçant simple et sans ma
   const all = new Set(["pont-fessier", "abduction-allongee"]);
   const soft = zoneSafeAlternative(item, ["genou", "hanche"], null, all, { gentle: true });
   assert.ok(soft && soft.soft, `mobilité douce : ${soft && soft.ex.id}`);
+});
+
+test("Même séance refaite le jour même : elle repart de zéro, rien de la première ne devient une adaptation de douleur", () => {
+  let w = world({ level: "complet", zones: [] });
+  w = E.updateClient(w, { clientId: "emma", equipment: ["tapis"] }, T(DAY, 10));
+  w = E.startSession(w, { clientId: "emma" }, T(DAY, 10, 5));
+  const first = logOf(w, DAY);
+  assert.ok(first.subs.length >= 1, "matériel : au moins un remplacement d'office");
+  // Un remplacement à la main pendant la première séance : il reste à elle.
+  const pl = E.todayFor(w, "emma", T(DAY, 10, 6));
+  const it = /** @type {any} */ (pl.items.find(i => i.sets.length && i.unit === "reps" && !first.subs.some(/** @param {any} s */ s => s.itemId === i.itemId)));
+  assert.ok(it, "un exercice sans remplacement");
+  w = E.logSet(w, { clientId: "emma", itemId: it.itemId, reps: 8, kg: 10 }, T(DAY, 10, 10));
+  w = E.finishSession(w, { clientId: "emma", rpe: 6 }, T(DAY, 11));
+  w = E.startSession(w, { clientId: "emma", sessionId: first.sessionId }, T(DAY, 18));
+  const second = /** @type {any} */ (E.daysOf(w, "emma")[DAY]).sessions[1];
+  assert.ok(second && second.status === "en_cours", "la deuxième séance est commencée");
+  assert.equal(second.sessionId, first.sessionId);
+  assert.deepEqual(second.sets, [], "aucune série reprise");
+  assert.deepEqual(second.subs.map(/** @param {any} s */ s => `${s.itemId}:${s.to}`).sort(), first.subs.map(/** @param {any} s */ s => `${s.itemId}:${s.to}`).sort(), "les mêmes variantes faisables, recalculées");
+  const decs = subDecisions(w).filter(d => d.data.logId === second.id);
+  assert.equal(decs.length, second.subs.length);
+  for (const d of decs) {
+    assert.equal(d.data.safety, undefined, `${d.title} : pas une adaptation de douleur`);
+    assert.equal(E.isSafetyAdaptation(d), false, d.title);
+    assert.equal(E.canUndo(w, d, T(DAY, 18, 1)), true, d.title);
+  }
 });

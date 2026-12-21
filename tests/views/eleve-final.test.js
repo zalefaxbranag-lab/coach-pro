@@ -255,11 +255,11 @@ function shownAt(w, now) {
 
 test("EQ-19 deux séances pas faites : une entrée par séance (la dernière), pas de « décalée à lundi » sous « retirée », « Annuler » le jour même ou le lendemain seulement", () => {
   const w = twoMissed();
-  // Samedi 26 : le moteur a décalé la séance B (mercredi), l'a décalée encore (vendredi), puis l'a retirée, avec une
-  // séance express lundi. L'élève ne lit que ce qui reste vrai.
+  // Samedi 26 : le moteur a décalé la séance B (mercredi), puis l'a retirée vendredi (jamais « décalée » et « retirée »
+  // le même jour), avec une séance express lundi. L'élève ne lit que ce qui reste vrai.
   const sat = shownAt(w, T("2026-12-26", 9));
   const raw = E.receiptsFor(sat.w, "nadia", T("2026-12-26", 9)).map(r => r.decision.kind);
-  assert.deepEqual(raw.filter(k => k === "seance_decalee").length, 2, "le moteur garde ses décisions");
+  assert.deepEqual(raw.filter(k => k === "seance_decalee").length, 1, "le moteur garde sa décision de mercredi");
   assert.deepEqual(sat.rows.map(r => r.decision.title), ["Séance B retirée", "Séance express lundi"]);
   assert.deepEqual(sat.rows.map(r => r.canUndo), [true, true], "décidé ce matin : annulable");
   // Lundi 28 : les mêmes entrées, vieilles de deux jours : plus de bouton « Annuler ».
@@ -268,12 +268,12 @@ test("EQ-19 deux séances pas faites : une entrée par séance (la dernière), p
   assert.deepEqual(mon.rows.map(r => r.canUndo), [false, false]);
   for (const r of mon.rows) assert.doesNotMatch(`${r.decision.title} ${r.text}`, /rat[ée]|Pas de dette/i);
   assert.equal(mon.rows[0].text, "Pour ne pas accumuler de retard, la séance B est retirée : on reprend avec la séance C.");
-  // La séance retirée est annulée samedi : la séance B revient lundi ; « décalée à lundi » redevient la dernière vraie.
+  // La séance retirée est annulée samedi : la séance B revient lundi, dit dans une entrée de ce moment-là (la dernière).
   const ret = /** @type {any} */ (sat.w.decisions.find(d => d.kind === "seance_retiree"));
   const undone = E.undoDecision(sat.w, { decisionId: ret.id, by: "eleve" }, T("2026-12-26", 9, 5));
   const after = shownAt(undone, T("2026-12-26", 10));
   assert.deepEqual(after.rows.map(r => `${r.decision.title}${r.decision.status === "annulee" ? " (annulée)" : ""}`),
-    ["Séance B décalée à lundi", "Séance B retirée (annulée)", "Séance express lundi"]);
+    ["Séance B retirée (annulée)", "Séance express lundi", "Séance B décalée à lundi"]);
 });
 
 test("EQ-18 « Pas faite mercredi », jamais « Tu as raté », même pour une décision écrite avant", () => {

@@ -116,6 +116,29 @@ test("CR-17 absence décomptée : comptée à part, jamais « faite » ; remise 
   assert.equal(E.forfaitUsage({ formula: "mensuel", price: 1 }), null);
 });
 
+test("CR-17 compte corrigé à la main dans « Formule et tarif » : l'absence ne revient pas à la séance suivante", () => {
+  const w = demo();
+  const sophie = byName(w, "Sophie");
+  const abs = E.queue(w, NOW, { all: true }).find(c => c.clientId === sophie.id && c.ref && c.ref.kind === "absence");
+  assert.ok(abs);
+  const d = E.resolveCard(w, abs.id, "decompter", NOW + 1000);
+  const b = /** @type {any} */ (E.clientOf(d, sophie.id)).billing;
+  // Remis à zéro : plus d'absence ; une vraie séance ensuite n'est jamais dite « (dont 1 absence) ».
+  const z = E.setBilling(d, { clientId: sophie.id, formula: "forfait", price: b.price, sessionsTotal: 10, sessionsUsed: 0, start: b.start }, NOW + 2000);
+  assert.equal("absences" in /** @type {any} */ (E.clientOf(z, sophie.id)).billing, false);
+  const one = E.setBilling(z, { clientId: sophie.id, sessionsUsed: 1 }, NOW + 3000);
+  assert.equal(E.forfaitUsedText(/** @type {any} */ (E.forfaitUsage(/** @type {any} */ (E.clientOf(one, sophie.id)).billing))), "1 séance décomptée sur 10");
+  // Nouveau début après l'absence : elle était de l'ancienne période.
+  const later = E.setBilling(d, { clientId: sophie.id, start: "2026-12-21" }, NOW + 2000);
+  assert.equal("absences" in /** @type {any} */ (E.clientOf(later, sophie.id)).billing, false);
+  // Compte baissé sans toucher au début : l'absence reste tant qu'une séance décomptée peut la porter.
+  const less = E.setBilling(d, { clientId: sophie.id, sessionsUsed: 5 }, NOW + 2000);
+  assert.deepEqual(/** @type {any} */ (E.clientOf(less, sophie.id)).billing.absences, [abs.ref.date]);
+  // Le prix seul ne change rien au compte.
+  const price = E.setBilling(d, { clientId: sophie.id, price: 500 }, NOW + 2000);
+  assert.deepEqual(/** @type {any} */ (E.clientOf(price, sophie.id)).billing.absences, [abs.ref.date]);
+});
+
 test("CR-19 fin du forfait : la dernière séance prévue par l'agenda, la même dans la file et dans Activité", () => {
   const w = demo();
   const sophie = byName(w, "Sophie");

@@ -137,22 +137,36 @@ function pendingExcept(round, ids, skip) {
 }
 
 /**
+ * Séance avancée (jour d'arrivée `to` avant le jour d'origine `from`) qui n'a pas été faite le jour d'arrivée, passé (ou
+ * aujourd'hui, malade) : rien n'était en retard, le déplacement tombe et la séance revient à son jour d'origine, les
+ * autres jours gardent les leurs (jamais « décalée » ni « sautée »). `today` inconnu : jamais.
+ * @param {Record<string, Day>|undefined} days @param {string} from @param {string} to @param {string} [today]
+ */
+function lapsedAdvance(days, from, to, today) {
+  if (!today || !(to < from) || to > today) return false;
+  const d = days && days[to];
+  if (hasCounted(d)) return false;
+  return to < today || !!(d && d.sick);
+}
+/**
  * Déplacement qui compte un jour donné (rythme fixe) : une séance arrive (`in`, venue du jour `from`), ou la séance
  * prévue ce jour-là est partie (`out`, au jour `to`), ou rien. Une séance faite (ou commencée) quand même le jour
- * d'origine annule le déplacement, au départ comme à l'arrivée. Une arrivée l'emporte sur un départ (un jour
+ * d'origine annule le déplacement, au départ comme à l'arrivée ; une séance avancée et pas faite à son nouveau jour
+ * aussi, une fois ce jour passé (`lapsedAdvance`, avec `today`). Une arrivée l'emporte sur un départ (un jour
  * d'entraînement dont la séance est partie peut en recevoir une autre).
- * @param {Record<string, Day>|undefined} days @param {string} key
+ * @param {Record<string, Day>|undefined} days @param {string} key @param {string} [today]
  * @returns {{kind:'in', from:string, sessionId:string|null}|{kind:'out', to:string}|null}
  */
-export function moveAt(days, key) {
+export function moveAt(days, key, today) {
   const day = days && days[key];
   if (!day || typeof day !== "object") return null;
   const i = day.moveIn;
-  if (i && typeof i === "object" && isKey(i.from) && i.from !== key && !hasCounted(/** @type {Record<string, Day>} */ (days)[i.from])) {
+  if (i && typeof i === "object" && isKey(i.from) && i.from !== key && !hasCounted(/** @type {Record<string, Day>} */ (days)[i.from])
+    && !lapsedAdvance(days, i.from, key, today)) {
     return { kind: "in", from: i.from, sessionId: typeof i.sessionId === "string" && i.sessionId ? i.sessionId : null };
   }
   const o = day.moveOut;
-  if (o && typeof o === "object" && isKey(o.to) && o.to !== key && !hasCounted(day)) return { kind: "out", to: o.to };
+  if (o && typeof o === "object" && isKey(o.to) && o.to !== key && !hasCounted(day) && !lapsedAdvance(days, key, o.to, today)) return { kind: "out", to: o.to };
   return null;
 }
 
@@ -218,7 +232,7 @@ function walk(client, program, days, rules, today, overrides) {
   const fixed = sc.mode === "fixe";
   const trainSet = new Set(sc.mode === "fixe" ? sc.days : []);
   /** Déplacement du jour d (rythme fixe seulement, voir `moveAt`). @param {number} d */
-  const moved = d => (fixed ? moveAt(days, kn(d)) : null);
+  const moved = d => (fixed ? moveAt(days, kn(d), today) : null);
   /** Jour d'entraînement, séances déplacées comprises. @param {number} d */
   const isTrain = d => { const m = moved(d); return m ? m.kind === "in" : trainSet.has(wdn(d)); };
   const perWeek = sc.mode === "souple" ? sc.perWeek : 0;
@@ -286,7 +300,7 @@ function walk(client, program, days, rules, today, overrides) {
       const t = dn(o.to);
       if (t < firstDn || t > endDn) continue;
       // L'arrivée doit pointer vers ce départ (et ce départ ne pas avoir de séance comptée : voir `moveAt`).
-      const m = moveAt(days, o.to);
+      const m = moveAt(days, o.to, today);
       if (!m || m.kind !== "in" || m.from !== k || !m.sessionId || !ids.includes(m.sessionId)) continue;
       const tDay = days[o.to];
       /** Séances du jour d'arrivée qui comptent pour le programme, dans l'ordre (aujourd'hui : en cours comprise). */
@@ -416,13 +430,13 @@ function walk(client, program, days, rules, today, overrides) {
         const toDate = nextTrain(d);
         if (rule === "decaler") {
           lag += 1;
-          events.push({ kind: "seance_decalee", date: key, sessionId: pid, name: pname, toDate, sick });
+          // Niveau Essentiel, deuxième retard d'affilée : la séance est retirée (jamais « décalée » et « retirée » le même jour).
           if (essentiel && lag > 1 && !overrides.has(`${key}|seance_retiree`)) {
             round = step(round, pid, ids);
             lag = 1;
             const nid = nextOf(d);
             events.push({ kind: "seance_retiree", date: key, sessionId: pid, name: pname, nextId: nid, nextName: nameOf(nid), toDate });
-          }
+          } else events.push({ kind: "seance_decalee", date: key, sessionId: pid, name: pname, toDate, sick });
         } else if (rule === "sauter") {
           round = step(round, pid, ids);
           const nid = nextOf(d);
@@ -481,6 +495,13 @@ function walk(client, program, days, rules, today, overrides) {
     } else {
       out.push({ date: key, kind: "repos", status: "repos" }); prevSession = false;
     }
+  }
+  // « Décalée à <jour> » : le jour où l'agenda montre vraiment cette séance ensuite, pas seulement le jour d'entraînement
+  // suivant (une séance déplacée plus loin, un tour déjà repris peuvent la mettre ailleurs).
+  for (const ev of events) {
+    if (ev.kind !== "seance_decalee") continue;
+    const there = out.find(x => x.date > ev.date && x.kind === "seance" && x.sessionId === ev.sessionId);
+    ev.toDate = there ? there.date : null;
   }
   return { out, events, lag: lagToday, sc, startDn, sessions };
 }

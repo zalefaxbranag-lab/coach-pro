@@ -490,7 +490,9 @@ async function refresh(force) {
     if (world && r.rev <= rev) return false;
     rev = r.rev;
     if (!r.world) { if (world) gone(); return false; }
-    world = repair(r.world, ns); history = []; stale = false;
+    // La version d'un autre onglet remplace la nôtre : un repère pris avant (aperçu « Ce que reçoit… ») ne la décrit plus,
+    // `rollback` le refusera au lieu d'écraser ce que l'autre onglet a écrit.
+    world = repair(r.world, ns); history = []; stale = false; rebases++;
     emit();
     return true;
   } catch (e) { logError("idb-relecture", e); return false; }

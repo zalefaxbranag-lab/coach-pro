@@ -6,8 +6,8 @@ import assert from "node:assert/strict";
 import * as E from "../../src/engine/index.js";
 import { demoCoach } from "../../src/demo/simulate.js";
 import { tsAt } from "../../src/lib/dates.js";
-import { HEALTH_RULE, careZonesOf, zoneSafeAlternative, equipmentAlternative } from "../../src/engine/session.js";
-import { getExercise, isFeasible } from "../../src/domain/exercises.js";
+import { HEALTH_RULE, careZonesOf, zoneSafeAlternative, equipmentAlternative, alternativeFor } from "../../src/engine/session.js";
+import { getExercise, isFeasible, isEasy, isDemanding } from "../../src/domain/exercises.js";
 import { buildSteps, planRowSub, itemSets } from "../../src/views/student/session-plan.js";
 
 /** @typedef {import("../../src/lib/types.js").World} World */
@@ -144,4 +144,83 @@ test("EQ-03 douleur après une série de squat : la série faite n'est pas compt
   const step2 = buildSteps(/** @type {any} */ (after)).find(s => s.items.some(x => x.itemId === it2.itemId));
   assert.ok(step2);
   assert.match(planRowSub(step2, "en_cours"), new RegExp(`^1 série sur ${it2.sets.length - 1} · après 1 série de Squat goblet$`));
+});
+
+/**
+ * Élève au programme `tpl`, une zone à ménager (`care`) et une douleur du jour (`pain`, 5/10 : séance prudente).
+ * @param {string} tpl @param {string} level @param {string} pain @param {string[]} care
+ */
+function prudent(tpl, level, pain, care) {
+  const t = T(DAY, 9);
+  /** @type {World} */
+  let w = { v: 1, ns: "test", createdAt: t, coach: demoCoach(), clients: [], programs: [], days: {}, messages: [], checkins: [], decisions: [], cards: {}, me: { clientId: null } };
+  w = E.addClient(w, { firstName: "Nadia", level, timezone: TZ, id: "n", templateId: tpl }, t);
+  w = E.acceptInvite(w, { code: /** @type {any} */ (w.clients[0].invite).code }, t);
+  const p = E.programFor(w, "n");
+  assert.ok(p);
+  w = E.updateProgram(w, { program: { ...p, schedule: { mode: "fixe", days: [1, 3, 5] } } }, t);
+  for (const z of care) w = E.addZone(w, { clientId: "n", zone: z }, t);
+  return E.saveReadiness(w, { clientId: "n", sleep: 2, energy: 2, pain: { zone: pain, score: 5 } }, T(DAY, 8));
+}
+/** @param {string} id @param {string[]} zs */
+const hits = (id, zs) => !!getExercise(id) && /** @type {any} */ (getExercise(id)).zones.some(/** @param {string} z */ z => zs.includes(z));
+
+test("Séance prudente : aucun remplaçant (zone à ménager, matériel) ne sollicite la zone douloureuse du jour", () => {
+  for (const [tpl, level, pain, care] of /** @type {[string, string, string, string[]][]} */ ([
+    ["tpl-perte-poids-circuit", "essentiel", "genou", ["bas_dos"]],
+    ["tpl-fullbody-debutant", "complet", "poignet", ["genou"]],
+    ["tpl-fullbody-debutant", "essentiel", "epaule", ["genou"]],
+    ["tpl-haut-bas", "complet", "coude", ["epaule"]],
+  ])) {
+    const plan = E.todayFor(prudent(tpl, level, pain, care), "n", T(DAY, 18));
+    assert.ok(plan && plan.mode === "prudente", `${tpl} : ${plan && plan.mode}`);
+    const bad = plan.items.filter(i => i.sub && i.exerciseId && hits(i.exerciseId, [pain, ...care])).map(i => `${i.sub?.from} → ${i.exerciseId}`);
+    assert.deepEqual(bad, [], `${tpl} (${level}), douleur ${pain}, à ménager ${care}`);
+  }
+});
+
+test("Douleur du jour sur un exercice d'échauffement : un mouvement doux, jamais un renforcement plus dur", () => {
+  for (const [tpl, level, pain, care] of /** @type {[string, string, string, string[]][]} */ ([
+    ["tpl-fullbody-debutant", "essentiel", "genou", []],
+    ["tpl-fullbody-debutant", "complet", "genou", []],
+    ["tpl-perte-poids-circuit", "essentiel", "genou", ["bas_dos"]],
+  ])) {
+    const plan = E.todayFor(prudent(tpl, level, pain, care), "n", T(DAY, 18));
+    assert.ok(plan);
+    const warm = plan.blocks.filter(b => b.type === "mobilite").flatMap(b => b.items).filter(i => i.sub);
+    for (const i of warm) {
+      const id = /** @type {string} */ (i.exerciseId);
+      const e = getExercise(id);
+      assert.ok(e && !hits(id, [pain, ...care]), id);
+      assert.ok(e.region === "mobilite" || (isEasy(id) && isFeasible(id, []) && !isDemanding(e)), `${tpl} (${level}) : ${i.sub?.from} → ${id}`);
+      assert.notEqual(id, "pont-fessier-une-jambe");
+    }
+  }
+});
+
+test("Douleur signalée à l'échauffement, en pleine séance : le remplaçant reste un mouvement doux", () => {
+  let w = world();
+  const t0 = T(DAY, 18);
+  w = E.startSession(w, { clientId: "nadia" }, t0);
+  const p0 = E.todayFor(w, "nadia", t0 + MIN);
+  assert.ok(p0);
+  const first = p0.blocks.find(b => b.type === "mobilite" && b.items.some(i => i.exerciseId && KNEE(i.exerciseId)));
+  const kneeWarm = first && first.items.find(i => i.exerciseId && KNEE(i.exerciseId));
+  assert.ok(kneeWarm, "l'échauffement du programme sollicite le genou");
+  w = E.reportPain(w, { clientId: "nadia", zone: "genou", score: 5, at: kneeWarm.itemId }, t0 + 2 * MIN);
+  const plan = E.todayFor(w, "nadia", t0 + 3 * MIN);
+  const it = plan && plan.items.find(i => i.itemId === kneeWarm.itemId);
+  assert.ok(it && it.sub && it.exerciseId, "remplacé");
+  const id = /** @type {string} */ (it.exerciseId);
+  const e = getExercise(id);
+  assert.ok(e && !KNEE(id));
+  assert.ok(e.region === "mobilite" || (isEasy(id) && isFeasible(id, []) && !isDemanding(e)), `${kneeWarm.exerciseId} → ${id}`);
+});
+
+test("Remplaçant pour une douleur : faisable avec le matériel noté d'abord", () => {
+  const item = /** @type {any} */ ({ id: "p", name: "Pompes mains surélevées", exerciseId: "pompes-inclinees", alternatives: ["developpe-machine"] });
+  const any = alternativeFor(item, ["poignet"], new Set());
+  assert.equal(any?.ex.id, "developpe-machine", "matériel inconnu : l'alternative du coach");
+  const home = alternativeFor(item, ["poignet"], new Set(), { kit: ["halteres", "tapis"] });
+  assert.ok(home && !hits(home.ex.id, ["poignet"]) && isFeasible(home.ex.id, ["halteres", "tapis"]), String(home && home.ex.id));
 });

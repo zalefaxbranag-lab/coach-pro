@@ -209,6 +209,31 @@ export function doneOnReplacement(w, d) {
 }
 
 /**
+ * Remplacement (ou retrait) d'un exercice qui n'est plus celui en vigueur : un autre, plus récent, a remplacé le même
+ * exercice dans la même séance, ou le journal ne le porte plus. Seul le dernier s'annule (il remet le précédent) : défaire
+ * un remplacement plus ancien changerait l'exercice actuel, séries déjà notées comprises, et ferait revenir plus tard le
+ * choix d'une décision déjà annulée.
+ * @param {World} w @param {Decision} d @returns {boolean}
+ */
+export function isSupersededReplacement(w, d) {
+  if (!d || (d.kind !== "exercice_remplace" && d.kind !== "exercice_retire")) return false;
+  const data = d.data || {};
+  if (typeof data.logId !== "string" || typeof data.itemId !== "string" || typeof data.date !== "string") return true;
+  /** @type {Decision|null} */
+  let last = null;
+  for (const x of arr(w.decisions)) {
+    if (!x || x.clientId !== d.clientId || (x.kind !== "exercice_remplace" && x.kind !== "exercice_retire")) continue;
+    if (x.status !== "appliquee" && x.status !== "approuvee") continue;
+    const xd = x.data || {};
+    if (xd.logId === data.logId && xd.itemId === data.itemId && (!last || x.at >= last.at)) last = x;
+  }
+  if (!last || last.id !== d.id) return true;
+  const log = logsOf(daysOf(w, d.clientId)[data.date]).find(l => l && l.id === data.logId);
+  const cur = log ? arr(log.subs).find(s => s && s.itemId === data.itemId) : null;
+  return !cur || (cur.to || "") !== (data.to || "");
+}
+
+/**
  * Décision logistique « journée recalculée » (une par jour, mise à jour à chaque repas).
  * @param {World} w @param {string} clientId @param {string} date @param {{kcal:number, protein:number, left:{kcal:number, protein:number}, over:number}} n
  * @param {number} now
@@ -299,8 +324,10 @@ export function revertEffects(w, d) {
       const i = logs.findIndex(l => l.id === data.logId && l.status === "en_cours");
       if (i < 0) return day;
       const l = logs[i];
+      // Seulement si ce remplacement est celui en vigueur (voir `isSupersededReplacement`).
+      const cur = arr(l.subs).find(s => s && s.itemId === data.itemId);
+      if (!cur || (cur.to || "") !== (data.to || "")) return day;
       const subs = arr(l.subs).filter(s => s && s.itemId !== data.itemId);
-      if (subs.length === arr(l.subs).length) return day;
       // Le remplacement d'avant revient (variante pour une zone à ménager…), jamais l'exercice d'origine.
       const prev = data.prev;
       if (prev && typeof prev === "object" && prev.itemId === data.itemId) subs.push({ ...prev });
@@ -342,7 +369,8 @@ function setsSig(w, programId) {
  * séance en cours (exercice remplacé ou retiré), la charge prévue la prochaine fois (hausse ou baisse), l'objectif
  * calorique, les séries du programme, la semaine allégée à venir. Faux pour une journée recalculée, un remplacement
  * d'une séance finie, une adaptation de sécurité (zone à ménager, douleur : `isSafetyAdaptation`), un remplaçant sur
- * lequel des séries sont déjà notées (`doneOnReplacement`), une hausse déjà dépassée par une séance plus récente.
+ * lequel des séries sont déjà notées (`doneOnReplacement`), un remplacement qu'un autre a remplacé depuis
+ * (`isSupersededReplacement`), une hausse déjà dépassée par une séance plus récente.
  * `by` : qui annule ; l'élève n'annule que la logistique (comme `undoDecision`).
  * @param {World} world @param {Decision} d @param {number} now @param {'eleve'|'coach'} [by]
  */
@@ -356,7 +384,7 @@ export function canUndo(world, d, now, by = "eleve") {
   const known = agendaKind || ["exercice_remplace", "exercice_retire", "hausse_charge", "baisse_charge", "calories", "volume", "semaine_allegee"].includes(d.kind);
   if (!known) return false; // journée recalculée… : rien à défaire
   if (d.kind === "semaine_allegee") return d.status === "approuvee" && typeof data.week === "string" && data.week >= mondayOf(todayOf(c, now));
-  if (isSafetyAdaptation(d) || doneOnReplacement(world, d) > 0) return false;
+  if (isSafetyAdaptation(d) || doneOnReplacement(world, d) > 0 || isSupersededReplacement(world, d)) return false;
   const after = revertEffects(patchDecision(world, d.id, { status: "annulee" }), d);
   if (agendaKind) return agendaSig(world, c, now) !== agendaSig(after, c, now);
   if (d.kind === "exercice_remplace" || d.kind === "exercice_retire") return after !== world && planSig(world, c, now) !== planSig(after, c, now);

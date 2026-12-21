@@ -161,8 +161,8 @@ export function careZonesOf(client) {
  * région (jamais un exercice exigeant : sauts, pistol…), enfin une mobilité douce (`soft`). null : rien ne convient.
  * `opts.bare` (débutant, niveau Essentiel) : tant que son matériel n'est pas connu, ce qui se fait sans matériel passe
  * avant le reste de la bibliothèque (pont fessier au sol plutôt que hip thrust avec barre et banc, EN-11).
- * `opts.gentle` (échauffement, bloc de mobilité) : seulement un exercice simple (`isEasy`), sans matériel, sinon une
- * mobilité douce. On se dérouille : jamais un renforcement plus dur que ce qu'il remplace (pas de « Pont fessier une
+ * `opts.gentle` (échauffement, bloc de mobilité) : seulement un mouvement de mobilité ou un exercice simple (`isEasy`),
+ * sans matériel, sinon une mobilité douce. On se dérouille : jamais un renforcement plus dur que ce qu'il remplace (pas de « Pont fessier une
  * jambe » à la place du squat au poids du corps quand le genou est à ménager).
  * @param {Item} item @param {string[]} avoid @param {string[]|null} kit @param {Set<string>} taken
  * @param {{ bare?: boolean, gentle?: boolean }} [opts]
@@ -172,7 +172,8 @@ export function zoneSafeAlternative(item, avoid, kit, taken, opts = {}) {
   const fits = (/** @type {Exercise|undefined} */ e) => !!e && e.id !== item.exerciseId && !taken.has(e.id)
     && !e.zones.some(z => avoid.includes(z)) && (!kit || isFeasible(e.id, kit));
   if (opts.gentle) {
-    const easy = (/** @type {Exercise|undefined} */ e) => !!e && fits(e) && isEasy(e.id) && isFeasible(e.id, []) && !isDemanding(e);
+    // Un mouvement de mobilité (déjà doux), ou un exercice simple ; toujours sans matériel.
+    const easy = (/** @type {Exercise|undefined} */ e) => !!e && fits(e) && (e.region === "mobilite" || isEasy(e.id)) && isFeasible(e.id, []) && !isDemanding(e);
     for (const a of Array.isArray(item.alternatives) ? item.alternatives : []) { const e = getExercise(a); if (e && easy(e)) return { ex: e, byCoach: true }; }
     const from = getExercise(item.exerciseId);
     const e = from ? alternativesFor(from.id, avoid, 400, { sameGear: true }).find(easy) : undefined;
@@ -260,7 +261,8 @@ export function isDeloadWeek(decisions, clientId, date) {
  * `opts.bare` (débutant, niveau Essentiel, matériel pas encore noté) : ce qui se fait sans matériel passe d'abord, même
  * pris plus loin dans la bibliothèque (pont fessier au sol plutôt que hip thrust avec barre et banc, EN-11) ; à défaut,
  * le choix habituel.
- * @param {Item} item @param {string[]} avoid @param {Set<string>} [taken] @param {{ bare?: boolean }} [opts]
+ * `opts.kit` (matériel noté) : un remplaçant faisable avec ce matériel passe d'abord ; à défaut, le choix habituel.
+ * @param {Item} item @param {string[]} avoid @param {Set<string>} [taken] @param {{ bare?: boolean, kit?: string[]|null }} [opts]
  * @returns {{ex:Exercise, byCoach:boolean, soft?:boolean}|null}
  */
 export function alternativeFor(item, avoid, taken, opts = {}) {
@@ -275,6 +277,14 @@ export function alternativeFor(item, avoid, taken, opts = {}) {
   if (ex) for (const e of alternativesFor(ex.id, avoid, 8)) if (ex.alternatives.includes(e.id) && !bad(e)) ok.push({ ex: e, byCoach: false });
   const free = (/** @type {{ex:Exercise}} */ x) => x.ex.id !== item.exerciseId && !(taken && taken.has(x.ex.id));
   const pick = ok.find(x => x.byCoach && free(x)) || ok.find(x => !x.byCoach && free(x));
+  const kit = opts.kit;
+  if (kit && !(pick && isFeasible(pick.ex.id, kit))) {
+    const can = ok.find(x => free(x) && isFeasible(x.ex.id, kit));
+    if (can) return can;
+    const e = ex ? alternativesFor(ex.id, avoid, 400, { sameGear: true })
+      .find(e => !bad(e) && free({ ex: e }) && isFeasible(e.id, kit) && (!isDemanding(e) || isDemanding(ex))) : undefined;
+    if (e) return { ex: e, byCoach: false };
+  }
   if (opts.bare && !(pick && isFeasible(pick.ex.id, []))) {
     const plain = ok.find(x => free(x) && isFeasible(x.ex.id, []));
     if (plain) return plain;
@@ -288,6 +298,20 @@ export function alternativeFor(item, avoid, taken, opts = {}) {
     if (e && !bad(e) && free({ ex: e })) return { ex: e, byCoach: false, soft: true };
   }
   return null;
+}
+
+/**
+ * Remplaçant d'un exercice qui sollicite la zone douloureuse du jour : jamais un exercice qui sollicite une zone de
+ * `avoid` (douleur du jour et zones à ménager du profil santé). Échauffement ou bloc de mobilité (`opts.gentle`) : un
+ * mouvement simple et sans matériel, sinon une mobilité douce, jamais un renforcement plus dur que ce qu'il remplace ;
+ * ailleurs, l'alternative habituelle (`alternativeFor`), faisable avec le matériel noté d'abord.
+ * @param {Item} it @param {string[]} avoid @param {Set<string>} taken
+ * @param {{ kit?: string[]|null, bare?: boolean, gentle?: boolean }} [opts]
+ * @returns {{ex:Exercise, byCoach:boolean, soft?:boolean}|null}
+ */
+export function painAlternative(it, avoid, taken, opts = {}) {
+  const kit = opts.kit || null;
+  return opts.gentle ? zoneSafeAlternative(it, avoid, kit, taken, { bare: opts.bare, gentle: true }) : alternativeFor(it, avoid, taken, { bare: opts.bare, kit });
 }
 
 /** Nombre de séries prévues pour un exercice dans son bloc. @param {Block} b @param {Item} it */
@@ -377,8 +401,9 @@ const PROG_INDEX = new WeakMap();
 /**
  * Séance du jour, chiffrée.
  * @param {Client} client @param {Program|null} program @param {Record<string, Day>} days @param {CoachRules} rules @param {number} now
- * @param {{ decisions?:Decision[], sessionId?:string, mode?:Mode, agenda?:Agenda, coachName?:string, solo?:boolean }} [opts]
- *   coachName : prénom du coach pour les textes ; solo : mode sans coach, aucun texte ne parle d'un coach.
+ * @param {{ decisions?:Decision[], sessionId?:string, mode?:Mode, agenda?:Agenda, coachName?:string, solo?:boolean, fresh?:boolean }} [opts]
+ *   coachName : prénom du coach pour les textes ; solo : mode sans coach, aucun texte ne parle d'un coach ; fresh : une
+ *   nouvelle séance, qui ne reprend rien d'une séance déjà faite aujourd'hui (remplacements, mode, séries).
  * @returns {TodayPlan}
  */
 export function todayPlan(client, program, days, rules, now, opts = {}) {
@@ -388,7 +413,7 @@ export function todayPlan(client, program, days, rules, now, opts = {}) {
 /**
  * Même chose que `todayPlan`, sans copie : réservé au moteur, qui ne modifie jamais la séance reçue.
  * @param {Client} client @param {Program|null} program @param {Record<string, Day>} days @param {CoachRules} rules @param {number} now
- * @param {{ decisions?:Decision[], sessionId?:string, mode?:Mode, agenda?:Agenda, coachName?:string, solo?:boolean }} [opts]
+ * @param {{ decisions?:Decision[], sessionId?:string, mode?:Mode, agenda?:Agenda, coachName?:string, solo?:boolean, fresh?:boolean }} [opts]
  * @returns {TodayPlan}
  */
 export function sharedPlan(client, program, days, rules, now, opts = {}) {
@@ -398,7 +423,7 @@ export function sharedPlan(client, program, days, rules, now, opts = {}) {
   const today = todayOf(client, now);
   // Séance d'hier encore en cours (moins de 12 h) : elle passe avant celle du jour, et entre dans la clé du mémo.
   const carried = days && typeof days === "object" && !openLog(days[today]) ? carriedLog(days, today, now) : null;
-  const key = `${client && client.id}|${today}|${rulesKey(R)}|${opts.sessionId || ""}|${opts.mode || ""}|${opts.coachName || ""}|${opts.solo ? 1 : 0}|${carried ? carried.log.id : ""}`;
+  const key = `${client && client.id}|${today}|${rulesKey(R)}|${opts.sessionId || ""}|${opts.mode || ""}|${opts.coachName || ""}|${opts.solo ? 1 : 0}|${opts.fresh ? 1 : 0}|${carried ? carried.log.id : ""}`;
   const hit = memo && memo.get(key);
   if (hit && hit.client === client && hit.program === (program || null) && hit.decisions === opts.decisions) return hit.plan;
   const plan = buildPlan(client, program, days, R, now, opts, carried);
@@ -436,7 +461,7 @@ function copyPlan(p) {
 
 /**
  * @param {Client} client @param {Program|null} program @param {Record<string, Day>} days @param {CoachRules} R @param {number} now
- * @param {{ decisions?:Decision[], sessionId?:string, mode?:Mode, agenda?:Agenda, coachName?:string, solo?:boolean }} opts
+ * @param {{ decisions?:Decision[], sessionId?:string, mode?:Mode, agenda?:Agenda, coachName?:string, solo?:boolean, fresh?:boolean }} opts
  * @param {{date:string, log:SessionLog}|null} [carried]  séance commencée hier, encore en cours (moins de 12 h)
  * @returns {TodayPlan}
  */
@@ -448,7 +473,8 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   const open = openLog(day) || (carried ? carried.log : null);
   // La séance et sa forme du jour vont ensemble : celle d'hier si la séance a commencé hier.
   const logDay = !openLog(day) && carried ? D[carried.date] : day;
-  let doneLog = open ? null : logsOf(day).find(l => l.status === "faite" || (l.status === "abandonnee" && setsOf(l).length > 0)) || null;
+  // Nouvelle séance (`fresh`) : elle part de zéro, même si c'est la même séance qu'une déjà faite aujourd'hui.
+  let doneLog = open || opts.fresh ? null : logsOf(day).find(l => l.status === "faite" || (l.status === "abandonnee" && setsOf(l).length > 0)) || null;
   // Deuxième séance de la journée (K10) : une autre séance choisie ne reprend rien de celle déjà faite.
   if (doneLog && opts.sessionId && opts.sessionId !== doneLog.sessionId) doneLog = null;
   const log = open || doneLog;
@@ -506,6 +532,11 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   const care = careZonesOf(client);
   // Débutant (Essentiel) dont le matériel n'est pas connu : un remplaçant sans matériel d'abord (EN-11).
   const bare = client.level === "essentiel" && !kit;
+  // Tout remplaçant (douleur, zone à ménager, matériel) épargne à la fois la zone douloureuse du jour et les zones à
+  // ménager : jamais un exercice qui charge le genou douloureux pour ménager le bas du dos.
+  const avoid = [...subZones, ...care];
+  /** Remplaçant pour la douleur du jour (voir `painAlternative`). @param {Item} it @param {boolean} gentle @param {Set<string>} tk */
+  const painAlt = (it, gentle, tk) => painAlternative(it, avoid, tk, { kit, bare, gentle });
   // Séance courte (express, version découverte) pas encore commencée, avec une zone à ménager ou une douleur : les
   // exercices choisissent leur variante avant l'échauffement, qui prend ce qui reste (le pont fessier va à l'exercice
   // principal, pas au dérouillage, EN-11). Mêmes règles que plus bas (douleur du jour, puis zone à ménager).
@@ -518,10 +549,11 @@ function buildPlan(client, program, days, R, now, opts, carried) {
     const t = new Set(taken);
     for (const it of [...kept.filter(x => !warmIds.has(x.id)), ...kept.filter(x => warmIds.has(x.id))]) {
       const z = zonesOf(it.exerciseId);
+      const gentle = warmIds.has(it.id);
       /** @type {ReturnType<typeof zoneSafeAlternative>} */
       let alt;
-      if (subZones.length && z.some(x => subZones.includes(x))) alt = alternativeFor(it, [...subZones, ...care], t, { bare });
-      else if (care.length && z.some(x => care.includes(x))) alt = zoneSafeAlternative(it, care, kit, t, { bare, gentle: warmIds.has(it.id) });
+      if (subZones.length && z.some(x => subZones.includes(x))) alt = painAlt(it, gentle, t);
+      else if (care.length && z.some(x => care.includes(x))) alt = zoneSafeAlternative(it, avoid, kit, t, { bare, gentle });
       else continue;
       chosen.set(it.id, alt);
       if (alt) t.add(alt.ex.id);
@@ -561,18 +593,18 @@ function buildPlan(client, program, days, R, now, opts, carried) {
           sub = { from: ls.from || exId || "", fromName: name, to: ls.to, toName: e ? e.name : ls.to, why: ls.why || "Exercice remplacé." };
         } else if (subZones.length && zonesOf(exId).some(z => subZones.includes(z)) && !logSets.some(x => x && x.itemId === it.id)) {
           // Un exercice déjà commencé (séries notées) reste tel qu'il a été fait : seul ce qui vient est remplacé.
-          const alt = preChosen(it.id) || alternativeFor(it, [...subZones, ...care], taken, { bare });
+          const alt = preChosen(it.id) || painAlt(it, b.type === "mobilite", taken);
           if (!alt) { removed.push({ itemId: it.id, name, why: `Retiré aujourd'hui : sollicite la zone douloureuse, et aucune alternative n'est prévue.` }); continue; }
           sub = { from: exId || "", fromName: name, to: alt.ex.id, toName: alt.ex.name, why: `Douleur ${zoneAu(subZones[0])} : exercice remplacé, ${name} → ${alt.ex.name}${alt.soft ? " (mobilité douce)" : alt.byCoach ? (coach ? `, l'alternative prévue par ${coach}` : ", l'alternative prévue dans ton programme") : ""}.` };
         } else if (care.length && !log && exId && zonesOf(exId).some(z => care.includes(z))) {
           // Zone à ménager : la variante qui l'épargne, d'office, avant de commencer (notée dans le journal au départ).
           const zone = /** @type {string} */ (zonesOf(exId).find(z => care.includes(z)));
-          const alt = preChosen(it.id) || zoneSafeAlternative(it, care, kit, taken, { bare, gentle: b.type === "mobilite" });
+          const alt = preChosen(it.id) || zoneSafeAlternative(it, avoid, kit, taken, { bare, gentle: b.type === "mobilite" });
           if (!alt) { removed.push({ itemId: it.id, name, why: `Retiré : ${name} sollicite ${zoneLe(zone)}, une zone à ménager, et aucune variante ne l'épargne.`, rule: HEALTH_RULE }); continue; }
           sub = { from: exId, fromName: name, to: alt.ex.id, toName: alt.ex.name, why: `${zoneLabel(zone)} à ménager : ${name} → ${alt.ex.name}${alt.soft ? " (mobilité douce)" : alt.byCoach ? (coach ? `, l'alternative prévue par ${coach}` : ", l'alternative prévue dans ton programme") : ""}.`, rule: HEALTH_RULE };
         } else if (kit && !log && exId && getExercise(exId) && !isFeasible(exId, kit)) {
           // Pas le matériel (noté une fois dans « Remplacer ») : la variante faisable, d'office, avant de commencer.
-          const alt = equipmentAlternative(it, kit, taken, care);
+          const alt = equipmentAlternative(it, kit, taken, avoid);
           if (alt) sub = { from: exId, fromName: name, to: alt.ex.id, toName: alt.ex.name, why: `Avec ton matériel : ${alt.ex.name} à la place de ${name}.`, rule: EQUIP_RULE };
         }
         if (sub) { substitutions.push({ itemId: it.id, from: sub.from, to: sub.to, toName: sub.toName, why: sub.why, ...(sub.rule ? { rule: sub.rule } : {}) }); exId = sub.to; name = sub.toName; taken.add(sub.to); }

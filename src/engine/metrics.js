@@ -135,7 +135,7 @@ export function plannedIn(client, program, days, from, to, today) {
     if (s.mode === "fixe") {
       for (let d = lo; d <= hi; d++) {
         // Séance déplacée (voir `moveAt`) : prévue le jour d'arrivée, pas le jour de départ.
-        const mv = moveAt(days, kn(d));
+        const mv = moveAt(days, kn(d), today);
         if (mv ? mv.kind !== "in" : !s.days.includes(wdn(d))) continue;
         const day = days[kn(d)];
         if (day && day.sick) continue;

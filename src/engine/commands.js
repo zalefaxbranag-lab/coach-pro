@@ -15,12 +15,12 @@ import { setClient, setDay, upsertProgram, setCardState, upsertCheckin, setCoach
 import { clean, cleanText, plural } from "../lib/format.js";
 import { fmtDM, fmtLong } from "../lib/dates.js";
 import { hash } from "../lib/rng.js";
-import { sharedPlan, alternativeFor, zonesOf, isDeloadWeek, activityEnd, activeMinutes, careZonesOf, HEALTH_RULE, equipmentOf } from "./session.js";
+import { sharedPlan, painAlternative, zonesOf, isDeloadWeek, activityEnd, activeMinutes, careZonesOf, HEALTH_RULE, equipmentOf } from "./session.js";
 import { bestsBeforeSet, beatsRecord, isRecordSet, mainItemsOf, addBestLog } from "./progression.js";
 import { nutritionFor, nutritionModeOf, isNutritionMode, NUTRITION_MODES, mealEmpty } from "./nutrition.js";
 import { weeklyCheckin, currentCheckin, checkinId, checkinOpen, freshCheckin } from "./checkin.js";
 import { zoneAu, painOf, isSeverePain } from "./readiness.js";
-import { syncAgendaDecisions, progressionDecisions, substitutionDecision, dayRecalcDecision, proposalDecision, applyEffects, revertEffects, isSafetyAdaptation, doneOnReplacement } from "./decisions.js";
+import { syncAgendaDecisions, progressionDecisions, substitutionDecision, dayRecalcDecision, proposalDecision, applyEffects, revertEffects, isSafetyAdaptation, doneOnReplacement, isSupersededReplacement } from "./decisions.js";
 import { queue, draftFor, proposalExpired } from "./queue.js";
 import { agenda, progressOf, scheduleOf, moveAt } from "./agenda.js";
 import {
@@ -268,10 +268,10 @@ const MOVE_MERGE_MS = 30 * 60000;
 
 /**
  * Présentiel ce jour-là : la règle commune (`inPersonOn`), avec le jour d'origine d'une séance déplacée ici.
- * @param {Client} c @param {Record<string, Day>} days @param {string} key
+ * @param {Client} c @param {Record<string, Day>} days @param {string} key @param {string} [today]
  */
-function inPersonAt(c, days, key) {
-  const m = moveAt(days, key);
+function inPersonAt(c, days, key, today) {
+  const m = moveAt(days, key, today);
   return inPersonOn(c, key, m && m.kind === "in" ? m.from : null);
 }
 
@@ -292,17 +292,24 @@ export function moveOptions(w, clientId, from, now, by = "eleve") {
   if (awaitingInvite(c, days)) return null;
   const today = todayOf(c, now);
   if (from < today || gap(today, from) > MOVE_DAYS || hasCounted(days[from])) return null;
-  const inPerson = inPersonAt(c, days, from);
+  const inPerson = inPersonAt(c, days, from, today);
   if (inPerson && by !== "coach") return null;
   const ag = agenda(c, program, days, rulesOf(w, c.id), now, { decisions: w.decisions });
   const src = ag.days.find(d => d.date === from);
   if (!src || src.kind !== "seance" || !src.sessionId || src.optional || src.inProgress || (src.status !== "prevue" && src.status !== "aujourdhui")) return null;
   const start = programStart(c, program).key;
+  // Séance déjà déplacée : son jour d'origine la reprend (le déplacement s'annule).
+  const here = moveAt(days, from, today);
+  const origin = here && here.kind === "in" ? here.from : null;
   /** @type {string[]} */
   const to = [];
   for (const d of ag.days) {
     if (d.date < today || gap(today, d.date) > MOVE_DAYS || d.date === from || d.kind !== "repos" || d.sick) continue;
     if ((start && d.date < start) || hasCounted(days[d.date])) continue;
+    // Jour quitté par une autre séance déplacée : il reste le sien. Une séance faite ce jour-là défaisait ce
+    // déplacement sans rien dire (la séance partie revenait, puis glissait plus loin).
+    const m = moveAt(days, d.date, today);
+    if (m && m.kind === "out" && d.date !== origin) continue;
     to.push(d.date);
   }
   return { from, sessionId: src.sessionId, name: src.name || "Séance", inPerson, to };
@@ -325,7 +332,7 @@ export const moveSession = cmd((w, a, now) => {
   const c = /** @type {Client} */ (clientOf(w, a.clientId));
   const days = daysOf(w, c.id);
   const sc = scheduleOf(programFor(w, c.id));
-  const m = moveAt(days, a.from);
+  const m = moveAt(days, a.from, todayOf(c, now));
   const origin = m && m.kind === "in" ? m.from : a.from;
   const sid = (m && m.kind === "in" && m.sessionId) || opt.sessionId;
   /** @param {Day} d @param {'moveIn'|'moveOut'} f @returns {Day} */
@@ -377,7 +384,7 @@ export function moveBack(w, clientId, date, now, by = "eleve") {
   const c = clientOf(w, clientId);
   if (!c || !isKey(date)) return null;
   const days = daysOf(w, c.id);
-  const m = moveAt(days, date);
+  const m = moveAt(days, date, todayOf(c, now));
   if (!m) return null;
   const from = m.kind === "in" ? date : m.to;
   const to = m.kind === "in" ? m.from : date;
@@ -431,7 +438,13 @@ export const startSession = cmd((w, a, now) => {
   // Deuxième séance de la journée (K10) : la suivante du programme, pas celle déjà faite.
   const again = !a.sessionId && !!plan.log && plan.log.status !== "en_cours";
   let sid = a.sessionId || (again && plan.agenda.next ? plan.agenda.next.sessionId : plan.sessionId) || (plan.agenda.next && plan.agenda.next.sessionId) || program.sessions[0].id;
-  if (sid !== plan.sessionId || plan.mode === "repos") plan = sharedPlan(c, program, days, R, now, { ...base, sessionId: sid, mode: a.mode || (plan.mode === "repos" ? "legere" : undefined) });
+  // Une nouvelle séance part de zéro : rien n'est repris d'une séance déjà faite aujourd'hui, même la même (ses
+  // remplacements, son mode et ses séries restent les siens ; recopiés, ils passaient pour des adaptations de douleur).
+  const fresh = (/** @type {import("./readiness.js").Mode|undefined} */ m) => sharedPlan(c, program, days, R, now, { ...base, sessionId: sid, mode: m, fresh: true });
+  if (sid !== plan.sessionId || plan.mode === "repos" || plan.log) {
+    plan = fresh(a.mode);
+    if (plan.mode === "repos") plan = fresh("legere");
+  }
   if (!plan.sessionId) return w;
   const today = todayOf(c, now);
   const id = newId(a.id, "log", c.id, now, x => logIdTaken(w, c.id, x));
@@ -581,7 +594,11 @@ export const reportPain = cmd((w, a, now) => {
   } else if (open) {
     n = setLog(n, c.id, open.date, open.log.id, l => ({ ...l, mode: "prudente" }));
     const plan = sharedPlan(c, programFor(n, c.id), daysOf(n, c.id), R, now, { decisions: n.decisions, coachName: n.coach ? n.coach.firstName : undefined, solo: !n.coach, sessionId: open.log.sessionId });
-    const items = new Map(sessionItems(findSessionAny(n, c.id, open.log.sessionId)).map(it => [it.id, it]));
+    const sess = findSessionAny(n, c.id, open.log.sessionId);
+    const items = new Map(sessionItems(sess).map(it => [it.id, it]));
+    // Exercices des blocs de mobilité (échauffement) : un remplaçant doux, jamais un renforcement plus dur.
+    const mobility = new Set(arr(sess && sess.blocks).filter(b => b && b.type === "mobilite").flatMap(b => arr(b.items).map(it => it && it.id)));
+    const kit = equipmentOf(c);
     const logNow = logsOf(daysOf(n, c.id)[open.date]).find(l => l.id === open.log.id);
     const subs = new Map(arr(logNow && logNow.subs).map(s => [s.itemId, s]));
     // Exercices de la séance tels qu'ils sont maintenant : un remplacement évite de les doubler.
@@ -605,7 +622,7 @@ export const reportPain = cmd((w, a, now) => {
       if (pi.done >= pi.sets.length && pi.sets.length > 0) continue; // déjà terminé
       // Jamais un remplaçant qui sollicite une zone à ménager du profil santé ; sans matériel d'abord pour un débutant
       // dont le matériel n'est pas connu (EN-11).
-      const alt = alternativeFor(it, [a.zone, ...careZonesOf(c)], taken, { bare: c.level === "essentiel" && !equipmentOf(c) });
+      const alt = painAlternative(it, [a.zone, ...careZonesOf(c)], taken, { kit, bare: c.level === "essentiel" && !kit, gentle: mobility.has(it.id) });
       if (alt) taken.add(alt.ex.id);
       const fromName = cur && cur.to ? (getExercise(cur.to) || { name: it.name }).name : it.name;
       const why = alt
@@ -1318,7 +1335,8 @@ export const undoDecision = cmd((w, a) => {
   if (a.by === "eleve" && d.family !== "logistique") return w;
   // Une protection santé (zone à ménager, douleur) ne saute jamais d'un toucher, et une annulation ne réécrit jamais des
   // séries déjà faites sur un exercice de remplacement (voir `canUndo`).
-  if (isSafetyAdaptation(d) || doneOnReplacement(w, d) > 0) return w;
+  // Seul le remplacement en vigueur d'un exercice s'annule (`isSupersededReplacement`).
+  if (isSafetyAdaptation(d) || doneOnReplacement(w, d) > 0 || isSupersededReplacement(w, d)) return w;
   const n = patchDecision(w, d.id, { status: "annulee" });
   return revertEffects(n, d);
 });
@@ -1796,6 +1814,14 @@ export const setBilling = cmd((w, a, now) => {
   if (b.formula === "forfait" && !isNum(b.sessionsTotal)) b.sessionsTotal = 10;
   if (b.formula === "forfait" && !isNum(b.sessionsUsed)) b.sessionsUsed = 0;
   if (b.formula !== "forfait") { delete b.carried; delete b.absences; }
+  else if (b.absences !== undefined) {
+    // Compte corrigé à la main : les absences gardées sont celles du forfait en cours (depuis son début) et jamais plus
+    // que les séances décomptées. Sinon « (dont 1 absence) » survit à une remise à zéro et revient à la séance suivante.
+    const used = Math.max(0, Math.round(b.sessionsUsed));
+    const kept = arr(b.absences).filter(d => isKey(d) && !(isKey(b.start) && d < b.start)).sort();
+    const keep = used > 0 ? kept.slice(-used) : [];
+    if (keep.length) b.absences = keep; else delete b.absences;
+  }
   return setClient(w, c.id, { billing: b });
 });
 
