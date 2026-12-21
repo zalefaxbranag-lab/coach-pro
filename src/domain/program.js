@@ -5,7 +5,7 @@
  */
 import { uid } from "../lib/ids.js";
 import { hash } from "../lib/rng.js";
-import { getExercise, exerciseByName } from "./exercises.js";
+import { getExercise, exerciseByName, gearIn, bodyweightVariant, isFeasible } from "./exercises.js";
 
 /** @typedef {import("../lib/types.js").Program} Program */
 /** @typedef {import("../lib/types.js").Session} Session */
@@ -138,7 +138,8 @@ export function fmtDist(m) {
 /* ================= Réparation ================= */
 
 /**
- * @typedef {{ used:Set<string>, link:boolean }} Ctx
+ * auto : exercices reliés à la bibliothèque par leur nom pendant cette réparation (avec le nom écrit).
+ * @typedef {{ used:Set<string>, link:boolean, auto?:{ it:Item, name:string }[] }} Ctx
  */
 
 /** Id unique dans le programme : garde l'id donné s'il est propre et libre, sinon en dérive un. @param {unknown} v @param {string} fallback @param {Ctx} ctx */
@@ -161,8 +162,12 @@ function repairItem(raw, fallbackId, ctx) {
   const it = { id: idOf(r.id, fallbackId, ctx), name: "" };
   let exId = line(r.exerciseId, 80);
   const name = line(r.name, 120);
-  if (!exId && ctx.link && name) exId = exerciseByName(name)?.id || "";
-  if (exId) it.exerciseId = exId;
+  const byName = !exId && ctx.link && !!name;
+  if (byName) exId = exerciseByName(name)?.id || "";
+  if (exId) {
+    it.exerciseId = exId;
+    if (byName) ctx.auto?.push({ it, name });
+  }
   it.name = name || getExercise(exId)?.name || line(r.sourceText, 120) || "Exercice";
   const sets = numIn(r.sets, 1, 50, true);
   if (sets != null) it.sets = sets;
@@ -285,14 +290,41 @@ export function repairProgram(p, opts = {}) {
   }
 }
 
+/**
+ * Fiche « maison » : un nom nu (« Squats ») relié par son nom à un exercice de salle (Squat barre) alors que tout le
+ * reste du programme se fait sans matériel → la version sans matériel du même mouvement (Squat poids du corps).
+ * Il faut au moins deux autres exercices reliés, tous faisables sans matériel ; sinon rien ne change.
+ * Le nom écrit par le coach reste tel quel.
+ * @param {{ it:Item, name:string }[]} auto
+ * @param {Session[]} sessions
+ */
+function homeRelink(auto, sessions) {
+  const doubt = auto.filter(a => !!a.it.exerciseId && !isFeasible(a.it.exerciseId, []) && !gearIn(a.name).length);
+  if (!doubt.length) return;
+  const odd = new Set(doubt.map(a => a.it));
+  const sure = sessions.flatMap(s => s.blocks.flatMap(b => b.items)).filter(it => !!it.exerciseId && !odd.has(it));
+  if (sure.length < 2 || !sure.every(it => isFeasible(it.exerciseId, []))) return;
+  for (const a of doubt) {
+    const alt = bodyweightVariant(a.it.exerciseId, a.name);
+    if (!alt) continue;
+    a.it.exerciseId = alt.id;
+    if (a.it.alternatives) {
+      const rest = a.it.alternatives.filter(x => x !== alt.id);
+      if (rest.length) a.it.alternatives = rest;
+      else delete a.it.alternatives;
+    }
+  }
+}
+
 /** @param {unknown} p @param {boolean} link @returns {Program} */
 function repairUnsafe(p, link) {
   const r = isObj(p) ? p : Array.isArray(p) ? { sessions: p } : typeof p === "string" ? { name: "", sessions: [p] } : {};
   /** @type {Ctx} */
-  const ctx = { used: new Set(), link };
+  const ctx = link ? { used: new Set(), link, auto: [] } : { used: new Set(), link };
   // Repli dérivé du contenu, calculé seulement sans id lisible (sérialiser tout le programme coûte cher).
   const pid = idOf(r.id, line(r.id, 80) ? "" : `prg-${hash(safeJson(p)).toString(36)}`, ctx);
   const sessions = flat(r.sessions).slice(0, LIMITS.sessions).map((s, i) => repairSession(s, i, pid, ctx));
+  if (ctx.auto) homeRelink(ctx.auto, sessions);
   /** @type {Program} */
   const out = {
     id: pid,

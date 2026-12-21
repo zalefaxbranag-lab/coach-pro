@@ -1,7 +1,7 @@
 // Tests de la bibliothèque d'exercices (node:test).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { EXERCISES, EQUIPMENT, getExercise, searchExercises, exerciseByName, alternativesFor, normText, defaultPrescription, exercisesFor, isPerHand, isFeasible, feasibleAlternative } from "../../src/domain/exercises.js";
+import { EXERCISES, EQUIPMENT, getExercise, searchExercises, exerciseByName, gearIn, alternativesFor, normText, defaultPrescription, exercisesFor, isPerHand, isFeasible, feasibleAlternative } from "../../src/domain/exercises.js";
 import { ZONE_IDS, ZONES, zoneLabel, isZone } from "../../src/domain/zones.js";
 import { howTo, HOWTO_IDS } from "../../src/domain/howto.js";
 import { readFileSync, readdirSync, statSync } from "node:fs";
@@ -159,6 +159,24 @@ test("exerciseByName : correspondance floue, undefined en cas de doute", () => {
   assert.equal(exerciseByName("squat")?.id, "squat");
   assert.equal(exerciseByName("leg-curl")?.id, "leg-curl");
   assert.equal(exerciseByName("développé"), undefined, "trop vague");
+  // replis sur les fiches réelles de coachs : abréviations, précisions, matériel en plus, noms anglais en « -ups »
+  const real = {
+    "DC barre": "developpe-couche", "DI haltères": "developpe-incline-halteres", "HT": "hip-thrust", "Swing KB": "kettlebell-swing",
+    "Squat PDC": "squat-pdc", "Dips PDC": "dips", "Tirage vertical prise neutre": "tirage-vertical", "Tractions prise neutre": "tractions",
+    "Tirage vertical prise serrée": "tirage-vertical-serre", "Fentes marchées haltères": "fentes-marchees", "Pompes poids du corps": "pompes",
+    "pull-ups": "tractions", "kipping pull-ups": "tractions", "chin-ups": "tractions-supination", "push-ups": "pompes",
+    "toes-to-bar": "toes-to-bar", "T2B": "toes-to-bar", "double-unders": "double-unders", "DU": "double-unders", "hollow rocks": "hollow",
+    "relevé de jambes suspendu": "releve-jambes-suspendu", "Relevé de jambes": "releve-jambes",
+  };
+  for (const [n, id] of Object.entries(real)) assert.equal(exerciseByName(n)?.id, id, n);
+  assert.notEqual(exerciseByName("Squat haltères")?.id, "squat", "le matériel nommé n'est jamais ignoré pour un exercice qui ne l'utilise pas");
+  assert.equal(exerciseByName("Squat élastique"), undefined, "squat barre n'utilise pas d'élastique : doute");
+  assert.equal(exerciseByName("Curl HT"), undefined, "une abréviation d'exercice ne compte qu'en premier mot");
+  assert.equal(exerciseByName("Développé prise large"), undefined, "sans la précision, reste trop vague");
+  assert.equal(exerciseByName("DM incliné haltères"), undefined, "militaire ou incliné : doute");
+  assert.deepEqual(gearIn("Fentes marchées haltères"), ["halteres"]);
+  assert.deepEqual(gearIn("Rowing DB + KB"), ["halteres", "kettlebell"]);
+  assert.deepEqual(gearIn("Squats"), []);
   assert.equal(exerciseByName("machin truc"), undefined);
   assert.equal(exerciseByName(""), undefined);
   assert.equal(exerciseByName(null), undefined);
@@ -241,7 +259,7 @@ test("feasibleAlternative : première alternative faisable avec le matériel, pu
 });
 
 test("Comment faire ? : une fiche pour chacun des exercices, ni plus ni moins", () => {
-  assert.equal(EXERCISES.length, 175);
+  assert.equal(EXERCISES.length, 178);
   assert.deepEqual([...HOWTO_IDS].sort(), EXERCISES.map(e => e.id).sort());
   for (const e of EXERCISES) assert.ok(howTo(e.id), e.id);
   for (const x of ["inconnu", "", null, undefined, 42, "toString", "__proto__", "constructor"]) assert.equal(howTo(/** @type {any} */ (x)), null, String(x));

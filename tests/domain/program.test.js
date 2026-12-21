@@ -127,6 +127,30 @@ test("repairProgram : complète et assainit sans perdre le texte", () => {
   assert.equal(l.sessions[0].blocks[0].items[1].exerciseId, undefined);
 });
 
+test("repairProgram : fiche maison, « Squats » devient le squat poids du corps ; en salle ou dans le doute, rien ne change", () => {
+  /** @param {string[]} names @param {any} [first] */
+  const link = (names, first) => repairProgram({ sessions: [{ blocks: [{ type: "circuit", items: [...(first ? [first] : []), ...names.map(name => ({ name }))] }] }] }, { linkExercises: true });
+  /** @param {ReturnType<typeof repairProgram>} p */
+  const ids = p => p.sessions[0].blocks[0].items.map(i => i.exerciseId ?? null);
+  // feuille débutant maison : squat poids du corps ; « Fentes » n'a pas de version sans matériel qui garde son nom
+  const home = link(["Squats", "Pompes contre le mur", "Fentes", "Superman", "Gainage"]);
+  assert.deepEqual(ids(home), ["squat-pdc", "pompes-murales", "fentes-marchees", "superman", "gainage-planche"]);
+  assert.equal(home.sessions[0].blocks[0].items[0].name, "Squats", "le nom du coach reste tel quel");
+  // salle : le reste du programme demande du matériel
+  assert.deepEqual(ids(link(["Squats", "DC barre", "Rowing barre"])), ["squat", "developpe-couche", "rowing-barre"]);
+  // matériel écrit par le coach : jamais remplacé
+  assert.deepEqual(ids(link(["Squat barre", "Pompes", "Gainage"])), ["squat", "pompes", "gainage-planche"]);
+  // pas assez d'indices (un seul autre exercice relié, ou des noms inconnus)
+  assert.deepEqual(ids(link(["Squats", "Pompes"])), ["squat", "pompes"]);
+  assert.deepEqual(ids(link(["Squats", "Truc maison", "Machin perso", "Pompes"])), ["squat", null, null, "pompes"]);
+  // un exercice déjà relié par son id compte comme indice, et n'est jamais changé
+  assert.deepEqual(ids(link(["Squats", "Pompes"], { name: "Gainage", exerciseId: "gainage-planche" })), ["gainage-planche", "squat-pdc", "pompes"]);
+  assert.deepEqual(ids(link(["Pompes", "Gainage"], { name: "Squats", exerciseId: "squat" })), ["squat", "pompes", "gainage-planche"]);
+  // sans liaison demandée : rien n'est relié ni changé
+  const raw = repairProgram({ sessions: [{ blocks: [{ type: "circuit", items: [{ name: "Squats" }, { name: "Pompes" }, { name: "Gainage" }] }] }] });
+  assert.deepEqual(ids(raw), [null, null, null]);
+});
+
 /** Toutes les références d'objets d'un graphe. @param {unknown} o @param {Set<object>} [acc] */
 function refs(o, acc = new Set()) {
   if (o && typeof o === "object" && !acc.has(o)) {

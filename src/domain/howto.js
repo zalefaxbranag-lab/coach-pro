@@ -757,6 +757,18 @@ const HOWTO = Object.freeze({
     "Redescends lentement, sans élan.",
   ], "Se balancer pour monter les jambes.",
   "Muscle le ventre et renforce la prise des mains."],
+  "releve-jambes-suspendu": [[
+    "Suspends-toi à la barre, bras tendus, sans te balancer.",
+    "Monte les jambes tendues jusqu'à l'horizontale en enroulant le bassin.",
+    "Redescends lentement, sans élan, jusqu'à la verticale.",
+  ], "Lancer les jambes avec un balancement au lieu de les monter.",
+  "Muscle fort le ventre et l'avant des hanches, et renforce la prise des mains."],
+  "toes-to-bar": [[
+    "Suspends-toi à la barre, bras tendus, mains écartées comme tes épaules.",
+    "Gaine-toi et monte les pieds jusqu'à toucher la barre, jambes presque tendues.",
+    "Redescends en contrôlant, puis enchaîne sans lâcher la barre.",
+  ], "Plier les bras ou s'arrêter à mi-hauteur : les pieds doivent toucher la barre.",
+  "Muscle tout le ventre et renforce les épaules et la prise des mains."],
   "crunch-poulie": [[
     "À genoux face à la poulie haute, corde tenue près de la tête.",
     "Enroule le buste vers le sol en rapprochant les coudes des genoux.",
@@ -959,6 +971,12 @@ const HOWTO = Object.freeze({
     "Fais tourner la corde avec les poignets, pas avec les bras.",
   ], "Sauter trop haut et atterrir sur les talons.",
   "Fait monter le souffle et travaille la coordination et les mollets."],
+  "double-unders": [[
+    "Tiens la corde coudes près du corps, ce sont les poignets qui la font tourner.",
+    "Saute un peu plus haut qu'un saut simple, jambes presque tendues.",
+    "Accélère les poignets pour que la corde passe deux fois sous tes pieds.",
+  ], "Replier les genoux vers l'arrière au lieu de sauter droit.",
+  "Fait monter le souffle et travaille la coordination et la vitesse des pieds."],
   "stepper": [[
     "Monte à un rythme régulier, en posant tout le pied sur chaque marche.",
     "Garde le buste droit, la main sur la rampe seulement pour l'équilibre.",

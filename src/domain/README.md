@@ -18,7 +18,7 @@ dossier passé à `--test` comme un module). Types : `tsc -p .`.
 
 ## exercises.js
 
-`EXERCISES` : 175 exercices (salle, maison, extérieur), noms français usuels, ids ascii kebab-case **stables**.
+`EXERCISES` : 178 exercices (salle, maison, extérieur), noms français usuels, ids ascii kebab-case **stables**.
 
 ```js
 /** @typedef {{ id, name, aliases:string[], region:'haut'|'bas'|'tronc'|'cardio'|'mobilite', pattern, equipment:string[],
