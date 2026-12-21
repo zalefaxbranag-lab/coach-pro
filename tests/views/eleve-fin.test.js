@@ -119,3 +119,29 @@ test("G : focusOf garde « HT au sol », « SDT roumain », « DC incliné » ; 
   assert.equal(lowerFirst("L'haltère"), "l'haltère");
   assert.equal(lowerFirst(""), "");
 });
+
+/* ================= E. Saisie plafonnée dite, séries en mots ================= */
+
+test("E : une saisie ramenée au plafond (ou au plancher) est dite, jamais en silence", async () => {
+  const { clampNote } = await import("../../src/views/student/session-ui.js");
+  assert.equal(clampNote(1200, 0, 500, "kg"), "Ramené à 500 kg : c'est le maximum ici.");
+  assert.equal(clampNote(-3, 0, 999, "rép.", 0), "Ramené à 0 rép. : c'est le minimum ici.");
+  assert.equal(clampNote(20, 0, 16, "h", 1), "Ramené à 16 h : c'est le maximum ici.");
+  assert.equal(clampNote(42.5, 0, 500, "kg"), "", "dans les bornes : rien à dire");
+  assert.equal(clampNote(500, 0, 500, "kg"), "", "le plafond lui-même n'est pas ramené");
+  assert.equal(clampNote(NaN, 0, 500, "kg"), "");
+});
+
+test("E : en Essentiel, une série notée se lit « 10 répétitions à 4 kg » (au poids du corps : « 10 répétitions »)", async () => {
+  const { setWords, setText } = await import("../../src/views/student/session-plan.js");
+  assert.equal(setWords({ reps: 10, kg: 4 }), "10 répétitions à 4 kg");
+  assert.equal(setWords({ reps: 1, kg: 4 }), "1 répétition à 4 kg");
+  assert.equal(setWords({ reps: 10 }), "10 répétitions");
+  assert.equal(setWords({ reps: 10, kg: 0 }), "10 répétitions", "0 kg : au poids du corps");
+  assert.equal(setText({ reps: 10, kg: 4 }), "10 × 4 kg", "Complet et Expert gardent la notation courte");
+  // La rangée d'une série notée et la série à venir passent par les mots en Essentiel (pas de « × » à décoder).
+  const ui = readFileSync("src/views/student/session-ui.js", "utf8");
+  assert.match(ui, /const v = words \? setWords\(s\) : setText\(s\);/);
+  const run = readFileSync("src/views/student/session-run.js", "utf8");
+  assert.match(run, /level === "essentiel" \? setWords\(pv\) : setText\(pv\)/);
+});

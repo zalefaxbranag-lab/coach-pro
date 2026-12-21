@@ -45,6 +45,8 @@
 .sa-num-in::placeholder { color: var(--text-3); font-weight: 500; }
 .sa-num-unit { flex: none; font-size: 13px; font-weight: 620; color: var(--text-3); pointer-events: none; white-space: nowrap; }
 .sa-num.big .sa-num-in { font-size: 28px; }
+/* Saisie ramenée au plafond ou au plancher : dite sous le champ (jamais en silence). */
+.sa-num-note { grid-column: 1 / -1; font-size: 13px; font-weight: 600; line-height: 1.35; color: var(--warn); }
 .sa-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .sa-field-k { font-size: 12.5px; font-weight: 650; color: var(--text-3); letter-spacing: .02em; text-transform: uppercase; padding-left: 2px; }
 
@@ -397,6 +399,8 @@
 .sa-set-n svg { width: 16px; height: 16px; }
 .sa-set-k { font-size: 13px; font-weight: 650; color: var(--text-3); white-space: nowrap; }
 .sa-set-v { font-size: 16px; font-weight: 680; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Essentiel, la série en mots (« 10 répétitions à 4 kg ») : à la ligne plutôt que coupée. */
+.sa-set-v.words { white-space: normal; text-overflow: clip; overflow-wrap: break-word; font-size: 15px; line-height: 1.3; }
 .sa-set-f { font-size: 12.5px; font-weight: 640; color: var(--text-2); white-space: nowrap; }
 .sa-set-edit { width: 16px; height: 16px; color: var(--text-3); }
 .sa-set.fresh { animation: sa-fresh 900ms var(--ease); }

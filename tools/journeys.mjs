@@ -4220,6 +4220,42 @@ J("E47", "élève", "Essentiel (ED-26) : « exercice 4 sur 9 » et non « série
   });
 });
 
+J("E48", "élève", "Essentiel : une charge tapée trop haute est ramenée au plafond et c'est dit ; les séries notées se lisent en mots (« 8 répétitions à 20 kg »)", {}, async t => {
+  await t.enterStudent("Martine");
+  await t.step("séance : l'échauffement, puis le circuit", async () => {
+    await startToday(t);
+    await t.tap(/^Tout cocher$/);
+    const b = t.btn(/^Suivant : /);
+    await b.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("pas de « Suivant » après l'échauffement"); });
+    await b.click();
+    await t.see(/Tour 1 sur 2/);
+  });
+  await t.step("« 1200 » kg : ramené à 500 kg, et c'est dit sous le champ (annoncé)", async () => {
+    await t.tap(/^Modifier$/, t.page.locator(".sa-entry").first());
+    const kg = t.page.getByRole("textbox", { name: "Poids (kg)" }).first();
+    await kg.waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("pas de champ « Poids » après « Modifier »"); });
+    await kg.fill("1200");
+    await kg.press("Enter");
+    const note = t.page.getByRole("status").filter({ hasText: /Ramené à 500/ }).first();
+    await note.waitFor({ state: "visible", timeout: 4000 }).catch(() => { throw new Check("charge ramenée au plafond en silence"); });
+    ok(/Ramené à 500\skg\s:\sc'est le maximum ici\./.test(await textOf(note)), `ligne d'aide : « ${await textOf(note)} »`);
+    ok((await kg.inputValue()) === "500", `valeur du champ : ${await kg.inputValue()}`);
+    await t.shot("plafond-dit");
+    await kg.fill("20");
+    await kg.press("Enter");
+    await t.notSee(/Ramené à/, "la ligne « Ramené à » reste après une saisie correcte");
+  });
+  await t.step("série validée : « Fait : 8 répétitions à 20 kg », la rangée notée aussi, sans « × »", async () => {
+    await t.page.locator(".sa-entry .sa-do").first().click();
+    await t.see(/Fait\s:\s\d+ répétitions? à 20\skg/, { msg: "la série notée n'est pas dite en mots" });
+    await t.tap(/^Voir les séries notées \(1\)$/);
+    const row = await textOf(t.page.locator(".sa-set.done").first());
+    ok(/T1 · Montée sur banc/.test(row) && /\d+ répétitions? à 20\skg/.test(row) && !/×/.test(row), `rangée notée : « ${row} »`);
+    await t.page.locator(".sa-set.done").first().scrollIntoViewIfNeeded();
+    await t.shot("serie-en-mots");
+  });
+});
+
 /* ============================== Exécution ============================== */
 
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type", "cache-control": "no-store" };

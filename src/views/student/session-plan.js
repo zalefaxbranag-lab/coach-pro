@@ -205,15 +205,15 @@ export function setText(s, hand) {
 }
 
 /**
- * Une série en mots, sans signe à décoder (niveau Essentiel, ED-09) : « 10 répétitions avec 4 kg », « 10 répétitions
- * avec 4 kg par haltère » ; le reste comme `setText` (« 12 répétitions », « 30 s »).
+ * Une série en mots, sans signe à décoder (niveau Essentiel, ED-09) : « 10 répétitions à 4 kg », « 10 répétitions
+ * à 4 kg par haltère » ; le reste comme `setText` (« 12 répétitions » au poids du corps, « 30 s »).
  * @param {{reps?:number, kg?:number, sec?:number, m?:number}} s @param {boolean} [hand]
  */
 export function setWords(s, hand) {
   if (!s) return "";
   if (isNum(s.reps) && isNum(s.kg) && /** @type {number} */ (s.kg) > 0 && /** @type {number} */ (s.reps) > 0) {
     const r = /** @type {number} */ (s.reps);
-    return `${r} ${r > 1 ? "répétitions" : "répétition"} avec ${kgText(/** @type {number} */ (s.kg), hand)}`;
+    return `${r} ${r > 1 ? "répétitions" : "répétition"} à ${kgText(/** @type {number} */ (s.kg), hand)}`;
   }
   return setText(s, hand);
 }
