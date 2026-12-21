@@ -6923,6 +6923,78 @@ J("C51", "coach", "Séance oubliée samedi : « Autre jour » la range à son jo
   });
 });
 
+J("C52", "coach", "Tom, invité pour de vrai : son app est sur son téléphone ; ni le fil, ni le message à plusieurs, ni la pause ne disent « envoyé », ni la file « n'a rien noté » ; le message part par WhatsApp ou SMS, déjà écrit", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  const P = t.page;
+  let id = "";
+  await t.step("inviter Tom, puis « a commencé : démarrer le suivi » : la fiche dit que rien ne passe d'une app à l'autre", async () => {
+    await t.tap(/^Élèves$/);
+    await t.tap(/^Inviter un élève$/);
+    await t.fill(/^Prénom/, "Tom");
+    await t.tap(/^Créer l'invitation$/);
+    await P.waitForFunction(() => /inviter\?eleve=/.test(location.hash), null, { timeout: 8000 }).catch(() => { throw new Check("l'écran de partage ne s'ouvre pas"); });
+    id = await P.evaluate(() => decodeURIComponent(location.hash.split("eleve=")[1].split("&")[0]));
+    await t.go(`#/coach/eleve/${encodeURIComponent(id)}`);
+    await t.tap(/^Tom a commencé : démarrer le suivi$/);
+    await t.toast(/Suivi de Tom démarré/);
+    await t.see(/Tout se note sur son téléphone/);
+    await t.see(/n'arrive pas non plus sur son téléphone : préviens Tom toi-même|rien ne passe entre ton app et le téléphone de Tom : préviens Tom toi-même/);
+    await t.notSee(/Première séance prévue/, "la fiche annonce une première séance qu'elle ne verra pas");
+  });
+  await t.step("fil : le message est gardé ici, l'app ne dit pas « envoyé » ; WhatsApp et SMS sont prêts, avec le texte", async () => {
+    await t.ficheTab("Fil");
+    await t.see(/En démo, rien ne part d'ici vers le téléphone de Tom\./);
+    await P.locator(".ca-composer textarea").first().fill("Salut Tom ! On garde mardi et jeudi ?");
+    await t.tap(/^Envoyer$/, ".ca-composer");
+    await t.toast(/^Message gardé ici : rien ne part vers le téléphone de Tom\./);
+    const box = P.locator(".ca-away").first();
+    const href = async (/** @type {RegExp} */ re) => decodeURIComponent((await box.getByRole("link", { name: re }).getAttribute("href")) || "");
+    ok(/^https:\/\/wa\.me\/\?text=Salut Tom ! On garde mardi et jeudi \?$/.test(await href(/par WhatsApp/)), `WhatsApp : ${await href(/par WhatsApp/)}`);
+    ok(/^sms:.*Salut Tom ! On garde mardi et jeudi \?$/.test(await href(/par SMS/)), `SMS : ${await href(/par SMS/)}`);
+    await box.scrollIntoViewIfNeeded().catch(() => {});
+    await t.shot("fil-tom");
+  });
+  await t.step("message à plusieurs : dix-huit le reçoivent, Tom est nommé avant et après l'envoi", async () => {
+    await t.go("#/coach/eleves");
+    await t.tap(/^Message à plusieurs$/);
+    const s = await t.sheetOpen(/Message à plusieurs/);
+    await s.getByRole("textbox", { name: "Ton message" }).fill("Pas de séance le 25 décembre. Bonnes fêtes !");
+    await t.see(/En démo, ce message n'arrive pas sur le téléphone de Tom\. Envoie-le aussi par WhatsApp ou SMS, depuis son fil\./);
+    await t.shot("message-a-plusieurs");
+    await t.tap(/^Envoyer à 18 élèves$/, s);
+    await t.sheetClosed();
+    await t.toast(/Message envoyé à 18 élèves, chacun dans son fil\. Rien ne part vers le téléphone de Tom\./);
+  });
+  await t.step("pause, puis reprise : jamais « Tom voit la pause dans son app »", async () => {
+    await t.go(`#/coach/eleve/${encodeURIComponent(id)}`);
+    await t.tap(/^Plus d'actions$/);
+    await t.tap(/^Mettre en pause/);
+    const s = await t.sheetOpen(/Mettre en pause le suivi de Tom/);
+    ok(!/dans son app/.test(await textOf(s)), `feuille Pause : « ${(await textOf(s)).slice(0, 260)} »`);
+    await t.see(/rien ne part d'ici vers son téléphone : préviens Tom toi-même/);
+    await t.tap(/^Mettre en pause$/, s);
+    await t.sheetClosed();
+    await t.notSee(/voit la pause/, "la fiche dit que Tom voit la pause");
+    await t.tap(/^Reprendre le suivi$/);
+    await t.toast(/Suivi de Tom repris\. En démo, rien ne part d'ici vers son téléphone/);
+  });
+  await t.step("dix jours plus tard : pas de « n'a rien noté », pas de séance manquée, pas de bilan vide", async () => {
+    await t.world(async () => { const E = await import(new URL("src/engine/index.js", document.baseURI).href), { store } = window.__elanJ; store.update("Payé", w => { const c = w.clients.find(x => x.firstName === "Tom"); return c.billing.payments.reduce((x, p) => (p.status === "paye" ? x : E.markPaid(x, { clientId: c.id, paymentId: p.id }, Date.now())), w); }); await store.flush(); });
+    await P.clock.setSystemTime(new Date("2026-12-31T09:30:00+01:00"));
+    await t.reload();
+    await t.go("#/coach");
+    await t.see(/Bon(?:jour|soir)/);
+    await t.notSee(/Tom n'a rien noté|Bilan de Tom/, "la file juge une app qui ne lui envoie rien");
+    await t.go(`#/coach/eleve/${encodeURIComponent(id)}`);
+    await t.see(/Tom suit son programme sur son téléphone : en démo, rien n'en arrive ici\./);
+    await t.notSee(/Manquée|0 séance sur/, "la fiche compte des séances manquées");
+    await t.shot("fiche-tom");
+    const r = await t.saved("demo", (/** @type {any} */ w, /** @type {string} */ i) => ({ bilans: w.checkins.filter((/** @type {any} */ k) => k.clientId === i).length, recus: w.decisions.filter((/** @type {any} */ d) => d.clientId === i).length }), id);
+    ok(r.bilans === 0 && r.recus === 0, `inventés pour Tom : ${JSON.stringify(r)}`);
+  });
+});
+
 /* ============================== Exécution ============================== */
 
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type", "cache-control": "no-store" };

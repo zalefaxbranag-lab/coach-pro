@@ -9,7 +9,7 @@
 import { emptyWorld, upsertProgram } from "../../lib/store.js";
 import { TEMPLATES, getTemplate } from "../../domain/templates.js";
 import { GOALS, programSummary, sessionMinutes, itemsOf } from "../../domain/program.js";
-import { EQUIPMENT, EXERCISES, getExercise, isFeasible, feasibleAlternative, defaultPrescription } from "../../domain/exercises.js";
+import { EQUIPMENT, getExercise, isFeasible, feasibleAlternative, defaultPrescription } from "../../domain/exercises.js";
 import { noHarder } from "../../domain/effort.js";
 import { swapFor, NEAR as STAND_INS } from "../../engine/swap.js";
 import { HEALTH_IDS, isAnswered, splitForm } from "../../domain/health.js";

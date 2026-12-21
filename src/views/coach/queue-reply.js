@@ -13,6 +13,7 @@ import { haptic } from "../../lib/haptics.js";
 import { fmtAgo, fmtClock } from "../../lib/dates.js";
 import { FLAGS } from "../../config.js";
 import { resolveCard, sendMessage, shownName, studentAway, clientOf } from "../../engine/index.js";
+import { keptHere } from "./away.js";
 import { Button, IconButton, Badge, AiBadge, Notice, TextArea } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useToast } from "../../ui/screen.js";
@@ -260,7 +261,7 @@ export function sendForCard(card, actionId, p, first) {
  * elle le dit, comme dans le fil. @param {World} w @param {Card} card @param {string} actionId @param {string} first @param {ReplyPayload} p
  */
 export const sentToast = (w, card, actionId, first, p) => (studentAway(w, clientOf(w, card.clientId))
-  ? endDot(`${p.blobId ? "Note vocale gardée" : "Message gardé"} ici : rien ne part vers le téléphone de ${first}`)
+  ? keptHere(first, !!p.blobId)
   : p.blobId ? endDot(`Note vocale de ${fmtClock(p.sec || 0)} envoyée à ${first}`) : actionToast(card, actionId, first));
 
 /** Message qui parle d'une gêne, d'une inquiétude ou d'une attente (« j'attends ta réponse ») : lu en premier. @param {unknown} text */

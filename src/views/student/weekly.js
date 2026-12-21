@@ -12,7 +12,7 @@ import { haptic } from "../../lib/haptics.js";
 import { plural, cleanText } from "../../lib/format.js";
 import { addDays, dayKey, diffDays, fmtDM, fmtDayRel, fmtLong, fmtTime } from "../../lib/dates.js";
 import { detectDangerIn } from "../../ai/safety.js";
-import { TopBar, Button, TextArea, Field, Notice, Empty, Status, Avatar } from "../../ui/components.js";
+import { TopBar, Button, TextArea, Field, Empty, Status, Avatar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useStopScreen } from "../../ui/screen.js";
 import { VoicePlayer } from "./thread-voice.js";

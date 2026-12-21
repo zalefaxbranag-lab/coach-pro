@@ -204,7 +204,7 @@ export function EditSheet({ w: live, client: c0, now, waiting, onClose }) {
       </div>
       <div class="stack" style="--gap:12px">
         <${Field} label="Objectif"><${Select} label="Objectif" value=${f.type} options=${GOALS.map(g => ({ value: g.id, label: g.label }))} onChange=${setType} /><//>
-        <${Field} label="Avec ses mots" hint=${stale ? `Cette phrase parle encore de l'ancien objectif : ${first} la lit dans son app.` : `${cap(first)} lit cette phrase dans son app.`}>
+        <${Field} label="Avec ses mots" hint=${stale ? `Cette phrase parle encore de l'ancien objectif${E.studentAway(w, client) ? "." : ` : ${first} la lit dans son app.`}` : E.studentAway(w, client) ? null : `${cap(first)} lit cette phrase dans son app.`}>
           <${Input} value=${f.phrase} onInput=${(/** @type {string} */ v) => set({ phrase: v })} placeholder=${goalLabelOf(f.type)} maxLength=${120} label="Objectif, avec ses mots" />
         <//>
         ${(WEIGHT_GOALS.has(f.type) || f.kg !== null) && html`<${Field} label="Poids visé (facultatif)" error=${err.kg || null} hint=${f.level === "essentiel" ? "Une ligne sur sa courbe de poids. Son app lui propose alors de se peser." : "Une ligne sur sa courbe de poids."}>

@@ -69,8 +69,8 @@ export {
   moveSession, unmoveSession, moveOptions, moveBack, MOVE_DAYS, setMax, removeSession, fixSession,
 } from "./commands.js";
 // Élève dont l'app vit sur un autre téléphone (V1, sans synchronisation) : rien n'y part d'ici, rien n'en arrive.
-import { studentAway } from "./reach.js";
-export { studentAway };
+import { sessionsUnseen } from "./reach.js";
+export { studentAway, sessionsUnseen } from "./reach.js";
 // Fiche corrigée en route (C17) : format et niveau de chaque jour, silence compté depuis le changement, poids visé le plus bas.
 export { aloneSince, withCoachSince, minTargetKg, renameIn } from "./fiche.js";
 export { ficheAt, sessionOfLog, programOn } from "./util.js";
@@ -98,15 +98,15 @@ export { freshCheckin } from "./checkin.js";
 /** @typedef {import("../lib/types.js").Checkin} Checkin */
 
 /**
- * Agenda d'un élève du monde (null si inconnu). App sur un autre téléphone (`studentAway`) : une séance passée est « pas
- * notée » ici, jamais « manquée ». @param {World} world @param {string} clientId @param {number} now
+ * Agenda d'un élève du monde (null si inconnu). App sur un autre téléphone (`sessionsUnseen`) : une séance passée est
+ * « pas notée » ici, jamais « manquée ». @param {World} world @param {string} clientId @param {number} now
  */
 export function agendaFor(world, clientId, now) {
   const c = clientOf(world, clientId);
   if (!c) return null;
   const opts = { decisions: world.decisions, coachName: world.coach ? world.coach.firstName : undefined, solo: !world.coach };
   const ag = agenda(c, programFor(world, clientId), daysOf(world, clientId), rulesOf(world, clientId), now, opts);
-  if (!studentAway(world, c)) return ag;
+  if (!sessionsUnseen(world, c)) return ag;
   const blind = (/** @type {import("./agenda.js").AgendaDay} */ d) => (d.status === "manquee" && !d.absent ? { ...d, absent: true } : d);
   return { ...ag, days: ag.days.map(blind), week: ag.week.map(blind) };
 }

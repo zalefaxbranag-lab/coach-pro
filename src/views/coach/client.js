@@ -8,7 +8,8 @@ import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtAgo, fmtLong, isKey, dayKey, addDays } from "../../lib/dates.js";
 import { cap } from "../../lib/format.js";
-import { clientOf, coachViewed, markSeen, setClientStatus, sessionInProgress, coachCycleView, programFor, daysOf, todayOf, programProgress, withCoachSince } from "../../engine/index.js";
+import { clientOf, coachViewed, markSeen, setClientStatus, sessionInProgress, coachCycleView, programFor, daysOf, todayOf, programProgress, withCoachSince, studentAway } from "../../engine/index.js";
+import { farAway, willRead } from "./away.js";
 import { TopBar, IconButton, Avatar, Badge, Status, Notice, Button, Empty, Tabs, LinkButton } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
@@ -33,12 +34,12 @@ import { StartFollowButton } from "./invite-share.js";
 /**
  * Encadré d'un suivi en pause (la phrase du haut dit déjà jusqu'à quand) : ce que la pause change, ce que l'élève en
  * voit, et la reprise, qui reste un geste du coach (NC-07).
- * @param {Client} client @param {string} first @param {string} today
+ * @param {Client} client @param {string} first @param {string} today @param {boolean} [away] son app est sur un autre téléphone
  */
-export function pauseNotice(client, first, today) {
+export function pauseNotice(client, first, today, away = false) {
   const until = isKey(client.pausedUntil) ? /** @type {string} */ (client.pausedUntil) : "";
   const next = !until ? "Tu reprends quand tu veux." : until > today ? "Le jour prévu, une carte « À traiter » te propose de reprendre." : "Une carte « À traiter » te propose de reprendre.";
-  return `Rien ne compte comme manqué et l'app ne relance pas pendant la pause. ${first} voit la pause${until ? " et la date de reprise" : ""} dans son app. ${next}`;
+  return `Rien ne compte comme manqué et l'app ne relance pas pendant la pause.${away ? "" : ` ${first} voit la pause${until ? " et la date de reprise" : ""} dans son app.`} ${next}`;
 }
 
 /** Toutes les sections (grand écran : deux colonnes ; téléphone : rangées dans les quatre onglets). @type {Record<string, string>} */
@@ -134,6 +135,8 @@ function Fiche({ w, client, now, base }) {
   }, []);
   const id = client.id;
   const first = client.firstName || "Ton élève";
+  /** Son app est sur un autre téléphone (V1) : rien ne passe d'une app à l'autre, la fiche le dit. */
+  const away = studentAway(w, client), far = farAway(w, client);
   const name = fullName(client);
   const state = stateOf(w, id, now);
   const live = !!sessionInProgress(w, id, now);
@@ -178,9 +181,9 @@ function Fiche({ w, client, now, base }) {
     const thread = store.has() ? (store.get().messages || []).filter(m => m && m.clientId === id) : [];
     const last = thread[thread.length - 1];
     const added = !!last && last.from === "app" && last.kind === "evenement" && !last.pause && last.at === t;
-    const back = !added ? "le mot de la pause, posé juste avant, est retiré de votre fil"
+    const back = away ? "" : !added ? "le mot de la pause, posé juste avant, est retiré de votre fil"
       : programFor(store.get(), id) ? `${first} le voit dans votre fil, avec sa prochaine séance` : `${first} le voit dans votre fil`;
-    const msg = s === "actif" ? `Suivi ${deNom(first)} repris : ${back}.` : s === "termine" ? `Suivi ${deNom(first)} terminé : son historique reste consultable.` : `Suivi ${deNom(first)} en pause : rien de prévu, aucune relance.`;
+    const msg = s === "actif" ? away ? `Suivi ${deNom(first)} repris. ${willRead(store.get(), client, "", first)}` : `Suivi ${deNom(first)} repris : ${back}.` : s === "termine" ? `Suivi ${deNom(first)} terminé : son historique reste consultable.` : `Suivi ${deNom(first)} en pause : rien de prévu, aucune relance.`;
     toast(msg, { tone: "ok", undo: () => store.revert(token) });
   };
   /** @param {'pause'|'fin'} s */
@@ -217,7 +220,7 @@ function Fiche({ w, client, now, base }) {
   };
   /** @param {string} sid */
   const render = sid => {
-    if (waiting && (sid === "semaine" || sid === "tendances")) return null;
+    if ((waiting || far) && (sid === "semaine" || sid === "tendances")) return null;
     // Sur téléphone, le titre de la première section d'un onglet est celui de l'onglet.
     const hidden = !wide && sid === tab;
     return html`<section key=${sid} class="ca-sec" id=${`ca-sec-${sid}`} aria-labelledby=${`ca-h-${sid}`}>
@@ -272,12 +275,14 @@ function Fiche({ w, client, now, base }) {
             <${Status} tone=${state.tone} icon=${state.icon} label=${state.label} />
           </div>
           ${detail && html`<p class="small sub wrap-any">${detail}</p>`}
+          ${away && html`<p class="small sub wrap-any">${state.label === "Sur son téléphone" ? `Ce que tu changes ici n'arrive pas non plus sur son téléphone : préviens ${first} toi-même.`
+            : `En démo, rien ne passe entre ton app et le téléphone ${deNom(first)} : préviens ${first} toi-même de ce que tu changes ici.`}</p>`}
           ${cycle && html`<p class="xs muted ca-cycle"><${Icon} name="circle-dot" class="ca-inline" />${cycle.label}</p>`}
         </div>`}
 
       ${paused && html`<${Notice} tone="info" icon="moon" title=${client.status === "termine" ? "Suivi terminé" : "Suivi en pause"}
         action=${html`<${Button} kind="secondary" icon="play" onClick=${() => setStatus("actif")}>Reprendre le suivi<//>`}>
-        ${client.status === "termine" ? `${endDay ? `Le suivi avec ${first} s'est terminé le ${fmtLong(endDay)}.` : `Le suivi avec ${first} est terminé.`} Son historique reste consultable.` : pauseNotice(client, first, todayOf(client, now))}
+        ${client.status === "termine" ? `${endDay ? `Le suivi avec ${first} s'est terminé le ${fmtLong(endDay)}.` : `Le suivi avec ${first} est terminé.`} Son historique reste consultable.` : pauseNotice(client, first, todayOf(client, now), away)}
       <//>`}
       ${notShared && html`<div class="ca-mt12"><${Notice} icon="lock">${notShared}<//></div>`}
 
