@@ -27,6 +27,7 @@ import { forfaitUsage, forfaitUsedText, forfaitEndFor } from "./forfait.js";
 import { absenceCharge } from "./charges.js";
 import { fmtShort } from "../lib/dates.js";
 import { resumedOn } from "./pause.js";
+import { aloneSince, aloneWords, withCoachSince } from "./fiche.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -145,7 +146,7 @@ function cardsFor(world, c, now, msgsBy) {
         week: pp.week, weeks: pp.weeks, assignPath: `#/coach/assigner/${encodeURIComponent(src)}?eleve=${encodeURIComponent(c.id)}&cycle=1` }));
   }
   // ---------- 7. Activité : absence en présentiel (K8), 7 derniers jours ; rien n'est décalé, le coach décide
-  if (program && (c.format === "presentiel" || c.format === "hybride")) {
+  if (program && withCoachSince(c, shift(today, -7))) {
     const ag = agenda(c, program, days, R, now, { decisions: world.decisions });
     const b = c.billing;
     const charge = b && b.formula === "forfait" ? "Décompter du forfait" : b && b.formula === "seance" && b.price > 0 ? "Facturer la séance" : "";
@@ -292,9 +293,10 @@ function cardsFor(world, c, now, msgsBy) {
     const sickRecent = [0, 1, 2].some(i => days[shift(today, -i)] && days[shift(today, -i)].sick);
     const last = lastActivityAt(world, c, now);
     const lastDay = last ? dayKeyOf(last, tz) : c.since;
-    // Après une pause du suivi, le silence se compte depuis la reprise (src/engine/pause.js).
-    const back = resumedOn(c, today);
-    const since = back && back > lastDay ? back : null;
+    // Après une pause du suivi, le silence se compte depuis la reprise (src/engine/pause.js) ; après un passage à distance,
+    // depuis ce jour-là : avant, c'est le coach qui notait (`aloneSince`).
+    const back = resumedOn(c, today), alone = aloneSince(c);
+    const since = [back, alone].filter(x => !!x && x > lastDay).sort().pop() || null, moved = !!since && since !== back;
     const silent = gap(since || lastDay, today);
     const ag = agenda(c, program, days, R, now, { decisions: world.decisions });
     const past = ag.days.filter(d => d.date < today && d.kind === "seance" && !d.absent && (d.status === "faite" || d.status === "manquee"));
@@ -305,8 +307,8 @@ function cardsFor(world, c, now, msgsBy) {
     const perWeek = ag.schedule.perWeek || 3;
     const hit = !sickRecent && ((silent >= 3 && missed.length >= 1) || streak >= 2 || (souple && silent >= Math.max(4, Math.ceil(7 / perWeek) + 1)));
     if (hit) {
-      const title = silent >= 3 ? (since ? `${first} n'a rien noté depuis la reprise, il y a ${silent} jours` : `${first} n'a rien noté depuis ${silent} jours`) : `${first} a raté ${streak} séances de suite`;
-      const lastTxt = last ? endDot(`Dernière saisie ${jourTxt(lastDay, today)}${since ? `, avant la pause ; suivi repris ${jourTxt(since, today)}` : ""}`) : "Aucune saisie pour l'instant.";
+      const title = silent >= 3 ? (since ? `${first} n'a rien noté depuis ${moved ? aloneWords(c) : "la reprise"}, il y a ${silent} jours` : `${first} n'a rien noté depuis ${silent} jours`) : `${first} a raté ${streak} séances de suite`;
+      const lastTxt = last ? endDot(`Dernière saisie ${jourTxt(lastDay, today)}${moved ? ", avant ce changement" : since ? `, avant la pause ; suivi repris ${jourTxt(since, today)}` : ""}`) : "Aucune saisie pour l'instant.";
       const mTxt = missed.length ? ` ${endDot(`${missed.length > 1 ? "Séances manquées" : "Séance manquée"} : ${joinFr(missed.slice(-3).map(d => jourTxt(d, today)))}`)}` : "";
       // Âge de la carte = celui de l'événement (dernière saisie), pas l'heure du calcul de la file.
       out.push(card(c, "decrochage", `c-dec-${c.id}-${lastDay}`, title, `${lastTxt}${mTxt}`,

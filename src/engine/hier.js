@@ -24,8 +24,9 @@ import { painOf, isSeverePain, zoneAu } from "./readiness.js";
 import { rapidLoss } from "./metrics.js";
 import { MEAL_MOMENTS } from "./nutrition.js";
 import { patchLog, settle } from "./settle.js";
+import { releaseSession } from "./charges.js";
 import { addMessage, arr, newId } from "./ops.js";
-import { at, clientOf, countsForAgenda, daysOf, dayKeyOf, isKey, isNum, logDays, logsOf, LIVE_MS, programFor, programStart, rulesOf, setsOf, shift, todayOf, tzAt, tzOf } from "./util.js";
+import { at, clientOf, countsForAgenda, daysOf, dayKeyOf, isKey, isNum, logDays, logsOf, LIVE_MS, programFor, programOn, programStart, rulesOf, setsOf, shift, todayOf, tzAt, tzOf } from "./util.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -70,15 +71,10 @@ const inWeek = (c, date, now, today = false) => {
 /** Le même, pour une séance : jamais avant l'arrivée de l'élève (une pesée d'avant, oui). @param {Client} c @param {unknown} date @param {number} now @param {boolean} [today] */
 const dayOk = (c, date, now, today = false) => inWeek(c, date, now, today) && /** @type {string} */ (date) >= backFrom(c, now);
 
-/**
- * Programme que l'élève suivait ce jour-là : le sien, sinon un programme d'avant (`pastPrograms`). null : aucun.
- * @param {World} w @param {Client} c @param {string} date @returns {Program|null}
- */
-function programOn(w, c, date) {
-  const p = programFor(w, c.id), start = p ? programStart(c, p).key : null;
-  if (p && (!start || start <= date)) return p;
-  const past = arr(c.pastPrograms).find(e => e && isKey(e.from) && isKey(e.to) && e.from <= date && date <= e.to);
-  return (past && arr(w.programs).find(x => x && x.id === past.programId)) || null;
+/** Programme que l'élève suivait ce jour-là (`programOn`) ; null avant le tout premier. @param {World} w @param {Client} c @param {string} date @returns {Program|null} */
+function programThen(w, c, date) {
+  const p = programOn(w, c.id, date), start = p && p.id === c.programId ? programStart(c, p).key : null;
+  return start && date < start ? null : p;
 }
 
 /* ================= Séance faite et pas notée ================= */
@@ -152,7 +148,7 @@ export function pastSessions(w, clientId, date, now, logId) {
   }
   const had = logs.find(l => countsForAgenda(l) && l.status !== "en_cours" && !isBlank(l));
   if (had) return no("Une séance est déjà notée ce jour-là.", had);
-  const p = programOn(w, c, date);
+  const p = programThen(w, c, date);
   if (!p || !arr(p.sessions).length) return no("Pas de programme ce jour-là.");
   const all = arr(p.sessions).filter(s => s && s.id).map(s => ({ id: s.id, name: s.name || "Séance" }));
   // Commencée et jamais terminée, ou notée sans les chiffres : c'est elle qu'on complète.
@@ -171,7 +167,7 @@ export function pastSessions(w, clientId, date, now, logId) {
  * @returns {{ world: World, logId: string, at: number, resumed: boolean }|null}
  */
 function openPast(w, c, a, now) {
-  const can = pastSessions(w, c.id, a.date, now, a.logId), p = programOn(w, c, a.date) || (can.log && programFor(w, c.id));
+  const can = pastSessions(w, c.id, a.date, now, a.logId), p = programThen(w, c, a.date) || (can.log && programFor(w, c.id));
   if (!can.ok || !p || (a.sessionId !== undefined && !can.list.some(s => s.id === a.sessionId))) return null;
   const base = { tz: zoneOn(c, a.date), programId: p.id };
   if (can.log) return { world: cutWorld(w, c, a.date, { ...base, keep: can.log.id }), logId: can.log.id, at: lastActivity(can.log) + 1000, resumed: true };
@@ -332,11 +328,15 @@ export const addPastSet = safe((w, a, now) => {
   return tellFixed(settle(w, n, c.id, a.date, now, { by: "eleve" }), c, a.date, log, now);
 });
 
-/** Retire une séance notée après coup, par erreur : `{ clientId, date, logId }`, avec ce que le fil en disait. */
+/**
+ * Retire une séance notée après coup, par erreur : `{ clientId, date, logId }`, avec ce que le fil en disait et ce qu'elle
+ * avait coûté (la séance revient au forfait, son paiement « en attente » s'en va ; un paiement encaissé reste).
+ */
 export const dropPastSession = safe((w, a, now) => {
   const c = clientOf(w, a.clientId), log = c && fixableLog(w, c.id, a.date, a.logId, now);
   if (!c || !log || !log.late) return w;
-  let n = setDay(w, c.id, a.date, d => ({ ...d, sessions: logsOf(d).filter(l => l.id !== log.id) }));
+  let n = releaseSession(w, c.id, log.id); // l'argent d'abord : il se retrouve par le journal, encore là
+  n = setDay(n, c.id, a.date, d => ({ ...d, sessions: logsOf(d).filter(l => l.id !== log.id) }));
   const about = (/** @type {any} */ m) => aboutLog(m, c.id, log.id);
   const gone = new Set(arr(n.messages).filter(m => about(m) && m.from === "app").map(m => m.id));
   // Le mot de l'élève reste dans le fil : il ne renvoie plus à une séance qui n'existe pas.

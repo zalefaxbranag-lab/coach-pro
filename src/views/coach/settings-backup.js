@@ -153,7 +153,7 @@ export function clientDossier(w, clientId, now) {
     head(`Bilans (${checkins.length})`);
     for (const k of checkins) {
       const a = k.answers;
-      out.push(`Semaine du ${frDate(k.week)} : ${a ? "rempli" : "pas rempli"}${k.status === "valide" ? ", relu par le coach" : ""}`);
+      out.push(`Semaine du ${frDate(k.week)} : ${a ? "rempli" : "pas rempli"}${k.status === "valide" ? ", relu par le coach" : k.status === "archive" ? ", archivé sans réponse" : ""}`);
       if (a && a.win) out.push(`  Réussite : ${cleanText(a.win, 600).replace(/\n+/g, " ")}`);
       if (a && a.hard) out.push(`  Difficulté : ${cleanText(a.hard, 600).replace(/\n+/g, " ")}`);
       if (k.reply && k.reply.text) out.push(`  Réponse du coach : ${cleanText(k.reply.text, 1200).replace(/\n+/g, " ")}`);

@@ -13,7 +13,7 @@
  * de la règle pour le jour concerné.
  */
 import { dayName } from "../lib/dates.js";
-import { dn, kn, wdn, mondayDn, todayOf, normRules, dayWord, sessionOf, activeLog, countsForAgenda, isKey, clamp, isNum, programStart, logsOf, awaitingInvite, hasCounted, inPersonOn } from "./util.js";
+import { dn, kn, wdn, mondayDn, todayOf, normRules, dayWord, sessionOf, activeLog, countsForAgenda, isKey, clamp, isNum, programStart, logsOf, awaitingInvite, hasCounted, inPersonOn, ficheAt } from "./util.js";
 import { laSeance, SeanceNom } from "./words.js";
 import { activeAlertsOf, alertTodayWhy } from "./alerts.js";
 import { painOf, isSeverePain, severePainWhy } from "./readiness.js";
@@ -317,7 +317,10 @@ function walk(client, program, days, rules, today, overrides) {
   // gardent leur sens ; dès son premier jour, et pendant les pauses passées (`breaks`), jours neutres (pause.js).
   const active = (!client.status || client.status === "actif" || client.status === "en_pause") && !awaitingInvite(client, days);
   const offSpans = pausesOf(client, days, today);
-  const essentiel = client.level === "essentiel";
+  // Niveau de ce jour-là : un niveau changé en route ne refait pas les reçus des jours passés (C17).
+  const essentiel = client.level === "essentiel", dated = Array.isArray(client.formats) && client.formats.length > 0;
+  /** @param {string} key */
+  const essentielOn = key => (dated ? ficheAt(client, key).level === "essentiel" : essentiel);
   // Séances en présentiel (K8) : la règle commune (`inPersonOn`) ; une séance déplacée garde le présentiel de son jour
   // d'origine.
   /** @param {number} d */
@@ -516,7 +519,7 @@ function walk(client, program, days, rules, today, overrides) {
         if (rule === "decaler") {
           lag += 1;
           // Niveau Essentiel, deuxième retard d'affilée : la séance est retirée (jamais « décalée » et « retirée » le même jour).
-          if (essentiel && lag > 1 && !overrides.has(`${key}|seance_retiree`)) {
+          if (lag > 1 && essentielOn(key) && !overrides.has(`${key}|seance_retiree`)) {
             round = step(round, pid, ids);
             lag = 1;
             const nid = nextOf(d);
@@ -534,7 +537,7 @@ function walk(client, program, days, rules, today, overrides) {
         }
         if (!sick) {
           miss += 1;
-          if (essentiel && miss >= 2 && !express && !overrides.has(`${key}|seance_express`)) {
+          if (miss >= 2 && !express && essentielOn(key) && !overrides.has(`${key}|seance_express`)) {
             express = true;
             const xid = nextOf(d);
             events.push({ kind: "seance_express", date: key, toDate: nextTrain(d), sessionId: xid, name: nameOf(xid) });

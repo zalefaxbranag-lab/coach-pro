@@ -14,7 +14,7 @@ import { Button, Card, Empty, PageHead, ProgressBar, Notice } from "../../ui/com
 import { Icon } from "../../ui/icons.js";
 import { useToast, useStopScreen } from "../../ui/screen.js";
 import { ReadinessQuick, Receipts, WeighCard, MealsCard, HabitsCard, DICTATE, weighShown } from "./today-parts.js";
-import { PainFollow, RecoveryFollow, WelcomeBack, awayDays } from "./today-follow.js";
+import { PainFollow, RecoveryFollow, WelcomeBack, awayDays, realReturn } from "./today-follow.js";
 import { modeBadge } from "./session.js";
 import { countRecords, alertView, painWord, focusOf, sessionAbout, nameWithAbout, lowerFirst, progressWords, noSessionYet, sessionEyebrow } from "./session-plan.js";
 import { WithdrawAlert, SessionNotices } from "./session-end.js";
@@ -75,9 +75,8 @@ export function TodayView({ base, mode }) {
   const lastMsg = coachMsgs.length ? coachMsgs.reduce((a, b) => (b.at >= a.at ? b : a)) : null;
   const unread = coachMsgs.filter(m => !m.seenAt).length;
   const bilan = bilanDue(w, me, today);
-  // Retour après deux jours ou plus sans rien : un mot d'accueil, pas de rattrapage (ED-18).
-  const away = awayDays(w, me, today);
-  const welcome = calm && away !== null && away >= 2 && plan.kind !== "faite";
+  // Retour après deux jours ou plus sans rien : un mot d'accueil, pas de rattrapage (ED-18). Pas après un simple week-end.
+  const welcome = calm && plan.kind !== "faite" && realReturn(w, me, plan.agenda, today, awayDays(w, me, today));
 
   return html`<${Fragment}><div class="scroll">
     <div class="page wide sa-today">
@@ -190,7 +189,7 @@ function bilanDue(w, me, today) {
   const cur = E.currentCheckin(me, today);
   if (!E.checkinOpen(me, cur.week)) return false;
   const chk = (w.checkins || []).find(x => x && x.id === E.checkinId(me.id, cur.week));
-  if (chk && (chk.answers || chk.status === "valide")) return false;
+  if (chk && (chk.answers || chk.status !== "a_valider")) return false; // envoyé, validé, ou rangé par le coach
   const late = diffDays(cur.due, today);
   return late >= 0 && late <= 2;
 }

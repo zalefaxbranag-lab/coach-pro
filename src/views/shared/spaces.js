@@ -218,7 +218,7 @@ function hash53(s) {
 
 /**
  * Empreinte de ce qu'une personne a pu changer dans la démo : coach, élèves (invitations, arrivées, profils), programmes,
- * journées (séances notées, forme, repas, alertes), messages, file du coach, assistant, bilans remplis ou validés,
+ * journées (séances notées, forme, repas, alertes), messages, file du coach, assistant, bilans remplis, validés ou archivés,
  * décisions d'origine. Sans ce qui bouge tout seul : élève affiché (`me`), état du direct (`live` ; ses séances et
  * messages, eux, comptent), messages lus (`seenAt`), fiche ouverte par le coach (`lastCoachView`), bilans préparés et
  * décisions prises par le moteur après la création (le lendemain, par exemple), facturation qui avance avec le temps
@@ -229,7 +229,7 @@ export function demoPrint(w) {
   const t0 = w.createdAt;
   const clients = (w.clients || []).map(c => billingPrint(c && c.consent && c.consent.lastCoachView ? { ...c, consent: { ...c.consent, lastCoachView: null } } : c));
   const messages = (w.messages || []).map(m => (m && m.seenAt ? { ...m, seenAt: null } : m));
-  const checkins = (w.checkins || []).filter(c => c && (c.submittedAt || c.validatedAt || c.reply || c.answers));
+  const checkins = (w.checkins || []).filter(c => c && (c.submittedAt || c.validatedAt || c.archivedAt || c.reply || c.answers));
   const decisions = (w.decisions || []).filter(d => d && !(d.at > t0)).map(d => [d.id, d.status]);
   return hash53(JSON.stringify([w.coach, clients, w.programs, w.days, messages, w.cards, w.assistant || {}, checkins, decisions]));
 }

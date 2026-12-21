@@ -45,14 +45,21 @@ export { forfaitUsage, forfaitUsedText, forfaitEndFor } from "./forfait.js";
 export {
   saveReadiness, setSick, answerRecovery, startSession, logSet, logSets, updateSet, removeSet, substituteItem, reportPain, finishSession,
   abandonSession, END_REASONS, logWeight, logMeal, removeMeal, setHabit, logCycle, setCycleSettings, sendMessage, react, markSeen,
-  submitCheckin, validateCheckin, setConsent, coachViewed, answerHealth, ackHealth, addZone, removeZone, acceptInvite,
+  submitCheckin, validateCheckin, archiveCheckins, setConsent, coachViewed, answerHealth, ackHealth, addZone, removeZone, acceptInvite,
   approveDecision, refuseDecision, undoDecision, cardDone, cardLater, assignProgram, propagateTemplate, updateProgram,
   markPaid, addPayment, setBilling, renewForfait, syncBilling, DUE_CATCHUP, addNote, removeNote, setClientStatus, updateClient, addClient, logSessionForClient,
   setCoachRules, setCoach, syncWorld, tick, resolveCard, COMMANDS, run, canStartSession, canFinishSession, propagationPreview, templateOf,
   prepareCheckin, inviteCode, clearCycleDays, unreact, logFreeSet, removeFreeSet,
   reportAlert, withdrawAlert, clearHealth, clearanceEventText, talkHealth, talkEventText, stoppedToday, leaveCoach, soloWorldFrom, broadcast, startNextProgram, cancelNextProgram, startNextProgramNow,
-  moveSession, unmoveSession, moveOptions, moveBack, MOVE_DAYS, setMax,
+  moveSession, unmoveSession, moveOptions, moveBack, MOVE_DAYS, setMax, removeSession, fixSession,
 } from "./commands.js";
+// Fiche corrigée en route (C17) : format et niveau de chaque jour, silence compté depuis le changement, poids visé le plus bas.
+export { aloneSince, withCoachSince, minTargetKg, renameIn } from "./fiche.js";
+export { ficheAt, sessionOfLog, programOn } from "./util.js";
+// Séance notée par le coach, retirée ou corrigée (C17) : `removeSession`, `fixSession` ; son argent : charges.js.
+export { coachSession } from "./retrait.js";
+// Délai de réponse annoncé par le coach (C16) : le même dans le fil, le bilan envoyé et la carte « Question ».
+export { replyWords, replyPromise, replyHours, replyDeadline, sameDayReply, REPLY_ASAP } from "./reply.js";
 // Paiements corrigés ou supprimés, modes de règlement, notes privées modifiées (fiche élève, Activité).
 export { editPayment, removePayment, PAY_METHODS, editNote, cardBack, tomorrow4h } from "./commands.js";
 // Argent (C01 à C05) : ce que règle un paiement, ce qui est à payer et comment un montant reçu s'y répartit, ce que coûte

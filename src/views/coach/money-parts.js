@@ -6,8 +6,9 @@ import { html, useState } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { eur, plural } from "../../lib/format.js";
-import { billSession, offerSession, uncountedSessions, forfaitUsage, daysOf, countsForAgenda } from "../../engine/index.js";
-import { List, Notice, ToggleRow } from "../../ui/components.js";
+import { billSession, offerSession, uncountedSessions, forfaitUsage } from "../../engine/index.js";
+import { List, ToggleRow } from "../../ui/components.js";
+import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { useHold } from "./queue-data.js";
 import { shortText, spillNames, spillsExactly, uncountedName, sessionMoneyText } from "./money-words.js";
@@ -127,22 +128,14 @@ export function Uncounted({ w, client, today }) {
   </div>`;
 }
 
-/** Séances déjà notées un jour (par l'élève ou par le coach), hors séance en cours. @param {World} w @param {string} clientId @param {string} date @returns {SessionLog[]} */
-export function loggedOn(w, clientId, date) {
-  const d = daysOf(w, clientId)[date];
-  return (d && Array.isArray(d.sessions) ? d.sessions : []).filter(l => l && l.status !== "en_cours" && countsForAgenda(l));
-}
 /**
- * « Séance faite avec moi » un jour où une séance est déjà notée : où en est son argent (« Son paiement de 45 € est en
- * attente. »), et le geste qui la compte si rien ne l'a fait (arrêtée en route par l'élève). Rien de noté : rien.
- * @param {{ w: World, client: Client, date: string, onDone: () => void }} props
+ * Où en est l'argent d'une séance déjà notée (« Son paiement de 45 € est en attente. »), et le geste qui la compte si rien
+ * ne l'a fait (arrêtée en route par l'élève, faite un autre jour que ceux prévus avec le coach). Abonnement : rien.
+ * @param {{ client: Client, date: string, log: SessionLog, done: boolean, finish: (say: () => void) => void }} props
  */
-export function LoggedMoney({ w, client: client0, date, onDone }) {
+export function SessionMoney({ client, date, log, done, finish }) {
   const toast = useToast();
-  const { shown: client, done, finish } = useSheetEnd(client0, onDone);
-  return loggedOn(w, client.id, date).map(log => {
-    const m = sessionMoneyText(client, log, date);
-    return m && html`<${Notice} key=${log.id} icon="wallet" title=${`${uncountedName({ date, log })} : déjà notée`}
-      action=${m.act ? html`<button type="button" class="btn secondary ca-tap" disabled=${done} onClick=${() => finish(countIt(toast, client, { date, log }))}>${m.act}</button>` : undefined}>${m.text}<//>`;
-  });
+  const m = log.status === "en_cours" ? null : sessionMoneyText(client, log, date);
+  return m && html`<div class="ca-smoney"><p class="xs muted"><${Icon} name="wallet" class="ca-inline" />${m.text}</p>
+    ${m.act && html`<button type="button" class="btn secondary ca-tap" disabled=${done} onClick=${() => finish(countIt(toast, client, { date, log }))}>${m.act}</button>`}</div>`;
 }

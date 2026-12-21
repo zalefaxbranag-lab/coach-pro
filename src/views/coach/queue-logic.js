@@ -2,9 +2,9 @@
 /* Logique pure du lot « À traiter » (sans DOM ni Preact) : métadonnées des cartes, temps estimé, recherche,
    libellés, regroupements. Testée par node (tests/views/coach-d1.test.js). */
 
-import { fmtDuration, calendarKey, weekday, fmtDM, fmtShort, addDays, dayKey, diffDays, tsAt, fmtTime } from "../../lib/dates.js";
+import { fmtDuration, fmtDM, fmtShort, addDays, dayKey, diffDays, tsAt, fmtTime } from "../../lib/dates.js";
 import { num, joinFr, kg as fmtKg } from "../../lib/format.js";
-import { replyHoursOf, clientOf, dueOf, todayOf, queue, unansweredOf, BILAN_REVIEW_MINUTES, bilansReviewMinutes, validateCheckin, resolveCard, sendMessage, decisionTitle } from "../../engine/index.js";
+import { replyHours, replyDeadline, sameDayReply as sameDay, clientOf, dueOf, todayOf, queue, unansweredOf, BILAN_REVIEW_MINUTES, bilansReviewMinutes, validateCheckin, resolveCard, sendMessage, decisionTitle } from "../../engine/index.js";
 import { GOALS } from "../../domain/program.js";
 
 /** @typedef {import("../../lib/types.js").Card} Card */
@@ -213,43 +213,8 @@ export function approvedToast(decs, first, group = false) {
 
 /* ---------------- Délai de réponse promis (cartes Question) ---------------- */
 
-/**
- * Heures promises dans « sous 24 h en semaine », « sous 2 jours », « dans la journée » (null si le texte n'en donne
- * pas). Même lecture que le moteur (`E.replyHoursOf`), bornée à 2 semaines.
- * @param {unknown} text
- */
-export function replyHours(text) {
-  const n = replyHoursOf(/** @type {any} */ ({ replyDelay: typeof text === "string" ? text : "" }));
-  return typeof n === "number" && Number.isFinite(n) && n >= 1 && n <= 336 ? n : null;
-}
-
-/**
- * Échéance de réponse : `at` + les heures promises, sans compter samedi et dimanche quand le délai dit « en semaine ».
- * @param {number} at @param {string} text @param {string} tz @returns {number|null}
- */
-export function replyDeadline(at, text, tz) {
-  if (!Number.isFinite(at)) return null;
-  // « dans la journée » : avant 21 h le jour même ; reçu après 18 h, le lendemain midi.
-  if (sameDay(text)) {
-    const day = dayKey(at, tz);
-    const p = Number(fmtTime(at, tz).split(" ")[0]);
-    // (Entre minuit et 4 h, la journée de l'app est encore la veille : l'échéance est le soir qui vient.)
-    return p < 4 ? tsAt(addDays(day, 1), 21, 0, tz) : p >= 18 ? tsAt(addDays(day, 1), 12, 0, tz) : tsAt(day, 21, 0, tz);
-  }
-  const h = replyHours(text);
-  if (!h) return null;
-  if (!/semaine|ouvr/i.test(String(text))) return at + h * 3600000;
-  const H = 3600000;
-  let t = at, left = h;
-  for (let i = 0; left > 0 && i < 24 * 21; i++) {
-    if (weekday(calendarKey(t, tz)) <= 5) left--;
-    t += H;
-  }
-  return left > 0 ? null : t;
-}
-
-/** Le délai promis est-il « dans la journée » ? @param {unknown} text */
-const sameDay = text => typeof text === "string" && /dans la journ[ée]e/i.test(text);
+/** Lecture du délai promis : celle du moteur (engine/reply.js), la même que dans le fil et le bilan de l'élève (C16). */
+export { replyHours, replyDeadline };
 
 /**
  * Jour d'une échéance vu d'aujourd'hui (journée de l'app, qui commence à 4 h) : rien pour aujourd'hui, « demain »,

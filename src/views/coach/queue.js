@@ -9,7 +9,7 @@ import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { dayKey, fmtLong, fmtDM, fmtTime, mondayOf, tsAt } from "../../lib/dates.js";
 import { cap, eur } from "../../lib/format.js";
-import { autopilot, allClear, sessionInProgress, clientOf, coachTzOf, validateCheckin, queue as fullQueue, cardBack, absenceOfCard, MAX_CARDS, greeting } from "../../engine/index.js";
+import { autopilot, allClear, sessionInProgress, clientOf, coachTzOf, archiveCheckins, queue as fullQueue, cardBack, absenceOfCard, MAX_CARDS, greeting } from "../../engine/index.js";
 import { PageHead, Avatar, Empty, Collapsible, Button } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
@@ -247,7 +247,7 @@ function BilansBar({ w, n, ids, onStart }) {
 
 /**
  * Bilans de plus de 7 jours, à part : « 30 bilans de plus de 7 jours », « Archiver sans réponse » (un geste, annulable :
- * chacun est validé sans message) ou « Les ouvrir ».
+ * rangés, ni lus ni validés, aucune minute gagnée ; l'élève ne lit pas « validé », C16) ou « Les ouvrir ».
  * @param {{ list: import("../../lib/types.js").Checkin[], onOpen: () => void }} props
  */
 function OldBilans({ list, onOpen }) {
@@ -257,7 +257,7 @@ function OldBilans({ list, onOpen }) {
   const archive = () => {
     const t = Date.now();
     const ids = list.map(c => c.id);
-    const token = store.update(`${n} bilans archivés`, x => ids.reduce((y, id) => validateCheckin(y, { checkinId: id }, t), x));
+    const token = store.update(`${n} bilans archivés`, x => archiveCheckins(x, { checkinIds: ids }, t));
     if (!token) { toast("Ces bilans viennent de changer : rien n'a été archivé.", { tone: "danger", icon: "triangle-alert" }); return; }
     haptic("success");
     toast(`${n} bilans archivés sans réponse.`, { tone: "ok", icon: "inbox", undo: () => store.revert(token) });
