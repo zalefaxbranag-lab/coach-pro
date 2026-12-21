@@ -436,6 +436,9 @@
 .sa-entry-fields .sa-field-k { text-transform: none; letter-spacing: 0; font-size: 14.5px; font-weight: 640; color: var(--text-2); padding-left: 0; }
 @container screen (max-width: 350px) { .sa-entry-fields > .sa-field { grid-template-columns: minmax(0, 1fr); gap: 6px; } }
 .sa-do { min-height: 56px; font-size: 17px; }
+/* Libellé long (« Valider 11 répétitions à 102,5 kg par haltère ») : il passe à la ligne au lieu de sortir du bouton
+   sur un petit écran (320 px). */
+.btn.sa-do { white-space: normal; text-align: center; text-wrap: balance; padding: 8px 18px; }
 /* Valider reste à portée de pouce : collé au-dessus de la barre du bas tant que la carte de la série n'est pas entière
    à l'écran (iPhone SE, consigne et dessin au-dessus : ED-30, EQ-14). */
 .sa-entry .sa-do { position: sticky; bottom: 10px; z-index: 2; }

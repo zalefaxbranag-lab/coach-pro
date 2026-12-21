@@ -4333,7 +4333,7 @@ async function clipped(t, sel) {
     .map(el => `${(el.innerText || "").trim().replace(/\s+/g, " ")} (${el.scrollWidth}/${el.clientWidth} px)`), sel);
 }
 
-J("E50", "élève", "iPhone SE (320 px) : « Le mot de Samuel » entier sur la carte d'Aujourd'hui, « Moyenne » tient dans son bouton, la dictée en attente et les séries en mots aussi", {}, async t => {
+J("E50", "élève", "iPhone SE (320 px) : « Le mot de Samuel » entier sur la carte d'Aujourd'hui, « Moyenne » tient dans son bouton, la dictée en attente, « Valider … » et les séries en mots aussi", {}, async t => {
   await t.page.setViewportSize({ width: 320, height: 568 });
   await t.enterCoach("Samuel");
   await t.step("Sophie (12 messages non lus) : « Le mot de Samuel » entier, à côté de « 12 nouveaux »", async () => {
@@ -4374,6 +4374,24 @@ J("E50", "élève", "iPhone SE (320 px) : « Le mot de Samuel » entier sur la c
     await t.tap(/^Tout cocher$/);
     await t.page.locator(".sa-step").getByRole("button", { name: /^Suivant : / }).first().click();
     await t.see(/Tour 1 sur 2/);
+    // Libellé long (« Valider 11 répétitions à 102,5 kg ») : il passe à la ligne, rien ne sort du bouton.
+    await t.page.locator(".sa-entry").getByRole("button", { name: /^Modifier$/ }).first().click();
+    const plus = t.page.getByRole("button", { name: /^Répétitions : plus/ }).first();
+    for (let k = 0; k < 3; k++) await plus.click();
+    const kg = t.page.getByRole("textbox", { name: /^Poids/ }).first();
+    await kg.fill("102,5");
+    await kg.press("Enter");
+    const btn = t.page.locator(".sa-entry .sa-do").first();
+    ok(/^Valider 11 répétitions à 102,5 kg$/.test((await textOf(btn)).trim()), `bouton : « ${await textOf(btn)} »`);
+    const cutBtn = await clipped(t, ".sa-entry .sa-do");
+    ok(!cutBtn.length, `bouton « Valider » coupé : ${cutBtn.join(" ; ")}`);
+    await btn.scrollIntoViewIfNeeded();
+    await t.shot("se-valider-long");
+    // Retour aux valeurs prévues (rien n'est noté entre-temps), puis la série comme prévu.
+    const minus = t.page.getByRole("button", { name: /^Répétitions : moins/ }).first();
+    for (let k = 0; k < 3; k++) await minus.click();
+    await kg.fill("20");
+    await kg.press("Enter");
     await t.page.locator(".sa-entry .sa-do").first().click();
     await t.tap(/^Voir les séries notées \(1\)$/);
     const row = t.page.locator(".sa-set.done").first();
