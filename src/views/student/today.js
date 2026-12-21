@@ -15,7 +15,7 @@ import { useToast, useStopScreen } from "../../ui/screen.js";
 import { ReadinessQuick, Receipts, WeighCard, MealsCard, HabitsCard, DICTATE } from "./today-parts.js";
 import { modeBadge } from "./session.js";
 import { countRecords, alertView, painWord } from "./session-plan.js";
-import { WithdrawAlert } from "./session-end.js";
+import { WithdrawAlert, SessionNotices } from "./session-end.js";
 import { ClearanceNotice } from "./clearance.js";
 import { LiveFollow, usePresenting } from "../shared/live-controls.js";
 
@@ -78,6 +78,7 @@ export function TodayView({ base, mode }) {
       <div class="sa-today-grid">
         <div class="sa-today-main stack" style="--gap:16px">
           <${Hero} base=${base} mode=${mode} me=${me} w=${w} plan=${plan} now=${now} />
+          <${SessionNotices} me=${me} w=${w} plan=${plan} now=${now} />
           ${plan.clearance && !plan.agenda.today.alert && html`<${ClearanceNotice} me=${me} coach=${coach ? coach.firstName : null} />`}
           ${formOk && html`<${ReadinessQuick} key=${`${me.id}:${today}`} base=${base} me=${me} plan=${plan} />`}
           ${plan.consult && html`<${Notice} tone="warn" icon="info">${plan.consult}<//>`}

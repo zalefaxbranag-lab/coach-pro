@@ -44,7 +44,7 @@ export function Sheet({ open, onClose, title, children, footer, size = "auto", c
           ${dismissable && html`<button type="button" class="icon-btn s" aria-label=${closeLabel} onClick=${onClose}><${Icon} name="x" /></button>`}
         </div>`}
       <div class="sheet-body">${children}</div>
-      ${footer && html`<div class="sheet-foot">${footer}</div>`}
+      ${footer && html`<div class="sheet-foot sa-sheetfoot">${footer}</div>`}
     </div>`;
 }
 

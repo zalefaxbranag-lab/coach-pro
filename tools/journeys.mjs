@@ -1747,7 +1747,9 @@ async function runAllSteps(t, { max = 80, sets = null } = {}) {
     const st = await page.evaluate(() => {
       const vis = el => !!el && el.checkVisibility();
       const find = (sel, re) => [...document.querySelectorAll(sel)].find(b => re.test((b.innerText || "").trim()) && vis(b));
-      const m = ((document.querySelector(".sa-head-sub") || {}).innerText || "").match(/(\d+)\/(\d+) séries?/);
+      // Séries faites / prévues : l'attribut de l'en-tête (le texte dit « exercices » au niveau Essentiel).
+      const head = document.querySelector(".sa-head-sub");
+      const m = ((head && head.getAttribute("data-sets")) || "").match(/^(\d+)\/(\d+)$/) || ((head || {}).innerText || "").match(/(\d+)\/(\d+) séries?/);
       return {
         done: m ? Number(m[1]) : -1,
         all: !!find(".sa-step button", /^Tout cocher$/),
@@ -1793,10 +1795,11 @@ async function nextExercise(t) {
   return name;
 }
 
-/** Texte de l'en-tête de séance : « 0:42 · 4/19 séries » → { done, planned }. */
+/** Séries de l'en-tête de séance (attribut `data-sets`, sinon le texte « 0:42 · 4/19 séries ») → { done, planned }. */
 async function runCount(t) {
-  const s = await textOf(t.page.locator(".sa-head-sub").first());
-  const m = s.match(/(\d+)\/(\d+) séries?/);
+  const head = t.page.locator(".sa-head-sub").first();
+  const ds = await head.getAttribute("data-sets").catch(() => null);
+  const m = (ds || "").match(/^(\d+)\/(\d+)$/) || (await textOf(head)).match(/(\d+)\/(\d+) séries?/);
   return m ? { done: Number(m[1]), planned: Number(m[2]) } : { done: -1, planned: -1 };
 }
 
@@ -2092,7 +2095,7 @@ J("E05", "élève", "Deuxième séance le même jour : question douce, « Pas ma
     await t.tap(/^Tout cocher$/);
     await t.tap(/^Plan de la séance/);
     const s = await t.sheetOpen(/^Plan de la séance$/);
-    await t.tap(/^Terminer$/, s);
+    await t.tap(/^Terminer \(j'ai fini\)$/, s);
     const c = await t.sheetOpen(/Terminer la séance \?/);
     await t.see(/Il reste \d+ séries prévues/);
     await t.tap(/^Terminer$/, c);
@@ -2135,7 +2138,7 @@ J("E05", "élève", "Deuxième séance le même jour : question douce, « Pas ma
     }
     await t.tap(/^Plan de la séance/);
     const s = await t.sheetOpen(/^Plan de la séance$/);
-    await t.tap(/^Terminer$/, s);
+    await t.tap(/^Terminer \(j'ai fini\)$/, s);
     const k = await t.sheetOpen(/Terminer la séance \?/);
     await t.tap(/^Terminer$/, k);
     await t.tap(/^Enregistrer la séance$/);
@@ -2268,6 +2271,235 @@ J("E07", "élève", "Douleur pendant la séance : 6/10 → séance adaptée, Lé
     const first = t.page.locator(".ca-qwrap").first();
     const txt = await textOf(first);
     ok(/Sécurité/.test(txt) && /Julie/.test(txt) && /genou/i.test(txt), `première carte : ${txt.slice(0, 140)}`);
+  });
+});
+
+/** Journal de la séance la plus récente de l'élève courant, avec la raison de l'arrêt (monde donné). */
+const LAST_LOG = w => {
+  const id = w.me.clientId;
+  const days = (w.days && w.days[id]) || {};
+  for (const k of Object.keys(days).sort().reverse()) {
+    const ls = (days[k].sessions || []);
+    if (ls.length) { const l = ls[ls.length - 1]; return { date: k, status: l.status, why: l.endReason || null, sets: (l.sets || []).length, startedAt: l.startedAt, endedAt: l.endedAt || null, last: Math.max(l.startedAt || 0, ...(l.sets || []).map(s => s.at || 0)) }; }
+  }
+  return null;
+};
+
+J("E40", "élève", "Arrêter là avec une raison : « J'avais mal » ouvre « J'ai mal » ; « C'était trop dur » et un mot partent dans le fil de Léa", { key: true }, async t => {
+  await t.enterStudent();
+  await t.step("séance du jour : échauffement coché, deux séries notées", async () => {
+    await startToday(t);
+    await t.tap(/^Tout cocher$/);
+    await nextExercise(t);
+    for (let i = 0; i < 2; i++) { await t.page.locator(".sa-entry .sa-do").first().click(); await t.page.waitForTimeout(80); }
+  });
+  await t.step("Plan → « Arrêter là » : la différence avec « Terminer (j'ai fini) » est dite, la raison est demandée", async () => {
+    await t.tap(/^Plan de la séance/);
+    const s = await t.sheetOpen(/^Plan de la séance$/);
+    await t.see(/« Arrêter là » : tu t'arrêtes avant la fin, ce que tu as fait reste noté/);
+    ok(await t.btn(/^Terminer \(j'ai fini\)$/, s).isVisible(), "pas de « Terminer (j'ai fini) » dans le plan");
+    await t.tap(/^Arrêter là$/, s);
+    const k = await t.sheetOpen(/^Arrêter là \?$/);
+    await t.see(/restent? notées? : ce que tu as fait compte/);
+    await t.see(/Pourquoi tu t'arrêtes \?/);
+    await t.shot("raison");
+    await t.chip("J'avais mal", k);
+    await t.sheetOpen(/^J'ai mal$/);
+    await t.see(/Arrêter la séance|Signaler/);
+    await t.tap(/^Fermer$/, t.sheet());
+    await t.sheetClosed();
+  });
+  await t.step("« C'était trop dur » + un mot pour Léa → « Arrêter là » : retour à Aujourd'hui, séance arrêtée en route", async () => {
+    await t.tap(/^Plan de la séance/);
+    const s = await t.sheetOpen(/^Plan de la séance$/);
+    await t.tap(/^Arrêter là$/, s);
+    const k = await t.sheetOpen(/^Arrêter là \?$/);
+    await t.chip("C'était trop dur", k);
+    await t.fill(/^Un mot pour Léa/, "Les fentes, je n'y arrive pas encore", k);
+    await t.tap(/^Arrêter là$/, k);
+    await t.toast(/Léa verra pourquoi dans ton suivi/);
+    await t.page.waitForFunction(() => /^#\/eleve\/?$/.test(location.hash), null, { timeout: 8000 }).catch(() => { throw new Check("pas de retour à Aujourd'hui après l'arrêt"); });
+    await t.see(/Séance arrêtée en route/);
+  });
+  await t.step("enregistré : séance arrêtée (pas une alerte), raison « trop dur », deux séries gardées", async () => {
+    const l = await t.saved("demo", LAST_LOG);
+    ok(l && l.status === "abandonnee" && l.why === "dur" && l.sets >= 2, `séance enregistrée : ${JSON.stringify(l)}`);
+  });
+  await t.step("Léa voit la raison et le mot dans le fil de Julie", async () => {
+    await t.toCoach();
+    await t.openClient("Julie");
+    await t.ficheTab("Fil");
+    await t.see(/Séance arrêtée en route : .*Raison : trop dur\./, { msg: "la raison de l'arrêt n'arrive pas dans le fil du coach" });
+    await t.see(/Les fentes, je n'y arrive pas encore/);
+  });
+});
+
+J("E41", "élève", "Séance lancée par erreur : « Quitter » sans rien noter → « Annuler la séance » ; gardée pour plus tard → « Pas maintenant ? » sur Aujourd'hui", {}, async t => {
+  await t.enterStudent();
+  await t.step("« C'est parti » par erreur, puis « Quitter » : rien n'est noté, trois choix clairs", async () => {
+    await startToday(t);
+    await t.tap(/^Quitter$/);
+    const s = await t.sheetOpen(/^Rien n'est encore noté$/);
+    for (const b of [/^Continuer la séance$/, /^La garder pour plus tard$/, /^Annuler la séance$/]) ok(await t.btn(b, s).isVisible(), `bouton absent : ${b}`);
+    await t.shot("quitter");
+    await t.tap(/^Annuler la séance$/, s);
+    await t.toast(/Séance annulée : elle reste à faire/);
+    await t.page.waitForFunction(() => /^#\/eleve\/?$/.test(location.hash), null, { timeout: 8000 }).catch(() => { throw new Check("pas de retour à Aujourd'hui"); });
+    await t.notSee(/Reprendre ta séance/, "la séance annulée est encore « en cours »");
+    const l = await t.saved("demo", LAST_LOG);
+    ok(l && l.status === "abandonnee" && l.sets === 0, `séance annulée : ${JSON.stringify(l)}`);
+  });
+  await t.step("relancée puis gardée pour plus tard : « Reprendre ta séance » et « Pas maintenant ? Annuler cette séance »", async () => {
+    await startToday(t);
+    await t.tap(/^Quitter$/);
+    const s = await t.sheetOpen(/^Rien n'est encore noté$/);
+    await t.tap(/^La garder pour plus tard$/, s);
+    await t.toast(/Séance gardée/);
+    await t.see(/Reprendre ta séance/);
+    await t.tap(/^Pas maintenant \? Annuler cette séance$/);
+    await t.toast(/Séance annulée : elle reste à faire/);
+    await t.notSee(/Reprendre ta séance/, "la séance est encore « en cours » après « Pas maintenant ? »");
+  });
+  await t.step("« Annuler » dans le message : la séance revient, à reprendre", async () => {
+    await t.undoToast(/Séance annulée/);
+    await t.see(/Reprendre ta séance/);
+  });
+});
+
+J("E42", "élève", "Séance oubliée ouverte : quittée lundi après deux séries ; mardi soir « Séance pas terminée » → « Garder ce que j'ai fait », semaine « Arrêtée », durée au temps actif", {}, async t => {
+  await t.page.clock.install({ time: new Date("2026-12-21T09:00:00+01:00") });
+  await t.enterStudent();
+  await t.step("lundi : deux séries notées, puis « Quitter » (séance gardée)", async () => {
+    await startToday(t);
+    await t.tap(/^Tout cocher$/);
+    await nextExercise(t);
+    for (let i = 0; i < 2; i++) { await t.page.locator(".sa-entry .sa-do").first().click(); await t.page.waitForTimeout(80); }
+    await t.tap(/^Quitter$/);
+    await t.toast(/Séance gardée/);
+  });
+  await t.step("mardi soir (horloge avancée) : la séance n'est ni « Faite » ni « en cours » ; Séances dit « Pas finie »", async () => {
+    await t.idle();
+    await t.page.clock.setSystemTime(new Date("2026-12-22T19:00:00+01:00"));
+    await t.page.reload();
+    await t.settle();
+    await t.see(/Séance pas terminée/, { msg: "pas de carte « Séance pas terminée » le lendemain" });
+    await t.see(/séries notées/);
+    await t.shot("pas-terminee");
+    await t.tap(/^Séances$/);
+    await t.see(/Pas finie/, { msg: "la séance restée ouverte n'est pas « Pas finie » dans la semaine" });
+    await t.see(/Hier · pas terminée/);
+    await t.notSee(/Hier · en cours/, "l'historique dit « en cours » une séance d'hier");
+    await t.tap(/^Aujourd'hui$/);
+  });
+  await t.step("« Garder ce que j'ai fait » : rangée à sa dernière série, ses séries comptent ; la carte disparaît", async () => {
+    await t.tap(/^Garder ce que j'ai fait$/);
+    await t.toast(/C'est gardé : \d+ séries comptent/);
+    await t.notSee(/Séance pas terminée/, "la carte reste après « Garder ce que j'ai fait »");
+    const l = await t.saved("demo", LAST_LOG);
+    ok(l && l.status === "abandonnee" && l.endedAt === l.last, `séance rangée : ${JSON.stringify(l)}`);
+  });
+  await t.step("Séances : « Arrêtée » dans la semaine, une durée en minutes (pas 34 heures)", async () => {
+    await t.tap(/^Séances$/);
+    await t.see(/Arrêtée/);
+    await t.see(/Hier · arrêtée en route · \d+ min · \d+ séries/, { msg: "la durée de la séance d'hier n'est pas le temps actif" });
+  });
+});
+
+J("E43", "élève", "Retour après trois jours sans rien (nouvelle élève) : la première séance reste la séance A, pas de version express, pas de « Manquée »", {}, async t => {
+  let inv;
+  await t.step("le coach Samuel invite Nadia", async () => {
+    await t.enterCoach("Samuel");
+    inv = await makeInvite(t, "Nadia");
+  });
+  const s = await t.spawn("élève : ");
+  t.current = s;
+  await s.page.clock.install();
+  let first = "";
+  await s.step("Nadia rejoint par le lien : sa première séance", async () => {
+    await s.page.goto(inv.link);
+    await s.settle();
+    await joinFlow(s, { coach: "Samuel", first: "Nadia" });
+    first = await s.page.evaluate(async b => {
+      const E = await import(`${b}src/engine/index.js`);
+      const { store } = await import(`${b}src/lib/store.js`);
+      const w = store.get();
+      const p = E.todayFor(w, w.me.clientId, Date.now());
+      return p ? p.name : "";
+    }, s.base);
+    ok(/^Séance A$/.test(first), `première séance : « ${first} »`);
+  });
+  await s.step("trois jours plus tard (horloge avancée) : la séance A, en entier ; Séances : « Pas faite » en gris, jamais « Manquée »", async () => {
+    await s.idle();
+    const now = await s.page.evaluate(() => Date.now());
+    await s.page.clock.setSystemTime(new Date(now + 3 * 86400000));
+    await s.page.reload();
+    await s.settle();
+    await s.see(/Séance A/);
+    const p = await s.page.evaluate(async b => {
+      const E = await import(`${b}src/engine/index.js`);
+      const { store } = await import(`${b}src/lib/store.js`);
+      const w = store.get();
+      const now = Date.now();
+      const plan = E.todayFor(w, w.me.clientId, now);
+      const ag = E.agendaFor(w, w.me.clientId, now);
+      return { name: plan && plan.name, express: !!(plan && plan.express), missed: ag ? ag.week.filter(d => d.status === "manquee").length : 0 };
+    }, s.base);
+    ok(p.name === "Séance A" && !p.express, `séance proposée : ${JSON.stringify(p)}`);
+    await s.notSee(/express/i, "version express proposée à une élève qui n'a pas encore commencé");
+    await s.tap(/^Séances$/);
+    await s.see(/À venir/);
+    await s.notSee(/Manquée/, "« Manquée » dans la semaine");
+    if (p.missed > 0) await s.see(/Pas faite/);
+    await s.notSee(/version express/, "« version express » dans À venir");
+    await s.shot("retour");
+  });
+});
+
+J("E44", "élève", "Matériel : « Remplacer » › « Pas le matériel » sans profil → « Qu'as-tu sous la main ? » → « Rien de spécial » retenu, seulement le faisable", {}, async t => {
+  await t.enterStudent();
+  let ex = "";
+  await t.step("aperçu de la séance : ce qu'il faut, et que faire sans ce matériel", async () => {
+    await t.tap(/^Commencer$/);
+    await t.see(/Ta séance du jour|Séance choisie/);
+    await t.see(/Ce qu'il te faut/);
+    await t.tap(/^C'est parti$/);
+    await t.page.locator(".sa-head").waitFor({ state: "visible", timeout: 8000 });
+    await t.tap(/^Tout cocher$/);
+    ex = await nextExercise(t);
+  });
+  await t.step("« Remplacer » : « Pas le matériel » d'office (suivi à distance), la question du matériel en un geste", async () => {
+    await t.tap(new RegExp(`^Remplacer ${reEsc(ex)}$`));
+    const s = await t.sheetOpen(new RegExp(`Remplacer ${reEsc(ex)}`));
+    const pressed = await s.getByRole("button", { name: "Pas le matériel", exact: true }).getAttribute("aria-pressed");
+    ok(pressed === "true", "« Pas le matériel » n'est pas la raison proposée pour un suivi à distance");
+    await t.see(/Qu'as-tu sous la main \?/);
+    await t.shot("materiel");
+    await t.tap(/^Rien de spécial/, s);
+    await t.toast(/Matériel retenu pour tes prochaines séances/);
+    await t.see(/Ton matériel : Rien de spécial/);
+    const titles = await s.locator(".list button.row .title").allInnerTexts();
+    ok(titles.length > 0, "aucun exercice proposé sans matériel");
+    const bad = await t.page.evaluate(async ([b, names]) => {
+      const X = await import(`${b}src/domain/exercises.js`);
+      const { store } = await import(`${b}src/lib/store.js`);
+      const w = store.get();
+      const kit = (w.clients.find(c => c.id === w.me.clientId) || {}).equipment || [];
+      return names.filter(n => { const e = X.EXERCISES.find(x => x.name === n.trim()); return !e || !X.isFeasible(e.id, kit); });
+    }, [t.base, titles]);
+    ok(!bad.length, `proposés mais pas faisables sans matériel : ${bad.join(", ")}`);
+    await s.locator(".list button.row").first().click();
+    await t.toast(new RegExp(`à la place de ${reEsc(ex)}`));
+  });
+  await t.step("enregistré : le matériel est retenu dans la fiche (même clé que le mode solo)", async () => {
+    const kit = await t.saved("demo", w => (w.clients.find(c => c.id === w.me.clientId) || {}).equipment || null);
+    ok(Array.isArray(kit) && kit.includes("tapis") && kit.includes("chaise") && !kit.includes("halteres"), `matériel enregistré : ${JSON.stringify(kit)}`);
+  });
+  await t.step("« Remplacer » une autre fois : le matériel n'est plus demandé, il se change en un geste", async () => {
+    await t.tap(/^Remplacer /);
+    const s = await t.sheetOpen(/^Remplacer /);
+    await t.see(/Ton matériel : Rien de spécial/);
+    await t.notSee(/Qu'as-tu sous la main \?/, "le matériel est redemandé alors qu'il est retenu");
+    await t.tap(/^Fermer$/, s);
   });
 });
 
@@ -2849,7 +3081,9 @@ J("E19", "élève", "Novice prudente : « oui » à la poitrine, « je ne sais p
     const ct = await textOf(card);
     ok(/poitrine/.test(ct) && /ne sait pas/.test(ct), `carte : ${ct.slice(0, 220)}`);
     ok(!/séances restent douces/.test(ct), "la carte parle encore de séances douces après le feu vert");
-    await t.tap("Voir les réponses", card);
+    // Grand écran : la carte se choisit dans la file, ses actions sont dans le détail à droite.
+    if (t.wide) await card.click();
+    await t.tap("Voir les réponses", t.wide ? undefined : card);
     await t.page.waitForFunction(() => /#\/coach\/eleve\/[^?]+\?tab=sante/.test(location.hash), null, { timeout: 8000 });
     await t.see(/Feu vert médical déclaré par Lina/);
     await t.see(/Ne sait pas/);

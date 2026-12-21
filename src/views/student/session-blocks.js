@@ -8,6 +8,7 @@ import { haptic } from "../../lib/haptics.js";
 import { plural } from "../../lib/format.js";
 import { fmtSec, fmtDist, blockLabel } from "../../domain/program.js";
 import { getExercise } from "../../domain/exercises.js";
+import { plainOf } from "../../domain/beginner.js";
 import { Button } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import {
@@ -346,8 +347,12 @@ export function amrapDrop(log, items, want) {
     .map(s => ({ itemId: s.itemId, set: s.set })));
 }
 
-/** Consigne courte d'un exercice (bibliothèque), affichée sous chaque ligne de mobilité. @param {PlanItem} it */
-const cueOf = it => (it.exerciseId && getExercise(it.exerciseId)?.cue) || "";
+/**
+ * Consigne courte d'un exercice (bibliothèque), affichée sous chaque ligne de mobilité ; en Essentiel, ce que l'on
+ * fait en une phrase simple (« 90/90 » ne dit rien à qui débute, ED-09).
+ * @param {PlanItem} it @param {string} level
+ */
+const cueOf = (it, level) => (level === "essentiel" && plainOf(it.exerciseId)) || (it.exerciseId && getExercise(it.exerciseId)?.cue) || "";
 
 /** @param {StepProps} p */
 export function StepMobility(p) {
@@ -391,7 +396,7 @@ export function StepMobility(p) {
           <span class="grow stack" style="--gap:2px">
             <span class="strong clamp2">${it.name}</span>
             <span class="small muted tnum">${prescText(it, progItem(it.itemId))}${it.sets.length > 1 ? ` · ${it.sets.length} fois` : ""}${it.note ? ` · ${it.note}` : ""}</span>
-            ${cueOf(it) && !ok && html`<span class="sa-mob-cue">${cueOf(it)}</span>`}
+            ${cueOf(it, level) && !ok && html`<span class="sa-mob-cue">${cueOf(it, level)}</span>`}
             ${!ok && html`<span><${HowToLink} item=${it} onHowTo=${p.onHowTo} video=${p.video} small /></span>`}
           </span>
           ${timed && !ok && html`<button type="button" class=${cx("sa-mob-timer", running && "on")}

@@ -1,6 +1,7 @@
 // @ts-check
-/* Séances (`…/seances`) : la semaine en un coup d'œil (icône + mot par jour), ce qui vient, le programme (aperçu de
-   chaque séance avec les charges préparées) et l'historique (détail de chaque séance passée). */
+/* Séances (`…/seances`) : la semaine en un coup d'œil (icône + mot par jour), ce qui vient, le programme (le mot du
+   coach sur le programme, l'aperçu de chaque séance avec les charges préparées) et l'historique (détail de chaque
+   séance passée). Un jour sans séance est « Pas faite », en gris : jamais une croix (EQ-18, ED-18). */
 import { html, useState, Fragment } from "../../lib/html.js";
 import { useWorld, useNow } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
@@ -25,11 +26,26 @@ const cx = (/** @type {any[]} */ ...a) => a.filter(Boolean).join(" ");
 /** Statut d'un jour de la semaine : icône + mot (jamais la couleur seule). */
 const DAY_STATUS = {
   faite: { icon: "circle-check", word: "Faite", tone: "ok" },
-  manquee: { icon: "circle-x", word: "Manquée", tone: "warn" },
+  // Jour passé sans séance : un rond gris et « Pas faite », factuel ; pas de croix ni d'orange qui culpabilisent.
+  manquee: { icon: "circle-dot", word: "Pas faite", tone: "rest" },
   prevue: { icon: "calendar", word: "Prévue", tone: "plan" },
   repos: { icon: "moon", word: "Repos", tone: "rest" },
   aujourdhui: { icon: "circle-play", word: "À faire", tone: "today" },
 };
+
+/**
+ * Ce qu'affiche un jour de la semaine. Une séance arrêtée en route ou restée ouverte n'est pas « Faite » (EQ-17) :
+ * « Arrêtée » ou « Pas finie », même si ses séries comptent.
+ * @param {{ status: string, inProgress?: boolean, sick?: boolean, abandoned?: boolean, unfinished?: boolean }} d
+ * @returns {{ icon: string, word: string, tone: string }}
+ */
+export function dayStatus(d) {
+  if (d.inProgress) return { icon: "circle-play", word: "En cours", tone: "today" };
+  if (d.sick && d.status !== "faite") return { icon: "heart", word: "Malade", tone: "rest" };
+  if (d.status === "faite" && d.unfinished) return { icon: "circle-pause", word: "Pas finie", tone: "rest" };
+  if (d.status === "faite" && d.abandoned) return { icon: "circle-pause", word: "Arrêtée", tone: "rest" };
+  return DAY_STATUS[/** @type {keyof typeof DAY_STATUS} */ (d.status)] || DAY_STATUS.repos;
+}
 
 /** @param {{ base: string, mode: 'demo'|'solo' }} props */
 export function SessionsView({ base, mode }) {
@@ -54,12 +70,13 @@ export function SessionsView({ base, mode }) {
   const rows = mergeHistory(history, frees);
   const coach = mode === "demo" ? w.coach : null;
   const shown = more ? rows : rows.slice(0, 8);
-  /** @param {string} date */
-  const histOf = date => history.find(h => h.date === date && h.log.status !== "en_cours") || null;
+  /** La séance d'un jour passé (celle de l'agenda, même restée ouverte). @param {{date: string, logId?: string}} d */
+  const histOf = d => (d.logId && history.find(h => h.log.id === d.logId)) || history.find(h => h.date === d.date && h.log.status !== "en_cours") || null;
+  const coachNotes = program && typeof program.notes === "string" ? program.notes.trim() : "";
 
   /** Un jour de la semaine : séance faite → détail ; à venir → aperçu ; aujourd'hui → séance. @param {any} d */
   const openDay = d => {
-    if (d.status === "faite") { const h = histOf(d.date); if (h) setHist(h); return; }
+    if (d.status === "faite") { const h = histOf(d); if (h) setHist(h); return; }
     if (d.date === today && d.kind === "seance") { nav.go(`${base}/seance/aujourdhui`); return; }
     if (d.sessionId) setPreview(d.sessionId);
   };
@@ -87,11 +104,9 @@ export function SessionsView({ base, mode }) {
                   <${Card} class="sa-weekcard">
                     <div class="sa-week" role="list" aria-label="Jours de la semaine">
                       ${week.map(d => {
-                        const st = d.inProgress ? { icon: "circle-play", word: "En cours", tone: "today" }
-                          : d.sick && d.status !== "faite" ? { icon: "heart", word: "Malade", tone: "rest" }
-                            : DAY_STATUS[/** @type {keyof typeof DAY_STATUS} */ (d.status)] || DAY_STATUS.repos;
+                        const st = dayStatus(d);
                         const isToday = d.date === today;
-                        const can = d.status === "faite" ? !!histOf(d.date) : !!d.sessionId;
+                        const can = d.status === "faite" ? !!histOf(d) : !!d.sessionId;
                         const label = `${cap(dayName(weekday(d.date)))} ${Number(d.date.slice(8))}${isToday ? ", aujourd'hui" : ""} : ${st.word}${d.name ? `, ${d.name}` : ""}`;
                         return html`<div role="listitem" key=${d.date} class="sa-wd-cell">
                           <button type="button" class=${cx("sa-wd", st.tone, isToday && "today")} disabled=${!can} aria-label=${label}
@@ -127,7 +142,11 @@ export function SessionsView({ base, mode }) {
 
                 <section class="section" aria-labelledby="sa-prog-h">
                   <div class="section-head"><h2 class="h3" id="sa-prog-h">Ton programme</h2><span class="small muted">${scheduleText(program)}</span></div>
-                  <div class="list">
+                  ${coachNotes && html`<${Card} class="sa-prognotes">
+                    <div class="eyebrow">${coach ? `Le mot de ${coach.firstName} sur ton programme` : "Notes du programme"}</div>
+                    <p class="pre wrap-any sa-pre-notes mt4">${coachNotes}</p>
+                  <//>`}
+                  <div class=${cx("list", coachNotes && "mt12")}>
                     ${program.sessions.map(s => {
                       const n = s.blocks.reduce((k, b) => k + (b.type === "texte" ? 0 : b.items.length), 0);
                       const mins = sessionMinutes(s);
@@ -205,10 +224,13 @@ function freeLine(f, today) {
   return [when, "hors programme", what].filter(Boolean).join(" · ");
 }
 
-/** Une ligne d'historique : « Hier · 42 min · 17 séries » / « Arrêtée en route ». @param {HistEntry} h @param {string} today */
-function histLine(h, today) {
+/**
+ * Une ligne d'historique : « Hier · 42 min · 17 séries » / « arrêtée en route » / « pas terminée » (restée ouverte un
+ * jour passé). Durée : le temps actif (`E.sessionList`). @param {HistEntry} h @param {string} today
+ */
+export function histLine(h, today) {
   const when = diffDays(h.date, today) <= 6 ? cap(fmtDayRel(h.date, today)) : fmtShort(h.date);
-  const status = h.log.status === "en_cours" ? "en cours" : h.log.status === "abandonnee" ? "arrêtée en route" : "";
+  const status = h.log.status === "en_cours" ? (h.date < today ? "pas terminée" : "en cours") : h.log.status === "abandonnee" ? "arrêtée en route" : "";
   return [when, status, h.minutes ? fmtDuration(h.minutes) : "", plural(h.sets, "série")].filter(Boolean).join(" · ");
 }
 

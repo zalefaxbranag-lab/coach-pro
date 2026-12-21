@@ -1,18 +1,23 @@
 // @ts-check
-/* Séance guidée : feuilles du bas. Plan de la séance, remplacer un exercice (« Machine prise ? »),
-   « J'ai mal » (zone, intensité, note), corriger une série. */
+/* Séance guidée : feuilles du bas. Plan de la séance, remplacer un exercice (« Machine prise ? », « Pas le matériel »,
+   « Trop difficile »), arrêter là (pourquoi), quitter sans rien noter, « J'ai mal » (zone, intensité, note), « Comment
+   faire ? » (dessin et consignes), les mots du sport, corriger une série. */
 import { html, useEffect, useState } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import * as E from "../../engine/index.js";
-import { getExercise, EQUIPMENT } from "../../domain/exercises.js";
+import { getExercise, isPerHand, EQUIPMENT } from "../../domain/exercises.js";
 import { ZONES, zoneLabel } from "../../domain/zones.js";
 import { detectDanger } from "../../ai/safety.js";
 import { Button, Chip, LinkButton, Notice, TextArea } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
-import { useToast, useStopScreen } from "../../ui/screen.js";
-import { stepState, stepTitle, planRowSub, painWord, setText, isRecord, planChanges, replaceChoices, noReplaceText } from "./session-plan.js";
+import { useToast, useStopScreen, useConfirm } from "../../ui/screen.js";
+import { drawingOf } from "../../domain/beginner.js";
+import {
+  stepState, stepTitle, planRowSub, painWord, setText, isRecord, planChanges, replaceChoices, noReplaceText, defaultReason,
+  KIT_CHOICES, kitWords, SPORT_WORDS, oddValues,
+} from "./session-plan.js";
 import { NumField, FeelPicker, PainScale } from "./session-ui.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
@@ -50,31 +55,45 @@ export function PlanList({ steps, cur, closed, onGo, level }) {
 }
 
 /**
+ * Plan de la séance. En bas, deux gestes qui ne disent pas la même chose (EQ-13) : « Arrêter là » (s'arrêter avant la
+ * fin : on demande pourquoi) et « Terminer (j'ai fini) » (la séance est faite, place au récapitulatif).
  * @param {{ open: boolean, onClose: () => void, steps: Step[], cur: number, closed: Set<string>, onGo: (i: number) => void,
  *   onFinish: () => void, onAbandon: () => void, allDone: boolean, level: string }} p
  */
 export function PlanSheet({ open, onClose, steps, cur, closed, onGo, onFinish, onAbandon, allDone, level }) {
   return html`<${Sheet} open=${open} onClose=${onClose} title="Plan de la séance"
-    footer=${html`<${Button} kind="ghost" icon="circle-x" onClick=${onAbandon}>Arrêter<//><${Button} kind=${allDone ? "primary" : "secondary"} icon="flag" onClick=${onFinish}>Terminer<//>`}>
+    footer=${html`<${Button} kind="ghost" icon="circle-pause" onClick=${onAbandon}>Arrêter là<//><${Button} kind=${allDone ? "primary" : "secondary"} icon="flag" onClick=${onFinish}>Terminer (j'ai fini)<//>`}>
     <${PlanList} steps=${steps} cur=${cur} closed=${closed} onGo=${onGo} level=${level} />
+    <p class="xs muted mt12">« Arrêter là » : tu t'arrêtes avant la fin, ce que tu as fait reste noté.</p>
   <//>`;
 }
 
 /* ================= Remplacer ================= */
 
-const REASONS = [
+/**
+ * Pourquoi remplacer (EQ-06, ED-12). « Gêne ou douleur » ouvre « J'ai mal » : la douleur est notée et la séance
+ * s'adapte à la zone (jamais un remplacement à part, sans douleur notée).
+ */
+export const REASONS = [
   { value: "machine", label: "Machine prise" },
   { value: "materiel", label: "Pas le matériel" },
-  { value: "gene", label: "Gêne" },
+  { value: "dur", label: "Trop difficile" },
+  { value: "mal", label: "Gêne ou douleur" },
 ];
 
-/** @param {{ onClose: () => void, item: PlanItem, me: Client, w: World, plan: TodayPlan, logId: string }} p */
-export function ReplaceSheet({ onClose, item, me, w, plan, logId }) {
+/**
+ * Remplacer un exercice. « Pas le matériel » sans matériel connu : la question en un geste (« Qu'as-tu sous la
+ * main ? »), retenue pour les séances suivantes ; en attendant, ce qui demande le moins de matériel d'abord.
+ * « Trop difficile » : le même mouvement en plus facile.
+ * @param {{ onClose: () => void, onPain: () => void, item: PlanItem, me: Client, w: World, plan: TodayPlan, logId: string }} p
+ */
+export function ReplaceSheet({ onClose, onPain, item, me, w, plan, logId }) {
   const toast = useToast();
-  const [why, setWhy] = useState("machine");
+  const [why, setWhy] = useState(() => /** @type {string} */ (defaultReason(me)));
+  const [askKit, setAskKit] = useState(false);
   const coach = w.coach;
-  // Zones à ménager, et matériel du profil (élève autonome) : seulement des remplacements faisables.
-  const { coachAlts, others, avoid, byKit } = replaceChoices(item, me, plan, why);
+  // Zones à ménager, et matériel du profil : seulement des remplacements faisables.
+  const { coachAlts, others, easier, avoid, kit, byKit } = replaceChoices(item, me, plan, why);
   const reason = (REASONS.find(r => r.value === why) || REASONS[0]).label;
   /** @param {import("../../domain/exercises.js").Exercise|null} to */
   const choose = to => {
@@ -92,24 +111,159 @@ export function ReplaceSheet({ onClose, item, me, w, plan, logId }) {
     <span class="grow stack" style="--gap:2px"><span class="title clamp1">${e.name}</span><span class="subline clamp1">${gear(e)}</span></span>
     <${Icon} name="chevron-right" class="chev" />
   </button>`;
+  const asking = why === "materiel" && (kit === null || askKit);
+  const hard = why === "dur";
+  const nothing = !coachAlts.length && !others.length && !easier.length;
   return html`<${Sheet} open=${true} onClose=${onClose} title=${`Remplacer ${item.name}`}>
     <div class="stack" style="--gap:14px">
       <div class="sa-reasons" role="group" aria-label="Pourquoi ?">
-        ${REASONS.map(r => html`<${Chip} key=${r.value} pressed=${why === r.value} onClick=${() => setWhy(r.value)}>${r.label}<//>`)}
+        ${REASONS.map(r => html`<${Chip} key=${r.value} pressed=${why === r.value} onClick=${() => (r.value === "mal" ? onPain() : setWhy(r.value))}>${r.label}<//>`)}
       </div>
+      ${asking && html`<${KitPicker} me=${me} onPicked=${() => setAskKit(false)} />`}
+      ${why === "materiel" && kit !== null && !askKit && html`<div class="sa-kit-line small">
+        <${Icon} name="check" size=${16} /><span class="grow">Ton matériel : ${kitWords(kit)}</span>
+        <button type="button" class="sa-link" onClick=${() => setAskKit(true)}>Changer</button>
+      </div>`}
+      ${hard && html`<div>
+        <div class="eyebrow sa-sheet-eyebrow">Plus facile, même mouvement</div>
+        ${easier.length ? html`<div class="list">${easier.map(e => row(e, false))}</div>`
+          : html`<p class="small sub">Pas de version plus facile de cet exercice.</p>`}
+        <p class="xs muted mt8">Tu peux aussi le garder en plus léger : moins de poids, moins de répétitions, ou en descendant moins bas.</p>
+      </div>`}
       ${coachAlts.length > 0 && html`<div>
         <div class="eyebrow sa-sheet-eyebrow">${coach ? `Prévu par ${coach.firstName}` : "Prévu dans ton programme"}</div>
         <div class="list">${coachAlts.map(e => row(e, true))}</div>
       </div>`}
-      ${others.length > 0 && html`<div>
-        <div class="eyebrow sa-sheet-eyebrow">${coachAlts.length ? "Autres idées" : "Idées proches"}</div>
+      ${!hard && others.length > 0 && html`<div>
+        <div class="eyebrow sa-sheet-eyebrow">${coachAlts.length ? "Autres idées" : why === "materiel" && kit === null ? "Avec le moins de matériel" : "Idées proches"}</div>
         <div class="list">${others.map(e => row(e, false))}</div>
       </div>`}
-      ${!coachAlts.length && !others.length && html`<${Notice}>${noReplaceText(byKit, avoid.length)}<//>`}
+      ${nothing && !hard && html`<${Notice}>${noReplaceText(byKit, avoid.length)}<//>`}
       ${byKit && html`<p class="xs muted">Seulement ce qui se fait avec ton matériel.</p>`}
       ${avoid.length > 0 && html`<p class="xs muted">Sans les exercices qui sollicitent : ${avoid.map(z => zoneLabel(z).toLowerCase()).join(", ")}.</p>`}
       <${Button} kind="danger-soft" block icon="circle-x" onClick=${() => choose(null)}>Retirer cet exercice aujourd'hui<//>
     </div>
+  <//>`;
+}
+
+/**
+ * « Qu'as-tu sous la main ? » en un geste (ED-12) : gardé dans la fiche (`client.equipment`, la clé du mode solo) et
+ * annulable ; les séances suivantes s'adaptent d'office (variantes faisables).
+ * @param {{ me: Client, onPicked?: () => void }} p
+ */
+export function KitPicker({ me, onPicked }) {
+  const toast = useToast();
+  const kit = E.equipmentOf(me);
+  /** @param {typeof KIT_CHOICES[number]} c */
+  const pick = c => {
+    const at = Date.now();
+    const token = store.update("Matériel noté", x => E.updateClient(x, { clientId: me.id, equipment: c.kit }, at));
+    if (!token) { toast("Impossible de noter ton matériel.", { tone: "danger" }); return; }
+    haptic("ok");
+    if (onPicked) onPicked();
+    toast("Matériel retenu pour tes prochaines séances.", { icon: "check", undo: () => store.revert(token) });
+  };
+  return html`<div class="sa-kit" role="group" aria-labelledby="sa-kit-q">
+    <div class="strong" id="sa-kit-q">Qu'as-tu sous la main ?</div>
+    <p class="xs muted">Un geste, et tes séances en tiennent compte.</p>
+    <div class="sa-kit-grid">
+      ${KIT_CHOICES.map(c => html`<button type="button" key=${c.id} class=${cx("sa-kit-btn", kit && kitWords(kit) === c.label && "on")} aria-pressed=${kit ? String(kitWords(kit) === c.label) : undefined} onClick=${() => pick(c)}>
+        <span class="strong">${c.label}</span><span class="xs muted">${c.sub}</span></button>`)}
+    </div>
+  </div>`;
+}
+
+/** Le matériel, depuis l'aperçu de la séance (« Je n'ai pas ce matériel ») : la séance du jour s'adapte tout de suite. @param {{ onClose: () => void, me: Client }} p */
+export function KitSheet({ onClose, me }) {
+  return html`<${Sheet} open=${true} onClose=${onClose} title="Ton matériel">
+    <${KitPicker} me=${me} onPicked=${onClose} />
+  <//>`;
+}
+
+/* ================= Arrêter là, quitter ================= */
+
+/** Pourquoi s'arrêter avant la fin (EQ-13) : la raison part dans le suivi du coach. « J'avais mal » ouvre « J'ai mal ». */
+export const STOP_REASONS = [
+  { value: "douleur", label: "J'avais mal" },
+  { value: "dur", label: "C'était trop dur" },
+  { value: "peur", label: "J'avais peur de mal faire" },
+  { value: "temps", label: "Plus le temps" },
+  { value: "autre", label: "Autre chose" },
+];
+
+/**
+ * « Arrêter là » avec des séries notées (EQ-13) : pourquoi, en un geste (facultatif), et un mot pour le coach. La
+ * raison et le mot partent dans son suivi ; « J'avais mal » ouvre « J'ai mal » (le même chemin que pendant la
+ * séance). Un mot qui décrit un signe grave suit le chemin de l'alerte (écran d'arrêt).
+ * @param {{ onClose: () => void, onPain: () => void, onStopped: (token: World, why: string|null, told: boolean) => void,
+ *   me: Client, w: World, logId: string, setsDone: number, mode: 'demo'|'solo' }} p
+ */
+export function StopSheet({ onClose, onPain, onStopped, me, w, logId, setsDone, mode }) {
+  const toast = useToast();
+  const stop = useStopScreen();
+  const coach = mode === "demo" ? w.coach : null;
+  const [why, setWhy] = useState(/** @type {string|null} */ (null));
+  const [note, setNote] = useState("");
+  const typed = coach ? note.trim() : "";
+  const danger = typed ? detectDanger(typed) : null;
+  const go = () => {
+    const at = Date.now();
+    if (danger) {
+      stop(danger.kind);
+      store.update("Alerte signalée", x => alertWorld(x, { clientId: me.id, kind: danger.kind, note: typed, logId }, at), { undoable: false });
+      onClose();
+      return;
+    }
+    const token = store.update("Séance arrêtée", x => E.abandonSession(x, { clientId: me.id, logId, why: why || undefined, note: typed || undefined }, at));
+    if (!token) { toast("Impossible d'arrêter la séance.", { tone: "danger" }); return; }
+    haptic("ok");
+    onStopped(token, why, !!coach && !!(why || typed));
+  };
+  return html`<${Sheet} open=${true} onClose=${onClose} title="Arrêter là ?"
+    footer=${html`<${Button} kind="secondary" onClick=${onClose}>Continuer la séance<//><${Button} icon=${danger ? "shield-alert" : "circle-pause"} kind=${danger ? "danger" : "primary"} onClick=${go}>${danger ? "Arrêter et signaler" : "Arrêter là"}<//>`}>
+    <div class="stack" style="--gap:16px">
+      <p class="sub">${setsDone > 1 ? `Tes ${setsDone} séries restent notées` : "Ta série reste notée"} : ce que tu as fait compte.</p>
+      <div>
+        <div class="sa-q">Pourquoi tu t'arrêtes ? <span class="sa-q-word">Facultatif${coach ? `, envoyé à ${coach.firstName}` : ""}</span></div>
+        <div class="sa-reasons" role="group" aria-label="Pourquoi tu t'arrêtes">
+          ${STOP_REASONS.map(r => html`<${Chip} key=${r.value} pressed=${why === r.value} onClick=${() => (r.value === "douleur" ? onPain() : setWhy(why === r.value ? null : r.value))}>${r.label}<//>`)}
+        </div>
+      </div>
+      ${coach && html`<div>
+        <div class="sa-q">Un mot pour ${coach.firstName} ? <span class="sa-q-word">Facultatif</span></div>
+        <${TextArea} value=${note} onInput=${setNote} rows=${2} maxLength=${500} label=${`Un mot pour ${coach.firstName}`} placeholder="Ce qui s'est passé…" />
+        ${danger && html`<p class="small sa-danger-hint" role="status"><${Icon} name="triangle-alert" size=${16} />
+          <span>Ce que tu décris peut être sérieux : « Arrêter et signaler » arrête la séance et prévient ${coach.firstName}.</span></p>`}
+      </div>`}
+    </div>
+  <//>`;
+}
+
+/**
+ * Quitter sans rien de noté (ED-20) : séance lancée par erreur, ou pas le moment. Continuer, la garder pour plus
+ * tard, ou l'annuler : elle ne compte pas et reste à faire.
+ * @param {{ onClose: () => void, onKeep: () => void, onCancel: () => void }} p
+ */
+export function LeaveSheet({ onClose, onKeep, onCancel }) {
+  return html`<${Sheet} open=${true} onClose=${onClose} title="Rien n'est encore noté">
+    <div class="stack" style="--gap:10px">
+      <p class="sub">Tu peux garder cette séance pour plus tard, ou l'annuler : elle restera à faire, sans rien perdre.</p>
+      <${Button} block icon="arrow-right" onClick=${onClose}>Continuer la séance<//>
+      <${Button} block kind="secondary" icon="circle-pause" onClick=${onKeep}>La garder pour plus tard<//>
+      <${Button} block kind="ghost" icon="circle-x" onClick=${onCancel}>Annuler la séance<//>
+    </div>
+  <//>`;
+}
+
+/* ================= Les mots du sport ================= */
+
+/** Petit lexique (ED-09, EQ-04), ouvert par le « ? » à côté de la cible et depuis l'aperçu de la séance. @param {{ onClose: () => void }} p */
+export function WordsSheet({ onClose }) {
+  return html`<${Sheet} open=${true} onClose=${onClose} title="Les mots du sport"
+    footer=${html`<${Button} icon="check" onClick=${onClose}>J'ai compris<//>`}>
+    <dl class="sa-words">
+      ${SPORT_WORDS.map(x => html`<div key=${x.word} class="sa-words-row"><dt class="strong">${x.word}</dt><dd class="small sub">${x.text}</dd></div>`)}
+    </dl>
   <//>`;
 }
 
@@ -137,9 +291,11 @@ export const CHEST = "poitrine";
  * une note qui décrit un signe grave suivent le même chemin. Douleur forte (`E.isSeverePain` : 8/10 ou plus, ou signe
  * de blessure dans la note) : « Arrêter la séance », sans exercice de remplacement ; l'écran de séance passe seul à
  * « Séance arrêtée ».
- * @param {{ onClose: () => void, item: PlanItem|null, me: Client, w: World, plan: TodayPlan, mode: 'demo'|'solo' }} p
+ * `onStop` : venu de « Arrêter là › J'avais mal » (EQ-13) ; une fois la douleur notée, le résultat propose d'arrêter la
+ * séance (raison « douleur » transmise au coach) ou de continuer. Douleur forte et signe grave : le même chemin qu'ailleurs.
+ * @param {{ onClose: () => void, item: PlanItem|null, me: Client, w: World, plan: TodayPlan, mode: 'demo'|'solo', onStop?: () => void }} p
  */
-export function PainSheet({ onClose, item, me, w, plan, mode }) {
+export function PainSheet({ onClose, item, me, w, plan, mode, onStop }) {
   const toast = useToast();
   const stop = useStopScreen();
   const coach = mode === "demo" ? w.coach : null;
@@ -190,7 +346,7 @@ export function PainSheet({ onClose, item, me, w, plan, mode }) {
     haptic("ok");
     setResult({ above: sc >= R.painThreshold, changes, prudent: !!after && after.mode === "prudente" && before.mode !== "prudente", consult: after ? after.consult : undefined, zone: z, score: sc });
   };
-  if (result) return html`<${PainResultSheet} onClose=${onClose} result=${result} coach=${coach} note=${note} />`;
+  if (result) return html`<${PainResultSheet} onClose=${onClose} result=${result} coach=${coach} note=${note} onStop=${onStop} />`;
   const stopBtn = !!danger || severe;
   return html`<${Sheet} open=${true} onClose=${onClose} title="J'ai mal"
     footer=${html`<${Button} kind="secondary" onClick=${onClose}>Annuler<//><${Button} icon=${stopBtn ? "shield-alert" : "check"} kind=${stopBtn ? "danger" : "primary"} class=${stopBtn ? "sa-alert-go" : undefined} disabled=${!stopBtn && (!zone || score === null)} onClick=${send}>${danger ? "Arrêter et signaler" : severe ? "Arrêter la séance" : "Signaler"}<//>`}>
@@ -227,23 +383,28 @@ export function PainSheet({ onClose, item, me, w, plan, mode }) {
 
 /**
  * Douleur notée : ce qui change dans la séance. Après « Signaler », et aussi quand la douleur arrive d'ailleurs
- * (direct de la démo) : le téléphone montre alors la même chose.
- * @param {{ onClose: () => void, result: PainResult, coach: import("../../lib/types.js").Coach|null|undefined, note: string }} p
+ * (direct de la démo) : le téléphone montre alors la même chose. Avec `onStop` (venu de « Arrêter là ») : arrêter la
+ * séance est le geste principal, continuer reste possible.
+ * @param {{ onClose: () => void, result: PainResult, coach: import("../../lib/types.js").Coach|null|undefined, note: string, onStop?: () => void }} p
  */
-export function PainResultSheet({ onClose, result, coach, note }) {
+export function PainResultSheet({ onClose, result, coach, note, onStop }) {
   return html`<${Sheet} open=${true} onClose=${onClose} title="C'est noté"
-    footer=${html`<${Button} icon="arrow-right" onClick=${onClose}>Continuer la séance<//>`}>
+    footer=${onStop
+      ? html`<${Button} kind="secondary" onClick=${onClose}>Continuer la séance<//><${Button} icon="circle-pause" onClick=${onStop}>Arrêter la séance<//>`
+      : html`<${Button} icon="arrow-right" onClick=${onClose}>Continuer la séance<//>`}>
     <div class="stack" style="--gap:12px">
       <div class="sa-painres">
         <span class=${cx("sa-painres-ico", result.above ? "warn" : "ok")} aria-hidden="true"><${Icon} name=${result.above ? "shield-alert" : "circle-check"} /></span>
         <div class="grow"><div class="strong">${painWord(result.score)} ${E.zoneAu(result.zone)} · ${result.score}/10</div>
-          <div class="small sub">${result.above ? "Ta séance s'adapte tout de suite." : "Continue en écoutant tes sensations. Si ça augmente, arrête l'exercice et dis-le ici."}</div></div>
+          <div class="small sub">${onStop ? "T'arrêter quand ça fait mal, c'est le bon réflexe. Ce que tu as fait compte."
+            : result.above ? "Ta séance s'adapte tout de suite." : "Continue en écoutant tes sensations. Si ça augmente, arrête l'exercice et dis-le ici."}</div></div>
       </div>
       ${result.above && (result.changes.length
-        ? html`<div><div class="eyebrow sa-sheet-eyebrow">Ce qui change</div><ul class="sa-list">${result.changes.map(c => html`<li key=${c}>${c}</li>`)}</ul></div>`
-        : html`<p class="small sub">${result.prudent ? "Séance passée en mode prudent : une série de moins et pas de hausse de charge." : `Aucun exercice restant ne sollicite ${E.zoneLe(result.zone)}.`}</p>`)}
+        ? html`<div><div class="eyebrow sa-sheet-eyebrow">${onStop ? "Si tu continues" : "Ce qui change"}</div><ul class="sa-list">${result.changes.map(c => html`<li key=${c}>${c}</li>`)}</ul></div>`
+        : html`<p class="small sub">${result.prudent ? "Ta séance passe en mode prudent : une série de moins par exercice, et pas de poids en plus aujourd'hui." : `Aucun exercice restant ne sollicite ${E.zoneLe(result.zone)}.`}</p>`)}
       ${result.above && coach && html`<${Notice} tone="info" icon="message-circle">${coach.firstName} est au courant.<//>`}
       ${!result.above && coach && note.trim() && html`<p class="small muted">Ta note est partie chez ${coach.firstName}.</p>`}
+      ${onStop && coach && html`<p class="small muted">Si tu arrêtes, ${coach.firstName} verra que c'est à cause d'une douleur.</p>`}
       ${(result.above || result.score >= 3) && html`<div class="sa-howto-box warn"><div class="sa-howto-k"><${Icon} name="triangle-alert" size=${16} />Ce qui doit t'alerter</div><p>${E.PAIN_WATCH}</p></div>`}
       ${result.consult && html`<${Notice} tone="warn">${result.consult}<//>`}
     </div>
@@ -256,8 +417,36 @@ export function PainResultSheet({ onClose, result, coach, note }) {
 export const videoLabel = coach => (coach ? `Voir la démo de ${coach}` : "Voir la démo");
 
 /**
- * « Comment faire ? » : 2 ou 3 consignes, l'erreur fréquente, à quoi sert l'exercice (fiche chargée à la demande, K14),
- * et le lien vers la démo vidéo du coach quand il y en a une (K4, nouvel onglet).
+ * Dessin du geste (EQ-27, ED-31) : position de départ et d'arrivée côte à côte, avec leur légende. Le trait suit la
+ * couleur du texte (thème clair ou sombre) ; les objets (mur, chaise, banc) sont en gris, ce qui se tient en main en
+ * couleur. Pour les lecteurs d'écran, une phrase : les consignes écrites disent le reste.
+ * @param {{ drawing: import("../../domain/beginner.js").Drawing, name: string, small?: boolean }} p
+ */
+export function Figure({ drawing, name, small }) {
+  const caps = drawing.caps;
+  return html`<div class=${cx("sa-fig", small && "small")} role="img" aria-label=${`Dessin de ${name} : ${caps.join(", puis ")}.`}>
+    ${drawing.poses.map((pose, i) => html`${i > 0 && html`<span class="sa-fig-arrow" aria-hidden="true"><${Icon} name="arrow-right" size=${small ? 14 : 18} /></span>`}
+      <div class="sa-fig-one" key=${i} aria-hidden="true">
+        <svg viewBox="0 0 120 100" class="sa-fig-svg" focusable="false">
+          <path class="sa-fig-floor" d="M4 94H116" />
+          ${(pose.o || []).map((d, k) => html`<path key=${`o${k}`} class="sa-fig-prop" d=${d} />`)}
+          ${(pose.c || []).map((d, k) => html`<path key=${`c${k}`} class="sa-fig-cable" d=${d} />`)}
+          ${(pose.f || []).map((pt, k) => html`<polyline key=${`f${k}`} class="sa-fig-far" points=${pt} />`)}
+          ${pose.n.map((pt, k) => html`<polyline key=${`n${k}`} class="sa-fig-body" points=${pt} />`)}
+          <circle class="sa-fig-head" cx=${pose.h[0]} cy=${pose.h[1]} r="7" />
+          ${(pose.w || []).map(([x, y], k) => html`<rect key=${`w${k}`} class="sa-fig-w" x=${x - 3} y=${y - 6} width="6" height="12" rx="2" />`)}
+          ${(pose.d || []).map(([x, y], k) => html`<circle key=${`d${k}`} class="sa-fig-disc" cx=${x} cy=${y} r="9" />`)}
+          ${(pose.g || []).map(([x, y], k) => html`<circle key=${`g${k}`} class="sa-fig-grip" cx=${x} cy=${y} r="3.5" />`)}
+        </svg>
+        ${!small && html`<span class="sa-fig-cap xs">${caps[i] || ""}</span>`}
+      </div>`)}
+  </div>`;
+}
+
+/**
+ * « Comment faire ? » : le dessin du geste (départ, arrivée), 2 ou 3 consignes, l'erreur fréquente, à quoi sert
+ * l'exercice (fiche chargée à la demande, K14), un repère « dans le doute », et le lien vers la démo vidéo du coach
+ * quand il y en a une (K4, nouvel onglet).
  * @param {{ onClose: () => void, item: PlanItem, video?: string, coach?: string|null }} p
  */
 export function HowToSheet({ onClose, item, video, coach }) {
@@ -270,14 +459,18 @@ export function HowToSheet({ onClose, item, video, coach }) {
     return () => { live = false; };
   }, [id]);
   const ex = getExercise(id);
+  const drawing = drawingOf(id);
+  const doubt = ex && ex.load === "charge" ? "Dans le doute : fais-le sans poids, devant un miroir." : "Dans le doute : fais-le lentement, devant un miroir.";
   return html`<${Sheet} open=${true} onClose=${onClose} title=${item.name}
     footer=${html`<${Button} icon="check" onClick=${onClose}>J'ai compris<//>`}>
     <div class="stack sa-howto" style="--gap:14px" aria-busy=${how === undefined ? "true" : undefined}>
+      ${drawing && html`<${Figure} drawing=${drawing} name=${item.name} />`}
       ${how === undefined && html`<p class="small muted">Un instant…</p>`}
       ${how && html`<ol class="sa-howto-steps">${how.steps.map(t => html`<li key=${t}>${t}</li>`)}</ol>
         <div class="sa-howto-box warn"><div class="sa-howto-k"><${Icon} name="triangle-alert" size=${16} />L'erreur fréquente</div><p>${how.mistake}</p></div>
         <div class="sa-howto-box"><div class="sa-howto-k"><${Icon} name="target" size=${16} />À quoi ça sert</div><p>${how.why}</p></div>`}
       ${how === null && (ex && ex.cue || !video) && html`<p class="sub">${ex && ex.cue ? ex.cue : coach ? `Pas encore de fiche pour cet exercice : demande à ${coach} comment le faire.` : "Pas encore de fiche pour cet exercice."}</p>`}
+      ${(how || drawing) && html`<p class="sa-howto-tip small"><${Icon} name="info" size=${16} /><span>${doubt}</span></p>`}
       ${video && html`<div class="stack" style="--gap:6px">
         <${LinkButton} href=${video} kind="secondary" icon="circle-play" block label=${`${videoLabel(coach)} (nouvel onglet)`}>${videoLabel(coach)}<//>
         <p class="xs muted text-center">S'ouvre dans un nouvel onglet.</p>
@@ -293,16 +486,21 @@ export function HowToSheet({ onClose, item, video, coach }) {
  *   title?: string }} p  title : « Squat goblet · série 1 » (numéro dans l'exercice, même après un remplacement)
  */
 export function EditSetSheet({ onClose, s, item, level, onSave, onDelete, title }) {
+  const confirm = useConfirm();
   const ex = getExercise(s.exerciseId || item.exerciseId);
+  const kgWord = level === "essentiel" ? "Poids" : "Charge";
   const [v, setV] = useState({ reps: s.reps, kg: s.kg, sec: s.sec, m: s.m, feel: s.feel, rir: s.rir });
   const showKg = typeof s.kg === "number" || (!!ex && ex.load === "charge");
   /** @param {any} patch */
   const set = patch => setV(x => ({ ...x, ...patch }));
-  const save = () => {
+  const save = async () => {
     /** @type {any} */
     const patch = {};
     for (const k of ["reps", "kg", "sec", "m", "feel", "rir"]) if (/** @type {any} */ (v)[k] !== /** @type {any} */ (s)[k]) patch[k] = /** @type {any} */ (v)[k] === undefined ? null : /** @type {any} */ (v)[k];
     if (!Object.keys(patch).length) { onClose(); return; }
+    // Un chiffre étonnant (999 répétitions, 200 kg au lieu de 20) : on demande avant d'enregistrer (EQ-22).
+    const odd = oddValues(v, s, isPerHand(s.exerciseId || item.exerciseId || ""));
+    if (odd && !(await confirm({ title: odd.title, text: odd.text, confirmLabel: "Oui, c'est bien ça", cancelLabel: "Corriger" }))) return;
     onSave(patch);
   };
   return html`<${Sheet} open=${true} onClose=${onClose} title=${title || `${item.name} · série ${s.set}`}
@@ -310,9 +508,9 @@ export function EditSetSheet({ onClose, s, item, level, onSave, onDelete, title 
     <div class="stack" style="--gap:14px">
       <p class="small muted">Notée : <span class="tnum">${setText(s)}</span>${isRecord(s) ? " · record" : ""}</p>
       ${typeof v.reps === "number" && html`<div class="sa-field"><span class="sa-field-k">Répétitions</span>
-        <${NumField} value=${v.reps} onChange=${(/** @type {number} */ x) => set({ reps: Math.round(x) })} step=${1} min=${0} max=${200} unit="rép." label="Répétitions" decimals=${0} /></div>`}
-      ${showKg && html`<div class="sa-field"><span class="sa-field-k">Charge</span>
-        <${NumField} value=${typeof v.kg === "number" ? v.kg : null} onChange=${(/** @type {number} */ x) => set({ kg: x })} step=${E.incrementFor(ex || null)} min=${0} max=${500} unit="kg" label="Charge" decimals=${2} /></div>`}
+        <${NumField} value=${v.reps} onChange=${(/** @type {number} */ x) => set({ reps: Math.round(x) })} step=${1} min=${0} max=${999} unit="rép." label="Répétitions" decimals=${0} /></div>`}
+      ${showKg && html`<div class="sa-field"><span class="sa-field-k">${kgWord}</span>
+        <${NumField} value=${typeof v.kg === "number" ? v.kg : null} onChange=${(/** @type {number} */ x) => set({ kg: x })} step=${E.incrementFor(ex || null)} min=${0} max=${500} unit="kg" label=${kgWord} decimals=${2} /></div>`}
       ${typeof v.sec === "number" && html`<div class="sa-field"><span class="sa-field-k">Durée</span>
         <${NumField} value=${v.sec} onChange=${(/** @type {number} */ x) => set({ sec: Math.round(x) })} step=${5} min=${0} max=${36000} unit="s" label="Durée en secondes" decimals=${0} /></div>`}
       ${typeof v.m === "number" && html`<div class="sa-field"><span class="sa-field-k">Distance</span>

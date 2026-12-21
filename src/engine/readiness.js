@@ -142,7 +142,7 @@ export function readinessMode(readiness, rules, opts = {}) {
     };
   }
   if (!readiness) return { mode: "normale", why: "Séance normale. Remplis ta forme du jour (20 s) pour l'adapter à ta journée.", pain: null };
-  if (sleep === 1 || energy === 1) return { mode: "normale", why: "Forme moyenne : séance normale, garde un peu de marge sur les dernières séries.", pain: null };
+  if (sleep === 1 || energy === 1) return { mode: "normale", why: "Forme moyenne : séance normale. Sur les dernières séries, arrête-toi 2 mouvements avant de ne plus pouvoir.", pain: null };
   return { mode: "normale", why: "Bonne forme : séance normale.", pain: null };
 }
 
