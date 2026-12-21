@@ -14,7 +14,7 @@
  */
 import { dayName } from "../lib/dates.js";
 import { dn, kn, wdn, mondayDn, todayOf, normRules, dayWord, sessionOf, activeLog, countsForAgenda, isKey, clamp, isNum, programStart, logsOf, awaitingInvite, hasCounted } from "./util.js";
-import { laSeance } from "./words.js";
+import { laSeance, SeanceNom } from "./words.js";
 import { activeAlertsOf, alertTodayWhy } from "./alerts.js";
 import { painOf, isSeverePain, severePainWhy } from "./readiness.js";
 
@@ -559,7 +559,11 @@ function compute(client, program, days, R, today, overrides) {
   } else {
     // Les vues titrent déjà « Repos aujourd'hui » : l'explication ne le répète pas.
     let why = next ? `Prochaine séance ${dayWord(next.date, today)} : ${next.name}.` : "Rien de prévu pour l'instant : profite pour récupérer.";
-    if (td.movedTo) why = movedWhy(td.movedTo, today, next);
+    if (td.movedTo) {
+      // Jour d'arrivée : la séance partie (sa marque d'origine ne reste que tant qu'elle n'est pas faite).
+      const arrived = at(dn(td.movedTo));
+      why = movedWhy(td.movedTo, today, next, arrived && arrived.kind === "seance" ? arrived.name : undefined);
+    }
     if (w.sc.mode === "souple") {
       const done = week.filter(e => e.date < today && e.status === "faite").length;
       const per = w.sc.perWeek || 3;
@@ -585,10 +589,12 @@ export const aJour = (key, ref) => { const w = dayWord(key, ref); return w.start
 export const deJour = (key, ref) => { const w = dayWord(key, ref); return w.startsWith("le ") ? `du ${w.slice(3)}` : /^[aeiouyh]/i.test(w) ? `d'${w}` : `de ${w}`; };
 /**
  * Repos d'un jour dont la séance est partie ailleurs (voir `moveAt`).
- * @param {string} to @param {string} today @param {{date:string, name:string}|null} next
+ * « Séance déplacée à demain : Séance B. » quand c'est la prochaine ; sinon la séance partie est nommée :
+ * « Séance A déplacée à jeudi. Prochaine séance mercredi : Séance B. »
+ * @param {string} to @param {string} today @param {{date:string, name:string}|null} next @param {string} [movedName]
  */
-function movedWhy(to, today, next) {
-  const head = `Séance ${to < today ? "avancée" : "déplacée"} ${aJour(to, today)}`;
-  if (next && next.date === to) return `${head} : ${next.name}.`;
-  return `${head}.${next ? ` Prochaine séance ${dayWord(next.date, today)} : ${next.name}.` : ""}`;
+function movedWhy(to, today, next, movedName) {
+  const verb = `${to < today ? "avancée" : "déplacée"} ${aJour(to, today)}`;
+  if (next && next.date === to) return `Séance ${verb} : ${next.name}.`;
+  return `${movedName ? SeanceNom(movedName) : "Séance"} ${verb}.${next ? ` Prochaine séance ${dayWord(next.date, today)} : ${next.name}.` : ""}`;
 }

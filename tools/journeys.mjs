@@ -5054,9 +5054,33 @@ J("E56", "élève", "Téléphone d'élève invitée : « Pas possible aujourd'hu
     // Pas encore de séance faite : la carte « Ta première séance, quand tu veux » ne repropose pas aujourd'hui ce qui vient d'être reporté.
     await s.notSee(/Ta première séance, quand tu veux/i, "la séance reportée est reproposée aujourd'hui (« Ta première séance, quand tu veux »)");
     await s.see(/Repos aujourd'hui/);
-    await s.see(/Séance déplacée (?:à|au) [a-zé]+\./, { msg: "la carte ne dit pas où la séance est partie" });
+    await s.see(/Séance [A-Z] déplacée (?:à|au) [a-zé]+\. Prochaine séance /, { msg: "la carte ne dit pas quelle séance est partie, ni où" });
     await s.see(/Pas possible .+\?/);
     await s.shot("3-apres");
+  });
+});
+
+J("E57", "élève", "Feuille refermée puis navigation dans la foulée : l'écran demandé s'ouvre (la feuille qui vient de se fermer ne retient plus le retour)", { key: true }, async t => {
+  await t.enterStudent();
+  await t.step("Moi › Santé : « Ajouter une zone » ouvre la feuille", async () => {
+    await t.go("#/eleve/sante");
+    await t.tap(/^Ajouter une zone$/);
+    await t.sheetOpen(/Ajouter une zone à ménager/);
+  });
+  await t.step("« Annuler », puis Aujourd'hui avant l'image suivante : Aujourd'hui s'ouvre, Santé ne revient pas", async () => {
+    const hash = await t.page.evaluate(async () => {
+      const b = [...document.querySelectorAll('[role="dialog"] button')].find(x => (x.textContent || "").trim() === "Annuler");
+      if (!b) return "pas de bouton Annuler";
+      /** @type {HTMLElement} */ (b).click();
+      // La feuille est rendue fermée (microtâche) ; ses effets de fin n'ont pas encore tourné (après l'image).
+      for (let i = 0; i < 3; i++) await new Promise(r => queueMicrotask(() => r(null)));
+      location.hash = "/eleve";
+      return location.hash;
+    });
+    ok(hash === "#/eleve", `adresse juste après la navigation : ${hash}`);
+    await t.settle();
+    await t.see(/Bonjour/, { msg: "Aujourd'hui ne s'ouvre pas : la navigation a été annulée par la feuille fermée" });
+    await t.notSee(/Zones à ménager/, "l'écran Santé est revenu");
   });
 });
 

@@ -30,8 +30,10 @@ export function Sheet({ open, onClose, title, children, footer, size = "auto", c
   const ref = useRef(/** @type {HTMLDivElement|null} */ (null));
   const prevFocus = useRef(/** @type {Element|null} */ (null));
   // Valeurs du dernier rendu (une note vocale en cours rend la feuille non refermable le temps de l'enregistrement).
-  const live = useRef({ onClose, dismissable });
-  live.current = { onClose, dismissable };
+  // `open` aussi : une feuille rendue fermée ne retient plus rien, même avant que ses effets de fin aient tourné
+  // (ils tournent après l'image suivante ; une navigation faite entre-temps était annulée).
+  const live = useRef({ onClose, dismissable, open });
+  live.current = { onClose, dismissable, open };
   useEffect(() => {
     if (!open) return undefined;
     prevFocus.current = document.activeElement;
@@ -40,11 +42,12 @@ export function Sheet({ open, onClose, title, children, footer, size = "auto", c
     // la feuille l'a déjà pris (autoFocus explicite) : ce qu'on tape tout de suite n'est pas perdu.
     requestAnimationFrame(() => { try { if (el && !el.contains(document.activeElement)) el.focus({ preventScroll: true }); } catch { /* rien */ } });
     const stopKeyboard = el ? followKeyboard(el) : () => {};
-    const me = { close: () => { if (live.current.dismissable) live.current.onClose(); } };
+    const me = { close: () => { if (live.current.open && live.current.dismissable) live.current.onClose(); } };
     OPEN.push(me);
     if (!docKeys) { docKeys = true; document.addEventListener("keydown", onDocKey); }
     // Geste retour : la feuille du dessus se ferme (ou reste, si elle ne se ferme pas), l'écran ne change pas.
-    const stopBack = onBackGesture(() => { me.close(); return true; });
+    // Déjà rendue fermée : elle laisse passer le retour (ou la navigation) au lieu de le retenir.
+    const stopBack = onBackGesture(() => { if (!live.current.open) return false; me.close(); return true; });
     /** @param {KeyboardEvent} e */
     const onKey = e => {
       if (e.key === "Escape" && !e.isComposing) {

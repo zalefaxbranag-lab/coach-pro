@@ -123,6 +123,8 @@ test("remettre : retour au jour d'origine, et déplacer encore repart du jour d'
   assert.equal(/** @type {any} */ (d["2026-12-05"]).moveIn.from, "2026-12-02");
   assert.ok(!(/** @type {any} */ (d["2026-12-03"]).moveIn));
   assert.equal(week(x, now), "30:A✓ 01:- 02:- 03:- 04:C 05:B 06:-");
+  // Mercredi, jour quitté : la séance partie est nommée, la prochaine (C, vendredi) aussi.
+  assert.equal(/** @type {any} */ (E.agendaFor(x, "alex", T("2026-12-02", 8))).today.why, "Séance B déplacée à samedi. Prochaine séance vendredi : Séance C.");
   // Remettre (depuis le jour d'arrivée ou de départ) : tout revient comme avant.
   assert.deepEqual(E.moveBack(x, "alex", "2026-12-05", now), { from: "2026-12-05", to: "2026-12-02" });
   assert.deepEqual(E.moveBack(x, "alex", "2026-12-02", now), { from: "2026-12-05", to: "2026-12-02" });
@@ -153,7 +155,7 @@ test("avancer une séance : mercredi → aujourd'hui (mardi), puis mercredi rest
   // Le lendemain : repos, avec le mot juste.
   const wed = /** @type {any} */ (E.agendaFor(y, "alex", T("2026-12-02", 10)));
   assert.equal(wed.today.kind, "repos");
-  assert.equal(wed.today.why, "Séance avancée à hier. Prochaine séance vendredi : Séance C.");
+  assert.equal(wed.today.why, "Séance B avancée à hier. Prochaine séance vendredi : Séance C.");
 });
 
 test("séance faite quand même le jour de départ : le déplacement ne compte plus", () => {
