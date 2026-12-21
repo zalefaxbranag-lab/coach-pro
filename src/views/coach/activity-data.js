@@ -7,7 +7,7 @@
    depuis plus de 7 jours ; un forfait « finit bientôt » quand il est terminé, ou qu'il reste 3 séances ou moins et
    que sa fin estimée tombe sous 14 jours (`forfaitSoon` du moteur).
    Séances faites au-delà du forfait : comptées telles quelles (`over`), jamais plafonnées. */
-import { dayKey, addDays, diffDays, isKey } from "../../lib/dates.js";
+import { dayKey, addDays, diffDays, isKey, fmtDM, fmtDayRel } from "../../lib/dates.js";
 import { eur, plural } from "../../lib/format.js";
 import { coachTzOf, todayOf, programFor, scheduleOf, forfaitSoon, FORFAIT_SOON_LEFT as SOON_LEFT, FORFAIT_SOON_DAYS as SOON_DAYS } from "../../engine/index.js";
 
@@ -102,6 +102,46 @@ export const daysLate = (p, today) => Math.max(1, diffDays(p.date, today));
 export function payStatusText(p, today) {
   const st = statusOf(p, today);
   return st === "paye" ? "Payé" : st === "en_retard" ? `En retard de ${plural(daysLate(p, today), "jour")}` : "En attente";
+}
+
+/**
+ * Suivi en pause ou terminé, en mots (Activité) : « En pause jusqu'au 4 janv. » ; le jour de reprise atteint ou passé,
+ * le suivi reste en pause tant que le coach ne l'a pas repris : « Reprise prévue le 4 janv., à confirmer » ;
+ * « Terminé le 21 déc. », « Terminé » ; "" pour un suivi actif.
+ * @param {Client} c @param {string} today
+ */
+export function followWords(c, today) {
+  if (c.status === "en_pause") {
+    if (!isKey(c.pausedUntil)) return "En pause";
+    const day = /** @type {string} */ (c.pausedUntil);
+    if (day > today) return `En pause jusqu'au ${fmtDM(day)}`;
+    return `Reprise prévue ${day === today ? "aujourd'hui" : `le ${fmtDM(day)}`}, à confirmer`;
+  }
+  if (c.status === "termine") return Number.isFinite(c.endedAt) ? `Terminé le ${fmtDM(dayKey(/** @type {number} */ (c.endedAt), c.timezone || "Europe/Paris"))}` : "Terminé";
+  return "";
+}
+
+/**
+ * Paiement dont l'échéance est arrivée sans être encore en retard (7 jours de grâce) : « 130 € attendus depuis hier
+ * (5 janv.) », « 130 € attendus aujourd'hui », « 130 € attendus depuis le 2 janv. » ; "" sinon (rien d'attendu, ou
+ * échéance encore à venir).
+ * @param {{ owed: Payment|null }} r @param {string} today
+ */
+export function awaitedWords(r, today) {
+  const p = r.owed;
+  if (!p || !isKey(p.date) || p.date > today) return "";
+  const d = diffDays(p.date, today);
+  const amount = Number.isFinite(p.amount) && p.amount > 0 ? `${eur(p.amount)} attendus` : "Paiement attendu";
+  return `${amount} ${d === 0 ? "aujourd'hui" : d === 1 ? `depuis hier (${fmtDM(p.date)})` : `depuis le ${fmtDM(p.date)}`}`;
+}
+
+/**
+ * Échéance suivante, après un paiement attendu : « ven. 5 févr. », « demain » (rien si elle n'est pas après lui).
+ * @param {{ owed: Payment|null, nextDue: string|null }} r @param {string} today
+ */
+export function nextAfterOwed(r, today) {
+  if (!r.nextDue || !r.owed || r.nextDue <= r.owed.date) return "";
+  return fmtDayRel(r.nextDue, today);
 }
 
 /* ---------------- Encaissement : mode de règlement, garde-fou ---------------- */

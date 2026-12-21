@@ -114,10 +114,9 @@ export function clientState(world, clientId, now) {
     const missed = ag.days.filter(d => d.status === "manquee" && !d.sick && (!lastDay || d.date > lastDay) && d.date < today);
     if (missed.length || (ag.schedule.mode === "souple" && silent >= 4)) return out("warn", "À relancer", "triangle-alert", `${first} n'a rien noté depuis ${silent} jours.`);
   }
-  // Question sans réponse
-  const lastCoach = arr(world.messages).reduce((m, x) => (x && x.clientId === c.id && x.from === "coach" && !x.broadcast && x.at <= now ? Math.max(m, x.at) : m), 0);
-  const waiting = arr(world.messages).find(x => x && x.clientId === c.id && x.from === "eleve" && x.at > lastCoach && x.at <= now && x.kind !== "reaction" && !isAck(x.text));
-  if (waiting) return out("warn", "Question", "clock", `${first} attend ta réponse.`);
+  // Question sans réponse : la même que la carte « Question » de la file. « Pas besoin de réponse » la ferme ; un
+  // nouveau message de l'élève la rouvre.
+  if (unansweredOf(world, c.id, now).length) return out("warn", "Question", "clock", `${first} attend ta réponse.`);
   // Sujets ouverts (C-P2-8) : passent avant « Record » et « Tout roule ».
   const props = arr(world.decisions).filter(d => d && d.clientId === c.id && d.status === "proposee");
   const strat = props.find(d => d.family !== "progression");
@@ -152,6 +151,29 @@ export function clientState(world, clientId, now) {
   if (done > 0) return out("ok", "Tout roule", "circle-check", `Tout roule : ${done} ${done > 1 ? "séances" : "séance"} sur ${Math.max(planned, done)} cette semaine.`);
   if (ag.next) return out("ok", "Tout roule", "circle-check", `Tout roule : prochaine séance ${dayWord(ag.next.date, today)} (${seanceNom(ag.next.name)}).`);
   return out("ok", "Tout roule", "circle-check", "Tout roule.");
+}
+
+/**
+ * Messages de l'élève qui attendent une réponse, comme la carte « Question » de la file (queue.js) : après le dernier
+ * message du coach (un envoi groupé ne répond à personne), texte, note vocale ou photo, sans les simples « merci », ni
+ * le message porté par une alerte encore active (carte Sécurité). Vide quand le coach a dit « Pas besoin de réponse »
+ * (carte `c-q-<dernier message>` faite) ; un nouveau message de l'élève change la carte et rouvre la question.
+ * « Plus tard » ne ferme rien : la question attend toujours.
+ * @param {World} world @param {string} clientId @param {number} now @returns {import("../lib/types.js").Message[]}
+ */
+export function unansweredOf(world, clientId, now) {
+  const c = clientOf(world, clientId);
+  if (!c) return [];
+  const msgs = arr(world.messages).filter(m => m && m.clientId === c.id);
+  const lastCoach = msgs.reduce((t, m) => (m.from === "coach" && !m.broadcast && m.at <= now ? Math.max(t, m.at) : t), 0);
+  const days = daysOf(world, c.id);
+  const today = todayOf(c, now);
+  const alertMsgs = new Set([today, shift(today, -1)].flatMap(d => activeAlertsOf(days[d]).map(x => x.msgId).filter(Boolean)));
+  const pending = msgs.filter(m => m.from === "eleve" && m.at > lastCoach && m.at <= now && ["texte", "vocal", "photo"].includes(m.kind)
+    && !(m.kind === "texte" && isAck(m.text)) && !alertMsgs.has(m.id)).sort((a, b) => a.at - b.at);
+  if (!pending.length) return [];
+  const st = world.cards && world.cards[`c-q-${pending[pending.length - 1].id}`];
+  return st && isNum(st.done) ? [] : pending;
 }
 
 /** Accusé de réception pur (« merci », « ok »…) : n'appelle pas de réponse. @param {string|undefined} t */
