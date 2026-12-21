@@ -1071,7 +1071,7 @@ export const logMeal = cmd((w, a, now) => {
   let n = setDay(w, c.id, date, d => ({ ...d, meals: [...arr(d.meals), meal] }));
   // Reste du jour recalculé seulement en mode « macros » avec une cible (K6) : ailleurs, aucun verdict quotidien.
   if (nutritionModeOf(c) === "macros" && date === todayOf(c, now) && isNum(meal.kcal)) {
-    const nu = /** @type {import("./nutrition.js").DayNutrition} */ (nutritionFor(c, daysOf(n, c.id), date, { program: programFor(n, c.id) }));
+    const nu = /** @type {import("./nutrition.js").DayNutrition} */ (nutritionFor(n, c.id, now, date)); // la cible de l'écran
     if (nu.target && (nu.meals >= 2 || nu.over > 0)) n = dayRecalcDecision(n, c.id, date, nu, now);
   }
   return n;

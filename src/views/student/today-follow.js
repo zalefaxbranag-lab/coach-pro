@@ -265,8 +265,9 @@ export function RecoveryFollow({ me, w, plan }) {
   const rec = E.recoveryToFollow(E.daysOf(w, me.id) || {}, plan.date);
   if (!rec) return null;
   const seance = plan.kind === "seance";
+  // « Séance normale » seulement si elle le serait : une douleur, un feu vert attendu la gardent prudente ou légère.
   const opts = [
-    { id: "oui", icon: "smile", label: seance ? "Oui, séance normale" : "Oui, ça va" },
+    { id: "oui", icon: "smile", label: seance && plan.mode === "normale" ? "Oui, séance normale" : "Oui, ça va" },
     { id: "unpeu", icon: "meh", label: seance ? "Un peu : version douce" : "Un peu" },
     { id: "non", icon: "bed", label: seance ? "Non, encore repos" : "Non, encore malade" },
   ];
@@ -278,7 +279,7 @@ export function RecoveryFollow({ me, w, plan }) {
     haptic("ok");
     const after = E.todayFor(token, me.id, at);
     const s = !!after && after.kind === "seance";
-    const text = answer === "oui" ? (s ? "Content que ça aille mieux ! Séance normale aujourd'hui." : "Content que ça aille mieux !")
+    const text = answer === "oui" ? (s && after.mode === "normale" ? "Content que ça aille mieux ! Séance normale aujourd'hui." : "Content que ça aille mieux !")
       : answer === "unpeu" ? (s ? "On reprend en douceur : séance légère aujourd'hui." : "On y va doucement. On refait le point demain.")
       : "Repos aujourd'hui. Prends soin de toi.";
     toast(text, { icon: answer === "non" ? "heart" : "smile", undo: () => store.revert(token) });

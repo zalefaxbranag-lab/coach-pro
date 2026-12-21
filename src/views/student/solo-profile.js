@@ -70,7 +70,10 @@ export function patchOf(f, me) {
 export function targetLine(w, me, f, now) {
   if (!withNumbers(f.meals)) return "";
   const p = patchOf(f, me), next = E.clientOf(E.updateClient(w, { clientId: me.id, patch: p }, now), me.id) || me;
-  const { target, missing } = E.targetFor(next, E.daysOf(w, me.id), E.todayOf(me, now), { program: E.programFor(w, me.id) });
+  const tf = E.targetFor(next, E.daysOf(w, me.id), E.todayOf(me, now), { program: E.programFor(w, me.id), seen: false, solo: true }), { target, missing, held } = tf;
+  // Manger moins n'a pas de sens en ce moment (engine/care.js) : la phrase d'Aujourd'hui, jamais une cible en déficit.
+  const careful = E.careLine(tf, f.meals);
+  if (careful) return `${held ? `Ta cible de ${num(held, 0)} kcal n'est pas affichée en ce moment. ` : ""}${careful}`;
   if (target) return `${target.byCoach ? "Ta cible reste" : "Ta cible"}${NB}: ${num(target.kcal, 0)} kcal par jour, en moyenne sur la semaine.${target.byCoach ? "" : " Calculée d'après ton poids, elle suivra tes pesées."}`;
   const need = { poids: "une pesée récente (dans Aujourd'hui)", taille: "ta taille", "âge": "ton année de naissance", sexe: "ton sexe, pour le calcul" };
   const list = missing.map(m => /** @type {Record<string, string>} */ (need)[m] || m);

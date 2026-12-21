@@ -70,7 +70,7 @@ export function useDataFiles() {
   if (!open) return { save, view: null };
   const { what, w, me, at } = open;
   if (what === "photos") return { save, view: html`<${PhotosSheet} list=${mediaOf(w, me.id)} onClose=${close} />` };
-  const own = ownCounts(w, me.id), name = FILES[what].name(at, E.tzOf(me)), yours = own.photos ? "tes photos" : "tes notes vocales";
+  const own = ownCounts(w, me.id), name = FILES[what].name(at, E.tzOf(me)), yours = own.photos ? (own.photos > 1 ? "tes photos" : "ta photo") : "tes notes vocales";
   return { save, view: html`<${SaveSheet} key=${`${what}-${at}`} name=${name} title=${FILES[what].title}
     lines=${[`Ton programme et tout ton suivi${NB}: ${plural(own.days, "journée notée", "journées notées")}, ${plural(own.sessions, "séance faite", "séances faites")}.`]}
     hint=${what === "sauvegarde" ? `Range-la ailleurs que sur ce téléphone${NB}: iCloud, Drive, ou un e-mail à toi-même. Sur un nouveau téléphone, c'est elle qui remet tout. Elle contient ${yours}${NB}: garde-la pour toi.`

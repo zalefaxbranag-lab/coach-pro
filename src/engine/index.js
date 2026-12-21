@@ -31,7 +31,7 @@ export { weightTrend, lastWeighIn, lowWeight, lossNotice, ackLoss } from "./weig
 export { careOf, careForCoach, pregnancyCare, saysPregnant, noteSaid, clearSaid } from "./care.js";
 export { stillTrue, pruneProposals } from "./proposals.js";
 export { coachCheckin, sharedMetrics } from "./checkin.js";
-export { nutritionFor, coachNutrition, baseTargets, nutritionModeOf, coachTargetsOf, targetFor, weekIntake, NUTRITION_MODES, mealCheck, mealEmpty, mealMoment, MEAL_MOMENTS } from "./nutrition.js";
+export { nutritionFor, coachNutrition, baseTargets, nutritionModeOf, coachTargetsOf, targetFor, careLine, weekIntake, NUTRITION_MODES, mealCheck, mealEmpty, mealMoment, MEAL_MOMENTS } from "./nutrition.js";
 export { alertsOf, activeAlertsOf, withdrawable, pressedByMistake, alertWhat, physicalAlertsOf, clearanceWait, ALERT_LABELS, ALERT_KINDS } from "./alerts.js";
 export { weeklyCheckin, currentCheckin, dueOf, checkinId, checkinOpen, autoSummary, recordsLine, deloadTitle, decisionTitle } from "./checkin.js";
 export { queue, board, allClear, draftFor, decisionSentence, MAX_CARDS, forfaitSoon, FORFAIT_SOON_LEFT, FORFAIT_SOON_DAYS, proposalExpired } from "./queue.js";

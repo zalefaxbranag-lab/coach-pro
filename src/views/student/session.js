@@ -19,7 +19,7 @@ import { plainOf } from "../../domain/beginner.js";
 import { Button, Card, Badge, Notice, Empty, TopBar, Status } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useConfirm } from "../../ui/screen.js";
-import { targetText, prescText, kitWords, focusOf, noSessionYet, sessionEyebrow, exerciseCount, lightWords } from "./session-plan.js";
+import { targetText, prescText, kitWords, focusOf, noSessionYet, sessionEyebrow, exerciseCount, lightWords, sparedWords } from "./session-plan.js";
 import { Sheet } from "../../ui/sheet.js";
 import { StrongAsk, askPending } from "./today-follow.js";
 import { Running } from "./session-run.js";
@@ -239,7 +239,7 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
           </div>
         <//>
         <div class="stack mt16" style="--gap:10px">
-          ${plan.mode !== "normale" && html`<div class="sa-mode">${modeBadge(plan.mode, plan.modeBy)}<span class="small">${plan.clearance ? `${lightWords(plan)}, sans charge.` : plan.modeWhy}</span></div>`}
+          ${plan.mode !== "normale" && html`<div class="sa-mode">${modeBadge(plan.mode, plan.modeBy)}<span class="small">${plan.clearance ? `${lightWords(plan)}, sans charge${sparedWords(plan) ? `, sans rien qui sollicite ${sparedWords(plan)}` : ""}.` : plan.modeWhy}</span></div>`}
           ${plan.mode === "normale" && readinessDone && html`<div class="sa-mode ok"><${Status} tone="ok" label="Séance normale" /><span class="small">${plan.modeWhy}</span></div>`}
           ${canOverride && html`<${Button} kind="secondary" size="s" icon="zap" onClick=${() => setOverride("normale")}>Faire la séance normale quand même<//>`}
           ${plan.clearance && html`<${ClearanceNotice} me=${me} coach=${coach && mode === "demo" ? coach.firstName : null} compact=${true} />`}

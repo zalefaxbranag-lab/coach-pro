@@ -12,6 +12,7 @@ import { parseMeal } from "../../domain/nutrition.js";
 import { isPerHand } from "../../domain/exercises.js";
 import { mealAsk, sleepCheck, weighCheck } from "../../domain/plausible.js";
 import { oddValues } from "./session-plan.js";
+import { weighNear } from "./past-words.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("./dictation-ctx.js").DicteeCtx} DicteeCtx */
@@ -19,8 +20,10 @@ import { oddValues } from "./session-plan.js";
 /** @param {unknown} v @returns {v is number} */
 const isNum = v => typeof v === "number" && Number.isFinite(v);
 
-/** Dernière pesée d'avant ce jour-là (celle du jour, on la corrige peut-être). @param {Record<string, any>} days @param {string} date */
-function kgBefore(days, date) {
+/** Le repère d'une pesée : aujourd'hui, la dernière d'avant (celle du jour, on la corrige peut-être) ; un jour passé, la plus
+ * proche (`weighNear`, comme la feuille « Hier »). @param {Record<string, any>} days @param {string} date @param {string} today */
+function kgAround(days, date, today) {
+  if (date !== today) return weighNear(days, date);
   const w = E.lastWeighIn(days, addDays(date, -1));
   return w ? w.kg : null;
 }
@@ -38,7 +41,7 @@ const asked = q => ({ ask: `${q} Coche si c'est bien ça.`, yes: `${q} Tu as dit
 export function doubtOf(a, { w, clientId, ctx, numbers }) {
   if (!a) return null;
   const days = E.daysOf(w, clientId);
-  if (a.type === "poids") { const q = weighCheck(a.kg, kgBefore(days, ctx.date)); return q ? asked(q.msg) : null; }
+  if (a.type === "poids") { const q = weighCheck(a.kg, kgAround(days, a.day && a.day.date ? a.day.date : ctx.date, ctx.date)); return q ? asked(q.msg) : null; }
   if (a.type === "forme") { const q = isNum(a.sleepH) ? sleepCheck(a.sleepH) : null; return q ? asked(q.msg) : null; }
   if (a.type === "repas" && numbers) {
     const read = isNum(a.kcal) ? null : parseMeal(a.label);

@@ -115,8 +115,9 @@ const MAINTAIN = 2000;
  * Cible du jour d'un élève (avant les repas) : celle du coach, relevée au plancher s'il le faut, sinon le calcul ;
  * null si aucune n'est possible. `missing` : ce qui manque au calcul. `care` : manger moins n'a pas de sens (care.js) :
  * le calcul vise l'entretien, ou ne propose rien (grossesse, mineur, alimentation) ; une cible du coach sous les besoins
- * n'est alors pas montrée (`held`). `seen` : le coach voit-il le poids (défaut : oui) ?
- * @param {Client} client @param {Record<string, Day>} days @param {string} today @param {{program?:Program|null, seen?:boolean}} [opts]
+ * n'est alors pas montrée (`held`). `seen` : le coach voit-il le poids (défaut : oui) ? `solo` : l'élève continue sans
+ * coach (défaut : non) : la cible d'un ancien coach n'a plus personne pour la revoir.
+ * @param {Client} client @param {Record<string, Day>} days @param {string} today @param {{program?:Program|null, seen?:boolean, solo?:boolean}} [opts]
  * @returns {{ target:NutritionTarget|null, missing:string[], raised:boolean, care:import("./care.js").Care|null, held?:number }}
  */
 export function targetFor(client, days, today, opts = {}) {
@@ -135,7 +136,7 @@ export function targetFor(client, days, today, opts = {}) {
   const calc = care && care.none ? null : calcFor(rest ? "sante_bien_etre" : goal);
   /** @type {number|undefined} */
   let held;
-  if (coach && care && care.holds) {
+  if (coach && care && (care.holds || opts.solo)) {
     const need = calcFor("sante_bien_etre");
     if (coach.kcal < (need ? need.kcal : MAINTAIN)) { held = coach.kcal; coach = null; }
   }
@@ -147,6 +148,16 @@ export function targetFor(client, days, today, opts = {}) {
   if (last) { target.refKg = last.kg; target.refDate = last.date; if (last.old) target.refOld = true; }
   if (rest && !coach) target.rest = true;
   return { target, missing, raised: want < floorKcal, care, ...(held ? { held } : {}) };
+}
+
+/**
+ * La phrase de l'élève quand manger moins n'a pas de sens (care.js), sinon "" : la cible se dit alors comme d'habitude. La
+ * même dans Aujourd'hui et dans « Mon profil » (sans coach).
+ * @param {ReturnType<typeof targetFor>} tf @param {NutritionMode} mode @returns {string}
+ */
+export function careLine({ target, care, held }, mode) {
+  if (!care || (target && target.byCoach) || !(care.none || (target && target.rest) || held)) return "";
+  return careWhy(care, { kcal: target ? target.kcal : null, protein: mode === "macros" && target ? target.protein : null, week: mode === "calories" });
 }
 
 /**
@@ -242,16 +253,16 @@ function dayNutrition(client, days, today, opts) {
   const eaten = totalOf(list);
   const numbers = mode === "calories" || mode === "macros";
   const coach = opts.coachName;
-  const tf = numbers ? targetFor(client, D, today, { program: opts.program, seen: !!coach && coachSees(client, "corps") }) : null;
+  const tf = numbers ? targetFor(client, D, today, { program: opts.program, seen: !!coach && coachSees(client, "corps"), solo: !coach }) : null;
   const target = tf ? tf.target : null, missing = tf ? tf.missing : [], raised = !!tf && tf.raised, care = tf ? tf.care : null;
   const week = mode === "calories" ? weekIntake(D, today) : null;
   // Le coach ne voit les repas que si l'élève les partage (EQ-09) : jamais « Léa suit tes repas » sans ce partage.
   const shared = coach ? !!(client.consent && client.consent.nutrition === true) : null;
+  const careful = tf ? careLine(tf, mode) : ""; // manger moins n'a pas de sens en ce moment (care.js)
   let why;
   if (mode === "aucune") why = "";
   else if (mode === "habitudes") why = !coach ? "Tes repas et tes habitudes, sans chiffres." : shared ? `${coach} voit tes repas, sans chiffres.` : `Tes repas, sans chiffres. ${coach} ne les voit pas : c'est pour toi.`;
-  // Manger moins n'a pas de sens en ce moment (care.js) : pas de cible, ou une cible d'entretien, et pourquoi.
-  else if (care && !(target && target.byCoach) && (care.none || (target && target.rest) || (tf && tf.held))) why = careWhy(care, { kcal: target ? target.kcal : null, protein: mode === "macros" && target ? target.protein : null, week: mode === "calories" });
+  else if (careful) why = careful;
   else if (!target) why = `Pas encore de cible chiffrée : il manque ${joinFr(missing.map(k => /** @type {any} */ (MISSING_TXT)[k] || k))}.${coach ? ` ${coach} peut aussi la fixer.` : ""}`;
   else if (raised) why = `Cible relevée à ${num(target.kcal, 0)} kcal : c'est le plancher, ton métabolisme de base estimé.`;
   else {

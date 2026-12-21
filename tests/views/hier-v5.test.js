@@ -8,7 +8,8 @@ import { tsAt } from "../../src/lib/dates.js";
 import { simulate } from "../../src/demo/simulate.js";
 import { localDictee } from "../../src/ai/fallback.js";
 import { validateActions } from "../../src/ai/actions.js";
-import { dated, dayGroups, joinReads, ratesOf, splitDays } from "../../src/views/student/dictation-days.js";
+import { ctxOn, dated, dayGroups, joinReads, ratesOf, splitDays } from "../../src/views/student/dictation-days.js";
+import { doubtOf } from "../../src/views/student/dictation-doubt.js";
 import { dayChoice, dayTitle } from "../../src/views/student/dictation-day-ui.js";
 import { dicteeCtx } from "../../src/views/student/dictation-ctx.js";
 import { applyActionsReport } from "../../src/views/student/dictation-apply.js";
@@ -136,6 +137,22 @@ test("dictée : ce qui n'est pas un jour à noter", () => {
   assert.deepEqual(cut("hier squat 3x8 à 60, le 30 pizza", { today: "2027-01-01", from: "2026-12-25" }), [["12-31", "sûr", "squat 3x8 à 60"], ["12-30", "sûr", "pizza"]]);
 });
 
+test("dictée : comme on parle : en deux temps, un renvoi n'est pas un jour, un poids tout seul", () => {
+  const done = (/** @type {string} */ t) => /** @type {any} */ (localDictee(t, /** @type {any} */ (dicteeCtx(demo(), "julie", NOW)))).actions.map((/** @type {any} */ x) => (x.type === "poids" ? `poids ${x.kg}` : x.type)).join(", ");
+  assert.deepEqual(cut("Ma séance, je l'ai faite hier"), [["12-23", "sûr", "Ma séance, je l'ai faite"]]);
+  assert.deepEqual(cut("J'ai loupé ma séance de lundi, je l'ai faite mardi"), [["12-22", "sûr", "J'ai loupé ma séance de lundi, je l'ai faite"]]);
+  assert.deepEqual(cut("j'ai fait hier la séance prévue lundi"), [["12-23", "sûr", "j'ai fait la séance prévue lundi"]]);
+  // Le jour où elle était prévue n'est pas celui où elle a été faite.
+  for (const t of ["La séance que je devais faire hier, je l'ai faite ce matin", "Ma séance était prévue hier mais je l'ai faite aujourd'hui", "On est jeudi et j'ai fait ma séance"]) assert.equal(cut(t), "aujourd'hui", t);
+  // Le jour dit juste avant : une pesée est de ce jour-là ; une nuit se demande toujours.
+  assert.deepEqual(cut("Hier, 64,2 sur la balance"), [["12-23", "sûr", "64,2 sur la balance"]]);
+  assert.deepEqual(cut("Hier, mal dormi"), [["12-24", "nuit 12-24 12-23", "mal dormi"]]);
+  for (const t of ["Ma séance, je l'ai faite", "Ma séance elle est finie", "J'ai loupé ma séance de lundi, je l'ai faite"]) assert.equal(done(t), "seance_faite", t);
+  for (const t of ["Ma séance, je l'ai pas faite", "Ma séance de mercredi, je ne l'ai pas encore faite"]) assert.ok(!/seance_faite/.test(done(t)), t);
+  assert.deepEqual(["64,2 kg", "64,2 sur la balance", "64,1 à jeun", "je pesais 64,3"].map(done), ["poids 64.2", "poids 64.2", "poids 64.1", "poids 64.3"]);
+  assert.ok(!/poids/.test(done("Presse à cuisses 3x10, 60 kg")), "une charge n'est pas une pesée");
+});
+
 /* ================= Dictée : noter au bon jour ================= */
 
 /** Comme l'écran, sans IA : couper, lire chaque morceau avec la séance de son jour, réunir. @param {any} w @param {string} text */
@@ -169,6 +186,14 @@ test("dictée : « hier j'ai fait ma séance… avant-hier soir pizza… ce mati
   assert.equal((day(r.world, JEUDI).meals || []).length, 0);
   assert.equal(E.sessionInProgress(r.world, "julie", NOW), null);
   assert.equal(E.agendaFor(r.world, "julie", NOW)?.days.find(d => d.date === MERCREDI)?.status, "faite");
+});
+
+test("dictée : corriger une pesée fausse d'hier ne se compare pas à cette pesée fausse", () => {
+  const w = E.logWeight(E.logWeight(demo(), { clientId: "julie", date: MARDI, kg: 64 }, NOW), { clientId: "julie", date: MERCREDI, kg: 57.4 }, NOW);
+  const res = read(w, "Hier 64,2 kg"), a = res.actions[0], ctx = ctxOn(a, /** @type {any} */ (res.ctx));
+  assert.deepEqual([a.type, /** @type {any} */ (a).kg, a.day?.date, ctx.date], ["poids", 64.2, MERCREDI, MERCREDI], "la question part du jour de la ligne");
+  assert.equal(doubtOf(a, { w, clientId: "julie", ctx, numbers: true }), null, "comparée à mardi : rien à demander");
+  assert.equal(day(note(w, res).world, MERCREDI).weight.kg, 64.2);
 });
 
 test("dictée : la bonne séance se reconnaît à ses exercices ; le reste est hors programme, à ce jour-là", () => {

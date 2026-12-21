@@ -14,7 +14,7 @@
  *   du seuil du coach, ou forte (`coachPainDays`).
  * Pur.
  */
-import { isNum, isKey, at, tzOf, num, daysOf, clientOf } from "./util.js";
+import { isNum, isKey, at, tzOf, num, daysOf, clientOf, dayKeyOf } from "./util.js";
 import { painListOf, isSeverePain } from "./readiness.js";
 
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -46,8 +46,13 @@ function maskDay(key, d, hide, tz) {
   /** @type {any} */
   let out = d;
   const drop = (/** @type {string} */ f) => { if (out === d) out = { ...d }; delete out[f]; };
-  /** Noté pendant une période privée ? Sans heure : midi de ce jour-là. @param {Span[]} spans @param {unknown} t */
-  const inside = (spans, t) => { const x = isNum(t) ? t : isKey(key) ? at(key, 12, 0, tz) : 0; return spans.some(s => x >= s.from && x < s.to); };
+  /** Noté pendant une période privée ? Sans heure : midi de ce jour-là. Noté ou corrigé un autre jour (engine/hier.js) :
+   * privé si ce jour-là l'était, même corrigé depuis que le partage est revenu. @param {Span[]} spans @param {unknown} t */
+  const inside = (spans, t) => {
+    const noon = isKey(key) ? at(key, 12, 0, tz) : 0;
+    const when = !isNum(t) ? [noon] : isKey(key) && dayKeyOf(t, tz) !== key ? [t, noon] : [t];
+    return spans.some(s => when.some(x => x >= s.from && x < s.to));
+  };
   for (const [scope, spans] of hide) {
     if (scope === "corps") { if (d.weight && (!spans || inside(spans, d.weight.at))) drop("weight"); }
     else if (scope === "forme") { if (d.readiness && (!spans || inside(spans, d.readiness.at))) drop("readiness"); }
