@@ -775,16 +775,17 @@ J("C08", "coach", "File « À traiter » : féliciter un record", {}, async t =>
   });
 });
 
-J("C09", "coach", "File « À traiter » : absence en présentiel, noter la séance faite avec moi", {}, async t => {
+J("C09", "coach", "File « À traiter » : séance en présentiel pas notée, noter la séance faite avec moi", {}, async t => {
   await t.enterCoach();
   let first = "", used0 = 0, coach0 = 0;
-  await t.step("carte Activité « n'est pas venue » → « noter la séance »", async () => {
-    const c = t.card(/n'est pas venue?/);
-    await c.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("aucune carte d'absence en présentiel"); });
-    first = ((await textOf(c)).match(/(\S+) n'est pas venue?/) || [])[1] || "";
+  await t.step("carte « séance de … pas notée » (jamais « n'est pas venue ») → « Séance faite : la noter »", async () => {
+    const c = t.card(/ : séance .* pas notée/);
+    await c.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("aucune carte de séance en présentiel pas notée"); });
+    await t.notSee(/n'est pas venue?/, "la file affirme une absence");
+    first = ((await textOf(c)).match(/(\S+) : séance .* pas notée/) || [])[1] || "";
     const b = await t.world((w, f) => { const c = w.clients.find(x => x.firstName === f); return { used: (c.billing || {}).sessionsUsed || 0, coach: Object.values(w.days[c.id] || {}).flatMap(d => d.sessions || []).filter(s => s.by === "coach").length }; }, first);
     used0 = b.used; coach0 = b.coach;
-    await t.tap(/noter la séance/, c);
+    await t.tap(/Séance faite : la noter/, c);
     const s = await t.sheetOpen(/Séance faite avec moi/);
     await t.see(/décomptée du forfait/);
     await t.tap(/^Noter la séance$/, s);
@@ -793,7 +794,7 @@ J("C09", "coach", "File « À traiter » : absence en présentiel, noter la séa
   });
   await t.step("carte partie ; séance et forfait enregistrés", async () => {
     await t.reload();
-    await t.notSee(new RegExp(`${first} n'est pas venue?`), "la carte d'absence revient");
+    await t.notSee(new RegExp(`${first} : séance .* pas notée`), "la carte de la séance pas notée revient");
     const r = await t.saved("demo", (w, f) => {
       const c = w.clients.find(x => x.firstName === f);
       const days = Object.values(w.days[c.id] || {});
@@ -5405,8 +5406,8 @@ J("C33", "coach", "Invitation comptée à l'arrivée, aperçu sans effet, forfai
   });
   await t.step("absence de Sophie décomptée : la file, Activité, le renouvellement et la fiche disent la même chose", async () => {
     await t.tap(/^À traiter/);
-    const card = t.page.locator(".ca-qwrap").filter({ hasText: /Sophie/ }).filter({ hasText: /pas venue|pas de séance notée/ }).first();
-    await card.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("pas de carte d'absence de Sophie dans la file"); });
+    const card = t.page.locator(".ca-qwrap").filter({ hasText: /Sophie/ }).filter({ hasText: /séance .* pas notée/ }).first();
+    await card.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("pas de carte de séance pas notée de Sophie dans la file"); });
     ok(/2 séances restantes sur 10/.test(await textOf(card)), `carte d'absence : ${(await textOf(card)).replace(/\s+/g, " ").slice(0, 220)}`);
     if (!(await card.getByRole("button", { name: /Décompter du forfait/ }).count())) await card.click().catch(() => {});
     await t.tap(/^Décompter du forfait$/);

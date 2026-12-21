@@ -17,7 +17,7 @@ import { Avatar, Button, IconButton, ProgressBar, Empty } from "../../ui/compone
 import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
 import { useClock, queueOf, pendingOf, useWide, firstNameOf, reducedMotion, useHold } from "./queue-data.js";
-import { checkinOrder, savedMinutes, fmtElapsed, fmtChrono, nextCheckinDay, deNom, isOldBilan, validateBilan } from "./queue-logic.js";
+import { checkinOrder, savedMinutes, fmtElapsed, fmtChrono, nextCheckinDay, deNom, endDot, isOldBilan, validateBilan } from "./queue-logic.js";
 import { activeNowOf } from "./activity-data.js";
 import { clearDraft, saveDraft, replyKey } from "./queue-drafts.js";
 import { CheckinStep } from "./checkin-step.js";
@@ -160,10 +160,10 @@ export function CheckinFlow({ base }) {
     // La réponse à sa question est partie : son brouillon (partagé avec la file et le fil de la fiche) s'efface.
     if (answer) clearDraft(w, replyKey(c.clientId));
     setDone(d => [...d.filter(x => x.id !== c.id), { id: c.id, clientId: c.clientId, reply: reply ? reply.kind : null, answered: !!answer }]);
-    const msg = answer
-      ? (!reply ? `Bilan validé, réponse à sa question envoyée à ${first}.` : reply.kind === "vocal" ? `Bilan validé, note vocale et réponse à sa question envoyées à ${first}.`
-        : `Bilan validé, réponses au bilan et à sa question envoyées à ${first}.`)
-      : !reply ? `Bilan ${deNom(first)} validé.` : reply.kind === "vocal" ? `Bilan validé, note vocale envoyée à ${first}.` : `Bilan validé, réponse envoyée à ${first}.`;
+    const msg = endDot(answer
+      ? (!reply ? `Bilan validé, réponse à sa question envoyée à ${first}` : reply.kind === "vocal" ? `Bilan validé, note vocale et réponse à sa question envoyées à ${first}`
+        : `Bilan validé, réponses au bilan et à sa question envoyées à ${first}`)
+      : !reply ? `Bilan ${deNom(first)} validé` : reply.kind === "vocal" ? `Bilan validé, note vocale envoyée à ${first}` : `Bilan validé, réponse envoyée à ${first}`);
     toast(msg, {
       icon: "circle-check", tone: "ok",
       undo: () => {
@@ -208,7 +208,7 @@ export function CheckinFlow({ base }) {
         <ul class="ca-ck-people" aria-label="Bilans validés">
           ${done.map(d => { const c = clientOf(w, d.clientId); return html`<li key=${d.id}>
             <${Avatar} person=${c} size="s" />
-            <span class="grow clamp1">${(c && c.firstName) || "Élève"}</span>
+            <span class="grow clamp1">${firstNameOf(w, d.clientId)}</span>
             <span class="xs muted">${d.reply === "vocal" ? "note vocale" : d.reply === "texte" ? "réponse écrite" : d.answered ? "" : "sans réponse"}${d.answered ? `${d.reply ? " + " : ""}réponse à sa question` : ""}</span>
           </li>`; })}
         </ul>

@@ -10,14 +10,14 @@ import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtLong, fmtDM, dayName, dayShort, weekday, diffDays, mondayOf } from "../../lib/dates.js";
 import { num, kg as fmtKg, signed, cap, pluralWord } from "../../lib/format.js";
-import { approveDecision, refuseDecision, draftFor, zoneAu, checkinDecisions, freshCheckin, dueOf, todayOf, proposalExpired, decisionTitle } from "../../engine/index.js";
+import { approveDecision, refuseDecision, draftFor, zoneAu, checkinDecisions, freshCheckin, dueOf, todayOf, proposalExpired, decisionTitle, shownName } from "../../engine/index.js";
 import { Avatar, Badge, AiBadge, Status, Notice, Stat, Button, IconButton, Skeleton } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
 import { detectDangerIn } from "../../ai/safety.js";
 import { FLAGS } from "../../config.js";
 import { fullName } from "./queue-data.js";
-import { answerWord, cut, LEVEL_LABEL, shareableMetrics, prTxt, approvedToast, lightOf, checkinNotes, deNom, keepUnits, openQuestion, bilanLateDays } from "./queue-logic.js";
+import { answerWord, cut, LEVEL_LABEL, shareableMetrics, prTxt, approvedToast, lightOf, checkinNotes, deNom, endDot, keepUnits, openQuestion, bilanLateDays } from "./queue-logic.js";
 import { useCopilot, summaryOr, bilanCard, bilanRequests, readyCopilot, copilotOn, autoBilans, COACH_DANGER_NOTE } from "./queue-ai.js";
 import { useReply, CardContext } from "./queue-reply.js";
 import { bilanKey } from "./queue-drafts.js";
@@ -192,7 +192,7 @@ function ProposalCard({ d, today, onDecide }) {
  */
 export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, focus, onValidate, onSkip, onOpenClient, holding }) {
   const toast = useToast();
-  const first = client.firstName || "Ton élève";
+  const first = shownName(w, client) || "Ton élève";
   // Réglage lu une fois par bilan : le copilote ne part seul que si le coach l'a demandé.
   const [auto] = useState(() => autoBilans());
   // Chiffres recalculés sur les saisies du moment (séance manquée ou rattrapée depuis la date du bilan) : les mêmes
@@ -267,7 +267,7 @@ export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, foc
       x => (ok ? approveDecision : refuseDecision)(x, { decisionId: d.id }, t));
     if (!token) { toast("Cette proposition vient de changer.", { tone: "danger", icon: "triangle-alert" }); return; }
     haptic(ok ? "success" : "tap");
-    toast(ok ? approvedToast([d], first) : `Refusé : rien ne change pour ${first}.`, { icon: ok ? "circle-check" : "circle-x", tone: ok ? "ok" : undefined, undo: () => store.revert(token) });
+    toast(ok ? approvedToast([d], first) : endDot(`Refusé : rien ne change pour ${first}`), { icon: ok ? "circle-check" : "circle-x", tone: ok ? "ok" : undefined, undo: () => store.revert(token) });
   };
 
   const weekTxt = fmtLong(chk.week).replace(/^\S+\s/, "");

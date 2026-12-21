@@ -228,7 +228,9 @@ Cartes triées : 1 Sécurité, 2 Question/message sans réponse, 3 Bilan à vali
 6 Bravo (record, régularité), 7 Activité (forfait, paiement). Chaque carte : avatar, titre, **pourquoi**, ancienneté,
 1 à 3 actions en un geste (répondre texte/vocal avec brouillon IA, remplacer l'exercice, marquer « vu », approuver/
 refuser, relancer avec message proposé, féliciter, marquer payé). « Plus tard » → demain. En-tête : « Bonjour Léa ·
-4 sujets » + carte « Ce que l'app a géré pour toi cette semaine ». En bas : « Tout roule (12) » replié. File vide :
+4 sujets » + carte « Ce que l'app a géré pour toi cette semaine ». En bas, repliés : « Déjà vus aujourd'hui » (chaque
+carte se remet dans la file), « À suivre » (sujets déjà vus ou relancés dont la cause dure, avec le jour où leur carte
+revient) et « Tout roule (12) » (jamais un élève à relancer, un paiement en retard ni une alerte de santé). File vide :
 « Tout est traité. 17 élèves suivent leur plan. »
 
 ### 6.2 Élèves et fiche élève

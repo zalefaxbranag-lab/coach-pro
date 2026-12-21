@@ -8,8 +8,8 @@
 import { html, useMemo } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
-import { fmtShort, fmtLong, dayKey, addDays } from "../../lib/dates.js";
-import { ackHealth, clearHealth, daysOf, todayOf, tzOf, painOf, rulesOf, clearanceWait, physicalAlertsOf, alertWhat, stoppedToday } from "../../engine/index.js";
+import { fmtShort, fmtLong, fmtDM, dayKey, addDays } from "../../lib/dates.js";
+import { ackHealth, clearHealth, daysOf, todayOf, tzOf, painListOf, painsNow, isSeverePain, rulesOf, clearanceWait, physicalAlertsOf, alertWhat, stoppedToday } from "../../engine/index.js";
 import { HEALTH_QUESTIONS, HEALTH_SHORT, clearanceIds, jointWhere, talkPending, JOINT_ID } from "../../domain/health.js";
 import { zoneLabel } from "../../domain/zones.js";
 import { Button, Notice, Check, Status } from "../../ui/components.js";
@@ -34,16 +34,16 @@ export function HealthSection({ w, client, now }) {
   const yes = HEALTH_QUESTIONS.filter(q => h.answers && h.answers[q.id] === true);
   const threshold = rulesOf(w, client.id).painThreshold;
   const shared = consent.forme !== false;
-  // Forme non partagée : seules les douleurs à partir du seuil, transmises pour sa sécurité (carte Sécurité).
-  const pains = useMemo(() => {
+  // Forme non partagée : seules les douleurs à partir du seuil (ou fortes), transmises pour sa sécurité (carte Sécurité).
+  const { pains, ongoing } = useMemo(() => {
     const days = daysOf(w, client.id);
     const out = [];
     for (let i = 0; i < 21; i++) {
       const key = addDays(today, -i);
-      const p = painOf(days[key] && days[key].readiness);
-      if (p && p.score > 0 && (shared || p.score >= threshold)) out.push({ date: key, zone: p.zone, score: p.score });
+      for (const p of painListOf(days[key] && days[key].readiness)) if (shared || p.score >= threshold || isSeverePain(p.score, p.note)) out.push({ date: key, zone: p.zone, score: p.score });
     }
-    return out.slice(0, 8);
+    // En cours, avec leur vraie durée : le même nombre de jours que la carte de la file et que chez l'élève (C07).
+    return { pains: out.slice(0, 8), ongoing: painsNow(days, today, shared ? 0 : threshold).filter(e => e.days > 1) };
   }, [w, client.id, today, shared, threshold]);
   const ack = () => {
     const t = Date.now();
@@ -142,11 +142,23 @@ export function HealthSection({ w, client, now }) {
       </ul>` : html`<p class="small muted">Aucune zone à ménager.</p>`}
     </div>
 
+    ${ongoing.length > 0 && html`<div class="stack" style="--gap:8px">
+      <h3 class="ca-h4">${ongoing.length > 1 ? "Douleurs" : "Douleur"} en cours</h3>
+      <ul class="list plain">
+        ${ongoing.map(e => html`<li key=${e.zone} class="row">
+          <span class=${`tile ${e.score >= threshold ? "danger" : "warn"}`} aria-hidden="true"><${Icon} name="activity" /></span>
+          <span class="grow stack" style="--gap:2px"><span class="title clamp1">${zoneLabel(e.zone)}</span>
+            <span class="subline">${`Depuis ${e.days} jours (${fmtDM(e.since)}), jusqu'à ${e.max}/10`}</span></span>
+          <span class="ca-score tnum">${e.score}/10</span>
+        </li>`)}
+      </ul>
+    </div>`}
+
     <div class="stack" style="--gap:8px">
       <h3 class="ca-h4">Douleurs des 3 dernières semaines</h3>
       ${!shared && html`<${NotShared} text=${`${first} ne partage pas sa forme du jour : tu ne reçois que ses douleurs à partir ${threshold !== rulesOf(w).painThreshold ? `du seuil fixé pour ${first}` : "de ton seuil"} (${threshold}/10), pour sa sécurité.`} />`}
       ${pains.length ? html`<ul class="list plain">
-          ${pains.map(p => html`<li key=${p.date} class="row">
+          ${pains.map(p => html`<li key=${`${p.date}-${p.zone}`} class="row">
             <span class=${`tile ${p.score >= threshold ? "danger" : "warn"}`} aria-hidden="true"><${Icon} name="activity" /></span>
             <span class="grow stack" style="--gap:2px"><span class="title clamp1">${zoneLabel(p.zone)}</span><span class="subline">${fmtShort(p.date)}</span></span>
             <span class="ca-score tnum">${p.score}/10</span>

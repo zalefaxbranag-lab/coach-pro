@@ -110,7 +110,9 @@
 /** @typedef {{ date:string, readiness?:Readiness, sessions:SessionLog[], weight?:{kg:number, at:number},
  *   photos?:{id:string, blobId?:string, at:number, pose:'face'|'profil'|'dos'}[], sick?:boolean,
  *   meals?:Meal[], habits?:Record<string,boolean>, cycle?:{flow:'aucun'|'leger'|'moyen'|'abondant', feel?:1|2|3},
- *   steps?:number, free?:FreeEntry[], alerts?:Alert[], moveOut?:MoveOut, moveIn?:MoveIn }} Day */
+ *   steps?:number, free?:FreeEntry[], alerts?:Alert[], moveOut?:MoveOut, moveIn?:MoveIn, cancelled?:{by:'coach', at:number} }} Day
+ * cancelled : séance en présentiel de ce jour qui n'a pas eu lieu, dit par le coach (« Je n'étais pas là ») : rien n'est
+ *   décompté, rien ne compte comme manqué (engine/presence.js). */
 /** Séance déplacée (rythme fixe) : celle prévue ce jour-là part au jour `to`. @typedef {{ to:string, by:'eleve'|'coach', at:number }} MoveOut */
 /** Séance déplacée (rythme fixe) : une séance arrive ce jour-là, venue du jour `from` (`sessionId` : la séance qui y
  * était prévue, gardée tant qu'elle reste à faire). @typedef {{ from:string, sessionId?:string, by:'eleve'|'coach', at:number }} MoveIn */
@@ -166,11 +168,20 @@
 /** Carte de la file « À traiter » (calculée, jamais stockée ; seul son état l'est) */
 /** @typedef {{ id:string, clientId:string, type:'securite'|'question'|'bilan'|'decrochage'|'decision'|'bravo'|'activite',
  *   rank:number, title:string, why:string, at:number, actions:{id:string, label:string, primary?:boolean}[], ref?:any,
- *   top?:boolean }} Card
- * top : alerte signalée par l'élève, avant toute autre carte Sécurité. */
+ *   top?:boolean, follow?:Follow }} Card
+ * top : alerte signalée par l'élève, avant toute autre carte Sécurité. follow : carte qui revient tant que sa cause dure
+ *   (engine/follow.js) ; sans lui, une carte faite l'est pour de bon. */
+/** Geste fait sur une carte : quand, lequel (« relancer », « vu », « repondre »…), et le cran du sujet à ce moment-là
+ *   (note d'une douleur, forfait terminé ou dépassé). @typedef {{ at:number, how:string, level?:number }} Gesture */
+/** Suivi d'une carte qui revient : gestes déjà faits, jour du rappel si rien ne change, du nouveau depuis (`news`), cran
+ *   d'aujourd'hui, et le geste que veut dire un ancien état sans `log` (`legacy`).
+ * @typedef {{ gestures:Gesture[], back:string|null, news:boolean, level?:number, legacy?:string }} Follow */
+/** État gardé d'une carte. done : dernier geste ; log : tous les gestes d'une carte qui revient ; snoozedUntil : « Plus
+ *   tard » ; reopened : « Remettre » touché à cet instant.
+ * @typedef {{ done?:number, snoozedUntil?:number, log?:Gesture[], reopened?:number }} CardState */
 /** @typedef {{ v:1, ns:'demo'|'solo', seed?:number, appVersion?:string, createdAt:number, coach:Coach|null, clients:Client[],
  *   programs:Program[], days:Record<string, Record<string, Day>>, messages:Message[], checkins:Checkin[],
- *   decisions:Decision[], cards:Record<string,{done?:number, snoozedUntil?:number}>, me:{clientId:string|null},
+ *   decisions:Decision[], cards:Record<string,CardState>, me:{clientId:string|null},
  *   live?:LiveRun, assistant?:Record<string, AssistantTurn[]> }} World */
 /** Direct de la démo (src/demo/live.js) : `elapsed` = temps du scénario déjà écoulé à `startedAt` ; `cursor` = la série
  * que l'élève fait en ce moment (`setIndex` = séries déjà notées sur cet exercice). */

@@ -37,23 +37,30 @@ export const metaOf = type => /** @type {any} */ (CARD_META)[type] || { label: "
 export const PAYMENT_META = { label: "Paiement", icon: "euro", tone: "warn", sec: 30 };
 /** Reprise prévue d'un suivi en pause. */
 export const RESUME_META = { label: "Reprise", icon: "circle-play", tone: "info", sec: 15 };
-/** Métadonnées d'une carte : celles de son type, sauf un paiement en retard (« Paiement ») et une reprise prévue (« Reprise »). @param {Card|null|undefined} card */
+/** Séance en présentiel que personne n'a notée (une, ou plusieurs dans une carte). */
+export const UNNOTED_META = { label: "À noter", icon: "calendar-x", tone: "neutral", sec: 30 };
+/** Métadonnées d'une carte : celles de son type, sauf un paiement en retard (« Paiement »), une reprise prévue (« Reprise ») et une séance pas notée (« À noter »). @param {Card|null|undefined} card */
 export const cardMeta = card => {
   const kind = card && card.type === "activite" && card.ref ? /** @type {any} */ (card.ref).kind : "";
-  return kind === "paiement" ? PAYMENT_META : kind === "reprise" ? RESUME_META : metaOf(card ? card.type : "");
+  return kind === "paiement" ? PAYMENT_META : kind === "reprise" ? RESUME_META : kind === "absence" || kind === "absences" ? UNNOTED_META : metaOf(card ? card.type : "");
 };
 
 /** Nombre de bilans d'une carte bilan (regroupée ou non). @param {Card} card */
 export const bilansIn = card => (card && card.ref && Array.isArray(card.ref.checkinIds) ? card.ref.checkinIds.length : 1);
 
+/** Séances d'une carte « séances en présentiel pas notées » ; [] pour toute autre carte. @param {Card|null|undefined} card @returns {{ id: string, clientId: string, date: string }[]} */
+export const sessionsIn = card => (card && card.ref && card.ref.kind === "absences" && Array.isArray(card.ref.items) ? card.ref.items : []);
+
 /**
  * Sujets d'une carte (CR-06) : chaque bilan est un sujet, partout (en-tête de la file, badge « À traiter », lignes de
  * la liste des élèves). La carte « 5 bilans à valider » compte donc 5 ; pour un élève (`clientId`), ses bilans à lui.
- * Toute autre carte : 1.
+ * Pareil pour les séances en présentiel pas notées : le compte ne change pas quand on les déplie. Toute autre carte : 1.
  * @param {Card|null|undefined} card @param {string} [clientId]
  */
 export function cardSubjects(card, clientId) {
   if (!card) return 0;
+  const held = sessionsIn(card);
+  if (held.length) return clientId ? held.filter(x => x.clientId === clientId).length : held.length;
   if (card.type !== "bilan") return 1;
   if (!clientId) return bilansIn(card);
   const ids = card.ref && Array.isArray(card.ref.clientIds) ? card.ref.clientIds : null;
@@ -80,7 +87,7 @@ export function effortOf(cards, pending) {
   const inCards = list.reduce((s, c) => s + (c.type === "bilan" ? cardSubjects(c) : 0), 0);
   const bilans = Math.max(n, inCards);
   const seconds = others.reduce((s, c) => s + cardSeconds(c), 0) + bilans * CARD_META.bilan.sec;
-  return { subjects: others.length + bilans, seconds };
+  return { subjects: others.reduce((s, c) => s + cardSubjects(c), 0) + bilans, seconds };
 }
 
 /** « environ 12 min » (arrondi à la minute supérieure, 1 min au moins). @param {number} sec */
@@ -153,12 +160,13 @@ export const intentOf = actionId => (actionId === "relancer" ? "relancer" : acti
  */
 export function actionToast(card, actionId, first, decs) {
   switch (actionId) {
-    case "repondre": return `Réponse envoyée à ${first}.`;
-    case "relancer": return card.type === "activite" ? `Rappel envoyé à ${first}.` : `Relance envoyée à ${first}.`;
-    case "feliciter": return `Bravo envoyé à ${first}.`;
-    case "vu": return card.type === "question" ? "Noté : pas besoin de réponse." : card.type === "securite" ? `Noté : vu avec ${first}.` : `Noté pour ${first}.`;
+    case "repondre": return endDot(`Réponse envoyée à ${first}`);
+    case "relancer": return endDot(card.type === "activite" ? `Rappel envoyé à ${first}` : `Relance envoyée à ${first}`);
+    case "feliciter": return endDot(`Bravo envoyé à ${first}`);
+    case "vu": return card.type === "question" ? "Noté : pas besoin de réponse." : endDot(card.type === "securite" ? `Noté : vu avec ${first}` : `Noté pour ${first}`);
+    case "pas_la": { const n = sessionsIn(card).length; return n > 1 ? `Noté : ${n} séances n'ont pas eu lieu, rien n'est décompté.` : endDot(`Noté : pas de séance ce jour-là, rien n'est décompté pour ${first}`); }
     case "approuver": return approvedToast(Array.isArray(decs) ? decs : [], first, !!(card.ref && Array.isArray(card.ref.decisionIds)));
-    case "refuser": return card.ref && Array.isArray(card.ref.decisionIds) ? `Hausses refusées : rien ne change pour ${first}.` : `Refusé : rien ne change pour ${first}.`;
+    case "refuser": return endDot(card.ref && Array.isArray(card.ref.decisionIds) ? `Hausses refusées : rien ne change pour ${first}` : `Refusé : rien ne change pour ${first}`);
     case "paye": return "Paiement marqué payé, encaissé aujourd'hui.";
     case "renouveler": return `Forfait ${deNom(first)} renouvelé.`;
     case "plus_tard": return "Reporté à demain.";
@@ -167,10 +175,33 @@ export function actionToast(card, actionId, first, decs) {
     case "reprendre": return `Suivi ${deNom(first)} repris : son programme et les rappels repartent.`;
     case "decompter": {
       const act = (Array.isArray(card.actions) ? card.actions : []).find(x => x && x.id === "decompter");
-      return act && /^factur/i.test(act.label) ? `Séance ${deNom(first)} facturée : le paiement est dans son activité.` : `Séance décomptée du forfait ${deNom(first)}.`;
+      return act && /^factur/i.test(act.label) ? `Séance ${deNom(first)} facturée : le paiement est dans son activité.` : endDot(`Séance décomptée du forfait ${deNom(first)}`);
     }
     default: return "C'est fait.";
   }
+}
+
+/** Un seul point final : « … pour Julie M. » n'en prend pas un deuxième. @param {string} s */
+export const endDot = s => (/[.!?…]$/.test(s) ? s : `${s}.`);
+
+/** Ce qu'a été le geste d'une carte vue aujourd'hui, avant son heure (« Déjà vus aujourd'hui »). @type {Record<string, string>} */
+const DID = { relancer: "relance envoyée", rappel: "rappel envoyé", repondre: "message envoyé", vu: "vu" };
+/**
+ * « Déjà vus aujourd'hui » : ce qui a été fait de la carte et à quelle heure (« relance envoyée à 9 h 12 », « pas eu lieu,
+ * noté à 9 h 12 »), ou quand elle revient (« revient à 14 h 00 »).
+ * @param {Card} card @param {import("../../lib/types.js").CardState|undefined} state @param {string} tz @param {number} now @param {boolean} [held] séance dite « pas eu lieu »
+ */
+export function seenWords(card, state, tz, now, held = false) {
+  const s = state || {};
+  if (typeof s.snoozedUntil === "number" && s.snoozedUntil > now) {
+    const day = dayKey(s.snoozedUntil, tz);
+    return `revient ${day === dayKey(now, tz) ? "" : `le ${fmtDM(day)} `}à ${fmtTime(s.snoozedUntil, tz)}`;
+  }
+  if (typeof s.done !== "number") return "";
+  const at = `à ${fmtTime(s.done, tz)}`;
+  if (held) return `pas eu lieu, noté ${at}`;
+  const how = Array.isArray(s.log) && s.log.length ? s.log[s.log.length - 1].how : "vu";
+  return `${how === "relancer" && card.type === "activite" ? DID.rappel : DID[how] || DID.vu} ${at}`;
 }
 
 /** « Squat barre : 60 kg → 62,5 kg » → « squat barre 60 kg → 62,5 kg ». @param {string} title */
@@ -191,7 +222,7 @@ export function approvedToast(decs, first, group = false) {
     return n > 1 ? `${n} hausses validées pour ${first}, dès ses prochaines séances.` : `Hausses validées pour ${first}, dès ses prochaines séances.`;
   }
   const d = list[0];
-  if (!d) return `Approuvé pour ${first}.`;
+  if (!d) return endDot(`Approuvé pour ${first}`);
   const data = /** @type {any} */ (d.data || {});
   const isN = (/** @type {unknown} */ v) => typeof v === "number" && Number.isFinite(v);
   if (d.kind === "calories" && isN(data.to)) {
@@ -548,7 +579,7 @@ function topicMeta(card) {
     if (kind === "paiement") return { tone: "warn", icon: "euro", label: "Paiement" };
     if (kind === "forfait") return { tone: "info", icon: "wallet", label: "Forfait" };
     if (kind === "fin_programme") return { tone: "accent", icon: "calendar-clock", label: "Fin de cycle" };
-    if (kind === "absence") return { tone: "warn", icon: "calendar-x", label: "Absence" };
+    if (kind === "absence" || kind === "absences") return { tone: "warn", icon: "calendar-x", label: "À noter" };
     return { tone: "neutral", icon: "circle-dot", label: "À voir" };
   }
   if (card.type === "decrochage") return { tone: "warn", icon: "clock", label: "À relancer" };
@@ -570,6 +601,7 @@ export function topicState(st, cards) {
   const top = list.slice().sort((a, b) => (a.rank || 9) - (b.rank || 9))[0];
   const m = topicMeta(top);
   const grouped = top.ref && Array.isArray(/** @type {any} */ (top.ref).clientIds);
+  if (grouped && top.type !== "bilan") return { ...st, tone: m.tone, icon: m.icon, label: m.label }; // la phrase d'état dit déjà lesquelles
   const sentence = grouped ? "Bilan de la semaine à valider." : String(top.title || "").trim().replace(/([^.!?…])$/, "$1.");
   return { ...st, tone: m.tone, icon: m.icon, label: m.label, sentence: sentence || st.sentence };
 }

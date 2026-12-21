@@ -2,22 +2,32 @@
 /**
  * État d'un élève vu par le coach : dernière activité, phrase d'état (« Julie est en séance : 3 séries sur 16. »),
  * ton et icône. Respecte les consentements (rien de ce que l'élève ne partage pas n'apparaît).
+ * La liste, la fiche et la file jugent avec les mêmes fonctions (C13) : silence (silence.js), douleurs (pains.js), alertes,
+ * feu vert et argent (subjects.js), séances en présentiel pas notées (presence.js), propositions périmées
+ * (`proposalExpired`). Un sujet que le coach a déjà traité, mais qui dure, le dit (« Relance envoyée mardi »).
  */
-import { signed } from "../lib/format.js";
+import { signed, plural } from "../lib/format.js";
 import { fmtLong } from "../lib/dates.js";
 import { fmtKg } from "./util.js";
 import { zoneLabel } from "../domain/zones.js";
-import { agenda, progressOf, moveAt } from "./agenda.js";
-import { metrics, lastEntryAt, rapidLoss, sessionsCounted } from "./metrics.js";
-import { painOf, zoneAu, longPain } from "./readiness.js";
+import { agenda, progressOf, moveAt, deJour } from "./agenda.js";
+import { metrics, plannedIn, sessionsCounted } from "./metrics.js";
 import { sessionInProgress, liveWords } from "./session.js";
-import { rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, dn, kn, wdn, gap, shift, mondayDn, logsOf, countsForAgenda, isNum, isKey, roundTo, dayWord, dayKeyOf, awaitingInvite, endDot, programStart, hasCounted } from "./util.js";
+import { rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, dn, kn, wdn, gap, shift, mondayDn, isNum, isKey, roundTo, dayWord, dayKeyOf, awaitingInvite, endDot, programStart, hasCounted } from "./util.js";
 import { seanceNom, doneOf, deNom, low, lateTxt } from "./words.js";
 import { arr } from "./ops.js";
 import { recordsOfDay, recordsWord } from "./records.js";
-import { activeAlertsOf, alertTitle } from "./alerts.js";
+import { alertTitle } from "./alerts.js";
 import { flaggedAnswers } from "../domain/health.js";
-import { pausesOf, offIn, resumedOn } from "./pause.js";
+import { pausesOf, offIn } from "./pause.js";
+import { shownName } from "./names.js";
+import { gestureWords, hiddenAs } from "./follow.js";
+import { lastActivityAt, silenceOf, silenceTitle, silenceDone, answersStudent } from "./silence.js";
+import { painsOf, painSentence } from "./pains.js";
+import { alertsToSee, alertCovers, healthOf, lossOf, clearanceOf, latePaymentsOf, spentForfaitOf } from "./subjects.js";
+import { unnotedOpen } from "./presence.js";
+
+export { lastActivityAt, answersStudent } from "./silence.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -29,44 +39,60 @@ import { pausesOf, offIn, resumedOn } from "./pause.js";
  *   sentence:string, detail:string, lastActivityAt:number|null }} ClientState
  */
 
+/** @type {WeakMap<object, { client:Client, program:Program, today:string, weeks:number, last:string|null }>} */
+const REGULAR = new WeakMap();
 /**
- * Dernière activité d'un élève : ses saisies, ses messages, et les séances notées par le coach en présentiel.
- * @param {World} world @param {Client} c @param {number} now @returns {number|null}
+ * Semaines d'affilée sans séance manquée, jusqu'à aujourd'hui : le vrai compte, sans plafond (C07). Semaines pleines, au
+ * moins 2 séances faites ; une séance manquée cette semaine remet le compte à zéro (en présentiel, une séance pas notée
+ * aussi : on ne félicite pas pour ce qu'on ne sait pas). Ni comptées, ni cassées : une semaine de pause du suivi, une
+ * semaine dont aucune séance n'a eu lieu à cause du coach (`day.cancelled`).
+ * `last` : le lundi de la dernière semaine comptée (la félicitation d'un palier ne se dit qu'une fois).
+ * @param {World} world @param {string} clientId @param {number} now @returns {{ weeks:number, last:string|null }}
  */
-export function lastActivityAt(world, c, now) {
-  const days = daysOf(world, c.id);
-  const t = dn(todayOf(c, now));
-  let last = 0;
-  for (let d = t; d >= t - 90 && !last; d--) {
-    const day = days[kn(d)];
-    if (!day) continue;
-    last = Math.max(last, lastEntryAt(day));
-    if (c.format !== "distance") for (const l of logsOf(day)) if (l.by === "coach" && countsForAgenda(l)) last = Math.max(last, l.endedAt || l.startedAt || 0);
+export function regularWeeks(world, clientId, now) {
+  const c = clientOf(world, clientId), program = c ? programFor(world, c.id) : null;
+  if (!c || !program) return { weeks: 0, last: null };
+  const days = daysOf(world, c.id), today = todayOf(c, now), t = dn(today);
+  const memo = REGULAR.get(days);
+  if (memo && memo.client === c && memo.program === program && memo.today === today) return { weeks: memo.weeks, last: memo.last };
+  const mon = mondayDn(t);
+  /** Séances prévues et pas faites du jour a au jour b. @param {number} a @param {number} b */
+  const missed = (a, b) => b >= a && plannedIn(c, program, days, kn(a), kn(b), today).missed.length > 0;
+  const spans = pausesOf(c, days, today);
+  let weeks = 0;
+  /** @type {string|null} */
+  let last = null;
+  if (!missed(mon, t - 1)) for (let w = mon - 7; isKey(c.since) && w >= dn(c.since); w -= 7) {
+    const keys = [0, 1, 2, 3, 4, 5, 6].map(i => kn(w + i));
+    const done = keys.filter(k => hasCounted(days[k])).length;
+    if (missed(w, w + 6)) break;
+    if (keys.every(k => offIn(spans, k)) || (!done && keys.some(k => days[k] && days[k].cancelled))) continue;
+    if (done < 2) break;
+    weeks++;
+    last = last || kn(w);
   }
-  for (const m of arr(world.messages)) if (m && m.clientId === c.id && m.from === "eleve" && m.at <= now && m.at > last) last = m.at;
-  return last > 0 && last <= now ? last : last > now ? now : null;
+  REGULAR.set(days, { client: c, program, today, weeks, last });
+  return { weeks, last };
 }
 
 /**
- * Semaines d'affilée sans séance manquée (semaines pleines, au moins 2 séances faites), jusqu'à aujourd'hui : une
- * séance manquée cette semaine (absence en présentiel comprise) remet le compte à zéro.
- * @param {import("./agenda.js").Agenda} ag
+ * Proposition devenue sans objet : une semaine allégée visait une semaine déjà finie (bilan resté sans réponse).
+ * L'approuver écrirait dans le passé (semaine annotée « allégée » après coup) : elle n'est plus « à valider » nulle part.
+ * @param {{ kind?: string, status?: string, data?: any }|null|undefined} d @param {string} today
  */
-export function streakWeeks(ag) {
-  const t = dn(ag.date);
-  const lastMon = mondayDn(t) - 7;
-  if (ag.days.some(d => dn(d.date) >= lastMon + 7 && dn(d.date) < t && d.status === "manquee" && !d.sick)) return 0;
-  let n = 0;
-  for (let w = lastMon; w >= lastMon - 7 * 8; w -= 7) {
-    const days = ag.days.filter(d => dn(d.date) >= w && dn(d.date) < w + 7);
-    if (days.length < 7) break;
-    // Semaine de pause du suivi : ni comptée, ni cassée.
-    if (days.every(d => d.paused)) continue;
-    if (days.some(d => d.status === "manquee" && !d.sick)) break;
-    if (days.filter(d => d.status === "faite").length < 2) break;
-    n++;
-  }
-  return n;
+export function proposalExpired(d, today) {
+  if (!d || d.status !== "proposee" || d.kind !== "semaine_allegee" || !d.data || !isKey(d.data.week) || !isKey(today)) return false;
+  return gap(d.data.week, today) > 6;
+}
+
+/**
+ * Propositions d'un élève à trancher, les mêmes dans la file, la liste et la fiche : pas périmées, et rien qui cite un
+ * poids que l'élève ne partage pas, ou plus (VE-10 : une cible de calories se propose toujours d'après son poids).
+ * @param {World} world @param {Client} c @param {string} today @returns {import("../lib/types.js").Decision[]}
+ */
+export function openProposals(world, c, today) {
+  const hidden = c.consent && c.consent.corps === false;
+  return arr(world.decisions).filter(d => d && d.clientId === c.id && d.status === "proposee" && !proposalExpired(d, today) && !(hidden && d.kind === "calories"));
 }
 
 /**
@@ -76,68 +102,80 @@ export function streakWeeks(ag) {
 export function clientState(world, clientId, now) {
   const c = clientOf(world, clientId);
   if (!c) return { tone: "info", label: "Inconnu", icon: "info", sentence: "Élève introuvable.", detail: "", lastActivityAt: null };
-  const first = c.firstName || "Ton élève";
+  const first = shownName(world, c) || "Ton élève";
   const days = daysOf(world, c.id);
   const today = todayOf(c, now);
-  const R = rulesOf(world, c.id);
   const last = lastActivityAt(world, c, now);
-  const consent = c.consent || /** @type {any} */ ({});
   const program = programFor(world, c.id);
   const detail = detailOf(world, c, now);
   /** @param {ClientState["tone"]} tone @param {string} label @param {ClientState["icon"]} icon @param {string} sentence @returns {ClientState} */
   const out = (tone, label, icon, sentence) => ({ tone, label, icon, sentence, detail, lastActivityAt: last });
+  /** Ce que le coach a déjà fait, à la suite de la phrase : « Rappel envoyé mardi. » @param {string} t */
+  const did = t => (t ? ` ${endDot(t)}` : "");
+  // Alerte signalée par l'élève (K1), puis douleur forte : « Sécurité » tant que le coach ne les a pas vues, quels que
+  // soient leur date, le consentement et l'état du suivi, comme leur carte en tête de file (VE-01).
+  const al = alertsToSee(world, c, now).find(x => !x.seen);
+  if (al) return out("danger", "Sécurité", "shield-alert", endDot(`${alertTitle(al.alert.kind, first)} ${dayWord(al.date, today)}`));
+  const pains = painsOf(world, c, now);
+  const severe = pains.find(p => p.shown && p.note.severe);
+  if (severe) return out("danger", "Sécurité", "shield-alert", painSentence(severe, first, today));
   if (c.status === "en_pause") return out("info", "En pause", "moon", pauseSentence(c, first, today));
-  if (c.status === "termine") return out("info", "Terminé", "moon", c.endedBy === "eleve" ? `${first} a arrêté son suivi.` : `Suivi terminé avec ${first}.`);
+  if (c.status === "termine") return out("info", "Terminé", "moon", c.endedBy === "eleve" ? `${first} a arrêté son suivi.` : `Suivi terminé avec ${endDot(first)}`);
   if (awaitingInvite(c, days)) return out("info", "Invitation envoyée", "clock", "Invitation envoyée, pas encore ouverte.");
-  // Alerte signalée par l'élève (K1) : « Sécurité » tant que la carte n'est pas traitée, quel que soit le consentement.
-  for (const date of [today, shift(today, -1)]) {
-    const al = activeAlertsOf(days[date]).filter(x => !(world.cards && world.cards[`c-sec-alert-${x.id}`] && isNum(world.cards[`c-sec-alert-${x.id}`].done))).pop();
-    if (al) return out("danger", "Sécurité", "shield-alert", `${alertTitle(al.kind, first)} ${date === today ? "aujourd'hui" : "hier"}.`);
-  }
   const live = sessionInProgress(world, c.id, now);
   if (live) return out("info", "En séance", "dumbbell", `${first} est en séance : ${liveWords(live).text}.`);
   // Sécurité
-  if (c.health && c.health.flagged && !c.health.coachAck) return out("danger", "Sécurité", "shield-alert", `${first} a répondu « ${flaggedAnswers(c.health).word} » au questionnaire santé.`);
-  // Douleur à partir du seuil : transmise quel que soit le consentement « forme », comme la carte Sécurité (queue.js) ;
-  // « Sécurité » tant que sa carte n'est pas traitée, comme une alerte.
-  for (const date of [today, shift(today, -1)]) {
-    const p = painOf(days[date] && days[date].readiness);
-    const handled = p && world.cards && world.cards[`c-sec-pain-${c.id}-${date}-${p.zone}`] && isNum(world.cards[`c-sec-pain-${c.id}-${date}-${p.zone}`].done);
-    if (p && p.score >= R.painThreshold && !handled) return out("danger", "Sécurité", "shield-alert", `${first} a mal ${zoneAu(p.zone)} (${p.score}/10) ${date === today ? "aujourd'hui" : "depuis hier"}.`);
-  }
-  if (consent.forme !== false) {
-    const lp = longPain(days, today);
-    if (lp) return out("warn", "À surveiller", "triangle-alert", `${first} signale une douleur ${zoneAu(lp.zone)} depuis plus de 7 jours.`);
-  }
-  if (consent.corps !== false && rapidLoss(days, today)) return out("danger", "Sécurité", "shield-alert", `${first} perd plus de 1 % de son poids par semaine.`);
+  const asked = healthOf(world, c, now), said = asked ? `${first} a répondu « ${flaggedAnswers(c.health).word} » au questionnaire santé.` : "";
+  if (asked && asked.shown) return out("danger", "Sécurité", "shield-alert", said);
+  // Douleur à partir du seuil : transmise quel que soit le consentement « forme », comme la carte Sécurité ; « Sécurité »
+  // tant que sa carte est là. Plus légère, mais qui dure : « À surveiller ». Un sujet déjà traité mais qui dure passe
+  // après ce qui attend encore le coach (`waiting`, plus bas), jamais dans « Tout roule ».
+  const sharp = pains.find(p => p.shown && p.note.signal);
+  if (sharp) return out("danger", "Sécurité", "shield-alert", painSentence(sharp, first, today));
+  const loss = lossOf(world, c, now), clearance = clearanceOf(world, c, now);
+  const losing = `${first} perd plus de 1 % de son poids par semaine.`;
+  if (loss && loss.shown) return out("danger", "Sécurité", "shield-alert", losing);
+  const dull = pains.find(p => p.shown);
+  if (dull) return out("warn", "À surveiller", "triangle-alert", painSentence(dull, first, today));
+  const needsGo = `${first} attend le feu vert d'un médecin : ses séances restent douces.`;
+  if (clearance && clearance.shown) return out("warn", "Feu vert attendu", "triangle-alert", needsGo);
   // Nouvel élève : arrivé (invitation ouverte) il y a moins de 3 jours
   const joined = c.invite && isNum(c.invite.joinedAt) ? dayKeyOf(c.invite.joinedAt, tzOf(c)) : c.since;
   if (joined && gap(joined, today) < 3 && gap(joined, today) >= 0) return out("info", "Nouveau", "info", endDot(`${first} a rejoint ton suivi ${dayWord(joined, today)}`));
-  // Décrochage. Après une pause, le silence se compte depuis la reprise, pas depuis la dernière saisie d'avant.
-  const lastDay = last ? dayKeyOf(last, tzOf(c)) : null;
-  const back = resumedOn(c, today);
-  const quietFrom = lastDay && (!back || lastDay > back) ? lastDay : back || c.since;
-  const silent = quietFrom ? gap(quietFrom, today) : 0;
-  const ag = program ? agenda(c, program, days, R, now, { decisions: world.decisions }) : null;
-  if (c.format !== "presentiel" && silent >= 3 && ag) {
-    const missed = ag.days.filter(d => d.status === "manquee" && !d.sick && (!lastDay || d.date > lastDay) && d.date < today);
-    if (missed.length || (ag.schedule.mode === "souple" && silent >= 4)) return out("warn", "À relancer", "triangle-alert", `${first} n'a rien noté depuis ${silent} jours.`);
-  }
+  // Décrochage : la règle de la carte (silence.js).
+  const quiet = silenceOf(world, c, now);
+  const silent = quiet ? `${silenceTitle(quiet, first)}.${did(silenceDone(world, quiet, first, now))}` : "";
+  const contact = quiet && hiddenAs(world, /** @type {any} */ ({ id: quiet.id, follow: quiet.follow }), now) === "suivi" ? quiet.follow.gestures[quiet.follow.gestures.length - 1] : null;
+  if (quiet && !contact) return out("warn", "À relancer", "triangle-alert", silent);
+  const ag = program ? agenda(c, program, days, rulesOf(world, c.id), now, { decisions: world.decisions }) : null;
   // Question sans réponse : la même que la carte « Question » de la file. « Pas besoin de réponse » la ferme ; un
   // nouveau message de l'élève la rouvre.
   if (unansweredOf(world, c.id, now).length) return out("warn", "Question", "clock", `${first} attend ta réponse.`);
   // Sujets ouverts (C-P2-8) : passent avant « Record » et « Tout roule ».
-  const props = arr(world.decisions).filter(d => d && d.clientId === c.id && d.status === "proposee");
+  const props = openProposals(world, c, today);
   const strat = props.find(d => d.family !== "progression");
   if (strat) return out("info", "À valider", "clock", `${first} : ${low(strat.title)}, à valider.`);
   if (props.length) return out("info", "À valider", "clock", props.length > 1 ? `${props.length} hausses de charge à valider.` : "Hausse de charge à valider.");
   if (arr(world.checkins).some(k => k && k.clientId === c.id && k.status === "a_valider")) return out("info", "Bilan", "clock", `Bilan ${deNom(first)} à valider.`);
-  const late = c.billing ? arr(c.billing.payments).find(p => p && p.status !== "paye" && typeof p.date === "string" && (p.status === "en_retard" || gap(p.date, today) > 7)) : null;
-  if (late) return out("warn", "Paiement", "triangle-alert", `${lateTxt(late.amount, gap(late.date, today))}.`);
-  if (ag && program && (c.format === "presentiel" || c.format === "hybride")) {
-    const abs = ag.days.filter(d => d.absent && !d.sick && d.date < today && gap(d.date, today) <= 7 && !(world.cards && world.cards[`c-act-abs-${c.id}-${d.date}`] && isNum(world.cards[`c-act-abs-${c.id}-${d.date}`].done))).pop();
-    if (abs) return out("warn", "Absence", "triangle-alert", endDot(`Séance en présentiel non notée ${dayWord(abs.date, today)}`));
-  }
+  const lates = latePaymentsOf(world, c, now), spent = spentForfaitOf(world, c, now);
+  /** @param {typeof lates[number]} x */
+  const owes = x => out("warn", "Paiement", "triangle-alert", `${lateTxt(x.payment.amount, x.late)}.${did(gestureWords(world, x.follow, now, "rappel"))}`);
+  const late = lates.find(x => x.shown);
+  if (late) return owes(late);
+  const forfait = spent ? `${spent.over > 0 ? `Forfait dépassé : ${plural(spent.over, "séance")} au-delà, encore ${spent.over > 1 ? "dues" : "due"}.` : "Forfait terminé, pas encore renouvelé."}${did(gestureWords(world, spent.follow, now, "rappel"))}` : "";
+  if (spent && spent.shown) return out("warn", "Forfait", "triangle-alert", forfait);
+  const unnoted = unnotedOpen(world, c, now).pop();
+  if (unnoted) return out("warn", "À noter", "clock", `Séance ${deJour(unnoted.date, today)} pas notée.`);
+  // Déjà traités, mais toujours là (« À suivre » dans la file) : l'état le dit, avec ce qui a été fait.
+  const care = alertsToSee(world, c, now).find(x => x.follow);
+  if (care) return out("warn", "À surveiller", "triangle-alert", endDot(`${alertTitle(care.alert.kind, first)} ${dayWord(care.date, today)}`));
+  if (pains.length) return out("warn", "À surveiller", "triangle-alert", painSentence(pains[0], first, today));
+  if (asked) return out("warn", "Message envoyé", "clock", `${said}${did(gestureWords(world, asked.follow, now, "relance"))}`);
+  if (clearance) return out("warn", "Feu vert attendu", "clock", needsGo);
+  if (loss) return out("warn", "À surveiller", "triangle-alert", losing);
+  if (contact) return out("warn", contact.how === "relancer" ? "Relance envoyée" : contact.how === "vu" ? "À suivre" : "Message envoyé", "clock", silent);
+  if (lates.length) return owes(lates[0]);
+  if (spent) return out("warn", "Forfait", "clock", forfait);
   const pp = program && !c.nextProgram ? progressOf(c, program, today, days) : null;
   if (pp && (pp.over || pp.daysLeft <= 7)) {
     const since = gap(pp.endsOn, today);
@@ -152,7 +190,7 @@ export function clientState(world, clientId, now) {
   }
   const td = ag.today;
   if (td.kind === "faite" && !td.abandoned) return out("ok", "Séance faite", "circle-check", `Séance faite aujourd'hui : ${td.name}.`);
-  const streak = streakWeeks(ag);
+  const streak = regularWeeks(world, c.id, now).weeks;
   if (streak >= 4) return out("ok", "Régulier", "flame", `${first} n'a manqué aucune séance depuis ${streak} semaines.`);
   // La semaine : le compteur que voit l'élève (`weekGoal`, une seule règle), dit dès qu'une séance compte.
   const goal = program ? weekGoalOf(c, program, days, ag, today) : null;
@@ -169,18 +207,25 @@ export function clientState(world, clientId, now) {
   return out("ok", "Tout roule", "circle-check", "Tout roule.");
 }
 
-/**
- * Un message du coach vaut-il réponse à ce que l'élève a écrit avant ? Pas un envoi groupé (il ne répond à personne en
- * particulier), ni la réponse à un bilan (elle parle du bilan : une question posée à côté reste ouverte, CR-03). Pour
- * fermer la question en validant le bilan, le parcours des bilans y répond à part, dans le même envoi.
- * @param {import("../lib/types.js").Message|null|undefined} m
- */
-export const answersStudent = m => !!m && m.from === "coach" && !m.broadcast && !m.card && !(m.ref && m.ref.type === "bilan");
+/** Message lié à la santé (douleur, signe grave) : `ref` posé par la carte Sécurité ou par « J'ai mal ». @param {import("../lib/types.js").Message} m */
+const aboutHealth = m => !!m.ref && m.ref.type === "alerte";
 
 /**
- * Messages de l'élève qui attendent une réponse, comme la carte « Question » de la file (queue.js) : après le dernier
- * message du coach qui vaut réponse (`answersStudent` : ni envoi groupé, ni réponse de bilan), texte, note vocale ou
- * photo, sans les simples « merci », ni le message porté par une alerte encore active (carte Sécurité). Vide quand le
+ * Messages d'un élève sans réponse, dans l'ordre, la règle de la carte « Question » : après le dernier message du coach qui
+ * vaut réponse (`answersStudent` : ni envoi groupé, ni réponse de bilan), texte, note vocale ou photo, sans les simples
+ * « merci », ni ceux que porte une alerte encore active (`covered`, carte Sécurité). Une réponse partie d'une carte
+ * Sécurité parle de la douleur : elle ne ferme que les messages de santé, « Je peux décaler vendredi ? » attend toujours.
+ * @param {import("../lib/types.js").Message[]} list ses messages @param {number} now @param {{ has: (id: string) => boolean }} covered
+ */
+export function openMessages(list, now, covered) {
+  let any = 0, health = 0;
+  for (const m of list) if (answersStudent(m) && m.at <= now) { if (aboutHealth(m)) health = Math.max(health, m.at); else any = Math.max(any, m.at); }
+  return list.filter(m => m.from === "eleve" && m.at <= now && m.at > (aboutHealth(m) ? Math.max(any, health) : any) && ["texte", "vocal", "photo"].includes(m.kind)
+    && !(m.kind === "texte" && isAck(m.text)) && !covered.has(m.id)).sort((a, b) => a.at - b.at);
+}
+
+/**
+ * Messages de l'élève qui attendent une réponse (`openMessages`), comme la carte « Question » de la file. Vide quand le
  * coach a dit « Pas besoin de réponse » (carte `c-q-<dernier message>` faite) ; un nouveau message de l'élève change la
  * carte et rouvre la question. « Plus tard » ne ferme rien : la question attend toujours.
  * @param {World} world @param {string} clientId @param {number} now @returns {import("../lib/types.js").Message[]}
@@ -188,13 +233,7 @@ export const answersStudent = m => !!m && m.from === "coach" && !m.broadcast && 
 export function unansweredOf(world, clientId, now) {
   const c = clientOf(world, clientId);
   if (!c) return [];
-  const msgs = arr(world.messages).filter(m => m && m.clientId === c.id);
-  const lastCoach = msgs.reduce((t, m) => (answersStudent(m) && m.at <= now ? Math.max(t, m.at) : t), 0);
-  const days = daysOf(world, c.id);
-  const today = todayOf(c, now);
-  const alertMsgs = new Set([today, shift(today, -1)].flatMap(d => activeAlertsOf(days[d]).map(x => x.msgId).filter(Boolean)));
-  const pending = msgs.filter(m => m.from === "eleve" && m.at > lastCoach && m.at <= now && ["texte", "vocal", "photo"].includes(m.kind)
-    && !(m.kind === "texte" && isAck(m.text)) && !alertMsgs.has(m.id)).sort((a, b) => a.at - b.at);
+  const pending = openMessages(arr(world.messages).filter(m => m && m.clientId === c.id), now, alertCovers(world, c));
   if (!pending.length) return [];
   const st = world.cards && world.cards[`c-q-${pending[pending.length - 1].id}`];
   return st && isNum(st.done) ? [] : pending;

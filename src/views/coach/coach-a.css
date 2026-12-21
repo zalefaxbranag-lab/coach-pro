@@ -621,3 +621,12 @@
    la ligne passe à la ligne entre deux morceaux, jamais au milieu d'un morceau, et rien n'est coupé à 320 px. */
 .ca-crow-meta { display: block; min-width: 0; }
 .ca-nw { white-space: nowrap; }
+
+/* lot v4-file : « À suivre », carte de plusieurs séances en présentiel pas notées */
+.ca-follow-note { margin: 0 4px 10px; }
+.ca-qtile { width: 40px; height: 40px; border-radius: 50%; }
+.ca-qtile.s { width: 30px; height: 30px; }
+.ca-qtile.s svg { width: 16px; height: 16px; }
+/* iPhone SE : l'étiquette, « Nouveau », l'âge et « Plus tard » ne tiennent pas sur une ligne ; « Nouveau » suffit. */
+@container screen (max-width: 359px) { .ca-qtop:has(.badge.solid) .ca-qage { display: none; } .ca-qtop:has(.badge.solid) .ca-later { margin-left: auto; } }
+/* /lot v4-file */

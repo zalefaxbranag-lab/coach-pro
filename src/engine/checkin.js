@@ -6,11 +6,11 @@
  * sur 3 semaines → proposition de remonter les calories (et carte Sécurité dans la file).
  */
 import { signed, plural, joinFr } from "../lib/format.js";
-import { fmtLong } from "../lib/dates.js";
+import { fmtLong, fmtDM } from "../lib/dates.js";
 import { fmtKg, num } from "./util.js";
 import { metrics, rapidLoss, weighIns } from "./metrics.js";
 import { baseTargets, coachTargetsOf, nutritionModeOf } from "./nutrition.js";
-import { zoneAu } from "./readiness.js";
+import { zoneAu, longPain } from "./readiness.js";
 import { normRules, isNum, mean, roundTo, dn, kn, wdn, mondayDn, todayOf, gap, endDot, clientOf, programFor, daysOf, rulesOf, isKey } from "./util.js";
 import { exName, low, jourTxt, doneOf } from "./words.js";
 import { recordsList, recordsSentence } from "./records.js";
@@ -138,11 +138,15 @@ export function decisionTitle(d) {
   return typeof d.title === "string" ? d.title : "";
 }
 
+/** Jours différents où une douleur est notée. @param {{ date:string }[]} pains */
+const painDays = pains => new Set(pains.map(p => p.date)).size;
+
 /**
  * Résumé automatique (quelques phrases courtes, à partir des chiffres seulement).
  * @param {Client} client @param {Metrics} m @param {string} today
+ * @param {import("./readiness.js").PainEpisode|null} [long] douleur qui dure depuis plus de 7 jours, aujourd'hui (`longPain`)
  */
-export function autoSummary(client, m, today) {
+export function autoSummary(client, m, today, long = null) {
   const first = client.firstName || "Ton élève";
   const out = [];
   if (m.planned > 0) {
@@ -167,9 +171,13 @@ export function autoSummary(client, m, today) {
   // Une seule échelle chiffrée dans le résumé (la douleur sur 10) : la forme du jour en mots, jamais « 2,2/3 » à côté
   // des réponses du bilan notées sur 5.
   if (isNum(m.readinessAvg)) out.push(`Forme du jour ${m.readinessAvg >= 2.5 ? "plutôt bonne" : m.readinessAvg >= 1.8 ? "correcte" : "plutôt basse"} en moyenne.`);
-  if (m.pains.length) {
-    const top = m.pains.reduce((a, b) => (b.score > a.score ? b : a));
-    out.push(m.pains.length === 1 ? `Gêne ${zoneAu(top.zone)} signalée ${jourTxt(top.date, today)} (${top.score}/10).` : `Douleurs signalées ${m.pains.length} jours, jusqu'à ${top.score}/10 ${zoneAu(top.zone)}.`);
+  // Douleur qui dure : sa vraie durée, le même nombre de jours que la carte et la fiche (C07) ; les autres, de la semaine.
+  const lasting = long && m.pains.some(p => p.zone === long.zone) ? long : null;
+  if (lasting) out.push(`Douleur ${zoneAu(lasting.zone)} depuis ${lasting.days} jours (${fmtDM(lasting.since)}), jusqu'à ${lasting.max}/10.`);
+  const pains = lasting ? m.pains.filter(p => p.zone !== lasting.zone) : m.pains;
+  if (pains.length) {
+    const top = pains.reduce((a, b) => (b.score > a.score ? b : a)), n = painDays(pains);
+    out.push(n === 1 ? `Gêne ${zoneAu(top.zone)} signalée ${jourTxt(top.date, today)} (${top.score}/10).` : `Douleurs signalées ${n} jours, jusqu'à ${top.score}/10 ${zoneAu(top.zone)}.`);
   }
   // Calories seulement en mode chiffré (calories ou macros) ; sinon, seulement la régularité des repas notés.
   const mode = nutritionModeOf(client);
@@ -279,7 +287,7 @@ export function weeklyCheckin(client, program, days, weekStart, rules, now, opts
       const signs = [];
       if (isNum(m.readinessAvg) && m.readinessDays >= 3 && m.readinessAvg <= 1.75) signs.push("forme du jour basse");
       if (isNum(m.rpeAvg) && m.done >= 2 && m.rpeAvg >= 8.5) signs.push(`séances très dures (RPE ${num(m.rpeAvg, 1)})`);
-      if (m.pains.length >= 2) signs.push(`douleurs ${m.pains.length} jours`);
+      if (painDays(m.pains) >= 2) signs.push(`douleur notée ${painDays(m.pains)} jours dans la semaine`);
       if (signs.length >= 2 || (signs.length === 1 && sinceDeload >= R.deload.every)) {
         const txt = joinFr(signs);
         proposals.push({
@@ -312,7 +320,7 @@ export function weeklyCheckin(client, program, days, weekStart, rules, now, opts
     }
   }
   // Observations pour le coach (ex. apport noté bien sous la cible) : à la suite du résumé, et à part dans `notes`.
-  return { week, from, to, due, metrics: toCheckinMetrics(m), proposals, summary: { text: [autoSummary(client, m, today), ...notes].join(" "), by: "auto" }, notes };
+  return { week, from, to, due, metrics: toCheckinMetrics(m), proposals, summary: { text: [autoSummary(client, m, today, m.pains.length ? longPain(D, today) : null), ...notes].join(" "), by: "auto" }, notes };
 }
 
 /** Bilans recalculés, par monde (immuable) puis par bilan et jour. @type {WeakMap<object, Map<string, Checkin>>} */

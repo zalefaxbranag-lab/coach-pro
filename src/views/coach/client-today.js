@@ -8,7 +8,7 @@ import { fmtTime, fmtAgo, fmtDuration, dayShort, weekday, fmtShort, fmtDayRel, t
 import { kg as fmtKg, num, plural, eur } from "../../lib/format.js";
 import {
   todayFor, sessionInProgress, daysOf, tzOf, agendaFor, receiptsFor, undoDecision, dayWord, weightSeries, clientOf, nutritionModeOf,
-  programFor, todayOf, logSessionForClient, painAnswered, activeMinutes, moveOptions, aJour, deJour, firstSessionPreview, plannedWord, decisionTitle, effortWordLow, inPersonOn,
+  programFor, todayOf, absenceKnown, logSessionForClient, painAnswered, activeMinutes, moveOptions, aJour, deJour, firstSessionPreview, plannedWord, decisionTitle, effortWordLow, inPersonOn,
   todayTitle,
   logSetCounts, setsWords, warmWord, planWords, liveWords, // comptes d'une séance, les mêmes que chez l'élève (NE-06, NC-06)
 } from "../../engine/index.js";
@@ -431,8 +431,9 @@ export function LogSessionSheet({ w, clientId, date, now, onClose, onDone }) {
  * « Suggérée », pas « Prévue » (l'élève choisit ses jours ; même mot que chez l'élève, `plannedWord`). La version
  * courte (découverte, express) se lit sous le nom de la séance (`shortWords`), pas dans le statut.
  * @param {import("../../engine/agenda.js").AgendaDay} d @param {string} [mode] rythme de l'agenda
+ * @param {boolean} [known] séance en présentiel : le coach a dit que l'élève manquait (`absenceKnown`) ; sinon « Pas notée »
  */
-export function dayStatus(d, mode) {
+export function dayStatus(d, mode, known = false) {
   if (d.inProgress) return { word: "En cours", icon: "dumbbell", tone: "info" };
   if (d.sick) return { word: "Malade", icon: "moon", tone: "neutral" };
   if (d.status === "faite") return { word: d.abandoned ? "Arrêtée" : d.by === "coach" ? "Faite (présentiel)" : "Faite", icon: "circle-check", tone: "ok" };
@@ -440,6 +441,8 @@ export function dayStatus(d, mode) {
   if (d.paused) return { word: "En pause", icon: "circle-pause", tone: "neutral" };
   // Avant la toute première séance : rien n'était commencé, rien de manqué (l'élève y voit « Repos », EN-14).
   if (d.before && d.status === "manquee") return { word: "Avant la 1re séance", icon: "circle-dot", tone: "neutral" };
+  if (d.cancelled) return { word: "Pas eu lieu", icon: "calendar-x", tone: "neutral" };
+  if (d.absent && !known) return { word: "Pas notée", icon: "circle-help", tone: "neutral" };
   if (d.status === "manquee") return { word: "Manquée", icon: "circle-x", tone: "danger" };
   if (d.status === "aujourdhui") return { word: "Aujourd'hui", icon: "circle-dot", tone: "accent" };
   if (d.status === "prevue") return { word: d.optional ? "Rattrapage possible" : plannedWord(mode), icon: "calendar", tone: "neutral" };
@@ -461,15 +464,18 @@ export function inPersonOf(client, d) {
 /**
  * Pastilles de la semaine (lundi → dimanche) : celles des jours affichés (`days`, la semaine en cours par défaut ; « La
  * suivante » : la semaine prochaine, sans « aujourd'hui »). Rythme libre : contour en tirets, « suggérée ».
- * @param {{ ag: import("../../engine/agenda.js").Agenda, days?: import("../../engine/agenda.js").AgendaDay[], label?: string }} p
+ * `known` : jours dont le coach a dit que l'élève manquait (`absenceKnown`) ; les autres séances en présentiel sans rien
+ * de noté sont « pas notées », jamais « manquées ».
+ * @param {{ ag: import("../../engine/agenda.js").Agenda, days?: import("../../engine/agenda.js").AgendaDay[], label?: string, known?: (date: string) => boolean }} p
  */
-export function WeekStrip({ ag, days, label }) {
+export function WeekStrip({ ag, days, label, known }) {
   const souple = !!ag.schedule && ag.schedule.mode === "souple";
   const dots = (days || ag.week).map(d => {
-    /** @type {'faite'|'manquee'|'prevue'|'suggeree'|'repos'|'aujourdhui'} */
+    /** @type {'faite'|'manquee'|'pasnotee'|'prevue'|'suggeree'|'repos'|'aujourdhui'} */
     let status = d.date === ag.date && d.status !== "faite" && d.status !== "manquee" ? "aujourdhui" : d.status === "faite" || d.status === "manquee" || d.status === "prevue" ? d.status : d.kind === "seance" ? "prevue" : "repos";
     // Avant la toute première séance : rien de manqué (comme chez l'élève).
     if (status === "manquee" && d.before) status = "repos";
+    if (status === "manquee" && d.absent && !(known && known(d.date))) status = "pasnotee";
     if (status === "prevue" && souple && !d.optional) status = "suggeree";
     return { date: d.date, label: dayShort(weekday(d.date)).slice(0, 1).toUpperCase(), title: fmtShort(d.date), status };
   });
@@ -531,17 +537,17 @@ export function WeekSection({ w, client, now }) {
   // La phrase sous la semaine n'apparaît que si elle a un objet (une séance à déplacer, un rythme libre, une pause).
   const note = weekNote(client, ag, rows.some(r => r.canMove));
   return html`<div class="stack" style="--gap:14px">
-    <${WeekStrip} ag=${ag} days=${shown} label=${isLater ? "Semaine prochaine" : "Semaine"} />
+    <${WeekStrip} ag=${ag} days=${shown} label=${isLater ? "Semaine prochaine" : "Semaine"} known=${(/** @type {string} */ k) => absenceKnown(w, client.id, k)} />
     ${fixed && nextWeek.length > 0 && html`<${Segmented} label="Semaine affichée" value=${isLater} onChange=${(/** @type {boolean} */ v) => { haptic("tick"); setLater(v); }}
       options=${[{ value: false, label: "Cette semaine" }, { value: true, label: "La suivante" }]} />`}
     <ul class="list ca-agenda" aria-label=${isLater ? "Agenda de la semaine prochaine" : "Agenda de la semaine"}>
       ${rows.map(({ d, canMove }) => {
         // Aujourd'hui, jour de repos où la toute première séance est possible (NC-05) : comme chez l'élève.
         const st = d.date === ag.date && ag.today.first && d.kind !== "seance" ? { word: "1re séance possible", icon: "calendar", tone: "neutral" }
-          : dayStatus(d.date === ag.date && d.status === "prevue" ? { ...d, status: "aujourdhui" } : d, ag.schedule.mode);
+          : dayStatus(d.date === ag.date && d.status === "prevue" ? { ...d, status: "aujourdhui" } : d, ag.schedule.mode, absenceKnown(w, client.id, d.date));
         // Jour quitté : le nom de la séance partie (en gris) et « à jeudi » ; jour d'arrivée : « de lundi ».
         const gone = d.kind !== "seance" && d.movedTo ? ag.days.find(x => x.date === d.movedTo) : null;
-        const what = d.kind === "seance" ? d.name || "Séance" : d.movedTo ? (gone && gone.name) || "Séance" : "";
+        const what = d.kind === "seance" || d.cancelled ? d.name || "Séance" : d.movedTo ? (gone && gone.name) || "Séance" : "";
         const moved = d.movedFrom ? deJour(d.movedFrom, ag.date) : d.movedTo ? aJour(d.movedTo, ag.date) : "";
         const short = d.kind === "seance" && d.status !== "faite" ? shortWords(d) : "";
         // Hybride : le samedi au club se voit dans la semaine (même règle que la feuille de déplacement).
@@ -551,7 +557,7 @@ export function WeekSection({ w, client, now }) {
           <span class="ca-dayname"><span class="strong">${dayShort(weekday(d.date))}</span><span class="xs muted tnum">${fmtShort(d.date).split(" ").slice(1).join(" ")}</span></span>
           <span class="ca-day-main">
             <span class="stack ca-day-what" style="--gap:0">
-              ${what && html`<span class=${`small ca-day-name${d.movedTo ? " muted" : ""}`}>${what}${d.catchup ? " · rattrapage" : ""}</span>`}
+              ${what && html`<span class=${`small ca-day-name${d.movedTo || d.cancelled ? " muted" : ""}`}>${what}${d.catchup ? " · rattrapage" : ""}</span>`}
               ${moved && html`<span class="xs muted ca-moved"><${Icon} name="calendar-clock" /><span><span class="sr-only">Déplacée </span>${moved}</span></span>`}
               ${short && html`<span class="xs muted ca-short">${short}</span>`}
             </span>
