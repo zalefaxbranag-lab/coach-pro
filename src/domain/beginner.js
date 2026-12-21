@@ -57,7 +57,7 @@ const PLAIN = Object.freeze({
   "marche-rapide": "Tu marches d'un bon pas.",
   "equilibre-une-jambe": "Tu tiens debout sur une jambe, près d'un appui.",
   "glissements-muraux": "Dos au mur : tu fais glisser les bras vers le haut, puis vers le bas.",
-  "etirement-mollets": "Mains au mur, une jambe tendue derrière : tu étires le mollet.",
+  "etirement-mollets": "Mains au mur, une jambe tendue derrière : tu étires le mollet, puis tu changes de jambe.",
   "abduction-allongee": "Sur le côté : tu lèves la jambe du dessus, puis tu la redescends.",
   "marche-talon-pointe": "Tu marches en posant le talon juste devant les orteils de l'autre pied.",
   "respiration": "Tu respires lentement : 4 secondes pour inspirer, 6 pour expirer.",

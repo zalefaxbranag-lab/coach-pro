@@ -49,12 +49,17 @@ const GEAR_WORDS = /** @type {Record<string, string>} */ ({
 const AT_HOME = new Set(["tapis", "chaise", "box", "baton"]);
 
 /**
- * Ce qu'il faut pour la séance : le matériel des exercices du jour, dans l'ordre de la liste du matériel.
- * @param {TodayPlan} plan @returns {{ id: string, label: string }[]}
+ * Ce qu'il faut pour la séance : le matériel des exercices du jour, dans l'ordre de la liste du matériel, puis ce qui
+ * n'est pas du matériel mais se prévoit (« Table ou plan de travail (stable) », NE-12), toujours là à la maison.
+ * @param {TodayPlan} plan @returns {{ id: string, label: string, home?: true }[]}
  */
 export function gearOfPlan(plan) {
-  const need = new Set(plan.items.flatMap(it => (it.exerciseId && getExercise(it.exerciseId)?.equipment) || []));
-  return EQUIPMENT.filter(e => need.has(e.id)).map(e => ({ id: e.id, label: GEAR_WORDS[e.id] || e.label }));
+  const exs = plan.items.map(it => (it.exerciseId && getExercise(it.exerciseId)) || null);
+  const need = new Set(exs.flatMap(e => (e ? e.equipment : [])));
+  /** @type {{ id: string, label: string, home?: true }[]} */
+  const out = EQUIPMENT.filter(e => need.has(e.id)).map(e => ({ id: e.id, label: GEAR_WORDS[e.id] || e.label }));
+  for (const e of exs) if (e && e.setup && !out.some(g => g.label === e.setup)) out.push({ id: `appui-${e.id}`, label: e.setup, home: true });
+  return out;
 }
 
 /** @param {string} path @param {string} base */
@@ -187,7 +192,7 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
   // Ce qu'il te faut (ED-10, EQ-04) : le matériel des exercices du jour, et ce qui se fait sans (« Remplacer »).
   const gear = gearOfPlan(plan);
   const kit = E.equipmentOf(me);
-  const special = gear.some(g => !AT_HOME.has(g.id));
+  const special = gear.some(g => !g.home && !AT_HOME.has(g.id));
   // Le mot du coach sur le programme (CP-06), à la première vraie séance du programme : pas sous une séance légère
   // (marche et mobilité, feu vert médical attendu), à qui ses charges et ses répétitions en réserve ne disent rien (P2-2).
   const days = E.daysOf(w, me.id);

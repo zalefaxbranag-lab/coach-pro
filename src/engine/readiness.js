@@ -162,7 +162,21 @@ export function readinessMode(readiness, rules, opts = {}) {
   }
   if (!readiness) return { mode: "normale", why: "Séance normale. Remplis ta forme du jour (20 s) pour l'adapter à ta journée.", pain: null };
   if (sleep === 1 || energy === 1) return { mode: "normale", why: AVERAGE_FORM, pain: null };
-  return { mode: "normale", why: "Bonne forme : séance normale.", pain: null };
+  return { mode: "normale", why: formWhy(sleep, energy), pain: null };
+}
+
+/** Mots de la forme du jour, ceux des boutons (« Moyen » = « sommeil moyen »). */
+const SLEEP_SAID = { 1: "mal dormi", 2: "sommeil moyen", 3: "bien dormi" };
+const ENERGY_SAID = { 1: "énergie basse", 2: "énergie moyenne", 3: "énergie haute" };
+/**
+ * Forme sans nuit difficile ni énergie basse, dite avec les mots de l'élève (NE-10 : « Moyen » et « Moyenne » ne
+ * deviennent jamais « Bonne forme ») : « Bonne forme » seulement pour bien dormi et énergie haute.
+ * @param {number|undefined} sleep @param {number|undefined} energy
+ */
+export function formWhy(sleep, energy) {
+  if (sleep === 3 && energy === 3) return "Bonne forme : séance normale.";
+  const said = [SLEEP_SAID[/** @type {1|2|3} */ (sleep)], ENERGY_SAID[/** @type {1|2|3} */ (energy)]].filter(Boolean).join(", ");
+  return said ? `${said[0].toUpperCase()}${said.slice(1)} : séance normale.` : "Séance normale.";
 }
 
 /**

@@ -6,7 +6,7 @@ import { isPerHand, getExercise, alternativesFor, isFeasible, EQUIPMENT } from "
 import { easierFor } from "../../domain/beginner.js";
 import { num } from "../../lib/format.js";
 import { fmtDuration } from "../../lib/dates.js";
-import { isRecordSet, doneOf, blockLabel, canFinishSession, zoneLe, EFFORT_WORDS, effortWord } from "../../engine/index.js";
+import { isRecordSet, doneOf, blockLabel, canFinishSession, zoneLe, EFFORT_WORDS, effortWord, replacementItem } from "../../engine/index.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
 /** @typedef {import("../../engine/session.js").PlanItem} PlanItem */
@@ -69,6 +69,8 @@ export const SPORT_WORDS = Object.freeze([
   { word: "Barre", text: "Une longue barre en métal, tenue à deux mains. On peut y ajouter des disques." },
   { word: "Disque", text: "Un poids rond qu'on glisse au bout d'une barre pour l'alourdir." },
   { word: "Banc", text: "Un banc de salle de sport, plat et solide, pour t'allonger ou t'appuyer." },
+  { word: "Machine", text: "Un appareil de salle de sport qui guide le mouvement : tu t'assois, tu règles le siège à ta taille, et tu choisis le poids avec une broche glissée dans une pile de plaques." },
+  { word: "Poulie", text: "Une machine avec un câble et une poignée, reliés à une pile de poids : tu choisis le poids avec la broche, puis tu tires la poignée." },
   { word: "Séance prudente", text: "Une séance plus douce quand quelque chose fait mal : pas de poids en plus, et les exercices qui sollicitent la zone sont remplacés. Une séance complète perd aussi une série par exercice." },
 ]);
 
@@ -332,6 +334,7 @@ export function setWords(s, hand) {
  * @param {string} [level]
  */
 export function targetText(item, prog, count, level) {
+  prog = progFor(item, prog);
   // Après un remplacement en cours d'exercice : le nombre de séries qui restent sur le nouvel exercice.
   const n = isNum(count) && /** @type {number} */ (count) > 0 ? /** @type {number} */ (count) : item.sets.length;
   const first = item.sets[0] || /** @type {PlanSet} */ ({ set: 1 });
@@ -394,8 +397,23 @@ export function oddValues(v, ref, hand) {
   return null;
 }
 
+/**
+ * La prescription du programme qui vaut pour cette ligne (NE-09) : celle du programme, ou, après un remplacement, celle
+ * que le moteur a donnée au remplaçant (`replacementItem`). « Mobilité des chevilles, 8 répétitions » remplacée par
+ * « Étirement des mollets » se lit « 30 s », comme son minuteur : jamais « 8 répétitions » sur la même ligne.
+ * @param {PlanItem} item @param {Item|null|undefined} prog
+ * @returns {Item|null}
+ */
+export function progFor(item, prog) {
+  if (!prog) return null;
+  if (!item.sub || prog.exerciseId === item.exerciseId) return prog;
+  const ex = getExercise(item.exerciseId || "");
+  return ex ? replacementItem(prog, ex, /** @type {any} */ ({ type: item.blockType })) : null;
+}
+
 /** Prescription d'un exercice sans séries prévues (AMRAP) : « 10 répétitions », « 30 s ». @param {PlanItem} item @param {Item|null|undefined} [prog] */
 export function prescText(item, prog) {
+  prog = progFor(item, prog);
   const p = prog || /** @type {Partial<Item>} */ ({});
   const reps = Array.isArray(p.reps) ? p.reps : null;
   const kg = isNum(item.target.kg) && /** @type {number} */ (item.target.kg) > 0 ? ` · ${kgText(/** @type {number} */ (item.target.kg), isPerHand(item.exerciseId || ""))}` : "";

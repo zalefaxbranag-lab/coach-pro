@@ -11,7 +11,7 @@
  * 12 kg dans chaque main. Absent quand une seule charge est tenue à deux mains (squat goblet, swing, pull-over).
  * @typedef {{ id:string, name:string, aliases:string[], region:Region,
  *  pattern:string, equipment:string[], unit:'reps'|'sec'|'m', load:'charge'|'poids_du_corps'|'aucune',
- *  incrementKg:number, zones:string[], alternatives:string[], cue?:string, perHand?:true }} Exercise
+ *  incrementKg:number, zones:string[], alternatives:string[], cue?:string, perHand?:true, setup?:string }} Exercise
  */
 
 /** Matériel connu (pour les filtres et l'accueil « Je m'entraîne sans coach »). */
@@ -75,7 +75,7 @@ const PER_HAND = new Set([
  * Fabrique compacte d'un exercice (valeurs par défaut cohérentes).
  * @param {string} id @param {string} name @param {Region} region @param {string} pattern
  * @param {string[]} equipment @param {string[]} zones @param {string[]} alternatives
- * @param {{ a?:string[], unit?:'reps'|'sec'|'m', load?:'charge'|'poids_du_corps'|'aucune', inc?:number, cue?:string }} [o]
+ * @param {{ a?:string[], unit?:'reps'|'sec'|'m', load?:'charge'|'poids_du_corps'|'aucune', inc?:number, cue?:string, setup?:string }} [o]
  * @returns {Exercise}
  */
 function E(id, name, region, pattern, equipment, zones, alternatives, o = {}) {
@@ -90,6 +90,8 @@ function E(id, name, region, pattern, equipment, zones, alternatives, o = {}) {
   /** @type {Exercise} */
   const ex = { id, name, aliases: o.a || [], region, pattern, equipment, unit: o.unit || "reps", load, incrementKg: inc, zones, alternatives };
   if (o.cue) ex.cue = o.cue;
+  // Ce qu'il faut sous la main sans être du matériel (« Table ou plan de travail ») : dit dans « Ce qu'il te faut ».
+  if (o.setup) ex.setup = o.setup;
   if (PER_HAND.has(id)) ex.perHand = true;
   return ex;
 }
@@ -216,8 +218,9 @@ export const EXERCISES = [
     { a: ["push up", "pushup", "pompe", "push-ups"], load: PDC, cue: "Corps gainé comme une planche, poitrine vers le sol." }),
   E("pompes-genoux", "Pompes sur les genoux", "haut", "poussee_horizontale", ["tapis"], ["epaule", "poignet", "coude"], ["pompes-inclinees", "pompes", "pompes-murales"],
     { a: ["pompes a genoux", "pompes genoux", "pompe sur les genoux"], load: PDC, cue: "Genoux, hanches et épaules alignés." }),
-  E("pompes-inclinees", "Pompes mains surélevées", "haut", "poussee_horizontale", ["chaise"], ["epaule", "poignet", "coude"], ["pompes-genoux", "pompes-murales", "developpe-machine"],
-    { a: ["pompes inclinees", "pompes mains sur banc", "incline push up", "pompes surelevees"], load: PDC, cue: "Plus les mains sont hautes, plus c'est facile." }),
+  // Mains sur une table ou un plan de travail (NE-12) : plus haut et plus stable qu'une chaise, qui peut glisser.
+  E("pompes-inclinees", "Pompes mains surélevées", "haut", "poussee_horizontale", [], ["epaule", "poignet", "coude"], ["pompes-genoux", "pompes-murales", "developpe-machine"],
+    { a: ["pompes inclinees", "pompes mains sur banc", "incline push up", "pompes surelevees"], load: PDC, cue: "Plus les mains sont hautes, plus c'est facile.", setup: "Table ou plan de travail (stable)" }),
   E("pompes-murales", "Pompes contre le mur", "haut", "poussee_horizontale", [], ["epaule", "poignet", "coude"], ["pompes-inclinees", "developpe-machine", "pompes-genoux"],
     { a: ["pompes au mur", "wall push up", "pompes murales"], load: PDC, cue: "Mains à hauteur d'épaules, corps droit, approche la poitrine du mur." }),
   E("pompes-pieds-sureleves", "Pompes pieds surélevés", "haut", "poussee_horizontale", ["chaise"], ["epaule", "poignet", "coude"], ["pompes", "developpe-incline-halteres", "pompes-inclinees"],

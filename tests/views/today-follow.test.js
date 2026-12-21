@@ -104,9 +104,9 @@ test("dictée : chaque phrase s'ajoute au texte, majuscule en début de phrase, 
 });
 
 test("Progrès : séries en mots simples, régularité depuis l'arrivée (EQ-28)", () => {
-  assert.equal(plainSet({ reps: 10, kg: 20 }), "10 mouvements à 20 kg");
-  assert.equal(plainSet({ reps: 1, kg: 22.5 }), "1 mouvement à 22,5 kg");
-  assert.equal(plainSet({ reps: 12 }), "12 mouvements");
+  assert.equal(plainSet({ reps: 10, kg: 20 }), "10 répétitions à 20 kg");
+  assert.equal(plainSet({ reps: 1, kg: 22.5 }), "1 répétition à 22,5 kg");
+  assert.equal(plainSet({ reps: 12 }), "12 répétitions");
   assert.equal(plainSet({ sec: 45 }), "45 s");
   const w = joined();
   const me = nadia(w);
