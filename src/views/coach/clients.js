@@ -240,6 +240,7 @@ export function ClientsView({ base }) {
     pause: rows.filter(r => r.c.status === "en_pause").length,
     termines: rows.filter(r => r.c.status === "termine").length,
   };
+  // Invitation pas encore ouverte : pas encore suivi (dite à part, comme dans Activité).
   /** @param {{c: Client, see: boolean, late: number}} r */
   const inFilter = r => (filter === "avoir" ? r.see : filter === "retard" ? r.late > 0 : filter === "pause" ? r.c.status === "en_pause" : filter === "termines" ? r.c.status === "termine" : r.c.status !== "termine");
   /** « retard », « impayé » : trouvent les élèves qui doivent de l'argent. @param {{late: number}} r */

@@ -27,6 +27,8 @@ export { cycleInfo, coachCycleView } from "./cycle.js";
 export { doneOf, plannedWord } from "./words.js";
 // Première séance d'un invité pas encore arrivé (version découverte comprise), calculée comme l'agenda.
 export { firstSessionPreview } from "./preview.js";
+// Forfait : compte (absences décomptées comprises) et fin (agenda, sinon estimation), les mêmes partout.
+export { forfaitUsage, forfaitUsedText, forfaitEndFor } from "./forfait.js";
 export {
   saveReadiness, setSick, answerRecovery, startSession, logSet, logSets, updateSet, removeSet, substituteItem, reportPain, finishSession,
   abandonSession, END_REASONS, logWeight, logMeal, removeMeal, setHabit, logCycle, setCycleSettings, sendMessage, react, markSeen,

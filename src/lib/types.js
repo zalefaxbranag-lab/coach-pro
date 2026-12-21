@@ -47,8 +47,10 @@
  *   jour du mois (1–31), gardé d'un mois à l'autre, borné à la fin du mois. sessionsUsed peut dépasser sessionsTotal :
  *   séances faites au-delà du forfait (dues, jamais plafonnées en silence). carried : séances de l'ancien forfait
  *   reportées au renouvellement, comprises dans sessionsTotal (le forfait acheté vaut sessionsTotal − carried).
+ *   absences : jours des absences décomptées du forfait en cours (comprises dans sessionsUsed), remis à zéro au
+ *   renouvellement.
  * @typedef {{ formula:'mensuel'|'forfait'|'seance', price:number, sessionsTotal?:number, sessionsUsed?:number,
- *   carried?:number, start:string, nextDue?:string, dueDay?:number, payments:Payment[] }} Billing */
+ *   carried?:number, absences?:string[], start:string, nextDue?:string, dueDay?:number, payments:Payment[] }} Billing */
 /** Paiement. date : échéance ; paidOn : jour de l'encaissement (jour du coach), posé quand il est payé. Un paiement payé
  *   compte comme encaissé au jour `paidOn` (repli : `date`, paiements enregistrés avant ce champ). method : mode de
  *   règlement d'un paiement payé (facultatif ; absent des paiements enregistrés avant ce champ).

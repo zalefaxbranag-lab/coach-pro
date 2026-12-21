@@ -5,30 +5,39 @@
    d'affaires de l'année et seuils. L'attendu et les retards se jugent sur l'échéance (`date`).
    Règles alignées sur la file « À traiter » : un paiement est en retard s'il est marqué « en retard » ou en attente
    depuis plus de 7 jours ; un forfait « finit bientôt » quand il est terminé, ou qu'il reste 3 séances ou moins et
-   que sa fin estimée tombe sous 14 jours (`forfaitSoon` du moteur).
-   Séances faites au-delà du forfait : comptées telles quelles (`over`), jamais plafonnées. */
-import { dayKey, addDays, diffDays, isKey, fmtDM, fmtDayRel } from "../../lib/dates.js";
-import { eur, plural } from "../../lib/format.js";
-import { coachTzOf, todayOf, programFor, scheduleOf, forfaitSoon, FORFAIT_SOON_LEFT as SOON_LEFT, FORFAIT_SOON_DAYS as SOON_DAYS } from "../../engine/index.js";
+   que sa fin tombe sous 14 jours (`forfaitSoon` du moteur ; la fin : dernière séance prévue par l'agenda, sinon
+   estimée, `forfaitEndFor`). Séances décomptées au-delà du forfait : comptées telles quelles (`over`), jamais plafonnées.
+   Invitation pas encore ouverte : rien n'est compté (ni attendu, ni élève actif, ni projection) avant l'arrivée ;
+   elle est dite à part (« 1 invitation en attente · 150 €/mois »). */
+import { dayKey, addDays, diffDays, isKey, fmtDM, fmtDayRel, tsAt } from "../../lib/dates.js";
+import { eur, plural, joinFr } from "../../lib/format.js";
+import { coachTzOf, todayOf, forfaitSoon, FORFAIT_SOON_LEFT as SOON_LEFT, FORFAIT_SOON_DAYS as SOON_DAYS, forfaitUsage, forfaitEndFor, awaitingInvite, daysOf } from "../../engine/index.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../lib/types.js").Payment} Payment */
 /** @typedef {'paye'|'en_attente'|'en_retard'} PayStatus */
 /** @typedef {{ client: Client, payment: Payment, daysLate: number }} LateItem */
-/** `over` : séances faites au-delà du forfait (dues). @typedef {{ used: number, total: number, left: number, over: number, endsAround: string|null, soon: boolean }} ForfaitInfo */
-/** @typedef {{ client: Client, forfait: ForfaitInfo }} ForfaitItem */
 /**
- * `owed` : prochain paiement à recevoir qui n'est pas en retard (son échéance) ; `lateSum` : centimes en retard.
+ * `used` : séances décomptées, dont `absences` ; `over` : décomptées au-delà du forfait (dues) ; `endsAround` : jour de
+ * la fin, la dernière séance prévue par l'agenda (`endPlanned`) ou une estimation.
+ * @typedef {{ used: number, total: number, left: number, over: number, absences: number, endsAround: string|null,
+ *   endPlanned: boolean, soon: boolean }} ForfaitInfo
+ */
+/** @typedef {{ client: Client, forfait: ForfaitInfo }} ForfaitItem */
+/** Invitation pas encore ouverte : sa formule et son prix, comptés à l'arrivée. @typedef {{ client: Client, formula: 'mensuel'|'forfait'|'seance'|null, price: number|null }} InviteItem */
+/**
+ * `owed` : prochain paiement à recevoir qui n'est pas en retard (son échéance) ; `lateSum` : centimes en retard ;
+ * `waiting` : invitation pas encore ouverte (rien n'est dû avant l'arrivée).
  * @typedef {{ client: Client, formula: 'mensuel'|'forfait'|'seance'|null, price: number|null, nextDue: string|null,
  *   forfait: ForfaitInfo|null, monthSessions: number, late: LateItem[], status: PayStatus|null, statusPayment: Payment|null,
- *   forfaitSoon: boolean, owed: Payment|null, lateSum: number }} ClientRow
+ *   forfaitSoon: boolean, owed: Payment|null, lateSum: number, waiting: boolean }} ClientRow
  */
 /** @typedef {{ ym: string, paid: number, expected: number }} MonthBar */
 /** @typedef {{ id: string, amount: number, label: string, short: string, ratio: number, near: boolean, passed: boolean }} ThresholdState */
 /**
  * Rythme et projection (centimes) : `perMonth` moyenne des derniers mois pleins notés dans l'app (3 au plus) ;
- * `endOfYear` total estimé au 31 décembre : l'encaissé, ce qui est attendu ce mois-ci (sans les retards), puis le
+ * `endOfYear` total estimé au 31 décembre : l'encaissé, ce qui est attendu ce mois-ci (retards compris), puis le
  * rythme pour les mois d'après (`later` : il en reste) ; `target` prochain seuil non dépassé ; `reachOn` jour estimé
  * où il est atteint cette année (sinon null) ; `nextYear` total estimé sur l'année suivante, `reachNextOn` jour
  * estimé (ou null).
@@ -167,30 +176,28 @@ export function amountDoubt(amount, billing) {
 export const coachToday = (w, now) => dayKey(now, coachTzOf(w));
 
 /**
- * Séances d'un forfait, le même compte partout (fiche, Activité, file) : prévues, faites, restantes, et faites au-delà
- * (jamais plafonnées : elles restent dues). Pas un forfait : null.
- * @param {any} b facturation @returns {{ total: number, used: number, left: number, over: number }|null}
+ * Séances d'un forfait, le même compte partout (fiche, Activité, file : `forfaitUsage` du moteur) : prévues,
+ * décomptées (absences décomptées comprises, et comptées à part), restantes, et décomptées au-delà (jamais
+ * plafonnées : elles restent dues). Pas un forfait : null.
+ * @param {any} b facturation @returns {{ total: number, used: number, left: number, over: number, absences: number }|null}
  */
-export function forfaitCount(b) {
-  if (!b || b.formula !== "forfait" || !(typeof b.sessionsTotal === "number" && b.sessionsTotal > 0)) return null;
-  const total = Math.round(b.sessionsTotal);
-  const used = typeof b.sessionsUsed === "number" && Number.isFinite(b.sessionsUsed) ? Math.max(0, Math.round(b.sessionsUsed)) : 0;
-  return { total, used, left: Math.max(0, total - used), over: Math.max(0, used - total) };
-}
+export const forfaitCount = b => forfaitUsage(b);
 
 /**
- * Forfait d'un élève : séances utilisées, restantes, au-delà, fin estimée au rythme de son programme.
- * @param {World} w @param {Client} c @param {string} today @returns {ForfaitInfo|null}
+ * Forfait d'un élève : séances décomptées, restantes, au-delà, et sa fin, la même que la file « À traiter » : la
+ * dernière séance prévue par l'agenda quand il la place, sinon une estimation au rythme de ses séances.
+ * @param {World} w @param {Client} c @param {string} today jour de l'élève @param {number} [now] instant (par défaut : midi, ce jour-là)
+ * @returns {ForfaitInfo|null}
  */
-export function forfaitOf(w, c, today) {
+export function forfaitOf(w, c, today, now) {
   const n = forfaitCount(c && c.billing);
   if (!n) return null;
-  const { total, used, left, over } = n;
-  const sc = scheduleOf(programFor(w, c.id));
-  const perWeek = Math.max(1, sc.mode === "fixe" ? sc.days.length : sc.perWeek || 2);
-  const endsAround = left > 0 ? addDays(today, Math.ceil((left / perWeek) * 7)) : null;
+  const { total, used, left, over, absences } = n;
+  const at = typeof now === "number" && Number.isFinite(now) ? now : tsAt(today, 12, 0, c.timezone || coachTzOf(w));
+  const end = forfaitEndFor(w, c, at, left);
+  const endsAround = end ? end.date : null;
   const soon = forfaitSoon(left, endsAround === null ? 0 : diffDays(today, endsAround));
-  return { used, total, left, over, endsAround, soon };
+  return { used, total, left, over, absences, endsAround, endPlanned: !!(end && end.planned), soon };
 }
 
 /**
@@ -211,6 +218,38 @@ export function sessionsDone(w, from, to, clientId, withCoach = false) {
   }
   return n;
 }
+
+/**
+ * Invitations pas encore ouvertes, en une ligne, dite à part des chiffres du mois : « 1 invitation en attente ·
+ * 150 €/mois, comptée à l'arrivée de Nadia » ; plusieurs : montants regroupés par formule (« 300 €/mois et 450 € le
+ * forfait »). "" sans invitation.
+ * @param {InviteItem[]} invites
+ */
+export function invitesText(invites) {
+  const list = Array.isArray(invites) ? invites.filter(i => i && i.client) : [];
+  if (!list.length) return "";
+  const sum = (/** @type {string} */ f) => list.filter(i => i.formula === f && i.price).reduce((n, i) => n + cents(i.price), 0) / 100;
+  const count = (/** @type {string} */ f) => list.filter(i => i.formula === f && i.price).length;
+  const parts = [];
+  if (sum("mensuel") > 0) parts.push(`${eur(sum("mensuel"))}/mois`);
+  if (sum("forfait") > 0) parts.push(count("forfait") > 1 ? `${eur(sum("forfait"))} de forfaits` : `${eur(sum("forfait"))} le forfait`);
+  const seance = list.filter(i => i.formula === "seance" && i.price);
+  if (seance.length) parts.push(seance.length === 1 ? `${eur(/** @type {number} */ (seance[0].price))}/séance` : "à la séance");
+  const names = list.map(i => i.client.firstName || "").filter(Boolean);
+  const who = names.length === list.length && names.length <= 3 ? ` à l'arrivée de ${joinFr(names)}` : list.length > 1 ? " à chaque arrivée" : " à l'arrivée";
+  return `${plural(list.length, "invitation en attente", "invitations en attente")}${parts.length ? ` · ${joinFr(parts)}` : ""}, ${list.length > 1 ? "comptées" : "comptée"}${who}`;
+}
+
+/**
+ * Invitation pas encore ouverte, suivi pas terminé (K11) : rien n'est compté avant l'arrivée. Le même test dans
+ * Activité, la liste des élèves et Moi. @param {World} w @param {Client} c
+ */
+export const invitePending = (w, c) => c.status !== "termine" && awaitingInvite(c, daysOf(w, c.id));
+/**
+ * Élève actif : suivi en cours et arrivé (une invitation pas encore ouverte ne compte pas). Le même compte dans
+ * Activité (« Élèves actifs ») et dans Moi (« Coach · 18 élèves actifs »). @param {World} w @param {Client} c
+ */
+export const activeNowOf = (w, c) => (!c.status || c.status === "actif") && !invitePending(w, c);
 
 /** @param {string} a @param {string} b */
 const minKey = (a, b) => (a < b ? a : b);
@@ -243,11 +282,15 @@ export function activityOf(w, now) {
   const forfaits = [];
   /** @type {ClientRow[]} */
   const rows = [];
+  /** Invitations pas encore ouvertes : rien n'est compté avant l'arrivée, elles sont dites à part. @type {InviteItem[]} */
+  const invites = [];
 
   for (const c of clients) {
     const ctoday = todayOf(c, now);
     const pays = paymentsOf(c);
-    const active = !c.status || c.status === "actif";
+    // Invitation pas encore ouverte (K11), suivi pas terminé : ni élève actif, ni échéance attendue, avant l'arrivée.
+    const waiting = invitePending(w, c);
+    const active = activeNowOf(w, c);
     /** @type {LateItem[]} */
     const myLate = [];
     for (const p of pays) {
@@ -272,11 +315,11 @@ export function activityOf(w, now) {
         lateTotal += amount;
       }
     }
-    // Échéance connue dans le mois sans paiement enregistré (élève tout juste invité, mois suivant) : attendue.
+    // Échéance connue dans le mois sans paiement enregistré (mois suivant, élève tout juste arrivé) : attendue.
     const b = c.billing;
     if (active && b && b.formula !== "seance" && cents(b.price) > 0 && isKey(b.nextDue) && b.nextDue >= from && b.nextDue <= to
       && !pays.some(p => p.date === b.nextDue)) forecast += cents(b.price);
-    const forfait = forfaitOf(w, c, ctoday);
+    const forfait = forfaitOf(w, c, ctoday, now);
     const forfaitSoon = !!(active && forfait && forfait.soon);
     if (forfaitSoon && forfait) forfaits.push({ client: c, forfait });
     // Statut de la ligne : un retard prime ; sinon le dernier paiement échu, sinon le prochain.
@@ -285,16 +328,17 @@ export function activityOf(w, now) {
     const past = sorted.filter(p => p.date <= ctoday);
     const statusPayment = myLate.length ? myLate[0].payment : past.length ? past[past.length - 1] : sorted[0] || null;
     const owed = sorted.find(p => p.status !== "paye" && !isLate(p, ctoday)) || null;
+    const formula = b && ["mensuel", "forfait", "seance"].includes(b.formula) ? b.formula : null;
+    const price = b && typeof b.price === "number" && Number.isFinite(b.price) && b.price > 0 ? b.price : null;
+    if (waiting) invites.push({ client: c, formula, price });
     if (c.status !== "termine" || myLate.length || sorted.some(p => p.date.startsWith(`${year}-`) || (p.status === "paye" && paidDayOf(p).startsWith(`${year}-`)))) {
       rows.push({
-        client: c,
-        formula: b && ["mensuel", "forfait", "seance"].includes(b.formula) ? b.formula : null,
-        price: b && typeof b.price === "number" && Number.isFinite(b.price) && b.price > 0 ? b.price : null,
+        client: c, formula, price,
         // En pause ou terminé : rien n'est demandé, pas d'échéance affichée (la ligne dit la pause ou la fin).
         nextDue: active && b && isKey(b.nextDue) ? /** @type {string} */ (b.nextDue) : null,
         forfait, monthSessions: sessionsDone(w, from, today, c.id), late: myLate,
         status: statusPayment ? statusOf(statusPayment, ctoday) : null, statusPayment, forfaitSoon,
-        owed, lateSum: myLate.reduce((n, l) => n + cents(l.payment.amount), 0),
+        owed, lateSum: myLate.reduce((n, l) => n + cents(l.payment.amount), 0), waiting,
       });
     }
   }
@@ -302,7 +346,7 @@ export function activityOf(w, now) {
   forfaits.sort((x, y) => x.forfait.left - y.forfait.left || byName(x.client, y.client));
   rows.sort((x, y) => byName(x.client, y.client));
 
-  const activeNow = clients.filter(c => !c.status || c.status === "actif");
+  const activeNow = clients.filter(c => activeNowOf(w, c));
   // Élèves actifs à la même date le mois dernier : on ne connaît pas l'historique des pauses, seulement les arrivées.
   const activePrev = activeNow.filter(c => !isKey(c.since) || c.since <= prevTo).length;
   const expected = dueMonth + forecast;
@@ -325,8 +369,9 @@ export function activityOf(w, now) {
     paidMonth, paidPrev, expected, lateTotal,
     active: activeNow.length, activePrev,
     sessions: sessionsDone(w, from, today), sessionsPrev: sessionsDone(w, prevFrom, prevTo), sessionsWithMe: sessionsDone(w, from, today, undefined, true),
-    months, ytd, before, total, thresholds, late, forfaits, rows,
-    projection: projectionOf(paidByMonth, firstYm, ym, today, total, thresholds, Math.max(0, expected - lateTotal)),
+    months, ytd, before, total, thresholds, late, forfaits, rows, invites,
+    // « Si tout ce qui est attendu est payé » : l'attendu du mois entier, retards compris (la phrase le dit).
+    projection: projectionOf(paidByMonth, firstYm, ym, today, total, thresholds, expected),
   };
 }
 
@@ -343,11 +388,12 @@ export function revenueBefore(w, year) {
 /**
  * Rythme des derniers mois pleins notés dans l'app, et ce qu'il donne d'ici la fin de l'année (rien d'inventé :
  * null tant qu'il n'y a pas un mois plein de recul). Le mois en cours compte ce qui est déjà attendu (`pending` :
- * échéances connues, sans les retards) plutôt qu'un rythme : en décembre, la fin d'année vaut l'encaissé plus
- * l'attendu, jamais moins. Le rythme prend le relais pour les mois d'après. Les seuils repartent de zéro au 1er janvier.
+ * échéances connues, retards compris : « si tout ce qui est attendu est payé ») plutôt qu'un rythme : en décembre, la
+ * fin d'année vaut l'encaissé plus l'attendu, jamais moins. Le rythme prend le relais pour les mois d'après. Les seuils
+ * repartent de zéro au 1er janvier.
  * @param {Map<string, number>} paidByMonth centimes encaissés par mois @param {string} firstYm premier mois noté
  * @param {string} ym mois en cours @param {string} today @param {number} total centimes de l'année (avant + dans l'app)
- * @param {ThresholdState[]} thresholds @param {number} [pending] centimes attendus d'ici la fin du mois, retards exclus
+ * @param {ThresholdState[]} thresholds @param {number} [pending] centimes attendus d'ici la fin du mois, retards compris
  * @returns {Projection|null}
  */
 export function projectionOf(paidByMonth, firstYm, ym, today, total, thresholds, pending = 0) {

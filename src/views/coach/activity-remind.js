@@ -50,7 +50,7 @@ export function targetOfCard(w, card, now) {
     return p && p.status !== "paye" ? { kind: "paiement", client: c, payment: p, daysLate: daysLate(p, today) } : null;
   }
   if (card.ref.kind === "forfait") {
-    const f = forfaitOf(w, c, today);
+    const f = forfaitOf(w, c, today, now);
     return f ? { kind: "forfait", client: c, forfait: f } : null;
   }
   return null;

@@ -23,6 +23,8 @@ import { bilansReviewMinutes } from "./autopilot.js";
 import { isRecordSet } from "./progression.js";
 import { activeAlertsOf, alertTitle, alertWhy } from "./alerts.js";
 import { HEALTH_IDS, HEALTH_SHORT, needsClearance } from "../domain/health.js";
+import { forfaitUsage, forfaitUsedText, forfaitEndFor } from "./forfait.js";
+import { fmtShort } from "../lib/dates.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -47,8 +49,8 @@ const cut = (s, n) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
  */
 const card = (c, type, id, title, why, atTs, actions, ref) => ({ id, clientId: c.id, type, rank: RANK[type], title, why, at: atTs, actions, ref });
 
-/** Forfait « bientôt fini », même règle pour la file et l'écran Activité : au plus 3 séances restantes et fin estimée
- * dans les 14 jours (au rythme du programme). Terminé ou dépassé compte aussi. */
+/** Forfait « bientôt fini », même règle pour la file et l'écran Activité : au plus 3 séances restantes et fin dans les
+ * 14 jours (dernière séance prévue par l'agenda, sinon estimée : `forfaitEndFor`). Terminé ou dépassé compte aussi. */
 export const FORFAIT_SOON_LEFT = 3, FORFAIT_SOON_DAYS = 14;
 /** @param {number} left séances restantes (0 ou moins : terminé) @param {number} daysToEnd jours jusqu'à la fin estimée */
 export const forfaitSoon = (left, daysToEnd) => left <= 0 || (left <= FORFAIT_SOON_LEFT && daysToEnd <= FORFAIT_SOON_DAYS);
@@ -342,23 +344,24 @@ function cardsFor(world, c, now, msgsBy) {
   // ---------- 7. Activité : forfait qui se termine, terminé ou dépassé. Les séances faites au-delà du forfait sont dites
   // telles quelles (dues, jamais plafonnées). Terminé : autre carte que « bientôt fini » (un « Vu » sur l'une ne cache
   // pas l'autre) ; un renouvellement (nouveau `start`) en fait de nouvelles.
-  if (b && b.formula === "forfait" && isNum(b.sessionsTotal) && b.sessionsTotal > 0) {
-    const total = b.sessionsTotal;
-    const used = isNum(b.sessionsUsed) ? b.sessionsUsed : 0;
+  // Compte et fin du forfait : ceux de l'écran Activité et de la fiche (forfait.js). La fin vient de l'agenda quand il
+  // place la dernière séance (« Dernière séance prévue sam. 26 déc. »), sinon d'une estimation (« fin vers le … »).
+  const fu = forfaitUsage(b);
+  if (b && fu) {
+    const { total, used, over } = fu;
     const left = total - used;
-    const over = Math.max(0, -left);
-    const sc = scheduleOf(program);
-    const perWeek = Math.max(1, sc.mode === "fixe" ? sc.days.length : sc.perWeek || 2);
-    const end = shift(today, Math.max(0, Math.ceil((Math.max(0, left) / perWeek) * 7)));
+    const fe = forfaitEndFor(world, c, now, left);
+    const end = fe ? fe.date : today;
     if (forfaitSoon(left, gap(today, end))) {
-      const usedTxt = `${plural(used, "séance")} sur ${total} ${used > 1 || used === 0 ? "utilisées" : "utilisée"}`;
+      const counted = forfaitUsedText(fu);
+      const usedTxt = `${counted[0].toUpperCase()}${counted.slice(1)}`;
       const title = `Forfait ${deNom(first)} : ${left > 0 ? plural(left, "séance restante", "séances restantes") : over > 0 ? `${plural(over, "séance")} au-delà` : "terminé"}`;
-      const why = left > 0 ? `${usedTxt}. ${endDot(`À ce rythme, fin vers le ${fmtDM(end)}`)}`
-        : over > 0 ? `${used} séances faites pour un forfait de ${total} : ${plural(over, "séance")} au-delà du forfait, encore ${over > 1 ? "dues" : "due"}. Pense au renouvellement.`
+      const why = left > 0 ? `${usedTxt}. ${endDot(fe && fe.planned ? `Dernière séance prévue ${fmtShort(end)}` : `À ce rythme, fin vers le ${fmtDM(end)}`)}`
+        : over > 0 ? `${usedTxt} : ${plural(over, "séance")} au-delà du forfait, encore ${over > 1 ? "dues" : "due"}. Pense au renouvellement.`
         : `${usedTxt}. Pense au renouvellement.`;
       out.push(card(c, "activite", `c-act-forfait-${c.id}-${b.start}${left <= 0 ? "-fin" : ""}`, title, why, cap(at(today, 6, 0, tz)),
         [{ id: "renouveler", label: "Renouveler le forfait", primary: true }, { id: "relancer", label: "Préparer un rappel" }, { id: "vu", label: "Vu" }],
-        { kind: "forfait", remaining: Math.max(0, left), total, used, over, endsAround: end }));
+        { kind: "forfait", remaining: Math.max(0, left), total, used, over, absences: fu.absences, endsAround: end, endPlanned: !!(fe && fe.planned) }));
     }
   }
   return out;
