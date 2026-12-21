@@ -2736,6 +2736,21 @@ J("E15", "élève", "Arrêter son suivi avec Léa : continuer en solo avec tout 
     const st = await t.saved("demo", w => { const c = w.clients.find(x => x.id === "julie"); return c ? { status: c.status, by: c.endedBy } : null; });
     ok(st && st.status === "termine" && st.by === "eleve", `Julie côté coach : ${JSON.stringify(st)}`);
   });
+  await t.step("démo : Julie reste dans « Voir l'app de… » (Suivi terminé), son app montre la fin du suivi", async () => {
+    await t.go("#/coach");
+    await t.tap(/Démo/);
+    const s = await t.sheetOpen(/^Démo$/);
+    await t.tap(/App élève/, s);
+    const p = await t.sheetOpen(/Voir l'app de/);
+    const txt = await textOf(p);
+    ok(/Suivi terminé/.test(txt), "aucune rubrique « Suivi terminé » dans le choix de l'élève");
+    ok(/A arrêté son suivi le \d/.test(txt), "Julie n'est pas montrée avec la date d'arrêt de son suivi");
+    await t.shot("choix-eleve-termine");
+    await t.tap(/^Julie\b/, p);
+    await t.page.waitForFunction(() => location.hash.startsWith("#/eleve"), null, { timeout: 8000 }).catch(() => { throw new Check("pas d'ouverture de l'app de Julie"); });
+    await t.settle();
+    await t.see(/Ton suivi avec Léa est terminé/);
+  });
 });
 
 J("E16", "élève", "Exporter ses données (fichier lisible), puis les effacer : la démo repart de zéro", {}, async t => {

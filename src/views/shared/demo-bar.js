@@ -12,12 +12,15 @@ import { Icon } from "../../ui/icons.js";
 import { List, Row, Avatar, Badge, SectionHead, Notice } from "../../ui/components.js";
 import { useConfirm, useToast } from "../../ui/screen.js";
 import { haptic } from "../../lib/haptics.js";
+import { fmtDM } from "../../lib/dates.js";
+import { todayOf } from "../../engine/index.js";
 import { makeDemo } from "./spaces.js";
 import { PersonalizeSheet } from "./personalize.js";
 import { LiveControls, LivePill, liveStudent } from "./live-controls.js";
 import { useWindowWidth } from "./window.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
+/** @typedef {import("../../lib/types.js").Client} Client */
 
 const LEVEL = { essentiel: "Essentiel", complet: "Complet", expert: "Expert" };
 
@@ -105,17 +108,30 @@ export function pickStudent(id) {
   store.update("Changer d'élève", w => (w.me.clientId === id ? w : { ...w, me: { clientId: id } }), { undoable: false });
 }
 
+/** Sous-titre d'un élève dont le suivi est terminé. @param {Client} c */
+export function endedSub(c) {
+  const when = typeof c.endedAt === "number" ? ` le ${fmtDM(todayOf(c, c.endedAt))}` : "";
+  return c.endedBy === "eleve" ? `A arrêté son suivi${when}` : `Suivi terminé${when}`;
+}
+
 /** @param {{ open: boolean, onClose: () => void, onPick: (id: string) => void }} props */
 export function StudentPicker({ open, onClose, onPick }) {
   const w = useWorld();
-  const list = [...w.clients].filter(c => c.status !== "termine").sort((a, b) => a.firstName.localeCompare(b.firstName, "fr"));
+  const byName = (/** @type {Client} */ a, /** @type {Client} */ b) => a.firstName.localeCompare(b.firstName, "fr");
+  const list = w.clients.filter(c => c.status !== "termine").sort(byName);
+  // Suivis terminés : leur app montre la fin du suivi (continuer seul, exporter ses données). À part, en dernier.
+  const ended = w.clients.filter(c => c.status === "termine").sort(byName);
+  /** @param {Client} c @param {string} sub @param {any} right */
+  const row = (c, sub, right) => html`<${Row} key=${c.id} avatar=${html`<${Avatar} person=${c} />`} title=${`${c.firstName} ${c.lastName}`}
+    sub=${sub} selected=${c.id === w.me.clientId} right=${right} onClick=${() => { haptic("tick"); onPick(c.id); }} />`;
   return html`<${Sheet} open=${open} onClose=${onClose} title="Voir l'app de…">
     <${Notice} tone="info">Chaque élève voit l'app selon son niveau : Essentiel, Complet ou Expert.<//>
     <div class="mt12"><${List}>
-      ${list.map(c => html`<${Row} key=${c.id} avatar=${html`<${Avatar} person=${c} />`} title=${`${c.firstName} ${c.lastName}`}
-        sub=${c.goal?.label || ""} selected=${c.id === w.me.clientId}
-        right=${html`<${Badge} tone=${c.level === "expert" ? "accent" : c.level === "complet" ? "info" : "neutral"}>${LEVEL[c.level] || c.level}<//>`}
-        onClick=${() => { haptic("tick"); onPick(c.id); }} />`)}
+      ${list.map(c => row(c, c.goal?.label || "", html`<${Badge} tone=${c.level === "expert" ? "accent" : c.level === "complet" ? "info" : "neutral"}>${LEVEL[c.level] || c.level}<//>`))}
     <//></div>
+    ${ended.length > 0 && html`<div class="mt16">
+      <${SectionHead} title="Suivi terminé" />
+      <${List}>${ended.map(c => row(c, endedSub(c), html`<${Badge} tone="neutral">Terminé<//>`))}<//>
+    </div>`}
   <//>`;
 }
