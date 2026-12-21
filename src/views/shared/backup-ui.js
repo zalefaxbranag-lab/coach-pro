@@ -12,6 +12,7 @@ import { setBusy } from "../../lib/busy.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtLong } from "../../lib/dates.js";
 import { plural } from "../../lib/format.js";
+import { deNom } from "../../engine/words.js";
 import { Button, Notice, ProgressBar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { Sheet } from "../../ui/sheet.js";
@@ -144,7 +145,7 @@ export function PhotosSheet({ list, onClose }) {
 /** Une sauvegarde du mode solo, ou le suivi complet (« Tout enregistrer », pour l'app de l'icône) qui en contient un. @type {BackupKind} */
 const SOLO = {
   check: raw => validateSoloBackup(raw && raw.format === "elan1-transfert" && raw.worlds && raw.worlds.solo ? { format: "elan1-solo", exporteLe: raw.at, world: raw.worlds.solo } : raw),
-  say: r => `Sauvegarde de ${r.firstName}${r.savedAt ? ` du ${fmtLong(r.savedAt)}` : ""}${NB}: ${plural(r.days, "journée notée", "journées notées")}, ${plural(r.sessions, "séance faite", "séances faites")}`,
+  say: r => `Sauvegarde ${deNom(r.firstName)}${r.savedAt ? ` du ${fmtLong(r.savedAt)}` : ""}${NB}: ${plural(r.days, "journée notée", "journées notées")}, ${plural(r.sessions, "séance faite", "séances faites")}`,
   tail: "Elle remplace tout ce qui est sur ce téléphone.",
   note: true,
 };

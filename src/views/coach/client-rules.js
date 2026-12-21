@@ -63,7 +63,7 @@ export function ClientRulesCard({ w, client }) {
             onChange=${(/** @type {number|null} */ v) => {
               if (v == null || Math.round(v) === r.painThreshold) return;
               const n = Math.round(v);
-              change({ painThreshold: val("painThreshold", n) }, n === base.painThreshold ? `Seuil de ${first} : ${n}/10, comme tes règles.` : `Seuil de douleur de ${first} : ${n}/10.`);
+              change({ painThreshold: val("painThreshold", n) }, n === base.painThreshold ? `Seuil ${E.deNom(first)} : ${n}/10, comme tes règles.` : `Seuil de douleur ${E.deNom(first)} : ${n}/10.`);
             }} />
         </div>
         <p class="small cc-rule-text" aria-live="polite">${t.pain}</p>
@@ -73,14 +73,14 @@ export function ClientRulesCard({ w, client }) {
         <${Segmented} label=${`Montée des charges pour ${first}`} value=${r.autoProgression}
           options=${[{ value: true, label: "Automatique" }, { value: false, label: "Mon accord" }]}
           onChange=${(/** @type {boolean} */ v) => change({ autoProgression: val("autoProgression", v) },
-            v ? `Les hausses de charge de ${first} s'appliquent seules.` : `Les hausses de charge de ${first} te seront proposées.`)} />
+            v ? `Les hausses de charge ${E.deNom(first)} s'appliquent seules.` : `Les hausses de charge ${E.deNom(first)} te seront proposées.`)} />
         <p class="small cc-rule-text" aria-live="polite">${t.auto}</p>
       </div>
       <div class="cc-rule">
         <div class="strong">Séance manquée</div>
         <${Segmented} label=${`Séance manquée pour ${first}`} value=${r.missed}
           options=${[{ value: "decaler", label: "Décaler" }, { value: "sauter", label: "Sauter" }, { value: "rattraper_weekend", label: "Rattraper" }]}
-          onChange=${(/** @type {CoachRules['missed']} */ v) => change({ missed: val("missed", v) }, `Séance manquée de ${first} : ${MISSED_LBL[v]}.`)} />
+          onChange=${(/** @type {CoachRules['missed']} */ v) => change({ missed: val("missed", v) }, `Séance manquée ${E.deNom(first)} : ${MISSED_LBL[v]}.`)} />
         <p class="small cc-rule-text" aria-live="polite">${t.missed}</p>
       </div>
     </div>

@@ -107,11 +107,12 @@ export function isSeverePain(score, note) {
 /**
  * Ce qu'il faut faire après une douleur (textes fixes, prudents, jamais générés), selon l'endroit : une jambe ou un bras se
  * met au froid et au repos, pas une tête ni un dos (VE-14). `do` : la conduite en une phrase après une douleur forte ;
- * `steps` : les gestes, pour les écrans ; `watch` : ce qui doit alerter après une douleur moins forte, et quoi faire sinon.
- * @typedef {{ do:string, steps:readonly string[], watch:string }} PainAdvice
+ * `steps` : les gestes, pour les écrans ; `watch` : ce qui doit alerter après une douleur moins forte, et quoi faire sinon ;
+ * `told` : la même conduite, redite au coach (« L'app lui a dit : … »), `when` : « aujourd'hui », « le jour même ».
+ * @typedef {{ do:string, steps:readonly string[], watch:string, told:(when:string) => string }} PainAdvice
  */
-/** @param {string} lost « t'appuyer dessus », « t'en servir » @returns {PainAdvice} */
-const limb = lost => ({
+/** @param {string} lost « t'appuyer dessus », « t'en servir » @param {string} unable la même chose, dite au coach @returns {PainAdvice} */
+const limb = (lost, unable) => ({
   do: `Mets la zone au repos, avec du froid. Si ça gonfle, si ça bloque, si ça a craqué ou si tu ne peux plus ${lost} : fais-toi examiner aujourd'hui.`,
   steps: Object.freeze([
     "Arrête l'effort et mets la zone au repos.",
@@ -120,8 +121,9 @@ const limb = lost => ({
     "Douleur insupportable ou membre déformé : appelle le 15.",
   ]),
   watch: `Arrête et fais-toi examiner si la douleur augmente, si ça gonfle, si ça bloque ou si tu ne peux plus ${lost}. Sinon : ménage la zone, et on refait le point demain.`,
+  told: when => `repos, froid, et se faire examiner ${when} si ça gonfle, bloque, a craqué ou ${unable}`,
 });
-const LEG = limb("t'appuyer dessus"), ARM = limb("t'en servir");
+const LEG = limb("t'appuyer dessus", "ne porte plus"), ARM = limb("t'en servir", "ne bouge plus normalement");
 /** @type {PainAdvice} */
 const BACK = {
   do: "Repose-toi dans la position qui te soulage, sans rien porter. Si la douleur descend dans un bras ou une jambe, si tu perds de la force ou des sensations, ou si elle ne se calme pas : fais-toi examiner aujourd'hui.",
@@ -132,6 +134,7 @@ const BACK = {
     "Du mal à marcher ou à uriner, de la fièvre, ou une douleur insupportable : appelle le 15.",
   ]),
   watch: "Arrête et fais-toi examiner si la douleur augmente, si elle descend dans un bras ou une jambe, ou si tu perds de la force. Sinon : ménage la zone, et on refait le point demain.",
+  told: when => `repos, sans rien porter, et se faire examiner ${when} si la douleur descend dans un bras ou une jambe, si la force baisse ou si rien ne se calme`,
 };
 /** @type {PainAdvice} */
 const BELLY = {
@@ -142,6 +145,7 @@ const BELLY = {
     "Douleur insupportable, ou tu ne tiens pas debout : appelle le 15.",
   ]),
   watch: "Arrête et fais-toi examiner si la douleur augmente, si ton ventre devient dur, si tu vomis ou si tu as de la fièvre. Sinon : ménage la zone, et on refait le point demain.",
+  told: when => `repos, et se faire examiner ${when} si le ventre est dur, en cas de vomissements ou de fièvre, ou si rien ne se calme`,
 };
 /** @type {PainAdvice} */
 const HEAD = {
@@ -153,6 +157,7 @@ const HEAD = {
     "Elle ne passe pas : vois un médecin aujourd'hui.",
   ]),
   watch: "Arrête l'effort si elle augmente. Soudaine et très forte, après un choc, ou avec de la fièvre, des vomissements, la nuque raide, du mal à voir ou à parler : appelle le 15. Sinon : repose-toi, bois de l'eau, et on refait le point demain.",
+  told: when => `repos au calme ; le 15 si la douleur est soudaine et très forte, après un choc, avec de la fièvre, des vomissements ou la nuque raide ; sinon un médecin ${when} si elle ne passe pas`,
 };
 /** @type {Record<string, PainAdvice>} */
 const ADVICE = { tete: HEAD, nuque: BACK, haut_dos: BACK, bas_dos: BACK, abdos: BELLY, epaule: ARM, coude: ARM, poignet: ARM };

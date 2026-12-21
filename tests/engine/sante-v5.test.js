@@ -392,12 +392,16 @@ test("VE-01 : deux douleurs fortes, chacune sa question ; un malaise de vendredi
 /* ═════════════ VE-14 : la tête, la dictée, les phrases ═════════════ */
 
 test("VE-14 : la tête a sa propre conduite, jamais « t'appuyer dessus », « froid » ni « zone peu sollicitée »", () => {
-  const all = (/** @type {string} */ z) => { const a = E.painAdvice(z); return [a.do, a.watch, ...a.steps].join(" "); };
+  const all = (/** @type {string} */ z) => { const a = E.painAdvice(z); return [a.do, a.watch, a.told("aujourd'hui"), ...a.steps].join(" "); };
   assert.doesNotMatch(all("tete"), /appuyer dessus|froid|glace|la zone|surélève/i);
   assert.match(all("tete"), /appelle le 15/);
   for (const z of ["epaule", "coude", "poignet", "nuque", "haut_dos", "bas_dos", "abdos"]) assert.doesNotMatch(all(z), /appuyer dessus/, z);
   assert.match(all("genou"), /t'appuyer dessus/);
   for (const z of ZONE_IDS) assert.doesNotMatch(all(z), /\b(?:traiter|soigner|guérir|rééducation|diagnostic|thérapie|patient|ordonnance|prescription)\b/i, z);
+  // Ce que la carte redit au coach est ce que l'app a dit : pas de « froid » ni « ne porte plus » pour une tête.
+  const card = E.queue(E.saveReadiness(world(), { clientId: ID, sleep: 3, energy: 3, pain: { zone: "tete", score: 9 } }, T(MON, 8)), T(MON, 9)).find(c => c.type === "securite");
+  assert.match(JSON.stringify(card), /L'app lui a dit : repos au calme ; le 15 si/);
+  assert.doesNotMatch(JSON.stringify(card), /froid|porte plus/);
   const head = (/** @type {number} */ score) => plan(E.saveReadiness(world(), { clientId: ID, sleep: 3, energy: 3, pain: { zone: "tete", score } }, T(MON, 8)), T(MON, 9));
   assert.equal(head(2).mode, "normale");
   assert.equal(head(4).mode, "prudente");
@@ -435,6 +439,14 @@ test("VE-14 : la dictée lit toutes les zones d'une phrase, et ne perd rien en s
     ["mal au genou en descendant les escaliers 6/10", "genou 6"],
     ["j'avais mal au genou hier mais plus maintenant", ""],
     ["j'ai plus mal au genou", ""],
+    ["je n'ai plus du tout mal au dos", ""],
+    ["je ne me suis pas fait mal au genou", ""],
+    // « Plus » dans l'autre sens : davantage.
+    ["j'ai encore plus mal au genou 8 sur 10", "genou 8"],
+    ["j'ai plus mal au genou qu'hier, 7/10", "genou 7"],
+    ["mon genou me fait de plus en plus mal", "genou ?"],
+    ["j'ai plus mal au dos que mercredi", "bas_dos ?"],
+    ["genou encore douloureux 4/10", "genou 4"],
     ["pas de douleur au dos", ""],
     ["mon genou ne me fait plus mal", ""],
     ["séance dos 8/10", ""],

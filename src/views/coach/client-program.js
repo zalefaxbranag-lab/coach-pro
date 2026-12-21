@@ -81,7 +81,7 @@ export function comebackNote(w, client, now) {
   const first = client.firstName || "ton élève";
   const cut = Math.round(repriseCut(r.days) * 100);
   const head = r.back < today ? `${first} a repris après ${breakSaid(r)} : cette première semaine est allégée`
-    : `Au retour de ${first}, après ${breakSaid(r)}, la première semaine est allégée`;
+    : `Au retour ${deNom(first)}, après ${breakSaid(r)}, la première semaine est allégée`;
   return `${head} (une série de moins, des charges environ ${cut} % plus basses). Elles remontent ensuite de séance en séance. Pour en choisir d'autres, touche « Modifier pour ${first} ».`;
 }
 

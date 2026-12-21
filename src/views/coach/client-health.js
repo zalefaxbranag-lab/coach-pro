@@ -9,7 +9,7 @@ import { html, useMemo } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtShort, fmtLong, fmtDM, dayKey, addDays } from "../../lib/dates.js";
-import { ackHealth, clearHealth, daysOf, coachPainDays, todayOf, tzOf, painListOf, painsNow, isSeverePain, rulesOf, clearanceWait, physicalAlertsOf, alertWhat, stoppedToday } from "../../engine/index.js";
+import { ackHealth, clearHealth, daysOf, coachPainDays, todayOf, tzOf, painListOf, painsNow, isSeverePain, rulesOf, clearanceWait, physicalAlertsOf, alertWhat, stoppedToday, deNom } from "../../engine/index.js";
 import { HEALTH_QUESTIONS, HEALTH_SHORT, clearanceIds, jointWhere, talkPending, JOINT_ID } from "../../domain/health.js";
 import { zoneLabel } from "../../domain/zones.js";
 import { Button, Notice, Check, Status } from "../../ui/components.js";
@@ -82,7 +82,7 @@ export function HealthSection({ w, client, now }) {
   ].filter(Boolean).join(" ") : "";
   const clear = async () => {
     const soon = stoppedToday(store.get(), client, Date.now()) ? " dès demain" : "";
-    const ok = await confirm({ title: `Feu vert médical de ${first} reçu\u00a0?`,
+    const ok = await confirm({ title: `Feu vert médical ${deNom(first)} reçu\u00a0?`,
       text: `Ses séances redeviennent normales${soon} et ${first} le voit dans son fil.`, confirmLabel: "Feu vert reçu", cancelLabel: "Pas encore" });
     if (!ok) return;
     const t = Date.now();

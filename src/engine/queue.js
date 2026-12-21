@@ -14,7 +14,7 @@ import { eur, plural, joinFr, cap as capFirst } from "../lib/format.js";
 import { fmtKg, num } from "./util.js";
 import { hash } from "../lib/rng.js";
 import { scheduleOf, progressOf } from "./agenda.js";
-import { zoneAu, zoneLe } from "./readiness.js";
+import { zoneAu, zoneLe, painAdvice } from "./readiness.js";
 import { openLog } from "./util.js";
 import { rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, coachTzOf, at, shift, gap, dn, kn, logsOf, setsOf, countsForAgenda, isNum, isKey, variant, dayKeyOf, endDot, replyHoursOf, awaitingInvite, dayWord } from "./util.js";
 import { getExercise } from "../domain/exercises.js";
@@ -105,7 +105,7 @@ function painCard(world, c, now, p) {
   const stopped = logs.some(l => l.stopReason === "douleur");
   const said = [];
   if (severe) {
-    said.push(`Douleur forte signalée ${(p.note.during || stopped) && isToday ? "pendant la séance" : `${whenTxt(p.note.at, now, tz)}${p.note.during || stopped ? ", pendant la séance" : ""}`} : ${stopped ? "séance arrêtée, aucun exercice remplacé" : `pas ${logs.some(countsForAgenda) ? "d'autre séance" : "de séance"} ${isToday ? "aujourd'hui" : "ce jour-là"}`}. L'app lui a dit : repos, froid, et se faire examiner ${isToday ? "aujourd'hui" : "le jour même"} si ça gonfle, bloque, a craqué ou ne porte plus.`);
+    said.push(`Douleur forte signalée ${(p.note.during || stopped) && isToday ? "pendant la séance" : `${whenTxt(p.note.at, now, tz)}${p.note.during || stopped ? ", pendant la séance" : ""}`} : ${stopped ? "séance arrêtée, aucun exercice remplacé" : `pas ${logs.some(countsForAgenda) ? "d'autre séance" : "de séance"} ${isToday ? "aujourd'hui" : "ce jour-là"}`}. L'app lui a dit : ${painAdvice(zone).told(isToday ? "aujourd'hui" : "le jour même")}.`);
   } else if (p.note.signal) {
     // Seuil de douleur propre à cet élève (CP-31) : la carte le dit, pour que le coach sache quelle règle a joué.
     const own = R.painThreshold !== rulesOf(world).painThreshold, over = score > R.painThreshold;
@@ -304,7 +304,7 @@ function cardsFor(world, c, now, msgsBy) {
     const m = freshCheckin(world, chk, now).metrics || /** @type {any} */ ({});
     const bits = [];
     if (isNum(m.planned) && m.planned > 0) bits.push(doneOf(m.done, m.planned));
-    else if (isNum(m.done)) bits.push(plural(m.done, "séance"));
+    else if (isNum(m.done)) bits.push(m.done > 0 ? plural(m.done, "séance") : "aucune séance");
     if (isNum(m.weightAvg) && isNum(m.weightPrevAvg)) { const d = Math.round((m.weightAvg - m.weightPrevAvg) * 10) / 10; bits.push(`poids ${d > 0 ? "+" : d < 0 ? "−" : "±"}${num(Math.abs(d), 1)} kg`); }
     if (Array.isArray(m.prs) && m.prs.length) bits.push(plural(m.prs.length, "record"));
     const nProp = arr(chk.proposals).filter(id => props.some(d => d.id === id)).length;

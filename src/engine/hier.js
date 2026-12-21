@@ -19,7 +19,7 @@ import { fmtLong } from "../lib/dates.js";
 import { startSession, logSet, logSets, updateSet, removeSet, finishSession, logWeight, logMeal, removeMeal, setHabit } from "./commands.js";
 import { todayFor, lastActivity, logSetCounts, setsWords, warmWord } from "./session.js";
 import { recordsOfSets, recordsSentence } from "./records.js";
-import { effortWordLow } from "./words.js";
+import { effortWordLow, deNom } from "./words.js";
 import { painListOf, isSeverePain, zoneAu } from "./readiness.js";
 import { withPains } from "./hurt.js";
 import { rapidLoss } from "./metrics.js";
@@ -441,7 +441,7 @@ export const reportPastPain = safe((w, a, now) => {
   let n = setDay(w, c.id, a.date, d => ({ ...d, readiness: next }));
   const severe = isSeverePain(one.score, note || (cur && cur.note));
   if (score >= rulesOf(w, c.id).painThreshold || severe) {
-    const text = `${severe ? "Douleur forte" : "Douleur"} ${zoneAu(a.zone)} (${one.score}/10) signalée pour ${fmtLong(a.date)}.${note ? ` Note de ${c.firstName} : « ${note} »` : ""}`;
+    const text = `${severe ? "Douleur forte" : "Douleur"} ${zoneAu(a.zone)} (${one.score}/10) signalée pour ${fmtLong(a.date)}.${note ? ` Note ${deNom(c.firstName)} : « ${note} »` : ""}`;
     n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text, ref: { type: "alerte", id: `pain_${a.date}_${a.zone}`, label: `Douleur ${zoneAu(a.zone)}` } }, now);
   }
   return back(w, n, c, a.date, now);

@@ -9,6 +9,7 @@ import { Sheet } from "../../ui/sheet.js";
 import { logError } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { APP_NAME } from "../../config.js";
+import { deNom } from "../../engine/words.js";
 import { makeTransfer, readPasted, applyTransfer, fileCounts, readFile, transferFile, transferFileName, MAX_PASTE } from "./transfer.js";
 import { BackupError, yourMedia } from "./backup-file.js";
 import { SaveSheet } from "./backup-ui.js";
@@ -77,7 +78,7 @@ export function CopySuivi() {
 
 /** Ce que le suivi collé ramène, en une phrase. @param {import("./transfer.js").TransferWho} w */
 function suiviWords(w) {
-  const who = w.first ? `Le suivi de ${w.first}` : "Ton suivi";
+  const who = w.first ? `Le suivi ${deNom(w.first)}` : "Ton suivi";
   const days = w.days > 0 ? `${NB}: ${w.days} jour${w.days > 1 ? "s" : ""} noté${w.days > 1 ? "s" : ""}` : "";
   return `${who}${w.coach ? `, avec ${w.coach}` : ""}${days}.`;
 }
@@ -170,7 +171,7 @@ export function PasteSheet({ open, onClose, stored = [] }) {
       <${Button} kind="ghost" block disabled=${busy} onClick=${() => setRes(null)}>Ce n'est pas le mien<//>
     </div>`}
     ${res && res.kind === "lien" && html`<div class="stack" style="--gap:12px">
-      <${Notice} tone="ok" icon="circle-check" title=${res.coach ? `Le lien de ${res.coach}` : "Le lien de ton coach"}>
+      <${Notice} tone="ok" icon="circle-check" title=${res.coach ? `Le lien ${deNom(res.coach)}` : "Le lien de ton coach"}>
         Quelques questions, 2 minutes, pas plus. Tout restera dans cette app.<//>
       <${Button} kind="primary" size="l" block icon="arrow-right" onClick=${go}>Commencer<//>
       <${Button} kind="ghost" block onClick=${() => setRes(null)}>Coller autre chose<//>

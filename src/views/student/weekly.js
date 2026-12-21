@@ -198,7 +198,7 @@ function Weekly({ base, coach, c, today, now, week, chk, m, records, nextDue, do
           <div class="h3">${reach ? "Envoyé." : "C'est gardé."}</div>
           <div class="sub">${line ? line.text : coach ? notReceivedLine(store.get(), coachName) : "Ton bilan est gardé dans tes progrès."}</div>
           ${line && line.when && html`<div class="xs muted">${line.when}</div>`}
-          ${reach && line && line.waiting && html`<div class="mt4"><${Status} tone="info" icon="clock" label=${`En attente de ${coachName}`} /></div>`}
+          ${reach && line && line.waiting && html`<div class="mt4"><${Status} tone="info" icon="clock" label=${`En attente ${E.deNom(coachName)}`} /></div>`}
           ${line && line.write && html`<div class="mt8"><${Button} kind="secondary" icon="message-circle" onClick=${() => nav.go(`${base}/fil`)}>Écrire à ${coachName}<//></div>`}
         </div>
       </div>

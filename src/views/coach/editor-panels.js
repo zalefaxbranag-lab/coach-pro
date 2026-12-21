@@ -350,9 +350,9 @@ export function nextLoadHint(it, who, hand) {
   const kg = typeof it.kg === "number" ? it.kg : null, pct = typeof it.pct === "number" ? it.pct : null;
   if (kg === (cur.kg ?? null) && pct === (cur.pct ?? null)) {
     if (pct !== null) return "";
-    if (cur.kg === null || cur.kg === undefined) return cur.chosen ? `Sans charge à la prochaine séance de ${who}, comme tu l'as choisi. Ensuite, sa progression repartira de ce que ${who} aura fait.` : "";
-    return cur.chosen ? `Charge que tu as choisie pour la prochaine séance de ${who}. Ensuite, sa progression repartira de ce que ${who} aura fait.`
-      : `Charge de la prochaine séance de ${who}, d'après sa progression.`;
+    if (cur.kg === null || cur.kg === undefined) return cur.chosen ? `Sans charge à la prochaine séance ${deNom(who)}, comme tu l'as choisi. Ensuite, sa progression repartira de ce que ${who} aura fait.` : "";
+    return cur.chosen ? `Charge que tu as choisie pour la prochaine séance ${deNom(who)}. Ensuite, sa progression repartira de ce que ${who} aura fait.`
+      : `Charge de la prochaine séance ${deNom(who)}, d'après sa progression.`;
   }
   if (pct !== null && kg === null) return ""; // les kilos d'un « % du max » : `pctHint`
   const from = typeof cur.kg === "number" && cur.kg > 0 ? cur.kg : cur.of ? cur.of.kg : 0;
@@ -386,8 +386,8 @@ export function nextSecHint(it, who) {
   const cur = it.cur;
   if (!who || !cur || !("sec" in cur) || typeof cur.sec !== "number") return "";
   if (it.sec === cur.sec) {
-    return cur.chosen ? `Durée que tu as choisie pour la prochaine séance de ${who}. Ensuite, sa progression repartira du temps tenu.`
-      : `Durée de la prochaine séance de ${who}, d'après sa progression.`;
+    return cur.chosen ? `Durée que tu as choisie pour la prochaine séance ${deNom(who)}. Ensuite, sa progression repartira du temps tenu.`
+      : `Durée de la prochaine séance ${deNom(who)}, d'après sa progression.`;
   }
   if (typeof it.sec !== "number") return "";
   return `${who} tiendra ${fmtSec(it.sec)} à sa prochaine séance, au lieu de ${fmtSec(cur.sec)}. Ensuite, sa progression repartira du temps tenu.`;

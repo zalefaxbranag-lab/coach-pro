@@ -30,9 +30,16 @@ const ZONE = ZONE_WORDS.map(([, re]) => re).join("|");
 /** @param {string} words */
 export const zoneOf = words => ZONE_WORDS.find(([, re]) => new RegExp(`^(?:${re})$`).test(words))?.[0];
 
-const NEG_BEFORE = /(?:^|[\s|])(?:pas|plus|aucune?|sans|jamais|ni)(?: (?:du tout|trop|tres|vraiment|eu|de|d'|d))*\s*$/;
+const NEG_BEFORE = /(?:^|[\s|])(?:pas|plus|aucune?|sans|jamais|ni)(?: (?:du tout|trop|tres|vraiment|eu|fait|de|d'|d))*\s*$/;
 /** Le mot en `index` est-il nié juste avant (« pas », « plus », « aucune ») ? @param {string} s @param {number} index */
 export const negated = (s, index) => NEG_BEFORE.test(s.slice(Math.max(0, index - 24), index).replace(/\|/g, " "));
+
+/** « encore plus mal », « de plus en plus », « beaucoup plus » : davantage, jamais « plus du tout ». */
+const MORE_PAIN = /\b(?:encore|beaucoup|bien|nettement|vraiment|tellement|un peu|de plus en) plus ?$/;
+/** « plus mal qu'hier », « plus mal au dos que mercredi » : une comparaison. */
+const THAN = /^[^|]{0,30}?\bqu(?:e\b|')/;
+/** « je n'ai plus mal », « il ne me fait plus mal » : une vraie négation. */
+const NOT = /(?:^|[\s|])(?:ne |n')[a-z' ]{0,16}$/;
 
 /** Ponctuation → « | », virgule décimale gardée (« 7,5 »), même longueur. @param {string} n texte normalisé */
 export const splitText = n => n.replace(/(\d),(?=\d)/g, "$1.").replace(/[\n;!?]|\.(?!\d)|,/g, "|");
@@ -60,7 +67,7 @@ const PAIN_THEN_ZONE = String.raw`(?:(?:un peu |tres |trop |grave |super |vraime
 /** Un geste qui blesse, puis la zone : « je me suis tordu la cheville », « bloqué le dos ». */
 const HURT_ZONE = String.raw`(?:(?:je )?me suis (?:encore |bien |un peu |legerement )?)?(?:tordu|cogne|coince|bloque|foule|claque|dechire|blesse|froisse|luxe|deboite|pete)(?:e|es|s)? ${PREP}?${BOTH}(${ZONE})\b`;
 /** La zone d'abord : « mon genou me fait mal », « le dos bloqué », « genou qui craque ». */
-const ZONE_HURTS = String.raw`(?:(?:mon|ma|mes|le|la|les|l')\s?)?${BOTH}(${ZONE})\b${SIDE}(?: qui)?(?: (?:me |m')?(?:fait|fais|font|faisait|faisaient|fesait)((?: [a-z]+){0,2}) mal\b| (?:est |sont |etait |etaient )?(?:tres |un peu |trop |tout |toute )?(?:douloureux|douloureuses?|bloquee?s?|coincee?s?|gonflee?s?|enflee?s?)\b| (?:me |m')(?:lance|lancent|tire|tirent|tiraille|tiraillent|brule|brulent|gene|genent)\b| (?:qui )?(?:craque|craquent|coince|coincent|lance|tiraille|gonfle|enfle)\b)`;
+const ZONE_HURTS = String.raw`(?:(?:mon|ma|mes|le|la|les|l')\s?)?${BOTH}(${ZONE})\b${SIDE}(?: qui)?(?: (?:me |m')?(?:fait|fais|font|faisait|faisaient|fesait)((?: [a-z]+){0,4}) mal\b| (?:est |sont |etait |etaient )?((?:tres |un peu |trop |tout |toute |encore |toujours |assez |vraiment |pas |(?:encore |beaucoup |bien |de plus en )?plus )?)(?:douloureux|douloureuses?|bloquee?s?|coincee?s?|gonflee?s?|enflee?s?)\b| (?:me |m')(?:lance|lancent|tire|tirent|tiraille|tiraillent|brule|brulent|gene|genent)\b| (?:qui )?(?:craque|craquent|coince|coincent|lance|tiraille|gonfle|enfle)\b)`;
 /** La zone et sa note, en début de phrase : « genou 9 sur 10 ». Pas « mollets 3/10 » (trois séries de 10 ?). */
 const ZONE_SCORE = String.raw`(?:(?:mon|ma|le|la|l'|au|a la|a l')\s?)?(genou|rotule|bas du dos|haut du dos|lombaires|dos|epaule|coude|poignet|hanche|cheville|talon|pied|nuque|cou|tete)\b${SIDE}(?: ?:)?(?: a)? (?=${SCORE})`;
 /** Début de phrase : rien que des petits mots avant la zone. */
@@ -77,7 +84,7 @@ const MORE = new RegExp(String.raw`^ ?(?:\|? ?(?:et|puis|aussi|ainsi que|mais au
  * Circonstances, jusqu'à la fin du morceau (« en descendant les escaliers », « quand je cours », « depuis lundi »), au plus
  * une virgule avant : elles restent dans les mots de la douleur.
  */
-export const CIRC = /^(?: ?\|)? ?(?:(?:surtout|seulement|uniquement|toujours|encore|un peu) )?(?:en|quand|lorsque|lorsqu'|pendant|depuis|apres|avant|au|aux|a la|a l'|dans|sur|des que|a chaque|chaque fois|le matin|le soir|la nuit|ce matin|ce soir|cette nuit|hier|si)\b[^|\d]{0,80}(?=\||$)/;
+export const CIRC = /^(?: ?\|)? ?(?:(?:surtout|seulement|uniquement|toujours|encore|un peu) )?(?:en|quand|lorsque|lorsqu'|pendant|depuis|apres|avant|au|aux|a la|a l'|dans|sur|des que|que|qu'|a chaque|chaque fois|le matin|le soir|la nuit|ce matin|ce soir|cette nuit|hier|si)\b[^|\d]{0,80}(?=\||$)/;
 /** Ce qui s'est passé (« ça a craqué », « ça gonfle ») : gardé avec la douleur, un signe de blessure change tout. */
 const SIGN = /^(?: ?\|)? ?(?:(?:et|mais) )?(?:ca|c'est|j'ai entendu|j'ai senti|il|elle)(?: [a-z']+){0,3} (?:craqu\w*|crac|gonfl\w*|bloqu\w*|coinc\w*|claqu\w*|lach\w*|enfl\w*|dechir\w*)\b[^|\d]{0,40}(?=\||$)/;
 /** « … tous les deux », « … partout » : fin de phrase sans information. */
@@ -102,14 +109,20 @@ export function readPains(s) {
   /** @type {RegExpExecArray|null} */
   let m;
   while ((m = HEADS.exec(s)) !== null) {
-    const start = m.index;
-    const [, early, z1, z2, z3, between, z4] = m;
-    const direct = !!z4;
-    if (negated(s, start) || /\b(?:pas|plus|jamais|aucune?)\b/.test(between || "")) continue;
+    const [, early, z1, z2, z3, between, how, z4] = m;
+    const direct = !!z4, lead = s.slice(Math.max(0, m.index - 24), m.index);
+    // « Plus mal » se lit dans les deux sens : davantage (« encore plus mal », « plus mal qu'hier », « plus mal au genou 7/10 »)
+    // ou plus du tout (« je n'ai plus mal »). Sans rien pour trancher, la douleur n'est pas notée, et l'aperçu dit « pas compris ».
+    const before = z3 ? `${between || ""}${how || ""}` : lead;
+    const told = z3 ? /\b(?:pas|plus|jamais|aucune?)\b/.test(before) : negated(s, m.index);
+    if (z3 ? negated(s, m.index) : told && NOT.test(lead.replace(/(?:pas|plus|jamais) ?$/, ""))) continue;
+    const worse = told && (MORE_PAIN.exec(before) || (THAN.test(s.slice(m.index + m[0].length)) && /\bplus ?$/.exec(before)));
+    // Ses mots partent avec la douleur : « de plus en plus mal au dos ».
+    const start = worse && !z3 ? m.index - (before.length - worse.index) : m.index;
     if (direct && !LEAD.test(s.slice(s.lastIndexOf("|", start) + 1, start))) continue;
     const zone = zoneOf(z1 || z2 || z3 || z4);
     if (!zone) continue;
-    let pos = start + m[0].length;
+    let pos = m.index + m[0].length;
     const side = new RegExp(`^${SIDE}`).exec(s.slice(pos));
     if (side && !z3 && !direct) pos += side[0].length;
     /** @type {PainItem[]} */
@@ -131,6 +144,7 @@ export function readPains(s) {
       // Jamais la note d'une autre douleur, plus loin dans la phrase.
       if (later && !new RegExp(`\\b(?:${ZONE})\\b`).test(later[0])) { last.score = scoreOf(later[1]); pos += later[0].length; last.end = pos; }
     }
+    if (told && !worse && !items.some(x => x.score)) { HEADS.lastIndex = m.index + m[0].length; continue; }
     for (let i = items.length - 2; i >= 0; i--) if (items[i].score === undefined) { if (items[i + 1].score === undefined) break; items[i].score = items[i + 1].score; }
     for (const re of [ALL, CIRC, SIGN]) { const x = re.exec(s.slice(pos)); if (x) pos += x[0].length; }
     if (last.score === undefined && GONE.test(s.slice(start, Math.max(pos, s.indexOf("|", pos) < 0 ? s.length : s.indexOf("|", pos))))) for (const x of items) x.gone = true;

@@ -311,7 +311,7 @@ export function appliedText(preview, ids, word) {
     return later ? `Appliqué au prochain programme ${who}.` : `Appliqué au programme ${who}. Effet à sa prochaine séance.`;
   }
   const who = studentsLabel(chosen.length, word);
-  if (later === chosen.length) return `Appliqué au prochain programme de ${who}.`;
+  if (later === chosen.length) return `Appliqué au prochain programme ${deNom(who)}.`;
   return `Appliqué à ${who}. Effet à leur prochaine séance${later ? ", ou au début de leur prochain programme" : ""}.`;
 }
 
