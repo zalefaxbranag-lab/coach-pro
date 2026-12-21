@@ -295,6 +295,9 @@ export function discoveryText(d, who) {
   return `La première séance ${deNom(who)} sera une version découverte : ${d.minutes} min, l'échauffement puis ${plural(d.exercises, "exercice")} de ${sets}. La séance entière viendra la fois suivante.`;
 }
 
+/** Son app est sur un autre téléphone (`studentAway`, engine/reach.js). @param {World} w @param {string} id @returns {World} */
+const markAway = (w, id) => ({ ...w, clients: w.clients.map(c => (c && c.id === id && c.invite ? { ...c, invite: { ...c.invite, away: true } } : c)) });
+
 /**
  * « {Prénom} a commencé : démarrer le suivi » (invité qui a ouvert son lien sur son téléphone : sans serveur, rien ne
  * remonte en V1). Comme une arrivée : le mot de bienvenue ouvre le fil (une seule fois), l'invitation est acceptée ce
@@ -310,6 +313,6 @@ export function startFollow(w, clientId, now) {
   const joined = E.acceptInvite(hello, { code: c.invite.code }, now);
   const after = joined.clients.find(x => x.id === clientId);
   if (joined === hello || !after || !after.invite || !Number.isFinite(after.invite.joinedAt)) return w;
-  const synced = E.syncBilling(joined, clientId, now);
+  const synced = markAway(E.syncBilling(joined, clientId, now), clientId);
   return synced.me && w.me && synced.me.clientId === w.me.clientId ? synced : { ...synced, me: w.me };
 }

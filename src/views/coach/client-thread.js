@@ -6,7 +6,7 @@ import { store, getBlob } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtTime, fmtDayRel, fmtClock, dayKey } from "../../lib/dates.js";
 import { urlFor, release } from "../../lib/audio.js";
-import { sendMessage, resolveCard, tzOf, todayOf, draftFor } from "../../engine/index.js";
+import { sendMessage, resolveCard, tzOf, todayOf, draftFor, studentAway } from "../../engine/index.js";
 import { AiBadge, Empty } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
@@ -14,6 +14,7 @@ import { VoicePlayer } from "./client-voice.js";
 import { useReply, undoSend } from "./queue-reply.js";
 import { groupBy, openQuestion } from "./queue-logic.js";
 import { useWide } from "./queue-data.js";
+import { AwayBox } from "./away.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -118,6 +119,9 @@ export function ThreadSection({ w, client, now, focusKey = 0 }) {
     for (const m of w.messages || []) if (m && m.clientId === client.id && m.at <= now && (!last || m.at >= last.at)) last = m;
     return last ? last.id : "";
   }, [w.messages, client.id, now]);
+  // App sur un autre téléphone (V1) : rien ne part d'ici ; le dernier message écrit se transmet par WhatsApp ou SMS.
+  const away = studentAway(w, client);
+  const mine = useMemo(() => (away ? (w.messages || []).filter(m => m && m.clientId === client.id && m.from === "coach" && m.kind === "texte" && m.text && m.at <= now).pop() : null), [away, w.messages, client.id, now]);
   const r = useReply({
     w, clientId: client.id, now, intent: "repondre", draft, card: pending, label: `Message à ${first}`,
     placeholder: `Écris à ${first}…`, rows: 3, sendLabel: "Envoyer",
@@ -130,7 +134,7 @@ export function ThreadSection({ w, client, now, focusKey = 0 }) {
       });
       if (!token) { toast("Rien n'a été envoyé.", { tone: "danger" }); return false; }
       haptic("success");
-      toast(p.blobId ? `Note vocale de ${fmtClock(p.sec || 0)} envoyée.` : `Message envoyé à ${first}.`, { tone: "ok", undo: () => undoSend(w, token, client.id, p) });
+      toast(away ? `${p.blobId ? "Note vocale gardée" : "Message gardé"} ici : rien ne part vers le téléphone de ${first}.` : p.blobId ? `Note vocale de ${fmtClock(p.sec || 0)} envoyée.` : `Message envoyé à ${first}.`, { tone: "ok", undo: () => undoSend(w, token, client.id, p) });
       return true;
     },
   });
@@ -162,6 +166,7 @@ export function ThreadSection({ w, client, now, focusKey = 0 }) {
         aria-label=${wide ? `Messages avec ${first}` : undefined}>
       <${ThreadList} w=${w} client=${client} now=${now} />
     </div>
+    ${away && html`<${AwayBox} first=${first} text=${(mine && mine.text) || ""} />`}
     <div class="card pad ca-composer" ref=${boxRef}>
       ${pending && html`<p class="xs muted ca-mb8"><${Icon} name="clock" class="ca-inline" />${first} attend ta réponse : un modèle est prêt.</p>`}
       ${r.body}

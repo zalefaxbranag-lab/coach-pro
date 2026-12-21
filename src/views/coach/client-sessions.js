@@ -21,6 +21,7 @@ import { useConfirm, useToast } from "../../ui/screen.js";
 import { deNom } from "./queue-logic.js";
 import { TAP_GUARD_MS } from "./client-status.js";
 import { SessionMoney } from "./money-parts.js";
+import { willRead } from "./away.js";
 import { SetRows, draftOf, oddRow, setsOfRows, setsSummary } from "./sets-rows.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
@@ -172,7 +173,7 @@ function MineSheet({ w, client, date, log, now, onClose, finish, done }) {
     const after = removeSession(w, a, now).messages, told = after.length > 0 && after[after.length - 1].at === now && after[after.length - 1].clientId === client.id;
     const ok = await confirm({
       title: `Retirer ${name} ${date === today ? "d'aujourd'hui" : `du ${fmtLong(date)}`} ?`,
-      text: [`Elle disparaît du journal ${deNom(first)}, de ses records et de ses prochaines charges.`, money, told ? `${cap(first)} le lira dans votre fil.` : ""].filter(Boolean).join(" "),
+      text: [`Elle disparaît du journal ${deNom(first)}, de ses records et de ses prochaines charges.`, money, told ? willRead(w, client, `${cap(first)} le lira dans votre fil.`, first) : ""].filter(Boolean).join(" "),
       confirmLabel: "Retirer la séance", cancelLabel: "La garder", danger: true,
     });
     if (!ok) return;

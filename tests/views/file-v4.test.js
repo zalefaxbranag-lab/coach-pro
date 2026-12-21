@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { actionToast, approvedToast, cardMeta, cardSubjects, effortOf, seenWords, topicState, endDot } from "../../src/views/coach/queue-logic.js";
 import { foldLines } from "../../src/views/coach/queue.js";
-import { aiForCard } from "../../src/views/coach/queue-reply.js";
+import { aiForCard, sentToast } from "../../src/views/coach/queue-reply.js";
 import { alertAside, copilotFacts } from "../../src/views/coach/queue-ai.js";
 import { dayStatus } from "../../src/views/coach/client-today.js";
 import { dayStatus as studentDay } from "../../src/views/student/sessions.js";
@@ -101,4 +101,11 @@ test("double toucher : après la fermeture d'une feuille, le second toucher n'ag
   assert.ok(!isSecondTap(first, { x: 292, y: 806, at: 1700 }), "plus tard : un vrai geste");
   assert.ok(!isSecondTap(first, { x: 120, y: 806, at: 1100 }), "ailleurs : un vrai geste");
   assert.ok(!isSecondTap(null, first), "aucune feuille touchée avant");
+});
+
+test("élève dont l'app est sur un autre téléphone : la file ne dit pas « envoyé » quand rien ne part", () => {
+  const w = /** @type {any} */ ({ v: 1, createdAt: 0, clients: [{ id: "j1", firstName: "Julie", invite: { code: "ABC234", sentAt: 5, away: true } }, { id: "j2", firstName: "Sarah" }] });
+  const pay = (/** @type {string} */ id) => card("activite", { kind: "paiement" }, { clientId: id });
+  assert.equal(sentToast(w, pay("j1"), "relancer", "Julie", { text: "Bonjour" }), "Message gardé ici : rien ne part vers le téléphone de Julie.");
+  assert.equal(sentToast(w, pay("j2"), "relancer", "Sarah", { text: "Bonjour" }), "Rappel envoyé à Sarah.");
 });

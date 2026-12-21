@@ -9,13 +9,15 @@ import { html, useMemo } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtShort, fmtLong, fmtDM, dayKey, addDays } from "../../lib/dates.js";
-import { ackHealth, clearHealth, daysOf, coachPainDays, todayOf, tzOf, painListOf, painsNow, isSeverePain, rulesOf, clearanceWait, physicalAlertsOf, alertWhat, stoppedToday } from "../../engine/index.js";
+import { cap } from "../../lib/format.js";
+import { ackHealth, clearHealth, daysOf, coachPainDays, todayOf, tzOf, painListOf, painsNow, rulesOf, clearanceWait, physicalAlertsOf, alertWhat, stoppedToday } from "../../engine/index.js";
 import { HEALTH_QUESTIONS, HEALTH_SHORT, clearanceIds, jointWhere, talkPending, JOINT_ID } from "../../domain/health.js";
 import { zoneLabel } from "../../domain/zones.js";
 import { Button, Notice, Check, Status } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useConfirm, useToast } from "../../ui/screen.js";
 import { NotShared } from "./client-today.js";
+import { willRead } from "./away.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -83,7 +85,7 @@ export function HealthSection({ w, client, now }) {
   const clear = async () => {
     const soon = stoppedToday(store.get(), client, Date.now()) ? " dès demain" : "";
     const ok = await confirm({ title: `Feu vert médical de ${first} reçu\u00a0?`,
-      text: `Ses séances redeviennent normales${soon} et ${first} le voit dans son fil.`, confirmLabel: "Feu vert reçu", cancelLabel: "Pas encore" });
+      text: `Ses séances redeviennent normales${soon}. ${willRead(w, client, `${cap(first)} le voit dans son fil.`, first)}`, confirmLabel: "Feu vert reçu", cancelLabel: "Pas encore" });
     if (!ok) return;
     const t = Date.now();
     const token = store.update(`Feu vert médical de ${first}`, x => clearHealth(x, { clientId: client.id, by: "coach" }, t));

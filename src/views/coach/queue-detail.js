@@ -4,7 +4,7 @@
 import { html, useMemo } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
-import { fmtDM, fmtShort, fmtClock } from "../../lib/dates.js";
+import { fmtDM, fmtShort } from "../../lib/dates.js";
 import { signed, eur } from "../../lib/format.js";
 import { store } from "../../lib/store.js";
 import { clientOf, agendaFor, draftFor, todayFor, doneOf, programProgress, todayOf, decisionTitle, todayTitle, planWords, shownName, absenceKnown, freshCheckin, coachWhy } from "../../engine/index.js";
@@ -14,9 +14,9 @@ import { useToast } from "../../ui/screen.js";
 import { LiveSession, WeekStrip, decIcon } from "./client-today.js";
 import { MiniTrends } from "./client-trends.js";
 import { ThreadList } from "./client-thread.js";
-import { useReply, sendForCard, CardContext, undoSend, aiForCard } from "./queue-reply.js";
+import { useReply, sendForCard, CardContext, undoSend, aiForCard, sentToast } from "./queue-reply.js";
 import { stateOf, fullName, firstNameOf } from "./queue-data.js";
-import { cardMeta, visibleActions, isWriting, intentOf, actionToast, LEVEL_LABEL, withoutLabel, asSeenBy, detailWithout, progressText, withProgress, sameText, keepUnits, deNom, endDot, sessionsIn } from "./queue-logic.js";
+import { cardMeta, visibleActions, isWriting, intentOf, LEVEL_LABEL, withoutLabel, asSeenBy, detailWithout, progressText, withProgress, sameText, keepUnits, deNom, sessionsIn } from "./queue-logic.js";
 import { decisionsOfCard, openPath } from "./queue-card.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
@@ -174,7 +174,7 @@ function InlineReply({ w, card, actionId, now, first }) {
       const token = sendForCard(card, actionId, p, first);
       if (!token) { toast("Rien n'a été envoyé : écris un message d'abord.", { tone: "danger" }); return false; }
       haptic("success");
-      toast(p.blobId ? endDot(`Note vocale de ${fmtClock(p.sec || 0)} envoyée à ${first}`) : actionToast(card, actionId, first), { tone: "ok", undo: () => undoSend(w, token, card.clientId, p) });
+      toast(sentToast(w, card, actionId, first, p), { tone: "ok", undo: () => undoSend(w, token, card.clientId, p) });
       return true;
     },
   });
