@@ -3368,7 +3368,7 @@ J("E19", "élève", "Novice prudente : « oui » à la poitrine, « je ne sais p
     const card = t.page.locator(".ca-qwrap").filter({ hasText: "Lina" }).filter({ hasText: /questionnaire santé/ }).first();
     await card.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("pas de carte santé pour Lina"); });
     const ct = await textOf(card);
-    ok(/poitrine/.test(ct) && /ne sait pas/.test(ct), `carte : ${ct.slice(0, 220)}`);
+    ok(/Oui à : [^.]*poitrine/.test(ct) && /Ne sait pas pour : os ou articulation/.test(ct), `carte : ${ct.slice(0, 220)}`); // « oui » et « ne sait pas » à part
     ok(!/séances restent douces/.test(ct), "la carte parle encore de séances douces après le feu vert");
     // Grand écran : la carte se sélectionne, ses actions sont dans le panneau de droite.
     if (t.wide) await card.click();
