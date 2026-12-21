@@ -11,7 +11,7 @@
 import { useState, useRef, useEffect } from "../../lib/html.js";
 import { detectDangerIn, freeTexts, COACH_DANGER_NOTE } from "../../ai/safety.js";
 import { FLAGS, LS_PREFIX } from "../../config.js";
-import { clientOf, daysOf, programFor, todayOf, metrics, agendaFor, dayWord, checkinDecisions, doneOf, freshCheckin } from "../../engine/index.js";
+import { clientOf, daysOf, programFor, todayOf, metrics, agendaFor, dayWord, checkinDecisions, doneOf, freshCheckin, activeAlertsOf } from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
 import { mondayOf, addDays, fmtDM } from "../../lib/dates.js";
 import { kg as fmtKg, num, signed } from "../../lib/format.js";
@@ -109,12 +109,14 @@ export const exName = id => (getExercise(id) || { name: "" }).name || "exercice"
  * Derniers échanges écrits du fil, pour le copilote : les messages qui se suivent d'une même personne sont réunis (une
  * ligne chacun, 600 caractères au plus par bloc), puis les 8 derniers blocs. Dix messages d'affilée sans réponse
  * arrivent donc tous, pas seulement les 8 derniers (le relais garde 8 entrées).
- * @param {World} w @param {string} clientId @param {number} now
+ * `skip` : messages laissés de côté (message grave porté par la carte Sécurité, voir `alertAside`).
+ * @param {World} w @param {string} clientId @param {number} now @param {Set<string>} [skip]
  * @returns {{from:'coach'|'eleve', text:string}[]}
  */
-export function lastMessagesFor(w, clientId, now) {
+export function lastMessagesFor(w, clientId, now, skip) {
   const list = (Array.isArray(w.messages) ? w.messages : [])
-    .filter(m => m && m.clientId === clientId && (m.from === "coach" || m.from === "eleve") && m.at <= now && typeof m.text === "string" && m.text.trim() && m.kind !== "reaction")
+    .filter(m => m && m.clientId === clientId && (m.from === "coach" || m.from === "eleve") && m.at <= now && typeof m.text === "string" && m.text.trim() && m.kind !== "reaction"
+      && !(skip && skip.has(m.id)))
     .sort((a, b) => a.at - b.at)
     .slice(-40);
   /** @type {{from:'coach'|'eleve', text:string}[]} */
@@ -271,7 +273,56 @@ export function prefetchBilan(w, chk, now) {
 }
 
 /**
- * Contexte du brouillon (prénoms, faits, derniers messages).
+ * Message grave mis de côté pour une réponse à une question (N-08) : le message de l'élève qui a levé une alerte encore
+ * active (aujourd'hui ou hier) est porté par la carte Sécurité, pas par la carte Question. Quand le coach répond aux
+ * autres messages, le copilote ne le reçoit pas (il aide pour le reste) et la feuille dit où il est. Rien n'est mis
+ * de côté hors d'une carte Question, ni quand le message grave fait partie de ceux auxquels le coach répond : le
+ * copilote reste alors coupé.
+ * @param {World} w @param {string} clientId @param {number} now @param {Card|null} [card]
+ * @returns {{ ids: Set<string>, kinds: string[] }}
+ */
+export function alertAside(w, clientId, now, card) {
+  /** @type {{ ids: Set<string>, kinds: string[] }} */
+  const out = { ids: new Set(), kinds: [] };
+  const c = clientOf(w, clientId);
+  if (!c || !card || card.type !== "question" || card.clientId !== clientId) return out;
+  const answered = new Set(card.ref && Array.isArray(card.ref.messageIds) ? card.ref.messageIds : []);
+  const days = daysOf(w, clientId);
+  const today = todayOf(c, now);
+  for (const d of [addDays(today, -1), today]) {
+    for (const al of activeAlertsOf(days[d])) {
+      const id = /** @type {any} */ (al).msgId;
+      if (typeof id !== "string" || !id || answered.has(id)) continue;
+      out.ids.add(id);
+      if (!out.kinds.includes(al.kind)) out.kinds.push(al.kind);
+    }
+  }
+  return out;
+}
+
+/** Espace insécable (avant « : », « ? », « ! »). */
+const NB = "\u00a0";
+/** Ce dont parle un message grave, par sorte d'alerte : « Le message sur la poitrine ». */
+const ASIDE_ABOUT = /** @type {Record<string, string>} */ ({
+  coeur: "Le message sur la poitrine", malaise: "Le message sur le malaise", respiration: "Le message sur le souffle",
+  idees_noires: "Le message sur les idées noires", autre: "Le message inquiétant",
+});
+
+/**
+ * Où est le message grave mis de côté (N-08) : « Le message sur la poitrine est dans la carte Sécurité. Ton copilote
+ * ne le reçoit pas : il t'aide pour les autres messages. » ; "" si rien n'est mis de côté.
+ * @param {string[]} kinds @param {boolean} aiOn le copilote est proposé dans la feuille
+ */
+export function asideNote(kinds, aiOn) {
+  if (!kinds.length) return "";
+  const where = kinds.length > 1 ? "Les messages graves sont dans la carte Sécurité." : `${ASIDE_ABOUT[kinds[0]] || ASIDE_ABOUT.autre} est dans la carte Sécurité.`;
+  if (!aiOn) return where;
+  return `${where} Ton copilote ne ${kinds.length > 1 ? "les" : "le"} reçoit pas${NB}: il t'aide pour les autres messages.`;
+}
+
+/**
+ * Contexte du brouillon (prénoms, faits, derniers messages). Pour une question, sans le message grave porté par la
+ * carte Sécurité (`alertAside`).
  * @param {World} w @param {string} clientId @param {number} now @param {Card|null} [card] @param {string[]} [extra]
  * @returns {BrouillonCtx}
  */
@@ -281,7 +332,7 @@ export function brouillonCtx(w, clientId, now, card, extra) {
     coachFirstName: (w.coach && w.coach.firstName) || "",
     clientFirstName: (c && c.firstName) || "",
     facts: trimFacts([...(Array.isArray(extra) ? extra : []), ...copilotFacts(w, clientId, now, card)]),
-    lastMessages: lastMessagesFor(w, clientId, now),
+    lastMessages: lastMessagesFor(w, clientId, now, alertAside(w, clientId, now, card).ids),
   };
 }
 

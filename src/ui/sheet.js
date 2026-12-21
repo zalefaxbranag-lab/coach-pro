@@ -1,8 +1,22 @@
 // @ts-check
 /* Feuille du bas (mobile) / boîte centrée (écran large). Rendue dans l'écran courant (.screen), jamais en plein
-   document : elle reste donc dans le cadre « téléphone » du mode présentation. Échap ou fond = fermer. */
+   document : elle reste donc dans le cadre « téléphone » du mode présentation. Échap ou fond = fermer.
+   Échap ferme la feuille du dessus, une à la fois, même quand le focus est sorti de la feuille (lien qui disparaît,
+   clic sur le fond de page). Le geste retour du navigateur ferme aussi la feuille du dessus, sans quitter l'écran. */
 import { html, useEffect, useRef } from "../lib/html.js";
+import { onBackGesture } from "../lib/nav.js";
 import { Icon } from "./icons.js";
+
+/** Feuilles ouvertes, de la plus ancienne à celle du dessus. @type {{ close: () => void }[]} */
+const OPEN = [];
+let docKeys = false;
+/** Échap hors de toute feuille (focus sur la page) : la feuille du dessus se ferme. @param {KeyboardEvent} e */
+function onDocKey(e) {
+  if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || !OPEN.length) return;
+  e.preventDefault();
+  e.stopPropagation();
+  OPEN[OPEN.length - 1].close();
+}
 
 /**
  * @param {{ open: boolean, onClose: () => void, title?: any, children?: any, footer?: any, size?: 'auto'|'full'|'wide',
@@ -11,6 +25,9 @@ import { Icon } from "./icons.js";
 export function Sheet({ open, onClose, title, children, footer, size = "auto", closeLabel = "Fermer", dismissable = true }) {
   const ref = useRef(/** @type {HTMLDivElement|null} */ (null));
   const prevFocus = useRef(/** @type {Element|null} */ (null));
+  // Valeurs du dernier rendu (une note vocale en cours rend la feuille non refermable le temps de l'enregistrement).
+  const live = useRef({ onClose, dismissable });
+  live.current = { onClose, dismissable };
   useEffect(() => {
     if (!open) return undefined;
     prevFocus.current = document.activeElement;
@@ -19,14 +36,26 @@ export function Sheet({ open, onClose, title, children, footer, size = "auto", c
     // la feuille l'a déjà pris (autoFocus explicite) : ce qu'on tape tout de suite n'est pas perdu.
     requestAnimationFrame(() => { try { if (el && !el.contains(document.activeElement)) el.focus({ preventScroll: true }); } catch { /* rien */ } });
     const stopKeyboard = el ? followKeyboard(el) : () => {};
+    const me = { close: () => { if (live.current.dismissable) live.current.onClose(); } };
+    OPEN.push(me);
+    if (!docKeys) { docKeys = true; document.addEventListener("keydown", onDocKey); }
+    // Geste retour : la feuille du dessus se ferme (ou reste, si elle ne se ferme pas), l'écran ne change pas.
+    const stopBack = onBackGesture(() => { me.close(); return true; });
     /** @param {KeyboardEvent} e */
     const onKey = e => {
-      if (e.key === "Escape" && dismissable) { e.stopPropagation(); onClose(); }
+      if (e.key === "Escape" && !e.isComposing) {
+        // Cette feuille seulement, une par appui (une feuille dans une feuille ne ferme pas les deux).
+        e.stopPropagation();
+        me.close();
+      }
       if (e.key === "Tab" && el) trapTab(e, el);
     };
     el?.addEventListener("keydown", onKey);
     return () => {
       stopKeyboard();
+      stopBack();
+      const i = OPEN.lastIndexOf(me);
+      if (i >= 0) OPEN.splice(i, 1);
       el?.removeEventListener("keydown", onKey);
       const p = /** @type {HTMLElement|null} */ (prevFocus.current);
       try { if (p && document.contains(p)) p.focus({ preventScroll: true }); } catch { /* rien */ }
