@@ -90,7 +90,10 @@ Ces signatures sont figées. On peut **ajouter** des champs aux retours, jamais 
 | `canStartSession(world, clientId, now, sessionId?)` | `{ok:boolean, second?:true, why:string}` (voir K10, §6) |
 | `canFinishSession(world, clientId, now, logId?)` | `{ok:true, why:""}` ; `{ok:false, reason:'none', why:"Aucune séance en cours."}` ; `{ok:false, reason:'empty', why:"Tu n'as noté aucune série. Reprends la séance pour les noter, ou abandonne-la : elle ne comptera pas."}` (aucune série notée alors que la séance a des exercices à noter : `finishSession` refuse, proposer Reprendre ou `abandonSession`) |
 | `sessionInProgress(world, clientId, now)` | `{log, date, setsDone, setsPlanned, name, startedAt} \| null` : séance ouverte du jour, ou celle d'hier commencée il y a moins de 12 h |
-| `nextTarget(history, item, rules, opts?)` | `{kg?, reps?, sec?, m?, why, kind, increase}` ; `opts: {exercise?, hold?, coachName?, block?}` (`block` = type du bloc : `'mobilite'` → consigne de mobilité) |
+| `nextTarget(history, item, rules, opts?)` | `{kg?, reps?, sec?, m?, why, kind, increase}` ; `opts: {exercise?, hold?, ask?, coachName?, block?, level?, help?}` (`block` = type du bloc : `'mobilite'` → consigne de mobilité ; `help` : ce que l'app sait en plus de la ligne, voir §7) |
+| `nextTargets(world, clientId, program, now)` | `Map<itemId, Target>` : charges de la prochaine séance, exercice par exercice (fiche, éditeur) ; mêmes règles que la séance du jour |
+| `percentMaxes(world, clientId, now, programs?)` | exercices en « % du max » du programme de l'élève et son max sur chacun (§7) |
+| `repriseOf(days, key)` | reprise après une coupure : `{days, last, back, soft?} \| null` (§7) |
 | `alternativeFor(item, avoidZones, taken?)` | `{ex, byCoach, soft?} \| null` : alternative du coach, sinon de la bibliothèque, sinon une mobilité douce (`soft:true`) ; jamais un exercice de `taken` (déjà dans la séance ou déjà choisi) |
 | `painOf(readiness)` | `{zone, score, note?} \| null` (douleur du jour, note comprise) |
 | `recordable(exerciseId)` / `isRecordSet(set)` | un record n'a de sens que pour un exercice de la bibliothèque chargé ou compté en répétitions (pas mobilité, étirement, respiration, cardio, gainage tenu) ; `isRecordSet` = `set.pr` sur un tel exercice (filtre aussi les marques anciennes) |
@@ -235,7 +238,8 @@ Coach
 | `markPaid` / `addPayment` | `{clientId, paymentId}` / `{clientId, amount, date?, label?, status?, id?}` | paiements marqués à la main |
 | `setBilling` | `{clientId, formula?, price?, sessionsTotal?, sessionsUsed?, start?, nextDue?}` | formule |
 | `addNote` / `removeNote` | `{clientId, text, id?}` / `{clientId, noteId}` | notes privées (jamais visibles par l'élève) |
-| `setClientStatus` | `{clientId, status:'actif'\|'en_pause'\|'termine'}` | statut |
+| `setClientStatus` | `{clientId, status:'actif'\|'en_pause'\|'termine', until?}` | statut ; pause : le programme et le cycle suivant attendent (§7) |
+| `setMax` | `{clientId, exerciseId, kg\|null}` | max (une répétition) noté par le coach, pour les charges en « % du max » ; `null` : retour à l'estimation |
 | `updateClient` | `{clientId, patch}` | profil : `firstName, lastName, level, goal, weekly, habits, nutrition, tags, timezone, heightCm, format, birthYear, sex` |
 | `addClient` | `{firstName, lastName?, sex?, birthYear?, level?, goal?, format?, timezone?, templateId?, email?, id?}` | élève invité, `invite.code` (6 caractères `[A-Z2-9]`, déterministe, unique dans le monde) |
 | `logSessionForClient` | `{clientId, sessionId?, date?, sets?:[{itemId, reps?, kg?, sec?, m?}], rpe?, note?, id?}` | séance en présentiel notée par le coach (`by:'coach'`), forfait décompté, paiement à la séance créé |
@@ -585,3 +589,49 @@ sont ni annoncées à l'élève ni listées dans l'aperçu.
 ### Divers livrés
 - `checkin.notes?: string[]` (voir K6). `Card.top?: boolean` (K1). `Message.broadcast?: true` (K3).
 - `E.progressOf`, `E.awaitingInvite`, `E.replyHoursOf`, `E.targetFor`, `E.weekIntake`, `E.coachTargetsOf` exportés.
+
+---
+
+## 7. Charges, coupures, programme dans le temps
+
+### D'où vient la charge d'un exercice (`progression.js`)
+Dans l'ordre : (1) la charge ou la durée que le coach a choisie pour cet élève (`item.kgAt`, `secAt` : `coachSetting`),
+jusqu'à ce qu'il l'ait faite ; (2) un « % du max » (`item.pct`) ; (3) la progression du coach (double, linéaire, au
+ressenti) depuis la dernière séance de référence (ni légère, ni de semaine allégée) ; (4) la même chose faite ailleurs
+(autre programme, autre séance : `knownTarget`) ; (5) un premier poids à trouver. `TargetHelp` (`targetHelp`) apporte ce
+que la ligne seule ne dit pas ; sans lui, `nextTarget` ne regarde que la ligne. Une hausse est retenue par la douleur, une
+séance prudente ou une semaine allégée (`hold`), ou par l'accord du coach (`hold` + `ask`, `historyHold` : la même règle
+pour la séance et la fiche). `Target.say` : la raison se dit même en Essentiel.
+
+- **« % du max »** (`max.js`, `pctTarget`) : pourcentage × max, au cran de l'exercice. Max noté par le coach
+  (`client.maxes`, `setMax`) ou estimé d'après les séries des six derniers mois (Epley, réserve comprise, 12 répétitions
+  au plus). Séance ratée : pas plus lourd ; deux de suite : max abaissé (`tired`), puis remontée par étapes. « Avec mon
+  accord » : max estimé figé au début du programme (`live` : ce que donnent ses séries depuis). Les hausses du plan
+  n'attendent pas d'accord. `showLoads` garde le pourcentage et met les kilos à côté (`cur.of`).
+- **Charges possibles** (`weights.js`) : `minKg` (barre seule 20 kg, premier poids d'un appareil 5 kg, plus petit
+  haltère 1 ou 2 kg) : en dessous, une répétition de plus à la fois. `firstLoad` : premier poids proposé à un exercice
+  validé « sans poids » (facile, ou deux séances de suite). `canLoad` : matériel noté sans rien pour charger → aucune
+  cible en kilos ; de retour, la charge d'avant (`loadedTarget`).
+- **Hausses en attente** (`decisions.js`) : une seule par exercice (`closeRaises`), retirée quand l'exercice n'est plus
+  au programme ou que l'élève a cessé de s'entraîner (`pruneRaises`, à la synchronisation), appliquée quand le coach
+  repasse en automatique (`applyOpenRaises`). Un accord annulé se dit à l'élève (`undoNotice`).
+
+### Reprise après une coupure (`reprise.js`, règle `rules.reprise` : `douceur` (défaut) ou `meme`)
+Deux semaines ou plus sans séance d'entraînement (une séance légère n'en est pas une) : charges −10 % (−20 % dès quatre
+semaines, −30 % dès huit), séances de la première semaine prudentes (`plan.reprise`, `plan.modeBy = 'reprise'`,
+`log.reprise`), puis remontée à mi-chemin à chaque fois (`climbKg`). Un exercice remplacé deux semaines suit la même règle
+(`breakFor`). Une charge choisie par le coach pendant la coupure passe telle quelle (`choiceKnown`).
+
+### Le programme dans le temps
+- **Pause du suivi** : le programme attend (`progressOf` : jours de pause gelés, `paused`, `open`), le cycle suivant aussi
+  (`client.nextProgram.wait` : jours de suivi qui restaient avant lui ; le jour revient à la reprise).
+- **Durée changée** : le cycle suivant suit la fin du cycle en cours (`followEnd`), et le fil le dit.
+- **Jours changés** : le passé se juge avec les jours d'alors (`program.rhythms`, `scheduleAt`).
+- **Séance faite un autre jour de la semaine** : elle compte pour celle qui manquait (`madeUp`, `movedTo`), jamais
+  « pas faite » à côté de « 3 séances sur 3 ».
+- **Programme changé pendant une séance** : la séance en cours garde son contenu (`log.session`, `keepOpen`).
+- **Règle « séance manquée » changée** : elle vaut pour la suite (`overridesFrom`) ; ce qui a été annoncé reste vrai.
+- **Fuseau** : un élève invité par lien, ou seul, vit à l'heure de son téléphone (`inviteWorld(inv, now, tz)`,
+  `followPhone`).
+- **Continuer sans son coach** (`soloWorldFrom`) : hausses refusées, seuil de douleur et règle des séances manquées
+  gardés ; plus rien n'attend un accord.
