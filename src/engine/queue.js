@@ -16,7 +16,7 @@ import { openLog } from "./util.js";
 import { rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, coachTzOf, at, shift, gap, dn, kn, logsOf, setsOf, countsForAgenda, isNum, isKey, variant, mondayDn, dayKeyOf, endDot, replyHoursOf, awaitingInvite, dayWord } from "./util.js";
 import { getExercise } from "../domain/exercises.js";
 import { lastActivityAt, isAck, streakWeeks, clientState, answersStudent } from "./state.js";
-import { deNom, deJour, lateTxt, momentTxt, jourTxt, setTxt, low, exName, doneOf } from "./words.js";
+import { deNom, deJour, lateTxt, momentTxt, whenTxt, jourTxt, setTxt, low, exName, doneOf } from "./words.js";
 import { arr } from "./ops.js";
 import { freshCheckin, decisionTitle, deloadWeek } from "./checkin.js";
 import { bilansReviewMinutes } from "./autopilot.js";
@@ -24,6 +24,7 @@ import { recordsOfDay, recordsWord, recordsSentence, recordsList } from "./recor
 import { activeAlertsOf, alertTitle, alertWhy, clearanceWait } from "./alerts.js";
 import { HEALTH_SHORT, flaggedAnswers, needsClearance } from "../domain/health.js";
 import { forfaitUsage, forfaitUsedText, forfaitEndFor } from "./forfait.js";
+import { absenceCharge } from "./charges.js";
 import { fmtShort } from "../lib/dates.js";
 import { resumedOn } from "./pause.js";
 
@@ -85,7 +86,7 @@ function cardsFor(world, c, now, msgsBy) {
     out.push({ ...card(c, "activite", `c-act-pay-${p.id}`, `${first} : ${lateTxt(p.amount, late)}`,
       endDot(`${p.label ? `${p.label.charAt(0).toUpperCase()}${p.label.slice(1)}, échéance` : "Échéance"} du ${fmtDM(p.date)}`),
       cap(at(shift(p.date, 7), 9, 0, tz)), [{ id: "paye", label: "Marquer payé", primary: true }, { id: "relancer", label: "Relancer" }, { id: "plus_tard", label: "Plus tard" }],
-      { kind: "paiement", paymentId: p.id, amount: p.amount, date: p.date }), rank: RANK.decision });
+      { kind: "paiement", paymentId: p.id, amount: p.amount, date: p.date, ...(p.restOf ? { rest: true } : {}) }), rank: RANK.decision });
   }
   // ---------- 7. Activité : reprise prévue d'un suivi en pause, dès le jour dit (la reprise reste un geste du coach).
   // Rangée avec les décisions (rang 5), comme l'argent dû : la date promise au coach (« la file te le rappellera ce
@@ -100,8 +101,9 @@ function cardsFor(world, c, now, msgsBy) {
   // ---------- 7. Activité : l'élève a arrêté son suivi (K2), pendant 14 jours
   if (c.status === "termine" && c.endedBy === "eleve" && isNum(c.endedAt) && c.endedAt <= now && now - c.endedAt < 14 * 86400000) {
     const pays = b ? arr(b.payments).filter(p => p && p.status !== "paye").length : 0;
+    const more = (forfaitUsage(b) || { over: 0 }).over; // séances au-delà du forfait : dues, même après son départ
     out.push(card(c, "activite", `c-act-left-${c.id}-${c.endedAt}`, `${first} a arrêté son suivi`,
-      `Arrêté ${momentTxt(c.endedAt, now, tz)}, depuis son app. Son historique reste dans sa fiche.${b && b.formula === "mensuel" && b.price > 0 ? " Pense à arrêter son abonnement." : ""}${pays ? ` ${pays > 1 ? `${pays} paiements` : "Un paiement"} encore en attente.` : ""}`,
+      `Arrêté ${whenTxt(c.endedAt, now, tz)}, depuis son app. Son historique reste dans sa fiche.${b && b.formula === "mensuel" && b.price > 0 ? " Pense à arrêter son abonnement." : ""}${pays ? ` ${pays > 1 ? `${pays} paiements` : "Un paiement"} encore en attente.` : ""}${more ? ` ${plural(more, "séance")} au-delà du forfait, encore ${more > 1 ? "dues" : "due"}.` : ""}`,
       cap(c.endedAt), [{ id: "vu", label: "Vu", primary: true }, { id: "ouvrir", label: "Ouvrir la fiche" }], { kind: "depart", endedAt: c.endedAt }));
   }
   // ---------- 1. Sécurité : alerte signalée par l'élève (K1), quel que soit le consentement « forme », en tête de file
@@ -157,10 +159,13 @@ function cardsFor(world, c, now, msgsBy) {
       const rest = fu ? fu.total - fu.used : null;
       const left = rest === null ? "" : rest < 0 ? ` Déjà ${plural(-rest, "séance")} au-delà du forfait de ${b && b.sessionsTotal}.`
         : ` Forfait : ${plural(rest, "séance restante", "séances restantes")} sur ${b && b.sessionsTotal}.`;
+      // Déjà comptée (paiement encaissé, carte remise dans la file) : on le dit, et rien ne se compte deux fois (C01).
+      const ch = absenceCharge(c, d.date);
+      const already = !ch ? "" : ch.by !== "paiement" ? "Déjà décomptée du forfait. " : `Déjà ${!ch.paid ? "facturée" : ch.payments.some(p => p.status !== "paye") ? "payée en partie" : "payée"} (${eur(ch.amount)}). `;
       out.push(card(c, "activite", `c-act-abs-${c.id}-${d.date}`, title,
-        `Séance en présentiel prévue : ${d.name || "Séance"}. Rien n'est noté, et rien n'est décalé : tu choisis la suite.${left}`,
+        `${already}Séance en présentiel prévue : ${d.name || "Séance"}. Rien n'est noté, et rien n'est décalé : tu choisis la suite.${left}`,
         cap(at(shift(d.date, 1), 8, 0, tz)),
-        [{ id: "noter", label: noter, primary: true }, ...(charge ? [{ id: "decompter", label: charge }] : []), { id: "vu", label: "Vu" }],
+        [{ id: "noter", label: noter, primary: true }, ...(charge && !ch ? [{ id: "decompter", label: charge }] : []), { id: "vu", label: "Vu" }],
         { kind: "absence", date: d.date, sessionId: d.sessionId, sessionName: d.name || "Séance" }));
     }
   }
@@ -713,6 +718,11 @@ export function draftFor(world, cardLike, now) {
       ]);
     }
     case "activite": {
+      // Reste d'un paiement incomplet : on remercie pour ce qui est reçu, on dit ce qui manque, jamais le montant entier.
+      if (ref.kind === "paiement" && ref.rest) return pick([
+        `Bonjour ${first}, merci pour ton paiement. Il reste ${eur(ref.amount)} à régler sur celui du ${fmtDM(ref.date)}. Dis-moi si tu as besoin d'un autre moyen de paiement.`,
+        `Salut ${first}, j'ai bien reçu une partie du règlement du ${fmtDM(ref.date)}, merci. Il manque ${eur(ref.amount)} : tu peux regarder quand tu as un moment ?`,
+      ]);
       if (ref.kind === "paiement") return pick([
         `Bonjour ${first}, petit rappel : le paiement de ${eur(ref.amount)} du ${fmtDM(ref.date)} est toujours en attente. Dis-moi si tu as besoin d'un autre moyen de paiement.`,
         `Salut ${first}, je crois que le règlement du ${fmtDM(ref.date)} (${eur(ref.amount)}) m'a échappé. Tu peux regarder quand tu as un moment ? Merci !`,

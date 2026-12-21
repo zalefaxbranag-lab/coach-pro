@@ -56,15 +56,24 @@
  *   séances faites au-delà du forfait (dues, jamais plafonnées en silence). carried : séances de l'ancien forfait
  *   reportées au renouvellement, comprises dans sessionsTotal (le forfait acheté vaut sessionsTotal − carried).
  *   absences : jours des absences décomptées du forfait en cours (comprises dans sessionsUsed), remis à zéro au
- *   renouvellement.
+ *   renouvellement ; absencesBefore : ceux des forfaits d'avant (deux derniers mois), pour qu'une absence ne se décompte
+ *   jamais deux fois. counted : séances (journaux) décomptées du forfait en cours, notées par le coach ou terminées par
+ *   l'élève ; countedBefore : celles des forfaits d'avant (les 40 dernières), pour rendre une séance retirée ; waived :
+ *   celles que le coach a choisi de ne pas compter (offertes). Voir engine/charges.js ; absents des mondes d'avant.
  * @typedef {{ formula:'mensuel'|'forfait'|'seance', price:number, sessionsTotal?:number, sessionsUsed?:number,
- *   carried?:number, absences?:string[], start:string, nextDue?:string, dueDay?:number, payments:Payment[] }} Billing */
+ *   carried?:number, absences?:string[], absencesBefore?:string[], counted?:string[], countedBefore?:string[], waived?:string[], start:string, nextDue?:string,
+ *   dueDay?:number, payments:Payment[] }} Billing */
 /** Paiement. date : échéance ; paidOn : jour de l'encaissement (jour du coach), posé quand il est payé. Un paiement payé
  *   compte comme encaissé au jour `paidOn` (repli : `date`, paiements enregistrés avant ce champ). method : mode de
  *   règlement d'un paiement payé (facultatif ; absent des paiements enregistrés avant ce champ).
+ *   Ce qu'il règle (engine/payments.js, `payFor` ; absents des paiements d'avant) : `kind`, et `of`, le jour réglé
+ *   (échéance d'origine, jour de la séance ou de l'absence), même si le coach repousse ensuite `date`. logId : la séance
+ *   réglée. restOf : reste d'un paiement incomplet (l'identifiant du paiement encaissé).
  * @typedef {{ id:string, date:string, amount:number, status:'paye'|'en_attente'|'en_retard', label:string, paidOn?:string,
- *   method?:PayMethod }} Payment */
+ *   method?:PayMethod, kind?:PayKind, of?:string, logId?:string, restOf?:string }} Payment */
 /** @typedef {'virement'|'especes'|'cheque'|'carte'|'autre'} PayMethod */
+/** Ce que règle un paiement ; au_dela : séances faites au-delà du forfait ; autre : un paiement à part (aucune échéance).
+ * @typedef {'abonnement'|'forfait'|'seance'|'absence'|'au_dela'|'autre'} PayKind */
 /** Note privée du coach. editedAt : dernière modification (absent : jamais modifiée).
  * @typedef {{ id:string, at:number, text:string, editedAt?:number }} Note */
 

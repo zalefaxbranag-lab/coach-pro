@@ -25,7 +25,7 @@ export { weeklyCheckin, currentCheckin, dueOf, checkinId, checkinOpen, autoSumma
 export { queue, allClear, draftFor, decisionSentence, MAX_CARDS, forfaitSoon, FORFAIT_SOON_LEFT, FORFAIT_SOON_DAYS, proposalExpired } from "./queue.js";
 export { clientState, lastActivityAt, streakWeeks, unansweredOf, answersStudent, weekGoal, weekCount, todayTitle } from "./state.js";
 // Pause du suivi (NC-07, NC-08) : jours neutres, échéances suspendues, historique des pauses, mots de la pause.
-export { pauseStart, pausesOf, offIn, breaksOf, resumedOn, resumePlanned, nextStartOf, dueSuspended, monthlyDues, suspendedDues, nextAskedDue, pauseWhy } from "./pause.js";
+export { pauseStart, pausesOf, offIn, breaksOf, resumedOn, resumePlanned, nextStartOf, dueSuspended, monthlyDues, suspendedDues, nextAskedDue, paidWhileOff, pauseWhy } from "./pause.js";
 export { BREAK_DAYS, REPRISE_DAYS, repriseOf, repriseCut, repriseWhy, breakWords, breakSaid } from "./reprise.js";
 export { receiptsFor, canUndo, agendaTexts, isSafetyAdaptation, doneOnReplacement, isSupersededReplacement } from "./decisions.js";
 export { autopilot, SAVED_MINUTES, BILAN_REVIEW_MINUTES, bilansReviewMinutes } from "./autopilot.js";
@@ -52,6 +52,12 @@ export {
 } from "./commands.js";
 // Paiements corrigés ou supprimés, modes de règlement, notes privées modifiées (fiche élève, Activité).
 export { editPayment, removePayment, PAY_METHODS, editNote, cardBack, tomorrow4h } from "./commands.js";
+// Argent (C01 à C05) : ce que règle un paiement, ce qui est à payer et comment un montant reçu s'y répartit, ce que coûte
+// une séance ou une absence (une seule fois), séances au-delà du forfait.
+export { takePayment, billOver, billSession, offerSession, absenceOfCard } from "./commands.js";
+export { payFor, dueCovered, duePaid, dueLeft, dueDayOf, lastDue, cents, paymentsOf, moisOf } from "./payments.js";
+export { dueItems, payPlan, absenceCharge, sessionCharge, countsAlone, uncountedSessions, countSession, releaseSession, releaseAbsence } from "./charges.js";
+export { forfaitBought, forfaitUnit, renewPlan } from "./forfait.js";
 // Bilan pas encore validé, chiffres recalculés sur les saisies du moment (écran du bilan, copilote).
 export { freshCheckin } from "./checkin.js";
 
