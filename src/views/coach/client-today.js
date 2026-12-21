@@ -328,9 +328,10 @@ function plannedSessionId(w, clientId, date, now) {
 
 /**
  * Les jours où une séance avec le coach peut encore se noter : aujourd'hui et les deux semaines d'avant, jamais avant
- * l'arrivée de l'élève ; `extra` : le jour d'une carte de la file, même plus ancien. Chacun dit où il en est.
+ * l'arrivée de l'élève ; `extra` : le jour d'une carte de la file, même plus ancien. Chacun dit où il en est (`absent` :
+ * prévue avec le coach, rien de noté).
  * @param {World} w @param {Client} client @param {number} now @param {string} [extra]
- * @returns {{ date: string, logs: SessionLog[], planned: string }[]} du plus récent au plus ancien
+ * @returns {{ date: string, logs: SessionLog[], planned: string, absent: boolean }[]} du plus récent au plus ancien
  */
 export function loggableDays(w, client, now, extra) {
   const today = todayOf(client, now), ag = agendaFor(w, client.id, now);
@@ -342,9 +343,14 @@ export function loggableDays(w, client, now, extra) {
   if (extra && extra < keys[keys.length - 1]) keys.push(extra);
   return keys.map(date => {
     const d = ag ? ag.days.find(x => x.date === date) : null;
-    return { date, logs: notedOn(w, client.id, date), planned: d && d.kind === "seance" && d.status !== "faite" ? d.name || "Séance" : "" };
+    return { date, logs: notedOn(w, client.id, date), planned: d && d.kind === "seance" && d.status !== "faite" ? d.name || "Séance" : "", absent: !!(d && d.absent && date < today) };
   });
 }
+/**
+ * Jour de la dernière séance prévue avec le coach et restée sans rien de noté (« » : aucune). Après un passage à distance, la
+ * feuille s'ouvre sur elle : aujourd'hui, l'élève s'entraîne seul. @param {World} w @param {Client} client @param {number} now
+ */
+export const lastUnnoted = (w, client, now) => (loggableDays(w, client, now).find(d => d.absent && !d.logs.length) || { date: "" }).date;
 
 /**
  * Feuille « Séance faite avec moi » : le jour (aujourd'hui, hier, ou un autre des deux dernières semaines : une séance
@@ -379,7 +385,7 @@ export function LogSessionSheet({ w: live, clientId, date, now, onClose, onDone,
   if (!client || !program) return null;
   const effect = logCostText(client, day); // ce que coûte cette séance, absence déjà comptée comprise
   const first = client.firstName || "ton élève";
-  const here = days.find(d => d.date === day) || { date: day, logs: notedOn(w, clientId, day), planned: "" };
+  const here = days.find(d => d.date === day) || { logs: notedOn(w, clientId, day) };
   const noted = here.logs[0] || null;
   if (seen && noted) return html`<${SessionSheet} w=${w} clientId=${clientId} date=${day} logId=${noted.id} now=${now} onClose=${onDone || onClose} onWrite=${onWrite} />`;
   /** @param {string} d */

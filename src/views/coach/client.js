@@ -15,7 +15,7 @@ import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { useClock, stateOf, useWide, fullName, reducedMotion } from "./queue-data.js";
 import { LEVEL_LABEL, FORMAT_LABEL, monthYear, withoutLabel, detailWithout, FICHE_TABS, ficheTab, progressText, withProgress, extraTags, keepUnits, deNom, openQuestion } from "./queue-logic.js";
-import { TodaySection, WeekSection, LogSessionSheet } from "./client-today.js";
+import { TodaySection, WeekSection, LogSessionSheet, lastUnnoted } from "./client-today.js";
 import { TrendsSection } from "./client-trends.js";
 import { ProgramSection } from "./client-program.js";
 import { ThreadSection } from "./client-thread.js";
@@ -191,9 +191,10 @@ function Fiche({ w, client, now, base }) {
     if (name) { haptic("success"); toast(`Dossier prêt : ${name}.`, { tone: "ok", icon: "download" }); }
   };
   // « Séance faite avec moi » : en présentiel ou hybride ; dans le menu, deux semaines encore après un passage à distance
-  // (une séance oubliée d'avant le changement se note toujours pour son jour).
+  // (une séance oubliée d'avant le changement se note toujours pour son jour) ; en haut aussi, tant que la fiche la dit pas notée.
   const logOk = !!programFor(w, id) && !paused && !waiting, canLog = logOk && (client.format === "presentiel" || client.format === "hybride");
-  const canLogLate = logOk && withCoachSince(client, addDays(todayOf(client, now), -14));
+  const canLogLate = logOk && withCoachSince(client, addDays(todayOf(client, now), -14)), lateDay = !canLog && canLogLate ? lastUnnoted(w, client, now) : "";
+  const logTop = canLog || (!!lateDay && (state.label === "Absence" || state.label === "À noter"));
   const openLog = () => { setMenu(false); haptic("tap"); setLogOpen(true); };
   const openEdit = () => { setMenu(false); haptic("tap"); setEditOpen(true); };
   const openSession = (/** @type {string} */ date, /** @type {string} */ logId) => setSeen({ date, logId });
@@ -253,7 +254,7 @@ function Fiche({ w, client, now, base }) {
             ${client.format && html`<span class="ca-pill">${FORMAT_LABEL[client.format] || ""}</span>`}
             ${extraTags(client).map(t => html`<span key=${t} class="ca-pill">${cap(t)}</span>`)}
           </div>
-          ${canLog && html`<div class="ca-fhead-acts"><${Button} kind="secondary" icon="users" onClick=${openLog}>Séance faite avec moi<//></div>`}
+          ${logTop && html`<div class="ca-fhead-acts"><${Button} kind="secondary" icon="users" onClick=${openLog}>Séance faite avec moi<//></div>`}
         </div>
       </header>
 
@@ -312,7 +313,7 @@ function Fiche({ w, client, now, base }) {
       <p class="xs muted ca-menu-note">WhatsApp s'ouvre sans numéro : choisis ${who} dans tes contacts.</p>
     </div>
   <//></div>`,
-  logOpen && html`<div key="log" class="ca-scope"><${LogSessionSheet} w=${w} clientId=${id} now=${now} onClose=${() => setLogOpen(false)} onWrite=${() => { setLogOpen(false); write(); }} /></div>`,
+  logOpen && html`<div key="log" class="ca-scope"><${LogSessionSheet} w=${w} clientId=${id} date=${lateDay || undefined} now=${now} onClose=${() => setLogOpen(false)} onWrite=${() => { setLogOpen(false); write(); }} /></div>`,
   seen && html`<div key="seance" class="ca-scope"><${SessionSheet} w=${w} clientId=${id} date=${seen.date} logId=${seen.logId} now=${now} onClose=${() => setSeen(null)} onWrite=${write} /></div>`,
   editOpen && html`<div key="fiche-edit" class="ca-scope"><${EditSheet} w=${w} client=${client} now=${now} waiting=${waiting} onClose=${() => setEditOpen(false)} /></div>`,
   guard > 0 && html`<div key="guard" class="ca-tapguard" aria-hidden="true"></div>`,
