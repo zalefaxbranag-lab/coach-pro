@@ -2,6 +2,8 @@
 /* Petits mots partagés par les écrans du lot (Moi, santé, cycle, accueils) : accords, mois, chrono, niveaux.
    Pur : aucun DOM, aucune horloge. */
 
+import { TEXT_SCALE, textZoom } from "../../ui/theme.js";
+
 /** @typedef {import("../../lib/types.js").Level} Level */
 
 /**
@@ -57,3 +59,20 @@ export const LEVEL_TEXT = {
 
 /** Espace insécable, pour qu'un « ? » ou un « : » ne parte jamais seul à la ligne. */
 export const NB = "\u00A0";
+
+/**
+ * Sous « Taille du texte » (Moi → Affichage), quand l'écran est trop étroit pour la taille choisie (P2-6) : ce qui se
+ * passe vraiment (à 320 px, le texte ne grandit pas : on ne dit plus qu'il « grandit un peu moins »). Vide si la taille
+ * choisie est appliquée, à 5 % près (une différence qui ne se voit pas).
+ * @param {string} pref « normale », « grande » ou « tres-grande » @param {number} width largeur de la fenêtre (px CSS)
+ */
+export function textSizeNote(pref, width) {
+  const want = TEXT_SCALE[/** @type {'grande'} */ (pref)] || 1;
+  const z = textZoom(pref, width);
+  if (want - z <= 0.05) return "";
+  if (z <= 1) return `Ton écran est trop étroit pour agrandir le texte${NB}: il garde sa taille, pour que tout reste affiché.`;
+  if (pref === "tres-grande" && Math.abs(z - TEXT_SCALE.grande) <= 0.02) {
+    return `Ton écran est étroit${NB}: le texte grandit autant qu'avec «${NB}Grande${NB}», pas plus, pour que tout reste affiché.`;
+  }
+  return `Ton écran est étroit${NB}: le texte grandit moins, pour que tout reste affiché.`;
+}
