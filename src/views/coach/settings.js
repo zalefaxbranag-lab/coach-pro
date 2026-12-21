@@ -118,7 +118,7 @@ export function CoachSettings({ base }) {
   /** @param {'auto'|'clair'|'sombre'} p */
   const pickTheme = p => { setThemePref(p); setTheme(p); };
 
-  return html`<div class="scroll"><div class="page cc-moi">
+  return html`<div class="scroll"><div class="page cc-moi wrap-rows">
     <${PageHead} eyebrow="Réglages" title="Moi" />
 
     <${Card} class="cc-profile">

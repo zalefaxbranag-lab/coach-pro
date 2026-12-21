@@ -4,7 +4,7 @@
 
 import { fmtDuration, calendarKey, weekday, fmtDM, fmtShort, addDays, dayKey, diffDays, tsAt, fmtTime } from "../../lib/dates.js";
 import { num, joinFr, kg as fmtKg } from "../../lib/format.js";
-import { replyHoursOf, clientOf, dueOf, todayOf } from "../../engine/index.js";
+import { replyHoursOf, clientOf, dueOf, todayOf, queue, unansweredOf } from "../../engine/index.js";
 import { GOALS } from "../../domain/program.js";
 
 /** @typedef {import("../../lib/types.js").Card} Card */
@@ -235,6 +235,20 @@ export function replyDeadline(at, text, tz) {
 /** Le délai promis est-il « dans la journée » ? @param {unknown} text */
 const sameDay = text => typeof text === "string" && /dans la journ[ée]e/i.test(text);
 
+/**
+ * Jour d'une échéance vu d'aujourd'hui (journée de l'app, qui commence à 4 h) : rien pour aujourd'hui, « demain »,
+ * « à faire hier », « à faire le 21 déc. » (jamais « demain » pour une échéance passée).
+ * @param {number} due @param {number} now @param {string} tz
+ */
+function dueDayWords(due, now, tz) {
+  const day = dayKey(due, tz);
+  const d = diffDays(dayKey(now, tz), day);
+  if (d === 0) return "";
+  if (d === 1) return "demain ";
+  if (d === -1) return "à faire hier ";
+  return d < 0 ? `à faire le ${fmtDM(day)} ` : `le ${fmtDM(day)} `;
+}
+
 /** Durée courte : « 35 min », « 4 h », « 3 jours ». @param {number} ms */
 function span(ms) {
   const m = Math.max(1, Math.floor(ms / 60000));
@@ -333,8 +347,8 @@ export function replyDue(at, delay, now, tz) {
   // « en semaine » reste écrit quand le week-end allonge l'attente (« sous 24 h en semaine · reste 32 h »).
   const stretched = due !== null && !!h && diff > h * 3600000;
   const promise = due === null || stretched ? raw : raw.replace(/\s*(?:en semaine|les jours ouvrés|jours ouvrés)\s*$/i, "").trim() || raw;
-  // « dans la journée » : l'échéance en clair (« avant 21 h », « demain avant 12 h »).
-  const sd = sameDay(raw) && due !== null ? `, ${dayKey(due, tz) === dayKey(now, tz) ? "" : "demain "}avant ${fmtTime(due, tz).replace(/ 00$/, "")}` : "";
+  // « dans la journée » : l'échéance en clair (« avant 21 h », « demain avant 12 h », « à faire le 21 déc. avant 21 h »).
+  const sd = sameDay(raw) && due !== null ? `, ${dueDayWords(due, now, tz)}avant ${fmtTime(due, tz).replace(/ 00$/, "")}` : "";
   const base = `tu réponds ${promise}${sd}`;
   if (due === null) return { text: base, tone: "neutral" };
   if (diff < 0) return { text: `${base} · en retard de ${span(-diff)}`, tone: "danger" };
@@ -470,6 +484,17 @@ export function deNom(first) {
 export function queNom(first) {
   const f = String(first ?? "").trim();
   return ELIDE.test(f) ? `qu'${f}` : `que ${f}`;
+}
+
+/**
+ * Carte « Question » encore ouverte d'un élève, même hors des 12 cartes montrées par la file ou remise à plus tard ;
+ * null quand rien n'attend de réponse, ou que le coach a dit « Pas besoin de réponse » (un nouveau message la rouvre).
+ * @param {import("../../lib/types.js").World} w @param {string} clientId @param {number} now @returns {Card|null}
+ */
+export function openQuestion(w, clientId, now) {
+  if (!unansweredOf(w, clientId, now).length) return null;
+  const done = (/** @type {string} */ id) => { const s = w.cards && w.cards[id]; return !!s && typeof s.done === "number"; };
+  return queue(w, now, { all: true }).find(c => c.clientId === clientId && c.type === "question" && !done(c.id)) || null;
 }
 
 /* ---------------- Élèves ---------------- */

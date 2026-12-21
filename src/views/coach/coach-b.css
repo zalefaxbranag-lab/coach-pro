@@ -38,6 +38,10 @@
 .cb-savebar-btns { display: flex; align-items: center; gap: 8px; }
 .cb-savebar-btns .btn.ghost { padding: 0 10px; flex: none; }
 .cb-savebar-btns .btn.primary { flex: 1 1 auto; }
+/* Barre tout juste apparue (CP-24) : un 2e tap arrivé dans la demi-seconde tombe sur la barre, jamais sur un bouton. */
+.cb-savebar.is-new .cb-savebar-btns { pointer-events: none; }
+@keyframes cb-savebar-in { from { opacity: 0; transform: translateY(8px); } }
+@media (prefers-reduced-motion: no-preference) { .cb-savebar.is-new { animation: cb-savebar-in .18s ease-out; } }
 
 /* Cibles tactiles : les zones de 44 px des boutons, puces et segments partagés sont dans styles.css. */
 

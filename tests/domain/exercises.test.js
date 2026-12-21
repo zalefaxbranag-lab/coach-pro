@@ -260,7 +260,7 @@ test("feasibleAlternative : première alternative faisable avec le matériel, pu
 });
 
 test("Comment faire ? : une fiche pour chacun des exercices, ni plus ni moins", () => {
-  assert.equal(EXERCISES.length, 185);
+  assert.equal(EXERCISES.length, 187);
   assert.deepEqual([...HOWTO_IDS].sort(), EXERCISES.map(e => e.id).sort());
   for (const e of EXERCISES) assert.ok(howTo(e.id), e.id);
   for (const x of ["inconnu", "", null, undefined, 42, "toString", "__proto__", "constructor"]) assert.equal(howTo(/** @type {any} */ (x)), null, String(x));
@@ -343,12 +343,23 @@ test("recherche du coach : sigles, fautes de frappe, mots collés et matériel c
     assert.ok(r.every(e => isFeasible(e.id, [])), q);
     assert.equal(r[0].id, "pompes", q);
   }
-  // une faute de deux lettres n'est tolérée qu'entre mots longs : « traîneau » n'est pas un vélo (« home trainer »)
-  assert.deepEqual(searchExercises("traîneau"), []);
+  // une faute de deux lettres n'est tolérée qu'entre mots longs : « traîneau » trouve le traîneau, jamais un vélo
+  // (« home trainer ») (CP-33)
+  for (const q of ["traîneau", "traineau", "Traîneaux", "sled", "prowler"]) {
+    const r = searchExercises(q);
+    assert.equal(r[0]?.id, "poussee-traineau", q);
+    assert.ok(r.every(e => e.equipment.includes("traineau")), `${q} : ${r.map(e => e.id).join(", ")}`);
+  }
+  assert.deepEqual(searchExercises("traîneau").map(e => e.id), ["poussee-traineau", "tirage-traineau"]);
+  assert.equal(searchExercises("sled pull")[0]?.id, "tirage-traineau");
+  assert.equal(searchExercises("tirage traîneau")[0]?.id, "tirage-traineau");
+  assert.equal(exerciseByName("Poussée de traîneau")?.id, "poussee-traineau");
   // « Tu voulais dire… ? » quand rien ne correspond
   assert.deepEqual(searchExercises("step up bas"), []);
   assert.equal(suggestExercise("step up bas")?.id, "step-up");
-  assert.equal(suggestExercise("traîneau"), undefined);
+  assert.equal(suggestExercise("traîneau")?.id, "poussee-traineau");
+  assert.deepEqual(searchExercises("parachute"), []);
+  assert.equal(suggestExercise("parachute"), undefined);
   assert.equal(suggestExercise(""), undefined);
 });
 

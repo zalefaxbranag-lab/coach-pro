@@ -36,6 +36,21 @@ test("délai « dans la journée » : avant 21 h le jour même ; reçu le soir, 
   assert.equal(replyDeadline(mon10, "sous 24 h", TZ), mon10 + 24 * 3600000);
 });
 
+test("N-05 : « dans la journée » dépassé depuis des jours : le vrai jour passé, jamais « demain »", () => {
+  const mon10 = T("2026-12-21", 10); // échéance : lundi 21 déc., 21 h
+  // 6 janv. : « à faire le 21 déc. avant 21 h », en retard de 15 jours.
+  const late = replyDue(mon10, "dans la journée", T("2027-01-06", 10), TZ);
+  assert.deepEqual(late, { text: "tu réponds dans la journée, à faire le 21 déc. avant 21 h · en retard de 15 jours", tone: "danger" });
+  assert.doesNotMatch(String(late?.text), /demain/);
+  // Le lendemain : « à faire hier avant 21 h ».
+  assert.equal(replyDue(mon10, "dans la journée", T("2026-12-22", 9), TZ)?.text, "tu réponds dans la journée, à faire hier avant 21 h · en retard de 12 h");
+  // Reçu le soir (échéance le lendemain midi), vu trois jours plus tard : la date, pas « demain ».
+  const mon19 = T("2026-12-21", 19);
+  assert.equal(replyDue(mon19, "dans la journée", T("2026-12-25", 12), TZ)?.text, "tu réponds dans la journée, à faire le 22 déc. avant 12 h · en retard de 3 jours");
+  // Le soir même, après 21 h : toujours « avant 21 h » (la journée n'est pas finie).
+  assert.equal(replyDue(mon10, "dans la journée", T("2026-12-21", 21, 30), TZ)?.text, "tu réponds dans la journée, avant 21 h · en retard de 30 min");
+});
+
 test("« Plus tard » : dans 2 h, ce soir, demain matin ; avec une promesse, rien après « 1 h avant ta promesse »", () => {
   const now = T("2026-12-14", 10);
   const tomorrow = T("2026-12-15", 4);

@@ -7,7 +7,7 @@ import { useNav } from "../../lib/nav.js";
 import { store, useWorld, useNow, logError } from "../../lib/store.js";
 import * as E from "../../engine/index.js";
 import { eur, plural, cap, num, parseEuros } from "../../lib/format.js";
-import { fmtDM, fmtDayRel, fmtAgo, dayKey } from "../../lib/dates.js";
+import { fmtDM, fmtDayRel, fmtAgo } from "../../lib/dates.js";
 import { toCSV, saveText } from "../../lib/csv.js";
 import { haptic } from "../../lib/haptics.js";
 import { APP_NAME } from "../../config.js";
@@ -15,7 +15,7 @@ import { PageHead, SectionHead, Card, Stat, Button, Avatar, Status, Chip, Chips,
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
-import { activityOf, paymentRows, paymentYears, monthLabel, monthShort, monthName, slug, nb, aroundText } from "./activity-data.js";
+import { activityOf, paymentRows, paymentYears, monthLabel, monthShort, monthName, slug, nb, aroundText, followWords, awaitedWords, nextAfterOwed } from "./activity-data.js";
 import { RevenueChart } from "./activity-chart.js";
 import { RemindSheet, remindersSent } from "./activity-remind.js";
 import { RenewSheet, PaySheet } from "./client-admin.js";
@@ -55,32 +55,42 @@ function priceText(r) {
 }
 /** Garde un nombre avec son unité sur la même ligne (« 150 €/mois », « 8 déc. »). @param {string} s */
 const keep = s => s.replace(/(\d) (?=[€\p{L}])/gu, "$1\u00a0");
+/** Une date d'échéance d'un seul tenant (« lun. 28 déc. ») : sur une ligne étroite, elle passe entière à la ligne. @param {string} s */
+const whole = s => s.replace(/ /g, "\u00a0");
 /**
- * Suivi en pause ou terminé, en mots : « En pause jusqu'au 5 janv. », « En pause », « Terminé le 21 déc. »,
- * « Terminé » ; "" pour un suivi actif. @param {Client} c
+ * Suivi en pause ou terminé, en mots : « En pause jusqu'au 5 janv. », « Reprise prévue le 4 janv., à confirmer » (date
+ * de reprise passée, suivi toujours en pause), « En pause », « Terminé le 21 déc. », « Terminé » ; "" pour un suivi
+ * actif. @param {Client} c @param {string} today
  */
-export function followText(c) {
-  if (c.status === "en_pause") return c.pausedUntil ? `En pause jusqu'au ${dm(c.pausedUntil)}` : "En pause";
-  if (c.status === "termine") return Number.isFinite(c.endedAt) ? `Terminé le ${dm(dayKey(/** @type {number} */ (c.endedAt), c.timezone || "Europe/Paris"))}` : "Terminé";
-  return "";
-}
-/** Échéance d'une ligne : un retard prime sur la prochaine échéance ; en pause ou terminé, on le dit. @param {ClientRow} r @param {string} today */
-function dueText(r, today) {
+export const followText = (c, today) => followWords(c, today);
+/**
+ * Échéance d'une ligne : un retard prime ; puis un paiement attendu (« 130 € attendus depuis hier (5 janv.) · puis
+ * ven. 5 févr. ») ; en pause ou terminé, on le dit ; sinon la prochaine échéance. @param {ClientRow} r @param {string} today
+ */
+export function dueText(r, today) {
   if (r.late.length) return keep(`Impayé depuis le ${dm(r.late[0].payment.date)}`);
-  const follow = followText(r.client);
+  const follow = followText(r.client, today);
   if (follow) return keep(follow);
+  const awaited = awaitedWords(r, today);
+  if (awaited) { const next = nextAfterOwed(r, today); return keep(`${awaited}${next ? ` · puis ${next}` : ""}`); }
   if (r.nextDue) return keep(cap(rel(r.nextDue, today)));
   return r.formula === "seance" ? "À chaque séance" : r.formula === "forfait" ? "Au renouvellement" : "Non prévue";
 }
-/** Ligne courte pour le téléphone : « 150 €/mois · échéance dim. 27 déc. ». @param {ClientRow} r @param {string} today */
-function rowSub(r, today) {
+/**
+ * Ligne courte pour le téléphone : « 150 €/mois · échéance dim. 27 déc. » ; un paiement attendu passe devant :
+ * « 130 € attendus depuis hier (5 janv.) · puis échéance ven. 5 févr. » (jamais une échéance future à côté d'un
+ * badge « en attente »). @param {ClientRow} r @param {string} today
+ */
+export function rowSub(r, today) {
   const price = r.price == null ? "prix non renseigné" : eur(r.price);
-  const follow = followText(r.client);
-  const tail = follow ? ` · ${follow.toLowerCase()}` : "";
+  const follow = followText(r.client, today);
+  const tail = follow ? ` · ${follow[0].toLowerCase()}${follow.slice(1)}` : "";
   if (r.formula === "forfait") return keep(`Forfait · ${price}${r.forfait ? ` · ${r.forfait.used}/${r.forfait.total} séances` : ""}${tail}`);
   if (r.formula === "seance") return keep(`À la séance · ${price}${tail}`);
   if (r.formula !== "mensuel") return keep(`Formule non renseignée${tail}`);
-  const due = r.late.length ? `impayé depuis le ${dm(r.late[0].payment.date)}` : follow ? follow.toLowerCase() : r.nextDue ? `échéance ${rel(r.nextDue, today)}` : "";
+  const awaited = !r.late.length && !follow ? awaitedWords(r, today) : "";
+  if (awaited) { const next = nextAfterOwed(r, today); return keep(`${awaited}${next ? ` · puis échéance ${whole(next)}` : ""}`); }
+  const due = r.late.length ? `impayé depuis le ${dm(r.late[0].payment.date)}` : follow ? tail.slice(3) : r.nextDue ? `échéance ${whole(rel(r.nextDue, today))}` : "";
   return keep(`${r.price == null ? price : `${price}/mois`}${due ? ` · ${due}` : ""}`);
 }
 /** @param {ClientRow} r */
@@ -89,14 +99,21 @@ function sessionsText(r) {
   return `${r.monthSessions} ce mois`;
 }
 /**
- * Où en sont ses paiements (icône + mot) : « 150 € en retard » (rouge), « Échéance sam. 26 » (neutre) pour ce qui est
- * dû sans être en retard, sinon « À jour » (vert). @param {{ r: ClientRow, today: string }} p
+ * Où en sont ses paiements (icône + mot) : « 150 € en retard » (rouge) ; « Échéance sam. 26 » (neutre) pour un
+ * paiement à venir, « En attente » une fois son échéance arrivée (la ligne dit depuis quand) ; sinon « À jour » (vert).
+ * @param {{ r: ClientRow, today: string }} p
  */
 function PayStatus({ r, today }) {
-  if (r.late.length) return html`<${Status} tone="danger" icon="triangle-alert" label=${keep(`${eur(r.lateSum / 100)} en retard`)} />`;
-  if (r.owed) return html`<${Status} tone="neutral" icon="clock" label=${keep(`Échéance ${rel(r.owed.date, today)}`)} />`;
-  if (r.status === "paye") return html`<${Status} tone="ok" label="À jour" />`;
-  return html`<span class="xs muted">Aucun paiement</span>`;
+  const b = payBadge(r, today);
+  return b ? html`<${Status} tone=${b.tone} icon=${b.icon} label=${b.label} />` : html`<span class="xs muted">Aucun paiement</span>`;
+}
+/** Badge de la ligne (voir `PayStatus`), ou null sans paiement. @param {ClientRow} r @param {string} today */
+export function payBadge(r, today) {
+  if (r.late.length) return { tone: /** @type {const} */ ("danger"), icon: "triangle-alert", label: keep(`${eur(r.lateSum / 100)} en retard`) };
+  if (r.owed && r.owed.date <= today) return { tone: /** @type {const} */ ("neutral"), icon: "clock", label: "En attente" };
+  if (r.owed) return { tone: /** @type {const} */ ("neutral"), icon: "clock", label: keep(`Échéance ${rel(r.owed.date, today)}`) };
+  if (r.status === "paye") return { tone: /** @type {const} */ ("ok"), icon: undefined, label: "À jour" };
+  return null;
 }
 
 /** @param {{ base: string, mode?: 'demo'|'solo' }} props */

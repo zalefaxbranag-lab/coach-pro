@@ -18,7 +18,7 @@ import { Sheet } from "../../ui/sheet.js";
 import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
 import { VoiceRecorder, VoicePlayer, canRecord } from "./client-voice.js";
-import { useCopilot, brouillonCtx, dangerIn, templateOr, copilotOn, readyCopilot, COACH_DANGER_NOTE } from "./queue-ai.js";
+import { useCopilot, brouillonCtx, dangerIn, templateOr, copilotOn, readyCopilot, COACH_DANGER_NOTE, alertAside, asideNote } from "./queue-ai.js";
 import { actionToast, intentOf, deNom } from "./queue-logic.js";
 import { loadDraft, saveDraft, clearDraft, replyKey } from "./queue-drafts.js";
 
@@ -45,6 +45,8 @@ import { loadDraft, saveDraft, clearDraft, replyKey } from "./queue-drafts.js";
  */
 export function useReply(o) {
   const ctx = useMemo(() => brouillonCtx(o.w, o.clientId, o.now, o.card || null, o.extraFacts), [o.clientId, o.card && o.card.id, o.ctxKey || ""]);
+  // Message grave porté par la carte Sécurité, hors de la question à laquelle le coach répond (N-08) : on dit où il est.
+  const aside = useMemo(() => alertAside(o.w, o.clientId, o.now, o.card || null), [o.clientId, o.card && o.card.id, o.ctxKey || ""]);
   const alarm = useMemo(() => !!dangerIn("brouillon", { intent: o.intent, ctx }), [ctx]);
   const aiOn = FLAGS.ai && o.aiAllowed !== false && !alarm;
   const auto = !!o.auto && aiOn;
@@ -77,6 +79,13 @@ export function useReply(o) {
   /** La demande en cours améliore le texte du coach (au lieu d'écrire un nouveau message). */
   const improving = useRef(false);
   const cop = useCopilot();
+  const wrapRef = useRef(/** @type {HTMLDivElement|null} */ (null));
+  /** Le lien touché disparaît : le focus revient au champ, curseur à la fin (Échap ferme toujours la feuille). */
+  const focusField = () => requestAnimationFrame(() => {
+    const ta = /** @type {HTMLTextAreaElement|null} */ (wrapRef.current && wrapRef.current.querySelector("textarea"));
+    if (!ta) return;
+    try { ta.focus({ preventScroll: true }); ta.setSelectionRange(ta.value.length, ta.value.length); } catch { /* rien */ }
+  });
 
   // Passage automatique : à l'ouverture, puis quand le contexte change (décision validée), tant que rien n'est tapé.
   // Le copilote ne repart que s'il part seul (réglage du coach) ou si le coach l'a déjà demandé pour ce bilan ; sinon
@@ -129,12 +138,13 @@ export function useReply(o) {
     const local = o.templateFacts && o.templateFacts.length ? { ...ctx, facts: o.templateFacts } : ctx;
     cop.run("brouillon", input, F => (o.auto ? o.draft || "" : templateOr(F, intent, local, o.draft || "", o.variant ?? 1)));
   };
-  const backToModel = () => { cop.cancel(); touched.current = true; setText(o.draft || ""); setOrigin(o.draft ? "modele" : "libre"); setAiText(""); };
+  const backToModel = () => { cop.cancel(); touched.current = true; setText(o.draft || ""); setOrigin(o.draft ? "modele" : "libre"); setAiText(""); focusField(); };
   const backToOwn = () => {
     cop.cancel(); haptic("tap");
     touched.current = true; typed.current = true;
     setText(own); setOrigin("libre"); setAiText(""); setOwn("");
     saveDraft(o.w, key, own);
+    focusField();
   };
   /** « Effacer le brouillon » : retour au modèle (ou champ vide), plus rien de gardé. */
   const forget = () => {
@@ -143,6 +153,7 @@ export function useReply(o) {
     typed.current = false; touched.current = false;
     setOwn(""); setAiText("");
     setText(o.draft || ""); setOrigin(o.draft ? "modele" : "libre");
+    focusField();
   };
   /** Annuler l'écriture en cours : le modèle prend la place d'un champ resté vide. */
   const stop = () => {
@@ -174,8 +185,9 @@ export function useReply(o) {
   const body = recording
     ? html`<${VoiceRecorder} onCancel=${() => setRecording(false)} onDone=${(/** @type {{blobId: string, sec: number}} */ r) => deliver({ blobId: r.blobId, sec: r.sec })}
         sendLabel=${o.sendLabel || "Envoyer"} />`
-    : html`<div class="ca-reply stack" style="--gap:8px">
+    : html`<div class="ca-reply stack" style="--gap:8px" ref=${wrapRef}>
       ${showDanger && !o.hideDangerNote && html`<${Notice} tone="danger" icon="shield-alert">${COACH_DANGER_NOTE}<//>`}
+      ${!showDanger && aside.kinds.length > 0 && html`<${Notice} tone="info" icon="shield-alert">${asideNote(aside.kinds, aiOn)}<//>`}
       ${(badge || aiOn) && html`<div class="ca-reply-tools">
         <span class="hstack ca-reply-links" style="--gap:6px">${!loading && badge}
           ${showOwn && html`<button type="button" class="ca-link" onClick=${backToOwn}>Revenir à mon texte</button>`}

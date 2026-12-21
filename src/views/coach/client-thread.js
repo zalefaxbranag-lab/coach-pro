@@ -12,8 +12,7 @@ import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { VoicePlayer } from "./client-voice.js";
 import { useReply, undoSend } from "./queue-reply.js";
-import { queueOf } from "./queue-data.js";
-import { groupBy } from "./queue-logic.js";
+import { groupBy, openQuestion } from "./queue-logic.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -105,7 +104,8 @@ function Bubble({ m, tz, first }) {
 export function ThreadSection({ w, client, now, focusKey = 0 }) {
   const toast = useToast();
   const first = client.firstName || "ton élève";
-  const pending = useMemo(() => queueOf(w, now).find(c => c.clientId === client.id && c.type === "question") || null, [w, client.id, Math.floor(now / 60000)]);
+  // Même question que la file, même remise à plus tard ou hors des 12 cartes ; « Pas besoin de réponse » la ferme.
+  const pending = useMemo(() => openQuestion(w, client.id, now), [w, client.id, Math.floor(now / 60000)]);
   const draft = useMemo(() => (pending ? draftFor(w, pending, now) : ""), [pending && pending.id]);
   const boxRef = useRef(/** @type {HTMLDivElement|null} */ (null));
   const r = useReply({

@@ -13,8 +13,8 @@ import { TopBar, IconButton, Avatar, Badge, Status, Notice, Button, Empty, Tabs,
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
-import { useClock, stateOf, useWide, fullName, queueOf, reducedMotion } from "./queue-data.js";
-import { LEVEL_LABEL, FORMAT_LABEL, monthYear, withoutLabel, detailWithout, FICHE_TABS, ficheTab, progressText, withProgress, extraTags, keepUnits, deNom } from "./queue-logic.js";
+import { useClock, stateOf, useWide, fullName, reducedMotion } from "./queue-data.js";
+import { LEVEL_LABEL, FORMAT_LABEL, monthYear, withoutLabel, detailWithout, FICHE_TABS, ficheTab, progressText, withProgress, extraTags, keepUnits, deNom, openQuestion } from "./queue-logic.js";
 import { TodaySection, WeekSection, LogSessionSheet } from "./client-today.js";
 import { TrendsSection } from "./client-trends.js";
 import { ProgramSection } from "./client-program.js";
@@ -123,7 +123,7 @@ function Fiche({ w, client, now, base }) {
   // Invité qui n'a pas encore ouvert son lien (K11 : statut du moteur, sinon invitation sans arrivée ni saisie).
   const waiting = client.status !== "termine" && (state.label === "Invitation envoyée"
     || (!!client.invite && !Number.isFinite(client.invite.joinedAt) && !Object.keys(daysOf(w, id) || {}).length));
-  const pendingQ = useMemo(() => queueOf(w, now).find(c => c.clientId === id && c.type === "question"), [w, id, Math.floor(now / 60000)]);
+  const pendingQ = useMemo(() => openQuestion(w, id, now), [w, id, Math.floor(now / 60000)]);
   const unseen = useMemo(() => (w.messages || []).filter(m => m && m.clientId === id && m.from === "eleve" && !m.seenAt && m.at <= now).length, [w.messages, id, now]);
 
   // Ouverture : « vu par ton coach » (une fois) et messages lus.
@@ -241,7 +241,7 @@ function Fiche({ w, client, now, base }) {
 
       ${paused && html`<${Notice} tone="info" icon="moon" title=${client.status === "termine" ? "Suivi terminé" : "Suivi en pause"}
         action=${html`<${Button} kind="secondary" icon="play" onClick=${() => setStatus("actif")}>Reprendre le suivi<//>`}>
-        ${client.status === "termine" ? `${endDay ? `Le suivi avec ${first} s'est terminé le ${fmtLong(endDay)}.` : `Le suivi avec ${first} est terminé.`} Son historique reste consultable.` : `Rien n'est prévu pour ${first} et l'app ne relance pas pendant la pause.${isKey(client.pausedUntil) ? ` Reprise prévue le ${fmtLong(/** @type {string} */ (client.pausedUntil))}.` : ""}`}
+        ${client.status === "termine" ? `${endDay ? `Le suivi avec ${first} s'est terminé le ${fmtLong(endDay)}.` : `Le suivi avec ${first} est terminé.`} Son historique reste consultable.` : `Rien n'est prévu pour ${first} et l'app ne relance pas pendant la pause.${isKey(client.pausedUntil) ? ` Reprise prévue le ${fmtLong(/** @type {string} */ (client.pausedUntil))}${/** @type {string} */ (client.pausedUntil) <= todayOf(client, now) ? ", à confirmer" : ""}.` : ""}`}
       <//>`}
       ${notShared && html`<div class="ca-mt12"><${Notice} icon="lock">${notShared}<//></div>`}
 
