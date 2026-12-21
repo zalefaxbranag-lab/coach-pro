@@ -9,10 +9,11 @@
  *   (décembre), et les mots d'aujourd'hui (ce matin, cette nuit…).
  * - Un jour vaut pour ce qui le suit, jusqu'au jour d'après ; dit à la fin (« …, c'était hier »), pour ce qui précède.
  * - Pas sûr : jamais noté sans demander (`sure: false`, `options` : les jours possibles, le plus probable d'abord). Une
- *   nuit et une pesée dites après « hier » (elles sont souvent de ce matin), « mal dormi hier » (cette nuit, ou celle
- *   d'avant ?), « la séance de lundi » (faite lundi, ou rattrapée ?), « jeudi » un jeudi, « hier » entre minuit et 4 h.
+ *   nuit et une pesée dites plus loin après « hier » (elles sont souvent de ce matin), « mal dormi hier » (cette nuit, ou
+ *   celle d'avant ?), « la séance de lundi » (faite lundi, ou rattrapée ?), « jeudi » un jeudi, « hier » entre minuit et 4 h.
  * - Un jour trop ancien ou à venir : `out`, rien n'en sera noté.
- * - Ne sont pas des jours : « depuis lundi », « mieux qu'hier », « avant jeudi », et tout ce qui est dit au coach.
+ * - Ne sont pas des jours : « depuis lundi », « mieux qu'hier », « avant jeudi », « on est jeudi », et tout ce qui est dit au
+ *   coach. « La séance que je devais faire hier, je l'ai faite ce matin » : un renvoi, le jour est « ce matin ».
  * Pur : le jour et l'heure arrivent en arguments.
  */
 import { addDays, weekday } from "../../lib/dates.js";
@@ -56,7 +57,9 @@ const momentOf = w => (!w ? undefined : /^soir|^nuit/.test(w) ? "soir" : /^mat/.
 const lastWeekday = (today, wd) => addDays(today, -(((weekday(today) - wd + 7) % 7) || 7));
 
 /** Ce qui précède un jour et l'empêche d'en être un : « depuis lundi », « mieux qu'hier », « avant jeudi ». */
-const NOT_A_DAY = /(?:^|[^a-z])(?:depuis|jusqu'a|jusqu'au|jusqu'|comme|avant|apres|des|a partir de|a partir d'|par rapport a|pour|sauf|d'ici|(?:mieux|pire|plus|moins|pareil|autant|meme|difference|differente?)(?: [a-z]+){0,3} (?:que|qu'))\s*(?:le |la |ce |celle d'|celle de |celui d'|celui de )?$/;
+const NOT_A_DAY = /(?:^|[^a-z])(?:(?:on|nous) (?:est|etait|sommes|etions)|depuis|jusqu'a|jusqu'au|jusqu'|comme|avant|apres|des|a partir de|a partir d'|par rapport a|pour|sauf|d'ici|(?:mieux|pire|plus|moins|pareil|autant|meme|difference|differente?)(?: [a-z]+){0,3} (?:que|qu'))\s*(?:le |la |ce |celle d'|celle de |celui d'|celui de )?$/;
+/** « que je devais faire hier », « prévue lundi », « ratée mercredi » : le jour où elle était prévue, pas celui où elle a été faite. */
+const PLANNED = /(?:^|[^a-z])(?:(?:devais|devait|aurais du|voulais|pensais)(?: la| l')? ?faire|prevue?s?|programmee?s?|ratee?s?|loupee?s?|manquee?s?|sautee?s?)\s*(?:pour )?(?:le )?$/;
 /** « séance de lundi », « nuit d'hier », « repas d'hier soir ». */
 const OF_THING = /(?:^|[^a-z])(seance|entrainement|training|nuit|sommeil|repas|diner|dejeuner|petit[- ]dej[a-z]*|gouter|pesee|poids|forme)s? (?:d'|de |du |de la )$/;
 
@@ -78,6 +81,7 @@ function mentionsOf(n, o, skip) {
       if (NOT_A_DAY.test(before)) { skip.push([a, b]); continue; }
       const x = fn(m);
       if (!x) continue;
+      if (!x.now && !x.future && x.days.length && PLANNED.test(before)) { out.push({ ...x, a, b, sure: false, ask: "seance", options: [x.days[0], today], ref: true }); continue; }
       const of = x.now ? null : before.match(OF_THING);
       if (of) {
         // « pesée d'hier », « repas de lundi » : c'est le jour ; « nuit de lundi », « séance de lundi » : à demander.
@@ -218,8 +222,10 @@ export function splitDays(text, o) {
   const when = chunks.map(() => null);
   /** @param {Mention} m @returns {When} */
   const of = m => (m.future ? { days: [today], sure: true, out: "futur" } : { days: m.days, sure: m.sure, ...(m.ask ? { ask: m.ask } : {}), ...(m.options ? { options: m.options } : {}), ...(m.moment ? { moment: m.moment } : {}) });
-  /** Jour dit plus tôt, encore valable. @type {{ w: When, sent: number, lead: boolean, session: boolean, now: boolean }|null} */
+  /** Jour dit plus tôt, encore valable (`bare` : dit tout seul, juste avant ce rang-là). @type {{ w: When, sent: number, lead: boolean, session: boolean, now: boolean, bare?: number }|null} */
   let carry = null;
+  /** « Ma séance, je l'ai faite hier » : ce que dit le morceau du jour, à garder avec celui d'avant. @type {Map<number, number>} */
+  const tails = new Map();
   /** @type {string[]} */
   let listed = [];
   const gone = new Set();
@@ -239,8 +245,10 @@ export function splitDays(text, o) {
         listed = [];
         if (before.length && !(after && before.every(j => chunks[j].sent !== c.sent))) {
           for (const j of before) when[j] = { ...all, ...(all.moment ? { moment: undefined } : {}) };
+          const j = before[before.length - 1];
+          if (j === i - 1 && chunks[j].kind === "seance" && /\b(?:faite?s?|finie?|terminee?)\b/.test(n.slice(c.a, c.b))) tails.set(j, i);
           carry = { w: all, sent: c.sent, lead: false, session: before.some(j => /serie|seance/.test(chunks[j].kind)), now: !!m.now };
-        } else carry = { w: all, sent: c.sent, lead: true, session: false, now: !!m.now };
+        } else carry = { w: all, sent: c.sent, lead: true, session: false, now: !!m.now, bare: i };
         return;
       }
       const all = listed.length ? { ...w, days: [...new Set([...listed, ...w.days])] } : { ...w };
@@ -259,8 +267,14 @@ export function splitDays(text, o) {
     const doubt = (/** @type {string[]} */ options) => ({ days: [options[0]], sure: false, ask: /** @type {const} */ ("jour"), options });
     const d = w.days[0];
     if (c.kind === "autre") { when[i] = when[i - 1] && !gone.has(i - 1) ? { .../** @type {When} */ (when[i - 1]), moment: undefined } : w; return; }
-    if (c.kind === "forme" || c.kind === "poids") { when[i] = doubt([today, d]); return; }
     const same = carry.sent === c.sent;
+    if (c.kind === "forme" || c.kind === "poids") {
+      const night = SLEEP_SAID.test(n.slice(c.a, c.b));
+      // « Hier, 64,2 sur la balance » : le jour est dit juste avant. Une nuit, elle, reste à demander.
+      if (same && carry.bare === i - 1 && !night) when[i] = w;
+      else when[i] = night && d === addDays(today, -1) ? { days: [today], sure: false, ask: "nuit", options: [today, d] } : doubt([today, d]);
+      return;
+    }
     const ok = c.kind === "repas" ? same && carry.lead : carry.lead || carry.session;
     when[i] = ok ? w : doubt([d, today]);
     if (ok && /serie|seance/.test(c.kind)) carry.session = true;
@@ -268,19 +282,28 @@ export function splitDays(text, o) {
   /** Dernier morceau qui a son jour, avant celui en cours. */
   function lastDated() { for (let j = when.length - 1; j >= 0; j--) if (when[j] && chunks[j] && !chunks[j].told) return j; return -1; }
 
+  // La nuit et la pesée hésitent entre les mêmes jours : une seule question.
+  when.forEach((w, i) => {
+    if (w && w.ask === "nuit" && !chunks[i].m && when.some(x => x && x.ask === "jour" && String(x.options) === String(w.options))) when[i] = { ...w, ask: "jour" };
+  });
+
   /* ---------- Assemblage ---------- */
   /** @type {Map<string, DayPart & { last: number }>} */
   const parts = new Map();
-  chunks.forEach((c, i) => {
-    if (gone.has(i) || (!c.told && c.kind === "vide")) return;
-    const w = when[i] || { days: [today], sure: true };
+  /** Les mots d'un morceau, sans son jour. @param {{ a: number, b: number, told: boolean }} c */
+  const saidOf = c => {
     let said = "";
     for (let k = c.a; k < c.b; k++) {
       const m = found.find(q => k >= q.a && k < q.b);
       if (!m || c.told || m.future) said += k === 0 || map[k] !== map[k - 1] ? src[map[k]] : "";
       else if (k === m.a) said += " ";
     }
-    said = said.replace(/\s+/g, " ");
+    return said.replace(/\s+/g, " ");
+  };
+  chunks.forEach((c, i) => {
+    if (gone.has(i) || (!c.told && c.kind === "vide")) return;
+    const w = when[i] || { days: [today], sure: true }, tail = tails.get(i);
+    const said = saidOf(c) + (tail === undefined ? "" : `${src.slice(map[c.b], map[chunks[tail].a])}${saidOf(chunks[tail])}`).trimEnd();
     const own = said.replace(/^(?:[\s,.;:]+|(?:et|puis|ensuite|mais|sinon|alors|donc)\s+)+/i, "").trim();
     if (!own) return;
     // « Hier soir pizza » : un repas, même sans verbe (l'analyse locale en attend un).
@@ -330,6 +353,10 @@ export function withDay(actions, part) {
 }
 /** @param {DayPart} p @returns {ActionDay} */
 const dayOfPart = p => ({ date: p.date, sure: p.sure, ...(p.ask ? { ask: p.ask } : {}), options: p.options });
+
+/** Le contexte d'une ligne, au jour où elle sera notée : « hier 65 kg » se compare à la pesée d'avant-hier, pas à celle
+ * d'hier qu'elle corrige (dictation-doubt.js). @template {{ date: string }} C @param {{ day?: ActionDay }} a @param {C} ctx @returns {C} */
+export const ctxOn = (a, ctx) => (a && a.day ? { ...ctx, date: a.day.date } : ctx);
 
 /** Les lignes, avec leur jour là où l'application le lit (`date`, dictation-apply.js). @param {DatedAction[]} actions @returns {any[]} */
 export const dated = actions => actions.map(a => (a.day ? { ...a, date: a.day.date } : a));
