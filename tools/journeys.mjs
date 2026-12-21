@@ -5147,6 +5147,34 @@ J("E57", "élève", "Feuille refermée puis navigation dans la foulée : l'écra
   });
 });
 
+J("E58", "élève", "« J'ai peur de mal faire » écrit à Léa : ni « Appeler le 15 » ni rappel d'urgence ; une douleur au genou garde le rappel santé (EN-02)", { key: true }, async t => {
+  await t.enterStudent();
+  /** Textes visibles du rappel sous le champ, et nombre de liens d'appel au 15 visibles. */
+  const note = () => t.page.locator(".sb-composer-note").evaluateAll(els => els.filter(e => e.checkVisibility()).map(e => /** @type {HTMLElement} */ (e).innerText.replace(/\s+/g, " ")).join(" | "));
+  const call15 = () => t.page.locator('a[href="tel:15"]').evaluateAll(els => els.filter(e => e.checkVisibility()).length);
+  await t.step("onglet Léa : « J'ai peur de mal faire… » n'est pas une urgence", async () => {
+    const fear = "J'ai peur de mal faire les exercices, je ne veux pas te décevoir";
+    await t.tap(/^Léa(?:\W|$)/);
+    await t.fill(/^Message à Léa/, fear);
+    await t.tap(/^Envoyer à Léa$/);
+    await t.see(fear);
+    await t.page.waitForTimeout(400);
+    ok(!(await call15()), `« Appeler le 15 » s'affiche après une peur de mal faire : ${await note()}`);
+    const said = await note();
+    ok(!/\ble 15\b|urgence/i.test(said), `rappel d'urgence après une peur de mal faire : ${said}`);
+    await t.shot("peur-de-mal-faire");
+  });
+  await t.step("« J'ai mal au genou depuis hier soir » : le rappel santé reste (médecin)", async () => {
+    const pain = "J'ai mal au genou depuis hier soir";
+    await t.fill(/^Message à Léa/, pain);
+    await t.tap(/^Envoyer à Léa$/);
+    await t.see(pain);
+    await t.page.waitForTimeout(400);
+    const said = await note();
+    ok(/médecin/.test(said), `pas de rappel santé après une douleur : ${said || "(rien)"}`);
+  });
+});
+
 /* ============================== Exécution ============================== */
 
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type", "cache-control": "no-store" };
