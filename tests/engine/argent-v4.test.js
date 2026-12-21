@@ -83,10 +83,8 @@ function agree(w, now, id = "tom") {
   const csv = paymentRows({ ...w, clients: [c] }, now, "élève", { year: "tout" }).slice(1);
   assert.equal(csv.reduce((n, r) => n + Number(r[7]), 0), due, "CSV : reste dû = fiche");
   assert.equal(csv.filter(r => r[5] === "Payé").reduce((n, r) => n + Number(r[4]), 0), paid, "CSV : payé = fiche");
-  // Une carte par paiement ; celle qui en regroupe plusieurs (`cardIds`) dit exactement leur total.
-  const all = E.queue(w, now, { all: true }).filter(x => x.clientId === id && x.ref && x.ref.kind === "paiement"), cards = all.filter(x => !x.ref.cardIds);
+  const cards = E.queue(w, now, { all: true }).filter(x => x.clientId === id && x.ref && x.ref.kind === "paiement");
   const late = cards.reduce((n, x) => n + x.ref.amount, 0);
-  for (const g of all.filter(x => x.ref.cardIds)) assert.equal(E.cents(g.ref.amount), cards.filter(x => g.ref.cardIds.includes(x.id)).reduce((n, x) => n + E.cents(x.ref.amount), 0), "carte groupée = ses paiements");
   assert.equal((row ? row.lateSum : 0) / 100, late, "Activité : en retard = cartes de la file");
   assert.equal(E.dueItems(c, E.todayOf(c, now)).filter(x => x.payment).reduce((n, x) => n + x.cents, 0) / 100, due, "« Ajouter un paiement » propose tout ce qui est dû");
   for (const x of cards) {

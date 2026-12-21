@@ -3031,7 +3031,7 @@ export const tick = syncWorld;
 export function resolveCard(world, cardId, actionId, now, payload) {
   if (!world || !isNum(now)) return world;
   try {
-    const card = queue(world, now, { all: true }).find(c => c.id === cardId);
+    const card = queue(world, now, { all: true }).find(c => c.id === cardId) || queue(world, now).find(c => c.id === cardId); // la 2e : paiements regroupés
     if (!card) return world;
     const p = payload && typeof payload === "object" ? payload : {};
     const ref = card.ref || {};

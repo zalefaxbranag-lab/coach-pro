@@ -532,9 +532,9 @@ function arrange(world, list, now, opts) {
   const open = cards.filter(c => isUnnoted(c) && !hiddenAs(world, c, now));
   const away = opts.split ? null : awayCard(world, open, now);
   if (away) cards = [...(opts.all ? cards : cards.filter(c => !isUnnoted(c))), away];
-  // Paiements en retard : un élève, une carte, un rappel.
-  for (const due of byClient(cards.filter(c => isOwed(c) && !hiddenAs(world, c, now)))) {
-    if (due.length > 1) cards = [...(opts.all ? cards : cards.filter(c => !due.includes(c))), owedCard(world, due, now)];
+  // Paiements en retard : un élève, une carte, un rappel. Avec `all`, chacun reste à part : on peut additionner les montants.
+  if (!opts.all) for (const due of byClient(cards.filter(isOwed))) {
+    if (due.length > 1) cards = [...cards.filter(c => !due.includes(c)), owedCard(world, due, now)];
   }
   return cards.sort((a, b) => a.rank - b.rank || lead(b) - lead(a) || b.at - a.at || (a.id < b.id ? -1 : 1));
 }
@@ -542,7 +542,8 @@ function arrange(world, list, now, opts) {
 /**
  * File « À traiter » triée (rang, puis plus récent d'abord) et regroupée, ENTIÈRE : jamais coupée (N-01). C'est la vue
  * qui replie au-delà de `MAX_CARDS`, en disant ce qui est replié.
- * `opts.all` : les cartes reportées (« Plus tard »), déjà vues ou à suivre comprises (pour traiter une carte) ;
+ * `opts.all` : les cartes reportées (« Plus tard »), déjà vues ou à suivre comprises (pour traiter une carte), et chaque
+ * paiement en retard à part ;
  * `opts.split` : les séances en présentiel pas notées une par une (« Une par une »).
  * @param {World} world @param {number} now @param {{all?:boolean, split?:boolean}} [opts] @returns {Card[]}
  */
