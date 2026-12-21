@@ -9,6 +9,10 @@ import { demoCoach } from "../../src/demo/simulate.js";
 import { tsAt, addDays } from "../../src/lib/dates.js";
 import { noSessionYet, sessionEyebrow, sessionsDoneText } from "../../src/views/student/session-plan.js";
 import { dictateSub } from "../../src/views/student/today.js";
+import { HEALTH_IDS } from "../../src/domain/health.js";
+import { decodeInvite, inviteWorld, defaultWelcome, welcomeFor, NO_TEMPLATE } from "../../src/views/shared/invite-link.js";
+import { joinWorld } from "../../src/views/student/onboarding.js";
+import { threadOf } from "../../src/views/student/thread-model.js";
 
 /** @typedef {import("../../src/lib/types.js").World} World */
 
@@ -135,4 +139,47 @@ test("P2-12 « Dis-moi ce que tu as fait » : rien de promis avant « Tout noter
   }
   assert.match(withMeals, /repas/);
   assert.doesNotMatch(without, /repas/);
+});
+
+/* ---------------- P2-1 : le mot de bienvenue au prénom choisi ---------------- */
+
+const NO = Object.fromEntries(HEALTH_IDS.map(id => [id, false]));
+const SHARE = { seances: true, forme: true, corps: false, nutrition: false, photos: false };
+const NOW = T("2026-12-20", 10);
+
+/** Lien du coach → téléphone de l'élève → arrivée sous le prénom `first`. @param {Record<string, string>} params @param {string} first */
+function arrive(params, first) {
+  const inv = decodeInvite(params);
+  assert.ok(inv);
+  const w = inv && inviteWorld(inv, NOW);
+  assert.ok(w);
+  if (!w) throw new Error("monde");
+  const id = w.me.clientId;
+  const j = joinWorld(w, { clientId: id, firstName: first, answers: NO, share: SHARE }, NOW + 3 * MIN);
+  assert.notEqual(j, w, "arrivée enregistrée");
+  return threadOf(j.messages, id).filter(m => m.from === "coach");
+}
+
+test("P2-1 lien pour « Nadia », prénom choisi « Sam » : le mot automatique dit « Bienvenue Sam ! »", () => {
+  const coach = arrive({ v: "2", c: "Léa", n: "Martin", p: "Nadia" }, "Sam");
+  assert.equal(coach.length, 1, "un seul mot du coach");
+  assert.equal(coach[0].text, defaultWelcome("Sam", true));
+  assert.match(coach[0].text || "", /^Bienvenue Sam\b/);
+  assert.doesNotMatch(coach[0].text || "", /Nadia/);
+  // Sans programme de départ : la même chose, avec le texte « je prépare ton programme ».
+  const none = arrive({ v: "2", c: "Léa", n: "Martin", p: "Nadia", t: NO_TEMPLATE }, "Sam");
+  assert.equal(none[0].text, defaultWelcome("Sam", false));
+  // Même prénom : le mot ne change pas.
+  assert.equal(arrive({ v: "2", c: "Léa", n: "Martin", p: "Nadia" }, "Nadia")[0].text, defaultWelcome("Nadia", true));
+});
+
+test("P2-1 un mot écrit par le coach reste tel quel, même si l'élève choisit un autre prénom", () => {
+  const own = "Salut Nadia ! On commence lundi, écris-moi si tu as une question.";
+  const coach = arrive({ v: "2", c: "Léa", n: "Martin", p: "Nadia", b: own }, "Sam");
+  assert.equal(coach.length, 1);
+  assert.equal(coach[0].text, own);
+  assert.equal(welcomeFor(own, "Nadia", "Sam"), own);
+  assert.equal(welcomeFor("", "Nadia", "Sam"), "", "pas de mot : aucun");
+  assert.equal(welcomeFor(defaultWelcome("Nadia"), "Nadia", ""), defaultWelcome("Nadia"), "prénom vide : rien ne change");
+  assert.equal(welcomeFor(defaultWelcome(""), "", "Sam"), defaultWelcome("Sam"), "lien sans prénom : le prénom choisi");
 });

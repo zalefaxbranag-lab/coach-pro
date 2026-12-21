@@ -117,6 +117,19 @@ export function defaultWelcome(first, hasProgram = true) {
 /** @param {unknown} v */
 export const cleanWelcome = v => cleanText(v, WELCOME_MAX);
 
+/**
+ * Mot de bienvenue au prénom que l'élève a choisi en arrivant (P2-1) : le texte automatique (`defaultWelcome`), écrit au
+ * prénom donné par le coach dans le lien, reprend le prénom choisi ; un mot écrit par le coach reste tel quel.
+ * @param {string} welcome mot rangé sur l'invitation @param {string} linkFirst prénom du lien
+ * @param {string} first prénom choisi par l'élève (vide : rien ne change)
+ */
+export function welcomeFor(welcome, linkFirst, first) {
+  const f = clean(first, 40);
+  if (!welcome || !f) return welcome;
+  for (const has of [true, false]) if (welcome === defaultWelcome(linkFirst, has)) return defaultWelcome(f, has);
+  return welcome;
+}
+
 /** Mot de bienvenue rangé sur l'invitation, tel quel (`undefined` : jamais réglé). @param {Client|null|undefined} c */
 export function storedWelcome(c) {
   const v = c && c.invite ? c.invite.welcome : undefined;
