@@ -464,6 +464,7 @@ export const OUTPUT_SCHEMAS: Readonly<Record<Fn, JsonSchema>> = Object.freeze({
           ),
           weeks: int(),
           notes: str(),
+          coachNotes: str("ce que le coach a écrit pour son seul usage, une ligne par remarque"),
           sessions: arr(SESSION_SCHEMA),
         },
         ["name", "goal", "level", "schedule", "sessions"],

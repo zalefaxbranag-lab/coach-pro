@@ -452,6 +452,8 @@ export interface RawImport {
     schedule: { mode: "fixe" | "souple"; days: number[]; perWeek: number };
     weeks?: number;
     notes?: string;
+    /** Ce que le coach a écrit pour lui seul (doutes, ratures, remarques sur l'élève) : jamais montré à l'élève. */
+    coachNotes?: string;
     sessions: RawSession[];
   };
   unmapped: string[];
@@ -479,6 +481,12 @@ function cleanLines(arr: unknown[]): string[] {
 }
 
 const SEP = (s: string) => normalize(s);
+/** Les mots de `want` apparaissent tous dans `words`, dans le même ordre (d'autres mots peuvent s'intercaler). */
+const inOrder = (want: string[], words: string[]): boolean => {
+  let i = 0;
+  for (const w of words) if (i < want.length && w === want[i]) i++;
+  return want.length > 0 && i === want.length;
+};
 
 /** Jours de la semaine comme un planning les écrit (en-tête de tableau) : repris quand le rythme fixe est compris. */
 const WEEK_WORDS = [
@@ -582,6 +590,7 @@ export function normalizeImport(raw: RawImport, input: ImportInput, now: number,
   };
   setIf(program, "weeks", inRange(p.weeks, 1, 104, true));
   setIf(program, "notes", para(p.notes, 4000));
+  setIf(program, "coachNotes", para(p.coachNotes, 4000));
 
   // Rien de perdu : toute ligne d'origine absente du résultat rejoint « unmapped ».
   const unmapped: string[] = [];
@@ -593,7 +602,7 @@ export function normalizeImport(raw: RawImport, input: ImportInput, now: number,
       unmapped.push(u);
     }
   }
-  const pieces: string[] = [program.name, program.notes ?? ""];
+  const pieces: string[] = [program.name, program.notes ?? "", program.coachNotes ?? ""];
   // Ce qui est repris en champ (durée, planning, nombre de semaines) compte comme repris.
   if (program.weeks) pieces.push(`${program.weeks} semaines`);
   if (schedule.mode === "fixe") pieces.push(WEEK_WORDS);
@@ -617,6 +626,12 @@ export function normalizeImport(raw: RawImport, input: ImportInput, now: number,
     // Ligne de titre : le nom du programme en entier, plus 4 mots inconnus au plus (« Programme d'entraînement de Karim — « … » »).
     if (title.includes(" ") && ` ${n} `.includes(` ${title} `)) {
       const rest = ` ${n} `.replace(` ${title} `, " ").split(" ").filter((t) => (t.length >= 2 || /^\d$/.test(t)) && !tokens.has(t));
+      if (rest.length <= 4) continue;
+    }
+    // Titre nettoyé (prénom, signe ou remarque retirés : « PROG FORCE – KARIM – BLOC 3 » → « Force – bloc 3 ») : chaque
+    // mot du nom est dans la ligne, dans le même ordre, et il reste 4 mots inconnus au plus.
+    if (title.includes(" ") && inOrder(title.split(" "), n.split(" "))) {
+      const rest = n.split(" ").filter((t) => (t.length >= 2 || /^\d$/.test(t)) && !tokens.has(t));
       if (rest.length <= 4) continue;
     }
     if (!seen.has(n)) {

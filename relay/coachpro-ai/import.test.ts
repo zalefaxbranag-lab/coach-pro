@@ -60,7 +60,7 @@ test("sortie stricte du modèle : -1 et chaîne vide = non écrit ; 0 écrit gar
     lines: ["Squat 4x6", "Pompes 3 x max, RIR 0, sans repos"],
     unmapped: [],
     program: {
-      name: "Prog", goal: "force", level: "tous", schedule: { mode: "souple", days: [], perWeek: 2 }, weeks: -1, notes: "",
+      name: "Prog", goal: "force", level: "tous", schedule: { mode: "souple", days: [], perWeek: 2 }, weeks: -1, notes: "", coachNotes: "",
       sessions: [{
         name: "A", focus: "", minutes: -1, notes: "",
         blocks: [{
@@ -87,6 +87,7 @@ test("sortie stricte du modèle : -1 et chaîne vide = non écrit ; 0 écrit gar
   assert.deepEqual(Object.keys(s).sort(), ["blocks", "id", "name"]);
   assert.equal(program.weeks, undefined);
   assert.equal(program.notes, undefined);
+  assert.equal(program.coachNotes, undefined);
   assert.deepEqual(unmapped, []);
 });
 
@@ -197,6 +198,39 @@ test("rien de perdu : sans rythme fixe ni durée comprise, le planning et la dur
   assert.ok(unmapped.includes("Séance C — Conditionnement (50 min)"));
   assert.ok(unmapped.includes("Séance longue — Endurance (1 h 30)"));
   assert.ok(!unmapped.includes("Programme de Karim — « Force & condition 10 semaines »"));
+});
+
+test("titre nettoyé par l'IA (prénom retiré, minuscules) : la ligne de titre d'origine n'est pas « non comprise »", () => {
+  const r = raw({
+    name: "Force – bloc 3",
+    sessions: [{ name: "Séance A", blocks: [{ type: "series", items: [{ name: "Squat", sourceText: "Squat 5x5", sets: 5, reps: { min: 5, max: 5 } }] }] }],
+  });
+  const { unmapped } = normalizeImport(r, texte("PROG FORCE – KARIM – BLOC 3\nSéance A\nSquat 5x5\nGainage planche 3 x 30 s"), NOW, rid);
+  assert.deepEqual(unmapped, ["Gainage planche 3 x 30 s"]);
+});
+
+test("notes du coach : gardées à part (jamais dans notes), et comptées comme reprises", () => {
+  const r = raw({
+    notes: "Si ta douleur au genou dépasse 3 sur 10, arrête l'exercice.",
+    coachNotes: "si dlr genou > 3/10 stop\n?? vérifier la charge du squat\nClient : Karim",
+    sessions: [{ name: "Séance A", blocks: [{ type: "series", items: [{ name: "Squat", sourceText: "Squat 5x5", sets: 5 }] }] }],
+  });
+  const text = "Séance A\nSquat 5x5\nsi dlr genou > 3/10 stop\n?? vérifier la charge du squat\nClient : Karim";
+  const { program, unmapped } = normalizeImport(r, texte(text), NOW, rid);
+  assert.equal(program.coachNotes, "si dlr genou > 3/10 stop\n?? vérifier la charge du squat\nClient : Karim");
+  assert.equal(program.notes, "Si ta douleur au genou dépasse 3 sur 10, arrête l'exercice.");
+  assert.deepEqual(unmapped, []);
+  // Rien à part : pas de champ vide.
+  assert.equal("coachNotes" in normalizeImport(raw({ coachNotes: "  " }), texte("x"), NOW, rid).program, false);
+});
+
+test("schéma d'import : coachNotes facultatif, devenu « chaîne vide si non écrit » pour le modèle", () => {
+  const prog = (OUTPUT_SCHEMAS.import.properties as Record<string, any>).program;
+  assert.ok(prog.properties.coachNotes && !prog.required.includes("coachNotes"));
+  const strict = (MODEL_SCHEMAS.import.properties as Record<string, any>).program;
+  assert.ok(strict.required.includes("coachNotes"));
+  assert.match(strict.properties.coachNotes.description, /chaîne vide si non écrit/);
+  assert.match(SYSTEM_PROMPTS.import, /coachNotes : ce que le coach a écrit pour son seul usage/);
 });
 
 test("PDF ou photo : lignes renvoyées par le modèle, nettoyées", () => {
