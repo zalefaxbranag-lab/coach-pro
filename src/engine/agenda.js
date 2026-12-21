@@ -17,6 +17,7 @@ import { dn, kn, wdn, mondayDn, todayOf, normRules, dayWord, sessionOf, activeLo
 import { laSeance, SeanceNom } from "./words.js";
 import { activeAlertsOf, alertTodayWhy } from "./alerts.js";
 import { painOf, isSeverePain, severePainWhy } from "./readiness.js";
+import { pausesOf, offIn, pauseWhy } from "./pause.js";
 
 /** @typedef {import("../lib/types.js").Client} Client */
 /** @typedef {import("../lib/types.js").Program} Program */
@@ -30,7 +31,7 @@ import { painOf, isSeverePain, severePainWhy } from "./readiness.js";
  * @typedef {{ date:string, kind:'seance'|'repos', status:'faite'|'manquee'|'prevue'|'repos'|'aujourdhui',
  *   sessionId?:string, name?:string, optional?:boolean, catchup?:boolean, express?:boolean, sick?:boolean,
  *   logId?:string, inProgress?:boolean, abandoned?:boolean, unfinished?:boolean, by?:'eleve'|'coach', count?:number,
- *   absent?:boolean, before?:boolean, discovery?:boolean, movedFrom?:string, movedTo?:string }} AgendaDay
+ *   absent?:boolean, before?:boolean, discovery?:boolean, movedFrom?:string, movedTo?:string, paused?:boolean }} AgendaDay
  * count : nombre de séances comptées ce jour-là (présent seulement s'il y en a plus d'une) ;
  * absent : séance en présentiel prévue et pas faite (jamais décalée, voir K8) ;
  * unfinished : jour passé dont la séance est restée ouverte (jamais terminée ni arrêtée) : ni « faite », ni « en cours » ;
@@ -39,6 +40,8 @@ import { painOf, isSeverePain, severePainWhy } from "./readiness.js";
  * discovery : toute première séance d'un élève Essentiel, en version découverte de 20 min (`express` aussi, CB-13).
  * movedFrom : séance déplacée ici depuis ce jour-là ; movedTo : la séance prévue ce jour-là est partie à ce jour-là
  *   (rythme fixe, voir `moveAt`).
+ * paused : jour d'une pause du suivi (en cours, ou passée : `breaks`, voir pause.js) : neutre, rien n'y est prévu ni
+ *   manqué, aucune règle ne s'applique (le retard repart de zéro).
  */
 /**
  * @typedef {{ kind:'seance_decalee'|'seance_sautee'|'rattrapage_propose'|'seance_retiree'|'seance_express',
@@ -48,8 +51,10 @@ import { painOf, isSeverePain, severePainWhy } from "./readiness.js";
 /**
  * @typedef {{ kind:'seance'|'repos'|'faite', why:string, session?:Session, sessionId?:string, name?:string,
  *   express?:boolean, optional?:boolean, inProgress?:boolean, logId?:string, sick?:boolean, paused?:boolean,
- *   abandoned?:boolean, alert?:boolean, painStop?:boolean, waiting?:boolean, first?:boolean, discovery?:boolean }} AgendaToday
+ *   abandoned?:boolean, alert?:boolean, painStop?:boolean, waiting?:boolean, first?:boolean, discovery?:boolean,
+ *   resumeOn?:string|null }} AgendaToday
  * waiting : invitation pas encore ouverte (K11), rien n'est prévu.
+ * paused : suivi en pause ou terminé ; resumeOn : suivi en pause, reprise prévue (null sans date).
  * first : nouvel élève sans séance faite, un jour sans séance prévue : la première séance (la prochaine prévue) est
  * proposée dès aujourd'hui (`kind:'seance'`, `optional`), « quand tu veux ». Jamais en présentiel.
  * Repos : `why` ne commence jamais par « Repos aujourd'hui » (les vues le titrent déjà).
@@ -245,8 +250,10 @@ function walk(client, program, days, rules, today, overrides) {
   /** Journal fait avec le programme en cours (depuis son assignation) ? @param {number} d @param {SessionLog} l */
   const ofProgram = (d, l) => d > progDn || (d === progDn && (ps.at === null || !isNum(l.startedAt) || l.startedAt >= ps.at));
   const endDn = todayDn + HORIZON;
-  // Invité pas encore arrivé (K11) : aucune séance prévue avant son arrivée.
-  const active = (!client.status || client.status === "actif") && !awaitingInvite(client, days);
+  // Invité pas encore arrivé (K11), suivi terminé : aucune séance prévue. Suivi en pause : les jours d'avant la pause
+  // gardent leur sens ; dès son premier jour, et pendant les pauses passées (`breaks`), jours neutres (pause.js).
+  const active = (!client.status || client.status === "actif" || client.status === "en_pause") && !awaitingInvite(client, days);
+  const offSpans = pausesOf(client, days, today);
   const essentiel = client.level === "essentiel";
   // Séances en présentiel (K8) : la règle commune (`inPersonOn`) ; une séance déplacée garde le présentiel de son jour
   // d'origine.
@@ -405,6 +412,13 @@ function walk(client, program, days, rules, today, overrides) {
       doneWeek += steps.length; prevSession = true;
       continue;
     }
+    // Pause du suivi : rien n'est prévu ni manqué, aucune règle ; on repart de zéro (ni retard, ni rattrapage).
+    if (offSpans.length && offIn(offSpans, key)) {
+      out.push({ date: key, kind: "repos", status: "repos", paused: true });
+      lag = 0; miss = 0; express = false; catchup = null; prevSession = false;
+      if (isToday) lagToday = 0;
+      continue;
+    }
     if (d < progDn) { out.push({ date: key, kind: "repos", status: "repos" }); prevSession = false; continue; }
     if (fixed) {
       const catchDay = !!catchup && !train && wd >= 6 && d <= catchup.until;
@@ -540,6 +554,8 @@ function voiced(a, opts) {
     if (opts.solo) a.today.why = "Pas encore de programme : choisis-en un dans Séances.";
     else if (opts.coachName) a.today.why = `Pas encore de programme : ${opts.coachName} le prépare.`;
   }
+  // Suivi en pause : « Léa a mis ton suivi en pause. Reprise prévue le lundi 4 janvier… ».
+  if (a.today.paused && a.today.resumeOn !== undefined && opts.coachName && !opts.solo) a.today.why = pauseWhy(a.today.resumeOn, a.date, opts.coachName);
   return a;
 }
 
@@ -579,7 +595,10 @@ function compute(client, program, days, R, today, overrides) {
   /** @type {AgendaToday} */
   let t;
   if (!active) {
-    t = { kind: "repos", paused: true, why: client.status === "termine" ? "Suivi terminé. Ton historique reste à toi." : "Suivi en pause : rien de prévu pour l'instant." };
+    // Pause : qui, jusqu'à quand, et rien ne compte comme manqué (le prénom du coach arrive dans `voiced`).
+    const until = isKey(client.pausedUntil) ? /** @type {string} */ (client.pausedUntil) : null;
+    t = client.status === "termine" ? { kind: "repos", paused: true, why: "Suivi terminé. Ton historique reste à toi." }
+      : { kind: "repos", paused: true, resumeOn: until, why: pauseWhy(until, today) };
   } else if (awaitingInvite(client, days)) {
     t = { kind: "repos", waiting: true, why: "Invitation envoyée, pas encore ouverte : rien n'est prévu avant l'arrivée." };
   } else if (!nSessions) {

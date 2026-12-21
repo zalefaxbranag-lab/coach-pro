@@ -5,20 +5,27 @@
 import { html, useState } from "../../lib/html.js";
 import { store, logError } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
-import { addDays, diffDays, fmtLong, isKey } from "../../lib/dates.js";
+import { addDays, diffDays, fmtLong, fmtShort, isKey } from "../../lib/dates.js";
 import { cleanText, plural } from "../../lib/format.js";
 import { saveText } from "../../lib/csv.js";
-import { setClientStatus, sendMessage, todayOf, coachTzOf } from "../../engine/index.js";
+import { setClientStatus, sendMessage, todayOf, coachTzOf, programProgress, endDot } from "../../engine/index.js";
 import { Button, Chip, Chips, Field, TextArea, ToggleRow, List, Row } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
+import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { DateInput } from "./client-admin.js";
 import { deNom } from "./queue-logic.js";
-import { paymentsOf } from "./activity-data.js";
+import { paymentsOf, pauseMoneyText } from "./activity-data.js";
 import { clientDossier, dossierName } from "./settings-backup.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
+
+/**
+ * Après un geste qui change le suivi (pause, reprise), le temps pendant lequel un second toucher involontaire (60 à
+ * 300 ms) est absorbé : il ne tombe jamais sur ce qui apparaît dessous.
+ */
+export const TAP_GUARD_MS = 400;
 
 /** Reprises proposées (en jours) ; « date » : un jour au choix ; « aucune » : sans date. */
 const PAUSES = /** @type {const} */ ([
@@ -60,8 +67,35 @@ export async function exportDossier(w, c) {
 }
 
 /**
+ * Ce que la pause change, en mots, avant de la poser (NC-07, NC-08) : rien n'est prévu ni manqué, ce que l'élève en voit
+ * (la pause et sa reprise prévue dans son app, un mot dans votre fil), l'argent, d'après la règle du moteur
+ * (échéances suspendues jusqu'à la reprise prévue, la suivante demandée ; paiements en attente toujours dus), et le
+ * programme, qui garde ses dates (`prog` : `E.programProgress`) : « Semaine 6 sur 10 » avant une pause de deux
+ * semaines, « Semaine 8 sur 10 » à la reprise ; le coach le sait avant.
+ * @param {Client} client @param {string|null} until reprise prévue (null : sans date) @param {string} today
+ * @param {{ endsOn: string, over: boolean }|null} [prog]
+ * @returns {{ plan: string, seen: string, money: string, program: string }}
+ */
+export function pauseSheetText(client, until, today, prog = null) {
+  const first = (!client.provisionalName && client.firstName) || "ton élève";
+  const already = client.status === "en_pause";
+  /** @type {Client} */
+  const next = { ...client, status: "en_pause", pausedOn: already && isKey(client.pausedOn) ? client.pausedOn : today };
+  if (until) next.pausedUntil = until; else delete next.pausedUntil;
+  const plan = `Pendant la pause, rien n'est prévu pour ${first}, rien ne compte comme manqué et l'app ne relance pas.`;
+  const seen = already ? `${cap1(first)} voit ${until ? "la nouvelle date" : "que la pause n'a plus de date"} dans son app, et un mot s'ajoute à votre fil.`
+    : `${cap1(first)} voit la pause${until ? " et la date de reprise" : ""} dans son app, et un mot s'ajoute à votre fil.`;
+  const program = !prog || prog.over || !isKey(prog.endsOn) ? ""
+    : until && until > prog.endsOn ? `Son programme se termine le ${fmtShort(prog.endsOn)}, pendant la pause : à la reprise, tu choisiras la suite.`
+    : endDot(`La pause ne rallonge pas son programme : il se termine toujours le ${fmtShort(prog.endsOn)}`);
+  return { plan, seen, money: pauseMoneyText(next, today, { future: true }), program };
+}
+/** @param {string} s */
+const cap1 = s => (s ? s[0].toUpperCase() + s.slice(1) : s);
+
+/**
  * « Mettre en pause le suivi » : jour de reprise (1 semaine, 2 semaines, 1 mois, autre date, sans date). Déjà en
- * pause : changer la date de reprise.
+ * pause : changer la date de reprise. La feuille dit ce que la pause change (planning, ce que voit l'élève, argent).
  * @param {{ w: World, client: Client, now: number, onClose: () => void }} props
  */
 export function PauseSheet({ w, client, now, onClose }) {
@@ -74,20 +108,28 @@ export function PauseSheet({ w, client, now, onClose }) {
   const [date, setDate] = useState(kept || addDays(today, 21));
   const until = resumeDay(pick, date, today);
   const ok = until === null || (isKey(until) && until > today);
+  const said = pauseSheetText(client, ok ? until : null, today, programProgress(w, client.id, now));
+  const [closing, setClosing] = useState(false);
   const go = () => {
-    if (!ok) return;
+    if (!ok || closing) return;
     const token = store.update(already ? `Reprise ${deNom(first)} déplacée` : `Pause du suivi ${deNom(first)}`, x => setClientStatus(x, { clientId: client.id, status: "en_pause", until }, Date.now()));
-    onClose();
-    if (!token) return;
+    if (!token) { onClose(); return; }
     haptic("success");
-    const said = already ? (until ? `Reprise ${deNom(first)} prévue le ${fmtLong(until)}.` : `Plus de date de reprise pour ${first} : tu reprendras depuis sa fiche.`)
+    // Un second toucher (60 à 300 ms) tombe sur la feuille encore là, boutons inactifs : jamais sur l'écran dessous
+    // (barre d'onglets, « Annuler » du message qui suit).
+    setClosing(true);
+    setTimeout(() => { onClose(); confirmDone(token); }, TAP_GUARD_MS);
+  };
+  /** @param {World} token */
+  const confirmDone = token => {
+    const done = already ? (until ? `Reprise ${deNom(first)} prévue le ${fmtLong(until)}.` : `Plus de date de reprise pour ${first} : tu reprendras depuis sa fiche.`)
       : until ? `Suivi ${deNom(first)} en pause jusqu'au ${fmtLong(until)} : la file te le rappellera ce jour-là.` : `Suivi ${deNom(first)} en pause : rien de prévu, aucune relance.`;
-    toast(said, { tone: "ok", undo: () => store.revert(token) });
+    toast(done, { tone: "ok", undo: () => store.revert(token) });
   };
   return html`<${Sheet} open=${true} onClose=${onClose} title=${already ? `Reprise du suivi ${deNom(first)}` : `Mettre en pause le suivi ${deNom(first)}`}
-      footer=${html`<${Button} kind="secondary" onClick=${onClose}>Annuler<//><${Button} kind="primary" icon=${already ? "calendar" : "pause"} disabled=${!ok} onClick=${go}>${already ? "Enregistrer" : "Mettre en pause"}<//>`}>
+      footer=${html`<${Button} kind="secondary" disabled=${closing} onClick=${onClose}>Annuler<//><${Button} kind="primary" icon=${already ? "calendar" : "pause"} disabled=${!ok || closing} onClick=${go}>${already ? "Enregistrer" : "Mettre en pause"}<//>`}>
     <div class="stack ca-scope" style="--gap:14px">
-      <p class="small sub" style="margin:0">Pendant la pause, rien n'est prévu pour ${first} et l'app ne relance pas. Ses paiements en attente restent dans Activité.</p>
+      <p class="small sub" style="margin:0">${said.plan} ${said.seen}</p>
       <div class="ca-wrapchips"><${Chips} label="Reprise prévue">
         ${PAUSES.map(p => html`<${Chip} key=${p.id} pressed=${pick === p.id} onClick=${() => setPick(p.id)}>${p.label}<//>`)}
       <//></div>
@@ -95,6 +137,8 @@ export function PauseSheet({ w, client, now, onClose }) {
         <${DateInput} value=${date} onInput=${setDate} min=${addDays(today, 1)} label="Jour de reprise" />
       <//>`}
       <p class="small" style="margin:0">${until && ok ? `Reprise prévue le ${fmtLong(until)} : ce jour-là, une carte « À traiter » te propose de reprendre.` : until ? "" : "Sans date : tu reprendras quand tu voudras, depuis sa fiche."}</p>
+      ${said.program && (ok || !until) && html`<p class="small ca-pause-money" style="margin:0"><${Icon} name="calendar" class="ca-inline" />${said.program}</p>`}
+      ${said.money && (ok || !until) && html`<p class="small ca-pause-money" style="margin:0"><${Icon} name="wallet" class="ca-inline" />${said.money}</p>`}
     </div>
   <//>`;
 }

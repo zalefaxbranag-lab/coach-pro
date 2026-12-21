@@ -12,7 +12,7 @@ import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useConfirm } from "../../ui/screen.js";
 import { FORMULA_LABEL, PAY_STATUS, deNom, queNom } from "./queue-logic.js";
-import { forfaitCount, FORFAIT_SOON_LEFT, statusOf, isLate, payStatusText, PAY_METHOD_LABEL, methodPhrase, amountDoubt, cents } from "./activity-data.js";
+import { forfaitCount, FORFAIT_SOON_LEFT, statusOf, isLate, payStatusText, PAY_METHOD_LABEL, methodPhrase, amountDoubt, cents, pauseMoneyText, pastPauseDues } from "./activity-data.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -165,10 +165,12 @@ export function ActivitySection({ w, client, now }) {
   const arrival = `le jour où ${first} commence`;
   const when = waiting ? (next > ctoday ? `${fmtShort(next)}, ou ${arrival} si c'est plus tard` : arrival) : fmtShort(next);
   const nextLine = !next ? ""
+    // En pause : les mêmes mots que la feuille de pause et qu'Activité (échéances suspendues, la suivante demandée).
+    : client.status === "en_pause" && !waiting && (b.formula === "mensuel" || b.formula === "forfait") ? pauseMoneyText(client, ctoday, { pending: false })
     : b.formula === "forfait" ? `${dot(`Paiement du forfait : ${when}`)} Il s'ajoute « en attente » ce jour-là.`
     : b.formula !== "mensuel" ? ""
     : waiting ? `${dot(`Première échéance : ${when}`)} Puis chaque mois.`
-    : `Prochaine échéance : ${fmtShort(next)}, puis ${everyMonth(day)}.${client.status === "en_pause" ? " Rien n'est dû pendant la pause." : ""}`;
+    : `Prochaine échéance : ${fmtShort(next)}, puis ${everyMonth(day)}.`;
   const forfaitText = !f ? "" : f.left > 0 ? `${plural(f.left, "séance restante", "séances restantes")}${f.absences ? ` · ${plural(f.absences, "absence décomptée", "absences décomptées")}` : ""}`
     : f.over > 0 ? `${plural(f.over, "séance")} au-delà du forfait, encore ${f.over > 1 ? "dues" : "due"}. Renouvelle-le, ou ajoute un paiement.`
     : "Forfait terminé : pense au renouvellement.";
@@ -229,6 +231,7 @@ export function ActivitySection({ w, client, now }) {
     </ul>
     <p class="xs muted">Touche un paiement pour le corriger ou le supprimer.</p>` : html`<p class="small muted">Aucun paiement enregistré.</p>`}
     ${pays.length > 12 && html`<p class="xs muted">Les 12 derniers sur ${pays.length}. L'export CSV de l'écran Activité les donne tous, année par année.</p>`}
+    ${pastPauseDues(client, ctoday).map(t => html`<p key=${t} class="xs muted">${t}</p>`)}
     ${editing && edit && html`<${PaySheet} key=${editing.id} w=${w} client=${client} payment=${editing} mode=${edit.mode} now=${now} onClose=${() => setEdit(null)} />`}
     ${sheet === "paiement" && html`<${PaymentSheet} w=${w} client=${client} now=${now} onClose=${close} />`}
     ${sheet === "formule" && html`<${BillingSheet} client=${client} now=${now} onClose=${close} />`}

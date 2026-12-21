@@ -8,10 +8,14 @@
    que sa fin tombe sous 14 jours (`forfaitSoon` du moteur ; la fin : dernière séance prévue par l'agenda, sinon
    estimée, `forfaitEndFor`). Séances décomptées au-delà du forfait : comptées telles quelles (`over`), jamais plafonnées.
    Invitation pas encore ouverte : rien n'est compté (ni attendu, ni élève actif, ni projection) avant l'arrivée ;
-   elle est dite à part (« 1 invitation en attente · 150 €/mois »). */
-import { dayKey, addDays, diffDays, isKey, fmtDM, fmtDayRel, tsAt } from "../../lib/dates.js";
+   elle est dite à part (« 1 invitation en attente · 150 €/mois »).
+   Pause du suivi (src/engine/pause.js, NC-08) : une échéance mensuelle qui tombe pendant la pause, avant la reprise
+   prévue, n'est pas demandée (abonnement suspendu) : elle sort de l'attendu et une ligne le dit, avec le nom et la date ;
+   celle d'après la reprise prévue reste attendue ; un paiement déjà en attente reste dû. Le mois dernier se compare au
+   vrai nombre d'élèves actifs ce jour-là (arrivés, pas encore partis, pas en pause : historique des pauses). */
+import { dayKey, addDays, diffDays, isKey, fmtDM, fmtShort, fmtDayRel, tsAt } from "../../lib/dates.js";
 import { eur, plural, joinFr } from "../../lib/format.js";
-import { coachTzOf, todayOf, forfaitSoon, FORFAIT_SOON_LEFT as SOON_LEFT, FORFAIT_SOON_DAYS as SOON_DAYS, forfaitUsage, forfaitEndFor, awaitingInvite, daysOf } from "../../engine/index.js";
+import { coachTzOf, todayOf, forfaitSoon, FORFAIT_SOON_LEFT as SOON_LEFT, FORFAIT_SOON_DAYS as SOON_DAYS, forfaitUsage, forfaitEndFor, awaitingInvite, daysOf, suspendedDues, dueSuspended, nextAskedDue, pausesOf, offIn, endDot, breaksOf } from "../../engine/index.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -25,13 +29,15 @@ import { coachTzOf, todayOf, forfaitSoon, FORFAIT_SOON_LEFT as SOON_LEFT, FORFAI
  *   endPlanned: boolean, soon: boolean }} ForfaitInfo
  */
 /** @typedef {{ client: Client, forfait: ForfaitInfo }} ForfaitItem */
+/** Échéance mensuelle suspendue par une pause du suivi (pas demandée), en centimes. @typedef {{ client: Client, date: string, amount: number }} HeldItem */
 /** Invitation pas encore ouverte : sa formule et son prix, comptés à l'arrivée. @typedef {{ client: Client, formula: 'mensuel'|'forfait'|'seance'|null, price: number|null }} InviteItem */
 /**
  * `owed` : prochain paiement à recevoir qui n'est pas en retard (son échéance) ; `lateSum` : centimes en retard ;
- * `waiting` : invitation pas encore ouverte (rien n'est dû avant l'arrivée).
+ * `waiting` : invitation pas encore ouverte (rien n'est dû avant l'arrivée) ; `held` : échéance du mois suspendue par
+ * une pause (la dernière) ; `asked` : suivi en pause, prochaine échéance vraiment demandée (après la reprise prévue).
  * @typedef {{ client: Client, formula: 'mensuel'|'forfait'|'seance'|null, price: number|null, nextDue: string|null,
  *   forfait: ForfaitInfo|null, monthSessions: number, late: LateItem[], status: PayStatus|null, statusPayment: Payment|null,
- *   forfaitSoon: boolean, owed: Payment|null, lateSum: number, waiting: boolean }} ClientRow
+ *   forfaitSoon: boolean, owed: Payment|null, lateSum: number, waiting: boolean, held: string|null, asked: string|null }} ClientRow
  */
 /** @typedef {{ ym: string, paid: number, expected: number }} MonthBar */
 /** @typedef {{ id: string, amount: number, label: string, short: string, ratio: number, near: boolean, passed: boolean }} ThresholdState */
@@ -128,6 +134,96 @@ export function followWords(c, today) {
   }
   if (c.status === "termine") return Number.isFinite(c.endedAt) ? `Terminé le ${fmtDM(dayKey(/** @type {number} */ (c.endedAt), c.timezone || "Europe/Paris"))}` : "Terminé";
   return "";
+}
+
+/** « lun. 28 déc. » sans coupure au milieu. @param {string} key */
+const dayTxt = key => fmtShort(key).replace(/ /g, "\u00a0");
+
+/**
+ * Échéances du mois suspendues par une pause du suivi, en une ligne sous les chiffres d'Activité (NC-08) : ce qui
+ * manque à l'attendu, et pourquoi. Une : « Julie est en pause jusqu'au 4 janv. : son échéance du lun. 28 déc. (150 €)
+ * n'est pas demandée, elle ne compte pas dans l'attendu. » ; sans date de reprise, reprise prévue passée, ou suivi déjà
+ * repris, la phrase le dit ; plusieurs : « Suivis en pause : 2 échéances de décembre (300 €) ne sont pas demandées et
+ * ne comptent pas dans l'attendu : Julie (lun. 28 déc.), Karim (mer. 30 déc.). » "" sans échéance suspendue.
+ * @param {HeldItem[]} list @param {string} today
+ */
+export function heldText(list, today) {
+  const items = Array.isArray(list) ? list.filter(h => h && h.client && isKey(h.date)) : [];
+  if (!items.length) return "";
+  const total = eur(items.reduce((n, h) => n + h.amount, 0) / 100);
+  if (items.length > 1) {
+    const ym = ymOf(items[0].date);
+    const month = items.every(h => ymOf(h.date) === ym) ? ` de ${monthName(ym)}` : "";
+    return `Suivis en pause : ${items.length} échéances${month} (${total}) ne sont pas demandées et ne comptent pas dans l'attendu : ${joinFr(items.map(h => `${h.client.firstName || "un élève"} (${dayTxt(h.date)})`))}.`;
+  }
+  const h = items[0], c = h.client, who = c.firstName || "Un élève";
+  const what = `l'échéance du ${dayTxt(h.date)} (${total})`;
+  if (c.status !== "en_pause") return `${who} a repris après une pause : ${what} n'a pas été demandée, elle ne compte pas dans l'attendu.`;
+  const until = isKey(c.pausedUntil) ? /** @type {string} */ (c.pausedUntil) : "";
+  const state = !until ? `${who} est en pause, sans date de reprise` : until > today ? `${who} est en pause jusqu'au ${fmtDM(until)}`
+    : `${who} est encore en pause (reprise prévue ${until === today ? "aujourd'hui" : `le ${fmtDM(until)}`}, à confirmer)`;
+  return `${state} : ${what} n'${h.date < today ? "a pas été" : "est pas"} demandée, elle ne compte pas dans l'attendu.`;
+}
+
+/**
+ * L'argent pendant une pause du suivi, en mots : les mêmes dans la feuille de pause (avant de la poser : `c` porte déjà
+ * la pause voulue, `future`) et sur la fiche pendant la pause (NC-08), d'après la règle du moteur (src/engine/pause.js).
+ * Mensuel : les échéances d'avant la reprise prévue ne sont pas demandées, la suivante l'est ; sans date de reprise,
+ * aucune tant que la pause dure. Forfait : rien n'est prévu, rien n'est décompté ; son paiement attend la reprise.
+ * Un paiement déjà en attente reste dû (`o.pending` à false : pas dit, la fiche le montre déjà). "" sans rien à dire
+ * (pas de tarif, à la séance sans paiement en attente).
+ * @param {Client} c suivi en pause (ou qui va l'être) @param {string} today
+ * @param {{ future?: boolean, pending?: boolean }} [o] `future` : pause pas encore posée (feuille)
+ */
+export function pauseMoneyText(c, today, o = {}) {
+  const future = !!o.future;
+  const b = c && c.billing;
+  if (!b) return "";
+  const parts = [];
+  const price = typeof b.price === "number" && Number.isFinite(b.price) && b.price > 0 ? b.price : 0;
+  const until = isKey(c.pausedUntil) ? /** @type {string} */ (c.pausedUntil) : "";
+  if (b.formula === "mensuel" && price > 0) {
+    const start = isKey(c.pausedOn) && /** @type {string} */ (c.pausedOn) < today ? /** @type {string} */ (c.pausedOn) : today;
+    if (!until) {
+      const next = isKey(b.nextDue) && /** @type {string} */ (b.nextDue) >= today ? /** @type {string} */ (b.nextDue) : "";
+      parts.push(next ? endDot(`Son abonnement est suspendu : aucune échéance n'est demandée tant que le suivi est en pause, à commencer par celle du ${dayTxt(next)}`)
+        : "Son abonnement est suspendu : aucune échéance n'est demandée tant que le suivi est en pause.");
+    } else {
+      const held = suspendedDues(c, start, addDays(until, -1));
+      const verb = future ? (held.length > 1 ? "ne seront pas demandées" : "ne sera pas demandée") : held.length > 1 ? "ne sont pas demandées" : "n'est pas demandée";
+      const asked = nextAskedDue(c);
+      parts.push(held.length === 1 ? `Son abonnement est suspendu : l'échéance du ${dayTxt(held[0])} (${eur(price)}) ${verb}.`
+        : held.length > 1 ? `Son abonnement est suspendu : ${held.length} échéances (${joinFr(held.map(dayTxt))}) ${verb}.`
+        : "Aucune échéance ne tombe pendant la pause.");
+      if (asked) parts.push(`${held.length ? "Prochaine échéance demandée" : "Prochaine échéance"} : ${dayTxt(asked)} (${eur(price)}).`);
+    }
+  } else if (b.formula === "forfait") {
+    parts.push(`Son forfait ne bouge pas : rien n'est prévu, donc aucune séance n'est décomptée.${isKey(b.nextDue) ? " Son paiement attend la reprise." : ""}`);
+  }
+  const pending = paymentsOf(c).filter(p => p.status !== "paye").reduce((n, p) => n + cents(p.amount), 0);
+  if (pending > 0 && o.pending !== false) parts.push(`Ses paiements déjà en attente (${eur(pending / 100)}) restent dus, dans Activité.`);
+  return parts.join(" ");
+}
+
+/**
+ * Pauses passées (six derniers mois) dont des échéances mensuelles n'ont pas été demandées, pour la fiche, sous les
+ * paiements : le mois qui manque dans la liste a sa raison (NC-08). « Pause du lun. 21 déc., reprise le lun. 4 janv. :
+ * l'échéance du lun. 28 déc. n'a pas été demandée. » La plus récente d'abord, deux au plus.
+ * @param {Client} c @param {string} today @returns {string[]}
+ */
+export function pastPauseDues(c, today) {
+  const b = c && c.billing;
+  if (!b || b.formula !== "mensuel" || !isKey(today)) return [];
+  const out = [];
+  for (const br of breaksOf(c).reverse()) {
+    if (br.to < addDays(today, -183) || br.to > today) continue;
+    const dues = suspendedDues(c, br.from, addDays(br.to, -1));
+    if (!dues.length) continue;
+    const what = dues.length > 1 ? `les échéances ${joinFr(dues.map(k => `du ${dayTxt(k)}`))} n'ont pas été demandées` : `l'échéance du ${dayTxt(dues[0])} n'a pas été demandée`;
+    out.push(`Pause du ${dayTxt(br.from)}, reprise le ${dayTxt(br.to)} : ${what}.`);
+    if (out.length >= 2) break;
+  }
+  return out;
 }
 
 /**
@@ -251,6 +347,24 @@ export const invitePending = (w, c) => c.status !== "termine" && awaitingInvite(
  */
 export const activeNowOf = (w, c) => (!c.status || c.status === "actif") && !invitePending(w, c);
 
+/**
+ * Élève actif un jour passé (`key`, Activité : « vs nov. ») : arrivé (invitation ouverte), pas encore parti, et pas en
+ * pause ce jour-là (historique des pauses, src/engine/pause.js ; une pause posée avant cet historique commence le
+ * lendemain de la dernière saisie). @param {World} w @param {Client} c @param {string} key @param {number} now
+ */
+export function activeOn(w, c, key, now) {
+  if (invitePending(w, c)) return false;
+  const tz = c.timezone || coachTzOf(w);
+  const joined = c.invite && typeof c.invite.joinedAt === "number" && Number.isFinite(c.invite.joinedAt) ? dayKey(c.invite.joinedAt, tz) : "";
+  const arrived = [isKey(c.since) ? /** @type {string} */ (c.since) : "", joined].reduce((a, x) => (x > a ? x : a), "");
+  if (arrived && arrived > key) return false;
+  if (c.status === "termine") {
+    const end = typeof c.endedAt === "number" && Number.isFinite(c.endedAt) ? dayKey(c.endedAt, tz) : "";
+    if (!end || end <= key) return false;
+  }
+  return !offIn(pausesOf(c, daysOf(w, c.id), todayOf(c, now)), key);
+}
+
 /** @param {string} a @param {string} b */
 const minKey = (a, b) => (a < b ? a : b);
 /** @param {Client} a @param {Client} b */
@@ -284,6 +398,8 @@ export function activityOf(w, now) {
   const rows = [];
   /** Invitations pas encore ouvertes : rien n'est compté avant l'arrivée, elles sont dites à part. @type {InviteItem[]} */
   const invites = [];
+  /** Échéances du mois suspendues par une pause : hors de l'attendu, dites à part. @type {HeldItem[]} */
+  const held = [];
 
   for (const c of clients) {
     const ctoday = todayOf(c, now);
@@ -315,10 +431,16 @@ export function activityOf(w, now) {
         lateTotal += amount;
       }
     }
-    // Échéance connue dans le mois sans paiement enregistré (mois suivant, élève tout juste arrivé) : attendue.
+    // Échéance connue dans le mois sans paiement enregistré (mois suivant, élève tout juste arrivé) : attendue. Suivi en
+    // pause : seulement si elle est demandée (mensuel, à partir de la reprise prévue) ; sinon elle est dite à part.
     const b = c.billing;
-    if (active && b && b.formula !== "seance" && cents(b.price) > 0 && isKey(b.nextDue) && b.nextDue >= from && b.nextDue <= to
-      && !pays.some(p => p.date === b.nextDue)) forecast += cents(b.price);
+    const monthly = !!b && b.formula === "mensuel" && cents(b.price) > 0;
+    const paused = c.status === "en_pause" && !waiting;
+    const myHeld = monthly && !waiting && c.status !== "termine" ? suspendedDues(c, from, to) : [];
+    for (const k of myHeld) held.push({ client: c, date: k, amount: cents(b && b.price) });
+    const asked = paused && monthly ? nextAskedDue(c) : null;
+    if ((active || (paused && monthly && isKey(b && b.nextDue) && !dueSuspended(c, /** @type {string} */ (b && b.nextDue)))) && b && b.formula !== "seance" && cents(b.price) > 0
+      && isKey(b.nextDue) && b.nextDue >= from && b.nextDue <= to && !pays.some(p => p.date === b.nextDue)) forecast += cents(b.price);
     const forfait = forfaitOf(w, c, ctoday, now);
     const forfaitSoon = !!(active && forfait && forfait.soon);
     if (forfaitSoon && forfait) forfaits.push({ client: c, forfait });
@@ -339,6 +461,7 @@ export function activityOf(w, now) {
         forfait, monthSessions: sessionsDone(w, from, today, c.id), late: myLate,
         status: statusPayment ? statusOf(statusPayment, ctoday) : null, statusPayment, forfaitSoon,
         owed, lateSum: myLate.reduce((n, l) => n + cents(l.payment.amount), 0), waiting,
+        held: myHeld.length ? myHeld[myHeld.length - 1] : null, asked,
       });
     }
   }
@@ -347,8 +470,11 @@ export function activityOf(w, now) {
   rows.sort((x, y) => byName(x.client, y.client));
 
   const activeNow = clients.filter(c => activeNowOf(w, c));
-  // Élèves actifs à la même date le mois dernier : on ne connaît pas l'historique des pauses, seulement les arrivées.
-  const activePrev = activeNow.filter(c => !isKey(c.since) || c.since <= prevTo).length;
+  // Élèves actifs à la même date le mois dernier, vraiment : arrivés, pas encore partis, pas en pause ce jour-là.
+  const activePrev = clients.filter(c => activeOn(w, c, prevTo, now)).length;
+  // Suivis en pause aujourd'hui : pas comptés parmi les actifs (le chiffre le dit).
+  const pausedNow = clients.filter(c => c.status === "en_pause" && !invitePending(w, c));
+  held.sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : byName(x.client, y.client)));
   const expected = dueMonth + forecast;
   /** @type {MonthBar[]} */
   const months = [];
@@ -367,7 +493,7 @@ export function activityOf(w, now) {
   return {
     today, ym, prevYm, from, to, prevFrom, prevTo, year,
     paidMonth, paidPrev, expected, lateTotal,
-    active: activeNow.length, activePrev,
+    active: activeNow.length, activePrev, paused: pausedNow.length, held,
     sessions: sessionsDone(w, from, today), sessionsPrev: sessionsDone(w, prevFrom, prevTo), sessionsWithMe: sessionsDone(w, from, today, undefined, true),
     months, ytd, before, total, thresholds, late, forfaits, rows, invites,
     // « Si tout ce qui est attendu est payé » : l'attendu du mois entier, retards compris (la phrase le dit).

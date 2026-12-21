@@ -9,6 +9,7 @@ import { isNum, roundTo, mean, dn, kn, wdn, mondayDn, isKey, logsOf, setsOf, cou
 import { painOf } from "./readiness.js";
 import { isRecordSet } from "./progression.js";
 import { activeMinutes } from "./session.js";
+import { pausesOf, offIn } from "./pause.js";
 
 /** @typedef {import("../lib/types.js").Client} Client */
 /** @typedef {import("../lib/types.js").Program} Program */
@@ -130,10 +131,15 @@ export function plannedIn(client, program, days, from, to, today) {
   let planned = 0;
   /** @type {string[]} */
   const missed = [];
+  // Pauses du suivi, passées et en cours (src/engine/pause.js) : jours neutres, comme dans l'agenda.
+  const offs = pausesOf(client, days, today);
+  /** @param {number} d */
+  const off = d => offs.length > 0 && offIn(offs, kn(d));
   /** Jours [lo, hi] jugés avec un rythme. @param {ReturnType<typeof scheduleOf>} s @param {number} lo @param {number} hi */
   const judge = (s, lo, hi) => {
     if (s.mode === "fixe") {
       for (let d = lo; d <= hi; d++) {
+        if (off(d)) { if (hasCounted(days[kn(d)])) planned++; continue; }
         // Séance déplacée (voir `moveAt`) : prévue le jour d'arrivée, pas le jour de départ.
         const mv = moveAt(days, kn(d), today);
         if (mv ? mv.kind !== "in" : !s.days.includes(wdn(d))) continue;
@@ -154,7 +160,7 @@ export function plannedIn(client, program, days, from, to, today) {
       let len = y - x + 1, did = 0;
       for (let d = x; d <= y; d++) {
         const day = days[kn(d)];
-        if (day && day.sick) len--;
+        if ((day && day.sick) || off(d)) len--;
         if (hasCounted(day)) did++;
       }
       planned += Math.max(len > 0 ? Math.round((per * len) / 7) : 0, Math.min(per, did));

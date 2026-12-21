@@ -19,7 +19,7 @@
  *   nutrition?:NutritionMode, targets?:{kcal:number, protein:number}, habits?:string[], billing:Billing, notes:Note[],
  *   cycle?:{enabled:boolean, regular:boolean, unsure?:boolean, share:'rien'|'phase', showOnHome?:boolean}, tags:string[], weekly:{day:number},
  *   provisionalName?:boolean, endedBy?:'eleve'|'coach', endedAt?:number, coachDays?:number[], equipment?:string[],
- *   pausedUntil?:string, rules?:ClientRules,
+ *   pausedUntil?:string, pausedOn?:string, breaks?:{from:string, to:string}[], rules?:ClientRules,
  *   nextProgram?:{programId:string, startsOn:string},
  *   pastPrograms?:{programId:string, from:string, to:string, schedule:Schedule}[] }} Client
  * birthYear : seulement s'il est connu (jamais inventé). sex « X » : non précisé.
@@ -29,6 +29,8 @@
  * cycle.unsure : « cycle régulier ? » répondu « je ne sais pas » (regular reste false : pas d'estimation de date).
  * endedBy / endedAt : qui a arrêté le suivi, et quand. coachDays : jours (1–7) des séances en présentiel d'un hybride.
  * pausedUntil : jour de reprise prévu d'un suivi en pause (facultatif ; la reprise reste un geste du coach).
+ * pausedOn : premier jour de la pause en cours ; breaks : périodes passées sans suivi (pause, ou fin puis reprise),
+ *   `[from, to)`, 24 au plus (src/engine/pause.js).
  * rules : règles propres à cet élève (seuil de douleur, montée des charges, séance manquée), sinon celles du coach.
  * invite.welcome : mot de bienvenue du coach (lien d'invitation).
  * nextProgram : cycle suivant assigné avec un début différé (K7, `assignProgram({start})`) ; il devient `programId` le
@@ -132,10 +134,11 @@
  *   kind:'texte'|'vocal'|'photo'|'evenement'|'reaction', text?:string, blobId?:string, sec?:number,
  *   ref?:{type:'seance'|'serie'|'bilan'|'alerte', id:string, label:string}, ai?:boolean, seenAt?:number,
  *   toCoach?:boolean, replyTo?:string, broadcast?:boolean, card?:'relance'|'felicitations',
- *   move?:{from:string, to:string, sessionId:string, by:'eleve'|'coach'} }} Message
+ *   move?:{from:string, to:string, sessionId:string, by:'eleve'|'coach'}, pause?:{until:string|null, start?:boolean} }} Message
  * replyTo : message visé par une réaction ; broadcast : envoi groupé du coach (ne vaut pas réponse à une question) ;
  * card : mot proposé par une carte de la file (relance, félicitations), qui ne vaut pas réponse à une question non plus ;
- * move : événement « séance déplacée » (jour d'origine, jour d'arrivée), pour fusionner les déplacements faits à la suite. */
+ * move : événement « séance déplacée » (jour d'origine, jour d'arrivée), pour fusionner les déplacements faits à la suite ;
+ * pause : événement « suivi mis en pause » (reprise prévue), pour fusionner une date de reprise changée juste après. */
 /** Bilan hebdomadaire */
 /** @typedef {{ id:string, clientId:string, week:string, metrics:CheckinMetrics,
  *   answers?:{energy:number, hunger:number, stress:number, sleep:number, win?:string, hard?:string},

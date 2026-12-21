@@ -16,7 +16,7 @@ import { PageHead, SectionHead, Card, Stat, Button, Avatar, Status, Chip, Chips,
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
-import { activityOf, paymentRows, paymentYears, monthLabel, monthShort, monthName, slug, nb, aroundText, followWords, awaitedWords, nextAfterOwed, invitesText } from "./activity-data.js";
+import { activityOf, paymentRows, paymentYears, monthLabel, monthShort, monthName, slug, nb, aroundText, followWords, awaitedWords, nextAfterOwed, invitesText, heldText } from "./activity-data.js";
 import { RevenueChart } from "./activity-chart.js";
 import { RemindSheet, remindersSent } from "./activity-remind.js";
 import { RenewSheet, PaySheet } from "./client-admin.js";
@@ -65,6 +65,16 @@ const whole = s => s.replace(/ /g, "\u00a0");
  */
 export const followText = (c, today) => followWords(c, today);
 /**
+ * Suivi en pause, mensuel : l'échéance du mois suspendue et la prochaine vraiment demandée (NC-08) : « échéance du
+ * 28 déc. suspendue, puis jeu. 28 janv. ». "" sinon. @param {ClientRow} r @param {string} today
+ */
+function pauseDue(r, today) {
+  if (r.client.status !== "en_pause") return "";
+  const held = r.held ? `échéance du ${whole(dm(r.held))} suspendue` : "";
+  const next = r.asked ? whole(rel(r.asked, today)) : "";
+  return held && next ? `${held}, puis ${next}` : held || (next ? `prochaine échéance ${next}` : "");
+}
+/**
  * Échéance d'une ligne : un retard prime ; invitation pas encore ouverte : « À son arrivée » ; puis un paiement attendu
  * (« 130 € attendus depuis hier (5 janv.) · puis ven. 5 févr. ») ; en pause ou terminé, on le dit ; sinon la prochaine
  * échéance. @param {ClientRow} r @param {string} today
@@ -74,7 +84,7 @@ export function dueText(r, today) {
   // Invitation pas encore ouverte : rien n'est dû avant l'arrivée.
   if (r.waiting) return r.formula === "seance" ? "À chaque séance" : r.formula ? "À son arrivée" : "Non prévue";
   const follow = followText(r.client, today);
-  if (follow) return keep(follow);
+  if (follow) { const p = pauseDue(r, today); return keep(p ? `${follow} · ${p}` : follow); }
   const awaited = awaitedWords(r, today);
   if (awaited) { const next = nextAfterOwed(r, today); return keep(`${awaited}${next ? ` · puis ${next}` : ""}`); }
   if (r.nextDue) return keep(cap(rel(r.nextDue, today)));
@@ -99,7 +109,8 @@ export function rowSub(r, today) {
   if (r.formula !== "mensuel") return keep(`Formule non renseignée${tail}`);
   const awaited = !r.late.length && !follow ? awaitedWords(r, today) : "";
   if (awaited) { const next = nextAfterOwed(r, today); return keep(`${awaited}${next ? ` · puis échéance ${whole(next)}` : ""}`); }
-  const due = r.late.length ? `impayé depuis le ${dm(r.late[0].payment.date)}` : follow ? tail.slice(3) : r.nextDue ? `échéance ${whole(rel(r.nextDue, today))}` : "";
+  const held = follow ? pauseDue(r, today) : "";
+  const due = r.late.length ? `impayé depuis le ${dm(r.late[0].payment.date)}` : follow ? `${tail.slice(3)}${held ? ` · ${held}` : ""}` : r.nextDue ? `échéance ${whole(rel(r.nextDue, today))}` : "";
   return keep(`${r.price == null ? price : `${price}/mois`}${due ? ` · ${due}` : ""}`);
 }
 /** @param {ClientRow} r */
@@ -302,7 +313,9 @@ function ExportSheet({ open, year, word, onClose }) {
 
 /**
  * Les quatre chiffres du mois, comparés à la même période du mois dernier (ton neutre), puis les invitations pas encore
- * ouvertes, à part : elles ne comptent dans aucun chiffre avant l'arrivée. @param {{ a: Activity, words: string }} p
+ * ouvertes, à part : elles ne comptent dans aucun chiffre avant l'arrivée ; puis les échéances suspendues par une pause
+ * (hors de l'attendu, NC-08). Les suivis en pause ne comptent pas parmi les actifs : le chiffre le dit.
+ * @param {{ a: Activity, words: string }} p
  */
 function Kpis({ a, words }) {
   const prev = monthShort(a.prevYm);
@@ -310,17 +323,20 @@ function Kpis({ a, words }) {
   const cmp = (d, fmt) => (d === 0 ? { delta: `Stable vs ${prev}`, dir: /** @type {const} */ ("flat") } : { delta: `${fmt(d)} vs ${prev}`, dir: d > 0 ? /** @type {const} */ ("up") : /** @type {const} */ ("down") });
   const paid = a.paidMonth || a.paidPrev ? cmp(a.paidMonth - a.paidPrev, signedMoney) : { delta: null, dir: /** @type {const} */ ("flat") };
   const act = cmp(a.active - a.activePrev, d => `${d > 0 ? "+" : "−"}${num(Math.abs(d), 0)}`);
+  // Suivis en pause : pas comptés parmi les actifs, le chiffre le dit (NC-08).
+  const pausedSub = a.paused > 0 ? `${plural(a.paused, "suivi en pause", "suivis en pause")}, non ${a.paused > 1 ? "comptés" : "compté"}` : null;
   const ses = a.sessions || a.sessionsPrev ? cmp(a.sessions - a.sessionsPrev, d => `${d > 0 ? "+" : "−"}${num(Math.abs(d), 0)}`) : { delta: null, dir: /** @type {const} */ ("flat") };
   const expectedSub = a.lateTotal > 0 ? html`<span class="cc-late-sub">dont ${money(a.lateTotal)} en retard</span>` : a.expected > 0 ? "Reste à encaisser" : "Rien en attente";
   return html`<div>
     <div class="kpis">
       <${Card} class="cc-kpi"><${Stat} k="Encaissé ce mois" v=${money(a.paidMonth)} delta=${paid.delta} dir=${paid.dir} /><//>
       <${Card} class="cc-kpi"><${Stat} k="Attendu ce mois" v=${money(a.expected)} sub=${expectedSub} /><//>
-      <${Card} class="cc-kpi"><${Stat} k=${`${cap(words)} actifs`} v=${num(a.active, 0)} delta=${act.delta} dir=${act.dir} /><//>
+      <${Card} class="cc-kpi"><${Stat} k=${`${cap(words)} actifs`} v=${num(a.active, 0)} delta=${act.delta} dir=${act.dir} sub=${pausedSub} /><//>
       <${Card} class="cc-kpi"><${Stat} k=${`Séances faites par tes ${words}`} v=${num(a.sessions, 0)} delta=${ses.delta} dir=${ses.dir}
         sub=${a.sessionsWithMe > 0 ? `dont ${a.sessionsWithMe} avec toi, en présentiel` : null} /><//>
     </div>
     ${a.invites.length > 0 && html`<p class="small cc-invites"><${Icon} name="send" size=${16} /><span>${nb(`${cap(invitesText(a.invites))}.`)}</span></p>`}
+    ${a.held.length > 0 && html`<p class="small cc-invites cc-held"><${Icon} name="circle-pause" size=${16} /><span>${nb(heldText(a.held, a.today))}</span></p>`}
     <p class="xs muted cc-foot">Comparaisons avec ${periodText(a.prevTo)}.</p>
   </div>`;
 }
@@ -499,7 +515,7 @@ function ClientTable({ rows, today, word, onOpen }) {
                   <${Avatar} person=${c} size="s" /><span class="clamp1">${name}</span></button></td>
                 <td><span class="clamp1">${keep(formulaText(r))}</span></td>
                 <td class="tnum"><span class="clamp1">${keep(priceText(r))}</span></td>
-                <td><span class="clamp1">${dueText(r, today)}</span></td>
+                <td>${r.client.status === "en_pause" ? html`<span>${dueText(r, today)}</span>` : html`<span class="clamp1">${dueText(r, today)}</span>`}</td>
                 <td class="tnum">${r.forfait ? html`<span class="cc-ses">${sessionsText(r)}${r.forfaitSoon ? html` <${Icon} name=${r.forfait.over > 0 ? "triangle-alert" : "hourglass"} size=${14}
                   title=${r.forfait.over > 0 ? `Forfait dépassé : ${plural(r.forfait.over, "séance")} au-delà` : r.forfait.left <= 0 ? "Forfait terminé" : "Forfait bientôt fini"} />` : null}</span>` : sessionsText(r)}</td>
                 <td><${PayStatus} r=${r} today=${today} /></td>

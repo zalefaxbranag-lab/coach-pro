@@ -25,6 +25,7 @@ import { activeAlertsOf, alertTitle, alertWhy } from "./alerts.js";
 import { HEALTH_IDS, HEALTH_SHORT, needsClearance } from "../domain/health.js";
 import { forfaitUsage, forfaitUsedText, forfaitEndFor } from "./forfait.js";
 import { fmtShort } from "../lib/dates.js";
+import { resumedOn } from "./pause.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -92,7 +93,7 @@ function cardsFor(world, c, now, msgsBy) {
   if (c.status === "en_pause" && isKey(c.pausedUntil) && /** @type {string} */ (c.pausedUntil) <= today) {
     const day = /** @type {string} */ (c.pausedUntil);
     out.push({ ...card(c, "activite", `c-act-reprise-${c.id}-${day}`, `${first} : reprise prévue ${day === today ? "aujourd'hui" : `le ${fmtDM(day)}`}`,
-      `Son suivi est en pause${day === today ? "" : ` depuis le ${fmtDM(day)}, date de reprise passée`}. Reprends-le : son programme et les rappels repartent. Pour repousser, change la date depuis sa fiche.`,
+      `Son suivi est ${day === today ? "en pause" : `toujours en pause, date de reprise passée (le ${fmtDM(day)})`}. Reprends-le : son programme et les rappels repartent, et un mot s'ajoute à votre fil. Pour repousser, change la date depuis sa fiche.`,
       cap(at(day, 8, 0, tz)), [{ id: "reprendre", label: "Reprendre le suivi", primary: true }, { id: "ouvrir", label: "Ouvrir la fiche" }, { id: "plus_tard", label: "Plus tard" }],
       { kind: "reprise", until: day }), rank: RANK.decision });
   }
@@ -284,7 +285,10 @@ function cardsFor(world, c, now, msgsBy) {
     const sickRecent = [0, 1, 2].some(i => days[shift(today, -i)] && days[shift(today, -i)].sick);
     const last = lastActivityAt(world, c, now);
     const lastDay = last ? dayKeyOf(last, tz) : c.since;
-    const silent = gap(lastDay, today);
+    // Après une pause du suivi, le silence se compte depuis la reprise (src/engine/pause.js).
+    const back = resumedOn(c, today);
+    const since = back && back > lastDay ? back : null;
+    const silent = gap(since || lastDay, today);
     const ag = agenda(c, program, days, R, now, { decisions: world.decisions });
     const past = ag.days.filter(d => d.date < today && d.kind === "seance" && !d.absent && (d.status === "faite" || d.status === "manquee"));
     let streak = 0;
@@ -294,8 +298,8 @@ function cardsFor(world, c, now, msgsBy) {
     const perWeek = ag.schedule.perWeek || 3;
     const hit = !sickRecent && ((silent >= 3 && missed.length >= 1) || streak >= 2 || (souple && silent >= Math.max(4, Math.ceil(7 / perWeek) + 1)));
     if (hit) {
-      const title = silent >= 3 ? `${first} n'a rien noté depuis ${silent} jours` : `${first} a raté ${streak} séances de suite`;
-      const lastTxt = last ? endDot(`Dernière saisie ${jourTxt(lastDay, today)}`) : "Aucune saisie pour l'instant.";
+      const title = silent >= 3 ? (since ? `${first} n'a rien noté depuis la reprise, il y a ${silent} jours` : `${first} n'a rien noté depuis ${silent} jours`) : `${first} a raté ${streak} séances de suite`;
+      const lastTxt = last ? endDot(`Dernière saisie ${jourTxt(lastDay, today)}${since ? `, avant la pause ; suivi repris ${jourTxt(since, today)}` : ""}`) : "Aucune saisie pour l'instant.";
       const mTxt = missed.length ? ` ${endDot(`${missed.length > 1 ? "Séances manquées" : "Séance manquée"} : ${joinFr(missed.slice(-3).map(d => jourTxt(d, today)))}`)}` : "";
       // Âge de la carte = celui de l'événement (dernière saisie), pas l'heure du calcul de la file.
       out.push(card(c, "decrochage", `c-dec-${c.id}-${lastDay}`, title, `${lastTxt}${mTxt}`,

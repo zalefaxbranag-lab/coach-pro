@@ -9,6 +9,7 @@ import { kg as fmtKg, num, plural, eur } from "../../lib/format.js";
 import {
   todayFor, sessionInProgress, daysOf, tzOf, agendaFor, receiptsFor, undoDecision, dayWord, weightSeries, doneOf, clientOf, nutritionModeOf,
   programFor, todayOf, logSessionForClient, painAnswered, activeMinutes, moveOptions, aJour, deJour, firstSessionPreview, plannedWord, decisionTitle, effortWordLow, inPersonOn,
+  todayTitle,
 } from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
 import { zoneLabel } from "../../domain/zones.js";
@@ -179,19 +180,24 @@ function TodayBody({ w, client, now }) {
     const formShared = consent.forme !== false;
     const mode = plan.mode === "prudente" ? (formShared ? "mode prudent (douleur signalée)" : "version adaptée aujourd'hui")
       : plan.mode === "legere" ? (formShared ? "version légère (forme basse)" : "version légère (adaptée aujourd'hui)") : "";
+    // Ce que voit l'élève, d'après l'agenda (NC-05) : « Première séance prévue demain (Séance C), possible dès
+    // aujourd'hui » un jour de repos, « Rattrapage possible aujourd'hui : … », sinon « Prévu aujourd'hui : … ».
+    const head = plan.agenda.today.kind === "seance" ? todayTitle(plan.agenda.today, plan.date, plan.agenda.next) : `Prévu aujourd'hui : ${plan.name || "séance"}`;
     session = html`<div class="ca-plan">
       <span class="tile" aria-hidden="true"><${Icon} name="dumbbell" /></span>
       <div class="grow stack" style="--gap:2px">
-        <span class="strong clamp1">Prévu aujourd'hui : ${plan.name || "séance"}</span>
+        <span class="strong clamp2">${head}</span>
         <span class="small sub">${[plan.minutes ? `environ ${fmtDuration(plan.minutes)}` : "", plural(plan.setsPlanned, "série"), shortWords(plan), mode].filter(Boolean).join(" · ")}</span>
       </div>
     </div>`;
   } else if (plan && plan.sick) session = html`<div class="ca-plan"><span class="tile neutral" aria-hidden="true"><${Icon} name="moon" /></span><span class="strong">${first} est malade : repos aujourd'hui.</span></div>`;
   else if (plan) {
     const nx = plan.agenda && plan.agenda.next;
+    // Suivi en pause : « Suivi en pause : rien de prévu aujourd'hui » (la date de reprise est dite en haut de la fiche).
+    const paused = !!plan.agenda.today.paused;
     session = html`<div class="ca-plan">
-      <span class="tile neutral" aria-hidden="true"><${Icon} name="moon" /></span>
-      <div class="grow stack" style="--gap:2px"><span class="strong">Repos aujourd'hui</span>
+      <span class="tile neutral" aria-hidden="true"><${Icon} name=${paused ? "circle-pause" : "moon"} /></span>
+      <div class="grow stack" style="--gap:2px"><span class="strong">${paused ? todayTitle(plan.agenda.today, plan.date, nx) : "Repos aujourd'hui"}</span>
         ${nx && html`<span class="small sub">Prochaine séance ${dayWord(nx.date, date)} : ${nx.name}</span>`}</div>
     </div>`;
   }
@@ -416,6 +422,10 @@ export function dayStatus(d, mode) {
   if (d.inProgress) return { word: "En cours", icon: "dumbbell", tone: "info" };
   if (d.sick) return { word: "Malade", icon: "moon", tone: "neutral" };
   if (d.status === "faite") return { word: d.abandoned ? "Arrêtée" : d.by === "coach" ? "Faite (présentiel)" : "Faite", icon: "circle-check", tone: "ok" };
+  // Pause du suivi : rien n'était prévu (src/engine/pause.js).
+  if (d.paused) return { word: "En pause", icon: "circle-pause", tone: "neutral" };
+  // Avant la toute première séance : rien n'était commencé, rien de manqué (l'élève y voit « Repos », EN-14).
+  if (d.before && d.status === "manquee") return { word: "Avant la 1re séance", icon: "circle-dot", tone: "neutral" };
   if (d.status === "manquee") return { word: "Manquée", icon: "circle-x", tone: "danger" };
   if (d.status === "aujourdhui") return { word: "Aujourd'hui", icon: "circle-dot", tone: "accent" };
   if (d.status === "prevue") return { word: d.optional ? "Rattrapage possible" : plannedWord(mode), icon: "calendar", tone: "neutral" };
@@ -444,6 +454,8 @@ export function WeekStrip({ ag, days, label }) {
   const dots = (days || ag.week).map(d => {
     /** @type {'faite'|'manquee'|'prevue'|'suggeree'|'repos'|'aujourdhui'} */
     let status = d.date === ag.date && d.status !== "faite" && d.status !== "manquee" ? "aujourdhui" : d.status === "faite" || d.status === "manquee" || d.status === "prevue" ? d.status : d.kind === "seance" ? "prevue" : "repos";
+    // Avant la toute première séance : rien de manqué (comme chez l'élève).
+    if (status === "manquee" && d.before) status = "repos";
     if (status === "prevue" && souple && !d.optional) status = "suggeree";
     return { date: d.date, label: dayShort(weekday(d.date)).slice(0, 1).toUpperCase(), title: fmtShort(d.date), status };
   });
@@ -510,7 +522,9 @@ export function WeekSection({ w, client, now }) {
       options=${[{ value: false, label: "Cette semaine" }, { value: true, label: "La suivante" }]} />`}
     <ul class="list ca-agenda" aria-label=${isLater ? "Agenda de la semaine prochaine" : "Agenda de la semaine"}>
       ${rows.map(({ d, canMove }) => {
-        const st = dayStatus(d.date === ag.date && d.status === "prevue" ? { ...d, status: "aujourdhui" } : d, ag.schedule.mode);
+        // Aujourd'hui, jour de repos où la toute première séance est possible (NC-05) : comme chez l'élève.
+        const st = d.date === ag.date && ag.today.first && d.kind !== "seance" ? { word: "1re séance possible", icon: "calendar", tone: "neutral" }
+          : dayStatus(d.date === ag.date && d.status === "prevue" ? { ...d, status: "aujourdhui" } : d, ag.schedule.mode);
         // Jour quitté : le nom de la séance partie (en gris) et « à jeudi » ; jour d'arrivée : « de lundi ».
         const gone = d.kind !== "seance" && d.movedTo ? ag.days.find(x => x.date === d.movedTo) : null;
         const what = d.kind === "seance" ? d.name || "Séance" : d.movedTo ? (gone && gone.name) || "Séance" : "";
