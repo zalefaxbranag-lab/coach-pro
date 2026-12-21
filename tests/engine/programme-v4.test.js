@@ -313,3 +313,18 @@ test("C14 : élève arrivé par un lien à La Réunion : sa journée suit son t�
   assert.equal(followPhone(/** @type {any} */ (shared), "demo", "Asia/Tokyo", now), shared);
   assert.equal(E.clientOf(followPhone(/** @type {any} */ (shared), "solo", "Asia/Tokyo", now), "julie")?.timezone, "Asia/Tokyo");
 });
+
+test("Règle « séance manquée » changée après coup : ce qui a été annoncé à l'élève reste vrai, la règle vaut pour la suite", () => {
+  const w0 = live(base(), "2026-11-16");
+  const w = E.syncWorld(w0, T("2026-11-17", 9)); // lundi manqué, « la séance passe à mercredi »
+  const told = (w.decisions || []).find(d => d.kind === "seance_decalee" && d.data?.date === "2026-11-16");
+  assert.ok(told);
+  const name = told.data?.name;
+  for (const missed of ["sauter", "rattraper_weekend"]) {
+    const y = E.syncWorld(E.setCoachRules(w, { rules: { missed } }, T("2026-11-17", 10)), T("2026-11-17", 10));
+    assert.equal(E.agendaFor(y, "julie", T("2026-11-17", 10))?.days.find(d => d.date === "2026-11-18")?.name, name, missed);
+  }
+  // Manquée ensuite : la nouvelle règle.
+  const y = E.syncWorld(E.setCoachRules(w, { rules: { missed: "sauter" } }, T("2026-11-17", 10)), T("2026-11-19", 9));
+  assert.ok((y.decisions || []).some(d => d.kind === "seance_sautee" && d.data?.date === "2026-11-18"));
+});

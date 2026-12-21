@@ -176,15 +176,22 @@ export function moveAt(days, key, today) {
   return null;
 }
 
+/** Règle d'une séance manquée, d'après la décision qui l'a annoncée. @type {Record<string, string>} */
+const RULE_TOLD = { seance_decalee: "decaler", seance_retiree: "decaler", seance_sautee: "sauter", rattrapage_propose: "rattraper_weekend" };
 /**
- * Jours annulés : « AAAA-MM-JJ|type » pour chaque décision d'agenda annulée de cet élève.
- * @param {Decision[]|undefined} decisions @param {string} clientId @returns {Set<string>}
+ * Ce que les décisions d'agenda de cet élève imposent, jour par jour :
+ * - annulée : « AAAA-MM-JJ|type » ;
+ * - déjà annoncée avec une autre règle que celle d'aujourd'hui (`missed`, changée depuis) : « AAAA-MM-JJ|regle:decaler ».
+ *   « La séance A passe à mercredi » reste vrai : une règle changée vaut pour les séances suivantes.
+ * @param {Decision[]|undefined} decisions @param {string} clientId @param {string} [missed] @returns {Set<string>}
  */
-export function overridesFrom(decisions, clientId) {
+export function overridesFrom(decisions, clientId, missed) {
   const s = new Set();
   if (Array.isArray(decisions)) {
     for (const d of decisions) {
-      if (d && d.clientId === clientId && d.status === "annulee" && d.data && typeof d.data.date === "string" && AGENDA_KINDS.includes(d.kind)) s.add(`${d.data.date}|${d.kind}`);
+      if (!d || d.clientId !== clientId || !AGENDA_KINDS.includes(d.kind) || !d.data || typeof d.data.date !== "string") continue;
+      if (d.status === "annulee") s.add(`${d.data.date}|${d.kind}`);
+      else if (missed && d.status === "appliquee" && RULE_TOLD[d.kind] && RULE_TOLD[d.kind] !== missed) s.add(`${d.data.date}|regle:${RULE_TOLD[d.kind]}`);
     }
   }
   return s;
@@ -500,6 +507,7 @@ function walk(client, program, days, rules, today, overrides) {
         // Pas encore commencé (ED-18) : aucune règle, aucun événement, rien de compté comme raté.
         if (!started) { e.before = true; out.push(e); prevSession = false; continue; }
         let rule = rules.missed;
+        if (overrides.size) for (const told of /** @type {const} */ (["decaler", "sauter", "rattraper_weekend"])) if (overrides.has(`${key}|regle:${told}`)) rule = told;
         if (overrides.has(`${key}|seance_decalee`)) rule = "sauter";
         else if (overrides.has(`${key}|seance_sautee`)) rule = "decaler";
         else if (overrides.has(`${key}|rattrapage_propose`)) rule = "sauter";
@@ -603,7 +611,7 @@ function walk(client, program, days, rules, today, overrides) {
 export function agenda(client, program, days, rules, now, opts = {}) {
   const R = normRules(rules);
   const today = todayOf(client, now);
-  const overrides = opts.overrides || overridesFrom(opts.decisions, client.id);
+  const overrides = opts.overrides || overridesFrom(opts.decisions, client.id, R.missed);
   // Mémo : mêmes objets (élève, programme, journal) et mêmes réglages → même agenda (le monde est immuable).
   const key = `${client.id}|${today}|${R.missed}|${[...overrides].sort().join(",")}`;
   const memo = days && typeof days === "object" ? memoOf(days) : null;
