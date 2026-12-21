@@ -9,8 +9,9 @@
    le bouton disparaît, mais le message pour le coach doit encore pouvoir s'ouvrir. */
 import { html, useState } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
+import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
-import { weekday } from "../../lib/dates.js";
+import { weekday, fmtLong } from "../../lib/dates.js";
 import * as E from "../../engine/index.js";
 import { Button } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
@@ -50,19 +51,32 @@ export function moveWay(w, me, date, now, hasCoach) {
   return { kind: "free", name, inPerson: false };
 }
 
+/*
+ * Messages déjà écrits : les jours en clair (« mardi 22 décembre »), jamais « demain » ou « aujourd'hui », qui deviennent
+ * faux si le message part plus tard (EN-19). `today` reste dans les signatures (appels existants), sans servir.
+ */
+
 /**
  * Message pour le coach quand l'élève ne peut pas déplacer la séance lui-même.
- * @param {MoveWay} way @param {string} date @param {string} today
+ * @param {MoveWay} way @param {string} date @param {string} [today]
  */
 export function askText(way, date, today) {
   return way.inPerson
-    ? `Je ne pourrai pas être là pour notre séance ${E.deJour(date, today)} (${way.name}). Peut-on la déplacer${NB}?`
-    : `Je ne pourrai pas faire ma séance ${E.deJour(date, today)} (${way.name}), et je n'ai aucun jour libre dans les deux semaines qui viennent. Comment fait-on${NB}?`;
+    ? `Je ne pourrai pas être là pour notre séance du ${fmtLong(date)} (${way.name}). Peut-on la déplacer${NB}?`
+    : `Je ne pourrai pas faire ma séance du ${fmtLong(date)} (${way.name}), et je n'ai aucun jour libre dans les deux semaines qui viennent. Comment fait-on${NB}?`;
 }
 
-/** Message pour le coach après un déplacement (téléphone invité). @param {string} name @param {string} from @param {string} to @param {string} today */
+/** Message pour le coach après un déplacement (téléphone invité). @param {string} name @param {string} from @param {string} to @param {string} [today] */
 export function movedText(name, from, to, today) {
-  return `J'ai changé le jour de ma séance (${name})${NB}: je la ferai ${E.dayWord(to, today)} au lieu ${E.deJour(from, today)}.`;
+  return `J'ai changé le jour de ma séance (${name})${NB}: je la ferai ${fmtLong(to)} au lieu de ${fmtLong(from)}.`;
+}
+
+/**
+ * « Finalement, je la fais aujourd'hui » : le geste qui remet une séance déplacée à son jour, dit depuis aujourd'hui
+ * (EN-13). @param {string} from jour d'origine @param {string} today
+ */
+export function backLabel(from, today) {
+  return from === today ? "Finalement, je la fais aujourd'hui" : `Finalement, je la garde ${E.dayWord(from, today)}`;
 }
 
 /**
@@ -99,7 +113,8 @@ export function useMoveFlow({ w, me, now, base, mode }) {
   const nav = useNav();
   const toast = useToast();
   const [moving, setMoving] = useState(/** @type {{ from: string, name: string }|null} */ (null));
-  const [reach, setReach] = useState(/** @type {{ text: string, title?: string, lead?: string }|null} */ (null));
+  // `back` : la séance vient d'être déplacée (de `from` à `to`) ; la feuille « Prévenir » propose de la remettre (EN-13).
+  const [reach, setReach] = useState(/** @type {{ text: string, title?: string, lead?: string, back?: { from: string, to: string, name: string } }|null} */ (null));
   const coach = mode === "demo" && w.coach ? w.coach.firstName || "ton coach" : null;
   const unreached = !!coach && coachUnreached(w);
   const hasCoach = !!coach;
@@ -134,13 +149,32 @@ export function useMoveFlow({ w, me, now, base, mode }) {
       text: reachText(coach, me.firstName, movedText(m.name, m.from, to, today)),
       title: `Prévenir ${coach}`,
       lead: `Ta séance a changé de jour sur ce téléphone, mais ${coach} ne reçoit rien d'ici. Envoie-lui ce message toi-même${NB}: tu choisis ${coach} dans tes contacts.`,
+      back: { from: m.from, to, name: m.name },
     });
   };
+
+  /**
+   * « Finalement, je la fais aujourd'hui » (feuille « Prévenir ») : la séance revient à son jour, par la commande de retour
+   * du moteur (`unmoveSession`), annulable. Le « Annuler » du toast du déplacement a pu disparaître pendant la lecture.
+   */
+  const putBack = () => {
+    const b = reach && reach.back;
+    setReach(null);
+    if (!b || !me) return;
+    const at = Date.now();
+    const token = store.update("Séance remise à son jour", x => E.unmoveSession(x, { clientId: me.id, date: b.to, by: "eleve" }, at));
+    if (!token) { toast("Cette séance ne peut plus changer de jour.", { tone: "info" }); return; }
+    haptic("ok");
+    toast(`${b.name}${NB}: remise ${E.aJour(b.from, E.todayOf(me, at))}.`, { tone: "ok", undo: () => store.revert(token) });
+  };
+  const rb = reach && reach.back && me ? reach.back : null;
+  // Seulement tant que le retour est possible (jour d'origine encore libre, pas passé).
+  const back = rb && me && E.moveBack(w, me.id, rb.to, now, "eleve") ? { label: backLabel(rb.from, E.todayOf(me, now)), onClick: putBack } : null;
 
   const sheets = me ? html`
     ${moving && html`<${MoveSheet} w=${w} clientId=${me.id} from=${moving.from} now=${now} by="eleve" tellAfter=${unreached}
       onClose=${() => setMoving(null)} onDone=${done} onUndo=${() => setReach(null)} />`}
     ${coach && html`<${ReachSheet} open=${!!reach} coach=${coach} text=${reach ? reach.text : ""} title=${reach ? reach.title : undefined}
-      lead=${reach ? reach.lead : undefined} onClose=${() => setReach(null)} />`}` : null;
+      lead=${reach ? reach.lead : undefined} back=${back} onClose=${() => setReach(null)} />`}` : null;
   return { open, sheets, hasCoach };
 }

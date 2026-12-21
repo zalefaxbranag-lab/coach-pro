@@ -15,6 +15,7 @@ import { UNAVAILABLE_LEAD } from "../../ui/app-overlays.js";
 import { applyAccent, setThemePref, themePref, setTextSizePref, textSizePref } from "../../ui/theme.js";
 import { haptic } from "../../lib/haptics.js";
 import { coachOnDevice, hasSolo, saveSoloAccent, saveSoloFrom, soloAccent, wipeSolo } from "../shared/spaces.js";
+import { coachUnreached } from "./coach-reach.js";
 import { APP_NAME, VERSION, ACCENTS, DEFAULT_ACCENT } from "../../config.js";
 import { fmtDM, fmtLong } from "../../lib/dates.js";
 import { plural } from "../../lib/format.js";
@@ -23,7 +24,7 @@ import { sharedSummary } from "./privacy-scopes.js";
 import { downloadMyData, downloadMyDataJSON, soloBackup, validateSoloBackup, downloadJSON, backupFileName, MAX_BACKUP_BYTES } from "./settings-data.js";
 import { InstallSheet, useInstallWay } from "./install-help.js";
 import { WordsSheet } from "./session-sheets.js";
-import { LEVEL_NAME, LEVEL_TEXT, monthText, NB, textSizeNote } from "./settings-words.js";
+import { LEVEL_NAME, LEVEL_TEXT, monthText, NB, textSizeNote, wipeNothingElsewhere } from "./settings-words.js";
 
 /** Effacement refusé par le stockage : rien n'est parti, et on le dit. */
 export const WIPE_FAILED = "L'effacement n'a pas pu se faire : tes données sont toujours sur ce téléphone. Réessaie dans un instant.";
@@ -88,6 +89,8 @@ export function StudentSettings({ base, mode }) {
   const presenting = nav.root !== "/";
   // Démo sur l'appareil du coach : effacer remet toute la démo à zéro, espace du coach compris (dit avant, jamais caché).
   const sharedDevice = !solo && coachOnDevice(w);
+  // Téléphone d'un élève invité : le coach n'a rien reçu d'ici (EN-12).
+  const unreached = !solo && coachUnreached(w);
 
   // Document lisible (EQ-29) ; le fichier technique (JSON) est à part, pour une autre application.
   const exportData = () => {
@@ -148,8 +151,9 @@ export function StudentSettings({ base, mode }) {
     nav.go("/", { replace: true });
   };
   /**
-   * Élève suivi : efface tout ce qui est sur ce téléphone ; le coach garde son dossier (dit avant). Dans la démo, les deux
-   * espaces sont sur le même appareil : tout est effacé, des deux côtés, et c'est dit.
+   * Élève suivi : efface tout ce qui est sur ce téléphone. Dans la démo, les deux espaces sont sur le même appareil : tout
+   * est effacé, des deux côtés, et c'est dit. Téléphone d'un élève invité : le coach n'a rien reçu d'ici, rien n'existe
+   * ailleurs, et c'est dit (EN-12) ; « {coach} garde son dossier » seulement quand il en a vraiment un.
    */
   const wipeCoached = async () => {
     const ok = await confirm(sharedDevice ? {
@@ -158,7 +162,9 @@ export function StudentSettings({ base, mode }) {
       confirmLabel: "Tout effacer", danger: true,
     } : {
       title: "Effacer tes données de ce téléphone ?",
-      text: `Ton programme, tes séances, tes notes et tes messages seront supprimés de ce téléphone. ${name} garde son dossier de ton suivi : tu peux lui demander de l'effacer. Exporte tes données avant si tu veux les garder. C'est définitif.`,
+      text: unreached
+        ? `Ton programme, tes séances, tes notes et tes messages seront supprimés de ce téléphone. ${wipeNothingElsewhere(name)}`
+        : `Ton programme, tes séances, tes notes et tes messages seront supprimés de ce téléphone. ${name} garde son dossier de ton suivi : tu peux lui demander de l'effacer. Exporte tes données avant si tu veux les garder. C'est définitif.`,
       confirmLabel: "Tout effacer", danger: true,
     });
     if (!ok) return;
@@ -285,7 +291,7 @@ export function StudentSettings({ base, mode }) {
         ${solo && html`<${Row} icon="upload" title="Restaurer une sauvegarde" sub="Remplace les données de ce téléphone." onClick=${() => file.current?.click()} />`}
         ${solo && html`<${Row} icon="trash-2" tone="danger" title="Effacer mes données" sub="Tout ce qui est sur ce téléphone, définitivement." onClick=${wipe} />`}
         ${!solo && !presenting && html`<${Row} icon="trash-2" tone="danger" title="Effacer mes données"
-          sub=${sharedDevice ? `Démo : tout repart de zéro, l'espace de ${name} compris.` : `Tout ce qui est sur ce téléphone. ${name} garde son dossier de ton suivi.`}
+          sub=${sharedDevice ? `Démo : tout repart de zéro, l'espace de ${name} compris.` : unreached ? `Tout ce qui est sur ce téléphone, pour de bon${NB}: ${name} n'en a rien reçu.` : `Tout ce qui est sur ce téléphone. ${name} garde son dossier de ton suivi.`}
           onClick=${wipeCoached} />`}
       <//>
       ${solo && html`<input ref=${file} type="file" accept="application/json,.json" class="sr-only" tabindex="-1" aria-hidden="true" onChange=${restore} />`}

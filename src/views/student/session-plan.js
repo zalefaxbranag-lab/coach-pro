@@ -192,12 +192,12 @@ export function sessionsDoneText(done, planned) {
  * Petit titre d'une séance proposée : les mêmes mots sur la carte d'Aujourd'hui et dans l'aperçu (P2-3). « Première
  * séance · version découverte » (CB-13, sauf séance choisie), « Ta première séance, quand tu veux » (rien encore fait),
  * « Version express », « Séance en plus, si tu veux », « Séance choisie », sinon `fallback`.
- * @param {{ express?: boolean, optional?: boolean, discovery?: boolean }} plan
+ * @param {{ express?: boolean, optional?: boolean, discovery?: boolean, clearance?: boolean }} plan
  * @param {{ first: boolean, chosen?: boolean, fallback: string }} o
  */
 export function sessionEyebrow(plan, { first, chosen, fallback }) {
   if (plan.discovery && !chosen) return "Première séance · version découverte";
-  if (first) return "Ta première séance, quand tu veux";
+  if (first) return plan.clearance ? "Ta première séance, en douceur" : "Ta première séance, quand tu veux"; // feu vert attendu : jamais « quand tu veux » (EN-09)
   if (plan.express) return "Version express";
   if (plan.optional) return "Séance en plus, si tu veux";
   if (chosen) return "Séance choisie";

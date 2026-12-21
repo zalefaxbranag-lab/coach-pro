@@ -19,8 +19,9 @@ import { haptic } from "../../lib/haptics.js";
 import { applyAccent } from "../../ui/theme.js";
 import { saveSoloAccent, soloAccent } from "../shared/spaces.js";
 import { APP_NAME, ACCENTS, DEFAULT_ACCENT, VERSION } from "../../config.js";
-import { HEALTH_IDS, HEALTH_INTRO, HEALTH_OK, splitForm, formFlagged, healthAdvice, isAnswered } from "../../domain/health.js";
+import { HEALTH_IDS, HEALTH_INTRO, HEALTH_OK, UNSURE, splitForm, formFlagged, healthAdvice, isAnswered } from "../../domain/health.js";
 import { GOALS, programSummary, sessionMinutes, itemsOf } from "../../domain/program.js";
+import { firstOfferLine, planCount, planOn, versionOf } from "./first-offer.js";
 import { initials, clean, cap, plural } from "../../lib/format.js";
 import { dayName, fmtDayRel, weekday } from "../../lib/dates.js";
 import { FlowFrame, Chrono, StepTitle, BigChoice, PendingButton, pointTo, HOLD_MS } from "./onboarding-flow.js";
@@ -51,10 +52,15 @@ const remaining = form => HEALTH_IDS.length - answeredCount(form);
  * Première séance, telle que l'accueil la montrera ensuite (jamais « Aujourd'hui » un jour de repos) : aujourd'hui si
  * c'est un jour de séance (« quand tu veux » si elle est facultative), sinon la prochaine, avec son jour (`when` :
  * « Lundi 21 » ; `rel` : « demain », « lundi », comme l'accueil l'écrit : « Prévue demain »). Élève invité pas encore
- * arrivé : l'agenda tel qu'il sera à son arrivée (le programme commence ce jour-là). `why` : la phrase de l'accueil quand
- * la séance du jour est facultative (« Prévue demain, mais tu peux la faire dès aujourd'hui. »), sinon "".
+ * arrivé : l'agenda tel qu'il sera à son arrivée (le programme commence ce jour-là). `why` : la phrase d'Aujourd'hui et
+ * de Séances quand la première séance est proposée un jour de repos (« Ta première séance est prévue demain ; tu peux
+ * aussi la faire maintenant. »), sinon "".
+ * Durée et exercices : la séance que le moteur construira ce jour-là (version découverte, séance douce en attendant le
+ * feu vert…), les chiffres d'Aujourd'hui (EN-07) : `minutes`, `exercises`, `count` (« 20 min · 3 exercices +
+ * échauffement ») et `version` (« Version découverte », "" pour la séance entière).
  * @param {World} w0 @param {Client} me0 @param {number} now
- * @returns {{ when: string, rel: string, today: boolean, why: string, name: string, minutes: number, exercises: number }|null}
+ * @returns {{ when: string, rel: string, today: boolean, why: string, name: string, minutes: number, exercises: number,
+ *   count: string, version: string }|null}
  */
 export function firstSession(w0, me0, now) {
   let w = w0, me = me0;
@@ -71,12 +77,12 @@ export function firstSession(w0, me0, now) {
   const today = E.todayOf(me, now);
   /** @type {{date: string, sessionId?: string, name?: string, optional?: boolean}|null} */
   let pick = null;
-  // Première séance possible dès aujourd'hui (nouvel élève) : la phrase du moteur, celle que l'accueil affichera
-  // (« Prévue demain, mais tu peux la faire dès aujourd'hui. »).
+  // Première séance possible dès aujourd'hui, un jour de repos (nouvel élève, `today.first`) : la phrase d'Aujourd'hui
+  // et de Séances (« Ta première séance est prévue demain ; tu peux aussi la faire maintenant. »).
   let why = "";
   if (ag.today && ag.today.kind === "seance") {
     pick = { date: today, sessionId: ag.today.sessionId, name: ag.today.name, optional: !!ag.today.optional };
-    if (ag.today.optional && typeof ag.today.why === "string") why = ag.today.why;
+    if (ag.today.first && ag.next) why = firstOfferLine(ag.next.date, today);
   } else if (ag.next) pick = ag.next;
   if (!pick) return null;
   const s = program.sessions.find(x => x.id === pick?.sessionId);
@@ -84,7 +90,49 @@ export function firstSession(w0, me0, now) {
   if (!name) return null;
   const isToday = pick.date === today;
   const when = isToday ? (pick.optional ? "Quand tu veux, dès aujourd'hui" : "Aujourd'hui") : `${cap(dayName(weekday(pick.date)))} ${Number(pick.date.slice(8, 10))}`;
-  return { when, rel: fmtDayRel(pick.date, today), today: isToday, why, name, minutes: s ? sessionMinutes(s) : 0, exercises: s ? itemsOf(s).length : 0 };
+  const day = ag.days.find(d => d.date === pick?.date);
+  const plan = pick.sessionId ? planOn(w, me, { date: pick.date, sessionId: pick.sessionId, express: isToday ? !!ag.today.express : !!(day && day.express) }, now) : null;
+  const minutes = plan ? plan.minutes || 0 : s ? sessionMinutes(s) : 0;
+  const exercises = plan ? plan.items.length : s ? itemsOf(s).length : 0;
+  const count = plan ? planCount(plan) : [minutes ? `${minutes} min` : "", exercises ? plural(exercises, "exercice") : ""].filter(Boolean).join(" · ");
+  return { when, rel: fmtDayRel(pick.date, today), today: isToday, why, name, minutes, exercises, count, version: plan ? versionOf(plan) : "" };
+}
+
+/**
+ * Peut-elle faire sa première séance tout de suite ? La règle de domain/health.js, dite en une phrase avant la carte de la
+ * première séance (EN-09) ; null si toutes les réponses sont « non ».
+ * - feu vert d'un médecin attendu (un « oui » ou « je ne sais pas » à `CLEARANCE_IDS`) : séances douces seulement ;
+ * - grossesse ou « autre raison » : le questionnaire dit d'en parler « avant de commencer » : d'abord en parler ;
+ * - sinon : la première séance se fait, en douceur, et on en parle à son médecin.
+ * Jamais « quand tu veux » à côté d'un « avant de commencer » (`kind` : la carte s'accorde).
+ * @param {HealthForm} form @param {string} coach prénom du coach (ou « ton coach »)
+ * @returns {{ kind: 'feu-vert'|'avant'|'douceur', text: string }|null}
+ */
+export function startDecision(form, coach) {
+  const f = form || {};
+  if (!formFlagged(f)) return null;
+  if (healthAdvice(f, null).clearance) {
+    return { kind: "feu-vert", text: `Il te faut d'abord le feu vert d'un médecin. En attendant, ta première séance reste douce${NB}: marche et mobilité, sans charge.` };
+  }
+  /** @param {string} id */
+  const said = id => f[id] === true || f[id] === UNSURE;
+  if (said("grossesse") || said("autre")) {
+    const who = said("autre") ? "à un professionnel de santé" : "à ta sage-femme ou à ton médecin";
+    return { kind: "avant", text: `Avant ta première séance, parles-en ${who}, et dis-le à ${coach}. Ensuite, commence en douceur.` };
+  }
+  return { kind: "douceur", text: `Tu peux faire ta première séance, en douceur. Parles-en à ton médecin dès que tu peux, et dis-le à ${coach}.` };
+}
+
+/**
+ * Introduction du questionnaire santé : ce que deviennent les réponses, vrai sur ce téléphone (EN-12). Téléphone d'un
+ * élève invité : le coach ne reçoit rien d'ici, l'app ne dit pas que les réponses l'aident.
+ * @param {string} coach prénom du coach (ou « ton coach ») @param {boolean} unreached
+ */
+export function healthIntro(coach, unreached) {
+  if (!unreached) return HEALTH_INTRO.replace("ton coach", coach);
+  const i = HEALTH_INTRO.indexOf("Tes réponses");
+  const head = (i > 0 ? HEALTH_INTRO.slice(0, i) : HEALTH_INTRO).trim();
+  return `${head} Tes réponses adaptent tes séances sur ce téléphone. Démo${NB}: ${coach} ne les reçoit pas, dis-lui toi-même ce qui compte.`;
 }
 
 /**
@@ -177,7 +225,14 @@ export function JoinFlow({ base, clientId }) {
   const motion = useRef({ step, dir: 1, resumeAt: draft && draft.step > 0 ? step : -1 });
   if (motion.current.step !== step) motion.current = { step, dir: step > motion.current.step ? 1 : -1, resumeAt: -1 };
   const stepNow = useMemo(() => Date.now(), [step]);
-  const first = useMemo(() => (me ? firstSession(w, me, stepNow) : null), [w, me, stepNow]);
+  // Dernière étape : la première séance du monde tel qu'il sera après « C'est parti », réponses santé comprises (feu vert
+  // attendu, zones à ménager) : les chiffres qu'Aujourd'hui affichera (EN-07).
+  const first = useMemo(() => {
+    if (!me || step !== JOIN_STEPS.length - 1) return null;
+    const j = joinWorld(w, { clientId, firstName: clean(name, 40), answers, zones, share }, stepNow);
+    const meJ = j !== w ? j.clients.find(c => c.id === clientId) : null;
+    return meJ ? firstSession(j, meJ, stepNow) : firstSession(w, me, stepNow);
+  }, [w, me, stepNow, step, answers, zones, name, share, clientId]);
   /** @param {number} n */
   const pathOf = n => (n > 0 ? `${base}?e=${n}` : base);
 
@@ -286,7 +341,7 @@ export function JoinFlow({ base, clientId }) {
     body = html`
       <div class="eyebrow">Avant de commencer</div>
       <${StepTitle}>Ta santé, en 7 questions<//>
-      <p class="sc-lead">${HEALTH_INTRO.replace("ton coach", coachName)}</p>
+      <p class="sc-lead">${healthIntro(coachName, unreached)}</p>
       <${HealthQuestions} form=${answers} onChange=${setAnswers} coach=${coach ? coach.firstName : null} idPrefix="join-hq"
         okText=${HEALTH_OK} zones=${zones} onZones=${setZones} />`;
     footer = done
@@ -314,20 +369,28 @@ export function JoinFlow({ base, clientId }) {
     center = true;
     const firstName = clean(name, 40) || me.firstName;
     const ready = `${agree(me.sex, "Prêt", "Prête", "Tout est prêt")} en ${fmtChrono(sec).replace(/ /g, NB)}`;
+    // Ce que disent ses réponses santé, en une phrase, avant la carte (EN-09) : jamais « quand tu veux » si elle doit
+    // attendre un feu vert ou en parler d'abord.
+    const decision = startDecision(answers, coachName);
+    const eyebrow = !first ? "Ta première séance" : clearance ? "Ta première séance, en douceur"
+      : decision && decision.kind === "avant" ? "Ta première séance" : "Ta première séance, quand tu veux";
     body = html`
-      <div class="sc-hero">
+      <div class=${`sc-hero${decision ? " sc-hero-tight" : ""}`}>
         <div class="sc-done-mark" aria-hidden="true"><${Icon} name="check" stroke=${2.6} /></div>
         ${presenting
           ? html`<${StepTitle}>${ready}<//><p class="sc-lead">Bienvenue, ${firstName}. ${Coach} a tout préparé.</p>`
           : html`<${StepTitle}>Bienvenue, ${firstName}${NB}!<//><p class="sc-lead">${Coach} a tout préparé.</p>`}
       </div>
+      ${decision && html`<div class=${`sc-decide ${decision.kind}`} role="note">
+        <${Icon} name=${decision.kind === "douceur" ? "heart" : "shield-alert"} /><p>${decision.text}</p>
+      </div>`}
       <div class="sc-first">
-        <div class="eyebrow">${first ? "Ta première séance, quand tu veux" : "Ta première séance"}</div>
+        <div class="eyebrow">${eyebrow}</div>
         ${first
           ? html`<div class="sc-first-t wrap-any">${first.name}</div>
             <div class="sc-first-s">${clearance
-              ? [first.today ? "" : `Prévue ${first.rel}`, "En douceur : marche et mobilité, sans charge"].filter(Boolean).join(" · ")
-              : [first.today ? "" : `Prévue ${first.rel}`, first.minutes ? `${first.minutes} min` : "", first.exercises ? plural(first.exercises, "exercice") : ""].filter(Boolean).join(" · ")}</div>
+              ? [first.today ? "" : `Prévue ${first.rel}`, `En douceur${NB}: marche et mobilité, sans charge`, first.count].filter(Boolean).join(" · ")
+              : [first.today ? "" : `Prévue ${first.rel}`, first.version, first.count].filter(Boolean).join(" · ")}</div>
             ${first.why && html`<div class="sc-first-s">${first.why}</div>`}`
           : html`<div class="sc-first-t">${Coach} la prépare en ce moment.</div>`}
       </div>
