@@ -14,7 +14,7 @@
  * - un échec d'écriture est signalé (`store.onError`) et retenté : ce qui est en mémoire n'est pas perdu.
  */
 import { idbGet, idbSet, idbDel, idbKeys, idbReadWorld, idbReadRev, idbWriteWorld, idbTrim, isUnavailable, persist } from "./idb.js";
-import { useEffect, useState, useReducer } from "./html.js";
+import { useEffect, useState, useReducer, useRef } from "./html.js";
 import { uid } from "./ids.js";
 import { LS_PREFIX } from "../config.js";
 
@@ -671,11 +671,23 @@ export async function clearBlobs(n) {
 }
 
 /* ---------- Hooks ---------- */
-/** Le monde courant ; re-rend à chaque changement. @returns {World} */
+/**
+ * Le monde courant ; re-rend à chaque changement. Un changement arrivé entre le rendu et l'abonnement (la mise à jour
+ * du monde au chargement passe avant l'abonnement d'un écran qui vient de s'ouvrir) re-rend aussi : sinon l'écran
+ * garderait des chiffres d'avant jusqu'au changement suivant.
+ * @returns {World}
+ */
 export function useWorld() {
   const [, force] = useReducer(x => x + 1, 0);
-  useEffect(() => store.subscribe(() => force(0)), []);
-  return store.get();
+  const w = store.get();
+  const drawn = useRef(w);
+  drawn.current = w;
+  useEffect(() => {
+    const off = store.subscribe(() => force(0));
+    if (store.get() !== drawn.current) force(0);
+    return off;
+  }, []);
+  return w;
 }
 /** Horloge qui avance (re-rend toutes les `ms`). @param {number} [ms] */
 export function useNow(ms = 30000) {

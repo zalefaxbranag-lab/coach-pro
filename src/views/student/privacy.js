@@ -55,7 +55,9 @@ export function PrivacyView({ base }) {
     else toast("L'export n'a pas pu se faire sur cet appareil.", { tone: "danger" });
   };
   /** @param {ScopeId} id */
-  const seen = id => (isShared(consent, id, cycleOn) ? seenText(views[id], now, tz, name) : `Non partagé${NB}: ${name} ne le voit pas`);
+  // Téléphone d'un élève invité (EQ-15) : « Pas encore consulté » ferait croire que le coach pourra le consulter.
+  const seen = id => (!isShared(consent, id, cycleOn) ? `Non partagé${NB}: ${name} ne le voit pas`
+    : unreached ? "Reste sur ce téléphone (démo)" : seenText(views[id], now, tz, name));
   const priv = privateSummary(consent, showCycle && cycleOn);
 
   return html`<div class="scroll">

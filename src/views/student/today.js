@@ -302,7 +302,7 @@ function DictateEntry({ base, me }) {
     <button type="button" class="sa-dictate" onClick=${() => nav.go(`${base}/dicter`)}>
       <span class="sa-dictate-ico" aria-hidden="true"><${Icon} name="mic" /></span>
       <span class="grow stack" style="--gap:2px"><span class="strong">${DICTATE}</span>
-        <span class="small sub">Séance, repas, sommeil : dis-le, c'est noté.</span></span>
+        <span class="small sub">Séance, repas, sommeil : dis-le, relis, c'est noté.</span></span>
       <${Icon} name="chevron-right" class="muted" />
     </button>`;
 }
