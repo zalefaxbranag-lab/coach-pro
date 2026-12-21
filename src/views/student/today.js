@@ -473,7 +473,10 @@ function Hero({ base, mode, me, w, plan, now, hasCoach, onMove }) {
 
   // Repos.
   const next = plan.agenda.next;
-  if (firstEver && next && next.sessionId) {
+  // Séance d'aujourd'hui déplacée (« Pas possible aujourd'hui ? ») : pas de « Commencer » aujourd'hui ; la carte de repos
+  // dit où elle est partie (comme le moteur, qui ne propose alors pas la première séance dès aujourd'hui).
+  const movedAway = !!(plan.agenda.days.find(d => d.date === plan.date) || {}).movedTo;
+  if (firstEver && next && next.sessionId && !movedAway) {
     const first = sessionOf(next.sessionId);
     // Essentiel : ce qu'elle travaille et sa durée (« Prévue demain · Corps entier · 40 min »), même sans focus écrit.
     const about = shortOf(next.date) || (essentiel ? sessionAbout(first) : first && first.focus ? first.focus : "");

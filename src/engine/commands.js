@@ -28,7 +28,7 @@ import {
   cleanId, findSessionAny, sessionItems, logsOf, setsOf, openLog, countsForAgenda, validTz, dayKeyOf, logDays, num, LIVE_MS, endDot,
   programStart, awaitingInvite, hasCounted,
 } from "./util.js";
-import { laSeance, deNom } from "./words.js";
+import { laSeance } from "./words.js";
 import { arr, newId, addMessage, decisionOf, patchDecision } from "./ops.js";
 import { ALERT_LABELS, alertsOf, activeAlertsOf, alertEventText, isAlertKind, physicalAlert, withdrawable, withdrawEventText } from "./alerts.js";
 import { invitedPhone } from "./reach.js";
@@ -345,9 +345,9 @@ export const moveSession = cmd((w, a, now) => {
   if (!coach) return x;
   const first = c.firstName || "Ton élève";
   const what = laSeance(opt.name);
-  const text = by === "coach"
-    ? (back ? `${coach} a remis ${what} ${deNom(first)} au ${jourLong(a.to)}.` : `${coach} a déplacé ${what} ${deNom(first)} du ${jourLong(a.from)} au ${jourLong(a.to)}.`)
-    : (back ? `${first} a remis ${what} au ${jourLong(a.to)}.` : `${first} a déplacé ${what} du ${jourLong(a.from)} au ${jourLong(a.to)}.`);
+  // Le fil est celui de l'élève : « Léa a déplacé la séance B… », sans « de Julie » (comme « Léa a validé : … »).
+  const who = by === "coach" ? coach : first;
+  const text = back ? `${who} a remis ${what} au ${jourLong(a.to)}.` : `${who} a déplacé ${what} du ${jourLong(a.from)} au ${jourLong(a.to)}.`;
   return addMessage(x, { clientId: c.id, from: "app", at: now, kind: "evenement", text }, now);
 });
 

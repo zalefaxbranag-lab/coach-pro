@@ -210,7 +210,7 @@ test("ce qui ne bouge pas : jour passé, séance faite ou en cours, rythme soupl
   assert.ok(opt && opt.inPerson);
   const hx = E.moveSession(h, { clientId: "alex", from: "2026-12-02", to: "2026-12-03", by: "coach" }, now);
   assert.notEqual(hx, h);
-  assert.equal(hx.messages.filter(m => m.kind === "evenement").pop()?.text, "Léa a déplacé la séance B d'Alex du mercredi 2 décembre au jeudi 3 décembre.");
+  assert.equal(hx.messages.filter(m => m.kind === "evenement").pop()?.text, "Léa a déplacé la séance B du mercredi 2 décembre au jeudi 3 décembre.");
   // Jeudi passé sans séance notée : « absent » (le coach décide), jamais décalée.
   const hy = E.syncWorld(hx, T("2026-12-04", 6));
   const thu = /** @type {any} */ (E.agendaFor(hy, "alex", T("2026-12-04", 10))).days.find((/** @type {any} */ d) => d.date === "2026-12-03");

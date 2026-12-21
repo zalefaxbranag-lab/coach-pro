@@ -1790,12 +1790,19 @@ J("C29", "coach", "Inviter une novice : Essentiel et repas « Aucun » par défa
 /* ============================== Parcours : élève ============================== */
 
 /** Invitation créée par le coach (Élèves → Inviter un élève), lien copié. Le coach est dans son espace. */
-async function makeInvite(t, first, { goal = "Remise en forme", welcome = "" } = {}) {
+async function makeInvite(t, first, { goal = "Remise en forme", welcome = "", program = "" } = {}) {
   await t.tap(/^Élèves$/);
   await t.tap(/^Inviter un élève$/);
   await t.see(/Inviter un élève/);
   await t.fill(/^Prénom/, first);
   await t.chip(goal);
+  if (program) {
+    const sel = t.page.getByRole("combobox", { name: "Programme de départ" }).first();
+    await sel.waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("pas de choix « Programme de départ »"); });
+    const idx = await sel.evaluate((el, name) => [...el.options].findIndex(o => o.textContent.includes(name)), program);
+    ok(idx >= 0, `programme « ${program} » absent de « Programme de départ »`);
+    await sel.selectOption({ index: idx });
+  }
   if (welcome) {
     await t.tap(/^Plus d'options/);
     const area = t.page.getByRole("textbox", { name: "Mot de bienvenue" }).first();
@@ -4828,6 +4835,228 @@ J("E54", "élève", "Essentiel, deux séances ratées : la reprise express annon
     })()`);
     ok(r.log && r.log.express && !r.log.discovery && r.inProgress && r.main > 0 && r.main <= 3 && r.minutes === 20, `séance commencée : ${JSON.stringify(r)}`);
     await t.shot("2-express-commencee");
+  });
+});
+
+/* ---------- Déplacer une séance à un jour précis (#62) ---------- */
+
+/** Lundi 21 décembre 2026, 9 h 30 (Paris) : Julie (lundi, mercredi, vendredi) a sa séance aujourd'hui. */
+const MOVE_MONDAY = new Date("2026-12-21T09:30:00+01:00");
+/** Agenda d'un élève de la démo, tel que le moteur le calcule maintenant. */
+const AGENDA_OF = `async (b, first) => {
+  const E = await import(b + "src/engine/index.js");
+  const { store } = await import(b + "src/lib/store.js");
+  const w = store.get();
+  const c = first ? w.clients.find(x => x.firstName === first) : w.clients.find(x => x.id === w.me.clientId);
+  const ag = c ? E.agendaFor(w, c.id, Date.now()) : null;
+  return ag ? { today: ag.date, todayKind: ag.today.kind, days: ag.days.filter(d => d.movedFrom || d.movedTo).map(d => ({ date: d.date, kind: d.kind, from: d.movedFrom || null, to: d.movedTo || null })) } : null;
+}`;
+/** @param {any} t @param {string} [first] */
+const agendaOf = (t, first = "") => t.page.evaluate(`(${AGENDA_OF})(${JSON.stringify(t.base)}, ${JSON.stringify(first)})`);
+
+J("C30", "coach", "Déplacer une séance depuis la fiche : Julie, séance d'aujourd'hui → jour conseillé ; la semaine le dit, un mot s'ajoute au fil ; « Annuler » ; « Remettre aujourd'hui » depuis le jour d'arrivée", { key: true }, async t => {
+  await t.page.clock.install({ time: MOVE_MONDAY });
+  await t.enterCoach();
+  let to = "";
+  await t.step("fiche de Julie, semaine : « Déplacer » sur la séance d'aujourd'hui ouvre la feuille, un jour « Conseillé »", async () => {
+    await t.openClient("Julie");
+    await t.ficheTab("Aujourd'hui");
+    const b = t.page.locator("button.ca-move").locator("visible=true").first();
+    await b.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("pas de bouton « Déplacer » dans la semaine de Julie"); });
+    const label = (await b.getAttribute("aria-label")) || "";
+    ok(/^Déplacer Séance [A-Z] d'aujourd'hui$/.test(label), `bouton : « ${label} »`);
+    await b.scrollIntoViewIfNeeded().catch(() => {});
+    await b.click();
+    const s = await t.sheetOpen(/Déplacer la séance/);
+    await t.see(/Choisis le jour où Julie la fera/);
+    await t.see(/Julie voit le nouveau jour dans son agenda, et un mot s'ajoute à votre fil/);
+    ok(await s.locator("button.mv-day.best").count() === 1, "aucun jour « Conseillé »");
+    await t.shot("1-feuille");
+  });
+  await t.step("jour conseillé : « … : déplacée … », la semaine dit d'où et où ; un mot dans le fil de Julie", async () => {
+    await t.sheet().locator("button.mv-day.best").first().click();
+    await t.toast(/Séance [A-Z] : déplacée .+\./);
+    await t.sheetClosed();
+    const ag = await agendaOf(t, "Julie");
+    const left = ag && ag.days.find(d => d.date === ag.today && d.to);
+    ok(left && ag.todayKind === "repos", `agenda de Julie : ${JSON.stringify(ag)}`);
+    to = left.to;
+    ok(ag.days.some(d => d.date === to && d.from === ag.today && d.kind === "seance"), `jour d'arrivée : ${JSON.stringify(ag)}`);
+    const list = t.page.locator("ul.ca-agenda").locator("visible=true").first();
+    const txt = await textOf(list);
+    ok(/d'aujourd'hui/.test(txt) && /(?:^|\s)à\s/.test(txt), `semaine après déplacement : « ${txt.replace(/\s+/g, " ").slice(0, 200)} »`);
+    const ev = await t.world(w => { const c = w.clients.find(x => x.firstName === "Julie"); const m = w.messages.filter(x => x.clientId === c.id && x.kind === "evenement").pop(); return m ? m.text : ""; });
+    ok(/^Léa a déplacé la séance [A-Z] du lundi 21 décembre au .+\.$/.test(ev), `fil de Julie : « ${ev} »`);
+    await t.shot("2-deplacee");
+  });
+  await t.step("« Annuler » : la séance revient à aujourd'hui", async () => {
+    await t.undoToast(/déplacée/);
+    const ag = await agendaOf(t, "Julie");
+    ok(ag && ag.days.length === 0 && ag.todayKind === "seance", `après « Annuler » : ${JSON.stringify(ag)}`);
+  });
+  await t.step("de nouveau déplacée, puis « Remettre aujourd'hui » depuis le jour d'arrivée", async () => {
+    await t.page.locator("button.ca-move").locator("visible=true").first().click();
+    let s = await t.sheetOpen(/Déplacer la séance/);
+    await s.locator("button.mv-day.best").first().click();
+    await t.toast(/déplacée/);
+    await t.sheetClosed();
+    const arrive = t.page.locator("button.ca-move").locator("visible=true");
+    const n = await arrive.count();
+    let opened = false;
+    for (let i = 0; i < n && !opened; i++) {
+      const a = (await arrive.nth(i).getAttribute("aria-label")) || "";
+      if (/d'aujourd'hui$/.test(a)) continue;
+      await arrive.nth(i).click();
+      s = await t.sheetOpen(/Déplacer la séance/);
+      if (await s.getByRole("button", { name: /^Remettre aujourd'hui/ }).count()) opened = true;
+      else { await t.tap(/^Annuler$/, s); await t.sheetClosed(); }
+    }
+    ok(opened, "aucun jour d'arrivée ne propose « Remettre aujourd'hui »");
+    await t.see(/\(déplacée d'aujourd'hui\)/);
+    await t.shot("3-remettre");
+    await t.tap(/^Remettre aujourd'hui/, t.sheet());
+    await t.toast(/remise .*aujourd'hui\./);
+    const ag = await agendaOf(t, "Julie");
+    ok(ag && ag.days.length === 0 && ag.todayKind === "seance", `après « Remettre » : ${JSON.stringify(ag)}`);
+  });
+});
+
+J("E55", "élève", "« Pas possible aujourd'hui ? » : Julie déplace sa séance (jour conseillé, « Annuler », Léa le voit dans le fil, aperçu des séances à venir) ; Sophie en présentiel écrit à Léa (message prêt) ; en rythme libre, « rien n'est raté »", { key: true }, async t => {
+  await t.page.clock.install({ time: MOVE_MONDAY });
+  await t.enterCoach();
+  await t.pickStudent("Julie");
+  await t.step("Julie, séance du jour : « Pas possible aujourd'hui ? » ouvre « Déplacer la séance », « Léa le voit dans votre fil »", async () => {
+    await t.see(/Bonjour Julie/);
+    await t.tap(/^Pas possible aujourd'hui \?$/);
+    const s = await t.sheetOpen(/Déplacer la séance/);
+    await t.see(/Choisis le jour où tu la feras/);
+    await t.see(/Léa le voit dans votre fil/);
+    ok(await s.locator("button.mv-day.best").count() === 1, "aucun jour « Conseillé »");
+    await t.shot("1-feuille");
+  });
+  await t.step("jour conseillé : toast annulable ; « Annuler » ramène la séance ; déplacée de nouveau : repos aujourd'hui et « Pas possible … ? » pour la suivante", async () => {
+    await t.sheet().locator("button.mv-day.best").first().click();
+    await t.toast(/Séance [A-Z] : déplacée .+\./);
+    await t.undoToast(/déplacée/);
+    await t.see(/Pas possible aujourd'hui \?/, { msg: "après « Annuler », la séance n'est pas revenue à aujourd'hui" });
+    await t.tap(/^Pas possible aujourd'hui \?$/);
+    const s = await t.sheetOpen(/Déplacer la séance/);
+    await s.locator("button.mv-day.best").first().click();
+    await t.toast(/déplacée/);
+    await t.sheetClosed();
+    await t.notSee(/Pas possible aujourd'hui/, "la séance déplacée est encore proposée aujourd'hui");
+    await t.see(/Pas possible .+\?/, { msg: "la carte du jour ne propose pas de déplacer la séance suivante" });
+    const ag = await agendaOf(t);
+    ok(ag && ag.todayKind === "repos" && ag.days.some(d => d.date === ag.today && d.to), `agenda de Julie : ${JSON.stringify(ag)}`);
+    const hero = await textOf(t.page.locator(".sa-hero, .sa-hero-soft").locator("visible=true").first());
+    ok(!(/déplacée/i.test(hero) && /Prochaine séance/.test(hero)), `la carte du jour redit la prochaine séance : « ${hero.replace(/\s+/g, " ")} »`);
+    await t.shot("2-deplacee");
+  });
+  await t.step("le fil : « Julie a déplacé la séance … du lundi 21 décembre au … »", async () => {
+    await t.tap(/^Léa(?:\W|$)/);
+    await t.see(/Julie a déplacé la séance [A-Z] du lundi 21 décembre au /);
+    await t.tap(/^Aujourd'hui$/);
+  });
+  await t.step("Séances : l'aperçu d'une séance à venir propose « Pas possible … ? », qui ouvre la même feuille", async () => {
+    await t.tap(/^Séances$/);
+    const rows = t.page.locator("section[aria-labelledby=sa-next-h] button.row").locator("visible=true");
+    ok(await rows.count() >= 2, "moins de deux séances « À venir »");
+    await rows.nth(1).click();
+    const p = t.sheet();
+    await p.waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("l'aperçu ne s'ouvre pas"); });
+    await t.tap(/^Pas possible .+\?$/, p);
+    const s = await t.sheetOpen(/Déplacer la séance/);
+    await t.shot("3-apercu");
+    await t.tap(/^Annuler$/, s);
+    await t.sheetClosed();
+  });
+  await t.step("Sophie, en présentiel : « Pas possible … ? » → c'est Léa qui déplace ; le message est prêt dans le fil", async () => {
+    await t.toCoach();
+    await t.pickStudent("Sophie");
+    await t.see(/Bonjour Sophie/);
+    await t.tap(/^Pas possible .+\?$/);
+    await t.toast(/Rendez-vous en présentiel : c'est Léa qui le déplace\. Ton message est prêt\./);
+    const f = t.page.getByRole("textbox", { name: "Message à Léa" }).locator("visible=true").last();
+    await f.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("pas de champ « Message à Léa » dans le fil"); });
+    const draft = ((await f.inputValue()) || "").replace(/[\u00a0\u202f]/g, " ");
+    ok(/^Je ne pourrai pas être là pour notre séance .+\. Peut-on la déplacer \?$/.test(draft), `brouillon : « ${draft} »`);
+    await t.shot("4-presentiel");
+  });
+  await t.step("rythme libre : « Pas possible aujourd'hui ? » → « Aucun souci : en rythme libre, rien n'est raté. »", async () => {
+    const free = await t.world(w => w.clients.filter(c => { const p = w.programs.find(q => q.id === c.programId); return p && p.schedule && p.schedule.mode === "souple" && c.format === "distance" && (!c.status || c.status === "actif"); }).map(c => c.firstName));
+    let done = false;
+    for (const name of free) {
+      await t.toCoach();
+      await t.pickStudent(name);
+      await t.see(/Aujourd'hui/);
+      const b = t.btn(/^Pas possible aujourd'hui \?$/);
+      if (!(await b.isVisible().catch(() => false))) continue;
+      await b.click();
+      await t.toast(/Aucun souci : en rythme libre, rien n'est raté\./);
+      await t.notSee(/Déplacer la séance/, "une feuille de déplacement s'ouvre en rythme libre");
+      done = true;
+      break;
+    }
+    ok(done, `aucun élève en rythme libre (${free.join(", ")}) n'a de séance aujourd'hui`);
+  });
+});
+
+J("E56", "élève", "Téléphone d'élève invitée : « Pas possible aujourd'hui ? » → la feuille dit que Léa ne reçoit rien d'ici ; après le choix du jour, « Prévenir Léa » avec le message déjà écrit (SMS, WhatsApp) ; « Annuler » défait et referme", {}, async t => {
+  await t.page.clock.install({ time: MOVE_MONDAY });
+  let inv;
+  await t.step("Léa invite Nadia (Full body débutant)", async () => {
+    await t.enterCoach();
+    inv = await makeInvite(t, "Nadia", { program: "Full body débutant" });
+  });
+  const s = await t.spawn("élève : ");
+  t.current = s;
+  await s.page.clock.install({ time: new Date(MOVE_MONDAY.getTime() + 5 * 60000) });
+  await s.step("Nadia rejoint sur son téléphone ; sa séance du jour propose « Pas possible aujourd'hui ? »", async () => {
+    await s.page.goto(inv.link);
+    await s.settle();
+    await joinFlow(s, { coach: "Léa", first: "Nadia" });
+    await s.see(/Pas possible aujourd'hui \?/, { msg: "pas de « Pas possible aujourd'hui ? » sous la séance du jour" });
+  });
+  await s.step("la feuille : « Léa ne reçoit rien de ce téléphone », un message déjà écrit juste après", async () => {
+    await s.tap(/^Pas possible aujourd'hui \?$/);
+    await s.sheetOpen(/Déplacer la séance/);
+    await s.see(/Démo : Léa ne reçoit rien de ce téléphone\. Juste après, tu pourras lui envoyer un message déjà écrit \(SMS, WhatsApp\)\./);
+    await s.shot("1-feuille");
+  });
+  await s.step("jour conseillé → « Prévenir Léa » : « Bonjour Léa, c'est Nadia. J'ai changé le jour de ma séance … », liens SMS et WhatsApp", async () => {
+    await s.sheet().locator("button.mv-day.best").first().click();
+    const r = await s.sheetOpen(/Prévenir Léa/);
+    const box = r.getByRole("textbox", { name: "Message pour Léa" });
+    let msg = "";
+    for (let i = 0; i < 20 && !msg; i++) { msg = ((await box.inputValue().catch(() => "")) || "").replace(/[\u00a0\u202f]/g, " "); if (!msg) await s.page.waitForTimeout(150); }
+    ok(/^Bonjour Léa, c'est Nadia\. J'ai changé le jour de ma séance \(Séance [A-Z]\) : je la ferai .+ au lieu d'aujourd'hui\.$/.test(msg), `message : « ${msg} »`);
+    const hrefs = await r.locator("a").evaluateAll(as => as.map(a => a.getAttribute("href") || ""));
+    ok(hrefs.some(h => h.startsWith("sms:")) && hrefs.some(h => h.startsWith("https://wa.me/")), `liens : ${JSON.stringify(hrefs)}`);
+    ok(hrefs.every(h => !h.startsWith("sms:") || decodeURIComponent(h).includes("J'ai changé le jour de ma séance")), "le SMS ne reprend pas le message");
+    await s.shot("2-prevenir");
+  });
+  await s.step("« Annuler » du message : la séance revient à aujourd'hui et « Prévenir Léa » se ferme", async () => {
+    const l = await s.toast(/déplacée/);
+    await l.getByRole("button", { name: "Annuler" }).click();
+    await s.sheetClosed();
+    await s.see(/Pas possible aujourd'hui \?/, { msg: "la séance n'est pas revenue à aujourd'hui" });
+    const ag = await agendaOf(s);
+    ok(ag && ag.todayKind === "seance" && ag.days.length === 0, `agenda après « Annuler » : ${JSON.stringify(ag)}`);
+  });
+  await s.step("déplacée pour de bon : « Fermer » ; repos aujourd'hui, la carte dit où la séance est partie et propose de la déplacer encore", async () => {
+    await s.tap(/^Pas possible aujourd'hui \?$/);
+    const m = await s.sheetOpen(/Déplacer la séance/);
+    await m.locator("button.mv-day").nth(1).click();
+    const r = await s.sheetOpen(/Prévenir Léa/);
+    await s.tap(/^Fermer$/, r);
+    await s.sheetClosed();
+    await s.notSee(/Pas possible aujourd'hui/, "la séance déplacée est encore proposée aujourd'hui");
+    // Pas encore de séance faite : la carte « Ta première séance, quand tu veux » ne repropose pas aujourd'hui ce qui vient d'être reporté.
+    await s.notSee(/Ta première séance, quand tu veux/i, "la séance reportée est reproposée aujourd'hui (« Ta première séance, quand tu veux »)");
+    await s.see(/Repos aujourd'hui/);
+    await s.see(/Séance déplacée (?:à|au) [a-zé]+\./, { msg: "la carte ne dit pas où la séance est partie" });
+    await s.see(/Pas possible .+\?/);
+    await s.shot("3-apres");
   });
 });
 
