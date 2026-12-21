@@ -10,10 +10,11 @@
 //     { status, json }) ou avec des erreurs simulées (504, 429, plafond de dépense, réseau coupé).
 //
 // Usage : NO_PROXY=127.0.0.1,localhost NODE_PATH=/usr/local/lib/node_modules_global node tools/journeys.mjs
-//           [--only <motif>] [--out <dossier>] [--ai <dossier des réponses enregistrées>] [--ctx iphone|ecran|tout]
+//           [--only <motif>] [--out <dossier>] [--ai <dossier des réponses enregistrées>] [--ctx iphone|ecran|se|tout]
 //           [--sw] [--list] [--timeout <ms par parcours, 150000 par défaut>] [--base <adresse d'un site en ligne>]
 //   --only  : expression régulière sur l'identifiant ou l'intitulé (ex. --only "C0[1-4]|import")
-//   --ctx   : iphone (iPhone 393×852 clair, tous les parcours), ecran (1440×900 sombre, parcours clés), tout (défaut)
+//   --ctx   : iphone (iPhone 393×852 clair, tous les parcours), ecran (1440×900 sombre, parcours clés), se (iPhone SE
+//             320×568 clair, parcours marqués `se`), tout (défaut : les trois)
 //   --sw    : laisse le service worker s'installer (bloqué par défaut : chargements reproductibles)
 // Sortie : une ligne par parcours (OK / ÉCHEC + étape + raison / ABSENT / IGNORÉ), <out>/results.json,
 //          <out>/shots/<contexte>/<id>-fin.png (et <id>-echec.png à l'étape en échec).
@@ -44,17 +45,20 @@ const IPHONE = {
   userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1",
 };
 const DESKTOP = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: SCALE };
+/** iPhone SE (320 × 568) : le plus petit écran ; seulement les parcours marqués `se` (textes coupés, lignes qui débordent). */
+const SE = { ...IPHONE, viewport: { width: 320, height: 568 } };
 const CONTEXTS = {
   iphone: { name: "iphone-clair", opts: { ...IPHONE, colorScheme: "light" }, wide: false },
   ecran: { name: "ecran-sombre", opts: { ...DESKTOP, colorScheme: "dark" }, wide: true },
+  se: { name: "se-clair", opts: { ...SE, colorScheme: "light" }, wide: false },
 };
 const SUSPICIOUS = /\bundefined\b|\bNaN\b|\[object Object\]|\bInfinity\b|\bnull\b|\bTODO\b|PROVISOIRE|lorem ipsum|\{\{|\$\{/;
 
 /* ============================== Définition des parcours ============================== */
 
 /**
- * @typedef {{ id: string, space: 'coach'|'eleve'|'solo', title: string, key?: boolean, only?: 'iphone'|'ecran',
- *   absent?: string, needsAI?: boolean, run?: (t: any) => Promise<void> }} JourneyDef
+ * @typedef {{ id: string, space: 'coach'|'eleve'|'solo', title: string, key?: boolean, only?: 'iphone'|'ecran'|'se',
+ *   se?: boolean, absent?: string, needsAI?: boolean, run?: (t: any) => Promise<void> }} JourneyDef
  */
 /** @type {JourneyDef[]} */
 const JOURNEYS = [];
@@ -5390,6 +5394,307 @@ J("C33", "coach", "Invitation comptée à l'arrivée, aperçu sans effet, forfai
   });
 });
 
+/* ============== Persona v2 : novice peureuse et coach exigeant, sur une semaine datée (iPhone SE compris) ============== */
+
+/** Lundi 21 décembre 2026, 9 h 30 : la date fixe des parcours qui suivent une semaine précise (E59, C34, E60). */
+const MONDAY_0930 = new Date("2026-12-21T09:30:00+01:00");
+
+/**
+ * Léa invite Emma (« Full body débutant », niveau Essentiel) ; Emma la rejoint lundi 21 décembre à 9 h 30 sur un
+ * téléphone neuf (horloge posée avant toute page), avec les réponses santé `answers` (« Non » partout sinon) et les
+ * zones `zones`. → { s : le téléphone d'Emma, sur Aujourd'hui (devenu le téléphone courant), welcome : texte de
+ * « Bienvenue, Emma ! » }.
+ * @param {any} t @param {{ answers?: string[]|null, zones?: string[] }} [o]
+ */
+async function emmaJoins(t, { answers = null, zones = [] } = {}) {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  let inv = { link: "", cid: "" };
+  await t.step("Léa invite Emma (Full body débutant, niveau Essentiel)", async () => {
+    await t.enterCoach();
+    inv = await makeInvite(t, "Emma", { program: "Full body débutant" });
+  });
+  const s = await t.spawn("élève : ");
+  t.current = s;
+  await s.page.clock.install({ time: MONDAY_0930 });
+  let welcome = "";
+  await s.step("lundi 9 h 30 : Emma rejoint par le lien", async () => {
+    await s.page.goto(inv.link);
+    await s.settle();
+    welcome = await joinFlow(s, { coach: "Léa", first: "Emma", answers, zones });
+  });
+  return { s, welcome };
+}
+
+/** Texte visible d'une feuille, espaces repliés. @param {any} loc */
+const flatOf = async loc => (await textOf(loc)).replace(/\s+/g, " ").trim();
+
+J("E59", "élève", "Novice qui ne sait pas pour son genou : séance découverte ménagée avec des exercices simples, « Remettre » un changement, « J'ai mal » 5/10 → séance prudente puis arrêtée, peur ≠ urgence (EN-03, EN-07, EN-09)", { key: true, se: true }, async t => {
+  const { s } = await emmaJoins(t, { answers: ["Non", "Non", "Non", "Je ne sais pas", "Non", "Non", "Je ne sais pas"], zones: ["Genou"] });
+  await s.step("Aujourd'hui : première séance en version découverte, 20 min, 3 exercices", async () => {
+    await s.see(/première séance · version découverte/i);
+    await s.see(/20 min · 3 exercices \+ échauffement/);
+  });
+  await s.step("aperçu : le genou est ménagé par des exercices simples, l'alternative de Léa d'abord ; jamais un squat, une fente ou un exercice sur une jambe", async () => {
+    await s.tap(/^Commencer$/);
+    await s.see(/Ta séance du jour|Séance choisie/);
+    await s.see(/Version découverte : 20 min/);
+    await s.see(/Adaptée pour aujourd'hui/);
+    await s.see(/Genou à ménager : Squat goblet → Pont fessier, l'alternative prévue par Léa\./, { msg: "l'alternative de Léa n'est pas choisie pour le genou" });
+    const all = await s.text();
+    const prog = all.slice(all.indexOf("Au programme")).split(/Les mots du sport|C'est parti/)[0];
+    ok(prog.length > 40, "pas de liste « Au programme » dans l'aperçu");
+    ok(!/squat|fente|hip thrust|une jambe|presse|leg extension|montée sur|saut/i.test(prog), `au programme, avec un genou à ménager : ${prog.replace(/\s+/g, " ").slice(0, 400)}`);
+    ok((prog.match(/2 séries de/g) || []).length === 3, `version découverte : pas 3 exercices de 2 séries : ${prog.replace(/\s+/g, " ").slice(0, 400)}`);
+    await s.shot("apercu-genou");
+    await s.tap(/^C'est parti$/);
+    await s.page.locator(".sa-head").waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("la séance ne démarre pas"); });
+  });
+  await s.step("échauffement, puis l'exercice 1 sur 3 (le Pont fessier de Léa), puis le 2 sur 3", async () => {
+    await s.see(/échauffement/);
+    await s.tap(/^Tout cocher$/);
+    const ex1 = await nextExercise(s);
+    ok(ex1 === "Pont fessier", `premier exercice : « ${ex1} » au lieu du Pont fessier prévu par Léa`);
+    await s.see(/exercice 1 sur 3/);
+    await s.tap(/^Étape suivante$/);
+    await s.see(/exercice 2 sur 3/);
+  });
+  await s.step("« Remplacer » les pompes : la liste écarte ce qui sollicite le genou ; « Pompes contre le mur », puis « Quitter »", async () => {
+    await s.tap(/^Remplacer Pompes mains surélevées$/);
+    const sh = s.sheet();
+    await sh.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("la feuille « Remplacer » ne s'ouvre pas"); });
+    await sh.getByText(/Pompes contre le mur/).first().waitFor({ state: "visible", timeout: 6000 }).catch(() => {});
+    const txt = await flatOf(sh);
+    ok(/Sans les exercices qui sollicitent : genou\./.test(txt), `la feuille ne dit pas qu'elle écarte le genou : ${txt.slice(0, 300)}`);
+    await sh.locator("button.row, .list button").filter({ hasText: /Pompes contre le mur/ }).first().click();
+    await s.toast(/Pompes contre le mur à la place de Pompes mains surélevées\./);
+    await s.tap(/^Quitter$/);
+    const keep = s.btn(/^La garder pour plus tard$/);
+    if (await keep.isVisible().catch(() => false)) await keep.click();
+    await s.see(/Reprendre ta séance/);
+  });
+  await s.step("« Ce qui a bougé » : un seul bouton, « Remettre « Pompes mains surélevées » » ; les changements pour le genou se lisent sans bouton", async () => {
+    const sec = s.page.locator("section[aria-labelledby=sa-rec-h]");
+    await sec.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("pas de « Ce qui a bougé » après un remplacement"); });
+    const more = sec.getByRole("button", { name: /^Tout \(\d+\)$/ });
+    if (await more.count()) await more.first().click();
+    const txt = await flatOf(sec);
+    ok(/Pompes mains surélevées → Pompes contre le mur/.test(txt), `« Ce qui a bougé » : ${txt.slice(0, 300)}`);
+    ok(/Genou à ménager : Squat goblet → Pont fessier/.test(txt), `les changements pour le genou ne sont pas dits : ${txt.slice(0, 300)}`);
+    const btns = await sec.getByRole("button").evaluateAll(bs => bs.filter(b => b.checkVisibility()).map(b => (/** @type {HTMLElement} */ (b).innerText || "").replace(/[\u00a0\u202f]/g, " ").trim()));
+    const undo = btns.filter(x => !/^(Tout \(\d+\)|Moins)$/.test(x));
+    ok(undo.length === 1 && undo[0] === "Remettre « Pompes mains surélevées »", `boutons de « Ce qui a bougé » : ${undo.join(" | ") || "(aucun)"}`);
+    await s.tap(/^Remettre « Pompes mains surélevées »$/, sec);
+    await s.toast(/« Pompes mains surélevées » revient dans ta séance\./);
+    await s.see(/annulée/);
+    await s.shot("ce-qui-a-bouge");
+  });
+  await s.step("reprendre ; « J'ai mal » au genou 5/10 → séance prudente (2 séries, sans ajouter de poids), signes d'alerte dits ; « Arrêter la séance »", async () => {
+    await s.tap(/^Reprendre$/);
+    await s.page.locator(".sa-head").waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("la séance ne reprend pas"); });
+    await s.tap(/^J'ai mal$/);
+    const sh = s.sheet();
+    await sh.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("la feuille « J'ai mal » ne s'ouvre pas"); });
+    await sh.getByRole("button", { name: "Genou", exact: true }).click();
+    await sh.getByRole("button", { name: /^5 sur 10/ }).first().click();
+    await s.tap(/^Signaler$/, sh);
+    await s.see(/Séance prudente aujourd'hui, pour ménager ton genou/);
+    await s.see(/on garde 2 séries par exercice, sans ajouter de poids aujourd'hui/);
+    await s.see(/Arrête et fais-toi examiner si la douleur augmente, si ça gonfle, si ça bloque/);
+    await s.see(/Léa ne reçoit pas ce que tu notes sur ce téléphone/, { msg: "la séance prudente ne dit pas que Léa ne reçoit rien (téléphone invité)" });
+    await s.shot("douleur-5");
+    await s.tap(/^Arrêter la séance$/);
+    await s.see(/Séance arrêtée en route/);
+  });
+  await s.step("fil : « j'ai peur de mal faire » rassure sans le 15 ; « mon genou gonfle » garde le repère médecin et le 15", async () => {
+    const note = () => s.page.locator(".sb-composer-note").evaluateAll(els => els.filter(e => e.checkVisibility()).map(e => /** @type {HTMLElement} */ (e).innerText.replace(/\s+/g, " ")).join(" | "));
+    const call15 = () => s.page.locator('a[href="tel:15"]').evaluateAll(els => els.filter(e => e.checkVisibility()).length);
+    await s.tap(/^Léa(?:\W|$)/);
+    const fear = "J'ai peur de mal faire, je débute complètement";
+    await s.fill(/^Message à Léa/, fear);
+    await s.tap(/^Envoyer à Léa$/);
+    await s.see(fear);
+    await s.page.waitForTimeout(400);
+    ok(!(await call15()), `« Appeler le 15 » après une peur de mal faire : ${await note()}`);
+    ok(/Avoir peur au début, c'est normal/.test(await note()), `pas de mot rassurant après une peur : ${(await note()) || "(rien)"}`);
+    await s.shot("fil-peur");
+    const pain = "Mon genou gonfle depuis la séance";
+    await s.fill(/^Message à Léa/, pain);
+    await s.tap(/^Envoyer à Léa$/);
+    await s.see(pain);
+    await s.page.waitForTimeout(400);
+    const said = await note();
+    ok(/médecin/.test(said) && (await call15()) > 0, `après « mon genou gonfle » : ${said || "(rien)"} (liens 15 : ${await call15()})`);
+  });
+});
+
+J("C34", "coach", "Semaine d'un élève lisible et juste, même sur iPhone SE : semaine suivante, séance déplacée, présentiel qui suit sa séance, rythme libre sans « Déplacer », suivi en pause, invitation en version découverte (CR-11, CR-12, CR-13, CR-15, CR-16)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  /** Lignes visibles de l'agenda de la fiche, et si le nom de séance ou « Déplacée … » est coupé. */
+  const rows = () => t.page.evaluate(() => [...document.querySelectorAll("ul.ca-agenda > li")].filter(li => /** @type {HTMLElement} */ (li).offsetParent).map(li => {
+    const cut = el => !!el && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1);
+    return { text: /** @type {HTMLElement} */ (li).innerText.replace(/[\u00a0\u202f]/g, " ").replace(/\s+/g, " ").trim(), cut: cut(li.querySelector(".ca-day-what > span")) || cut(li.querySelector(".ca-moved")) };
+  }));
+  /** Pastilles de la semaine affichée : nom de la liste et de chaque jour. */
+  const dots = () => t.page.evaluate(() => {
+    const l = [...document.querySelectorAll("[role=list][aria-label^='Semaine']")].find(x => /** @type {HTMLElement} */ (x).offsetParent);
+    return l ? { label: l.getAttribute("aria-label") || "", days: [...l.querySelectorAll("[role=listitem]")].map(x => x.getAttribute("aria-label") || "") } : null;
+  });
+  const show = (/** @type {{text: string, cut: boolean}[]} */ rs) => rs.map(r => r.text + (r.cut ? " [COUPÉ]" : "")).join(" | ");
+  const day = (/** @type {{text: string, cut: boolean}[]} */ rs, /** @type {RegExp} */ re) => rs.find(r => re.test(r.text));
+  const moves = () => t.page.locator("button.ca-move").locator("visible=true");
+  await t.step("Julie › Aujourd'hui : sept jours lisibles, aucune ligne coupée", async () => {
+    await t.openClient("Julie");
+    await t.ficheTab("Aujourd'hui");
+    const rs = await rows();
+    ok(rs.length === 7, `${rs.length} jours dans la semaine de Julie : ${show(rs)}`);
+    ok(!rs.some(r => r.cut), `ligne coupée : ${show(rs)}`);
+    ok(/^lun\. 21 déc\. Séance [A-C] Aujourd'hui$/.test(rs[0].text), `lundi : ${rs[0].text}`);
+  });
+  await t.step("« La suivante » : « Semaine prochaine », du lundi 28 au dimanche 3, sans pastille « aujourd'hui » ; « Cette semaine » revient", async () => {
+    await t.tap(/^La suivante$/);
+    const d = await dots();
+    ok(d && /^Semaine prochaine/.test(d.label), `pastilles de la semaine suivante : ${d ? d.label : "(absentes)"}`);
+    ok(d && !d.days.some(x => /aujourd'hui/.test(x)), `une pastille « aujourd'hui » la semaine prochaine : ${d && d.days.join(" | ")}`);
+    const rs = await rows();
+    ok(rs.length === 7 && /^lun\. 28 déc\./.test(rs[0].text) && /^dim\. 3 janv\./.test(rs[6].text), `semaine suivante : ${show(rs)}`);
+    ok(!rs.some(r => r.cut), `ligne coupée : ${show(rs)}`);
+    await t.tap(/^Cette semaine$/);
+    const back = await rows();
+    ok(/^lun\. 21 déc\./.test(back[0].text), `« Cette semaine » : ${back[0] && back[0].text}`);
+  });
+  let name = "";
+  await t.step("déplacer la séance du jour au jour conseillé : « Déplacée d'aujourd'hui » à l'arrivée, rien de coupé", async () => {
+    const mv = moves().first();
+    await mv.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("pas de bouton « Déplacer » sur la séance du jour"); });
+    const aria = (await mv.getAttribute("aria-label")) || "";
+    ok(/^Déplacer .+ d'aujourd'hui$/.test(aria), `premier « Déplacer » : « ${aria} »`);
+    name = aria.replace(/^Déplacer /, "").replace(/ d'aujourd'hui$/, "");
+    await mv.click();
+    const sh = await t.sheetOpen(/Déplacer la séance/);
+    await sh.locator("button.mv-day.best").first().click();
+    await t.toast(new RegExp(`${reEsc(name)} : déplacée à demain\\.`));
+    const rs = await rows();
+    ok(!rs.some(r => r.cut), `ligne coupée après le déplacement : ${show(rs)}`);
+    ok(new RegExp(`^lun\\. 21 déc\\. ${reEsc(name)} Déplacée à demain`).test(rs[0].text), `lundi après le déplacement : ${rs[0].text}`);
+    const to = day(rs, /^mar\. 22 déc\./);
+    ok(!!to && new RegExp(`${reEsc(name)} Déplacée d'aujourd'hui Prévue$`).test(to.text), `mardi après le déplacement : ${to && to.text}`);
+    await t.shot("julie-deplacee");
+  });
+  await t.step("Mehdi (hybride, présentiel le samedi) : la séance de samedi va au vendredi et y reste en présentiel ; samedi ne l'est plus", async () => {
+    await t.openClient("Mehdi");
+    await t.ficheTab("Aujourd'hui");
+    let rs = await rows();
+    const sat = day(rs, /^sam\. 26 déc\./);
+    ok(!!sat && /Présentiel/.test(sat.text), `samedi de Mehdi : ${sat && sat.text}`);
+    ok(!rs.some(r => r.cut), `ligne coupée : ${show(rs)}`);
+    const labels = await moves().evaluateAll(bs => bs.map(b => b.getAttribute("aria-label") || ""));
+    const i = labels.findIndex(l => / de samedi$/.test(l));
+    ok(i >= 0, `pas de « Déplacer » sur la séance de samedi : ${labels.join(" | ")}`);
+    await moves().nth(i).click();
+    const sh = await t.sheetOpen(/Déplacer la séance/);
+    const txt = await flatOf(sh);
+    ok(/Rendez-vous en présentiel : il reste en présentiel le jour choisi\./.test(txt), `la feuille ne dit pas que le présentiel suit la séance : ${txt.slice(0, 260)}`);
+    await sh.locator("button.mv-day").filter({ hasText: /ven\.\s25\sdéc\./ }).first().click();
+    await t.toast(/: déplacée à vendredi\./);
+    rs = await rows();
+    const fri = day(rs, /^ven\. 25 déc\./);
+    ok(!!fri && /Déplacée de samedi Présentiel Prévue$/.test(fri.text), `vendredi après le déplacement : ${fri && fri.text}`);
+    const sat2 = day(rs, /^sam\. 26 déc\./);
+    ok(!!sat2 && /Déplacée à vendredi/.test(sat2.text) && !/Présentiel/.test(sat2.text), `samedi après le déplacement : ${sat2 && sat2.text}`);
+    ok(!rs.some(r => r.cut), `ligne coupée après le déplacement : ${show(rs)}`);
+    await t.shot("mehdi-presentiel");
+  });
+  await t.step("Martine (rythme libre) : « Suggérée », aucun « Déplacer », la phrase le dit ; côté élève aussi « Suggérée »", async () => {
+    await t.openClient("Martine");
+    await t.ficheTab("Aujourd'hui");
+    const rs = await rows();
+    ok(rs.some(r => /Suggérée$/.test(r.text)), `semaine de Martine : ${show(rs)}`);
+    ok(!(await moves().count()), `« Déplacer » proposé en rythme libre (${await moves().count()})`);
+    await t.see(/Rythme libre : Martine choisit ses jours \(2 séances par semaine\), rien à déplacer\./);
+    await t.notSee(/Un empêchement \?/, "« Un empêchement ? » en rythme libre");
+    await t.pickStudent("Martine");
+    await t.tap(/^Séances$/);
+    await t.see(/Suggérée/, { msg: "l'élève en rythme libre ne voit pas « Suggérée »" });
+    await t.toCoach();
+  });
+  await t.step("Julie en pause : rien à déplacer, la phrase le dit ; la liste compte « 17 élèves suivis · 1 en pause »", async () => {
+    await t.openClient("Julie");
+    await t.tap(/^Plus d'actions$/);
+    await t.tap(/^Mettre en pause le suivi/, t.sheet());
+    const sh = await t.sheetOpen(/Mettre en pause le suivi/);
+    await t.tap(/^Mettre en pause$/, sh);
+    await t.sheetClosed();
+    await t.ficheTab("Aujourd'hui");
+    await t.see(/Suivi en pause : rien n'est prévu d'ici la reprise, rien à déplacer\./);
+    await t.notSee(/Un empêchement \?/, "« Un empêchement ? » pour un suivi en pause");
+    ok(!(await moves().count()), `« Déplacer » proposé pendant la pause (${await moves().count()})`);
+    await t.tap(/^Élèves$/);
+    await t.see(/17 élèves suivis\s*·\s*1 en pause/i);
+  });
+  await t.step("inviter Nadia : sa fiche dit la version découverte (20 min au lieu de la séance entière) ; la liste ajoute « 1 invitation en attente »", async () => {
+    const { cid } = await makeInvite(t, "Nadia");
+    await t.go(`#/coach/eleve/${encodeURIComponent(cid)}`);
+    await t.see(/Rien de prévu avant son arrivée/);
+    await t.see(/sa première séance l'attend en version découverte, plus courte, car Nadia est au niveau Essentiel : Séance \w+ en 20 min au lieu de \d+ min \(un échauffement, puis 3 exercices\)\./);
+    await t.shot("nadia-fiche");
+    await t.tap(/^Élèves$/);
+    await t.see(/17 élèves suivis\s*·\s*1 en pause\s*·\s*1 invitation en attente/i);
+  });
+});
+
+J("E60", "élève", "Novice invitée qui ne peut pas lundi : « Demain » → message prêt pour Léa ; « Finalement, je la fais aujourd'hui » même après le message ; jeudi : rien n'est en retard, jamais « Pas faite » avant sa toute première séance (EN-06, EN-13, EN-14, EN-19)", { se: true }, async t => {
+  const { s, welcome } = await emmaJoins(t);
+  await s.step("Bienvenue puis Aujourd'hui : la première séance est courte (20 min, 3 exercices) et le dit", async () => {
+    ok(/Version découverte · 20 min · 3 exercices \+ échauffement/.test(welcome.replace(/\s+/g, " ")), `« Bienvenue » : ${welcome.replace(/\s+/g, " ").slice(0, 300)}`);
+    await s.see(/20 min · 3 exercices \+ échauffement/);
+    await s.see(/Ta première séance, en version découverte : 5 min pour te dérouiller, puis 3 exercices, 20 min en tout\./);
+  });
+  const prevenir = async () => {
+    await s.tap(/^Pas possible aujourd'hui \?$/);
+    const sh = await s.sheetOpen(/Déplacer la séance/);
+    await sh.getByRole("button", { name: /^Demain/ }).first().click();
+    await s.toast(/Séance A : déplacée à demain\./);
+    return s.sheetOpen(/Prévenir Léa/);
+  };
+  await s.step("« Pas possible aujourd'hui ? » → « Demain » : un message prêt pour Léa, avec les deux dates", async () => {
+    const sh = await prevenir();
+    const msg = await sh.getByRole("textbox").first().inputValue().catch(() => "");
+    ok(/^Bonjour Léa, c'est Emma\. J'ai changé le jour de ma séance \(Séance A\) : je la ferai mardi 22 décembre au lieu de lundi 21 décembre\.$/.test(msg.replace(/[\u00a0\u202f]/g, " ")), `message pour Léa : « ${msg} »`);
+    ok(/Léa ne reçoit rien d'ici/.test(await flatOf(sh)), "la feuille ne dit pas que Léa ne reçoit rien");
+    await s.shot("prevenir-lea");
+  });
+  await s.step("huit secondes plus tard (le message « Annuler » est parti) : « Finalement, je la fais aujourd'hui » remet la séance", async () => {
+    await s.page.clock.runFor(8000);
+    const back = s.sheet().getByRole("button", { name: /^Finalement, je la fais aujourd'hui$/ });
+    await back.waitFor({ state: "visible", timeout: 4000 }).catch(() => { throw new Check("« Finalement, je la fais aujourd'hui » a disparu"); });
+    await back.click();
+    await s.toast(/Séance A : remise à aujourd'hui\./);
+    await s.sheetClosed();
+    await s.see(/Pas possible aujourd'hui \?/);
+    await s.see(/première séance · version découverte/i);
+  });
+  await s.step("nouveau report à demain, puis « Fermer »", async () => {
+    const sh = await prevenir();
+    await s.tap(/^Fermer$/, sh);
+    await s.sheetClosed();
+  });
+  await s.step("jeudi (horloge avancée) : « Content de te revoir » sans « on reprend » ; la première séance est prévue demain ; Séances : rien de « Pas faite »", async () => {
+    await s.idle();
+    await s.page.clock.setSystemTime(new Date("2026-12-24T09:30:00+01:00"));
+    await s.page.reload();
+    await s.settle();
+    await s.see(/Content de te revoir, Emma\. Rien n'est en retard : on commence en douceur\./, { msg: "jeudi, la bannière de retour ne dit pas « Rien n'est en retard : on commence en douceur »" });
+    await s.notSee(/on reprend/, "« on reprend » à une élève qui n'a jamais commencé");
+    await s.see(/Ta première séance est prévue demain ; tu peux aussi la faire maintenant\./);
+    await s.shot("jeudi");
+    await s.tap(/^Séances$/);
+    await s.see(/0 séance sur 2 possibles/);
+    await s.notSee(/Pas faite|Manquée/, "« Pas faite » ou « Manquée » avant la toute première séance");
+    await s.see(/version découverte/);
+  });
+});
+
 /* ============================== Exécution ============================== */
 
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type", "cache-control": "no-store" };
@@ -5534,15 +5839,16 @@ mkdirSync(OUT, { recursive: true });
 const REMOTE = opt("--base", "");
 const { server, url: BASE } = REMOTE ? { server: null, url: REMOTE.endsWith("/") ? REMOTE : `${REMOTE}/` } : await serve({ port: 0 });
 const browser = await chromium.launch({ args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"] });
-const keys = CTX === "tout" ? ["iphone", "ecran"] : [CTX];
+const keys = CTX === "tout" ? ["iphone", "ecran", "se"] : [CTX];
 /** @type {[any, JourneyDef][]} */
 const plan = [];
 for (const k of keys) {
   const ctxDef = CONTEXTS[k];
-  if (!ctxDef) { console.error(`Contexte inconnu : ${k} (iphone, ecran ou tout)`); process.exit(2); }
+  if (!ctxDef) { console.error(`Contexte inconnu : ${k} (iphone, ecran, se ou tout)`); process.exit(2); }
   for (const def of JOURNEYS.filter(selected)) {
     if (def.only && def.only !== k) continue;
     if (k === "ecran" && !def.key && def.only !== "ecran") continue;
+    if (k === "se" && !def.se && def.only !== "se") continue;
     plan.push([ctxDef, def]);
   }
 }
