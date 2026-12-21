@@ -4335,6 +4335,8 @@ J("E46", "élève", "Séance restée ouverte le soir : « Commencée à 18 h »,
 });
 
 J("E47", "élève", "Essentiel (ED-26) : « exercice 4 sur 9 » et non « série 5 sur 13 », ce qui reste en exercices, et les séances dites en clair (ce qu'elles travaillent, leur durée)", {}, async t => {
+  // Martine fait sa séance vers 10 h dans la démo : plus tard, elle est déjà faite et « Commencer » n'est plus là.
+  await t.page.clock.install({ time: new Date(`${appDay()}T08:00:00+01:00`) });
   await t.enterStudent("Sophie");
   await t.step("Sophie (Essentiel), jour de repos : la prochaine séance dit ce qu'elle travaille et sa durée", async () => {
     await t.see(/Repos aujourd'hui/);
@@ -4398,6 +4400,8 @@ J("E47", "élève", "Essentiel (ED-26) : « exercice 4 sur 9 » et non « série
 });
 
 J("E48", "élève", "Essentiel : une charge tapée trop haute est ramenée au plafond et c'est dit ; les séries notées se lisent en mots (« 8 répétitions à 20 kg »)", {}, async t => {
+  // Martine fait sa séance vers 10 h dans la démo : plus tard, elle est déjà faite et « Commencer » n'est plus là.
+  await t.page.clock.install({ time: new Date(`${appDay()}T08:00:00+01:00`) });
   await t.enterStudent("Martine");
   await t.step("séance : l'échauffement, puis le circuit", async () => {
     await startToday(t);
@@ -4511,6 +4515,8 @@ async function clipped(t, sel) {
 }
 
 J("E50", "élève", "iPhone SE (320 px) : « Le mot de Samuel » entier sur la carte d'Aujourd'hui, « Moyenne » tient dans son bouton, la dictée en attente, « Valider … » et les séries en mots aussi", {}, async t => {
+  // Martine fait sa séance vers 10 h dans la démo : plus tard, elle est déjà faite et « Commencer » n'est plus là.
+  await t.page.clock.install({ time: new Date(`${appDay()}T08:00:00+01:00`) });
   await t.page.setViewportSize({ width: 320, height: 568 });
   await t.enterCoach("Samuel");
   await t.step("Sophie (12 messages non lus) : « Le mot de Samuel » entier, à côté de « 12 nouveaux »", async () => {
