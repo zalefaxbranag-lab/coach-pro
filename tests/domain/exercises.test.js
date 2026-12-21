@@ -443,3 +443,34 @@ test("bibliothèque : les exercices de base qui manquaient (CP-33)", () => {
   assert.equal(getExercise("contraction-perinee")?.load, "aucune");
   assert.equal(isFeasible("contraction-perinee", []), true);
 });
+
+test("recherche « débutant », « facile », « doux » : des exercices simples, jamais rien (CP-11)", () => {
+  const ids = (/** @type {string} */ q, /** @type {any} */ f) => searchExercises(q, 40, f).map(e => e.id);
+  // seul : une séance complète de base, renforcement d'abord, puis cardio doux et mobilité
+  for (const q of ["débutant", "Débutante", "débutants", "facile", "exercices faciles", "novice", "simple", "débuter"]) {
+    const r = ids(q);
+    assert.equal(r.length, 40, q);
+    assert.ok(r.includes("squat-pdc") && r.includes("pompes-inclinees") && r.includes("marche-rapide") && r.includes("chat-vache"), q);
+    for (const id of ["burpees", "souleve-de-terre", "squat", "nordic", "tractions", "box-jump", "double-unders"]) assert.ok(!r.includes(id), `${q} : ${id}`);
+  }
+  assert.equal(ids("débutant")[0], "squat-pdc");
+  // avec un mot : le même mouvement, en version simple
+  assert.deepEqual(new Set(ids("pompes débutant")), new Set(["pompes-genoux", "pompes-inclinees", "pompes-murales"]));
+  assert.deepEqual(new Set(ids("pompes faciles")), new Set(["pompes-genoux", "pompes-inclinees", "pompes-murales"]));
+  assert.ok(ids("squat débutant").includes("squat-pdc") && !ids("squat débutant").includes("squat"));
+  // un nom qui contient le mot reste devant ; « doux » ne remonte pas « double-unders »
+  assert.equal(ids("gainage facile")[0], "gainage-planche-genoux");
+  assert.deepEqual(ids("burpees doux"), ["burpees-sans-saut"]);
+  assert.equal(ids("doux")[0], "burpees-sans-saut");
+  assert.ok(!ids("doux").includes("double-unders"));
+  // zone, matériel et filtres du choix d'exercice s'ajoutent à la condition
+  assert.ok(ids("débutant cardio").length >= 5 && ids("débutant cardio").every(id => getExercise(id)?.region === "cardio"));
+  assert.ok(ids("débutant mobilité").length >= 5 && ids("débutant mobilité").every(id => getExercise(id)?.region === "mobilite"));
+  assert.ok(ids("débutant élastique").every(id => getExercise(id)?.equipment.includes("elastique")));
+  assert.ok(ids("débutant maison").every(id => isFeasible(id, [])));
+  assert.ok(ids("débutant", { gear: "aucun" }).every(id => isFeasible(id, [])));
+  assert.ok(ids("débutant", { spare: ["genou"] }).every(id => !getExercise(id)?.zones.includes("genou")));
+  // sans le mot, rien ne change
+  assert.equal(searchExercises("pompes")[0]?.id, "pompes");
+  assert.equal(searchExercises("squat")[0]?.id, "squat");
+});

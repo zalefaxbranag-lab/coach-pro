@@ -576,6 +576,33 @@ const GEAR_WORD = new Map([
 ]);
 /** Mots qui veulent dire « sans matériel » : « à la maison », « au sol » (« sans matériel » se lit à part). */
 const HOME = new Set(["maison", "domicile", "sol"]);
+/**
+ * « débutant », « facile », « doux » dans la recherche (CP-11) : une condition, pas un mot à trouver dans le nom. Restent
+ * les exercices simples à apprendre et à doser (`EASY`) ; « pompes débutant » → pompes mains surélevées, sur les genoux,
+ * contre le mur. Le même mouvement en plus facile, pour un exercice donné, reste `easierFor` (beginner.js).
+ */
+const EASY_WORDS = new Set(tokens("debutant debutante debuter debut facile doux douce novice initiation simple basique"));
+/** Avec « débutant », des mots qui ne désignent rien de plus (« exercices faciles », « mouvements simples »). */
+const GENERIC = new Set(tokens("exercice mouvement exo"));
+/**
+ * Pour qui débute ou reprend, dans l'ordre où on les propose quand rien d'autre ne départage : renforcement simple
+ * (poids du corps, élastique, machines guidées), puis cardio doux, puis mobilité. Les 40 premiers forment une séance
+ * complète : la liste du choix d'exercice s'arrête là.
+ */
+const EASY = [
+  "squat-pdc", "assis-debout", "pont-fessier", "pompes-inclinees", "pompes-genoux", "pompes-murales", "rowing-elastique",
+  "tirage-vertical", "tirage-horizontal", "presse-cuisses", "developpe-machine", "squat-goblet", "rowing-haltere",
+  "sdt-roumain-halteres", "step-up", "fentes-arriere", "gainage-planche-genoux", "gainage-lateral-genoux", "dead-bug",
+  "bird-dog", "superman", "chaise-murale", "developpe-epaules-machine", "abduction-allongee", "marche-laterale-elastique",
+  "curl-halteres", "curl-elastique", "extension-triceps-elastique", "ecarte-elastique", "rotation-externe",
+  "marche-rapide", "velo", "elliptique", "rameur", "jacks-sans-saut",
+  "chat-vache", "mobilite-hanches", "cercles-epaules", "rotation-thoracique", "respiration",
+  "leg-curl", "leg-extension", "developpe-sol", "contraction-perinee", "burpees-sans-saut", "marche-inclinee", "marche",
+  "natation", "glissements-muraux", "equilibre-une-jambe", "marche-talon-pointe", "posture-enfant", "genoux-poitrine",
+  "mobilite-chevilles", "etirement-mollets", "etirement-ischios", "etirement-fessiers", "etirement-quadriceps",
+  "etirement-pectoraux", "fente-basse", "ytw",
+];
+const EASY_RANK = new Map(EASY.map((id, i) => [id, i]));
 
 /**
  * Lecture d'un nom ou d'une requête dont les abréviations sont dépliées : les mots à trouver dans un nom, le matériel
@@ -735,25 +762,30 @@ function scoreWeak(q, t) {
 }
 
 /**
- * Le matériel et « sans matériel » lus comme des conditions sur l'exercice, pas comme des mots de son nom :
- * « KB goblet » → squat goblet (il se fait aussi à la kettlebell), « pompes PDC », « gainage maison ». −1 si une condition
- * manque ou si un mot restant n'est dans aucun nom ni alias.
- * @param {{ words: string[], gear: string[], pdc: boolean, home: boolean }} r @param {Entry} e
+ * Le matériel, « sans matériel » et « débutant » lus comme des conditions sur l'exercice, pas comme des mots de son nom :
+ * « KB goblet » → squat goblet (il se fait aussi à la kettlebell), « pompes PDC », « gainage maison », « débutant cardio ».
+ * −1 si une condition manque ou si un mot restant n'est dans aucun nom ni alias (ni, pour « débutant », dans la zone ou
+ * le matériel : « débutant mobilité »).
+ * @param {{ words: string[], gear: string[], pdc: boolean, home: boolean, easy?: boolean }} r @param {Entry} e
  */
 function scoreSoft(r, e) {
   if (r.gear.some(g => !e.gear.has(g)) || (r.home && !e.bw) || (r.pdc && !e.pdc)) return -1;
+  const easyAt = EASY_RANK.get(e.ex.id);
+  if (r.easy && easyAt === undefined) return -1;
   let sc = 0;
   if (r.words.length) {
     const qj = r.words.join(" ");
     sc = -1;
-    for (const t of e.texts) if (!t.weak) sc = Math.max(sc, scoreText(r.words, qj, t));
+    for (const t of e.texts) if (!t.weak || r.easy) sc = Math.max(sc, scoreText(r.words, qj, t));
     if (sc < 0) return -1;
     // le nom entier sans le matériel : très proche, mais après un nom qui reprend toute la requête
     if (sc >= 1000) sc = 60;
   }
   // « squat maison » : Squat poids du corps avant Squat sauté ; seul (« sans matériel »), l'ordre habituel
   const said = r.words.length && (r.pdc || r.home) && e.bwSaid ? 6 : 0;
-  return sc + 2 * (r.gear.length + (r.pdc ? 1 : 0) + (r.home ? 1 : 0)) + said;
+  // « débutant » : l'ordre de `EASY` départage (moins d'un point : jamais devant un nom plus proche de la requête)
+  const ease = r.easy && easyAt !== undefined ? 2 + (EASY.length - easyAt) / (EASY.length + 1) : 0;
+  return sc + 2 * (r.gear.length + (r.pdc ? 1 : 0) + (r.home ? 1 : 0)) + said + ease;
 }
 
 /**
@@ -795,8 +827,8 @@ function sortHits(hits) {
 
 /**
  * Exercices qui répondent à une requête, meilleurs d'abord. Trois lectures, la meilleure compte : a) les mots tels
- * quels ; b) abréviations dépliées et mots collés séparés (« HT », « DC incliné », « hipthrust ») ; c) le matériel et
- * « sans matériel » comme conditions (`scoreSoft`). Les nombres seuls ne comptent pas (« rowing 1 bras »).
+ * quels ; b) abréviations dépliées et mots collés séparés (« HT », « DC incliné », « hipthrust ») ; c) le matériel,
+ * « sans matériel » et « débutant » comme conditions (`scoreSoft`). Les nombres seuls ne comptent pas (« rowing 1 bras »).
  * @param {unknown} q @param {ExerciseFilter} f
  */
 function ranked(q, f) {
@@ -811,10 +843,13 @@ function ranked(q, f) {
   }
   const exp = expandAbbr(raw);
   const hard = exp.join(" ") === raw.join(" ") ? [raw] : [raw, exp];
-  const r = readQuery(exp.filter(w => !NOISE.has(w)));
-  const soft = r.gear.length || r.pdc || r.home ? r : null;
+  // « débutant », « facile », « doux » : une condition (`EASY`), pas un mot du nom (CP-11)
+  const easy = exp.some(w => EASY_WORDS.has(w));
+  const r = readQuery(exp.filter(w => !NOISE.has(w) && !EASY_WORDS.has(w) && !(easy && GENERIC.has(w))));
+  const soft = r.gear.length || r.pdc || r.home || easy ? { ...r, easy } : null;
   for (const e of INDEX) {
-    if (!passes(e, f)) continue;
+    // la condition vaut aussi pour un nom qui reprend la requête (« doux » commence « double-unders »)
+    if (!passes(e, f) || (easy && !EASY_RANK.has(e.ex.id))) continue;
     let best = -1;
     for (const h of hard) {
       const hj = h.join(" ");
