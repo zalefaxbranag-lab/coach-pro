@@ -6,7 +6,8 @@
  */
 import { getExercise, alternativesFor, defaultPrescription, isFeasible, bodyweightVariant, isDemanding, isEasy, EQUIPMENT } from "../domain/exercises.js";
 import { sessionMinutes } from "../domain/program.js";
-import { needsClearance, CLEARANCE_WAIT } from "../domain/health.js";
+import { CLEARANCE_WAIT, jointWhere, jointWhy, JOINT_RULE, talkPending } from "../domain/health.js";
+import { clearanceWait } from "./alerts.js";
 import { isCareZone, zoneLabel } from "../domain/zones.js";
 import { agenda } from "./agenda.js";
 import { readinessMode, painOf, zoneAu, zoneLe, longPain, prudentWhy } from "./readiness.js";
@@ -49,7 +50,7 @@ import { normRules, isNum, round05, sessionOf, logsOf, setsOf, openLog, clientOf
  *   mode:Mode, modeWhy:string, readiness:Readiness|null, sick:boolean, blocks:PlanBlock[], items:PlanItem[],
  *   substitutions:{itemId:string, from:string, to:string, toName:string, why:string, rule?:string}[],
  *   removed:{itemId:string, name:string, why:string, rule?:string}[], setsPlanned:number, setsDone:number,
- *   nutrition?:DayNutrition|null, agenda:Agenda, consult?:string, clearance?:boolean, discovery?:boolean }} TodayPlan
+ *   nutrition?:DayNutrition|null, agenda:Agenda, consult?:string, clearance?:boolean, talk?:boolean, discovery?:boolean }} TodayPlan
  * discovery : toute première séance d'un élève Essentiel, en version découverte de 20 min (express aussi, CB-13).
  */
 
@@ -496,11 +497,16 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   const rm = readinessMode(readiness, R, { sick, zones: [...zonesUsed] });
   /** @type {Mode} */
   let mode = rm.mode, modeWhy = rm.why;
-  // Feu vert d'un médecin attendu (« oui » à l'avis du médecin, à la poitrine ou au malaise) : séance douce, sans choix,
-  // tant que le feu vert n'est pas déclaré. Une séance déjà commencée garde son mode ; le repos reste le repos.
-  const waitClear = needsClearance(client && client.health);
+  // Feu vert d'un médecin attendu (« oui » à l'avis du médecin, à la poitrine ou au malaise, ou signe grave signalé
+  // depuis le dernier feu vert : `clearanceWait`) : séance douce, sans choix, tant que le feu vert n'est pas déclaré.
+  // Une séance déjà commencée garde son mode ; le repos reste le repos.
+  const waitClear = !!clearanceWait(client, D);
+  // « Je ne sais pas où » (os ou articulation, sans zone choisie, NC-02) : séance prudente, sans exercice exigeant ;
+  // une séance légère choisie reste possible, jamais la séance normale.
+  const jointNsp = jointWhere(client && client.health) === "nsp";
   if (log && log.mode) { mode = log.mode; if (mode !== rm.mode) modeWhy = mode === "prudente" && rm.pain ? rm.why.replace(/^Gêne légère/, "Douleur") : chosenWhy(mode); }
   else if (waitClear && rm.mode !== "repos") { mode = "legere"; modeWhy = CLEARANCE_WAIT; }
+  else if (jointNsp && rm.mode === "normale" && opts.mode !== "legere") { mode = "prudente"; modeWhy = jointWhy(); }
   else if (opts.mode && ["normale", "prudente", "legere"].includes(opts.mode)) { if (opts.mode !== rm.mode) modeWhy = chosenWhy(opts.mode); mode = opts.mode; }
   const pain = painOf(readiness);
   const painZones = pain && pain.score > 0 ? [pain.zone] : [];
@@ -602,6 +608,11 @@ function buildPlan(client, program, days, R, now, opts, carried) {
           const alt = preChosen(it.id) || zoneSafeAlternative(it, avoid, kit, taken, { bare, gentle: b.type === "mobilite" });
           if (!alt) { removed.push({ itemId: it.id, name, why: `Retiré : ${name} sollicite ${zoneLe(zone)}, une zone à ménager, et aucune variante ne l'épargne.`, rule: HEALTH_RULE }); continue; }
           sub = { from: exId, fromName: name, to: alt.ex.id, toName: alt.ex.name, why: `${zoneLabel(zone)} à ménager : ${name} → ${alt.ex.name}${alt.soft ? " (mobilité douce)" : alt.byCoach ? (coach ? `, l'alternative prévue par ${coach}` : ", l'alternative prévue dans ton programme") : ""}.`, rule: HEALTH_RULE };
+        } else if (jointNsp && !log && exId && isDemanding(/** @type {Exercise} */ (getExercise(exId) || { id: exId }))) {
+          // « Je ne sais pas où » : un exercice exigeant (sauts, tractions…) laisse sa place à une variante simple.
+          const alt = zoneSafeAlternative(it, avoid, kit, taken, { bare, gentle: true });
+          if (!alt) { removed.push({ itemId: it.id, name, why: `Retiré : ${name} est exigeant pour les articulations, et aucune variante simple ne le remplace.`, rule: JOINT_RULE }); continue; }
+          sub = { from: exId, fromName: name, to: alt.ex.id, toName: alt.ex.name, why: `Os ou articulation : ${name} → ${alt.ex.name}, plus simple pour les articulations.`, rule: JOINT_RULE };
         } else if (kit && !log && exId && getExercise(exId) && !isFeasible(exId, kit)) {
           // Pas le matériel (noté une fois dans « Remplacer ») : la variante faisable, d'office, avant de commencer.
           const alt = equipmentAlternative(it, kit, taken, avoid);
@@ -688,6 +699,7 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   const items = blocks.flatMap(b => b.items);
   const setsPlanned = items.reduce((s, it) => s + it.sets.length, 0);
   // Séance courte prudente pour une douleur : ses séries restent (voir `n`) ; le texte dit ce qui est vraiment fait.
+  if (jointNsp && modeWhy === jointWhy() && short) modeWhy = jointWhy(true); // séance courte : ses 2 séries restent
   if (short && mode === "prudente" && pain && pain.score >= R.painThreshold && /^Douleur /.test(modeWhy)) {
     const counts = new Set(items.filter(it => it.blockType !== "mobilite" && it.sets.length).map(it => it.sets.length));
     modeWhy = prudentWhy(pain.zone, pain.score, counts.size === 1 ? [...counts][0] : 0);
@@ -716,6 +728,8 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   if (open) { plan.inProgress = true; plan.logId = open.id; } else if (doneLog) plan.logId = doneLog.id;
   if (deload) plan.deload = true;
   if (waitClear) plan.clearance = true;
+  // Grossesse, autre raison : en parler à un professionnel de santé avant de commencer (rappel, EN-09).
+  if (talkPending(client && client.health).length) plan.talk = true;
   // Nutrition selon le mode choisi par le coach (K6) : rien en mode « aucune ».
   if (nutritionModeOf(client) !== "aucune") plan.nutrition = /** @type {import("./nutrition.js").DayNutrition} */ (nutritionFor(client, D, today, { program, coachName: coach || undefined }));
   const lp = longPain(D, today);

@@ -28,6 +28,7 @@ import {
 } from "./session-sheets.js";
 import { FinishView } from "./session-end.js";
 import { coachReceives } from "./coach-reach.js";
+import { takePainReopen } from "./emergency-mistake.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
 /** @typedef {import("../../engine/session.js").PlanItem} PlanItem */
@@ -128,7 +129,8 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
   let cur = steps.findIndex(s => s.key === curKey);
   if (cur < 0) cur = openIdx >= 0 ? openIdx : Math.max(0, steps.length - 1);
   const step = steps[cur] || null;
-  const [sheet, setSheet] = useState(/** @type {null|{kind:'plan'}|{kind:'pain', stopping?: boolean}|{kind:'replace', item: PlanItem}|{kind:'edit', s: SetLog, item: PlanItem}|{kind:'painres', result: import("./session-sheets.js").PainResult, note: string}|{kind:'howto', item: PlanItem}|{kind:'stop'}|{kind:'leave'}|{kind:'words'}} */ (null));
+  // Reprise après « J'ai appuyé par erreur » (écran d'urgence, NE-02) : « J'ai mal » se rouvre, avec la phrase du retrait.
+  const [sheet, setSheet] = useState(/** @type {() => null|{kind:'plan'}|{kind:'pain', stopping?: boolean, withdrawn?: string}|{kind:'replace', item: PlanItem}|{kind:'edit', s: SetLog, item: PlanItem}|{kind:'painres', result: import("./session-sheets.js").PainResult, note: string}|{kind:'howto', item: PlanItem}|{kind:'stop'}|{kind:'leave'}|{kind:'words'}} */ (() => { const said = takePainReopen(log.id); return said ? { kind: "pain", withdrawn: said } : null; }));
   const [finishing, setFinishing] = useState(false);
   const [restAdj, setRestAdj] = useState({ at: 0, sec: 0, skipped: false });
   const [fresh, setFresh] = useState("");
@@ -506,7 +508,7 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
       onGo=${(/** @type {number} */ i) => { setSheet(null); go(i); }} onFinish=${askFinish} onAbandon=${abandon} allDone=${allDone} level=${level} />
     ${sheet?.kind === "replace" && html`<${ReplaceSheet} onClose=${() => setSheet(null)} onPain=${() => setSheet({ kind: "pain" })} item=${sheet.item} me=${me} w=${w} plan=${plan} logId=${log.id} />`}
     ${sheet?.kind === "pain" && html`<${PainSheet} onClose=${() => setSheet(null)} item=${painItem} me=${me} w=${w} plan=${plan} mode=${mode}
-      onStop=${sheet.stopping ? stopForPain : undefined} onEnd=${sheet.stopping ? undefined : stopForPain} />`}
+      onStop=${sheet.stopping ? stopForPain : undefined} onEnd=${sheet.stopping ? undefined : stopForPain} withdrawn=${sheet.withdrawn} />`}
     ${sheet?.kind === "painres" && html`<${PainResultSheet} onClose=${() => setSheet(null)} result=${sheet.result} note=${sheet.note}
       coach=${mode === "demo" ? w.coach : null} w=${w} session=${plan.name} onEnd=${stopForPain} setsDone=${setsDone} />`}
     ${sheet?.kind === "stop" && html`<${StopSheet} onClose=${() => setSheet(null)} onPain=${() => setSheet({ kind: "pain", stopping: true })}

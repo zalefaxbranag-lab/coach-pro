@@ -9,14 +9,14 @@ import { Button, Chip, Empty, IconButton, LinkButton, Notice, SectionHead, TextA
 import { Icon } from "../../ui/icons.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useStopScreen, useToast } from "../../ui/screen.js";
-import { HEALTH_IDS, HEALTH_OK, formOf, splitForm, isAnswered } from "../../domain/health.js";
-import { CARE_ZONES, zoneLabel } from "../../domain/zones.js";
+import { HEALTH_IDS, HEALTH_OK, WHERE_UNSURE, formOf, splitForm, isAnswered, jointWhere } from "../../domain/health.js";
+import { CARE_ZONES, zoneLabel, isCareZone } from "../../domain/zones.js";
 import { detectDanger } from "../../ai/safety.js";
 import { dayKey, fmtDM, fmtLong } from "../../lib/dates.js";
 import { cleanText } from "../../lib/format.js";
 import { HealthQuestions, HealthAdvice, allAnswered, zonesAsked } from "./health-questions.js";
 import { coachReceives } from "./coach-reach.js";
-import { ClearanceNotice, ClearanceStatus } from "./clearance.js";
+import { ClearanceNotice, ClearanceStatus, TalkNotice } from "./clearance.js";
 import { NB } from "./settings-words.js";
 
 /** @param {{ base: string, mode?: 'demo'|'solo' }} props */
@@ -44,12 +44,15 @@ export function HealthView({ base }) {
   const filled = !!h.date && HEALTH_IDS.every(id => typeof h.answers?.[id] === "boolean");
   const form = formOf(h);
   const free = CARE_ZONES.filter(z => !zones.some(x => x.zone === z.id));
+  // « Où ? » tel qu'enregistré (NC-02) : zones à ménager, « je ne sais pas où », ou rien de choisi.
+  const where = jointWhere(h);
+  const shownZones = [...zones.map(z => z.zone), ...(where === "nsp" ? [WHERE_UNSURE] : [])];
 
   const openQuiz = () => {
     // « Je ne sais pas » revient tel quel ; les zones à ménager déjà là sont cochées sous « Où ? ».
     const f = formOf(h);
     setDraft(filled ? f : Object.fromEntries(HEALTH_IDS.filter(id => isAnswered(f[id])).map(id => [id, f[id]])));
-    setDraftZones(zones.map(z => z.zone).filter(id => CARE_ZONES.some(c => c.id === id)));
+    setDraftZones([...zones.map(z => z.zone).filter(id => CARE_ZONES.some(c => c.id === id)), ...(h.whereUnsure === true ? [WHERE_UNSURE] : [])]);
     setQuizOpen(true);
   };
   const saveQuiz = () => {
@@ -60,10 +63,12 @@ export function HealthView({ base }) {
     // « Où ? » ne compte qu'avec un « oui » (ou un « je ne sais pas ») aux os et articulations : ce qui est coché
     // devient une zone à ménager, ce qui est décoché est retiré ; sinon les zones restent comme elles sont.
     const sync = zonesAsked(draft);
+    // « Je ne sais pas où » (sans zone cochée) : séance prudente jusqu'à ce qu'une zone soit choisie (NC-02).
+    const whereUnsure = sync ? draftZones.includes(WHERE_UNSURE) && !draftZones.some(isCareZone) : undefined;
     const token = store.update("Questionnaire santé", x => {
-      let n = E.answerHealth(x, { clientId: me.id, answers, unsure }, t);
+      let n = E.answerHealth(x, { clientId: me.id, answers, unsure, whereUnsure }, t);
       if (sync) {
-        for (const z of draftZones) if (!had.includes(z)) n = E.addZone(n, { clientId: me.id, zone: z }, t);
+        for (const z of draftZones) if (isCareZone(z) && !had.includes(z)) n = E.addZone(n, { clientId: me.id, zone: z }, t);
         for (const z of had) if (CARE_ZONES.some(c => c.id === z) && !draftZones.includes(z)) n = E.removeZone(n, { clientId: me.id, zone: z }, t);
       }
       return n;
@@ -108,11 +113,12 @@ export function HealthView({ base }) {
           </div>
           ${filled
             ? (h.flagged
-              ? html`<${HealthAdvice} form=${form} coach=${coach ? name : null} zones=${zones.map(z => z.zone)} title="Tes réponses" />`
+              ? html`<${HealthAdvice} form=${form} coach=${coach ? name : null} zones=${shownZones} title="Tes réponses" />`
               : html`<${Notice} tone="ok">${HEALTH_OK}<//>`)
             : html`<${Notice} tone="neutral">Quelques secondes, pour commencer en confiance. Ce n'est pas un avis médical.<//>`}
           ${filled && html`<${ClearanceNotice} me=${me} coach=${coach ? name : null} compact=${true} />`}
           ${filled && html`<${ClearanceStatus} me=${me} coach=${coach ? name : null} tz=${tz} />`}
+          ${filled && html`<${TalkNotice} me=${me} coach=${coach ? name : null} />`}
           ${filled && h.flagged && coach && html`<p class=${`sc-ack${h.coachAck ? " ok" : ""}`}>
             <${Icon} name=${h.coachAck ? "badge-check" : "clock"} />
             <span>${h.coachAck ? `${name} a vu tes réponses le ${fmtDM(dayKey(h.coachAck, tz))}.` : `${name} ne les a pas encore vues.`}</span>
@@ -135,6 +141,11 @@ export function HealthView({ base }) {
                 </div>
                 <${IconButton} icon="trash-2" label=${`Retirer${NB}: ${zoneLabel(z.zone)}`} onClick=${() => removeZone(z.zone)} />
               </div>`)}
+            </div>`
+          : where === "nsp"
+          ? html`<div class="card pad sc-zones-empty">
+              <div class="sc-fact-t">Os ou articulation, sans savoir où</div>
+              <div class="sc-fact-s">Tes séances restent prudentes, sans ajouter de poids ni exercice exigeant. Dès que tu sais où, ajoute la zone${NB}: seuls les exercices qui la sollicitent seront alors remplacés.</div>
             </div>`
           : html`<div class="card pad sc-zones-empty">
               <div class="sc-fact-t">Aucune zone à ménager</div>

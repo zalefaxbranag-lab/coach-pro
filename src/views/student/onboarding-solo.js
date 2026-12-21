@@ -391,8 +391,11 @@ export function buildSoloWorld(input, now) {
   w = { ...w, messages: [] };
   w = E.acceptInvite(w, { code: me.invite.code }, now);
   const { answers, unsure } = splitForm(input.answers);
-  w = E.answerHealth(w, { clientId: me.id, answers, unsure }, now);
   const os = input.answers.os_articulations;
-  if (os === true || os === "nsp") for (const z of Array.isArray(input.zones) ? input.zones : []) if (isCareZone(z)) w = E.addZone(w, { clientId: me.id, zone: z }, now);
+  const picked = (os === true || os === "nsp") && Array.isArray(input.zones) ? input.zones : [];
+  // « Je ne sais pas où », sans zone cochée : séance prudente jusqu'à ce qu'une zone soit choisie (NC-02).
+  const whereUnsure = picked.includes("nsp") && !picked.some(isCareZone);
+  w = E.answerHealth(w, { clientId: me.id, answers, unsure, whereUnsure }, now);
+  for (const z of picked) if (isCareZone(z)) w = E.addZone(w, { clientId: me.id, zone: z }, now);
   return w.me.clientId === me.id && w.clients[0].programId ? w : null;
 }

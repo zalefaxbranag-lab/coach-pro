@@ -19,6 +19,7 @@ import { Icon } from "../../ui/icons.js";
 import { useToast, useStopScreen, useConfirm } from "../../ui/screen.js";
 import { RPE_SIMPLE, rpeWord, sessionRecords, tonnage, clock, countRecords, alertView, finishGate, painWord, sessionAbout, exerciseCount, endModeLine, workSetsOf } from "./session-plan.js";
 import { coachReceives, notReceivedLine, awareLine, alertLine } from "./coach-reach.js";
+import { mistakeAgain } from "./emergency-mistake.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -250,6 +251,7 @@ export function DoneToday({ base, me, log, reason, more }) {
 export function StoppedToday({ base, me, w, today, coach }) {
   const nav = useNav();
   const stop = useStopScreen();
+  const toast = useToast();
   const day = E.daysOf(w, me.id)[today.date];
   if (today.agenda.today.painStop && !today.agenda.today.alert) return html`<${PainStopped} base=${base} me=${me} w=${w} today=${today} coach=${coach} />`;
   const alert = E.activeAlertsOf(day).slice(-1)[0];
@@ -269,7 +271,8 @@ export function StoppedToday({ base, me, w, today, coach }) {
         ${sent && html`<p class="strong mt12">${sent}</p>`}
         ${v.text && html`<p class="sub sa-p mt8">${v.text}</p>`}
       </div>
-      <${Button} kind="danger-soft" block icon="phone" onClick=${() => stop(v.screen, "repos")}>${v.again}<//>
+      <${Button} kind="danger-soft" block icon="phone" onClick=${() => stop(v.screen, "repos",
+        mistakeAgain({ me, alert, coach: coach ? coach.firstName : null, reach: !!coach && coachReceives(store.get()), toast, inSession: true }))}>${v.again}<//>
       <${Button} kind="secondary" block icon="arrow-left" onClick=${() => nav.go(base, { replace: true })}>Retour à Aujourd'hui<//>
       <${WithdrawAlert} me=${me} alert=${alert || null} coach=${coach ? coach.firstName : null} />
     </div>

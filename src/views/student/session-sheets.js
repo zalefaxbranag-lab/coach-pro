@@ -21,6 +21,7 @@ import {
 import { NumField, FeelPicker, PainScale } from "./session-ui.js";
 import { coachReceives, notReceivedLine, painReachText } from "./coach-reach.js";
 import { ReachButtons } from "./reach-sheet.js";
+import { undoPress, MISTAKE_NOTE } from "./emergency-mistake.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
 /** @typedef {import("../../engine/session.js").PlanItem} PlanItem */
@@ -280,16 +281,16 @@ export function WordsSheet({ onClose }) {
 
 /* ================= J'ai mal ================= */
 
-/** Le bouton rouge en tête de « J'ai mal » : un seul geste, sans zone ni note. */
-export const ALERT_BUTTON = "Malaise, douleur dans la poitrine, souffle anormal";
+/** Le bouton rouge en tête de « J'ai mal » : un seul geste, sans zone ni note ; « Urgence » d'abord (NE-02). */
+export const ALERT_BUTTON = "Urgence\u00a0: malaise, douleur dans la poitrine, souffle anormal";
 
 /**
  * Signe grave pendant la séance (bouton rouge, ou note qui en décrit un) : l'alerte au coach (K1) et la séance arrêtée,
  * jamais une douleur de zone ni un remplacement d'exercice. Pure : renvoie le monde suivant (le même si rien ne change).
- * @param {World} w @param {{ clientId: string, kind: import("../../ui/screen.js").StopKind, note?: string, logId?: string }} a @param {number} now
+ * @param {World} w @param {{ clientId: string, kind: import("../../ui/screen.js").StopKind, note?: string, logId?: string, id?: string, source?: 'bouton' }} a @param {number} now
  */
 export function alertWorld(w, a, now) {
-  return E.reportAlert(w, { clientId: a.clientId, kind: a.kind, note: a.note || undefined, logId: a.logId }, now);
+  return E.reportAlert(w, { clientId: a.clientId, kind: a.kind, note: a.note || undefined, logId: a.logId, id: a.id, source: a.source }, now);
 }
 
 /** Puce « Poitrine » de « J'ai mal » : pas une zone du corps à ménager, un signe grave (écran d'arrêt, alerte). */
@@ -297,17 +298,19 @@ export const CHEST = "poitrine";
 
 /**
  * Douleur pendant la séance : zone, intensité, note facultative. Aucune zone n'est cochée d'office : les zones
- * probables (exercice en cours, profil santé) passent en premier. En tête, le bouton rouge « Malaise, douleur dans la
- * poitrine, souffle anormal » : écran d'arrêt tout de suite, alerte au coach, séance arrêtée ; la puce « Poitrine » et
+ * probables (exercice en cours, profil santé) passent en premier. En tête, le bouton rouge « Urgence : malaise, douleur
+ * dans la poitrine, souffle anormal » : écran d'arrêt tout de suite, alerte au coach, séance arrêtée (« J'ai appuyé par
+ * erreur », en bas de l'écran d'arrêt, la retire après une question : NE-02) ; la puce « Poitrine » et
  * une note qui décrit un signe grave suivent le même chemin. Douleur forte (`E.isSeverePain` : 8/10 ou plus, ou signe
  * de blessure dans la note) : « Arrêter la séance », sans exercice de remplacement ; l'écran de séance passe seul à
  * « Séance arrêtée ».
  * `onStop` : venu de « Arrêter là › J'avais mal » (EQ-13) ; une fois la douleur notée, le résultat propose d'arrêter la
  * séance (raison « douleur » transmise au coach) ou de continuer. Douleur forte et signe grave : le même chemin qu'ailleurs.
  * `onEnd` : « J'ai mal » en pleine séance ; le résultat propose aussi d'arrêter la séance (EN-03), en secondaire.
- * @param {{ onClose: () => void, item: PlanItem|null, me: Client, w: World, plan: TodayPlan, mode: 'demo'|'solo', onStop?: () => void, onEnd?: () => void }} p
+ * `withdrawn` : rouverte après « J'ai appuyé par erreur » sur l'écran d'urgence (NE-02) : la phrase du retrait.
+ * @param {{ onClose: () => void, item: PlanItem|null, me: Client, w: World, plan: TodayPlan, mode: 'demo'|'solo', onStop?: () => void, onEnd?: () => void, withdrawn?: string }} p
  */
-export function PainSheet({ onClose, item, me, w, plan, mode, onStop, onEnd }) {
+export function PainSheet({ onClose, item, me, w, plan, mode, onStop, onEnd, withdrawn }) {
   const toast = useToast();
   const stop = useStopScreen();
   const coach = mode === "demo" ? w.coach : null;
@@ -329,11 +332,15 @@ export function PainSheet({ onClose, item, me, w, plan, mode, onStop, onEnd }) {
   /**
    * Écran d'arrêt d'abord, puis l'alerte (séance arrêtée). La feuille se ferme : l'écran de séance montre ensuite
    * « Séance arrêtée ». @param {import("../../ui/screen.js").StopKind} kind @param {import("../../ui/screen.js").StopKind} screen @param {string} [text]
+   * @param {boolean} [button] le bouton rouge (« J'ai appuyé par erreur » possible sur l'écran d'urgence)
    */
-  const raise = (kind, screen, text) => {
+  const raise = (kind, screen, text, button = false) => {
     const at = Date.now();
-    stop(screen);
-    store.update("Alerte signalée", x => alertWorld(x, { clientId: me.id, kind, note: text, logId: plan.log ? plan.log.id : undefined }, at), { undoable: false });
+    const logId = plan.log ? plan.log.id : undefined;
+    const id = `alert_${me.id}_${at.toString(36)}`;
+    // Bouton rouge : « J'ai appuyé par erreur » en bas de l'écran d'urgence (NE-02).
+    stop(screen, "seance", button ? { onMistake: undoPress({ me, id, logId, coach: coach ? coach.firstName : null, reach, toast }), note: MISTAKE_NOTE } : undefined);
+    store.update("Alerte signalée", x => alertWorld(x, { clientId: me.id, kind, note: text, logId, id, source: button ? "bouton" : undefined }, at), { undoable: false });
     onClose();
   };
   const send = () => {
@@ -366,7 +373,8 @@ export function PainSheet({ onClose, item, me, w, plan, mode, onStop, onEnd }) {
   return html`<${Sheet} open=${true} onClose=${onClose} title="J'ai mal"
     footer=${html`<${Button} kind="secondary" onClick=${onClose}>Annuler<//><${Button} icon=${stopBtn ? "shield-alert" : "check"} kind=${stopBtn ? "danger" : "primary"} class=${stopBtn ? "sa-alert-go" : undefined} disabled=${!stopBtn && (!zone || score === null)} onClick=${send}>${danger ? "Arrêter et signaler" : severe ? "Arrêter la séance" : "Signaler"}<//>`}>
     <div class="stack" style="--gap:16px">
-      <button type="button" class="btn danger block sa-alert-btn" onClick=${() => raise("malaise", "autre")}>
+      ${withdrawn && html`<${Notice} tone="info" icon="undo-2">${withdrawn} Si tu as mal quelque part, dis-le ici.<//>`}
+      <button type="button" class="btn danger block sa-alert-btn" onClick=${() => raise("malaise", "autre", undefined, true)}>
         <${Icon} name="shield-alert" /><span>${ALERT_BUTTON}</span>
       </button>
       <div>

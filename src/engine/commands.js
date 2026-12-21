@@ -7,7 +7,7 @@
  */
 import { getExercise, EQUIPMENT } from "../domain/exercises.js";
 import { isZone, isCareZone } from "../domain/zones.js";
-import { HEALTH_IDS, isFlagged, clearanceIds, needsClearance } from "../domain/health.js";
+import { HEALTH_IDS, isFlagged, clearanceIds, needsClearance, talkIds, talkPending } from "../domain/health.js";
 import { parseMeal } from "../domain/nutrition.js";
 import { cloneForClient, repairProgram, diffPrograms, findItem, mergeCopyDetail } from "../domain/program.js";
 import { getTemplate } from "../domain/templates.js";
@@ -30,7 +30,7 @@ import {
 } from "./util.js";
 import { laSeance, effortWordLow } from "./words.js";
 import { arr, newId, addMessage, decisionOf, patchDecision } from "./ops.js";
-import { ALERT_LABELS, alertsOf, activeAlertsOf, alertEventText, isAlertKind, physicalAlert, withdrawable, withdrawEventText } from "./alerts.js";
+import { ALERT_LABELS, alertsOf, activeAlertsOf, alertEventText, isAlertKind, physicalAlert, withdrawable, withdrawEventText, pressedByMistake, mistakeEventText, clearanceWait } from "./alerts.js";
 import { invitedPhone } from "./reach.js";
 import { recordsOfSets, recordsSentence } from "./records.js";
 import { pauseStart, pausesOf, offIn, breaksOf, MAX_BREAKS, dueSuspended, pauseEventText, pauseDateText, resumeEventText } from "./pause.js";
@@ -778,7 +778,7 @@ export const reportAlert = cmd((w, a, now) => {
   if (!c || !isAlertKind(a.kind)) return w;
   if (a.logId !== undefined && a.logId !== null && typeof a.logId !== "string") return w;
   if (a.note !== undefined && a.note !== null && typeof a.note !== "string") return w;
-  if (a.source !== undefined && a.source !== null && a.source !== "texte") return w;
+  if (a.source !== undefined && a.source !== null && a.source !== "texte" && a.source !== "bouton") return w;
   if (a.msgId !== undefined && a.msgId !== null && typeof a.msgId !== "string") return w;
   const note = cleanText(a.note, 500);
   const today = todayOf(c, now);
@@ -792,7 +792,7 @@ export const reportAlert = cmd((w, a, now) => {
   const alert = { id, at: now, kind: a.kind };
   if (note) alert.note = note;
   if (logId) alert.logId = logId;
-  if (a.source === "texte") alert.source = "texte";
+  if (a.source === "texte" || a.source === "bouton") alert.source = a.source;
   // Le message de l'élève qui a levé l'alerte : la carte Sécurité le porte (il ne refait pas une carte « Question »).
   if (typeof a.msgId === "string" && arr(w.messages).some(m => m && m.id === a.msgId && m.clientId === c.id && m.from === "eleve")) alert.msgId = a.msgId;
   let n = setDay(w, c.id, today, d => ({ ...d, alerts: [...alertsOf(d), alert] }));
@@ -804,19 +804,36 @@ export const reportAlert = cmd((w, a, now) => {
 });
 
 /**
- * L'élève retire une alerte ÉCRITE d'aujourd'hui (« ce n'était pas un signe grave chez moi ») : elle ne bloque plus
- * la journée et sa carte Sécurité s'efface ; l'alerte reste datée dans l'historique et le fil garde son message,
- * l'événement de l'alerte et celui du retrait. Le bouton rouge et les idées noires ne se retirent pas (`withdrawable`).
+ * L'élève retire une alerte d'aujourd'hui : elle ne bloque plus la journée, sa carte Sécurité s'efface et elle ne
+ * demande plus de feu vert (`clearanceWait`) ; l'alerte reste datée dans l'historique (`withdrawnAt`) et le fil garde
+ * l'événement de l'alerte et celui du retrait. Deux cas, le même retrait :
+ * - alerte ÉCRITE (« ce n'était pas un signe grave chez moi », `withdrawable`) : son message reste dans le fil ;
+ * - bouton d'urgence touché par erreur (`mistake: true`, depuis l'écran d'urgence seulement, `pressedByMistake`) : la
+ *   séance que l'alerte venait d'arrêter reprend telle qu'elle était (séries gardées, rien de réécrit).
+ * Jamais les idées noires, ni une alerte d'un autre jour.
  */
 export const withdrawAlert = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
   if (!c || typeof a.id !== "string") return w;
   const today = todayOf(c, now);
   const al = alertsOf(daysOf(w, c.id)[today]).find(x => x.id === a.id);
-  if (!al || !withdrawable(al) || al.at > now) return w;
-  const n = setDay(w, c.id, today, d => ({ ...d, alerts: alertsOf(d).map(x => (x.id === al.id ? { ...x, withdrawnAt: now } : x)) }));
+  const mistake = a.mistake === true;
+  if (!al || al.at > now || !(mistake ? pressedByMistake(al) : withdrawable(al))) return w;
+  let n = setDay(w, c.id, today, d => ({ ...d, alerts: alertsOf(d).map(x => (x.id === al.id ? { ...x, withdrawnAt: now } : x)) }));
+  // Bouton touché par erreur en pleine séance : la séance arrêtée par CETTE alerte reprend, si aucune autre n'est ouverte.
+  let resumed = false;
+  if (mistake && al.logId && !findOpen(n, c, now)) {
+    const days = daysOf(n, c.id);
+    const date = [today, shift(today, -1)].find(k => logsOf(days[k]).some(l => l.id === al.logId));
+    const log = date ? logsOf(days[date]).find(l => l.id === al.logId) : null;
+    if (date && log && log.status === "abandonnee" && log.stopReason === al.kind && log.endedAt === Math.max(al.at, log.startedAt || al.at) && now - (log.startedAt || 0) < LIVE_MS) {
+      n = setLog(n, c.id, date, log.id, l => { const { endedAt, stopReason, ...rest } = l; return { ...rest, status: "en_cours" }; });
+      resumed = true;
+    }
+  }
   if (!coachName(n)) return n;
-  return addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: withdrawEventText(c.firstName || "ton élève"), ref: { type: "alerte", id: al.id, label: ALERT_LABELS[al.kind] } }, now);
+  const text = mistake ? mistakeEventText(c.firstName || "ton élève", resumed) : withdrawEventText(c.firstName || "ton élève");
+  return addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text, ref: { type: "alerte", id: al.id, label: ALERT_LABELS[al.kind] } }, now);
 });
 
 /* ================= Élève : séries hors programme ================= */
@@ -1214,14 +1231,18 @@ export const coachViewed = cmd((w, a, now) => {
 });
 
 /**
- * Questionnaire santé : `{ clientId, answers: {id: bool} (les 7), unsure?: string[] }`. `unsure` : questions répondues
- * « je ne sais pas », enregistrées « oui » (une question à « non » ou inconnue y est ignorée). Le feu vert d'un médecin
- * déjà donné reste s'il couvre encore toutes les questions du feu vert à « oui » ; un nouveau « oui » le redemande.
+ * Questionnaire santé : `{ clientId, answers: {id: bool} (les 7), unsure?: string[], whereUnsure?: boolean }`.
+ * `unsure` : questions répondues « je ne sais pas », enregistrées « oui » (une question à « non » ou inconnue y est
+ * ignorée). `whereUnsure` : « je ne sais pas où » sous les os et articulations (gardé tel quel s'il n'est pas donné ;
+ * seulement avec un « oui » à cette question). Le feu vert d'un médecin déjà déclaré garde sa date (il couvre les signes
+ * graves signalés avant lui) et les questions qu'il couvrait et qui restent à « oui » ; un nouveau « oui » le redemande.
+ * « J'en ai parlé » (`talked`) suit la même règle.
  */
 export const answerHealth = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
   if (!c || !a.answers || typeof a.answers !== "object") return w;
   if (a.unsure !== undefined && !Array.isArray(a.unsure)) return w;
+  if (a.whereUnsure !== undefined && typeof a.whereUnsure !== "boolean") return w;
   /** @type {Record<string, boolean>} */
   const answers = {};
   for (const id of HEALTH_IDS) { if (typeof a.answers[id] !== "boolean") return w; answers[id] = a.answers[id]; }
@@ -1235,8 +1256,15 @@ export const answerHealth = cmd((w, a, now) => {
     // Le coach a déjà vu ces réponses : son « avis médical vu » reste, sauf si un nouveau « oui » apparaît.
     const before = x.health && x.health.answers ? x.health.answers : {};
     if (x.health && x.health.coachAck && !HEALTH_IDS.some(id => answers[id] === true && before[id] !== true)) h.coachAck = x.health.coachAck;
+    // « Je ne sais pas où » : seulement sous un « oui » aux os et articulations.
+    const where = a.whereUnsure === undefined ? !!(x.health && x.health.whereUnsure) : a.whereUnsure;
+    if (where && answers.os_articulations === true) h.whereUnsure = true;
+    // Feu vert et « J'en ai parlé » déjà donnés : leur date reste ; ils couvrent encore les « oui » d'avant qui restent.
+    const still = new Set([...clearanceIds(h), ...talkIds(h)]);
     const was = x.health && x.health.cleared;
-    if (was && clearanceIds(h).length && !needsClearance({ answers, cleared: was })) h.cleared = was;
+    if (was && isNum(was.at)) h.cleared = { at: was.at, by: was.by, ids: arr(was.ids).filter(id => still.has(id)) };
+    const said = x.health && x.health.talked;
+    if (said && isNum(said.at)) { const ids = arr(said.ids).filter(id => still.has(id)); if (ids.length) h.talked = { at: said.at, ids }; }
     return { ...x, health: h };
   });
 });
@@ -1247,25 +1275,58 @@ export const ackHealth = cmd((w, a, now) => {
   return setClient(w, c.id, x => ({ ...x, health: { ...x.health, coachAck: now } }));
 });
 
-/** Événement du fil : feu vert d'un médecin déclaré par l'élève, ou noté par le coach. @param {'eleve'|'coach'} by @param {string} first @param {string} coach */
-export const clearanceEventText = (by, first, coach) => (by === "coach"
-  ? `Feu vert médical de ${first} noté par ${coach} : séances normales à partir de maintenant.`
-  : `${first} a eu le feu vert d'un médecin : séances normales à partir de maintenant.`);
+/**
+ * Événement du fil : feu vert d'un médecin déclaré par l'élève, ou noté par le coach. `tomorrow` : déclaré le jour
+ * d'un signe grave (la journée reste au repos) : séances normales à partir de demain.
+ * @param {'eleve'|'coach'} by @param {string} first @param {string} coach @param {boolean} [tomorrow]
+ */
+export const clearanceEventText = (by, first, coach, tomorrow = false) => {
+  const when = tomorrow ? "demain" : "maintenant";
+  return by === "coach"
+    ? `Feu vert médical de ${first} noté par ${coach} : séances normales à partir de ${when}.`
+    : `${first} a eu le feu vert d'un médecin : séances normales à partir de ${when}.`;
+};
+
+/** Aujourd'hui, la journée est-elle au repos après un signe grave (alerte physique active) ? @param {World} w @param {Client} c @param {number} now */
+export const stoppedToday = (w, c, now) => activeAlertsOf(daysOf(w, c.id)[todayOf(c, now)]).some(x => physicalAlert(x.kind));
 
 /**
- * Feu vert d'un médecin (questions du feu vert à « oui » : `needsClearance`) : `{ clientId, by: 'eleve'|'coach' }`.
- * Daté, avec les questions qu'il couvre ; les séances redeviennent normales. Avec un coach : événement dans le fil.
- * Rien à couvrir (aucun « oui » du feu vert, ou déjà couvert) : même monde.
+ * Feu vert d'un médecin (`clearanceWait` : questions du feu vert à « oui », ou signe grave signalé depuis le dernier
+ * feu vert) : `{ clientId, by: 'eleve'|'coach' }`. Daté (il couvre les signes graves signalés avant lui), avec les
+ * questions qu'il couvre (celles du feu vert, et « en parler avant » : un médecin a été vu) ; les séances redeviennent
+ * normales (le jour d'un signe grave, à partir de demain : la journée reste au repos). Avec un coach : événement dans
+ * le fil. Rien n'attend de feu vert : même monde.
  */
 export const clearHealth = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
-  if (!c || (a.by !== "eleve" && a.by !== "coach") || !needsClearance(c.health)) return w;
+  if (!c || (a.by !== "eleve" && a.by !== "coach") || !clearanceWait(c, daysOf(w, c.id))) return w;
   if (a.by === "coach" && !w.coach) return w;
-  const ids = clearanceIds(c.health);
-  const n = setClient(w, c.id, x => ({ ...x, health: { ...x.health, cleared: { at: now, by: a.by, ids } } }));
+  const ids = [...clearanceIds(c.health), ...talkIds(c.health)];
+  /** @type {import("../lib/types.js").Health} */
+  const base = c.health || { answers: {}, date: "", flagged: false, zones: [] };
+  const n = setClient(w, c.id, x => ({ ...x, health: { ...(x.health || base), cleared: { at: now, by: a.by, ids } } }));
   const coach = coachName(n);
   if (!coach) return n;
-  return addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: clearanceEventText(a.by, c.firstName || "Ton élève", coach) }, now);
+  return addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: clearanceEventText(a.by, c.firstName || "Ton élève", coach, stoppedToday(n, c, now)) }, now);
+});
+
+/** Événement du fil : l'élève dit en avoir parlé à un professionnel de santé. @param {string} first */
+export const talkEventText = first => `${first} dit en avoir parlé à un professionnel de santé (questionnaire santé).`;
+
+/**
+ * « J'en ai parlé » (EN-09) : l'élève dit avoir parlé à un professionnel de santé de ce que le questionnaire demande
+ * d'aborder avant de commencer (grossesse, autre raison : `talkPending`) : `{ clientId }`. Daté, avec les questions
+ * qu'il couvre ; le rappel d'Aujourd'hui et d'avant la séance s'efface. Ne couvre jamais le feu vert d'un médecin.
+ * Avec un coach : événement dans le fil. Rien à couvrir : même monde.
+ */
+export const talkHealth = cmd((w, a, now) => {
+  const c = clientOf(w, a.clientId);
+  if (!c || !c.health || !talkPending(c.health).length) return w;
+  const said = c.health.talked;
+  const ids = [...new Set([...(said ? arr(said.ids) : []), ...talkIds(c.health)])];
+  const n = setClient(w, c.id, x => ({ ...x, health: { ...x.health, talked: { at: now, ids } } }));
+  if (!coachName(n)) return n;
+  return addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: talkEventText(c.firstName || "Ton élève") }, now);
 });
 
 export const addZone = cmd((w, a, now) => {
@@ -1276,7 +1337,8 @@ export const addZone = cmd((w, a, now) => {
   const z = { zone: a.zone, since: todayOf(c, now) };
   const note = clean(a.note, 200);
   if (note) z.note = note;
-  return setClient(w, c.id, x => ({ ...x, health: { ...(x.health || { answers: {}, date: "", flagged: false }), zones: [...zones, z] } }));
+  // Une zone choisie répond à « Où ? » : plus de « je ne sais pas où » (NC-02).
+  return setClient(w, c.id, x => { const { whereUnsure, ...h } = x.health || { answers: {}, date: "", flagged: false, zones: [] }; return { ...x, health: { ...h, zones: [...zones, z] } }; });
 });
 
 export const removeZone = cmd((w, a) => {
@@ -2053,6 +2115,8 @@ export function soloWorldFrom(world, clientId, now) {
   const h = c.health || { answers: {}, date: "", flagged: false, zones: [] };
   /** @type {any} */
   const health = { answers: { ...(h.answers || {}) }, date: h.date || "", flagged: !!h.flagged, zones: arr(h.zones).map(z => ({ ...z })) };
+  // Ce que l'élève a dit de sa santé la suit (feu vert et sa date, « J'en ai parlé », « je ne sais pas »).
+  for (const k of ["unsure", "cleared", "talked", "whereUnsure"]) if (/** @type {any} */ (h)[k] !== undefined) health[k] = JSON.parse(JSON.stringify(/** @type {any} */ (h)[k]));
   const { lastCoachView, ...consent } = /** @type {any} */ (c.consent || {});
   /** @type {any} */
   const me = {
@@ -2498,7 +2562,7 @@ export function resolveCard(world, cardId, actionId, now, payload) {
 export const COMMANDS = Object.freeze({
   saveReadiness, setSick, answerRecovery, startSession, logSet, logSets, updateSet, removeSet, substituteItem, reportPain, finishSession,
   abandonSession, logWeight, logMeal, removeMeal, setHabit, logCycle, setCycleSettings, sendMessage, react, unreact, markSeen,
-  submitCheckin, validateCheckin, setConsent, coachViewed, answerHealth, ackHealth, clearHealth, addZone, removeZone, acceptInvite, clearCycleDays,
+  submitCheckin, validateCheckin, setConsent, coachViewed, answerHealth, ackHealth, clearHealth, talkHealth, addZone, removeZone, acceptInvite, clearCycleDays,
   logFreeSet, removeFreeSet,
   approveDecision, refuseDecision, undoDecision, cardDone, cardLater, assignProgram, propagateTemplate, updateProgram,
   markPaid, addPayment, setBilling, renewForfait, addNote, removeNote, setClientStatus, updateClient, addClient, logSessionForClient,

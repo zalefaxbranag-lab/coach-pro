@@ -4262,7 +4262,7 @@ J("E45", "élève", "Élève invitée par lien (rien ne part chez le coach) : do
   await s.step("malaise (bouton rouge) : « Séance arrêtée », « cette alerte ne part pas de ce téléphone », jamais « Alerte envoyée »", async () => {
     await s.tap(/^J'ai mal$/);
     const k = await s.sheetOpen(/^J'ai mal$/);
-    await s.tap(/^Malaise, douleur dans la poitrine/, k);
+    await s.tap(/^Urgence\s*:\s*malaise, douleur dans la poitrine/, k);
     const stop = s.page.locator(".stop[role=alertdialog]");
     await stop.waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("pas d'écran d'arrêt après le bouton rouge"); });
     await s.tap(/^J'ai compris$/, stop);
@@ -5505,7 +5505,7 @@ J("E59", "élève", "Novice qui ne sait pas pour son genou : séance découverte
     await s.tap(/^Arrêter la séance$/);
     await s.see(/Séance arrêtée en route/);
   });
-  await s.step("fil : « j'ai peur de mal faire » rassure sans le 15 ; « mon genou gonfle » garde le repère médecin et le 15", async () => {
+  await s.step("fil : « j'ai peur de mal faire » rassure sans le 15 ; « mon genou gonfle » garde le repère médecin, sans le 15 (NE-08)", async () => {
     const note = () => s.page.locator(".sb-composer-note").evaluateAll(els => els.filter(e => e.checkVisibility()).map(e => /** @type {HTMLElement} */ (e).innerText.replace(/\s+/g, " ")).join(" | "));
     const call15 = () => s.page.locator('a[href="tel:15"]').evaluateAll(els => els.filter(e => e.checkVisibility()).length);
     await s.tap(/^Léa(?:\W|$)/);
@@ -5523,7 +5523,7 @@ J("E59", "élève", "Novice qui ne sait pas pour son genou : séance découverte
     await s.see(pain);
     await s.page.waitForTimeout(400);
     const said = await note();
-    ok(/médecin/.test(said) && (await call15()) > 0, `après « mon genou gonfle » : ${said || "(rien)"} (liens 15 : ${await call15()})`);
+    ok(/médecin/.test(said) && /Ce qui doit t'alerter/.test(said) && !(await call15()), `après « mon genou gonfle » : ${said || "(rien)"} (liens 15 : ${await call15()})`);
   });
 });
 

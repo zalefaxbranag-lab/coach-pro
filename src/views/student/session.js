@@ -22,7 +22,7 @@ import { targetText, prescText, kitWords, focusOf, noSessionYet, sessionEyebrow,
 import { Running } from "./session-run.js";
 import { HowToSheet, WordsSheet, KitSheet } from "./session-sheets.js";
 import { Congrats, DoneToday, StoppedToday } from "./session-end.js";
-import { ClearanceNotice } from "./clearance.js";
+import { ClearanceNotice, TalkNotice } from "./clearance.js";
 import { coachReceives, notReceivedLine } from "./coach-reach.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
@@ -224,6 +224,7 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
           ${plan.mode === "normale" && readinessDone && html`<div class="sa-mode ok"><${Status} tone="ok" label="Séance normale" /><span class="small">${plan.modeWhy}</span></div>`}
           ${canOverride && html`<${Button} kind="secondary" size="s" icon="zap" onClick=${() => setOverride("normale")}>Faire la séance normale quand même<//>`}
           ${plan.clearance && html`<${ClearanceNotice} me=${me} coach=${coach && mode === "demo" ? coach.firstName : null} compact=${true} />`}
+          ${plan.talk && html`<${TalkNotice} me=${me} coach=${coach && mode === "demo" ? coach.firstName : null} compact=${true} />`}
           ${override && html`<${Notice} tone="info" title="Séance normale, comme tu l'as choisi">Écoute tes sensations : tu peux alléger à tout moment.<//>`}
           ${!readinessDone && !plan.sick && html`<${Notice} tone="info" icon="activity" title="Ta forme du jour adapte la séance"
               action=${html`<${Button} kind="soft" size="s" icon="activity" onClick=${() => nav.go(`${base}/forme`)}>Remplir ma forme (20 s)<//>`}>

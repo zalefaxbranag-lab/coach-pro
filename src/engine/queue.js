@@ -21,8 +21,8 @@ import { arr } from "./ops.js";
 import { freshCheckin, decisionTitle, deloadWeek } from "./checkin.js";
 import { bilansReviewMinutes } from "./autopilot.js";
 import { recordsOfDay, recordsWord, recordsSentence, recordsList } from "./records.js";
-import { activeAlertsOf, alertTitle, alertWhy } from "./alerts.js";
-import { HEALTH_IDS, HEALTH_SHORT, needsClearance } from "../domain/health.js";
+import { activeAlertsOf, alertTitle, alertWhy, clearanceWait } from "./alerts.js";
+import { HEALTH_IDS, HEALTH_SHORT } from "../domain/health.js";
 import { forfaitUsage, forfaitUsedText, forfaitEndFor } from "./forfait.js";
 import { fmtShort } from "../lib/dates.js";
 import { resumedOn } from "./pause.js";
@@ -170,7 +170,8 @@ function cardsFor(world, c, now, msgsBy) {
     const unsure = new Set(arr(c.health.unsure));
     const yes = HEALTH_IDS.filter(id => c.health && c.health.answers && c.health.answers[id] === true).map(id => `${HEALTH_SHORT[id]}${unsure.has(id) ? " (ne sait pas)" : ""}`);
     const t = c.invite && isNum(c.invite.joinedAt) && dayKeyOf(c.invite.joinedAt, tz) === c.health.date ? c.invite.joinedAt : at(c.health.date || today, 9, 0, tz);
-    const wait = needsClearance(c.health)
+    // Feu vert attendu : la règle unique du moteur (questionnaire et signe grave signalé, NE-01).
+    const wait = clearanceWait(c, days)
       ? "En attendant le feu vert d'un médecin, ses séances restent douces (marche et mobilité, sans charge) ; note-le dans sa fiche quand il arrive."
       : "Ses séances ne sont pas bloquées : son app lui a donné un conseil pour chaque « oui ».";
     out.push(card(c, "securite", `c-sec-health-${c.id}-${c.health.date}`, `${first} a répondu « oui » au questionnaire santé`,

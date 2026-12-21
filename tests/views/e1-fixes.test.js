@@ -215,7 +215,8 @@ test("malaise (K1) : alerte et séance arrêtée, jamais une douleur de zone ni 
   assert.equal(after.agenda.today.alert, true, "l'agenda du jour le sait");
   assert.equal(E.canStartSession(w, "julie", NOW + 70_000).ok, false, "pas d'autre séance aujourd'hui");
   assert.ok(w.messages.some((/** @type {any} */ m) => m.ref && m.ref.type === "alerte"), "le coach a l'alerte dans le fil");
-  assert.equal(ALERT_BUTTON, "Malaise, douleur dans la poitrine, souffle anormal");
+  // « Urgence » d'abord (NE-02) : le bouton dit ce qu'il déclenche.
+  assert.equal(ALERT_BUTTON, "Urgence\u00a0: malaise, douleur dans la poitrine, souffle anormal");
 });
 
 // La ligne « Alerte envoyée à Léa » vient de `alertLine` (coach-reach.js), vraie seulement si le coach la reçoit

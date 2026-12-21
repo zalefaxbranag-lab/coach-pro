@@ -5,9 +5,11 @@
  * consentement « forme » (c'est l'élève qui appuie sur le bouton qui prévient son coach).
  */
 import { isNum } from "./util.js";
+import { needsClearance, clearanceIds } from "../domain/health.js";
 
 /** @typedef {import("../lib/types.js").Day} Day */
 /** @typedef {import("../lib/types.js").Alert} Alert */
+/** @typedef {import("../lib/types.js").Client} Client */
 /** @typedef {Alert["kind"]} AlertKind */
 
 /** Catégories (les mêmes que `DangerKind` de src/ai/safety.js). */
@@ -44,13 +46,28 @@ export const activeAlertsOf = day => alertsOf(day).filter(a => !isNum(a.withdraw
  * L'élève peut-il retirer cette alerte (« ce n'était pas un signe chez moi ») ? Seulement une alerte levée par un
  * TEXTE (la détection lit les mots, pas l'intention : « j'ai peur de faire un malaise », « ma mère a fait un
  * malaise »), pour un signe physique (jamais les idées noires), pas encore retirée. Le bouton rouge, lui, ne se
- * retire pas.
+ * retire que par « J'ai appuyé par erreur », sur l'écran d'urgence qu'il vient d'ouvrir (`pressedByMistake`).
  * @param {Alert|null|undefined} a
  */
 export const withdrawable = a => !!a && a.source === "texte" && physicalAlert(a.kind) && !isNum(a.withdrawnAt);
 
+/**
+ * Bouton d'urgence touché par erreur (NE-02) : une alerte du bouton rouge de « J'ai mal » (`source: "bouton"` ; ni un
+ * texte, ni « Poitrine » choisie puis « Signaler »), pour un signe physique, pas encore retirée. Le même retrait que l'alerte écrite (`withdrawAlert`), demandé depuis l'écran d'urgence seulement,
+ * après « Pas de malaise, pas de douleur dans la poitrine, pas de souffle anormal ? ».
+ * @param {Alert|null|undefined} a
+ */
+export const pressedByMistake = a => !!a && a.source === "bouton" && physicalAlert(a.kind) && !isNum(a.withdrawnAt);
+
 /** Événement du fil quand l'élève retire une alerte écrite (vu par l'élève et par le coach). @param {string} first */
 export const withdrawEventText = first => `Alerte retirée par ${first} : « Ce n'était pas un signe grave chez moi. » Son message reste dans le fil.`;
+
+/**
+ * Événement du fil quand l'élève a touché le bouton d'urgence par erreur. @param {string} first
+ * @param {boolean} resumed la séance arrêtée par l'alerte reprend
+ */
+export const mistakeEventText = (first, resumed) =>
+  `Alerte retirée par ${first} : bouton d'urgence touché par erreur, sans malaise, ni douleur dans la poitrine, ni souffle anormal.${resumed ? " La séance reprend." : ""}`;
 
 /**
  * Événement du fil (vu par l'élève et par le coach) : « Malaise signalé pendant la séance : séance arrêtée. Alerte
@@ -68,6 +85,8 @@ export function alertEventText(kind, during, coach, first, note, reached = true)
 
 /** Titre de la carte Sécurité : « Julie a signalé un malaise ». @param {AlertKind} kind @param {string} first */
 export const alertTitle = (kind, first) => `${first} a signalé ${WHAT[kind]}`;
+/** Ce qui a été signalé : « un malaise », « une douleur à la poitrine ». @param {AlertKind} kind */
+export const alertWhat = kind => WHAT[kind] || WHAT.autre;
 
 /**
  * Pourquoi de la carte : ce qui s'est passé, ce que l'élève a vu, quoi faire.
@@ -90,3 +109,43 @@ export function alertWhy(kind, when, stopped, first, note) {
 export const alertTodayWhy = kind => (physicalAlert(kind)
   ? "Séance arrêtée : pas d'autre séance aujourd'hui. Avant de reprendre, demande l'avis d'un médecin."
   : "Pas de séance à faire aujourd'hui. Si tu veux parler à quelqu'un, le 3114 répond 24 h/24, gratuitement.");
+
+/* ================= Feu vert d'un médecin : une seule règle (NE-01) ================= */
+
+/** @typedef {{ id:string, date:string, at:number, kind:AlertKind }} AlertRef */
+
+/**
+ * Signes graves physiques encore actifs du journal (poitrine, malaise, souffle, autre signe ; jamais les idées noires,
+ * ni une alerte retirée), du plus ancien au plus récent. @param {Record<string, Day>|null|undefined} days
+ * @returns {AlertRef[]}
+ */
+export function physicalAlertsOf(days) {
+  /** @type {AlertRef[]} */
+  const out = [];
+  for (const [date, d] of Object.entries(days || {})) {
+    for (const a of activeAlertsOf(d)) if (physicalAlert(a.kind)) out.push({ id: a.id, date, at: a.at, kind: a.kind });
+  }
+  return out.sort((a, b) => a.at - b.at);
+}
+
+/**
+ * Feu vert d'un médecin attendu : la règle entière, déduite des données sans drapeau à part, et lue partout (séance
+ * douce du moteur, carte d'Aujourd'hui et d'avant la séance, Moi › Santé, fiche du coach, « J'ai eu le feu vert ») :
+ * - questionnaire : un « oui » (ou « je ne sais pas ») à l'avis du médecin, à la poitrine ou au malaise que le dernier
+ *   feu vert ne couvre pas (`needsClearance`) ;
+ * - signe grave signalé (séance, forme du jour, fil, note) : une alerte physique du journal, non retirée, plus récente
+ *   que le dernier feu vert déclaré (`health.cleared.at`). Une alerte retirée (« Ce n'était pas un signe chez moi »,
+ *   « J'ai appuyé par erreur ») ne compte pas.
+ * Le jour même d'une alerte, la journée reste au repos (agenda, `canStartSession`) ; la règle vaut les jours suivants.
+ * `ids` : questions du feu vert à « oui » (toutes, pour les dire) ; `alert` : le signe grave le plus récent non couvert.
+ * null : rien n'attend de feu vert.
+ * @param {Client|null|undefined} client @param {Record<string, Day>|null|undefined} days
+ * @returns {{ ids: string[], alert: AlertRef|null }|null}
+ */
+export function clearanceWait(client, days) {
+  const h = client && client.health;
+  const ids = needsClearance(h) ? clearanceIds(h) : [];
+  const since = h && h.cleared && isNum(h.cleared.at) ? h.cleared.at : -Infinity;
+  const alert = physicalAlertsOf(days).filter(a => a.at > since).pop() || null;
+  return ids.length || alert ? { ids, alert } : null;
+}

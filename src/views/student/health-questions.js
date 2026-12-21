@@ -3,11 +3,12 @@
    l'accueil solo et l'écran Santé. Une seule page qui défile ; aucune réponse n'est cochée d'avance ; après chaque
    réponse, la question suivante sans réponse vient à l'écran. « Je ne sais pas » compte comme un « oui », par
    prudence (ED-22). Sous un « oui » ou un « je ne sais pas » aux os et articulations : « Où ? », plusieurs zones
-   possibles, qui deviennent des zones à ménager (ED-07). Le résultat dit, sujet par sujet, ce que ça change, sans
-   jamais alarmer : feu vert d'un médecin et séances douces en attendant (ED-01), zones ménagées, à qui en parler. */
+   possibles, qui deviennent des zones à ménager (ED-07), ou « Je ne sais pas où » (séance prudente, NC-02). Le
+   résultat dit, sujet par sujet, ce que ça change vraiment, sans jamais alarmer : feu vert d'un médecin et séances
+   douces en attendant (ED-01), zones ménagées, séance prudente, ou « ta séance ne change pas », à qui en parler. */
 import { html, useRef } from "../../lib/html.js";
-import { HEALTH_QUESTIONS, HEALTH_IDS, UNSURE, isAnswered, healthAdvice, formFlagged } from "../../domain/health.js";
-import { CARE_ZONES, zoneLabel } from "../../domain/zones.js";
+import { HEALTH_QUESTIONS, HEALTH_IDS, UNSURE, WHERE_UNSURE, isAnswered, healthAdvice, formFlagged } from "../../domain/health.js";
+import { CARE_ZONES, zoneLabel, isCareZone } from "../../domain/zones.js";
 import { Chip, Notice } from "../../ui/components.js";
 import { haptic } from "../../lib/haptics.js";
 import { NB } from "./settings-words.js";
@@ -46,19 +47,28 @@ export function bringIntoView(el) {
 }
 
 /**
+ * « Où ? » d'après le formulaire et ce qui est coché dessous (la même règle que `jointWhere` pour la santé
+ * enregistrée) : une zone au moins, « Je ne sais pas où », ou rien ; null si la question des os n'est pas à « oui ».
+ * @param {HealthForm|null|undefined} form @param {string[]} [zones] zones cochées (`WHERE_UNSURE` : « Je ne sais pas où »)
+ * @returns {'zones'|'nsp'|'sans-zone'|null}
+ */
+export function whereOf(form, zones = []) {
+  if (!zonesAsked(form)) return null;
+  if (zones.some(isCareZone)) return "zones";
+  return zones.includes(WHERE_UNSURE) ? "nsp" : "sans-zone";
+}
+
+/**
  * Lignes « ce que ça change » d'un formulaire (ou des réponses enregistrées remises en formulaire) : conseils par
- * sujet, zones choisies, puis ce que le coach en fait. Vide si tout est « non ».
+ * sujet (os et articulations : selon « Où ? »), puis ce que le coach en fait. Vide si tout est « non ».
  * @param {HealthForm|null|undefined} form @param {string|null} coach @param {string[]} [zones]
  */
 export function adviceLines(form, coach, zones = []) {
-  const a = healthAdvice(form, coach);
+  const where = whereOf(form, zones) || "sans-zone";
+  const names = zones.filter(isCareZone).map(id => zoneLabel(id).toLowerCase());
+  const a = healthAdvice(form, coach, where, names);
   if (!a.yes.length && !a.unsure.length) return [];
   const lines = [...a.lines];
-  if (zones.length && zonesAsked(form)) {
-    const k = lines.findIndex(l => /^Os ou articulation/.test(l));
-    const z = `Zones à ménager${NB}: ${zones.map(id => zoneLabel(id).toLowerCase()).join(", ")}. Tes séances évitent de forcer dessus.`;
-    if (k >= 0) lines[k] = z; else lines.push(z);
-  }
   // « {coach} le verra » seulement s'il reçoit ce qui est noté ici (EQ-15) ; sinon, la phrase honnête.
   const w = store.has() ? store.get() : null;
   if (coach) lines.push(!w || coachReceives(w) ? `${coach} le verra dans ton suivi et adaptera ton programme.` : notReceivedLine(w, coach) || `${coach} le verra dans ton suivi et adaptera ton programme.`);
@@ -104,11 +114,13 @@ export function HealthQuestions({ form, onChange, coach, okText, idPrefix = "hq"
     // Après le rendu : la prochaine question sans réponse, ou le résultat.
     show(nextId ? `[data-q="${nextId}"]` : ".sc-hq-result");
   };
-  /** @param {string} z */
+  /** « Je ne sais pas où » et les zones s'excluent : choisir l'un retire l'autre (le résultat dit aussitôt ce que
+   * la séance fait). @param {string} z */
   const toggleZone = z => {
     if (!onZones) return;
     haptic("tick");
-    onZones(zones.includes(z) ? zones.filter(x => x !== z) : [...zones, z]);
+    if (z === WHERE_UNSURE) onZones(zones.includes(z) ? [] : [WHERE_UNSURE]);
+    else onZones(zones.includes(z) ? zones.filter(x => x !== z) : [...zones.filter(x => x !== WHERE_UNSURE), z]);
   };
   return html`<div class="sc-hq-list" ref=${root}>
     ${HEALTH_QUESTIONS.map((q, i) => {
@@ -128,9 +140,10 @@ export function HealthQuestions({ form, onChange, coach, okText, idPrefix = "hq"
             aria-pressed=${String(v === c.v)} onClick=${() => answer(q.id, c.v)}>${c.label}</button>`)}
         </div>
         ${where && html`<div class="sc-hq-where" data-zones=${idPrefix}>
-          <div class="sc-hq-where-t">Où${NB}? <span class="muted">Plusieurs choix possibles, ou aucun</span></div>
+          <div class="sc-hq-where-t">Où${NB}? <span class="muted">Plusieurs choix possibles</span></div>
           <div class="sc-chip-wrap" role="group" aria-label="Zones à ménager">
             ${CARE_ZONES.map(z => html`<${Chip} key=${z.id} pressed=${zones.includes(z.id)} onClick=${() => toggleZone(z.id)}>${z.label}<//>`)}
+            <${Chip} key="nsp" pressed=${zones.includes(WHERE_UNSURE)} onClick=${() => toggleZone(WHERE_UNSURE)}>Je ne sais pas où<//>
           </div>
         </div>`}
       </div>`;
