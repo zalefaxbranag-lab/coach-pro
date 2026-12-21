@@ -8,18 +8,18 @@
 import { html, useState, useMemo, useEffect, useRef } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
-import { fmtLong, fmtDM, dayName, dayShort, weekday, diffDays } from "../../lib/dates.js";
+import { fmtLong, fmtDM, dayName, dayShort, weekday, diffDays, mondayOf } from "../../lib/dates.js";
 import { num, kg as fmtKg, signed, cap, pluralWord } from "../../lib/format.js";
-import { approveDecision, refuseDecision, draftFor, zoneAu, checkinDecisions, freshCheckin, dueOf, todayOf, proposalExpired } from "../../engine/index.js";
+import { approveDecision, refuseDecision, draftFor, zoneAu, checkinDecisions, freshCheckin, dueOf, todayOf, proposalExpired, decisionTitle } from "../../engine/index.js";
 import { Avatar, Badge, AiBadge, Status, Notice, Stat, Button, IconButton, Skeleton } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
 import { detectDangerIn } from "../../ai/safety.js";
 import { FLAGS } from "../../config.js";
 import { fullName } from "./queue-data.js";
-import { answerWord, cut, LEVEL_LABEL, shareableMetrics, prTxt, approvedToast, lightOf, checkinNotes, deNom, keepUnits } from "./queue-logic.js";
+import { answerWord, cut, LEVEL_LABEL, shareableMetrics, prTxt, approvedToast, lightOf, checkinNotes, deNom, keepUnits, openQuestion, bilanLateDays } from "./queue-logic.js";
 import { useCopilot, summaryOr, bilanCard, bilanRequests, readyCopilot, copilotOn, autoBilans, COACH_DANGER_NOTE } from "./queue-ai.js";
-import { useReply } from "./queue-reply.js";
+import { useReply, CardContext } from "./queue-reply.js";
 import { bilanKey } from "./queue-drafts.js";
 import { canRecord } from "./client-voice.js";
 
@@ -29,6 +29,8 @@ import { canRecord } from "./client-voice.js";
 /** @typedef {import("../../lib/types.js").Decision} Decision */
 /** @typedef {import("../../lib/types.js").CheckinMetrics} CheckinMetrics */
 /** @typedef {{kind:'texte', text:string}|{kind:'vocal', blobId:string, sec:number}} CheckinReply */
+/** Réponse à la question restée ouverte, envoyée avec la validation du bilan (CR-03).
+ * @typedef {{ cardId:string, clientId:string, text:string, ai:boolean }} CheckinAnswer */
 /** @typedef {{ key:string, k:string, v:string, delta?:string|null, dir?:'up'|'down'|'flat', good?:boolean|null, sub?:string }} Kpi */
 
 /** Touche de raccourci affichée : ⌘ sur Mac, Ctrl ailleurs. */
@@ -148,15 +150,11 @@ function SummaryBlock({ chk, input, first, blocked, auto }) {
 }
 
 /**
- * Titre d'une proposition au moment où le coach la lit : une semaine allégée prévue pour la semaine en cours (bilan
- * validé en retard) se dit « cette semaine », pas « la semaine prochaine ».
- * @param {Decision} d @param {string} today
+ * Titre d'une proposition : celui du moteur (`E.decisionTitle`), en date absolue pour une semaine allégée
+ * (« Semaine du 21 décembre allégée »), le même dans la réponse préremplie et le reçu de la fiche (CR-07).
+ * @param {Decision} d
  */
-export function proposalTitle(d, today) {
-  const week = d.kind === "semaine_allegee" && d.data && typeof d.data.week === "string" ? d.data.week : "";
-  const since = week ? diffDays(week, today) : -1;
-  return since >= 0 && since <= 6 ? d.title.replace(/la semaine prochaine/, "cette semaine") : d.title;
-}
+export const proposalTitle = d => decisionTitle(d);
 
 /**
  * Une proposition du moteur : titre, raison, règle, puis Approuver / Refuser (un geste) ou son statut. Une semaine
@@ -170,7 +168,7 @@ function ProposalCard({ d, today, onDecide }) {
   const kcal = d.kind === "calories" && isNum(data.from) && isNum(data.to);
   return html`<article class=${`card pad ca-prop${st ? " decided" : ""}`}>
     <div class="between">
-      <h4 class="ca-h4">${proposalTitle(d, today)}</h4>
+      <h4 class="ca-h4">${proposalTitle(d)}</h4>
       ${st && html`<${Status} tone=${st.tone} icon=${st.icon} label=${st.label} />`}
     </div>
     ${kcal && html`<p class="ca-kcal tnum"><span>${num(data.from, 0)}</span><${Icon} name="arrow-right" /><span class="strong">${num(data.to, 0)} kcal</span><span class="muted">par jour</span></p>`}
@@ -187,7 +185,8 @@ function ProposalCard({ d, today, onDecide }) {
 /**
  * Écran d'un bilan.
  * @param {{ w: World, chk: Checkin, client: Client, now: number, flag: {tone:'danger'|'warn', icon:string, label:string}|null,
- *   last: boolean, wide: boolean, focus: boolean, onValidate: (reply: CheckinReply|undefined, ai: boolean) => boolean,
+ *   last: boolean, wide: boolean, focus: boolean,
+ *   onValidate: (reply: CheckinReply|undefined, ai: boolean, answer?: CheckinAnswer) => boolean,
  *   onSkip: () => void, onOpenClient: () => void }} props
  */
 export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, focus, onValidate, onSkip, onOpenClient }) {
@@ -214,19 +213,34 @@ export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, foc
   const draft = useMemo(() => draftFor(w, { type: "bilan", clientId: client.id, ref: { checkinId: chk.id } }, now), [chk.id, decKey]);
   const summaryIn = useMemo(() => bilanRequests(w, chk, client, now).summary, [chk.id, chk.metrics]);
   const headRef = useRef(/** @type {HTMLHeadingElement|null} */ (null));
+  // Question restée ouverte (CR-03) : montrée ici, avec « Répondre aussi à sa question ». La réponse au bilan ne la
+  // ferme jamais ; seule une réponse à la question, envoyée avec la validation, la ferme (comme la carte « Question »).
+  const q = useMemo(() => openQuestion(w, client.id, now), [w, client.id, Math.floor(now / 60000)]);
+  const qDraft = useMemo(() => (q ? draftFor(w, q, now) : ""), [q && q.id]);
+  const [answerQ, setAnswerQ] = useState(false);
+  const answering = !!q && answerQ;
 
   /** @param {{ text?: string, blobId?: string, sec?: number, ai?: boolean }} p */
   const validate = p => {
     /** @type {CheckinReply|undefined} */
     const reply = p.blobId && isNum(p.sec) ? { kind: "vocal", blobId: p.blobId, sec: p.sec } : p.text && p.text.trim() ? { kind: "texte", text: p.text.trim() } : undefined;
-    return onValidate(reply, !!p.ai && !!reply && reply.kind === "texte");
+    const t = answering && q ? qr.text.trim() : "";
+    /** @type {CheckinAnswer|undefined} */
+    const answer = q && t ? { cardId: q.id, clientId: client.id, text: t, ai: qr.ai } : undefined;
+    return onValidate(reply, !!p.ai && !!reply && reply.kind === "texte", answer);
   };
   const r = useReply({
     w, clientId: client.id, now, intent: "bilan", draft, card, aiAllowed: true, sendLabel: "Valider et envoyer",
     onSend: validate, placeholder: `Ta réponse à ${first}…`, rows: 4, voice: true,
     label: `Ta réponse à ${first}`, submit: () => validateNow(), hideDangerNote: blocked, auto, follow: true, ctxKey: decKey, draftKey: bilanKey(chk.id),
   });
-  const validateNow = () => { if (r.busy || r.recording) return; validate({ text: r.text, ai: r.ai }); };
+  // Réponse à la question (même modèle que la carte « Question », brouillon de l'élève repris s'il y en a un).
+  const qr = useReply({
+    w, clientId: client.id, now, intent: "repondre", draft: qDraft, card: q, aiAllowed: true, sendLabel: "Valider et envoyer",
+    onSend: () => false, placeholder: "Ta réponse à sa question…", rows: 3, voice: false, label: `Ta réponse à la question ${deNom(first)}`,
+    submit: () => validateNow(), follow: true, ctxKey: q ? q.id : "",
+  });
+  const validateNow = () => { if (r.busy || r.recording || (answering && qr.busy)) return; validate({ text: r.text, ai: r.ai }); };
   const latest = useRef(validateNow);
   latest.current = validateNow;
 
@@ -255,17 +269,43 @@ export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, foc
   };
 
   const weekTxt = fmtLong(chk.week).replace(/^\S+\s/, "");
-  // Bilan d'une semaine déjà ancienne (le suivant est déjà dû) : on le dit, et on peut l'archiver sans réponse.
+  // Bilan déjà ancien, on le dit (dates absolues) et on peut l'archiver sans réponse : en retard de plus d'une semaine
+  // (même seuil que la file, `isOldBilan`), ou sur une semaine d'il y a deux semaines ou plus (CR-07 : « Semaine du
+  // 7 décembre » lue le 21 décembre).
   const dueDay = dueOf(client, chk.week);
-  const lateDays = diffDays(dueDay, today);
-  const late = lateDays >= 7;
+  const lateDays = bilanLateDays(w, chk, now);
+  const weeksAgo = Math.floor(diffDays(chk.week, mondayOf(today)) / 7);
+  const late = lateDays > 7;
+  const old = late || weeksAgo >= 2;
+  const ago = lateDays > 0 ? ` Bilan attendu le ${fmtDM(dueDay)}, il y a ${lateDays} ${lateDays > 1 ? "jours" : "jour"}.` : "";
   const prs = m.prs || [];
   const pains = (m.pains || []).slice().sort((a, b) => (a.date < b.date ? -1 : 1));
   const scores = answers ? ANSWER_KEYS.map(k => ({ k, v: /** @type {any} */ (answers)[k], a: answerWord(k, /** @type {any} */ (answers)[k]) })).filter(x => x.a) : [];
   const win = answers && typeof answers.win === "string" && answers.win.trim() ? answers.win.trim() : "";
   const hard = answers && typeof answers.hard === "string" && answers.hard.trim() ? answers.hard.trim() : "";
   const hasText = !!r.text.trim();
-  const hint = r.busy ? "Ton copilote écrit…" : hasText ? `Ta réponse part à ${first} avec la validation.` : "Sans réponse : le bilan est simplement validé.";
+  const qText = answering && !!qr.text.trim();
+  const hint = r.busy || (answering && qr.busy) ? "Ton copilote écrit…"
+    : hasText && qText ? `Ta réponse au bilan et ta réponse à sa question partent à ${first} avec la validation.`
+      : qText ? `Ta réponse à sa question part à ${first} avec la validation.`
+        : hasText ? `Ta réponse part à ${first} avec la validation.` : "Sans réponse : le bilan est simplement validé.";
+  // Sa question, en tête de l'étape (CR-03) : « Inès t'a aussi écrit », ses messages, et la réponse si le coach le veut.
+  const question = q && html`<section class="ca-ck-sec ca-mt12" aria-labelledby=${`ck-q-${chk.id}`}>
+    <div class="card pad stack ca-ck-q" style="--gap:10px">
+      <h3 class="ca-ck-q-h" id=${`ck-q-${chk.id}`}><${Icon} name="message-circle" /><span>${q.title.replace(/ t'a /, " t'a aussi ")}</span></h3>
+      <${CardContext} w=${w} card=${q} now=${now} />
+      ${answering
+        ? html`${qr.recording ? null : qr.body}
+          <div class="ca-ck-q-foot">
+            <p class="xs muted">Ta réponse part avec la validation du bilan et ferme sa question.</p>
+            <button type="button" class="ca-link" onClick=${() => { haptic("tap"); setAnswerQ(false); }}>Ne pas répondre maintenant</button>
+          </div>`
+        : html`<div class="ca-ck-q-foot">
+            <${Button} kind="secondary" icon="message-circle" onClick=${() => { haptic("tap"); setAnswerQ(true); }}>Répondre aussi à sa question<//>
+            <p class="xs muted">Sinon, sa question reste dans ta file « À traiter » : la réponse au bilan ne la ferme pas.</p>
+          </div>`}
+    </div>
+  </section>`;
 
   const facts1 = html`
     <section class="ca-ck-sec" aria-labelledby=${`ck-k-${chk.id}`}>
@@ -335,17 +375,18 @@ export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, foc
           <${Avatar} person=${client} size="l" />
           <div class="grow stack" style="--gap:2px">
             <h2 class="h2 clamp1 ca-ck-name" tabindex="-1" ref=${headRef}>${fullName(client)}</h2>
-            <span class="small sub clamp1">Semaine du ${weekTxt} · ${LEVEL_LABEL[client.level] || "Essentiel"}</span>
+            <span class="small sub ca-ck-sub">Semaine du ${weekTxt} · ${LEVEL_LABEL[client.level] || "Essentiel"}</span>
             ${flag && html`<span class="ca-ck-flag-u"><${Status} tone=${flag.tone} icon=${flag.icon} label=${flag.label} /></span>`}
           </div>
           ${flag && html`<span class="ca-ck-flag-s"><${Status} tone=${flag.tone} icon=${flag.icon} label=${flag.label} /></span>`}
           <${IconButton} icon="user" label=${`Ouvrir la fiche ${deNom(first)}`} onClick=${onOpenClient} />
         </header>
         ${blocked && html`<div class="ca-mt12"><${Notice} tone="danger" icon="shield-alert" title="Signe grave dans ses réponses">${COACH_DANGER_NOTE}<//></div>`}
-        ${late && html`<div class="ca-mt12"><${Notice} tone="warn" icon="clock" title=${`En retard : semaine du ${fmtDM(chk.week)}`}
+        ${old && html`<div class="ca-mt12"><${Notice} tone="warn" icon="clock" title=${late ? `En retard : semaine du ${fmtDM(chk.week)}` : `Bilan d'il y a ${weeksAgo} semaines`}
           action=${html`<${Button} kind="secondary" icon="inbox" onClick=${() => { haptic("tap"); onValidate(undefined, false); }}>Archiver sans réponse<//>`}>
-          ${`Bilan attendu le ${fmtDM(dueDay)}, il y a ${lateDays} jours.${open ? " Ses propositions visaient la semaine qui a suivi : vérifie-les avant d'approuver." : ""}`}
+          ${`${late ? "" : `Ce bilan porte sur la semaine du ${weekTxt}.`}${ago}${open ? " Vérifie ses propositions avant d'approuver : elles datent de ce bilan." : ""}`.trim()}
         <//></div>`}
+        ${question}
         <div class="ca-ck-grid">
           <div class="ca-ck-col">${facts1}</div>
           <div class="ca-ck-col">${facts2}</div>
@@ -358,7 +399,7 @@ export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, foc
         <div class="ca-ck-btns">
           ${canRecord() && html`<${IconButton} icon="mic" kind="soft" label=${`Répondre à ${first} par une note vocale`} onClick=${r.startVoice} />`}
           <button type="button" class="btn ghost ca-tap" onClick=${onSkip}>Passer</button>
-          <${Button} kind="primary" size="l" class="ca-ck-go" icon="check" disabled=${r.busy} onClick=${validateNow}>
+          <${Button} kind="primary" size="l" class="ca-ck-go" icon="check" disabled=${r.busy || (answering && qr.busy)} onClick=${validateNow}>
             ${last ? "Valider et terminer" : "Valider et suivant"}
           <//>
           ${wide && html`<span class="ca-kbd" aria-hidden="true"><kbd>${MOD_KEY}</kbd><kbd>Entrée</kbd></span>`}

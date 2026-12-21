@@ -32,10 +32,11 @@ test("file : temps estimé et sous-titre", () => {
   assert.equal(effortLabel(1, 30), "1 sujet · environ 1 min");
   assert.equal(effortLabel(7, 12 * 60), "7 sujets · environ 12 min");
   assert.equal(aboutMinutes(3725), "environ 1 h 03");
-  // Les cartes de bilan sont remplacées par les bilans à valider quand le parcours est en tête.
+  // Les cartes de bilan sont remplacées par les bilans à valider quand le parcours est en tête ;
+  // chaque bilan est un sujet (CR-06) : 1 question + 2 bilans = 3 sujets, comme le badge et les lignes élèves.
   const cards = [mk({ type: "question" }), mk({ type: "bilan", ref: { checkinIds: ["a", "b"] } })];
   const e = effortOf(cards, 2);
-  assert.equal(e.subjects, 2);
+  assert.equal(e.subjects, 3);
   assert.ok(e.seconds > 0);
   const live = effortOf(queue(WORLD, NOW), pendingCheckins(WORLD, NOW).length);
   assert.ok(live.subjects > 0 && Number.isFinite(live.seconds));

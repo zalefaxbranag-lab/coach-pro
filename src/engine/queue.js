@@ -15,10 +15,11 @@ import { painOf, zoneAu, zoneLe, longPain, isSeverePain } from "./readiness.js";
 import { openLog } from "./util.js";
 import { rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, coachTzOf, at, shift, gap, dn, kn, logsOf, setsOf, countsForAgenda, isNum, isKey, variant, mondayDn, dayKeyOf, endDot, replyHoursOf, awaitingInvite, dayWord } from "./util.js";
 import { getExercise } from "../domain/exercises.js";
-import { lastActivityAt, isAck, streakWeeks, clientState } from "./state.js";
+import { lastActivityAt, isAck, streakWeeks, clientState, answersStudent } from "./state.js";
 import { deNom, deJour, lateTxt, momentTxt, jourTxt, setTxt, low, exName, doneOf } from "./words.js";
 import { arr } from "./ops.js";
-import { freshCheckin } from "./checkin.js";
+import { freshCheckin, decisionTitle, deloadWeek } from "./checkin.js";
+import { bilansReviewMinutes } from "./autopilot.js";
 import { isRecordSet } from "./progression.js";
 import { activeAlertsOf, alertTitle, alertWhy } from "./alerts.js";
 import { HEALTH_IDS, HEALTH_SHORT, needsClearance } from "../domain/health.js";
@@ -233,8 +234,9 @@ function cardsFor(world, c, now, msgsBy) {
   // ---------- 2. Question sans réponse
   const msgs = msgsBy.get(c.id) || [];
   let lastCoach = 0;
-  // Un message groupé (`broadcast`) ne répond à personne en particulier : la question reste ouverte.
-  for (const m of msgs) if (m.from === "coach" && !m.broadcast && m.at <= now && m.at > lastCoach) lastCoach = m.at;
+  // Un message groupé (`broadcast`) ne répond à personne en particulier, une réponse de bilan parle du bilan (CR-03) :
+  // la question reste ouverte (même règle que `unansweredOf`).
+  for (const m of msgs) if (answersStudent(m) && m.at <= now && m.at > lastCoach) lastCoach = m.at;
   // Un message qui a levé une alerte encore active (signe grave écrit) est porté par la carte Sécurité (rang 1, sans
   // « Plus tard ») : il ne fait pas, en plus, une carte « Question » à 24 h. Retirée, l'alerte rend le message à la file.
   const alertMsgs = new Set([today, shift(today, -1)].flatMap(d => activeAlertsOf(days[d]).map(x => x.msgId).filter(Boolean)));
@@ -302,7 +304,7 @@ function cardsFor(world, c, now, msgsBy) {
   const props = arr(world.decisions).filter(d => d && d.clientId === c.id && d.status === "proposee" && !proposalExpired(d, today));
   const prog = props.filter(d => d.family === "progression");
   for (const d of props.filter(x => x.family !== "progression")) {
-    out.push(card(c, "decision", `c-decision-${d.id}`, `${first} : ${low(d.title)} ?`, d.why, cap(d.at),
+    out.push(card(c, "decision", `c-decision-${d.id}`, `${first} : ${low(decisionTitle(d))} ?`, d.why, cap(d.at),
       [{ id: "approuver", label: "Approuver", primary: true }, { id: "refuser", label: "Refuser" }, { id: "ouvrir", label: "Voir le détail" }], { decisionId: d.id, kind: d.kind }));
   }
   if (prog.length === 1) {
@@ -427,7 +429,7 @@ export function queue(world, now, opts = {}) {
     if (opts.all || !hidden(world, gid, now)) {
       const oldest = bilans.reduce((a, c) => (c.at < a.at ? c : a), bilans[0]);
       cards.push({ id: gid, clientId: oldest.clientId, type: "bilan", rank: RANK.bilan, title: `${bilans.length} bilans à valider`,
-        why: `${joinFr(names.length > 3 ? [...shown, `${names.length - 3} autre${names.length - 3 > 1 ? "s" : ""}`] : shown)} : environ ${Math.max(1, Math.round(bilans.length * 1.5))} min avec le parcours des bilans.`,
+        why: `${joinFr(names.length > 3 ? [...shown, `${names.length - 3} autre${names.length - 3 > 1 ? "s" : ""}`] : shown)} : environ ${bilansReviewMinutes(bilans.length)} min avec le parcours des bilans.`,
         at: Math.max(...bilans.map(c => c.at)), actions: [{ id: "ouvrir", label: "Ouvrir les bilans", primary: true }, { id: "plus_tard", label: "Plus tard" }],
         ref: { checkinIds: ids, clientIds: bilans.map(c => c.clientId) } });
     }
@@ -477,7 +479,7 @@ const quote = s => `« ${s.trim().replace(/[.!…:;,\s]+$/, "")} »`;
 
 /**
  * Phrase des décisions validées par le coach pour un bilan (« » si aucune) : nouvelle cible de calories, semaine
- * allégée ou série en plus. Deux décisions : une seule phrase (« …, et la semaine prochaine sera allégée (…). »).
+ * allégée ou série en plus. Deux décisions : une seule phrase (« …, et la semaine du 21 décembre sera allégée (…). »).
  * @param {World} world @param {Checkin} chk @returns {string}
  */
 export function decisionSentence(world, chk) {
@@ -501,15 +503,22 @@ function decisionParts(world, chk) {
   const decs = ids.map(id => all.find(d => d && d.id === id)).filter(d => d && (d.status === "approuvee" || d.status === "appliquee"));
   /** @type {any} */
   const cal = decs.find(d => d && d.kind === "calories" && d.data && isNum(d.data.from) && isNum(d.data.to) && Math.round(d.data.to) !== Math.round(d.data.from));
-  const del = decs.some(d => d && d.kind === "semaine_allegee");
+  /** @type {any} */
+  const del = decs.find(d => d && d.kind === "semaine_allegee");
   const vol = decs.some(d => d && d.kind === "volume");
   const parts = [];
   if (cal) {
     const to = num(cal.data.to, 0), diff = Math.round(cal.data.to - cal.data.from);
     parts.push(diff < 0 ? `je baisse ta cible à ${to} kcal par jour (−${num(-diff, 0)}) à partir de demain` : `j'augmente ta cible à ${to} kcal par jour (+${num(diff, 0)}) à partir de demain`);
   }
-  if (del) parts.push(parts.length ? "la semaine prochaine sera allégée (une série de moins, charges −10 %)" : "la semaine prochaine sera allégée : une série de moins et des charges −10 %, pour bien récupérer");
-  else if (vol) parts.push("j'ajoute une série sur tes exercices principaux la semaine prochaine");
+  // Semaine allégée : sa semaine en date absolue (« la semaine du 21 décembre »), jamais « la semaine prochaine » :
+  // un bilan validé en retard annoncerait une autre semaine que celle décidée (CR-07).
+  if (del) {
+    const wk = deloadWeek(del.data && del.data.week) || "ta prochaine semaine";
+    parts.push(parts.length ? `${wk} sera allégée (une série de moins, charges −10 %)` : `${wk} sera allégée : une série de moins et des charges −10 %, pour bien récupérer`);
+  }
+  // Série en plus : le programme change dès l'accord, donc dès sa prochaine séance (comme le reçu du coach).
+  else if (vol) parts.push("j'ajoute une série sur tes exercices principaux dès ta prochaine séance");
   return parts;
 }
 

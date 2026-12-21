@@ -15,7 +15,7 @@ import { Sheet } from "../../ui/sheet.js";
 import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
 import { useClock, queueOf, stateOf, minuteOf, useWide, fullName } from "./queue-data.js";
-import { matchesQuery, searchFields, LEVEL_LABEL, FORMULA_LABEL, withoutLabel, wordPlural, topicState } from "./queue-logic.js";
+import { matchesQuery, searchFields, LEVEL_LABEL, FORMULA_LABEL, withoutLabel, wordPlural, topicState, cardSubjects } from "./queue-logic.js";
 import { paymentsOf, isLate, cents } from "./activity-data.js";
 import { loadDraft, saveDraft, clearDraft, GROUP_KEY } from "./queue-drafts.js";
 
@@ -208,7 +208,8 @@ export function ClientsView({ base }) {
     return (w.clients || []).filter(Boolean).map(c => {
       const mine = see.get(c.id) || [];
       const money = moneyOf(c, now);
-      return { c, st: topicState(stateOf(w, c.id, now), mine), last: lastActivityAt(w, c, now), see: mine.length > 0, topics: mine.length,
+      // Chaque bilan est un sujet, comme dans la file et le badge « À traiter » (lot coach-queue, CR-06).
+      return { c, st: topicState(stateOf(w, c.id, now), mine), last: lastActivityAt(w, c, now), see: mine.length > 0, topics: mine.reduce((n, x) => n + cardSubjects(x, c.id), 0),
         order: order.has(c.id) ? /** @type {number} */ (order.get(c.id)) : 1e6, late: money.late, due: money.due };
     });
   }, [w, k]);
@@ -245,7 +246,7 @@ export function ClientsView({ base }) {
       <div class="ca-tools">
         <${SearchInput} value=${q} onInput=${setQ} placeholder="Prénom, objectif, forfait, retard…" label=${`Rechercher un ${word}`} />
         <${Chips} label="Filtrer la liste">
-          <${Chip} pressed=${filter === "avoir"} count=${count.avoir} onClick=${() => pick("avoir")}>À voir<//>
+          <${Chip} pressed=${filter === "avoir"} count=${`· ${count.avoir} ${count.avoir > 1 ? words : word}`} onClick=${() => pick("avoir")}>À voir<//>
           <${Chip} pressed=${filter === "tous"} count=${count.tous} onClick=${() => pick("tous")}>Tous<//>
           ${(count.retard > 0 || filter === "retard") && html`<${Chip} pressed=${filter === "retard"} count=${count.retard} onClick=${() => pick("retard")}>Impayés<//>`}
           ${(count.pause > 0 || filter === "pause") && html`<${Chip} pressed=${filter === "pause"} count=${count.pause} onClick=${() => pick("pause")}>En pause<//>`}

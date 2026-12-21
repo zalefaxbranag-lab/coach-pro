@@ -126,9 +126,9 @@ test("chiffres de la période : un record par exercice (le meilleur), PRS_MAX au
   assert.equal(m.prs.length, E.PRS_MAX, "7 exercices avec un record : les 5 plus récents");
   for (let i = 1; i < m.prs.length; i++) assert.ok(m.prs[i - 1].date <= m.prs[i].date, "dans l'ordre des dates");
   assert.ok(!m.prs.some(p => p.exerciseId === "pompes-inclinees"), "le plus ancien sort en premier");
-  // Bilan : le même compte, sans doublon.
+  // Bilan : le même compte, sans doublon ; au-delà de 3, « dont » (jamais plus de records annoncés que cités, CR-18).
   const sum = E.autoSummary(c, m, "2026-12-14");
-  assert.match(sum, /5 records : /);
+  assert.match(sum, /5 records, dont /);
 });
 
 /* ---------------- 6. Régularité : une séance manquée cette semaine compte ---------------- */
@@ -208,9 +208,11 @@ test("brouillon de bilan : la phrase de décision reprend ce que le coach a vali
   assert.match(say([down]), /^Je baisse ta cible à 2\s350 kcal par jour \(−150\) à partir de demain\.$/);
   assert.match(say([dec("d2", "calories", "appliquee", { from: 2300, to: 2450 })]), /^J'augmente ta cible à 2\s450 kcal par jour \(\+150\) à partir de demain\.$/);
   const del = dec("d3", "semaine_allegee", "approuvee", { week: "2026-12-21" });
-  assert.equal(say([del]), "La semaine prochaine sera allégée : une série de moins et des charges −10 %, pour bien récupérer.");
-  assert.match(say([down, del]), /^Je baisse ta cible à 2\s350 kcal par jour \(−150\) à partir de demain, et la semaine prochaine sera allégée \(une série de moins, charges −10 %\)\.$/);
-  assert.equal(say([dec("d4", "volume", "approuvee")]), "J'ajoute une série sur tes exercices principaux la semaine prochaine.");
+  // Semaine allégée : sa semaine en date absolue, jamais « la semaine prochaine » (CR-07).
+  assert.equal(say([del]), "La semaine du 21 décembre sera allégée : une série de moins et des charges −10 %, pour bien récupérer.");
+  assert.match(say([down, del]), /^Je baisse ta cible à 2\s350 kcal par jour \(−150\) à partir de demain, et la semaine du 21 décembre sera allégée \(une série de moins, charges −10 %\)\.$/);
+  // Série en plus : appliquée dès l'accord, donc « dès ta prochaine séance » (pas de semaine relative, CR-07).
+  assert.equal(say([dec("d4", "volume", "approuvee")]), "J'ajoute une série sur tes exercices principaux dès ta prochaine séance.");
   assert.equal(say([dec("d5", "calories", "proposee", { from: 2500, to: 2350 }), dec("d6", "semaine_allegee", "refusee", { week: "x" })]), "", "rien de validé : rien à dire");
 });
 
@@ -256,13 +258,15 @@ test("brouillon de bilan : avec un ajustement validé, la phrase d'avant ne dit 
   const del2 = { id: "dec_test_del", kind: "semaine_allegee", status: "approuvee", clientId: "antoine", at: now, title: "", why: "", data: { week: "2026-12-21" }, by: "moteur", engineVersion: "e1" };
   const both = { ...yes, decisions: [...yes.decisions, del2], checkins: yes.checkins.map(k => (k.id === ant.id ? { ...k, proposals: [...(k.proposals || []), del2.id] } : k)) };
   const two = draft(both, { ...ant, proposals: [...(ant.proposals || []), del2.id] });
-  assert.match(two, /, on ajuste deux choses\. Je baisse ta cible à 2\s350 kcal par jour \(−150\) à partir de demain, et la semaine prochaine sera allégée \(une série de moins, charges −10 %\)\.$/, two);
+  assert.match(two, /, on ajuste deux choses\. Je baisse ta cible à 2\s350 kcal par jour \(−150\) à partir de demain, et la semaine du 21 décembre sera allégée \(une série de moins, charges −10 %\)\.$/, two);
   // Inès, semaine allégée validée : la gêne au genou, puis la décision ; jamais « rien à corriger » ni le cap.
   const ines = /** @type {Checkin} */ (w.checkins.find(k => k.id === "chk_ines_2026-12-07"));
   const del = /** @type {any} */ (w.decisions.find(d => (ines.proposals || []).includes(d.id) && d.kind === "semaine_allegee"));
   assert.ok(del && (del.status === "approuvee" || del.status === "appliquee"));
   const txt = draft(w, ines);
-  assert.match(txt, /La semaine prochaine sera allégée : une série de moins et des charges −10 %, pour bien récupérer\.$/, txt);
+  // Sa semaine en toutes lettres (CR-07) : « La semaine du 21 décembre sera allégée », jamais « la semaine prochaine ».
+  assert.match(txt, /La semaine du \d+ \S+ sera allégée : une série de moins et des charges −10 %, pour bien récupérer\.$/, txt);
+  assert.doesNotMatch(txt, /semaine prochaine/, txt);
   assert.doesNotMatch(txt, NOTHING, txt);
   /** @param {any} answers @param {any} metrics */
   const variant = (answers, metrics) => {
@@ -282,7 +286,7 @@ test("brouillon de bilan : avec un ajustement validé, la phrase d'avant ne dit 
   };
   // Poids cité comme difficulté : plus de « on ne change pas tout pour autant » devant l'allègement.
   const heavy = variant({ hard: "Le poids stagne" }, {});
-  assert.match(heavy, /Tu m'as écrit « Le poids stagne » : c'est fréquent à ce stade, on ajuste une seule chose\. La semaine prochaine sera allégée/, heavy);
+  assert.match(heavy, /Tu m'as écrit « Le poids stagne » : c'est fréquent à ce stade, on ajuste une seule chose\. La semaine du \d+ \S+ sera allégée/, heavy);
   // Semaine sans difficulté ni gêne : une transition neutre, pas « Rien à corriger de mon côté ».
   const calm = variant({ hard: "" }, { pains: [] });
   assert.match(sentences(calm)[1], /on ajuste une seule chose\.$/, calm);

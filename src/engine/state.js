@@ -148,24 +148,40 @@ export function clientState(world, clientId, now) {
   const wk = ag.week;
   const planned = wk.filter(d => d.kind === "seance" && !d.optional).length;
   const done = wk.filter(d => d.status === "faite").length;
-  if (done > 0) return out("ok", "Tout roule", "circle-check", `Tout roule : ${done} ${done > 1 ? "séances" : "séance"} sur ${Math.max(planned, done)} cette semaine.`);
+  const week = done > 0 ? `${done} ${done > 1 ? "séances" : "séance"} sur ${Math.max(planned, done)} cette semaine` : "";
+  // Séance du jour pas encore faite : c'est elle qu'on nomme (« Séance B prévue aujourd'hui. »), jamais la suivante.
+  // « Prochaine séance » seulement un jour sans séance (la première séance d'un nouvel élève, possible dès aujourd'hui,
+  // reste au jour prévu), ou une fois celle du jour faite (« Séance faite aujourd'hui » plus haut).
+  if (td.kind === "seance" && !td.first && !td.inProgress) {
+    const what = td.optional ? `rattrapage possible aujourd'hui (${seanceNom(td.name)})` : `${seanceNom(td.name)} prévue aujourd'hui`;
+    return out("ok", "Tout roule", "circle-check", `Tout roule : ${what}${week ? `, déjà ${week}` : ""}.`);
+  }
+  if (week) return out("ok", "Tout roule", "circle-check", `Tout roule : ${week}.`);
   if (ag.next) return out("ok", "Tout roule", "circle-check", `Tout roule : prochaine séance ${dayWord(ag.next.date, today)} (${seanceNom(ag.next.name)}).`);
   return out("ok", "Tout roule", "circle-check", "Tout roule.");
 }
 
 /**
+ * Un message du coach vaut-il réponse à ce que l'élève a écrit avant ? Pas un envoi groupé (il ne répond à personne en
+ * particulier), ni la réponse à un bilan (elle parle du bilan : une question posée à côté reste ouverte, CR-03). Pour
+ * fermer la question en validant le bilan, le parcours des bilans y répond à part, dans le même envoi.
+ * @param {import("../lib/types.js").Message|null|undefined} m
+ */
+export const answersStudent = m => !!m && m.from === "coach" && !m.broadcast && !(m.ref && m.ref.type === "bilan");
+
+/**
  * Messages de l'élève qui attendent une réponse, comme la carte « Question » de la file (queue.js) : après le dernier
- * message du coach (un envoi groupé ne répond à personne), texte, note vocale ou photo, sans les simples « merci », ni
- * le message porté par une alerte encore active (carte Sécurité). Vide quand le coach a dit « Pas besoin de réponse »
- * (carte `c-q-<dernier message>` faite) ; un nouveau message de l'élève change la carte et rouvre la question.
- * « Plus tard » ne ferme rien : la question attend toujours.
+ * message du coach qui vaut réponse (`answersStudent` : ni envoi groupé, ni réponse de bilan), texte, note vocale ou
+ * photo, sans les simples « merci », ni le message porté par une alerte encore active (carte Sécurité). Vide quand le
+ * coach a dit « Pas besoin de réponse » (carte `c-q-<dernier message>` faite) ; un nouveau message de l'élève change la
+ * carte et rouvre la question. « Plus tard » ne ferme rien : la question attend toujours.
  * @param {World} world @param {string} clientId @param {number} now @returns {import("../lib/types.js").Message[]}
  */
 export function unansweredOf(world, clientId, now) {
   const c = clientOf(world, clientId);
   if (!c) return [];
   const msgs = arr(world.messages).filter(m => m && m.clientId === c.id);
-  const lastCoach = msgs.reduce((t, m) => (m.from === "coach" && !m.broadcast && m.at <= now ? Math.max(t, m.at) : t), 0);
+  const lastCoach = msgs.reduce((t, m) => (answersStudent(m) && m.at <= now ? Math.max(t, m.at) : t), 0);
   const days = daysOf(world, c.id);
   const today = todayOf(c, now);
   const alertMsgs = new Set([today, shift(today, -1)].flatMap(d => activeAlertsOf(days[d]).map(x => x.msgId).filter(Boolean)));
