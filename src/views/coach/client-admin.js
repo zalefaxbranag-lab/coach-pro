@@ -430,7 +430,7 @@ export function RenewSheet({ client, now, onClose }) {
         ${f0.over > 0 && html`<${ToggleRow} icon="repeat" tone="warn" title=${f0.over > 1 ? `Déduire les ${f0.over} séances` : "Déduire la séance en plus"} checked=${carry} onChange=${setCarry}
           sub=${carry ? (used > total ? `Il démarre à ${used} sur ${total} : ${used - total} déjà au-delà.` : `Le nouveau forfait démarre à ${used} sur ${total}.`)
             : `Sinon, ${f0.over > 1 ? "elles restent dues" : "elle reste due"} à part.`} />`}
-        ${f0.left > 0 && html`<${ToggleRow} icon="repeat" tone="ok" title=${f0.left > 1 ? `Reporter les ${f0.left} séances restantes` : "Reporter la séance restante"} checked=${keep} onChange=${setKeep}
+        ${f0.left > 0 && html`<${ToggleRow} icon="repeat" tone="ok" title=${f0.left > 1 ? `Reporter les ${f0.left} séances` : "Reporter 1 séance"} checked=${keep} onChange=${setKeep}
           sub=${keep ? `Le nouveau forfait compte ${total + left} séances : ${total} + ${left}.` : `Sinon, ${f0.left > 1 ? "elles ne comptent plus" : "elle ne compte plus"}.`} />`}
         <${ToggleRow} icon="euro" tone="neutral" title="Noter le paiement" checked=${pays} onChange=${setRecord}
           disabled=${n === null || n <= 0} sub=${n !== null && n > 0 ? `Forfait de ${eur(n)}, daté d'aujourd'hui.` : "Prix à 0 : aucun paiement."} />

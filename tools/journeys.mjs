@@ -1444,7 +1444,7 @@ J("C23", "coach", "Activité : chiffres du mois, relancer un retard, filtres, ex
     ok(/Forfait actuel : 8 séances faites sur 10/.test(txt) && /Le nouveau commence aujourd'hui/.test(txt), `feuille : « ${txt.slice(0, 120)} »`);
     const price = await s.getByRole("textbox", { name: "Prix du forfait en euros" }).inputValue();
     ok(price === "480", `prix proposé : ${price} (attendu : celui du forfait actuel, 480)`);
-    ok(/Reporter les 2 séances restantes/.test(txt) && /Le nouveau forfait compte 12 séances : 10 \+ 2/.test(txt), `report des 2 séances restantes non proposé : « ${txt.slice(0, 400)} »`);
+    ok(/Reporter les 2 séances/.test(txt) && /Le nouveau forfait compte 12 séances : 10 \+ 2/.test(txt), `report des 2 séances restantes non proposé : « ${txt.slice(0, 400)} »`);
     await t.tap(/^Renouveler$/, s);
     await t.sheetClosed();
     await t.toast(/Forfait de Sophie renouvelé : 10 séances \+ 2 reportées, 480 €, paiement en attente/);
