@@ -1,7 +1,7 @@
 // Brouillon de programme (src/views/coach/editor-model.js) : opérations pures de l'éditeur et de la relecture d'import.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { newProgram, newSession, newBlock, newItem, validateProgram, repairProgram } from "../../src/domain/program.js";
+import { newProgram, newSession, newBlock, newItem, validateProgram, repairProgram, diffPrograms } from "../../src/domain/program.js";
 import { getTemplate } from "../../src/domain/templates.js";
 import {
   patchOf, findPath, averageMinutes, countItems, isChained, nextSessionName, patchSession, moveSession, removeSession,
@@ -111,6 +111,41 @@ test("blocs : patch, déplacement, suppression, duplication, ajout en place, cha
   assert.equal(t.sessions[0].blocks[0].rounds, 3);
   assert.equal(t.sessions[0].blocks[0].items.length, 2, "les exercices sont gardés");
   assert.equal(setBlockType(p, "b1", "series"), p);
+});
+
+test("CP-03 : un bloc ne devient jamais une consigne qui cache ses exercices", async () => {
+  const { addTextAbove } = await import("../../src/views/coach/editor-model.js");
+  const p = sample();
+  const n0 = countItems(p).items;
+  // Remplacer par une consigne : les exercices sont retirés (comptes et changements justes), jamais cachés.
+  const t = setBlockType(p, "b1", "texte");
+  const b = t.sessions[0].blocks[0];
+  assert.equal(b.id, "b1");
+  assert.equal(b.type, "texte");
+  assert.deepEqual(b.items, []);
+  assert.equal(b.text, "");
+  assert.equal(b.rounds, undefined);
+  assert.equal(countItems(t).items, n0 - 2);
+  const diff = diffPrograms(p, t).map(c => c.label);
+  assert.ok(diff.some(l => /Retrait : Squat/.test(l)), diff.join(" | "));
+  // Garder les exercices : une consigne vide est ajoutée au-dessus du bloc, qui ne change pas.
+  const mk = ids();
+  const a = addTextAbove(p, "b1", mk);
+  assert.deepEqual(a.program.sessions[0].blocks.map(x => x.id), [a.id, "b1", "b2", "b3"]);
+  assert.equal(a.program.sessions[0].blocks[0].type, "texte");
+  assert.deepEqual(a.program.sessions[0].blocks[1], p.sessions[0].blocks[0]);
+  assert.equal(countItems(a.program).items, n0);
+  assert.deepEqual(diffPrograms(p, a.program).map(c => c.label), ["Ajout : consigne (Séance A)"]);
+  assert.deepEqual(addTextAbove(p, "nope", mk), { program: p, id: null });
+  // Programme plus ancien : une consigne qui garde des exercices est signalée, et un autre type les rend visibles.
+  /** @type {any} */
+  const old = structuredClone(p);
+  old.sessions[0].blocks[0].type = "texte";
+  old.sessions[0].blocks[0].text = "Échauffement";
+  assert.ok(reviewDraft(old).some(x => x.id === "b:b1:cache" && /cache 2 exercices/.test(x.text)));
+  const back = setBlockType(old, "b1", "series");
+  assert.equal(back.sessions[0].blocks[0].items.length, 2);
+  assert.ok(!reviewDraft(back).some(x => x.id === "b:b1:cache"));
 });
 
 test("exercices : consigne de départ selon le bloc, bibliothèque ou libre", () => {
@@ -268,8 +303,9 @@ test("keepUnmapped : rien n'est perdu, chaque ligne reste à sa place dans le do
   const { p, lines } = imported();
   const unmapped = ["PROGRAMME REPRISE - Coach Léa", "Objectif : se remettre en route", "Finir par 5 min de marche", "Respirer calmement", "Bien s'hydrater", "Ligne introuvable"];
   const { program, kept } = keepUnmapped(p, lines, unmapped, ids());
-  // En-tête → notes du programme
-  assert.match(program.notes || "", /PROGRAMME REPRISE - Coach Léa\nObjectif : se remettre en route/);
+  // En-tête → notes privées du coach (jamais montrées à l'élève), pas les consignes pour l'élève
+  assert.match(program.coachNotes || "", /PROGRAMME REPRISE - Coach Léa\nObjectif : se remettre en route/);
+  assert.doesNotMatch(program.notes || "", /PROGRAMME REPRISE/);
   // « Finir par 5 min de marche » : bloc de texte dans la séance A, après le bloc des exercices
   const a = program.sessions[0];
   assert.deepEqual(a.blocks.map(b => b.type), ["series", "texte"]);
@@ -283,7 +319,7 @@ test("keepUnmapped : rien n'est perdu, chaque ligne reste à sa place dans le do
   assert.equal(kept[0].id, "notes:0");
   assert.deepEqual(validateProgram(program), []);
   // Aucune ligne perdue
-  const text = [program.notes || "", ...program.sessions.flatMap(s => s.blocks.map(x => x.text || ""))].join("\n");
+  const text = [program.notes || "", program.coachNotes || "", ...program.sessions.flatMap(s => s.blocks.map(x => x.text || ""))].join("\n");
   for (const u of unmapped) assert.ok(text.includes(u), u);
   // Sans ligne non comprise : même objet
   assert.equal(keepUnmapped(p, lines, []).program, p);
@@ -548,15 +584,17 @@ test("modèle modifié (K7) : une copie en attente est dite « Prochain programm
   assert.deepEqual(E.programFor(applied, "emilie"), current);
   assert.equal(/** @type {any} */ (applied.programs.find(p => p.id === emilie.programIds[0])).sessions[0].name, "Séance A force");
   // En-tête de la feuille et toast, selon les copies touchées : seuls les changements listés s'appliquent, ce que le
-  // coach a changé pour l'élève reste (fusion à trois voies).
-  const only = "Seuls ces changements s'appliquent.";
-  const keep = (/** @type {string} */ who, /** @type {string} */ their) => `${only} Ce que tu as changé pour ${who} reste, sauf là où le modèle a changé la même chose (${their} charges et alternatives restent).`;
-  assert.equal(propagationNote([emilie]), `${keep("Émilie", "ses")} Son programme en cours ne change pas.`);
-  assert.equal(propagationNote([hugo]), `${keep("Hugo", "ses")} Effet à partir de sa prochaine séance.`);
-  assert.equal(propagationNote([hugo, { ...hugo, clientId: "x" }]), `${keep("chaque élève", "leurs")} Effet à partir de leur prochaine séance.`);
-  assert.equal(propagationNote([emilie, hugo], "client"), `${keep("chaque client", "leurs")} Effet à leur prochaine séance, ou au début du prochain programme quand c'est indiqué.`);
-  assert.equal(propagationNote([{ ...hugo, firstName: "" }], "athlète"), `${keep("l'athlète", "ses")} Effet à partir de sa prochaine séance.`);
-  assert.doesNotMatch(propagationNote([hugo]), /réglages propres/, "plus de promesse fausse");
+  // coach a changé pour l'élève reste (fusion à trois voies, CP-01) ; avec un conflit, le choix est dit.
+  const keep = (/** @type {string} */ who) => `Seuls ces changements s'appliquent : ce que tu as changé pour ${who} reste.`;
+  assert.equal(propagationNote([emilie]), `${keep("Émilie")} Son programme en cours ne change pas.`);
+  assert.equal(propagationNote([hugo]), `${keep("Hugo")} Effet à partir de sa prochaine séance.`);
+  assert.equal(propagationNote([hugo, { ...hugo, clientId: "x" }]), `${keep("chaque élève")} Effet à partir de leur prochaine séance.`);
+  assert.equal(propagationNote([emilie, hugo], "client"), `${keep("chaque client")} Effet à leur prochaine séance, ou au début du prochain programme quand c'est indiqué.`);
+  assert.equal(propagationNote([{ ...hugo, firstName: "" }], "athlète"), `${keep("l'athlète")} Effet à partir de sa prochaine séance.`);
+  const clash = /** @type {any} */ ({ key: "i:x", kind: "item", where: "Séance A", what: "Squat", mine: "5 × 5", theirs: "4 × 8", programId: "p" });
+  assert.equal(propagationNote([{ ...hugo, conflicts: [clash] }]), `${keep("Hugo")} Là où le modèle a changé la même chose, son réglage est gardé, sauf si tu choisis le modèle. Effet à partir de sa prochaine séance.`);
+  assert.equal(propagationNote([hugo, { ...hugo, clientId: "x", conflicts: [clash] }]), `${keep("chaque élève")} Là où le modèle a changé la même chose, leur réglage est gardé, sauf si tu choisis le modèle. Effet à partir de leur prochaine séance.`);
+  assert.doesNotMatch(propagationNote([hugo]), /réglages propres|l'emporte/, "plus de promesse fausse");
   // Une liste par élève : celle de la copie touchée, avec l'endroit quand ce n'est pas le programme en cours.
   assert.deepEqual(propagationGroups(w, emilie), [{ key: "all", where: propagationWhere(w, emilie), changes: emilie.changes }]);
   assert.deepEqual(propagationGroups(w, hugo), [{ key: "all", where: "", changes: hugo.changes }]);

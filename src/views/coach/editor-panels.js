@@ -11,9 +11,9 @@ import { GOALS, BLOCK_TYPES, describeItem, estimateMinutes, fmtSec } from "../..
 import { getExercise, searchExercises, alternativesFor, isPerHand, REGIONS, EQUIPMENT } from "../../domain/exercises.js";
 import { plural, cap } from "../../lib/format.js";
 import { NumField, DurationField, RepsField, DaysField, TextField, spreadDays } from "./editor-fields.js";
-import { findPath, isChained, letterOf, itemMoves, demoLinkOf, weekPlan, weekPlanParts, DAY_LONG } from "./editor-model.js";
+import { findPath, isChained, setsFromBlock, tempoOf, letterOf, itemMoves, demoLinkOf, weekPlan, weekPlanParts, DAY_LONG } from "./editor-model.js";
 import { blockLabel, WeekText } from "./editor-plan.js";
-import { useWord, leMot, auMot, quote } from "./programs-bits.js";
+import { useWord, leMot, auMot, quote, LEVEL_OPTS, AUDIENCE_OPTS, levelHelp } from "./programs-bits.js";
 
 /** @typedef {import("../../lib/types.js").Program} Program */
 /** @typedef {import("../../lib/types.js").Session} Session */
@@ -22,11 +22,9 @@ import { useWord, leMot, auMot, quote } from "./programs-bits.js";
 /** @typedef {import("./editor-workspace.js").Act} Act */
 /** @typedef {import("./editor-workspace.js").Sel} Sel */
 
-const LEVEL_OPTS = [
-  { value: "essentiel", label: "Essentiel" }, { value: "complet", label: "Complet" },
-  { value: "expert", label: "Expert" }, { value: "tous", label: "Tous" },
-];
 const REST_PRESETS = [30, 45, 60, 90, 120, 180];
+/** Matériel d'un exercice, en clair (« haltères, banc », « sans matériel »). @param {import("../../domain/exercises.js").Exercise} e */
+const gearText = e => e.equipment.map(q => (EQUIPMENT.find(x => x.id === q) || { label: "" }).label.toLowerCase()).filter(Boolean).slice(0, 2).join(", ") || "sans matériel";
 
 /** Groupe de contrôles avec un intitulé (pas un <label> : il déclencherait le premier bouton). @param {{ label: any, hint?: any, children?: any, id?: string }} p */
 function Group({ label, hint, children, id }) {
@@ -77,7 +75,7 @@ export function NodePanel({ program, sel, act, wide }) {
       actions=${html`<${Actions} wide=${wide} what="le bloc" up=${k > 0} down=${k < n - 1}
         onUp=${() => act.moveBlock(b.id, -1)} onDown=${() => act.moveBlock(b.id, 1)}
         onCopy=${() => act.duplicateBlock(b.id)} onDelete=${() => act.removeBlock(b.id)} />`}>
-      <${BlockPanel} b=${b} act=${act} />
+      <${BlockPanel} b=${b} act=${act} k=${k} n=${n} />
     <//>`;
   }
   if (sel.kind === "item" && path.item && path.block) {
@@ -142,8 +140,11 @@ function ProgramPanel({ p, act }) {
     <${Field} label="Objectif">
       <${Select} value=${p.goal} label="Objectif" options=${GOALS.map(g => ({ value: g.id, label: g.label }))} onChange=${v => act.patchProgram({ goal: v })} />
     <//>
-    <${Group} label="Niveau" id="cb-g-level" hint=${p.level === "tous" ? `Convient à tous : l'app adapte les détails au niveau de chaque ${word}.` : null}>
-      <${Segmented} value=${p.level} options=${LEVEL_OPTS} label="Niveau" onChange=${v => act.patchProgram({ level: v })} />
+    <${Group} label="Suivi dans l'app" id="cb-g-level" hint=${levelHelp(p.level, word)}>
+      <${Segmented} value=${p.level} options=${LEVEL_OPTS} label="Suivi dans l'app" onChange=${v => act.patchProgram({ level: v })} />
+    <//>
+    <${Field} label="Public" hint="Facultatif. Le niveau sportif visé, pour t'y retrouver dans tes programmes.">
+      <${Select} value=${p.audience || ""} label="Public" options=${AUDIENCE_OPTS} onChange=${v => act.patchProgram({ audience: /** @type {any} */ (v || undefined) })} />
     <//>
     <${Group} label="Planning" id="cb-g-plan" hint=${fixe ? (week ? html`<${WeekText} week=${week} />` : "Les séances tombent ces jours-là, dans l'ordre.") : `${cap(leMot(word))} choisit ses jours ; l'app garde le rythme.`}>
       <${Segmented} value=${sc.mode} label="Type de planning"
@@ -162,9 +163,13 @@ function ProgramPanel({ p, act }) {
       <${NumField} label="Durée du cycle en semaines" unit="semaines" value=${p.weeks} min=${1} max=${104} step=${1} decimals=${0}
         allowEmpty=${true} from=${8} onChange=${v => act.patchProgram({ weeks: v })} />
     <//>
-    <${Field} label="Notes du programme" hint=${`${(p.notes || "").length} / 4 000`}>
-      <${TextArea} value=${p.notes || ""} rows=${4} maxLength=${4000} label="Notes du programme"
-        placeholder="Consignes générales, échauffement, conseils…" onInput=${v => act.patchProgram({ notes: v })} />
+    <${Field} label=${`Consignes pour ${leMot(word)}`} hint=${`${cap(leMot(word))} les voit avec son programme. ${(p.notes || "").length} / 4 000`}>
+      <${TextArea} value=${p.notes || ""} rows=${4} maxLength=${4000} label=${`Consignes pour ${leMot(word)}`}
+        placeholder="Échauffement, consigne de sécurité, conseils…" onInput=${v => act.patchProgram({ notes: v })} />
+    <//>
+    <${Field} label="Notes pour toi" hint=${`${cap(leMot(word))} ne les voit jamais. ${(p.coachNotes || "").length} / 4 000`}>
+      <${TextArea} value=${p.coachNotes || ""} rows=${3} maxLength=${4000} label="Notes pour toi"
+        placeholder="Doutes, idées, ce que tu veux surveiller…" onInput=${v => act.patchProgram({ coachNotes: v })} />
     <//>
     ${src && src.kind !== "manuel" && html`<p class="xs muted cb-source">
       <${Icon} name=${src.kind === "import" ? "file-up" : "clipboard-list"} />
@@ -201,8 +206,8 @@ function SessionPanel({ s, act }) {
 
 /* ================= Bloc ================= */
 
-/** @param {{ b: Block, act: Act }} props */
-function BlockPanel({ b, act }) {
+/** `k`, `n` : place du bloc dans sa séance et nombre de blocs. @param {{ b: Block, act: Act, k?: number, n?: number }} props */
+function BlockPanel({ b, act, k = 0, n = 1 }) {
   const t = BLOCK_TYPES.find(x => x.type === b.type);
   const rounds = (/** @type {string} */ label, /** @type {string} */ hint) => html`<${Group} label=${label} id="cb-g-rounds" hint=${hint}>
     <${NumField} label=${label} value=${b.rounds} min=${1} max=${100} step=${1} decimals=${0} allowEmpty=${true} from=${3}
@@ -217,6 +222,13 @@ function BlockPanel({ b, act }) {
       onChange=${v => act.patchBlock(b.id, { minutes: v })} />
   <//>`;
   return html`<div class="stack cb-fields" style="--gap:18px">
+    ${n > 2 && html`<div class="cb-place" role="group" aria-label="Place dans la séance">
+      <span class="small strong">Place dans la séance</span>
+      <div class="cb-place-btns">
+        <${Button} kind="secondary" size="s" icon="chevron-up" disabled=${k === 0} onClick=${() => act.placeBlock(b.id, "haut")}>Tout en haut<//>
+        <${Button} kind="secondary" size="s" icon="chevron-down" disabled=${k === n - 1} onClick=${() => act.placeBlock(b.id, "fin")}>Tout en bas<//>
+      </div>
+    </div>`}
     <${Field} label="Type de bloc" hint=${t ? t.hint : ""}>
       <${Select} value=${b.type} label="Type de bloc" options=${BLOCK_TYPES.map(x => ({ value: x.type, label: x.label }))}
         onChange=${v => act.setBlockType(b.id, v)} />
@@ -280,21 +292,63 @@ function DemoLinkField({ value, word, onChange }) {
   </div>`;
 }
 
+/**
+ * Tempo : quatre temps, chiffres ou X (CP-27). Un tempo écrit autrement est signalé quand le coach quitte le champ ;
+ * un tempo lisible y est remis en forme (« 31X1 » → « 3-1-X-1 »).
+ * @param {{ value: string, onChange: (v: string) => void }} p
+ */
+function TempoField({ value, onChange }) {
+  const [left, setLeft] = useState(false);
+  const bad = !!value.trim() && !tempoOf(value);
+  const out = () => {
+    setLeft(true);
+    const t = tempoOf(value);
+    if (t && t !== value) onChange(t);
+  };
+  return html`<div class="cb-tempo" onFocusIn=${() => setLeft(false)} onFocusOut=${out}>
+    <${Field} label="Tempo" error=${bad && left ? "Tempo : 4 chiffres (ou X), par exemple 3-1-X-0." : undefined}
+      hint="Facultatif. 4 temps : descente, pause, montée, pause ; X : le plus vite possible.">
+      <${TextField} value=${value} label="Tempo" maxLength=${16} placeholder="3-1-X-0" onChange=${onChange} />
+    <//>
+  </div>`;
+}
+
+/**
+ * Dernières valeurs tapées pour chaque exercice (par id), le temps de la visite : repasser de « % du max » à « kg »
+ * rend les kilos tapés (pas 5 kg), de « Durée » à « Répétitions » la fourchette tapée (CP-25).
+ * @type {Map<string, Record<string, any>>}
+ */
+const LAST = new Map();
+/** Garde les valeurs actuelles de ces champs et renvoie tout ce qui est gardé. @param {Item} it @param {string[]} keys */
+function remember(it, keys) {
+  const m = { ...(LAST.get(it.id) || {}) };
+  for (const k of keys) { const v = /** @type {any} */ (it)[k]; if (v !== undefined && v !== null) m[k] = v; }
+  LAST.set(it.id, m);
+  return m;
+}
+
+/** « Répétitions », ou « Reps » sur un écran étroit (iPhone SE) où le mot serait coupé (CP-37). */
+const REPS_LABEL = html`<span class="cb-l-long">Répétitions</span><span class="cb-l-short">Reps</span>`;
+
 /** @param {{ it: Item, b: Block, act: Act }} props */
 function ItemPanel({ it, b, act }) {
   const { word } = useWord();
   const ex = getExercise(it.exerciseId);
+  const doubt = ex ? act.doubtOf(it.id) : "";
   const chained = isChained(b.type);
+  // Séries réglées par le bloc (tours d'un circuit…) : celles de l'exercice ne comptent pas, on ne les montre pas.
+  const fromBlock = setsFromBlock(b);
   const vm = volumeMode(it), lm = loadMode(it), em = effortMode(it);
-  const showSets = !chained || typeof it.sets === "number";
+  const showSets = !chained || (typeof it.sets === "number" && !fromBlock);
   const showRest = b.type === "series" || b.type === "mobilite" || typeof it.restSec === "number";
   const region = ex ? (REGIONS.find(r => r.id === ex.region) || { label: "" }).label : "";
   const equip = ex ? ex.equipment.map(e => (EQUIPMENT.find(x => x.id === e) || { label: "" }).label).filter(Boolean).slice(0, 3).join(", ") : "";
   const suggestions = useMemo(() => (ex ? [] : searchExercises(it.name, 3)), [ex, it.name]);
   const alts = Array.isArray(it.alternatives) ? it.alternatives : [];
-  const altSugg = useMemo(() => (ex ? alternativesFor(ex.id, [], 8).filter(a => !alts.includes(a.id)).slice(0, 4) : []), [ex, alts]);
+  // Même matériel d'abord pour un exercice fait hors de la salle (CP-28) ; le matériel de chacune est écrit.
+  const altSugg = useMemo(() => (ex ? alternativesFor(ex.id, [], 12, { sameGear: true }).filter(a => !alts.includes(a.id)).slice(0, 4) : []), [ex, alts]);
   const kgStep = ex && ex.incrementKg ? Math.max(0.5, ex.incrementKg) : 2.5;
-  const summary = describeItem(it);
+  const summary = describeItem(fromBlock ? { ...it, sets: undefined } : it);
   /** @param {Record<string, any>} patch */
   const patch = patch => act.patchItem(it.id, patch);
   return html`<div class="stack cb-fields" style="--gap:18px">
@@ -303,12 +357,18 @@ function ItemPanel({ it, b, act }) {
         <${TextField} value=${it.name} label="Nom de l'exercice" maxLength=${120} onChange=${v => patch({ name: v })} />
       <//>
       ${ex
-        ? html`<div class="cb-link is-on">
-            <${Icon} name="badge-check" />
+        ? html`<div class=${`cb-link is-on${doubt ? " is-doubt" : ""}`}>
+            <${Icon} name=${doubt ? "triangle-alert" : "badge-check"} />
             <div class="grow stack" style="--gap:2px">
               <span class="small"><span class="strong">Bibliothèque :</span> ${ex.name}</span>
               ${(region || equip) && html`<span class="xs muted">${[region, equip].filter(Boolean).join(" · ")}</span>`}
+              ${doubt && html`<span class="xs cb-link-doubt">${doubt}</span>`}
+              ${doubt && html`<span class="cb-link-btns">
+                <${Button} kind="secondary" size="s" icon="check" onClick=${() => act.confirmLink(it.id)}>C'est le bon<//>
+              </span>`}
               ${ex.name !== it.name && html`<button type="button" class="link xs cb-link-act" onClick=${() => patch({ name: ex.name })}>Reprendre le nom ${quote(ex.name)}</button>`}
+              <button type="button" class="link xs cb-link-act" onClick=${() => act.howto(it)}>
+                <${Icon} name="eye" size=${14} />Voir la fiche de ${leMot(word)}</button>
             </div>
             <${Button} kind="ghost" size="s" onClick=${() => act.pickExercise("replace", it.id)}>Changer<//>
           </div>`
@@ -326,10 +386,13 @@ function ItemPanel({ it, b, act }) {
 
     <${Group} label="Volume" id="cb-g-vol" hint=${summary ? `En bref : ${summary}` : "Rien de précisé pour l'instant."}>
       <${Segmented} value=${vm} label="Type de volume"
-        options=${[{ value: "reps", label: "Répétitions" }, { value: "sec", label: "Durée" }, { value: "m", label: "Distance" }]}
-        onChange=${v => patch(v === "reps" ? { reps: it.reps || [8, 12], sec: undefined, m: undefined }
-          : v === "sec" ? { sec: it.sec || 30, reps: undefined, m: undefined }
-          : { m: it.m || 200, reps: undefined, sec: undefined })} />
+        options=${[{ value: "reps", label: REPS_LABEL }, { value: "sec", label: "Durée" }, { value: "m", label: "Distance" }]}
+        onChange=${v => {
+          const m = remember(it, ["reps", "sec", "m"]);
+          patch(v === "reps" ? { reps: it.reps || m.reps || [8, 12], sec: undefined, m: undefined }
+            : v === "sec" ? { sec: it.sec || m.sec || 30, reps: undefined, m: undefined }
+            : { m: it.m || m.m || 200, reps: undefined, sec: undefined });
+        }} />
       <div class="cb-vol">
         ${showSets && html`<div class="cb-sub">
           <span class="cb-sub-l">Séries</span>
@@ -356,19 +419,25 @@ function ItemPanel({ it, b, act }) {
     <${Group} label="Charge" id="cb-g-load" hint=${lm === "kg" && isPerHand(it.exerciseId) ? "Par main : c'est le poids de chaque haltère (ou kettlebell)." : null}>
       <${Segmented} value=${lm} label="Type de charge"
         options=${[{ value: "none", label: "Aucune" }, { value: "kg", label: "kg" }, { value: "pct", label: "% du max" }]}
-        onChange=${v => patch(v === "none" ? { kg: undefined, pct: undefined }
-          : v === "kg" ? { kg: it.kg ?? (ex && ex.load !== "charge" ? 5 : 20), pct: undefined }
-          : { pct: it.pct ?? 70, kg: undefined })} />
+        onChange=${v => {
+          const m = remember(it, ["kg", "pct"]);
+          patch(v === "none" ? { kg: undefined, pct: undefined }
+            : v === "kg" ? { kg: it.kg ?? m.kg ?? (ex && ex.load !== "charge" ? 5 : 20), pct: undefined }
+            : { pct: it.pct ?? m.pct ?? 70, kg: undefined });
+        }} />
       ${lm === "kg" && html`<${NumField} label=${isPerHand(it.exerciseId) ? "Charge en kilos, par main" : "Charge en kilos"} unit=${isPerHand(it.exerciseId) ? "kg par main" : "kg"} value=${it.kg} min=${0} max=${1000} step=${kgStep} decimals=${2}
         onChange=${v => patch({ kg: v ?? 0 })} />`}
-      ${lm === "pct" && html`<${NumField} label="Pourcentage du maximum" unit="%" value=${it.pct} min=${1} max=${150} step=${5} decimals=${0}
+      ${lm === "pct" && html`<${NumField} label="Pourcentage du maximum" unit="%" value=${it.pct} min=${1} max=${150} step=${2.5} decimals=${1}
         onChange=${v => patch({ pct: v ?? 70 })} />`}
     <//>
 
     <${Group} label="Effort" id="cb-g-eff" hint=${em === "rir" ? "RIR : répétitions gardées en réserve à la fin de la série." : em === "rpe" ? "RPE : effort ressenti, de 1 (très facile) à 10 (maximal)." : null}>
       <${Segmented} value=${em} label="Repère d'effort"
         options=${[{ value: "none", label: "Aucun" }, { value: "rir", label: "RIR" }, { value: "rpe", label: "RPE" }]}
-        onChange=${v => patch(v === "none" ? { rir: undefined, rpe: undefined } : v === "rir" ? { rir: it.rir ?? 2, rpe: undefined } : { rpe: it.rpe ?? 8, rir: undefined })} />
+        onChange=${v => {
+          const m = remember(it, ["rir", "rpe"]);
+          patch(v === "none" ? { rir: undefined, rpe: undefined } : v === "rir" ? { rir: it.rir ?? m.rir ?? 2, rpe: undefined } : { rpe: it.rpe ?? m.rpe ?? 8, rir: undefined });
+        }} />
       ${em === "rir" && html`<${NumField} label="RIR" value=${it.rir} min=${0} max=${10} step=${1} decimals=${0} onChange=${v => patch({ rir: v ?? 0 })} />`}
       ${em === "rpe" && html`<${NumField} label="RPE" value=${it.rpe} min=${1} max=${10} step=${0.5} decimals=${1} onChange=${v => patch({ rpe: v ?? 8 })} />`}
     <//>
@@ -378,9 +447,7 @@ function ItemPanel({ it, b, act }) {
       <${RestPresets} value=${it.restSec} onPick=${v => patch({ restSec: v })} />
     <//>`}
 
-    <${Field} label="Tempo" hint="Facultatif. Exemple : 3-1-1-0 (descente, pause, montée, pause).">
-      <${TextField} value=${it.tempo || ""} label="Tempo" maxLength=${16} placeholder="3-1-1-0" onChange=${v => patch({ tempo: v })} />
-    <//>
+    <${TempoField} value=${it.tempo || ""} onChange=${v => patch({ tempo: v.trim() ? v : undefined })} />
 
     <${Field} label=${`Note pour ${leMot(word)}`} hint=${`${(it.note || "").length} / 500`}>
       <${TextArea} value=${it.note || ""} rows=${2} maxLength=${500} label=${`Note pour ${leMot(word)}`} placeholder="Un repère technique, une sensation à chercher…"
@@ -392,14 +459,14 @@ function ItemPanel({ it, b, act }) {
     <${Group} label="Alternatives" id="cb-g-alt" hint=${`Proposées ${auMot(word)} si le matériel manque ou si une zone est à ménager.`}>
       ${alts.length > 0 && html`<div class="cb-alts">
         ${alts.map(a => html`<span class="cb-alt" key=${a}>
-          <span class="clamp1">${getExercise(a)?.name || a}</span>
+          <span class="clamp1">${getExercise(a)?.name || a}${getExercise(a) && html`<span class="cb-chip-gear">${gearText(/** @type {any} */ (getExercise(a)))}</span>`}</span>
           <button type="button" class="cb-alt-x" aria-label=${`Retirer ${getExercise(a)?.name || a}`}
             onClick=${() => patch({ alternatives: alts.filter(x => x !== a).length ? alts.filter(x => x !== a) : undefined })}><${Icon} name="x" /></button>
         </span>`)}
       </div>`}
       <div class="cb-sugg">
-        ${alts.length < 10 && altSugg.map(a => html`<${Chip} key=${a.id} icon="plus" label=${`Ajouter ${a.name} en alternative`}
-          onClick=${() => patch({ alternatives: [...alts, a.id] })}>${a.name}<//>`)}
+        ${alts.length < 10 && altSugg.map(a => html`<${Chip} key=${a.id} icon="plus" label=${`Ajouter ${a.name} (${gearText(a)}) en alternative`}
+          onClick=${() => patch({ alternatives: [...alts, a.id] })}>${a.name}<span class="cb-chip-gear">${gearText(a)}</span><//>`)}
         ${alts.length < 10 && html`<${Chip} icon="search" onClick=${() => act.pickExercise("alt", it.id)}>Chercher<//>`}
       </div>
     <//>

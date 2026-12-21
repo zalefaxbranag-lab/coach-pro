@@ -97,6 +97,34 @@ export const isPdf = f => f.type === "application/pdf" || /\.pdf$/i.test(f.name 
 /** Le fichier ressemble-t-il à une image ? @param {File} f */
 export const isImage = f => /^image\//.test(f.type || "") || /\.(jpe?g|png|gif|webp|heic|heif)$/i.test(f.name || "");
 
+/** Fichier texte lisible tel quel (CSV, TSV, TXT…) : il se lit comme un texte collé. @param {File} f */
+export const isTextFile = f => /^text\/(?:plain|csv|tab-separated-values|markdown)$/i.test(f.type || "") || /\.(csv|tsv|txt|text|md)$/i.test(f.name || "");
+/** Fichier de bureautique que l'app ne lit pas encore (Excel, Numbers, Word, Pages…). @param {File} f */
+export const isOfficeFile = f => /\.(xlsx?|xlsm|ods|numbers|docx?|odt|pages|rtf|pptx?|key)$/i.test(f.name || "")
+  || /(?:spreadsheet|ms-excel|msword|wordprocessing|opendocument|apple\.(?:numbers|pages))/i.test(f.type || "");
+/** Tableur plutôt que document texte (pour le message). @param {File} f */
+export const isSheetFile = f => /\.(xlsx?|xlsm|ods|numbers)$/i.test(f.name || "") || /(?:spreadsheet|ms-excel|apple\.numbers)/i.test(f.type || "");
+
+/**
+ * Ce qu'est un fichier choisi ou glissé (CP-09) : PDF, image, texte (lu comme un texte collé), bureautique (pas encore
+ * lu : on explique comment faire), autre.
+ * @param {File} f @returns {'pdf'|'image'|'texte'|'office'|'autre'}
+ */
+export function fileKind(f) {
+  if (isPdf(f)) return "pdf";
+  if (isImage(f)) return "image";
+  if (isTextFile(f)) return "texte";
+  if (isOfficeFile(f)) return "office";
+  return "autre";
+}
+
+/** « Texte collé » entre guillemets insécables. */
+const PASTE = "\u00ab\u00a0Texte collé\u00a0\u00bb";
+/** Message pour un fichier de bureautique : comment l'importer quand même. @param {File} f */
+export const officeMessage = f => (isSheetFile(f)
+  ? `Les fichiers Excel et Numbers ne sont pas encore lus. Sélectionne les cellules, copie-les et colle-les dans ${PASTE}, ou exporte le fichier en PDF.`
+  : `Les fichiers Word et Pages ne sont pas encore lus. Copie le texte et colle-le dans ${PASTE}, ou exporte le fichier en PDF.`);
+
 /** « 2,4 Mo », « 830 ko ». @param {number} bytes */
 export function fmtBytes(bytes) {
   if (bytes >= 1024 * 1024) return `${String(Math.round((bytes / (1024 * 1024)) * 10) / 10).replace(".", ",")} Mo`;

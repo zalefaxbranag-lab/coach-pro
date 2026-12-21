@@ -115,7 +115,7 @@ Ces signatures sont figées. On peut **ajouter** des champs aux retours, jamais 
 | `autopilot(world, from, to)` | `{count, byKind:[{kind, label, n}], minutesSaved, minutesLabel, text, label:'estimation'}` ; `from`/`to` en ms (ou clés de jour) |
 | `templatesOf(world)` | modèles : bibliothèque intégrée + programmes du coach sans `clientId` |
 | `assignedTo(world, templateId)` | `Client[]` dont le programme en cours, ou la copie en attente (cycle suivant, `client.nextProgram`), est une copie de ce modèle ; jamais un ancien programme (`client.pastPrograms`) |
-| `propagationPreview(world, templateId)` | `{clientId, firstName, changes:{kind,label}[], programIds:string[], copies:{programId, pending, changes}[], pending?:true}[]` (« Appliquer à ces 12 élèves ? ») : une entrée par élève **pour qui quelque chose change** ; `copies` = chaque copie touchée et ses changements (en cours puis en attente) ; `changes` = ceux de la première ; `programIds` = leurs ids ; `pending: true` = seule la copie en attente l'est (« prochain programme ») ; exactement ce que `propagateTemplate` fera (même fusion à trois voies, voir « Propagation d'un modèle ») |
+| `propagationPreview(world, templateId, take?)` | `{clientId, firstName, changes:{kind,label}[], conflicts, programIds:string[], copies:{programId, pending, changes, conflicts}[], pending?:true}[]` (« Appliquer à ces 12 élèves ? ») : une entrée par élève **pour qui quelque chose change ou qui a un conflit** ; `copies` = chaque copie touchée, ses changements et ses conflits (en cours puis en attente) ; `changes` = ceux de la première ; `conflicts` = ceux de toutes ses copies (avec `programId`) ; `take` = `{ [programId]: clés }` des conflits tranchés pour le modèle ; `programIds` = leurs ids ; `pending: true` = seule la copie en attente l'est (« prochain programme ») ; exactement ce que `propagateTemplate` fera (même fusion à trois voies, voir « Propagation d'un modèle ») |
 | `programProgress(world, clientId, now)` / `progressOf(client, program, today)` | `{week, weeks, startedOn, endsOn, daysLeft, over, next?} \| null` (K7, §6) |
 | `blockLabel(type, level, minutes?)` | nom d'un type de bloc pour un niveau (S-P2-3, `src/domain/program.js`, réexporté) : élève « Chaque minute · 10 min », « Max de tours · 12 min », « Consigne » ; Expert et coach (`"expert"`) : « EMOM 10 min », « AMRAP 12 min » ; autres types : leur nom (« Circuit », « Mobilité · 8 min ») |
 | `describeBlock(block, level?)` | description d'un bloc (défaut `"expert"`), avec `blockLabel` pour EMOM et AMRAP |
@@ -226,9 +226,9 @@ Coach
 | `validateCheckin` | `{checkinId, reply?:{kind:'texte'\|'vocal', text?, blobId?, sec?}, ai?}` | bilan `valide` + message du coach dans le fil |
 | `ackHealth` | `{clientId}` | « Vu avec l'élève » sur le questionnaire santé (`health.coachAck`) |
 | `cardDone` / `cardLater` | `{cardId}` / `{cardId, until?}` | carte faite / repoussée à demain 4 h (fuseau du coach) |
-| `assignProgram` | `{templateId, clientIds, id?, start?:'maintenant'\|'apres_actuel'\|'AAAA-MM-JJ'}` | copie liée par élève (`assignedAt` = `now`, voir « Début de programme » §1), remplace le programme à partir de la prochaine séance, message `app` à l'élève ; `start` différé : voir K7 (§6). L'ancien programme passe dans `client.pastPrograms` (`{programId, from, to, schedule}`, 8 au plus : ses jours restent jugés avec son rythme, `metrics().planned` compris) |
+| `assignProgram` | `{templateId, clientIds, id?, start?:'maintenant'\|'apres_actuel'\|'AAAA-MM-JJ', name?}` | `name` (CP-17) : nom vu par ces élèves (texte court, 120 caractères au plus ; vide : celui du modèle), porté par la copie et gardé comme un réglage de l'élève quand le modèle change ; copie liée par élève (`assignedAt` = `now`, voir « Début de programme » §1), remplace le programme à partir de la prochaine séance, message `app` à l'élève ; `start` différé : voir K7 (§6). L'ancien programme passe dans `client.pastPrograms` (`{programId, from, to, schedule}`, 8 au plus : ses jours restent jugés avec son rythme, `metrics().planned` compris) |
 | `startNextProgramNow` / `cancelNextProgram` | `{clientId}` | cycle en attente : commencé tout de suite / annulé (K7, §6) |
-| `propagateTemplate` | `{templateId, clientIds?, programIds?}` | nouvelle version du modèle fusionnée (trois voies) dans le programme en cours **et la copie en attente** (cycle suivant) ; `programIds` : seulement ces copies (l'éditeur d'une copie, la fiche élève). Ce que le coach a changé pour l'élève reste, voir « Propagation d'un modèle » ; une copie que la fusion ne change pas n'est pas réécrite ; message par copie changée, qui compte ses vrais changements (« Programme mis à jour par Léa : 2 changements (…). Effet à ta prochaine séance. » ; copie en attente : « Ton prochain programme (« Haut / Bas », dès le 28 déc.) a été modifié. ») |
+| `propagateTemplate` | `{templateId, clientIds?, programIds?, take?}` | nouvelle version du modèle fusionnée (trois voies) dans le programme en cours **et la copie en attente** (cycle suivant) ; `programIds` : seulement ces copies (l'éditeur d'une copie, la fiche élève) ; `take` : conflits tranchés pour le modèle. Ce que le coach a changé pour l'élève reste, voir « Propagation d'un modèle » ; une copie que la fusion ne change pas n'est pas réécrite (avec des conflits gardés : nouvelle base sans bruit, même version, aucun message) ; message par copie changée, qui compte ses vrais changements (« Programme mis à jour par Léa : 2 changements (…). Effet à ta prochaine séance. » ; copie en attente : « Ton prochain programme (« Haut / Bas », dès le 28 déc.) a été modifié. ») |
 | `updateProgram` | `{program}` | enregistre (réparé) un programme ou un modèle, `version + 1`. Message à l'élève : programme en cours → « Ton programme a été modifié par Léa : … » ; copie en attente → « Ton prochain programme (« X », dès le 27 déc.) a été modifié. » ; ancien programme → aucun message |
 | `markPaid` / `addPayment` | `{clientId, paymentId}` / `{clientId, amount, date?, label?, status?, id?}` | paiements marqués à la main |
 | `setBilling` | `{clientId, formula?, price?, sessionsTotal?, sessionsUsed?, start?, nextDue?}` | formule |
@@ -524,49 +524,61 @@ ou aucun destinataire actif, ou pas de coach → même monde. Un message `broadc
 `E.setCycleSettings(world, { clientId, showOnHome: boolean }, now)` → `client.cycle.showOnHome` (absent = faux). Rien ne change ou
 valeur non booléenne → même monde. Le cycle ne change jamais le plan.
 
-### Propagation d'un modèle (C-P1-8) : fusion à trois voies
-`E.propagationPreview(world, templateId)` → `[]` tant que `modèle.version <= copie.templateVersion`. Sinon, chaque copie en retard
-est fusionnée avec la nouvelle version du modèle (`mergeCopy`, domain/program.js) et l'aperçu liste, par élève et par copie,
-**exactement et en entier** la différence entre la copie et le résultat (`diffPrograms`) : rien d'inventé, et un élève pour qui
-rien ne change n'a pas d'entrée. `propagateTemplate` écrit ce même résultat.
+### Propagation d'un modèle (C-P1-8, CP-01) : fusion à trois voies, champ par champ
+`E.propagationPreview(world, templateId, take?)` → `[]` tant que `modèle.version <= copie.templateVersion`. Sinon, chaque copie en
+retard est fusionnée avec la nouvelle version du modèle (`mergeCopyDetail`, domain/program.js) et l'aperçu liste, par élève et par
+copie, **exactement et en entier** la différence entre la copie et le résultat (`diffPrograms`), et les **conflits** (ce que le
+modèle et le coach ont changé tous les deux pour cet élève) : rien d'inventé, et un élève pour qui rien ne change, sans conflit,
+n'a pas d'entrée. `take` (`{ [programId]: clés[] }`) : conflits tranchés pour le modèle ; sans lui, la version de l'élève reste.
+`propagateTemplate({ templateId, clientIds?, programIds?, take? })` écrit ce même résultat.
 
 **Base.** Le modèle tel qu'il était à la copie (ou à la dernière application), gardé dans la copie par trois empreintes posées
 par `cloneForClient` (assignation, démo) et remises à jour à chaque application, retirées par `duplicateProgram` et `soloWorldFrom` :
-- `templateItems` : empreinte de chaque exercice (`itemSig` : tout sauf charge, alternatives et texte d'origine) ;
-- `templateHead` (`{ name, weeks, notes, goal, level }`, C-P2-10) : nom et notes hachés, durée (« 0 » sans durée), objectif et
-  niveau en clair ;
+- `templateItems` : empreinte de chaque exercice, champ par champ (`itemBase` : « 2: » puis une courte empreinte par groupe :
+  exercice, nom, séries, volume, charge, effort, tempo, repos, note, alternatives, lien de démo ; copies plus anciennes : une
+  seule empreinte `itemSig`, sans charge ni alternatives) ;
+- `templateHead` (`{ name, weeks, notes, goal, level, coachNotes, audience }`) : textes hachés, durée (« 0 » sans durée),
+  objectif et niveau en clair ;
 - `templateSessions` (`structureSig`) : les séances dans l'ordre (empreinte de leur nom, objectif, durée, notes), leurs blocs
-  dans l'ordre (`sig` : `blockSig`, réglages type, tours, durée, repos, consigne) et les ids de leurs exercices dans l'ordre.
-  Réparée par `repairProgram` (ids sur une ligne et uniques, empreintes de 16 caractères au plus, 40 séances, 60 blocs par
-  séance, 60 exercices par bloc, 2 400 exercices en tout ; tableau vide gardé : base connue).
+  dans l'ordre (`sig` : `blockSig`, une empreinte par réglage : type, tours, durée, repos, consigne) et les ids de leurs
+  exercices dans l'ordre. Réparée par `repairProgram` (ids sur une ligne et uniques, empreintes de 16 caractères au plus par
+  champ de séance, 64 pour les réglages d'un bloc, 80 par exercice, 40 séances, 60 blocs par séance, 60 exercices par bloc,
+  2 400 exercices en tout ; tableau vide gardé : base connue).
 
-**Règles** (modèle = nouvelle version, élève = la copie) :
+**Règles** (modèle = nouvelle version, élève = la copie). Ce que le coach a changé pour l'élève n'est **jamais** écrasé en douce :
 - exercice, bloc ou séance ajouté au modèle depuis la base → ajouté, après son voisin dans le modèle ; retiré du modèle →
-  retiré (avec ce qu'il contenait, ajouts pour l'élève compris) ;
+  retiré, **sauf** s'il a été adapté pour l'élève (exercice modifié, ajout dedans, réglage changé) : conflit `…-gone`, gardé par
+  défaut avec ce qu'il contient ;
 - ajouté pour l'élève (absent de la base) → gardé ; retiré pour l'élève (dans la base, absent de la copie) → reste retiré, même
   si le modèle l'a modifié ou y a ajouté quelque chose ;
-- exercice modifié dans le modèle → sa version, avec la charge, les alternatives (et la vidéo si le modèle n'en a pas) de
-  l'élève ; modifié pour l'élève seulement → gardé tel quel ; modifié des deux côtés → le modèle l'emporte, l'élève garde sa
-  charge et ses alternatives ;
-- séance : nom, objectif, durée et notes champ par champ ; bloc : ses réglages en entier ; programme : nom, durée, notes,
-  objectif et niveau champ par champ (`templateHead`) ; le modèle l'emporte sur un champ changé des deux côtés ; les jours
+- exercice présent des deux côtés : chaque groupe de champs vient du modèle s'il est seul à l'avoir changé, sinon de l'élève
+  (charge et alternatives comprises) ; changé des deux côtés, chacun à sa façon → conflit `item`, la version de l'élève par
+  défaut. Exercice remplacé d'un côté (« Changer d'exercice ») et modifié de l'autre → conflit `swap` : tout l'exercice de
+  l'élève, ou tout celui du modèle (ses réglages ne vont jamais à un autre exercice) ;
+- séance : nom, objectif, durée et notes champ par champ ; bloc : type, tours, durée, repos et consigne champ par champ (type
+  changé d'un côté, réglage changé de l'autre : tout le bloc) ; programme : nom, durée, consignes, objectif, niveau, notes
+  privées et public champ par champ (`templateHead`) ; même règle, conflits `session`, `block`, `head` ; les jours
   (`schedule`) restent toujours ceux de l'élève ;
-- place et ordre : ceux du modèle s'il les a changés depuis la base (ordre relatif des éléments communs, ou parent d'un
-  élément), sinon ceux de la copie.
+- place et ordre : ceux du modèle s'il est seul à les avoir changés depuis la base, sinon ceux de la copie ; ordre changé des
+  deux côtés → conflit `order`.
 
-**Copies plus anciennes.** Sans `templateSessions` (seulement `templateItems`) : les exercices se fusionnent comme ci-dessus
-(un exercice retiré pour l'élève ne revient pas, un exercice ajouté pour lui reste) ; un bloc ou une séance qui contient un
-exercice de la base en faisait partie, un bloc ou une séance qui ne contient que des ajouts de l'élève est à lui ; le reste
-(champs des séances et des blocs, ordre, bloc ou séance sans exercice) suit le modèle, comme avant. Sans aucune empreinte :
-la version du modèle avec les charges et alternatives de l'élève, et sa durée (comme avant). Dans les deux cas, la première
-application pose les trois empreintes : la suivante est une fusion complète. Sans `goal` / `level` dans `templateHead`
-(copie d'avant) : l'objectif et le niveau du modèle sont repris, et listés s'ils changent.
+**Conflit** : `{ key, kind, where, what, mine, theirs, programId }` (`kind` : `item`, `swap`, `block`, `session`, `head`,
+`order`, `item-gone`, `block-gone`, `session-gone` ; `mine` / `theirs` en mots). L'écran montre un choix par conflit : « Garder »
+(par défaut) ou « Prendre » le modèle (« Retirer, comme le modèle » pour ce qu'il a retiré). Appliquer avec des conflits gardés
+remet la base de la copie à jour sans bruit (même version, aucun message) : le même conflit ne revient pas.
 
-**Limites connues.** Une copie à qui la nouvelle version n'apporte rien n'est pas réécrite : sa base reste l'ancienne version.
-Rien ne se voit, sauf un cas rare : l'élève avait déjà exactement ce que le modèle a changé, puis le coach le change encore pour
-lui ; la mise à jour suivante y voit un conflit (le modèle l'emporte). Bloc dont l'élève et le modèle ont changé des réglages
-différents : ceux du modèle en entier. Ordre changé des deux côtés : celui du modèle. Séance ou bloc retiré par le modèle : ce
-que le coach y avait ajouté pour l'élève part avec.
+**Copies plus anciennes.** Empreinte d'un seul tenant par exercice : modifié pour l'élève seulement → gardé ; par le modèle
+seulement → sa version avec la charge, les alternatives et la vidéo de l'élève ; des deux côtés → conflit (l'élève par défaut).
+Sans `templateSessions` (seulement `templateItems`) : un exercice retiré pour l'élève ne revient pas, un exercice ajouté pour
+lui reste ; un bloc ou une séance qui contient un exercice de la base en faisait partie, un bloc ou une séance qui ne contient
+que des ajouts de l'élève est à lui ; le reste (champs des séances et des blocs, ordre, bloc ou séance sans exercice) suit le
+modèle, comme avant. Sans aucune empreinte : la version du modèle avec les charges et alternatives de l'élève, et sa durée
+(comme avant), sans conflit. Dans tous les cas, la première application pose les empreintes récentes : la suivante est une
+fusion complète. Sans `goal` / `level` dans `templateHead` (copie d'avant) : l'objectif et le niveau du modèle sont repris.
+
+**Limites connues.** Une copie à qui la nouvelle version n'apporte rien, sans conflit, n'est pas réécrite : sa base reste
+l'ancienne version (sans effet visible). Les notes privées du coach (`coachNotes`) ne sont jamais dans `diffPrograms` : elles ne
+sont ni annoncées à l'élève ni listées dans l'aperçu.
 
 ### Divers livrés
 - `checkin.notes?: string[]` (voir K6). `Card.top?: boolean` (K1). `Message.broadcast?: true` (K3).

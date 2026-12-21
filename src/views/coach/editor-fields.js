@@ -22,7 +22,9 @@ export function NumField({ value, onChange, step = 1, min = 0, max = 9999, unit,
   const show = (/** @type {any} */ v) => (typeof v === "number" && Number.isFinite(v) ? num(v, decimals) : "");
   const [text, setText] = useState(show(value));
   const focused = useRef(false);
-  useEffect(() => { if (!focused.current) setText(show(value)); }, [value]);
+  // Hors saisie, le champ montre toujours la valeur gardée (même si elle a été corrigée à la sortie du champ :
+  // un maximum remonté au minimum, une valeur hors limites).
+  useEffect(() => { if (!focused.current && text !== show(value)) setText(show(value)); });
   const has = typeof value === "number" && Number.isFinite(value);
   /** @param {number} d */
   const bump = d => {
@@ -97,19 +99,20 @@ export function DurationField({ value, onChange, label, allowEmpty = true, maxMi
  */
 export function RepsField({ value, onChange, label = "Répétitions" }) {
   const lo = value ? value[0] : null, hi = value ? value[1] : null;
-  /** @param {number|null} a @param {number|null} b @param {'lo'|'hi'} moved */
-  const set = (a, b, moved) => {
+  // Un maximum tapé sous le minimum remonte au minimum (« 12 à 12 ») : le minimum tapé n'est jamais perdu, même
+  // pendant la frappe (« 15 » passe par « 1 ») (CP-25).
+  /** @param {number|null} a @param {number|null} b */
+  const set = (a, b) => {
     if (a == null && b == null) { onChange(null); return; }
-    let x = a ?? /** @type {number} */ (b), y = b ?? /** @type {number} */ (a);
-    if (x > y) { if (moved === "lo") y = x; else x = y; }
-    onChange([Math.round(x), Math.round(y)]);
+    const x = a ?? /** @type {number} */ (b), y = b ?? /** @type {number} */ (a);
+    onChange([Math.round(x), Math.round(Math.max(x, y))]);
   };
   return html`<div class="cb-range" role="group" aria-label=${label}>
     <${NumField} label=${`${label}, minimum`} value=${lo} min=${1} max=${1000} step=${1} decimals=${0} allowEmpty=${true} from=${8}
-      onChange=${v => set(v, hi, "lo")} />
+      onChange=${v => set(v, hi)} />
     <span class="cb-range-to" aria-hidden="true">à</span>
     <${NumField} label=${`${label}, maximum`} value=${hi} min=${1} max=${1000} step=${1} decimals=${0} allowEmpty=${true} from=${12}
-      onChange=${v => set(lo, v, "hi")} />
+      onChange=${v => set(lo, v)} />
   </div>`;
 }
 

@@ -5,7 +5,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  repairProgram, cloneForClient, mergeCopy, diffPrograms, structureSig, blockSig, templateSig, headSig, findItem, validateProgram,
+  repairProgram, cloneForClient, mergeCopy, mergeCopyDetail, diffPrograms, structureSig, blockSig, templateSig, headSig, findItem,
+  validateProgram, itemSig,
 } from "../../src/domain/program.js";
 import { getTemplate } from "../../src/domain/templates.js";
 
@@ -128,22 +129,88 @@ test("exercices : retiré pour l'élève → reste retiré, même si le modèle 
   assert.deepEqual(labels(mine, m), [], "rien à appliquer");
 });
 
-test("conflit : le même exercice modifié des deux côtés → la prescription du modèle, la charge et les alternatives de l'élève", () => {
+test("conflit : le même champ changé des deux côtés → l'élève garde le sien, le conflit est listé ; « prendre » donne celui du modèle", () => {
   const t = base();
   const mine = edit(copyOf(t), p => { const a3 = p.sessions[0].blocks[1].items[0]; a3.sets = 5; a3.kg = 50; a3.alternatives = ["Goblet squat"]; });
   const t2 = edit(t, x => { const a3 = x.sessions[0].blocks[1].items[0]; a3.sets = 4; a3.reps = [6, 8]; a3.kg = 60; }, true);
-  const a3 = itm(mergeCopy(t2, mine, 5), "a3");
-  assert.deepEqual([a3.sets, a3.reps, a3.kg, a3.alternatives], [4, [6, 8], 50, ["Goblet squat"]]);
+  const r = mergeCopyDetail(t2, mine, 5);
+  const a3 = itm(r.program, "a3");
+  assert.deepEqual([a3.sets, a3.reps, a3.kg, a3.alternatives], [5, [6, 8], 50, ["Goblet squat"]], "séries et charge de l'élève ; les répétitions (changées par le modèle seul) arrivent");
+  assert.deepEqual(r.conflicts, [{ key: "i:a3", kind: "item", where: "Séance A", what: "Squat", mine: "5 × 6–8, 50 kg", theirs: "4 × 6–8, 60 kg" }]);
+  assert.deepEqual(labels(mine, r.program), ["Séance A : Squat 5×8–10 · 50 kg → 5×6–8 · 50 kg"]);
+  const took = itm(mergeCopyDetail(t2, mine, 5, ["i:a3"]).program, "a3");
+  assert.deepEqual([took.sets, took.reps, took.kg, took.alternatives], [4, [6, 8], 60, ["Goblet squat"]], "les alternatives, changées par l'élève seul, restent");
+  assert.deepEqual(mergeCopy(t2, mine, 5), r.program, "mergeCopy : les conflits tranchés pour l'élève");
 });
 
-test("séances : ajoutée au modèle → ajoutée après sa voisine ; retirée du modèle → retirée avec ce qu'elle contenait", () => {
+test("exercice remplacé pour l'élève (« Changer d'exercice »), modifié dans le modèle : son exercice reste, conflit « swap » ; jamais l'inverse en douce", () => {
   const t = base();
-  const mine = edit(copyOf(t), p => { p.sessions[1].blocks[0].items.push({ id: "x1", name: "Mollets", sets: 3, reps: [15, 15] }); });
+  const mine = edit(copyOf(t), p => { Object.assign(p.sessions[1].blocks[0].items[1], { exerciseId: "pont-fessier", name: "Pont fessier", alternatives: ["hip-thrust"] }); });
+  const t2 = edit(t, x => { x.sessions[1].blocks[0].items[1].sets = 4; }, true);
+  const r = mergeCopyDetail(t2, mine, 5);
+  assert.deepEqual(itm(r.program, "b2"), itm(mine, "b2"), "tout l'exercice de l'élève");
+  assert.deepEqual(labels(mine, r.program), [], "rien ne change pour l'élève : ni « remplacé par Fentes », ni « note modifiée »");
+  assert.deepEqual(r.conflicts, [{ key: "i:b2", kind: "swap", where: "Séance B", what: "Pont fessier", mine: "Pont fessier 3 × 10", theirs: "Fentes 4 × 10" }]);
+  const took = mergeCopyDetail(t2, mine, 5, ["i:b2"]).program;
+  assert.deepEqual(itm(took, "b2"), itm(t2, "b2"), "« prendre » : tout l'exercice du modèle, sans les réglages faits pour un autre exercice");
+  // Remplacé des deux côtés par le même exercice : pas de conflit, les autres champs se fusionnent.
+  const same = mergeCopyDetail(edit(t, x => { Object.assign(x.sessions[1].blocks[0].items[1], { exerciseId: "pont-fessier", name: "Pont fessier", reps: [12, 12] }); }, true), mine, 5);
+  assert.deepEqual(same.conflicts, []);
+  assert.deepEqual(itm(same.program, "b2").reps, [12, 12]);
+  // Le modèle remplace l'exercice, l'élève n'y avait pas touché : le nouvel exercice arrive.
+  const swapT = edit(t, x => { Object.assign(x.sessions[1].blocks[0].items[1], { exerciseId: "fentes-arriere", name: "Fentes arrière" }); }, true);
+  const c = copyOf(t);
+  assert.equal(itm(mergeCopy(swapT, c, 5), "b2").name, "Fentes arrière");
+});
+
+test("champs différents du même exercice : chacun garde le sien, sans conflit", () => {
+  const t = base();
+  const mine = edit(copyOf(t), p => { const a4 = p.sessions[0].blocks[1].items[1]; a4.reps = [6, 8]; a4.note = "Genou gauche : amplitude réduite."; });
+  const t2 = edit(t, x => { const a4 = x.sessions[0].blocks[1].items[1]; a4.sets = 4; a4.tempo = "3-1-1-0"; }, true);
+  const r = mergeCopyDetail(t2, mine, 5);
+  const a4 = itm(r.program, "a4");
+  assert.deepEqual([a4.sets, a4.reps, a4.tempo, a4.note], [4, [6, 8], "3-1-1-0", "Genou gauche : amplitude réduite."]);
+  assert.deepEqual(r.conflicts, []);
+  assert.deepEqual(labels(mine, r.program), ["Séance A : Pompes 3×6–8 → 4×6–8 · tempo 3-1-1-0"], "jamais « note modifiée » : le modèle n'a pas touché la note");
+});
+
+test("retiré du modèle, mais adapté pour l'élève : gardé par défaut (conflit « …-gone ») ; « prendre » le retire", () => {
+  const t = base();
+  const mine = edit(copyOf(t), p => {
+    p.sessions[0].blocks[1].items[2].note = "Julie : prise neutre.";
+    p.sessions[1].blocks[0].items.push({ id: "x1", name: "Mollets", sets: 3, reps: [15, 15] });
+  });
+  const t2 = edit(t, x => { x.sessions[0].blocks[1].items.pop(); x.sessions[0].blocks[0].items.pop(); }, true);
+  const r = mergeCopyDetail(t2, mine, 5);
+  assert.equal(shape(r.program), "sA[bA1(a1) bA2(a3 a4 a5) bA3()] sB[bB1(b1 b2 x1)]", "Tirage (adapté) reste ; Mob 2 (pas touchée) part");
+  assert.deepEqual(r.conflicts.map(c => [c.key, c.kind, c.what]), [["ir:a5", "item-gone", "Tirage"]]);
+  assert.equal(shape(mergeCopyDetail(t2, mine, 5, ["ir:a5"]).program), "sA[bA1(a1) bA2(a3 a4) bA3()] sB[bB1(b1 b2 x1)]");
+  // Un bloc retiré du modèle qui contient un ajout de l'élève : gardé avec ce qu'il contient.
+  const t3 = edit(t, x => { x.sessions[1].blocks = []; }, true);
+  const r3 = mergeCopyDetail(t3, mine, 5);
+  assert.equal(shape(r3.program), "sA[bA1(a1 a2) bA2(a3 a4 a5) bA3()] sB[bB1(b1 b2 x1)]");
+  assert.deepEqual(r3.conflicts.map(c => [c.key, c.kind]), [["br:bB1", "block-gone"]]);
+  assert.equal(shape(mergeCopyDetail(t3, mine, 5, ["br:bB1"]).program), "sA[bA1(a1 a2) bA2(a3 a4 a5) bA3()] sB[]");
+});
+
+test("séances : ajoutée au modèle → ajoutée après sa voisine ; retirée du modèle → retirée, sauf si elle a été adaptée pour l'élève", () => {
+  const t = base();
   const t2 = edit(t, x => {
     x.sessions.splice(1, 1);
     x.sessions.splice(1, 0, { id: "sC", name: "Séance C", blocks: [{ id: "bC1", type: "series", items: [{ id: "c1", name: "Soulevé de terre", sets: 3, reps: [5, 5] }] }] });
   }, true);
-  const m = mergeCopy(t2, mine, 5);
+  // Pas touchée pour l'élève : elle part avec le modèle.
+  const c = copyOf(t);
+  const m0 = mergeCopyDetail(t2, c, 5);
+  assert.equal(shape(m0.program), "sA[bA1(a1 a2) bA2(a3 a4 a5) bA3()] sC[bC1(c1)]");
+  assert.deepEqual([labels(c, m0.program), m0.conflicts], [["Retrait : Séance B", "Ajout : Séance C"], []]);
+  // Un exercice ajouté pour l'élève dedans : gardée par défaut, avec tout ce qu'elle contient ; « prendre » la retire.
+  const mine = edit(copyOf(t), p => { p.sessions[1].blocks[0].items.push({ id: "x1", name: "Mollets", sets: 3, reps: [15, 15] }); });
+  const r = mergeCopyDetail(t2, mine, 5);
+  assert.equal(shape(r.program), "sA[bA1(a1 a2) bA2(a3 a4 a5) bA3()] sC[bC1(c1)] sB[bB1(b1 b2 x1)]");
+  assert.deepEqual(r.conflicts, [{ key: "sr:sB", kind: "session-gone", where: "", what: "Séance B", mine: "3 exercices", theirs: "" }]);
+  assert.deepEqual(labels(mine, r.program), ["Ajout : Séance C"]);
+  const m = mergeCopyDetail(t2, mine, 5, ["sr:sB"]).program;
   assert.equal(shape(m), "sA[bA1(a1 a2) bA2(a3 a4 a5) bA3()] sC[bC1(c1)]", "Séance B part, avec l'exercice ajouté pour l'élève");
   assert.deepEqual(labels(mine, m), ["Retrait : Séance B", "Ajout : Séance C"]);
 });
@@ -160,14 +227,17 @@ test("séances : ajoutée pour l'élève → gardée ; retirée pour l'élève �
   assert.equal(itm(m, "b3"), undefined, "rien de la séance retirée ne revient");
 });
 
-test("séances : nom, objectif, durée et notes champ par champ ; le modèle l'emporte sur le même champ", () => {
+test("séances : nom, objectif, durée et notes champ par champ ; le même champ changé des deux côtés : celui de l'élève (conflit)", () => {
   const t = base();
   const mine = edit(copyOf(t), p => { p.sessions[0].notes = "Pour Julie"; p.sessions[0].minutes = 50; p.sessions[1].notes = "Genou"; });
   const t2 = edit(t, x => { x.sessions[0].name = "Séance A haut"; x.sessions[1].notes = "Nouvelle consigne"; }, true);
-  const m = mergeCopy(t2, mine, 5);
+  const r = mergeCopyDetail(t2, mine, 5);
+  const m = r.program;
   assert.deepEqual([ses(m, "sA").name, ses(m, "sA").notes, ses(m, "sA").minutes, ses(m, "sA").focus], ["Séance A haut", "Pour Julie", 50, "Haut"]);
-  assert.equal(ses(m, "sB").notes, "Nouvelle consigne", "les deux ont changé ces notes : le modèle l'emporte");
-  assert.deepEqual(labels(mine, m), ["Séance A renommée : Séance A haut", "Séance B : notes modifiées"]);
+  assert.equal(ses(m, "sB").notes, "Genou", "les deux ont changé ces notes : celles de l'élève restent");
+  assert.deepEqual(r.conflicts, [{ key: "s:sB", kind: "session", where: "", what: "Séance B", mine: "notes « Genou »", theirs: "notes « Nouvelle consigne »" }]);
+  assert.deepEqual(labels(mine, m), ["Séance A renommée : Séance A haut"]);
+  assert.equal(ses(mergeCopyDetail(t2, mine, 5, ["s:sB"]).program, "sB").notes, "Nouvelle consigne");
 });
 
 test("blocs : ajouté au modèle à sa place ; retiré du modèle ; ajouté ou retiré pour l'élève, ça reste", () => {
@@ -185,13 +255,21 @@ test("blocs : ajouté au modèle à sa place ; retiré du modèle ; ajouté ou r
   assert.equal(blk(m, "xt").text, "Julie : genou d'abord.");
 });
 
-test("blocs : réglages de l'élève gardés tant que le modèle ne change pas ce bloc ; sinon ceux du modèle", () => {
+test("blocs : réglages fusionnés un à un ; le même réglage changé des deux côtés : celui de l'élève (conflit)", () => {
   const t = base();
   const mine = edit(copyOf(t), p => { p.sessions[1].blocks[0].rounds = 5; p.sessions[0].blocks[2].text = "Respire par le nez."; });
   const same = mergeCopy(edit(t, x => { x.sessions[0].blocks[1].items[1].sets = 4; }, true), mine, 5);
   assert.deepEqual([blk(same, "bB1").rounds, blk(same, "bA3").text], [5, "Respire par le nez."]);
-  const both = mergeCopy(edit(t, x => { x.sessions[1].blocks[0].restSec = 90; }, true), mine, 5);
-  assert.deepEqual([blk(both, "bB1").rounds, blk(both, "bB1").restSec], [3, 90], "le modèle a changé ce bloc : ses réglages");
+  const other = mergeCopyDetail(edit(t, x => { x.sessions[1].blocks[0].restSec = 90; }, true), mine, 5);
+  assert.deepEqual([blk(other.program, "bB1").rounds, blk(other.program, "bB1").restSec, other.conflicts], [5, 90, []], "tours de l'élève, repos du modèle");
+  const both = mergeCopyDetail(edit(t, x => { x.sessions[1].blocks[0].rounds = 4; x.sessions[0].blocks[2].text = "Inspire 4 s."; }, true), mine, 5);
+  assert.deepEqual([blk(both.program, "bB1").rounds, blk(both.program, "bA3").text], [5, "Respire par le nez."]);
+  assert.deepEqual(both.conflicts.map(c => [c.key, c.mine, c.theirs]), [
+    ["b:bA3", "Consigne · « Respire par le nez. »", "Consigne · « Inspire 4 s. »"],
+    ["b:bB1", "Superset · 5 tours", "Superset · 4 tours"],
+  ]);
+  const took = mergeCopyDetail(edit(t, x => { x.sessions[1].blocks[0].rounds = 4; }, true), mine, 5, ["b:bB1"]).program;
+  assert.equal(blk(took, "bB1").rounds, 4);
 });
 
 test("ordre et place : ceux de la copie, sauf ce que le modèle a déplacé depuis", () => {
@@ -218,9 +296,12 @@ test("programme : nom, durée, notes, objectif et niveau de l'élève gardés ta
   assert.deepEqual([m.name, m.weeks, m.level, m.notes, m.goal], ["Force de Julie", 10, "essentiel", "Nouvelles notes", "prise_de_muscle"]);
   assert.deepEqual(m.schedule, { mode: "fixe", days: [2, 4] });
   assert.deepEqual(labels(mine, m), ["Objectif : Force → Prise de muscle", "Notes du programme modifiées"]);
-  // Le modèle change aussi le niveau : il l'emporte.
-  const m2 = mergeCopy(edit(t2, x => { x.level = "expert"; }, true), mine, 6);
-  assert.equal(m2.level, "expert");
+  // Le modèle change aussi le niveau : celui de l'élève reste (conflit), « prendre » donne celui du modèle.
+  const t3 = edit(t2, x => { x.level = "expert"; }, true);
+  const r2 = mergeCopyDetail(t3, mine, 6);
+  assert.equal(r2.program.level, "essentiel");
+  assert.deepEqual(r2.conflicts, [{ key: "h:level", kind: "head", where: "", what: "Suivi dans l'app", mine: "Essentiel", theirs: "Expert" }]);
+  assert.equal(mergeCopyDetail(t3, mine, 6, ["h:level"]).program.level, "expert");
 });
 
 test("empreintes remises à jour : celles du modèle ; deux mises à jour de suite gardent les choix de l'élève", () => {
@@ -273,6 +354,23 @@ test("copie sans aucune empreinte : la version du modèle avec les charges et al
   assert.deepEqual([itm(m, "a3").kg, itm(m, "a4").alternatives, m.weeks, itm(m, "b1").sets], [20, ["Pompes sur les genoux"], 12, 4]);
 });
 
+test("copie faite avant les empreintes par champ : modifié des deux côtés → conflit, la version de l'élève par défaut", () => {
+  const t = base();
+  const c = /** @type {any} */ (copyOf(t));
+  // Empreintes d'avant : une seule par exercice (sans charge ni alternatives), une seule par bloc.
+  c.templateItems = Object.fromEntries(Object.keys(c.templateItems).map(id => [id, itemSig(/** @type {any} */ (findItem(t, id)).item)]));
+  assert.ok(Object.values(templateSig(t)).every(v => v.startsWith("2:")), "empreintes récentes : par champ");
+  const mine = edit(c, p => { const a3 = p.sessions[0].blocks[1].items[0]; a3.reps = [5, 5]; a3.kg = 70; p.sessions[0].blocks[1].items[1].kg = 12; });
+  const t2 = edit(t, x => { x.sessions[0].blocks[1].items[0].sets = 4; x.sessions[0].blocks[1].items[1].sets = 4; }, true);
+  const r = mergeCopyDetail(t2, mine, 5);
+  assert.deepEqual([itm(r.program, "a3").sets, itm(r.program, "a3").reps, itm(r.program, "a3").kg], [3, [5, 5], 70], "Squat : celui de l'élève");
+  assert.deepEqual([itm(r.program, "a4").sets, itm(r.program, "a4").kg], [4, 12], "Pompes : charge seule changée pour l'élève → le modèle, avec sa charge");
+  assert.deepEqual(r.conflicts.map(x => [x.key, x.kind]), [["i:a3", "item"]]);
+  const took = itm(mergeCopyDetail(t2, mine, 5, ["i:a3"]).program, "a3");
+  assert.deepEqual([took.sets, took.reps, took.kg], [4, [8, 10], 70]);
+  assert.deepEqual(r.program.templateItems, templateSig(t2), "la fusion pose les empreintes par champ");
+});
+
 test("pure : ni le modèle ni la copie ne bougent ; entrées absurdes sans exception", () => {
   const t = base(), c = edit(copyOf(t), p => { p.sessions[0].notes = "x"; });
   const t2 = edit(t, x => { x.sessions[0].name = "A"; }, true);
@@ -316,9 +414,9 @@ test("empreinte de structure : séances, blocs et exercices dans l'ordre ; répa
   // Réparation : ids sur une ligne, chacun une fois, empreintes courtes, champs inconnus retirés.
   const fix = (/** @type {unknown} */ v) => /** @type {any} */ (repairProgram(/** @type {any} */ ({ ...t, templateSessions: v }))).templateSessions;
   assert.deepEqual(fix([
-    { id: " s1 ", name: "n".repeat(40), autre: 1, blocks: [{ id: "b1", sig: "z".repeat(30), items: ["i1", "i1", 3, "", "b1", "i2"] }, { id: "b1", items: [] }, "x"] },
+    { id: " s1 ", name: "n".repeat(40), autre: 1, blocks: [{ id: "b1", sig: "z".repeat(80), items: ["i1", "i1", 3, "", "b1", "i2"] }, { id: "b1", items: [] }, "x"] },
     { id: "s1", blocks: [] }, { blocks: [] }, null,
-  ]), [{ id: "s1", name: "n".repeat(16), blocks: [{ id: "b1", sig: "z".repeat(16), items: ["i1", "3", "i2"] }] }]);
+  ]), [{ id: "s1", name: "n".repeat(16), blocks: [{ id: "b1", sig: "z".repeat(64), items: ["i1", "3", "i2"] }] }], "empreinte des réglages d'un bloc : 64 caractères (une par réglage)");
   assert.deepEqual(fix([]), [], "tableau vide gardé : base connue (modèle sans séance)");
   assert.equal(fix("abc"), undefined);
   assert.equal(fix({ id: "s1" }), undefined);

@@ -8,14 +8,30 @@
  * programme, titre de séance, ligne de planning, note) n'est pas gardée une seconde fois. Sinon elle tomberait au mauvais
  * endroit : le titre de la séance C deviendrait une consigne à la fin de la séance B. Une vraie ligne non comprise reste.
  */
-import { repairProgram } from "../../domain/program.js";
-import { normText } from "../../domain/exercises.js";
+import { repairProgram, cleanProgramName, calmCaps, firstNamesIn } from "../../domain/program.js";
+import { normText, getExercise } from "../../domain/exercises.js";
 import { keepUnmapped } from "./editor-model.js";
 
 /** @typedef {import("../../lib/types.js").Program} Program */
 /** @typedef {import("../../lib/types.js").Session} Session */
 /** @typedef {import("./import-review.js").Review} Review */
 /** @typedef {'titre'|'seance'|'planning'|'notes'} Restated */
+/** @typedef {import("../../lib/types.js").Item} Item */
+/**
+ * Charge prévue une semaine donnée (« S2 : 85 kg », « S3 : 80 % », « S4 : PDC ») ; `text` : la valeur écrite.
+ * @typedef {{ pct?: number, kg?: number, bw?: boolean, text: string }} WeekLoad
+ */
+/**
+ * Charges semaine par semaine lues dans les notes des exercices (CP-07) : semaines nommées (S2, S3…), semaines
+ * allégées (« deload »), et pour chaque exercice (par id) sa charge de chaque semaine.
+ * @typedef {{ weeks: number[], deload: number[], items: Record<string, Record<string, WeekLoad>> }} Weekly
+ */
+/**
+ * Ce que le tri des notes a fait (CP-05, CP-06, CP-20) : `moved` remarques rangées dans les notes privées du coach,
+ * `names` prénoms repérés (ligne « Client : … », titre), `title` titre d'origine quand le nom a été nettoyé,
+ * `dropped` lignes d'en-tête de tableau retirées, `safety` consignes de sécurité réécrites en clair.
+ * @typedef {{ moved: number, names: string[], title?: string, dropped: number, safety: number }} SortInfo
+ */
 
 /** Jours de la semaine, en entier et abrégés (texte normalisé). */
 const DAY_WORDS = new Set(["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche", "lun", "mar", "mer", "jeu", "ven", "sam", "dim"]);
@@ -143,6 +159,7 @@ function freeTexts(p) {
   /** @type {string[]} */
   const all = [];
   if (p.notes) all.push(p.notes);
+  if (p.coachNotes) all.push(p.coachNotes);
   for (const s of p.sessions) {
     if (s.notes) all.push(s.notes);
     for (const b of s.blocks) if (b.type === "texte" && b.text) all.push(b.text);
@@ -199,15 +216,335 @@ function capitalized(p) {
   return changed ? { ...p, sessions } : p;
 }
 
+/* ================= Notes d'un import : pour l'élève ou pour le coach (CP-05, CP-06, CP-07, CP-20) ================= */
+
+/** Intitulés de colonnes d'un tableau (« S1 / S2 / S3 / S4 (deload) », « Exercice Séries Reps Repos »). */
+const HEADER_WORDS = new Set(["sem", "semaine", "semaines", "deload", "decharge", "allegee", "repos", "notes", "note", "series",
+  "serie", "sets", "reps", "rep", "repetitions", "charge", "charges", "kg", "tempo", "rir", "rpe", "exercice", "exercices", "exo",
+  "exos", "consignes", "commentaires", "commentaire", "remarques", "duree", "recup", "recuperation"]);
+/** Ligne « Client : Karim », « Élève : Julie » : le prénom d'un élève, jamais dans un modèle partagé. */
+const CLIENT_LINE = /^\s*(?:client|cliente|élève|eleve|athlète|athlete|prénom|prenom)\s*:\s*(\S.*)$/iu;
+/** Charge d'une semaine dans une note d'exercice : « S2 : 85 kg », « S4 (deload) : 70 % ». */
+const WEEK_PART = /^\s*S(\d{1,2})\s*(?:\(([^)]*)\))?\s*:\s*(.+)$/iu;
+/** Mots d'une semaine allégée. */
+const DELOAD_WORDS = /deload|d[ée]charge|all[ée]g[ée]e|light|r[ée]cup/iu;
+/** Zone nommée dans une consigne de douleur → « au genou », « à l'épaule » ; `f` : féminin (côté « droite »). */
+const ZONE_AT = /** @type {Record<string, { at: string, f?: boolean }>} */ ({
+  genou: { at: "au genou" }, genoux: { at: "aux genoux" }, dos: { at: "au dos" }, lombaires: { at: "aux lombaires" },
+  epaule: { at: "à l'épaule", f: true }, epaules: { at: "aux épaules", f: true }, hanche: { at: "à la hanche", f: true },
+  hanches: { at: "aux hanches", f: true }, cheville: { at: "à la cheville", f: true }, chevilles: { at: "aux chevilles", f: true },
+  poignet: { at: "au poignet" }, poignets: { at: "aux poignets" }, coude: { at: "au coude" }, coudes: { at: "aux coudes" },
+  nuque: { at: "à la nuque", f: true }, cou: { at: "au cou" }, pied: { at: "au pied" }, pieds: { at: "aux pieds" },
+  mollet: { at: "au mollet" }, cuisse: { at: "à la cuisse", f: true }, tete: { at: "à la tête", f: true },
+});
+/** Abréviations courantes d'un coach, en clair pour l'élève (mot entier). */
+const PLAIN_WORDS = /** @type {[RegExp, string][]} */ ([
+  [/(^|[^\p{L}])[ée]chauf(?!\p{L})/giu, "$1échauffement"],
+  [/(^|[^\p{L}])[ée]tir(?:e?mt|e?mts|ts)(?!\p{L})/giu, "$1étirements"],
+  [/(^|[^\p{L}])tranquil(?!\p{L})/giu, "$1tranquille"],
+  [/(^|[^\p{L}])dlr(?!\p{L})/giu, "$1douleur"],
+  [/(^|[^\p{L}])qq(?!\p{L})/giu, "$1quelques"],
+  [/(^|[^\p{L}])tjs(?!\p{L})/giu, "$1toujours"],
+  [/(^|[^\p{L}])bcp(?!\p{L})/giu, "$1beaucoup"],
+  // « si mal au dos » : à l'élève, en entier (« si tu as mal au dos »).
+  [/^si\s+mal(?!\p{L})/iu, "si tu as mal"],
+]);
+
+/** Majuscule au début, sans rien changer d'autre. @param {string} s */
+const capFirst = s => (s ? s.charAt(0).toLocaleUpperCase("fr") + s.slice(1) : s);
+
+/**
+ * Ligne d'en-tête de tableau : seulement des intitulés de colonnes (« S1 / S2 / S3 / S4 (deload) »). Rien à montrer.
+ * @param {string} line
+ */
+export function isHeaderLine(line) {
+  const t = words(line);
+  return t.length >= 2 && t.every(x => HEADER_WORDS.has(x) || /^[sjw]\d{1,2}$/.test(x));
+}
+
+/**
+ * Remarque interne du coach (CP-05) : doute (« ?? »), ligne barrée ou raturée, remplacement noté en écrivant
+ * (« remplace « fentes AR » »). Pas pour l'élève.
+ * @param {string} s
+ */
+export function isInternal(s) {
+  return /\?\?|barré|rayé|raturé/iu.test(s) || /(^|[^\p{L}])remplace[sz]?\s*[«"“]/iu.test(s);
+}
+
+/** Consigne de sécurité : douleur, stop, vertige, prévenir le coach. @param {string} s */
+const isSafety = s => /(^|[^\p{L}])(?:dlr|douleurs?|mal|stop|arr[êe]t\p{L}*|vertiges?|pr[ée]venir|pr[ée]viens|essouffl\p{L}*)(?!\p{L})/iu.test(s);
+
+/**
+ * Une ligne écrite par le coach, en clair pour l'élève : durées (« 1'30 » → « 1 min 30 », « 8' » → « 8 min »,
+ * « 45s » → « 45 s »), « /côté » → « par côté », « /j » → « par jambe », abréviations courantes (« échauf », « étirmts »),
+ * « !! » → « ! », puce de début retirée, majuscule au début. Ne change pas le sens.
+ * @param {string} line
+ */
+export function plainLine(line) {
+  let s = String(line).replace(/^\s*[-–•*]\s+/u, "");
+  s = s.replace(/(\d+)\s*'\s*(\d{2})(?!\d)/gu, "$1 min $2")
+    .replace(/(\d+)\s*'(?![\p{L}\d])/gu, "$1 min")
+    .replace(/(\d+)\s*(?:"|″|'')(?!\p{L})/gu, "$1 s")
+    .replace(/(\d+)\s*(?:sec|s)(?![\p{L}\d])/gu, "$1 s")
+    .replace(/\s*\/\s*c[ôo]t[ée]s?(?!\p{L})/giu, " par côté")
+    .replace(/\s*\/\s*(?:j|jambe)(?!\p{L})/giu, " par jambe")
+    .replace(/\s*\/\s*bras(?!\p{L})/giu, " par bras")
+    .replace(/\s*!{2,}/gu, " !");
+  for (const [re, to] of PLAIN_WORDS) s = s.replace(re, to);
+  return capFirst(s.replace(/\s+/g, " ").trim());
+}
+
+/** « STOP + me prévenir » → « arrête et préviens-moi ». @param {string} s */
+function plainAction(s) {
+  const parts = s.split(/\s*(?:\+|&|,|\bet\b)\s*/u).map(x => x.trim().replace(/[.!]+$/u, "")).filter(Boolean);
+  const out = parts.map(x => {
+    const n = normText(x);
+    if (/^(?:stop|stoppe|arret|arrete|on arrete|tu arretes)$/.test(n)) return "arrête";
+    if (/^(?:me )?prevenir$|^previens moi$|^m appeler$|^appelle moi$/.test(n)) return "préviens-moi";
+    return x.toLocaleLowerCase("fr");
+  });
+  return out.length > 1 ? `${out.slice(0, -1).join(", ")} et ${out[out.length - 1]}` : out[0] || "";
+}
+
+/**
+ * Consigne de sécurité en français simple (CP-06) : « si dlr genou > 3/10 → STOP + me prévenir » →
+ * « Si ta douleur au genou dépasse 3 sur 10 : arrête et préviens-moi. » Une consigne d'une autre forme garde ses mots,
+ * abréviations et flèches mises en clair.
+ * @param {string} line
+ */
+export function plainSafety(line) {
+  const m = /^\s*[-–•*]?\s*si\s+(?:(?:la|ta)\s+)?(?:dlr|douleur)\s+(?:au\s+|aux\s+|à\s+la\s+|à\s+l['’]\s*|du\s+|de\s+la\s+)?(\p{L}+)(?:\s+([gd])(?!\p{L}))?\s*(>=|≥|>|dépasse|depasse|au[- ]dessus\s+de)\s*(\d{1,2})\s*(?:\/\s*10|sur\s+10)?\s*(?:→|->|=>|:|,)?\s*(.*)$/iu.exec(line);
+  const zone = m ? ZONE_AT[normText(m[1])] : undefined;
+  const act = m ? plainAction(m[5] || "") : "";
+  if (m && zone && act) {
+    const side = m[2] ? ` ${m[2].toLowerCase() === "g" ? "gauche" : zone.f ? "droite" : "droit"}` : "";
+    const verb = m[3] === ">=" || m[3] === "≥" ? "atteint" : "dépasse";
+    return `Si ta douleur ${zone.at}${side} ${verb} ${m[4]} sur 10 : ${act}.`;
+  }
+  const s = String(line)
+    .replace(/\s*(?:→|->|=>)\s*/gu, " : ")
+    .replace(/\s*\+\s*(?:me\s+)?pr[ée]venir/giu, " et préviens-moi")
+    .replace(/(^|[^\p{L}])STOP(?!\p{L})/gu, "$1stop")
+    .replace(/>\s*(\d{1,2})\s*\/\s*10/gu, "au-dessus de $1 sur 10")
+    .replace(/(\d{1,2})\s*\/\s*10/gu, "$1 sur 10");
+  return plainLine(s);
+}
+
+/** « 85 kg », « 77,5 % », « +12,5 », « PDC » → charge d'une semaine. @param {string} v @returns {WeekLoad} */
+function weekLoad(v) {
+  const text = v.trim();
+  let m = /^\+?\s*(\d+(?:[.,]\d+)?)\s*%$/u.exec(text);
+  if (m) return { pct: Number(m[1].replace(",", ".")), text };
+  m = /^\+?\s*(\d+(?:[.,]\d+)?)\s*(?:kg)?$/iu.exec(text);
+  if (m) return { kg: Number(m[1].replace(",", ".")), text };
+  if (/^(?:pdc|poids du corps|sans charge|sans lest)$/iu.test(text)) return { bw: true, text };
+  return { text };
+}
+
+/**
+ * Range les notes d'un programme importé (CP-05, CP-06, CP-07, CP-20), sans rien perdre :
+ * - notes du programme et des séances : en-têtes de tableau retirés ; « Client : X », doutes, ratures et progression
+ *   semaine par semaine (« S3-S4 : +1 série ») → notes privées du coach ; consignes de sécurité réécrites en clair ;
+ *   le reste mis en clair (`plainLine`) ;
+ * - notes des exercices : morceau par morceau (séparés par « ; ») : remarques internes → notes privées
+ *   (« Rowing 1 bras DM : ?? ») ; charges des semaines suivantes (« S2 : 85 kg ») lues dans `weekly` et rangées dans les
+ *   notes privées ; le reste mis en clair (« /côté » → « Par côté ») ;
+ * - consignes en texte libre mises en clair ; noms en capitales en casse normale (« LUNDI » → « Lundi ») ;
+ * - nom du programme nettoyé (`cleanProgramName` : prénoms d'élèves, remarque « ⚠ », capitales), le titre d'origine
+ *   gardé dans les notes privées.
+ * @param {Program} p @param {{ firstNames?: string[] }} [opts]
+ * @returns {{ program: Program, info: SortInfo, weekly: Weekly }}
+ */
+export function sortImportNotes(p, opts = {}) {
+  /** @type {string[]} */
+  const coach = [];
+  /** @type {string[]} */
+  const names = [];
+  let dropped = 0, safety = 0;
+  /** @type {Weekly} */
+  const weekly = { weeks: [], deload: [], items: {} };
+  /** Lignes d'une note de programme ou de séance → le texte à garder pour l'élève. @param {string|undefined} text @param {string} where */
+  const sortLines = (text, where) => {
+    /** @type {string[]} */
+    const keep = [];
+    for (const raw of String(text || "").split("\n")) {
+      const line = raw.trim();
+      if (!line) continue;
+      const client = CLIENT_LINE.exec(line);
+      if (isHeaderLine(line)) { dropped++; continue; }
+      if (client) {
+        const first = client[1].trim().split(/\s+/)[0].replace(/[^\p{L}\p{M}'’-]+$/u, "");
+        if (first && !names.includes(first)) names.push(first);
+        coach.push(`${where}${line}`);
+        continue;
+      }
+      if (isInternal(line) || /^\s*S\d{1,2}(?!\d)/iu.test(line)) { coach.push(`${where}${line}`); continue; }
+      if (isSafety(line)) { safety++; keep.push(plainSafety(line)); continue; }
+      keep.push(plainLine(line));
+    }
+    return keep.join("\n");
+  };
+
+  const notes = sortLines(p.notes, "");
+  const sessions = p.sessions.map(s => {
+    const sName = calmCaps(s.name);
+    const sNotes = s.notes ? sortLines(s.notes, `${sName} : `) : "";
+    return {
+      ...s, name: sName, notes: sNotes || undefined,
+      blocks: s.blocks.map(b => ({
+        ...b,
+        ...(b.type === "texte" && b.text ? { text: b.text.split("\n").map(l => (l.trim() ? (isSafety(l) ? plainSafety(l) : plainLine(l)) : l)).join("\n") } : {}),
+        items: b.items.map(it => {
+          const name = calmCaps(it.name);
+          if (!it.note) return name === it.name ? it : { ...it, name };
+          /** @type {string[]} */
+          const keep = [];
+          /** @type {string[]} */
+          const later = [];
+          for (const part of it.note.split(/\s*;\s*/u).map(x => x.trim()).filter(Boolean)) {
+            const wk = WEEK_PART.exec(part);
+            if (wk) {
+              const w = Number(wk[1]);
+              if (w >= 2 && w <= 12) {
+                const load = weekLoad(wk[3]);
+                (weekly.items[it.id] = weekly.items[it.id] || {})[String(w)] = load;
+                if (!weekly.weeks.includes(w)) weekly.weeks.push(w);
+                if (wk[2] && DELOAD_WORDS.test(wk[2]) && !weekly.deload.includes(w)) weekly.deload.push(w);
+              }
+              later.push(part);
+              continue;
+            }
+            if (isInternal(part)) { coach.push(`${name} : ${part}`); continue; }
+            if (isHeaderLine(part)) { dropped++; continue; }
+            keep.push(isSafety(part) ? plainSafety(part) : plainLine(part));
+          }
+          if (later.length) coach.push(`${name} : ${later.join(" ; ")}`);
+          const note = keep.join(" ; ");
+          /** @type {Item} */
+          const out = { ...it, name };
+          if (note) out.note = note; else delete out.note;
+          return out;
+        }),
+      })),
+    };
+  });
+  weekly.weeks.sort((a, b) => a - b);
+  weekly.deload.sort((a, b) => a - b);
+
+  // Nom : sans prénom d'élève (ceux du coach, et ceux d'une ligne « Client : X »), sans remarque « ⚠ », sans capitales.
+  const clean = cleanProgramName(p.name, { firstNames: [...(opts.firstNames || []), ...names] });
+  /** @type {SortInfo} */
+  const info = { moved: 0, names, dropped, safety };
+  let name = p.name;
+  if (clean.name && clean.name !== p.name) {
+    name = clean.name;
+    info.title = p.name;
+    coach.unshift(`Titre du document : ${p.name}`);
+  }
+  for (const f of firstNamesIn(p.name, opts.firstNames || [])) if (!names.some(n => normText(n) === normText(f))) names.push(f);
+  info.moved = coach.length - (info.title ? 1 : 0);
+  const coachNotes = [p.coachNotes || "", ...coach].filter(Boolean).join("\n").slice(0, 4000);
+  /** @type {Program} */
+  const program = { ...p, name, sessions, notes: notes || undefined, coachNotes: coachNotes || undefined };
+  if (!program.notes) delete program.notes;
+  if (!program.coachNotes) delete program.coachNotes;
+  for (const s of program.sessions) if (!s.notes) delete s.notes;
+  return { program, info, weekly };
+}
+
+/**
+ * Une séance par semaine (CP-07) : chaque séance devient une séance par semaine nommée dans le document (« Lundi ·
+ * semaine 2 »), avec la charge de cette semaine pour chaque exercice qui en a une (`weekly`) ; semaine allégée nommée
+ * « (allégée) ». Ordre : semaine 1 (toutes ses séances), puis semaine 2… : la rotation suit les semaines. La semaine 1
+ * garde les ids d'origine (surlignage ligne ↔ exercice, liaisons) ; les suivantes prennent « -sem2 », « -sem3 »…
+ * Rien si le document ne nomme pas de semaine 2 ou si le programme dépasserait 40 séances.
+ * @param {Program} p @param {Weekly} weekly @returns {Program}
+ */
+export function splitByWeek(p, weekly) {
+  const last = Math.min(8, Math.max(0, ...weekly.weeks));
+  if (last < 2 || p.sessions.length * last > 40) return p;
+  const deload = new Set(weekly.deload);
+  /** @param {string} id @param {number} w */
+  const idOf = (id, w) => (w === 1 ? id : `${id}-sem${w}`);
+  /** @type {Session[]} */
+  const sessions = [];
+  for (let w = 1; w <= last; w++) {
+    for (const s of p.sessions) {
+      /** @type {Session} */
+      const copy = JSON.parse(JSON.stringify(s));
+      copy.id = idOf(s.id, w);
+      copy.name = `${s.name} · semaine ${w}${deload.has(w) ? " (allégée)" : ""}`.slice(0, 80);
+      for (const b of copy.blocks) {
+        b.id = idOf(b.id, w);
+        b.items = b.items.map(it => {
+          const load = w > 1 ? (weekly.items[it.id] || {})[String(w)] : undefined;
+          const n = { ...it, id: idOf(it.id, w) };
+          if (load && typeof load.pct === "number") { n.pct = load.pct; delete n.kg; }
+          else if (load && typeof load.kg === "number") { n.kg = load.kg; delete n.pct; }
+          else if (load && load.bw) { delete n.kg; delete n.pct; }
+          return n;
+        });
+      }
+      sessions.push(copy);
+    }
+  }
+  return { ...p, sessions, weeks: Math.max(typeof p.weeks === "number" ? p.weeks : 0, last) };
+}
+
+/**
+ * Noms de la bibliothèque pour l'élève (CP-05) : chaque exercice relié prend le nom de son exercice (« SDT KB » →
+ * « Soulevé de terre kettlebell ») ; un exercice libre garde le nom du coach. Même programme si rien ne change.
+ * @param {Program} p @returns {Program}
+ */
+export function withLibraryNames(p) {
+  let changed = false;
+  const sessions = p.sessions.map(s => ({
+    ...s,
+    blocks: s.blocks.map(b => ({
+      ...b,
+      items: b.items.map(it => {
+        const ex = it.exerciseId ? getExercise(it.exerciseId) : undefined;
+        if (!ex || ex.name === it.name) return it;
+        changed = true;
+        return { ...it, name: ex.name };
+      }),
+    })),
+  }));
+  return changed ? { ...p, sessions } : p;
+}
+
+/**
+ * Exercices reliés dont le nom diffère de celui de la bibliothèque (« SDT KB » → « Soulevé de terre kettlebell »).
+ * @param {Program} p @returns {{ from: string, to: string }[]}
+ */
+export function libraryRenames(p) {
+  /** @type {{ from: string, to: string }[]} */
+  const out = [];
+  for (const s of p.sessions) for (const b of s.blocks) for (const it of b.items) {
+    const ex = it.exerciseId ? getExercise(it.exerciseId) : undefined;
+    if (ex && ex.name !== it.name && !out.some(x => x.from === it.name)) out.push({ from: it.name, to: ex.name });
+  }
+  return out;
+}
+
 /**
  * @param {{ program: Program, lines?: unknown, unmapped?: unknown }} result résultat de `callAI("import")` ou de `sampleImport`
  * @param {'ia'|'exemple'} label @param {string} fileName
+ * @param {{ firstNames?: string[] }} [opts] `firstNames` : prénoms des élèves du coach (retirés du nom proposé)
  * @returns {Review}
  */
-export function importDraft(result, label, fileName) {
+export function importDraft(result, label, fileName, opts = {}) {
   const linked = capitalized(repairProgram(result.program, { linkExercises: true }));
   const lines = Array.isArray(result.lines) ? result.lines.filter(l => typeof l === "string") : [];
   const unmapped = Array.isArray(result.unmapped) ? result.unmapped.filter(l => typeof l === "string") : [];
-  const { program, kept } = keepUnmapped(linked, lines, stillUnmapped(linked, unmapped));
-  return { draft: program, lines, kept, label, fileName };
+  // Lignes non comprises jugées sur le programme tel que l'IA l'a rendu, puis notes rangées (élève / coach), puis
+  // lignes non comprises gardées telles quelles (`keepUnmapped` : en texte à leur place, ou dans les notes privées).
+  const still = stillUnmapped(linked, unmapped);
+  const sorted = sortImportNotes(linked, { firstNames: opts.firstNames });
+  const { program, kept } = keepUnmapped(sorted.program, lines, still);
+  // Exercices reliés par leur nom à l'import : ceux dont le nom ne désigne pas l'exercice mot pour mot sont « à vérifier ».
+  /** @type {Record<string, string>} */
+  const auto = {};
+  for (const s of program.sessions) for (const b of s.blocks) for (const it of b.items) if (it.exerciseId) auto[it.id] = it.exerciseId;
+  return { draft: program, lines, kept, label, fileName, auto, info: sorted.info, ...(sorted.weekly.weeks.length ? { weekly: sorted.weekly } : {}) };
 }

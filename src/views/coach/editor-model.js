@@ -8,6 +8,7 @@
  *   (`sourceIndex`, `keepUnmapped`).
  */
 import { uid } from "../../lib/ids.js";
+import { plural } from "../../lib/format.js";
 import { validateProgram, newSession, newBlock, newItem, itemsOf, sessionMinutes, videoUrlOf } from "../../domain/program.js";
 import { getExercise, defaultPrescription, normText } from "../../domain/exercises.js";
 import { scheduleOf } from "../../engine/index.js";
@@ -114,6 +115,19 @@ function withoutDay(name, d) {
 }
 
 /**
+ * Les versions d'une même séance découpée par semaine à l'import (« semaine 1 », « semaine 2 »…, « semaine 4 (allégée) »,
+ * avec le même début) en une fois : « semaines 1 à 4 ». "" si ce n'est pas une suite de semaines.
+ * @param {string[]} names
+ */
+function weekRun(names) {
+  if (names.length < 2) return "";
+  const m = names.map(x => /^(.*?)\bsemaine (\d+)(?: \(allégée\))?$/i.exec(x.trim()));
+  const first = m[0];
+  if (!first || m.some((x, i) => !x || x[1] !== first[1] || Number(x[2]) !== Number(first[2]) + i)) return "";
+  return `${first[1]}semaines ${first[2]} à ${Number(first[2]) + names.length - 1}`;
+}
+
+/**
  * La semaine en une ligne, morceau par morceau : « Lun : Séance A », « Mar : Séance C »… (un multiple :
  * « Lun : Séance A / Séance E », avec `note` « une semaine sur deux ») ; sinon l'ordre de rotation sans jours :
  * « Séances enchaînées dans l'ordre : Séance A, Séance B, Séance C », `note` « 4 jours par semaine (lun · mer · ven · sam) ».
@@ -127,9 +141,13 @@ export function weekPlanParts(p) {
   const name = (s, i) => (s.name || "").trim() || `Séance ${letterOf(i)}`;
   const n = plan.days.length;
   if (plan.kind === "jours") {
-    const parts = plan.days.map((d, k) => `${DAY_SHORT[d - 1]} : ${p.sessions.map(name).filter((_, i) => i % n === k).map(x => withoutDay(x, d)).join(" / ")}`);
+    const names = plan.days.map((d, k) => p.sessions.map(name).filter((_, i) => i % n === k).map(x => withoutDay(x, d)));
+    const runs = names.map(weekRun);
+    const parts = plan.days.map((d, k) => `${DAY_SHORT[d - 1]} : ${runs[k] || names[k].join(" / ")}`);
     const every = p.sessions.length / n;
-    return { parts, note: every > 1 ? ONE_IN[every] || `en alternance sur ${every} semaines` : "", byDay: true };
+    // « semaines 1 à 4 » dit déjà qu'une version revient chaque semaine : pas de « une semaine sur quatre ».
+    const note = every > 1 && !runs.every(Boolean) ? ONE_IN[every] || `en alternance sur ${every} semaines` : "";
+    return { parts, note, byDay: true };
   }
   return {
     parts: [p.sessions.length > 1 ? `Séances enchaînées dans l'ordre : ${p.sessions.map(name).join(", ")}` : `Toujours la même séance : ${name(p.sessions[0], 0)}`],
@@ -181,6 +199,27 @@ export function countItems(p) {
 
 /** Le bloc enchaîne-t-il ses exercices (pas de séries par exercice) ? @param {BlockType} t */
 export const isChained = t => t === "superset" || t === "circuit" || t === "emom" || t === "amrap" || t === "intervalles";
+
+/**
+ * Les séries d'un exercice viennent-elles de son bloc ? Superset, circuit et intervalles avec des tours, EMOM avec
+ * ses minutes, AMRAP : l'élève fait le nombre du bloc, celui de l'exercice ne compte pas (comme `plannedSets` du
+ * moteur). Le plan écrit alors « 8 répétitions », pas « 1 × 8 » (CP-36).
+ * @param {Block} b
+ */
+export const setsFromBlock = b => b.type === "amrap" || (b.type === "emom" && !!b.minutes)
+  || ((b.type === "superset" || b.type === "circuit" || b.type === "intervalles") && !!b.rounds);
+
+/**
+ * Tempo lisible : quatre temps (chiffres ou X pour « explosif »), séparés ou non (« 31X1 », « 3-1-X-1 », « 3 1 x 1 »,
+ * « 3/1/1/0 »), rendus sous la forme « 3-1-X-1 ». "" si ce n'est pas un tempo (CP-27).
+ * @param {string|null|undefined} raw
+ */
+export function tempoOf(raw) {
+  const s = typeof raw === "string" ? raw.trim().toUpperCase() : "";
+  if (!s) return "";
+  const parts = /[\s\-–—/.:,]/.test(s) ? s.split(/[\s\-–—/.:,]+/).filter(Boolean) : s.split("");
+  return parts.length === 4 && parts.every(x => /^(?:\d{1,2}|X)$/.test(x)) ? parts.join("-") : "";
+}
 
 /* ================= Programme ================= */
 
@@ -238,6 +277,18 @@ export function moveBlock(p, bid, dir) {
     return blocks === s.blocks ? s : { ...s, blocks };
   });
 }
+/**
+ * Bloc placé tout en haut ou tout en bas de sa séance, d'un coup (CP-34 : plus cinq fois « Monter »).
+ * @param {Program} p @param {string} bid @param {'haut'|'fin'} end
+ */
+export function moveBlockTo(p, bid, end) {
+  return withSessions(p, s => {
+    const i = s.blocks.findIndex(b => b.id === bid);
+    if (i < 0 || (end === "haut" ? i === 0 : i === s.blocks.length - 1)) return s;
+    const rest = s.blocks.filter(b => b.id !== bid);
+    return { ...s, blocks: end === "haut" ? [s.blocks[i], ...rest] : [...rest, s.blocks[i]] };
+  });
+}
 /** @param {Program} p @param {string} bid */
 export function removeBlock(p, bid) {
   return withSessions(p, s => {
@@ -278,18 +329,43 @@ export function addBlock(p, sid, type, o = {}) {
 }
 /**
  * Change le type d'un bloc en gardant ses exercices ; ajoute les réglages par défaut du nouveau type s'ils manquent.
+ * Sauf en « Texte libre » (CP-03) : une consigne ne montre que son texte, l'élève ne verrait plus ses exercices ni
+ * ses réglages ; ils sont donc retirés, pour que rien ne reste caché (ni compté). L'éditeur le demande avant et
+ * propose plutôt d'ajouter une consigne au-dessus du bloc (`addTextAbove`).
+ * Un bloc devenu consigne alors qu'il gardait des exercices (programme plus ancien) les retrouve en changeant de type.
  * @param {Program} p @param {string} bid @param {BlockType} type
  */
 export function setBlockType(p, bid, type) {
   const defaults = newBlock(type, { id: "x" });
   return withSessions(p, s => withBlocks(s, b => {
     if (b.id !== bid || b.type === type) return b;
+    if (type === "texte") {
+      /** @type {Block} */
+      const text = { id: b.id, type, items: [], text: b.text || "" };
+      if (b.sourceText) text.sourceText = b.sourceText;
+      return text;
+    }
     /** @type {Block} */
     const next = { ...b, type };
     for (const k of /** @type {const} */ (["rounds", "minutes", "restSec"])) if (next[k] === undefined && defaults[k] !== undefined) next[k] = defaults[k];
-    if (type === "texte" && next.text === undefined) next.text = "";
     return next;
   }));
+}
+
+/**
+ * Nouvelle consigne (bloc « Texte libre » vide) juste au-dessus d'un bloc, qui garde son type et ses exercices (CP-03).
+ * @param {Program} p @param {string} bid @param {MkId} [mkId] @returns {{program: Program, id: string|null}}
+ */
+export function addTextAbove(p, bid, mkId = defaultMkId) {
+  const block = newBlock("texte", { id: mkId("blk"), text: "" });
+  let hit = false;
+  const program = withSessions(p, s => {
+    const i = s.blocks.findIndex(b => b.id === bid);
+    if (i < 0) return s;
+    hit = true;
+    return { ...s, blocks: [...s.blocks.slice(0, i), block, ...s.blocks.slice(i)] };
+  });
+  return hit ? { program, id: block.id } : { program: p, id: null };
 }
 
 /* ================= Exercices ================= */
@@ -480,6 +556,26 @@ export function programToSave(draft) {
   return p;
 }
 
+/** Champs que l'éditeur ne modifie jamais : lien et empreintes du modèle (base de la fusion), élève de la copie. */
+const BOOKKEEPING = /** @type {const} */ (["clientId", "templateId", "templateVersion", "templateItems", "templateHead", "templateSessions"]);
+
+/**
+ * Brouillon recalé sur la version enregistrée pour ses champs de suivi (CP-02) : un brouillon repris après un
+ * rechargement peut dater d'avant une mise à jour du modèle ; l'enregistrer ne doit jamais remettre d'anciennes
+ * empreintes (la fusion suivante redemanderait des choix déjà faits).
+ * @param {Program} draft @param {Program} saved @returns {Program}
+ */
+export function rebaseDraft(draft, saved) {
+  /** @type {any} */
+  const out = { ...draft };
+  const from = /** @type {any} */ (saved);
+  for (const k of BOOKKEEPING) {
+    if (from[k] === undefined) delete out[k];
+    else out[k] = from[k];
+  }
+  return out;
+}
+
 /**
  * Points à vérifier dans un brouillon, en français, rattachés à leur élément. Mélange la validation du domaine
  * (structure) et des contrôles de bon sens (séance vide, exercice sans consigne chiffrée…). Rien n'empêche
@@ -514,7 +610,9 @@ export function reviewDraft(p) {
     if (!s.blocks.length) { push({ id: `s:${s.id}:vide`, level: "warn", sessionId: s.id, text: `${sn} est vide : ajoute un exercice.` }); return; }
     for (const b of s.blocks) {
       if (b.type === "texte") {
-        if (!(b.text || "").trim()) push({ id: `b:${b.id}:texte`, level: "warn", sessionId: s.id, blockId: b.id, text: `${sn} : consigne vide.` });
+        // Consigne qui garde des exercices (programme plus ancien) : l'élève ne les voit pas (CP-03).
+        if (b.items.length) push({ id: `b:${b.id}:cache`, level: "warn", sessionId: s.id, blockId: b.id, text: `${sn} : cette consigne cache ${plural(b.items.length, "exercice")} que l'élève ne voit pas. Change le type du bloc pour ${b.items.length > 1 ? "les" : "le"} retrouver.` });
+        else if (!(b.text || "").trim()) push({ id: `b:${b.id}:texte`, level: "warn", sessionId: s.id, blockId: b.id, text: `${sn} : consigne vide.` });
         continue;
       }
       if (!b.items.length) { push({ id: `b:${b.id}:vide`, level: "warn", sessionId: s.id, blockId: b.id, text: `${sn} : bloc sans exercice.` }); continue; }
@@ -522,6 +620,9 @@ export function reviewDraft(p) {
       for (const it of b.items) {
         if (typeof it.videoUrl === "string" && it.videoUrl.trim() && !demoLinkOf(it.videoUrl)) {
           push({ id: `i:${it.id}:video`, level: "warn", sessionId: s.id, blockId: b.id, itemId: it.id, text: `${it.name} : lien de démo à corriger (copie-le en entier, il commence par https://).` });
+        }
+        if (typeof it.tempo === "string" && it.tempo.trim() && !tempoOf(it.tempo)) {
+          push({ id: `i:${it.id}:tempo`, level: "warn", sessionId: s.id, blockId: b.id, itemId: it.id, text: `${it.name} : tempo à corriger (4 temps, chiffres ou X, ex. 3-1-X-0).` });
         }
         const volume = !!(it.sets || it.reps || it.sec || it.m);
         if (b.type === "mobilite" ? false : !volume) {
@@ -605,7 +706,7 @@ export function sourceIndex(p, lines) {
 /**
  * Garde dans le programme les lignes que l'IA n'a pas comprises (« rien n'est inventé, rien n'est perdu ») : chaque
  * groupe de lignes devient un bloc de texte, placé dans la séance où il se trouvait dans le document (après l'élément
- * de la ligne précédente) ; ce qui précède la première séance rejoint les notes du programme.
+ * de la ligne précédente) ; ce qui précède la première séance rejoint les notes privées du coach (`coachNotes`).
  * @param {Program} p @param {string[]} lines @param {string[]} unmapped @param {MkId} [mkId]
  * @returns {{ program: Program, kept: { id: string, lines: string[], at: number[], sessionId: string|null, blockId: string|null }[] }}
  */
@@ -669,6 +770,8 @@ export function keepUnmapped(p, lines, unmapped, mkId = defaultMkId) {
     chain.set(key, r.id);
     kept.push({ id: r.id, ...g, blockId: r.id });
   }
-  if (notes.length) program = { ...program, notes: [program.notes || "", ...notes].filter(Boolean).join("\n\n").slice(0, 4000) };
+  // Lignes d'avant la première séance (titre, planning, « Client : … ») : dans les notes privées du coach, jamais
+  // montrées à l'élève (CP-05, CP-20) ; le coach les retrouve dans les réglages du programme.
+  if (notes.length) program = { ...program, coachNotes: [program.coachNotes || "", ...notes].filter(Boolean).join("\n").slice(0, 4000) };
   return { program, kept };
 }

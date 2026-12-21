@@ -9,7 +9,7 @@ import { getExercise } from "../domain/exercises.js";
 import { isZone, isCareZone } from "../domain/zones.js";
 import { HEALTH_IDS, isFlagged, clearanceIds, needsClearance } from "../domain/health.js";
 import { parseMeal } from "../domain/nutrition.js";
-import { cloneForClient, repairProgram, diffPrograms, findItem, mergeCopy } from "../domain/program.js";
+import { cloneForClient, repairProgram, diffPrograms, findItem, mergeCopyDetail } from "../domain/program.js";
 import { getTemplate } from "../domain/templates.js";
 import { setClient, setDay, upsertProgram, setCardState, upsertCheckin, setCoach as storeSetCoach } from "../lib/store.js";
 import { clean, cleanText, plural } from "../lib/format.js";
@@ -1168,11 +1168,18 @@ function startKeyOf(w, c, start, now) {
   return undefined;
 }
 
+/**
+ * Assigne un modèle à des élèves (copie datée pour chacun, message dans l'app).
+ * `name` (facultatif, CP-17) : le nom que voient ces élèves, quand le nom du modèle est interne (« PROG FORCE – Karim »).
+ * La copie le porte ; l'empreinte du modèle (`templateHead`) reste celle du modèle : ce nom compte comme un réglage
+ * propre à l'élève, gardé quand le modèle change. Vide ou invalide : le nom du modèle.
+ */
 export const assignProgram = cmd((w, a, now) => {
   const t = typeof a.templateId === "string" ? templateOf(w, a.templateId) : null;
   if (!t || !Array.isArray(a.clientIds) || !a.clientIds.length) return w;
   let n = w;
   const coach = coachName(w);
+  const shown = typeof a.name === "string" ? clean(a.name, 120) : "";
   for (const cid of a.clientIds) {
     const c = clientOf(n, cid);
     if (!c) continue;
@@ -1186,6 +1193,7 @@ export const assignProgram = cmd((w, a, now) => {
     const from = startKey ? at(startKey, 4, 0, tzOf(c)) : now;
     /** @type {Program} */
     const copy = /** @type {any} */ ({ ...cloneForClient(t, { clientId: cid, id, now }), assignedAt: from });
+    if (shown) copy.name = shown;
     // Un cycle déjà en attente est remplacé (sa copie, jamais commencée, est retirée).
     const queued = c.nextProgram && typeof c.nextProgram.programId === "string" ? c.nextProgram.programId : null;
     const programs = arr(n.programs).filter(p => !(queued && p && p.id === queued && p.id !== c.programId));
@@ -1272,34 +1280,48 @@ export const startNextProgramNow = cmd((w, a, now) => {
 
 /**
  * Aperçu de l'application d'un modèle à ses copies : changements par élève, exactement ceux que `propagateTemplate`
- * fera (même fusion à trois voies, `mergeCopy`). Seulement les copies en retard sur le modèle
+ * fera (même fusion à trois voies, `mergeCopyDetail`, mêmes choix `take`). Seulement les copies en retard sur le modèle
  * (`modèle.version > copie.templateVersion`), et seulement ce que le modèle a changé depuis la copie : ce que le coach a
- * changé pour l'élève (exercice ajouté ou retiré, note de séance, charges, alternatives, séries ajoutées par une
- * décision validée…) n'est ni listé ni écrasé, sauf là où le modèle a changé la même chose. Un élève pour qui rien ne
- * change n'a pas d'entrée.
+ * changé pour l'élève (exercice ajouté, retiré ou remplacé, séries, répétitions, note, charges, alternatives, séries
+ * ajoutées par une décision validée…) n'est ni listé ni écrasé. Là où les deux ont changé la même chose, chacun à sa
+ * façon : un conflit (`conflicts`), la version de l'élève par défaut ; `take[programId]` liste les clés des conflits à
+ * trancher pour le modèle (le changement apparaît alors dans `changes`). Un élève pour qui rien ne change et sans
+ * conflit n'a pas d'entrée.
  * Une entrée par élève : le programme en cours et la copie en attente (cycle suivant, K7) comptent, jamais un ancien
- * programme. `copies` : chaque copie touchée et ses changements (programme en cours d'abord) ; `programIds` : leurs
- * ids ; `pending: true` : seule la copie en attente l'est ; `changes` : ceux de la première copie touchée.
- * @param {World} w @param {string} templateId
+ * programme. `copies` : chaque copie touchée, ses changements et ses conflits (programme en cours d'abord) ;
+ * `programIds` : leurs ids ; `pending: true` : seule la copie en attente l'est ; `changes` : ceux de la première copie
+ * touchée ; `conflicts` : ceux de toutes ses copies, chacun avec son `programId`.
+ * @param {World} w @param {string} templateId @param {Record<string, string[]>} [take]
  */
-export function propagationPreview(w, templateId) {
+export function propagationPreview(w, templateId, take) {
   const t = templateOf(w, templateId);
   if (!t) return [];
   /** @typedef {ReturnType<typeof diffPrograms>} Changes */
-  /** @type {{clientId:string, firstName:string, changes:Changes, programIds:string[], copies:{programId:string, pending:boolean, changes:Changes}[], pending?:true}[]} */
+  /** @typedef {import("../domain/program.js").MergeConflict & { programId:string }} Conflict */
+  /** @type {{clientId:string, firstName:string, changes:Changes, conflicts:Conflict[], programIds:string[], copies:{programId:string, pending:boolean, changes:Changes, conflicts:Conflict[]}[], pending?:true}[]} */
   const out = [];
   for (const c of arr(w.clients)) {
     // Programme en cours d'abord, puis la copie en attente (cycle suivant, K7) : une entrée par élève.
     const touched = copiesOf(w, c).filter(x => x.program.templateId === templateId && behind(t, x.program))
-      .map(x => ({ programId: x.program.id, pending: x.pending, changes: diffPrograms(x.program, mergeTemplate(t, x.program, 0)) }))
-      .filter(x => x.changes.length);
+      .map(x => {
+        const r = mergeTemplateDetail(t, x.program, 0, takeOf(take, x.program.id));
+        return { programId: x.program.id, pending: x.pending, changes: diffPrograms(x.program, r.program),
+          conflicts: r.conflicts.map(k => ({ ...k, programId: x.program.id })) };
+      })
+      .filter(x => x.changes.length || x.conflicts.length);
     if (!touched.length) continue;
     /** @type {(typeof out)[number]} */
-    const e = { clientId: c.id, firstName: c.firstName, changes: touched[0].changes, programIds: touched.map(x => x.programId), copies: touched };
+    const e = { clientId: c.id, firstName: c.firstName, changes: touched[0].changes, conflicts: touched.flatMap(x => x.conflicts),
+      programIds: touched.map(x => x.programId), copies: touched };
     if (touched.every(x => x.pending)) e.pending = true;
     out.push(e);
   }
   return out;
+}
+/** Clés des conflits tranchés pour le modèle, pour une copie. @param {unknown} take @param {string} programId @returns {string[]} */
+function takeOf(take, programId) {
+  const v = take && typeof take === "object" ? /** @type {any} */ (take)[programId] : null;
+  return Array.isArray(v) ? v.filter(k => typeof k === "string") : [];
 }
 
 /**
@@ -1325,16 +1347,18 @@ function pendingOf(w, c) {
 const nextChanged = (c, p) => `Ton prochain programme (« ${p.name} »${c.nextProgram ? `, dès le ${fmtDM(c.nextProgram.startsOn)}` : ""}) a été modifié.`;
 
 /**
- * Nouvelle version d'une copie élève à partir du modèle : fusion à trois voies (`mergeCopy`, domain/program.js). La
- * copie ne reçoit que ce que le modèle a changé depuis la copie ou la dernière mise à jour ; ce que le coach a changé
- * pour l'élève reste (exercices ajoutés, retirés ou modifiés, séances, blocs, notes, charges, alternatives, jours ;
- * nom, durée, notes, objectif et niveau du programme tant que le modèle ne les a pas changés). Le modèle l'emporte là
- * où les deux ont changé la même chose (l'élève garde alors sa charge et ses alternatives). Empreintes remises à jour ;
+ * Nouvelle version d'une copie élève à partir du modèle : fusion à trois voies (`mergeCopyDetail`, domain/program.js).
+ * La copie ne reçoit que ce que le modèle a changé depuis la copie ou la dernière mise à jour ; ce que le coach a
+ * changé pour l'élève reste, champ par champ (exercices ajoutés, retirés, remplacés ou modifiés, séances, blocs,
+ * notes, charges, alternatives, jours ; nom, durée, consignes, objectif et niveau du programme). Là où les deux ont
+ * changé la même chose : conflit, la version de l'élève sauf pour les clés de `take`. Empreintes remises à jour ;
  * date d'assignation gardée.
- * @param {Program} t @param {Program} old @param {number} now @returns {Program}
+ * @param {Program} t @param {Program} old @param {number} now @param {string[]} [take]
+ * @returns {{ program: Program, conflicts: import("../domain/program.js").MergeConflict[] }}
  */
-function mergeTemplate(t, old, now) {
-  return keepAssigned(old, mergeCopy(t, old, now || old.updatedAt));
+function mergeTemplateDetail(t, old, now, take) {
+  const r = mergeCopyDetail(t, old, now || old.updatedAt, take);
+  return { program: keepAssigned(old, r.program), conflicts: r.conflicts };
 }
 /** Copie en retard sur son modèle ? (version du modèle plus récente que celle de la copie) @param {Program} t @param {Program} p */
 const behind = (t, p) => (t.version || 1) > (isNum(p.templateVersion) ? p.templateVersion : 0);
@@ -1348,9 +1372,13 @@ function keepAssigned(old, next) {
 }
 
 /**
- * Applique la nouvelle version d'un modèle à ses copies (fusion à trois voies, `mergeTemplate`) : élèves `clientIds`
- * (tous si absent), et seulement les copies `programIds` si fourni (la copie ouverte dans l'éditeur, le programme en
- * cours de la fiche). Une copie que la fusion ne change pas n'est pas réécrite ; un message par copie changée.
+ * Applique la nouvelle version d'un modèle à ses copies (fusion à trois voies, `mergeTemplateDetail`) : élèves
+ * `clientIds` (tous si absent), et seulement les copies `programIds` si fourni (la copie ouverte dans l'éditeur, le
+ * programme en cours de la fiche). `take[programId]` : conflits tranchés pour le modèle (sinon la version de l'élève
+ * reste). Une copie qui change : nouvelle version et un message à l'élève. Une copie dont rien ne change pour l'élève
+ * mais qui avait des conflits (ses réglages gardés) ou des notes privées du coach changées est mise à jour sans
+ * bruit : nouvelle base de fusion, même version, aucun message ; le même conflit ne revient pas à la mise à jour
+ * suivante. Une autre copie que la fusion ne change pas n'est pas réécrite.
  */
 export const propagateTemplate = cmd((w, a, now) => {
   const t = typeof a.templateId === "string" ? templateOf(w, a.templateId) : null;
@@ -1364,9 +1392,15 @@ export const propagateTemplate = cmd((w, a, now) => {
     // Le programme en cours et la copie en attente (cycle suivant) ; jamais un ancien programme.
     for (const { program: p, pending } of copiesOf(n, c)) {
       if (p.templateId !== t.id || !behind(t, p) || (onlyP && !onlyP.has(p.id))) continue;
-      const next = mergeTemplate(t, p, now);
+      const r = mergeTemplateDetail(t, p, now, takeOf(a.take, p.id));
+      const next = r.program;
       const changes = diffPrograms(p, next);
-      if (!changes.length) continue;
+      if (!changes.length) {
+        // Rien ne change pour l'élève. Conflits tranchés pour lui, ou notes privées du coach changées : la nouvelle
+        // base seulement, sans bruit (même version, aucun message). Sinon la copie reste telle quelle.
+        if (r.conflicts.length || (next.coachNotes || "") !== (p.coachNotes || "")) n = upsertProgram(n, /** @type {Program} */ ({ ...next, version: p.version, updatedAt: p.updatedAt }));
+        continue;
+      }
       n = upsertProgram(n, { ...next, version: (p.version || 1) + 1, updatedAt: now });
       // Les changements réels de sa copie (fusion à trois voies), pas ceux du modèle.
       const what = `${plural(changes.length, "changement")} (${changes[0].label}). Effet à ta prochaine séance.`;

@@ -8,11 +8,12 @@ import { haptic } from "../../lib/haptics.js";
 import { fmtShort, dayKey, fmtDuration } from "../../lib/dates.js";
 import { programFor, templateOf, propagateTemplate, propagationPreview, tzOf, todayOf, programProgress } from "../../engine/index.js";
 import { describeItem, describeBlock, programSummary, sessionMinutes } from "../../domain/program.js";
-import { Button, Notice, Empty, ProgressBar } from "../../ui/components.js";
+import { Button, Notice, Empty, ProgressBar, Badge } from "../../ui/components.js";
 import { progressText, cycleEnding, deNom } from "./queue-logic.js";
-import { NextCycle, nextCycleOf, ChangeList, propagationNote, quote } from "./programs-bits.js";
+import { NextCycle, nextCycleOf, ChangeList, propagationNote, quote, ConflictChoices, withTake } from "./programs-bits.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
+import { useDrafts } from "./editor-drafts.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -70,15 +71,19 @@ export function ProgramSection({ w, client, base, now }) {
   const toast = useToast();
   const p = programFor(w, client.id);
   const [open, setOpen] = useState(/** @type {string|null} */ (null));
+  // Modifications commencées pour l'élève sans être enregistrées (brouillon gardé, CP-35).
+  const drafts = useDrafts();
   const first = client.firstName || "ton élève";
   const t = p && p.templateId ? templateOf(w, p.templateId) : null;
   const newer = !!t && (t.version || 1) > (p && p.templateVersion ? p.templateVersion : 0);
-  // Ce que la mise à jour change dans le programme en cours (fusion à trois voies) ; rien : pas d'encart.
-  const changes = useMemo(() => {
-    const x = newer && t && p ? propagationPreview(w, t.id).find(e => e.clientId === client.id) : null;
+  // Ce que la mise à jour change dans le programme en cours (fusion à trois voies), avec les choix faits sur ses
+  // conflits (CP-01 : « Garder » le réglage de l'élève par défaut, ou « Prendre » le modèle) ; rien : pas d'encart.
+  const [take, setTake] = useState(/** @type {import("./programs-bits.js").Take} */ ({}));
+  const { changes, conflicts } = useMemo(() => {
+    const x = newer && t && p ? propagationPreview(w, t.id, take).find(e => e.clientId === client.id) : null;
     const mine = x ? x.copies.find(c => c.programId === p.id) : null;
-    return mine ? mine.changes : [];
-  }, [w, newer, t && t.id, p && p.id, client.id]);
+    return mine ? { changes: mine.changes, conflicts: mine.conflicts } : { changes: [], conflicts: [] };
+  }, [w, newer, t && t.id, p && p.id, client.id, take]);
   // Avancement (K7) : « Semaine 6 sur 8 », fin proche ou dépassée, sauf si le cycle suivant est déjà prévu.
   const { prog, newCycle: ending, tone, card } = programEnd(w, client, now);
   // La suite prévue n'est pas redite ici : la carte du cycle suivant est juste dessous.
@@ -87,13 +92,14 @@ export function ProgramSection({ w, client, base, now }) {
     // Pas encore de programme, mais un cycle prévu (début à une date choisie) : sa carte, pas « Choisir un programme ».
     if (card) return html`<${NextCycle} clientId=${client.id} base=${base} />`;
     return html`<${Empty} icon="clipboard-list" title=${`${first} n'a pas encore de programme`} text="Choisis un modèle de ta bibliothèque et adapte-le en deux minutes."
-      action=${html`<${Button} kind="primary" icon="plus" onClick=${() => nav.go(`${base}/programmes`)}>Choisir un programme<//>`} />`;
+      action=${html`<${Button} kind="primary" icon="plus" onClick=${() => nav.go(`${base}/programmes?pour=${encodeURIComponent(client.id)}`)}>Choisir un programme<//>`} />`;
   }
   const update = () => {
     if (!t) return;
     const at = Date.now();
     // Le programme en cours seulement : celui de l'encart et de sa liste.
-    const token = store.update(`Mise à jour du programme ${deNom(first)}`, x => propagateTemplate(x, { templateId: t.id, clientIds: [client.id], programIds: [p.id] }, at));
+    const token = store.update(`Mise à jour du programme ${deNom(first)}`, x => propagateTemplate(x, { templateId: t.id, clientIds: [client.id], programIds: [p.id], take }, at));
+    setTake({});
     if (!token) { toast("Le programme est déjà à jour.", { tone: "ok" }); return; }
     haptic("success");
     toast(`Programme ${deNom(first)} mis à jour.`, { tone: "ok", undo: () => store.revert(token) });
@@ -105,6 +111,7 @@ export function ProgramSection({ w, client, base, now }) {
           <span class="strong wrap-any">${p.name}</span>
           <span class="small sub">${programSummary(p)}${p.weeks && !progTxt ? ` · ${p.weeks} semaines` : ""}</span>
           <span class="xs muted">Version ${p.version || 1} · modifié le ${fmtShort(dayKey(p.updatedAt || now, tzOf(client)))}${t ? ` · d'après «\u00a0${t.name}\u00a0»` : ""}</span>
+          ${drafts.has(p.id) && html`<span class="cb-draft-badge"><${Badge} tone="warn" icon="pencil">Brouillon non enregistré<//></span>`}
         </div>
       </div>
       ${progTxt && html`<div class=${`stack ca-prog${ending ? " end" : ""}`} style="--gap:6px">
@@ -117,16 +124,25 @@ export function ProgramSection({ w, client, base, now }) {
       </div>
     </div>
     <${NextCycle} clientId=${client.id} base=${base} />
-    ${t && changes.length > 0 && html`<${Notice} tone="info" icon="layers" title="Nouvelle version du modèle"
-        action=${html`<${Button} kind="primary" icon="repeat" onClick=${update}>Mettre à jour<//>`}>
+    ${t && (changes.length > 0 || conflicts.length > 0) && html`<${Notice} tone="info" icon="layers" title="Nouvelle version du modèle"
+        action=${html`<${Button} kind="primary" icon="repeat" onClick=${update}>${changes.length ? "Mettre à jour" : "Valider mes choix"}<//>`}>
       <div class="stack" style="--gap:8px">
-        <span>${quote(t.name)} a changé. ${propagationNote([{ clientId: client.id, firstName: first }])}</span>
-        <${ChangeList} changes=${changes} compact=${true} />
+        <span>${quote(t.name)} a changé. ${propagationNote([{ clientId: client.id, firstName: first, conflicts }])}</span>
+        ${changes.length > 0 && html`<${ChangeList} changes=${changes} compact=${true} />`}
+        ${conflicts.length > 0 && html`<${ConflictChoices} conflicts=${conflicts} take=${take} first=${first}
+          onPick=${(/** @type {any} */ c, /** @type {boolean} */ on) => setTake(x => withTake(x, c, on))} />`}
       </div>
     <//>`}
     <ul class="list ca-sessions">
       ${(p.sessions || []).map(s => html`<${SessionItem} key=${s.id} s=${s} open=${open === s.id} onToggle=${() => setOpen(open === s.id ? null : s.id)} />`)}
     </ul>
-    ${p.notes && html`<p class="small sub pre wrap-any">${p.notes}</p>`}
+    ${p.notes && html`<div class="cb-phead-notes-box">
+      <span class="xs cb-phead-lbl"><${Icon} name="message-circle" size=${13} />Consignes pour ${first}</span>
+      <p class="small sub pre wrap-any cb-phead-notes">${p.notes}</p>
+    </div>`}
+    ${p.coachNotes && html`<div class="cb-phead-notes-box is-private">
+      <span class="xs cb-phead-lbl"><${Icon} name="lock" size=${13} />Notes pour toi, ${first} ne les voit pas</span>
+      <p class="small sub pre wrap-any cb-phead-notes">${p.coachNotes}</p>
+    </div>`}
   </div>`;
 }

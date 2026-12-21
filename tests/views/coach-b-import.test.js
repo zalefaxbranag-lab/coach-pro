@@ -58,7 +58,9 @@ test("import : les exercices sont reliés à la bibliothèque avant la relecture
 test("import : les lignes non comprises restent en texte, à leur place (rien n'est perdu)", () => {
   const r = importDraft(/** @type {any} */ (relayResult()), "ia", "force.pdf");
   assert.equal(r.lines.length, 9);
-  assert.match(r.draft.notes || "", /PROGRAMME FORCE - 4 semaines/);
+  // Avant la première séance : dans les notes privées du coach (CP-05, CP-20), pas dans les consignes pour l'élève.
+  assert.match(r.draft.coachNotes || "", /PROGRAMME FORCE - 4 semaines/);
+  assert.doesNotMatch(r.draft.notes || "", /PROGRAMME FORCE/);
   const last = r.draft.sessions[1].blocks.at(-1);
   assert.equal(last && last.type, "texte");
   assert.equal(last && last.text, "Boire 2 L d'eau par jour");

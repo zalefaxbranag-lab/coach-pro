@@ -4,8 +4,9 @@
  *  - programme du coach (modèle) : modifiable, assignable ; après enregistrement, propose d'appliquer aux élèves qui le suivent ;
  *  - copie d'un élève : modifiable (l'élève reçoit un message), rappel du modèle d'origine et de ses changements ;
  *  - modèle de la bibliothèque : lecture seule, « Dupliquer pour l'adapter ».
- * Brouillon local (rien n'est écrit avant « Enregistrer »), gardé si l'on change d'onglet. Téléphone : édition dans
- * des feuilles ; ordinateur (≥ 860 px) : plan à gauche, panneau d'édition à droite. Ctrl/Cmd + S enregistre.
+ * Brouillon local (rien n'est écrit dans le monde avant « Enregistrer »), gardé si l'on change d'écran, recharge la
+ * page ou si iOS ferme l'app (`editor-drafts.js`). Téléphone : édition dans des feuilles ; ordinateur (≥ 860 px) : plan
+ * à gauche, panneau d'édition à droite. Ctrl/Cmd + S enregistre.
  */
 import { html, useMemo, useRef, useState, useEffect } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
@@ -13,6 +14,7 @@ import { store, useWorld, removeProgram } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { uid } from "../../lib/ids.js";
 import { plural } from "../../lib/format.js";
+import { fmtAgo } from "../../lib/dates.js";
 import { APP_NAME } from "../../config.js";
 import { Button, IconButton, Empty, Notice, TopBar, Row, List } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
@@ -20,23 +22,24 @@ import { Sheet } from "../../ui/sheet.js";
 import { useToast, useConfirm } from "../../ui/screen.js";
 import * as E from "../../engine/index.js";
 import { getTemplate } from "../../domain/templates.js";
-import { programSummary } from "../../domain/program.js";
-import { duplicateProgram, programToSave, sameContent } from "./editor-model.js";
+import { programSummary, isBlankProgram } from "../../domain/program.js";
+import { duplicateProgram, programToSave, rebaseDraft, sameContent } from "./editor-model.js";
+import { getDraft, putDraft, dropDraft, restoreOf, useDrafts, draftsAtRisk, flushDrafts } from "./editor-drafts.js";
 import { useWidth } from "./editor-fields.js";
 import { Plan, ProgramHead, IssuesBox } from "./editor-plan.js";
 import { NodePanel } from "./editor-panels.js";
 import { PropagateSheet } from "./editor-sheets.js";
 import { useWorkspace, useLocal } from "./editor-workspace.js";
-import { goalLabel, levelLabel, programFacts, AvatarStack, quote, approxMin, NextCycle, nextCycleOf, useNextCycle, dayLabel, deNom, dot,
-  propagationGroups, propagationNote, ChangeList, appliedText, followersOf, followText, removeCopiesText, removeRowSub, NO_FOLLOW } from "./programs-bits.js";
+import { goalLabel, levelFact, audienceLabel, programFacts, AvatarStack, quote, approxMin, NextCycle, nextCycleOf, useNextCycle, dayLabel, deNom, dot,
+  propagationGroups, propagationNote, ChangeList, appliedText, followersOf, followText, removeCopiesText, removeRowSub, NO_FOLLOW,
+  ConflictChoices, withTake, leMot } from "./programs-bits.js";
 import { wordPlural } from "./shell.js";
+import { HowToPreview } from "./editor-fiche.js";
 
 /** @typedef {import("../../lib/types.js").Program} Program */
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("./editor-workspace.js").Act} Act */
-
-/** Brouillons non enregistrés, gardés le temps de la visite (changement d'onglet, retour). @type {Map<string, { draft: Program, version: number }>} */
-const DRAFTS = new Map();
+/** @typedef {import("./programs-bits.js").Take} Take */
 
 /** Largeur (px) à partir de laquelle l'éditeur passe en deux colonnes. */
 const WIDE = 860;
@@ -79,11 +82,15 @@ function LibraryView({ base, t }) {
   const follow = useMemo(() => followersOf(w, t.id), [w, t.id]);
   const followed = followText(follow, word);
   const [collapsed, setCollapsed] = useState(/** @type {Set<string>} */ (new Set()));
+  // Toucher un exercice ouvre la fiche « Comment faire ? » que lit l'élève (CP-22).
+  const [howto, setHowto] = useState(/** @type {import("../../lib/types.js").Item|null} */ (null));
   const f = programFacts(t);
   /** @type {Act} */
   const act = useMemo(() => /** @type {any} */ ({
     toggle: (/** @type {string} */ id) => setCollapsed(c => { const x = new Set(c); if (x.has(id)) x.delete(id); else x.add(id); return x; }),
-    issueOf: () => "", markOf: () => "", isHl: () => false, select: () => {}, addSession: () => {}, addBlock: () => {}, addItem: () => {},
+    issueOf: () => "", markOf: () => "", doubtOf: () => "", confirmLink: () => {}, isHl: () => false, select: () => {}, addSession: () => {},
+    addBlock: () => {}, addItem: () => {},
+    howto: (/** @type {import("../../lib/types.js").Item} */ it) => { haptic("tap"); setHowto(it); },
   }), []);
   const duplicate = () => {
     const now = Date.now();
@@ -97,7 +104,7 @@ function LibraryView({ base, t }) {
     nav.go(`${base}/programme/${encodeURIComponent(copy.id)}`, { replace: true });
   };
   const assign = () => nav.go(`${base}/assigner/${encodeURIComponent(t.id)}`);
-  const facts = [goalLabel(t.goal), levelLabel(t.level), programSummary(t), f.minutes ? `${approxMin(f.minutes)} par séance` : "", t.weeks ? plural(t.weeks, "semaine") : ""].filter(Boolean);
+  const facts = [goalLabel(t.goal), audienceLabel(t.audience), t.level === "tous" ? "" : levelFact(t.level), programSummary(t), f.minutes ? `${approxMin(f.minutes)} par séance` : "", t.weeks ? plural(t.weeks, "semaine") : ""].filter(Boolean);
   return html`<div class="scroll cb-ro" ref=${rootRef}>
     <${TopBar} title=${t.name} fallback=${`${base}/programmes`} />
     <div class="page wide cb-ro-page">
@@ -112,7 +119,7 @@ function LibraryView({ base, t }) {
             : html`<span class="muted">Aucun ${word || "élève"} ne le suit pour l'instant.</span>`}
         </div>
       </div>
-      <${Notice} tone="info" icon="lock">Les modèles de la bibliothèque ne se modifient pas. Duplique-le pour l'adapter : ta copie rejoint ${quote("Mes programmes")}.<//>
+      <${Notice} tone="info" icon="lock">Les modèles de la bibliothèque ne se modifient pas. Duplique-le pour l'adapter : ta copie rejoint ${quote("Mes programmes")}. Touche un exercice pour voir la fiche que lit ${leMot(word || "élève")}.<//>
       <div class="cb-ro-plan">
         <${Plan} program=${t} act=${act} selId="" selSession="" open=${(/** @type {string} */ id) => !collapsed.has(id)} extKeys=${NO_KEYS} readOnly=${true} />
       </div>
@@ -123,6 +130,7 @@ function LibraryView({ base, t }) {
         <${Button} kind="primary" icon="copy" onClick=${duplicate}>Dupliquer pour l'adapter<//>
       </div>
     </div>
+    <${HowToPreview} item=${howto} onClose=${() => setHowto(null)} />
   </div>`;
 }
 /** @type {Map<string, string>} */
@@ -144,36 +152,68 @@ function EditView({ base, saved }) {
   const width = useWidth(rootRef);
   const wide = width >= WIDE;
 
-  // Brouillon : null = rien de modifié (on montre la version enregistrée).
+  // Brouillon : null = rien de modifié (on montre la version enregistrée). Un brouillon gardé (rechargement, app fermée
+  // par iOS, retour arrière) est repris s'il part de la version enregistrée ; sinon on demande (CP-02).
   const savedRef = useRef(saved);
   savedRef.current = saved;
-  const restored = useMemo(() => { const d = DRAFTS.get(id); return d && d.version === saved.version ? d.draft : null; }, []);
-  const [draft, local] = useLocal(/** @type {Program|null} */ (restored));
+  const drafts = useDrafts();
+  const first = useMemo(() => restoreOf(getDraft(id), saved), []);
+  const [draft, local] = useLocal(/** @type {Program|null} */ (first.kind === "same" && first.rec ? first.rec.draft : null));
+  // Version enregistrée d'où part le brouillon (jamais celle, plus récente, d'une mise à jour arrivée entre-temps).
+  const baseRef = useRef(first.kind === "same" && first.rec ? first.rec.version : (saved.version || 1));
+  const [restored, setRestored] = useState(first.kind === "same");
+  const [stale, setStale] = useState(/** @type {import("./editor-drafts.js").DraftRec|null} */ (first.kind === "stale" ? first.rec : null));
   const current = draft || saved;
   const dirty = useMemo(() => !!draft && !sameContent(draft, saved), [draft, saved]);
   const draftApi = useMemo(() => ({
     get: () => local.get() || savedRef.current,
-    set: (/** @type {Program} */ p) => local.set(p),
+    set: (/** @type {Program} */ p) => { if (!local.get()) baseRef.current = savedRef.current.version || 1; local.set(p); },
     edit: (/** @type {(p: Program) => Program} */ fn) => {
-      const cur = local.get() || savedRef.current;
+      const had = local.get();
+      const cur = had || savedRef.current;
       const next = fn(cur);
-      if (next && next !== cur) local.set(next);
+      if (next && next !== cur) { if (!had) baseRef.current = savedRef.current.version || 1; local.set(next); }
       return next;
     },
   }), []);
-  const ws = useWorkspace({ program: current, draft: draftApi, wide, rootRef });
+  // Programme tout juste créé par « + », encore vide : pas de « points à vérifier » avant la 1re modification (CP-23).
+  const blank = !saved.clientId && !draft && isBlankProgram(saved);
+  const ws = useWorkspace({ program: current, draft: draftApi, wide, rootRef, quiet: blank });
 
+  // Brouillons rangés lus après l'ouverture (rechargement sur cet écran) : même reprise, si rien n'a encore été modifié.
   useEffect(() => {
-    if (dirty && draft) DRAFTS.set(id, { draft, version: saved.version });
-    else DRAFTS.delete(id);
+    if (!drafts.ready || local.get() || restored || stale) return;
+    const r = restoreOf(getDraft(id), savedRef.current);
+    if (r.kind === "same" && r.rec) { baseRef.current = r.rec.version; local.set(r.rec.draft); setRestored(true); }
+    else if (r.kind === "stale" && r.rec) setStale(r.rec);
+  }, [drafts.ready]);
+  useEffect(() => {
+    if (dirty && draft) putDraft(id, draft, baseRef.current);
+    else if (draft) dropDraft(id); // revenu à la version enregistrée
   }, [draft, dirty]);
+  // Le brouillon est rangé : recharger ne perd rien, plus d'alerte du navigateur. Elle reste si le rangement n'est pas
+  // sûr (stockage refusé, écriture pas encore confirmée).
   useEffect(() => {
     if (!dirty) return undefined;
     /** @param {BeforeUnloadEvent} e */
-    const h = e => { e.preventDefault(); e.returnValue = ""; };
+    const h = e => {
+      flushDrafts();
+      if (draftsAtRisk()) { e.preventDefault(); e.returnValue = ""; }
+    };
     addEventListener("beforeunload", h);
     return () => removeEventListener("beforeunload", h);
   }, [dirty]);
+  // Sortie de l'éditeur (Retour, onglet, geste retour) : un programme resté vide depuis « + » est retiré, rien ne
+  // traîne dans « Mes programmes » (CP-23). Un brouillon gardé ou un élève qui le suit le gardent.
+  useEffect(() => () => {
+    const p = savedRef.current;
+    if (local.get() || getDraft(p.id) || !isBlankProgram(p)) return;
+    const now = store.get();
+    // Déjà retiré (« Supprimer »), ou assigné (une copie d'élève part de lui) : on n'y touche pas.
+    if (!now || !now.programs.some(x => x.id === p.id) || now.programs.some(x => x.templateId === p.id)) return;
+    const token = store.update("Programme vide retiré", x => removeProgram(x, p.id));
+    if (token) toast("Programme vide supprimé.", { undo: () => store.revert(token) });
+  }, []);
   // Nouveau programme : le nom est prêt à être tapé.
   useEffect(() => {
     if (nav.params.nouveau !== "1") return undefined;
@@ -184,13 +224,16 @@ function EditView({ base, saved }) {
   // Contexte : élève de la copie, modèle d'origine, élèves qui suivent ce modèle
   const client = saved.clientId ? E.clientOf(w, saved.clientId) : null;
   const tpl = saved.templateId ? E.templateOf(w, saved.templateId) : null;
-  // Changements du modèle pour cette copie-ci (programme en cours ou cycle prévu), exactement ceux de la fusion.
-  const tplChanges = useMemo(() => {
-    if (!client || !saved.templateId || !tpl) return [];
-    const x = E.propagationPreview(w, saved.templateId).find(p => p.clientId === client.id);
+  // Changements du modèle pour cette copie-ci (programme en cours ou cycle prévu), exactement ceux de la fusion, avec
+  // les choix faits sur ses conflits (CP-01 : « Garder » par défaut, ou « Prendre » le modèle).
+  const [copyTake, setCopyTake] = useState(/** @type {Take} */ ({}));
+  const tplInfo = useMemo(() => {
+    if (!client || !saved.templateId || !tpl) return { changes: [], conflicts: [] };
+    const x = E.propagationPreview(w, saved.templateId, copyTake).find(p => p.clientId === client.id);
     const mine = x ? x.copies.find(c => c.programId === id) : null;
-    return mine ? mine.changes : [];
-  }, [w, client, saved.templateId, tpl, id]);
+    return mine ? { changes: mine.changes, conflicts: mine.conflicts } : { changes: [], conflicts: [] };
+  }, [w, client, saved.templateId, tpl, id, copyTake]);
+  const tplChanges = tplInfo.changes;
   // Suivi (programme en cours) ou à venir (cycle suivant prévu, K7) ; la propagation garde `E.assignedTo`.
   const follow = useMemo(() => (saved.clientId ? NO_FOLLOW : followersOf(w, id)), [w, id, saved.clientId]);
   const followed = followText(follow, word);
@@ -202,24 +245,32 @@ function EditView({ base, saved }) {
   const isOld = !!client && !isNext && (!active || active.id !== id);
   const nextActs = useNextCycle(client ? client.id : "", {
     warn: dirty ? "Tes modifications non enregistrées seront perdues." : "",
-    onCancelled: () => { local.set(null); DRAFTS.delete(id); if (client) nav.go(`${base}/eleve/${encodeURIComponent(client.id)}`, { replace: true }); },
+    onCancelled: () => { local.set(null); dropDraft(id); if (client) nav.go(`${base}/eleve/${encodeURIComponent(client.id)}`, { replace: true }); },
   });
 
-  const [prop, setProp] = useState(/** @type {{ preview: any[], then?: (() => void)|null }|null} */ (null));
+  // Feuille « Appliquer à… ? » : ouverte après l'enregistrement d'un modèle suivi. Son aperçu est recalculé à chaque
+  // changement du monde et des choix (`take`) : annuler l'enregistrement depuis le toast le vide (CP-30).
+  const [prop, setProp] = useState(/** @type {{ then?: (() => void)|null }|null} */ (null));
+  const [take, setTake] = useState(/** @type {Take} */ ({}));
+  const livePreview = useMemo(() => (prop && isTemplate ? E.propagationPreview(w, id, take).map(e => ({ ...e, groups: propagationGroups(w, e) })) : []),
+    [prop, w, take, id, isTemplate]);
   const [menu, setMenu] = useState(false);
   const [showChanges, setShowChanges] = useState(false);
 
   /** @param {{ then?: () => void }} [o] */
   const save = (o = {}) => {
     const cur = local.get();
-    if (!cur || sameContent(cur, savedRef.current)) { local.set(null); DRAFTS.delete(id); o.then?.(); return; }
+    if (!cur || sameContent(cur, savedRef.current)) { local.set(null); dropDraft(id); setRestored(false); o.then?.(); return; }
     const at = Date.now();
-    // Le jour de début reste celui du monde (`updateProgram` le garde) : jamais celui, peut-être dépassé, du brouillon.
-    const program = programToSave(cur);
+    // Le jour de début reste celui du monde (`updateProgram` le garde) : jamais celui, peut-être dépassé, du brouillon ;
+    // les empreintes du modèle aussi (un brouillon repris peut dater d'avant une mise à jour).
+    const program = programToSave(rebaseDraft(cur, savedRef.current));
     const nIssues = ws.issues.length;
     const token = store.update("Programme enregistré", x => E.updateProgram(x, { program }, at));
     local.set(null);
-    DRAFTS.delete(id);
+    dropDraft(id);
+    setRestored(false);
+    setStale(null);
     if (!token) { toast("Rien à enregistrer.", { duration: 2000 }); o.then?.(); return; }
     haptic("success");
     const msg = client && isNext && pending ? dot(`Enregistré. ${client.firstName} commencera cette version le ${dayLabel(pending.startsOn)}`)
@@ -227,10 +278,11 @@ function EditView({ base, saved }) {
       : client ? `Enregistré. ${client.firstName} voit ces changements à sa prochaine séance.`
       : nIssues ? `Programme enregistré. ${nIssues > 1 ? `${nIssues} points` : "1 point"} à vérifier.` : "Programme enregistré.";
     toast(msg, { tone: "ok", undo: () => store.revert(token) });
-    if (isTemplate) {
+    if (isTemplate && E.propagationPreview(token, id).length) {
       // Changements par copie touchée ; copie en attente (cycle suivant, K7) : « Prochain programme, dès le … ».
-      const preview = E.propagationPreview(token, id).map(e => ({ ...e, groups: propagationGroups(token, e) }));
-      if (preview.length) { setProp({ preview, then: o.then || null }); return; }
+      setTake({});
+      setProp({ then: o.then || null });
+      return;
     }
     o.then?.();
   };
@@ -250,8 +302,34 @@ function EditView({ base, saved }) {
       confirmLabel: "Annuler les modifications", cancelLabel: "Garder", danger: true });
     if (!ok) return;
     local.set(null);
-    DRAFTS.delete(id);
+    dropDraft(id);
+    setRestored(false);
     haptic("tick");
+  };
+  // Brouillon repris : « Jeter » le retire tout de suite, « Annuler » dans le toast le rend.
+  const throwAway = () => {
+    const d = local.get();
+    const base = baseRef.current;
+    local.set(null);
+    dropDraft(id);
+    setRestored(false);
+    haptic("tick");
+    if (d) toast("Modifications jetées.", { undo: () => { baseRef.current = base; local.set(d); setRestored(true); } });
+  };
+  // Brouillon parti d'une version plus ancienne : le reprendre remplace la version enregistrée (au prochain « Enregistrer »).
+  const takeStale = () => {
+    if (!stale) return;
+    baseRef.current = savedRef.current.version || 1;
+    local.set(stale.draft);
+    setStale(null);
+    setRestored(true);
+    haptic("tick");
+  };
+  const dropStale = () => {
+    const rec = stale;
+    setStale(null);
+    dropDraft(id);
+    if (rec) toast("Modifications jetées.", { undo: () => { putDraft(id, rec.draft, rec.version); setStale(rec); } });
   };
   const leave = async () => {
     if (dirty) {
@@ -259,7 +337,7 @@ function EditView({ base, saved }) {
         confirmLabel: "Quitter sans enregistrer", cancelLabel: "Rester", danger: true });
       if (!ok) return;
       local.set(null);
-      DRAFTS.delete(id);
+      dropDraft(id);
     }
     nav.back(client ? `${base}/eleve/${encodeURIComponent(client.id)}` : `${base}/programmes`);
   };
@@ -273,12 +351,13 @@ function EditView({ base, saved }) {
   /** @param {string[]} ids */
   const apply = ids => {
     const then = prop && prop.then;
+    const shown = livePreview;
     setProp(null);
     const now = Date.now();
-    const token = store.update("Modèle appliqué", x => E.propagateTemplate(x, { templateId: id, clientIds: ids }, now));
+    const token = store.update("Modèle appliqué", x => E.propagateTemplate(x, { templateId: id, clientIds: ids, take }, now));
     if (token) {
       haptic("success");
-      toast(appliedText(prop ? prop.preview : [], ids, word), { tone: "ok", undo: () => store.revert(token) });
+      toast(appliedText(shown, ids, word), { tone: "ok", undo: () => store.revert(token) });
     }
     then?.();
   };
@@ -287,9 +366,10 @@ function EditView({ base, saved }) {
     if (!client || !saved.templateId) return;
     if (dirty) { toast("Enregistre ou annule d'abord tes modifications.", { tone: "danger" }); return; }
     const now = Date.now();
-    // Cette copie seulement : la liste montrée est la sienne.
-    const token = store.update("Changements du modèle repris", x => E.propagateTemplate(x, { templateId: /** @type {string} */ (saved.templateId), clientIds: [client.id], programIds: [id] }, now));
+    // Cette copie seulement : la liste montrée est la sienne, avec les choix faits sur ses conflits.
+    const token = store.update("Changements du modèle repris", x => E.propagateTemplate(x, { templateId: /** @type {string} */ (saved.templateId), clientIds: [client.id], programIds: [id], take: copyTake }, now));
     setShowChanges(false);
+    setCopyTake({});
     if (token) { haptic("success"); toast(`Programme ${deNom(client.firstName)} mis à jour.`, { tone: "ok", undo: () => store.revert(token) }); }
   };
   const duplicate = () => {
@@ -312,7 +392,7 @@ function EditView({ base, saved }) {
     });
     if (!ok) return;
     const token = store.update("Programme supprimé", x => removeProgram(x, id));
-    DRAFTS.delete(id);
+    if (token) dropDraft(id);
     if (!token) return;
     haptic("warn");
     toast("Programme supprimé.", { undo: () => store.revert(token) });
@@ -320,7 +400,14 @@ function EditView({ base, saved }) {
   };
 
   const banners = html`
-    ${restored && dirty && html`<${Notice} tone="info" icon="undo-2">Tes modifications non enregistrées ont été gardées.<//>`}
+    ${restored && dirty && html`<${Notice} tone="info" icon="undo-2"
+      action=${html`<div class="cb-notice-acts"><${Button} kind="primary" size="s" onClick=${() => save()}>Enregistrer<//><${Button} kind="ghost" size="s" onClick=${throwAway}>Jeter<//></div>`}>
+      Tes modifications non enregistrées ont été gardées.
+    <//>`}
+    ${stale && !draft && html`<${Notice} tone="warn" icon="undo-2" title=${`Modifications non enregistrées (${fmtAgo(stale.at, Date.now())})`}
+      action=${html`<div class="cb-notice-acts"><${Button} kind="secondary" size="s" onClick=${takeStale}>Reprendre mes modifications<//><${Button} kind="ghost" size="s" onClick=${dropStale}>Jeter<//></div>`}>
+      ${client ? `Le programme ${deNom(client.firstName)}` : "Ce programme"} a été enregistré depuis. Si tu les reprends, elles remplaceront cette version quand tu enregistreras.
+    <//>`}
     ${client && isNext && pending && html`<section class="card cb-next" aria-label=${`Prochain cycle ${deNom(client.firstName)}`}>
       <div class="cb-next-head">
         <span class="tile" aria-hidden="true"><${Icon} name="calendar-clock" /></span>
@@ -346,9 +433,10 @@ function EditView({ base, saved }) {
       <${Button} kind="ghost" size="s" onClick=${() => nav.go(`${base}/eleve/${encodeURIComponent(client.id)}`)}>Fiche<//>
     </div>`}
     ${client && !isNext && !isOld && html`<${NextCycle} clientId=${client.id} base=${base} />`}
-    ${client && tplChanges.length > 0 && html`<${Notice} tone="info" icon="sparkles" title="Le modèle a changé depuis cette copie"
-      action=${html`<${Button} kind="soft" size="s" onClick=${() => setShowChanges(true)}>${tplChanges.length > 1 ? `Voir les ${tplChanges.length} changements` : "Voir le changement"}<//>`}>
-      Tu peux reprendre ses changements : ce que tu as changé pour ${client.firstName} reste.
+    ${client && (tplChanges.length > 0 || tplInfo.conflicts.length > 0) && html`<${Notice} tone="info" icon="sparkles" title="Le modèle a changé depuis cette copie"
+      action=${html`<${Button} kind="soft" size="s" onClick=${() => setShowChanges(true)}>${tplChanges.length > 1 ? `Voir les ${tplChanges.length} changements` : tplChanges.length ? "Voir le changement" : "Voir"}<//>`}>
+      ${tplChanges.length ? `Tu peux reprendre ses changements : ce que tu as changé pour ${client.firstName} reste.`
+        : `Il a changé ce que tu avais réglé pour ${client.firstName} : ses réglages restent tant que tu ne choisis pas le modèle.`}
     <//>`}
     ${isTemplate && followed && html`<div class="cb-who small">
       <${AvatarStack} people=${follow.following} later=${follow.upcoming} />
@@ -391,7 +479,8 @@ function EditView({ base, saved }) {
       ${saveBar}
     </div>
     ${ws.sheets}
-    <${PropagateSheet} open=${!!prop} onClose=${closeProp} preview=${prop ? prop.preview : []} word=${word} onApply=${apply} />
+    <${PropagateSheet} open=${!!prop} onClose=${closeProp} preview=${livePreview} word=${word} onApply=${apply}
+      take=${take} onTake=${(/** @type {any} */ c, /** @type {boolean} */ on) => setTake(t => withTake(t, c, on))} />
     <${Sheet} open=${menu} onClose=${() => setMenu(false)} title=${current.name || "Programme"}>
       <${List} plain=${true}>
         ${isTemplate && html`<${Row} icon="users" title=${`Assigner à des ${words}`} onClick=${() => { setMenu(false); assign(); }} />`}
@@ -403,10 +492,12 @@ function EditView({ base, saved }) {
       <//>
     <//>
     <${Sheet} open=${showChanges} onClose=${() => setShowChanges(false)} title="Changements du modèle"
-      footer=${html`<${Button} kind="secondary" onClick=${() => setShowChanges(false)}>Plus tard<//><${Button} kind="primary" onClick=${takeTemplate}>Reprendre ces changements<//>`}>
+      footer=${html`<${Button} kind="secondary" onClick=${() => setShowChanges(false)}>Plus tard<//><${Button} kind="primary" onClick=${takeTemplate}>${tplChanges.length ? "Reprendre ces changements" : "Valider mes choix"}<//>`}>
       <div class="stack" style="--gap:10px">
-        <p class="sub small" style="margin:0">${propagationNote([{ clientId: client ? client.id : "", firstName: client ? client.firstName : "", pending: isNext }], word)}</p>
-        <${ChangeList} changes=${tplChanges} first=${Infinity} />
+        <p class="sub small" style="margin:0">${propagationNote([{ clientId: client ? client.id : "", firstName: client ? client.firstName : "", pending: isNext, conflicts: tplInfo.conflicts }], word)}</p>
+        ${tplChanges.length > 0 && html`<${ChangeList} changes=${tplChanges} first=${Infinity} />`}
+        ${tplInfo.conflicts.length > 0 && html`<${ConflictChoices} conflicts=${tplInfo.conflicts} take=${copyTake} first=${client ? client.firstName : ""}
+          onPick=${(/** @type {any} */ c, /** @type {boolean} */ on) => setCopyTake(t => withTake(t, c, on))} />`}
       </div>
     <//>`;
 }

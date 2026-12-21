@@ -1,33 +1,36 @@
 // @ts-check
 /**
  * Programmes (onglet racine du coach) : importer un programme existant (action dominante), mes programmes,
- * bibliothèque intégrée. Recherche (nom, objectif, exercices) et filtres objectif / niveau.
+ * bibliothèque intégrée. Recherche (nom, objectif, exercices) et filtres objectif / public / suivi dans l'app.
  * Sur ordinateur, la liste devient un tableau lisible (requête de conteneur sur la liste).
  */
-import { html, useMemo, useState } from "../../lib/html.js";
+import { html, useMemo, useState, useEffect } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { store, useWorld } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
-import { cap } from "../../lib/format.js";
+import { cap, plural } from "../../lib/format.js";
+import { fmtAgo } from "../../lib/dates.js";
 import { APP_NAME } from "../../config.js";
-import { Button, IconButton, Chip, Chips, Empty, PageHead, SearchInput, SectionHead, Badge } from "../../ui/components.js";
+import { Button, IconButton, Chip, Chips, Empty, PageHead, SearchInput, SectionHead, Badge, Notice } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import * as E from "../../engine/index.js";
 import { TEMPLATES } from "../../domain/templates.js";
-import { newProgram, programSummary, itemsOf, GOALS, LEVELS } from "../../domain/program.js";
+import { newProgram, programSummary, itemsOf, GOALS, LEVELS, AUDIENCES } from "../../domain/program.js";
 import { getTemplate } from "../../domain/templates.js";
-import { normText } from "../../domain/exercises.js";
-import { goalIcon, goalLabel, levelLabel, programFacts, AvatarStack, memo, approxMin, followersByTemplate, followText, NO_FOLLOW } from "./programs-bits.js";
+import { normText, exercisesNamed } from "../../domain/exercises.js";
+import { goalIcon, goalLabel, levelLabel, levelFact, audienceLabel, programFacts, AvatarStack, memo, approxMin, followersByTemplate, followText, NO_FOLLOW } from "./programs-bits.js";
 import { wordPlural } from "./shell.js";
+import { useDrafts } from "./editor-drafts.js";
+import { loadKept } from "./import-keep.js";
 
 /** @typedef {import("../../lib/types.js").Program} Program */
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../lib/types.js").World} World */
 
-/** Texte de recherche d'un programme : nom, objectif, niveau, séances et exercices. @param {Program} p */
+/** Texte de recherche d'un programme : nom, objectif, public, suivi, séances et exercices. @param {Program} p */
 function haystack(p) {
-  const parts = [p.name, goalLabel(p.goal), levelLabel(p.level)];
+  const parts = [p.name, goalLabel(p.goal), levelLabel(p.level), levelFact(p.level), audienceLabel(p.audience)];
   for (const s of p.sessions || []) {
     parts.push(s.name, s.focus || "");
     for (const it of itemsOf(s)) parts.push(it.name);
@@ -43,7 +46,13 @@ export function ProgramsView({ base }) {
   const [q, setQ] = useState("");
   const [goal, setGoal] = useState(/** @type {string|null} */ (null));
   const [level, setLevel] = useState(/** @type {string|null} */ (null));
+  const [audience, setAudience] = useState(/** @type {string|null} */ (null));
   const word = w.coach?.word;
+  // Programmes modifiés sans être enregistrés (brouillon gardé, CP-35) : badge « Brouillon ».
+  const drafts = useDrafts();
+  // Relecture d'import pas encore enregistrée (rechargement, app fermée par iOS) : on peut la reprendre (CP-08).
+  const [kept, setKept] = useState(/** @type {import("./import-keep.js").KeptReview|null} */ (null));
+  useEffect(() => { let alive = true; loadKept().then(r => { if (alive) setKept(r); }); return () => { alive = false; }; }, []);
 
   const mine = useMemo(() => (w.programs || [])
     .filter(p => p && !p.clientId && !getTemplate(p.id))
@@ -59,17 +68,39 @@ export function ProgramsView({ base }) {
   const all = useMemo(() => [...mine, ...TEMPLATES], [mine]);
   const goals = useMemo(() => GOALS.filter(g => all.some(p => p.goal === g.id)), [all]);
   const levels = useMemo(() => LEVELS.filter(l => all.some(p => p.level === l.id)), [all]);
+  // Public (niveau sportif) : seulement ceux que le coach a précisés sur ses programmes.
+  const audiences = useMemo(() => AUDIENCES.filter(a => all.some(p => p.audience === a.id)), [all]);
 
   const words = normText(q).split(" ").filter(Boolean);
+  // Les exercices que la recherche nomme, sigles compris (« DC », « HT », « SDT ») : un programme qui en contient un
+  // correspond aussi (CP-21).
+  const named = useMemo(() => exercisesNamed(q), [q]);
+  const withNamed = useMemo(() => {
+    const ids = new Set(named.map(e => e.id));
+    /** @type {Set<string>} */
+    const out = new Set();
+    if (ids.size) for (const p of all) if ((p.sessions || []).some(s => itemsOf(s).some(it => !!it.exerciseId && ids.has(it.exerciseId)))) out.add(p.id);
+    return out;
+  }, [named, all]);
   /** @param {Program} p */
-  const keep = p => (!goal || p.goal === goal) && (!level || p.level === level)
-    && words.every(t => (index.get(p.id) || "").includes(t));
+  const filters = p => (!goal || p.goal === goal) && (!level || p.level === level) && (!audience || p.audience === audience);
+  /** @param {Program} p */
+  const keep = p => filters(p) && (words.every(t => (index.get(p.id) || "").includes(t)) || withNamed.has(p.id));
   const shownMine = mine.filter(keep);
   const shownLib = TEMPLATES.filter(keep);
-  const filtering = words.length > 0 || !!goal || !!level;
+  const filtering = words.length > 0 || !!goal || !!level || !!audience;
+  const nNamed = all.filter(p => filters(p) && withNamed.has(p.id)).length;
 
+  // Venu de la fiche d'un élève (CP-32, `?pour=<id>`) : chaque programme s'ouvre prêt à lui être assigné.
+  const pour = useMemo(() => {
+    const id = nav.params.pour;
+    return id ? (w.clients || []).find(c => !!c && c.id === id && (!c.status || c.status === "actif")) || null : null;
+  }, [w.clients, nav.params.pour]);
   /** @param {Program} p */
-  const open = p => { haptic("tap"); nav.go(`${base}/programme/${encodeURIComponent(p.id)}`); };
+  const open = p => {
+    haptic("tap");
+    nav.go(pour ? `${base}/assigner/${encodeURIComponent(p.id)}?eleve=${encodeURIComponent(pour.id)}` : `${base}/programme/${encodeURIComponent(p.id)}`);
+  };
 
   const create = () => {
     const now = Date.now();
@@ -79,13 +110,21 @@ export function ProgramsView({ base }) {
     haptic("success");
     nav.go(`${base}/programme/${encodeURIComponent(p.id)}?nouveau=1`);
   };
-  const reset = () => { setQ(""); setGoal(null); setLevel(null); };
+  const reset = () => { setQ(""); setGoal(null); setLevel(null); setAudience(null); };
 
   return html`<div class="scroll">
     <div class="page wide cb-programs">
       <${PageHead} title="Programmes"
         right=${html`<${IconButton} icon="plus" kind="accent" label="Créer un programme" onClick=${create} />`} />
 
+      ${pour && html`<${Notice} tone="info" icon="user" title=${`Choisir un programme pour ${pour.firstName}`}
+        action=${html`<${Button} kind="secondary" size="s" icon="arrow-left" onClick=${() => nav.go(`${base}/eleve/${encodeURIComponent(pour.id)}?tab=programme`, { replace: true })}>Retour à sa fiche<//>`}>
+        Touche un programme : tu verras ses prochaines séances avant de l'assigner à ${pour.firstName}.
+      <//>`}
+      ${kept && html`<${Notice} tone="info" icon="file-text" title="Relecture en cours"
+        action=${html`<${Button} kind="primary" size="s" icon="arrow-right" onClick=${() => { haptic("tap"); nav.go(`${base}/importer?reprendre=1`); }}>Reprendre la relecture<//>`}>
+        <span class="wrap-any">${kept.review.fileName}</span> · ${fmtAgo(kept.at, Date.now())}. Tes corrections sont gardées.
+      <//>`}
       <section class="card cb-hero" aria-labelledby="cb-hero-t">
         <span class="cb-hero-ico" aria-hidden="true"><${Icon} name="file-up" /></span>
         <div class="cb-hero-text">
@@ -104,11 +143,19 @@ export function ProgramsView({ base }) {
             ${goals.map(g => html`<${Chip} key=${g.id} icon=${goalIcon(g.id)} pressed=${goal === g.id}
               onClick=${() => setGoal(goal === g.id ? null : g.id)}>${g.label}<//>`)}
           <//>`}
-          ${levels.length > 1 && html`<${Chips} label="Filtrer par niveau">
-            ${levels.map(l => html`<${Chip} key=${l.id} pressed=${level === l.id}
-              onClick=${() => setLevel(level === l.id ? null : l.id)}>${l.label}<//>`)}
+          ${audiences.length > 0 && html`<${Chips} label="Filtrer par public">
+            ${audiences.map(a => html`<${Chip} key=${a.id} icon="user" pressed=${audience === a.id}
+              onClick=${() => setAudience(audience === a.id ? null : a.id)}>${a.label}<//>`)}
+          <//>`}
+          ${levels.length > 1 && html`<${Chips} label="Filtrer par suivi dans l'app">
+            ${levels.map(l => html`<${Chip} key=${l.id} icon="smartphone" pressed=${level === l.id}
+              onClick=${() => setLevel(level === l.id ? null : l.id)}>${levelFact(l.id)}<//>`)}
           <//>`}
         </div>
+        ${nNamed > 0 && html`<p class="small sub cb-named" aria-live="polite">
+          <${Icon} name="dumbbell" />
+          <span>${plural(nNamed, "programme")} ${nNamed > 1 ? "contiennent" : "contient"} <span class="strong">${named[0].name}</span>${named.length > 1 ? " ou une variante" : ""}.</span>
+        </p>`}
       </div>
 
       <section class="section" aria-labelledby="cb-mine">
@@ -119,13 +166,13 @@ export function ProgramsView({ base }) {
               action=${html`<${Button} kind="secondary" icon="plus" onClick=${create}>Créer un programme<//>`} /></div>`
           : !shownMine.length
             ? html`<p class="sub small cb-none">Aucun de tes programmes ne correspond.</p>`
-            : html`<${ProgramTable} list=${shownMine} followers=${followers} word=${word} onOpen=${open} label="Mes programmes" />`}
+            : html`<${ProgramTable} list=${shownMine} followers=${followers} word=${word} onOpen=${open} label="Mes programmes" draftOf=${drafts.has} pour=${pour ? pour.firstName : ""} />`}
       </section>
 
       <section class="section" aria-labelledby="cb-lib">
         <${SectionHead} id="cb-lib" title=${`Bibliothèque ${APP_NAME}`} />
         ${shownLib.length
-          ? html`<${ProgramTable} list=${shownLib} followers=${followers} word=${word} onOpen=${open} lib=${true} label=${`Bibliothèque ${APP_NAME}`} />`
+          ? html`<${ProgramTable} list=${shownLib} followers=${followers} word=${word} onOpen=${open} lib=${true} label=${`Bibliothèque ${APP_NAME}`} pour=${pour ? pour.firstName : ""} />`
           : html`<p class="sub small cb-none">Aucun modèle de la bibliothèque ne correspond.</p>`}
       </section>
 
@@ -139,40 +186,49 @@ export function ProgramsView({ base }) {
 
 /**
  * Liste des programmes ; tableau sur grand écran.
- * @param {{ list: Program[], followers: Map<string, import("./programs-bits.js").Follow>, word?: string, onOpen: (p: Program) => void, lib?: boolean, label: string }} props
+ * `pour` : prénom de l'élève à qui chaque programme sera assigné (CP-32), dit dans le nom accessible des rangées.
+ * @param {{ list: Program[], followers: Map<string, import("./programs-bits.js").Follow>, word?: string, onOpen: (p: Program) => void, lib?: boolean, label: string, draftOf?: (id: string) => boolean, pour?: string }} props
  */
-function ProgramTable({ list, followers, word, onOpen, lib, label }) {
+function ProgramTable({ list, followers, word, onOpen, lib, label, draftOf, pour }) {
   // La colonne dit « Suivi par 2 élèves » ou « À venir pour 1 élève… » : son titre reste neutre (« Élèves »).
   const head = cap(wordPlural(word || "élève"));
   return html`<div class="cb-lib">
     <div class="list cb-table" role="list" aria-label=${label}>
       <div class="cb-thead" aria-hidden="true">
-        <span>Programme</span><span>Planning</span><span>Durée</span><span>Niveau</span><span>${head}</span>
+        <span>Programme</span><span>Planning</span><span>Durée</span><span>Suivi</span><span>${head}</span>
       </div>
-      ${list.map(p => html`<${ProgramRow} key=${p.id} p=${p} follow=${followers.get(p.id) || NO_FOLLOW} word=${word} onOpen=${onOpen} lib=${!!lib} />`)}
+      ${list.map(p => html`<${ProgramRow} key=${p.id} p=${p} follow=${followers.get(p.id) || NO_FOLLOW} word=${word} onOpen=${onOpen} lib=${!!lib} draft=${!!draftOf && draftOf(p.id)} pour=${pour} />`)}
     </div>
   </div>`;
 }
 
-/** @param {{ p: Program, follow: import("./programs-bits.js").Follow, word?: string, onOpen: (p: Program) => void, lib: boolean }} props */
-const ProgramRow = memo(function ProgramRow({ p, follow, word, onOpen, lib }) {
+/** @param {{ p: Program, follow: import("./programs-bits.js").Follow, word?: string, onOpen: (p: Program) => void, lib: boolean, draft?: boolean, pour?: string }} props */
+const ProgramRow = memo(function ProgramRow({ p, follow, word, onOpen, lib, draft, pour }) {
   const f = programFacts(p);
   const summary = programSummary(p);
   // Suivi (programme en cours) et à venir (cycle suivant prévu, K7) : « Suivi par 2 élèves · 1 à venir ».
   const who = followText(follow, word) || `Aucun ${word || "élève"}`;
   const anyone = follow.following.length + follow.upcoming.length > 0;
   const dur = f.minutes ? approxMin(f.minutes) : "—";
-  const aria = [p.name, lib ? `modèle ${APP_NAME}` : "", goalLabel(p.goal), levelLabel(p.level), summary, f.minutes ? `séance d'environ ${f.minutes} minutes` : "", who].filter(Boolean).join(", ");
+  // Suivi dans l'app (« Suivi Expert ») ≠ public visé (« Débutant ») : jamais un « Expert » tout seul sur téléphone (CP-12).
+  const aud = audienceLabel(p.audience);
+  const lvl = p.level === "tous" ? "" : levelFact(p.level);
+  const aria = [p.name, draft ? "brouillon non enregistré" : "", lib ? `modèle ${APP_NAME}` : "", goalLabel(p.goal), aud, levelFact(p.level), summary, f.minutes ? `séance d'environ ${f.minutes} minutes` : "", who,
+    pour ? `à assigner à ${pour}` : ""].filter(Boolean).join(", ");
   return html`<div role="listitem" class="cb-li">
     <button type="button" class="row cb-prow" onClick=${() => onOpen(p)} aria-label=${aria}>
       <span class="tile cb-prow-ico" aria-hidden="true"><${Icon} name=${goalIcon(p.goal)} /></span>
       <span class="cb-prow-name">
         <span class="title cb-prow-title wrap-any">${p.name}</span>
-        <span class="subline clamp1">${goalLabel(p.goal)}</span>
+        <span class="subline clamp1">${goalLabel(p.goal)}${aud ? html`<span class="cb-only-wide"> · ${aud}</span>` : ""}${lvl ? html`<span class="cb-only-narrow"> · ${lvl}</span>` : ""}</span>
+        ${draft && html`<span class="cb-draft-badge"><${Badge} tone="warn" icon="pencil">Brouillon<//></span>`}
       </span>
       <span class="cb-prow-plan subline">${summary}${f.minutes ? html`<span class="cb-only-narrow"> · ${dur}</span>` : ""}</span>
       <span class="cb-prow-dur tnum subline">${dur}</span>
-      <span class="cb-prow-lvl"><${Badge}>${levelLabel(p.level)}<//></span>
+      <span class="cb-prow-lvl">
+        ${aud && html`<span class="cb-only-narrow"><${Badge}>${aud}<//></span>`}
+        <span class="cb-only-wide"><${Badge}>${p.level === "tous" ? "Tout suivi" : levelLabel(p.level)}<//></span>
+      </span>
       <span class=${`cb-prow-who subline${anyone ? "" : " muted"}`}>
         <${AvatarStack} people=${follow.following} later=${follow.upcoming} />
         <span class="clamp2">${who}</span>

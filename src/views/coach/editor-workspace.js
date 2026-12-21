@@ -14,7 +14,8 @@ import { getExercise } from "../../domain/exercises.js";
 import { itemsOf } from "../../domain/program.js";
 import * as M from "./editor-model.js";
 import { NodePanel, panelTitle } from "./editor-panels.js";
-import { ExercisePicker, BlockTypePicker } from "./editor-sheets.js";
+import { ExercisePicker, BlockTypePicker, TextBlockSheet } from "./editor-sheets.js";
+import { HowToPreview } from "./editor-fiche.js";
 
 /** @typedef {import("../../lib/types.js").Program} Program */
 /** @typedef {import("../../lib/types.js").Block} Block */
@@ -28,11 +29,14 @@ import { ExercisePicker, BlockTypePicker } from "./editor-sheets.js";
  *   duplicateSession: (id: string) => void, removeSession: (id: string) => void, addSession: () => void,
  *   patchBlock: (id: string, patch: Record<string, any>) => void, moveBlock: (id: string, dir: -1|1) => void,
  *   duplicateBlock: (id: string) => void, removeBlock: (id: string) => void, setBlockType: (id: string, type: Block["type"]) => void,
+ *   placeBlock: (id: string, end: 'haut'|'fin') => void,
  *   addBlock: (sessionId: string, afterId: string|null) => void,
  *   patchItem: (id: string, patch: Record<string, any>) => void, moveItem: (id: string, dir: -1|1) => void,
  *   duplicateItem: (id: string) => void, removeItem: (id: string) => void, addItem: (blockId: string) => void,
  *   pickExercise: (mode: 'replace'|'link'|'alt', itemId: string) => void,
  *   issueOf: (id: string) => string, markOf: (id: string) => string, isHl: (id: string) => boolean,
+ *   doubtOf: (id: string) => string, confirmLink: (id: string) => void,
+ *   howto: (item: import("../../lib/types.js").Item) => void,
  * }} Act
  */
 /** @typedef {{ get: () => Program, set: (p: Program) => void, edit: (fn: (p: Program) => Program) => Program }} DraftApi */
@@ -53,23 +57,33 @@ export function useLocal(initial) {
 }
 
 /**
+ * `doubts` (relecture d'un import) : exercice relié par devinette → pourquoi le vérifier ; `onConfirm` : le coach
+ * confirme la liaison.
  * @param {{ program: Program, draft: DraftApi, wide: boolean, readOnly?: boolean,
- *   marks?: Map<string, string>|null, hl?: Set<string>|null, rootRef: { current: HTMLElement|null } }} o
+ *   marks?: Map<string, string>|null, hl?: Set<string>|null, rootRef: { current: HTMLElement|null },
+ *   doubts?: Map<string, string>|null, onConfirm?: ((id: string) => void)|null, quiet?: boolean }} o
+ * `quiet` : aucun point à vérifier montré (programme vide tout juste créé, CP-23).
  */
-export function useWorkspace({ program, draft, wide, marks = null, hl = null, rootRef }) {
+export function useWorkspace({ program, draft, wide, marks = null, hl = null, rootRef, doubts = null, onConfirm = null, quiet = false }) {
   const toast = useToast();
   const confirm = useConfirm();
   const [sel, setSel] = useState(/** @type {Sel|null} */ (null));
   const [sheet, setSheet] = useState(false);
   const [picker, setPicker] = useState(/** @type {{ mode: 'add'|'replace'|'link'|'alt', id: string }|null} */ (null));
   const [typeFor, setTypeFor] = useState(/** @type {{ sessionId: string, afterId: string|null }|null} */ (null));
+  // Bloc d'exercices passé en « Texte libre » : on demande avant (CP-03).
+  const [toText, setToText] = useState(/** @type {{ id: string, names: string[] }|null} */ (null));
+  // Fiche « Comment faire ? » de l'élève, vue par le coach (CP-22).
+  const [howto, setHowto] = useState(/** @type {import("../../lib/types.js").Item|null} */ (null));
+  // Après « Ajouter une séance », la page bouge : un 2e tap rapide ne doit rien ouvrir d'autre (CP-24).
+  const calmUntil = useRef(0);
   const [collapsed, setCollapsed] = useState(() => {
     // Gros programme : seule la première séance est ouverte au départ.
     const total = program.sessions.reduce((n, s) => n + itemsOf(s).length, 0);
     return new Set(total > 30 ? program.sessions.slice(1).map(s => s.id) : []);
   });
 
-  const issues = useMemo(() => M.reviewDraft(program), [program]);
+  const issues = useMemo(() => (quiet ? NO_ISSUES : M.reviewDraft(program)), [program, quiet]);
   /** Séance de chaque élément (pour l'empreinte des séances). */
   const nodeSession = useMemo(() => {
     /** @type {Map<string, string>} */
@@ -97,11 +111,12 @@ export function useWorkspace({ program, draft, wide, marks = null, hl = null, ro
     for (const [id, t] of issueMap) add(id, t);
     if (marks) for (const [id, t] of marks) add(id, `m${t}`);
     if (hl) for (const id of hl) add(id, "h");
+    if (doubts) for (const [id, t] of doubts) add(id, `d${t}`);
     return k;
-  }, [issueMap, marks, hl, nodeSession]);
+  }, [issueMap, marks, hl, doubts, nodeSession]);
 
   const live = useRef(/** @type {any} */ ({}));
-  live.current = { wide, issueMap, marks, hl, program };
+  live.current = { wide, issueMap, marks, hl, program, doubts, onConfirm };
 
   /** @type {Act} */
   const act = useMemo(() => {
@@ -114,11 +129,14 @@ export function useWorkspace({ program, draft, wide, marks = null, hl = null, ro
       requestAnimationFrame(() => {
         const root = rootRef.current;
         const el = root ? /** @type {HTMLElement|null} */ (root.querySelector(`[data-node="${cssEscape(id)}"]`)) : null;
-        if (el) { try { el.scrollIntoView({ block, behavior: "smooth" }); } catch { el.scrollIntoView(); } }
+        if (el) scrollInto(el, block);
       });
     };
+    /** Vrai pendant 400 ms après l'ajout d'une séance : les taps suivants sont ignorés. */
+    const calm = () => Date.now() < calmUntil.current;
     /** @param {Sel["kind"]} kind @param {string} id */
     const select = (kind, id) => {
+      if (calm()) return;
       setSel({ kind, id });
       if (!live.current.wide) setSheet(true);
     };
@@ -144,7 +162,7 @@ export function useWorkspace({ program, draft, wide, marks = null, hl = null, ro
     };
     return {
       select, reveal, show,
-      toggle: id => { haptic("tick"); setCollapsed(c => { const x = new Set(c); if (x.has(id)) x.delete(id); else x.add(id); return x; }); },
+      toggle: id => { if (calm()) return; haptic("tick"); setCollapsed(c => { const x = new Set(c); if (x.has(id)) x.delete(id); else x.add(id); return x; }); },
       patchProgram: patch => edit(p => M.patchProgram(p, patch)),
 
       patchSession: (id, patch) => edit(p => M.patchSession(p, id, patch)),
@@ -169,13 +187,15 @@ export function useWorkspace({ program, draft, wide, marks = null, hl = null, ro
         setSheet(false); dropSel();
       },
       addSession: () => {
+        if (calm()) return;
         let nid = null;
         edit(p => { const r = M.addSession(p); nid = r.id; return r.program; });
-        if (nid) { haptic("tap"); expand(nid); setSel({ kind: "session", id: nid }); scrollTo(nid); }
+        if (nid) { calmUntil.current = Date.now() + 400; haptic("tap"); expand(nid); setSel({ kind: "session", id: nid }); scrollTo(nid, "start"); }
       },
 
       patchBlock: (id, patch) => edit(p => M.patchBlock(p, id, patch)),
       moveBlock: (id, dir) => { haptic("tick"); edit(p => M.moveBlock(p, id, dir)); scrollTo(id); },
+      placeBlock: (id, end) => { haptic("tick"); edit(p => M.moveBlockTo(p, id, end)); scrollTo(id); },
       duplicateBlock: id => {
         let nid = null;
         edit(p => { const r = M.duplicateBlock(p, id); nid = r.id; return r.program; });
@@ -197,8 +217,13 @@ export function useWorkspace({ program, draft, wide, marks = null, hl = null, ro
         haptic("warn");
         setSheet(false); dropSel();
       },
-      setBlockType: (id, type) => edit(p => M.setBlockType(p, id, type)),
-      addBlock: (sessionId, afterId) => setTypeFor({ sessionId, afterId }),
+      setBlockType: (id, type) => {
+        const path = M.findPath(draft.get(), id);
+        const b = path && path.block;
+        if (type === "texte" && b && b.type !== "texte" && b.items.length) { setToText({ id, names: b.items.map(it => it.name) }); return; }
+        edit(p => M.setBlockType(p, id, type));
+      },
+      addBlock: (sessionId, afterId) => { if (!calm()) setTypeFor({ sessionId, afterId }); },
 
       patchItem: (id, patch) => edit(p => M.patchItem(p, id, patch)),
       moveItem: (id, dir) => { haptic("tick"); edit(p => M.moveItem(p, id, dir)); scrollTo(id); },
@@ -223,12 +248,15 @@ export function useWorkspace({ program, draft, wide, marks = null, hl = null, ro
           },
         });
       },
-      addItem: blockId => setPicker({ mode: "add", id: blockId }),
+      addItem: blockId => { if (!calm()) setPicker({ mode: "add", id: blockId }); },
       pickExercise: (mode, itemId) => setPicker({ mode, id: itemId }),
 
       issueOf: id => live.current.issueMap.get(id) || "",
       markOf: id => (live.current.marks && live.current.marks.get(id)) || "",
       isHl: id => !!(live.current.hl && live.current.hl.has(id)),
+      doubtOf: id => (live.current.doubts && live.current.doubts.get(id)) || "",
+      confirmLink: id => { if (live.current.onConfirm) live.current.onConfirm(id); },
+      howto: item => { haptic("tap"); setHowto(item); },
     };
   }, []);
 
@@ -267,18 +295,50 @@ export function useWorkspace({ program, draft, wide, marks = null, hl = null, ro
   /** @param {string} id */
   function expand(id) { setCollapsed(c => { if (!c.has(id)) return c; const x = new Set(c); x.delete(id); return x; }); }
 
-  /** @param {Block["type"]} type */
-  const onType = type => {
+  /** @param {Block["type"]} type @param {boolean} [top] en haut de la séance (CP-34) */
+  const onType = (type, top = false) => {
     const tf = typeFor;
     if (!tf) return;
     setTypeFor(null);
     let nid = null;
-    draft.edit(p => { const r = M.addBlock(p, tf.sessionId, type, { afterId: tf.afterId }); nid = r.id; return r.program; });
+    draft.edit(p => { const r = M.addBlock(p, tf.sessionId, type, top ? { first: true } : { afterId: tf.afterId }); nid = r.id; return r.program; });
     if (!nid) return;
     const id = /** @type {string} */ (nid);
     expand(tf.sessionId);
     if (type === "texte") setTimeout(() => act.reveal(id), 60);
     else setTimeout(() => setPicker({ mode: "add", id }), 60);
+  };
+
+  /** Consigne ajoutée au-dessus du bloc, qui garde ses exercices ; elle s'ouvre pour être écrite. */
+  const textAbove = () => {
+    const tt = toText;
+    if (!tt) return;
+    setToText(null);
+    let nid = null;
+    draft.edit(p => { const r = M.addTextAbove(p, tt.id); nid = r.id; return r.program; });
+    if (!nid) return;
+    const id = /** @type {string} */ (nid);
+    setTimeout(() => act.reveal(id), 60);
+  };
+  /** Bloc remplacé par une consigne : ses exercices sont retirés (« Annuler » dans le toast les remet). */
+  const textReplace = () => {
+    const tt = toText;
+    if (!tt) return;
+    setToText(null);
+    const path = M.findPath(draft.get(), tt.id);
+    const old = path && path.block;
+    if (!old) return;
+    draft.edit(p => M.setBlockType(p, tt.id, "texte"));
+    const n = old.items.length;
+    toast(`${plural(n, "exercice")} ${n > 1 ? "retirés" : "retiré"} : le bloc devient une consigne.`, {
+      undo: () => {
+        const cur = draft.get();
+        if (!M.findPath(cur, old.id)) return false;
+        draft.set(M.patchBlock(cur, old.id, { type: old.type, items: old.items, rounds: old.rounds ?? null, minutes: old.minutes ?? null,
+          restSec: old.restSec ?? null, text: old.text ?? null }));
+        return true;
+      },
+    });
   };
 
   // La sélection disparaît (élément retiré, annulation) : on ferme la feuille.
@@ -302,7 +362,10 @@ export function useWorkspace({ program, draft, wide, marks = null, hl = null, ro
     <${ExercisePicker} open=${!!picker} onClose=${() => setPicker(null)} title=${pickerTitle} onPick=${onPick}
       allowFree=${!!picker && (picker.mode === "add" || picker.mode === "replace")} exclude=${exclude}
       initial=${picker && picker.mode === "link" && pickerItem ? pickerItem.name : ""} />
-    <${BlockTypePicker} open=${!!typeFor} onClose=${() => setTypeFor(null)} onPick=${onType} />`;
+    <${BlockTypePicker} open=${!!typeFor} onClose=${() => setTypeFor(null)} onPick=${onType} canTop=${!!typeFor && !!typeFor.afterId} />
+    <${TextBlockSheet} open=${!!toText} onClose=${() => setToText(null)} names=${toText ? toText.names : EMPTY}
+      onAbove=${textAbove} onReplace=${textReplace} />
+    <${HowToPreview} item=${howto} onClose=${() => setHowto(null)} />`;
 
   /** Flèches haut / bas pour passer d'une rangée du plan à l'autre (clavier). @param {KeyboardEvent} e */
   const onPlanKey = e => {
@@ -328,8 +391,32 @@ export function useWorkspace({ program, draft, wide, marks = null, hl = null, ro
 }
 /** @type {string[]} */
 const EMPTY = [];
+/** @type {import("./editor-model.js").Issue[]} */
+const NO_ISSUES = [];
 
 /** @param {string} s */
 function cssEscape(s) {
   try { return CSS.escape(s); } catch { return s.replace(/["\\]/g, "\\$&"); }
+}
+
+/**
+ * Amène un élément à l'écran en ne faisant défiler que sa zone qui défile (`.scroll`), jamais l'écran entier :
+ * `scrollIntoView` décale aussi les parents qui coupent ce qui dépasse, et l'écran se retrouverait à moitié vide.
+ * @param {HTMLElement} el @param {ScrollLogicalPosition} block
+ */
+export function scrollInto(el, block = "nearest") {
+  const sc = /** @type {HTMLElement|null} */ (el.closest(".scroll"));
+  if (!sc) return;
+  const r = el.getBoundingClientRect(), box = sc.getBoundingClientRect();
+  // Marges de l'élément (`scroll-margin`) : la barre du haut et la barre « Enregistrer » ne le cachent pas.
+  const cs = getComputedStyle(el);
+  const top = box.top + (parseFloat(cs.scrollMarginTop) || 8);
+  const bottom = box.bottom - (parseFloat(cs.scrollMarginBottom) || 8);
+  let d = 0;
+  if (block === "center") d = r.top + r.height / 2 - (top + bottom) / 2;
+  else if (block === "start" || r.top < top) d = r.top - top;
+  else if (r.bottom > bottom) d = Math.min(r.bottom - bottom, r.top - top);
+  if (Math.abs(d) < 2) return;
+  const reduce = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  try { sc.scrollBy({ top: d, behavior: reduce ? "auto" : "smooth" }); } catch { sc.scrollTop += d; }
 }
