@@ -45,7 +45,7 @@ export function DemoTop({ where }) {
   const [open, setOpen] = useState(false);
   const { live, pill } = demoTopOf(w, where, Date.now());
   // « · en direct » s'efface sur téléphone quand la pastille est là : elle le dit déjà (coach-c.css).
-  return html`<div class=${pill ? "demo-top with-live" : "demo-top"}>
+  return html`<div class=${pill ? "demo-top with-live" : "demo-top"} data-where=${where}>
     <button type="button" class="demo-ribbon" aria-haspopup="dialog" onClick=${() => { haptic("tap"); setOpen(true); }}>
       <i class=${live ? "live" : ""} aria-hidden="true"></i>${live ? html`<span>Démo<span class="dr-more"> · en direct</span></span>` : "Démo · données fictives"}
       <${Icon} name="chevron-down" class="ico" />

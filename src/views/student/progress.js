@@ -65,7 +65,8 @@ export function arrivalOf(me, days) {
   const since = isKey(me.since) ? me.since : null;
   const joined = me.invite && typeof me.invite.joinedAt === "number" ? E.todayOf(me, me.invite.joinedAt) : null;
   const start = since && joined ? (joined > since ? joined : since) : since || joined;
-  const first = Object.keys(days || {}).filter(k => isKey(k) && (days[k].sessions || []).some(l => l && l.status === "faite")).sort()[0] || null;
+  // Première séance qui compte (faite, ou arrêtée / laissée ouverte avec une série) : la règle de Séances et du Bilan (P2-4).
+  const first = Object.keys(days || {}).filter(k => isKey(k) && (days[k].sessions || []).some(l => l && E.countsForAgenda(l))).sort()[0] || null;
   return start && first && first < start ? first : start || first;
 }
 
@@ -104,7 +105,10 @@ function Progress({ base, mode, me, now }) {
     const exercises = E.exercisesOf(days, nameOf);
     // Régularité depuis l'arrivée : pas de semaines vides avant (EQ-28).
     const weeks = regularityWeeks(arrivalOf(me, days), today);
-    const adherence = program ? E.weeklyAdherence(me, program, days, weeks, today) : [];
+    // Séances faites par semaine : la règle de Séances et du Bilan (arrêtée ou laissée ouverte : comptée dès sa première
+    // série ; en cours aujourd'hui : pas encore), P2-4.
+    const adherence = program ? E.weeklyAdherence(me, program, days, weeks, today)
+      .map(a => ({ ...a, done: E.sessionsCounted(days, a.week, addDays(a.week, 6), today) })) : [];
     const weights = E.weightSeries(days, addDays(today, -89), today);
     return { records, exercises, adherence, weights, fromArrival: weeks < 12 };
   }, [days, program, me, today]);

@@ -12,7 +12,7 @@ import { Icon } from "../../ui/icons.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useConfirm, useToast } from "../../ui/screen.js";
 import { UNAVAILABLE_LEAD } from "../../ui/app-overlays.js";
-import { applyAccent, setThemePref, themePref, setTextSizePref, textSizePref, textZoom, TEXT_SCALE } from "../../ui/theme.js";
+import { applyAccent, setThemePref, themePref, setTextSizePref, textSizePref } from "../../ui/theme.js";
 import { haptic } from "../../lib/haptics.js";
 import { coachOnDevice, hasSolo, saveSoloAccent, saveSoloFrom, soloAccent, wipeSolo } from "../shared/spaces.js";
 import { APP_NAME, VERSION, ACCENTS, DEFAULT_ACCENT } from "../../config.js";
@@ -23,7 +23,7 @@ import { sharedSummary } from "./privacy-scopes.js";
 import { downloadMyData, downloadMyDataJSON, soloBackup, validateSoloBackup, downloadJSON, backupFileName, MAX_BACKUP_BYTES } from "./settings-data.js";
 import { InstallSheet, useInstallWay } from "./install-help.js";
 import { WordsSheet } from "./session-sheets.js";
-import { LEVEL_NAME, LEVEL_TEXT, monthText, NB } from "./settings-words.js";
+import { LEVEL_NAME, LEVEL_TEXT, monthText, NB, textSizeNote } from "./settings-words.js";
 
 /** Effacement refusé par le stockage : rien n'est parti, et on le dit. */
 export const WIPE_FAILED = "L'effacement n'a pas pu se faire : tes données sont toujours sur ce téléphone. Réessaie dans un instant.";
@@ -187,8 +187,8 @@ export function StudentSettings({ base, mode }) {
   const pickTheme = v => { setThemePref(v); setTheme(v); };
   /** @param {TextSizePref} v */
   const pickTextSize = v => { haptic("tick"); setTextSizePref(v); setTextSize(v); };
-  // Écran étroit : l'agrandissement est un peu réduit pour que tout reste affiché ; on le dit.
-  const textCapped = textZoom(textSize, viewWidth()) < TEXT_SCALE[textSize];
+  // Écran étroit : l'agrandissement est réduit pour que tout reste affiché ; on dit ce qui se passe vraiment (P2-6).
+  const textNote = textSizeNote(textSize, viewWidth());
   /** @param {string} c */
   const pickAccent = c => { haptic("tick"); saveSoloAccent(c); applyAccent(c); setAccent(c); };
   const openLegal = () => {
@@ -309,7 +309,7 @@ export function StudentSettings({ base, mode }) {
               <span class="textsize-a" aria-hidden="true" style=${`font-size:${o.px}px`}>A</span><span class="textsize-l">${o.label}</span>
             </button>`)}
           </div>
-          ${textCapped && html`<p class="sc-hint sc-textsize-hint">Ton écran est étroit${NB}: le texte grandit un peu moins, pour que tout reste affiché.</p>`}
+          ${textNote && html`<p class="sc-hint sc-textsize-hint">${textNote}</p>`}
         </div>`}
         ${solo && html`<div class="sc-set">
           <span class="sc-set-l">Couleur</span>

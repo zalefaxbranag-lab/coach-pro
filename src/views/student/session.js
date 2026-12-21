@@ -18,7 +18,7 @@ import { plainOf } from "../../domain/beginner.js";
 import { Button, Card, Badge, Notice, Empty, TopBar, Status } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useConfirm } from "../../ui/screen.js";
-import { targetText, prescText, kitWords, focusOf } from "./session-plan.js";
+import { targetText, prescText, kitWords, focusOf, noSessionYet, sessionEyebrow } from "./session-plan.js";
 import { Running } from "./session-run.js";
 import { HowToSheet, WordsSheet, KitSheet } from "./session-sheets.js";
 import { Congrats, DoneToday, StoppedToday } from "./session-end.js";
@@ -55,15 +55,6 @@ const AT_HOME = new Set(["tapis", "chaise", "box", "baton"]);
 export function gearOfPlan(plan) {
   const need = new Set(plan.items.flatMap(it => (it.exerciseId && getExercise(it.exerciseId)?.equipment) || []));
   return EQUIPMENT.filter(e => need.has(e.id)).map(e => ({ id: e.id, label: GEAR_WORDS[e.id] || e.label }));
-}
-
-/**
- * Première séance du programme (aucune séance encore notée) : le mot du coach sur le programme s'y affiche (CP-06).
- * @param {World} w @param {string} clientId
- */
-function firstSession(w, clientId) {
-  const days = E.daysOf(w, clientId);
-  return !Object.keys(days).some(k => (days[k].sessions || []).some(l => l && (l.status === "faite" || (l.sets || []).length > 0)));
 }
 
 /** @param {string} path @param {string} base */
@@ -197,8 +188,11 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
   const gear = gearOfPlan(plan);
   const kit = E.equipmentOf(me);
   const special = gear.some(g => !AT_HOME.has(g.id));
-  // Le mot du coach sur le programme (CP-06), à la première séance.
-  const notes = program && typeof program.notes === "string" && program.notes.trim() && firstSession(w, me.id) ? program.notes.trim() : "";
+  // Le mot du coach sur le programme (CP-06), à la première vraie séance du programme : pas sous une séance légère
+  // (marche et mobilité, feu vert médical attendu), à qui ses charges et ses répétitions en réserve ne disent rien (P2-2).
+  const days = E.daysOf(w, me.id);
+  const notes = program && typeof program.notes === "string" && program.notes.trim() && plan.mode !== "legere" && !plan.clearance
+    && noSessionYet(days, true) ? program.notes.trim() : "";
   const video = (/** @type {import("../../engine/session.js").PlanItem} */ it) => (it.sub ? "" : videoUrlOf(progItem(it.itemId)?.videoUrl));
   const readinessDone = !!(plan.readiness && plan.readiness.sleep);
   // Feu vert médical attendu : la séance reste douce, sans « séance normale quand même » (ED-01).
@@ -211,7 +205,7 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
       <div class="page sa-pre">
         <${Card} hero pad="l">
           <div class="stack" style="--gap:6px">
-            <div class="eyebrow">${plan.discovery ? "Première séance · version découverte" : plan.express ? "Version express" : plan.optional ? "Séance en plus, si tu veux" : chosen ? "Séance choisie" : "Aujourd'hui"}</div>
+            <div class="eyebrow">${sessionEyebrow(plan, { first: noSessionYet(days), chosen: !!chosen, fallback: "Aujourd'hui" })}</div>
             <h2 class="h1 sa-pre-title wrap-any">${plan.name || "Séance"}</h2>
             ${focus && html`<div class="sa-pre-focus clamp2">${focus}</div>`}
             <div class="sa-pre-meta tnum">

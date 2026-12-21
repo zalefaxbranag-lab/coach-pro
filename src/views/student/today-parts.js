@@ -146,10 +146,10 @@ export function Receipts({ me, w, now }) {
   const [all, setAll] = useState(false);
   // « Journée recalculée » reste cachée : c'est un verdict du jour (« il te reste… », « objectif dépassé ») que
   // l'élève ne doit voir qu'en mode « macros », sur la carte Repas (K6) ; l'annuler ne changerait rien.
-  const list = E.receiptsFor(w, me.id, now).filter(r => r.decision.kind !== "journee_recalculee");
+  const today = E.todayOf(me, now);
+  const list = receiptsShown(E.receiptsFor(w, me.id, now).filter(r => r.decision.kind !== "journee_recalculee"), today, me);
   if (!list.length) return null;
   const shown = all ? list : list.slice(0, 3);
-  const today = E.todayOf(me, now);
   /** @param {string} id */
   const undo = id => {
     const at = Date.now();
@@ -172,6 +172,52 @@ export function Receipts({ me, w, now }) {
       </div>`; })}
     </div>
   </section>`;
+}
+
+/** Décisions d'agenda qui disent où va une séance donnée : pour une même séance, seule la dernière reste vraie. */
+const MOVES = ["seance_decalee", "seance_sautee", "rattrapage_propose", "seance_retiree"];
+/** Même jour raté : le moteur retire la séance après l'avoir décalée ; la séance retirée est la dernière décision. @param {any} d */
+const moveRank = d => (d.kind === "seance_retiree" ? 1 : 0);
+
+/**
+ * Les reçus de « Ce qui a bougé » tels que l'élève les lit (EQ-18, EQ-19), du plus récent au plus ancien :
+ * - les textes d'agenda sont refaits depuis les données, avec les mots d'aujourd'hui (« Pas faite vendredi »), même
+ *   pour une décision écrite avant ;
+ * - pour une même séance, seule la dernière décision appliquée reste (« Séance B retirée » remplace « Séance B
+ *   décalée à lundi », qui remplaçait « décalée à vendredi ») ; une seule séance express, la dernière ;
+ * - « Annuler » seulement si l'annulation change encore quelque chose (`canUndo` du moteur), pour une décision
+ *   d'aujourd'hui ou d'hier dont le jour visé n'est pas passé.
+ * @param {{ decision: import("../../lib/types.js").Decision, canUndo: boolean, text: string }[]} list
+ * @param {string} today @param {Client} me
+ * @returns {{ decision: import("../../lib/types.js").Decision, canUndo: boolean, text: string }[]}
+ */
+export function receiptsShown(list, today, me) {
+  const rows = Array.isArray(list) ? list.filter(r => r && r.decision) : [];
+  /** @param {import("../../lib/types.js").Decision} d */
+  const keyOf = d => {
+    const data = /** @type {any} */ (d.data || {});
+    if (d.status !== "appliquee" || !isKey(data.date)) return "";
+    if (MOVES.includes(d.kind) && typeof data.sessionId === "string") return `seance:${data.sessionId}`;
+    return d.kind === "seance_express" ? "express" : "";
+  };
+  /** `a` est-elle plus récente que `b` (jour raté, puis ordre du moteur, puis heure) ? @param {any} a @param {any} b */
+  const later = (a, b) => (a.data.date !== b.data.date ? a.data.date > b.data.date
+    : moveRank(a) !== moveRank(b) ? moveRank(a) > moveRank(b) : a.at > b.at);
+  /** @type {Map<string, any>} */
+  const last = new Map();
+  for (const r of rows) {
+    const k = keyOf(r.decision);
+    if (k && (!last.has(k) || later(r.decision, last.get(k)))) last.set(k, r.decision);
+  }
+  return rows.filter(r => { const k = keyOf(r.decision); return !k || last.get(k) === r.decision; }).map(r => {
+    const d = r.decision;
+    const data = /** @type {any} */ (d.data || {});
+    const voiced = (MOVES.includes(d.kind) || d.kind === "seance_express") && isKey(data.date) ? E.agendaTexts({ ...data, kind: d.kind }) : null;
+    const day = E.todayOf(me, d.at);
+    const recent = isKey(day) && diffDays(day, today) <= 1;
+    const ahead = !isKey(data.toDate) || data.toDate >= today;
+    return { decision: voiced ? { ...d, title: voiced.title, why: voiced.why } : d, canUndo: !!r.canUndo && recent && ahead, text: voiced ? voiced.why : r.text };
+  });
 }
 
 /* « … retiré aujourd'hui », « … pour aujourd'hui », « aujourd'hui » : ce qu'un reçu d'un jour d'avant ne dit plus. */

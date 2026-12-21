@@ -18,6 +18,7 @@ import { useToast, useStopScreen } from "../../ui/screen.js";
 import { VoicePlayer } from "./thread-voice.js";
 import { frSpace } from "./thread-model.js";
 import { coachReceives, notReceivedLine } from "./coach-reach.js";
+import { sessionsDoneText } from "./session-plan.js";
 
 /** @typedef {import("../../lib/types.js").Checkin} Checkin */
 /** @typedef {'energy'|'hunger'|'stress'|'sleep'} ScaleKey */
@@ -65,6 +66,9 @@ export function WeeklyView({ base, mode = "demo" }) {
     const to = addDays(cur.week, 6) < today ? addDays(cur.week, 6) : today;
     const m = program ? E.metrics(c, days, cur.week, to, { program, today, viewer: "eleve" }) : null;
     const records = m ? new Set(m.prs.map(p => p.exerciseId)).size : 0;
+    // Séances qui comptent : la règle de Séances et de Progrès (arrêtée ou laissée ouverte : comptée dès sa première
+    // série), P2-4.
+    const done = E.sessionsCounted(days, cur.week, to, today);
     // Règle du moteur : pas de bilan pour une semaine d'avant l'arrivée, et le premier bilan vient après au moins
     // 6 jours de suivi.
     const ready = (/** @type {string} */ wk) => E.checkinOpen(c, wk);
@@ -72,12 +76,12 @@ export function WeeklyView({ base, mode = "demo" }) {
     let first = addDays(cur.week, 7);
     for (let i = 0; i < 4 && !ready(first); i++) first = addDays(first, 7);
     const nextDue = E.dueOf(c, tooNew ? first : addDays(cur.week, 7));
-    return { c, program, today, cur, chk, m, records, tooNew, nextDue };
+    return { c, program, today, cur, chk, m, records, tooNew, nextDue, done };
   }, [w, me, minute]);
 
   const top = html`<${TopBar} title="Bilan de la semaine" fallback=${base} />`;
   if (!info) return html`<div class="scroll">${top}<div class="page"><${Empty} icon="user" title="Profil introuvable" /></div></div>`;
-  const { c, program, today, cur, chk, m, records, tooNew, nextDue } = info;
+  const { c, program, today, cur, chk, m, records, tooNew, nextDue, done } = info;
   const coachName = coach ? coach.firstName : "";
 
   if (!program || (c.status && c.status !== "actif")) {
@@ -94,15 +98,15 @@ export function WeeklyView({ base, mode = "demo" }) {
   }
   return html`<div class="scroll">${top}<div class="page sb-weekly">
     <${Weekly} key=${cur.week} base=${base} coach=${coach} c=${c} today=${today} week=${cur.week} chk=${chk} m=${m}
-      records=${records} nextDue=${nextDue} />
+      records=${records} nextDue=${nextDue} done=${done} />
   </div></div>`;
 }
 
 /**
  * @param {{ base: string, coach: import("../../lib/types.js").Coach|null, c: import("../../lib/types.js").Client,
- *   today: string, week: string, chk: Checkin|null, m: any, records: number, nextDue: string }} p
+ *   today: string, week: string, chk: Checkin|null, m: any, records: number, nextDue: string, done: number }} p
  */
-function Weekly({ base, coach, c, today, week, chk, m, records, nextDue }) {
+function Weekly({ base, coach, c, today, week, chk, m, records, nextDue, done }) {
   const nav = useNav();
   const toast = useToast();
   const stop = useStopScreen();
@@ -134,8 +138,7 @@ function Weekly({ base, coach, c, today, week, chk, m, records, nextDue }) {
     <div class="eyebrow">Semaine ${weekRange(week)}</div>
     <h2 class="h2">Ton bilan de la semaine${toFill ? html` <span class="muted sb-wk-min">· 2 min</span>` : null}</h2>
     ${m && html`<div class="sb-wk-facts">
-      <span class="sb-fact"><${Icon} name="dumbbell" /><span class="tnum">${m.planned > 0 && m.done <= m.planned
-        ? `${plural(m.done, "séance")} sur ${m.planned}` : `${plural(m.done, "séance")} ${m.done > 1 ? "faites" : "faite"}`}</span></span>
+      <span class="sb-fact"><${Icon} name="dumbbell" /><span class="tnum">${sessionsDoneText(done, m.planned)}</span></span>
       ${records > 0 && html`<span class="sb-fact"><${Icon} name="trophy" /><span class="tnum">${plural(records, "record")}</span></span>`}
     </div>`}
   </div>`;

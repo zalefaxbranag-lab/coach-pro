@@ -9,6 +9,7 @@ import { tsAt } from "../../src/lib/dates.js";
 import { draftFrom, joinStepFor, DRAFT_DAYS } from "../../src/views/student/join-draft.js";
 import { installWay } from "../../src/views/student/install-help.js";
 import { textZoom, TEXT_SCALE, TEXT_MIN_WIDTH } from "../../src/ui/theme.js";
+import { textSizeNote } from "../../src/views/student/settings-words.js";
 import { decodeInvite, inviteWorld, inviteOf, inviteId, isLinkApp, keepPath, NO_TEMPLATE } from "../../src/views/shared/invite-link.js";
 import { joinWorld } from "../../src/views/student/onboarding.js";
 import { myDataHtml, readableFileName, CHECKIN_WORDS } from "../../src/views/student/settings-data.js";
@@ -87,6 +88,27 @@ test("taille du texte : l'agrandissement choisi, jamais une mise en page plus é
   assert.equal(textZoom("tres-grande", 320), 1, "iPhone SE (1re génération) : déjà à la limite");
   assert.equal(textZoom("inconnue", 390), 1);
   assert.equal(textZoom("grande", 0), TEXT_SCALE.grande, "largeur inconnue : la taille choisie");
+});
+
+test("taille du texte : l'aide dit ce qui se passe vraiment sur un écran étroit (P2-6)", () => {
+  assert.equal(textSizeNote("normale", 320), "");
+  assert.equal(textSizeNote("tres-grande", 430), "");
+  assert.equal(textSizeNote("tres-grande", 393), "", "1,22 au lieu de 1,25 : rien qui se voie");
+  // iPhone SE : le texte ne grandit pas, l'aide ne dit plus « grandit un peu moins ».
+  const se = textSizeNote("tres-grande", 320);
+  assert.match(se, /trop étroit pour agrandir le texte\u00a0: il garde sa taille/);
+  assert.doesNotMatch(se, /grandit/);
+  assert.match(textSizeNote("grande", 320), /garde sa taille/);
+  assert.match(textSizeNote("tres-grande", 360), /grandit autant qu'avec «\u00a0Grande\u00a0», pas plus/);
+  assert.match(textSizeNote("tres-grande", 340), /grandit moins/);
+  for (const w of [300, 320, 340, 360, 375, 390, 430]) {
+    for (const pref of ["grande", "tres-grande"]) {
+      const t = textSizeNote(pref, w);
+      const z = textZoom(pref, w);
+      if (z === 1) assert.doesNotMatch(t, /grandit/, `${pref} à ${w} px : le texte ne grandit pas, l'aide ne le dit pas`);
+      else assert.doesNotMatch(t, /garde sa taille/, `${pref} à ${w} px : le texte grandit (${z})`);
+    }
+  }
 });
 
 /* ---------- Élève arrivé par un lien : « Effacer et recommencer » ---------- */

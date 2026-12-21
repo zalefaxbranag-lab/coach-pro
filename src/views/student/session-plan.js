@@ -167,6 +167,41 @@ export function progressWords(plan, setsDone, essentiel) {
   return { text: `série ${Math.min(setsDone + 1, planned)} sur ${planned}`, value: setsDone / planned, label: "Séries faites" };
 }
 
+/**
+ * Aucune séance encore faite, même en partie (une séance annulée sans rien noter ne compte pas). `skipLight` : les
+ * séances légères (marche et mobilité, en attendant un feu vert médical) ne comptent pas non plus : le mot du coach sur
+ * le programme attend la première vraie séance du programme (P2-2).
+ * @param {Record<string, {sessions?: SessionLog[]}>|null|undefined} days @param {boolean} [skipLight]
+ */
+export function noSessionYet(days, skipLight = false) {
+  return !Object.values(days || {}).some(d => d && Array.isArray(d.sessions)
+    && d.sessions.some(l => l && (l.status === "faite" || (Array.isArray(l.sets) && l.sets.length > 0)) && !(skipLight && l.mode === "legere")));
+}
+
+/**
+ * Séances d'une semaine, les mêmes mots dans Séances, le Bilan et Progrès (P2-4) : « 0 séance sur 3 », « 1 séance sur
+ * 3 », « 4 séances faites (3 prévues) » ; sans séance prévue : « 1 séance faite », « Aucune séance faite ».
+ * @param {number} done séances qui comptent (`sessionsCounted`) @param {number} planned
+ */
+export function sessionsDoneText(done, planned) {
+  if (planned > 0) return doneOf(done, planned);
+  return done > 1 ? `${done} séances faites` : done === 1 ? "1 séance faite" : "Aucune séance faite";
+}
+
+/**
+ * Petit titre d'une séance proposée : les mêmes mots sur la carte d'Aujourd'hui et dans l'aperçu (P2-3). « Ta première
+ * séance, quand tu veux » (rien encore fait), « Version express », « Séance en plus, si tu veux », « Séance choisie »,
+ * sinon `fallback`.
+ * @param {{ express?: boolean, optional?: boolean }} plan @param {{ first: boolean, chosen?: boolean, fallback: string }} o
+ */
+export function sessionEyebrow(plan, { first, chosen, fallback }) {
+  if (first) return "Ta première séance, quand tu veux";
+  if (plan.express) return "Version express";
+  if (plan.optional) return "Séance en plus, si tu veux";
+  if (chosen) return "Séance choisie";
+  return fallback;
+}
+
 /** Mot d'une douleur notée de 0 à 10. @param {number} s */
 export function painWord(s) {
   if (!(s > 0)) return "Aucune douleur";

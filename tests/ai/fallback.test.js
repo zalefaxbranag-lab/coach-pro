@@ -23,7 +23,7 @@ test("dictée : les exemples de la consigne", () => {
   assert.deepEqual(acts("mal au genou 6/10"), [{ type: "forme", pain: { zone: "genou", score: 6, note: "mal au genou 6/10" } }]);
   const [meal] = acts("j'ai mangé 2 œufs et 150 g de riz");
   assert.equal(meal.type, "repas");
-  assert.match(meal.label, /2 œufs, 150 g de riz/);
+  assert.equal(meal.label, "2 œufs et 150 g de riz", "les mots de l'élève, pas « 2 œufs, 150 g de riz » (P2-10)");
   assert.ok(meal.kcal > 200 && meal.kcal < 500 && meal.protein > 10);
 });
 
@@ -142,6 +142,17 @@ test("dictée : repas reconnus seulement s'ils sont sûrs ; niveau essentiel san
   assert.deepEqual(acts("j'ai bu 2 litres d'eau", { ...CTX, habits: [] }), [], "l'eau n'est pas un repas");
   const [ess] = acts("j'ai mangé une pizza", { ...CTX, level: "essentiel" });
   assert.deepEqual(Object.keys(ess).sort(), ["label", "type"]);
+});
+
+test("dictée hors ligne : le repas garde les mots de l'élève, l'estimation reste (P2-10)", () => {
+  const [pizza] = acts("ce midi une pizza 4 fromages et un coca");
+  assert.equal(pizza.type, "repas");
+  assert.equal(pizza.label, "Ce midi une pizza 4 fromages et un coca", "pas « 1 pizza, 1 soda »");
+  assert.ok(Number(pizza.kcal) > 0, "l'estimation des calories reste");
+  assert.equal(acts("et puis j'ai mangé : une salade de lentilles")[0]?.label, "Une salade de lentilles", "« j'ai mangé » en tête n'est pas gardé");
+  assert.equal(acts("midi riz poulet brocolis")[0]?.label, "Midi riz poulet brocolis");
+  const [ess] = acts("ce midi une pizza 4 fromages et un coca", { ...CTX, level: "essentiel" });
+  assert.deepEqual(ess, { type: "repas", label: "Ce midi une pizza 4 fromages et un coca" });
 });
 
 test("dictée : actions déjà validées, au plus 30, jamais d'exception", () => {

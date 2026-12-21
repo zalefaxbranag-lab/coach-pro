@@ -32,7 +32,9 @@ const TEXT_KEY = `${LS_PREFIX}text-size`;
 /** Agrandissement de chaque taille. @type {Record<TextSizePref, number>} */
 export const TEXT_SCALE = { normale: 1, grande: 1.12, "tres-grande": 1.25 };
 /** Largeur utile minimale (px CSS) une fois agrandi : celle du plus petit téléphone pris en charge (iPhone SE 1re
- * génération). L'écran agrandi n'est jamais plus étroit : la mise en page tient comme sur ce téléphone. */
+ * génération). L'écran agrandi n'est jamais plus étroit : la mise en page tient comme sur ce téléphone. À 320 px, le
+ * texte ne grandit donc pas (agrandi, l'écran de séance ne laisse plus voir la série pendant le repos) : Moi →
+ * Affichage le dit tel quel (`textSizeNote`, P2-6). */
 export const TEXT_MIN_WIDTH = 320;
 /** @returns {TextSizePref} */
 export function textSizePref() {

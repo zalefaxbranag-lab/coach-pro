@@ -670,10 +670,12 @@ export function localDictee(text, ctx = {}) {
       const text0 = clean(orig(frag.start, frag.start + frag.text.length), 300);
       const cue = MEAL_CUE.test(t);
       const meal = parseMeal(text0);
+      // Le libellé garde les mots de l'élève (« Ce midi une pizza 4 fromages et un coca », P2-10), sans « j'ai mangé »
+      // en tête ; les aliments reconnus ne servent qu'à l'estimation.
+      const lbl = clean(text0.replace(/^\s*(?:(?:et|puis|ensuite|apr[eè]s|aussi|enfin)\s+)*(?:(?:j'ai|j’ai|on a|ai)\s+)?(?:mang[ée]|manger)\s*(?::\s*)?/i, ""), 120);
       if (meal && meal.items.length && meal.kcal > 0 && (cue || meal.confidence === "haute" || meal.items.length >= 2)) {
-        raw.push({ type: "repas", label: meal.label, ...(isNum(meal.kcal) ? { kcal: Math.round(meal.kcal) } : {}), ...(isNum(meal.protein) ? { protein: Math.round(meal.protein) } : {}) });
+        raw.push({ type: "repas", label: lbl ? cap(lbl) : meal.label, ...(isNum(meal.kcal) ? { kcal: Math.round(meal.kcal) } : {}), ...(isNum(meal.protein) ? { protein: Math.round(meal.protein) } : {}) });
       } else if (cue) {
-        const lbl = clean(text0.replace(/^\s*(?:(?:et|puis|ensuite|apr[eè]s|aussi|enfin)\s+)*(?:(?:j'ai|j’ai|on a|ai)\s+)?(?:mang[ée]|manger)\s*(?::\s*)?/i, ""), 120);
         if (lbl) raw.push({ type: "repas", label: cap(lbl) });
         else unknown();
       } else if (t.split(/\s+/).some(w => /\d/.test(w) || (w.length >= 3 && !STOP.has(w)))) unknown();

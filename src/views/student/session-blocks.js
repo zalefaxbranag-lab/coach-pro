@@ -77,7 +77,7 @@ function saveBlock(p, st) {
 
 /** @param {StepProps} p */
 export function StepEmom(p) {
-  const { step, index, count, level, now, logOne, logMany, close, next, goNext, progItem, setAnnounce, run } = p;
+  const { step, level, now, logOne, logMany, close, next, goNext, progItem, setAnnounce, run } = p;
   const b = step.block;
   const items = step.items;
   const minutes = Math.max(1, Math.round(b.minutes || 10));
@@ -116,7 +116,7 @@ export function StepEmom(p) {
     return sets;
   };
   // « Chaque minute · 10 min » (« EMOM 10 min » en Expert) : le nom du bloc suit le niveau de l'élève.
-  const head = html`<div class="eyebrow">Étape ${index + 1} sur ${count} · ${blockLabel("emom", level, minutes)}</div>`;
+  const head = html`<div class="eyebrow">${blockLabel("emom", level, minutes)}</div>`;
   if (finished) {
     return html`<div class="sa-step">${head}<h2 class="h1 sa-ex-name">${blockDoneTitle("emom", level, "fait")}</h2>
       <${BlockItems} items=${items} progItem=${progItem} what=${it => `${it.done} sur ${it.sets.length} ${it.sets.length > 1 ? "minutes" : "minute"}`} />
@@ -177,7 +177,7 @@ export function StepEmom(p) {
 
 /** @param {StepProps} p */
 export function StepAmrap(p) {
-  const { step, index, count, level, now, logMany, close, next, goNext, progItem, run, setAnnounce } = p;
+  const { step, level, now, logMany, close, next, goNext, progItem, run, setAnnounce } = p;
   const b = step.block;
   const items = step.items;
   const minutes = Math.max(1, Math.round(b.minutes || 10));
@@ -194,7 +194,7 @@ export function StepAmrap(p) {
     if (clk && clk.over && !warned.current && !st.ended) { warned.current = true; haptic("success"); setAnnounce("Temps écoulé. Note ton dernier tour."); }
   }, [clk && clk.over]);
   // « Max de tours · 12 min » (« AMRAP 12 min » en Expert).
-  const head = html`<div class="eyebrow">Étape ${index + 1} sur ${count} · ${blockLabel("amrap", level, minutes)}</div>`;
+  const head = html`<div class="eyebrow">${blockLabel("amrap", level, minutes)}</div>`;
   const oneRound = () => logMany(items.map(it => amrapSet(it, progItem(it.itemId))), "Tour noté");
   if (finished) {
     return html`<div class="sa-step">${head}<h2 class="h1 sa-ex-name">${rounds || items.some(it => it.done) ? blockDoneTitle("amrap", level, "fait") : "Bloc passé"}</h2>
@@ -252,7 +252,7 @@ export function StepAmrap(p) {
 
 /** @param {StepProps} p */
 export function StepIntervals(p) {
-  const { step, index, count, level, now, logOne, logMany, close, next, goNext, progItem, run, setAnnounce, doneNow } = p;
+  const { step, level, now, logOne, logMany, close, next, goNext, progItem, run, setAnnounce, doneNow } = p;
   const b = step.block;
   const item = step.items[0];
   const first = plannedValues(item, 0);
@@ -280,7 +280,7 @@ export function StepIntervals(p) {
     }
     saveBlock(p, { iv: state });
   }, [now]);
-  const head = html`<div class="eyebrow">Étape ${index + 1} sur ${count} · Intervalles</div>`;
+  const head = html`<div class="eyebrow">Intervalles</div>`;
   const work = dist ? fmtDist(/** @type {number} */ (first.m)) : fmtSec(/** @type {number} */ (cfg.workSec));
   const desc = `${cfg.rounds} × ${work}${cfg.restSec ? `, récupération ${fmtSec(cfg.restSec)}` : ""}`;
   if (finished) {
@@ -356,7 +356,7 @@ const cueOf = (it, level) => (level === "essentiel" && plainOf(it.exerciseId)) |
 
 /** @param {StepProps} p */
 export function StepMobility(p) {
-  const { step, index, count, level, now, logOne, logMany, close, next, goNext, progItem, run, doneNow } = p;
+  const { step, level, now, logOne, logMany, close, next, goNext, progItem, run, doneNow } = p;
   const items = step.items;
   const st = blockState(p);
   const timer = st && st.timer && typeof st.timer.start === "number" ? st.timer : null;
@@ -372,7 +372,7 @@ export function StepMobility(p) {
       saveBlock(p, { timer: null });
     }
   }, [now]);
-  const head = html`<div class="eyebrow">Étape ${index + 1} sur ${count} · Mobilité${step.block.minutes ? ` · ${step.block.minutes} min` : ""}</div>`;
+  const head = html`<div class="eyebrow">Mobilité${step.block.minutes ? ` · ${step.block.minutes} min` : ""}</div>`;
   const all = () => {
     const sets = items.flatMap(it => Array.from({ length: Math.max(0, it.sets.length - it.done) }, (_, k) => ({ itemId: it.itemId, ...plannedValues(it, it.done + k) })));
     if (sets.length) logMany(sets, "Mobilité notée");

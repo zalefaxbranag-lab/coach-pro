@@ -31,7 +31,7 @@ import {
   buildSoloWorld, recommendTemplates, equipmentOf, EXPERIENCE, GOAL_ICON, EQUIP_CHOICES, EQUIP_EXTRAS, equipLabel,
 } from "./onboarding-solo.js";
 import { agree, fmtChrono, lowerFirst, NB } from "./settings-words.js";
-import { welcomeOf } from "../shared/invite-link.js";
+import { welcomeOf, welcomeFor } from "../shared/invite-link.js";
 import { usePresenting } from "../shared/live-controls.js";
 import { readJoinDraft, saveJoinDraft, clearJoinDraft, joinStepFor } from "./join-draft.js";
 import { InstallSheet, useInstallWay } from "./install-help.js";
@@ -108,9 +108,12 @@ export function joinWorld(w0, a, now) {
   if (zonesAsked(a.answers)) for (const z of Array.isArray(a.zones) ? a.zones : []) x = E.addZone(x, { clientId, zone: z }, now);
   for (const s of TOGGLE_SCOPES) x = E.setConsent(x, { clientId, scope: s, value: !!a.share[s] }, now);
   x = E.setConsent(x, { clientId, scope: "cycle", value: "rien" }, now);
-  const welcome = c.invite.joinedAt ? "" : welcomeOf(c);
+  // Le mot automatique reprend le prénom choisi ici (« Sam »), pas celui du lien (« Nadia ») ; un mot écrit par le coach
+  // reste tel quel (P2-1). Déjà posté (sous l'un ou l'autre prénom) : pas de second mot.
+  const stored = c.invite.joinedAt ? "" : welcomeOf(c);
+  const welcome = welcomeFor(stored, c.firstName, first);
   const thread = x.messages.filter(m => m && m.clientId === clientId);
-  const already = !!welcome && thread.some(m => m.from === "coach" && m.text === welcome);
+  const already = !!welcome && thread.some(m => m.from === "coach" && (m.text === welcome || m.text === stored));
   if (welcome && !already) {
     // Écrit par le coach avec l'invitation : il ouvre le fil, avant les annonces déjà posées (nouveau programme…).
     const oldest = thread.reduce((t, m) => (Number.isFinite(m.at) && m.at < t ? m.at : t), Infinity);

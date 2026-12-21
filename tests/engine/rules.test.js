@@ -139,11 +139,11 @@ test("séance ratée : décalée par une décision logistique appliquée, annula
   assert.ok(dec);
   assert.equal(dec.family, "logistique");
   assert.equal(dec.status, "appliquee");
-  assert.equal(dec.why, "Tu as raté mercredi : la séance B passe à vendredi.");
+  assert.equal(dec.why, "Pas faite mercredi : la séance B passe à vendredi.", "sans jugement (EQ-18)");
   const fri = T("2026-12-04", 9);
   const today = E.agendaFor(w, "alex", fri)?.today;
   assert.equal(today?.name, "Séance B");
-  assert.equal(today?.why, "Tu as raté mercredi : la séance B passe à aujourd'hui.");
+  assert.equal(today?.why, "Pas faite mercredi : la séance B passe à aujourd'hui.");
   // Le coach annule : la séance est sautée, la rotation reprend (C vendredi).
   const u = E.undoDecision(w, { decisionId: dec.id }, T("2026-12-03", 9));
   assert.equal(u.decisions.find(d => d.id === dec.id)?.status, "annulee");

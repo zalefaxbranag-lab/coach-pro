@@ -8,10 +8,28 @@
 import { cleanText, num } from "../../lib/format.js";
 import { nutritionModeOf } from "../../engine/index.js";
 import { durationText } from "../../ai/actions.js";
+import { NB } from "./settings-words.js";
 
 /** @typedef {import("../../lib/types.js").Action} Action */
 
 const RANK = { serie: 0, seance_faite: 1, forme: 2, poids: 3, repas: 4, habitude: 5, note_coach: 6 };
+
+/**
+ * Douleurs dites sans note (« un peu mal au genou », `painsToRate`) qui ne sont pas déjà une ligne « forme » de
+ * l'aperçu (EQ-11). « Tout noter » demande d'abord leur note ; laissées sans note, le reçu les dit « pas notées ».
+ * @template {{ zone: string }} P @param {readonly P[]} pains @param {readonly unknown[]} actions @returns {P[]}
+ */
+export function painsLeft(pains, actions) {
+  const noted = new Set((Array.isArray(actions) ? actions : [])
+    .map(a => /** @type {any} */ (a))
+    .filter(a => a && a.type === "forme" && a.pain && typeof a.pain.zone === "string")
+    .map(a => a.pain.zone));
+  return (Array.isArray(pains) ? pains : []).filter(p => p && !noted.has(p.zone));
+}
+/** Sous-ligne d'une douleur dite sans note, dans l'aperçu (EQ-11). */
+export const PAIN_TO_RATE = `Sans note de 1 à 10, elle ne sera pas notée. Touche pour la noter.`;
+/** Sous-ligne d'une douleur laissée sans note, dans le reçu (EQ-11). */
+export const PAIN_NOT_NOTED = `Pas notée${NB}: tu n'as pas donné de note de 1 à 10.`;
 
 /**
  * Trie les actions pour l'aperçu et l'application (tri stable : deux séries gardent l'ordre dicté, et la fin de

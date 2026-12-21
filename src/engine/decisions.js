@@ -10,7 +10,7 @@
  */
 import { getExercise } from "../domain/exercises.js";
 import { setClient, setDay, upsertProgram } from "../lib/store.js";
-import { joinFr, cap } from "../lib/format.js";
+import { joinFr } from "../lib/format.js";
 import { num } from "./util.js";
 import { fmtDM, mondayOf } from "../lib/dates.js";
 import { agenda, AGENDA_KINDS } from "./agenda.js";
@@ -50,8 +50,10 @@ export const RULE_LABELS = {
 export const agendaDecisionId = (clientId, kind, date) => `dec_${clientId}_${kind}_${date}`;
 
 /**
- * Titre, raison et règle d'une décision d'agenda. `own` : prénom de l'élève quand sa règle de séance manquée lui est
- * propre (CP-31) : « (règle fixée pour Nadia) » au lieu de « (ta règle) ».
+ * Titre, raison et règle d'une décision d'agenda. Sans jugement (EQ-18) : une séance « pas faite », jamais « ratée ».
+ * Les reçus de l'élève refont ces textes depuis `decision.data` : une décision écrite avant garde les mots d'aujourd'hui.
+ * `own` : prénom de l'élève quand sa règle de séance manquée lui est propre (CP-31) : « (règle fixée pour Nadia) » au
+ * lieu de « (ta règle) ».
  * @param {AgendaEvent} ev @param {string} [own] @returns {{title:string, why:string, rule:string}}
  */
 export function agendaTexts(ev, own) {
@@ -62,7 +64,7 @@ export function agendaTexts(ev, own) {
 function agendaTexts0(ev) {
   const jour = jourTxt(ev.date, ev.date);
   const to = ev.toDate ? jourTxt(ev.toDate, ev.date) : null;
-  const missed = ev.sick ? `Tu étais malade ${jour}` : `Tu as raté ${jour}`;
+  const missed = ev.sick ? `Tu étais malade ${jour}` : `Pas faite ${jour}`;
   switch (ev.kind) {
     case "seance_decalee":
       return { title: `${SeanceNom(ev.name)} décalée${to ? ` à ${to}` : ""}`, why: `${missed} : ${laSeance(ev.name)} passe à ${to || "ta prochaine séance"}.`, rule: RULE_LABELS.decaler };
@@ -71,7 +73,7 @@ function agendaTexts0(ev) {
     case "rattrapage_propose":
       return { title: `Rattrapage possible ${to || "ce week-end"}`, why: `${missed} : tu peux rattraper ${laSeance(ev.name)} ${to || "ce week-end"}, si tu veux.`, rule: RULE_LABELS.rattraper_weekend };
     case "seance_retiree":
-      return { title: `${SeanceNom(ev.name)} retirée`, why: `Pas de dette : une seule séance de retard au plus. ${cap(laSeance(ev.name))} est retirée, on reprend avec ${laSeance(ev.nextName)}.`, rule: RULE_LABELS.seance_retiree };
+      return { title: `${SeanceNom(ev.name)} retirée`, why: `Pour ne pas accumuler de retard, ${laSeance(ev.name)} est retirée : on reprend avec ${laSeance(ev.nextName)}.`, rule: RULE_LABELS.seance_retiree };
     default:
       return { title: `Séance express${to ? ` ${to}` : ""}`, why: `Tu as fait une pause : on reprend en douceur avec une séance courte de 20 min${to ? ` ${to}` : ""}.`, rule: RULE_LABELS.seance_express };
   }
