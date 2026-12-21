@@ -95,12 +95,9 @@ export function dayStatus(d) {
  * @returns {{ text: string, of: number }}
  */
 export function weekCount(week, done, firstToday) {
-  const planned = week.filter(d => d.kind === "seance" && !d.optional).length;
-  const before = week.filter(d => d.kind === "seance" && !d.optional && d.before).length;
-  if (!before && !firstToday) return { text: planned > 0 || done > 0 ? sessionsDoneText(done, planned) : "", of: planned };
-  const of = Math.max(0, planned - before) + (firstToday ? 1 : 0);
-  if (done > of || of === 0) return { text: done > 0 ? sessionsDoneText(done, 0) : "", of: Math.max(done, of) };
-  return { text: `${E.doneOf(done, of)} ${of > 1 ? "possibles" : "possible"}`, of };
+  // La règle vit dans le moteur (`E.weekCount`), la même pour la fiche du coach (NC-05).
+  const r = E.weekCount(week, done, firstToday);
+  return { text: r.text, of: r.of };
 }
 
 /** @param {{ base: string, mode: 'demo'|'solo' }} props */
@@ -146,7 +143,8 @@ export function SessionsView({ base, mode }) {
   // Ce qui compte : la règle du Bilan et de Progrès (une séance arrêtée ou laissée ouverte compte dès sa première série ;
   // celle en cours aujourd'hui, pas encore), P2-4.
   const done = week.length ? E.sessionsCounted(days, week[0].date, week[week.length - 1].date, today) : 0;
-  const count = weekCount(week, done, !!offer);
+  // L'objectif de la semaine : calculé dans le moteur, le même que sur la fiche du coach (NC-05).
+  const count = E.weekGoal(w, me.id, now);
   // À venir : la version prévue ce jour-là (découverte, express, séance douce) avec les chiffres du moteur, ceux
   // d'Aujourd'hui (EN-07) ; la séance entière dit ce qu'elle travaille et sa durée.
   const upcoming = (ag ? upcomingOf(ag, today) : []).map(u => {
@@ -221,7 +219,7 @@ export function SessionsView({ base, mode }) {
                         </button>`;
                         })}
                       </div>`
-                    : html`<p class="small muted sa-p sa-pad">Rien de prévu pour l'instant.</p>`}
+                    : html`<p class="small muted sa-p sa-pad">${ag && ag.today.paused ? ag.today.why : "Rien de prévu pour l'instant."}</p>`}
                 </section>
 
                 <section class="section" aria-labelledby="sa-prog-h">

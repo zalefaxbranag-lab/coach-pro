@@ -1,0 +1,196 @@
+// @ts-check
+/**
+ * Pause du suivi : une seule règle pour l'agenda, les bilans, la facturation, Activité, la fiche du coach et l'app de
+ * l'élève (NC-07, NC-08).
+ * - Pause en cours : `status: "en_pause"`, `pausedOn` (premier jour de la pause, posé par `setClientStatus`),
+ *   `pausedUntil` (reprise prévue, facultative : la reprise reste un geste du coach).
+ * - Périodes passées sans suivi : `breaks`, `[from, to)` (du premier jour de pause, ou de fin, au jour de la reprise,
+ *   exclu ; 24 au plus), gardées pour relire l'historique : jours neutres dans l'agenda et les bilans (rien ne compte
+ *   comme manqué), échéances suspendues, élèves actifs d'un mois passé (Activité).
+ * - Pause posée avant `pausedOn` (données d'avant ce champ) : elle commence le lendemain de la dernière saisie.
+ * - Argent : une échéance mensuelle qui tombe pendant la pause, avant la reprise prévue, n'est pas demandée
+ *   (abonnement suspendu) ; celles d'après la reprise prévue le sont, même si le coach n'a pas encore repris ; un
+ *   paiement déjà en attente reste dû. Le forfait attend la reprise.
+ * Pur : tout vient des arguments.
+ */
+import { isKey, isNum, shift, logsOf, countsForAgenda, dayKeyOf, tzOf } from "./util.js";
+import { fmtLong } from "../lib/dates.js";
+
+/** @typedef {import("../lib/types.js").Client} Client */
+/** @typedef {import("../lib/types.js").Day} Day */
+/** Période sans suivi, en jours : `[from, to)` ; `to` null : pause en cours. @typedef {{ from:string, to:string|null }} PauseSpan */
+
+/** Périodes passées gardées au plus (les plus récentes). */
+export const MAX_BREAKS = 24;
+
+/** Périodes passées valides, dans l'ordre. @param {Client|null|undefined} c @returns {{from:string, to:string}[]} */
+export function breaksOf(c) {
+  const list = c && Array.isArray(c.breaks) ? c.breaks : [];
+  return list.filter(b => b && isKey(b.from) && isKey(b.to) && b.from < b.to).sort((x, y) => (x.from < y.from ? -1 : x.from > y.from ? 1 : 0));
+}
+
+/**
+ * Dernier jour (au plus tard `today`, 120 jours au plus) où l'élève a noté quelque chose : une séance qui compte, sa
+ * forme, son poids, un repas. null sinon.
+ * @param {Record<string, Day>|undefined} days @param {string} today
+ */
+function lastEntryDay(days, today) {
+  for (let i = 0; i <= 120; i++) {
+    const k = shift(today, -i);
+    const d = days && days[k];
+    if (!d) continue;
+    if (logsOf(d).some(countsForAgenda) || d.readiness || d.weight || (Array.isArray(d.meals) && d.meals.length)) return k;
+  }
+  return null;
+}
+
+/**
+ * Premier jour de la pause en cours : `pausedOn` ; pause posée avant ce champ : le lendemain de la dernière saisie (au
+ * plus tôt le début du suivi, au plus tard aujourd'hui). null si le suivi n'est pas en pause.
+ * @param {Client|null|undefined} c @param {Record<string, Day>|undefined} days @param {string} today
+ * @returns {string|null}
+ */
+export function pauseStart(c, days, today) {
+  if (!c || c.status !== "en_pause" || !isKey(today)) return null;
+  if (isKey(c.pausedOn)) return /** @type {string} */ (c.pausedOn) < today ? /** @type {string} */ (c.pausedOn) : today;
+  const last = lastEntryDay(days, today);
+  let from = last ? shift(last, 1) : isKey(c.since) ? c.since : today;
+  if (isKey(c.since) && from < c.since) from = c.since;
+  return from > today ? today : from;
+}
+
+/**
+ * Périodes sans suivi d'un élève : passées (`breaks`) et pause en cours (`to` null).
+ * @param {Client|null|undefined} c @param {Record<string, Day>|undefined} days @param {string} today @returns {PauseSpan[]}
+ */
+export function pausesOf(c, days, today) {
+  /** @type {PauseSpan[]} */
+  const out = breaksOf(c).map(b => ({ from: b.from, to: b.to }));
+  const open = pauseStart(c, days, today);
+  if (open) out.push({ from: open, to: null });
+  return out;
+}
+
+/** Le jour `key` tombe-t-il dans une de ces périodes ? @param {PauseSpan[]} spans @param {string} key */
+export const offIn = (spans, key) => spans.some(s => key >= s.from && (s.to === null || key < s.to));
+
+/**
+ * Jour de la dernière reprise (fin de la dernière période sans suivi), s'il est passé ou aujourd'hui ; null sinon.
+ * Le silence d'un élève se compte depuis ce jour-là, pas depuis sa dernière saisie d'avant la pause.
+ * @param {Client|null|undefined} c @param {string} today
+ */
+export function resumedOn(c, today) {
+  const list = breaksOf(c).filter(b => b.to <= today);
+  return list.length ? list[list.length - 1].to : null;
+}
+
+/**
+ * Une échéance mensuelle du jour `key` est-elle suspendue ? Oui pendant une période passée sans suivi, et pendant la
+ * pause en cours, de son premier jour à la veille de la reprise prévue (sans date : toutes). Pause posée avant
+ * `pausedOn` : on ne sait pas quand elle a commencé, rien n'est demandé tant qu'elle dure (règle d'avant).
+ * @param {Client} c @param {string} key
+ */
+export function dueSuspended(c, key) {
+  for (const b of breaksOf(c)) if (key >= b.from && key < b.to) return true;
+  if (!c || c.status !== "en_pause") return false;
+  const open = isKey(c.pausedOn) ? /** @type {string} */ (c.pausedOn) : "";
+  return key >= open && !(isKey(c.pausedUntil) && key >= /** @type {string} */ (c.pausedUntil));
+}
+
+/** Mois suivant (« 2026-12 » → « 2027-01 »). @param {string} ym */
+const nextYm = ym => { const y = Number(ym.slice(0, 4)), m = Number(ym.slice(5, 7)); return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`; };
+/** Jour d'échéance d'un mois : `day`, borné à la fin du mois. @param {string} ym @param {number} day */
+function dueIn(ym, day) {
+  const y = Number(ym.slice(0, 4)), m = Number(ym.slice(5, 7));
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return `${ym}-${String(Math.min(day, last)).padStart(2, "0")}`;
+}
+
+/**
+ * Échéances mensuelles d'un élève entre deux jours (inclus) qui n'ont pas de paiement à leur date : jour du mois
+ * `dueDay` (sinon celui de `nextDue`), jamais avant le début de la facturation ni l'arrivée. Formule mensuelle avec
+ * un prix seulement ; sinon aucune.
+ * @param {Client} c @param {string} from @param {string} to @returns {string[]}
+ */
+export function monthlyDues(c, from, to) {
+  const b = c && c.billing;
+  if (!b || b.formula !== "mensuel" || !(isNum(b.price) && b.price > 0) || !isKey(from) || !isKey(to) || from > to) return [];
+  const day = Number.isInteger(b.dueDay) && /** @type {number} */ (b.dueDay) >= 1 && /** @type {number} */ (b.dueDay) <= 31 ? /** @type {number} */ (b.dueDay)
+    : isKey(b.nextDue) ? Number(/** @type {string} */ (b.nextDue).slice(8, 10)) : 0;
+  if (!day) return [];
+  const pays = Array.isArray(b.payments) ? b.payments : [];
+  const joined = c.invite && isNum(c.invite.joinedAt) ? dayKeyOf(/** @type {number} */ (c.invite.joinedAt), tzOf(c)) : "";
+  const first = [isKey(b.start) ? b.start : "", isKey(c.since) ? c.since : "", joined].reduce((a, x) => (x > a ? x : a), "");
+  /** @type {string[]} */
+  const out = [];
+  for (let ym = from.slice(0, 7), i = 0; ym <= to.slice(0, 7) && i < 240; ym = nextYm(ym), i++) {
+    const k = dueIn(ym, day);
+    if (k < from || k > to || (first && k < first) || pays.some(p => p && p.date === k)) continue;
+    out.push(k);
+  }
+  return out;
+}
+
+/**
+ * Échéances mensuelles suspendues par une pause entre deux jours (inclus) : pas demandées, sans paiement.
+ * @param {Client} c @param {string} from @param {string} to
+ */
+export const suspendedDues = (c, from, to) => monthlyDues(c, from, to).filter(k => dueSuspended(c, k));
+
+/**
+ * Prochaine échéance mensuelle vraiment demandée, à partir de `nextDue` : la première après la pause (reprise prévue
+ * comprise) ; null sans échéance, ou pendant une pause sans date de reprise.
+ * @param {Client} c @returns {string|null}
+ */
+export function nextAskedDue(c) {
+  const b = c && c.billing;
+  if (!b || b.formula !== "mensuel" || !isKey(b.nextDue)) return null;
+  const from = /** @type {string} */ (b.nextDue);
+  const list = [...new Set(monthlyDues(c, from, shift(from, 24 * 31)).concat(from))].sort();
+  return list.find(k => !dueSuspended(c, k)) || null;
+}
+
+/* ---------------- Mots de la pause ---------------- */
+
+/** « le lundi 4 janvier » @param {string} key */
+const leJour = key => `le ${fmtLong(key)}`;
+
+/**
+ * Carte du jour de l'élève, suivi en pause : qui l'a décidé, jusqu'à quand, et ce que ça change (rien n'est prévu, rien
+ * ne compte comme manqué). Le titre de la carte (« Suivi en pause ») n'est pas répété. Reprise prévue atteinte, suivi
+ * toujours en pause : la reprise reste un geste du coach, on le dit.
+ * @param {string|null|undefined} until reprise prévue @param {string} today @param {string} [coach] prénom du coach
+ */
+export function pauseWhy(until, today, coach) {
+  const who = coach ? `${coach} a mis ton suivi en pause` : "Ton suivi est en pause";
+  if (!isKey(until)) return `${who}, sans date de reprise pour l'instant. D'ici là, rien n'est prévu et rien ne compte comme manqué.`;
+  const day = /** @type {string} */ (until);
+  if (day > today) return `${who}. Reprise prévue ${leJour(day)} : d'ici là, rien n'est prévu et rien ne compte comme manqué.`;
+  const when = day === today ? "aujourd'hui" : leJour(day);
+  return coach ? `Reprise prévue ${when} : tes séances repartent dès que ${coach} reprend ton suivi. Rien ne compte comme manqué.`
+    : `Reprise prévue ${when} : tes séances repartent à la reprise du suivi. Rien ne compte comme manqué.`;
+}
+
+/**
+ * Message du fil quand le coach met le suivi en pause (vu par l'élève et par le coach).
+ * @param {string} coach @param {string|null|undefined} until
+ */
+export const pauseEventText = (coach, until) => (isKey(until)
+  ? `${coach} a mis le suivi en pause. Reprise prévue ${leJour(/** @type {string} */ (until))}.`
+  : `${coach} a mis le suivi en pause, sans date de reprise pour l'instant.`);
+
+/**
+ * Message du fil quand le coach change la date de reprise d'une pause en cours.
+ * @param {string} coach @param {string|null|undefined} until
+ */
+export const pauseDateText = (coach, until) => (isKey(until)
+  ? `${coach} a changé la date de reprise : ${fmtLong(/** @type {string} */ (until))}.`
+  : `${coach} a retiré la date de reprise : le suivi reste en pause pour l'instant.`);
+
+/**
+ * Message du fil à la reprise : la séance qui vient, datée (le fil se relit plus tard).
+ * @param {string} coach @param {{ date:string, name:string }|null} next prochaine séance prévue (aujourd'hui compris)
+ */
+export const resumeEventText = (coach, next) => (next
+  ? `${coach} a repris le suivi. Prochaine séance : ${next.name}, ${fmtLong(next.date)}.`
+  : `${coach} a repris le suivi.`);

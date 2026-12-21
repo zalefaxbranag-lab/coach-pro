@@ -33,6 +33,7 @@ import { arr, newId, addMessage, decisionOf, patchDecision } from "./ops.js";
 import { ALERT_LABELS, alertsOf, activeAlertsOf, alertEventText, isAlertKind, physicalAlert, withdrawable, withdrawEventText } from "./alerts.js";
 import { invitedPhone } from "./reach.js";
 import { recordsOfSets, recordsSentence } from "./records.js";
+import { pauseStart, pausesOf, offIn, breaksOf, MAX_BREAKS, dueSuspended, pauseEventText, pauseDateText, resumeEventText } from "./pause.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -1118,6 +1119,9 @@ export function prepareCheckin(w, clientId, now, weekArg) {
   const week = weekArg || cur.week;
   if (gap(week, today) < 0 || gap(week, today) > 20) return w;
   if (!checkinOpen(c, week)) return w; // pas de semaine d'avant l'arrivée ; premier bilan après au moins 6 jours de suivi
+  // Semaine entière en pause (pause.js) : rien n'était prévu, pas de bilan.
+  const spans = pausesOf(c, daysOf(w, c.id), today);
+  if (spans.length && [0, 1, 2, 3, 4, 5, 6].every(i => offIn(spans, shift(week, i)))) return w;
   const id = checkinId(c.id, week);
   if (arr(w.checkins).some(x => x && x.id === id)) return w;
   if (!weekArg && gap(cur.due, today) > 6) return w;
@@ -1879,8 +1883,9 @@ export const renewForfait = cmd((w, a, now) => {
  *   suivant se prend au renouvellement, `renewForfait`).
  * - Jamais de doublon : un paiement déjà daté du jour de l'échéance (saisi à la main, payé d'avance, ou de la démo) en
  *   tient lieu. Prix à 0 : l'échéance avance, sans paiement.
- * - En pause : rien n'est prévu, l'échéance mensuelle avance sans paiement (le forfait attend la reprise). Suivi
- *   terminé, invitation pas encore ouverte : rien.
+ * - En pause (pause.js) : une échéance mensuelle qui tombe pendant la pause, avant la reprise prévue (sans date :
+ *   toutes), avance sans paiement (abonnement suspendu), même rattrapée après la reprise ; celles d'après la reprise
+ *   prévue sont demandées. Le forfait attend la reprise. Suivi terminé, invitation pas encore ouverte : rien.
  * - Invité arrivé après sa première échéance (aucun paiement encore) : elle passe au jour de son arrivée.
  * Idempotent : même monde s'il n'y a rien à faire.
  * @param {World} world @param {string} clientId @param {number} now @returns {World}
@@ -1908,8 +1913,9 @@ export function syncBilling(world, clientId, now) {
   else for (let i = 0; next <= today && i < 2400; i++) { dues.push(next); next = nextDueAfter(next, day); }
   const amount = inRange(b.price, 0, 100000) ? b.price : 0;
   let w = world;
-  if (!paused && amount > 0) {
+  if (amount > 0) {
     for (const k of dues.slice(-DUE_CATCHUP)) {
+      if (b.formula === "mensuel" && dueSuspended(c, k)) continue;
       const id = `pay_${c.id}_${k}`;
       if (pays.some(p => p && (p.id === id || p.date === k))) continue;
       const label = b.formula === "forfait" ? (intIn(b.sessionsTotal, 1, 500) ? `Forfait ${plural(/** @type {number} */ (b.sessionsTotal), "séance")}` : "Forfait") : `Abonnement ${deMoisOf(k)}`;
@@ -1953,22 +1959,64 @@ export const editNote = cmd((w, a, now) => {
  * Statut du suivi : `actif`, `en_pause` (`until` : jour de reprise prévu, facultatif, après aujourd'hui), `termine`
  * (par le coach : `endedBy: "coach"`, `endedAt`). Reprise : la pause et la fin sont effacées. Même statut (sans
  * nouveau jour de reprise) ou valeur invalide : même monde.
+ * Pause (pause.js, NC-07) : `pausedOn` est son premier jour ; une pause ou une fin qui se termine est gardée dans
+ * `breaks` (`[premier jour, jour de la reprise)`) : jours neutres dans l'agenda et les bilans, échéances suspendues,
+ * élèves actifs d'un mois passé. Avec un coach, le fil le dit (l'élève et le coach le voient) : la pause et sa reprise
+ * prévue, une date de reprise changée, la reprise et la séance qui vient. Juste après la pause (rien d'autre dans le
+ * fil, moins de 30 min), une date changée corrige ce message, une reprise le retire (une hésitation n'envoie pas trois
+ * messages).
  */
 export const setClientStatus = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
   if (!c || !["actif", "en_pause", "termine"].includes(a.status)) return w;
+  const today = todayOf(c, now);
   const until = a.status === "en_pause" && a.until !== undefined && a.until !== null && a.until !== "" ? a.until : null;
-  if (until !== null && (!isKey(until) || until <= todayOf(c, now))) return w;
+  if (until !== null && (!isKey(until) || until <= today)) return w;
   if (c.status === a.status && (a.status !== "en_pause" || (c.pausedUntil || null) === until)) return w;
-  return setClient(w, c.id, x => {
+  const was = c.status || "actif";
+  // Période sans suivi qui se termine : une pause (reprise, ou fin du suivi), ou une fin (reprise).
+  const offFrom = was === "en_pause" && a.status !== "en_pause" ? pauseStart(c, daysOf(w, c.id), today)
+    : was === "termine" && a.status !== "termine" && isNum(c.endedAt) ? dayKeyOf(/** @type {number} */ (c.endedAt), tzOf(c)) : null;
+  const n = setClient(w, c.id, x => {
     /** @type {Client} */
     const n = { ...x, status: a.status };
     if (until) n.pausedUntil = until;
     else delete n.pausedUntil;
+    if (a.status !== "en_pause") delete n.pausedOn;
+    else if (was !== "en_pause") n.pausedOn = today;
+    if (offFrom && offFrom < today) n.breaks = [...breaksOf(x), { from: offFrom, to: today }].slice(-MAX_BREAKS);
     if (a.status === "termine") { n.endedBy = "coach"; n.endedAt = now; }
     else { delete n.endedBy; delete n.endedAt; }
     return n;
   });
+  const coach = coachName(n);
+  if (!coach || a.status === "termine") return n;
+  const thread = arr(n.messages).filter(m => m && m.clientId === c.id);
+  const last = thread[thread.length - 1];
+  const fresh = last && last.kind === "evenement" && last.from === "app" && last.pause && now - last.at >= 0 && now - last.at <= MOVE_MERGE_MS ? last : null;
+  // `start` : le mot du début de la pause (« Léa a mis le suivi en pause… »), pas celui d'une date changée.
+  const freshStart = !!(fresh && fresh.pause && fresh.pause.start);
+  if (a.status === "en_pause") {
+    const start = fresh ? freshStart : was !== "en_pause";
+    const text = start ? pauseEventText(coach, until) : pauseDateText(coach, until);
+    if (fresh) {
+      /** @type {Message} */
+      const m = { ...fresh, at: now, text, pause: start ? { until, start: true } : { until } };
+      delete m.seenAt;
+      return { ...n, messages: arr(n.messages).map(x => (x === fresh ? m : x)) };
+    }
+    return addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text, pause: start ? { until, start: true } : { until } }, now);
+  }
+  // Reprise juste après le début de la pause : le mot de la pause est retiré, rien d'autre (une hésitation). Juste
+  // après une date changée : ce mot-là est retiré, et la reprise est dite (le début de la pause reste dans le fil).
+  if (freshStart) return { ...n, messages: arr(n.messages).filter(x => x !== fresh) };
+  const back = fresh ? { ...n, messages: arr(n.messages).filter(x => x !== fresh) } : n;
+  // Reprise : la séance qui vient, d'après l'agenda (aujourd'hui, ou la prochaine).
+  const program = programFor(back, c.id);
+  const ag = program ? agenda(/** @type {Client} */ (clientOf(back, c.id)), program, daysOf(back, c.id), rulesOf(back, c.id), now, { decisions: back.decisions }) : null;
+  const td = ag ? ag.today : null;
+  const next = !ag || !td ? null : td.kind === "seance" && !td.optional && !td.inProgress && td.name ? { date: today, name: td.name } : ag.next;
+  return addMessage(back, { clientId: c.id, from: "app", at: now, kind: "evenement", text: resumeEventText(coach, next) }, now);
 });
 
 /**

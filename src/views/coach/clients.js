@@ -9,7 +9,7 @@ import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtAgo, dayShort, weekday } from "../../lib/dates.js";
 import { cap, eur, plural } from "../../lib/format.js";
-import { lastActivityAt, agendaFor, doneOf, broadcast, todayOf, awaitingInvite, daysOf } from "../../engine/index.js";
+import { lastActivityAt, agendaFor, doneOf, broadcast, todayOf, awaitingInvite, daysOf, weekGoal } from "../../engine/index.js";
 import { PageHead, Avatar, Status, SearchInput, Chips, Chip, Empty, Button, IconButton, Segmented, TextArea, Check, Notice, Select } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useToast } from "../../ui/screen.js";
@@ -146,17 +146,20 @@ function BroadcastSheet({ w, listed, word, words, onClose }) {
   <//>`;
 }
 
-/** Pastilles de semaine compactes pour le tableau. @param {{ ag: import("../../engine/agenda.js").Agenda|null }} props */
-function MiniWeek({ ag }) {
+/**
+ * Pastilles de semaine compactes pour le tableau. `goal` : l'objectif de la semaine, celui de la fiche et de l'élève
+ * (`weekGoal`, NC-05). @param {{ ag: import("../../engine/agenda.js").Agenda|null, goal?: { text: string }|null }} props
+ */
+function MiniWeek({ ag, goal }) {
   if (!ag) return html`<span class="xs muted">Sans programme</span>`;
   const planned = ag.week.filter(d => d.kind === "seance" && !d.optional).length;
   const done = ag.week.filter(d => d.status === "faite").length;
-  const missed = ag.week.filter(d => d.status === "manquee" && !d.sick).length;
-  const label = `Cette semaine : ${doneOf(done, planned)}${missed ? `, ${missed} manquée${missed > 1 ? "s" : ""}` : ""}`;
+  const missed = ag.week.filter(d => d.status === "manquee" && !d.sick && !d.before).length;
+  const label = `Cette semaine : ${goal && goal.text ? goal.text : doneOf(done, planned)}${missed ? `, ${missed} manquée${missed > 1 ? "s" : ""}` : ""}`;
   return html`<span class="ca-mweek" role="img" aria-label=${label} title=${label}>
     ${ag.week.map(d => {
       // Rythme libre : jour suggéré (contour en tirets), pas un rendez-vous ; comme les pastilles de la fiche.
-      const st = d.status === "faite" ? "ok" : d.status === "manquee" && !d.sick ? "ko" : d.kind === "seance" ? (ag.schedule.mode === "souple" && !d.optional ? "plan sugg" : "plan") : "rest";
+      const st = d.status === "faite" ? "ok" : d.status === "manquee" && !d.sick && !d.before ? "ko" : d.status === "manquee" ? "rest" : d.kind === "seance" ? (ag.schedule.mode === "souple" && !d.optional ? "plan sugg" : "plan") : "rest";
       return html`<i key=${d.date} class=${`${st}${d.date === ag.date ? " today" : ""}`}><b>${dayShort(weekday(d.date)).slice(0, 1).toUpperCase()}</b></i>`;
     })}
   </span>`;
@@ -235,6 +238,7 @@ export function ClientsView({ base }) {
     });
   }, [w, k]);
   const agendas = useMemo(() => (wide ? new Map(rows.map(r => [r.c.id, agendaFor(w, r.c.id, now)])) : new Map()), [w, k, wide]);
+  const goals = useMemo(() => (wide ? new Map(rows.map(r => [r.c.id, weekGoal(w, r.c.id, now)])) : new Map()), [w, k, wide]);
 
   const count = {
     avoir: rows.filter(r => r.see).length,
@@ -304,7 +308,7 @@ export function ClientsView({ base }) {
                   <span class="stack" style="--gap:1px;min-width:0"><span class="strong clamp1">${fullName(c)}</span><span class="xs sub clamp2">${withoutLabel(st.sentence, st.label)}</span></span>
                 </button></td>
                 <td><span class="ca-pill">${LEVEL_LABEL[c.level] || "Essentiel"}</span></td>
-                <td><${MiniWeek} ag=${agendas.get(c.id) || null} /></td>
+                <td><${MiniWeek} ag=${agendas.get(c.id) || null} goal=${goals.get(c.id) || null} /></td>
                 <td class="tnum small">${last ? fmtAgo(last, now) : html`<span class="muted">Jamais</span>`}</td>
                 <td class="small"><span class="stack" style="--gap:4px;align-items:flex-start"><span class="clamp1">${c.billing ? `${FORMULA_LABEL[c.billing.formula] || "—"}${c.billing.price > 0 ? ` · ${eur(c.billing.price)}` : ""}` : "—"}</span>
                   ${latePill(late)}</span></td>

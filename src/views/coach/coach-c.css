@@ -248,3 +248,13 @@
 .cc-peek-frame { flex: 1 0 auto; height: 0; min-height: 450px; width: 100%; max-width: 420px; margin: 0 auto; position: relative; overflow: hidden; border-radius: 24px; border: 1px solid var(--line); background: var(--bg); --safe-t: 0px; --safe-b: 0px; }
 /* Petit écran : la place va à l'écran de l'élève ; seule reste la ligne qui dit que rien n'est gardé. */
 @container screen (max-width: 759px) { .cc-peek-real { display: none; } }
+
+/* lot v3-coach-suivi */
+/* Juste après « Reprendre le suivi » : une couche transparente absorbe, 400 ms, un second toucher involontaire (il ne
+   tombe jamais sur ce qui apparaît dessous). */
+.ca-tapguard { position: fixed; inset: 0; z-index: 2147483000; background: transparent; }
+/* Feuille de pause : l'argent pendant la pause, avec son icône (NC-08). */
+.ca-pause-money { display: flex; align-items: flex-start; gap: 8px; color: var(--text-2); }
+.ca-pause-money svg { flex: none; margin-top: 2px; }
+/* Activité : les échéances suspendues par une pause, dites sous les chiffres du mois (NC-08). */
+.cc-held svg { color: var(--text-2); }
