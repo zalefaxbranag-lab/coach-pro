@@ -81,16 +81,18 @@ export function itemHistory(days, itemId, exerciseId, beforeKey, max = 3, itemEx
     }
   }
   const res = out.reverse();
-  HIST_SRC.set(res, { days, itemId, exerciseId, itemExerciseId, beforeKey });
+  /** @type {any} */ (res)[HIST_SRC] = /** @type {HistSrc} */ ({ days, itemId, exerciseId, itemExerciseId, beforeKey });
   return res;
 }
 
 /**
  * D'où vient un historique rendu par `itemHistory` : pour relire, au-delà de ses trois dernières séances, tout ce qui a
- * été fait depuis un choix du coach (`coachSetting`). Mémo par tableau rendu (jamais modifié).
- * @type {WeakMap<object, {days:Record<string, Day>, itemId:string|null, exerciseId:string|null|undefined, itemExerciseId:string|undefined, beforeKey:string}>}
+ * été fait depuis un choix du coach (`coachSetting`). Noté sur le tableau rendu, sous une clé symbole (hors JSON, hors
+ * itération) : plus léger qu'une WeakMap pour une fonction appelée des milliers de fois par calcul du monde de démo
+ * (tests/demo/perf.test.js).
+ * @typedef {{days:Record<string, Day>, itemId:string|null, exerciseId:string|null|undefined, itemExerciseId:string|undefined, beforeKey:string}} HistSrc
  */
-const HIST_SRC = new WeakMap();
+const HIST_SRC = Symbol("itemHistory");
 
 /**
  * Séries d'un journal pour un exercice de séance (itemId), ou pour un exercice quel que soit l'item (itemId null),
@@ -187,7 +189,8 @@ const summary = h => ({ date: h.date, sets: h.sets.map(s => { const o = {}; if (
 function setsSince(hist, at) {
   /** @type {SetLog[][]} */
   const out = [];
-  const src = Array.isArray(hist) ? HIST_SRC.get(hist) : undefined;
+  /** @type {HistSrc|undefined} */
+  const src = Array.isArray(hist) ? /** @type {any} */ (hist)[HIST_SRC] : undefined;
   if (src) {
     const end = dn(src.beforeKey);
     const from = Math.floor(at / 864e5) - 1; // jour de `at`, à un fuseau près
