@@ -623,3 +623,8 @@ button.demo-ribbon::after { content: ""; position: absolute; inset: -9px -4px -1
 /* Passage Safari → app de l'écran d'accueil (iPhone) : le suivi à copier à la main si Safari refuse la copie. */
 .transfer-copy { width: 100%; }
 .transfer-code { width: 100%; font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; word-break: break-all; overflow-wrap: anywhere; max-height: 7.5em; resize: none; }
+
+/* ---------- Déplacer une séance (feuille partagée coach / élève) ---------- */
+.mv-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.mv-day .badge { height: 20px; padding: 0 7px; font-size: 11.5px; }
+.mv-day .subline.mv-warn { color: var(--warn); }

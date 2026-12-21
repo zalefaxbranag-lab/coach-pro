@@ -19,7 +19,8 @@ import {
   KIT_CHOICES, kitWords, SPORT_WORDS, oddValues,
 } from "./session-plan.js";
 import { NumField, FeelPicker, PainScale } from "./session-ui.js";
-import { coachReceives, notReceivedLine } from "./coach-reach.js";
+import { coachReceives, notReceivedLine, painReachText } from "./coach-reach.js";
+import { ReachButtons } from "./reach-sheet.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
 /** @typedef {import("../../engine/session.js").PlanItem} PlanItem */
@@ -354,7 +355,7 @@ export function PainSheet({ onClose, item, me, w, plan, mode, onStop }) {
     haptic("ok");
     setResult({ above: sc >= R.painThreshold, changes, prudent: !!after && after.mode === "prudente" && before.mode !== "prudente", consult: after ? after.consult : undefined, zone: z, score: sc });
   };
-  if (result) return html`<${PainResultSheet} onClose=${onClose} result=${result} coach=${coach} w=${w} note=${note} onStop=${onStop} />`;
+  if (result) return html`<${PainResultSheet} onClose=${onClose} result=${result} coach=${coach} w=${w} note=${note} onStop=${onStop} session=${plan.name} />`;
   const stopBtn = !!danger || severe;
   return html`<${Sheet} open=${true} onClose=${onClose} title="J'ai mal"
     footer=${html`<${Button} kind="secondary" onClick=${onClose}>Annuler<//><${Button} icon=${stopBtn ? "shield-alert" : "check"} kind=${stopBtn ? "danger" : "primary"} class=${stopBtn ? "sa-alert-go" : undefined} disabled=${!stopBtn && (!zone || score === null)} onClick=${send}>${danger ? "Arrêter et signaler" : severe ? "Arrêter la séance" : "Signaler"}<//>`}>
@@ -393,13 +394,17 @@ export function PainSheet({ onClose, item, me, w, plan, mode, onStop }) {
  * Douleur notée : ce qui change dans la séance. Après « Signaler », et aussi quand la douleur arrive d'ailleurs
  * (direct de la démo) : le téléphone montre alors la même chose. Avec `onStop` (venu de « Arrêter là ») : arrêter la
  * séance est le geste principal, continuer reste possible. Ce que le coach sait n'est dit que s'il reçoit vraiment ce
- * qui est noté ici ; sinon (élève invité, EQ-15), une seule ligne pour le prévenir soi-même.
- * @param {{ onClose: () => void, result: PainResult, coach: import("../../lib/types.js").Coach|null|undefined, w: World, note: string, onStop?: () => void }} p
+ * qui est noté ici ; sinon (élève invité, EQ-15, P2-8), une ligne le dit et le message est déjà écrit : un toucher
+ * l'envoie par SMS ou WhatsApp (l'élève choisit le contact).
+ * @param {{ onClose: () => void, result: PainResult, coach: import("../../lib/types.js").Coach|null|undefined, w: World, note: string, onStop?: () => void, session?: string }} p
  */
-export function PainResultSheet({ onClose, result, coach, w, note, onStop }) {
+export function PainResultSheet({ onClose, result, coach, w, note, onStop, session }) {
   const reach = !!coach && coachReceives(w);
   // Là où l'écran dirait que le coach est prévenu (douleur au-dessus du seuil, note, arrêt) : la vérité, une fois.
   const unreached = !!coach && !reach && (result.above || !!note.trim() || !!onStop) ? notReceivedLine(w, coach.firstName) : "";
+  const me = unreached && w.me ? w.clients.find(c => c.id === w.me.clientId) : null;
+  const toSend = unreached && coach ? painReachText(coach.firstName, me ? me.firstName : undefined,
+    { where: E.zoneAu(result.zone), score: result.score, session, note }) : "";
   return html`<${Sheet} open=${true} onClose=${onClose} title="C'est noté"
     footer=${onStop
       ? html`<${Button} kind="secondary" onClick=${onClose}>Continuer la séance<//><${Button} icon="circle-pause" onClick=${onStop}>Arrêter la séance<//>`
@@ -417,7 +422,8 @@ export function PainResultSheet({ onClose, result, coach, w, note, onStop }) {
       ${result.above && reach && coach && html`<${Notice} tone="info" icon="message-circle">${coach.firstName} est au courant.<//>`}
       ${!result.above && reach && coach && note.trim() && html`<p class="small muted">Ta note est partie chez ${coach.firstName}.</p>`}
       ${onStop && reach && coach && html`<p class="small muted">Si tu arrêtes, ${coach.firstName} verra que c'est à cause d'une douleur.</p>`}
-      ${unreached && html`<${Notice} tone="warn" icon="smartphone">${unreached}<//>`}
+      ${unreached && html`<div class="stack" style="--gap:8px"><${Notice} tone="warn" icon="smartphone">${unreached}<//>
+        ${coach && html`<${ReachButtons} coach=${coach.firstName} text=${toSend} />`}</div>`}
       ${(result.above || result.score >= 3) && html`<div class="sa-howto-box warn"><div class="sa-howto-k"><${Icon} name="triangle-alert" size=${16} />Ce qui doit t'alerter</div><p>${E.PAIN_WATCH}</p></div>`}
       ${result.consult && html`<${Notice} tone="warn">${result.consult}<//>`}
     </div>

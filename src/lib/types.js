@@ -98,7 +98,10 @@
 /** @typedef {{ date:string, readiness?:Readiness, sessions:SessionLog[], weight?:{kg:number, at:number},
  *   photos?:{id:string, blobId?:string, at:number, pose:'face'|'profil'|'dos'}[], sick?:boolean,
  *   meals?:Meal[], habits?:Record<string,boolean>, cycle?:{flow:'aucun'|'leger'|'moyen'|'abondant', feel?:1|2|3},
- *   steps?:number, free?:FreeEntry[], alerts?:Alert[] }} Day */
+ *   steps?:number, free?:FreeEntry[], alerts?:Alert[], moveOut?:MoveOut, moveIn?:MoveIn }} Day */
+/** Séance déplacée (rythme fixe) : celle prévue ce jour-là part au jour `to`. @typedef {{ to:string, by:'eleve'|'coach', at:number }} MoveOut */
+/** Séance déplacée (rythme fixe) : une séance arrive ce jour-là, venue du jour `from` (`sessionId` : la séance qui y
+ * était prévue, gardée tant qu'elle reste à faire). @typedef {{ from:string, sessionId?:string, by:'eleve'|'coach', at:number }} MoveIn */
 /** Séries notées hors programme (dictée, exercice en plus) */
 /** @typedef {{ id:string, at:number, name:string, exerciseId?:string, sets:{reps?:number, kg?:number, sec?:number, m?:number}[],
  *   by:'eleve'|'coach' }} FreeEntry */

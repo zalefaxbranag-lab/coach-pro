@@ -8,16 +8,17 @@ import { fmtTime, fmtAgo, fmtDuration, dayShort, weekday, fmtShort, fmtDayRel, t
 import { kg as fmtKg, num, plural, eur } from "../../lib/format.js";
 import {
   todayFor, sessionInProgress, daysOf, tzOf, agendaFor, receiptsFor, undoDecision, dayWord, weightSeries, doneOf, clientOf, nutritionModeOf,
-  programFor, todayOf, logSessionForClient, painAnswered, activeMinutes,
+  programFor, todayOf, logSessionForClient, painAnswered, activeMinutes, moveOptions, aJour, deJour,
 } from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
 import { zoneLabel } from "../../domain/zones.js";
-import { Badge, Status, ProgressBar, Notice, Empty, Button, Stepper, Check, Chips, Chip } from "../../ui/components.js";
+import { Badge, Status, ProgressBar, Notice, Empty, Button, Stepper, Check, Chips, Chip, Segmented } from "../../ui/components.js";
 import { WeekDots } from "../../ui/charts.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { asSeenBy, nothingLine, keepUnits, deNom } from "./queue-logic.js";
+import { MoveSheet } from "../shared/move-sheet.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -384,6 +385,7 @@ export function dayStatus(d) {
   if (d.status === "manquee") return { word: "Manquée", icon: "circle-x", tone: "danger" };
   if (d.status === "aujourdhui") return { word: "Aujourd'hui", icon: "circle-dot", tone: "accent" };
   if (d.status === "prevue") return { word: d.optional ? "Rattrapage possible" : d.discovery ? "Découverte prévue (20 min)" : d.express ? "Express prévue" : "Prévue", icon: "calendar", tone: "neutral" };
+  if (d.movedTo) return { word: "Déplacée", icon: "calendar-clock", tone: "neutral" };
   return { word: "Repos", icon: "moon", tone: "neutral" };
 }
 
@@ -408,6 +410,8 @@ export const decIcon = kind => /** @type {any} */ (DEC_ICON)[kind] || "sliders-h
  */
 export function WeekSection({ w, client, now }) {
   const toast = useToast();
+  const [later, setLater] = useState(false);
+  const [moving, setMoving] = useState(/** @type {string|null} */ (null));
   const ag = useMemo(() => agendaFor(w, client.id, now), [w, client.id, Math.floor(now / 60000)]);
   const receipts = useMemo(() => receiptsFor(w, client.id, now, { by: "coach" }), [w, client.id, Math.floor(now / 60000)]);
   if (!ag) return html`<${Empty} icon="calendar" title="Pas de semaine prévue" text="Assigne un programme pour voir son agenda." />`;
@@ -419,18 +423,37 @@ export function WeekSection({ w, client, now }) {
     haptic("success");
     toast("Décision annulée : l'agenda est revenu comme avant.", { tone: "ok", undo: () => store.revert(token) });
   };
+  // Semaine prochaine (lundi → dimanche suivants) : pour déplacer une séance qui vient après dimanche.
+  const nextWeek = ag.days.filter(d => d.date > ag.week[6].date).slice(0, 7);
+  const shown = later && nextWeek.length ? nextWeek : ag.week;
+  const fixed = ag.schedule.mode === "fixe";
   return html`<div class="stack" style="--gap:14px">
     <${WeekStrip} ag=${ag} />
-    <ul class="list ca-agenda" aria-label="Agenda de la semaine">
-      ${ag.week.map(d => {
+    ${fixed && nextWeek.length > 0 && html`<${Segmented} label="Semaine affichée" value=${later} onChange=${(/** @type {boolean} */ v) => { haptic("tick"); setLater(v); }}
+      options=${[{ value: false, label: "Cette semaine" }, { value: true, label: "La suivante" }]} />`}
+    <ul class="list ca-agenda" aria-label=${later ? "Agenda de la semaine prochaine" : "Agenda de la semaine"}>
+      ${shown.map(d => {
         const st = dayStatus(d.date === ag.date && d.status === "prevue" ? { ...d, status: "aujourdhui" } : d);
+        const canMove = fixed && d.kind === "seance" && (d.status === "prevue" || d.status === "aujourdhui") && !d.optional && !d.inProgress
+          && !!moveOptions(w, client.id, d.date, now, "coach");
+        // Jour quitté : le nom de la séance partie (en gris) et « à jeudi » ; jour d'arrivée : « de lundi ».
+        const gone = d.kind !== "seance" && d.movedTo ? ag.days.find(x => x.date === d.movedTo) : null;
+        const what = d.kind === "seance" ? d.name || "Séance" : d.movedTo ? (gone && gone.name) || "Séance" : "";
+        const moved = d.movedFrom ? deJour(d.movedFrom, ag.date) : d.movedTo ? aJour(d.movedTo, ag.date) : "";
         return html`<li key=${d.date} class=${`row ca-day${d.date === ag.date ? " today" : ""}`}>
           <span class="ca-dayname"><span class="strong">${dayShort(weekday(d.date))}</span><span class="xs muted tnum">${fmtShort(d.date).split(" ").slice(1).join(" ")}</span></span>
-          <span class="grow small clamp1">${d.kind === "seance" ? d.name || "Séance" : ""}${d.catchup ? " · rattrapage" : ""}</span>
+          <span class="grow stack ca-day-what" style="--gap:0">
+            <span class=${`small clamp1${d.movedTo ? " muted" : ""}`}>${what}${d.catchup ? " · rattrapage" : ""}</span>
+            ${moved && html`<span class="xs muted clamp1 ca-moved"><${Icon} name="calendar-clock" /><span class="sr-only">Déplacée </span>${moved}</span>`}
+          </span>
           <${Status} tone=${st.tone} icon=${st.icon} label=${st.word} />
+          ${canMove && html`<button type="button" class="btn ghost ca-tap ca-move" title="Déplacer"
+              aria-label=${`Déplacer ${d.name || "la séance"} ${dayWord(d.date, ag.date) === "aujourd'hui" ? "d'aujourd'hui" : `de ${dayWord(d.date, ag.date)}`}`}
+              onClick=${() => { haptic("tick"); setMoving(d.date); }}><${Icon} name="calendar-clock" /></button>`}
         </li>`;
       })}
     </ul>
+    ${fixed && html`<p class="xs muted" style="margin:-6px 0 0">${`Un empêchement ? Touche `}<${Icon} name="calendar-clock" class="ca-inline" />${` pour déplacer une séance à un autre jour.`}</p>`}
     ${receipts.length > 0 && html`<div class="stack" style="--gap:8px">
       <h3 class="ca-h4">Ce que l'app a ajusté (7 jours)</h3>
       <ul class="list plain">
@@ -449,5 +472,6 @@ export function WeekSection({ w, client, now }) {
         </li>`)}
       </ul>
     </div>`}
+    ${moving && html`<${MoveSheet} w=${w} clientId=${client.id} from=${moving} now=${now} by="coach" onClose=${() => setMoving(null)} />`}
   </div>`;
 }
