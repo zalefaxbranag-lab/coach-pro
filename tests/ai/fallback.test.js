@@ -385,7 +385,7 @@ test("K16 gêne : jamais d'avis sur la cause ; noter la gêne (« J'ai mal », f
   assert.ok(!/Léa/.test(solo.reply));
   assert.deepEqual(localAnswer("ça tire derrière la cuisse", QCTX).pain, { zone: "ischios" });
   assert.deepEqual(localAnswer("j'ai des courbatures partout", QCTX).pain, { zone: null });
-  assert.match(localAnswer("J'ai mal au dos, je peux remplacer le soulevé de terre ?", QCTX).reply, /« Remplacer » puis « Gêne » écarte les exercices qui sollicitent le bas de ton dos\./);
+  assert.match(localAnswer("J'ai mal au dos, je peux remplacer le soulevé de terre ?", QCTX).reply, /« Remplacer » puis « Gêne ou douleur » écarte les exercices qui sollicitent le bas de ton dos\./);
   assert.equal(localAnswer("j'ai une douleur dans la poitrine en courant", QCTX).danger, true, "signe grave : écran d'arrêt, pas de conseil");
   for (const q of ["j'ai mal dormi", "Je n'ai pas de douleur, je peux augmenter la charge ?", "pas mal la séance d'hier"]) assert.equal(localAnswer(q, QCTX).pain, undefined, q);
   for (const x of [r, solo]) wellWritten(x.reply);
