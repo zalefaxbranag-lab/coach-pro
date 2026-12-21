@@ -11,7 +11,7 @@ import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { TOGGLE_SCOPES, consentReceipt, formeSafety, isShared, privateSummary, scopeOf, seenText, sharedSummary } from "./privacy-scopes.js";
 import { ScopeRow } from "./privacy-rows.js";
-import { downloadMyData } from "./settings-data.js";
+import { useDataFiles } from "./settings-files.js";
 import { NB } from "./settings-words.js";
 import { coachUnreached } from "./coach-reach.js";
 
@@ -23,6 +23,7 @@ export function PrivacyView({ base }) {
   const nav = useNav();
   const toast = useToast();
   const now = useNow(30000);
+  const files = useDataFiles();
   const me = w.clients.find(c => c.id === w.me.clientId) || null;
   const coach = w.coach;
   if (!me || !coach) {
@@ -48,11 +49,6 @@ export function PrivacyView({ base }) {
     const t = Date.now();
     const token = store.update(`Partage : ${scopeOf(id).title.toLowerCase()}`, x => E.setConsent(x, { clientId: me.id, scope: id, value }, t));
     if (token) toast(consentReceipt(id, value, name, unreached), { icon: value === false || value === "rien" ? "eye-off" : "eye", undo: () => store.revert(token) });
-  };
-  const exportData = () => {
-    const file = downloadMyData(w, me.id, Date.now(), tz);
-    if (file) toast(`Fichier enregistré${NB}: ${file}`, { tone: "ok", icon: "download" });
-    else toast("L'export n'a pas pu se faire sur cet appareil.", { tone: "danger" });
   };
   /** @param {ScopeId} id */
   // Téléphone d'un élève invité (EQ-15) : « Pas encore consulté » ferait croire que le coach pourra le consulter.
@@ -99,9 +95,10 @@ export function PrivacyView({ base }) {
       <section class="section sc-privacy-foot">
         <p class="sc-hint">Tes données servent uniquement à ton suivi, et tu peux les exporter à tout moment. Ce que tu ne partages pas n'apparaît nulle part chez ${name}.</p>
         <p class="sc-hint">Si ${name} le demande, son copilote IA peut résumer ce que tu partages, jamais le reste, pour l'aider à te répondre.</p>
-        <${Button} kind="soft" icon="download" onClick=${exportData}>Exporter mes données<//>
+        <${Button} kind="soft" icon="download" onClick=${() => files.save(w, me, "document")}>Exporter mes données<//>
       </section>
     </div>
+    ${files.view}
   </div>`;
 }
 

@@ -18,6 +18,7 @@ import { UNAVAILABLE_LEAD } from "../../ui/app-overlays.js";
 import { haptic } from "../../lib/haptics.js";
 import { applyAccent } from "../../ui/theme.js";
 import { saveSoloAccent, soloAccent } from "../shared/spaces.js";
+import { useRestore } from "../shared/backup-ui.js";
 import { APP_NAME, ACCENTS, DEFAULT_ACCENT, VERSION } from "../../config.js";
 import { HEALTH_IDS, HEALTH_INTRO, HEALTH_OK, UNSURE, TALK_IDS, splitForm, formFlagged, healthAdvice, isAnswered, talkLine } from "../../domain/health.js";
 import { isCareZone } from "../../domain/zones.js";
@@ -446,6 +447,8 @@ export function SoloOnboarding({ base }) {
   const [picked, setPicked] = useState(/** @type {string|null} */ (null));
   const [accent, setAccent] = useState(() => soloAccent() || DEFAULT_ACCENT);
   const [creating, setCreating] = useState(false);
+  // Nouveau téléphone : tout le suivi revient d'un fichier, sans refaire l'inscription (VE-08).
+  const restoring = useRestore({ fresh: true, onDone: () => nav.go(base, { replace: true }) });
   const timer = useRef(/** @type {any} */ (null));
   const last = SOLO_STEPS.length - 1;
 
@@ -525,6 +528,7 @@ export function SoloOnboarding({ base }) {
       <p class="sc-note"><${Icon} name="smartphone" />Tes données restent sur ce téléphone${NB}: ni compte, ni serveur.</p>`;
     footer = html`
       <${Button} kind="primary" size="l" block disabled=${!ok} onClick=${next}>Continuer<//>
+      <${Button} kind="ghost" block icon="upload" onClick=${() => { haptic("tap"); restoring.pick(); }}>J'ai déjà une sauvegarde<//>
       <${Button} kind="ghost" block onClick=${() => nav.go("/")}>Retour à l'accueil<//>`;
   } else if (step === 1) {
     body = html`
@@ -618,7 +622,7 @@ export function SoloOnboarding({ base }) {
 
   return html`<${FlowFrame} label=${`Je m'entraîne sans coach : ${SOLO_STEPS[step]}`} step=${step} count=${SOLO_STEPS.length} dir=${dir}
     onBack=${step > 0 ? () => go(step - 1) : () => nav.go("/")} backLabel=${step > 0 ? "Retour" : "Retour à l'accueil"}
-    footer=${footer}>${body}<//>`;
+    footer=${footer}>${body}<//>${step === 0 && restoring.view}`;
 }
 
 /**
