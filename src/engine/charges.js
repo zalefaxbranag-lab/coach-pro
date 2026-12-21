@@ -95,6 +95,22 @@ export function forfaitMemory(b, absences, logs, today) {
   return { ...(days.length ? { absencesBefore: days } : {}), ...(ids.length ? { countedBefore: ids } : {}) };
 }
 
+/**
+ * Absences et séances décomptées du forfait qui se termine, sans les `free` dernières : offertes au renouvellement, elles
+ * n'ont rien coûté, elles ne seront donc jamais « rendues ».
+ * @param {World} w @param {Client} c @param {number} [free] @returns {{ absences: string[], logs: string[] }}
+ */
+export function forfaitUses(w, c, free = 0) {
+  const absences = forfaitCounted(c.billing).absences, logs = arr(c.billing && c.billing.counted);
+  if (!(free > 0)) return { absences, logs };
+  /** @type {Map<string, string>} */
+  const at = new Map();
+  for (const e of logDays(daysOf(w, c.id))) for (const l of logsOf(e.day)) at.set(l.id, e.key);
+  const uses = [...absences.map(d => ({ d, abs: true, id: d })), ...logs.map(id => ({ d: at.get(id) || "", abs: false, id }))].sort((x, y) => (x.d < y.d ? -1 : x.d > y.d ? 1 : 0));
+  const kept = uses.slice(0, Math.max(0, uses.length - free));
+  return { absences: kept.filter(u => u.abs).map(u => u.id), logs: kept.filter(u => !u.abs).map(u => u.id) };
+}
+
 /* ================= Absences (C01) ================= */
 
 /**

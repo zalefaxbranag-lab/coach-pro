@@ -182,6 +182,17 @@ test("C01 : absence décomptée, forfait renouvelé, puis « Remettre » : la s�
   assert.deepEqual([count(came), bill(came).absencesBefore, bill(came).counted, bill(came).countedBefore], ["0/10", undefined, undefined, ["logA"]]);
 });
 
+test("C01 et C02 : une absence offerte au renouvellement n'a rien coûté : « Remettre » ne donne pas une séance de plus", () => {
+  const w = E.resolveCard(missed({ sessionsUsed: 10 }), ABS, "decompter", SAT);
+  assert.equal(count(w), "11/10");
+  const free = E.renewForfait(w, { clientId: "tom", over: "offrir" }, T(DAY));
+  assert.equal(absenceBackText(cl(free), "2026-12-18"), "");
+  assert.equal(count(E.cardBack(free, { cardId: ABS }, T(DAY))), "0/10");
+  // Déduite ou facturée, elle a compté : « Remettre » la rend.
+  assert.equal(count(E.cardBack(E.renewForfait(w, { clientId: "tom" }, T(DAY)), { cardId: ABS }, T(DAY))), "1/11");
+  assert.equal(count(E.cardBack(E.renewForfait(w, { clientId: "tom", over: "facturer" }, T(DAY)), { cardId: ABS }, T(DAY))), "0/11");
+});
+
 test("C01 : une donnée déjà abîmée (la même date deux fois) se lit et se corrige comme une seule", () => {
   let w = missed();
   w = { ...w, clients: w.clients.map(c => ({ ...c, billing: { ...c.billing, sessionsUsed: 10, absences: ["2026-12-18", "2026-12-18"] } })) };

@@ -35,7 +35,7 @@ import { ALERT_LABELS, alertsOf, activeAlertsOf, alertEventText, isAlertKind, ph
 import { invitedPhone } from "./reach.js";
 import { cents, payFor, dueCovered, paymentsOfDue, duePaid, paidAhead, dueOnArrival, nextDueAfter, dueDayOf, deMoisOf, restLabel, onDue, shiftDues, withRests, PAY_KINDS } from "./payments.js";
 import { forfaitCounted, renewPlan } from "./forfait.js";
-import { pushPayment, withCount, forfaitMemory, chargeAbsence, releaseAbsence, countSession, waiveSession, tidyMoney, dueItems, payPlan, overLabel, forfaitLabel } from "./charges.js";
+import { pushPayment, withCount, forfaitMemory, forfaitUses, chargeAbsence, releaseAbsence, countSession, waiveSession, tidyMoney, dueItems, payPlan, overLabel, forfaitLabel } from "./charges.js";
 import { recordsOfSets, recordsSentence } from "./records.js";
 import { pauseStart, pausesOf, offIn, breaksOf, MAX_BREAKS, dueSuspended, resumePlanned, nextStartOf, pauseEventText, pauseDateText, resumeEventText } from "./pause.js";
 import { repriseOf } from "./reprise.js";
@@ -2367,7 +2367,8 @@ export const renewForfait = cmd((w, a, now) => {
   if (!intIn(used, 0, 500)) return w;
   const pay = a.payment === undefined || a.payment === null ? null : a.payment;
   if (pay !== null && pay !== "en_attente" && pay !== "paye") return w;
-  const memory = forfaitMemory(b, was ? forfaitCounted(b).absences : [], was ? arr(b.counted) : [], start);
+  const uses = was ? forfaitUses(w, c, plan.choice === "offrir" ? plan.over : 0) : { absences: [], logs: [] };
+  const memory = forfaitMemory(b, uses.absences, uses.logs, start);
   let n = setClient(w, c.id, x => {
     /** @type {import("../lib/types.js").Billing} */
     const nb = { ...(x.billing || { payments: [] }), formula: "forfait", price, sessionsTotal: total + carry, sessionsUsed: used, start };
