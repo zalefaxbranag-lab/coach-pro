@@ -1,7 +1,9 @@
 // @ts-check
 /* Séances (`…/seances`) : la semaine en un coup d'œil (icône + mot par jour), ce qui vient, le programme (le mot du
    coach sur le programme, l'aperçu de chaque séance avec les charges préparées) et l'historique (détail de chaque
-   séance passée). Un jour sans séance est « Pas faite », en gris : jamais une croix (EQ-18, ED-18). */
+   séance passée). Un jour sans séance est « Pas faite », en gris : jamais une croix (EQ-18, ED-18) ; avant la toute
+   première séance, rien n'était commencé : un jour passé sans séance reste neutre (« Repos ») et le compteur dit ce qui
+   reste possible (EN-14). */
 import { html, useState, Fragment } from "../../lib/html.js";
 import { useWorld, useNow } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
@@ -12,8 +14,10 @@ import { sessionMinutes } from "../../domain/program.js";
 import { Button, Card, Empty, PageHead, ProgressBar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { SessionPreviewSheet, HistorySheet, FreeSheet } from "./sessions-sheets.js";
-import { countRecords, setText, sessionAbout, sessionsDoneText } from "./session-plan.js";
+import { countRecords, setText, sessionAbout, sessionsDoneText, lowerFirst } from "./session-plan.js";
 import { MoveAsk, useMoveFlow } from "./move-entry.js";
+import { FIRST_OFFER_TITLE, FIRST_OFFER_SHORT, firstOfferLine, planCount, versionOf, shortWords, planOn } from "./first-offer.js";
+import { NB } from "./settings-words.js";
 
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../lib/types.js").Program} Program */
@@ -36,16 +40,35 @@ const DAY_STATUS = {
 
 /**
  * Ce qu'affiche un jour de la semaine. Une séance arrêtée en route ou restée ouverte n'est pas « Faite » (EQ-17) :
- * « Arrêtée » ou « Pas finie », même si ses séries comptent.
- * @param {{ status: string, inProgress?: boolean, sick?: boolean, abandoned?: boolean, unfinished?: boolean }} d
+ * « Arrêtée » ou « Pas finie », même si ses séries comptent. Avant la toute première séance (agenda : `before`), rien
+ * n'était commencé : un jour passé sans séance est un repos, jamais « Pas faite » (EN-14).
+ * @param {{ status: string, inProgress?: boolean, sick?: boolean, abandoned?: boolean, unfinished?: boolean, before?: boolean }} d
  * @returns {{ icon: string, word: string, tone: string }}
  */
 export function dayStatus(d) {
   if (d.inProgress) return { icon: "circle-play", word: "En cours", tone: "today" };
+  if (d.before && d.status === "manquee") return DAY_STATUS.repos;
   if (d.sick && d.status !== "faite") return { icon: "heart", word: "Malade", tone: "rest" };
   if (d.status === "faite" && d.unfinished) return { icon: "circle-pause", word: "Pas finie", tone: "rest" };
   if (d.status === "faite" && d.abandoned) return { icon: "circle-pause", word: "Arrêtée", tone: "rest" };
   return DAY_STATUS[/** @type {keyof typeof DAY_STATUS} */ (d.status)] || DAY_STATUS.repos;
+}
+
+/**
+ * Le compteur de la semaine (EN-14). Avant la toute première séance, un jour passé sans séance ne compte pas (`before` :
+ * rien n'était commencé) et la première séance proposée dès aujourd'hui un jour de repos (agenda : `today.first`)
+ * compte : « 0 séance sur 2 possibles ». Sinon, les mots communs à Séances, au Bilan et à Progrès (« 1 séance sur 3 »).
+ * `of` : le total de la barre de progression.
+ * @param {{ kind: string, optional?: boolean, before?: boolean }[]} week @param {number} done @param {boolean} firstToday
+ * @returns {{ text: string, of: number }}
+ */
+export function weekCount(week, done, firstToday) {
+  const planned = week.filter(d => d.kind === "seance" && !d.optional).length;
+  const before = week.filter(d => d.kind === "seance" && !d.optional && d.before).length;
+  if (!before && !firstToday) return { text: planned > 0 || done > 0 ? sessionsDoneText(done, planned) : "", of: planned };
+  const of = Math.max(0, planned - before) + (firstToday ? 1 : 0);
+  if (done > of || of === 0) return { text: done > 0 ? sessionsDoneText(done, 0) : "", of: Math.max(done, of) };
+  return { text: `${E.doneOf(done, of)} ${of > 1 ? "possibles" : "possible"}`, of };
 }
 
 /** @param {{ base: string, mode: 'demo'|'solo' }} props */
@@ -85,11 +108,20 @@ export function SessionsView({ base, mode }) {
   };
 
   const week = ag ? ag.week : [];
-  const planned = week.filter(d => d.kind === "seance" && !d.optional).length;
+  // Première séance proposée dès aujourd'hui, un jour de repos (moteur : `today.first`) : la même phrase qu'Aujourd'hui.
+  const offer = ag && ag.today.first && ag.next ? ag.next : null;
   // Ce qui compte : la règle du Bilan et de Progrès (une séance arrêtée ou laissée ouverte compte dès sa première série ;
   // celle en cours aujourd'hui, pas encore), P2-4.
   const done = week.length ? E.sessionsCounted(days, week[0].date, week[week.length - 1].date, today) : 0;
-  const upcoming = ag ? upcomingOf(ag, today) : [];
+  const count = weekCount(week, done, !!offer);
+  // À venir : la version prévue ce jour-là (découverte, express, séance douce) avec les chiffres du moteur, ceux
+  // d'Aujourd'hui (EN-07) ; la séance entière dit ce qu'elle travaille et sa durée.
+  const upcoming = (ag ? upcomingOf(ag, today) : []).map(u => {
+    const p = planOn(w, me, u, now);
+    return { ...u, plan: p && (p.express || p.mode === "legere") ? p : null, offered: !!offer && u.date === offer.date };
+  });
+  // La séance qui se fera d'abord en version découverte : le programme le dit aussi sous elle (« 40 min » sinon).
+  const discovery = upcoming.find(u => u.plan && u.plan.discovery) || null;
 
   return html`<${Fragment}>
     <div class="scroll">
@@ -105,14 +137,16 @@ export function SessionsView({ base, mode }) {
               <div class="sa-sess-main">
                 <section class="section" aria-labelledby="sa-week-h">
                   <div class="section-head"><h2 class="h3" id="sa-week-h">Cette semaine</h2>
-                    <span class="small muted tnum">${planned > 0 || done > 0 ? sessionsDoneText(done, planned) : ""}</span></div>
+                    <span class="small muted tnum">${count.text}</span></div>
                   <${Card} class="sa-weekcard">
                     <div class="sa-week" role="list" aria-label="Jours de la semaine">
                       ${week.map(d => {
                         const st = dayStatus(d);
                         const isToday = d.date === today;
-                        const can = d.status === "faite" ? !!histOf(d) : !!d.sessionId;
-                        const label = `${cap(dayName(weekday(d.date)))} ${Number(d.date.slice(8))}${isToday ? ", aujourd'hui" : ""} : ${st.word}${d.name ? `, ${d.name}` : ""}`;
+                        // Jour d'avant la première séance : un repos, rien à ouvrir.
+                        const can = d.status === "faite" ? !!histOf(d) : !!d.sessionId && !d.before;
+                        const what = d.before ? "" : isToday && offer ? `, ${FIRST_OFFER_SHORT}` : d.name ? `, ${d.name}` : "";
+                        const label = `${cap(dayName(weekday(d.date)))} ${Number(d.date.slice(8))}${isToday ? ", aujourd'hui" : ""} : ${st.word}${what}`;
                         return html`<div role="listitem" key=${d.date} class="sa-wd-cell">
                           <button type="button" class=${cx("sa-wd", st.tone, isToday && "today")} disabled=${!can} aria-label=${label}
                               onClick=${() => openDay(d)}>
@@ -124,7 +158,8 @@ export function SessionsView({ base, mode }) {
                         </div>`;
                       })}
                     </div>
-                    ${planned > 0 && html`<div class="sa-week-bar"><${ProgressBar} value=${done / planned} tone="ok" label="Séances faites cette semaine" /></div>`}
+                    ${offer && html`<p class="small sa-p sa-week-offer"><${Icon} name="bed" size=${16} /><span><b>${FIRST_OFFER_TITLE}.</b> ${firstOfferLine(offer.date, today)}</span></p>`}
+                    ${count.of > 0 && html`<div class="sa-week-bar"><${ProgressBar} value=${Math.min(1, done / count.of)} tone="ok" label="Séances faites cette semaine" /></div>`}
                   <//>
                 </section>
 
@@ -134,14 +169,19 @@ export function SessionsView({ base, mode }) {
                     ? html`<div class="list">
                         ${upcoming.map(u => {
                           // Ce que la séance travaille et sa durée (« Corps entier · 40 min ») : « Séance B » ne dit rien (ED-26).
-                          // Version express : la durée du programme serait fausse, on ne dit que « version express ».
-                          const about = u.express ? "" : sessionAbout(program && Array.isArray(program.sessions) ? program.sessions.find(s => s && s.id === u.sessionId) : null);
+                          // Version découverte, express ou douce : ses chiffres à elle, ceux d'Aujourd'hui (« 20 min · 3 exercices
+                          // + échauffement »), jamais la durée de la séance entière.
+                          const about = u.plan ? `${lowerFirst(versionOf(u.plan))} · ${planCount(u.plan)}`
+                            : u.express ? (u.discovery ? "version découverte" : "version express")
+                            : sessionAbout(program && Array.isArray(program.sessions) ? program.sessions.find(s => s && s.id === u.sessionId) : null);
+                          // Proposée dès aujourd'hui (première séance) : elle s'ouvre comme sur Aujourd'hui.
+                          const now_ = u.date === today || u.offered;
                           return html`<button type="button" class="row" key=${u.date}
-                            onClick=${() => (u.date === today ? nav.go(`${base}/seance/aujourdhui`) : setPreview({ id: u.sessionId, date: u.date }))}>
-                          <span class=${cx("tile", u.date === today ? "" : "neutral")} aria-hidden="true"><${Icon} name=${u.date === today ? "play" : "calendar"} /></span>
+                            onClick=${() => (now_ ? nav.go(`${base}/seance/aujourdhui`) : setPreview({ id: u.sessionId, date: u.date }))}>
+                          <span class=${cx("tile", now_ ? "" : "neutral")} aria-hidden="true"><${Icon} name=${now_ ? "play" : "calendar"} /></span>
                           <span class="grow stack" style="--gap:2px">
                             <span class="title clamp1">${u.name}</span>
-                            <span class="subline">${cap(fmtDayRel(u.date, today))}${about ? ` · ${about}` : ""}${u.discovery ? " · version découverte" : u.express ? " · version express" : ""}${u.optional ? " · si tu en as envie" : ""}</span>
+                            <span class="subline">${cap(fmtDayRel(u.date, today))}${about ? ` · ${about}` : ""}${u.optional ? " · si tu en as envie" : ""}${u.offered ? " · possible dès aujourd'hui" : ""}</span>
                           </span>
                           <${Icon} name="chevron-right" class="chev" />
                         </button>`;
@@ -165,6 +205,7 @@ export function SessionsView({ base, mode }) {
                         <span class="grow stack" style="--gap:2px">
                           <span class="title clamp1">${s.name}</span>
                           <span class="subline">${[s.focus, mins ? `${mins} min` : "", plural(n, "exercice")].filter(Boolean).join(" · ")}</span>
+                          ${discovery && discovery.sessionId === s.id && html`<span class="subline">La première fois${NB}: ${shortWords(discovery.plan)}</span>`}
                         </span>
                         <${Icon} name="chevron-right" class="chev" />
                       </button>`;
@@ -259,7 +300,12 @@ function upcomingOf(ag, today) {
     if (d.status === "faite" || d.status === "manquee") continue;
     out.push({ date: d.date, sessionId: d.sessionId, name: d.name || "Séance", express: d.express, discovery: d.discovery, optional: d.optional });
   }
-  if (ag.next && !out.some(u => u.date === ag.next?.date)) out.push({ date: ag.next.date, sessionId: ag.next.sessionId, name: ag.next.name });
+  const nx = ag.next;
+  if (nx && !out.some(u => u.date === nx.date)) {
+    // Semaine suivante : sa version (découverte, express) vient de l'agenda complet.
+    const d = ag.days.find(x => x.date === nx.date);
+    out.push({ date: nx.date, sessionId: nx.sessionId, name: nx.name, express: !!(d && d.express), discovery: !!(d && d.discovery) });
+  }
   return out.slice(0, 5);
 }
 

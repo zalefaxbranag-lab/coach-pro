@@ -8,7 +8,7 @@ import { HEALTH_IDS, UNSURE } from "../../src/domain/health.js";
 import { tsAt } from "../../src/lib/dates.js";
 import { draftFrom, joinStepFor, DRAFT_DAYS } from "../../src/views/student/join-draft.js";
 import { installWay } from "../../src/views/student/install-help.js";
-import { textZoom, TEXT_SCALE, TEXT_MIN_WIDTH } from "../../src/ui/theme.js";
+import { textZoom, readZoom, TEXT_SCALE, TEXT_MIN_WIDTH } from "../../src/ui/theme.js";
 import { textSizeNote } from "../../src/views/student/settings-words.js";
 import { decodeInvite, inviteWorld, inviteOf, inviteId, isLinkApp, keepPath, NO_TEMPLATE } from "../../src/views/shared/invite-link.js";
 import { joinWorld } from "../../src/views/student/onboarding.js";
@@ -90,24 +90,30 @@ test("taille du texte : l'agrandissement choisi, jamais une mise en page plus é
   assert.equal(textZoom("grande", 0), TEXT_SCALE.grande, "largeur inconnue : la taille choisie");
 });
 
-test("taille du texte : l'aide dit ce qui se passe vraiment sur un écran étroit (P2-6)", () => {
+test("taille du texte : l'aide dit ce qui se passe vraiment sur un écran étroit (P2-6, EN-18)", () => {
   assert.equal(textSizeNote("normale", 320), "");
   assert.equal(textSizeNote("tres-grande", 430), "");
   assert.equal(textSizeNote("tres-grande", 393), "", "1,22 au lieu de 1,25 : rien qui se voie");
-  // iPhone SE : le texte ne grandit pas, l'aide ne dit plus « grandit un peu moins ».
+  // iPhone SE : l'écran garde sa taille, mais les textes à lire grandissent (jamais « rien ne change »).
   const se = textSizeNote("tres-grande", 320);
-  assert.match(se, /trop étroit pour agrandir le texte\u00a0: il garde sa taille/);
-  assert.doesNotMatch(se, /grandit/);
-  assert.match(textSizeNote("grande", 320), /garde sa taille/);
-  assert.match(textSizeNote("tres-grande", 360), /grandit autant qu'avec «\u00a0Grande\u00a0», pas plus/);
-  assert.match(textSizeNote("tres-grande", 340), /grandit moins/);
-  for (const w of [300, 320, 340, 360, 375, 390, 430]) {
-    for (const pref of ["grande", "tres-grande"]) {
-      const t = textSizeNote(pref, w);
-      const z = textZoom(pref, w);
-      if (z === 1) assert.doesNotMatch(t, /grandit/, `${pref} à ${w} px : le texte ne grandit pas, l'aide ne le dit pas`);
-      else assert.doesNotMatch(t, /garde sa taille/, `${pref} à ${w} px : le texte grandit (${z})`);
-    }
+  assert.match(se, /les textes à lire \(consignes, fiches, cartes\) grandissent\u00a0; les titres, les boutons et les menus gardent leur taille/);
+  assert.equal(textSizeNote("grande", 320), se);
+  assert.match(textSizeNote("tres-grande", 360), /les textes à lire grandissent comme demandé\u00a0; le reste grandit un peu moins/);
+  assert.match(textSizeNote("tres-grande", 340), /grandit un peu moins/);
+});
+
+test("taille du texte à 320 px : les textes à lire prennent la taille choisie, l'écran entier ne rétrécit jamais (EN-18)", () => {
+  // Ce qui manque à l'écran pour atteindre la taille choisie : les textes à lire le prennent en plus (--read-zoom).
+  assert.equal(readZoom("normale", 320), 1);
+  assert.equal(readZoom("grande", 320), TEXT_SCALE.grande, "iPhone SE : « Grande » agrandit les textes à lire");
+  assert.equal(readZoom("tres-grande", 320), TEXT_SCALE["tres-grande"], "iPhone SE : « Très grande » plus encore");
+  assert.ok(readZoom("tres-grande", 320) > readZoom("grande", 320), "deux tailles, deux effets");
+  assert.equal(readZoom("grande", 390), 1, "iPhone 13 : tout l'écran grandit déjà");
+  assert.equal(readZoom("tres-grande", 430), 1);
+  assert.equal(readZoom("grande", 0), 1, "largeur inconnue : l'écran entier");
+  for (const [pref, width] of [["grande", 300], ["grande", 320], ["grande", 340], ["tres-grande", 320], ["tres-grande", 340], ["tres-grande", 360], ["tres-grande", 375], ["tres-grande", 390]]) {
+    const total = textZoom(pref, width) * readZoom(pref, width);
+    assert.ok(Math.abs(total - TEXT_SCALE[/** @type {'grande'} */ (pref)]) <= 0.02, `${pref} à ${width} px : textes à lire à ${total}`);
   }
 });
 

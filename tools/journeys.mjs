@@ -2590,7 +2590,7 @@ J("E43", "élève", "Retour après trois jours sans rien (nouvelle élève) : la
     }, s.base);
     ok(/^Séance A \(découverte\)$/.test(first), `première séance : « ${first} »`);
   });
-  await s.step("trois jours plus tard (horloge avancée) : la séance A, toujours en découverte, jamais « pause » ni express ; Séances : « Pas faite » en gris, jamais « Manquée »", async () => {
+  await s.step("trois jours plus tard (horloge avancée) : la séance A, toujours en découverte, jamais « pause » ni express ; Séances : jamais « Manquée », ni « Pas faite » avant la toute première séance", async () => {
     await s.idle();
     const now = await s.page.evaluate(() => Date.now());
     await s.page.clock.setSystemTime(new Date(now + 3 * 86400000));
@@ -2604,7 +2604,7 @@ J("E43", "élève", "Retour après trois jours sans rien (nouvelle élève) : la
       const now = Date.now();
       const plan = E.todayFor(w, w.me.clientId, now);
       const ag = E.agendaFor(w, w.me.clientId, now);
-      return { name: plan && plan.name, discovery: !!(plan && plan.discovery), why: plan ? plan.why : "", events: ag ? ag.events.map(e => e.kind) : [], missed: ag ? ag.week.filter(d => d.status === "manquee").length : 0 };
+      return { name: plan && plan.name, discovery: !!(plan && plan.discovery), why: plan ? plan.why : "", events: ag ? ag.events.map(e => e.kind) : [], missed: ag ? ag.week.filter(d => d.status === "manquee" && !d.before).length : 0 };
     }, s.base);
     ok(p.name === "Séance A" && p.discovery && !/pause|raté/.test(p.why) && p.events.length === 0, `séance proposée : ${JSON.stringify(p)}`);
     await s.notSee(/express|Tu as fait une pause/i, "reprise express proposée à une élève qui n'a pas encore commencé");
@@ -2612,7 +2612,9 @@ J("E43", "élève", "Retour après trois jours sans rien (nouvelle élève) : la
     await s.see(/À venir/);
     await s.see(/version découverte/);
     await s.notSee(/Manquée/, "« Manquée » dans la semaine");
+    // Avant la toute première séance, un jour passé sans séance reste neutre (EN-14) : « Pas faite » seulement après.
     if (p.missed > 0) await s.see(/Pas faite/);
+    else await s.notSee(/Pas faite/, "« Pas faite » avant la toute première séance");
     await s.notSee(/version express/, "« version express » dans À venir");
     await s.shot("retour");
   });
@@ -5029,7 +5031,8 @@ J("E56", "élève", "Téléphone d'élève invitée : « Pas possible aujourd'hu
     const box = r.getByRole("textbox", { name: "Message pour Léa" });
     let msg = "";
     for (let i = 0; i < 20 && !msg; i++) { msg = ((await box.inputValue().catch(() => "")) || "").replace(/[\u00a0\u202f]/g, " "); if (!msg) await s.page.waitForTimeout(150); }
-    ok(/^Bonjour Léa, c'est Nadia\. J'ai changé le jour de ma séance \(Séance [A-Z]\) : je la ferai .+ au lieu d'aujourd'hui\.$/.test(msg), `message : « ${msg} »`);
+    // Dates en clair (EN-19) : le message reste vrai s'il part plus tard (« mardi 22 décembre au lieu de lundi 21 décembre »).
+    ok(/^Bonjour Léa, c'est Nadia\. J'ai changé le jour de ma séance \(Séance [A-Z]\) : je la ferai [a-z]+ \d{1,2}(?:er)? [a-zéû]+ au lieu de [a-z]+ \d{1,2}(?:er)? [a-zéû]+\.$/.test(msg), `message : « ${msg} »`);
     const hrefs = await r.locator("a").evaluateAll(as => as.map(a => a.getAttribute("href") || ""));
     ok(hrefs.some(h => h.startsWith("sms:")) && hrefs.some(h => h.startsWith("https://wa.me/")), `liens : ${JSON.stringify(hrefs)}`);
     ok(hrefs.every(h => !h.startsWith("sms:") || decodeURIComponent(h).includes("J'ai changé le jour de ma séance")), "le SMS ne reprend pas le message");

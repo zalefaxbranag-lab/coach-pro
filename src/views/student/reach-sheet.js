@@ -32,10 +32,12 @@ export function ReachButtons({ coach, text }) {
 }
 
 /**
- * Feuille « Prévenir {coach} » : le message (modifiable), SMS, WhatsApp, « Copier ».
- * @param {{ open: boolean, coach: string, text: string, onClose: () => void, title?: string, lead?: string }} p
+ * Feuille « Prévenir {coach} » : le message (modifiable), SMS, WhatsApp, « Copier ». `back` : un geste de plus dans le
+ * pied de la feuille, toujours visible (après un déplacement : « Finalement, je la fais aujourd'hui », EN-13).
+ * @param {{ open: boolean, coach: string, text: string, onClose: () => void, title?: string, lead?: string,
+ *   back?: { label: string, onClick: () => void }|null }} p
  */
-export function ReachSheet({ open, coach, text, onClose, title, lead }) {
+export function ReachSheet({ open, coach, text, onClose, title, lead, back = null }) {
   const toast = useToast();
   const [msg, setMsg] = useState(text);
   // Chaque ouverture repart du message prévu (une feuille rouverte pour un autre message ne garde pas l'ancien).
@@ -51,7 +53,7 @@ export function ReachSheet({ open, coach, text, onClose, title, lead }) {
     }
   };
   return html`<${Sheet} open=${open} onClose=${onClose} title=${title || `Prévenir ${coach}`}
-      footer=${html`<${Button} kind="secondary" block onClick=${onClose}>Fermer<//>`}>
+      footer=${html`${back && html`<${Button} kind="ghost" block icon="rotate-ccw" onClick=${back.onClick}>${back.label}<//>`}<${Button} kind="secondary" block onClick=${onClose}>Fermer<//>`}>
     <div class="stack sb-reach-sheet" style="--gap:12px">
       <p class="small sub" style="margin:0">${lead || `Cette app n'envoie rien à ${coach} depuis ce téléphone. Envoie-lui ce message toi-même : tu choisis ${coach} dans tes contacts.`}</p>
       <${TextArea} value=${msg} onInput=${setMsg} rows=${4} maxLength=${1000} label=${`Message pour ${coach}`} />

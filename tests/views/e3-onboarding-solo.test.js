@@ -14,6 +14,7 @@ import {
 } from "../../src/views/student/onboarding-solo.js";
 import { getExercise } from "../../src/domain/exercises.js";
 import { firstSession } from "../../src/views/student/onboarding.js";
+import { firstOfferLine } from "../../src/views/student/first-offer.js";
 
 const TZ = "Europe/Paris";
 const NOW = tsAt("2026-12-20", 10, 0, TZ);
@@ -332,8 +333,12 @@ test("aperçu de l'accueil solo : première séance vraie (jamais « Aujourd'hui
   assert.ok(f);
   if (ag && ag.today.kind === "seance") {
     assert.equal(f?.today, true);
-    // Facultative aujourd'hui : la même phrase que l'écran « Aujourd'hui » (sinon rien de plus à dire).
-    assert.equal(f?.why, ag.today.optional ? ag.today.why : "");
+    // Première séance proposée un jour de repos : la même phrase qu'Aujourd'hui et Séances (sinon rien de plus à dire).
+    assert.equal(f?.why, ag.today.first && ag.next ? firstOfferLine(ag.next.date, ag.date) : "");
+    // Version découverte (Essentiel) : les chiffres d'Aujourd'hui, jamais ceux de la séance entière (EN-07).
+    const plan = E.todayFor(w, "moi", sunday);
+    assert.equal(f?.minutes, plan?.minutes);
+    if (plan?.discovery) assert.match(f?.count || "", /^20 min · \d+ exercices? \+ échauffement$/);
   } else {
     assert.equal(f?.why, "");
     assert.equal(f?.today, false);

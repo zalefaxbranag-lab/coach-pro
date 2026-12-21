@@ -119,7 +119,7 @@ test("fil de l'élève : annonces sans jargon (« RPE 7 » → « effort 7/10 »
   assert.equal(plainEvent(undefined), "");
 });
 
-test("accueil de l'invité : sa première séance est annoncée avant l'arrivée (rien n'est prévu tant qu'il n'est pas arrivé)", () => {
+test("accueil de l'invité : sa première séance est annoncée avant l'arrivée (rien n'est prévu tant qu'il n'est pas arrivé)", async () => {
   const { w, id, client } = named;
   const before = firstSession(w, client, NOW);
   assert.ok(before, "séance annoncée à la dernière étape de l'accueil");
@@ -127,11 +127,17 @@ test("accueil de l'invité : sa première séance est annoncée avant l'arrivée
   const after = firstSession(j, /** @type {any} */ (j.clients.find(c => c.id === id)), NOW);
   assert.deepEqual(before, after, "la même que l'accueil montrera ensuite");
   // Dimanche 20 décembre : la première séance du programme Haut / Bas est prévue demain, et possible dès aujourd'hui
-  // (nouvel élève) ; l'accueil le dit avec la phrase du moteur, celle de l'écran « Aujourd'hui ».
+  // (nouvel élève) ; l'accueil le dit avec la phrase d'Aujourd'hui et de Séances (first-offer.js, EN-06).
   assert.equal(before?.today, true);
   assert.equal(before?.rel, "aujourd'hui");
   assert.equal(before?.name, "Haut A");
-  assert.equal(before?.why, "Prévue demain, mais tu peux la faire dès aujourd'hui.");
+  assert.equal(before?.why, "Ta première séance est prévue demain\u00a0; tu peux aussi la faire maintenant.");
+  // Les chiffres de la séance que le moteur construira ce jour-là (EN-07) : ceux d'Aujourd'hui.
+  const E = await import("../../src/engine/index.js");
+  const plan = E.todayFor(j, id, NOW);
+  assert.ok(plan && plan.sessionId && after);
+  assert.equal(after?.minutes, plan?.minutes);
+  assert.equal(after?.exercises, plan?.items.length);
   assert.equal(w.clients.find(c => c.id === id)?.invite?.joinedAt, undefined, "aperçu seulement : le monde n'a pas changé");
 });
 
