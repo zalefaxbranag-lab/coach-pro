@@ -102,6 +102,32 @@ test("CR-03 : un message ordinaire du coach ferme bien la question (rien d'autre
   assert.ok(!E.queue(v, t).some(c => c.clientId === "ines" && c.type === "question"));
 });
 
+test("CR-03 : « Féliciter », « Relancer » (carte de la file) envoient le mot sans fermer une question de l'élève", () => {
+  const t0 = NOW + 60000;
+  const cases = [
+    { client: "karim", card: "c-bravo-pr-karim-2026-12-20", action: "feliciter", kind: "felicitations" },
+    { client: "thomas", card: "c-act-pay-pay_thomas_2026-12-09", action: "relancer", kind: "relance" },
+  ];
+  for (const k of cases) {
+    const asked = E.sendMessage(W, { clientId: k.client, from: "eleve", kind: "texte", text: "Je peux faire ma séance de jeudi vendredi ?" }, t0);
+    const open = E.unansweredOf(asked, k.client, t0).map(m => m.id);
+    assert.equal(open.length, 1, `${k.client} a écrit`);
+    assert.ok(E.queue(asked, t0, { all: true }).some(c => c.id === k.card), `carte ${k.card} dans la file`);
+    const t = t0 + 60000;
+    const v = E.resolveCard(asked, k.card, k.action, t);
+    assert.notEqual(v, asked, `${k.action} sans effet`);
+    const sent = v.messages.filter(m => m.clientId === k.client && m.from === "coach" && m.at === t);
+    assert.equal(sent.length, 1, "un seul mot envoyé");
+    assert.equal(/** @type {any} */ (sent[0]).card, k.kind);
+    assert.deepEqual(E.unansweredOf(v, k.client, t).map(m => m.id), open, `${k.action} ferme la question de ${k.client}`);
+    assert.ok(E.queue(v, t).some(c => c.clientId === k.client && c.type === "question"), `la carte « ${k.client} t'a écrit » disparaît après ${k.action}`);
+  }
+  assert.equal(E.answersStudent(/** @type {any} */ ({ from: "coach", kind: "texte", text: "Bravo", card: "felicitations" })), false);
+  // Un champ inconnu ou venu de l'élève n'est pas gardé.
+  const odd = E.sendMessage(W, { clientId: "karim", from: "eleve", kind: "texte", text: "Salut", card: "relance" }, t0);
+  assert.equal(/** @type {any} */ (odd.messages[odd.messages.length - 1]).card, undefined);
+});
+
 /* ---------------- CR-07 : semaine allégée en date absolue ---------------- */
 
 test("CR-07 : titres et phrases d'une semaine allégée d'après sa semaine (data.week)", () => {

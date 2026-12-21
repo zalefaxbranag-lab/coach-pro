@@ -167,7 +167,7 @@ export function clientState(world, clientId, now) {
  * fermer la question en validant le bilan, le parcours des bilans y répond à part, dans le même envoi.
  * @param {import("../lib/types.js").Message|null|undefined} m
  */
-export const answersStudent = m => !!m && m.from === "coach" && !m.broadcast && !(m.ref && m.ref.type === "bilan");
+export const answersStudent = m => !!m && m.from === "coach" && !m.broadcast && !m.card && !(m.ref && m.ref.type === "bilan");
 
 /**
  * Messages de l'élève qui attendent une réponse, comme la carte « Question » de la file (queue.js) : après le dernier

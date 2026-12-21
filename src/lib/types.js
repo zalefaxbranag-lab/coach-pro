@@ -129,9 +129,10 @@
 /** @typedef {{ id:string, clientId:string, from:'coach'|'eleve'|'app', at:number,
  *   kind:'texte'|'vocal'|'photo'|'evenement'|'reaction', text?:string, blobId?:string, sec?:number,
  *   ref?:{type:'seance'|'serie'|'bilan'|'alerte', id:string, label:string}, ai?:boolean, seenAt?:number,
- *   toCoach?:boolean, replyTo?:string, broadcast?:boolean,
+ *   toCoach?:boolean, replyTo?:string, broadcast?:boolean, card?:'relance'|'felicitations',
  *   move?:{from:string, to:string, sessionId:string, by:'eleve'|'coach'} }} Message
  * replyTo : message visé par une réaction ; broadcast : envoi groupé du coach (ne vaut pas réponse à une question) ;
+ * card : mot proposé par une carte de la file (relance, félicitations), qui ne vaut pas réponse à une question non plus ;
  * move : événement « séance déplacée » (jour d'origine, jour d'arrivée), pour fusionner les déplacements faits à la suite. */
 /** Bilan hebdomadaire */
 /** @typedef {{ id:string, clientId:string, week:string, metrics:CheckinMetrics,

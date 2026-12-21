@@ -1007,6 +1007,8 @@ export const sendMessage = cmd((w, a, now) => {
   if (ref) m.ref = ref;
   if (a.ai === true && a.from === "coach") m.ai = true;
   if (a.toCoach === true && a.from === "eleve") m.toCoach = true;
+  // Relance, félicitations proposées par la file : le message part, mais une question de l'élève reste ouverte.
+  if (a.from === "coach" && (a.card === "relance" || a.card === "felicitations")) m.card = a.card;
   return addMessage(w, m, now);
 });
 
@@ -2280,8 +2282,12 @@ export function resolveCard(world, cardId, actionId, now, payload) {
     const p = payload && typeof payload === "object" ? payload : {};
     const done = (/** @type {World} */ w) => setCardState({ ...w, cards: w.cards || {} }, card.id, { done: now });
     const ref = card.ref || {};
-    /** Message du coach (texte ou vocal) ; brouillon si demandé. @param {boolean} useDraft */
-    const say = (w, useDraft) => {
+    /**
+     * Message du coach (texte ou vocal) ; brouillon si demandé. `card` : relance ou félicitations proposées par la carte
+     * (ne vaut pas réponse à une question de l'élève, comme une réponse de bilan).
+     * @param {World} w @param {boolean} useDraft @param {'relance'|'felicitations'} [cardKind]
+     */
+    const say = (w, useDraft, cardKind) => {
       const text = typeof p.text === "string" && p.text.trim() ? p.text : useDraft ? draftFor(world, card, now) : "";
       /** @type {any} */
       const args = { clientId: card.clientId, from: "coach", ai: p.ai === true };
@@ -2289,6 +2295,7 @@ export function resolveCard(world, cardId, actionId, now, payload) {
       else Object.assign(args, { kind: "texte", text });
       if (card.type === "securite") args.ref = { type: "alerte", id: ref.alertId || card.id.slice(0, 80), label: card.title.slice(0, 80) };
       if (card.type === "bilan" && ref.checkinId) args.ref = { type: "bilan", id: ref.checkinId, label: "Bilan" };
+      if (cardKind) args.card = cardKind;
       return sendMessage(w, args, now);
     };
     switch (actionId) {
@@ -2303,7 +2310,7 @@ export function resolveCard(world, cardId, actionId, now, payload) {
       }
       case "relancer":
       case "feliciter": {
-        const w = say(world, true);
+        const w = say(world, true, actionId === "relancer" ? "relance" : "felicitations");
         return w === world ? world : done(w);
       }
       case "vu": {

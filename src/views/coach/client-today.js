@@ -8,7 +8,7 @@ import { fmtTime, fmtAgo, fmtDuration, dayShort, weekday, fmtShort, fmtDayRel, t
 import { kg as fmtKg, num, plural, eur } from "../../lib/format.js";
 import {
   todayFor, sessionInProgress, daysOf, tzOf, agendaFor, receiptsFor, undoDecision, dayWord, weightSeries, doneOf, clientOf, nutritionModeOf,
-  programFor, todayOf, logSessionForClient, painAnswered, activeMinutes, moveOptions, aJour, deJour, firstSessionPreview, plannedWord,
+  programFor, todayOf, logSessionForClient, painAnswered, activeMinutes, moveOptions, aJour, deJour, firstSessionPreview, plannedWord, decisionTitle,
 } from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
 import { zoneLabel } from "../../domain/zones.js";
@@ -491,7 +491,7 @@ export function WeekSection({ w, client, now }) {
   /** @param {import("../../lib/types.js").Decision} d */
   const undo = d => {
     const t = Date.now();
-    const token = store.update(`Annuler : ${d.title}`, x => undoDecision(x, { decisionId: d.id, by: "coach" }, t));
+    const token = store.update(`Annuler : ${decisionTitle(d)}`, x => undoDecision(x, { decisionId: d.id, by: "coach" }, t));
     if (!token) { toast("Cette décision ne peut plus être annulée.", { tone: "danger" }); return; }
     haptic("success");
     toast("Décision annulée : l'agenda est revenu comme avant.", { tone: "ok", undo: () => store.revert(token) });
@@ -549,13 +549,13 @@ export function WeekSection({ w, client, now }) {
         ${receipts.map(r => html`<li key=${r.decision.id} class=${`row ca-receipt${r.decision.status === "annulee" ? " off" : ""}`}>
           <span class=${`tile ${r.decision.status === "annulee" ? "neutral" : ""}`} aria-hidden="true"><${Icon} name=${decIcon(r.decision.kind)} /></span>
           <span class="grow stack" style="--gap:2px">
-            <span class="title ca-dec-title">${r.decision.title}</span>
+            <span class="title ca-dec-title">${decisionTitle(r.decision)}</span>
             <span class="subline clamp3 wrap-any">${asSeenBy(r.text, client.firstName)}</span>
             <span class="xs muted">${r.decision.rule ? `${r.decision.rule} · ` : ""}${fmtAgo(r.decision.at, now)}</span>
             ${(r.canUndo || r.decision.status === "annulee") && html`<span class="ca-decrow-foot">
               ${r.decision.status === "annulee" ? html`<${Status} tone="neutral" icon="undo-2" label="Annulée" />` : html`<span></span>`}
               ${r.canUndo && html`<button type="button" class="btn ghost ca-tap ca-undo" onClick=${() => undo(r.decision)}
-                aria-label=${`Annuler : ${r.decision.title}`}><${Icon} name="undo-2" />Annuler</button>`}
+                aria-label=${`Annuler : ${decisionTitle(r.decision)}`}><${Icon} name="undo-2" />Annuler</button>`}
             </span>`}
           </span>
         </li>`)}
