@@ -170,7 +170,7 @@ button.sb-pill::after { content: ""; position: absolute; inset: -9px -4px; }
 .sb-forward { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 10px 10px 10px 12px; border-radius: 14px; background: var(--accent-soft); }
 .sb-suggest-box { display: flex; flex-direction: column; gap: 10px; margin: 16px 0 4px; }
 .sb-suggest-box .chips { flex-wrap: wrap; overflow: visible; }
-.sb-suggest-box .chip { white-space: normal; height: auto; min-height: 36px; padding: 8px 14px; text-align: left; line-height: 1.3; }
+.sb-suggest-box .chip { flex: 0 1 auto; max-width: 100%; white-space: normal; height: auto; min-height: 36px; padding: 8px 14px; text-align: left; line-height: 1.3; }
 
 /* ---------- Bilan de la semaine ---------- */
 .sb-wk-head { display: flex; flex-direction: column; gap: 6px; margin: 10px 4px 2px; }

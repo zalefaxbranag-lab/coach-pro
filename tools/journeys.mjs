@@ -136,6 +136,16 @@ function auditInPage(src) {
     if (!b.width || !b.height) continue;
     if ((b.right > vw + 1 || b.left < -1) && !clippedBy(el)) out.overflow.push(`${desc(el)} sort de l'écran (${Math.round(b.left)}→${Math.round(b.right)})`);
   }
+  // Un bouton plus large que la page qui défile de haut en bas : coupé au bord, sans rien pour le voir. (Une rangée qui
+  // défile de côté est faite pour ça.)
+  for (const el of root.querySelectorAll("button, a[href], [role=button], input:not([type=hidden]), select, textarea")) {
+    const page = el.closest(".scroll, .sheet-body, .page"), b = el.getBoundingClientRect();
+    if (!page || !b.width || !b.height || !vis(el) || el.closest(".sr-only")) continue;
+    let row = false;
+    for (let p = el.parentElement; p && p !== page; p = p.parentElement) if (p.scrollWidth > p.clientWidth + 1 && getComputedStyle(p).overflowX !== "visible") { row = true; break; }
+    const pr = page.getBoundingClientRect();
+    if (!row && (b.right > pr.right + 1 || b.left < pr.left - 1)) out.overflow.push(`${desc(el)} coupé au bord de la page (${Math.round(b.left)}→${Math.round(b.right)} dans ${Math.round(pr.left)}→${Math.round(pr.right)})`);
+  }
   const text = root.innerText || "";
   for (const line of text.split("\n")) if (SUSP.test(line)) out.suspicious.push(line.trim().slice(0, 140));
   out.crash = /Un souci sur cet écran/.test(text) || !!document.querySelector(".crash");

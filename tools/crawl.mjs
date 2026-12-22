@@ -1,6 +1,6 @@
 // Robot de parcours : ouvre chaque écran de la démo (accueil, coach, élève, solo, présentation, invitation), en
 // iPhone (393×852) et en grand écran (1440×900), clair et sombre. Relève les erreurs JavaScript, les débordements
-// horizontaux, les textes suspects (undefined, NaN…), les cibles trop petites, les textes tronqués dans les boutons,
+// horizontaux (aussi sur le plus petit iPhone, et avec la plus grande taille de texte), les textes suspects (undefined, NaN…), les cibles trop petites, les textes tronqués dans les boutons,
 // les zones de tap agrandies qui prendraient le tap d'un autre contrôle,
 // puis (iPhone clair) clique chaque bouton sûr de chaque écran en repartant de la démo de départ.
 // L'IA est coupée (le relais est bloqué) : ce sont les replis locaux qui tournent.
@@ -37,6 +37,9 @@ const CONTEXTS = QUICK
     { name: "iphone-sombre", ...IPHONE, colorScheme: "dark" },
     { name: "ecran-clair", ...DESKTOP, colorScheme: "light" },
     { name: "ecran-sombre", ...DESKTOP, colorScheme: "dark" },
+    // Le plus petit téléphone, et l'élève qui a choisi « Très grande » dans Moi → Affichage : les écrans, sans les clics.
+    { name: "se-clair", ...IPHONE, viewport: { width: 320, height: 568 }, colorScheme: "light" },
+    { name: "iphone-tres-grand-texte", ...IPHONE, colorScheme: "light", textSize: "tres-grande" },
   ];
 const SKIP_LABEL = /quitter la démo|repartir de zéro|supprimer|effacer|réinitialiser|se déconnecter|tout oublier|retirer l'accès|mettre fin/i;
 const SUSPICIOUS = /\bundefined\b|\bNaN\b|\[object Object\]|\bInfinity\b|\bnull\b|PROVISOIRE|\bTODO\b|lorem ipsum|\{\{|\$\{/;
@@ -87,6 +90,14 @@ async function audit(page) {
       if (!vis(el) || el.closest(".sr-only")) continue;
       // Un tap sur la partie visible d'un contrôle doit lui revenir, jamais à la zone agrandie (pseudo-élément) d'un voisin.
       const rr = el.getBoundingClientRect();
+      // Un bouton plus large que la page qui défile de haut en bas : son texte est coupé au bord, sans rien pour le voir.
+      // (Une rangée qui défile de côté, elle, est faite pour ça.)
+      const page = el.closest(".scroll, .sheet-body, .page"), row = [];
+      for (let p = el.parentElement; p && p !== page; p = p.parentElement) if (p.scrollWidth > p.clientWidth + 1 && getComputedStyle(p).overflowX !== "visible") row.push(p);
+      if (page && !row.length && rr.width && rr.height) {
+        const pr = page.getBoundingClientRect();
+        if (rr.right > pr.right + 1 || rr.left < pr.left - 1) out.overflow.push(`${desc(el)} coupé au bord de la page (${Math.round(rr.left)}→${Math.round(rr.right)} dans ${Math.round(pr.left)}→${Math.round(pr.right)})`);
+      }
       // parties du contrôle réellement visibles : hors des conteneurs qui le coupent (défilement), rien à vérifier
       const clips = [];
       for (let p = el.parentElement; p && p !== document.documentElement; p = p.parentElement) {
@@ -211,10 +222,11 @@ async function clickAll(page, route, rec) {
 }
 
 for (const ctxDef of CONTEXTS) {
-  const { name, ...ctxOpts } = ctxDef;
+  const { name, textSize = "", ...ctxOpts } = /** @type {any} */ (ctxDef);
   const ctx = await browser.newContext({ ...ctxOpts, locale: "fr-FR", timezoneId: "Europe/Paris", permissions: ["microphone"] });
   await ctx.route(/supabase\.co|anthropic\.com/, r => r.abort());
   if (AT) await ctx.clock.install({ time: new Date(AT) });
+  if (textSize) await ctx.addInitScript(v => { try { localStorage.setItem("elan1.text-size", v); } catch { /* rien */ } }, textSize);
   const page = await ctx.newPage();
   const rec = { screens: [], errors: [], clickIssues: [], clicks: 0 };
   let current = "";
