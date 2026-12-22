@@ -46,9 +46,10 @@ const stepMax = days => 0.04 + 0.003 * days;
 export function weighIns(days, from, to) {
   /** @type {WeighIn[]} */
   const out = [];
-  for (let d = dn(from); d <= dn(to); d++) {
-    const w = days[kn(d)] && days[kn(d)].weight;
-    if (w && isNum(w.kg) && w.kg > 0) out.push({ d, kg: w.kg, date: kn(d) });
+  const end = dn(to);
+  for (let d = dn(from); d <= end; d++) {
+    const date = kn(d), day = days[date], w = day && day.weight;
+    if (w && isNum(w.kg) && w.kg > 0) out.push({ d, kg: w.kg, date });
   }
   return out;
 }

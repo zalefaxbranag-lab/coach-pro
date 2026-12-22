@@ -7,7 +7,7 @@ import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtTime, fmtDM, dayKey } from "../../lib/dates.js";
 import { clientOf, resolveCard, draftFor, todayFor, programFor, coachTzOf, cardDone, tomorrow4h } from "../../engine/index.js";
-import { alternativesFor, getExercise } from "../../domain/exercises.js";
+import { alternativesFor } from "../../domain/exercises.js";
 import { zoneLabel } from "../../domain/zones.js";
 import { Avatar, Badge, Status, Notice, Empty } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
@@ -271,6 +271,3 @@ export function QueueCard({ w, card, now, live, selected, fresh, leaving, enter,
     </div>
   </div>`;
 }
-
-/** Nom d'un exercice (repli « Exercice »). @param {string|undefined} id */
-export const exLabel = id => (getExercise(id) || { name: "Exercice" }).name;

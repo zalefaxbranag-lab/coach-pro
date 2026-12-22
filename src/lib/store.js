@@ -648,8 +648,6 @@ export function setDay(w, clientId, date, fn) {
 }
 /** @param {World} w @param {import("./types.js").Message} m */
 export const pushMessage = (w, m) => ({ ...w, messages: [...w.messages, { ...m, id: m.id || uid("m") }] });
-/** @param {World} w @param {string} id @param {Partial<import("./types.js").Message>} patch */
-export const setMessage = (w, id, patch) => ({ ...w, messages: w.messages.map(m => (m.id === id ? { ...m, ...patch } : m)) });
 /** @param {World} w @param {import("./types.js").Program} p */
 export function upsertProgram(w, p) {
   const i = w.programs.findIndex(x => x.id === p.id);

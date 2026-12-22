@@ -257,19 +257,6 @@ export function Stepper({ value, onChange, step = 1, min = 0, max = 9999, unit, 
 }
 
 /* ---------- Progrès et chiffres ---------- */
-/** Anneau. value 0..1. @param {{ value: number, size?: number, stroke?: number, color?: string, track?: string, label?: string, children?: any }} p */
-export function Ring({ value, size = 64, stroke = 7, color = "var(--accent)", track = "var(--surface-3)", label, children }) {
-  const v = Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0));
-  const r = (size - stroke) / 2, c = 2 * Math.PI * r;
-  return html`<div class="ring" style=${`--size:${size}px`} role="img" aria-label=${label || `${Math.round(v * 100)} %`}>
-    <svg viewBox=${`0 0 ${size} ${size}`} aria-hidden="true">
-      <circle cx=${size / 2} cy=${size / 2} r=${r} fill="none" stroke=${track} stroke-width=${stroke} />
-      <circle cx=${size / 2} cy=${size / 2} r=${r} fill="none" stroke=${color} stroke-width=${stroke} stroke-linecap="round"
-        stroke-dasharray=${c} stroke-dashoffset=${c * (1 - v)} />
-    </svg>
-    <div class="lbl" aria-hidden="true">${children}</div>
-  </div>`;
-}
 /** @param {{ value: number, tone?: 'accent'|'ok'|'warn'|'danger', label?: string, height?: number }} p */
 export function ProgressBar({ value, tone = "accent", label, height }) {
   const v = Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0));
@@ -306,10 +293,6 @@ export function Empty({ icon = "inbox", title, text, action }) {
 /** @param {{ w?: string|number, h?: number, r?: number }} p */
 export function Skeleton({ w = "100%", h = 16, r = 10 }) {
   return html`<div class="skeleton" aria-hidden="true" style=${`width:${typeof w === "number" ? `${w}px` : w};height:${h}px;border-radius:${r}px`}></div>`;
-}
-/** @param {{ size?: number, label?: string }} p */
-export function Spinner({ size = 22, label = "Chargement" }) {
-  return html`<span role="status" aria-label=${label} class="center"><${Icon} name="loader-circle" size=${size} class="spin" /></span>`;
 }
 /** @param {{ tone?: 'neutral'|'warn'|'danger'|'ok'|'info'|'ai', icon?: string, title?: any, children?: any, action?: any }} p */
 export function Notice({ tone = "neutral", icon, title, children, action }) {

@@ -81,13 +81,6 @@ export function coachTargetsOf(client) {
   return { kcal: Math.round(t.kcal), protein: isNum(t.protein) && t.protein > 0 ? Math.round(t.protein) : null };
 }
 
-/** Dernière pesée connue au plus tard ce jour-là (`lastWeighIn` : un an en arrière, sans une pesée impossible).
- * @param {Record<string, Day>} days @param {string} today */
-export function lastWeight(days, today) {
-  const w = lastWeighIn(days, today);
-  return w ? w.kg : undefined;
-}
-
 /** Niveau d'activité déduit du rythme du programme. @param {Program|null|undefined} program @returns {'faible'|'moyenne'|'haute'} */
 export function activityOf(program) {
   const sc = scheduleOf(program);

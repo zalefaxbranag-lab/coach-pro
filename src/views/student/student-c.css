@@ -223,6 +223,7 @@
 .sc-bullets li { display: flex; gap: 10px; align-items: flex-start; font-size: 14.5px; color: var(--text-2); line-height: 1.4; }
 .sc-bullets svg { width: 18px; height: 18px; flex: none; color: var(--text-3); margin-top: 1px; }
 .sc-cycle-now { display: flex; flex-direction: column; gap: 10px; }
+.sc-cycle-now > p { margin: 0; }
 .sc-cycle-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px 12px; flex-wrap: wrap; }
 .sc-cycle-day { font-family: var(--font-display); font-weight: 760; font-size: 34px; letter-spacing: -.03em; line-height: 1.08; font-variant-numeric: tabular-nums; }
 .sc-period { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 999px; background: var(--surface-2);

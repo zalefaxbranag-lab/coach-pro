@@ -68,8 +68,6 @@ export function deNom(first) {
  * noms de la bibliothèque (haussements, hip thrust) ne s'élide pas, ni le y. @param {string} name
  */
 export const deEx = name => (/^[aeiouàâäéèêëîïôöùûüœæ]/i.test((name || "").trim()) ? `d'${name.trim()}` : `de ${(name || "").trim()}`);
-/** « à Antoine ». @param {string} first */
-export const aNom = first => `à ${(first || "").trim()}`;
 
 /** Nom d'un exercice de la bibliothèque (repli : l'id). @param {string|undefined} id */
 export function exName(id) {
@@ -116,14 +114,6 @@ export function whenTxt(ts, now, tz) {
   const a = dayKeyOf(ts, tz), n = gap(a, dayKeyOf(now, tz));
   if (n <= 1) return momentTxt(ts, now, tz);
   return `${n < 7 ? dayName(wdn(dn(a))) : `le ${fmtDM(a)}`} à ${fmtTime(ts, tz)}`;
-}
-
-/** « il y a 3 jours », « hier », « aujourd'hui » pour une clé de jour. @param {string} key @param {string} today */
-export function agoDays(key, today) {
-  const n = gap(key, today);
-  if (n <= 0) return "aujourd'hui";
-  if (n === 1) return "hier";
-  return `il y a ${n} jours`;
 }
 
 /* ---------- Effort ressenti de la séance (EN-05) ---------- */

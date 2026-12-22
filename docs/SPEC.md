@@ -320,7 +320,7 @@ locale des signaux graves → écran d'arrêt, pas d'appel.
   `--ok`, `--info`, rayons 12/16/22, espacements 4/8/12/16/20/24/32).
 - Couleur d'accent par défaut `#6D5BFF` ; statuts réservés (rouge, ambre, vert) toujours avec icône + mot.
 - Composants (`src/ui/components.js`) : Button, IconButton, Card, Row, Avatar, Badge, Pill, Segmented, Toggle,
-  Field, Stepper, Ring, ProgressBar, Stat, Empty, Sheet (feuille du bas), Toast avec Annuler, Tabs, Skeleton.
+  Field, Stepper, ProgressBar, Stat, Empty, Sheet (feuille du bas), Toast avec Annuler, Tabs, Skeleton.
 - Graphiques SVG (`src/ui/charts.js`) : sparkline, barres d'assiduité, courbe de poids (moyenne 7 j + points),
   une seule échelle, survol/tap avec infobulle, tableau accessible.
 - Mouvement discret (≤ 200 ms), `prefers-reduced-motion` respecté, retours haptiques si disponibles.

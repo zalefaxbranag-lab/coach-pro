@@ -288,8 +288,3 @@ export function StepDone({ next, goNext, text, level }) {
 export function SubPill({ why }) {
   return html`<div class="sa-sub"><${Icon} name="repeat" /><span><b>Remplacé</b> · ${why}</span></div>`;
 }
-
-/** Annonce pour les lecteurs d'écran (une seule fois par texte). @param {{ text: string }} p */
-export function Announce({ text }) {
-  return html`<div class="sr-only" role="status" aria-live="assertive">${text}</div>`;
-}

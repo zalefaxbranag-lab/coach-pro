@@ -119,8 +119,8 @@ Les modèles sont des références partagées : ne jamais les modifier, passer p
 ## health.js
 
 `HEALTH_QUESTIONS` (7 questions oui/non, formulation maison, `{id, text, hint?}`), `HEALTH_IDS`, `isFlagged(answers)`
-(un seul `true` suffit ; entrée abîmée → `false`), `missingAnswers(answers)`, `HEALTH_INTRO`, `HEALTH_NOTICE`
-(au moins un « oui »), `HEALTH_OK` (tout « non »). Aucun avis médical.
+(un seul `true` suffit ; entrée abîmée → `false`), `missingAnswers(answers)`, `HEALTH_INTRO`,
+`HEALTH_OK` (tout « non »). Aucun avis médical.
 
 ## nutrition.js
 

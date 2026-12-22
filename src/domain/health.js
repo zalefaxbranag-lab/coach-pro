@@ -60,11 +60,6 @@ export const HEALTH_INTRO =
   "Sept questions rapides avant de commencer. Si tu hésites, réponds «\u00a0Je ne sais pas\u00a0» : ça compte comme un oui, par prudence. " +
   "Tes réponses aident ton coach à adapter ton programme.";
 
-/** Texte affiché si au moins une réponse est « oui ». */
-export const HEALTH_NOTICE =
-  "Tu as répondu « oui » à au moins une question. Avant de reprendre, parles-en à un professionnel de santé. " +
-  "Ton coach adaptera ton programme. Ce questionnaire n'est pas un avis médical.";
-
 /** Texte affiché si toutes les réponses sont « non ». */
 export const HEALTH_OK =
   "Merci. Rien à signaler pour l'instant. Si ta santé change, refais ce questionnaire. Ce questionnaire n'est pas un avis médical.";

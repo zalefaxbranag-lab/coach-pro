@@ -599,8 +599,3 @@ export function HabitsCard({ me, w, today }) {
     </div>
   </section>`;
 }
-
-/** Message vide d'un bloc facultatif. @param {{ text: string }} p */
-export function SoftNote({ text }) {
-  return html`<${Notice}>${text}<//>`;
-}

@@ -131,7 +131,7 @@ export function SoloProfileSheet({ w, me, onClose }) {
       </div>
       ${numbers && fixed && html`<div class="field">
         <span class="label">Ta cible</span>
-        <${Segmented} label="Ta cible" value=${f.keep} options=${[{ value: true, label: `Garder ${num(fixed.kcal, 0)} kcal` }, { value: false, label: "Recalculer" }]} onChange=${(/** @type {boolean} */ v) => set({ keep: v })} />
+        <${Segmented} label="Ta cible" value=${f.keep} options=${[{ value: true, label: "La garder" }, { value: false, label: "La recalculer" }]} onChange=${(/** @type {boolean} */ v) => set({ keep: v })} />
         <p class="hint">${num(fixed.kcal, 0)} kcal${NB}: c'est la cible fixée pendant ton suivi.</p>
       </div>`}
       ${numbers && !f.keep && html`<div class="stack" style="--gap:14px">

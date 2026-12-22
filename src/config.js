@@ -3,7 +3,6 @@
 export const APP_NAME = "Élan";
 export const APP_TAGLINE = "Le copilote des coachs indépendants";
 export const VERSION = "1.0.0";
-export const CACHE_PREFIX = "elan1-";
 export const LS_PREFIX = "elan1.";
 export const IDB_NAME = "elan1-data";
 export const RELAY_URL = "https://otyavxlxfswmchnmtyno.supabase.co/functions/v1/coachpro-ai";

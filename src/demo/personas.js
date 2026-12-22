@@ -182,6 +182,3 @@ export const PERSONAS = Object.freeze([
     talk: 0.25, nutrition: "calories",
   },
 ]);
-
-/** Persona par identifiant. @param {string} id */
-export const personaOf = id => PERSONAS.find(p => p.id === id) || null;

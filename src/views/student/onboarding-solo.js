@@ -23,11 +23,6 @@ import { clean } from "../../lib/format.js";
 /** @typedef {import("../../lib/types.js").GoalType} GoalType */
 /** @typedef {'salle'|'halteres'|'corps'} EquipPreset */
 
-/** Texte de la santé sans coach (le texte du domaine parle du coach). */
-export const SOLO_HEALTH_NOTICE =
-  "Tu as répondu « oui » à au moins une question. Avant de reprendre, parles-en à un professionnel de santé. " +
-  "Ce questionnaire n'est pas un avis médical.";
-
 /** Expérience → niveau de suivi. */
 export const EXPERIENCE = /** @type {{ value: Level, label: string, sub: string, icon: string }[]} */ ([
   { value: "essentiel", label: "Je débute", sub: "Des séances simples, l'essentiel à noter.", icon: "footprints" },

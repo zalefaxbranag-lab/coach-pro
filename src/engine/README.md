@@ -99,6 +99,7 @@ Ces signatures sont figées. On peut **ajouter** des champs aux retours, jamais 
 | `painOf(readiness)` | `{zone, score, note?} \| null` : la plus forte douleur du jour, note comprise |
 | `painListOf(readiness)` | `{zone, score, note?}[]` : toutes les douleurs du jour, une par zone, la plus forte d'abord (une douleur forte, `isSeverePain`, passe devant une note plus haute) ; `[]` sinon |
 | `painSaid(readiness, zone)` | ce que ce jour dit de CETTE zone : sa note, 0 (elle n'a plus mal), ou `null` (rien de dit : une douleur ailleurs ne répond pas pour elle) |
+| `formGiven(readiness)` | la forme du jour est-elle donnée en entier (sommeil **et** énergie) ? Dictée à moitié (« j'ai mal dormi »), le reste se demande encore : `saveReadiness` accepte l'un sans l'autre, et l'app n'invente jamais « énergie moyenne » |
 | `painsToFollow(days, today, rules?)` / `strongPending(days, today)` | douleurs des jours d'avant à suivre, une par zone ; celles qui sont fortes et sans nouvelles (`STRONG_DAYS`, 28 jours) : la question passe avant « Commencer », et la zone reste ménagée d'office |
 | `alertToFollow(client, days, today)` | le signe grave physique d'un jour d'avant sans nouvelles (« Comment ça va depuis ? »), ou `null` ; jamais les idées noires, ni après un feu vert |
 | `painAdvice(zone)` | `{do, steps, watch}` : la conduite fixe après une douleur, selon l'endroit (jambe, bras, dos, ventre, tête) |
@@ -387,13 +388,13 @@ partagé.
   encore commencée, sans douleur.
 - « Ce que Léa voit » : chaque élève actif a un `coachViewed` (seulement les périmètres qu'il partage), la veille au
   soir entre 18 h et 21 h 30 dans son fuseau ; plus tôt pour Thomas (il y a 4 jours), Gérard (3) et Mehdi (5).
-- Rapide : ≈ 105 à 140 ms de calcul par appel dans Node une fois le code chaud (meilleur essai ≈ 105 à 120 ms),
-  0,3 à 0,5 s au tout premier appel (compilation). Ne pas l'appeler à chaque rendu : une fois au chargement de la
+- Rapide : ≈ 170 à 200 ms de calcul par appel dans Node une fois le code chaud, 0,4 à 0,5 s au tout premier appel
+  (compilation). Ne pas l'appeler à chaque rendu : une fois au chargement de la
   démo. Les mémos du moteur (copie de modèle par `cloneForClient`, index de jours, records) sont des caches de
   fonctions pures : ils ne changent jamais le résultat. `tests/demo/perf.test.js` mesure
   le temps CPU du fil principal (`process.threadCpuUsage`, insensible aux autres fichiers de test lancés en
-  parallèle) sur 9 essais (jusqu'à 3 lots) : le meilleur essai doit tenir dans le budget de 150 ms (c'est lui qui
-  attrape une vraie régression) et la médiane sous 300 ms (marge pour la charge de la suite complète).
+  parallèle) sur 9 essais (jusqu'à 3 lots) : le meilleur essai doit tenir dans le budget de 240 ms (c'est lui qui
+  attrape une vraie régression) et la médiane sous 340 ms (marge pour la charge de la suite complète).
 
 ### Direct (`live.js`) — Julie, 10 étapes
 ```js
@@ -439,6 +440,9 @@ Formes exactes des retours ; un test par contrat dans `tests/engine/contracts.te
   `ref: { kind: "alerte", alertId, alertKind, date, logId?, note? }`. Quel que soit le consentement « forme » et l'état du suivi, elle reste en
   tête **tant que le coach ne l'a pas vue**, sans limite de temps, avec sa date (« Signalé vendredi à 18 h 12 ») : l'app a dit à l'élève que
   son coach était prévenu (VE-01). Une douleur forte (`isSeverePain`) suit la même règle.
+- « Comment ça va depuis ? » → « Pas encore bien » (`answerAlert`, gardé avec son heure et le signe dont il parle :
+  `readiness.afterAlertAt`, `afterAlertId`) : la carte revient en tête, même déjà vue, « Julie ne va pas encore bien depuis son malaise
+  de lundi » (`notBetter` dans `alerts.js`), et la journée de l'élève passe en repos. « Vu » la referme jusqu'à la réponse suivante.
 - Tant qu'elle est ouverte : ni carte « Décrochage », ni relance d'argent, ni « Tout roule » ; `E.clientState` → `label: "Sécurité"`. L'alerte compte
   comme une saisie (`lastEntryAt`).
 - Un message de l'élève porté par une alerte active (`msgId`, ou le même texte au même moment : note de fin de séance) ne fait jamais une carte
@@ -744,6 +748,18 @@ Jamais un montant demandé deux fois, jamais un montant dû qui disparaît sans 
 - `syncBilling` remet au propre (`tidyMoney`) : une séance qui n'existe plus rend ce qu'elle avait coûté ; une absence facturée deux fois dans un ancien
   monde ne l'est plus qu'une.
 
+### Un élève sur un autre téléphone (`reach.js`)
+En V1, rien ne passe d'un appareil à l'autre. `coachOnDevice(w)` : le coach reçoit-il ce qui est noté ici ? `invitedPhone(w)` : est-on
+chez un élève arrivé par un lien ? `studentAway(w, client)` : l'app de cet élève vit-elle ailleurs (lien parti, ou « a commencé »
+déclaré) ? Alors l'app du coach ne dit ni « envoyé », ni « n'a rien noté » : pas de silence (`silenceOf` → null), pas de bilan ni de
+reçu écrit à sa place (`syncWorld`), état « Sur son téléphone », et les vues proposent WhatsApp, SMS ou copier (`views/coach/away.js`).
+`sessionsUnseen(w, client)` : la même chose pour les séances (en présentiel, le coach les note lui-même, il les voit donc).
+
+### Le bilan d'un programme pas commencé
+`metrics.waiting` (`checkin.js`) : séances prévues avant la toute première du programme en cours. Elles sortent du compte
+(`planned`, `missed`) : le bilan, la carte et la réponse type disent « programme pas commencé » (`sessionsSaid`), jamais « 0
+séance sur 3 ».
+
 ### Divers livrés
 - `checkin.notes?: string[]` (voir K6). `Card.top?: boolean` (K1). `Card.follow?`, `CardState.log?`, `CardState.reopened?` (§4). `Day.cancelled?` (K8). `Message.broadcast?: true` (K3).
 - `E.progressOf`, `E.awaitingInvite`, `E.replyHoursOf`, `E.targetFor`, `E.weekIntake`, `E.coachTargetsOf` exportés.
@@ -776,7 +792,8 @@ ressenti) depuis la dernière séance de référence (ni légère, ni de semaine
 (autre programme, autre séance : `knownTarget`) ; (5) un premier poids à trouver. `TargetHelp` (`targetHelp`) apporte ce
 que la ligne seule ne dit pas ; sans lui, `nextTarget` ne regarde que la ligne. Une hausse est retenue par la douleur, une
 séance prudente ou une semaine allégée (`hold`), ou par l'accord du coach (`hold` + `ask`, `historyHold` : la même règle
-pour la séance et la fiche). `Target.say` : la raison se dit même en Essentiel.
+pour la séance et la fiche). Retenue ce jour-là, elle l'est aussi sans charge : ni secondes de gainage, ni répétitions en
+plus ; l'accord du coach, lui, ne porte que sur les charges. `Target.say` : la raison se dit même en Essentiel.
 
 - **« % du max »** (`max.js`, `pctTarget`) : pourcentage × max, au cran de l'exercice. Max noté par le coach
   (`client.maxes`, `setMax`) ou estimé d'après les séries des six derniers mois (Epley, réserve comprise, 12 répétitions

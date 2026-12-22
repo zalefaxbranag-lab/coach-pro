@@ -4231,12 +4231,12 @@ J("S06", "solo", "Julie continue sans Léa : « Mon profil » montre la cible qu
     await P.waitForFunction(() => location.hash.startsWith("#/solo"), null, { timeout: 12000 }).catch(() => { throw new Check("l'espace solo ne s'ouvre pas"); });
     await t.settle();
   });
-  await t.step("Moi › Mon profil : la cible gardée se voit, « Recalculer » dit la nouvelle", async () => {
+  await t.step("Moi › Mon profil : la cible gardée se voit, « La recalculer » dit la nouvelle", async () => {
     await t.tap(/^Moi$/);
     await t.tap(/^Mon profil/);
     const s = await t.sheetOpen(/^Mon profil$/);
     await t.see(/Ta cible reste : 1 [\d]{3} kcal par jour/);
-    await s.getByRole("button", { name: "Recalculer", exact: true }).click();
+    await s.getByRole("button", { name: "La recalculer", exact: true }).click();
     await t.see(/Ta cible : [12] \d{3} kcal par jour, en moyenne sur la semaine\. Calculée d'après ton poids/);
     await s.getByRole("button", { name: "Force", exact: true }).click();
     await s.getByRole("button", { name: "Essentiel", exact: true }).click();

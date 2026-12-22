@@ -516,7 +516,7 @@ export function StopScreen({ kind, where = "seance", mistake, onClose }) {
   </div>`;
 }
 
-/** Affiche un toast ; renvoie son identifiant (pour le fermer avec useDismissToast). @returns {(text: string, opts?: ToastOpts) => string} */
+/** Affiche un toast ; renvoie son identifiant. @returns {(text: string, opts?: ToastOpts) => string} */
 export function useToast() { const a = /** @type {ScreenApi|null} */ (useContext(Ctx)) || fallback; return a.toast; }
 /**
  * À appeler par une coquille d'espace avec le chemin courant : en changeant d'écran, les toasts de l'écran d'avant se
@@ -527,8 +527,6 @@ export function useLeaveToasts(key) {
   const last = useRef(key);
   useEffect(() => { if (last.current !== key) { last.current = key; a.leave(); } }, [key]);
 }
-/** @returns {(id: string) => void} */
-export function useDismissToast() { const a = /** @type {ScreenApi|null} */ (useContext(Ctx)) || fallback; return a.dismiss; }
 /** @returns {(opts: ConfirmOpts) => Promise<boolean>} */
 export function useConfirm() { const a = /** @type {ScreenApi|null} */ (useContext(Ctx)) || fallback; return a.confirm; }
 /** @returns {(kind?: StopKind, where?: StopWhere, opts?: StopOpts) => void} */

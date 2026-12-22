@@ -8,7 +8,7 @@ import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { Button, Chip, Chips, Segmented } from "../../ui/components.js";
 import { haptic } from "../../lib/haptics.js";
-import { searchExercises, suggestExercise, GEAR_FILTERS, SPARE_FILTERS, REGIONS, EQUIPMENT, getExercise } from "../../domain/exercises.js";
+import { searchExercises, suggestExercise, GEAR_FILTERS, SPARE_FILTERS, REGIONS, EQUIPMENT } from "../../domain/exercises.js";
 import { BLOCK_TYPES } from "../../domain/program.js";
 import { plural, cap } from "../../lib/format.js";
 import { BLOCK_ICON } from "./editor-plan.js";
@@ -260,6 +260,3 @@ export function PropagateSheet({ open, onClose, preview, word, onApply, take = N
 }
 /** Aucun conflit tranché pour le modèle. @type {Take} */
 const NO_TAKE = {};
-
-/** Nom lisible d'un exercice de la bibliothèque. @param {string} id */
-export const exerciseName = id => getExercise(id)?.name || id;

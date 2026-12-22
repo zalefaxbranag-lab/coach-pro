@@ -5,7 +5,7 @@ import { EXERCISES, EQUIPMENT, REGIONS } from "../../src/domain/exercises.js";
 import { ZONES } from "../../src/domain/zones.js";
 import { BLOCK_TYPES, GOALS, LEVELS, describeItem, describeBlock, programSummary, diffPrograms, itemsOf } from "../../src/domain/program.js";
 import { TEMPLATES } from "../../src/domain/templates.js";
-import { HEALTH_QUESTIONS, HEALTH_NOTICE, HEALTH_INTRO, HEALTH_OK } from "../../src/domain/health.js";
+import { HEALTH_QUESTIONS, HEALTH_INTRO, HEALTH_OK } from "../../src/domain/health.js";
 import { FOODS, parseMeal } from "../../src/domain/nutrition.js";
 import { howTo } from "../../src/domain/howto.js";
 import { drawingOf } from "../../src/domain/beginner.js";
@@ -31,7 +31,7 @@ function visibleTexts() {
   }
   for (let i = 1; i < TEMPLATES.length; i++) for (const d of diffPrograms(TEMPLATES[i - 1], TEMPLATES[i])) out.push(d.label);
   for (const q of HEALTH_QUESTIONS) out.push(q.text, q.hint || "");
-  out.push(HEALTH_NOTICE, HEALTH_INTRO, HEALTH_OK);
+  out.push(HEALTH_INTRO, HEALTH_OK);
   for (const f of FOODS) out.push(f.name, ...(f.unit ? [f.unit.one, f.unit.many] : []));
   for (const s of ["2 œufs et 150 g de riz", "une part de pizza", "un verre de lait"]) out.push(parseMeal(s)?.label || "");
   return out.filter(Boolean);

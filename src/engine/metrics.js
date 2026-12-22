@@ -61,13 +61,6 @@ export function slopePerWeek(pts) {
   return Number.isFinite(s) ? roundTo(s, 2) : undefined;
 }
 
-/** Moyenne des pesées d'une période. @param {Record<string, Day>} days @param {string} from @param {string} to */
-export function weightAvgOf(days, from, to) {
-  const a = soundWeighIns(days, from, to);
-  const m = mean(a.map(p => p.kg));
-  return isNum(m) ? roundTo(m, 2) : undefined;
-}
-
 /** @type {FreeLog[]} */
 const NO_FREE = Object.freeze(/** @type {any} */ ([]));
 /** Records listés au plus dans une période (un par exercice). */
