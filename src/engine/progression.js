@@ -19,6 +19,7 @@ import { diffPrograms } from "../domain/program.js";
 import { fmtKg, num, secTxt, roundSec } from "./util.js";
 import { normRules, isNum, isKey, round05, dn, logsOf, setsOf, countsForAgenda, logDays, clientOf, daysOf, rulesOf, todayOf, tzOf, shift, programStart } from "./util.js";
 import { painOn, zoneAu } from "./readiness.js";
+import { deNom } from "./words.js";
 import { pausesOf } from "./pause.js";
 import { breakFor, breakWords, choiceKnown, climbKg, lastBreak, repriseCut } from "./reprise.js";
 import { byPercent, maxRef, missedReps, provenOf } from "./max.js";
@@ -644,7 +645,7 @@ function rawTarget(hist, item, R, ex, coachName, block, level, set = {}, goalOf,
     const prevKg = last ? Math.max(0, ...last.sets.map(s => (isNum(s.kg) ? s.kg : 0))) : undefined;
     const why = k > 0
       ? (coachName ? `Charge choisie par ${coachName} : ${kgTxt(k)}${handOf(ex)}.` : `Charge choisie dans ton programme : ${kgTxt(k)}${handOf(ex)}.`)
-      : (coachName ? `Sans charge cette fois, à la demande de ${coachName}.` : "Sans charge cette fois, comme prévu dans ton programme.");
+      : (coachName ? `Sans charge cette fois, à la demande ${deNom(coachName)}.` : "Sans charge cette fois, comme prévu dans ton programme.");
     /** @type {Target} */
     const t = { ...base, reps: lo, kind: "choisie", increase: isNum(prevKg) && k > prevKg, why, say: true };
     if (k > 0) t.kg = k;

@@ -14,6 +14,7 @@ import { Icon } from "../../ui/icons.js";
 import { Button, Segmented, Notice } from "../../ui/components.js";
 import { themePref, setThemePref, applyAccent } from "../../ui/theme.js";
 import { haptic } from "../../lib/haptics.js";
+import { deNom } from "../../engine/words.js";
 import { demoProfile, soloAccent, storedSpaces, linkStudent, lastSpace, Boot } from "./spaces.js";
 import { PersonalizeSheet } from "./personalize.js";
 import { useWindowWidth } from "./window.js";
@@ -127,7 +128,7 @@ export function Entry() {
         </button>`}
         <button type="button" class=${link || bare ? "door" : "door primary"} onClick=${enterCoach}>
           <span class="tile"><${Icon} name="clipboard-list" /></span>
-          <span class="grow"><span class="h3">${link ? `Espace coach de ${link.coach || coachName}` : demo && profile ? `Reprendre l'espace de ${coachName}` : "Je suis coach"}</span>
+          <span class="grow"><span class="h3">${link ? `Espace coach ${deNom(link.coach || coachName)}` : demo && profile ? `Reprendre l'espace ${deNom(coachName)}` : "Je suis coach"}</span>
             <span class="small sub">${link ? "Démo du coach, avec des élèves fictifs" : demo && profile ? "Ta démo, 18 élèves fictifs" : "Ton espace en 10 secondes, avec 18 élèves fictifs"}</span></span>
           <${Icon} name="chevron-right" class="chev" />
         </button>

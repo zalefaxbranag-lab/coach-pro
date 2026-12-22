@@ -13,6 +13,7 @@ import { noHarder } from "../domain/effort.js";
 import { parseMeal } from "../domain/nutrition.js";
 import { ZONE_IDS } from "../domain/zones.js";
 import { saysPregnant } from "../engine/care.js";
+import { deNom } from "../engine/words.js";
 import { num, plural, joinFr, cap, clean, signed } from "../lib/format.js";
 
 /** @typedef {import("./actions.js").DicteeCtx} DicteeCtx */
@@ -1307,14 +1308,14 @@ function topicAnswer(n, c, coach) {
 
   // 2) Séance ratée : ce que la règle du coach prévoit.
   if (/\brattrap\w*/.test(n) || (Q_MISS.test(n) && Q_SESSION.test(n))) {
-    const rules = coach ? `Avec les règles de ${coach}, ` : "";
+    const rules = coach ? `Avec les règles ${deNom(coach)}, ` : "";
     const never = "Ne fais pas deux séances le même jour pour rattraper.";
     let reply;
     if (c.schedule === "souple") reply = `Pas de souci. Ton programme n'a pas de jours fixes : fais ta séance à la prochaine occasion, les séances se suivent dans l'ordre. ${never}`;
     else if (c.missed === "decaler") reply = `Pas de souci. ${cap(`${rules}ta séance passe au prochain jour d'entraînement et la suite du programme se décale.`)} Tu n'as rien à faire. ${never}`;
     else if (c.missed === "sauter") reply = `Pas de souci. ${cap(`${rules}on la laisse de côté : tu reprends avec la séance suivante, au jour prévu.`)} Pas besoin de la rattraper.`;
     else if (c.missed === "rattraper_weekend") reply = `Pas de souci. ${cap(`${rules}tu peux la rattraper le week-end, sur un jour de repos, si tu en as envie : c'est facultatif.`)} Sinon, reprends avec la séance suivante.`;
-    else reply = `Pas de souci. L'app recale ton programme toute seule${coach ? `, selon les règles de ${coach}` : ""} : regarde « Aujourd'hui » pour savoir quoi faire. ${never}`;
+    else reply = `Pas de souci. L'app recale ton programme toute seule${coach ? `, selon les règles ${deNom(coach)}` : ""} : regarde « Aujourd'hui » pour savoir quoi faire. ${never}`;
     const today = typeof c.planToday === "string" ? c.planToday : "";
     let head = today.includes(" : ") && !/deja faite/.test(normMap(today).n) ? today.slice(0, today.indexOf(" : ")) : "";
     // « Séance A (version découverte de 20 min : …) : … » : la parenthèse coupée est refermée (EN-15).

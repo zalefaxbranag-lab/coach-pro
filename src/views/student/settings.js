@@ -120,7 +120,7 @@ export function StudentSettings({ base, mode }) {
   const wipeCoached = async () => {
     const ok = await confirm(sharedDevice ? {
       title: "Effacer la démo de cet appareil ?",
-      text: `Ici, ton espace et celui de ${name} sont sur le même appareil : tout est effacé, des deux côtés. La démo repart de zéro à la prochaine ouverture. Sur ton propre téléphone, ${name} garderait son dossier de ton suivi.`,
+      text: `Ici, ton espace et celui ${E.deNom(name)} sont sur le même appareil : tout est effacé, des deux côtés. La démo repart de zéro à la prochaine ouverture. Sur ton propre téléphone, ${name} garderait son dossier de ton suivi.`,
       confirmLabel: "Tout effacer", danger: true,
     } : {
       title: "Effacer tes données de ce téléphone ?",
@@ -256,7 +256,7 @@ export function StudentSettings({ base, mode }) {
         ${solo && html`<${Row} icon="upload" title="Restaurer une sauvegarde" sub="Remplace les données de ce téléphone." onClick=${restoring.pick} />`}
         ${solo && html`<${Row} icon="trash-2" tone="danger" title="Effacer mes données" sub="Tout ce qui est sur ce téléphone, définitivement." onClick=${() => { haptic("tap"); setWiping(true); }} />`}
         ${!solo && !presenting && html`<${Row} icon="trash-2" tone="danger" title="Effacer mes données"
-          sub=${sharedDevice ? `Démo : tout repart de zéro, l'espace de ${name} compris.` : unreached ? `Tout ce qui est sur ce téléphone, pour de bon${NB}: ${name} n'en a rien reçu.` : `Tout ce qui est sur ce téléphone. ${name} garde son dossier de ton suivi.`}
+          sub=${sharedDevice ? `Démo : tout repart de zéro, l'espace ${E.deNom(name)} compris.` : unreached ? `Tout ce qui est sur ce téléphone, pour de bon${NB}: ${name} n'en a rien reçu.` : `Tout ce qui est sur ce téléphone. ${name} garde son dossier de ton suivi.`}
           onClick=${wipeCoached} />`}
       <//>
       ${solo && restoring.view}

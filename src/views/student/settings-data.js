@@ -9,7 +9,7 @@ import { kg as fmtKg, eur, plural } from "../../lib/format.js";
 import { GOALS, itemsOf, programSummary } from "../../domain/program.js";
 import { HEALTH_QUESTIONS } from "../../domain/health.js";
 import { zoneLabel } from "../../domain/zones.js";
-import { nutritionModeOf, countsForAgenda, painListOf } from "../../engine/index.js";
+import { nutritionModeOf, countsForAgenda, painListOf, deNom } from "../../engine/index.js";
 import { mealNums } from "../../domain/plausible.js";
 import { SCOPES } from "./privacy-scopes.js";
 import { equipLabel } from "./onboarding-solo.js";
@@ -257,8 +257,8 @@ export function myDataHtml(w, clientId, now, tz, load = null) {
     const scale = CHECKIN_WORDS.map(([key, label, words]) => (Number.isInteger(a[key]) && words[a[key] - 1] ? `${label} : ${words[a[key] - 1]}` : "")).filter(Boolean).join(" · ");
     const lines = [
       scale, a.win ? `Ce qui a marché : ${a.win}` : "", a.hard ? `Ce qui a été dur : ${a.hard}` : "",
-      k.reply && k.reply.text ? `Réponse de ${coachName || "ton coach"} : ${k.reply.text}` : "",
-      k.reply && k.reply.kind === "vocal" && !k.reply.text ? `Réponse de ${coachName || "ton coach"} : une note vocale` : "",
+      k.reply && k.reply.text ? `Réponse ${deNom(coachName || "ton coach")} : ${k.reply.text}` : "",
+      k.reply && k.reply.kind === "vocal" && !k.reply.text ? `Réponse ${deNom(coachName || "ton coach")} : une note vocale` : "",
     ].filter(Boolean);
     return [isKey(k.week) ? `Semaine du ${dayText(k.week)}` : esc(k.week || ""), lines.map(esc).join("<br>")];
   });

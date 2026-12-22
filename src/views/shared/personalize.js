@@ -4,6 +4,7 @@ import { html, useEffect, useSeeded } from "../../lib/html.js";
 import { ACCENTS, DEFAULT_ACCENT } from "../../config.js";
 import { clean, initials } from "../../lib/format.js";
 import { logError } from "../../lib/store.js";
+import { deNom } from "../../engine/words.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Button, Field, Input } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
@@ -59,7 +60,7 @@ export function PersonalizeSheet({ open, onClose, onDone, title = "Ta démo à t
       </div>
       <div class="preview-card" aria-hidden="true">
         <div class="app-logo s" style="font-size:13px">${initials(clean(first, 30) || "Léa", clean(last, 30) || (clean(first, 30) ? "" : "Martin"))}</div>
-        <div class="grow"><div class="strong clamp1">Espace de ${name}</div><div class="small muted">Vu par tes élèves : « Ton coach ${name.split(" ")[0]} »</div></div>
+        <div class="grow"><div class="strong clamp1">Espace ${deNom(name)}</div><div class="small muted">Vu par tes élèves : « Ton coach ${name.split(" ")[0]} »</div></div>
         <${Icon} name="badge-check" style="color:var(--accent-text)" />
       </div>
     </div>

@@ -12,6 +12,7 @@ import { setBusy } from "../../lib/busy.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtLong } from "../../lib/dates.js";
 import { plural } from "../../lib/format.js";
+import { deNom } from "../../engine/words.js";
 import { Button, Notice, ProgressBar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { Sheet } from "../../ui/sheet.js";
@@ -146,7 +147,7 @@ const SOLO = {
   check: raw => (!raw || raw.format !== "elan1-transfert" || !raw.worlds ? validateSoloBackup(raw)
     : raw.worlds.solo ? validateSoloBackup({ format: "elan1-solo", exporteLe: raw.at, world: raw.worlds.solo })
     : { ok: false, why: `Ce fichier est ton suivi avec ton coach. Ouvre-le depuis l'accueil de l'app${NB}: «${NB}J'ai une sauvegarde de mon suivi${NB}».` }),
-  say: r => `Sauvegarde de ${r.firstName}${r.savedAt ? ` du ${fmtLong(r.savedAt)}` : ""}${NB}: ${plural(r.days, "journée notée", "journées notées")}, ${plural(r.sessions, "séance faite", "séances faites")}`,
+  say: r => `Sauvegarde ${deNom(r.firstName)}${r.savedAt ? ` du ${fmtLong(r.savedAt)}` : ""}${NB}: ${plural(r.days, "journée notée", "journées notées")}, ${plural(r.sessions, "séance faite", "séances faites")}`,
   tail: "Elle remplace tout ce qui est sur ce téléphone.",
   note: true,
 };

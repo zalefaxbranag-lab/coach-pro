@@ -106,7 +106,7 @@ export function InviteShare({ base, id }) {
                 <span class="small cc-share-sub clamp2">${[level?.label, goalLabel(c.goal?.type || "remise_en_forme"), program?.name].filter(Boolean).join(" · ")}</span>
               </div>
             </div>
-            <div class="cc-qr"><${QrCode} text=${link} size=${208} label=${`Code QR de l'invitation${first ? ` de ${first}` : ""}`} /></div>
+            <div class="cc-qr"><${QrCode} text=${link} size=${208} label=${`Code QR de l'invitation${first ? ` ${deNom(first)}` : ""}`} /></div>
             <p class="small cc-share-scan">${nb(`Scanne avec un autre téléphone : tu vois ce que reçoit ${who}.`)}</p>
           </div>
           <div class=${`cc-arrival${joined ? " ok" : ""}`} role="status" data-toast-clear>

@@ -169,7 +169,7 @@ export function RemindSheet({ target, onClose }) {
     const token = store.update(`Relance de ${who} par ${via}`, x => markRemindedOutside(x, t, now));
     haptic("tap");
     onClose();
-    if (token) toast(`Relance de ${who} notée (${via}).`, { tone: "ok", undo: () => store.revert(token) });
+    if (token) toast(`Relance ${E.deNom(who)} notée (${via}).`, { tone: "ok", undo: () => store.revert(token) });
   };
   const links = outsideLinks(clean);
   // Le monde peut changer pendant que la feuille est ouverte (direct de la démo) : l'élève doit toujours exister.
@@ -191,7 +191,7 @@ export function RemindSheet({ target, onClose }) {
           <${Badge} icon="file-text" title="Texte type, à adapter si besoin">modèle<//>
         </div>
         <${TextArea} value=${text} onInput=${setText} rows=${6} maxLength=${1000} label="Message" onSubmit=${send} />
-        <span class="hint">${willRead(w, c, `Il arrive dans votre fil de discussion, dans l'app de ${c.firstName}.`, c.firstName)} Modifie-le à ta façon.</span>
+        <span class="hint">${willRead(w, c, `Il arrive dans votre fil de discussion, dans l'app ${E.deNom(c.firstName)}.`, c.firstName)} Modifie-le à ta façon.</span>
       </div>
       <div class="stack cc-remind-out" style="--gap:8px">
         <span class="small muted">${nb("Ou envoie le même message hors de l'app :")}</span>

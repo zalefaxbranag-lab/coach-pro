@@ -1538,7 +1538,7 @@ export const acceptInvite = cmd((w, a, now) => {
   }
   if (fresh && n.coach) {
     const name = rename ? first : c.firstName;
-    n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: `${name} a rejoint le suivi de ${coachName(n)}.` }, now);
+    n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: `${name} a rejoint le suivi ${deNom(coachName(n))}.` }, now);
   }
   return n.me && n.me.clientId === c.id ? n : { ...n, me: { clientId: c.id } };
 });

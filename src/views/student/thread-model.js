@@ -9,6 +9,7 @@
  */
 import { calendarKey, diffDays, weekday, dayName, fmtDM } from "../../lib/dates.js";
 import { cap } from "../../lib/format.js";
+import { deNom } from "../../engine/words.js";
 
 /** @typedef {import("../../lib/types.js").Message} Message */
 /**
@@ -48,7 +49,7 @@ const WORDS = { "élève": "élèves", client: "clients", "athlète": "athlètes
 export function groupLabel(coach) {
   const who = coach && typeof coach.word === "string" && WORDS[coach.word] ? WORDS[coach.word] : "élèves";
   const name = coach && typeof coach.firstName === "string" ? coach.firstName.trim() : "";
-  return name ? `À tous les ${who} de ${name}` : `À tous les ${who} de ton coach`;
+  return name ? `À tous les ${who} ${deNom(name)}` : `À tous les ${who} de ton coach`;
 }
 
 /** Écart maximal entre deux bulles d'un même groupe. */

@@ -5,6 +5,7 @@ import { html, useState, useRef, useLayoutEffect } from "../../lib/html.js";
 import { useNav, MemoryNav } from "../../lib/nav.js";
 import { useWorld } from "../../lib/store.js";
 import { APP_NAME } from "../../config.js";
+import { deNom } from "../../engine/words.js";
 import { Screen } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
 import { ErrorBoundary, Button } from "../../ui/components.js";
@@ -79,7 +80,7 @@ function Stage() {
     </div>
     <div class="present-right" ref=${right}>
       <div class="present-caption"><span class="live-dot" aria-hidden="true"></span>
-        ${student ? `App de ${student.firstName}, élève de ${coach?.firstName || "ton coach"}` : "App élève"} · même instant</div>
+        ${student ? `App ${deNom(student.firstName)}, élève ${deNom(coach?.firstName || "ton coach")}` : "App élève"} · même instant</div>
       <div class="phone-wrap" style=${`width:${Math.round(PHONE_W * scale)}px;height:${Math.round(PHONE_H * scale)}px`}>
         <div class="phone" style=${`transform:scale(${scale});transform-origin:top left`}>
           <div class="glass">
