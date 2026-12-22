@@ -36,8 +36,9 @@ import { dueSuspended, settledAhead, nextAskedDue } from "./pause.js";
 import { forfaitCounted, forfaitUsage, forfaitUnit } from "./forfait.js";
 import { cents, paymentsOf, payFor, dueCovered, dueDayOf, nextDueAfter, deMoisOf, restLabel, restPayment, onDueDay, keptDays, AHEAD_LABEL } from "./payments.js";
 import { beforeSession, familyOf, missingIn, onPaidDay, paidIn, rootOf, waitingSessions, withoutPayments } from "./payments.js";
-import { clientOf, daysOf, programOn, ficheAt, isKey, isNum, inPersonOn, logsOf, setsOf, countsForAgenda, logDays, wdn, dn, gap, shift } from "./util.js";
+import { clientOf, daysOf, programOn, ficheAt, isKey, isNum, inPersonOn, logsOf, setsOf, countsForAgenda, logDays, todayOf, wdn, dn, gap, shift } from "./util.js";
 import { arr, newId } from "./ops.js";
+import { leftCounts } from "./left-open.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -294,9 +295,10 @@ export function sessionCharge(c, log, date) {
  * absence, la séance de ce jour n'est pas redemandée (`absenceCharge`), sauf ce qui en manquait (`holdDay`, RC-03). Payée
  * d'avance, elle vaut de nouveau pour la prochaine séance.
  * L'absence que la séance avait remplacée n'est pas recomptée : la carte revient dans la file, le coach choisit.
- * @param {World} w @param {string} clientId @param {string} logId @returns {World}
+ * `gone` : restée ouverte, elle ne comptera pas (le coach dit que c'était sans lui, V5C-05) : comme retirée.
+ * @param {World} w @param {string} clientId @param {string} logId @param {boolean} [gone] @returns {World}
  */
-export function releaseSession(w, clientId, logId) {
+export function releaseSession(w, clientId, logId, gone = false) {
   const c = clientOf(w, clientId), b = c && c.billing;
   if (!c || !b || typeof logId !== "string") return w;
   const f = logOf(w, c.id, logId);
@@ -304,7 +306,7 @@ export function releaseSession(w, clientId, logId) {
   const ch = sessionCharge(c, f ? f.log : /** @type {any} */ ({ id: logId }), f ? f.date : "");
   if (!ch) return w;
   if (ch.by === "paiement") {
-    if (!f || f.log.status !== "en_cours") return holdDay(w, c, ch.payments, f ? f.date : payFor(c, ch.payments[0]).of || ch.payments[0].date);
+    if (!f || gone || f.log.status !== "en_cours") return holdDay(w, c, ch.payments, f ? f.date : payFor(c, ch.payments[0]).of || ch.payments[0].date);
     // Rouverte. Payée d'avance : elle le redevient, la séance la reprendra à la fin.
     if (ch.payments.some(p => p.ahead && p.status === "paye")) return holdDay(w, c, ch.payments, f.date);
     // Sinon, ce qui est en attente s'en va (rien n'est demandé tant qu'elle n'est pas finie) ; ce qui manquait à un paiement
@@ -343,11 +345,11 @@ export function countsAlone(w, c, date) {
 /**
  * Avec le coach, un jour vaut un rendez-vous : une autre séance déjà comptée ce jour-là (le coach l'a notée, puis l'élève la
  * note aussi dans son app) ne se compte pas toute seule une deuxième fois ; la fiche la propose. À distance, seulement si
- * le coach en a noté une. @param {World} w @param {Client} c @param {string} date @param {string} logId
+ * le coach en a noté une. @param {World} w @param {Client} c @param {string} date @param {string} logId @param {string} today
  */
-function sameVisit(w, c, date, logId) {
+function sameVisit(w, c, date, logId, today) {
   const both = c.format === "presentiel" || c.format === "hybride";
-  return logsOf(daysOf(w, c.id)[date]).some(l => l.id !== logId && (both || l.by === "coach") && l.status !== "en_cours" && !!sessionCharge(c, l, date));
+  return logsOf(daysOf(w, c.id)[date]).some(l => l.id !== logId && (both || l.by === "coach") && (l.status !== "en_cours" || leftCounts(l, date, today)) && !!sessionCharge(c, l, date));
 }
 
 /** « Séance du 23 déc. », « 2e séance du 23 déc. » pour une autre séance du même jour. @param {Client} c @param {string} date */
@@ -373,13 +375,19 @@ export function waiveSession(w, clientId, logId) {
   const c = clientOf(w, clientId);
   return !c || !c.billing || typeof logId !== "string" || waivedOf(c.billing).includes(logId) ? w : setWaived(w, c.id, [logId], true);
 }
+/** « Remettre » une séance dite « pas avec moi » : elle attend de nouveau la réponse du coach. @param {World} w @param {string} clientId @param {string} logId @returns {World} */
+export function unwaiveSession(w, clientId, logId) {
+  const c = clientOf(w, clientId);
+  return c && waivedOf(c.billing).includes(logId) ? setWaived(w, c.id, [logId], false) : w;
+}
 
 /**
  * Compte une séance faite, une seule fois : une séance de moins au forfait, ou un paiement « en attente » à la séance.
  * L'absence du même jour, déjà comptée, est remplacée : rien de plus n'est décompté ni demandé, et son paiement devient
  * celui de la séance. Payée d'avance, ou le jour même : rien n'est demandé, sauf ce qui manque (`receivedFor`, RC-10).
  * `force` : le coach la note ou la facture lui-même ; sinon, l'élève vient de la terminer (`countsAlone`).
- * Déjà comptée, offerte par le coach, pas faite, ou formule sans décompte : même monde.
+ * Déjà comptée, offerte par le coach, pas faite, ou formule sans décompte : même monde. Laissée ouverte par l'élève un jour passé, le
+ * coach peut la facturer telle quelle (`leftCounts`, V5C-05).
  * @param {World} w @param {string} clientId @param {string} date @param {string} logId @param {number} now
  * @param {{ force?: boolean }} [o] @returns {World}
  */
@@ -391,7 +399,7 @@ export function countSession(w, clientId, date, logId, now, o = {}) {
   // Déjà son paiement. Rouverte puis reterminée : ce qui en restait à payer est demandé de nouveau.
   if (own.length) return own.some(p => cents(p.owing) > 0) && log.status !== "en_cours" && countsForAgenda(log) ? askOwing(w, c.id, own.map(p => p.id), now) : w;
   const waived = waivedOf(b).includes(logId);
-  if (o.force ? log.status === "en_cours" || !countsForAgenda(log) : log.status !== "faite" || waived || !countsAlone(w, c, date) || sameVisit(w, c, date, logId)) return w;
+  if (o.force ? (log.status === "en_cours" && !leftCounts(log, date, todayOf(c, now))) || !countsForAgenda(log) : log.status !== "faite" || waived || !countsAlone(w, c, date) || sameVisit(w, c, date, logId, todayOf(c, now))) return w;
   if (waived) return countSession(setWaived(w, c.id, [logId], false), c.id, date, logId, now, o);
   const abs = absenceCharge(c, date);
   if (abs) return absenceToSession(forgetCard(w, `c-act-abs-${c.id}-${date}`), c, date, logId, abs, now);
@@ -474,7 +482,7 @@ export function moveCharge(w, clientId, logId, from, to) {
 }
 
 /** Carte d'absence réglée par la séance : son état s'oublie (séance retirée ensuite, elle revient dans la file). @param {World} w @param {string} id @returns {World} */
-function forgetCard(w, id) {
+export function forgetCard(w, id) {
   if (!w.cards || !w.cards[id]) return w;
   const cards = { ...w.cards };
   delete cards[id];
@@ -515,9 +523,10 @@ function absenceToSession(w, c, date, logId, abs, now) {
 
 /**
  * Séances des 30 derniers jours (depuis le début de la formule) que l'élève a faites et que rien n'a comptées : arrêtées en
- * route un jour qui compte, ou terminées avant que l'app ne les compte toute seule. La fiche les montre, le coach décide. La
- * plus récente d'abord. N'y sont pas : celles qu'il a choisi de ne pas compter, et celles que son compte à la main couvre
- * déjà (`handCovered`) : on ne propose jamais de compter deux fois. Suivi terminé : elles attendent toujours (RC-08).
+ * route un jour qui compte, laissées ouvertes la veille ou avant (V5C-05), ou terminées avant que l'app ne les compte toute seule.
+ * La fiche les montre, le coach décide. La plus récente d'abord. N'y sont pas : celles qu'il a choisi de ne pas compter, celles que
+ * son compte à la main couvre déjà (`handCovered`), et celle que l'élève n'a pas finie le jour où le coach en a noté une autre : on ne
+ * propose jamais de compter deux fois. Suivi terminé : elles attendent toujours (RC-08).
  * @param {World} w @param {Client} c @param {string} today @returns {{ date: string, log: SessionLog }[]}
  */
 export function uncountedSessions(w, c, today) {
@@ -529,7 +538,8 @@ export function uncountedSessions(w, c, today) {
   for (const e of logDays(daysOf(w, c.id))) {
     if (e.key < start) break;
     if (e.key > today || !countsAlone(w, c, e.key) || absenceCharge(c, e.key)) continue;
-    for (const l of logsOf(e.day)) if (l.by !== "coach" && l.status !== "en_cours" && (l.status === "faite" || setsOf(l).length) && !waived.includes(l.id) && !sessionCharge(c, l, e.key)) out.push({ date: e.key, log: l });
+    const met = logsOf(e.day).some(l => l.by === "coach");
+    for (const l of logsOf(e.day)) if (l.by !== "coach" && (l.status === "faite" || (!met && (l.status !== "en_cours" ? setsOf(l).length > 0 : leftCounts(l, e.key, today)))) && !waived.includes(l.id) && !sessionCharge(c, l, e.key)) out.push({ date: e.key, log: l });
   }
   return out.length ? handCovered(w, c, out, start) : out;
 }
@@ -557,13 +567,14 @@ function handCovered(w, c, list, start) {
 
 /**
  * - Séance qui n'existe plus, ou rouverte et pas encore reterminée : elle rend ce qu'elle avait coûté (`releaseSession` ; un
- *   paiement encaissé reste), et comptera de nouveau si elle est terminée.
+ *   paiement encaissé reste), et comptera de nouveau si elle est terminée. Laissée ouverte un jour passé, et facturée par le coach :
+ *   elle reste comptée.
  * - Monde enregistré avec la même absence facturée deux fois (C01), ou l'absence et la séance du même jour : une seule
  *   reste demandée.
  * - Monde enregistré avec une séance d'avance payée en partie et ce qui en manque écrit à deux endroits (VC-03) : un seul reste.
- * Même monde s'il n'y a rien à faire. @param {World} w @param {string} clientId @returns {World}
+ * Même monde s'il n'y a rien à faire. @param {World} w @param {string} clientId @param {number} now @returns {World}
  */
-export function tidyMoney(w, clientId) {
+export function tidyMoney(w, clientId, now) {
   const c = clientOf(w, clientId), b = c && c.billing;
   if (!c || !b) return w;
   const pays = paymentsOf(c);
@@ -572,8 +583,8 @@ export function tidyMoney(w, clientId) {
   if (drop && drop.size) n = mapPayments(n, c.id, list => list.filter(p => !(p && drop.has(p.id))));
   const ids = [...new Set([...pays.filter(p => typeof p.logId === "string" && (p.status !== "paye" || p.ahead || cents(p.owing) > 0)).map(p => /** @type {string} */ (p.logId)), ...arr(b.counted), ...arr(b.countedBefore), ...arr((keptPack(b) || {}).counted)])];
   if (!ids.length) return n;
-  const live = new Set();
-  for (const e of logDays(daysOf(w, c.id))) for (const l of logsOf(e.day)) if (l.status !== "en_cours" && countsForAgenda(l)) live.add(l.id);
+  const live = new Set(), today = todayOf(c, now);
+  for (const e of logDays(daysOf(w, c.id))) for (const l of logsOf(e.day)) if (l.status === "en_cours" ? leftCounts(l, e.key, today) : countsForAgenda(l)) live.add(l.id);
   for (const id of ids) if (!live.has(id)) n = releaseSession(n, c.id, id);
   return n;
 }

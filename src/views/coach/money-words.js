@@ -6,7 +6,7 @@
 import { cap, eur, plural, joinFr } from "../../lib/format.js";
 import { fmtDM, fmtShort, isKey } from "../../lib/dates.js";
 import { queNom } from "../../lib/elision.js";
-import { absenceCharge, sessionCharge, forfaitUsage, forfaitUsedText, payFor, cents, duePaid, dueLeft, dueDayOf, nextAskedDue, moisOf, endDot, correctionOf, onHold, removalOf, receivedOn, prepaidOf, unnotedOpen, todayUnnoted, todayOf, deJour, apartOf, askedAhead, beforeSession, familyOf, missingIn, paidIn, paymentsOf, priceOf, waitingSessions, forfaitOf, packMoney, packOf } from "../../engine/index.js";
+import { absenceCharge, sessionCharge, forfaitUsage, forfaitUsedText, payFor, cents, duePaid, dueLeft, dueDayOf, nextAskedDue, moisOf, endDot, correctionOf, onHold, removalOf, receivedOn, prepaidOf, unnotedOpen, todayUnnoted, uncountedSessions, moneyAsks, todayOf, deJour, apartOf, askedAhead, beforeSession, familyOf, missingIn, paidIn, paymentsOf, priceOf, waitingSessions, forfaitOf, packMoney, packOf } from "../../engine/index.js";
 import { isLate, daysLate } from "./activity-data.js";
 import { heldRest } from "./activity-data.js";
 
@@ -383,6 +383,14 @@ export function absenceBackText(client, date) {
   return u ? `Remise dans la file : la séance du ${fmtDM(date)} est rendue au forfait (${Math.max(0, u.used - 1)} sur ${u.total}).` : "Remise dans la file.";
 }
 
+/** Pareil pour une séance commencée par l'élève et pas terminée, facturée telle quelle (V5C-05). @param {Client|null|undefined} client @param {import("../../lib/types.js").SessionLog} log @param {string} date */
+export function leftBackText(client, log, date) {
+  const ch = client && sessionCharge(client, log, date), u = client && forfaitUsage(forfaitOf(client));
+  if (!client || !ch) return "";
+  if (ch.by !== "paiement") return u ? `Remise dans la file : la séance du ${fmtDM(date)} est rendue au forfait (${Math.max(0, u.used - 1)} sur ${u.total}).` : "Remise dans la file.";
+  return ch.cashed ? `Remise dans la file. Les ${eur(ch.cashed)} déjà encaissés pour cette séance restent notés.` : `Remise dans la file : les ${eur(ch.amount)} de la séance du ${fmtDM(date)} ne sont plus demandés.`;
+}
+
 /* ---------------- Séance notée par le coach ---------------- */
 
 /**
@@ -482,10 +490,25 @@ export function unnotedNote(w, client, now, change = false) {
     date: past[0].date, n,
   };
 }
+/**
+ * Dans le dossier : les séances avec le coach que personne n'a notées et que l'argent attend (V5C-01), avec le premier jour à noter.
+ * Celles que l'élève a commencées se lisent juste dessous, « pas comptées ». Abonnement : null.
+ * @param {import("../../lib/types.js").World} w @param {Client} client @param {number} now @returns {{ title: string, text: string, date: string, n: number }|null}
+ */
+export function unsaidNote(w, client, now) {
+  const b = client.billing, f = !!b && b.formula === "forfait", list = moneyAsks(w, client, now).days, n = list.length, many = n > 1;
+  return !n ? null : { title: many ? `${n} séances avec toi à noter` : `Séance ${deJour(list[0].date, todayOf(client, now))} à noter`,
+    text: `${many ? `${endDot(cap(joinFr(list.map(u => day(u.date)))))} Elles ne sont` : "Elle n'est"} pas ${f ? `${many ? "décomptées" : "décomptée"} du forfait` : `${many ? "facturées" : "facturée"} (${eur(b.price * n)})`}. Pas eu lieu ? Dis-le dans « À traiter ».`, date: list[0].date, n };
+}
+/** Séances faites que rien n'a comptées, celles que `unnotedNote` demande déjà de noter mises à part : dites une seule fois. @param {import("../../lib/types.js").World} w @param {Client} client @param {number} now */
+export function uncountedAlone(w, client, now) {
+  const asked = new Set(unnotedOpen(w, client, now).map(u => u.left && u.left.id));
+  return uncountedSessions(w, client, todayOf(client, now)).filter(x => !asked.has(x.log.id)).length;
+}
 /** Après la pause ou la fin : ce qui attend toujours, à la suite du message. @param {ReturnType<typeof unnotedNote>} note */
 export const stillUnnoted = note => (note && note.n ? ` ${note.n > 1 ? `${note.n} séances restent` : "Une séance reste"} à noter dans « À traiter ».` : "");
 /** Séances faites que rien n'a comptées, avant un geste qui les ferait oublier. @param {number} n */
 export const uncountedNote = n => (n ? `${plural(n, "séance pas comptée", "séances pas comptées")} : à toi de voir d'abord, dans « Activité et paiements » de sa fiche.` : "");
 
-/** « Séance A, arrêtée en route (mer. 23 déc.) ». @param {{ date: string, log: import("../../lib/types.js").SessionLog }} x */
-export const uncountedName = x => `${x.log.name || "Séance"}${x.log.status === "abandonnee" ? ", arrêtée en route" : ""} (${day(x.date)})`;
+/** « Séance A, arrêtée en route (mer. 23 déc.) », « Séance A, pas terminée (ven. 25 déc.) ». @param {{ date: string, log: import("../../lib/types.js").SessionLog }} x */
+export const uncountedName = x => `${x.log.name || "Séance"}${x.log.status === "abandonnee" ? ", arrêtée en route" : x.log.status === "en_cours" ? ", pas terminée" : ""} (${day(x.date)})`;

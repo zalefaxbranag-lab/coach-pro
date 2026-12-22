@@ -15,12 +15,32 @@ const keyOf = it => `${it.itemId}|${it.exerciseId || ""}`;
 /**
  * Les lignes à montrer (`notedLines`, engine/noted-plan.js). Un exercice remplacé ce jour-là montre son remplaçant, et dit de qui il
  * prend la place ; `real` : les lignes où le coach a dit que c'est celui du programme qui a été fait (VC-04).
- * @param {readonly NotedLine[]} lines @param {readonly string[]} [real]
+ * @param {readonly (NotedLine & { more?: boolean })[]} lines @param {readonly string[]} [real]
  */
 export const itemsOf = (lines, real = []) => lines.map(l => {
   const own = !!l.was && real.includes(l.itemId), a = own && l.was ? l.was : l, b = own ? l : l.was;
-  return { itemId: l.itemId, name: a.name, exerciseId: a.exerciseId, ref: a.sets[0], sets: a.sets, planned: l.planned, ...(b ? { other: b.name, instead: own ? "" : b.name } : {}) };
+  return { itemId: l.itemId, name: a.name, exerciseId: a.exerciseId, ref: a.sets[0], sets: a.sets, planned: l.planned, ...(l.more ? { more: true } : {}), ...(b ? { other: b.name, instead: own ? "" : b.name } : {}) };
 });
+
+/**
+ * Commencée par l'élève dans son app (V5C-05, log-left.js) : ce qui reste à noter, les séries prévues sans celles qui y sont déjà. Un
+ * exercice fini n'y est plus ; entamé, c'est « la suite » (`more`), avec le même exercice.
+ * @param {readonly NotedLine[]} lines @param {import("../../lib/types.js").SessionLog|null|undefined} log @returns {(NotedLine & { more?: boolean })[]}
+ */
+export function restOf(lines, log) {
+  /** @type {Map<string, number>} */
+  const n = new Map();
+  for (const s of (log && log.sets) || []) n.set(s.itemId, (n.get(s.itemId) || 0) + 1);
+  /** @type {(NotedLine & { more?: boolean })[]} */
+  const out = [];
+  for (const l of lines) {
+    const done = n.get(l.itemId) || 0, { was, ...own } = l;
+    if (!done) out.push(l); else if (done < l.sets.length) out.push({ ...own, sets: l.sets.slice(done), more: true });
+  }
+  return out;
+}
+/** Arrêtée pour sa santé (douleur, signe grave) : la suite n'est pas cochée d'avance. @param {import("../../lib/types.js").SessionLog|null|undefined} log */
+export const hurtIn = log => !!log && (!!log.stopReason || log.endReason === "douleur");
 
 /**
  * Ce qui s'est passé ce jour-là, dit au coach avant les exercices : pourquoi ils sont tous là, ou pourquoi seule la mobilité est

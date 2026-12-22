@@ -579,7 +579,8 @@ test("RC-11 : 13 séances sur 10 : « Forfait dépassé », et ses 135 € sont 
   const t = T(DAY, 10), w = tom(PACK), at = (/** @type {World} */ x) => { const a = activityOf(x, t), r = /** @type {any} */ (a.rows.find(y => y.client.id === "tom")); return [a.expected / 100, a.overTotal / 100, payBadge(r, a.today)?.label]; };
   assert.deepEqual(at(w), [135, 135, "Forfait dépassé"]);
   assert.equal(due(w), 135, "le montant d'« Ajouter un paiement »");
-  assert.deepEqual(at(take(w, { key: "au_dela", amount: 135 })), [0, 0, "À jour"]);
+  // Payées : plus rien n'est dû. Mais ses trois séances de la semaine avec le coach ne sont pas notées : jamais « À jour » (V5C-01, V5C-05).
+  assert.deepEqual(at(take(w, { key: "au_dela", amount: 135 })).map(x => (typeof x === "string" ? sp(x) : x)), [0, 0, "3 séances à noter"]);
   assert.deepEqual(at(E.billOver(w, { clientId: "tom" }, t)), [135, 0, "En attente"], "facturées : demandées une seule fois");
   assert.deepEqual(at(E.billOver(w, { clientId: "tom", offer: true }, t)).slice(0, 2), [0, 0]);
   // En pause : toujours dues, toujours dites.

@@ -8,22 +8,22 @@ import { haptic } from "../../lib/haptics.js";
 import { fmtShort, fmtDM, fmtLong, dayKey, diffDays, fmtAgo, isKey } from "../../lib/dates.js";
 import { eur, parseEuros, num, joinFr, plural } from "../../lib/format.js";
 import { cap } from "../../lib/format.js";
-import { editPayment, removePayment, addPayment, takePayment, billOver, renewForfait, syncBilling, awaitingInvite, daysOf, addNote, removeNote, editNote, todayOf, tzOf, coachTzOf, updateClient, nutritionModeOf, coachTargetsOf, nutritionFor, PAY_METHODS, forfaitUsedText, dueItems, payPlan, duePaid, dueOnArrival, renewPlan, forfaitUnit, forfaitBought, moisOf, shownName, prepaidOf, strandedOf, prepaidText, uncountedSessions, agendaFor, countsAlone } from "../../engine/index.js";
+import { editPayment, removePayment, addPayment, takePayment, billOver, renewForfait, syncBilling, awaitingInvite, daysOf, addNote, removeNote, editNote, todayOf, tzOf, coachTzOf, updateClient, nutritionModeOf, coachTargetsOf, nutritionFor, PAY_METHODS, forfaitUsedText, dueItems, payPlan, duePaid, dueOnArrival, renewPlan, forfaitUnit, forfaitBought, moisOf, shownName, prepaidOf, strandedOf, prepaidText, agendaFor, countsAlone } from "../../engine/index.js";
 import { Button, IconButton, Status, ProgressBar, Field, Input, TextArea, Segmented, Choices, Stepper, Notice, List, ToggleRow, Chip, Chips } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useConfirm } from "../../ui/screen.js";
 import { FORMULA_LABEL, PAY_STATUS, deNom, queNom } from "./queue-logic.js";
 import { forfaitCount, FORFAIT_SOON_LEFT, statusOf, isLate, payStatusText, PAY_METHOD_LABEL, methodPhrase, amountDoubt, cents, pauseMoneyText, pastPauseDues } from "./activity-data.js";
-import { heldRest } from "./activity-data.js";
+import { heldRest, asksWords } from "./activity-data.js";
 import { aboveText, aheadName, aheadWhen, unpaidText } from "./money-words.js";
-import { freshText, moneyMoves, packText, resumeText } from "./money-words.js";
+import { freshText, moneyMoves, packText, resumeText, unsaidNote, uncountedAlone } from "./money-words.js";
 import { countRule, invitedHere, everyMonth, nextDueText, dueSub, takenText, movedText, correctionText, deleteText, deletedText, keepDebtText, aheadText, times, overOptions, renewText, unnotedNote, uncountedNote } from "./money-words.js";
 import { UnnotedFirst, DropSheet } from "./money-parts.js";
 import { usualPrice } from "./invite-data.js";
 import { useHold } from "./queue-data.js";
 import { useSheetEnd, MoneyOptions, MoneyRow, KeepRow, PlanRows, spillOn, Uncounted } from "./money-parts.js";
-import { studentAway } from "../../engine/index.js";
+import { studentAway, moneyAsks } from "../../engine/index.js";
 import { askedEarly, askedEarlyText, beforeSession, dueSuspended } from "../../engine/index.js";
 import { changeFormula, clientOf, closePack, dueBack, freshFormula, packBilling, packOf, packRest, resumePlan } from "../../engine/index.js";
 import { willRead } from "./away.js";
@@ -160,10 +160,11 @@ const MAX_PAYS = 12;
 /**
  * Section « Activité » : formule et tarif, prochaine échéance, séances du forfait (celles faites au-delà, dites telles
  * quelles), séances que rien n'a comptées (C04), paiements (échéance, et jour de l'encaissement), et les gestes « Renouveler
- * le forfait », « Formule et tarif », « Ajouter un paiement », « Marquer payé ». Tout est annulable.
- * @param {{ w: World, client: Client, now: number }} props
+ * le forfait », « Formule et tarif », « Ajouter un paiement », « Marquer payé ». Tout est annulable. `onLog(jour)` : ouvrir « Séance
+ * faite avec moi » sur une séance que l'argent attend (V5C-01, V5C-05).
+ * @param {{ w: World, client: Client, now: number, onLog?: (date: string) => void }} props
  */
-export function ActivitySection({ w, client, now }) {
+export function ActivitySection({ w, client, now, onLog }) {
   const toast = useToast();
   const [sheet, setSheet] = useState(/** @type {''|'paiement'|'formule'|'reprendre'|'forfait'} */ (""));
   const [edit, setEdit] = useState(/** @type {{p: Payment, mode: 'encaisser'|'modifier'}|null} */ (null));
@@ -177,7 +178,7 @@ export function ActivitySection({ w, client, now }) {
   const off = heldRest(client); // ce qui manque à un mois suspendu par la pause : demandé après elle (VC-10)
   const due = pays.filter(p => p.status !== "paye" && !off(p)).reduce((s, p) => s + cents(p.amount), 0) / 100;
   const late = pays.filter(p => isLate(p, ctoday)).reduce((s, p) => s + cents(p.amount), 0) / 100;
-  const closed = client.status === "termine";
+  const closed = client.status === "termine", asks = asksWords(moneyAsks(w, client, now)), unsaid = unsaidNote(w, client, now);
   // Payé et pas fait, que plus rien ne fera (suivi terminé, autre formule) : écrit tant que le coach ne l'a pas réglé (RC-09).
   const owes = prepaidText(strandedOf(client, now));
   // Forfait quitté pour une autre formule : gardé tel quel, à reprendre ou à régler (VC-09). Pas encore payé : il se règle par son paiement.
@@ -224,6 +225,7 @@ export function ActivitySection({ w, client, now }) {
           : due > 0 ? html`<${Status} tone="warn" icon="clock" label=${`${eur(due)} à recevoir`} />`
           : f && f.over > 0 ? html`<${Status} tone="warn" icon="triangle-alert" label="Forfait dépassé" />`
           : owes && closed ? html`<${Status} tone="warn" icon="wallet" label="Payé d'avance" />`
+          : asks ? html`<${Status} tone="warn" icon="circle-help" label=${asks} />`
           : html`<${Status} tone="ok" icon="circle-check" label="À jour" />`}
       </div>
       ${nextLine && html`<span class="xs muted">${nextLine}</span>`}
@@ -245,7 +247,8 @@ export function ActivitySection({ w, client, now }) {
         <${Button} kind="secondary" icon="pencil" onClick=${() => open("formule")}>Formule et tarif<//>
       </div>
     </div>
-    <${Uncounted} w=${w} client=${client} today=${ctoday} />
+    ${unsaid && html`<${Notice} icon="circle-help" title=${unsaid.title} action=${onLog && html`<${Button} kind="secondary" size="s" icon="check" onClick=${() => { haptic("tap"); onLog(unsaid.date); }}>${unsaid.n > 1 ? "Les noter" : "La noter"}<//>`}>${unsaid.text}<//>`}
+    <${Uncounted} w=${w} client=${client} today=${ctoday} onLog=${onLog} />
     <div class="between"><h3 class="ca-h4">Paiements</h3>
       <button type="button" class="btn ghost ca-tap" onClick=${() => open("paiement")}><${Icon} name="plus" />Ajouter un paiement</button></div>
     ${pays.length ? html`<ul class="list plain ca-pays">
@@ -620,7 +623,7 @@ export function BillingSheet({ w: w0, client: client0, now, onClose, to }) {
   const pays = toForfait && !resume && record && n !== null && n > 0;
   const leaving = cur === "forfait" && formula !== "forfait", unit = forfaitUnit(b), other = formula !== cur;
   // Séances pas encore notées, ou que rien n'a comptées : la nouvelle formule ne les compterait pas comme l'ancienne (RC-08).
-  const first1 = other && !resume ? unnotedNote(w, client, now, true) : null, free = other && !resume ? uncountedNote(uncountedSessions(w, client, today).length) : "";
+  const first1 = other && !resume ? unnotedNote(w, client, now, true) : null, free = other && !resume ? uncountedNote(uncountedAlone(w, client, now)) : "";
   // Formule prise par erreur : ce qu'elle demande peut ne plus l'être. Coché d'office en revenant à une formule d'avant, ou si rien
   // n'a été fait depuis ; sinon, c'est peut-être un vrai changement : au coach de le dire.
   const fresh = other ? freshFormula(w, client, now, formula) : null, [pick, setPick] = useState(/** @type {boolean|null} */ (null));
@@ -754,7 +757,7 @@ export function RenewSheet({ w, client: client0, now, onClose }) {
   const planOf = choice => renewPlan(b, { total, carry: left, over: choice });
   const plan = planOf(over);
   // Le nouveau forfait commence aujourd'hui : les séances que rien n'a comptées avant ne seront plus proposées.
-  const free = uncountedNote(uncountedSessions(w, client, today).length);
+  const free = uncountedNote(uncountedAlone(w, client, now));
   const extraName = f0.over > 1 ? `Les ${f0.over} séances au-delà du forfait` : "La séance au-delà du forfait";
   const save = () => {
     if (!ok || n === null || renewedToday || done) return;

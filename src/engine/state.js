@@ -174,7 +174,7 @@ export function clientState(world, clientId, now) {
   const forfait = spent ? `${spent.over > 0 ? `Forfait dépassé : ${plural(spent.over, "séance")} au-delà, encore ${spent.over > 1 ? "dues" : "due"}.` : "Forfait terminé, pas encore renouvelé."}${did(gestureWords(world, spent.follow, now, "rappel"))}` : "";
   if (spent && spent.shown) return out("warn", "Forfait", "triangle-alert", forfait);
   const unnoted = unnotedOpen(world, c, now).pop();
-  if (unnoted) return out("warn", "À noter", "clock", `Séance ${deJour(unnoted.date, today)} pas notée.`);
+  if (unnoted) return out("warn", "À noter", "clock", `Séance ${deJour(unnoted.date, today)} pas ${unnoted.left ? "terminée" : "notée"}.`);
   // Déjà traités, mais toujours là (« À suivre » dans la file) : l'état le dit, avec ce qui a été fait.
   const care = alertsToSee(world, c, now).find(x => x.follow);
   if (care) return out("warn", "À surveiller", "triangle-alert", endDot(`${alertTitle(care.alert.kind, first)} ${dayWord(care.date, today)}`));

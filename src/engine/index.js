@@ -113,6 +113,9 @@ export { changeFormula, closePack } from "./commands.js";
 export { alertUnseen } from "./subjects.js";
 // Séances en présentiel pas encore notées, avant une pause, la fin du suivi ou une autre formule (RC-08).
 export { unnotedOpen, todayUnnoted, withoutUnsaid } from "./presence.js";
+// Séance commencée par l'élève dans son app et pas terminée : le coach la note faite avec lui, l'argent ne s'oublie pas (V5C-05).
+export { leftLog, leftCounts, leftDid, metLeft, theirSets } from "./left-open.js";
+export { moneyAsks } from "./presence.js";
 // La séance que le coach note pour un jour : ses exercices d'avant ce qui l'a arrêté (VC-04).
 export { notedPlan, notedLines } from "./noted-plan.js";
 export { programsBefore, canComeBack, RETURN_DAYS } from "./program-back.js";

@@ -41,7 +41,7 @@ import { invitedPhone, studentAway } from "./reach.js";
 import { cents, payFor, dueCovered, paymentsOfDue, duePaid, paidAhead, dueOnArrival, nextDueAfter, dueDayOf, onDueDay, deMoisOf, onDue, shiftDues, withRests, restPayment, correctionOf, onHold, PAY_KINDS } from "./payments.js";
 import { AHEAD_LABEL, apartOf, familyOf, fitRests, onPaidDay, paymentsOf, withAmounts, withoutPayments } from "./payments.js";
 import { forfaitCounted, renewPlan } from "./forfait.js";
-import { pushPayment, withCount, forfaitMemory, forfaitUses, chargeAbsence, releaseAbsence, countSession, waiveSession, tidyMoney, dueItems, payPlan, overLabel, forfaitLabel, billingWithout, settleAbsence } from "./charges.js";
+import { pushPayment, withCount, forfaitMemory, forfaitUses, chargeAbsence, releaseAbsence, releaseSession, countSession, waiveSession, unwaiveSession, forgetCard, tidyMoney, dueItems, payPlan, overLabel, forfaitLabel, billingWithout, settleAbsence } from "./charges.js";
 import { recordsOfSets, recordsSentence } from "./records.js";
 import { dueMoved } from "./pause.js";
 import { formulaWas, withWas, keepPack, freshFormula, forgetFormula, recount, resumePack, settlePack } from "./formule.js";
@@ -50,9 +50,10 @@ import { repriseOf } from "./reprise.js";
 import { closeForgotten } from "./settle.js";
 import { keepFiche, renameTexts, dropGoalProposals, tagsAfterFormat, tellFiche } from "./fiche.js";
 import { takeBack, correctSession, settleAfter } from "./retrait.js";
+import { closeOthers, leftAt, leftLog, takenOver } from "./left-open.js";
 import { leaveProgram, nextAside, takeProgramBack, worthKeeping } from "./program-back.js";
 import { shownName } from "./names.js";
-import { AWAY_MAX } from "./presence.js";
+import { AWAY_MAX, unnotedId } from "./presence.js";
 import { closedState, followById, reopenedState } from "./follow.js";
 import { MEAL_MAX } from "../domain/plausible.js";
 import { SHARE_SCOPES, shareScope, privateCount, swapSpares } from "./shared.js";
@@ -1715,9 +1716,18 @@ export const cardBack = cmd((w, a, now) => {
   const back = reopenedState(w.cards[a.cardId], now);
   const cards = { ...w.cards };
   delete cards[a.cardId];
-  const abs = absenceOfCard(a.cardId), n = abs ? releaseAbsence(w, abs.clientId, abs.date) : w;
+  const abs = absenceOfCard(a.cardId), n = abs ? leftAgain(releaseAbsence(w, abs.clientId, abs.date), abs, w.cards[a.cardId]) : w;
   return heldAgain({ ...n, cards: back ? { ...cards, [a.cardId]: back } : cards }, abs);
 });
+/**
+ * « Remettre » une séance commencée par l'élève et pas terminée, facturée ou dite « pas avec moi » : elle attend de nouveau le coach, et
+ * ce qu'elle avait coûté est rendu (V5C-05). Seulement reportée : rien à rendre.
+ * @param {World} w @param {{ clientId: string, date: string }} x @param {import("../lib/types.js").CardState} state
+ */
+function leftAgain(w, x, state) {
+  const left = isNum(state.done) ? leftLog(daysOf(w, x.clientId)[x.date]) : null;
+  return left ? unwaiveSession(releaseSession(w, x.clientId, left.id), x.clientId, left.id) : w;
+}
 /**
  * « Remettre » une séance en présentiel dite « pas eu lieu » : elle n'est plus neutre, et une journée qui ne portait que
  * cela disparaît (l'état d'avant, exactement). @param {World} w @param {ReturnType<typeof absenceOfCard>} x
@@ -2584,7 +2594,7 @@ export const renewForfait = cmd((w, a, now) => {
  * Idempotent : même monde s'il n'y a rien à faire.
  * @param {World} world @param {string} clientId @param {number} now @returns {World}
  */
-export const syncBilling = (world, clientId, now) => advanceDues(tidyMoney(world, clientId), clientId, now);
+export const syncBilling = (world, clientId, now) => advanceDues(tidyMoney(world, clientId, now), clientId, now);
 
 /** Échéances atteintes (voir `syncBilling`). @param {World} world @param {string} clientId @param {number} now @returns {World} */
 function advanceDues(world, clientId, now) {
@@ -3082,15 +3092,16 @@ export const addClient = cmd((w, a, now) => {
  * ou un jour passé (30 jours au plus) ; une séance par jour. Sans `sessionId`, celle prévue ce jour-là. Une séance oubliée
  * compte comme si elle avait été notée le jour même : records et hausses des séances faites depuis suivent (retrait.js).
  * Un jour arrêté (douleur forte, signe grave, malade), elle se note aussi : le fait compte, sans proposer de hausse (VC-04,
- * `notedMode`).
+ * `notedMode`). Commencée par l'élève dans son app et pas terminée : c'est elle qui est notée, ses séries restent, `sets` ne dit que la
+ * suite (left-open.js, V5C-05).
  */
 export const logSessionForClient = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
   const date = c && dateArg(c, now, a.date, AWAY_MAX);
   const program = c && date ? programOn(w, c.id, date) : null; // un jour d'avant le cycle en cours : le programme d'alors
   if (!c || !date || !program || !arr(program.sessions).length) return w;
-  const days = daysOf(w, c.id);
-  if (logsOf(days[date]).some(l => countsForAgenda(l) || l.status === "en_cours")) return w;
+  const days = daysOf(w, c.id), left = leftLog(days[date]); // commencée par l'élève, pas terminée : jamais un obstacle (V5C-05)
+  if (!left && logsOf(days[date]).some(countsForAgenda)) return w;
   let sid = a.sessionId;
   if (sid !== undefined && !program.sessions.some(s => s.id === sid)) return w;
   if (!sid) {
@@ -3101,10 +3112,12 @@ export const logSessionForClient = cmd((w, a, now) => {
   if (!session) return w;
   if (a.rpe !== undefined && !inRange(a.rpe, 1, 10)) return w;
   const minutes = inRange(a.minutes, 5, 240) ? Math.round(a.minutes) : 60;
-  const start = isNum(a.startedAt) && a.startedAt <= now ? a.startedAt : Math.min(now - minutes * 60000, at(date, 18, 0, tzOf(c)));
-  const id = newId(a.id, "log", c.id, now, x => logIdTaken(w, c.id, x));
+  // La même séance, ou rien n'y est noté : le coach la reprend. Une autre : la sienne se note à côté, celle de l'élève se ferme.
+  const joined = left && (left.sessionId === session.id || !setsOf(left).length) ? left : null, from = joined ? leftAt(joined, now) : null;
+  const start = from !== null ? from : isNum(a.startedAt) && a.startedAt <= now ? a.startedAt : Math.min(now - minutes * 60000, at(date, 18, 0, tzOf(c)));
+  const id = joined ? joined.id : newId(a.id, "log", c.id, now, x => logIdTaken(w, c.id, x));
   /** @type {SessionLog} */
-  const log = { id, sessionId: session.id, name: session.name, mode: notedMode(c, days, date), status: "en_cours", startedAt: start, sets: [], by: "coach", subs: [] };
+  const log = joined ? takenOver(joined, session, notedMode(c, days, date)) : { id, sessionId: session.id, name: session.name, mode: notedMode(c, days, date), status: "en_cours", startedAt: start, sets: [], by: "coach", subs: [] };
   if (isDeloadWeek(w.decisions, c.id, date)) log.deload = true;
   // Reprise après une coupure, même notée par le coach : sans elle, la charge plus légère passerait pour une baisse.
   const back = rulesOf(w, c.id).reprise !== "meme" ? repriseOf(days, date) : null;
@@ -3112,18 +3125,24 @@ export const logSessionForClient = cmd((w, a, now) => {
   if (isNum(a.rpe)) log.rpe = Math.round(a.rpe);
   const note = cleanText(a.note, 1000);
   if (note) log.note = note;
-  let n = setDay(w, c.id, date, d => ({ ...d, sessions: [...logsOf(d), log] }));
+  // Retiré ce jour-là, puis fait quand même avec le coach : le retrait n'est plus vrai.
+  if (joined && Array.isArray(a.sets)) log.subs = log.subs.filter(s => s.to || !a.sets.some((/** @type {any} */ x) => x && x.itemId === s.itemId));
+  let n = setDay(w, c.id, date, d => ({ ...d, sessions: closeOthers(joined ? logsOf(d).map(l => (l.id === id ? log : l)) : [...logsOf(d), log], id, now) }));
+  const end = Math.max(start, Math.min(now, start + minutes * 60000));
   if (Array.isArray(a.sets) && a.sets.length) {
-    const step = Math.max(1, Math.floor((minutes * 60000) / (a.sets.length + 1)));
+    const step = Math.max(1, Math.floor((joined ? end - start : minutes * 60000) / (a.sets.length + 1)));
     const list = a.sets.map((/** @type {any} */ s, /** @type {number} */ i) => ({ ...s, at: isNum(s.at) ? s.at : start + step * (i + 1) }));
     const m = appendSets(n, c, { date, log }, list, Math.max(now, start + minutes * 60000));
     if (m === n) return w;
     n = m;
   }
-  n = setLog(n, c.id, date, id, l => ({ ...l, status: "faite", endedAt: Math.min(now, start + minutes * 60000) }));
+  n = setLog(n, c.id, date, id, l => ({ ...l, status: "faite", endedAt: end }));
   n = progressionDecisions(n, c.id, date, id, now); // « Avec mon accord » : ses hausses aussi sont proposées (C10)
   const past = date !== todayOf(c, now); // séance oubliée : le fil dit de quel jour, ce qui a suivi la prend en compte (C17)
-  if (past) n = settleAfter(w, n, c.id, date, id, now);
+  if (past || left) n = settleAfter(w, n, c.id, date, id, now);
+  // La sienne, facturée telle quelle, ou celle qu'il vient de remplacer : ce qu'elle avait coûté est rendu d'abord (V5C-05).
+  if (left && !joined) n = releaseSession(n, c.id, left.id);
+  if (left) n = forgetCard(n, unnotedId(c.id, date)); // sa carte aussi : retirée ensuite, la séance se redemande
   n = countSession(n, c.id, date, id, now, { force: true }); // argent : une séance, un seul décompte (C01, C04)
   return addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: w.coach ? `Séance en présentiel${past ? ` du ${fmtLong(date)}` : ""} notée par ${coachName(w)} : ${session.name}.` : `Séance notée : ${session.name}.`, ref: { type: "seance", id, label: session.name } }, now);
 });
@@ -3334,7 +3353,8 @@ export function resolveCard(world, cardId, actionId, now, payload) {
         if (ref.kind !== "absence" || typeof ref.date !== "string") return world;
         const st = world.cards && world.cards[card.id];
         if (st && isNum(st.done)) return world;
-        const w = chargeAbsence(world, card.clientId, ref.date, now);
+        // Commencée par l'élève et pas terminée (V5C-05) : c'est la séance qui se compte, pas une absence.
+        const w = typeof ref.left === "string" ? countSession(world, card.clientId, ref.date, ref.left, now, { force: true }) : chargeAbsence(world, card.clientId, ref.date, now);
         return w === world ? world : done(w);
       }
       case "reprendre": {
@@ -3383,12 +3403,14 @@ export function resolveCard(world, cardId, actionId, now, payload) {
 
 /**
  * La séance en présentiel de ce jour-là n'a pas eu lieu (`day.cancelled`, presence.js). Même monde si elle est déjà
- * tranchée (décomptée, vue) ou si une séance y est notée.
+ * tranchée (décomptée, vue) ou si une séance y est notée. Commencée par l'élève et pas terminée (V5C-05) : c'était sans le coach ; ce
+ * qui est noté reste, rien ne se compte.
  * @param {World} w @param {{ id:string, clientId:string, date:string }} x @param {number} now
  */
 function notHeld(w, x, now) {
-  const st = w.cards && w.cards[x.id];
-  if ((st && isNum(st.done)) || hasCounted(daysOf(w, x.clientId)[x.date])) return w;
+  const st = w.cards && w.cards[x.id], day = daysOf(w, x.clientId)[x.date], left = leftLog(day);
+  if (left && setsOf(left).length && !(st && isNum(st.done))) return putCard(waiveSession(releaseSession(w, x.clientId, left.id, true), x.clientId, left.id), x.id, { done: now });
+  if ((st && isNum(st.done)) || hasCounted(day)) return w;
   return putCard(setDay(releaseAbsence(w, x.clientId, x.date), x.clientId, x.date, d => ({ ...d, cancelled: { by: "coach", at: now } })), x.id, { done: now });
 }
 

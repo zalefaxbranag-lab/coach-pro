@@ -21,8 +21,8 @@ import { useHold } from "./queue-data.js";
 /** @typedef {{ on: boolean, sets: SetDraft[] }} RowDraft */
 /** Une ligne : l'exercice, et ce qui était prévu (repère pour un chiffre étonnant). `planned` : false, mis de côté ce jour-là.
  * Remplacé ce jour-là (VC-04) : `other`, l'autre exercice possible (son remplaçant, ou celui du programme) ; `instead`, celui dont le
- * remplaçant montré prend la place.
- * @typedef {{ itemId: string, name: string, exerciseId?: string|null, ref?: { reps?: number, kg?: number, sec?: number }|null, planned?: boolean, other?: string, instead?: string }} RowItem */
+ * remplaçant montré prend la place. `more` : l'élève en a déjà noté des séries dans son app, celles-ci sont la suite (V5C-05).
+ * @typedef {{ itemId: string, name: string, exerciseId?: string|null, ref?: { reps?: number, kg?: number, sec?: number }|null, planned?: boolean, other?: string, instead?: string, more?: boolean }} RowItem */
 
 /** @param {unknown} v @returns {v is number} */
 const isN = v => typeof v === "number" && Number.isFinite(v);
@@ -177,7 +177,7 @@ export function SetRows({ items, rows, onRow, open, onOpen, disabled = false, on
       /** @param {number} i */
       const drop = i => { haptic("tick"); onRow(it.itemId, { ...r, sets: r.sets.filter((_, k) => k !== i) }); };
       const timed = s0.reps === null && s0.sec !== null, far = s0.reps === null && s0.sec === null && s0.m !== null;
-      const did = [setsSummary(r.sets), it.instead ? `à la place ${deEx(it.instead)}` : ""].filter(Boolean).join(" · ");
+      const did = [setsSummary(r.sets), it.more ? "la suite" : "", it.instead ? `à la place ${deEx(it.instead)}` : ""].filter(Boolean).join(" · ");
       const other = onSwap && it.other && html`<button type="button" class="ca-link" disabled=${disabled} onClick=${() => { haptic("tick"); onSwap(it.itemId); }}>C'était plutôt ${it.other}</button>`;
       return html`<li key=${it.itemId} ref=${isOpen ? shown : null} class=${`ca-log-item${r.on ? "" : it.planned === false ? " off aside" : " off"}`}>
         <div class="ca-log-row">

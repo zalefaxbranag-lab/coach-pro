@@ -212,7 +212,8 @@
  *   status:'en_cours'|'faite'|'abandonnee', startedAt:number, endedAt?:number, sets:SetLog[], rpe?:number,
  *   note?:string, by:'eleve'|'coach', subs:{itemId:string, from:string, to:string, why:string}[],
  *   stopReason?:string, deload?:boolean, express?:boolean, discovery?:boolean, endReason?:string, warm?:string[],
- *   reprise?:{days:number, soft?:boolean}, session?:Session, late?:number }} SessionLog
+ *   reprise?:{days:number, soft?:boolean}, session?:Session, late?:number, was?:SessionLog }} SessionLog
+ * was : séance commencée par l'élève et notée ensuite par le coach (engine/left-open.js) : son journal tel qu'il l'avait laissé ;
  * session : contenu de la séance quand son programme a changé pendant qu'elle était en cours (`keepOpen`) : elle va
  * jusqu'au bout telle qu'elle a commencé ;
  * reprise : séance de reprise après une coupure (`days` jours sans séance d'entraînement, engine/reprise.js), notée au

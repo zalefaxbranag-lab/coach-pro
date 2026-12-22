@@ -7,7 +7,7 @@ import { html, useEffect, useState, useMemo, useSeeded } from "../../lib/html.js
 import { useNav } from "../../lib/nav.js";
 import { store, useWorld, useNow, logError } from "../../lib/store.js";
 import * as E from "../../engine/index.js";
-import { eur, plural, cap, num, parseEuros } from "../../lib/format.js";
+import { eur, plural, cap, num, parseEuros, joinFr } from "../../lib/format.js";
 import { fmtDM, fmtDayRel, fmtAgo, fmtShort } from "../../lib/dates.js";
 import { toCSV, saveText } from "../../lib/csv.js";
 import { haptic } from "../../lib/haptics.js";
@@ -16,7 +16,7 @@ import { PageHead, SectionHead, Card, Stat, Button, Avatar, Status, Chip, Chips,
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
-import { activityOf, paymentRows, paymentYears, monthLabel, monthShort, monthName, slug, nb, aroundText, followWords, awaitedWords, nextAfterOwed, invitesText, heldText } from "./activity-data.js";
+import { activityOf, paymentRows, paymentYears, monthLabel, monthShort, monthName, slug, nb, aroundText, followWords, awaitedWords, nextAfterOwed, invitesText, heldText, asksWords } from "./activity-data.js";
 import { nameOf } from "./programs-bits.js";
 import { RevenueChart } from "./activity-chart.js";
 import { RemindSheet, remindersSent } from "./activity-remind.js";
@@ -123,8 +123,8 @@ function sessionsText(r) {
 /**
  * Où en sont ses paiements (icône + mot) : « 150 € en retard » (rouge) ; « Échéance sam. 26 » (neutre) pour un
  * paiement à venir, « En attente » une fois son échéance arrivée (la ligne dit depuis quand) ; séances au-delà du forfait :
- * « Forfait dépassé », la pastille de sa fiche (RC-11) ; suivi terminé, payé et pas fait : « Payé d'avance » (RC-09) ; sinon
- * « À jour » (vert) ; invitation pas encore ouverte : « Invitation envoyée », ou « à envoyer ».
+ * « Forfait dépassé », la pastille de sa fiche (RC-11) ; suivi terminé, payé et pas fait : « Payé d'avance » (RC-09) ; une séance dont
+ * l'argent attend une réponse : « 1 séance à noter » (V5C-05) ; sinon « À jour » (vert) ; invitation pas encore ouverte : « Invitation envoyée », ou « à envoyer ».
  * @param {{ r: ClientRow, today: string }} p
  */
 function PayStatus({ r, today }) {
@@ -138,6 +138,7 @@ export function payBadge(r, today) {
   if (r.owed) return { tone: /** @type {const} */ ("neutral"), icon: "clock", label: keep(`Échéance ${rel(r.owed.date, today)}`) };
   if (r.forfait && r.forfait.over > 0) return { tone: /** @type {const} */ ("warn"), icon: "triangle-alert", label: "Forfait dépassé" };
   if (r.prepaid) return { tone: /** @type {const} */ ("warn"), icon: "wallet", label: "Payé d'avance" };
+  if (r.asks && asksWords(r.asks)) return { tone: /** @type {const} */ ("warn"), icon: "circle-help", label: keep(asksWords(r.asks)) };
   if (r.status === "paye") return { tone: /** @type {const} */ ("ok"), icon: undefined, label: "À jour" };
   if (r.waiting) return { tone: /** @type {const} */ ("info"), icon: "send", label: r.toSend ? "Invitation à envoyer" : "Invitation envoyée" };
   return null;
@@ -170,6 +171,8 @@ export function ActivityView({ base }) {
   const payment = payClient && payClient.billing ? (payClient.billing.payments || []).find(p => p && p.id === paying?.paymentId) || null : null;
 
   const todoCount = a.late.length + a.forfaits.length;
+  // Séances que l'argent attend (pas notées, pas comptées) : tant qu'il y en a, rien n'est « à jour » (V5C-01, V5C-05).
+  const asked = /** @type {(ClientRow & { asks: { noted: number, counted: number } })[]} */ (a.rows.filter(r => r.asks && asksWords(r.asks)));
   const renewing = renew ? E.clientOf(w, renew) : null;
   const rows = filter === "retard" ? a.rows.filter(r => r.late.length) : filter === "forfaits" ? a.rows.filter(r => r.forfaitSoon) : a.rows;
   return html`<div class="scroll"><div class="page wide cc-act">
@@ -183,7 +186,7 @@ export function ActivityView({ base }) {
       <section class="section cc-act-todo" aria-labelledby="cc-todo">
         <${SectionHead} id="cc-todo" title=${html`À faire${todoCount ? html` <span class="cc-count tnum">${todoCount}</span>` : null}`} />
         ${todoCount === 0
-          ? html`<${Notice} tone="ok" title="Tout est à jour">Aucun paiement en retard, aucun forfait à renouveler.<//>`
+          ? !asked.length && html`<${Notice} tone="ok" title="Tout est à jour">Aucun paiement en retard, aucun forfait à renouveler.<//>`
           : html`<div class="stack" style="--gap:10px">
               ${a.late.map(item => html`<${LateCard} key=${`p-${item.payment.id}`} item=${item} care=${care.of(item.client)} onCare=${care.go} sentAt=${sent[item.payment.id] || null} now=${now} onOpen=${open} onPaid=${markPaid}
                 onRemind=${() => setRemind({ kind: "paiement", client: item.client, payment: item.payment, daysLate: item.daysLate })} />`)}
@@ -191,6 +194,8 @@ export function ActivityView({ base }) {
                 onRenew=${() => { haptic("tap"); setRenew(item.client.id); }}
                 onRemind=${() => setRemind({ kind: "forfait", client: item.client, forfait: item.forfait })} />`)}
             </div>`}
+        ${asked.length > 0 && html`<div class=${todoCount ? "mt12" : ""}><${Notice} icon="circle-help" title=${cap(asksWords(asked.reduce((n, r) => ({ noted: n.noted + r.asks.noted, counted: n.counted + r.asks.counted }), { noted: 0, counted: 0 })))}
+            action=${html`<${Button} kind="secondary" size="s" onClick=${() => { haptic("tap"); if (asked.length > 1) nav.go(base); else open(asked[0].client); }}>${asked.length > 1 ? "Ouvrir « À traiter »" : "Ouvrir sa fiche"}<//>`}>${E.endDot(`Pas encore ${asked.reduce((n, r) => n + r.asks.noted + r.asks.counted, 0) > 1 ? "comptées" : "comptée"} : ${joinFr(asked.map(r => E.shownName(w, r.client)))}`)}<//></div>`}
       </section>
       <div class="cc-act-side">
         <section class="section" aria-labelledby="cc-rev">

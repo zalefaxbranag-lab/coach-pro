@@ -18,7 +18,7 @@
 import { dayKey, addDays, diffDays, isKey, fmtDM, fmtShort, fmtDayRel, tsAt } from "../../lib/dates.js";
 import { eur, plural, joinFr } from "../../lib/format.js";
 import { deNom } from "../../lib/elision.js";
-import { beforeSession, coachTzOf, todayOf, forfaitSoon, FORFAIT_SOON_LEFT as SOON_LEFT, FORFAIT_SOON_DAYS as SOON_DAYS, forfaitUsage, forfaitEndFor, awaitingInvite, inviteToSend, daysOf, countsForAgenda, suspendedDues, nextAskedDue, paidWhileOff, paidAhead, dueLeft, dueCovered, dueOnArrival, pausesOf, offIn, endDot, breaksOf, cents, paymentsOf, dueItems, strandedOf, payFor } from "../../engine/index.js";
+import { beforeSession, coachTzOf, todayOf, forfaitSoon, FORFAIT_SOON_LEFT as SOON_LEFT, FORFAIT_SOON_DAYS as SOON_DAYS, forfaitUsage, forfaitEndFor, awaitingInvite, inviteToSend, daysOf, countsForAgenda, suspendedDues, nextAskedDue, paidWhileOff, paidAhead, dueLeft, dueCovered, dueOnArrival, pausesOf, offIn, endDot, breaksOf, cents, paymentsOf, dueItems, strandedOf, payFor, moneyAsks } from "../../engine/index.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -40,10 +40,11 @@ import { beforeSession, coachTzOf, todayOf, forfaitSoon, FORFAIT_SOON_LEFT as SO
  * arrivée, sans être en retard (nombre, centimes) ; `lateSum` : centimes en retard ;
  * `waiting` : invitation pas encore ouverte (rien n'est dû avant l'arrivée), `toSend` : ni même envoyée ; `held` : échéance du mois suspendue par
  * une pause (la dernière) ; `asked` : suivi en pause, prochaine échéance vraiment demandée (après la reprise prévue) ;
- * `prepaid` : suivi terminé, l'élève avait payé d'avance ce qui n'a pas été fait (RC-09).
+ * `prepaid` : suivi terminé, l'élève avait payé d'avance ce qui n'a pas été fait (RC-09) ; `asks` : séances dont l'argent attend une
+ * réponse (V5C-01, V5C-05).
  * @typedef {{ client: Client, formula: 'mensuel'|'forfait'|'seance'|null, price: number|null, nextDue: string|null,
  *   forfait: ForfaitInfo|null, monthSessions: number, late: LateItem[], status: PayStatus|null, statusPayment: Payment|null,
- *   forfaitSoon: boolean, owed: Payment|null, owedNow: { n: number, sum: number }, early: { n: number, sum: number }, lateSum: number, waiting: boolean, toSend?: boolean, held: string|null, asked: string|null, prepaid?: boolean }} ClientRow
+ *   forfaitSoon: boolean, owed: Payment|null, owedNow: { n: number, sum: number }, early: { n: number, sum: number }, lateSum: number, waiting: boolean, toSend?: boolean, held: string|null, asked: string|null, prepaid?: boolean, asks?: { noted: number, counted: number } }} ClientRow
  */
 /** @typedef {{ ym: string, paid: number, expected: number }} MonthBar */
 /** @typedef {{ id: string, amount: number, label: string, short: string, ratio: number, near: boolean, passed: boolean }} ThresholdState */
@@ -136,6 +137,12 @@ export function followWords(c, today) {
   if (c.status === "termine") return Number.isFinite(c.endedAt) ? `Terminé le ${fmtDM(dayKey(/** @type {number} */ (c.endedAt), c.timezone || "Europe/Paris"))}` : "Terminé";
   return "";
 }
+
+/**
+ * Séances dont l'argent attend une réponse du coach (`moneyAsks`), à la place d'« À jour » (V5C-01, V5C-05) : « 1 séance à noter », « 2 séances
+ * pas comptées », « 3 séances à voir » (les deux à la fois) ; "" : aucune. @param {{ noted: number, counted: number }} a
+ */
+export const asksWords = ({ noted, counted }) => (noted && counted ? `${plural(noted + counted, "séance")} à voir` : noted ? `${plural(noted, "séance")} à noter` : counted ? plural(counted, "séance pas comptée", "séances pas comptées") : "");
 
 /** « lun. 28 déc. » sans coupure au milieu. @param {string} key */
 const dayTxt = key => fmtShort(key).replace(/ /g, "\u00a0");
@@ -496,6 +503,7 @@ export function activityOf(w, now) {
         status: statusPayment ? statusOf(statusPayment, ctoday) : null, statusPayment, forfaitSoon, toSend: waiting && inviteToSend(c, daysOf(w, c.id)),
         owed, owedNow: { n: owedNow.length, sum: owedNow.reduce((n, p) => n + cents(p.amount), 0) }, early: { n: early.length, sum: early.reduce((n, p) => n + cents(p.amount), 0) }, lateSum: myLate.reduce((n, l) => n + cents(l.payment.amount), 0), waiting,
         held: myHeld.length ? myHeld[myHeld.length - 1] : null, asked, prepaid: c.status === "termine" && !!strandedOf(c, now),
+        asks: moneyAsks(w, c, now),
       });
     }
   }

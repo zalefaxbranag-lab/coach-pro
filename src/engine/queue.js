@@ -31,7 +31,7 @@ import { alertTitle, alertWhat, alertWhy, clearanceWait, stillTitle, betterTitle
 import { HEALTH_SHORT, flaggedAnswers, needsClearance, talkPending } from "../domain/health.js";
 import { careSessions } from "./care-plan.js";
 import { forfaitUsage, forfaitUsedText, forfaitEndFor } from "./forfait.js";
-import { absenceCharge, receivedOn } from "./charges.js";
+import { absenceCharge, receivedOn, sessionCharge } from "./charges.js";
 import { fmtShort } from "../lib/dates.js";
 import { shownName } from "./names.js";
 import { gestureWords, hiddenAs } from "./follow.js";
@@ -41,6 +41,7 @@ import { swapSpares } from "./shared.js";
 import { studentAway } from "./reach.js";
 import { alertsToSee, alertCardId, alertCovers, alertUnseen, healthOf, clearanceOf, lossOf, latePaymentsOf, owedTogether, spentForfaitOf } from "./subjects.js";
 import { unnotedOf, coachNotedSince } from "./presence.js";
+import { LEFT_ACTS, leftCard } from "./left-open.js";
 import { prepaidOf, prepaidText } from "./solde.js";
 import { askedEarly, askedEarlyText } from "./solde.js";
 import { beforeSession } from "./payments.js";
@@ -254,7 +255,8 @@ function cardsFor(world, c, now, msgsBy) {
     // Déjà comptée (paiement encaissé, puis carte remise dans la file) : on le dit, et rien ne se compte deux fois (C01).
     // Payée en partie : ce qui manque se facture encore (RC-03). Payée d'avance, ou ce jour-là : la compter ne demande que ce qui
     // manque (RC-10).
-    const ch = absenceCharge(c, u.date), paid = ch ? null : receivedOn(c, u.date);
+    const own = u.left ? sessionCharge(c, u.left, u.date) : null;
+    const ch = u.left ? own && { ...own, left: Math.round((own.amount - own.cashed) * 100) / 100 } : absenceCharge(c, u.date), paid = ch ? null : receivedOn(c, u.date);
     const miss = ch ? (ch.payments.some(p => p.kept) ? ch.left : 0) : paid ? paid.left : 0;
     const already = paid ? `${eur(paid.sum)} ${paid.how}${miss ? `, il en manque ${eur(miss)}` : ""}. ` : !ch ? "" : ch.by !== "paiement" ? "Déjà décomptée du forfait. "
       : ch.paid && ch.left > 0 ? `${eur(ch.cashed)} déjà payés, il en manque ${eur(ch.left)}. ` : `Déjà ${ch.paid ? "payée" : "facturée"} (${eur(ch.amount)}). `;
@@ -264,6 +266,14 @@ function cardsFor(world, c, now, msgsBy) {
     const rest = fu ? fu.total - fu.used : null;
     const left = rest === null ? "" : rest < 0 ? ` Déjà ${plural(-rest, "séance")} au-delà du forfait de ${b && b.sessionsTotal}.`
       : ` Forfait : ${plural(rest, "séance restante", "séances restantes")} sur ${b && b.sessionsTotal}.`;
+    // Commencée par l'élève et pas terminée (V5C-05) : la noter faite ensemble, la compter telle quelle, ou dire que c'était sans lui.
+    if (u.left) {
+      const t = leftCard(world, /** @type {any} */ (u), first, today, `${already || (!charge ? "" : fu ? "Rien n'est encore décompté." : "Rien n'est encore facturé.")}${left}`.replace(/ {2,}/g, " ").trim());
+      out.push(card(c, "activite", u.id, t.title, t.why, cap(at(shift(u.date, 1), 8, 0, tz)),
+        [{ id: "noter", label: LEFT_ACTS.noter, primary: true }, ...(charge ? [{ id: "decompter", label: charge }] : []), { id: "pas_la", label: LEFT_ACTS.pas_la }],
+        { kind: "absence", date: u.date, sessionId: u.sessionId, sessionName: u.name, left: u.left.id }));
+      continue;
+    }
     out.push(card(c, "activite", u.id, `${first} : séance ${deJour(u.date, today)} pas notée`,
       `${u.sick ? `${first} a noté « malade » ce jour-là. ` : ""}${already}Séance en présentiel prévue : ${u.name}. Rien n'est noté, et rien n'est décalé : tu choisis la suite.${left}`,
       cap(at(shift(u.date, 1), 8, 0, tz)),
@@ -520,17 +530,17 @@ function byClient(list) {
 function awayCard(world, list, now) {
   const clients = [...new Set(list.map(c => c.clientId))];
   if (clients.length < 2 && list.length < 3) return null;
-  const items = list.map(c => ({ id: c.id, clientId: c.clientId, date: /** @type {string} */ (c.ref.date) })).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id < b.id ? -1 : 1));
+  const items = list.map(c => ({ id: c.id, clientId: c.clientId, date: /** @type {string} */ (c.ref.date), ...(c.ref.left ? { left: true } : {}) })).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id < b.id ? -1 : 1));
   const from = items[0].date, to = items[items.length - 1].date;
   const today = dayKeyOf(now, coachTzOf(world));
   const away = !coachNotedSince(world, from);
   const when = from === to ? capFirst(dayWord(from, today)) : `Du ${fmtShort(from)} au ${fmtShort(to)}`;
-  const n = plural(items.length, "séance");
+  const n = plural(items.length, "séance"), what = items.some(x => x.left) ? "à noter" : "pas notées"; // l'une d'elles est commencée : « à noter » vaut pour toutes
   /** @type {Card["actions"]} */
   const acts = [{ id: "pas_la", label: "Je n'étais pas là" }, { id: "une_par_une", label: "Une par une" }];
   return {
     id: `c-act-abs-groupe-${hash(items.map(x => x.id).join("|")).toString(36)}`, clientId: items[items.length - 1].clientId, type: "activite", rank: RANK.activite,
-    title: clients.length > 1 ? `${n} en présentiel pas notées` : `${n} avec ${shownName(world, clients[0])} pas notées`,
+    title: clients.length > 1 ? `${n} en présentiel ${what}` : `${n} avec ${shownName(world, clients[0])} ${what}`,
     why: `${endDot(clients.length > 1 ? `${when} : ${whoIn(world, list)}` : when)} Si tu n'étais pas là, dis-le d'un geste : rien n'est décompté, et rien ne compte comme manqué pour ${clients.length > 1 ? `tes ${mots(motOf(world))}` : shownName(world, clients[0])}. Sinon, vois-les une par une.`,
     at: Math.max(...list.map(c => c.at)), actions: [...(away ? acts : [acts[1], acts[0]]).map((a, i) => (i ? a : { ...a, primary: true })), { id: "plus_tard", label: "Plus tard" }],
     ref: { kind: "absences", cardIds: items.map(x => x.id), clientIds: clients, items, from, to },
