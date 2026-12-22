@@ -9,6 +9,7 @@ import { haptic } from "../../lib/haptics.js";
 import { scrollInto } from "../../lib/scroll.js";
 import { fmtAgo, fmtLong, isKey, dayKey, addDays } from "../../lib/dates.js";
 import { cap } from "../../lib/format.js";
+import { tonMot } from "../../lib/elision.js";
 import { clientOf, coachViewed, markSeen, setClientStatus, sessionInProgress, coachCycleView, programFor, daysOf, todayOf, programProgress, withCoachSince, studentAway, unnotedOpen } from "../../engine/index.js";
 import { farAway, willRead } from "./away.js";
 import { TopBar, IconButton, Avatar, Badge, Status, Notice, Button, Empty, Tabs, LinkButton } from "../../ui/components.js";
@@ -207,7 +208,7 @@ function Fiche({ w, client, now, base }) {
   const openSession = (/** @type {string} */ date, /** @type {string} */ logId) => setSeen({ date, logId });
   // Nom provisoire (K11, « Nouvel élève ») : jamais repris dans une phrase ni dans un message.
   const provisional = !!client.provisionalName;
-  const who = provisional ? "ton élève" : first;
+  const who = provisional ? tonMot(w) : first;
   const wa = `https://wa.me/?text=${encodeURIComponent(provisional ? "Bonjour, " : `Bonjour ${first}, `)}`;
 
   /** @type {Record<string, () => any>} */

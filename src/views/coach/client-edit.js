@@ -7,6 +7,7 @@ import { html, useMemo, useState } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { cap, clean, joinFr, kg as fmtKg, num } from "../../lib/format.js";
+import { tonMot } from "../../lib/elision.js";
 import { dayName } from "../../lib/dates.js";
 import * as E from "../../engine/index.js";
 import { GOALS } from "../../domain/program.js";
@@ -119,7 +120,7 @@ export function ficheEffects(w, c, patch, now, waiting) {
   if (!patch) return [];
   const n = saveFiche(w, c, patch, now), next = E.clientOf(n, c.id);
   if (n === w || !next) return [];
-  const first = patch.firstName || (!c.provisionalName && c.firstName) || "ton élève";
+  const first = patch.firstName || (!c.provisionalName && c.firstName) || tonMot(w);
   /** @type {{ icon: string, text: string }[]} */
   const out = [];
   if (patch.firstName && !c.provisionalName) out.push({ icon: "user", text: "Son prénom change partout où l'app l'écrit. Les messages déjà envoyés restent tels quels." });
@@ -159,7 +160,7 @@ export function EditSheet({ w: live, client: c0, now, waiting, onClose }) {
   const [f, setF] = useState(() => ficheForm(client));
   const [typed, setTyped] = useState(false);
   const set = (/** @type {Partial<FicheForm>} */ p) => { if (!closing) setF(x => ({ ...x, ...p })); };
-  const first = clean(f.first, 40) || (!client.provisionalName && client.firstName) || "ton élève", start = ficheForm(client);
+  const first = clean(f.first, 40) || (!client.provisionalName && client.firstName) || tonMot(w), start = ficheForm(client);
   const patch = fichePatch(client, f), err = ficheErrors(client, f), bad = Object.values(err).some(Boolean);
   const key = JSON.stringify(patch);
   const effects = useMemo(() => (bad ? [] : ficheEffects(w, client, patch, now, waiting)), [w, key, bad]);

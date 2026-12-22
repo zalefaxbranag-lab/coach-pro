@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { deNom, queNom, leMot, duMot, auMot, mots, motOf } from "../../src/lib/elision.js";
+import { deNom, queNom, leMot, duMot, auMot, mots, motOf, tonMot } from "../../src/lib/elision.js";
 
 test("élision : voyelle, h muet, y devant une consonne ; jamais devant Yanis, Hamza ou Thomas", () => {
   for (const n of ["Antoine", "Inès", "Émilie", "Élodie", "Océane", "Œdipe", "Ulysse", "Hugo", "Hugues", "Hélène", "Helena", "Héloïse", "Henri", "Hervé", "Hubert", "Honoré", "Hortense", "Hadrien", "Hippolyte", "Hyacinthe", "Yves", "Yvonne", "Yvan", "Ysée"]) {
@@ -28,6 +28,7 @@ test("mot du coach : l'élève, le client, l'athlète, avec leur article", () =>
   assert.deepEqual(["élève", "client", "athlète"].map(auMot), ["à l'élève", "au client", "à l'athlète"]);
   assert.deepEqual([motOf({ coach: { word: "client" } }), motOf({ coach: {} }), motOf(null)], ["client", "élève", "élève"]);
   assert.deepEqual([mots("client"), mots("athlète"), mots()], ["clients", "athlètes", "élèves"]);
+  assert.deepEqual([tonMot({ coach: { word: "client" } }), tonMot({})], ["ton client", "ton élève"]);
 });
 
 test("aucun « de » ou « que » suivi d'un prénom sans passer par deNom ou queNom", () => {

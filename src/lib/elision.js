@@ -19,6 +19,8 @@ export const queNom = first => { const f = clean(first); return ELIDE.test(f) ? 
 
 /** Le mot du coach pour les personnes qu'il suit. @param {any} w monde @returns {string} */
 export const motOf = w => (w && w.coach && w.coach.word) || "élève";
+/** « ton élève », « ton client » : à la place d'un prénom pas encore connu. @param {any} w monde @returns {string} */
+export const tonMot = w => `ton ${motOf(w)}`;
 /** « élèves », « clients ». @param {string} [word] */
 export const mots = word => `${word || "élève"}s`;
 /** « l'élève », « le client ». @param {string} word */
