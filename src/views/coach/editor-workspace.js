@@ -9,6 +9,7 @@ import { Sheet } from "../../ui/sheet.js";
 import { Button } from "../../ui/components.js";
 import { useToast, useConfirm } from "../../ui/screen.js";
 import { haptic } from "../../lib/haptics.js";
+import { scrollInto } from "../../lib/scroll.js";
 import { plural } from "../../lib/format.js";
 import { getExercise } from "../../domain/exercises.js";
 import { itemsOf } from "../../domain/program.js";
@@ -402,26 +403,4 @@ const NO_ISSUES = [];
 /** @param {string} s */
 function cssEscape(s) {
   try { return CSS.escape(s); } catch { return s.replace(/["\\]/g, "\\$&"); }
-}
-
-/**
- * Amène un élément à l'écran en ne faisant défiler que sa zone qui défile (`.scroll`), jamais l'écran entier :
- * `scrollIntoView` décale aussi les parents qui coupent ce qui dépasse, et l'écran se retrouverait à moitié vide.
- * @param {HTMLElement} el @param {ScrollLogicalPosition} block
- */
-export function scrollInto(el, block = "nearest") {
-  const sc = /** @type {HTMLElement|null} */ (el.closest(".scroll"));
-  if (!sc) return;
-  const r = el.getBoundingClientRect(), box = sc.getBoundingClientRect();
-  // Marges de l'élément (`scroll-margin`) : la barre du haut et la barre « Enregistrer » ne le cachent pas.
-  const cs = getComputedStyle(el);
-  const top = box.top + (parseFloat(cs.scrollMarginTop) || 8);
-  const bottom = box.bottom - (parseFloat(cs.scrollMarginBottom) || 8);
-  let d = 0;
-  if (block === "center") d = r.top + r.height / 2 - (top + bottom) / 2;
-  else if (block === "start" || r.top < top) d = r.top - top;
-  else if (r.bottom > bottom) d = Math.min(r.bottom - bottom, r.top - top);
-  if (Math.abs(d) < 2) return;
-  const reduce = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-  try { sc.scrollBy({ top: d, behavior: reduce ? "auto" : "smooth" }); } catch { sc.scrollTop += d; }
 }

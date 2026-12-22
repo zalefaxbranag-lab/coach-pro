@@ -4,6 +4,7 @@
 import { html, useState, useEffect, useLayoutEffect, useMemo, useRef } from "../../lib/html.js";
 import { store, getBlob } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
+import { scrollInto } from "../../lib/scroll.js";
 import { fmtTime, fmtDayRel, fmtClock, dayKey } from "../../lib/dates.js";
 import { urlFor, release } from "../../lib/audio.js";
 import { sendMessage, resolveCard, tzOf, todayOf, draftFor, studentAway } from "../../engine/index.js";
@@ -138,13 +139,13 @@ export function ThreadSection({ w, client, now, focusKey = 0 }) {
       return true;
     },
   });
+  // « Écrire à … », ou la fiche ouverte sur le fil : la réponse au centre, prête à écrire. Un instant après l'affichage :
+  // sur grand écran, le fil devient une colonne bornée juste après le premier rendu, et la place calculée avant serait fausse.
   useEffect(() => {
-    if (!focusKey) return;
-    const el = boxRef.current;
-    if (!el) return;
-    try { el.scrollIntoView({ block: "center", behavior: "smooth" }); } catch { /* rien */ }
-    const ta = /** @type {HTMLTextAreaElement|null} */ (el.querySelector("textarea"));
-    if (ta) setTimeout(() => ta.focus({ preventScroll: true }), 250);
+    if (!focusKey) return undefined;
+    const go = setTimeout(() => scrollInto(boxRef.current, "center"), 120);
+    const write = setTimeout(() => { const ta = boxRef.current && boxRef.current.querySelector("textarea"); if (ta) ta.focus({ preventScroll: true }); }, 250);
+    return () => { clearTimeout(go); clearTimeout(write); };
   }, [focusKey]);
   // À l'ouverture et à chaque nouveau message (déplacement de séance compris) : le fil descend au dernier message.
   // « Voir les messages précédents » ne change pas le dernier : la lecture reste où elle est.
@@ -159,7 +160,7 @@ export function ThreadSection({ w, client, now, focusKey = 0 }) {
     const box = boxRef.current;
     const screen = box && box.closest(".screen");
     if (!box || !screen || screen.clientWidth >= 900 || focusKey) return;
-    try { box.scrollIntoView({ block: "end" }); } catch { /* rien */ }
+    scrollInto(box, "end", false);
   }, []);
   return html`<div class="stack" style="--gap:14px" ref=${rootRef}>
     <div class=${`ca-thread-box${wide ? " wide" : ""}`} ref=${listRef} role=${wide ? "region" : undefined} tabindex=${wide ? "0" : undefined}

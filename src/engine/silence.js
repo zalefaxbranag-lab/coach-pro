@@ -11,7 +11,8 @@
  *   ce jour-là (`aloneSince`, fiche.js) : avant, c'est le coach qui notait.
  * - Jamais pour un élève dont l'app est sur un autre téléphone (`studentAway`) : en V1, ce qu'il note n'arrive pas ici.
  * - Jamais non plus tant qu'un signe grave ou une douleur forte attend le coach (VE-01) : la carte Sécurité passe avant,
- *   aucune relance type. Une fois vue, ce contact vaut relance : le décrochage laisse une semaine avant de revenir.
+ *   aucune relance type. Une fois vue, ce contact laisse une semaine avant la carte (une seule : une douleur vue tous les
+ *   quinze jours ne cache pas un élève qui ne s'entraîne plus).
  * - La cause est stable : `id` vient de la dernière séance faite (sinon l'arrivée, ou la reprise). Une pesée notée entre
  *   deux ne refait pas une carte le lendemain ; une séance refaite efface tout.
  * - Les nombres sont les vrais, sans plafond (C07) : jours de silence, jours sans séance, séances pas faites.
@@ -221,7 +222,7 @@ export function silenceOf(world, c, now) {
     id, quiet, days: silent, from, resumed, moved, last, lastDay, missed: list, waiting, noSession: gap(anchor, today), free,
     care: activeAlerts(days).some(x => x.date >= anchor) || severeDays(days).some(d => d >= anchor),
     at: quiet ? last || at(from, 20, 0, tz) : at(list.length ? list[list.length - 1] : anchor, 20, 0, tz),
-    follow: followOf(world, id, { legacy: "relancer", others: [...legacy, ...reachedOut(world, c, anchor, now), ...safetyContacts(world, c, anchor)] }),
+    follow: followOf(world, id, { legacy: "relancer", others: [...legacy, ...reachedOut(world, c, anchor, now)], contacts: safetyContacts(world, c, anchor) }),
   };
 }
 

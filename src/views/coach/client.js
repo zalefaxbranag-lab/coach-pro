@@ -6,6 +6,7 @@ import { html, useState, useEffect, useMemo, useRef } from "../../lib/html.js";
 import { store, useWorld } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
+import { scrollInto } from "../../lib/scroll.js";
 import { fmtAgo, fmtLong, isKey, dayKey, addDays } from "../../lib/dates.js";
 import { cap } from "../../lib/format.js";
 import { clientOf, coachViewed, markSeen, setClientStatus, sessionInProgress, coachCycleView, programFor, daysOf, todayOf, programProgress, withCoachSince, studentAway } from "../../engine/index.js";
@@ -14,7 +15,7 @@ import { TopBar, IconButton, Avatar, Badge, Status, Notice, Button, Empty, Tabs,
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
-import { useClock, stateOf, useWide, fullName, reducedMotion } from "./queue-data.js";
+import { useClock, stateOf, useWide, fullName } from "./queue-data.js";
 import { LEVEL_LABEL, FORMAT_LABEL, monthYear, withoutLabel, detailWithout, FICHE_TABS, ficheTab, progressText, withProgress, extraTags, keepUnits, deNom, openQuestion } from "./queue-logic.js";
 import { TodaySection, WeekSection, LogSessionSheet, lastUnnoted } from "./client-today.js";
 import { TrendsSection } from "./client-trends.js";
@@ -128,8 +129,7 @@ function Fiche({ w, client, now, base }) {
   useEffect(() => {
     if (!start.section) return undefined;
     const t = setTimeout(() => {
-      const el = rootRef.current && rootRef.current.querySelector(`#ca-sec-${start.section}`);
-      if (el) try { el.scrollIntoView({ block: "start", behavior: reducedMotion() ? "auto" : "smooth" }); } catch { /* rien */ }
+      scrollInto(rootRef.current && rootRef.current.querySelector(`#ca-sec-${start.section}`), "start");
     }, 120);
     return () => clearTimeout(t);
   }, []);

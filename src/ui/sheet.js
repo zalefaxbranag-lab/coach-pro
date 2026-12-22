@@ -10,6 +10,7 @@
 import { html, useEffect, useRef, useState } from "../lib/html.js";
 import { onBackGesture } from "../lib/nav.js";
 import { Icon } from "./icons.js";
+import { scrollInto } from "../lib/scroll.js";
 
 /** Feuilles ouvertes, de la plus ancienne à celle du dessus. @type {{ close: () => void }[]} */
 const OPEN = [];
@@ -32,10 +33,14 @@ export const isSecondTap = (first, next) => !!first && next.at - first.at < SETT
 const tapOf = e => ({ x: e.clientX, y: e.clientY, at: e.timeStamp });
 /** Toucher dans une feuille (pas Entrée ni Espace : `detail` vaut 0). @param {MouseEvent} e */
 const noteTap = e => { if (e.detail) lastTap = tapOf(e); };
-/** Au niveau de la page, avant tout le monde. Un toucher ailleurs entre-temps : ce n'est plus le même geste. @param {MouseEvent} e */
+/**
+ * Au niveau de la page, avant tout le monde. Seul le toucher qui SUIT celui de la feuille peut être le second du geste : un
+ * autre entre les deux (« Julie », « Commencer », puis « C'est parti » au même endroit), et c'est un nouveau geste.
+ * @param {MouseEvent} e
+ */
 function onDocClick(e) {
-  if (!e.detail || (e.target instanceof Element && e.target.closest(".sheet, .backdrop"))) return;
-  if (!isSecondTap(lastTap, tapOf(e))) { lastTap = null; return; }
+  const inSheet = e.target instanceof Element && !!e.target.closest(".sheet, .backdrop");
+  if (!e.detail || inSheet || !isSecondTap(lastTap, tapOf(e))) { lastTap = null; return; } // dans une feuille : `noteTap` le note juste après
   e.preventDefault();
   e.stopPropagation();
 }
@@ -145,7 +150,7 @@ function followKeyboard(el) {
     if (kb > 60) {
       el.style.setProperty("--kb", `${kb}px`);
       el.dataset.kb = "";
-      /** @type {HTMLElement} */ (a).scrollIntoView({ block: "nearest" });
+      scrollInto(a, "nearest", false);
     } else if ("kb" in el.dataset) {
       el.style.removeProperty("--kb");
       delete el.dataset.kb;

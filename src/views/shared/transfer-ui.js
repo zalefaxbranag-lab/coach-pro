@@ -23,10 +23,10 @@ const yours = c => yourMedia(c).replace(/^t/, "T");
 const some = c => c.photos + c.vocaux > 1;
 /** Ce que la copie laisse dans Safari, et comment l'avoir ici. @param {{ photos: number, vocaux: number }} c */
 const staysText = c => `${yours(c)} ${some(c) ? "restent" : "reste"} dans Safari. Pour ${some(c) ? "les avoir" : "l'avoir"} ici${NB}: dans Safari, touche «${NB}Tout enregistrer${NB}», puis ici «${NB}J'ai un fichier${NB}».`;
-/** Ce que le fichier ramène, et ce qui n'y est pas. @param {import("./transfer.js").FileMedia} f */
-const comesText = f => [
+/** Ce que le fichier ramène, et ce qui n'y est pas. @param {import("./transfer.js").FileMedia} f @param {boolean} safari commencé dans Safari, sur ce téléphone */
+const comesText = (f, safari) => [
   f.inside.photos + f.inside.vocaux ? `${yours(f.inside)} ${some(f.inside) ? "reviennent" : "revient"} avec.` : "",
-  f.lack.photos + f.lack.vocaux ? `${yours(f.lack)} n'y ${some(f.lack) ? "sont" : "est"} pas${NB}: ${some(f.lack) ? "elles restent" : "elle reste"} dans Safari.` : "",
+  f.lack.photos + f.lack.vocaux ? `${yours(f.lack)} n'y ${some(f.lack) ? "sont" : "est"} pas${safari ? `${NB}: ${some(f.lack) ? "elles restent" : "elle reste"} dans Safari` : ""}.` : "",
 ].filter(Boolean).join(" ");
 
 /**
@@ -89,11 +89,12 @@ function forgetClipboard() {
 }
 
 /**
- * « Coller mon suivi » : l'app de l'écran d'accueil reçoit le suivi copié dans Safari, ou le lien du coach.
+ * « Coller mon suivi » : l'app de l'écran d'accueil reçoit le suivi copié dans Safari, ou le lien du coach. `saved` : sur un
+ * nouveau téléphone, « J'ai une sauvegarde » : un fichier, rien à coller.
  * `stored` : les espaces déjà rangés ici (« demo », « solo ») ; ceux que le suivi contient aussi seront remplacés.
- * @param {{ open: boolean, onClose: () => void, stored?: string[] }} p
+ * @param {{ open: boolean, onClose: () => void, stored?: string[], saved?: boolean }} p
  */
-export function PasteSheet({ open, onClose, stored = [] }) {
+export function PasteSheet({ open, onClose, stored = [], saved = false }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [res, setRes] = useState(/** @type {Pasted|null} */ (null));
@@ -150,7 +151,12 @@ export function PasteSheet({ open, onClose, stored = [] }) {
   const media = res && res.kind === "suivi" && res.who.media > 0 ? fileCounts(res.transfer) : null;
   const replaces = !!res && res.kind === "suivi" && stored.some(ns => !!(/** @type {any} */ (res.transfer.worlds))[ns]);
   return html`<${Sheet} open=${open} onClose=${onClose} title="Retrouver mon suivi">
-    ${!found && html`<p class="sub sc-sheet-lead">Dans Safari, tu as touché «${NB}Copier mon suivi${NB}»${NB}? Touche «${NB}Coller${NB}».
+    ${!found && saved && html`<p class="sub sc-sheet-lead">${`Choisis le fichier de ta sauvegarde${NB}: son nom commence par «${NB}mon-suivi-complet${NB}» ou «${NB}sauvegarde${NB}». Il est là où tu l'as rangé${NB}: Fichiers, iCloud, Drive, ou un e-mail.`}</p>
+      <div class="stack" style="--gap:12px">
+        ${res && res.kind === "rien" && html`<${Notice} tone="warn" icon="triangle-alert">${res.why}<//>`}
+        <${Button} kind="primary" size="l" block icon="file-text" loading=${busy} onClick=${() => { haptic("tap"); input.current?.click(); }}>Choisir mon fichier<//>
+      </div>`}
+    ${!found && !saved && html`<p class="sub sc-sheet-lead">Dans Safari, tu as touché «${NB}Copier mon suivi${NB}»${NB}? Touche «${NB}Coller${NB}».
       Tu as seulement le lien de ton coach${NB}? Copie-le dans son message (appui long sur le lien, puis «${NB}Copier${NB}»), puis touche «${NB}Coller${NB}».</p>
       <div class="stack" style="--gap:12px">
         <${Button} kind="primary" size="l" block icon="clipboard-list" loading=${busy} onClick=${paste}>Coller<//>
@@ -164,7 +170,7 @@ export function PasteSheet({ open, onClose, stored = [] }) {
     <input ref=${input} type="file" accept="application/json,.json" class="sr-only" tabindex="-1" aria-hidden="true" onChange=${onFile} />
     ${res && res.kind === "suivi" && html`<div class="stack" style="--gap:12px">
       <${Notice} tone="ok" icon="circle-check" title="Suivi retrouvé">${suiviWords(res.who)}<//>
-      ${media && html`<p class="small sub">${files.current ? comesText(files.current) : staysText(media)}</p>`}
+      ${media && html`<p class="small sub">${files.current ? comesText(files.current, !saved) : staysText(media)}</p>`}
       ${busy && step && step.total > 0 && html`<div class="stack" style="--gap:6px" role="status"><div class="small sub">${`Photos et notes vocales${NB}: ${step.done} sur ${step.total}.`}</div><${ProgressBar} value=${step.done / step.total} label="Rangement" /></div>`}
       ${replaces && html`<p class="small sub">Il remplace ce qui est déjà ouvert dans cette app.</p>`}
       <${Button} kind="primary" size="l" block icon="arrow-right" loading=${busy} onClick=${go}>Ouvrir mon suivi<//>

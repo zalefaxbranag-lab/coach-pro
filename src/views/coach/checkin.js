@@ -16,7 +16,8 @@ import { clientOf, coachTzOf, SAVED_MINUTES, BILAN_REVIEW_MINUTES, archiveChecki
 import { Avatar, Button, IconButton, ProgressBar, Empty } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
-import { useClock, queueOf, pendingOf, useWide, firstNameOf, reducedMotion, useHold } from "./queue-data.js";
+import { useClock, queueOf, pendingOf, useWide, firstNameOf, useHold } from "./queue-data.js";
+import { reducedMotion } from "../../lib/scroll.js";
 import { checkinOrder, savedMinutes, fmtElapsed, fmtChrono, nextCheckinDay, deNom, endDot, isOldBilan, validateBilan } from "./queue-logic.js";
 import { activeNowOf } from "./activity-data.js";
 import { clearDraft, saveDraft, replyKey } from "./queue-drafts.js";

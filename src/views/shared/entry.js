@@ -152,6 +152,8 @@ export function Entry() {
         </button>`}
       </div>
       <${Notice} tone="info" icon="lock">Démo : coach et élèves fictifs. Tes saisies restent sur cet appareil ; seules les demandes faites à l'IA passent par Internet.<//>
+      ${known && !link && !solo && !bare && html`<button type="button" class="btn ghost s" style="align-self:center" onClick=${() => { haptic("tap"); setPaste(true); }}>
+        <${Icon} name="upload" /> J'ai une sauvegarde de mon suivi</button>`}
       ${demo && profile && !link && html`<button type="button" class="btn ghost s" style="align-self:center" onClick=${() => setPerso(true)}>
         <${Icon} name="pencil" /> Changer le nom ou la couleur de la démo</button>`}
       <footer class="entry-foot">
@@ -166,6 +168,6 @@ export function Entry() {
       </footer>
     </main>
     <${PersonalizeSheet} open=${perso} onClose=${() => setPerso(false)} onDone=${() => { setPerso(false); nav.go("/coach"); }} />
-    ${HOME_APP && html`<${PasteSheet} open=${paste} onClose=${() => setPaste(false)} stored=${[demo ? "demo" : "", solo ? "solo" : ""].filter(Boolean)} />`}
+    ${(HOME_APP || paste) && html`<${PasteSheet} saved=${!bare} open=${paste} onClose=${() => setPaste(false)} stored=${[demo ? "demo" : "", solo ? "solo" : ""].filter(Boolean)} />`}
   </div>`;
 }

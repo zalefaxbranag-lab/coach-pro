@@ -14,6 +14,7 @@ import { getTemplate } from "../../domain/templates.js";
 import { plural, cap } from "../../lib/format.js";
 import { dayName, fmtDM, fmtShort, isKey, weekday } from "../../lib/dates.js";
 import { haptic } from "../../lib/haptics.js";
+import { scrollInto } from "../../lib/scroll.js";
 import { store, useWorld } from "../../lib/store.js";
 import * as E from "../../engine/index.js";
 import { awayTail } from "./away.js";
@@ -463,9 +464,7 @@ export function NextCycle({ clientId, base }) {
       const box = (el.closest(".scroll") || document.documentElement).getBoundingClientRect();
       const bottom = Math.min(box.bottom, document.documentElement.clientHeight) - 120; // place du toast
       if (r.top >= Math.max(0, box.top) && r.bottom <= bottom) return;
-      let smooth = true;
-      try { smooth = !matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { /* rien */ }
-      try { el.scrollIntoView({ block: "center", behavior: smooth ? "smooth" : "auto" }); } catch { /* rien */ }
+      scrollInto(el, "center");
     }, 160);
     return () => clearTimeout(t);
   }, [show]);

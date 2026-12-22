@@ -106,6 +106,8 @@ img, svg { display: block; }
 
 /* ---------- Agencement ---------- */
 .stack { display: flex; flex-direction: column; gap: var(--gap, 12px); min-width: 0; }
+/* L'écart vient du `gap` : un paragraphe n'y ajoute jamais ses propres marges (spécificité basse : une classe gagne toujours). */
+:where(.stack) > p { margin: 0; }
 .hstack { display: flex; align-items: center; gap: var(--gap, 10px); min-width: 0; }
 .between { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
 .grow { flex: 1 1 auto; min-width: 0; }

@@ -95,6 +95,8 @@ export function StudentSettings({ base, mode }) {
   const sharedDevice = !solo && coachOnDevice(w);
   // Téléphone d'un élève invité : le coach n'a rien reçu d'ici (EN-12).
   const unreached = !solo && coachUnreached(w);
+  // Sa sauvegarde à lui contient tout ce qui est sur ce téléphone ; celle du mode solo n'a pas ce suivi.
+  const kept = lastBackup(), keptFull = kept && kept.full ? kept : null;
 
   // Ce qui est à l'élève sur ce téléphone, et ses photos et vocaux.
   const own = ownCounts(w, me.id), media = own.photos + own.vocaux > 0;
@@ -249,7 +251,8 @@ export function StudentSettings({ base, mode }) {
         <${Row} icon="download" title="Exporter mes données" sub=${`Tout ton suivi${own.photos ? ", photos comprises," : ""} dans un document à lire ou imprimer.`} onClick=${exportData} />
         <${Row} icon="share-2" title="Exporter vers une autre app" sub="Fichier technique (JSON), pour emporter tes données ailleurs." onClick=${() => files.save(w, me, "technique")} />
         ${own.photos > 0 && html`<${Row} icon="image" title="Enregistrer mes photos" sub=${`${own.photos > 1 ? `Tes ${own.photos} photos` : "Ta photo"}, à garder aussi hors de l'app.`} onClick=${() => files.save(w, me, "photos")} />`}
-        ${solo && html`<${Row} icon="file-up" title="Créer une sauvegarde" sub=${lastBackup() ? backupLine(lastBackup(), own, today, tz).text : `Pour retrouver tout ton suivi${own.photos ? ", photos comprises," : ""} sur ce téléphone ou un autre.`} onClick=${() => files.save(w, me, "sauvegarde")} />`}
+        ${unreached && !presenting && html`<${Row} icon="file-up" title="Créer une sauvegarde" sub=${keptFull ? backupLine(keptFull, own, today, tz).text : `Pour retrouver tout ton suivi${own.photos ? ", photos comprises," : ""} sur un autre téléphone.`} onClick=${() => files.save(w, me, "complet")} />`}
+        ${solo && html`<${Row} icon="file-up" title="Créer une sauvegarde" sub=${kept ? backupLine(kept, own, today, tz).text : `Pour retrouver tout ton suivi${own.photos ? ", photos comprises," : ""} sur ce téléphone ou un autre.`} onClick=${() => files.save(w, me, "sauvegarde")} />`}
         ${solo && html`<${Row} icon="upload" title="Restaurer une sauvegarde" sub="Remplace les données de ce téléphone." onClick=${restoring.pick} />`}
         ${solo && html`<${Row} icon="trash-2" tone="danger" title="Effacer mes données" sub="Tout ce qui est sur ce téléphone, définitivement." onClick=${() => { haptic("tap"); setWiping(true); }} />`}
         ${!solo && !presenting && html`<${Row} icon="trash-2" tone="danger" title="Effacer mes données"
@@ -259,6 +262,7 @@ export function StudentSettings({ base, mode }) {
       ${solo && restoring.view}
       <p class="sc-hint">${solo
         ? `Tes données restent sur ce téléphone${NB}: ni compte, ni serveur. Sur un nouveau téléphone, seule une sauvegarde les ramène.`
+        : unreached ? `Tes données restent sur ce téléphone${NB}: en démo, ${name} n'en reçoit rien. Sur un nouveau téléphone, seule une sauvegarde les ramène.`
         : `Tes données servent uniquement à ton suivi avec ${coach ? coach.firstName : "ton coach"}.`}</p>
     </section>
 

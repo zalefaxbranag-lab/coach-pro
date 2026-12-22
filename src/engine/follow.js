@@ -54,18 +54,23 @@ function remindDay(world, gestures) {
 
 /**
  * Suivi d'une carte qui revient. `others` : gestes connus autrement (message écrit depuis le fil, réponses santé vues) ;
+ * `contacts` : l'élève et le coach se sont parlé d'autre chose (sa douleur) : une semaine de répit, pas plus. Sinon, « Vu avec
+ * Julie » toutes les deux semaines à propos de son genou cacherait pour toujours qu'elle ne s'entraîne plus ;
  * `level` : le cran du sujet aujourd'hui (note de la douleur, forfait dépassé), gardé avec le prochain geste ; `worse` :
  * est-ce plus grave que ce que le coach a vu ?
  * @param {World} world @param {string} id
- * @param {{ legacy?: string, others?: Gesture[], level?: number, worse?: (seen: Gesture) => boolean }} [o]
+ * @param {{ legacy?: string, others?: Gesture[], contacts?: Gesture[], level?: number, worse?: (seen: Gesture) => boolean }} [o]
  * @returns {Follow}
  */
 export function followOf(world, id, o = {}) {
   const own = gesturesOf(world.cards && world.cards[id], o.legacy);
-  const gestures = o.others && o.others.length ? [...own, ...o.others].sort((a, b) => a.at - b.at) : own;
+  const main = o.others && o.others.length ? [...own, ...o.others].sort((a, b) => a.at - b.at) : own;
+  const talks = (o.contacts || []).slice().sort((a, b) => a.at - b.at), talk = talks[talks.length - 1];
+  const gestures = talk ? [...main, ...talks].sort((a, b) => a.at - b.at) : main;
   const last = gestures[gestures.length - 1];
+  const backs = [main.length ? remindDay(world, main) : "", talk ? shift(dayKeyOf(talk.at, coachTzOf(world)), REMIND_DAYS[0]) : ""].sort();
   return {
-    gestures, back: last ? remindDay(world, gestures) : null, news: !!last && !!o.worse && o.worse(last),
+    gestures, back: last ? backs[1] : null, news: !!last && !!o.worse && o.worse(last),
     ...(isNum(o.level) ? { level: o.level } : {}), ...(o.legacy ? { legacy: o.legacy } : {}),
   };
 }
