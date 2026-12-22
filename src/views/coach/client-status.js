@@ -10,7 +10,8 @@ import { addDays, diffDays, fmtLong, fmtShort, isKey } from "../../lib/dates.js"
 import { cleanText, plural, eur } from "../../lib/format.js";
 import { saveText } from "../../lib/csv.js";
 import { setClientStatus, sendMessage, todayOf, coachTzOf, programProgress, endDot, daysOf, rulesOf, repriseOf, repriseCut, billOver, forfaitUsage, forfaitUnit, studentAway, shownName, uncountedSessions, prepaidOf, prepaidText } from "../../engine/index.js";
-import { askedEarly, askedEarlyText } from "../../engine/index.js";
+import { askedEarly, askedEarlyText, inviteToSend } from "../../engine/index.js";
+import { alreadyPaid, dropInvite } from "./invite-data.js";
 import { willRead } from "./away.js";
 import { Button, Chip, Chips, Field, Notice, TextArea, ToggleRow, List, Row } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
@@ -176,9 +177,10 @@ export function PauseSheet({ w, client, now, onClose, onLog }) {
 /**
  * « Terminer le suivi » : ce qui reste à régler d'abord (séances pas notées, argent des deux côtés), dernier message prérempli
  * (envoyé seulement si coché), dossier à exporter. Invitation jamais ouverte : la confirmation, et ce qui est déjà payé.
- * @param {{ w: World, client: Client, now: number, waiting: boolean, onClose: () => void, onLog?: (date: string) => void }} props
+ * @param {{ w: World, client: Client, now: number, waiting: boolean, onClose: () => void, onLog?: (date: string) => void, onGone: () => void }} props
+ * `onGone` : la fiche n'existe plus (invitation jamais envoyée, retirée).
  */
-export function EndSheet({ w, client, now, waiting, onClose, onLog }) {
+export function EndSheet({ w, client, now, waiting, onClose, onLog, onGone }) {
   const toast = useToast();
   const first = shownName(w, client) || "ton élève"; // jamais dans le dernier message : l'élève y lit son prénom (RC-12)
   const today = todayOf(client, now);
@@ -194,8 +196,19 @@ export function EndSheet({ w, client, now, waiting, onClose, onLog }) {
   // Séances au-delà du forfait : facturées en partant (coché), jamais oubliées en silence (C02) ; décoché, elles sont offertes.
   const f = forfaitUsage(client.billing), owed = f && f.over ? Math.round(f.over * forfaitUnit(client.billing) * 100) / 100 : 0;
   const [charge, setCharge] = useState(true);
+  // Jamais envoyée : personne n'a son lien, rien à garder (sauf de l'argent déjà encaissé). Retour à la liste.
+  const unsent = waiting && inviteToSend(client, daysOf(w, client.id)), paid = unsent && alreadyPaid(client);
   const go = () => {
     const t = Date.now();
+    if (unsent) {
+      const gone = store.update(`Invitation ${deNom(first)} retirée`, x => dropInvite(x, client.id, t));
+      onClose();
+      if (!gone) return;
+      haptic("success");
+      onGone();
+      toast(`Invitation ${deNom(first)} retirée.${paid ? " Ce qui est déjà payé reste dans Activité." : ""}`, { tone: "ok", undo: () => store.revert(gone) });
+      return;
+    }
     const sends = say && !waiting && !!msg;
     const token = store.update(`Fin du suivi ${deNom(first)}`, x0 => {
       const x = owed > 0 ? billOver(x0, { clientId: client.id, offer: !charge }, t) : x0;
@@ -218,7 +231,8 @@ export function EndSheet({ w, client, now, waiting, onClose, onLog }) {
   return html`<${Sheet} open=${true} onClose=${onClose} title=${waiting ? `Retirer l'invitation ${deNom(first)} ?` : `Terminer le suivi ${deNom(first)} ?`}
       footer=${html`<div class="ca-foot-wrap"><${Button} kind="secondary" onClick=${onClose}>Annuler<//><${Button} kind="danger" icon="circle-x" onClick=${go}>${waiting ? "Retirer l'invitation" : say && msg && !away ? "Envoyer et terminer" : "Terminer le suivi"}<//></div>`}>
     <div class="stack ca-scope" style="--gap:14px">
-      <p class="small sub" style="margin:0">${waiting ? `Cette invitation ne compte plus ici. Annulable juste après.${away ? ` Le lien déjà envoyé, lui, marche encore sur son téléphone : préviens ${first} toi-même.` : ""}`
+      <p class="small sub" style="margin:0">${unsent ? `Personne n'a reçu son lien : il ne reste rien de cette invitation${paid ? ", sauf ce qui est déjà payé, gardé dans Activité" : ""}. Annulable juste après.`
+        : waiting ? `Cette invitation ne compte plus ici. Annulable juste après.${away ? ` Le lien déjà envoyé, lui, marche encore sur son téléphone : préviens ${first} toi-même.` : ""}`
         : `Plus de séances prévues, de bilans ni de relances. Son historique reste dans sa fiche, et tu peux reprendre le suivi plus tard.${unpaid ? ` ${plural(unpaid, "paiement encore en attente", "paiements encore en attente")} : ${unpaid > 1 ? "ils restent" : "il reste"} dans Activité.` : ""}`}</p>
       ${todo && html`<p class="small sub" style="margin:0">${todo}</p>`}
       <${UnnotedFirst} note=${note} onLog=${onLog} />

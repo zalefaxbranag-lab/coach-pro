@@ -308,6 +308,7 @@ const NB = "\u00a0";
 /** Ce dont parle un message grave, par sorte d'alerte : « Le message sur la poitrine ». */
 const ASIDE_ABOUT = /** @type {Record<string, string>} */ ({
   coeur: "Le message sur la poitrine", malaise: "Le message sur le malaise", respiration: "Le message sur le souffle",
+  rythme: "Le message sur le cœur", signe: "Le signalement",
   idees_noires: "Le message sur les idées noires", autre: "Le message inquiétant",
 });
 

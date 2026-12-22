@@ -16,7 +16,7 @@ import { TopBar, Button, LinkButton, Empty, ProgressBar, TextArea } from "../../
 import { Icon } from "../../ui/icons.js";
 import { useToast, useCloseToasts } from "../../ui/screen.js";
 import { linksTo } from "../shared/outside-links.js";
-import { NAME_SLOT, LINK_SLOT, fillMessage, goalLabel, dropInvite, inviteMessage, knownFirst, linkOf, markSent, priceLine, sentWords, toSendOf } from "./invite-data.js";
+import { NAME_SLOT, LINK_SLOT, alreadyPaid, fillMessage, goalLabel, dropInvite, inviteMessage, knownFirst, linkOf, markSent, priceLine, sentWords, toSendOf } from "./invite-data.js";
 import { LIST_KEY } from "./invite-many.js";
 import { loadDraft, saveDraft, clearDraft } from "./queue-drafts.js";
 import { nb } from "./activity-data.js";
@@ -88,10 +88,10 @@ export function InviteSend({ base }) {
   const back = x => { haptic("tick"); store.update(`Invitation ${E.deNom(nameOf(x, word))} à envoyer`, y => markSent(y, x.id, null, Date.now())); };
   /** @param {Client} x */
   const drop = x => {
-    const token = store.update(`Invitation ${E.deNom(nameOf(x, word))} retirée`, y => dropInvite(y, x.id));
+    const token = store.update(`Invitation ${E.deNom(nameOf(x, word))} retirée`, y => dropInvite(y, x.id, Date.now()));
     if (!token) return;
     haptic("tick"); clearTimeout(timer.current); setHeld(null);
-    toast(`Invitation ${E.deNom(nameOf(x, word))} retirée.`, { undo: () => store.revert(token) });
+    toast(`Invitation ${E.deNom(nameOf(x, word))} retirée.${alreadyPaid(x) ? " Ce qui est déjà payé reste dans Activité." : ""}`, { undo: () => store.revert(token) });
   };
   /** @param {Client} x */
   const page = x => { haptic("tap"); nav.go(`${base}/inviter?eleve=${encodeURIComponent(x.id)}`); };

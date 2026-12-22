@@ -349,6 +349,6 @@ function Fiche({ w, client, now, base }) {
   editOpen && html`<div key="fiche-edit" class="ca-scope"><${EditSheet} w=${w} client=${client} now=${now} waiting=${waiting} onClose=${() => setEditOpen(false)} /></div>`,
   guard > 0 && html`<div key="guard" class="ca-tapguard" aria-hidden="true"></div>`,
   statusSheet === "pause" && html`<div key="pause" class="ca-scope"><${PauseSheet} w=${w} client=${client} now=${now} onLog=${setLogFirst} onClose=${() => setStatusSheet("")} /></div>`,
-  statusSheet === "fin" && html`<div key="fin" class="ca-scope"><${EndSheet} w=${w} client=${client} now=${now} waiting=${waiting} onLog=${setLogFirst} onClose=${() => setStatusSheet("")} /></div>`,
+  statusSheet === "fin" && html`<div key="fin" class="ca-scope"><${EndSheet} w=${w} client=${client} now=${now} waiting=${waiting} onLog=${setLogFirst} onClose=${() => setStatusSheet("")} onGone=${() => nav.go(`${base}/eleves`, { replace: true })} /></div>`,
   statusSheet && logFirst && html`<div key="log-first" class="ca-scope ca-over"><${LogSessionSheet} key=${logFirst} w=${w} clientId=${id} date=${logFirst} now=${now} onClose=${() => setLogFirst("")} onWrite=${() => { setLogFirst(""); setStatusSheet(""); write(); }} /></div>`];
 }

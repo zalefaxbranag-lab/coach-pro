@@ -268,13 +268,17 @@ export function markSent(w, id, by, now) {
   const invite = by ? { ...rest, sentAt: now, by } : { ...rest, toSend: true };
   return { ...w, clients: w.clients.map(x => (x && x.id === id ? { ...x, invite } : x)) };
 }
+/** Cette personne a déjà payé : retirer son invitation garde sa fiche et l'argent encaissé. @param {Client} c */
+export const alreadyPaid = c => E.paymentsOf(c).some(p => p.status === "paye");
 /**
- * Retire une invitation jamais envoyée : personne n'a son lien, il n'en reste rien (ni fiche, ni « suivi terminé »). Déjà
- * envoyée : même monde (le suivi se termine depuis la fiche). @param {World} w @param {string} id @returns {World}
+ * Retire une invitation jamais envoyée : personne n'a son lien, il n'en reste rien (ni fiche, ni « suivi terminé »), sauf si
+ * de l'argent est déjà encaissé : la fiche passe alors en « suivi terminé », et Activité garde le compte. Déjà envoyée : même
+ * monde (le suivi se termine depuis la fiche). @param {World} w @param {string} id @param {number} now @returns {World}
  */
-export function dropInvite(w, id) {
+export function dropInvite(w, id, now) {
   const c = w.clients.find(x => x && x.id === id);
   if (!c || !E.inviteToSend(c, E.daysOf(w, id))) return w;
+  if (alreadyPaid(c)) return E.setClientStatus(w, { clientId: id, status: "termine" }, now);
   /** @type {any} */
   const n = { ...w, clients: w.clients.filter(x => x !== c) };
   for (const k of Object.keys(n)) if (Array.isArray(n[k]) && n[k].some((/** @type {any} */ x) => x && x.clientId === id)) n[k] = n[k].filter((/** @type {any} */ x) => !x || x.clientId !== id);

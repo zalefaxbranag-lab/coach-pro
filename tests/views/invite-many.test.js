@@ -82,13 +82,22 @@ test("envoyées aujourd'hui : la dernière d'abord, à la journée du coach ; pa
 });
 
 test("retirer une invitation jamais envoyée : il n'en reste rien ; une fois envoyée, le suivi se termine depuis la fiche", () => {
-  const w = demo(), n = invited(w), id = by(n, "Paul").id, gone = dropInvite(n, id);
+  const w = demo(), n = invited(w), id = by(n, "Paul").id, gone = dropInvite(n, id, NOW);
   assert.equal(gone.clients.length, n.clients.length - 1);
   assert.ok(!JSON.stringify({ ...gone, clients: gone.clients }).includes(id), "ni fiche, ni programme, ni message, ni journée");
   for (const k of ["programs", "messages", "decisions", "checkins"]) assert.ok(gone[k].length >= w[k].length, `${k} des autres gardés`);
   const sent = markSent(n, id, "whatsapp", NOW + MIN);
-  assert.equal(dropInvite(sent, id), sent);
-  assert.equal(dropInvite(w, w.clients[0].id), w, "jamais un élève suivi");
+  assert.equal(dropInvite(sent, id, NOW + 2 * MIN), sent);
+  assert.equal(dropInvite(w, w.clients[0].id, NOW), w, "jamais un élève suivi");
+});
+
+test("retirer une invitation déjà payée : la fiche se termine, l'argent encaissé reste compté", () => {
+  const n = invited(demo()), id = by(n, "Paul").id, cash = E.addPayment(n, { clientId: id, amount: 60, date: "2026-12-21", status: "paye" }, NOW);
+  assert.notEqual(cash, n);
+  const gone = dropInvite(cash, id, NOW + MIN), c = gone.clients.find(x => x.id === id);
+  assert.equal(c && c.status, "termine");
+  assert.deepEqual(E.paymentsOf(c).filter(p => p.status === "paye").map(p => p.amount), [60]);
+  assert.ok(!toSendOf(gone).some(x => x.id === id), "elle ne reste pas à envoyer");
 });
 
 test("le message : celui du coach se remplit pour chacun, et le lien n'est jamais oublié", () => {

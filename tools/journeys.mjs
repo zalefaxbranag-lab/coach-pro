@@ -10303,6 +10303,387 @@ J("S14", "solo", "Sans coach, changer de programme au bout de deux semaines : Mo
   });
 });
 
+/* ============== Les mots de l'élève sur sa santé, partout où l'on écrit ou dicte (ELV-02, ELV-03, ELV-10) ============== */
+
+/** L'écran d'arrêt, posé (il ne répond pas pendant 0,6 s : double toucher). @param {any} t @param {RegExp} title */
+async function stopShown(t, title) {
+  const stop = t.page.locator(".stop[role=alertdialog]");
+  await stop.waitFor({ state: "visible", timeout: 12000 }).catch(() => { throw new Check("pas d'écran d'arrêt"); });
+  const head = await textOf(stop.locator("#stop-t"));
+  ok(title.test(head), `écran d'arrêt : « ${head} »`);
+  ok((await stop.locator('a[href="tel:15"]').count()) > 0, "« Appeler le 15 » absent de l'écran d'arrêt");
+  await t.page.waitForTimeout(900);
+  return stop;
+}
+/** Ferme l'écran d'arrêt par ce bouton. @param {any} t @param {any} stop @param {RegExp} name */
+async function closeStop(t, stop, name) {
+  await t.tap(name, stop);
+  await stop.waitFor({ state: "detached", timeout: 5000 }).catch(() => { throw new Check("l'écran d'arrêt ne se ferme pas"); });
+}
+/** Réponse toute prête de Léa pour la carte qui contient `re` (téléphone : la feuille ; grand écran : le détail). @param {any} t @param {RegExp} re @param {RegExp} act */
+async function readyReply(t, re, act) {
+  await unfold(t);
+  const area = (await writeFor(t, re, act)).getByRole("textbox").locator("visible=true").first();
+  await area.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("pas de réponse à relire"); });
+  await t.page.waitForFunction((/** @type {any} */ el) => !!el && el.value.trim().length > 20, await area.elementHandle(), { timeout: 8000 }).catch(() => { throw new Check("la réponse toute prête est vide"); });
+  return (await area.inputValue()).replace(/[\u00a0\u202f]/g, " ");
+}
+/** Jamais à côté d'un signe. */
+const NO_CHEER = /Bonne question|c'est normal|Super semaine|Belle semaine|Rien à redire|Bravo|Bien joué|Rien à noter/i;
+/** Il prend des nouvelles, et dit le 15. @param {string} said */
+const takesNews = said => ok(/Comment tu te sens|ça va mieux/i.test(said) && /le 15/.test(said) && !NO_CHEER.test(said), `réponse prête : ${said}`);
+/** Alertes de Julie, telles qu'enregistrées. @param {any} t @param {string} [day] */
+const alertsOfJulie = (t, day = "2026-12-21") => t.saved("demo", (/** @type {any} */ w, /** @type {string} */ k) => ((w.days.julie[k] || {}).alerts || []).filter((/** @type {any} */ a) => typeof a.withdrawnAt !== "number").map((/** @type {any} */ a) => a.kind), day);
+/** Dicte un texte et l'analyse. @param {any} t @param {string} text */
+async function dictate(t, text) {
+  await t.go("#/eleve");
+  await t.go("#/eleve/dicter");
+  // L'aperçu d'avant est gardé : « Modifier le texte » rend le champ.
+  const again = t.page.getByRole("button", { name: /^Modifier le texte$/ }).locator("visible=true").first();
+  if (await again.count()) await again.click();
+  const b = t.page.getByRole("textbox").locator("visible=true").first();
+  await b.waitFor({ state: "visible", timeout: 6000 });
+  await b.fill(text);
+  await t.page.waitForTimeout(700); // le temps d'écrire : un toucher de plus au même endroit serait un double toucher
+  await t.tap(/^Analyser/);
+}
+
+J("E97", "élève", "Fil : « mon cœur s'est emballé pendant la séance, j'ai eu peur » : l'écran du 15, jamais « c'est normal » ; Léa lit le bon signe, et sa réponse toute prête prend des nouvelles (ELV-02)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  await t.step("le message part, et l'écran du 15 s'ouvre", async () => {
+    await t.tap(/^Léa(?:\W|$)/);
+    await t.fill(/^Message à Léa/, "mon cœur s'est emballé pendant la séance, j'ai eu peur");
+    await t.tap(/^Envoyer à Léa$/);
+    await closeStop(t, await stopShown(t, /Prends ça au sérieux/), /^J'ai compris$/);
+    await t.see(/Battements de cœur inhabituels signalés/);
+    await t.notSee(/c'est normal/i, "le fil dit « c'est normal » à un cœur qui s'emballe");
+  });
+  await t.step("Aujourd'hui : pas de séance, l'alerte est envoyée ; une seule est enregistrée, avec le bon signe", async () => {
+    await t.go("#/eleve");
+    await t.see(/Pas de séance aujourd'hui/);
+    await t.see(/Alerte envoyée à Léa/);
+    const a = await alertsOfJulie(t);
+    ok(a.length === 1 && a[0] === "rythme", `alertes : ${JSON.stringify(a)}`);
+  });
+  await t.step("chez Léa : Sécurité en tête, avec ses mots ; « Écrire » prend des nouvelles", async () => {
+    await t.toCoach();
+    const first = await textOf(t.page.locator(".ca-qwrap").first());
+    ok(/Julie a signalé des battements de cœur inhabituels/.test(first) && /s'est emballé pendant la séance/.test(first), `première carte : ${first.slice(0, 260)}`);
+    takesNews(await readyReply(t, /Julie a signalé des battements/, /^Écrire$/));
+    await t.shot("reponse");
+  });
+});
+
+J("E98", "élève", "Dictée : « ça me serre dans la poitrine », « je suis tombée dans les vapes hier soir », « j'ai tourné de l'œil sous la douche » : l'écran d'arrêt, jamais « Rien à noter » ; « j'ai la tête qui tourne » : quoi faire et « Prévenir Léa » ; un proche › « Non » : plus rien n'attend (ELV-02)", { se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  t.aiOff();
+  await t.step("trois signes graves, dits au présent ou au passé : l'écran d'arrêt demande de qui il s'agit", async () => {
+    for (const words of ["ça me serre dans la poitrine", "je suis tombée dans les vapes hier soir", "j'ai tourné de l'œil sous la douche"]) {
+      await dictate(t, words);
+      const stop = await stopShown(t, /Prends ça au sérieux/);
+      ok(/C'est de toi que tu parles/.test(await textOf(stop)), `« ${words} » : l'écran ne demande pas de qui il s'agit`);
+      await closeStop(t, stop, /^Non$/);
+      await t.notSee(NO_CHEER, `« ${words} » : l'app félicite ou dit « Rien à noter »`);
+    }
+    ok((await alertsOfJulie(t)).length === 0, "une alerte a été notée malgré « Non »");
+  });
+  await t.step("« j'ai la tête qui tourne depuis ce matin » : quoi faire, quand appeler le 15 ; pas prévenue, Aujourd'hui le rappelle", async () => {
+    await dictate(t, "j'ai la tête qui tourne depuis ce matin");
+    await t.see(/D'abord, prends soin de toi/, { timeout: 12000 });
+    await t.see(/Arrête l'effort maintenant\. Assieds-toi/);
+    await t.see(/appelle le 15/);
+    await t.notSee(NO_CHEER, "l'app dit « Rien à noter » à une tête qui tourne");
+    await t.shot("tete-qui-tourne");
+    await t.go("#/eleve");
+    await t.see(/Ta dictée n'est pas encore notée/);
+  });
+  await t.step("« Prévenir Léa » : l'alerte part, et la dictée n'attend plus ; « mon père a fait un malaise hier » › « Non » : le champ est vide", async () => {
+    await t.go("#/eleve/dicter");
+    await t.tap(/^Prévenir Léa$/);
+    await t.toast(/Alerte envoyée à Léa/);
+    await t.page.waitForFunction(() => !Object.keys(localStorage).some(k => /dictee-brouillon/.test(k)), null, { timeout: 5000 }).catch(() => { throw new Check("le texte dicté attend encore après « Prévenir Léa »"); });
+    await t.go("#/eleve");
+    await t.see(/Pas de séance aujourd'hui/);
+    await t.see(/Alerte envoyée à Léa/);
+    await t.notSee(/Ta dictée n'est pas encore notée/, "la dictée attend encore après « Prévenir Léa »");
+    await dictate(t, "mon père a fait un malaise hier");
+    await t.see(/C'est de toi que tu parles/, { timeout: 12000 });
+    await t.page.waitForTimeout(900);
+    await t.tap(/^Non$/);
+    await t.page.waitForTimeout(500);
+    const left = await t.page.getByRole("textbox").locator("visible=true").first().inputValue();
+    ok(left === "", `le texte attend encore après « Non » : « ${left} »`);
+    await t.go("#/eleve");
+    await t.notSee(/Ta dictée n'est pas encore notée/, "le malaise d'un proche attend encore d'être noté");
+    const a = await alertsOfJulie(t);
+    ok(a.length === 1 && a[0] === "malaise", `alertes : ${JSON.stringify(a)}`);
+  });
+});
+
+J("E99", "élève", "Assistant : « j'ai mal sur le côté gauche de la poitrine » : l'écran du 15, sans aucun appel à l'IA, jamais « si elle dure plus de quelques jours » ; « c'est normal d'être essoufflée au cardio ? » : ce que fait l'effort, et ce qui doit alerter (ELV-02)", { key: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  t.aiOff();
+  const ask = async (/** @type {string} */ q) => { await t.fill(/^Question pour l'assistant/i, q); await t.tap(/^Envoyer la question$/); };
+  await t.step("une douleur à la poitrine : l'écran du 15, et l'IA n'est jamais appelée", async () => {
+    await t.tap(/^Léa(?:\W|$)/);
+    await t.tap(/^L'assistant de Léa$/);
+    await ask("j'ai mal sur le côté gauche de la poitrine");
+    await closeStop(t, await stopShown(t, /Prends ça au sérieux/), /^(Non|J'ai compris)$/);
+    await t.notSee(/plus de quelques jours|c'est normal/i, "l'assistant rassure devant une douleur à la poitrine");
+    ok(t.aiCalls.length === 0, `appels à l'IA : ${t.aiCalls.length}`);
+  });
+  await t.step("une question sur l'effort : une vraie réponse, ni « c'est normal », ni alarme", async () => {
+    await ask("c'est normal d'être essoufflée au cardio ?");
+    await t.see(/À l'effort, le cœur bat plus vite et le souffle est plus court : ça redescend quand tu te poses/, { timeout: 12000 });
+    await t.see(/Si ça ne redescend pas en quelques minutes.*appelle le 15/);
+    ok(!(await t.page.locator(".stop[role=alertdialog]").count()), "l'écran d'arrêt s'ouvre pour un essoufflement au cardio");
+    ok(t.aiCalls.length === 0, `appels à l'IA : ${t.aiCalls.length}`);
+  });
+});
+
+J("E100", "élève", "Fin de séance : « J'ai eu la tête qui tourne à la fin et envie de vomir » : la conduite, ni « Bien joué » ni « Un record » ; « Prévenir Léa » ; chez Léa, aucun bravo à côté, et la réponse prend des nouvelles (ELV-03)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  await t.step("séance faite, un mot pour Léa : « Séance enregistrée », la conduite d'abord", async () => {
+    await startToday(t);
+    await runAllSteps(t);
+    await t.tap(/^Terminer la séance/);
+    await t.tap(/^7 sur 10/);
+    await t.fill(/^Message pour Léa/, "J'ai eu la tête qui tourne à la fin et envie de vomir, je me sens pas bien");
+    await t.tap(/^Enregistrer la séance$/);
+    await t.see(/Séance enregistrée/, { timeout: 12000 });
+    await t.see(/D'abord, prends soin de toi/);
+    await t.see(/appelle le 15/);
+    await t.notSee(/Bien joué|record|Récupère bien/i, "l'app félicite une séance finie avec la tête qui tourne");
+    await t.shot("fin-de-seance");
+  });
+  await t.step("Aujourd'hui : la même conduite, avant « Séance faite » ; « Prévenir Léa »", async () => {
+    await t.go("#/eleve");
+    await t.see(/D'abord, prends soin de toi/);
+    await t.tap(/^Prévenir Léa$/);
+    await t.toast(/Alerte envoyée à Léa/);
+    await t.see(/Alerte envoyée à Léa/);
+    ok(JSON.stringify(await alertsOfJulie(t)) === '["malaise"]', "l'alerte n'est pas enregistrée une seule fois");
+  });
+  await t.step("chez Léa : Julie en tête, son app lui a dit quoi faire ; aucun « Bravo » pour elle ; « Écrire » prend des nouvelles", async () => {
+    await t.toCoach();
+    await unfold(t);
+    const cards = await cardsOf(t, /Julie/);
+    ok(/Julie a signalé un malaise/.test(cards[0] || "") && /Son app lui a dit quoi faire, et quand appeler le 15/.test(cards[0] || ""), `première carte de Julie : ${(cards[0] || "aucune").slice(0, 300)}`);
+    ok(!cards.some((/** @type {string} */ c) => /Julie a battu|Bravo|record/i.test(c)), `un bravo à côté : ${cards.map((/** @type {string} */ c) => c.slice(0, 90)).join(" || ")}`);
+    takesNews(await readyReply(t, /Julie a signalé un malaise/, /^Écrire$/));
+  });
+});
+
+J("E101", "élève", "Bilan : « J'ai eu la tête qui tourne deux fois » dans « Ce qui a été dur » : la conduite au-dessus d'« Envoyé. » ; chez Léa, « à lire d'abord », et la réponse commence par des nouvelles, jamais « Super semaine » (ELV-03)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  await t.step("vendredi, le bilan de la semaine : envoyé, avec quoi faire si ça revient", async () => {
+    // Un premier geste, pour que la démo du lundi soit gardée telle quelle le vendredi.
+    await t.page.locator("button").filter({ hasText: /^Marcher/ }).locator("visible=true").first().click();
+    await later(t, "2026-12-25T18:30:00+01:00");
+    await t.go("#/eleve/bilan");
+    for (const label of ["Énergie", "Faim", "Stress", "Sommeil"]) await t.page.getByRole("radiogroup", { name: label }).getByRole("radio").nth(2).click();
+    await t.fill(/^Ta victoire de la semaine/, "J'ai tenu mes séances");
+    await t.fill(/^Ce qui a été dur/, "J'ai eu la tête qui tourne deux fois et je me suis sentie mal pendant les squats");
+    await t.tap(/^Envoyer à Léa/);
+    await t.see(/Envoyé\./);
+    await t.see(/D'abord, prends soin de toi/);
+    await t.see(/Même si c'est passé, prends-le au sérieux/);
+    const y = await t.page.evaluate(() => { const top = (/** @type {RegExp} */ re) => { const e = [...document.querySelectorAll("#app *")].find(x => x.children.length === 0 && re.test(x.textContent || "") && x.checkVisibility()); return e ? e.getBoundingClientRect().top : -1; }; return [top(/^D'abord, prends soin de toi$/), top(/^Envoyé\.$/)]; });
+    ok(y[0] >= 0 && y[0] < y[1], `la conduite n'est pas au-dessus d'« Envoyé. » : ${y.join(" / ")}`);
+    await t.shot("bilan-envoye");
+  });
+  await t.step("chez Léa : la file le dit ; la réponse toute prête commence par des nouvelles", async () => {
+    await t.toCoach();
+    await t.see(/Julie parle de sa santé : à lire d'abord/);
+    await t.page.waitForTimeout(700); // le temps de lire (et de faire défiler, à 320 px)
+    await t.page.getByText(/\d+ bilans? à valider/).first().click();
+    await t.see(/Bilan 1 sur \d+/, { timeout: 10000 });
+    await t.see(/Ses réponses parlent de sa santé/, { timeout: 10000, msg: "le bilan de Julie ne passe pas en tête, ou ne dit pas « Ses réponses parlent de sa santé »" });
+    const area = t.page.locator("textarea").locator("visible=true").first();
+    await area.waitFor({ state: "visible", timeout: 8000 });
+    const said = (await area.inputValue()).replace(/[\u00a0\u202f]/g, " ");
+    ok(/tête qui tourne deux fois/.test(said) && /le 15/.test(said) && !NO_CHEER.test(said), `réponse au bilan : ${said}`);
+    await t.shot("bilan-lea");
+  });
+});
+
+J("E102", "élève", "Bouton rouge « Urgence : malaise, douleur dans la poitrine, souffle anormal » : un double toucher ouvre l'écran du 15 sans aucune question ; ensuite « C'était quoi ? » ; l'élève, le fil et Léa lisent la réponse, ou « un signe grave (malaise, poitrine ou souffle) » (ELV-10)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  await t.step("en séance, deux touchers rapides sur le bouton rouge : l'écran du 15, et rien d'autre de touché", async () => {
+    await startToday(t);
+    await t.tap(/^J'ai mal$/);
+    await t.sheetOpen(/^J'ai mal$/);
+    await t.page.waitForTimeout(700);
+    await doubleTap(t, /^Urgence : malaise, douleur dans la poitrine/);
+    const stop = await stopShown(t, /Arrête-toi maintenant/);
+    ok(!/C'était quoi/.test(await textOf(stop)), "une question passe avant le 15");
+    await closeStop(t, stop, /^J'ai compris$/);
+    await t.see(/Séance arrêtée/);
+    ok(JSON.stringify(await alertsOfJulie(t)) === '["signe"]', "le bouton rouge enregistre un signe que personne n'a dit");
+  });
+  await t.step("tant que personne n'a répondu : ni l'app, ni le fil, ni Léa ne disent « un malaise »", async () => {
+    await t.see(/C'était quoi \?/);
+    await t.go("#/eleve/fil");
+    await t.see(/Signe grave signalé \(malaise, poitrine ou souffle\) pendant la séance/);
+    await t.toCoach();
+    const c = await textOf(t.card(/Julie a signalé/));
+    ok(/un signe grave \(malaise, poitrine ou souffle\)/.test(c) && /On ne sait pas lequel des trois : demande-lui/.test(c), `carte de Léa : ${c.slice(0, 300)}`);
+    ok(/lequel des trois/.test(await readyReply(t, /Julie a signalé/, /^Écrire$/)), "la réponse de Léa ne demande pas lequel");
+  });
+  await t.step("« Une douleur dans la poitrine » : la réponse passe partout, une seule ligne au fil", async () => {
+    await t.page.reload();
+    await t.settle();
+    await t.pickStudent("Julie");
+    await t.tap(/^Une douleur dans la poitrine$/);
+    await t.toast(/C'est noté : Léa le lit/);
+    await t.see(/C'était une douleur dans la poitrine\./);
+    await t.shot("precise");
+    await t.go("#/eleve/fil");
+    await t.see(/Julie précise : une douleur à la poitrine\./);
+    await t.notSee(/Malaise signalé/, "le fil parle d'un malaise que personne n'a dit");
+    await t.toCoach();
+    await t.see(/Julie a signalé une douleur à la poitrine/);
+    ok(JSON.stringify(await alertsOfJulie(t)) === '["coeur"]', "la réponse n'est pas enregistrée");
+  });
+  await t.step("le lendemain : « Hier, tu as signalé une douleur à la poitrine », la même règle du feu vert", async () => {
+    await later(t, "2026-12-22T09:00:00+01:00");
+    await t.pickStudent("Julie");
+    await t.see(/tu as signalé une douleur à la poitrine/);
+    await t.notSee(/tu as signalé un malaise/, "le lendemain parle d'un malaise que personne n'a dit");
+  });
+});
+
+J("E103", "élève", "Note d'une douleur : « ca me lance et j'ai la tete qui tourne » : la conduite sur Aujourd'hui, une seule carte, que « Compris » range ; chez Léa, ses mots d'abord et des nouvelles avant le genou (ELV-02)", { se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  await t.step("en séance, « J'ai mal » au genou 4/10 avec cette note, puis « Arrêter la séance »", async () => {
+    await startToday(t);
+    await t.tap(/^J'ai mal$/);
+    const k = await t.sheetOpen(/^J'ai mal$/);
+    await t.chip("Genou", k);
+    await t.fill(/^Note sur la douleur/, "ca me lance et j'ai la tete qui tourne", k);
+    await t.tap(/^4 sur 10/, k);
+    await t.tap(/^Signaler$/, k);
+    await t.see(/D'abord, prends soin de toi/);
+    await t.tap(/^Arrêter la séance$/);
+    await t.page.waitForFunction(() => /^#\/eleve\/?$/.test(location.hash), null, { timeout: 8000 }).catch(() => { throw new Check("pas de retour à Aujourd'hui"); });
+  });
+  await t.step("Aujourd'hui : une seule carte, avant le reste ; « Compris » la range, même après rechargement", async () => {
+    await t.see(/D'abord, prends soin de toi/);
+    ok(((await t.text()).match(/D'abord, prends soin de toi/g) || []).length === 1, "la conduite est dite deux fois");
+    await t.tap(/^Compris$/);
+    await t.notSee(/D'abord, prends soin de toi/);
+    await t.reload();
+    await t.notSee(/D'abord, prends soin de toi/, "la carte revient après « Compris »");
+  });
+  await t.step("chez Léa : ses mots en tête de carte ; la réponse prend des nouvelles, puis parle du genou", async () => {
+    await t.toCoach();
+    const c = await textOf(t.card(/Julie a mal au genou/));
+    ok(/Julie précise : « ca me lance et j'ai la tete qui tourne »/.test(c), `carte : ${c.slice(0, 300)}`);
+    const said = await readyReply(t, /Julie a mal au genou/, /^Répondre$/);
+    takesNews(said);
+    ok(/genou/.test(said), `le genou a disparu de la réponse : ${said}`);
+  });
+});
+
+J("E104", "élève", "Élève invitée (rien ne part de son téléphone) : « j'ai la tête qui tourne » écrit à Léa, puis « Prévenir Léa » : « cette alerte ne part pas de ce téléphone », le SMS et WhatsApp déjà écrits, jamais « transmise » (ELV-02)", { se: true }, async t => {
+  const { s } = await emmaJoins(t);
+  await s.step("le fil : quoi faire, et « Prévenir Léa » dit ce qui se passe vraiment", async () => {
+    await s.tap(/^Léa(?:\W|$)/);
+    await s.fill(/^Message à Léa/, "j'ai la tête qui tourne depuis ce matin");
+    await s.tap(/^Envoyer à Léa$/);
+    await s.see(/Arrête l'effort maintenant\. Assieds-toi/);
+    await s.see(/appelle le 15/);
+    await s.tap(/^Prévenir Léa$/);
+    await s.see(/cette alerte ne part pas de ce téléphone/);
+    await s.notSee(/Alerte transmise|Alerte envoyée|Léa est au courant/, "l'app dit que Léa est prévenue");
+    const sms = await s.page.locator('a[href^="sms:"]').locator("visible=true").first().getAttribute("href").catch(() => "");
+    ok(/malaise/i.test(decodeURIComponent(sms || "")), `SMS tout prêt : ${sms}`);
+    ok((await s.page.locator('a[href*="wa.me"], a[href*="whatsapp"]').locator("visible=true").count()) > 0, "pas de message WhatsApp tout prêt");
+    await s.shot("invitee");
+  });
+  await s.step("Aujourd'hui : la même vérité", async () => {
+    await s.go("#/eleve");
+    await s.see(/cette alerte ne part pas de ce téléphone/);
+    await s.notSee(/Alerte transmise|Alerte envoyée/, "Aujourd'hui dit que l'alerte est partie");
+  });
+});
+
+J("E105", "élève", "Aucune fausse alerte : « ça me serre le cœur de partir », « j'ai eu peur de rater ma séance », « le cœur qui bat plus vite pendant le cardio », « tombée sur une super recette » n'ouvrent ni écran d'arrêt ni conduite, dans le fil comme en dictée (ELV-02)", {}, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  t.aiOff();
+  const calm = ["ça me serre le cœur de partir en vacances sans la salle", "j'ai eu peur de rater ma séance", "j'ai le cœur qui bat plus vite pendant le cardio", "je suis tombée sur une super recette", "j'ai pas eu de vertige cette fois, trop contente"];
+  const quiet = async (/** @type {string} */ words) => {
+    await t.page.waitForTimeout(700);
+    ok(!(await t.page.locator(".stop[role=alertdialog]").count()), `« ${words} » ouvre l'écran d'arrêt`);
+    await t.notSee(/D'abord, prends soin de toi|C'est de toi que tu parles|Si ça t'arrivait/, `« ${words} » inquiète`);
+  };
+  await t.step("dans le fil", async () => {
+    await t.tap(/^Léa(?:\W|$)/);
+    for (const words of calm) { await t.fill(/^Message à Léa/, words); await t.tap(/^Envoyer à Léa$/); await quiet(words); }
+  });
+  await t.step("en dictée", async () => {
+    for (const words of calm) { await dictate(t, words); await t.page.waitForTimeout(600); await quiet(words); }
+  });
+  await t.step("aucune alerte enregistrée ; chez Léa, pas de carte Sécurité pour Julie", async () => {
+    ok((await alertsOfJulie(t)).length === 0, "une alerte a été notée");
+    await t.toCoach();
+    await unfold(t);
+    const cards = await cardsOf(t, /Julie/);
+    ok(!cards.some((/** @type {string} */ c) => /Sécurité|a signalé/.test(c)), `cartes de Julie : ${cards.map((/** @type {string} */ c) => c.slice(0, 90)).join(" || ")}`);
+  });
+});
+
+J("C113", "coach", "Deux invitations prêtes et jamais envoyées, retirées depuis leur fiche : il n'en reste rien, retour à la liste ; celle qui a déjà payé garde sa fiche et son argent ; « Annuler » rend tout", { se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  const guest = (/** @type {string} */ name) => t.saved("demo", (/** @type {any} */ w, /** @type {string} */ n) => { const c = w.clients.find((/** @type {any} */ x) => x.firstName === n && x.invite && x.invite.toSend !== undefined); return c ? { id: c.id, status: c.status || "actif", paid: ((c.billing && c.billing.payments) || []).filter((/** @type {any} */ p) => p.status === "paye").map((/** @type {any} */ p) => p.amount) } : null; }, name);
+  /** Menu de la fiche › Terminer le suivi. → la feuille de confirmation @param {string} id @param {string} name */
+  const remove = async (id, name) => {
+    await t.go(`#/coach/eleve/${id}`);
+    await t.tap(/^Plus d'actions$/);
+    await t.tap(/^Terminer le suivi/, t.sheet());
+    return t.sheetOpen(new RegExp(`Retirer l'invitation de ${name} \\?`));
+  };
+  await t.step("deux personnes collées, invitations prêtes", async () => {
+    await t.go("#/coach/inviter?liste=1");
+    await t.fill(/liste/i, "Nadia Bernard 06 12 34 56 78 120 €\nMarc Roux 07 11 22 33 44, 90 €");
+    await t.tap(/^Créer 2 invitations$/);
+    await t.see(/2 invitations à envoyer/);
+  });
+  await t.step("Nadia, jamais envoyée : la feuille le dit ; retirée, plus de fiche, retour à la liste ; « Annuler » la rend", async () => {
+    const n = await guest("Nadia");
+    const s = await remove(n.id, "Nadia");
+    ok(/Personne n'a reçu son lien : il ne reste rien de cette invitation\. Annulable juste après\./.test(await plain(textOf(s))), `feuille : « ${await plain(textOf(s))} »`);
+    await t.shot("jamais-envoyee");
+    await t.tap(/^Retirer l'invitation$/, s);
+    await t.page.waitForFunction(() => /^#\/coach\/eleves/.test(location.hash), null, { timeout: 5000 }).catch(() => { throw new Check("pas de retour à la liste"); });
+    await t.notSee(/introuvable/i, "la fiche disparue est encore à l'écran");
+    ok((await guest("Nadia")) === null, "il reste une fiche de Nadia");
+    await t.undoToast(/Invitation de Nadia retirée\./);
+    ok((await guest("Nadia"))?.id === n.id, "« Annuler » n'a pas rendu l'invitation");
+  });
+  await t.step("Marc a déjà payé 90 € : l'argent reste compté, et il ne reste plus à envoyer", async () => {
+    const p = await guest("Marc");
+    await engineDo(t, "Paiement", `return E.addPayment(w, { clientId: ${JSON.stringify(p.id)}, amount: 90, date: "2026-12-21", status: "paye" }, now)`);
+    const s = await remove(p.id, "Marc");
+    ok(/sauf ce qui est déjà payé, gardé dans Activité/.test(await plain(textOf(s))), `feuille : « ${await plain(textOf(s))} »`);
+    await t.tap(/^Retirer l'invitation$/, s);
+    await t.toast(/Invitation de Marc retirée\. Ce qui est déjà payé reste dans Activité\./);
+    const q = await guest("Marc");
+    ok(!!q && q.status === "termine" && q.paid.join() === "90", `Marc : ${JSON.stringify(q)}`);
+    await t.go("#/coach/eleves");
+    await t.see(/1 invitation à envoyer/);
+  });
+});
+
 /* ============================== Exécution ============================== */
 
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type", "cache-control": "no-store" };
