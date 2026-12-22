@@ -25,6 +25,7 @@ import { HealthSection } from "./client-health.js";
 import { ActivitySection, NotesSection, NutritionSection } from "./client-admin.js";
 import { hasDraft, replyKey } from "./queue-drafts.js";
 import { PauseSheet, EndSheet, exportDossier, TAP_GUARD_MS } from "./client-status.js";
+import { resumeAskText } from "./money-words.js";
 import { EditSheet } from "./client-edit.js";
 import { SessionSheet } from "./client-sessions.js";
 import { StartFollowButton } from "./invite-share.js";
@@ -186,7 +187,9 @@ function Fiche({ w, client, now, base }) {
     const back = away ? "" : !added ? "le mot de la pause, posé juste avant, est retiré de votre fil"
       : programFor(store.get(), id) ? `${first} le voit dans votre fil, avec sa prochaine séance` : `${first} le voit dans votre fil`;
     const msg = s === "actif" ? away ? `Suivi ${deNom(first)} repris. ${willRead(store.get(), client, "", first)}` : `Suivi ${deNom(first)} repris : ${back}.` : s === "termine" ? `Suivi ${deNom(first)} terminé : son historique reste consultable.` : `Suivi ${deNom(first)} en pause : rien de prévu, aucune relance.`;
-    toast(msg, { tone: "ok", undo: () => store.revert(token) });
+    // L'échéance du jour est demandée dès la reprise : dit ici (VC-10).
+    const asked = s === "actif" ? resumeAskText(client, clientOf(token, id), todayOf(client, t)) : "";
+    toast(asked ? `${msg} ${asked}` : msg, { tone: "ok", undo: () => store.revert(token) });
   };
   /** @param {'pause'|'fin'} s */
   const askStatus = s => { setMenu(false); haptic("tap"); setStatusSheet(s); };

@@ -38,6 +38,8 @@ import { studentAway } from "./reach.js";
 import { alertsToSee, alertCardId, alertCovers, alertUnseen, healthOf, clearanceOf, lossOf, latePaymentsOf, owedTogether, spentForfaitOf } from "./subjects.js";
 import { unnotedOf, coachNotedSince } from "./presence.js";
 import { prepaidOf, prepaidText } from "./solde.js";
+import { askedEarly, askedEarlyText } from "./solde.js";
+import { beforeSession } from "./payments.js";
 import { todayFor, careZonesOf } from "./session.js";
 import { careWords, checkinCare } from "./health-week.js";
 
@@ -181,10 +183,10 @@ function cardsFor(world, c, now, msgsBy) {
   }
   // ---------- 7. Activité : l'élève a arrêté son suivi (K2), pendant 14 jours
   if (c.status === "termine" && c.endedBy === "eleve" && isNum(c.endedAt) && c.endedAt <= now && now - c.endedAt < 14 * 86400000) {
-    const pays = b ? arr(b.payments).filter(p => p && p.status !== "paye").length : 0;
+    const pays = b ? arr(b.payments).filter(p => p && p.status !== "paye" && !beforeSession(p)).length : 0, early = askedEarlyText({ months: 0, sessions: askedEarly(c, now).sessions });
     const more = (forfaitUsage(b) || { over: 0 }).over; // séances au-delà du forfait : dues, même après son départ
     out.push(card(c, "activite", `c-act-left-${c.id}-${c.endedAt}`, `${first} a arrêté son suivi`,
-      `Arrêté ${whenTxt(c.endedAt, now, tz)}, depuis son app. Son historique reste dans sa fiche.${b && b.formula === "mensuel" && b.price > 0 ? " Pense à arrêter son abonnement." : ""}${pays ? ` ${pays > 1 ? `${pays} paiements` : "Un paiement"} encore en attente.` : ""}${more ? ` ${plural(more, "séance")} au-delà du forfait, encore ${more > 1 ? "dues" : "due"}.` : ""} ${prepaidText(prepaidOf(c, now))}`.trim(),
+      `Arrêté ${whenTxt(c.endedAt, now, tz)}, depuis son app. Son historique reste dans sa fiche.${b && b.formula === "mensuel" && b.price > 0 ? " Pense à arrêter son abonnement." : ""}${pays ? ` ${pays > 1 ? `${pays} paiements` : "Un paiement"} encore en attente.` : ""}${early && ` ${early}`}${more ? ` ${plural(more, "séance")} au-delà du forfait, encore ${more > 1 ? "dues" : "due"}.` : ""} ${prepaidText(prepaidOf(c, now))}`.trim(),
       cap(c.endedAt), [{ id: "vu", label: "Vu", primary: true }, { id: "ouvrir", label: "Ouvrir la fiche" }], { kind: "depart", endedAt: c.endedAt }));
   }
   // ---------- 1. Sécurité : alerte signalée par l'élève (K1), quel que soit le consentement « forme », en tête de file,
@@ -1009,7 +1011,7 @@ export function draftFor(world, cardLike, now) {
       }
       // Reste d'un paiement incomplet : on remercie pour ce qui est reçu, on dit ce qui manque, jamais le montant entier.
       if (ref.kind === "paiement" && ref.rest) return pick([
-        `Bonjour ${first}, merci pour ton paiement. Il reste ${eur(ref.amount)} à régler sur celui du ${fmtDM(ref.date)}. Dis-moi si tu as besoin d'un autre moyen de paiement.`,
+        `${endDot(`Bonjour ${first}, merci pour ton paiement. Il reste ${eur(ref.amount)} à régler sur celui du ${fmtDM(ref.date)}`)} Dis-moi si tu as besoin d'un autre moyen de paiement.`,
         `Salut ${first}, j'ai bien reçu une partie du règlement du ${fmtDM(ref.date)}, merci. Il manque ${eur(ref.amount)} : tu peux regarder quand tu as un moment ?`,
       ]);
       if (ref.kind === "paiement") return isNum(ref.again) && ref.again > 0 ? pick([

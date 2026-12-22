@@ -9,7 +9,8 @@ import { haptic } from "../../lib/haptics.js";
 import { addDays, diffDays, fmtLong, fmtShort, isKey } from "../../lib/dates.js";
 import { cleanText, plural, eur } from "../../lib/format.js";
 import { saveText } from "../../lib/csv.js";
-import { setClientStatus, sendMessage, todayOf, coachTzOf, programProgress, endDot, daysOf, rulesOf, repriseOf, repriseCut, billOver, forfaitUsage, forfaitUnit, studentAway, shownName, uncountedSessions, payFor, cents, prepaidOf, prepaidText } from "../../engine/index.js";
+import { setClientStatus, sendMessage, todayOf, coachTzOf, programProgress, endDot, daysOf, rulesOf, repriseOf, repriseCut, billOver, forfaitUsage, forfaitUnit, studentAway, shownName, uncountedSessions, prepaidOf, prepaidText } from "../../engine/index.js";
+import { askedEarly, askedEarlyText } from "../../engine/index.js";
 import { willRead } from "./away.js";
 import { Button, Chip, Chips, Field, Notice, TextArea, ToggleRow, List, Row } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
@@ -185,10 +186,10 @@ export function EndSheet({ w, client, now, waiting, onClose, onLog }) {
   const [busy, setBusy] = useState(false);
   const msg = cleanText(text, 2000), away = studentAway(w, client);
   const open = paymentsOf(client).filter(p => p.status !== "paye"), unpaid = open.length;
-  // Ce que l'élève a déjà payé et qui n'est pas fait (RC-09), et l'inverse : un reste demandé pour un mois pas commencé.
-  const owes = prepaidText(prepaidOf(client, now)), early = open.filter(p => { const f = payFor(client, p); return f.kind === "abonnement" && !!f.of && f.of > today; }).reduce((n, p) => n + cents(p.amount), 0) / 100;
+  // Ce que l'élève a déjà payé et qui n'est pas fait (RC-09), et l'inverse : demandé, et pas encore dû.
+  const owes = prepaidText(prepaidOf(client, now)), early = askedEarlyText(askedEarly(client, now));
   const note = waiting ? null : unnotedNote(w, client, now), free = waiting ? "" : uncountedNote(uncountedSessions(w, client, today).length);
-  const todo = [early ? `${eur(early)} sont pour un mois pas encore commencé : supprime ce paiement si tu ne le demandes plus.` : "", free ? `${free} Tu peux aussi le faire après.` : ""].filter(Boolean).join(" ");
+  const todo = [early, free ? `${free} Tu peux aussi le faire après.` : ""].filter(Boolean).join(" ");
   // Séances au-delà du forfait : facturées en partant (coché), jamais oubliées en silence (C02) ; décoché, elles sont offertes.
   const f = forfaitUsage(client.billing), owed = f && f.over ? Math.round(f.over * forfaitUnit(client.billing) * 100) / 100 : 0;
   const [charge, setCharge] = useState(true);

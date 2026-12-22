@@ -14,6 +14,10 @@
  *   (abonnement suspendu) ; celles d'après la reprise prévue le sont, même si le coach n'a pas encore repris ; un
  *   paiement déjà en attente reste dû. Déjà payée d'avance, une échéance suspendue compte pour la suivante (elle n'est
  *   jamais payée pour rien, `syncBilling`). Le forfait attend la reprise.
+ * - Le jour de la reprise n'est plus un jour de pause : l'échéance qui tombe ce jour-là est demandée, à l'instant de la reprise
+ *   (VC-10). Tant que la pause dure, celle du jour même n'est donc pas passée : elle n'avance que le lendemain.
+ * - Jour d'échéance changé par le coach : ceux d'avant sont gardés (`billing.dueBefore`), pour que l'échéance suspendue par une
+ *   pause passée reste dite, et qu'aucune qui n'a pas existé ne le soit.
  * Pur : tout vient des arguments.
  */
 import { isKey, isNum, shift, logsOf, countsForAgenda, dayKeyOf, tzOf } from "./util.js";
@@ -124,10 +128,29 @@ function dueIn(ym, day) {
   return `${ym}-${String(Math.min(day, last)).padStart(2, "0")}`;
 }
 
+/** Changements du jour d'échéance gardés au plus (les plus récents). */
+const MAX_DUE_BEFORE = 12;
+/** Jours d'échéance d'avant, lisibles. @param {any} b facturation @returns {{ day:number, to:string, next:string }[]} */
+const dueBefore = b => (b && Array.isArray(b.dueBefore) ? b.dueBefore : []).filter((/** @type {any} */ x) => x && Number.isInteger(x.day) && x.day >= 1 && x.day <= 31 && isKey(x.to) && isKey(x.next));
+
+/**
+ * Prochaine échéance déplacée au `to` par le coach : les jours d'échéance d'avant, à garder (`billing.dueBefore`, VC-10). Déplacée
+ * deux fois avant qu'aucune ne tombe : un seul changement ; remise comme avant : aucun. Première échéance, plus d'un mois après le
+ * début (un mois offert) : aucune n'a existé d'ici là. @param {any} b facturation avant le changement @param {string} to
+ */
+export function dueMoved(b, to) {
+  const list = dueBefore(b), from = b && b.nextDue, day = dueDayOf(b), last = list[list.length - 1], dom = Number(to.slice(8, 10));
+  if (!isKey(from) && b && isKey(b.start) && dueIn(shift(`${to.slice(0, 7)}-01`, -1).slice(0, 7), dom) >= b.start) return [{ day: dom, to: b.start, next: to }];
+  if (!isKey(from) || !day || from === to) return list;
+  if (!last || last.next !== from) return [...list, { day, to: from, next: to }].slice(-MAX_DUE_BEFORE);
+  const back = last.to === to && last.day === dom;
+  return [...list.slice(0, -1), ...(back ? [] : [{ ...last, next: to }])];
+}
+
 /**
  * Échéances mensuelles d'un élève entre deux jours (inclus) qui n'ont pas leur paiement (`dueCovered` : un autre paiement
- * daté du même jour n'en tient pas lieu, C03) : jour du mois `dueDay` (sinon celui de `nextDue`), jamais avant le début
- * de la facturation ni l'arrivée. Formule mensuelle avec un prix seulement ; sinon aucune.
+ * daté du même jour n'en tient pas lieu, C03) : jour du mois `dueDay` (sinon celui de `nextDue`), et celui d'avant pour celles
+ * d'avant (`dueBefore`) ; jamais avant le début de la facturation ni l'arrivée. Formule mensuelle avec un prix seulement ; sinon aucune.
  * @param {Client} c @param {string} from @param {string} to @returns {string[]}
  */
 export function monthlyDues(c, from, to) {
@@ -137,14 +160,15 @@ export function monthlyDues(c, from, to) {
   if (!day) return [];
   const joined = c.invite && isNum(c.invite.joinedAt) ? dayKeyOf(/** @type {number} */ (c.invite.joinedAt), tzOf(c)) : "";
   const first = [isKey(b.start) ? b.start : "", isKey(c.since) ? c.since : "", joined].reduce((a, x) => (x > a ? x : a), "");
-  /** @type {string[]} */
-  const out = [];
-  for (let ym = from.slice(0, 7), i = 0; ym <= to.slice(0, 7) && i < 240; ym = nextYm(ym), i++) {
-    const k = dueIn(ym, day);
-    if (k < from || k > to || (first && k < first) || dueCovered(c, k)) continue;
-    out.push(k);
+  const was = dueBefore(b), spans = [...was.map((x, i) => ({ day: x.day, from: i ? was[i - 1].next : "", to: x.to })), { day, from: was.length ? was[was.length - 1].next : "", to: "" }];
+  /** @type {Set<string>} */
+  const out = new Set();
+  for (const s of spans) for (let ym = from.slice(0, 7), i = 0; ym <= to.slice(0, 7) && i < 240; ym = nextYm(ym), i++) {
+    const k = dueIn(ym, s.day);
+    if (k < from || k > to || k < s.from || (s.to && k >= s.to) || (first && k < first) || dueCovered(c, k)) continue;
+    out.add(k);
   }
-  return out;
+  return [...out].sort();
 }
 
 /**

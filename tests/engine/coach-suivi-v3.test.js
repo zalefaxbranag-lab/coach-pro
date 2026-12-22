@@ -231,7 +231,7 @@ test("NC-08 : la pause suspend l'échéance du 28 déc. : Activité le dit, et l
   let julie = E.clientOf(w, "julie");
   assert.ok(julie && julie.billing);
   assert.equal((julie.billing.payments || []).filter(p => p.date === "2026-12-28").length, 0);
-  assert.equal(julie.billing.nextDue, "2027-01-28");
+  assert.equal(E.nextAskedDue(julie), "2027-01-28");
   // Reprise le 4 janv. : janvier attend son échéance du 28, comme pour tout élève actif.
   w = E.syncWorld(w, T("2027-01-04", 8));
   w = E.setClientStatus(w, { clientId: "julie", status: "actif" }, T("2027-01-04", 9));

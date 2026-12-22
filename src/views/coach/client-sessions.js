@@ -13,6 +13,7 @@ import {
   activeMinutes, clientOf, coachSession, countsForAgenda, daysOf, effortWordLow, fixSession, forfaitUsage, programFor, programOn, removeSession, rulesOf,
   sessionCharge, sessionList, sessionOfLog, shownName, todayOf, todayPlan, tzOf, laSeance, BACK_DAYS, sessionInProgress,
 } from "../../engine/index.js";
+import { forfaitOf } from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
 import { Badge, Button, Collapsible, Notice, Stepper } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
@@ -68,10 +69,10 @@ export function refundLine(w, clientId, date, log, now, short = false) {
     const left = Math.round((ch.amount - ch.cashed) * 100) / 100;
     if (!ch.cashed) return `Son paiement de ${eur(ch.amount)} en attente est retiré.`;
     // Payée d'avance : cet argent redevient une séance d'avance (RC-10).
-    if (ch.payments.some(p => p.ahead)) return `Les ${eur(ch.cashed)} payés d'avance comptent de nouveau pour sa prochaine séance.${left > 0 && !short ? ` Les ${eur(left)} encore en attente ne sont plus demandés d'ici là.` : ""}`;
+    if (ch.payments.some(p => p.ahead)) return `Les ${eur(ch.cashed)} payés d'avance comptent de nouveau pour sa prochaine séance.${left > 0 && !short ? ` Les ${eur(left)} encore à payer seront demandés avec elle.` : ""}`;
     return short ? `Les ${eur(ch.cashed)} déjà encaissés ${a.billing.formula === "seance" ? "régleront sa prochaine séance" : "restent notés"}.` : keptText(a, ch.cashed, left, "dans « Activité et paiements »");
   }
-  const u = forfaitUsage(a.billing), v = forfaitUsage(b.billing);
+  const u = forfaitUsage(forfaitOf(a)), v = forfaitUsage(forfaitOf(b)); // forfait quitté, mais gardé : il la récupère (VC-09)
   if (!u || !v) return "";
   return v.used < u.used ? `Elle est rendue au forfait : ${plural(v.used, "séance décomptée", "séances décomptées")} sur ${v.total}.`
     : v.total > u.total ? `Elle était sur le forfait d'avant : celui en cours passe à ${plural(v.total, "séance")}.` : "";

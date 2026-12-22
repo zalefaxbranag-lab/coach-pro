@@ -15,7 +15,7 @@ import { SCOPES } from "./privacy-scopes.js";
 import { equipLabel } from "./onboarding-solo.js";
 import { LEVEL_NAME, LEVEL_TEXT } from "./settings-words.js";
 import { coachOnDevice } from "../../engine/reach.js";
-import { tzOf } from "../../engine/index.js";
+import { beforeSession, tzOf } from "../../engine/index.js";
 import { MARK, buildDocument, buildFile, mediaOf, mediaText } from "../shared/backup-file.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
@@ -264,7 +264,7 @@ export function myDataHtml(w, clientId, now, tz, load = null) {
   });
   const asked = ((w.assistant && w.assistant[clientId]) || []).map((/** @type {any} */ t) => [dayText(dayKey(t.at, tz)), esc(t.q || ""), esc(t.a || "")]);
   const pays = ((c.billing && Array.isArray(c.billing.payments)) ? c.billing.payments : []).slice().sort((/** @type {any} */ a, /** @type {any} */ b) => (a.date < b.date ? 1 : -1))
-    .map((/** @type {any} */ p) => [dayText(p.date), esc(p.label || ""), esc(eur(p.amount)), esc(PAYMENT_WORDS[p.status] || "")]);
+    .map((/** @type {any} */ p) => [p.status !== "paye" && beforeSession(p) ? "Avec la séance" : dayText(p.date), esc(p.label || ""), esc(eur(p.amount)), esc(PAYMENT_WORDS[p.status] || "")]);
 
   const today = dayKey(now, tz);
   const files = load && load.kept.photos + load.kept.vocaux > 0 ? load.kept : null;
