@@ -8,9 +8,9 @@
  * depuis cette séance (il était sans doute absent), `AWAY_MAX` jours au plus. Au retour de vacances, toutes les séances de
  * la période sont donc encore là, dans une seule carte (queue.js).
  */
-import { agenda } from "./agenda.js";
+import { agenda, moveAt } from "./agenda.js";
 import { withCoachSince } from "./fiche.js";
-import { daysOf, programFor, rulesOf, todayOf, shift, gap, logDays, logsOf, countsForAgenda, isNum } from "./util.js";
+import { daysOf, programFor, rulesOf, todayOf, shift, gap, logDays, logsOf, countsForAgenda, inPersonOn, isNum } from "./util.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -74,6 +74,15 @@ export function unnotedOf(world, c, now) {
 export function absenceKnown(world, clientId, date) {
   const s = world.cards && world.cards[unnotedId(clientId, date)], day = daysOf(world, clientId)[date];
   return !!s && isNum(s.done) && !(day && day.cancelled);
+}
+
+/**
+ * Parmi ces jours sans séance (`metrics.missed` d'un bilan), ceux en présentiel dont le coach n'a rien dit : « pas notée »,
+ * jamais « pas faite ». @param {World} world @param {Client} c @param {string[]} missed @returns {string[]}
+ */
+export function unsaidDays(world, c, missed) {
+  const days = daysOf(world, c.id);
+  return missed.filter(d => { const m = moveAt(days, d); return inPersonOn(c, d, m && m.kind === "in" ? m.from : null) && !absenceKnown(world, c.id, d); });
 }
 
 /** Celles que le coach n'a pas encore tranchées. @param {World} world @param {Client} c @param {number} now */

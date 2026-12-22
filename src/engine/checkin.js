@@ -16,6 +16,7 @@ import { normRules, isNum, roundTo, dn, kn, wdn, mondayDn, todayOf, gap, endDot,
 import { exName, jourTxt, doneOf } from "./words.js";
 import { recordsList, recordsSentence } from "./records.js";
 import { coachSees, coachDays } from "./shared.js";
+import { unsaidDays } from "./presence.js";
 import { caloriesProposal, volumeProposal, trainedWeeks } from "./proposals.js";
 
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -154,13 +155,16 @@ export function autoSummary(client, m, today, long = null) {
   // Une séance arrêtée avant la fin compte (VE-13) ; le résumé le dit à côté, jamais « 0 séance ».
   const stopped = ("abandoned" in m ? m.abandoned : /** @type {CheckinMetrics} */ (m).stopped) || 0;
   const cut = !stopped ? "" : stopped === m.done ? (stopped > 1 ? ", toutes arrêtées avant la fin" : ", arrêtée avant la fin") : `, dont ${stopped} ${stopped > 1 ? "arrêtées" : "arrêtée"} avant la fin`;
+  const unnoted = ("unnoted" in m && m.unnoted) || [];
   if (m.planned > 0) {
     let s = `${first} : ${doneOf(m.done, m.planned)} cette semaine${cut}`;
     // Sans jugement (EQ-18) : une séance « pas faite », jamais « ratée ».
     if (m.missed.length === 1) s += `, séance pas faite ${jourTxt(m.missed[0], today)}`;
     else if (m.missed.length > 1) s += `, ${m.missed.length} séances pas faites`;
+    if (unnoted.length) s += `, ${unnoted.length} pas ${unnoted.length > 1 ? "notées" : "notée"}`;
     out.push(endDot(s));
-  } else out.push(m.done > 0 ? endDot(`${first} : ${m.done} ${pluralWord(m.done, "séance faite", "séances faites")} cette semaine${cut}`) : `${first} : aucune séance prévue ni faite cette semaine.`);
+  } else if (unnoted.length) out.push(`${first} : ${m.done > 0 ? `${m.done} ${pluralWord(m.done, "séance faite", "séances faites")}, ` : ""}${unnoted.length} ${pluralWord(unnoted.length, "séance en présentiel pas notée", "séances en présentiel pas notées")} cette semaine.`);
+  else out.push(m.done > 0 ? endDot(`${first} : ${m.done} ${pluralWord(m.done, "séance faite", "séances faites")} cette semaine${cut}`) : `${first} : aucune séance prévue ni faite cette semaine.`);
   const prs = "from" in m ? toCheckinMetrics(m).prs : m.prs;
   if (prs.length) out.push(recordsLine(prs));
   else if (m.tonnagePrev > 0 && m.tonnage > 0) {
@@ -295,6 +299,25 @@ export function coachCheckin(c, chk, today) {
   return out;
 }
 
+/**
+ * Séances en présentiel que personne n'a notées (coach en vacances, oubli) : l'app ne sait pas ce qui s'est passé. Le bilan
+ * ne les compte ni prévues, ni manquées ; il les dit « pas notées », comme la file et la fiche, tant que le coach n'a pas
+ * répondu. @param {World} w @param {Client} c @param {CheckinMetrics} m @returns {CheckinMetrics}
+ */
+function withUnsaid(w, c, m) {
+  const unnoted = unsaidDays(w, c, m.missed || []);
+  return unnoted.length ? { ...m, planned: Math.max(m.done || 0, m.planned - unnoted.length), missed: m.missed.filter(d => !unnoted.includes(d)), unnoted } : m;
+}
+/**
+ * Les séances d'un bilan, en mots, les mêmes dans la file et la colonne de droite : « 2 séances sur 3 », « 1 séance »,
+ * « 2 séances pas notées ». @param {CheckinMetrics} m
+ */
+export function sessionsSaid(m) {
+  const n = (m.unnoted || []).length, done = m.done || 0;
+  const base = m.planned > 0 ? doneOf(done, m.planned) : done || !n ? `${done} ${pluralWord(done, "séance", "séances")}` : "";
+  return [base, n ? `${n} ${base ? "" : pluralWord(n, "séance ", "séances ")}pas ${n > 1 ? "notées" : "notée"}` : ""].filter(Boolean).join(", ");
+}
+
 /** Bilans recalculés, par monde (immuable) puis par bilan et jour. @type {WeakMap<object, Map<string, Checkin>>} */
 const FRESH = new WeakMap();
 
@@ -318,8 +341,9 @@ export function freshCheckin(w, chk, now) {
   const hit = memo.get(key);
   if (hit) return hit;
   const wc = weeklyCheckin(c, program, daysOf(w, c.id), chk.week, rulesOf(w, c.id), now, { decisions: w.decisions });
+  const metrics = withUnsaid(w, c, wc.metrics), D = coachDays(c, daysOf(w, c.id)), today = todayOf(c, now);
   /** @type {Checkin} */
-  const out = { ...chk, metrics: wc.metrics, summary: wc.summary };
+  const out = { ...chk, metrics, summary: metrics === wc.metrics ? wc.summary : { text: [autoSummary(c, metrics, today, metrics.pains.length ? longPain(D, today) : null), ...wc.notes].join(" "), by: "auto" } };
   if (wc.notes.length) out.notes = wc.notes; else delete out.notes;
   if (wc.care) out.care = wc.care; else delete out.care;
   memo.set(key, out);

@@ -6,7 +6,7 @@ import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtDM, fmtShort } from "../../lib/dates.js";
 import { signed, eur } from "../../lib/format.js";
-import { clientOf, agendaFor, draftFor, todayFor, doneOf, programProgress, todayOf, decisionTitle, todayTitle, planWords, shownName, absenceKnown, freshCheckin, coachWhy } from "../../engine/index.js";
+import { clientOf, agendaFor, draftFor, todayFor, doneOf, programProgress, todayOf, decisionTitle, todayTitle, planWords, shownName, absenceKnown, freshCheckin, sessionsSaid, coachWhy } from "../../engine/index.js";
 import { Avatar, Button, Status } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
@@ -102,7 +102,7 @@ function BilanDetail({ w, card, now }) {
       // Les mêmes chiffres que le bilan ouvert, sans ce que l'élève ne partage pas (VE-10, VE-13).
       const m = freshCheckin(w, chk, now).metrics || /** @type {any} */ ({});
       const k = (c && c.consent) || /** @type {any} */ ({});
-      const bits = [m.planned ? doneOf(m.done || 0, m.planned) : `${m.done || 0} séance${(m.done || 0) > 1 ? "s" : ""}`];
+      const bits = [sessionsSaid(m)];
       if (k.corps !== false && Number.isFinite(m.weightAvg) && Number.isFinite(m.weightPrevAvg)) bits.push(`poids ${signed(Math.round((m.weightAvg - m.weightPrevAvg) * 10) / 10)} kg`);
       if (Array.isArray(m.prs) && m.prs.length) bits.push(`${m.prs.length} record${m.prs.length > 1 ? "s" : ""}`);
       return html`<li key=${chk.id} class="row">

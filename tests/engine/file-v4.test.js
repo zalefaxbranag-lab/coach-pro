@@ -598,6 +598,37 @@ test("vacances du coach : une séance pas notée ne dit pas « n'est pas venu »
   assert.equal(E.resolveCard(n, group.id, "pas_la", t), n, "deux touchers : rien de plus");
 });
 
+test("vacances du coach : le bilan et sa réponse ne disent pas « pas faite » d'une séance en présentiel que personne n'a notée", () => {
+  let w = join(blank(), "so", "Sophie", "2026-11-02", { format: "presentiel", billing: { formula: "forfait", price: 400, sessionsTotal: 20, sessionsUsed: 0, start: "2026-11-02" } });
+  for (const k of ["2026-11-02", "2026-11-04", "2026-11-06"]) w = coached(w, "so", k); // semaine d'avant : tout est noté
+  const t = T("2026-11-16");
+  for (const k of span("2026-11-07", "2026-11-16")) w = E.syncWorld(w, T(k, 8));
+  const read = (/** @type {World} */ x) => { const chk = x.checkins.find(c => c.week === "2026-11-09"); assert.ok(chk); return E.freshCheckin(x, chk, t); };
+  const a = read(w);
+  assert.match(sp(a.summary?.text), /^Sophie : 3 séances en présentiel pas notées cette semaine\./);
+  assert.deepEqual([a.metrics.missed, a.metrics.unnoted], [[], ["2026-11-09", "2026-11-11", "2026-11-13"]]);
+  assert.equal(E.sessionsSaid(a.metrics), "3 séances pas notées");
+  const reply = E.draftFor(w, /** @type {any} */ ({ type: "bilan", clientId: "so", ref: { checkinId: a.id } }), t);
+  assert.ok(!/manquée|séance de moins|0 séance/.test(reply), reply);
+  const card = E.queue(w, t).find(c => c.type === "bilan" && c.clientId === "so" && c.ref.week === "2026-11-09");
+  if (card) assert.match(sp(card.why), /3 séances pas notées\./);
+  // Une notée, une décomptée (l'élève n'est pas venu), une qui n'a pas eu lieu : le bilan dit les trois.
+  let x = E.logSessionForClient(w, { clientId: "so", date: "2026-11-09" }, t);
+  x = E.resolveCard(x, "c-act-abs-so-2026-11-11", "decompter", t);
+  x = E.resolveCard(x, "c-act-abs-so-2026-11-13", "pas_la", t);
+  const b = read(x);
+  assert.match(sp(b.summary?.text), /^Sophie : 1 séance sur 2 cette semaine, séance pas faite mercredi\./);
+  assert.equal(b.metrics.unnoted, undefined);
+  assert.equal(E.sessionsSaid(b.metrics), "1 séance sur 2");
+  // À distance, une séance pas faite reste dite telle quelle.
+  let d = join(blank(), "ju", "Julie", "2026-11-02");
+  d = train(train(d, "ju", "2026-11-02"), "ju", "2026-11-04");
+  for (const k of span("2026-11-05", "2026-11-16")) d = E.syncWorld(d, T(k, 8));
+  const c = d.checkins.find(k => k.week === "2026-11-09");
+  assert.ok(c);
+  assert.match(sp(E.freshCheckin(d, c, t).summary?.text), /^Julie : 0 séance sur 3 cette semaine, 3 séances pas faites\./);
+});
+
 test("vacances du coach : au retour, noter une séance ne fait pas disparaître les autres ; un coach au travail ne traîne pas de vieilles séances", () => {
   let w = room();
   w = coached(w, "sophie", "2026-12-28"); // premier jour de retour

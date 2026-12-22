@@ -248,7 +248,8 @@
  *   prs:{exerciseId:string, name:string, kg?:number, reps?:number}[], weightAvg?:number, weightPrevAvg?:number,
  *   weightSlope?:number, readinessAvg?:number, pains:{zone:string, score:number, date:string, note?:string}[],
  *   loggedDays:number, mealsDays?:number, kcalAvg?:number, proteinAvg?:number, deload?:boolean, prevDeload?:boolean,
- *   stopped?:number }} CheckinMetrics
+ *   stopped?:number, unnoted?:string[] }} CheckinMetrics
+ * unnoted : séances en présentiel que personne n'a notées (jours) : ni prévues ni manquées dans le bilan, on ne sait pas.
  * stopped : parmi les séances faites (`done`), celles arrêtées avant la fin (elles comptent : `countsForAgenda`).
  * deload : semaine allégée ; prevDeload : la semaine d'avant était allégée (le volume se compare alors à une semaine plus
  * légère). kcalAvg : moyenne des jours où des repas chiffrés sont notés (le résumé ne la cite qu'en mode calories ou macros). */

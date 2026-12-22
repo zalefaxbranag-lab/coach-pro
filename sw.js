@@ -3,7 +3,7 @@
    même origine (zalefaxbranag-lab.github.io) a les siens : on n'y touche jamais. Si un autre service worker vide nos
    caches, on se replie sur le réseau et on remet en cache au passage. */
 // <precache> (écrit par tools/sw-manifest.mjs : ne pas modifier à la main)
-const BUILD = "88e7fa1e0cb6";
+const BUILD = "b6652ad1e2ff";
 const FILES = [
   "./",
   "fonts/inter-tight.woff2",

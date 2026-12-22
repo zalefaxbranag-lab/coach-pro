@@ -21,7 +21,7 @@ import { getExercise } from "../domain/exercises.js";
 import { regularWeeks, clientState, openMessages, openProposals } from "./state.js";
 import { deNom, deJour, lateTxt, latesTxt, momentTxt, whenTxt, setTxt, low, exName, doneOf } from "./words.js";
 import { arr } from "./ops.js";
-import { freshCheckin, decisionTitle, deloadWeek } from "./checkin.js";
+import { freshCheckin, sessionsSaid, decisionTitle, deloadWeek } from "./checkin.js";
 import { bilansReviewMinutes } from "./autopilot.js";
 import { recordsOfDay, recordsWord, recordsSentence, recordsList } from "./records.js";
 import { alertTitle, alertWhat, alertWhy, clearanceWait } from "./alerts.js";
@@ -303,8 +303,7 @@ function cardsFor(world, c, now, msgsBy) {
     if (!chk || chk.clientId !== c.id || chk.status !== "a_valider") continue;
     const m = freshCheckin(world, chk, now).metrics || /** @type {any} */ ({});
     const bits = [];
-    if (isNum(m.planned) && m.planned > 0) bits.push(doneOf(m.done, m.planned));
-    else if (isNum(m.done)) bits.push(plural(m.done, "séance"));
+    if (isNum(m.done)) bits.push(sessionsSaid(m));
     if (isNum(m.weightAvg) && isNum(m.weightPrevAvg)) { const d = Math.round((m.weightAvg - m.weightPrevAvg) * 10) / 10; bits.push(`poids ${d > 0 ? "+" : d < 0 ? "−" : "±"}${num(Math.abs(d), 1)} kg`); }
     if (Array.isArray(m.prs) && m.prs.length) bits.push(plural(m.prs.length, "record"));
     const nProp = arr(chk.proposals).filter(id => props.some(d => d.id === id)).length;
@@ -792,6 +791,8 @@ function bilanDraft(world, c, chk) {
     s2 = sparedIn(world, c, chk.week, p.zone) ? pickW([`Ta gêne ${au} (${p.score}/10) : on garde des exercices qui ménagent ${le}, dis-moi si elle revient.`, `J'ai vu ta gêne ${au} (${p.score}/10) : tes exercices ménagent ${le}, préviens-moi si elle revient.`])
       : pickW([`Ta gêne ${au} (${p.score}/10) : garde les mouvements sans douleur, et dis-moi si elle revient.`, `J'ai vu ta gêne ${au} (${p.score}/10) : on ne force pas dessus, préviens-moi si elle revient.`]);
   } else if (!an) s2 = pickW(["Dis-moi en deux mots comment ça va : ça m'aide à adapter la suite.", "Un petit mot sur ta semaine quand tu peux : je m'adapte à toi."]);
+  // Présentiel que personne n'a noté : on ne reproche rien, on ne sait pas (le coach n'était peut-être pas là).
+  else if (!good && (m.unnoted || []).length && !(m.missed || []).length) s2 = pickW(["On se retrouve à notre prochaine séance.", "On reprend ensemble à la prochaine séance."]);
   else if (!good) s2 = pickW(["La séance manquée, on l'oublie : c'est la régularité sur le mois qui compte.", "Une séance de moins, ce n'est pas grave : on reprend au prochain créneau."]);
   else if (adjusts.length) s2 = pickW([`Tu es exactement sur le bon rythme : ${adj}.`, `C'est la régularité qui paie, et ${adj}.`]);
   else s2 = pickW(["Rien à corriger de mon côté.", "Tu es exactement sur le bon rythme.", "C'est la régularité qui paie, continue."]);
