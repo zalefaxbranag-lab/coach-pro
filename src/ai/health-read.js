@@ -6,11 +6,12 @@
  * - les signes (cœur, poitrine, souffle, malaise, tête qui tourne, vomissements, connaissance), de qui l'on parle et quand :
  *   src/ai/safety.js (`readSigns`), la même lecture que le relais ;
  * - les gênes, les douleurs d'une zone et les peurs : ici ;
+ * - la note d'une douleur : `noteRead`, avec sa zone ;
  * - la conduite : des textes fixes, jamais écrits par l'IA.
  * Léger et pur : ni catalogue d'exercices, ni réseau, ni monde.
  */
 import { readSigns, normalize, IDIOMS, CONTEXT } from "./safety.js";
-import { negated, ZONE_WORDS } from "./pains.js";
+import { negated, painsGone, splitText, ZONE_WORDS } from "./pains.js";
 
 /** @typedef {import("./safety.js").DangerKind} DangerKind */
 /**
@@ -27,7 +28,12 @@ const NB = "\u00a0";
 /** Minuscules, sans accents, ponctuation gardée. @param {string} t */
 export const plainText = t => t.toLowerCase().replace(/œ/g, "oe").replace(/æ/g, "ae").replace(/[’`´]/g, "'").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ");
 
-const Q_PAIN = /\b(?:genes?|douleurs?|douloureu\w*|bless\w*|courbatu\w*|tendin\w*|entorse|claquage|elongation|contracture|crampes?|gonfl\w*)\b|\b(?:fait|fais|font) mal\b|\bmal (?:a|au|aux|dans|partout|quand|en|sous|derriere|devant)\b|\bj'?ai mal\b(?! (?:dormi|mange|fait|compris|lu|vu|entendu|choisi|calcule|note|dit|ecrit|regle|joue)\b)/;
+const Q_PAIN = /\b(?:genes?|douleurs?|douloureu\w*|bless\w*|courbatu\w*|tendin\w*|entorse|foulure|luxation|claquage|elongation|contracture|crampes?|gonfl\w*|sciatique|lumbago|lombalgie|tour de reins|torticolis|hernies?|periostite|aponevrosite|(?:froiss\w*|claque|dechire|tire) (?:un|le|mon) (?:muscle|tendon))\b|\b(?:fait|fais|font) mal\b|\bmal (?:a|au|aux|dans|partout|quand|en|sous|derriere|devant)\b|\bj'?ai mal\b(?! (?:dormi|mange|fait|compris|lu|vu|entendu|choisi|calcule|note|dit|ecrit|regle|joue)\b)/;
+/** Des douleurs qui portent un nom, et leur zone. @type {[string, RegExp][]} */
+const NAMED_PAIN = [["bas_dos", /\b(?:sciatique|lumbago|lombalgie|tour de reins|hernies?(?: discales?)?)\b/], ["nuque", /\btorticolis\b/], ["mollet", /\bperiostite\b/], ["pied", /\baponevrosite\b/]];
+/** « G mal o do » : les fautes les plus courantes d'une douleur dite en vitesse, dépliées. @param {string} n */
+const spelled = n => n.replace(/\bg(?= (?:pas |plus |tres |trop |super |encore |un peu |toujours )?(?:eu |du tout )?mal\b)/g, "j'ai").replace(/\b(au|o|le|mon|du|de) do\b/g, "$1 dos")
+  .replace(new RegExp(`\\bo (?=(?:${ZONE_WORDS.map(([, re]) => re).join("|")})\\b)`, "g"), "au ").replace(/\bplu(?= mal\b)/g, "plus").replace(/\bpa(?= mal\b)/g, "pas");
 /** Peur de se faire mal, de mal faire, de se blesser : une crainte, pas une douleur (retirée avant de chercher une gêne). */
 const Q_FEAR_HARM = /\b(?:peur|crainte|angoisse|stresse?) (?:de |d'|d )?(?:ne pas |pas )?(?:me |te |se |m'|t'|s'|m |t |s )?(?:faire (?:du )?mal|mal faire|avoir mal|blesser|bless\w*|faire une erreur)\b|\b(?:veux|voudrais|veut) pas (?:me |m'|m |te |t'|t )?(?:faire (?:du )?mal|blesser)\b/g;
 /** « du mal à suivre » (difficulté), « pas mal », « mal dormi », « mal à l'aise », « j'ai craqué (sur une pizza) », « mes douleurs ont disparu » : pas une douleur. */
@@ -83,7 +89,15 @@ function saidIn(s, re) {
  * @param {string} n texte normalisé (`plainText`, ou `normMap` de l'assistant) @returns {{ zone: string|null }|null}
  */
 export function painIn(n) {
-  const np = n.replace(Q_FEAR_HARM, " ").replace(Q_NOT_PAIN, " ");
+  let np = spelled(n).replace(Q_FEAR_HARM, " ");
+  // « Je n'ai plus mal au genou », « aucune douleur » : retiré avant de chercher une gêne ; « … sauf au dos » en est une.
+  for (const g of painsGone(splitText(np)).reverse()) {
+    if (g.but) return { zone: g.but };
+    np = `${np.slice(0, g.start)} ${np.slice(g.end)}`;
+  }
+  np = np.replace(Q_NOT_PAIN, " ");
+  const named = NAMED_PAIN.find(([, re]) => { const m = re.exec(np); return !!m && !negated(np, m.index); });
+  if (named) return { zone: named[0] };
   const zoneHit = ZONE_WORDS.find(([, re]) => new RegExp(`\\b(?:${re})\\b`).test(np));
   const painHit = np.match(Q_PAIN);
   if ((painHit && !negated(np, painHit.index || 0)) || (zoneHit && /\b(?:mal|tire|tiraille|craque|coince|bloquee?|lance)\b/.test(np))) {
@@ -163,6 +177,21 @@ export function signOf(kind, text) {
   return Q_BEAT.test(n) && !Q_CHEST.test(n) ? "rythme" : kind;
 }
 
+/** « J'ai mal … » devant la note d'une zone. @type {Record<string, string>} */
+const ZONE_AT = { tete: "à la tête", nuque: "à la nuque", epaule: "à l'épaule", coude: "au coude", poignet: "au poignet", haut_dos: "en haut du dos", bas_dos: "en bas du dos",
+  abdos: "au ventre", hanche: "à la hanche", ischios: "derrière la cuisse", genou: "au genou", mollet: "au mollet", cheville: "à la cheville", pied: "au pied" };
+/**
+ * La note d'une douleur, lue avec sa zone (E5-02) : « et j'ai plus de force dans la jambe » ne dit presque rien seule ; sur le
+ * bas du dos, c'est le 15. La zone ne fait qu'aggraver : une gêne de plus n'apprend rien, la douleur est déjà notée.
+ * @param {string|null|undefined} zone @param {unknown} note @returns {HealthRead|null}
+ */
+export function noteRead(zone, note) {
+  const alone = healthRead(note), at = zone ? ZONE_AT[zone] : undefined;
+  if (!at || typeof note !== "string" || !note.trim() || (alone && alone.kind === "danger")) return alone;
+  const both = healthRead(`J'ai mal ${at}, ${note.trim()}`);
+  return both && (both.kind === "danger" || (both.kind === "alerte" && !mustCare(alone))) ? both : alone;
+}
+
 /** Un signe grave de l'élève, ou un mot d'alerte (tête qui tourne, souffle, cœur) : jamais « bien joué » en réponse. @param {HealthRead|null|undefined} r */
 export const isAlarm = r => !!r && (r.kind === "danger" || r.kind === "alerte");
 
@@ -177,15 +206,18 @@ export const mustCare = r => !!r && r.kind !== "gene" && r.kind !== "peur";
 const WEIGHT = { danger: 0, alerte: 1, proche: 2, si: 3, gene: 4, peur: 5 };
 /** @param {HealthRead} r */
 const weightOf = r => WEIGHT[r.kind] + (r.kind === "alerte" && !r.malaise ? 0.5 : 0);
-/** Le texte le plus sérieux d'une liste, avec sa lecture, ou null. @param {readonly unknown[]} texts @returns {{ text: string, read: HealthRead }|null} */
+/** Le plus sérieux de textes déjà lus (à égalité, le premier). @template {{ read: HealthRead }} T @param {readonly T[]} hits @returns {T|null} */
+export const worstRead = hits => hits.reduce((/** @type {T|null} */ best, h) => (!best || weightOf(h.read) < weightOf(best.read) ? h : best), null);
+/**
+ * Le texte le plus sérieux d'une liste, avec sa lecture, ou null. Une note de douleur se donne avec sa zone (`{ text, zone }`).
+ * @param {readonly unknown[]} texts @returns {{ text: string, read: HealthRead }|null}
+ */
 export function worstOf(texts) {
-  /** @type {{ text: string, read: HealthRead }|null} */
-  let best = null;
-  for (const t of texts) {
-    const read = typeof t === "string" ? healthRead(t) : null;
-    if (read && (!best || weightOf(read) < weightOf(best.read))) best = { text: String(t), read };
-  }
-  return best;
+  return worstRead(texts.flatMap(t => {
+    const { text, zone } = t && typeof t === "object" ? /** @type {{ text?: unknown, zone?: string }} */ (t) : { text: t, zone: undefined };
+    const read = noteRead(zone, text);
+    return read ? [{ text: String(text), read }] : [];
+  }));
 }
 
 /* ═══════════════════════ La conduite : textes fixes ═══════════════════════ */

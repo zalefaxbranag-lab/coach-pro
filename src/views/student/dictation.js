@@ -30,7 +30,6 @@ import { TopBar, Button, IconButton, TextArea, Input, Field, Check, Chip, Chips,
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useStopScreen } from "../../ui/screen.js";
-import { dangerAlreadyShown } from "./thread-composer.js";
 import { dicteeCtx } from "./dictation-ctx.js";
 import { applyActionsReport } from "./dictation-apply.js";
 import { doubtOf, stillUnread, DoubtLine } from "./dictation-doubt.js";
@@ -48,6 +47,7 @@ import { coachUnreached, awareLine, painDayText } from "./coach-reach.js";
 import { TellCoach } from "./reach-sheet.js";
 import { askWho } from "./danger-ask.js";
 import { HealthSaid, useFieldSaid, saidDone } from "./health-said.js";
+import { heardDark, withoutGrave } from "./listen.js";
 import { stopEcho } from "./echo.js";
 import { SevereAdvice, painsToTell } from "./severe-steps.js";
 
@@ -184,9 +184,6 @@ export function DictationView({ base, mode = "demo" }) {
   const [restored, setRestored] = useState(() => !!(kept ? kept.text : me && readDraft(me.id)));
   /** Le texte retrouvé et l'heure où il a été dit : tel quel, il parle encore de ce jour-là (VE-12). */
   const origin = useRef({ text, said: (kept ? kept.said : me ? draftSaid(me.id) : 0) || Date.now() });
-  /** Texte qui décrit un signe grave : rien n'est noté, l'écran d'arrêt (hors séance) s'affiche, et on propose de
-   * l'écrire au coach (le fil lève l'alerte à l'envoi). */
-  const [blocked, setBlocked] = useState(/** @type {string|null} */ (null));
   const [phase, setPhase] = useState(/** @type {'input'|'busy'|'preview'|'done'} */ (kept && kept.res ? "preview" : "input"));
   const [res, setRes] = useState(/** @type {Analysis|null} */ (kept ? kept.res : null));
   const [checked, setChecked] = useState(/** @type {boolean[]} */ (kept ? kept.checked : []));
@@ -237,14 +234,34 @@ export function DictationView({ base, mode = "demo" }) {
    * @param {any} a @param {DicteeCtx} c */
   const ask = (a, c) => doubtOf(a, { w, clientId: me.id, ctx: ctxOn(a, c), numbers: showNums });
 
+  /** Ce que le texte dit d'autre et qui peut être noté (« j'ai fait ma séance, mais… »), sans la phrase du signe ; "" sinon. @param {string} t @param {boolean} dark */
+  const restOf = (t, dark) => {
+    const rest = withoutGrave(t), ctx = rest ? dicteeCtx(store.get(), me.id, Date.now(), today) : null;
+    const l = ctx ? /** @type {any} */ (localDictee(rest, /** @type {any} */ (ctx))) : null;
+    return l && !l.danger && Array.isArray(l.actions) && l.actions.some((/** @type {Action} */ a) => !dark || a.type !== "note_coach") ? rest : "";
+  };
   /**
-   * Signe grave dans le texte : l'écran d'arrêt, qui demande de qui il s'agit (RE-05). « Oui » : l'alerte porte les mots dictés,
-   * le texte n'attend donc plus ; trop long pour y tenir en entier, il reste. @param {any} kind @param {string} t
+   * Signe grave dans le texte : l'écran d'arrêt, qui demande de qui il s'agit (RE-05). Ces mots n'attendent plus ensuite :
+   * « Oui », l'alerte les porte (trop longs pour y tenir en entier, ils restent) ; « Non », ils ne parlent pas de l'élève ; des
+   * idées noires ne restent écrites nulle part, dès l'écran ouvert (E5-07). Ce qui peut être noté à côté reste dans le champ.
+   * @param {any} kind @param {string} t
    */
   const halt = (kind, t) => {
-    setBlocked(t);
-    stop(kind, "repos", askWho({ me, kind, text: t, coach: coach ? coachName : null, reach: !!coach && !unreached,
-      after: () => { if (t.length <= 500) restart(); nav.go(base, { replace: true }); } }));
+    const dark = kind === "idees_noires", rest = restOf(t, dark);
+    const forget = () => {
+      if (!dark && !rest && t.length > 500) return;
+      const said = origin.current.said;
+      restart();
+      if (rest) { origin.current = { text: rest, said }; setText(rest); writeDraft(me.id, rest, said); } // gardé même si l'écran se ferme aussitôt
+    };
+    const home = () => nav.go(base, { replace: true });
+    if (dark) { heardDark(me.id); forget(); }
+    stop(kind, "repos", { ...askWho({ me, kind, text: t, coach: coach ? coachName : null, reach: !!coach && !unreached, after: () => { if (!dark) forget(); home(); } }),
+      onLeave: () => {
+        if (dark) { home(); return; }
+        forget();
+        toast(rest ? "Cette phrase est retirée, le reste est gardé." : "Rien n'est noté.", { icon: "x", undo: () => { setText(t); return true; } });
+      } });
   };
   /** Analyse locale (repli honnête). @param {string} t @param {DicteeCtx} ctx @returns {Analysis|null} */
   const local = (t, ctx) => {
@@ -267,7 +284,6 @@ export function DictationView({ base, mode = "demo" }) {
     if (!t || phase === "busy") return;
     const d = detectDanger(t);
     if (d) { halt(d.kind, t); return; }
-    setBlocked(null);
     setRestored(false);
     const at = Date.now(), world = store.get(), today = E.todayOf(me, at);
     // Un texte retrouvé, dit un jour d'avant : ses mots (« bien dormi », « hier ») partent de ce jour-là. Repris
@@ -635,12 +651,6 @@ export function DictationView({ base, mode = "demo" }) {
       </div>
     </div>
     <${DictMic} onSaid=${(/** @type {string} */ s) => setText(t => appendSaid(t, s, MAX))} disabled=${busy} />
-    ${blocked && blocked === cleanText(text, MAX) && html`<div class="mt12"><${Notice} tone="warn" icon="shield-alert"
-      action=${coach && !unreached ? html`<${Button} kind="secondary" icon="message-circle" onClick=${() => { dangerAlreadyShown(blocked); nav.go(`${base}/fil?texte=${encodeURIComponent(blocked)}`); }}>Écrire à ${coachName}<//>` : null}>
-      ${!coach ? "Rien n'est noté : ce que tu décris peut être un signe grave. Parles-en à un médecin."
-        : unreached ? `Rien n'est noté : ce que tu décris peut être un signe grave. Préviens ${coachName} toi-même (SMS ou appel)${NB}: rien ne part de ce téléphone (démo).`
-        : `Rien n'est noté : ce que tu décris peut être un signe grave. Dis-le à ${coachName}, qui recevra une alerte.`}
-    <//></div>`}
     ${examples.length > 0 && !busy && html`<div class="sb-examples">
       <div class="eyebrow">Exemples</div>
       <${Chips} label="Exemples à essayer">${examples.map(ex => html`<${Chip} key=${ex} icon="plus" onClick=${() => addExample(ex)}>${ex}<//>`)}<//>

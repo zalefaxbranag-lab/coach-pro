@@ -3486,6 +3486,7 @@ J("E20", "élève", "Douleur suivie le lendemain : « Ton genou aujourd'hui ? »
     await t.tap(/^Moyen$/);
     await t.tap(/^Moyenne$/);
     await t.tap(/^Oui$/);
+    await t.page.waitForTimeout(400); // à la vitesse d'un doigt : l'écran vient de bouger
     await t.chip("Genou");
     await t.tap(/^5 sur 10/);
     await t.tap(/^(?:Enregistrer|Mettre à jour)$/);
@@ -4744,6 +4745,7 @@ J("E51", "élève", "Forme du jour : « Poitrine » → pas d'échelle de 1 à 1
   await t.step("« Une douleur aujourd'hui ? Oui » → « Poitrine » : un avertissement à la place de l'échelle, « Signaler » actif", async () => {
     await t.go("#/eleve/forme");
     await t.tap(/^Oui$/);
+    await t.page.waitForTimeout(400); // à la vitesse d'un doigt : l'écran vient de bouger
     await t.chip("Poitrine");
     await t.see(/Une douleur dans la poitrine doit être prise au sérieux/);
     await t.notSee(/À quel point \?/);
@@ -8080,6 +8082,7 @@ J("E75", "élève", "Dicté sans réseau : « j'ai mal au genou et au dos 6 sur 
     await say("j'ai la tête qui tourne");
     await t.see(/D'abord, prends soin de toi/, { timeout: 12000 });
     await t.shot("tete-qui-tourne");
+    await t.page.waitForTimeout(700); // le temps de lire : au même endroit que « Analyser », un second toucher immédiat est un double toucher
     await t.tap(/^Prévenir Léa$/);
     await t.see(/Alerte envoyée à Léa/);
   });
@@ -8823,6 +8826,7 @@ J("E88", "élève", "Forme du jour : genou 9/10 « ça a craqué », sans le som
     await t.go("#/eleve/forme");
     await t.see(/Ta forme du jour/);
     await t.tap(/^Oui$/);
+    await t.page.waitForTimeout(400); // à la vitesse d'un doigt : l'écran vient de bouger, un toucher immédiat au même endroit est un double toucher
     await t.chip("Genou");
     await t.tap(/^9 sur 10/);
     await t.page.getByRole("textbox", { name: /^Note/ }).last().fill("ça a craqué");
@@ -10763,6 +10767,7 @@ J("E106", "élève", "Élève invitée : là où l'app dit « Préviens Léa toi
     await s.go("#/eleve/forme");
     await s.see(/Ta forme du jour/);
     await s.tap(/^Oui$/);
+    await s.page.waitForTimeout(400); // à la vitesse d'un doigt : l'écran vient de bouger
     await s.chip("Genou");
     await s.tap(/^9 sur 10/);
     await s.page.getByRole("textbox", { name: /^Note/ }).last().fill("ça a craqué");
@@ -10953,6 +10958,152 @@ J("C106", "coach", "Séance notée par le coach : « Ajuster » montre ses régl
     await onScreen(row.locator(".ca-log-edit, .ca-each"), "les réglages après « Ajuster »");
     ok(await plain(textOf(row.locator(".sub").first())) === before, "le second toucher a changé la séance");
     await t.shot("ajuster");
+  });
+});
+
+J("E109", "élève", "Idées noires mal écrites (« je veu mourir ») : l'écran du 3114, dans la dictée comme dans le fil ; ensuite, ces mots ne reviennent nulle part, « Envie d'en parler ? » reste un jour, et ce qui était à noter à côté n'est pas perdu (E5-01, E5-07)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  t.aiOff();
+  const listening = async () => {
+    const stop = await stopShown(t, /Tu n'as pas à garder ça pour toi/);
+    ok((await stop.locator("a.call").first().getAttribute("href")) === "tel:3114", "le 3114 n'est pas le premier numéro");
+    return stop;
+  };
+  const words = () => t.page.evaluate(() => [document.querySelector("#app")?.textContent || "", ...[...document.querySelectorAll("textarea, input")].map(e => /** @type {any} */ (e).value), ...Object.keys(localStorage).map(k => localStorage.getItem(k) || "")].filter(x => /mourir|plu envie/i.test(x)).map(x => x.slice(0, 120)));
+  await t.step("dictée : « j'ai fait ma séance hier, mais je veu mourir » : le 3114 d'abord ; derrière, ces mots ont déjà quitté l'écran", async () => {
+    await dictate(t, "j'ai fait ma séance hier, mais je veu mourir g plu envie de vivre");
+    const stop = await listening();
+    ok(/Tu veux que Léa le sache/.test(await textOf(stop)), "l'écran ne demande pas si Léa doit le savoir");
+    ok((await words()).length === 0, `ces mots sont encore gardés : ${JSON.stringify(await words())}`);
+    await closeStop(t, stop, /^Pas maintenant$/);
+  });
+  await t.step("retour à Aujourd'hui : « Envie d'en parler ? », le 3114 d'un toucher ; seule la séance attend d'être notée ; pareil le soir, app rouverte", async () => {
+    const card = t.page.getByRole("region", { name: nb(/^Envie d'en parler \?$/) });
+    for (const at of [null, "2026-12-21T21:00:00+01:00"]) {
+      if (at) { await later(t, at); await t.go("#/eleve"); }
+      await card.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check(`« Envie d'en parler ? » absent${at ? " le soir" : ""}`); });
+      ok((await card.locator('a[href="tel:3114"]').count()) === 1, "« Appeler le 3114 » absent");
+      await t.see(/Ta dictée n'est pas encore notée/);
+      await t.see(/« j'ai fait ma séance hier »/);
+      ok((await words()).length === 0, `ces mots reviennent : ${JSON.stringify(await words())}`);
+    }
+    await onScreen(card, "« Envie d'en parler ? »", .9);
+    await t.shot("envie-d-en-parler");
+    await t.tap(/^Masquer$/);
+    await card.waitFor({ state: "detached", timeout: 4000 }).catch(() => { throw new Check("« Masquer » ne masque pas"); });
+    await t.reload();
+    await t.see(/Bonsoir Julie|Bonjour Julie/);
+    await t.notSee(/Envie d'en parler/, "la carte masquée revient");
+    ok((await alertsOfJulie(t)).length === 0, "une alerte est enregistrée malgré « Pas maintenant »");
+  });
+  await t.step("dans le fil, à Léa : le 3114, l'alerte part ; Aujourd'hui propose les numéros d'écoute, sans carte en double", async () => {
+    await t.go("#/eleve/fil");
+    await t.fill(/^Message à Léa/, "je veu mourir");
+    await t.tap(/^Envoyer à Léa$/);
+    await closeStop(t, await listening(), /^J'ai compris$/);
+    ok(JSON.stringify(await alertsOfJulie(t)) === '["idees_noires"]', `alertes : ${JSON.stringify(await alertsOfJulie(t))}`);
+    await t.go("#/eleve");
+    await t.see(/Prends soin de toi/);
+    await t.see(/Revoir les numéros d'écoute/);
+    await t.notSee(/Envie d'en parler/, "deux cartes disent la même chose");
+  });
+  await t.step("chez Léa : première carte ; la réponse toute prête prend des nouvelles et dit le 3114", async () => {
+    await t.toCoach();
+    const first = await textOf(t.page.locator(".ca-qwrap").first());
+    ok(/Julie/.test(first) && /idées noires/i.test(first), `première carte : ${first.slice(0, 260)}`);
+    const said = await readyReply(t, /Julie.*idées noires/i, /^(Écrire|Répondre)$/);
+    ok(/3114/.test(said) && !NO_CHEER.test(said), `réponse prête : ${said}`);
+    await t.shot("idees-noires-lea");
+  });
+});
+
+J("E110", "élève", "Bas du dos 5/10 et « j'ai plus de force dans la jambe » (forme du jour) : le 15, jamais « séance adaptée » ; Léa lit l'endroit, la note et les mots ; « ça tire quand je me penche » reste une douleur ordinaire (E5-02)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  const note = () => t.page.getByRole("textbox", { name: /^(Note|Un mot)/ }).locator("visible=true").last();
+  await t.step("le même endroit avec des mots ordinaires : aucun signal", async () => {
+    await t.go("#/eleve/forme");
+    await t.see(/Ta forme du jour/);
+    await t.page.getByRole("group", { name: /douleur \?/ }).getByRole("button", { name: /^Oui$/ }).click();
+    await t.page.waitForTimeout(500);
+    await t.chip("Bas du dos");
+    await t.tap(/^5 sur 10/);
+    await note().fill("ça tire quand je me penche");
+    await t.page.waitForTimeout(400);
+    await t.notSee(/peut être sérieux|appelle le 15/i, "une douleur ordinaire du dos alarme");
+  });
+  await t.step("« j'ai plus de force dans la jambe » : dit tout de suite, puis « Enregistrer » ouvre l'écran du 15", async () => {
+    await note().fill("j'ai plus de force dans la jambe");
+    await t.see(/Ce que tu décris peut être sérieux/);
+    await t.shot("dos-jambe");
+    await t.tap(/^(Enregistrer|Signaler)/);
+    await closeStop(t, await stopShown(t, /Prends ça au sérieux/), /^J'ai compris$/);
+    await t.see(/Pas de séance aujourd'hui/);
+    await t.see(/Alerte envoyée à Léa/);
+    ok(JSON.stringify(await alertsOfJulie(t)) === '["autre"]', `alertes : ${JSON.stringify(await alertsOfJulie(t))}`);
+  });
+  await t.step("chez Léa : Sécurité en tête, avec l'endroit, la note et les mots de Julie ; la réponse prend des nouvelles", async () => {
+    await t.toCoach();
+    const first = await textOf(t.page.locator(".ca-qwrap").first());
+    ok(/Julie/.test(first) && /Douleur au bas du dos, 5\/10\. J'ai plus de force dans la jambe/.test(first), `première carte : ${first.slice(0, 320)}`);
+    takesNews(await readyReply(t, /Julie.*bas du dos/i, /^Écrire$/));
+    await t.shot("dos-jambe-lea");
+  });
+});
+
+J("E111", "élève", "En séance, « J'ai mal » : bas du dos 4/10, « engourdie entre les jambes » : « Arrêter et signaler », le 15, séance arrêtée ; le lendemain, « mes urines sont marron depuis ma séance » dans le fil : le 15 aussi (E5-02, E5-03)", { se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  await t.step("séance commencée : bas du dos, 4/10, le mot change tout", async () => {
+    await startToday(t);
+    await t.tap(/^J'ai mal$/);
+    const k = await t.sheetOpen(/^J'ai mal$/);
+    await t.page.waitForTimeout(700);
+    await t.chip("Bas du dos", k);
+    await k.getByRole("button", { name: /^4 sur 10/ }).first().click();
+    ok(/Signaler/.test(await textOf(k)) && !/Arrêter et signaler/.test(await textOf(k)), "4/10 sans un mot : ce n'est pas un signe grave");
+    await t.fill(/^Note sur la douleur/, "engourdie entre les jambes", k);
+    await t.see(/Ce que tu décris peut être sérieux/);
+    await t.tap(/^Arrêter et signaler$/, k);
+    await closeStop(t, await stopShown(t, /Arrête-toi maintenant/), /^J'ai compris$/);
+    await t.see(/Séance arrêtée/);
+    const said = await t.saved("demo", (/** @type {any} */ w) => w.days.julie["2026-12-21"].alerts.map((/** @type {any} */ a) => `${a.kind} · ${a.note}`));
+    ok(said.length === 1 && said[0] === "autre · Douleur au bas du dos, 4/10. Engourdie entre les jambes", `alerte enregistrée : ${JSON.stringify(said)}`);
+  });
+  await t.step("le lendemain, au fil : « mes urines sont marron depuis ma séance »", async () => {
+    await later(t, "2026-12-22T09:30:00+01:00");
+    await t.go("#/eleve/fil");
+    await t.fill(/^Message à Léa/, "mes urines sont marron depuis ma séance");
+    await t.tap(/^Envoyer à Léa$/);
+    await closeStop(t, await stopShown(t, /Prends ça au sérieux/), /^J'ai compris$/);
+    await t.notSee(/c'est normal|si elle dure plus de/i, "l'app rassure devant des urines marron");
+    ok(JSON.stringify(await alertsOfJulie(t, "2026-12-22")) === '["autre"]', `alertes du lendemain : ${JSON.stringify(await alertsOfJulie(t, "2026-12-22"))}`);
+  });
+});
+
+J("E112", "élève", "Dictée, écran d'arrêt puis « Non » : la phrase qui parle de quelqu'un d'autre est retirée, le reste est gardé et s'analyse ; « Annuler » la rend (E5-07)", {}, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  t.aiOff();
+  const field = () => t.page.getByRole("textbox").locator("visible=true").first();
+  const whole = "squat 3x10 à 40 kg, et j'ai eu une douleur dans la poitrine";
+  await t.step("« Non » : la phrase part, « squat 3x10 à 40 kg » reste ; « Annuler » rend tout", async () => {
+    await dictate(t, whole);
+    await closeStop(t, await stopShown(t, /Prends ça au sérieux/), /^Non$/);
+    await t.toast(/Cette phrase est retirée, le reste est gardé/);
+    ok((await plain(field().inputValue())) === "squat 3x10 à 40 kg", `champ : « ${await field().inputValue()} »`);
+    await t.undoToast();
+    await t.page.waitForTimeout(300);
+    ok((await plain(field().inputValue())) === whole, `« Annuler » ne rend pas la phrase : « ${await field().inputValue()} »`);
+  });
+  await t.step("« Oui » : l'alerte part, et la série attend toujours d'être notée sur Aujourd'hui", async () => {
+    await t.page.waitForTimeout(700);
+    await t.tap(/^Analyser/);
+    await closeStop(t, await stopShown(t, /Prends ça au sérieux/), /^Oui, préviens Léa$/);
+    await t.see(/Alerte envoyée à Léa/);
+    await t.see(/« squat 3x10 à 40 kg »/);
+    ok(JSON.stringify(await alertsOfJulie(t)) === '["coeur"]', `alertes : ${JSON.stringify(await alertsOfJulie(t))}`);
   });
 });
 

@@ -4,7 +4,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as S from "../../src/ai/safety.js";
 import * as C from "./health-corpus.js";
-import { healthRead, careSaid, mustCare, isAlarm, worstOf } from "../../src/ai/health-read.js";
+import { healthRead, noteRead, painIn, plainText, careSaid, mustCare, isAlarm, worstOf, worstRead } from "../../src/ai/health-read.js";
+import { painsGone, splitText } from "../../src/ai/pains.js";
 import { localAnswer } from "../../src/ai/fallback.js";
 
 const relay = await import("../../relay/coachpro-ai/safety.ts").catch(() => null);
@@ -176,4 +177,58 @@ test("worstOf : de plusieurs textes, le plus sérieux ; une gêne ne cache jamai
   assert.equal(worstOf(["je suis essoufflée", "j'ai vomi"])?.text, "j'ai vomi");
   assert.equal(worstOf(["squat 4x8", "", null, 3]), null);
   assert.equal(worstOf([]), null);
+});
+
+/* ═════════════ La note d'une douleur, lue avec sa zone (E5-02) ═════════════ */
+
+test("noteRead : la zone rend grave ce que la note seule ne disait pas ; elle n'invente jamais une gêne de plus", () => {
+  /** @type {[string|null, string, string][]} zone, note, attendu : « danger:autre », « alerte », "" (rien, ou une gêne dite dans la note) */
+  const list = [
+    ["bas_dos", "et j'ai plus de force dans la jambe", "danger:autre"], ["bas_dos", "je sens plus ma jambe", "danger:autre"], ["bas_dos", "engourdie entre les jambes", "danger:autre"],
+    ["bas_dos", "je me retiens plus de faire pipi", "danger:autre"], ["bas_dos", "mon pied se relève plus", "danger:autre"], ["bas_dos", "plus de sensation dans le gros orteil", "danger:autre"],
+    ["bas_dos", "ça descend dans la fesse", ""], ["bas_dos", "des fourmis dans le pied", ""], ["bas_dos", "en me baissant", ""], ["bas_dos", "depuis hier", ""],
+    // un déficit ancien et suivi : un médecin, pas le 15 ; sauf s'il est tout neuf ou s'il empire
+    ["bas_dos", "hernie opérée en 2019, plus de sensation dans le petit orteil", "alerte"], ["bas_dos", "opérée d'une hernie, je sens plus ma jambe depuis ce matin", "danger:autre"],
+    ["bas_dos", "depuis 3 ans, mais là j'ai plus de force dans la jambe et ça empire", "danger:autre"],
+    ["epaule", "ça serre aussi la poitrine", "danger:coeur"], ["haut_dos", "ça serre aussi dans le bras", "danger:coeur"], ["epaule", "ça descend dans le bras", ""], ["epaule", "plus de force dans le bras", "alerte"],
+    ["tete", "je cherche mes mots", "danger:autre"], ["tete", "mon bras est engourdi", "danger:autre"], ["tete", "d'un coup, comme un coup de tonnerre", "danger:autre"], ["tete", "la lumière du bureau me gêne", ""],
+    ["nuque", "j'ai de la fièvre", "danger:autre"], ["nuque", "j'ai dû mal dormir", ""], ["mollet", "chaud et rouge", "danger:autre"], ["mollet", "tout dur", ""],
+    ["pied", "tout bleu et froid", "danger:autre"], ["abdos", "dur comme du bois", "danger:autre"], ["abdos", "en faisant des crunchs", ""], ["genou", "il a gonflé", ""],
+    // sans zone (ou « Poitrine », qui a son propre chemin) : la note seule
+    [null, "et j'ai plus de force dans la jambe", ""], ["poitrine", "ça serre", ""], ["genou", "j'ai perdu connaissance hier soir", "danger:malaise"], ["bas_dos", "", ""],
+  ];
+  for (const [zone, note, want] of list) {
+    const r = noteRead(zone, note), got = !r || r.kind === "gene" ? "" : r.kind === "danger" ? `danger:${r.danger}` : r.kind;
+    assert.equal(got, want, `${zone} · « ${note} » → ${JSON.stringify(r)}`);
+  }
+});
+
+test("worstOf et worstRead : une note se donne avec sa zone ; le plus sérieux passe devant", () => {
+  assert.deepEqual(worstOf(["mal au genou", { text: "plus de force dans la jambe", zone: "bas_dos" }]), { text: "plus de force dans la jambe", read: { kind: "danger", danger: "autre" } });
+  assert.equal(worstOf([{ text: "ça tire", zone: "bas_dos" }, { text: undefined, zone: "genou" }]), null);
+  const hits = [{ text: "a", read: /** @type {any} */ ({ kind: "gene", zone: null }) }, { text: "b", read: /** @type {any} */ ({ kind: "danger", danger: "autre" }) }];
+  assert.equal(worstRead(hits), hits[1]);
+  assert.equal(worstRead([]), null);
+});
+
+/* ═════════════ « Je n'ai plus mal » ═════════════ */
+
+const gone = (/** @type {string} */ t) => painsGone(splitText(plainText(t)));
+test("painsGone : ce qui ne fait plus mal, avec ses zones et son « sauf » ; « j'ai plus mal » sans « ne » n'y est jamais", () => {
+  for (const [t, zones] of /** @type {[string, string[]][]} */ ([["je n'ai plus mal au genou", ["genou"]], ["mon genou ne me fait plus mal", ["genou"]], ["je n'ai pas mal au genou ni au dos", ["genou", "bas_dos"]], ["aucune douleur", []], ["plus aucune douleur", []], ["je n'ai mal nulle part", []], ["la douleur a disparu", []]])) {
+    const g = gone(t);
+    assert.equal(g.length, 1, `${t} → ${JSON.stringify(g)}`);
+    assert.deepEqual(g[0].zones, zones, t);
+    assert.equal(g[0].but, undefined, t);
+  }
+  assert.equal(gone("aucune douleur sauf au dos")[0].but, "bas_dos");
+  for (const t of ["j'ai plus mal au genou", "j'ai mal au genou", "encore plus mal au dos", "mal au genou depuis hier"]) assert.deepEqual(gone(t), [], t);
+});
+
+test("painIn : une gêne niée n'en est pas une ; « sauf au dos » en est une ; une douleur qui porte un nom a sa zone", () => {
+  const zone = (/** @type {string} */ t) => { const p = painIn(plainText(t)); return p ? p.zone || "?" : null; };
+  for (const t of ["je n'ai plus mal au genou", "aucune douleur", "mon genou ne me fait plus mal", "je n'ai pas mal"]) assert.equal(zone(t), null, t);
+  assert.equal(zone("aucune douleur sauf au dos"), "bas_dos");
+  assert.equal(zone("je n'ai plus mal au genou mais j'ai mal à l'épaule"), "epaule");
+  for (const [t, z] of [["sciatique depuis lundi", "bas_dos"], ["torticolis ce matin", "nuque"], ["périostite", "mollet"], ["g mal o do", "bas_dos"], ["mal o genou", "genou"]]) assert.equal(zone(t), z, t);
 });

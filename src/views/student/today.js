@@ -25,6 +25,7 @@ import { LossCard, SaidNotice } from "./weight-care.js";
 import { talkOnToday } from "./talk-words.js";
 import { mistakeAgain } from "./emergency-mistake.js";
 import { SaidToday, sessionSaid } from "./health-said.js";
+import { ListenCard, darkText } from "./listen.js";
 import { mustCare } from "../../ai/health-read.js";
 import { WhichSign } from "./which-sign.js";
 import { coachReceives, coachUnreached, awareLine, alertLine, painDayText } from "./coach-reach.js";
@@ -70,6 +71,7 @@ export function TodayView({ base, mode }) {
   const today = plan.date;
   const days = E.daysOf(w, me.id) || {};
   const inProgress = !!(plan.inProgress && plan.log);
+  const dark = darkText(pendingDictationText(me.id)); // écrit dans la dictée, jamais envoyé
   const formDone = E.formDone(plan.readiness);
   const program = E.programFor(w, me.id);
   const hasProgram = !!(program && program.sessions && program.sessions.length);
@@ -110,6 +112,7 @@ export function TodayView({ base, mode }) {
         <div class="sa-today-main stack" style="--gap:16px">
           ${welcome && html`<${WelcomeBack} me=${me} started=${!noSessionYet(days)} soft=${plan.kind === "seance" && (!!plan.express || plan.mode !== "normale")} />`}
           ${asking && html`<${Card} class="sc-follow sc-ask"><${StrongAsk} key=${`${me.id}:${today}`} me=${me} w=${w} plan=${plan} /><//>`}
+          <${ListenCard} me=${me} w=${w} now=${now} dark=${dark} />
           <${SaidToday} base=${base} me=${me} w=${w} date=${today} />
           <${Hero} base=${base} mode=${mode} me=${me} w=${w} plan=${plan} now=${now} hasCoach=${flow.hasCoach} onMove=${flow.open} />
           <${SessionNotices} me=${me} w=${w} plan=${plan} now=${now} />
@@ -316,7 +319,8 @@ function DictateEntry({ base, me, meals }) {
   const nav = useNav();
   const toast = useToast();
   const [, redraw] = useState(0);
-  const draft = pendingDictationText(me.id).trim().replace(/\s+/g, " ");
+  const said = pendingDictationText(me.id).trim().replace(/\s+/g, " ");
+  const draft = useMemo(() => (darkText(said) ? "" : said), [said]); // ces mots-là ne se relisent pas sur l'accueil (E5-07) : ils restent dans la dictée
   const drop = () => {
     const undo = dropDictation(me.id);
     haptic("tick");

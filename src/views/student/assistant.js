@@ -26,6 +26,7 @@ import { questionCtx, localCtx, answersLocally, answerExtras, alertWorld } from 
 import { dangerAlreadyShown } from "./thread-composer.js";
 import { coachUnreached, alertLine, notReceivedLine, reachText, alertReachText } from "./coach-reach.js";
 import { askWho, SOLO_ALERT } from "./danger-ask.js";
+import { heardDark, ListenCard } from "./listen.js";
 import { ReachSheet } from "./reach-sheet.js";
 import { NB } from "./settings-words.js";
 
@@ -59,6 +60,8 @@ export function AssistantView({ base, mode = "demo" }) {
   const [text, setText] = useState(() => (fromThread && fromThread !== askedFromThread ? fromThread : ""));
   const [pending, setPending] = useState(/** @type {{ id: string, ac: AbortController }|null} */ (null));
   const [blocked, setBlocked] = useState(/** @type {string|null} */ (null));
+  /** L'écran d'écoute s'est ouvert pendant cette visite. */
+  const [listen, setListen] = useState(false);
   /** Téléphone d'un élève invité : message prêt à envoyer soi-même au coach (SMS, WhatsApp), feuille ouverte. */
   const [reach, setReach] = useState(/** @type {{ text: string, title?: string }|null} */ (null));
   const scroller = useRef(/** @type {HTMLDivElement|null} */ (null));
@@ -111,9 +114,13 @@ export function AssistantView({ base, mode = "demo" }) {
   }, []);
   if (!me) return null;
 
-  /** Signe grave dans une question : l'écran d'arrêt, qui demande de qui il s'agit (RE-05). @param {any} kind @param {string} q @param {() => void} [after] */
-  const halt = (kind, q, after) => stop(kind, "repos", askWho({ me, kind, text: q, coach: coach ? coachName : null, reach: !!coach && !coachUnreached(store.get()),
-    after: () => { if (after) after(); nav.go(base, { replace: true }); } }));
+  /** Signe grave dans une question : l'écran d'arrêt, qui demande de qui il s'agit (RE-05) ; des idées noires ne restent pas dans le
+   * champ, une porte ouverte prend leur place (E5-07). @param {any} kind @param {string} q @param {() => void} [after] */
+  const halt = (kind, q, after) => {
+    if (kind === "idees_noires") { heardDark(me.id); setText(""); setBlocked(null); setListen(true); }
+    stop(kind, "repos", askWho({ me, kind, text: q, coach: coach ? coachName : null, reach: !!coach && !coachUnreached(store.get()),
+      after: () => { if (after) after(); nav.go(base, { replace: true }); } }));
+  };
   /**
    * Pose une question (nouvelle, ou reposée après une réponse interrompue).
    * @param {string} raw @param {AssistantTurn} [again]
@@ -298,6 +305,7 @@ export function AssistantView({ base, mode = "demo" }) {
 
     ${!questionsOff && html`<div class="sb-composer">
       <div class="sb-composer-in">
+        ${listen && html`<div class="sb-composer-note"><${ListenCard} me=${me} w=${w} now=${now} /></div>`}
         ${blocked && blocked === cleanText(text, MAX_Q) && html`<div class="sb-composer-note"><${Notice} tone="warn" icon="shield-alert"
           action=${coach ? (unreachedHere
             ? html`<${Button} kind="secondary" icon="send" onClick=${() => { const d = detectDanger(blocked); reachAlert(d ? signOf(d.kind, blocked) : "autre"); }}>${`Prévenir ${coachName} (SMS, WhatsApp)`}<//>`

@@ -19,7 +19,8 @@ import { stopScreenFor } from "../ai/safety.js";
  * `note` : ce qui se passe ensuite, en une phrase.
  * `me` : signe grave dicté, ou écrit à l'assistant (RE-05) : l'app ne sait pas de qui il s'agit, elle le demande avant de se
  * fermer. `onYes` enregistre l'alerte ; « non » ne change rien.
- * @typedef {{ onMistake?: () => boolean, note?: string, me?: { question: string, yes: string, no: string, note?: string, onYes: () => void } }} StopOpts */
+ * `onLeave` : l'écran vient de se fermer sans « oui » (« J'ai compris », « Non », « Pas maintenant »).
+ * @typedef {{ onMistake?: () => boolean, onLeave?: () => void, note?: string, me?: { question: string, yes: string, no: string, note?: string, onYes: () => void } }} StopOpts */
 /** @typedef {{ toast: (text: string, opts?: ToastOpts) => string, dismiss: (id: string) => void, leave: () => void,
  *   confirm: (opts: ConfirmOpts) => Promise<boolean>, stop: (kind?: StopKind, where?: StopWhere, opts?: StopOpts) => void }} ScreenApi */
 
@@ -482,6 +483,7 @@ export function StopScreen({ kind, where = "seance", mistake, onClose }) {
     const a = armed.current;
     if (Date.now() - a.t < ECHO_MS && Math.hypot(e.clientX - a.x, e.clientY - a.y) < ECHO_PX) { e.preventDefault(); e.stopPropagation(); }
   };
+  const leave = () => { onClose(); if (mistake && mistake.onLeave) mistake.onLeave(); };
   const open = () => { armed.current = { x: lastDown.x, y: lastDown.y, t: Date.now() }; setStep("ask"); };
   // « J'ai un de ces signes » : retour en haut de l'écran, sur les numéros d'urgence.
   const no = () => { setStep("none"); const el = ref.current; if (el) { el.scrollTop = 0; el.focus(); } };
@@ -508,11 +510,11 @@ export function StopScreen({ kind, where = "seance", mistake, onClose }) {
           ${mistake.me.note && html`<p class="small">${mistake.me.note}</p>`}
           <div class="stop-mistake-row me">
             <button type="button" class="btn stop-yes" onClick=${() => { mistake.me?.onYes(); onClose(); }}>${mistake.me.yes}</button>
-            <button type="button" class="btn ghost" onClick=${onClose}>${mistake.me.no}</button>
+            <button type="button" class="btn ghost" onClick=${leave}>${mistake.me.no}</button>
           </div>
         </div>
         <p class="small" style="opacity:.85">${c.footer}</p>`
-      : html`<button type="button" class="btn ghost block" onClick=${onClose}>J'ai compris</button>`}
+      : html`<button type="button" class="btn ghost block" onClick=${leave}>J'ai compris</button>`}
     ${mistake && mistake.onMistake && (step === "none"
       ? html`<button type="button" class="stop-err" onClick=${open}>${MISTAKE_LINK}</button>`
       : html`<div class="stop-mistake" role="group" aria-labelledby="stop-mq">

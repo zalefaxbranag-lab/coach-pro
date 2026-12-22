@@ -155,6 +155,49 @@ export function readPains(s) {
   return out;
 }
 
+/* ─────────────── Ce qui ne fait plus mal ─────────────── */
+
+/** Une zone, avec son article et son côté : « au genou droit », « à la hanche ». */
+const AT = String.raw`${PREP}?${BOTH}(?:${ZONE})\b${SIDE}`;
+const AND_AT = String.raw`(?:(?: ?\| ?| )(?:ni|et|ou)(?: mal)? ${AT})*`;
+/** « Mal dormi », « mal mangé » : pas une douleur. */
+const NOT_HURT = String.raw`(?! (?:dormi|mange|fait|compris|lu|vu|entendu|choisi|calcule|note|dit|ecrit|regle|joue|respire|place|positionne|vecu|pris|de (?!${ZONE})|d'))`;
+/** Une phrase qui s'arrête là, ou un moment : « j'ai pas mal », « pas mal pendant la séance » (jamais « j'ai pas mal de courbatures »). */
+const STOPS = String.raw`(?= ?(?:$|\|)| (?:nulle part|du tout|aujourd'hui|ce (?:matin|soir|midi)|cette (?:fois|nuit)|pendant|apres|quand|en)\b)`;
+const NONE_RE = new RegExp([
+  // « Je n'ai plus mal (au genou, ni au dos) » : le « ne » tranche.
+  String.raw`\b(?:je )?n'(?:ai|avais) (?:(?:absolument|meme|toujours|vraiment) )?(?:plus|pas|jamais)(?: (?:eu|du tout))* mal\b${NOT_HURT}(?: ${AT}${AND_AT})?`,
+  // « J'ai pas mal au genou », « j'ai pas eu mal » ; « j'ai plus mal » se lit dans les deux sens : il reste une gêne.
+  String.raw`\bj'?ai (?:(?:meme|vraiment|toujours) )?(?:pas|jamais)(?: (?:eu|du tout))* mal\b(?: ${AT}${AND_AT}|${STOPS})`,
+  // « Aucune douleur », « plus de douleur au dos » ; jamais « plus de douleurs qu'hier ».
+  String.raw`\b(?:aucune?|zero|sans|(?:pas|plus|jamais)(?: eu| senti| ressenti)? (?:de |d'|aucune ))(?: ?(?:la moindre|grosse|petite|vraie))? ?(?:douleurs?|genes?|bobos?)\b(?! (?:que?\b|qu'))(?: ${AT}${AND_AT})?`,
+  // « Mon genou ne me fait plus mal », « le genou m'a pas fait mal ».
+  String.raw`(?:\b(?:mon|ma|mes|le|la|les|l')\s?)?${BOTH}\b(?:${ZONE})\b${SIDE}(?: (?:il|elle|ils|elles))?(?: ne| n')? ?(?:me |m')(?:fait|fais|font|faisait|faisaient|a|ont) (?:pas|jamais)(?: (?:du tout|fait))* mal\b`,
+  String.raw`(?:\b(?:mon|ma|mes|le|la|les|l')\s?)?${BOTH}\b(?:${ZONE})\b${SIDE}(?: (?:il|elle|ils|elles))? (?:ne |n')(?:me |m')(?:fait|fais|font|faisait|faisaient|a|ont) plus(?: (?:du tout|fait))* mal\b`,
+  String.raw`\bmal nulle part\b|\b(?:plus )?rien (?:ne )?(?:me |m')(?:fait|faisait|a) (?:plus |pas )?(?:fait )?mal\b`,
+  // « La douleur au genou a disparu » ; pas « presque disparu », ni « s'est calmée ».
+  String.raw`\b(?:(?:la|ma|mes|les) )?(?:douleurs?|genes?)(?: ${AT})? (?:a|ont|est|sont|s'est|se sont) (?:(?:enfin|completement|totalement|bien) )*(?:disparu\w*|partie?s?|passee?s?|envolee?s?|finie?s?|terminee?s?)\b`,
+].join("|"), "g");
+/** « … à part au genou », « … sauf le dos » : ce qui fait encore mal. */
+const EXCEPT = new RegExp(String.raw`^(?: (?:nulle part|du tout|aujourd'hui|ce (?:matin|soir)))? ?\|? ?(?:a part|sauf|hormis|excepte|mis a part|en dehors (?:du|de))\b(?: (?!mal\b)[a-z']+){0,4}? ?(${ZONE})\b`);
+const EACH_ZONE = new RegExp(String.raw`\b(${ZONE})\b`, "g");
+
+/**
+ * Ce qui ne fait pas ou plus mal : « je n'ai plus mal au genou », « aucune douleur », « mal nulle part ». `zones` : celles qui sont
+ * nommées (vide : nulle part) ; `but` : « aucune douleur, sauf au dos ». « J'ai plus mal », sans « ne », se lit dans les deux sens :
+ * jamais ici. @param {string} s `splitText(normalisé)` @returns {{ start:number, end:number, zones:string[], but?:string }[]}
+ */
+export function painsGone(s) {
+  /** @type {{ start:number, end:number, zones:string[], but?:string }[]} */
+  const out = [];
+  for (const m of s.matchAll(NONE_RE)) {
+    const start = m.index || 0, end = start + m[0].length, but = EXCEPT.exec(s.slice(end, end + 60));
+    const zones = [...new Set([...m[0].matchAll(EACH_ZONE)].map(z => zoneOf(z[1])))].filter(z => !!z);
+    out.push({ start, end: but ? end + but[0].length : end, zones: /** @type {string[]} */ (zones), ...(but && zoneOf(but[1]) ? { but: zoneOf(but[1]) } : {}) });
+  }
+  return out;
+}
+
 /**
  * Les mots d'une zone dans sa phrase : la phrase entière si la zone est seule ou si la note est commune, sinon son morceau.
  * @param {PainGroup} g @param {PainItem} it @returns {[number, number]}

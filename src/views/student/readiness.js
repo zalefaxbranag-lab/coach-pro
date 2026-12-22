@@ -24,7 +24,7 @@ import { painWord } from "./session-plan.js";
 import { SLEEP, ENERGY } from "./today-parts.js";
 import { coachReceives, coachUnreached, awareLine, alertLine, painDayText } from "./coach-reach.js";
 import { TellCoach } from "./reach-sheet.js";
-import { ALERT_BUTTON, CHEST } from "./session-sheets.js";
+import { ALERT_BUTTON, CHEST, painAlertNote } from "./session-sheets.js";
 import { PainsField, AskRow, startRows, savedRows, saidOf, formMissing, optionalLeft, halfRow, rowsWords, graveOf } from "./pains-field.js";
 import { HealthSaid } from "./health-said.js";
 import { undoPress, MISTAKE_NOTE, MISTAKE_NOTE_DAY } from "./emergency-mistake.js";
@@ -162,7 +162,7 @@ function ReadinessForm({ base, mode, me, plan, top }) {
       let n = s || e || typeof h === "number"
         ? E.saveReadiness(x, { clientId: me.id, ...(s ? { sleep: s } : {}), ...(e ? { energy: e } : {}), ...(pain !== null || keep.length ? { pains: keep } : {}), ...(typeof h === "number" ? { sleepH: h } : {}) }, at)
         : keep.reduce((y, p) => E.reportPain(y, { clientId: me.id, ...p }, at), x);
-      if (grave) return E.reportAlert(n, { clientId: me.id, kind: grave.kind, note: grave.note, source: "texte" }, at);
+      if (grave) return E.reportAlert(n, { clientId: me.id, kind: grave.kind, note: painAlertNote(grave.zone, grave.score, grave.note), source: "texte" }, at);
       // Une seule règle pour la note, ici comme dans « J'ai mal » : à partir du seuil du coach, elle part dans l'événement de
       // la douleur (moteur) ; en dessous, comme un message de l'élève.
       if (n !== x && coach) for (const p of fresh) {
@@ -209,7 +209,7 @@ function ReadinessForm({ base, mode, me, plan, top }) {
     }
     const now = after ? E.painListOf(after.readiness) : [];
     const coachAware = !!coach && now.some(p => E.isSignal(p, R.painThreshold));
-    const strong = after && after.agenda.today.painStop ? strongOf(now) : [], said = worstOf(now.map(p => p.note));
+    const strong = after && after.agenda.today.painStop ? strongOf(now) : [], said = worstOf(now.map(p => ({ text: p.note, zone: p.zone })));
     setResult({ mode: after ? after.mode : plan.mode, modeWhy: after ? after.modeWhy : "", kind: after ? after.kind : plan.kind, changes, coachAware,
       consult: after ? after.consult : undefined, ...(strong.length ? { severe: strong } : {}), ...(said && mustCare(said.read) ? { said } : {}) });
     // Annuler : le formulaire revient tel qu'il était, questions sans réponse comprises.

@@ -11,7 +11,7 @@ import { Sheet } from "../../ui/sheet.js";
 import { useStopScreen, useToast } from "../../ui/screen.js";
 import { HEALTH_IDS, HEALTH_OK, WHERE_UNSURE, formOf, splitForm, isAnswered, jointWhere } from "../../domain/health.js";
 import { CARE_ZONES, zoneLabel, isCareZone } from "../../domain/zones.js";
-import { healthRead, mustCare } from "../../ai/health-read.js";
+import { noteRead, mustCare } from "../../ai/health-read.js";
 import { dayKey, fmtDM, fmtLong } from "../../lib/dates.js";
 import { cleanText } from "../../lib/format.js";
 import { HealthQuestions, HealthAdvice, allAnswered, zonesAsked } from "./health-questions.js";
@@ -80,11 +80,11 @@ export function HealthView({ base }) {
   };
   const openAdd = () => { setZone(null); setNote(""); setAddOpen(true); };
   // La précision lue pendant qu'il écrit : un mot d'alerte (« la tête qui tourne ») a sa conduite tout de suite (ELV-02).
-  const said = addOpen ? healthRead(note) : null;
+  const said = addOpen ? noteRead(zone, note) : null;
   const saveZone = () => {
     if (!zone) return;
     const text = cleanText(note, 200);
-    const read = healthRead(text), danger = read && read.kind === "danger" ? read : null;
+    const read = noteRead(zone, text), danger = read && read.kind === "danger" ? read : null;
     const t = Date.now();
     // Signe grave écrit dans la note (« douleur dans la poitrine quand je cours ») : alerte au coach (K1), retirable si
     // ce n'était pas un signe chez l'élève, puis l'écran d'arrêt « hors séance ».

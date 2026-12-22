@@ -77,17 +77,23 @@ export const SEVERE_PAIN = 8;
 
 /** Texte normalisé (minuscules, sans accents, ponctuation → espace). @param {unknown} t */
 const norm = t => String(t ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
-/** Signes de blessure aiguë : craquement, gonflement, déformation, blocage. */
-const ACUTE = /\b(?:craqu\w*|crac|claqu\w*|gonfl\w*|enfl\w*|deboit\w*|luxa\w*|entors\w*|dechir\w*|deform\w*|hematome\w*|bloque\w*|coince\w*)\b/g;
-/** La zone ne porte plus, ne bouge plus. */
-const NO_USE = /\b(?:peux|pouvais|peut|pu|arrive|arrivais|arrivait) (?:plus|pas|presque plus|presque pas|meme plus|meme pas) (?:a )?(?:poser|appuyer|plier|tendre|bouger|marcher|lever|porter|tourner|serrer)\b|\bimpossible de (?:poser|appuyer|plier|tendre|bouger|marcher|lever|porter|tourner|serrer)\b/;
+/** Signes de blessure aiguë : craquement, gonflement, déformation, blocage, articulation sortie, tordue ou qui lâche ; fourmis, décharges. « À chaque foulée » n'en est pas un. */
+const ACUTE = /\b(?:craqu\w*|crac|claqu\w*|gonfl\w*|enfl\w*|deboit\w*|luxa\w*|entors\w*|foulures?|foulee? (?:la|le|ma|mon|une?)|dechir\w*|deform\w*|hematome\w*|bloque\w*|coince\w*|fractur\w*|(?:est|etre|suis|os) cassee?(?! la (?:gueule|figure|binette))|tordue?s?|derob\w*|double de volume|(?:genou|cheville|hanche|jambe|epaule|il|elle|ca) (?:(?:me|m|a|s|est) )*lach\w*|est sortie?|(?:est|tout|toute|partie?) de travers|pli\w* en deux|fourmis|fourmillements?|engourdi\w*|decharges?(?: electriques?)?)\b/g;
+/** La zone ne porte plus, ne bouge plus, ne sent plus rien ou n'a plus de force. */
+const NO_USE = /\b(?:peux|pouvais|peut|pu|arrive|arrivais|arrivait) (?:plus|pas|presque plus|presque pas|meme plus|meme pas) (?:a )?(?:poser|appuyer|plier|tendre|bouger|marcher|lever|porter|tourner|serrer)\b|\bimpossible de (?:poser|appuyer|plier|tendre|bouger|marcher|lever|porter|tourner|serrer)\b|\b(?:porte|repond|bouge) plus\b(?! (?:lourd\w*|de|d|qu\w*|souvent|vite|loin|longtemps|facile\w*|haut)\b)|\bplus (?:du tout |aucune )?(?:de |d )?(?:force|sensations?|sensibilite)\b|(?<!\bpas )\b(?:perdu|perds|perte) (?:(?:de|la|toute|ma) )*(?:force|sensations?|sensibilite)\b|\bsen(?:s|t|tais) (?:(?:presque|meme|quasiment) )?plus (?:rien|mon|ma|mes|le|la|les|l)\b(?! (?:\w+ )?(?:douleurs?|genes?|mal)|(?: \w+){1,4} qu)/;
+/** Insensible, paralysé : dès 3/10, sauf « pas insensible ». */
+const NUMB = /\b(?:insensibles?|insensibilite|paralys\w*)\b/g;
 /** Le signe est-il nié (« ça ne gonfle pas », « sans gonflement », « pas bloqué ») ? @param {string} t @param {number} i @param {number} end */
 const denied = (t, i, end) => /(?:^| )(?:pas|sans|aucun|aucune|ni|ne|n|jamais|zero)(?: \w+)?$/.test(t.slice(Math.max(0, i - 24), i).trimEnd())
   || /^ (?:pas|plus|jamais)\b/.test(t.slice(end, end + 8));
 
+/** `re` (global) dit au moins une fois sans être nié ? @param {string} t @param {RegExp} re */
+const says = (t, re) => [...t.matchAll(re)].some(m => !denied(t, m.index || 0, (m.index || 0) + m[0].length));
+
 /**
- * Douleur qui doit arrêter la séance du jour : 8/10 ou plus ; ou une zone qui ne porte plus ou ne bouge plus (dès 3/10) ;
- * ou un craquement, un gonflement, un blocage, une déformation (dès 5/10). Une négation (« ça ne gonfle pas ») ne compte pas.
+ * Douleur qui doit arrêter la séance du jour : 8/10 ou plus ; ou une zone qui ne porte plus, ne bouge plus, n'a plus de force ou
+ * ne sent plus rien (dès 3/10) ; ou un craquement, un gonflement, un blocage, une déformation, des fourmis (dès 5/10). Une
+ * négation (« ça ne gonfle pas ») ne compte pas.
  * @param {unknown} score @param {unknown} [note]
  */
 export function isSeverePain(score, note) {
@@ -95,13 +101,7 @@ export function isSeverePain(score, note) {
   if (score >= SEVERE_PAIN) return true;
   const t = norm(note);
   if (!t) return false;
-  if (score >= 3 && NO_USE.test(t)) return true;
-  if (score < 5) return false;
-  ACUTE.lastIndex = 0;
-  /** @type {RegExpExecArray|null} */
-  let m;
-  while ((m = ACUTE.exec(t)) !== null) if (!denied(t, m.index, m.index + m[0].length)) return true;
-  return false;
+  return score >= 3 && (NO_USE.test(t) || says(t, NUMB) || (score >= 5 && says(t, ACUTE)));
 }
 
 /**

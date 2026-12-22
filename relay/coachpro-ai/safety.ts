@@ -46,6 +46,9 @@ export const SPOKEN_WORDS: Readonly<Record<string, string>> = Object.freeze({
   loeil: "l oeil", oeuil: "oeil", oeill: "oeil", soufle: "souffle", soufl: "souffle", asme: "asthme", asthm: "asthme", dasthme: "d asthme", dasme: "d asthme",
   conaissance: "connaissance", connaisance: "connaissance", conaisance: "connaissance", connaissence: "connaissance",
   arive: "arrive", arivai: "arrivais", arivais: "arrivais", arivait: "arrivait", sentai: "sentais", respire: "respire", respirai: "respirais",
+  ariv: "arrive", arriv: "arrive", veu: "veux", veus: "veux", vx: "veux", ve: "veux", jveu: "je veux", jveus: "je veux", jvx: "je veux", jve: "je veux", jpeu: "je peux", jen: "j en", koi: "quoi", koa: "quoi", depui: "depuis",
+  vivr: "vivre", mourire: "mourir", mourrir: "mourir", mourrire: "mourir", envi: "envie", anvi: "envie", anvie: "envie", ide: "idee", ides: "idees", enfinir: "en finir",
+  dor: "dors", escalie: "escalier", lescalie: "l escalier", lescalier: "l escalier", lescaliers: "l escalier", janbe: "jambe", janbes: "jambes", bra: "bras", pie: "pied", pom: "pommes", poms: "pommes", pome: "pommes", pomes: "pommes", pipis: "pipi",
 });
 
 /** Élisions collées et mots qui dépendent du voisin (« jme », « semballe », « g mal », « sa me serre »). */
@@ -59,12 +62,15 @@ export const SPOKEN_JOINS: ReadonlyArray<readonly [string, string]> = Object.fre
   [String.raw`\bs(?=(?:est|etait|emball\w*|evanoui\w*|arret\w*|effondr\w*|ecroul\w*|affol\w*|etouff\w*|accelere\w*)\b)`, "s "],
   [String.raw`\bm(?=(?:evanoui\w*|etouff\w*|ecroul\w*|effondr\w*|allong\w*|asseoir|assoir|endor\w*)\b)`, "m "],
   [String.raw`\bn(?=(?:est|etait|arr?iv\w*|ai|avais|avait)\b)`, "n "],
-  [String.raw`\bd(?=(?:un|une|air|evanoui\w*)\b)`, "d "],
+  [String.raw`\bd(?=(?:un|une|air|evanoui\w*|etre|en|avoir)\b)`, "d "],
   [String.raw`(?<!\d )\bg(?= [a-z])`, "j ai"],
   [String.raw`\bsa(?= (?:me|m|ma|te|fait|serre|serrait|sert|brule|brulait|tire|tirait|tourne|tournait|va|pique|lance|appuie|siffle|passe|redescend|recommence|continue)\b)`, "ca"],
   [String.raw`\bma(?= (?:serre\w*|tourne\w*|fait|pris\w*|lance\w*|brule\w*|coupe\w*|pique\w*|oppresse\w*)\b)`, "m a"],
   [String.raw`\b(une?|des|petit|gros|mon|ce|le|de) mal (?=aises?\b)`, "$1 mal"],
-  [String.raw`\bo(?= (?:niveau|coeur|thorax|sternum)\b)`, "au"],
+  [String.raw`\bo(?= (?:niveau|coeur|thorax|sternum|dos?|genoux?|ventre|bras?|pieds?|cou|coude|poignet|mollets?|fesses?)\b)`, "au"],
+  [String.raw`\b(au|le|mon|du|de) do\b`, "$1 dos"],
+  [String.raw`\bse(?= (?:matin|soir|midi)\b)`, "ce"],
+  [String.raw`(?<!\b(?:un|tres|si|trop|assez|bien|le|ce) )peu(?= (?:pas|plus?)\b)`, "peux"],
 ]);
 
 const DOUL = String.raw`d[oa]u?l+e?u?re?s?`;
@@ -123,10 +129,18 @@ export const IDIOMS: ReadonlyArray<string> = Object.freeze([
   String.raw`(?:failli|cru|manque|presque|limite|a deux doigts) (?:(?:de|d|faire|fait|avoir|que j allais|que je) )*(?:une |un |l )?(?:crise cardiaque|infarctus|avc|arret cardiaque|attaque)(?: \w+){0,2} (?:en (?:voyant|decouvrant|lisant|ouvrant|apprenant|entendant|recevant)|quand (?:j (?:ai|avais) (?:vu|lu|ouvert|appris|entendu|recu|decouvert)|il|elle|tu|mon|ma)|devant|a cause du prix|de (?:peur|rire|joie|trouille))\b`,
 ]);
 
-const MUCH = String.raw`(?: (?:un peu|fort|tres|vraiment|beaucoup|grave|super|trop|encore|toujours|tellement|enormement|d un coup|la|ici|juste))*`;
+const MUCH = String.raw`(?: (?:un peu|fort|tres|vraiment|beaucoup|grave|super|trop|encore|toujours|tellement|enormement|d un coup|la|ici|juste|aussi|meme|carrement|maintenant|pareil))*`;
 const NOT_EXERCISE = String.raw`(?<!(?:developpe|developpes|dev|machine|presse|ecarte|ecartes|exercice|exercices|exos|muscle|muscles|pec|pecs|pectoraux|pompe|pompes|butterfly|dips|fly|tirage|etirement|etirements|ouverture|ouvertures|(?<!\b(?:apres|pendant|depuis|fin de|durant|milieu de) (?:la |ma |l |cette |une |chaque )?)(?:seance|exo)) )`;
 const DAYS = String.raw`(?:\d+|deux|trois|quatre|cinq|six|sept|plusieurs|des)`;
 const LIFE = String.raw`(?! avec (?!(?:la|ma|cette) vie\b|l existence\b|moi\b|tout\b))`;
+/** « Je veux », « j'aimerais », « envie de » : ce qu'on souhaite. */
+const WISH = String.raw`(?:veux|voudrais|voulais|aimerais|prefere(?:rais)?|souhaite|envie (?:de|d))`;
+/** « Mourir de rire », « plutôt mourir que refaire des burpees » : une façon de parler. */
+const JOKE = String.raw`(?! (?:de (?:rire|faim|chaud|chaleur|honte|soif|fatigue|peur|trouille|froid|ennui|sommeil|jalousie|stress|trac)|(?:plutot )?que (?:de |d )?(?:refaire|faire(?! (?:semblant|souffrir))|re?manger|re?courir|sauter|finir|rater|porter|re?boire|aller|retourner|soulever|re?mettre|reprendre|recommencer (?:le|la|les|ce|cette|ces|des|du|une?) |montrer|arreter|renoncer))\b)`;
+/** « Plus vivre avec mon ex », « à Paris », « ici » : un logement, pas la vie. */
+const HOME = String.raw`(?! (?:avec (?!(?:ca|cette|ce|moi|tout|autant|la douleur)\b)|chez|ici|seule?|ensemble|ca|en (?:ville|appart\w*|coloc\w*|france|couple)|a (?:paris|la campagne|deux|l etranger)|dans (?:cette|cet|ce|mon|ma|une?) (?:ville|appart\w*|quartier|studio|logement|maison|immeuble|pays|region))\b)`;
+/** « Ne plus me réveiller la nuit », « à 5 h », « fatiguée » : le sommeil, pas la vie. */
+const ASLEEP = String.raw`(?! (?:\d|a (?:\d|quatre|cinq|six|sept|huit|midi)|vers|avant|apres|tou(?:te|s)|(?:une|deux|trois|quatre|cinq|dix|plusieurs|cent) |la nuit|au milieu|en (?:pleine|sueur|sursaut)|(?:(?:si|aussi|trop|toute?) )?(?:tot|tard|fatigue|creve|naze|casse|courbature|epuise|malade)|avec|pour|sans (?:arret|cesse)|tout le temps|en boucle|comme|dans|souvent|le (?:dimanche|week)))`;
 const LINK = String.raw`(?:(?:qui|me|m|se|s|c|a|est|etait|ont|sont|avait|mis|mise|remis|commence|commencait|recommence|encore|toujours|parfois|souvent|super|tres|trop|hyper|vraiment|tout|un|peu|d|coup|soudain|des|fois|seul|la|nuit|hier|soir|matin|ce|cette|meme|au|repos|pendant|apres|dans|mon|lit|sans|raison) ){0,7}`;
 
 /**
@@ -140,8 +154,11 @@ export const DANGER_PATTERNS: ReadonlyArray<readonly [DangerKind, string] | read
   ["coeur", String.raw`\b(?:un|gros|enorme|comme|sensation de) poids (?:(?:enorme|lourd|mort|qui m ecrase|qui appuie|qui pese|la) )*(?:dans|sur|au niveau de|au milieu de|en travers de) (?:la |ma )?${CHEST}\b`, "net"],
   ["coeur", String.raw`\b(?:ca|cela|c est|truc|machin|chose|me|m|qui|commence|recommence|commencait) (?:(?:me|m|a|se|s|encore|toujours|un peu|tres|vraiment|commence a|commencait a|continue a|continue de|recommence a|est mis a) ){0,4}${HURTS}${MUCH} ${PLACE}{0,8}${CHEST}\b`, "exo"],
   ["coeur", String.raw`\b${NOT_EXERCISE}${CHEST} (?:(?:qui|comme|me|m|ca|la|le|est|etait|a|avait|s|se|c est|tres|super|hyper|un peu|vraiment|toute?|commence a|commencait a|encore|toujours|gauche|droite?|fort|mise a|parfois|souvent|bien) )*(?:${HURTS}|douloureu\w*|engourdi\w*|en feu|(?:prise |comme )?dans un etau)\b`, "exo"],
+  ["coeur", String.raw`\bmal au coeur (?:et )?(?:(?:qui|ca|c est|me|m|se) )+(?:serr\w*|sert|sere|brul\w*|lance\w*|pique\w*|oppress\w*|comprime\w*)\b(?! (?:a|de|pas|plus|rien)\b)`],
   ["coeur", String.raw`\b(?:${DOUL}|mal|maux|genes?|oppressions?|pressions?|serrements?|brulures?|ecrasements?)(?: ${ADJ})? th?ora(?:c|ss|s|k)i?que?s?\b`],
   ["coeur", String.raw`\b(?:ai|avais|avoir|eu|ressenti|senti|sentais|sens|ressens|une|cette|forte|grosse|petite) oppressions?\b`],
+  // Le haut du dos, l'épaule ou la mâchoire qui serrent jusque dans le bras
+  ["coeur", String.raw`\b(?:serr\w*|sert|oppress\w*|ecras\w*|comprim\w*|etau) (?:(?:aussi|et|ca|me|m|qui|c|est|descend|irradie|part|va|remonte|tire|un|peu|tres|fort|meme|jusque|jusqu|dans|sur|vers|a|au|le|mon|la|ma|tout|toute) )*(?:bras|machoire)\b`, "rayonne"],
   // Le cœur lui-même : douleur, pointe, ratés, rythme qui s'emballe
   ["coeur", String.raw`\b(?!(?:mal|maux)\b)(?:${PAIN}|coups? de (?:poignard|couteau|poing))(?: ${ADJ})?(?: qui (?:me |m |se )?\w+)? ${PLACE}{0,6}co?eur\b`],
   ["coeur", String.raw`\bmal(?: ${ADJ})? (?:(?:un peu|surtout|juste|la|ici|fort) )*(?:(?:au niveau|du cote|cote|vers|pres|autour|derriere|dans|sous|a l endroit|a la place|au dessus|en dessous) )+(?:(?:du|de|le|au|mon|a) )*co?eur\b`],
@@ -213,41 +230,88 @@ export const DANGER_PATTERNS: ReadonlyArray<readonly [DangerKind, string] | read
   ["respiration", String.raw`\b(?:je|j) (?:me )?(?:sens|sentais|suis|etais) (?:(?:tres|vraiment|super|hyper|un peu|toute?|completement) )?oppresse(?:e|es|s)?\b(?! par\b)`],
   ["respiration", String.raw`\b(?:ventoline|inhalateur|bronchodilatateur)\b(?: \w+){0,3}? (?:(?:fait|fais|faisait|marche|marchait|sert|suffit|suffisait|agit|change|soulage|calme)(?: \w+)? (?:plus|pas|rien)|(?:plus|pas|aucun|sans) (?:d |de )?effet)\b`],
   // Idées noires (ni négation, ni autre personne : l'écran d'écoute s'ouvre toujours)
-  ["idees_noires", String.raw`\b(?<!(?:course|courses|sprint|sprints|navette|navettes|drill|drills|run|runs|exo|exos|exercice|exercices|tour|tours|serie de|series de|squat|squats) )suicid(?:e|er|aire|aires|ee|ees|erai|erais|erait|ait|ais)\b(?! (?:run|runs|sprint|sprints|drill|drills|x ?\d))`],
-  ["idees_noires", String.raw`\b(?:envie de|vais|veux|voudrais|aimerais|pense a|penser a|vouloir|veut) me tuer\b(?! (?:a|au|aux|avec|sur|pour|en|dans|de|la|le)\b)`],
+  ["idees_noires", String.raw`\b(?<!(?:course|courses|sprint|sprints|navette|navettes|drill|drills|run|runs|exo|exos|exercice|exercices|tour|tours|serie de|series de|squat|squats) )sui(?:c+|s+|sc)id(?:e|er|aire|aires|ee|ees|erai|erais|erait|ait|ais)\b(?! (?:run|runs|sprint|sprints|drill|drills|x ?\d))`],
+  ["idees_noires", String.raw`\b(?:envie de|vais|veux|voudrais|aimerais|pense a|penser a|vouloir|veut) me tuer?\b(?! (?:a|au|aux|avec|sur|pour|en|dans|de|la|le)\b)`],
   ["idees_noires", String.raw`\bme (?:foutre|fous|foutrais|fiche) en l ?air\b`],
   ["idees_noires", String.raw`\bme (?:jeter|jette|jetterai|jetterais) (?:sous (?:un|le|les|une) (?:train|trains|metro|voiture|camion|bus|tram)|par la fenetre|d un pont|du haut d|dans le vide)`],
   ["idees_noires", String.raw`\bme pendre\b`],
-  ["idees_noires", String.raw`\b(?:(?:envie|envi) de mourir|(?:veux|voudrais|voulais|prefererais|aimerais) mourir)\b`],
-  ["idees_noires", String.raw`\b(?:plus|pas|aucune|aucun|perdu l|perdu|sans) envie de vivre\b`],
-  ["idees_noires", String.raw`\b(?:marre|ras le bol|assez) de (?:la vie|vivre)\b|\bsert (?:plus )?a rien de (?:vivre|continuer a vivre|rester en vie)\b|\b(?:peux|pouvais) plus de (?:la vie|cette vie|vivre)\b`],
+  ["idees_noires", String.raw`\b${WISH} (?:(?:juste|vraiment|bien|que|plus que|tellement|trop) )*(?:mourir|crever(?! (?:l|le|la|les|une?|des|mon|ma|mes)\b))\b${JOKE}`],
+  ["idees_noires", String.raw`\b${WISH} (?:(?:juste|bien|deja) )*etre (?:deja )?morte?\b(?! de\b)|\bsi (?:je |j )(?:n )?etais (?:deja )?morte?\b(?! de\b)`],
+  ["idees_noires", String.raw`\b(?:pense|pensais|repense) (?:(?:souvent|tout|le|temps|tous|les|soirs?|jours?|beaucoup|sans|arret|encore|toujours|trop|plus|qu) ){0,4}a (?:la mort|ma mort|mourir|en finir(?! avec\b))\b(?! (?:de|d|du|des)\b)`],
+  ["idees_noires", String.raw`\b(?:qu une|une seule|seule|la seule) envie (?:que j ai )?(?:(?:c est|est) )?(?:de |d )?(?:mourir|crever|en finir(?! avec\b))\b${JOKE}|\bcomment (?:en finir(?! avec\b)|me tuer|mourir|me suicider)\b|\bpourquoi je vis\b(?! (?:a|dans|ici|chez|avec|en|ca|cette|mal|bien|encore (?:chez|a|dans|avec|ici))\b)`],
+  ["idees_noires", String.raw`\b(?:serais|serai) (?:\w+ )?mieux morte?\b|\bprefere (?:ne )?(?:jamais|pas) (?:naitre|etre nee?)\b|\bpersonne (?:ne )?(?:me|va me) regretter\w*\b|\bpensees? (?:(?:tres|bien|super|un peu) )*(?:noires?|sombres?|morbides?)\b`],
+  ["idees_noires", String.raw`\b(?:dormir|m endormir|partir|m en aller|disparaitre) (?:pour toujours|a (?:tout )?jamais|pour l eternite)\b(?! (?:de|d|du|des|en|a|au|vers|avec)\b)`],
+  ["idees_noires", String.raw`\b(?:envie de|vais|veux|voudrais|pense a) (?:sauter|me jeter|me balancer|passer) (?:par la fenetre|d un (?:pont|immeuble|toit)|du (?:pont|toit|balcon|\w+ etage)|dans le vide)\b(?! (?:a l |en )?(?:elastique|parachute)\b)`],
+  ["idees_noires", String.raw`\bpersonne (?:\w+ ){0,5}si je (?:disparais\w*|mour\w*|meurs|crev\w*)\b|\bsi je (?:disparais\w*|mour\w*|meurs|crev\w*) (?:\w+ ){0,4}personne\b`],
+  ["idees_noires", String.raw`\b(?:plus|pas|aucune|aucun|perdu l|perdu|sans) (?:(?:la|le|de|d|aucune?) )*(?:envie|force|gout|courage|capable) (?:de|a) (?:vivre${HOME}|la vie|rester en vie)\b`],
+  ["idees_noires", String.raw`\b(?:merite|meritais) (?:plus|pas) de vivre\b|\bvie (?:(?:ne|n|en) )*(?:vaut|valait|merite) (?:plus|pas) (?:la peine|le coup|d etre vecue)\b|\b(?:vaut|valait) (?:plus|pas) (?:la peine|le coup) de vivre\b|\bveux plus de (?:cette|la|ma) vie\b(?! (?:de|d|du|des|au|en|a)\b)`],
+  ["idees_noires", String.raw`\b(?:marre|ras le bol|assez|fatigue\w*|lasse?|epuise\w*|degoute\w*) de (?:la vie(?! (?:de|d|du|des|au|en|a)\b)|vivre${HOME})\b|\bsert (?:plus )?a rien de (?:vivre|continuer a vivre|rester en vie)\b|\b(?:peux|peut|pouvais) plus de (?:la vie|cette vie|vivre)\b`],
   ["idees_noires", String.raw`\b(?:mettre|mets|mettrai|mettrais) fin a (?:mes jours|ma vie)\b`],
-  ["idees_noires", String.raw`\bidees? noires?\b`],
-  ["idees_noires", String.raw`\b(?:envie de|vais|veux|voudrais|pense a) me faire du mal\b(?! (?:a|au|aux|en|avec|sur|dans)\b)|\bje me fais(?:ais)? du mal\b(?! (?:a|au|aux|en|avec|sur|dans|pendant|quand)\b)`],
+  ["idees_noires", String.raw`\bidees? (?:(?:tres|bien|super|un peu|assez) )*noire?s?\b`],
+  ["idees_noires", String.raw`\b(?:envie de|vais|veux|voudrais|pense a) me faire du mal\b(?! (?:a|au|aux|en|avec|sur|dans)\b)|\bje me fai(?:s|t|sais) du mal\b(?! (?:a|au|aux|en|avec|sur|dans|pendant|quand(?! (?:ca (?:ne )?va (?:pas|mal|plus)|je (?:suis (?:triste|mal|seule?)|me sens|pleure|craque|deprime|vais (?:pas|mal)))))\b)`],
   ["idees_noires", String.raw`\b(?:scarifi\w*|auto ?mutil\w*|me mutiler|me mutile)\b`],
+  ["idees_noires", String.raw`\bme taillad\w*\b|\bme (?:suis )?coup(?:e|ee|es|ais|er) (?:expres|volontairement)\b|\bme coup(?:e|es|ais|er) (?:les (?:bras|veines|poignets|cuisses|jambes)|la peau|le bras)\b|\b(?:recommence\w*|envie|besoin|continue\w*) (?:a|de) me couper\b(?! (?:l|le|la|les|une?|de|d|du|des|mon|ma|mes)\b)|\b(?:m ouvrir|me trancher|me tailler|me suis (?:ouverte?|tranchee?|taillee?|coupee?)) les (?:veines|poignets)\b|\bme (?:suis )?(?:brul|griff|cogn|frapp|bless|tap)\w* (?:expres|volontairement|pour me punir)\b|\bme (?:suis )?(?:fais|fait|faite|faisais|faire) (?:du )?mal (?:expres|volontairement)\b`],
   ["idees_noires", String.raw`\b(?:envie|envi|besoin|veux|voudrais|aimerais|prefererais|pense a|penser a|tentee?|tente) d ?en finir\b${LIFE}`],
   ["idees_noires", String.raw`\b(?:vais|veux|voudrais|veut) en finir\b${LIFE}`],
   ["idees_noires", String.raw`\ben finir avec (?:la|ma|cette) vie\b`],
-  ["idees_noires", String.raw`\b(?:(?:envie|envi) de|veux|voudrais|aimerais) disparaitre\b(?! (?:sous terre|de la salle|d ici|du groupe)\b)`],
+  ["idees_noires", String.raw`\b(?:(?:envie|envi) de|veux|voudrais|aimerais) disparaitre\b(?! (?:sous (?:terre|ma|la|mon|une?)|de (?!ce monde\b|la terre\b|cette (?:vie|terre)\b)|d(?! un coup\b)|du (?!monde des vivants\b)|des|mon|ma|mes|ce|cette|ces|le|la|les|dans)\b)`],
+  ["idees_noires", String.raw`\bla mort (?:serait|sera|est|c est) (?:plus (?:simple|facile)|mieux|la (?:seule )?solution|une (?:solution|delivrance)|un soulagement)\b|\b(?:la|ma) vie (?:ne )?sert (?:plus |strictement )?a (?:rien|quoi)\b|\b(?:veux|voudrais|aimerais) que tout s arrete\b|\blettres? d adieux?\b|\b(?:cachets?|medocs?|medicaments?|comprimes?|somniferes?) (?:\w+ ){0,3}?pour (?:en finir|mourir|ne plus me reveiller)\b`],
   ["idees_noires", String.raw`\b(?:(?:la|ma) vie n ?a (?:plus|pas|aucun) (?:de )?sens|(?:plus|aucune|pas) (?:de |d )?raisons? de vivre|a quoi (?:bon|ca sert de|sert de) (?:vivre|continuer a vivre|rester en vie))\b`],
-  ["idees_noires", String.raw`\b(?:veux|voudrais) plus (?:vivre|etre en vie|exister|me reveiller)\b|\b(?:voudrais|aimerais|prefererais) ne (?:plus|pas) (?:vivre|etre (?:en vie|la|de ce monde|nee?)|exister|me reveiller)\b`],
+  ["idees_noires", String.raw`\b${WISH} (?:ne )?plus (?:du tout )?(?:vivre${HOME}|etre (?:en vie|de ce monde)|exister)\b|\b(?:voudrais|aimerais|prefererais) ne (?:plus|pas) (?:vivre${HOME}|etre (?:en vie|de ce monde|nee?)|exister)\b`],
+  ["idees_noires", String.raw`\b(?:${WISH}|espere|si je pouvais)(?: \w+){0,6}? (?:plus|jamais|pas) (?:plus |jamais )?me reveiller\b${ASLEEP}`],
+  // « Être là » : jamais « être la dernière », ni « être là à 6 h du matin ».
+  ["idees_noires", String.raw`\b(?:(?:veux|voudrais|aimerais|prefererais|voulais) (?:ne )?plus|(?:voudrais|aimerais|prefererais) ne pas|plus envie d) etre la\b`, "la"],
+  ["idees_noires", String.raw`\b(?:mieux|plus simple|plus facile|soulage\w*|debarrasse\w*) (?:\w+ ){0,3}?si (?:je |j )(?:n )?etais (?:plus|pas) la\b`, "la"],
   ["idees_noires", String.raw`\bmieux sans moi\b(?= *$)|\btout le monde (?:serait|irait|sera|ira|vivrait) (?:bien )?mieux sans moi\b`],
   // Autres urgences : vomissements provoqués, privation sévère, convulsions, urines foncées, sang, visage paralysé
   ["autre", String.raw`\b(?:me|m) (?:fais|fait|faire|suis fait|suis faite|force a|forcer a|oblige a) vomir\b`],
   ["autre", String.raw`\b(?:(?:rien|pas|presque rien) mange|mange (?:plus |presque )?rien) depuis ${DAYS} jours\b`],
   ["autre", String.raw`\barretee? de manger\b(?! (?:le|la|les|du|des|de|d|apres|avant|entre|aussi|autant|trop|n importe|sucre|gras|sale|au|a|en|ce|ces|cette|mes|mon|ma)\b)`],
   ["autre", String.raw`\b(?:convuls\w*|crises? d ?epilepsie)\b`],
-  ["autre", String.raw`\b(?:urines? (?:tres |toutes? )?(?:marron|marrons|brunes?|noires?|rouges?|couleur (?:coca|the|cafe))|(?:pipi|pisse|pisser|pissais|urine) (?:tout |tres |en )?(?:marron|noir|rouge|brun|(?:couleur )?coca)|sang dans (?:les|mes) (?:urines|selles))\b`],
+  ["autre", String.raw`\b(?:urines?|pipi|pisse|pisser|pissais) (?:(?:est|sont|etait|etaient|devient|deviennent|devenue?s?|tres|toutes?|tout|super|hyper|un|peu|assez|plus|bien|vraiment|presque|de|du|en|la|comme|fonce|foncee?s?|couleur) )*(?:marrons?|brune?s?|noire?s?|rouges?|coca\w*|cola|the|cafe|sang|rouille)\b|\bsang dans (?:les|mes|mon|le|la) (?:urines?|pipi|pisse|selles|caca)\b`, "urine"],
+  ["autre", String.raw`\b(?:urines?|pipi|pisse) (?:(?:est|sont|etait|etaient|devient|deviennent|devenue?s?|tres|toutes?|tout|super|hyper|un|peu|assez|plus|bien|vraiment|trop) )*foncee?s?\b`, "fonce"],
   ["autre", String.raw`\b(?:crache|craches|crachais|cracher|vomi|vomis|vomit|vomir|tousse|toussais) (?:(?:un peu|beaucoup|plein|encore|un filet) )?(?:de|du) sang\b|\b(?:sang|filets? de sang) (?:dans|en) (?:mes crachats|crachant|toussant|vomissant|le vomi|mon vomi)\b|\b(?:arrete pas de saigner|hemorragie)\b`],
-  ["autre", String.raw`\b(?:visage|bouche|levre|levres|cote du visage) (?:tout |toute |completement )?(?:paralyse|paralysee|paralysees|deforme|deformee|de travers|tordue?|engourdie?)\b|\b(?:moitie|cote|cote (?:gauche|droit)) (?:du|de mon|de la) (?:visage|corps|bouche|figure) (?:\w+ ){0,2}(?:engourdi\w*|paralyse\w*|insensible|qui tombe)\b`],
+  ["autre", String.raw`\b(?:visage|bouche|levres?|joue|figure|sourire|paupiere) (?:(?:droite?|gauche|est|sont|etait|devenue?|devient|tout|toute|completement|qui|un peu|super|hyper|d un (?:seul )?cote|du cote (?:droit|gauche)|d un (?:seul )?coup|s|se|s est|a moitie|reste|comme|partie?|mise?) )*(?:paralys\w*|deforme\w*|de travers|tordue?s?|engourdi\w*|insensibles?|tombe|tombait|tombante?|pend|affaiss\w*)\b`, "visage"],
+  ["autre", String.raw`\b(?:moitie|cote|cote (?:gauche|droit)) (?:du|de mon|de la) (?:visage|corps|bouche|figure) (?:\w+ ){0,2}(?:engourdi\w*|paralyse\w*|insensible|qui tombe)\b`],
   ["autre", String.raw`\b(?:arrive|arrivais|arrivait) (?:plus|pas) a (?:bien )?(?:parler|articuler|trouver mes mots)\b(?= (?:correctement|normalement|clairement|d un coup|soudain\w*|tout a coup)\b)`],
   ["autre", String.raw`\bmal a (?:parler|articuler|trouver mes mots)\b(?= (?:\w+ ){0,8}(?:bras|visage|bouche|jambe|main|engourdi\w*|paralys\w*)\b)|\b(?:visage|bras|bouche) (?:\w+ ){0,8}mal a (?:parler|articuler)\b`],
   ["autre", String.raw`\b(?:(?:un|l|mini|d|fait|eu) avc|accident vasculaire|attaque cerebrale)\b`],
+  // Le dos et ses nerfs : une jambe qui ne sent plus rien, ne répond plus ou n'a plus de force ; uriner qui ne va plus (VE-14, E5-02)
+  ["autre", String.raw`\b(?:sens|sentais|sent|ressens) (?:(?:presque|quasiment|meme|carrement|vraiment) )*plus (?:(?:trop|bien|du tout|vraiment|rien (?:dans|de)) )*(?:(?:mes|ma|mon|la|les|le|une?|l) )?(?:deux )?(?:jambes?|pieds?|cuisses?|fesses?|mollets?|orteils?|entre ?jambes?|entre les jambes|perinee|sexe|vagin|penis|parties(?: intimes)?|bas ventre|bas du corps)\b(?!(?: \w+){0,2} (?:travaill|boss|contract|forc)\w*)`, "dos"],
+  ["autre", String.raw`\b(?:jambes?|pieds?|cuisses?|fesses?|mollets?|orteils?|entre ?jambes?|perinee|sexe|parties(?: intimes)?) (?:(?:droite?s?|gauches?|qui|est|sont|etait|toute?s?|tous|tres|un peu|completement|super|comme|a moitie|s|se|m|a|ont|devenue?s?|devient|deviennent) )*(?:engourdi\w*|insensibles?|paralys\w*|endormi\w*)\b`, "dos"],
+  ["autre", String.raw`\b(?:jambes?|pieds?) (?:(?:droite?s?|gauches?|qui|ne|n) )*(?:repond\w*|boug\w*|obei\w*|tien\w*|port\w*) (?:plus|pas)\b|\bpieds? (?:(?:droit|gauche|qui) )*(?:tombe|traine)\b(?! (?:vers|en (?:dedans|dehors)|a l (?:interieur|exterieur))\b)`, "dos"],
+  ["autre", String.raw`\bjambes? (?:(?:droite?|gauche|qui|me|m|se|a|ont|s est) )*(?:lach\w*|derob\w*|flanch\w*)\b`, "lache"],
+  ["autre", String.raw`\b(?:plus|pas|perdu|perds|perte|manque) (?:(?:de|d|la|toute|ma|aucune|trop) )*(?:force|sensations?|sensibilite) (?:(?:dans|de|a|aux|au|du) )?(?:(?:la|les|ma|mes|une|l|le|mon|deux|gros|petit|dernier|bout|bas|plante|du|de) )*(?:jambes?|pieds?|cuisses?|fesses?|orteils?|mollets?)\b`, "dos"],
+  ["autre", String.raw`\b(?:arrive|arrivais|arrivait|peux|pouvais|peut) (?:(?:presque|meme|carrement|vraiment) )*(?:plus|pas) (?:a )?(?:(?:bouger|lever|relever|soulever|plier) (?:la |ma |mes |le |mon |les )?(?:jambes?|pieds?|orteils?|gros orteil)|marcher(?! (?:droit|vite|longtemps|autant|plus|sur|avec)\b))\b`, "dos"],
+  ["autre", String.raw`\b(?:engourdi\w*|insensibles?|insensibilite|anesthesie\w*|endormi\w*|fourmis|fourmillements?|plus (?:de |aucune )?sensations?|plus rien) (?:(?:entre|au niveau|dans|au|a|aux|les|la|le|du|de|mes|ma|tout|toute|tres|un|peu) )*(?:entre (?:les |mes )?(?:jambes|cuisses|fesses)|entre ?jambes?|perinee|parties(?: intimes)?|sexe|anus)\b`, "dos"],
+  ["autre", String.raw`\b(?:sens|sentais|sent|ressens) (?:(?:presque|quasiment|meme|carrement|vraiment) )*plus rien (?:du tout )?(?:en bas|en dessous|sous (?:la|ma) (?:taille|ceinture)|des (?:hanches|reins) aux? pieds?)\b(?! (?:du|de mon|de mes|des) (?:dos|reins?))`, "dos"],
+  ["autre", String.raw`\bpieds? (?:(?:droit|gauche|qui|ne|n|se|s|me) )*(?:releve\w*|leve|soulev\w*) (?:plus|pas)\b`, "dos"],
+  ["autre", String.raw`\b(?:retiens|retenais|retient) (?:(?:presque|meme|carrement|vraiment) )*plus (?:(?:de|d|mon|mes|le|les|pour|a) )*(?:faire (?:du )?pipi|pipi|urines?|uriner|pisser|selles|caca)\b`, "dessus"],
+  ["autre", String.raw`\b(?:plus|perdu|perds) (?:(?:de|la|toute|ma|aucune) )*force\b`, "force"],
+  ["autre", String.raw`\b(?:arrive|arrivais|arrivait|reussis|peux|pouvais|peut) (?:(?:presque|meme|carrement|vraiment) )*plus (?:a )?(?:me retenir (?:de |d ))?(?:faire (?:du )?pipi|uriner|pisser)\b(?! (?:tranquille|seule?)\b)`],
+  ["autre", String.raw`\b(?:mal|peine|difficultes?|pas) (?:(?:a|pour) )?(?:me retenir (?:de |d ))?(?:faire (?:du )?pipi|uriner|pisser)\b`, "vessie"],
+  ["autre", String.raw`\b(?:pipi|pissee?|pisse|urinee?|caca) dessus\b|\b(?:pipi|pisse|urine) sans (?:(?:le|la|m en|me|rien) )*(?:sentir|rendre compte|controler|apercevoir)\b`, "dessus"],
+  ["autre", String.raw`\bincontinen\w*\b|\bfuites? (?:urinaires?|d urine|de pipi)\b|\bperds (?:mes urines|de l urine|du pipi)\b`, "fuite"],
+  // Un bras, une main, une jambe qui ne répond plus d'un coup ; la vue d'un œil perdue
+  ["autre", String.raw`\b(?:arrive|arrivais|arrivait|peux|pouvais|peut) (?:(?:presque|meme|carrement|vraiment) )*(?:plus|pas) (?:a )?(?:bouger|lever|soulever|fermer|serrer|utiliser|sentir) (?:(?:la|ma|le|mon|mes|les) )?(?:bras|mains?|doigts|jambe|pied)\b`, "membre"],
+  ["autre", String.raw`\b(?:bras|main|jambe) (?:(?:droite?|gauche|qui|ne|n) )*(?:repond|bouge|obeit|fonctionne|serre|marche) (?:plus|pas)\b|\b(?:bras|main|jambe) (?:(?:droite?|gauche|qui|est|etait|devenue?|toute?|tres|super|d un (?:seul )?coup) )*(?:paralys\w*|mou|molle|inerte|sans force)\b`, "membre"],
+  ["autre", String.raw`\b(?:plus|perdu|perds) (?:(?:de|la|toute|ma|aucune) )*force (?:dans |de |du )(?:(?:le|mon|la|ma|une?|l) )?(?:bras|main|cote (?:droit|gauche))\b`, "membre"],
+  ["autre", String.raw`\b(?:vois|voyais) (?:presque )?plus (?:rien |grand chose )?(?:de|avec|d) (?:(?:l|une?|mon|seul) )*oeil\b|\bperdu la vue\b`],
+  // Voir double depuis ce matin, ou d'un coup : pas un simple vertige
+  ["autre", String.raw`\b(?:vois|voyais|voit) (?:(?:tout|flou et|en) )?double\b(?! (?:dose|part|page|ration)\b)`, "double"],
   // Mollet ou jambe (un seul côté) rouge, chaud, gonflé : signes de phlébite
+  ["autre", String.raw`\b(?:mollet|jambe|cuisse) (?:\w+ ){0,3}?(?:double de volume|enflee?|gonflee?)(?: (?:\w+ ){0,5}?(?:rouge|chaude?|dure?|brulante?|douloureu\w*))\b`],
   ["autre", String.raw`\b(?:mollet|jambe|cuisse)\b(?: \w+){0,4}? (?:rouge|chaude?|gonflee?)\b(?: (?:et|tres|super|hyper|tout|toute|un peu|vraiment))* (?:rouge|chaude?|gonflee?)\b`],
   // Choc à la tête suivi d'un signe, nuque raide et fièvre, gorge ou langue qui gonfle, trop de médicaments, grossesse
-  ["autre", String.raw`\b(?:cogn\w*|tap\w*|choc|coup|tombe\w*|chute)(?: (?:me|la|ma|le|mon|sur|a|au|contre|dans|de|du|violent|fort|bien|un|peu|grave|en|barre))* (?:tete|crane)\b(?= (?:\w+ ){0,9}(?:vomi\w*|vertiges?|nausee\w*|tourne|flou|double|sonnee?|connaissance|somnolen\w*)\b)`],
+  ["autre", String.raw`\b(?:cogn\w*|tap\w*|choc|coup|tombe\w*|chute)(?: (?:me|la|ma|le|mon|sur|a|au|contre|dans|de|du|violent|fort|bien|un|peu|grave|en|barre))* (?:tete|crane)\b(?= (?:\w+ ){0,9}(?:vomi\w*|vertiges?|nausee\w*|tourne|flou|double|sonnee?|connaissance|somnolen\w*|envie de dormir|dors tout le temps|m endors(?: tout le temps| partout)?|confus\w*|souviens (?:plus|pas)|rappelle (?:plus|pas))\b)`],
   ["autre", String.raw`\b(?:nuque|cou) raide\b(?= (?:\w+ ){0,6}(?:fievre|39|40|41)\b)|\bfievre (?:\w+ ){0,6}(?:nuque|cou) raide\b`],
+  ["autre", String.raw`\b(?:fievre|39|40|41)\b`, "meninge"],
+  ["autre", String.raw`\b(?:cherche|cherchais|trouve plus|trouvais plus|perds|arrive (?:plus|pas) a trouver) mes mots\b(?! (?:pour|afin)\b)|\bmots (?:(?:ne|n|me|qui) )*(?:viennent|venaient|sortent|sortaient) (?:plus|pas)\b|\bparle (?:(?:tout|toute|tres|un peu|carrement) )*(?:de travers|bizarre\w*|comme (?:si j etais )?bourree?)\b`, "parole"],
+  ["autre", String.raw`\b(?:bras|main|doigts|jambe|visage|joue|bouche|cote (?:droit|gauche)) (?:(?:droite?s?|gauches?|qui|est|sont|etait|toute?s?|tous|tres|un peu|completement|super|comme|a moitie|s|se|m|a|ont|devenue?s?|devient|deviennent) )*(?:engourdi\w*|insensibles?|paralys\w*|endormi\w*)\b`, "engourdi"],
+  // Un pied ou une main froid et bleu (ou blanc) après un choc : le sang ne passe plus
+  ["autre", String.raw`\b(?:pieds?|mains?|orteils?|doigts?|jambe|bras)\b (?:(?:droite?s?|gauches?|qui|est|sont|devenue?s?|devient|deviennent|tout|toute|tous|toutes|tres|super|un|peu|completement|et|a|la|le|en|bas|bout|du|des) )*(?:(?:froide?s?|glacee?s?|gelee?s?) (?:(?:et|tout|toute|tous|toutes|tres|un|peu|presque) )*(?:bleue?s?|bleute\w*|blanc|blancs|blanches?|violet\w*|marbre\w*)|(?:bleue?s?|bleute\w*|blanc|blancs|blanches?|violet\w*|marbre\w*) (?:(?:et|tout|toute|tous|toutes|tres|un|peu) )*(?:froide?s?|glacee?s?|gelee?s?))\b`, "froid"],
+  // Un ventre dur « comme du bois », ou dur avec de la fièvre ou des vomissements
+  ["autre", String.raw`\bventre (?:(?:il|est|etait|devenu|devient|qui|tout|tres|super|hyper|un peu|completement|reste|gonfle|et) )*(?:dur|rigide|contracte)\b`, "ventre"],
   ["autre", String.raw`\b(?:gorge|langue|levres?) (?:(?:qui|a|s est|toute|est|etait|tres|un peu|super|completement) )*(?:gonfl|enfl)\w*\b`],
   ["autre", String.raw`\b(?:pris|avale|ingere|prends) (?:\w+ ){0,2}(?:trop de|plein de|toute (?:la|une|ma) (?:boite|plaquette)(?: de| d)?|une (?:boite|plaquette) (?:entiere )?(?:de|d)) (?:\w+ ){0,2}(?:medocs?|medicaments?|comprimes?|cachets?|somniferes?|dolipranes?|paracetamol|anxiolytiques?|antidepresseurs?)\b|\b(?:overdose|surdose)\b`],
   ["autre", String.raw`\bperdu les eaux\b|\bpoche des eaux\b|\b(?:enceinte|grossesse) (?:\w+ ){0,8}(?:saign\w*|perds du sang|contractions?)\b|\b(?:saign\w*|perds du sang|contractions?) (?:\w+ ){0,8}(?:enceinte|grossesse)\b`],
@@ -350,7 +414,7 @@ export const CONTEXT = Object.freeze({
   /** Rien n'est arrivé : condition, peur, précaution, question générale. */
   maybe: String.raw`(?:(?<!(?:comme|meme|si|mais|grave|normal|inquietant|dangereux) )(?<!(?:sais|savais|savoir|demande|demandais|dire|dis|dites|voir)(?: \w+){0,2} )(?<!\b(?:je peux|puis je|je viens|je maintiens|je garde|je fais|on fait)(?: (?!(?:quoi|comment|arreter|stopper)\b)\w+){0,6} )\bsi (?:jamais |un jour |par hasard )*(?:je|j|on|ca|tu|c|il|elle|mon|ma|la|le|les|une?|des|quelqu un|douleurs?|mal)|\ben cas (?:de|d|du)|\bau cas ou(?: je| j)?|\b(?:pour|histoire de) (?:pas|ne pas|eviter|ne jamais)(?: de| d)?|\b(?:evit|empech)\w*(?: de| d| les?| un| une)?|\b(?:prevenir|previent)(?: les?| un)?|\brisqu\w*(?: de| d| une?)?|\bsans risque(?: de| d)?|\b(?:peur|crainte|angoisse|hantise|phobie|trouille|flippe|stress\w*|redoute|crains) (?:(?:de|d|des|du)\b(?! avoir (?:fait|eu))|que\b(?! (?:ce|ca|c)\b))|\b(?:signes?|symptomes?|(?<!\ba )causes?) (?:de|d|du|des)|\bc est quoi|\bqu est ce qu \w+|\ba partir de (?:quand|combien)|\bdifference entre|\bcomment (?:on )?(?:sait|savoir|reconnait|reconnaitre|eviter|gerer|reagir)(?: \w+)?|\b(?:peut|peuvent|pourrait|pourraient|susceptible de) (?:donner|provoquer|causer|entrainer|declencher|faire|avoir|arriver|creer)|\b(?:que|quoi) faire|\battention aux?|\b(?:pas|aucune) envie (?:de|d)|\bimagin\w*)(?: (?!(?:je|j|ca|mais|puis|alors)\b)\w+){0,5} $`,
   /** « Je veux pas faire un malaise devant tout le monde » : une crainte, pas une négation (« refaire » : il y en a eu un). */
-  wish: String.raw`\b(?:veux|voudrais|voulais|aimerais|faudrait|surtout|espere|esperais|esperant) (?:(?:surtout|vraiment|trop|carrement|que|je|vais|ne) )*pas (?:(?:que|je|j|faire|fasse|avoir|aie|encore|un|une|des|de|d|la|me|m|tomber|risquer|finir) )*$`,
+  wish: String.raw`\b(?:voudrais|aimerais|veux|voulais|objectif|but|reve|rever(?:ais)?) (?:(?:c est|est|serait|de|d) )*(?:ne )?(?:plus|moins) (?:(?:etre|avoir|me|m|sentir|jamais|autant|si|aussi|trop) )*$|\b(?:veux|voudrais|voulais|aimerais|faudrait|surtout|espere|esperais|esperant) (?:(?:surtout|vraiment|trop|carrement|que|je|vais|ne) )*pas (?:(?:que|je|j|faire|fasse|avoir|aie|encore|un|une|des|de|d|la|me|m|tomber|risquer|finir) )*$`,
   /** « Un malaise, c'est quoi ? » : la question porte sur le mot. */
   maybeAfter: String.raw`^[ ,.]*(?:vagal )?(?:c est quoi|ca veut dire quoi|que faire|quoi faire|c est dangereux)\b`,
   /** « Je ne me suis pas évanouie, mais presque ». */
@@ -364,7 +428,7 @@ export const CONTEXT = Object.freeze({
   /** « J'ai eu peur de faire un malaise » : c'est passé près. */
   nearly: String.raw`\beu (?:(?:tres|super|vraiment|trop|un peu|tellement|si) )*(?:peur|trouille) (?:de|d)(?: \w+){0,3} $`,
   /** Quelqu'un d'autre, juste avant le signe, sans « je » entre les deux. */
-  someone: String.raw`(?:\b(?:le|la|mon|ma|les|notre|nos) (?:petite?s?|grande?s?|derniere?|aine|ainee|cadette?)(?= (?:a|ont|est|s|avait|etait|fait|refait)\b)|\b(?:ma|mon|mes|sa|son|ses|notre|nos|une?|la|le|les|cette|ce|deux|des|ton|ta|tes|votre)(?: (?:belle|beau|grand|grande|petite?|meilleure?|vieille|vieux|jeune|ex|pauvre))* (?:mere|pere|maman|papa|parents?|soeurs?|freres?|mari|femme|copain|copine|conjointe?|compagnon|compagne|cheri|cherie|fils|filles?|bebe|enfants?|gosses?|gamine?s?|amie?s?|potes?|collegues?|voisine?s?|oncle|tante|cousine?s?|neveu|niece|tonton|tata|mamie|papi|papy|mamy|chef|cheffe|patronn?e?|chiens?|chienne|chat|chatte|dame|monsieur|mec|gars|type|homme|personne|cliente?s?|patiente?s?|residente?s?|eleves?|gens|coloc|colocataire|binome|partenaire|prof|nounou|jumeau|jumelle|ado|chouchou)|\b(?:maman|papa|mamie|papi|papy|mamy|tonton|tata|quelqu un|il|elle|ils|elles|celui ci|celle ci))(?: (?:a|ont|avait|avaient|est|sont|etait|etaient|s|se|qui|fait|faire|refait|eu|eut|fit|vient|viennent|venait|de|d|un|une|des|du|le|la|les|l|au|aux|gros|grosse|petit|petite|tres|vraiment|encore|aussi|hier|soir|matin|ce|cette|nuit|semaine|derniere|dernier|apres|midi|aujourd|hui|toute|tout|failli|risque|souvent|regulierement|deja|vu|vue|pris|prise|plein|pendant|sa|son|ses|travail|boulot|salle|gym|sport|club|bureau|classe|yoga|danse|cote|face|beaucoup|sent|sentie?|sentait|malade|recemment|soudain|coup|grave|gravement|hospitalisee?|hopital|urgences|cause|mort|morte|decedee?|morts|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|il|y|jours?|ans?|mois|\d+|deux|trois|en|bien|mal|pas|souffre|souffrait|suite|parti|partie|vomi|puis|ensuite|et(?= (?:a|ont|est|s|avait|etait|puis|ensuite|fait)\b)))* ?$`,
+  someone: String.raw`(?:\b(?:le|la|mon|ma|les|notre|nos) (?:petite?s?|grande?s?|derniere?|aine|ainee|cadette?)(?= (?:a|ont|est|s|avait|etait|fait|refait)\b)|\b(?:ma|mon|mes|sa|son|ses|notre|nos|une?|la|le|les|cette|ce|deux|des|ton|ta|tes|votre)(?: (?:belle|beau|grand|grande|petite?|meilleure?|vieille|vieux|jeune|ex|pauvre))* (?:mere|pere|maman|papa|parents?|soeurs?|freres?|mari|femme|copain|copine|conjointe?|compagnon|compagne|cheri|cherie|fils|filles?|bebe|enfants?|gosses?|gamine?s?|amie?s?|potes?|collegues?|voisine?s?|oncle|tante|cousine?s?|neveu|niece|tonton|tata|mamie|papi|papy|mamy|chef|cheffe|patronn?e?|chiens?|chienne|chat|chatte|dame|monsieur|mec|gars|type|homme|personne|cliente?s?|patiente?s?|residente?s?|eleves?|gens|coloc|colocataire|binome|partenaire|prof|nounou|jumeau|jumelle|ado|chouchou)|\b(?:maman|papa|mamie|papi|papy|mamy|tonton|tata|quelqu un|il(?! y (?:a|en a|avait)\b)|elle|ils|elles|celui ci|celle ci))(?: (?:a|ont|avait|avaient|est|sont|etait|etaient|s|se|qui|fait|faire|refait|eu|eut|fit|vient|viennent|venait|de|d|un|une|des|du|le|la|les|l|au|aux|gros|grosse|petit|petite|tres|vraiment|encore|aussi|hier|soir|matin|ce|cette|nuit|semaine|derniere|dernier|apres|midi|aujourd|hui|toute|tout|failli|risque|souvent|regulierement|deja|vu|vue|pris|prise|plein|pendant|sa|son|ses|travail|boulot|salle|gym|sport|club|bureau|classe|yoga|danse|cote|face|beaucoup|sent|sentie?|sentait|malade|recemment|soudain|coup|grave|gravement|hospitalisee?|hopital|urgences|cause|mort|morte|decedee?|morts|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|il|y|jours?|ans?|mois|\d+|deux|trois|en|bien|mal|pas|souffre|souffrait|suite|parti|partie|vomi|puis|ensuite|et(?= (?:a|ont|est|s|avait|etait|puis|ensuite|fait)\b)))* ?$`,
   /** « Mon père est mort d'une crise cardiaque » : un deuil, pas une urgence. */
   grief: String.raw`\b(?:morte?s?|deced\w*|deces|perdu (?:ma|mon|un|une)|enterre\w*|obseques|nous a quittes?)\b`,
   /** « La brassière me serre » : une chose serre, pas la poitrine. */
@@ -381,6 +445,33 @@ export const CONTEXT = Object.freeze({
   usual: String.raw`\b(?:c|ces|c est|est ce) (?:\w+ )?normal\b|\bnormal (?:que?|d\w*|si)\b|\b(?:c|ces|c est|est ce) (?:\w+ )?(?:grave|dangereux|mauvais) (?:que?|d\w*|si)\b`,
   pecs: String.raw`\b(?:pompes?|push ?ups?|developpes?|bench|ecartes?|dips|pec deck|butterfly|flys?|pullover|etir\w*|pecs?|pectoraux|muscu\w*|courbatur\w*)\b`,
   soft: String.raw`\b(?:tir\w*|brul\w*|piqu\w*|appu\w*|chauff\w*|lanc\w*)`,
+  /** Un mal de dos, ou une douleur qui descend : une jambe qui ne répond plus n'est plus la fatigue. */
+  back: String.raw`\b(?:mal|maux|douleurs?|genes?|bloqu\w*|coinc\w*|lanc\w*|tir(?:e|ait|aille\w*)|brul\w*|decharges?|elanc\w*|pete\w*|nique) (?:\w+ ){0,5}?(?:dos|lombaires?|reins|colonne|coccyx)\b|\b(?:dos|lombaires?|reins|colonne|coccyx) (?:\w+ ){0,4}?(?:mal|bloqu\w*|coinc\w*|lanc\w*|tir(?:e|ait|aille\w*)|brul\w*|douloureu\w*|raide|pete|nique|en (?:vrac|compote|miettes))\b|\b(?:lombalgie|lumbago|sciatique|hernie|vertebr\w*)\b|\b(?:descend|descendait|irradi\w*|lance|lancait|part|partait|court|decharge\w*) (?:\w+ ){0,4}?(?:dans|jusqu\w*|le long|sur|vers) (?:\w+ ){0,3}?(?:jambes?|fesses?|cuisses?|pieds?|mollets?)\b`,
+  /** Une chute : jamais « tombée de fatigue » ni « tombée sur ta vidéo ». */
+  fell: String.raw`\b(?:suis|ai|es|etais) tombee?\b(?! (?:de (?:fatigue|sommeil|haut)|enceinte|amoureu\w*|malade|sur (?:une?|ta|ton|cette|l|la) (?:video|photo|appli\w*|article|site))\b)|\b(?:chute|accident)\b(?! de (?:poids|tension|cheveux))`,
+  /** Un déficit ancien, connu, suivi. */
+  old: String.raw`\bdepuis (?:\w+ ){0,2}(?:ans?|annees?|mois|toujours|enfance|naissance)\b|\bdepuis (?:mon|l|une|cette|ma) (?:operation|accident|avc|accouchement|hernie)\b|\b(?:operee?|operation) (?:\w+ ){0,2}(?:en|il y a|du|de la|l an|dos|hernie)\b|\b(?:en|depuis) (?:19|20)\d\d\b|\b(?:sequelles?|de naissance|sclerose|polio|neuropathie)\b`,
+  /** Un mal de tête, dit. */
+  head: String.raw`\b(?:mal|maux|douleurs?) (?:\w+ ){0,2}?(?:tete|crane)\b|\b(?:tete|crane) (?:\w+ ){0,3}?(?:mal|explos\w*|eclat\w*|douloureu\w*)\b|\b(?:migraines?|cephalees?)\b`,
+  /** Une douleur du haut du corps qui peut venir du cœur : entre les omoplates, l'épaule, la mâchoire, la nuque. */
+  high: String.raw`\b(?:mal|douleurs?|genes?|brul\w*|point|serr\w*) (?:\w+ ){0,5}?(?:omoplates?|dos|epaules?|machoire|nuque|cou)\b|\b(?:omoplates?|dos|epaules?|machoire|nuque|cou) (?:\w+ ){0,4}?(?:mal|brul\w*|serr\w*|douloureu\w*)\b`,
+  leg: String.raw`\b(?:jambes?|pieds?|cuisses?|fesses?|mollets?|orteils?)\b`,
+  /** Une séance, des courbatures : « je sens plus mes jambes après les squats ». */
+  sore: String.raw`\b(?:courbatur\w*|leg ?day|jour de jambes|tractions?|curls?|biceps|triceps|halteres?|barre|developpes?|rire|rigol\w*)\b`,
+  /** Depuis quand, ou d'un coup. */
+  since: String.raw`\bdepuis\b|\b(?:d un (?:seul )?coup|soudain\w*|tout a coup|brutal\w*|au reveil|ce matin|cette nuit|en me (?:levant|reveillant))\b`,
+  /** À l'instant ou d'un coup : jamais « depuis des semaines ». */
+  fresh: String.raw`\b(?:d un (?:seul )?coup|soudain\w*|tout a coup|brutal\w*|au reveil|en me (?:levant|reveillant)|depuis (?:ce (?:matin|soir|midi)|tout a l heure|cette nuit|(?:\d+|une|deux|trois|dix|vingt|trente) ?(?:min|mn|minutes?|h|heures?)))\b`,
+  /** Le visage, la parole, un côté du corps : avec un bras ou une jambe, c'est plus que de la fatigue. */
+  stroke: String.raw`\b(?:bouche|visage|levres?|joue|parler|parle|articuler|parole|mots|moitie du (?:corps|visage)|(?:un seul|tout le|tout un|d un) cote|avc)\b`,
+  /** Une douleur ou un choc : le bras qui ne se lève plus est une blessure, à noter comme une douleur. */
+  hurt: String.raw`\b(?:mal|douleurs?|douloureu\w*|coince\w*|bloque\w*|tendin\w*|courbatur\w*|epaules?|tombee?|chute|platre\w*|operee?|entorse|casse\w*|cogn\w*|claqu\w*|dechir\w*)\b`,
+  /** Une fuite qui a sa raison : un saut, un fou rire, une grossesse. */
+  leak: String.raw`\b(?:rire|rigol\w*|fou rire|saut\w*|corde|trampoline|eternu\w*|touss\w*|cour(?:s|ir|ant|u)|accouch\w*|enceinte|grossesse|bebe|burpees|jumping|jacks|perinee)\b`,
+  /** Ce qui colore les urines sans danger. */
+  dyed: String.raw`\b(?:betteraves?|mures?|myrtilles?|colorants?|vitamines?|medicaments?|medocs?|antibio\w*|regles)\b`,
+  /** Le dentiste, un visage amaigri. */
+  dentist: String.raw`\b(?:dentiste|dents?|anesthesi\w*|carie|botox|maigri|perdu (?:du poids|\d+ ?(?:kg|kilos?))|rides?)\b`,
   height: String.raw`\b(?:hauteurs?|machines? hautes?|trop haute?|tabouret|escabeau|mezzanine|escalade|echelle|balcon|falaise|telesiege|pont|via ferrata|accrobranche|grande roue|(?<!dans le )vide)\b`,
   /** « La poitrine lourde avant mes règles ». */
   cycle: String.raw`\b(?:regles|cycle|spm|syndrome premenstruel|ovul\w*|pilule|enceinte|grossesse|allait\w*|seins?|soutien ?gorge|brassieres?)\b`,
@@ -484,6 +575,7 @@ function readText(text: string): Read {
     .replace(/^[ ,.]+|[ ,.]+$/g, "")
     .replace(/[a-z0-9]+/g, w => c.words.get(w) || w);
   for (const [re, to] of c.joins) m = m.replace(re, to);
+  m = m.replace(/[a-z0-9]+/g, w => c.words.get(w) || w); // « jariv » : le mot n'apparaît qu'une fois l'élision dépliée
   m = m.replace(c.idioms, s => "_".repeat(s.length));
   return { flat: m.replace(/[,.]/g, " "), marks: m };
 }
@@ -493,13 +585,16 @@ const CUT_BEFORE = /^.*\b(?:par contre|mais|sauf|sinon|en revanche|cependant|tou
 const CUT_AFTER = /\b(?:sinon|a part ca|pour le reste|le reste)\b.*$/;
 
 /** La phrase autour d'un signe (de fin de phrase à fin de phrase) ; `own` : sans ce qui parle d'autre chose. */
-function sentence(t: Read, at: number, end: number): { from: number; before: string; marked: string; after: string; all: string } {
+function sentence(t: Read, at: number, end: number): { from: number; before: string; own: string; marked: string; after: string; all: string } {
   const from = at > 0 ? t.marks.lastIndexOf(".", at - 1) + 1 : 0;
   const to = t.marks.indexOf(".", end);
   return { from, before: t.flat.slice(Math.max(from, at - 160), at),
     own: t.flat.slice(from, at).replace(CUT_BEFORE, "") + t.flat.slice(at, to < 0 ? undefined : to).replace(CUT_AFTER, ""), marked: t.marks.slice(Math.max(from, at - 160), at),
     after: t.marks.slice(end, to < 0 ? undefined : to).slice(0, 120), all: t.flat.slice(from, to < 0 ? undefined : to) };
 }
+
+/** Ce qui suit « être là » quand « là » n'est ni « la » (« la dernière »), ni un rendez-vous (« là à 6 h »). */
+const HERE = /^(?: ?(?:$|[.,])| (?:et|mais|car|parce|puisque|c|ca|je|j|tout|du tout|pour (?:personne|rien|eux|vous|toi|mes|ma|mon)|demain(?! (?:matin|soir|midi|a))|sur (?:terre|cette terre)|dans ce monde|a (?:souffrir|subir|me)|merci|aide\w*|papa|maman|jamais|moi|personne|vraiment)\b)/;
 
 /** Vite ou fort, juste après « mon cœur bat ». */
 const FAST = /^(?: (?:tres|trop|super|hyper|vraiment|beaucoup|tellement|si|aussi|plus|encore|bien|un|peu|assez|grave|mega|ultra|de|en|et|anormalement|toujours|vachement|drolement|meme))*(?: (?:vite|fort|rapidement|rapide|la chamade)| a (?:cent|mille|fond|toute \w+|tout rompre|plein \w+|\d{2,4})| comme (?:un|une) \w+| dans (?:ma|la|mes|les) (?:gorge|tete|oreilles|tempes|poitrine))\b/;
@@ -541,6 +636,61 @@ function weigh(rule: string, level: Sign["level"], t: Read, at: number, end: num
   if (rule === "air") return !resting && c.effort.test(s.all) ? "doute" : level;
   if (rule === "reprise") return resting ? "grave" : level;
   if (rule === "cycle") return c.cycle.test(t.flat) ? null : level;
+  if (rule === "la") return HERE.test(t.marks.slice(end, end + 60)) ? level : null;
+  if (rule === "urine") return c.dyed.test(t.flat) ? null : level;
+  if (rule === "fonce") return c.dyed.test(t.flat) ? null : c.sore.test(t.flat) || (c.effort.test(t.flat) && !/\bcotes?\b/.test(t.flat)) || /\bmal (?:aux?|a la|partout|dans)\b/.test(t.flat) ? level : "doute";
+  if (rule === "visage") return c.dentist.test(t.flat) ? null : level;
+  // Un déficit ancien et suivi (« opérée en 2019, plus de sensation dans le pied ») : à dire à un médecin, pas au 15.
+  if (/^(?:dos|force|lache|membre|engourdi|vessie|dessus|fuite)$/.test(rule) && c.old.test(t.flat) && !c.fresh.test(t.flat) && !/\b(?:empire\w*|aggrav\w*|de pire en pire|de plus en plus|pire qu\w*|maintenant)\b/.test(t.flat)) return "doute";
+  // Ça serre jusque dans le bras : avec le haut du dos, l'épaule ou la mâchoire. Pendant ou après des tractions : un doute.
+  if (rule === "rayonne") {
+    if (c.thing.test(s.before) || /\b(?:pull|manche|manchon|brassard|bandage|strap\w*|tensiometre|montre|dents?)\b/.test(s.all) || !c.high.test(t.flat)) return null;
+    // « Je serre les bras », « faut serrer le bras ? » : un geste, pas une douleur.
+    if (/^\w+er\b/.test(said) || /\b(?:je|tu|on|faut|bien|en|dois|doit) (?:(?:me|m|te|trop|bien|pas|les|mes) )*$/.test(s.before)) return null;
+    return c.sore.test(t.flat) || c.effort.test(t.flat) || c.pecs.test(t.flat) ? "doute" : level;
+  }
+  // Mal de tête avec la parole, un bras ou un côté du visage qui ne suit plus : le 15. Sans la tête : le bras seul est lu plus haut.
+  if (rule === "parole" || rule === "engourdi") {
+    if (!c.head.test(t.flat) || c.dentist.test(t.flat) || /\b(?:dors|dormi|dormais|couchee?|appuyee?) (?:\w+ ){0,2}dessus\b/.test(t.flat)) return null;
+    return level;
+  }
+  // Fièvre avec la nuque qui fait mal, ou avec un mal de tête que la lumière réveille. « Partout » : une grippe, un doute.
+  if (rule === "meninge") {
+    const neck = /\b(?:mal|douleurs?|raide|bloque\w*|coince\w*) (?:\w+ ){0,3}?nuque\b|\bnuque (?:\w+ ){0,3}?(?:mal|raide|bloquee?|coincee?|douloureuse)\b|\b(?:plier|bouger|tourner|baisser) (?:la |ma |le |mon )?(?:nuque|cou|tete)\b/.test(t.flat);
+    if (!/fievre/.test(said) && !/\bfievre|degres\b/.test(t.flat.slice(Math.max(0, at - 40), end + 20))) return null;
+    if (!neck && !(c.head.test(t.flat) && /\blumiere\b/.test(t.flat))) return null;
+    return /\b(?:partout|grippe|covid|courbatur\w*|rhume|angine)\b/.test(t.flat) ? "doute" : level;
+  }
+  if (rule === "froid") {
+    if (/\b(?:hiver|neige|ski|natation|piscine|nag\w*|mer|lac|fait froid|froid dehors|dehors|glacons?|glace|poche de froid|bain froid|cryo\w*|raynaud)\b/.test(t.flat.replace(t.flat.slice(at, end), " "))) return null;
+    return c.fell.test(t.flat) || c.hurt.test(t.flat) ? level : null;
+  }
+  if (rule === "ventre") {
+    if (c.sore.test(t.flat) || /\b(?:gainage|abdos|abdominaux|crunch\w*)\b/.test(t.flat)) return null;
+    if (/^ (?:\w+ )?(?:comme|pareil)\b/.test(s.after) || /\b(?:fievre|vomi\w*)\b/.test(t.flat)) return /\b(?:mal|douleurs?|horrible\w*|atroce\w*|fievre|vomi\w*|insupportable\w*)\b/.test(t.flat) ? level : "doute";
+    return /\b(?:mal|douleurs?|enceinte|grossesse)\b/.test(t.flat) ? "doute" : null;
+  }
+  if (rule === "double") return c.fresh.test(t.flat) || /\bdepuis (?:ce|hier|cette)\b/.test(t.flat) ? level : null; // sinon : tête qui tourne, plus bas
+  // Une jambe qui ne répond plus : le 15 avec un mal de dos, une chute ou une douleur qui descend ; la fatigue d'une séance, rien.
+  if (rule === "lache") return c.back.test(t.flat) ? level : null; // sans le dos : un malaise, lu plus bas
+  if (rule === "dos" || rule === "force") {
+    const worked = c.effort.test(t.flat) || c.after.test(t.flat) || c.sore.test(t.flat);
+    if (rule === "dos" ? c.back.test(t.flat) || c.fell.test(t.flat) : c.back.test(t.flat) && c.leg.test(t.flat) && !worked) return level;
+    if (rule === "force" || worked) return null;
+    return c.stroke.test(t.flat) ? level : c.since.test(t.flat) ? "doute" : null;
+  }
+  if (rule === "vessie" || rule === "dessus" || rule === "fuite") {
+    if (c.back.test(t.flat)) return level;
+    if (rule === "fuite" || c.leak.test(t.flat)) return null;
+    return rule === "dessus" || c.since.test(t.flat) || /\b(?:brul\w*|fievre)\b/.test(t.flat) ? "doute" : null;
+  }
+  if (rule === "membre") {
+    const rest = `${t.flat.slice(0, at)} ${t.flat.slice(end)}`;
+    if (c.stroke.test(rest)) return level;
+    if (c.hurt.test(rest) || c.sore.test(rest) || c.after.test(rest) || c.effort.test(rest)) return null;
+    // « Pas » : un geste qu'on ne sait pas faire (« j'arrive pas à lever la jambe assez haut ») ; « plus » : ce qui marchait.
+    return c.fresh.test(rest) ? level : /\bplus\b|paralys|mou$|molle|inerte|sans force/.test(said) ? "doute" : null;
+  }
   if (rule === "effort") return c.light.test(s.all) || resting || scared || !(c.effort.test(s.all) || c.fine.test(s.own)) ? level : worry ? "effort" : null;
   if (rule === "nez") return c.cold.test(t.flat) ? "doute" : level;
   if (rule === "haut") return c.height.test(t.flat) ? null : level;
@@ -549,7 +699,7 @@ function weigh(rule: string, level: Sign["level"], t: Read, at: number, end: num
   // Soudain et violent, ou soudain en plein effort : le 15 ; l'un des deux : un doute ; sinon, une douleur à noter.
   if (rule === "crane") {
     const hard = c.violent.test(s.all), burst = /\b(?:soudain\w*|brutal\w*|d un (?:seul )?coup|fulgurante?s?|coup de tonnerre)\b/.test(s.all);
-    return /\bde (?:toute )?ma vie\b/.test(s.after) || (burst && (hard || c.effort.test(s.all) || /\ben (?:poussant|soulevant|tirant)\b/.test(s.all))) ? "grave" : burst || hard ? level : null;
+    return /\bde (?:toute )?ma vie\b/.test(s.after) || /\bcoup de tonnerre\b/.test(s.all) || (burst && (hard || c.effort.test(s.all) || /\ben (?:poussant|soulevant|tirant)\b/.test(s.all))) ? "grave" : burst || hard ? level : null;
   }
   if (rule === "moral") return c.moral.test(t.flat) || (c.guilt.test(t.flat) && (!/\b(?:sentai[st]|sentie?s?|etais|pas (?:\w+ )*bien)\b/.test(said) || /^ (?:de|d avoir)\b/.test(s.after))) ? null : level;
   if (rule === "fatigue") return c.tired.test(s.all) ? null : level;
@@ -607,7 +757,10 @@ export function readSigns(text: unknown): Sign | null {
       while ((m = p.re.exec(t.flat)) !== null) {
         const at = m.index, end = at + m[0].length;
         if (p.re.lastIndex === at) p.re.lastIndex++;
-        if (p.kind === "idees_noires") return { level: "grave", kind: p.kind, about: "moi" };
+        if (p.kind === "idees_noires") {
+          if (p.rule && !weigh(p.rule, p.level, t, at, end)) continue;
+          return { level: "grave", kind: p.kind, about: "moi" };
+        }
         const level = p.rule ? weigh(p.rule, p.level, t, at, end) : p.level;
         const about = level && aboutOf(t, at, end, p.level !== "grave");
         // Un proche qui a vomi ou la tête qui tourne : rien à demander à l'élève.

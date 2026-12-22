@@ -10,7 +10,7 @@ import { haptic } from "../../lib/haptics.js";
 import { scrollInto } from "../../lib/scroll.js";
 import * as E from "../../engine/index.js";
 import { ZONES } from "../../domain/zones.js";
-import { healthRead } from "../../ai/health-read.js";
+import { noteRead } from "../../ai/health-read.js";
 import { Button, Chip, TextArea } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { skipSecondTap, useReveal } from "../../ui/reveal.js";
@@ -89,12 +89,12 @@ export const savedRows = (rows, pain) => saidOf(rows, pain).filter(r => r.score 
  * Un signe grave écrit dans un mot nouveau (« j'ai perdu connaissance hier soir »), même sans zone ni intensité : il passe avant
  * tout ce qui manque, et part comme une alerte, pas comme une douleur (P1-1, ELV-02). null sinon.
  * @param {readonly PainRow[]} rows @param {boolean|null} pain
- * @returns {{ zone: string|null, note: string, kind: import("../../ai/safety.js").DangerKind, before: boolean }|null}
+ * @returns {{ zone: string|null, score: number|null, note: string, kind: import("../../ai/safety.js").DangerKind, before: boolean }|null}
  */
 export function graveOf(rows, pain) {
   for (const r of pain ? rows : []) {
-    const note = r.note.trim(), read = r.from !== "avant" && note && note !== r.told ? healthRead(note) : null;
-    if (read && read.kind === "danger") return { zone: r.zone, note, kind: read.danger, before: !!read.before };
+    const note = r.note.trim(), read = r.from !== "avant" && note && note !== r.told ? noteRead(r.zone, note) : null;
+    if (read && read.kind === "danger") return { zone: r.zone, score: r.score, note, kind: read.danger, before: !!read.before };
   }
   return null;
 }
@@ -122,7 +122,7 @@ export function AskRow({ row, onChange }) {
  * grave, comme pour « Poitrine ». @param {{ me: Client, row: PainRow, grave: any }} p
  */
 function NoteSaid({ me, row, grave }) {
-  const note = row.note.trim(), read = healthRead(note);
+  const note = row.note.trim(), read = noteRead(row.zone, note);
   if (!read) return null;
   if (read.kind === "danger") return note !== row.told ? grave : null;
   return html`<div class="sa-said" role="status"><${HealthSaid} key=${read.kind} me=${me} text=${note} read=${read} /></div>`;

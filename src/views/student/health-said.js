@@ -17,7 +17,7 @@ import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { cleanText } from "../../lib/format.js";
 import * as E from "../../engine/index.js";
-import { healthRead, careSaid, worstOf, mustCare, signOf } from "../../ai/health-read.js";
+import { healthRead, noteRead, careSaid, worstOf, worstRead, mustCare, signOf } from "../../ai/health-read.js";
 import { isCareZone } from "../../domain/zones.js";
 import { LS_PREFIX } from "../../config.js";
 import { hash } from "../../lib/rng.js";
@@ -28,6 +28,7 @@ import { coachReceives, coachUnreached, alertLine, alertReachText } from "./coac
 import { ReachButtons } from "./reach-sheet.js";
 import { askWho, raiseSaid, SOLO_ALERT } from "./danger-ask.js";
 import { stopEcho } from "./echo.js";
+import { heardDark } from "./listen.js";
 
 /** @typedef {import("../../ai/health-read.js").HealthRead} HealthRead */
 /** Des mots de l'élève, ce qu'ils disent, et ce à quoi une alerte se rattache. @typedef {{ text: string, read: HealthRead, link: import("./danger-ask.js").AlertLink }} Said */
@@ -48,7 +49,7 @@ export const GENE_WATCH_ANY = `Ce qui doit t'alerter${NB}: la douleur augmente o
 export function sessionSaid(w, clientId, log) {
   const words = log ? E.sessionWords(w, clientId, log) : [];
   const day = log ? Object.values(E.daysOf(w, clientId)).find(d => !!d && Array.isArray(d.sessions) && d.sessions.some(l => l && l.id === log.id)) : null;
-  const hit = worstOf([...words.map(x => x.text), ...E.painWords(day).filter(x => mustCare(healthRead(x)))]);
+  const hit = worstOf([...words.map(x => x.text), ...E.painWords(day).filter(x => mustCare(noteRead(x.zone, x.text)))]);
   if (!log || !hit) return null;
   const msg = words.find(x => x.msgId && x.text === hit.text);
   return { ...hit, link: { logId: log.id, ...(msg ? { msgId: msg.msgId, quoted: true } : {}) } };
@@ -149,6 +150,7 @@ export function useFieldSaid(me) {
     setText(mustCare(r) ? t : "");
     if (!me || !r || r.kind !== "danger") return;
     const w = store.get();
+    if (r.danger === "idees_noires") heardDark(me.id);
     stop(r.danger, "repos", askWho({ me, kind: r.danger, text: t, coach: w.coach ? w.coach.firstName : null, reach: !!w.coach && coachReceives(w) }));
   };
   return { check, card: me && text ? html`<div class="sa-said" role="status"><${HealthSaid} key=${text} me=${me} text=${text} onClose=${() => setText("")} /></div>` : null };
@@ -171,8 +173,7 @@ function SaidCard({ base, me, hits }) {
   const nav = useNav();
   const [, again] = useState(0);
   const idOf = (/** @type {Said} */ h) => saidId(me, h.text, E.todayOf(me, Date.now()));
-  const seen = readIds(), left = hits.filter(h => !seen.includes(idOf(h))), top = worstOf(left.map(h => h.text));
-  const hit = top ? left.find(h => h.text === top.text) : null;
+  const seen = readIds(), left = hits.filter(h => !seen.includes(idOf(h))), hit = worstRead(left);
   if (!hit || (hit.read.kind !== "gene" && !careSaid(hit.read))) return null;
   return html`<div class="sa-said" role="status"><${HealthSaid} key=${hit.text} me=${me} text=${hit.text} read=${hit.read} link=${hit.link} onClose=${() => { markRead(left.map(idOf)); again(n => n + 1); }}
     onPain=${(/** @type {string|null} */ zone) => nav.go(`${base}/forme?douleur=1${zone ? `&zone=${encodeURIComponent(zone)}` : ""}`)} /></div>`;
