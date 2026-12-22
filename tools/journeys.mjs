@@ -9170,6 +9170,273 @@ J("C92", "coach", "Toute sa liste d'un coup : collée telle quelle, les doutes d
   });
 });
 
+J("C93", "coach", "Gérard paie sa prochaine séance en deux fois, 30 € lundi et 25 € mardi : c'est la même séance ; ce qui manque se propose d'abord, et une fois notée plus rien n'est demandé, même le 31 (VC-02)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  const pays = async () => (await moneyOf(t, "gerard")).pays.filter((/** @type {any} */ p) => p.date >= "2026-12-21").map((/** @type {any} */ p) => `${p.date.slice(8)} ${p.amount} ${p.status}`).sort().join(", ");
+  const dossier = async () => { await t.openClient("Gérard"); await t.ficheTab("Dossier"); };
+  await t.step("lundi, 30 € pour sa prochaine séance : 25 € restent à payer avec elle, sans échéance", async () => {
+    await dossier();
+    await t.tap(/^Ajouter un paiement$/);
+    const s = await t.sheetOpen(/Ajouter un paiement/);
+    await t.tap(/^Sa prochaine séance avec toi/, s);
+    await s.getByRole("textbox", { name: "Montant en euros" }).fill("30");
+    await t.see(/Garder 25 € à payer/);
+    await t.tap(/^Ajouter$/, s);
+    await t.toast(/30 € de Gérard : payé aujourd'hui, pour sa prochaine séance\. 25 € restent à payer quand elle sera notée\./);
+    await t.sheetClosed();
+    await t.see(/25 € à recevoir/);
+    await t.see(/1 séance payée d'avance \(30 €\) : 25 € restent à payer, demandés avec elle\./);
+    await t.see(/Séance d'avance \(reste\)\s+25 € · avec sa prochaine séance/);
+    await t.shot("30-sur-55");
+    ok((await pays()) === "21 25 en_attente, 21 30 paye", `paiements : ${await pays()}`);
+  });
+  await t.step("mardi, il apporte le reste : c'est le premier choix, et la séance est payée en entier", async () => {
+    await later(t, "2026-12-22T08:55:00+01:00");
+    await dossier();
+    await t.tap(/^Ajouter un paiement$/);
+    const s = await t.sheetOpen(/Ajouter un paiement/), txt = await textOf(s);
+    ok(/Le reste de la séance d'aujourd'hui[\s\S]*30 € déjà payés d'avance[\s\S]*La séance d'après/.test(txt), `choix proposés : « ${txt.slice(0, 500)} »`);
+    await t.tap(/^Le reste de la séance d'aujourd'hui/, s);
+    await t.shot("le-reste-d-abord");
+    await t.tap(/^Ajouter$/, s);
+    await t.toast(/25 € de Gérard : payé aujourd'hui, pour sa prochaine séance\. Elle est payée en entier\./);
+    await t.sheetClosed();
+    await t.see(/1 séance payée d'avance \(55 €\) : elle ne sera pas redemandée\./);
+    await t.see(/Séance d'avance \(reste\)\s+25 € · mar\. 22 déc\./);
+    ok((await pays()) === "21 30 paye, 22 25 paye", `paiements : ${await pays()}`);
+  });
+  await t.step("10 h 05, la séance se note : rien de plus n'est demandé", async () => {
+    await later(t, "2026-12-22T10:05:00+01:00");
+    await t.openClient("Gérard");
+    await t.tap(/^Séance faite avec moi$/);
+    const s = await t.sheetOpen(/Séance faite avec moi/);
+    await t.see(/55 € déjà payés d'avance : rien de plus n'est demandé\./);
+    await t.tap(/^Noter la séance$/, s);
+    await t.sheetClosed();
+    ok((await pays()) === "22 25 paye, 22 30 paye", `après la séance : ${await pays()}`);
+  });
+  await t.step("le 31 : personne ne réclame rien à Gérard, ni la file, ni sa fiche, ni Activité", async () => {
+    await later(t, "2026-12-31T09:00:00+01:00");
+    await t.go("#/coach");
+    await unfold(t);
+    await t.notSee(/Gérard : \d+ € en retard/, "la file réclame une séance déjà payée");
+    await dossier();
+    await t.notSee(/\d € à recevoir/, "la fiche attend encore de l'argent");
+    await t.tap(/^Activité/);
+    await t.see(/Attendu ce mois/);
+    await t.notSee(/Gérard Blanc[^€]{0,40}\d+ € en retard/, "Activité dit Gérard en retard");
+    const m = await moneyOf(t, "gerard");
+    ok(!m.pays.some((/** @type {any} */ p) => p.status !== "paye"), `encore demandé : ${JSON.stringify(m.pays.filter((/** @type {any} */ p) => p.status !== "paye"))}`);
+  });
+});
+
+J("C94", "coach", "Gérard, 55 € d'avance, puis « Pas encore payé », 20 € reçus, corrigés à 55 puis à 40 € : la feuille dit vrai, une séance ne réclame jamais plus que son prix, et n'est en retard qu'une fois faite (VC-03)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  const pays = async () => (await moneyOf(t, "gerard")).pays.filter((/** @type {any} */ p) => p.date >= "2026-12-21").map((/** @type {any} */ p) => `${p.amount} ${p.status}`).sort().join(", ");
+  const dossier = async () => { await t.openClient("Gérard"); await t.ficheTab("Dossier"); };
+  /** Touche sa ligne payée, et écrit un autre montant. @param {number} from @param {number} to */
+  const correct = async (from, to) => {
+    await t.page.waitForTimeout(700);
+    await t.tap(new RegExp(`^Séance d'avance, ${from} €, payé : corriger ou supprimer`));
+    const s = await t.sheetOpen(/Paiement du/);
+    await s.getByRole("textbox", { name: "Montant en euros" }).fill(String(to));
+    return s;
+  };
+  await t.step("55 € d'avance, puis « Pas encore payé » : demandé avec sa prochaine séance, jamais en retard d'ici là", async () => {
+    await dossier();
+    await t.tap(/^Ajouter un paiement$/);
+    await t.tap(/^Ajouter$/, await t.sheetOpen(/Ajouter un paiement/));
+    await t.toast(/55 € de Gérard : payé aujourd'hui, pour sa prochaine séance\. Elle ne sera pas redemandée\./);
+    await t.sheetClosed();
+    const s = await correct(55, 55);
+    await t.tap(/^Pas encore payé$/, s);
+    await t.see(/Demandé avec sa prochaine séance, jamais en retard d'ici là\./);
+    await t.tap(/^Enregistrer$/, s);
+    await t.sheetClosed();
+    ok((await pays()) === "55 en_attente", `paiements : ${await pays()}`);
+  });
+  await t.step("20 € reçus : il en reste 35, une seule fois", async () => {
+    await t.page.waitForTimeout(700);
+    await t.tap(/^Marquer payé/);
+    const s = await t.sheetOpen(/Marquer payé/);
+    await s.getByRole("textbox", { name: "Montant en euros" }).fill("20");
+    await t.see(/Garder 35 € à payer/);
+    await t.tap(/^Marquer payé$/, s);
+    await t.toast(/20 € de Gérard : payé aujourd'hui, pour sa prochaine séance\. 35 € restent à payer quand elle sera notée\./);
+    await t.sheetClosed();
+    ok((await pays()) === "20 paye, 35 en_attente", `paiements : ${await pays()}`);
+  });
+  await t.step("corrigé à 55 € : « Tout est payé », et c'est vrai sur le même écran", async () => {
+    const s = await correct(20, 55);
+    await t.see(/Tout est payé : les 35 € qui restaient ne sont plus demandés\./);
+    await t.tap(/^Enregistrer$/, s);
+    await t.sheetClosed();
+    await t.see(/1 séance payée d'avance \(55 €\) : elle ne sera pas redemandée\./);
+    await t.notSee(/\d € à recevoir/, "« Tout est payé », et la fiche attend encore de l'argent");
+    await t.shot("tout-est-paye");
+    ok((await pays()) === "55 paye", `paiements : ${await pays()}`);
+  });
+  await t.step("22 €, puis 40 € : un seul reste, 15 €, jamais 33 et 15", async () => {
+    let s = await correct(55, 22);
+    await t.see(/Garder 33 € à payer/);
+    await t.tap(/^Enregistrer$/, s);
+    await t.sheetClosed();
+    s = await correct(22, 40);
+    await t.see(/Garder 15 € à payer/);
+    await t.see(/Il en restait 33 €\. Demandé avec sa prochaine séance\./);
+    await t.shot("garder-15");
+    await t.tap(/^Enregistrer$/, s);
+    await t.sheetClosed();
+    ok((await pays()) === "15 en_attente, 40 paye", `paiements : ${await pays()}`);
+  });
+  await t.step("le 31, séance toujours pas faite : 15 € attendus avec elle, rien en retard", async () => {
+    await later(t, "2026-12-31T09:00:00+01:00");
+    await t.go("#/coach");
+    await unfold(t);
+    await t.notSee(/Gérard : \d+ € en retard/, "en retard avant même que la séance soit faite");
+    await t.tap(/^Activité/);
+    await t.see(t.wide ? /15 € attendus avec sa prochaine séance/ : /Gérard Blanc\s+À la séance · 55 €\s+En attente/);
+  });
+  await t.step("séance notée le 31 : dix jours après, 15 € en retard, et le rappel ne finit jamais par deux points", async () => {
+    await engineDo(t, "Séance notée", `return E.logSessionForClient(w, { clientId: "gerard", rpe: 6 }, now);`);
+    ok((await pays()) === "15 en_attente, 40 paye", `après la séance : ${await pays()}`);
+    await later(t, "2027-01-10T09:00:00+01:00");
+    await t.go("#/coach");
+    await unfold(t);
+    await writeFor(t, /Gérard : 15 € en retard de 10 jours/, /^Relancer$/);
+    const said = await t.page.evaluate(() => [...document.querySelectorAll("textarea")].map(a => a.value).filter(Boolean).join("\n").replace(/[\u00a0\u202f]/g, " "));
+    ok(/15 €/.test(said) && !/\.\.(?!\.)/.test(said), `le rappel : « ${said.slice(0, 300)} »`);
+  });
+});
+
+J("C95", "coach", "Sophie, forfait payé à 8 sur 10, passée « À la séance » par erreur : ses 2 séances restent écrites sur sa fiche, « Reprendre son forfait » retrouve le compte, et rien n'est redemandé (VC-09)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  const m0 = await moneyOf(t, "sophie"), dossier = async () => { await t.openClient("Sophie"); await t.ficheTab("Dossier"); };
+  ok(m0.used === 8 && m0.total === 10, `la démo a changé : ${m0.used} sur ${m0.total}`);
+  await t.step("quitter le forfait : la feuille dit ce qui est payé et pas fait, et qu'il reste gardé", async () => {
+    await dossier();
+    await t.tap(/^Formule et tarif$/);
+    const s = await t.sheetOpen(/Formule et tarif de Sophie/);
+    await t.tap(/^À la séance$/, s);
+    await s.getByRole("textbox", { name: /Prix par séance/ }).fill("55");
+    await t.see(/Déjà payé, pas encore fait : 2 séances de son forfait \(96 €\)\./);
+    await t.see(/Son forfait reste gardé sur sa fiche : tu pourras le reprendre là où il en est\./);
+    await t.shot("quitter-son-forfait");
+    await t.tap(/^Enregistrer$/, s);
+    await t.toast(/Formule de Sophie : 55 € la séance\./);
+    await t.sheetClosed();
+  });
+  await t.step("le lendemain, app rouverte : les 96 € sont toujours écrits, avec les deux gestes", async () => {
+    await later(t, "2026-12-22T09:00:00+01:00");
+    await dossier();
+    await t.see(/Déjà payé, pas encore fait : 2 séances de son forfait \(96 €\)\. Sa formule n'en tient pas compte : c'est à voir avec Sophie\./);
+    await t.btn(/^C'est réglé$/).waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("« C'est réglé » absent"); });
+    await t.shot("96-euros-ecrits");
+  });
+  await t.step("« Reprendre son forfait » : 8 sur 10, il en reste 2, rien n'est redemandé", async () => {
+    await t.tap(/^Reprendre son forfait$/);
+    const s = await t.sheetOpen(/Formule et tarif de Sophie/);
+    await t.see(/8 séances décomptées sur 10, déjà payé\./);
+    await t.see(/Ça donnera : 8 séances décomptées sur 10, il en restera 2\. Rien n'est redemandé\./);
+    await t.shot("reprendre-son-forfait");
+    await t.tap(/^Enregistrer$/, s);
+    await t.sheetClosed();
+    const m = await moneyOf(t, "sophie");
+    ok(m.used === m0.used && m.total === m0.total && JSON.stringify(m.pays) === JSON.stringify(m0.pays), `repris : ${m.used} sur ${m.total}, ${JSON.stringify(m.pays.slice(-2))}`);
+    await t.see(/8 sur 10/);
+    await t.notSee(/\d € à recevoir|Déjà payé, pas encore fait/, "un forfait déjà payé est redemandé, ou la phrase reste après la reprise");
+  });
+  await t.step("« Annuler » : de nouveau à la séance, les 96 € toujours écrits", async () => {
+    await t.undoToast(/Formule de Sophie : forfait repris, 8 séances décomptées sur 10\./);
+    await t.see(/Déjà payé, pas encore fait : 2 séances de son forfait \(96 €\)/);
+  });
+});
+
+J("C96", "coach", "Mehdi, forfait à 3 sur 10, passé au mois par erreur : le lendemain, reprendre son forfait propose de ne plus demander les 150 €, et plus rien n'est à recevoir (VC-09)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  const m0 = await moneyOf(t, "mehdi"), dossier = async () => { await t.openClient("Mehdi"); await t.ficheTab("Dossier"); };
+  ok(m0.used === 3 && m0.total === 10 && !m0.pays.some((/** @type {any} */ p) => p.status !== "paye"), `la démo a changé : ${m0.used} sur ${m0.total}`);
+  await t.step("« Mensuel » par erreur : 150 € demandés tout de suite", async () => {
+    await dossier();
+    await t.tap(/^Formule et tarif$/);
+    const s = await t.sheetOpen(/Formule et tarif de Mehdi/);
+    await t.tap(/^Mensuel$/, s);
+    await s.getByRole("textbox", { name: /Prix par mois/ }).fill("150");
+    await t.tap(/^Enregistrer$/, s);
+    await t.sheetClosed();
+    const open = (await moneyOf(t, "mehdi")).pays.filter((/** @type {any} */ p) => p.status !== "paye");
+    ok(open.length === 1 && open[0].amount === 150, `en attente : ${JSON.stringify(open)}`);
+  });
+  await t.step("le lendemain, son forfait revient à 3 sur 10, et les 150 € ne sont plus demandés", async () => {
+    await later(t, "2026-12-22T09:00:00+01:00");
+    await dossier();
+    await t.tap(/^Reprendre son forfait$/);
+    const s = await t.sheetOpen(/Formule et tarif de Mehdi/);
+    await t.see(/Ne plus demander les 150 €/);
+    await t.shot("ne-plus-demander");
+    await t.tap(/^Enregistrer$/, s);
+    await t.toast(/Formule de Mehdi : forfait repris, 3 séances décomptées sur 10/);
+    await t.sheetClosed();
+    const m = await moneyOf(t, "mehdi");
+    ok(m.used === 3 && m.total === 10 && JSON.stringify(m.pays) === JSON.stringify(m0.pays), `repris : ${m.used} sur ${m.total}, ${JSON.stringify(m.pays.slice(-2))}`);
+    await t.see(/3 sur 10/);
+    await t.notSee(/\d € à recevoir/, "un paiement né de l'erreur est encore demandé");
+  });
+});
+
+J("C97", "coach", "Julie, en pause, reprend le jour même de son échéance : ses 150 € sont demandés, une fois, et c'est dit ; Karim, le lendemain, ne les doit pas, et c'est dit aussi (VC-10)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  const dec = async (/** @type {string} */ id) => (await moneyOf(t, id)).pays.filter((/** @type {any} */ p) => p.date >= "2026-12-21").map((/** @type {any} */ p) => `${p.date.slice(5)} ${p.amount} ${p.status}`).join(", ");
+  await t.step("en pause deux semaines : l'échéance du 28 ne sera pas demandée, et la feuille le dit", async () => {
+    await t.openClient("Julie");
+    await t.tap(/^Plus d'actions|^Autres actions|^Plus$/);
+    await t.tap(/^Mettre en pause/);
+    const s = await t.sheetOpen(/pause/i);
+    await t.tap(/^Dans 2 semaines/, s);
+    await t.see(/l'échéance du lun\. 28 déc\. \(150 €\) ne sera pas demandée/);
+    await t.tap(/^Mettre en pause$/, s);
+    await t.sheetClosed();
+    await engineDo(t, "Pause", `return E.setClientStatus(w, { clientId: "karim", status: "en_pause" }, now);`);
+  });
+  const resume = async () => { await t.openClient("Julie"); await t.tap(/^Reprendre le suivi$/); return t.toast(/Suivi de Julie repris[\s\S]*Son échéance d'aujourd'hui \(150 €\) est demandée\./); };
+  await t.step("le 28 au matin, « Reprendre le suivi » : 150 € demandés, et le message le dit ; « Annuler » les retire", async () => {
+    await later(t, "2026-12-28T08:30:00+01:00");
+    ok((await dec("julie")) === "", `pendant la pause : ${await dec("julie")}`);
+    await resume();
+    await t.shot("echeance-du-jour");
+    ok((await dec("julie")) === "12-28 150 en_attente", `à la reprise : ${await dec("julie")}`);
+    await t.undoToast(/Suivi de Julie repris/);
+    ok((await dec("julie")) === "", `annulé : ${await dec("julie")}`);
+  });
+  await t.step("reprise pour de bon, app rouverte : une seule fois, la même chose sur la fiche et dans Activité", async () => {
+    await t.page.waitForTimeout(700);
+    await resume();
+    await t.reload();
+    ok((await dec("julie")) === "12-28 150 en_attente", `rouverte : ${await dec("julie")}`);
+    await t.openClient("Julie");
+    await t.ficheTab("Dossier");
+    await t.see(/150 € à recevoir/);
+    await t.see(/Prochaine échéance : jeu\. 28 janv\./);
+    await t.tap(/^Activité/);
+    await t.see(/150 € attendus aujourd'hui/);
+    await t.shot("attendus-aujourd-hui");
+  });
+  await t.step("Karim reprend le 29 : l'échéance de la veille n'est pas demandée, et la fiche le dit", async () => {
+    await later(t, "2026-12-29T08:30:00+01:00");
+    await t.openClient("Karim");
+    await t.tap(/^Reprendre le suivi$/);
+    await t.toast(/Suivi de Karim repris/);
+    ok((await dec("karim")) === "", `le 29 : ${await dec("karim")}`);
+    await t.ficheTab("Dossier");
+    await t.see(/l'échéance du lun\. 28 déc\. n'a pas été demandée/);
+  });
+});
+
 /* ============================== Exécution ============================== */
 
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type", "cache-control": "no-store" };
