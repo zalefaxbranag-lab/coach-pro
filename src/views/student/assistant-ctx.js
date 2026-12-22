@@ -7,9 +7,13 @@
  */
 import * as E from "../../engine/index.js";
 import { setAssistant } from "../../lib/store.js";
-import { addDays, diffDays, weekday, dayName } from "../../lib/dates.js";
+import { addDays, diffDays, weekday, dayName, fmtLong } from "../../lib/dates.js";
 import { num } from "../../lib/format.js";
+import { coachOnDevice } from "../../engine/reach.js";
 import { coachUnreached } from "./coach-reach.js";
+import { moveWay } from "./move-entry.js";
+import { canPickHabits } from "./my-habits.js";
+import { weighPlace } from "./today-parts.js";
 import { avoidZones, lightWords } from "./session-plan.js";
 import { EXERCISES, getExercise } from "../../domain/exercises.js";
 import { talkPending } from "../../domain/health.js";
@@ -105,7 +109,7 @@ export function questionCtx(w, clientId, now) {
  * @typedef {{ name: string, exerciseId?: string, restSec?: number, alternatives?: string[] }} LocalPlanItem
  * @typedef {QuestionCtx & { plan: { kind: string, name: string, items: LocalPlanItem[] }|null, program?: LocalPlanItem[],
  *   missed: 'decaler'|'sauter'|'rattraper_weekend', schedule?: 'fixe'|'souple', equipment?: string[], avoid?: string[], ban?: string[],
- *   coachUnreached?: boolean, sex?: string, today?: string, born?: 'attend'|'vu' }} LocalCtx
+ *   coachUnreached?: boolean, sex?: string, today?: string, born?: 'attend'|'vu' } & import("../../ai/faq.js").FaqCtx} LocalCtx
  */
 
 /** Ce que la réponse automatique lit d'un exercice prévu. @param {any[]} list @returns {LocalPlanItem[]} */
@@ -122,6 +126,39 @@ function localItems(list) {
     items.push(x);
   }
   return items;
+}
+
+/** Au-delà de deux semaines : « le 4 janvier » ; sinon les mots des écrans (« demain », « jeudi »). @param {string} date @param {string} today */
+const aheadWord = (date, today) => (diffDays(today, date) >= 13 ? `le ${fmtLong(date).replace(/^\S+ /, "")}` : E.dayWord(date, today));
+/**
+ * Ce que disent les réponses toutes prêtes (src/ai/faq.js) de sa journée, de ses réglages et de ce que son coach voit. Reste sur le téléphone.
+ * @param {World} w @param {import("../../lib/types.js").Client} c @param {any} plan @param {number} now @returns {import("../../ai/faq.js").FaqCtx}
+ */
+function lifeCtx(w, c, plan, now) {
+  const today = E.todayOf(c, now), days = E.daysOf(w, c.id) || {}, program = E.programFor(w, c.id), sc = program ? E.scheduleOf(program) : null;
+  const at = plan && plan.agenda ? plan.agenda.today : null, care = E.careOf(c, days, today), n = plan && plan.nutrition, seen = c.consent || /** @type {any} */ ({});
+  /** @type {import("../../ai/faq.js").FaqCtx} */
+  const x = {
+    day: !program || !program.sessions.length ? "aucun" : at && at.paused ? "pause" : at && (at.alert || at.painStop) ? "arret" : plan && plan.sick ? "malade" : plan ? plan.kind : "repos",
+    seen: { forme: seen.forme === true, corps: seen.corps === true, nutrition: seen.nutrition === true, photos: seen.photos === true },
+    weigh: weighPlace(c, days, today, !w.coach), cycle: c.sex !== "M" || !!(c.cycle && c.cycle.enabled),
+    canHabits: canPickHabits(w), hasHabits: E.habitsOf(c).length > 0, raise: E.rulesOf(w, c.id).autoProgression ? "auto" : "coach",
+    ahead: program ? E.agendaFor(w, c.id, now).days.filter(d => d.date >= today && d.kind === "seance" && !d.optional && !d.inProgress && (d.status === "prevue" || d.status === "aujourdhui")).slice(0, 8).map(d => {
+      const way = moveWay(w, c, d.date, now, !!w.coach);
+      return { word: aheadWord(d.date, today), name: d.name || "Séance", ...(way ? { move: way.kind, inPerson: way.inPerson } : {}) };
+    }) : [],
+  };
+  if (care) x.care = care.kind;
+  if (E.isMother(c) === "ne") x.newborn = true;
+  if (plan && plan.kind === "seance" && isNum(plan.minutes)) x.minutes = plan.minutes;
+  // « Pourquoi ma séance a changé ? » : la raison que l'accueil affiche (mode adapté, version courte, séance décalée).
+  const why = !plan || plan.kind !== "seance" ? "" : plan.mode !== "normale" ? plan.modeWhy : /^Séance du jour/.test(plan.why) ? "" : plan.why;
+  if (why) x.why = why;
+  if (sc) x.perWeek = sc.mode === "fixe" && Array.isArray(sc.days) ? new Set(sc.days).size : sc.perWeek;
+  if (n) x.food = { mode: n.mode, ...(n.target ? { ...(isNum(n.target.kcal) ? { kcal: n.target.kcal } : {}), ...(isNum(n.target.protein) ? { protein: n.target.protein } : {}), byCoach: n.target.byCoach === true } : {}) };
+  if (w.coach && typeof w.coach.replyDelay === "string") x.reply = w.coach.replyDelay;
+  if (w.coach && coachOnDevice(w)) x.shared = true;
+  return x;
 }
 
 /**
@@ -160,7 +197,46 @@ export function localCtx(w, clientId, now) {
   ctx.today = E.todayOf(c, now);
   if (c.sex) ctx.sex = c.sex;
   if (E.pregnancyCare(c)) ctx.born = talkPending(c.health).includes("grossesse") ? "attend" : "vu";
-  return ctx;
+  return { ...ctx, ...lifeCtx(w, c, plan, now) };
+}
+
+/**
+ * Les écrans où mène le bouton d'une réponse toute prête (`go`). `path` : sous l'espace de l'élève ; `tel` : un numéro à appeler ;
+ * `label` : reçoit le prénom du coach ("" en solo) ; `coached`, `solo` : seulement pour cet espace.
+ * @type {Record<string, { path?: string, tel?: string, icon: string, label: string | ((coach: string) => string), coached?: true, solo?: true }>}
+ */
+export const PLACES = {
+  aujourdhui: { path: "", icon: "house", label: "Ouvrir Aujourd'hui" },
+  pesee: { path: "?voir=pesee", icon: "scale", label: "Noter mon poids" },
+  repas: { path: "?voir=repas", icon: "utensils", label: "Ouvrir mes repas" },
+  forme: { path: "/forme", icon: "battery-medium", label: "Noter ma forme du jour" },
+  dicter: { path: "/dicter", icon: "mic", label: "Dis-moi ce que tu as fait" },
+  seances: { path: "/seances", icon: "calendar", label: "Voir mes séances" },
+  progres: { path: "/progres", icon: "trending-up", label: "Voir mes progrès" },
+  poids: { path: "/progres?voir=poids", icon: "scale", label: "Voir mon poids" },
+  mesures: { path: "/progres?mesures=1", icon: "ruler", label: "Noter mes mensurations" },
+  photos: { path: "/progres?voir=photos", icon: "camera", label: "Voir mes photos" },
+  bilan: { path: "/bilan", icon: "clipboard-list", label: "Voir mon bilan" },
+  fil: { path: "/fil", icon: "message-circle", label: coach => `Écrire à ${coach}`, coached: true },
+  partage: { path: "/confidentialite", icon: "eye", label: coach => `Voir ce ${E.queNom(coach)} voit`, coached: true },
+  cycle: { path: "/cycle", icon: "droplet", label: "Ouvrir Mon cycle" },
+  habitudes: { path: "/moi?habitudes=1", icon: "circle-check", label: "Choisir mes habitudes" },
+  suivi: { path: "/moi?voir=suivi", icon: "user", label: "Voir mon suivi", coached: true },
+  donnees: { path: "/moi?voir=donnees", icon: "download", label: "Voir mes données" },
+  affichage: { path: "/moi?voir=affichage", icon: "eye", label: "Régler l'affichage" },
+  installer: { path: "/moi?voir=installer", icon: "smartphone", label: "Voir comment faire" },
+  profil: { path: "/moi?voir=profil", icon: "user", label: "Ouvrir mon profil", solo: true },
+  programme: { path: "/moi?voir=programme", icon: "clipboard-list", label: "Choisir un programme", solo: true },
+  alcool: { tel: "0980980930", icon: "phone", label: "Appeler le 0\u00a0980\u00a0980\u00a0930" },
+};
+/**
+ * Le bouton d'une réponse, pour cette personne, ou null. @param {unknown} id @param {string} coach prénom, "" en solo
+ * @returns {{ path?: string, tel?: string, icon: string, label: string }|null}
+ */
+export function placeOf(id, coach) {
+  const p = typeof id === "string" && Object.prototype.hasOwnProperty.call(PLACES, id) ? PLACES[id] : null;
+  if (!p || (p.coached && !coach) || (p.solo && coach)) return null;
+  return { ...(p.tel ? { tel: p.tel } : { path: p.path || "" }), icon: p.icon, label: typeof p.label === "function" ? p.label(coach) : p.label };
 }
 
 /** Question sans rapport : ce que la réponse automatique dit quand elle ne sait pas. */
@@ -185,11 +261,11 @@ export function answersLocally(answer, q, ctx) {
  * Ce que la réponse automatique propose en plus de son texte, rangé avec l'échange : noter une gêne (`pain`, avec la
  * zone si elle est dite : bouton « Noter une douleur ») ; prévenir le coach d'un malaise (`alert`, contrat K1 :
  * bouton « Prévenir … ») ; demander de qui il s'agit (`other` : « ma mère a fait un malaise ») ; la fiche d'un exercice (`how` :
- * bouton « Comment faire ? »). Rien pour un message de sécurité (écran d'arrêt).
- * @param {any} r réponse de `localAnswer` @returns {{ pain?: { zone: string|null }, alert?: string, other?: string, how?: string }}
+ * bouton « Comment faire ? ») ; le bon écran de l'app (`go`, `PLACES`). Rien pour un message de sécurité (écran d'arrêt).
+ * @param {any} r réponse de `localAnswer` @returns {{ pain?: { zone: string|null }, alert?: string, other?: string, health?: true, how?: string, go?: string }}
  */
 export function answerExtras(r) {
-  /** @type {{ pain?: { zone: string|null }, alert?: string, other?: string, health?: true, how?: string }} */
+  /** @type {{ pain?: { zone: string|null }, alert?: string, other?: string, health?: true, how?: string, go?: string }} */
   const out = {};
   if (!r || typeof r !== "object" || r.danger) return out;
   if (r.pain && typeof r.pain === "object") {
@@ -200,6 +276,7 @@ export function answerExtras(r) {
   if (typeof r.other === "string" && /** @type {readonly string[]} */ (E.ALERT_KINDS).includes(r.other)) out.other = r.other;
   if (r.health === true) out.health = true;
   if (getExercise(r.how)) out.how = r.how;
+  if (typeof r.go === "string" && Object.prototype.hasOwnProperty.call(PLACES, r.go)) out.go = r.go;
   return out;
 }
 

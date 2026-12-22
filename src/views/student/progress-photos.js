@@ -134,7 +134,7 @@ export function PhotosSection({ base, me, w, mode }) {
     toast("Photo supprimée.", { icon: "trash-2", undo: () => store.revert(token) });
   };
 
-  return html`<section class="section" aria-labelledby="sa-ph-h">
+  return html`<section class="section" aria-labelledby="sa-ph-h" data-part="photos">
     <div class="section-head"><h2 class="h3" id="sa-ph-h">Photos</h2>
       <span class="sa-privacy small"><${Icon} name=${unreached ? "smartphone" : shared ? "eye" : "lock"} size=${15} />${unreached ? "Restent sur ce téléphone" : shared ? `Visible par ${coach ? coach.firstName : ""}` : "Visible seulement par toi"}</span></div>
     <${Card}>

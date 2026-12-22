@@ -52,9 +52,13 @@ test("réponse automatique : le plan du jour, la règle de séance ratée, le ry
   assert.ok(q && l);
   if (!q || !l) return;
   // Ce qui part à l'IA ne change pas : aucun des champs du téléphone.
-  for (const k of ["plan", "program", "missed", "schedule", "equipment", "sex", "today", "born"]) assert.equal(k in q, false, k);
-  const { plan: _p, program: _g, missed: _m, schedule: _s, equipment: _e, sex, today, ...rest } = /** @type {any} */ (l);
+  const { plan: _p, program: _g, missed: _m, schedule: _s, equipment: _e, sex, today, ahead, day, minutes, perWeek, seen, weigh, cycle, canHabits, hasHabits, raise, food, reply, shared, ...rest } = /** @type {any} */ (l);
   assert.deepEqual(rest, q);
+  for (const k of Object.keys(l)) assert.equal(k in q, k in rest, k);
+  // Sa vie dans l'app, pour les réponses toutes prêtes (faq.js) : la séance du jour, les suivantes, ce qui est partagé.
+  assert.deepEqual([day, minutes, perWeek, weigh, cycle, canHabits, hasHabits, raise, shared], ["seance", 40, 3, "today", true, false, true, "auto", true]);
+  assert.deepEqual(ahead.slice(0, 3).map((/** @type {any} */ x) => [x.word, x.name, x.move]), [["aujourd'hui", "Séance B", "move"], ["mercredi", "Séance C", "move"], ["vendredi", "Séance A", "move"]]);
+  assert.deepEqual([food, seen, reply], [{ mode: "habitudes" }, { forme: true, corps: true, nutrition: true, photos: false }, w.coach?.replyDelay]);
   // Pour lire « j'ai accouché en novembre », « on attend un bébé » : le jour et le sexe noté, sur ce téléphone seulement.
   assert.deepEqual({ sex, today }, { sex: "F", today: "2026-12-21" });
   const care = E.noteSaid(w, { clientId: id, text: "je suis enceinte", priv: true }, now);

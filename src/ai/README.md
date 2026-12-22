@@ -121,12 +121,13 @@ douleur, repas, message tout prêt) et par le moteur (`said.js`) pour les répon
 
 - `validateActions(raw, ctx: DicteeCtx) → { ok: Action[], rejected: { raw, why }[] }` : bornes strictes (répétitions
   1–200, kg 0–500, s 1–7200, m 1–100 000, séries 1–20, RIR 0–10, effort 1–10, sommeil 0–16 h, douleur 0–10 et zone
-  connue, poids 25–350 kg, kcal 0–5000, protéines 0–400 g, habitude connue), textes tronqués, types inconnus rejetés,
-  30 actions au plus (`ACTION_BOUNDS`, `MAX_ACTIONS`). Niveau `essentiel` : kcal, protéines et RIR retirés.
+  connue, poids 25–350 kg, tours dans les bornes de `domain/measures.js` (« 34 », sans doute en pouces : gardé dans `said`,
+  l'aperçu le demande), kcal 0–5000, protéines 0–400 g, habitude connue), textes tronqués, types inconnus rejetés, 30 actions au plus (`ACTION_BOUNDS`, `MAX_ACTIONS`). Niveau `essentiel` : kcal, protéines et RIR retirés.
 - `Action` validée :
   `{type:'serie', itemId?, exerciseId?, exercise, sets?, reps?, kg?, sec?, m?, feel?:'facile'|'correct'|'dur', rir?}` ·
   `{type:'seance_faite', rpe?, note?}` · `{type:'forme', sleep?:1|2|3, energy?:1|2|3, sleepH?, pain?:{zone, score, note?}}` ·
-  `{type:'repas', label, kcal?, protein?}` · `{type:'poids', kg}` · `{type:'habitude', id, done}` · `{type:'note_coach', text}`.
+  `{type:'repas', label, kcal?, protein?}` · `{type:'poids', kg}` · `{type:'mesure', zone:'taille'|'hanches'|'poitrine'|'cuisse'|'bras', cm, said?}` ·
+  `{type:'habitude', id, done}` · `{type:'note_coach', text}`.
 - `describeAction(action, ctx?) → string` : reçu (« Squat : 4 × 8 à 60 kg », « Forme : bien dormi, énergie moyenne »,
   « Repas : bol de riz poulet · 650 kcal », « Poids : 72,5 kg »).
 - L'application au monde n'est PAS dans `src/ai/` (à écrire par l'intégration). Recommandé : une commande du
@@ -136,7 +137,7 @@ douleur, repas, message tout prêt) et par le moteur (`said.js`) pour les répon
   sans `itemId` (exercice hors séance) → à décider par l'intégration (ex. `note_coach`) ;
   `seance_faite` → `finishSession {rpe, note}` ; `forme` → `saveReadiness` (compléter `sleep`/`energy` absents avec
   la saisie du jour, sinon 2) ou `reportPain {zone, score}` si seule une douleur est dite ; `repas` → `logMeal {label,
-  kcal, protein, by:'ia'}` ; `poids` → `logWeight {kg}` ; `habitude` → `setHabit {habit: id, done}` ;
+  kcal, protein, by:'ia'}` ; `poids` → `logWeight {kg}` ; `mesure` → `logMeasures {values}` ; `habitude` → `setHabit {habit: id, done}` ;
   `note_coach` → `sendMessage {from:'eleve', kind:'texte', text, toCoach:true, ai:true}`.
 
 ## 5. `fallback.js` — replis locaux (libellé honnête à afficher)

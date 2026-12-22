@@ -124,8 +124,9 @@ const DICTEE_OUT = {
   actions: [
     { type: "serie", itemId: "it-squat", exercise: "Squat", sets: 4, reps: 8, kg: 60 },
     { type: "poids", kg: 72.5 },
+    { type: "mesure", zone: "taille", cm: 82.5 },
   ],
-  reply: "Voici ce que j'ai compris : squat 4 × 8 à 60 kg et ta pesée à 72,5 kg.",
+  reply: "Voici ce que j'ai compris : squat 4 × 8 à 60 kg, ta pesée à 72,5 kg et ton tour de taille à 82,5 cm.",
 };
 const QUESTION_IN = {
   text: "Je n'ai pas de barre, je peux remplacer le squat ?",
@@ -139,7 +140,7 @@ const BROUILLON_IN = {
 const BROUILLON_OUT = { text: "Bravo Léa, 3 séances sur 3 et 80 kg au squat cette semaine ! On garde ce rythme ?" };
 const RESUME_IN = {
   firstName: "Léa",
-  metrics: { planned: 3, done: 2, adherence: 0.67, missed: ["2026-12-17"], tonnage: 5400, tonnagePrev: 5000 },
+  metrics: { planned: 3, done: 2, adherence: 0.67, missed: ["2026-12-17"], tonnage: 5400, tonnagePrev: 5000, mensurations: ["tour de taille 82 cm (−1,5 cm depuis le 24 nov.)"] },
   answers: { energy: 4, hunger: 3, stress: 2, sleep: 4, win: "Record au squat", hard: "Peu de temps jeudi" },
 };
 const RESUME_OUT = { text: "Léa a fait 2 séances sur 3. Son tonnage passe de 5 000 à 5 400 kg. Elle note une énergie de 4 sur 5 et un record au squat." };
@@ -466,6 +467,8 @@ test("resume_bilan : texte rendu tel quel", async () => {
   const s = setup(() => message(RESUME_OUT));
   assert.deepEqual(await read(await s.handle(req("resume_bilan", RESUME_IN))), { ok: true, result: { text: RESUME_OUT.text } });
   assert.equal(s.calls[0].body.max_tokens, FN_CONFIG.resume_bilan.maxTokens);
+  const first = s.calls[0].body.messages[0].content[0];
+  assert.ok(first.type === "text" && first.text.includes("tour de taille 82 cm (−1,5 cm depuis le 24 nov.)"), "les mensurations partent avec les chiffres");
 });
 
 test("import texte : flux, effort high, programme v4 normalisé, lignes non placées conservées", async () => {
@@ -753,6 +756,7 @@ test("schémas de sortie compatibles avec les sorties structurées", () => {
   // (l'API répondait « 400 Schema is too complex » avec 21 champs facultatifs).
   assert.deepEqual(schemaStats(MODEL_SCHEMAS.import), { optional: 0, unions: 0 });
   assert.equal(validate(OUTPUT_SCHEMAS.dictee, DICTEE_OUT), null);
+  assert.notEqual(validate(OUTPUT_SCHEMAS.dictee, { ...DICTEE_OUT, actions: [{ type: "mesure", zone: "mollet", cm: 38 }] }), null, "un tour hors de la liste");
   assert.equal(validate(OUTPUT_SCHEMAS.question, QUESTION_OUT), null);
   assert.equal(validate(OUTPUT_SCHEMAS.import, IMPORT_OUT), null);
   assert.notEqual(validate(OUTPUT_SCHEMAS.brouillon, JSON.parse('{"text":"a","__proto__":{}}')), null);

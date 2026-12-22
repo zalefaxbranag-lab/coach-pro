@@ -180,7 +180,7 @@ function readNow(text, mother) {
   const free = calm.replace(Q_FEAR_HARM, " ");
   const pain = painIn(calm);
   // « J'ai mal au genou et peur de faire un malaise » : la gêne nommée d'abord.
-  if (s && s.about === "si" && !(pain && pain.zone)) return { kind: "si", danger: s.kind, ...(s.effort ? { effort: /** @type {const} */ (true) } : {}) };
+  if (s && s.about === "si" && (s.mother || !(pain && pain.zone))) return { kind: "si", danger: s.kind, ...(s.effort ? { effort: /** @type {const} */ (true) } : {}), ...(s.mother ? { mother: /** @type {const} */ (true) } : {}) };
   if (!s && !(pain && pain.zone) && Q_GRIEF.test(n)) return { kind: "proche", danger: "autre", grief: true };
   if (pain && !(s && s.about === "proche" && !pain.zone)) return { kind: "gene", zone: pain.zone };
   if (s && s.about === "proche") return { kind: "proche", danger: s.kind, ...(s.grief ? { grief: /** @type {const} */ (true) } : {}) };
@@ -287,10 +287,12 @@ export const TEARS_DO = `Ça arrive à beaucoup de monde, et ça ne se règle pa
 export const TEARS_MOTHER = `Enceinte ou après une naissance, ça arrive à beaucoup de monde, et ça ne se règle pas en serrant les dents. Parles-en à ta sage-femme ou à ton médecin, aujourd'hui si tu peux. Si c'est trop dur, ou si tu as peur pour toi ou pour ton bébé${NB}: ${LISTEN} Tes séances peuvent attendre.`;
 /** Rien n'est arrivé : quoi faire si ça arrive. */
 export const IF_DO = `Si ça t'arrive${NB}: arrête l'effort, assieds-toi ou allonge-toi. Avec une douleur dans la poitrine, le cœur qui s'emballe, du mal à respirer, ou un malaise qui ne passe pas en quelques minutes, appelle le 15.`;
+/** Le même, enceinte ou après un accouchement : saigner, des contractions, bébé qui bouge moins. */
+export const IF_MOTHER = `Si ça t'arrive${NB}: arrête tout, et appelle ta maternité tout de suite, à n'importe quelle heure. Pas de réponse, ou tu te sens mal${NB}: le 15.`;
 /** Ce que fait l'effort, pour qui demande si c'est normal : ni « c'est normal », ni alarme, et ce qui doit alerter. */
 export const EFFORT_DO = `À l'effort, le cœur bat plus vite et le souffle est plus court${NB}: ça redescend quand tu te poses. Si ça ne redescend pas en quelques minutes, ou s'il y a une douleur dans la poitrine, un malaise ou du mal à respirer, appelle le 15. Si ça t'arrive pour un petit effort, parles-en à un médecin avant ta prochaine séance.`;
 /** Quelqu'un d'autre. */
-export const OTHER_DO = `Si cette personne ne va pas bien maintenant, appelle le 15.`;
+export const OTHER_DO = `Si cette personne ne va pas bien maintenant, appelle le 15. Reste à côté, et préviens quelqu'un autour de toi${NB}: dans une salle, l'accueil sait où est le défibrillateur.`;
 
 /**
  * La conduite à montrer pour une lecture, ou null (rien à dire : gêne, peur et deuil ont leurs propres mots, ou aucun).
@@ -312,7 +314,7 @@ export function careSaid(r) {
     return { title: "D'abord, prends soin de toi", text: r.mother ? MOTHER_DO : r.of === "respiration" ? (r.past ? BREATH_PAST : BREATH_DO) : r.of === "coeur" ? HEART_DO : DOUBT_DO, tone: "info", tell: false, call: true };
   }
   if (r.kind === "larmes") return { title: "Tu n'as pas à porter ça sans aide", text: r.mother ? TEARS_MOTHER : TEARS_DO, tone: "info", tell: false, call: false, listen: true };
-  if (r.kind === "si") return { title: r.effort ? "Pendant l'effort" : "Si ça t'arrivait", text: r.effort ? EFFORT_DO : IF_DO, tone: "info", tell: false, call: false };
+  if (r.kind === "si") return { title: r.effort ? "Pendant l'effort" : "Si ça t'arrivait", text: r.effort ? EFFORT_DO : r.mother ? IF_MOTHER : IF_DO, tone: "info", tell: false, call: false };
   if (r.kind === "proche" && !r.grief) return { title: `C'est de toi que tu parles${NB}?`, text: OTHER_DO, tone: "info", tell: false, call: false };
   return null;
 }

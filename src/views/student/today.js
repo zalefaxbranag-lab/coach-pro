@@ -36,6 +36,7 @@ import { pendingDictationText, dropDictation } from "./dictation.js";
 import { LiveFollow, usePresenting } from "../shared/live-controls.js";
 import { MoveAsk, useMoveFlow } from "./move-entry.js";
 import { usePastFlow } from "./past-day.js";
+import { useShowPart } from "./show-part.js";
 import { FIRST_OFFER_TITLE, firstOfferLine, midWeekLine, planCount, shortWords, clearanceLine, planOn } from "./first-offer.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
@@ -55,6 +56,7 @@ export function TodayView({ base, mode }) {
   // « Pas possible aujourd'hui ? » : les feuilles vivent ici (la carte du jour change après un déplacement).
   const flow = useMoveFlow({ w, me, now, base, mode });
   const past = usePastFlow({ w, me, now, base, mode }); // noter ou corriger un jour passé (VE-12)
+  const page = useShowPart(nav.params.voir); // l'assistant mène à la pesée ou aux repas
   // Journée « calme » : ni séance en cours, ni pause, ni alerte, ni douleur forte, ni malade (le héros parle seul).
   const calm = !!plan && !plan.sick && !(plan.inProgress && plan.log) && !plan.agenda.today.paused && !plan.agenda.today.alert && !plan.agenda.today.painStop;
   // Une douleur forte ou un signe grave d'un jour d'avant, sans nouvelles : sa question passe avant tout le reste (VE-01).
@@ -92,7 +94,7 @@ export function TodayView({ base, mode }) {
   // Retour après deux jours ou plus sans rien : un mot d'accueil, pas de rattrapage (ED-18). Pas après un simple week-end.
   const welcome = calm && plan.kind !== "faite" && realReturn(w, me, plan.agenda, today, awayDays(w, me, today));
 
-  return html`<${Fragment}><div class="scroll">
+  return html`<${Fragment}><div class="scroll" ref=${page}>
     <div class="page wide sa-today">
       ${mode === "demo" && html`<${LiveFollow} base=${base} />`}
       <${PageHead} eyebrow=${cap(fmtLong(today))} title=${`${E.greeting(now, E.tzOf(me))} ${me.firstName}`} />
@@ -141,8 +143,8 @@ export function TodayView({ base, mode }) {
           ${past.days.length > 0 && html`<div class="sh-entry center"><button type="button" class="sa-link sh-quiet" onClick=${() => past.openDay(past.days[0])}><${Icon} name="pencil" size=${16} />Noter ou corriger hier</button></div>`}
         </div>
         <div class="sa-today-side stack" style="--gap:16px">
-          ${showWeigh && html`<${WeighCard} key=${`${me.id}:${today}`} me=${me} w=${w} today=${today} coach=${coach ? coach.firstName : null} back=${past.days} onDay=${past.openDay} />`}
-          ${showMeals && html`<${MealsCard} key=${me.id} me=${me} w=${w} plan=${plan} coach=${coach ? coach.firstName : null} onPast=${past.days.length ? () => past.openDay(past.days[0], "repas") : null} />`}
+          ${showWeigh && html`<div data-part="pesee"><${WeighCard} key=${`${me.id}:${today}`} me=${me} w=${w} today=${today} coach=${coach ? coach.firstName : null} back=${past.days} onDay=${past.openDay} /></div>`}
+          ${showMeals && html`<div data-part="repas"><${MealsCard} key=${me.id} me=${me} w=${w} plan=${plan} coach=${coach ? coach.firstName : null} onPast=${past.days.length ? () => past.openDay(past.days[0], "repas") : null} /></div>`}
           <${HabitsCard} key=${me.id} me=${me} w=${w} today=${today} />
         </div>
       </div>

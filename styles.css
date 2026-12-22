@@ -614,7 +614,12 @@ button.demo-ribbon::after { content: ""; position: absolute; inset: -9px -4px -1
 /* Ce qui manque, montré d'un halo bref (question santé sans réponse). */
 .attn { animation: attn 1.3s var(--ease); }
 @keyframes attn { 0%, 100% { box-shadow: 0 0 0 0 transparent; } 20%, 65% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 60%, transparent); } }
-@media (prefers-reduced-motion: reduce) { .attn { animation: none; outline: 3px solid var(--accent); outline-offset: 2px; } }
+/* Partie d'un écran où l'on arrive par un bouton (show-part.js) : le même halo, le temps de la voir. */
+[data-part] { scroll-margin-top: 20px; }
+[data-part]:focus { outline: none; }
+[data-part].attn { border-radius: var(--r-l); outline: 3px solid transparent; outline-offset: 6px; animation: attn-part 2.4s var(--ease); }
+@keyframes attn-part { 0%, 100% { outline-color: transparent; } 12%, 70% { outline-color: color-mix(in srgb, var(--accent) 60%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .attn, [data-part].attn { animation: none; outline: 3px solid var(--accent); outline-offset: 2px; } [data-part].attn { outline-offset: 6px; } }
 /* « On reprend où tu en étais » (accueil rouvert, rechargé). */
 .sc-resume { display: flex; align-items: center; gap: 8px; margin: 0 0 14px; padding: 10px 12px; border-radius: 12px; background: var(--accent-soft); color: var(--text); font-size: 14px; font-weight: 600; line-height: 1.35; }
 .sc-resume svg { width: 16px; height: 16px; flex: none; color: var(--accent-text); }

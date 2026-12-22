@@ -9,7 +9,7 @@ import { useNav } from "../../lib/nav.js";
 import { plural, num, kg as fmtKg, signed, cap } from "../../lib/format.js";
 import { fmtDayRel, fmtDM, fmtShort, addDays, diffDays, mondayOf, isKey } from "../../lib/dates.js";
 import * as E from "../../engine/index.js";
-import { WeighCard, weighShown } from "./today-parts.js";
+import { WeighCard, weighPlace, weighShown } from "./today-parts.js";
 import { getExercise } from "../../domain/exercises.js";
 import { fmtSec } from "../../domain/program.js";
 import { Card, Chip, Empty, PageHead, Button, Select } from "../../ui/components.js";
@@ -20,7 +20,8 @@ import { WeighFix } from "./past-day.js";
 import { PhotosSection } from "./progress-photos.js";
 import { setText } from "./session-plan.js";
 import { LossNote } from "./weight-care.js";
-import { MyMeasures } from "./my-measures.js";
+import { MyMeasures, measuresOffered } from "./my-measures.js";
+import { useShowPart } from "./show-part.js";
 
 /** @typedef {import("../../lib/types.js").Client} Client */
 
@@ -83,6 +84,9 @@ export function ProgressView({ base, mode }) {
 function Progress({ base, mode, me, now }) {
   const w = useWorld();
   const nav = useNav();
+  const page = useShowPart(nav.params.voir);
+  /** « Noter mon poids », touché ici ou sous une réponse de l'assistant. */
+  const [weigh, setWeigh] = useState(nav.params.voir === "poids");
   const today = E.todayOf(me, now);
   const days = E.daysOf(w, me.id) || {};
   const program = E.programFor(w, me.id);
@@ -103,7 +107,9 @@ function Progress({ base, mode, me, now }) {
   const { records, exercises, adherence, weights, fromArrival } = data;
   const nothing = !records.length && !exercises.length && !adherence.some(a => a.done > 0) && !weights.some(x => typeof x.kg === "number") && !Object.values(E.daysOf(w, me.id) || {}).some(d => E.hasMeasure(d));
 
-  return html`<div class="scroll">
+  // Niveau Essentiel, jamais pesé : pas de section Poids d'office (ED-04), un lien discret qui l'ouvre.
+  const place = weighPlace(me, days, today, !w.coach), ask = place === "lien" && !weigh;
+  return html`<div class="scroll" ref=${page}>
     <div class="page wide sa-prog">
       <${PageHead} title="Progrès" />
       ${nothing && html`<${Card} pad="l" class="sa-first">
@@ -117,8 +123,9 @@ function Progress({ base, mode, me, now }) {
         </div>
         <div class="sa-prog-col">
           <${Regularity} adherence=${adherence} today=${today} streak=${E.regularWeeks(w, me.id, now).now} fromArrival=${fromArrival} />
-          ${(level !== "essentiel" || weights.some(x => typeof x.kg === "number") || (me.goal && me.goal.targetKg)) && html`<${Weight} me=${me} w=${w} weights=${weights} today=${today} />`}
+          ${!ask && html`<${Weight} me=${me} w=${w} weights=${weights} today=${today} />`}
           <${MyMeasures} base=${base} me=${me} w=${w} now=${now} />
+          ${ask && measuresOffered(me, days, today) && html`<div class="sh-entry center"><button type="button" class="sa-link sh-quiet" onClick=${() => setWeigh(true)}><${Icon} name="scale" size=${16} />Noter mon poids</button></div>`}
           <${PhotosSection} base=${base} me=${me} w=${w} mode=${mode} />
         </div>
       </div>
@@ -270,7 +277,7 @@ function Weight({ me, w, weights, today }) {
   // Pas de pesée sur Aujourd'hui (poids gardé pour soi, niveau Essentiel) : elle se note ici, sans rien partager (ELV-12).
   const here = !weighShown(me, E.daysOf(w, me.id), today, !w.coach) ? html`<${WeighCard} me=${me} w=${w} today=${today} coach=${w.coach ? w.coach.firstName : null} />` : null;
   if (!has.length) {
-    return html`<section class="section" aria-labelledby="sa-wt-h">
+    return html`<section class="section" aria-labelledby="sa-wt-h" data-part="poids">
       <div class="section-head"><h2 class="h3" id="sa-wt-h">Poids</h2></div>
       ${here || html`<${Card}><p class="small muted sa-p">Pas encore de pesée. Note ton poids depuis Aujourd'hui, le matin de préférence.</p><//>`}
     </section>`;
@@ -281,7 +288,7 @@ function Weight({ me, w, weights, today }) {
   const lastKg = has[has.length - 1];
   const past = weights.find(x => typeof x.avg7 === "number" && diffDays(x.date, today) <= 35);
   const change = trend && past && trend !== past && typeof trend.avg7 === "number" && typeof past.avg7 === "number" ? trend.avg7 - past.avg7 : null;
-  return html`<section class="section" aria-labelledby="sa-wt-h">
+  return html`<section class="section" aria-labelledby="sa-wt-h" data-part="poids">
     <div class="section-head"><h2 class="h3" id="sa-wt-h">Poids</h2><span class="small muted">${plural(has.length, "pesée")} en 90 jours</span></div>
     <div class="sc-losswrap"><${LossNote} me=${me} w=${w} today=${today} /></div>
     ${here && html`<div style="margin-bottom:12px">${here}</div>`}

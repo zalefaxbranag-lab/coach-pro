@@ -364,7 +364,9 @@ test("K16 remplacer : alternatives prévues par le coach dans le plan, sinon exe
     /^Oui : Léa a prévu « Pompes » à la place de « Développé couché »\./);
   assert.match(localAnswer("Je peux sauter le gainage ?", QCTX).reply, /« Retirer cet exercice aujourd'hui »/);
   assert.match(localAnswer("La machine est prise, je fais quoi ?", QCTX).reply, /^Pendant la séance, touche « Remplacer »/, "pas de « Oui » sans question fermée");
-  assert.equal(localAnswer("Je peux changer le jour de ma séance ?", QCTX).generic, true, "changer de jour n'est pas changer d'exercice");
+  const day = localAnswer("Je peux changer le jour de ma séance ?", QCTX);
+  assert.deepEqual([day.generic, day.go], [undefined, "seances"], "changer de jour n'est pas changer d'exercice");
+  assert.match(day.reply, /tu choisis un autre jour/);
   for (const r of [withPlan, lib, far]) wellWritten(r.reply);
 });
 

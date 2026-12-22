@@ -77,7 +77,8 @@ const SPOKEN_TO = new Set(["moral", "joie", "peur", "ressenti", "aide", "repas_q
 export function checkAI(actions, local, read = []) {
   const hints = local.filter(r => r && r.hint && !SPOKEN_TO.has(r.hint.kind));
   const wrong = (/** @type {any} */ a) => hints.some(({ hint: h }) => (h.kind === "objectif" && a.type === "habitude" && a.id === h.habit && a.done === true)
-    || ((h.kind === "plus_mal" || h.kind === "mieux") && a.type === "forme" && !!a.pain && a.pain.zone === h.zone && a.pain.score === 0));
+    || ((h.kind === "plus_mal" || h.kind === "mieux") && a.type === "forme" && !!a.pain && a.pain.zone === h.zone && a.pain.score === 0)
+    || (h.tape === "hauteur" && a.type === "mesure" && a.zone === "taille" && a.cm >= 140)); // « taille 170 » : sa hauteur
   const secret = hints.some(r => r.hint.kind === "regles");
   const kept = addTape(actions, read).flatMap(a => {
     // Ses règles, dites sans demander de prévenir le coach : jamais dans un message qui lui part.

@@ -78,7 +78,8 @@ test("la semaine d'un bilan : en une phrase, la date dite une fois", () => {
   assert.equal(plain(measuresLine(measuresIn(E.daysOf(w, "nadia"), D(28), D(34)), D(34))), "Mensurations, depuis le 2 nov. : taille 82,5 cm (−1,5 cm) et hanches 100 cm (stable).");
   w = log(w, { taille: 82, bras: 28 }, T(49, 10));
   assert.equal(plain(measuresLine(measuresIn(E.daysOf(w, "nadia"), D(49), D(55)), D(55))), "Tour de taille 82 cm (−0,5 cm depuis le 30 nov.) et tour de bras 28 cm.");
-  assert.match(plain(measuresLine(measuresIn(E.daysOf(w, "nadia"), D(49), D(55)), D(70))), /depuis le 30 nov\. 2026/, "lu l'année d'après : l'année se dit");
+  assert.match(plain(measuresLine(measuresIn(E.daysOf(w, "nadia"), D(49), D(55)), D(70))), /depuis le 30 nov\.\)/, "lu en janvier : novembre, c'est celui d'avant");
+  assert.match(plain(measuresLine(measuresIn(E.daysOf(w, "nadia"), D(49), D(55)), D(400))), /depuis le 30 nov\. 2026\)/, "un an plus tard : l'année se dit");
   assert.deepEqual(measuresIn(E.daysOf(w, "nadia"), D(35), D(41)), [], "rien de mesuré cette semaine-là");
   assert.equal(measuresLine([], D(62)), "");
 });

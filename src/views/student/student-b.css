@@ -163,7 +163,7 @@ button.sb-pill::after { content: ""; position: absolute; inset: -9px -4px; }
 .sb-turn { display: flex; flex-direction: column; }
 .sb-answer { margin: 8px 0 4px; width: min(92%, 560px); align-self: flex-start; border-top-left-radius: 8px; }
 .sb-answer-t { margin-top: 10px; font-size: 15px; line-height: 1.5; color: var(--text); overflow-wrap: anywhere; }
-.sb-fwd-ghost .btn { margin-left: -14px; }
+.sb-fwd-ghost { display: flex; flex-wrap: wrap; row-gap: 10px; margin-inline: -13px; }
 .sb-sent-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; }
 /* Gestes proposés sous une réponse (prévenir le coach d'un malaise, noter une douleur). */
 .sb-answer-acts { display: flex; flex-wrap: wrap; gap: 8px; }

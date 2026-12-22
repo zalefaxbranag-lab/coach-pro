@@ -348,6 +348,17 @@ export function weighShown(me, days, today, solo) {
 }
 
 /**
+ * Où se note le poids (Progrès et l'assistant disent la même chose) : la carte d'Aujourd'hui ; la section « Poids » de Progrès ; ou,
+ * en Essentiel sans pesée ni poids visé, le lien « Noter mon poids » de Progrès, qui l'ouvre : jamais proposé d'office (ED-04), jamais introuvable.
+ * @param {Client} me @param {Record<string, Day>} days @param {string} today @param {boolean} solo @returns {'today'|'progres'|'lien'}
+ */
+export function weighPlace(me, days, today, solo) {
+  if (weighShown(me, days, today, solo)) return "today";
+  const last = lastWeigh(days, today);
+  return (me.level || "essentiel") !== "essentiel" || (me.goal && me.goal.targetKg) || (last && diffDays(last.date, today) < 90) ? "progres" : "lien";
+}
+
+/**
  * `back` : les jours qu'on peut encore corriger ; `onDay` ouvre la feuille de ce jour-là, à la pesée : la dernière pesée dit
  * son jour, et se corrige d'un geste (VE-12).
  * @param {{ me: Client, w: World, today: string, coach?: string|null, back?: string[], onDay?: (date: string, topic: 'poids') => void }} p

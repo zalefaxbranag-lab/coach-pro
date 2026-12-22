@@ -25,6 +25,7 @@ import { SavedSheet } from "../shared/transfer-ui.js";
 import { lastBackup, mediaText, noteBackup } from "../shared/backup-file.js";
 import { WipeSheet, backupLine, ownCounts, useDataFiles } from "./settings-files.js";
 import { InstallSheet, useInstallWay } from "./install-help.js";
+import { useShowPart } from "./show-part.js";
 import { WordsSheet } from "./session-sheets.js";
 import { SoloProfileSheet, profileSummary } from "./solo-profile.js";
 import { MyHabits, canPickHabits, habitsSummary } from "./my-habits.js";
@@ -66,12 +67,14 @@ export function StudentSettings({ base, mode }) {
   const now = useNow(60000);
   const [theme, setTheme] = useState(themePref());
   const [textSize, setTextSize] = useState(textSizePref());
-  const [installOpen, setInstallOpen] = useState(false);
+  /** L'assistant mène ici (`?voir=…`) : sur une partie de l'écran, ou sur une feuille déjà ouverte. */
+  const voir = nav.params.voir, page = useShowPart(voir);
+  const [installOpen, setInstallOpen] = useState(voir === "installer" && nav.root === "/");
   const [wordsOpen, setWordsOpen] = useState(false);
   const installWay = useInstallWay();
   const [accent, setAccent] = useState(() => soloAccent() || DEFAULT_ACCENT);
-  const [programsOpen, setProgramsOpen] = useState(false);
-  const [profileOpen, setProfileOpen] = useState(false); // sans coach : prénom, niveau, objectif, repas (VE-15)
+  const [programsOpen, setProgramsOpen] = useState(voir === "programme");
+  const [profileOpen, setProfileOpen] = useState(voir === "profil"); // sans coach : prénom, niveau, objectif, repas (VE-15)
   const [habitsOpen, setHabitsOpen] = useState(() => !!nav.params.habitudes); // la dictée y mène (« 5 000 pas » sans habitude pour les compter)
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [leaving, setLeaving] = useState(false);
@@ -219,7 +222,10 @@ export function StudentSettings({ base, mode }) {
   // Ses habitudes à cocher, quand personne d'autre ne peut les choisir (my-habits.js).
   const habitsRow = canPickHabits(w) ? html`<${Row} icon="circle-check" title="Mes habitudes" sub=${habitsSummary(me)} onClick=${() => { haptic("tap"); setHabitsOpen(true); }} />` : null;
 
-  return html`<div class="scroll"><div class="page wrap-rows">
+  /** Feuille fermée : l'adresse ne la rouvrira pas. @param {(open: boolean) => void} set */
+  const shut = set => () => { set(false); if (voir) nav.go(`${base}/moi`, { replace: true }); };
+
+  return html`<div class="scroll" ref=${page}><div class="page wrap-rows">
     <${PageHead} title="Moi" />
 
     <section class="section">
@@ -257,7 +263,7 @@ export function StudentSettings({ base, mode }) {
       <//>
     </section>`}
 
-    <section class="section">
+    <section class="section" data-part="suivi">
       <${SectionHead} title="Mon suivi" />
       <${List}>
         ${!solo && html`<${Row} icon="eye" title=${`Ce ${E.queNom(coach ? coach.firstName : "ton coach")} voit`} sub=${sharedSummary(consent, cycleOn, E.habitsOf(me).length > 0)}
@@ -281,7 +287,7 @@ export function StudentSettings({ base, mode }) {
       <//>
     </section>`}
 
-    <section class="section">
+    <section class="section" data-part="donnees">
       <${SectionHead} title="Mes données" />
       <${List}>
         <${Row} icon="download" title="Exporter mes données" sub=${`Tout ton suivi${own.photos ? ", photos comprises," : ""} dans un document à lire ou imprimer.`} onClick=${exportData} />
@@ -304,7 +310,7 @@ export function StudentSettings({ base, mode }) {
         : `Tes données servent uniquement à ton suivi avec ${coach ? coach.firstName : "ton coach"}.`}</p>
     </section>
 
-    <section class="section">
+    <section class="section" data-part="affichage">
       <${SectionHead} title="Affichage" />
       <div class="card pad stack" style="--gap:14px">
         <div class="sc-set sc-set-col sc-set-tiles">
@@ -342,11 +348,11 @@ export function StudentSettings({ base, mode }) {
       <p class="sc-version">${APP_NAME} · version ${VERSION}${solo ? "" : " · démo, personnes fictives"}</p>
     </section>
 
-    <${InstallSheet} open=${installOpen} onClose=${() => setInstallOpen(false)} coach=${solo || !coach ? null : coach.firstName} />
+    <${InstallSheet} open=${installOpen} onClose=${shut(setInstallOpen)} coach=${solo || !coach ? null : coach.firstName} />
     ${wordsOpen && html`<${WordsSheet} onClose=${() => setWordsOpen(false)} />`}
-    ${solo && profileOpen && html`<${SoloProfileSheet} w=${w} me=${me} onClose=${() => setProfileOpen(false)} />`}
+    ${solo && profileOpen && html`<${SoloProfileSheet} w=${w} me=${me} onClose=${shut(setProfileOpen)} />`}
     ${habitsOpen && canPickHabits(w) && html`<${MyHabits} me=${me} onClose=${() => { setHabitsOpen(false); if (nav.params.habitudes) nav.go(`${base}/moi`, { replace: true }); }} />`}
-    ${solo && html`<${ProgramSheet} open=${programsOpen} onClose=${() => setProgramsOpen(false)} w=${w} me=${me}
+    ${solo && html`<${ProgramSheet} open=${programsOpen} onClose=${shut(setProgramsOpen)} w=${w} me=${me}
       current=${program} onPick=${changeProgram} />`}
     ${!solo && html`<${LeaveSheet} open=${leaveOpen} onClose=${() => setLeaveOpen(false)} name=${name} program=${program}
       busy=${leaving} onExport=${exportData} onLeave=${leave} unreached=${coachUnreached(w)} own=${ownFollowUp(w)} />`}

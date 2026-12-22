@@ -1,0 +1,348 @@
+// @ts-check
+/**
+ * Les questions que tout le monde pose en commençant (l'app, la séance, l'assiette, la balance, la peur de la salle) : une vraie réponse,
+ * tout de suite, sans IA ni réseau, et le bouton du bon écran (`go`). Le sujet se lit dans faq-read.js ; ici, ce qu'on répond.
+ * Ce que ces textes s'interdisent : un chiffre de calories autre que la cible déjà affichée par l'app, un avis médical, une promesse de
+ * résultat, un bouton qui n'existe pas (les libellés cités sont ceux des écrans, contrôlés par tests/ai/faq.test.js), un genre supposé.
+ * Quand une raison de prudence est connue (`care` : grossesse, alimentation, mineur, poids bas), rien n'invite à se peser, à se mesurer
+ * ni à manger moins. Pur : tout vient du contexte du téléphone (`localCtx`), jamais envoyé.
+ */
+import { weekday } from "../lib/dates.js";
+import { deNom } from "../lib/elision.js";
+import { cap, joinFr, num } from "../lib/format.js";
+import { APP_NAME } from "../config.js";
+import { SOFT, topicsOf } from "./faq-read.js";
+
+/**
+ * `go` : l'écran que le bouton ouvre (`PLACES`, views/student/assistant-ctx.js) ; `care` : ce texte est LA réponse, l'IA n'est pas
+ * appelée ; `health` : proposer Moi › Santé ; `quick` : le téléphone répond au moins aussi bien que l'IA.
+ * @typedef {{ reply: string, toCoach: boolean, go?: string, care?: boolean, health?: boolean, quick?: boolean, topics: string[] }} Faq
+ * @typedef {{ t: string, go?: string, toCoach?: boolean, care?: boolean, health?: boolean }} Said
+ */
+/**
+ * Ce que les réponses toutes prêtes savent en plus, sur le téléphone seulement (assistant-ctx.js). Tout est facultatif : sans un champ, la réponse reste générale.
+ *   day : sa journée ; minutes : la durée de la séance du jour ; perWeek : séances par semaine de son programme ; ahead : ses séances à venir (`Ahead`) ;
+ *   care : raison de prudence (`E.careOf`) ; food : son suivi des repas et sa cible si l'app en affiche une ; seen : ce que son coach voit ;
+ *   weigh : où se note le poids (carte du jour, Progrès, ou le lien « Noter mon poids » de Progrès) ; cycle : « Mon cycle » existe pour cette personne ;
+ *   canHabits, hasHabits : choisit-elle ses habitudes, en a-t-elle ; reply : délai de réponse annoncé par le coach ; raise : les hausses se valident-elles ;
+ *   why : pourquoi la séance du jour est différente (`modeWhy` du plan) ; newborn : c'est un accouchement récent, pas une grossesse ; shared : démo sur l'appareil du coach ; installed : ouverte depuis l'écran d'accueil.
+ * @typedef {{ day?: 'seance'|'faite'|'repos'|'malade'|'arret'|'pause'|'aucun', minutes?: number, perWeek?: number, ahead?: Ahead[], care?: string,
+ *   food?: { mode: string, kcal?: number, protein?: number, byCoach?: boolean }, seen?: Record<string, boolean>, weigh?: 'today'|'progres'|'lien', cycle?: boolean,
+ *   canHabits?: boolean, hasHabits?: boolean, reply?: string, raise?: 'auto'|'coach', why?: string, newborn?: boolean, shared?: boolean, installed?: boolean }} FaqCtx
+ */
+/**
+ * Qui demande, et ce que l'app en sait. `s` : la question, prête à lire.
+ * `expecting` : grossesse en cours, et dite ; `away` : téléphone d'un élève invité, d'où rien ne part vers le coach ; `careful` : ni balance, ni mètre, ni « mange moins » ; `wait` : charges légères.
+ * @typedef {{ s: string, c: Record<string, any>, coach: string, away: boolean, expecting: boolean, care: string, careful: boolean, wait: boolean, missed: string }} Who
+ */
+
+/** Ces raisons-là : ni balance, ni mètre, ni « mange moins ». */
+const CAREFUL = ["grossesse", "alimentaire", "mineur", "imc"];
+
+/** @param {unknown} v @returns {v is number} */
+const isNum = v => typeof v === "number" && Number.isFinite(v);
+/** Des phrases, sans les vides. @param {(string|false|null|undefined)[]} parts */
+const say = (...parts) => parts.filter(Boolean).join(" ");
+/** Une séance à venir : son jour en mots, son nom, et ce qu'on peut en faire (`moveWay`). @typedef {{ word: string, name: string, move?: string, inPerson?: boolean }} Ahead */
+/** Ses séances à venir, celle du jour d'abord si elle reste à faire. @param {Who} a @returns {Ahead[]} */
+const ahead = a => (Array.isArray(a.c.ahead) ? a.c.ahead.filter((/** @type {any} */ x) => x && typeof x.word === "string" && x.word) : []);
+/** « Pas possible jeudi ? » : le bouton tel qu'il est écrit. @param {string} word */
+const cant = word => `« Pas possible ${word || "aujourd'hui"} ? »`;
+/** La prochaine séance, en une phrase, ou "". @param {Who} a */
+const nextLine = a => { const x = ahead(a).find(d => d.word !== "aujourd'hui"); return x ? `Ta prochaine séance est ${x.word}.` : ""; };
+const WEEK = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"];
+const DAY = `(aujourd'hui|ce soir|ce matin|ce midi|cet apres-midi|maintenant|apres-demain|apres demain|demain|${WEEK.join("|")})`;
+/** Un jour dit dans la question, comme l'app l'écrit : « demain » plutôt que « mardi » un lundi. @param {string|undefined} said @param {unknown} today */
+const dayOf = (said, today) => {
+  if (!said) return "";
+  if (/^(?:aujourd'hui|ce |cet |maintenant)/.test(said)) return "aujourd'hui";
+  if (said === "demain") return said;
+  if (typeof today !== "string" || !/^\d{4}-\d\d-\d\d$/.test(today)) return WEEK.includes(said) ? said : "";
+  const now = weekday(today) - 1, i = /^apres/.test(said) ? (now + 2) % 7 : WEEK.indexOf(said);
+  return i === now ? "aujourd'hui" : i === (now + 1) % 7 ? "demain" : WEEK[i];
+};
+/** Ce que le coach voit en plus des séances et du questionnaire santé. @param {Who} a @returns {[string[], string[]]} */
+const shares = a => {
+  const seen = a.c.seen || {}, meals = a.c.hasHabits ? "tes repas et tes habitudes" : "tes repas";
+  /** @type {[string, string][]} */
+  const all = [["forme", "ta forme du jour"], ["corps", "ton poids et tes mensurations"], ["nutrition", meals], ["photos", "tes photos"]];
+  return [all.filter(([k]) => seen[k] === true).map(([, v]) => v), all.filter(([k]) => seen[k] !== true).map(([, v]) => v)];
+};
+const MED = "Je ne donne pas d'avis médical";
+/** Un numéro ne se coupe pas en fin de ligne. */
+const TEL = "0 980 980 930".replace(/ /g, "\u00a0");
+
+/** Les réponses, par sujet. @type {Record<string, (a: Who) => Said>} */
+const SAY = {
+  /* ——— Un mot seul ——— */
+  salut: a => ({ t: say("Bonjour ! Pose-moi une question sur ta séance, tes repas ou l'app : je réponds tout de suite.", a.coach && `Pour parler à ${a.coach}, c'est dans son onglet, en bas.`), go: a.coach ? "fil" : undefined }),
+  merci: a => ({ t: `${/\b(?:merci|mrc|thanks|thx)\b/.test(a.s) ? "Avec plaisir." : "Parfait."} Je suis là si tu as une autre question.` }),
+  cava: () => ({ t: "Je suis un assistant automatique, donc toujours en forme. Et toi ? Si quelque chose ne va pas, une douleur ou une grosse fatigue, note-le dans ta forme du jour : ta séance s'adapte.", go: "forme" }),
+  quitues: a => ({ t: a.coach
+    ? say(`Je suis l'assistant de l'app, pas ${a.coach} : mes réponses sont automatiques ou écrites par une IA, et c'est indiqué à chaque fois.`, !a.away && `${a.coach} ne voit pas cet échange, sauf si tu le lui transmets.`, "Pour lui parler directement, écris-lui.")
+    : "Je suis l'assistant de l'app, pas une personne : mes réponses sont automatiques ou écrites par une IA, et c'est indiqué à chaque fois.", go: a.coach ? "fil" : undefined }),
+
+  /* ——— L'app ——— */
+  prive: a => {
+    // « Tu vas le dire à Léa ? », « ça reste entre nous ? » : la réponse d'abord.
+    if (a.coach && !a.away && /\btu\b.*\bcoach\b|\bentre nous\b|\bici\b|\bavec toi\b|\bce que j'ecris\b/.test(a.s)) return { t: `${/\btu\b/.test(a.s) ? "Non, je ne lui dis rien" : "Oui, c'est privé"} : ${a.coach} ne voit pas ce qu'on se dit ici, sauf si tu décides de le lui transmettre. ${a.coach} voit en revanche tes séances, ton questionnaire santé, et ce que tu as choisi de partager.`, go: "partage" };
+    if (!a.coach) return { t: "Personne d'autre que toi : tes données restent sur ce téléphone, sans compte. Seul ce que tu demandes à l'IA (une question, une dictée) passe par Internet.", go: "donnees" };
+    const [seen, kept] = shares(a);
+    return { t: a.away ? `Dans cette démo, rien ne part de ce téléphone : ${a.coach} n'en reçoit rien. Dans Moi, tu vois ce que tu as choisi de partager.`
+      : say(`${a.coach} voit toujours tes séances et ton questionnaire santé, pour adapter ton programme.`, seen.length > 0 && `Tu partages aussi ${joinFr(seen)}.`,
+        kept.length > 0 && `${cap(joinFr(kept))} ${kept.length > 1 || kept[0] !== "ta forme du jour" ? "restent privés" : "reste privée"}.`, "Tes questions ici sont privées aussi. Tu changes tout ça quand tu veux."), go: "partage" };
+  },
+  contacter: a => (!a.coach ? { t: "Ici, c'est ton espace sans coach : il n'y a personne à qui écrire. Si un coach t'envoie un lien d'invitation, ouvre-le sur ce téléphone et vos échanges se feront dans l'app." }
+    : a.away ? { t: `Dans cette démo, rien ne part de ce téléphone : appelle ${a.coach} ou envoie-lui un SMS. L'app t'ouvre WhatsApp ou tes SMS avec le message déjà écrit.`, go: "fil" }
+    : /\brepon\w* (?:pas|jamais|plus|toujours pas)\b|\b(?:pas de|aucune) (?:reponse|nouvelles)\b|\bpourquoi\b/.test(a.s) ? { t: say(typeof a.c.reply === "string" && a.c.reply ? `${a.coach} répond ${a.c.reply}. Passé ce délai, relance d'un message dans son onglet : ça arrive d'en rater un.` : `Relance ${a.coach} d'un message dans son onglet : ça arrive d'en rater un.`, "Pour un problème de santé, n'attends pas sa réponse : appelle ton médecin, ou le 15 si c'est grave."), go: "fil" }
+    : { t: say(`Écris dans l'onglet « ${a.coach} », en bas : un message, une photo ou une note vocale.`, typeof a.c.reply === "string" && a.c.reply && `${a.coach} répond ${a.c.reply}.`, "Tu peux aussi transmettre ta question d'ici, d'un toucher."), go: "fil" }),
+  parler: a => ({ t: say(!a.coach ? "Ici, c'est ton espace sans coach, et moi un assistant automatique." : a.away ? `Pour ton entraînement, appelle ${a.coach} ou envoie-lui un SMS.` : `Pour ton entraînement, écris à ${a.coach} : c'est une vraie personne, et c'est son rôle.`,
+    "Et si tu traverses un moment difficile, parles-en à un proche ou à ton médecin ; le 3114 répond jour et nuit, gratuitement."), go: a.coach ? "fil" : undefined }),
+  arreter: a => (!a.coach ? { t: "Tu es déjà en solo : il n'y a pas de suivi à arrêter. Pour tout effacer de ce téléphone, va dans Moi, puis « Effacer mes données ».", go: "donnees" }
+    : { t: `C'est toi qui décides. Dans Moi, « Arrêter mon suivi avec ${a.coach} » : tu gardes ton programme et tout ton historique, et tu continues en solo. Pour un tarif ou un engagement, vois ça directement avec ${a.coach}.`, go: "suivi" }),
+  donnees: a => ({ t: say("Dans Moi, « Exporter mes données » te donne tout ton suivi dans un document à lire ou à imprimer.", a.c.shared ? `« Effacer mes données » remet cette démo à zéro, l'espace ${deNom(a.coach)} compris.` : "« Effacer mes données » vide ce téléphone, pour de bon.",
+    a.coach && !a.away && !a.c.shared && `${a.coach} garde son dossier de ton suivi : tu peux lui demander de l'effacer.`), go: "donnees" }),
+  sauvegarde: a => ({ t: !a.coach || a.away ? "Tes données sont sur ce téléphone et nulle part ailleurs. Avant d'en changer : Moi, « Créer une sauvegarde », et envoie-toi le fichier. Sur le nouveau, « Restaurer une sauvegarde » ramène tout."
+    : "Dans cette démo, ton suivi est rangé sur cet appareil et ne passe pas tout seul sur un autre. Tu peux en garder une copie à lire : Moi, « Exporter mes données ».", go: "donnees" }),
+  appareil: a => ({ t: say(`Oui : ${APP_NAME} s'ouvre dans le navigateur, sur iPhone, Android, tablette ou ordinateur, sans rien télécharger.`, "Ton suivi reste sur l'appareil où tu le notes : garde toujours le même.", (!a.coach || a.away) && "Pour en changer : Moi, « Créer une sauvegarde ».") }),
+  bug: a => ({ t: say(/\bmicro\b/.test(a.s) ? "Pour dicter, sers-toi du micro de ton clavier : touche d'abord la zone où l'on écrit, puis le micro. Rien n'apparaît ? Active la dictée dans les réglages de ton téléphone."
+    : "Ferme l'app complètement, puis rouvre-la : ce que tu as noté est gardé sur ton téléphone.", /\b(?:noire?|sombre)\b/.test(a.s) && "Si c'est seulement le fond qui est sombre : Moi, « Affichage », puis le thème clair.",
+    a.coach ? `Ça recommence ? Envoie à ${a.coach} une capture d'écran, avec ce que tu faisais juste avant.` : "Ça recommence ? Vérifie qu'il reste de la place sur ton téléphone et que ton navigateur est à jour.",
+    /^(?:non |mais |bah |ben )*ca\b/.test(a.s) && a.coach && `Et si c'est ton programme qui ne donne rien, dis-le aussi à ${a.coach}.`), toCoach: !!a.coach }),
+  langue: () => ({ t: "Pour l'instant, l'app est seulement en français. Pose-moi tes questions en français aussi, même avec des fautes : je m'y retrouve." }),
+  compte: a => ({ t: say("Ni compte, ni mot de passe : tu ouvres l'app, et tes données sont là, sur ce téléphone.", a.coach && `C'est le lien d'invitation ${deNom(a.coach)} qui te relie à ton suivi.`) }),
+  rappel: a => ({ t: say("Pas encore : l'app n'envoie ni rappel ni notification. Mets une alarme sur ton téléphone, à l'heure qui t'arrange, les jours de séance.", nextLine(a)), go: "seances" }),
+  texte: a => (/\bcouleurs?\b/.test(a.s) ? { t: a.coach ? `Les couleurs de l'app sont celles ${deNom(a.coach)}. Toi, tu choisis le thème, clair ou sombre, et la taille du texte : Moi, « Affichage ».` : "Dans Moi, sous « Affichage », choisis ta couleur, et le thème, clair ou sombre.", go: "affichage" } : { t: "Dans Moi, sous « Affichage », choisis la taille du texte (Normale, Grande ou Très grande) et le thème, clair ou sombre.", go: "affichage" }),
+  installer: a => (a.c.installed ? { t: `C'est déjà fait : tu ouvres ${APP_NAME} depuis ton écran d'accueil. L'app se met à jour toute seule, tu n'as rien à télécharger.` } : { t: `Pas besoin de l'App Store : mets ${APP_NAME} sur ton écran d'accueil, et l'app s'ouvre comme les autres, même sans internet. Dans Moi, « Garde ${APP_NAME} sous la main » t'explique les gestes.`, go: "installer" }),
+  horsligne: () => ({ t: "Oui, l'app marche sans internet : ta séance, tes notes et ton historique sont sur ton téléphone. Seules les réponses écrites par l'IA et les vidéos ont besoin d'une connexion." }),
+  dicter: () => ({ t: "Oui. Touche « Dis-moi ce que tu as fait » sur « Aujourd'hui », puis le micro de ton clavier. Par exemple : « Squat 3 fois 10 à 20 kilos, dormi 7 heures ». Tu vérifies tout avant que ce soit noté.", go: "dicter" }),
+  photos: a => ({ t: say("Dans Progrès, sous « Photos », touche « Ajouter une photo ». Même pose, même lumière, toutes les deux ou trois semaines : la comparaison parle d'elle-même.", !a.coach ? "Personne d'autre que toi ne les voit."
+    : a.away ? "Elles restent sur ce téléphone." : a.c.seen && a.c.seen.photos === true ? `${a.coach} peut les voir : tu peux changer ça quand tu veux.` : `${a.coach} ne les voit pas, sauf si tu décides de les partager.`), go: "photos" }),
+  montre: () => ({ t: "Pas encore : l'app ne se relie ni à une montre, ni à une balance connectée, ni à une autre app. Écris ou dicte ce que tu as fait, ça suffit : « marché 40 minutes », par exemple.", go: "dicter" }),
+  habitudes: a => (a.c.canHabits ? { t: "Dans Moi, « Mes habitudes » : tu choisis ce que tu veux cocher chaque jour, comme boire, marcher ou dormir assez. Deux ou trois suffisent pour commencer.", go: "habitudes" }
+    : { t: `C'est ${a.coach} qui choisit tes habitudes : dis-lui ce que tu voudrais changer.${a.c.hasHabits ? " Sur « Aujourd'hui », tu les coches d'un toucher." : ""}`, toCoach: true }),
+  bilan: a => ({ t: say("Une fois par semaine, l'app te pose quelques questions, en deux minutes : ton énergie, ta faim, ton stress, ton sommeil, et ce qui a marché ou coincé.", a.coach && !a.away ? `${a.coach} s'en sert pour ajuster la suite.` : "Ça aide à ajuster la suite.", "Il n'y a pas de mauvaise réponse."), go: "bilan" }),
+  prix: a => (a.coach ? { t: `L'app ne te demande aucun paiement. Pour le tarif de ton suivi, une facture ou un remboursement, vois ça directement avec ${a.coach}.`, toCoach: true }
+    : { t: "L'app ne te demande aucun paiement, et aucune carte bancaire." }),
+  profil: a => (a.coach && /\b(?:prenom|nom|photo)\b/.test(a.s) ? { t: `C'est ${a.coach} qui tient ta fiche : dis-lui le prénom et le nom à y mettre.`, toCoach: true }
+    : a.coach && /\b(?:age|naissance)\b/.test(a.s) ? { t: `C'est ${a.coach} qui tient ta fiche : dis-lui ton année de naissance, elle sert seulement à calculer un repère pour tes repas.`, toCoach: true }
+    : a.coach ? { t: `Ton objectif et ton niveau, c'est ${a.coach} qui les tient à jour : dis-lui ce qui a changé, ton programme suivra.`, toCoach: true }
+    : { t: "Dans Moi, « Mon profil » : ton prénom, ton niveau, ton objectif et le suivi de tes repas se changent là.", go: "profil" }),
+  donnetaille: a => (a.coach ? { t: `Ta taille sert seulement à calculer un repère pour tes repas. Dis-la à ${a.coach}, qui la notera sur ta fiche.`, toCoach: true }
+    : { t: "Ta taille sert seulement à calculer un repère pour tes repas : elle se note dans Moi, « Mon profil », quand le suivi des repas est en calories.", go: "profil" }),
+  oubli: () => ({ t: "Rien n'est perdu. Dans Séances, touche « Noter ou corriger un jour passé » : tu choisis le jour, jusqu'à sept jours en arrière, puis ce que tu as fait.", go: "seances" }),
+  corriger: a => (/\bpoids\b/.test(a.s) && !/\b(?:mon poids|pesees?|pese\w*|balance)\b/.test(a.s) ? { t: "Oui. Le poids d'un exercice : touche la série, pendant la séance ou plus tard dans Séances, sous « Historique ». Ton poids sur la balance : dans Progrès, « Corriger une pesée ». Jusqu'à sept jours en arrière.", go: "seances" }
+    : /\b(?:pesees?|pese\w*|poids|balance)\b/.test(a.s) && !/\b(?:series?|seance|haltere|barre|exercice)\b/.test(a.s) ? { t: "Oui. Dans Progrès, sous la courbe de ton poids, touche « Corriger une pesée ». Tu peux revenir jusqu'à sept jours en arrière.", go: "poids" }
+    : /\b(?:repas|mange\w*|aliment\w*|dejeuner|diner)\b/.test(a.s) ? { t: "Oui. Sur « Aujourd'hui », dans Repas, retire celui qui ne va pas avec la corbeille et note-le de nouveau. Pour la veille, touche « Un repas d'hier à noter ou à corriger ».", go: a.c.food ? "repas" : undefined }
+    : /\b(?:douleurs?|sommeil|forme|energie)\b/.test(a.s) ? { t: "Oui. Ouvre ta forme du jour : tout ce que tu y as mis se change, et une douleur notée par erreur se retire.", go: "forme" }
+    : { t: "Oui, tout se corrige, jusqu'à sept jours en arrière. Une série : touche-la, pendant la séance ou plus tard dans Séances, sous « Historique ». Une pesée : dans Progrès. Un repas ou ta forme : sur « Aujourd'hui ». Juste après avoir noté, « Annuler » s'affiche aussi.", go: "seances" }),
+  jours: a => {
+    const one = ahead(a)[0], once = `Pour décaler une seule séance, touche-la dans Séances, puis ${cant(one ? one.word : "")}.`;
+    return a.c.schedule === "souple" ? { t: "Ton programme n'a pas de jours fixes : fais tes séances les jours qui t'arrangent, elles se suivent dans l'ordre. Laisse si possible un jour de repos entre deux.", go: "seances" }
+      : a.coach ? { t: say(`C'est ${a.coach} qui règle les jours de ton programme : dis-lui ceux qui t'arrangent.`, one && once), toCoach: true, go: "seances" }
+      : { t: `${once} Pour changer de rythme pour de bon, choisis un autre programme : Moi, « Changer de programme ».`, go: "seances" };
+  },
+  deplacer: a => {
+    if (a.c.schedule === "souple") return { t: "Oui, quand tu veux : ton programme n'a pas de jours fixes. Fais ta séance à la prochaine occasion, elles se suivent dans l'ordre. Évite seulement d'en faire deux le même jour.", go: "seances" };
+    const list = ahead(a), said = dayOf((new RegExp(`\\b(?:de|du|celle de) ${DAY}\\b`).exec(a.s) || (/\b(?:pas|plus|empeche\w*|indisponible|annul\w*)\b/.test(a.s) && new RegExp(`\\b${DAY}\\b`).exec(a.s)) || [])[1], a.c.today);
+    const hit = said ? list.find(x => x.word === said || x.word === `${said} prochain`) : list[0], word = hit ? hit.word : "";
+    if (!list.length && a.c.day === "pause") return { t: "Ton suivi est en pause : aucune séance n'est prévue, tu n'as rien à déplacer. À la reprise, chacune se décale d'un toucher.", go: "seances" };
+    if (!list.length && a.c.day === "aucun") return { t: "Pas encore de séance prévue, donc rien à déplacer. Quand elles seront là, chacune se décale d'un toucher, dans Séances.", go: "seances" };
+    // « Vendredi je peux pas », et rien ce jour-là : c'est la bonne nouvelle, à dire d'abord.
+    if (said && !hit && list.length) return { t: `Pas de séance prévue ${said} : tu n'as rien à déplacer. ${nextLine(a) || "Ta séance est aujourd'hui."}`, go: "seances" };
+    // « Je peux faire celle de demain maintenant ? » : avancer.
+    if (hit && word !== "aujourd'hui" && /\b(?:avanc\w*|en avance|plus tot|aujourd'hui|maintenant|ce soir|ce matin)\b/.test(a.s) && !/\bpas\b/.test(a.s)) return { t: `Oui. Dans Séances, touche ta séance (${hit.name}), puis « Faire cette séance aujourd'hui » : la suite s'organise toute seule.`, go: "seances" };
+    if (hit && hit.move === "ask" && a.coach) return { t: hit.inPerson ? `C'est un rendez-vous avec ${a.coach} : propose-lui un autre jour. Touche ${cant(word)}, le message est déjà écrit.`
+      : `Aucun jour n'est libre dans les deux semaines qui viennent : demande à ${a.coach} comment faire. Touche ${cant(word)}, le message est déjà écrit.`, go: word === "aujourd'hui" ? "aujourdhui" : "seances", toCoach: true };
+    return word === "aujourd'hui" ? { t: `Oui. Sur « Aujourd'hui », touche ${cant(word)} : tu choisis un autre jour, et la suite s'organise toute seule.`, go: "aujourdhui" }
+      : { t: `Oui. Dans Séances, touche ta séance${hit ? ` (${hit.name}, ${word})` : ""}, puis ${cant(word)} : tu choisis un autre jour, et la suite s'organise toute seule.`, go: "seances" };
+  },
+  progres: () => ({ t: "Dans l'onglet Progrès : tes records, la courbe de chaque exercice et ta régularité. Tes séances passées sont dans Séances, sous « Historique ».", go: "progres" }),
+  ouseances: a => (a.c.day === "aucun" ? (a.coach ? { t: `${a.coach} prépare ton programme : tes séances apparaîtront dans l'onglet Séances, rangées par jour.`, go: "seances" }
+      : { t: "Tu n'as pas encore de programme : choisis-en un dans Moi, « Changer de programme ». Tes séances seront ensuite dans l'onglet Séances.", go: "programme" })
+    : { t: say("Tout est dans l'onglet Séances : ta semaine, ce qui vient, ton programme, et tes séances déjà faites sous « Historique ».", a.c.day === "pause" && "Ton suivi est en pause : rien n'est prévu avant la reprise.", "Une séance notée sur un autre appareil est restée là-bas."), go: "seances" }),
+  noterrepas: a => (!a.c.food ? { t: a.coach ? `Ton suivi ne te demande pas de noter tes repas. Si tu aimerais le faire, parles-en à ${a.coach}.` : "Ton profil ne suit pas les repas pour l'instant. Pour commencer : Moi, « Mon profil », puis « Tes repas ».", go: a.coach ? undefined : "profil", toCoach: !!a.coach }
+    : { t: say("Sur « Aujourd'hui », dans Repas : écris ce que tu as mangé avec tes mots, « poulet, riz, haricots verts » par exemple.", a.c.food.mode === "habitudes" || a.careful ? "Rien à peser, rien à compter." : "Une estimation suffit, l'app calcule le reste.", "Un repas oublié, ce n'est pas grave."), go: "repas" }),
+  noterpoids: a => (a.careful ? { t: say("Rien ne t'oblige à te peser, et en ce moment mieux vaut ne pas s'arrêter à un chiffre.", a.coach ? `Si la question te préoccupe, parles-en à ${a.coach} ou à un professionnel de santé.` : "Si la question te préoccupe, parles-en à un professionnel de santé.") }
+    : { t: `${a.c.weigh === "today" ? "Sur « Aujourd'hui », dans la carte Pesée" : a.c.weigh === "lien" ? "Dans Progrès, touche « Noter mon poids »" : "Dans Progrès, sous « Poids »"} : écris le chiffre, c'est tout. Le mieux est le matin, à jeun, après les toilettes. C'est facultatif.`, go: a.c.weigh === "today" ? "pesee" : "poids" }),
+  notercharge: () => ({ t: "Pendant la séance, chaque série affiche ses répétitions et son poids : change-les si besoin (« Modifier »), puis valide. Si tu as fait ce qui est écrit, « Fait comme prévu » suffit.", go: "aujourdhui" }),
+  valider: () => ({ t: "Après chaque série, touche « Fait comme prévu ». Tu as fait autre chose ? « Modifier » d'abord. À la fin : « Terminer la séance », et elle est rangée dans Séances. Rien ne se perd : chaque série est gardée dès que tu la notes." }),
+  partiel: a => ({ t: say("Ce que tu as fait compte, et il n'y a rien à rattraper : la suite du programme continue.", "Ta séance est encore ouverte ? « Plan », puis « Arrêter là », et elle est rangée comme ça.", a.coach && `Si ça arrive souvent, dis-le à ${a.coach} : une séance plus courte vaut mieux qu'une séance jamais finie.`), go: "seances" }),
+  noterforme: () => ({ t: "Dans ta forme du jour, sur « Aujourd'hui » : trois questions, ton sommeil, ton énergie et tes douleurs. Ta séance s'adapte aussitôt.", go: "forme" }),
+  quitter: () => ({ t: "Oui. Tout ce que tu as noté est gardé : touche « Quitter », et reprends ta séance le jour même là où tu en étais. Pour t'arrêter avant la fin : « Plan », puis « Arrêter là ». Ce que tu as fait compte." }),
+  prochaine: a => {
+    const today = a.c.day === "seance" && a.c.plan && a.c.plan.name, next = ahead(a).find(x => x.word !== "aujourd'hui");
+    if (today) return { t: say(`C'est aujourd'hui : ${a.c.plan.name}${isNum(a.c.minutes) ? `, environ ${num(a.c.minutes, 0)} min` : ""}.`, "Tu la commences quand tu veux dans la journée.", next && `La suivante : ${next.word}.`), go: "aujourdhui" };
+    if (next) return { t: `Ta prochaine séance : ${next.name}, ${next.word}. Toute ta semaine est dans l'onglet Séances.`, go: "seances" };
+    return { t: a.c.day === "pause" ? "Ton suivi est en pause : aucune séance n'est prévue avant la reprise." : a.c.day === "aucun" && a.coach ? `${a.coach} prépare ton programme : tes séances apparaîtront dans l'onglet Séances, rangées par jour.`
+      : "Regarde l'onglet Séances : tes prochaines séances y sont rangées par jour.", go: "seances" };
+  },
+  aujourdhui: a => {
+    const name = a.c.plan && a.c.plan.name, day = a.c.day;
+    if (day === "seance" && name) return { t: `Aujourd'hui : ${name}${isNum(a.c.minutes) ? `, environ ${num(a.c.minutes, 0)} min` : ""}. Touche « Commencer » et laisse-toi guider : l'app te montre chaque exercice, compte tes séries et ton repos.`, go: "aujourdhui" };
+    if (day === "faite") return { t: say(`C'est fait pour aujourd'hui${name ? ` : ${name} est notée` : ""}. Le reste de la journée, récupère.`, nextLine(a)), go: "aujourdhui" };
+    if (day === "repos") return { t: say("Aujourd'hui, c'est repos, et ça fait partie du programme : c'est là que ton corps devient plus fort. Si tu as envie de bouger, une marche suffit.", nextLine(a)), go: "aujourdhui" };
+    if (day === "malade" || day === "arret") return { t: "Aujourd'hui, repos : prends soin de toi. L'onglet « Aujourd'hui » te demande comment tu vas et te dit quand reprendre.", go: "aujourdhui" };
+    if (day === "pause") return { t: "Ton suivi est en pause : rien n'est prévu aujourd'hui. Bouge si tu en as envie, une marche suffit." };
+    if (day === "aucun") return a.coach ? { t: `${a.coach} prépare ton programme : ta première séance apparaîtra ici, sur « Aujourd'hui ». En attendant, une marche suffit.`, go: "aujourdhui" }
+      : { t: "Tu n'as pas encore de programme : choisis-en un dans Moi, « Changer de programme ». Il y en a pour débuter en douceur, sans matériel.", go: "programme" };
+    return { t: "Regarde l'onglet « Aujourd'hui » : il te dit quoi faire maintenant, séance ou repos.", go: "aujourdhui" };
+  },
+  change: a => (typeof a.c.why === "string" && a.c.why ? { t: say("L'app a adapté ta séance d'aujourd'hui.", a.c.why, a.coach && `Un doute ? Demande à ${a.coach}.`), go: "aujourdhui" }
+    : { t: say("L'app adapte une séance après une mauvaise nuit, une douleur, une coupure, ou pendant une semaine plus légère prévue au programme. La raison est alors écrite sur « Aujourd'hui », au-dessus de « Commencer ».", a.coach && `${a.coach} peut aussi l'avoir changée : demande-lui.`), go: "aujourdhui", toCoach: !!a.coach }),
+
+  /* ——— La santé, sans signe : jamais un avis ——— */
+  maladie: a => ({ t: say(`${MED} : demande à ton médecin ce que tu peux faire et ce qu'il vaut mieux éviter. Note-le dans Moi, sous Santé : l'app en tient compte.`, a.coach && `Dis-le aussi à ${a.coach}, pour adapter tes séances.`), care: true, health: true, toCoach: !!a.coach }),
+  medicmince: a => ({ t: say("Un médicament pour maigrir se décide avec un médecin, jamais sur internet : certains effets sont graves. Si tu en prends déjà un, dis-le à ton médecin avant de forcer sur le sport.", a.coach && `Tu peux aussi en parler à ${a.coach}.`), care: true }),
+  malade: a => ({ t: say("Repose-toi : une séance de moins ne change rien, et forcer en étant malade fait durer.", a.c.day === "malade" ? "Ta journée est déjà au repos." : "Dans ta forme du jour, touche « Je suis malade aujourd'hui » : ta journée passe au repos.",
+    "Avec de la fièvre, pas de sport tant qu'elle n'est pas passée. Si ça dure ou si ça s'aggrave, vois un médecin."), care: true, go: a.c.day === "malade" ? "aujourdhui" : "forme" }),
+  regles: a => (a.expecting ? { t: "Enceinte, on n'a pas ses règles : si tu saignes, même un peu, appelle ta maternité ou ta sage-femme tout de suite. Le reste du temps, bouge doucement et suis l'avis de ton professionnel de santé.", care: true }
+    : a.c.newborn ? { t: "Après un accouchement, les règles reviennent à leur rythme. Attends l'accord de ta sage-femme ou de ton médecin pour reprendre le sport. Si tu saignes beaucoup, ou de plus en plus, appelle ta maternité.", care: true }
+    : { t: say("Tu peux t'entraîner pendant tes règles si tu en as envie, faire plus léger ou te reposer : écoute-toi.", a.c.cycle && `Dans « Mon cycle », tu peux les noter en deux gestes, pour voir comment ton énergie varie${a.coach ? ` ; ${a.coach} n'en voit rien, sauf si tu le décides` : ""}.`,
+    "Si elles sont très douloureuses, très abondantes ou s'arrêtent plusieurs mois, parles-en à un professionnel de santé."), care: true, go: a.c.cycle ? "cycle" : undefined }),
+
+  /* ——— La séance ——— */
+  jourrepos: a => (a.expecting || a.wait ? { t: "La marche tranquille convient presque toujours. Pour le reste, demande d'abord à un professionnel de santé ce que tu peux faire en ce moment." }
+    : { t: say("Oui, si ça reste tranquille : marche, vélo, natation, étirements. Garde de l'énergie pour ta prochaine séance, et prends au moins un jour sans rien par semaine.", a.coach && `Si c'est un sport intense, dis-le à ${a.coach}.`) }),
+  entreseances: a => ({ t: say(a.c.schedule === "souple" || !a.c.program ? "Laisse un jour de repos entre deux séances qui font travailler les mêmes muscles." : "Tes jours de repos sont déjà placés dans ton programme : tu n'as rien à calculer.", "C'est pendant le repos que ton corps devient plus fort. Marcher ces jours-là, c'est très bien.") }),
+  deuxseances: a => ({ t: say("Mieux vaut éviter : c'est entre deux séances que ton corps devient plus fort, et en faire trop fatigue plus que ça ne fait progresser.", isNum(a.c.perWeek) && a.c.perWeek > 0 && `Ton programme en prévoit ${num(a.c.perWeek, 0)} par semaine, c'est ce qu'il faut.`,
+    "Les autres jours, marche ou étire-toi si tu en as envie.", a.coach && `Tu veux en faire plus ? Demande à ${a.coach}.`) }),
+  combienseances: a => ({ t: say(isNum(a.c.perWeek) && a.c.perWeek > 0 ? `Ton programme en prévoit ${num(a.c.perWeek, 0)} par semaine.` : "Deux ou trois par semaine suffisent largement pour commencer.", "Le plus important, c'est de tenir : deux séances chaque semaine font mieux que cinq une semaine sur deux."), go: "seances" }),
+  pasgrave: a => ({ t: `Non, ce n'est pas grave : une séance de moins ne change rien à tes progrès. ${a.missed.replace(/^Pas de souci\. /, "")}`, go: "aujourdhui" }),
+  duree: a => ({ t: say(a.c.day === "seance" && isNum(a.c.minutes) ? `Celle d'aujourd'hui dure environ ${num(a.c.minutes, 0)} min, repos compris.` : "Le plus souvent entre 30 et 60 minutes, repos compris : la durée de chaque séance est écrite à côté d'elle, dans Séances.", "Prends ton temps les premières fois, c'est plus long quand on découvre."), go: "seances" }),
+  temps: () => ({ t: "Commence et fais les exercices dans l'ordre, sans raccourcir les repos ni changer les poids. Quand ton temps est écoulé, touche « Plan », « Arrêter là », puis « Plus le temps » : ce que tu as fait est noté et compte. Vingt minutes valent bien mieux que rien.", go: "aujourdhui" }),
+  introuvable: a => ({ t: say("Touche « Comment faire ? » sous le nom de l'exercice : le dessin te montre à quoi ça ressemble. Pour l'endroit, demande à l'accueil ou à quelqu'un qui s'entraîne : tout le monde l'a fait un jour.", "Vraiment introuvable ? « Remplacer », puis « Pas le matériel », te propose autre chose."), go: a.c.day === "seance" ? "aujourdhui" : undefined }),
+  machine: a => ({ t: say("Regarde d'abord l'étiquette collée sur l'appareil : le dessin montre la position et les réglages. Mets le plus petit poids, fais deux ou trois répétitions, et ajuste le siège si ça coince.", "Un doute ? Demande à l'accueil de la salle, c'est leur métier.", a.coach && `Tu peux aussi envoyer une photo de l'appareil à ${a.coach}.`) }),
+  comparaison: a => ({ t: say("Les deux font progresser. Une machine guide le mouvement : c'est rassurant pour débuter. Les haltères et la barre demandent plus d'équilibre et font travailler plus de muscles à la fois.", a.coach ? `Suis ce que ${a.coach} a prévu` : "Suis ce que ton programme prévoit", "; pendant la séance, « Remplacer » propose autre chose si un exercice te bloque.") }),
+  respirer: () => ({ t: "Souffle pendant l'effort, quand tu pousses, tires ou remontes, et inspire en revenant. Ne bloque pas ta respiration. Si tu t'emmêles, respire normalement : c'est déjà très bien." }),
+  etirements: a => ({ t: /\bsouple/.test(a.s) ? "Pas besoin d'être souple pour commencer. Des exercices faits doucement, aussi loin que tu peux sans avoir mal, assouplissent déjà. Si tu aimes ça, étire-toi après la séance ou un autre jour : 20 à 30 secondes par muscle."
+    : "Les étirements ne sont pas obligatoires. Avant la séance, mieux vaut un échauffement qui bouge que de longs étirements. Après, ou un autre jour, étire-toi doucement si ça te fait du bien : 20 à 30 secondes par muscle, sans avoir mal." }),
+  parhaltere: () => ({ t: "Avec des haltères, note le poids d'un seul : deux haltères de 8 kg, c'est 8 kg. À la barre, note le total, barre comprise : une grande barre pèse en général 20 kg, plus les disques." }),
+  augmenter: a => ({ t: a.wait ? "Pour l'instant, garde des charges légères : l'app ne les fait pas monter tant que tu n'as pas l'avis d'un professionnel de santé. Tu progresseras plus vite après."
+    : `L'app s'en occupe : quand tu réussis toutes tes répétitions à chaque série, sans forcer, ${a.c.raise === "coach" && a.coach ? `elle propose un peu plus à ${a.coach}, qui valide` : "elle te propose un peu plus la fois suivante"}. Note bien ce que tu fais vraiment, c'est ce qu'elle regarde. Trop dur un jour ? Garde le même poids, ce n'est pas un recul.` }),
+  ordre: () => ({ t: "Garde l'ordre prévu si tu peux : les exercices qui demandent le plus passent en premier, quand tu as de l'énergie. Un appareil est pris ? Touche « Plan », fais un autre exercice, puis reviens à celui-là." }),
+  tropfacile: a => ({ t: say(`Bonne nouvelle, tu progresses. Note bien toutes tes répétitions${a.c.level === "expert" ? " et celles que tu gardes en réserve" : ", et touche « Facile » après la série"} : ${a.wait ? "ça servira quand tu pourras forcer davantage." : a.c.raise === "coach" && a.coach ? `l'app proposera d'augmenter à ${a.coach}.` : "l'app augmentera au bon moment."}`,
+    !a.wait && a.coach && `Si toute la séance est trop facile, dis-le à ${a.coach}.`), toCoach: !!a.coach }),
+  tropdur: a => ({ t: say("Baisse le poids ou fais moins de répétitions, et note ce que tu as fait : l'app s'ajuste. Si c'est l'exercice qui coince, touche « Remplacer », puis « Trop difficile » : elle en propose un plus facile. Ça ne dit rien de toi, ça se règle.", a.coach && `Dis-le aussi à ${a.coach}.`), toCoach: !!a.coach }),
+  programme: a => (a.coach ? { t: `C'est ${a.coach} qui prépare ton programme : dis-lui ce qui ne te plaît pas, ou ce que tu aimerais faire. Pour un seul exercice, « Remplacer » suffit, pendant la séance.`, toCoach: true }
+    : { t: "Dans Moi, « Changer de programme » : ton historique est gardé, et tu peux revenir à l'ancien pendant quatre semaines. Pour un seul exercice, « Remplacer » suffit, pendant la séance.", go: "programme" }),
+  vacances: a => ({ t: a.coach ? `Donne tes dates à ${a.coach} : ton suivi peut être mis en pause, et tes séances reprendront à ton retour. Sur place, marcher et bouger un peu suffit.` : "Profites-en. À ton retour, reprends avec ta prochaine séance : après deux semaines sans séance, l'app allège la reprise toute seule.", toCoach: !!a.coach }),
+  maison: a => ({ t: say("Oui. Pendant la séance, touche « Remplacer », puis « Pas le matériel » : l'app propose un exercice faisable avec ce que tu as, ou sans rien.", a.coach ? `Si tu veux tout faire chez toi, dis-le à ${a.coach}.` : "Pour tout faire chez toi, choisis un programme qui s'y prête : Moi, « Changer de programme »."), toCoach: !!a.coach }),
+  moment: () => ({ t: "Le meilleur moment, c'est celui que tu tiendras : matin, midi ou soir, les progrès sont les mêmes. Le matin, échauffe-toi un peu plus longtemps ; le soir, finis si possible une à deux heures avant de dormir." }),
+  femmelourd: a => ({ t: a.wait ? "Oui, la musculation est bonne pour les muscles et les os, à tout âge. En ce moment, garde des charges légères et suis l'avis de ton professionnel de santé." : "Oui, et c'est même conseillé : la musculation renforce les muscles et les os, à tout âge. Elle ne fait pas « gonfler » : prendre beaucoup de muscle demande des années. Commence léger et monte petit à petit, l'app te guide." }),
+  tropmuscle: () => ({ t: "Aucun risque de te réveiller avec trop de muscle : ça demande des années d'entraînement et de repas faits pour ça. Les premiers mois, tu gagnes surtout en force, en tonus et en aisance. Et si un jour ça va trop loin à ton goût, il suffit de lever le pied." }),
+  transpirer: () => ({ t: "Transpirer sert à te rafraîchir, rien de plus : beaucoup ou presque pas, ça dépend de toi, de la chaleur et de l'effort, pas de la qualité de ta séance. Prends une serviette et bois un peu d'eau entre les séries." }),
+  cardio: a => ({ t: a.wait ? "La marche tranquille convient presque toujours. Pour le reste, demande d'abord à un professionnel de santé ce que tu peux faire en ce moment."
+    : say("Ce n'est pas obligatoire pour progresser, mais c'est bon pour le cœur et le souffle : marche rapide, vélo ou course, deux ou trois fois par semaine. Fais-le un autre jour ou après la séance, et commence doucement.", a.coach && `Si tu en ajoutes beaucoup, dis-le à ${a.coach}.`) }),
+  age: a => {
+    const m = /\b(\d\d) ans\b/.exec(a.s), n = m ? Number(m[1]) : 0;
+    if (a.care === "mineur" || (n > 0 && n < 18) || /\btrop jeune\b/.test(a.s)) return { t: say("Oui, si c'est adapté : des charges légères, de beaux gestes, et un adulte qui t'accompagne. Pas de régime, ni de complément, à ton âge.", a.coach && `Dis ton âge à ${a.coach}, pour que ton programme en tienne compte.`), toCoach: !!a.coach };
+    return { t: say(/\bmenopaus/.test(a.s) ? "À la ménopause, la musculation est une alliée : elle garde des muscles et des os solides." : "Non, il n'est jamais trop tard : on gagne en force à tout âge, même après 70 ans, et c'est bon pour les os, l'équilibre et le quotidien.",
+      "Commence léger, échauffe-toi bien et laisse un jour de repos entre deux séances.", /\bmenopaus/.test(a.s) ? "Bouffées de chaleur, sommeil, douleurs : parles-en à ton médecin." : "Une maladie, un médicament, ou des années sans sport ? Vois d'abord ton médecin.") };
+  },
+  amie: a => ({ t: say("Bonne idée : à deux, on tient mieux. Alternez les séries, chacun avec son poids.", a.coach ? `Pour un vrai suivi, cette personne peut demander une invitation à ${a.coach}, ou ouvrir l'app sur son téléphone et commencer seule, sans coach.` : "Pour son propre suivi, cette personne ouvre l'app sur son téléphone et commence seule, sans coach.") }),
+  tenue: a => (/\b(?:ceinture|sangles?|straps?|genouilleres?|magnesie|talonnettes?|maniques?|gants)\b/.test(a.s) ? { t: "Pas besoin pour débuter : ni ceinture, ni gants, ni sangles. Avec des charges légères, ton corps apprend à se tenir tout seul. Une tenue confortable, des baskets propres, une serviette et de l'eau suffisent." } : { t: "Une tenue dans laquelle tu bouges bien, des baskets propres, une serviette et une bouteille d'eau : c'est tout. Un cadenas peut servir pour le casier. Pas besoin de matériel ni de vêtements chers." }),
+  risque: a => ({ t: say("Bien faite, la musculation blesse peu, moins que beaucoup de sports, et elle renforce le dos et les articulations. Ce qui te protège : commencer léger, garder un beau geste, monter petit à petit, et t'arrêter si ça fait mal.", a.careful && a.care !== "mineur" ? "En ce moment, demande d'abord l'avis d'un professionnel de santé." : "Tu as déjà mal quelque part ? Note-le dans ta forme du jour : ta séance s'adapte.") }),
+  regard: a => ({ t: say("Presque tout le monde ressent ça au début, et presque personne ne te regarde : chacun est dans sa séance. Vas-y à une heure calme, en milieu de matinée ou d'après-midi, mets de la musique et suis l'app étape par étape : tu sauras toujours quoi faire. La deuxième fois est déjà plus facile.", a.coach && `Dis-le à ${a.coach}, c'est son rôle de t'aider.`) }),
+  premiere: a => ({ t: say("Tu n'as rien à savoir d'avance : l'app te montre chaque exercice en dessin, te dit combien en faire et quand te reposer.", "Prends une bouteille d'eau, commence léger, et arrête un exercice s'il fait mal.", a.c.day === "seance" ? "Quand tu veux, touche « Commencer »." : ""), go: a.c.day === "seance" ? "aujourdhui" : "seances" }),
+  motivation: () => ({ t: "Ça arrive à tout le monde. Fais un marché avec toi : seulement l'échauffement et le premier exercice. Si l'envie ne vient pas, tu t'arrêtes là et ça compte. Et si tu es vraiment à plat, repose-toi : ta séance t'attendra.", go: "aujourdhui" }),
+
+  /* ——— Le corps ——— */
+  mesurer: a => (a.careful ? { t: "Rien ne t'oblige à te mesurer, et en ce moment mieux vaut ne pas s'arrêter à un chiffre : regarde plutôt ton énergie et ce que tu arrives à faire. Si la question te préoccupe, parles-en à un professionnel de santé." }
+    : { t: "Un mètre de couture à même la peau, sans serrer. La taille : à hauteur du nombril, ventre relâché. Les hanches : au plus large des fesses, pieds joints. Une fois par mois suffit, au même moment de la journée. Pas de mètre ? Une ficelle, puis une règle.", go: "mesures" }),
+  peser: a => (/\b(?:pas|besoin|acheter|faut) (?:de |d'une |la |une )?balance\b/.test(a.s) && !a.careful ? { t: "Pas besoin de balance : la pesée est facultative. Un mètre de couture une fois par mois, un pantalon qui serre moins, plus d'énergie, des exercices qui deviennent plus faciles : ça dit aussi bien que ça avance.", go: "progres" }
+    : a.careful ? { t: say("Rien ne t'oblige à te peser, et en ce moment mieux vaut ne pas s'arrêter à un chiffre.", a.care === "grossesse" ? "Ta sage-femme ou ton médecin s'en occupe." : "Si la question te préoccupe, parles-en à un professionnel de santé.") }
+    : { t: "Une à trois fois par semaine suffit, le matin, à jeun, après les toilettes. Le poids bouge d'un jour à l'autre (eau, repas, sel) : regarde la tendance, pas le chiffre du jour. Et si la balance te stresse, laisse-la, c'est facultatif.", go: a.c.weigh === "today" ? "pesee" : "poids" }),
+  poidsmonte: a => (a.careful ? { t: say("Un poids qui bouge n'est pas un échec.", a.expecting ? "Enceinte, il monte, et c'est ta sage-femme ou ton médecin qui le suit." : "Ne saute pas de repas pour compenser.", a.coach ? `Si ça t'inquiète, parles-en à un professionnel de santé, et à ${a.coach} si tu veux.` : "Si ça t'inquiète, parles-en à un professionnel de santé.") }
+    : { t: say(`D'un jour à l'autre, un ou deux kilos de plus, c'est surtout de l'eau : un repas salé ou tardif, une séance dure${a.c.sex === "M" ? "" : ", le cycle"}. Ce n'est pas du gras. Regarde la tendance sur deux ou trois semaines, et ne saute pas de repas pour compenser.`, a.coach && `Si elle monte vraiment, ${a.coach} ajustera avec toi.`), go: "poids" }),
+  poidsfixe: a => (a.careful ? { t: "Regarde plutôt ton énergie, ton sommeil et ce que tu arrives à faire en séance : c'est ce qui compte en ce moment. Ne mange pas moins de toi-même. Si le poids te préoccupe, parles-en à un professionnel de santé." }
+    : { t: say("La balance ne dit pas tout : tu peux perdre du gras et prendre du muscle sans que le chiffre bouge. Compare sur trois ou quatre semaines, avec ton tour de taille et tes vêtements. Ne mange pas moins de toi-même.", a.coach && `Si rien ne bouge au bout d'un mois, dis-le à ${a.coach}.`), go: "mesures" }),
+  perdre: a => (a.careful || a.c.newborn ? { t: say("En ce moment, mieux vaut ne pas chercher à perdre du poids : pense à bouger, à dormir et à manger à ta faim.", "Si la question te préoccupe, parles-en à un professionnel de santé.") }
+    : { t: say("Doucement, c'est ce qui dure : un demi-kilo à un kilo par semaine, au plus. Ce qui marche, ce sont tes séances, la marche, des protéines et des légumes à chaque repas, et de bonnes nuits. Pas de régime strict : on reprend souvent tout après.", a.coach ? `Ton objectif, c'est ${a.coach} qui le fixe avec toi.` : "") }),
+  muscler: a => ({ t: say("Viens à tes séances, finis tes séries en gardant deux ou trois répétitions de marge, et laisse l'app monter les poids petit à petit. Ajoute des protéines à chaque repas et de bonnes nuits. Compte des mois, pas des semaines.", a.wait ? "En ce moment, garde des charges légères." : a.coach && `Une partie du corps que tu veux travailler davantage ? Dis-le à ${a.coach}.`) }),
+  ventre: a => ({ t: say("On ne choisit pas où le corps perd : les abdos musclent le ventre, mais ne font pas fondre ce qu'il y a dessus.", a.careful ? "En ce moment, mieux vaut penser à bouger, à dormir et à manger à ta faim." : "Ce qui marche, ce sont tes séances, la marche, le sommeil, des repas réguliers et du temps.") }),
+  stagne: a => ({ t: say("Un palier de deux ou trois semaines, tout le monde en a, et il ne veut pas dire que ça ne marche plus. Regarde Progrès : souvent, autre chose avance, un exercice, ta régularité. Vérifie aussi ton sommeil et tes repas.", a.coach && `Et dis-le à ${a.coach}, qui peut changer un détail.`), go: "progres", toCoach: !!a.coach }),
+  resultats: () => ({ t: "Souvent, l'énergie et le sommeil s'améliorent en deux à quatre semaines, les exercices deviennent plus faciles en un à deux mois, et ça commence à se voir en deux à trois mois. Ça dépend de chacun : ce qui compte le plus, c'est de venir régulièrement.", go: "progres" }),
+
+  /* ——— L'assiette ——— */
+  bruleurs: () => ({ t: "Tu n'en as pas besoin : aucun complément ne fait maigrir tout seul, et certains « brûleurs » sont dangereux pour le cœur. Ce qui marche, ce sont tes séances, le sommeil et des repas réguliers. Si tu en prends déjà un, montre-le à un pharmacien." }),
+  creatine: a => ({ t: say("Elle aide un peu sur les efforts courts et intenses, et 3 g par jour suffisent. Au début, tu n'en as pas besoin : tu progresseras sans.", "Demande d'abord à ton médecin si tu as un problème de reins ou si tu prends un médicament.", a.careful ? "En ce moment, ne commence pas sans son accord." : "Jamais avant 18 ans ni enceinte sans son accord.") }),
+  whey: a => ({ t: say("C'est de la protéine de lait en poudre : pratique, mais pas obligatoire. Des œufs, un yaourt, du poisson, du poulet, du tofu ou des lentilles font la même chose. Si tu en prends, une dose dans la journée suffit, quand ça t'arrange.", a.careful ? "En ce moment, demande d'abord à un professionnel de santé." : "À éviter en cas d'allergie au lait ou de problème de reins.") }),
+  alcoolaide: a => ({ t: say(`En parler est déjà un grand pas. Alcool Info Service répond au ${TEL}, tous les jours de 8 h à 2 h : c'est anonyme, gratuit depuis une box ou un mobile, et sans jugement. Ton médecin peut aussi t'aider. N'arrête pas d'un coup sans avis si tu bois tous les jours.`, a.coach && !a.away && `Je ne dis rien à ${a.coach}.`), care: true, go: "alcool" }),
+  alcool: a => ({ t: a.expecting ? "Enceinte, le repère officiel est zéro alcool, même de temps en temps. Si tu en as bu ou si c'est difficile d'arrêter, parles-en à ta sage-femme ou à ton médecin : personne ne te jugera."
+    : a.c.newborn ? "Si tu allaites, mieux vaut ne pas en boire : l'alcool passe dans le lait. Ta sage-femme te dira comment faire. Sinon, le repère officiel : pas plus de deux verres par jour, et pas tous les jours."
+    : a.care === "mineur" ? "Avant 18 ans, le plus sûr est de ne pas en boire du tout : ton corps est encore en train de se construire. Et personne n'a à te pousser à en prendre."
+    : "Le repère officiel : pas plus de deux verres par jour, et pas tous les jours. L'alcool gêne le sommeil et la récupération, alors évite surtout la veille et juste après une séance. Et pas du tout avant 18 ans, enceinte, ou avec certains médicaments." }),
+  cafe: a => ({ t: say("Oui, si tu en as l'habitude : un café une demi-heure à une heure avant peut même aider un peu. Pas après 16 h si tu dors mal. Laisse de côté les boissons énergisantes et les poudres « pre-workout », souvent trop dosées.", a.careful && "En ce moment, demande d'abord à un professionnel de santé quelle quantité te convient.") }),
+  petitdej: a => ({ t: a.careful ? "En ce moment, mieux vaut manger un peu le matin, même petit : un yaourt, un fruit, une tartine. Tu auras plus d'énergie, et le malaise arrive moins vite. Si manger le matin est difficile, parles-en à un professionnel de santé."
+    : "Pas obligatoire si tu n'as pas faim le matin : c'est l'ensemble de ta journée qui compte. Le sauter pour maigrir marche rarement, on a souvent plus faim le soir. Et si tu t'entraînes le matin, mange un peu avant : une banane suffit." }),
+  jeun: a => ({ t: a.careful || a.wait ? "Mieux vaut manger un peu avant, même une banane ou un yaourt : à jeun, le malaise arrive plus vite. Si ta tête tourne, arrête-toi, assieds-toi et mange quelque chose."
+    : "Tu peux, si tu te sens bien et que la séance est courte. Sinon, une banane ou un yaourt une demi-heure avant suffit. À jeun, on ne perd pas plus de gras. Si ta tête tourne, arrête-toi, assieds-toi et mange quelque chose." }),
+  ramadan: a => ({ t: say("Tu peux continuer en allégeant : une séance courte et tranquille, juste avant la rupture du jeûne ou un peu après. Bois et mange assez entre le coucher et le lever du soleil. Si tu te sens faible, arrête.", a.careful || a.wait ? "En ce moment, demande d'abord à ton médecin." : "Avec une maladie ou un médicament, demande d'abord à ton médecin.", a.coach && `Dis-le à ${a.coach}, pour adapter tes séances.`), toCoach: !!a.coach }),
+  avant: () => ({ t: "Un vrai repas deux à trois heures avant, ou quelque chose de léger une demi-heure à une heure avant : une banane, un yaourt, une tartine. Évite le très gras juste avant. Pas faim ? Pour une séance courte, ce n'est pas grave." }),
+  apres: () => ({ t: "Un repas normal dans les deux heures suffit : des protéines (œufs, poisson, poulet, tofu, yaourt), des féculents (riz, pâtes, pain), des légumes et de l'eau. Pas besoin de te presser, ni de shaker." }),
+  proteines: a => {
+    const f = a.c.food, goal = !a.careful && f && isNum(f.protein) && f.protein > 0 ? `Ton repère : environ ${num(f.protein, 0)} g par jour${f.byCoach && a.coach ? `, fixé par ${a.coach}` : ""}.` : "";
+    return { t: say(goal, "Le plus simple : une part de la taille de ta main à chaque repas, œufs, poisson, poulet, tofu, lentilles, ou un grand yaourt.", !goal && "Pas besoin de poudre ni de tout peser.", "Avec un problème de reins, demande d'abord à ton médecin."), go: f ? "repas" : undefined };
+  },
+  calories: a => {
+    const f = a.c.food, kcal = f && isNum(f.kcal) && f.kcal > 0 && (f.mode === "calories" || f.mode === "macros");
+    if (kcal && !a.careful) return { t: say(`Ton repère du jour est sur « Aujourd'hui », dans Repas : ${num(f.kcal, 0)} kcal${f.byCoach && a.coach ? `, fixé par ${a.coach}` : ""}. C'est un repère, pas un examen : une estimation suffit, et c'est la moyenne de la semaine qui compte.`, a.coach && `Trop ou pas assez pour toi ? Dis-le à ${a.coach}.`), go: "repas" };
+    return { t: say("Rien ne t'oblige à compter : des repas réguliers, une assiette équilibrée et manger à ta faim suffisent très bien pour commencer.", a.careful ? "Si la question te préoccupe, parles-en à un professionnel de santé." : a.coach ? `Si tu veux un repère chiffré, demande à ${a.coach}.` : "Si tu veux un repère chiffré : Moi, « Mon profil », puis « Tes repas »."), go: a.coach || a.careful ? undefined : "profil" };
+  },
+  brule: () => ({ t: "Moins qu'on ne le croit, et aucune montre ne le mesure bien : mieux vaut ne pas s'en servir pour décider de ton repas. La séance sert à gagner en force et en énergie, pas à payer ce que tu manges." }),
+  eau: () => ({ t: "Environ 1,5 à 2 litres par jour, un peu plus quand il fait chaud ou que tu transpires beaucoup. Pendant la séance, bois quelques gorgées entre les séries. Le repère simple : des urines claires. Si un médecin t'a donné une autre limite, garde la sienne." }),
+  pas: a => ({ t: /\bmarch\w*\b.*\b(?:compte|suffi|sport|utile|sert)/.test(a.s) ? "Oui, marcher compte, et beaucoup : pour le cœur, le souffle et le moral. Vers 7 000 pas par jour, les bienfaits sont déjà nets. Ça complète tes séances, sans les remplacer : elles, elles te rendent plus fort."
+    : "Pas besoin de 10 000 : vers 7 000 pas par jour, les bienfaits sont déjà nets, et tout ce que tu ajoutes par rapport à aujourd'hui compte. Commence par dix minutes de marche de plus par jour." }),
+  vege: a => ({ t: say("Oui, on progresse très bien sans viande : œufs, laitages, tofu, lentilles, pois chiches et haricots, à chaque repas. Si tu ne manges aucun produit animal, la vitamine B12 est indispensable : demande à un pharmacien ou à ton médecin.", a.coach && `Dis-le à ${a.coach}, pour tes repères.`), toCoach: !!a.coach }),
+  interdit: a => ({ t: a.expecting ? "Enceinte, certains aliments sont à éviter pour un temps : demande la liste à ta sage-femme ou à ton médecin. Le reste n'a rien d'interdit, et ce n'est pas le moment de te priver." : "Aucun aliment n'est interdit, et aucun ne fait grossir à lui seul, même le soir : c'est l'ensemble de ta semaine qui compte. Le pain, le riz et les pâtes te donnent l'énergie de ta séance : garde-les, avec des légumes et des protéines à côté. Une allergie ou un avis médical passe avant, bien sûr." }),
+  faim: a => ({ t: say("Si tu as faim, mange : sauter un repas donne souvent encore plus faim après. Des protéines, des légumes et des féculents à chaque repas calent plus longtemps. Entre deux : un fruit, un yaourt, une poignée d'amandes.", a.coach && `Si tu as faim tout le temps, dis-le à ${a.coach}.`) }),
+  idees: () => ({ t: "Une assiette simple : une moitié de légumes, un quart de féculents (riz, pâtes, pain, pommes de terre), un quart de protéines (œufs, poisson, poulet, tofu, lentilles). Par exemple : omelette, pain et salade ; riz, poulet et courgettes ; lentilles, œuf et carottes." }),
+  sommeil: () => ({ t: "Sept à neuf heures par nuit pour la plupart des adultes. Couche-toi et lève-toi à peu près aux mêmes heures, sans écran juste avant, et pas de café après 16 h. Si tu dors mal depuis plusieurs semaines, parles-en à ton médecin." }),
+  maldormi: a => ({ t: say("Une mauvaise nuit n'empêche pas de bouger, mais fais plus léger. Note-la dans ta forme du jour : ta séance s'adapte si besoin.", a.c.day === "seance" && "Si tu es vraiment à plat, décale-la, ce n'est pas grave."), go: "forme" }),
+  fatigue: a => ({ t: say("Écoute-toi : un peu de fatigue, fais plus léger ; vraiment à plat, repose-toi, ta séance t'attendra. Note ton énergie dans ta forme du jour, et ta séance s'adapte.", "Si ça dure plus de deux semaines, parles-en à ton médecin.", a.coach && `Tu peux aussi le dire à ${a.coach}.`), go: "forme" }),
+
+  /* ——— Perdu dans l'app ——— */
+  video: a => ({ t: say("Pendant la séance, touche « Comment faire ? » sous le nom de l'exercice : le geste en dessin, l'erreur à éviter et à quoi ça sert.", a.coach && "La vidéo de démonstration est à côté, s'il y en a une.", "Tu peux aussi me demander ici : « c'est quoi un squat ? »."), go: "seances" }),
+  marche: a => ({ t: say(`Tout part d'« Aujourd'hui » : ta séance, et comment tu te sens. Touche « Commencer », et l'app te guide exercice par exercice. « Séances » montre ta semaine, « Progrès » le chemin parcouru${a.coach ? `, « ${a.coach} » vos messages` : ""}, et « Moi » tes réglages.`, "Un doute, à n'importe quel moment ? Demande-moi ici."), go: "aujourdhui" }),
+};
+
+/** Les sujets, pour les tests. */
+export const TOPIC_IDS = Object.freeze(Object.keys(SAY));
+
+/**
+ * À lire avant les réponses plus anciennes (fallback.js : repos entre les séries, séance ratée, remplacer…), qui les prendraient de travers :
+ * « j'ai oublié de noter ma séance » n'est pas une séance ratée, « combien de jours de repos » n'est pas le repos entre deux séries.
+ */
+export const EARLY = new Set(["salut", "merci", "cava", "quitues", "prive", "contacter", "arreter", "donnees", "sauvegarde", "compte", "rappel", "texte", "installer", "horsligne", "dicter", "photos", "montre", "habitudes", "bilan", "prix",
+  "profil", "donnetaille", "oubli", "corriger", "jours", "deplacer", "progres", "noterrepas", "noterpoids", "notercharge", "noterforme", "quitter", "prochaine", "aujourdhui", "maladie", "medicmince", "malade", "regles",
+  "entreseances", "deuxseances", "combienseances", "pasgrave", "duree", "temps", "introuvable", "parhaltere", "ordre", "mesurer", "alcoolaide", "bug", "appareil", "langue", "parler", "ouseances", "valider", "partiel", "change", "jourrepos", "age", "amie", "risque", "petitdej"]);
+/**
+ * À lire avant une douleur, même si un mot de douleur est dans la phrase : « j'ai noté une douleur par erreur », « la grippe et mal à la tête »,
+ * « j'ai une hernie discale », « mal au ventre, j'ai mes règles ». La zone dite reste à noter d'un toucher.
+ */
+export const OVER_PAIN = new Set(["corriger", "maladie", "malade", "regles"]);
+
+/** Au-delà, la question en dit plus que son sujet : l'IA, si elle est là, la lira mieux. */
+const SHORT = 16;
+
+/**
+ * La réponse à une question courante, ou null.
+ * @param {string} n texte normalisé (minuscules, sans accents, ponctuation gardée) @param {Record<string, any>} c contexte du téléphone (`localCtx`)
+ * @param {string} coach prénom du coach, "" en solo @param {{ coachPlain?: string, missed?: string, among?: Set<string> }} [o]
+ * `coachPlain` : ce prénom, normalisé ; `missed` : la règle d'une séance ratée, déjà écrite ; `among` : seulement si l'un de ces sujets est là (`EARLY`, `OVER_PAIN`)
+ * @returns {Faq|null}
+ */
+export function faqAnswer(n, c, coach, { coachPlain = "", missed = "", among } = {}) {
+  const found = topicsOf(n, coachPlain).filter(x => SAY[x.id]);
+  if (!found.length || (among && !found.some(x => among.has(x.id)))) return null;
+  const care = typeof c.care === "string" ? c.care : "", away = !!coach && c.coachUnreached === true;
+  /** @type {Said[]} */
+  const said = found.map(({ s }, i) => SAY[found[i].id]({ s, c, coach, away, expecting: care === "grossesse" && c.newborn !== true, care, careful: CAREFUL.includes(care), wait: care === "grossesse" || care === "feu_vert", missed }));
+  // Deux questions dans le même message : les deux réponses, si elles tiennent ; une réponse de santé passe d'abord, seule.
+  const first = said.findIndex(x => x.care), use = first >= 0 ? [said[first]] : said.length > 1 && said[0].t.length + said[1].t.length < 660 ? said : [said[0]];
+  const topics = use.map(x => found[said.indexOf(x)].id), go = use.map(x => x.go).find(Boolean);
+  const words = n.split(/\s+/).length;
+  return { reply: use.map(x => x.t).join("\n"), toCoach: !!coach && use.some(x => x.toCoach === true), ...(go ? { go } : {}), ...(use[0].care ? { care: true } : {}), ...(use[0].health ? { health: true } : {}),
+    ...(!use[0].care && words <= SHORT * use.length && !topics.some(t => SOFT.has(t)) ? { quick: true } : {}), topics };
+}

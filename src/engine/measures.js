@@ -23,11 +23,13 @@ const NB = "\u00a0";
 export const cmTxt = v => `${num(v, 1)}${NB}cm`;
 /** « −2 cm », « +0,5 cm », « stable ». @param {number} d */
 export const cmDiff = d => (Math.abs(d) < 0.25 ? "stable" : `${signed(halfCm(d), 1)}${NB}cm`);
-/** « 12 nov. », avec son année si ce n'est pas celle de l'autre date. @param {string} key @param {string} now une autre date */
-export const dateIn = (key, now) => (key.slice(0, 4) === now.slice(0, 4) ? fmtDM(key) : `${fmtDM(key)} ${key.slice(0, 4)}`);
+/** L'année d'une date, quand le jour et le mois ne suffisent plus à la situer : à dix mois ou plus. @param {string} key @param {string} now */
+const yearIn = (key, now) => (Math.abs(gap(key, now)) > 300 ? ` ${key.slice(0, 4)}` : "");
+/** « 12 nov. », avec son année quand elle est loin de l'autre date. @param {string} key @param {string} now une autre date */
+export const dateIn = (key, now) => `${fmtDM(key)}${yearIn(key, now)}`;
 
 /** « 12 novembre » : dans un message, où « nov. » finirait la phrase deux fois. @param {string} key @param {string} now */
-const dateFull = (key, now) => `${fmtLong(key).replace(/^\S+\s/, "")}${key.slice(0, 4) === now.slice(0, 4) ? "" : ` ${key.slice(0, 4)}`}`;
+const dateFull = (key, now) => `${fmtLong(key).replace(/^\S+\s/, "")}${yearIn(key, now)}`;
 
 /** Une journée porte-t-elle une mesure ? `own` : notée par l'élève (un signe de vie), pas par son coach. @param {Day|undefined} d @param {boolean} [own] */
 export const hasMeasure = (d, own = false) => !!d && !!d.measures && Object.values(d.measures).some(m => m && isNum(m.cm) && (!own || m.by !== "coach"));

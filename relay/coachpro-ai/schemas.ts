@@ -406,6 +406,7 @@ const DICTEE_ACTIONS: JsonSchema[] = [
   ),
   obj({ type: tag("repas"), label: str(), kcal: int(), protein: int("grammes de protéines") }, ["type", "label"]),
   obj({ type: tag("poids"), kg: num() }, ["type", "kg"]),
+  obj({ type: tag("mesure"), zone: enm(["taille", "hanches", "poitrine", "cuisse", "bras"], "le tour mesuré"), cm: num("en centimètres") }, ["type", "zone", "cm"]),
   obj({ type: tag("habitude"), id: str("identifiant d'une habitude du contexte"), done: bool() }, ["type", "id", "done"]),
   obj({ type: tag("note_coach"), text: str() }, ["type", "text"]),
 ];
