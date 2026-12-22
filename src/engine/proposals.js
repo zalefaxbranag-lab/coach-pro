@@ -12,7 +12,8 @@
  * Calories, selon l'objectif :
  * - perte trop rapide (`rapidLoss`), quel que soit l'objectif : on remonte ;
  * - perte de poids : poids stable → un peu moins, si l'apport noté n'est pas déjà bas ; poids en hausse → d'abord une
- *   question sur les repas, et une baisse seulement si l'élève les note et tourne autour de sa cible ;
+ *   question sur les repas, et une baisse seulement si l'élève les note et tourne autour de sa cible ; le tour de taille qui
+ *   baisse pendant ce temps → aucune baisse : ça avance, la balance ne le montre pas encore (`waistShift`) ;
  * - prise de muscle : stable ou en baisse → un peu plus ; prise trop rapide → un peu moins, après la même question ;
  * - force, performance, course : une vraie baisse → un peu plus, pour tenir les séances.
  * Jamais de baisse quand manger moins n'a pas de sens (care.js). Seuils du poids : weight.js.
@@ -28,6 +29,7 @@ import { baseTargets, coachTargetsOf, nutritionModeOf } from "./nutrition.js";
 import { coachDays, coachSees, whyShared } from "./shared.js";
 import { careOf, careForCoach, noRaise } from "./care.js";
 import { weightTrend, rapidLoss, lastWeighIn, STABLE, STABLE_KEEP } from "./weight.js";
+import { cmDiff, dateIn, waistShift, WAIST_DOWN } from "./measures.js";
 import { mealNums } from "../domain/plausible.js";
 import { painListOf, longPain } from "./readiness.js";
 import { isSignal } from "./hurt.js";
@@ -78,7 +80,8 @@ export function intakeOf(days, from, to) {
  * Proposition de calories pour la semaine qui finit le jour `to`, avec les données que l'élève partage. `notes` : ce que
  * le coach doit savoir ou demander avant ; `care` : pourquoi aucune baisse n'est proposée (care.js).
  * @param {Client} client @param {Program|null} program @param {Record<string, Day>} all @param {string} to
- * @param {{ week:string, from:string, trained:boolean, decisions:Decision[] }} o `trained` : assiduité correcte aux séances
+ * @param {{ week:string, from:string, trained:boolean, decisions:Decision[], today?:string }} o `trained` : assiduité correcte aux
+ * séances ; `today` : le jour où on lit (un tour de taille pris depuis la fin de la semaine compte)
  * @returns {{ proposal:Proposal|null, notes:string[], care:string }}
  */
 export function caloriesProposal(client, program, all, to, o) {
@@ -140,21 +143,27 @@ export function caloriesProposal(client, program, all, to, o) {
     if (cur - next >= 50) add(next, why(next), reason);
     else out.notes.push(`${stuck} la cible est déjà au plancher (${num(floor, 0)} kcal) : pas de baisse proposée.`);
   };
+  // Le tour de taille dit ce que la balance ne dit pas : s'il baisse, manger moins n'a pas de raison ; sinon, il se dit avec le poids.
+  const waist = loss ? waistShift(days, o.today || to) : null, slimmer = !!waist && waist.diff <= -WAIST_DOWN;
+  const tape = waist ? `tour de taille ${cmDiff(waist.diff)} depuis le ${dateIn(waist.since, to)}` : "", taped = tape ? `, ${tape},` : "";
+  const heldNote = (/** @type {string} */ lead) => { if (!care) out.notes.push(`${lead} mais ${tape} : ça avance, pas de baisse de calories.`); };
   // « Stable » avant une baisse : aucune des deux semaines ne montre encore une perte (elle a peut-être seulement ralenti).
   // Avant une hausse, l'inverse : aucune ne montre une prise.
   if (loss) {
     if (tr.kind === "stable" && tr.last > -STABLE && tr.before > -STABLE && o.trained) {
       if (under && eaten) out.notes.push(`Apport noté bien sous la cible (${num(eaten.kcalAvg, 0)} / ${num(cur, 0)} kcal) : vérifier avec ${first} avant de baisser.`);
+      else if (slimmer) heldNote(`Poids stable depuis 2 semaines (${kgs}),`);
       else if (over) { if (!care) out.notes.push(overNote(`Poids stable depuis 2 semaines (${kgs}),`)); }
       else {
         if (known) cites.push("nutrition");
-        lower(STEP, next => `Poids stable depuis 2 semaines (${kgs}) avec une bonne assiduité${known && eaten ? ` et des repas notés ${eaten.days} jours sur 7 (${num(eaten.kcalAvg, 0)} kcal en moyenne)` : ""}. Proposition : ${step(next)}, ${never}.`, "stable", "Poids stable, mais");
+        lower(STEP, next => `Poids stable depuis 2 semaines (${kgs})${taped} avec une bonne assiduité${known && eaten ? ` et des repas notés ${eaten.days} jours sur 7 (${num(eaten.kcalAvg, 0)} kcal en moyenne)` : ""}. Proposition : ${step(next)}, ${never}.`, "stable", "Poids stable, mais");
       }
     } else if (tr.kind === "hausse") {
-      if (over) { if (!care) out.notes.push(overNote(`Poids en hausse depuis 2 semaines (${kgs}),`)); }
+      if (slimmer) heldNote(`Poids en hausse depuis 2 semaines (${kgs}),`);
+      else if (over) { if (!care) out.notes.push(overNote(`Poids en hausse depuis 2 semaines (${kgs}),`)); }
       else if (followed && eaten) {
         cites.push("nutrition");
-        lower(STEP, next => `Poids en hausse depuis 2 semaines (${kgs}), avec des repas notés ${eaten.days} jours sur 7 autour de la cible (${num(eaten.kcalAvg, 0)} kcal en moyenne). Proposition : ${step(next)}, ${never}.`, "hausse", "Poids en hausse, mais");
+        lower(STEP, next => `Poids en hausse depuis 2 semaines (${kgs})${taped || ","} avec des repas notés ${eaten.days} jours sur 7 autour de la cible (${num(eaten.kcalAvg, 0)} kcal en moyenne). Proposition : ${step(next)}, ${never}.`, "hausse", "Poids en hausse, mais");
       } else if (!care) out.notes.push(`Poids en hausse depuis 2 semaines (${kgs}). Avant de toucher aux calories, demande à ${first} comment se passent ses repas (${mealsWord}).`);
     }
   } else if (muscle) {
@@ -195,6 +204,8 @@ function caloriesTrue(w, c, d, today) {
   if (reason === "perte") return false;
   const last = lastWeighIn(days, today);
   if (last && gap(last.date, today) > WEIGH_STALE) return false;
+  // Le tour de taille a baissé depuis : ce n'est plus un plateau.
+  if (down && data.goal === "perte_de_poids" && (reason === "stable" || reason === "hausse") && (waistShift(days, today) || { diff: 0 }).diff <= -WAIST_DOWN) return false;
   const tr = weightTrend(days, today, reason === "stable" ? STABLE_KEEP : STABLE);
   if (!tr) return true; // pas assez de pesées ces jours-ci : le prochain bilan refera le calcul
   if (reason === "stable") return tr.kind === "stable" || tr.kind === "variable";

@@ -6,9 +6,9 @@
  */
 import { MEASURES, measureOf } from "../domain/measures.js";
 import { cap, joinFr, num, signed } from "../lib/format.js";
-import { fmtDM } from "../lib/dates.js";
+import { fmtDM, fmtLong } from "../lib/dates.js";
 import { arr } from "./ops.js";
-import { isKey, isNum } from "./util.js";
+import { gap, isKey, isNum } from "./util.js";
 
 /** @typedef {import("../lib/types.js").Day} Day */
 /** @typedef {import("../domain/measures.js").Measure} Measure */
@@ -25,6 +25,9 @@ export const cmTxt = v => `${num(v, 1)}${NB}cm`;
 export const cmDiff = d => (Math.abs(d) < 0.25 ? "stable" : `${signed(halfCm(d), 1)}${NB}cm`);
 /** « 12 nov. », avec son année si ce n'est pas celle de l'autre date. @param {string} key @param {string} now une autre date */
 export const dateIn = (key, now) => (key.slice(0, 4) === now.slice(0, 4) ? fmtDM(key) : `${fmtDM(key)} ${key.slice(0, 4)}`);
+
+/** « 12 novembre » : dans un message, où « nov. » finirait la phrase deux fois. @param {string} key @param {string} now */
+const dateFull = (key, now) => `${fmtLong(key).replace(/^\S+\s/, "")}${key.slice(0, 4) === now.slice(0, 4) ? "" : ` ${key.slice(0, 4)}`}`;
 
 /** Une journée porte-t-elle une mesure ? `own` : notée par l'élève (un signe de vie), pas par son coach. @param {Day|undefined} d @param {boolean} [own] */
 export const hasMeasure = (d, own = false) => !!d && !!d.measures && Object.values(d.measures).some(m => m && isNum(m.cm) && (!own || m.by !== "coach"));
@@ -64,6 +67,20 @@ export function measuresIn(days, from, to) {
   });
 }
 
+/** À partir d'un centimètre, un tour de taille a vraiment baissé : en dessous, c'est la main qui tient le mètre. */
+export const WAIST_DOWN = 1;
+/**
+ * Le tour de taille pendant que le poids se tait : sa dernière mesure (14 jours au plus) face à la plus récente prise 10 à 45 jours avant
+ * elle. null : pas de quoi le dire. « Poids stable » avec la taille qui baisse n'est pas un plateau (`caloriesProposal`).
+ * @param {Record<string, Day>|undefined} days @param {string} today @returns {{ diff: number, since: string }|null}
+ */
+export function waistShift(days, today) {
+  const line = measureLines(days).find(l => l.id === "taille"), points = line ? line.points.filter(p => p.date <= today) : [], last = points[points.length - 1];
+  if (!last || gap(last.date, today) > 14) return null;
+  const was = points.filter(p => gap(p.date, last.date) >= 10 && gap(p.date, last.date) <= 45).pop();
+  return was ? { diff: halfCm(last.cm - was.cm), since: was.date } : null;
+}
+
 /** Les mesures d'une semaine (`measuresIn`). @typedef {{ id: string, cm: number, was?: number, since?: string }[]} WeekMeasures */
 /** Une par une : « tour de taille 82 cm (−1 cm depuis le 1er déc.) », « tour de hanches 98 cm ». @param {WeekMeasures|undefined} list @param {string} to fin de la semaine @returns {string[]} */
 export const measureParts = (list, to) => arr(list).flatMap(m => {
@@ -72,25 +89,32 @@ export const measureParts = (list, to) => arr(list).flatMap(m => {
   const d = isNum(m.was) && m.since ? ` (${cmDiff(m.cm - m.was)} depuis le ${dateIn(m.since, to)})` : "";
   return [`${k.low} ${cmTxt(m.cm)}${d}`];
 });
-/** Les mêmes en une phrase : « Tour de taille 82 cm (−1 cm depuis le 1er déc.) et tour de hanches 98 cm. » ; vide : rien. @param {WeekMeasures|undefined} list @param {string} to */
+/** Les mêmes en une phrase : « Tour de taille 82 cm (−1 cm depuis le 1er déc.) et tour de hanches 98 cm. », « Mensurations, depuis le
+ * 1er déc. : taille 82 cm (−1 cm) et hanches 98 cm (stable). » ; vide : rien. @param {WeekMeasures|undefined} list @param {string} to */
 export function measuresLine(list, to) {
-  const parts = measureParts(list, to);
+  const parts = measureParts(list, to), all = arr(list).filter(m => m && measureOf(m.id) && isNum(m.cm)), since = all[0] && all[0].since;
+  // Tous comparés au même jour : la date se dit une fois.
+  if (all.length > 1 && since && all.every(m => m.since === since && isNum(m.was))) return `Mensurations, depuis le ${dateIn(since, to)}${NB}: ${joinFr(all.map(m => `${m.id} ${cmTxt(m.cm)} (${cmDiff(m.cm - /** @type {number} */ (m.was))})`))}.`;
   return parts.length ? `${cap(joinFr(parts))}.` : "";
 }
 
 /** Ce qui va dans le sens de l'objectif : la taille qui baisse, ou le bras, la poitrine, la cuisse qui montent. @type {Record<string, { ids: string[], sign: number }>} */
 const GOOD_NEWS = { perte_de_poids: { ids: ["taille", "hanches"], sign: -1 }, prise_de_muscle: { ids: ["bras", "poitrine", "cuisse"], sign: 1 } };
 /**
- * La bonne nouvelle à citer dans la réponse au bilan : « tour de taille −1 cm depuis le 1er déc. ». Seulement si elle va dans le sens de
- * l'objectif : un tour qui stagne ou qui part dans l'autre sens ne s'annonce pas dans une réponse toute prête ; le coach, lui, le lit.
- * @param {WeekMeasures|undefined} list @param {string|undefined} goal type d'objectif @param {string} to
+ * Le tour qui va dans le sens de l'objectif, à citer dans la réponse au bilan. Un tour qui stagne ou qui part dans l'autre sens ne
+ * s'annonce pas dans une réponse toute prête ; le coach, lui, le lit. @param {WeekMeasures|undefined} list @param {string|undefined} goal type d'objectif
+ * @returns {{ low: string, diff: number, since: string }|null}
  */
-export function measureNews(list, goal, to) {
+export function measureWin(list, goal) {
   const g = GOOD_NEWS[goal || ""];
-  if (!g) return "";
+  if (!g) return null;
   for (const id of g.ids) {
     const m = arr(list).find(x => x && x.id === id), k = measureOf(id);
-    if (m && k && isNum(m.cm) && isNum(m.was) && m.since && halfCm(m.cm - m.was) * g.sign >= 0.5) return `${k.low} ${cmDiff(m.cm - m.was)} depuis le ${dateIn(m.since, to)}`;
+    if (m && k && isNum(m.cm) && isNum(m.was) && m.since && halfCm(m.cm - m.was) * g.sign >= 0.5) return { low: k.low, diff: halfCm(m.cm - m.was), since: m.since };
   }
-  return "";
+  return null;
 }
+/** Dans une énumération : « tour de taille −1 cm depuis le 1er décembre ». @param {{ low: string, diff: number, since: string }} win @param {string} to */
+export const winFact = (win, to) => `${win.low} ${cmDiff(win.diff)} depuis le ${dateFull(win.since, to)}`;
+/** Dans une phrase : « ton tour de taille a perdu 1 cm depuis le 1er décembre ». @param {{ low: string, diff: number, since: string }} win @param {string} to */
+export const winSaid = (win, to) => `ton ${win.low} a ${win.diff < 0 ? "perdu" : "pris"} ${cmTxt(Math.abs(win.diff))} depuis le ${dateFull(win.since, to)}`;

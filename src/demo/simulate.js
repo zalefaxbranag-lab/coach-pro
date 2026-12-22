@@ -14,7 +14,9 @@ import { getTemplate } from "../domain/templates.js";
 import { cloneForClient } from "../domain/program.js";
 import { getExercise } from "../domain/exercises.js";
 import { HEALTH_IDS } from "../domain/health.js";
+import { MEASURES } from "../domain/measures.js";
 import * as C from "../engine/commands.js";
+import { logMeasures } from "../engine/hier.js";
 import { syncAgendaDecisions } from "../engine/decisions.js";
 import { sharedPlan } from "../engine/session.js";
 import { agenda } from "../engine/agenda.js";
@@ -487,6 +489,9 @@ function liveClient(p, ctx) {
       const kg = weightAt(d, rd);
       at_(T(key, morning - rd.int(5, 20), tz), (x, t) => C.logWeight(x, { clientId: id, kg }, t));
     }
+    // Mensurations : des jours et des chiffres fixes (personas.js), sans tirage de plus ; après la séance quand c'est le coach qui mesure.
+    const tour = p.tape && client.consent.corps ? p.tape.at.indexOf(ago) : -1;
+    if (tour >= 0) at_(T(key, p.tape && p.tape.by ? sessionMin + 50 : morning + 4, tz), (x, t) => logMeasures(x, { clientId: id, by: p.tape && p.tape.by, values: Object.fromEntries(MEASURES.flatMap(m => { const l = p.tape && p.tape[m.id]; return l ? [[m.id, l[tour]]] : []; })) }, t));
     const fl = flow.get(d);
     if (fl && !quiet) at_(T(key, morning + 10, tz), (x, t) => C.logCycle(x, { clientId: id, flow: fl.flow, feel: fl.feel }, t));
 

@@ -26,7 +26,7 @@ import { useConfirm } from "../../ui/screen.js";
 
 const NB = "\u00a0";
 /** Où passe le mètre, sur une silhouette de face. @type {Record<MeasureId, string>} */
-const TAPE = { poitrine: "M20 31Q30 34 40 31", taille: "M20.5 43.5Q30 46.5 39.5 43.5", hanches: "M18.5 55Q30 58.5 41.5 55", cuisse: "M30.5 69.5Q35.7 72 41 69.5", bras: "M39.6 37.6Q44.6 38.6 48.8 34.8" };
+const TAPE = { poitrine: "M20 31Q30 34 40 31", taille: "M20.5 43.5Q30 46.5 39.5 43.5", hanches: "M18.5 55Q30 58.5 41.5 55", cuisse: "M30.4 66Q35.6 68.6 40.8 66", bras: "M38.5 35.4Q43.6 36.4 47.6 32.5" };
 
 /** La silhouette, et le mètre à l'endroit de ce tour. @param {{ id: MeasureId }} p */
 export const Spot = ({ id }) => html`<svg class="ms-fig" viewBox="6 2 48 96" aria-hidden="true" focusable="false">
@@ -86,7 +86,7 @@ export function MeasuresSheet({ title, lead, seen, days, today, back, date: from
     const n = parseTyped(s, f.unit), v = Number.isFinite(n) ? (f.unit === "kg" ? Math.round(n * 10) / 10 : n) : NaN;
     return (f.unit === "cm" ? halfCm(v) : v) === f.cur ? undefined : v;
   };
-  const changed = fields.some(f => read(f) !== undefined);
+  const changed = fields.some(f => read(f) !== undefined), noted = fields.some(f => f.cur !== null && !f.locked);
   const rowOf = (/** @type {string} */ id) => /** @type {HTMLElement|null} */ (body.current && body.current.querySelector(`[data-m="${id}"]`));
   const point = (/** @type {string} */ id, focus = false) => setTimeout(() => {
     const row = rowOf(id), input = row && row.querySelector("input");
@@ -131,16 +131,17 @@ export function MeasuresSheet({ title, lead, seen, days, today, back, date: from
         ${seen && html`<p class="xs muted">${seen}</p>`}
       </div>
       ${back.length > 0 && html`<${Select} label="Jour des mesures" value=${date} onChange=${(/** @type {string} */ v) => { setDate(v); setAsk(null); }} options=${[today, ...back].map(k => ({ value: k, label: dayLabel(k, today) }))} />`}
+      ${noted && html`<p class="xs muted">Pour retirer un chiffre, vide sa case.</p>`}
       <div class="ms-list">${fields.map(f => {
         const id = `ms-${f.id}`, q = ask && ask.id === f.id ? ask : null, gone = read(f) === null;
         return html`<div class="ms-row" key=${f.id} data-m=${f.id}>
           ${f.id === "poids" ? html`<span class="ms-ico" aria-hidden="true"><${Icon} name="scale" /></span>` : html`<${Spot} id=${f.id} />`}
           <div class="ms-txt">
             <label class="strong" for=${f.locked ? undefined : id}>${f.name}</label>
-            <span class="xs sub">${f.how}</span>
+            ${!f.locked && html`<span class="xs sub">${f.how}</span>`}
             ${f.locked ? html`<span class="xs muted">${`Noté par ${first}.`}</span>`
               : gone ? html`<span class="xs ms-gone" role="status">Vide : ce chiffre sera retiré.</span>`
-              : f.cur !== null ? html`<span class="xs muted">${f.by && byName ? `Noté par ${byName}.` : "Déjà noté : vide la case pour le retirer."}</span>`
+              : f.cur !== null ? f.by && byName && html`<span class="xs muted">${`Noté par ${byName}.`}</span>`
               : f.last && html`<span class="xs muted tnum">${`La dernière fois${NB}: ${show(f, f.last.v)}, le ${dateIn(f.last.date, today)}`}</span>`}
           </div>
           ${f.locked ? html`<span class="ms-val strong tnum">${show(f, /** @type {number} */ (f.cur))}</span>` : html`<div class="ms-in">
@@ -173,8 +174,8 @@ export const lineSub = (l, today) => (l.diff === null ? cap(when(l.last.date, to
 export const MeasureRows = ({ lines, today, onOpen }) => html`<div class="list">${lines.map(l => html`<button type="button" class="row" key=${l.id} onClick=${() => { haptic("tap"); onOpen(l.id); }}>
   <${Spot} id=${l.id} />
   <span class="grow stack" style="--gap:2px"><span class="title">${l.name}</span><span class="subline tnum">${lineSub(l, today)}</span></span>
-  ${l.points.length >= TAPE_CURVE && html`<span class="ms-spark"><${Sparkline} values=${l.points.map(p => p.cm)} width=${56} height=${26} label="" /></span>`}
-  <span class="strong tnum ms-now">${cmTxt(l.last.cm)}</span>
+  <span class="ms-end"><span class="strong tnum">${cmTxt(l.last.cm)}</span>
+    ${l.points.length >= TAPE_CURVE && html`<${Sparkline} values=${l.points.map(p => p.cm)} width=${56} height=${22} label="" />`}</span>
   <${Icon} name="chevron-right" class="chev" />
 </button>`)}</div>`;
 

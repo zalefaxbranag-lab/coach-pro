@@ -191,10 +191,9 @@
 .ms-gone { color: var(--warn); }
 .ms-more { grid-column: 1 / -1; }
 .row .ms-fig { width: 34px; height: 54px; margin: 0 2px; }
-.ms-spark { flex: none; }
-.ms-now { flex: none; }
+.ms-end { flex: none; display: grid; justify-items: end; gap: 5px; }
 .ms-seen { margin: 8px 4px 0; }
-@container screen (max-width: 359px) { .ms-row { grid-template-columns: 38px minmax(0, 1fr) 92px; gap: 8px 10px; } .ms-spark { display: none; } }
+@container screen (max-width: 359px) { .ms-row { grid-template-columns: 38px minmax(0, 1fr) 92px; gap: 8px 10px; } }
 @container screen (max-width: 299px) { .ms-row { grid-template-columns: 38px minmax(0, 1fr); } .ms-in, .ms-val { grid-column: 2; } .ms-val { text-align: left; } }
 
 /* ================= Forme du jour ================= */

@@ -27,7 +27,7 @@ import { rapidLoss } from "./metrics.js";
 import { MEAL_MOMENTS } from "./nutrition.js";
 import { coachDays, coachSees } from "./shared.js";
 import { halfCm } from "./measures.js";
-import { patchLog, settle } from "./settle.js";
+import { patchLog, settle, settleWaist } from "./settle.js";
 import { countSession, releaseSession } from "./charges.js";
 import { moveCharge, sessionCharge } from "./charges.js";
 import { excusedBy } from "./excused.js";
@@ -433,7 +433,8 @@ export const setPastWeight = safe((w, a, now) => {
  * Mensurations d'aujourd'hui ou d'un des sept derniers jours : `{ clientId, date?, values: { taille: 82, bras: null }, kg?, by? }`, en
  * centimètres, au demi près ; `null` : retirer ce tour ; les autres tours du jour restent. Hors bornes : ignoré (l'écran a demandé
  * avant, `measureCheck`). `by: "coach"` : prises par le coach, avec sa balance aussi (`kg`), seulement si l'élève partage son corps ;
- * ce que l'élève a noté de sa main ce jour-là reste comme il l'a écrit. L'élève, lui, corrige tout : ce sont ses mesures.
+ * ce que l'élève a noté de sa main ce jour-là reste comme il l'a écrit. L'élève, lui, corrige tout : ce sont ses mesures. Un tour de
+ * taille qui change refait les propositions de calories des bilans à valider (`settleWaist`).
  */
 export const logMeasures = safe((w, a, now) => {
   const c = clientOf(w, a.clientId), today = c && todayOf(c, now), date = a.date || today, coach = a.by === "coach";
@@ -455,7 +456,8 @@ export const logMeasures = safe((w, a, now) => {
   else if (isNum(a.kg) && a.kg >= 25 && a.kg <= 350 && !(weight && weight.kg === roundTo(a.kg, 1))) { weight = { kg: roundTo(a.kg, 1), ...mark }; changed = true; }
   if (!changed) return w;
   const n = setDay(w, c.id, date, ({ measures: _m, weight: _w, ...rest }) => ({ ...rest, ...(weight ? { weight } : {}), ...(Object.keys(tours).length ? { measures: tours } : {}) }));
-  return date === today && weight === day.weight ? n : settle(w, n, c.id, date, now, coach ? {} : { by: "eleve" });
+  const s = date === today && weight === day.weight ? n : settle(w, n, c.id, date, now, coach ? {} : { by: "eleve" });
+  return (day.measures || {}).taille === tours.taille ? s : settleWaist(w, s, c.id, now);
 });
 
 /**

@@ -235,7 +235,7 @@ export function weeklyCheckin(client, program, days, weekStart, rules, now, opts
   const due = dueOf(client, week);
   const lvl = client.level || "essentiel";
   // ---- Calories (mode nutrition chiffré choisi par le coach, cible connue, poids partagé avec le coach)
-  const cal = caloriesProposal(client, program, D, to, { week, from, trained: m.planned === 0 || m.adherence >= 0.75, decisions });
+  const cal = caloriesProposal(client, program, D, to, { week, from, today, trained: m.planned === 0 || m.adherence >= 0.75, decisions });
   if (cal.proposal) proposals.push(cal.proposal);
   const notes = cal.notes;
   // ---- Semaine allégée (règle du coach)

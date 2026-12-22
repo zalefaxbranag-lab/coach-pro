@@ -32,7 +32,7 @@ import { alertTitle, alertWhat, alertWhy, clearanceWait, stillTitle, betterTitle
 import { HEALTH_SHORT, flaggedAnswers, needsClearance, talkPending } from "../domain/health.js";
 import { careSessions } from "./care-plan.js";
 import { toldMother, careOf } from "./care.js";
-import { measureNews } from "./measures.js";
+import { measuresIn, measureWin, winFact, winSaid, WAIST_DOWN } from "./measures.js";
 import { forfaitUsage, forfaitUsedText, forfaitEndFor } from "./forfait.js";
 import { absenceCharge, receivedOn, sessionCharge } from "./charges.js";
 import { fmtShort } from "../lib/dates.js";
@@ -40,7 +40,7 @@ import { shownName } from "./names.js";
 import { gestureWords, hiddenAs } from "./follow.js";
 import { silenceOf, silenceTitle, silenceWhy } from "./silence.js";
 import { painsOf, painTitle, painOver } from "./pains.js";
-import { swapSpares } from "./shared.js";
+import { coachDaysOf, swapSpares } from "./shared.js";
 import { studentAway } from "./reach.js";
 import { alertsToSee, alertCardId, alertCovers, alertUnseen, healthOf, clearanceOf, lossOf, latePaymentsOf, owedTogether, spentForfaitOf } from "./subjects.js";
 import { unnotedOf, coachNotedSince } from "./presence.js";
@@ -724,6 +724,8 @@ const HARD_REPLIES = /** @type {[RegExp, string[], string[]?][]} */ ([
   [/motiv|envie|moral/, ["vise juste la séance du jour, pas la semaine entière", "pense seulement à la prochaine séance, le reste suivra"]],
   [/courbature/, ["marche un peu le lendemain, ça passe plus vite", "c'est normal en début de cycle, et ça diminue vite avec la régularité"]],
 ]);
+/** La balance qui ne bouge pas. */
+const HARD_SCALE = HARD_REPLIES[1];
 /** Une gêne citée sans qu'aucun exercice n'ait changé pour elle (`sparedIn`) : ne pas dire qu'ils la ménagent (VE-14). */
 const HARD_PAIN = ["garde les mouvements sans douleur, et dis-moi tout de suite si la gêne revient", "on ne force pas dessus, préviens-moi si ça tire encore"];
 /** Une crainte (« j'ai eu peur de faire un malaise ») : rien n'est arrivé, mais elle s'écoute, et on dit quoi faire (ELV-03). */
@@ -830,9 +832,13 @@ function bilanDraft(world, c, chk, now) {
     const d = Math.round((m.weightAvg - m.weightPrevAvg) * 10) / 10;
     facts.push(d === 0 ? "poids stable" : `poids ${d > 0 ? "+" : "−"}${num(Math.abs(d), 1)} kg`);
   }
-  // Un tour qui va dans le sens de l'objectif ; jamais à quelqu'un dont l'app surveille le poids, une grossesse ou l'alimentation.
-  const tape = body && !care && m.measures && !careOf(c, daysOf(world, c.id), today) ? measureNews(m.measures, goal, kn(dn(chk.week) + 6)) : "";
-  if (tape) facts.push(tape);
+  // Un tour qui va dans le sens de l'objectif, pris dans la semaine ou depuis, tant que le bilan attend ; jamais à quelqu'un dont l'app
+  // surveille le poids, une grossesse ou l'alimentation.
+  const tours = chk.status === "a_valider" ? measuresIn(coachDaysOf(world, c.id), chk.week, today) : m.measures;
+  const tape = body && !care && tours && !careOf(c, daysOf(world, c.id), today) ? measureWin(tours, goal) : null;
+  // « Le poids ne bouge plus » : ce tour-là est la réponse (plus bas), pas un chiffre de plus dans la liste.
+  const proof = !!tape && Math.abs(tape.diff) >= WAIST_DOWN && !!an && !!an.hard && !decisionParts(world, chk).length && HARD_REPLIES.find(([re]) => re.test(plain(/** @type {string} */ (an.hard)))) === HARD_SCALE;
+  if (tape && !proof) facts.push(winFact(tape, today));
   const fear = an && an.hard ? newsFirst([an.hard]) : null, scared = !!fear && fear.read.kind === "si";
   // Une douleur que le coach a reçue, dans la semaine ou depuis : ni fête, ni « rien ne change » (V5C-09).
   const sore = care ? [] : bilanPains(world, c, chk.week, now), hurts = sore.some(p => !p.gone);
@@ -879,7 +885,8 @@ function bilanDraft(world, c, chk, now) {
     const pz = (Array.isArray(m.pains) ? m.pains : []).filter((/** @type {any} */ p) => sameHurt(ph, [p])).reduce((/** @type {any} */ a, /** @type {any} */ b) => (a && a.score >= b.score ? a : b), null);
     const spared = pz ? sparedIn(world, c, chk.week, pz.zone) : careZonesOf(c).some(z => sameHurt(ph, [{ zone: z }]));
     const said = hit ? (adjusts.length && hit[2] ? pickW(hit[2]).replace("{adj}", adj) : pickW(hit === HARD_REPLIES[0] && !spared ? HARD_PAIN : hit[1])) : pickW(afraid ? HARD_FEAR : HARD_OTHER);
-    const reply = said.replace("la zone", pz ? zoneLe(pz.zone) : "la zone");
+    const reply = proof && hit === HARD_SCALE ? pickW([`la balance ne dit pas tout, ${winSaid(tape, today)}`, `${winSaid(tape, today)}, ça avance même si la balance ne le montre pas encore`])
+      : said.replace("la zone", pz ? zoneLe(pz.zone) : "la zone");
     // La citation introduite par l'élève lui-même : correct quel que soit le texte cité.
     s2 = ask && hit === HARD_REPLIES[0] && sameHurt(ph, sore) ? `Tu m'as écrit ${quote(hard)}. ${ask}` : `${hurts ? `${ask} ` : ""}Tu m'as écrit ${quote(hard)} : ${reply}.`;
   } else if (ask) s2 = ask;

@@ -165,8 +165,9 @@ function settleAgenda(before, w, clientId, now) {
 
 /**
  * Propositions des bilans pas encore validés : celles que la bonne valeur ne justifie plus s'en vont (« −150 kcal, poids
- * stable » sur une pesée fausse), les autres prennent les bons chiffres. Déjà tranchée par le coach : elle reste.
- * @param {World} before @param {World} w @param {string} clientId @param {string} from @param {number} now @returns {World}
+ * stable » sur une pesée fausse), les autres prennent les bons chiffres. Déjà tranchée par le coach : elle reste. `from` : le jour
+ * qui a changé ; null : tous les bilans ouverts (`settleWaist`).
+ * @param {World} before @param {World} w @param {string} clientId @param {string|null} from @param {number} now @returns {World}
  */
 function settleProposals(before, w, clientId, from, now) {
   const c = clientOf(w, clientId), p = programFor(w, clientId);
@@ -177,7 +178,7 @@ function settleProposals(before, w, clientId, from, now) {
   for (const chk of arr(w.checkins)) {
     if (!chk || chk.clientId !== clientId || chk.status !== "a_valider" || !isKey(chk.week)) continue;
     // Une proposition lit la semaine revue et les trois d'avant (tendance du poids, semaines complètes).
-    if (from > shift(chk.week, 6) || gap(from, chk.week) > 28) continue;
+    if (from && (from > shift(chk.week, 6) || gap(from, chk.week) > 28)) continue;
     const idOf = (/** @type {string} */ kind) => `dec_${clientId}_${kind}_${chk.week}`;
     const kinds = ["calories", "semaine_allegee", "volume"];
     const decisions = arr(n.decisions).filter(d => d && !kinds.some(k => d.id === idOf(k)));
@@ -197,6 +198,12 @@ function settleProposals(before, w, clientId, from, now) {
   }
   return n;
 }
+
+/**
+ * Un tour de taille vient de changer, quel que soit son jour : « −150 kcal, poids stable » s'en va si la taille baisse, et revient si le
+ * chiffre était faux (`waistShift`). @param {World} before @param {World} w @param {string} clientId @param {number} now
+ */
+export const settleWaist = (before, w, clientId, now) => settleProposals(before, w, clientId, null, now);
 
 /** Records d'une séance, dits comme dans le fil. @param {SessionLog} l */
 const recordsSaid = l => recordsSentence(recordsOfSets(setsOf(l))).replace(/\.$/, " !");

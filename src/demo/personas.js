@@ -19,6 +19,7 @@
  *   bilanAgo:number,        // jour du bilan hebdomadaire : il y a N jours (1 = hier)
  *   billing:{formula:'mensuel'|'forfait'|'seance', price:number, total?:number, used?:number},
  *   kg:number, slope:number, plateau?:number,   // poids de départ, kg par semaine, semaines de plateau à la fin
+ *   tape?:{at:number[], by?:'coach', taille?:number[], hanches?:number[], poitrine?:number[], cuisse?:number[], bras?:number[]}, // mensurations, en cm, il y a `at` jours
  *   strength:number,        // charges de départ (1 = pratiquant moyen)
  *   adherence:number,       // probabilité de faire une séance prévue
  *   form:number,            // probabilité de remplir la forme du jour
@@ -51,6 +52,7 @@ export const PERSONAS = Object.freeze([
     template: "tpl-fullbody-debutant", format: "distance", days: 84, weeks: 10, week: 6, offsets: [0, 2, 4], bilanAgo: 3,
     billing: { formula: "mensuel", price: 150 }, kg: 64.8, slope: -0.12, strength: 0.55, adherence: 0.92, form: 0.9,
     weigh: 0.35, meals: 0.45, hour: 18.5, habits: ["Boire 1,5 L d'eau", "Marcher 30 min"],
+    tape: { at: [78, 50, 22], taille: [76, 75.5, 74.5], hanches: [101, 100.5, 100], cuisse: [57, 57, 56.5] },
     cycle: { enabled: true, regular: true, share: "rien" }, tags: ["soir"], talk: 0.35, role: "live", nutrition: "habitudes",
     notes: ["Horaires décalés : séances plutôt en fin de journée.", "Veut reprendre la course à pied au printemps."],
   },
@@ -66,6 +68,7 @@ export const PERSONAS = Object.freeze([
     id: "antoine", firstName: "Antoine", lastName: "Garnier", sex: "M", age: 29, heightCm: 181, level: "expert",
     goal: { type: "perte_de_poids", label: "Sèche : descendre à 78 kg en gardant la force", targetKg: 78 },
     template: "tpl-seche-expert", format: "distance", days: 84, weeks: 12, week: 8, bilanAgo: 1, billing: { formula: "mensuel", price: 220 },
+    tape: { at: [76, 48, 27, 6], taille: [91, 88.5, 86.5, 86.5], poitrine: [107, 106.5, 106, 106], bras: [38, 38, 38, 38] },
     kg: 86.4, slope: -0.55, plateau: 3, strength: 1.15, adherence: 0.94, form: 0.95, weigh: 0.95, meals: 0.92, hour: 7,
     habits: ["10 000 pas", "Dormir 7 h"], tags: ["sèche"], talk: 0.25, role: "bilan", bilanWeek: "plateau",
     nutrition: "macros", targets: { kcal: 2500, protein: 170 },
@@ -92,6 +95,7 @@ export const PERSONAS = Object.freeze([
     goal: { type: "prise_de_muscle", label: "Prendre du muscle sur le haut du corps" },
     template: "prg_coach_hautbas", format: "distance", days: 84, weeks: 10, week: 4, bilanAgo: 6, billing: { formula: "mensuel", price: 160 },
     kg: 60.2, slope: 0.1, strength: 0.7, adherence: 0.9, form: 0.85, weigh: 0.3, meals: 0.6, hour: 18,
+    tape: { at: [74, 40, 9], bras: [27, 27.5, 28], poitrine: [87, 87.5, 88], cuisse: [54, 54.5, 55] },
     cycle: { enabled: true, regular: true, share: "phase" }, tags: [], talk: 0.3,
   },
   {
@@ -128,6 +132,7 @@ export const PERSONAS = Object.freeze([
     goal: { type: "sante_bien_etre", label: "Rester solide sur ses jambes" },
     template: "tpl-mobilite-sante", format: "presentiel", days: 84, weeks: 8, week: 3, offsets: [-3, 1], bilanAgo: 2,
     billing: { formula: "seance", price: 55 }, kg: 82, slope: 0, strength: 0.45, adherence: 0.95, form: 0, weigh: 0,
+    tape: { at: [66, 34], by: "coach", taille: [102, 100.5], cuisse: [52, 52.5] },
     meals: 0, hour: 9, tags: ["domicile"], talk: 0, notes: ["Préfère les séances le matin."],
   },
   {
