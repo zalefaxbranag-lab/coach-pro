@@ -13,6 +13,7 @@ import { LogSessionSheet } from "../../src/views/coach/client-today.js";
 import { payBadge, rowSub, dueText } from "../../src/views/coach/activity.js";
 import { activityOf, pauseMoneyText } from "../../src/views/coach/activity-data.js";
 import { ficheEffects } from "../../src/views/coach/client-edit.js";
+import { KeptDays, keptText } from "../../src/views/coach/kept-days.js";
 import { createInvite, initialForm } from "../../src/views/coach/invite-data.js";
 import { aheadText, dueHint, dueSaid, nextDueText } from "../../src/views/coach/money-words.js";
 import { clientDossier } from "../../src/views/coach/settings-backup.js";
@@ -130,6 +131,42 @@ test("V5C-03 : « Formule et tarif » annonce ce que la fiche dira, avant et apr
   // Un seul mois, payé ou à moitié payé.
   assert.equal(sp(dueHint(C(pour(START, "hugo", 200), "hugo"), due, MON)), "Le lundi 28 décembre, déjà payé d'avance. Ensuite, un paiement est demandé le jeudi 28 janvier, puis le 28 de chaque mois.");
   assert.equal(sp(dueHint(C(pour(START, "hugo", 150), "hugo"), due, MON)), "Le lundi 28 décembre, payé en partie d'avance : il reste 50 € à payer. Ensuite, un paiement est demandé le jeudi 28 janvier, puis le 28 de chaque mois.");
+});
+
+/* ================= V5C-04 : les jours d'un modèle changés, ceux des élèves gardés ================= */
+
+test("V5C-04 : enregistrer d'autres jours dit qui garde les siens, et où les changer ; rien quand rien n'est gardé", () => {
+  /** @param {World} w @param {string} id @param {any} schedule @param {string} [word] */
+  const change = (w, id, schedule, word = "élève") => {
+    const was = /** @type {any} */ (w.programs.find(p => p.id === id)), n = E.updateProgram(w, { program: { ...was, schedule } }, T(MON, 9, 40));
+    // Voulu : les copies ne bougent pas.
+    for (const p of w.programs) if (p.templateId === id) assert.deepEqual(/** @type {any} */ (n.programs.find(x => x.id === p.id)).schedule, p.schedule);
+    return sp(keptText(n, was, word));
+  };
+  /** @param {number[]} days */
+  const fixe = days => ({ mode: "fixe", days });
+  // Mehdi fait déjà mardi, jeudi, samedi : il n'a rien à garder.
+  assert.equal(change(START, "prg_coach_fullbody", fixe([2, 4, 6])), "Thomas et Émilie gardent leurs jours : tu les changes sur leur fiche, dans « Programme ».");
+  assert.equal(change(START, "prg_coach_hautbas", fixe([2, 4, 5, 6])), "Sarah, Lucas et Hugo gardent leurs jours : tu les changes sur leur fiche, dans « Programme ».");
+  assert.equal(change(START, "prg_coach_forme", { mode: "souple", perWeek: 3 }), "Martine, Sophie et Anne gardent leur rythme : tu le changes sur leur fiche, dans « Programme ».");
+  assert.equal(change(START, "prg_coach_hautbas", fixe([5, 4, 2, 1])), "", "les mêmes jours, dans un autre ordre");
+  // Plus de trois : un nombre, avec le mot du coach. Un seul : son prénom, au singulier ; un programme à venir compte aussi.
+  let w = E.assignProgram(START, { templateId: "prg_coach_hautbas", clientIds: ["gerard"], start: "2026-12-28" }, T(MON, 9, 35));
+  assert.equal(change(w, "prg_coach_hautbas", fixe([2, 4, 5, 6]), "client"), "4 clients gardent leurs jours : tu les changes sur leur fiche, dans « Programme ».");
+  w = { ...w, clients: w.clients.map(c => (["sarah", "lucas", "hugo"].includes(c.id) ? { ...c, status: "termine" } : c)) };
+  assert.equal(change(w, "prg_coach_hautbas", fixe([2, 4, 5, 6])), "Gérard garde ses jours : tu les changes sur sa fiche, dans « Programme ».");
+  // Personne ne le suit, ou c'est la copie d'un élève : rien.
+  assert.equal(change({ ...w, clients: w.clients.map(c => ({ ...c, status: "termine" })) }, "prg_coach_hautbas", fixe([2, 4, 5, 6])), "");
+  assert.equal(change(START, "prg_gerard", fixe([1, 3])), "");
+});
+
+test("V5C-04 : dans les réglages d'un modèle suivi, c'est dit avant de changer les jours", async () => {
+  await store.init(/** @type {any} */ ({ ...START, ns: "test" })).catch(() => {});
+  /** @param {string} id @param {string} [word] */
+  const says = (id, word = "élève") => sp(rendu(() => html`<${KeptDays} p=${START.programs.find(p => p.id === id)} word=${word} />`).text());
+  assert.equal(says("prg_coach_hautbas"), "Ces jours valent pour tes prochains élèves. Les 3 qui ont déjà ce programme gardent les leurs : tu les changes sur leur fiche, dans « Programme ».");
+  assert.equal(says("prg_coach_forme", "athlète"), "Ce rythme vaut pour tes prochains athlètes. Les 3 qui ont déjà ce programme gardent le leur : tu le changes sur leur fiche, dans « Programme ».");
+  assert.equal(says("prg_gerard"), "", "la copie d'un élève : ses jours sont les siens");
 });
 
 /* ================= V5C-06 : une séance notée par le coach : ni heure, ni durée inventées ================= */

@@ -15,6 +15,7 @@ import { clientOf, percentMaxes, percentKg, byPercent } from "../../engine/index
 import { NumField, DurationField, RepsField, DaysField, TextField, spreadDays } from "./editor-fields.js";
 import { findPath, isChained, setsFromBlock, tempoOf, letterOf, itemMoves, demoLinkOf, weekPlan, weekPlanParts, DAY_LONG } from "./editor-model.js";
 import { blockLabel, WeekText, perHandText, useRealDays } from "./editor-plan.js";
+import { KeptDays } from "./kept-days.js";
 import { useWord, leMot, duMot, auMot, quote, deNom, queNom, LEVEL_OPTS, AUDIENCE_OPTS, levelHelp } from "./programs-bits.js";
 
 /** @typedef {import("../../lib/types.js").Program} Program */
@@ -154,7 +155,7 @@ function ProgramPanel({ p, act }) {
     <${Field} label="Public" hint="Facultatif. Le niveau sportif visé, pour t'y retrouver dans tes programmes.">
       <${Select} value=${p.audience || ""} label="Public" options=${AUDIENCE_OPTS} onChange=${v => act.patchProgram({ audience: /** @type {any} */ (v || undefined) })} />
     <//>
-    <${Group} label="Planning" id="cb-g-plan" hint=${fixe ? (week ? html`<${WeekText} week=${week} />` : "Les séances tombent ces jours-là, dans l'ordre.") : `${cap(leMot(word))} choisit ses jours ; l'app garde le rythme.`}>
+    <${Group} label="Planning" id="cb-g-plan" hint=${html`${fixe ? (week ? html`<${WeekText} week=${week} />` : "Les séances tombent ces jours-là, dans l'ordre.") : `${cap(leMot(word))} choisit ses jours ; l'app garde le rythme.`}<${KeptDays} p=${p} word=${word} />`}>
       <${Segmented} value=${sc.mode} label="Type de planning"
         options=${[{ value: "fixe", label: "Jours fixes", icon: "calendar" }, { value: "souple", label: "Jours libres", icon: "repeat" }]}
         onChange=${v => act.patchProgram({ schedule: v === "fixe"

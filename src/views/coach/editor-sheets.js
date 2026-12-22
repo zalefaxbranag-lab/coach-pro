@@ -208,9 +208,10 @@ export function TextBlockSheet({ open, onClose, names, onAbove, onReplace }) {
  * appliquer », un seul bouton pour fermer.
  * @param {{ open: boolean, onClose: () => void, preview: { clientId: string, firstName: string, changes: Change[],
  *   pending?: boolean, where?: string, groups?: { key: string, where: string, changes: Change[] }[], conflicts?: Conflict[] }[],
- *   word?: string, onApply: (ids: string[]) => void, take?: Take, onTake?: (c: Conflict, theirs: boolean) => void }} props
+ *   word?: string, days?: string, onApply: (ids: string[]) => void, take?: Take, onTake?: (c: Conflict, theirs: boolean) => void }} props
+ *   `days` : les jours du modèle viennent de changer, qui garde les siens (`keptText`)
  */
-export function PropagateSheet({ open, onClose, preview, word, onApply, take = NO_TAKE, onTake }) {
+export function PropagateSheet({ open, onClose, preview, word, days = "", onApply, take = NO_TAKE, onTake }) {
   const [off, setOff] = useSeeded(open, () => /** @type {Set<string>} */ (new Set()));
   const ids = preview.map(p => p.clientId).filter(id => !off.has(id));
   const n = preview.length;
@@ -231,6 +232,7 @@ export function PropagateSheet({ open, onClose, preview, word, onApply, take = N
       <${Button} kind="primary" disabled=${!ids.length} onClick=${() => onApply(ids)}>${!ids.length ? "Aucun choisi" : n === 1 ? "Appliquer" : `Appliquer à ${studentsLabel(ids.length, word)}`}<//>`}>
     <div class="stack" style="--gap:12px">
       <p class="sub small" style="margin:0">${propagationNote(preview, word)}</p>
+      ${days && html`<p class="small strong wrap-any" style="margin:0">${days}</p>`}
       <div class="list cb-prop" role="group" aria-label=${`${cap(wordPlural(word || "élève"))} concernés`}>
         ${preview.map(p => {
           const on = !off.has(p.clientId);

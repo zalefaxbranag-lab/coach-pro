@@ -139,7 +139,7 @@ export function ficheEffects(w, c, patch, now, waiting) {
     if (money && money !== moneyRule(w, c, c, first)) out.push({ icon: "wallet", text: `Son tarif reste le même. ${money}` });
     const program = E.programFor(w, c.id), sc = program ? E.scheduleOf(program) : null;
     const none = sc && sc.mode === "fixe" && next.format === "hybride" ? (next.coachDays || []).filter(d => !(sc.days || []).includes(d)) : [];
-    if (none.length) out.push({ icon: "info", text: `Pas de séance ${joinFr(none.map(d => `le ${dayName(d)}`))} dans son programme : pense à changer ses jours, onglet « Programme ».` });
+    if (none.length) out.push({ icon: "info", text: `Pas de séance ${joinFr(none.map(d => `le ${dayName(d)}`))} dans son programme : pense à changer ses jours, dans « Programme ».` });
   }
   if (patch.format || patch.level || patch.goal) {
     const kcal = (/** @type {World} */ x) => { const d = E.nutritionFor(x, c.id, now); return d && d.target ? d.target.kcal : null; };
