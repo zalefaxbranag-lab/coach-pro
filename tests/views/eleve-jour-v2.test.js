@@ -184,6 +184,6 @@ test("EN-12 ce que le coach a vraiment reçu : questionnaire santé et « Efface
   assert.match(inv, /^Sept questions rapides avant de commencer\./);
   assert.match(inv, /Tes réponses adaptent tes séances sur ce téléphone\./);
   assert.match(inv, new RegExp(`Démo${NB}: Léa ne les reçoit pas, dis-lui toi-même ce qui compte\\.$`));
-  assert.equal(wipeNothingElsewhere("Léa"), `Léa n'a rien reçu de ce téléphone${NB}: ce que tu effaces ici disparaît pour de bon. Exporte avant si tu veux le garder.`);
+  assert.equal(wipeNothingElsewhere("Léa"), `Léa n'a rien reçu de ce téléphone${NB}: ce que tu effaces ici disparaît pour de bon. Pour pouvoir y revenir, fais d'abord une sauvegarde.`);
   assert.match(wipeNothingElsewhere("ton coach"), /^Ton coach n'a rien reçu/);
 });

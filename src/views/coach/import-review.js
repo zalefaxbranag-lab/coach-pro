@@ -11,6 +11,7 @@ import { Icon } from "../../ui/icons.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useConfirm } from "../../ui/screen.js";
 import { haptic } from "../../lib/haptics.js";
+import { scrollInto } from "../../lib/scroll.js";
 import { plural, joinFr, cap } from "../../lib/format.js";
 import { GOALS, firstNamesIn } from "../../domain/program.js";
 import { getExercise, linkDoubt, EQUIPMENT } from "../../domain/exercises.js";
@@ -324,8 +325,7 @@ function OriginalPane({ lines, focusLines, keptAt, linked, onLine, visible, titl
   const first = focusLines.length ? Math.min(...focusLines) : -1;
   useEffect(() => {
     if (!visible || first < 0) return;
-    const el = listRef.current?.querySelector(`[data-line="${first}"]`);
-    if (el) { try { el.scrollIntoView({ block: "center", behavior: "smooth" }); } catch { el.scrollIntoView(); } }
+    scrollInto(listRef.current?.querySelector(`[data-line="${first}"]`), "center");
   }, [first, visible]);
   const on = new Set(focusLines);
   return html`<div class="cb-src-wrap">

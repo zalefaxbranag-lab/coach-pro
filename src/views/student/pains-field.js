@@ -7,6 +7,7 @@
 import { html, useEffect, useRef, useState } from "../../lib/html.js";
 import { cap } from "../../lib/format.js";
 import { haptic } from "../../lib/haptics.js";
+import { scrollInto } from "../../lib/scroll.js";
 import * as E from "../../engine/index.js";
 import { ZONES } from "../../domain/zones.js";
 import { Button, Chip, TextArea } from "../../ui/components.js";
@@ -128,7 +129,7 @@ export function PainsField({ rows, setRows, pain, onNone, onYes, me, alertButton
   const added = useRef(-Infinity);
   // La nouvelle question arrive à l'écran : sur un petit téléphone, elle serait au-dessus de ce qu'on voit.
   const fresh = useRef(/** @type {HTMLElement|null} */ (null));
-  useEffect(() => { if (performance.now() - added.current < TWICE_MS && fresh.current) fresh.current.scrollIntoView({ block: "start" }); }, [rows.length]);
+  useEffect(() => { if (performance.now() - added.current < TWICE_MS) scrollInto(fresh.current, "start", false); }, [rows.length]);
   /** @param {string} id */
   const pickZone = id => { if (performance.now() - added.current >= TWICE_MS) change(last, { zone: id }); };
   const add = () => { haptic("tick"); added.current = performance.now(); setOpen(null); setRows([...rows, { zone: null, from: "ici", score: null, note: "" }]); };

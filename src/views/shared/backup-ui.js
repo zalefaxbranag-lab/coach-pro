@@ -143,7 +143,9 @@ export function PhotosSheet({ list, onClose }) {
  */
 /** Une sauvegarde du mode solo, ou le suivi complet (« Tout enregistrer », pour l'app de l'icône) qui en contient un. @type {BackupKind} */
 const SOLO = {
-  check: raw => validateSoloBackup(raw && raw.format === "elan1-transfert" && raw.worlds && raw.worlds.solo ? { format: "elan1-solo", exporteLe: raw.at, world: raw.worlds.solo } : raw),
+  check: raw => (!raw || raw.format !== "elan1-transfert" || !raw.worlds ? validateSoloBackup(raw)
+    : raw.worlds.solo ? validateSoloBackup({ format: "elan1-solo", exporteLe: raw.at, world: raw.worlds.solo })
+    : { ok: false, why: `Ce fichier est ton suivi avec ton coach. Ouvre-le depuis l'accueil de l'app${NB}: «${NB}J'ai une sauvegarde de mon suivi${NB}».` }),
   say: r => `Sauvegarde de ${r.firstName}${r.savedAt ? ` du ${fmtLong(r.savedAt)}` : ""}${NB}: ${plural(r.days, "journée notée", "journées notées")}, ${plural(r.sessions, "séance faite", "séances faites")}`,
   tail: "Elle remplace tout ce qui est sur ce téléphone.",
   note: true,

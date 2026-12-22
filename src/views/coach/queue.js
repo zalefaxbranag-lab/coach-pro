@@ -9,6 +9,7 @@ import { html, useState, useEffect, useMemo, useRef } from "../../lib/html.js";
 import { store, useWorld } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
+import { scrollInto } from "../../lib/scroll.js";
 import { dayKey, fmtLong, fmtDM, mondayOf, tsAt } from "../../lib/dates.js";
 import { cap, eur } from "../../lib/format.js";
 import { autopilot, sessionInProgress, clientOf, coachTzOf, archiveCheckins, cardBack, absenceOfCard, daysOf, MAX_CARDS, greeting } from "../../engine/index.js";
@@ -113,7 +114,7 @@ export function QueueView({ base }) {
     const next = list[i];
     setSel(next.id);
     const el = /** @type {HTMLElement|null} */ (rootRef.current && rootRef.current.querySelector(`[data-card="${CSS.escape(next.id)}"] .ca-hit`));
-    if (el) { el.focus({ preventScroll: true }); el.scrollIntoView({ block: "nearest" }); }
+    if (el) { el.focus({ preventScroll: true }); scrollInto(el, "nearest", false); }
   };
 
   const long = cap(fmtLong(today));

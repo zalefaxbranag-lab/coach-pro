@@ -88,11 +88,6 @@ export function useWide(ref, min = 900) {
   return wide;
 }
 
-/** Préfère-t-on moins d'animations ? */
-export function reducedMotion() {
-  try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { return false; }
-}
-
 /**
  * Double toucher (NC-04) : juste après l'arrivée de ce qui est sous le doigt (un nouveau bilan, la carte qui remonte à
  * la place de celle qu'on vient de régler, une carte arrivée en direct), les touchers sont ignorés `HOLD_MS` ms (le

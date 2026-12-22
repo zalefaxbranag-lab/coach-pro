@@ -273,7 +273,7 @@ export async function applyTransfer(t, files = null, onStep) {
   const wanted = filesOf(t);
   const { written, absent, cut } = await restoreFiles(files, wanted, onStep);
   try {
-    if (cut && absent.length) throw new BackupError(`Ce fichier est incomplet${NB}: il a été coupé en route. Dans Safari, enregistre-le à nouveau.`);
+    if (cut && absent.length) throw new BackupError(`Ce fichier est incomplet${NB}: il a été coupé en route. Enregistre-le à nouveau, là où tu l'as fait.`);
     for (const ns of SPACES) {
       const w = t.worlds[ns];
       if (!w) continue;

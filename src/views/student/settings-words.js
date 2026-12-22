@@ -66,7 +66,7 @@ export const NB = "\u00A0";
  */
 export function wipeNothingElsewhere(coach) {
   const who = coach ? `${coach[0].toUpperCase()}${coach.slice(1)}` : "Ton coach";
-  return `${who} n'a rien reçu de ce téléphone${NB}: ce que tu effaces ici disparaît pour de bon. Exporte avant si tu veux le garder.`;
+  return `${who} n'a rien reçu de ce téléphone${NB}: ce que tu effaces ici disparaît pour de bon. Pour pouvoir y revenir, fais d'abord une sauvegarde.`;
 }
 
 /**

@@ -6,6 +6,7 @@
 import { html, useEffect, useMemo, useRef, useState } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
+import { scrollInto } from "../../lib/scroll.js";
 import * as E from "../../engine/index.js";
 import { findItem } from "../../domain/program.js";
 import { getExercise } from "../../domain/exercises.js";
@@ -31,7 +32,7 @@ export function useReveal(open) {
     const el = ref.current, box = open && el ? el.closest(".sheet-body") : null;
     if (!el || !box) return;
     const a = el.getBoundingClientRect(), b = box.getBoundingClientRect();
-    if (a.bottom > b.bottom || a.top < b.top) el.scrollIntoView({ block: a.height > b.height ? "start" : "nearest" });
+    if (a.bottom > b.bottom || a.top < b.top) scrollInto(el, a.height > b.height ? "start" : "nearest", false);
   }, [open]);
   return ref;
 }
