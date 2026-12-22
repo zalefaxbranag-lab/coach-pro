@@ -7123,6 +7123,350 @@ J("S07", "solo", "Solo, nouveau téléphone, photos comprises : sauvegarder, tou
   });
 });
 
+/* ============== La vraie vie, côté élève : hier, le poids, une grossesse, le partage, les saisies (jours vécus un par un) ============== */
+
+/**
+ * Un monde vécu jour après jour, dans la page, avec les commandes de l'app, puis ouvert à `at`. `build` tourne dans la page ;
+ * il reçoit `E` (moteur), `T(jour, h, m)`, `add(jour, n)`, `coached(o)` (Nadia suivie par Léa), `solo(o)` (Nadia seule) et
+ * `session(w, instant, set?)` (une séance faite en entier, `set(exercice, série, valeurs)` change ce qui est noté, null : pas faite).
+ * @param {any} t @param {string} at @param {string} hash @param {(o: any) => any} build
+ */
+async function liveWorld(t, at, hash, build) {
+  await t.page.clock.install({ time: new Date(at) });
+  await t.open("#/");
+  await t.page.evaluate(`(async () => {
+    const from = m => import(${JSON.stringify(t.base)} + m);
+    const E = await from("src/engine/index.js"), D = await from("src/lib/dates.js"), S = await from("src/demo/simulate.js"), I = await from("src/lib/idb.js"), O = await from("src/views/student/onboarding-solo.js");
+    const TZ = "Europe/Paris", T = (day, h = 9, m = 0) => D.tsAt(day, h, m, TZ), NON = { avis_medecin: false, douleur_poitrine: false, malaise: false, os_articulations: false, coeur_tension: false, grossesse: false, autre: false };
+    const coached = o => {
+      const t0 = T(o.start), g = o.goal || "remise_en_forme";
+      let w = { v: 1, ns: "demo", createdAt: t0, coach: S.demoCoach(), clients: [], programs: [], days: {}, messages: [], checkins: [], decisions: [], cards: {}, me: { clientId: null } };
+      w = E.addClient(w, { firstName: "Nadia", level: o.level || "complet", goal: { type: g, label: g }, timezone: TZ, id: "nadia", templateId: o.templateId || "tpl-fullbody-debutant", sex: "F", heightCm: 165, birthYear: 1990, nutrition: o.nutrition, format: "distance" }, t0);
+      w = E.acceptInvite(w, { code: w.clients[0].invite.code }, t0);
+      w = E.answerHealth(w, { clientId: "nadia", answers: NON }, t0);
+      for (const [scope, value] of Object.entries(o.consent || {})) w = E.setConsent(w, { clientId: "nadia", scope, value }, t0);
+      return { ...w, me: { clientId: "nadia" } };
+    };
+    const solo = o => O.buildSoloWorld({ firstName: "Nadia", goal: o.goal || "remise_en_forme", level: o.level || "complet", days: 3, answers: NON, templateId: o.templateId || "tpl-fullbody-debutant", timezone: TZ }, T(o.start));
+    const session = (w, now, set) => {
+      const id = w.me.clientId, w1 = E.startSession(w, { clientId: id }, now);
+      if (w1 === w) return w;
+      let x = w1, at = now + 60000;
+      for (const it of E.todayFor(x, id, at).items) it.sets.forEach((s, i) => {
+        let v = {};
+        for (const k of ["reps", "kg", "sec", "m"]) if (typeof s[k] === "number") v[k] = s[k];
+        if (set) { v = set(it, i, v); if (!v) return; }
+        x = E.logSet(x, { clientId: id, itemId: it.itemId, ...v }, at += 90000);
+      });
+      return E.finishSession(x, { clientId: id, rpe: 6 }, at + 60000);
+    };
+    const w = (${build.toString()})({ E, T, add: D.addDays, coached, solo, session, NON });
+    const r = await I.idbWriteWorld(w.ns, { ...E.syncWorld(w, Date.now()), createdAt: Date.now() });
+    if (!r.ok) throw new Error("monde refusé");
+  })()`);
+  await t.open(hash);
+  await t.page.reload();
+  await t.settle();
+}
+
+/** Une démo déjà utilisée (Julie a noté son poids lundi) : rouverte un autre jour, elle est gardée telle quelle. @param {any} t */
+const usedDemo = t => t.world(async () => { const E = await import(new URL("src/engine/index.js", document.baseURI).href), { store } = window.__elanJ; store.update("Pesée", w => E.logWeight(w, { clientId: "julie", kg: 61.2 }, Date.now())); await store.flush(); });
+
+J("E64", "élève", "« Je l'ai faite hier » : Julie a oublié de noter sa séance de mercredi ; elle se note jeudi matin, à son jour, sans rien changer à aujourd'hui, et s'annule à l'identique (VE-12)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  await usedDemo(t);
+  await t.page.clock.setSystemTime(new Date("2026-12-24T09:00:00+01:00"));
+  await t.reload();
+  const seen = () => t.saved("demo", (/** @type {any} */ w) => ({ day: ((w.days.julie["2026-12-23"] || {}).sessions || []).map((/** @type {any} */ l) => `${l.status}${l.late ? " après coup" : ""}`), next: ((w.days.julie["2026-12-24"] || {}).sessions || []).length, open: Object.values(w.days.julie).some((/** @type {any} */ d) => (d.sessions || []).some((/** @type {any} */ l) => l.status === "en_cours")) }));
+  await t.step("Séances : « je l'ai faite hier » ouvre la séance prévue, prête à noter", async () => {
+    await t.go("#/eleve/seances");
+    await t.tap(/je l'ai faite hier$/);
+    await t.sheetOpen(/Séance d'hier/);
+    await t.see(/Voici ce qui était prévu\. Touche un exercice pour corriger ce qui a changé\./);
+    await t.shot("seance-d-hier");
+    await t.tap(/^Noter la séance$/, t.sheet());
+    await t.sheetClosed();
+    await t.toast(/notée pour hier\./);
+  });
+  await t.step("rangée à mercredi, « Faite » dans sa semaine ; rien aujourd'hui, rien d'ouvert ; Léa la lit", async () => {
+    const r = await seen();
+    ok(r.day.join() === "faite après coup" && r.next === 0 && !r.open, `journal : ${JSON.stringify(r)}`);
+    await t.undoToast(/notée pour hier/);
+    const u = await seen();
+    ok(!u.day.length && u.next === 0, `après « Annuler » : ${JSON.stringify(u)}`);
+  });
+});
+
+J("E65", "élève", "Pesée mal tapée hier (58,6 au lieu de 65) : la carte « perd du poids vite » ne tient pas ; « Corriger une pesée » dans Progrès la remet d'aplomb chez Nadia et chez Léa, et « Annuler » revient en arrière (VE-12, VE-09)", { key: true, se: true }, async t => {
+  await liveWorld(t, "2027-01-04T09:00:00+01:00", "#/eleve/progres", ({ E, T, add, coached }) => {
+    let w = coached({ start: "2026-12-21", goal: "perte_de_poids", consent: { corps: true } });
+    for (let d = 0; d < 13; d++) w = E.logWeight(E.syncWorld(w, T(add("2026-12-21", d), 6)), { clientId: "nadia", kg: 65 }, T(add("2026-12-21", d), 7));
+    return E.logWeight(E.syncWorld(w, T("2027-01-03", 6)), { clientId: "nadia", kg: 58.6 }, T("2027-01-03", 7));
+  });
+  const kg = () => t.saved("demo", (/** @type {any} */ w) => w.days.nadia["2027-01-03"].weight.kg);
+  await t.step("Progrès › « Corriger une pesée » : hier est ouvert, 65 kg, « Noter »", async () => {
+    await t.tap(/^Corriger une pesée$/);
+    const s = t.sheet();
+    const f = s.getByRole("textbox", { name: /^Poids/ }).first();
+    await f.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("le jour à corriger ne s'ouvre pas sur la pesée"); });
+    await f.fill("65");
+    await t.shot("corriger-une-pesee");
+    await t.tap(/^Noter$/, s);
+    await t.toast(/Pesée d'hier corrigée : 65 kg\./);
+    ok((await kg()) === 65, "la pesée d'hier n'est pas corrigée");
+  });
+  await t.step("« Annuler » rend 58,6 ; Léa n'a jamais « perd du poids vite » pour une seule pesée mal tapée", async () => {
+    await t.undoToast(/Pesée d'hier corrigée/);
+    ok((await kg()) === 58.6, "« Annuler » ne rend pas la pesée d'avant");
+    await t.toCoach();
+    await t.see(/Bon(?:jour|soir)/);
+    await t.notSee(/perd du poids vite/, "une pesée mal tapée déclenche une alerte chez Léa");
+  });
+});
+
+J("E66", "élève", "Dictée d'un autre jour : « hier j'ai fait ma séance… avant-hier j'ai mangé une pizza » se range à hier et avant-hier, rien aujourd'hui ; un jour qu'on ne sait pas se demande (VE-12)", { key: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  await usedDemo(t);
+  await t.page.clock.setSystemTime(new Date("2026-12-24T09:00:00+01:00"));
+  await t.reload();
+  const say = async (/** @type {string} */ text) => {
+    await t.go("#/eleve");
+    await t.go("#/eleve/dicter");
+    const b = t.page.getByRole("textbox").locator("visible=true").first();
+    await b.waitFor({ state: "visible", timeout: 6000 });
+    await b.fill(text);
+    await t.tap(/^Analyser/);
+  };
+  await t.step("deux jours dans la même phrase : chacun a son titre, « Tout noter » les range à leur jour", async () => {
+    await say("hier j'ai fait ma séance, presse à cuisses 3 fois 10 à 20 kilos. Avant-hier j'ai mangé une pizza");
+    await t.see(/Hier, mercredi 23 décembre/, { timeout: 12000, msg: "rien n'est rangé sous « Hier »" });
+    await t.see(/Mardi 22 décembre/);
+    await t.shot("dictee-deux-jours");
+    await t.tap(/^Tout noter/);
+    await t.see(/notée? pour hier/, { timeout: 9000 });
+    const r = await t.saved("demo", (/** @type {any} */ w) => ({ hier: ((w.days.julie["2026-12-23"] || {}).sessions || []).length, avant: ((w.days.julie["2026-12-22"] || {}).meals || []).length, today: { s: ((w.days.julie["2026-12-24"] || {}).sessions || []).length, m: ((w.days.julie["2026-12-24"] || {}).meals || []).length } }));
+    ok(r.hier === 1 && r.avant === 1 && !r.today.s && !r.today.m, `rangé : ${JSON.stringify(r)}`);
+  });
+  await t.step("« j'ai fait la séance de lundi » : l'app demande quel jour, au lieu de choisir", async () => {
+    await say("j'ai fait la séance de lundi");
+    await t.see(/Tu l'as faite quel jour \?/, { timeout: 12000 });
+  });
+});
+
+J("C53", "coach", "Démo rouverte le lendemain : pas touchée, elle est refaite aux dates du jour, sans bandeau ni démo d'hier affichée un instant ; modifiée, elle est gardée et l'app propose de repartir d'une démo du jour", { key: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  const created = () => t.world(w => new Date(w.createdAt).toISOString().slice(0, 10));
+  /** Ce que l'écran a montré pendant la réouverture : le bandeau, même une image. */
+  const reopen = async (/** @type {string} */ day) => {
+    await t.idle();
+    await t.page.clock.setSystemTime(new Date(`${day}T09:30:00+01:00`));
+    await t.page.addInitScript(() => { const seen = /** @type {any} */ (window).__bandeau = []; new MutationObserver(() => { const a = document.querySelector(".sb-demo-age-t"); if (a) seen.push(a.textContent); }).observe(document, { childList: true, subtree: true }); });
+    await t.page.reload();
+    await t.settle();
+    await t.see(/Bon(?:jour|soir)/);
+    return t.page.evaluate(() => /** @type {any} */ (window).__bandeau.length);
+  };
+  await t.step("mardi, démo pas touchée : celle de mardi, jamais « Ta démo date du lundi 21 décembre »", async () => {
+    const n = await reopen("2026-12-22");
+    ok((await created()) === "2026-12-22", `démo du ${await created()}`);
+    ok(n === 0, "le bandeau « Ta démo date du … » s'affiche sur une démo du jour");
+  });
+  await t.step("un message envoyé mardi : mercredi, la démo est gardée, et l'app propose de repartir", async () => {
+    await t.world(async () => { const E = await import(new URL("src/engine/index.js", document.baseURI).href), { store } = window.__elanJ; store.update("Message", w => E.sendMessage(w, { clientId: "julie", from: "coach", kind: "texte", text: "On garde ton programme cette semaine." }, Date.now())); await store.flush(); });
+    const n = await reopen("2026-12-23");
+    ok((await created()) === "2026-12-22" && n > 0, `démo modifiée : créée le ${await created()}, bandeau vu ${n} fois`);
+    await t.see(/Ta démo date du mardi 22 décembre\./);
+    await t.tap(/^Repartir d'une démo du jour$/);
+    await t.tap(/^Repartir$/, await t.sheetOpen(/Repartir d'une démo du jour/));
+    await t.toast(/Démo du jour prête/);
+    ok((await created()) === "2026-12-23", "la démo n'est pas repartie au jour dit");
+    await t.notSee(/Ta démo date du/, "le bandeau reste après le nouveau départ");
+  });
+});
+
+J("E67", "élève", "« Je suis enceinte de deux mois » écrit à Léa pendant qu'une baisse de calories attend : la proposition tombe, plus aucun objectif de calories ni date de règles, et Léa lit pourquoi (VE-07)", { key: true, se: true }, async t => {
+  await liveWorld(t, "2027-01-18T09:00:00+01:00", "#/coach", ({ E, T, add, coached, session }) => {
+    let w = coached({ start: "2026-12-21", goal: "perte_de_poids", templateId: "tpl-perte-poids-circuit", nutrition: "calories", consent: { corps: true, nutrition: true } });
+    w = E.setCycleSettings(w, { clientId: "nadia", enabled: true, regular: true, share: "phase" }, T("2026-12-21", 9, 1));
+    for (const s of ["2026-10-26", "2026-11-23", "2026-12-21"]) for (let i = 0; i < 4; i++) w = E.logCycle(w, { clientId: "nadia", date: add(s, i), flow: "moyen" }, T("2026-12-25", 8));
+    for (let d = 0; d < 28; d++) {
+      const day = add("2026-12-21", d);
+      w = E.logWeight(E.syncWorld(w, T(day, 6)), { clientId: "nadia", kg: 65 + (d % 2) * 0.1 }, T(day, 7));
+      if (E.todayFor(w, "nadia", T(day, 18)).kind === "seance") w = session(w, T(day, 18), (/** @type {any} */ it, /** @type {number} */ i, /** @type {any} */ v) => (it.target.kind === "calibrage" ? { ...v, kg: 6 } : v));
+      w = E.syncWorld(w, T(day, 21));
+    }
+    return w;
+  });
+  const low = () => t.saved("demo", (/** @type {any} */ w) => w.decisions.filter((/** @type {any} */ d) => d.kind === "calories" && d.status === "proposee").length);
+  await t.step("chez Léa, « −150 kcal par jour ? » attend son accord", async () => {
+    await t.see(/Nadia : −150 kcal par jour \?/);
+    ok((await low()) === 1, "pas de proposition de baisse au départ (test impossible)");
+  });
+  await t.step("Nadia l'écrit dans le fil", async () => {
+    await t.go("#/eleve/fil");
+    const b = t.page.locator("textarea").locator("visible=true").first();
+    await b.fill("Au fait, je suis enceinte de deux mois !");
+    await t.page.getByRole("button", { name: /^Envoyer/ }).locator("visible=true").first().click();
+    await t.idle();
+    ok((await low()) === 0, "la baisse de calories attend toujours");
+  });
+  await t.step("Aujourd'hui : la question est posée avec douceur, aucun objectif de calories", async () => {
+    await t.go("#/eleve");
+    await t.see(/Une grossesse, ou un accouchement récent \?/);
+    await t.see(/Mettre à jour ma santé/);
+    await t.see(/l'app ne calcule pas d'objectif de calories/);
+    await t.shot("apres-l-annonce");
+    await t.go("#/eleve/cycle");
+    await t.see(/Pas de compte des jours/);
+    await t.notSee(/Prochaines règles/, "« Mon cycle » annonce encore une date de règles");
+  });
+  await t.step("Léa : plus de carte de baisse ; son bilan dit pourquoi", async () => {
+    await t.toCoach();
+    await t.see(/Bon(?:jour|soir)/);
+    await t.notSee(/−150 kcal/, "la carte de baisse est restée dans la file");
+    await t.go("#/coach/bilans");
+    await t.see(/Pas de baisse de calories/);
+    await t.see(/Nadia t'a parlé d'une grossesse ou d'un accouchement récent/);
+  });
+});
+
+J("S08", "solo", "Solo, un kilo de moins par semaine pendant un mois : « Ton poids baisse vite » sur Aujourd'hui ; « Compris » la range une semaine, Progrès la garde, puis elle revient (VE-09)", { key: true, se: true }, async t => {
+  const fast = (/** @type {any} */ { E, T, add, solo }) => {
+    let w = solo({ start: "2026-12-21", goal: "perte_de_poids", templateId: "tpl-perte-poids-circuit" });
+    const id = w.me.clientId;
+    for (let d = 0; d <= 28; d++) w = E.logWeight(E.syncWorld(w, T(add("2026-12-21", d), 6)), { clientId: id, kg: Math.round((70 - d * 0.95 / 7) * 10) / 10 }, T(add("2026-12-21", d), 7));
+    return w;
+  };
+  await liveWorld(t, "2027-01-18T09:00:00+01:00", "#/solo", fast);
+  await t.step("Aujourd'hui le dit, « Compris » la range", async () => {
+    await t.see(/Ton poids baisse vite/);
+    await t.shot("poids-baisse-vite");
+    await t.tap(/^Compris$/);
+    await t.toast(/Compris\. Tu retrouves ce mot dans Progrès/);
+    await t.notSee(/Ton poids baisse vite/, "« Compris » ne la range pas");
+    await t.tap(/^Progrès$/);
+    await t.see(/Ton poids baisse vite/, { msg: "Progrès ne garde pas l'alerte" });
+  });
+  await t.step("toujours là six jours après dans Progrès seulement ; au bout d'une semaine, elle revient sur Aujourd'hui", async () => {
+    const live = async (/** @type {number} */ n) => {
+      await t.page.evaluate(`(async () => {
+        const E = await import(${JSON.stringify(`${t.base}src/engine/index.js`)}), { store } = await import(${JSON.stringify(`${t.base}src/lib/store.js`)}), D = await import(${JSON.stringify(`${t.base}src/lib/dates.js`)});
+        store.update("Pesées", w => { let x = w; for (let d = 29; d <= 28 + ${n}; d++) { const day = D.addDays("2026-12-21", d); if ((x.days[x.me.clientId][day] || {}).weight) continue; x = E.logWeight(E.syncWorld(x, D.tsAt(day, 6, 0, "Europe/Paris")), { clientId: x.me.clientId, kg: Math.round((70 - d * 0.95 / 7) * 10) / 10 }, D.tsAt(day, 7, 0, "Europe/Paris")); } return x; });
+        await store.flush();
+      })()`);
+      await t.page.clock.setSystemTime(new Date(`2027-01-${18 + n}T09:00:00+01:00`));
+      await t.reload("solo");
+      await t.go("#/solo");
+      await t.see(/Bon(?:jour|soir)/);
+    };
+    await live(6);
+    await t.notSee(/Ton poids baisse vite/, "redit avant une semaine");
+    await live(7);
+    await t.see(/Ton poids baisse vite/, { msg: "l'alerte ne revient pas après une semaine" });
+  });
+});
+
+J("E68", "élève", "Poids repris en partage après trois semaines sans : l'app demande quoi faire des 21 pesées d'entre-temps ; « Seulement la suite » les garde pour elle, partout chez Léa (VE-10)", { key: true, se: true }, async t => {
+  await liveWorld(t, "2027-01-25T09:00:00+01:00", "#/eleve/confidentialite", ({ E, T, add, coached }) => {
+    let w = coached({ start: "2026-12-21", goal: "perte_de_poids", nutrition: "calories", consent: { corps: true, nutrition: true } });
+    for (let d = 0; d < 35; d++) {
+      const day = add("2026-12-21", d);
+      w = E.syncWorld(w, T(day, 6));
+      if (d === 14) w = E.setConsent(w, { clientId: "nadia", scope: "corps", value: false }, T(day, 6, 30));
+      w = E.logWeight(w, { clientId: "nadia", kg: Math.round((65 + d * 0.1) * 10) / 10 }, T(day, 7));
+    }
+    return w;
+  });
+  await t.step("elle rallume « Corps » : la question arrive avant que quoi que ce soit ne parte", async () => {
+    await t.page.getByRole("switch", { name: /corps/i }).first().click();
+    const s = await t.sheetOpen(/Et ce que tu as déjà noté \?/);
+    await t.see(/21 pesées/);
+    await t.shot("deja-note");
+    await t.tap(/^Seulement la suite$/, s);
+    await t.sheetClosed();
+    await t.see(/Tes 21 pesées notées sans partage restent pour toi : Léa ne les voit pas\./);
+  });
+  await t.step("chez Léa : la dernière pesée est celle d'avant la coupure, nulle part celles d'entre-temps", async () => {
+    await t.toCoach();
+    await t.go("#/coach/eleve/nadia?tab=programme");
+    await t.see(/66,3/, { msg: "les pesées d'avant la coupure ont disparu chez Léa" });
+    await t.notSee(/68,4|67,\d kg/, "une pesée privée se lit chez Léa");
+    for (const h of ["#/coach/eleve/nadia?tab=dossier", "#/coach/bilans", "#/coach/activite"]) { await t.go(h); await t.notSee(/68,4/, `une pesée privée se lit sur ${h}`); }
+  });
+  await t.step("« Montrer aussi mes 21 pesées » : Léa les voit toutes", async () => {
+    await t.go("#/eleve/confidentialite");
+    await t.tap(/^Montrer aussi mes 21 pesées$/);
+    await t.toast(/Léa voit maintenant ton poids, avec tes 21 pesées d'avant\./);
+  });
+});
+
+J("E69", "élève", "Saisies d'une débutante : « pizza 900 kcal », « 10 pizzas », « 66 kg » tapé en entier, « je pèse 56 kilos » dicté ; l'app lit ce qui se lit et redemande ce qui étonne (VE-11)", { key: true, se: true }, async t => {
+  await liveWorld(t, "2026-12-28T09:00:00+01:00", "#/eleve", ({ E, T, add, coached }) => {
+    let w = coached({ start: "2026-12-21", goal: "perte_de_poids", nutrition: "calories", consent: { corps: true, nutrition: true } });
+    for (let d = 0; d < 7; d++) w = E.logWeight(E.syncWorld(w, T(add("2026-12-21", d), 6)), { clientId: "nadia", kg: 65 }, T(add("2026-12-21", d), 7));
+    return w;
+  });
+  const meals = () => t.saved("demo", (/** @type {any} */ w) => ((w.days.nadia["2026-12-28"] || {}).meals || []).map((/** @type {any} */ m) => m.kcal ?? null));
+  await t.step("« pizza 900 kcal » : 900, pas 900 pizzas ; « 10 pizzas » : la question est posée, les calories jamais gardées sans elle", async () => {
+    await addMeal(t, "pizza 900 kcal");
+    await t.toast(/Repas noté/);
+    ok((await meals()).join() === "900", `repas : ${JSON.stringify(await meals())}`);
+    await addMeal(t, "10 pizzas");
+    await t.see(/10 400 kcal pour ce repas, vraiment \?/);
+    await t.shot("dix-pizzas");
+    await t.tap(/^Noter sans les calories$/);
+    ok((await meals()).length === 2 && (await meals())[1] === null, `repas : ${JSON.stringify(await meals())}`);
+  });
+  await t.step("pesée « 66 kg » tapée avec l'unité : 66, enregistré", async () => {
+    const f = t.page.getByRole("textbox", { name: /poids/i }).locator("visible=true").first();
+    await f.fill("66 kg");
+    await f.blur();
+    ok(/^66/.test(await f.inputValue()), `champ : « ${await f.inputValue()} »`);
+    await t.page.locator(".sa-weigh").locator("visible=true").first().getByRole("button", { name: /^Noter$/ }).click();
+    await t.toast(/Pesée notée|66 kg/);
+    ok((await t.saved("demo", (/** @type {any} */ w) => w.days.nadia["2026-12-28"].weight.kg)) === 66, "la pesée n'est pas enregistrée à 66 kg");
+  });
+  await t.step("dictée « je pèse 56 kilos » : ligne décochée, la question est posée ; rien n'est noté sans son accord", async () => {
+    await t.go("#/eleve/dicter");
+    const b = t.page.getByRole("textbox").locator("visible=true").first();
+    await b.fill("je pèse 56 kilos");
+    await t.tap(/^Analyser/);
+    await t.see(/56 kg, vraiment \?/, { timeout: 12000 });
+    await t.see(/Coche au moins un élément/);
+  });
+});
+
+J("C54", "coach", "Séances arrêtées avant la fin, mais faites : bilan, fiche et app de l'élève disent « 3 séances sur 3 », et que Nadia les a arrêtées (VE-13)", { key: true }, async t => {
+  await liveWorld(t, "2026-12-28T09:00:00+01:00", "#/coach/bilans", ({ E, T, add, coached }) => {
+    let w = coached({ start: "2026-12-21", consent: { corps: true } });
+    for (let d = 0; d < 7; d++) {
+      const day = add("2026-12-21", d), at = T(day, 18);
+      w = E.syncWorld(w, T(day, 6));
+      if (E.todayFor(w, "nadia", at).kind !== "seance") continue;
+      w = E.startSession(w, { clientId: "nadia", id: `s_${day}` }, at);
+      const it = E.todayFor(w, "nadia", at + 1000).items.find((/** @type {any} */ i) => i.blockType === "series" || i.sets.length > 1);
+      for (let i = 0; i < 2; i++) w = E.logSet(w, { clientId: "nadia", itemId: it.itemId, reps: it.sets[0].reps || 8, kg: it.sets[0].kg }, at + (i + 1) * 60000);
+      w = E.abandonSession(w, { clientId: "nadia", logId: `s_${day}` }, at + 900000);
+    }
+    return w;
+  });
+  await t.step("le bilan de Léa : trois sur trois, arrêtées avant la fin", async () => {
+    await t.see(/3 sur 3/);
+    await t.see(/arrêtées avant la fin/);
+    await t.notSee(/0 séance sur 3|0 sur 3/, "des séances commencées sont comptées comme pas faites");
+    await t.shot("bilan-arretees");
+  });
+  await t.step("la fiche et l'app de Nadia disent le même compte", async () => {
+    await t.go("#/coach/eleve/nadia");
+    await t.notSee(/Manquée|Pas faite/, "la fiche dit une séance manquée");
+    await t.go("#/eleve/seances");
+    await t.notSee(/Pas faite/, "l'élève lit « Pas faite » pour une séance commencée");
+  });
+});
+
 /* ============================== Exécution ============================== */
 
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type", "cache-control": "no-store" };

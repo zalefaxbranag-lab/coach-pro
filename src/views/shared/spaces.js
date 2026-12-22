@@ -2,7 +2,7 @@
 /* Les deux espaces de données : la démo (coach et élèves fictifs, au nom choisi ; neuve chaque jour tant qu'on n'y a
    rien changé, gardée sinon, avec le choix d'en repartir) et le mode solo (données réelles de l'utilisateur, sur son
    appareil). Un seul monde est chargé à la fois dans le store. */
-import { html, useEffect, useState } from "../../lib/html.js";
+import { html, useEffect, useRef, useState } from "../../lib/html.js";
 import { store, logError, useWorld, clearBlobs, repair } from "../../lib/store.js";
 import { idbGet, idbKeys, idbSet, idbReadWorld, isUnavailable } from "../../lib/idb.js";
 import { DEMO_SEED, DEFAULT_TZ, LS_PREFIX, VERSION } from "../../config.js";
@@ -312,7 +312,7 @@ export function DemoAge({ where }) {
   const [open, setOpen] = useState(!!age);
   const [busy, setBusy] = useState(false);
   useEffect(() => { if (age) markAsked(Date.now()); }, []);
-  if (!open || !age) return null;
+  if (!open || !age || dayKey(w.createdAt, DEFAULT_TZ) !== age.day) return null; // refaite entre-temps : plus rien à proposer
   const restart = async () => {
     const ok = await confirm({
       title: "Repartir d'une démo du jour ?",
@@ -408,17 +408,22 @@ export function Space({ ns, fallback = null, children }) {
   const [state, setState] = useState(/** @type {'loading'|'ready'|'empty'|'error'} */ (ready0 ? "ready" : "loading"));
   const [failure, setFailure] = useState(/** @type {unknown} */ (null));
   const [attempt, setAttempt] = useState(0);
+  // Ouverture en cours : le monde rangé est déjà là, mais la démo d'hier va peut-être céder la place à celle du jour. On
+  // attend la fin, sinon elle s'affiche un instant, et « Ta démo date du … » reste sur une démo du jour.
+  const opening = useRef(false);
   useEffect(() => {
     let alive = true;
     if (store.has() && store.ns === ns) { setState("ready"); return undefined; }
     setState("loading");
+    opening.current = true;
+    const done = (/** @type {() => void} */ then) => { if (alive) { opening.current = false; then(); } };
     (ns === "demo" ? openDemo() : openSolo())
-      .then(ok => { if (alive) setState(ok ? "ready" : "empty"); })
-      .catch(e => { logError(`espace:${ns}`, e); if (alive) { setFailure(e); setState("error"); } });
-    return () => { alive = false; };
+      .then(ok => done(() => setState(ok ? "ready" : "empty")))
+      .catch(e => { logError(`espace:${ns}`, e); done(() => { setFailure(e); setState("error"); }); });
+    return () => { alive = false; opening.current = false; };
   }, [ns, attempt]);
   // Un monde installé ailleurs (fin de l'accueil solo, démo régénérée) rend l'espace prêt.
-  useEffect(() => store.subscribe(w => { if (w.ns === ns) setState("ready"); }), [ns]);
+  useEffect(() => store.subscribe(w => { if (w.ns === ns && !opening.current) setState("ready"); }), [ns]);
   if (state === "loading") return html`<${Boot} />`;
   if (state === "empty") return fallback;
   if (state === "error") {
