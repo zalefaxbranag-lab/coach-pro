@@ -111,7 +111,7 @@ export function ReadinessQuick({ base, me, plan, compact = false }) {
     if (!s || !e || !(none || painNow)) return;
     const at = Date.now();
     const pain = !none && painNow ? { zone: painNow.zone, score: painNow.score } : null;
-    const token = store.update("Forme du jour", x => E.saveReadiness(x, { clientId: me.id, sleep: s, energy: e, ...(pain ? { pain } : {}) }, at));
+    const token = store.update("Forme du jour", x => E.saveReadiness(x, { clientId: me.id, sleep: s, energy: e, pain }, at)); // null : « Aucune », touchée ici ou déjà dite aujourd'hui
     if (!token) { toast("Forme non enregistrée. Réessaie.", { tone: "danger" }); return; }
     haptic("success");
     const after = plan.kind === "seance" ? E.todayFor(token, me.id, at) : null;

@@ -19,6 +19,7 @@ import { startRows, saidOf, rowsMissing, savedRows } from "../../src/views/stude
 import { followAnswer } from "../../src/views/student/today-follow.js";
 import { lightWords, avoidZones, replaceChoices, buildSteps } from "../../src/views/student/session-plan.js";
 import { readinessWords } from "../../src/views/student/today-parts.js";
+import { applyActionsReport } from "../../src/views/student/dictation-apply.js";
 import { adaptToEquipment, EQUIP_PRESETS } from "../../src/views/student/onboarding-solo.js";
 
 /** @typedef {import("../../src/lib/types.js").World} World */
@@ -458,6 +459,27 @@ test("VE-14 : la dictée lit toutes les zones d'une phrase, et ne perd rien en s
   assert.match(craque.note, /ça a craqué/, "le signe de blessure reste avec la douleur");
   assert.deepEqual(localDictee("j'ai mal au genou et au dos 6 sur 10", ctx).rejected, [], "rien de « pas compris »");
   assert.equal(readPains(splitText("rien de special")).length, 0);
+});
+
+test("dicter seulement sa nuit ne note jamais « aucune douleur »", () => {
+  const night = /** @type {any} */ ([{ type: "forme", sleep: 1 }]);
+  const dicte = (/** @type {World} */ x, /** @type {number} */ now) => applyActionsReport(x, { clientId: ID, text: "j'ai mal dormi" }, night, now).world;
+  const start = world();
+  let w = dicte(start, T(MON, 9));
+  assert.equal(forme(w, MON).sleep, 1);
+  assert.equal("pain" in forme(w, MON), false, JSON.stringify(forme(w, MON)));
+  assert.doesNotMatch(readinessWords(forme(w, MON)), /douleur/);
+  assert.equal(E.painAnswered(forme(w, MON)), false);
+  assert.equal(rowsMissing(startRows(plan(w, T(MON, 10)), null, false), null), "Une douleur aujourd'hui ?", "la forme du jour pose encore la question");
+  // La douleur d'hier reste demandée, celle d'aujourd'hui reste notée.
+  w = dicte(E.saveReadiness(start, { clientId: ID, sleep: 3, energy: 3, pain: { zone: "genou", score: 6 } }, T(MON, 8)), T(TUE, 9));
+  assert.deepEqual(E.painsToFollow(E.daysOf(w, ID), TUE).map(p => p.zone), ["genou"]);
+  assert.equal(E.painSaid(forme(w, TUE), "genou"), null);
+  w = dicte(E.saveReadiness(start, { clientId: ID, sleep: 3, energy: 3, pains: [{ zone: "genou", score: 6 }, { zone: "epaule", score: 3 }] }, T(MON, 8)), T(MON, 9));
+  assert.deepEqual(E.painListOf(forme(w, MON)).map(p => p.zone), ["genou", "epaule"]);
+  // « Aucune », dite pour de bon : gardée quand la nuit se dicte après.
+  w = dicte(E.saveReadiness(start, { clientId: ID, sleep: 3, energy: 3, pain: null }, T(MON, 8)), T(MON, 9));
+  assert.equal(forme(w, MON).pain, null);
 });
 
 test("VE-14 : une seule lecture des mots d'alerte pour la dictée, le fil et l'assistant", () => {
