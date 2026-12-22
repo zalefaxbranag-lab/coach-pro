@@ -233,7 +233,7 @@
  *   ref?:{type:'seance'|'serie'|'bilan'|'alerte', id:string, label:string}, ai?:boolean, seenAt?:number,
  *   toCoach?:boolean, replyTo?:string, broadcast?:boolean, card?:'relance'|'felicitations',
  *   move?:{from:string, to:string, sessionId:string, by:'eleve'|'coach'}, pause?:{until:string|null, start?:boolean}, decision?:string,
- *   fiche?:{format?:'distance'|'presentiel'|'hybride', coachDays?:number[], level?:Level, goal?:string}, seuil?:number }} Message
+ *   fiche?:{format?:'distance'|'presentiel'|'hybride', coachDays?:number[], level?:Level, goal?:string, habits?:string[]}, seuil?:number }} Message
  * replyTo : message visé par une réaction ; broadcast : envoi groupé du coach (ne vaut pas réponse à une question) ;
  * card : mot proposé par une carte de la file (relance, félicitations), qui ne vaut pas réponse à une question non plus ;
  * move : événement « séance déplacée » (jour d'origine, jour d'arrivée), pour fusionner les déplacements faits à la suite ;
@@ -291,7 +291,7 @@
 /** @typedef {{ planned:number, done:number, adherence:number, missed:string[], tonnage:number, tonnagePrev:number,
  *   prs:{exerciseId:string, name:string, kg?:number, reps?:number}[], weightAvg?:number, weightPrevAvg?:number,
  *   weightSlope?:number, readinessAvg?:number, formHalf?:FormHalf, pains:{zone:string, score:number, date:string, note?:string}[],
- *   loggedDays:number, mealsDays?:number, kcalAvg?:number, proteinAvg?:number, deload?:boolean, prevDeload?:boolean,
+ *   loggedDays:number, mealsDays?:number, kcalAvg?:number, proteinAvg?:number, habits?:{ habit:string, days:number }[], deload?:boolean, prevDeload?:boolean,
  *   stopped?:number, unnoted?:string[], waiting?:number }} CheckinMetrics
  * waiting : séances prévues avant la première du programme en cours (pas commencé) : ni prévues ni manquées dans le bilan.
  * unnoted : séances en présentiel que personne n'a notées (jours) : ni prévues ni manquées dans le bilan, on ne sait pas.

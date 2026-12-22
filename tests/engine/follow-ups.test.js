@@ -230,5 +230,5 @@ test("nutrition sans coach : pas de partage à dire (shared null)", () => {
   const w = { ...joined({ level: "complet" }), coach: null };
   const n = E.nutritionFor(w, "nadia", T(WED, 12));
   assert.equal(n?.shared, null);
-  assert.equal(n?.why, "Tes repas et tes habitudes, sans chiffres.");
+  assert.equal(n?.why, "Tes repas, sans chiffres.");
 });

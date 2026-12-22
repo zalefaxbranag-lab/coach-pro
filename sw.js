@@ -3,7 +3,7 @@
    même origine (zalefaxbranag-lab.github.io) a les siens : on n'y touche jamais. Si un autre service worker vide nos
    caches, on se replie sur le réseau et on remet en cache au passage. */
 // <precache> (écrit par tools/sw-manifest.mjs : ne pas modifier à la main)
-const BUILD = "db098da9b7c2";
+const BUILD = "2d6e142fe252";
 const FILES = [
   "./",
   "fonts/inter-tight.woff2",
@@ -40,6 +40,7 @@ const FILES = [
   "src/domain/drawings.js",
   "src/domain/effort.js",
   "src/domain/exercises.js",
+  "src/domain/habits.js",
   "src/domain/health.js",
   "src/domain/howto.js",
   "src/domain/nutrition.js",
@@ -70,6 +71,7 @@ const FILES = [
   "src/engine/forfait.js",
   "src/engine/formule.js",
   "src/engine/fuseau.js",
+  "src/engine/habits.js",
   "src/engine/health-week.js",
   "src/engine/hier.js",
   "src/engine/hurt.js",
@@ -151,6 +153,7 @@ const FILES = [
   "src/views/coach/client-admin.js",
   "src/views/coach/client-care.js",
   "src/views/coach/client-edit.js",
+  "src/views/coach/client-habits.js",
   "src/views/coach/client-health.js",
   "src/views/coach/client-maxes.js",
   "src/views/coach/client-program.js",
@@ -214,6 +217,7 @@ const FILES = [
   "src/views/shared/call.js",
   "src/views/shared/demo-bar.js",
   "src/views/shared/entry.js",
+  "src/views/shared/habits-edit.js",
   "src/views/shared/invite-link.js",
   "src/views/shared/legal.js",
   "src/views/shared/live-controls.js",
@@ -255,6 +259,7 @@ const FILES = [
   "src/views/student/keep-said.js",
   "src/views/student/listen.js",
   "src/views/student/move-entry.js",
+  "src/views/student/my-habits.js",
   "src/views/student/onboarding-flow.js",
   "src/views/student/onboarding-solo.js",
   "src/views/student/onboarding.js",

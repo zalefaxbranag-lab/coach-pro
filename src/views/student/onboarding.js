@@ -31,7 +31,7 @@ import { dayName, fmtDayRel, weekday, phoneTz } from "../../lib/dates.js";
 import { FlowFrame, Chrono, StepTitle, BigChoice, PendingButton, pointTo, HOLD_MS } from "./onboarding-flow.js";
 import { HealthQuestions, HealthAdvice, allAnswered, answeredCount, zonesAsked } from "./health-questions.js";
 import { ScopeRow } from "./privacy-rows.js";
-import { TOGGLE_SCOPES, consentPreset, formeSafety, laterAsk, restPrivate, sharedSummary, scopeOf } from "./privacy-scopes.js";
+import { TOGGLE_SCOPES, consentPreset, formeSafety, laterAsk, mealsWhat, restPrivate, sharedSummary, scopeOf } from "./privacy-scopes.js";
 import {
   buildSoloWorld, recommendTemplates, equipmentOf, EXPERIENCE, GOAL_ICON, EQUIP_CHOICES, EQUIP_EXTRAS, equipLabel,
 } from "./onboarding-solo.js";
@@ -208,6 +208,7 @@ export function JoinFlow({ base, clientId }) {
   // Le chrono et « Prête en 48 s » servent la démonstration du coach (mode présentation), jamais l'élève (ED-21).
   const presenting = usePresenting();
   const me = w.clients.find(c => c.id === clientId) || null;
+  const habits = E.habitsOf(me).length > 0; // choisies par son coach : le partage des repas les montre aussi
   const t0 = useRef(Date.now());
   // Brouillon de cet élève (rechargement, « retour », lien rouvert) : relu une fois, à l'ouverture (ED-08).
   const [draft] = useState(() => readJoinDraft(clientId));
@@ -368,7 +369,8 @@ export function JoinFlow({ base, clientId }) {
       <div class="sc-scopes">
         <${ScopeRow} scope=${scopeOf("seances")} on=${true} coach=${coachName} />
         <${ScopeRow} scope=${scopeOf("sante")} on=${true} coach=${coachName} />
-        ${TOGGLE_SCOPES.map(id => html`<${ScopeRow} key=${id} scope=${scopeOf(id)} on=${!!share[id]} coach=${coachName}
+        ${TOGGLE_SCOPES.map(id => html`<${ScopeRow} key=${id} scope=${scopeOf(id, habits)} on=${!!share[id]} coach=${coachName}
+          what=${id === "nutrition" ? mealsWhat(E.nutritionModeOf(me), habits) : undefined}
           why=${id === "forme" ? `${scopeOf(id).why} ${formeSafety(coachName, E.rulesOf(w, clientId).painThreshold, unreached)}` : undefined}
           onChange=${(/** @type {boolean} */ v) => setShare({ ...share, [id]: v })} />`)}
         ${showCycle && html`<${ScopeRow} scope=${scopeOf("cycle")} on=${false} coach=${coachName}
@@ -407,8 +409,8 @@ export function JoinFlow({ base, clientId }) {
           : html`<div class="sc-first-t">${Coach} la prépare en ce moment.</div>`}
       </div>
       <p class="sc-note"><${Icon} name=${unreached ? "smartphone" : "eye"} />${unreached
-        ? `Tu acceptes de partager${NB}: ${lowerFirst(sharedSummary({ ...share, seances: true, cycle: "rien" }))}. Démo${NB}: rien ne part de ce téléphone.`
-        : `${Coach} voit${NB}: ${lowerFirst(sharedSummary({ ...share, seances: true, cycle: "rien" }))}. ${restPrivate(share)}`}</p>
+        ? `Tu acceptes de partager${NB}: ${lowerFirst(sharedSummary({ ...share, seances: true, cycle: "rien" }, false, habits))}. Démo${NB}: rien ne part de ce téléphone.`
+        : `${Coach} voit${NB}: ${lowerFirst(sharedSummary({ ...share, seances: true, cycle: "rien" }, false, habits))}. ${restPrivate(share)}`}</p>
       ${flagged && html`<${HealthAdvice} form=${answers} coach=${coach ? coach.firstName : null} zones=${zones} title="Avant ta première séance" />`}`;
     footer = html`<${Button} kind="primary" size="l" block loading=${saving} iconRight="arrow-right" onClick=${finish}>C'est parti<//>
       ${!presenting && installWay !== "deja" && html`<${Button} kind="ghost" block icon="smartphone" onClick=${() => setInstallOpen(true)}>Garde ${APP_NAME} sous la main<//>`}`;

@@ -35,7 +35,7 @@ import { willRead } from "./away.js";
 /** Modes de suivi nutrition (K6), du plus léger au plus précis. */
 export const NUTRITION_CHOICES = /** @type {const} */ ([
   { value: "aucune", label: "Pas de suivi", sub: "Rien sur les repas", icon: "circle-x" },
-  { value: "habitudes", label: "Habitudes", sub: "Repas et habitudes, sans chiffres", icon: "circle-check" },
+  { value: "habitudes", label: "En mots", sub: "Repas notés en mots, sans chiffres", icon: "pencil" },
   { value: "calories", label: "Calories", sub: "Total du jour, moyenne de la semaine", icon: "flame" },
   { value: "macros", label: "Macros", sub: "Calories et protéines restantes", icon: "utensils" },
 ]);

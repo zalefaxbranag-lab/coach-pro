@@ -158,6 +158,19 @@
 .sa-box svg { width: 18px; height: 18px; }
 .sa-habit.on .sa-box { background: var(--ok); border-color: var(--ok); color: var(--ok-ink); transform: scale(1.04); }
 .sa-habit.on .title { color: var(--text-2); }
+.sa-hab-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; padding: 2px 4px 0; }
+.sa-hab-foot .sa-link { margin: 0 -6px; }
+/* Choisir ses habitudes (shared/habits-edit.js) : la case comme sur l'accueil, à l'accent, et le texte jamais grisé. */
+.hb-row { cursor: pointer; min-height: 52px; }
+.hb-row .title { font-weight: 560; }
+.hb-row.on .title { font-weight: 660; }
+.hb-row.on .sa-box { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.list > .hb-row + .hb-row::before { left: 56px; }
+.hb-h { margin: 0; font-size: 13.5px; font-weight: 620; color: var(--text-2); }
+.hb-own { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+@media (max-width: 359px) { .hb-own { grid-template-columns: minmax(0, 1fr); } }
+.hb-says { display: flex; gap: 8px; color: var(--text-2); }
+.hb-says svg { flex: none; margin-top: 2px; }
 
 /* ================= Forme du jour ================= */
 .sa-ready-intro { margin: 0 4px 6px; }

@@ -22,6 +22,7 @@ import { freeText, moveWay } from "./move-entry.js";
 import { stopEcho } from "./echo.js";
 import { ofPast, pastWord } from "./past-words.js";
 import { NB } from "./settings-words.js";
+import { canPickHabits } from "./my-habits.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -203,8 +204,11 @@ export function hintSaid(said, o) {
       return { icon: "repeat", title: `${howMuch(h.n || 0, h.count)}${NB}: ton but est ${howMuch(h.goal || 0, h.count)}.`,
         text: done ? `« ${name} » est pourtant déjà coché : décoche-le si ce n'est pas atteint.` : `« ${name} » n'est donc pas coché.${date === today ? " Si tu l'atteins plus tard, coche-le sur l'accueil." : ""}` };
     }
-    case "compteur": return { icon: "repeat", title: h.count === "eau" ? "L'eau ne se note pas toute seule." : "Les pas ne se notent pas tout seuls.",
-      text: coach ? `Il faut une habitude pour ça, et tu n'en as pas${NB}: ${coach} peut l'ajouter.` : `Il faut une habitude pour ça${NB}: ajoute-la dans Moi.`, ...(coach ? { tell: true, say: `${cap(said.text)}. Peux-tu m'ajouter une habitude pour ${h.count === "eau" ? "l'eau" : "mes pas"}${NB}?` } : { go: { to: `${base}/moi`, label: "Mes habitudes", icon: "repeat" } }) };
+    case "compteur": {
+      const title = h.count === "eau" ? "L'eau ne se note pas toute seule." : "Les pas ne se notent pas tout seuls.";
+      return canPickHabits(w) ? { icon: "repeat", title, text: `Il faut une habitude pour ça${NB}: choisis-la, puis coche-la d'un toucher chaque jour.`, go: { to: `${base}/moi?habitudes=1`, label: "Choisir mes habitudes", icon: "circle-check" } }
+        : { icon: "repeat", title, text: `Il faut une habitude pour ça, et tu n'en as pas${NB}: ${coach} peut l'ajouter.`, tell: true, say: `${cap(said.text)}. Peux-tu m'ajouter une habitude pour ${h.count === "eau" ? "l'eau" : "mes pas"}${NB}?` };
+    }
     default: return { icon: "info", title: "Ça ne se note pas ici.", text: "" };
   }
 }

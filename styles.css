@@ -242,7 +242,7 @@ img, svg { display: block; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-l); box-shadow: var(--shadow); min-width: 0; }
 .card.pad { padding: 16px; }
 .card.pad-l { padding: 20px; }
-.card.flat { box-shadow: none; }
+.card.flat { box-shadow: none; color: inherit; } /* « .flat » seul est le gris d'une courbe stable : jamais celui d'une carte */
 .card.tint { background: var(--accent-soft); border-color: transparent; box-shadow: none; }
 /* Cartes « héros » : sous une encre blanche, ni coin éclairci ni halo (theme.js : --accent-light, --accent-glow) et les
    petits textes à 100 % : ≥ 4,5:1 partout sur le dégradé, pour les six accents. */

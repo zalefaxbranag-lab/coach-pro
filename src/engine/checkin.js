@@ -18,6 +18,7 @@ import { exName, jourTxt, doneOf, formWords } from "./words.js";
 import { recordsList, recordsSentence } from "./records.js";
 import { coachSees, coachDays } from "./shared.js";
 import { unsaidDays } from "./presence.js";
+import { habitsLine } from "./habits.js";
 import { caloriesProposal, volumeProposal, trainedWeeks } from "./proposals.js";
 
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -101,6 +102,7 @@ export function toCheckinMetrics(m) {
   if (m.mealsDays) out.mealsDays = m.mealsDays;
   if (isNum(m.kcalAvg)) out.kcalAvg = m.kcalAvg;
   if (isNum(m.proteinAvg)) out.proteinAvg = m.proteinAvg;
+  if (m.habits) out.habits = m.habits;
   if (m.deload) out.deload = true;
   if (m.prevDeload) out.prevDeload = true;
   if (m.abandoned) out.stopped = m.abandoned;
@@ -198,6 +200,7 @@ export function autoSummary(client, m, today, long = null) {
   // Calories seulement en mode chiffré (calories ou macros) ; sinon, seulement la régularité des repas notés.
   const mode = nutritionModeOf(client), meals = m.mealsDays || 0;
   if (meals >= 3) out.push(isNum(m.kcalAvg) && (mode === "calories" || mode === "macros") ? `Repas notés ${meals} jours sur 7, ${num(m.kcalAvg, 0)} kcal en moyenne.` : mode === "aucune" ? "" : `Repas notés ${meals} jours sur 7.`);
+  if (m.habits) out.push(habitsLine(m.habits));
   return out.filter(Boolean).join(" ");
 }
 
@@ -285,7 +288,7 @@ export function sharedMetrics(m, c) {
   const out = { ...m };
   if (!body) { delete out.weightAvg; delete out.weightPrevAvg; delete out.weightSlope; }
   if (!form) { delete out.readinessAvg; delete out.formHalf; out.pains = []; }
-  if (!food) { delete out.mealsDays; delete out.kcalAvg; delete out.proteinAvg; }
+  if (!food) { delete out.mealsDays; delete out.kcalAvg; delete out.proteinAvg; delete out.habits; }
   return out;
 }
 
@@ -299,7 +302,7 @@ export function coachCheckin(c, chk, today) {
   if (!c || !m) return chk;
   const body = coachSees(c, "corps"), form = coachSees(c, "forme"), food = coachSees(c, "nutrition");
   const notes = (Array.isArray(chk.notes) ? chk.notes : []).filter(n => (body || !/poids|prise rapide/i.test(n)) && (food || !/apport|repas/i.test(n)));
-  const cut = (!body && (isNum(m.weightAvg) || isNum(m.weightPrevAvg) || isNum(m.weightSlope))) || (!form && (isNum(m.readinessAvg) || !!m.formHalf || (m.pains || []).length > 0)) || (!food && !!m.mealsDays)
+  const cut = (!body && (isNum(m.weightAvg) || isNum(m.weightPrevAvg) || isNum(m.weightSlope))) || (!form && (isNum(m.readinessAvg) || !!m.formHalf || (m.pains || []).length > 0)) || (!food && (!!m.mealsDays || !!m.habits))
     || notes.length !== (chk.notes || []).length;
   if (!cut) return chk;
   const metrics = sharedMetrics({ ...m, pains: m.pains || [], missed: m.missed || [], prs: m.prs || [] }, c);

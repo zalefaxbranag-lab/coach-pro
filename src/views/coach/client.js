@@ -11,7 +11,7 @@ import { fmtAgo, fmtLong, isKey, dayKey, addDays } from "../../lib/dates.js";
 import { cap } from "../../lib/format.js";
 import { tonMot, motOf } from "../../lib/elision.js";
 import { isFictional, phoneOf, showPhone, telHref } from "../../lib/phone.js";
-import { clientOf, coachViewed, markSeen, setClientStatus, sessionInProgress, coachCycleView, programFor, daysOf, todayOf, programProgress, withCoachSince, studentAway, unnotedOpen, inviteToSend } from "../../engine/index.js";
+import { clientOf, coachViewed, markSeen, setClientStatus, sessionInProgress, coachCycleView, programFor, daysOf, todayOf, programProgress, withCoachSince, studentAway, unnotedOpen, inviteToSend, habitsOf } from "../../engine/index.js";
 import { farAway, willRead } from "./away.js";
 import { TopBar, IconButton, Avatar, Badge, Status, Notice, Button, Empty, Tabs, LinkButton } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
@@ -27,6 +27,7 @@ import { ProgramSection } from "./client-program.js";
 import { ThreadSection } from "./client-thread.js";
 import { HealthSection } from "./client-health.js";
 import { ActivitySection, NotesSection, NutritionSection } from "./client-admin.js";
+import { HabitsSection } from "./client-habits.js";
 import { hasDraft, replyKey } from "./queue-drafts.js";
 import { PauseSheet, EndSheet, exportDossier, TAP_GUARD_MS } from "./client-status.js";
 import { resumeAskText } from "./money-words.js";
@@ -52,12 +53,12 @@ export function pauseNotice(client, first, today, away = false) {
 /** Toutes les sections (grand écran : deux colonnes ; téléphone : rangées dans les quatre onglets). @type {Record<string, string>} */
 const SECTIONS = {
   aujourdhui: "Aujourd'hui", semaine: "Semaine", tendances: "Tendances", programme: "Programme",
-  fil: "Fil", sante: "Santé", nutrition: "Nutrition", activite: "Activité et paiements", notes: "Notes privées",
+  fil: "Fil", sante: "Santé", nutrition: "Nutrition", habitudes: "Habitudes", activite: "Activité et paiements", notes: "Notes privées",
 };
 const LEFT = ["aujourdhui", "semaine", "tendances", "programme"];
-const RIGHT = ["fil", "sante", "nutrition", "activite", "notes"];
+const RIGHT = ["fil", "sante", "nutrition", "habitudes", "activite", "notes"];
 /** Onglet du téléphone → ses sections, dans l'ordre. @type {Record<string, string[]>} */
-const IN_TAB = { aujourdhui: ["aujourdhui", "semaine"], programme: ["programme", "tendances"], fil: ["fil"], dossier: ["sante", "nutrition", "activite", "notes"] };
+const IN_TAB = { aujourdhui: ["aujourdhui", "semaine"], programme: ["programme", "tendances"], fil: ["fil"], dossier: ["sante", "nutrition", "habitudes", "activite", "notes"] };
 
 /** Périmètres partagés, pour « vu par ton coach ». @param {Client} c */
 function sharedScopes(c) {
@@ -78,6 +79,7 @@ function notSharedText(c) {
   if (k.corps === false) parts.push("son poids");
   if (k.forme === false) parts.push("sa forme du jour");
   if (k.nutrition === false && c.level !== "essentiel") parts.push("ses repas");
+  if (k.nutrition === false && habitsOf(c).length) parts.push("ses habitudes");
   if (!parts.length) return "";
   const list = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} et ${parts[parts.length - 1]}` : parts[0];
   return `${c.firstName || "Cet élève"} ne partage pas ${list}.`;
@@ -232,6 +234,7 @@ function Fiche({ w, client, now, base }) {
     fil: () => html`<${ThreadSection} w=${w} client=${client} now=${now} focusKey=${focusKey} />`,
     sante: () => html`<${HealthSection} w=${w} client=${client} now=${now} />`,
     nutrition: () => html`<${NutritionSection} w=${w} client=${client} now=${now} />`,
+    habitudes: () => html`<${HabitsSection} w=${w} client=${client} now=${now} waiting=${waiting} toSend=${toSend} />`,
     activite: () => html`<${ActivitySection} w=${w} client=${client} now=${now} />`,
     notes: () => html`<${NotesSection} w=${w} client=${client} now=${now} />`,
   };

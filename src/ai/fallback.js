@@ -13,7 +13,7 @@ import { hintsIn, comingDay, crampsIn, reasonsIn, HINT_WHY, wantsMore, feltEffor
 import { sportOf, gymTime } from "./sports.js";
 import { readNights, halfNight } from "./nights.js";
 import { readWeighIns, bareWeight } from "./weigh-read.js";
-import { habitGoal, readCounts, readWalk, saidPlain } from "./habit-read.js";
+import { allHabits, habitGoal, habitSaid, habitWords, readCounts, readWalk, saidPlain } from "./habit-read.js";
 import { validateActions, zoneAu, durationText, ACTION_BOUNDS } from "./actions.js";
 import { EXERCISES, exerciseByName, getExercise, isFeasible, feasibleAlternative, alternativesFor, onKnees } from "../domain/exercises.js";
 import { noHarder } from "../domain/effort.js";
@@ -79,13 +79,6 @@ const STOP = new Set([
 /** Ce qui reste d'une phrase déjà lue (« … et sinon mais bon », « … hier vers ») : rien à montrer dans « Pas compris ». */
 const LEFT = new Set(["joue", "cours", "match", "partie", "que", "quand", "meme", "genre", "vers", "hier", "franchement", "quoi", "sinon", "mais", "cause", "parce", "car",
   "peu", "pres", "presque", "apres-midi", "aprem", "cet", "pris", "eue", "suis", "pour", "etais", "etait", "note", "noter", "dis", "moi", "peine", "seulement", "juste"]);
-
-/** Mots trop vagues pour reconnaître une habitude. */
-const HABIT_STOP = new Set([
-  "de", "des", "du", "la", "le", "les", "par", "pour", "une", "un", "avec", "sans", "pas", "plus", "moins", "mes", "mon", "ma",
-  "ses", "son", "sa", "max", "min", "minimum", "maximum", "fois", "jour", "jours", "soir", "matin", "midi", "nuit", "semaine",
-  "heure", "heures", "avant", "apres", "entre", "tous", "tout", "toutes", "chaque", "bien", "faire", "fait",
-]);
 
 /**
  * Prescription lue dans un groupe de mots (« 4 x 8 a 60 », « 3 series de 12 », « 3 fois 45 secondes », « 5 km »).
@@ -424,6 +417,26 @@ export function localDictee(text, ctx = {}) {
       blank(x.start, x.end);
     }
 
+    const habits = (Array.isArray(c.habits) ? c.habits.filter(isObj) : []).filter(h => typeof h.id === "string").map(h => {
+      const lbl = normMap(clean(h.label || h.id, 80)).n, never = /^[^a-z0-9]*(?:pas|zero|sans|aucune?|eviter|evite|stop|moins|jamais|ni|limiter|arreter)\b/.test(lbl);
+      return { id: h.id, label: clean(h.label || h.id, 80), lbl, never, goal: never ? null : habitGoal(lbl), words: habitWords(lbl) };
+    });
+    /** Habitudes déjà réglées ici : leur mot ne suffit plus à les cocher. @type {Set<string>} */
+    const settled = new Set();
+    // Une habitude niée, ou qui se tient en ne faisant pas (« pas mangé de légumes », « pas de sucre aujourd'hui ») : avant les repas
+    // sautés, qui liraient « pas mangé ».
+    for (const h of habits) {
+      if (h.goal) continue;
+      for (const frag of fragments(s)) {
+        const said = habitSaid(h.words, frag.text);
+        if (!said || (said.done && !h.words.not) || allHabits(frag.text)) continue;
+        settled.add(h.id);
+        raw.push({ type: "habitude", id: h.id, done: said.done });
+        blank(frag.start, frag.start + said.end);
+        break;
+      }
+    }
+
     // Ce qui se comprend sans se noter ici : ses règles, une séance pas faite, un repas sauté… (« Pas compris » serait faux).
     for (const h of hintsIn(s)) tell(h.start, h.end, { kind: h.kind, ...(h.kind === "seance_non" ? comingDay(s.slice(h.start, h.end)) : null) });
     const session = hints.find(h => h.hint && /^seance/.test(h.hint.kind));
@@ -497,15 +510,7 @@ export function localDictee(text, ctx = {}) {
     // dit l'atteint, jamais parce que le mot est là (« j'ai fait 5 000 pas » n'est pas « 8 000 pas : fait »). Avant les séries : « j'ai
     // marché 12 000 pas » n'en est pas une.
     const items = c.session && Array.isArray(c.session.items) ? c.session.items.filter(i => isObj(i) && typeof i.id === "string" && typeof i.name === "string") : [];
-    const habits = (Array.isArray(c.habits) ? c.habits.filter(isObj) : []).filter(h => typeof h.id === "string").map(h => {
-      const lbl = normMap(clean(h.label || h.id, 80)).n, never = /^[^a-z0-9]*(?:pas|zero|sans|aucune?|eviter|evite|stop|moins|jamais|ni|limiter|arreter)\b/.test(lbl);
-      // Un mot du libellé suffit aux habitudes sans but chiffré (« étirements », « eau »).
-      const alts = never ? [] : (lbl.match(/[a-z]{3,}/g) || []).filter(w => !HABIT_STOP.has(w)).map(w => (w.length >= 5 ? `${w.slice(0, 5)}[a-z]*` : `${w}s?`));
-      return { id: h.id, label: clean(h.label || h.id, 80), lbl, never, goal: never ? null : habitGoal(lbl), re: alts.length ? new RegExp(String.raw`\b(?:${alts.join("|")})\b`) : null };
-    });
     const counted = (/** @type {string} */ kind) => habits.filter(h => h.goal && h.goal.kind === kind);
-    /** Habitudes déjà réglées ici : leur mot ne suffit plus à les cocher. @type {Set<string>} */
-    const settled = new Set();
     /** Leurs lignes, après les séries. @type {Record<string, any>[]} */
     const ticks = [];
     /** @param {{ id: string }} h @param {boolean} done */
@@ -696,7 +701,7 @@ export function localDictee(text, ctx = {}) {
     const unsaid = () => {
       const t = pending ? s.slice(pending.a, pending.b) : "";
       // « J'ai fait mes étirements » : son habitude, qui se coche.
-      if (!pending || habits.some(h => h.re && !settled.has(h.id) && h.re.test(t))) return;
+      if (!pending || habits.some(h => !settled.has(h.id) && habitSaid(h.words, t))) return;
       // « Comment on fait un hip thrust ? » : une question, pas un exercice fait.
       if (talkOf(t) === "question") return;
       if (TOO_HARD.test(t)) { tell(pending.a, pending.b, { kind: "trop_dur", exercise: pending.name }); return; }
@@ -866,22 +871,30 @@ export function localDictee(text, ctx = {}) {
     else if (bare) tell(bare.start, bare.end, { kind: "poids", kg: bare.kg });
 
     raw.push(...ticks);
-    // 7. Les autres habitudes : un mot du libellé (« eau », « étirements ») ; les libellés négatifs (« Pas d'alcool ») sont ignorés ;
-    // une négation ou un oubli avant le mot, dans le même morceau → pas fait.
+    // « 1 h de yoga » : la durée se note, et l'habitude « Yoga » est tenue.
+    for (const x of raw.filter(a => a.type === "serie" && typeof a.exercise === "string")) {
+      const name = normMap(x.exercise).n;
+      for (const h of habits) if (!settled.has(h.id) && !h.words.not && (x.reps || x.sec || x.m) && habitSaid({ ...h.words, n: 0 }, name)) { settled.add(h.id); raw.push({ type: "habitude", id: h.id, done: true }); }
+    }
+    // 7. Les autres habitudes : les mots de leur libellé (`habitSaid`), morceau par morceau ; « toutes mes habitudes » les coche toutes,
+    // sauf celles que la phrase en retire.
+    for (const frag of fragments(s)) {
+      const all = allHabits(frag.text);
+      if (!all) continue;
+      const open = habits.filter(h => !settled.has(h.id)), but = open.filter(h => all.but && habitSaid(h.words, all.but));
+      if (!open.length || (all.but && !but.length)) continue;
+      for (const h of open) { settled.add(h.id); raw.push({ type: "habitude", id: h.id, done: !but.includes(h) }); }
+      blank(frag.start, frag.start + frag.text.length);
+    }
     for (const h of habits) {
-      const m = h.re && !settled.has(h.id) ? s.match(h.re) : null;
-      if (!m) continue;
-      const at = /** @type {number} */ (m.index), from = s.lastIndexOf("|", at) + 1, lead = s.slice(from, at);
-      // « J'ai pas mangé de pain mais j'ai marché » : la négation s'arrête à « mais », à « et j'ai ».
-      const near = lead.split(/ (?:mais|puis|donc|par contre) | et (?=(?:j'ai|jai|je|on a) )/).pop() || "";
-      // « 5 fruits et légumes » : « mangé 2 fruits » ne le dit pas fait.
-      const goal = /(\d+) ?[a-z]/.exec(h.lbl), had = new RegExp(String.raw`\b${NUM} (?:(?:portions?|parts?) (?:de |d'))?$`).exec(lead);
-      if (goal && had && numOf(had[1]) < Number(goal[1])) continue;
-      const no = /\b(?:pas|plus|jamais|aucune?|sans|oublie|oubliee|rate|ratee|zappe|zappee|loupe|loupee|manque)\b/.test(near);
-      raw.push({ type: "habitude", id: h.id, done: !no });
-      // Jusqu'au dernier mot de son libellé dit dans la phrase (« 5 fruits et légumes »).
-      const stop = s.indexOf("|", at), rest = s.slice(at, stop < 0 ? s.length : stop), last = [...rest.matchAll(new RegExp(/** @type {RegExp} */ (h.re).source, "g"))].pop();
-      blank(from, at + (last ? /** @type {number} */ (last.index) + last[0].length : m[0].length));
+      if (settled.has(h.id)) continue;
+      for (const frag of fragments(s)) {
+        const said = habitSaid(h.words, frag.text);
+        if (!said) continue;
+        raw.push({ type: "habitude", id: h.id, done: said.done });
+        blank(frag.start, frag.start + said.end);
+        break;
+      }
     }
 
     // 8. Repas : un aliment reconnu (avec un mot de repas, ou une description sûre), sinon un repas annoncé.

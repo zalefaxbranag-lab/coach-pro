@@ -129,7 +129,9 @@ test("dictée : une charge sans répétitions n'est jamais proposée ; on dit ce
 test("dictée : prudence (rien d'inventé, négations, douleur sans note → message au coach)", () => {
   assert.deepEqual(acts("mal au genou"), [{ type: "note_coach", text: "Mal au genou." }], "sans note sur 10 : pas de douleur enregistrée");
   assert.deepEqual(acts("mal à la tête"), [{ type: "note_coach", text: "Mal à la tête." }]);
-  for (const t of ["pas mal dormi", "rien", "j'ai eu du mal à finir", "pas d'alcool", "squat 4 séries", ""]) {
+  // « Pas d'alcool » est une de ses habitudes : elle est tenue. Un verre bu ne la coche pas, et ne la raye pas non plus.
+  assert.deepEqual(acts("pas d'alcool"), [{ type: "habitude", id: "Pas d'alcool", done: true }]);
+  for (const t of ["pas mal dormi", "rien", "j'ai eu du mal à finir", "bu un peu d'alcool", "squat 4 séries", ""]) {
     assert.deepEqual(acts(t), [], t);
   }
   assert.deepEqual(acts("mal au genou 6/10", { ...CTX, zones: ["epaule"] }), [{ type: "note_coach", text: "Mal au genou 6/10." }], "zone hors contexte");

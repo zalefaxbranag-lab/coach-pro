@@ -45,6 +45,7 @@ export function PrivacyView({ base }) {
   const views = consent.lastCoachView || {};
   const cycleOn = !!(me.cycle && me.cycle.enabled);
   const showCycle = cycleOn || me.sex !== "M";
+  const habits = E.habitsOf(me).length > 0; // elles suivent le partage des repas : c'est écrit partout ici
   const cyclePreview = cycleOn && consent.cycle === "phase" ? E.coachCycleView(w, me.id, now) : null;
 
   /** @param {ScopeId} id @param {boolean|'rien'|'phase'} value */
@@ -52,13 +53,13 @@ export function PrivacyView({ base }) {
     if (value === true) { again.share(/** @type {any} */ (id)); return; }
     const t = Date.now();
     const token = store.update(`Partage : ${scopeOf(id).title.toLowerCase()}`, x => E.setConsent(x, { clientId: me.id, scope: id, value }, t));
-    if (token) toast(consentReceipt(id, value, name, unreached), { icon: value === false || value === "rien" ? "eye-off" : "eye", undo: () => store.revert(token) });
+    if (token) toast(consentReceipt(id, value, name, unreached, habits), { icon: value === false || value === "rien" ? "eye-off" : "eye", undo: () => store.revert(token) });
   };
   /** @param {ScopeId} id */
   // Téléphone d'un élève invité (EQ-15) : « Pas encore consulté » ferait croire que le coach pourra le consulter.
   const seen = id => (!isShared(consent, id, cycleOn) ? `Non partagé${NB}: ${name} ne le voit pas`
     : unreached ? "Reste sur ce téléphone (démo)" : seenText(views[id], now, tz, name));
-  const priv = privateSummary(consent, showCycle && cycleOn);
+  const priv = privateSummary(consent, showCycle && cycleOn, habits);
 
   return html`<div class="scroll">
     <${TopBar} title=${`Ce ${E.queNom(name)} voit`} fallback=${`${base}/moi`} />
@@ -67,7 +68,7 @@ export function PrivacyView({ base }) {
       ${unreached && html`<div class="sc-reach"><${Notice} tone="warn" icon="smartphone">Démo${NB}: ${name} ne reçoit rien de ce téléphone. Ces réglages disent seulement ce que tu acceptes de partager.<//></div>`}
 
       <div class="sc-glance" aria-label="En résumé">
-        <div class="sc-glance-row"><span class="sc-glance-k"><${Icon} name="eye" />Partagé</span><span class="sc-glance-v">${sharedSummary(consent, cycleOn)}</span></div>
+        <div class="sc-glance-row"><span class="sc-glance-k"><${Icon} name="eye" />Partagé</span><span class="sc-glance-v">${sharedSummary(consent, cycleOn, habits)}</span></div>
         ${priv && html`<div class="sc-glance-row"><span class="sc-glance-k"><${Icon} name="lock" />Privé</span><span class="sc-glance-v">${priv[0].toUpperCase() + priv.slice(1)}</span></div>`}
       </div>
 
@@ -77,11 +78,11 @@ export function PrivacyView({ base }) {
           <${ScopeRow} scope=${scopeOf("sante")} on=${true} coach=${name} seen=${unreached ? "Reste sur ce téléphone (démo)" : healthSeen(me.health, name, tz)}>
             <div class="mt4"><button type="button" class="link" onClick=${() => nav.go(`${base}/sante`)}>${me.health && me.health.date ? "Voir mes réponses" : "Remplir le questionnaire"}</button></div>
           <//>
-          ${TOGGLE_SCOPES.map(id => html`<${ScopeRow} key=${id} scope=${scopeOf(id)} on=${!!consent[id]} coach=${name}
-            what=${id === "nutrition" ? mealsWhat(E.nutritionModeOf(me)) : undefined}
+          ${TOGGLE_SCOPES.map(id => html`<${ScopeRow} key=${id} scope=${scopeOf(id, habits)} on=${!!consent[id]} coach=${name}
+            what=${id === "nutrition" ? mealsWhat(E.nutritionModeOf(me), habits) : undefined}
             why=${id === "forme" ? `${scopeOf(id).why} ${formeSafety(name, E.rulesOf(w, me.id).painThreshold, unreached)}` : undefined}
             seen=${seen(id)} onChange=${(/** @type {boolean} */ v) => set(id, v)}>
-              ${!!consent[id] && html`<${StillPrivate} id=${id} n=${again.hidden(id)} coach=${name} onShow=${() => again.showAll(id)} />`}
+              ${!!consent[id] && html`<${StillPrivate} id=${id} left=${again.hidden(id)} coach=${name} onShow=${() => again.showAll(id)} />`}
             <//>`)}
           ${showCycle && (cycleOn
             ? html`<${ScopeRow} scope=${scopeOf("cycle")} on=${consent.cycle === "phase"} coach=${name} right=${null}

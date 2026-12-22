@@ -27,6 +27,7 @@ import { WipeSheet, backupLine, ownCounts, useDataFiles } from "./settings-files
 import { InstallSheet, useInstallWay } from "./install-help.js";
 import { WordsSheet } from "./session-sheets.js";
 import { SoloProfileSheet, profileSummary } from "./solo-profile.js";
+import { MyHabits, canPickHabits, habitsSummary } from "./my-habits.js";
 import { beforeSub, beforeText, LEVEL_NAME, LEVEL_TEXT, monthText, NB, textSizeNote, wipeNothingElsewhere } from "./settings-words.js";
 
 /** Un essai né de la démo laisse la place : il n'y a rien de vrai à y perdre, et on le dit quand même. */
@@ -71,6 +72,7 @@ export function StudentSettings({ base, mode }) {
   const [accent, setAccent] = useState(() => soloAccent() || DEFAULT_ACCENT);
   const [programsOpen, setProgramsOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false); // sans coach : prénom, niveau, objectif, repas (VE-15)
+  const [habitsOpen, setHabitsOpen] = useState(() => !!nav.params.habitudes); // la dictée y mène (« 5 000 pas » sans habitude pour les compter)
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const files = useDataFiles();
@@ -214,6 +216,8 @@ export function StudentSettings({ base, mode }) {
     zones ? plural(zones, "zone à ménager", "zones à ménager") : "aucune zone à ménager",
   ].join(" · ");
   const goalLabel = me.goal && me.goal.label ? me.goal.label : (GOALS.find(g => g.id === me.goal?.type)?.label || "");
+  // Ses habitudes à cocher, quand personne d'autre ne peut les choisir (my-habits.js).
+  const habitsRow = canPickHabits(w) ? html`<${Row} icon="circle-check" title="Mes habitudes" sub=${habitsSummary(me)} onClick=${() => { haptic("tap"); setHabitsOpen(true); }} />` : null;
 
   return html`<div class="scroll"><div class="page wrap-rows">
     <${PageHead} title="Moi" />
@@ -256,10 +260,11 @@ export function StudentSettings({ base, mode }) {
     <section class="section">
       <${SectionHead} title="Mon suivi" />
       <${List}>
-        ${!solo && html`<${Row} icon="eye" title=${`Ce ${E.queNom(coach ? coach.firstName : "ton coach")} voit`} sub=${sharedSummary(consent, cycleOn)}
+        ${!solo && html`<${Row} icon="eye" title=${`Ce ${E.queNom(coach ? coach.firstName : "ton coach")} voit`} sub=${sharedSummary(consent, cycleOn, E.habitsOf(me).length > 0)}
           onClick=${() => nav.go(`${base}/confidentialite`)} />`}
         ${showCycle && html`<${Row} icon="droplet" title="Mon cycle" sub=${cycleSub} onClick=${() => nav.go(`${base}/cycle`)} />`}
         <${Row} icon="heart" title="Santé" sub=${healthSub} onClick=${() => nav.go(`${base}/sante`)} />
+        ${!solo && habitsRow}
         ${!solo && html`<${Row} icon="log-out" tone="warn" title=${`Arrêter mon suivi avec ${name}`}
           sub="Tu gardes ton historique et tu continues en solo." onClick=${() => setLeaveOpen(true)} />`}
       <//>
@@ -272,6 +277,7 @@ export function StudentSettings({ base, mode }) {
         <${Row} icon="clipboard-list" title="Changer de programme"
           sub=${program ? `${program.name} · ${programSummary(program)}` : "Aucun programme en cours"} onClick=${() => setProgramsOpen(true)} />
         ${before.map(x => html`<${Row} key=${x.programId} icon="undo-2" title=${`Revenir à « ${x.name} »`} sub=${beforeSub(x)} onClick=${() => { goBack(x); }} />`)}
+        ${habitsRow}
       <//>
     </section>`}
 
@@ -339,6 +345,7 @@ export function StudentSettings({ base, mode }) {
     <${InstallSheet} open=${installOpen} onClose=${() => setInstallOpen(false)} coach=${solo || !coach ? null : coach.firstName} />
     ${wordsOpen && html`<${WordsSheet} onClose=${() => setWordsOpen(false)} />`}
     ${solo && profileOpen && html`<${SoloProfileSheet} w=${w} me=${me} onClose=${() => setProfileOpen(false)} />`}
+    ${habitsOpen && canPickHabits(w) && html`<${MyHabits} me=${me} onClose=${() => { setHabitsOpen(false); if (nav.params.habitudes) nav.go(`${base}/moi`, { replace: true }); }} />`}
     ${solo && html`<${ProgramSheet} open=${programsOpen} onClose=${() => setProgramsOpen(false)} w=${w} me=${me}
       current=${program} onPick=${changeProgram} />`}
     ${!solo && html`<${LeaveSheet} open=${leaveOpen} onClose=${() => setLeaveOpen(false)} name=${name} program=${program}

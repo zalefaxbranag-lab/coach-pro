@@ -1,7 +1,7 @@
 // @ts-check
 /* Lien d'invitation de la démo, sans serveur. Le lien (et son QR code) porte le prénom de l'élève (facultatif), son
    niveau, son objectif, le programme de départ (ou « aucun pour l'instant »), son lieu d'entraînement (salle, maison
-   avec haltères, sans matériel), le suivi des repas, le mot de bienvenue du coach, l'identité du coach (nom, couleur,
+   avec haltères, sans matériel), le suivi des repas, ses habitudes à cocher, le mot de bienvenue du coach, l'identité du coach (nom, couleur,
    mot pour ses élèves, son numéro s'il l'a noté dans son profil) et le code de l'invitation. Aucune donnée de santé, et
    jamais le numéro de l'élève.
 
@@ -33,6 +33,7 @@ import { simulate } from "../../demo/simulate.js";
 import * as E from "../../engine/index.js";
 import { getTemplate } from "../../domain/templates.js";
 import { GOALS } from "../../domain/program.js";
+import { HABIT_IDEAS } from "../../domain/habits.js";
 import { saveDemoProfile, Boot } from "./spaces.js";
 import { EQUIP_PRESETS, equipmentOf, presetOf, withEquipment } from "../student/onboarding-solo.js";
 import { clearJoinDraft } from "../student/join-draft.js";
@@ -50,9 +51,10 @@ import { Icon } from "../../ui/icons.js";
  * `welcome` absent : mot de bienvenue par défaut ; « » : aucun mot. `code` : code de l'invitation (clé `j` du format 2,
  * dernier champ du format 1), absent des liens qui n'en portent pas. `templateId` : « » pour le programme par défaut du
  * niveau, `NO_TEMPLATE` pour aucun programme (le coach le prépare). `place` : lieu d'entraînement, absent pour la salle.
+ * `habits` : ce que l'élève cochera chaque jour, absent s'il n'y en a pas.
  * `coach.phone` : son numéro, avec l'indicatif (l'élève peut être dans un autre pays), absent s'il ne l'a pas noté.
  * @typedef {{ coach: { firstName: string, lastName: string, color: string, word: CoachWord, phone?: string },
- *   student: { firstName: string, level: Level, goal: GoalType, templateId: string, nutrition?: NutritionMode, place?: EquipPreset },
+ *   student: { firstName: string, level: Level, goal: GoalType, templateId: string, nutrition?: NutritionMode, place?: EquipPreset, habits?: string[] },
  *   code?: string, welcome?: string }} Invite
  */
 
@@ -81,6 +83,13 @@ const GOAL_CODE = { perte_de_poids: "pp", prise_de_muscle: "pm", force: "f", cou
 const NUTRITION_CODE = { aucune: "a", calories: "c", macros: "m" };
 /** Lieu d'entraînement (clé `q`, ajoutée sans changer de format : un lien sans `q`, c'est la salle). @type {Record<string, string>} */
 const PLACE_CODE = { halteres: "h", corps: "c" };
+/**
+ * Habitudes (clé `h`, ajoutée sans changer de format : une version plus ancienne l'ignore) : séparées par « ~ » ; une lettre seule est
+ * une idée de l'app (domain/habits.js), le reste est écrit tel quel. @param {string[]} list
+ */
+const habitsCode = list => E.cleanHabits(list).map(h => (HABIT_IDEAS.find(i => i.text === h) || { code: h.replace(/~/g, "-") }).code).join("~");
+/** @param {string|undefined} code @returns {string[]} */
+const habitsFromCode = code => (code ? E.cleanHabits(code.split("~").map(x => (x.length === 1 ? (HABIT_IDEAS.find(i => i.code === x) || { text: "" }).text : x))) : []);
 /** @param {Record<string, string>} map @param {string|undefined} code @param {string} fallback */
 const fromCode = (map, code, fallback) => (code ? Object.keys(map).find(k => map[k] === code) || fallback : fallback);
 /** Code d'invitation lu dans un lien (lettres et chiffres, 4 à 12), en majuscules ; « » s'il est douteux. @param {unknown} v */
@@ -214,6 +223,7 @@ export function inviteLink(inv, href) {
   else if (tpl && tpl !== DEFAULT_TEMPLATE[level]) kv.push(["t", templateCode(tpl)]);
   if (s.nutrition && NUTRITION_CODE[s.nutrition]) kv.push(["u", NUTRITION_CODE[s.nutrition]]);
   if (s.place && PLACE_CODE[s.place]) kv.push(["q", PLACE_CODE[s.place]]);
+  if (s.habits && s.habits.length) kv.push(["h", habitsCode(s.habits)]);
   const code = cleanCode(inv.code);
   if (code) kv.push(["j", code]);
   if (inv.welcome !== undefined) {
@@ -244,7 +254,7 @@ export function decodeInvite(params) {
   const code = cleanCode(get("j"));
   const templateId = templateFromCode(get("t"));
   const place = /** @type {EquipPreset} */ (fromCode(PLACE_CODE, get("q"), "salle"));
-  const phone = cleanPhone(get("a"));
+  const phone = cleanPhone(get("a")), habits = habitsFromCode(get("h"));
   return {
     coach: {
       firstName: coachFirst, lastName: clean(get("n"), 30),
@@ -259,6 +269,7 @@ export function decodeInvite(params) {
       templateId,
       nutrition: /** @type {NutritionMode} */ (fromCode(NUTRITION_CODE, get("u"), "habitudes")),
       ...(place !== "salle" ? { place } : {}),
+      ...(habits.length ? { habits } : {}),
     },
     ...(code ? { code } : {}),
     welcome: b === undefined ? defaultWelcome(studentFirst, templateId !== NO_TEMPLATE) : cleanWelcome(b),
@@ -302,7 +313,7 @@ export function inviteWorld(inv, now, tz) {
   // Aucun programme (« Choisir plus tard ») : l'élève n'en a pas non plus ici, comme chez son coach.
   const templateId = s.templateId === NO_TEMPLATE ? undefined
     : s.templateId && E.templateOf(w, s.templateId) ? s.templateId : DEFAULT_TEMPLATE[level];
-  w = E.addClient(w, { firstName: s.firstName, level, goal: { type: s.goal, label }, templateId, id, nutrition: s.nutrition, timezone: tz }, now);
+  w = E.addClient(w, { firstName: s.firstName, level, goal: { type: s.goal, label }, templateId, id, nutrition: s.nutrition, habits: s.habits, timezone: tz }, now);
   if (!w.clients.some(x => x.id === id)) return null;
   // Lieu d'entraînement : même programme adapté que chez le coach (exercices remplacés, matériel dans le profil).
   if (s.place && s.place !== "salle" && EQUIP_PRESETS[s.place]) w = withEquipment(w, id, equipmentOf(s.place));
@@ -375,7 +386,7 @@ export const keepPath = demo => (isLinkApp(demo) ? "/eleve" : "/coach");
 
 /**
  * L'invitation d'où vient l'app de cet élève (pur), pour la rouvrir de zéro sur ce téléphone (« Effacer et recommencer »,
- * ED-17) : même coach, même prénom proposé, niveau, objectif, programme de départ, repas, lieu et mot de bienvenue, et
+ * ED-17) : même coach, même prénom proposé, niveau, objectif, programme de départ, repas, lieu, habitudes et mot de bienvenue, et
  * même code, pour que le lien du coach, rouvert plus tard, retrouve cette app (même `inviteId`). Jamais une autre
  * élève. null si l'app n'est pas celle d'un élève arrivé par un lien.
  * @param {World|null|undefined} w @returns {Invite|null}
@@ -398,6 +409,7 @@ export function inviteOf(w) {
       templateId: !program ? NO_TEMPLATE : program.templateId || "",
       ...(typeof c.nutrition === "string" && NUTRITION_MODES.includes(c.nutrition) ? { nutrition: c.nutrition } : {}),
       ...(place && place !== "salle" ? { place } : {}),
+      ...(E.habitsOf(c).length ? { habits: E.habitsOf(c) } : {}),
     },
     ...(welcome !== undefined ? { welcome } : {}),
   };

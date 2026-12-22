@@ -283,7 +283,9 @@ Navigation : **Aujourd'hui · Séances · Progrès · {Prénom du coach} · Moi*
 - **Bilan de la semaine** (le jour choisi par le coach) : 4 curseurs + victoire + difficulté + photo facultative.
 - **Moi** : « Ce que Léa voit » (un interrupteur par périmètre, date du dernier accès), cycle (privé par défaut,
   partage rien/phase), questionnaire santé, zones à ménager, export de mes données, préférences.
-- Niveaux : **Essentiel** (aucun chiffre de calories, séance + forme + fil), **Complet** (+ habitudes, objectifs
+- **Habitudes** : le coach les choisit pour chaque élève, à tous les niveaux (fiche ou invitation : les siennes d'abord, des idées, une
+  à lui ; huit au plus) ; l'élève sans coach choisit les siennes. Sept derniers jours dans la fiche, comptées dans le bilan.
+- Niveaux : **Essentiel** (aucun chiffre de calories, séance + forme + fil), **Complet** (+ objectifs
   kcal/protéines, repas dictés), **Expert** (+ plan de repas, RIR, tonnage, décisions détaillées).
 - **Solo (P1)** : accueil « Je m'entraîne seul » → objectif, niveau, jours, matériel → programme de la bibliothèque
   ou import → même app, l'assistant tient le rôle de guide, tout reste sur le téléphone, export/import de sauvegarde.

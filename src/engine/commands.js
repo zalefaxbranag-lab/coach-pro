@@ -49,13 +49,14 @@ import { pauseStart, pausesOf, offIn, breaksOf, MAX_BREAKS, dueSuspended, resume
 import { repriseOf } from "./reprise.js";
 import { closeForgotten } from "./settle.js";
 import { keepFiche, renameTexts, dropGoalProposals, tagsAfterFormat, tellFiche } from "./fiche.js";
+import { cleanHabits } from "./habits.js";
 import { takeBack, correctSession, settleAfter } from "./retrait.js";
 import { leaveProgram, nextAside, takeProgramBack, worthKeeping } from "./program-back.js";
 import { shownName } from "./names.js";
 import { AWAY_MAX } from "./presence.js";
 import { closedState, followById, reopenedState } from "./follow.js";
 import { MEAL_MAX } from "../domain/plausible.js";
-import { SHARE_SCOPES, shareScope, privateCount, swapSpares } from "./shared.js";
+import { SHARE_SCOPES, shareScope, privateCount, privateHabits, swapSpares } from "./shared.js";
 import { newThresholds } from "./seuil.js";
 import { noteSaid, pregnancyCare, careHushed, careSince, talkCovered, talkNotedText } from "./care.js";
 import { signOf } from "../ai/health-read.js";
@@ -1449,7 +1450,7 @@ export const setConsent = cmd((w, a, now) => {
   }
   if (!SHARE_SCOPES.includes(a.scope) || typeof a.value !== "boolean") return w;
   const same = !!c.consent && /** @type {any} */ (c.consent)[a.scope] === a.value;
-  const hidden = a.value ? privateCount(c, daysOf(w, c.id), a.scope, now) : 0;
+  const days = daysOf(w, c.id), hidden = a.value ? privateCount(c, days, a.scope, now) + (a.scope === "nutrition" ? privateHabits(c, days, now) : 0) : 0;
   // Déjà partagé : seulement pour montrer aussi une période restée privée.
   if (same && !(hidden && a.past === "tout")) return w;
   return pruneProposals(setClient(w, c.id, x => ({ ...x, consent: shareScope(x.consent, a.scope, a.value, now, { past: a.past, hidden }) })), now, c.id);
@@ -2900,8 +2901,8 @@ const goalName = type => (GOAL_LIST.find(g => g.id === type) || { label: "Remise
  * Ce qui change en route ne réécrit pas le passé (engine/fiche.js) : format, jours avec le coach et niveau valent dès
  * aujourd'hui, les jours d'avant gardent les leurs ; un nouveau prénom passe dans tout ce que l'app a écrit ; un niveau
  * changé garde le suivi des repas tel qu'il était. `goal` : `{ type, label?, targetKg? }`, `targetKg: null` retire le poids
- * visé (absent : gardé si le type ne change pas). `tell: true`, à côté de `patch` : l'élève lit dans le fil ce qui change
- * pour lui (format, niveau, objectif).
+ * visé (absent : gardé si le type ne change pas). `habits` : la liste entière (habits.js : huit au plus, sans doublon). `tell: true`,
+ * à côté de `patch` : l'élève lit dans le fil ce qui change pour lui (format, niveau, objectif, habitudes).
  */
 export const updateClient = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
@@ -2923,7 +2924,7 @@ export const updateClient = cmd((w, a, now) => {
     else if (kg === undefined && kept && isNum(was.targetKg)) o.goal.targetKg = was.targetKg;
   }
   if (p.weekly !== undefined) { if (!p.weekly || !intIn(p.weekly.day, 1, 7)) return w; o.weekly = { day: p.weekly.day }; }
-  if (p.habits !== undefined) { if (!Array.isArray(p.habits)) return w; o.habits = p.habits.map((/** @type {unknown} */ h) => clean(h, 60)).filter(Boolean).slice(0, 8); }
+  if (p.habits !== undefined) { if (!Array.isArray(p.habits)) return w; o.habits = cleanHabits(p.habits); }
   /** @param {any} t */
   const targetsOf = t => (inRange(t && t.kcal, 800, 8000) && (t.protein === undefined || t.protein === null || inRange(t.protein, 0, 500)) ? { kcal: Math.round(t.kcal), protein: isNum(t.protein) ? Math.round(t.protein) : 0 } : null);
   if (p.nutrition !== undefined) {
@@ -3075,6 +3076,8 @@ export const addClient = cmd((w, a, now) => {
   if (inRange(a.heightCm, 100, 250)) c.heightCm = Math.round(a.heightCm);
   if (intIn(a.birthYear, 1920, 2015)) c.birthYear = a.birthYear;
   if (isNutritionMode(a.nutrition)) c.nutrition = a.nutrition;
+  const habits = cleanHabits(a.habits);
+  if (habits.length) c.habits = habits;
   if (Array.isArray(a.coachDays) && a.coachDays.length && a.coachDays.every((/** @type {unknown} */ d) => intIn(d, 1, 7))) c.coachDays = [...new Set(/** @type {number[]} */ (a.coachDays))].sort((x, y) => x - y);
   if (provisional) /** @type {any} */ (c).provisionalName = true;
   let n = { ...w, clients: [...arr(w.clients), c] };

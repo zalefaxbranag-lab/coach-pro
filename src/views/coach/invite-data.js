@@ -28,8 +28,8 @@ import { deNom } from "./queue-logic.js";
  * `place` : où l'élève s'entraîne (le programme de départ est adapté au matériel de la maison). `phone` : son numéro, tel
  * que tapé (« » : pas noté) ; il va sur la fiche, jamais dans le lien.
  * @typedef {{ firstName: string, lastName: string, phone: string, goal: GoalType, level: Level, format: Format, formula: Formula,
- *   price: number, sessions: number, templateId: string, nutrition: NutritionMode, welcome: string|null, place: EquipPreset, note?: string }} InviteForm
- * `note` : à ranger dans les notes privées du coach (ce que la liste collée disait d'autre).
+ *   price: number, sessions: number, templateId: string, nutrition: NutritionMode, welcome: string|null, place: EquipPreset, habits?: string[], note?: string }} InviteForm
+ * `habits` : ce que l'élève cochera chaque jour. `note` : à ranger dans les notes privées du coach (ce que la liste collée disait d'autre).
  */
 
 /**
@@ -160,7 +160,7 @@ export const priceText = n => (Number.isFinite(n) && n > 0 ? String(Math.round(n
 /** Suivi des repas proposé à l'invitation (une phrase chacun) ; par défaut, celui du niveau (`defaultNutrition`). */
 export const NUTRITION_INFO = /** @type {{ value: NutritionMode, label: string, sub: string }[]} */ ([
   { value: "aucune", label: "Aucun", sub: "Pas de suivi des repas." },
-  { value: "habitudes", label: "Habitudes", sub: "Repas notés et habitudes, sans aucun chiffre." },
+  { value: "habitudes", label: "En mots", sub: "Repas notés en mots, sans aucun chiffre." },
   { value: "calories", label: "Calories", sub: "Total du jour et moyenne de la semaine, face à la cible." },
   { value: "macros", label: "Macros", sub: "Calories et protéines restantes dans la journée." },
 ]);
@@ -191,7 +191,7 @@ export function createInvite(w, f, id, now) {
   const first = clean(f.firstName, 40);
   const added = E.addClient(w, {
     id, firstName: first, lastName: clean(f.lastName, 60), level: f.level, goal: { type: f.goal, label: goalLabel(f.goal) },
-    format: f.format, templateId: f.templateId || undefined, nutrition: f.nutrition, phone: cleanPhone(f.phone) || undefined,
+    format: f.format, templateId: f.templateId || undefined, nutrition: f.nutrition, phone: cleanPhone(f.phone) || undefined, habits: f.habits,
   }, now);
   if (added === w) return w;
   const c = added.clients.find(x => x.id === id) || added.clients[added.clients.length - 1];
@@ -251,7 +251,7 @@ export function linkOf(w, c) {
     coach: { firstName: coach.firstName, lastName: coach.lastName, color: coach.brand?.color || "", word: coach.word || "élève", ...(mine ? { phone: worldPhone(mine, homeOf(w)) } : {}) },
     // Sans programme (« Choisir plus tard ») : le lien le dit, l'élève n'en reçoit pas un par défaut.
     student: { firstName: knownFirst(c), level: c.level, goal: c.goal?.type || "remise_en_forme", templateId: program ? program.templateId || "" : NO_TEMPLATE,
-      nutrition: nutritionOf(c), ...(place && place !== "salle" ? { place } : {}) },
+      nutrition: nutritionOf(c), ...(place && place !== "salle" ? { place } : {}), habits: E.habitsOf(c) },
     code: c.invite?.code, welcome: storedWelcome(c),
   });
 }

@@ -23,6 +23,7 @@ import { useShare } from "./share-ask.js";
 import { coachUnreached } from "./coach-reach.js";
 import { didIt, pastWord } from "./past-words.js";
 import { useFieldSaid } from "./health-said.js";
+import { MyHabits, canPickHabits } from "./my-habits.js";
 
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../lib/types.js").World} World */
@@ -600,8 +601,12 @@ export function MealsCard({ me, w, plan, coach = null, onPast = null }) {
 /** @param {{ me: Client, w: World, today: string }} p */
 export function HabitsCard({ me, w, today }) {
   const toast = useToast();
-  const habits = Array.isArray(me.habits) ? me.habits : [];
+  const [edit, setEdit] = useState(false);
+  const habits = Array.isArray(me.habits) ? me.habits : [], coach = w.coach ? w.coach.firstName : "";
+  // Ce qui est coché suit le partage des repas : non partagé, ou resté sur ce téléphone, c'est dit ici.
+  const again = useShare({ w, me, coach, unreached: coachUnreached(w) });
   if (!habits.length) return null;
+  const unseen = !!coach && (coachUnreached(w) ? "ici" : me.consent && me.consent.nutrition === true ? "" : "privé");
   const day = E.daysOf(w, me.id)[today];
   const done = (day && day.habits) || {};
   const count = habits.filter(h => done[h]).length;
@@ -612,7 +617,8 @@ export function HabitsCard({ me, w, today }) {
     if (!token) toast("Impossible d'enregistrer.", { tone: "danger" });
   };
   return html`<section class="section" aria-labelledby="sa-hab-h">
-    <div class="section-head"><h2 class="h3" id="sa-hab-h">Habitudes</h2><span class="small muted tnum">${count} sur ${habits.length}</span></div>
+    <div class="section-head"><h2 class="h3" id="sa-hab-h">Habitudes</h2><span class="hstack" style="--gap:12px"><span class="small muted tnum">${count} sur ${habits.length}</span>
+      ${canPickHabits(w) && html`<button type="button" class="sa-link" aria-label="Changer mes habitudes" onClick=${() => { haptic("tap"); setEdit(true); }}>Modifier</button>`}</span></div>
     <div class="list">
       ${habits.map(h => html`<button type="button" role="checkbox" aria-checked=${String(!!done[h])} class=${cx("row sa-habit", done[h] && "on")} key=${h}
           onClick=${() => { haptic(done[h] ? "tick" : "success"); set(h, !done[h]); }}>
@@ -620,5 +626,10 @@ export function HabitsCard({ me, w, today }) {
         <span class="grow title wrap-any">${h}</span>
       </button>`)}
     </div>
+    ${unseen === "ici" && html`<p class="xs muted sa-hab-foot">Ce que tu coches reste sur ce téléphone (démo).</p>`}
+    ${unseen === "privé" && html`<div class="sa-hab-foot"><span class="xs muted">${coach} ne voit pas ce que tu coches.</span>
+      <button type="button" class="sa-link" onClick=${() => again.share("nutrition")}><${Icon} name="eye" size=${16} />Partager mes habitudes et mes repas</button></div>`}
+    ${edit && html`<${MyHabits} me=${me} onClose=${() => setEdit(false)} />`}
+    ${again.sheet}
   </section>`;
 }

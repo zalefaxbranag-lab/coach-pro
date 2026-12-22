@@ -379,7 +379,7 @@ export const FICHE_TABS = [
   { id: "dossier", label: "Dossier" },
 ];
 /** Anciennes sections (liens « ?tab=sante »…) → onglet qui les contient. @type {Record<string, string>} */
-const TAB_OF = { semaine: "aujourdhui", tendances: "programme", sante: "dossier", activite: "dossier", notes: "dossier", reglages: "dossier" };
+const TAB_OF = { semaine: "aujourdhui", tendances: "programme", sante: "dossier", nutrition: "dossier", habitudes: "dossier", activite: "dossier", notes: "dossier", reglages: "dossier" };
 
 /**
  * Onglet à ouvrir pour un paramètre `?tab=` (nouveaux et anciens noms), et la section à montrer dedans.
@@ -715,7 +715,7 @@ export function shareableMetrics(m, c) {
   const out = { ...src, missed: Array.isArray(src.missed) ? src.missed : [], prs: Array.isArray(src.prs) ? src.prs : [], pains: Array.isArray(src.pains) ? src.pains : [] };
   if (consent.corps === false) { delete out.weightAvg; delete out.weightPrevAvg; delete out.weightSlope; }
   if (consent.forme === false) { delete out.readinessAvg; delete out.formHalf; out.pains = []; }
-  if (consent.nutrition === false) { delete out.mealsDays; delete out.kcalAvg; delete out.proteinAvg; }
+  if (consent.nutrition === false) { delete out.mealsDays; delete out.kcalAvg; delete out.proteinAvg; delete out.habits; }
   return out;
 }
 

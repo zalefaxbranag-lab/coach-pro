@@ -14,6 +14,7 @@ import { detourOn, detoursOf } from "./detour.js";
 import { excusedBy } from "./excused.js";
 import { alertsOf } from "./alerts.js";
 import { coachDays } from "./shared.js";
+import { habitsOf } from "./habits.js";
 import { soundWeighIns } from "./weight.js";
 import { mealNums } from "../domain/plausible.js";
 
@@ -35,7 +36,7 @@ export { weighIns, rapidLoss } from "./weight.js";
  *   weightAvg?:number, weightPrevAvg?:number, weightSlope?:number, weightLast?:number, weighIns:number,
  *   readinessAvg?:number, formHalf?:import("../lib/types.js").FormHalf, readinessDays:number,
  *   pains:{zone:string, score:number, date:string, note?:string}[], loggedDays:number, mealsDays:number, kcalAvg?:number,
- *   proteinAvg?:number, rpeAvg?:number, habitsRate?:number, lastActivityAt:number|null, freeSets:number,
+ *   proteinAvg?:number, rpeAvg?:number, habits?:{ habit:string, days:number }[], lastActivityAt:number|null, freeSets:number,
  *   deload?:boolean, prevDeload?:boolean }} Metrics
  * done, sessions : séances qui comptent (`countsForAgenda`) : terminées, ou arrêtées en route avec au moins une série
  * notée (VE-13). Un seul compte partout : l'agenda, l'élève, la file, la fiche et le bilan. Une séance arrêtée à 14 séries
@@ -287,7 +288,8 @@ export function metrics(client, days, from, to, opts = {}) {
   /** @type {Metrics["pains"]} */
   const pains = [];
   const rpes = [], sleeps = [], energies = [], forms = [], kcals = [], prots = [];
-  let habitsDone = 0, habitsTotal = 0, lastAt = 0, deload = false, prevDeload = false;
+  const habits = showFood ? habitsOf(client).map(habit => ({ habit, days: 0 })) : [];
+  let lastAt = 0, deload = false, prevDeload = false;
   for (let d = a; d <= b; d++) {
     const key = kn(d), day = D[key];
     if (!day) continue;
@@ -335,9 +337,7 @@ export function metrics(client, days, from, to, opts = {}) {
       if (k > 0) kcals.push(k);
       if (pr > 0) prots.push(pr);
     }
-    if (showFood && day.habits && typeof day.habits === "object") {
-      for (const v of Object.values(day.habits)) { habitsTotal++; if (v === true) habitsDone++; }
-    }
+    if (day.habits) for (const h of habits) if (day.habits[h.habit] === true) h.days++;
   }
   // Tonnage de la période précédente : mêmes jours de la semaine d'avant pour une semaine en cours (lundi → samedi
   // comparé à lundi → samedi), sinon la période de même longueur juste avant.
@@ -385,7 +385,8 @@ export function metrics(client, days, from, to, opts = {}) {
     const k = mean(kcals), p = mean(prots);
     if (isNum(k)) m.kcalAvg = Math.round(k);
     if (isNum(p)) m.proteinAvg = Math.round(p);
-    if (habitsTotal) m.habitsRate = roundTo(habitsDone / habitsTotal, 3);
+    // Combien de jours, pour chacune : jamais un taux, on ne sait pas depuis quand elle est à cocher.
+    if (habits.some(h => h.days > 0)) m.habits = habits;
   }
   const r = mean(rpes);
   if (isNum(r)) m.rpeAvg = roundTo(r, 1);

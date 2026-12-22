@@ -121,7 +121,7 @@ test("un seul lecteur : aucun écran de l'élève ne s'arrête au signe grave (d
   // Aucun, même devant l'IA : `healthRead` sait en plus si l'élève est enceinte (« je saigne depuis ce matin »), `detectDanger` non.
   assert.deepEqual(direct, []);
   // Chaque écran qui a un champ libre passe par la lecture commune, directement ou par une de ses pièces.
-  for (const f of ["thread-composer.js", "dictation.js", "assistant.js", "session-end.js", "session-sheets.js", "weekly.js", "health.js", "pains-field.js", "readiness.js", "reach-sheet.js", "today-parts.js", "past-day.js"]) {
+  for (const f of ["thread-composer.js", "dictation.js", "assistant.js", "session-end.js", "session-sheets.js", "weekly.js", "health.js", "pains-field.js", "readiness.js", "reach-sheet.js", "today-parts.js", "past-day.js", "../shared/habits-edit.js"]) {
     const src = readFileSync(new URL(f, dir), "utf8");
     assert.match(src, /health-read\.js|health-said\.js|fallback\.js/, f);
   }

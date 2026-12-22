@@ -26,6 +26,7 @@ import { hash } from "../../lib/rng.js";
 import { Button, Notice } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useStopScreen } from "../../ui/screen.js";
+import { useReveal } from "../../ui/reveal.js";
 import { coachReceives, coachUnreached, alertLine, alertReachText } from "./coach-reach.js";
 import { ReachButtons } from "./reach-sheet.js";
 import { askWho, raiseSaid, SOLO_ALERT } from "./danger-ask.js";
@@ -142,21 +143,25 @@ export function HealthSaid({ me, text, read, link, past = false, more = "", once
 /**
  * Un champ qui n'est ni un message, ni une note de santé (repas, message tout prêt pour un SMS) : `check(texte)` au moment de noter
  * ou d'envoyer. Signe grave : l'écran d'arrêt, puis « C'est de toi que tu parles ? », comme la dictée ; un mot d'alerte : sa carte,
- * à poser sous le champ (`card`), jusqu'à « Compris ». Le reste : rien.
- * @param {import("../../lib/types.js").Client|null|undefined} me @returns {{ check: (text: string) => void, card: any }}
+ * à poser sous le champ (`card`), jusqu'à « Compris ». Le reste : rien. `check` dit s'il y a quelque chose à lire. La carte vient
+ * sous les yeux d'elle-même : en bas d'une feuille, elle s'ouvrait derrière les boutons.
+ * @param {import("../../lib/types.js").Client|null|undefined} me @returns {{ check: (text: string) => boolean, card: any }}
  */
 export function useFieldSaid(me) {
   const stop = useStopScreen();
   const [text, setText] = useState("");
+  const seen = useReveal(text);
   const check = (/** @type {string} */ t) => {
     const mother = E.isMother(me), r = me ? healthRead(t, mother) : null;
-    setText(mustCare(r) ? t : "");
-    if (!me || !r || r.kind !== "danger") return;
+    const care = mustCare(r);
+    setText(care ? t : "");
+    if (!me || !r || r.kind !== "danger") return care;
     const w = store.get();
     if (r.danger === "idees_noires") heardDark(me.id);
     stop(stopFor(r.danger, t, mother), "repos", askWho({ me, kind: r.danger, text: t, coach: w.coach ? w.coach.firstName : null, reach: !!w.coach && coachReceives(w) }));
+    return true;
   };
-  return { check, card: me && text ? html`<div class="sa-said" role="status"><${HealthSaid} key=${text} me=${me} text=${text} onClose=${() => setText("")} /></div>` : null };
+  return { check, card: me && text ? html`<div class="sa-said" role="status" ref=${seen}><${HealthSaid} key=${text} me=${me} text=${text} onClose=${() => setText("")} /></div>` : null };
 }
 
 /** Cartes du jour déjà lues sur cet appareil (« Compris », « Non ») : elles ne reviennent pas à chaque ouverture. Une empreinte

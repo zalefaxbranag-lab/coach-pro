@@ -1887,10 +1887,10 @@ async function makeInvite(t, first, { goal = "Remise en forme", place = "", welc
 /**
  * Accueil d'un élève invité : « Commencer » → prénom (prérempli) → santé en 7 questions (« Non » partout, ou « Oui » à la
  * question `yesAt`, ou les réponses `answers` dans l'ordre : "Non" | "Oui" | "Je ne sais pas" ; `zones` : libellés à
- * cocher sous « Où ? ») → ce que le coach voit (« J'ai lu, continuer ») → « Bienvenue, Léo ! » (sans chrono) → `before(t)`
+ * cocher sous « Où ? ») → ce que le coach voit (`scopes()`, « J'ai lu, continuer ») → « Bienvenue, Léo ! » (sans chrono) → `before(t)`
  * → « C'est parti ». Renvoie le texte du dernier écran.
  */
-async function joinFlow(t, { coach, first, yesAt = -1, answers = null, zones = [], before = null }) {
+async function joinFlow(t, { coach, first, yesAt = -1, answers = null, zones = [], before = null, scopes = null }) {
   await t.see(new RegExp(`${coach} t'invite sur Élan`), { timeout: 20000 });
   await t.see(/Ni e-mail, ni mot de passe/);
   await t.tap(/^Commencer$/);
@@ -1915,6 +1915,7 @@ async function joinFlow(t, { coach, first, yesAt = -1, answers = null, zones = [
   }
   await t.tap(/^Continuer$/);
   await t.see(new RegExp(`Ce que ${coach} voit`));
+  if (scopes) await scopes();
   await t.tap(/^J'ai lu, continuer$/);
   // ED-21 : pas de chrono pour l'élève (réservé au mode présentation) ; « Bienvenue, Nadia ! », puis le coach.
   await t.see(new RegExp(`Bienvenue, ${first}\\s*!`));
@@ -11714,6 +11715,197 @@ J("E121", "élève", "Dictée d'une débutante sans IA : « j'ai fini », « du 
     ok(JSON.stringify(log) === JSON.stringify([["faite", 10]]), `séance : ${JSON.stringify(log)}`);
     await t.see(/elle compte dans ta semaine/);
     await t.shot("seance-notee");
+  });
+});
+
+/** Les cases d'une feuille de choix des habitudes. @param {import("playwright").Locator} k @param {RegExp} name */
+const habitBox = (k, name) => k.getByRole("checkbox", { name: nb(name) }).first();
+
+J("C109", "coach", "Habitudes : Léa choisit celles de Thomas (les siennes d'abord, des idées, une à elle) ; il les lit dans son fil et les coche ; elle voit ses sept derniers jours ; huit au plus, et rien de perdu en fermant", { se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  const section = () => t.page.locator("section, .section").filter({ has: t.page.getByRole("heading", { name: /^Habitudes$/ }) }).last();
+  const open = async (/** @type {RegExp} */ name) => { await t.tap(name, section()); await t.page.waitForTimeout(650); return t.sheetOpen(/^Habitudes de Thomas$/); };
+  await t.step("fiche de Thomas, Dossier : aucune habitude ; la feuille propose celles que Léa donne déjà, puis des idées", async () => {
+    await t.go("#/coach/eleve/thomas?tab=dossier");
+    await t.see(/Aucune habitude pour l'instant/);
+    const k = await open(/^Choisir ses habitudes$/);
+    await t.see(/Celles que tu donnes déjà/, { within: k });
+    ok(await habitBox(k, /^10 000 pas$/).isVisible(), "une habitude donnée à un autre élève n'est pas proposée");
+    await t.see(/Des idées/, { within: k });
+    ok(await k.getByRole("button", { name: /^Enregistrer$/ }).isDisabled(), "« Enregistrer » est actif alors que rien n'est choisi");
+    await t.shot("feuille");
+    await habitBox(k, /^Boire 1,5 L d'eau$/).click();
+    await habitBox(k, /^Dormir 7 h$/).click();
+    await t.see(/Thomas lira ce changement dans votre fil/, { within: k });
+  });
+  await t.step("fermer sans enregistrer : la feuille demande ; puis une habitude à elle, prise même sans « Ajouter »", async () => {
+    const k = await t.sheet();
+    await t.tap(/^Annuler$/, k);
+    await t.see(/Fermer sans enregistrer/);
+    await t.tap(/^Continuer$/);
+    await t.page.waitForTimeout(650);
+    await t.fill(/^Une autre habitude$/, "Lire 10 pages", k);
+    await onScreen(k.getByRole("button", { name: /^Enregistrer$/ }), "« Enregistrer »");
+    await t.tap(/^Enregistrer$/, k);
+    await t.sheetClosed();
+    await t.toast(/Thomas : 3 habitudes à cocher chaque jour\. Thomas le lira dans votre fil\./);
+    for (const h of ["Boire 1,5 L d'eau", "Dormir 7 h", "Lire 10 pages"]) await t.see(new RegExp(h.replace(/[.,]/g, "\\$&")), { within: section() });
+    ok((await section().locator(".ca-hab-days").count()) === 3, "pas de bande de sept jours par habitude");
+    await t.see(/Pas encore cochée/, { within: section() });
+  });
+  await t.step("côté Thomas : le mot dans le fil, et la carte à cocher sur l'accueil (il ne peut pas les changer lui-même)", async () => {
+    await t.enterStudent("Thomas");
+    await t.see(/Habitudes/);
+    await t.see(/0 sur 3/);
+    ok(!(await t.page.getByRole("button", { name: "Changer mes habitudes" }).count()), "l'élève suivi peut changer les habitudes choisies par son coach");
+    await t.page.getByRole("checkbox", { name: nb(/^Boire 1,5 L d'eau$/) }).first().click();
+    await t.see(/1 sur 3/);
+    await t.go("#/eleve/fil");
+    await t.see(/de nouvelles habitudes à cocher chaque jour, « Boire 1,5 L d'eau », « Dormir 7 h » et « Lire 10 pages »/);
+  });
+  await t.step("côté Léa : « 1 jour coché sur les 7 derniers » ; en retirer une se lit aussi", async () => {
+    await t.toCoach();
+    await t.go("#/coach/eleve/thomas?tab=dossier");
+    await t.see(/1 jour coché sur les 7 derniers/, { within: section() });
+    await section().locator(".ca-hab").scrollIntoViewIfNeeded();
+    ok(await section().locator(".ca-hab").evaluate(e => getComputedStyle(e).color) === await t.page.evaluate(() => getComputedStyle(document.body).color), "le texte de la carte est grisé");
+    await t.shot("dossier");
+    const k = await open(/^Changer ses habitudes$/);
+    ok(await habitBox(k, /^Lire 10 pages$/).getAttribute("aria-checked") === "true", "une habitude en place n'est pas cochée");
+    await habitBox(k, /^Lire 10 pages$/).click();
+    await t.tap(/^Enregistrer$/, k);
+    await t.sheetClosed();
+    await t.toast(/Thomas : 2 habitudes à cocher chaque jour/);
+    await t.notSee(/Lire 10 pages/, "l'habitude retirée est encore dans la fiche");
+  });
+  await t.step("huit au plus : la neuvième est refusée, et c'est dit", async () => {
+    const k = await open(/^Changer ses habitudes$/), boxes = k.getByRole("checkbox");
+    for (let i = 0; i < 8; i++) if (await boxes.nth(i).getAttribute("aria-checked") !== "true") await boxes.nth(i).click();
+    ok((await k.locator('[role=checkbox][aria-checked="true"]').count()) === 8, "on ne peut pas en cocher huit");
+    await boxes.nth(8).click();
+    await t.toast(/Huit habitudes au plus/);
+    ok((await k.locator('[role=checkbox][aria-checked="true"]').count()) === 8, "une neuvième habitude s'est cochée");
+  });
+});
+
+J("E122", "élève", "Habitudes dans l'invitation : Léa les choisit pour Emma, le lien les emporte ; l'accueil d'Emma dit qu'elles suivent le partage des repas ; elle les coche, les change, et rien ne part de son téléphone", { se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  let link = "";
+  await t.step("Léa invite Emma avec deux habitudes", async () => {
+    await t.enterCoach();
+    await t.tap(/^Élèves$/);
+    await t.tap(/^Inviter un élève$/);
+    await t.fill(/^Prénom/, "Emma");
+    await t.chip("Remise en forme");
+    await t.tap(/^Plus d'options/);
+    await t.tap(/^Choisir ses habitudes$/);
+    await t.page.waitForTimeout(650);
+    const k = await t.sheetOpen(/^Habitudes d'Emma$/);
+    await habitBox(k, /^Boire 1,5 L d'eau$/).click();
+    await habitBox(k, /^5 fruits et légumes$/).click();
+    await t.tap(/^Valider$/, k);
+    await t.sheetClosed();
+    await t.see(/5 fruits et légumes/);
+    await t.shot("invitation");
+    await t.tap(/^Créer l'invitation$/);
+    await t.page.waitForFunction(() => /inviter\?eleve=/.test(location.hash), null, { timeout: 8000 }).catch(() => { throw new Check("l'écran de partage ne s'ouvre pas"); });
+    await t.tap(/^Copier le lien$/);
+    await t.toast(/Lien copié|le lien est sélectionné/);
+    link = await t.page.evaluate(() => navigator.clipboard.readText()).catch(() => "");
+    if (!link) link = await plain(t.page.getByRole("textbox", { name: "Lien d'invitation" }).inputValue().catch(() => ""));
+    ok(/[?&]h=e~f(?:&|$)/.test(link), `le lien n'emporte pas les habitudes : ${link}`);
+  });
+  const s = await t.spawn("élève : ");
+  t.current = s;
+  await s.page.clock.install({ time: MONDAY_0930 });
+  await s.step("Emma rejoint : « Repas et habitudes » dit ce que Léa en verrait", async () => {
+    await s.page.goto(link);
+    await s.settle();
+    await joinFlow(s, { coach: "Léa", first: "Emma", scopes: async () => {
+      await s.see(/Repas et habitudes/);
+      await s.see(/Les habitudes que tu coches, et tes repas si tu commences à en noter/);
+      await s.page.locator(".sc-scope").filter({ hasText: "Repas et habitudes" }).first().scrollIntoViewIfNeeded();
+      await s.shot("partage");
+    } });
+  });
+  await s.step("l'accueil : ses deux habitudes à cocher ; elles restent sur ce téléphone, et c'est dit", async () => {
+    await s.see(/0 sur 2/);
+    await s.page.getByRole("checkbox", { name: nb(/^5 fruits et légumes$/) }).first().click();
+    await s.see(/1 sur 2/);
+    await s.see(/Ce que tu coches reste sur ce téléphone \(démo\)/);
+    await s.page.locator(".sa-hab-foot").first().scrollIntoViewIfNeeded();
+    await s.shot("accueil");
+  });
+  await s.step("« Modifier » : Emma ajoute la sienne ; « j'ai peur d'avoir un malaise » écrit là reçoit sa réponse", async () => {
+    await s.tap(/^Changer mes habitudes$/);
+    await s.page.waitForTimeout(650);
+    const k = await s.sheetOpen(/^Mes habitudes$/);
+    await s.fill(/^Une autre habitude$/, "Marcher 20 min", k);
+    await s.tap(/^Ajouter$/, k);
+    ok(await habitBox(k, /^Marcher 20 min$/).getAttribute("aria-checked") === "true", "l'habitude ajoutée n'est pas cochée");
+    await s.page.waitForTimeout(500);
+    await onScreen(k.locator("#hb-own"), "le champ, prêt pour la suivante");
+    // Une peur écrite dans ce champ se lit comme partout ailleurs : quoi faire, tout de suite, et la feuille reste ouverte.
+    await s.fill(/^Une autre habitude$/, "j'ai peur d'avoir un malaise", k);
+    await s.tap(/^Ajouter$/, k);
+    await onScreen(k.getByText(nb(/arrête l'effort, assieds-toi ou allonge-toi/)).first(), "ce qu'il faut faire si ça arrive", .5);
+    await s.shot("peur");
+    await habitBox(k, /^j'ai peur d'avoir un malaise$/).click();
+    await s.tap(/^Enregistrer$/, k);
+    await s.sheetClosed();
+    await s.toast(/3 habitudes à cocher chaque jour/);
+    await s.see(/1 sur 3/);
+  });
+});
+
+J("S17", "solo", "Sans coach : « Mes habitudes » dans Moi ; choisies, elles se cochent sur l'accueil ; « 9 000 pas » dicté sans habitude mène au bon endroit, puis se coche tout seul", { se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await soloStart(t, { first: "Marc" });
+  t.aiOff();
+  await t.step("« j'ai fait 9 000 pas » : pas d'habitude pour ça ; « Choisir mes habitudes » ouvre la feuille", async () => {
+    await t.go("#/solo/dicter");
+    await t.page.locator("textarea").first().fill("j'ai fait 9000 pas");
+    await t.page.waitForTimeout(700);
+    await t.tap(/^Analyser/);
+    await t.see(/Les pas ne se notent pas tout seuls/);
+    await t.shot("dictee");
+    await t.tap(/^Choisir mes habitudes$/);
+    await t.page.waitForTimeout(650);
+    const k = await t.sheetOpen(/^Mes habitudes$/);
+    await t.notSee(/Celles que tu donnes déjà/, "l'élève sans coach lit une phrase de coach");
+    await habitBox(k, /^8 000 pas$/).click();
+    await habitBox(k, /^Dormir 7 h$/).click();
+    await t.shot("feuille");
+    await t.tap(/^Enregistrer$/, k);
+    await t.sheetClosed();
+    await t.toast(/2 habitudes à cocher chaque jour, sur l'accueil/);
+    await t.see(/8 000 pas et Dormir 7 h/);
+  });
+  await t.step("la même phrase, maintenant, coche l'habitude", async () => {
+    await t.go("#/solo/dicter");
+    await t.page.locator("textarea").first().fill("j'ai fait 9000 pas");
+    await t.page.waitForTimeout(700);
+    await t.tap(/^Analyser/);
+    await t.see(/8 000 pas/);
+    await t.page.waitForTimeout(700);
+    await t.tap(/^(?:Tout noter|Noter)/);
+    await t.go("#/solo");
+    await t.see(/1 sur 2/);
+    await t.shot("accueil");
+  });
+  await t.step("Moi › Mes habitudes : tout retirer, la carte disparaît, et « Annuler » la ramène", async () => {
+    await t.go("#/solo/moi");
+    await t.tap(/^Mes habitudes/);
+    await t.page.waitForTimeout(650);
+    const k = await t.sheetOpen(/^Mes habitudes$/);
+    await habitBox(k, /^8 000 pas$/).click();
+    await habitBox(k, /^Dormir 7 h$/).click();
+    await t.tap(/^Enregistrer$/, k);
+    await t.sheetClosed();
+    await t.toast(/Plus d'habitude à cocher/);
+    await t.undoToast();
+    await t.see(/8 000 pas et Dormir 7 h/);
   });
 });
 

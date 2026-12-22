@@ -302,7 +302,7 @@ Coach
 | `setMax` | `{clientId, exerciseId, kg\|null}` | max (une répétition) noté par le coach, pour les charges en « % du max » ; `null` : retour à l'estimation |
 | `archiveCheckins` | `{checkinIds}` | bilans rangés sans réponse (`archive`), ni lus ni validés, aucune minute gagnée |
 | `updateClient` | `{clientId, patch, tell?}` | profil : `firstName, lastName, level, goal, weekly, habits, nutrition, tags, timezone, heightCm, format, birthYear, sex` ; voir « Fiche corrigée » ; `rules` : ses règles à lui, `null` celles du coach (seuil de douleur : pour la suite seulement, dit dans son fil, §6) |
-| `addClient` | `{firstName, lastName?, sex?, birthYear?, level?, goal?, format?, timezone?, templateId?, email?, id?}` | élève invité, `invite.code` (6 caractères `[A-Z2-9]`, déterministe, unique dans le monde) |
+| `addClient` | `{firstName, lastName?, sex?, birthYear?, level?, goal?, format?, timezone?, templateId?, habits?, email?, id?}` | élève invité, `invite.code` (6 caractères `[A-Z2-9]`, déterministe, unique dans le monde) |
 | `logSessionForClient` | `{clientId, sessionId?, date?, sets?:[{itemId, reps?, kg?, sec?, m?}], rpe?, note?, id?}` | séance en présentiel notée par le coach (`by:'coach'`), un jour arrêté aussi (`notedPlan`) ; sans `rpe`, aucun effort n'est noté ; forfait décompté ou paiement à la séance créé, une seule fois (`countSession`) ; absence déjà comptée ce jour-là : la séance prend sa place |
 | `setCoachRules` | `{rules: Partial<CoachRules>}` | « Ma façon de coacher » ; un seuil de douleur changé ne vaut que pour la suite, et chaque élève concerné le lit dans son fil (§6) |
 | `setCoach` | `{firstName?, lastName?, color?, word?, proCard?}` | profil du coach |
@@ -574,12 +574,12 @@ ou aucun destinataire actif, ou pas de coach → même monde. Un message `broadc
   left: { kcal, protein },     // mode "macros" seulement (0 sinon) : reste du jour
   over: number,                // mode "macros" seulement (0 sinon) : kcal au-dessus de la cible
   missing: string[],           // "poids" | "taille" | "âge" | "sexe" (ce qui manque au calcul)
-  why: string,                 // « Léa suit tes repas et tes habitudes, sans chiffres. » / « Cible fixée par Léa : 2 620 kcal par jour, en moyenne sur la semaine. »
+  why: string,                 // « Léa voit tes repas, sans chiffres. » / « Cible fixée par Léa : 2 620 kcal par jour, en moyenne sur la semaine. »
                                // / « Pas encore de cible chiffrée : il manque une pesée récente et ta taille. Léa peut aussi la fixer. »
   // compatibilité, à ne plus utiliser : kcal, protein, floorKcal, byCoach, estimated (0 sans cible)
 }
 ```
-  Affichage : « habitudes » → aucun chiffre ; « calories » → total du jour + `week.kcalAvg` face à `target.kcal`, jamais « Reste » ni verdict ;
+  Affichage : « habitudes » (« En mots » à l'écran : rien à voir avec les habitudes à cocher, voir plus bas) → aucun chiffre ; « calories » → total du jour + `week.kcalAvg` face à `target.kcal`, jamais « Reste » ni verdict ;
   « macros » → `left` / `over` permis. `plan.nutrition` (todayFor) : même objet, absent en mode « aucune ».
 - Décisions « calories » : seulement en mode `calories` / `macros`, avec poids partagé ; approuvées, elles écrivent
   `client.targets` (annulables). Selon l'objectif et la tendance du poids (`weightTrend`) : perte trop rapide → +150 (tous objectifs) ;
@@ -589,13 +589,27 @@ ou aucun destinataire actif, ou pas de coach → même monde. Un message `broadc
   et dans **`checkin.notes: string[]`** (nouveau champ facultatif).
 - `logMeal` ne crée une « journée recalculée » qu'en mode `macros` avec une cible.
 
+### Habitudes à cocher (engine/habits.js)
+- `client.habits: string[]` : ce que l'élève coche chaque jour sur son accueil, huit au plus (`E.HABIT_MAX`), soixante caractères chacune.
+  Choisies par le coach (fiche, invitation : clé `h` du lien), ou par l'élève sans coach et l'élève invité (sur son téléphone, V1 sans
+  synchro : `canPickHabits`, `views/student/my-habits.js`). **Toujours passer par `E.cleanHabits`** (`updateClient` et `addClient` le font).
+- Le texte est la clé : `day.habits["Dormir 7 h"]`. Retirée puis remise à l'identique, une habitude retrouve ses jours ;
+  `E.sameHabit(a, b)` compare sans casse, espaces ni accents d'écriture. `E.setHabit` refuse un texte absent de `client.habits`.
+- `E.habitWeek(w, clientId, now, { coach })` → `{ habit, days: boolean[7], done, ever }[]`, du plus ancien à aujourd'hui (`coach: true` :
+  sans ce qui n'est pas partagé). `E.habitsUsed(w, saufCetÉlève)` : celles que ce coach donne déjà, la plus donnée d'abord.
+  `src/domain/habits.js` : les idées proposées ; leurs lettres sont figées (des liens sont déjà partis avec).
+- `updateClient({ …, tell: true })` : l'élève le lit dans son fil (« de nouvelles habitudes à cocher chaque jour, « … » »).
+- Bilan : `checkin.metrics.habits = [{ habit, days }]`, dit à la fin du résumé (« Habitudes cochées : « Dormir 7 h » 3 jours. »), jamais un
+  pourcentage. Partage : c'est le périmètre « nutrition » (« Repas et habitudes » quand l'élève en a) ; voir « Ce que le coach voit ».
+
 ### Ce que le coach voit (engine/shared.js, VE-10)
 - **Une seule porte** : `E.coachDays(client, days)` (ou `E.coachDaysOf(world, clientId)`) rend les journées sans poids, forme, repas,
   habitudes ni photos non partagés, ou notés pendant une période restée privée. À utiliser dans **tout** écran, export ou contexte
   d'IA côté coach qui lit une de ces données. Exception, comme avant : les signaux de sécurité (alerte, douleur au seuil) se lisent
   dans les journées entières.
 - `consent.off[domaine]` : quand le partage a été coupé ; `consent.priv[domaine]` : périodes `[from, to)` gardées privées.
-- Redonner un partage : `E.privateCount(client, days, domaine, now)` dit combien de saisies ont été notées sans partage ; l'écran demande
+- Redonner un partage : `E.privateCount(client, days, domaine, now)` dit combien de saisies ont été notées sans partage
+  (`E.privateHabits(client, days, now)` : combien de jours où seules des habitudes ont été cochées) ; l'écran demande
   (`views/student/share-ask.js`), puis `setConsent({ …, value: true, past: "tout" })` ou sans `past` (seulement la suite).
 - Phrases : `E.coachDecision(world, decision)` avant de montrer `why` ou `rule` d'une décision ; `receiptsFor(…, { by: "coach" })` le fait
   déjà ; `E.freshCheckin(…)` pour tout bilan, validé ou non ; `E.coachNutrition(world, clientId, now)` pour ses repas du jour.

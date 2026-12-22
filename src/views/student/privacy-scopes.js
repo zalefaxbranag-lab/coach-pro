@@ -42,14 +42,22 @@ export const SCOPES = [
 
 /**
  * Ce que le coach voit des repas, selon le suivi choisi : jamais « calories et protéines » quand l'app promet « sans
- * chiffres ». @param {string} mode `E.nutritionModeOf(client)`
+ * chiffres ». @param {string} mode `E.nutritionModeOf(client)` @param {boolean} [habits] l'élève a des habitudes à cocher
  */
-export const mealsWhat = mode => (mode === "aucune" ? "Tes repas, si tu commences à en noter."
-  : mode === "habitudes" ? "Tes repas, sans chiffres."
-  : mode === "calories" ? "Tes repas et leurs calories." : "Tes repas, calories et protéines.");
+export const mealsWhat = (mode, habits = false) => (mode === "aucune" ? (habits ? "Les habitudes que tu coches, et tes repas si tu commences à en noter." : "Tes repas, si tu commences à en noter.")
+  : mode === "habitudes" ? `Tes repas, sans chiffres${habits ? ", et les habitudes que tu coches" : ""}.`
+  : mode === "calories" ? (habits ? "Tes repas, leurs calories, et les habitudes que tu coches." : "Tes repas et leurs calories.")
+  : habits ? "Tes repas, calories et protéines, et les habitudes que tu coches." : "Tes repas, calories et protéines.");
 
-/** @param {ScopeId} id @returns {Scope} */
-export const scopeOf = id => /** @type {Scope} */ (SCOPES.find(s => s.id === id));
+/** Le partage des repas montre aussi les habitudes cochées (engine/shared.js) : dès que l'élève en a, c'est écrit. */
+const WITH_HABITS = { title: "Repas et habitudes", noun: "tes repas et tes habitudes" };
+/** @param {ScopeId} id @param {boolean} [habits] l'élève a des habitudes à cocher @returns {Scope} */
+export const scopeOf = (id, habits = false) => {
+  const s = /** @type {Scope} */ (SCOPES.find(x => x.id === id));
+  return habits && id === "nutrition" ? { ...s, ...WITH_HABITS } : s;
+};
+/** @param {Scope} s @param {boolean} habits @returns {string[]} */
+const shorts = (s, habits) => (habits && s.id === "nutrition" ? [s.short, "habitudes"] : [s.short]);
 
 /** Les quatre périmètres réglables par un interrupteur. @type {ToggleScope[]} */
 export const TOGGLE_SCOPES = ["forme", "corps", "nutrition", "photos"];
@@ -67,20 +75,20 @@ export function isShared(consent, id, cycleOn = true) {
 
 /**
  * Résumé court de ce qui est partagé : « Séances, questionnaire santé, forme et poids ».
- * @param {Partial<Consent>|null|undefined} consent @param {boolean} [cycleOn]
+ * @param {Partial<Consent>|null|undefined} consent @param {boolean} [cycleOn] @param {boolean} [habits] l'élève a des habitudes à cocher
  */
-export function sharedSummary(consent, cycleOn = false) {
-  const parts = SCOPES.filter(s => isShared(consent, s.id, cycleOn)).map(s => s.short);
+export function sharedSummary(consent, cycleOn = false, habits = false) {
+  const parts = SCOPES.filter(s => isShared(consent, s.id, cycleOn)).flatMap(s => shorts(s, habits));
   const txt = joinFr(parts);
   return txt ? txt[0].toUpperCase() + txt.slice(1) : "Séances";
 }
 
 /**
  * Ce qui reste privé : « photos et cycle » (vide si tout est partagé).
- * @param {Partial<Consent>|null|undefined} consent @param {boolean} [cycleOn]
+ * @param {Partial<Consent>|null|undefined} consent @param {boolean} [cycleOn] @param {boolean} [habits] l'élève a des habitudes à cocher
  */
-export function privateSummary(consent, cycleOn = false) {
-  return joinFr(SCOPES.filter(s => !isShared(consent, s.id, cycleOn)).map(s => (s.id === "cycle" ? "cycle" : s.short)));
+export function privateSummary(consent, cycleOn = false, habits = false) {
+  return joinFr(SCOPES.filter(s => !isShared(consent, s.id, cycleOn)).flatMap(s => (s.id === "cycle" ? ["cycle"] : shorts(s, habits))));
 }
 
 /**
@@ -100,17 +108,17 @@ export const laterAsk = coach => `${coach} te proposera peut-être de partager t
 /**
  * Texte du reçu après un changement : « Léa ne voit plus ton poids. ». Sur le téléphone d'un élève invité (`unreached`,
  * EQ-15), rien ne part : le reçu dit le choix de l'élève, jamais « Léa voit maintenant ».
- * @param {ScopeId} id @param {boolean|'rien'|'phase'} value @param {string} coach @param {boolean} [unreached]
+ * @param {ScopeId} id @param {boolean|'rien'|'phase'} value @param {string} coach @param {boolean} [unreached] @param {boolean} [habits]
  */
-export function consentReceipt(id, value, coach, unreached = false) {
+export function consentReceipt(id, value, coach, unreached = false, habits = false) {
   const on = id === "cycle" ? value === "phase" : !!value;
   if (unreached) {
-    const what = id === "cycle" ? (on ? "la phase de ton cycle" : "ton cycle") : scopeOf(id).noun;
+    const what = id === "cycle" ? (on ? "la phase de ton cycle" : "ton cycle") : habits && id === "nutrition" ? "tes repas et de tes habitudes" : scopeOf(id).noun;
     return on ? `Partage de ${what} accepté. Démo${NB}: ${coach} ne reçoit rien de ce téléphone.` : `Partage de ${what} retiré.`;
   }
   if (id === "cycle") return on ? `${coach} voit la phase de ton cycle, jamais les dates.` : `${coach} ne voit plus rien de ton cycle.`;
-  const s = scopeOf(id);
-  return on ? `${coach} voit maintenant ${s.noun}.` : `${coach} ne voit plus ${s.noun}.`;
+  const s = scopeOf(id, habits);
+  return on ? `${coach} voit maintenant ${s.noun}.` : `${coach} ne voit plus ${habits && id === "nutrition" ? "tes repas ni tes habitudes" : s.noun}.`;
 }
 
 /**

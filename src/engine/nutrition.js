@@ -254,7 +254,7 @@ function dayNutrition(client, days, today, opts) {
   const careful = tf ? careLine(tf, mode) : ""; // manger moins n'a pas de sens en ce moment (care.js)
   let why;
   if (mode === "aucune") why = "";
-  else if (mode === "habitudes") why = !coach ? "Tes repas et tes habitudes, sans chiffres." : shared ? `${coach} voit tes repas, sans chiffres.` : `Tes repas, sans chiffres. ${coach} ne les voit pas : c'est pour toi.`;
+  else if (mode === "habitudes") why = !coach ? "Tes repas, sans chiffres." : shared ? `${coach} voit tes repas, sans chiffres.` : `Tes repas, sans chiffres. ${coach} ne les voit pas : c'est pour toi.`;
   else if (careful) why = careful;
   // Avec un coach, la cible est son affaire : jamais une liste de chiffres qu'aucun écran ne demande à l'élève (ELV-12).
   else if (!target) why = coach ? `Pas encore de cible chiffrée : ${coach} peut la fixer. En attendant, note tes repas : tu vois tes totaux.`

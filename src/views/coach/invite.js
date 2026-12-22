@@ -9,7 +9,7 @@ import { html, useState, useMemo } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { store, useWorld } from "../../lib/store.js";
 import * as E from "../../engine/index.js";
-import { clean, eur, plural } from "../../lib/format.js";
+import { cap, clean, eur, plural } from "../../lib/format.js";
 import { ownPhone, phoneOk } from "../../lib/phone.js";
 import { APP_NAME } from "../../config.js";
 import { haptic } from "../../lib/haptics.js";
@@ -30,6 +30,7 @@ import { nb } from "./activity-data.js";
 import { countRule } from "./money-words.js";
 import { mots } from "../../lib/elision.js";
 import { PhoneField } from "../shared/phone-field.js";
+import { HabitsSheet } from "../shared/habits-edit.js";
 
 /** @typedef {import("./invite-data.js").InviteForm} InviteForm */
 /** @typedef {import("../../lib/types.js").Coach} Coach */
@@ -73,7 +74,7 @@ function InviteForm({ base }) {
   /** Texte affiché dans le champ, tel que tapé (jamais rogné pendant la saisie). */
   const welcomeRaw = f.welcome === null ? defaultWelcome(first, !!f.templateId) : f.welcome;
   const priceOk = parsePrice(priceRaw) !== null;
-  const [tried, setTried] = useState(false);
+  const [tried, setTried] = useState(false), [habitsOpen, setHabitsOpen] = useState(false);
   /** @param {string} v */
   const onPrice = v => { setPriceRaw(v); const n = parsePrice(v); if (n !== null) set({ price: n }); };
   const tplHint = tpl
@@ -100,7 +101,8 @@ function InviteForm({ base }) {
   const priceLabel = f.formula === "mensuel" ? "Prix par mois" : f.formula === "forfait" ? "Prix du forfait" : "Prix par séance";
   const level = LEVEL_INFO.find(l => l.value === f.level);
   const nutrition = NUTRITION_INFO.find(n => n.value === f.nutrition);
-  const summary = [level ? `Niveau ${level.label}` : "", FORMAT_LABEL[f.format], priceLine(f), nutrition ? (nutrition.value === "aucune" ? "sans suivi des repas" : `Repas : ${nutrition.label}`) : "", welcome ? "mot de bienvenue" : ""].filter(Boolean).join(" · ");
+  const habits = f.habits || [];
+  const summary = [level ? `Niveau ${level.label}` : "", FORMAT_LABEL[f.format], priceLine(f), nutrition ? (nutrition.value === "aucune" ? "sans suivi des repas" : `Repas : ${nutrition.label.toLowerCase()}`) : "", habits.length ? plural(habits.length, "habitude") : "", welcome ? "mot de bienvenue" : ""].filter(Boolean).join(" · ");
   return html`<div class="scroll cc-inv-scroll">
     <${TopBar} title=${`Inviter un ${word}`} fallback=${`${base}/eleves`} />
     <div class="page wide cc-inv">
@@ -200,6 +202,12 @@ function InviteForm({ base }) {
                 </div>
               </div>
               <div class="field">
+                <span class="label" id="cc-inv-habits">Habitudes à cocher (facultatif)</span>
+                ${habits.length ? html`<ul class="cc-inv-habits" aria-labelledby="cc-inv-habits">${habits.map(h => html`<li key=${h}><${Icon} name="circle-check" size=${16} /><span class="wrap-any">${h}</span></li>`)}</ul>`
+                  : html`<span class="small muted">${nb("Boire, marcher, dormir : des gestes simples, à cocher chaque jour.")}</span>`}
+                <div><${Button} kind="secondary" icon=${habits.length ? "pencil" : "plus"} onClick=${() => { haptic("tap"); setHabitsOpen(true); }}>${habits.length ? "Changer ses habitudes" : "Choisir ses habitudes"}<//></div>
+              </div>
+              <div class="field">
                 <div class="between">
                   <span class="label" id="cc-inv-welcome">Mot de bienvenue</span>
                   <span class="xs muted tnum">${welcomeRaw.length} / ${WELCOME_MAX}</span>
@@ -218,6 +226,8 @@ function InviteForm({ base }) {
         <${Button} kind="primary" size="l" block icon="user-plus" disabled=${!priceOk} onClick=${create}>Créer l'invitation<//>
       </div>
     </div>
+    ${habitsOpen && html`<${HabitsSheet} title=${`Habitudes ${E.deNom(who)}`} lead=${`${cap(who)} les coche d'un toucher, chaque jour, sur son accueil. Deux ou trois suffisent pour commencer.`} saveLabel="Valider"
+      value=${habits} mine=${E.habitsUsed(w)} mineTitle="Celles que tu donnes déjà" onSave=${(/** @type {string[]} */ list) => { set({ habits: list }); setHabitsOpen(false); }} onClose=${() => setHabitsOpen(false)} />`}
   </div>`;
 }
 
@@ -248,6 +258,6 @@ function InvitePreview({ coach, first, f, tplName, welcome, word }) {
       <span class="xs muted">Son premier message${coach ? `, ${E.deNom(coach.firstName)}` : ""}</span>
       <p class="cc-inv-bubble small">${welcome}</p>
     </div>`}
-    <p class="xs muted cc-inv-preview-note">Le lien contient seulement son prénom, son niveau, son objectif, son programme de départ, son lieu d'entraînement, le suivi des repas, ton mot de bienvenue, ton nom${ownPhone(coach) ? ", ton numéro" : ""} et tes couleurs. Pas de prix, rien de santé.</p>
+    <p class="xs muted cc-inv-preview-note">Le lien contient seulement son prénom, son niveau, son objectif, son programme de départ, son lieu d'entraînement, le suivi des repas${f.habits && f.habits.length ? ", ses habitudes" : ""}, ton mot de bienvenue, ton nom${ownPhone(coach) ? ", ton numéro" : ""} et tes couleurs. Pas de prix, rien de santé.</p>
   </div>`;
 }

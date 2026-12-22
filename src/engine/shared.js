@@ -161,13 +161,20 @@ function countIn(d, scope) {
   return Array.isArray(l) ? l.length : 0;
 }
 
-/** Saisies que le coach ne voit pas aujourd'hui dans ce domaine. @param {Client|null|undefined} client @param {Record<string, Day>} days @param {ShareScope} scope */
-export function hiddenCount(client, days, scope) {
+/** Des habitudes cochées ce jour-là ? @param {Day|undefined} d */
+const ticked = d => (d && d.habits && Object.values(d.habits).some(v => v === true) ? 1 : 0);
+
+/** @param {Client|null|undefined} client @param {Record<string, Day>} days @param {(d: Day|undefined) => number} count */
+function hiddenBy(client, days, count) {
   const seen = coachDays(client, days);
   let n = 0;
-  if (seen !== days) for (const key in days) if (seen[key] !== days[key]) n += countIn(days[key], scope) - countIn(seen[key], scope);
+  if (seen !== days) for (const key in days) if (seen[key] !== days[key]) n += count(days[key]) - count(seen[key]);
   return n;
 }
+/** Saisies que le coach ne voit pas aujourd'hui dans ce domaine. @param {Client|null|undefined} client @param {Record<string, Day>} days @param {ShareScope} scope */
+export const hiddenCount = (client, days, scope) => hiddenBy(client, days, d => countIn(d, scope));
+/** Jours dont le coach ne voit pas les habitudes cochées : elles suivent le partage des repas. @param {Client|null|undefined} client @param {Record<string, Day>} days */
+export const hiddenHabits = (client, days) => hiddenBy(client, days, ticked);
 
 /**
  * Consentement après un changement de partage. Couper : l'instant est gardé. Redonner : `past: "tout"` montre aussi ce
@@ -207,10 +214,11 @@ export function shareScope(consent, scope, value, now, o = {}) {
  * suite » garde privées. Ce qui était partagé avant de couper n'en fait pas partie : le coach l'avait déjà vu, et le
  * revoit. @param {Client|null|undefined} client @param {Record<string, Day>} days @param {ShareScope} scope @param {number} now
  */
-export function privateCount(client, days, scope, now) {
-  if (!client || !client.consent) return 0;
-  return hiddenCount({ ...client, consent: coachSees(client, scope) ? client.consent : shareScope(client.consent, scope, true, now, { hidden: 1 }) }, days, scope);
-}
+export const privateCount = (client, days, scope, now) => (client && client.consent ? hiddenCount(asShared(client, scope, now), days, scope) : 0);
+/** La même chose pour les habitudes : jours cochés sans partage. @param {Client|null|undefined} client @param {Record<string, Day>} days @param {number} now */
+export const privateHabits = (client, days, now) => (client && client.consent ? hiddenHabits(asShared(client, "nutrition", now), days) : 0);
+/** L'élève, comme si ce domaine redevenait partagé maintenant, « seulement la suite ». @param {Client} client @param {ShareScope} scope @param {number} now @returns {Client} */
+const asShared = (client, scope, now) => ({ ...client, consent: coachSees(client, scope) ? client.consent : shareScope(client.consent, scope, true, now, { hidden: 1 }) });
 
 /* ================= Phrases qui citent une donnée ================= */
 

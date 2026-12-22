@@ -127,3 +127,73 @@ export function saidPlain(s, kind) {
   }
   return null;
 }
+
+/* ---------------- Les autres habitudes : les mots de leur libellé ---------------- */
+
+/** Mots d'un libellé qui ne disent pas de quelle habitude il s'agit (« manger », « chaque », « le soir »). */
+const VAGUE = new Set([
+  "des", "les", "par", "pour", "une", "avec", "sans", "pas", "plus", "moins", "mes", "mon", "ses", "son", "ton", "tes", "aux", "dans", "sur", "chez", "que", "qui", "peu", "trop", "max",
+  "min", "minimum", "maximum", "minutes", "minute", "fois", "jour", "jours", "journee", "soir", "matin", "midi", "nuit", "semaine", "heure", "heures", "avant", "apres", "entre", "pendant", "tous", "tout",
+  "toutes", "toute", "chaque", "bien", "faire", "fait", "fais", "manger", "mange", "boire", "bois", "prendre", "prends", "mettre", "avoir", "aller", "etre", "garder", "essayer", "penser", "petit", "petite",
+  "grand", "grande", "bon", "bonne", "vraie", "vrai", "moi", "deux", "trois", "aucun", "aucune", "zero", "jamais", "stop", "eviter", "evite", "limiter", "arreter", "ete",
+]);
+/** Verbes dont le participe ne commence pas comme l'infinitif : « Lire dix pages » se dit « j'ai lu ». @type {Record<string, string>} */
+const SAID_AS = { lire: "lire|lue?s?", courir: "cour[iu][a-z]*", ecrire: "ecri[a-z]*", finir: "fini[a-z]*" };
+/** Ce qui s'ajoute à « pas de sucre » sans rien changer : « j'ai pas mangé de sucre aujourd'hui ». */
+const FILL = /^(?:j'ai|jai|je|j'|n'ai|n'|j'en|ai|en|et|de|d'|du|des|la|le|les|l'|un|une|mon|ma|mes|ce|cet|cette|pas|plus|zero|aucune?|jamais|ni|sans|rien|toute?|bue?|mangee?|prise?|fait|eue?|touchee?|fumee?|regardee?|aujourd'hui|soir|matin|midi|apres-midi|aprem|nuit|journee|hier|apres|avant|a|\d+(?:h\d*)?|h|heures?)$/;
+
+/**
+ * De quoi reconnaître une habitude dans une phrase. `n`, `unit` : son compte (« Lire 10 pages », « Méditer 10 min »). `not` : elle se
+ * tient en ne faisant pas (« Pas de sucre »).
+ * @typedef {{ lbl: string, words: RegExp[], n: number, unit: string, not: boolean }} HabitWords
+ */
+/** @param {string} lbl libellé normalisé (minuscules, sans accents) @returns {HabitWords} */
+export function habitWords(lbl) {
+  const list = [...new Set((lbl.match(/[a-z]{3,}/g) || []).filter(w => !VAGUE.has(w)))];
+  const words = list.map(w => new RegExp(String.raw`\b(?:${SAID_AS[w] || (w.length < 5 ? `${w}s?` : `${(/er$/.test(w) ? w.slice(0, -1) : w).slice(0, 5)}[a-z]*`)})(?![a-z])`));
+  const n = /(\d+) ?([a-z]+)/.exec(lbl);
+  return { lbl: lbl.trim(), words, n: n ? Number(n[1]) : 0, unit: n ? (/^(?:min|mn)/.test(n[2]) ? "(?:min|mn)" : n[2].slice(0, 4)) : "", not: /^[^a-z0-9]*(?:pas|zero|sans|aucune?|jamais|ni)\b/.test(lbl) };
+}
+
+/** « Moins de sel », « éviter le pain » : rien ne dit que c'est tenu. */
+const LESS = /^[^a-z0-9]*(?:eviter|evite|stop|moins|limiter|arreter)\b/;
+/** Une négation ou un oubli avant l'habitude ; elle s'arrête à « mais », à « et j'ai » : « pas mangé de pain mais j'ai médité ». */
+const MISSED = /\b(?:pas|plus|jamais|aucune?|sans|sauf|oublie|oubliee|rate|ratee|zappe|zappee|loupe|loupee|manque)\b/;
+const near = (/** @type {string} */ t) => t.split(/ (?:mais|puis|donc|par contre) | et (?=(?:j'ai|jai|je|on a) )/).pop() || "";
+
+/**
+ * L'habitude est-elle dite dans ce morceau de phrase, faite ou pas ? Son libellé, ou TOUS ses mots : « repas : poulet » n'est pas
+ * « Préparer mes repas ». Un compte dit suffit avec un seul de ses mots (« 5 légumes » pour « 5 fruits et légumes »), et en dessous
+ * rien n'est dit (« 2 fruits »). null : autre chose, ou pas assez sûr. @param {HabitWords} h @param {string} t
+ * @returns {{ start: number, end: number, done: boolean }|null}
+ */
+export function habitSaid(h, t) {
+  const at = h.lbl.length > 2 ? new RegExp(String.raw`(?<![a-z\d])${h.lbl.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z\d])`).exec(t) : null;
+  if (at) return { start: at.index, end: at.index + at[0].length, done: !MISSED.test(near(t.slice(0, at.index))) };
+  if (!h.words.length || LESS.test(h.lbl)) return null;
+  const hits = h.words.map(re => re.exec(t)), some = hits.filter(m => !!m);
+  if (!some.length) return null;
+  const start = Math.min(...some.map(m => /** @type {RegExpExecArray} */ (m).index)), end = Math.max(...some.map(m => /** @type {RegExpExecArray} */ (m).index + /** @type {RegExpExecArray} */ (m)[0].length));
+  const lead = t.slice(0, start);
+  // Son compte : « 2 fruits », « 3 pages », « 5 min ». Devant un de ses mots, ou devant son unité.
+  const before = h.n ? some.map(m => new RegExp(String.raw`\b(\d+|${NUM_WORDS_RE}) (?:(?:portions?|parts?) (?:de |d'))?$`).exec(t.slice(0, /** @type {RegExpExecArray} */ (m).index))) : [];
+  const counts = [...before.map(m => (m ? numOf(m[1]) : NaN)), ...(h.n ? [...t.matchAll(new RegExp(String.raw`\b(\d+|${NUM_WORDS_RE}) ?${h.unit}`, "g"))].map(m => numOf(m[1])) : [])].filter(Number.isFinite);
+  const count = counts.length ? Math.max(...counts) : NaN;
+  if (count < h.n) return null;
+  if (some.length < h.words.length && !(count >= h.n)) return null;
+  if (!h.not) return { start, end, done: !MISSED.test(near(lead)) };
+  // « Pas de sucre » : dite tenue seulement par une phrase qui ne dit que ça (« un café sans sucre » n'en est pas une).
+  const rest = t.replace(/[^a-z\d' -]/g, " ").split(/\s+/).filter(w => w && !h.words.some(re => re.test(w)) && !FILL.test(w));
+  return !rest.length && /\b(?:pas|zero|aucune?|jamais|ni|sans)\b/.test(lead) ? { start: 0, end: t.length, done: true } : null;
+}
+
+/**
+ * « J'ai fait toutes mes habitudes » : toutes ; `but` : ce que la phrase en retire (« sauf l'eau »). null : elle ne le dit pas, ou le nie.
+ * @param {string} t @returns {{ but: string }|null}
+ */
+export function allHabits(t) {
+  const m = /\b(?:toutes?|tous) (?:mes |les )?habitudes?\b/.exec(t);
+  if (!m || /\b(?:pas|presque|jamais|quasi\w*)\b/.test(t)) return null;
+  const but = /\b(?:sauf|a part|sans)\b(.*)$/.exec(t);
+  return { but: but ? but[1].trim() || "?" : "" };
+}
