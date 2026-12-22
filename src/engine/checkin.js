@@ -12,11 +12,12 @@ import { fmtKg, num } from "./util.js";
 import { metrics } from "./metrics.js";
 import { nutritionModeOf } from "./nutrition.js";
 import { zoneAu, longPain } from "./readiness.js";
-import { normRules, isNum, roundTo, dn, kn, wdn, mondayDn, todayOf, gap, endDot, clientOf, programFor, daysOf, rulesOf, isKey } from "./util.js";
+import { normRules, isNum, roundTo, dn, kn, wdn, mondayDn, todayOf, gap, endDot, clientOf, programFor, daysOf, rulesOf, isKey, programStart, logDays, logsOf, countsForAgenda } from "./util.js";
 import { exName, jourTxt, doneOf } from "./words.js";
 import { recordsList, recordsSentence } from "./records.js";
 import { coachSees, coachDays } from "./shared.js";
 import { unsaidDays } from "./presence.js";
+import { agenda, scheduleOf } from "./agenda.js";
 import { caloriesProposal, volumeProposal, trainedWeeks } from "./proposals.js";
 
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -163,7 +164,8 @@ export function autoSummary(client, m, today, long = null) {
     else if (m.missed.length > 1) s += `, ${m.missed.length} séances pas faites`;
     if (unnoted.length) s += `, ${unnoted.length} pas ${unnoted.length > 1 ? "notées" : "notée"}`;
     out.push(endDot(s));
-  } else if (unnoted.length) out.push(`${first} : ${m.done > 0 ? `${m.done} ${pluralWord(m.done, "séance faite", "séances faites")}, ` : ""}${unnoted.length} ${pluralWord(unnoted.length, "séance en présentiel pas notée", "séances en présentiel pas notées")} cette semaine.`);
+  } else if ("waiting" in m && m.waiting && !m.done && !unnoted.length) out.push(`${first} n'a pas encore commencé son programme : ${m.waiting} ${pluralWord(m.waiting, "séance prévue", "séances prévues")} cette semaine.`);
+  else if (unnoted.length) out.push(`${first} : ${m.done > 0 ? `${m.done} ${pluralWord(m.done, "séance faite", "séances faites")}, ` : ""}${unnoted.length} ${pluralWord(unnoted.length, "séance en présentiel pas notée", "séances en présentiel pas notées")} cette semaine.`);
   else out.push(m.done > 0 ? endDot(`${first} : ${m.done} ${pluralWord(m.done, "séance faite", "séances faites")} cette semaine${cut}`) : `${first} : aucune séance prévue ni faite cette semaine.`);
   const prs = "from" in m ? toCheckinMetrics(m).prs : m.prs;
   if (prs.length) out.push(recordsLine(prs));
@@ -300,21 +302,35 @@ export function coachCheckin(c, chk, today) {
 }
 
 /**
- * Séances en présentiel que personne n'a notées (coach en vacances, oubli) : l'app ne sait pas ce qui s'est passé. Le bilan
- * ne les compte ni prévues, ni manquées ; il les dit « pas notées », comme la file et la fiche, tant que le coach n'a pas
- * répondu. @param {World} w @param {Client} c @param {CheckinMetrics} m @returns {CheckinMetrics}
+ * Ce qui n'est ni fait, ni « pas fait », et que le bilan dit comme la file et la fiche :
+ * - `unnoted` : séances en présentiel que personne n'a notées (coach en vacances, oubli), on ne sait pas ;
+ * - `waiting` : séances prévues avant la toute première du programme en cours (« Avant la 1re séance » dans la fiche) :
+ *   le programme n'est pas commencé, rien n'est « pas fait ».
+ * @param {World} w @param {Client} c @param {Program} program @param {CheckinMetrics} m @param {number} now @returns {CheckinMetrics}
  */
-function withUnsaid(w, c, m) {
-  const unnoted = unsaidDays(w, c, m.missed || []);
-  return unnoted.length ? { ...m, planned: Math.max(m.done || 0, m.planned - unnoted.length), missed: m.missed.filter(d => !unnoted.includes(d)), unnoted } : m;
+function withUnsaid(w, c, program, m, now) {
+  const missed = m.missed || [], unnoted = unsaidDays(w, c, missed), left = unnoted.length ? missed.filter(d => !unnoted.includes(d)) : missed;
+  let waiting = 0, rest = left;
+  if (left.length) {
+    const ag = agenda(c, program, daysOf(w, c.id), rulesOf(w, c.id), now, { decisions: w.decisions }), before = new Set(ag.days.filter(d => d.before).map(d => d.date));
+    rest = left.filter(d => !before.has(d));
+    waiting = left.length - rest.length;
+  } else if (!m.done && !unnoted.length && m.planned > 0 && scheduleOf(program).mode === "souple" && !started(c, program, daysOf(w, c.id))) waiting = m.planned;
+  if (!unnoted.length && !waiting) return m;
+  return { ...m, planned: Math.max(m.done || 0, m.planned - unnoted.length - waiting), missed: rest, ...(unnoted.length ? { unnoted } : {}), ...(waiting ? { waiting } : {}) };
+}
+/** Une séance a-t-elle été faite avec ce programme, depuis son premier jour ? @param {Client} c @param {Program} program @param {Record<string, Day>} days */
+function started(c, program, days) {
+  const s = programStart(c, program);
+  return !!s.key && logDays(days).some(e => e.key >= /** @type {string} */ (s.key) && logsOf(e.day).some(l => countsForAgenda(l) && (s.at === null || !isNum(l.startedAt) || l.startedAt >= s.at)));
 }
 /**
  * Les séances d'un bilan, en mots, les mêmes dans la file et la colonne de droite : « 2 séances sur 3 », « 1 séance »,
- * « 2 séances pas notées ». @param {CheckinMetrics} m
+ * « 2 séances pas notées », « programme pas commencé ». @param {CheckinMetrics} m
  */
 export function sessionsSaid(m) {
   const n = (m.unnoted || []).length, done = m.done || 0;
-  const base = m.planned > 0 ? doneOf(done, m.planned) : done ? `${done} ${pluralWord(done, "séance", "séances")}` : n ? "" : "aucune séance";
+  const base = m.planned > 0 ? doneOf(done, m.planned) : done ? `${done} ${pluralWord(done, "séance", "séances")}` : n ? "" : m.waiting ? "programme pas commencé" : "aucune séance";
   return [base, n ? `${n} ${base ? "" : pluralWord(n, "séance ", "séances ")}pas ${n > 1 ? "notées" : "notée"}` : ""].filter(Boolean).join(", ");
 }
 
@@ -341,7 +357,7 @@ export function freshCheckin(w, chk, now) {
   const hit = memo.get(key);
   if (hit) return hit;
   const wc = weeklyCheckin(c, program, daysOf(w, c.id), chk.week, rulesOf(w, c.id), now, { decisions: w.decisions });
-  const metrics = withUnsaid(w, c, wc.metrics), D = coachDays(c, daysOf(w, c.id)), today = todayOf(c, now);
+  const metrics = withUnsaid(w, c, program, wc.metrics, now), D = coachDays(c, daysOf(w, c.id)), today = todayOf(c, now);
   /** @type {Checkin} */
   const out = { ...chk, metrics, summary: metrics === wc.metrics ? wc.summary : { text: [autoSummary(c, metrics, today, metrics.pains.length ? longPain(D, today) : null), ...wc.notes].join(" "), by: "auto" } };
   if (wc.notes.length) out.notes = wc.notes; else delete out.notes;

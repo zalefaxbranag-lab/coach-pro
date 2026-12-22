@@ -31,7 +31,7 @@ import { Icon } from "../../ui/icons.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useToast } from "../../ui/screen.js";
 import { uid } from "../../lib/ids.js";
-import { goalIcon, goalLabel, levelFact, audienceLabel, isLibrary, programFacts, studentsLabel, quote, approxMin, dayLabel, deNom, dot } from "./programs-bits.js";
+import { goalIcon, goalLabel, levelFact, audienceLabel, isLibrary, programFacts, studentsLabel, quote, approxMin, dayLabel, deNom, dot, nameOf } from "./programs-bits.js";
 import { useWidth, TextField } from "./editor-fields.js";
 import { wordPlural } from "./shell.js";
 import { duplicateProgram } from "./editor-model.js";
@@ -130,8 +130,11 @@ export function shownNameOf(src, firstNames) {
 const RANK = /** @type {Record<string, number>} */ ({ essentiel: 1, complet: 2, expert: 3 });
 /** Élève à ménager : suivi Essentiel, ou en reprise (remise en forme, santé et bien-être). @param {Client} c */
 const gentle = c => c.level === "essentiel" || (!!c.goal && (c.goal.type === "remise_en_forme" || c.goal.type === "sante_bien_etre"));
-/** « Nina », « Nina et Paul », « Nina, Paul et 3 autres ». @param {Client[]} list */
-export const someNames = list => (list.length > 3 ? joinFr([...list.slice(0, 2).map(c => c.firstName), `${list.length - 2} autres`]) : joinFr(list.map(c => c.firstName)));
+/** « Nina », « Nina et Paul », « Nina, Paul et 3 autres » ; deux Julie : « Julie Mo. et Julie Ma. ». @param {Client[]} list @param {World} [w] */
+export const someNames = (list, w) => {
+  const name = (/** @type {Client} */ c) => (w && E.shownName(w, c)) || c.firstName;
+  return list.length > 3 ? joinFr([...list.slice(0, 2).map(name), `${list.length - 2} autres`]) : joinFr(list.map(name));
+};
 
 /**
  * Ce qui mérite un regard avant d'assigner `t` à ces élèves (CP-15), par groupes : questionnaire santé « oui » pas
@@ -156,17 +159,17 @@ export function assignChecks(w, t, chosen) {
     out.push({ id, icon, title: title(fresh), sub: typeof sub === "function" ? sub(fresh.length > 1) : sub, ids: fresh.map(c => c.id) });
   };
   const flagged = chosen.filter(c => !!c.health && (c.health.flagged || isFlagged(c.health.answers)) && !c.health.coachAck);
-  add("sante", "shield-alert", flagged, l => `${someNames(l)} : questionnaire santé « oui »`,
+  add("sante", "shield-alert", flagged, l => `${someNames(l, w)} : questionnaire santé « oui »`,
     many => `Tu n'as pas encore confirmé avoir vu ${many ? "leurs" : "ses"} réponses (dans « À traiter »).`);
   const zoned = chosen.filter(c => !!c.health && Array.isArray(c.health.zones) && c.health.zones.length > 0);
-  add("zones", "triangle-alert", zoned, l => `Zones à ménager : ${joinFr(l.slice(0, 3).map(c => `${c.firstName} (${joinFr(c.health.zones.slice(0, 2).map(z => zoneLabel(z.zone).toLowerCase()))})`))}${l.length > 3 ? ` et ${l.length - 3} autres` : ""}`,
+  add("zones", "triangle-alert", zoned, l => `Zones à ménager : ${joinFr(l.slice(0, 3).map(c => `${E.shownName(w, c) || c.firstName} (${joinFr(c.health.zones.slice(0, 2).map(z => zoneLabel(z.zone).toLowerCase()))})`))}${l.length > 3 ? ` et ${l.length - 3} autres` : ""}`,
     "Vérifie les exercices qui les sollicitent.");
   const demanding = t.level === "expert" || t.audience === "confirme";
   const below = demanding ? chosen.filter(c => gentle(c) || (RANK[c.level] || 0) < (RANK[t.level] || 0)) : [];
-  add("niveau", "triangle-alert", below, l => `${someNames(l)} : en reprise ou en suivi Essentiel`,
+  add("niveau", "triangle-alert", below, l => `${someNames(l, w)} : en reprise ou en suivi Essentiel`,
     `Ce programme est pensé pour ${t.level === "expert" ? "le suivi Expert" : "un public confirmé"}.`);
   const again = chosen.filter(c => { const p = E.programFor(w, c.id); return !!p && (p.templateId === t.id || p.id === t.id); });
-  add("deja", "repeat", again, l => `${someNames(l)} ${l.length > 1 ? "suivent" : "suit"} déjà ce programme`,
+  add("deja", "repeat", again, l => `${someNames(l, w)} ${l.length > 1 ? "suivent" : "suit"} déjà ce programme`,
     many => many ? "Une copie neuve remplace la leur : leurs réglages propres (charges, alternatives, jours) repartent du modèle."
       : "Une copie neuve remplace la sienne : ses réglages propres (charges, alternatives, jours) repartent du modèle.");
   return out;
@@ -331,7 +334,7 @@ function Assign({ base, t, eleve, cycle }) {
     haptic("success");
     const one = ids.length === 1;
     const one1 = one ? E.clientOf(token, ids[0]) : null;
-    const who = one1 ? one1.firstName : studentsLabel(ids.length, word);
+    const who = one1 ? nameOf(one1) : studentsLabel(ids.length, word);
     // Jours réels relus dans le monde écrit : qui attend la fin de son programme actuel, et jusqu'à quand.
     const waits = ids.map(id => E.clientOf(token, id)).filter(c => !!c && !!c.nextProgram).map(c => E.nextStartOf(c, E.todayOf(c, now)) || "");
     const rest = ids.length - waits.length;
@@ -346,20 +349,20 @@ function Assign({ base, t, eleve, cycle }) {
 
   const n = chosen.length;
   const forTarget = n === 1 && !!first && !!target && first.id === target.id;
-  const cta = n ? (isCycle && forTarget && first ? `${firstLate ? "Prévoir" : "Lancer"} le nouveau cycle ${deNom(first.firstName)}`
-    : forTarget && first ? `Assigner à ${first.firstName}` : `Assigner à ${studentsLabel(n, word)}`) : "Assigner";
+  const cta = n ? (isCycle && forTarget && first ? `${firstLate ? "Prévoir" : "Lancer"} le nouveau cycle ${deNom(nameOf(first))}`
+    : forTarget && first ? `Assigner à ${nameOf(first)}` : `Assigner à ${studentsLabel(n, word)}`) : "Assigner";
   // « Nouveau cycle pour Julie » quand il tient dans la barre (côtés de 104 px, ~9 px par caractère) ; sinon
   // « Nouveau cycle », et le prénom passe dans la première ligne de la page.
-  const fullTitle = isCycle && target ? `Nouveau cycle pour ${target.firstName}` : "";
+  const fullTitle = isCycle && target ? `Nouveau cycle pour ${nameOf(target)}` : "";
   const fits = !!fullTitle && width - 224 >= fullTitle.length * 9;
   const title = !isCycle ? "Assigner" : fits ? fullTitle : "Nouveau cycle";
-  const lead = isCycle && target && !fits && html`<p class="cb-as-lead">Pour <strong>${target.firstName}</strong>${current.get(target.id)
+  const lead = isCycle && target && !fits && html`<p class="cb-as-lead">Pour <strong>${nameOf(target)}</strong>${current.get(target.id)
     ? html`, à la suite de <span class="wrap-any">${quote(/** @type {Program} */ (current.get(target.id)).name)}</span>` : ""}.</p>`;
 
   const head = html`<section class="card cb-as-tpl" aria-labelledby="cb-as-name">
     <span class="tile cb-as-ico" aria-hidden="true"><${Icon} name=${goalIcon(t.goal)} /></span>
     <div class="grow stack cb-as-tpl-text" style="--gap:4px">
-      <span class="eyebrow">${lib ? `Modèle ${APP_NAME}` : t.clientId ? `Programme ${owner ? deNom(owner.firstName) : `de ton ${word}`}` : "Mon programme"}</span>
+      <span class="eyebrow">${lib ? `Modèle ${APP_NAME}` : t.clientId ? `Programme ${owner ? deNom(nameOf(owner)) : `de ton ${word}`}` : "Mon programme"}</span>
       <h2 class="h3 clamp2 wrap-any" id="cb-as-name">${t.name}</h2>
       <span class="subline">${[programSummary(t), facts.minutes ? approxMin(facts.minutes) : "", goalLabel(t.goal), audienceLabel(t.audience), t.level === "tous" ? "" : levelFact(t.level)].filter(Boolean).join(" · ")}</span>
       ${target && html`<div class="cb-as-change">
@@ -472,7 +475,7 @@ function ConfirmSheet({ open, onClose, onConfirm, chosen, checks, replacing, lat
   const what = late
     ? (nLate === n ? "Chacun le commence à la fin de son programme actuel." : `${nLate > 1 ? `${nLate} le commencent` : "1 le commence"} à la fin de leur programme actuel, les autres dès leur prochaine séance.`)
     : replacing.length
-      ? `${replacing.length === n ? "Leur programme en cours s'arrête" : `Le programme en cours de ${someNames(replacing)} s'arrête`} à leur prochaine séance. L'historique de chacun reste intact.`
+      ? `${replacing.length === n ? "Leur programme en cours s'arrête" : `Le programme en cours de ${someNames(replacing, store.get())} s'arrête`} à leur prochaine séance. L'historique de chacun reste intact.`
       : "Chacun le commence à sa prochaine séance.";
   return html`<${Sheet} open=${open} onClose=${onClose} title=${title}
     footer=${html`<${Button} kind="secondary" onClick=${onClose}>Annuler<//>
@@ -561,16 +564,16 @@ function WhenChoice({ value, onChange, chosen, later, current }) {
   const c0 = chosen[0];
   const p0 = current.get(c0.id) || null;
   /** @param {string} id */
-  const nameOf = id => (chosen.find(c => c.id === id) || { firstName: "" }).firstName;
+  const whoIs = id => { const c = chosen.find(x => x.id === id); return c ? nameOf(c) : ""; };
   let lateSub = "";
-  if (one && p0) lateSub = `${later[0].startsOn ? dot(`Le ${dayLabel(later[0].startsOn)}`) : "Après la reprise du suivi."} ${c0.firstName} termine d'abord ${quote(p0.name)}.`;
+  if (one && p0) lateSub = `${later[0].startsOn ? dot(`Le ${dayLabel(later[0].startsOn)}`) : "Après la reprise du suivi."} ${nameOf(c0)} termine d'abord ${quote(p0.name)}.`;
   else {
     const shown = later.length > 3 ? later.slice(0, 2) : later;
     const more = later.length - shown.length;
-    const dates = shown.map(l => `${nameOf(l.id)} ${l.startsOn ? `le ${fmtDM(l.startsOn)}` : "après la reprise du suivi"}`);
+    const dates = shown.map(l => `${whoIs(l.id)} ${l.startsOn ? `le ${fmtDM(l.startsOn)}` : "après la reprise du suivi"}`);
     const rest = chosen.filter(c => !later.some(l => l.id === c.id));
     lateSub = dot(joinFr(more ? [...dates, `${more} autres, chacun à sa date`] : dates))
-      + (rest.length === 1 ? ` ${rest[0].firstName} : dès sa prochaine séance.` : rest.length > 1 ? ` Les ${rest.length} autres : dès leur prochaine séance.` : "");
+      + (rest.length === 1 ? ` ${nameOf(rest[0])} : dès sa prochaine séance.` : rest.length > 1 ? ` Les ${rest.length} autres : dès leur prochaine séance.` : "");
   }
   const opts = /** @type {{ v: StartPick, title: string, sub: string }[]} */ ([
     { v: "apres", title: `Commencer à la fin de ${one ? "son" : "leur"} programme actuel`, sub: lateSub },
@@ -660,7 +663,7 @@ function Summary({ t, first, n, preview, prog, again, word, cycle, progress, sta
   return html`<section class="card cb-as-sum" aria-labelledby="cb-as-sum-t" aria-live="polite">
     <div class="cb-as-sum-head">
       <${Avatar} person=${first} size="s" />
-      <h2 class="h3 clamp1 wrap-any" id="cb-as-sum-t">${first.firstName} verra</h2>
+      <h2 class="h3 clamp1 wrap-any" id="cb-as-sum-t">${nameOf(first)} verra</h2>
     </div>
     ${up.length
       ? html`<ol class="cb-as-days">
@@ -691,7 +694,7 @@ function Summary({ t, first, n, preview, prog, again, word, cycle, progress, sta
       <ul class="cb-as-warn">${checks.map(c => html`<li key=${c.id}><span class="strong">${c.title}.</span> ${c.sub}</li>`)}</ul>
     <//>`}
     ${again.length > 0 && !(cycle && again.length === 1 && first && again[0].id === first.id) && html`<${Notice} tone="warn" icon="triangle-alert">
-      ${joinFr(again.map(c => c.firstName))} ${again.length > 1 ? "suivent" : "suit"} déjà ce programme : une copie neuve remplacera la ${again.length > 1 ? "leur" : "sienne"}, réglages propres compris (charges, alternatives, jours).
+      ${joinFr(again.map(nameOf))} ${again.length > 1 ? "suivent" : "suit"} déjà ce programme : une copie neuve remplacera la ${again.length > 1 ? "leur" : "sienne"}, réglages propres compris (charges, alternatives, jours).
     <//>`}
   </section>`;
 }

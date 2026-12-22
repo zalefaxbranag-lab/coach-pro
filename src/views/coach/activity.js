@@ -17,6 +17,7 @@ import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { activityOf, paymentRows, paymentYears, monthLabel, monthShort, monthName, slug, nb, aroundText, followWords, awaitedWords, nextAfterOwed, invitesText, heldText } from "./activity-data.js";
+import { nameOf } from "./programs-bits.js";
 import { RevenueChart } from "./activity-chart.js";
 import { RemindSheet, remindersSent } from "./activity-remind.js";
 import { RenewSheet, PaySheet } from "./client-admin.js";
@@ -335,8 +336,8 @@ function Kpis({ a, words }) {
       <${Card} class="cc-kpi"><${Stat} k=${`Séances faites par tes ${words}`} v=${num(a.sessions, 0)} delta=${ses.delta} dir=${ses.dir}
         sub=${a.sessionsWithMe > 0 ? `dont ${a.sessionsWithMe} avec toi, en présentiel` : null} /><//>
     </div>
-    ${a.invites.length > 0 && html`<p class="small cc-invites"><${Icon} name="send" size=${16} /><span>${nb(`${cap(invitesText(a.invites))}.`)}</span></p>`}
-    ${a.held.length > 0 && html`<p class="small cc-invites cc-held"><${Icon} name="circle-pause" size=${16} /><span>${nb(heldText(a.held, a.today))}</span></p>`}
+    ${a.invites.length > 0 && html`<p class="small cc-invites"><${Icon} name="send" size=${16} /><span>${nb(`${cap(invitesText(a.invites, nameOf))}.`)}</span></p>`}
+    ${a.held.length > 0 && html`<p class="small cc-invites cc-held"><${Icon} name="circle-pause" size=${16} /><span>${nb(heldText(a.held, a.today, nameOf))}</span></p>`}
     <p class="xs muted cc-foot">Comparaisons avec ${periodText(a.prevTo)}.</p>
   </div>`;
 }

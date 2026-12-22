@@ -278,6 +278,8 @@ function EditView({ base, saved }) {
 
   // Contexte : élève de la copie, modèle d'origine, élèves qui suivent ce modèle
   const client = saved.clientId ? E.clientOf(w, saved.clientId) : null;
+  /** Son prénom, tel que le coach le lit : « Julie Mo. » s'il y a deux Julie. */
+  const who = client ? E.shownName(w, client) || client.firstName : "";
   const tpl = saved.templateId ? E.templateOf(w, saved.templateId) : null;
   // Changements du modèle pour cette copie-ci (programme en cours ou cycle prévu), exactement ceux de la fusion, avec
   // les choix faits sur ses conflits (CP-01 : « Garder » par défaut, ou « Prendre » le modèle).
@@ -333,11 +335,11 @@ function EditView({ base, saved }) {
     // Ce que l'élève verra vraiment changer à sa prochaine séance (même calcul que son message) : rien, rien d'annoncé.
     const after = token.programs.find(x => x && x.id === id);
     const seen = client && !isOld && !isNext && before && after ? E.studentChanges(before, token, client.id, was, after, at).length : 0;
-    const msg = client && isNext && pending ? dot(`Enregistré. ${client.firstName} commencera cette version ${pending.startsOn ? `le ${dayLabel(pending.startsOn)}` : pending.when}`)
+    const msg = client && isNext && pending ? dot(`Enregistré. ${who} commencera cette version ${pending.startsOn ? `le ${dayLabel(pending.startsOn)}` : pending.when}`)
       : client && (isOld || !seen) ? "Enregistré."
       // Invitation pas encore ouverte : personne ne « voit » encore rien.
-      : client && E.awaitingInvite(client, E.daysOf(token, client.id)) ? `Enregistré dans le programme ${client.provisionalName ? "de ton élève" : deNom(client.firstName)}.`
-      : client ? `Enregistré. ${willRead(token, client, `${client.firstName} voit ces changements à sa prochaine séance.`, client.firstName)}`
+      : client && E.awaitingInvite(client, E.daysOf(token, client.id)) ? dot(`Enregistré dans le programme ${client.provisionalName ? "de ton élève" : deNom(who)}`)
+      : client ? `Enregistré. ${willRead(token, client, `${who} voit ces changements à sa prochaine séance.`, who)}`
       : nIssues ? `Programme enregistré. ${nIssues > 1 ? `${nIssues} points` : "1 point"} à vérifier.` : "Programme enregistré.";
     toast(msg, { tone: "ok", undo: () => store.revert(token) });
     if (isTemplate && E.propagationPreview(token, id, undefined, at).length) {
@@ -432,7 +434,7 @@ function EditView({ base, saved }) {
     const token = store.update("Changements du modèle repris", x => E.propagateTemplate(x, { templateId: /** @type {string} */ (saved.templateId), clientIds: [client.id], programIds: [id], take: copyTake }, now));
     setShowChanges(false);
     setCopyTake({});
-    if (token) { haptic("success"); toast(`Programme ${deNom(client.firstName)} mis à jour.`, { tone: "ok", undo: () => store.revert(token) }); }
+    if (token) { haptic("success"); toast(`Programme ${deNom(who)} mis à jour.`, { tone: "ok", undo: () => store.revert(token) }); }
   };
   const duplicate = () => {
     setMenu(false);
@@ -468,14 +470,14 @@ function EditView({ base, saved }) {
     <//>`}
     ${stale && !draft && html`<${Notice} tone="warn" icon="undo-2" title=${`Modifications non enregistrées (${fmtAgo(stale.at, Date.now())})`}
       action=${html`<div class="cb-notice-acts"><${Button} kind="secondary" size="s" onClick=${takeStale}>Reprendre mes modifications<//><${Button} kind="ghost" size="s" onClick=${dropStale}>Jeter<//></div>`}>
-      ${client ? `Le programme ${deNom(client.firstName)}` : "Ce programme"} a été enregistré depuis. Si tu les reprends, elles remplaceront cette version quand tu enregistreras.
+      ${client ? `Le programme ${deNom(who)}` : "Ce programme"} a été enregistré depuis. Si tu les reprends, elles remplaceront cette version quand tu enregistreras.
     <//>`}
-    ${client && isNext && pending && html`<section class="card cb-next" aria-label=${`Prochain cycle ${deNom(client.firstName)}`}>
+    ${client && isNext && pending && html`<section class="card cb-next" aria-label=${`Prochain cycle ${deNom(who)}`}>
       <div class="cb-next-head">
         <span class="tile" aria-hidden="true"><${Icon} name="calendar-clock" /></span>
         <div class="grow stack cb-next-text" style="--gap:2px">
-          <span class="strong wrap-any">Prochain cycle ${deNom(client.firstName)}, ${pending.when}</span>
-          <span class="small sub wrap-any">${pending.current ? `Il prend la suite de ${quote(pending.current.name)}. ` : ""}Tes changements ne touchent que ${client.firstName}.</span>
+          <span class="strong wrap-any">Prochain cycle ${deNom(who)}, ${pending.when}</span>
+          <span class="small sub wrap-any">${pending.current ? `Il prend la suite de ${quote(pending.current.name)}. ` : ""}${dot(`Tes changements ne touchent que ${who}`)}</span>
         </div>
         <${Button} kind="ghost" size="s" onClick=${() => nav.go(`${base}/eleve/${encodeURIComponent(client.id)}`)}>Fiche<//>
       </div>
@@ -487,18 +489,18 @@ function EditView({ base, saved }) {
     ${client && !isNext && html`<div class="card cb-copy">
       <span class="tile" aria-hidden="true"><${Icon} name=${isOld ? "rotate-ccw" : "user"} /></span>
       <div class="grow stack" style="--gap:2px">
-        <div class="strong clamp1">${isOld ? "Ancien programme" : "Programme"} ${deNom(client.firstName)}</div>
+        <div class="strong clamp1">${isOld ? "Ancien programme" : "Programme"} ${deNom(who)}</div>
         <div class="small sub wrap-any">${isOld
-          ? (active ? `${client.firstName} suit maintenant ${quote(active.name)}. Celui-ci reste dans son historique.` : `${client.firstName} n'a plus de programme en cours. Celui-ci reste dans son historique.`)
-          : tpl ? `Copie de ${quote(tpl.name)}. Tes changements ne touchent que ${client.firstName}.` : `Copie d'un modèle qui n'existe plus. Tes changements ne touchent que ${client.firstName}.`}</div>
+          ? (active ? `${who} suit maintenant ${quote(active.name)}. Celui-ci reste dans son historique.` : `${who} n'a plus de programme en cours. Celui-ci reste dans son historique.`)
+          : tpl ? dot(`Copie de ${quote(tpl.name)}. Tes changements ne touchent que ${who}`) : dot(`Copie d'un modèle qui n'existe plus. Tes changements ne touchent que ${who}`)}</div>
       </div>
       <${Button} kind="ghost" size="s" onClick=${() => nav.go(`${base}/eleve/${encodeURIComponent(client.id)}`)}>Fiche<//>
     </div>`}
     ${client && !isNext && !isOld && html`<${NextCycle} clientId=${client.id} base=${base} />`}
     ${client && (tplChanges.length > 0 || tplInfo.conflicts.length > 0) && html`<${Notice} tone="info" icon="sparkles" title="Le modèle a changé depuis cette copie"
       action=${html`<${Button} kind="soft" size="s" onClick=${() => setShowChanges(true)}>${tplChanges.length > 1 ? `Voir les ${tplChanges.length} changements` : tplChanges.length ? "Voir le changement" : "Voir"}<//>`}>
-      ${tplChanges.length ? `Tu peux reprendre ses changements : ce que tu as changé pour ${client.firstName} reste.`
-        : `Il a changé ce que tu avais réglé pour ${client.firstName} : ses réglages restent tant que tu ne choisis pas le modèle.`}
+      ${tplChanges.length ? `Tu peux reprendre ses changements : ce que tu as changé pour ${who} reste.`
+        : `Il a changé ce que tu avais réglé pour ${who} : ses réglages restent tant que tu ne choisis pas le modèle.`}
     <//>`}
     ${isTemplate && followed && html`<div class="cb-who small">
       <${AvatarStack} people=${follow.following} later=${follow.upcoming} />
@@ -546,7 +548,7 @@ function EditView({ base, saved }) {
     <${Sheet} open=${menu} onClose=${() => setMenu(false)} title=${current.name || "Programme"}>
       <${List} plain=${true}>
         ${isTemplate && html`<${Row} icon="users" title=${`Assigner à des ${words}`} onClick=${() => { setMenu(false); assign(); }} />`}
-        ${client && html`<${Row} icon="user" title=${`Voir la fiche ${deNom(client.firstName)}`} onClick=${() => { setMenu(false); nav.go(`${base}/eleve/${encodeURIComponent(client.id)}`); }} />`}
+        ${client && html`<${Row} icon="user" title=${`Voir la fiche ${deNom(who)}`} onClick=${() => { setMenu(false); nav.go(`${base}/eleve/${encodeURIComponent(client.id)}`); }} />`}
         ${isTemplate && html`<${Row} icon="copy" title="Dupliquer ce programme" sub=${dirty ? "Enregistre d'abord tes modifications." : `La copie rejoint ${quote("Mes programmes")}.`}
           onClick=${dirty ? undefined : duplicate} />`}
         ${isTemplate && html`<${Row} icon="trash-2" tone="danger" title="Supprimer ce programme"
@@ -556,9 +558,9 @@ function EditView({ base, saved }) {
     <${Sheet} open=${showChanges} onClose=${() => setShowChanges(false)} title="Changements du modèle"
       footer=${html`<${Button} kind="secondary" onClick=${() => setShowChanges(false)}>Plus tard<//><${Button} kind="primary" onClick=${takeTemplate}>${tplChanges.length ? "Reprendre ces changements" : "Valider mes choix"}<//>`}>
       <div class="stack" style="--gap:10px">
-        <p class="sub small" style="margin:0">${propagationNote([{ clientId: client ? client.id : "", firstName: client ? client.firstName : "", pending: isNext, conflicts: tplInfo.conflicts }], word)}</p>
+        <p class="sub small" style="margin:0">${propagationNote([{ clientId: client ? client.id : "", firstName: who, pending: isNext, conflicts: tplInfo.conflicts }], word)}</p>
         ${tplChanges.length > 0 && html`<${ChangeList} changes=${tplChanges} first=${Infinity} />`}
-        ${tplInfo.conflicts.length > 0 && html`<${ConflictChoices} conflicts=${tplInfo.conflicts} take=${copyTake} first=${client ? client.firstName : ""}
+        ${tplInfo.conflicts.length > 0 && html`<${ConflictChoices} conflicts=${tplInfo.conflicts} take=${copyTake} first=${who}
           onPick=${(/** @type {any} */ c, /** @type {boolean} */ on) => setCopyTake(t => withTake(t, c, on))} />`}
       </div>
     <//>`;

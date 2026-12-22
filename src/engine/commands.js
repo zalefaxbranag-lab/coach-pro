@@ -1847,7 +1847,7 @@ export function propagationPreview(w, templateId, take, now) {
       .filter(x => x.changes.length || x.conflicts.length);
     if (!touched.length) continue;
     /** @type {(typeof out)[number]} */
-    const e = { clientId: c.id, firstName: c.firstName, changes: touched[0].changes, conflicts: touched.flatMap(x => x.conflicts),
+    const e = { clientId: c.id, firstName: shownName(w, c) || c.firstName, changes: touched[0].changes, conflicts: touched.flatMap(x => x.conflicts),
       programIds: touched.map(x => x.programId), copies: touched };
     if (touched.every(x => x.pending)) e.pending = true;
     out.push(e);

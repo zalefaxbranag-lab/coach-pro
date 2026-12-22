@@ -793,6 +793,8 @@ function bilanDraft(world, c, chk) {
   } else if (!an) s2 = pickW(["Dis-moi en deux mots comment ça va : ça m'aide à adapter la suite.", "Un petit mot sur ta semaine quand tu peux : je m'adapte à toi."]);
   // Présentiel que personne n'a noté : on ne reproche rien, on ne sait pas (le coach n'était peut-être pas là).
   else if (!good && (m.unnoted || []).length && !(m.missed || []).length) s2 = pickW(["On se retrouve à notre prochaine séance.", "On reprend ensemble à la prochaine séance."]);
+  // Programme pas commencé : rien de « manqué », la première séance attend (comme la fiche et la carte de la file).
+  else if (!good && m.waiting && !(m.missed || []).length) s2 = pickW(["Ta première séance t'attend : dis-moi si un autre jour te va mieux.", "On démarre à ton rythme : dis-moi ce qui t'aiderait à lancer ta première séance."]);
   else if (!good) s2 = pickW(["La séance manquée, on l'oublie : c'est la régularité sur le mois qui compte.", "Une séance de moins, ce n'est pas grave : on reprend au prochain créneau."]);
   else if (adjusts.length) s2 = pickW([`Tu es exactement sur le bon rythme : ${adj}.`, `C'est la régularité qui paie, et ${adj}.`]);
   else s2 = pickW(["Rien à corriger de mon côté.", "Tu es exactement sur le bon rythme.", "C'est la régularité qui paie, continue."]);

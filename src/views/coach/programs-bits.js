@@ -90,6 +90,9 @@ export function deNom(first) {
   return /^[aeiouyhàâäéèêëîïôöùûüœæ]/i.test(f) ? `d'${f}` : `de ${f}`;
 }
 
+/** Prénom d'un élève tel que le coach le lit : « Julie Mo. » s'il y a deux Julie. @param {Client} c */
+export const nameOf = c => (store.has() && E.shownName(store.get(), c)) || c.firstName;
+
 /** Chiffres d'un programme : séances, exercices, durée moyenne d'une séance (min, 0 si inconnue). @param {Program} p */
 export function programFacts(p) {
   const sessions = Array.isArray(p.sessions) ? p.sessions : [];
@@ -414,12 +417,12 @@ export function useNextCycle(clientId, o = {}) {
     const token = store.update(`Cycle démarré : ${x.program.name}`, v => E.startNextProgramNow(v, { clientId }, now));
     if (!token) { toast("Rien n'a changé : réessaie dans un instant.", { tone: "info" }); return; }
     haptic("success");
-    toast(`${quote(x.program.name)} commence aujourd'hui pour ${x.client.firstName}.`, { tone: "ok", undo: () => store.revert(token) });
+    toast(dot(`${quote(x.program.name)} commence aujourd'hui pour ${nameOf(x.client)}`), { tone: "ok", undo: () => store.revert(token) });
   };
   const cancel = async () => {
     const x = nextCycleOf(store.get(), clientId);
     if (!x) return;
-    const who = x.client.firstName, far = awayTail(store.get(), [clientId]);
+    const who = nameOf(x.client), far = awayTail(store.get(), [clientId]);
     const keep = x.current ? `${who} garde ${quote(x.current.name)}${far ? "." : " et reçoit un message."}${far ? ` ${far}` : ""}` : far || `${who} reçoit un message.`;
     const ok = await confirm({
       title: "Annuler le cycle prévu ?",
@@ -431,7 +434,7 @@ export function useNextCycle(clientId, o = {}) {
     const token = store.update(`Cycle annulé : ${x.program.name}`, v => E.cancelNextProgram(v, { clientId }, now));
     if (!token) { toast("Rien n'a changé : réessaie dans un instant.", { tone: "info" }); return; }
     haptic("warn");
-    toast(x.current ? `Cycle annulé. ${x.client.firstName} garde ${quote(x.current.name)}.` : "Cycle annulé.", { undo: () => store.revert(token) });
+    toast(x.current ? `Cycle annulé. ${nameOf(x.client)} garde ${quote(x.current.name)}.` : "Cycle annulé.", { undo: () => store.revert(token) });
     o.onCancelled?.();
   };
   return { next, start, cancel };
@@ -470,12 +473,12 @@ export function NextCycle({ clientId, base }) {
   }, [show]);
   if (!next) return null;
   const { client, program, when, current } = next;
-  return html`<section ref=${ref} class="card cb-next" aria-label=${`Cycle suivant ${deNom(client.firstName)}`}>
+  return html`<section ref=${ref} class="card cb-next" aria-label=${`Cycle suivant ${deNom(nameOf(client))}`}>
     <div class="cb-next-head">
       <span class="tile" aria-hidden="true"><${Icon} name="calendar-clock" /></span>
       <div class="grow stack cb-next-text" style="--gap:2px">
         <span class="strong wrap-any">Ensuite : ${program.name}, ${when}</span>
-        ${current && html`<span class="small sub wrap-any">${client.firstName} termine d'abord ${quote(current.name)}.</span>`}
+        ${current && html`<span class="small sub wrap-any">${nameOf(client)} termine d'abord ${quote(current.name)}.</span>`}
       </div>
       <${Button} kind="ghost" size="s" iconRight="chevron-right" label=${`Voir le programme ${program.name}`}
         onClick=${() => nav.go(`${base}/programme/${encodeURIComponent(program.id)}`)}>Voir<//>

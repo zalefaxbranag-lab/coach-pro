@@ -19,7 +19,7 @@ import { TEMPLATES } from "../../domain/templates.js";
 import { newProgram, programSummary, itemsOf, GOALS, LEVELS, AUDIENCES } from "../../domain/program.js";
 import { getTemplate } from "../../domain/templates.js";
 import { normText, exercisesNamed } from "../../domain/exercises.js";
-import { goalIcon, goalLabel, levelLabel, levelFact, audienceLabel, programFacts, AvatarStack, memo, approxMin, followersByTemplate, followText, NO_FOLLOW } from "./programs-bits.js";
+import { goalIcon, goalLabel, levelLabel, levelFact, audienceLabel, programFacts, AvatarStack, memo, approxMin, followersByTemplate, followText, NO_FOLLOW, dot, nameOf } from "./programs-bits.js";
 import { wordPlural } from "./shell.js";
 import { useDrafts } from "./editor-drafts.js";
 import { loadKept } from "./import-keep.js";
@@ -120,9 +120,9 @@ export function ProgramsView({ base }) {
       <${PageHead} title="Programmes"
         right=${html`<${IconButton} icon="plus" kind="accent" label="Créer un programme" onClick=${create} />`} />
 
-      ${pour && html`<${Notice} tone="info" icon="user" title=${`Choisir un programme pour ${pour.firstName}`}
+      ${pour && html`<${Notice} tone="info" icon="user" title=${`Choisir un programme pour ${nameOf(pour)}`}
         action=${html`<${Button} kind="secondary" size="s" icon="arrow-left" onClick=${() => nav.go(`${base}/eleve/${encodeURIComponent(pour.id)}?tab=programme`, { replace: true })}>Retour à sa fiche<//>`}>
-        Touche un programme : tu verras ses prochaines séances avant de l'assigner à ${pour.firstName}.
+        ${dot(`Touche un programme : tu verras ses prochaines séances avant de l'assigner à ${nameOf(pour)}`)}
       <//>`}
       ${kept && html`<${Notice} tone="info" icon="file-text" title="Relecture en cours"
         action=${html`<${Button} kind="primary" size="s" icon="arrow-right" onClick=${() => { haptic("tap"); nav.go(`${base}/importer?reprendre=1`); }}>Reprendre la relecture<//>`}>
@@ -169,13 +169,13 @@ export function ProgramsView({ base }) {
               action=${html`<${Button} kind="secondary" icon="plus" onClick=${create}>Créer un programme<//>`} /></div>`
           : !shownMine.length
             ? html`<p class="sub small cb-none">Aucun de tes programmes ne correspond.</p>`
-            : html`<${ProgramTable} list=${shownMine} followers=${followers} word=${word} onOpen=${open} label="Mes programmes" draftOf=${drafts.has} pour=${pour ? pour.firstName : ""} />`}
+            : html`<${ProgramTable} list=${shownMine} followers=${followers} word=${word} onOpen=${open} label="Mes programmes" draftOf=${drafts.has} pour=${pour ? nameOf(pour) : ""} />`}
       </section>
 
       <section class="section" aria-labelledby="cb-lib">
         <${SectionHead} id="cb-lib" title=${`Bibliothèque ${APP_NAME}`} />
         ${shownLib.length
-          ? html`<${ProgramTable} list=${shownLib} followers=${followers} word=${word} onOpen=${open} lib=${true} label=${`Bibliothèque ${APP_NAME}`} pour=${pour ? pour.firstName : ""} />`
+          ? html`<${ProgramTable} list=${shownLib} followers=${followers} word=${word} onOpen=${open} lib=${true} label=${`Bibliothèque ${APP_NAME}`} pour=${pour ? nameOf(pour) : ""} />`
           : html`<p class="sub small cb-none">Aucun modèle de la bibliothèque ne correspond.</p>`}
       </section>
 

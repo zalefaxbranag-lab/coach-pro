@@ -141,18 +141,18 @@ const dayTxt = key => fmtShort(key).replace(/ /g, "\u00a0");
  * n'est pas demandée, elle ne compte pas dans l'attendu. » ; sans date de reprise, reprise prévue passée, ou suivi déjà
  * repris, la phrase le dit ; plusieurs : « Suivis en pause : 2 échéances de décembre (300 €) ne sont pas demandées et
  * ne comptent pas dans l'attendu : Julie (lun. 28 déc.), Karim (mer. 30 déc.). » "" sans échéance suspendue.
- * @param {HeldItem[]} list @param {string} today
+ * @param {HeldItem[]} list @param {string} today @param {(c: Client) => string} [name] prénom tel que le coach le lit (deux Julie)
  */
-export function heldText(list, today) {
+export function heldText(list, today, name = c => c.firstName || "") {
   const items = Array.isArray(list) ? list.filter(h => h && h.client && isKey(h.date)) : [];
   if (!items.length) return "";
   const total = eur(items.reduce((n, h) => n + h.amount, 0) / 100);
   if (items.length > 1) {
     const ym = ymOf(items[0].date);
     const month = items.every(h => ymOf(h.date) === ym) ? ` de ${monthName(ym)}` : "";
-    return `Suivis en pause : ${items.length} échéances${month} (${total}) ne sont pas demandées et ne comptent pas dans l'attendu : ${joinFr(items.map(h => `${h.client.firstName || "un élève"} (${dayTxt(h.date)})`))}.`;
+    return `Suivis en pause : ${items.length} échéances${month} (${total}) ne sont pas demandées et ne comptent pas dans l'attendu : ${joinFr(items.map(h => `${name(h.client) || "un élève"} (${dayTxt(h.date)})`))}.`;
   }
-  const h = items[0], c = h.client, who = c.firstName || "Un élève";
+  const h = items[0], c = h.client, who = name(c) || "Un élève";
   const what = `l'échéance du ${dayTxt(h.date)} (${total})`;
   if (c.status !== "en_pause") return `${who} a repris après une pause : ${what} n'a pas été demandée, elle ne compte pas dans l'attendu.`;
   const until = isKey(c.pausedUntil) ? /** @type {string} */ (c.pausedUntil) : "";
@@ -326,9 +326,9 @@ export function sessionsDone(w, from, to, clientId, withCoach = false) {
  * Invitations pas encore ouvertes, en une ligne, dite à part des chiffres du mois : « 1 invitation en attente ·
  * 150 €/mois, comptée à l'arrivée de Nadia » ; plusieurs : montants regroupés par formule (« 300 €/mois et 450 € le
  * forfait »). "" sans invitation.
- * @param {InviteItem[]} invites
+ * @param {InviteItem[]} invites @param {(c: Client) => string} [name] prénom tel que le coach le lit
  */
-export function invitesText(invites) {
+export function invitesText(invites, name = c => c.firstName || "") {
   const list = Array.isArray(invites) ? invites.filter(i => i && i.client) : [];
   if (!list.length) return "";
   const sum = (/** @type {string} */ f) => list.filter(i => i.formula === f && i.price).reduce((n, i) => n + cents(i.price), 0) / 100;
@@ -338,8 +338,9 @@ export function invitesText(invites) {
   if (sum("forfait") > 0) parts.push(count("forfait") > 1 ? `${eur(sum("forfait"))} de forfaits` : `${eur(sum("forfait"))} le forfait`);
   const seance = list.filter(i => i.formula === "seance" && i.price);
   if (seance.length) parts.push(seance.length === 1 ? `${eur(/** @type {number} */ (seance[0].price))}/séance` : "à la séance");
-  const names = list.map(i => i.client.firstName || "").filter(Boolean);
-  const who = names.length === list.length && names.length <= 3 ? ` à l'arrivée de ${joinFr(names)}` : list.length > 1 ? " à chaque arrivée" : " à l'arrivée";
+  const names = list.map(i => name(i.client)).filter(Boolean);
+  // Deux invités du même prénom sans nom de famille : « à l'arrivée de Lucas et Lucas » ne dit rien.
+  const who = names.length === list.length && names.length <= 3 && new Set(names).size === names.length ? ` à l'arrivée de ${joinFr(names)}` : list.length > 1 ? " à chaque arrivée" : " à l'arrivée";
   return `${plural(list.length, "invitation en attente", "invitations en attente")}${parts.length ? ` · ${joinFr(parts)}` : ""}, ${list.length > 1 ? "comptées" : "comptée"}${who}`;
 }
 

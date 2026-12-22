@@ -300,8 +300,11 @@ function walk(client, program, days, rules, today, overrides) {
   const fixed = sc.mode === "fixe"; // aujourd'hui et après
   /** Jour prévu par le planning. @param {number} d */
   const inPlan = d => { const s = scAt(d); return s.mode === "fixe" && s.days.includes(wdn(d)); };
+  // Une séance déplacée quelque part ? Presque jamais : sans ça, les déplacements ne se cherchent pas jour par jour.
+  let anyMove = false;
+  for (const k in days) { const x = days[k]; if (x && (x.moveIn || x.moveOut)) { anyMove = true; break; } }
   /** Déplacement du jour d (rythme fixe seulement, voir `moveAt`). @param {number} d */
-  const moved = d => (fixedAt(d) ? moveAt(days, kn(d), today) : null);
+  const moved = d => (anyMove && fixedAt(d) ? moveAt(days, kn(d), today) : null);
   /** Jour d'entraînement, séances déplacées comprises. @param {number} d */
   const isTrain = d => { const m = moved(d); return m ? m.kind === "in" : inPlan(d); };
   const perWeek = sc.mode === "souple" ? sc.perWeek : 0;
@@ -365,7 +368,7 @@ function walk(client, program, days, rules, today, overrides) {
   const pairIn = new Map();
   /** Séances gardées entre un départ et une arrivée manquée plus loin. @type {{from:number, to:number, sid:string}[]} */
   const holds = [];
-  if ((fixed || rhythms.length) && n) {
+  if (anyMove && (fixed || rhythms.length) && n) {
     for (const k in days) {
       if (!isKey(k)) continue;
       const f = dn(k);

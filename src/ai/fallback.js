@@ -712,6 +712,8 @@ export function autoSummary(metrics, answers, firstName) {
     if (planned > 0 && done === 0) s1 = planned === 1 ? `${who} n'a pas fait la séance prévue cette semaine.` : `${who} n'a fait aucune des ${planned} séances prévues cette semaine.`;
     else if (planned > 0) s1 = `${who} a fait ${done} ${done > 1 ? "séances" : "séance"} sur ${planned} ${planned > 1 ? "prévues" : "prévue"}${missed ? `, avec ${plural(missed, "séance manquée", "séances manquées")}` : ""}.`;
     else if (done > 0) s1 = `${who} a fait ${plural(done, "séance")} cette semaine, sans séance prévue.`;
+    else if (int(m.waiting) > 0) s1 = `${who} n'a pas encore commencé son programme (${plural(int(m.waiting), "séance prévue", "séances prévues")} cette semaine).`;
+    else if (Array.isArray(m.unnoted) && m.unnoted.length) s1 = `${who}${NB}: ${plural(m.unnoted.length, "séance en présentiel pas notée", "séances en présentiel pas notées")} cette semaine.`;
     else s1 = `${who} n'avait pas de séance prévue cette semaine.`;
 
     const p2 = [];

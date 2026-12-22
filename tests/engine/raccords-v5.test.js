@@ -264,3 +264,45 @@ test("élève dont l'app est sur un autre téléphone : chaque phrase dit ce qui
   // Fiche muette : à distance, sans rien de noté ici. En présentiel, c'est le coach qui note : la fiche reste entière.
   assert.deepEqual(w.clients.map((/** @type {any} */ c) => farAway(w, c)), [true, true, false, false]);
 });
+
+test("nouveau programme pas commencé : le bilan dit « n'a pas encore commencé », comme la fiche et la file, jamais « 4 séances pas faites »", async () => {
+  const { aiMetrics } = await import("../../src/views/coach/queue-ai.js"), { checkinKpis } = await import("../../src/views/coach/checkin-step.js");
+  const now = T(D(14), 9);
+  /** @param {any} schedule */
+  const life = schedule => {
+    const t0 = T(MON, 8);
+    /** @type {World} */
+    let w = { v: 1, ns: "test", createdAt: t0, coach: demoCoach(), clients: [], programs: [], days: {}, messages: [], checkins: [], decisions: [], cards: {}, me: { clientId: null } };
+    w = E.addClient(w, { firstName: "Sam", level: "complet", format: "distance", timezone: TZ, id: "sam", templateId: "tpl-fullbody-debutant" }, t0);
+    w = E.acceptInvite(w, { code: S(w).invite?.code }, t0);
+    w = { ...w, programs: w.programs.map(p => (p.id === S(w).programId ? { ...p, schedule } : p)) };
+    for (let k = 1; k <= 14; k++) w = E.syncWorld(w, T(D(k), 7));
+    return w;
+  };
+  for (const sc of [{ mode: "fixe", days: [1, 3, 5] }, { mode: "souple", perWeek: 3 }]) {
+    const w = life(sc), chk = w.checkins.filter(k => k.clientId === "sam" && k.status === "a_valider").sort((a, b) => (a.week < b.week ? 1 : -1))[0];
+    assert.ok(chk, `bilan (${sc.mode})`);
+    const f = E.freshCheckin(w, chk, now), text = String(f.summary?.text || "").replace(/ /g, " ");
+    assert.match(text, /^Sam n'a pas encore commencé son programme : 3 séances prévues cette semaine\./, sc.mode);
+    assert.doesNotMatch(text, /pas faites?|0 séance/);
+    assert.deepEqual([f.metrics.planned, f.metrics.missed.length, f.metrics.waiting], [0, 0, 3]);
+    assert.equal(E.sessionsSaid(f.metrics), "programme pas commencé");
+    assert.equal(checkinKpis(f.metrics, S(w))[0].sub, "programme pas commencé, 3 séances prévues");
+    assert.ok(!("waiting" in aiMetrics(f.metrics)), "le relais ne connaît pas ce champ");
+    const reply = E.draftFor(w, { type: "bilan", clientId: "sam", ref: { checkinId: chk.id } }, now);
+    assert.doesNotMatch(reply, /séance manquée|séance de moins/, reply);
+  }
+});
+
+test("deux Julie : la propagation, « Assigner » et Activité les distinguent, comme la file", async () => {
+  const { someNames, assignChecks } = await import("../../src/views/coach/assign.js"), { invitesText, heldText } = await import("../../src/views/coach/activity-data.js");
+  const c = (/** @type {string} */ id, /** @type {string} */ lastName) => /** @type {any} */ ({ id, firstName: "Julie", lastName, status: "actif", level: "essentiel", health: { answers: {}, flagged: false, zones: [{ zone: "genou" }] }, consent: {} });
+  const w = /** @type {any} */ ({ v: 1, createdAt: 0, clients: [c("a", "Moreau"), c("b", "Martin")], programs: [], days: {}, cards: {}, decisions: [] });
+  assert.equal(someNames(w.clients, w), "Julie Mo. et Julie Ma.");
+  const z = assignChecks(w, /** @type {any} */ ({ id: "t", level: "essentiel", sessions: [] }), w.clients).find(x => x.id === "zones");
+  assert.equal(z?.title, "Zones à ménager : Julie Mo. (genou) et Julie Ma. (genou)");
+  const inv = w.clients.map((/** @type {any} */ x) => ({ client: x, formula: "mensuel", price: 100 })), name = (/** @type {any} */ x) => E.shownName(w, x);
+  assert.match(invitesText(inv, name), /comptées à l'arrivée de Julie Mo\. et Julie Ma\.$/);
+  assert.match(invitesText(inv), /comptées à chaque arrivée$/, "sans nom de famille : jamais « Julie et Julie »");
+  assert.match(heldText(w.clients.map((/** @type {any} */ x) => ({ client: { ...x, status: "en_pause" }, date: "2026-12-28", amount: 15000 })), MON, name), /Julie Mo\. \(.*\) et Julie Ma\. \(/);
+});
