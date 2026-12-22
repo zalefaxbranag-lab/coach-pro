@@ -491,7 +491,7 @@ export function StopScreen({ kind, where = "seance", mistake, onClose }) {
     if (ok) onClose(); else setStep("failed");
   };
   return html`<div class="stop" role="alertdialog" aria-modal="true" aria-labelledby="stop-t" aria-describedby="stop-d" tabindex="-1" ref=${ref} onClickCapture=${guard}>
-    <${Icon} name="shield-alert" size=${44} />
+    ${!(mistake && mistake.me) && html`<${Icon} name="shield-alert" size=${44} />`}
     <h1 class="h1" id="stop-t">${c.title}</h1>
     <p id="stop-d">${c.lead}</p>
     <p class="strong">${c.line}</p>
@@ -506,7 +506,7 @@ export function StopScreen({ kind, where = "seance", mistake, onClose }) {
       ? html`<div class="stop-mistake" role="group" aria-labelledby="stop-me">
           <p class="strong" id="stop-me">${mistake.me.question}</p>
           ${mistake.me.note && html`<p class="small">${mistake.me.note}</p>`}
-          <div class="stop-mistake-row">
+          <div class="stop-mistake-row me">
             <button type="button" class="btn stop-yes" onClick=${() => { mistake.me?.onYes(); onClose(); }}>${mistake.me.yes}</button>
             <button type="button" class="btn ghost" onClick=${onClose}>${mistake.me.no}</button>
           </div>
