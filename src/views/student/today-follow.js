@@ -351,7 +351,7 @@ export function realReturn(w, me, ag, today, away) {
  * @param {string} first @param {boolean} started une séance a déjà été faite, même en partie @param {boolean} [soft]
  */
 export function welcomeWords(first, started, soft = false) {
-  return { head: `Content de te revoir, ${first}.`, body: started ? "Pas de rattrapage : on reprend simplement." : `Rien n'est en retard : on commence ${soft ? "en douceur" : "simplement"}.` };
+  return { head: `Bon retour, ${first}.`, body: started ? "Pas de rattrapage : on reprend simplement." : `Rien n'est en retard : on commence ${soft ? "en douceur" : "simplement"}.` };
 }
 
 /** Retour après deux jours ou plus sans rien : un mot d'accueil, sans rattrapage. @param {{ me: Client, started: boolean, soft?: boolean }} p */

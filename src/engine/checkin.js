@@ -335,7 +335,9 @@ function withUnsaid(w, c, program, m, wk, now) {
   const days = daysOf(w, c.id), missed = m.missed || [], unnoted = unsaidDays(w, c, missed), left = unnoted.length ? missed.filter(d => !unnoted.includes(d)) : missed;
   const today = todayOf(c, now), begun = plannedIn(c, program, days, wk.from, wk.to, today, { begun: true });
   const waiting = Math.max(0, m.planned - begun.planned), rest = waiting ? left.filter(d => begun.missed.includes(d)) : left;
-  const all = weekTally(c, program, days, wk.from, today), ahead = all.ahead || 0;
+  // Semaine finie : le compte de la semaine (`weekTally`) est celui qu'on vient de faire.
+  /** @type {{ planned:number, ahead?:number }} */
+  const all = kn(dn(wk.from) + 6) < today ? begun : weekTally(c, program, days, wk.from, today), ahead = all.ahead || 0;
   if (!unnoted.length && !waiting && !ahead && all.planned === m.planned) return m;
   const planned = unnoted.length ? Math.max(m.done || 0, all.planned - unnoted.length) : all.planned, due = planned - ahead;
   return { ...m, planned, adherence: due > 0 ? roundTo(Math.min(1, (m.done || 0) / due), 3) : 1, missed: rest, ...(unnoted.length ? { unnoted } : {}), ...(waiting ? { waiting } : {}), ...(ahead ? { ahead } : {}) };

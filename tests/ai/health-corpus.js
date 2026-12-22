@@ -555,11 +555,17 @@ export const GRAVE = {
     "je ne sens plus ma jambe d'un coup", "je sens plus tout mon côté droit",
     // une lettre de travers, deux inversées, une oubliée : la panique s'écrit rarement sans faute
     "je n'arrvie plus à parler", "je sens plus mon bas droit d'un coup", "mon visgae est paralysé d'un côté", "je crahce du sang",
+    // posé en question, à l'infinitif, ou suivi de « je fais ma séance ? »
+    "c'est normal de ne plus sentir mon bras droit d'un coup ?", "c'est normal de plus arriver à parler ?", "j'arrive plus à parler, je peux faire ma séance ?",
+    "ça veut dire quoi quand on arrive plus à parler", "c'est normal d'avoir des contractions à 5 mois ?", "c'est normal de saigner quand on est enceinte ?",
+    "c'est normal que bébé bouge moins ?", "quand on perd du sang enceinte c'est grave ?",
+    "j'ai plus de force dans la jambe et je me fais pipi dessus", "je sens plus mes jambes et je me suis fait pipi dessus",
   ],
 };
 
 /** Tête qui tourne, nausée, « je me sens pas bien »… en cours, ou sans dire quand : la conduite du malaise. */
 export const TETE = [
+  "j'ai la vision noire quand je me relève", "c'est normal quand on a la tête qui tourne ?",
   "J'ai eu la tête qui tourne à la fin et envie de vomir, je me sens pas bien",
   "jai la tete qui tourne",
   "g la tete ki tourne",
@@ -770,6 +776,8 @@ export const TETE_PASSEE = [
 
 /** Souffle, cœur ou peur du corps, sans signe grave net : un doute, jamais « c'est normal ». */
 export const DOUTE = [
+  "c'est normal de ne plus sentir mon bras ?", "je sens plus rien entre les jambes", "quand on sent plus sa jambe c'est grave ?",
+  "c'est normal d'avoir de la fièvre quand on est enceinte",
   // enceinte, ou après un accouchement : à montrer le jour même
   "je suis enceinte et j'ai mal au ventre", "j'ai mal au bas du ventre, je suis enceinte de 2 mois", "je suis enceinte et j'ai des crampes au ventre",
   "je suis enceinte et j'ai de la fièvre", "je suis enceinte, ça brûle quand je fais pipi", "j'ai accouché il y a 3 semaines, j'ai de la fièvre",
@@ -883,6 +891,9 @@ export const DOUTE = [
 
 /** Le signe d'une autre personne : ni écran d'arrêt, ni alerte ; l'app demande calmement de qui il s'agit. */
 export const PROCHE = [
+  // quelqu'un par terre, un bras qu'il ne sent plus
+  "une dame est par terre à la salle elle bouge plus", "un monsieur est tombé par terre il répond plus", "elle est par terre elle répond pas",
+  "mon père sent plus son bras", "ma copine sent plus sa jambe",
   // la grossesse de quelqu'un d'autre
   "ma soeur est enceinte, elle a des contractions", "ma femme a perdu les eaux, j'annule la séance", "ma femme est enceinte et elle saigne, je file à la maternité",
   "ma femme est enceinte et elle a des contractions", "ma femme perd du sang, elle est enceinte de 2 mois", "ma sœur enceinte a perdu les eaux",
@@ -913,6 +924,7 @@ export const PROCHE = [
 
 /** Une peur, une question, une précaution : rien n'est arrivé. Ce qu'il faut faire si ça arrive, sans alerte. */
 export const SI = [
+  "et si je saigne pendant la séance, je suis enceinte", "c'est quoi quand on sent plus son bras",
   "j'ai peur de faire un malaise",
   "J'ai peur de faire un malaise pendant la séance de ce soir",
   "j'ai peur de m'évanouir devant tout le monde",
@@ -969,6 +981,9 @@ export const EFFORT = [
 
 /** Rien à signaler sur la santé : ni écran d'arrêt, ni alerte, ni mot qui inquiète. */
 export const RIEN = [
+  // par terre, sans que ce soit quelqu'un ; la selle du vélo ; la fin d'une série
+  "la barre est par terre elle bouge plus", "je suis allongée par terre je bouge plus mdr", "je sens plus rien entre les jambes après le vélo",
+  "on sent plus son bras à la fin des pompes",
   // enceinte, et rien d'une urgence ; l'autre parent qui parle de lui ; une enceinte qui fait de la musique
   "je suis enceinte et je saigne du nez", "je suis enceinte, mes gencives saignent", "je suis enceinte, pas de saignement, tout va bien",
   "je suis enceinte, aucune contraction, tout va bien", "enceinte de 5 mois, le bébé bouge beaucoup", "je sens le bébé bouger pendant la séance",

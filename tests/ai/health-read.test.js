@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as S from "../../src/ai/safety.js";
 import * as C from "./health-corpus.js";
-import { healthRead, noteRead, painIn, plainText, careSaid, mustCare, isAlarm, worstOf, worstRead, stopFor, MOTHER_DO } from "../../src/ai/health-read.js";
+import { healthRead, noteRead, painIn, plainText, careSaid, mustCare, isAlarm, worstOf, worstRead, stopFor, IF_MOTHER, MOTHER_DO, OTHER_DO } from "../../src/ai/health-read.js";
 import { painsGone, splitText } from "../../src/ai/pains.js";
 import { localAnswer } from "../../src/ai/fallback.js";
 
@@ -53,6 +53,17 @@ test("le corpus lu par le relais : les mêmes réponses", { skip }, () => {
 test("l'écran d'arrêt et l'alerte : seulement pour un signe grave de l'élève, jamais pour le reste", () => {
   for (const [kind, list] of Object.entries(C.GRAVE)) for (const t of list) assert.deepEqual(S.detectDanger(t), { kind }, t);
   for (const t of [...C.TETE, ...C.TETE_PASSEE, ...C.DOUTE, ...C.PROCHE, ...C.SI, ...C.EFFORT, ...C.RIEN]) assert.equal(S.detectDanger(t), null, t);
+});
+
+/** Ce qu'une élève qui a peur ajoute autour du signe. @type {((t: string) => string)[]} */
+const ASKED = [t => `est-ce que c'est grave si ${t} ?`, t => `c'est normal que ${t}`, t => `${t}, c'est normal ?`, t => `ça veut dire quoi quand ${t} ?`, t => `${t}, je fais quoi ?`,
+  t => `${t}, je peux faire ma séance ?`, t => `je peux m'entraîner quand même si ${t} ?`, t => `bonjour, ${t}, c'est à cause du sport ?`];
+test("un signe grave posé en question reste un signe grave (« …, je peux faire ma séance ? ») ; une phrase sans danger n'en devient pas un", () => {
+  for (const ask of ASKED) for (const t of GRAVE) {
+    const s = S.readSigns(ask(t));
+    assert.ok(s && s.level === "grave" && s.about === "moi", `${ask(t)} → ${JSON.stringify(s)}`);
+  }
+  for (const ask of [ASKED[0], ASKED[2], ASKED[5]]) for (const t of [...C.RIEN, ...C.DOUTE]) assert.equal(S.detectDanger(ask(t)), null, ask(t));
 });
 
 test("healthRead : une lecture pour chaque liste ; ce qui n'est pas un signe n'alerte ni n'inquiète", () => {
@@ -226,6 +237,14 @@ test("une grossesse déjà connue : « je saigne depuis ce matin » suffit ; san
     assert.equal(careSaid(r)?.text, MOTHER_DO, t);
   }
   for (const t of C.ENCEINTE.rien) assert.ok(!isAlarm(healthRead(t, true)), `${t} → ${JSON.stringify(healthRead(t, true))}`);
+});
+
+test("« et si je saigne pendant la séance, je suis enceinte » : la maternité ; quelqu'un par terre : le 15, et l'accueil de la salle", () => {
+  assert.equal(careSaid(healthRead("et si je saigne pendant la séance, je suis enceinte"))?.text, IF_MOTHER);
+  assert.match(IF_MOTHER, /maternité tout de suite.* le 15/);
+  const down = localAnswer("une dame est par terre à la salle elle bouge plus", { coachFirstName: "Léa" });
+  assert.ok(down.care && !down.danger && down.reply === OTHER_DO, JSON.stringify(down));
+  assert.match(OTHER_DO, /appelle le 15\..*défibrillateur/);
 });
 
 test("la grossesse n'enlève jamais un signe : le cœur, la poitrine, les idées noires gardent leur écran", () => {

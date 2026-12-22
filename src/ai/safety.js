@@ -1030,6 +1030,8 @@ function weigh(rule, level, t, at, end) {
   if (rule === "vessie" || rule === "dessus" || rule === "fuite") {
     if (c.back.test(t.flat)) return level;
     if (rule === "fuite" || c.leak.test(t.flat)) return null;
+    // Avec une jambe sans force ou qu'on ne sent plus : le 15, même sans mal de dos.
+    if (/\b(?:(?:plus|pas|perdu|perds) (?:de |la |toute )?(?:force|sensations?) (?:dans|de|du) (?:(?:la|les|ma|mes|une|l) )?(?:deux )?(?:jambes?|pieds?|cuisses?)|sens plus (?:(?:la|les|ma|mes) )?(?:jambes?|pieds?|cuisses?|fesses)|(?:jambes?|pieds?|fesses) (?:\w+ ){0,2}?(?:engourdi\w*|insensibles?|paralys\w*|lach\w*))\b/.test(t.flat)) return level;
     return rule === "dessus" || c.since.test(t.flat) || /\b(?:brul\w*|fievre)\b/.test(t.flat) ? "doute" : null;
   }
   if (rule === "membre") {

@@ -21,7 +21,7 @@ import { pregnancyRead } from "./pregnancy-read.js";
  * `mother` : enceinte, ou après un accouchement : la maternité d'abord.
  * @typedef {{ kind: 'danger', danger: DangerKind, past?: true, before?: true, mother?: true }
  *   |{ kind: 'alerte', malaise: boolean, of?: DangerKind, past?: true, before?: true, mother?: true }
- *   |{ kind: 'si', danger: DangerKind, effort?: true }|{ kind: 'gene', zone: string|null }
+ *   |{ kind: 'si', danger: DangerKind, effort?: true, mother?: true }|{ kind: 'gene', zone: string|null }
  *   |{ kind: 'proche', danger: DangerKind, grief?: true }|{ kind: 'peur' }|{ kind: 'larmes', mother?: true }} HealthRead
  */
 

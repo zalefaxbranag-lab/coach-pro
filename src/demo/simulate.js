@@ -517,15 +517,21 @@ function liveClient(p, ctx) {
         const goal = tg ? tg.kcal : 2200, aim = goal * (1.015 + (budget / goal - 0.97) * 0.7), last = slots.length - 1;
         const fixed = slots.reduce((a, [m], i) => a + (i === 0 || (i > 2 && i < last) ? m[2] : 0), 0);
         const noons = plates.midi.map(d => again(d, 0)), nights = plates.soir.map(d => again(d, 1)), snacks = last > 2 ? bank.collation : [null];
-        let best = Infinity, noon = "", night = "";
-        plates.midi.forEach(([midi, a], i) => plates.soir.forEach(([soir, b], j) => {
-          const same = noons[i] + nights[j] + (a === b ? 80 : 0);
-          for (const col of snacks) {
-            const off = fixed + midi[2] + soir[2] + (col ? col[2] : 0) - aim, cost = (off < 0 ? -off * 1.5 : off) + same;
-            if (cost < best) { best = cost; noon = a; night = b; slots[1][0] = midi; slots[2][0] = soir; if (col) slots[last][0] = col; }
+        // Toutes les journées possibles, chaque jour de chaque élève : des boucles simples, c'est ce qui coûte ici.
+        const N = plates.midi, S = plates.soir;
+        let best = Infinity, x = 0, y = 0, z = 0;
+        for (let i = 0; i < N.length; i++) for (let j = 0; j < S.length; j++) {
+          const same = noons[i] + nights[j] + (N[i][1] === S[j][1] ? 80 : 0), base = fixed + N[i][0][2] + S[j][0][2] - aim;
+          if (same >= best) continue;
+          for (let k = 0; k < snacks.length; k++) {
+            const col = snacks[k], off = base + (col ? col[2] : 0), cost = (off < 0 ? -off * 1.5 : off) + same;
+            if (cost < best) { best = cost; x = i; y = j; z = k; }
           }
-        }));
-        ate.unshift([noon, night]);
+        }
+        slots[1][0] = N[x][0]; slots[2][0] = S[y][0];
+        const col = snacks[z];
+        if (col) slots[last][0] = col;
+        ate.unshift([N[x][1], S[y][1]]);
         slots.sort((a, b) => a[1] - b[1]);
       } else {
         const times = /** @type {["matin"|"midi"|"collation"|"soir", number][]} */ ([["matin", 7 * 60 + 50 + rd.int(0, 45)], ["midi", 12 * 60 + 15 + rd.int(0, 60)], ["soir", 19 * 60 + 50 + rd.int(0, 70)]]);
