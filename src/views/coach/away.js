@@ -5,7 +5,7 @@
    ou SMS, déjà écrit. */
 import { html } from "../../lib/html.js";
 import { haptic } from "../../lib/haptics.js";
-import { joinFr } from "../../lib/format.js";
+import { cap, joinFr } from "../../lib/format.js";
 import { clientOf, daysOf, deNom, sessionsUnseen, shownName, studentAway } from "../../engine/index.js";
 import { Button } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
@@ -28,6 +28,12 @@ export const willRead = (w, c, said, first) => (studentAway(w, c) ? `En démo, r
  */
 export const farAway = (w, c) => sessionsUnseen(w, c) && c.format === "distance"
   && !Object.values(daysOf(w, c.id)).some(d => !!d && Array.isArray(d.sessions) && d.sessions.length > 0);
+
+/**
+ * Ce qu'une fiche ne sait pas du jour (suivi en présentiel ou hybride) : « Forme, poids et repas : sur son téléphone. En démo,
+ * rien n'en arrive ici. » Jamais « rien noté ». @param {string[]} parts
+ */
+export const phoneLine = parts => (parts.length ? `${cap(joinFr(parts))} : sur son téléphone. En démo, rien n'en arrive ici.` : "");
 
 /** « le téléphone de Lucas », « les téléphones de Lucas et Zoé ». @param {string[]} names */
 const phonesOf = names => (names.length === 1 ? `le téléphone ${deNom(names[0])}` : `les téléphones de ${joinFr(names)}`);

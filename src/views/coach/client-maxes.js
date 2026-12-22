@@ -15,6 +15,7 @@ import { kg as kgText, num } from "../../lib/format.js";
 import { dayKey, fmtShort } from "../../lib/dates.js";
 import { NumField } from "./editor-fields.js";
 import { deNom } from "./programs-bits.js";
+import { awayTail } from "./away.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -61,7 +62,7 @@ export function MaxSheet({ onClose, clientId, programs }) {
     onClose();
     if (!token) return;
     haptic("success");
-    toast(`Max ${deNom(first)} enregistrés. Ses charges suivent dès sa prochaine séance.`, { tone: "ok", undo: () => store.revert(token) });
+    toast(`Max ${deNom(first)} enregistrés. ${E.sessionsUnseen(token, E.clientOf(token, clientId)) ? awayTail(token, [clientId]) : "Ses charges suivent dès sa prochaine séance."}`, { tone: "ok", undo: () => store.revert(token) });
   };
   return html`<${Sheet} open=${true} onClose=${onClose} title=${`Max ${deNom(first)}`}
     footer=${html`<${Button} kind="primary" block disabled=${!changed.length} onClick=${save}>Enregistrer<//>`}>

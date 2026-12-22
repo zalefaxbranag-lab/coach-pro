@@ -147,7 +147,7 @@ export function clientDossier(w, clientId, now) {
   if (consent.forme !== false) {
     const forms = keys.filter(k => days[k].readiness).map(k => {
       const r = /** @type {any} */ (days[k].readiness);
-      const bits = [Number.isFinite(r.sleepH) ? `sommeil ${String(r.sleepH).replace(".", ",")} h` : "", r.energy ? `énergie ${["", "basse", "moyenne", "bonne"][r.energy] || ""}` : "",
+      const bits = [r.sleep ? `nuit ${["", "mauvaise", "correcte", "bonne"][r.sleep] || ""}` : "", Number.isFinite(r.sleepH) ? `sommeil ${String(r.sleepH).replace(".", ",")} h` : "", r.energy ? `énergie ${["", "basse", "moyenne", "bonne"][r.energy] || ""}` : "",
         ...painListOf(r).map(p => `gêne ${p.score}/10 (${zoneLabel(p.zone).toLowerCase()})`)].filter(Boolean); // une par zone (VE-04)
       return bits.length ? `${frDate(k)} : ${bits.join(", ")}` : "";
     }).filter(Boolean);

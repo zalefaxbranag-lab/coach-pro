@@ -434,7 +434,7 @@ function EditView({ base, saved }) {
     const token = store.update("Changements du modèle repris", x => E.propagateTemplate(x, { templateId: /** @type {string} */ (saved.templateId), clientIds: [client.id], programIds: [id], take: copyTake }, now));
     setShowChanges(false);
     setCopyTake({});
-    if (token) { haptic("success"); toast(`Programme ${deNom(who)} mis à jour.`, { tone: "ok", undo: () => store.revert(token) }); }
+    if (token) { haptic("success"); toast([`Programme ${deNom(who)} mis à jour.`, awayTail(token, [client.id])].filter(Boolean).join(" "), { tone: "ok", undo: () => store.revert(token) }); }
   };
   const duplicate = () => {
     setMenu(false);

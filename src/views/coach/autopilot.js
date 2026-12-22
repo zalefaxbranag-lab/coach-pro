@@ -8,7 +8,7 @@ import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { dayKey, mondayOf, addDays, tsAt, fmtDayRel, fmtLong, fmtDuration, fmtTime } from "../../lib/dates.js";
 import { cap, pluralWord, joinFr } from "../../lib/format.js";
-import { autopilot, clientOf, coachWhy, coachTzOf, undoDecision, approveDecision, refuseDecision, canUndo, todayOf, openProposals, decisionTitle } from "../../engine/index.js";
+import { autopilot, clientOf, coachDecision, coachTzOf, undoDecision, approveDecision, refuseDecision, canUndo, todayOf, openProposals, decisionTitle } from "../../engine/index.js";
 import { TopBar, Segmented, Avatar, Status, Empty, Button } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useToast } from "../../ui/screen.js";
@@ -218,7 +218,7 @@ export function AutopilotView({ base }) {
   const pendingSec = toApprove.length > 0 && html`<section class="ca-sec2" aria-labelledby="ca-gere-a">
     <h2 class="ca-sec2-h" id="ca-gere-a">À approuver <span class="muted tnum">(${toApprove.length})</span></h2>
     <div class="stack" style="--gap:10px">
-      ${toApprove.map(d => { const c = clientOf(w, d.clientId); return html`<article key=${d.id} class="card pad ca-dec">
+      ${toApprove.map(x => { const c = clientOf(w, x.clientId), d = coachDecision(w, x); return html`<article key=${d.id} class="card pad ca-dec">
         <div class="ca-dec-head">
           <${Avatar} person=${c} size="s" />
           <span class="grow stack" style="--gap:0">
@@ -227,7 +227,7 @@ export function AutopilotView({ base }) {
           </span>
           <span class="tile" aria-hidden="true"><${Icon} name=${decIcon(d.kind)} /></span>
         </div>
-        <p class="small sub wrap-any">${asSeenBy(coachWhy(c, d), firstNameOf(w, d.clientId))}</p>
+        <p class="small sub wrap-any">${asSeenBy(d.why, firstNameOf(w, d.clientId))}</p>
         ${d.rule && html`<p class="ca-rule"><${Icon} name="sliders-horizontal" /><span>${d.rule}</span></p>`}
         <div class="ca-prop-acts">
           <button type="button" class="btn primary ca-act" onClick=${() => decide(d, true)}><${Icon} name="check" />Approuver</button>
@@ -263,8 +263,8 @@ export function AutopilotView({ base }) {
                   </div>
                 </li>`;
               }
-              const d = e.d;
-              if (!d) return null;
+              if (!e.d) return null;
+              const d = coachDecision(w, e.d); // seulement ce que l'élève partage (VE-10, RE-02)
               const c = clientOf(w, d.clientId);
               const st = /** @type {any} */ (STATUS)[d.status] || STATUS.appliquee;
               return html`<li key=${d.id} class=${`ca-decrow${d.status === "annulee" ? " off" : ""}`}>
@@ -275,7 +275,7 @@ export function AutopilotView({ base }) {
                     <span class="xs muted tnum">${fmtTime(d.at, tz)}</span>
                   </div>
                   <span class="ca-dec-title">${decisionTitle(d)}</span>
-                  <span class="small sub clamp2 wrap-any">${asSeenBy(coachWhy(c, d), firstNameOf(w, d.clientId))}</span>
+                  <span class="small sub clamp2 wrap-any">${asSeenBy(d.why, firstNameOf(w, d.clientId))}</span>
                   ${d.rule && html`<span class="ca-rule"><${Icon} name="sliders-horizontal" /><span>${d.rule}</span></span>`}
                   <div class="ca-decrow-foot">
                     <${Status} tone=${st.tone} icon=${st.icon} label=${st.label} />

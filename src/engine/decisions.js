@@ -24,7 +24,7 @@ import { rulesOf, clientOf, daysOf, programFor, tzOf, at, shift, isNum, sessionO
 import { SeanceNom, laSeance, jourTxt, kgTxt, low } from "./words.js";
 import { arr, addDecision, addMessage, decisionOf, patchDecision } from "./ops.js";
 import { coachTargetsOf } from "./nutrition.js";
-import { coachWhy, coachSees } from "./shared.js";
+import { coachDecision, coachSees } from "./shared.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Decision} Decision */
@@ -138,6 +138,11 @@ export function syncAgendaDecisions(world, clientId, now) {
 
 /** Hausse proposée, encore sans réponse ? @param {Decision} d */
 const isOpenRaise = d => !!d && d.status === "proposee" && d.family === "progression";
+/**
+ * Série d'une séance notée par le coach, faite avec un autre exercice que celui de sa ligne (remplacé ce jour-là, RE-15) : elle
+ * ne dit rien de celui-ci. @param {SessionLog} log @param {import("../lib/types.js").SetLog} s @param {unknown} exerciseId
+ */
+const otherExercise = (log, s, exerciseId) => log.by === "coach" && !!s.exerciseId && !!exerciseId && s.exerciseId !== exerciseId;
 
 /**
  * Hausses restées sans réponse et devenues sans objet (C09) : l'exercice a été refait depuis (`log` : la proposition
@@ -147,8 +152,8 @@ const isOpenRaise = d => !!d && d.status === "proposee" && d.family === "progres
  */
 function closeRaises(world, clientId, log) {
   if (log.mode === "legere" || log.deload === true) return world;
-  const redone = new Set(setsOf(log).map(s => s.itemId));
-  const stale = (/** @type {Decision} */ d) => isOpenRaise(d) && d.clientId === clientId && !!d.data && redone.has(d.data.itemId) && d.data.logId !== log.id;
+  const sets = setsOf(log);
+  const stale = (/** @type {Decision} */ d) => isOpenRaise(d) && d.clientId === clientId && !!d.data && d.data.logId !== log.id && sets.some(s => s.itemId === d.data.itemId && !otherExercise(log, s, d.data.exerciseId));
   return arr(world.decisions).some(stale) ? { ...world, decisions: world.decisions.filter(d => !stale(d)) } : world;
 }
 
@@ -215,7 +220,7 @@ export function progressionDecisions(world, clientId, date, logId, now) {
   const elsewhere = new Set(arr((program || { sessions: [] }).sessions).filter(s => s.id !== session.id).flatMap(s => sessionItems(s).map(it => it.name)));
   let w = world;
   for (const it of sessionItems(session)) {
-    if (subbed.has(it.id) || !sets.some(s => s.itemId === it.id) || (kept && !kept.has(it.id))) continue;
+    if (subbed.has(it.id) || !sets.some(s => s.itemId === it.id && !otherExercise(log, s, it.exerciseId)) || (kept && !kept.has(it.id))) continue;
     const ex = getExercise(it.exerciseId);
     if (ex && painOn(day && day.readiness, ex.zones)) continue;
     const before = shift(date, 1);
@@ -512,7 +517,7 @@ export function canUndo(world, d, now, by = "eleve") {
 /**
  * Reçus des décisions des 7 derniers jours pour l'élève (les plus récents d'abord). `canUndo` : « Annuler » défait
  * vraiment quelque chose (voir `canUndo`) ; `opts.by` : qui regarde (`'eleve'` par défaut ; `'coach'` peut aussi
- * annuler une progression ou une stratégie validée).
+ * annuler une progression ou une stratégie validée, et ne lit que ce que l'élève partage : `coachDecision`, shared.js).
  * @param {World} world @param {string} clientId @param {number} now @param {{by?:'eleve'|'coach'}} [opts]
  * @returns {{decision:Decision, canUndo:boolean, text:string}[]}
  */
@@ -526,5 +531,5 @@ export function receiptsFor(world, clientId, now, opts = {}) {
     // cite un poids dont le partage a été coupé depuis.
     .filter(d => by !== "coach" || d.kind !== "journee_recalculee" || coachSees(clientOf(world, clientId), "nutrition"))
     .sort((a, b) => b.at - a.at)
-    .map(d => ({ decision: d, canUndo: canUndo(world, d, now, by), text: by === "coach" ? coachWhy(clientOf(world, clientId), d) : d.why }));
+    .map(d => { const x = by === "coach" ? coachDecision(world, d) : d; return { decision: x, canUndo: canUndo(world, d, now, by), text: x.why }; });
 }

@@ -141,7 +141,7 @@ function Fiche({ w, client, now, base }) {
   const state = stateOf(w, id, now);
   const live = !!sessionInProgress(w, id, now);
   const cycle = coachCycleView(w, id, now);
-  const notShared = notSharedText(client);
+  const notShared = away ? "" : notSharedText(client); // app sur un autre téléphone : ses choix de partage n'arrivent pas ici
   const paused = client.status === "en_pause" || client.status === "termine";
   // Invité qui n'a pas encore ouvert son lien (K11 : statut du moteur, sinon invitation sans arrivée ni saisie).
   const waiting = client.status !== "termine" && (state.label === "Invitation envoyée"

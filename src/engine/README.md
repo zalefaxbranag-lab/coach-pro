@@ -543,8 +543,22 @@ ou aucun destinataire actif, ou pas de coach → même monde. Un message `broadc
 - `consent.off[domaine]` : quand le partage a été coupé ; `consent.priv[domaine]` : périodes `[from, to)` gardées privées.
 - Redonner un partage : `E.privateCount(client, days, domaine, now)` dit combien de saisies ont été notées sans partage ; l'écran demande
   (`views/student/share-ask.js`), puis `setConsent({ …, value: true, past: "tout" })` ou sans `past` (seulement la suite).
-- Phrases : `E.coachWhy(client, decision)` au lieu de `decision.why` ; `receiptsFor(…, { by: "coach" })` le fait déjà ;
-  `E.freshCheckin(…)` pour tout bilan, validé ou non ; `E.coachNutrition(world, clientId, now)` pour ses repas du jour.
+- Phrases : `E.coachDecision(world, decision)` avant de montrer `why` ou `rule` d'une décision ; `receiptsFor(…, { by: "coach" })` le fait
+  déjà ; `E.freshCheckin(…)` pour tout bilan, validé ou non ; `E.coachNutrition(world, clientId, now)` pour ses repas du jour.
+- **Une gêne sous le seuil ne se devine pas par ce qu'elle change** (RE-02) : les séances sont toujours partagées, l'échange
+  d'exercices se lit donc, jamais la douleur, sa zone ni la raison si la forme de ce jour-là ne se lit pas (`E.formSeen`).
+  `E.coachSwap(world, client, jour, remplacement)` pour une ligne du plan ou de la séance en direct ; `E.coachEvent(client, message)`
+  pour un événement du fil (« Douleur au genou : en baisse (6/10 plus tôt aujourd'hui). », sans la nouvelle note). Au seuil ou au-dessus,
+  forte, ou alerte : rien ne change, c'est transmis. `tests/views/partage-v6.test.js` relit tous les textes du coach : à compléter
+  avec tout nouvel écran.
+
+### Sa journée, dite au coach (engine/coach-day.js)
+- `E.formOfDay(world, client, now)` → `{ lines, said }` : la forme telle qu'elle a été donnée, même à moitié (nuit, énergie, heures
+  seules), une ligne par douleur, puis « Pas dit : … ». Une douleur forte d'un jour d'avant sans nouvelles (`strongPending`, comme la
+  séance) passe en tête ; « Aucune douleur » seulement si l'élève l'a dit pour toutes (`pain: null`).
+- `E.modeSaid(world, client, plan)` : pourquoi la séance est adaptée, dans l'ordre où elle se décide (feu vert d'un médecin d'abord) ;
+  sans la raison quand elle n'est pas partagée.
+- `E.hiddenToday(world, client, jour)` : ce qui a été noté ce jour-là pendant une période restée privée : ni « noté », ni « rien noté ».
 
 ### Pas de baisse de calories (engine/care.js, VE-07 et VE-09)
 - `E.careOf(client, days, today, { seen })` → raison ou `null` : `grossesse` (questionnaire « oui » ou « je ne sais pas », ou dit dans un
@@ -777,6 +791,8 @@ En V1, rien ne passe d'un appareil à l'autre. `coachOnDevice(w)` : le coach re�
 chez un élève arrivé par un lien ? `studentAway(w, client)` : l'app de cet élève vit-elle ailleurs (lien parti, ou « a commencé »
 déclaré) ? Alors l'app du coach ne dit ni « envoyé », ni « n'a rien noté » : pas de silence (`silenceOf` → null), pas de bilan ni de
 reçu écrit à sa place (`syncWorld`), état « Sur son téléphone », et les vues proposent WhatsApp, SMS ou copier (`views/coach/away.js`).
+Santé, forme, pesées, repas : l'app ne dit pas « aucune douleur », « rien noté » ni « questionnaire pas rempli », elle dit que c'est sur
+son téléphone (RC-06) ; elle ne promet ni « son app s'adapte », ni « un message lui annonce ».
 `sessionsUnseen(w, client)` : la même chose pour les séances (en présentiel, le coach les note lui-même, il les voit donc).
 
 ### Le bilan d'un programme pas commencé

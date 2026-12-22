@@ -18,6 +18,8 @@ import { countRule, invitedHere, everyMonth, nextDueText, dueSub, takenText, mov
 import { usualPrice } from "./invite-data.js";
 import { useHold } from "./queue-data.js";
 import { useSheetEnd, MoneyOptions, MoneyRow, KeepRow, PlanRows, spillOn, Uncounted } from "./money-parts.js";
+import { studentAway } from "../../engine/index.js";
+import { willRead } from "./away.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -77,7 +79,7 @@ export function NutritionSection({ w, client, now }) {
     const token = store.update(`Nutrition ${deNom(first)}`, x => updateClient(x, { clientId: client.id, nutrition: m }, t));
     if (!token) { toast("Rien n'a changé.", { tone: "danger" }); return; }
     haptic("success");
-    toast(`Nutrition ${deNom(first)} : ${label(m)}. Son appli s'adapte tout de suite.`, { tone: "ok", undo: () => store.revert(token) });
+    toast(`Nutrition ${deNom(first)} : ${label(m)}. ${willRead(w, client, "Son appli s'adapte tout de suite.", first)}`, { tone: "ok", undo: () => store.revert(token) });
   };
   /** @param {{kcal:number, protein:number}|null} targets */
   const saveTargets = targets => {
@@ -86,13 +88,13 @@ export function NutritionSection({ w, client, now }) {
     if (!token) { toast("Cible hors limites : entre 800 et 8 000 kcal.", { tone: "danger", icon: "triangle-alert" }); return; }
     haptic("success");
     setEdit(false);
-    toast(targets ? `Cible ${deNom(first)} : ${num(targets.kcal, 0)} kcal par jour.` : `Cible ${deNom(first)} : calculée par l'app.`, { tone: "ok", undo: () => store.revert(token) });
+    toast(`Cible ${deNom(first)} : ${targets ? `${num(targets.kcal, 0)} kcal par jour` : "calculée par l'app"}. ${willRead(w, client, "", first)}`.trim(), { tone: "ok", undo: () => store.revert(token) });
   };
   const numbers = mode === "calories" || mode === "macros";
   const line = targetLine(nut, mode);
-  const shared = !client.consent || client.consent.nutrition !== false;
+  const shared = !client.consent || client.consent.nutrition !== false, away = studentAway(w, client);
   return html`<div class="card pad flat stack" style="--gap:12px">
-    <p class="small sub" style="margin:0">Ce ${queNom(first)} voit de ses repas dans son appli. Tu peux changer quand tu veux.</p>
+    <p class="small sub" style="margin:0">${away ? `En démo, ton choix reste ici : il ne change rien sur son téléphone, et les repas ${deNom(first)} n'arrivent pas ici.` : `Ce ${queNom(first)} voit de ses repas dans son appli. Tu peux changer quand tu veux.`}</p>
     <${Choices} label="Suivi nutrition" value=${mode} onChange=${setMode} cols=${2}
       options=${NUTRITION_CHOICES.map(c => ({ value: c.value, label: c.label, sub: c.sub, icon: c.icon }))} />
     ${numbers && !edit && html`<div class="ca-nut-target">
@@ -110,7 +112,7 @@ export function NutritionSection({ w, client, now }) {
         <button type="button" class="btn ghost ca-tap" onClick=${() => setEdit(false)}>Annuler</button>
       </div>
     </div>`}
-    ${!shared && mode !== "aucune" && html`<${Notice} icon="lock">${first} ne partage pas ses repas avec toi : son appli les suit, tu ne vois pas ses saisies.<//>`}
+    ${!shared && !away && mode !== "aucune" && html`<${Notice} icon="lock">${first} ne partage pas ses repas avec toi : son appli les suit, tu ne vois pas ses saisies.<//>`}
   </div>`;
 }
 

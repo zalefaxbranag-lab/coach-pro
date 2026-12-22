@@ -19,12 +19,13 @@ const MISSED_LBL = { decaler: "décaler", sauter: "sauter", rattraper_weekend: "
 
 /**
  * Phrases de la carte (exportées pour les tests) : ce que chaque règle fait pour cet élève, et d'où elle vient.
- * @param {CoachRules} r règles de l'élève @param {CoachRules} base règles du coach @param {string} first
+ * `away` : son app est sur un autre téléphone, aucune carte ne peut arriver (RC-06).
+ * @param {CoachRules} r règles de l'élève @param {CoachRules} base règles du coach @param {string} first @param {boolean} [away]
  */
-export function clientRuleTexts(r, base, first) {
+export function clientRuleTexts(r, base, first, away = false) {
   const mine = (/** @type {boolean} */ same, /** @type {string} */ txt) => (same ? "Comme tes règles." : `Pour ${first} seulement (tes règles : ${txt}).`);
   return {
-    pain: nb(`À partir de ${r.painThreshold}/10, sa séance passe en mode prudent, l'exercice qui sollicite la zone est remplacé, et tu reçois une carte Sécurité. ${mine(r.painThreshold === base.painThreshold, `${base.painThreshold}/10`)}`),
+    pain: nb(`À partir de ${r.painThreshold}/10, sa séance passe en mode prudent${away ? " et l'exercice qui sollicite la zone est remplacé. En démo, tu n'en reçois rien : prends de ses nouvelles." : ", l'exercice qui sollicite la zone est remplacé, et tu reçois une carte Sécurité."} ${mine(r.painThreshold === base.painThreshold, `${base.painThreshold}/10`)}`),
     auto: nb(`${r.autoProgression ? "Quand ta règle de progression est remplie, sa charge monte d'elle-même." : "Chaque hausse de charge t'est proposée dans « À traiter » : rien ne bouge sans ton accord."} ${mine(r.autoProgression === base.autoProgression, base.autoProgression ? "automatique" : "avec ton accord")}`),
     missed: nb(`Séance manquée : ${MISSED_LBL[r.missed]}. ${mine(r.missed === base.missed, MISSED_LBL[base.missed])}`),
   };
@@ -37,7 +38,7 @@ export function ClientRulesCard({ w, client }) {
   const base = E.rulesOf(w);
   const r = E.rulesOf(w, client.id);
   const own = !!client.rules && (r.painThreshold !== base.painThreshold || r.autoProgression !== base.autoProgression || r.missed !== base.missed);
-  const t = clientRuleTexts(r, base, first);
+  const t = clientRuleTexts(r, base, first, E.studentAway(w, client));
   /** @param {Record<string, any>|null} patch @param {string} msg */
   const change = (patch, msg) => {
     const now = Date.now();

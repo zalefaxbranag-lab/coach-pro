@@ -7,7 +7,7 @@ import { html, useMemo, useState } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { cap, clean, joinFr, kg as fmtKg, num } from "../../lib/format.js";
-import { addDays, dayName } from "../../lib/dates.js";
+import { dayName } from "../../lib/dates.js";
 import * as E from "../../engine/index.js";
 import { GOALS } from "../../domain/program.js";
 import { Button, Field, Input, Segmented, Select, Stepper } from "../../ui/components.js";
@@ -47,9 +47,22 @@ export const ficheForm = c => ({
   type: (c.goal && c.goal.type) || "remise_en_forme", phrase: (c.goal && c.goal.label) || "", kg: c.goal && typeof c.goal.targetKg === "number" ? c.goal.targetKg : null,
 });
 
+/** Le poids visé écrit, ou null (champ vide). @param {FicheForm} f */
+const goalKg = f => (typeof f.kg === "number" && Number.isFinite(f.kg) ? f.kg : null);
+
+/**
+ * Premier « + » (ou « − ») sur un poids visé vide : le dernier poids que l'élève partage, même s'il n'y a pas de pesée
+ * aujourd'hui, jamais sous le plus petit poids visé permis ; 70 kg sinon (rien ne se devine d'un poids pas partagé).
+ * @param {World} w @param {Client} c @param {number} now
+ */
+export function startKg(w, c, now) {
+  const last = E.lastWeighIn(E.coachDaysOf(w, c.id), E.todayOf(c, now));
+  return last ? Math.max(Math.round(last.kg), E.minTargetKg(c)) : 70;
+}
+
 /** Ce qui change vraiment, prêt pour `E.updateClient` ; null : rien à enregistrer. @param {Client} c @param {FicheForm} f */
 export function fichePatch(c, f) {
-  const was = ficheForm(c), first = clean(f.first, 40), last = clean(f.last, 60), phrase = clean(f.phrase, 120) || goalLabelOf(f.type);
+  const was = ficheForm(c), kg = goalKg(f), first = clean(f.first, 40), last = clean(f.last, 60), phrase = clean(f.phrase, 120) || goalLabelOf(f.type);
   /** @type {any} */
   const p = {};
   if (first && (first !== c.firstName || c.provisionalName)) p.firstName = first;
@@ -57,13 +70,13 @@ export function fichePatch(c, f) {
   if (f.format !== was.format) p.format = f.format;
   if (f.format === "hybride" && f.days.join() !== was.days.join()) p.coachDays = f.days.length ? f.days : null;
   if (f.level !== was.level) p.level = f.level;
-  if (f.type !== was.type || phrase !== was.phrase || f.kg !== was.kg) p.goal = { type: f.type, label: phrase, targetKg: f.kg };
+  if (f.type !== was.type || phrase !== was.phrase || kg !== was.kg) p.goal = { type: f.type, label: phrase, targetKg: kg };
   return Object.keys(p).length ? p : null;
 }
 
 /** Ce qui empêche d'enregistrer, champ par champ (vide : rien). @param {Client} c @param {FicheForm} f */
 export function ficheErrors(c, f) {
-  const min = E.minTargetKg(c), low = f.kg !== null && f.kg < min && f.kg !== (c.goal && c.goal.targetKg);
+  const min = E.minTargetKg(c), kg = goalKg(f), low = kg !== null && kg < min && kg !== (c.goal && c.goal.targetKg);
   return {
     first: clean(f.first, 40) || c.provisionalName ? "" : "Écris son prénom.",
     days: f.format === "hybride" && !f.days.length && c.format !== "hybride" ? "Choisis au moins un jour avec toi." : "",
@@ -157,11 +170,7 @@ export function EditSheet({ w: live, client: c0, now, waiting, onClose }) {
     const mine = clean(f.phrase, 120);
     set({ type, phrase: !mine || mine === goalLabelOf(f.type) ? goalLabelOf(type) : f.phrase, ...(type !== start.type && f.kg === start.kg ? { kg: null } : type === start.type && f.kg === null ? { kg: start.kg } : {}) });
   };
-  // Champ vide, premier « + » : on part de son poids s'il est partagé, jamais du plus bas possible.
-  const near = useMemo(() => {
-    const today = E.todayOf(client, now), l = client.consent && client.consent.corps === false ? [] : E.weightSeries(E.daysOf(w, client.id), addDays(today, -60), today);
-    return l.length ? Math.round(l[l.length - 1].kg) : 70;
-  }, [client.id]);
+  const near = useMemo(() => startKg(w, client, now), [client.id]);
   const stale = f.type !== start.type && clean(f.phrase, 120) === start.phrase && start.phrase !== goalLabelOf(start.type);
   const leave = async () => {
     if (closing) return;
@@ -207,8 +216,8 @@ export function EditSheet({ w: live, client: c0, now, waiting, onClose }) {
         <${Field} label="Avec ses mots" hint=${stale ? `Cette phrase parle encore de l'ancien objectif${E.studentAway(w, client) ? "." : ` : ${first} la lit dans son app.`}` : E.studentAway(w, client) ? null : `${cap(first)} lit cette phrase dans son app.`}>
           <${Input} value=${f.phrase} onInput=${(/** @type {string} */ v) => set({ phrase: v })} placeholder=${goalLabelOf(f.type)} maxLength=${120} label="Objectif, avec ses mots" />
         <//>
-        ${(WEIGHT_GOALS.has(f.type) || f.kg !== null) && html`<${Field} label="Poids visé (facultatif)" error=${err.kg || null} hint=${f.level === "essentiel" ? "Une ligne sur sa courbe de poids. Son app lui propose alors de se peser." : "Une ligne sur sa courbe de poids."}>
-          <${Stepper} value=${f.kg} allowEmpty step=${0.5} min=${0} max=${300} decimals=${1} unit="kg" label="Poids visé en kilos" onChange=${(/** @type {number|null} */ v) => set({ kg: !v ? null : f.kg === null && v <= 0.5 ? near : v })} />
+        ${(WEIGHT_GOALS.has(f.type) || f.kg !== null) && html`<${Field} label="Poids visé (facultatif)" error=${err.kg || null} hint=${E.studentAway(w, client) && !waiting ? "Gardé sur sa fiche, ici : en démo, il n'arrive pas dans son app." : f.level === "essentiel" ? "Une ligne sur sa courbe de poids. Son app lui propose alors de se peser." : "Une ligne sur sa courbe de poids."}>
+          <${Stepper} value=${f.kg} allowEmpty step=${0.5} min=${0} max=${300} decimals=${1} unit="kg" label="Poids visé en kilos" onChange=${(/** @type {number|null} */ v) => set({ kg: v !== null && f.kg === null && v <= 0.5 ? near : v || null })} />
         <//>`}
       </div>
       ${effects.length > 0 && html`<ul class="ca-edit-fx" aria-label="Ce que l'enregistrement change" aria-live="polite">
