@@ -102,7 +102,7 @@ function DaySheet({ me, w, now, base, mode, days, date, topic, onDate, onLate, o
   const habits = Array.isArray(me.habits) ? me.habits : [];
   const did = (day && day.habits) || {}, nHab = habits.filter(h => did[h]).length;
   const r = day && day.readiness;
-  const formText = r && (r.sleep || r.energy || E.painOf(r)) ? readinessWords(r) : "";
+  const formText = r && (r.sleep || r.energy || r.sleepH !== undefined || E.painOf(r)) ? readinessWords(r) : "";
   return html`<${Sheet} open=${true} onClose=${onClose} title=${pastTitle(date, today)}
     footer=${html`<${Button} block kind="secondary" onClick=${onClose}>Fermer<//>`}>
     <div class="stack" style="--gap:14px">

@@ -273,3 +273,18 @@ test("le fuseau suit le téléphone de l'élève, jamais celui du coach qui rega
   assert.equal(E.clientOf(followPhone(invited, "demo", "Asia/Tokyo", NOW), "inv-1")?.timezone, "Asia/Tokyo");
   assert.equal(followPhone(solo, "solo", undefined, NOW), solo);
 });
+
+test("plusieurs repas d'un même jour passé, chacun à son moment : « hier midi riz poulet, hier soir pizza » (RB-04)", () => {
+  /** @param {string} text */
+  const meals = text => {
+    const w = demo(), s = splitDays(text, { ...O, coachName: "Léa" });
+    const reads = s.parts.map(p => { const c = /** @type {any} */ (dicteeCtx(w, "julie", NOW, p.date)), l = localDictee(p.text, c), v = validateActions(l.actions || [], c); return { text: p.text, ctx: c, actions: v.ok, rejected: [...(l.rejected || []), ...v.rejected], reply: "", ai: false }; });
+    const r = joinReads(text, /** @type {any} */ (dicteeCtx(w, "julie", NOW, JEUDI)), s.parts, reads, s.plain);
+    return { list: r.actions.filter(a => a.type === "repas").map((/** @type {any} */ a) => `${a.day ? a.day.date.slice(5) : "auj."} ${a.moment || "?"} ${a.label}`), lost: r.rejected.length };
+  };
+  assert.deepEqual(meals("hier midi riz poulet, hier soir pizza"), { list: ["12-23 midi Riz poulet", "12-23 soir Pizza"], lost: 0 });
+  assert.deepEqual(meals("hier matin yaourt, hier midi j'ai mangé du riz et du poulet, hier soir pizza"), { list: ["12-23 matin Yaourt", "12-23 midi Du riz et du poulet", "12-23 soir Pizza"], lost: 0 });
+  // Une seule assiette, dite en deux morceaux ; un repas sans moment ne prend pas celui du suivant.
+  assert.deepEqual(meals("hier soir pizza et salade").list, ["12-23 soir Pizza et salade"]);
+  assert.deepEqual(meals("hier au goûter un cookie, hier soir une soupe").list, ["12-23 ? Au goûter un cookie", "12-23 soir Une soupe"]);
+});

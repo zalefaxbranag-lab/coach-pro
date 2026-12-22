@@ -250,15 +250,15 @@ function appendSets(w, c, open, list, now) {
  */
 export const saveReadiness = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
-  // Au moins l'un des deux ; l'autre, jamais dit, reste à demander (dictée « j'ai mal dormi », `formGiven`).
-  const hasSleep = a.sleep !== undefined, hasEnergy = a.energy !== undefined;
-  if (!c || (!hasSleep && !hasEnergy) || (hasSleep && !intIn(a.sleep, 1, 3)) || (hasEnergy && !intIn(a.energy, 1, 3))) return w;
+  // Au moins l'un des trois ; le reste, jamais dit, reste à demander (dictée « j'ai mal dormi », « j'ai dormi 7 h », `formGiven`).
+  const hasSleep = a.sleep !== undefined, hasEnergy = a.energy !== undefined, hasHours = inRange(a.sleepH, 0, 16);
+  if (!c || (!hasSleep && !hasEnergy && !hasHours) || (hasSleep && !intIn(a.sleep, 1, 3)) || (hasEnergy && !intIn(a.energy, 1, 3))) return w;
   const list = [...(a.pain ? [a.pain] : []), ...arr(a.pains)];
   if (!list.every(p => p && isZone(p.zone) && inRange(p.score, 0, 10))) return w;
   const was = (daysOf(w, c.id)[todayOf(c, now)] || {}).readiness;
   /** @type {import("../lib/types.js").Readiness} */
   const r = { at: now, ...(hasSleep ? { sleep: a.sleep } : {}), ...(hasEnergy ? { energy: a.energy } : {}) };
-  if (a.sleepH !== undefined && inRange(a.sleepH, 0, 16)) r.sleepH = snap(a.sleepH, 0.25);
+  if (hasHours) r.sleepH = snap(a.sleepH, 0.25);
   // Ce que la journée a déjà : les douleurs notées, les réponses à « Tu vas mieux ? » (EQ-31) et « Comment ça va depuis ? ».
   if (was) for (const k of /** @type {const} */ (["pain", "pains", "noPain", "afterAlert", "afterAlertAt", "afterAlertId"])) if (was[k] !== undefined) /** @type {any} */ (r)[k] = was[k];
   if (was && (was.afterSick === "oui" || was.afterSick === "unpeu")) r.afterSick = was.afterSick;
@@ -1577,8 +1577,9 @@ export const undoDecision = cmd((w, a, now) => {
   // séries déjà faites sur un exercice de remplacement (voir `canUndo`).
   // Seul le remplacement en vigueur d'un exercice s'annule (`isSupersededReplacement`).
   if (isSafetyAdaptation(d) || doneOnReplacement(w, d) > 0 || isSupersededReplacement(w, d)) return w;
-  const n = patchDecision(w, d.id, { status: "annulee" });
-  return undoNotice(revertEffects(n, d), d, now);
+  const n = patchDecision(w, d.id, { status: "annulee" }), back = revertEffects(n, d);
+  if (d.kind === "calories" && back === n) return w; // cible changée à la main depuis : rien à défaire, et rien à annoncer
+  return undoNotice(back, d, now);
 });
 
 /* ================= Cartes ================= */
@@ -2615,7 +2616,15 @@ export const setClientStatus = cmd((w, a, now) => {
 export const leaveCoach = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
   if (!c || !w.coach || c.status === "termine") return w;
-  const n = setClient(w, c.id, x => ({ ...x, status: /** @type {const} */ ("termine"), endedBy: /** @type {const} */ ("eleve"), endedAt: now }));
+  // Partie pendant une pause : la pause finit là, et reste une période sans suivi (`breaks`, comme `setClientStatus`).
+  const today = todayOf(c, now), off = pauseStart(c, daysOf(w, c.id), today);
+  const n = setClient(w, c.id, x => {
+    const { pausedOn, pausedUntil, ...rest } = x;
+    /** @type {Client} */
+    const y = { ...rest, status: /** @type {const} */ ("termine"), endedBy: /** @type {const} */ ("eleve"), endedAt: now };
+    if (off && off < today) y.breaks = [...breaksOf(x), { from: off, to: today }].slice(-MAX_BREAKS);
+    return y;
+  });
   return addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: `${c.firstName || "L'élève"} a arrêté son suivi.` }, now);
 });
 
@@ -2649,6 +2658,13 @@ export function soloWorldFrom(world, clientId, now) {
     ...rest, status: "actif", format: "distance", programId: program ? program.id : "", health, consent: { ...consent, grantedAt: now },
     billing: { formula: "mensuel", price: 0, start: today, payments: [] }, notes: [], tags: [],
   };
+  // Les jours en pause, ou depuis la fin du suivi, restent des jours sans suivi, comme à une reprise par le coach
+  // (`setClientStatus`) : rien n'y est manqué, et le programme reprend là où l'élève l'a laissé (l'app le lui a dit).
+  const offFrom = c.status === "en_pause" ? pauseStart(c, daysOf(world, c.id), today)
+    : c.status === "termine" && isNum(c.endedAt) ? dayKeyOf(/** @type {number} */ (c.endedAt), tzOf(c)) : null;
+  delete me.pausedOn;
+  delete me.pausedUntil;
+  if (offFrom && offFrom < today) me.breaks = [...breaksOf(c), { from: offFrom, to: today }].slice(-MAX_BREAKS);
   // Cible chiffrée fixée par le coach : elle reste à l'élève, qui la voit déjà.
   if (targets) me.targets = { ...targets };
   // Les réglages prudents du coach restent (seuil de douleur plus bas, séance manquée). La montée des charges redevient

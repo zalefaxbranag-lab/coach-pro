@@ -342,3 +342,46 @@ test("semaine allégée, séance prudente : le gainage et les pompes ne montent 
   assert.deepEqual([p.reps, p.why], [9, "Séance prudente : 9 répétitions par série, comme la dernière fois."]);
   assert.equal(t(hist({ sec: 35 }), plank, { hold: "Hausse proposée à Léa.", ask: true }).sec, 40, "« Mon accord » : les charges seulement");
 });
+
+test("continuer sans coach après une pause, ou après la fin du suivi : les jours sans suivi ne sont pas des séances manquées, le programme reprend où il en était (RB-01)", () => {
+  const w0 = simulate({ seed: 7, now: T("2026-12-21", 9, 30) });
+  const run = (/** @type {World} */ w, /** @type {string} */ from, /** @type {string} */ to) => { for (let k = from; k <= to; k = addDays(k, 1)) w = E.syncWorld(w, T(k, 8)); return w; };
+  const week = (/** @type {World} */ w, /** @type {string} */ k) => { const p = E.programProgress(w, "julie", T(k, 9)); return p && p.week; };
+  const missed = (/** @type {World} */ w, /** @type {string} */ k) => w.decisions.filter(d => d.clientId === "julie" && d.family === "logistique" && d.at >= T("2026-12-22", 0) && d.at <= T(k, 23)).length;
+  const start = week(w0, "2026-12-21");
+  // En pause deux semaines, puis elle arrête et continue seule.
+  const paused = run(E.setClientStatus(w0, { clientId: "julie", status: "en_pause", until: "2027-01-11" }, T("2026-12-21", 10)), "2026-12-22", "2027-01-04");
+  const solo = E.syncWorld(/** @type {World} */ (E.soloWorldFrom(E.leaveCoach(paused, { clientId: "julie" }, T("2027-01-04", 9)), "julie", T("2027-01-04", 9, 1))), T("2027-01-04", 9, 2));
+  assert.deepEqual(E.clientOf(solo, "julie")?.breaks, [{ from: "2026-12-21", to: "2027-01-04" }]);
+  assert.equal(week(solo, "2027-01-04"), start);
+  assert.equal(missed(solo, "2027-01-04"), 0, "aucune séance décalée ou manquée pour les jours de pause");
+  assert.equal(/** @type {any} */ (E.clientOf(solo, "julie")).pausedUntil, undefined);
+  // Suivi terminé par le coach, elle continue seule trois semaines après.
+  const ended = E.setClientStatus(w0, { clientId: "julie", status: "termine" }, T("2026-12-21", 10));
+  const after = E.syncWorld(/** @type {World} */ (E.soloWorldFrom(run(ended, "2026-12-22", "2027-01-11"), "julie", T("2027-01-11", 9))), T("2027-01-11", 9, 2));
+  assert.equal(week(after, "2027-01-11"), start);
+  assert.equal(missed(after, "2027-01-11"), 0);
+  // Partie le jour même : aucun jour sans suivi, rien ne s'ajoute.
+  assert.equal(E.clientOf(/** @type {World} */ (E.soloWorldFrom(E.leaveCoach(w0, { clientId: "julie" }, T("2026-12-21", 10)), "julie", T("2026-12-21", 10, 1))), "julie")?.breaks, undefined);
+});
+
+test("cible de calories fixée à la main après une décision approuvée : elle ne s'annule plus, et rien n'est annoncé (RB-03)", () => {
+  const w0 = simulate({ seed: 7, now: T("2026-12-21", 9, 30) }), d0 = /** @type {any} */ (w0.decisions.find(d => d.clientId === "antoine" && d.kind === "calories" && d.status === "proposee"));
+  const before = E.coachTargetsOf(E.clientOf(w0, "antoine"));
+  const w1 = E.approveDecision(w0, { decisionId: d0.id }, T("2026-12-21", 10));
+  assert.ok(E.canUndo(w1, /** @type {any} */ (w1.decisions.find(d => d.id === d0.id)), T("2026-12-21", 11), "coach"));
+  assert.deepEqual(E.coachTargetsOf(E.clientOf(E.undoDecision(w1, { decisionId: d0.id, by: "coach" }, T("2026-12-21", 11)), "antoine")), before, "sans changement entre-temps : tout revient");
+  const w2 = E.updateClient(w1, { clientId: "antoine", patch: { targets: { kcal: 2500, protein: 180 } } }, T("2026-12-22", 9));
+  assert.deepEqual(E.coachTargetsOf(E.clientOf(w2, "antoine")), { kcal: 2500, protein: 180 });
+  assert.equal(E.canUndo(w2, /** @type {any} */ (w2.decisions.find(d => d.id === d0.id)), T("2026-12-22", 10), "coach"), false);
+  assert.equal(E.undoDecision(w2, { decisionId: d0.id, by: "coach" }, T("2026-12-22", 10)), w2);
+});
+
+test("« J'ai dormi 7 h » et rien d'autre : c'est noté, sans inventer ni sommeil ni énergie (RB-02)", () => {
+  const w0 = simulate({ seed: 7, now: T("2026-12-22", 7) }), w = E.saveReadiness(w0, { clientId: "julie", sleepH: 7 }, T("2026-12-22", 8));
+  assert.deepEqual(E.daysOf(w, "julie")["2026-12-22"].readiness, { at: T("2026-12-22", 8), sleepH: 7 });
+  assert.equal(E.formGiven(E.daysOf(w, "julie")["2026-12-22"].readiness), false);
+  assert.equal(E.saveReadiness(w0, { clientId: "julie", sleepH: 40 }, T("2026-12-22", 8)), w0);
+  const more = E.saveReadiness(w, { clientId: "julie", sleep: 3, energy: 2, sleepH: 7 }, T("2026-12-22", 9));
+  assert.ok(E.formGiven(E.daysOf(more, "julie")["2026-12-22"].readiness));
+});

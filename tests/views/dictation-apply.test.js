@@ -457,10 +457,19 @@ test("forme repliée : ce qui est déjà noté se relit, jamais « Une mauvaise 
   assert.equal(w(null), "Une mauvaise nuit, une douleur ? Note-le ici.");
   assert.equal(w({ at: 1, sleep: 1 }), "Mal dormi : c'est noté. Et ton énergie ?");
   assert.equal(w({ at: 1, energy: 1 }), "Énergie basse : c'est noté. Et ta nuit ?");
+  assert.equal(w({ at: 1, sleepH: 7.5 }), "7,5 h de sommeil : c'est noté. Bien ou mal dormi ?");
   assert.equal(w({ at: 1, sleep: 2, pain: { zone: "genou", score: 6 } }), "Nuit moyenne, douleur au genou 6/10 : c'est noté. Et ton énergie ?");
   assert.equal(w({ at: 1, pain: { zone: "genou", score: 6 } }), "Douleur au genou 6/10 : c'est noté. Et ta nuit ?");
   // Et ce qu'il reste à toucher, compté juste.
   assert.deepEqual(formLeft(null), { what: "sommeil, énergie, douleur", touches: "trois touches" });
   assert.deepEqual(formLeft(/** @type {any} */ ({ at: 1, sleep: 1 })), { what: "énergie, douleur", touches: "deux touches" });
   assert.deepEqual(formLeft(/** @type {any} */ ({ at: 1, sleep: 1, pain: null })), { what: "énergie", touches: "une touche" });
+});
+
+test("« J'ai dormi 7 h » dicté tout seul : noté, avec un reçu, et rien d'inventé (RB-02)", () => {
+  const r = applyActionsReport(world(), CTX, [{ type: "forme", sleepH: 7 }], NOW);
+  assert.equal(r.applied.length, 1);
+  assert.equal(r.skipped.length, 0);
+  const rd = today(r.world).readiness;
+  assert.deepEqual([rd.sleepH, rd.sleep, rd.energy, rd.pain], [7, undefined, undefined, undefined]);
 });

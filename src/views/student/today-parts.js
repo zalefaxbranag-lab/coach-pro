@@ -48,6 +48,8 @@ export const ENERGY = [
   { value: 2, label: "Moyenne", icon: "activity" },
   { value: 3, label: "Haute", icon: "zap" },
 ];
+/** « 7,5 h de sommeil », ou "". @param {import("../../lib/types.js").Readiness|null|undefined} r */
+const hoursWords = r => (r && typeof r.sleepH === "number" ? `${num(r.sleepH, 2)}\u00a0h de sommeil` : "");
 /**
  * Résumé d'une forme en mots : « Bien dormi · énergie haute · pas de douleur » ; « Moyen » se lit « Sommeil moyen »
  * (seul, « Moyen » ne dit pas de quoi il s'agit, NE-10). @param {import("../../lib/types.js").Readiness} r
@@ -56,7 +58,7 @@ export function readinessWords(r) {
   const s = SLEEP.find(x => x.value === r.sleep), e = ENERGY.find(x => x.value === r.energy);
   const pains = E.painListOf(r); // une par zone (VE-04) ; rien de dit sur la douleur : rien à résumer
   const pain = pains.length ? `douleur ${E.painsAu(pains)}` : r.pain === null ? "pas de douleur" : "";
-  return [s ? (s.value === 2 ? "Sommeil moyen" : s.label) : "", e ? `énergie ${e.label.toLowerCase()}` : "", pain].filter(Boolean).join(" · ");
+  return [s ? (s.value === 2 ? "Sommeil moyen" : s.label) : hoursWords(r), e ? `énergie ${e.label.toLowerCase()}` : "", pain].filter(Boolean).join(" · ");
 }
 
 /**
@@ -65,9 +67,10 @@ export function readinessWords(r) {
  */
 export function halfWords(r) {
   const p = E.painListOf(r)[0], s = r && SLEEP.find(x => x.value === r.sleep), e = r && ENERGY.find(x => x.value === r.energy);
-  const said = [s ? s.label.toLowerCase().replace(/^moyen$/, "nuit moyenne") : "", e ? `énergie ${e.label.toLowerCase()}` : "", p ? `douleur ${E.zoneAu(p.zone)} ${p.score}/10` : ""].filter(Boolean);
+  const h = hoursWords(r);
+  const said = [s ? s.label.toLowerCase().replace(/^moyen$/, "nuit moyenne") : h, e ? `énergie ${e.label.toLowerCase()}` : "", p ? `douleur ${E.zoneAu(p.zone)} ${p.score}/10` : ""].filter(Boolean);
   if (!said.length) return "Une mauvaise nuit, une douleur ? Note-le ici.";
-  return `${cap(said.join(", "))} : c'est noté. ${s ? (e ? "Et une douleur ?" : "Et ton énergie ?") : "Et ta nuit ?"}`;
+  return `${cap(said.join(", "))} : c'est noté. ${s ? (e ? "Et une douleur ?" : "Et ton énergie ?") : h ? "Bien ou mal dormi ?" : "Et ta nuit ?"}`;
 }
 
 /* ================= Forme du jour, en trois touches ================= */

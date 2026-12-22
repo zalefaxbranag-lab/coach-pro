@@ -374,6 +374,10 @@ export function applyEffects(w, d, now) {
 export function revertEffects(w, d) {
   const data = d.data || {};
   if (d.kind === "calories") {
+    // Cible changée à la main depuis (par le coach, ou par l'élève seul) : elle reste, il n'y a plus rien à défaire.
+    const cur = coachTargetsOf(clientOf(w, d.clientId)), floor = isNum(data.floorKcal) ? data.floorKcal : 0;
+    const set = isNum(data.to) ? Math.max(floor, Math.round(data.to)) : null, had = data.before && isNum(data.before.protein) ? data.before.protein : 0;
+    if (set !== null && (!cur || cur.kcal !== set || (cur.protein || 0) !== (isNum(data.protein) ? data.protein : had))) return w;
     const before = data.before && isNum(data.before.kcal) ? { kcal: data.before.kcal, protein: isNum(data.before.protein) ? data.before.protein : 0 } : undefined;
     return setClient(w, d.clientId, c => {
       const n = /** @type {any} */ ({ ...c });

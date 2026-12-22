@@ -17,6 +17,7 @@
  * Pur : le jour et l'heure arrivent en arguments.
  */
 import { addDays, weekday } from "../../lib/dates.js";
+import { cap } from "../../lib/format.js";
 import { mealCheck } from "../../engine/index.js";
 import { painsToRate } from "../../ai/fallback.js";
 import { painNote, painsLeft } from "./dictation-text.js";
@@ -25,7 +26,7 @@ import { painNote, painsLeft } from "./dictation-text.js";
 /**
  * Un morceau du texte et son jour. `date` : le jour (ou le plus probable) ; `ask` : la question à poser quand ce n'est pas
  * sûr (« nuit » : cette nuit ou celle d'avant ; « seance » : faite quel jour ; « jour »). `moment` : « hier soir ».
- * @typedef {{ text: string, date: string, sure: boolean, ask?: 'nuit'|'seance'|'jour', options: string[], moment?: Moment, out?: 'vieux'|'futur' }} DayPart
+ * @typedef {{ text: string, date: string, sure: boolean, ask?: 'nuit'|'seance'|'jour', options: string[], moment?: Moment, moments?: (Moment|null)[], out?: 'vieux'|'futur' }} DayPart
  */
 /** @typedef {{ a: number, b: number, days: string[], sure: boolean, ask?: 'nuit'|'seance'|'jour', options?: string[], moment?: Moment, now?: boolean, ref?: boolean, vague?: boolean, future?: boolean, hier?: boolean }} Mention */
 
@@ -53,6 +54,8 @@ function foldMap(t) {
 
 /** @param {string|undefined} w @returns {Moment|undefined} */
 const momentOf = w => (!w ? undefined : /^soir|^nuit/.test(w) ? "soir" : /^mat/.test(w) ? "matin" : w === "midi" ? "midi" : "gouter");
+/** Le moment d'un repas de plus dans la même journée, redit tel que l'analyse le lit. @type {Record<Moment, string>} */
+const SAID_MOMENT = { matin: "Ce matin", midi: "Ce midi", gouter: "Au goûter", soir: "Ce soir" };
 /** Le dernier de ce jour de semaine avant aujourd'hui (jamais aujourd'hui). @param {string} today @param {number} wd 1..7 */
 const lastWeekday = (today, wd) => addDays(today, -(((weekday(today) - wd + 7) % 7) || 7));
 
@@ -308,6 +311,8 @@ export function splitDays(text, o) {
     if (!own) return;
     // « Hier soir pizza » : un repas, même sans verbe (l'analyse locale en attend un).
     const eat = w.moment && c.kind === "repas" && !/\b(?:mang|repas|d[iî]n|d[eé]j|go[uû]t)/i.test(own) ? "mangé " : "";
+    // « Hier midi riz poulet, hier soir pizza » : deux repas ; le deuxième garde son moment, sinon il se perd dans le premier.
+    const again = (/** @type {DayPart} */ q) => (w.moment && c.kind === "repas" && q.moments && q.moments[q.moments.length - 1] !== w.moment ? `. ${SAID_MOMENT[w.moment]} ` : "");
     for (const day of w.days) {
       const old = day < from;
       const opts = [...new Set((w.options || []).filter(k => k >= from && k <= today))];
@@ -318,9 +323,11 @@ export function splitDays(text, o) {
       let p = parts.get(key);
       if (!p) { p = { text: "", date: day, sure, ...(sure ? {} : { ask: w.ask || "jour" }), options, ...(w.out || old ? { out: w.out || "vieux" } : {}), last: -2 }; parts.set(key, p); }
       // Morceaux qui se suivent : la ponctuation et les liaisons de l'élève restent (« pizza et salade », « 6,5 »).
-      p.text = !p.text ? eat + own : p.last === i - 1 ? `${p.text}${src.slice(map[chunks[i - 1].b], map[c.a])}${said}`.replace(/\s+/g, " ").trim() : `${p.text.replace(/[\s,;:]+$/, "")}${/[.!?]$/.test(p.text) ? "" : "."} ${eat}${own}`;
+      const more = again(p);
+      p.text = !p.text ? eat + own : more ? `${p.text.replace(/[\s,;:.]+$/, "")}${more}${eat}${own}` : p.last === i - 1 ? `${p.text}${src.slice(map[chunks[i - 1].b], map[c.a])}${said}`.replace(/\s+/g, " ").trim() : `${p.text.replace(/[\s,;:]+$/, "")}${/[.!?]$/.test(p.text) ? "" : "."} ${eat}${own}`;
       p.last = i;
-      if (w.moment && c.kind === "repas" && !p.moment) p.moment = w.moment;
+      // Le moment de chaque repas, dans l'ordre (null : pas dit) ; `moment` : celui du premier.
+      if (c.kind === "repas" && (!p.moments || more)) { if (!p.moments && w.moment) p.moment = w.moment; p.moments = [...(p.moments || []), w.moment || null]; }
     }
   });
   const list = [...parts.values()].map(({ last, ...p }) => p);
@@ -336,17 +343,25 @@ export function splitDays(text, o) {
 /** @typedef {import("../../lib/types.js").Action & { day?: ActionDay, moment?: Moment }} DatedAction */
 
 /**
- * Les lignes comprises d'un morceau, avec leur jour. `moment` : « hier soir » vaut pour le premier repas du morceau.
+ * Les lignes comprises d'un morceau, avec leur jour. `moment` : « hier soir » vaut pour le premier repas du morceau ; dits
+ * chacun à leur moment (`moments` : « hier midi…, hier soir… »), autant de repas que de moments : chacun garde le sien.
  * Une douleur garde les mots de l'élève de ce jour-là, pas ceux d'un autre morceau.
  * @param {import("../../lib/types.js").Action[]} actions @param {DayPart} part @returns {DatedAction[]}
  */
 export function withDay(actions, part) {
+  const each = part.moments && part.moments.length === actions.filter(a => a.type === "repas").length ? part.moments.slice() : [];
   let moment = part.moment;
   const day = dayOfPart(part);
   return actions.map(a => {
     /** @type {any} */
     const x = { ...a, day };
-    if (x.type === "repas" && moment) { x.moment = moment; moment = undefined; }
+    if (x.type === "repas" && each.length) {
+      const m = each.shift();
+      if (m) x.moment = m;
+      // « Ce soir » n'a servi qu'à l'analyse : ce repas est d'hier, et son moment se lit à côté.
+      if (m && typeof x.label === "string") x.label = cap(x.label.replace(/^(?:ce matin|ce midi|au go[uû]ter|ce soir)\s+(?:(?:(?:j['’]ai|on a|ai)\s+)?mang[ée]\s+)?/i, "")) || x.label;
+    }
+    else if (x.type === "repas" && moment) { x.moment = moment; moment = undefined; }
     if (x.type === "forme" && x.pain && !x.pain.note) { const said = painNote(part.text, x.pain.zone); if (said) x.pain = { ...x.pain, note: said }; }
     return x;
   });

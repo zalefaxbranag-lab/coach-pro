@@ -6566,8 +6566,30 @@ const moneyOf = (t, id) => t.saved("demo", (/** @type {any} */ w, /** @type {str
 const sophieCard = async t => {
   const c = t.card(/Sophie : séance .* pas notée/);
   await c.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("pas de carte « Sophie : séance … pas notée » dans la file"); });
-  return c;
+  return onCard(t, /Sophie : séance .* pas notée/);
 };
+/**
+ * Là où se font les gestes d'une carte de la file : la carte elle-même (téléphone), ou son détail, à droite, une fois choisie
+ * (grand écran, où la carte est compacte). @param {any} t @param {RegExp} re
+ */
+async function onCard(t, re) {
+  const c = t.card(re);
+  await c.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check(`pas de carte « ${re} » dans la file`); });
+  if (!t.wide) return c;
+  await c.getByRole("button", { name: /Afficher le détail/ }).first().click();
+  const side = t.page.locator(".ca-q-ctx");
+  await side.locator(".ca-ctx-title").filter({ hasText: nb(re) }).waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check(`le détail de « ${re} » ne s'ouvre pas à droite`); });
+  return side;
+}
+/** Le mot à envoyer pour une carte : la feuille de « Relancer », « Répondre » (téléphone), ou le champ du détail (grand écran). @param {any} t @param {RegExp} re @param {RegExp} act */
+async function writeFor(t, re, act) {
+  const where = await onCard(t, re);
+  if (t.wide) return where;
+  await t.tap(act, where);
+  const s = t.sheet();
+  await s.waitFor({ state: "visible", timeout: 6000 });
+  return s;
+}
 /** « Déjà vus aujourd'hui » → « Remettre » la carte de cette séance ; le message affiché doit dire `said`. @param {any} t @param {RegExp} what @param {RegExp} said */
 const putBack = async (t, what, said) => {
   const row = t.page.locator(".ca-handled-row").filter({ hasText: nb(what) }).first();
@@ -6676,7 +6698,7 @@ J("C46", "coach", "Paiement de Thomas : l'échéance de décembre déplacée en 
   await t.enterCoach();
   const P = t.page;
   await t.step("carte « 150 € en retard » → 100 € reçus : « Garder 50 € à payer » est coché, et c'est ce qui est demandé ensuite", async () => {
-    await t.tap(/^Marquer payé$/, t.card(/Thomas : 150 € en retard/));
+    await t.tap(/^Marquer payé$/, await onCard(t, /Thomas : 150 € en retard/));
     const s = await t.sheetOpen(/Marquer payé/);
     await s.getByRole("textbox", { name: "Montant en euros" }).fill("100");
     await t.see(/Garder 50 € à payer/);
@@ -7504,7 +7526,7 @@ J("C55", "coach", "Malaise de Julie un vendredi soir : lundi, il est en tête de
     await t.see(/Signalé vendredi à 18 h 12/);
     await c.scrollIntoViewIfNeeded();
     await t.shot("malaise-du-vendredi");
-    await t.tap(/^Vu avec Julie$/, c);
+    await t.tap(/^Vu avec Julie$/, await onCard(t, /Julie a signalé un malaise vendredi/));
     await t.toast(/^Noté : vu avec Julie\./);
   });
   await t.step("« À suivre » : le feu vert du médecin, et quand la carte revient", async () => {
@@ -7572,7 +7594,7 @@ J("C57", "coach", "Genou de Julie à 3/10 chaque matin depuis deux semaines : la
     ok(/Vu avec Julie le 28 déc\., toujours là\./.test(await textOf(c)), `carte : ${await textOf(c)}`);
     await c.scrollIntoViewIfNeeded();
     await t.shot("genou-15-jours");
-    await t.tap(/^Vu avec Julie$/, c);
+    await t.tap(/^Vu avec Julie$/, await onCard(t, /Julie : douleur au genou depuis 15 jours/));
     await t.toast(/^Noté : vu avec Julie\./);
   });
   await t.step("le lendemain, elle n'est plus dans la file : « À suivre » dit quand elle revient", async () => {
@@ -7621,11 +7643,12 @@ J("C59", "coach", "Gérard doit quatre séances : une seule carte, un seul messa
     await t.shot("quatre-paiements");
   });
   await t.step("« Relancer » : un seul message, avec le total", async () => {
-    await t.tap(/^Relancer$/, t.card(/Gérard : 220 € en retard/));
-    const s = await t.sheetOpen(/Gérard/);
-    ok(/4 paiements en retard, 220 € au total\./.test(await textOf(s)), `la feuille : ${(await textOf(s)).slice(0, 300)}`);
+    const s = await writeFor(t, /Gérard : 220 € en retard/, /^Relancer$/);
+    const said = await textOf(s);
+    ok(t.wide ? /220 € au total/.test(said) : /4 paiements en retard, 220 € au total\./.test(said), `la relance : ${said.slice(0, 300)}`);
     await t.tap(/^Envoyer/, s);
-    await t.sheetClosed();
+    if (!t.wide) await t.sheetClosed();
+    await t.toast(/Gérard/);
     const m = await sent();
     ok(m.length === 1 && /220/.test(m[0]), `messages partis : ${JSON.stringify(m)}`);
   });
@@ -7648,7 +7671,7 @@ J("C60", "coach", "Léa rentre d'une semaine de vacances : cinq séances en pré
     await t.shot("vacances");
   });
   await t.step("« Je n'étais pas là » : un geste, rien de décompté", async () => {
-    await t.tap(/^Je n'étais pas là$/, t.card(/5 séances en présentiel pas notées/));
+    await t.tap(/^Je n'étais pas là$/, await onCard(t, /5 séances en présentiel pas notées/));
     await t.toast(/^Noté : 5 séances n'ont pas eu lieu, rien n'est décompté\./);
     await t.page.waitForTimeout(400);
     ok(!(await cardsOf(t, /présentiel pas notées/)).length, "la carte reste dans la file");
@@ -7665,13 +7688,12 @@ J("C60", "coach", "Léa rentre d'une semaine de vacances : cinq séances en pré
 J("C61", "coach", "« Envoyer » touché deux fois de suite (60, 140, 300 ms) : un seul message part, et l'écran ne change pas sous le doigt (N-07)", { key: true, se: true }, async t => {
   await liveWorld(t, "2026-12-21T09:40:00+01:00", "#/coach", ({ E, T, demo }) => ["paul", "camille", "lucas"].reduce((/** @type {any} */ w, id, i) => E.sendMessage(w, { clientId: id, from: "eleve", kind: "texte", text: "Je peux faire ma séance demain matin ?" }, T("2026-12-21", 9, 31 + i)), demo()));
   await unfold(t);
-  const answers = () => t.world(w => w.messages.filter(m => m.from === "coach" && /^Double toucher/.test(m.text || "")).map(m => m.clientId));
+  // Tout ce qui part du coach, pas seulement notre mot : sur grand écran, la carte suivante arrive avec un mot déjà prêt.
+  const t0 = await t.world(() => Date.now()), answers = () => t.world((w, from) => w.messages.filter(m => m.from === "coach" && m.at >= from).map(m => `${m.clientId} : ${m.text}`), t0);
   let n = 0;
   for (const ms of [60, 140, 300]) {
     await t.step(`deux touchers à ${ms} ms d'écart`, async () => {
-      await t.tap(/^Répondre$/, t.page.locator(".ca-qwrap").filter({ hasText: /t'a écrit/ }).first());
-      const s = t.sheet();
-      await s.waitFor({ state: "visible", timeout: 6000 });
+      const s = await writeFor(t, /t'a écrit/, /^Répondre$/);
       const f = s.getByRole("textbox").locator("visible=true").first();
       await f.fill(`Double toucher ${ms}`);
       await t.page.waitForTimeout(900); // la feuille qui arrive ne répond pas pendant 0,6 s (`SETTLE_MS`)
@@ -7684,7 +7706,7 @@ J("C61", "coach", "« Envoyer » touché deux fois de suite (60, 140, 300 ms) : 
       await t.page.waitForTimeout(700);
       n++;
       const a = await answers();
-      ok(a.length === n, `${a.length} messages au lieu de ${n}`);
+      ok(a.length === n, `${a.length} messages au lieu de ${n} : ${a.join(" | ")}`);
       ok(await t.page.evaluate(() => location.hash.split("?")[0]) === "#/coach", `parti sur ${await t.page.evaluate(() => location.hash)}`);
       ok(!(await t.page.locator(".sheet[role=dialog]").count()), "une feuille s'est ouverte sous le deuxième toucher");
     });
@@ -7707,9 +7729,7 @@ J("C62", "coach", "Deux Julie chez Léa : la file, la réponse et la liste disen
     await t.shot("deux-julie");
   });
   await t.step("répondre à l'une : le message part à la bonne, et l'app le dit", async () => {
-    await t.tap(/^Répondre$/, t.card(/Julie Ma\. t'a écrit/));
-    const s = t.sheet();
-    await s.waitFor({ state: "visible", timeout: 6000 });
+    const s = await writeFor(t, /Julie Ma\. t'a écrit/, /^Répondre$/);
     ok(/Julie Ma\./.test(await textOf(s)), "la feuille ne dit pas laquelle");
     await s.getByRole("textbox").locator("visible=true").first().fill("Oui, prends la presse à cuisses.");
     await t.tap(/^Envoyer/, s);
