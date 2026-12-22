@@ -99,7 +99,9 @@ Ces signatures sont figées. On peut **ajouter** des champs aux retours, jamais 
 | `painOf(readiness)` | `{zone, score, note?} \| null` : la plus forte douleur du jour, note comprise |
 | `painListOf(readiness)` | `{zone, score, note?}[]` : toutes les douleurs du jour, une par zone, la plus forte d'abord (une douleur forte, `isSeverePain`, passe devant une note plus haute) ; `[]` sinon |
 | `painSaid(readiness, zone)` | ce que ce jour dit de CETTE zone : sa note, 0 (elle n'a plus mal), ou `null` (rien de dit : une douleur ailleurs ne répond pas pour elle) |
-| `formGiven(readiness)` | la forme du jour est-elle donnée en entier (sommeil **et** énergie) ? Dictée à moitié (« j'ai mal dormi »), le reste se demande encore : `saveReadiness` accepte l'un sans l'autre, et l'app n'invente jamais « énergie moyenne » |
+| `formGiven(readiness)` | la forme du jour est-elle donnée en entier (sommeil **et** énergie) ? Dictée à moitié (« j'ai mal dormi »), le reste se demande encore : `saveReadiness` accepte l'un sans l'autre, et l'app n'invente jamais « énergie moyenne ». `formDone` : la douleur aussi a sa réponse (`painAnswered`), la carte « Ta forme du jour » a fini |
+| `excusedBy(day)` (`excused.js`) | `'malade' \| 'alerte' \| 'douleur' \| ''` : jour **excusé**, l'élève était malade ou l'app lui a dit de ne pas s'entraîner (signe grave, douleur forte). Une seule règle pour l'agenda (`AgendaDay.sick`, et `stop` qui dit pourquoi), les chiffres et les propositions : jamais « pas faite », jamais « manquée », aucune série cassée |
+| `lightSpares(zones)` | ce qu'une séance légère épargne vraiment : « sans rien qui sollicite ton épaule » ; pour un genou, une hanche, le bas du dos ou l'arrière de la cuisse, « la marche seulement si ton genou le permet » (elle est dans la séance) |
 | `painsToFollow(days, today, rules?)` / `strongPending(days, today)` | douleurs des jours d'avant à suivre, une par zone ; celles qui sont fortes et sans nouvelles (`STRONG_DAYS`, 28 jours) : la question passe avant « Commencer », et la zone reste ménagée d'office |
 | `alertToFollow(client, days, today)` | le signe grave physique d'un jour d'avant sans nouvelles (« Comment ça va depuis ? »), ou `null` ; jamais les idées noires, ni après un feu vert |
 | `painAdvice(zone)` | `{do, steps, watch}` : la conduite fixe après une douleur, selon l'endroit (jambe, bras, dos, ventre, tête) |
@@ -115,7 +117,7 @@ Ces signatures sont figées. On peut **ajouter** des champs aux retours, jamais 
 | `readinessMode(readiness, rules, opts?)` | `{mode:'normale'\|'prudente'\|'legere'\|'repos', why, firm?, severe?}` ; `opts: {sick?, zones?, ask?, today?}`. Dans l'ordre : malade ou douleur forte → repos ; « un peu » mieux, nuit difficile et peu d'énergie, mal de tête à 6/10 ou plus → légère (elle ménage aussi ce qui fait mal) ; douleur au seuil ou au-dessus sur une zone sollicitée, mal de tête au seuil, douleur forte sans nouvelles (`ask`) → prudente ; sinon normale. `firm` : jamais « la séance normale quand même » |
 | `metrics(client, days, from, to, opts?)` | `Metrics` ; `opts: {program, today, viewer:'coach'\|'eleve'}` (vue coach : consentements et périodes privées appliqués, §6 « Ce que le coach voit ») ; `done` : séances qui comptent (terminées, ou arrêtées en route avec au moins une série : `countsForAgenda`, le même compte partout), dont `abandoned` arrêtées avant la fin ; `freeSets` = séries hors programme de la période ; `prs` : au plus un record par exercice (sa meilleure série de la période), les `PRS_MAX` (5) plus récents, dans l'ordre des dates ; `tonnagePrev`, `deload` / `prevDeload` (semaine allégée) |
 | `autoSummary(client, metrics, today, long?)` | résumé du bilan en phrases courtes : forme du jour en mots (« Forme du jour plutôt bonne / correcte / plutôt basse en moyenne. »), jamais « /3 » ; `long` : douleur qui dure (`longPain`), dite avec sa vraie durée |
-| `regularWeeks(world, clientId, now)` | `{weeks, last}` : semaines d'affilée sans séance manquée (au moins 2 séances faites), **sans plafond** ; une séance manquée cette semaine, ou en présentiel et pas notée, remet à 0 ; ni comptée ni cassée : une semaine de pause, ou dont aucune séance n'a eu lieu à cause du coach. Remplace `streakWeeks(agenda)`, qui s'arrêtait à 8 |
+| `regularWeeks(world, clientId, now)` | `{weeks, last, now, broken}` : semaines d'affilée où tout le prévu a été fait, **sans plafond**, le **même compte** pour l'élève (Progrès) et son coach. `now` : avec la semaine en cours si elle est déjà complète (c'est lui qu'on affiche) ; `broken` : une séance manque déjà cette semaine (le coach ne lit alors plus « aucune séance manquée »). Rythme libre : une semaine est complète ou non, aucun jour n'y est « manqué ». Ni comptée ni cassée : une semaine où rien n'était prévu (pause, maladie, séance annulée par le coach) |
 | `nutritionFor(client, days, today, opts?)` | `{kcal, protein, floorKcal, eaten:{kcal,protein}, left:{kcal,protein}, over, why, meals, byCoach, estimated}` ; `opts: {program?, coachName?}` |
 | `clientState(world, clientId, now)` | `{tone, label, icon, sentence, detail, lastActivityAt}` (ci-dessous) |
 | `receiptsFor(world, clientId, now, opts?)` | reçus de décisions des 7 derniers jours : `{decision, canUndo, text}[]` ; `opts.by: 'eleve'` (défaut) ou `'coach'` |
@@ -443,6 +445,13 @@ Formes exactes des retours ; un test par contrat dans `tests/engine/contracts.te
 - « Comment ça va depuis ? » → « Pas encore bien » (`answerAlert`, gardé avec son heure et le signe dont il parle :
   `readiness.afterAlertAt`, `afterAlertId`) : la carte revient en tête, même déjà vue, « Julie ne va pas encore bien depuis son malaise
   de lundi » (`notBetter` dans `alerts.js`), et la journée de l'élève passe en repos. « Vu » la referme jusqu'à la réponse suivante.
+  Puis « Je vais mieux » (`answerRecovery`, avec son heure `afterSickAt`) : `betterSince` le lit, la carte devient « Julie : du mieux
+  depuis son malaise de lundi » et cite les deux réponses.
+- Signe grave dicté ou écrit à l'assistant : l'écran d'arrêt demande « C'est de toi que tu parles ? » (`views/student/danger-ask.js`).
+  « Oui » range la même alerte (solo compris) ; « Non » ne change rien.
+- Bilan de cette semaine-là (`health-week.js`) : `checkin.alerts` (jamais envoyé à l'IA) ; `checkinCare(chk)` dit ce qui passe avant le
+  reste (dernier signe grave, sinon la plus forte des douleurs fortes). Le résumé le dit en premier, la réponse type commence par prendre
+  des nouvelles (`careWords`), l'écran l'affiche (`careNotice`), et le copilote n'écrit ni résumé ni brouillon.
 - Tant qu'elle est ouverte : ni carte « Décrochage », ni relance d'argent, ni « Tout roule » ; `E.clientState` → `label: "Sécurité"`. L'alerte compte
   comme une saisie (`lastEntryAt`).
 - Un message de l'élève porté par une alerte active (`msgId`, ou le même texte au même moment : note de fin de séance) ne fait jamais une carte
@@ -749,6 +758,13 @@ Jamais un montant demandé deux fois, jamais un montant dû qui disparaît sans 
 - `E.renewPlan(billing, { total, carry, over, used })` : le renouvellement calculé, avant de valider.
 - `syncBilling` remet au propre (`tidyMoney`) : une séance qui n'existe plus rend ce qu'elle avait coûté ; une absence facturée deux fois dans un ancien
   monde ne l'est plus qu'une.
+
+### Une douleur forte notée après coup, un mot à plusieurs, les vrais jours
+- Douleur forte notée un autre jour que le sien (« Hier », dictée) : la conduite s'affiche tout de suite (`views/student/severe-steps.js`),
+  et la carte du coach dit « notée après coup, … L'app lui a montré quoi faire : … », jamais une consigne que personne n'a lue.
+- `broadcast` vaut une relance pour un élève déjà silencieux (`reachedOut`, silence.js) ; il ne vaut toujours pas réponse à une question.
+- Éditeur : la copie d'un élève montre **ses** jours (`realDays` dans `views/coach/editor-model.js`, lus dans son agenda), pas ceux du
+  modèle ; quand on ne sait pas, l'ordre des séances, sans jour.
 
 ### Un élève sur un autre téléphone (`reach.js`)
 En V1, rien ne passe d'un appareil à l'autre. `coachOnDevice(w)` : le coach reçoit-il ce qui est noté ici ? `invitedPhone(w)` : est-on
