@@ -253,7 +253,7 @@ export function Congrats({ base, mode, me, w, logId, date }) {
  * @param {{ w: World, me: Client, log: SessionLog, class?: string }} p
  */
 function SendRecap({ w, me, log, class: extra = "" }) {
-  if (!w.coach || !coachUnreached(w)) return null;
+  if (!w.coach || !coachUnreached(w) || log.by === "coach") return null; // le coach l'a notée : rien à lui envoyer
   const coach = w.coach.firstName, mins = E.activeMinutes(log), why = /** @type {any} */ (log).endReason;
   const text = sessionReachText(coach, me.firstName, {
     name: log.name, finished: log.status === "faite", facts: [mins ? fmtDuration(mins) : "", E.setsWords(E.logSetCounts(w, me.id, log), E.warmWord(log))],
@@ -281,7 +281,7 @@ export function DoneToday({ base, me, w, log, reason, more }) {
       <div class="card pad-l sa-donetoday">
         <div class="hstack"><span class="sa-alldone-ico" aria-hidden="true"><${Icon} name=${log.status === "faite" ? "badge-check" : "circle-pause"} /></span>
           <div class="grow"><h2 class="h2">${log.status === "faite" ? "Séance faite" : "Séance arrêtée en route"}</h2>
-            <div class="sub tnum">${[log.name, mins ? fmtDuration(mins) : "", did, level === "expert" && tonnage(sets) ? `${num(tonnage(sets), 0)} kg soulevés` : ""].filter(Boolean).join(" · ")}</div></div></div>
+            <div class="sub tnum">${[log.name, E.notedBy(w, log) || (mins ? fmtDuration(mins) : ""), did, level === "expert" && tonnage(sets) ? `${num(tonnage(sets), 0)} kg soulevés` : ""].filter(Boolean).join(" · ")}</div></div></div>
         ${typeof log.rpe === "number" && html`<p class="small sub mt8">Effort ressenti : ${level === "expert" ? `${log.rpe}/10 · ${rpeWord(log.rpe)}` : rpeWord(log.rpe)}</p>`}
       </div>
       ${!care && html`<${Records} log=${log} />`}

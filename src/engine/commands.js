@@ -18,7 +18,7 @@ import { fmtDM, fmtLong } from "../lib/dates.js";
 import { cleanPhone } from "../lib/phone.js";
 import { hash } from "../lib/rng.js";
 import { guardOf } from "./swap.js";
-import { sharedPlan, painAlternative, zonesOf, LIGHT_RULE, CALM_RULE, isDeloadWeek, activityEnd, activeMinutes, careZonesOf, HEALTH_RULE, equipmentOf, warmItemIds, logSetCounts, setsWords, warmWord } from "./session.js";
+import { sharedPlan, painAlternative, zonesOf, LIGHT_RULE, CALM_RULE, isDeloadWeek, activityEnd, activeMinutes, TAIL_MS, careZonesOf, HEALTH_RULE, equipmentOf, warmItemIds, logSetCounts, setsWords, warmWord } from "./session.js";
 import { bestsBeforeSet, beatsRecord, mainItemsOf, addBestLog, settleLoads, studentChanges } from "./progression.js";
 import { nutritionFor, nutritionModeOf, isNutritionMode, mealEmpty } from "./nutrition.js";
 import { weeklyCheckin, currentCheckin, checkinId, checkinOpen, freshCheckin } from "./checkin.js";
@@ -3097,7 +3097,8 @@ export const addClient = cmd((w, a, now) => {
  * compte comme si elle avait été notée le jour même : records et hausses des séances faites depuis suivent (retrait.js).
  * Un jour arrêté (douleur forte, signe grave, malade), elle se note aussi : le fait compte, sans proposer de hausse (VC-04,
  * `notedMode`). Commencée par l'élève dans son app et pas terminée : c'est elle qui est notée, ses séries restent, `sets` ne dit que la
- * suite (left-open.js, V5C-05).
+ * suite (left-open.js, V5C-05). Ni son heure ni sa durée ne sont demandées : aucune n'est inventée (noted-by.js, V5C-06). Elle se range à
+ * l'heure où le coach la note, ou à 18 h un jour passé, sans rien durer.
  */
 export const logSessionForClient = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
@@ -3115,10 +3116,10 @@ export const logSessionForClient = cmd((w, a, now) => {
   const session = program.sessions.find(s => s.id === sid);
   if (!session) return w;
   if (a.rpe !== undefined && !inRange(a.rpe, 1, 10)) return w;
-  const minutes = inRange(a.minutes, 5, 240) ? Math.round(a.minutes) : 60;
+  const span = (inRange(a.minutes, 5, 240) ? Math.round(a.minutes) : 0) * 60000;
   // La même séance, ou rien n'y est noté : le coach la reprend. Une autre : la sienne se note à côté, celle de l'élève se ferme.
   const joined = left && (left.sessionId === session.id || !setsOf(left).length) ? left : null, from = joined ? leftAt(joined, now) : null;
-  const start = from !== null ? from : isNum(a.startedAt) && a.startedAt <= now ? a.startedAt : Math.min(now - minutes * 60000, at(date, 18, 0, tzOf(c)));
+  const start = from !== null ? from : isNum(a.startedAt) && a.startedAt <= now ? a.startedAt : Math.min(now - span, at(date, 18, 0, tzOf(c)));
   const id = joined ? joined.id : newId(a.id, "log", c.id, now, x => logIdTaken(w, c.id, x));
   /** @type {SessionLog} */
   const log = joined ? takenOver(joined, session, notedMode(c, days, date)) : { id, sessionId: session.id, name: session.name, mode: notedMode(c, days, date), status: "en_cours", startedAt: start, sets: [], by: "coach", subs: [] };
@@ -3132,11 +3133,12 @@ export const logSessionForClient = cmd((w, a, now) => {
   // Retiré ce jour-là, puis fait quand même avec le coach : le retrait n'est plus vrai.
   if (joined && Array.isArray(a.sets)) log.subs = log.subs.filter(s => s.to || !a.sets.some((/** @type {any} */ x) => x && x.itemId === s.itemId));
   let n = setDay(w, c.id, date, d => ({ ...d, sessions: closeOthers(joined ? logsOf(d).map(l => (l.id === id ? log : l)) : [...logsOf(d), log], id, now) }));
-  const end = Math.max(start, Math.min(now, start + minutes * 60000));
+  // Reprise : ouverte dans l'app de l'élève, une heure au plus après sa dernière série ; une douleur dite alors reste « pendant la séance ».
+  const end = Math.max(start, Math.min(now, start + (span || (joined ? TAIL_MS : 0))));
   if (Array.isArray(a.sets) && a.sets.length) {
-    const step = Math.max(1, Math.floor((joined ? end - start : minutes * 60000) / (a.sets.length + 1)));
+    const step = Math.max(1, Math.floor((joined ? end - start : span) / (a.sets.length + 1)));
     const list = a.sets.map((/** @type {any} */ s, /** @type {number} */ i) => ({ ...s, at: isNum(s.at) ? s.at : start + step * (i + 1) }));
-    const m = appendSets(n, c, { date, log }, list, Math.max(now, start + minutes * 60000));
+    const m = appendSets(n, c, { date, log }, list, Math.max(now, start + span));
     if (m === n) return w;
     n = m;
   }

@@ -287,10 +287,10 @@ export function SessionsView({ base, mode }) {
                               <span class=${cx("tile", r.h.log.status === "faite" ? "ok" : r.h.log.status === "en_cours" ? "info" : "neutral")} aria-hidden="true">
                                 <${Icon} name=${r.h.log.status === "faite" ? "circle-check" : r.h.log.status === "en_cours" ? "circle-play" : "circle-pause"} /></span>
                               <span class="grow stack" style="--gap:2px">
-                                <span class="title wrap-any">${r.h.name}</span>
-                                <span class="subline tnum wrap-any">${histLine(r.h, today)}</span>
+                                <span class="hstack wrap" style="--gap:4px 8px"><span class="title wrap-any">${r.h.name}</span>
+                                  ${countRecords(r.h.log.sets) > 0 && html`<span class="sa-pr sm"><${Icon} name="trophy" />${countRecords(r.h.log.sets) > 1 ? `${countRecords(r.h.log.sets)} records` : "Record"}</span>`}</span>
+                                <span class="subline tnum wrap-any">${histLine(r.h, today, E.notedBy(w, r.h.log))}</span>
                               </span>
-                              ${countRecords(r.h.log.sets) > 0 && html`<span class="sa-pr sm"><${Icon} name="trophy" />${countRecords(r.h.log.sets) > 1 ? `${countRecords(r.h.log.sets)} records` : "Record"}</span>`}
                               <${Icon} name="chevron-right" class="chev" />
                             </button>`)}
                       </div>
@@ -336,13 +336,14 @@ function freeLine(f, today) {
 
 /**
  * Une ligne d'historique : « Hier · 42 min · 15 séries + mobilité » / « arrêtée en route » / « pas terminée » (restée
- * ouverte un jour passé). Durée : le temps actif ; séries de travail, la mobilité à part (`E.sessionList`, NE-06).
- * @param {HistEntry} h @param {string} today
+ * ouverte un jour passé). Durée : le temps actif ; notée par le coach, ou après coup, elle n'est pas connue : qui l'a notée
+ * (`by`, V5C-06). Séries de travail, la mobilité à part (`E.sessionList`, NE-06).
+ * @param {HistEntry} h @param {string} today @param {string} [by] `E.notedBy`
  */
-export function histLine(h, today) {
+export function histLine(h, today, by = "") {
   const when = diffDays(h.date, today) <= 6 ? cap(fmtDayRel(h.date, today)) : fmtShort(h.date);
   const status = h.log.status === "en_cours" ? (h.date < today ? "pas terminée" : "en cours") : h.log.status === "abandonnee" ? "arrêtée en route" : "";
-  return [when, status, h.minutes ? fmtDuration(h.minutes) : "", E.setsWords({ work: h.sets, warm: h.warm || 0 }, E.warmWord(h.log))].filter(Boolean).join(" · ");
+  return [when, status, by || (h.minutes ? fmtDuration(h.minutes) : ""), E.setsWords({ work: h.sets, warm: h.warm || 0 }, E.warmWord(h.log))].filter(Boolean).join(" · ");
 }
 
 /**

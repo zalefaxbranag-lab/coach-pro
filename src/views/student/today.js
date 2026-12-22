@@ -469,7 +469,7 @@ function Hero({ base, mode, me, w, plan, now, hasCoach, onMove }) {
           <span class=${`sa-hero-ico ${ok ? "ok" : ""}`} aria-hidden="true"><${Icon} name=${ok ? "badge-check" : "circle-pause"} /></span>
           <div class="grow stack" style="--gap:2px">
             <h2 class="sa-hero-title">${ok ? "Séance faite" : "Séance arrêtée en route"}</h2>
-            <div class="small sub wrap-any">${log.name}</div>
+            <div class="small sub wrap-any">${[log.name, E.notedBy(w, log)].filter(Boolean).join(" · ")}</div>
           </div>
         </div>
         ${recap.length > 0 && html`<div class="sa-recap tnum" role="list">

@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as E from "../../src/engine/index.js";
 import { readMove } from "../../src/engine/move-ask.js";
+import { lastEntryAt } from "../../src/engine/metrics.js";
 import { unsaidDays } from "../../src/engine/presence.js";
 import { simulate } from "../../src/demo/simulate.js";
 import { addDays, tsAt } from "../../src/lib/dates.js";
@@ -510,4 +511,28 @@ test("V5C-02 : payé d'avance et pas encore fait : un mois, une séance payés e
   assert.equal(sp(E.prepaidText(E.prepaidOf(C(pour(START, "hugo", 100), "hugo"), T(MON, 11)))), "Déjà payé, pas encore fait : 1 mois, payé en partie (100 €).");
   const half = E.takePayment(START, { clientId: "gerard", key: "avance", amount: 82.5, keep: true, spill: true, paidOn: MON }, T(MON, 10));
   assert.equal(sp(E.prepaidText(E.prepaidOf(C(half, "gerard"), T(MON, 11)))), "Déjà payé, pas encore fait : 2 séances, dont 1 payée en partie (82,50 €).");
+});
+
+/* ================= V5C-06 : ni l'heure ni la durée d'une séance notée par le coach ne sont inventées ================= */
+
+test("V5C-06 : notée par le coach, aujourd'hui ou pour un jour passé : aucune durée, aucune heure ; ses records et l'argent suivent", () => {
+  const p = /** @type {any} */ (E.programFor(START, "gerard")), item = p.sessions[0].blocks.find((/** @type {any} */ b) => b.type === "series").items[0], sets = [{ itemId: item.id, reps: 8 }, { itemId: item.id, reps: 9 }];
+  for (const [date, now] of /** @type {const} */ ([[TUE, T(TUE, 11, 20)], [TUE, T("2026-12-24", 9)], [TUE, T(TUE, 5)]])) {
+    const w = E.logSessionForClient(E.syncWorld(START, now), { clientId: "gerard", date, sessionId: p.sessions[0].id, sets }, now), log = /** @type {any} */ (E.daysOf(w, "gerard")[date].sessions).find((/** @type {any} */ l) => l.by === "coach");
+    assert.deepEqual([log.status, log.sets.length, E.timeKnown(log), E.activeMinutes(log), E.sessionList(E.daysOf(w, "gerard"), 5)[0].minutes], ["faite", 2, false, null, undefined]);
+    assert.ok(log.endedAt - log.startedAt < 1000 && log.startedAt <= now && log.sets.every((/** @type {any} */ s, /** @type {number} */ i) => s.at >= log.startedAt && (!i || s.at > log.sets[i - 1].at)), "rien ne dure, les séries gardent leur ordre");
+    assert.equal(money(w, "gerard").due.length - money(START, "gerard").due.length, 1);
+  }
+  // Une douleur dite chez lui le matin, la séance notée ensuite par le coach : elle n'est jamais dite « pendant la séance ».
+  const hurt = E.saveReadiness(E.syncWorld(START, T(TUE, 8)), { clientId: "gerard", sleep: 2, energy: 2, pain: { zone: "genou", score: 6 } }, T(TUE, 10, 40)), noted = E.logSessionForClient(hurt, { clientId: "gerard", date: TUE }, T(TUE, 11, 20));
+  const why = (/** @type {World} */ w, /** @type {number} */ t) => E.queue(w, t).filter(k => k.clientId === "gerard" && k.type === "securite").map(k => sp(k.why)).join(" ");
+  assert.equal(why(noted, T(TUE, 11, 30)), "Douleur signalée ce matin, 10 h 40, au-dessus de ton seuil (4/10).");
+});
+
+test("V5C-06 : reprise d'une séance ouverte dans l'app de l'élève : ce qu'il y a noté reste son dernier signe de vie, à la vraie heure", () => {
+  const w0 = E.syncWorld(START, T(TUE, 8)), it = /** @type {any} */ (E.todayFor(w0, "gerard", T(TUE, 18))).items[0];
+  let w = E.startSession(w0, { clientId: "gerard" }, T(TUE, 18)); w = E.logSet(w, { clientId: "gerard", ...asDone(it.sets[0], it.itemId) }, T(TUE, 18, 6));
+  const n = E.logSessionForClient(w, { clientId: "gerard", date: TUE }, T("2026-12-23", 9)), log = /** @type {any} */ (E.daysOf(n, "gerard")[TUE].sessions)[0];
+  assert.deepEqual([log.by, log.startedAt, E.activeMinutes(log)], ["coach", T(TUE, 18), null]);
+  assert.equal(lastEntryAt(E.daysOf(n, "gerard")[TUE]), T(TUE, 18, 6));
 });

@@ -23,6 +23,7 @@ import { nutritionFor, nutritionModeOf } from "./nutrition.js";
 import { normRules, isNum, round05, sessionOf, logsOf, setsOf, openLog, clientOf, daysOf, programFor, rulesOf, todayOf, ageAt, rulesKey, carriedLog, LIVE_MS, dn, kn, mondayDn, sessionOfLog, tzOf } from "./util.js";
 import { plural } from "../lib/format.js";
 import { doneOf, deEx } from "./words.js";
+import { timeKnown } from "./noted-by.js";
 
 /** @typedef {import("../lib/types.js").Client} Client */
 /** @typedef {import("../lib/types.js").Program} Program */
@@ -253,11 +254,11 @@ export function activityEnd(log, now) {
 }
 /**
  * Durée d'une séance en minutes (temps actif, au moins 1) : celle notée à sa fin, sinon celle qu'elle aurait si elle
- * finissait à `now`. null si elle n'a pas de début, ou si elle a été notée après coup (`late`) : sa durée n'est pas connue.
+ * finissait à `now`. null si elle n'a pas de début, ou si elle a été notée après coup ou par le coach (`timeKnown`) : sa durée n'est pas connue.
  * @param {SessionLog} log @param {number} [now]
  */
 export function activeMinutes(log, now) {
-  if (!log || !isNum(log.startedAt) || log.late) return null;
+  if (!log || !isNum(log.startedAt) || !timeKnown(log)) return null;
   const end = isNum(log.endedAt) ? log.endedAt : activityEnd(log, isNum(now) ? now : lastActivity(log));
   return Math.max(1, Math.round(activeMs(log, end) / 60000));
 }

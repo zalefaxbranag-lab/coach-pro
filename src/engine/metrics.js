@@ -99,8 +99,9 @@ export function lastEntryAt(d) {
   for (const m of Array.isArray(d.meals) ? d.meals : []) up(m && m.at);
   for (const e of freeOf(d)) if (e.by !== "coach") up(e.at);
   for (const a of alertsOf(d)) up(a.at); // un signe grave signalé : l'élève a donné signe de vie (VE-01)
-  for (const l of logsOf(d)) {
-    if (l.by === "coach") continue;
+  for (const x of logsOf(d)) {
+    const l = x.by === "coach" ? x.was : x; // reprise par le coach (V5C-05) : ce que l'élève y avait noté reste un signe de vie
+    if (!l) continue;
     for (const s of setsOf(l)) up(s.at);
     if (setsOf(l).length || l.status === "faite") { up(l.startedAt); up(l.endedAt); }
   }

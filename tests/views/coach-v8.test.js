@@ -6,6 +6,7 @@ import * as E from "../../src/engine/index.js";
 import { simulate } from "../../src/demo/simulate.js";
 import { addDays, tsAt } from "../../src/lib/dates.js";
 import { html } from "../../src/lib/html.js";
+import { MemoryNav } from "../../src/lib/nav.js";
 import { store } from "../../src/lib/store.js";
 import { Screen } from "../../src/ui/screen.js";
 import { LogSessionSheet } from "../../src/views/coach/client-today.js";
@@ -14,6 +15,10 @@ import { activityOf, pauseMoneyText } from "../../src/views/coach/activity-data.
 import { ficheEffects } from "../../src/views/coach/client-edit.js";
 import { createInvite, initialForm } from "../../src/views/coach/invite-data.js";
 import { aheadText, dueHint, dueSaid, nextDueText } from "../../src/views/coach/money-words.js";
+import { clientDossier } from "../../src/views/coach/settings-backup.js";
+import { DoneToday } from "../../src/views/student/session-end.js";
+import { histLine } from "../../src/views/student/sessions.js";
+import { HistorySheet } from "../../src/views/student/sessions-sheets.js";
 import { backSaid } from "../../src/views/coach/program-back.js";
 import { rendu } from "../rendu.js";
 
@@ -125,4 +130,39 @@ test("V5C-03 : « Formule et tarif » annonce ce que la fiche dira, avant et apr
   // Un seul mois, payé ou à moitié payé.
   assert.equal(sp(dueHint(C(pour(START, "hugo", 200), "hugo"), due, MON)), "Le lundi 28 décembre, déjà payé d'avance. Ensuite, un paiement est demandé le jeudi 28 janvier, puis le 28 de chaque mois.");
   assert.equal(sp(dueHint(C(pour(START, "hugo", 150), "hugo"), due, MON)), "Le lundi 28 décembre, payé en partie d'avance : il reste 50 € à payer. Ensuite, un paiement est demandé le jeudi 28 janvier, puis le 28 de chaque mois.");
+});
+
+/* ================= V5C-06 : une séance notée par le coach : ni heure, ni durée inventées ================= */
+
+/** L'historique, la feuille de la séance et « Séance du jour », dans l'app de l'élève. @param {World} w @param {string} id @param {string} date @param {number} now */
+const seen = (w, id, date, now) => {
+  const h = /** @type {any} */ (E.sessionList(E.daysOf(w, id), 60, E.programFor(w, id)).find(x => x.date === date)), me = C(w, id), nop = () => {};
+  const sheet = rendu(() => html`<${MemoryNav} start="/"><${Screen}><${HistorySheet} me=${me} w=${w} entry=${h} mode="demo" base="/eleve" now=${now} onClose=${nop} /><//><//>`).text();
+  const done = rendu(() => html`<${MemoryNav} start="/"><${Screen}><${DoneToday} base="/eleve" me=${me} w=${w} log=${h.log} date=${date} reason="" /><//><//>`).text();
+  return { line: sp(histLine(h, E.todayOf(me, now), E.notedBy(w, h.log))), sheet, done };
+};
+
+test("V5C-06 : l'élève lit « notée par Léa », sans heure ni durée, dans l'historique, la feuille et la séance du jour", () => {
+  const SUN = "2026-12-27", sid = /** @type {any} */ (E.programFor(START, "gerard")).sessions[0], now = T(SUN, 11, 20);
+  const w = E.logSessionForClient(E.syncWorld(START, now), { clientId: "gerard", date: SUN, sessionId: sid.id, sets: [{ itemId: sid.blocks.find((/** @type {any} */ b) => b.type === "series").items[0].id, reps: 8 }] }, now), v = seen(w, "gerard", SUN, now);
+  assert.match(v.line, /^Aujourd'hui · notée par Léa · /);
+  assert.match(v.sheet, /dimanche 27 décembre · notée par Léa /);
+  assert.match(v.sheet, /Un chiffre faux \? Dis-le à Léa\./);
+  assert.match(v.done, / · notée par Léa · /);
+  for (const x of Object.values(v)) assert.doesNotMatch(x, /\d h\b|\d min\b|durée|\b11 h|10 h 20/, x);
+  // Séance d'un jour passé, d'avant cette version : « 18 h 00 » et « 1 h » étaient écrits d'office. Rien n'en ressort.
+  const day = "2026-12-18", days = E.daysOf(START, "gerard"), old = { ...START, days: { ...START.days, gerard: { ...days, [day]: { ...days[day], sessions: (days[day].sessions || []).map(l => ({ ...l, startedAt: T(day, 18), endedAt: T(day, 19) })) } } } };
+  const o = seen(old, "gerard", day, T(MON, 9, 30));
+  assert.match(o.line, /^Vendredi dernier · notée par Léa · 6 séries \+ mobilité$|^ven\. 18 déc\. · notée par Léa · 6 séries \+ mobilité$/);
+  for (const x of [o.line, o.sheet]) assert.doesNotMatch(x, /18 h|\b1 h\b|durée/, x);
+  // Sans les chiffres : ni « 0 série », ni « Un chiffre faux ? ». Sans prénom de coach : « ton coach ».
+  const blank = E.logSessionForClient(E.syncWorld(START, now), { clientId: "gerard", date: SUN }, now), b = seen(blank, "gerard", SUN, now);
+  assert.match(b.sheet, /Notée sans les chiffres\./); assert.doesNotMatch(b.sheet, /0 série|0 record|chiffre faux/);
+  assert.equal(E.notedBy({ ...blank, coach: null }, /** @type {any} */ (E.daysOf(blank, "gerard")[SUN].sessions)[0]), "notée par ton coach");
+  // La sienne, faite en direct dans son app : son heure et sa durée restent.
+  const lea = E.sessionList(E.daysOf(START, "julie"), 60).find(h => h.minutes), mine = seen(START, "julie", /** @type {any} */ (lea).date, T(MON, 9, 30));
+  assert.match(mine.line, / · \d+ min · /); assert.match(mine.sheet, /\d{1,2} h \d{2}/); assert.doesNotMatch(mine.sheet, /notée par/);
+  // Le dossier téléchargé par le coach : « avec le coach », sans minutes.
+  const text = clientDossier(w, "gerard", now), done = text.split("\n").filter(l => /avec le coach/.test(l));
+  assert.ok(done.length > 10); for (const l of done) assert.doesNotMatch(l, /\bmin\b/, l);
 });
