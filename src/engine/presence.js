@@ -17,6 +17,7 @@ import { pausesOf, offIn } from "./pause.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Client} Client */
+/** @typedef {import("../lib/types.js").Program} Program */
 /** @typedef {{ id:string, clientId:string, date:string, sessionId:string, name:string, cancelled:boolean }} Unnoted */
 
 /** Jours pendant lesquels une séance en présentiel pas notée se rappelle au coach. */
@@ -78,7 +79,7 @@ function gapOn(from, to, off) {
  * La séance du jour `date` attend-elle encore une réponse (voir l'en-tête) ? `off` : jours sans suivi.
  * @param {World} world @param {string} date @param {string} today @param {import("./pause.js").PauseSpan[]} off
  */
-function waits(world, date, today, off) {
+function waitsOn(world, date, today, off) {
   if (gap(date, today) > AWAY_MAX) return false;
   if (gapOn(date, today, off) <= UNNOTED_DAYS) return true;
   const noted = coachNoted(world);
@@ -90,11 +91,12 @@ function waits(world, date, today, off) {
 /**
  * Programmes suivis depuis le jour `start`, du plus ancien à celui d'aujourd'hui, chacun avec ses jours : une séance d'avant un
  * nouveau programme se lit dans celui de ce jour-là (`client.pastPrograms`). @param {World} world @param {Client} c @param {string} start
+ * @returns {{ program: Program, from: string, to: string }[]}
  */
 function programsSince(world, c, start) {
-  const cur = programFor(world, c.id), past = Array.isArray(c.pastPrograms) ? c.pastPrograms : [];
-  const old = past.filter(e => e && isKey(e.from) && isKey(e.to) && e.to >= start).map(e => ({ program: world.programs.find(p => p && p.id === e.programId) || null, from: e.from, to: e.to }));
-  return [...old, { program: cur, from: start, to: "" }].filter(x => x.program && Array.isArray(x.program.sessions) && x.program.sessions.length > 0);
+  const past = (Array.isArray(c.pastPrograms) ? c.pastPrograms : []).filter(e => e && isKey(e.from) && isKey(e.to) && e.to >= start);
+  const all = [...past.map(e => ({ program: world.programs.find(p => p && p.id === e.programId), from: e.from, to: e.to })), { program: programFor(world, c.id), from: start, to: "" }];
+  return /** @type {{ program: Program, from: string, to: string }[]} */ (all.filter(x => x.program && Array.isArray(x.program.sessions) && x.program.sessions.length > 0));
 }
 
 /**
@@ -104,18 +106,20 @@ function programsSince(world, c, start) {
  * @param {World} world @param {Client} c @param {number} now @returns {Unnoted[]}
  */
 export function unnotedOf(world, c, now) {
-  const today = todayOf(c, now), start = shift(today, -AWAY_MAX), days = daysOf(world, c.id);
+  const today = todayOf(c, now), start = shift(today, -AWAY_MAX);
   if (!programFor(world, c.id) || !withCoachSince(c, start)) return [];
-  const held = heldFrom(c), off = pausesOf(held, days, today), rules = rulesOf(world, c.id);
-  /** @type {Map<string, Unnoted>} */
-  const out = new Map();
-  for (const x of programsSince(world, c, start)) {
-    for (const d of agenda(held, /** @type {any} */ (x.program), days, rules, now, { decisions: world.decisions }).days) {
-      if (!(d.absent || d.cancelled) || d.sick || d.date >= today || d.date < start || d.date < x.from || (x.to && d.date > x.to) || !waits(world, d.date, today, off)) continue;
-      out.set(d.date, { id: unnotedId(c.id, d.date), clientId: c.id, date: d.date, sessionId: d.sessionId || "", name: d.name || "Séance", cancelled: !!d.cancelled });
-    }
-  }
-  return [...out.values()].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  const held = heldFrom(c), off = pausesOf(held, daysOf(world, c.id), today);
+  return programsSince(world, c, start).flatMap(x => unnotedIn(world, held, x.program, now, off).filter(u => u.date >= x.from && (!x.to || u.date <= x.to)));
+}
+/**
+ * Les mêmes, avec les jours d'un seul programme. @param {World} world @param {Client} c @param {Program} program @param {number} now
+ * @param {import("./pause.js").PauseSpan[]} off jours sans suivi @returns {Unnoted[]}
+ */
+function unnotedIn(world, c, program, now, off) {
+  const today = todayOf(c, now), start = shift(today, -AWAY_MAX), waits = (/** @type {World} */ w, /** @type {string} */ date, /** @type {string} */ to) => waitsOn(w, date, to, off);
+  return agenda(c, program, daysOf(world, c.id), rulesOf(world, c.id), now, { decisions: world.decisions }).days
+    .filter(d => (d.absent || d.cancelled) && !d.sick && d.date < today && d.date >= start && waits(world, d.date, today))
+    .map(d => ({ id: unnotedId(c.id, d.date), clientId: c.id, date: d.date, sessionId: d.sessionId || "", name: d.name || "Séance", cancelled: !!d.cancelled }));
 }
 
 /**

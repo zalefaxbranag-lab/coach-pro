@@ -188,6 +188,7 @@ export function EndSheet({ w, client, now, waiting, onClose, onLog }) {
   // Ce que l'élève a déjà payé et qui n'est pas fait (RC-09), et l'inverse : un reste demandé pour un mois pas commencé.
   const owes = prepaidText(prepaidOf(client, now)), early = open.filter(p => { const f = payFor(client, p); return f.kind === "abonnement" && !!f.of && f.of > today; }).reduce((n, p) => n + cents(p.amount), 0) / 100;
   const note = waiting ? null : unnotedNote(w, client, now), free = waiting ? "" : uncountedNote(uncountedSessions(w, client, today).length);
+  const todo = [early ? `${eur(early)} sont pour un mois pas encore commencé : supprime ce paiement si tu ne le demandes plus.` : "", free ? `${free} Tu peux aussi le faire après.` : ""].filter(Boolean).join(" ");
   // Séances au-delà du forfait : facturées en partant (coché), jamais oubliées en silence (C02) ; décoché, elles sont offertes.
   const f = forfaitUsage(client.billing), owed = f && f.over ? Math.round(f.over * forfaitUnit(client.billing) * 100) / 100 : 0;
   const [charge, setCharge] = useState(true);
@@ -215,9 +216,10 @@ export function EndSheet({ w, client, now, waiting, onClose, onLog }) {
   return html`<${Sheet} open=${true} onClose=${onClose} title=${waiting ? `Retirer l'invitation ${deNom(first)} ?` : `Terminer le suivi ${deNom(first)} ?`}
       footer=${html`<div class="ca-foot-wrap"><${Button} kind="secondary" onClick=${onClose}>Annuler<//><${Button} kind="danger" icon="circle-x" onClick=${go}>${waiting ? "Retirer l'invitation" : say && msg && !away ? "Envoyer et terminer" : "Terminer le suivi"}<//></div>`}>
     <div class="stack ca-scope" style="--gap:14px">
-      <${UnnotedFirst} note=${note} onLog=${onLog} />
       <p class="small sub" style="margin:0">${waiting ? `${first} n'a pas encore ouvert son lien : son invitation ne sert plus. Annulable juste après.`
-        : `Plus de séances prévues, de bilans ni de relances. Son historique reste dans sa fiche, et tu peux reprendre le suivi plus tard.${unpaid ? ` ${plural(unpaid, "paiement encore en attente", "paiements encore en attente")} : ${unpaid > 1 ? "ils restent" : "il reste"} dans Activité.` : ""}${early ? ` ${eur(early)} sont pour un mois pas encore commencé : supprime ce paiement si tu ne le demandes plus.` : ""}${free ? ` ${free} Tu peux aussi le faire après.` : ""}`}</p>
+        : `Plus de séances prévues, de bilans ni de relances. Son historique reste dans sa fiche, et tu peux reprendre le suivi plus tard.${unpaid ? ` ${plural(unpaid, "paiement encore en attente", "paiements encore en attente")} : ${unpaid > 1 ? "ils restent" : "il reste"} dans Activité.` : ""}`}</p>
+      ${todo && html`<p class="small sub" style="margin:0">${todo}</p>`}
+      <${UnnotedFirst} note=${note} onLog=${onLog} />
       ${owes && html`<${Notice} tone="warn" icon="wallet">${owes} L'app ne rembourse rien : c'est à voir avec ${endDot(first)}<//>`}
       ${owed > 0 && html`<${MoneyRow} icon="clock" tone="warn" title=${`Facturer ${eur(owed)}`} checked=${charge} onChange=${setCharge}
         sub=${`${f && f.over > 1 ? `Ses ${f.over} séances` : "Sa séance"} au-delà du forfait${charge ? ", « en attente » dans Activité." : f && f.over > 1 ? " : elles ne seront plus demandées." : " : elle ne sera plus demandée."}`} />`}
