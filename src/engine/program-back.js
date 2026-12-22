@@ -157,6 +157,18 @@ export function programsBefore(w, clientId, now) {
 }
 
 /**
+ * Après un changement (`w` : le monde d'après), le programme quitté se reprend-il pendant quatre semaines ? Terminé, ou dans ses
+ * sept derniers jours, il ne se reprend que jusqu'à la première séance du suivant : on ne le promet pas.
+ * @param {World} w @param {string} clientId @param {string} programId  celui qui vient d'être quitté @param {number} now
+ */
+export function canComeBack(w, clientId, programId, now) {
+  const c = clientOf(w, clientId), p = copyOf(w, programId);
+  if (!c || !p || !programsBefore(w, clientId, now).some(x => x.programId === programId)) return false;
+  const today = todayOf(c, now), pp = progressOf(resumed(w, c, p, today).client, p, today, daysOf(w, c.id));
+  return !pp || (!pp.over && pp.daysLeft > END_DAYS);
+}
+
+/**
  * Revient à un programme d'avant (`programsBefore`) : `{ clientId, programId }`. Même monde s'il ne s'y trouve pas.
  * @param {World} w @param {any} a @param {number} now @param {(p: Program) => string} rythme  « 3 séances par semaine » @returns {World}
  */

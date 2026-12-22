@@ -107,6 +107,11 @@ async function audit(page) {
       if (!b.width || !b.height) continue;
       if ((b.right > vw + 1 || b.left < -1) && !clippedBy(el)) out.overflow.push(`${desc(el)} sort de l'écran (${Math.round(b.left)}→${Math.round(b.right)})`);
     }
+    // Un graphique qui coupe ses propres textes : « 10,5 min » se lisait « 0,5 min » sur l'axe.
+    for (const t of root.querySelectorAll("svg text")) {
+      const s = t.closest("svg").getBoundingClientRect(), b = t.getBoundingClientRect();
+      if (b.width && (b.left < s.left - 1 || b.right > s.right + 1)) out.overflow.push(`graphique : « ${t.textContent} » coupé de ${Math.round(Math.max(s.left - b.left, b.right - s.right))} px`);
+    }
     // Un mot écrasé à rien (un nom dans une colonne que les autres ont mangée) : il est là, personne ne le lit.
     for (const el of root.querySelectorAll("*")) {
       const own = [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.nodeValue || "").join("").trim();

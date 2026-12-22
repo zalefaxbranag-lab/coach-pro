@@ -41,7 +41,7 @@ import { duplicateProgram } from "./editor-model.js";
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {{ date: string, name: string, today: boolean }} Upcoming */
-/** @typedef {{ upcoming: Upcoming[], souple: boolean, startsOn: string|null }} Preview */
+/** `back` : « Tu pourras y revenir… », "" sinon. @typedef {{ upcoming: Upcoming[], souple: boolean, startsOn: string|null, back: string }} Preview */
 /** Quand commence le programme assigné (K7) : à la fin du programme actuel, ou tout de suite. @typedef {'apres'|'maintenant'} StartPick */
 /** Élève dont le programme actuel a une fin à venir : il peut commencer le lendemain (`startsOn` ; vide : suivi en pause sans date
  * de reprise, le jour n'est pas connu). @typedef {{ id: string, startsOn: string, endsOn: string, week: number, weeks: number }} Later */
@@ -208,6 +208,25 @@ export function afterAssign(base, isCycle, ids, targetId, planned = false) {
 }
 
 /**
+ * Ceux à qui leur programme d'aujourd'hui pourra être rendu (« Revenir à… » sur leur fiche, VC-07) s'il est remplacé tout de suite.
+ * @param {World} w @param {Program} t @param {Client[]} list @param {number} now @returns {Client[]}
+ */
+export function returnable(w, t, list, now) {
+  const sim = list.length ? assignFrom(w, t, list.map(c => c.id), "prg_apercu", now, []) : w;
+  return sim === w ? [] : list.filter(c => !!c.programId && E.canComeBack(sim, c.id, c.programId, now));
+}
+
+/**
+ * « Tu pourras y revenir pendant 4 semaines, depuis sa fiche. » : `backs` parmi les `n` programmes remplacés ; "" : aucun.
+ * @param {Client[]} backs @param {number} n @param {World|null} [w]
+ */
+export function returnText(backs, n, w = null) {
+  if (!backs.length) return "";
+  const where = backs.length > 1 ? "leur" : "sa", who = backs.length < n ? `Pour ${someNames(backs, w)}, tu` : "Tu";
+  return `${who} pourras y revenir pendant ${E.RETURN_DAYS / 7} semaines, depuis ${where} fiche.`;
+}
+
+/**
  * Séances que verrait cet élève avec une copie neuve du modèle : on assigne sur une copie du monde (fonction pure,
  * rien n'est enregistré) puis on lit son agenda ; début différé (`late`) : l'agenda du jour où il commence.
  * @param {World} w @param {Program} t @param {Client} c @param {number} now @param {boolean} late
@@ -216,10 +235,11 @@ export function afterAssign(base, isCycle, ids, targetId, planned = false) {
 function previewFor(w, t, c, now, late) {
   let sim = assignFrom(w, t, [c.id], "prg_apercu", now, late ? [c.id] : []);
   if (sim === w) return null;
+  const back = !late && !!c.programId && E.canComeBack(sim, c.id, c.programId, now) ? returnText([c], 1) : "";
   // Suivi en pause : l'agenda d'après la reprise prévue ; sans date, aucun jour à montrer.
   if (c.status === "en_pause") {
     const on = E.resumePlanned(c, E.todayOf(c, now));
-    if (!on) return { upcoming: [], souple: false, startsOn: late ? "" : null };
+    if (!on) return { upcoming: [], souple: false, startsOn: late ? "" : null, back };
     now = tsAt(on, 12, 0, E.tzOf(c));
     sim = E.setClientStatus(sim, { clientId: c.id, status: "actif" }, now);
   }
@@ -233,7 +253,7 @@ function previewFor(w, t, c, now, late) {
     .filter(d => d.date >= ag.date && d.kind === "seance" && !d.optional && (d.status === "prevue" || d.status === "aujourdhui"))
     .slice(0, 4)
     .map(d => ({ date: d.date, name: d.name || "Séance", today: d.date === today }));
-  return { upcoming, souple: !!ag.schedule && ag.schedule.mode === "souple", startsOn: nx ? nx.startsOn : null };
+  return { upcoming, souple: !!ag.schedule && ag.schedule.mode === "souple", startsOn: nx ? nx.startsOn : null, back };
 }
 
 /** @param {{ base: string, mode?: 'demo'|'solo' }} props */
@@ -326,6 +346,7 @@ function Assign({ base, t, eleve, cycle }) {
   // Ce qui mérite un regard (CP-15), et les programmes en cours arrêtés tout de suite.
   const checks = useMemo(() => assignChecks(w, t, chosen, Date.now()), [w, t, sel.join("|"), tick]);
   const replacing = late ? [] : chosen.filter(c => !!current.get(c.id) && ends.has(c.id));
+  const backs = useMemo(() => (ask ? returnable(w, t, replacing, Date.now()) : []), [ask, w, t, sel.join("|"), late, tick]);
   // Prénom d'un autre élève dans le nom vu par les élèves (CP-17) : le sien seul ne compte pas.
   const leak = firstNamesIn(shownName, firstNames).filter(f => !(chosen.length === 1 && normText(f) === normText(chosen[0].firstName)));
 
@@ -424,7 +445,7 @@ function Assign({ base, t, eleve, cycle }) {
   const button = html`<${Button} kind="primary" size="l" block icon="users" disabled=${!n} onClick=${assign}>${cta}<//>`;
   const sheets = html`
     <${ConfirmSheet} open=${ask} onClose=${() => setAsk(false)} onConfirm=${doAssign} chosen=${chosen} checks=${checks}
-      replacing=${replacing} late=${late} nLate=${late ? later.length : 0} name=${shownName} word=${word} far=${far} />
+      replacing=${replacing} backs=${backs} late=${late} nLate=${late ? later.length : 0} name=${shownName} word=${word} far=${far} />
     <${ProgramPicker} open=${picker} onClose=${() => setPicker(false)} w=${w} t=${t} goal=${target && target.goal ? target.goal.type : t.goal}
       who=${target ? target.firstName : ""}
       onPick=${(/** @type {Program} */ p) => {
@@ -478,9 +499,9 @@ function ShownName({ value, source, leak, word, onChange }) {
  * Confirmation avant d'assigner à plusieurs (CP-15) : ce qui se passe pour leur programme en cours, puis chaque point
  * à vérifier, en groupe coché d'office : le décocher retire ces élèves de l'assignation.
  * @param {{ open: boolean, onClose: () => void, onConfirm: (ids: string[]) => void, chosen: Client[], checks: Check[],
- *   replacing: Client[], late: boolean, nLate: number, name: string, word: string, far?: string }} props
+ *   replacing: Client[], backs: Client[], late: boolean, nLate: number, name: string, word: string, far?: string }} props
  */
-function ConfirmSheet({ open, onClose, onConfirm, chosen, checks, replacing, late, nLate, name, word, far }) {
+function ConfirmSheet({ open, onClose, onConfirm, chosen, checks, replacing, backs, late, nLate, name, word, far }) {
   const [off, setOff] = useSeeded(open, () => /** @type {string[]} */ ([]));
   const out = new Set(checks.filter(c => off.includes(c.id)).flatMap(c => c.ids));
   const ids = chosen.map(c => c.id).filter(id => !out.has(id));
@@ -491,7 +512,7 @@ function ConfirmSheet({ open, onClose, onConfirm, chosen, checks, replacing, lat
   const what = late
     ? (nLate === n ? `Chaque ${word} le commence à la fin de son programme actuel.` : `${nLate > 1 ? `${nLate} le commencent à la fin de leur` : "1 le commence à la fin de son"} programme actuel, ${n - nLate > 1 ? "les autres dès leur" : "l'autre dès sa"} prochaine séance.`)
     : replacing.length
-      ? `${replacing.length === n ? "Leur programme en cours s'arrête" : `Le programme en cours ${deNom(someNames(replacing, store.get()))} s'arrête`} à ${replacing.length > 1 ? "leur prochaine séance. Leur" : "sa prochaine séance. Son"} historique reste intact.`
+      ? `${replacing.length === n ? "Leur programme en cours s'arrête" : `Le programme en cours ${deNom(someNames(replacing, store.get()))} s'arrête`} à ${replacing.length > 1 ? "leur prochaine séance. Leur" : "sa prochaine séance. Son"} historique reste intact. ${returnText(backs, replacing.length, store.get())}`.trim()
       : `Chaque ${word} le commence à sa prochaine séance.`;
   return html`<${Sheet} open=${open} onClose=${onClose} title=${title}
     footer=${html`<${Button} kind="secondary" onClick=${onClose}>Annuler<//>
@@ -702,7 +723,7 @@ function Summary({ t, first, n, preview, prog, again, word, cycle, progress, sta
         <span>${prog
           ? waits
             ? html`Commence ${startWords(startsOn || "")}, à la fin de <span class="wrap-any">${quote(prog.name)}</span>.`
-            : html`Remplace <span class="wrap-any">${quote(prog.name)}</span> dès sa prochaine séance. Son historique reste intact.`
+            : html`Remplace <span class="wrap-any">${quote(prog.name)}</span> dès sa prochaine séance. Son historique reste intact.${preview && preview.back ? ` ${preview.back}` : ""}`
           : "Aucun programme en cours pour l'instant."}</span></li>
       ${pending && html`<li><${Icon} name="calendar-x" size=${16} />
         <span>Le cycle déjà prévu, <span class="wrap-any">${quote(pending.name)}</span>${pending.startsOn ? ` (${dayLabel(pending.startsOn)})` : ""}, est remplacé.</span></li>`}

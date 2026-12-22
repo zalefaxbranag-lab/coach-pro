@@ -11,6 +11,7 @@ import { fmtDayRel, fmtDM, fmtShort, addDays, diffDays, mondayOf, isKey } from "
 import * as E from "../../engine/index.js";
 import { WeighCard, weighShown } from "./today-parts.js";
 import { getExercise } from "../../domain/exercises.js";
+import { fmtSec } from "../../domain/program.js";
 import { Card, Chip, Empty, PageHead, Button, Select } from "../../ui/components.js";
 import { BarChart, LineChart } from "../../ui/charts.js";
 import { Icon } from "../../ui/icons.js";
@@ -170,14 +171,16 @@ function Loads({ exercises, days, level }) {
   const [sel, setSel] = useState(/** @type {string|null} */ (null));
   if (!list.length) return null;
   const cur = list.find(x => x.exerciseId === sel) || list.find(x => x.metric === "kg") || list[0];
-  const unit = cur.metric === "kg" ? "kg" : cur.metric === "reps" ? "rép." : "s";
+  // Une marche de 15 à 20 min se trace en minutes, comme chez le coach : l'axe dit « 15 min », pas « 1 000 ».
+  const per = cur.metric === "sec" && cur.series.some(p => (p.sec || 0) >= 120) ? 60 : 1;
   const pts = cur.series
-    .map(p => ({ date: p.date, y: /** @type {number} */ (cur.metric === "kg" ? p.kg : cur.metric === "reps" ? p.reps : p.sec), text: plain ? plainSet(/** @type {any} */ (p)) : setText(/** @type {any} */ (p)), pr: !!p.pr }))
+    .map(p => ({ date: p.date, y: /** @type {number} */ (cur.metric === "kg" ? p.kg : cur.metric === "reps" ? p.reps : (p.sec ?? NaN) / per), text: plain ? plainSet(/** @type {any} */ (p)) : setText(/** @type {any} */ (p)), pr: !!p.pr }))
     .filter(p => typeof p.y === "number" && Number.isFinite(p.y))
     .slice(-24);
   const first = pts[0], last = pts[pts.length - 1];
   const delta = first && last && pts.length > 1 ? last.y - first.y : 0;
-  const fmt = (/** @type {number} */ v) => (cur.metric === "kg" ? num(v, 1) : num(v, 0));
+  const fmt = (/** @type {number} */ v) => (cur.metric === "kg" ? num(v, 1) : cur.metric === "sec" ? `${num(v, 1)} ${per > 1 ? "min" : "s"}` : num(v, 0));
+  const gain = cur.metric === "sec" ? `${delta > 0 ? "+" : "−"}${fmtSec(Math.abs(delta) * per)}` : `${signed(delta, cur.metric === "kg" ? 1 : 0)} ${cur.metric === "kg" ? "kg" : "rép."}`;
   const curve = pts.length >= CURVE_MIN;
   return html`<section class="section" aria-labelledby="sa-loads-h">
     <div class="section-head"><h2 class="h3" id="sa-loads-h">${cur.metric === "kg" && !plain ? "Charges" : "Tes exercices"}</h2></div>
@@ -197,7 +200,7 @@ function Loads({ exercises, days, level }) {
             <span class="mid-num">${last ? last.text : "—"}</span>
           </div>
           ${pts.length > 1 && delta !== 0 && html`<span class=${`badge ${delta > 0 ? "ok" : "neutral"}`}>
-            <${Icon} name=${delta > 0 ? "trending-up" : "trending-down"} /><span class="tnum">${signed(delta, cur.metric === "kg" ? 1 : 0)} ${unit} depuis le ${fmtDM(first.date)}</span></span>`}
+            <${Icon} name=${delta > 0 ? "trending-up" : "trending-down"} /><span class="tnum">${gain} depuis le ${fmtDM(first.date)}</span></span>`}
         </div>
         ${curve
           ? html`<${LoadChart} points=${pts} fmt=${fmt} legend=${plain ? "Ta meilleure série" : undefined}

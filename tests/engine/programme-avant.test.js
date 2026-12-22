@@ -221,3 +221,25 @@ test("élève seul ou coach sans prénom : la phrase reste vraie ; entrées sans
   for (const a of [{}, { clientId: "julie" }, { clientId: "julie", programId: "prg_anne" }, { clientId: "x", programId: "prg_julie" }]) assert.equal(E.backToProgram(w, a, T(MON, 11)), w);
   assert.equal(typeof E.COMMANDS.backToProgram, "function");
 });
+
+test("« Tu pourras y revenir pendant 4 semaines » : promis seulement quand ce sera vrai, même une fois le nouveau commencé", () => {
+  // En cours de route, déjà commencé : oui. Et c'est vrai quatre semaines après, plusieurs séances du nouveau faites.
+  const w = oops(W, "julie");
+  assert.equal(E.canComeBack(w, "julie", "prg_julie", T(MON, 11)), true);
+  const later = addDays(MON, E.RETURN_DAYS);
+  assert.ok(E.programsBefore(E.logSessionForClient(w, { clientId: "julie", date: addDays(MON, 1) }, T(addDays(MON, 1), 18)), "julie", T(later)).some(x => x.programId === "prg_julie"), "quatre semaines après");
+  assert.ok(!E.programsBefore(w, "julie", T(addDays(later, 1))).length, "le lendemain, plus rien à reprendre");
+  // Jamais commencé : rien à retrouver, rien de promis.
+  const twice = E.assignProgram(w, { templateId: "tpl-fullbody-debutant", clientIds: ["julie"] }, T(MON, 11)), mine = P(w, "julie").id;
+  assert.equal(E.canComeBack(twice, "julie", mine, T(MON, 12)), false);
+  // Terminé, ou dans ses sept derniers jours : il ne se reprend que jusqu'à la première séance du suivant, on ne promet rien.
+  let near = 0;
+  for (let i = 1; i <= 60; i++) {
+    const at = T(addDays(MON, i), 10), now = E.syncWorld(W, at), pp = E.programProgress(now, "julie", at);
+    if (!pp || now.clients.find(c => c.id === "julie")?.programId !== "prg_julie") continue;
+    const can = E.canComeBack(oops(now, "julie", at), "julie", "prg_julie", at);
+    if (pp.over || pp.daysLeft <= 7) { near++; assert.equal(can, false, `${addDays(MON, i)} : ${JSON.stringify(pp)}`); } else assert.equal(can, true, `${addDays(MON, i)} : ${JSON.stringify(pp)}`);
+  }
+  assert.ok(near > 7, `${near} jours de fin de programme vus`);
+  assert.equal(E.canComeBack(w, "personne", "prg_julie", T(MON, 11)), false);
+});

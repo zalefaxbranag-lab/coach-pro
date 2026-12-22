@@ -27,7 +27,7 @@ import { WipeSheet, backupLine, ownCounts, useDataFiles } from "./settings-files
 import { InstallSheet, useInstallWay } from "./install-help.js";
 import { WordsSheet } from "./session-sheets.js";
 import { SoloProfileSheet, profileSummary } from "./solo-profile.js";
-import { LEVEL_NAME, LEVEL_TEXT, monthText, NB, textSizeNote, wipeNothingElsewhere } from "./settings-words.js";
+import { beforeSub, beforeText, LEVEL_NAME, LEVEL_TEXT, monthText, NB, textSizeNote, wipeNothingElsewhere } from "./settings-words.js";
 
 /** Effacement refusé par le stockage : rien n'est parti, et on le dit. */
 export const WIPE_FAILED = "L'effacement n'a pas pu se faire : tes données sont toujours sur ce téléphone. Réessaie dans un instant.";
@@ -35,6 +35,7 @@ export const WIPE_FAILED = "L'effacement n'a pas pu se faire : tes données sont
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../lib/types.js").Program} Program */
+/** @typedef {import("../../engine/program-back.js").ProgramBefore} ProgramBefore */
 /** @typedef {import("../../ui/theme.js").ThemePref} ThemePref */
 /** @typedef {import("../../ui/theme.js").TextSizePref} TextSizePref */
 
@@ -170,20 +171,36 @@ export function StudentSettings({ base, mode }) {
     if (nav.root === "/") nav.go("/mentions");
     else window.open("#/mentions", "_blank", "noopener"); // mode présentation : l'app garde son cadre
   };
+  // Sans coach : les programmes quittés depuis peu, à reprendre là où ils en étaient (VC-07, comme sur la fiche du coach).
+  const before = solo ? E.programsBefore(w, me.id, now) : [];
   /** @param {Program} t */
   const changeProgram = async t => {
     setProgramsOpen(false);
     if (program && (program.templateId === t.id || program.id === t.id)) { toast("C'est déjà ton programme."); return; }
     if (E.sessionInProgress(w, me.id, Date.now())) { toast("Termine d'abord ta séance en cours.", { tone: "danger" }); return; }
+    const sim = Date.now(), after = E.assignProgram(w, { templateId: t.id, clientIds: [me.id] }, sim);
+    // Un programme quitté depuis peu, choisi de nouveau dans la liste : ici il repart de zéro, le reprendre est à côté.
+    const was = before.find(x => !x.over && w.programs.some(p => p.id === x.programId && p.templateId === t.id));
     const ok = await confirm({
       title: `Passer à « ${t.name} » ?`,
-      text: "Ton programme actuel s'arrête ; le nouveau commence à ta prochaine séance. Tout ton historique est gardé.",
+      text: ["Ton programme actuel s'arrête ; le nouveau commence à ta prochaine séance. Tout ton historique est gardé.",
+        was ? `Tu avais déjà commencé « ${was.name} »${NB}: ici, il repart du début. Pour le reprendre là où tu en étais, touche plutôt « Revenir à… », juste en dessous.`
+          : program && E.canComeBack(after, me.id, program.id, sim) && `Tu pourras revenir à l'ancien pendant ${E.RETURN_DAYS / 7} semaines, ici, dans Moi.`].filter(Boolean).join(" "),
       confirmLabel: "Changer de programme",
     });
     if (!ok) return;
     const t0 = Date.now();
     const token = store.update("Changer de programme", x => E.assignProgram(x, { templateId: t.id, clientIds: [me.id] }, t0));
     if (token) toast(`Nouveau programme${NB}: ${t.name}.`, { tone: "ok", undo: () => store.revert(token) });
+  };
+  /** @param {ProgramBefore} x */
+  const goBack = async x => {
+    if (E.sessionInProgress(w, me.id, Date.now())) { toast("Termine d'abord ta séance en cours.", { tone: "danger" }); return; }
+    if (!await confirm({ title: `Revenir à « ${x.name} » ?`, text: beforeText(x), confirmLabel: "Y revenir", cancelLabel: "Garder l'actuel" })) return;
+    const t0 = Date.now(), token = store.update(`Retour au programme${NB}: ${x.name}`, v => E.backToProgram(v, { clientId: me.id, programId: x.programId }, t0));
+    if (!token) { toast("Rien n'a changé : réessaie dans un instant.", { tone: "info" }); return; }
+    haptic("success");
+    toast(`« ${x.name} » est de retour${x.over || !x.week ? "" : `, semaine ${x.week} sur ${x.weeks}`}.`, { tone: "ok", undo: () => store.revert(token) });
   };
 
   const cycleSub = !cycleOn ? "Désactivé" : consent.cycle === "phase" ? `Partagé${NB}: phase` : "Privé";
@@ -249,6 +266,7 @@ export function StudentSettings({ base, mode }) {
         <${Row} icon="user" title="Mon profil" sub=${profileSummary(me)} onClick=${() => setProfileOpen(true)} />
         <${Row} icon="clipboard-list" title="Changer de programme"
           sub=${program ? `${program.name} · ${programSummary(program)}` : "Aucun programme en cours"} onClick=${() => setProgramsOpen(true)} />
+        ${before.map(x => html`<${Row} key=${x.programId} icon="undo-2" title=${`Revenir à « ${x.name} »`} sub=${beforeSub(x)} onClick=${() => { goBack(x); }} />`)}
       <//>
     </section>`}
 

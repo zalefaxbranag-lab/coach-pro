@@ -13,6 +13,8 @@
  */
 import { todayPlan } from "./session.js";
 import { clearanceWait } from "./alerts.js";
+import { careHushed } from "./care.js";
+import { talkPending } from "../domain/health.js";
 import { excusedBy } from "./excused.js";
 import { HEAD_SOFT, isSeverePain, painListOf } from "./readiness.js";
 import { at, clientOf, daysOf, isKey, logsOf, programOn, rulesOf, sessionItems, setsOf, shift, todayOf, tzOf } from "./util.js";
@@ -28,8 +30,9 @@ import { at, clientOf, daysOf, isKey, logsOf, programOn, rulesOf, sessionItems, 
  * le remplaçait ce jour-là ; c'est peut-être lui qui a été fait. @typedef {Doable & { itemId:string, planned:boolean, was?:Doable }} NotedLine
  */
 /**
- * `stop` : ce qui a arrêté la journée (excused.js) ; `wait` : séance douce, le feu vert d'un médecin était attendu.
- * @typedef {{ plan:TodayPlan|null, lines:NotedLine[], stop:import("./excused.js").Excuse|"", wait:boolean }} NotedSession
+ * `stop` : ce qui a arrêté la journée (excused.js) ; `wait` : séance douce, le feu vert d'un médecin était attendu ; `talk` : pareil, avant d'en
+ * avoir parlé à un professionnel de santé ("prive" : le coach n'en connaît pas la raison).
+ * @typedef {{ plan:TodayPlan|null, lines:NotedLine[], stop:import("./excused.js").Excuse|"", wait:boolean, talk?:"dit"|"prive" }} NotedSession
  */
 
 /**
@@ -96,7 +99,7 @@ export function notedPlan(w, clientId, date, now, sessionId) {
  * aucune hausse (« prudente », comme une séance de l'élève notée après coup ce jour-là : hier.js).
  * @param {Client} c @param {Record<string, Day>} days @param {string} date @returns {"prudente"|"normale"}
  */
-export const notedMode = (c, days, date) => (excusedBy(days[date]) || clearanceWait(clientThen(c, days, date), beforeStop(days, date)) ? "prudente" : "normale");
+export const notedMode = (c, days, date) => { const then = clientThen(c, days, date); return excusedBy(days[date]) || clearanceWait(then, beforeStop(days, date)) || talkPending(then.health).length ? "prudente" : "normale"; };
 
 /** La même séance telle qu'elle est écrite dans le programme : aucun exercice remplacé, retiré ni mis de côté. @param {World} w @param {Client} c @param {string} date @param {number} now @param {string} sessionId */
 function writtenPlan(w, c, date, now, sessionId) {
@@ -116,8 +119,9 @@ function writtenPlan(w, c, date, now, sessionId) {
 export function notedLines(w, clientId, date, now, sessionId) {
   const c = clientOf(w, clientId), plan = notedPlan(w, clientId, date, now, sessionId), program = programOn(w, clientId, date);
   const session = plan && program ? (program.sessions || []).find(s => s && s.id === plan.sessionId) : null;
-  const stop = c ? excusedBy(daysOf(w, clientId)[date]) : "", wait = !!plan && !!plan.clearance && plan.mode === "legere";
-  if (!c || !plan || !session) return { plan, lines: [], stop, wait };
+  const stop = c ? excusedBy(daysOf(w, clientId)[date]) : "", soft = !!plan && plan.mode === "legere", wait = soft && !!plan.clearance;
+  const talk = c && soft && !wait && plan.talk ? { talk: careHushed(c) ? /** @type {const} */ ("prive") : /** @type {const} */ ("dit") } : {};
+  if (!c || !plan || !session) return { plan, lines: [], stop, wait, ...talk };
   const had = new Map(plan.items.map(it => [it.itemId, it])), ids = sessionItems(session).map(it => it.id);
   // Tout y est, rien n'est remplacé : la séance écrite n'apprendrait rien de plus.
   const whole = ids.every(id => { const p = had.get(id); return !!p && !p.sub; });
@@ -130,5 +134,5 @@ export function notedLines(w, clientId, date, now, sessionId) {
     const p = had.get(id), o = own.get(id), it = p || o;
     if (it && it.sets.length) lines.push({ itemId: id, ...doable(it), planned: !!p, ...(p && p.sub && o && o.sets.length ? { was: doable(o) } : {}) });
   }
-  return { plan, lines, stop, wait };
+  return { plan, lines, stop, wait, ...talk };
 }

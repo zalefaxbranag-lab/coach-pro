@@ -16,6 +16,9 @@ import { nextValues, isCareful } from "../../src/views/student/session-plan.js";
 import { formMissing, optionalLeft } from "../../src/views/student/pains-field.js";
 import { uncovered } from "../../src/views/student/clearance.js";
 import { buildDemo, demoBase, demoTouched, followDemo, keepsDemo, moneyPrint } from "../../src/views/shared/spaces.js";
+import { buildSoloWorld } from "../../src/views/student/onboarding-solo.js";
+import { beforeSub, beforeText } from "../../src/views/student/settings-words.js";
+import { HEALTH_IDS } from "../../src/domain/health.js";
 
 /** @typedef {import("../../src/lib/types.js").World} World */
 /** @typedef {import("../../src/lib/types.js").Client} Client */
@@ -166,4 +169,27 @@ test("aperçu de la file : l'assiduité ne plonge pas parce que la semaine comme
   // Arrivée cette semaine : rien à juger.
   assert.deepEqual(adherenceMini([wk(0, 0), wk(1, 2)]), { label: "Assiduité", values: [], value: "—" });
   assert.equal(adherenceMini([]).value, "—");
+});
+
+test("sans coach : « Revenir à… » dit où le programme reprend, ce que devient l'actuel, et le rend tel quel", () => {
+  const T0 = tsAt("2026-12-21", 9, 0, TZ), day = (/** @type {number} */ n, h = 10) => T0 + n * D + (h - 9) * H;
+  const w0 = /** @type {World} */ (/** @type {any} */ (buildSoloWorld(/** @type {any} */ ({ firstName: "Nora", goal: "remise_en_forme", level: "essentiel", days: 3, answers: Object.fromEntries(HEALTH_IDS.map(id => [id, false])), zones: [], templateId: "tpl-fullbody-debutant", timezone: TZ }), T0)));
+  const id = /** @type {string} */ (w0.me.clientId), was = /** @type {any} */ (E.programFor(w0, id));
+  let w = E.finishSession(E.startSession(w0, { clientId: id, id: "l1" }, day(0)), { clientId: id, rpe: 5 }, day(0, 11));
+  const next = E.assignProgram(w, { templateId: "tpl-reprise-douce", clientIds: [id] }, day(9));
+  assert.equal(E.canComeBack(next, id, was.id, day(9)), true);
+  const [x] = E.programsBefore(next, id, day(10)), cur = /** @type {any} */ (E.programFor(next, id));
+  assert.equal(x.programId, was.id);
+  assert.equal(beforeSub(x), `Tu le reprends à la semaine 2 sur ${x.weeks}, là où tu en étais.`);
+  assert.equal(beforeText(x), `Tu le reprends à la semaine 2 sur ${x.weeks}, là où tu en étais. « ${cur.name} » s'en va\u00a0: tu n'as commencé aucune séance avec.`);
+  // Commencé entre-temps : il s'arrête, l'historique reste.
+  w = E.finishSession(E.startSession(next, { clientId: id, id: "l2" }, day(10)), { clientId: id, rpe: 5 }, day(10, 11));
+  const [y] = E.programsBefore(w, id, day(11));
+  assert.match(beforeText(y), new RegExp(`« ${cur.name} » s'arrête, et tout ton historique est gardé\\.$`));
+  const back = E.backToProgram(w, { clientId: id, programId: y.programId }, day(11));
+  assert.equal(/** @type {any} */ (E.programFor(back, id)).id, was.id);
+  assert.equal(E.daysOf(back, id)["2026-12-31"].sessions[0].id, "l2");
+  assert.match(back.messages[back.messages.length - 1].text, /^Ton programme d'avant est de retour : /);
+  assert.equal(beforeSub(/** @type {any} */ ({ over: true, weeks: 8 })), "Terminé. Il revient tel quel, avec tes réglages.");
+  assert.equal(beforeText(/** @type {any} */ ({ over: false, week: null, weeks: null, replaces: null, next: { name: "Haut / Bas", startsOn: "2027-01-04" } })), "Tu le reprends là où tu en étais. Ensuite\u00a0: « Haut / Bas », dès le lundi 4 janvier.");
 });

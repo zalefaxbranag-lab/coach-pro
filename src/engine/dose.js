@@ -105,8 +105,8 @@ export function shortItem(it) {
 }
 
 /**
- * « Le plus de tours possible » devient des tours à son rythme, avec une minute pour souffler, dans le même temps (grossesse :
- * jamais contre la montre). Tout autre bloc : le même objet. @param {Block} b @returns {Block}
+ * « Le plus de tours possible » devient des tours à son rythme, avec une minute pour souffler, dans le même temps (grossesse,
+ * séance prudente : jamais contre la montre). Tout autre bloc : le même objet. @param {Block} b @returns {Block}
  */
 export function calmBlock(b) {
   if (b.type !== "amrap") return b;

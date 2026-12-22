@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import * as E from "../../src/engine/index.js";
 import { demoCoach } from "../../src/demo/simulate.js";
 import { tsAt } from "../../src/lib/dates.js";
-import { shownNameOf, assignChecks, needsConfirm, someNames, assignFrom } from "../../src/views/coach/assign.js";
+import { shownNameOf, assignChecks, needsConfirm, someNames, assignFrom, returnable, returnText } from "../../src/views/coach/assign.js";
 import { fileKind, officeMessage } from "../../src/views/coach/import-file.js";
 import { validKept } from "../../src/views/coach/import-keep.js";
 
@@ -91,6 +91,21 @@ test("needsConfirm : à partir de 3 élèves, ou de 2 avec un point à vérifier
   assert.equal(needsConfirm(2, 0, 1), true);
   assert.equal(needsConfirm(3, 0, 0), true);
   assert.equal(needsConfirm(18, 0, 0), true);
+});
+
+test("« Tu pourras y revenir… » : seulement pour ceux dont le programme a commencé, et dit avant d'assigner", () => {
+  const D = (/** @type {number} */ n) => NOW + n * 86400000;
+  // Karim a fait une séance de Force 5×5 ; Hugo vient de le recevoir et n'a rien commencé.
+  let w = E.assignProgram(world(), { templateId: "tpl-force-5x5", clientIds: ["hugo"] }, NOW);
+  w = E.logSessionForClient(w, { clientId: "karim" }, D(1));
+  const t = /** @type {any} */ (E.templatesOf(w).find(x => x.id === "tpl-haut-bas")), backs = returnable(w, t, pick(w, ["karim", "hugo", "martine"]), D(2));
+  assert.ok(t);
+  assert.deepEqual(backs.map(c => c.id), ["karim"]);
+  assert.equal(returnText(backs, 1), "Tu pourras y revenir pendant 4 semaines, depuis sa fiche.");
+  assert.equal(returnText(backs, 2, w), "Pour Karim, tu pourras y revenir pendant 4 semaines, depuis sa fiche.");
+  assert.equal(returnText(pick(w, ["karim", "hugo"]), 2, w), "Tu pourras y revenir pendant 4 semaines, depuis leur fiche.");
+  assert.equal(returnText([], 2, w), "");
+  assert.deepEqual(returnable(w, t, [], D(2)), []);
 });
 
 test("someNames : trois prénoms au plus, puis « et N autres »", () => {

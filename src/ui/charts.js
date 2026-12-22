@@ -32,6 +32,12 @@ function ticks(min, max, n = 4) {
 }
 
 /**
+ * Marge de gauche d'une courbe : la place de sa graduation la plus longue, écrite en 11 px. Trop étroite, elle en mangeait le début :
+ * « 10,5 min » se lisait « 0,5 min ». @param {string[]} labels
+ */
+export const axisRoom = labels => Math.max(40, Math.ceil(Math.max(0, ...labels.map(l => String(l).length)) * 6.2) + 10);
+
+/**
  * Petite courbe de tendance.
  * @param {{ values: (number|null|undefined)[], width?: number, height?: number, color?: string, label: string }} p
  */
@@ -70,7 +76,7 @@ export function LineChart({ points, avg, goal, height = 180, fmt = v => String(M
     if (max - min < 1e-9) { min -= 1; max += 1; }
     const padV = (max - min) * 0.12; min -= zeroBased && min === 0 ? 0 : padV; max += padV;
     const tk = ticks(min, max, 4);
-    const left = 40, right = 10, top = 12, bottom = 26;
+    const left = axisRoom(tk.map(fmtY)), right = 10, top = 12, bottom = 26;
     const iw = Math.max(40, width - left - right), ih = height - top - bottom;
     const n = Math.max(1, xs.length - 1);
     const X = (/** @type {number} */ i) => left + (xs.length === 1 ? iw / 2 : (i / n) * iw);

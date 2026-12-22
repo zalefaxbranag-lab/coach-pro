@@ -707,7 +707,10 @@ function buildPlan(client, program, days, R, now, opts, carried) {
       if (short && !warmup && !["series", "superset", "circuit"].includes(written.type)) continue;
       if (warmup) warm = true;
       if (mode === "legere" && written.type !== "mobilite") continue;
-      const b = pregnant ? calmBlock(written) : written; // jamais « le plus de tours possible »
+      // Grossesse, ou séance prudente (douleur, fatigue, reprise) : des tours à son rythme, jamais « le plus de tours possible ». Un
+      // bloc déjà commencé garde sa forme : ses tours notés s'y lisent.
+      const unhurried = pregnant || (mode === "prudente" && !(written.items || []).some(it => it && noted.has(it.id)));
+      const b = unhurried ? calmBlock(written) : written;
       /** @type {PlanBlock} */
       const pb = { id: b.id, type: b.type, items: [] };
       if (warmup) pb.warmup = true;

@@ -267,8 +267,8 @@ test("aucune hausse de charge, ni annoncée ni à valider, tant que ses séances
     let w = rule(base, false);
     w = before ? strong(says(w, answers, D1), D1 + H) : says(strong(w, D1), answers, D1 + H);
     const kept = w.decisions.filter(d => d.kind === "hausse_charge");
-    // Notée pendant l'attente d'un feu vert, une séance ne propose rien du tout (`notedMode`, VC-04).
-    if (before && why === "feu vert") assert.deepEqual(kept, [], why); else assert.ok(kept.length >= 3, why);
+    // Notée pendant l'attente (d'un feu vert, ou d'en avoir parlé), une séance ne propose rien du tout (`notedMode`, VC-04).
+    if (before && why !== "je ne sais pas où") assert.deepEqual(kept, [], why); else assert.ok(kept.length >= 3, why);
     assert.deepEqual(raises(w, D1 + 2 * H), [], `${why} : rien à valider`);
     assert.equal(E.queue(w, D1 + 2 * H).some(c => /[Hh]ausses? de charge/.test(c.title)), false, why);
     if (kept.length) assert.equal(E.approveDecision(w, { decisionId: kept[0].id }, D1 + 2 * H), w, "un écran resté ouvert n'approuve rien");

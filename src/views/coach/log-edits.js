@@ -27,9 +27,10 @@ export const itemsOf = (lines, real = []) => lines.map(l => {
  * cochée. « » : un jour ordinaire. @param {import("../../engine/noted-plan.js").NotedSession} s @param {string} first @param {boolean} today
  */
 export function stopWords(s, first, today) {
-  const when = today ? "aujourd'hui" : "ce jour-là", soft = s.wait && s.lines.some(l => !l.planned);
+  const when = today ? "aujourd'hui" : "ce jour-là", soft = (s.wait || s.talk) && s.lines.some(l => !l.planned);
+  const until = s.wait ? "En attendant le feu vert d'un médecin, seule" : s.talk === "dit" ? "En attendant l'avis d'un professionnel de santé, seule" : "Seule";
   const head = s.stop === "malade" ? `${first} a noté « malade » ${when}.` : s.stop ? `${s.stop === "douleur" ? "Douleur forte signalée" : "Signe grave signalé"} ${when}.` : "";
-  const list = soft ? "En attendant le feu vert d'un médecin, seule la mobilité était prévue : elle est cochée. Coche ce que vous avez fait d'autre."
+  const list = soft ? `${until} la mobilité était prévue : elle est cochée. Coche ce que vous avez fait d'autre.`
     : !s.stop ? "" : `${s.stop === "malade" ? "Si la séance a eu lieu, la voici" : "Voici la séance"} telle qu'elle était prévue avant : décoche ce qui n'a pas été fait.`;
   return [head, list].filter(Boolean).join(" ");
 }

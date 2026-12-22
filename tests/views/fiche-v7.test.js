@@ -79,6 +79,8 @@ test("ce qui s'est passé ce jour-là, en une phrase, sans deviner si la séance
   assert.match(say({ stop: "alerte" }, true), /^Signe grave signalé aujourd'hui\. Voici la séance/);
   assert.equal(say({ wait: true, lines: aside }), "En attendant le feu vert d'un médecin, seule la mobilité était prévue : elle est cochée. Coche ce que vous avez fait d'autre.");
   assert.equal(say({ wait: true, lines: [{ ...aside[0], planned: true }] }), "", "une séance de mobilité : rien de côté, rien à dire");
+  assert.match(say({ talk: "dit", lines: aside }), /^En attendant l'avis d'un professionnel de santé, seule la mobilité était prévue/);
+  assert.match(say({ talk: "prive", lines: aside }), /^Seule la mobilité était prévue/, "une raison dite en privé ne se lit pas ici");
   assert.match(say({ wait: true, stop: "douleur", lines: aside }), /^Douleur forte signalée ce jour-là\. En attendant le feu vert d'un médecin, .*Coche ce que vous avez fait d'autre\.$/);
 });
 

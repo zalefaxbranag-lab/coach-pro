@@ -2,7 +2,7 @@
 /* Courbe des charges d'un exercice, records marqués (le graphique partagé ne sait pas marquer des points).
    Toucher ou survoler un point affiche la séance ; un tableau caché reprend tout pour les lecteurs d'écran. */
 import { html, useRef, useState, useMemo } from "../../lib/html.js";
-import { useWidth } from "../../ui/charts.js";
+import { axisRoom, useWidth } from "../../ui/charts.js";
 import { fmtDM } from "../../lib/dates.js";
 
 /** @typedef {{ date: string, y: number, text: string, pr: boolean }} LoadPoint */
@@ -33,7 +33,7 @@ export function LoadChart({ points, label, fmt, height = 190, legend = "Meilleur
     const pad = (max - min) * 0.15;
     min = Math.max(0, min - pad); max += pad;
     const tk = ticks(min, max, 4);
-    const left = 42, right = 14, top = 14, bottom = 26;
+    const left = axisRoom(tk.map(fmt)), right = 14, top = 14, bottom = 26;
     const iw = Math.max(40, width - left - right), ih = height - top - bottom;
     const n = Math.max(1, points.length - 1);
     const X = (/** @type {number} */ i) => left + (points.length === 1 ? iw / 2 : (i / n) * iw);

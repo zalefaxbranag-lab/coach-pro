@@ -227,6 +227,25 @@ test("une séance courte reste courte, un « max de tours » calmé tient dans l
   assert.equal(calmBlock(/** @type {any} */ (calm)), calm);
 });
 
+test("séance prudente : des tours à son rythme, jamais « le plus de tours possible » ; un bloc déjà commencé garde sa forme", () => {
+  const x = invited({ place: "salle" }), s = sessions(x).find((/** @type {any} */ y) => y.blocks.some((/** @type {any} */ b) => b.type === "amrap"));
+  const race = (/** @type {TodayPlan} */ p) => p.blocks.find(b => b.type === "amrap");
+  const free = plan(x, T1, { sessionId: s.id }), block = race(free);
+  assert.ok(block && free.mode === "normale", "sans douleur : le « max de tours » du programme");
+  const hurt = E.reportPain(x.w, { clientId: "nina", zone: "genou", score: 5 }, T1), p = plan({ w: hurt, id: "nina" }, T1 + 1000, { sessionId: s.id });
+  assert.equal(p.mode, "prudente");
+  const calm = p.blocks.find(b => b.id === block.id);
+  assert.ok(!race(p) && calm && calm.type === "circuit" && /** @type {number} */ (calm.rounds) >= 1 && calm.minutes === undefined, JSON.stringify(calm && { type: calm.type, rounds: calm.rounds }));
+  assert.ok(Math.abs((p.minutes || 0) - realMinutes(p)) <= 7, `${p.minutes} min annoncées, ${Math.round(realMinutes(p))} vraies`);
+  // Un tour déjà noté quand la douleur arrive : le bloc garde sa forme, ses tours s'y lisent.
+  const T2 = T1 + 60000, run = E.startSession(x.w, { clientId: "nina", sessionId: s.id, id: "l1" }, T1), live = plan({ w: run, id: "nina" }, T2), b = race(live);
+  assert.ok(b);
+  let w = run;
+  for (const it of b.items) w = E.logSet(w, { clientId: "nina", logId: "l1", itemId: it.itemId, exerciseId: it.exerciseId, set: 1, reps: 8 }, T2);
+  w = E.reportPain(w, { clientId: "nina", zone: "genou", score: 5 }, T2 + 1000);
+  assert.ok(race(plan({ w, id: "nina" }, T2 + 2000)), "le bloc commencé reste « le plus de tours possible »");
+});
+
 test("« Chaque minute » : une tenue qui progresse laisse toujours de quoi souffler", () => {
   const item = /** @type {any} */ ({ id: "i", exerciseId: "gainage-planche", name: "Gainage planche", sec: 30 });
   const hist = (/** @type {number} */ sec) => /** @type {any} */ ([{ date: "2026-12-14", logId: "l", mode: "normale", by: "eleve", sets: [1, 2, 3, 4, 5].map(set => ({ itemId: "i", set, at: 0, sec, feel: "facile" })) }]);
