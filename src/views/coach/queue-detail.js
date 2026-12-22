@@ -16,6 +16,7 @@ import { LiveSession, WeekStrip, decIcon } from "./client-today.js";
 import { MiniTrends } from "./client-trends.js";
 import { ThreadList } from "./client-thread.js";
 import { useReply, sendForCard, CardContext, undoSend, aiForCard, sentToast } from "./queue-reply.js";
+import { useAskedDay } from "./reply-move.js";
 import { stateOf, fullName, firstNameOf } from "./queue-data.js";
 import { cardMeta, visibleActions, isWriting, intentOf, LEVEL_LABEL, withoutLabel, asSeenBy, detailWithout, progressText, withProgress, sameText, keepUnits, deNom, sessionsIn } from "./queue-logic.js";
 import { decisionsOfCard, openPath, toCall } from "./queue-card.js";
@@ -169,10 +170,10 @@ export function QueueContext({ w, card, now, base, onAction }) {
  */
 function InlineReply({ w, card, actionId, now, first }) {
   const toast = useToast();
-  const draft = useMemo(() => draftFor(w, card, now), [card.id]);
-  const aiAllowed = aiForCard(card);
+  const given = useMemo(() => draftFor(w, card, now), [card.id]);
+  const aiAllowed = aiForCard(card), day = useAskedDay({ w, card, now, draft: given });
   const r = useReply({
-    w, clientId: card.clientId, now, intent: intentOf(actionId), draft, card, aiAllowed, rows: 4,
+    w, clientId: card.clientId, now, intent: intentOf(actionId), draft: day.draft, card, aiAllowed, follow: !!day.key, ctxKey: day.key, rows: 4,
     sendLabel: actionId === "feliciter" ? "Envoyer le bravo" : actionId === "relancer" ? "Envoyer la relance" : "Envoyer", label: `Message à ${first}`,
     onSend: p => {
       const token = sendForCard(card, actionId, p, first);
@@ -183,9 +184,10 @@ function InlineReply({ w, card, actionId, now, first }) {
     },
   });
   return html`<div class="card pad ca-composer stack" style="--gap:10px">
+    ${!r.recording && day.body}
     ${r.body}
     ${r.footer}
-  </div>`;
+  </div>${day.sheet}`;
 }
 
 /**

@@ -50,6 +50,7 @@ import { careWords } from "./health-week.js";
 import { careNow, checkinCareNow } from "./care-now.js";
 import { newsFirst, saidAlarm, saidDark, newsReplies, darkNews, fearNews, noCheer } from "./said.js";
 import { healthRead, worstOf, mustCare } from "../ai/health-read.js";
+import { moveAsk, moveReplies, dayHint, citedDay } from "./move-ask.js";
 
 export { proposalExpired } from "./state.js";
 
@@ -727,6 +728,8 @@ const HARD_EFFORT = ["à l'effort, le souffle est plus court et le cœur bat plu
 const HARD_FEAR = ["on avance à ton rythme, et on regarde ça ensemble avant ta prochaine séance", "dis-moi ce qui t'inquiète le plus, on adapte la séance avec ça en tête"];
 /** Une vraie peur, pas le stress du travail. */
 const FEARS = /\b(?:peur|trouille|flipp\w*|angoiss\w*|honte|decevoir|pas a la hauteur|pas capable)\b/;
+/** Une gêne écrite dans un message. */
+const ACHE = /(?<!pas )\bmal\b|douleur|genou|\bdos\b|epaule|cheville|bless/;
 /** « J'ai eu du mal à me motiver », « mal dormi » : pas une douleur. */
 const NOT_PAIN = /\b(?:du mal a|pas mal|mal (?:faire|dormi\w*|mange\w*|organise\w*|gere\w*|recupere\w*|compris|a l'aise))\b/g;
 /** Difficulté sans mot-clé connu. */
@@ -987,20 +990,19 @@ export function draftFor(world, cardLike, now) {
       }
       const waits = /attend\w* (?:ta|votre) reponse|avant de commencer/.test(t);
       const food = /manger|repas|calorie|prot|faim|regime/.test(t);
-      // Séance décalée à un jour précis (testé avant les repas : « je décale à dimanche, et pour les repas ? ») :
-      // le brouillon confirme le nouveau jour, puis répond au reste.
-      const move = /decal|deplac|repouss|report/.test(t) ? t.match(/\b(?:a|au|a la|pour)\s+(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|demain)\b/) : null;
-      if (move) {
-        const to = move[1] === "demain" ? "demain" : `à ${move[1]}`;
-        const eat = food ? " Pour les repas ce jour-là, profite : garde des protéines aux autres repas, et on reprend normalement le lendemain." : "";
-        return pick([
-          `Bonjour ${first} ! Pas de souci pour décaler ta séance ${to}, c'est noté.${eat} Bonne fête !`,
-          `Salut ${first}, oui, décale ta séance ${to} sans problème.${eat} Dis-moi si ça te va.`,
-        ]).replace(" Bonne fête !", /mariage|anniv|fete|soiree/.test(t) ? " Bonne fête !" : "");
+      // Séance à changer de jour (avant les repas : « je décale à dimanche, et pour les repas ? ») : la réponse dit ce que l'agenda
+      // montre à cet instant, jamais « c'est noté » avant que la séance ait bougé (V5C-11). Puis le reste du message.
+      const day = moveAsk(world, { clientId: c.id, ref }, now);
+      if (day) {
+        const eat = !food ? "" : day.cited ? ` Pour les repas de ${citedDay(day.cited)}, profite : garde des protéines aux autres repas, et on reprend normalement le lendemain.`
+          : " Côté repas, garde une source de protéines à chaque repas, c'est le plus important.";
+        const sore = ACHE.test(t.replace(NOT_PAIN, " ")) || (!!worst && worst.read.kind === "gene") ? " Pour ta gêne : rien qui fait mal d'ici là, et dis-moi comment ça évolue." : "";
+        const wish = !day.cited ? "" : /mariage|anniv|fete|soiree/.test(t) ? " Bonne fête !" : /\bnoel\b|reveillon|jour de l'an|nouvel an/.test(t) ? " Bonnes fêtes !" : "";
+        return `${pick(moveReplies(day, first))}${sore}${eat}${wish}`;
       }
       let hint = "";
       const afraid = !!worst && worst.read.kind === "peur" && FEARS.test(t);
-      const hurt = (!!worst && worst.read.kind === "gene") || (!afraid && /(?<!pas )\bmal\b|douleur|genou|\bdos\b|epaule|cheville|bless/.test(t.replace(NOT_PAIN, " ")));
+      const hurt = (!!worst && worst.read.kind === "gene") || (!afraid && ACHE.test(t.replace(NOT_PAIN, " ")));
       if (hurt) {
         // Une gêne : jamais « on en reparle à ta prochaine séance » ; une réponse claire, tout de suite.
         const go = waits ? " Pour ta séance, fais seulement les mouvements sans douleur, et arrête si ça tire." : "";
@@ -1013,7 +1015,8 @@ export function draftFor(world, cardLike, now) {
       // questions de jours ont leurs réponses plus bas.
       if (afraid && !/decal|deplac|repouss|report|horaire/.test(t)) return pick(fearNews(first));
       if (/rempla|machine|exercice|materiel|salle/.test(t)) hint = " Tu peux prendre l'alternative prévue dans ta séance, elle travaille les mêmes muscles.";
-      else if (/seance|decal|deplac|demain|semaine/.test(t)) hint = " Pour l'organisation, fais au mieux avec ta semaine : l'app décale la séance si besoin.";
+      // Une question de jours : ce que cet élève peut vraiment faire (son app, ses jours libres, ou son coach).
+      else if (/mes seances|decal|deplac|demain|semaine|planning|horaire/.test(t)) hint = dayHint(world, c);
       else if (food) hint = " Côté repas, garde une source de protéines à chaque repas, c'est le plus important.";
       else if (/fatigu|creve|sommeil|dormi/.test(t)) hint = " Si la fatigue est là, fais ta séance en mode léger : c'est mieux que rien.";
       if (many || waits) return pick([

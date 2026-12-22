@@ -11,9 +11,9 @@
 import { useState, useRef, useEffect } from "../../lib/html.js";
 import { detectDangerIn, freeTexts, COACH_DANGER_NOTE } from "../../ai/safety.js";
 import { FLAGS, LS_PREFIX } from "../../config.js";
-import { clientOf, daysOf, programFor, todayOf, metrics, agendaFor, dayWord, checkinDecisions, doneOf, freshCheckin, alertCovers, shownName, checkinCareNow, isSeverePain, formWords } from "../../engine/index.js";
+import { clientOf, daysOf, programFor, todayOf, metrics, agendaFor, dayWord, checkinDecisions, doneOf, freshCheckin, alertCovers, shownName, checkinCareNow, isSeverePain, formWords, moveAsk, moveFact, writtenOn } from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
-import { mondayOf, addDays, fmtDM } from "../../lib/dates.js";
+import { mondayOf, addDays, fmtDM, fmtLong } from "../../lib/dates.js";
 import { kg as fmtKg, num, signed } from "../../lib/format.js";
 import { trimFacts, cut, answerWord, shareableMetrics, prTxt, decisionFact, lightWeeks, lightOf, summaryMetrics, checkinNotes } from "./queue-logic.js";
 
@@ -151,6 +151,12 @@ export function copilotFacts(w, clientId, now, card) {
     const shown = shownName(w, c), plain = (/** @type {string} */ t) => (shown && shown !== c.firstName ? t.split(shown).join(c.firstName) : t);
     facts.push(plain(card.title));
     if (card.type !== "question") facts.push(plain(card.why));
+    else {
+      // « Je décale à dimanche » : où en est l'agenda, et ce que « demain » voulait dire quand l'élève a écrit (V5C-11).
+      const ask = moveAsk(w, card, now), wrote = writtenOn(w, card, now);
+      if (ask) facts.push(moveFact(ask));
+      if (wrote) facts.push(`message écrit ${fmtLong(wrote)} : « demain » y veut dire ${fmtLong(addDays(wrote, 1))}`);
+    }
   }
   if (c.goal && c.goal.label) facts.push(`objectif : ${c.goal.label}`);
   const ag = agendaFor(w, clientId, now);

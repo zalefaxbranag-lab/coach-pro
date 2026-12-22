@@ -20,6 +20,7 @@ import { fullName, longName } from "./queue-data.js";
 import { answerWord, cut, LEVEL_LABEL, shareableMetrics, prTxt, approvedToast, lightOf, checkinNotes, deNom, endDot, keepUnits, openQuestion, bilanLateDays } from "./queue-logic.js";
 import { useCopilot, summaryOr, bilanCard, bilanRequests, readyCopilot, copilotOn, autoBilans, COACH_DANGER_NOTE } from "./queue-ai.js";
 import { useReply, CardContext } from "./queue-reply.js";
+import { useAskedDay } from "./reply-move.js";
 import { bilanKey } from "./queue-drafts.js";
 import { canRecord } from "./client-voice.js";
 
@@ -230,7 +231,7 @@ export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, foc
   // Question restée ouverte (CR-03) : montrée ici, avec « Répondre aussi à sa question ». La réponse au bilan ne la
   // ferme jamais ; seule une réponse à la question, envoyée avec la validation, la ferme (comme la carte « Question »).
   const q = useMemo(() => openQuestion(w, client.id, now), [w, client.id, Math.floor(now / 60000)]);
-  const qDraft = useMemo(() => (q ? draftFor(w, q, now) : ""), [q && q.id]);
+  const qDay = useAskedDay({ w, card: q, now });
   const [answerQ, setAnswerQ] = useState(false);
   const answering = !!q && answerQ;
 
@@ -250,9 +251,9 @@ export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, foc
   });
   // Réponse à la question (même modèle que la carte « Question », brouillon de l'élève repris s'il y en a un).
   const qr = useReply({
-    w, clientId: client.id, now, intent: "repondre", draft: qDraft, card: q, aiAllowed: true, sendLabel: "Valider et envoyer",
+    w, clientId: client.id, now, intent: "repondre", draft: qDay.draft, card: q, aiAllowed: true, sendLabel: "Valider et envoyer",
     onSend: () => false, placeholder: "Ta réponse à sa question…", rows: 3, voice: false, label: `Ta réponse à la question ${deNom(first)}`,
-    submit: () => validateNow(), follow: true, ctxKey: q ? q.id : "",
+    submit: () => validateNow(), follow: true, ctxKey: q ? `${q.id} ${qDay.key}` : "",
   });
   const validateNow = () => { if (r.busy || r.recording || (answering && qr.busy) || (holding && holding())) return; validate({ text: r.text, ai: r.ai }); };
   const latest = useRef(validateNow);
@@ -310,7 +311,7 @@ export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, foc
       <h3 class="ca-ck-q-h" id=${`ck-q-${chk.id}`}><${Icon} name="message-circle" /><span>${q.title.replace(/ t'a /, " t'a aussi ")}</span></h3>
       <${CardContext} w=${w} card=${q} now=${now} />
       ${answering
-        ? html`${qr.recording ? null : qr.body}
+        ? html`${qr.recording ? null : html`${qDay.body}${qr.body}`}
           <div class="ca-ck-q-foot">
             <p class="xs muted">Ta réponse part avec la validation du bilan et ferme sa question.</p>
             <button type="button" class="ca-link" onClick=${() => { haptic("tap"); setAnswerQ(false); }}>Ne pas répondre maintenant</button>
@@ -422,5 +423,6 @@ export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, foc
           ${wide && html`<span class="ca-kbd" aria-hidden="true"><kbd>${MOD_KEY}</kbd><kbd>Entrée</kbd></span>`}
         </div>`}
     </div>
+    ${qDay.sheet}
   </div>`;
 }

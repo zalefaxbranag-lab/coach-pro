@@ -253,7 +253,7 @@ test("ELV-02 : une peur s'écoute, un proche qui va mal ou un deuil aussi ; une 
   assert.match(reply("mon père est décédé"), /de tout cœur avec toi|Toutes mes pensées/);
   assert.match(reply("ma mère est à l'hôpital, je peux décaler ?"), /de tout cœur avec toi|Toutes mes pensées/);
   assert.match(reply("je peux décaler la séance de demain à jeudi ?"), /jeudi/);
-  assert.match(reply("gros stress au boulot, je peux changer de jour ?"), /Bonne question|merci pour ton message/);
+  assert.match(reply("gros stress au boulot, je peux changer de jour ?"), /quel jour t'arrange/i);
   assert.match(reply("j'ai mal au genou depuis hier"), /fait mal|gêne/);
 });
 

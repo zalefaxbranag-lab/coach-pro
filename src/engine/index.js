@@ -66,6 +66,8 @@ export { doneOf, plannedWord, laSeance, EFFORT_WORDS, effortWord, effortWordLow,
 export { recordsOfSets, recordsOfDay, recordsList, recordsSentence, recordsWord } from "./records.js";
 // « Bonjour » ou « Bonsoir » selon l'heure, la même règle pour le coach et l'élève (NC-11).
 export { greeting } from "./words.js";
+// Un moment passé, toujours avec son heure : « hier soir, 20 h 15 », « jeudi à 20 h 15 ».
+export { whenTxt } from "./words.js";
 // Première séance d'un invité pas encore arrivé (version découverte comprise), calculée comme l'agenda.
 export { firstSessionPreview } from "./preview.js";
 // Forfait : compte (absences décomptées comprises) et fin (agenda, sinon estimation), les mêmes partout.
@@ -116,6 +118,8 @@ export { unnotedOpen, todayUnnoted, withoutUnsaid } from "./presence.js";
 // Séance commencée par l'élève dans son app et pas terminée : le coach la note faite avec lui, l'argent ne s'oublie pas (V5C-05).
 export { leftLog, leftCounts, leftDid, metLeft, theirSets } from "./left-open.js";
 export { moneyAsks } from "./presence.js";
+// « Je décale ma séance à dimanche, ok ? » : la demande, lue à la date du message, et où en est l'agenda (V5C-11).
+export { moveAsk, moveFact, writtenOn } from "./move-ask.js";
 // La séance que le coach note pour un jour : ses exercices d'avant ce qui l'a arrêté (VC-04).
 export { notedPlan, notedLines } from "./noted-plan.js";
 export { programsBefore, canComeBack, RETURN_DAYS } from "./program-back.js";

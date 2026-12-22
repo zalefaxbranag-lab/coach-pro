@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as E from "../../src/engine/index.js";
+import { readMove } from "../../src/engine/move-ask.js";
 import { simulate } from "../../src/demo/simulate.js";
 import { addDays, tsAt } from "../../src/lib/dates.js";
 
@@ -140,4 +141,95 @@ test("V5C-05 : à distance ou un jour sans le coach, l'élève s'arrête quand i
     // Mais le coach passé ce jour-là peut toujours la noter.
     assert.notEqual(E.logSessionForClient(w, { clientId: id, date: day, sets: rest(w, id, day, now) }, now), w, id);
   }
+});
+
+/* ================= V5C-11 : « je décale ma séance à dimanche, ok ? » ================= */
+
+test("V5C-11 : un jour se lit à la date du message ; le dernier jour demandé l'emporte ; « je garde ma séance » efface la demande", () => {
+  const read = (/** @type {[string, string][]} */ ...list) => { const r = readMove(list.map(([day, text]) => ({ day, text }))); return r && { to: r.to, of: r.from.map(k => k[0]), or: r.loose.map(m => m.target), said: r.cited }; };
+  const WED = "2026-12-23", THU = "2026-12-24", SUN = "2026-12-27", off = { of: [], or: [], said: [] };
+  assert.deepEqual(read([THU, "Demain c'est Noël, je décale ma séance à dimanche, ok ?"]), { ...off, to: [SUN], said: [FRI] });
+  assert.deepEqual(read([WED, "Je suis coincé au boulot ce soir, je décale ma séance à demain, ça te va ?"]), { ...off, to: [THU], said: [WED] });
+  assert.deepEqual(read([WED, "je décale ma séance de vendredi à après-demain"]), { ...off, to: [FRI], of: [FRI] });
+  assert.deepEqual(read([WED, "Coach, petite question : je peux repousser la séance de demain à samedi 26 ? merci"]), { ...off, to: [SAT], of: [THU] });
+  assert.deepEqual(read([WED, "Peut-on reporter la séance du 25 au 27 ?"]), { ...off, to: [SUN], of: [FRI] });
+  assert.deepEqual(read([WED, "Je décale à lundi prochain"]), { ...off, to: ["2026-12-28"] });
+  assert.deepEqual(read([WED, "Je peux pas demain, je la fais samedi ?"]), { ...off, to: [SAT], said: [THU] });
+  assert.deepEqual(read([WED, "On peut décaler à samedi ou dimanche ?"]), { ...off, to: [SAT, SUN] });
+  assert.deepEqual(read([WED, "Je peux faire ma séance ce soir au lieu de demain ?"]), { ...off, to: [WED], of: [THU] });
+  assert.deepEqual(read([WED, "je décale dimanche ?"]), { ...off, to: [], or: [SUN] });
+  assert.deepEqual(read([WED, "Impossible demain, je la fais samedi ?"]), { ...off, to: [SAT], said: [THU] });
+  assert.deepEqual(read([WED, "Impossible pour moi demain, dimanche ça irait ?"]), { ...off, to: [SUN], said: [THU] });
+  // « Dimanche », écrit un dimanche : le suivant.
+  assert.deepEqual(read([SUN, "Je décale ma séance de demain à dimanche"]), { ...off, to: ["2027-01-03"], of: ["2026-12-28"] });
+  // Deux messages, deux jours d'écriture : chacun se lit à sa date.
+  assert.deepEqual(read([WED, "Je décale à demain ?"], [THU, "Finalement plutôt demain"])?.to, [FRI]);
+  assert.equal(read([WED, "Je décale à samedi ?"], [WED, "Non en fait je garde ma séance"]), null);
+  for (const t of ["Merci pour le programme ! À dimanche", "Je me déplace à Lyon vendredi", "Demain à 18h c'est toujours bon ?", "J'avance bien, à demain !", "Ma séance s'est bien passée hier, vivement demain !", "J'ai mal au genou, je peux pas faire de squat demain", "Tu peux me remplacer la machine demain ?", "Pas besoin de décaler, je garde ma séance de vendredi", "Je serai absente du 2 au 9 janvier", "Impossible de faire le squat, j'ai mal au genou"]) assert.equal(read([WED, t]), null, t);
+});
+
+/** L'élève écrit, la file en fait une question. @param {World} w @param {string} id @param {string} text @param {number} at @param {number} now */
+function asked(w, id, text, at, now) {
+  const x = E.syncWorld(E.sendMessage(E.syncWorld(w, at), { clientId: id, from: "eleve", kind: "texte", text }, at), now);
+  const q = /** @type {any} */ (E.queue(x, now, { all: true }).find(k => k.type === "question" && k.clientId === id));
+  assert.ok(q, `${id} : ${text}`);
+  return { w: x, q, ask: E.moveAsk(x, q, now), draft: (/** @type {World} */ y) => sp(E.draftFor(y, q, now)) };
+}
+const DONE = /c'est (?:fait|noté|tout bon)|j'ai déplacé|c'est bon pour moi/i;
+
+test("V5C-11 : la réponse prête ne dit jamais que c'est fait tant que l'agenda n'a pas bougé, et n'écrit jamais « demain »", () => {
+  const TEXTS = ["Demain c'est Noël, je décale ma séance à dimanche, ok ?", "Je suis coincé au boulot ce soir, je décale ma séance à demain, ça te va ?", "Impossible vendredi, je la fais samedi ?", "On peut décaler ?", "Je décale ma séance de vendredi à lundi", "Je ne pourrai pas être là demain"];
+  const seen = new Set();
+  for (const id of ["julie", "emilie", "karim", "paul", "hugo", "sarah", "gerard", "mehdi", "sophie", "ines"]) for (const text of TEXTS) for (const [k, h] of /** @type {[number, number][]} */ ([[0, 21], [1, 8], [3, 9], [5, 9]])) {
+    const { w, ask, draft } = asked(START, id, text, T("2026-12-23", 20, 30), T(addDays("2026-12-23", k), h)), said = draft(w), what = `${id}, « ${text} », +${k} j : ${said}`;
+    assert.ok(ask, what); seen.add(ask.state);
+    assert.notEqual(ask.state, "done", what);
+    assert.doesNotMatch(said, /noté/, what);
+    if (ask.state !== "can" || !/dis-moi quand c'est fait/.test(said)) assert.doesNotMatch(said, DONE, what);
+    // « Demain » de l'élève n'est plus celui du coach : un jour se dit en entier.
+    assert.doesNotMatch(said, /\bdemain|ce soir/, what);
+    // Un rendez-vous ne se promet pas à la place du coach.
+    if (ask.inPerson && ask.state === "can") assert.match(said, /je te confirme/, what);
+  }
+  assert.deepEqual([...seen].sort(), ["ask", "can", "clear", "free", "late", "past", "taken", "there"]);
+});
+
+test("V5C-11 : « pas dispo samedi » : rien n'est prévu samedi, on le dit ; vendredi, sa séance tombe là, on cherche un autre jour", () => {
+  const at = T("2026-12-23", 20, 30), now = T("2026-12-24", 8, 10), say = (/** @type {string} */ id, /** @type {string} */ text) => { const { w, ask, draft } = asked(START, id, text, at, now); return `${ask && ask.state} | ${draft(w)}`; };
+  assert.match(say("julie", "Pas dispo samedi, désolée"), /^clear \| .*(?:pas de séance|rien n'est prévu) samedi 26 décembre\. Ta prochaine : la séance ., vendredi 25 décembre\.$/);
+  assert.match(say("gerard", "Je serai absent samedi"), /^clear \| .*samedi 26 décembre\. On se voit vendredi 25 décembre\.$/);
+  assert.match(say("julie", "Je serai pas là vendredi"), /^ask \| .*Quel jour t'arrange|^ask \| .*Dis-moi quel jour t'arrange/);
+  assert.match(say("sophie", "Samedi c'est compliqué, on peut voir vendredi ?"), /^can \| .*vendredi 25 décembre/, "celle de samedi qui vient, pas celle de samedi dernier");
+});
+
+test("V5C-11 : le coach déplace depuis la réponse : « c'est fait », au bon jour, et l'agenda le montre ; remise, la réponse revient", () => {
+  for (const [id, text, to] of /** @type {[string, string, string][]} */ ([["julie", "Demain c'est Noël, je décale ma séance à dimanche, ok ?", "2026-12-27"], ["emilie", "Je décale ma séance de demain à samedi, c'est bon ?", SAT], ["gerard", "On peut décaler demain à dimanche ?", "2026-12-27"]])) {
+    const now = T(FRI, 7, 40), { w, q, ask, draft } = asked(START, id, text, T("2026-12-24", 20, 15), now), first = draft(w);
+    assert.ok(ask);
+    assert.deepEqual([ask.state, ask.from, ask.to], ["can", FRI, to], id);
+    const moved = E.moveSession(w, { clientId: id, from: FRI, to, by: "coach" }, now), a = E.moveAsk(moved, q, now), said = draft(moved);
+    assert.deepEqual([a && a.state, a && a.from, a && a.to, a && a.by], ["done", FRI, to, "coach"], id);
+    assert.match(said, DONE); assert.match(said, new RegExp(to === SAT ? "samedi 26 décembre" : "dimanche 27 décembre"));
+    const day = E.agendaFor(moved, id, now).days.find(d => d.date === to);
+    assert.deepEqual([day && day.kind, day && day.movedFrom], ["seance", FRI], `${id} : la séance y est vraiment`);
+    // Remise à son jour, puis au même jour par l'élève.
+    const back = E.unmoveSession(moved, { clientId: id, date: FRI, by: "coach" }, now + 60000);
+    assert.equal(draft(back), first, `${id} : plus « c'est fait »`);
+    if (id !== "gerard") {
+      const self = E.moveSession(w, { clientId: id, from: FRI, to, by: "eleve" }, now), b = E.moveAsk(self, q, now);
+      assert.deepEqual([b && b.state, b && b.by], ["done", "eleve"]);
+      assert.doesNotMatch(draft(self), /j'ai déplacé|C'est fait/, `${id} : ce n'est pas le coach`);
+    }
+  }
+});
+
+test("V5C-11 : le copilote reçoit la demande, l'état de l'agenda et le jour où « demain » a été écrit", () => {
+  const now = T("2026-12-24", 8, 10), { w, q, ask } = asked(START, "karim", "Je suis coincé au boulot ce soir, je décale ma séance à demain, ça te va ?", T("2026-12-23", 20, 30), now);
+  assert.ok(ask);
+  assert.deepEqual([ask.state, ask.to], ["there", "2026-12-24"], "demain, écrit mercredi : jeudi");
+  assert.match(sp(E.moveFact(ask)), /jeudi 24 décembre : rien à déplacer/);
+  assert.equal(E.writtenOn(w, q, now), "2026-12-23");
+  const j = asked(START, "julie", "Je décale ma séance de vendredi à dimanche ?", T("2026-12-24", 20), now + 86400000);
+  assert.match(sp(E.moveFact(/** @type {any} */ (j.ask))), /du vendredi 25 décembre au dimanche 27 décembre ; l'agenda n'a pas bougé, ne pas dire que c'est fait/);
+  assert.equal(E.writtenOn(j.w, j.q, now + 86400000), null, "aucun mot du jour : rien à traduire");
 });
