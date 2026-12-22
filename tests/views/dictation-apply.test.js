@@ -172,9 +172,10 @@ test("forme : fusion avec la saisie du jour ; une douleur passe par reportPain",
   assert.equal(rd.sleep, 3);
   assert.equal(rd.energy, 3, "énergie gardée");
   assert.equal(rd.sleepH, 6, "heures gardées");
-  // Rien de connu : 2 par défaut
+  // Rien de connu : l'app n'invente pas la nuit, elle la demandera encore (forme pas complète).
   const fresh = applyActionsReport(world(), CTX, [{ type: "forme", energy: 1 }], NOW);
-  assert.deepEqual([today(fresh.world).readiness.sleep, today(fresh.world).readiness.energy], [2, 1]);
+  assert.deepEqual([today(fresh.world).readiness.sleep, today(fresh.world).readiness.energy], [undefined, 1]);
+  assert.ok(!E.formGiven(today(fresh.world).readiness) && E.formGiven(rd));
   // Douleur au-dessus du seuil : message de l'app au coach
   const hurt = applyActionsReport(world(), CTX, [{ type: "forme", sleep: 2, energy: 2, pain: { zone: "genou", score: 6 } }], NOW);
   assert.deepEqual(today(hurt.world).readiness.pain, { zone: "genou", score: 6 });

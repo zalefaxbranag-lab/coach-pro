@@ -73,15 +73,15 @@ function ReadinessForm({ base, mode, me, plan, top }) {
   const coach = mode === "demo" ? w.coach : null;
   // La note part chez le coach seulement s'il reçoit ce qui est noté ici (EQ-15) ; sinon, elle reste avec la douleur.
   const reach = !!coach && coachReceives(w);
-  const r = plan.readiness && plan.readiness.sleep ? plan.readiness : null;
+  const r = plan.readiness && (plan.readiness.sleep || plan.readiness.energy) ? plan.readiness : null;
   const q = nav.params || {};
-  const [sleep, setSleep] = useState(/** @type {number|null} */ (p13(q.sommeil) || (r ? r.sleep : null)));
+  const [sleep, setSleep] = useState(/** @type {number|null} */ (p13(q.sommeil) || (r && r.sleep) || null));
   const [sleepH, setSleepH] = useState(/** @type {number|null} */ (r && typeof r.sleepH === "number" ? r.sleepH : null));
   // « 80 », « 14 » : une question avant de noter, comme pour la pesée, jamais « 16 h » à la place (VE-11).
   const [sleepOk, setSleepOk] = useState(/** @type {number|null} */ (r && typeof r.sleepH === "number" ? r.sleepH : null));
   const sleepAsk = sleepH !== null && sleepOk !== sleepH ? sleepCheck(sleepH) : null;
   const askRef = useRef(/** @type {HTMLElement|null} */ (null));
-  const [energy, setEnergy] = useState(/** @type {number|null} */ (p13(q.energie) || (r ? r.energy : null)));
+  const [energy, setEnergy] = useState(/** @type {number|null} */ (p13(q.energie) || (r && r.energy) || null));
   // Douleurs déjà dites aujourd'hui, même sans sommeil ni énergie (suivi d'une douleur, « J'ai mal »), et douleurs fortes
   // sans nouvelles : chacune a sa ligne, jamais effacée en enregistrant la forme (EQ-08, VE-04). Zone venue de
   // l'assistant : sa ligne est prête.

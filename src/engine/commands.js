@@ -250,15 +250,17 @@ function appendSets(w, c, open, list, now) {
  */
 export const saveReadiness = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
-  if (!c || !intIn(a.sleep, 1, 3) || !intIn(a.energy, 1, 3)) return w;
+  // Au moins l'un des deux ; l'autre, jamais dit, reste à demander (dictée « j'ai mal dormi », `formGiven`).
+  const hasSleep = a.sleep !== undefined, hasEnergy = a.energy !== undefined;
+  if (!c || (!hasSleep && !hasEnergy) || (hasSleep && !intIn(a.sleep, 1, 3)) || (hasEnergy && !intIn(a.energy, 1, 3))) return w;
   const list = [...(a.pain ? [a.pain] : []), ...arr(a.pains)];
   if (!list.every(p => p && isZone(p.zone) && inRange(p.score, 0, 10))) return w;
   const was = (daysOf(w, c.id)[todayOf(c, now)] || {}).readiness;
   /** @type {import("../lib/types.js").Readiness} */
-  const r = { at: now, sleep: a.sleep, energy: a.energy };
+  const r = { at: now, ...(hasSleep ? { sleep: a.sleep } : {}), ...(hasEnergy ? { energy: a.energy } : {}) };
   if (a.sleepH !== undefined && inRange(a.sleepH, 0, 16)) r.sleepH = snap(a.sleepH, 0.25);
   // Ce que la journée a déjà : les douleurs notées, les réponses à « Tu vas mieux ? » (EQ-31) et « Comment ça va depuis ? ».
-  if (was) for (const k of /** @type {const} */ (["pain", "pains", "noPain", "afterAlert"])) if (was[k] !== undefined) /** @type {any} */ (r)[k] = was[k];
+  if (was) for (const k of /** @type {const} */ (["pain", "pains", "noPain", "afterAlert", "afterAlertAt", "afterAlertId"])) if (was[k] !== undefined) /** @type {any} */ (r)[k] = was[k];
   if (was && (was.afterSick === "oui" || was.afterSick === "unpeu")) r.afterSick = was.afterSick;
   // La note de l'élève reste avec sa douleur (nouvelle note, sinon celle déjà notée aujourd'hui pour la même zone).
   return hurt(w, c, list.map(p => ({ zone: p.zone, score: Math.round(p.score), note: cleanText(p.note, 500) || undefined })), now, { base: r, silent: a.pain === undefined && a.pains === undefined });
@@ -752,8 +754,9 @@ function spareOpen(w, was, c, open, hit, all, now, itemAt) {
 /**
  * « Comment ça va depuis ton malaise de vendredi ? » (VE-01, `alertToFollow`) : `{ clientId, answer: "oui"|"non" }`, gardé
  * avec la forme du jour (`readiness.afterAlert`) : la question n'est posée qu'une fois. « non » : repos aujourd'hui (la
- * journée passe en « malade », « Tu vas mieux ? » prend la suite demain), et le coach l'apprend. Le feu vert d'un médecin
- * reste demandé dans tous les cas (`clearanceWait`).
+ * journée passe en « malade », « Tu vas mieux ? » prend la suite demain), et le coach l'apprend : sa carte Sécurité revient
+ * en tête, même s'il avait déjà vu l'alerte (`notBetter`). Le feu vert d'un médecin reste demandé dans tous les cas
+ * (`clearanceWait`).
  */
 export const answerAlert = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
@@ -761,7 +764,7 @@ export const answerAlert = cmd((w, a, now) => {
   const today = todayOf(c, now), days = daysOf(w, c.id);
   const al = alertToFollow(c, days, today);
   if (!al) return w;
-  const n = setDay(w, c.id, today, d => ({ ...d, ...(a.answer === "non" ? { sick: true } : {}), readiness: { ...(d.readiness || { at: now }), afterAlert: a.answer } }));
+  const n = setDay(w, c.id, today, d => ({ ...d, ...(a.answer === "non" ? { sick: true } : {}), readiness: { ...(d.readiness || { at: now }), afterAlert: a.answer, afterAlertAt: now, afterAlertId: al.id } }));
   const coach = coachName(n);
   if (a.answer === "oui" || !coach) return n;
   const first = c.firstName || "Ton élève";

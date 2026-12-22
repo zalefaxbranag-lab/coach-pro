@@ -630,6 +630,8 @@ export function agenda(client, program, days, rules, now, opts = {}) {
   return voiced(copyAgenda(result), opts);
 }
 
+/** « Pas encore bien » après un signe grave (« Comment ça va depuis ? ») : ce jour de repos n'est pas une maladie. @param {Day|undefined} day */
+const notWell = day => !!(day && day.readiness && day.readiness.afterAlert === "non");
 const NO_PROGRAM = "Pas encore de programme.";
 /** Séance express après une pause (niveau Essentiel) : jamais de culpabilité, juste la reprise (EQ-18). */
 export const EXPRESS_WHY = "Tu as fait une pause : on reprend en douceur avec une séance courte de 20 min.";
@@ -703,9 +705,9 @@ function compute(client, program, days, R, today, overrides) {
     t = td.abandoned
       ? { kind: "faite", abandoned: true, sessionId: td.sessionId, name: td.name, logId: td.logId, why: "Séance arrêtée en route aujourd'hui : ce que tu as fait compte. Repose-toi, on reprend à la prochaine." }
       : { kind: "faite", sessionId: td.sessionId, name: td.name, logId: td.logId, why: `Séance faite aujourd'hui : ${td.name}. Bravo !` };
-  } else if (td.sick) {
+  } else if (td.sick || (td.kind === "repos" && days[today] && days[today].sick)) {
     const nx = next ? ` Prochaine séance ${dayWord(next.date, today)} : ${next.name}.` : "";
-    t = { kind: "repos", sick: true, why: `Tu es malade : repos aujourd'hui, on reprend quand ça va mieux.${nx}` };
+    t = { kind: "repos", sick: true, why: `${notWell(days[today]) ? "Tu ne vas pas encore bien" : "Tu es malade"} : repos aujourd'hui, on reprend quand ça va mieux.${nx}` };
   } else if (td.kind === "seance") {
     const name = td.name || "Séance";
     let why = `Séance du jour : ${name}.`;

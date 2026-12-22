@@ -201,6 +201,8 @@ export function progressionDecisions(world, clientId, date, logId, now) {
   const kept = log.session ? new Set(arr((program || { sessions: [] }).sessions).flatMap(s => sessionItems(s).map(it => it.id))) : null;
   const subbed = new Set(arr(log.subs).map(s => s && s.itemId));
   const sets = setsOf(log);
+  // Le même exercice dans plusieurs séances (squat en A et en B) : la hausse dit laquelle, sinon le coach en lit deux pareilles.
+  const elsewhere = new Set(arr((program || { sessions: [] }).sessions).filter(s => s.id !== session.id).flatMap(s => sessionItems(s).map(it => it.name)));
   let w = world;
   for (const it of sessionItems(session)) {
     if (subbed.has(it.id) || !sets.some(s => s.itemId === it.id) || (kept && !kept.has(it.id))) continue;
@@ -215,7 +217,7 @@ export function progressionDecisions(world, clientId, date, logId, now) {
     const up = t.kg > t.lastKg;
     w = addDecision(w, {
       id: `dec_${clientId}_prog_${log.id}_${it.id}`, clientId, at: now, family: "progression", kind: up ? "hausse_charge" : "baisse_charge",
-      title: `${it.name} : ${t.lastKg > 0 ? kgTxt(t.lastKg) : "sans poids"} → ${kgTxt(t.kg)}`, why: t.why, rule: t.of ? RULE_LABELS.pourcent : RULE_LABELS[R.progression] || RULE_LABELS.double,
+      title: `${it.name}${elsewhere.has(it.name) ? ` (${session.name})` : ""} : ${t.lastKg > 0 ? kgTxt(t.lastKg) : "sans poids"} → ${kgTxt(t.kg)}`, why: t.why, rule: t.of ? RULE_LABELS.pourcent : RULE_LABELS[R.progression] || RULE_LABELS.double,
       status: up && !R.autoProgression && !t.of ? "proposee" : "appliquee",
       data: { itemId: it.id, logId: log.id, sessionId: log.sessionId, exerciseId: it.exerciseId || null, fromKg: t.lastKg, toKg: t.kg, date },
     });

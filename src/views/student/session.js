@@ -215,7 +215,7 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
   const notes = program && typeof program.notes === "string" && program.notes.trim() && plan.mode !== "legere" && !plan.clearance
     && noSessionYet(days, true) ? program.notes.trim() : "";
   const video = (/** @type {import("../../engine/session.js").PlanItem} */ it) => (it.sub ? "" : videoUrlOf(progItem(it.itemId)?.videoUrl));
-  const readinessDone = !!(plan.readiness && plan.readiness.sleep);
+  const readinessDone = E.formGiven(plan.readiness);
   // Feu vert médical attendu : la séance reste douce, sans « séance normale quand même » (ED-01). Une douleur au seuil du
   // coach ou au-dessus (ou sans nouvelles) non plus : la douleur passe avant (VE-05).
   const canOverride = plan.mode === "legere" && !override && !plan.clearance && !plan.firm;

@@ -350,6 +350,19 @@ export function nextTarget(hist, item, rules, opts = {}) {
     delete out.say;
     return out;
   }
+  // Sans charge, la hausse se compte en secondes ou en répétitions : un jour où l'on n'augmente rien (semaine allégée, séance
+  // prudente, douleur), la cible reste celle de la dernière fois. L'accord du coach, lui, ne porte que sur les charges.
+  if (opts.hold && !opts.ask && t.kind === "reps" && !isNum(t.kg)) {
+    const last = usableOf(hist).pop(), range = rangeOf(item), day = opts.hold.split(" : ")[0];
+    if (last && isNum(t.sec)) {
+      const sec = Math.min(t.sec, keepSec(last, isNum(item.sec) ? item.sec : 30));
+      return { ...t, sec, kind: "maintien", held: true, why: `${day} : ${secTxt(sec)} par série, comme la dernière fois.` };
+    }
+    if (last && isNum(t.reps) && range) {
+      const reps = Math.min(t.reps, Math.max(range[0], bestSets(last).reps));
+      return { ...t, reps, kind: "maintien", held: true, why: `${day} : ${n0(reps)} ${reps > 1 ? "répétitions" : "répétition"} par série, comme la dernière fois.` };
+    }
+  }
   // Premier poids un jour sans hausse (séance prudente, douleur, semaine allégée) : jamais « prends un peu plus ».
   if (opts.hold && t.kind === "calibrage") return { ...t, why: calibrageWhy(ex, opts.level, true) };
   // Plan en « % du max », max pas encore connu : cette première charge servira à le calculer.
@@ -437,6 +450,14 @@ function rangeOf(it) {
   const r = it && it.reps;
   if (!Array.isArray(r) || !isNum(r[0]) || !isNum(r[1])) return null;
   return [Math.max(1, Math.min(r[0], r[1])), Math.max(1, Math.max(r[0], r[1]))];
+}
+/** Durée la plus longue visée pour un exercice prévu à `goal` secondes. @param {number} goal */
+const capSec = goal => Math.max(goal, Math.min(goal * 2, 180));
+/** Le temps tenu la dernière fois, arrondi à une cible ronde, jamais sous la durée prévue. @param {HistEntry} last @param {number} goal */
+function keepSec(last, goal) {
+  const cap = capSec(goal), min = Math.min(...last.sets.map(s => (isNum(s.sec) ? s.sec : 0)));
+  const held = Math.max(goal, Math.min(cap, min || goal)), near = roundSec(held);
+  return held === goal ? goal : Math.max(goal, near <= cap ? near : roundSec(held, "down"));
 }
 /** Répétitions du meilleur poids d'une séance : ce poids, et le plus petit nombre fait avec lui. @param {HistEntry} h */
 function bestSets(h) {
@@ -627,14 +648,12 @@ function rawTarget(hist, item, R, ex, coachName, block, level, set = {}, goalOf,
     const secs = last.sets.map(s => (isNum(s.sec) ? s.sec : 0));
     const minSec = Math.min(...secs);
     const ok = last.sets.length >= planned && minSec >= goal && last.sets.every(feelOk);
-    const cap = Math.max(goal, Math.min(goal * 2, 180));
+    const cap = capSec(goal);
     // Cibles rondes (S-P2-7) : le palier suivant au-dessus du temps tenu (46 s → 50 s, 56 s → 1 min, 1 min → 1 min 15),
     // et en maintien le temps tenu arrondi ; la durée prévue par le coach reste telle quelle.
     const up = roundSec(minSec, "next");
     if (ok && up <= cap) return { ...base, sec: up, kind: "reps", increase: false, why: `Tenu ${secTxt(minSec)} à chaque série la dernière fois : vise ${secTxt(up)}.`, last: summary(last) };
-    const held = Math.max(goal, Math.min(cap, minSec || goal));
-    const near = roundSec(held);
-    const keep = held === goal ? goal : Math.max(goal, near <= cap ? near : roundSec(held, "down"));
+    const keep = keepSec(last, goal);
     return { ...base, sec: keep, kind: "maintien", increase: false, why: `Vise ${secTxt(keep)} par série.`, last: summary(last) };
   }
   // Répétitions (avec ou sans charge)

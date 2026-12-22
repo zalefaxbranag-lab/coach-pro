@@ -6,7 +6,7 @@
  */
 import { daysOf, todayOf, dn, kn, gap, shift, mondayDn, isNum, isKey, dayKeyOf, coachTzOf } from "./util.js";
 import { arr } from "./ops.js";
-import { activeAlertsOf, clearanceWait } from "./alerts.js";
+import { activeAlertsOf, clearanceWait, notBetter } from "./alerts.js";
 import { rapidLoss } from "./weight.js";
 import { coachDays } from "./shared.js";
 import { forfaitUsage } from "./forfait.js";
@@ -47,18 +47,24 @@ const CARE_DAYS = 30;
  * vues, sans limite de temps. L'app a dit à l'élève que son coach était prévenu : elles ne s'effacent jamais toutes seules.
  * Vues, elles restent là le jour même (« Déjà vus aujourd'hui », « Remettre »), et ne tombent jamais tout droit dans
  * « Tout roule » : le feu vert d'un médecin se suit après un signe physique (`clearanceOf`) ; des idées noires reviennent
- * une fois, une semaine après (`follow`), pour reprendre des nouvelles. @param {World} world @param {Client} c @param {number} now
- * @returns {{ date:string, alert:Alert, seen:boolean, follow?:Follow }[]}
+ * une fois, une semaine après (`follow`), pour reprendre des nouvelles. L'élève répond « Pas encore bien » à « Comment ça va
+ * depuis ? » (`still`, l'instant) : du nouveau, l'alerte redevient à voir, même déjà vue.
+ * @param {World} world @param {Client} c @param {number} now
+ * @returns {{ date:string, alert:Alert, seen:boolean, still?:number, follow?:Follow }[]}
  */
 export function alertsToSee(world, c, now) {
-  const list = activeAlerts(daysOf(world, c.id));
+  const days = daysOf(world, c.id), list = activeAlerts(days);
   if (!list.length) return [];
   const today = todayOf(c, now), tz = coachTzOf(world);
-  /** @type {{ date:string, alert:Alert, seen:boolean, follow?:Follow }[]} */
+  /** @type {{ date:string, alert:Alert, seen:boolean, still?:number, follow?:Follow }[]} */
   const out = [];
   for (const { date, alert } of list) {
     if (date > today) continue;
-    const id = alertCardId(alert), t = doneAt(world, id);
+    const id = alertCardId(alert), t = doneAt(world, id), still = notBetter(days, date, alert);
+    if (still && still <= now && (t === null || t < still)) {
+      out.push({ date, alert, seen: false, still, ...(t !== null ? { follow: followOf(world, id, { worse: g => g.at < still }) } : {}) });
+      continue;
+    }
     // Un deuxième contact, un autre jour, clôt le suivi.
     const again = alert.kind === "idees_noires" && gap(date, today) <= CARE_DAYS
       && new Set(gesturesOf(world.cards && world.cards[id]).map(g => dayKeyOf(g.at, tz))).size < 2;

@@ -231,8 +231,8 @@ function TodayBody({ w, client, now, onOpen }) {
   const formTile = hasForm && r && html`<div class="card pad flat ca-tile">
     <div class="ca-tile-h"><${Icon} name="battery-medium" /><span>Forme du jour</span></div>
     <div class="stack" style="--gap:6px">
-      <${FormLine} icon="moon" label=${`${["Mauvaise nuit", "Nuit correcte", "Bonne nuit"][r.sleep - 1] || "Nuit"}${Number.isFinite(r.sleepH) ? ` (${num(/** @type {number} */ (r.sleepH), 1)}\u00a0h)` : ""}`} tone=${r.sleep === 1 ? "warn" : ""} />
-      <${FormLine} icon="zap" label=${["Énergie basse", "Énergie moyenne", "Énergie haute"][r.energy - 1] || "Énergie"} tone=${r.energy === 1 ? "warn" : ""} />
+      ${(r.sleep || Number.isFinite(r.sleepH)) && html`<${FormLine} icon="moon" label=${`${["Mauvaise nuit", "Nuit correcte", "Bonne nuit"][r.sleep - 1] || "Nuit"}${Number.isFinite(r.sleepH) ? ` (${num(/** @type {number} */ (r.sleepH), 1)}\u00a0h)` : ""}`} tone=${r.sleep === 1 ? "warn" : ""} />`}
+      ${r.energy && html`<${FormLine} icon="zap" label=${["Énergie basse", "Énergie moyenne", "Énergie haute"][r.energy - 1] || "Énergie"} tone=${r.energy === 1 ? "warn" : ""} />`}
       <${FormLine} icon=${r.pain && r.pain.score > 0 ? "triangle-alert" : "circle-check"} label=${r.pain && r.pain.score > 0 ? `Douleur : ${zoneLabel(r.pain.zone).toLowerCase()}, ${r.pain.score}/10` : "Aucune douleur"} tone=${r.pain && r.pain.score > 0 ? "danger" : "ok"} />
     </div>
   </div>`;

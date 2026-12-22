@@ -70,17 +70,17 @@ export function readinessWords(r) {
 export function ReadinessQuick({ base, me, plan, compact = false }) {
   const nav = useNav();
   const toast = useToast();
-  // Forme commencée aujourd'hui sans sommeil ni énergie : une douleur (ou « plus de douleur ») déjà dite.
-  const part = plan.readiness && !plan.readiness.sleep ? plan.readiness : null;
+  // Forme commencée aujourd'hui, pas en entier : une douleur (ou « plus de douleur ») déjà dite, une nuit dictée.
+  const part = plan.readiness && !E.formGiven(plan.readiness) ? plan.readiness : null;
   const told = !!part && part.pain !== undefined;
   const pains = E.painListOf(part), painNow = pains[0] || null;
-  const [sleep, setSleep] = useState(/** @type {number|null} */ (null));
-  const [energy, setEnergy] = useState(/** @type {number|null} */ (null));
+  const [sleep, setSleep] = useState(/** @type {number|null} */ ((part && part.sleep) || null));
+  const [energy, setEnergy] = useState(/** @type {number|null} */ ((part && part.energy) || null));
   const [picked, setNoPain] = useState(false);
   // « Aucune » : choisie ici, ou déjà dite aujourd'hui (suivi de la douleur à 0).
   const noPain = picked || (told && !painNow);
   const [open, setOpen] = useState(!compact);
-  const r = plan.readiness && plan.readiness.sleep ? plan.readiness : null;
+  const r = E.formGiven(plan.readiness) ? plan.readiness : null;
   if (r) {
     return html`<${Card}>
       <div class="sa-formdone">

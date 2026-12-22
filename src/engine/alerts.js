@@ -5,7 +5,7 @@
  * consentement « forme » (c'est l'élève qui appuie sur le bouton qui prévient son coach).
  */
 import { isNum } from "./util.js";
-import { deNom } from "./words.js";
+import { deNom, deJour } from "./words.js";
 import { needsClearance, clearanceIds } from "../domain/health.js";
 
 /** @typedef {import("../lib/types.js").Day} Day */
@@ -86,6 +86,23 @@ export function alertEventText(kind, during, coach, first, note, reached = true)
 
 /** Titre de la carte Sécurité : « Julie a signalé un malaise ». @param {AlertKind} kind @param {string} first */
 export const alertTitle = (kind, first) => `${first} a signalé ${WHAT[kind]}`;
+/** « depuis son malaise », en parlant de l'élève. @type {Record<string, string>} */
+const SINCE = { coeur: "sa douleur à la poitrine", malaise: "son malaise", respiration: "son souffle difficile", idees_noires: "ses idées noires", autre: "son signalement" };
+/** Titre de la carte quand l'élève répond « Pas encore bien » : « Julie ne va pas encore bien depuis son malaise de lundi ». @param {AlertKind} kind @param {string} first @param {string} date @param {string} today */
+export const stillTitle = (kind, first, date, today) => `${first} ne va pas encore bien depuis ${SINCE[kind] || SINCE.autre} ${deJour(date, today)}`;
+/**
+ * Dernier « Pas encore bien » dit après cette alerte (« Comment ça va depuis ? ») : l'instant, 0 si aucun.
+ * @param {Record<string, Day>|null|undefined} days @param {string} date jour de l'alerte @param {Alert} alert
+ */
+export function notBetter(days, date, alert) {
+  let at = 0;
+  for (const k in days || {}) {
+    if (k <= date) continue;
+    const r = /** @type {Record<string, Day>} */ (days)[k] && /** @type {Record<string, Day>} */ (days)[k].readiness;
+    if (r && r.afterAlert === "non" && (!r.afterAlertId || r.afterAlertId === alert.id)) at = Math.max(at, isNum(r.afterAlertAt) ? r.afterAlertAt : r.at || 0);
+  }
+  return at;
+}
 /** Ce qui a été signalé : « un malaise », « une douleur à la poitrine ». @param {AlertKind} kind */
 export const alertWhat = kind => WHAT[kind] || WHAT.autre;
 

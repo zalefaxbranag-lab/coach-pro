@@ -24,7 +24,7 @@ import { arr } from "./ops.js";
 import { freshCheckin, sessionsSaid, decisionTitle, deloadWeek } from "./checkin.js";
 import { bilansReviewMinutes } from "./autopilot.js";
 import { recordsOfDay, recordsWord, recordsSentence, recordsList } from "./records.js";
-import { alertTitle, alertWhat, alertWhy, clearanceWait } from "./alerts.js";
+import { alertTitle, alertWhat, alertWhy, clearanceWait, stillTitle } from "./alerts.js";
 import { HEALTH_SHORT, flaggedAnswers, needsClearance } from "../domain/health.js";
 import { forfaitUsage, forfaitUsedText, forfaitEndFor } from "./forfait.js";
 import { absenceCharge } from "./charges.js";
@@ -181,16 +181,17 @@ function cardsFor(world, c, now, msgsBy) {
   }
   // ---------- 1. Sécurité : alerte signalée par l'élève (K1), quel que soit le consentement « forme », en tête de file,
   // tant que le coach ne l'a pas vue, avec sa date (VE-01) ; des idées noires reviennent une fois, une semaine après
-  for (const { date, alert: al, follow } of alertsToSee(world, c, now)) {
+  for (const { date, alert: al, still, follow } of alertsToSee(world, c, now)) {
     const logs = logsOf(days[date]);
     const stopped = logs.some(l => l.id === al.logId && l.stopReason === al.kind) || logs.some(l => l.stopReason === al.kind && isNum(l.endedAt) && Math.abs(l.endedAt - al.at) < 60000);
-    const again = !!follow && follow.gestures.length > 0;
+    const again = !still && !!follow && follow.gestures.length > 0;
     // La date dans le titre dès le lendemain : deux signes de la même sorte ne se confondent pas.
     const dated = date === today ? alertTitle(al.kind, first) : `${alertTitle(al.kind, first)} ${dayWord(date, today)}`;
-    const x = card(c, "securite", alertCardId(al), again ? `${first} : reprendre des nouvelles` : dated,
-      again ? `${endDot(dated)} ${gestureWords(world, follow, now, "relance", `Vu avec ${first}`)} : une semaine après, un mot ou un appel compte.` : alertWhy(al.kind, whenTxt(al.at, now, tz), stopped, first, al.note), cap(al.at),
+    const x = card(c, "securite", alertCardId(al), still ? stillTitle(al.kind, first, date, today) : again ? `${first} : reprendre des nouvelles` : dated,
+      still ? `Réponse à « Comment ça va depuis ? », ${whenTxt(still, now, tz)} : « Pas encore bien ». L'app lui a dit d'en parler à un médecin, et de se reposer. Prends des nouvelles maintenant, par téléphone si tu peux.`
+      : again ? `${endDot(dated)} ${gestureWords(world, follow, now, "relance", `Vu avec ${first}`)} : une semaine après, un mot ou un appel compte.` : alertWhy(al.kind, whenTxt(al.at, now, tz), stopped, first, al.note), cap(still || al.at),
       [{ id: "repondre", label: "Écrire", primary: true }, { id: "vu", label: coachWord }, { id: "ouvrir", label: "Ouvrir la fiche" }],
-      { kind: "alerte", alertId: al.id, alertKind: al.kind, date, ...(again ? { again: true } : {}), ...(al.logId ? { logId: al.logId } : {}), ...(al.note ? { note: al.note } : {}) }, follow);
+      { kind: "alerte", alertId: al.id, alertKind: al.kind, date, ...(still ? { still } : {}), ...(again ? { again: true } : {}), ...(al.logId ? { logId: al.logId } : {}), ...(al.note ? { note: al.note } : {}) }, follow);
     x.top = true;
     out.push(x);
   }
@@ -841,6 +842,10 @@ export function draftFor(world, cardLike, now) {
           `${first}, j'ai bien lu ce que tu m'as écrit, et ça compte pour moi. Dis-moi quand je peux t'appeler. Si c'est trop dur en attendant, appelle le 3114 : il répond jour et nuit, gratuitement.`,
         ]);
         const day = todayOf(c, now), when = isKey(ref.date) && ref.date !== day ? ` ${dayWord(ref.date, day)}` : "";
+        if (ref.still) return pick([
+          `${first}, j'ai vu que tu ne vas pas encore bien. As-tu pu parler à un médecin ? Si ça empire, appelle le 15 tout de suite. Quand est-ce que je peux t'appeler ?`,
+          `Bonjour ${first}, tu me dis que ça ne va pas encore. Repose-toi, et vois un médecin aujourd'hui si tu peux. Si ça empire, c'est le 15, sans attendre. Je peux t'appeler quand ?`,
+        ]);
         return pick([
           `${endDot(`${first}, j'ai bien vu que tu as signalé ${alertWhat(ref.alertKind)}${when}`)} Comment tu te sens maintenant ? Si ça revient, appelle le 15 tout de suite. Avant de reprendre, demande l'avis d'un médecin. Quand est-ce que je peux t'appeler ?`,
           `${endDot(`Bonjour ${first}, je prends de tes nouvelles : tu as signalé ${alertWhat(ref.alertKind)}${when}`)} Ça va mieux ? Si ça recommence, c'est le 15, sans attendre. Vois un médecin avant ta prochaine séance, et dis-moi quand t'appeler.`,

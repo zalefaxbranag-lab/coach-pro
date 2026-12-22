@@ -17,7 +17,7 @@ import { rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, dn, kn, wdn, gap,
 import { seanceNom, doneOf, deNom, low, lateTxt, latesTxt } from "./words.js";
 import { arr } from "./ops.js";
 import { recordsOfDay, recordsWord } from "./records.js";
-import { alertTitle } from "./alerts.js";
+import { alertTitle, stillTitle } from "./alerts.js";
 import { whyShared } from "./shared.js";
 import { flaggedAnswers } from "../domain/health.js";
 import { pausesOf, offIn } from "./pause.js";
@@ -116,7 +116,7 @@ export function clientState(world, clientId, now) {
   // Alerte signalée par l'élève (K1), puis douleur forte : « Sécurité » tant que le coach ne les a pas vues, quels que
   // soient leur date, le consentement et l'état du suivi, comme leur carte en tête de file (VE-01).
   const al = alertsToSee(world, c, now).find(x => !x.seen);
-  if (al) return out("danger", "Sécurité", "shield-alert", endDot(`${alertTitle(al.alert.kind, first)} ${dayWord(al.date, today)}`));
+  if (al) return out("danger", "Sécurité", "shield-alert", endDot(al.still ? stillTitle(al.alert.kind, first, al.date, today) : `${alertTitle(al.alert.kind, first)} ${dayWord(al.date, today)}`));
   const pains = painsOf(world, c, now);
   const severe = pains.find(p => p.shown && p.note.severe);
   if (severe) return out("danger", "Sécurité", "shield-alert", painSentence(severe, first, today));

@@ -63,7 +63,7 @@ export function TodayView({ base, mode }) {
   const today = plan.date;
   const days = E.daysOf(w, me.id) || {};
   const inProgress = !!(plan.inProgress && plan.log);
-  const formDone = !!(plan.readiness && plan.readiness.sleep);
+  const formDone = E.formGiven(plan.readiness);
   const program = E.programFor(w, me.id);
   const hasProgram = !!(program && program.sessions && program.sessions.length);
   // Suivis des jours d'avant (douleur, « Tu vas mieux ? ») : avant la séance du jour, ou un jour de repos (EQ-08, EQ-31).

@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as E from "../../src/engine/index.js";
-import { demoCoach } from "../../src/demo/simulate.js";
+import { demoCoach, simulate } from "../../src/demo/simulate.js";
 import { tsAt, addDays } from "../../src/lib/dates.js";
 import { unnotedOpen } from "../../src/engine/presence.js";
 
@@ -305,4 +305,40 @@ test("deux Julie : la propagation, « Assigner » et Activité les distinguent, 
   assert.match(invitesText(inv, name), /comptées à l'arrivée de Julie Mo\. et Julie Ma\.$/);
   assert.match(invitesText(inv), /comptées à chaque arrivée$/, "sans nom de famille : jamais « Julie et Julie »");
   assert.match(heldText(w.clients.map((/** @type {any} */ x) => ({ client: { ...x, status: "en_pause" }, date: "2026-12-28", amount: 15000 })), MON, name), /Julie Mo\. \(.*\) et Julie Ma\. \(/);
+});
+
+test("« Pas encore bien » le lendemain d'un malaise que le coach avait déjà vu : la carte Sécurité revient, en tête, avec ses mots ; « Vu » la referme", () => {
+  let w = E.syncWorld(simulate({ now: T(MON, 9, 30) }), T(MON, 9, 30));
+  const cards = (/** @type {World} */ x, /** @type {number} */ t) => E.queue(x, t).filter(c => c.clientId === "julie");
+  w = E.reportAlert(w, { clientId: "julie", kind: "malaise", source: "bouton" }, T(MON, 18));
+  const c0 = cards(w, T(MON, 18, 30))[0];
+  w = E.resolveCard(w, c0.id, "vu", T(MON, 19));
+  assert.equal(cards(w, T(MON, 19, 5)).length, 0, "vue : elle quitte la file");
+  w = E.answerAlert(E.syncWorld(w, T(D(1), 8)), { clientId: "julie", answer: "non" }, T(D(1), 8, 5));
+  const c1 = E.queue(w, T(D(1), 8, 10))[0];
+  assert.equal(c1.title, "Julie ne va pas encore bien depuis son malaise de lundi", "en tête de file");
+  assert.match(c1.why, /^Réponse à « Comment ça va depuis \? », ce matin, 8.h.05 : « Pas encore bien »\./);
+  assert.deepEqual([E.clientState(w, "julie", T(D(1), 8, 10)).label, E.clientState(w, "julie", T(D(1), 8, 10)).sentence], ["Sécurité", "Julie ne va pas encore bien depuis son malaise de lundi."]);
+  assert.match(E.draftFor(w, c1, T(D(1), 8, 10)), /15/);
+  assert.match(E.todayFor(w, "julie", T(D(1), 8, 10))?.why || "", /^Tu ne vas pas encore bien : repos aujourd'hui/);
+  w = E.resolveCard(w, c1.id, "vu", T(D(1), 9));
+  assert.ok(!cards(w, T(D(1), 9, 5)).some(c => c.ref.kind === "alerte"), "vue à son tour : elle ne rabâche pas");
+  // « Ça va » ne rouvre rien.
+  const ok = E.answerAlert(E.resolveCard(E.reportAlert(E.syncWorld(simulate({ now: T(MON, 9, 30) }), T(MON, 9, 30)), { clientId: "julie", kind: "malaise", source: "bouton" }, T(MON, 18)), c0.id, "vu", T(MON, 19)), { clientId: "julie", answer: "oui" }, T(D(1), 8));
+  assert.ok(!cards(ok, T(D(1), 9)).some(c => c.ref.kind === "alerte"));
+});
+
+test("semaine allégée, séance prudente : le gainage et les pompes ne montent pas non plus ; l'accord du coach, lui, ne porte que sur les charges", () => {
+  const rules = /** @type {any} */ (demoCoach().rules);
+  const hist = (/** @type {any} */ s) => [{ date: "2026-11-02", logId: "l1", mode: "normale", by: "eleve", sets: [1, 2, 3].map(set => ({ itemId: "i", set, feel: "correct", at: 1, ...s })) }];
+  const plank = /** @type {any} */ ({ id: "i", exerciseId: "gainage-planche", name: "Gainage planche", sets: 3, sec: 20 }), push = /** @type {any} */ ({ id: "i", exerciseId: "pompes", name: "Pompes", sets: 3, reps: [8, 12] });
+  const t = (/** @type {any} */ h, /** @type {any} */ it, /** @type {any} */ o) => E.nextTarget(h, it, rules, o);
+  assert.equal(t(hist({ sec: 35 }), plank, {}).sec, 40, "semaine normale : elle monte");
+  const d = t(hist({ sec: 35 }), plank, { hold: "Semaine allégée : pas de hausse de charge." });
+  assert.deepEqual([d.sec, d.kind, d.held], [35, "maintien", true]);
+  assert.equal(String(d.why).replace(/ /g, " "), "Semaine allégée : 35 s par série, comme la dernière fois.");
+  assert.equal(t(hist({ reps: 9 }), push, {}).reps, 10);
+  const p = t(hist({ reps: 9 }), push, { hold: "Séance prudente : on garde la même charge." });
+  assert.deepEqual([p.reps, p.why], [9, "Séance prudente : 9 répétitions par série, comme la dernière fois."]);
+  assert.equal(t(hist({ sec: 35 }), plank, { hold: "Hausse proposée à Léa.", ask: true }).sec, 40, "« Mon accord » : les charges seulement");
 });

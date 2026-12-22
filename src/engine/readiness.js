@@ -434,6 +434,10 @@ const FOLLOW_DAYS = 7;
 /** Ce qu'on dit quand une douleur augmente d'un jour à l'autre (fixe, jamais généré). */
 export const PAIN_WORSE = "Elle augmente : fais-toi examiner par un professionnel de santé avant de forcer dessus. En attendant, ménage la zone.";
 
+/** Forme du jour donnée en entier : le sommeil ET l'énergie. Dictée à moitié (« j'ai mal dormi »), le reste se demande encore,
+ * jamais « énergie moyenne » à la place de l'élève. @param {Readiness|null|undefined} r */
+export const formGiven = r => !!r && isNum(r.sleep) && isNum(r.energy);
+
 /**
  * La forme du jour dit-elle quelque chose de la douleur ? Oui pour une douleur notée (forme, « J'ai mal », suivi, dictée),
  * « aucune » (`pain: null`) ou « je n'ai plus mal » pour une zone (`noPain`). Une réponse à « Tu vas mieux ? » seule n'en dit rien,

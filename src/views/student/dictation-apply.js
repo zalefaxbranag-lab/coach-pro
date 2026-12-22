@@ -214,9 +214,11 @@ function applyForme(w, clientId, a, now, said) {
   let n = w;
   const hasCore = a.sleep !== undefined || a.energy !== undefined || a.sleepH !== undefined;
   if (hasCore) {
-    const pick = (/** @type {unknown} */ v, /** @type {unknown} */ old) => (intIn(v, 1, 3) ? v : intIn(old, 1, 3) ? old : 2);
+    // Seulement ce qui est dit : « j'ai mal dormi » ne dit rien de l'énergie (l'app la demande encore), ni d'une douleur (plus bas).
+    const pick = (/** @type {unknown} */ v, /** @type {unknown} */ old) => (intIn(v, 1, 3) ? v : intIn(old, 1, 3) ? old : undefined);
+    const sleep = pick(a.sleep, cur && cur.sleep), energy = pick(a.energy, cur && cur.energy);
     /** @type {any} */
-    const args = { clientId, sleep: pick(a.sleep, cur && cur.sleep), energy: pick(a.energy, cur && cur.energy) }; // la douleur : seulement si elle est dite, plus bas (jamais « aucune » d'office)
+    const args = { clientId, ...(sleep !== undefined ? { sleep } : {}), ...(energy !== undefined ? { energy } : {}) };
     const h = isNum(a.sleepH) ? a.sleepH : cur && isNum(cur.sleepH) ? cur.sleepH : undefined;
     if (h !== undefined) args.sleepH = h;
     n = E.saveReadiness(n, args, now);
