@@ -1017,7 +1017,8 @@ Jamais un montant demandé deux fois, jamais un montant dû qui disparaît sans 
   Le dernier jour demandé l'emporte ; « je garde ma séance » efface la demande.
   - Un jour se lit **dans son bout de phrase** (`part`, `next`) : dans « je peux pas la faire demain, dimanche ça irait ? », demain ne va pas (`no`), c'est
     dimanche qui est demandé. Un simple souhait compte aussi (« je peux faire ma séance samedi ? »), mais pas une question sur autre chose (`CLOSE`, `HOW`).
-  - « J'annule demain », « à 18 h plutôt ? » (`hour`), « on inverse les deux ? » (`swap`), « d'un jour » : chacun a sa réponse. L'agenda n'a pas d'heure.
+  - « J'annule demain », « la salle est fermée demain », « à 18 h plutôt ? » (`hour`), « on inverse les deux ? » (`swap`), « d'un jour » : chacun a sa
+    réponse. L'agenda n'a pas d'heure. Un paiement, un appel, un repas à décaler (`OTHER`) n'est pas une séance.
 - **La suite de la conversation** (`asks-day.js`, sans import) : quand le coach vient d'écrire « Quel jour t'arrange ? » ou « je te propose samedi », « Dimanche »,
   « Ok samedi » ou « oui » sont des réponses, pas des accusés de réception (`openMessages`, state.js), et la séance dont on parle est celle du message d'avant.
 - `E.moveAsk` la compare à l'agenda : `done` (déjà déplacée), `can` (possible), `there` (déjà ce jour-là), `taken` (jour pris : les jours libres), `late`, `past`,

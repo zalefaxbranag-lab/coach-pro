@@ -178,6 +178,7 @@ test("V5C-11 : le jour où l'élève ne peut pas n'est jamais lu comme le jour d
     ["Je peux pas la faire demain, dimanche ça irait ?", "27"], ["Je ne peux pas faire ma séance demain, je peux la faire samedi ?", "26"], ["Je pourrai pas venir demain, on peut se voir samedi ?", "26"],
     ["Je vais pas pouvoir venir demain mais dimanche oui, ça te va si je la fais dimanche ?", "27"], ["Demain c'est mort pour moi, samedi ?", "26"], ["Demain impossible, dimanche possible ?", "27"],
     ["Demain je suis en famille, on peut faire ça lundi ?", "28"], ["J'annule demain, on peut la mettre samedi ?", "26"], ["Je saute la séance de demain, je la rattrape lundi", "28"], ["Je voudrais faire ma séance de demain dimanche", "27"],
+    ["Demain c'est chaud, dimanche ?", "27"], ["La salle est fermée demain, je peux faire ma séance dimanche ?", "27"], ["Je peux pas demain, je suis chez moi avec les enfants. Samedi ça irait ?", "26"],
   ]) assert.deepEqual(to(text), [day, true], text);
   // Pas pu hier ou ce soir : la faire demain ; un simple souhait, sans « décaler ».
   for (const [text, day] of [
@@ -187,7 +188,11 @@ test("V5C-11 : le jour où l'élève ne peut pas n'est jamais lu comme le jour d
   for (const text of ["J'ai fait ma séance samedi, trop bien", "J'ai pas pu finir ma séance hier, il faisait trop chaud", "Quand je vais faire ma séance samedi, est-ce que je dois m'échauffer plus longtemps ?", "Je peux faire du vélo samedi ?", "Je peux faire une séance en plus samedi ?",
     "Je peux manger quoi avant ma séance de demain ?", "Je peux passer te voir samedi pour récupérer les élastiques ?", "Tu fais quoi samedi ?", "Samedi je suis à un mariage, je mange quoi ?", "Je voudrais annuler mon abonnement", "Mon rdv chez le kiné est annulé demain", "Je serai en retard de 10 min demain",
     // L'argent, un appel, un repas : pas une séance.
-    "Je peux repousser le paiement à lundi ?", "On décale l'appel à demain ?", "Je peux passer payer samedi ?", "Je peux t'appeler samedi à 18h ?", "Je reprends le boulot lundi", "J'ai fait hier la séance prévue lundi"]) assert.equal(to(text), null, text);
+    "Je peux repousser le paiement à lundi ?", "On décale l'appel à demain ?", "Je peux passer payer samedi ?", "Je peux t'appeler samedi à 18h ?", "Je reprends le boulot lundi", "J'ai fait hier la séance prévue lundi",
+    "Tu as annulé la séance de demain ?", "Je pourrai pas aller à la salle demain, je la fais à la maison"]) assert.equal(to(text), null, text);
+  // Deux messages : « finalement » revient au jour prévu, ou en demande un autre.
+  const two = (/** @type {string} */ text) => { const r = readMove(["Je peux pas demain", text].map(x => ({ day: "2026-12-24", text: x }))); return r && [!!r.keep, r.to.join()].join(); };
+  assert.deepEqual(["Finalement je peux venir !", "Finalement je peux demain", "Finalement je peux samedi", "Finalement ça va être compliqué demain"].map(two), ["true,", `false,${FRI}`, `false,${SAT}`, "false,"]);
   // « J'ai raté lundi » : lundi dernier. Un jour passé qui parle d'autre chose ne dit rien de la séance.
   assert.deepEqual(readMove([{ day: "2026-12-24", text: "J'ai raté ma séance de lundi, je peux la rattraper samedi ?" }])?.from, [[MON, "2026-12-28"]]);
   assert.deepEqual(readMove([{ day: "2026-12-24", text: "Mon père a fait un malaise hier, je vais pas pouvoir venir" }]), { to: [], from: [], loose: [], cited: [], sent: "2026-12-24", at: 0, cant: true });
@@ -202,8 +207,14 @@ test("V5C-11 : annuler, garder, une autre heure, échanger, d'un jour : chaque d
   // L'heure n'est pas dans l'agenda : seul, il choisit ; avec le coach, le coach regarde.
   assert.match(say("julie", "On peut décaler demain à 18h ?"), /^hour 25 25 \| .*(?:à l'heure qui t'arrange|quand tu veux), aujourd'hui, vendredi 25 décembre/);
   assert.match(say("gerard", "Je peux venir à 18h au lieu de 17h demain ?"), /^hour 25 25 \| .*l'heure.*je te confirme vite/);
+  assert.match(say("gerard", "Je peux pas avant 18h demain"), /^hour 25 25 \| /); assert.match(say("julie", "On peut décaler plus tard dans la semaine ?"), /^ask 25  \| .*[Qq]uel jour t'arrange/);
   assert.match(say("julie", "On peut inverser la séance de demain et celle de lundi ?"), /^swap 25  \| .*je te redis vite/);
   assert.match(say("julie", "On peut décaler d'un jour ?"), /^can 25 26 \| .*samedi 26 décembre/);
+  // La salle est fermée : un autre jour, pas « l'alternative prévue dans ta séance ». À la maison, il garde son jour.
+  assert.match(say("julie", "La salle est fermée demain, je fais comment ?"), /^ask 25  \| .*[Qq]uel jour t'arrange/);
+  assert.match(say("julie", "La salle est fermée demain, je peux faire ma séance dimanche ?"), /^can 25 27 \| .*dimanche 27 décembre/);
+  assert.doesNotMatch(say("julie", "La salle sera fermée jusqu'au 3 janvier"), /alternative|3 janvier|autre jour/);
+  for (const t of ["La salle est fermée demain, je peux faire la séance à la maison ?", "La salle ferme à 20h demain"]) assert.match(say("julie", t), /^null \| /, t);
   for (const t of ["Je t'ai fait le virement", "Je pars en vacances du 2 au 9 janvier", "Désolée pour hier, j'ai oublié la séance"]) assert.doesNotMatch(say("julie", t), /Bonne question|Dis-moi si ça te va/, t);
 });
 

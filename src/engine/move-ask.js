@@ -51,28 +51,34 @@ const DAY = new RegExp("\\b(?:(?<after>apres[- ]?demain)|(?<tomorrow>demain)|(?<
   + `|(?<art>le|au|du) (?<n>\\d{1,2})(?:er)?\\b${NOT_DATE}(?: (?<m>${MO}))?|(?:(?<wart>ce|le|du|au) )(?<we>week[- ]?end))`, "g");
 
 /** « Je décale », « on peut la déplacer ? », « changer de jour ». Pas « je pars en déplacement », ni « je me déplace ». */
-const MOVE = /\b(?:decal\w*|(?<!\bm[e'] ?)deplac(?!ement)\w*|repouss\w*|report(?:e|er|es|ons|ez|ee|erai|erais|erait|ait)?\b|avanc(?:e|er|ons|ee|erai|erais|erait) (?:la|ma|cette|notre|a|au)\b|chang\w* (?:de |le |mon |ma |notre |la |seance )*jour\b|interverti\w*)/;
+const MOVE = /\b(?:decal\w*|(?<!\bm[e'] ?)deplac(?!ement)\w*|repouss\w*|report(?:e|er|es|ons|ez|ee|erai|erais|erait|ait)?\b|avanc(?:e|er|ons|ee|erai|erais|erait) (?:la|ma|cette|notre|a|au|d'un jour|de (?:deux|trois|\d) jours)\b|chang\w* (?:de |le |mon |ma |notre |la |seance )*jour\b|interverti\w*)/;
 /** « Je peux repousser le paiement à lundi ? », « on décale l'appel » : autre chose qu'une séance. */
 const OTHER = /\b(?:decal|deplac|repouss|report|avanc)\w* (?:\w+ ){0,2}(?:l')?(?:paiement|virement|echeance|facture|reglement|cheque|prelevement|mensualite|abonnement|repas|dejeuner|diner|collation|bilan|pesee|appel|visio)s?\b/;
 /** Un jour, tel qu'il s'écrit juste après « impossible », « pas là », « absent ». */
 const ANY = `(?:demain|apres[- ]?demain|ce (?:soir|matin|midi)|cet? ?apr|aujourd|${WD}|(?:le|a|pour|au) (?:\\d|noel|jour|nouvel|${WD}))`;
 /** « Je ne décale pas », « pas besoin de décaler », « je garde ma séance » : finalement, rien à déplacer. */
-const KEEP = /\b(?:decal|deplac|repouss|report)\w* (?:pas|plus|rien)\b|\b(?:besoin|inutile|peine) (?:de )?(?:la |ma seance )?(?:decal|deplac|repouss|report|annul)\w*|\b(?:je|on) la garde\b|\bgarde (?:ma|la|cette|notre) seance\b|\bannul\w* (?:pas|plus|rien)\b|\b(?:pas|plus) annuler\b|\bseance [^.!?;]{0,24}comme prevu\b|\bfinalement,? (?:c'est bon|ca va|c'est ok|je peux(?! pas)|je viens)\b/;
+const KEEP = /\b(?:decal|deplac|repouss|report)\w* (?:pas|plus(?! (?:tot|tard|loin)\b)|rien)\b|\b(?:besoin|inutile|peine) (?:de )?(?:la |ma seance )?(?:decal|deplac|repouss|report|annul)\w*|\b(?:je|on) la garde\b|\bgarde (?:ma|la|cette|notre) seance\b|\bannul\w* (?:pas|plus|rien)\b|\b(?:pas|plus) annuler\b|\bseance [^.!?;]{0,24}comme prevu\b|\bfinalement,? (?:c'est bon|ca va(?! (?:etre|pas)\b)|c'est ok)\b/;
+/** « Finalement je peux venir », sans jour : pareil. Avec un jour (« finalement je peux samedi »), c'est lui qu'il demande. */
+const BACK = /\bfinalement,? je (?:peux|viens|pourrai)\b(?! pas)/;
 /** « J'annule ma séance », « on annule demain ? » : elle ne tient plus à son jour. Pas « mon rendez-vous est annulé », ni « annuler mon abonnement ». */
-const CANCEL = new RegExp(`(?<!\\b(?:est|ete|sont|etait|sera) )\\bannul(?:e|er|ons|es|erai|erais)\\b (?:(?:ma|la|cette|notre|mon|le) (?:seance|rdv|rendez-vous|cours)\\b(?! (?:chez|avec le|avec la|avec mon|avec ma))|(?:pour )?${ANY})`);
+const CANCEL = new RegExp(`(?<!\\b(?:est|ete|sont|etait|sera|tu as|t'as|vous avez) )\\bannul(?:e|er|ons|es|erai|erais)\\b (?:(?:ma|la|cette|notre|mon|le) (?:seance|rdv|rendez-vous|cours)\\b(?! (?:chez|avec le|avec la|avec mon|avec ma))|(?:pour )?${ANY})`);
 /** « Je peux pas demain », « je ne pourrai pas être là », « impossible vendredi », « absent ce soir » : la séance ne tient plus à son jour. */
 const CANT = new RegExp(`\\b(?:peux|pourrai|pourrais|serai|suis) pas (?:venir|etre (?:la\\b|present|dispo)|la (?:faire|tenir)\\b|faire (?:ma|la|cette|notre|de) seance|m'entrainer|la\\b(?! )|la ${ANY}|dispo|libre|${ANY})`
   + `|\\bvais (?:pas|plus) (?:pouvoir|reussir a|arriver a|etre) (?:venir|la\\b|faire (?:ma|la|cette|notre) seance|m'entrainer|dispo|${ANY})|\\b(?:viens|viendrai) (?:pas|plus)\\b|\\b(?:fais|ferai) pas (?:ma|la|cette|notre) seance\\b`
   + `|\\bpas (?:dispo\\w*|possible)\\b|\\b(?:${WD}|demain|ce soir),? (?:je )?(?:ne )?(?:peux|pourrai) pas\\b(?= ?(?:$|[.!?;,]))|\\b(?:coince|bloque|retenu)\\w* (?:au (?:boulot|travail|bureau)|en reunion)`
-  + `|\\bimpossible (?:pour moi )?(?:de (?:venir|la faire|m'entrainer) |d'etre la )?${ANY}|\\b(?:absente?|empechement|imprevu) ${ANY}|\\b(?:${WD}|demain|ce soir|aujourd'?hui)(?: \\d{1,2})?,? (?:(?:c'est|ca va etre|ca sera|ce sera) )?(?:impossible(?! de\\b)|(?<=(?:c'est|etre|sera) )(?:mort|complique|trop juste)\\b)`);
+  + `|\\bimpossible (?:pour moi )?(?:de (?:venir|la faire|m'entrainer) |d'etre la )?${ANY}|\\b(?:absente?|empechement|imprevu) ${ANY}|\\b(?:${WD}|demain|ce soir|aujourd'?hui)(?: \\d{1,2})?,? (?:(?:c'est|ca va etre|ca sera|ce sera) )?(?:impossible(?! de\\b)|(?<=(?:c'est|etre|sera) )(?:mort|complique|chaud|tendu|trop juste)\\b)`
+  + `|\\b(?:c'est|ca va etre|ca sera|ce sera) (?:impossible|mort|complique|chaud|tendu|trop juste)(?: pour moi)? (?:pour )?${ANY}`);
+/** « La salle est fermée demain » : pareil. Pas « la salle ferme à 20 h », ni « je la fais à la maison » : elle garde son jour. */
+const SHUT = /\b(?:salle|gym|club|box)\b[^.!?;]{0,12}\b(?:est|sera|reste|etait) (?:\w+ )?fermee?s?\b/;
+const ELSEWHERE = /\b(?:fais|faire|ferai|ferais)\b[^.!?;]{0,24}\b(?:a la maison|chez moi|dehors|exterieur|parc|domicile|ailleurs)\b/;
 /** Sans jour, la prochaine séance : « J'annule ma séance, désolé », « je ne pourrai pas venir ». */
 const NEXT_ONE = /\bannul(?:e|er|ons|erai|erais) (?:ma|la|cette|notre|mon|le) (?:seance|rdv|rendez-vous|cours)\b|\b(?:(?:peux|pourrai) pas|vais pas pouvoir) (?:venir|la faire|faire (?:ma|la|cette|notre) seance)(?= ?(?:$|[.!?,;]|desole|finalement|car\b|parce|j'ai|je suis))|\bviendrai pas(?= ?(?:$|[.!?,;]|desole))/;
-/** « Absent du 2 au 9 », « toute la semaine » : une absence, pas une séance à changer de jour. */
-const RANGE = new RegExp(`\\b(?:du|de) (?:\\d{1,2}|${WD})\\b[^.!?;]{0,16} (?:au|a) (?:\\d{1,2}|${WD})\\b|\\btoute la semaine\\b|\\bvacances\\b`);
+/** « Absent du 2 au 9 », « jusqu'à lundi », « toute la semaine » : une absence, pas une séance à changer de jour. */
+const RANGE = new RegExp(`\\b(?:du|de) (?:\\d{1,2}|${WD})\\b[^.!?;]{0,16} (?:au|a) (?:\\d{1,2}|${WD})\\b|\\bjusqu'(?:a|au)\\b|\\btoute la semaine\\b|\\bvacances\\b`);
 /** « Plutôt », « à la place », « je l'ai manquée », « j'ai pas eu le temps » : avec « la faire dimanche », c'est un changement de jour. */
 const INSTEAD = /\bplutot\b|\ba la place\b|\bau lieu\b|\b(?:rate|manque|loupe|saute|zappe)e?s?\b|\brattrap|\bpas (?:pu|eu le temps)\b/;
 /** Juste avant un jour : la faire, la mettre, venir… ce jour-là. */
-const DO_ON = /\b(?:fais|fait|faire|ferai|ferais|fera|mets|met|mettre|passe|passer|rattrap\w*|viens|vient|venir|viendrai|viendrais|vois|voit|voir|cale|caler|place|placer|reprend\w*|prefere\w*|plutot|entraine\w*)\b[^.!?;:]{0,34}$/;
+const DO_ON = /\b(?:fais|(?<!\b(?:ai|as|a) )fait|faire|ferai|ferais|fera|mets|met|mettre|passe|passer|rattrap\w*|viens|vient|venir|viendrai|viendrais|vois|voit|voir|cale|caler|place|placer|reprend\w*|prefere\w*|plutot|entraine\w*)\b[^.!?;:]{0,34}$/;
 /** Juste après un jour : « dimanche, ça irait ? », « samedi c'est possible ? ». */
 const DAY_OK = /^(?: (?:matin|midi|soir|aprem|apres-midi))?,? ?(?:(?:ca|cela) (?:irait|va\b|t'irait|te va|t'arrange|m'arrange\w*|me va|marche|passe|le fait|te convient)|c'est (?:bon|possible|mieux|ok|jouable|parfait)|ce serait (?:mieux|possible|bon|ok|parfait)|possible|plutot|m'arrange\w*|me (?:va|convient)|je (?:peux|suis (?:dispo\w*|libre))(?= ?(?:$|[.!?,;]))|si (?:possible|tu peux|ca te va))/;
 /** Le jour de la séance elle-même : « ma séance de vendredi », « prévue demain », « plutôt que samedi ». */
@@ -81,20 +87,20 @@ const OF_DAY = /(?:\b(?:de|des)(?: la| le)?|\bd'|\bprevue?s?(?: (?:a|au|pour|le|
 const AGAIN = /\b(?:finalement|plutot|en fait|du coup|sinon|ou)\b/;
 
 /** Ce jour-là ne va pas, dit avant lui : « je peux pas la faire demain », « j'ai pas pu ce soir », « j'annule demain ». */
-const NO_BEFORE = /\b(?:peux|pourrai|pourrais|serai|suis|viens|viendrai|vais|ai|aurai|ferai|fais|est|peut|pourrait) (?:pas|plus)\b|\bpas (?:pu|eu|dispo\w*|possible|libre|la)\b|\b(?:impossible|absente?|empechement|imprevu|coincee?|bloquee?|retenue?|annul\w*|saute|zappe|loupe|rate|manque)\b/;
+const NO_BEFORE = /\b(?:peux|pourrai|pourrais|serai|suis|viens|viendrai|vais|ai|aurai|ferai|fais|est|peut|pourrait) (?:pas|plus)\b|\bpas (?:pu|eu|dispo\w*|possible|libre|la)\b|\b(?:est|sera|reste) (?:\w+ )?fermee?s?\b|\b(?:impossible|absente?|empechement|imprevu|coincee?|bloquee?|retenue?|annul\w*|saute|zappe|loupe|rate|manque|mort|complique|tendu|trop juste)\b/;
 /** « On pourrait pas se voir samedi ? » : une demande, pas un refus. */
 const POLITE = /\b(?:on|tu|vous|ce|ca) (?:ne |n')?(?:peut|peux|pourrait|pourrais|serait|pouvez|pourriez) pas\b/;
 /** « J'ai raté ma séance de lundi », « j'ai pas pu faire celle de lundi » : lundi dernier, pas lundi prochain. */
 const MISSED = /\b(?:rate|manque|loupe|saute|zappe|oublie)e?s?\b[^.!?;,]*$|\bpas (?:pu|eu|fait|reussi)\b[^.!?;,]*$/;
 /** Dit après lui, quand il ouvre la phrase : « demain impossible », « vendredi je peux pas », « samedi je suis à un mariage ». */
-const NO_AFTER = /^(?: (?:matin|midi|soir|aprem|apres-midi))?,? ?(?:(?:c'est|ca va etre|ca sera|ce sera) )?(?:impossible(?! de\b)|pas possible|mort\b|complique|trop juste|(?:je )?(?:ne )?(?:peux|pourrai|serai|suis|viens|viendrai|vais) (?:pas|plus)\b|j'ai (?!rien|le temps|du temps)|je suis (?!dispo|libre|la\b|ok|d'accord)|je (?:bosse|travaille|pars|garde)\b|c'est (?:noel|ferie|l'anniv|le reveillon|le mariage))/;
+const NO_AFTER = /^(?: (?:matin|midi|soir|aprem|apres-midi))?,? ?(?:(?:c'est|ca va etre|ca sera|ce sera) )?(?:impossible(?! de\b)|pas possible|mort\b|complique|chaud\b|tendu|trop juste|(?:je )?(?:ne )?(?:peux|pourrai|serai|suis|viens|viendrai|vais) (?:pas|plus)\b|j'ai (?!rien|le temps|du temps)|je suis (?!dispo|libre|la\b|ok|d'accord)|je (?:bosse|travaille|pars|garde)\b|c'est (?:noel|ferie|l'anniv|le reveillon|le mariage))/;
 const HEAD = /^ ?(?:(?:et|mais|car|parce que|parce qu'|comme|vu que|puisque|le|a|au|pour|desolee?|coach|salut|bonjour|coucou|hello|bon|en fait|finalement|non|oui|ok|d'accord|parfait|super|top|merci|va|allez|disons|on dit|je dis|je prends|plutot) ?)*$/;
 /** Où commence le bout de phrase d'un jour : après une ponctuation, « mais », « du coup », « et je »… */
 const BREAK = /[.!?;,:()]|\b(?:mais|donc|du coup|alors|sinon|par contre|en revanche)\b|\bet (?=(?:je|j'|on|tu)\b)/;
 /** « Je la fais samedi », « on peut faire ça lundi ? », « je peux venir samedi ? », « je préfère samedi » : un souhait, sans « décaler ». */
 const WISH = new RegExp("\\bla (?:fais|fait|ferai|ferais|ferait|faire|mets|met|mettre|mettrai|cale|caler|passe|passer|place|placer|rattrape\\w*)\\b[^?]{0,18}$"
   + "|\\b(?:je|on|tu|peux|peut|pourrais|pourrait|pourrai|voudrais|aimerais|veux|prefere|prefererais|vais|compte|pense|possible de|moyen de) (?:fais|fait|ferai|ferais|ferait|faire|mets|met|mettre|cale|caler|passe|passer|place|placer|rattrape\\w*) (?:ca|cela|(?:ma|la|cette|notre) seance)\\b[^?]{0,18}$"
-  + "|\\b(?:peux|peut|pourrais|pourrait|possible de|moyen de|voudrais|aimerais|prefere\\w*|veux) (?:plutot |bien )?(?:venir|passer|se voir|nous voir|m'entrainer|s'entrainer)\\b(?!.*\\b(?:payer|regler|chercher|recuperer|prendre|rendre|deposer)\\b)[^?]{0,18}$|\\bprefere\\w* (?:le |plutot |bien )*$"
+  + "|\\b(?:peux|peut|pourrais|pourrait|possible de|moyen de|voudrais|aimerais|prefere\\w*|veux) (?:plutot |bien )?(?:venir|passer|se voir|nous voir|m'entrainer|s'entrainer)\\b(?!.*\\b(?:payer|regler|chercher|recuperer|prendre|rendre|deposer)\\b)[^?]{0,18}$|\\bprefere\\w* (?:le |plutot |bien )*$|\\bfinalement,? je (?:peux|viens|pourrai)(?: venir)? $"
   + "|\\b(?:(?:je|on) (?:reprends?|recommence|reviens)|(?:peux|peut|pourrais|pourrait|possible de|vais|compte|pense|aimerais|voudrais) (?:reprendre|recommencer|revenir))(?: (?:les|mes|la|ma) (?:seances?|entrainements?|sport))?(?: (?:plutot|doucement))? $");
 /** « Je peux samedi ? », « dispo samedi », « on se voit samedi ? » : seulement quand on parle déjà d'une séance. */
 const MAYBE = /\b(?:je|on|tu) (?:peux|peut|pourrais|pourrait) (?:plutot |bien |aussi )?$|\b(?:dispo\w*|libre)(?: le)? $|\bon se (?:voit|cale)(?: plutot)? $/;
@@ -106,8 +112,8 @@ const CLOSE = /^(?: (?:matin|midi|soir|aprem|apres-midi|prochain|plutot|aussi))*
 const LONE = /^(?: (?:matin|midi|soir|aprem|apres-midi))?(?: (?:a|vers) \d{1,2} ?h?\d{0,2})? ?\?/;
 const ABOUT = /\b(?:seances?|rdv|rendez-vous|cours|coaching|entrainements?)\b/;
 /** Une heure à changer, pas un jour : « à 18 h plutôt », « une heure plus tard ». */
-const HOUR = /\b(?:a|vers|pour|des|avant|apres|plutot) \d{1,2} ?(?:h\b|h\d|heures?\b)|\bheures? plus t(?:ot|ard)\b|\b(?:d'|l')heure\b|\bplus t(?:ot|ard) (?:dans|ce|demain|le|la)\b/;
-const AT_HOUR = /\b(?:peux|peut|pourrais|pourrait|possible)\b[^.!?;]{0,12}\b(?:venir|passer|faire (?:ma|la|cette|notre) seance|la faire|commencer|se voir|m'entrainer|plutot)\b[^.!?;]{0,24}(?:\b(?:a|vers|pour|avant|apres|plutot) \d{1,2} ?h|\bheures? plus t(?:ot|ard)\b)/;
+const HOUR = /\b(?:a|vers|pour|des|avant|apres|plutot) \d{1,2} ?(?:h\b|h\d|heures?\b)|\bheures? plus t(?:ot|ard)\b|\b(?:d'|l')heure\b|\bplus t(?:ot|ard) (?:dans (?:la (?:journee|matinee|soiree)|l'apres)|ce (?:soir|matin)|demain)\b|\b(?:demain|ce soir|ce matin) (?:plutot )?(?:un peu )?plus t(?:ot|ard)\b/;
+const AT_HOUR = /\b(?:peux|peut|pourrais|pourrait|possible)\b[^.!?;]{0,12}\b(?:venir|passer|faire (?:ma|la|cette|notre) seance|la faire|commencer|se voir|m'entrainer|plutot)\b[^.!?;]{0,24}(?:\b(?:a|vers|pour|avant|apres|plutot) \d{1,2} ?h|\bheures? plus t(?:ot|ard)\b)|\b(?:peux|pourrai|serai) pas (?:venir |etre la |dispo )?avant \d{1,2} ?h/;
 /** « On peut inverser les deux séances ? » */
 const SWAP = /\binvers(?:e|er|ons|es)\b|\binterverti\w*|\bechang\w* (?:les|mes|ces|nos|la|ma)\b/;
 /** « Décaler d'un jour », « repousser de deux jours » : à partir du jour de la séance. */
@@ -194,13 +200,13 @@ export function readMove(msgs) {
       fresh = !before;
       continue;
     }
-    if (KEEP.test(t)) {
+    if (KEEP.test(t) || (BACK.test(t) && !list.length)) {
       r = { to: [], from: [], loose: [], cited: list.flatMap(m => m.origins), sent: day, at: when, cant: false, keep: true };
       cited = []; fresh = !before;
       continue;
     }
     if (r && r.keep) r = null;
-    const mv = OTHER.test(t) ? null : MOVE.exec(t) || (SWAP.test(t) && ABOUT.test(t) ? SWAP.exec(t) : null), cant = (CANT.test(t) || CANCEL.test(t)) && (!!mv || !RANGE.test(t)), about = ABOUT.test(t);
+    const mv = OTHER.test(t) ? null : MOVE.exec(t) || (SWAP.test(t) && ABOUT.test(t) ? SWAP.exec(t) : null), cant = (CANT.test(t) || CANCEL.test(t) || SHUT.test(t)) && (!!mv || !(RANGE.test(t) || ELSEWHERE.test(t))), about = ABOUT.test(t);
     // Un jour demandé est à venir ; un jour passé ne compte que s'il n'allait pas (« j'ai pas pu hier »), pas « mon père a fait un malaise hier ».
     const v = mv ? mv.index : -1, of = list.filter(m => m.prep === "de"), free = list.filter(m => m.prep !== "de" && !m.no && (m.target === NEXT || m.target >= day));
     // Le jour demandé : « à dimanche » après le verbe, sinon « pour dimanche », sinon « la faire dimanche », sinon « à dimanche » avant.
@@ -440,6 +446,8 @@ const SICK = new RegExp("\\b(?:suis|sens|tombe|reste) (?!(?:pas|plus|jamais|moin
   + "|^(?:(?:salut|coucou|bonjour|bonsoir|hello|coach|desolee?)[ ,!.]*)*(?:encore |toujours |bien )?malade\\b|\\bj'ai vomi\\b");
 /** L'élève dit-il qu'il est malade, dans un de ses messages en attente ? @param {string[]} texts */
 export const isSick = texts => texts.some(x => SICK.test(plain(x)));
+/** La salle est fermée : « l'alternative prévue dans ta séance » ne répond à rien. @param {string[]} texts */
+export const gymShut = texts => texts.some(x => { const t = plain(x); return SHUT.test(t) && !ELSEWHERE.test(t); });
 /** Malade : du repos, et un jour à choisir quand ça va mieux. Jamais un remède, ni un jour à fixer tout de suite. @param {string} first @returns {[string, string]} */
 export const sickReplies = first => [
   `Repose-toi bien, ${first} : ta séance peut attendre. Si ça dure, parles-en à un professionnel de santé. Dis-moi quand ça va mieux, et on choisit le bon jour ensemble.`,
