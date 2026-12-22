@@ -789,7 +789,8 @@ Jamais un montant demandé deux fois, jamais un montant dû qui disparaît sans 
   `E.waitingSessions(c)` donne, séance par séance et dans l'ordre où elles le prendront, l'argent qui attend et ce qui en manque (`E.paidIn`,
   `E.missingIn`) ; `E.familyOf(c, p)` : tout ce qui règle la même chose qu'un paiement. Ce qui manque est UN paiement en attente, « Séance
   d'avance (reste) » (`ahead`, `restOf`) : `dueItems` le propose avant une séance de plus (`nth` : son rang, `paid` : déjà payé), il se corrige et se
-  supprime comme un autre, et tant que la séance n'est pas faite (`E.beforeSession(p)`) il n'est ni dû, ni « en retard », ni relancé. Notée, la séance
+  supprime comme un autre, et tant que la séance n'est pas faite (`E.beforeSession(p)`) il n'est ni dû, ni « en retard », ni relancé. Payée avant
+  d'être faite, elle n'a pas d'échéance : sa `date` est le jour de l'encaissement, quelle que soit la façon de payer (`onPaidDay`). Notée, la séance
   prend toute la suite ; retirée, elle la rend telle quelle (`aheadOn` : la date d'avant) ; déplacée, elle l'emmène (`moveCharge`).
   Supprimer une partie ne coupe jamais la suite en deux (`withoutPayments`). Tests au hasard : `tests/engine/argent-v6.test.js`.
 - **Corriger, supprimer** : la feuille écrit ce que devient la dette, la commande fait la même chose. `E.correctionOf(c, p, centimes)` (RC-01) : le

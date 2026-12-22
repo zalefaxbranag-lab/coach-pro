@@ -610,7 +610,8 @@ function bySession(w) {
 const money = g => ({ paid: g.reduce((n, p) => n + (p.status === "paye" ? C(p.amount) : 0), 0), asked: g.reduce((n, p) => n + (p.status === "paye" ? C(p.owing) : C(p.amount)), 0) });
 /**
  * « Le total réclamé pour une séance ne dépasse jamais son prix » (VC-02, VC-03) : payée en plusieurs fois, c'est UNE séance. Et ce qui
- * lui manque n'est jamais en retard avant qu'elle soit faite, même des mois après.
+ * lui manque n'est jamais en retard avant qu'elle soit faite, même des mois après. Payée d'avance, elle n'a pas d'échéance : son jour
+ * est celui où l'argent est arrivé.
  * @param {World} w @param {string} day @param {() => string} say
  */
 function neverMore(w, day, say) {
@@ -618,7 +619,10 @@ function neverMore(w, day, say) {
   for (const [k, g] of bySession(w)) {
     const { paid, asked } = money(g);
     assert.ok(asked <= Math.max(0, 5500 - paid), `${k} : ${paid / 100} € payés, ${asked / 100} € réclamés pour une séance à 55 €. ${say()}`);
-    for (const p of g) assert.ok(!(p.ahead && !p.logId && !p.of && isLate(p, far)), `${k} : « ${p.label} » en retard avant la séance. ${say()}`);
+    for (const p of g.filter(q => q.ahead && !q.logId && !q.of)) {
+      assert.ok(!isLate(p, far), `${k} : « ${p.label} » en retard avant la séance. ${say()}`);
+      if (p.status === "paye") assert.equal(p.date, p.paidOn, `${k} : « ${p.label} », une échéance qui n'existe pas. ${say()}`);
+    }
   }
 }
 /**

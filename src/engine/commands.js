@@ -34,7 +34,7 @@ import { arr, newId, addMessage, decisionOf, patchDecision } from "./ops.js";
 import { ALERT_LABELS, alertsOf, activeAlertsOf, alertEventText, isAlertKind, physicalAlert, withdrawable, withdrawEventText, pressedByMistake, mistakeEventText, clearanceWait } from "./alerts.js";
 import { invitedPhone, studentAway } from "./reach.js";
 import { cents, payFor, dueCovered, paymentsOfDue, duePaid, paidAhead, dueOnArrival, nextDueAfter, dueDayOf, onDueDay, deMoisOf, onDue, shiftDues, withRests, restPayment, correctionOf, onHold, PAY_KINDS } from "./payments.js";
-import { AHEAD_LABEL, apartOf, familyOf, fitRests, paymentsOf, withAmounts, withoutPayments } from "./payments.js";
+import { AHEAD_LABEL, apartOf, familyOf, fitRests, onPaidDay, paymentsOf, withAmounts, withoutPayments } from "./payments.js";
 import { forfaitCounted, renewPlan } from "./forfait.js";
 import { pushPayment, withCount, forfaitMemory, forfaitUses, chargeAbsence, releaseAbsence, countSession, waiveSession, tidyMoney, dueItems, payPlan, overLabel, forfaitLabel, billingWithout, settleAbsence } from "./charges.js";
 import { recordsOfSets, recordsSentence } from "./records.js";
@@ -2121,7 +2121,7 @@ export const markPaid = cmd((w, a, now) => {
     const n = { ...p, status: "paye", paidOn };
     if (method) n.method = method;
     else delete n.method;
-    return n;
+    return onPaidDay(n);
   }) } }));
 });
 
@@ -2182,7 +2182,7 @@ export const takePayment = cmd((w, a, now) => {
       n = setClient(n, c.id, x => ({ ...x, billing: { ...x.billing, payments: withAmounts(arr(x.billing.payments).map(q => {
         if (!q || q.id !== p.id) return q;
         const { method: old, ...same } = q;
-        return { ...same, amount: paid / 100, ...how };
+        return onPaidDay({ ...same, amount: paid / 100, ...how });
       }), to) } }));
       if (rest > 0 && keep) n = pushPayment(n, c.id, restPayment(c, p, rest), now);
       continue;
@@ -2266,6 +2266,7 @@ export const editPayment = cmd((w, a, now) => {
     else if (old.status !== "paye") p.paidOn = coachDay(w, now);
     if (method) p.method = method;
     else if (method === null) delete p.method;
+    if (p.paidOn !== old.paidOn) p.date = onPaidDay(p).date;
   } else { delete p.paidOn; delete p.method; }
   const wasPaid = old.status === "paye", got = cents(p.amount), fix = correctionOf(c, old, got), kin = withRests(pays, old.id);
   let rests = fix.rests, left = fix.was; // ce qu'il en restera à payer

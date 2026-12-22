@@ -149,11 +149,11 @@ export function correctionOf(c, p, n) {
 
 /**
  * Remis « en attente », un paiement reprend ce qui restait à payer avec lui (un seul paiement, comme avant), sauf ce que le coach a
- * repoussé à un autre jour : ce qui en reste à part, en centimes. @param {Client|null|undefined} c @param {Payment} p @param {string} [date] son échéance
+ * repoussé à un autre jour (une séance d'avance n'a pas d'échéance) : ce qui en reste à part, en centimes. @param {Client|null|undefined} c @param {Payment} p @param {string} [date] son échéance
  */
 export function apartOf(c, p, date = p.date) {
   const kin = withRests(paymentsOf(c), p.id), up = familyOf(c, p).filter(q => q.status !== "paye" && !kin.some(k => k.id === q.id));
-  return up.some(q => q.date !== date) ? sumOf(up) : 0;
+  return !beforeSession(p) && up.some(q => q.date !== date) ? sumOf(up) : 0;
 }
 
 /**
@@ -174,6 +174,8 @@ export function restPayment(c, p, left) {
 export const AHEAD_LABEL = "Séance d'avance";
 /** Séance payée (ou à payer) d'avance, ou ce qui en manque, pas encore faite : tant qu'elle ne l'est pas, rien n'est dû, donc rien n'est en retard. @param {Payment} p */
 export const beforeSession = p => p.ahead === true && !p.logId && !isKey(p.of);
+/** Une séance d'avance n'a pas d'échéance : payée, son jour est celui de l'encaissement, en une fois comme en plusieurs. @param {Payment} p @returns {Payment} */
+export const onPaidDay = p => (beforeSession(p) && p.status === "paye" && isKey(p.paidOn) ? { ...p, date: /** @type {string} */ (p.paidOn) } : p);
 /**
  * Séances payées d'avance et pas encore faites (RC-10), une suite de paiements par séance : ce qui est payé, et ce qui en manque
  * (en attente). La prochaine séance comptée, quel que soit son jour, prend la première et n'est pas redemandée. Celles dont

@@ -88,6 +88,7 @@ test("VC-02 : 30 € lundi, 25 € mardi : la même séance ; notée, rien n'est
   const plan = E.payPlan(cl(first, "gerard"), { key: rest.id, amount: 25 }, NEXT), both = take(first, { key: rest.id, amount: 25 }, NEXT, "gerard");
   assert.equal(sp(M.takenText({ who: "de Gérard", amount: 25, when: "aujourd'hui", plan: /** @type {any} */ (plan), keep: true })), "25 € de Gérard : payé aujourd'hui, pour sa prochaine séance. Elle est payée en entier.");
   assert.equal(sp(M.aheadText(cl(both, "gerard"), T(NEXT, 9))), "1 séance payée d'avance (55 €) : elle ne sera pas redemandée.");
+  assert.deepEqual(pays(both, "gerard", DAY), ["2026-12-21 30 paye Séance d'avance", "2026-12-22 25 paye Séance d'avance (reste)"], "chaque somme au jour où elle arrive, jamais une « échéance »");
   assert.equal(sp(M.logCostText(cl(both, "gerard"), NEXT)), "55 € déjà payés d'avance : rien de plus n'est demandé.");
   const done = note(both, NEXT, { id: "gerard" });
   assert.deepEqual(pays(done, "gerard", DAY), ["2026-12-22 30 paye Séance du 22 déc.", "2026-12-22 25 paye Séance du 22 déc. (reste)"]);
@@ -110,6 +111,26 @@ test("VC-02 : ce qui manque à une séance d'avance n'est jamais en retard avant
   const done = note(w, day);
   assert.deepEqual(pays(done).slice(1), [`${day} 25 en_attente Séance du 1 mars (reste)`].map(x => x.replace("1 mars", E.dueItems(cl(done), day)[0].label.replace(/^Séance du | \(reste\)$/g, ""))));
   assert.deepEqual([sp(awaitedWords(row(done, day, "tom"), day)), asks(live(done, "2027-03-02", "2027-03-12"), "2027-03-12", "tom").length], ["25 € attendus aujourd'hui", 1]);
+});
+
+test("VC-02 : payée d'avance de toutes les façons, une séance n'a jamais d'échéance : son jour est celui de l'encaissement", async () => {
+  const part = take(tom(), { key: "avance", amount: 30 }, DAY), [cash, rest] = cl(part).billing.payments, late = "2026-12-28", t = T(late);
+  const on = (/** @type {World} */ w, /** @type {string} */ id) => { const p = cl(w).billing.payments.find((/** @type {any} */ q) => q.id === id); return [p.date, p.paidOn]; };
+  const edit = (/** @type {World} */ w, /** @type {any} */ a) => E.editPayment(w, { clientId: "tom", ...a }, t);
+  // « Marquer payé », la fiche du paiement, le jour corrigé : le même jour partout, et l'export aussi.
+  for (const w of [E.markPaid(part, { clientId: "tom", paymentId: rest.id }, t), edit(part, { paymentId: rest.id, status: "paye" }), take(part, { key: rest.id, amount: 25 }, late)]) {
+    assert.deepEqual(on(w, rest.id), [late, late]);
+    assert.deepEqual(paymentRows(w, t, "Élève", { year: "tout" }).slice(1).map(x => x.slice(0, 2)), [["21/12/2026", "21/12/2026"], ["28/12/2026", "28/12/2026"]]);
+  }
+  assert.deepEqual(on(edit(part, { paymentId: cash.id, paidOn: "2026-12-20" }), cash.id), ["2026-12-20", "2026-12-20"]);
+  // Remise en attente puis payée plus tard ; payée après la séance, puis la séance retirée : pareil, et toujours un seul reste.
+  const open = edit(part, { paymentId: cash.id, status: "en_attente" });
+  assert.deepEqual([sums(open), on(edit(open, { paymentId: cash.id, status: "paye" }), cash.id)], [[0, 55], [late, late]]);
+  const paid = take(note(part, NEXT), { key: rest.id, amount: 25 }, late), back = E.removeSession(paid, { clientId: "tom", date: NEXT, logId: `s_${NEXT}` }, t);
+  assert.deepEqual([on(paid, rest.id), on(back, cash.id), on(back, rest.id)], [[NEXT, late], [DAY, DAY], [late, late]], "faite, elle a une échéance : son jour");
+  const two = take(part, { key: rest.id, amount: 10 }, late), again = edit(two, { paymentId: rest.id, status: "en_attente" });
+  assert.deepEqual([sums(two), pays(again).length, sums(again)], [[40, 15], 2, [30, 25]]);
+  await undone(part, x => edit(x, { paymentId: rest.id, status: "paye" }));
 });
 
 test("VC-02 : deux séances commencées d'avance, et une demandée : chacune son reste, dans l'ordre où elles seront faites", () => {
@@ -243,6 +264,9 @@ test("VC-03 : monde enregistré avec les deux restes (88 € pour une séance à
     assert.equal(E.syncWorld(w, t), w, `${name} : une seule fois`);
     if (!done) assert.equal(asks(live(w, NEXT, END), END, "tom").length, 0, `${name} : jamais en retard avant la séance`);
   }
+  // Le reste payé un autre jour : au jour où il est arrivé, plus « échéance 21 déc. ».
+  const w = E.syncWorld(old([cash(20), ghost(35, { status: "paye", paidOn: NEXT })]), t);
+  assert.deepEqual([pays(w), E.aheadSessions(cl(w)).length], [["2026-12-21 20 paye Séance d'avance", "2026-12-22 35 paye Séance d'avance (reste)"], 1]);
 });
 
 test("séance déplacée sur un jour qui garde l'argent d'une autre : chacune règle la sienne, aucune n'est perdue", () => {

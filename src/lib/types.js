@@ -100,8 +100,9 @@
  *   suivante), séance retirée après un paiement partiel (demandé avec la séance qu'il règle).
  *   ahead : séance d'avance (à la séance), prise par la prochaine séance comptée ; sans `of` ni `logId`, elle n'est pas encore
  *   faite. Payée en plusieurs fois, ce qui en est payé et ce qui en manque, en attente, le portent tous : une seule séance
- *   (`aheadGroups`). aheadOn : sa `date` d'avant la séance, rendue si la séance est retirée. kept : argent d'une séance retirée, ou
- *   d'une absence remise dans la file : il vaut pour le jour `of` s'il est noté de nouveau, sinon pour la séance suivante.
+ *   (`aheadGroups`) ; payée, sa `date` est le jour de l'encaissement. aheadOn : sa `date` d'avant la séance, rendue si la séance
+ *   est retirée. kept : argent d'une séance retirée, ou d'une absence remise dans la file : il vaut pour le jour `of` s'il est noté
+ *   de nouveau, sinon pour la séance suivante.
  *   over : séances au-delà du forfait réglées par ce paiement (`n`), ajoutées au forfait commencé le `start` ; supprimé, elles
  *   redeviennent dues.
  * @typedef {{ id:string, date:string, amount:number, status:'paye'|'en_attente'|'en_retard', label:string, paidOn?:string,

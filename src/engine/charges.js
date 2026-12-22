@@ -35,7 +35,7 @@ import { moveAt, scheduleAt } from "./agenda.js";
 import { dueSuspended, settledAhead, nextAskedDue } from "./pause.js";
 import { forfaitCounted, forfaitUsage, forfaitUnit } from "./forfait.js";
 import { cents, paymentsOf, payFor, dueCovered, dueDayOf, nextDueAfter, deMoisOf, restLabel, restPayment, onDueDay, keptDays, AHEAD_LABEL } from "./payments.js";
-import { beforeSession, familyOf, missingIn, paidIn, rootOf, waitingSessions, withoutPayments } from "./payments.js";
+import { beforeSession, familyOf, missingIn, onPaidDay, paidIn, rootOf, waitingSessions, withoutPayments } from "./payments.js";
 import { clientOf, daysOf, programOn, ficheAt, isKey, isNum, inPersonOn, logsOf, setsOf, countsForAgenda, logDays, wdn, dn, gap, shift } from "./util.js";
 import { arr, newId } from "./ops.js";
 
@@ -110,7 +110,7 @@ function holdDay(w, c, pays, date) {
   return mapPayments(w, c.id, list => list.filter(p => !(p && mine.has(p.id) && p.status !== "paye")).map(p => {
     if (!p || !(mine.has(p.id) || ahead.has(p.id))) return p;
     const { logId, of, owing, kept, aheadOn, ...same } = p;
-    if (ahead.has(p.id)) return { ...same, kind: /** @type {const} */ ("seance"), ahead: true, date: isKey(aheadOn) ? /** @type {string} */ (aheadOn) : p.paidOn || p.date, label: rootOf(pays, p) === p ? AHEAD_LABEL : restLabel(AHEAD_LABEL) };
+    if (ahead.has(p.id)) return onPaidDay({ ...same, kind: /** @type {const} */ ("seance"), ahead: true, date: isKey(aheadOn) ? /** @type {string} */ (aheadOn) : p.date, label: rootOf(pays, p) === p ? AHEAD_LABEL : restLabel(AHEAD_LABEL) });
     const miss = cents(owing) + (p.id === first.id ? left : 0);
     return { ...same, kind: /** @type {const} */ ("absence"), of: date, kept: true, ...(miss > 0 ? { owing: miss / 100 } : {}) };
   }));
@@ -599,7 +599,7 @@ function oneRest(w, c) {
     for (const p of list) {
       const { owing, ...q } = p;
       if (p.status !== "paye" && (p !== open[0] || !left)) gone.add(p.id);
-      to.set(p.id, { ...q, ahead: true, ...(p === open[0] ? { amount: left / 100 } : {}), ...(!before && owing !== undefined ? { owing } : {}) });
+      to.set(p.id, onPaidDay({ ...q, ahead: true, ...(p === open[0] ? { amount: left / 100 } : {}), ...(!before && owing !== undefined ? { owing } : {}) }));
     }
     if (left && !open.length) more.push(/** @type {Payment} */ (restPayment(c, { ...root, ahead: true }, left)));
   }
