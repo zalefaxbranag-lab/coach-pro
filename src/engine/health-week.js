@@ -63,7 +63,7 @@ export function careWords(care, c, days, today, odd) {
   }
   const kind = care.alert.kind, when = dayWord(care.alert.date, today);
   if (kind === "idees_noires") return `${first}, avant tout : comment tu vas ? Ce que tu m'as dit ${when} compte pour moi. Dis-moi quand je peux t'appeler. Et à tout moment, le 3114 répond, jour et nuit, gratuitement.`;
-  const what = alertWhat(/** @type {any} */ (kind)), wait = !!clearanceWait(c, days);
+  const what = alertWhat(/** @type {any} */ (kind)), wait = !!clearanceWait(c, days), now = care.alert.date === today ? "maintenant" : "aujourd'hui";
   return odd ? `${endDot(`Avant ta semaine, ${first} : tu as signalé ${what} ${when}`)} Ça va mieux ?${wait ? " Qu'en dit ton médecin ? D'ici son avis, les séances restent douces." : ""} Si ça recommence, c'est le 15, sans attendre.`
-    : `${endDot(`${first}, d'abord toi : tu as signalé ${what} ${when}`)} Comment tu te sens aujourd'hui ?${wait ? " As-tu pu voir un médecin ? D'ici son avis, on garde des séances douces." : ""} Si ça revient, appelle le 15 tout de suite.`;
+    : `${endDot(`${first}, d'abord toi : tu as signalé ${what} ${when}`)} Comment tu te sens ${now} ?${wait ? " As-tu pu voir un médecin ? D'ici son avis, on garde des séances douces." : ""} Si ça revient, appelle le 15 tout de suite.`;
 }

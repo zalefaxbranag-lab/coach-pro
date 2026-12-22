@@ -458,7 +458,8 @@ export function sessionsCounted(days, from, to, today) {
 /**
  * Assiduité semaine par semaine (les `weeks` dernières semaines, la courante comprise).
  * @param {Client} client @param {Program|null} program @param {Record<string, Day>} days @param {number} weeks @param {string} today
- * @returns {{week:string, planned:number, done:number}[]}
+ * `missed` : ses jours prévus sans séance (à lire avec `withoutUnsaid`, presence.js).
+ * @returns {{week:string, planned:number, done:number, missed:string[]}[]}
  */
 export function weeklyAdherence(client, program, days, weeks, today) {
   const out = [];
@@ -466,7 +467,7 @@ export function weeklyAdherence(client, program, days, weeks, today) {
   for (let i = Math.max(1, Math.min(52, weeks)) - 1; i >= 0; i--) {
     const a = mon - 7 * i;
     const p = plannedIn(client, program, days || {}, kn(a), kn(a + 6), today, { begun: true });
-    out.push({ week: kn(a), planned: p.planned, done: sessionsCounted(days, kn(a), kn(a + 6), today) });
+    out.push({ week: kn(a), planned: p.planned, done: sessionsCounted(days, kn(a), kn(a + 6), today), missed: p.missed });
   }
   return out;
 }

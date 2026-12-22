@@ -10,7 +10,7 @@ import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtLong, fmtDM, dayName, dayShort, weekday, diffDays, mondayOf } from "../../lib/dates.js";
 import { num, kg as fmtKg, signed, cap, pluralWord } from "../../lib/format.js";
-import { approveDecision, refuseDecision, draftFor, zoneAu, checkinCare, careNotice, checkinDecisions, daysOf, freshCheckin, dueOf, todayOf, proposalExpired, decisionTitle, coachWhy, shownName, third } from "../../engine/index.js";
+import { approveDecision, refuseDecision, draftFor, zoneAu, checkinCareNow, careNotice, checkinDecisions, daysOf, freshCheckin, dueOf, todayOf, proposalExpired, decisionTitle, coachWhy, shownName, third } from "../../engine/index.js";
 import { Avatar, Badge, AiBadge, Status, Notice, Stat, Button, IconButton, Skeleton } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
@@ -216,8 +216,8 @@ export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, foc
   const blocked = useMemo(() => !!detectDangerIn([answers && answers.win, answers && answers.hard].filter(s => typeof s === "string")), [answers]);
   const decisions = checkinDecisions(w, chk);
   const today = todayOf(client, now);
-  // Signe grave ou douleur forte dans la semaine : dit en premier, et ni résumé ni brouillon du copilote (RE-07).
-  const care = useMemo(() => { const x = blocked ? null : checkinCare(chk); return x && careNotice(x, client, daysOf(w, client.id), today); }, [chk, blocked, client, today]);
+  // Signe grave ou douleur forte dans la semaine, ou depuis (VC-05) : dit en premier, et ni résumé ni brouillon du copilote (RE-07).
+  const care = useMemo(() => { const x = blocked ? null : checkinCareNow(w, chk, now); return x && careNotice(x, client, daysOf(w, client.id), today); }, [chk, blocked, client, today, w.days, w.cards]);
   const open = decisions.filter(d => d.status === "proposee" && !proposalExpired(d, today)).length;
   // Décisions validées à cet instant : le brouillon (copilote ou modèle) se réécrit avec, tant que rien n'est tapé. Le
   // modèle du moteur les dit lui-même dans sa 3e phrase (`E.decisionSentence`).

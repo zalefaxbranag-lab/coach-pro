@@ -11,7 +11,7 @@
 import { useState, useRef, useEffect } from "../../lib/html.js";
 import { detectDangerIn, freeTexts, COACH_DANGER_NOTE } from "../../ai/safety.js";
 import { FLAGS, LS_PREFIX } from "../../config.js";
-import { clientOf, daysOf, programFor, todayOf, metrics, agendaFor, dayWord, checkinDecisions, doneOf, freshCheckin, alertCovers, shownName, checkinCare, isSeverePain, formWords } from "../../engine/index.js";
+import { clientOf, daysOf, programFor, todayOf, metrics, agendaFor, dayWord, checkinDecisions, doneOf, freshCheckin, alertCovers, shownName, checkinCareNow, isSeverePain, formWords } from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
 import { mondayOf, addDays, fmtDM } from "../../lib/dates.js";
 import { kg as fmtKg, num, signed } from "../../lib/format.js";
@@ -273,8 +273,8 @@ export function aiMetrics(m) {
 /** Prépare en avance le brouillon et le résumé d'un bilan. @param {World} w @param {Checkin} chk @param {number} now */
 export function prefetchBilan(w, chk, now) {
   const c = clientOf(w, chk.clientId);
-  // Signe grave ou douleur forte dans la semaine : le coach écrit lui-même (RE-07).
-  if (!c || !autoBilans() || !copilotOn() || checkinCare(freshCheckin(w, chk, now))) return;
+  // Signe grave ou douleur forte dans la semaine, ou depuis (VC-05) : le coach écrit lui-même (RE-07).
+  if (!c || !autoBilans() || !copilotOn() || checkinCareNow(w, freshCheckin(w, chk, now), now)) return;
   const q = bilanRequests(w, chk, c, now);
   prefetchCopilot("brouillon", q.draft);
   prefetchCopilot("resume_bilan", q.summary);

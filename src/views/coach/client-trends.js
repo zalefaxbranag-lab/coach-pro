@@ -4,13 +4,12 @@
 import { html, useMemo, useState } from "../../lib/html.js";
 import { fmtDM, fmtShort, addDays, mondayOf } from "../../lib/dates.js";
 import { kg as fmtKg, num, signed, pct } from "../../lib/format.js";
-import { daysOf, coachDaysOf, programFor, todayOf, exerciseSeries, weightSeries, weeklyAdherence, exercisesOf, recordsOf, metrics, studentAway, sessionsUnseen } from "../../engine/index.js";
+import { daysOf, coachDaysOf, programFor, todayOf, exerciseSeries, weightSeries, weeklyAdherence, withoutUnsaid, exercisesOf, recordsOf, metrics, studentAway, sessionsUnseen } from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
 import { Select, Stat, Empty } from "../../ui/components.js";
 import { LineChart, BarChart, Sparkline } from "../../ui/charts.js";
 import { Icon } from "../../ui/icons.js";
 import { NotShared } from "./client-today.js";
-import { deNom } from "./queue-logic.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -26,6 +25,9 @@ export const stoppedWord = n => (n ? ` · ${n} ${n > 1 ? "arrêtées" : "arrêt�
 const unitOf = s => (s.some(p => Number.isFinite(p.kg) && /** @type {number} */ (p.kg) > 0) ? "kg" : s.some(p => Number.isFinite(p.reps)) ? "reps" : "sec");
 /** @param {number} v @param {'kg'|'reps'|'sec'} unit */
 const fmtUnit = (v, unit) => (unit === "kg" ? fmtKg(v) : unit === "reps" ? `${num(v, 0)} rép.` : `${num(v, 0)} s`);
+
+/** « , 1 pas notée » : séances en présentiel dont on ne sait rien, à côté du compte. @param {number} n */
+const unsaidWord = n => (n ? `, ${n} pas ${n > 1 ? "notées" : "notée"}` : "");
 
 /**
  * Section « Tendances ».
@@ -45,9 +47,10 @@ export function TrendsSection({ w, client, now }) {
   // Les pesées que l'élève partage, sans celles d'une période restée privée (VE-10).
   const weights = useMemo(() => (consent.corps === false ? [] : weightSeries(coachDaysOf(w, client.id), addDays(today, -89), today)), [days, today, client.consent]);
   const weighed = weights.filter(p => Number.isFinite(p.kg));
-  const adh = useMemo(() => weeklyAdherence(client, programFor(w, client.id), days, 12, today), [w, client.id, k]);
+  // Séances en présentiel pas notées : ni faites ni manquées, dites à part, comme au bilan (VC-12).
+  const adh = useMemo(() => weeklyAdherence(client, programFor(w, client.id), days, 12, today).map(a => withoutUnsaid(w, client, a)), [w, client.id, k]);
   const recs = useMemo(() => recordsOf(days, names).slice(0, 6), [days]);
-  const m4 = useMemo(() => metrics(client, days, addDays(mondayOf(today), -21), today, { program: programFor(w, client.id), today, viewer: "coach", names, begun: true }), [w, client.id, k]);
+  const m4 = useMemo(() => withoutUnsaid(w, client, metrics(client, days, addDays(mondayOf(today), -21), today, { program: programFor(w, client.id), today, viewer: "coach", names, begun: true })), [w, client.id, k]);
   const last = series[series.length - 1], firstP = series[0];
   const delta = last && firstP && series.length > 1 ? (pick(last, unit) || 0) - (pick(firstP, unit) || 0) : null;
   const wFirst = weighed[0], wLast = weighed[weighed.length - 1];
@@ -57,8 +60,8 @@ export function TrendsSection({ w, client, now }) {
 
   return html`<div class="stack" style="--gap:18px">
     <div class="kpis">
-      <${Stat} k="Séances (4 sem.)" v=${`${m4.done}`} sub=${`${unseen ? "notées ici" : m4.planned ? `sur ${m4.planned} prévues` : "faites"}${stoppedWord(m4.abandoned)}`} />
-      <${Stat} k="Assiduité" v=${m4.planned && !unseen ? pct(m4.adherence) : "—"} sub=${unseen ? "en partie sur son téléphone" : "4 dernières semaines"} />
+      <${Stat} k="Séances (4 sem.)" v=${`${m4.done}`} sub=${`${unseen ? "notées ici" : m4.planned ? `sur ${m4.planned} prévues` : "faites"}${unseen ? "" : unsaidWord(m4.unsaid)}${stoppedWord(m4.abandoned)}`} />
+      <${Stat} k="Assiduité" v=${m4.planned && !unseen ? pct(Math.min(1, m4.done / m4.planned)) : "—"} sub=${unseen ? "en partie sur son téléphone" : "4 dernières semaines"} />
       <${Stat} k="Volume soulevé" v=${m4.tonnage ? `${num(Math.round(m4.tonnage / 100) / 10, 1)} t` : "—"} sub=${m4.tonnagePrev ? `${signed(Math.round(((m4.tonnage - m4.tonnagePrev) / m4.tonnagePrev) * 100), 0)} % vs avant` : "sur 4 semaines"} />
       <${Stat} k="Records" v=${`${m4.prs.length}`} sub="sur 4 semaines" />
     </div>
@@ -73,7 +76,7 @@ export function TrendsSection({ w, client, now }) {
           <${LineChart} points=${series.map(p => ({ x: p.date, y: pick(p, unit) }))} fmt=${(/** @type {number} */ v) => fmtUnit(v, unit)} fmtX=${fmtDM}
             label=${`Meilleure série par séance : ${cur ? names(cur) : ""}`} seriesLabel="Meilleure série" height=${170} />
         </div>`
-        : html`<${Empty} icon="dumbbell" title="Pas encore assez de séances" text=${`Les courbes apparaissent après deux séances ${unseen ? "notées ici" : deNom(first)}.`} />`}
+        : html`<${Empty} icon="dumbbell" title="Pas encore assez de séances" text=${`Une courbe apparaît quand ${unseen ? "un même exercice est noté ici" : `${first} a fait le même exercice`} dans deux séances.`} />`}
     </section>
 
     <section class="stack" style="--gap:10px" aria-label="Poids">
@@ -97,7 +100,7 @@ export function TrendsSection({ w, client, now }) {
           bars=${adh.map(a => ({
             label: String(Number(a.week.slice(8, 10))), full: `Semaine du ${fmtShort(a.week)}`,
             value: a.planned ? Math.min(100, Math.round((a.done / a.planned) * 100)) : a.done ? 100 : 0,
-            sub: a.planned ? `${a.done} sur ${a.planned}` : `${a.done} faite${a.done > 1 ? "s" : ""}`,
+            sub: `${a.planned ? `${a.done} sur ${a.planned}` : `${a.done} faite${a.done > 1 ? "s" : ""}`}${unsaidWord(a.unsaid)}`,
             tone: !a.planned && !a.done ? "muted" : a.done >= a.planned ? "ok" : a.done === 0 ? "danger" : "warn",
           }))} />
       </div>`}
@@ -144,7 +147,7 @@ export function MiniTrends({ w, client, now }) {
       }
     }
     if (out.length < 2 && !sessionsUnseen(w, client)) {
-      const adh = weeklyAdherence(client, programFor(w, client.id), days, 8, today);
+      const adh = weeklyAdherence(client, programFor(w, client.id), days, 8, today).map(a => withoutUnsaid(w, client, a));
       const vals = adh.map(x => (x.planned ? Math.min(1, x.done / x.planned) : null));
       const lastFull = adh[adh.length - 2] || adh[adh.length - 1];
       out.push({ key: "adh", label: "Assiduité (8 sem.)", values: vals, value: lastFull && lastFull.planned ? `${lastFull.done} sur ${lastFull.planned}` : "—", delta: null, unit: "", good: null });

@@ -304,7 +304,7 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
   const keep = () => {
     setSheet(null);
     nav.back(base);
-    toast("Séance gardée, reprends quand tu veux.", { icon: "circle-pause" });
+    toast("Séance gardée : tu peux la reprendre aujourd'hui.", { icon: "circle-pause" }); // demain, elle se range ou se complète (carte « Séance pas terminée »)
   };
   // Rien de noté (séance lancée par erreur, ED-20) : continuer, la garder pour plus tard, ou l'annuler.
   const quit = () => { if (noted) keep(); else setSheet({ kind: "leave" }); };

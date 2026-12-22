@@ -39,7 +39,8 @@ import { alertsToSee, alertCardId, alertCovers, alertUnseen, healthOf, clearance
 import { unnotedOf, coachNotedSince } from "./presence.js";
 import { prepaidOf, prepaidText } from "./solde.js";
 import { todayFor, careZonesOf } from "./session.js";
-import { careWords, checkinCare } from "./health-week.js";
+import { careWords } from "./health-week.js";
+import { careNow, checkinCareNow } from "./care-now.js";
 
 export { proposalExpired } from "./state.js";
 
@@ -355,10 +356,15 @@ function cardsFor(world, c, now, msgsBy) {
       `${joinFr(prog.slice(0, 3).map(d => d.title))}${prog.length > 3 ? "…" : ""}. Selon ta règle de progression.`, cap(Math.max(...prog.map(d => d.at))),
       [{ id: "approuver", label: "Tout approuver", primary: true }, { id: "refuser", label: "Tout refuser" }, { id: "ouvrir", label: "Voir le détail" }], { decisionIds: ids, kind: "hausse_charge" }));
   }
-  // ---------- 6. Bravo : les records du jour (ou d'hier), chacun cité, comptés comme la fiche et le fil (records.js, NC-09)
+  // ---------- 6. Bravo : les records du jour (ou d'hier), chacun cité, comptés comme la fiche et le fil (records.js, NC-09).
+  // Jamais tant qu'un signe grave ou une douleur forte passe avant (VC-05) : « Ça mérite d'être fêté » après un malaise.
+  /** @type {boolean|undefined} */
+  let held;
+  const calm = () => !(held ??= !!careNow(world, c, now, pains));
   for (const date of [today, shift(today, -1)]) {
     const recs = recordsOfDay(days[date]);
     if (!recs.length) continue;
+    if (!calm()) break;
     const r0 = recs[0];
     const recAt = recs.reduce((x, r) => Math.max(x, isNum(r.at) ? r.at : 0), 0) || at(date, 18, 0, tz);
     out.push(card(c, "bravo", `c-bravo-pr-${c.id}-${date}`, `${first} a battu ${recordsWord(recs.length)}`,
@@ -371,7 +377,7 @@ function cardsFor(world, c, now, msgsBy) {
   // Régularité : une félicitation par palier, une seule fois (C07 : le vrai compte ne plafonne plus).
   if (program && scheduleOf(program).mode === "fixe") {
     const { weeks: st, last, broken } = regularWeeks(world, c.id, now);
-    if (last && !broken && streakStep(st)) {
+    if (last && !broken && streakStep(st) && calm()) {
       out.push(card(c, "bravo", `c-bravo-streak-${c.id}-${st}w-${last}`, `${first} : ${st} semaines sans manquer`,
         `${st} semaines d'affilée avec toutes les séances prévues.`, cap(at(shift(last, 7), 6, 0, tz)),
         [{ id: "feliciter", label: "Féliciter", primary: true }, { id: "vu", label: "Vu" }], { kind: "regularite", weeks: st }));
@@ -766,10 +772,11 @@ function bilanDraft(world, c, chk, now) {
   const pickW = list => list[((wk % list.length) + list.length) % list.length];
   const good = isNum(m.planned) && m.planned > 0 ? m.done >= m.planned : m.done > 0;
   // 1. Le fait marquant, chiffré
-  const facts = [];
+  const facts = [], care = checkinCareNow(world, chk, now);
   if (isNum(m.planned) && m.planned > 0) facts.push(doneOf(m.done, m.planned));
   else if (isNum(m.done) && m.done > 0) facts.push(plural(m.done, "séance"));
-  const prs = Array.isArray(m.prs) ? m.prs : [];
+  // Un signe grave ou une douleur forte attend : on ne fête pas les records de quelqu'un qui n'allait pas bien (VC-05).
+  const prs = Array.isArray(m.prs) && !care ? m.prs : [];
   // Chaque record cité jusqu'à 3, jamais un nombre avec un seul exemple (NC-09, même règle que `recordsLine`).
   if (prs.length) facts.push(prs.length > 3 ? `${prs.length} records (dont ${recordsList(prs.slice(0, 2))})` : `${recordsWord(prs.length)} (${recordsList(prs)})`);
   const goal = c.goal && c.goal.type;
@@ -792,16 +799,17 @@ function bilanDraft(world, c, chk, now) {
   // 2. La réponse à la difficulté citée (ou ce que montrent les chiffres)
   let s2 = "";
   const hard = an && an.hard ? an.hard : "";
-  const care = checkinCare(chk);
   if (care) {
-    const out = [careWords(care, c, daysOf(world, c.id), todayOf(c, now), Math.abs(wk) % 2 === 1)];
+    const days = daysOf(world, c.id), out = [careWords(care, c, days, todayOf(c, now), Math.abs(wk) % 2 === 1)];
     // La santé mentale : rien d'autre dans ce message. Sinon la semaine, en une phrase, puis ce que le coach a validé.
     if (care.kind !== "alerte" || care.alert.kind !== "idees_noires") {
       // Aucune séance faite : on n'en parle pas à quelqu'un qui n'allait pas bien.
       const said = m.done > 0 ? facts : facts.filter(x => !/séance/.test(x));
-      if (said.length || win) out.push(`Pour ta semaine : ${said.length ? joinFr(said) : "bravo"}${win ? `${said.length ? ", et bravo" : ""} pour ${qw}` : ""}.`);
-      if (hard && !HARD_REPLIES[0][0].test(plain(hard))) out.push(`J'ai bien lu ${quote(hard)}, on en parle ensemble.`);
-      out.push(sentenceOf(adjusts));
+      if (said.length) out.push(`Pour ta semaine : ${joinFr(said)}.`);
+      const talk = hard && !HARD_REPLIES[0][0].test(plain(hard)) ? quote(hard) : "", read = [qw, talk].filter(Boolean);
+      if (read.length) out.push(`J'ai bien lu ${joinFr(read)}${talk ? ", on en parle ensemble" : ""}.`);
+      // L'avis d'un médecin est attendu : ses séances restent douces, une charge qui change n'a pas encore de sens.
+      if (care.kind !== "alerte" || !clearanceWait(c, days)) out.push(sentenceOf(adjusts));
     }
     return out.filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
   }

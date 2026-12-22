@@ -7,6 +7,7 @@ import * as E from "../../engine/index.js";
 import { invitedPhone } from "../../engine/reach.js";
 import * as LIVE from "../../demo/live.js";
 import { phoneTz } from "../../lib/dates.js";
+import { followDemo } from "./spaces.js";
 
 /**
  * Téléphone de l'élève lui-même (espace solo, ou arrivé par un lien) : sa journée suit l'heure de son téléphone, en
@@ -23,8 +24,9 @@ export function followPhone(w, ns, tz, now) {
 /** @param {'demo'|'solo'} ns */
 function syncNow(ns) {
   if (!store.has() || store.ns !== ns) return;
-  const now = Date.now();
+  const now = Date.now(), before = store.get();
   store.update("Mise à jour", w => E.syncWorld(followPhone(w, ns, phoneTz(), now), now), { undoable: false });
+  if (ns === "demo") followDemo(before, store.get());
 }
 
 /** @param {{ ns: 'demo'|'solo' }} props */

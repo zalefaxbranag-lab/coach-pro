@@ -137,13 +137,14 @@ export const someNames = (list, w) => {
 };
 
 /**
- * Ce qui mérite un regard avant d'assigner `t` à ces élèves (CP-15), par groupes : questionnaire santé « oui » pas
- * encore vu avec le coach ; zones à ménager ; élèves en reprise ou en suivi Essentiel face à un programme exigeant
+ * Ce qui mérite un regard avant d'assigner `t` à ces élèves (CP-15), par groupes. D'abord ce qui passe avant tout
+ * programme (VC-06) : un signe grave signalé, le feu vert d'un médecin attendu, une douleur forte. Puis questionnaire santé
+ * « oui » pas encore vu avec le coach ; zones à ménager ; élèves en reprise ou en suivi Essentiel face à un programme exigeant
  * (suivi Expert ou public confirmé) ; programme déjà suivi (une copie neuve remplace la leur, réglages propres compris).
  * Un élève n'apparaît que dans le premier groupe qui le concerne.
- * @param {World} w @param {Program} t @param {Client[]} chosen @returns {Check[]}
+ * @param {World} w @param {Program} t @param {Client[]} chosen @param {number} [now] @returns {Check[]}
  */
-export function assignChecks(w, t, chosen) {
+export function assignChecks(w, t, chosen, now = Date.now()) {
   /** @type {Check[]} */
   const out = [];
   /** @type {Set<string>} */
@@ -158,6 +159,15 @@ export function assignChecks(w, t, chosen) {
     for (const c of fresh) seen.add(c.id);
     out.push({ id, icon, title: title(fresh), sub: typeof sub === "function" ? sub(fresh.length > 1) : sub, ids: fresh.map(c => c.id) });
   };
+  // Un élève par ligne : ce qui est arrivé, quand, et ce que l'app fait déjà de ses séances.
+  for (const c of chosen) {
+    const care = E.careNow(w, c, now), wait = E.clearanceWait(c, E.daysOf(w, c.id)), today = E.todayOf(c, now), dark = !!care && care.kind === "alerte" && care.alert.kind === "idees_noires";
+    if (!care && !wait) continue;
+    const gentleNow = "L'avis d'un médecin est attendu : quel que soit le programme, ses séances restent douces (marche et mobilité, sans charge).";
+    add(`soin-${c.id}`, "shield-alert", [c], l => (!care ? `${someNames(l, w)} attend le feu vert d'un médecin`
+      : care.kind === "alerte" ? `${someNames(l, w)} a signalé ${E.alertWhat(/** @type {any} */ (care.alert.kind))} ${E.dayWord(care.alert.date, today)}` : `${someNames(l, w)} : ${care.pain.score}/10 ${E.zoneAu(care.pain.zone)} ${E.dayWord(care.pain.date, today)}`),
+      !care ? gentleNow : `Prends d'abord de ses nouvelles.${wait && !dark ? ` ${gentleNow}` : care.kind === "douleur" ? " Une douleur aussi forte passe avant un nouveau programme." : ""}`);
+  }
   const flagged = chosen.filter(c => !!c.health && (c.health.flagged || isFlagged(c.health.answers)) && !c.health.coachAck);
   add("sante", "shield-alert", flagged, l => `${someNames(l, w)} : questionnaire santé « oui »`,
     many => `Tu n'as pas encore confirmé avoir vu ${many ? "leurs" : "ses"} réponses (dans « À traiter »).`);
@@ -311,7 +321,7 @@ function Assign({ base, t, eleve, cycle }) {
   };
 
   // Ce qui mérite un regard (CP-15), et les programmes en cours arrêtés tout de suite.
-  const checks = useMemo(() => assignChecks(w, t, chosen), [w, t, sel.join("|")]);
+  const checks = useMemo(() => assignChecks(w, t, chosen, Date.now()), [w, t, sel.join("|"), tick]);
   const replacing = late ? [] : chosen.filter(c => !!current.get(c.id) && ends.has(c.id));
   // Prénom d'un autre élève dans le nom vu par les élèves (CP-17) : le sien seul ne compte pas.
   const leak = firstNamesIn(shownName, firstNames).filter(f => !(chosen.length === 1 && normText(f) === normText(chosen[0].firstName)));

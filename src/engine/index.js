@@ -23,6 +23,7 @@ export { readinessMode, painOf, painsNow, longPain, zoneAu, zoneLe, zoneDu, isSe
 export { formGiven, formDone, painAnswered, painToFollow, recoveryToFollow, PAIN_FOLLOW, PAIN_WORSE, AFTER_SICK_SOFT } from "./readiness.js";
 // Plusieurs douleurs le même jour, une par zone (VE-04), et celles qui attendent des nouvelles (VE-01).
 export { weekAlerts, checkinCare, careNotice, careWords } from "./health-week.js";
+export { careNow, checkinCareNow } from "./care-now.js";
 export { excusedBy } from "./excused.js";
 export { painListOf, painOn, painSaid, painsToFollow, strongPending, STRONG_DAYS, painAdvice, painsAu, zoneTon, zonesTon, askedText, severeText, lightSpares } from "./readiness.js";
 export { withPains, isSignal, alertToFollow } from "./hurt.js";
@@ -98,7 +99,7 @@ export { removalOf, receivedFor, receivedOn } from "./charges.js";
 export { prepaidOf, strandedOf, prepaidText, careFirst } from "./solde.js";
 export { alertUnseen } from "./subjects.js";
 // Séances en présentiel pas encore notées, avant une pause, la fin du suivi ou une autre formule (RC-08).
-export { unnotedOpen, todayUnnoted } from "./presence.js";
+export { unnotedOpen, todayUnnoted, withoutUnsaid } from "./presence.js";
 // Noter ou corriger après coup, sept jours en arrière (VE-12) ; séance oubliée ouverte ; fuseau du téléphone de l'élève.
 export { BACK_DAYS, backDays, backFrom, pastSessions, pastPlan, logPastSession, fixableLog, fixPastSet, addPastSet, dropPastSession, moveLogDays, movePastSession, setPastWeight, logPastMeal, dropPastMeal, setPastHabit, setPastForm, reportPastPain, missedDays } from "./hier.js";
 export { settle, closeForgotten, FORGOTTEN_DAYS } from "./settle.js";
@@ -163,11 +164,12 @@ export function templatesOf(world) {
 
 /**
  * Élèves dont le programme en cours, ou la copie en attente (cycle suivant à début différé, K7), est une copie de ce
- * modèle. Jamais pour un ancien programme.
+ * modèle. Jamais pour un ancien programme, ni pour un suivi terminé (VC-11).
  * @param {World} world @param {string} templateId
  */
 export function assignedTo(world, templateId) {
   return arr(world && world.clients).filter(c => {
+    if (c.status === "termine") return false;
     const p = programFor(world, c.id);
     if (p && p.templateId === templateId) return true;
     const id = c.nextProgram && c.nextProgram.programId;

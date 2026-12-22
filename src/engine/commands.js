@@ -1847,7 +1847,7 @@ export const startNextProgramNow = cmd((w, a, now) => {
  * trancher pour le modèle (le changement apparaît alors dans `changes`). Un élève pour qui rien ne change et sans
  * conflit n'a pas d'entrée.
  * Une entrée par élève : le programme en cours et la copie en attente (cycle suivant, K7) comptent, jamais un ancien
- * programme. `copies` : chaque copie touchée, ses changements et ses conflits (programme en cours d'abord) ;
+ * programme ; jamais non plus quelqu'un dont le suivi est terminé (VC-11). `copies` : chaque copie touchée, ses changements et ses conflits (programme en cours d'abord) ;
  * `programIds` : leurs ids ; `pending: true` : seule la copie en attente l'est ; `changes` : ceux de la première copie
  * touchée ; `conflicts` : ceux de toutes ses copies, chacun avec son `programId`.
  * Avec `now` (ce que voit le coach) : les changements dits en valeurs de la prochaine séance de chaque élève
@@ -1863,6 +1863,7 @@ export function propagationPreview(w, templateId, take, now) {
   /** @type {{clientId:string, firstName:string, changes:Changes, conflicts:Conflict[], programIds:string[], copies:{programId:string, pending:boolean, changes:Changes, conflicts:Conflict[]}[], pending?:true}[]} */
   const out = [];
   for (const c of arr(w.clients)) {
+    if (c.status === "termine") continue;
     // Programme en cours d'abord, puis la copie en attente (cycle suivant, K7) : une entrée par élève.
     const touched = copiesOf(w, c).filter(x => x.program.templateId === templateId && behind(t, x.program))
       .map(x => {
@@ -2002,7 +2003,7 @@ export const propagateTemplate = cmd((w, a, now) => {
   let n = w;
   const coach = coachName(w);
   for (const c of arr(w.clients)) {
-    if (only && !only.has(c.id)) continue;
+    if ((only && !only.has(c.id)) || c.status === "termine") continue;
     // Le programme en cours et la copie en attente (cycle suivant) ; jamais un ancien programme.
     for (const { program: p, pending } of copiesOf(n, c)) {
       if (p.templateId !== t.id || !behind(t, p) || (onlyP && !onlyP.has(p.id))) continue;

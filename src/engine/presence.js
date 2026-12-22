@@ -141,6 +141,17 @@ export function unsaidDays(world, c, missed) {
   return missed.filter(d => { const m = moveAt(days, d); return inPersonOn(c, d, m && m.kind === "in" ? m.from : null) && !absenceKnown(world, c.id, d); });
 }
 
+/**
+ * Une assiduité (celle d'une semaine, ou de `metrics`) sans les séances en présentiel que personne n'a notées (VC-12) : ni
+ * faites, ni manquées, on ne sait pas. Même compte que le bilan (`withUnsaid`, checkin.js) ; `unsaid` : combien, à dire à côté.
+ * @template {{ planned:number, done:number, missed?:string[] }} T
+ * @param {World} world @param {Client} c @param {T} m @returns {T & { missed:string[], unsaid:number }}
+ */
+export function withoutUnsaid(world, c, m) {
+  const missed = m.missed || [], un = missed.length ? unsaidDays(world, c, missed) : [];
+  return { ...m, planned: un.length ? Math.max(m.done, m.planned - un.length) : m.planned, missed: un.length ? missed.filter(d => !un.includes(d)) : missed, unsaid: un.length };
+}
+
 /** Celles que le coach n'a pas encore tranchées. @param {World} world @param {Client} c @param {number} now */
 export const unnotedOpen = (world, c, now) => unnotedOf(world, c, now).filter(u => { const s = world.cards && world.cards[u.id]; return !u.cancelled && !(s && isNum(s.done)); });
 

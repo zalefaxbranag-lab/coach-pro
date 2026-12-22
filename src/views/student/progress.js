@@ -93,7 +93,8 @@ function Progress({ base, mode, me, now }) {
     const weeks = regularityWeeks(arrivalOf(me, days), today);
     // Séances faites par semaine : la règle de Séances et du Bilan (arrêtée ou laissée ouverte : comptée dès sa première
     // série ; en cours aujourd'hui : pas encore), P2-4.
-    const adherence = program ? E.weeklyAdherence(me, program, days, weeks, today) : [];
+    // Séances avec le coach que personne n'a notées : ni faites ni manquées (VC-12).
+    const adherence = program ? E.weeklyAdherence(me, program, days, weeks, today).map(a => E.withoutUnsaid(w, me, a)) : [];
     const weights = E.weightSeries(days, addDays(today, -89), today);
     return { records, exercises, adherence, weights, fromArrival: weeks < 12 };
   }, [days, program, me, today]);
@@ -211,7 +212,7 @@ function Loads({ exercises, days, level }) {
 /**
  * Régularité sur 12 semaines, ou depuis l'arrivée si elle est plus récente (`fromArrival`, EQ-28) : pas de semaines
  * vides d'avant, et pas de barres avant la 3e semaine. `streak` : semaines d'affilée, le compte du coach (`E.regularWeeks`).
- * @param {{ adherence: {week: string, planned: number, done: number}[], today: string, streak: number, fromArrival?: boolean }} p
+ * @param {{ adherence: {week: string, planned: number, done: number, unsaid?: number}[], today: string, streak: number, fromArrival?: boolean }} p
  */
 function Regularity({ adherence, today, streak, fromArrival = false }) {
   if (!adherence.length || !adherence.some(a => a.planned > 0 || a.done > 0)) return null;
@@ -228,7 +229,7 @@ function Regularity({ adherence, today, streak, fromArrival = false }) {
     return {
       label: String(Number(a.week.slice(8))),
       value: a.done,
-      sub: `${a.done > a.planned ? `${a.planned} ${a.planned > 1 ? "prévues" : "prévue"}` : `sur ${a.planned}`}${cur ? ", semaine en cours" : ""}`,
+      sub: `${a.done > a.planned ? `${a.planned} ${a.planned > 1 ? "prévues" : "prévue"}` : `sur ${a.planned}`}${a.unsaid ? `, ${a.unsaid} pas ${a.unsaid > 1 ? "notées" : "notée"}` : ""}${cur ? ", semaine en cours" : ""}`,
       tone: a.planned > 0 && a.done >= a.planned ? "ok" : a.done > 0 ? "accent" : "muted",
       full: `Semaine du ${fmtShort(a.week)}`,
     };

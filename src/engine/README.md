@@ -135,7 +135,7 @@ Ces signatures sont figées. On peut **ajouter** des champs aux retours, jamais 
 | `draftFor(world, cardOrRef, now)` | `string` : brouillon déterministe à afficher avec l'étiquette « modèle » (§4) |
 | `autopilot(world, from, to)` | `{count, byKind:[{kind, label, n}], minutesSaved, minutesLabel, text, label:'estimation'}` ; `from`/`to` en ms (ou clés de jour) |
 | `templatesOf(world)` | modèles : bibliothèque intégrée + programmes du coach sans `clientId` |
-| `assignedTo(world, templateId)` | `Client[]` dont le programme en cours, ou la copie en attente (cycle suivant, `client.nextProgram`), est une copie de ce modèle ; jamais un ancien programme (`client.pastPrograms`) |
+| `assignedTo(world, templateId)` | `Client[]` dont le programme en cours, ou la copie en attente (cycle suivant, `client.nextProgram`), est une copie de ce modèle ; jamais un ancien programme (`client.pastPrograms`), ni un suivi terminé (`propagationPreview` et `propagateTemplate` non plus) |
 | `propagationPreview(world, templateId, take?)` | `{clientId, firstName, changes:{kind,label}[], conflicts, programIds:string[], copies:{programId, pending, changes, conflicts}[], pending?:true}[]` (« Appliquer à ces 12 élèves ? ») : une entrée par élève **pour qui quelque chose change ou qui a un conflit** ; `copies` = chaque copie touchée, ses changements et ses conflits (en cours puis en attente) ; `changes` = ceux de la première ; `conflicts` = ceux de toutes ses copies (avec `programId`) ; `take` = `{ [programId]: clés }` des conflits tranchés pour le modèle ; `programIds` = leurs ids ; `pending: true` = seule la copie en attente l'est (« prochain programme ») ; exactement ce que `propagateTemplate` fera (même fusion à trois voies, voir « Propagation d'un modèle ») |
 | `programProgress(world, clientId, now)` / `progressOf(client, program, today)` | `{week, weeks, startedOn, endsOn, daysLeft, over, next?} \| null` (K7, §6) |
 | `blockLabel(type, level, minutes?)` | nom d'un type de bloc pour un niveau (S-P2-3, `src/domain/program.js`, réexporté) : élève « Chaque minute · 10 min », « Max de tours · 12 min », « Consigne » ; Expert et coach (`"expert"`) : « EMOM 10 min », « AMRAP 12 min » ; autres types : leur nom (« Circuit », « Mobilité · 8 min ») |
@@ -144,7 +144,9 @@ Ces signatures sont figées. On peut **ajouter** des champs aux retours, jamais 
 
 Séries pour les graphiques (`metrics.js`) : `exerciseSeries(days, exerciseId)` → `{date, kg, reps, sec, pr}[]`
 (meilleure série du jour ; `pr` seulement si `recordable`), `weightSeries(days, from, to)` → `{date, kg?, avg7?}[]`,
-`weeklyAdherence(client, program, days, weeks, today)` → `{week, planned, done}[]` (`done` : `sessionsCounted` ; `planned` : **un seul
+`weeklyAdherence(client, program, days, weeks, today)` → `{week, planned, done, missed}[]`, à lire avec `withoutUnsaid(world, client, x)`
+(comme `metrics`) : les séances en présentiel que personne n'a notées sortent de `planned` et de `missed`, et se comptent dans `unsaid`
+(« 1 pas notée ») (`done` : `sessionsCounted` ; `planned` : **un seul
 compte**, `plannedIn`, lu aussi par le bilan, la série d'affilée et `weekGoal`, donc par la fiche et Séances : programme ou jours changés en
 pleine semaine, maladie, pause, arrivée un jeudi, tous donnent le même total ; `tests/engine/semaine.test.js` le vérifie sur 220 semaines), `exercisesOf(days)` →
 `{exerciseId, name, sessions, lastDate}[]`, `recordsOf(days)` → `{exerciseId, name, kg?, reps?, sec?, date}[]`,
@@ -455,6 +457,10 @@ Formes exactes des retours ; un test par contrat dans `tests/engine/contracts.te
 - Bilan de cette semaine-là (`health-week.js`) : `checkin.alerts` (jamais envoyé à l'IA) ; `checkinCare(chk)` dit ce qui passe avant le
   reste (dernier signe grave, sinon la plus forte des douleurs fortes). Le résumé le dit en premier, la réponse type commence par prendre
   des nouvelles (`careWords`), l'écran l'affiche (`careNotice`), et le copilote n'écrit ni résumé ni brouillon.
+- Ce qui attend **maintenant** (`care-now.js`) : `careNow(world, client, now)` → un signe grave pas vu, ou de moins de 7 jours, sans feu vert
+  depuis ; sinon une douleur forte qui dure ou pas vue ; `null` sinon. Tant qu'il y en a un : aucune carte « Bravo », et « Assigner » le dit
+  avant tout le reste. `checkinCareNow(world, chk, now)` : la semaine du bilan **ou** ce qui est arrivé depuis ; la réponse au bilan, son
+  écran et le copilote le lisent (un malaise de ce matin passe avant le bilan de la semaine finie).
 - Tant qu'elle est ouverte : ni carte « Décrochage », ni relance d'argent, ni « Tout roule » ; `E.clientState` → `label: "Sécurité"`. L'alerte compte
   comme une saisie (`lastEntryAt`).
 - Un message de l'élève porté par une alerte active (`msgId`, ou le même texte au même moment : note de fin de séance) ne fait jamais une carte
@@ -468,6 +474,8 @@ Formes exactes des retours ; un test par contrat dans `tests/engine/contracts.te
 
 ### K2. Arrêter le suivi
 - `E.leaveCoach(world, { clientId }, now)` → `client.status = "termine"`, `endedBy: "eleve"`, `endedAt: now`, événement « Julie a arrêté son suivi. ».
+- `E.rejoinCoach(world, { clientId }, now)` : l'élève reprend un suivi qu'il a arrêté par erreur, avec les règles d'une reprise par le coach
+  (`setClientStatus`) et un seul mot dans le fil. Terminé par le coach, ou en cours : même monde.
   Déjà terminé ou pas de coach → même monde.
 - Carte (14 jours) : `type: "activite"`, id `c-act-left-<clientId>-<endedAt>`, titre « Julie a arrêté son suivi »,
   actions `vu` (principale) · `ouvrir` ; `ref: { kind: "depart", endedAt }`. Statut : « Julie a arrêté son suivi. ».
@@ -575,6 +583,12 @@ ou aucun destinataire actif, ou pas de coach → même monde. Un message `broadc
 - Le coach lit pourquoi (`E.careForCoach`, `nutrition.coachNote`, `checkin.care`), sans rien d'une donnée privée. `checkin.care` ne part
   jamais à l'IA (à ne pas mêler à `notes`).
 - `E.lossNotice(client, days, today)` : « Ton poids baisse vite » à l'élève, seule ou suivie ; `E.ackLoss` : « Compris », une semaine.
+
+### Un feu vert repris (ELV-07)
+
+`clearHealth({ clientId, by })` garde celui d'avant dans `health.cleared.before`. `unclearHealth({ clientId, by: "eleve"|"coach" })` : déclaré
+par erreur, ou sans avoir vu de médecin ; les séances redeviennent douces, le feu vert d'avant reprend ce qu'il couvrait, et le fil le dit.
+Si rien n'attendrait de feu vert sans lui (alerte retirée, réponses changées) : même monde.
 
 ### Une proposition ne survit pas à ses raisons (engine/proposals.js, C09)
 - `E.stillTrue(world, decision, now)` : encore vraie à cet instant ? Calories : poids qui bouge, perte rapide, raison santé, partage coupé,

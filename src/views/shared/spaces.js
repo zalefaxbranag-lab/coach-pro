@@ -164,7 +164,7 @@ export function buildDemo(now, build = simulate) {
     if (!w.me?.clientId && w.clients.length) w = { ...w, me: { clientId: (w.clients.find(c => /julie/i.test(c.firstName)) || w.clients[0]).id } };
     // Le monde tel que le store le gardera (réparé), et son empreinte AVANT qu'on puisse y toucher.
     const world = repair({ ...w, appVersion: VERSION }, "demo");
-    return { world, base: { createdAt: world.createdAt, print: demoPrint(world) } };
+    return { world, base: { createdAt: world.createdAt, print: demoPrint(world), money: moneyPrint(world) } };
   } catch (e) {
     throw new DemoBuildError(e);
   }
@@ -187,13 +187,14 @@ export async function makeDemo(now = Date.now(), build = simulate) {
 const BASE_KEY = `${LS_PREFIX}demo-base`;
 const ASKED_KEY = `${LS_PREFIX}demo-asked`;
 
-/** @typedef {{ createdAt: number, print: string }} DemoBase empreinte de la démo à sa création */
+/** @typedef {{ createdAt: number, print: string, money?: string }} DemoBase empreinte de la démo à sa création ; `money` : les
+ * échéances et les paiements que le moteur demande seul, suivis au fil des jours (`followDemo`) */
 
 /** Empreinte de la démo à sa création (ou null). @returns {DemoBase|null} */
 export function demoBase() {
   try {
     const v = JSON.parse(localStorage.getItem(BASE_KEY) || "null");
-    return v && typeof v === "object" && typeof v.createdAt === "number" && typeof v.print === "string" ? { createdAt: v.createdAt, print: v.print } : null;
+    return v && typeof v === "object" && typeof v.createdAt === "number" && typeof v.print === "string" ? { createdAt: v.createdAt, print: v.print, ...(typeof v.money === "string" ? { money: v.money } : {}) } : null;
   } catch { return null; }
 }
 /** @param {DemoBase} b */
@@ -250,6 +251,33 @@ function billingPrint(c) {
 }
 
 /**
+ * Ce que `billingPrint` laisse de côté : la prochaine échéance de chaque élève, et les paiements « en attente » demandés par
+ * le moteur. Supprimer l'un d'eux, corriger son montant ou son libellé, déplacer l'échéance : des gestes du coach, que rien
+ * d'autre ne garde (VC-01). @param {World} w @returns {string}
+ */
+export function moneyPrint(w) {
+  return hash53(JSON.stringify((w.clients || []).map(c => {
+    const b = c && c.billing;
+    if (!b || typeof b !== "object") return [c && c.id];
+    const asked = (Array.isArray(b.payments) ? b.payments : []).filter(p => p && p.status === "en_attente" && p.id === `pay_${c.id}_${p.date}`);
+    return [c.id, b.nextDue || "", b.dueDay || 0, asked];
+  })));
+}
+
+/**
+ * Le moteur vient de faire avancer la démo tout seul (WorldSync : une échéance atteinte, un paiement demandé) : l'empreinte
+ * de l'argent le suit, si personne n'y avait touché. Un geste du coach, lui, ne la fait jamais avancer.
+ * @param {World|null|undefined} before @param {World|null|undefined} after
+ */
+export function followDemo(before, after) {
+  if (!before || !after || before === after) return;
+  const base = demoBase();
+  if (!base || typeof base.money !== "string" || base.createdAt !== after.createdAt || moneyPrint(before) !== base.money) return;
+  const money = moneyPrint(after);
+  if (money !== base.money) saveDemoBase({ ...base, money });
+}
+
+/**
  * Monde d'un élève arrivé par un lien sur CET appareil (élève `inv-…`, monde fabriqué par invite-link.js), même si le
  * menu de démo affiche un autre élève : c'est son app, jamais remplacée sans lui. La démo du coach n'a pas d'`inv-…`
  * (ses invités ont des identifiants `cli_…`).
@@ -266,6 +294,7 @@ function linkWorld(w) {
  */
 export function demoTouched(w, base) {
   if (!base || base.createdAt !== w.createdAt || typeof base.print !== "string") return true;
+  if (typeof base.money === "string" && moneyPrint(w) !== base.money) return true;
   return demoPrint(w) !== base.print && demoPrint(w, true) !== base.print;
 }
 

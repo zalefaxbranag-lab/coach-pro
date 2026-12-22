@@ -320,8 +320,8 @@ function withUnsaid(w, c, program, m, wk, now) {
   const begun = plannedIn(c, program, days, wk.from, wk.to, todayOf(c, now), { begun: true });
   const waiting = Math.max(0, m.planned - begun.planned), rest = waiting ? left.filter(d => begun.missed.includes(d)) : left;
   if (!unnoted.length && !waiting) return m;
-  const planned = m.planned - waiting;
-  return { ...m, planned: unnoted.length ? Math.max(m.done || 0, planned - unnoted.length) : planned, missed: rest, ...(unnoted.length ? { unnoted } : {}), ...(waiting ? { waiting } : {}) };
+  const all = m.planned - waiting, planned = unnoted.length ? Math.max(m.done || 0, all - unnoted.length) : all;
+  return { ...m, planned, adherence: planned > 0 ? roundTo(Math.min(1, (m.done || 0) / planned), 3) : 1, missed: rest, ...(unnoted.length ? { unnoted } : {}), ...(waiting ? { waiting } : {}) };
 }
 /**
  * Les séances d'un bilan, en mots, les mêmes dans la file et la colonne de droite : « 2 séances sur 3 », « 1 séance »,
