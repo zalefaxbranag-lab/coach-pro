@@ -14,6 +14,7 @@ import { getTemplate } from "../domain/templates.js";
 import { setClient, setDay, upsertProgram, setCardState, upsertCheckin, setCoach as storeSetCoach } from "../lib/store.js";
 import { clean, cleanText, plural } from "../lib/format.js";
 import { fmtDM, fmtLong } from "../lib/dates.js";
+import { cleanPhone } from "../lib/phone.js";
 import { hash } from "../lib/rng.js";
 import { sharedPlan, painAlternative, zonesOf, LIGHT_RULE, isDeloadWeek, activityEnd, activeMinutes, careZonesOf, HEALTH_RULE, equipmentOf, warmItemIds, logSetCounts, setsWords, warmWord } from "./session.js";
 import { bestsBeforeSet, beatsRecord, mainItemsOf, addBestLog, settleLoads, studentChanges } from "./progression.js";
@@ -2733,7 +2734,7 @@ const goalName = type => (GOAL_LIST.find(g => g.id === type) || { label: "Remise
 /**
  * Fiche de l'élève, par le coach : `{ clientId, patch: { … } }`, ou les mêmes champs directement à côté de `clientId`
  * (`{ clientId, nutrition: "macros" }`). Champs : firstName, lastName, level, goal, weekly, habits, tags, timezone,
- * heightCm, format, birthYear, sex, `equipment` (matériel : ids de EQUIPMENT, null l'efface), `nutrition` (mode K6 : « aucune » | « habitudes » | « calories » | « macros » ;
+ * heightCm, format, birthYear, sex, `phone` (numéro, écrit comme on veut ; null ou "" l'efface), `equipment` (matériel : ids de EQUIPMENT, null l'efface), `nutrition` (mode K6 : « aucune » | « habitudes » | « calories » | « macros » ;
  * null : défaut du niveau), `targets` (cible fixée par le coach : `{ kcal 800–8000, protein 0–500 }`, null l'efface),
  * `coachDays` (hybride : jours 1–7 des séances en présentiel, K8 ; null l'efface). Une valeur invalide : même monde.
  * Ce qui change en route ne réécrit pas le passé (engine/fiche.js) : format, jours avec le coach et niveau valent dès
@@ -2752,6 +2753,7 @@ export const updateClient = cmd((w, a, now) => {
   const drop = [];
   if (p.firstName !== undefined) { const v = clean(p.firstName, 40); if (!v) return w; o.firstName = v; if (/** @type {any} */ (c).provisionalName) drop.push("provisionalName"); }
   if (p.lastName !== undefined) o.lastName = clean(p.lastName, 60);
+  if (p.phone !== undefined) { if (p.phone === null || p.phone === "") drop.push("phone"); else { const v = cleanPhone(p.phone); if (!v) return w; o.phone = v; } }
   if (p.level !== undefined) { if (!["essentiel", "complet", "expert"].includes(p.level)) return w; o.level = p.level; }
   if (p.goal !== undefined) {
     if (!p.goal || !GOALS.includes(p.goal.type)) return w;
@@ -2907,6 +2909,8 @@ export const addClient = cmd((w, a, now) => {
     health: { answers: {}, date: "", flagged: false, zones: [] },
     billing: { formula: "mensuel", price: 0, start: today, payments: [] }, notes: [], tags: [], weekly: { day: 1 },
   };
+  const phone = cleanPhone(a.phone);
+  if (phone) c.phone = phone;
   if (inRange(a.heightCm, 100, 250)) c.heightCm = Math.round(a.heightCm);
   if (intIn(a.birthYear, 1920, 2015)) c.birthYear = a.birthYear;
   if (isNutritionMode(a.nutrition)) c.nutrition = a.nutrition;
@@ -2998,7 +3002,8 @@ export const setCoachRules = cmd((w, a) => {
 });
 
 /**
- * Profil du coach : `{ firstName?, lastName?, color?, word?, proCard?, replyDelay?, revenueBefore? }`.
+ * Profil du coach : `{ firstName?, lastName?, color?, word?, phone?, proCard?, replyDelay?, revenueBefore? }`.
+ * - `phone` : son numéro, que ses élèves voient (l'appeler, lui écrire) ; `null` ou "" l'efface.
  * - `replyDelay` : délai de réponse annoncé aux élèves, 1 à 60 caractères (« sous 24 h en semaine ») ; `null` ou "" l'efface.
  * - `revenueBefore` : € déjà encaissés dans l'année avant Élan, par année (`{ "2026": 21000 }`, 0 à 1 000 000) ; une
  *   année à `null` est effacée, les autres années sont gardées.
@@ -3012,6 +3017,7 @@ export const setCoach = cmd((w, a) => {
   if (a.lastName !== undefined) o.lastName = clean(a.lastName, 60);
   if (a.color !== undefined) { if (typeof a.color !== "string" || !/^#[0-9a-f]{6}$/i.test(a.color)) return w; o.brand = { ...(w.coach.brand || {}), color: a.color }; }
   if (a.word !== undefined) { if (!["élève", "client", "athlète"].includes(a.word)) return w; o.word = a.word; }
+  if (a.phone !== undefined) { const v = a.phone === null || a.phone === "" ? "" : cleanPhone(a.phone); if (v === null) return w; o.phone = v || undefined; }
   if (a.proCard !== undefined) o.proCard = clean(a.proCard, 40);
   if (a.replyDelay !== undefined) {
     if (a.replyDelay === null || a.replyDelay === "") o.replyDelay = undefined;
@@ -3036,8 +3042,12 @@ export const setCoach = cmd((w, a) => {
   const cur = /** @type {any} */ (w.coach);
   if (keys.every(k => JSON.stringify(cur[k]) === JSON.stringify(o[k]))) return w;
   const n = storeSetCoach(w, o);
-  if ("replyDelay" in o && o.replyDelay === undefined && n.coach) { const { replyDelay, ...rest } = /** @type {any} */ (n.coach); return { ...n, coach: rest }; }
-  return n;
+  // Effacé : le champ disparaît, il ne reste pas « undefined ».
+  const gone = ["replyDelay", "phone"].filter(k => k in o && o[k] === undefined);
+  if (!gone.length || !n.coach) return n;
+  const coach = /** @type {any} */ ({ ...n.coach });
+  for (const k of gone) delete coach[k];
+  return { ...n, coach };
 });
 
 

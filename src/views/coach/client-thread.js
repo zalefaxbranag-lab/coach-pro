@@ -167,7 +167,7 @@ export function ThreadSection({ w, client, now, focusKey = 0 }) {
         aria-label=${wide ? `Messages avec ${first}` : undefined}>
       <${ThreadList} w=${w} client=${client} now=${now} />
     </div>
-    ${away && html`<${AwayBox} first=${first} text=${(mine && mine.text) || ""} />`}
+    ${away && html`<${AwayBox} w=${w} client=${client} first=${first} text=${(mine && mine.text) || ""} />`}
     <div class="card pad ca-composer" ref=${boxRef}>
       ${pending && html`<p class="xs muted ca-mb8"><${Icon} name="clock" class="ca-inline" />${first} attend ta réponse : un modèle est prêt.</p>`}
       ${r.body}

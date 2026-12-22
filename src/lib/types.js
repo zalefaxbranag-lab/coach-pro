@@ -3,7 +3,8 @@
 /** @typedef {'essentiel'|'complet'|'expert'} Level */
 /** @typedef {'remise_en_forme'|'perte_de_poids'|'prise_de_muscle'|'force'|'course'|'sante_bien_etre'|'performance'} GoalType */
 /** @typedef {{ id:string, firstName:string, lastName:string, brand:{color:string}, word:'élève'|'client'|'athlète',
- *   rules:CoachRules, proCard?:string, replyDelay?:string, revenueBefore?:Record<string, number> }} Coach
+ *   rules:CoachRules, phone?:string, proCard?:string, replyDelay?:string, revenueBefore?:Record<string, number> }} Coach
+ * phone : son numéro, que ses élèves voient (lib/phone.js) ;
  * replyDelay : délai de réponse annoncé (« sous 24 h en semaine », 60 caractères au plus) ;
  * revenueBefore : € encaissés dans l'année avant Élan, par année (« 2026 » → 21000). */
 /** @typedef {{ missed:'decaler'|'sauter'|'rattraper_weekend', progression:'double'|'lineaire'|'ressenti',
@@ -14,7 +15,7 @@
 /** @typedef {{ painThreshold?:number, autoProgression?:boolean, missed?:CoachRules['missed'] }} ClientRules
  * Règles propres d'un élève, fixées par le coach dans sa fiche (CP-31) : elles passent devant celles du coach. */
 /** @typedef {'aucune'|'habitudes'|'calories'|'macros'} NutritionMode */
-/** @typedef {{ id:string, firstName:string, lastName:string, hue:number, birthYear?:number, sex:'F'|'M'|'X',
+/** @typedef {{ id:string, firstName:string, lastName:string, phone?:string, hue:number, birthYear?:number, sex:'F'|'M'|'X',
  *   heightCm?:number, format?:'distance'|'presentiel'|'hybride', invite?:{code:string, sentAt:number, joinedAt?:number, welcome?:string, away?:boolean},
  *   level:Level, goal:{type:GoalType, label:string, targetKg?:number}, since:string, timezone:string,
  *   status:'actif'|'en_pause'|'termine', programId:string, consent:Consent, health:Health,
@@ -27,6 +28,7 @@
  *   pastPrograms?:{programId:string, from:string, to:string, schedule:Schedule}[],
  *   tzBefore?:{tz:string, to:number}[],
  *   formats?:{to:string, format?:'distance'|'presentiel'|'hybride', coachDays?:number[], level?:Level}[] }} Client
+ * phone : numéro noté par le coach (lib/phone.js : « 0612345678 » ou « +41… »), jamais dans le lien ni envoyé à l'IA.
  * birthYear : seulement s'il est connu (jamais inventé). sex « X » : non précisé.
  * nutrition : mode choisi par le coach (absent : « aucune » en Essentiel, « habitudes » au-delà) ; ancienne forme
  *   `{kcal, protein}` encore lue comme une cible. targets : cible fixée par le coach.

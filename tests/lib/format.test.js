@@ -34,6 +34,8 @@ test("au rendu, aucune unité ne peut commencer une ligne (kg, g, km, m, cm, h, 
     ["Séance de 45 min, 3 km, 12 s, 2 100 kcal, 500 g, 10 m, 30 cm", `Séance de 45${NB}min, 3${NB}km, 12${NB}s, 2 100${NB}kcal, 500${NB}g, 10${NB}m, 30${NB}cm`],
     ["à 18 h 05 puis 1 h 10", `à 18${NB}h${NB}05 puis 1${NB}h${NB}10`],
     ["−1,5 % par semaine", `−1,5${NB}% par semaine`],
+    ["bilan du 14 déc.", `bilan du 14${NB}déc.`], // un jour et son mois, d'un seul tenant
+    ["depuis le 1er janvier 2026, puis le 5 mai", `depuis le 1er${NB}janvier 2026, puis le 5${NB}mai`],
     [" kg", `${NB}kg`], // nombre rendu dans un nœud à part : `${n} kg`
     [" %", `${NB}%`],
   ];
@@ -42,7 +44,7 @@ test("au rendu, aucune unité ne peut commencer une ligne (kg, g, km, m, cm, h, 
 });
 
 test("au rendu, les mots ordinaires ne sont pas touchés", () => {
-  for (const s of ["3 séances", "2 haltères", "il a 3 semaines", "10 mois", "4 sets", "Note 5 sur 10", "1 grand pas", "3 minutes", "2 heures"]) {
+  for (const s of ["3 séances", "2 haltères", "il a 3 semaines", "10 mois", "4 sets", "Note 5 sur 10", "1 grand pas", "3 minutes", "2 heures", "3 marsouins", "2 maisons"]) {
     assert.equal(frTypo(s), s, s);
   }
   assert.equal(frTypo("Prêt ? Oui !"), `Prêt${NB}? Oui${NB}!`, "ponctuation inchangée");

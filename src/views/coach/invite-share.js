@@ -15,6 +15,8 @@ import { Icon } from "../../ui/icons.js";
 import { QrCode } from "../../ui/qr.js";
 import { useToast } from "../../ui/screen.js";
 import { inviteLink, storedWelcome, NO_TEMPLATE } from "../shared/invite-link.js";
+import { homeOf, linksTo } from "../shared/outside-links.js";
+import { ownPhone, worldPhone } from "../../lib/phone.js";
 import { presetOf } from "../student/onboarding-solo.js";
 import { pickStudent } from "../shared/demo-bar.js";
 import { LEVEL_INFO, goalLabel, inviteMessage, withLink, knownFirst, nutritionOf, simulateArrival, DEMO_ARRIVAL_NAME, discoveryOf, discoveryText, startFollow } from "./invite-data.js";
@@ -41,8 +43,9 @@ export function InviteShare({ base, id }) {
   const program = c ? E.programFor(w, c.id) : null;
   const first = c ? knownFirst(c) : "";
   const place = c ? presetOf(/** @type {any} */ (c).equipment) : null;
+  const mine = ownPhone(coach);
   const link = c && coach ? inviteLink({
-    coach: { firstName: coach.firstName, lastName: coach.lastName, color: coach.brand?.color || "", word },
+    coach: { firstName: coach.firstName, lastName: coach.lastName, color: coach.brand?.color || "", word, ...(mine ? { phone: worldPhone(mine, homeOf(w)) } : {}) },
     // Sans programme (« Choisir plus tard ») : le lien le dit, l'élève n'en reçoit pas un par défaut.
     student: { firstName: first, level: c.level, goal: c.goal?.type || "remise_en_forme", templateId: program ? program.templateId || "" : NO_TEMPLATE,
       nutrition: nutritionOf(c), ...(place && place !== "salle" ? { place } : {}) },
@@ -64,7 +67,7 @@ export function InviteShare({ base, id }) {
   const joinedAt = c.invite?.joinedAt;
   const joined = typeof joinedAt === "number";
   const level = LEVEL_INFO.find(l => l.value === c.level);
-  const text = withLink(msg, link);
+  const text = withLink(msg, link), out = linksTo(w, c, text);
   const demo = w.ns === "demo";
   const copy = async () => {
     try {
@@ -126,10 +129,10 @@ export function InviteShare({ base, id }) {
 
         <div class="stack" style="--gap:14px">
           <div class="stack" style="--gap:8px" data-toast-clear>
-            <${LinkButton} kind="primary" size="l" block icon="message-circle" href=${`https://wa.me/?text=${encodeURIComponent(text)}`}>Envoyer par WhatsApp<//>
+            <${LinkButton} kind="primary" size="l" block icon="message-circle" href=${out.whatsapp}>Envoyer par WhatsApp<//>
             <div class="grid2">
               <${Button} kind="secondary" icon="copy" onClick=${copy}>Copier le lien<//>
-              <${LinkButton} kind="secondary" icon="message-square-text" href=${`sms:?&body=${encodeURIComponent(text)}`}>Par SMS<//>
+              <${LinkButton} kind="secondary" icon="message-square-text" href=${out.sms}>Par SMS<//>
             </div>
             ${showLink && html`<input id="cc-inv-link" class="input cc-link-input" readonly value=${link} aria-label="Lien d'invitation" />`}
           </div>
@@ -152,7 +155,7 @@ export function InviteShare({ base, id }) {
             <${Button} kind="ghost" icon="user-plus" block onClick=${() => nav.go(`${base}/inviter`, { replace: true })}>Inviter quelqu'un d'autre<//>
           </div>
 
-          <${Notice} icon="lock">${nb("En démo, il n'y a pas de serveur : le lien contient seulement son prénom, son niveau, son objectif, son programme de départ, son lieu d'entraînement, le suivi des repas, ton mot de bienvenue, ton nom, tes couleurs et le code de l'invitation.")}<//>
+          <${Notice} icon="lock">${nb("En démo, il n'y a pas de serveur : le lien contient seulement son prénom, son niveau, son objectif, son programme de départ, son lieu d'entraînement, le suivi des repas, ton mot de bienvenue, ton nom, " + (mine ? "ton numéro, " : "") + "tes couleurs et le code de l'invitation.")}<//>
         </div>
       </div>
     </div>

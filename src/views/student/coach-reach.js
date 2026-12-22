@@ -5,6 +5,7 @@
    soi-même. Dans la démo partagée (coach et élève sur le même appareil), tout arrive vraiment. En solo, pas de coach :
    aucune de ces phrases. */
 import { coachOnDevice } from "../shared/spaces.js";
+import { phoneOf } from "../../lib/phone.js";
 import { NB } from "./settings-words.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
@@ -39,6 +40,11 @@ export function alertLine(w, name) {
 export const sentLabel = w => (coachUnreached(w) ? "Gardé sur ce téléphone" : "Envoyé");
 
 /* ---------- Prévenir le coach soi-même (SMS, WhatsApp) : le message est déjà écrit ---------- */
+
+/** Comment le message part : la conversation s'ouvre à son numéro s'il l'a donné, sinon l'élève choisit le contact. @param {World|null|undefined} w @param {string} name */
+export const sendItSelf = (w, name) => (phoneOf(w && w.coach)
+  ? `Envoie-lui ce message toi-même${NB}: il s'ouvre à son numéro, déjà écrit.`
+  : `Envoie-lui ce message toi-même${NB}: tu choisis ${name} dans tes contacts.`);
 
 const GREETS = /^(bonjour|bonsoir|salut|coucou|hello|hey|yo)\b/i;
 

@@ -17,7 +17,7 @@ import { Button } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
 import { MoveSheet } from "../shared/move-sheet.js";
 import { ReachSheet } from "./reach-sheet.js";
-import { coachUnreached, reachText } from "./coach-reach.js";
+import { coachUnreached, reachText, sendItSelf } from "./coach-reach.js";
 import { NB } from "./settings-words.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
@@ -146,7 +146,7 @@ export function useMoveFlow({ w, me, now, base, mode }) {
     setReach({
       text: reachText(coach, me.firstName, movedText(m.name, m.from, to, today)),
       title: `Prévenir ${coach}`,
-      lead: `Ta séance a changé de jour sur ce téléphone, mais ${coach} ne reçoit rien d'ici. Envoie-lui ce message toi-même${NB}: tu choisis ${coach} dans tes contacts.`,
+      lead: `Ta séance a changé de jour sur ce téléphone, mais ${coach} ne reçoit rien d'ici. ${sendItSelf(w, coach)}`,
       back: { from: m.from, to, name: m.name },
     });
   };

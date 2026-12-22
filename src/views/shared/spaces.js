@@ -8,6 +8,7 @@ import { idbGet, idbKeys, idbSet, idbReadWorld, isUnavailable } from "../../lib/
 import { DEMO_SEED, DEFAULT_TZ, LS_PREFIX, VERSION } from "../../config.js";
 import { dayKey, fmtLong } from "../../lib/dates.js";
 import { clean } from "../../lib/format.js";
+import { cleanPhone } from "../../lib/phone.js";
 import { useNav } from "../../lib/nav.js";
 import { simulate } from "../../demo/simulate.js";
 import { applyAccent, isHex } from "../../ui/theme.js";
@@ -18,7 +19,7 @@ import { WorldSync } from "./world-sync.js";
 import { coachOnDevice as onDevice } from "../../engine/reach.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
-/** @typedef {{ firstName: string, lastName: string, color: string }} DemoProfile */
+/** `phone` : son numéro, s'il l'a donné (jamais celui de Léa). @typedef {{ firstName: string, lastName: string, color: string, phone?: string }} DemoProfile */
 
 const PROFILE_KEY = `${LS_PREFIX}demo-profile`;
 const SOLO_ACCENT_KEY = `${LS_PREFIX}solo-accent`;
@@ -36,12 +37,13 @@ export function lastSpace() {
   try { const v = localStorage.getItem(LAST_SPACE_KEY) || ""; return SPACES.includes(v) ? v : ""; } catch { return ""; }
 }
 
-/** Nom et couleur choisis pour la démo (ou null : Léa Martin). @returns {DemoProfile|null} */
+/** Nom, couleur et numéro choisis pour la démo (ou null : Léa Martin). @returns {DemoProfile|null} */
 export function demoProfile() {
   try {
     const v = JSON.parse(localStorage.getItem(PROFILE_KEY) || "null");
     if (v && typeof v === "object" && typeof v.firstName === "string" && v.firstName.trim()) {
-      return { firstName: clean(v.firstName, 30), lastName: clean(v.lastName || "", 30), color: isHex(v.color) ? v.color : "" };
+      const phone = cleanPhone(v.phone);
+      return { firstName: clean(v.firstName, 30), lastName: clean(v.lastName || "", 30), color: isHex(v.color) ? v.color : "", ...(phone ? { phone } : {}) };
     }
   } catch { /* valeur illisible : on l'ignore */ }
   return null;
@@ -151,6 +153,12 @@ export class DemoBuildError extends Error {
   }
 }
 
+/** Le coach de la démo, pour `simulate` : nom, couleur et numéro du profil gardé (sans profil : Léa Martin). */
+export function coachOptions() {
+  const p = demoProfile();
+  return { coachName: p ? `${p.firstName} ${p.lastName}`.trim() : undefined, color: p?.color || undefined, coachPhone: p?.phone };
+}
+
 /**
  * Fabrique le monde d'une démo neuve et son empreinte de départ, sans rien écrire. Rejette avec `DemoBuildError`.
  * @param {number} now @param {typeof simulate} [build] fabrique du monde (un test en passe une qui échoue)
@@ -158,9 +166,7 @@ export class DemoBuildError extends Error {
  */
 export function buildDemo(now, build = simulate) {
   try {
-    const p = demoProfile();
-    const coachName = p ? `${p.firstName} ${p.lastName}`.trim() : undefined;
-    let w = build({ seed: DEMO_SEED, now, coachName, color: p?.color || undefined });
+    let w = build({ seed: DEMO_SEED, now, ...coachOptions() });
     if (!w.me?.clientId && w.clients.length) w = { ...w, me: { clientId: (w.clients.find(c => /julie/i.test(c.firstName)) || w.clients[0]).id } };
     // Le monde tel que le store le gardera (réparé), et son empreinte AVANT qu'on puisse y toucher.
     const world = repair({ ...w, appVersion: VERSION }, "demo");

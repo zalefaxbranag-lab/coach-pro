@@ -15,7 +15,7 @@ import { Button, Segmented, ProgressBar, Notice } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { haptic } from "../../lib/haptics.js";
-import { demoProfile, makeDemo } from "./spaces.js";
+import { coachOptions, makeDemo } from "./spaces.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 
@@ -85,8 +85,7 @@ function baseFor(w) {
   if (liveBase && liveBase.createdAt === w.createdAt) return liveBase;
   // Page rechargée pendant le direct : la même graine au même instant redonne exactement la démo de départ.
   try {
-    const p = demoProfile();
-    const fresh = simulate({ seed: DEMO_SEED, now: w.createdAt, coachName: p ? `${p.firstName} ${p.lastName}`.trim() : undefined, color: p?.color || undefined });
+    const fresh = simulate({ seed: DEMO_SEED, now: w.createdAt, ...coachOptions() });
     return fresh && fresh.createdAt === w.createdAt ? fresh : null;
   } catch { return null; }
 }

@@ -4,6 +4,7 @@
    moteur) ; « {Prénom} a commencé : démarrer le suivi ». Fonctions pures (l'heure arrive en argument). */
 import * as E from "../../engine/index.js";
 import { clean, parseNum, plural } from "../../lib/format.js";
+import { cleanPhone } from "../../lib/phone.js";
 import { dayKey, tsAt } from "../../lib/dates.js";
 import { GOALS } from "../../domain/program.js";
 import { APP_NAME } from "../../config.js";
@@ -23,8 +24,9 @@ import { deNom } from "./queue-logic.js";
 /** @typedef {import("../../lib/types.js").Program} Program */
 /**
  * `welcome` : null tant que le coach n'a pas retouché le mot de bienvenue (il suit alors le prénom et le programme).
- * `place` : où l'élève s'entraîne (le programme de départ est adapté au matériel de la maison).
- * @typedef {{ firstName: string, lastName: string, goal: GoalType, level: Level, format: Format, formula: Formula,
+ * `place` : où l'élève s'entraîne (le programme de départ est adapté au matériel de la maison). `phone` : son numéro, tel
+ * que tapé (« » : pas noté) ; il va sur la fiche, jamais dans le lien.
+ * @typedef {{ firstName: string, lastName: string, phone: string, goal: GoalType, level: Level, format: Format, formula: Formula,
  *   price: number, sessions: number, templateId: string, nutrition: NutritionMode, welcome: string|null, place: EquipPreset }} InviteForm
  */
 
@@ -139,7 +141,7 @@ export const defaultNutrition = level => E.nutritionModeOf(/** @type {any} */ ({
 /** Formulaire de départ : niveau Essentiel (le coach monte d'un cran en un geste), repas selon le niveau, salle. @param {World} w @returns {InviteForm} */
 export function initialForm(w) {
   return {
-    firstName: "", lastName: "", goal: "remise_en_forme", level: "essentiel", format: "distance",
+    firstName: "", lastName: "", phone: "", goal: "remise_en_forme", level: "essentiel", format: "distance",
     formula: "mensuel", price: usualPrice(w, "mensuel"), sessions: usualSessions(w), templateId: suggestTemplate(w, "essentiel", "remise_en_forme"),
     nutrition: defaultNutrition("essentiel"), welcome: null, place: "salle",
   };
@@ -183,7 +185,7 @@ export function createInvite(w, f, id, now) {
   const first = clean(f.firstName, 40);
   const added = E.addClient(w, {
     id, firstName: first, lastName: clean(f.lastName, 60), level: f.level, goal: { type: f.goal, label: goalLabel(f.goal) },
-    format: f.format, templateId: f.templateId || undefined, nutrition: f.nutrition,
+    format: f.format, templateId: f.templateId || undefined, nutrition: f.nutrition, phone: cleanPhone(f.phone) || undefined,
   }, now);
   if (added === w) return w;
   const c = added.clients.find(x => x.id === id) || added.clients[added.clients.length - 1];

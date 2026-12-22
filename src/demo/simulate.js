@@ -8,6 +8,7 @@
  */
 import { rng, hash } from "../lib/rng.js";
 import { clean } from "../lib/format.js";
+import { cleanPhone, fictionalPhone } from "../lib/phone.js";
 import { DEFAULT_ACCENT } from "../config.js";
 import { getTemplate } from "../domain/templates.js";
 import { cloneForClient } from "../domain/program.js";
@@ -97,20 +98,27 @@ function startKg(ex, strength) {
 /* ================= Construction ================= */
 
 /**
- * Coach fictif : « Léa Martin » par défaut, ou le nom saisi (« Prénom Nom »).
- * @param {string} [coachName] @param {string} [color] @param {Partial<CoachRules>} [rules] @returns {Coach}
+ * Coach fictif : « Léa Martin » (et son numéro de fiction) par défaut, ou le nom saisi (« Prénom Nom ») et son numéro s'il
+ * est donné : un vrai coach n'a jamais le numéro de Léa.
+ * @param {string} [coachName] @param {string} [color] @param {Partial<CoachRules>} [rules] @param {string} [phone] @returns {Coach}
  */
-export function demoCoach(coachName, color, rules) {
+export function demoCoach(coachName, color, rules, phone) {
   const parts = typeof coachName === "string" ? clean(coachName, 100).split(/\s+/).filter(Boolean) : [];
   const firstName = parts.length ? clean(parts[0], 40) : "Léa";
   const lastName = parts.length ? clean(parts.slice(1).join(" "), 60) : "Martin";
   const r = normRules({ ...DEFAULT_RULES, ...(rules || {}) });
+  // Seule sa couleur a changé : c'est toujours Léa, et son numéro de démo reste.
+  const lea = !parts.length || (firstName === "Léa" && lastName === "Martin");
+  const tel = cleanPhone(phone) || (lea ? fictionalPhone(1) : null);
   return {
     id: "coach_demo", firstName: firstName || "Léa", lastName,
     brand: { color: typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color) ? color : DEFAULT_ACCENT },
-    word: "élève", rules: r,
+    word: "élève", rules: r, ...(tel ? { phone: tel } : {}),
   };
 }
+
+/** Élèves de la démo dont le coach n'a pas encore noté le numéro (l'app le propose). */
+const NO_PHONE = new Set(["lucas", "paul"]);
 
 /** @param {Persona} p @param {string} today @param {string} since @param {string} tz @param {string} programId @returns {Client} */
 function makeClient(p, today, since, tz, programId) {
@@ -133,6 +141,8 @@ function makeClient(p, today, since, tz, programId) {
   if (p.billing.formula === "forfait") { c.billing.sessionsTotal = p.billing.total || 10; c.billing.sessionsUsed = 0; }
   if (p.habits && p.habits.length) c.habits = [...p.habits];
   if (p.cycle) c.cycle = { ...p.cycle };
+  const nth = PERSONAS.indexOf(p);
+  if (nth >= 0 && !NO_PHONE.has(p.id)) c.phone = fictionalPhone(1200 + nth * 37);
   if (p.nutrition) c.nutrition = p.nutrition;
   if (p.targets) c.targets = { ...p.targets };
   // Hybride : jours des séances faites avec le coach (pas de décalage automatique ces jours-là).
@@ -827,7 +837,7 @@ function settle(world, now) {
 
 /**
  * Monde de démo complet pour `now`.
- * @param {{seed?:number, now:number, coachName?:string, color?:string}} opts
+ * @param {{seed?:number, now:number, coachName?:string, color?:string, coachPhone?:string}} opts
  * @returns {World}
  */
 export function simulate(opts) {
@@ -837,7 +847,7 @@ export function simulate(opts) {
   const today = todayOf(/** @type {any} */ ({ timezone: tz }), now);
   // Léa répond « sous 24 h en semaine ».
   /** @type {Coach} */
-  const coach = { ...demoCoach(opts && opts.coachName, opts && opts.color), replyDelay: "sous 24 h en semaine" };
+  const coach = { ...demoCoach(opts && opts.coachName, opts && opts.color, undefined, opts && opts.coachPhone), replyDelay: "sous 24 h en semaine" };
   /** @type {Ctx} */
   const ctx = { seed, now, today, tz, coach, own: coachPrograms(today, tz) };
   const worlds = PERSONAS.map(p => liveClient(p, ctx));

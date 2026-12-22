@@ -30,8 +30,10 @@ export function Legal() {
         <li>Pour un bilan ou un brouillon de message, le copilote du coach envoie : les prénoms, l'objectif, les chiffres que
           l'élève partage avec son coach (séances, records, forme, poids s'il le partage, et seulement « une gêne
           signalée », sans zone ni date), ses réponses au bilan et vos derniers messages, tels qu'ils sont écrits.
-          Jamais : le nom de famille, l'âge, le questionnaire santé, le cycle, les photos, les alertes, les notes privées
-          du coach ni les paiements.</li>
+          Jamais : le nom de famille, le numéro de téléphone noté sur la fiche, l'âge, le questionnaire santé, le cycle, les
+          photos, les alertes, les notes privées du coach ni les paiements.</li>
+        <li>Les numéros de téléphone notés dans l'app servent à ouvrir l'appel, le SMS ou la conversation WhatsApp, quand tu
+          touches le bouton. Celui du coach, s'il l'a noté dans son profil, est dans le lien de ses invitations.</li>
         <li>Quand l'analyse se fait sur ton téléphone, l'app l'indique (« Analysé sur ton téléphone. ») : rien ne part.</li>
         <li>Le questionnaire santé, le cycle et les photos restent sur l'appareil. En mode élève, c'est toi qui choisis ce
           que ton coach peut voir ; ce que tu partages peut être résumé par le copilote de ton coach, quand il le

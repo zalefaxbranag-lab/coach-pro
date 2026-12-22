@@ -10,7 +10,7 @@ import { clientOf, daysOf, deNom, sessionsUnseen, shownName, studentAway } from 
 import { Button } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
-import { outsideLinks } from "../shared/outside-links.js";
+import { linksTo } from "../shared/outside-links.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -69,11 +69,11 @@ export function groupWords(w, ids, word, words) {
 
 /**
  * Sous le fil d'un élève dont l'app est sur un autre téléphone : rien ne part d'ici, et le dernier message du coach se
- * transmet d'un geste. @param {{ first: string, text: string }} props `text` : dernier message écrit, "" sinon
+ * transmet d'un geste, à son numéro s'il est noté. @param {{ w: World, client: Client, first: string, text: string }} props `text` : dernier message écrit, "" sinon
  */
-export function AwayBox({ first, text }) {
+export function AwayBox({ w, client, first, text }) {
   const toast = useToast();
-  const clean = text.trim(), links = outsideLinks(clean);
+  const clean = text.trim(), links = linksTo(w, client, clean);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(clean);

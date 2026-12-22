@@ -2,7 +2,8 @@
 /* Lien d'invitation de la démo, sans serveur. Le lien (et son QR code) porte le prénom de l'élève (facultatif), son
    niveau, son objectif, le programme de départ (ou « aucun pour l'instant »), son lieu d'entraînement (salle, maison
    avec haltères, sans matériel), le suivi des repas, le mot de bienvenue du coach, l'identité du coach (nom, couleur,
-   mot pour ses élèves) et le code de l'invitation. Aucune donnée de santé ni de contact.
+   mot pour ses élèves, son numéro s'il l'a noté dans son profil) et le code de l'invitation. Aucune donnée de santé, et
+   jamais le numéro de l'élève.
 
    Format 2 (court) : `#/rejoindre?v=2&c=Léa&n=Martin&p=Lucas&j=K7M2QP…`, une lettre par clé, valeurs par défaut
    omises. Le format 1 (`#/rejoindre?i=` + JSON en base64) reste lu : les liens déjà envoyés marchent toujours.
@@ -25,6 +26,7 @@ import { idbGet } from "../../lib/idb.js";
 import { clean, cleanText } from "../../lib/format.js";
 import { phoneTz } from "../../lib/dates.js";
 import { deNom } from "../../lib/elision.js";
+import { cleanPhone, ownPhone } from "../../lib/phone.js";
 import { isHex } from "../../ui/theme.js";
 import { DEFAULT_ACCENT, DEMO_SEED, VERSION } from "../../config.js";
 import { simulate } from "../../demo/simulate.js";
@@ -48,7 +50,8 @@ import { Icon } from "../../ui/icons.js";
  * `welcome` absent : mot de bienvenue par défaut ; « » : aucun mot. `code` : code de l'invitation (clé `j` du format 2,
  * dernier champ du format 1), absent des liens qui n'en portent pas. `templateId` : « » pour le programme par défaut du
  * niveau, `NO_TEMPLATE` pour aucun programme (le coach le prépare). `place` : lieu d'entraînement, absent pour la salle.
- * @typedef {{ coach: { firstName: string, lastName: string, color: string, word: CoachWord },
+ * `coach.phone` : son numéro, avec l'indicatif (l'élève peut être dans un autre pays), absent s'il ne l'a pas noté.
+ * @typedef {{ coach: { firstName: string, lastName: string, color: string, word: CoachWord, phone?: string },
  *   student: { firstName: string, level: Level, goal: GoalType, templateId: string, nutrition?: NutritionMode, place?: EquipPreset },
  *   code?: string, welcome?: string }} Invite
  */
@@ -201,6 +204,8 @@ export function inviteLink(inv, href) {
   if (last) kv.push(["n", last]);
   if (isHex(c.color) && c.color.toUpperCase() !== DEFAULT_ACCENT.toUpperCase()) kv.push(["k", c.color.slice(1).toUpperCase()]);
   if (WORD_CODE[c.word]) kv.push(["m", WORD_CODE[c.word]]);
+  const tel = ownPhone(c);
+  if (tel) kv.push(["a", tel]);
   if (first) kv.push(["p", first]);
   if (LEVEL_CODE[level]) kv.push(["l", LEVEL_CODE[level]]);
   if (GOAL_CODE[s.goal]) kv.push(["o", GOAL_CODE[s.goal]]);
@@ -239,11 +244,13 @@ export function decodeInvite(params) {
   const code = cleanCode(get("j"));
   const templateId = templateFromCode(get("t"));
   const place = /** @type {EquipPreset} */ (fromCode(PLACE_CODE, get("q"), "salle"));
+  const phone = cleanPhone(get("a"));
   return {
     coach: {
       firstName: coachFirst, lastName: clean(get("n"), 30),
       color: color && /^[0-9A-Fa-f]{6}$/.test(color) ? `#${color.toUpperCase()}` : DEFAULT_ACCENT,
       word: /** @type {CoachWord} */ (fromCode(WORD_CODE, get("m"), "élève")),
+      ...(phone ? { phone } : {}),
     },
     student: {
       firstName: studentFirst,
@@ -288,7 +295,7 @@ function decodeV1(raw) {
 export function inviteWorld(inv, now, tz) {
   const c = inv.coach, s = inv.student;
   let w = simulate({ seed: DEMO_SEED, now, coachName: `${c.firstName} ${c.lastName}`.trim(), color: c.color || undefined });
-  w = E.setCoach(w, { word: c.word }, now);
+  w = E.setCoach(w, { word: c.word, phone: c.phone || null }, now);
   const id = inviteId(inv);
   const label = GOALS.find(g => g.id === s.goal)?.label || "";
   const level = LEVELS.includes(s.level) ? s.level : "complet";
@@ -318,7 +325,7 @@ export async function openInvite(inv, now = Date.now()) {
   if (!w) return false;
   // L'espace ouvert d'abord : s'il garde des changements non écrits (stockage plein), rien n'est touché ici.
   await store.leaveFor("demo");
-  saveDemoProfile({ firstName: c.firstName, lastName: c.lastName, color: c.color });
+  saveDemoProfile({ firstName: c.firstName, lastName: c.lastName, color: c.color, ...(c.phone ? { phone: c.phone } : {}) });
   await clearBlobs("demo");
   await store.init({ ...w, appVersion: VERSION });
   // Invitation neuve : l'accueil repart de zéro (un brouillon d'avant, même pour ce lien, appartenait à l'app effacée).
@@ -383,7 +390,7 @@ export function inviteOf(w) {
   const welcome = storedWelcome(c);
   /** @type {Invite} */
   const base = {
-    coach: { firstName: clean(coach.firstName, 30), lastName: clean(coach.lastName, 30), color: isHex(coach.brand && coach.brand.color) ? coach.brand.color : DEFAULT_ACCENT, word: WORDS.includes(coach.word) ? coach.word : "élève" },
+    coach: { firstName: clean(coach.firstName, 30), lastName: clean(coach.lastName, 30), color: isHex(coach.brand && coach.brand.color) ? coach.brand.color : DEFAULT_ACCENT, word: WORDS.includes(coach.word) ? coach.word : "élève", ...(ownPhone(coach) ? { phone: /** @type {string} */ (ownPhone(coach)) } : {}) },
     student: {
       firstName: clean(c.provisionalName ? "" : c.firstName, 30),
       level: LEVELS.includes(c.level) ? c.level : "complet",

@@ -1,6 +1,6 @@
 // @ts-check
 /* Fiche élève : « Modifier la fiche » (C17). Une feuille courte, enregistrée d'un geste et annulable : prénom, nom, format
-   (à distance, présentiel, hybride et ses jours), suivi dans l'app, objectif. Sous chaque choix, ce qu'il change, en mots
+   (à distance, présentiel, hybride et ses jours), téléphone, suivi dans l'app, objectif. Sous chaque choix, ce qu'il change, en mots
    simples ; en bas, ce que l'enregistrement fera vraiment (programme, cible, fil, lien d'invitation), d'après le moteur :
    la commande est jouée à blanc sur le monde du moment, la feuille ne promet donc rien d'autre. */
 import { html, useMemo, useState } from "../../lib/html.js";
@@ -8,6 +8,8 @@ import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { cap, clean, joinFr, kg as fmtKg, num } from "../../lib/format.js";
 import { tonMot } from "../../lib/elision.js";
+import { cleanPhone, phoneOf, phoneOk, showPhone } from "../../lib/phone.js";
+import { PHONE_ERROR, PhoneField } from "../shared/phone-field.js";
 import { dayName } from "../../lib/dates.js";
 import * as E from "../../engine/index.js";
 import { GOALS } from "../../domain/program.js";
@@ -26,7 +28,7 @@ import { TAP_GUARD_MS } from "./client-status.js";
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../lib/types.js").GoalType} GoalType */
 /** @typedef {'distance'|'presentiel'|'hybride'} Format */
-/** Ce que la feuille montre. @typedef {{ first: string, last: string, format: Format, days: number[], level: Client["level"], type: GoalType, phrase: string, kg: number|null }} FicheForm */
+/** Ce que la feuille montre. @typedef {{ first: string, last: string, phone: string, format: Format, days: number[], level: Client["level"], type: GoalType, phrase: string, kg: number|null }} FicheForm */
 
 /** Ce que devient une séance pas faite sans le coach, selon sa règle. @type {Record<string, string>} */
 const MISSED = { decaler: "est décalée", sauter: "est sautée", rattraper_weekend: "peut se rattraper le week-end" };
@@ -43,7 +45,7 @@ const goalLabelOf = type => (GOALS.find(g => g.id === type) || { label: "" }).la
 
 /** La fiche telle qu'elle est. Prénom provisoire (« Nouvel élève ») : champ vide, à remplir. @param {Client} c @returns {FicheForm} */
 export const ficheForm = c => ({
-  first: c.provisionalName ? "" : c.firstName || "", last: c.lastName || "", format: c.format || "distance",
+  first: c.provisionalName ? "" : c.firstName || "", last: c.lastName || "", phone: showPhone(phoneOf(c)), format: c.format || "distance",
   days: Array.isArray(c.coachDays) ? c.coachDays : [], level: c.level || "essentiel",
   type: (c.goal && c.goal.type) || "remise_en_forme", phrase: (c.goal && c.goal.label) || "", kg: c.goal && typeof c.goal.targetKg === "number" ? c.goal.targetKg : null,
 });
@@ -63,11 +65,12 @@ export function startKg(w, c, now) {
 
 /** Ce qui change vraiment, prêt pour `E.updateClient` ; null : rien à enregistrer. @param {Client} c @param {FicheForm} f */
 export function fichePatch(c, f) {
-  const was = ficheForm(c), kg = goalKg(f), first = clean(f.first, 40), last = clean(f.last, 60), phrase = clean(f.phrase, 120) || goalLabelOf(f.type);
+  const was = ficheForm(c), kg = goalKg(f), first = clean(f.first, 40), last = clean(f.last, 60), phone = cleanPhone(f.phone), phrase = clean(f.phrase, 120) || goalLabelOf(f.type);
   /** @type {any} */
   const p = {};
   if (first && (first !== c.firstName || c.provisionalName)) p.firstName = first;
   if (last !== was.last) p.lastName = last;
+  if (phone !== phoneOf(c)) p.phone = phone;
   if (f.format !== was.format) p.format = f.format;
   if (f.format === "hybride" && f.days.join() !== was.days.join()) p.coachDays = f.days.length ? f.days : null;
   if (f.level !== was.level) p.level = f.level;
@@ -80,6 +83,7 @@ export function ficheErrors(c, f) {
   const min = E.minTargetKg(c), kg = goalKg(f), low = kg !== null && kg < min && kg !== (c.goal && c.goal.targetKg);
   return {
     first: clean(f.first, 40) || c.provisionalName ? "" : "Écris son prénom.",
+    phone: phoneOk(f.phone) ? "" : PHONE_ERROR,
     days: f.format === "hybride" && !f.days.length && c.format !== "hybride" ? "Choisis au moins un jour avec toi." : "",
     // Poids pas partagé : le repère, qui vient de sa taille, ne se dit pas.
     kg: !low ? "" : c.consent && c.consent.corps === false ? "Ce poids visé est trop bas : choisis plus haut, ou laisse vide."
@@ -159,6 +163,8 @@ export function EditSheet({ w: live, client: c0, now, waiting, onClose }) {
   const w = kept ? kept.w : live, client = kept ? kept.c : c0, closing = !!kept;
   const [f, setF] = useState(() => ficheForm(client));
   const [typed, setTyped] = useState(false);
+  // « Enregistrer » touché avec une faute : elle s'affiche (jamais un bouton gris sans raison), et la feuille y va.
+  const [tried, setTried] = useState(false);
   const set = (/** @type {Partial<FicheForm>} */ p) => { if (!closing) setF(x => ({ ...x, ...p })); };
   const first = clean(f.first, 40) || (!client.provisionalName && client.firstName) || tonMot(w), start = ficheForm(client);
   const patch = fichePatch(client, f), err = ficheErrors(client, f), bad = Object.values(err).some(Boolean);
@@ -179,7 +185,14 @@ export function EditSheet({ w: live, client: c0, now, waiting, onClose }) {
     onClose();
   };
   const save = () => {
-    if (!patch || bad || closing) return;
+    if (closing) return;
+    if (bad) {
+      haptic("warn");
+      setTried(true);
+      setTimeout(() => { const e = document.querySelector(".ca-edit .error"); if (e) e.scrollIntoView({ block: "center", behavior: "smooth" }); }, 50);
+      return;
+    }
+    if (!patch) return;
     const t = Date.now(), resend = waiting && !!(patch.firstName || patch.level || patch.goal);
     const token = store.update(`Fiche ${deNom(first)} modifiée`, x => { const c = E.clientOf(x, client.id); return c ? saveFiche(x, c, patch, t) : x; });
     if (!token) { toast("Rien n'a changé.", { tone: "danger" }); return; }
@@ -192,14 +205,15 @@ export function EditSheet({ w: live, client: c0, now, waiting, onClose }) {
   };
   const daysOn = f.days;
   return html`<${Sheet} open=${true} onClose=${leave} title="Modifier la fiche"
-      footer=${html`<${Button} kind="secondary" disabled=${closing} onClick=${onClose}>Annuler<//><${Button} kind="primary" icon="check" disabled=${closing || !patch || bad} onClick=${save}>Enregistrer<//>`}>
+      footer=${html`<${Button} kind="secondary" disabled=${closing} onClick=${onClose}>Annuler<//><${Button} kind="primary" icon="check" disabled=${closing || (!patch && !bad)} onClick=${save}>Enregistrer<//>`}>
     <div class="stack ca-scope ca-edit" style="--gap:18px">
       <div class="ca-edit-names">
-        <${Field} label="Prénom" error=${typed && err.first ? err.first : null} hint=${client.provisionalName ? `Pour l'instant : « ${client.firstName} ».` : null}>
+        <${Field} label="Prénom" error=${(typed || tried) && err.first ? err.first : null} hint=${client.provisionalName ? `Pour l'instant : « ${client.firstName} ».` : null}>
           <${Input} value=${f.first} onInput=${(/** @type {string} */ v) => set({ first: v })} onBlur=${() => setTyped(true)} maxLength=${40} label="Prénom" autoComplete="off" />
         <//>
         <${Field} label="Nom"><${Input} value=${f.last} onInput=${(/** @type {string} */ v) => set({ last: v })} maxLength=${60} label="Nom" autoComplete="off" /><//>
       </div>
+      <${PhoneField} value=${f.phone} strict=${tried} onInput=${(/** @type {string} */ v) => set({ phone: v })} hint="Pour l'appeler ou lui écrire d'un geste. Il reste sur cet appareil." />
       <div class="field"><span class="label">Format</span>
         <${Segmented} label="Format" value=${f.format} options=${FORMATS.map(x => ({ value: x.value, label: x.label }))} onChange=${(/** @type {Format} */ v) => set({ format: v })} />
         ${f.format === "hybride" && html`<div class="ca-days" role="group" aria-label="Jours avec toi">

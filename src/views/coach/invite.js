@@ -10,6 +10,7 @@ import { useNav } from "../../lib/nav.js";
 import { store, useWorld } from "../../lib/store.js";
 import * as E from "../../engine/index.js";
 import { clean, eur, plural } from "../../lib/format.js";
+import { ownPhone, phoneOk } from "../../lib/phone.js";
 import { APP_NAME } from "../../config.js";
 import { haptic } from "../../lib/haptics.js";
 import { GOALS, programSummary } from "../../domain/program.js";
@@ -24,6 +25,7 @@ import { WELCOME_MAX, defaultWelcome } from "../shared/invite-link.js";
 import { InviteShare } from "./invite-share.js";
 import { nb } from "./activity-data.js";
 import { countRule } from "./money-words.js";
+import { PhoneField } from "../shared/phone-field.js";
 
 /** @typedef {import("./invite-data.js").InviteForm} InviteForm */
 /** @typedef {import("../../lib/types.js").Coach} Coach */
@@ -74,6 +76,7 @@ function InviteForm({ base }) {
   /** Texte affiché dans le champ, tel que tapé (jamais rogné pendant la saisie). */
   const welcomeRaw = f.welcome === null ? defaultWelcome(first, !!f.templateId) : f.welcome;
   const priceOk = parsePrice(priceRaw) !== null;
+  const [tried, setTried] = useState(false);
   /** @param {string} v */
   const onPrice = v => { setPriceRaw(v); const n = parsePrice(v); if (n !== null) set({ price: n }); };
   const tplHint = tpl
@@ -85,6 +88,7 @@ function InviteForm({ base }) {
 
   const create = () => {
     if (!priceOk) { setMore(true); toast("Indique un prix, par exemple 120 ou 59,90.", { tone: "danger" }); return; }
+    if (!phoneOk(f.phone)) { setTried(true); toast("Vérifie son numéro de téléphone, ou efface-le.", { tone: "danger" }); return; }
     const now = Date.now();
     const id = newClientId(first, now);
     const form = { ...f };
@@ -113,6 +117,7 @@ function InviteForm({ base }) {
                 <${Input} id="cc-inv-first" value=${f.firstName} onInput=${v => set({ firstName: v })} maxLength=${40}
                   placeholder=${`Prénom de ton ${word} (facultatif)`} autoComplete="off" enterKeyHint="done" />
               <//>
+              <${PhoneField} value=${f.phone} onInput=${v => set({ phone: v })} strict=${tried} hint="L'invitation s'ouvre dans la bonne conversation. Son numéro n'est pas dans le lien." />
               <div class="field">
                 <span class="label" id="cc-inv-goal">Objectif</span>
                 <div class="cc-wrap-chips" role="group" aria-labelledby="cc-inv-goal">
@@ -241,6 +246,6 @@ function InvitePreview({ coach, first, f, tplName, welcome, word }) {
       <span class="xs muted">Son premier message${coach ? `, ${E.deNom(coach.firstName)}` : ""}</span>
       <p class="cc-inv-bubble small">${welcome}</p>
     </div>`}
-    <p class="xs muted cc-inv-preview-note">Le lien contient seulement son prénom, son niveau, son objectif, son programme de départ, son lieu d'entraînement, le suivi des repas, ton mot de bienvenue, ton nom et tes couleurs. Pas de prix, rien de santé.</p>
+    <p class="xs muted cc-inv-preview-note">Le lien contient seulement son prénom, son niveau, son objectif, son programme de départ, son lieu d'entraînement, le suivi des repas, ton mot de bienvenue, ton nom${ownPhone(coach) ? ", ton numéro" : ""} et tes couleurs. Pas de prix, rien de santé.</p>
   </div>`;
 }

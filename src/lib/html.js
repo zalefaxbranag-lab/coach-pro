@@ -9,19 +9,22 @@ export const html = htm.bind(h);
 
 /** Unités collées au nombre qui les précède (« 72,5 kg », « 85 % », « 18 h 05 », « 45 min »). */
 const UNIT = "(?:kg|g|km|m|cm|h|min|s|kcal|%|€)(?![\\p{L}\\d])";
-const TYPO = new RegExp(` [!?;:»]|« |(?:^|\\d) ${UNIT}`, "u");
+/** Mois collé à son jour (« 14 déc. », « 1er janvier »). */
+const MONTH = "(?:(?:janv|févr|avr|juil|sept|oct|nov|déc)\\.|(?:janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre)(?!\\p{L}))";
+const TYPO = new RegExp(` [!?;:»]|« |(?:^|\\d) ${UNIT}|(?:\\d|1er) ${MONTH}`, "u");
 const UNIT_GAP = new RegExp(`(^|\\d) (?=${UNIT})`, "gu");
+const DATE_GAP = new RegExp(`(\\d|1er) (?=${MONTH})`, "gu");
 /**
  * Typographie française : espace insécable avant « ! ? ; : » » et après « « », et entre un nombre et son unité
- * (« 72,5 kg », « 85 % », « 18 h 05 »), pour qu'aucun signe ni aucune unité ne commence une ligne (Safari et Chrome
- * coupent à toute espace normale). Un texte qui commence par « kg » ou « % » suit un nombre rendu à part
+ * (« 72,5 kg », « 85 % », « 18 h 05 »), un jour et son mois (« 14 déc. »), pour qu'aucun signe, aucune unité, aucun mois
+ * ne commence une ligne (Safari et Chrome coupent à toute espace normale). Un texte qui commence par « kg » ou « % » suit un nombre rendu à part
  * (`${n} kg`) : son espace de tête devient insécable aussi. Sans effet sur un texte déjà correct.
  * @param {string} s
  */
 export function frTypo(s) {
   if (!TYPO.test(s)) return s;
   return s.replace(/ (?=[!?;:»])/g, "\u00a0").replace(/« /g, "«\u00a0")
-    .replace(UNIT_GAP, "$1\u00a0").replace(/(\d\u00a0h) (?=\d\d(?!\d))/g, "$1\u00a0");
+    .replace(UNIT_GAP, "$1\u00a0").replace(/(\d\u00a0h) (?=\d\d(?!\d))/g, "$1\u00a0").replace(DATE_GAP, "$1\u00a0");
 }
 // Appliquée à tout texte affiché (textes du moteur, messages tapés, modèles). Dans un champ : `TextArea` s'en charge, sans
 // toucher à ce qui se tape.

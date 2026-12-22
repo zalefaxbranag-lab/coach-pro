@@ -18,7 +18,9 @@ import { ThreadList } from "./client-thread.js";
 import { useReply, sendForCard, CardContext, undoSend, aiForCard, sentToast } from "./queue-reply.js";
 import { stateOf, fullName, firstNameOf } from "./queue-data.js";
 import { cardMeta, visibleActions, isWriting, intentOf, LEVEL_LABEL, withoutLabel, asSeenBy, detailWithout, progressText, withProgress, sameText, keepUnits, deNom, sessionsIn } from "./queue-logic.js";
-import { decisionsOfCard, openPath } from "./queue-card.js";
+import { decisionsOfCard, openPath, toCall } from "./queue-card.js";
+import { CallButton } from "../shared/call.js";
+import { phoneOf } from "../../lib/phone.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Card} Card */
@@ -150,7 +152,8 @@ export function QueueContext({ w, card, now, base, onAction }) {
       <div class="ca-thread-mini"><${ThreadList} w=${w} client=${c} now=${now} limit=${5} /></div>
     </div>`}
     ${writer && html`<${InlineReply} key=${`${card.id}:${writer.id}`} w=${w} card=${card} actionId=${writer.id} now=${now} first=${first} />`}
-    ${others.length > 0 && html`<div class="ca-acts">
+    ${(others.length > 0 || (toCall(card) && !!phoneOf(c))) && html`<div class="ca-acts">
+      ${toCall(card) && html`<${CallButton} person=${c} name=${first} class="ca-act" />`}
       ${others.map(a => html`<button type="button" key=${a.id} class=${`btn ${a.primary ? "primary" : a.id === "plus_tard" ? "ghost" : "secondary"} ca-act`}
         onClick=${() => onAction(card, a)}>${a.label}</button>`)}
     </div>`}

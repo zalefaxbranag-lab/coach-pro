@@ -10,12 +10,15 @@ import { scrollInto } from "../../lib/scroll.js";
 import { fmtAgo, fmtLong, isKey, dayKey, addDays } from "../../lib/dates.js";
 import { cap } from "../../lib/format.js";
 import { tonMot } from "../../lib/elision.js";
+import { isFictional, phoneOf, showPhone, telHref } from "../../lib/phone.js";
 import { clientOf, coachViewed, markSeen, setClientStatus, sessionInProgress, coachCycleView, programFor, daysOf, todayOf, programProgress, withCoachSince, studentAway, unnotedOpen } from "../../engine/index.js";
 import { farAway, willRead } from "./away.js";
 import { TopBar, IconButton, Avatar, Badge, Status, Notice, Button, Empty, Tabs, LinkButton } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
+import { CallIcon } from "../shared/call.js";
+import { linksTo } from "../shared/outside-links.js";
 import { useClock, stateOf, useWide, fullName } from "./queue-data.js";
 import { LEVEL_LABEL, FORMAT_LABEL, monthYear, withoutLabel, detailWithout, FICHE_TABS, ficheTab, progressText, withProgress, extraTags, keepUnits, deNom, queNom, openQuestion } from "./queue-logic.js";
 import { TodaySection, WeekSection, LogSessionSheet, lastUnnoted } from "./client-today.js";
@@ -209,7 +212,7 @@ function Fiche({ w, client, now, base }) {
   // Nom provisoire (K11, « Nouvel élève ») : jamais repris dans une phrase ni dans un message.
   const provisional = !!client.provisionalName;
   const who = provisional ? tonMot(w) : first;
-  const wa = `https://wa.me/?text=${encodeURIComponent(provisional ? "Bonjour, " : `Bonjour ${first}, `)}`;
+  const tel = phoneOf(client), links = linksTo(w, client, provisional ? "Bonjour, " : `Bonjour ${first}, `);
 
   /** @type {Record<string, () => any>} */
   const bodies = {
@@ -247,7 +250,7 @@ function Fiche({ w, client, now, base }) {
 
   return [html`<div class=${`scroll ca-scope ca-fiche${barName ? " ca-bar-name" : ""}`} ref=${rootRef} key="fiche">
     <${TopBar} title=${name} fallback=${`${base}/eleves`}
-      right=${html`<${IconButton} icon="message-circle" label=${`Écrire à ${first}`} onClick=${write} />
+      right=${html`<${CallIcon} person=${client} name=${who} /><${IconButton} icon="message-circle" label=${`Écrire à ${first}`} onClick=${write} />
         <${IconButton} icon="ellipsis" label="Plus d'actions" onClick=${() => { haptic("tap"); setMenu(true); }} />`} />
     <div class="page wide">
       <header class="ca-fhead">
@@ -302,8 +305,21 @@ function Fiche({ w, client, now, base }) {
   </div>`,
   menu && html`<div key="menu" class="ca-scope"><${Sheet} open=${true} onClose=${() => setMenu(false)} title=${first}>
     <div class="list plain ca-menu ca-scope">
+      ${tel ? html`<div class="ca-menu-call">
+          <p class="small muted tnum">${showPhone(tel)}</p>
+          <div class="ca-call">
+            <a class="ca-call-b" href=${telHref(tel)} onClick=${() => haptic("tap")} aria-label=${`Appeler ${who}`}><${Icon} name="phone" /><span>Appeler</span></a>
+            <a class="ca-call-b" href=${links.sms} onClick=${() => haptic("tap")} aria-label=${`Écrire un SMS à ${who}`}><${Icon} name="message-square-text" /><span>SMS</span></a>
+            <a class="ca-call-b" href=${links.whatsapp} target="_blank" rel="noopener noreferrer" onClick=${() => haptic("tap")} aria-label=${`Continuer sur WhatsApp avec ${who} (nouvel onglet)`}><${Icon} name="message-circle" /><span>WhatsApp</span></a>
+          </div>
+          ${isFictional(tel) && html`<p class="xs muted">Numéro fictif de la démo : WhatsApp s'ouvre sans lui.</p>`}
+        </div>`
+      : html`<div class="ca-menu-call">
+          <${Button} kind="soft" icon="phone" block onClick=${openEdit}>Ajouter son numéro<//>
+          <p class="xs muted">Pour l'appeler ou lui écrire d'un geste.</p>
+        </div>`}
       <button type="button" class="row" onClick=${openEdit}><span class="tile" aria-hidden="true"><${Icon} name="user" /></span>
-        <span class="grow stack" style="--gap:2px"><span class="title">Modifier la fiche</span><span class="subline">Nom, format, suivi dans l'app, objectif.</span></span></button>
+        <span class="grow stack" style="--gap:2px"><span class="title">Modifier la fiche</span><span class="subline">Nom, téléphone, format, suivi dans l'app, objectif.</span></span></button>
       ${(canLogLate || left.length > 0) && html`<button type="button" class="row" onClick=${openLog}><span class="tile" aria-hidden="true"><${Icon} name="users" /></span>
         <span class="grow stack" style="--gap:2px"><span class="title">Séance faite avec moi</span><span class="subline">Aujourd'hui, ou une séance oubliée des deux dernières semaines.</span></span></button>`}
       ${client.invite && html`<button type="button" class="row" onClick=${invite}><span class="tile" aria-hidden="true"><${Icon} name="share-2" /></span>
@@ -319,8 +335,8 @@ function Fiche({ w, client, now, base }) {
         <span class="grow stack" style="--gap:2px"><span class="title">Terminer le suivi</span><span class="subline">${waiting ? "Pour une invitation qui n'a plus lieu d'être. Annulable juste après." : "Tu confirmes d'abord, avec un dernier message à relire. Son historique reste consultable."}</span></span></button>`}
       ${!waiting && html`<button type="button" class="row" onClick=${dossier}><span class="tile neutral" aria-hidden="true"><${Icon} name="file-text" /></span>
         <span class="grow stack" style="--gap:2px"><span class="title">Exporter son dossier</span><span class="subline">Un fichier texte lisible : séances, bilans, messages, paiements (sans tes notes privées).</span></span></button>`}
-      <div class="ca-menu-link"><${LinkButton} href=${wa} kind="secondary" block=${true} icon="external-link" label=${`Continuer sur WhatsApp avec ${who} (nouvel onglet)`}>Continuer sur WhatsApp<//></div>
-      <p class="xs muted ca-menu-note">WhatsApp s'ouvre sans numéro : choisis ${who} dans tes contacts.</p>
+      ${!tel && html`<div class="ca-menu-link"><${LinkButton} href=${links.whatsapp} kind="secondary" block=${true} icon="external-link" label=${`Continuer sur WhatsApp avec ${who} (nouvel onglet)`}>Continuer sur WhatsApp<//></div>
+      <p class="xs muted ca-menu-note">WhatsApp s'ouvre sans numéro : choisis ${who} dans tes contacts.</p>`}
     </div>
   <//></div>`,
   logOpen && html`<div key="log" class="ca-scope"><${LogSessionSheet} w=${w} clientId=${id} date=${logDay || undefined} now=${now} onClose=${() => setLogOpen(false)} onWrite=${() => { setLogOpen(false); write(); }} /></div>`,

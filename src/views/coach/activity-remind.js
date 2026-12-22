@@ -17,7 +17,7 @@ import { useToast } from "../../ui/screen.js";
 import { nb, daysLate, forfaitOf } from "./activity-data.js";
 import { endDot } from "./queue-logic.js";
 import { keptHere, willRead } from "./away.js";
-import { outsideLinks } from "../shared/outside-links.js";
+import { linksTo, outsideLinks } from "../shared/outside-links.js";
 
 /** « 8 déc. », « 1er déc. » @param {string} key */
 const dm = key => fmtDM(key).replace(/^1 /, "1er ");
@@ -134,7 +134,7 @@ export function markRemindedOutside(w, t, now) {
   return ids.reduce((/** @type {World} */ x, /** @type {string} */ id) => E.cardDone(x, { cardId: id, how: "rappel", level: card.follow && card.follow.level }, now), w);
 }
 
-/** Liens WhatsApp et SMS avec le message (le coach choisit le contact) : partagés avec l'élève (« Prévenir {coach} »). */
+/** Liens WhatsApp et SMS avec le message : partagés avec l'élève (« Prévenir {coach} »). */
 export { outsideLinks };
 
 /** @param {{ target: RemindTarget|null, onClose: () => void }} props */
@@ -174,7 +174,7 @@ export function RemindSheet({ target, onClose }) {
     onClose();
     if (token) toast(`Relance ${E.deNom(who)} notée (${via}).`, { tone: "ok", undo: () => store.revert(token) });
   };
-  const links = outsideLinks(clean);
+  const links = linksTo(w, c, clean); // la conversation de l'élève si son numéro est noté, sinon le coach choisit le contact
   // Le monde peut changer pendant que la feuille est ouverte (direct de la démo) : l'élève doit toujours exister.
   const exists = w.clients.some(x => x.id === c.id);
   return html`<${Sheet} open=${true} onClose=${onClose} title=${title}

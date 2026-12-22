@@ -22,6 +22,7 @@ import { VoicePlayer, PhotoThumb } from "./thread-voice.js";
 import { Composer, seanceDe } from "./thread-composer.js";
 import { coachUnreached, notReceivedLine, sentLabel, reachText } from "./coach-reach.js";
 import { ReachSheet } from "./reach-sheet.js";
+import { CallIcon } from "../shared/call.js";
 
 /** @typedef {import("../../lib/types.js").Message} Message */
 /** @typedef {import("./thread-model.js").Row} Row */
@@ -255,10 +256,11 @@ function Thread({ base, me, coach, prefill }) {
         <${Avatar} person=${coach} size="m" />
         <div class="grow sb-chat-id">
           <h1 class="sb-chat-name clamp1">${`${coach.firstName} ${coach.lastName || ""}`.trim()}</h1>
-          <div class="sb-chat-sub clamp1">${unreached
+          <div class="sb-chat-sub clamp2">${unreached
             ? html`<${Icon} name="smartphone" /><span>Démo · rien ne part d'ici</span>`
             : delay ? html`<${Icon} name="clock" /><span>Répond ${delay}</span>` : `Ton coach${coach.proCard ? ` · ${coach.proCard}` : ""}`}</div>
         </div>
+        <${CallIcon} person=${coach} name=${coachName} />
         <${IconButton} icon="sparkles" kind="soft" label=${`L'assistant ${E.deNom(coachName)}`} onClick=${() => nav.go(`${base}/assistant`)} />
       </div>
     </header>

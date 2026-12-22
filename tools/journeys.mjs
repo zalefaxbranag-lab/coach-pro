@@ -8974,6 +8974,91 @@ J("C90", "coach", "Un message prêt se lit en entier avant de partir ; corrigé 
   });
 });
 
+J("C91", "coach", "Joindre la bonne personne d'un geste : « Appeler » sur l'alerte et sur la fiche ; son numéro se range une fois et ne part jamais dans le lien ; celui du coach arrive chez l'élève", { key: true, se: true }, async t => {
+  await t.enterCoach();
+  /** Adresse du premier lien visible de ce nom. */
+  const href = async (/** @type {any} */ u, /** @type {RegExp} */ name) => {
+    const l = u.page.getByRole("link", { name }).locator("visible=true").first();
+    await l.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check(`lien introuvable : ${name}`); });
+    return String(await l.getAttribute("href"));
+  };
+  const links = (/** @type {any} */ u, /** @type {RegExp} */ name) => u.page.getByRole("link", { name }).locator("visible=true").count();
+  await t.step("alerte de sécurité : « Appeler Nina » est à côté du bouton principal", async () => {
+    await t.see(/Nina a répondu « oui »/);
+    ok(/^tel:06399814\d\d$/.test(await href(t, /^Appeler Nina$/)), `appel : ${await href(t, /^Appeler Nina$/)}`);
+    await t.shot("alerte-appeler");
+  });
+  await t.step("fiche de Thomas : appeler d'en haut ; dans « ⋯ », son numéro et trois touches", async () => {
+    await t.openClient("Thomas");
+    ok((await href(t, /^Appeler Thomas$/)) === "tel:0639981348", "le téléphone du haut n'appelle pas Thomas");
+    await t.tap(/^Plus d'actions$/);
+    await t.see(/06 39 98 13 48/);
+    ok((await href(t, /SMS/)).startsWith("sms:0639981348?"), `SMS : ${await href(t, /SMS/)}`);
+    // Numéro de fiction : personne au bout, WhatsApp s'ouvre sans lui.
+    ok((await href(t, /WhatsApp/)).startsWith("https://wa.me/?text="), `WhatsApp : ${await href(t, /WhatsApp/)}`);
+    await t.see(/Numéro fictif de la démo/);
+    await t.shot("menu-joindre");
+    await t.page.keyboard.press("Escape");
+    await t.sheetClosed();
+  });
+  await t.step("Lucas n'a pas de numéro : « Ajouter son numéro » ; une faute est dite, rien n'est enregistré", async () => {
+    await t.openClient("Lucas");
+    ok((await links(t, /^Appeler Lucas$/)) === 0, "« Appeler Lucas » alors qu'aucun numéro n'est noté");
+    await t.tap(/^Plus d'actions$/);
+    await t.tap(/^Ajouter son numéro$/);
+    const s = await t.sheetOpen(/Modifier la fiche/);
+    await t.fill(/^Téléphone/, "06 12 34 56", s);
+    await t.tap(/^Enregistrer$/, s); // jamais un bouton gris sans raison
+    await t.see(/Vérifie ce numéro/);
+    await t.shot("numero-incomplet");
+    ok(!(await t.saved("demo", (/** @type {any} */ w) => (w.clients.find((/** @type {any} */ c) => c.id === "lucas") || {}).phone || "")), "un numéro incomplet a été enregistré");
+    await t.fill(/^Téléphone/, "06 12 34 56 78", s);
+    await t.tap(/^Enregistrer$/, s);
+    await t.sheetClosed();
+    ok((await href(t, /^Appeler Lucas$/)) === "tel:0612345678", "« Appeler Lucas » n'est pas apparu");
+    await t.tap(/^Plus d'actions$/);
+    ok((await href(t, /WhatsApp/)).startsWith("https://wa.me/33612345678?text="), `WhatsApp : ${await href(t, /WhatsApp/)}`);
+    await t.page.keyboard.press("Escape");
+    await t.sheetClosed();
+  });
+  await t.step("Moi : le coach note son propre numéro", async () => {
+    await t.go("#/coach/moi");
+    await t.tap(/^Modifier mon profil$/);
+    const s = await t.sheetOpen(/Mon profil/);
+    await t.fill(/^Téléphone/, "06 11 22 33 44", s);
+    await t.tap(/^Enregistrer$/, s);
+    await t.sheetClosed();
+    ok((await t.saved("demo", (/** @type {any} */ w) => w.coach.phone)) === "0611223344", "le numéro du coach n'est pas enregistré");
+  });
+  let link = "";
+  await t.step("invitation de Nadia : la conversation s'ouvre chez Nadia ; son numéro n'est pas dans le lien, celui du coach y est", async () => {
+    await t.go("#/coach/inviter");
+    await t.fill(/^Prénom/, "Nadia");
+    await t.fill(/^Téléphone/, "07 11 22 33 44");
+    await t.tap(/^Créer l'invitation$/);
+    await t.page.waitForFunction(() => /inviter\?eleve=/.test(location.hash), null, { timeout: 8000 }).catch(() => { throw new Check("l'écran de partage ne s'ouvre pas"); });
+    const wa = await href(t, /Envoyer par WhatsApp/), sms = await href(t, /Par SMS/);
+    ok(wa.startsWith("https://wa.me/33711223344?text="), `WhatsApp : ${wa.slice(0, 60)}`);
+    ok(sms.startsWith("sms:0711223344?"), `SMS : ${sms.slice(0, 40)}`);
+    await t.tap(/^Copier le lien$/);
+    await t.toast(/Lien copié|le lien est sélectionné/);
+    link = await t.page.evaluate(() => navigator.clipboard.readText()).catch(() => "");
+    if (!link) link = await plain(t.page.getByRole("textbox", { name: "Lien d'invitation" }).inputValue().catch(() => ""));
+    ok(/#\/rejoindre\?/.test(link) && !/711223344/.test(link), "le numéro de Nadia est dans le lien");
+    ok(decodeURIComponent(link).includes("+33611223344"), "le numéro du coach n'est pas dans le lien");
+  });
+  const s = await t.spawn("élève : ");
+  t.current = s;
+  await s.step("sur le téléphone de Nadia : « Appeler Léa » dans le fil, au bon numéro", async () => {
+    await s.page.goto(link);
+    await s.settle();
+    await joinFlow(s, { coach: "Léa", first: "Nadia" });
+    await s.go("#/eleve/fil");
+    ok((await href(s, /^Appeler Léa$/)) === "tel:+33611223344", `appel : ${await href(s, /^Appeler Léa$/)}`);
+    await s.shot("fil-appeler-le-coach");
+  });
+});
+
 /* ============================== Exécution ============================== */
 
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type", "cache-control": "no-store" };

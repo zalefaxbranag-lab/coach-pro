@@ -223,6 +223,8 @@
 .ca-table tr.see td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 .ca-see-n { color: var(--accent-text); font-weight: 650; }
 .ca-fiche .topbar .title { transition: opacity .16s ease; }
+/* « Appeler », « Écrire », « ⋯ » : la place des trois quand son numéro est noté. */
+.ca-fiche .topbar .side.r:has(a.icon-btn) { width: 128px; }
 .ca-fiche:not(.ca-bar-name) .topbar .title { opacity: 0; }
 .ca-cell-name { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; min-height: 52px; padding: 4px 0; border: 0; background: none; text-align: left; color: inherit; font: inherit; cursor: pointer; }
 .ca-mweek { display: inline-flex; gap: 4px; }
@@ -269,6 +271,13 @@
 .ca-log-effort { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .ca-menu-link { padding: 12px 14px 4px; }
 .ca-menu-note { margin: 0; padding: 4px 14px 12px; }
+/* Le joindre d'un geste, en tête du menu : trois touches égales, l'icône au-dessus du mot. */
+.ca-menu-call { display: flex; flex-direction: column; gap: 10px; padding: 14px 14px 16px; border-bottom: 1px solid var(--line); }
+.ca-menu-call p { margin: 0; }
+.ca-call { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.ca-call-b { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 64px; padding: 8px 4px; border-radius: 14px; background: var(--accent-soft); color: var(--accent-text); font-weight: 650; font-size: 13.5px; line-height: 1.2; text-align: center; transition: transform 120ms var(--ease); }
+.ca-call-b:active { transform: scale(.97); }
+.ca-call-b svg { width: 22px; height: 22px; }
 
 /* Aujourd'hui */
 .ca-live { min-width: 0; }

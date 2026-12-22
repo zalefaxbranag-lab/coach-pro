@@ -13,6 +13,7 @@ import { Avatar, Badge, Status, Notice, Empty } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
+import { CallButton } from "../shared/call.js";
 import { cardMeta, visibleActions, isWriting, actionToast, cut, questionDue, questionDeadline, laterChoices, ageText, keepUnits, deNom, sessionsIn, endDot } from "./queue-logic.js";
 import { firstNameOf } from "./queue-data.js";
 import { reducedMotion } from "../../lib/scroll.js";
@@ -214,6 +215,9 @@ function SwapSheet({ w, card, now, onClose, onPick }) {
   <//>`;
 }
 
+/** Cartes où le plus simple est d'appeler : une alerte de santé, un élève qui décroche. @param {{ type: string }} card */
+export const toCall = card => card.type === "securite" || card.type === "decrochage";
+
 /**
  * Carte de la file. Toucher la carte (hors boutons) ouvre la fiche, ou la sélectionne sur grand écran.
  * @param {{ w: World, card: Card, now: number, live?: boolean, selected?: boolean, fresh?: boolean, leaving?: boolean,
@@ -240,6 +244,8 @@ export function QueueCard({ w, card, now, live, selected, fresh, leaving, enter,
   const subject = c ? firstNameOf(w, c.id) : "l'élève";
   // Plusieurs élèves dans une carte (séances en présentiel pas notées) : pas l'avatar d'un seul, et toucher la déplie.
   const group = sessionsIn(card).length > 0;
+  const button = (/** @type {typeof acts[0]} */ a) => html`<button type="button" key=${a.id} disabled=${leaving}
+    class=${`btn ${a.primary ? "primary" : "secondary"} ca-act`} onClick=${() => onAction(card, a)}>${a.label}</button>`;
   return html`<div class=${cls} data-card=${card.id}>
     <div class="ca-qclip">
       <article class=${`card ca-qcard t-${card.type}${selected ? " selected" : ""}${compact ? " compact" : ""}`} aria-labelledby=${titleId}>
@@ -266,9 +272,7 @@ export function QueueCard({ w, card, now, live, selected, fresh, leaving, enter,
           </div>
         </div>
         ${acts.length > 0 && !compact && html`<div class="ca-acts" role="group" aria-label=${`Actions pour ${cut(card.title, 60)}`}>
-          ${acts.map(a => html`<button type="button" key=${a.id} disabled=${leaving}
-              class=${`btn ${a.primary ? "primary" : "secondary"} ca-act`}
-              onClick=${() => onAction(card, a)}>${a.label}</button>`)}
+          ${acts.slice(0, 1).map(button)}${toCall(card) && html`<${CallButton} person=${c} name=${subject} class="ca-act" />`}${acts.slice(1).map(button)}
         </div>`}
       </article>
     </div>
