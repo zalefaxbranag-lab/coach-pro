@@ -26,7 +26,7 @@ import { arr } from "./ops.js";
 import { freshCheckin, sessionsSaid, decisionTitle, deloadWeek } from "./checkin.js";
 import { bilansReviewMinutes } from "./autopilot.js";
 import { recordsOfDay, recordsWord, recordsSentence, recordsList } from "./records.js";
-import { alertTitle, alertWhat, alertWhy, clearanceWait, stillTitle, betterTitle, unnamed } from "./alerts.js";
+import { alertTitle, alertWhat, alertWhy, clearanceWait, stillTitle, betterTitle, unnamed, fromCare } from "./alerts.js";
 import { HEALTH_SHORT, flaggedAnswers, needsClearance } from "../domain/health.js";
 import { forfaitUsage, forfaitUsedText, forfaitEndFor } from "./forfait.js";
 import { absenceCharge, receivedOn } from "./charges.js";
@@ -134,7 +134,8 @@ function painCard(world, c, now, p) {
   }
   if (p.long && !p.past) said.push(`${p.note.signal ? "Cette douleur dure" : "Signalée"} depuis ${p.note.signal ? `${p.days} jours (${fmtDM(p.since)})` : `le ${fmtDM(p.since)}`}, jusqu'à ${p.max}/10. Au-delà de 7 jours, conseille d'en parler à un professionnel de santé.`);
   if (p.latest) said.push(p.latest.score ? endDot(`Depuis : ${p.latest.score}/10 ${dayWord(p.latest.date, today)}`) : endDot(`Depuis, plus de douleur : « aucune » notée ${dayWord(p.latest.date, today)}`));
-  if (note) { const t = cut(note.replace(/\s+/g, " "), 120); said.push(`${first} précise : « ${t} »${/[.!?…]$/.test(t) ? "" : "."}`); }
+  const unwell = note ? newsFirst([note]) : null; // « ça me lance, et j'ai la tête qui tourne » : ses mots d'abord (ELV-02)
+  if (note) { const t = cut(note.replace(/\s+/g, " "), 120); said[unwell ? "unshift" : "push"](`${first} précise : « ${t} »${/[.!?…]$/.test(t) ? "" : "."}`); }
   const done = gestureWords(world, p.follow, now, "relance", `Vu avec ${first}`);
   if (done && p.follow.news) said.push(endDot(done)); else if (done) said.unshift(painOver(p) ? endDot(done) : `${done}, toujours là.`);
   const live = isToday ? openLog(day) : null;
@@ -142,7 +143,7 @@ function painCard(world, c, now, p) {
   return card(c, "securite", p.id, painTitle(p, first, today), said.filter(Boolean).join(" "), Math.min(now, p.note.at),
     live && !severe && p.note.signal ? [reply, { id: "remplacer", label: "Changer l'exercice" }, seen] : [reply, seen, { id: "ouvrir", label: "Ouvrir la fiche" }],
     { kind: p.note.signal ? "douleur" : "douleur_longue", date, zone, score, severe, since: p.since, days: p.days, max: p.max, long: p.long, over: painOver(p),
-      logId: live ? live.id : subs.length ? subs[0].logId : undefined, subs: subs.map(s => ({ itemId: s.itemId, from: s.from, to: s.to })), alertId: `pain_${date}_${zone}`, ...(note ? { note } : {}) }, p.follow);
+      logId: live ? live.id : subs.length ? subs[0].logId : undefined, subs: subs.map(s => ({ itemId: s.itemId, from: s.from, to: s.to })), alertId: `pain_${date}_${zone}`, ...(note ? { note } : {}), ...(unwell ? { care: true } : {}) }, p.follow);
 }
 
 /**
@@ -203,7 +204,7 @@ function cardsFor(world, c, now, msgsBy) {
     const x = card(c, "securite", alertCardId(al), still ? (well ? betterTitle : stillTitle)(al.kind, first, date, today) : again ? `${first} : reprendre des nouvelles` : dated,
       still ? (well ? `${endDot(`« Pas encore bien » ${whenTxt(still, now, tz)}, puis « Je vais mieux » ${since}`)} Prends des nouvelles : l'avis d'un médecin reste attendu avant les séances normales.`
         : `Réponse à « Comment ça va depuis ? », ${whenTxt(still, now, tz)} : « Pas encore bien ». L'app lui a dit d'en parler à un médecin, et de se reposer.${better ? ` Depuis, ${since} : « Un peu mieux ».` : ""} Prends des nouvelles maintenant, par téléphone si tu peux.`)
-      : again ? `${endDot(dated)} ${gestureWords(world, follow, now, "relance", `Vu avec ${first}`)} : une semaine après, un mot ou un appel compte.` : alertWhy(al.kind, whenTxt(al.at, now, tz), stopped, first, al.note, isNum(al.namedAt)), cap(still || al.at),
+      : again ? `${endDot(dated)} ${gestureWords(world, follow, now, "relance", `Vu avec ${first}`)} : une semaine après, un mot ou un appel compte.` : alertWhy(al.kind, whenTxt(al.at, now, tz), stopped, first, al.note, { unsure: isNum(al.namedAt), care: fromCare(al) }), cap(still || al.at),
       [{ id: "repondre", label: "Écrire", primary: true }, { id: "vu", label: coachWord }, { id: "ouvrir", label: "Ouvrir la fiche" }],
       { kind: "alerte", alertId: al.id, alertKind: al.kind, date, ...(still ? { still, ...(well ? { better: true } : {}) } : {}), ...(again ? { again: true } : {}), ...(unnamed(al) ? { ask: true } : {}), ...(al.logId ? { logId: al.logId } : {}), ...(al.note ? { note: al.note } : {}) }, follow);
     x.top = true;
@@ -913,6 +914,9 @@ export function draftFor(world, cardLike, now) {
         `Salut ${first}, je fais le point : as-tu l'avis de ton médecin ? Dès que tu l'as, dis-le-moi, et on reprend les séances normales.`,
       ]);
       const z = ref.zone ? zoneLe(ref.zone) : "la zone";
+      // Sa note parle aussi d'un signe : des nouvelles d'abord, le genou ensuite (ELV-02).
+      const unwell = ref.care ? newsFirst([ref.note]) : null;
+      if (unwell) return `${pick(newsReplies(unwell.read, first))}${saidDark(unwell) || !ref.zone || ref.zone === "tete" ? "" : ` Et pour ${z}, rien qui fait mal d'ici là.`}`;
       const sub = Array.isArray(ref.subs) && ref.subs.find((/** @type {any} */ s) => s.to);
       const subTxt = sub ? ` L'exercice de remplacement (${low(exName(sub.to))}) ménage ${z}.` : "";
       if (ref.kind === "douleur_longue" || (ref.long && !ref.severe && !ref.over)) {

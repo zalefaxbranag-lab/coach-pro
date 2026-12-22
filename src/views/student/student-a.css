@@ -802,6 +802,10 @@
 .sa-said:empty { display: none; }
 .stack > .sa-said { margin-top: 0; }
 .sa-congrats .sa-said { margin-top: 18px; }
+/* Ses gestes : « Prévenir Léa » sur un fond déjà rouge reste un vrai bouton ; SMS et WhatsApp (téléphone d'un élève invité), chacun
+   sa largeur : « WhatsApp » entier à 320 px. */
+.notice.danger .sh-said-acts .btn.danger-soft { background: var(--surface); }
+.sh-said-acts .sb-reach-btns { display: flex; flex-wrap: wrap; gap: 8px; }
 /* « C'était quoi ? » après l'écran du 15 (which-sign.js, ELV-10) : une carte sur « Séance arrêtée », une partie de la carte d'alerte sur
    Aujourd'hui (jamais une carte dans une carte). */
 .sh-which { display: grid; gap: 8px; }

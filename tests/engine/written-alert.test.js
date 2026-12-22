@@ -1,7 +1,7 @@
 // @ts-check
 // Signe grave ÉCRIT (fil, bilan, note) : le message part ET l'alerte Sécurité est levée au premier envoi ; la carte
 // Sécurité porte le message (pas de carte « Question » à 24 h en plus). Une alerte écrite se retire si l'élève ne
-// parlait pas d'un signe chez lui (« j'ai peur de faire un malaise ») ; jamais le bouton rouge ni les idées noires.
+// parlait pas d'un signe chez lui (« j'ai fait un malaise rien qu'en lisant le programme ») ; jamais le bouton rouge ni les idées noires.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as E from "../../src/engine/index.js";

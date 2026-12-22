@@ -326,7 +326,7 @@ export function Composer({ clientId, coachName, today, sessions, prefill = "", o
   const showCare = !!care && !trimmed && !recording;
 
   // Les feuilles vivent hors du composer (positionné, flouté) : elles se placent sur toute la colonne de l'écran.
-  return html`<div class="sb-composer">
+  return html`<div class=${showCare ? "sb-composer noted" : "sb-composer"}>
     <div class="sb-composer-in">
       ${showCare && care && care.kind === "sante" && me && html`<div class="sb-composer-note" role="status"><${HealthSaid} key=${care.id} me=${me}
         text=${care.text} link=${{ msgId: care.id, quoted: true }} onClose=${() => setCare(null)}

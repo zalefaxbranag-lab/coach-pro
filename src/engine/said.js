@@ -7,6 +7,7 @@
  */
 import { healthRead, isAlarm, mustCare, worstOf } from "../ai/health-read.js";
 import { activeAlertsOf } from "./alerts.js";
+import { painListOf } from "./readiness.js";
 import { daysOf, logsOf, dayKeyOf, tzOf } from "./util.js";
 import { arr } from "./ops.js";
 
@@ -38,13 +39,16 @@ export function sessionWords(world, clientId, log) {
   return [...(log.note && log.by !== "coach" ? [{ text: log.note }] : []), ...sent.map(m => ({ text: String(m.text), msgId: m.id }))];
 }
 
+/** Les mots laissés avec les douleurs de ce jour (« J'ai mal », forme du jour) : « ça me lance, et j'ai la tête qui tourne ». @param {import("../lib/types.js").Day|null|undefined} day @returns {string[]} */
+export const painWords = day => painListOf(day && day.readiness).flatMap(p => (p.note ? [p.note] : []));
+
 /**
- * Ce jour-là, pas de bravo : un signe signalé, ou un mot de séance qui en parle. Des records n'effacent pas « la tête qui
- * tourne à la fin ». @param {World} world @param {Client} c @param {string} date
+ * Ce jour-là, pas de bravo : un signe signalé, ou un mot (de séance, d'une douleur) qui en parle. Des records n'effacent pas
+ * « la tête qui tourne à la fin ». @param {World} world @param {Client} c @param {string} date
  */
 export function noCheer(world, c, date) {
   const day = daysOf(world, c.id)[date];
-  return activeAlertsOf(day).length > 0 || logsOf(day).some(l => sessionWords(world, c.id, l).some(x => isAlarm(healthRead(x.text))));
+  return activeAlertsOf(day).length > 0 || painWords(day).some(x => isAlarm(healthRead(x))) || logsOf(day).some(l => sessionWords(world, c.id, l).some(x => isAlarm(healthRead(x.text))));
 }
 
 /** Depuis ce jour, l'élève a-t-il écrit que ça n'allait pas, pour lui ou pour un proche ? On prend des nouvelles, on ne relance pas. @param {World} world @param {Client} c @param {string} from @param {number} now */

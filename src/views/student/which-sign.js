@@ -44,7 +44,7 @@ export function WhichSign({ me, alert, coach }) {
     if (token) toast(told ? `C'est noté${NB}: ${coach} le lit.` : "C'est noté.", { icon: "check", undo: () => store.revert(token) });
   };
   return html`<section class="card pad sh-which" aria-labelledby="sh-which-t" onClickCapture=${stopEcho}>
-    <h2 class="strong sa-p" id="sh-which-t">C'était quoi${NB}?</h2>
+    <h2 class="h3" id="sh-which-t">C'était quoi${NB}?</h2>
     <p class="small sub sa-p">Si ça dure ou si ça revient, appelle le 15 d'abord.${told ? ` Ensuite, un toucher suffit${NB}: ${coach} saura de quoi parler avec toi.` : ""}</p>
     <div class="sa-reasons" role="group" aria-labelledby="sh-which-t">
       ${SIGNS.map(s => html`<${Chip} key=${s.kind} pressed=${!E.unnamed(alert) && alert.kind === s.kind} onClick=${() => pick(s)}>${s.label}<//>`)}

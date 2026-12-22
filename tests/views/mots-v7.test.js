@@ -1,19 +1,28 @@
 // @ts-check
 // Les mots d'une urgence, sur les écrans (ELV-02, ELV-03, ELV-10) : ce qu'une séance laisse en mots, le modèle du coach qui reste
-// proposé quand il prend des nouvelles, les bilans à lire d'abord, « C'était quoi ? » et le double toucher. Sans navigateur.
+// proposé quand il prend des nouvelles, les bilans à lire d'abord, « C'était quoi ? » et le double toucher ; les vraies cartes,
+// rendues sans navigateur (tests/rendu.js).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import * as E from "../../src/engine/index.js";
-import { demoCoach } from "../../src/demo/simulate.js";
+import { demoCoach, simulate } from "../../src/demo/simulate.js";
 import { tsAt } from "../../src/lib/dates.js";
-import { sessionSaid } from "../../src/views/student/health-said.js";
-import { SIGNS } from "../../src/views/student/which-sign.js";
+import { html } from "../../src/lib/html.js";
+import { store } from "../../src/lib/store.js";
+import { MemoryNav } from "../../src/lib/nav.js";
+import { Screen } from "../../src/ui/screen.js";
+import { sessionSaid, HealthSaid, SaidToday } from "../../src/views/student/health-said.js";
+import { Congrats } from "../../src/views/student/session-end.js";
+import { SIGNS, WhichSign } from "../../src/views/student/which-sign.js";
 import { twice } from "../../src/views/student/echo.js";
 import { alertView } from "../../src/views/student/session-plan.js";
 import { raiseSaid } from "../../src/views/student/danger-ask.js";
 import { aiForCard, takesNews, isWorry } from "../../src/views/coach/queue-reply.js";
-import { checkinOrder } from "../../src/views/coach/queue-logic.js";
+import { checkinOrder, careBilans, careLine } from "../../src/views/coach/queue-logic.js";
+
+import { rendu } from "../rendu.js";
+import * as C from "../ai/health-corpus.js";
 
 /** @typedef {import("../../src/lib/types.js").World} World */
 /** @typedef {import("../../src/lib/types.js").Card} Card */
@@ -87,6 +96,13 @@ test("ELV-03 parcours des bilans : après la sécurité, ceux dont une réponse 
   const grouped = /** @type {any[]} */ ([{ type: "decrochage", clientId: "b" }, { type: "bilan", clientId: "a", ref: { checkinIds: ["k1", "k2", "k3", "k4"], careIds: ["k3"] } }]);
   assert.deepEqual(checkinOrder(list, grouped), ["k3", "k2", "k1", "k4"]);
   assert.deepEqual(checkinOrder(list, grouped, "k1")[0], "k1", "le lien direct passe devant");
+  // Le bandeau d'accueil le dit avant d'ouvrir : qui, ou combien.
+  assert.deepEqual([...careBilans(cards)], ["k3"]);
+  assert.deepEqual([...careBilans(grouped)], ["k3"]);
+  assert.deepEqual([...careBilans(/** @type {any} */ ([{ type: "bilan", clientId: "a", ref: { checkinId: "k1" } }, { type: "question", clientId: "b", ref: { care: true } }]))], []);
+  assert.equal(careLine([]), "");
+  assert.equal(careLine(["Julie"]), "Julie parle de sa santé : à lire d'abord");
+  assert.equal(careLine(["Julie", "Martine"]), "2 parlent de leur santé : à lire d'abord");
 });
 
 test("double toucher : le second, au même endroit et moins de 600 ms après, ne touche pas la carte qui vient d'apparaître", () => {
@@ -108,5 +124,108 @@ test("un seul lecteur : aucun écran de l'élève ne s'arrête au signe grave (d
     const src = readFileSync(new URL(f, dir), "utf8");
     assert.match(src, /health-read\.js|health-said\.js|fallback\.js/, f);
   }
-  assert.equal(typeof raiseSaid, "function");
+});
+
+/* ═════════════ Les vraies cartes ═════════════ */
+
+const JULIE = "julie";
+/** Le monde de démo du jour, avec Julie sur ce téléphone. @param {(w: World) => World} [change] */
+async function onPhone(change = x => x) {
+  const now = Date.now(), w = E.syncWorld(simulate({ seed: 7, now }), now);
+  await store.init({ ...change(w), ns: "test", me: { clientId: JULIE } }).catch(() => {});
+}
+const me = () => /** @type {any} */ (E.clientOf(store.get(), JULIE));
+const active = () => E.activeAlertsOf(E.daysOf(store.get(), JULIE)[E.todayOf(me(), Date.now())]);
+/** La carte sous un champ. @param {string} text @param {any} [props] */
+const card = (text, props = {}) => rendu(() => html`<${MemoryNav} start="/eleve"><${Screen}><${HealthSaid} me=${me()} text=${text} ...${props} /><//><//>`);
+const buttons = (/** @type {ReturnType<typeof rendu>} */ v) => v.nodes(n => n.type === "button").map(n => n.text.trim());
+
+test("la carte d'un mot d'alerte : quoi faire, le 15, « Prévenir Léa » ; l'alerte part avec ses mots, une seule fois", async () => {
+  await onPhone();
+  const text = "J'ai eu la tête qui tourne à la fin et envie de vomir, je me sens pas bien", v = card(text), before = active().length;
+  assert.match(v.text(), /D'abord, prends soin de toi/);
+  assert.match(v.text(), /Appeler le 15/);
+  await v.tap("Prévenir Léa");
+  assert.equal(active().length, before + 1);
+  const a = /** @type {any} */ (active().slice(-1)[0]);
+  assert.deepEqual([a.kind, a.note, a.source], ["malaise", text, "texte"]);
+  assert.match(v.text(), /Alerte envoyée à Léa/);
+  assert.ok(!buttons(v).includes("Prévenir Léa"));
+  raiseSaid({ me: me(), kind: "malaise", text });
+  assert.equal(active().length, before + 1, "le même texte, le même jour : une seule alerte");
+  // Le cœur qui s'emballe garde son nom, et ne se range pas deux fois non plus.
+  for (let i = 0; i < 2; i++) raiseSaid({ me: me(), kind: "coeur", text: "mon cœur s'est emballé" });
+  assert.deepEqual(active().slice(before + 1).map(x => x.kind), ["rythme"]);
+});
+
+test("la carte se tait devant ce qui n'est pas un signe ; un proche, une crainte, l'effort : calme, sans alerte à envoyer", async () => {
+  await onPhone();
+  for (const t of C.RIEN) {
+    const v = card(t);
+    assert.equal(v.text(), "", t);
+  }
+  for (const t of [...C.SI.slice(0, 6), ...C.EFFORT.slice(0, 6)]) assert.deepEqual(buttons(card(t)), [], t);
+  assert.match(card("c'est normal d'être essoufflée pendant le cardio ?").text(), /^Pendant l'effort À l'effort, le cœur bat plus vite/);
+  assert.match(card("si je fais un malaise je fais quoi ?").text(), /^Si ça t'arrivait /);
+  const v = card("ma mère a fait un malaise"), before = active().length;
+  assert.match(v.text(), /C'est de toi que tu parles \?/);
+  await v.tap("Non");
+  assert.equal(v.text(), "");
+  assert.equal(active().length, before, "« Non » : rien n'est parti");
+});
+
+test("Aujourd'hui : la note d'une douleur qui parle d'un signe garde sa conduite, une seule carte ; « Compris » la range", async () => {
+  /** @type {Record<string, string>} */
+  const kept = {}, was = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: (/** @type {string} */ k) => (k in kept ? kept[k] : null), setItem: (/** @type {string} */ k, /** @type {string} */ v) => { kept[k] = String(v); }, removeItem: (/** @type {string} */ k) => { delete kept[k]; } } });
+  try {
+    const today = () => rendu(() => html`<${MemoryNav} start="/eleve"><${Screen}><${SaidToday} base="/eleve" me=${me()} w=${store.get()} date=${E.todayOf(me(), Date.now())} /><//><//>`);
+    const note = "ca me lance et j'ai la tete qui tourne", pain = (/** @type {World} */ x, /** @type {string} */ n) => E.reportPain(x, { clientId: JULIE, zone: "genou", score: 3, note: n }, Date.now());
+    await onPhone(w => pain(w, "depuis hier, en montant les escaliers"));
+    assert.equal(today().text(), "", "une gêne ordinaire : rien de plus");
+    await onPhone(w => pain(w, note));
+    const v = today();
+    assert.equal(v.nodes(n => /(?:^| )notice(?: |$)/.test(String((n.props || {}).class || ""))).length, 1);
+    assert.match(v.text(), /^D'abord, prends soin de toi .*Appeler le 15/);
+    await v.tap("Compris");
+    assert.equal(v.text(), "");
+    assert.equal(today().text(), "", "lue : elle ne revient pas à chaque ouverture");
+    assert.ok(!/tete|lance/.test(JSON.stringify(kept)), "une empreinte, jamais ses mots");
+    // D'autres mots, le même jour : une nouvelle carte.
+    store.update("test", x => pain(x, "ça me lance encore et j'ai envie de vomir"), { undoable: false });
+    assert.match(today().text(), /^D'abord, prends soin de toi/);
+  } finally { if (was) Object.defineProperty(globalThis, "localStorage", was); else delete (/** @type {any} */ (globalThis).localStorage); }
+});
+
+test("fin de séance : la tête qui tourne dite pendant « J'ai mal » n'est pas suivie d'un « Bien joué »", async () => {
+  const now = Date.now(), end = (/** @type {string} */ note) => (/** @type {World} */ w0) => {
+    let w = E.startSession(w0, { clientId: JULIE }, now - 40000);
+    const it = /** @type {any} */ (E.todayFor(w, JULIE, now - 39000)).items.slice(-1)[0];
+    w = E.logSet(w, { clientId: JULIE, itemId: it.itemId, reps: 8 }, now - 30000);
+    return E.finishSession(E.reportPain(w, { clientId: JULIE, zone: "genou", score: 3, note }, now - 20000), { clientId: JULIE, rpe: 6 }, now - 10000);
+  };
+  const screen = () => { const date = E.todayOf(me(), Date.now()), log = /** @type {any} */ (E.daysOf(store.get(), JULIE)[date]).sessions.slice(-1)[0];
+    return rendu(() => html`<${MemoryNav} start="/eleve"><${Screen}><${Congrats} base="/eleve" mode="demo" me=${me()} w=${store.get()} logId=${log.id} date=${date} /><//><//>`).text(); };
+  await onPhone(end("ca me lance et j'ai la tete qui tourne"));
+  const t = screen();
+  assert.match(t, /Séance enregistrée .*D'abord, prends soin de toi/);
+  assert.match(t, /Léa verra ta séance dans ton suivi\./, "pas « ton mot » : elle n'en a pas laissé avec la séance");
+  assert.doesNotMatch(t, /Bien joué|record/i);
+  await onPhone(end("depuis hier, en montant les escaliers"));
+  assert.match(screen(), /Bien joué, Julie\./);
+});
+
+test("ELV-10 « C'était quoi ? », la vraie carte : un toucher suffit, l'écran le dit, et la réponse se corrige", async () => {
+  await onPhone(w => E.reportAlert(w, { clientId: JULIE, kind: "signe", id: "a_rouge", source: "bouton" }, Date.now()));
+  const v = rendu(() => html`<${MemoryNav} start="/eleve"><${Screen}><${WhichSign} me=${me()} alert=${active().find(a => a.id === "a_rouge")} coach="Léa" /><//><//>`);
+  const kind = () => active().find(a => a.id === "a_rouge")?.kind;
+  assert.match(v.text(), /^C'était quoi \? Si ça dure ou si ça revient, appelle le 15 d'abord\./);
+  assert.deepEqual(buttons(v), SIGNS.map(s => s.label));
+  await v.tap("Une douleur dans la poitrine");
+  assert.equal(kind(), "coeur");
+  assert.match(v.text(), /C'était une douleur dans la poitrine\. Changer/);
+  await v.tap("Changer");
+  await v.tap("Je ne sais pas");
+  assert.equal(kind(), "signe");
+  assert.match(v.text(), /Tu ne sais pas lequel : malaise, poitrine ou souffle\. Changer/);
 });

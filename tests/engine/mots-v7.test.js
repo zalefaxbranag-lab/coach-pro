@@ -153,6 +153,33 @@ test("ELV-10 : jamais une alerte écrite, une autre sorte, un autre élève ; le
   assert.ok(!events(solo).some(t => /précise/.test(t)));
 });
 
+test("ELV-10, la même famille : « mon cœur s'est emballé » n'est pas une douleur à la poitrine ; la poitrine et la puce le restent", () => {
+  const at = T(MON, 18, 30);
+  /** @param {string} note @param {any} [more] */
+  const raise = (note, more) => E.reportAlert(train(world()), { clientId: ID, kind: "coeur", note, source: "texte", id: "a_mot", ...more }, at);
+  for (const note of ["mon cœur s'est emballé pendant la séance, j'ai eu peur", "j'ai eu des palpitations hier soir", "mon coeur bat super vite alors que je suis assise"]) {
+    const w = raise(note);
+    assert.equal(alertOf(w).kind, "rythme", note);
+    assert.equal(logOf(w).stopReason, "rythme", note);
+    assert.ok(events(w).some(t => /^Battements de cœur inhabituels signalés/.test(t)), events(w).join(" | "));
+    const card = cards(w, at, "securite")[0], draft = sp(E.draftFor(w, card, at));
+    assert.equal(sp(card.title), "Nadia a signalé des battements de cœur inhabituels");
+    assert.match(draft, /tu as signalé des battements de cœur inhabituels/);
+    assert.match(draft, /\b15\b/);
+    assert.doesNotMatch(draft, /poitrine|undefined/);
+    // Les mêmes effets qu'une douleur à la poitrine : repos, feu vert, et « Ce n'était pas un signe chez moi » qui la retire.
+    assert.equal(/** @type {any} */ (E.todayFor(w, ID, at)).agenda.today.alert, true);
+    assert.ok(E.clearanceWait(E.clientOf(w, ID), E.daysOf(w, ID)));
+    const back = E.withdrawAlert(w, { clientId: ID, id: "a_mot" }, at + 60000);
+    assert.equal(E.activeAlertsOf(E.daysOf(back, ID)[MON]).length, 0, note);
+    assert.equal(E.clearanceWait(E.clientOf(back, ID), E.daysOf(back, ID)), null, note);
+  }
+  for (const note of ["j'ai mal à la poitrine", "ça me serre dans la poitrine et mon cœur s'emballe", "j'ai une pointe au cœur"]) assert.equal(alertOf(raise(note)).kind, "coeur", note);
+  // La puce « Poitrine » : c'est la zone qui parle, pas la note.
+  assert.equal(alertOf(raise("Douleur dans la poitrine pendant la séance. mon cœur bat vite", { source: undefined })).kind, "coeur");
+  assert.equal(alertOf(raise("j'ai fait un malaise", { kind: "malaise" })).kind, "malaise");
+});
+
 /* ═════════════ ELV-02 : les messages du fil ═════════════ */
 
 test("ELV-02 : chaque phrase du corpus qui parle d'un signe donne une réponse qui prend des nouvelles, jamais « Bonne question »", () => {
@@ -168,6 +195,20 @@ test("ELV-02 : chaque phrase du corpus qui parle d'un signe donne une réponse q
     assert.match(d, /\b15\b|3114/, `${t} → ${d}`);
     assert.doesNotMatch(d, CHEER, `${t} → ${d}`);
     assert.deepEqual(checkVocabulary(d).found, [], d);
+  }
+});
+
+test("ELV-02 : « c'est normal d'être essoufflée au cardio ? » : une vraie réponse, ce qui doit alerter, jamais « c'est normal »", () => {
+  const base = world(), at = T(TUE, 9), now = T(TUE, 9, 30);
+  for (const t of C.EFFORT) {
+    const w = write(base, t, at), q = cards(w, now, "question")[0], d = sp(E.draftFor(w, q, now));
+    assert.equal(q.ref.care, true, t);
+    assert.match(d, /À l'effort/, `${t} → ${d}`);
+    assert.match(d, /appelle le 15/, d);
+    assert.doesNotMatch(d, CHEER, `${t} → ${d}`);
+    assert.deepEqual(checkVocabulary(d).found, [], d);
+    // Rien n'est arrivé : ni jour de repos, ni feu vert à demander.
+    assert.equal(cards(w, now, "securite").length, 0, t);
   }
 });
 
@@ -210,6 +251,7 @@ test("ELV-02 : une peur s'écoute, un proche qui va mal ou un deuil aussi ; une 
   assert.doesNotMatch(reply("j'ai peur de mal faire les squats"), /gêne|rien qui fait mal|Bonne question/);
   assert.match(reply("ma mère a fait un malaise hier, je suis à l'hôpital"), /de votre côté|Je pense à vous/);
   assert.match(reply("mon père est décédé"), /de tout cœur avec toi|Toutes mes pensées/);
+  assert.match(reply("ma mère est à l'hôpital, je peux décaler ?"), /de tout cœur avec toi|Toutes mes pensées/);
   assert.match(reply("je peux décaler la séance de demain à jeudi ?"), /jeudi/);
   assert.match(reply("gros stress au boulot, je peux changer de jour ?"), /Bonne question|merci pour ton message/);
   assert.match(reply("j'ai mal au genou depuis hier"), /fait mal|gêne/);
@@ -247,12 +289,48 @@ test("ELV-03 : un mot de fin qui parle d'un signe : ni bravo, ni « Record » ; 
   assert.equal(cards(best(press()), now, "bravo").length, 0);
 });
 
+test("ELV-03 : prévenu depuis la conduite, le coach lit ce que l'app a vraiment montré (jamais « l'écran des secours s'est affiché »)", () => {
+  const now = T(MON, 19), w = E.finishSession(train(world()), { clientId: ID, rpe: 8, note: DIZZY }, T(MON, 18, 40));
+  /** @param {any} a */
+  const why = a => sp(cards(E.reportAlert(w, { clientId: ID, id: "a_dit", ...a }, now), now, "securite")[0].why);
+  const told = why({ kind: "malaise", note: DIZZY, source: "texte" });
+  assert.match(told, /Son app lui a dit quoi faire, et quand appeler le 15\. Prends des nouvelles maintenant/);
+  assert.doesNotMatch(told, /écran des secours/);
+  // Un signe grave, écrit ou au bouton, avec ou sans mots : l'écran s'est bien affiché.
+  for (const a of [{ kind: "coeur", note: "mal à la poitrine", source: "texte" }, { kind: "malaise", note: "je suis tombée dans les pommes", source: "texte" }, { kind: "malaise", note: "ma mère a fait un malaise", source: "texte" },
+    { kind: "signe", source: "bouton" }, { kind: "signe", note: "la tête qui tourne", source: "bouton" }, { kind: "malaise" }]) assert.match(why(a), /L'écran des secours \(15, 112\) s'est affiché/, JSON.stringify(a));
+});
+
 test("ELV-03 : la note du coach en présentiel n'est pas un mot de l'élève", () => {
   const w = E.logSessionForClient(E.syncWorld(world(), T(MON, 8)), { clientId: ID, date: MON, note: "Nadia a eu la tête qui tourne à la fin" }, T(MON, 19));
   const log = logOf(w);
   assert.equal(log.by, "coach");
   assert.deepEqual(E.sessionWords(w, ID, log), []);
   assert.equal(E.noCheer(w, /** @type {any} */ (E.clientOf(w, ID)), MON), false);
+});
+
+test("ELV-02 : la note d'une douleur qui parle aussi d'un signe : ses mots en tête de carte, des nouvelles d'abord, pas de bravo", () => {
+  const now = T(MON, 19), hurt = (/** @type {string} */ note) => E.finishSession(E.reportPain(best(train(world())), { clientId: ID, zone: "genou", score: 4, note }, T(MON, 18, 10)), { clientId: ID, rpe: 6 }, T(MON, 18, 40));
+  for (const note of ["ca me lance et j'ai la tete qui tourne", "ça tire, et j'ai eu envie de vomir", "mal au genou et des palpitations"]) {
+    const w = hurt(note), c = cards(w, now, "securite")[0], text = sp(E.draftFor(w, c, now));
+    assert.equal(c.ref.kind, "douleur");
+    assert.equal(c.ref.care, true, note);
+    assert.ok(sp(c.why).startsWith(`Nadia précise : « ${note} ».`), sp(c.why));
+    assert.match(text, NEWS, text);
+    assert.match(text, /Et pour le genou, rien qui fait mal d'ici là\.$/);
+    assert.doesNotMatch(text, /Bien reçu pour|Écoute tes sensations/);
+    assert.doesNotMatch(text, CHEER);
+    assert.ok(E.noCheer(w, /** @type {any} */ (E.clientOf(w, ID)), MON));
+    assert.deepEqual(cards(w, now, "bravo"), [], "aucun bravo à côté");
+  }
+  // Une note qui ne parle que du genou : la carte, la réponse et le bravo d'avant.
+  const w = hurt("depuis hier, en montant les escaliers"), c = cards(w, now, "securite")[0];
+  assert.equal(c.ref.care, undefined);
+  assert.match(sp(c.why), /^Douleur signalée .* Nadia précise : « depuis hier, en montant les escaliers »\.$/);
+  assert.match(sp(E.draftFor(w, c, now)), /genou/);
+  assert.doesNotMatch(sp(E.draftFor(w, c, now)), /appelle le 15/);
+  assert.equal(E.noCheer(w, /** @type {any} */ (E.clientOf(w, ID)), MON), false);
+  assert.equal(cards(w, now, "bravo").length, 1);
 });
 
 /* ═════════════ ELV-03 : le bilan de la semaine ═════════════ */
@@ -315,6 +393,7 @@ test("ELV-03 bilan : une crainte, une difficulté ou un mauvais sommeil gardent 
   const say = (/** @type {string} */ hard) => { const { w, chk } = bilan({ hard }); assert.equal(E.checkinCare(chk), null, hard); return reply(w, chk, now); };
   const fear = say("j'ai peur de faire un malaise en séance");
   assert.match(fear, /déjà arrivé|avant ta prochaine séance/);
+  assert.match(say("c'est normal d'être aussi essoufflée pendant le cardio ?"), /l'effort.*\b15\b/i);
   assert.doesNotMatch(fear, /^(?:Bravo|Super|Belle|Rien)/);
   assert.doesNotMatch(say("J'ai eu du mal à me motiver"), /on ne force pas|sans douleur/);
   assert.doesNotMatch(say("j'ai peur de mal faire les squats"), /on ne force pas|sans douleur/);

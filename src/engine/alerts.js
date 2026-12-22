@@ -7,6 +7,7 @@
 import { isNum } from "./util.js";
 import { deNom, deJour } from "./words.js";
 import { needsClearance, clearanceIds } from "../domain/health.js";
+import { healthRead } from "../ai/health-read.js";
 
 /** @typedef {import("../lib/types.js").Day} Day */
 /** @typedef {import("../lib/types.js").Alert} Alert */
@@ -55,9 +56,9 @@ export const activeAlertsOf = day => alertsOf(day).filter(a => !isNum(a.withdraw
 
 /**
  * L'élève peut-il retirer cette alerte (« ce n'était pas un signe chez moi ») ? Seulement une alerte levée par un
- * TEXTE (la détection lit les mots, pas l'intention : « j'ai peur de faire un malaise », « ma mère a fait un
- * malaise »), pour un signe physique (jamais les idées noires), pas encore retirée. Le bouton rouge, lui, ne se
- * retire que par « J'ai appuyé par erreur », sur l'écran d'urgence qu'il vient d'ouvrir (`pressedByMistake`).
+ * TEXTE (la détection lit les mots, pas l'intention : « j'ai fait un malaise rien qu'en lisant le programme » ; ou un
+ * « Oui, c'est moi » de trop), pour un signe physique (jamais les idées noires), pas encore retirée. Le bouton rouge, lui,
+ * ne se retire que par « J'ai appuyé par erreur », sur l'écran d'urgence qu'il vient d'ouvrir (`pressedByMistake`).
  * @param {Alert|null|undefined} a
  */
 export const withdrawable = a => !!a && a.source === "texte" && physicalAlert(a.kind) && !isNum(a.withdrawnAt);
@@ -144,15 +145,22 @@ export const betterTitle = (kind, first, date, today) => `${first} : du mieux de
 export const alertWhat = kind => WHAT[kind] || WHAT.autre;
 
 /**
- * Pourquoi de la carte : ce qui s'est passé, ce que l'élève a vu, quoi faire. `unsure` : « Je ne sais pas » à « C'était quoi ? ».
- * @param {AlertKind} kind @param {string} when @param {boolean} stopped @param {string} first @param {string} [note] @param {boolean} [unsure]
+ * Alerte envoyée depuis la conduite d'un mot d'alerte (« la tête qui tourne », puis « Prévenir Léa ») : l'élève a lu quoi faire et
+ * quand appeler le 15, mais l'écran des secours ne s'est pas affiché. Ses mots le disent. @param {Alert} a
  */
-export function alertWhy(kind, when, stopped, first, note, unsure = false) {
+export const fromCare = a => a.source === "texte" && a.kind === "malaise" && !!a.note && (healthRead(a.note) || { kind: "" }).kind === "alerte";
+
+/**
+ * Pourquoi de la carte : ce qui s'est passé, ce que l'élève a vu, quoi faire. `unsure` : « Je ne sais pas » à « C'était quoi ? » ;
+ * `care` : la conduite, pas l'écran des secours (`fromCare`).
+ * @param {AlertKind} kind @param {string} when @param {boolean} stopped @param {string} first @param {string} [note] @param {{ unsure?: boolean, care?: boolean }} [more]
+ */
+export function alertWhy(kind, when, stopped, first, note, { unsure = false, care = false } = {}) {
   const which = kind !== "signe" ? "" : unsure ? ` ${first} ne sait pas dire lequel des trois.` : " On ne sait pas lequel des trois : demande-lui.";
   const parts = [`Signalé ${when}${stopped ? ", séance arrêtée" : ""}.${which}`];
   parts.push(kind === "idees_noires"
     ? "L'écran d'écoute (3114, 24 h/24) s'est affiché. Prends des nouvelles maintenant, sans attendre."
-    : "L'écran des secours (15, 112) s'est affiché. Prends des nouvelles maintenant, par téléphone si tu peux.");
+    : `${care ? "Son app lui a dit quoi faire, et quand appeler le 15." : "L'écran des secours (15, 112) s'est affiché."} Prends des nouvelles maintenant, par téléphone si tu peux.`);
   if (note) {
     const t = note.replace(/\s+/g, " ");
     const cut = t.length > 120 ? `${t.slice(0, 119).trimEnd()}…` : t;

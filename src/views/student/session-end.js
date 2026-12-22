@@ -227,7 +227,7 @@ export function Congrats({ base, mode, me, w, logId, date }) {
       <p class="sub tnum">${[log ? log.name : "", mins ? fmtDuration(mins) : "", did].filter(Boolean).join(" · ")}</p>
       ${prs > 0 && !care && html`<p class="sa-congrats-pr"><${Icon} name="trophy" />${prs > 1 ? `${prs} records aujourd'hui` : "Un record aujourd'hui"}</p>`}
       ${log && html`<${SessionSaid} base=${base} me=${me} w=${w} log=${log} />`}
-      ${care ? coach && coachReceives(w) && html`<p class="sa-congrats-msg">${coach.firstName} verra ta séance et ton mot dans ton suivi.</p>`
+      ${care ? coach && coachReceives(w) && html`<p class="sa-congrats-msg">${coach.firstName} verra ta séance${log && log.note ? " et ton mot" : ""} dans ton suivi.</p>`
         : html`<p class="sa-congrats-msg">${coach && coachReceives(w) ? `Bien joué, ${me.firstName}. ${coach.firstName} la verra dans ton suivi.` : `Bien joué, ${me.firstName}. Récupère bien : c'est là que tu progresses.`}</p>`}
       ${log && prs > 0 && !care && html`<div class="sa-congrats-recs"><${Records} log=${log} /></div>`}
       ${next && html`<div class="card pad sa-congrats-next">
@@ -311,7 +311,7 @@ export function StoppedToday({ base, me, w, today, coach }) {
 
 /**
  * « Ce n'était pas un signe chez moi » : retirer une alerte levée par un TEXTE (la détection lit les mots, pas
- * l'intention : « j'ai peur de faire un malaise », « ma mère a fait un malaise »). Jamais le bouton rouge, jamais les
+ * l'intention : « j'ai fait un malaise rien qu'en lisant le programme »). Jamais le bouton rouge, jamais les
  * idées noires (`E.withdrawable`). La confirmation dit quand la garder ; le coach voit le retrait dans le fil.
  * @param {{ me: import("../../lib/types.js").Client, alert: import("../../lib/types.js").Alert|null, coach: string|null }} p
  */

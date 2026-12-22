@@ -4,7 +4,8 @@
  * arrêtée, note d'une douleur, bilan, repas, message tout prêt). Le texte est lu par `healthRead`, la conduite vient de
  * `careSaid` (textes fixes, jamais l'IA). Devant la tête qui tourne ou le cœur qui s'emballe : ni « c'est normal », ni « bien
  * joué », ni « rien à noter » (ELV-02, ELV-03).
- * - Mot d'alerte : quoi faire, « Appeler le 15 », et « Prévenir {coach} » : une alerte avec ses mots, qui s'annule.
+ * - Mot d'alerte : quoi faire, « Appeler le 15 », et « Prévenir {coach} » : une alerte avec ses mots, qui s'annule. Téléphone d'un
+ *   élève invité (rien n'en part) : SMS et WhatsApp, message déjà écrit, comme dans l'assistant.
  * - Quelqu'un d'autre : « C'est de toi que tu parles ? » ; « Oui » suit le chemin d'un signe grave (alerte, écran d'arrêt).
  * - Signe grave : l'écran d'arrêt l'a dit ; la carte reste après lui.
  * - Gêne d'une zone : où la noter et ce qui doit alerter, jamais le 15 (seulement si l'écran donne `onPain`).
@@ -16,17 +17,20 @@ import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { cleanText } from "../../lib/format.js";
 import * as E from "../../engine/index.js";
-import { healthRead, careSaid, worstOf, mustCare } from "../../ai/health-read.js";
+import { healthRead, careSaid, worstOf, mustCare, signOf } from "../../ai/health-read.js";
 import { isCareZone } from "../../domain/zones.js";
 import { LS_PREFIX } from "../../config.js";
+import { hash } from "../../lib/rng.js";
 import { Button, Notice } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useStopScreen } from "../../ui/screen.js";
-import { coachReceives, coachUnreached, alertLine } from "./coach-reach.js";
+import { coachReceives, coachUnreached, alertLine, alertReachText } from "./coach-reach.js";
+import { ReachButtons } from "./reach-sheet.js";
 import { askWho, raiseSaid, SOLO_ALERT } from "./danger-ask.js";
 import { stopEcho } from "./echo.js";
 
 /** @typedef {import("../../ai/health-read.js").HealthRead} HealthRead */
+/** Des mots de l'élève, ce qu'ils disent, et ce à quoi une alerte se rattache. @typedef {{ text: string, read: HealthRead, link: import("./danger-ask.js").AlertLink }} Said */
 
 const NB = "\u00a0";
 /** Ce qui doit alerter après une gêne : quand arrêter et montrer la zone à un médecin. */
@@ -35,13 +39,16 @@ export const GENE_WATCH = `Ce qui doit t'alerter${NB}: la douleur augmente, ça 
 export const GENE_WATCH_ANY = `Ce qui doit t'alerter${NB}: la douleur augmente ou ne passe pas. Alors arrête, et fais-toi examiner par un médecin.`;
 
 /**
- * Ce qu'une séance laisse de plus sérieux en mots (`E.sessionWords` : mot de fin, mot d'« Arrêter là »), et ce à quoi une alerte
- * se rattache : la séance, et le message déjà parti dans le fil. null : pas de mot, ou rien sur la santé.
+ * Ce qu'une séance laisse de plus sérieux en mots (`E.sessionWords` : mot de fin, mot d'« Arrêter là » ; la note d'une douleur de
+ * ce jour-là, si elle parle d'un signe), et ce à quoi une alerte se rattache : la séance, et le message déjà parti dans le fil.
+ * null : pas de mot, ou rien sur la santé.
  * @param {import("../../lib/types.js").World} w @param {string} clientId @param {import("../../lib/types.js").SessionLog|null|undefined} log
- * @returns {{ text: string, read: HealthRead, link: import("./danger-ask.js").AlertLink }|null}
+ * @returns {Said|null}
  */
 export function sessionSaid(w, clientId, log) {
-  const words = log ? E.sessionWords(w, clientId, log) : [], hit = worstOf(words.map(x => x.text));
+  const words = log ? E.sessionWords(w, clientId, log) : [];
+  const day = log ? Object.values(E.daysOf(w, clientId)).find(d => !!d && Array.isArray(d.sessions) && d.sessions.some(l => l && l.id === log.id)) : null;
+  const hit = worstOf([...words.map(x => x.text), ...E.painWords(day).filter(x => mustCare(healthRead(x)))]);
   if (!log || !hit) return null;
   const msg = words.find(x => x.msgId && x.text === hit.text);
   return { ...hit, link: { logId: log.id, ...(msg ? { msgId: msg.msgId, quoted: true } : {}) } };
@@ -81,7 +88,9 @@ export function HealthSaid({ me, text, read, link, past = false, more = "", onPa
   if (!c) return null;
   const told = toldOf(w, me, text), away = coachUnreached(w);
   const ask = r.kind === "proche" && !told ? askWho({ me, kind: r.danger, text, coach, reach: !!coach && coachReceives(w), link }) : undefined;
-  if (r.kind === "proche" && told) return html`<${Notice} tone="danger" icon="shield-alert">${coach ? alertLine(w, coach) : SOLO_ALERT}<//>`;
+  // Prévenu, mais rien ne part d'ici : le message à envoyer soi-même, déjà écrit.
+  const reach = told && away && coach ? html`<${ReachButtons} coach=${coach} text=${alertReachText(signOf(r.kind === "proche" ? r.danger : "malaise", text), coach, me.firstName)} />` : null;
+  if (r.kind === "proche" && told) return html`<${Notice} tone="danger" icon="shield-alert" action=${reach && html`<div class="sh-said-acts" onClickCapture=${stopEcho}>${reach}</div>`}>${coach ? alertLine(w, coach) : SOLO_ALERT}<//>`;
   /** Prévenir le coach (ou noter le malaise) : une alerte avec ses mots, comme dans l'assistant ; elle s'annule. */
   const tell = () => {
     const token = raiseSaid({ me, kind: "malaise", text, link, undoable: true });
@@ -96,12 +105,12 @@ export function HealthSaid({ me, text, read, link, past = false, more = "", onPa
     stop(/** @type {any} */ (r.danger), "repos");
   };
   return html`<${Notice} tone=${c.tone} icon=${c.tone === "danger" ? "shield-alert" : r.kind === "proche" ? "circle-help" : "info"} title=${c.title}
-    action=${html`<div class="hstack wrap" style="--gap:8px" onClickCapture=${stopEcho}>
+    action=${html`<div class="stack sh-said-acts" style="--gap:8px" onClickCapture=${stopEcho}>${reach}<div class="hstack wrap" style="--gap:8px">
       ${c.call && html`<a class="btn secondary" href="tel:15"><${Icon} name="phone" />Appeler le 15</a>`}
       ${c.tell && !told && html`<${Button} kind="danger-soft" icon="shield-alert" onClick=${tell}>${coach ? `Prévenir ${coach}` : "Noter ce malaise"}<//>`}
       ${ask && ask.me && html`<${Button} kind="secondary" onClick=${itsMe}>${ask.me.yes}<//><${Button} kind="ghost" onClick=${close}>${ask.me.no}<//>`}
       ${onClose && r.kind !== "proche" && html`<${Button} kind="ghost" onClick=${close}>Compris<//>`}
-    </div>`}>
+    </div></div>`}>
     ${c.text}${ask && ask.me && ask.me.note ? ` ${ask.me.note}` : ""}${told ? ` ${coach ? alertLine(w, coach) : SOLO_ALERT}` : ""}${more ? ` ${more}` : ""}
   <//>`;
 }
@@ -125,36 +134,49 @@ export function useFieldSaid(me) {
   return { check, card: me && text ? html`<div class="sa-said" role="status"><${HealthSaid} key=${text} me=${me} text=${text} onClose=${() => setText("")} /></div>` : null };
 }
 
-/** Cartes de séance déjà lues sur cet appareil (« Compris », « Non ») : elles ne reviennent pas à chaque ouverture. */
+/** Cartes du jour déjà lues sur cet appareil (« Compris », « Non ») : elles ne reviennent pas à chaque ouverture. Une empreinte
+ * des mots et du jour, jamais les mots. */
 const READ_KEY = `${LS_PREFIX}sa-dit-lu`;
 /** @returns {string[]} */
 const readIds = () => { try { const v = JSON.parse(localStorage.getItem(READ_KEY) || "[]"); return Array.isArray(v) ? v.filter(x => typeof x === "string") : []; } catch { return []; } };
-/** @param {string} id */
-const markRead = id => { try { localStorage.setItem(READ_KEY, JSON.stringify([...readIds().filter(x => x !== id), id].slice(-20))); } catch { /* stockage plein ou interdit : la carte reviendra */ } };
+/** @param {string[]} ids */
+const markRead = ids => { try { localStorage.setItem(READ_KEY, JSON.stringify([...readIds().filter(x => !ids.includes(x)), ...ids].slice(-20))); } catch { /* stockage plein ou interdit : la carte reviendra */ } };
 
 /**
- * La carte du mot laissé avec une séance (félicitations, « Séance faite », Aujourd'hui) : la conduite d'abord, tant que l'élève
- * ne l'a pas lue. Une gêne a son bouton « Noter une douleur ».
- * @param {{ base: string, me: import("../../lib/types.js").Client, w: import("../../lib/types.js").World, log: import("../../lib/types.js").SessionLog }} p
+ * UNE carte pour les mots d'aujourd'hui : les plus sérieux que l'élève n'a pas encore lus ; « Compris » vaut pour tous. Une gêne
+ * a son bouton « Noter une douleur ».
+ * @param {{ base: string, me: import("../../lib/types.js").Client, hits: Said[] }} p
  */
-export function SessionSaid({ base, me, w, log }) {
+function SaidCard({ base, me, hits }) {
   const nav = useNav();
-  const [read, setRead] = useState(() => readIds().includes(log.id));
-  const hit = read ? null : sessionSaid(w, me.id, log);
+  const [, again] = useState(0);
+  const idOf = (/** @type {Said} */ h) => `${E.todayOf(me, Date.now())}:${hash(`${me.id}|${h.text}`).toString(36)}`;
+  const seen = readIds(), left = hits.filter(h => !seen.includes(idOf(h))), top = worstOf(left.map(h => h.text));
+  const hit = top ? left.find(h => h.text === top.text) : null;
   if (!hit || (hit.read.kind !== "gene" && !careSaid(hit.read))) return null;
-  return html`<div class="sa-said" role="status"><${HealthSaid} key=${hit.text} me=${me} text=${hit.text} read=${hit.read} link=${hit.link} onClose=${() => { markRead(log.id); setRead(true); }}
+  return html`<div class="sa-said" role="status"><${HealthSaid} key=${hit.text} me=${me} text=${hit.text} read=${hit.read} link=${hit.link} onClose=${() => { markRead(left.map(idOf)); again(n => n + 1); }}
     onPain=${(/** @type {string|null} */ zone) => nav.go(`${base}/forme?douleur=1${zone ? `&zone=${encodeURIComponent(zone)}` : ""}`)} /></div>`;
 }
 
 /**
- * Sur Aujourd'hui, au-dessus de la carte du jour : une séance d'aujourd'hui a laissé un mot qui parle d'un signe (« la tête qui
- * tourne à la fin », « arrêtée, j'ai vomi »). La conduite passe avant « Commencer » et « Séance faite ». Rien une fois l'alerte
- * envoyée : sa carte parle ; ni pour une gêne : « Séance faite » dit où la noter.
+ * La carte du mot laissé avec une séance (félicitations, « Séance faite ») : la conduite d'abord, tant que l'élève ne l'a pas lue.
+ * @param {{ base: string, me: import("../../lib/types.js").Client, w: import("../../lib/types.js").World, log: import("../../lib/types.js").SessionLog }} p
+ */
+export function SessionSaid({ base, me, w, log }) {
+  const hit = sessionSaid(w, me.id, log);
+  return html`<${SaidCard} base=${base} me=${me} hits=${hit ? [hit] : []} />`;
+}
+
+/**
+ * Sur Aujourd'hui, au-dessus de la carte du jour : un mot d'aujourd'hui parle d'un signe (« la tête qui tourne à la fin »,
+ * « arrêtée, j'ai vomi », la note d'une douleur). La conduite passe avant « Commencer » et « Séance faite ». Rien une fois
+ * l'alerte envoyée : sa carte parle ; ni pour une gêne : « Séance faite » dit où la noter.
  * @param {{ base: string, me: import("../../lib/types.js").Client, w: import("../../lib/types.js").World, date: string }} p
  */
 export function SaidToday({ base, me, w, date }) {
   const day = E.daysOf(w, me.id)[date];
-  if (!day || !Array.isArray(day.sessions) || E.activeAlertsOf(day).length) return null;
-  const logs = day.sessions.filter(l => { const hit = l && l.status !== "en_cours" ? sessionSaid(w, me.id, l) : null; return !!hit && mustCare(hit.read); });
-  return logs.map(l => html`<${SessionSaid} key=${l.id} base=${base} me=${me} w=${w} log=${l} />`);
+  if (!day || E.activeAlertsOf(day).length) return null;
+  const note = worstOf(E.painWords(day)), logs = Array.isArray(day.sessions) ? day.sessions : [];
+  const hits = [...logs.map(l => (l && l.status !== "en_cours" ? sessionSaid(w, me.id, l) : null)), note ? { ...note, link: {} } : null];
+  return html`<${SaidCard} base=${base} me=${me} hits=${/** @type {Said[]} */ (hits.filter(h => !!h && mustCare(h.read)))} />`;
 }

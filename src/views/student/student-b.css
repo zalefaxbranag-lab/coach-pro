@@ -288,3 +288,10 @@ button.sb-pill::after { content: ""; position: absolute; inset: -9px -4px; }
 /* Bilan envoyé qui parle d'un signe : la conduite avant « Envoyé » (health-said.js, ELV-03). */
 .sb-wk-care { margin: 16px 0 12px; }
 .sb-wk-care:empty { display: none; }
+/* Conduite sous le fil : jamais plus haute que la place qui reste, elle défile dans sa carte ; à 320 px, « Compris », le champ et
+   « Envoyer » restent atteignables. Le fil cède sa place d'abord. */
+.sb-thread > .sb-msgs-wrap { flex-shrink: 1000; }
+.sb-composer.noted { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.sb-composer.noted > .sb-composer-in { width: 100%; min-height: 0; }
+.sb-composer.noted > .sb-composer-in > * { flex: none; }
+.sb-composer.noted > .sb-composer-in > .sb-composer-note { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; border-radius: 16px; }

@@ -24,7 +24,7 @@ export { formGiven, formDone, painAnswered, painToFollow, recoveryToFollow, PAIN
 // Plusieurs douleurs le même jour, une par zone (VE-04), et celles qui attendent des nouvelles (VE-01).
 export { weekAlerts, checkinCare, careNotice, careWords } from "./health-week.js";
 // Ce que l'élève a écrit de sa santé (fil, mot de séance, bilan) : lu comme chez lui, pour les réponses toutes prêtes (ELV-02, ELV-03).
-export { newsFirst, newsReplies, saidAlarm, sessionWords, noCheer } from "./said.js";
+export { newsFirst, newsReplies, saidAlarm, sessionWords, painWords, noCheer } from "./said.js";
 export { excusedBy } from "./excused.js";
 export { painListOf, painOn, painSaid, painsToFollow, strongPending, STRONG_DAYS, painAdvice, painsAu, zoneTon, zonesTon, askedText, severeText, lightSpares } from "./readiness.js";
 export { withPains, isSignal, alertToFollow } from "./hurt.js";
