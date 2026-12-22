@@ -4,6 +4,7 @@
  * signalées, feu vert d'un médecin attendu, poids qui descend vite, paiements en retard, forfait terminé ou dépassé.
  * Chacun dit ce que le coach en a déjà fait (`follow`, voir follow.js) et s'il est dans la file en ce moment (`shown`).
  */
+import { beforeSession } from "./payments.js";
 import { daysOf, todayOf, dn, kn, gap, shift, mondayDn, isNum, isKey, dayKeyOf, tzOf, coachTzOf } from "./util.js";
 import { arr } from "./ops.js";
 import { activeAlertsOf, betterSince, clearanceWait, notBetter } from "./alerts.js";
@@ -167,7 +168,7 @@ const LATE_AFTER = 7;
  */
 export function latePaymentsOf(world, c, now) {
   const today = todayOf(c, now), tz = coachTzOf(world);
-  const lates = arr(c.billing && c.billing.payments).filter(p => p && p.status !== "paye" && typeof p.date === "string"
+  const lates = arr(c.billing && c.billing.payments).filter(p => p && p.status !== "paye" && typeof p.date === "string" && !beforeSession(p)
     && (p.status === "en_retard" || (p.status === "en_attente" && gap(p.date, today) > LATE_AFTER)))
     .map(p => ({ id: `c-act-pay-${p.id}`, payment: p, late: gap(p.date, today) })).sort((a, b) => b.late - a.late);
   // Rappels encore valables pour chacun (« Remettre » les a rouverts : ils ne couvrent plus les autres).

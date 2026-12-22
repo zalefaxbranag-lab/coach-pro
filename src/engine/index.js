@@ -93,7 +93,7 @@ export { dueItems, payPlan, absenceCharge, sessionCharge, countsAlone, uncounted
 export { forfaitBought, forfaitUnit, renewPlan } from "./forfait.js";
 // Corriger ou supprimer un paiement : ce que devient la dette, dit avant de valider (RC-01, RC-02) ; à la séance, l'argent déjà
 // reçu (RC-10) ; ce que le coach doit encore à l'élève (RC-09).
-export { correctionOf, onHold, aheadSessions, keptDays } from "./payments.js";
+export { correctionOf, onHold, aheadSessions, beforeSession, keptDays } from "./payments.js";
 export { removalOf, receivedFor, receivedOn } from "./charges.js";
 export { prepaidOf, strandedOf, prepaidText, careFirst } from "./solde.js";
 export { alertUnseen } from "./subjects.js";

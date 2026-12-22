@@ -428,6 +428,10 @@ test("RC-10 : une séance d'avance supprimée, corrigée ou remise en attente : 
   // Pas encore reçue : la séance prend ce paiement-là, elle n'en crée pas un deuxième.
   const wait = E.editPayment(w, { clientId: "tom", paymentId: id, status: "en_attente" }, t);
   assert.deepEqual([pays(log(wait, "2026-12-23")), due(log(wait, "2026-12-23"), "2026-12-23")], [["2026-12-23 55 en_attente Séance du 23 déc."], 55]);
+  // Pas reçue et pas encore faite : rien n'est dû, donc jamais « en retard », ni dans la file, ni dans Activité ; faite, elle l'est.
+  const lateIn = (/** @type {World} */ x, /** @type {string} */ day) => [E.queue(x, T(day, 9), { all: true }).some(c => c.type === "activite" && /en retard/.test(c.title)), activityOf(x, T(day, 9)).late.length];
+  assert.deepEqual(lateIn(wait, "2027-01-08"), [false, 0]);
+  assert.deepEqual(lateIn(log(wait, "2026-12-23"), "2027-01-08"), [true, 1]);
 });
 
 /* ================= RC-07 : un signe grave d'abord ================= */

@@ -136,11 +136,13 @@ export function restPayment(c, p, left) {
 
 /** Nom d'une séance payée d'avance (formule « à la séance »), tant qu'elle n'est pas faite. */
 export const AHEAD_LABEL = "Séance d'avance";
+/** Séance payée (ou à payer) d'avance, pas encore faite : tant qu'elle ne l'est pas, rien n'est dû, donc rien n'est en retard. @param {Payment} p */
+export const beforeSession = p => p.ahead === true && !p.logId && !isKey(p.of);
 /**
  * Séances payées d'avance et pas encore faites (RC-10) : la prochaine séance comptée, quel que soit son jour, prend la
  * première et n'est pas redemandée. Payées d'abord, les plus anciennes d'abord. @param {Client|null|undefined} c @returns {Payment[]}
  */
-export const aheadSessions = c => paymentsOf(c).filter(p => p.ahead === true && !p.logId && !isKey(p.of))
+export const aheadSessions = c => paymentsOf(c).filter(beforeSession)
   .sort((a, b) => Number(b.status === "paye") - Number(a.status === "paye") || (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 
 /**
