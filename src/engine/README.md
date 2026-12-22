@@ -208,7 +208,8 @@ enchaîné (superset, circuit, EMOM, AMRAP : tours et repos du bloc). Pas de vid
 `tone: 'ok'|'info'|'warn'|'danger'`, `icon` parmi `circle-check, info, triangle-alert, shield-alert, flame, trophy,
 dumbbell, moon, clock`. Exemples de `sentence` : « Julie est en séance : 3 séries sur 16. », « Thomas n'a rien noté
 depuis 3 jours. », « Tout roule : 4 séances sur 4 cette semaine. ». `detail` : « Semaine 6 · 3 séances sur 3 · poids
-−0,4 kg/sem. · genou à ménager ».
+−0,4 kg/sem. · genou à ménager ». La sécurité d'abord, même en pleine séance : une douleur au seuil ou un « oui » au questionnaire, pas
+encore vus, passent avant « Julie est en séance ».
 
 ---
 
@@ -559,6 +560,9 @@ ou aucun destinataire actif, ou pas de coach → même monde. Un message `broadc
 - `E.modeSaid(world, client, plan)` : pourquoi la séance est adaptée, dans l'ordre où elle se décide (feu vert d'un médecin d'abord) ;
   sans la raison quand elle n'est pas partagée.
 - `E.hiddenToday(world, client, jour)` : ce qui a été noté ce jour-là pendant une période restée privée : ni « noté », ni « rien noté ».
+- **Le bilan aussi (RC-04)** : une semaine dite surtout à moitié (nuits sans l'énergie, ou l'inverse) a `metrics.formHalf` (moyennes de 1 à 3 et
+  jours notés) à la place de `readinessAvg` ; `E.formWords(metrics)` l'écrit partout pareil (« nuits plutôt mauvaises (5 notées), énergie
+  pas dite »). Tout ce qui masque la forme non partagée retire les deux (`sharedMetrics`, `shareableMetrics`, `coachCheckin`).
 
 ### Pas de baisse de calories (engine/care.js, VE-07 et VE-09)
 - `E.careOf(client, days, today, { seen })` → raison ou `null` : `grossesse` (questionnaire « oui » ou « je ne sais pas », ou dit dans un
@@ -783,6 +787,7 @@ Jamais un montant demandé deux fois, jamais un montant dû qui disparaît sans 
   comptée (ou l'absence facturée), quel que soit son jour, prend une « Séance d'avance » (`ahead`, `E.aheadSessions(c)`) et n'est pas redemandée ;
   retirée, elle la rend. Pareil pour un paiement du jour même noté sans dire pour quoi (« Paiement du 22 déc. »), et pour l'argent d'une séance payée
   puis retirée (`kept`, `E.keptDays(c)`) : pour ce jour-là s'il est noté de nouveau, sinon pour la séance suivante (notée au mauvais jour).
+  Pas encore reçue et pas encore faite (`E.beforeSession(p)`) : rien n'est dû, donc jamais « en retard ».
 - **Ce qui manque** (`owing`, RC-03) : payée en partie, puis retirée ou remise dans la file, la séance n'est plus due ; notée, seul ce manque est
   demandé. `E.onHold(p)` : payé, et rien d'autre n'est demandé pour l'instant.
 - **Payé, pas encore fait (RC-09)** : `E.prepaidOf(c, now)` (mois d'avance, séances d'avance, séances restantes du forfait) et sa phrase
