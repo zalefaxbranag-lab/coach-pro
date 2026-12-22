@@ -24,7 +24,7 @@ import { APP_NAME, ACCENTS, DEFAULT_ACCENT, VERSION } from "../../config.js";
 import { HEALTH_IDS, HEALTH_INTRO, HEALTH_OK, UNSURE, TALK_IDS, splitForm, formFlagged, healthAdvice, isAnswered, talkLine } from "../../domain/health.js";
 import { isCareZone } from "../../domain/zones.js";
 import { GOALS, programSummary, sessionMinutes, itemsOf } from "../../domain/program.js";
-import { firstOfferLine, planCount, planOn, versionOf } from "./first-offer.js";
+import { firstOfferLine, midWeekLine, planCount, planOn, versionOf } from "./first-offer.js";
 import { initials, clean, cap, plural } from "../../lib/format.js";
 import { dayName, fmtDayRel, weekday, phoneTz } from "../../lib/dates.js";
 import { FlowFrame, Chrono, StepTitle, BigChoice, PendingButton, pointTo, HOLD_MS } from "./onboarding-flow.js";
@@ -57,7 +57,7 @@ const remaining = form => HEALTH_IDS.length - answeredCount(form);
  * « Lundi 21 » ; `rel` : « demain », « lundi », comme l'accueil l'écrit : « Prévue demain »). Élève invité pas encore
  * arrivé : l'agenda tel qu'il sera à son arrivée (le programme commence ce jour-là). `why` : la phrase d'Aujourd'hui et
  * de Séances quand la première séance est proposée un jour de repos (« Ta première séance est prévue demain ; tu peux
- * aussi la faire maintenant. »), sinon "".
+ * aussi la faire maintenant. »), puis, arrivée en milieu de semaine, celle qui dit que rien n'est manqué (`midWeekLine`).
  * Durée et exercices : la séance que le moteur construira ce jour-là (version découverte, séance douce en attendant le
  * feu vert…), les chiffres d'Aujourd'hui (EN-07) : `minutes`, `exercises`, `count` (« 20 min · 3 exercices +
  * échauffement ») et `version` (« Version découverte », "" pour la séance entière).
@@ -98,6 +98,7 @@ export function firstSession(w0, me0, now) {
   const minutes = plan ? plan.minutes || 0 : s ? sessionMinutes(s) : 0;
   const exercises = plan ? plan.items.length : s ? itemsOf(s).length : 0;
   const count = plan ? planCount(plan) : [minutes ? `${minutes} min` : "", exercises ? plural(exercises, "exercice") : ""].filter(Boolean).join(" · ");
+  why = [why, midWeekLine(w, me, { date: today, sessionId: pick.sessionId, agenda: ag })].filter(Boolean).join(" ");
   return { when, rel: fmtDayRel(pick.date, today), today: isToday, why, name, minutes, exercises, count, version: plan ? versionOf(plan) : "" };
 }
 

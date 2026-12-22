@@ -28,7 +28,7 @@ import { pendingDictationText, dropDictation } from "./dictation.js";
 import { LiveFollow, usePresenting } from "../shared/live-controls.js";
 import { MoveAsk, useMoveFlow } from "./move-entry.js";
 import { usePastFlow } from "./past-day.js";
-import { FIRST_OFFER_TITLE, firstOfferLine, planCount, shortWords, clearanceLine, planOn } from "./first-offer.js";
+import { FIRST_OFFER_TITLE, firstOfferLine, midWeekLine, planCount, shortWords, clearanceLine, planOn } from "./first-offer.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -351,7 +351,7 @@ function Hero({ base, mode, me, w, plan, now, hasCoach, onMove }) {
   const coachName = w.coach ? w.coach.firstName : "";
   // Aucune séance encore notée : la première se fait quand l'élève veut, même un jour sans séance prévue.
   // Rien encore fait (une séance annulée sans rien noter ne compte pas) : le même test que l'aperçu (P2-3).
-  const firstEver = noSessionYet(E.daysOf(w, me.id));
+  const firstEver = noSessionYet(E.daysOf(w, me.id)), midWeek = firstEver ? midWeekLine(w, me, plan) : "";
   // Essentiel : « Séance B » seule ne dit rien ; on ajoute ce qu'elle travaille et sa durée (ED-26). Les noms restent
   // ceux du coach.
   const essentiel = (me.level || "essentiel") === "essentiel";
@@ -497,6 +497,7 @@ function Hero({ base, mode, me, w, plan, now, hasCoach, onMove }) {
           ${meta && html`<div class="small sub tnum">${meta}</div>`}
           ${plan.mode !== "normale" && html`<div class="sa-hero-mode">${modeBadge(plan.mode, plan.modeBy)}<span class="small">${light || plan.modeWhy}</span></div>`}
         </div>
+        ${midWeek && html`<p class="small sub sa-p">${midWeek}</p>`}
         <${Button} kind="secondary" size="l" block icon="play" onClick=${go}>Commencer<//>
         <${MoveAsk} w=${w} me=${me} date=${nx.date} now=${now} hasCoach=${hasCoach} onOpen=${onMove} />
       </div>
@@ -519,6 +520,7 @@ function Hero({ base, mode, me, w, plan, now, hasCoach, onMove }) {
         ${meta && html`<div class="sa-hero-meta tnum">${meta}</div>`}
         ${plan.mode !== "normale" && html`<div class="sa-hero-mode">${modeBadge(plan.mode, plan.modeBy)}<span class="small">${light || plan.modeWhy}</span></div>`}
         ${special && html`<p class="small sa-hero-why sa-p">${plan.why}</p>`}
+        ${midWeek && html`<p class="small sa-hero-why sa-p">${midWeek}</p>`}
         <${Button} kind="inverse" size="l" block icon="play" onClick=${go}>Commencer<//>
         <${MoveAsk} w=${w} me=${me} date=${plan.date} now=${now} hasCoach=${hasCoach} onOpen=${onMove} />
       </div>

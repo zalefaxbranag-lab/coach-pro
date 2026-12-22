@@ -16,6 +16,9 @@
 //   --ctx   : iphone (iPhone 393×852 clair, tous les parcours), ecran (1440×900 sombre, parcours clés), se (iPhone SE
 //             320×568 clair, parcours marqués `se`), tout (défaut : les trois)
 //   --sw    : laisse le service worker s'installer (bloqué par défaut : chargements reproductibles)
+//   --jour  : instant où l'app s'ouvre (défaut : lundi 21 décembre 2026, 9 h 30, à Paris ; « reel » : l'heure de la machine). La
+//             démo se cale sur ce jour : sans lui, un parcours pourrait passer un lundi et échouer un mardi. Un parcours qui a
+//             besoin d'un autre jour règle lui-même son horloge.
 // Sortie : une ligne par parcours (OK / ÉCHEC + étape + raison / ABSENT / IGNORÉ), <out>/results.json,
 //          <out>/shots/<contexte>/<id>-fin.png (et <id>-echec.png à l'étape en échec).
 import { createRequire } from "node:module";
@@ -36,6 +39,9 @@ const CTX = opt("--ctx", "tout");
 const SW = flag("--sw");
 const LIST = flag("--list");
 const JOURNEY_MS = Number(opt("--timeout", "150000"));
+/** Instant de départ de chaque parcours (null : l'heure de la machine). */
+const START = opt("--jour", "") === "reel" ? null : new Date(opt("--jour", "2026-12-21T09:30:00+01:00"));
+if (START && !Number.isFinite(START.getTime())) { console.error("--jour : date illisible"); process.exit(2); }
 /** Échelle des captures : 1 pour les vérifications, 2 pour des preuves nettes à montrer. */
 const SCALE = Math.max(1, Math.min(3, Number(opt("--scale", "1")) || 1));
 
@@ -880,7 +886,7 @@ J("C12", "coach", "File « À traiter » : « Plus tard » remet une carte à de
     // dans les 24 h (à 2 h du matin, c'est 4 h le même jour civil ; à 15 h, 4 h le lendemain).
     const hourParis = x => Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Paris", hour: "2-digit", hourCycle: "h23" })
       .formatToParts(x).find(p => p.type === "hour")?.value);
-    const now = Date.now();
+    const now = await t.page.evaluate(() => Date.now());
     ok(r.every(x => x > now && x <= now + 25 * 3600000 && hourParis(x) === 4 && new Date(x).getUTCMinutes() === 0),
       `le report ne tombe pas au prochain 4 h (${r.map(x => new Date(x).toISOString()).join(", ")})`);
   });
@@ -1032,7 +1038,7 @@ J("C15", "coach", "Assigner un programme « à la fin du cycle actuel », puis �
     ok(r.next && r.next.programId && r.next.startsOn, "aucun cycle prévu enregistré pour Julie");
     ok(r.prog === prog0, `le programme en cours a changé tout de suite (${prog0} → ${r.prog})`);
     startsOn = r.next.startsOn;
-    ok(startsOn > new Date().toISOString().slice(0, 10), `le cycle prévu commence le ${startsOn}, pas à la fin du programme actuel`);
+    ok(startsOn > appDay(), `le cycle prévu commence le ${startsOn}, pas à la fin du programme actuel`);
   });
   await t.step("fiche de Julie → Programme : « Ensuite : Haut / Bas, dès le … »", async () => {
     await t.go("#/coach/eleve/julie");
@@ -1320,7 +1326,7 @@ J("C21", "coach", "Importer : erreurs simulées (réseau coupé, 429, délai 504
   let mode = "network";
   t.aiMock({ import: () => (mode === "network" ? AI_ERR.network : mode === "429" ? AI_ERR.rate429 : mode === "504" ? AI_ERR.timeout504 : mode === "hang" ? AI_ERR.hang : mode === "budget" ? AI_ERR.budget : ok200) });
   // Horloge de la page pilotable (le temps s'écoule normalement) : pour franchir le délai de lecture sans l'attendre.
-  await t.page.clock.install();
+  await t.page.clock.install({ time: START || new Date() });
   await t.enterCoach();
   const file = join(AI_DIR, "programme-julie.pdf");
   await t.step("réseau coupé : « pas joignable », Réessayer et Saisir à la main proposés", async () => {
@@ -2614,7 +2620,7 @@ J("E43", "élève", "Retour après trois jours sans rien (nouvelle élève) : la
   });
   const s = await t.spawn("élève : ");
   t.current = s;
-  await s.page.clock.install();
+  await s.page.clock.install({ time: START || new Date() });
   let first = "";
   await s.step("Nadia rejoint par le lien : sa première séance", async () => {
     await s.page.goto(inv.link);
@@ -2981,7 +2987,7 @@ J("E12", "élève", "Bilan de la semaine : le jour venu, la carte de l'accueil, 
   });
   const s = await t.spawn("élève : ");
   t.current = s;
-  await s.page.clock.install();
+  await s.page.clock.install({ time: START || new Date() });
   let due = "";
   await s.step("Yanis rejoint par le lien ; son premier bilan n'est pas encore ouvert", async () => {
     await s.page.goto(inv.link);
@@ -3390,7 +3396,7 @@ J("E19", "élève", "Novice prudente : « oui » à la poitrine, « je ne sais p
 /* ---------- Aujourd'hui les jours d'après : douleur suivie, « Tu vas mieux ? », retour, repas et pesée ---------- */
 
 /** Jour de l'app à Paris (la journée commence à 4 h), « AAAA-MM-JJ ». */
-const appDay = (ms = Date.now()) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms - 4 * 3600000));
+const appDay = (ms = START ? START.getTime() : Date.now()) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms - 4 * 3600000));
 /** 10 h (heure d'hiver de Paris) le jour `key`. */
 const at10 = key => new Date(`${key}T10:00:00+01:00`);
 /** 8 h (heure d'hiver de Paris) le jour `key` : avant la séance de 10 h de Martine dans la démo (sinon elle l'a déjà faite). */
@@ -8491,6 +8497,213 @@ J("C79", "coach", "Nadia suit sur un autre téléphone : la fiche dit où sont s
   });
 });
 
+/** Rejoue une commande du moteur dans l'app ouverte, à l'heure de l'app. @param {any} t @param {string} label @param {string} body  corps de `(w, E, now) => …` */
+const engineDo = (t, label, body) => t.page.evaluate(`(async () => {
+  const E = await import(${JSON.stringify(`${t.base}src/engine/index.js`)}), { store } = await import(${JSON.stringify(`${t.base}src/lib/store.js`)});
+  return !!store.update(${JSON.stringify(label)}, w => { const now = Date.now(); ${body} });
+})()`);
+
+J("C80", "coach", "Thomas, 100 € sur 150 €, puis corrigé : le reste suit, le tout ne change pas ; supprimer dit ce que devient la dette et propose « Pas encore payé » d'abord (RC-01, RC-02)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  const dec = async () => (await moneyOf(t, "thomas")).pays.filter((/** @type {any} */ p) => /décembre/.test(p.label)).map((/** @type {any} */ p) => `${p.amount} ${p.status}`).sort().join(", ");
+  await t.step("100 € reçus : il en reste 50", async () => {
+    await t.tap(/^Marquer payé$/, await onCard(t, /Thomas : 150 € en retard/));
+    const s = await t.sheetOpen(/Marquer payé/);
+    await s.getByRole("textbox", { name: "Montant en euros" }).fill("100");
+    await t.tap(/^Marquer payé$/, s);
+    await t.sheetClosed();
+    ok((await dec()) === "100 paye, 50 en_attente", `paiements de décembre : ${await dec()}`);
+  });
+  await t.step("corrigé à 80 € : « Garder 70 € à payer » ; à 150 € : tout est payé, les 50 € ne sont plus demandés", async () => {
+    await t.openClient("Thomas");
+    await t.ficheTab("Dossier");
+    await t.tap(/Abonnement de décembre.*100 €.*corriger ou supprimer/);
+    const s = await t.sheetOpen(/Paiement du/), amount = s.getByRole("textbox", { name: /Montant/ }).first();
+    await amount.fill("80");
+    await t.see(/Garder 70 € à payer/);
+    await t.shot("garder-70");
+    await amount.fill("150");
+    await t.see(/Tout est payé : les 50 € qui restaient ne sont plus demandés\./);
+    await t.tap(/^Enregistrer$/, s);
+    await t.sheetClosed();
+    ok((await dec()) === "150 paye", `paiements de décembre : ${await dec()}`);
+  });
+  await t.step("« Supprimer ce paiement » : la dette partirait avec lui, « Pas encore payé » est proposé d'abord, et garde les 150 €", async () => {
+    await t.page.waitForTimeout(800);
+    await t.tap(/Abonnement de décembre.*150 €.*corriger ou supprimer/);
+    const s = await t.sheetOpen(/Paiement du/);
+    await t.tap(/^Supprimer ce paiement$/, s);
+    const d = await t.sheetOpen(/Supprimer ce paiement de 150 € \?/);
+    await t.see(/les 150 € ne seront plus demandés/);
+    await t.see(/les 150 € restent à recevoir de Thomas/i);
+    await t.shot("supprimer-ou-pas-paye");
+    await t.tap(/^Pas encore payé$/, d);
+    await t.toast(/Pas encore payé : 150 € à recevoir de Thomas/);
+    ok((await dec()) === "150 en_attente", `paiements de décembre : ${await dec()}`);
+    await t.go("#/coach");
+    await t.card(/Thomas : 150 € en retard/).waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("la dette de Thomas n'est pas revenue dans la file"); });
+  });
+});
+
+J("C81", "coach", "Gérard paie « La séance d'aujourd'hui » en arrivant : notée le soir, rien de plus n'est demandé ; retirée puis renotée un autre jour, elle ne se paie pas deux fois (RC-03, RC-10)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  await engineDo(t, "Note", `return E.addNote(w, { clientId: "gerard", text: "Paie en arrivant." }, now);`); // démo touchée : elle ne se refait pas le lendemain
+  await t.page.clock.setSystemTime(new Date("2026-12-22T17:55:00+01:00"));
+  await t.reload();
+  const pays = async () => (await moneyOf(t, "gerard")).pays.filter((/** @type {any} */ p) => p.date >= "2026-12-22").map((/** @type {any} */ p) => `${p.date} ${p.amount} ${p.status}`).join(", ");
+  await t.step("17 h 55 : 55 € pour la séance d'aujourd'hui", async () => {
+    await t.openClient("Gérard");
+    await t.ficheTab("Dossier");
+    await t.tap(/^Ajouter un paiement$/);
+    const s = await t.sheetOpen(/Ajouter un paiement/);
+    await t.see(/C'est pour quoi \?/);
+    await t.see(/La séance d'aujourd'hui/);
+    await t.see(/D'avance : elle ne sera pas redemandée/);
+    await t.shot("seance-d-aujourd-hui");
+    await t.tap(/^Ajouter$/, s);
+    await t.sheetClosed();
+    ok((await pays()) === "2026-12-22 55 paye", `paiements : ${await pays()}`);
+  });
+  await t.step("19 h 05 : la séance se note, et la feuille dit qu'elle est déjà payée", async () => {
+    await t.page.clock.setSystemTime(new Date("2026-12-22T19:05:00+01:00"));
+    await t.reload();
+    await t.openClient("Gérard");
+    await t.tap(/^Séance faite avec moi$/);
+    const s = await t.sheetOpen(/Séance faite avec moi/);
+    await t.see(/55 € déjà payés.* : rien de plus n'est demandé/);
+    await t.shot("deja-payes-d-avance");
+    await t.tap(/^Noter la séance$/, s);
+    await t.sheetClosed();
+    ok((await pays()) === "2026-12-22 55 paye", `après la séance : ${await pays()}`);
+  });
+  await t.step("notée pour le mauvais jour : retirée, puis notée le 23 ; les 55 € la règlent", async () => {
+    await engineDo(t, "Séance retirée", `const l = w.days.gerard["2026-12-22"].sessions[0]; return E.removeSession(w, { clientId: "gerard", date: "2026-12-22", logId: l.id }, now);`);
+    await t.page.clock.setSystemTime(new Date("2026-12-23T19:05:00+01:00"));
+    await t.reload();
+    await engineDo(t, "Séance notée", `return E.logSessionForClient(w, { clientId: "gerard", rpe: 6 }, now);`);
+    const m = await moneyOf(t, "gerard"), since = m.pays.filter((/** @type {any} */ p) => p.date >= "2026-12-22");
+    ok(since.length === 1 && since[0].amount === 55 && since[0].status === "paye", `payée deux fois : ${JSON.stringify(since)}`);
+  });
+});
+
+J("C82", "coach", "Thomas doit 150 € et signale un malaise : Activité ne propose plus de le relancer pour de l'argent, elle dit de prendre des nouvelles d'abord ; vu, « Relancer » revient (RC-07)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  await engineDo(t, "Malaise", `return E.reportAlert(w, { clientId: "thomas", kind: "malaise" }, now);`);
+  await t.step("Activité : pas de rappel d'argent, et la raison", async () => {
+    await t.tap(/^Activité/);
+    await t.see(/Thomas a signalé un malaise : prends d'abord des nouvelles/);
+    ok(!(await t.page.getByRole("button", { name: /^Relancer$/ }).locator("visible=true").count()), "« Relancer » pour de l'argent pendant un malaise");
+    await t.shot("nouvelles-d-abord");
+  });
+  await t.step("vu avec Thomas : le rappel revient", async () => {
+    await t.tap(/^À traiter/);
+    await t.tap(/^Vu avec Thomas$/, await onCard(t, /Thomas a signalé un malaise/));
+    await t.page.waitForTimeout(900);
+    await t.tap(/^Activité/);
+    await t.notSee(/prends d'abord des nouvelles/, "la phrase reste après « Vu avec Thomas »");
+    await t.page.getByRole("button", { name: /^Relancer/ }).locator("visible=true").first().waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("« Relancer » ne revient pas une fois l'alerte vue"); });
+  });
+});
+
+J("C83", "coach", "Séance de Sophie pas notée, puis suivi en pause : la feuille propose de la noter d'abord, la carte reste pendant la pause, et la séance se décompte (RC-08)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  const m0 = await moneyOf(t, "sophie");
+  await t.step("« Mettre en pause » : « La noter d'abord »", async () => {
+    await t.openClient("Sophie");
+    await t.tap(/^Plus d'actions|^Autres actions|^Plus$/);
+    await t.tap(/^Mettre en pause/);
+    const s = await t.sheetOpen(/Mettre en pause|pause/i);
+    await t.see(/Séance de samedi pas encore notée/);
+    await t.shot("la-noter-d-abord");
+    await t.page.keyboard.press("Escape");
+    await s.waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
+  });
+  await t.step("en pause malgré tout, deux semaines : la séance attend toujours sa réponse", async () => {
+    await engineDo(t, "Pause", `return E.setClientStatus(w, { clientId: "sophie", status: "en_pause", until: "2027-01-04" }, now);`);
+    await t.go("#/coach");
+    await sophieCard(t);
+    await t.page.clock.setSystemTime(new Date("2026-12-30T09:30:00+01:00"));
+    await t.reload();
+    await unfold(t);
+    // Plusieurs séances pas notées : une seule carte les groupe ; Sophie, en pause, y est toujours.
+    await t.see(/séances en présentiel pas notées[\s\S]*Sophie/);
+    await t.tap(/^Une par une$/);
+    await t.page.waitForTimeout(700);
+    const c = await sophieCard(t);
+    await t.tap(/^Séance faite : la noter$/, c);
+    const s = await t.sheetOpen(/Séance faite avec moi/);
+    await t.tap(/^Noter la séance$/, s);
+    await t.sheetClosed();
+    const m = await moneyOf(t, "sophie");
+    ok(m.used === m0.used + 1, `forfait : ${m0.used} puis ${m.used} sur ${m.total}`);
+  });
+});
+
+J("C84", "coach", "Julie a payé trois mois d'avance : « Terminer le suivi » dit d'abord ce qui est déjà payé et pas encore fait, et la fiche le garde écrit (RC-09)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  await engineDo(t, "Trois mois d'avance", `const c = w.clients.find(x => x.id === "julie"); return E.takePayment(w, { clientId: "julie", key: E.dueItems(c, "2026-12-21")[0].key, amount: 3 * c.billing.price, spill: true }, now);`);
+  const price = (await t.saved("demo", (/** @type {any} */ w) => w.clients.find((/** @type {any} */ c) => c.id === "julie").billing.price));
+  await t.step("la feuille de fin le dit avant de valider", async () => {
+    await t.openClient("Julie");
+    await t.tap(/^Plus d'actions|^Autres actions|^Plus$/);
+    await t.tap(/^Terminer le suivi/);
+    const s = await t.sheetOpen(/Terminer le suivi de Julie/);
+    const txt = await textOf(s);
+    ok(new RegExp(`Déjà payé, pas encore fait : 3 mois \\(${price * 3} €\\)`).test(txt), `feuille : « ${txt.slice(0, 400)} »`);
+    ok(/L'app ne rembourse rien : c'est à voir avec Julie/.test(txt), "la feuille ne dit pas que l'app ne rembourse rien");
+    await t.shot("trois-mois-d-avance");
+    await t.tap(/^(Envoyer et terminer|Terminer le suivi)$/, s);
+    await t.sheetClosed();
+  });
+  await t.step("après la fin : la fiche garde la phrase", async () => {
+    await t.ficheTab("Dossier");
+    await t.see(/Déjà payé, pas encore fait : 3 mois/);
+  });
+});
+
+J("C85", "coach", "Sophie à 13 séances sur 10 : « Forfait dépassé » se lit pareil dans la fiche et dans Activité, et ces séances comptent dans l'attendu (RC-11)", { key: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  const waited = async () => { await t.tap(/^Activité/); await t.see(/Attendu ce mois/); await t.page.waitForTimeout(300); const m = /Attendu ce mois\s+([\d ]+) €/.exec((await t.text()).replace(/\n+/g, " ")); return m ? Number(m[1].replace(/\s/g, "")) : NaN; };
+  const a0 = await waited();
+  await engineDo(t, "13 sur 10", `const c = w.clients.find(x => x.id === "sophie"), b = c.billing; return { ...w, clients: w.clients.map(x => x.id === "sophie" ? { ...x, billing: { ...b, sessionsUsed: b.sessionsTotal + 3 } } : x) };`);
+  await t.step("Activité : « Forfait dépassé », et les séances au-delà dans l'attendu", async () => {
+    await t.go("#/coach");
+    const a1 = await waited();
+    const extra = await t.saved("demo", (/** @type {any} */ w) => { const b = w.clients.find((/** @type {any} */ c) => c.id === "sophie").billing; return Math.round(3 * b.price / b.sessionsTotal); });
+    ok(a1 === a0 + extra, `attendu : ${a0} puis ${a1} (${extra} € au-delà)`);
+    await t.see(/Forfait dépassé/);
+    await t.shot("forfait-depasse");
+  });
+  await t.step("la fiche dit la même chose", async () => {
+    await t.openClient("Sophie");
+    await t.see(/Forfait dépassé/);
+  });
+});
+
+J("E86", "élève", "Nadia arrive un mardi : sa toute première séance est la B, celle de demain ; l'accueil et Aujourd'hui disent que rien n'est manqué (« la séance A, c'est lundi »)", { se: true }, async t => {
+  await t.page.clock.install({ time: new Date("2026-12-22T10:00:00+01:00") });
+  await t.enterCoach("Samuel");
+  const inv = await makeInvite(t, "Nadia");
+  const s = await t.spawn("élève : ");
+  t.current = s;
+  await s.page.clock.install({ time: new Date("2026-12-22T10:05:00+01:00") });
+  await s.step("Nadia rejoint par le lien : « Séance B », et la phrase qui rassure", async () => {
+    await s.page.goto(inv.link);
+    await s.settle();
+    await joinFlow(s, { coach: "Samuel", first: "Nadia" });
+    await s.see(/Séance B/);
+    await s.see(/Ta première séance est prévue demain/);
+    await s.see(/Rien de manqué : la séance A, c'est lundi\./);
+    await s.shot("rien-de-manque");
+  });
+});
+
 /* ============================== Exécution ============================== */
 
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type", "cache-control": "no-store" };
@@ -8563,6 +8776,7 @@ async function runOne(ctxDef, def, browser, base) {
   const spawn = async (tag = "") => {
     const ctx = await browser.newContext(ctxOptions(ctxDef));
     contexts.push(ctx);
+    if (START) await ctx.clock.install({ time: START });
     const page = await ctx.newPage();
     const t = makeT({ page, ctx, base, rec, ctxDef, browser, shotDir, def });
     await installNetwork(ctx, t);
