@@ -8191,6 +8191,8 @@ J("C70", "coach", "Malaise mercredi, bilan rempli avec « J'ai tenu mes séances
     const v = await t.page.locator(".ca-ck-step textarea").last().inputValue();
     ok(/tu as signalé un malaise mercredi/.test(v) && /médecin/.test(v), `réponse : ${v}`);
     ok(!/rien à redire|continue|rien ne change|belle semaine/i.test(v), `des félicitations après un malaise : ${v}`);
+    await t.page.locator(".ca-ck-step textarea").last().scrollIntoViewIfNeeded();
+    await t.shot("reponse-prete");
   });
 });
 

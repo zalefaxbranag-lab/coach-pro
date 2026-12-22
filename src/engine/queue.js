@@ -788,7 +788,9 @@ function bilanDraft(world, c, chk, now) {
     const out = [careWords(care, c, daysOf(world, c.id), todayOf(c, now), Math.abs(wk) % 2 === 1)];
     // La santé mentale : rien d'autre dans ce message. Sinon la semaine, en une phrase, puis ce que le coach a validé.
     if (care.kind !== "alerte" || care.alert.kind !== "idees_noires") {
-      if (facts.length || win) out.push(`Pour ta semaine : ${facts.length ? joinFr(facts) : "bravo"}${win ? `${facts.length ? ", et bravo" : ""} pour ${qw}` : ""}.`);
+      // Aucune séance faite : on n'en parle pas à quelqu'un qui n'allait pas bien.
+      const said = m.done > 0 ? facts : facts.filter(x => !/séance/.test(x));
+      if (said.length || win) out.push(`Pour ta semaine : ${said.length ? joinFr(said) : "bravo"}${win ? `${said.length ? ", et bravo" : ""} pour ${qw}` : ""}.`);
       if (hard && !HARD_REPLIES[0][0].test(plain(hard))) out.push(`J'ai bien lu ${quote(hard)}, on en parle ensemble.`);
       out.push(sentenceOf(adjusts));
     }

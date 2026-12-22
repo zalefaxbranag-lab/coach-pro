@@ -118,6 +118,9 @@ test("RE-07 : malaise mercredi, bilan rempli avec une victoire : le résumé le 
   assert.match(draft(w), /15/);
   assert.match(draft(w), /« J'ai tenu mes séances »/, "sa victoire n'est pas oubliée");
   assert.doesNotMatch(draft(w), /rien à redire|continue|on garde le même plan|rien ne change|belle semaine|super semaine/i);
+  // Rien fait cette semaine-là : pas un mot sur les séances.
+  const none = E.syncWorld(E.reportAlert(world(), { clientId: ID, kind: "malaise" }, T(MON, 8)), T(NEXT, 8));
+  assert.doesNotMatch(sp(E.draftFor(none, { type: "bilan", clientId: ID, ref: { checkinId: E.checkinId(ID, MON) } }, T(NEXT, 10))), /0 séance|Pour ta semaine/);
   // Feu vert donné depuis : on prend des nouvelles, sans redemander un médecin.
   const ok = E.clearHealth(w, { clientId: ID, by: "eleve" }, T(NEXT, 9, 30));
   assert.doesNotMatch(draft(ok), /médecin/);
