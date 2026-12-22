@@ -597,7 +597,8 @@
 .sa-figbtn-t { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--accent-text); font-weight: 650; font-size: 14.5px; }
 .sa-figbtn-t svg { flex: none; }
 @container screen (max-width: 340px) { .sa-fig.small .sa-fig-one { width: 52px; } .sa-figbtn { gap: 10px; } }
-.sa-howto-tip { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--accent-soft); color: var(--text); font-weight: 600; line-height: 1.45; }
+.sa-howto-tip { display: flex; gap: 8px; align-items: flex-start; margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--accent-soft); color: var(--text); font-weight: 600; line-height: 1.45; }
+.sa-howto-tip > svg { flex: none; margin-top: 2px; }
 /* « ? » collé au dernier mot de la cible : les mots du sport (48 px sous le doigt, sans grandir la ligne). */
 .sa-wordsbtn { width: 48px; height: 48px; margin: -12px -10px -12px -4px; border: 0; border-radius: 14px; background: none; color: var(--accent-text); display: inline-grid; place-items: center; vertical-align: middle; }
 .sa-wordsbtn:hover { background: var(--surface-2); }

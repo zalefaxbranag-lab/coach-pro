@@ -46,9 +46,9 @@ export const splitText = n => n.replace(/(\d),(?=\d)/g, "$1.").replace(/[\n;!?]|
 
 /** @type {Record<string, number>} */
 const TEN = { zero: 0, un: 1, deux: 2, trois: 3, quatre: 4, cinq: 5, six: 6, sept: 7, huit: 8, neuf: 9, dix: 10 };
-const SCORE = String.raw`(\d{1,2}|zero|un|deux|trois|quatre|cinq|six|sept|huit|neuf|dix) ?(?:\/|sur) ?(?:10|dix)\b`;
-/** @param {string} t */
-const scoreOf = t => (/^\d/.test(t) ? Number(t) : TEN[t]);
+const SCORE = String.raw`(\d{1,2}(?:\.\d)?|zero|un|deux|trois|quatre|cinq|six|sept|huit|neuf|dix) ?(?:\/|sur) ?(?:10|dix)\b`;
+/** « 6,5 » compte 7 : au-dessus, par prudence. @param {string} t */
+const scoreOf = t => (/^\d/.test(t) ? Math.ceil(Number(t)) : TEN[t]);
 
 /** « au », « à la », « du », « mon »… devant une zone. */
 const PREP = String.raw`(?:(?:au niveau |niveau |cote )?(?:au|aux|a la|a l'|a l|a|du|de la|de l'|des|dans le|dans la|dans les|dans l'|sur le|sur la|derriere le|derriere la|le|la|les|l'|mon|ma|mes)\s?)`;
@@ -66,8 +66,8 @@ const OTHER = String.raw`(?:${PREP}?(?:avant-bras|bras|jambes?|cuisses?|fesses?|
 const PAIN_THEN_ZONE = String.raw`(?:(?:un peu |tres |trop |grave |super |vraiment )?mal|douleurs?|genes?|douloureux|douloureuses?|entorse|foulure|tendinite|claquage|elongation|contracture|crampes?)(?: ?:)?(?: ${SCORE})? ${OTHER}${PREP}?${BOTH}(${ZONE})\b`;
 /** Un geste qui blesse, puis la zone : « je me suis tordu la cheville », « bloqué le dos ». */
 const HURT_ZONE = String.raw`(?:(?:je )?me suis (?:encore |bien |un peu |legerement )?)?(?:tordu|cogne|coince|bloque|foule|claque|dechire|blesse|froisse|luxe|deboite|pete)(?:e|es|s)? ${PREP}?${BOTH}(${ZONE})\b`;
-/** La zone d'abord : « mon genou me fait mal », « le dos bloqué », « genou qui craque ». */
-const ZONE_HURTS = String.raw`(?:(?:mon|ma|mes|le|la|les|l')\s?)?${BOTH}(${ZONE})\b${SIDE}(?: qui)?(?: (?:me |m')?(?:fait|fais|font|faisait|faisaient|fesait)((?: [a-z]+){0,4}) mal\b| (?:est |sont |etait |etaient )?((?:tres |un peu |trop |tout |toute |encore |toujours |assez |vraiment |pas |(?:encore |beaucoup |bien |de plus en )?plus )?)(?:douloureux|douloureuses?|bloquee?s?|coincee?s?|gonflee?s?|enflee?s?)\b| (?:me |m')(?:lance|lancent|tire|tirent|tiraille|tiraillent|brule|brulent|gene|genent)\b| (?:qui )?(?:craque|craquent|coince|coincent|lance|tiraille|gonfle|enfle)\b)`;
+/** La zone d'abord : « mon genou me fait mal », « le dos bloqué », « genou qui craque », « mon dos ne va pas mieux », « le genou, ça va pas ». */
+const ZONE_HURTS = String.raw`(?:(?:mon|ma|mes|le|la|les|l')\s?)?${BOTH}(${ZONE})\b${SIDE}(?: qui)?(?: (?:me |m')?(?:fait|fais|font|faisait|faisaient|fesait)((?: [a-z]+){0,4}) mal\b| (?:est |sont |etait |etaient )?((?:tres |un peu |trop |tout |toute |encore |toujours |assez |vraiment |pas |(?:encore |beaucoup |bien |de plus en )?plus )?)(?:douloureux|douloureuses?|bloquee?s?|coincee?s?|gonflee?s?|enflee?s?)\b| (?:me |m')(?:lance|lancent|tire|tirent|tiraille|tiraillent|brule|brulent|gene|genent)\b| (?:qui )?(?:craque|craquent|coince|coincent|lance|tiraille|gonfle|enfle)\b| (?:ne |n')?(?:va|vont) (?:toujours |vraiment |encore )?pas (?:tres |trop |vraiment |du tout )?(?:bien|mieux|fort|top)\b| ?\|? ?ca va (?:toujours |vraiment )?pas(?: (?:tres |trop |vraiment |du tout )?(?:bien|mieux|fort|top))?\b)`;
 /** La zone et sa note, en début de phrase : « genou 9 sur 10 ». Pas « mollets 3/10 » (trois séries de 10 ?). */
 const ZONE_SCORE = String.raw`(?:(?:mon|ma|le|la|l'|au|a la|a l')\s?)?(genou|rotule|bas du dos|haut du dos|lombaires|dos|epaule|coude|poignet|hanche|cheville|talon|pied|nuque|cou|tete)\b${SIDE}(?: ?:)?(?: a)? (?=${SCORE})`;
 /** Début de phrase : rien que des petits mots avant la zone. */
@@ -163,14 +163,16 @@ const AND_AT = String.raw`(?:(?: ?\| ?| )(?:ni|et|ou)(?: mal)? ${AT})*`;
 /** « Mal dormi », « mal mangé » : pas une douleur. */
 const NOT_HURT = String.raw`(?! (?:dormi|mange|fait|compris|lu|vu|entendu|choisi|calcule|note|dit|ecrit|regle|joue|respire|place|positionne|vecu|pris|de (?!${ZONE})|d'))`;
 /** Une phrase qui s'arrête là, ou un moment : « j'ai pas mal », « pas mal pendant la séance » (jamais « j'ai pas mal de courbatures »). */
-const STOPS = String.raw`(?= ?(?:$|\|)| (?:nulle part|du tout|aujourd'hui|ce (?:matin|soir|midi)|cette (?:fois|nuit)|pendant|apres|quand|en)\b)`;
+const STOPS = String.raw`(?= ?(?:$|\|)| (?:nulle part|du tout|aujourd'hui|ce (?:matin|soir|midi)|cette (?:fois|nuit)|pendant|apres|quand|en|a part|sauf|hormis)\b)`;
+/** Pas « … au ventre », un endroit sans zone à lui : ce n'est pas « nulle part ». */
+const ANYWHERE = String.raw`(?! ?(?:au|aux|a la|a l'|dans (?:le|la|les))\b(?! ?(?:reveil|lever|coucher|repos|travail|boulot|sport|salle|debut|final|total|moins)\b))`;
 const NONE_RE = new RegExp([
   // « Je n'ai plus mal (au genou, ni au dos) » : le « ne » tranche.
-  String.raw`\b(?:je )?n'(?:ai|avais) (?:(?:absolument|meme|toujours|vraiment) )?(?:plus|pas|jamais)(?: (?:eu|du tout))* mal\b${NOT_HURT}(?: ${AT}${AND_AT})?`,
+  String.raw`\b(?:je )?n'(?:ai|avais) (?:(?:absolument|meme|toujours|vraiment) )?(?:plus|pas|jamais)(?: (?:eu|du tout))* mal\b${NOT_HURT}(?: ${AT}${AND_AT}|${ANYWHERE})`,
   // « J'ai pas mal au genou », « j'ai pas eu mal » ; « j'ai plus mal » se lit dans les deux sens : il reste une gêne.
   String.raw`\bj'?ai (?:(?:meme|vraiment|toujours) )?(?:pas|jamais)(?: (?:eu|du tout))* mal\b(?: ${AT}${AND_AT}|${STOPS})`,
   // « Aucune douleur », « plus de douleur au dos » ; jamais « plus de douleurs qu'hier ».
-  String.raw`\b(?:aucune?|zero|sans|(?:pas|plus|jamais)(?: eu| senti| ressenti)? (?:de |d'|aucune ))(?: ?(?:la moindre|grosse|petite|vraie))? ?(?:douleurs?|genes?|bobos?)\b(?! (?:que?\b|qu'))(?: ${AT}${AND_AT})?`,
+  String.raw`\b(?:aucune?|zero|sans|(?:pas|plus|jamais)(?: eu| senti| ressenti)? (?:de |d'|aucune ))(?: ?(?:la moindre|grosse|petite|vraie))? ?(?:douleurs?|genes?|bobos?)\b(?! (?:que?\b|qu'))(?: ${AT}${AND_AT}|${ANYWHERE})`,
   // « Mon genou ne me fait plus mal », « le genou m'a pas fait mal ».
   String.raw`(?:\b(?:mon|ma|mes|le|la|les|l')\s?)?${BOTH}\b(?:${ZONE})\b${SIDE}(?: (?:il|elle|ils|elles))?(?: ne| n')? ?(?:me |m')(?:fait|fais|font|faisait|faisaient|a|ont) (?:pas|jamais)(?: (?:du tout|fait))* mal\b`,
   String.raw`(?:\b(?:mon|ma|mes|le|la|les|l')\s?)?${BOTH}\b(?:${ZONE})\b${SIDE}(?: (?:il|elle|ils|elles))? (?:ne |n')(?:me |m')(?:fait|fais|font|faisait|faisaient|a|ont) plus(?: (?:du tout|fait))* mal\b`,
@@ -178,25 +180,84 @@ const NONE_RE = new RegExp([
   // « La douleur au genou a disparu » ; pas « presque disparu », ni « s'est calmée ».
   String.raw`\b(?:(?:la|ma|mes|les) )?(?:douleurs?|genes?)(?: ${AT})? (?:a|ont|est|sont|s'est|se sont) (?:(?:enfin|completement|totalement|bien) )*(?:disparu\w*|partie?s?|passee?s?|envolee?s?|finie?s?|terminee?s?)\b`,
 ].join("|"), "g");
-/** « … à part au genou », « … sauf le dos » : ce qui fait encore mal. */
-const EXCEPT = new RegExp(String.raw`^(?: (?:nulle part|du tout|aujourd'hui|ce (?:matin|soir)))? ?\|? ?(?:a part|sauf|hormis|excepte|mis a part|en dehors (?:du|de))\b(?: (?!mal\b)[a-z']+){0,4}? ?(${ZONE})\b`);
+/** « … nulle part », « … à signaler » : la fin de la phrase, qui ne dit rien de plus. */
+const NONE_TAIL = /^(?: (?:nulle part|du tout|a (?:signaler|noter|declarer)|particuliere|notable|pour l'instant|pour le moment))+(?![a-z])/;
+/** « … à part au genou », « … sauf un peu le dos » : ce qui fait encore mal (les mots d'avant, puis la zone). */
+const EXCEPT = new RegExp(String.raw`^((?: (?:nulle part|du tout|aujourd'hui|ce (?:matin|soir)))? ?\|? ?(?:a part|sauf|hormis|excepte|mis a part|en dehors)\b(?: (?!mal\b)[a-z']+){0,3}?) ${PREP}?${BOTH}(${ZONE})\b`);
 const EACH_ZONE = new RegExp(String.raw`\b(${ZONE})\b`, "g");
+/** Une phrase de plus commence dans ces mots : ils ne finissent pas celle d'avant. */
+const NEXT = /\b(?:et|mais|puis|j'ai|jai|je)\b/;
+
+/** Les zones nommées dans ces mots. @param {string} t @returns {string[]} */
+const zonesIn = t => /** @type {string[]} */ ([...new Set([...t.matchAll(EACH_ZONE)].map(z => zoneOf(z[1])))].filter(z => !!z));
+/** Une phrase qui dit que ça ne fait pas mal, et son « sauf au dos ». @param {string} s @param {RegExpMatchArray} m */
+const exceptIn = (s, m) => { const end = (m.index || 0) + m[0].length; return EXCEPT.exec(s.slice(end, end + 80)); };
 
 /**
  * Ce qui ne fait pas ou plus mal : « je n'ai plus mal au genou », « aucune douleur », « mal nulle part ». `zones` : celles qui sont
  * nommées (vide : nulle part) ; `but` : « aucune douleur, sauf au dos ». « J'ai plus mal », sans « ne », se lit dans les deux sens :
- * jamais ici. @param {string} s `splitText(normalisé)` @returns {{ start:number, end:number, zones:string[], but?:string }[]}
+ * jamais ici (`unsurePains`). @param {string} s `splitText(normalisé)` @returns {{ start:number, end:number, zones:string[], but?:string }[]}
  */
-export function painsGone(s) {
-  /** @type {{ start:number, end:number, zones:string[], but?:string }[]} */
-  const out = [];
+export const painsGone = s => [...s.matchAll(NONE_RE)].map(m => {
+  const start = m.index || 0, end = start + m[0].length, but = exceptIn(s, m), zone = but && zoneOf(but[2]);
+  return { start, end: but ? end + but[0].length : end, zones: zonesIn(m[0]), ...(zone ? { but: zone } : {}) };
+});
+
+/**
+ * La même lecture, pour noter : ces phrases sont retirées du texte à longueur égale. « Aucune douleur, sauf au dos 3 sur 10 » y laisse
+ * la vraie douleur (« mal au dos 3 sur 10 »).
+ * @param {string} s `splitText(normalisé)`
+ * @returns {{ s: string, gone: { start: number, end: number, zones: string[] }[], buts: number[] }} `buts` : où commence, dans `s`, une
+ *   douleur née d'un « sauf » (ses mots : `painWords`)
+ */
+export function sortPains(s) {
+  /** @type {{ start: number, end: number, zones: string[] }[]} */
+  const gone = [];
+  /** @type {number[]} */
+  const buts = [];
+  let t = s;
   for (const m of s.matchAll(NONE_RE)) {
-    const start = m.index || 0, end = start + m[0].length, but = EXCEPT.exec(s.slice(end, end + 60));
-    const zones = [...new Set([...m[0].matchAll(EACH_ZONE)].map(z => zoneOf(z[1])))].filter(z => !!z);
-    out.push({ start, end: but ? end + but[0].length : end, zones: /** @type {string[]} */ (zones), ...(but && zoneOf(but[1]) ? { but: zoneOf(but[1]) } : {}) });
+    const start = m.index || 0, but = exceptIn(s, m);
+    let end = start + m[0].length;
+    const tail = but ? null : NONE_TAIL.exec(s.slice(end));
+    if (tail) end += tail[0].length;
+    // « … en descendant les escaliers » reste avec elle ; pas la phrase d'après.
+    const when = but || /^ ?\|/.test(s.slice(end)) ? null : CIRC.exec(s.slice(end));
+    if (when && !NEXT.test(when[0])) end += when[0].length;
+    t = t.slice(0, start) + "|".repeat(end - start) + t.slice(end);
+    if (but) { t = t.slice(0, end) + "mal".padStart(but[1].length, "|") + t.slice(end + but[1].length); buts.push(end + but[1].length - 3); }
+    gone.push({ start, end, zones: zonesIn(m[0]) });
   }
-  return out;
+  return { s: t, gone, buts };
 }
+
+/**
+ * Les mots d'une douleur, tels que dits ; « … sauf au dos 3 sur 10 » se relit « mal au dos 3 sur 10 ».
+ * @param {PainGroup} g @param {PainItem} it @param {number[]} buts @param {(a: number, b: number) => string} orig le texte d'origine entre deux places
+ */
+export function painWords(g, it, buts, orig) {
+  const [a, b] = wordsOf(g, it);
+  if (!buts.includes(a)) return orig(a, b);
+  const t = orig(a + 3, b).trim();
+  return `mal${/^(?:le|la|les|mon|ma|mes)\s|^l['’]/i.test(t) ? "\u00a0:" : ""} ${t}`;
+}
+
+const UNSURE = new RegExp(String.raw`\b(?:j'?ai |jai )?plus (?:trop |tellement )?mal ${PREP}?${BOTH}(${ZONE})\b${SIDE}`, "g");
+/**
+ * « J'ai plus mal au genou », sans « ne » : partie, ou pire ? À demander, jamais à deviner. Se lit une fois les douleurs sûres retirées.
+ * @param {string} s @returns {{ start: number, end: number, zone: string }[]}
+ */
+export const unsurePains = s => [...s.matchAll(UNSURE)].map(m => ({ start: m.index || 0, end: (m.index || 0) + m[0].length, zone: zoneOf(m[1]) || "" })).filter(x => x.zone);
+
+const HOW = String.raw`(?:(?:beaucoup|bien|nettement|un peu|deja|vraiment|enfin|super|tres|presque) )*`;
+const BETTER = new RegExp(String.raw`\b(?:mon|ma|mes|le|la|les|l') ?${BOTH}(${ZONE})\b${SIDE}(?: (?:il|elle|ils|elles))? (?:va|vont) ${HOW}(?:mieux|bien)\b|\bca va ${HOW}mieux ${PREP}${BOTH}(${ZONE})\b${SIDE}|\b(?:mon|ma|mes|le|la|les|l') ?${BOTH}(${ZONE})\b${SIDE} ?\|? ?ca va(?: ${HOW}(?:mieux|bien))?\b(?! (?:pas|aller|etre|toujours pas))`, "g");
+/** « … et mon dos aussi », juste après. */
+const TOO = new RegExp(String.raw`^ ?\|? ?(?:et )?(?:mon|ma|mes|le|la|les|l') ?${BOTH}(${ZONE})\b${SIDE} aussi\b`);
+/** « Mon genou va mieux » : encore un peu mal, ou plus du tout ? À demander aussi. @param {string} s @returns {{ start: number, end: number, zone: string }[]} */
+export const betterPains = s => [...s.matchAll(BETTER)].flatMap(m => {
+  const start = m.index || 0, end = start + m[0].length, too = s.slice(end).match(TOO);
+  return [{ start, end, zone: zoneOf(m[1] || m[2] || m[3]) || "" }, ...(too ? [{ start: end, end: end + too[0].length, zone: zoneOf(too[1]) || "" }] : [])];
+}).filter(x => x.zone);
 
 /**
  * Les mots d'une zone dans sa phrase : la phrase entière si la zone est seule ou si la note est commune, sinon son morceau.

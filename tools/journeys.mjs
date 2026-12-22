@@ -11553,6 +11553,170 @@ J("C108", "coach", "Assigner depuis la bibliothèque : cocher Julie, et la barre
   });
 });
 
+J("E120", "élève", "Dictée sans IA : ce qui se comprend sans se noter (règles, séance pas faite, « plus mal au genou », « 68 kg », 5 000 pas) a sa carte « À savoir », jamais « Pas compris », jamais une fausse saisie", { se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  t.aiOff();
+  const card = (/** @type {RegExp} */ re) => t.page.locator(".sb-hints .notice").filter({ hasText: nb(re) }).first();
+  const seen = async (/** @type {RegExp} */ re, /** @type {string} */ what) => {
+    await card(re).waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check(`pas de carte : ${what}`); });
+    await t.notSee(/^Pas compris/, `« Pas compris » à côté de : ${what}`);
+    return flatOf(card(re));
+  };
+  await t.step("ses règles et son mal de ventre : en privé, rien ne part à Léa ; la nuit se note", async () => {
+    await dictate(t, "bien dormi, j'ai mes règles et j'ai mal au ventre");
+    const said = await seen(/Tes règles se notent dans « Mon cycle »/, "ses règles");
+    ok(/en privé/.test(said) && !/Le dire à/.test(said), `carte des règles : ${said}`);
+    ok(await t.page.getByText(/^Message pour Léa/).count() === 0, "son mal de ventre part en message à Léa");
+    await t.see(/1 sur 1/);
+    await t.shot("regles");
+  });
+  await t.step("séance pas faite : ce que prévoient ses règles, et la mettre un autre jour", async () => {
+    await dictate(t, "j'ai pas pu faire ma séance, j'ai pas eu le temps");
+    const said = await seen(/Pas de souci, rien à noter/, "séance pas faite");
+    ok(/Le dire à Léa/.test(said) && /règles de Léa/.test(said), `carte : ${said}`);
+    await t.shot("seance-pas-faite");
+    await card(/Pas de souci/).getByRole("button", { name: /^La mettre un autre jour$/ }).click();
+    const k = await t.sheetOpen(/Déplacer/);
+    await t.page.waitForTimeout(700);
+    await k.getByRole("button", { name: /^(Fermer|Annuler)$/ }).first().click();
+    await t.sheetClosed();
+  });
+  await t.step("demain ou jeudi : la séance de ce jour-là, jamais « Ne sera pas noté »", async () => {
+    await dictate(t, "je pourrai pas faire ma séance mercredi");
+    const said = await seen(/(mercredi)/, "séance de mercredi");
+    await t.notSee(/^Ne sera pas noté/, "la séance à venir est lue comme un jour à noter");
+    ok(/mercredi/.test(said), said);
+    await t.shot("seance-a-venir");
+  });
+  await t.step("« j'ai plus mal au genou » : la question, puis la réponse choisie", async () => {
+    await engineDo(t, "douleur du genou", `return E.reportPain(w, { clientId: "julie", zone: "genou", score: 4, note: "en descendant" }, now)`);
+    await dictate(t, "j'ai plus mal au genou");
+    await seen(/Ton genou : plus mal du tout, ou encore plus mal/, "« plus mal » dans les deux sens");
+    await t.shot("plus-mal");
+    await t.page.waitForTimeout(700);
+    await card(/Ton genou/).getByRole("button", { name: /^Plus mal du tout$/ }).click();
+    await t.see(/Notée 4\/10 aujourd'hui/);
+    ok(await card(/Ton genou/).count() === 0, "la question reste après la réponse");
+    await t.shot("plus-mal-du-tout");
+    await t.page.waitForTimeout(700);
+    await t.tap(/^Tout noter$|^Noter 1 élément$/);
+    await t.idle();
+    const pains = await t.saved("demo", (/** @type {any} */ w) => (w.days.julie["2026-12-21"].readiness || {}));
+    ok(pains.pain === null || !pains.pain, `douleur encore notée : ${JSON.stringify(pains)}`);
+  });
+  await t.step("« 68 kg » : une pesée, ou une charge ? Elle répond d'un toucher", async () => {
+    await dictate(t, "68 kg");
+    await seen(/68 kg : ta pesée/, "68 kg");
+    await t.shot("ta-pesee");
+    await t.page.waitForTimeout(700);
+    await card(/ta pesée/).getByRole("button", { name: /^Oui, c'est ma pesée$/ }).click();
+    await t.see(/1 sur 1/);
+  });
+  await t.step("5 000 pas sans habitude pour les noter : ce qu'il manque, et qui peut l'ajouter", async () => {
+    await dictate(t, "j'ai marché 5000 pas aujourd'hui");
+    const said = await seen(/pas ne se notent pas tout seuls/, "5 000 pas");
+    ok(/Léa peut l'ajouter/.test(said), said);
+    await t.shot("pas");
+  });
+});
+
+J("E121", "élève", "Dictée d'une débutante sans IA : « j'ai fini », « du vélo », « j'arrive pas aux pompes », « c'est quoi un hip thrust » ont une réponse d'un toucher, jamais « Je n'ai pas compris »", { se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  t.aiOff();
+  const card = (/** @type {RegExp} */ re) => t.page.locator(".sb-hints .notice").filter({ hasText: nb(re) }).first();
+  const seen = async (/** @type {RegExp} */ re, /** @type {string} */ what) => {
+    await card(re).waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check(`pas de carte : ${what}`); });
+    await t.notSee(/^Pas compris|Je n'ai pas compris/, `« Pas compris » à côté de : ${what}`);
+    return flatOf(card(re));
+  };
+  const press = async (/** @type {RegExp} */ re, /** @type {RegExp} */ name) => { await t.page.waitForTimeout(700); await card(re).getByRole("button", { name: nb(name) }).click(); };
+  await t.step("du vélo et une heure de yoga : le yoga est lu, le vélo demande combien, une réponse d'un toucher", async () => {
+    await dictate(t, "une heure de yoga, et j'ai fait du vélo");
+    await t.see(/Yoga : 1 h/);
+    const said = await seen(/Vélo : combien de temps/, "du vélo");
+    ok(/15 min.*30 min.*1 h.*Autre durée/.test(said), said);
+    await t.see(/À compléter/i);
+    await t.shot("combien");
+    await press(/Vélo : combien/, /^30 min$/);
+    await t.see(/Vélo : 30 min/);
+    ok(await card(/Vélo : combien/).count() === 0, "la question reste après la réponse");
+    await t.page.waitForTimeout(700);
+    await t.tap(/^Tout noter$/);
+    await t.idle();
+    const free = await t.saved("demo", (/** @type {any} */ w) => (w.days.julie["2026-12-21"].free || []).map((/** @type {any} */ f) => [f.name, f.sets[0].sec]));
+    ok(JSON.stringify(free) === JSON.stringify([["Yoga", 3600], ["Vélo", 1800]]), `noté : ${JSON.stringify(free)}`);
+    await t.shot("sports-notes");
+  });
+  await t.step("un exercice de la séance : « Comme prévu », ou ses chiffres à elle, jamais remplis d'avance", async () => {
+    await dictate(t, "j'ai fait la presse à cuisses");
+    const said = await seen(/Presse à cuisses : combien/, "la presse sans chiffre");
+    ok(/Comme prévu : 4 × 11 à 67,5 kg/.test(said), said);
+    await t.shot("comme-prevu");
+    await press(/Presse à cuisses/, /^Autre chose$/);
+    const k = await t.sheetOpen(/Presse à cuisses/);
+    await t.page.waitForTimeout(700);
+    ok(await k.getByLabel("Répétitions par série", { exact: true }).last().inputValue() === "", "des répétitions remplies d'avance");
+    await k.getByRole("button", { name: /^Ajouter$/ }).click();
+    await k.getByText(nb(/Dis combien de répétitions/)).waitFor({ timeout: 3000 });
+    await t.fill(/^Répétitions par série$/, "12", k);
+    await k.getByRole("button", { name: /^Ajouter$/ }).click();
+    await t.sheetClosed();
+    await t.see(/Presse à cuisses : 12 répétitions/);
+    ok(await card(/Presse à cuisses/).count() === 0, "la question reste après la réponse");
+  });
+  await t.step("les pompes ne passent pas : quoi faire en séance, et le dire à Léa", async () => {
+    await dictate(t, "j'arrive pas à faire les pompes");
+    const said = await seen(/Pompes : trop dur pour l'instant/, "les pompes");
+    ok(/« Remplacer », puis « Trop difficile »/.test(said) && /Le dire à Léa/.test(said), said);
+    await t.shot("trop-dur");
+  });
+  await t.step("une question : elle part déjà écrite chez l'assistant", async () => {
+    await dictate(t, "c'est quoi un hip thrust");
+    await seen(/Une question/, "c'est quoi un hip thrust");
+    await t.shot("question");
+    await press(/Une question/, /^Demander à l'assistant$/);
+    await t.idle();
+    // Sans IA, l'app répond avec sa propre fiche : le geste s'ouvre d'un toucher.
+    await t.see(/Hip thrust\. Le haut du dos sur un banc/);
+    await t.page.waitForTimeout(700);
+    await t.tap(/^Comment faire/);
+    const k = await t.sheetOpen(/^Hip thrust$/);
+    await k.getByText(/L'erreur fréquente/).waitFor({ timeout: 4000 });
+    await t.shot("question-fiche");
+    await t.page.waitForTimeout(700);
+    await k.getByRole("button", { name: /^J'ai compris$/ }).click();
+    await t.sheetClosed();
+    await t.shot("question-reponse");
+  });
+  await t.step("rien à voir avec le sport : dit simplement, et Léa peut quand même le savoir", async () => {
+    await dictate(t, "le chat a dormi sur le canapé");
+    await t.see(/Rien à noter dans ces mots/);
+    await t.shot("rien-a-noter");
+    await t.page.waitForTimeout(700);
+    await t.tap(/^Le dire à Léa$/);
+    await t.idle();
+    ok(/le chat a dormi sur le canapé/i.test(await plain(t.page.getByRole("textbox").last().inputValue())), "le message n'est pas prêt dans le fil");
+    await t.see(/Hors programme : Yoga, 1 h\./);
+  });
+  await t.step("« j'ai fini mais c'était trop dur » : la séance se note faite, avec ce ressenti", async () => {
+    await dictate(t, "j'ai fini mais c'était trop dur");
+    const said = await seen(/Ta séance d'aujourd'hui est faite/, "j'ai fini");
+    ok(/à fond/.test(said), said);
+    await t.shot("fini");
+    await press(/Ta séance/, /^Oui, la noter faite$/);
+    await t.see(/Séance terminée · effort 10\/10/);
+    await t.page.waitForTimeout(700);
+    await t.tap(/^Tout noter$|^Noter 1 élément$/);
+    await t.idle();
+    const log = await t.saved("demo", (/** @type {any} */ w) => w.days.julie["2026-12-21"].sessions.map((/** @type {any} */ x) => [x.status, x.rpe]));
+    ok(JSON.stringify(log) === JSON.stringify([["faite", 10]]), `séance : ${JSON.stringify(log)}`);
+    await t.see(/elle compte dans ta semaine/);
+    await t.shot("seance-notee");
+  });
+});
+
 /* ============================== Exécution ============================== */
 
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type", "cache-control": "no-store" };

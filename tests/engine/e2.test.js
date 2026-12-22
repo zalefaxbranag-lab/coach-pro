@@ -141,6 +141,12 @@ test("logFreeSet : jour passé, identifiants uniques, retrait", () => {
   assert.equal(old.at, tsAt(past, 12, 0, "Europe/Paris"), "jour passé : midi");
   assert.deepEqual(old.sets, [{ sec: 45 }, { sec: 1500 }]);
   assert.ok(w.messages.some(m => m.text === "Hors programme (17 déc.) : Gainage, 2 séries."), "jour passé nommé");
+  // Une seule série chronométrée ou mesurée : sa durée, sa distance, jamais « 1 série » de yoga.
+  for (const [name, set, want] of /** @type {[string, any, string][]} */ ([["Yoga", { sec: 3600 }, "Yoga, 1 h."], ["Course à pied", { m: 10000, sec: 3300 }, "Course à pied, 10 km en 55 min."],
+    ["Randonnée", { m: 12000 }, "Randonnée, 12 km."], ["Pompes", { reps: 20 }, "Pompes, 1 série."]])) {
+    const n = E.logFreeSet(w, { clientId: "julie", name, sets: [set] }, NOW);
+    assert.equal(n.messages[n.messages.length - 1].text, `Hors programme : ${want}`);
+  }
   assert.deepEqual(E.freeList(E.daysOf(w, id)).map(x => `${x.date} ${x.name}`), [`${today} Vélo`, `${today} Vélo`, `${past} Gainage`]);
 
   const freeId = old.id;

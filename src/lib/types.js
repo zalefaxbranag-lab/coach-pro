@@ -281,10 +281,10 @@
  * d'une douleur (zone reconnue, sinon null) et peut la noter dans sa forme du jour ; alert : signe d'alerte reconnu (voir
  * `ALERT_KINDS` du moteur) ; alertAt : quand l'alerte a été transmise au coach (`reportAlert`), une seule fois ;
  * other : signe grave chez quelqu'un d'autre, à confirmer (« C'est de toi que tu parles ? »), otherNo : « Non » ;
- * health : la réponse propose d'ouvrir Moi › Santé (grossesse, accouchement récent).
+ * health : la réponse propose d'ouvrir Moi › Santé (grossesse, accouchement récent) ; how : la fiche « Comment faire ? » de cet exercice.
  * @typedef {{ id:string, at:number, q:string, a?:string, label?:string, ai?:boolean, toCoach?:boolean,
  *   sentAt?:number, pain?:{zone:string|null}, alert?:Alert["kind"],
- *   alertAt?:number, other?:Alert["kind"], otherNo?:boolean, health?:true }} AssistantTurn */
+ *   alertAt?:number, other?:Alert["kind"], otherNo?:boolean, health?:true, how?:string }} AssistantTurn */
 
 /** Forme d'une semaine dite surtout à moitié (nuit ou énergie, pas les deux) : moyennes de 1 à 3 et jours notés ; `readinessAvg`
  * n'y est alors pas. @typedef {{ sleep?:number, sleepDays?:number, energy?:number, energyDays?:number }} FormHalf */

@@ -11,7 +11,7 @@ import { addDays, diffDays, weekday, dayName } from "../../lib/dates.js";
 import { num } from "../../lib/format.js";
 import { coachUnreached } from "./coach-reach.js";
 import { avoidZones, lightWords } from "./session-plan.js";
-import { EXERCISES } from "../../domain/exercises.js";
+import { EXERCISES, getExercise } from "../../domain/exercises.js";
 import { talkPending } from "../../domain/health.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
@@ -184,12 +184,12 @@ export function answersLocally(answer, q, ctx) {
 /**
  * Ce que la réponse automatique propose en plus de son texte, rangé avec l'échange : noter une gêne (`pain`, avec la
  * zone si elle est dite : bouton « Noter une douleur ») ; prévenir le coach d'un malaise (`alert`, contrat K1 :
- * bouton « Prévenir … ») ; demander de qui il s'agit (`other` : « ma mère a fait un malaise »). Rien pour un message de
- * sécurité (écran d'arrêt).
- * @param {any} r réponse de `localAnswer` @returns {{ pain?: { zone: string|null }, alert?: string, other?: string }}
+ * bouton « Prévenir … ») ; demander de qui il s'agit (`other` : « ma mère a fait un malaise ») ; la fiche d'un exercice (`how` :
+ * bouton « Comment faire ? »). Rien pour un message de sécurité (écran d'arrêt).
+ * @param {any} r réponse de `localAnswer` @returns {{ pain?: { zone: string|null }, alert?: string, other?: string, how?: string }}
  */
 export function answerExtras(r) {
-  /** @type {{ pain?: { zone: string|null }, alert?: string, other?: string, health?: true }} */
+  /** @type {{ pain?: { zone: string|null }, alert?: string, other?: string, health?: true, how?: string }} */
   const out = {};
   if (!r || typeof r !== "object" || r.danger) return out;
   if (r.pain && typeof r.pain === "object") {
@@ -199,6 +199,7 @@ export function answerExtras(r) {
   if (typeof r.alert === "string" && /** @type {readonly string[]} */ (E.ALERT_KINDS).includes(r.alert)) out.alert = r.alert;
   if (typeof r.other === "string" && /** @type {readonly string[]} */ (E.ALERT_KINDS).includes(r.other)) out.other = r.other;
   if (r.health === true) out.health = true;
+  if (getExercise(r.how)) out.how = r.how;
   return out;
 }
 

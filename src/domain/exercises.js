@@ -1035,12 +1035,17 @@ export function bodyweightVariant(id, name) {
   return fits.find(e => ex.alternatives.includes(e.id)) || (fits.length === 1 ? fits[0] : undefined);
 }
 
+/** Noms d'un autre sport, qui sont aussi le début d'un exercice. */
+const OTHER_SPORT = new Set(["foot", "patin", "patins", "skate", "step"]);
+
 /**
  * Cœur de `exerciseByName` sur des mots déjà normalisés : exact (nom ou alias), puis recouvrement avec une marge.
  * @param {string[]} all
  * @returns {{ e: Entry, exact: boolean }|undefined}
  */
 function matchTokens(all) {
+  // « Foot », « patin », « step » : un autre sport, pas le début de « footing », « patineurs », « stepper ».
+  if (all.length === 1 && OTHER_SPORT.has(all[0])) return undefined;
   // 1) correspondance exacte sur le nom ou un alias (avant ou après retrait des chiffres et mots parasites)
   const q = all.filter(w => !NOISE.has(w) && !/\d/.test(w));
   for (const qj of [all.join(" "), q.join(" ")]) {

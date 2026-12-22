@@ -241,8 +241,8 @@ button.sb-pill::after { content: ""; position: absolute; inset: -9px -4px; }
 .sb-dict .row .title.clamp1 { white-space: normal; overflow-wrap: anywhere; }
 .sb-dict .row:has(> .check[aria-checked="false"]) > :not(.check) { opacity: .45; transition: opacity var(--dur); }
 .sb-dict-actions { margin-top: 22px; display: flex; flex-direction: column; gap: 10px; }
-.sb-dict-note { margin: 14px 8px 0; display: flex; align-items: center; justify-content: center; gap: 6px; }
-.sb-dict-note svg { width: 13px; height: 13px; flex: none; }
+.sb-dict-note { margin: 14px 8px 0; text-wrap: balance; }
+.sb-dict-note svg { width: 13px; height: 13px; display: inline-block; vertical-align: -2px; margin-right: 6px; }
 .sb-ai-reply { display: flex; gap: 12px; align-items: flex-start; padding: 16px; border-radius: var(--r-l); background: var(--accent-soft); margin-top: 8px; }
 .sb-ai-text { margin: 0; font-size: 15.5px; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
 /* « Rien n'est encore noté » : sous la réponse, tant que l'élève n'a pas validé (EQ-10). */
@@ -255,6 +255,10 @@ button.sb-pill::after { content: ""; position: absolute; inset: -9px -4px; }
 .sb-rejected { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .sb-rejected li { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; color: var(--text-2); padding: 11px 13px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--line); overflow-wrap: anywhere; }
 .sb-rejected svg { width: 17px; height: 17px; flex: none; margin-top: 1px; color: var(--text-3); }
+/* Dictée : compris, mais ça ne se note pas ici (dictation-hints.js). */
+.sb-hint-said { color: var(--text-2); font-style: italic; }
+.sb-fill-miss { display: flex; align-items: center; gap: 8px; color: var(--text); }
+.sb-fill-miss svg { width: 18px; height: 18px; flex: none; color: var(--warn); }
 .sb-done { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 20px 8px 4px; }
 .sb-done .sub { margin: 0; }
 .sb-done-ico { width: 68px; height: 68px; border-radius: 50%; display: grid; place-items: center; background: var(--ok-bg); color: var(--ok); margin-bottom: 4px; animation: sb-pop 280ms var(--ease); }

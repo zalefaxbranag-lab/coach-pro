@@ -473,3 +473,25 @@ test("« J'ai dormi 7 h » dicté tout seul : noté, avec un reçu, et rien d'in
   const rd = today(r.world).readiness;
   assert.deepEqual([rd.sleepH, rd.sleep, rd.energy, rd.pain], [7, undefined, undefined, undefined]);
 });
+
+test("« Aucune douleur » dicté tout seul : noté aujourd'hui comme hier, sans jamais effacer une douleur déjà notée", () => {
+  const NONE = /** @type {any} */ ({ type: "forme", noPain: true }), YESTERDAY = addDays(TODAY, -1);
+  const now = applyActionsReport(world(), CTX, [NONE], NOW);
+  assert.deepEqual([now.applied.length, now.skipped.length, today(now.world).readiness.pain], [1, 0, null]);
+  const before = applyActionsReport(world(), CTX, [{ ...NONE, date: YESTERDAY }], NOW), past = before.world.days.julie[YESTERDAY];
+  assert.deepEqual([before.applied.length, past.readiness.pain], [1, null]);
+  // Une douleur est notée : « aucune douleur » ne la fait pas disparaître, et l'app dit comment faire.
+  const hurt = E.reportPain(world(), { clientId: "julie", zone: "genou", score: 6 }, NOW), kept = applyActionsReport(hurt, CTX, [NONE], NOW);
+  assert.deepEqual([kept.applied.length, kept.skipped.length], [0, 1]);
+  assert.match(kept.skipped[0].why, /douleur est notée aujourd'hui/);
+  assert.equal(E.painListOf(today(kept.world).readiness)[0].score, 6);
+});
+
+test("un sport hors bibliothèque se note sous son nom, avec sa durée", () => {
+  const r = applyActionsReport(world(), CTX, [{ type: "serie", exercise: "Yoga", sec: 3600 }], NOW);
+  assert.deepEqual([r.applied.length, r.skipped.length, r.started], [1, 0, null]);
+  const [free] = today(r.world).free;
+  assert.deepEqual([free.name, free.exerciseId, free.sets], ["Yoga", undefined, [{ sec: 3600 }]]);
+  const foot = applyActionsReport(world(), CTX, [{ type: "serie", exercise: "Foot", sec: 5400 }], NOW);
+  assert.equal(today(foot.world).free[0].exerciseId, undefined, "le foot n'est jamais rangé avec la course");
+});

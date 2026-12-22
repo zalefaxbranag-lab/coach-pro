@@ -146,6 +146,8 @@ test("describeAction : reçus lisibles, sans vocabulaire interdit", () => {
     assert.ok(checkVocabulary(got).ok, got);
   }
   assert.equal(describeAction({ type: "note_coach", text: "x" }, {}), "Message pour ton coach : « x »");
+  // En Essentiel, l'effort se dit en mots, comme à la fin d'une séance.
+  assert.equal(describeAction({ type: "seance_faite", rpe: 10 }, { ...CTX, level: "essentiel" }), "Séance terminée · effort : à fond");
 });
 
 test("unités : durées, distances, zones", () => {
@@ -153,4 +155,13 @@ test("unités : durées, distances, zones", () => {
   assert.deepEqual([800, 5000, 2500].map(distanceText), ["800 m", "5 km", "2,5 km"]);
   assert.equal(zoneAu("epaule"), "à l'épaule");
   for (const z of ZONE_IDS) assert.ok(!zoneAu(z).startsWith("("), `zone sans tournure : ${z}`);
+});
+
+test("« aucune douleur » : gardée seule, jamais à côté d'une douleur", () => {
+  const one = (/** @type {any} */ a) => validateActions([a], CTX);
+  assert.deepEqual(one({ type: "forme", noPain: true }).ok, [{ type: "forme", noPain: true }]);
+  assert.deepEqual(one({ type: "forme", sleep: 3, noPain: true }).ok, [{ type: "forme", sleep: 3, noPain: true }]);
+  assert.deepEqual(one({ type: "forme", pain: { zone: "genou", score: 6 }, noPain: true }).ok, [{ type: "forme", pain: { zone: "genou", score: 6 } }], "la douleur dite gagne toujours");
+  assert.deepEqual(one({ type: "forme", noPain: "oui" }).ok, [], "seulement un vrai oui");
+  assert.match(describeAction({ type: "forme", noPain: true }, CTX), /aucune douleur/i);
 });

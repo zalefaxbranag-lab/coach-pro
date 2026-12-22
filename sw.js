@@ -3,7 +3,7 @@
    même origine (zalefaxbranag-lab.github.io) a les siens : on n'y touche jamais. Si un autre service worker vide nos
    caches, on se replie sur le réseau et on remet en cache au passage. */
 // <precache> (écrit par tools/sw-manifest.mjs : ne pas modifier à la main)
-const BUILD = "2110029490d1";
+const BUILD = "db098da9b7c2";
 const FILES = [
   "./",
   "fonts/inter-tight.woff2",
@@ -16,12 +16,18 @@ const FILES = [
   "manifest.webmanifest",
   "src/ai/actions.js",
   "src/ai/fallback.js",
+  "src/ai/habit-read.js",
   "src/ai/health-read.js",
+  "src/ai/hints.js",
   "src/ai/low-read.js",
+  "src/ai/nights.js",
   "src/ai/pains.js",
   "src/ai/pregnancy-read.js",
   "src/ai/relay.js",
   "src/ai/safety.js",
+  "src/ai/spoken.js",
+  "src/ai/sports.js",
+  "src/ai/weigh-read.js",
   "src/app.js",
   "src/boot.js",
   "src/config.js",
@@ -233,6 +239,7 @@ const FILES = [
   "src/views/student/dictation-day-ui.js",
   "src/views/student/dictation-days.js",
   "src/views/student/dictation-doubt.js",
+  "src/views/student/dictation-hints.js",
   "src/views/student/dictation-mic.js",
   "src/views/student/dictation-text.js",
   "src/views/student/dictation.js",

@@ -102,10 +102,11 @@ test("dictée : un morceau sans exercice ne complète une série que s'il n'y a 
     assert.deepEqual(r.actions, [SQUAT], t);
     assert.match(r.reply, partial, t);
   }
-  // Un exercice dit seul, suivi d'autre chose : pas de série, et on le dit.
+  // Un exercice dit seul, suivi d'autre chose : pas de série, et on demande combien.
   const alone = localDictee("Squat, mal dormi", CTX);
   assert.deepEqual(alone.actions, [{ type: "forme", sleep: 1 }]);
-  assert.match(alone.reply, partial);
+  assert.match(alone.reply, / ; il me manque un détail\./);
+  assert.deepEqual(alone.rejected.map(x => x.why), ["Squat barre : aucune répétition, durée ou distance"]);
   assert.deepEqual(acts("Squat, 9000 pas"), [{ type: "habitude", id: "8 000 pas", done: true }]);
   assert.deepEqual(acts("3 séries de 8, à 80 kilos"), [], "des chiffres sans aucun exercice : rien d'inventé");
 });
@@ -114,11 +115,11 @@ test("dictée : une charge sans répétitions n'est jamais proposée ; on dit ce
   const r = localDictee("squat 80 kilos", CTX);
   assert.deepEqual(r.actions, []);
   assert.deepEqual(r.rejected.map(x => x.why), ["Squat barre : aucune répétition, durée ou distance"]);
-  assert.equal(r.reply, "Il manque les répétitions ou la durée. Redis-le en entier, par exemple : « squat barre 3 séries de 8 à 80 kg ».");
-  assert.match(localDictee("gainage 3 séries", CTX).reply, /« gainage planche 3 fois 30 secondes »/);
+  assert.equal(r.reply, "Compris, mais il me manque un détail.", "l'écran demande combien, au lieu de tout faire redire");
+  assert.deepEqual(localDictee("gainage 3 séries", CTX).rejected.map(x => x.why), ["Gainage planche : aucune répétition, durée ou distance"]);
   const mixed = localDictee("squat 80 kilos, bien dormi", CTX);
   assert.deepEqual(mixed.actions, [{ type: "forme", sleep: 3 }]);
-  assert.match(mixed.reply, /^J'ai reconnu 1 saisie ; une partie n'a pas été comprise\./);
+  assert.match(mixed.reply, /^J'ai reconnu 1 saisie ; il me manque un détail\./);
   assert.equal(mixed.rejected.length, 1);
   for (const t of ["squat 80 kilos, 3 séries de 8", "squat 80 kilos", "Squat, 80 kilos", "squat 4 séries à 60 kg, pompes 3x12"]) {
     for (const a of localDictee(t, CTX).actions) if (a.type === "serie") assert.ok("reps" in a || "sec" in a || "m" in a, `${t} : ${JSON.stringify(a)}`);
@@ -128,11 +129,12 @@ test("dictée : une charge sans répétitions n'est jamais proposée ; on dit ce
 test("dictée : prudence (rien d'inventé, négations, douleur sans note → message au coach)", () => {
   assert.deepEqual(acts("mal au genou"), [{ type: "note_coach", text: "Mal au genou." }], "sans note sur 10 : pas de douleur enregistrée");
   assert.deepEqual(acts("mal à la tête"), [{ type: "note_coach", text: "Mal à la tête." }]);
-  for (const t of ["aucune douleur au genou", "pas mal dormi", "rien", "j'ai eu du mal à finir", "pas d'alcool", "squat 4 séries", ""]) {
+  for (const t of ["pas mal dormi", "rien", "j'ai eu du mal à finir", "pas d'alcool", "squat 4 séries", ""]) {
     assert.deepEqual(acts(t), [], t);
   }
   assert.deepEqual(acts("mal au genou 6/10", { ...CTX, zones: ["epaule"] }), [{ type: "note_coach", text: "Mal au genou 6/10." }], "zone hors contexte");
-  assert.equal(localDictee("rien", CTX).reply, "Je n'ai rien reconnu. Tu peux le saisir à la main.");
+  assert.equal(localDictee("blabla", CTX).reply, "Je n'ai pas compris.");
+  assert.equal(localDictee("rien", CTX).reply, "Compris. Ça ne se note pas ici : voici quoi faire.");
   assert.match(localDictee("squat 4x8 à 60 et le reste je sais plus", CTX).reply, /une partie n'a pas été comprise/);
 });
 
@@ -441,8 +443,11 @@ test("dictée : la course, dite de toutes les façons ; distance et durée ensem
   assert.deepEqual(localDictee("j'ai couru 5 km", ctx).actions, [{ ...run({ m: 5000 }), itemId: "it-run" }]);
   assert.deepEqual(acts("j'ai couru 5 km et fait 3 séries de 12 pompes").map(a => a.exerciseId), ["course", "pompes"]);
   // Ce qui manque, dit pour un effort continu.
-  assert.equal(localDictee("j'ai fait un tour de vélo", {}).reply, "Il manque la durée ou la distance. Redis-le en entier, par exemple : « vélo 30 minutes ».");
-  assert.equal(localDictee("course 80 kilos", {}).reply, "Il manque la durée ou la distance. Redis-le en entier, par exemple : « course à pied 30 minutes ».");
+  for (const [t, name] of [["j'ai fait un tour de vélo", "Vélo"], ["course 80 kilos", "Course à pied"], ["je suis allée courir", "Course à pied"], ["vélo", "Vélo"]]) {
+    const r = localDictee(t, {});
+    assert.equal(r.reply, "Compris, mais il me manque un détail.", t);
+    assert.deepEqual((r.rejected || []).map(x => x.why), [`${name} : aucune répétition, durée ou distance`], t);
+  }
 });
 
 test("dictée : « Sortie vélo de 2h30 » est compris ; ce qui n'est pas compris est toujours montré, tel que dit", () => {
@@ -469,7 +474,7 @@ test("dictée : « Sortie vélo de 2h30 » est compris ; ce qui n'est pas compri
   assert.deepEqual(lost("sortie squat 3x8 à 60"), ["sortie"], "« sortie » ne va qu'avec un effort continu");
   assert.deepEqual(lost("squat 3x8 à 80, RPE 4"), ["RPE 4"], "hors de l'échelle des répétitions en réserve");
   assert.deepEqual(lost("squat 3x8 à 80 kg, à 18 h"), ["à 18 h"], "une heure de la journée, pas une durée");
-  assert.deepEqual(lost("Squat, mal dormi"), ["Squat"]);
+  assert.deepEqual(lost("Squat, mal dormi"), [], "un exercice dit seul : l'écran demande combien");
   assert.deepEqual(lost("j'ai fait une sortie"), ["j'ai fait une sortie"]);
   assert.deepEqual(lost("squat 3x8 à 60, voilà, merci"), [], "mots de remplissage");
   const corpus = [
@@ -518,7 +523,8 @@ test("dictée : « mal au genou droit en descendant les escaliers 6/10 » est un
   // Ce qui suit sans être une circonstance garde sa place : la série est notée.
   assert.deepEqual(acts("mal au genou 6/10 au squat 3x8 à 60").map(a => a.exerciseId ?? a.type), ["forme", "squat"]);
   assert.deepEqual(acts("mal au genou 6/10 et mal au dos 4/10").map(a => a.type === "forme" && a.pain ? a.pain.zone : a.type), ["genou", "bas_dos"]);
-  assert.deepEqual(acts("aucune douleur au genou"), [], "négation");
+  // Dit parti : la note 0 de cette zone, jamais une douleur.
+  assert.deepEqual(acts("aucune douleur au genou"), [{ type: "forme", pain: { zone: "genou", score: 0, note: "aucune douleur au genou" } }], "négation");
 });
 
 test("dictée : nom français et ancien nom anglais reconnus, noms longs dits en entier", () => {

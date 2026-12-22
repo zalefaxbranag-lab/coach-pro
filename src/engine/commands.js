@@ -10,7 +10,7 @@ import { isZone, isCareZone } from "../domain/zones.js";
 import { HEALTH_IDS, isFlagged, clearanceIds, jointWhere, talkIds, talkPending } from "../domain/health.js";
 import { PREGNANCY_RULE } from "../domain/pregnancy.js";
 import { parseMeal } from "../domain/nutrition.js";
-import { cloneForClient, repairProgram, diffPrograms, findItem, mergeCopyDetail, GOALS as GOAL_LIST } from "../domain/program.js";
+import { cloneForClient, repairProgram, diffPrograms, findItem, mergeCopyDetail, fmtSec, fmtDist, GOALS as GOAL_LIST } from "../domain/program.js";
 import { getTemplate } from "../domain/templates.js";
 import { setClient, setDay, upsertProgram, setCardState, upsertCheckin, setCoach as storeSetCoach } from "../lib/store.js";
 import { clean, cleanText, plural } from "../lib/format.js";
@@ -261,19 +261,21 @@ function appendSets(w, c, open, list, now) {
  * `pains` pour plusieurs : `{ zone, score, note? }`, 0 : elle n'a plus mal) ; une zone dont rien n'est dit garde sa douleur du
  * jour, même avec `pain: null` (VE-04 : la retirer demande un geste sur elle), et une douleur forte d'un jour d'avant garde
  * sa question (VE-01). Ni `pain` ni `pains` : rien n'est dit de la douleur (une nuit dictée), et la forme n'en dit rien non
- * plus ; « aucune douleur » se dit (`pain: null`, ou `pains: []`). Au seuil du coach ou au-dessus : transmise et suivie d'effet, comme « J'ai mal » (`hurt`).
+ * plus ; « aucune douleur » se dit (`pain: null`, ou `pains: []`), même seule : le sommeil et l'énergie déjà notés restent. Au seuil du coach ou au-dessus : transmise et suivie d'effet, comme « J'ai mal » (`hurt`).
  */
 export const saveReadiness = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
   // Au moins l'un des trois ; le reste, jamais dit, reste à demander (dictée « j'ai mal dormi », « j'ai dormi 7 h », `formGiven`).
   const hasSleep = a.sleep !== undefined, hasEnergy = a.energy !== undefined, hasHours = inRange(a.sleepH, 0, 16);
-  if (!c || (!hasSleep && !hasEnergy && !hasHours) || (hasSleep && !intIn(a.sleep, 1, 3)) || (hasEnergy && !intIn(a.energy, 1, 3))) return w;
+  const none = a.pain === null || (Array.isArray(a.pains) && !a.pains.length), only = none && !hasSleep && !hasEnergy && !hasHours;
+  if (!c || (!hasSleep && !hasEnergy && !hasHours && !only) || (hasSleep && !intIn(a.sleep, 1, 3)) || (hasEnergy && !intIn(a.energy, 1, 3))) return w;
   const list = [...(a.pain ? [a.pain] : []), ...arr(a.pains)];
   if (!list.every(p => p && isZone(p.zone) && inRange(p.score, 0, 10))) return w;
   const was = (daysOf(w, c.id)[todayOf(c, now)] || {}).readiness;
   /** @type {import("../lib/types.js").Readiness} */
   const r = { at: now, ...(hasSleep ? { sleep: a.sleep } : {}), ...(hasEnergy ? { energy: a.energy } : {}) };
   if (hasHours) r.sleepH = snap(a.sleepH, 0.25);
+  if (only && was) for (const k of /** @type {const} */ (["sleep", "energy", "sleepH"])) if (was[k] !== undefined) /** @type {any} */ (r)[k] = was[k];
   // Ce que la journée a déjà : les douleurs notées, les réponses à « Tu vas mieux ? » (EQ-31) et « Comment ça va depuis ? ».
   if (was) for (const k of /** @type {const} */ (["pain", "pains", "noPain", "eased", "exams", "afterAlert", "afterAlertAt", "afterAlertId", "afterSickAt"])) if (was[k] !== undefined) /** @type {any} */ (r)[k] = was[k];
   if (was && (was.afterSick === "oui" || was.afterSick === "unpeu")) r.afterSick = was.afterSick;
@@ -1075,7 +1077,9 @@ export const logFreeSet = cmd((w, a, now) => {
   if (exId) entry.exerciseId = exId;
   const n = setDay(w, c.id, date, d => ({ ...d, free: [.../** @type {any[]} */ (arr(/** @type {any} */ (d).free)), entry] }));
   const when = date === todayOf(c, now) ? "" : ` (${fmtDM(date)})`;
-  const text = `Hors programme${when} : ${name}, ${sets.length} ${sets.length > 1 ? "séries" : "série"}.`;
+  // Une heure de yoga n'est pas « 1 série » : une seule série chronométrée ou mesurée dit sa durée, sa distance.
+  const one = sets.length === 1 && !sets[0].reps ? [sets[0].m && fmtDist(sets[0].m), sets[0].sec && fmtSec(sets[0].sec)].filter(Boolean).join(" en ") : "";
+  const text = `Hors programme${when} : ${name}, ${one || plural(sets.length, "série")}.`;
   return addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text, ref: { type: "serie", id, label: name } }, now);
 });
 

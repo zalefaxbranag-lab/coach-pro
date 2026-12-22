@@ -87,6 +87,8 @@ test("gestes sous la réponse : douleur à noter, malaise à signaler ; rien pou
   assert.deepEqual(answerExtras({ reply: "x", pain: { zone: "<b>" } }), { pain: { zone: null } });
   assert.deepEqual(answerExtras({ reply: "x", alert: "malaise" }), { alert: "malaise" });
   assert.deepEqual(answerExtras({ reply: "x", alert: "panique" }), {});
+  assert.deepEqual(answerExtras({ reply: "x", how: "hip-thrust" }), { how: "hip-thrust" });
+  assert.deepEqual(answerExtras({ reply: "x", how: "inconnu" }), {});
   assert.deepEqual(answerExtras({ reply: "", danger: true, kind: "coeur", pain: { zone: "genou" } }), {});
   assert.deepEqual(answerExtras(null), {});
   // Avec la vraie réponse automatique : une gêne au genou propose de la noter.
