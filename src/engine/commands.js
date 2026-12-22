@@ -8,6 +8,7 @@
 import { getExercise, EQUIPMENT } from "../domain/exercises.js";
 import { isZone, isCareZone } from "../domain/zones.js";
 import { HEALTH_IDS, isFlagged, clearanceIds, talkIds, talkPending } from "../domain/health.js";
+import { pregnancyAvoids, pregnancyLast, PREGNANCY_RULE } from "../domain/pregnancy.js";
 import { parseMeal } from "../domain/nutrition.js";
 import { cloneForClient, repairProgram, diffPrograms, findItem, mergeCopyDetail, GOALS as GOAL_LIST } from "../domain/program.js";
 import { getTemplate } from "../domain/templates.js";
@@ -15,19 +16,20 @@ import { setClient, setDay, upsertProgram, setCardState, upsertCheckin, setCoach
 import { clean, cleanText, plural } from "../lib/format.js";
 import { fmtDM, fmtLong } from "../lib/dates.js";
 import { hash } from "../lib/rng.js";
-import { sharedPlan, painAlternative, zonesOf, LIGHT_RULE, isDeloadWeek, activityEnd, activeMinutes, careZonesOf, HEALTH_RULE, equipmentOf, warmItemIds, logSetCounts, setsWords, warmWord } from "./session.js";
+import { sharedPlan, painAlternative, zonesOf, LIGHT_RULE, CALM_RULE, isDeloadWeek, activityEnd, activeMinutes, careZonesOf, HEALTH_RULE, equipmentOf, warmItemIds, logSetCounts, setsWords, warmWord } from "./session.js";
 import { bestsBeforeSet, beatsRecord, mainItemsOf, addBestLog, settleLoads, studentChanges } from "./progression.js";
 import { nutritionFor, nutritionModeOf, isNutritionMode, mealEmpty } from "./nutrition.js";
 import { weeklyCheckin, currentCheckin, checkinId, checkinOpen, freshCheckin } from "./checkin.js";
-import { zoneAu, zoneLe, painListOf, isSeverePain, strongPending } from "./readiness.js";
+import { zoneAu, zoneLe, zoneTon, painListOf, isSeverePain, strongPending } from "./readiness.js";
 import { withPains, isSignal, alertToFollow } from "./hurt.js";
+import { EXAM_ANSWERS, examPending, keepStrong } from "./exam.js";
 import { syncAgendaDecisions, progressionDecisions, pruneRaises, applyOpenRaises, substitutionDecision, dayRecalcDecision, proposalDecision, applyEffects, revertEffects, undoNotice, isSafetyAdaptation, doneOnReplacement, isSupersededReplacement } from "./decisions.js";
 import { queue, draftFor, proposalExpired } from "./queue.js";
 import { agenda, progressOf, scheduleOf, moveAt } from "./agenda.js";
 import {
   normRules, rulesOf, cleanClientRules, isNum, clientOf, daysOf, programFor, todayOf, tzOf, coachTzOf, at, shift, gap, dn, wdn, isKey,
   cleanId, findSessionAny, sessionOf, sessionOfLog, sessionItems, logsOf, setsOf, openLog, countsForAgenda, validTz, dayKeyOf, logDays, num, LIVE_MS, endDot,
-  programStart, awaitingInvite, hasCounted, inPersonOn, programOn,
+  programStart, awaitingInvite, hasCounted, inPersonOn, programOn, dayWord,
 } from "./util.js";
 import { laSeance, effortWordLow, deNom } from "./words.js";
 import { arr, newId, addMessage, decisionOf, patchDecision } from "./ops.js";
@@ -47,8 +49,9 @@ import { AWAY_MAX } from "./presence.js";
 import { closedState, followById, reopenedState } from "./follow.js";
 import { MEAL_MAX } from "../domain/plausible.js";
 import { SHARE_SCOPES, shareScope, privateCount } from "./shared.js";
-import { noteSaid } from "./care.js";
+import { noteSaid, pregnancyCare, careHushed, talkCovered, talkNotedText } from "./care.js";
 import { pruneProposals, supersede, stillTrue } from "./proposals.js";
+import { repairDoses } from "./dose.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -260,7 +263,7 @@ export const saveReadiness = cmd((w, a, now) => {
   const r = { at: now, ...(hasSleep ? { sleep: a.sleep } : {}), ...(hasEnergy ? { energy: a.energy } : {}) };
   if (hasHours) r.sleepH = snap(a.sleepH, 0.25);
   // Ce que la journée a déjà : les douleurs notées, les réponses à « Tu vas mieux ? » (EQ-31) et « Comment ça va depuis ? ».
-  if (was) for (const k of /** @type {const} */ (["pain", "pains", "noPain", "afterAlert", "afterAlertAt", "afterAlertId", "afterSickAt"])) if (was[k] !== undefined) /** @type {any} */ (r)[k] = was[k];
+  if (was) for (const k of /** @type {const} */ (["pain", "pains", "noPain", "eased", "exams", "afterAlert", "afterAlertAt", "afterAlertId", "afterSickAt"])) if (was[k] !== undefined) /** @type {any} */ (r)[k] = was[k];
   if (was && (was.afterSick === "oui" || was.afterSick === "unpeu")) r.afterSick = was.afterSick;
   // La note de l'élève reste avec sa douleur (nouvelle note, sinon celle déjà notée aujourd'hui pour la même zone).
   return hurt(w, c, list.map(p => ({ zone: p.zone, score: Math.round(p.score), note: cleanText(p.note, 500) || undefined })), now, { base: r, silent: a.pain === undefined && a.pains === undefined });
@@ -516,7 +519,7 @@ export const startSession = cmd((w, a, now) => {
     n = substitutionDecision(n, {
       clientId: c.id, logId: id, date: today, itemId: s.itemId, from: s.from, fromName: it ? it.name : s.from, to: s.to || null,
       toName: s.to ? (getExercise(s.to) || { name: s.to }).name : undefined, why: s.why, rule: rule || painRule(R.painThreshold, coach, ownPain(w, c)),
-      safety: rule === HEALTH_RULE ? "zone" : rule && rule !== LIGHT_RULE ? undefined : "douleur",
+      safety: rule === HEALTH_RULE || rule === PREGNANCY_RULE || rule === CALM_RULE ? "zone" : rule && rule !== LIGHT_RULE ? undefined : "douleur",
     }, now);
   }
   return n;
@@ -638,7 +641,7 @@ export const reportPain = cmd((w, a, now) => {
 function hurt(w, c, said, now, o) {
   const R = rulesOf(w, c.id), today = todayOf(c, now), days = daysOf(w, c.id);
   const old = (days[today] || {}).readiness;
-  const r = o.base && o.silent ? o.base : withPains(o.base || old || { at: now }, said, days, today);
+  const r = keepStrong(o.base && o.silent ? o.base : withPains(o.base || old || { at: now }, said, days, today), old);
   let n = setDay(w, c.id, today, d => ({ ...d, readiness: r }));
   if (!said.length) return n; // rien de dit sur une douleur
   const before = painListOf(old), after = painListOf(r);
@@ -711,8 +714,8 @@ function spareOpen(w, was, c, open, hit, all, now, itemAt) {
   const subs = new Map(arr(open.log.subs).map(s => [s.itemId, s]));
   // Exercices de la séance tels qu'ils sont maintenant : un remplacement évite de les doubler.
   const taken = new Set([...items.values()].map(it => { const s = subs.get(it.id); return s ? s.to : it.exerciseId; }).filter(Boolean));
-  // À épargner : ce qui fait mal aujourd'hui, les douleurs fortes sans nouvelles (VE-01), les zones à ménager.
-  const avoid = [...new Set([...[...hit, ...all.filter(p => light || isSignal(p, R.painThreshold)), ...strongPending(daysOf(w, c.id), todayOf(c, now))].map(p => p.zone), ...careZonesOf(c)])];
+  // À épargner : ce qui fait mal aujourd'hui, les douleurs fortes sans nouvelles (VE-01) ou pas encore examinées, les zones à ménager.
+  const avoid = [...new Set([...[...hit, ...all.filter(p => light || isSignal(p, R.painThreshold)), ...strongPending(daysOf(w, c.id), todayOf(c, now)), ...examPending(daysOf(w, c.id), todayOf(c, now))].map(p => p.zone), ...careZonesOf(c)])];
   const sore = all.map(p => p.zone).filter(z => !avoid.includes(z));
   // Seulement ce qui vient : à partir de l'exercice en cours (`itemAt`), sinon après le dernier exercice déjà noté.
   // Les étapes passées (échauffement, exercices faits) ne sont jamais réécrites.
@@ -734,7 +737,7 @@ function spareOpen(w, was, c, open, hit, all, now, itemAt) {
     if (pi.done >= pi.sets.length && pi.sets.length > 0) continue; // déjà terminé
     // Jamais un remplaçant qui sollicite une zone à ménager du profil santé ou une autre douleur du jour ; sans matériel
     // d'abord pour un débutant dont le matériel n'est pas connu (EN-11).
-    const alt = painAlternative(it, avoid, taken, { kit, bare: c.level === "essentiel" && !kit, gentle: mobility.has(it.id), sore });
+    const alt = painAlternative(it, avoid, taken, { kit, bare: c.level === "essentiel" && !kit, gentle: mobility.has(it.id), sore, ...(pregnancyCare(c) ? { ban: pregnancyAvoids, last: pregnancyLast } : {}) });
     if (alt) taken.add(alt.ex.id);
     const fromName = cur && cur.to ? (getExercise(cur.to) || { name: it.name }).name : it.name;
     const why = alt
@@ -769,6 +772,29 @@ export const answerAlert = cmd((w, a, now) => {
   if (a.answer === "oui" || !coach) return n;
   const first = c.firstName || "Ton élève";
   return addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: `${first} ne va pas encore bien depuis son signalement (${ALERT_LABELS[al.kind].toLowerCase()}). Pas de séance aujourd'hui.`, ref: { type: "alerte", id: al.id, label: ALERT_LABELS[al.kind] } }, now);
+});
+
+/**
+ * « As-tu pu faire examiner ton genou ? » (ELV-08, `examPending`) : `{ clientId, zone, answer }`, gardé avec la forme du jour
+ * (`readiness.exams`). « oui » : examinée, la séance redevient normale, sans rien ajouter la première fois (`afterStrong`) ;
+ * « zone » : examinée, et encore à ménager : elle rejoint ses zones à ménager ; « non » : rien ne change, la zone reste ménagée ;
+ * « erreur » : la note était fausse. Le coach apprend ce qui change ses séances, pas un « pas encore ».
+ */
+export const answerExam = cmd((w, a, now) => {
+  const c = clientOf(w, a.clientId);
+  if (!c || !EXAM_ANSWERS.includes(a.answer) || (a.answer === "zone" && !isCareZone(a.zone))) return w;
+  const today = todayOf(c, now), p = examPending(daysOf(w, c.id), today).find(x => x.zone === a.zone);
+  if (!p || (a.answer === "non" && p.said)) return w;
+  let n = setDay(w, c.id, today, d => {
+    const r = d.readiness || /** @type {any} */ ({ at: now });
+    return { ...d, readiness: { ...r, exams: [...arr(r.exams).filter(e => e && e.zone !== p.zone), { zone: p.zone, answer: a.answer, at: now }] } };
+  });
+  if (a.answer === "zone") n = addZone(n, { clientId: c.id, zone: p.zone }, now);
+  if (a.answer === "non" || !coachName(n)) return n;
+  const first = c.firstName || "Ton élève", when = p.date === today ? "plus tôt aujourd'hui" : dayWord(p.date, today), sa = zoneTon(p.zone).replace(/^t/, "s");
+  const text = a.answer === "erreur" ? `La douleur forte ${zoneAu(p.zone)} (${p.score}/10) notée ${when} était une erreur, dit ${first}.`
+    : `${first} a fait examiner ${sa} après la douleur forte notée ${when} (${p.score}/10)${a.answer === "zone" ? `, et ménage encore cette zone : elle rejoint ses zones à ménager.` : ", et peut reprendre. La première séance ne monte aucune charge sur cette zone."}`;
+  return addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text }, now);
 });
 
 /**
@@ -1437,6 +1463,8 @@ export const answerHealth = cmd((w, a, now) => {
     if (was && isNum(was.at)) h.cleared = { at: was.at, by: was.by, ids: arr(was.ids).filter(id => still.has(id)) };
     const said = x.health && x.health.talked;
     if (said && isNum(said.at)) { const ids = arr(said.ids).filter(id => still.has(id)); if (ids.length) h.talked = { at: said.at, ids }; }
+    // Grossesse déjà au questionnaire, exercices choisis par le coach : il garde la main.
+    if (x.health && isNum(x.health.coachPlan) && answers.grossesse === true && before.grossesse === true) h.coachPlan = x.health.coachPlan;
     return { ...x, health: h };
   }), now, c.id);
 });
@@ -1449,14 +1477,15 @@ export const ackHealth = cmd((w, a, now) => {
 
 /**
  * Événement du fil : feu vert d'un médecin déclaré par l'élève, ou noté par le coach. `tomorrow` : déclaré le jour
- * d'un signe grave (la journée reste au repos) : séances normales à partir de demain.
- * @param {'eleve'|'coach'} by @param {string} first @param {string} coach @param {boolean} [tomorrow]
+ * d'un signe grave (la journée reste au repos) : séances normales à partir de demain. `care` : les séances reprennent sans
+ * redevenir tout à fait normales (grossesse, ELV-06) : l'événement ne le promet pas, et n'en dit pas la raison.
+ * @param {'eleve'|'coach'} by @param {string} first @param {string} coach @param {boolean} [tomorrow] @param {boolean} [care]
  */
-export const clearanceEventText = (by, first, coach, tomorrow = false) => {
-  const when = tomorrow ? "demain" : "maintenant";
+export const clearanceEventText = (by, first, coach, tomorrow = false, care = false) => {
+  const when = `${care ? "les séances reprennent" : "séances normales"} à partir de ${tomorrow ? "demain" : "maintenant"}`;
   return by === "coach"
-    ? `Feu vert médical ${deNom(first)} noté par ${coach} : séances normales à partir de ${when}.`
-    : `${first} a eu le feu vert d'un médecin : séances normales à partir de ${when}.`;
+    ? `Feu vert médical ${deNom(first)} noté par ${coach} : ${when}.`
+    : `${first} a eu le feu vert d'un médecin : ${when}.`;
 };
 
 /** Aujourd'hui, la journée est-elle au repos après un signe grave (alerte physique active) ? @param {World} w @param {Client} c @param {number} now */
@@ -1473,13 +1502,13 @@ export const clearHealth = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
   if (!c || (a.by !== "eleve" && a.by !== "coach") || !clearanceWait(c, daysOf(w, c.id))) return w;
   if (a.by === "coach" && !w.coach) return w;
-  const ids = [...clearanceIds(c.health), ...talkIds(c.health)];
+  const ids = [...clearanceIds(c.health), ...talkCovered(c, a.by)];
   /** @type {import("../lib/types.js").Health} */
   const base = c.health || { answers: {}, date: "", flagged: false, zones: [] };
   const n = setClient(w, c.id, x => ({ ...x, health: { ...(x.health || base), cleared: { at: now, by: a.by, ids } } }));
   const coach = coachName(n);
   if (!coach) return n;
-  return addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: clearanceEventText(a.by, c.firstName || "Ton élève", coach, stoppedToday(n, c, now)) }, now);
+  return addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: clearanceEventText(a.by, c.firstName || "Ton élève", coach, stoppedToday(n, c, now), !!pregnancyCare(c)) }, now);
 });
 
 /** Événement du fil : l'élève dit en avoir parlé à un professionnel de santé. @param {string} first */
@@ -1487,18 +1516,21 @@ export const talkEventText = first => `${first} dit en avoir parlé à un profes
 
 /**
  * « J'en ai parlé » (EN-09) : l'élève dit avoir parlé à un professionnel de santé de ce que le questionnaire demande
- * d'aborder avant de commencer (grossesse, autre raison : `talkPending`) : `{ clientId }`. Daté, avec les questions
- * qu'il couvre ; le rappel d'Aujourd'hui et d'avant la séance s'efface. Ne couvre jamais le feu vert d'un médecin.
- * Avec un coach : événement dans le fil. Rien à couvrir : même monde.
+ * d'aborder d'abord (grossesse, autre raison : `talkPending`) : `{ clientId, by?: 'coach' }`. Son coach peut le noter pour
+ * lui, comme un feu vert. Daté, avec les questions qu'il couvre ; les séances ne sont plus seulement marche et mobilité
+ * (ELV-06), et le rappel s'efface. Ne couvre jamais le feu vert d'un médecin. Avec un coach : événement dans le fil (rien
+ * d'une grossesse dite dans un échange privé : le coach n'en sait rien). Rien à couvrir : même monde.
  */
 export const talkHealth = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
-  if (!c || !c.health || !talkPending(c.health).length) return w;
+  if (!c || !c.health || (a.by !== undefined && a.by !== "coach" && a.by !== "eleve") || !talkPending(c.health).length) return w;
+  const coach = coachName(w), hush = careHushed(c), first = c.firstName || "Ton élève";
+  if (a.by === "coach" && (!coach || hush)) return w;
   const said = c.health.talked;
-  const ids = [...new Set([...(said ? arr(said.ids) : []), ...talkIds(c.health)])];
+  const ids = [...new Set([...(said ? arr(said.ids) : []), ...talkCovered(c, a.by)])];
   const n = setClient(w, c.id, x => ({ ...x, health: { ...x.health, talked: { at: now, ids } } }));
-  if (!coachName(n)) return n;
-  return addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: talkEventText(c.firstName || "Ton élève") }, now);
+  if (!coach || hush) return n;
+  return addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: a.by === "coach" ? talkNotedText(first, coach) : talkEventText(first) }, now);
 });
 
 export const addZone = cmd((w, a, now) => {
@@ -3019,7 +3051,7 @@ export const setCoach = cmd((w, a) => {
 export function syncWorld(world, now) {
   if (!world || typeof world !== "object" || !isNum(now)) return world;
   try {
-    let w = world;
+    let w = repairDoses(world, id => templateOf(world, id)); // 6 × 20 min de marche déjà enregistrées (ELV-01)
     for (const c of arr(world.clients)) {
       if (c) w = syncBilling(w, c.id, now);
       if (c) w = closeForgotten(w, c.id, now); // laissée ouverte plus de sept jours : close à son jour (settle.js)
@@ -3194,7 +3226,7 @@ function notHeld(w, x, now) {
 
 /** Toutes les commandes `(world, args, now) → World`, par nom. */
 export const COMMANDS = Object.freeze({
-  saveReadiness, setSick, answerRecovery, answerAlert, startSession, logSet, logSets, updateSet, removeSet, substituteItem, reportPain, finishSession,
+  saveReadiness, setSick, answerRecovery, answerAlert, answerExam, startSession, logSet, logSets, updateSet, removeSet, substituteItem, reportPain, finishSession,
   abandonSession, logWeight, logMeal, removeMeal, setHabit, logCycle, setCycleSettings, sendMessage, react, unreact, markSeen,
   submitCheckin, validateCheckin, archiveCheckins, setConsent, coachViewed, answerHealth, ackHealth, clearHealth, talkHealth, addZone, removeZone, acceptInvite, clearCycleDays,
   logFreeSet, removeFreeSet,

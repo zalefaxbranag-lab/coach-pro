@@ -10,7 +10,6 @@ import { useNav } from "../../lib/nav.js";
 import { plural, cap, joinFr } from "../../lib/format.js";
 import { fmtDayRel, fmtShort, fmtDuration, weekday, dayName, dayShort, diffDays } from "../../lib/dates.js";
 import * as E from "../../engine/index.js";
-import { sessionMinutes } from "../../domain/program.js";
 import { Button, Card, Empty, PageHead, ProgressBar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { SessionPreviewSheet, FreeSheet } from "./sessions-sheets.js";
@@ -18,6 +17,7 @@ import { PastEntry, usePastFlow } from "./past-day.js";
 import { countRecords, setText, sessionAbout, lowerFirst } from "./session-plan.js";
 import { MoveAsk, useMoveFlow } from "./move-entry.js";
 import { FIRST_OFFER_TITLE, FIRST_OFFER_SHORT, firstOfferLine, planCount, versionOf, shortWords, planOn } from "./first-offer.js";
+import { waitSaid } from "./talk-words.js";
 import { NB } from "./settings-words.js";
 
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -168,10 +168,11 @@ export function SessionsView({ base, mode }) {
   // d'Aujourd'hui (EN-07) ; la séance entière dit ce qu'elle travaille et sa durée.
   const upcoming = (ag ? upcomingOf(ag, today) : []).map(u => {
     const p = planOn(w, me, u, now);
-    return { ...u, plan: p && (p.express || p.mode === "legere") ? p : null, minutes: p ? p.minutes : undefined, offered: !!offer && u.date === offer.date };
+    return { ...u, plan: p && (p.express || p.mode === "legere") ? p : null, minutes: p ? p.minutes : E.usualMinutes(w, me.id, u.sessionId || "", now), offered: !!offer && u.date === offer.date };
   });
   // La séance qui se fera d'abord en version découverte : le programme le dit aussi sous elle (« 40 min » sinon).
   const discovery = upcoming.find(u => u.plan && u.plan.discovery) || null;
+  const waiting = waitSaid(w, me);
 
   return html`<${Fragment}>
     <div class="scroll">
@@ -248,16 +249,17 @@ export function SessionsView({ base, mode }) {
                     <div class="eyebrow">${coach ? `Le mot ${E.deNom(coach.firstName)} sur ton programme` : "Notes du programme"}</div>
                     <p class="pre wrap-any sa-pre-notes mt4">${coachNotes}</p>
                   <//>`}
-                  <div class=${cx("list", coachNotes && "mt12")}>
+                  ${waiting && html`<p class="small sub sa-p sa-pad">${waiting}</p>`}
+                  <div class=${cx("list", (coachNotes || waiting) && "mt12")}>
                     ${program.sessions.map(s => {
-                      // Les exercices sans la mobilité, dite à part (« 5 exercices + mobilité »), comme l'aperçu (NE-07).
-                      const n = E.exercisesWords(E.sessionCounts(s));
-                      const mins = sessionMinutes(s);
+                      // Sa durée et ses exercices un jour ordinaire, tels qu'ils se feront (matériel, zones à ménager, ELV-01) ;
+                      // sans la mobilité, dite à part (« 5 exercices + mobilité »), comme l'aperçu (NE-07).
+                      const usual = E.usualPlan(w, me.id, s.id, now);
                       return html`<button type="button" class="row" key=${s.id} onClick=${() => setPreview({ id: s.id, date: null })}>
                         <span class="tile" aria-hidden="true"><${Icon} name="dumbbell" /></span>
                         <span class="grow stack" style="--gap:2px">
                           <span class="title clamp1">${s.name}</span>
-                          <span class="subline">${[s.focus, mins ? `${mins} min` : "", n].filter(Boolean).join(" · ")}</span>
+                          <span class="subline">${[s.focus, usual ? planCount(usual) : ""].filter(Boolean).join(" · ")}</span>
                           ${discovery && discovery.sessionId === s.id && html`<span class="subline">La première fois${NB}: ${shortWords(discovery.plan)}</span>`}
                         </span>
                         <${Icon} name="chevron-right" class="chev" />

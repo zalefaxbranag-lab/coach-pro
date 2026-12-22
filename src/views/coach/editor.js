@@ -38,6 +38,7 @@ import { goalLabel, levelFact, audienceLabel, programFacts, AvatarStack, quote, 
   ConflictChoices, withTake, leMot } from "./programs-bits.js";
 import { wordPlural } from "./shell.js";
 import { HowToPreview } from "./editor-fiche.js";
+import { CareCard } from "./client-care.js";
 
 /** Demi-seconde pendant laquelle la barre d'enregistrement qui vient d'apparaître ne prend aucun tap (CP-24). */
 export const BAR_CALM_MS = 500;
@@ -497,6 +498,7 @@ function EditView({ base, saved }) {
       <${Button} kind="ghost" size="s" onClick=${() => nav.go(`${base}/eleve/${encodeURIComponent(client.id)}`)}>Fiche<//>
     </div>`}
     ${client && !isNext && !isOld && html`<${NextCycle} clientId=${client.id} base=${base} />`}
+    ${client && !isOld && html`<${CareCard} w=${w} client=${client} program=${current} />`}
     ${client && (tplChanges.length > 0 || tplInfo.conflicts.length > 0) && html`<${Notice} tone="info" icon="sparkles" title="Le modèle a changé depuis cette copie"
       action=${html`<${Button} kind="soft" size="s" onClick=${() => setShowChanges(true)}>${tplChanges.length > 1 ? `Voir les ${tplChanges.length} changements` : tplChanges.length ? "Voir le changement" : "Voir"}<//>`}>
       ${tplChanges.length ? `Tu peux reprendre ses changements : ce que tu as changé pour ${who} reste.`

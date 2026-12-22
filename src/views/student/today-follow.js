@@ -21,6 +21,7 @@ import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { NB } from "./settings-words.js";
 import { noSessionYet } from "./session-plan.js";
+import { ExamAsk, examAsked } from "./exam-ask.js";
 
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../lib/types.js").World} World */
@@ -210,7 +211,8 @@ export const alertAsked = (w, me, today) => E.alertToFollow(me, E.daysOf(w, me.i
 
 /**
  * Avant « Commencer » (VE-01) : la question qui attend, une à la fois. D'abord un signe grave (malaise, douleur à la
- * poitrine, souffle) : « Comment ça va depuis ? » ; puis chaque douleur forte, la plus forte d'abord. null : rien n'attend.
+ * poitrine, souffle) : « Comment ça va depuis ? » ; puis chaque douleur forte, la plus forte d'abord ; enfin, la zone a eu des
+ * nouvelles, « As-tu pu faire examiner ton genou ? » (exam-ask.js). null : rien n'attend.
  * Le feu vert d'un médecin reste demandé après un signe grave, quelle que soit la réponse.
  * @param {{ me: Client, w: World, plan: TodayPlan }} p
  */
@@ -244,14 +246,14 @@ export function StrongAsk({ me, w, plan }) {
       </div>
     </section>`;
   }
-  const follow = plan.ask && plan.ask[0];
-  if (!follow) return null;
+  const follow = plan.ask && plan.ask[0], exam = examAsked(plan);
+  if (!follow) return exam ? html`<${ExamAsk} key=${`exam-${exam.zone}`} me=${me} exam=${exam} today=${plan.date} />` : null;
   return html`<${PainAsk} key=${follow.zone} follow=${follow} today=${plan.date} id="sc-ask-pain"
     onAnswer=${(/** @type {number} */ score, /** @type {'mieux'|'pareil'|'pire'} */ trend) => answerPain({ me, follow, score, trend, toast })} />`;
 }
 
 /** Une question attend-elle avant « Commencer » ? @param {World} w @param {Client} me @param {TodayPlan} plan */
-export const askPending = (w, me, plan) => !!(plan.ask && plan.ask.length) || !!alertAsked(w, me, plan.date);
+export const askPending = (w, me, plan) => !!(plan.ask && plan.ask.length) || !!examAsked(plan) || !!alertAsked(w, me, plan.date);
 
 /* ================= « Tu vas mieux ? » ================= */
 
@@ -344,16 +346,17 @@ export function realReturn(w, me, ag, today, away) {
 
 /**
  * Les mots du retour : « on reprend » seulement après une première séance. Une élève qui n'a encore rien fait lit tout
- * au pied de la lettre : rien n'est à reprendre, et rien n'est en retard (EN-17).
- * @param {string} first @param {boolean} started une séance a déjà été faite, même en partie
+ * au pied de la lettre : rien n'est à reprendre, et rien n'est en retard (EN-17). « En douceur » seulement si la séance du jour
+ * l'est vraiment (version découverte, séance douce ou prudente, ELV-06).
+ * @param {string} first @param {boolean} started une séance a déjà été faite, même en partie @param {boolean} [soft]
  */
-export function welcomeWords(first, started) {
-  return { head: `Content de te revoir, ${first}.`, body: started ? "Pas de rattrapage : on reprend simplement." : "Rien n'est en retard : on commence en douceur." };
+export function welcomeWords(first, started, soft = false) {
+  return { head: `Content de te revoir, ${first}.`, body: started ? "Pas de rattrapage : on reprend simplement." : `Rien n'est en retard : on commence ${soft ? "en douceur" : "simplement"}.` };
 }
 
-/** Retour après deux jours ou plus sans rien : un mot d'accueil, sans rattrapage. @param {{ me: Client, started: boolean }} p */
-export function WelcomeBack({ me, started }) {
-  const t = welcomeWords(me.firstName, started);
+/** Retour après deux jours ou plus sans rien : un mot d'accueil, sans rattrapage. @param {{ me: Client, started: boolean, soft?: boolean }} p */
+export function WelcomeBack({ me, started, soft = false }) {
+  const t = welcomeWords(me.firstName, started, soft);
   return html`<div class="sc-welcome" role="note">
     <span class="sc-welcome-ico" aria-hidden="true"><${Icon} name="smile" /></span>
     <p class="sa-p"><b>${t.head}</b> ${t.body}</p>

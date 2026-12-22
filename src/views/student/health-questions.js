@@ -62,11 +62,12 @@ export function whereOf(form, zones = []) {
  * Lignes « ce que ça change » d'un formulaire (ou des réponses enregistrées remises en formulaire) : conseils par
  * sujet (os et articulations : selon « Où ? »), puis ce que le coach en fait. Vide si tout est « non ».
  * @param {HealthForm|null|undefined} form @param {string|null} coach @param {string[]} [zones]
+ * @param {{ ids: string[], lead?: boolean }|null} [done] ce que « J'en ai parlé » couvre déjà
  */
-export function adviceLines(form, coach, zones = []) {
+export function adviceLines(form, coach, zones = [], done = null) {
   const where = whereOf(form, zones) || "sans-zone";
   const names = zones.filter(isCareZone).map(id => zoneLabel(id).toLowerCase());
-  const a = healthAdvice(form, coach, where, names);
+  const a = healthAdvice(form, coach, where, names, done);
   if (!a.yes.length && !a.unsure.length) return [];
   const lines = [...a.lines];
   // « {coach} le verra » seulement s'il reçoit ce qui est noté ici (EQ-15) ; sinon, la phrase honnête.
@@ -78,10 +79,10 @@ export function adviceLines(form, coach, zones = []) {
 
 /**
  * Le résultat en clair, sujet par sujet (« oui » ou « je ne sais pas » à au moins une question).
- * @param {{ form: HealthForm|null|undefined, coach: string|null, zones?: string[], title?: string }} props
+ * @param {{ form: HealthForm|null|undefined, coach: string|null, zones?: string[], title?: string, done?: { ids: string[], lead?: boolean }|null }} props
  */
-export function HealthAdvice({ form, coach, zones = [], title = "Ce que ça change" }) {
-  const lines = adviceLines(form, coach, zones);
+export function HealthAdvice({ form, coach, zones = [], title = "Ce que ça change", done = null }) {
+  const lines = adviceLines(form, coach, zones, done);
   if (!lines.length) return null;
   return html`<${Notice} tone="info" icon="info" title=${title}>
     <ul class="sc-hq-advice">${lines.map((l, i) => html`<li key=${i}>${nbsp(l)}</li>`)}</ul>

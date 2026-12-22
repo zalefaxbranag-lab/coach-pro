@@ -353,7 +353,9 @@ test("VE-01 : genou 9/10 lundi, rien depuis : la zone reste ménagée d'office j
   for (const score of [0, 2]) {
     const y = E.reportPain(w, { clientId: ID, zone: "genou", score }, T(WED, 8));
     assert.deepEqual(asks(y, WED), []);
-    assert.equal(plan(y, T(WED, 9)).mode, "normale");
+    // Des nouvelles ne disent pas que le genou a été vu : la séance ne redevient normale qu'après (ELV-08, effort-v7.test.js).
+    assert.equal(plan(y, T(WED, 9)).mode, "prudente");
+    assert.equal(plan(E.answerExam(y, { clientId: ID, zone: "genou", answer: "oui" }, T(WED, 8, 5)), T(WED, 9)).mode, "normale");
     assert.deepEqual(asks(y, addDays(WED, 2)), []);
   }
   assert.equal(E.canStartSession(E.reportPain(w, { clientId: ID, zone: "genou", score: 9 }, T(WED, 8)), ID, T(WED, 9)).ok, false, "« Pareil » : pas de séance");

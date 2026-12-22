@@ -3,7 +3,8 @@
  * La journée d'un élève, dite à son coach (fiche, « Aujourd'hui »).
  * - `formOfDay` : sa forme telle qu'il l'a donnée, même à moitié (RC-04 : « j'ai mal dormi », dicté, ne se lit jamais « rien
  *   noté ») : ce qui est dit, puis ce qui ne l'est pas. Une ligne par douleur (RE-11). Une douleur forte d'un jour d'avant sans
- *   nouvelles passe avant tout (RE-03, la même règle que sa séance : `strongPending`), et « Aucune douleur » ne s'écrit que
+ *   nouvelles passe avant tout (RE-03, la même règle que sa séance : `strongPending`), puis celle que personne n'a examinée
+ *   (`examPending`), et « Aucune douleur » ne s'écrit que
  *   si l'élève l'a dit pour toutes (`pain: null`), jamais pour une seule zone qui va mieux.
  * - `modeSaid` : pourquoi sa séance est adaptée, la vraie raison (un feu vert de médecin attendu n'est pas une « forme basse »).
  * Seulement ce que l'élève partage (shared.js). Pur.
@@ -14,6 +15,9 @@ import { joinFr, num } from "../lib/format.js";
 import { isNum, daysOf, todayOf, rulesOf, dayWord } from "./util.js";
 import { painListOf, painOf, painAnswered, strongPending, HEAD_SOFT } from "./readiness.js";
 import { isSignal } from "./hurt.js";
+import { examPending } from "./exam.js";
+import { careZonesOf } from "./session.js";
+import { careHushed } from "./care.js";
 import { breakSaid, breakWords } from "./reprise.js";
 import { sessionsUnseen } from "./reach.js";
 import { coachDays, coachSees, formSeen } from "./shared.js";
@@ -47,6 +51,7 @@ export function formOfDay(w, c, now) {
   const r = (coachDays(c, days)[today] || {}).readiness || null;
   const asked = strongPending(days, today);
   for (const p of asked) lines.push({ key: `ask-${p.zone}`, icon: "triangle-alert", tone: "danger", text: `${zoneLabel(p.zone)} : pas de nouvelles depuis ${dayWord(p.date, today)} (${p.score}/10)` });
+  for (const p of examPending(days, today, careZonesOf(c))) lines.push({ key: `exam-${p.zone}`, icon: "triangle-alert", tone: "warn", text: `${zoneLabel(p.zone)} : pas encore d'avis médical ${p.date === today ? `(${p.score}/10 plus tôt aujourd'hui)` : `depuis ${dayWord(p.date, today)} (${p.score}/10)`}` });
   const night = r ? nightSaid(r) : "", energy = r ? energySaid(r) : "", pains = painListOf(r), aches = painAnswered(r);
   if (!r || !(night || energy || aches)) return { lines, said: false };
   if (night) lines.push({ key: "nuit", icon: "moon", tone: r.sleep === 1 ? "warn" : "", text: night });
@@ -72,6 +77,8 @@ export function modeSaid(w, c, plan) {
   if (mode === "legere") {
     const why = (/** @type {string} */ t) => `version légère (${t})`;
     if (plan.clearance) return why("feu vert d'un médecin attendu"); // dit au coach quel que soit le partage, comme sa carte
+    // « En parler d'abord » (ELV-06) : le questionnaire, que le coach lit toujours ; une grossesse dite en privé, jamais.
+    if (plan.talk) return why(careHushed(c) ? "adaptée aujourd'hui" : "avis d'un professionnel de santé attendu");
     const r = seen ? plan.readiness : null, head = painListOf(r).find(p => p.zone === "tete");
     if (!r) return why("adaptée aujourd'hui");
     return r.afterSick === "unpeu" ? why("se remet d'un jour malade") : r.sleep === 1 && r.energy === 1 ? why("forme basse")
@@ -82,10 +89,12 @@ export function modeSaid(w, c, plan) {
   if (plan.modeBy === "reprise" && plan.reprise) return sessionsUnseen(w, c) ? `séance de reprise (rien de noté ici depuis ${breakWords(plan.reprise.days)})` : `séance de reprise (après ${breakSaid(plan.reprise)})`;
   // Questionnaire santé, que le coach lit toujours : « os ou articulation », sans savoir où.
   if (plan.modeWhy === jointWhy() || plan.modeWhy === jointWhy(true)) return "mode prudent (os ou articulation, sans savoir où)";
+  if (plan.modeBy === "grossesse") return careHushed(c) ? "version adaptée aujourd'hui" : "mode prudent (grossesse ou accouchement récent)";
   if (!seen) return "version adaptée aujourd'hui";
   const threshold = rulesOf(w, c.id).painThreshold;
   if (painListOf(plan.readiness).some(p => isSignal(p, threshold))) return "mode prudent (douleur signalée)";
-  return plan.ask && plan.ask.length ? "mode prudent (douleur forte, sans nouvelles)" : "mode prudent";
+  return plan.ask && plan.ask.length ? "mode prudent (douleur forte, sans nouvelles)"
+    : plan.exam && plan.exam.length ? "mode prudent (douleur forte, pas encore examinée)" : "mode prudent";
 }
 
 /** Ce qui, de cette journée, a été noté mais ne se lit pas (période restée privée) : ni « noté », ni « rien noté ». @param {World} w @param {Client} c @param {string} date @returns {Set<string>} */

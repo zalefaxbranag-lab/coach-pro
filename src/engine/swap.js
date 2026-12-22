@@ -8,7 +8,9 @@
  *   saute pas (des burpees ne deviennent pas des sauts écartés pour un dos qui fait mal), et l'app ne choisit rien d'exigeant
  *   (`isDemanding`) même à la place d'un exercice exigeant ;
  * - se fait avec le matériel noté par l'élève (`kit`), quand il est connu ;
- * - n'est pas déjà dans la séance (`taken`).
+ * - n'est pas déjà dans la séance (`taken`) ;
+ * - n'est pas de ceux que la santé de l'élève écarte (`ban` : une grossesse, domain/pregnancy.js), quelle que soit la raison du
+ *   remplacement : un rowing sans élastique ne devient pas un Superman à plat ventre.
  * À choix égal, il laisse aussi tranquille une gêne sous le seuil (`sore`). Rien ne convient : null, l'exercice est retiré
  * et la séance dit pourquoi.
  */
@@ -20,8 +22,11 @@ import { noHarder, impactOf } from "../domain/effort.js";
 /** @typedef {{ ex:Exercise, byCoach:boolean, soft?:boolean }} Swap  soft : une mobilité douce, dernier recours */
 /**
  * bare : débutant (Essentiel) dont le matériel n'est pas connu : ce qui se fait sans matériel d'abord (EN-11) ;
- * gentle : échauffement, bloc de mobilité : un mouvement de mobilité ou un exercice simple sans matériel.
- * @typedef {{ avoid?:string[], sore?:string[], kit?:string[]|null, taken?:Set<string>, bare?:boolean, gentle?:boolean }} SwapOpts
+ * gentle : échauffement, bloc de mobilité : un mouvement de mobilité ou un exercice simple sans matériel ;
+ * ban : jamais ceux-là ; last : seulement si rien d'autre ne convient ; lead : le coach a choisi lui-même les exercices de cette
+ * grossesse, ses alternatives à lui passent donc.
+ * @typedef {{ avoid?:string[], sore?:string[], kit?:string[]|null, taken?:Set<string>, bare?:boolean, gentle?:boolean } & SwapGuard} SwapOpts
+ * @typedef {{ ban?:(e:Exercise) => boolean, last?:(e:Exercise) => boolean, lead?:boolean }} SwapGuard
  */
 
 /** Mobilité douce, dernier recours : un mouvement simple, sans matériel, dans cet ordre. */
@@ -70,10 +75,14 @@ const plain = e => isFeasible(e.id, []);
  * Cherche dans les familles de choix, dans l'ordre : dans la première qui a un candidat, celui qui laisse la gêne tranquille.
  * @param {(() => Swap[])[]} tiers @param {readonly string[]} sore @returns {Swap|null}
  */
-function firstOf(tiers, sore) {
+function bestOf(tiers, sore) {
   for (const tier of tiers) { const t = tier(); if (t.length) return t.find(x => !bothers(x.ex, sore)) || t[0]; }
   return null;
 }
+/** Rien d'écarté. */
+const never = () => false;
+/** Les choix à garder pour la fin passent après, dans chaque famille. @param {(() => Swap[])[]} tiers @param {(e:Exercise) => boolean} last */
+const lastly = (tiers, last) => tiers.map(tier => () => { const t = tier(); return t.length > 1 ? [...t.filter(x => !last(x.ex)), ...t.filter(x => last(x.ex))] : t; });
 
 /**
  * Tout ce qui s'approche d'un exercice, rangé : alternatives prévues, même mouvement, puis même région (`sameGear` : ce qui
@@ -115,8 +124,10 @@ function search(item, why, o) {
   /** @param {Exercise|undefined} e @returns {e is Exercise} */
   const fits = e => !!e && e.id !== item.exerciseId && !taken.has(e.id) && !hits(e, avoid) && (!kit || isFeasible(e.id, kit))
     && (from ? noHarder(e.id, from.id) : !isDemanding(e)) && (jumps || !impactOf(e.id));
-  const lib = (/** @type {(Exercise|undefined)[]} */ list) => list.filter(e => fits(e) && !APART.has(e.id) && (why === "materiel" || !isDemanding(e))).map(e => ({ ex: /** @type {Exercise} */ (e), byCoach: false }));
-  const coach = (Array.isArray(item.alternatives) ? item.alternatives : []).map(getExercise).filter(fits).map(ex => ({ ex, byCoach: true }));
+  const ban = o.ban || never;
+  const firstOf = (/** @type {(() => Swap[])[]} */ tiers, /** @type {readonly string[]} */ zones) => bestOf(o.last ? lastly(tiers, o.last) : tiers, zones);
+  const lib = (/** @type {(Exercise|undefined)[]} */ list) => list.filter(e => fits(e) && !APART.has(e.id) && (why === "materiel" || !isDemanding(e)) && !ban(e)).map(e => ({ ex: /** @type {Exercise} */ (e), byCoach: false }));
+  const coach = (Array.isArray(item.alternatives) ? item.alternatives : []).map(getExercise).filter(fits).filter(e => o.lead || !ban(e)).map(ex => ({ ex, byCoach: true }));
   const byCoach = () => coach;
   const soft = () => { const s = firstOf([() => lib(SOFT.map(getExercise))], sore); return s ? { ...s, soft: true } : null; };
   const wide = () => (from ? lib(around(from.id, avoid)) : []);
@@ -130,8 +141,8 @@ function search(item, why, o) {
       () => lib(alternativesFor(from.id, avoid, 80).filter(e => e.pattern === from.pattern || from.alternatives.includes(e.id))),
       () => lib((NEAR[from.pattern] || []).map(getExercise)),
     ], sore);
-    // Rien, à cause d'une zone à épargner : une mobilité douce plutôt que rien (le vélo de fin, un pied douloureux).
-    return pick || (avoid.length && swapFor(item, "materiel", { ...o, avoid: [], sore: [] }) ? soft() : null);
+    // Rien, à cause d'une zone à épargner (ou d'une grossesse) : une mobilité douce plutôt que rien (le vélo de fin, un pied douloureux).
+    return pick || ((avoid.length || o.ban) && swapFor(item, "materiel", { ...o, avoid: [], sore: [], ban: undefined }) ? soft() : null);
   }
   if (o.bare && !kit) {
     const none = firstOf([() => coach.filter(x => plain(x.ex)), () => wide().filter(x => plain(x.ex))], sore);
@@ -164,15 +175,15 @@ export function missingGear(exId, kit) {
 /**
  * Variante faisable avec le matériel de l'élève (« Je n'ai pas ce matériel »), sans solliciter une zone de `avoid`. null :
  * rien de faisable, l'exercice est retiré pour aujourd'hui.
- * @param {Item} item @param {string[]} kit @param {Set<string>} taken @param {string[]} [avoid] @param {string[]} [sore]
+ * @param {Item} item @param {string[]} kit @param {Set<string>} taken @param {string[]} [avoid] @param {string[]} [sore] @param {SwapGuard} [guard]
  * @returns {Swap|null}
  */
-export const equipmentAlternative = (item, kit, taken, avoid = [], sore = []) => swapFor(item, "materiel", { avoid, sore, kit, taken });
+export const equipmentAlternative = (item, kit, taken, avoid = [], sore = [], guard = {}) => swapFor(item, "materiel", { avoid, sore, kit, taken, ...guard });
 
 /**
  * Variante qui épargne les zones à ménager (`avoid`), faisable avec le matériel noté (`kit`, s'il est connu).
  * @param {Item} item @param {string[]} avoid @param {string[]|null} kit @param {Set<string>} taken
- * @param {{ bare?: boolean, gentle?: boolean, sore?: string[] }} [opts] @returns {Swap|null}
+ * @param {{ bare?: boolean, gentle?: boolean, sore?: string[] } & SwapGuard} [opts] @returns {Swap|null}
  */
 export const zoneSafeAlternative = (item, avoid, kit, taken, opts = {}) => swapFor(item, "zone", { ...opts, avoid, kit, taken });
 
@@ -187,6 +198,6 @@ export const alternativeFor = (item, avoid, taken, opts = {}) => swapFor(item, "
 /**
  * Remplaçant d'un exercice qui sollicite une zone douloureuse du jour. Échauffement ou bloc de mobilité (`gentle`) : un
  * mouvement doux. @param {Item} it @param {string[]} avoid @param {Set<string>} taken
- * @param {{ kit?: string[]|null, bare?: boolean, gentle?: boolean, sore?: string[] }} [opts] @returns {Swap|null}
+ * @param {{ kit?: string[]|null, bare?: boolean, gentle?: boolean, sore?: string[] } & SwapGuard} [opts] @returns {Swap|null}
  */
 export const painAlternative = (it, avoid, taken, opts = {}) => swapFor(it, "douleur", { ...opts, avoid, taken });

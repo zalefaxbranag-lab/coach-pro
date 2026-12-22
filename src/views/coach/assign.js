@@ -26,6 +26,7 @@ import { normText } from "../../domain/exercises.js";
 import { isFlagged } from "../../domain/health.js";
 import { zoneLabel } from "../../domain/zones.js";
 import { TEMPLATES } from "../../domain/templates.js";
+import { careCheck } from "./client-care.js";
 import { Avatar, Button, Empty, Notice, SearchInput, TopBar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { Sheet } from "../../ui/sheet.js";
@@ -161,6 +162,8 @@ export function assignChecks(w, t, chosen) {
   const flagged = chosen.filter(c => !!c.health && (c.health.flagged || isFlagged(c.health.answers)) && !c.health.coachAck);
   add("sante", "shield-alert", flagged, l => `${someNames(l, w)} : questionnaire santé « oui »`,
     many => `Tu n'as pas encore confirmé avoir vu ${many ? "leurs" : "ses"} réponses (dans « À traiter »).`);
+  // Grossesse, avis attendu (ELV-06) : ce que l'app fera de ce programme.
+  for (const c of chosen) { const x = careCheck(w, c, t); if (x) add(`avis-${c.id}`, "heart", [c], () => x.title, x.sub); }
   const zoned = chosen.filter(c => !!c.health && Array.isArray(c.health.zones) && c.health.zones.length > 0);
   add("zones", "triangle-alert", zoned, l => `Zones à ménager : ${joinFr(l.slice(0, 3).map(c => `${E.shownName(w, c) || c.firstName} (${joinFr(c.health.zones.slice(0, 2).map(z => zoneLabel(z.zone).toLowerCase()))})`))}${l.length > 3 ? ` et ${l.length - 3} autres` : ""}`,
     "Vérifie les exercices qui les sollicitent.");

@@ -1363,7 +1363,7 @@ export function describeBlock(block, level = "expert") {
 /* ================= Durées ================= */
 
 /** Durée d'une exécution (une série, un passage), en secondes. @param {Item} it @param {number} [fallback] */
-function execSec(it, fallback = 40) {
+export function execSec(it, fallback = 40) {
   if (it.sec && it.m) return it.sec;
   if (it.sec) return it.sec;
   if (it.m) {
@@ -1380,8 +1380,8 @@ function execSec(it, fallback = 40) {
   return fallback;
 }
 
-/** Minutes d'un bloc (estimation). @param {Block} b */
-function blockSec(b) {
+/** Durée d'un bloc (estimation), en secondes. @param {Block} b */
+export function blockSec(b) {
   const items = Array.isArray(b.items) ? b.items.filter(isObj) : [];
   if ((b.type === "emom" || b.type === "amrap") && b.minutes) return b.minutes * 60;
   if (b.minutes && (b.type === "mobilite" || b.type === "texte" || b.type === "circuit" || b.type === "intervalles")) return b.minutes * 60;

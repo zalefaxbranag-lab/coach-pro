@@ -3,7 +3,7 @@
    même origine (zalefaxbranag-lab.github.io) a les siens : on n'y touche jamais. Si un autre service worker vide nos
    caches, on se replie sur le réseau et on remet en cache au passage. */
 // <precache> (écrit par tools/sw-manifest.mjs : ne pas modifier à la main)
-const BUILD = "e7d8b0a488e5";
+const BUILD = "8b7c843af89c";
 const FILES = [
   "./",
   "fonts/inter-tight.woff2",
@@ -35,12 +35,14 @@ const FILES = [
   "src/domain/howto.js",
   "src/domain/nutrition.js",
   "src/domain/plausible.js",
+  "src/domain/pregnancy.js",
   "src/domain/program.js",
   "src/domain/templates.js",
   "src/domain/zones.js",
   "src/engine/agenda.js",
   "src/engine/alerts.js",
   "src/engine/autopilot.js",
+  "src/engine/care-plan.js",
   "src/engine/care.js",
   "src/engine/charges.js",
   "src/engine/checkin.js",
@@ -48,6 +50,8 @@ const FILES = [
   "src/engine/commands.js",
   "src/engine/cycle.js",
   "src/engine/decisions.js",
+  "src/engine/dose.js",
+  "src/engine/exam.js",
   "src/engine/excused.js",
   "src/engine/fiche.js",
   "src/engine/follow.js",
@@ -124,6 +128,7 @@ const FILES = [
   "src/views/coach/checkin-step.js",
   "src/views/coach/checkin.js",
   "src/views/coach/client-admin.js",
+  "src/views/coach/client-care.js",
   "src/views/coach/client-edit.js",
   "src/views/coach/client-health.js",
   "src/views/coach/client-maxes.js",
@@ -210,6 +215,7 @@ const FILES = [
   "src/views/student/dictation-text.js",
   "src/views/student/dictation.js",
   "src/views/student/emergency-mistake.js",
+  "src/views/student/exam-ask.js",
   "src/views/student/first-offer.js",
   "src/views/student/health-questions.js",
   "src/views/student/health.js",
@@ -251,6 +257,7 @@ const FILES = [
   "src/views/student/student-a.css",
   "src/views/student/student-b.css",
   "src/views/student/student-c.css",
+  "src/views/student/talk-words.js",
   "src/views/student/thread-composer.js",
   "src/views/student/thread-model.js",
   "src/views/student/thread-voice.js",

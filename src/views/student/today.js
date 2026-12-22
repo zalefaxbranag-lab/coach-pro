@@ -16,11 +16,13 @@ import { useToast, useStopScreen } from "../../ui/screen.js";
 import { ReadinessQuick, Receipts, WeighCard, MealsCard, HabitsCard, DICTATE, weighShown } from "./today-parts.js";
 import { PainFollow, StrongAsk, askPending, RecoveryFollow, WelcomeBack, awayDays, realReturn } from "./today-follow.js";
 import { useGuardTwice } from "./session-ui.js";
+import { ExamNotice } from "./exam-ask.js";
 import { modeBadge } from "./session.js";
 import { countRecords, alertView, painWord, focusOf, sessionAbout, nameWithAbout, lowerFirst, progressWords, noSessionYet, sessionEyebrow, lightWords } from "./session-plan.js";
 import { WithdrawAlert, SessionNotices } from "./session-end.js";
 import { ClearanceNotice, TalkNotice } from "./clearance.js";
 import { LossCard, SaidNotice } from "./weight-care.js";
+import { talkOnToday } from "./talk-words.js";
 import { mistakeAgain } from "./emergency-mistake.js";
 import { coachReceives, coachUnreached, awareLine, alertLine } from "./coach-reach.js";
 import { NB } from "./settings-words.js";
@@ -101,12 +103,13 @@ export function TodayView({ base, mode }) {
       </div>`}
       <div class="sa-today-grid">
         <div class="sa-today-main stack" style="--gap:16px">
-          ${welcome && html`<${WelcomeBack} me=${me} started=${!noSessionYet(days)} />`}
+          ${welcome && html`<${WelcomeBack} me=${me} started=${!noSessionYet(days)} soft=${plan.kind === "seance" && (!!plan.express || plan.mode !== "normale")} />`}
           ${asking && html`<${Card} class="sc-follow sc-ask"><${StrongAsk} key=${`${me.id}:${today}`} me=${me} w=${w} plan=${plan} /><//>`}
           <${Hero} base=${base} mode=${mode} me=${me} w=${w} plan=${plan} now=${now} hasCoach=${flow.hasCoach} onMove=${flow.open} />
           <${SessionNotices} me=${me} w=${w} plan=${plan} now=${now} />
           ${plan.clearance && !plan.agenda.today.alert && html`<${ClearanceNotice} me=${me} coach=${coach ? coach.firstName : null} />`}
-          ${plan.talk && html`<${TalkNotice} me=${me} coach=${coach ? coach.firstName : null} />`}
+          <${ExamNotice} me=${me} plan=${plan} />
+          ${plan.talk && talkOnToday(me) && html`<${TalkNotice} me=${me} coach=${coach ? coach.firstName : null} />`}
           <${SaidNotice} me=${me} base=${base} coach=${coach ? coach.firstName : null} />
           <${LossCard} me=${me} w=${w} today=${today} />
           ${followOk && html`<${RecoveryFollow} key=${`rec:${me.id}:${today}`} me=${me} w=${w} plan=${plan} />`}
@@ -361,14 +364,17 @@ function Hero({ base, mode, me, w, plan, now, hasCoach, onMove }) {
    * moteur pour ce jour-là (« version découverte, 20 min »), jamais la durée du programme (EN-07).
    * @param {{ sessionId: string, date: string }} n
    */
-  const shortOf = n => {
+  const planOf = n => {
     const d = plan.agenda.days.find(x => x.date === n.date);
-    return shortWords(planOn(w, me, { date: n.date, sessionId: n.sessionId, express: !!(d && d.express) }, now));
+    return planOn(w, me, { date: n.date, sessionId: n.sessionId, express: !!(d && d.express) }, now);
   };
+  const shortOf = (/** @type {{ sessionId: string, date: string }} */ n) => shortWords(planOf(n));
+  /** Sa durée, telle qu'elle se fera (ELV-01). @param {{ sessionId: string, date: string }} n */
+  const minsOf = n => { const p = planOf(n); return (p && p.minutes) || E.usualMinutes(w, me.id, n.sessionId, now); };
   /** @param {{ name: string, sessionId: string, date: string }} n */
   const nextName = n => {
     const short = shortOf(n);
-    return short ? `${n.name} (${short})` : essentiel ? nameWithAbout(n.name, sessionOf(n.sessionId)) : n.name;
+    return short ? `${n.name} (${short})` : essentiel ? nameWithAbout(n.name, sessionOf(n.sessionId), minsOf(n)) : n.name;
   };
 
   // Séance en cours : reprendre. Restée ouverte des heures (oubliée, quittée la veille au soir) : l'heure où elle a
@@ -476,7 +482,7 @@ function Hero({ base, mode, me, w, plan, now, hasCoach, onMove }) {
 
   // Séance douce en attendant le feu vert d'un médecin : une seule phrase, avec ses vrais chiffres (EN-08) ; jamais la
   // phrase de la version découverte ou express, qui n'a pas lieu en séance douce.
-  const light = clearanceLine(plan);
+  const light = clearanceLine(plan, me);
   const shortLost = !!plan.agenda.today.express && !plan.express;
 
   // Première séance proposée un jour de repos (agenda : `today.first`) : la journée reste un repos, et la première
@@ -533,7 +539,7 @@ function Hero({ base, mode, me, w, plan, now, hasCoach, onMove }) {
   // Le titre dit déjà « Repos aujourd'hui » : l'explication ne le répète pas.
   let why = plan.why.replace(/^Repos aujourd'hui\s*[.:,]?\s*/i, "");
   // Essentiel : « … : Séance B (corps entier · 40 min). » plutôt que la lettre seule (ED-26).
-  const about = next ? shortOf(next) || (essentiel ? sessionAbout(sessionOf(next.sessionId)) : "") : "";
+  const about = next ? shortOf(next) || (essentiel ? sessionAbout(sessionOf(next.sessionId), minsOf(next)) : "") : "";
   if (next && about && why.endsWith(`${next.name}.`)) why = `${why.slice(0, why.length - next.name.length - 1)}${nextName(next)}.`;
   // L'explication nomme déjà la prochaine séance (« Prochaine séance demain : B. », « Séance déplacée à demain : B. ») :
   // pas de seconde ligne qui le redit.

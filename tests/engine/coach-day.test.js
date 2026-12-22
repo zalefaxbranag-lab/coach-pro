@@ -74,7 +74,8 @@ test("deux douleurs fortes hier, des nouvelles d'une seule ce matin : l'autre pa
   // Rien de dit ce matin : la tuile est là quand même, pour ce qui attend.
   assert.deepEqual([texts(w, now), tile(w, now).said], [["Bas du dos : pas de nouvelles depuis hier (9/10)", "Nuque : pas de nouvelles depuis hier (8/10)"], false]);
   w = hurts(w, "bas_dos", 0, T(1, 8));
-  assert.deepEqual(texts(w, now), ["Nuque : pas de nouvelles depuis hier (8/10)", "Bas du dos : plus de douleur", "Pas dit : nuit et énergie"]);
+  // Et le dos, qui va mieux : personne ne l'a encore examiné (ELV-08).
+  assert.deepEqual(texts(w, now), ["Nuque : pas de nouvelles depuis hier (8/10)", "Bas du dos : pas encore d'avis médical depuis hier (9/10)", "Bas du dos : plus de douleur", "Pas dit : nuit et énergie"]);
   assert.equal(tile(w, now).lines[0].tone, "danger");
   // Le bandeau, la liste et la file citent d'abord celle qui attend, pas celle qui est finie.
   assert.equal(E.clientState(w, "sam", now).sentence, "Sam a mal à la nuque (8/10) depuis hier.");
@@ -82,7 +83,9 @@ test("deux douleurs fortes hier, des nouvelles d'une seule ce matin : l'autre pa
   // La nuit notée ensuite n'y change rien ; « plus mal » pour la nuque, et tout est dit.
   const night = form(w, { sleep: 3, energy: 3 }, T(1, 8, 10));
   assert.ok(texts(night, now).includes("Nuque : pas de nouvelles depuis hier (8/10)") && !texts(night, now).includes("Aucune douleur"));
-  const over = hurts(w, "nuque", 0, T(1, 8, 20));
+  let over = hurts(w, "nuque", 0, T(1, 8, 20));
+  assert.deepEqual(texts(over, now).slice(2), ["Aucune douleur", "Pas dit : nuit et énergie"]);
+  for (const zone of ["nuque", "bas_dos"]) over = E.answerExam(over, { clientId: "sam", zone, answer: "oui" }, T(1, 8, 30));
   assert.deepEqual(texts(over, now), ["Aucune douleur", "Pas dit : nuit et énergie"]);
   assert.equal(E.clientState(over, "sam", now).sentence, "Sam a eu mal au bas du dos (9/10) hier.");
   // Trois jours après, toujours sans nouvelles de la nuque : le jour est dit.

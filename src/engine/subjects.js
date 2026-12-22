@@ -12,6 +12,7 @@ import { rapidLoss } from "./weight.js";
 import { coachDays } from "./shared.js";
 import { forfaitUsage } from "./forfait.js";
 import { followOf, gesturesOf, hiddenAs } from "./follow.js";
+import { talkSince } from "./care-plan.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -118,12 +119,18 @@ export function healthOf(world, c, now) {
 /**
  * Feu vert d'un médecin attendu, une fois la carte d'origine vue (questionnaire, ou alerte) : ses séances restent douces
  * sans limite de temps, le coach ne doit pas l'oublier. null : rien n'attend, ou la carte d'origine est encore là (ou revenue).
+ * `talk` : pas un feu vert, mais en parler d'abord à un professionnel de santé (grossesse, autre raison, ELV-06) ; `told` : écrit dans le fil.
  * @param {World} world @param {Client} c @param {number} now
- * @returns {{ id:string, since:string, follow:Follow, shown:boolean }|null}
+ * @returns {{ id:string, since:string, follow:Follow, shown:boolean, talk?:true, told?:boolean }|null}
  */
 export function clearanceOf(world, c, now) {
   const days = daysOf(world, c.id), wait = clearanceWait(c, days);
-  if (!wait) return null;
+  if (!wait) {
+    const t = talkSince(c);
+    if (!t) return null;
+    const id = `c-sec-talk-${c.id}-${t.since}`, follow = followOf(world, id, { others: t.seen === null ? [] : [{ at: t.seen, how: "vu" }] });
+    return { id, since: t.since, follow, shown: isShown(world, id, follow, now), talk: true, told: t.told };
+  }
   const seen = [];
   if (wait.ids.length) {
     if (!isNum(c.health && c.health.coachAck)) return null;

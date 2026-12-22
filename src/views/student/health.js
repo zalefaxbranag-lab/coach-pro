@@ -17,6 +17,7 @@ import { cleanText } from "../../lib/format.js";
 import { HealthQuestions, HealthAdvice, allAnswered, zonesAsked } from "./health-questions.js";
 import { coachReceives } from "./coach-reach.js";
 import { ClearanceNotice, ClearanceStatus, TalkNotice } from "./clearance.js";
+import { talkedDone } from "./talk-words.js";
 import { NB } from "./settings-words.js";
 
 /** @param {{ base: string, mode?: 'demo'|'solo' }} props */
@@ -113,12 +114,12 @@ export function HealthView({ base }) {
           </div>
           ${filled
             ? (h.flagged
-              ? html`<${HealthAdvice} form=${form} coach=${coach ? name : null} zones=${shownZones} title="Tes réponses" />`
+              ? html`<${HealthAdvice} form=${form} coach=${coach ? name : null} zones=${shownZones} title="Tes réponses" done=${talkedDone(me)} />`
               : html`<${Notice} tone="ok">${HEALTH_OK}<//>`)
             : html`<${Notice} tone="neutral">Quelques secondes, pour commencer en confiance. Ce n'est pas un avis médical.<//>`}
           ${filled && html`<${ClearanceNotice} me=${me} coach=${coach ? name : null} compact=${true} />`}
           ${filled && html`<${ClearanceStatus} me=${me} coach=${coach ? name : null} tz=${tz} />`}
-          ${filled && html`<${TalkNotice} me=${me} coach=${coach ? name : null} />`}
+          <${TalkNotice} me=${me} coach=${coach ? name : null} />
           ${filled && h.flagged && coach && html`<p class=${`sc-ack${h.coachAck ? " ok" : ""}`}>
             <${Icon} name=${h.coachAck ? "badge-check" : "clock"} />
             <span>${h.coachAck ? E.endDot(`${name} a vu tes réponses le ${fmtDM(dayKey(h.coachAck, tz))}`) : `${name} ne les a pas encore vues.`}</span>

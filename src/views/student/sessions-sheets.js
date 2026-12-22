@@ -11,13 +11,13 @@ import { useToast } from "../../ui/screen.js";
 import { cap, joinFr, num, plural } from "../../lib/format.js";
 import { fmtLong, fmtTime, fmtDuration } from "../../lib/dates.js";
 import * as E from "../../engine/index.js";
-import { findItem, sessionMinutes } from "../../domain/program.js";
+import { findItem } from "../../domain/program.js";
 import { getExercise } from "../../domain/exercises.js";
 import { Button, Notice, Status } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { PreBlock, modeBadge } from "./session.js";
-import { setText, rpeWord, feelWord, isRecord, countRecords } from "./session-plan.js";
+import { setText, rpeWord, feelWord, isRecord, countRecords, sessionNotes } from "./session-plan.js";
 import { EditSetSheet } from "./session-sheets.js";
 
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -42,10 +42,10 @@ export function SessionPreviewSheet({ base, me, w, sessionId, now, onClose, asid
   const today = E.todayFor(w, me.id, now);
   const running = !!(today && today.inProgress && today.log);
   const progItem = (/** @type {string} */ id) => findItem(program, id)?.item || null;
-  const mins = (plan && plan.sessionId === sessionId && plan.minutes) || sessionMinutes(session);
-  // Les exercices sans la mobilité, dite à part (« 5 exercices + mobilité »), comme partout (NE-07).
-  const nItems = E.exercisesWords(E.sessionCounts(session));
-  const isToday = !!today && today.kind === "seance" && today.sessionId === sessionId;
+  const mins = (plan && plan.minutes) || E.usualMinutes(w, me.id, sessionId, now);
+  // Les exercices qu'on y verra, sans la mobilité, dite à part (« 5 exercices + mobilité »), comme partout (NE-07).
+  const nItems = plan && plan.blocks.length ? E.planWords(plan) : E.exercisesWords(E.sessionCounts(session)), soft = !!plan && plan.mode === "legere";
+  const isToday = !!today && today.kind === "seance" && today.sessionId === sessionId, notes = sessionNotes(session, plan);
   const footer = running
     ? html`<${Button} block icon="play" onClick=${() => nav.go(`${base}/seance/aujourdhui`)}>Reprendre ma séance<//>`
     : can.ok
@@ -55,14 +55,15 @@ export function SessionPreviewSheet({ base, me, w, sessionId, now, onClose, asid
   return html`<${Sheet} open=${true} onClose=${onClose} title=${session.name} footer=${footer}>
     <div class="stack" style="--gap:14px">
       <div class="sa-prev-meta">
-        ${session.focus && html`<span class="badge"><span>${session.focus}</span></span>`}
+        ${session.focus && !soft && html`<span class="badge"><span>${session.focus}</span></span>`}
         ${mins > 0 && html`<span class="badge"><${Icon} name="clock" /><span>${mins} min</span></span>`}
         ${nItems && html`<span class="badge"><${Icon} name="dumbbell" /><span>${nItems}</span></span>`}
       </div>
       ${aside || null}
+      ${plan && plan.mode !== "normale" && plan.blocks.length > 0 && html`<div class="stack" style="--gap:6px"><div>${modeBadge(plan.mode, plan.modeBy)}</div><p class="small sub sa-p">${plan.modeWhy}</p></div>`}
       ${!can.ok && !running && html`<${Notice} tone="info" icon="info">${can.why}<//>`}
       ${running && html`<${Notice} tone="info" icon="play">Une séance est en cours : termine-la d'abord.<//>`}
-      ${session.notes && html`<p class="small sub pre wrap-any sa-p">${session.notes}</p>`}
+      ${notes && html`<p class="small sub pre wrap-any sa-p">${notes}</p>`}
       ${plan && plan.blocks.length > 0
         ? html`<div class="stack" style="--gap:10px">${plan.blocks.map(b => html`<${PreBlock} key=${b.id} block=${b} level=${level} progItem=${progItem} cues=${true} />`)}</div>`
         : html`<p class="small muted">Rien à afficher pour cette séance.</p>`}

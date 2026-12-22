@@ -5,7 +5,7 @@
      suivie : le coach ne voit pas toujours le poids. Aucun chiffre : un rythme de perte ne se félicite pas, et ne se
      compare pas ;
    - une grossesse ou un accouchement récent dit ailleurs qu'au questionnaire (VE-07) : l'app en tient déjà compte ; elle propose de
-     mettre le questionnaire santé à jour, ou de dire « Ce n'est pas ça ». */
+     mettre le questionnaire santé à jour, ou de dire « Ce n'est pas ça » (ses séances : talk-words.js). */
 import { html } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
@@ -15,6 +15,7 @@ import { Button, Notice } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
 import { coachReceives } from "./coach-reach.js";
 import { NB } from "./settings-words.js";
+import { saidText } from "./talk-words.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -81,5 +82,5 @@ export function SaidNotice({ me, base, coach }) {
   return html`<${Notice} tone="info" icon="heart" title="Une grossesse, ou un accouchement récent ?" action=${html`<div class="hstack wrap" style="--gap:8px">
       <${Button} kind="soft" size="s" icon="pencil" onClick=${() => nav.go(`${base}/sante`)}>Mettre à jour ma santé<//>
       <${Button} kind="ghost" size="s" onClick=${no}>Ce n'est pas ça<//>
-    </div>`}>${`Tu en as parlé dans l'app${care.priv && coach ? ` (${coach} ne l'a pas lu)` : ""}. En attendant ta réponse au questionnaire santé, l'app ne te propose pas de manger moins.`}<//>`;
+    </div>`}>${saidText(me, coach)}<//>`;
 }

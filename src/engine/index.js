@@ -15,6 +15,9 @@ export { todayPlan, todayFor, sessionInProgress, alternativeFor, replacementItem
 export { isWarmBlock, warmItemIds, warmWord, setCounts, logSetCounts, planCounts, sessionCounts, exercisesWords, planWords, setsWords, liveWords } from "./session.js";
 // Libellés de blocs par niveau (S-P2-3) : EMOM et AMRAP en mots hors Expert. Définis avec les programmes.
 export { blockLabel, describeBlock } from "../domain/program.js";
+// La dose d'un remplaçant (même temps d'effort, jamais plus que son bloc), et la durée d'une séance construite (ELV-01).
+export { doseFor, dosePatch, repairDoses, builtMinutes } from "./dose.js";
+export { usualPlan, usualMinutes, programMinutes, careSwaps, careSessions, leads } from "./care-plan.js";
 export { nextTarget, itemHistory, incrementFor, recordable, isRecordSet, mainItemsOf, coachSetting, nextTargets, showLoads, settleLoads, studentChanges } from "./progression.js";
 // Charges en « % du max » : le max de l'élève (noté par le coach ou estimé) et les kilos du plan.
 export { percentMaxes, percentKg } from "./progression.js";
@@ -26,6 +29,7 @@ export { weekAlerts, checkinCare, careNotice, careWords } from "./health-week.js
 export { excusedBy } from "./excused.js";
 export { painListOf, painOn, painSaid, painsToFollow, strongPending, STRONG_DAYS, painAdvice, painsAu, zoneTon, zonesTon, askedText, severeText, lightSpares } from "./readiness.js";
 export { withPains, isSignal, alertToFollow } from "./hurt.js";
+export { strongPains, examPending } from "./exam.js";
 export { metrics, rapidLoss, plannedIn, exerciseSeries, weightSeries, weeklyAdherence, sessionsCounted, exercisesOf, recordsOf, sessionList, freeList, freeOf, PRS_MAX } from "./metrics.js";
 // Ce que le coach voit (partages, périodes privées), poids, prudence sur les calories, propositions encore vraies.
 export { coachDays, coachDaysOf, coachPainDays, coachSees, coachWhy, hiddenCount, privateCount, SHARE_SCOPES } from "./shared.js";
@@ -33,7 +37,7 @@ export { formSeen, swapSpares, coachSwap, coachDecision, coachEvent } from "./sh
 // Sa journée, telle que la fiche du coach la dit : forme donnée à moitié, plusieurs douleurs, vraie raison d'une séance adaptée.
 export { formOfDay, modeSaid, hiddenToday, nightSaid, energySaid } from "./coach-day.js";
 export { weightTrend, lastWeighIn, lowWeight, lossNotice, ackLoss } from "./weight.js";
-export { careOf, careForCoach, pregnancyCare, saysPregnant, noteSaid, clearSaid } from "./care.js";
+export { careOf, careForCoach, pregnancyCare, careHushed, saysPregnant, noteSaid, clearSaid, leadPlan } from "./care.js";
 export { stillTrue, pruneProposals } from "./proposals.js";
 export { coachCheckin, sharedMetrics } from "./checkin.js";
 export { nutritionFor, coachNutrition, baseTargets, nutritionModeOf, coachTargetsOf, targetFor, careLine, weekIntake, NUTRITION_MODES, mealCheck, mealEmpty, mealMoment, MEAL_MOMENTS } from "./nutrition.js";
@@ -63,7 +67,7 @@ export { firstSessionPreview } from "./preview.js";
 // Forfait : compte (absences décomptées comprises) et fin (agenda, sinon estimation), les mêmes partout.
 export { forfaitUsage, forfaitUsedText, forfaitEndFor } from "./forfait.js";
 export {
-  saveReadiness, setSick, answerRecovery, answerAlert, startSession, logSet, logSets, updateSet, removeSet, substituteItem, reportPain, finishSession,
+  saveReadiness, setSick, answerRecovery, answerAlert, answerExam, startSession, logSet, logSets, updateSet, removeSet, substituteItem, reportPain, finishSession,
   abandonSession, END_REASONS, logWeight, logMeal, removeMeal, setHabit, logCycle, setCycleSettings, sendMessage, react, markSeen,
   submitCheckin, validateCheckin, archiveCheckins, setConsent, coachViewed, answerHealth, ackHealth, addZone, removeZone, acceptInvite,
   approveDecision, refuseDecision, undoDecision, cardDone, cardLater, assignProgram, propagateTemplate, updateProgram,

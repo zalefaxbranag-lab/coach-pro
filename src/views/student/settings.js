@@ -17,7 +17,8 @@ import { coachUnreached } from "./coach-reach.js";
 import { APP_NAME, VERSION, ACCENTS, DEFAULT_ACCENT } from "../../config.js";
 import { fmtDM, fmtLong } from "../../lib/dates.js";
 import { plural } from "../../lib/format.js";
-import { GOALS, LEVELS, programSummary, sessionMinutes } from "../../domain/program.js";
+import { GOALS, LEVELS, programSummary } from "../../domain/program.js";
+import { pregnancyFit } from "../../domain/pregnancy.js";
 import { sharedSummary } from "./privacy-scopes.js";
 import { useRestore } from "../shared/backup-ui.js";
 import { SavedSheet } from "../shared/transfer-ui.js";
@@ -454,7 +455,10 @@ export function EndedView() {
 function ProgramSheet({ open, onClose, w, me, current, onPick }) {
   if (!open) return null;
   const rank = { essentiel: 0, complet: 1, expert: 2, tous: 1 };
+  // Grossesse ou accouchement récent : les plus doux d'abord, quel que soit l'objectif (ELV-06).
+  const care = !!E.pregnancyCare(me);
   const list = E.templatesOf(w).slice().sort((a, b) => {
+    if (care) return pregnancyFit(a).share - pregnancyFit(b).share || a.name.localeCompare(b.name, "fr");
     const ga = a.goal === me.goal.type ? 0 : 1, gb = b.goal === me.goal.type ? 0 : 1;
     if (ga !== gb) return ga - gb;
     const la = Math.abs((rank[a.level] ?? 1) - (rank[me.level] ?? 1)), lb = Math.abs((rank[b.level] ?? 1) - (rank[me.level] ?? 1));
@@ -462,10 +466,10 @@ function ProgramSheet({ open, onClose, w, me, current, onPick }) {
   });
   const curTpl = current ? current.templateId || current.id : "";
   return html`<${Sheet} open=${open} onClose=${onClose} title="Changer de programme" size="full">
-    <p class="sub small sc-sheet-lead">Le nouveau programme commence à ta prochaine séance. Ton historique est gardé.</p>
+    <p class="sub small sc-sheet-lead">Le nouveau programme commence à ta prochaine séance. Ton historique est gardé.${care ? ` Les plus doux sont en premier${NB}: tes séances restent adaptées, quel que soit ton choix.` : ""}</p>
     <div class="stack" style="--gap:10px">
       ${list.map(t => {
-        const mins = t.sessions.map(s => sessionMinutes(s)).filter(m => m > 0);
+        const mins = E.programMinutes(w, me.id, t, Date.now()); // telles que ses séances se feront (ELV-01)
         const lo = mins.length ? Math.min(...mins) : 0, hi = mins.length ? Math.max(...mins) : 0;
         const isCur = t.id === curTpl;
         const level = LEVELS.find(l => l.id === t.level)?.label || "";

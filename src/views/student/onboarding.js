@@ -11,7 +11,7 @@ import { useNav } from "../../lib/nav.js";
 import { store, useWorld } from "../../lib/store.js";
 import { isUnavailable } from "../../lib/idb.js";
 import * as E from "../../engine/index.js";
-import { Badge, Button, Chip, Empty, Field, Input } from "../../ui/components.js";
+import { Badge, Button, Chip, Empty, Field, Input, Notice } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { UNAVAILABLE_LEAD } from "../../ui/app-overlays.js";
@@ -21,7 +21,8 @@ import { saveSoloAccent, soloAccent } from "../shared/spaces.js";
 import { useRestore } from "../shared/backup-ui.js";
 import { SavedSheet } from "../shared/transfer-ui.js";
 import { APP_NAME, ACCENTS, DEFAULT_ACCENT, VERSION } from "../../config.js";
-import { HEALTH_IDS, HEALTH_INTRO, HEALTH_OK, UNSURE, TALK_IDS, splitForm, formFlagged, healthAdvice, isAnswered, talkLine } from "../../domain/health.js";
+import { HEALTH_IDS, HEALTH_INTRO, HEALTH_OK, UNSURE, TALK_IDS, CLEARANCE_WAIT, splitForm, formFlagged, healthAdvice, isAnswered, talkLine, talkWait } from "../../domain/health.js";
+import { PREGNANCY_WITHOUT } from "../../domain/pregnancy.js";
 import { isCareZone } from "../../domain/zones.js";
 import { GOALS, programSummary, sessionMinutes, itemsOf } from "../../domain/program.js";
 import { firstOfferLine, midWeekLine, planCount, planOn, versionOf } from "./first-offer.js";
@@ -106,9 +107,9 @@ export function firstSession(w0, me0, now) {
  * Peut-elle faire sa première séance tout de suite ? La règle de domain/health.js, dite en une phrase avant la carte de la
  * première séance (EN-09) ; null si toutes les réponses sont « non ».
  * - feu vert d'un médecin attendu (un « oui » ou « je ne sais pas » à `CLEARANCE_IDS`) : séances douces seulement ;
- * - grossesse ou « autre raison » : le questionnaire dit d'en parler « avant de commencer » : d'abord en parler ;
- * - sinon : la première séance se fait, en douceur, et on en parle à son médecin.
- * Jamais « quand tu veux » à côté d'un « avant de commencer » (`kind` : la carte s'accorde).
+ * - grossesse ou « autre raison » : en parler d'abord ; d'ici là, les mêmes séances douces (ELV-06) ;
+ * - sinon : la première séance se fait, et on en parle à son médecin. Rien n'est adouci : l'app ne dit pas « en douceur ».
+ * Jamais « quand tu veux » au-dessus d'une séance douce (`kind` : la carte s'accorde).
  * @param {HealthForm} form @param {string} coach prénom du coach (ou « ton coach »)
  * @returns {{ kind: 'feu-vert'|'avant'|'douceur', text: string }|null}
  */
@@ -123,7 +124,7 @@ export function startDecision(form, coach) {
   // Grossesse, autre raison : la même phrase qu'Aujourd'hui et avant la séance, jusqu'à « J'en ai parlé » (EN-09).
   const talk = TALK_IDS.filter(said);
   if (talk.length) return { kind: "avant", text: talkLine(talk, coach, true) };
-  return { kind: "douceur", text: `Tu peux faire ta première séance, en douceur. Parles-en à ton médecin dès que tu peux, et dis-le à ${coach}.` };
+  return { kind: "douceur", text: `Tu peux faire ta première séance, à ton rythme. Parles-en à ton médecin dès que tu peux, et dis-le à ${coach}.` };
 }
 
 /**
@@ -382,8 +383,8 @@ export function JoinFlow({ base, clientId }) {
     // Ce que disent ses réponses santé, en une phrase, avant la carte (EN-09) : jamais « quand tu veux » si elle doit
     // attendre un feu vert ou en parler d'abord.
     const decision = startDecision(answers, coachName);
-    const eyebrow = !first ? "Ta première séance" : clearance ? "Ta première séance, en douceur"
-      : decision && decision.kind === "avant" ? "Ta première séance" : "Ta première séance, quand tu veux";
+    const soft = clearance || (!!decision && decision.kind === "avant"); // marche et mobilité, sans charge : le moteur aussi
+    const eyebrow = !first ? "Ta première séance" : soft ? "Ta première séance, en douceur" : "Ta première séance, quand tu veux";
     body = html`
       <div class=${`sc-hero${decision ? " sc-hero-tight" : ""}`}>
         <div class="sc-done-mark" aria-hidden="true"><${Icon} name="check" stroke=${2.6} /></div>
@@ -398,7 +399,7 @@ export function JoinFlow({ base, clientId }) {
         <div class="eyebrow">${eyebrow}</div>
         ${first
           ? html`<div class="sc-first-t wrap-any">${first.name}</div>
-            <div class="sc-first-s">${clearance
+            <div class="sc-first-s">${soft
               ? [first.today ? "" : `Prévue ${first.rel}`, `En douceur${NB}: marche et mobilité, sans charge`, first.count].filter(Boolean).join(" · ")
               : [first.today ? "" : `Prévue ${first.rel}`, first.version, first.count].filter(Boolean).join(" · ")}</div>
             ${first.why && html`<div class="sc-first-s">${first.why}</div>`}`
@@ -433,7 +434,16 @@ const RHYTHM = [
   { n: 5, sub: "Si tu t'entraînes déjà beaucoup." },
   { n: 6, sub: "Pour les plus habitués." },
 ];
-/** Réponses santé complètes pour un aperçu (les manquantes à « non » : l'aperçu ne s'en sert pas). @param {HealthForm} a @returns {HealthForm} */
+/**
+ * Avant de choisir un programme : ce que seront d'abord ses séances, et quand il prend la suite ("" : rien n'attend). Les mêmes mots que
+ * sur Aujourd'hui. @param {HealthForm} form
+ */
+export function soloWait(form) {
+  const said = (/** @type {string} */ id) => form[id] === true || form[id] === UNSURE, talk = TALK_IDS.filter(said);
+  const now = healthAdvice(form, null).clearance ? CLEARANCE_WAIT : talk.length ? talkWait(talk) : "";
+  return now && `${now} Ensuite, le programme que tu choisis prend le relais${said("grossesse") ? `, adapté${NB}: ${PREGNANCY_WITHOUT}` : ""}.`;
+}
+/** Réponses santé complètes pour un aperçu (les manquantes à « non »). @param {HealthForm} a @returns {HealthForm} */
 const fullAnswers = a => Object.fromEntries(HEALTH_IDS.map(id => [id, isAnswered(a[id]) ? a[id] : false]));
 /** Fuseau de l'appareil (sinon celui par défaut du moteur). */
 
@@ -464,18 +474,20 @@ export function SoloOnboarding({ base }) {
   useEffect(() => () => clearTimeout(timer.current), []);
 
   const proposals = useMemo(() => (goal && level && days && preset
-    ? recommendTemplates({ goal, level, days, equipment: equipmentOf(preset, extras) })
-    : []), [goal, level, days, preset, extras]);
+    ? recommendTemplates({ goal, level, days, equipment: equipmentOf(preset, extras), answers, zones })
+    : []), [goal, level, days, preset, extras, answers, zones]);
+  // Ses premières séances, tant qu'un feu vert ou « J'en ai parlé » manque (ELV-06) : le programme ne vient qu'ensuite.
+  const wait = soloWait(answers);
   const chosen = proposals.find(p => p.template.id === picked) || proposals[0] || null;
   // Aperçu de la dernière étape : la vraie première séance du monde qui va naître (pas « Aujourd'hui » un jour de repos).
   const previewFirst = useMemo(() => {
     if (step !== last || !chosen || !goal || !level || !days) return null;
     const now = Date.now();
-    const draft = buildSoloWorld({ firstName: clean(name, 40) || "Moi", goal, level, days, answers: fullAnswers(answers),
+    const draft = buildSoloWorld({ firstName: clean(name, 40) || "Moi", goal, level, days, answers: fullAnswers(answers), zones,
       templateId: chosen.template.id, timezone: phoneTz(), equipment: equipmentOf(preset, extras) }, now);
     const me = draft ? draft.clients[0] : null;
     return draft && me ? firstSession(draft, me, now) : null;
-  }, [step, chosen, goal, level, days, preset, extras]);
+  }, [step, chosen, goal, level, days, preset, extras, answers, zones]);
 
   /** @param {number} n */
   const go = n => {
@@ -598,6 +610,7 @@ export function SoloOnboarding({ base }) {
       <p class="sc-lead">${proposals.length > 1
         ? "Choisi dans la bibliothèque d'après tes réponses. Le plus adapté est en premier."
         : "Choisi dans la bibliothèque d'après tes réponses."}</p>
+      ${wait && html`<${Notice} tone="info" icon="heart">${wait}<//>`}
       <div class="stack" style="--gap:12px" role="radiogroup" aria-label="Programmes proposés">
         ${proposals.map((p, i) => html`<${ProposalCard} key=${p.template.id} p=${p} best=${i === 0 && proposals.length > 1}
           selected=${chosen ? chosen.template.id === p.template.id : false} onSelect=${() => { haptic("tick"); setPicked(p.template.id); }} />`)}
@@ -617,7 +630,7 @@ export function SoloOnboarding({ base }) {
         </button>`)}
       </div>
       <div class="card hero sc-preview" aria-hidden="true">
-        <div class="eyebrow">Ta première séance, quand tu veux</div>
+        <div class="eyebrow">${wait ? "Ta première séance, en douceur" : "Ta première séance, quand tu veux"}</div>
         <div class="h2 clamp1">${first ? first.name : chosen ? chosen.template.sessions[0]?.name || "" : ""}</div>
         <div class="sub small">${first && first.why ? first.why
           : first && !first.today ? `Prévue ${first.rel}${chosen ? ` · ${chosen.name}` : ""}`
