@@ -139,7 +139,8 @@ export function PasteSheet({ open, onClose, stored = [], saved = false }) {
     try {
       const path = await applyTransfer(res.transfer, files.current && files.current.lines, (done, total) => setStep({ done, total }));
       haptic("success");
-      location.replace(`${location.pathname}${location.search}#${path}`);
+      // Sans `popstate` : la feuille ouverte prendrait ce changement d'adresse pour un « retour » et resterait où elle est.
+      history.replaceState(null, "", `${location.pathname}${location.search}#${path}`);
       location.reload();
     } catch (e) {
       logError("transfert-rangement", e);

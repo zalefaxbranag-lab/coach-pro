@@ -500,7 +500,7 @@ export function StopScreen({ kind, where = "seance", mistake, onClose }) {
       <span class="call-t"><b>${n.href.startsWith("sms:") ? `Écrire au ${n.number}` : `Appeler le ${n.number}`}</b><small>${n.label}</small></span>
     </a>`)}
     <ol class="stop-steps">${c.steps.map(st => html`<li key=${st}>${st}</li>`)}</ol>
-    <p class="small" style="opacity:.85">${c.footer}</p>
+    ${!(mistake && mistake.me) && html`<p class="small" style="opacity:.85">${c.footer}</p>`}
     <div class="spacer"></div>
     ${mistake && mistake.me
       ? html`<div class="stop-mistake" role="group" aria-labelledby="stop-me">
@@ -510,7 +510,8 @@ export function StopScreen({ kind, where = "seance", mistake, onClose }) {
             <button type="button" class="btn stop-yes" onClick=${() => { mistake.me?.onYes(); onClose(); }}>${mistake.me.yes}</button>
             <button type="button" class="btn ghost" onClick=${onClose}>${mistake.me.no}</button>
           </div>
-        </div>`
+        </div>
+        <p class="small" style="opacity:.85">${c.footer}</p>`
       : html`<button type="button" class="btn ghost block" onClick=${onClose}>J'ai compris</button>`}
     ${mistake && mistake.onMistake && (step === "none"
       ? html`<button type="button" class="stop-err" onClick=${open}>${MISTAKE_LINK}</button>`

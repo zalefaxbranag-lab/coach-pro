@@ -410,6 +410,8 @@
 .sa-help svg { width: 20px; height: 20px; }
 .sa-help:hover { background: var(--surface-2); }
 /* Feuille « Comment faire ? » */
+/* Conduite après une douleur forte (severe-steps.js) */
+.sa-severe-t { margin: 0; line-height: 1.35; }
 .sa-howto-steps { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 8px; line-height: 1.45; }
 .sa-howto-steps li::marker { font-weight: 750; color: var(--accent-text); }
 .sa-howto-box { padding: 12px 14px; border-radius: 14px; background: var(--surface-2); }
