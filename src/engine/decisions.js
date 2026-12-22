@@ -221,7 +221,8 @@ export function progressionDecisions(world, clientId, date, logId, now) {
   const sets = setsOf(log);
   // Le même exercice dans plusieurs séances (squat en A et en B) : la hausse dit laquelle, sinon le coach en lit deux pareilles.
   const elsewhere = new Set(arr((program || { sessions: [] }).sessions).filter(s => s.id !== session.id).flatMap(s => sessionItems(s).map(it => it.name)));
-  const still = noRaise(client, days);
+  /** @type {boolean|null} */
+  let still = null;
   let w = world;
   for (const it of sessionItems(session)) {
     if (subbed.has(it.id) || !sets.some(s => s.itemId === it.id && !otherExercise(log, s, it.exerciseId)) || (kept && !kept.has(it.id))) continue;
@@ -234,7 +235,7 @@ export function progressionDecisions(world, clientId, date, logId, now) {
     const t = nextTarget(hist, it, R, { exercise: ex || null, coachName: byPercent(it, ex) ? coachFirst(world) || undefined : undefined, level: client ? client.level : undefined, help: { ...all, elsewhere: undefined, back: undefined } });
     if ((t.kind !== "hausse" && t.kind !== "baisse" && !t.of) || !isNum(t.kg) || !isNum(t.lastKg) || t.kg === t.lastKg) continue;
     const up = t.kg > t.lastKg, ask = up && !R.autoProgression && !t.of;
-    if (up && !ask && still) continue; // sa prochaine séance n'ajoute aucun poids : jamais « appliquée ». Proposée, elle attend (`openProposals`).
+    if (up && !ask && (still ??= noRaise(client, days))) continue; // sa prochaine séance n'ajoute aucun poids : jamais « appliquée ». Proposée, elle attend (`openProposals`).
     w = addDecision(w, {
       id: `dec_${clientId}_prog_${log.id}_${it.id}`, clientId, at: now, family: "progression", kind: up ? "hausse_charge" : "baisse_charge",
       title: `${it.name}${elsewhere.has(it.name) ? ` (${session.name})` : ""} : ${t.lastKg > 0 ? kgTxt(t.lastKg) : "sans poids"} → ${kgTxt(t.kg)}`, why: t.why, rule: t.of ? RULE_LABELS.pourcent : RULE_LABELS[R.progression] || RULE_LABELS.double,
