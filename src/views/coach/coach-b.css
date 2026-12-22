@@ -63,9 +63,12 @@
 .cb-filters { display: flex; flex-direction: column; gap: 10px; margin-top: 18px; }
 .cb-filter-rows { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .cb-filter-rows:empty { display: none; }
+/* Assez de place pour deux lignes : tous les filtres visibles (à la souris, une rangée qui défile cache les derniers). */
+@container cbprog (min-width: 560px) {
+  .cb-filter-rows .chips { flex-wrap: wrap; overflow: visible; }
+}
 @container cbprog (min-width: 900px) {
   .cb-filters > .search { max-width: 440px; }
-  .cb-filter-rows .chips { flex-wrap: wrap; overflow: visible; }
 }
 
 /* Liste des programmes ; vrai tableau quand la liste est assez large. */

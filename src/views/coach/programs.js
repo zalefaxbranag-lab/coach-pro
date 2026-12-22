@@ -19,7 +19,7 @@ import { TEMPLATES } from "../../domain/templates.js";
 import { newProgram, programSummary, itemsOf, GOALS, LEVELS, AUDIENCES } from "../../domain/program.js";
 import { getTemplate } from "../../domain/templates.js";
 import { normText, exercisesNamed } from "../../domain/exercises.js";
-import { goalIcon, goalLabel, levelLabel, levelFact, audienceLabel, programFacts, AvatarStack, memo, approxMin, followersByTemplate, followText, NO_FOLLOW, dot, nameOf } from "./programs-bits.js";
+import { goalIcon, goalLabel, levelLabel, levelFact, audienceLabel, programFacts, AvatarStack, memo, approxMin, followersByTemplate, followText, followShort, NO_FOLLOW, dot, nameOf } from "./programs-bits.js";
 import { wordPlural } from "./shell.js";
 import { useDrafts } from "./editor-drafts.js";
 import { loadKept } from "./import-keep.js";
@@ -234,7 +234,7 @@ const ProgramRow = memo(function ProgramRow({ p, follow, word, onOpen, lib, draf
       </span>
       <span class=${`cb-prow-who subline${anyone ? "" : " muted"}`}>
         <${AvatarStack} people=${follow.following} later=${follow.upcoming} />
-        <span class="clamp2">${who}</span>
+        <span class="clamp2">${anyone ? html`<span class="cb-only-narrow">${who}</span><span class="cb-only-wide">${followShort(follow, word)}</span>` : who}</span>
       </span>
       <${Icon} name="chevron-right" class="chev" />
     </button>

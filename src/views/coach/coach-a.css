@@ -144,7 +144,7 @@
 
 /* Aperçu et fiche : phrase d'état */
 .ca-state { display: flex; flex-direction: column; gap: 6px; }
-.ca-state > p { margin: 0; }
+.ca-state p { margin: 0; }
 .ca-state-s { margin: 0; font-family: var(--font-display); font-size: 17px; font-weight: 650; letter-spacing: -.01em; line-height: 1.35; }
 .ca-state.t-danger { background: var(--danger-bg); border-color: transparent; box-shadow: none; }
 .ca-state.t-warn { background: var(--warn-bg); border-color: transparent; box-shadow: none; }
@@ -189,10 +189,11 @@
 
 /* ================= Élèves ================= */
 .ca-tools { display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; }
-@container screen (min-width: 900px) {
+@container screen (min-width: 1120px) {
   .ca-tools { flex-direction: row; align-items: center; gap: 16px; }
-  .ca-tools .search { flex: 0 1 380px; }
+  .ca-tools .search { flex: 1 1 180px; max-width: 380px; }
   .ca-tools .chips { flex: 1 1 auto; }
+  .ca-tools .ca-sort { flex: none; }
 }
 .ca-clist { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-l); overflow: hidden; box-shadow: var(--shadow); }
 .ca-clist > li + li .ca-crow::before { content: ""; position: absolute; top: 0; left: 66px; right: 0; height: 1px; background: var(--line); }
@@ -209,6 +210,13 @@
 .ca-table th { position: sticky; top: 0; z-index: 2; background: var(--surface-2); text-align: left; font-size: 12px; font-weight: 650; color: var(--text-3); text-transform: uppercase; letter-spacing: .045em; padding: 11px 14px; border-bottom: 1px solid var(--line); white-space: nowrap; }
 .ca-table td { padding: 6px 14px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 .ca-table td:first-child { width: 34%; max-width: 0; }
+/* Tablette à l'horizontale, petit ordinateur : le nom garde sa place (il disparaissait). Le suivi dans l'app se lit dans la
+   fiche ; la formule passe sur deux lignes. */
+@container screen (min-width: 1120px) and (max-width: 1399px) {
+  .ca-table :is(th, td):nth-child(2) { display: none; }
+  .ca-table :is(th, td) { padding-left: 10px; padding-right: 10px; }
+  .ca-table td:nth-child(5) .clamp1 { white-space: normal; }
+}
 .ca-table tbody tr { cursor: pointer; transition: background var(--dur); }
 .ca-table tbody tr:hover td { background: var(--surface-2); }
 .ca-table tbody tr:last-child td { border-bottom: 0; }
@@ -238,6 +246,7 @@
 /* Quatre onglets tiennent sur un iPhone, pastille comprise (sinon le dernier est coupé). */
 .ca-ftabs .chips { gap: 6px; justify-content: space-between; }
 .ca-ftabs .chip { padding: 0 11px; min-width: 44px; justify-content: center; }
+@container screen (min-width: 520px) { .ca-ftabs .chips { gap: 8px; justify-content: flex-start; } .ca-ftabs .chip { padding: 0 16px; } }
 .ca-fcols { margin-top: 16px; display: block; }
 .ca-fcol { display: flex; flex-direction: column; gap: 28px; min-width: 0; }
 @container screen (min-width: 900px) {
@@ -584,7 +593,7 @@
 .ca-rec-take { width: 100%; }
 .ca-rec-note { margin: -4px 0 0; }
 .ca-rec-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
-.ca-latepill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; background: var(--warn-bg); color: var(--warn); font-size: 12px; font-weight: 680; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ca-latepill { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; background: var(--warn-bg); color: var(--warn); font-size: 12px; font-weight: 680; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ca-latepill svg { width: 12px; height: 12px; flex: none; }
 .ca-sort { display: flex; align-items: center; gap: 8px; }
 .ca-sort .select { flex: 1 1 auto; min-width: 0; }

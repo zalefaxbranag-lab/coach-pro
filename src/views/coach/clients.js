@@ -213,6 +213,8 @@ export function ClientsView({ base }) {
   const k = minuteOf(now);
   const rootRef = useRef(/** @type {HTMLDivElement|null} */ (null));
   const wide = useWide(rootRef);
+  // Le tableau et ses six colonnes, seulement quand le nom y tient : sur une tablette, la liste (la colonne de gauche prend 248 px).
+  const table = useWide(rootRef, 1120);
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState(/** @type {Filter} */ ("tous"));
   const [sort, setSort] = useState(/** @type {Sort} */ ("priorite"));
@@ -274,7 +276,7 @@ export function ClientsView({ base }) {
           <${Button} kind="soft" icon="user-plus" onClick=${() => { haptic("tap"); nav.go(`${base}/inviter`); }} label=${`Inviter un ${word}`}>Inviter<//>
         </div>`} />
       <div class="ca-tools">
-        <${SearchInput} value=${q} onInput=${setQ} placeholder="Prénom, objectif, retard…" label=${`Rechercher un ${word}`} />
+        <${SearchInput} value=${q} onInput=${setQ} placeholder=${table ? "Prénom, objectif…" : "Prénom, objectif, retard…"} label=${`Rechercher un ${word}`} />
         <${Chips} label="Filtrer la liste">
           <${Chip} pressed=${filter === "avoir"} count=${`· ${count.avoir} ${count.avoir > 1 ? words : word}`} onClick=${() => pick("avoir")}>À voir<//>
           <${Chip} pressed=${filter === "tous"} count=${count.tous} onClick=${() => pick("tous")}>Tous<//>
@@ -299,7 +301,7 @@ export function ClientsView({ base }) {
             : html`<${Empty} icon="users" title=${`Pas encore ${deNom(words)}`} text=${`Invite ton premier ${word} : il reçoit un lien et son programme.`}
                 action=${html`<${Button} kind="primary" icon="user-plus" onClick=${() => nav.go(`${base}/inviter`)}>Inviter<//>`} />`}
         </div>`
-      : wide ? html`<div class="card ca-table-wrap">
+      : table ? html`<div class="card ca-table-wrap">
           <table class="ca-table">
             <thead><tr>
               <th scope="col">${cap(word)}</th><th scope="col">Suivi dans l'app</th><th scope="col">Cette semaine</th>

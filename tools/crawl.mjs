@@ -48,6 +48,10 @@ const CONTEXTS = QUICK
     { name: "iphone-tres-grand-texte", ...IPHONE, colorScheme: "light", textSize: "tres-grande" },
     // Le pire des deux : petit téléphone et très grand texte.
     { name: "se-tres-grand-texte", ...IPHONE, viewport: { width: 320, height: 568 }, colorScheme: "light", textSize: "tres-grande" },
+    // Le coach en salle avec sa tablette, et un téléphone tourné pendant la séance.
+    { name: "ipad", ...IPHONE, viewport: { width: 820, height: 1180 }, colorScheme: "light" },
+    { name: "ipad-paysage", ...IPHONE, viewport: { width: 1180, height: 820 }, colorScheme: "light" },
+    { name: "iphone-paysage", ...IPHONE, viewport: { width: 844, height: 390 }, colorScheme: "light" },
   ];
 const SKIP_LABEL = /quitter la démo|repartir de zéro|supprimer|effacer|réinitialiser|se déconnecter|tout oublier|retirer l'accès|mettre fin/i;
 const SUSPICIOUS = /\bundefined\b|\bNaN\b|\[object Object\]|\bInfinity\b|\bnull\b|PROVISOIRE|\bTODO\b|lorem ipsum|\{\{|\$\{/;
@@ -100,6 +104,15 @@ async function audit(page) {
       const b = el.getBoundingClientRect();
       if (!b.width || !b.height) continue;
       if ((b.right > vw + 1 || b.left < -1) && !clippedBy(el)) out.overflow.push(`${desc(el)} sort de l'écran (${Math.round(b.left)}→${Math.round(b.right)})`);
+    }
+    // Un mot écrasé à rien (un nom dans une colonne que les autres ont mangée) : il est là, personne ne le lit.
+    for (const el of root.querySelectorAll("*")) {
+      const own = [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.nodeValue || "").join("").trim();
+      if (own.length < 4 || el.closest(".sr-only, svg, option") || !el.getClientRects().length) continue;
+      const cs = getComputedStyle(el), w = el.getBoundingClientRect().width;
+      if (cs.visibility === "hidden" || cs.display === "inline" || w >= parseFloat(cs.fontSize) * 1.6) continue;
+      if (cs.position === "absolute" && w <= 2) continue; // caché exprès (lecteur d'écran)
+      out.overflow.push(`${desc(el)} écrasé : ${Math.round(w)} px de large, illisible`);
     }
     const text = root.innerText || "";
     for (const line of text.split("\n")) if (SUSP.test(line)) out.suspicious.push(line.trim().slice(0, 120));

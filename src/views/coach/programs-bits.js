@@ -367,6 +367,11 @@ export function followText(f, word) {
 }
 
 /**
+ * Le même compteur sous le titre « Élèves » d'un tableau : « 2 élèves · 1 à venir ». @param {Follow} f @param {string} [word]
+ */
+export const followShort = (f, word) => followText(f, word).replace(/^Suivi par /, "");
+
+/**
  * Supprimer un modèle : ce que deviennent les copies des élèves (elles restent). "" quand personne n'en a.
  * « 2 élèves le suivent, 1 va le commencer : leurs copies restent, rien ne change de leur côté. »
  * @param {Follow} f @param {string} [word]

@@ -151,6 +151,13 @@ img, svg { display: block; }
    texte « Très grande ») ; au-delà (zoom 200 %, ED-14), deux lignes coupées proprement, « Aujour-d'hui » plutôt que « Auj… ». */
 .tabbar .lbl { max-width: 100%; overflow: hidden; text-align: center; line-height: 1.15; letter-spacing: -.005em; overflow-wrap: break-word; -webkit-hyphens: auto; hyphens: auto; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 @container screen (max-width: 300px) { .tabbar button { gap: 2px; padding: 4px 0 3px; } .tabbar button svg { width: 20px; height: 20px; } .tabbar .lbl { font-size: 9px; letter-spacing: -.01em; padding: 0; } }
+/* Téléphone tourné : la hauteur est rare. Onglets sur une ligne (icône et mot côte à côte), barres moins hautes. */
+@media (orientation: landscape) and (max-height: 480px) {
+  :root { --tab-h: 46px; --top-h: 46px; }
+  .tabbar button { flex-direction: row; gap: 7px; }
+  .tabbar button svg { width: 20px; height: 20px; }
+  .tabbar .dot { position: static; order: 2; }
+}
 
 /* ---------- Barre latérale (large) ---------- */
 .sidebar { display: none; }
