@@ -41,6 +41,7 @@ import { swapSpares } from "./shared.js";
 import { studentAway } from "./reach.js";
 import { alertsToSee, alertCardId, alertCovers, alertUnseen, healthOf, clearanceOf, lossOf, latePaymentsOf, owedTogether, spentForfaitOf } from "./subjects.js";
 import { unnotedOf, coachNotedSince } from "./presence.js";
+import { rdvSaid } from "./rdv.js"; // un planning changé depuis : la question dit par quoi la séance était prévue (V5C-01)
 import { LEFT_ACTS, leftCard } from "./left-open.js";
 import { prepaidOf, prepaidText } from "./solde.js";
 import { askedEarly, askedEarlyText } from "./solde.js";
@@ -277,7 +278,7 @@ function cardsFor(world, c, now, msgsBy) {
       continue;
     }
     out.push(card(c, "activite", u.id, `${first} : séance ${deJour(u.date, today)} pas notée`,
-      `${u.sick ? `${first} a noté « malade » ce jour-là. ` : ""}${already}Séance en présentiel prévue : ${u.name}. Rien n'est noté, et rien n'est décalé : tu choisis la suite.${left}`,
+      `${u.sick ? `${first} a noté « malade » ce jour-là. ` : ""}${already}${rdvSaid(world, c.id, u.date)} : ${u.name}. Rien n'est noté, et rien n'est décalé : tu choisis la suite.${left}`,
       cap(at(shift(u.date, 1), 8, 0, tz)),
       [{ id: "noter", label: UNNOTED.noter, primary: true }, ...(charge ? [{ id: "decompter", label: charge }] : []), { id: "pas_la", label: UNNOTED.pas_la }, ...(charge ? [] : [{ id: "vu", label: "Vu" }])],
       { kind: "absence", date: u.date, sessionId: u.sessionId, sessionName: u.name, ...(u.sick ? { sick: true } : {}) }));

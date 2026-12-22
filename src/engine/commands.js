@@ -32,7 +32,7 @@ import { agenda, progressOf, scheduleOf, moveAt } from "./agenda.js";
 import {
   normRules, rulesOf, cleanClientRules, isNum, clientOf, daysOf, programFor, todayOf, tzOf, coachTzOf, at, shift, gap, dn, wdn, isKey,
   cleanId, findSessionAny, sessionOf, sessionOfLog, sessionItems, logsOf, setsOf, openLog, countsForAgenda, validTz, dayKeyOf, logDays, num, LIVE_MS, endDot,
-  programStart, awaitingInvite, hasCounted, inPersonOn, programOn, dayWord,
+  programStart, awaitingInvite, hasCounted, inPersonOn, programWith, dayWord,
 } from "./util.js";
 import { laSeance, effortWordLow, deNom } from "./words.js";
 import { arr, newId, addMessage, decisionOf, patchDecision } from "./ops.js";
@@ -52,6 +52,7 @@ import { keepFiche, renameTexts, dropGoalProposals, tagsAfterFormat, tellFiche }
 import { takeBack, correctSession, settleAfter } from "./retrait.js";
 import { closeOthers, leftAt, leftLog, takenOver } from "./left-open.js";
 import { leaveProgram, nextAside, takeProgramBack, worthKeeping } from "./program-back.js";
+import { keepRdv } from "./rdv.js"; // la séance d'aujourd'hui avec le coach, pas notée, ne part pas avec l'ancien planning (V5C-01)
 import { shownName } from "./names.js";
 import { AWAY_MAX, unnotedId } from "./presence.js";
 import { closedState, followById, reopenedState } from "./follow.js";
@@ -1789,7 +1790,7 @@ export const assignProgram = cmd((w, a, now) => {
   const coach = coachName(w);
   const shown = typeof a.name === "string" ? clean(a.name, 120) : "";
   for (const cid of a.clientIds) {
-    const c = clientOf(n, cid);
+    const c = clientOf(n, cid), was = n;
     if (!c) continue;
     const startKey = startKeyOf(n, c, a.start, now);
     if (startKey === undefined) return w; // option de début inconnue : rien ne change
@@ -1820,7 +1821,7 @@ export const assignProgram = cmd((w, a, now) => {
     const on = known ? ` le ${fmtDM(known)}` : ", après la reprise du suivi";
     const when = !startKey ? "Il commence à ta prochaine séance." : endDot(`${a.start === "apres_actuel" ? "Il prend la suite de ton programme actuel" : "Il commence"}${on}`);
     const text = coach ? `Nouveau programme ${deNom(coach)} : ${copy.name} (${rythme(copy)}). ${when}` : `Ton programme : ${copy.name} (${rythme(copy)}). ${when}`;
-    n = addMessage(n, { clientId: cid, from: "app", at: now, kind: "evenement", text }, now);
+    n = addMessage(keepRdv(was, n, cid, now), { clientId: cid, from: "app", at: now, kind: "evenement", text }, now);
   }
   return n;
 });
@@ -1909,7 +1910,7 @@ export const startNextProgramNow = cmd((w, a, now) => {
   const old = programFor(w, c.id);
   let n = upsertProgram(w, /** @type {Program} */ ({ ...prog, assignedAt: now }));
   n = setClient(n, c.id, x => { const { nextProgram, ...rest } = x; const today = todayOf(x, now), keep = !!old && worthKeeping(w, c, old); return { ...leaveProgram(rest, old, shift(today, -1), { keep, next: keep && old ? nextAside(w, c, old, today) : undefined }), programId: prog.id }; });
-  return addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: `${prog.name} commence aujourd'hui.` }, now);
+  return addMessage(keepRdv(w, n, c.id, now), { clientId: c.id, from: "app", at: now, kind: "evenement", text: `${prog.name} commence aujourd'hui.` }, now);
 });
 
 /**
@@ -2148,6 +2149,7 @@ export const updateProgram = cmd((w, a, now) => {
     const text = pending ? nextChanged(c, next, now)
       : coach ? `Ton programme a été modifié par ${coach} : ${what}. Effet à ta prochaine séance.${followText(n, c.id, follow.on)}` : "Ton programme a été mis à jour.";
     if (ch.length) n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text }, now);
+    if (!pending) n = keepRdv(w, n, c.id, now);
   }
   return n;
 });
@@ -3005,6 +3007,8 @@ export const updateClient = cmd((w, a, now) => {
   // Objectif, suivi des repas ou cible changés : une proposition de calories faite avec les anciens tombe (C09).
   if (isNum(now) && (p.goal !== undefined || p.nutrition !== undefined || p.targets !== undefined || p.birthYear !== undefined)) n = pruneProposals(n, now, c.id);
   if (a.tell === true && !awaitingInvite(c, daysOf(w, c.id))) n = tellFiche(n, c, now);
+  // D'autres jours avec le coach. Un autre format vaut dès aujourd'hui (C17) : la feuille demande avant si la séance du jour a eu lieu.
+  if (p.coachDays !== undefined && !(o.format && o.format !== c.format)) n = keepRdv(w, n, c.id, now);
   return p.rules !== undefined ? applyOpenRaises(newThresholds(w, n, now)) : n;
 });
 
@@ -3098,7 +3102,7 @@ export const addClient = cmd((w, a, now) => {
 export const logSessionForClient = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
   const date = c && dateArg(c, now, a.date, AWAY_MAX);
-  const program = c && date ? programOn(w, c.id, date) : null; // un jour d'avant le cycle en cours : le programme d'alors
+  const program = c && date ? programWith(w, c.id, date, typeof a.sessionId === "string" ? a.sessionId : undefined) : null; // un jour d'avant le cycle en cours : le programme d'alors
   if (!c || !date || !program || !arr(program.sessions).length) return w;
   const days = daysOf(w, c.id), left = leftLog(days[date]); // commencée par l'élève, pas terminée : jamais un obstacle (V5C-05)
   if (!left && logsOf(days[date]).some(countsForAgenda)) return w;

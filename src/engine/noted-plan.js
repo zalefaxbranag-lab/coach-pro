@@ -19,7 +19,7 @@ import { careHushed } from "./care.js";
 import { talkPending } from "../domain/health.js";
 import { excusedBy } from "./excused.js";
 import { HEAD_SOFT, isSeverePain, painListOf } from "./readiness.js";
-import { at, clientOf, daysOf, isKey, logsOf, programOn, rulesOf, sessionItems, setsOf, shift, todayOf, tzOf } from "./util.js";
+import { at, clientOf, daysOf, isKey, logsOf, programWith, rulesOf, sessionItems, setsOf, shift, todayOf, tzOf } from "./util.js";
 import { leftLog } from "./left-open.js";
 
 /** @typedef {import("../lib/types.js").World} World */
@@ -87,7 +87,7 @@ function clientThen(c, days, date) {
 }
 
 /** La séance chiffrée pour ce jour-là. @param {World} w @param {Client} c @param {Record<string, Day>} days @param {string} date @param {number} now @param {string} [sessionId] */
-const planFor = (w, c, days, date, now, sessionId) => todayPlan(c, programOn(w, c.id, date), days, rulesOf(w, c.id), date === todayOf(c, now) ? now : at(date, 12, 0, tzOf(c)),
+const planFor = (w, c, days, date, now, sessionId) => todayPlan(c, programWith(w, c.id, date, sessionId), days, rulesOf(w, c.id), date === todayOf(c, now) ? now : at(date, 12, 0, tzOf(c)),
   { sessionId, decisions: w.decisions, coachName: w.coach ? w.coach.firstName : undefined, solo: !w.coach });
 
 /**
@@ -124,7 +124,7 @@ function writtenPlan(w, c, date, now, sessionId) {
  * @param {number} now @param {string} [sessionId] @returns {NotedSession}
  */
 export function notedLines(w, clientId, date, now, sessionId) {
-  const c = clientOf(w, clientId), plan = notedPlan(w, clientId, date, now, sessionId), program = programOn(w, clientId, date);
+  const c = clientOf(w, clientId), plan = notedPlan(w, clientId, date, now, sessionId), program = programWith(w, clientId, date, sessionId || (plan ? plan.sessionId || undefined : undefined));
   const session = plan && program ? (program.sessions || []).find(s => s && s.id === plan.sessionId) : null;
   const mine = leftLog(daysOf(w, clientId)[date]), left = mine && plan && mine.sessionId === plan.sessionId && setsOf(mine).length ? { left: mine } : {};
   const stop = c ? excusedBy(daysOf(w, clientId)[date]) : "", soft = !!plan && plan.mode === "legere", wait = soft && !!plan.clearance;

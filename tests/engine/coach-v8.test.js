@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as E from "../../src/engine/index.js";
 import { readMove } from "../../src/engine/move-ask.js";
+import { unsaidDays } from "../../src/engine/presence.js";
 import { simulate } from "../../src/demo/simulate.js";
 import { addDays, tsAt } from "../../src/lib/dates.js";
 
@@ -370,4 +371,95 @@ test("V5C-10 : « première semaine notée » seulement si rien n'a été soulev
   assert.deepEqual(E.liftedBefore(days, "2026-12-28"), { last: false, ever: true }, "rien du 21 au 27, mais des mois avant");
   assert.deepEqual(E.liftedBefore(days, "2027-01-04"), { last: true, ever: true });
   assert.deepEqual(E.liftedBefore({ "2026-12-30": days["2026-12-30"] }, "2026-12-28"), { last: false, ever: false }, "vraie première semaine");
+});
+
+/* ================= V5C-01 : la séance pas notée survit au programme, aux jours et au format qui changent ================= */
+
+const WED = "2026-12-23", FULL = "tpl-fullbody-debutant", HAUT = "prg_coach_hautbas";
+/** Questions encore ouvertes, « 21 Séance A ». @param {World} w @param {string} id @param {number} now */
+const open = (w, id, now) => E.unnotedOpen(w, C(w, id), now).map(u => `${u.date.slice(8)} ${u.name}`);
+/** Le jour dans l'agenda que montrent la fiche et l'app de l'élève. @param {World} w @param {string} id @param {string} day @param {number} now */
+const inWeek = (w, id, day, now) => { const d = E.agendaFor(w, id, now)?.days.find(x => x.date === day); return d ? [d.status, !!d.absent, !!d.cancelled, d.kind === "repos" && !d.cancelled ? "" : d.name] : []; };
+/** Jour après jour, à 8 h. @param {World} w @param {string} from @param {string} to */
+const lived = (w, from, to) => { let x = w; for (let k = from; k <= to; k = addDays(k, 1)) x = E.syncWorld(x, T(k, 8)); return x; };
+/** Sans les messages ni les versions : ce qui doit être identique après un aller et retour. @param {World} w */
+const bare = w => JSON.stringify({ ...w, messages: [], rev: 0 });
+
+test("V5C-01 : « Y revenir » ne fait pas taire la séance de lundi : la file, la fiche, l'argent, et chaque réponse", () => {
+  const wrong = E.assignProgram(START, { templateId: FULL, clientIds: ["gerard"] }, T(MON, 9, 35)), now = T(TUE, 8, 5), w = E.syncWorld(wrong, now);
+  const before = E.programsBefore(w, "gerard", now)[0], copy = E.programFor(w, "gerard");
+  assert.deepEqual([before.name, before.asked, open(w, "gerard", now)], ["Mobilité et dos", [MON], ["21 Séance A"]]);
+  const b = E.backToProgram(w, { clientId: "gerard", programId: before.programId }, now), k = card(b, "gerard", MON, now);
+  assert.deepEqual([E.programFor(b, "gerard")?.name, open(b, "gerard", now), inWeek(b, "gerard", MON, now)], ["Mobilité et dos", ["21 Séance A"], ["manquee", true, false, "Séance A"]]);
+  assert.match(sp(k.why), /Séance en présentiel prévue avec « Full body débutant » : Séance A\. Rien n'est noté/);
+  assert.deepEqual(k.actions.map((/** @type {any} */ a) => a.id), ["noter", "decompter", "pas_la"]);
+  assert.equal(E.moneyAsks(b, C(b, "gerard"), now).noted, 1, "Activité et le dossier la comptent : jamais « À jour »");
+  // Le jour d'après, elle attend encore, et mardi vient s'y ajouter.
+  assert.deepEqual(open(E.syncWorld(b, T(WED, 8)), "gerard", T(WED, 8)), ["21 Séance A", "22 Posture et épaules"]);
+  // Notée : 55 €, une fois, avec les exercices du programme de ce jour-là ; la suite du programme repris ne bouge pas.
+  const n = E.syncWorld(E.logSessionForClient(b, { clientId: "gerard", date: MON }, now), now + 60000), log = E.daysOf(n, "gerard")[MON].sessions[0];
+  assert.deepEqual([log.name, log.sessionId, money(n, "gerard").due.length, open(n, "gerard", now), inWeek(n, "gerard", MON, now)[0]], ["Séance A", copy?.sessions[0].id, money(b, "gerard").due.length + 1, [], "faite"]);
+  assert.equal(E.agendaFor(n, "gerard", now)?.today.name, "Posture et épaules");
+  // Elle a pu se faire avec le programme repris : ses séances se choisissent aussi.
+  const own = /** @type {any} */ (E.programFor(b, "gerard")).sessions[0].id, m = E.logSessionForClient(b, { clientId: "gerard", date: MON, sessionId: own }, now);
+  assert.deepEqual([E.programsOn(b, "gerard", MON).map(p => p.name), E.daysOf(m, "gerard")[MON].sessions[0].sessionId], [["Full body débutant", "Mobilité et dos"], own]);
+  // Pas eu lieu, facturée quand même, puis remise dans la file : la question revient, l'argent d'avant aussi.
+  for (const [act, due] of /** @type {[string, number][]} */ ([["pas_la", 0], ["decompter", 1]])) {
+    const r = E.syncWorld(E.resolveCard(b, k.id, act, now), now + 60000), back = E.cardBack(r, { cardId: k.id }, now + 120000);
+    assert.deepEqual([open(r, "gerard", now), money(r, "gerard").due.length - money(b, "gerard").due.length], [[], due], act);
+    assert.deepEqual([open(back, "gerard", now), money(back, "gerard")], [["21 Séance A"], money(b, "gerard")], `${act}, remise`);
+  }
+});
+
+test("V5C-01 : revenu plus tard, chaque séance prévue avec le coach reste à dire, et aucune autre ; prévue par les deux, celle du programme repris", () => {
+  const now = T(SAT, 9), w = lived(E.assignProgram(START, { templateId: FULL, clientIds: ["gerard"] }, T(MON, 9, 35)), TUE, SAT);
+  assert.deepEqual(open(w, "gerard", now), ["21 Séance A", "23 Séance A", "25 Séance A"]);
+  const b = E.backToProgram(w, { clientId: "gerard", programId: "prg_gerard" }, now);
+  assert.deepEqual(open(b, "gerard", now), ["21 Séance A", "23 Séance A", "25 Posture et épaules"], "mardi, l'app n'annonçait rien : elle ne demande rien");
+  assert.deepEqual(E.programsOn(b, "gerard", FRI).map(p => p.name), ["Mobilité et dos", "Full body débutant"]);
+  assert.match(sp(card(b, "gerard", FRI, now).why), /^Séance en présentiel prévue : Posture et épaules\./);
+  assert.deepEqual([MON, TUE, WED].map(k => inWeek(b, "gerard", k, now)[0]), ["manquee", "repos", "manquee"]);
+  // Rien de manqué tant que rien n'est dit : la semaine compte ce qui était prévu avec le coach, et le laisse de côté.
+  const t = E.weekTally(C(b, "gerard"), E.programFor(b, "gerard"), E.daysOf(b, "gerard"), MON, SAT);
+  assert.deepEqual([t.done, unsaidDays(b, C(b, "gerard"), t.missed)], [0, [MON, WED, FRI]]);
+  // Entrée d'avant cette règle (`idle` seul) : comme avant, les jours du programme repris.
+  const old = { ...b, clients: b.clients.map(c => (c.id === "gerard" ? { ...c, pastPrograms: (c.pastPrograms || []).map(({ rdv, ...e }) => e) } : c)), days: { ...b.days, gerard: Object.fromEntries(Object.entries(b.days.gerard).filter(([k]) => k < MON)) } };
+  assert.deepEqual(open(old, "gerard", now), ["22 Posture et épaules", "25 Posture et épaules"]);
+});
+
+test("V5C-01 : le soir d'une séance avec le coach, un planning changé (programme, jours, rythme, jours avec lui) laisse la question du lendemain ; repris le soir même, rien ne reste", () => {
+  for (const [id, day] of /** @type {[string, string][]} */ ([["gerard", TUE], ["sophie", WED], ["mehdi", SAT]])) {
+    const w = lived(START, MON, day), now = T(day, 18), next = T(addDays(day, 1), 8, 5), p = /** @type {any} */ (E.programFor(w, id)), wd = new Date(`${day}T12:00:00Z`).getUTCDay() || 7, name = E.agendaFor(w, id, now)?.today.name;
+    const days = (/** @type {number[]} */ d) => ({ mode: "fixe", days: d }), mixed = C(w, id).format === "hybride";
+    /** @type {[string, World, ((x: World) => World)?][]} */
+    const ways = [
+      ["autres jours", E.updateProgram(w, { program: { ...p, schedule: days([(wd % 7) + 1]) } }, now), x => E.updateProgram(x, { program: { ...E.programFor(x, id), schedule: p.schedule } }, now + 60000)],
+      ["rythme libre", E.updateProgram(w, { program: { ...p, schedule: { mode: "souple", perWeek: 2 } } }, now), x => E.updateProgram(x, { program: { ...E.programFor(x, id), schedule: p.schedule } }, now + 60000)],
+      .../** @type {[string, World, ((x: World) => World)?][]} */ (mixed ? [["un autre jour avec le coach", E.updateClient(w, { clientId: id, patch: { coachDays: [(wd % 7) + 1] } }, now), x => E.updateClient(x, { clientId: id, patch: { coachDays: C(w, id).coachDays } }, now + 60000)]] : []),
+      ["autre programme", E.assignProgram(w, { templateId: id === "gerard" ? FULL : HAUT, clientIds: [id] }, now), x => E.backToProgram(x, { clientId: id, programId: p.id }, now + 60000)],
+    ];
+    for (const [what, x, undo] of ways) {
+      const say = `${id}, ${what}`, n = E.syncWorld(x, next), asks = (/** @type {World} */ y) => open(y, id, next).filter(q => q.startsWith(day.slice(8)));
+      assert.notEqual(x, w, say);
+      assert.deepEqual([E.todayUnnoted(x, C(x, id), now)?.name, asks(n), inWeek(n, id, day, next).slice(0, 2)], [name, [`${day.slice(8)} ${name}`], ["manquee", true]], say);
+      assert.equal(n.decisions.some(d => d.clientId === id && d.data?.date === day && !w.decisions.some(o => o.id === d.id)), false, `${say} : ni décalée ni manquée, on ne sait pas encore`);
+      const f = E.logSessionForClient(n, { clientId: id, date: day }, next), a = money(n, id), z = money(f, id);
+      assert.deepEqual([E.daysOf(f, id)[day].sessions.map(l => l.name), asks(f), z.due.length - a.due.length, (z.used || 0) - (a.used || 0)], [[name], [], id === "gerard" ? 1 : 0, id === "gerard" ? 0 : 1], say);
+      if (undo) { const u = undo(x); /* pas une séance de plus à noter, pas un jour de plus en mémoire */ assert.deepEqual([E.daysOf(u, id), E.agendaFor(u, id, now)?.today.name], [E.daysOf(w, id), name], `${say}, repris le soir même`); if (what === "autre programme") assert.equal(bare(u), bare(w), say); }
+    }
+    // Un autre format vaut dès aujourd'hui (C17) : la feuille « Modifier la fiche » demande avant (tests/views/coach-v8.test.js).
+    const far = E.updateClient(w, { clientId: id, patch: { format: "distance" } }, now);
+    assert.deepEqual([E.todayUnnoted(w, C(w, id), now)?.name, E.todayUnnoted(far, C(far, id), now), E.daysOf(far, id)], [name, null, E.daysOf(w, id)]);
+  }
+});
+
+test("V5C-01 : assigné et repris le jour même, un essai ne pose aucune question ; l'élève qui la fait dans son app, elle se compte", () => {
+  const w = E.assignProgram(START, { templateId: FULL, clientIds: ["gerard"] }, T(MON, 9, 35)), b = E.backToProgram(w, { clientId: "gerard", programId: "prg_gerard" }, T(MON, 10));
+  assert.deepEqual([bare(b), open(E.syncWorld(b, T(TUE, 8)), "gerard", T(TUE, 8))], [bare(START), []]);
+  // Mardi soir, ses jours changent ; il la termine quand même dans son app, avec le coach : 55 €, tout seuls.
+  const d = lived(START, MON, TUE), p = E.programFor(d, "gerard"), x = E.updateProgram(d, { program: { ...p, schedule: { mode: "fixe", days: [3, 5] } } }, T(TUE, 9)), sid = /** @type {any} */ (p).sessions[1].id;
+  let at = T(TUE, 18), y = E.startSession(x, { clientId: "gerard", sessionId: sid }, at);
+  for (const it of /** @type {any} */ (E.todayFor(y, "gerard", at)).items) for (const s of it.sets) y = E.logSet(y, { clientId: "gerard", ...asDone(s, it.itemId) }, (at += 60000));
+  y = E.syncWorld(E.finishSession(y, { clientId: "gerard", rpe: 5 }, at + 60000), at + 120000);
+  assert.deepEqual([money(y, "gerard").due.length - money(d, "gerard").due.length, open(E.syncWorld(y, T(WED, 8)), "gerard", T(WED, 8))], [1, []]);
 });

@@ -22,7 +22,7 @@ import { SessionSheet, PastSessions, LeftDone, dayWords, notedOn, planOn, setNam
 import { EffortField, SetRows, draftOf, oddRow, setsDone } from "./sets-rows.js";
 import { hurtIn, itemsOf, keptWords, restOf, rowsOf, sessionShown, stopWords, withEdit } from "./log-edits.js";
 import { LeftLive, LeftNote, leftCostText, leftOn } from "./log-left.js"; // commencée par l'élève, pas terminée (V5C-05)
-import { notedLines, todayUnnoted } from "../../engine/index.js"; // la séance d'un jour arrêté se note quand même (VC-04)
+import { notedLines, programsOn, todayUnnoted } from "../../engine/index.js"; // la séance d'un jour arrêté se note quand même (VC-04)
 import { fmtSec } from "../../domain/program.js";
 import { TAP_GUARD_MS } from "./client-status.js";
 import { useHold } from "./queue-data.js";
@@ -393,9 +393,10 @@ export function LogSessionSheet({ w: live, clientId, date, now, onClose, onDone,
   const [wanted, setWanted] = useState(/** @type {import("./log-edits.js").Wanted|null} */ (null));
   const [edits, setEdits] = useState(/** @type {import("./log-edits.js").LogEdits} */ ({}));
   const [seen, setSeen] = useState(false), [taken, setTaken] = useState(""), hold = useHold(taken, { atMount: false });
-  const program = programOn(w, clientId, day); // celui de ce jour-là
+  const programs = programsOn(w, clientId, day), program = programs[0]; // celui de ce jour-là ; un autre l'a remplacé depuis : au choix (V5C-01)
+  const all = programs.flatMap((p, i) => (p.sessions || []).filter(s => !programs.slice(0, i).some(q => q.sessions.some(x => x.id === s.id))));
   const plannedId = useMemo(() => plannedSessionId(w, clientId, day, now), [clientId, day]);
-  const sid = sessionShown(program ? program.sessions.map(s => s.id) : [], wanted, plannedId);
+  const sid = sessionShown(all.map(s => s.id), wanted, plannedId);
   const said = useMemo(() => (sid ? notedLines(w, clientId, day, now, sid) : null), [sid, clientId, day]);
   /** Par séance : les exercices remplacés dont le coach dit que c'est celui du programme qui a été fait (VC-04). */
   const [real, setReal] = useState(/** @type {Record<string, string[]>} */ ({}));
@@ -436,7 +437,7 @@ export function LogSessionSheet({ w: live, clientId, date, now, onClose, onDone,
   const firstOlder = older.find(d => d.planned && !d.logs.length) || older[0];
   const chosen = items.filter(it => rows[it.itemId] && rows[it.itemId].on && rows[it.itemId].sets.length);
   const when = dayWords(day, today), stopped = said && !(did && hurtIn(hers)) ? stopWords(said, first, day === today) : "";
-  const followed = keptWords({ day, sid, planned: here.planned && sid !== plannedId ? here.planned : "", wanted, edits, items, name: (program.sessions.find(s => s.id === sid) || { name: "" }).name });
+  const followed = keptWords({ day, sid, planned: here.planned && sid !== plannedId ? here.planned : "", wanted, edits, items, name: (all.find(s => s.id === sid) || { name: "" }).name });
   /** Croix, fond, retour : ces réglages ne se perdent pas d'un geste de travers. « Annuler » ferme tout de suite. */
   const leave = async () => {
     if (closing) return;
@@ -507,9 +508,12 @@ export function LogSessionSheet({ w: live, clientId, date, now, onClose, onDone,
     <div class="stack ca-scope ca-log" style="--gap:14px">
       <p class="small sub" style="margin:0">${first}, ${when}${day !== today && diffDays(day, today) < 7 ? ` (${fmtShort(day)})` : ""}. Coche ce qui a été fait, ajuste si besoin.</p>
       ${dayPicker}
-      ${program.sessions.length > 1 && html`<${Chips} label="Séance">
-        ${program.sessions.map(se => html`<${Chip} key=${se.id} pressed=${se.id === sid} onClick=${() => { if (!closing) setWanted({ sid: se.id, day }); }}>${se.name}<//>`)}
-      <//>`}
+      ${all.length > 1 && programs.map((p, i) => html`<div class="stack" key=${p.id} style="--gap:6px">
+        ${programs.length > 1 && html`<p class="xs muted wrap-any" style="margin:0">${i ? `Ou avec « ${p.name} »` : `« ${p.name} »`}</p>`}
+        <${Chips} label=${programs.length > 1 ? `Séance, ${p.name}` : "Séance"}>
+          ${all.filter(se => p.sessions.includes(se)).map(se => html`<${Chip} key=${se.id} pressed=${se.id === sid} onClick=${() => { if (!closing) setWanted({ sid: se.id, day }); }}>${se.name}<//>`)}
+        <//>
+      </div>`)}
       ${followed && html`<p class="small sub" style="margin:0" role="status"><${Icon} name="info" class="ca-inline" />${followed}</p>`}
       ${stopped && html`<${Notice} icon="info">${stopped}<//>`}
       ${left && html`<${LeftNote} left=${left} first=${first} other=${!hers} rest=${items.length > 0} />`}

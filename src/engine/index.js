@@ -125,6 +125,9 @@ export { weekDone, stillAhead, unsaidSaid, weekOver, painWord, painsWord, bilanP
 // La séance que le coach note pour un jour : ses exercices d'avant ce qui l'a arrêté (VC-04).
 export { notedPlan, notedLines } from "./noted-plan.js";
 export { programsBefore, canComeBack, RETURN_DAYS } from "./program-back.js";
+// La séance avec le coach d'un jour, gardée quand le planning change (V5C-01).
+import { withRdv } from "./rdv.js";
+export { programsOn } from "./util.js";
 // Noter ou corriger après coup, sept jours en arrière (VE-12) ; séance oubliée ouverte ; fuseau du téléphone de l'élève.
 export { BACK_DAYS, backDays, backFrom, pastSessions, pastPlan, logPastSession, fixableLog, fixPastSet, addPastSet, dropPastSession, moveLogDays, movePastSession, setPastWeight, logPastMeal, dropPastMeal, setPastHabit, setPastForm, reportPastPain, missedDays } from "./hier.js";
 export { settle, closeForgotten, FORGOTTEN_DAYS } from "./settle.js";
@@ -144,7 +147,7 @@ export function agendaFor(world, clientId, now) {
   const c = clientOf(world, clientId);
   if (!c) return null;
   const opts = { decisions: world.decisions, coachName: world.coach ? world.coach.firstName : undefined, solo: !world.coach };
-  const ag = agenda(c, programFor(world, clientId), daysOf(world, clientId), rulesOf(world, clientId), now, opts);
+  const ag = withRdv(world, c, agenda(c, programFor(world, clientId), daysOf(world, clientId), rulesOf(world, clientId), now, opts), now);
   if (!sessionsUnseen(world, c)) return ag;
   const blind = (/** @type {import("./agenda.js").AgendaDay} */ d) => (d.status === "manquee" && !d.absent ? { ...d, absent: true } : d);
   return { ...ag, days: ag.days.map(blind), week: ag.week.map(blind) };

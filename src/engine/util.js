@@ -433,12 +433,24 @@ export function programFor(w, clientId) {
  * vendredi, même si le cycle suivant a commencé lundi.
  * @param {World} w @param {string} clientId @param {string} key @returns {Program|null}
  */
-export function programOn(w, clientId, key) {
-  const c = clientOf(w, clientId), cur = programFor(w, clientId), start = c && cur ? programStart(c, cur).key : null;
-  if (!c || !start || !Array.isArray(c.pastPrograms)) return cur;
-  const e = c.pastPrograms.find(x => x && (key < start || x.aside) && x.from <= key && key <= x.to);
-  return (e && w.programs.find(p => p && p.id === e.programId && Array.isArray(p.sessions) && p.sessions.length > 0)) || cur;
+export function programOn(w, clientId, key) { return programsOn(w, clientId, key)[0] || null; }
+/** Rendez-vous gardé pour ce jour quand le planning a changé (rdv.js), ou null. @param {Day|null|undefined} day */
+export const rdvOf = day => (day && day.rdv && typeof day.rdv.programId === "string" ? day.rdv : null);
+/**
+ * Les programmes d'un élève un jour donné, celui de ce jour d'abord : un seul, sauf un jour dont le rendez-vous est gardé (rdv.js), où
+ * la séance a pu se faire avec l'un ou l'autre. @param {World} w @param {string} clientId @param {string} key @returns {Program[]}
+ */
+export function programsOn(w, clientId, key) {
+  const c = clientOf(w, clientId), cur = programFor(w, clientId), start = c && cur ? programStart(c, cur).key : null, rdv = rdvOf(daysOf(w, clientId)[key]);
+  if (!c || (!rdv && (!start || !Array.isArray(c.pastPrograms)))) return cur ? [cur] : [];
+  /** @param {string|undefined} id */
+  const copy = id => (id && w.programs.find(p => p && p.id === id && Array.isArray(p.sessions) && p.sessions.length > 0)) || null;
+  const e = start && Array.isArray(c.pastPrograms) ? c.pastPrograms.find(x => x && (key < start || x.aside) && x.from <= key && key <= x.to) : undefined;
+  const list = [rdv && copy(rdv.programId), (e && copy(e.programId)) || cur, rdv && copy(rdv.or)];
+  return /** @type {Program[]} */ (list.filter((p, i) => p && list.indexOf(p) === i));
 }
+/** Celui de ce jour-là qui porte cette séance ; sans elle, celui de ce jour. @param {World} w @param {string} clientId @param {string} key @param {string} [sessionId] @returns {Program|null} */
+export const programWith = (w, clientId, key, sessionId) => { const l = programsOn(w, clientId, key); return (sessionId && l.find(p => (p.sessions || []).some(s => s && s.id === sessionId))) || l[0] || null; };
 /** Séance d'un programme. @param {Program|null|undefined} p @param {string} id @returns {Session|null} */
 export const sessionOf = (p, id) => (p && Array.isArray(p.sessions) ? p.sessions.find(s => s && s.id === id) || null : null);
 /**

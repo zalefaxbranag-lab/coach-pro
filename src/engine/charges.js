@@ -36,7 +36,7 @@ import { dueSuspended, settledAhead, nextAskedDue } from "./pause.js";
 import { forfaitCounted, forfaitUsage, forfaitUnit } from "./forfait.js";
 import { cents, paymentsOf, payFor, dueCovered, dueDayOf, nextDueAfter, deMoisOf, restLabel, restPayment, onDueDay, keptDays, AHEAD_LABEL } from "./payments.js";
 import { beforeSession, familyOf, missingIn, onPaidDay, paidIn, rootOf, waitingSessions, withoutPayments } from "./payments.js";
-import { clientOf, daysOf, programOn, ficheAt, isKey, isNum, inPersonOn, logsOf, setsOf, countsForAgenda, logDays, todayOf, wdn, dn, gap, shift } from "./util.js";
+import { clientOf, daysOf, programOn, ficheAt, isKey, isNum, inPersonOn, rdvOf, logsOf, setsOf, countsForAgenda, logDays, todayOf, wdn, dn, gap, shift } from "./util.js";
 import { arr, newId } from "./ops.js";
 import { leftCounts } from "./left-open.js";
 
@@ -334,7 +334,7 @@ export function releaseSession(w, clientId, logId, gone = false) {
  */
 export function countsAlone(w, c, date) {
   const f = ficheAt(c, date);
-  if (f.format !== "presentiel" && f.format !== "hybride") return true;
+  if ((f.format !== "presentiel" && f.format !== "hybride") || rdvOf(daysOf(w, c.id)[date])) return true; // rendez-vous gardé (rdv.js)
   const m = moveAt(daysOf(w, c.id), date);
   const from = m && m.kind === "in" ? m.from : null;
   if (f.format === "hybride") return !(Array.isArray(f.coachDays) && f.coachDays.length) || inPersonOn(c, date, from);

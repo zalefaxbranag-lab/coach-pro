@@ -5,7 +5,7 @@
  * de données reste `undefined`. Vue du coach : ce que l'élève ne partage pas est retiré.
  */
 import { scheduleOf, moveAt, pastRhythms, pairMadeUp } from "./agenda.js";
-import { isNum, roundTo, mean, dn, kn, wdn, mondayDn, isKey, logsOf, setsOf, countsForAgenda, programStart, awaitingInvite, hasCounted, sessionOf, inPersonOn } from "./util.js";
+import { isNum, roundTo, mean, dn, kn, wdn, mondayDn, isKey, logsOf, setsOf, countsForAgenda, programStart, awaitingInvite, hasCounted, sessionOf, inPersonOn, rdvOf } from "./util.js";
 import { painListOf } from "./readiness.js";
 import { isRecordSet } from "./progression.js";
 import { activeMinutes, setCounts } from "./session.js";
@@ -141,10 +141,13 @@ export function plannedIn(client, program, days, from, to, today, o = {}) {
   const free = new Map();
   // Pauses du suivi, passées et en cours (src/engine/pause.js) : jours neutres, comme dans l'agenda.
   const offs = pausesOf(client, days, today);
-  // Assigné par erreur, jamais commencé, puis repris (detour.js) : jours neutres aussi, sauf une séance en présentiel.
+  // Assigné par erreur, jamais commencé, puis repris (detour.js) : jours neutres aussi, sauf une séance en présentiel (celles que son
+  // jour a gardées, `day.rdv`, V5C-01).
   const idle = pastProgramsOf(client).filter(e => e.idle);
   /** @param {number} d */
-  const off = d => (offs.length > 0 && offIn(offs, kn(d))) || (idle.length > 0 && !!detourOn(idle, kn(d)) && !inPersonOn(client, kn(d)));
+  const off = d => (offs.length > 0 && offIn(offs, kn(d))) || (idle.length > 0 && quiet(kn(d)));
+  /** @param {string} k */
+  const quiet = k => { const e = detourOn(idle, k); return !!e && (e.rdv ? !rdvOf(days[k]) : !inPersonOn(client, k)); };
   const ps = programStart(client, program);
   const firsts = firstDays(days, ps), begun = o.begun ? firsts.program : -Infinity;
   /** Jours [lo, hi] jugés avec un rythme ; `own` : celui du programme en cours. @param {ReturnType<typeof scheduleOf>} s @param {number} lo @param {number} hi @param {boolean} [own] */
@@ -155,12 +158,13 @@ export function plannedIn(client, program, days, from, to, today, o = {}) {
         const day = days[kn(d)];
         // Séance déplacée (voir `moveAt`) : prévue le jour d'arrivée, pas le jour de départ.
         const mv = moveAt(days, kn(d), today);
-        const due = mv ? mv.kind === "in" : s.days.includes(wdn(d)) || d === firsts.ever;
+        const met = !!day && !!day.rdv && (d < t || hasCounted(day)); // le rendez-vous de ce jour-là, planning changé depuis (rdv.js)
+        const due = met || (mv ? mv.kind === "in" : s.days.includes(wdn(d)) || d === firsts.ever);
         for (let i = countedOn(day) - (due ? 1 : 0); i > 0; i--) extra.push(d);
         const done = hasCounted(day);
         if (!due || (day && !done && (excusedBy(day) || day.cancelled))) continue; // malade, arrêté par l'app, ou pas eu lieu (presence.js)
         if (d === t && !done && !o.ahead) continue;
-        const inPerson = !done && d < t && inPersonOn(client, kn(d), mv && mv.kind === "in" ? mv.from : null);
+        const inPerson = !done && d < t && (met || inPersonOn(client, kn(d), mv && mv.kind === "in" ? mv.from : null));
         if (own && !done && d < t && d < begun && !inPerson) early.add(d); // pas encore commencé
         planned++;
         if (!done && d < t) { missed.push(kn(d)); if (!inPerson) lost.push(d); }

@@ -11,6 +11,7 @@
  * donnée se compte, que l'élève continue ou non ; le délai ne court pas pendant la pause, ni après la fin.
  * Douleur forte, signe grave ou « malade » ce jour-là (VC-04) : la séance a pu avoir lieu avant. La question se pose pareil, et
  * la noter reste possible (noted-plan.js).
+ * Planning changé depuis (autre programme, autres jours) : le jour garde son rendez-vous (`day.rdv`, rdv.js), la question aussi (V5C-01).
  * Commencée par l'élève dans son app et pas terminée (V5C-05) : même question, tant que le coach n'a pas dit s'ils l'ont faite ensemble
  * (`left`). Au forfait ou à la séance, elle attend tant que rien ne l'a comptée (`uncountedSessions`) : l'argent dû ne s'oublie pas.
  */
@@ -18,7 +19,7 @@ import { agenda, moveAt } from "./agenda.js";
 import { excusedBy } from "./excused.js";
 import { withCoachSince } from "./fiche.js";
 import { beforeStop } from "./noted-plan.js";
-import { daysOf, programFor, rulesOf, todayOf, shift, gap, logDays, logsOf, countsForAgenda, inPersonOn, isNum, dayKeyOf, tzOf, hasCounted, isKey } from "./util.js";
+import { daysOf, programFor, rulesOf, todayOf, shift, gap, logDays, logsOf, countsForAgenda, inPersonOn, isNum, dayKeyOf, tzOf, hasCounted, isKey, rdvOf } from "./util.js";
 import { pausesOf, offIn } from "./pause.js";
 import { absenceCharge, countsAlone, sessionCharge, uncountedSessions } from "./charges.js";
 import { leftLog } from "./left-open.js";
@@ -118,8 +119,15 @@ function programsSince(world, c, start) {
 export function unnotedOf(world, c, now) {
   const today = todayOf(c, now), start = shift(today, -AWAY_MAX);
   if (!programFor(world, c.id) || !withCoachSince(c, start)) return [];
-  const held = heldFrom(c), off = pausesOf(held, daysOf(world, c.id), today);
-  return programsSince(world, c, start).flatMap(x => unnotedIn(world, held, x.program, now, off).filter(u => u.date >= x.from && (!x.to || u.date <= x.to)));
+  const held = heldFrom(c), days = daysOf(world, c.id), off = pausesOf(held, days, today);
+  const list = programsSince(world, c, start).flatMap(x => unnotedIn(world, held, x.program, now, off).filter(u => u.date >= x.from && (!x.to || u.date <= x.to)));
+  /** Rendez-vous gardés par leur jour (rdv.js). @type {Unnoted[]} */
+  const kept = [];
+  for (let k = start; k < today; k = shift(k, 1)) {
+    const r = days[k] ? rdvOf(days[k]) : null;
+    if (r && !hasCounted(days[k]) && !list.some(u => u.date === k) && waitsOn(world, k, today, off)) kept.push({ id: unnotedId(c.id, k), clientId: c.id, date: k, sessionId: r.sessionId, name: r.name || "Séance", cancelled: !!days[k].cancelled, ...(excusedBy(days[k]) === "malade" ? { sick: true } : {}) });
+  }
+  return kept.length ? [...list, ...kept].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)) : list;
 }
 /**
  * Les mêmes, avec les jours d'un seul programme. @param {World} world @param {Client} c @param {Program} program @param {number} now
@@ -131,7 +139,7 @@ function unnotedIn(world, c, program, now, off) {
   /** Celle que l'élève a commencée, si elle attend le coach. @param {import("./agenda.js").AgendaDay} d */
   const left = d => {
     if (d.status !== "faite" || !(d.unfinished || d.abandoned)) return null;
-    const m = moveAt(days, d.date), log = inPersonOn(c, d.date, m && m.kind === "in" ? m.from : null) && countsAlone(world, c, d.date) ? leftLog(days[d.date]) : null;
+    const m = moveAt(days, d.date), log = rdvOf(days[d.date]) || (inPersonOn(c, d.date, m && m.kind === "in" ? m.from : null) && countsAlone(world, c, d.date)) ? leftLog(days[d.date]) : null;
     if (!log) return null;
     const st = world.cards && world.cards[unnotedId(c.id, d.date)], open = log.status === "en_cours" && !sessionCharge(c, log, d.date) && !(c.billing.waived || []).includes(log.id);
     return (st && isNum(st.done)) || (open && waits(world, d.date, today)) || uncountedSessions(world, c, today).some(x => x.log.id === log.id) ? log : null;
@@ -163,7 +171,7 @@ export function absenceKnown(world, clientId, date) {
  */
 export function unsaidDays(world, c, missed) {
   const days = daysOf(world, c.id);
-  return missed.filter(d => { const m = moveAt(days, d); return inPersonOn(c, d, m && m.kind === "in" ? m.from : null) && !absenceKnown(world, c.id, d); });
+  return missed.filter(d => { const m = moveAt(days, d); return (inPersonOn(c, d, m && m.kind === "in" ? m.from : null) || !!rdvOf(days[d])) && !absenceKnown(world, c.id, d); });
 }
 
 /**
@@ -195,13 +203,19 @@ export const unnotedOpen = (world, c, now) => unnotedOf(world, c, now).filter(u 
 
 /**
  * La séance avec le coach prévue aujourd'hui et pas notée, ou null : la pause ou la fin du suivi commence aujourd'hui, elle ne
- * serait plus dans la file demain. La feuille demande si elle a eu lieu, avant (RC-08), même un jour arrêté depuis (VC-04).
+ * serait plus dans la file demain. La feuille demande si elle a eu lieu, avant (RC-08), même un jour arrêté depuis (VC-04), et même si
+ * le planning vient de changer (`day.rdv`, V5C-01).
  * @param {World} world @param {Client} c @param {number} now @returns {{ date:string, name:string }|null}
  */
 export function todayUnnoted(world, c, now) {
+  const today = todayOf(c, now), day = daysOf(world, c.id)[today], x = todayPlanned(world, c, now) || ((!c.status || c.status === "actif") && !hasCounted(day) ? rdvOf(day) : null);
+  return x ? { date: today, name: x.name || "Séance" } : null;
+}
+/** Celle que le planning d'aujourd'hui prévoit. @param {World} world @param {Client} c @param {number} now @returns {{ name:string, sessionId:string }|null} */
+export function todayPlanned(world, c, now) {
   const program = programFor(world, c.id), days = daysOf(world, c.id), today = todayOf(c, now);
   if (!program || (c.status && c.status !== "actif") || !withCoachSince(c, today) || hasCounted(days[today])) return null;
   const ag = agenda(c, program, excusedBy(days[today]) ? beforeStop(days, today) : days, rulesOf(world, c.id), now, { decisions: world.decisions });
   const d = ag.schedule.mode === "fixe" ? ag.days.find(x => x.date === today) : null; // rythme libre : aucun rendez-vous à dire
-  return d && d.kind === "seance" && !d.optional && !d.inProgress && inPersonOn(c, today, d.movedFrom || null) ? { date: today, name: d.name || "Séance" } : null;
+  return d && d.kind === "seance" && !d.optional && !d.inProgress && inPersonOn(c, today, d.movedFrom || null) ? { name: d.name || "Séance", sessionId: d.sessionId || "" } : null;
 }

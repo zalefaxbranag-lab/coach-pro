@@ -13,7 +13,7 @@
  * de la règle pour le jour concerné.
  */
 import { dayName } from "../lib/dates.js";
-import { dn, kn, shift, wdn, mondayDn, todayOf, normRules, dayWord, sessionOf, activeLog, countsForAgenda, isKey, clamp, isNum, programStart, logsOf, awaitingInvite, hasCounted, inPersonOn, ficheAt, endDot } from "./util.js";
+import { dn, kn, shift, wdn, mondayDn, todayOf, normRules, dayWord, sessionOf, activeLog, countsForAgenda, isKey, clamp, isNum, programStart, logsOf, awaitingInvite, hasCounted, inPersonOn, rdvOf, ficheAt, endDot } from "./util.js";
 import { laSeance, SeanceNom } from "./words.js";
 import { activeAlertsOf, alertTodayWhy } from "./alerts.js";
 import { painOf, isSeverePain, severePainWhy } from "./readiness.js";
@@ -339,7 +339,7 @@ function walk(client, program, days, rules, today, overrides) {
   // Séances en présentiel (K8) : la règle commune (`inPersonOn`) ; une séance déplacée garde le présentiel de son jour
   // d'origine.
   /** @param {number} d */
-  const inPersonAt = d => { const m = moved(d); return inPersonOn(client, kn(d), m && m.kind === "in" ? m.from : null); };
+  const inPersonAt = d => { const m = moved(d); return !!rdvOf(days[kn(d)]) || inPersonOn(client, kn(d), m && m.kind === "in" ? m.from : null); }; // rendez-vous gardé (rdv.js)
   /** Un jour de repos le week-end, avec le planning du jour d ? @param {number} d */
   const hasWeekendRest = d => { const s = scAt(d); return s.mode === "fixe" && (!s.days.includes(6) || !s.days.includes(7)); };
   // Toute première séance d'un élève Essentiel (CB-13) : une version découverte de 20 min (l'échauffement, puis trois

@@ -10,6 +10,8 @@
  * - Le cycle suivant qu'une assignation immédiate avait remplacé (`PastProgram.next`) revient avec lui ; prévu à la fin du
  *   programme, il la suit.
  * - L'élève le lit dans le fil, comme un changement de programme.
+ * - Une séance avec le coach que le programme quitté avait prévue, et que personne n'a notée, attend toujours sa réponse : son jour la
+ *   garde (rdv.js), et la copie qui la porte reste (V5C-01). Aucune autre question ne se pose pour ces jours-là.
  * Pur : tout vient des arguments.
  */
 import { setClient } from "../lib/store.js";
@@ -19,6 +21,9 @@ import { byFrom, isDetour } from "./detour.js";
 import { nextStartOf, resumePlanned } from "./pause.js";
 import { progressionDecisions } from "./decisions.js";
 import { arr, addMessage } from "./ops.js";
+import { withCoachSince } from "./fiche.js";
+import { unnotedOf, unnotedOpen } from "./presence.js";
+import { askedAside, keepRdv, putRdv } from "./rdv.js";
 import { at, clientOf, countsForAgenda, daysOf, gap, isKey, isNum, logDays, logsOf, programFor, programStart, rulesOf, shift, todayOf, tzOf } from "./util.js";
 
 /** @typedef {import("../lib/types.js").World} World */
@@ -29,7 +34,8 @@ import { at, clientOf, countsForAgenda, daysOf, gap, isKey, isNum, logDays, logs
 /**
  * Un programme auquel le coach peut revenir. `leftOn` : jour où il a été quitté ; `week`, `weeks` : là où il reprendra (null :
  * programme sans durée) ; `over` : il était terminé ; `replaces` : ce que devient celui d'aujourd'hui ; `next` : le cycle suivant
- * qui revient avec lui. @typedef {{ programId:string, name:string, leftOn:string, week:number|null, weeks:number|null, over:boolean,
+ * qui revient avec lui ; `asked` : jours dont la séance avec le coach, prévue par un programme qui s'en va, attend encore une réponse.
+ * @typedef {{ programId:string, name:string, leftOn:string, week:number|null, weeks:number|null, over:boolean, asked?:string[],
  *   replaces:{ name:string, kept:boolean }|null, next:{ name:string, startsOn:string }|null }} ProgramBefore
  */
 
@@ -92,21 +98,36 @@ export function leaveProgram(c, old, lastDay, o = {}) {
 export const nextAside = (w, c, old, today) => (c.nextProgram ? { ...c.nextProgram, ...(followsEnd(c, old, c.nextProgram, w, today) ? { follows: true } : {}) } : undefined);
 
 /**
- * L'élève, revenu à ce programme (sans son cycle suivant) ; `drop` : copies retirées, jamais commencées ni adaptées.
- * @param {World} w @param {Client} c @param {Program} p @param {string} today @returns {{ client:Client, drop:Set<string> }}
+ * L'élève, revenu à ce programme (sans son cycle suivant) ; `drop` : copies retirées, jamais commencées ni adaptées ; `spans` : les jours
+ * passés avec elles. @param {World} w @param {Client} c @param {Program} p @param {string} today
+ * @returns {{ client:Client, drop:Set<string>, spans:{ programId:string, from:string, to:string }[] }}
  */
 function resumed(w, c, p, today) {
   const cur = programFor(w, c.id), start = programStart(c, p).key, drop = new Set();
   const { nextProgram, ...rest } = c;
   const { pastPrograms, ...left } = leaveProgram(/** @type {Client} */ (rest), cur, shift(today, -1), { keep: !!cur && worthKeeping(w, c, cur) });
   if (cur && !worthKeeping(w, c, cur)) drop.add(cur.id);
+  /** @type {{ programId:string, from:string, to:string }[]} */
+  const spans = [], met = !!start && withCoachSince(c, start);
   const list = arr(pastPrograms).filter(e => e && (e.programId !== p.id || e.idle)).map(e => {
     if (e.aside || e.idle || !start || e.from < start || e.to < e.from) return e;
     const q = copyOf(w, e.programId);
     if (q && !worthKeeping(w, c, q)) drop.add(q.id);
-    return q && begun(w, c, q) ? { ...e, aside: true } : { programId: p.id, from: e.from, to: e.to, schedule: scheduleOf(p), idle: true };
+    if (q && begun(w, c, q)) return { ...e, aside: true };
+    if (q && met) spans.push({ programId: q.id, from: e.from, to: e.to });
+    return { programId: p.id, from: e.from, to: e.to, schedule: scheduleOf(p), idle: true };
   });
-  return { client: /** @type {Client} */ (list.length ? { ...left, pastPrograms: list, programId: p.id } : { ...left, programId: p.id }), drop };
+  return { client: /** @type {Client} */ (list.length ? { ...left, pastPrograms: list, programId: p.id } : { ...left, programId: p.id }), drop, spans };
+}
+
+/**
+ * Les séances avec le coach de ces jours-là, à garder (rdv.js). Un jour que le programme repris prévoyait aussi : la sienne, celle de
+ * l'autre reste au choix. @param {World} w @param {Client} c @param {Program} p @param {ReturnType<typeof resumed>} r @param {number} now
+ */
+function asksOf(w, c, p, r, now) {
+  if (!r.spans.length) return askedAside(w, c, now, [], new Map());
+  const own = unnotedOf(setClient(w, c.id, () => r.client), r.client, now).map(u => /** @type {[string, { programId:string, sessionId:string, name:string }]} */ ([u.date, { programId: p.id, sessionId: u.sessionId, name: u.name }]));
+  return askedAside(w, c, now, r.spans, new Map(own));
 }
 
 /**
@@ -146,11 +167,12 @@ export function programsBefore(w, clientId, now) {
     if (!p) continue;
     since = since || begun(w, c, p);
     if (!worthKeeping(w, c, p)) continue;
-    const { client, drop } = resumed(w, c, p, today), pp = progressOf(client, p, today, daysOf(w, c.id));
+    const r = resumed(w, c, p, today), { client, drop } = r, pp = progressOf(client, p, today, daysOf(w, c.id));
     if (next && pp && (pp.over || pp.daysLeft <= END_DAYS)) continue;
     const nx = nextAfter(w, c, client, p, today), np = nx && copyOf(w, nx.programId);
     if (np) drop.delete(np.id);
-    out.push({ programId: p.id, name: p.name, leftOn, week: pp ? pp.week : null, weeks: pp ? pp.weeks : null, over: !!pp && pp.over,
+    const asks = asksOf(w, c, p, r, now), open = asks.size ? unnotedOpen(w, c, now).filter(u => asks.has(u.date)).map(u => u.date) : [];
+    out.push({ programId: p.id, name: p.name, leftOn, week: pp ? pp.week : null, weeks: pp ? pp.weeks : null, over: !!pp && pp.over, ...(open.length ? { asked: open } : {}),
       replaces: cur ? { name: cur.name, kept: !drop.has(cur.id) } : null, next: nx && np ? { name: np.name, startsOn: nextStartOf({ ...client, nextProgram: nx }, today) || "" } : null });
   }
   return out.slice(0, 2);
@@ -176,12 +198,17 @@ export function takeProgramBack(w, a, now, rythme) {
   const c = typeof a.clientId === "string" ? clientOf(w, a.clientId) : null;
   const to = c && programsBefore(w, c.id, now).find(x => x.programId === a.programId), p = to && copyOf(w, to.programId);
   if (!c || !to || !p) return w;
-  const today = todayOf(c, now), { client, drop } = resumed(w, c, p, today), nx = nextAfter(w, c, client, p, today);
+  const today = todayOf(c, now), r = resumed(w, c, p, today), { client, drop } = r, nx = nextAfter(w, c, client, p, today), asks = asksOf(w, c, p, r, now);
   // Un cycle prévu depuis prend la place de celui d'avant : la copie de celui-ci, jamais commencée, s'en va.
   for (const e of arr(c.pastPrograms)) if (e && e.programId === p.id && e.next) drop.add(e.next.programId);
   if (nx) drop.delete(nx.programId); // « Démarrer maintenant » par erreur : il redevient le cycle suivant
   const day = nx ? at(nx.startsOn, 4, 0, tzOf(c)) : 0;
-  let n = setClient(w, c.id, () => (nx ? { ...client, nextProgram: nx } : client));
+  // Les séances pas notées des jours passés ailleurs, et celle d'aujourd'hui, restent à dire (V5C-01).
+  const kept = r.spans.length ? { ...client, pastPrograms: arr(client.pastPrograms).map(e => (e.idle && r.spans.some(s => s.from === e.from) ? { ...e, rdv: true } : e)) } : client;
+  let n = setClient(w, c.id, () => (nx ? { ...kept, nextProgram: nx } : kept));
+  for (const [date, rdv] of asks) n = putRdv(n, c.id, date, rdv);
+  n = keepRdv(w, n, c.id, now);
+  for (const d of Object.values(daysOf(n, c.id))) if (d && d.rdv) { drop.delete(d.rdv.programId); if (d.rdv.or) drop.delete(d.rdv.or); }
   n = { ...n, programs: n.programs.filter(x => !(x && drop.has(x.id))).map(x => (nx && x && x.id === nx.programId && x.assignedAt !== day ? { ...x, assignedAt: day } : x)) };
   n = raisesBack(n, c.id, p, now);
   const week = to.over || !to.week ? "" : `, là où tu en étais (semaine ${to.week} sur ${to.weeks})`;
