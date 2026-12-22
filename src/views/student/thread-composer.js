@@ -2,13 +2,14 @@
 /**
  * Composer du fil : texte qui grandit (5 lignes au plus), note vocale (≤ 120 s, minuteur, Annuler, Envoyer), photo
  * (aperçu + légende), rattachement facultatif à une séance récente. Vit dans la colonne de l'écran, au-dessus de la
- * barre d'onglets (jamais en position fixe). Tout texte passe par `detectDanger` : un signe grave écrit part chez le
- * coach DÈS le premier envoi, avec une alerte Sécurité (en tête de sa file), puis l'écran d'arrêt s'affiche (variante
- * « hors séance » si aucune séance n'est ouverte). Le reste suit la lecture de l'assistant (`healthRead`, NE-08) : un
- * mot d'alerte (malaise, tête qui tourne, souffle…) reçoit le repère médecin et 15 ; une gêne (douleur d'une zone, ça
- * gonfle, ça saigne, « c'est grave ? ») une réponse calme : la noter (forme du jour, « J'ai mal ») et ce qui doit
- * alerter, jamais le 15 ; une peur (« j'ai peur de mal faire », « je ne veux pas te décevoir ») un mot rassurant, jamais
- * le 15 (EN-02) ; une question pratique propose l'assistant, qui répond tout de suite.
+ * barre d'onglets (jamais en position fixe). Tout texte passe par `healthRead`, la même lecture que l'assistant et la
+ * dictée (NE-08, ELV-02) : un signe grave écrit part chez le coach DÈS le premier envoi, avec une alerte Sécurité (en
+ * tête de sa file), puis l'écran d'arrêt s'affiche (variante « hors séance » si aucune séance n'est ouverte, ou si c'est
+ * raconté après coup). Un mot d'alerte (tête qui tourne, nausée, souffle, cœur…) reçoit sa conduite fixe (health-said.js) ;
+ * une gêne (douleur d'une zone, ça gonfle, ça saigne, « c'est grave ? ») une réponse calme : la noter (forme du jour,
+ * « J'ai mal ») et ce qui doit alerter, jamais le 15 ; une peur (« j'ai peur de mal faire », « je ne veux pas te
+ * décevoir ») un mot rassurant, jamais le 15 (EN-02), et jamais « c'est normal » si elle parle du cœur ou du souffle ;
+ * une question pratique propose l'assistant, qui répond tout de suite.
  */
 import { html, useState, useEffect, useRef } from "../../lib/html.js";
 import * as E from "../../engine/index.js";
@@ -18,8 +19,8 @@ import { setBusy } from "../../lib/busy.js";
 import { haptic } from "../../lib/haptics.js";
 import { cleanText, cap } from "../../lib/format.js";
 import { fmtClock, fmtDayRel, diffDays } from "../../lib/dates.js";
-import { detectDanger, normalize } from "../../ai/safety.js";
-import { healthRead } from "../../ai/fallback.js";
+import { normalize } from "../../ai/safety.js";
+import { healthRead } from "../../ai/health-read.js";
 import { isCareZone } from "../../domain/zones.js";
 import { TextArea, IconButton, Button, Input, Notice, List, Row, Empty } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
@@ -27,6 +28,9 @@ import { Icon } from "../../ui/icons.js";
 import { useToast, useStopScreen } from "../../ui/screen.js";
 import { shrinkPhoto } from "./thread-voice.js";
 import { NB } from "./settings-words.js";
+import { HealthSaid, GENE_WATCH, GENE_WATCH_ANY } from "./health-said.js";
+
+export { GENE_WATCH, GENE_WATCH_ANY };
 
 /** @typedef {{ type:'seance', id:string, label:string }} SessionRef */
 /** @typedef {{ id:string, date:string, name:string, sets:number, warm?:number, express?:boolean }} RecentSession */
@@ -52,34 +56,27 @@ const FOR_COACH = /\b(?:tu|te|toi|ton|ta|tes|vous|votre|rdv|rendez ?vous|decaler
  */
 export function practicalQuestion(text) {
   const t = cleanText(text, 4000);
-  if (!t || t.length > 200 || detectDanger(t)) return false;
+  if (!t || t.length > 200 || healthRead(t)) return false;
   const n = normalize(t);
-  if (worryOf(t) || FOR_COACH.test(n)) return false;
+  if (FOR_COACH.test(n)) return false;
   return PRACTICAL.test(n) || (/\?\s*$/.test(t) && /\b(?:c ?est quoi|veut dire|ca sert a quoi|combien de|comment on|comment faire)\b/.test(n));
 }
 /**
- * Ce qu'un message de l'élève dit, sans signe grave (le signe grave, lui, lève l'alerte, `detectDanger`), d'après la
- * lecture de l'assistant (`healthRead`, la même partout, NE-08) : « sante » (mot d'alerte : malaise, tête qui tourne,
- * souffle… ) → le repère médecin et 15 ; « gene » (douleur d'une zone, ça gonfle, ça saigne, « c'est grave ? ») → une
- * réponse calme, sans le 15 ; « peur » (peur, stress, crainte de décevoir, sans symptôme) → un mot rassurant, jamais le
- * 15 (EN-02) ; null pour le reste. « J'ai peur, j'ai mal au genou » : le symptôme passe d'abord.
+ * Ce qu'un message de l'élève dit, sans signe grave (le signe grave, lui, lève l'alerte), d'après la lecture commune
+ * (`healthRead`, la même partout, NE-08) : « sante » (mot d'alerte : malaise, tête qui tourne, souffle… ; « si ça
+ * m'arrive ? » ; un signe grave chez quelqu'un d'autre) → sa conduite fixe ; « gene » (douleur d'une zone, ça gonfle, ça
+ * saigne, « c'est grave ? ») → une réponse calme, sans le 15 ; « peur » (peur, stress, crainte de décevoir, sans
+ * symptôme) → un mot rassurant, jamais le 15 (EN-02) ; null pour le reste. « J'ai peur, j'ai mal au genou » : le symptôme
+ * passe d'abord.
  * @param {string} text @returns {'sante'|'gene'|'peur'|null}
  */
-export function worryOf(text) {
-  const t = cleanText(text, 4000);
-  const r = t ? healthRead(t) : null;
-  if (!r || r.kind === "danger") return null;
-  return r.kind === "alerte" ? "sante" : r.kind;
-}
+export function worryOf(text) { return worryFrom(healthRead(cleanText(text, 4000))); }
+/** Un deuil (« mon père est mort d'une crise cardiaque ») : aucun repère, le message part tel quel. @param {import("../../ai/health-read.js").HealthRead|null} r @returns {'sante'|'gene'|'peur'|null} */
+const worryFrom = r => (!r || r.kind === "danger" || (r.kind === "proche" && r.grief) ? null : r.kind === "gene" || r.kind === "peur" ? r.kind : "sante");
 /** Message inquiet (symptôme ou peur) sans signe grave. @param {string} text */
 export const worried = text => worryOf(text) !== null;
 /** Zone d'une gêne écrite (« genou »), si elle est nommée : le repère qui suit dépend d'elle. @param {string} text */
 export const geneZoneOf = text => { const r = healthRead(cleanText(text, 4000)); return r && r.kind === "gene" ? r.zone : null; };
-
-/** Ce qui doit alerter après une gêne : quand arrêter et montrer la zone à un médecin. */
-export const GENE_WATCH = `Ce qui doit t'alerter${NB}: la douleur augmente, ça gonfle, ça bloque, ou tu ne peux plus t'appuyer dessus. Alors arrête, et fais-toi examiner par un médecin.`;
-/** La même chose pour une gêne sans articulation ni muscle nommés (tête, « mal partout », « c'est grave ? »). */
-export const GENE_WATCH_ANY = `Ce qui doit t'alerter${NB}: la douleur augmente ou ne passe pas. Alors arrête, et fais-toi examiner par un médecin.`;
 
 /**
  * Réponse calme à une gêne écrite dans le fil (NE-08) : vrai sur ce téléphone (le coach reçoit-il le message ?), puis
@@ -128,11 +125,11 @@ export function Composer({ clientId, coachName, today, sessions, prefill = "", o
   const [text, setText] = useState(() => cleanText(prefill, 4000));
   const [ref, setRef] = useState(/** @type {SessionRef|null} */ (null));
   /**
-   * Repère après un message inquiet : « sante » (« {coach} répond … Un doute sur ta santé maintenant ? … 15 »), « gene »
+   * Repère après un message inquiet : « sante » (la conduite fixe de ce qu'il dit, puis « {coach} te répond … »), « gene »
    * (la noter, ce qui doit t'alerter, sans le 15), ou « peur » (un mot rassurant, puis prévenir {coach}). `photo` :
-   * message parti avec une photo (sa légende).
+   * message parti avec une photo (sa légende) ; `text`, `id` : le message, auquel une alerte se rattache.
    */
-  const [care, setCare] = useState(/** @type {null|{ kind: 'sante'|'gene'|'peur', photo?: boolean, zone?: string|null }} */ (null));
+  const [care, setCare] = useState(/** @type {null|{ kind: 'sante'|'gene'|'peur', text: string, id: string, photo?: boolean, zone?: string|null }} */ (null));
   const [attach, setAttach] = useState(false);
   const [photo, setPhoto] = useState(/** @type {{ file: File, url: string }|null} */ (null));
   const [caption, setCaption] = useState("");
@@ -146,6 +143,7 @@ export function Composer({ clientId, coachName, today, sessions, prefill = "", o
   const box = useRef(/** @type {HTMLDivElement|null} */ (null));
   const file = useRef(/** @type {HTMLInputElement|null} */ (null));
   const mic = canRecord();
+  const me = E.clientOf(store.get(), clientId);
   const trimmed = text.trim();
 
   // Zone de texte qui grandit avec le contenu (5 lignes au plus).
@@ -177,23 +175,28 @@ export function Composer({ clientId, coachName, today, sessions, prefill = "", o
   /**
    * Envoie un message (texte, ou photo avec légende). Signe grave écrit : le message part ET l'alerte est levée dans
    * la même mise à jour (rien à annuler), puis l'écran d'arrêt (sauf si l'assistant vient de le montrer pour ce texte).
-   * @param {string} label @param {(w: any, id: string, now: number) => any} send @param {string} written @returns {{ token: any, danger: boolean }|null}
+   * Raconté après coup (« hier soir ») : l'écran « hors séance », même pendant une séance. `care` : le repère à montrer.
+   * @param {string} label @param {(w: any, id: string, now: number) => any} send @param {string} written @param {boolean} [photo]
+   * @returns {{ token: any, danger: boolean }|null}
    */
-  const deliver = (label, send, written) => {
-    const d = written ? detectDanger(written) : null;
+  const deliver = (label, send, written, photo = false) => {
+    const read = written ? healthRead(written) : null;
+    const d = read && read.kind === "danger" ? read : null;
     const now = Date.now();
     const mid = newMsgId();
     const live = d ? !!E.sessionInProgress(store.get(), clientId, now) : false;
     const token = store.update(d ? `${label} · alerte` : label, w => {
       const n = send(w, mid, now);
-      return d && n !== w ? E.reportAlert(n, { clientId, kind: d.kind, note: written, source: "texte", quoted: true, msgId: mid }, now) : n;
+      return d && n !== w ? E.reportAlert(n, { clientId, kind: d.danger, note: written, source: "texte", quoted: true, msgId: mid }, now) : n;
     }, d ? { undoable: false } : undefined);
     if (!token) return null;
     if (d) {
       haptic("warn");
-      if (dangerSeen !== written) stop(d.kind, live ? "seance" : "repos");
+      if (dangerSeen !== written) stop(d.danger, live && !d.before ? "seance" : "repos");
       dangerSeen = "";
     }
+    const kind = worryFrom(read);
+    setCare(kind ? { kind, text: written, id: mid, photo, zone: read && read.kind === "gene" ? read.zone : null } : null);
     return { token, danger: !!d };
   };
 
@@ -206,8 +209,6 @@ export function Composer({ clientId, coachName, today, sessions, prefill = "", o
     if (!res) { toast("Message impossible à envoyer. Réessaie.", { tone: "danger" }); return; }
     if (!res.danger) haptic("tap");
     setText(""); setRef(null);
-    const kind = res.danger ? null : worryOf(t);
-    setCare(kind ? { kind, zone: kind === "gene" ? geneZoneOf(t) : null } : null);
     onSent({ token: res.token, text: t, ref: r, undoable: !res.danger });
     if (!res.danger) focusText();
   };
@@ -293,13 +294,11 @@ export function Composer({ clientId, coachName, today, sessions, prefill = "", o
       const blob = await shrinkPhoto(photo.file);
       const blobId = await putBlob(blob);
       const r = ref;
-      const res = deliver("Photo envoyée", (w, id, now) => E.sendMessage(w, { id, clientId, from: "eleve", kind: "photo", blobId, text: cap1 || undefined, ref: r || undefined }, now), cap1);
+      const res = deliver("Photo envoyée", (w, id, now) => E.sendMessage(w, { id, clientId, from: "eleve", kind: "photo", blobId, text: cap1 || undefined, ref: r || undefined }, now), cap1, true);
       if (!res) toast("Photo impossible à envoyer.", { tone: "danger" });
       else {
         if (!res.danger) haptic("success");
         setRef(null); closePhoto();
-        const kind = res.danger ? null : worryOf(cap1);
-        setCare(kind ? { kind, photo: true, zone: kind === "gene" ? geneZoneOf(cap1) : null } : null);
         onSent({ token: res.token, text: "", ref: null, undoable: !res.danger });
       }
     } catch (e) {
@@ -329,15 +328,9 @@ export function Composer({ clientId, coachName, today, sessions, prefill = "", o
   // Les feuilles vivent hors du composer (positionné, flouté) : elles se placent sur toute la colonne de l'écran.
   return html`<div class="sb-composer">
     <div class="sb-composer-in">
-      ${showCare && care && care.kind === "sante" && html`<div class="sb-composer-note" role="status"><${Notice} tone="info" icon="clock"
-        action=${html`<div class="hstack" style="--gap:8px;flex-wrap:wrap">
-          <a class="btn secondary sm" href="tel:15"><${Icon} name="phone" />Appeler le 15</a>
-          <button type="button" class="btn ghost sm" onClick=${() => setCare(null)}>Compris</button>
-        </div>`}>
-        ${unreached
-          ? `Démo${NB}: ce message reste sur ce téléphone, ${coachName} ne le reçoit pas. Préviens ${coachName} toi-même (SMS ou appel). Un doute sur ta santé maintenant${NB}? Appelle ton médecin, ou le 15 en cas d'urgence.`
-          : `${coachName} te répond ${delay || E.REPLY_ASAP}. Un doute sur ta santé maintenant${NB}? Appelle ton médecin, ou le 15 en cas d'urgence.`}
-      <//></div>`}
+      ${showCare && care && care.kind === "sante" && me && html`<div class="sb-composer-note" role="status"><${HealthSaid} key=${care.id} me=${me}
+        text=${care.text} link=${{ msgId: care.id, quoted: true }} onClose=${() => setCare(null)}
+        more=${unreached ? `Démo${NB}: ce message reste sur ce téléphone, ${coachName} ne le reçoit pas. Préviens ${coachName} toi-même (SMS ou appel).` : `${coachName} te répond ${delay || E.REPLY_ASAP}.`} /></div>`}
       ${showCare && care && care.kind === "gene" && html`<div class="sb-composer-note" role="status"><${Notice} tone="info" icon="hand"
         action=${html`<button type="button" class="btn ghost sm" onClick=${() => setCare(null)}>Compris</button>`}>
         ${geneText(coachName, unreached, delay, !!care.photo, care.zone || null)}

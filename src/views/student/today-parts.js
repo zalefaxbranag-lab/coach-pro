@@ -22,6 +22,7 @@ import { dayRef } from "./today-follow.js";
 import { useShare } from "./share-ask.js";
 import { coachUnreached } from "./coach-reach.js";
 import { didIt, pastWord } from "./past-words.js";
+import { useFieldSaid } from "./health-said.js";
 
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../lib/types.js").World} World */
@@ -525,6 +526,7 @@ export function MealsCard({ me, w, plan, coach = null, onPast = null }) {
   const [text, setText] = useState("");
   const [check, setCheck] = useState(/** @type {MealDoubt|null} */ (null));
   const again = useShare({ w, me, coach: coach || "", unreached: coachUnreached(store.get()) });
+  const said = useFieldSaid(me); // « rien, j'ai vomi » : la conduite, comme partout où l'élève écrit (ELV-02)
   const n = plan.nutrition;
   const day = E.daysOf(w, me.id)[plan.date];
   const meals = day && Array.isArray(day.meals) ? day.meals : [];
@@ -534,6 +536,7 @@ export function MealsCard({ me, w, plan, coach = null, onPast = null }) {
   const add = (anyway = false) => {
     const t = text.trim();
     if (!t) return;
+    if (!anyway) said.check(t);
     const q = mealQuestion(t, !!sum && sum.perMeal !== "rien", anyway);
     if (q) { haptic("warn"); setCheck(q); return; }
     const feeling = E.mealCheck(t).feeling, at = Date.now();
@@ -584,6 +587,7 @@ export function MealsCard({ me, w, plan, coach = null, onPast = null }) {
           <${Button} icon="plus" onClick=${() => add(false)} disabled=${!text.trim()}>Noter<//>
         </div>
         <${MealAsk} q=${pending} onYes=${() => add(true)} />
+        ${said.card}
         ${onPast && html`<div><button type="button" class="sa-link sh-quiet" onClick=${onPast}><${Icon} name="pencil" size=${16} />Un repas d'hier à noter ou à corriger</button></div>`}
       </div>
     <//>

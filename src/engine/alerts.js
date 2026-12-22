@@ -13,8 +13,16 @@ import { needsClearance, clearanceIds } from "../domain/health.js";
 /** @typedef {import("../lib/types.js").Client} Client */
 /** @typedef {Alert["kind"]} AlertKind */
 
-/** Catégories (les mêmes que `DangerKind` de src/ai/safety.js). */
-export const ALERT_KINDS = Object.freeze(/** @type {AlertKind[]} */ (["coeur", "malaise", "respiration", "idees_noires", "autre"]));
+/**
+ * Catégories (les mêmes que `DangerKind` de src/ai/safety.js), et `signe` : le bouton rouge « Urgence : malaise, douleur dans la
+ * poitrine, souffle anormal », tant que personne n'a dit lequel des trois (ELV-10). L'alerte dit ce qu'elle sait, jamais
+ * « malaise » d'office ; `nameAlert` la précise après l'écran du 15. De même `rythme`, un texte qui parle du cœur sans parler
+ * de douleur ni de poitrine (« mon cœur s'est emballé ») : rangé par `reportAlert`. Tous les signes physiques ont les mêmes
+ * effets (séance arrêtée, repos, séances douces jusqu'au feu vert d'un médecin) : préciser ne change que les mots.
+ */
+export const ALERT_KINDS = Object.freeze(/** @type {AlertKind[]} */ (["coeur", "malaise", "respiration", "idees_noires", "autre", "signe", "rythme"]));
+/** Les trois signes du bouton rouge. */
+export const BUTTON_SIGNS = Object.freeze(/** @type {AlertKind[]} */ (["malaise", "coeur", "respiration"]));
 /** Libellés courts (étiquette d'un événement du fil). */
 export const ALERT_LABELS = Object.freeze({
   coeur: "Douleur à la poitrine",
@@ -22,11 +30,13 @@ export const ALERT_LABELS = Object.freeze({
   respiration: "Souffle difficile",
   idees_noires: "Idées noires",
   autre: "Signe inquiétant",
+  signe: "Signe grave",
+  rythme: "Battements de cœur inhabituels",
 });
 /** « Malaise signalé », accordé. */
-const SIGNALED = { coeur: "Douleur à la poitrine signalée", malaise: "Malaise signalé", respiration: "Souffle difficile signalé", idees_noires: "Idées noires signalées", autre: "Signe inquiétant signalé" };
+const SIGNALED = { coeur: "Douleur à la poitrine signalée", malaise: "Malaise signalé", respiration: "Souffle difficile signalé", idees_noires: "Idées noires signalées", autre: "Signe inquiétant signalé", signe: "Signe grave signalé (malaise, poitrine ou souffle)", rythme: "Battements de cœur inhabituels signalés" };
 /** Complément de « a signalé … ». */
-const WHAT = { coeur: "une douleur à la poitrine", malaise: "un malaise", respiration: "un souffle difficile", idees_noires: "des idées noires", autre: "un signe inquiétant" };
+const WHAT = { coeur: "une douleur à la poitrine", malaise: "un malaise", respiration: "un souffle difficile", idees_noires: "des idées noires", autre: "un signe inquiétant", signe: "un signe grave (malaise, poitrine ou souffle)", rythme: "des battements de cœur inhabituels" };
 
 /** @param {unknown} k @returns {k is AlertKind} */
 export const isAlertKind = k => typeof k === "string" && /** @type {string[]} */ (ALERT_KINDS).includes(k);
@@ -60,6 +70,16 @@ export const withdrawable = a => !!a && a.source === "texte" && physicalAlert(a.
  */
 export const pressedByMistake = a => !!a && a.source === "bouton" && physicalAlert(a.kind) && !isNum(a.withdrawnAt);
 
+/**
+ * L'élève peut-il dire lequel des trois signes c'était, ou corriger sa réponse (ELV-10) ? Une alerte du bouton rouge, pas
+ * retirée. Jamais demandé avant l'écran du 15. @param {Alert|null|undefined} a
+ */
+export const nameable = a => pressedByMistake(a) && (/** @type {Alert} */ (a).kind === "signe" || BUTTON_SIGNS.includes(/** @type {Alert} */ (a).kind));
+/** Personne n'a encore répondu. @param {Alert|null|undefined} a */
+export const unnamed = a => nameable(a) && /** @type {Alert} */ (a).kind === "signe" && !isNum(/** @type {Alert} */ (a).namedAt);
+/** Événement du fil quand l'élève précise son signe : « Julie précise : une douleur à la poitrine. » @param {AlertKind} kind @param {string} first */
+export const namedEventText = (kind, first) => (kind === "signe" ? `${first} ne sait pas dire lequel : malaise, poitrine ou souffle.` : `${first} précise : ${WHAT[kind]}.`);
+
 /** Événement du fil quand l'élève retire une alerte écrite (vu par l'élève et par le coach). @param {string} first */
 export const withdrawEventText = first => `Alerte retirée par ${first} : « Ce n'était pas un signe grave chez moi. » Son message reste dans le fil.`;
 
@@ -87,7 +107,7 @@ export function alertEventText(kind, during, coach, first, note, reached = true)
 /** Titre de la carte Sécurité : « Julie a signalé un malaise ». @param {AlertKind} kind @param {string} first */
 export const alertTitle = (kind, first) => `${first} a signalé ${WHAT[kind]}`;
 /** « depuis son malaise », en parlant de l'élève. @type {Record<string, string>} */
-const SINCE = { coeur: "sa douleur à la poitrine", malaise: "son malaise", respiration: "son souffle difficile", idees_noires: "ses idées noires", autre: "son signalement" };
+const SINCE = { coeur: "sa douleur à la poitrine", malaise: "son malaise", respiration: "son souffle difficile", idees_noires: "ses idées noires", autre: "son signalement", signe: "son signalement", rythme: "son signalement" };
 /** Titre de la carte quand l'élève répond « Pas encore bien » : « Julie ne va pas encore bien depuis son malaise de lundi ». @param {AlertKind} kind @param {string} first @param {string} date @param {string} today */
 export const stillTitle = (kind, first, date, today) => `${first} ne va pas encore bien depuis ${SINCE[kind] || SINCE.autre} ${deJour(date, today)}`;
 /**
@@ -124,11 +144,12 @@ export const betterTitle = (kind, first, date, today) => `${first} : du mieux de
 export const alertWhat = kind => WHAT[kind] || WHAT.autre;
 
 /**
- * Pourquoi de la carte : ce qui s'est passé, ce que l'élève a vu, quoi faire.
- * @param {AlertKind} kind @param {string} when @param {boolean} stopped @param {string} first @param {string} [note]
+ * Pourquoi de la carte : ce qui s'est passé, ce que l'élève a vu, quoi faire. `unsure` : « Je ne sais pas » à « C'était quoi ? ».
+ * @param {AlertKind} kind @param {string} when @param {boolean} stopped @param {string} first @param {string} [note] @param {boolean} [unsure]
  */
-export function alertWhy(kind, when, stopped, first, note) {
-  const parts = [`Signalé ${when}${stopped ? ", séance arrêtée" : ""}.`];
+export function alertWhy(kind, when, stopped, first, note, unsure = false) {
+  const which = kind !== "signe" ? "" : unsure ? ` ${first} ne sait pas dire lequel des trois.` : " On ne sait pas lequel des trois : demande-lui.";
+  const parts = [`Signalé ${when}${stopped ? ", séance arrêtée" : ""}.${which}`];
   parts.push(kind === "idees_noires"
     ? "L'écran d'écoute (3114, 24 h/24) s'est affiché. Prends des nouvelles maintenant, sans attendre."
     : "L'écran des secours (15, 112) s'est affiché. Prends des nouvelles maintenant, par téléphone si tu peux.");

@@ -162,9 +162,11 @@
 /** Alerte de sécurité signalée par l'élève (K1) */
 /** source "texte" : levée par un signe grave écrit (fil, bilan, note de séance, forme du jour), pas par le bouton ;
  * "bouton" : le bouton rouge de « J'ai mal » ; msgId : le message du fil qui l'a levée ; withdrawnAt : l'élève l'a
- * retirée (« ce n'était pas un signe chez moi » pour un signe physique écrit, « J'ai appuyé par erreur » pour le bouton).
- * @typedef {{ id:string, at:number, kind:'coeur'|'malaise'|'respiration'|'idees_noires'|'autre', note?:string,
- *   logId?:string, source?:'texte'|'bouton', msgId?:string, withdrawnAt?:number }} Alert */
+ * retirée (« ce n'était pas un signe chez moi » pour un signe physique écrit, « J'ai appuyé par erreur » pour le bouton) ;
+ * kind "signe" : le bouton rouge, sans savoir lequel de ses trois signes ; namedAt : l'élève a répondu lequel (ELV-10) ;
+ * kind "rythme" : un texte qui parle du cœur, sans douleur ni poitrine (« mon cœur s'est emballé »).
+ * @typedef {{ id:string, at:number, kind:'coeur'|'malaise'|'respiration'|'idees_noires'|'autre'|'signe'|'rythme', note?:string,
+ *   logId?:string, source?:'texte'|'bouton', msgId?:string, withdrawnAt?:number, namedAt?:number }} Alert */
 /** @typedef {{ at:number, sleepH?:number, sleep?:1|2|3, energy?:1|2|3,
  *   pain?:{zone:string, score:number, note?:string}|null, pains?:{zone:string, score:number, note?:string}[], noPain?:string[],
  *   afterSick?:'oui'|'unpeu', afterSickAt?:number, afterAlert?:'oui'|'non', afterAlertAt?:number, afterAlertId?:string, late?:number }} Readiness
@@ -248,10 +250,11 @@
  *   cursor?:{logId:string, itemId:string, exerciseId:string, setIndex:number}|null }} LiveRun */
 /** Échange privé de l'élève avec l'assistant (jamais visible par le coach, sauf « Transmettre »). pain : l'élève a parlé
  * d'une douleur (zone reconnue, sinon null) et peut la noter dans sa forme du jour ; alert : signe d'alerte reconnu (voir
- * `ALERT_KINDS` du moteur) ; alertAt : quand l'alerte a été transmise au coach (`reportAlert`), une seule fois.
+ * `ALERT_KINDS` du moteur) ; alertAt : quand l'alerte a été transmise au coach (`reportAlert`), une seule fois ;
+ * other : signe grave chez quelqu'un d'autre, à confirmer (« C'est de toi que tu parles ? »), otherNo : « Non ».
  * @typedef {{ id:string, at:number, q:string, a?:string, label?:string, ai?:boolean, toCoach?:boolean,
  *   sentAt?:number, pain?:{zone:string|null}, alert?:Alert["kind"],
- *   alertAt?:number }} AssistantTurn */
+ *   alertAt?:number, other?:Alert["kind"], otherNo?:boolean }} AssistantTurn */
 
 /** Forme d'une semaine dite surtout à moitié (nuit ou énergie, pas les deux) : moyennes de 1 à 3 et jours notés ; `readinessAvg`
  * n'y est alors pas. @typedef {{ sleep?:number, sleepDays?:number, energy?:number, energyDays?:number }} FormHalf */

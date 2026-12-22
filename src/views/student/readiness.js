@@ -13,7 +13,7 @@ import { scrollInto } from "../../lib/scroll.js";
 import { num } from "../../lib/format.js";
 import * as E from "../../engine/index.js";
 import { isZone } from "../../domain/zones.js";
-import { detectDanger } from "../../ai/safety.js";
+import { isAlarm, mustCare, worstOf } from "../../ai/health-read.js";
 import { sleepCheck } from "../../domain/plausible.js";
 import { Button, Empty, Notice, TopBar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
@@ -23,15 +23,17 @@ import { painWord } from "./session-plan.js";
 import { SLEEP, ENERGY } from "./today-parts.js";
 import { coachReceives, coachUnreached, awareLine, alertLine } from "./coach-reach.js";
 import { ALERT_BUTTON, CHEST } from "./session-sheets.js";
-import { PainsField, AskRow, startRows, savedRows, saidOf, rowsMissing, rowsWords } from "./pains-field.js";
+import { PainsField, AskRow, startRows, savedRows, saidOf, rowsMissing, rowsWords, graveOf } from "./pains-field.js";
+import { HealthSaid } from "./health-said.js";
 import { undoPress, MISTAKE_NOTE, MISTAKE_NOTE_DAY } from "./emergency-mistake.js";
 import { SevereSteps, strongOf } from "./severe-steps.js";
 
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
 /** @typedef {{ mode: string, modeWhy: string, kind: string, changes: string[], coachAware: boolean, consult?: string,
- *   severe?: import("../../engine/readiness.js").Pain[] }} Result
- * severe : les douleurs fortes du jour, la plus forte d'abord : pas de séance. */
+ *   severe?: import("../../engine/readiness.js").Pain[], said?: NonNullable<ReturnType<typeof worstOf>> }} Result
+ * severe : les douleurs fortes du jour, la plus forte d'abord : pas de séance ; said : le mot du jour qui parle d'un signe (« la
+ * tête qui tourne ») : sa conduite avant tout le reste (ELV-03). */
 
 const cx = (/** @type {any[]} */ ...a) => a.filter(Boolean).join(" ");
 
@@ -92,11 +94,13 @@ function ReadinessForm({ base, mode, me, plan, top }) {
   // « Poitrine » (P1-1) : pas une zone à ménager, un signe grave, comme dans « J'ai mal » : écran d'arrêt et alerte,
   // sans intensité à donner ni sommeil à remplir d'abord.
   const chest = !!pain && rows.some(x => x.zone === CHEST);
+  // Un signe grave écrit dans un mot (« j'ai perdu connaissance hier soir ») : pareil, même sans zone ni intensité.
+  const grave = graveOf(rows, pain);
   const asks = rows.map((x, i) => ({ x, i })).filter(o => o.x.from === "avant");
   // Une douleur forte sans nouvelles se demande d'abord ; puis le sommeil, l'énergie, et « Une (autre) douleur ? ».
   const waits = rows.some(x => x.from === "avant" && x.score === null);
   const missing = waits ? rowsMissing(rows, pain) : !sleep ? "Dis-moi comment tu as dormi." : !energy ? "Dis-moi ton énergie." : rowsMissing(rows, pain);
-  const ready = chest || !missing;
+  const ready = chest || !!grave || !missing;
   const onYes = () => { setPain(true); if (!rows.some(x => x.from !== "avant")) setRows([...rows, { zone: null, from: "ici", score: null, note: "" }]); };
   /** « Aucune » avec des douleurs notées aujourd'hui : elles se retirent en les nommant, jamais d'un toucher (VE-04). */
   const onNone = async () => {
@@ -112,7 +116,8 @@ function ReadinessForm({ base, mode, me, plan, top }) {
   /**
    * Signe grave (P1-1) : bouton rouge « Urgence : malaise, douleur dans la poitrine, souffle anormal », ou puce « Poitrine ».
    * Écran d'arrêt d'abord, puis l'alerte (la journée passe au repos) ; sommeil, énergie et douleurs gardés s'ils sont donnés.
-   * @param {"malaise"|"coeur"} kind @param {string} why @param {boolean} [button] le bouton rouge (« J'ai appuyé par erreur », NE-02)
+   * Le bouton vaut pour trois signes : l'alerte ne dit que ce qu'on sait (`signe`), lequel se demande après (which-sign.js, ELV-10).
+   * @param {"signe"|"coeur"} kind @param {string} why @param {boolean} [button] le bouton rouge (« J'ai appuyé par erreur », NE-02)
    */
   const raise = (kind, why, button = false) => {
     const at = Date.now();
@@ -132,17 +137,14 @@ function ReadinessForm({ base, mode, me, plan, top }) {
 
   /**
    * Tout ce qui est rempli, même à moitié, prêt à être rangé d'un coup : « Je suis malade » n'en perd rien, pas plus
-   * qu'« Enregistrer » (RE-06). `danger` : le signe grave écrit dans une note, s'il y en a un ; `pains` : les autres douleurs dites.
+   * qu'« Enregistrer » (RE-06). Un signe grave écrit dans une note (`grave`) part en alerte (K1), pas en douleur de zone.
    * @param {number} at
    */
   const filled = at => {
     const said = saidOf(rows, pain);
-    // Mots nouveaux : ceux d'une ligne ajoutée ou réécrite ici. Un signe grave (poitrine, malaise…) : une alerte au coach
-    // (K1), pas une douleur de zone.
+    // Mots nouveaux : ceux d'une ligne ajoutée ou réécrite ici.
     const fresh = said.filter(p => p.note && !rows.some(x => x.zone === p.zone && x.told === p.note));
-    const bad = fresh.map(p => ({ p, d: detectDanger(p.note || "") })).find(o => o.d) || null;
-    const danger = bad && bad.d;
-    const keep = bad ? said.filter(p => p !== bad.p) : said;
+    const keep = grave ? said.filter(p => p.zone !== grave.zone) : said;
     const s = sleep, e = energy, h = sleepAsk ? null : sleepH, R = E.rulesOf(w, me.id);
     const date = plan.date;
     /** @param {import("../../lib/types.js").World} x */
@@ -151,7 +153,7 @@ function ReadinessForm({ base, mode, me, plan, top }) {
       let n = s || e || typeof h === "number"
         ? E.saveReadiness(x, { clientId: me.id, ...(s ? { sleep: s } : {}), ...(e ? { energy: e } : {}), ...(pain !== null || keep.length ? { pains: keep } : {}), ...(typeof h === "number" ? { sleepH: h } : {}) }, at)
         : keep.reduce((y, p) => E.reportPain(y, { clientId: me.id, ...p }, at), x);
-      if (bad && danger) return E.reportAlert(n, { clientId: me.id, kind: danger.kind, note: bad.p.note, source: "texte" }, at);
+      if (grave) return E.reportAlert(n, { clientId: me.id, kind: grave.kind, note: grave.note, source: "texte" }, at);
       // Une seule règle pour la note, ici comme dans « J'ai mal » : à partir du seuil du coach, elle part dans l'événement de
       // la douleur (moteur) ; en dessous, comme un message de l'élève.
       if (n !== x && coach) for (const p of fresh) {
@@ -160,16 +162,18 @@ function ReadinessForm({ base, mode, me, plan, top }) {
       }
       return n;
     };
-    return { danger, run };
+    return run;
   };
+  /** Signe grave écrit : l'écran d'arrêt, dit comme il faut (en séance, au repos, ou raconté après coup). @param {number} at */
+  const stopGrave = at => { if (grave) stop(grave.kind, !grave.before && E.sessionInProgress(store.get(), me.id, at) ? "seance" : "repos"); nav.go(base, { replace: true }); };
 
   const save = () => {
     if (chest) { raise("coeur", "Douleur dans la poitrine."); return; }
-    if (!ready || !sleep || !energy) return;
-    if (sleepAsk) { haptic("warn"); scrollInto(askRef.current, "center", false); return; }
-    const at = Date.now(), { danger, run } = filled(at), R = E.rulesOf(w, me.id);
-    const token = store.update("Forme du jour", run, { undoable: !danger });
-    if (danger) { stop(danger.kind, E.sessionInProgress(store.get(), me.id, at) ? "seance" : "repos"); nav.go(base, { replace: true }); return; }
+    if (!ready || (!grave && (!sleep || !energy))) return;
+    if (sleepAsk && !grave) { haptic("warn"); scrollInto(askRef.current, "center", false); return; }
+    const at = Date.now(), run = filled(at), R = E.rulesOf(w, me.id);
+    const token = store.update("Forme du jour", run, { undoable: !grave });
+    if (grave) { stopGrave(at); return; }
     if (!token) { toast("Forme non enregistrée. Réessaie.", { tone: "danger" }); return; }
     haptic("success");
     setRows(savedRows(rows, pain));
@@ -182,9 +186,9 @@ function ReadinessForm({ base, mode, me, plan, top }) {
     }
     const now = after ? E.painListOf(after.readiness) : [];
     const coachAware = !!coach && now.some(p => E.isSignal(p, R.painThreshold));
-    const strong = after && after.agenda.today.painStop ? strongOf(now) : [];
+    const strong = after && after.agenda.today.painStop ? strongOf(now) : [], said = worstOf(now.map(p => p.note));
     setResult({ mode: after ? after.mode : plan.mode, modeWhy: after ? after.modeWhy : "", kind: after ? after.kind : plan.kind, changes, coachAware,
-      consult: after ? after.consult : undefined, ...(strong.length ? { severe: strong } : {}) });
+      consult: after ? after.consult : undefined, ...(strong.length ? { severe: strong } : {}), ...(said && mustCare(said.read) ? { said } : {}) });
     // Annuler : le formulaire revient tel qu'il était, questions sans réponse comprises.
     toast("Forme enregistrée.", { icon: "activity", undo: () => { const ok = store.revert(token); if (ok) { setRows(rows); setResult(null); } return ok; } });
   };
@@ -198,9 +202,9 @@ function ReadinessForm({ base, mode, me, plan, top }) {
     const half = pain && rows.some(x => x.from === "ici" && x.zone && x.score === null);
     const ok = await confirm({ title: "Repos pour aujourd'hui ?", text: `Ta séance t'attendra. Prends soin de toi.${half ? " Ta douleur n'a pas encore de note de 1 à 10 : pour la garder, touche « Non » et note-la d'abord." : ""}`, confirmLabel: "Oui, je suis malade", cancelLabel: "Non" });
     if (!ok) return;
-    const at = Date.now(), { danger, run } = filled(at);
-    const token = store.update("Malade aujourd'hui", x => E.setSick(run(x), { clientId: me.id, sick: true }, at), danger ? { undoable: false } : undefined);
-    if (danger) { stop(danger.kind, E.sessionInProgress(store.get(), me.id, at) ? "seance" : "repos"); nav.go(base, { replace: true }); return; }
+    const at = Date.now(), run = filled(at);
+    const token = store.update("Malade aujourd'hui", x => E.setSick(run(x), { clientId: me.id, sick: true }, at), grave ? { undoable: false } : undefined);
+    if (grave) { stopGrave(at); return; }
     if (!token) { toast("Déjà noté : repos aujourd'hui.", { icon: "heart" }); nav.go(base, { replace: true }); return; }
     haptic("ok");
     const strong = strongOf(E.painListOf((E.daysOf(token, me.id)[plan.date] || {}).readiness));
@@ -225,7 +229,7 @@ function ReadinessForm({ base, mode, me, plan, top }) {
     scrollInto(el, "start", false);
   }, []);
 
-  if (result) return html`<${ResultView} base=${base} result=${result} coach=${coach} onEdit=${() => setResult(null)} top=${top} />`;
+  if (result) return html`<${ResultView} base=${base} me=${me} result=${result} coach=${coach} onEdit=${() => setResult(null)} top=${top} />`;
 
   /** @param {{ id: string, title: string, opts: {value: number, label: string, icon: string}[], value: number|null, onPick: (v: number) => void }} p */
   const choices = ({ id, title, opts, value, onPick }) => html`<section class="sa-rq" aria-labelledby=${id}>
@@ -253,10 +257,12 @@ function ReadinessForm({ base, mode, me, plan, top }) {
         </div>`}><span role="alert">${sleepAsk.msg}</span><//></div>`}
       ${choices({ id: "sa-rq-energy", title: "Ton énergie ?", opts: ENERGY, value: energy, onPick: setEnergy })}
       <${PainsField} rows=${rows} setRows=${setRows} pain=${pain} onNone=${onNone} onYes=${onYes} me=${me} sectionRef=${painRef}
-        alertButton=${html`<button type="button" class="btn danger block sa-alert-btn" onClick=${() => raise("malaise", "", true)}>
+        alertButton=${html`<button type="button" class="btn danger block sa-alert-btn" onClick=${() => raise("signe", "", true)}>
           <${Icon} name="shield-alert" /><span>${ALERT_BUTTON}</span></button>`}
         chestHint=${html`<p class="small sa-danger-hint" role="status"><${Icon} name="triangle-alert" size=${16} />
           <span>Une douleur dans la poitrine doit être prise au sérieux : « Signaler » affiche les numéros d'urgence${reach && coach ? ` et prévient ${coach.firstName}` : ""}.</span></p>`}
+        graveHint=${html`<p class="small sa-danger-hint" role="status"><${Icon} name="triangle-alert" size=${16} />
+          <span>Ce que tu décris peut être sérieux : « Signaler » affiche les numéros d'urgence${reach && coach ? ` et prévient ${coach.firstName}` : ""}.</span></p>`}
         noteLabel=${() => html`<div class="sa-q">${reach && coach ? `Un mot pour ${coach.firstName} ?` : "Un mot ?"} <span class="sa-q-word">${reach && coach ? `Facultatif, envoyé à ${coach.firstName}` : "Facultatif, gardé avec ta douleur"}</span></div>`}
         noteName=${reach && coach ? `Note pour ${coach.firstName}` : "Note sur la douleur"} />
       <div class="sa-sick">
@@ -267,7 +273,7 @@ function ReadinessForm({ base, mode, me, plan, top }) {
   <div class="sa-dock">
     <div class="sa-dock-in">
       ${!ready && missing && html`<div class="sa-dock-hint small muted" aria-live="polite">${missing}</div>`}
-      ${chest
+      ${chest || grave
         ? html`<${Button} size="l" block kind="danger" icon="shield-alert" class="sa-alert-go" onClick=${save}>Signaler<//>`
         : html`<${Button} size="l" block icon="check" disabled=${!ready} onClick=${save}>${r ? "Mettre à jour" : "Enregistrer"}<//>`}
     </div>
@@ -283,14 +289,15 @@ const MODE_VIEW = {
 
 /**
  * Ce que la forme change à la séance du jour.
- * @param {{ base: string, result: Result, coach: import("../../lib/types.js").Coach|null, onEdit: () => void, top: any }} p
+ * @param {{ base: string, me: Client, result: Result, coach: import("../../lib/types.js").Coach|null, onEdit: () => void, top: any }} p
  */
-function ResultView({ base, result, coach, onEdit, top }) {
+function ResultView({ base, me, result, coach, onEdit, top }) {
   const nav = useNav();
   // « Enregistrer » touché deux fois : le second toucher tombe ici, sur un bouton que l'élève n'a pas encore lu.
   const settled = useSettled();
   const go = (/** @type {string} */ to) => { if (settled()) nav.go(to, { replace: true }); };
   const w = useWorld();
+  const said = result.said, card = said && html`<div class="sa-said" role="status"><${HealthSaid} me=${me} text=${said.text} read=${said.read} /></div>`;
   // Douleur forte (8/10 ou plus, ou blessure décrite) : pas de séance aujourd'hui, et quoi faire, sans détour. Plusieurs :
   // la conduite de chacune, quand elle n'est pas la même (un genou et la tête).
   if (result.severe) {
@@ -298,6 +305,7 @@ function ResultView({ base, result, coach, onEdit, top }) {
     return html`<div class="scroll">
       ${top}
       <div class="page sa-ready">
+        ${card}
         <div class="sa-result" role="status">
           <span class="sa-result-ico danger" aria-hidden="true"><${Icon} name="shield-alert" /></span>
           <h2 class="sa-result-t">Pas de séance aujourd'hui</h2>
@@ -317,11 +325,13 @@ function ResultView({ base, result, coach, onEdit, top }) {
       </div>
     </div>`;
   }
-  const seance = result.kind === "seance";
+  // « Et la tête qui tourne » : rien n'invite à aller à la séance tant que la conduite n'est pas lue (ELV-03).
+  const seance = result.kind === "seance" && !(said && isAlarm(said.read));
   const v = seance ? MODE_VIEW[/** @type {keyof typeof MODE_VIEW} */ (result.mode)] || MODE_VIEW.normale : { icon: "circle-check", tone: "ok", title: "Forme notée" };
   return html`<div class="scroll">
     ${top}
     <div class="page sa-ready">
+      ${card}
       <div class="sa-result" role="status">
         <span class=${cx("sa-result-ico", v.tone)} aria-hidden="true"><${Icon} name=${v.icon} /></span>
         <h2 class="sa-result-t">${v.title}</h2>

@@ -27,6 +27,7 @@ import { LateSheet, useReveal } from "./past-session.js";
 import { didIt, ofPast, pastTitle, pastWord, weighNear } from "./past-words.js";
 import { awareLine } from "./coach-reach.js";
 import { SevereAdvice, strongOf } from "./severe-steps.js";
+import { useFieldSaid } from "./health-said.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -252,11 +253,13 @@ function MealsEdit({ me, date, today, meals }) {
   const [text, setText] = useState("");
   const [moment, setMoment] = useState(/** @type {string|null} */ (null));
   const [check, setCheck] = useState(/** @type {import("./today-parts.js").MealDoubt|null} */ (null));
+  const said = useFieldSaid(me); // comme aujourd'hui (ELV-02)
   const per = E.nutritionModeOf(me) === "macros" ? "macros" : E.nutritionModeOf(me) === "calories" ? "kcal" : "rien";
   /** @param {boolean} [anyway] */
   const add = (anyway = false) => {
     const t = text.trim();
     if (!t) return;
+    if (!anyway) said.check(t);
     const q = mealQuestion(t, per !== "rien", anyway); // les mêmes questions qu'aujourd'hui (EQ-24, VE-11)
     if (q) { haptic("warn"); setCheck(q); return; }
     const c = E.mealCheck(t), at = Date.now();
@@ -285,6 +288,7 @@ function MealsEdit({ me, date, today, meals }) {
       ${Object.entries(E.MEAL_MOMENTS).map(([k, v]) => html`<${Chip} key=${k} pressed=${moment === k} onClick=${() => { haptic("tick"); setMoment(moment === k ? null : k); }}>${v}<//>`)}
     </div>
     ${pending && html`<div ref=${ask}><${MealAsk} q=${pending} onYes=${() => add(true)} /></div>`}
+    ${said.card}
     <div><${Button} size="s" icon="plus" onClick=${() => add(false)} disabled=${!text.trim()}>Noter ce repas<//></div>
   </div>`;
 }

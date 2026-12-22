@@ -11,13 +11,14 @@ import { Sheet } from "../../ui/sheet.js";
 import { useStopScreen, useToast } from "../../ui/screen.js";
 import { HEALTH_IDS, HEALTH_OK, WHERE_UNSURE, formOf, splitForm, isAnswered, jointWhere } from "../../domain/health.js";
 import { CARE_ZONES, zoneLabel, isCareZone } from "../../domain/zones.js";
-import { detectDanger } from "../../ai/safety.js";
+import { healthRead, mustCare } from "../../ai/health-read.js";
 import { dayKey, fmtDM, fmtLong } from "../../lib/dates.js";
 import { cleanText } from "../../lib/format.js";
 import { HealthQuestions, HealthAdvice, allAnswered, zonesAsked } from "./health-questions.js";
 import { coachReceives } from "./coach-reach.js";
 import { ClearanceNotice, ClearanceStatus, TalkNotice } from "./clearance.js";
 import { NB } from "./settings-words.js";
+import { HealthSaid } from "./health-said.js";
 
 /** @param {{ base: string, mode?: 'demo'|'solo' }} props */
 export function HealthView({ base }) {
@@ -77,19 +78,21 @@ export function HealthView({ base }) {
     if (token) toast("Questionnaire enregistré.", { tone: "ok", undo: () => store.revert(token) });
   };
   const openAdd = () => { setZone(null); setNote(""); setAddOpen(true); };
+  // La précision lue pendant qu'il écrit : un mot d'alerte (« la tête qui tourne ») a sa conduite tout de suite (ELV-02).
+  const said = addOpen ? healthRead(note) : null;
   const saveZone = () => {
     if (!zone) return;
     const text = cleanText(note, 200);
-    const danger = text ? detectDanger(text) : null;
+    const read = healthRead(text), danger = read && read.kind === "danger" ? read : null;
     const t = Date.now();
     // Signe grave écrit dans la note (« douleur dans la poitrine quand je cours ») : alerte au coach (K1), retirable si
     // ce n'était pas un signe chez l'élève, puis l'écran d'arrêt « hors séance ».
     const token = store.update(danger ? "Zone à ménager · alerte transmise" : "Zone à ménager", x => {
       const n = E.addZone(x, { clientId: me.id, zone, note: text }, t);
-      return danger ? E.reportAlert(n, { clientId: me.id, kind: danger.kind, note: text, source: "texte" }, t) : n;
+      return danger ? E.reportAlert(n, { clientId: me.id, kind: danger.danger, note: text, source: "texte" }, t) : n;
     }, danger ? { undoable: false } : undefined);
     setAddOpen(false);
-    if (danger) { stop(/** @type {any} */ (danger.kind), "repos"); return; }
+    if (danger) { stop(danger.danger, "repos"); return; }
     if (token) toast(`Zone à ménager ajoutée${NB}: ${zoneLabel(zone).toLowerCase()}.`, { tone: "ok", undo: () => store.revert(token) });
   };
   /** @param {string} id */
@@ -192,6 +195,7 @@ export function HealthView({ base }) {
             placeholder="Par exemple : gêne en montant les escaliers." />
           <span class="hint">${coach && coachReceives(w) ? `${name} la verra avec la zone.` : coach ? `Elle reste sur ce téléphone${NB}: ${name} ne la reçoit pas d'ici.` : "Elle reste sur ce téléphone."}</span>
         </label>
+        ${mustCare(said) && said && said.kind !== "danger" && html`<div class="sa-said" role="status"><${HealthSaid} key=${said.kind} me=${me} text=${note.trim()} read=${said} /></div>`}
       </div>
     <//>
   </div>`;

@@ -16,6 +16,7 @@ import { sessionInProgress, liveWords } from "./session.js";
 import { rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, dn, kn, gap, shift, mondayDn, isNum, isKey, roundTo, dayWord, dayKeyOf, awaitingInvite, endDot } from "./util.js";
 import { seanceNom, doneOf, deNom, low, lateTxt, latesTxt } from "./words.js";
 import { arr } from "./ops.js";
+import { noCheer } from "./said.js";
 import { recordsOfDay, recordsWord } from "./records.js";
 import { alertTitle, stillTitle, betterTitle } from "./alerts.js";
 import { whyShared } from "./shared.js";
@@ -189,7 +190,7 @@ export function clientState(world, clientId, now) {
   // Bravo
   for (const date of [today, shift(today, -1)]) {
     const recs = recordsOfDay(days[date]); // même compte que la carte « Bravo » et le fil (NC-09)
-    if (recs.length) return out("ok", "Record", "trophy", `${first} a battu ${recordsWord(recs.length)} ${date === today ? "aujourd'hui" : "hier"}.`);
+    if (recs.length && !noCheer(world, c, date)) return out("ok", "Record", "trophy", `${first} a battu ${recordsWord(recs.length)} ${date === today ? "aujourd'hui" : "hier"}.`);
   }
   const td = ag.today;
   if (td.kind === "faite" && !td.abandoned) return out("ok", "Séance faite", "circle-check", `Séance faite aujourd'hui : ${td.name}.`);

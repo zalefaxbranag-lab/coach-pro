@@ -31,7 +31,7 @@ import {
 } from "./util.js";
 import { laSeance, effortWordLow, deNom } from "./words.js";
 import { arr, newId, addMessage, decisionOf, patchDecision } from "./ops.js";
-import { ALERT_LABELS, alertsOf, activeAlertsOf, alertEventText, isAlertKind, physicalAlert, withdrawable, withdrawEventText, pressedByMistake, mistakeEventText, clearanceWait } from "./alerts.js";
+import { ALERT_LABELS, BUTTON_SIGNS, alertsOf, activeAlertsOf, alertEventText, isAlertKind, physicalAlert, withdrawable, withdrawEventText, pressedByMistake, mistakeEventText, nameable, namedEventText, clearanceWait } from "./alerts.js";
 import { invitedPhone, studentAway } from "./reach.js";
 import { cents, payFor, dueCovered, paymentsOfDue, duePaid, paidAhead, dueOnArrival, nextDueAfter, dueDayOf, onDueDay, deMoisOf, onDue, shiftDues, withRests, restPayment, correctionOf, onHold, PAY_KINDS } from "./payments.js";
 import { forfaitCounted, renewPlan } from "./forfait.js";
@@ -48,6 +48,7 @@ import { closedState, followById, reopenedState } from "./follow.js";
 import { MEAL_MAX } from "../domain/plausible.js";
 import { SHARE_SCOPES, shareScope, privateCount } from "./shared.js";
 import { noteSaid } from "./care.js";
+import { signOf } from "../ai/health-read.js";
 import { pruneProposals, supersede, stillTrue } from "./proposals.js";
 
 /** @typedef {import("../lib/types.js").World} World */
@@ -895,7 +896,8 @@ export const abandonSession = cmd((w, a, now) => {
 
 /**
  * L'élève signale un signe grave (bouton « J'ai un malaise, prévenir Léa ») : `{ clientId, kind, note?, logId?, id? }`,
- * `kind` parmi `coeur | malaise | respiration | idees_noires | autre`, note de 500 caractères au plus.
+ * `kind` parmi `coeur | malaise | respiration | idees_noires | autre | signe` (`signe` : le bouton rouge, sans savoir lequel de
+ * ses trois signes, voir `nameAlert`), note de 500 caractères au plus.
  * - Range `{ id, at, kind, note?, logId? }` dans `day.alerts` du jour de l'élève.
  * - Arrête la séance ouverte (`status: "abandonnee"`, `stopReason: kind`), sans remplacement d'exercice ni douleur.
  * - Avec un coach : événement dans le fil (`ref.type: "alerte"`) ; la carte Sécurité et le statut « Sécurité » en
@@ -913,7 +915,7 @@ export const reportAlert = cmd((w, a, now) => {
   if (a.note !== undefined && a.note !== null && typeof a.note !== "string") return w;
   if (a.source !== undefined && a.source !== null && a.source !== "texte" && a.source !== "bouton") return w;
   if (a.msgId !== undefined && a.msgId !== null && typeof a.msgId !== "string") return w;
-  const note = cleanText(a.note, 500);
+  const note = cleanText(a.note, 500), kind = a.source === "texte" ? signOf(a.kind, note) : a.kind; // « mon cœur s'est emballé » : pas « une douleur à la poitrine »
   const today = todayOf(c, now);
   const days = daysOf(w, c.id);
   const open = findOpen(w, c, now); // la séance ouverte, quelle qu'elle soit : c'est elle qu'on arrête
@@ -922,18 +924,41 @@ export const reportAlert = cmd((w, a, now) => {
   const taken = (/** @type {string} */ id) => Object.values(days).some(d => alertsOf(d).some(x => x.id === id));
   const id = newId(a.id, "alert", c.id, now, taken);
   /** @type {import("../lib/types.js").Alert} */
-  const alert = { id, at: now, kind: a.kind };
+  const alert = { id, at: now, kind };
   if (note) alert.note = note;
   if (logId) alert.logId = logId;
   if (a.source === "texte" || a.source === "bouton") alert.source = a.source;
   // Le message de l'élève qui a levé l'alerte : la carte Sécurité le porte (il ne refait pas une carte « Question »).
   if (typeof a.msgId === "string" && arr(w.messages).some(m => m && m.id === a.msgId && m.clientId === c.id && m.from === "eleve")) alert.msgId = a.msgId;
   let n = setDay(w, c.id, today, d => ({ ...d, alerts: [...alertsOf(d), alert] }));
-  if (open) n = setLog(n, c.id, open.date, open.log.id, l => ({ ...l, status: "abandonnee", endedAt: Math.max(now, l.startedAt || now), stopReason: a.kind }));
+  if (open) n = setLog(n, c.id, open.date, open.log.id, l => ({ ...l, status: "abandonnee", endedAt: Math.max(now, l.startedAt || now), stopReason: kind }));
   const coach = coachName(n);
   if (!coach) return n;
-  const text = alertEventText(a.kind, !!open, coach, c.firstName || "ton élève", a.quoted === true ? "" : note, !invitedPhone(n));
-  return addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text, ref: { type: "alerte", id, label: ALERT_LABELS[a.kind] } }, now);
+  const text = alertEventText(kind, !!open, coach, c.firstName || "ton élève", a.quoted === true ? "" : note, !invitedPhone(n));
+  return addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text, ref: { type: "alerte", id, label: ALERT_LABELS[kind] } }, now);
+});
+
+/**
+ * Lequel des trois signes du bouton rouge (ELV-10) : `{ clientId, id, kind }`, `kind` parmi `malaise | coeur | respiration`, ou
+ * `signe` (« Je ne sais pas »). Demandé seulement après l'écran du 15, le jour même ou un jour suivant, et corrigeable. Ne change
+ * que les mots : l'alerte, la raison de l'arrêt de la séance et la carte du coach disent le bon signe, et le fil le précise (une
+ * seule ligne : une réponse corrigée la réécrit). Même monde : alerte retirée, levée autrement que par le bouton, ou déjà dite ainsi.
+ */
+export const nameAlert = cmd((w, a, now) => {
+  const c = clientOf(w, a.clientId);
+  if (!c || typeof a.id !== "string" || !(a.kind === "signe" || BUTTON_SIGNS.includes(a.kind))) return w;
+  const days = daysOf(w, c.id);
+  const date = Object.keys(days).find(k => alertsOf(days[k]).some(x => x.id === a.id));
+  const al = date ? alertsOf(days[date]).find(x => x.id === a.id) : null;
+  if (!date || !al || al.at > now || !nameable(al) || (al.kind === a.kind && isNum(al.namedAt))) return w;
+  let n = setDay(w, c.id, date, d => ({ ...d, alerts: alertsOf(d).map(x => (x.id === al.id ? { ...x, kind: a.kind, namedAt: now } : x)) }));
+  // La séance arrêtée par cette alerte garde la même raison (elle peut encore reprendre : « J'ai appuyé par erreur »).
+  const held = Object.keys(days).find(k => logsOf(days[k]).some(l => l.id === al.logId && l.stopReason === al.kind));
+  if (held && al.logId) n = setLog(n, c.id, held, al.logId, l => ({ ...l, stopReason: a.kind }));
+  if (!coachName(n)) return n;
+  const text = namedEventText(a.kind, c.firstName || "Ton élève"), id = `${al.id}-lequel`, label = ALERT_LABELS[/** @type {import("./alerts.js").AlertKind} */ (a.kind)];
+  if (arr(n.messages).some(m => m && m.id === id)) return { ...n, messages: arr(n.messages).map(m => (m && m.id === id ? { ...m, text, ref: { type: "alerte", id: al.id, label } } : m)) };
+  return addMessage(n, { id, clientId: c.id, from: "app", at: now, kind: "evenement", text, ref: { type: "alerte", id: al.id, label } }, now);
 });
 
 /**
@@ -3201,7 +3226,7 @@ export const COMMANDS = Object.freeze({
   approveDecision, refuseDecision, undoDecision, cardDone, cardLater, assignProgram, propagateTemplate, updateProgram,
   markPaid, addPayment, setBilling, renewForfait, addNote, removeNote, setClientStatus, updateClient, addClient, logSessionForClient,
   editPayment, removePayment, takePayment, billOver, billSession, offerSession, editNote, cardBack,
-  setCoachRules, setCoach, reportAlert, withdrawAlert, leaveCoach, broadcast, cancelNextProgram, startNextProgramNow,
+  setCoachRules, setCoach, reportAlert, withdrawAlert, nameAlert, leaveCoach, broadcast, cancelNextProgram, startNextProgramNow,
   moveSession, unmoveSession, setMax, removeSession, fixSession,
 });
 

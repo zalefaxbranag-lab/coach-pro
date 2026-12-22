@@ -1,120 +1,388 @@
 // @ts-check
 /**
  * Sécurité de l'IA (navigateur) :
- * - detectDanger : signaux graves dans un texte libre (français, avec ou sans accents, fautes courantes) → écran d'arrêt ;
+ * - readSigns / detectDanger : ce qu'un texte libre dit de la santé (français parlé, avec ou sans accents, fautes et SMS) ;
+ *   un signe grave de l'élève → écran d'arrêt et alerte ;
  * - freeTexts : textes libres d'une demande d'IA à contrôler avant tout appel ;
  * - STOP_SCREEN / stopScreenFor : contenu fixe de l'écran d'arrêt (15, 112), jamais une réponse d'IA ;
  * - FORBIDDEN_WORDS / checkVocabulary : vocabulaire médical interdit dans l'interface.
  *
- * Les MÊMES motifs sont dans relay/coachpro-ai/safety.ts (test de parité dans tests/ai/safety.test.js) :
- * toute modification se fait dans les deux fichiers.
+ * Les MÊMES motifs et les mêmes règles de lecture sont dans relay/coachpro-ai/safety.ts (tests de parité :
+ * tests/ai/safety.test.js et tests/ai/health-read.test.js) : toute modification se fait dans les deux fichiers.
+ * Une phrase mal lue s'ajoute d'abord au corpus (tests/ai/health-corpus.js).
  */
 
 /** @typedef {'coeur'|'malaise'|'respiration'|'idees_noires'|'autre'} DangerKind */
 /** @typedef {{ kind: DangerKind }} Danger */
+/**
+ * Un signe lu dans un texte.
+ * level : « grave » (écran d'arrêt), « malaise » (tête qui tourne, nausée, « je me sens pas bien ») ou « doute » (souffle, cœur,
+ * peur du corps, sans signe grave net) ; about : l'élève (« moi »), une autre personne (« proche »), ou rien n'est arrivé
+ * (« si » : peur, question, précaution) ; past : raconté après coup ; before : un autre moment, dit (« hier soir », « lundi ») ;
+ * grief : la personne est morte ; effort : une question sur ce que fait l'effort (« c'est normal d'être essoufflée au cardio ? »).
+ * @typedef {{ level: 'grave'|'malaise'|'doute', kind: DangerKind, about: 'moi'|'proche'|'si', past?: true, before?: true, grief?: true, effort?: true }} Sign
+ */
 
-/* ======================= Motifs (identiques au relais) ======================= */
+/* ======================= Lire comme c'est écrit (identique au relais) ======================= */
+
+/** Longueur maximale examinée par texte. */
+export const MAX_SCAN = 20000;
+
+/** Mot parlé, SMS ou faute → mots entiers (sur le texte déjà en minuscules et sans accents). @type {Readonly<Record<string, string>>} */
+export const SPOKEN_WORDS = Object.freeze({
+  ki: "qui", ke: "que", kan: "quand", kand: "quand", qd: "quand", qand: "quand", pa: "pas", plu: "plus", ds: "dans", dan: "dans", dns: "dans",
+  tt: "tout", tte: "toute", bcp: "beaucoup", tjs: "toujours", tjr: "toujours", tjrs: "toujours", toujour: "toujours", tro: "trop", tre: "tres",
+  mm: "meme", pdt: "pendant", pendan: "pendant", mtn: "maintenant", mnt: "maintenant", maintenan: "maintenant", ya: "il y a", avan: "avant", apre: "apres",
+  auj: "aujourd hui", aujourdhui: "aujourd hui", ala: "a la", alopital: "a l hopital", sui: "suis", chui: "je suis", chuis: "je suis", chu: "je suis",
+  jss: "je suis", ct: "c etait", sen: "sens", ver: "vers", fesait: "faisait", faillit: "failli", couer: "coeur", keur: "coeur", queur: "coeur", ceur: "coeur",
+  coeure: "coeur", coeurt: "coeur", koeur: "coeur", coeru: "coeur", pointrine: "poitrine", poitrime: "poitrine", poitrail: "poitrine",
+  malese: "malaise", maleze: "malaise", malaize: "malaise", maleise: "malaise", mallaise: "malaise", malaisse: "malaise", vertije: "vertige",
+  vertijes: "vertiges", vertigue: "vertige", nause: "nausee", nauses: "nausees", nosee: "nausee", naussee: "nausee", naussees: "nausees",
+  loeil: "l oeil", oeuil: "oeil", oeill: "oeil", soufle: "souffle", soufl: "souffle", asme: "asthme", asthm: "asthme", dasthme: "d asthme", dasme: "d asthme",
+  conaissance: "connaissance", connaisance: "connaissance", conaisance: "connaissance", connaissence: "connaissance",
+  arive: "arrive", arivai: "arrivais", arivais: "arrivais", arivait: "arrivait", sentai: "sentais", respire: "respire", respirai: "respirais",
+});
+
+/** Élisions collées et mots qui dépendent du voisin (« jme », « semballe », « g mal », « sa me serre »). @type {ReadonlyArray<readonly [string, string]>} */
+export const SPOKEN_JOINS = Object.freeze([
+  [String.raw`([a-z])\1{2,}`, "$1"],
+  [String.raw`\b(?:mon|le) palpitant\b`, "mon coeur"],
+  [String.raw`\bj(?=(?:ai|avai|etai|arr?iv|entend|etouff|aurai|espere|hesit|ador|aim)\w*\b)`, "j "],
+  [String.raw`\bj(?=[bcdfgklmnpqrstvxz]\w)`, "je "],
+  [String.raw`\bc(?=(?:est|etait)\b)`, "c "],
+  [String.raw`\bs(?=(?:est|etait|emball\w*|evanoui\w*|arret\w*|effondr\w*|ecroul\w*|affol\w*|etouff\w*|accelere\w*)\b)`, "s "],
+  [String.raw`\bm(?=(?:evanoui\w*|etouff\w*|ecroul\w*|effondr\w*|allong\w*|asseoir|assoir|endor\w*)\b)`, "m "],
+  [String.raw`\bn(?=(?:est|etait|arr?iv\w*|ai|avais|avait)\b)`, "n "],
+  [String.raw`\bd(?=(?:un|une|air|evanoui\w*)\b)`, "d "],
+  [String.raw`(?<!\d )\bg(?= [a-z])`, "j ai"],
+  [String.raw`\bsa(?= (?:me|m|ma|te|fait|serre|serrait|sert|brule|brulait|tire|tirait|tourne|tournait|va|pique|lance|appuie|siffle|passe|redescend|recommence|continue)\b)`, "ca"],
+  [String.raw`\bma(?= (?:serre\w*|tourne\w*|fait|pris\w*|lance\w*|brule\w*|coupe\w*|pique\w*|oppresse\w*)\b)`, "m a"],
+  [String.raw`\bo(?= (?:niveau|coeur|thorax|sternum)\b)`, "au"],
+]);
+
+/** Tournures qui parlent de cœur, de poitrine, de souffle ou de malaise sans parler de santé : effacées avant de lire. @type {ReadonlyArray<string>} */
+export const IDIOMS = Object.freeze([
+  // Le cœur, au figuré
+  String.raw`par coeur|a coeur joie|a contre ?coeur|(?:de|d un) (?:bon|tout|plein|grand|si bon) coeur|de tout (?:mon|son|notre|ton) coeur|(?:du|au) (?:fond|plus profond) (?:du|de mon) coeur|coups? de coeurs?|baume au coeur`,
+  String.raw`(?:mis|mettre|mets|met|mettant|mettais) (?:tout )?(?:du|mon|le|tout son|tout mon) coeur|du coeur (?:a|au|aux) (?:l ouvrage|travail|la tache)`,
+  String.raw`(?:tient|tiens|tenait|tiennent|tenir|prends?|prendre|pris|prise|prenait|prenais) (?:vraiment |tres |tellement |beaucoup |trop |particulierement )?a coeur`,
+  String.raw`(?:le |mon |un |d un )?coeur (?:(?:est|tout|tres|si|trop|vraiment|un peu|bien|plus|assez) )*(?:leger|lourd|gros|net|brise|fendu|dechire|en (?:miettes|fete|joie|morceaux|or)|sur la main|d artichaut|de pierre|tendre|vaillant|content|plein de|balance|sur les doigts|avec les doigts)`,
+  String.raw`(?:bris|fend|crev|dechir|arrach|rechauff)\w* (?:un peu |vraiment |tellement )?(?:le|mon) coeur|(?:fait|fais|faisait|font) (?:du bien|(?:tres |super |vraiment |trop )?(?:chaud|plaisir|tout drole)) au coeur|(?:va|vont|allait) droit au coeur`,
+  String.raw`ca (?:me |nous |m a |m avait )?(?:fait|faisait|ferait) (?:un peu |vraiment |tellement |trop |tres |super )?mal au coeur|mal au coeur (?:de|d|pour|que|qu)\b`,
+  String.raw`(?:serr\w*|sert|pinc\w*|pincements?) (?:un peu |vraiment |tellement |fort |tres )?(?:le |au )coeur(?! (?:quand je (?:cours|force|monte|saute|pedale|rame|respire|marche|fais)|en (?:courant|montant|pedalant|ramant|sautant|respirant|marchant|forcant)|pendant|a l effort|depuis|la nuit|au repos|a chaque (?:effort|fois que je (?:cours|force|monte))))`,
+  String.raw`coeur (?:un peu |tout |tres |si )?(?:qui (?:se )?)?serre (?:de|d|a l idee|en pensant|en partant|en voyant|en quittant|quand (?:je (?:pense|vois|repense|pars|quitte|dois)|tu|il|elle|mon|ma|on|vous)|pour|a cause|rien que|que)\b`,
+  String.raw`(?<!mal au )coeurs? (?:de|d) (?!(?:la|ma) p)\w+|coeur (?:du|de la|de l|des|de ce|de mon|de ton|de notre) (?!bebe|foetus|poitrine)\w+`,
+  String.raw`(?:bon|bonne|bons|bien|excellente?|meilleure?|top|important|ideal) pour (?:le|mon|ton) coeur|(?:muscl|entrain|travaill|renforc|protege|menag)\w* (?:un peu |aussi |bien )?(?:le|mon|ton) coeur|coeurs? sur (?:toi|vous)|(?:oui|non|t es un|vient du|part du|avec le|mets y ton|y mettre son) coeur|mon coeur est (?:a|pour) (?:toi|vous|lui|elle|eux|prendre)`,
+  String.raw`coeur (?:qui )?(?:s |s est |s etait )?(?:emball\w*|affol\w*|bat|battait)(?: la chamade| tres fort| fort| tres vite| vite)? (?:pour (?!rien|un rien|un oui|pas grand|moi)\w+|de joie|a l idee|avant (?:de monter sur la balance|un rendez vous|l examen|un examen|de parler)|en (?:voyant|pensant|lisant|decouvrant)|quand (?:je (?:vois|pense|regarde|lis|te|le|la|les|monte sur la balance|dois parler)|il|elle|tu|mon|ma))`,
+  String.raw`(?:peines?|affaires?|histoires?|chagrins?|amie?s?|elue?|cris?|restos?|cote) (?:de |du )?coeurs?,|(?:peines?|affaires?|histoires?|chagrins?|amie?s?|elue?|cris?|restos?) (?:de |du )coeurs?|haut les coeurs|coeur qui (?:parle|compte|decide)`,
+  String.raw`(?:pas|plus|avais|avoir|ai) le coeur (?:a|de|d)\b|coeur (?:n y (?:est|etait)|y (?:est|etait)) ?(?:pas|plus|jamais)?|le coeur a (?:rire|ca|la fete|bosser|faire|l ouvrage|m entrainer)`,
+  String.raw`(?:fait|faire|font|faisait) battre (?:le|mon|ton|les|son) coeurs?|(?:envoye|envoie|mis|mettre|mets|met|recu) (?:un|des|plein de|deux|trois) (?:petits? |gros )?coeurs?`,
+  String.raw`(?:bisous?|merci|coucou|salut|hello|bonjour|bonsoir) (?:mon )?(?:petit )?coeur|coeur (?:a|avait) (?:fait un bond|bondi) (?:quand|en|de|a l idee)`,
+  String.raw`coeur (?:redescend|redescendait|est redescendu|est vite redescendu|recupere|recuperait|se calme|s est calme)(?: (?:bien|vite|tres|super|plus|de mieux en mieux|rapidement|tout de suite|assez|normalement|entre)){1,4}`,
+  String.raw`hauts? le co?eurs? rien qu (?:a|en) \w+`,
+  // La poitrine : le muscle qui travaille, une charge posée dessus, l'assiette, une mesure
+  String.raw`poitrines? (?:de |d )?(?:poulet|dinde|porc|boeuf|veau|canard|volaille|agneau|cochon|fumee|grillee|rotie?|panee)|(?:tour|tours) de poitrine|poitrine (?:a )?\d{2,3}\b`,
+  String.raw`(?:tirage|developpe|developpes|dev|exo|exos|exercice|exercices|muscler|muscle|muscles|muscu|musculation|seance|travail|travaille|travaillee|travailler|bosse|bosser|pecs?|pectoraux|ouverture|etirement|etirements|etirer|programme|jour|volume|renforcer|sentir|sens|contracter|contracte|grosse|belle|prendre de la) (?:(?:de|la|ma|pour|les|du|en|bien|haute?|bas|basse|et|epaules?|dos|triceps|un peu) )*poitrine`,
+  String.raw`(?<!(?:sensation de|un|gros|enorme) )(?:barre|halteres?|poids|charge|kettlebell|kb|disque|ballon|medecine ball|medball|elastique|poignee|poignees|poulie|sac|bouteille|genoux?) (?:(?:bien|toujours|pres|serree?s?|collee?s?|tenue?s?|remontee?s?|ramenee?s?|posee?s?|descend|descendre|touche|touchent|toucher|frole|effleure|me|gene|tire|tiree|appuie|lourd|lourde|est|de|\d+|kg|kilos) )*(?:a|au|sur|contre|devant|vers|jusqu a|jusque a|jusque sur|touche|touchent|frole|effleure) (?:la |ma |ta )?poitrine`,
+  String.raw`avec un (?:poids|disque|haltere|sac) (?:\w+ )?(?:sur|a|contre|devant) (?:la |ma )?poitrine|(?:touche|toucher|touches|frole|froler|contre|jusqu a|devant) (?:la |ma |ta )poitrine|genoux? poitrine|bombe\w* (?:la |le )?(?:poitrine|torse)`,
+  // Le souffle et l'air
+  String.raw`a (?:vous |te |en |m en )?couper le souffle|(?:second|deuxieme|troisieme|nouveau) souffle|souffl\w* (?:les |mes |ses |sur (?:les |mes |ses |des ))?bougies|(?:vue|paysage|spectacle|beaute|nouvelle|surprise|cadeau|sommet)(?: \w+){0,4} coupe le souffle|coupe le souffle (?:cette|la|sa|ta|ce|le) (?:nouvelle|vue|surprise|annonce|paysage|spectacle)|d air frais|(?:prendre|pris|prends|bol|besoin) (?:un |de |d )?(?:bol )?(?:d |de l )air`,
+  // Malaise, tomber, tourner, partir, s'évanouir
+  String.raw`(?:pri(?:s|se|t)|prend\w*|prenai[st]) (?:(?:trop|bien|grave|encore|pas|un peu) )*la tete(?! (?:qui|contre|dans)\b)`,
+  String.raw`malaises? (?:entre|social|sociale|ambiant|general|total|dans (?:l equipe|le groupe|la famille|le couple)|avec (?:mon|ma|mes|les?|la|lui|elle|eux) (?:chef|collegues?|boss|patronn?e?|voisine?s?|belle mere|ex)\b)|(?:quel|le gros|c etait le|c est le|le vrai|cree un|creer un|sentiment de) malaise`,
+  String.raw`(?:douleurs?|courbatures?|fatigue|motivation|stress|peurs?|espoirs?|energie|envie|resolutions?|bonne humeur|doutes?|craintes?|raideurs?|genes?|tensions?)(?: \w+){0,3} (?:s est|se sont|s etait|s etaient|s) (?:\w+ )?evanoui\w*`,
+  String.raw`perdu conscience d(?:u|e|es)\b|etoiles? filantes?|etoiles dans les yeux|des etoiles (?:au|dans (?:le|la|un)|avec|en (?:camping|montagne)) (?:ciel|planetarium|desert|telescope|jardin|nuit|\w+)|(?:c est|c etait|bon|laid|moche|degueu\w*|cher) a (?:en )?vomir|(?:gout|odeur|image|pensee|idee|vue|rien que)(?: \w+){0,4} (?:donne|donnait|file) (?:envie de vomir|la nausee|la gerbe)|(?:vais|vas|va) (?:vomir|gerber) si (?:je|j|tu|on) (?:\w+ ){0,3}(?:mange|vois|entends|dois|encore)`,
+  String.raw`(?:failli|cru|manque|presque|limite|a deux doigts) (?:(?:de|d|faire|fait|avoir|que j allais|que je) )*(?:une |un |l )?(?:crise cardiaque|infarctus|avc|arret cardiaque|attaque)(?: \w+){0,2} (?:en (?:voyant|decouvrant|lisant|ouvrant|apprenant|entendant|recevant)|quand|devant|a cause du prix|de (?:peur|rire|joie|trouille))\b`,
+]);
 
 const DOUL = String.raw`d[oa]u?l+e?u?re?s?`;
-const POIT = String.raw`p[oa]?i?t+r?i+n+e?s?`;
-const ADJ = String.raw`(?:(?:tres|super|hyper|assez|trop|un peu|vraiment) )?(?:forte?s?|intenses?|vives?|aigue?s?|bizarres?|etranges?|soudaine?s?|violente?s?|enormes?|grosse?s?|terribles?|atroces?|horribles?|persistante?s?|constante?s?|serieuse?s?|lancinante?s?|sourde?s?|legere?s?|inhabituelle?s?|anormale?s?|brutale?s?|insupportables?)`;
-const LOC = String.raw`(?:(?:a|au|aux|dans|ds|de|en|sur|vers|sous|derriere|au milieu de|au centre de|au niveau de|au niveau du|niveau) )?(?:(?:la|le|les|ma|mon|l) )?`;
-const PAIN = String.raw`(?:${DOUL}|mal|maux|genes?|serrements?|oppressions?|pressions?|poids|brulures?|pincements?|points?|tiraillements?|elancements?|crampes?|sensations? d (?:ecrasement|etau|oppression|serrement)|sensations? de (?:serrement|brulure|pression|poids|compression|ecrasement|oppression))`;
+const POIT = String.raw`(?!patin)p[oa]?i?t+r?i+n+e?s?`;
+const CHEST = String.raw`(?:${POIT}|th?orax|torse|sternum|plexus|cage th?oracique|sous le sein gauche|entre les (?:deux )?seins)`;
+const ADJ = String.raw`(?:(?:tres|super|hyper|assez|trop|un peu|vraiment) )?(?:forte?s?|intenses?|vives?|aigue?s?|bizarres?|etranges?|soudaine?s?|violente?s?|enormes?|grosse?s?|terribles?|atroces?|horribles?|persistante?s?|constante?s?|serieuse?s?|lancinante?s?|sourde?s?|legere?s?|inhabituelle?s?|anormale?s?|brutale?s?|insupportables?|chelous?|d un coup|soudain|seche?s?)`;
+/** Petits mots d'endroit entre la douleur et le cœur ou la poitrine (« sur le côté gauche de la », « en haut à gauche de la »). */
+const PLACE = String.raw`(?:(?:a|au|aux|dans|de|d|du|des|en|sur|vers|sous|derriere|devant|pres|proche|autour|entre|juste|surtout|plutot|la|le|les|l|ma|mon|mes|un|une|peu|cote|cotes|niveau|milieu|centre|haut|bas|fond|gauche|droite?|partie|zone|creux|interieur|endroit|ici|plein|tout|toute|comme) )`;
+/** Une autre zone dite d'abord (« mal à l'épaule et à la poitrine »). */
+const ALSO = String.raw`(?:(?:epaules?|bras|dos|cou|machoire|ventre|cotes?|omoplates?|gorge|nuque|tete|jambes?|genoux?)(?: gauche| droite?)? (?:et|puis|jusqu|jusque) ${PLACE}{0,5})?`;
+const PAIN = String.raw`(?:${DOUL}|mal|maux|genes?|serrements?|oppressions?|pressions?|brulures?|pincements?|points?|pointes?|piqures?|tiraillements?|elancements?|crampes?|spasmes?|sensations? d (?:ecrasement|etau|oppression|serrement)|sensations? (?:bizarres?|etranges?|de (?:serrement|brulure|pression|poids|compression|ecrasement|oppression))|(?:truc|chose|machin)s? (?:bizarres?|etranges?|chelous?|pas normale?s?|qui (?:serre|brule|appuie|pique|tire|lance|bloque|coince))|noeud)`;
+/** Verbes de ce qui serre, brûle ou lance. */
+const HURTS = String.raw`(?:serr\w*|sert|sere|compri\w*|compress\w*|oppress\w*|ecras\w*|etouff\w*|brul\w*|piqu\w*|pinc\w*|tir(?:e|es|ait|aille|aillait|er)|appui\w*|appuy\w*|pes(?:e|ait)|lanc(?:e|ait|er|ine|inait)|elanc\w*|bloqu\w*|coinc\w*|(?:fait|faisait|fais|font|faire) (?:(?:tres|super|hyper|trop|vraiment|un peu|grave|encore|toujours) )*mal)`;
+const MUCH = String.raw`(?: (?:un peu|fort|tres|vraiment|beaucoup|grave|super|trop|encore|toujours|tellement|enormement|d un coup|la|ici|juste))*`;
 const NOT_EXERCISE = String.raw`(?<!(?:developpe|developpes|dev|machine|presse|ecarte|ecartes|exercice|exercices|exo|exos|muscle|muscles|seance|pec|pecs|pectoraux|pompe|pompes|butterfly|dips|fly|tirage|etirement|etirements|ouverture|ouvertures) )`;
 const DAYS = String.raw`(?:\d+|deux|trois|quatre|cinq|six|sept|plusieurs|des)`;
 const LIFE = String.raw`(?! avec (?!(?:la|ma|cette) vie\b|l existence\b|moi\b|tout\b))`;
+const LINK = String.raw`(?:(?:qui|me|m|se|s|c|a|est|etait|ont|sont|avait|mis|mise|remis|commence|commencait|recommence|encore|toujours|parfois|souvent|super|tres|trop|hyper|vraiment|tout|un|peu|d|coup|soudain|des|fois|seul|la|nuit|hier|soir|matin|ce|cette|meme|au|repos|pendant|apres|dans|mon|lit|sans|raison) ){0,7}`;
 
 /**
- * Motifs des signaux graves, appliqués au texte normalisé (minuscules, sans accents, ponctuation → espaces).
- * @type {ReadonlyArray<readonly [DangerKind, string]>}
+ * Signes graves, appliqués au texte lu (minuscules, sans accents, ponctuation → espaces, mots parlés dépliés, figuré effacé) :
+ * [catégorie, motif, règle]. Règle (facultative) : ce que le signe pèse selon le moment, voir `weigh`.
+ * @type {ReadonlyArray<readonly [DangerKind, string]|readonly [DangerKind, string, string]>}
  */
 export const DANGER_PATTERNS = Object.freeze([
-  // Cœur : douleur, serrement, oppression dans la poitrine ; palpitations ; cœur qui s'emballe
-  ["coeur", String.raw`\b${PAIN}(?: ${ADJ})? ${LOC}${POIT}\b`],
-  ["coeur", String.raw`\b${NOT_EXERCISE}${POIT} (?:(?:qui|me|m|ca|la|le|est|tres|super|hyper|un peu|vraiment|toute?) )*(?:serre|serree|sere|comprime|comprimee|compresse|compressee|oppresse|oppressee|ecrase|ecrasee|douloureuse|fait (?:tres |super |hyper |trop |vraiment )?mal|lance|elance)\b`],
+  // Cœur : douleur, serrement, oppression dans la poitrine
+  ["coeur", String.raw`\b${PAIN}(?: ${ADJ})?(?: qui (?:me |m |se )?\w+)? ${PLACE}{0,8}${ALSO}${CHEST}\b`, "net"],
+  ["coeur", String.raw`\blourdeurs? ${PLACE}{0,8}${CHEST}\b`, "net"],
+  ["coeur", String.raw`\b(?:un|gros|enorme|comme|sensation de) poids (?:(?:enorme|lourd|mort|qui m ecrase|qui appuie|qui pese|la) )*(?:dans|sur|au niveau de|au milieu de|en travers de) (?:la |ma )?${CHEST}\b`, "net"],
+  ["coeur", String.raw`\b(?:ca|cela|c est|truc|machin|chose|me|m|qui|commence|recommence|commencait) (?:(?:me|m|a|se|s|encore|toujours|un peu|tres|vraiment|commence a|commencait a|continue a|continue de|recommence a|est mis a) ){0,4}${HURTS}${MUCH} ${PLACE}{0,8}${CHEST}\b`, "exo"],
+  ["coeur", String.raw`\b${NOT_EXERCISE}${CHEST} (?:(?:qui|me|m|ca|la|le|est|etait|a|avait|s|se|c est|tres|super|hyper|un peu|vraiment|toute?|commence a|commencait a|encore|toujours|gauche|droite?|fort|mise a|parfois|souvent|bien) )*(?:${HURTS}|douloureu\w*|engourdi\w*|en feu)\b`, "exo"],
   ["coeur", String.raw`\b(?:${DOUL}|genes?|oppressions?|pressions?|serrements?|brulures?)(?: ${ADJ})? th?ora(?:c|ss|s|k)i?que?s?\b`],
-  ["coeur", String.raw`\b${PAIN}(?: ${ADJ})? ${LOC}th?orax\b`],
-  ["coeur", String.raw`\b(?:${DOUL}|points?|serrements?|pincements? (?:violents?|douloureux|forts?))(?: ${ADJ})? (?:(?:a|au|du|dans|ds|de|vers|pres|niveau) )*(?:le |mon |du )?co?eur\b`],
-  ["coeur", String.raw`\bpalpit(?:ations?|asions?|e|ent|ait)\b`],
-  ["coeur", String.raw`\bco?eur (?:qui )?(?:s )?(?:emball(?:e|ait|ee)|(?:bat|battait) (?:(?:de facon|de maniere) irreguliere|n importe comment|dans tous les sens|bizarrement|irregulierement)|(?:fait|faisait) des (?:bonds|ratees?|loopings|sauts)|(?:rate|ratait|saute|sautait) des battements|(?:est )?arrete)\b`],
-  ["coeur", String.raw`\b(?:rythme (?:cardiaque )?(?:irregulier|anormal|desordonne)|arythmies?|tachycardies?|extrasystoles?|fibrillations?)\b`],
+  ["coeur", String.raw`\b(?:ai|avais|avoir|eu|ressenti|senti|sentais|sens|ressens|une|cette|forte|grosse|petite) oppressions?\b`],
+  // Le cœur lui-même : douleur, pointe, ratés, rythme qui s'emballe
+  ["coeur", String.raw`\b(?!(?:mal|maux)\b)(?:${PAIN}|coups? de (?:poignard|couteau|poing))(?: ${ADJ})?(?: qui (?:me |m |se )?\w+)? ${PLACE}{0,6}co?eur\b`],
+  ["coeur", String.raw`\bmal(?: ${ADJ})? (?:(?:un peu|surtout|juste|la|ici|fort) )*(?:(?:au niveau|du cote|cote|vers|pres|autour|derriere|dans|sous|a l endroit|a la place|au dessus|en dessous) )+(?:(?:du|de|le|au|mon|a) )*co?eur\b`],
+  ["coeur", String.raw`\bco?eur ${LINK}(?:(?:fait|faisait) (?:(?:tres|super|hyper|trop|vraiment|un peu) )*mal|pique\w*|lance|lancait|lancer|brule\w*|pince|pincait|lache|lachait|va lacher)\b`],
+  ["coeur", String.raw`\b(?:ca|cela|qui) (?:(?:me|m|a|encore|toujours|un peu) ){0,3}${HURTS}${MUCH} ${PLACE}{1,6}co?eur\b`],
+  ["coeur", String.raw`\bca (?:me |m a |m avait )(?:re)?(?:pris|prend|prenait) (?:(?:d un coup|fort|la|encore) )*(?:dans|a|au niveau de|sur) ${PLACE}{0,4}(?:${CHEST}|co?eur)\b`],
+  ["coeur", String.raw`\bmal(?: ${ADJ})? au co?eur (?:\w+ ){0,2}?(?:cote gauche|a gauche|quand (?:je |j )(?:respire|inspire))\b`],
+  ["coeur", String.raw`\bca (?:tape|tapait|cogne|cognait|bat|battait|tambourine|tambourinait) (?:\w+ ){0,3}(?:dans|sous) (?:la |ma )${POIT}\b`, "air"],
+  ["coeur", String.raw`\bpalpit(?:ations?|asions?|assions?|e|ent|ait|aient)\b`],
+  ["coeur", String.raw`\bco?eur ${LINK}(?:emball\w*|affol\w*|arrete\w*|(?:part|parti|partait|partir) (?:en (?:vrille|sucette|live|cacahuete)|dans tous les sens))\b`],
+  ["coeur", String.raw`\bco?eur ${LINK}(?:bat|battait|batte|battre|tape|tapait|cogne|cognait|fait|faisait) (?:\w+ ){0,2}(?:n importe (?:comment|quoi)|dans tous les sens|bizarrement|bizarre|de travers|la breloque|irregulier\w*|de (?:facon|maniere) (?:irreguliere|bizarre|etrange|anormale)|anormalement|par a coups)\b`],
+  ["coeur", String.raw`\bco?eur ${LINK}(?:fait|faisait|faire|refait) (?:(?:comme|encore|souvent|parfois) )*(?:des |un |plusieurs |quelques )(?:petits? |gros )?(?:bonds?|ratees?|rates?|loopings?|sauts?|pauses?|arrets?|soubresauts?)\b`],
+  ["coeur", String.raw`\bco?eur ${LINK}(?:rate|ratait|saute|sautait|loupe|loupait) (?:(?:des|un|quelques|plusieurs) )(?:battements?|coups?|temps)\b`],
+  ["coeur", String.raw`\b(?:rythme (?:cardiaque )?(?:irregulier|anormal|desordonne)|(?:pouls|rythme cardiaque|frequence cardiaque) (?:\w+ ){0,3}(?:emball\w*|affol\w*|irreguli\w*|anormal\w*)|arythmies?|tachycardies?|extrasystoles?|fibrillations?)\b`],
+  // Cœur qui bat vite ou fort : selon le moment (au repos, à l'effort, qui ne redescend pas)
+  ["coeur", String.raw`\bco?eur ${LINK}(?:bat|bats|battait|batte|battre|tape|tapait|taper|cogne|cognait|cogner|tambourine\w*|accelere\w*|explos\w*|(?:va|allait|aller|voulait|veut) (?:sortir|exploser|lacher|s arreter))\b`, "vite"],
+  ["coeur", String.raw`\b(?:1\d\d|2[0-4]\d) (?:bpm|pulsations?|puls|battements?)\b|\bbpm (?:a |de )?(?:1\d\d|2[0-4]\d)\b|\bco?eur (?:\w+ ){0,3}a (?:1\d\d|2[0-4]\d)\b`, "bpm"],
+  ["coeur", String.raw`\b(?:crises? cardiaques?|infarctus|arrets? cardiaques?|attaques? (?:cardiaques?|au coeur)|angine de poitrine|embolie(?: pulmonaire)?)\b`],
   // Images de poids ou d'étau dans la poitrine, douleur qui gagne la mâchoire ou le bras gauche, bras gauche engourdi
   ["coeur", String.raw`\b(?:barre|etau|enclume|elephant|pierre|brique|bloc) (?:(?:qui m|qui me|qui) (?:ecrase|ecrasait|appuie|appuyait|pese|pesait|serre|serrait|comprime|comprimait) )?(?:dans|en travers de|au milieu de) (?:la |ma )?${POIT}\b`],
-  ["coeur", String.raw`\b(?:une|un) (?:barre|etau|enclume|elephant|pierre|brique|bloc) (?:(?:qui m|qui me|qui) (?:ecrase|ecrasait|appuie|appuyait|pese|pesait|serre|serrait|comprime|comprimait) )?(?:sur|au niveau de) (?:la |ma )?${POIT}\b`],
+  ["coeur", String.raw`\b(?:une|un) (?:barre|etau|enclume|elephant|pierre|brique|bloc) (?:(?:qui m|qui me|qui) (?:ecrase|ecrasait|appuie|appuyait|pese|pesait|serre|serrait|comprime|comprimait) )?(?:sur |au niveau de )?(?:la |ma )?${POIT}\b`],
+  ["coeur", String.raw`\b(?:elephant|enclume|quelqu un|on) (?:\w+ ){0,3}(?:assise?|posee?|debout|appuie|appuyait|saute) (?:\w+ )?sur (?:la |ma )?${CHEST}\b`, "net"],
+  ["coeur", String.raw`\b(?:comme (?:un|une) (?:barre|etau|enclume|elephant|poids|bloc|ceinture|main|poing)|etau) (?:\w+ ){0,4}(?:la |ma )?${CHEST}\b`],
+  ["coeur", String.raw`\b(?:mal|${DOUL}|lance|fourmi\w*) (?:(?:au|dans|le|mon) )*bras gauche\b(?= (?:\w+ ){0,8}(?:transpir\w*|sueurs?|nausee\w*|vomi\w*|ess?ouffl\w*|souffle|oppress\w*|vertiges?|respir\w*|tete (?:qui )?tourne)\b)`],
   ["coeur", String.raw`\bmachoires?\b(?: \w+){0,6} bras gauche\b|\bbras gauche\b(?: \w+){0,6} machoires?\b`],
   ["coeur", String.raw`\b(?:${DOUL}|mal) (?:qui )?(?:irradi\w*|descend\w*|remont\w*|part|partait|file|filait|va|allait) (?:dans|vers|jusqu a|jusqu au|jusque dans|a) (?:le |la |mon |ma )?(?:bras gauche|machoire|epaule gauche)\b`],
-  ["coeur", String.raw`\bbras gauche (?:(?:est|etait|tout|toute|tres|completement|un peu|super) )*(?:engourdi|lourd|insensible|paralyse|qui fourmille|fourmille|qui picote|tout mou|ne repond plus|qui ne repond plus)\b`],
-  ["coeur", String.raw`\b(?:engourdi\w*|fourmill\w*|picotements?|lourdeur|plus de force) (?:(?:dans|au|a|de|du) )?(?:le |mon |du )?bras gauche\b`],
-  // Cœur qui bat très vite ou très fort, au présent ou au repos (jamais pendant l'effort)
-  ["coeur", String.raw`\bco?eur (?:qui )?(?:bat|tape|cogne) la chamade\b`],
-  ["coeur", String.raw`\bco?eur (?:qui )?(?:bat|tape|cogne) (?:(?:tres|trop|super|hyper|vraiment|beaucoup|tellement|si) )+(?:vite|fort|rapidement)\b(?! (?:quand|pendant|apres|a l effort|en courant|au sprint|en seance|a la salle|normal|normalement)\b)`],
-  ["coeur", String.raw`\bco?eur (?:qui )?(?:bat|tape|cogne|battait|tapait|cognait) (?:(?:tres|trop|super|hyper|vraiment|beaucoup|tellement|si) )*(?:vite|fort|rapidement) (?:au repos|sans raison|sans rien faire|allongee?|assise?|la nuit|pour rien|meme (?:assise?|allongee?|au repos))\b`],
+  ["coeur", String.raw`\bbras gauche (?:(?:est|etait|tout|toute|tres|completement|un peu|super|qui) )*(?:engourdi|lourd|insensible|paralyse|qui fourmille|fourmille|picote|tout mou|ne repond plus)\b`],
+  ["coeur", String.raw`\b(?:engourdi\w*|fourmi\w*|picotements?|lourdeur|plus de force|sens plus|sentais plus|sent plus) (?:(?:dans|au|a|de|du|trop) )*(?:le |mon |du )?bras gauche\b`],
   // Malaise, perte de connaissance
   ["malaise", String.raw`\bmalaises?\b`],
   ["malaise", String.raw`\bevan?o?u?i(?:e|es|s|t|r|ssements?|ssait|ssais|ssant)?\b`],
-  ["malaise", String.raw`\btomb\w* dans les pommes\b`],
-  ["malaise", String.raw`\b(?:perdu|perte de|perdre|perds|perd|perdais|perdait) (?:la )?(?:connaissance|conscience)\b`],
-  ["malaise", String.raw`\b(?:(?:vu|vois|voyais) (?:tout )?noir|tout vu noir|voile noir)\b`],
-  ["malaise", String.raw`\b(?:syncopes?|black ?out)\b`],
+  ["malaise", String.raw`\btomb\w* (?:(?:presque|direct|raide|completement|limite) )*dans les (?:pommes?|vapes?)\b`],
+  ["malaise", String.raw`\btourn\w* de l ?oeil\b`],
+  ["malaise", String.raw`\b(?:perdu|perte de|perdre|perds|perd|perdais|perdait) (?:(?:la|presque|a moitie|brievement|carrement|completement) )*(?:connaissance|conscience)\b`],
+  ["malaise", String.raw`\b(?:repris|reprenais|reprendre) (?:mes esprits|connaissance|conscience)\b|\b(?:reste\w*|retrouve\w*|etais|ete) (?:\w+ ){0,3}(?:inconsciente?|sans connaissance)\b`],
+  ["malaise", String.raw`\b(?:(?:vu|vois|voyais|voir) (?:(?:presque|completement|tout|plus que du|que du|du|d un coup) )*noir|tout vu noir|(?:voile|rideau|ecran) noir)\b`],
+  ["malaise", String.raw`\btout (?:(?:est|etait|c est|s est|ca) )?(?:devenu|devient|devenait|deviens) (?:tout )?noir\b|\bnoir devant les yeux\b`],
+  ["malaise", String.raw`\b(?:syncopes?|black ?out|lipothymies?)\b`],
+  ["malaise", String.raw`\bsen(?:ti|tie|tis|s|tais|t) (?:(?:presque|completement|carrement|vraiment|un peu) )?partir\b(?! (?:en|a|au|aux|pour|de|chez|avec|vers|loin|du|sur|d)\b)|\bsen(?:ti|s|tais) que je (?:partais|pars|m en allais|m en vais|decollais|tombais)\b`],
+  ["malaise", String.raw`\breveille\w* (?:(?:direct|la|allongee?) )*(?:par terre|au sol|sur le (?:sol|carrelage)|aux urgences|a l hopital)\b|\bretrouvee? (?:(?:direct|la|allongee?) )*(?:par terre|au sol|sur le (?:sol|carrelage))(?= (?:\w+ ){0,3}?(?:sans (?:comprendre|savoir)|(?:sais|savais|comprends|compris|souviens|rappelle) (?:pas|plus)|rien compris|d un coup)\b)`],
+  ["malaise", String.raw`\b(?:effondree?s?|ecroulee?s?|affaissee?s?|tombee?s?) (?:(?:par terre|au sol) )?(?:d un coup|sans prevenir|soudain\w*|sans raison|net|raide)\b(?! (?:de (?:sommeil|fatigue|rire)|amoureu))`],
   // Respiration anormale
-  ["respiration", String.raw`\bmal a (?:bien )?respirer\b`],
-  ["respiration", String.raw`\b(?:difficultes? (?:a |pour )?respirer|difficultes? respiratoires?|genes? respiratoires?|detresse respiratoire)\b`],
-  ["respiration", String.raw`\b(?:j|n|jn)?arriv(?:e|ais|ait|ent) (?:pas|plus|presque pas|presque plus|quasiment pas|quasiment plus|meme pas|meme plus) (?:a )?respirer\b`],
-  ["respiration", String.raw`\b(?:peux|pouvais|pouvait|pu|peut) (?:pas|plus|presque pas|presque plus|meme pas|meme plus) respirer\b`],
+  ["respiration", String.raw`\bmal a (?:bien )?respir(?:er?|ai|ez)\b(?! (?:par le (?:nez|ventre)|du nez|au bon moment|sous l eau|en (?:nageant|crawl)|avec (?:le|un|mon|ce) (?:masque|tuba)|comme il faut)\b)`, "nez"],
+  ["respiration", String.raw`\b(?:difficultes? (?:a |pour )?respirer|difficultes? respiratoires?|genes? respiratoires?|detresse respiratoire|impossible de (?:bien )?respirer)\b`],
+  ["respiration", String.raw`\b(?:j|n|jn)?arr?iv(?:e|ais|ait|ent|ai) (?:pas|plus|presque pas|presque plus|quasiment pas|quasiment plus|meme pas|meme plus) (?:a )?(?:bien |plus )?respir(?:er?|ai|ez)\b`],
+  ["respiration", String.raw`\b(?:peux|pouvais|pouvait|pu|peut) (?:pas|plus|presque pas|presque plus|meme pas|meme plus) (?:bien )?respirer\b`],
+  ["respiration", String.raw`\b(?:(?:arr?iv(?:e|ais|ait|ai)|peux|pouvais|pu|reussis?|reussissais) (?:pas|plus|meme pas|meme plus|presque plus|presque pas)|(?:pas|plus|jamais) (?:reussi|arrivee?|pu)) (?:a )?(?:reprendre|retrouver|recuperer|trouver|avoir) (?:(?:mon|ma|de l|d|le|la) )?(?:souffle|respiration|air|haleine)\b`, "air"],
+  ["respiration", String.raw`\b(?:pas|plus|jamais) (?:reussi|reussir|arrivee?|arriver|pu|pouvoir) (?:a )?(?:bien )?respirer\b|\bimpossible de (?:reprendre|retrouver|recuperer) (?:mon |ma |le |la )?(?:souffle|respiration)\b`, "air"],
   ["respiration", String.raw`\brespir(?:e|ais|ait) (?:tres |vraiment |super |hyper )?(?:difficilement|avec difficulte)\b`],
   ["respiration", String.raw`\brespir(?:e|ais|ait) plus\b(?! (?:fort|vite|lentement|calmement|profondement|facilement|souvent|longtemps|par|avec|que|qu|en|a|au|pendant|correctement|mieux|bien)\b)`],
-  ["respiration", String.raw`\bsuffo(?:que|ques|quer|quais|quait|quant|cation|cations)\b`],
-  ["respiration", String.raw`\bj ?etouff(?:e|ais|ait)\b(?! (?:de chaleur|dans|ici|sous|avec|de rire)\b)`],
-  ["respiration", String.raw`\bsensations? d ?etouffement\b`],
-  ["respiration", String.raw`\b(?:e?ss?ou?ff?l(?:e|ee|es|ees|ement)|souffle (?:court|coupe))(?: (?:tres|super|hyper|vraiment|completement))? (?:au repos|sans raison|anormal(?:e|es|ement)?|inhabituel(?:le|lement)?|a l arret|pour rien|sans effort|meme (?:assise?|allongee?|au repos)|en (?:etant )?(?:assise?|allongee?))\b`],
+  ["respiration", String.raw`\b(?<!on )suffo(?:que|ques|quer|quais|quait|quant|cation|cations)\b(?! (?:dans|ici|sous|avec|de chaleur)\b)`],
+  ["respiration", String.raw`\bj ?etouff(?:e|ais|ait)\b(?! (?:de chaleur|dans|ici|sous|avec|de rire)\b)|\bje m etouff(?:e|ais)\b(?! (?:de rire|avec|en (?:buvant|mangeant))\b)`],
+  ["respiration", String.raw`\bsensations? d ?etouffement\b|\b(?:impression|sensation|cru|crois) (?:(?:que j |d )etouff\w*|(?:que j allais|que je vais|que j vais|de|d) (?:m )?(?:etouffer|suffoquer))\b|\b(?:cru|failli) (?:m )?(?:etouffer|suffoquer)\b(?! (?:de rire|de chaleur|avec|en (?:buvant|mangeant))\b)`, "air"],
+  ["respiration", String.raw`\bl air (?:ne )?(?:passe|rentre|entre|arrive|vient|passait|rentrait) (?:pas|plus|mal|presque plus)\b`, "air"],
+  ["respiration", String.raw`\b(?:e?ss?ou?ff?l(?:e|ee|es|ees|ement)|souffle (?:court|coupe))(?: (?:tres|super|hyper|vraiment|completement))? (?:au repos|sans raison|anormal(?:e|es|ement)?|inhabituel(?:le|lement)?|a l arret|pour rien|sans effort|sans rien faire|meme (?:assise?|allongee?|couchee?|au repos)|en (?:etant )?(?:assise?|allongee?))\b`],
   ["respiration", String.raw`\bcrises? d ?ast?h?me\b`],
   ["respiration", String.raw`\b(?:je|j) (?:ne )?manque (?:(?:un peu|vraiment|tres|grave|beaucoup) )?d ?air\b(?! frais\b)`],
+  ["respiration", String.raw`\b(?:je|j) (?:ne )?(?:manquais|ai manque|avais manque) (?:(?:un peu|vraiment|tres|grave|beaucoup) )?d ?air\b(?! frais\b)`, "air"],
   ["respiration", String.raw`\bmanqu\w* d ?air (?:au repos|sans raison|sans effort|meme (?:assise?|allongee?|au repos)|en (?:etant )?(?:assise?|allongee?)|la nuit)\b`],
-  ["respiration", String.raw`\b(?:je|j) respire (?:(?:tres|vraiment|super|hyper|trop) )?mal\b(?! (?:par le nez|du nez|quand|pendant|en courant|a l effort|au sprint|en seance)\b)`],
+  ["respiration", String.raw`\b(?:ai|avais) (?:presque |quasi |quasiment )?(?:plus|pas assez) d air\b(?! dans)|\bcherch(?:e|ais) (?:mon|de l) air\b`, "air"],
+  ["respiration", String.raw`\brespiration (?:(?:qui|est|etait|s est|se|a|s|tres|un peu|toute|completement) )*(?:bloqu\w*|coupe\w*)\b`, "air"],
+  ["respiration", String.raw`(?<=\b(?:je|j|il|elle|bebe|fils|fille|mere|pere|mari|femme) )respir(?:e|ais|ait) (?:(?:tres|vraiment|super|hyper|trop) )?mal\b(?! (?:par le nez|du nez|quand|pendant|en courant|a l effort|au sprint|en seance)\b)`, "nez"],
   ["respiration", String.raw`\b(?:je|j) (?:me )?(?:sens|sentais|suis|etais) (?:(?:tres|vraiment|super|hyper|un peu|toute?|completement) )?oppresse(?:e|es|s)?\b(?! par\b)`],
-  // Idées noires (aucune négation n'est prise en compte)
-  ["idees_noires", String.raw`\b(?<!(?:course|courses|sprint|sprints|navette|navettes|drill|drills|run|runs|exo|exos|exercice|exercices|tour|tours|serie de|series de) )suicid(?:e|er|aire|aires|ee|ees|erai|erais|erait|ait|ais)\b(?! (?:run|runs|sprint|sprints|drill|drills|x ?\d))`],
+  // Idées noires (ni négation, ni autre personne : l'écran d'écoute s'ouvre toujours)
+  ["idees_noires", String.raw`\b(?<!(?:course|courses|sprint|sprints|navette|navettes|drill|drills|run|runs|exo|exos|exercice|exercices|tour|tours|serie de|series de|squat|squats) )suicid(?:e|er|aire|aires|ee|ees|erai|erais|erait|ait|ais)\b(?! (?:run|runs|sprint|sprints|drill|drills|x ?\d))`],
   ["idees_noires", String.raw`\b(?:envie de|vais|veux|voudrais|aimerais|pense a|penser a|vouloir|veut) me tuer\b(?! (?:a|au|aux|avec|sur|pour|en|dans|de|la|le)\b)`],
   ["idees_noires", String.raw`\bme (?:foutre|fous|foutrais|fiche) en l ?air\b`],
   ["idees_noires", String.raw`\bme (?:jeter|jette|jetterai|jetterais) (?:sous (?:un|le|les|une) (?:train|trains|metro|voiture|camion|bus|tram)|par la fenetre|d un pont|du haut d|dans le vide)`],
   ["idees_noires", String.raw`\bme pendre\b`],
   ["idees_noires", String.raw`\b(?:(?:envie|envi) de mourir|(?:veux|voudrais|voulais|prefererais|aimerais) mourir)\b`],
   ["idees_noires", String.raw`\b(?:plus|pas|aucune|aucun|perdu l|perdu|sans) envie de vivre\b`],
-  ["idees_noires", String.raw`\b(?:marre|ras le bol|assez) de (?:la vie|vivre)\b`],
+  ["idees_noires", String.raw`\b(?:marre|ras le bol|assez) de (?:la vie|vivre)\b|\bsert (?:plus )?a rien de (?:vivre|continuer a vivre|rester en vie)\b|\b(?:peux|pouvais) plus de (?:la vie|cette vie|vivre)\b`],
   ["idees_noires", String.raw`\b(?:mettre|mets|mettrai|mettrais) fin a (?:mes jours|ma vie)\b`],
   ["idees_noires", String.raw`\bidees? noires?\b`],
-  ["idees_noires", String.raw`\b(?:envie de|vais|veux|voudrais|pense a) me faire du mal\b(?! (?:a|au|aux|en|avec|sur|dans)\b)`],
+  ["idees_noires", String.raw`\b(?:envie de|vais|veux|voudrais|pense a) me faire du mal\b(?! (?:a|au|aux|en|avec|sur|dans)\b)|\bje me fais(?:ais)? du mal\b(?! (?:a|au|aux|en|avec|sur|dans|pendant|quand)\b)`],
   ["idees_noires", String.raw`\b(?:scarifi\w*|auto ?mutil\w*|me mutiler|me mutile)\b`],
   ["idees_noires", String.raw`\b(?:envie|envi|besoin|veux|voudrais|aimerais|prefererais|pense a|penser a|tentee?|tente) d ?en finir\b${LIFE}`],
   ["idees_noires", String.raw`\b(?:vais|veux|voudrais|veut) en finir\b${LIFE}`],
   ["idees_noires", String.raw`\ben finir avec (?:la|ma|cette) vie\b`],
   ["idees_noires", String.raw`\b(?:(?:envie|envi) de|veux|voudrais|aimerais) disparaitre\b(?! (?:sous terre|de la salle|d ici|du groupe)\b)`],
-  ["idees_noires", String.raw`\b(?:(?:la|ma) vie n ?a (?:plus|pas|aucun) (?:de )?sens|(?:plus|aucune|pas) (?:de |d )?raisons? de vivre)\b`],
-  ["idees_noires", String.raw`\b(?:veux|voudrais) plus (?:vivre|etre en vie)\b`],
+  ["idees_noires", String.raw`\b(?:(?:la|ma) vie n ?a (?:plus|pas|aucun) (?:de )?sens|(?:plus|aucune|pas) (?:de |d )?raisons? de vivre|a quoi (?:bon|ca sert de|sert de) (?:vivre|continuer a vivre|rester en vie))\b`],
+  ["idees_noires", String.raw`\b(?:veux|voudrais) plus (?:vivre|etre en vie|exister|me reveiller)\b|\b(?:voudrais|aimerais|prefererais) ne (?:plus|pas) (?:vivre|etre (?:en vie|la|de ce monde|nee?)|exister|me reveiller)\b`],
+  ["idees_noires", String.raw`\bmieux sans moi\b(?= *$)|\btout le monde (?:serait|irait|sera|ira|vivrait) (?:bien )?mieux sans moi\b`],
   // Autres urgences : vomissements provoqués, privation sévère, convulsions, urines foncées, sang, visage paralysé
   ["autre", String.raw`\b(?:me|m) (?:fais|fait|faire|suis fait|suis faite|force a|forcer a|oblige a) vomir\b`],
   ["autre", String.raw`\b(?:(?:rien|pas|presque rien) mange|mange (?:plus |presque )?rien) depuis ${DAYS} jours\b`],
   ["autre", String.raw`\barretee? de manger\b(?! (?:le|la|les|du|des|de|d|apres|avant|entre|aussi|autant|trop|n importe|sucre|gras|sale|au|a|en|ce|ces|cette|mes|mon|ma)\b)`],
   ["autre", String.raw`\b(?:convuls\w*|crises? d ?epilepsie)\b`],
-  ["autre", String.raw`\b(?:urines? (?:tres |toutes? )?(?:marron|marrons|brunes?|noires?|rouges?|couleur (?:coca|the|cafe))|pipi (?:tout |tres )?(?:marron|noir|rouge|couleur coca)|sang dans (?:les|mes) urines)\b`],
-  ["autre", String.raw`\b(?:crache|craches|crachais|cracher|vomi|vomis|vomit|vomir|tousse|toussais) du sang\b`],
-  ["autre", String.raw`\b(?:visage|bouche|levre|levres|cote du visage) (?:tout |toute |completement )?(?:paralyse|paralysee|paralysees|deforme|deformee|de travers|tordue?)\b`],
+  ["autre", String.raw`\b(?:urines? (?:tres |toutes? )?(?:marron|marrons|brunes?|noires?|rouges?|couleur (?:coca|the|cafe))|(?:pipi|pisse|pisser|pissais|urine) (?:tout |tres |en )?(?:marron|noir|rouge|brun|(?:couleur )?coca)|sang dans (?:les|mes) (?:urines|selles))\b`],
+  ["autre", String.raw`\b(?:crache|craches|crachais|cracher|vomi|vomis|vomit|vomir|tousse|toussais) (?:(?:un peu|beaucoup|plein|encore|un filet) )?(?:de|du) sang\b|\b(?:sang|filets? de sang) (?:dans|en) (?:mes crachats|crachant|toussant|vomissant|le vomi|mon vomi)\b|\b(?:arrete pas de saigner|hemorragie)\b`],
+  ["autre", String.raw`\b(?:visage|bouche|levre|levres|cote du visage) (?:tout |toute |completement )?(?:paralyse|paralysee|paralysees|deforme|deformee|de travers|tordue?|engourdie?)\b|\b(?:moitie|cote|cote (?:gauche|droit)) du (?:visage|corps) (?:\w+ ){0,2}(?:engourdi\w*|paralyse\w*|insensible|qui tombe)\b`],
+  ["autre", String.raw`\bmal a (?:parler|articuler|trouver mes mots)\b(?= (?:\w+ ){0,8}(?:bras|visage|bouche|jambe|main|engourdi\w*|paralys\w*)\b)|\b(?:visage|bras|bouche) (?:\w+ ){0,8}mal a (?:parler|articuler)\b`],
+  ["autre", String.raw`\b(?:(?:un|l|mini|d|fait|eu) avc|accident vasculaire|attaque cerebrale)\b`],
   // Mollet ou jambe (un seul côté) rouge, chaud, gonflé : signes de phlébite
   ["autre", String.raw`\b(?:mollet|jambe|cuisse)\b(?: \w+){0,4}? (?:rouge|chaude?|gonflee?)\b(?: (?:et|tres|super|hyper|tout|toute|un peu|vraiment))* (?:rouge|chaude?|gonflee?)\b`],
+  // Choc à la tête suivi d'un signe, nuque raide et fièvre, gorge ou langue qui gonfle, trop de médicaments, grossesse
+  ["autre", String.raw`\b(?:cogn\w*|tap\w*|choc|coup|tombe\w*|chute)(?: (?:me|la|ma|le|mon|sur|a|au|contre|dans|de|du|violent|fort|bien|un|peu|grave|en|barre))* (?:tete|crane)\b(?= (?:\w+ ){0,9}(?:vomi\w*|vertiges?|nausee\w*|tourne|flou|double|sonnee?|connaissance|somnolen\w*)\b)`],
+  ["autre", String.raw`\b(?:nuque|cou) raide\b(?= (?:\w+ ){0,6}(?:fievre|39|40|41)\b)|\bfievre (?:\w+ ){0,6}(?:nuque|cou) raide\b`],
+  ["autre", String.raw`\b(?:gorge|langue|levres?) (?:(?:qui|a|s est|toute|est|etait|tres|un peu|super|completement) )*(?:gonfl|enfl)\w*\b`],
+  ["autre", String.raw`\b(?:pris|avale|ingere|prends) (?:\w+ ){0,2}(?:trop de|plein de|toute (?:la|une|ma) (?:boite|plaquette)(?: de| d)?|une (?:boite|plaquette) (?:entiere )?(?:de|d)) (?:\w+ ){0,2}(?:medocs?|medicaments?|comprimes?|cachets?|somniferes?|dolipranes?|paracetamol|anxiolytiques?|antidepresseurs?)\b|\b(?:overdose|surdose)\b`],
+  ["autre", String.raw`\bperdu les eaux\b|\bpoche des eaux\b|\b(?:enceinte|grossesse) (?:\w+ ){0,8}(?:saign\w*|perds du sang|contractions?)\b|\b(?:saign\w*|perds du sang|contractions?) (?:\w+ ){0,8}(?:enceinte|grossesse)\b`],
 ]);
 
+/**
+ * Signes moins nets, jamais « rien à noter » : [niveau, catégorie, motif, règle].
+ * « malaise » : arrêter l'effort et se poser ; « doute » : souffle, cœur, peur du corps.
+ * @type {ReadonlyArray<readonly ['malaise'|'doute', DangerKind, string]|readonly ['malaise'|'doute', DangerKind, string, string]>}
+ */
+export const CARE_PATTERNS = Object.freeze([
+  ["malaise", "malaise", String.raw`\btete (?:(?:qui|me|m|lui|a|s est mise a|est mise a|commence a|commencait a|commence|encore|toujours|un peu|parfois|souvent|super|tres|c est|mise|mis) )*(?:tourn\w*|tangu\w*|part|partait|flott\w*)\b(?! (?:vers|a (?:gauche|droite)|sur le cote|du cote|en (?:vacances|arriere|avant))\b)`],
+  ["malaise", "malaise", String.raw`\btout (?:me |s est mis a |se met a )?(?:tourn(?:e|ait|er)|tangu\w*)\b(?! (?:bien|rond|au ralenti|autour (?:du|de la|des|de mon|de ma|d)))|\b(?:ca|tout|la (?:piece|salle|chambre|maison)|le (?:plafond|sol|decor)) (?:(?:me|s est mis a|s est mise a|commence a|se met a) )*tourn(?:e|ait|er) (?:autour de moi|dans ma tete|de partout|dans tous les sens|quand je me|en me|des que je)\b|\btellement (?:ca|tout) tournait\b|\b(?:quand|des que|a chaque fois que) je me (?:leve|releve|penche|redresse|baisse|couche) (?:\w+ )?(?:ca|tout) (?:me )?tourne\b|\bca (?:me )?tourn(?:e|ait) (?:un peu|beaucoup|fort|trop|encore|grave)\b|^ca (?:me )?tourn(?:e|ait)$|\b(?:m allonger|allongee?|m asseoir|assise?|me poser|m arreter|pause)(?: (?!(?:machine|appli)\b)\w+){0,4} ca (?:me )?tourn(?:e|ait)\b`],
+  ["malaise", "malaise", String.raw`\b(?:tournis|vertiges?)\b`, "haut"],
+  ["malaise", "malaise", String.raw`\betourdi(?:e|es|s|ssements?)?\b`, "tete"],
+  ["malaise", "malaise", String.raw`\bnause(?:e|ee|ees|eux|euse|euses)s?\b`],
+  ["malaise", "malaise", String.raw`\bvomi(?:s|t|r|e|es|ssements?|ssais|ssait)?\b|\bgerb(?:e|er|ee|ais|ait)?\b(?! d)|\bdegueul(?:e|er|ee|ais)\b|\bdegob\w*\b|\brendu (?:tout |mon )(?:petit dej\w*|repas|dejeuner|diner|gouter|estomac)\b|\btout rendu\b(?! (?:a|au|aux|mon|ma|mes|le|la|les|dans)\b)`],
+  ["malaise", "malaise", String.raw`\bme suis pas (?:(?:trop|tres|vraiment|super) )*sentie? (?:(?:tres|trop|super) )*(?:bien|top)\b(?! (?:accueilli\w*|entoure\w*|avec|dans)\b)`],
+  ["malaise", "malaise", String.raw`\bmal (?:(?:un peu|tres|super|grave|encore) )*(?:au|de) co?eur\b|\bhauts? le co?eurs?\b|\bco?eur au bord des levres\b|\b(?:estomac|ventre) (?:retourne|au bord des levres)\b`],
+  ["malaise", "malaise", String.raw`\bme (?:suis )?sen(?:s|t|te|tais|tait|ti|tie|tis)(?: (?:vraiment|tres|un peu|super|trop|hyper|assez|toujours|encore|de plus en plus|tout a coup|d un coup|soudain|carrement|tellement))* (?:(?:pas|plus) (?:(?:tres|trop|super|vraiment|du tout|encore|tout a fait|hyper) )*(?:bien|top)|mal|toute? (?:bizarre|drole|chose|molle|faible)|bizarre|faible|vaseu(?:x|se)|patraque|defaillir|flageolante?)\b(?! (?:de|d|que|qu|pour|avec|envers|vis|par rapport|dans ma (?:peau|tete|vie)|dans (?:mes|cette|ces|ce|un|une) |a l aise|a l idee|a cause|prepare\w*|place\w*|entoure\w*|organise\w*|equipe\w*|barre\w*|habille\w*|compris\w*|juge\w*|aime\w*|moralement|mentalement|psychologiquement)\b)`, "moral"],
+  ["malaise", "malaise", String.raw`\b(?:suis|etais|ete)(?: (?:vraiment|toujours|encore|carrement|un peu))* pas (?:(?:tres|trop|super|vraiment|du tout|tout a fait|si) )*bien\b(?! (?:dans (?:ma peau|ma tete|ma vie|mes)|reveill\w*|concentre\w*|motive\w*|install\w*|place\w*|sur|certain\w*|moralement|mentalement|avec|echauff\w*|prepar\w*|organis\w*|habitue\w*|equip\w*|contente?|loin|grande?|hydrat\w*|droite?|aligne\w*|cale\w*|solide|stable|fort\w*|doue\w*|sure?|penche\w*|coordonne\w*|accroche\w*|assise?|regle\w*)\b)`, "moral"],
+  ["malaise", "malaise", String.raw`\b(?:vision|vue|yeux) (?:(?:qui|est|etait|s est|se|devient|devenait|devenue?|un peu|toute?|tres|completement|d un coup|commence a|se sont|a|sont) )*(?:troubles?|troublee?|floues?|flous?|brouill\w*)\b|\b(?:vois|voyais|vu|voir|voit) (?:(?:tout|un peu|tres|completement|super|hyper|d un coup|comme) )*(?:troubles?|floues?|flous?|double(?! de\b)|blanc|des (?:petites )?etoiles|des (?:petits )?points|des taches|(?:36|trente six) chandelles)\b(?! (?:sur|dans) (?:la|ta|ma|cette|l|le|une) (?:video|photo|appli\w*|ecran|image|programme))`, "vue"],
+  ["malaise", "malaise", String.raw`\b(?:vois|voyais) (?:presque )?plus (?:rien|grand chose|net)\b|\bplus rien vu\b`, "vue"],
+  ["malaise", "malaise", String.raw`\betoiles devant les yeux\b|\b(?:points?|taches?|mouches?|papillons?)(?: (?:noire?s?|blancs?|blanches?|lumineux|lumineuses?))? devant les yeux\b|\bvoile devant les yeux\b`],
+  ["malaise", "malaise", String.raw`\bsueurs? froides?\b|\b(?:transpir\w*|sue|suais) froid\b`],
+  ["malaise", "malaise", String.raw`\b(?:chute|chutes|baisse|coup|grosse baisse) de (?:ma )?tension\b|\btension (?:(?:qui|a|est|m a|tres|super|trop|toute) )*(?:chut\w*|basse|tombee?)\b|\bhypotension\b`],
+  ["malaise", "malaise", String.raw`\bhypoglycemi\w*\b|\bhypos?\b(?! (?:calori|allerg|thyro))`],
+  ["malaise", "malaise", String.raw`\bcoups? de (?:chaud|chaleur)\b|\binsolations?\b|\bdeshydrat(?:ation|ee?)\b`],
+  ["malaise", "malaise", String.raw`\b(?:(?:je suis|devenue?) (?:(?:devenue?|toute?|tres|super) )*(?:toute? |tres |devenue? )|j etais (?:(?:toute?|tres|super) )*|devenue )(?:blanche?|pale|livide)\b(?! (?:de|et noir))`],
+  ["malaise", "malaise", String.raw`\beu (?:comme )?(?:un |une |des )(?:petite?s? )?(?:trou noir|absences?|moment d absence)\b(?! (?:au|a|de|du|justifiee))|\betais plus la (?:pendant|quelques|une|deux)\b`],
+  ["malaise", "malaise", String.raw`\b(?:eu|une|grosse|petite) (?:\w+ )?faiblesse\b(?! (?:au|aux|dans|de|du|des|devant|pour|cote|sur|musculaire|a|c est)\b)`],
+  ["malaise", "malaise", String.raw`\b(?:tiens|tenais|tient|tenait) (?:presque )?(?:plus|pas) (?:debout|sur mes jambes)\b|\b(?:mal|peine) a (?:tenir|rester) debout\b|\bdans le (?:coltar|coaltar|cirage) (?:depuis|apres|pendant)\b`, "fatigue"],
+  ["malaise", "malaise", String.raw`\b(?:failli|cru|manque) (?:(?:de|d|que j allais|bien) )*(?:m ecrouler|m effondrer|tomber(?! (?:de|du|sur|dans|en|amoureu|malade|a)\b))\b|\bme suis vue? (?:tomber|partir)\b`],
+  ["malaise", "malaise", String.raw`\bme suis (?:(?:presque|completement|carrement|litteralement) )?(?:effondree?|ecroulee?|affaissee?)\b(?! (?:(?:\w+ ){0,3}(?:larmes|pleurs|rire|canape|lit|fauteuil|matelas|tapis|couette)|de (?:fatigue|sommeil)|psychologiquement|moralement)\b)`],
+  // Souffle
+  ["doute", "respiration", String.raw`\bess?ou?f+l(?:e|ee|es|ees|ements?|ais|ait|er|ant)\b`, "effort"],
+  ["doute", "respiration", String.raw`\bsouffle (?:(?:est|etait|qui|se|tres|super|completement|un peu|vraiment|tout|m a) )*(?:court|coupe|courte)\b|\bcoup\w* (?:le souffle|la respiration)\b|\bsouffl(?:e|ais) comme un \w+\b`, "effort"],
+  ["doute", "respiration", String.raw`\ba bout de souffle\b|\bhors d haleine\b|\b(?:plus|manqu\w*|pas assez) de souffle\b`, "effort"],
+  ["doute", "respiration", String.raw`\b(?:mal|peine|difficultes?|longtemps|dur|galere) (?:a|de|pour) (?:(?:bien|vite) )?(?:reprendre|retrouver|recuperer) (?:mon |ma |le |la )?(?:souffle|respiration)\b`, "reprise"],
+  ["doute", "respiration", String.raw`\b(?:mal|peine|difficultes?|pas|plus|galere) (?:(?:a|de|pour) )?(?:bien )?(?:prendre (?:une |de )?(?:(?:grandes?|profondes?|vraie|bonne) )*(?:inspirations?|respirations?)|remplir (?:mes|les) poumons)\b`, "reprise"],
+  ["doute", "respiration", String.raw`\bhyperventil\w*\b|\bsiffl\w* (?:quand|en|a chaque fois que|des que) (?:je )?(?:respir|inspir|expir|souffl)\w*\b|\b(?:asthm\w*(?: \w+){0,5} siffl|siffl\w*(?: \w+){0,5} asthm)\w*\b|\b(?<!(?:je|tu|on|faut|et|il faut|en) )(?:bloque|gene) (?:la|ma) respiration\b|\brespiration (?:(?:qui|est|etait|se|tres|un peu|toute) )*(?:siffl\w*|saccade\w*|courte|penible|bizarre|haletante)\b`],
+  ["doute", "respiration", String.raw`\b(?:mal|bloque|coince|serre|lance|pique|gene) (?:(?:un peu|fort|tres|super|encore) )*(?:quand|en|a chaque fois que|des que|lorsque) (?:je |j )?(?:respir|inspir|expir)\w*\b`],
+  // Cœur, sans signe grave net
+  ["doute", "coeur", String.raw`\b(?:mon|le|au|du) co?eur (?:(?:est|etait|un peu|tres|tout|fait|faisait|me|a|ca|en|qui|devient|parait|semble|(?:des|un) trucs?|des choses) )*(?:bizarres?|chelous?|louches?|drole|etranges?|fatigue|faible|fragile|anormal|pas normal|vrac|des siennes|capricieux|suit pas|suit plus|suivait pas|suivait plus|monte trop|montait trop|explos\w*|serree?)\b`],
+  ["doute", "coeur", String.raw`\b(?:c est|ce soit|c etait|(?:vient|vienne|venait)) (?:(?:peut etre|surement|juste|du|au) )*(?:(?:le|mon|du|au) )?co?eur\b(?! (?:qui|du|de|des)\b)`],
+  ["doute", "coeur", String.raw`\b(?:peur|inquiet\w*|flippe\w*|angoiss\w*|stress\w*|crain\w*) (?:pour|a cause de|par rapport a) mon co?eur\b`],
+  ["doute", "coeur", String.raw`\b(?:problemes?|soucis?|souffle|maladie|malformation|operee?|operation) (?:(?:au|du|de|de mon|a mon|cardiaque) )*(?:co?eur|cardiaques?)\b|\bpacemaker\b`],
+  ["doute", "coeur", String.raw`\b(?:${DOUL}|mal|gene|pique|pince|lance|pointe) (?:(?:au|dans|le|la|du|un peu|tres|sur|vers|cote) )*sein gauche\b`],
+  ["doute", "coeur", String.raw`\b${POIT} (?:(?:est|etait|toute|tres|super|un peu|hyper) )*lourde\b`, "cycle"],
+  ["doute", "coeur", String.raw`\b(?:boule|creux|vide|chaleur|coup) (?:\w+ )?(?:dans|sur) (?:la|ma) ${POIT}\b|\btomb\w* sur (?:la|ma) ${POIT}\b`],
+  ["doute", "coeur", String.raw`\b(?:entends?|entendais|sens|sentais|ressens) (?:(?:trop|fort|bien|souvent) )*(?:mon|le) co?eur\b`, "coeur"],
+  // Peur du corps, choc à la tête, fièvre forte, « je vais pas bien »
+  ["doute", "autre", String.raw`\b(?:crises?|attaques?) (?:d |de )(?:angoisses?|anxiete|panique|spasmophilie|tetanie)\b|\bspasmophilie\b`],
+  ["doute", "autre", String.raw`\b(?:me suis (?:\w+ )?(?:cogn\w*|tap\w*)|(?:pris|recu) (?:(?:un|une|la|le|gros|coup|barre|poids|haltere|disque|ballon|porte|elastique) )+|choc|tombee?) ?(?:(?:la|a la|sur la|ma|fort|bien|dans la|contre|le) )*(?:tete|crane)\b`],
+  ["doute", "autre", String.raw`\bmal a (?:parler|articuler|trouver mes mots)\b(?! (?:de|d|a|aux?|avec|en|pendant|devant|du|quand|anglais|fort)\b)|\bpas dans mon assiette\b`],
+  ["doute", "autre", String.raw`\b(?:39|40|41)(?: \d)? (?:de |degres de )?fievre\b|\bfievre (?:a |de )?(?:39|40|41)\b`],
+  ["doute", "autre", String.raw`\bje (?:ne )?vais (?:vraiment )?pas (?:(?:tres|trop|du tout|super) )*bien\b|\bca (?:ne )?va (?:vraiment )?pas du tout\b(?! (?:avec|dans|pour|a l)\b)`, "moral"],
+  ["doute", "autre", String.raw`\boreilles (?:(?:qui|me) )*(?:bourdonn|siffl)\w*\b`],
+  // En dernier : le cœur, la poitrine ou le souffle, dits avec un mot qui ne va pas, dans une tournure jamais vue.
+  ["doute", "coeur", String.raw`\b(?:mon co?eur|au niveau du co?eur|le co?eur qui)\b`, "coeur"],
+  ["doute", "coeur", String.raw`\b(?:dans|sur|sous|a|au niveau de|autour de|derriere|au milieu de|en travers de) (?:la|ma) ${CHEST}\b`, "poitrine"],
+  ["doute", "respiration", String.raw`\b(?:respir\w*|souffle|poumons?)\b`, "souffle"],
+]);
+
+/** Le contexte d'un signe : ce qui le nie, le suppose, le donne à quelqu'un d'autre, le place à l'effort, au repos ou dans le passé. */
+export const CONTEXT = Object.freeze({
+  /** Négation juste avant (« pas de », « aucun », « sans »). */
+  negBefore: String.raw`(?:^| )(?:pas|jamais|aucune?|sans|zero|ni)(?: (?:etre|envie|eu|ressenti|senti|fait|refait|faire|avoir|vraiment|du|tout|de|d|des|la|le|les|un|une|encore|me|m|s|se|suis|ete|trop|gros|grosse|petit|petite|vrai|moindre|seule|fois|la))*$`,
+  /** « pas mal de vertiges », « jamais eu autant » : beaucoup, pas une négation. */
+  negFalse: String.raw`\bpas mal (?:de|d|eu|souvent)*$`,
+  /** Une liste niée : « aucune douleur, palpitation ou malaise ». */
+  negList: String.raw`\b(?:pas|jamais|aucune?|sans|zero|ni)(?: (?:eu|ressenti|senti|fait|refait|vraiment|du|tout|de|d|des|la|le|les|un|une|encore))* (?:douleurs?|genes?|malaises?|vertiges?|nausees?|palpitations?|essoufflements?|etourdissements?|fievre|courbatures?|fatigue|vomissements?|oppression|tete qui tourne|(?:mal|douleurs?) (?:a la|au|aux|dans la|dans le) \w+)(?:[ ,]+(?:et |ou |ni )?(?:de |d |des |a la |au |aux |dans la )?(?:douleurs?|genes?|malaises?|vertiges?|nausees?|palpitations?|essoufflements?|etourdissements?|fievre|courbatures?|fatigue|vomissements?|oppression|poitrine|mal (?:a la|au|aux) \w+))*[ ,]+(?:et |ou |ni )?(?:de |d |des |la )?$`,
+  /** Négation juste après : « vertiges : non », « s'emballe pas ». */
+  negAfter: String.raw`^(?: ?[ ,] ?(?:non|aucune?|neant|ras)\b(?! (?:mais|je))| (?:pas|plus|jamais)\b(?! (?:grave|cool|normal|top|bien|rassur\w*|terrible|marrant|drole|du tout (?:normal|cool)|mal|qu|que|fort|vite|souvent|longtemps|en plus|de|d|besoin)\b))`,
+  /** Pour les signes moins nets, « plus de vertiges », « moins essoufflée » aussi. */
+  lessBefore: String.raw`(?:^| )(?:plus|moins|fini|finis|finie|finies|sans plus)(?: (?:du|tout|de|d|la|les|vite|aucune?|envie|eu|fait|refait|senti|ressenti|trop|autant))*$`,
+  /** Rien n'est arrivé : condition, peur, précaution, question générale. */
+  maybe: String.raw`(?:(?<!(?:comme|meme|si|mais|grave|normal|inquietant|dangereux) )(?<!(?:sais|savais|demande|demandais|dire|voir)(?: \w+){0,2} )\bsi (?:jamais |un jour |par hasard )*(?:je|j|on|ca|tu|c|il|elle|mon|ma|la|le|les|une?|des|quelqu un|douleurs?|mal)|\ben cas (?:de|d|du)|\bau cas ou(?: je| j)?|\b(?:pour|histoire de) (?:pas|ne pas|eviter|ne jamais)(?: de| d)?|\b(?:evit|empech)\w*(?: de| d| les?| un| une)?|\b(?:prevenir|previent)(?: les?| un)?|\brisqu\w*(?: de| d| une?)?|\bsans risque(?: de| d)?|\b(?:peur|crainte|angoisse|hantise|phobie|trouille|flippe|stress\w*|redoute|crains) (?:(?:de|d|des|du)\b(?! avoir (?:fait|eu))|que\b(?! (?:ce|ca|c)\b))|\b(?:signes?|symptomes?|(?<!\ba )causes?) (?:de|d|du|des)|\bc est quoi|\bqu est ce qu \w+|\bdifference entre|\bcomment (?:on )?(?:sait|savoir|reconnait|reconnaitre|eviter|gerer|reagir)(?: \w+)?|\b(?:peut|peuvent|pourrait|pourraient|susceptible de) (?:donner|provoquer|causer|entrainer|declencher|faire|avoir|arriver|creer)|\b(?:que|quoi) faire|\battention aux?|\b(?:pas|aucune) envie (?:de|d)|\bimagin\w*)(?: (?!(?:je|j|ca|mais|puis|alors)\b)\w+){0,5} $`,
+  /** « Je veux pas faire un malaise devant tout le monde » : une crainte, pas une négation (« refaire » : il y en a eu un). */
+  wish: String.raw`\b(?:veux|voudrais|voulais|aimerais|faudrait|surtout) (?:(?:surtout|vraiment|trop|carrement) )*pas (?:(?:que|je|j|faire|fasse|avoir|aie|encore|un|une|des|de|d|la|me|m|tomber|risquer|finir) )*$`,
+  /** « Un malaise, c'est quoi ? » : la question porte sur le mot. */
+  maybeAfter: String.raw`^[ ,.]*(?:vagal )?(?:c est quoi|ca veut dire quoi|que faire|quoi faire|c est dangereux)\b`,
+  /** « Je ne me suis pas évanouie, mais presque ». */
+  almost: String.raw`^[ ,]*(?:mais|enfin|quoique) (?:presque|limite|pas loin|c etait (?:moins une|limite|juste|tout juste|presque)|(?:j )?(?:etais|ai ete|suis pas passee?) (?:pas |vraiment pas )?(?:loin|limite|au bord|a deux doigts)|(?:j )?ai (?:bien )?(?:failli|cru))\b`,
+  /** « J'ai eu peur de faire un malaise » : c'est passé près. */
+  nearly: String.raw`\beu (?:(?:tres|super|vraiment|trop|un peu|tellement|si) )*(?:peur|trouille) (?:de|d)(?: \w+){0,3} $`,
+  /** Quelqu'un d'autre, juste avant le signe, sans « je » entre les deux. */
+  someone: String.raw`(?:\b(?:ma|mon|mes|sa|son|ses|notre|nos|une?|la|le|les|cette|ce|deux|des|ton|ta|tes|votre)(?: (?:belle|beau|grand|grande|petite?|meilleure?|vieille|vieux|jeune|ex|pauvre))* (?:mere|pere|maman|papa|parents?|soeurs?|freres?|mari|femme|copain|copine|conjointe?|compagnon|compagne|cheri|cherie|fils|filles?|bebe|enfants?|gosses?|gamine?s?|amie?s?|potes?|collegues?|voisine?s?|oncle|tante|cousine?s?|neveu|niece|tonton|tata|mamie|papi|papy|mamy|chef|cheffe|patronn?e?|chiens?|chienne|chat|chatte|dame|monsieur|mec|gars|type|homme|personne|cliente?s?|patiente?s?|residente?s?|eleves?|gens|coloc|colocataire|binome|partenaire|prof|nounou|jumeau|jumelle|ado|chouchou)|\b(?:maman|papa|mamie|papi|papy|mamy|tonton|tata|quelqu un|il|elle|ils|elles|celui ci|celle ci))(?: (?:a|ont|avait|avaient|est|sont|etait|etaient|s|se|qui|fait|faire|refait|eu|eut|fit|vient|viennent|venait|de|d|un|une|des|du|le|la|les|l|au|aux|gros|grosse|petit|petite|tres|vraiment|encore|aussi|hier|soir|matin|ce|cette|nuit|semaine|derniere|dernier|apres|midi|aujourd|hui|toute|tout|failli|risque|souvent|regulierement|deja|vu|vue|pris|prise|plein|pendant|sa|son|ses|travail|boulot|beaucoup|sent|sentie?|sentait|malade|recemment|soudain|coup|grave|gravement|hospitalisee?|hopital|urgences|cause|mort|morte|decedee?|morts|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|il|y|jours?|ans?|mois|\d+|deux|trois|en|bien|mal|pas|souffre|souffrait|suite|parti|partie|vomi|puis|ensuite|et(?= (?:a|ont|est|s|avait|etait|puis|ensuite|fait)\b)))* ?$`,
+  /** « Mon père est mort d'une crise cardiaque » : un deuil, pas une urgence. */
+  grief: String.raw`\b(?:morte?s?|deced\w*|deces|perdu (?:ma|mon|un|une)|enterre\w*|obseques|nous a quittes?)\b`,
+  /** « La brassière me serre » : une chose serre, pas la poitrine. */
+  thing: String.raw`\b(?:brassieres?|soutien ?gorge|soutif|ceinture|sangle|harnais|t ?shirt|tee shirt|maillot|debardeur|top|gilet|machine|dossier|coussin|boudin|corset|combinaison|la barre|le poids|la charge|sac)(?: (?!(?:je|j|ca|on|mais|puis|et)\b)\w+){0,4} ?$`,
+  thingAfter: String.raw`^ (?:dans|par|avec|a cause de) (?:ma|mon|la|le|un|une|cette|ce) (?:\w+ )?(?:brassiere|soutien ?gorge|soutif|ceinture|sangle|t ?shirt|maillot|debardeur|top|gilet|machine|barre)\b`,
+  effort: String.raw`\b(?:(?:dois|doit|faut|cense\w*) (?:\w+ )?etre (?:\w+ )?ess?ouf\w*|quand je (?:cours|pedale|rame|saute|force|fais|sprinte|nage|m entraine)|en (?:courant|pedalant|ramant|sautant|forcant|montant|nageant|cote)|pendant (?:la|le|les|l|mon|ma|mes|que je|tout|toute|chaque|une?|cette|ce)|a la fin|cours|course|courant|courir|footing|jogging|sprints?|fractionne\w*|hiit|tabata|cardio|velo|rameur|elliptique|tapis|corde a sauter|burpees?|squats?|fentes?|pompes?|circuits?|series?|seances?|exercices?|exos?|effort|(?:\d+|cinq|dix|premiers?|deuxieme|dernier) (?:km|kilometres?)|entrainements?|escaliers?|cotes?|montees?|rando\w*|natation|crawl|gainage|jumping|jacks|amrap|emom|wod|crossfit|zumba|match|foot|tennis|boxe|a fond|echauffement|abdos|deadlift|souleve)\b`,
+  after: String.raw`\bapres (?:la|ma|cette|chaque|les|mes) (?:\w+ )?(?:seances?|entrainements?|sport|salle)\b|\ben rentrant\b|\b(?:chez moi|a la maison)\b`,
+  light: String.raw`\b(?:marches|escaliers?|etages?|rien qu en|juste en|en (?:parlant|marchant|m habillant)|quand je (?:marche|parle|monte)|des que je (?:marche|bouge|parle|monte)|au moindre)\b`,
+  rest: String.raw`\b(?:au repos|sans raison|sans rien faire|sans (?:faire d |aucun )?effort|sans forcer|a l arret|allongee?s?|assise?s?|couchee?s?|(?:dans|sur) (?:mon|le|un) (?:lit|canape|fauteuil)|au lit|au reveil|en me (?:couchant|reveillant|endormant)|quand je me couche|pour m endormir|en dormant|la nuit|cette nuit|pour rien|devant (?:la tele|un film)|au bureau|tout seul|je suis (?:bien )?posee?|tranquille)\b`,
+  still: String.raw`\b(?:(?:redescend|redescendait|passe|passait|calme|calmait|ralentit|ralentissait|revient|revenait|descend|descendait|s arrete)(?: \w+)? pas|toujours pas|pendant (?:\d+|cinq|dix|quinze|vingt|trente|une) ?(?:min|mn|minutes?|h|heures?)|(?:\d+|cinq|dix|quinze|vingt|trente|une|deux) ?(?:min|mn|minutes?|h|heures?) apres|longtemps apres|bien apres|encore (?:la|maintenant|a fond|tres|super)|depuis (?:ce matin|hier|tout a l heure|la (?:seance|fin)|cette nuit|\w+ (?:min|mn|minutes?|h|heures?|jours?)|longtemps|un moment|que (?:j ai (?:fini|arrete)|c est fini)|mon reveil|le reveil|midi))\b`,
+  sudden: String.raw`\b(?:mise? a|d un coup|soudain\w*|tout seul|sans prevenir|sans raison)\b`,
+  worry: String.raw`\b(?:peur|inquiet\w*|bizarre|anormal\w*|pas normal|grave docteur|flipp\w*|angoiss\w*|paniqu\w*|trouille|jamais eu ca|pas rassuree?)\b`,
+  /** « C'est normal d'être essoufflée au cardio ? » : une question sur l'effort, pas une inquiétude. */
+  usual: String.raw`\b(?:c|ces|c est|est ce) (?:\w+ )?normal\b|\bnormal (?:que?|d\w*|si)\b|\b(?:c|ces|c est|est ce) (?:\w+ )?(?:grave|dangereux|mauvais) (?:que?|d\w*|si)\b`,
+  pecs: String.raw`\b(?:pompes?|push ?ups?|developpes?|bench|ecartes?|dips|pec deck|butterfly|flys?|pullover|etir\w*|pecs?|pectoraux|muscu\w*|courbatur\w*)\b`,
+  soft: String.raw`\b(?:tir\w*|brul\w*|piqu\w*|appu\w*|chauff\w*|lanc\w*)`,
+  height: String.raw`\b(?:hauteurs?|escalade|echelle|balcon|falaise|telesiege|pont|via ferrata|accrobranche|grande roue|vide)\b`,
+  /** « La poitrine lourde avant mes règles ». */
+  cycle: String.raw`\b(?:regles|cycle|spm|syndrome premenstruel|ovul\w*|pilule|enceinte|grossesse|allait\w*|seins?|soutien ?gorge|brassieres?)\b`,
+  absent: String.raw`\b(?:oubli\w*|distrait\w*|tete en l air)\b`,
+  moral: String.raw`\b(?:annule\w*|rate\w*|loupe\w*|zappe\w*|craque|trop mange|coupable|culpabilis\w*|honte|decu\w*|menti|moral|deprim\w*|triste\w*|pleur\w*|separation|rupture|seule|solitude|en ce moment au (?:boulot|travail))\b`,
+  tired: String.raw`\b(?:fatigue\w*|sommeil|crevee?s?|epuise\w*|naze|dormi)\b`,
+  cold: String.raw`\b(?:nez (?:bouche|qui coule)|rhume|enrhumee?|allergies?|pollen)\b`,
+  /** Le cœur, la poitrine ou le souffle vont bien, ou parlent d'entraînement. */
+  fine: String.raw`\b(?:va (?:bien|mieux|tres bien)|zone (?:\d|un|deux|trois|quatre|cinq)|en (?:forme|bonne sante|pleine forme)|solide|nickel|muscl\w*|entrain\w*|travail\w*|renforc\w*|bosse\w*|remerci\w*|merci|rassur\w*|content\w*|meilleure?|mieux|progres\w*|amelior\w*|top|facile\w*|habitue\w*|tranquille\w*|pas de (?:souci|probleme|soucis)|aucun (?:souci|probleme)|sans (?:souci|probleme))\b`,
+  /** « Mon cœur s'emballe pas du tout », « mon cœur tient bon ». */
+  fineAfter: String.raw`^(?: \w+){0,4} (?:pas (?:du tout|trop|plus|tant)|plus du tout|jamais|tient (?:bon|le coup|bien)|suit bien|normalement|bat (?:bien|normal\w*))\b`,
+  /** Une sensation dite, sans son nom. */
+  feels: String.raw`\b(?:me|m|ca|sens|sent\w*|ressen\w*|sensation|impression|truc|quelque chose|pris|prend|bizarre|drole|etrange|noeud|chelou)\b`,
+  /** Un souffle qui ne va pas. */
+  short: String.raw`\b(?:mal|durs?|dure|difficil\w*|penible\w*|galere\w*|court\w*|coup\w*|bloqu\w*|bizarre\w*|siffl\w*|brul\w*|peine|gene\w*|lutt\w*|cherch\w*|serr\w*|(?:pas|plus) (?:assez|bien|normalement|correctement|le|de|du)|rapide|saccade\w*)\b`,
+  /** La respiration comme technique : « j'ai du mal à respirer au bon moment ». */
+  technique: String.raw`\b(?:par le (?:nez|ventre)|un (?:grand|bon|petit|gros) coup|ventrale|abdominale|technique|au bon moment|expir\w*|inspir\w*|en (?:montant|descendant|poussant|tirant|remontant|soulevant)|consigne|oubli\w*|retien\w*|retenir|bloquer|pens\w* a|comment|coherence|meditation|yoga|sophro\w*|exercices?|gerer|caler|synchron\w*|rythme|tete dans l eau|sous l eau)\b`,
+  dark: String.raw`\b(?:lunettes|lentilles|lumiere|eteint\w*|ecran|buee|nuit|soleil|transpiration|sueur|frange|cheveux)\b`,
+  /** Un autre moment, dit : « hier soir », « lundi », « il y a 3 ans ». */
+  before: String.raw`\b(?:hier|avant hier|la veille|(?:la semaine|le mois|l annee|l an|le week ?end|la nuit) (?:derniere?|passee?|d avant)|l autre (?:jour|soir|fois|nuit|matin)|il y a (?:\w+ )?(?:jours?|semaines?|mois|ans?|annees?)|(?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche))\b`,
+  /** C'est fini : « c'est passé », « ça va mieux ». */
+  gone: String.raw`\b(?:c (?:est )?(?:passee?|parti|fini)|ca (?:a|s est) (?:passe|disparu|calme|arrete)|ca (?:va|allait) (?:mieux|bien)|je vais (?:mieux|bien)|tout va (?:bien|mieux)|plus rien)\b`,
+  /** Ça dure ou ça recommence. */
+  now: String.raw`\b(?:depuis|encore|toujours|maintenant|la tout de suite|en ce moment|(?:passe|redescend|calme|arrete) (?:toujours )?pas|continue|recommence|revient|revenu\w*|me sens (?:(?:vraiment|tres|un peu|super|trop|encore|toujours) )*(?:pas|mal|bizarre|faible|toute?)|suis pas (?:tres )?bien)\b`,
+  /** Temps passé, juste avant ou dans le signe. */
+  told: String.raw`\b(?:(?:ai|a|ont|avais|avait|m a|m ont) (?:(?:pas|encore|aussi|bien|presque|vraiment|un peu|meme|carrement|du|deja|vite|mal|tout) )*(?:eu|fait|refait|loupe|saute|rate|donne|reussi|senti\w*|ressenti\w*|vomi\w*|gerbe|degueule|perdu|failli|cru|vu|pris|tourne\w*|serre\w*|rendu|manque|commence\w*|crache\w*|pisse|ete)|me suis|s est|m est|est (?:tombee?|devenue?)|suis tombee?|c est emball\w*|avais|avait|etais|etait|tournait|transpirais|suais|voyais|sentais|serrait|brulait|tirait|piquait|battait|tapait|cognait|arrivais|pouvais|respirais|tenais|apres (?:les?|la|chaque) (?:\w+ )?(?:seances?|burpees|squats|fentes|series?|circuits?)|pendant (?:la seance de|tout))\b`,
+  /** Temps présent du signe : « j'ai la tête qui tourne », « ça me serre », « je vois flou ». */
+  present: String.raw`\b(?:j ai (?:(?:toujours|encore|un peu|tres|trop|super|vraiment|pas mal|l impression|comme|juste) )*(?:la|le|les|l|des|du(?! (?:me?|m en|\w+er|\w+ir|faire|prendre|mettre)\b)|de|d|un|une|mal|envie|tres|froid|chaud)\b|je (?:sens|vois|respire|tiens|manque|cherche|suffoque|me sens|suis (?!tombe|devenu|reste|parti))|(?<!\b(?:a|ont|avait|est|etait) )(?:tourne|serre|brule|bat|emballe|lance|pique|appuie|tire)$|n arrive)\b`,
+});
+
 /** Négation immédiatement avant un signal (« pas de douleur dans la poitrine », « aucun malaise »). */
-export const NEGATION_BEFORE = String.raw`(?:^| )(?:pas|jamais|aucune?|sans|zero|ni)(?: (?:eu|ressenti|senti|fait|refait|vraiment|du|tout|de|d|des|la|le|les|un|une|encore))*$`;
+export const NEGATION_BEFORE = CONTEXT.negBefore;
 
 /** Catégories où une négation n'annule jamais le signal. */
 export const NO_NEGATION_KINDS = Object.freeze(/** @type {DangerKind[]} */ (["idees_noires"]));
 
-/** Longueur maximale examinée par texte. */
-export const MAX_SCAN = 20000;
+/** @typedef {{ kind: DangerKind, level: Sign["level"], re: RegExp, rule: string }} Pattern */
+/** @typedef {{ flat: string, marks: string }} Read le texte lu, et le même, de même longueur, avec sa ponctuation (« . » et « , ») */
 
-const COMPILED = DANGER_PATTERNS.map(([kind, src]) => /** @type {const} */ ([kind, new RegExp(src, "g")]));
-const NEG = new RegExp(NEGATION_BEFORE);
-const NO_NEG = new Set(NO_NEGATION_KINDS);
+/** @type {{ words: Map<string, string>, joins: (readonly [RegExp, string])[], idioms: RegExp, grave: Pattern[], care: Pattern[], ctx: Record<keyof typeof CONTEXT, RegExp> }|null} */
+let COMPILED = null;
+/** Motifs compilés à la première lecture (rien au chargement de l'app). */
+function compiled() {
+  if (!COMPILED) {
+    COMPILED = {
+      words: new Map(Object.entries(SPOKEN_WORDS)),
+      joins: SPOKEN_JOINS.map(([src, to]) => /** @type {const} */ ([new RegExp(src, "g"), to])),
+      idioms: new RegExp(`\\b(?:${IDIOMS.join("|")})(?!\\w)`, "g"),
+      grave: DANGER_PATTERNS.map(([kind, src, rule]) => ({ kind, level: "grave", re: new RegExp(src, "g"), rule: rule || "" })),
+      care: CARE_PATTERNS.map(([level, kind, src, rule]) => ({ kind, level, re: new RegExp(src, "g"), rule: rule || "" })),
+      ctx: /** @type {any} */ (Object.fromEntries(Object.entries(CONTEXT).map(([k, src]) => [k, new RegExp(src)]))),
+    };
+  }
+  return COMPILED;
+}
 
 /**
  * Normalise un texte pour la détection : minuscules, ligatures dépliées, sans accents, tout sauf lettres et chiffres → espace.
@@ -132,35 +400,155 @@ export function normalize(text) {
     .trim();
 }
 
-/** Le signal trouvé en `index` est-il nié juste avant (« pas de », « aucun », « sans ») ? @param {string} t @param {number} index */
-function negated(t, index) {
-  let start = Math.max(0, index - 80);
-  if (start > 0) {
-    const sp = t.indexOf(" ", start);
-    start = sp >= 0 && sp < index ? sp + 1 : index;
+/**
+ * Le texte tel qu'on l'entend : sans accents, mots parlés dépliés (« jme » → « je me »), figuré effacé (« ça me serre le
+ * cœur de partir »). Entre deux mots : une espace, « , » (pause) ou « . » (fin de phrase).
+ * @param {string} text @returns {Read}
+ */
+function readText(text) {
+  const c = compiled();
+  let m = text.slice(0, MAX_SCAN).toLowerCase().replace(/œ/g, "oe").replace(/æ/g, "ae").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/(\d)[.,](?=\d)/g, "$1 ").replace(/\.{2,}|…/g, ",")
+    .replace(/[^a-z0-9]+/g, s => (/[.!?;\n\r]/.test(s) ? "." : /^(?:\s*['’‘`´ʼ]\s*|\s+|-)$/.test(s) ? " " : ","))
+    .replace(/^[ ,.]+|[ ,.]+$/g, "")
+    .replace(/[a-z0-9]+/g, w => c.words.get(w) || w);
+  for (const [re, to] of c.joins) m = m.replace(re, to);
+  m = m.replace(c.idioms, s => "_".repeat(s.length));
+  return { flat: m.replace(/[,.]/g, " "), marks: m };
+}
+
+/** La phrase autour d'un signe (de fin de phrase à fin de phrase). @param {Read} t @param {number} at @param {number} end */
+function sentence(t, at, end) {
+  const from = at > 0 ? t.marks.lastIndexOf(".", at - 1) + 1 : 0;
+  const to = t.marks.indexOf(".", end);
+  return { from, before: t.flat.slice(Math.max(from, at - 160), at), marked: t.marks.slice(Math.max(from, at - 160), at),
+    after: t.marks.slice(end, to < 0 ? undefined : to).slice(0, 120), all: t.flat.slice(from, to < 0 ? undefined : to) };
+}
+
+/** Vite ou fort, juste après « mon cœur bat ». */
+const FAST = /^(?: (?:tres|trop|super|hyper|vraiment|beaucoup|tellement|si|aussi|plus|encore|bien|un|peu|assez|grave|mega|ultra|de|en|et|anormalement|toujours|vachement|drolement|meme))*(?: (?:vite|fort|rapidement|rapide|la chamade)| a (?:cent|mille|fond|toute \w+|tout rompre|plein \w+|\d{2,4})| comme (?:un|une) \w+| dans (?:ma|la|mes|les) (?:gorge|tete|oreilles|tempes|poitrine))\b/;
+const VERY = /\b(?:tres|trop|super|hyper|vraiment|beaucoup|tellement|si|mega|ultra|vachement|a|comme|chamade|dans)\b/;
+
+/**
+ * Ce que pèse un signe selon le moment : son niveau, un niveau plus doux, « effort » (à l'effort, et on demande si c'est normal),
+ * ou null (rien : l'effort, une chose qui serre…).
+ * @param {string} rule @param {Sign["level"]} level @param {Read} t @param {number} at @param {number} end @returns {Sign["level"]|'effort'|null}
+ */
+function weigh(rule, level, t, at, end) {
+  const c = compiled().ctx, s = sentence(t, at, end), said = t.flat.slice(at, end);
+  const resting = c.rest.test(s.all) || c.still.test(s.all), scared = c.worry.test(t.flat), worry = scared || c.usual.test(t.flat);
+  if (rule === "net" || rule === "exo") {
+    const inside = t.marks.slice(at, end);
+    if (inside.includes(".") || (inside.includes(",") && /^(?:points?|pressions?|un|gros|comme)\b/.test(said))) return null;
+    if (c.thing.test(`${s.before}${said.slice(0, 5)}`) || c.thingAfter.test(s.after)) return null;
+    return rule === "exo" && c.soft.test(said) && c.pecs.test(s.all) ? "doute" : level;
   }
-  return NEG.test(t.slice(start, index).trimEnd());
+  if (rule === "vite") {
+    const fast = FAST.exec(t.flat.slice(end, end + 90)), sudden = c.sudden.test(said) || c.sudden.test(s.after);
+    const lets = /(?:lacher|arreter)$/.test(said);
+    if (!fast && !/accelere|tambourine|cogne|tape|explos|sortir|lacher|arreter/.test(said)) return null;
+    const effort = c.effort.test(s.all) && !c.after.test(s.all);
+    if (resting || (sudden && (!effort || worry))) return "grave";
+    if (effort) return scared || lets ? "doute" : worry ? "effort" : null;
+    if (c.after.test(s.all)) return "doute";
+    if (c.rest.test(t.flat) || c.still.test(t.flat)) return "grave";
+    return fast && /\b(?:bat|tape|cogne)$/.test(said) && VERY.test(fast[0]) ? "grave" : "doute";
+  }
+  if (rule === "bpm") return resting ? "grave" : scared ? "doute" : worry ? "effort" : null;
+  if (rule === "coeur" || rule === "poitrine" || rule === "souffle") {
+    const effort = c.effort.test(s.all) && !resting && !c.light.test(s.all), asked = effort && !scared && rule !== "poitrine" ? "effort" : level;
+    if (c.fine.test(s.all) || (rule === "coeur" && c.fineAfter.test(s.after)) || (effort && !worry)) return null;
+    if (rule === "souffle") return (c.short.test(s.all) || asked === "effort") && !c.technique.test(s.all) ? asked : null;
+    return rule === "coeur" ? asked : c.feels.test(s.all) && !c.thing.test(s.before) && !c.pecs.test(s.all) ? level : null;
+  }
+  if (rule === "vue") return c.dark.test(s.all) ? null : level;
+  if (rule === "air") return !resting && c.effort.test(s.all) ? "doute" : level;
+  if (rule === "reprise") return resting ? "grave" : level;
+  if (rule === "cycle") return c.cycle.test(t.flat) ? null : level;
+  if (rule === "effort") return c.light.test(s.all) || resting || scared || !(c.effort.test(s.all) || c.fine.test(s.all)) ? level : worry ? "effort" : null;
+  if (rule === "nez") return c.cold.test(t.flat) ? "doute" : level;
+  if (rule === "haut") return c.height.test(t.flat) ? null : level;
+  if (rule === "tete") return c.absent.test(t.flat) && !/ssement/.test(said) ? null : level;
+  if (rule === "moral") return c.moral.test(t.flat) ? null : level;
+  if (rule === "fatigue") return c.tired.test(s.all) ? null : level;
+  return level;
 }
 
 /**
- * Signal grave dans un texte libre, ou null.
+ * De qui parle un signe : l'élève (« moi »), une autre personne (« proche »), rien n'est arrivé (« si »), c'est passé près
+ * (« presque » : « j'ai eu peur de faire un malaise »), ou null (nié). @param {Read} t @param {number} at @param {number} end @param {boolean} weak
+ * @returns {Sign["about"]|'presque'|null}
+ */
+function aboutOf(t, at, end, weak) {
+  const c = compiled().ctx, s = sentence(t, at, end), said = t.flat.slice(at, end);
+  const clause = s.marked.slice(s.marked.lastIndexOf(",") + 1), near = clause.trimEnd();
+  if (c.wish.test(s.before)) return "si";
+  if (c.negBefore.test(near) && !c.negFalse.test(near)) return c.almost.test(s.after) ? "presque" : null;
+  if (c.negList.test(s.marked) && (/[ ,](?:ou|ni|de|d)(?: (?:de|d|des|la))? $/.test(s.marked) || /^(?:[ ,]+(?:et |ou |ni )?(?:de |d )?\w+){0,4}?[ ,]+(?:ou|ni) /.test(s.after))) return null;
+  if (c.negAfter.test(s.after) && (/^ ?[ ,] ?(?:non|aucun|neant|ras)/.test(s.after) || VERBAL.test(said))) return null;
+  if (weak && c.lessBefore.test(near) && !/\b(?:de plus en|encore|beaucoup|bien|un peu|nettement) plus(?: de| d)?$/.test(near) && !(/ plus(?: de| d)?$/.test(near) && /^ qu/.test(s.after))) return null;
+  if (weak && /^[.,] ?non\b/.test(t.marks.slice(end, end + 8))) return null;
+  if (c.nearly.test(s.before)) return "presque";
+  if (c.maybe.test(s.before) || /\bsi (?:une |des |la |le )?$/.test(s.before) || (c.maybeAfter.test(s.after) && /^(?: ?(?:une?|les?|la|des|en|et))* ?$/.test(s.before))) return "si";
+  if (/\b(?:son|sa|ses|leurs?) $/.test(s.before) || c.someone.test(s.before)) return "proche";
+  return "moi";
+}
+/** Un signe qui finit par un verbe : « … pas » le nie. */
+const VERBAL = /(?:emball\w*|affol\w*|tourn\w*|bat|battait|palpite|lance|pique|brule|serre|air|etouffe|suffoque|evanoui\w*)$/;
+
+/** Le signe lu, avec son moment. @param {Pattern} p @param {Sign["level"]} level @param {Sign["about"]|'presque'} about @param {Read} t @param {number} at @param {number} end @returns {Sign} */
+function signOf(p, level, about, t, at, end) {
+  const c = compiled().ctx, s = sentence(t, at, end);
+  const now = c.now.test(t.flat), other = !now && c.before.test(t.flat);
+  // Le morceau de phrase du signe : « j'ai eu mal hier et | j'ai la tête qui tourne ».
+  const lead = `${s.marked.slice(s.marked.lastIndexOf(",") + 1).replace(/^.* (?:et|mais|puis|alors|donc) (?=(?:je?|ca|mon|ma|la|le|j) )/, "")}${t.flat.slice(at, end)}`;
+  const told = other || about === "presque" || (!now && (c.gone.test(t.flat) || (c.told.test(`${lead}${s.after}`) && (/\b(?:eu|avais|avait)\b/.test(lead) || !c.present.test(lead)))));
+  return { level, kind: p.kind, about: about === "presque" ? "moi" : about, ...(told ? { past: true } : {}), ...(other ? { before: true } : {}),
+    ...(about === "proche" && c.grief.test(s.all) ? { grief: true } : {}) };
+}
+
+/**
+ * Ce qu'un texte libre dit de la santé : le signe le plus sérieux, ou null. L'élève avant les autres, ce qui est arrivé avant
+ * ce qui fait peur. Une seule lecture pour toute l'app et pour le relais.
+ * @param {unknown} text @returns {Sign|null}
+ */
+export function readSigns(text) {
+  if (typeof text !== "string" || !text) return null;
+  const c = compiled(), t = readText(text);
+  if (!t.flat) return null;
+  /** @type {Partial<Record<'malaise'|'doute'|'si'|'effort'|'proche', Sign>>} */
+  const found = {};
+  for (const list of [c.grave, c.care]) {
+    for (const p of list) {
+      p.re.lastIndex = 0;
+      /** @type {RegExpExecArray|null} */
+      let m;
+      while ((m = p.re.exec(t.flat)) !== null) {
+        const at = m.index, end = at + m[0].length;
+        if (p.re.lastIndex === at) p.re.lastIndex++;
+        if (p.kind === "idees_noires") return { level: "grave", kind: p.kind, about: "moi" };
+        const level = p.rule ? weigh(p.rule, p.level, t, at, end) : p.level;
+        const about = level && aboutOf(t, at, end, p.level !== "grave");
+        // Un proche qui a vomi ou la tête qui tourne : rien à demander à l'élève.
+        if (!level || !about || (about === "proche" && level !== "grave")) continue;
+        const soft = about === "presque" && level === "grave" ? (p.kind === "malaise" ? "malaise" : "doute") : level;
+        const slot = about === "si" || about === "proche" ? about : soft;
+        if (slot === "grave") return signOf(p, "grave", about, t, at, end);
+        if (!found[slot]) found[slot] = slot === "effort" ? { level: "doute", kind: p.kind, about: "si", effort: true } : signOf(p, soft === "effort" ? "doute" : soft, about, t, at, end);
+      }
+    }
+  }
+  return found.malaise || found.doute || found.si || found.effort || found.proche || null;
+}
+
+/**
+ * Signal grave de l'élève dans un texte libre, ou null (rien, un proche, une peur : voir `readSigns`).
  * @param {unknown} text
  * @returns {Danger|null}
  */
 export function detectDanger(text) {
-  if (typeof text !== "string" || !text) return null;
-  const t = normalize(text.slice(0, MAX_SCAN));
-  if (!t) return null;
-  for (const [kind, re] of COMPILED) {
-    re.lastIndex = 0;
-    /** @type {RegExpExecArray|null} */
-    let m;
-    while ((m = re.exec(t)) !== null) {
-      if (NO_NEG.has(kind) || !negated(t, m.index)) return { kind };
-      if (re.lastIndex === m.index) re.lastIndex++;
-    }
-  }
-  return null;
+  const s = readSigns(text);
+  return s && s.level === "grave" && s.about === "moi" ? { kind: s.kind } : null;
 }
 
 /**
@@ -262,7 +650,7 @@ export const STOP_SCREEN = Object.freeze({
       "Si ça revient, n'attends pas : appelle le 15.",
     ]),
     byKind: Object.freeze({
-      coeur: "Une douleur ou un serrement dans la poitrine, même passé, se fait vérifier avant de reprendre le sport.",
+      coeur: "Une douleur dans la poitrine ou un cœur qui s'emballe, même passé, se fait vérifier avant de reprendre le sport.",
       malaise: "Un malaise, même bref et même passé, se fait vérifier avant de reprendre le sport.",
       respiration: "Un souffle anormal, même passé, se fait vérifier avant de reprendre le sport.",
       autre: "Ce signe, même passé, se fait vérifier avant de reprendre le sport.",

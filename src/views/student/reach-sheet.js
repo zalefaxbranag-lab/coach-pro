@@ -1,7 +1,8 @@
 // @ts-check
 /* « Prévenir {coach} » : sur le téléphone d'un élève invité, rien ne part vers le coach (pas de synchronisation en V1).
    Le message est déjà écrit (et modifiable) : un toucher l'envoie par SMS ou par WhatsApp (l'élève choisit le contact
-   dans l'app qui s'ouvre), ou le copie. `ReachSheet` : une feuille ; `ReachButtons` : les deux boutons, en ligne, sous
+   dans l'app qui s'ouvre), ou le copie. Un message réécrit qui parle d'un signe (« j'ai fait un malaise hier ») a sa conduite,
+   comme dans le fil (health-said.js, ELV-02). `ReachSheet` : une feuille ; `ReachButtons` : les deux boutons, en ligne, sous
    un avertissement déjà affiché (résultat d'une douleur). */
 import { html, useState, useEffect } from "../../lib/html.js";
 import { haptic } from "../../lib/haptics.js";
@@ -9,13 +10,15 @@ import { Sheet } from "../../ui/sheet.js";
 import { Button, TextArea } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
+import { store } from "../../lib/store.js";
 import { outsideLinks } from "../shared/outside-links.js";
+import { useFieldSaid } from "./health-said.js";
 
 /**
- * SMS et WhatsApp avec `text` déjà écrit. Texte vide : boutons grisés.
- * @param {{ coach: string, text: string }} p
+ * SMS et WhatsApp avec `text` déjà écrit. Texte vide : boutons grisés. `onSend` : au toucher, avant que l'autre app s'ouvre.
+ * @param {{ coach: string, text: string, onSend?: () => void }} p
  */
-export function ReachButtons({ coach, text }) {
+export function ReachButtons({ coach, text, onSend }) {
   const clean = String(text || "").trim();
   if (!clean) {
     return html`<div class="grid2 sb-reach-btns">
@@ -23,10 +26,10 @@ export function ReachButtons({ coach, text }) {
       <${Button} kind="secondary" icon="message-circle" disabled=${true}>WhatsApp<//>
     </div>`;
   }
-  const links = outsideLinks(clean);
+  const links = outsideLinks(clean), sent = () => { haptic("tap"); if (onSend) onSend(); };
   return html`<div class="grid2 sb-reach-btns">
-    <a class="btn primary" href=${links.sms} onClick=${() => haptic("tap")} aria-label=${`Envoyer à ${coach} par SMS`}><${Icon} name="message-square-text" />SMS</a>
-    <a class="btn secondary" href=${links.whatsapp} target="_blank" rel="noopener noreferrer" onClick=${() => haptic("tap")}
+    <a class="btn primary" href=${links.sms} onClick=${sent} aria-label=${`Envoyer à ${coach} par SMS`}><${Icon} name="message-square-text" />SMS</a>
+    <a class="btn secondary" href=${links.whatsapp} target="_blank" rel="noopener noreferrer" onClick=${sent}
       aria-label=${`Envoyer à ${coach} par WhatsApp`}><${Icon} name="message-circle" />WhatsApp</a>
   </div>`;
 }
@@ -43,7 +46,11 @@ export function ReachSheet({ open, coach, text, onClose, title, lead, back = nul
   // Chaque ouverture repart du message prévu (une feuille rouverte pour un autre message ne garde pas l'ancien).
   useEffect(() => { if (open) setMsg(text); }, [open, text]);
   const clean = msg.trim();
+  // Seulement ses mots à lui : le message prévu dit déjà ce que l'app sait (une alerte levée plus tôt).
+  const w = store.get(), said = useFieldSaid(w.clients.find(c => c.id === w.me.clientId));
+  const read = () => { if (clean !== text.trim()) said.check(clean); };
   const copy = async () => {
+    read();
     try {
       await navigator.clipboard.writeText(clean);
       haptic("success");
@@ -57,7 +64,8 @@ export function ReachSheet({ open, coach, text, onClose, title, lead, back = nul
     <div class="stack sb-reach-sheet" style="--gap:12px">
       <p class="small sub" style="margin:0">${lead || `Cette app n'envoie rien à ${coach} depuis ce téléphone. Envoie-lui ce message toi-même : tu choisis ${coach} dans tes contacts.`}</p>
       <${TextArea} value=${msg} onInput=${setMsg} rows=${4} maxLength=${1000} label=${`Message pour ${coach}`} />
-      <${ReachButtons} coach=${coach} text=${msg} />
+      ${said.card}
+      <${ReachButtons} coach=${coach} text=${msg} onSend=${read} />
       <${Button} kind="ghost" icon="copy" disabled=${!clean} onClick=${copy}>Copier le message<//>
     </div>
   <//>`;

@@ -796,3 +796,16 @@
 .sc-follow-opts.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 @container screen (min-width: 640px) { .sc-follow-opts.four { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .sb-dict-alert { margin-bottom: 14px; }
+/* lot v7-mots */
+/* Conduite après un texte qui parle de santé (health-said.js, ELV-02, ELV-03) : sous le champ, ou en tête d'un écran de fin. */
+.sa-said { width: 100%; margin-top: 12px; text-align: left; }
+.sa-said:empty { display: none; }
+.stack > .sa-said { margin-top: 0; }
+.sa-congrats .sa-said { margin-top: 18px; }
+/* « C'était quoi ? » après l'écran du 15 (which-sign.js, ELV-10) : une carte sur « Séance arrêtée », une partie de la carte d'alerte sur
+   Aujourd'hui (jamais une carte dans une carte). */
+.sh-which { display: grid; gap: 8px; }
+.sh-which .sa-reasons { margin-top: 4px; }
+.sa-hero-soft .sh-which { margin-top: 4px; padding: 14px 0 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; box-shadow: none; }
+.sh-which-said { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; margin: 0; }
+.sh-which-said .sa-link { margin: 0 -6px; }

@@ -284,3 +284,7 @@ button.sb-pill::after { content: ""; position: absolute; inset: -9px -4px; }
 .sb-demo-age-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
 .sb-demo-age + .space-body { --safe-t: 0px; }
 @container screen (min-width: 900px) { .sb-demo-age { align-self: center; width: min(760px, calc(100% - 24px)); margin: 0 0 8px; } }
+/* lot v7-mots */
+/* Bilan envoyé qui parle d'un signe : la conduite avant « Envoyé » (health-said.js, ELV-03). */
+.sb-wk-care { margin: 16px 0 12px; }
+.sb-wk-care:empty { display: none; }

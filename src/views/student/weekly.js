@@ -3,6 +3,8 @@
  * Bilan de la semaine (2 min) : rappel de la semaine (séances, records), 4 réglages de 1 à 5 avec un mot à chaque
  * cran (grandes touches), victoire et difficulté (facultatives), envoi au coach. Déjà envoyé : récapitulatif et
  * réponse du coach quand le bilan est validé (texte ou note vocale). Solo : le bilan reste privé.
+ * Les deux textes sont lus comme le fil et la dictée (`healthRead`, ELV-03) : « la tête qui tourne deux fois » passe avant
+ * « Envoyé », avec quoi faire et « Prévenir {coach} » (health-said.js).
  */
 import { html, useState, useMemo, useRef, useEffect } from "../../lib/html.js";
 import * as E from "../../engine/index.js";
@@ -11,7 +13,6 @@ import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { plural, cleanText } from "../../lib/format.js";
 import { addDays, dayKey, diffDays, fmtDM, fmtDayRel, fmtLong, fmtTime } from "../../lib/dates.js";
-import { detectDangerIn } from "../../ai/safety.js";
 import { TopBar, Button, TextArea, Field, Empty, Status, Avatar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useStopScreen } from "../../ui/screen.js";
@@ -19,6 +20,8 @@ import { VoicePlayer } from "./thread-voice.js";
 import { frSpace } from "./thread-model.js";
 import { coachReceives, notReceivedLine } from "./coach-reach.js";
 import { sessionsDoneText } from "./session-plan.js";
+import { HealthSaid } from "./health-said.js";
+import { worstOf, mustCare } from "../../ai/health-read.js";
 
 /** @typedef {import("../../lib/types.js").Checkin} Checkin */
 /** @typedef {'energy'|'hunger'|'stress'|'sleep'} ScaleKey */
@@ -165,9 +168,10 @@ function Weekly({ base, coach, c, today, now, week, chk, m, records, nextDue, do
     if (missing) return;
     const win = cleanText(d.win, MAX_TXT), hard = cleanText(d.hard, MAX_TXT);
     // Signe grave écrit dans le bilan : le bilan part ET le coach reçoit une alerte (K1), dès le premier envoi ; puis
-    // l'écran d'arrêt « hors séance ». Le texte qui l'a levée est celui qui l'a décrit.
-    const danger = detectDangerIn([win, hard].filter(Boolean));
-    const said = danger ? ([win, hard].find(x => x && detectDangerIn([x])) || win || hard) : "";
+    // l'écran d'arrêt « hors séance ». Le texte qui l'a levée est celui qui l'a décrit. Un mot d'alerte (tête qui tourne,
+    // nausée) : sa carte, au-dessus de « Envoyé ».
+    const heard = worstOf([win, hard]);
+    const danger = heard && heard.read.kind === "danger" ? heard.read.danger : null, said = heard ? heard.text : "";
     /** @type {any} */
     const answers = { energy: d.energy, hunger: d.hunger, stress: d.stress, sleep: d.sleep };
     if (win) answers.win = win;
@@ -175,12 +179,12 @@ function Weekly({ base, coach, c, today, now, week, chk, m, records, nextDue, do
     const t = Date.now();
     const token = store.update(reach ? (danger ? "Bilan envoyé · alerte transmise" : "Bilan envoyé") : "Bilan gardé", x => {
       const n = E.submitCheckin(x, { clientId: c.id, answers, week }, t);
-      return danger && n !== x ? E.reportAlert(n, { clientId: c.id, kind: danger.kind, note: said, source: "texte" }, t) : n;
+      return danger && n !== x ? E.reportAlert(n, { clientId: c.id, kind: danger, note: said, source: "texte" }, t) : n;
     }, danger ? { undoable: false } : undefined);
     if (!token) { toast("Bilan impossible à envoyer : il a peut-être déjà été validé.", { tone: "danger" }); return; }
     setEditing(false);
-    if (danger) { haptic("warn"); stop(danger.kind, "repos"); return; }
-    haptic("success");
+    if (danger) { haptic("warn"); stop(danger, "repos"); return; }
+    haptic(heard && mustCare(heard.read) ? "warn" : "success");
     toast(sent ? (reach ? `Bilan mis à jour pour ${coachName}.` : "Bilan mis à jour.") : reach ? `Bilan envoyé à ${coachName}.` : coach ? "Bilan gardé sur ce téléphone." : "Bilan gardé.",
       { tone: "ok", undo: () => store.revert(token) });
   };
@@ -191,7 +195,10 @@ function Weekly({ base, coach, c, today, now, week, chk, m, records, nextDue, do
   }
   if (sent && !editing) {
     const line = reach && coach && chk ? sentLine(coach, chk, now, E.tzOf(c), today) : null;
+    // Un signe raconté dans le bilan parle de la semaine passée : la conduite « après coup ».
+    const heard = worstOf([a.win, a.hard]);
     return html`${recap}
+      ${heard && mustCare(heard.read) && html`<div class="sb-wk-care" role="status"><${HealthSaid} key=${heard.text} me=${c} text=${heard.text} read=${heard.read} past=${true} /></div>`}
       <div class="sb-sent card pad-l">
         <span class="sb-sent-ico" aria-hidden="true"><${Icon} name="circle-check" /></span>
         <div class="grow stack" style="--gap:4px">
