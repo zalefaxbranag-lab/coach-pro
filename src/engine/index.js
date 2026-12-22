@@ -26,6 +26,7 @@ export { weekAlerts, checkinCare, careNotice, careWords } from "./health-week.js
 export { excusedBy } from "./excused.js";
 export { painListOf, painOn, painSaid, painsToFollow, strongPending, STRONG_DAYS, painAdvice, painsAu, zoneTon, zonesTon, askedText, severeText, lightSpares } from "./readiness.js";
 export { withPains, isSignal, alertToFollow } from "./hurt.js";
+export { thresholdTold } from "./seuil.js"; // seuil de douleur changé : qui le lit dans son fil (VC-08)
 export { metrics, rapidLoss, plannedIn, exerciseSeries, weightSeries, weeklyAdherence, sessionsCounted, exercisesOf, recordsOf, sessionList, freeList, freeOf, PRS_MAX } from "./metrics.js";
 // Ce que le coach voit (partages, périodes privées), poids, prudence sur les calories, propositions encore vraies.
 export { coachDays, coachDaysOf, coachPainDays, coachSees, coachWhy, hiddenCount, privateCount, SHARE_SCOPES } from "./shared.js";

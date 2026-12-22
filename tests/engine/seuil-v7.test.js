@@ -162,6 +162,8 @@ test("réglé en plusieurs touches : un seul mot, du premier au dernier ; revenu
   assert.equal(E.updateClient(w, { clientId: "julie", patch: { rules: { missed: "sauter" } } }, NOW).messages.length, w.messages.length);
   assert.equal(E.setCoachRules(w, { rules: { reprise: "meme" } }, NOW).messages.length, w.messages.length);
   assert.equal(own(w, 4, NOW).messages.length, w.messages.length, "la même valeur que le coach");
+  // Qui vient de le lire : celui à qui on l'écrit, pas un mot d'avant ni un message d'autre chose ; revenu au départ, personne.
+  assert.deepEqual([E.thresholdTold(w, two), E.thresholdTold(two, E.sendMessage(two, { clientId: "julie", from: "coach", kind: "texte", text: "Ça va mieux ?" }, NOW + 5000)), E.thresholdTold(two, back)], [["julie"], [], []]);
 });
 
 test("une douleur d'hier corrigée après un seuil changé : ce que le coach en reçoit et ce que le fil dit vont ensemble", () => {

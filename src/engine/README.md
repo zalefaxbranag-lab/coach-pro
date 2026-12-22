@@ -567,7 +567,8 @@ ou aucun destinataire actif, ou pas de coach → même monde. Un message `broadc
   se jugent au nouveau. Sauf une douleur déjà transmise qui n'a pas baissé : elle ne perd ni la séance prudente, ni sa carte.
 - **L'élève le lit** dans le fil (`thresholdText`), avec les mots de « Ce que Léa voit » (« une douleur à partir de 2/10 », jamais
   « seuil »), au plus un mot par réglage : des touches rapprochées se fondent, et revenir au départ le retire. Rien pour un suivi
-  terminé ou une invitation pas encore ouverte. « Ce que Léa voit » dit toujours le réglage du jour.
+  terminé ou une invitation pas encore ouverte. « Ce que Léa voit » dit toujours le réglage du jour. Le coach ne lit « Julie le lit dans
+  votre fil » que si le mot y est vraiment (`thresholdTold`).
 
 ### Sa journée, dite au coach (engine/coach-day.js)
 - `E.formOfDay(world, client, now)` → `{ lines, said }` : la forme telle qu'elle a été donnée, même à moitié (nuit, énergie, heures

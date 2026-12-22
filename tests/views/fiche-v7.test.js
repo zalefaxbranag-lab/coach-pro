@@ -300,15 +300,23 @@ test("règles pour Julie : le seuil baissé dit qu'il vaut pour la suite et que 
   const one = store.get();
   await s.tap(less);
   assert.equal(E.rulesOf(store.get(), "julie").painThreshold, 2);
+  assert.match(s.v.text(), /Seuil de douleur de Julie : 2\/10\. Julie le lit dans votre fil\./);
   assert.match(String(store.get().messages.slice(-1)[0].text), /à partir de 2\/10 \(avant : 4\/10\)/);
   assert.equal(store.get().messages.length, one.messages.length, "deux touches, un mot");
   const undo = s.v.nodes(n => n.type === "button" && n.text.trim() === "Annuler");
   await s.v.act(() => undo[undo.length - 1].props.onClick({}));
   assert.deepEqual([E.rulesOf(store.get(), "julie").painThreshold, JSON.stringify(store.get().messages), JSON.stringify(store.get().days)], [3, JSON.stringify(one.messages), JSON.stringify(one.days)]);
-  // « Mes règles » : le seuil revient à celui du coach, et c'est dit.
+  // « Mes règles » : revenu au départ, le mot s'en va du fil ; le toast ne dit plus que Julie y lit quelque chose.
   await s.tap("Mes règles");
-  assert.match(s.v.text(), /Julie suit de nouveau tes règles\. Seuil de douleur : 4\/10\. Julie le lit dans votre fil\./);
-  assert.equal(JSON.stringify(store.get().days), JSON.stringify(was.days), "les journées sont celles du départ");
+  assert.match(s.v.text(), /Julie suit de nouveau tes règles\. Seuil de douleur : 4\/10\.(?! Julie le lit)/);
+  assert.equal(JSON.stringify([store.get().days, store.get().messages]), JSON.stringify([was.days, was.messages]), "les journées et le fil sont ceux du départ");
+  // Le lendemain, c'est un nouveau réglage : le seuil revient à celui du coach, et c'est dit.
+  const next = await coach(ClientRulesCard, E.updateClient(knee(2), { clientId: "julie", patch: { rules: { painThreshold: 2 } } }, T(TUE, 8, 30)), T(TUE, 9) + 86400000);
+  await next.tap("Mes règles");
+  assert.match(next.v.text(), /Julie suit de nouveau tes règles\. Seuil de douleur : 4\/10\. Julie le lit dans votre fil\./);
+  assert.match(String(store.get().messages.slice(-1)[0].text), /à partir de 4\/10 \(avant : 2\/10\)/);
+  await next.v.act(() => next.v.nodes(n => n.type === "button" && n.text.trim() === "Mon accord")[0].props.onClick({}));
+  assert.doesNotMatch(next.v.text(), /Julie le lit/, "le mot d'avant ne se redit pas pour une autre règle");
   // Seule la montée des charges change : pas un mot sur le seuil.
   const auto = await coach(ClientRulesCard, knee(2));
   await auto.v.act(() => auto.v.nodes(n => n.type === "button" && n.text.trim() === "Mon accord")[0].props.onClick({}));
@@ -326,9 +334,23 @@ test("règles pour Julie : suivi terminé ou app sur un autre téléphone, on ne
   await far.tap(less);
   assert.match(far.v.text(), /Seuil de douleur de Julie : 3\/10\. En démo, rien ne part vers le téléphone de Julie : préviens Julie toi-même\./);
   const every = await coach(RulesCard, away);
-  assert.match(every.v.text(), /Un seuil changé ne vaut que pour la suite, et l'élève le lit dans son fil\./);
+  assert.match(every.v.text(), /Tu reçois une carte Sécurité\. Un seuil changé ne vaut que pour la suite\./);
+  assert.doesNotMatch(every.v.text(), /dans (son|leur|votre) fil/, "rien de promis avant de savoir à qui");
   await every.tap("Seuil de douleur, sur 10 : moins");
-  assert.match(every.v.text(), /Seuil de douleur : 3\/10\. En démo, rien ne part vers le téléphone de Julie/);
+  // Le compte annoncé est celui des fils où le mot arrive vraiment, chez un élève dont l'app est ici.
+  const got = store.get().messages.filter(m => typeof m.seuil === "number").map(m => m.clientId), here = got.filter(id => id !== "julie");
+  assert.ok(here.length > 5 && got.includes("julie"));
+  assert.match(every.v.text(), new RegExp(`Seuil de douleur : 3/10\\. ${here.length} élèves le lisent dans leur fil\\. En démo, rien ne part vers le téléphone de Julie : préviens Julie toi-même\\.`));
+  await every.tap("Seuil de douleur, sur 10 : plus");
+  assert.match(every.v.text(), /Seuil de douleur : 4\/10\.(?! (\d+ élèves|En démo))/, "revenu au départ : plus rien dans les fils, plus rien n'est annoncé");
+  // Un seul élève : son prénom ; son app ailleurs : rien n'est promis.
+  const alone = (/** @type {World} */ w) => ({ ...w, clients: w.clients.filter(c => c.id === "julie") }), one = await coach(RulesCard, alone(TUESDAY));
+  await one.tap("Seuil de douleur, sur 10 : moins");
+  assert.match(one.v.text(), /Seuil de douleur : 3\/10\. Julie le lit dans votre fil\./);
+  const gone = await coach(RulesCard, alone(away));
+  await gone.tap("Seuil de douleur, sur 10 : moins");
+  assert.match(gone.v.text(), /Seuil de douleur : 3\/10\. En démo, rien ne part vers le téléphone de Julie/);
+  assert.doesNotMatch(gone.v.text(), /fil\./);
   // Son seuil à elle, ou un suivi terminé : le réglage général ne la concerne pas.
   for (const w of [E.updateClient(away, { clientId: "julie", patch: { rules: { painThreshold: 6 } } }, T(TUE, 8, 10)), E.setClientStatus(away, { clientId: "julie", status: "termine" }, T(TUE, 8, 10))]) {
     const x = await coach(RulesCard, w);

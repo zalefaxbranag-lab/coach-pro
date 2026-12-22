@@ -9,6 +9,7 @@ import { store } from "../../lib/store.js";
 import * as E from "../../engine/index.js";
 import { Segmented, Stepper, Button } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
+import { cap, plural } from "../../lib/format.js";
 import { nb } from "./activity-data.js";
 import { awayTail } from "./away.js";
 
@@ -33,6 +34,16 @@ export function clientRuleTexts(r, base, first, away = false) {
   };
 }
 
+/**
+ * Seuil de douleur changé : qui le lit dans son fil, et sur quels téléphones il n'arrive pas, d'après ce que le moteur vient d'écrire
+ * (`thresholdTold`) ; « » pour une autre règle, ou un seuil revenu où il était. @param {World} before @param {World} after
+ */
+export function readBy(before, after) {
+  const ids = E.thresholdTold(before, after), near = ids.filter(id => !E.studentAway(after, E.clientOf(after, id)));
+  const one = near.length === 1 ? cap(E.shownName(after, /** @type {Client} */ (E.clientOf(after, near[0]))) || "ton élève") : "";
+  return [one ? `${one} le lit dans votre fil.` : near.length ? `${plural(near.length, (after.coach && after.coach.word) || "élève")} le lisent dans leur fil.` : "", awayTail(after, ids)].filter(Boolean).join(" ");
+}
+
 /** @param {{ w: World, client: Client }} props */
 export function ClientRulesCard({ w, client }) {
   const toast = useToast();
@@ -43,14 +54,11 @@ export function ClientRulesCard({ w, client }) {
   const t = clientRuleTexts(r, base, first, E.studentAway(w, client));
   /** @param {Record<string, any>|null} patch @param {string} msg @param {string} [more] la suite du toast */
   const change = (patch, msg, more = "") => {
-    const now = Date.now();
+    const now = Date.now(), before = store.get();
     const token = store.update(`Règles de ${first} : ${msg}`, x => E.updateClient(x, { clientId: client.id, patch: { rules: patch } }, now));
     if (!token) return;
-    toast(nb([msg, more].filter(Boolean).join(" ").trim()), { tone: "ok", undo: () => store.revert(token) });
+    toast(nb([msg, more, readBy(before, token)].filter(Boolean).join(" ")), { tone: "ok", undo: () => store.revert(token) });
   };
-  /** Le seuil change : l'élève le lit-il dans le fil ? */
-  const told = client.status === "termine" || E.awaitingInvite(client, E.daysOf(w, client.id)) ? ""
-    : E.studentAway(w, client) ? awayTail(w, [client.id]) : `${first[0].toUpperCase()}${first.slice(1)} le lit dans votre fil.`;
   /** Même valeur que la règle du coach : la règle propre s'efface. @param {keyof ClientRules} k @param {any} v */
   const val = (k, v) => (v === /** @type {any} */ (base)[k] ? null : v);
   return html`<section class="stack" style="--gap:8px" aria-label=${`Règles pour ${first}`}>
@@ -59,7 +67,7 @@ export function ClientRulesCard({ w, client }) {
         <h3 class="ca-h4">Règles pour ${first}</h3>
         <span class="xs muted">${own ? `Différentes de « Ma façon de coacher » pour ${first}.` : "Celles de « Ma façon de coacher »."}</span>
       </div>
-      ${own && html`<${Button} kind="ghost" size="s" icon="rotate-ccw" onClick=${() => change(null, `${first} suit de nouveau tes règles.`, r.painThreshold === base.painThreshold ? "" : `Seuil de douleur : ${base.painThreshold}/10. ${told}`)}>Mes règles<//>`}
+      ${own && html`<${Button} kind="ghost" size="s" icon="rotate-ccw" onClick=${() => change(null, `${first} suit de nouveau tes règles.`, r.painThreshold === base.painThreshold ? "" : `Seuil de douleur : ${base.painThreshold}/10.`)}>Mes règles<//>`}
     </div>
     <div class="card cc-rules">
       <div class="cc-rule">
@@ -69,7 +77,7 @@ export function ClientRulesCard({ w, client }) {
             onChange=${(/** @type {number|null} */ v) => {
               if (v == null || Math.round(v) === r.painThreshold) return;
               const n = Math.round(v);
-              change({ painThreshold: val("painThreshold", n) }, n === base.painThreshold ? `Seuil ${E.deNom(first)} : ${n}/10, comme tes règles.` : `Seuil de douleur ${E.deNom(first)} : ${n}/10.`, told);
+              change({ painThreshold: val("painThreshold", n) }, n === base.painThreshold ? `Seuil ${E.deNom(first)} : ${n}/10, comme tes règles.` : `Seuil de douleur ${E.deNom(first)} : ${n}/10.`);
             }} />
         </div>
         <p class="small cc-rule-text" aria-live="polite">${t.pain}</p>

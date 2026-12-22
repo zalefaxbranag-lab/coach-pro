@@ -70,6 +70,12 @@ function tellThreshold(w, c, was, next, now) {
   return addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text, seuil: from }, now);
 }
 
+/** Élèves à qui ce changement vient d'écrire le nouveau seuil dans le fil : personne si le seuil est revenu où il était. @param {World} w avant @param {World} n après @returns {string[]} */
+export function thresholdTold(w, n) {
+  const had = new Set(arr(w.messages));
+  return arr(n.messages).filter(m => m && isNum(m.seuil) && !had.has(m)).map(m => m.clientId);
+}
+
 /**
  * Le monde après un changement de règles (`n`), avec ce que les seuils de douleur qui bougent demandent : les douleurs déjà notées gardent
  * le leur, et l'élève le lit dans le fil. Seuls les élèves dont le seuil change vraiment (un seuil à part ne suit pas celui du coach).

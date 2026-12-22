@@ -9,7 +9,7 @@ import { haptic } from "../../lib/haptics.js";
 import { Segmented, Stepper, Chip, Chips } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
 import { nb } from "./activity-data.js";
-import { awayTail } from "./away.js";
+import { readBy } from "./client-rules.js";
 
 /** @typedef {import("../../lib/types.js").CoachRules} CoachRules */
 /** @typedef {import("../../lib/types.js").World} World */
@@ -46,7 +46,7 @@ export function ruleTexts(r, word) {
     reprise: r.reprise === "meme"
       ? "Après deux semaines ou plus sans séance, la première séance reprend les charges d'avant, sans les monter."
       : "Après deux semaines ou plus sans séance, la première semaine est allégée : une série de moins, charges −10 % (−20 % après quatre semaines, −30 % après huit). Elles remontent ensuite de séance en séance. Une charge que tu choisis passe toujours telle quelle.",
-    pain: `À partir de ${r.painThreshold}/10, la séance passe en mode prudent et l'exercice qui sollicite la zone est remplacé par ton alternative (sinon retiré). Tu reçois une carte Sécurité. Un seuil changé ne vaut que pour la suite, et ${the} le lit dans son fil.`,
+    pain: `À partir de ${r.painThreshold}/10, la séance passe en mode prudent et l'exercice qui sollicite la zone est remplacé par ton alternative (sinon retiré). Tu reçois une carte Sécurité. Un seuil changé ne vaut que pour la suite.`,
     assistant: r.assistant === "saisies"
       ? `L'assistant aide ${the} à noter séance, forme et repas ; toute question t'est transmise directement.`
       : `L'assistant répond aussi aux questions pratiques dans le cadre de ton plan (exercice, horaire, matériel) ; le reste t'est transmis.`,
@@ -81,15 +81,13 @@ export function RulesCard({ world }) {
   const r = E.rulesOf(world);
   const word = world.coach?.word || "élève";
   const t = ruleTexts(r, word);
-  /** @param {Partial<CoachRules>} patch @param {string} msg @param {string} [more] la suite du toast */
-  const change = (patch, msg, more = "") => {
-    const now = Date.now();
+  /** @param {Partial<CoachRules>} patch @param {string} msg */
+  const change = (patch, msg) => {
+    const now = Date.now(), before = store.get();
     const token = store.update(`Règle : ${msg}`, w => E.setCoachRules(w, { rules: patch }, now));
     if (!token) return;
-    toast(nb([msg, more].filter(Boolean).join(" ")), { tone: "ok", undo: () => store.revert(token) });
+    toast(nb([msg, readBy(before, token)].filter(Boolean).join(" ")), { tone: "ok", undo: () => store.revert(token) });
   };
-  /** Élèves que le seuil général concerne et dont l'app est sur un autre téléphone : le fil n'y arrive pas. */
-  const far = () => awayTail(world, world.clients.filter(c => c.status !== "termine" && !(c.rules && c.rules.painThreshold) && !E.awaitingInvite(c, E.daysOf(world, c.id))).map(c => c.id));
   const missedLbl = { decaler: "décaler", sauter: "sauter", rattraper_weekend: "rattraper le week-end" };
   const progLbl = { double: "double", lineaire: "linéaire", ressenti: "au ressenti" };
   return html`<div class="card cc-rules">
@@ -130,7 +128,7 @@ export function RulesCard({ world }) {
     <${Rule} title="Seuil de douleur" text=${t.pain}>
       <div class="cc-rule-step">
         <${Stepper} label="Seuil de douleur, sur 10" value=${r.painThreshold} min=${1} max=${10} step=${1} decimals=${0} unit="/10"
-          onChange=${(/** @type {number|null} */ v) => { if (v != null && Math.round(v) !== r.painThreshold) change({ painThreshold: Math.round(v) }, `Seuil de douleur : ${Math.round(v)}/10.`, far()); }} />
+          onChange=${(/** @type {number|null} */ v) => { if (v != null && Math.round(v) !== r.painThreshold) change({ painThreshold: Math.round(v) }, `Seuil de douleur : ${Math.round(v)}/10.`); }} />
       </div>
     <//>
     <${Rule} title=${`Assistant de ${theWord(word)}`} text=${t.assistant}>
