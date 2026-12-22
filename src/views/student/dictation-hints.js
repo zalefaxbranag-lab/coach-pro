@@ -193,7 +193,7 @@ export function hintSaid(said, o) {
     case "poids": return h.kg !== undefined
       ? { icon: "scale", title: `${num(h.kg, 1)}${NB}kg${NB}: ta pesée${NB}?`, text: "Si c'était la charge d'un exercice, redis-la avec son nom.", tone: "info", ask: true }
       : { icon: "scale", title: `Ta pesée, à combien${NB}?`, text: "Redis-la avec son chiffre : « pesée 68,4 kg »." };
-    case "jeun": return { icon: "utensils", title: "Un repas sauté ne se note pas.", text: "L'app compte seulement ce que tu manges." };
+    case "jeun": return { icon: "utensils", title: "Ce que tu n'as pas mangé ne se note pas.", text: "L'app compte seulement ce que tu manges." };
     case "coucher": return { icon: "moon", title: "Il manque la durée de ta nuit.", text: "Redis-la : « dormi 6 h », ou « dormi de minuit à 6 h »." };
     case "sieste": return { icon: "moon", title: "Une sieste ne compte pas dans ta nuit.", text: "Ici, dis seulement les heures de la nuit : « dormi 6 h »." };
     case "mesure": return { icon: "ruler", title: "Les mensurations ne se notent pas ici.", text: "Ta pesée et tes photos, si : dans Progrès." };

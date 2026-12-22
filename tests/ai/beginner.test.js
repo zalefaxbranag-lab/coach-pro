@@ -93,6 +93,9 @@ test("un aliment n'est jamais un exercice, et dit seul c'est un repas", () => {
     ["une pomme", "repas Une pomme"], ["2 pommes", "repas 2 pommes"], ["une banane et un yaourt", "repas Une banane et un yaourt"], ["une salade", "repas Une salade"], ["pizza", "repas Pizza"],
     ["j'ai mangé 2 oeufs mollets", "repas 2 oeufs mollets"], ["mollets 3x15", "Mollets debout 3x 15"], ["pompes 3x10 et une pomme", "Pompes 3x 10 ; repas Une pomme"], ["une balade", "combien Marche"],
     ["la pêche", "forme e3"], ["j'ai acheté une pizza", "? j'ai acheté une pizza"],
+    // Les mots qu'on ajoute en parlant ne sont ni un aliment, ni le nom du repas.
+    ["une pizza et c'est tout", "repas Une pizza"], ["genre une pizza quoi", "repas Une pizza"], ["voilà j'ai mangé une pomme", "repas Une pomme"],
+    ["alors ce midi une salade voilà", "repas Ce midi une salade"], ["un bon burger", "repas Un bon burger"], ["c'est tout", ""], ["voilà", ""],
   ]);
   const bad = [];
   for (const f of FOODS) for (const a of [f.name, ...f.aliases]) for (const t of [a, `2 ${a}`, `midi : ${a}`]) {

@@ -221,6 +221,11 @@ const MEAL_TIME = /\b(?:matin|midi|soir|brunch|apero)\b/;
 const MEAL_CUE = /\b(?:mange|mangee|manger|repas|petit dej|petit-dej|petit dejeuner|petit-dejeuner|dejeuner|dejeune|diner|dine|gouter|collation|en-cas|encas|snack)\b/;
 /** « Une pomme » n'est pas « une pompe », ni « une salade » une balade : un aliment dit d'un mot n'est jamais un exercice. @param {string} word */
 const isFood = word => { const m = parseMeal(word); return !!m && m.items.length > 0 && !m.unknown.length; };
+/** Mots de remplissage autour d'un repas dicté : « alors ce midi du riz, voilà », « une pizza et c'est tout », « genre une pizza quoi ». */
+const FILL_IN = /^\s*(?:(?:voil[àa]|alors|ben|bah|euh+|heu+|donc|bref|genre|du coup|en fait|et puis|bon(?=[\s,]+(?:ben|bah|alors|voil[àa]|donc|du coup|euh|j['’])))[\s,:]+)+/i;
+const FILL_OUT = /(?:[\s,]+(?:(?:et|mais)\s+(?:puis\s+)?)?(?:voil[àa](?:\s+quoi)?|c['’]est\s+tout(?:\s+ce\s+que\s+j['’]ai\s+(?:mang[ée]|pris))?|quoi))+[\s.!]*$/i;
+/** Le repas sans eux ; il ne reste rien : le texte tel quel. @param {string} s */
+const plainMeal = s => s.replace(FILL_IN, "").replace(FILL_OUT, "").trim() || s;
 /** « La pêche », « la patate » : une forme, pas un fruit. */
 const IDIOM = /^(?:j'ai |jai )?(?:la|le) [a-z]+$/;
 /** « J'ai fait », tout court. */
@@ -937,7 +942,7 @@ export function localDictee(text, ctx = {}) {
         if (/\d/.test(t)) unknown();
         continue;
       }
-      const text0 = clean(orig(frag.start, frag.start + frag.text.length), 300);
+      const text0 = plainMeal(clean(orig(frag.start, frag.start + frag.text.length), 300));
       const cue = MEAL_CUE.test(t);
       const meal = parseMeal(text0);
       // Le libellé garde les mots de l'élève (« Ce midi une pizza 4 fromages et un coca », P2-10), sans « j'ai mangé »
