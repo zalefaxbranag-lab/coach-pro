@@ -5368,6 +5368,7 @@ J("C32", "coach", "Bilan d'Inès et sa question restée ouverte (le mariage) : v
 });
 
 J("C33", "coach", "Invitation comptée à l'arrivée, aperçu sans effet, forfait dit pareil partout (CR-04, CR-05, CR-09, CR-10, CR-17, CR-19)", { key: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 }); // les montants de la démo suivent le jour
   await t.enterCoach();
   const pick = (/** @type {string} */ s, /** @type {RegExp} */ re) => (s.match(re) || [""])[0];
   const flat = (/** @type {string} */ s) => s.replace(/\n+/g, " | ");
