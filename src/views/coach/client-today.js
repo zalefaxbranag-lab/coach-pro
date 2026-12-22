@@ -12,14 +12,13 @@ import {
   todayTitle,
   logSetCounts, setsWords, warmWord, planWords, liveWords, // comptes d'une séance, les mêmes que chez l'élève (NE-06, NC-06)
 } from "../../engine/index.js";
-import { getExercise } from "../../domain/exercises.js";
 import { Badge, Status, ProgressBar, Notice, Empty, Button, Stepper, Chips, Chip, Segmented, Select } from "../../ui/components.js";
 import { WeekDots } from "../../ui/charts.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useConfirm } from "../../ui/screen.js";
 import { SessionSheet, PastSessions, dayWords, notedOn, planOn, setName } from "./client-sessions.js";
-import { SetRows, draftOf, oddRow, setsOfRows } from "./sets-rows.js";
+import { SetRows, draftOf, oddRow, setsDone } from "./sets-rows.js";
 import { keptWords, rowsOf, sessionShown, withEdit } from "./log-edits.js";
 import { TAP_GUARD_MS } from "./client-status.js";
 import { asSeenBy, nothingLine, keepUnits, deNom, endDot, LEVEL_LABEL } from "./queue-logic.js";
@@ -306,16 +305,6 @@ export const effortWord = v => effortWordLow(v);
 
 /** Jours passés proposés dans « Séance faite avec moi » (« Autre jour »). */
 const LOG_BACK = 14;
-
-/**
- * Les séries cochées, chacune avec l'exercice montré : remplacé ce jour-là (douleur, zone à ménager), c'est lui qui a été fait,
- * pas celui du programme (RE-15 : ni son nom, ni ses records, ni ses prochaines charges).
- * @param {import("./sets-rows.js").RowItem[]} items @param {Record<string, import("./sets-rows.js").RowDraft>} rows
- */
-export function setsDone(items, rows) {
-  const by = new Map(items.map(it => [it.itemId, getExercise(it.exerciseId || "") ? it.exerciseId : null]));
-  return setsOfRows(items, rows).map(s => { const exerciseId = by.get(s.itemId); return exerciseId ? { ...s, exerciseId } : s; });
-}
 
 /**
  * Séance proposée pour un jour : celle prévue ce jour-là, sinon la suivante du programme à cette date (la même règle que

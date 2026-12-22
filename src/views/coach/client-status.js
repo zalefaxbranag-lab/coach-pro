@@ -208,7 +208,7 @@ export function EndSheet({ w, client, now, waiting, onClose }) {
   return html`<${Sheet} open=${true} onClose=${onClose} title=${waiting ? `Retirer l'invitation ${deNom(first)} ?` : `Terminer le suivi ${deNom(first)} ?`}
       footer=${html`<div class="ca-foot-wrap"><${Button} kind="secondary" onClick=${onClose}>Annuler<//><${Button} kind="danger" icon="circle-x" onClick=${go}>${waiting ? "Retirer l'invitation" : say && msg && !away ? "Envoyer et terminer" : "Terminer le suivi"}<//></div>`}>
     <div class="stack ca-scope" style="--gap:14px">
-      <p class="small sub" style="margin:0">${waiting ? `${first} n'a pas encore ouvert son lien : son invitation ne sert plus. Annulable juste après.`
+      <p class="small sub" style="margin:0">${waiting ? `Cette invitation ne compte plus ici. Annulable juste après.${away ? ` Le lien déjà envoyé, lui, marche encore sur son téléphone : préviens ${first} toi-même.` : ""}`
         : `Plus de séances prévues, de bilans ni de relances. Son historique reste dans sa fiche, et tu peux reprendre le suivi plus tard.${unpaid ? ` ${plural(unpaid, "paiement encore en attente", "paiements encore en attente")} : ${unpaid > 1 ? "ils restent" : "il reste"} dans Activité.` : ""}`}</p>
       ${owed > 0 && html`<${MoneyRow} icon="clock" tone="warn" title=${`Facturer ${eur(owed)}`} checked=${charge} onChange=${setCharge}
         sub=${`${f && f.over > 1 ? `Ses ${f.over} séances` : "Sa séance"} au-delà du forfait${charge ? ", « en attente » dans Activité." : f && f.over > 1 ? " : elles ne seront plus demandées." : " : elle ne sera plus demandée."}`} />`}

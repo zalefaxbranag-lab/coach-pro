@@ -6,7 +6,7 @@
  * sur 3 semaines → proposition de remonter les calories (et carte Sécurité dans la file). Quand proposer, et jusqu'à quand
  * une proposition reste vraie : proposals.js.
  */
-import { signed, pluralWord, joinFr } from "../lib/format.js";
+import { signed, pluralWord, joinFr, cap } from "../lib/format.js";
 import { fmtLong, fmtDM } from "../lib/dates.js";
 import { fmtKg, num } from "./util.js";
 import { metrics, plannedIn } from "./metrics.js";
@@ -14,7 +14,7 @@ import { nutritionModeOf } from "./nutrition.js";
 import { zoneAu, longPain, isSeverePain } from "./readiness.js";
 import { alertsLine, weekAlerts } from "./health-week.js";
 import { normRules, isNum, roundTo, dn, kn, wdn, mondayDn, todayOf, gap, endDot, clientOf, programFor, daysOf, rulesOf, isKey } from "./util.js";
-import { exName, jourTxt, doneOf } from "./words.js";
+import { exName, jourTxt, doneOf, formWords } from "./words.js";
 import { recordsList, recordsSentence } from "./records.js";
 import { coachSees, coachDays } from "./shared.js";
 import { unsaidDays } from "./presence.js";
@@ -97,6 +97,7 @@ export function toCheckinMetrics(m) {
   if (isNum(m.weightPrevAvg)) out.weightPrevAvg = m.weightPrevAvg;
   if (isNum(m.weightSlope)) out.weightSlope = m.weightSlope;
   if (isNum(m.readinessAvg)) out.readinessAvg = m.readinessAvg;
+  if (m.formHalf) out.formHalf = m.formHalf;
   if (m.mealsDays) out.mealsDays = m.mealsDays;
   if (isNum(m.kcalAvg)) out.kcalAvg = m.kcalAvg;
   if (isNum(m.proteinAvg)) out.proteinAvg = m.proteinAvg;
@@ -181,7 +182,8 @@ export function autoSummary(client, m, today, long = null) {
   }
   // Une seule échelle chiffrée dans le résumé (la douleur sur 10) : la forme du jour en mots, jamais « 2,2/3 » à côté
   // des réponses du bilan notées sur 5.
-  if (isNum(m.readinessAvg)) out.push(`Forme du jour ${m.readinessAvg >= 2.5 ? "plutôt bonne" : m.readinessAvg >= 1.8 ? "correcte" : "plutôt basse"} en moyenne.`);
+  const form = formWords(m);
+  if (form) out.push(`${cap(form)}.`);
   // Douleur qui dure : sa vraie durée, le même nombre de jours que la carte et la fiche (C07) ; les autres, de la semaine.
   const lasting = long && m.pains.some(p => p.zone === long.zone) ? long : null;
   if (lasting) out.push(`Douleur ${zoneAu(lasting.zone)} depuis ${lasting.days} jours (${fmtDM(lasting.since)}), jusqu'à ${lasting.max}/10.`);
@@ -248,7 +250,9 @@ export function weeklyCheckin(client, program, days, weekStart, rules, now, opts
     const signs = [];
     /** @type {string[]} */
     const cites = [];
-    if (isNum(m.readinessAvg) && m.readinessDays >= 3 && m.readinessAvg <= 1.75) { signs.push("forme du jour basse"); cites.push("forme"); }
+    const half = m.formHalf || {}, low = (/** @type {number|undefined} */ v, /** @type {number|undefined} */ n) => isNum(v) && (n || 0) >= 3 && v <= 1.75;
+    const tired = low(m.readinessAvg, m.readinessDays) ? "forme du jour basse" : low(half.sleep, half.sleepDays) ? "nuits mauvaises" : low(half.energy, half.energyDays) ? "énergie basse" : "";
+    if (tired) { signs.push(tired); cites.push("forme"); }
     if (isNum(m.rpeAvg) && m.done >= 2 && m.rpeAvg >= 8.5) signs.push(`séances très dures (RPE ${num(m.rpeAvg, 1)})`);
     if (painDays(m.pains) >= 2) { signs.push(`douleur notée ${painDays(m.pains)} jours dans la semaine`); if (!cites.length) cites.push("forme"); }
     const n = signs.length ? inRow(4, Math.max(4, R.deload.every)) : 0;
@@ -279,7 +283,7 @@ export function sharedMetrics(m, c) {
   if (body && form && food) return m;
   const out = { ...m };
   if (!body) { delete out.weightAvg; delete out.weightPrevAvg; delete out.weightSlope; }
-  if (!form) { delete out.readinessAvg; out.pains = []; }
+  if (!form) { delete out.readinessAvg; delete out.formHalf; out.pains = []; }
   if (!food) { delete out.mealsDays; delete out.kcalAvg; delete out.proteinAvg; }
   return out;
 }
@@ -294,7 +298,7 @@ export function coachCheckin(c, chk, today) {
   if (!c || !m) return chk;
   const body = coachSees(c, "corps"), form = coachSees(c, "forme"), food = coachSees(c, "nutrition");
   const notes = (Array.isArray(chk.notes) ? chk.notes : []).filter(n => (body || !/poids|prise rapide/i.test(n)) && (food || !/apport|repas/i.test(n)));
-  const cut = (!body && (isNum(m.weightAvg) || isNum(m.weightPrevAvg) || isNum(m.weightSlope))) || (!form && (isNum(m.readinessAvg) || (m.pains || []).length > 0)) || (!food && !!m.mealsDays)
+  const cut = (!body && (isNum(m.weightAvg) || isNum(m.weightPrevAvg) || isNum(m.weightSlope))) || (!form && (isNum(m.readinessAvg) || !!m.formHalf || (m.pains || []).length > 0)) || (!food && !!m.mealsDays)
     || notes.length !== (chk.notes || []).length;
   if (!cut) return chk;
   const metrics = sharedMetrics({ ...m, pains: m.pains || [], missed: m.missed || [], prs: m.prs || [] }, c);

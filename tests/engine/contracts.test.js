@@ -643,7 +643,7 @@ test("K11 invitation sans prénom : nom provisoire numéroté, rien de prévu av
   assert.equal(c.sex, "X");
   assert.equal("birthYear" in c, false, "rien d'inventé");
   const st = E.clientState(w, c.id, T(addDays(MON, 3), 10));
-  assert.deepEqual([st.label, st.sentence], ["Invitation envoyée", "Invitation envoyée, pas encore ouverte."]);
+  assert.deepEqual([st.label, st.sentence], ["Invitation envoyée", "Invitation envoyée, en attente de son arrivée."]);
   const ag = E.agendaFor(w, c.id, T(addDays(MON, 3), 10));
   assert.equal(ag?.today.waiting, true);
   assert.ok(ag?.days.every(d => d.status === "repos"), "aucune séance prévue avant l'arrivée");

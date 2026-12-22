@@ -11,8 +11,8 @@ import { html } from "../../src/lib/html.js";
 import { store } from "../../src/lib/store.js";
 import { MemoryNav } from "../../src/lib/nav.js";
 import { Screen } from "../../src/ui/screen.js";
-import { TodaySection, LiveSession, LogSessionSheet, setsDone } from "../../src/views/coach/client-today.js";
-import { SessionSheet, planOn } from "../../src/views/coach/client-sessions.js";
+import { TodaySection, LiveSession, LogSessionSheet } from "../../src/views/coach/client-today.js";
+import { SessionSheet, linesOf, planOn } from "../../src/views/coach/client-sessions.js";
 import { HealthSection } from "../../src/views/coach/client-health.js";
 import { NutritionSection } from "../../src/views/coach/client-admin.js";
 import { TrendsSection } from "../../src/views/coach/client-trends.js";
@@ -22,7 +22,7 @@ import { AssignView } from "../../src/views/coach/assign.js";
 import { comebackNote } from "../../src/views/coach/client-program.js";
 import { ClientsView } from "../../src/views/coach/clients.js";
 import { startFollow } from "../../src/views/coach/invite-data.js";
-import { draftOf } from "../../src/views/coach/sets-rows.js";
+import { draftOf, setsDone } from "../../src/views/coach/sets-rows.js";
 import { clientDossier } from "../../src/views/coach/settings-backup.js";
 import { keptWords, rowsOf, sessionShown, withEdit } from "../../src/views/coach/log-edits.js";
 import { rendu } from "../rendu.js";
@@ -211,6 +211,29 @@ test("séance notée par le coach un jour où des exercices sont remplacés : c'
     assert.ok(!z.decisions.some(d => d.data && d.data.itemId === i.itemId && d.data.date === DAY), i.sub?.fromName);
     assert.equal(E.nextTargets(z, "mehdi", p, T(9, 0, "2026-12-22")).get(i.itemId)?.kg, before.get(i.itemId)?.kg);
   }
+});
+
+test("exercice oublié, ajouté en corrigeant la séance : le nom, les chiffres et ce qui s'enregistre sont ceux du remplaçant, sans faux record", () => {
+  const w = E.saveReadiness(START, { clientId: "mehdi", sleep: 2, energy: 2, pains: [{ zone: "genou", score: 6 }, { zone: "epaule", score: 5 }] }, T(8));
+  const p = E.programFor(w, "mehdi");
+  assert.ok(p);
+  let seen = 0;
+  for (const se of p.sessions) {
+    const items = (planOn(w, "mehdi", DAY, NOW, se.id)?.items || []).filter(i => i.sets.length);
+    for (const miss of items.filter(i => i.sub)) {
+      const rows = Object.fromEntries(items.map(i => [i.itemId, { on: i !== miss, sets: i.sets.map(s => draftOf(s)) }]));
+      const n = E.logSessionForClient(w, { clientId: "mehdi", sessionId: se.id, rpe: 7, sets: setsDone(items, rows) }, NOW);
+      const log = E.daysOf(n, "mehdi")[DAY].sessions[0], sheet = linesOf(n, "mehdi", DAY, log, NOW), line = sheet.items.find(i => i.itemId === miss.itemId);
+      assert.ok(line && miss.sub);
+      assert.deepEqual([line.name, line.exerciseId, sheet.rows[miss.itemId].on], [miss.name, miss.sub.to, false], `${se.name} : ${miss.sub.fromName}`);
+      const fixed = E.fixSession(n, { clientId: "mehdi", date: DAY, logId: log.id, sets: setsDone(sheet.items, { ...sheet.rows, [miss.itemId]: { ...sheet.rows[miss.itemId], on: true } }) }, NOW + 60000);
+      assert.notEqual(fixed, n, "la correction s'enregistre");
+      const added = E.daysOf(fixed, "mehdi")[DAY].sessions[0].sets.filter(s => s.itemId === miss.itemId);
+      assert.ok(added.length > 0 && added.every(s => s.exerciseId === miss.sub?.to && !s.pr), `${miss.name} : ${JSON.stringify(added)}`);
+      seen++;
+    }
+  }
+  assert.ok(seen > 0, "des exercices étaient bien remplacés");
 });
 
 /* ================= RC-06 : app sur un autre téléphone ================= */

@@ -33,6 +33,24 @@ export function doneOf(done, planned, unit = "séance") {
  * @param {string|null|undefined} mode  rythme de l'agenda (`agenda.schedule.mode`)
  */
 export const plannedWord = mode => (mode === "souple" ? "Suggérée" : "Prévue");
+/** Une moyenne de 1 à 3 en un mot, partout aux mêmes seuils. @param {number} v @param {string} low @param {string} mid @param {string} high */
+export const third = (v, low, mid, high) => (v >= 2.5 ? high : v >= 1.8 ? mid : low);
+/**
+ * La forme de la semaine en mots, les mêmes dans le résumé du bilan, le dossier du copilote et le repli sans IA : « forme du jour
+ * correcte en moyenne ». Dite surtout à moitié (« j'ai mal dormi », dicté chaque matin) : ce qui l'est, puis ce qui ne l'est pas,
+ * « nuits plutôt mauvaises (5 notées), énergie pas dite » (RC-04). "" : rien de dit.
+ * @param {{ readinessAvg?:number, formHalf?:import("../lib/types.js").FormHalf }} m
+ */
+export function formWords(m) {
+  if (isNum(m.readinessAvg)) return `forme du jour ${third(m.readinessAvg, "plutôt basse", "correcte", "plutôt bonne")} en moyenne`;
+  const h = m.formHalf;
+  if (!h) return "";
+  const { sleep, energy, sleepDays = 0, energyDays = 0 } = h;
+  const nights = !isNum(sleep) ? "nuits pas dites" : sleepDays === 1 ? `une nuit notée (${third(sleep, "mauvaise", "correcte", "bonne")})`
+    : `nuits ${third(sleep, "plutôt mauvaises", "correctes", "plutôt bonnes")} (${sleepDays} notées)`;
+  const force = !isNum(energy) ? "énergie pas dite" : `énergie ${third(energy, "basse", "moyenne", "haute")} (${plural(energyDays, "jour")})`;
+  return isNum(sleep) ? `${nights}, ${force}` : `${force}, ${nights}`;
+}
 /** « la séance A ». @param {string|undefined} name */
 export const laSeance = name => `la ${seanceNom(name)}`;
 /** « Séance A ». @param {string|undefined} name */

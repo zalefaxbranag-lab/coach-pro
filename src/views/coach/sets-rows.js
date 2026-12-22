@@ -6,7 +6,7 @@ import { html, useEffect, useRef, useState } from "../../lib/html.js";
 import { haptic } from "../../lib/haptics.js";
 import { kg as fmtKg, num, parseNum, plural } from "../../lib/format.js";
 import { fmtDist, fmtSec } from "../../domain/program.js";
-import { isPerHand } from "../../domain/exercises.js";
+import { getExercise, isPerHand } from "../../domain/exercises.js";
 import { Check, IconButton, Stepper } from "../../ui/components.js";
 import { oddValues } from "../student/session-plan.js";
 
@@ -64,6 +64,16 @@ export function setsOfRows(items, rows) {
     }
   }
   return out;
+}
+
+/**
+ * Les séries cochées, chacune avec l'exercice montré : remplacé ce jour-là (douleur, zone à ménager), c'est lui qui a été fait,
+ * pas celui du programme (RE-15 : ni son nom, ni ses records, ni ses prochaines charges).
+ * @param {RowItem[]} items @param {Record<string, RowDraft>} rows
+ */
+export function setsDone(items, rows) {
+  const by = new Map(items.map(it => [it.itemId, getExercise(it.exerciseId || "") ? it.exerciseId : null]));
+  return setsOfRows(items, rows).map(s => { const exerciseId = by.get(s.itemId); return exerciseId ? { ...s, exerciseId } : s; });
 }
 
 /**

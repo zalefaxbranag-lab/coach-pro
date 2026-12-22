@@ -669,7 +669,7 @@ export function answerWord(key, v) {
 export function withoutLabel(sentence, label) {
   const s = String(sentence || "");
   const l = String(label || "").trim();
-  // « Tout roule : 4 séances… » et « Invitation envoyée, pas encore ouverte. » (le statut le dit déjà)
+  // « Tout roule : 4 séances… » et « Invitation envoyée, en attente de son arrivée. » (le statut le dit déjà)
   const low = s.toLowerCase(), head = l.toLowerCase();
   const sep = low.startsWith(`${head} : `) ? 3 : low.startsWith(`${head}, `) ? 2 : 0;
   if (!l || !sep) return s;
@@ -723,7 +723,7 @@ export function shareableMetrics(m, c) {
   /** @type {CheckinMetrics} */
   const out = { ...src, missed: Array.isArray(src.missed) ? src.missed : [], prs: Array.isArray(src.prs) ? src.prs : [], pains: Array.isArray(src.pains) ? src.pains : [] };
   if (consent.corps === false) { delete out.weightAvg; delete out.weightPrevAvg; delete out.weightSlope; }
-  if (consent.forme === false) { delete out.readinessAvg; out.pains = []; }
+  if (consent.forme === false) { delete out.readinessAvg; delete out.formHalf; out.pains = []; }
   if (consent.nutrition === false) { delete out.mealsDays; delete out.kcalAvg; delete out.proteinAvg; }
   return out;
 }

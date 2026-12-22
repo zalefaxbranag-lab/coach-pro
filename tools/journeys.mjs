@@ -1410,14 +1410,16 @@ J("C22", "coach", "Inviter par lien : formulaire, mot de bienvenue, QR, copier l
     if (t.wide) await t.see(hello.slice(0, 30), { msg: "l'aperçu ne reprend pas le mot de bienvenue" });
     await t.tap(/^Créer l'invitation$/);
   });
-  await t.step("écran de partage : QR code, statut « Pas encore ouverte »", async () => {
+  await t.step("écran de partage : QR code, « En attente », sans prétendre savoir si le lien est ouvert", async () => {
     await t.page.waitForFunction(() => /inviter\?eleve=/.test(location.hash), null, { timeout: 8000 }).catch(() => { throw new Check("l'écran de partage ne s'ouvre pas"); });
     cid = await t.page.evaluate(() => decodeURIComponent(location.hash.split("eleve=")[1].split("&")[0]));
     const qr = t.page.getByRole("img", { name: /Code QR de l'invitation de Zoé/ }).first();
     await qr.waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("pas de QR code visible pour l'invitation"); });
     const box = await qr.boundingBox();
     ok(box && box.width >= 150 && box.height >= 150, `QR code trop petit pour être scanné (${box && Math.round(box.width)} px)`);
-    await t.see(/Pas encore ouverte/);
+    await t.see(/En attente/);
+    await t.see(/tu ne vois pas d'ici quand Zoé ouvre le lien/);
+    await t.notSee(/pas encore ouvert/i);
   });
   await t.step("« Copier le lien » : lien d'invitation complet dans le presse-papiers", async () => {
     await t.tap(/^Copier le lien$/);
@@ -1433,7 +1435,7 @@ J("C22", "coach", "Inviter par lien : formulaire, mot de bienvenue, QR, copier l
   });
   await t.step("enregistré : l'invitation existe après rechargement", async () => {
     await t.reload();
-    await t.see(/Pas encore ouverte/);
+    await t.see(/tu ne vois pas d'ici quand Zoé ouvre le lien/);
     const c = await t.saved("demo", (w, id) => { const c = w.clients.find(c => c.id === id); return c ? { first: c.firstName, welcome: c.invite && c.invite.welcome, code: c.invite && c.invite.code } : null; }, cid);
     ok(c && c.first === "Zoé", `élève invité enregistré : ${JSON.stringify(c)}`);
     ok(c.welcome === hello, "mot de bienvenue non enregistré tel quel");
@@ -5427,7 +5429,7 @@ J("C33", "coach", "Invitation comptée à l'arrivée, aperçu sans effet, forfai
     await t.tap(/^Fermer l'aperçu$/, sh);
     await t.page.waitForFunction(() => !document.querySelector(".sheet[role=dialog]"), null, { timeout: 5000 }).catch(() => { throw new Check("l'aperçu ne se ferme pas"); });
     ok((await t.page.evaluate(() => location.hash)) === share, "on ne revient pas sur l'invitation à la fermeture de l'aperçu");
-    await t.see(/Pas encore ouverte/, { msg: "l'invitation ne dit plus « Pas encore ouverte » après l'aperçu" });
+    await t.see(/tu ne vois pas d'ici quand Nadia ouvre le lien/, { msg: "l'invitation n'est plus « En attente » après l'aperçu" });
     const r = await t.world((w, id) => { const c = w.clients.find(x => x.id === id); return { joined: !!(c && c.invite && c.invite.joinedAt), me: w.me.clientId }; }, nadiaId);
     ok(!r.joined, "l'aperçu a accepté l'invitation de Nadia pour de vrai");
     ok(r.me === me0, `élève affiché dans l'espace élève de la démo changé par l'aperçu : ${r.me} au lieu de ${me0}`);

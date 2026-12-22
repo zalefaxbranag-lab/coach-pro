@@ -11,6 +11,7 @@
  *   argent (`releaseSession` : un paiement déjà encaissé reste). Un bilan validé garde ses chiffres : il a été lu tel quel.
  * - Les hausses proposées avant elle, que cette séance avait fermées, reviennent.
  */
+import { getExercise } from "../domain/exercises.js";
 import { setDay } from "../lib/store.js";
 import { fmtLong } from "../lib/dates.js";
 import { releaseSession } from "./charges.js";
@@ -120,7 +121,8 @@ const valuesOf = s => (s ? [s.reps, s.kg, s.sec, s.m].map(v => (isNum(v) ? v : "
 
 /**
  * Corrige une séance notée par le coach : `sets` est la liste entière, telle qu'elle doit être : `{ itemId, set?, reps?,
- * kg?, sec?, m? }` (`set` : la série notée qu'elle corrige ; sans lui, une série en plus) ; une série absente de la liste est
+ * kg?, sec?, m?, exerciseId? }` (`set` : la série notée qu'elle corrige ; sans lui, une série en plus ; `exerciseId` : l'exercice
+ * fait, pour un exercice oublié ce jour-là) ; une série absente de la liste est
  * retirée. `rpe` : effort (1 à 10). Records, hausses de charge et cibles suivent les nouveaux chiffres. Série inconnue,
  * valeur impossible, plus aucune série (c'est alors un retrait) ou rien qui change : même monde.
  * @param {World} w @param {{ clientId:string, date:unknown, logId:unknown, sets?:unknown, rpe?:unknown }} a @param {number} now
@@ -161,7 +163,8 @@ export function correctSession(w, a, now, read) {
       // Une série en plus se range juste après la précédente du même exercice.
       /** @type {SetLog} */
       const s = { itemId: raw.itemId, set: k, at: cur ? cur.at : (mate && isNum(mate.at) ? mate.at : end) + 1, ...f };
-      const ex = mate ? mate.exerciseId : line && line.exerciseId;
+      // Exercice oublié : celui que la feuille montrait (remplacé ce jour-là), sinon celui du programme.
+      const ex = mate ? mate.exerciseId : typeof raw.exerciseId === "string" && getExercise(raw.exerciseId) ? raw.exerciseId : line && line.exerciseId;
       if (ex) s.exerciseId = ex;
       if (cur && valuesOf(cur) === valuesOf(s)) { next.push(cur.set === k ? cur : { ...cur, set: k }); continue; }
       next.push(s);

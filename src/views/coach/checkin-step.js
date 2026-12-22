@@ -10,7 +10,7 @@ import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtLong, fmtDM, dayName, dayShort, weekday, diffDays, mondayOf } from "../../lib/dates.js";
 import { num, kg as fmtKg, signed, cap, pluralWord } from "../../lib/format.js";
-import { approveDecision, refuseDecision, draftFor, zoneAu, checkinCare, careNotice, checkinDecisions, daysOf, freshCheckin, dueOf, todayOf, proposalExpired, decisionTitle, coachWhy, shownName } from "../../engine/index.js";
+import { approveDecision, refuseDecision, draftFor, zoneAu, checkinCare, careNotice, checkinDecisions, daysOf, freshCheckin, dueOf, todayOf, proposalExpired, decisionTitle, coachWhy, shownName, third } from "../../engine/index.js";
 import { Avatar, Badge, AiBadge, Status, Notice, Stat, Button, IconButton, Skeleton } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
@@ -55,7 +55,7 @@ export function missedDays(list) {
 }
 
 /** Forme moyenne de la semaine (forme du jour notée de 1 à 3) en un mot. @param {number} f */
-export const formeWord = f => (f >= 2.5 ? "Bonne" : f >= 1.8 ? "Correcte" : "Basse");
+export const formeWord = f => third(f, "Basse", "Correcte", "Bonne");
 
 /**
  * Chiffres clés (4 au plus) : assiduité, volume, poids moyen et forme si partagés, sinon records et jours notés.
@@ -100,6 +100,11 @@ export function checkinKpis(m, c, light = {}) {
     // En mots seulement : les réponses du bilan sont notées sur 5, une seule échelle chiffrée à l'écran. Seuils du
     // résumé (≥ 2,5 plutôt bonne, ≥ 1,8 correcte, sinon basse) ; « Basse » et non « En baisse » : c'est une moyenne.
     out.push({ key: "forme", k: "Forme de la semaine", v: formeWord(m.readinessAvg), sub: "moyenne de sa forme du jour" });
+  } else if (consent.forme !== false && m.formHalf) {
+    // Dite à moitié : la tuile dit laquelle des deux on connaît, et ce qui manque (RC-04).
+    const h = m.formHalf, d = h.sleepDays || 0, e = h.energyDays || 0;
+    out.push(isNum(h.sleep) ? { key: "forme", k: d > 1 ? "Nuits de la semaine" : "Nuit notée", v: d > 1 ? third(h.sleep, "Mauvaises", "Correctes", "Bonnes") : third(h.sleep, "Mauvaise", "Correcte", "Bonne"), sub: `${d > 1 ? `${d} notées` : "une seule"}, énergie ${isNum(h.energy) ? third(h.energy, "basse", "moyenne", "haute") : "pas dite"}` }
+      : { key: "forme", k: "Énergie de la semaine", v: isNum(h.energy) ? third(h.energy, "Basse", "Moyenne", "Haute") : "Pas dite", sub: `${e} ${pluralWord(e, "jour noté", "jours notés")}, nuits pas dites` });
   }
   const prs = Array.isArray(m.prs) ? m.prs : [];
   out.push({ key: "records", k: "Records", v: String(prs.length), sub: prs.length ? keepUnits(cut(`${prs[0].name} : ${prTxt(prs[0])}`, 42)) : "aucun cette semaine" });

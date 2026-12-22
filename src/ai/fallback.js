@@ -13,7 +13,7 @@ import { noHarder } from "../domain/effort.js";
 import { parseMeal } from "../domain/nutrition.js";
 import { ZONE_IDS } from "../domain/zones.js";
 import { saysPregnant } from "../engine/care.js";
-import { deNom } from "../engine/words.js";
+import { deNom, formWords } from "../engine/words.js";
 import { num, plural, joinFr, cap, clean, signed } from "../lib/format.js";
 
 /** @typedef {import("./actions.js").DicteeCtx} DicteeCtx */
@@ -746,9 +746,9 @@ export function autoSummary(metrics, answers, firstName) {
     const s2 = p2.length ? `${cap(joinFr(p2))}.` : "Pas de charge ni de pesée enregistrée cette semaine.";
 
     const p3 = [];
-    // Forme du jour notée de 1 à 3 : en mots, avec les seuils de la tuile « Forme de la semaine » et du moteur.
-    const f = m.readinessAvg;
-    if (isNum(f) && f >= 1 && f <= 3) p3.push(`forme du jour ${f >= 2.5 ? "plutôt bonne" : f >= 1.8 ? "correcte" : "plutôt basse"} en moyenne`);
+    // Forme du jour notée de 1 à 3 : en mots, ceux du résumé et de la tuile (`formWords`) ; `forme` : dite à moitié, déjà en mots.
+    const f = m.readinessAvg, said = isNum(f) ? (f >= 1 && f <= 3 ? formWords(m) : "") : clean(/** @type {any} */ (m).forme, 120);
+    if (said) p3.push(said);
     const pains = Array.isArray(m.pains) ? m.pains.filter(p => isObj(p) && isNum(p.score) && typeof p.zone === "string") : [];
     if (pains.length) {
       const top = pains.reduce((x, y) => (y.score > x.score ? y : x));

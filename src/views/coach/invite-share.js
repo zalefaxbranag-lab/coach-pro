@@ -116,8 +116,8 @@ export function InviteShare({ base, id }) {
                   <span class="small">${nb(`${c.firstName} est dans l'app. Ses premières saisies arriveront dans À traiter.`)}</span>
                 </div>`
               : html`<div class="cc-arrival-line">
-                  <${Status} tone="neutral" icon="clock" label="Pas encore ouverte" />
-                  <span class="small">${first ? `${first} n'a pas encore ouvert le lien.` : `Ton ${word} n'a pas encore ouvert le lien.`}</span>
+                  <${Status} tone="neutral" icon="clock" label="En attente" />
+                  <span class="small">${nb(`En démo, rien ne passe entre ton app et son téléphone : tu ne vois pas d'ici quand ${first || `ton ${word}`} ouvre le lien.`)}</span>
                 </div>
                 ${demo && html`<${Button} kind="secondary" size="s" icon="play" class="cc-arrival-sim" onClick=${arrive}>Simuler son arrivée (démo)<//>`}`}
           </div>

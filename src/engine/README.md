@@ -667,8 +667,8 @@ ou aucun destinataire actif, ou pas de coach → même monde. Un message `broadc
   (supprime `provisionalName`), `me.clientId`. 1re arrivée avec coach : événement « Lucas a rejoint le suivi de Léa. » et carte
   `c-act-joined-<clientId>-<joinedAt>` (3 jours, `ref: { kind: "arrivee", joinedAt }`, titre « Lucas a rejoint ton suivi »).
 - Avant l'arrivée (`E.awaitingInvite(client, days?)` : invitation sans `joinedAt` et aucune séance notée) : `clientState` →
-  `{ tone: "info", label: "Invitation envoyée", icon: "clock", sentence: "Invitation envoyée, pas encore ouverte." }`,
-  `agenda.today = { kind: "repos", waiting: true, why: "Invitation envoyée, pas encore ouverte : rien n'est prévu avant l'arrivée." }`,
+  `{ tone: "info", label: "Invitation envoyée", icon: "clock", sentence: "Invitation envoyée, en attente de son arrivée." }` (jamais « pas encore ouverte » : ouverte sur un autre téléphone, l'app ne le sait pas),
+  `agenda.today = { kind: "repos", waiting: true, why: "Invitation envoyée : rien n'est prévu avant son arrivée." }`,
   aucun jour « prévu », aucune carte. Le programme commence le jour de l'arrivée.
 
 ### K13. Pastille du cycle

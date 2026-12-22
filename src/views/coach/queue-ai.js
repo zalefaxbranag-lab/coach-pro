@@ -11,7 +11,7 @@
 import { useState, useRef, useEffect } from "../../lib/html.js";
 import { detectDangerIn, freeTexts, COACH_DANGER_NOTE } from "../../ai/safety.js";
 import { FLAGS, LS_PREFIX } from "../../config.js";
-import { clientOf, daysOf, programFor, todayOf, metrics, agendaFor, dayWord, checkinDecisions, doneOf, freshCheckin, alertCovers, shownName, checkinCare, isSeverePain } from "../../engine/index.js";
+import { clientOf, daysOf, programFor, todayOf, metrics, agendaFor, dayWord, checkinDecisions, doneOf, freshCheckin, alertCovers, shownName, checkinCare, isSeverePain, formWords } from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
 import { mondayOf, addDays, fmtDM } from "../../lib/dates.js";
 import { kg as fmtKg, num, signed } from "../../lib/format.js";
@@ -172,6 +172,7 @@ export function copilotFacts(w, clientId, now, card) {
   for (const p of m.prs.slice(-2)) facts.push(`record ${p.name.toLowerCase()} : ${[p.kg ? fmtKg(p.kg) : "", p.reps ? `${p.reps} répétitions` : ""].filter(Boolean).join(", ")}`);
   if (consent.forme !== false) {
     if (Number.isFinite(m.readinessAvg)) facts.push(`forme moyenne de la semaine : ${num(/** @type {number} */ (m.readinessAvg), 1)} sur 3`);
+    else if (m.formHalf) facts.push(`cette semaine : ${formWords(m)}`);
     // Une gêne se dit sans sa zone ni sa date : le copilote propose d'en parler, le coach voit le détail dans la fiche.
     if (m.pains.length) facts.push(m.pains.some(p => isSeverePain(p.score, p.note)) ? "douleur forte signalée cette semaine" : "gêne signalée cette semaine");
   }
@@ -264,8 +265,9 @@ export function aiMetrics(m) {
   const pains = Array.isArray(m.pains) ? m.pains : [];
   // `stopped` (séances arrêtées avant la fin), `unnoted` (présentiel pas noté) et `waiting` (programme pas commencé) restent à
   // l'écran : le relais ne connaît pas ces champs.
-  const { stopped, unnoted, waiting, ...rest } = m;
-  return /** @type {import("../../lib/types.js").CheckinMetrics} */ (/** @type {any} */ ({ ...rest, pains: pains.map(p => ({ score: p.score })) }));
+  // Une forme dite à moitié part en clair, dans les mots du résumé (`forme`) : le repli sans IA la lit aussi.
+  const { stopped, unnoted, waiting, formHalf, ...rest } = m;
+  return /** @type {import("../../lib/types.js").CheckinMetrics} */ (/** @type {any} */ ({ ...rest, ...(formHalf ? { forme: formWords(m) } : {}), pains: pains.map(p => ({ score: p.score })) }));
 }
 
 /** Prépare en avance le brouillon et le résumé d'un bilan. @param {World} w @param {Checkin} chk @param {number} now */

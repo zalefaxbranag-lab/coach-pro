@@ -246,9 +246,11 @@
  *   sentAt?:number, pain?:{zone:string|null}, alert?:Alert["kind"],
  *   alertAt?:number }} AssistantTurn */
 
+/** Forme d'une semaine dite surtout à moitié (nuit ou énergie, pas les deux) : moyennes de 1 à 3 et jours notés ; `readinessAvg`
+ * n'y est alors pas. @typedef {{ sleep?:number, sleepDays?:number, energy?:number, energyDays?:number }} FormHalf */
 /** @typedef {{ planned:number, done:number, adherence:number, missed:string[], tonnage:number, tonnagePrev:number,
  *   prs:{exerciseId:string, name:string, kg?:number, reps?:number}[], weightAvg?:number, weightPrevAvg?:number,
- *   weightSlope?:number, readinessAvg?:number, pains:{zone:string, score:number, date:string, note?:string}[],
+ *   weightSlope?:number, readinessAvg?:number, formHalf?:FormHalf, pains:{zone:string, score:number, date:string, note?:string}[],
  *   loggedDays:number, mealsDays?:number, kcalAvg?:number, proteinAvg?:number, deload?:boolean, prevDeload?:boolean,
  *   stopped?:number, unnoted?:string[], waiting?:number }} CheckinMetrics
  * waiting : séances prévues avant la première du programme en cours (pas commencé) : ni prévues ni manquées dans le bilan.

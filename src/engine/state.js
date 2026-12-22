@@ -124,7 +124,7 @@ export function clientState(world, clientId, now) {
   if (severe) return out("danger", "Sécurité", "shield-alert", painSentence(severe, first, today));
   if (c.status === "en_pause") return out("info", "En pause", "moon", pauseSentence(c, first, today));
   if (c.status === "termine") return out("info", "Terminé", "moon", c.endedBy === "eleve" ? `${first} a arrêté son suivi.` : `Suivi terminé avec ${endDot(first)}`);
-  if (awaitingInvite(c, days)) return out("info", "Invitation envoyée", "clock", "Invitation envoyée, pas encore ouverte.");
+  if (awaitingInvite(c, days)) return out("info", "Invitation envoyée", "clock", "Invitation envoyée, en attente de son arrivée.");
   const live = sessionInProgress(world, c.id, now);
   if (live) return out("info", "En séance", "dumbbell", `${first} est en séance : ${liveWords(live).text}.`);
   // Sécurité

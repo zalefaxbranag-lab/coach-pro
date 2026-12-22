@@ -32,7 +32,7 @@ export { weighIns, rapidLoss } from "./weight.js";
  *   abandoned:number, byCoach:number, sets:number, tonnage:number, tonnagePrev:number,
  *   prs:{date:string, exerciseId:string, name:string, kg?:number, reps?:number, sec?:number}[],
  *   weightAvg?:number, weightPrevAvg?:number, weightSlope?:number, weightLast?:number, weighIns:number,
- *   readinessAvg?:number, sleepAvg?:number, energyAvg?:number, readinessDays:number,
+ *   readinessAvg?:number, formHalf?:import("../lib/types.js").FormHalf, readinessDays:number,
  *   pains:{zone:string, score:number, date:string, note?:string}[], loggedDays:number, mealsDays:number, kcalAvg?:number,
  *   proteinAvg?:number, rpeAvg?:number, habitsRate?:number, lastActivityAt:number|null, freeSets:number,
  *   deload?:boolean, prevDeload?:boolean }} Metrics
@@ -353,9 +353,10 @@ export function metrics(client, days, from, to, opts = {}) {
   }
   if (showForm) {
     const f = mean(forms), s = mean(sleeps), e = mean(energies);
-    if (isNum(f)) m.readinessAvg = roundTo(f, 2);
-    if (isNum(s)) m.sleepAvg = roundTo(s, 2);
-    if (isNum(e)) m.energyAvg = roundTo(e, 2);
+    // Dite surtout à moitié (« j'ai mal dormi », dicté) : la moyenne des seuls jours complets raconterait une autre semaine (RC-04).
+    if (forms.length * 2 < Math.max(sleeps.length, energies.length)) {
+      m.formHalf = { ...(isNum(s) ? { sleep: roundTo(s, 2), sleepDays: sleeps.length } : {}), ...(isNum(e) ? { energy: roundTo(e, 2), energyDays: energies.length } : {}) };
+    } else if (isNum(f)) m.readinessAvg = roundTo(f, 2);
   } else m.pains = [];
   if (showFood) {
     const k = mean(kcals), p = mean(prots);

@@ -22,7 +22,7 @@ import { deNom, groupBy } from "./queue-logic.js";
 import { TAP_GUARD_MS } from "./client-status.js";
 import { SessionMoney } from "./money-parts.js";
 import { willRead } from "./away.js";
-import { SetRows, draftOf, oddRow, setsOfRows, setsSummary } from "./sets-rows.js";
+import { SetRows, draftOf, oddRow, setsDone, setsSummary } from "./sets-rows.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -78,7 +78,7 @@ export function refundLine(w, clientId, date, log, now) {
 /** Lignes d'une séance notée : les exercices de la séance, dans l'ordre ; les notés cochés, les autres prêts à l'être.
  * @param {World} w @param {string} clientId @param {string} date @param {SessionLog} log @param {number} now
  * @returns {{ items: RowItem[], rows: Record<string, RowDraft> }} */
-function linesOf(w, clientId, date, log, now) {
+export function linesOf(w, clientId, date, log, now) {
   // Ce qui était prévu, comme si la séance n'était pas encore notée : repère pour un chiffre étonnant, et valeurs d'un
   // exercice oublié.
   const bare = removeSession(w, { clientId, date, logId: log.id }, now);
@@ -94,7 +94,8 @@ function linesOf(w, clientId, date, log, now) {
     const mine = sets.filter(s => s.itemId === id), p = planned.get(id), line = names.get(id);
     if (!mine.length && !p) continue;
     const exerciseId = (mine[0] && mine[0].exerciseId) || (p && p.exerciseId) || (line && line.exerciseId) || null;
-    items.push({ itemId: id, exerciseId, name: (mine[0] && mine[0].exerciseId && line && line.exerciseId !== mine[0].exerciseId ? (getExercise(mine[0].exerciseId) || { name: "" }).name : "") || (line && line.name) || (p && p.name) || (getExercise(exerciseId || "") || { name: "Exercice" }).name, ref: p ? /** @type {any} */ (p.sets[0]) : null });
+    // Oublié ce jour-là : l'exercice qui l'attendait (remplacé pour une douleur, le remplaçant), celui dont on montre les chiffres.
+    items.push({ itemId: id, exerciseId, name: mine.length ? setName(mine[0], line) : (p && p.name) || (line && line.name) || "Exercice", ref: p ? /** @type {any} */ (p.sets[0]) : null });
     rows[id] = { on: mine.length > 0, sets: mine.length ? mine.map(s => draftOf(s, true)) : (p ? p.sets : []).map(s => draftOf(s)) };
   }
   return { items, rows };
@@ -148,7 +149,7 @@ function MineSheet({ w, client, date, log, now, onClose, finish, done }) {
   const [rows, setRows] = useState(start.rows);
   const [open, setOpen] = useState(/** @type {string|null} */ (null));
   const [rpe, setRpe] = useState(typeof log.rpe === "number" ? log.rpe : 7);
-  const sets = renumber(setsOfRows(start.items, rows), log), had = (log.sets || []).length > 0, none = had && !sets.length;
+  const sets = renumber(setsDone(start.items, rows), log), had = (log.sets || []).length > 0, none = had && !sets.length;
   const args = { ...a, ...(sets.length ? { sets } : {}), ...(rpe !== log.rpe && (typeof log.rpe === "number" || rpe !== 7) ? { rpe } : {}) };
   const changed = !done && !none && fixSession(w, args, now) !== w;
   const name = laSeance(log.name || "Séance");

@@ -202,7 +202,7 @@ test("élèves : un sujet ouvert prime sur « Tout roule » (C-P2-8)", () => {
   assert.equal(topicState(fine, [fin]).label, "Fin de cycle");
   assert.equal(topicState(fine, []), fine);
   // le statut « Invitation envoyée » n'est pas répété dans la phrase de la ligne
-  assert.equal(withoutLabel("Invitation envoyée, pas encore ouverte.", "Invitation envoyée"), "Pas encore ouverte.");
+  assert.equal(withoutLabel("Invitation envoyée, en attente de son arrivée.", "Invitation envoyée"), "En attente de son arrivée.");
   assert.equal(withoutLabel("Tout roule, et même mieux.", "Record"), "Tout roule, et même mieux.");
   const question = { tone: "warn", label: "Question", icon: "clock", sentence: "Inès attend ta réponse." };
   assert.equal(topicState(question, [dec]), question);
