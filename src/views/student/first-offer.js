@@ -7,7 +7,7 @@
 import { tsAt } from "../../lib/dates.js";
 import * as E from "../../engine/index.js";
 import { shortCount } from "./session.js";
-import { lightWords, lowerFirst, sparedWords } from "./session-plan.js";
+import { lightSpared, lightWords, lowerFirst } from "./session-plan.js";
 import { NB } from "./settings-words.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
@@ -70,7 +70,7 @@ export function shortWords(plan) {
  */
 export function clearanceLine(plan) {
   if (!plan.clearance || plan.mode !== "legere") return "";
-  return `${lightWords(plan)}${plan.minutes ? `, ${plan.minutes} min` : ""}${NB}: tes séances restent douces jusqu'au feu vert d'un médecin.${sparedWords(plan) ? ` Rien n'y sollicite ${sparedWords(plan)}.` : ""}`;
+  return `${lightWords(plan)}${plan.minutes ? `, ${plan.minutes} min` : ""}${NB}: tes séances restent douces jusqu'au feu vert d'un médecin.${lightSpared(plan).said}`;
 }
 
 /**

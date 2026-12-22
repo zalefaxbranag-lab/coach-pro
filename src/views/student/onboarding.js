@@ -19,6 +19,7 @@ import { haptic } from "../../lib/haptics.js";
 import { applyAccent } from "../../ui/theme.js";
 import { saveSoloAccent, soloAccent } from "../shared/spaces.js";
 import { useRestore } from "../shared/backup-ui.js";
+import { SavedSheet } from "../shared/transfer-ui.js";
 import { APP_NAME, ACCENTS, DEFAULT_ACCENT, VERSION } from "../../config.js";
 import { HEALTH_IDS, HEALTH_INTRO, HEALTH_OK, UNSURE, TALK_IDS, splitForm, formFlagged, healthAdvice, isAnswered, talkLine } from "../../domain/health.js";
 import { isCareZone } from "../../domain/zones.js";
@@ -218,6 +219,9 @@ export function JoinFlow({ base, clientId }) {
   const [saving, setSaving] = useState(false);
   const [installOpen, setInstallOpen] = useState(false);
   const installWay = useInstallWay();
+  // Nouveau téléphone, lien rouvert : le suivi d'avant se remet d'ici (RE-01), pas seulement depuis l'accueil.
+  const [saved, setSaved] = useState(false);
+  const canRestore = !presenting && coachUnreached(w);
   const lastGo = useRef({ to: -1, at: 0 });
   // Chaque étape est une entrée de l'historique (`?e=2`) : « retour » (bouton, geste, Android) ramène à l'étape d'avant.
   // Ouverture sans étape dans l'adresse avec un brouillon : on reprend à son étape (`boot`, le temps de refaire
@@ -328,6 +332,7 @@ export function JoinFlow({ base, clientId }) {
     </div>`;
     footer = html`
       <${Button} kind="primary" size="l" block iconRight="arrow-right" onClick=${next}>Commencer<//>
+      ${canRestore && html`<${Button} kind="ghost" block icon="upload" onClick=${() => { haptic("tap"); setSaved(true); }}>J'ai une sauvegarde de mon suivi<//>`}
       <p class="sc-foot-note">2 minutes, pas plus. Ni e-mail, ni mot de passe.</p>`;
   } else if (step === 1) {
     const ok = !!clean(name, 40);
@@ -411,7 +416,8 @@ export function JoinFlow({ base, clientId }) {
     aside=${presenting && step < last ? html`<${Chrono} start=${t0.current} />` : null}>
     ${resumed && html`<div class="sc-resume" role="status"><${Icon} name="rotate-ccw" />On reprend où tu en étais${NB}: tes réponses sont gardées.</div>`}
     ${body}<//>
-  <${InstallSheet} open=${installOpen} onClose=${() => setInstallOpen(false)} coach=${coach ? coach.firstName : null} />`;
+  <${InstallSheet} open=${installOpen} onClose=${() => setInstallOpen(false)} coach=${coach ? coach.firstName : null} />
+  ${canRestore && html`<${SavedSheet} open=${saved} onClose=${() => setSaved(false)} fresh=${true} />`}`;
 }
 
 /* ================================================================================================================

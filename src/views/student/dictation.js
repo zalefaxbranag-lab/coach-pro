@@ -42,7 +42,9 @@ import { frSpace } from "./thread-model.js";
 import { PainScale } from "./session-ui.js";
 import { painWord } from "./session-plan.js";
 import { LS_PREFIX } from "../../config.js";
-import { coachUnreached, alertLine } from "./coach-reach.js";
+import { coachUnreached, alertLine, awareLine } from "./coach-reach.js";
+import { askWho, SOLO_ALERT } from "./danger-ask.js";
+import { SevereAdvice } from "./severe-steps.js";
 
 /** @typedef {import("../../lib/types.js").Action} Action */
 /** @typedef {import("./dictation-ctx.js").DicteeCtx} DicteeCtx */
@@ -227,10 +229,19 @@ export function DictationView({ base, mode = "demo" }) {
    * @param {any} a @param {DicteeCtx} c */
   const ask = (a, c) => doubtOf(a, { w, clientId: me.id, ctx: ctxOn(a, c), numbers: showNums });
 
+  /**
+   * Signe grave dans le texte : l'écran d'arrêt, qui demande de qui il s'agit (RE-05). « Oui » : l'alerte porte les mots dictés,
+   * le texte n'attend donc plus ; trop long pour y tenir en entier, il reste. @param {any} kind @param {string} t
+   */
+  const halt = (kind, t) => {
+    setBlocked(t);
+    stop(kind, "repos", askWho({ me, kind, text: t, coach: coach ? coachName : null, reach: !!coach && !unreached,
+      after: () => { if (t.length <= 500) restart(); nav.go(base, { replace: true }); } }));
+  };
   /** Analyse locale (repli honnête). @param {string} t @param {DicteeCtx} ctx @returns {Analysis|null} */
   const local = (t, ctx) => {
     const l = /** @type {any} */ (localDictee(t, /** @type {any} */ (ctx)));
-    if (l && l.danger) { setBlocked(t); stop((l.danger && l.danger.kind) || l.kind || "autre", "repos"); return null; }
+    if (l && l.danger) { halt((l.danger && l.danger.kind) || l.kind || "autre", t); return null; }
     const v = validateActions(l && Array.isArray(l.actions) ? l.actions : [], /** @type {any} */ (ctx));
     // Ce que l'analyse locale a déjà écarté (« Squat barre : répétitions ou durée ? ») s'affiche aussi : « Pas compris : … ».
     return { text: t, ctx, actions: v.ok, rejected: allRejected(l, v), reply: (l && l.reply) || "", ai: false, label: (l && l.label) || "analyse locale" };
@@ -247,7 +258,7 @@ export function DictationView({ base, mode = "demo" }) {
     const t = cleanText(text, MAX);
     if (!t || phase === "busy") return;
     const d = detectDanger(t);
-    if (d) { setBlocked(t); stop(d.kind, "repos"); return; }
+    if (d) { halt(d.kind, t); return; }
     setBlocked(null);
     setRestored(false);
     const at = Date.now(), world = store.get(), today = E.todayOf(me, at);
@@ -269,7 +280,7 @@ export function DictationView({ base, mode = "demo" }) {
       const c = p.date === from ? ctx : dicteeCtx(world, me.id, at, p.date) || ctx;
       if (!ctl || i >= MAX_CALLS) return local(p.text, c);
       const r = await callAI("dictee", { text: p.text, ctx: c }, { signal: ctl.signal });
-      if (r.ok && r.result && r.result.danger) { if (alive.current) { setBlocked(t); stop(r.result.kind, "repos"); } return "arret"; }
+      if (r.ok && r.result && r.result.danger) { if (alive.current) halt(r.result.kind || "autre", t); return "arret"; }
       if (r.ok && r.result) {
         const v = validateActions(r.result.actions, /** @type {any} */ (c));
         return { text: p.text, ctx: c, actions: v.ok, rejected: v.rejected, reply: typeof r.result.reply === "string" ? r.result.reply : "", ai: true, label: "Rédigé par l'IA" };
@@ -402,17 +413,17 @@ export function DictationView({ base, mode = "demo" }) {
   const warnCoach = () => {
     if (!res) return;
     const t = Date.now();
-    const token = store.update(`Alerte pour ${coachName}`, x => E.reportAlert(x, { clientId: me.id, kind: "malaise", note: cleanText(res.text, 500), source: "texte" }, t));
-    if (!token) { toast(`Impossible de prévenir ${coachName} d'ici. Écris-lui directement.`, { tone: "danger" }); return; }
+    const token = store.update(coach ? `Alerte pour ${coachName}` : "Malaise noté", x => E.reportAlert(x, { clientId: me.id, kind: "malaise", note: cleanText(res.text, 500), source: "texte" }, t));
+    if (!token) { toast(coach ? `Impossible de prévenir ${coachName} d'ici. Écris-lui directement.` : "Impossible à noter pour l'instant. Réessaie.", { tone: "danger" }); return; }
     haptic("success");
     setTold(true);
-    toast(alertLine(store.get(), coachName), { tone: unreached ? "info" : "ok", icon: unreached ? "smartphone" : "shield-alert", undo: () => { const ok = store.revert(token); if (ok) setTold(false); return ok; } });
+    toast(coach ? alertLine(store.get(), coachName) : SOLO_ALERT, { tone: unreached ? "info" : "ok", icon: unreached ? "smartphone" : "shield-alert", undo: () => { const ok = store.revert(token); if (ok) setTold(false); return ok; } });
   };
   const alertCard = res && res.alert ? html`<div class="sb-dict-alert"><${Notice} tone=${res.alert === "malaise" ? "danger" : "info"} icon=${res.alert === "malaise" ? "shield-alert" : "info"}
       title=${res.alert === "malaise" ? "D'abord, prends soin de toi" : undefined}
       action=${html`<div class="hstack wrap" style="--gap:8px"><a class="btn secondary sm" href="tel:15"><${Icon} name="phone" />Appeler le 15</a>
-        ${res.alert === "malaise" && coach && !told && html`<${Button} kind="danger-soft" size="s" icon="shield-alert" onClick=${warnCoach}>Prévenir ${coachName}<//>`}</div>`}>
-    ${res.alert === "malaise" ? MALAISE_DO : DOUBT_DO}${told ? ` ${alertLine(w, coachName)}` : ""}
+        ${res.alert === "malaise" && !told && html`<${Button} kind="danger-soft" size="s" icon="shield-alert" onClick=${warnCoach}>${coach ? `Prévenir ${coachName}` : "Noter ce malaise"}<//>`}</div>`}>
+    ${res.alert === "malaise" ? MALAISE_DO : DOUBT_DO}${told ? ` ${coach ? alertLine(w, coachName) : SOLO_ALERT}` : ""}
   <//></div>` : null;
 
   const top = html`<${TopBar} title="Dis-moi ce que tu as fait" fallback=${base} />`;
@@ -425,12 +436,20 @@ export function DictationView({ base, mode = "demo" }) {
     const n = report.applied.length;
     const main = report.applied.some(x => x.link === "seance") ? linkOf("seance", base, coachName) : null;
     const lost = unclearLines(res.rejected.filter(r => !/^pas de coach/.test(r.why)));
+    // Douleur forte dictée, pour aujourd'hui ou un jour passé : la conduite, dès le reçu (RE-04). Une carte par jour.
+    /** @type {Map<string, { zone: string, score: number, note?: string }[]>} */
+    const strong = new Map();
+    for (const x of report.applied) {
+      const a = /** @type {any} */ (x.action);
+      if (a.type === "forme" && a.pain && E.isSeverePain(a.pain.score, a.pain.note)) strong.set(a.date || today, [...(strong.get(a.date || today) || []), a.pain]);
+    }
     return html`<div class="scroll sb-dict-scroll" ref=${scroller}>${top}<div class="page sb-dict">
       <div class=${`sb-done${n ? "" : " none"}`}>
         <span class="sb-done-ico" aria-hidden="true"><${Icon} name=${n ? "circle-check" : "info"} /></span>
         <h2 class="h2">${n ? `${plural(n, "élément noté", "éléments notés")}` : "Rien n'a été noté"}</h2>
         <p class="sub">${n ? "Rangé au bon endroit. Tu peux tout annuler." : "Rien ne correspondait à ta journée : voici pourquoi."}</p>
       </div>
+      ${[...strong].map(([k, pains]) => html`<div class="mt16" key=${`douleur-${k}`}><${SevereAdvice} pains=${pains} when=${k === today ? undefined : pastWord(k, today)} aware=${coach ? awareLine(w, coachName) : ""} /></div>`)}
       ${report.past.map(p => html`<div class="mt16" key=${p.date}><${Notice} tone="ok" icon="calendar-check" title=${`${p.name} notée ${p.date === today ? "aujourd'hui" : `pour ${pastWord(p.date, today)}`}.`}
         action=${html`<${Button} kind="secondary" iconRight="chevron-right" onClick=${() => nav.go(p.blank ? `${base}/seances?jour=${p.date}` : `${base}/seances`)}>${p.blank ? "Ajouter les chiffres" : "Voir mes séances"}<//>`}>
         ${p.blank ? "Sans les chiffres : elle compte dans ta semaine." : "Un exercice oublié ? Tu peux la compléter ou la corriger dans Séances, pendant sept jours."}

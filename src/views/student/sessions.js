@@ -76,13 +76,14 @@ function useWeekFit() {
  * « Arrêtée » ou « Pas finie », même si ses séries comptent. Avant la toute première séance (agenda : `before`), rien
  * n'était commencé : un jour passé sans séance est un repos, jamais « Pas faite » (EN-14). Séance en présentiel que
  * personne n'a notée (`absent`) : « Pas notée », l'app ne sait pas si elle a eu lieu.
- * @param {{ status: string, inProgress?: boolean, sick?: boolean, abandoned?: boolean, unfinished?: boolean, before?: boolean, absent?: boolean }} d
+ * Jour excusé (moteur, excused.js) : « Malade », ou « Repos » quand l'app a dit de ne pas s'entraîner (RE-12).
+ * @param {{ status: string, inProgress?: boolean, sick?: boolean, stop?: string, abandoned?: boolean, unfinished?: boolean, before?: boolean, absent?: boolean }} d
  * @returns {{ icon: string, word: string, tone: string }}
  */
 export function dayStatus(d) {
   if (d.inProgress) return { icon: "circle-play", word: "En cours", tone: "today" };
   if (d.before && d.status === "manquee") return DAY_STATUS.repos;
-  if (d.sick && d.status !== "faite") return { icon: "heart", word: "Malade", tone: "rest" };
+  if (d.sick && d.status !== "faite") return { icon: "heart", word: d.stop ? "Repos" : "Malade", tone: "rest" };
   if (d.absent) return { icon: "circle-dot", word: "Pas notée", tone: "rest" };
   if (d.status === "faite" && d.unfinished) return { icon: "circle-pause", word: "Pas finie", tone: "rest" };
   if (d.status === "faite" && d.abandoned) return { icon: "circle-pause", word: "Arrêtée", tone: "rest" };
@@ -167,7 +168,7 @@ export function SessionsView({ base, mode }) {
   // d'Aujourd'hui (EN-07) ; la séance entière dit ce qu'elle travaille et sa durée.
   const upcoming = (ag ? upcomingOf(ag, today) : []).map(u => {
     const p = planOn(w, me, u, now);
-    return { ...u, plan: p && (p.express || p.mode === "legere") ? p : null, offered: !!offer && u.date === offer.date };
+    return { ...u, plan: p && (p.express || p.mode === "legere") ? p : null, minutes: p ? p.minutes : undefined, offered: !!offer && u.date === offer.date };
   });
   // La séance qui se fera d'abord en version découverte : le programme le dit aussi sous elle (« 40 min » sinon).
   const discovery = upcoming.find(u => u.plan && u.plan.discovery) || null;
@@ -224,7 +225,7 @@ export function SessionsView({ base, mode }) {
                           // + échauffement »), jamais la durée de la séance entière.
                           const about = u.plan ? `${lowerFirst(versionOf(u.plan))} · ${planCount(u.plan)}`
                             : u.express ? (u.discovery ? "version découverte" : "version express")
-                            : sessionAbout(program && Array.isArray(program.sessions) ? program.sessions.find(s => s && s.id === u.sessionId) : null);
+                            : sessionAbout(program && Array.isArray(program.sessions) ? program.sessions.find(s => s && s.id === u.sessionId) : null, u.minutes);
                           // Proposée dès aujourd'hui (première séance) : elle s'ouvre comme sur Aujourd'hui.
                           const now_ = u.date === today || u.offered;
                           return html`<button type="button" class="row" key=${u.date}

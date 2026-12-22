@@ -3,7 +3,7 @@
    même origine (zalefaxbranag-lab.github.io) a les siens : on n'y touche jamais. Si un autre service worker vide nos
    caches, on se replie sur le réseau et on remet en cache au passage. */
 // <precache> (écrit par tools/sw-manifest.mjs : ne pas modifier à la main)
-const BUILD = "843e69d6ef2a";
+const BUILD = "eed33ac402f6";
 const FILES = [
   "./",
   "fonts/inter-tight.woff2",
@@ -47,10 +47,12 @@ const FILES = [
   "src/engine/commands.js",
   "src/engine/cycle.js",
   "src/engine/decisions.js",
+  "src/engine/excused.js",
   "src/engine/fiche.js",
   "src/engine/follow.js",
   "src/engine/forfait.js",
   "src/engine/fuseau.js",
+  "src/engine/health-week.js",
   "src/engine/hier.js",
   "src/engine/hurt.js",
   "src/engine/index.js",
@@ -195,6 +197,7 @@ const FILES = [
   "src/views/student/coach-reach.js",
   "src/views/student/cycle-insight.js",
   "src/views/student/cycle.js",
+  "src/views/student/danger-ask.js",
   "src/views/student/dictation-apply.js",
   "src/views/student/dictation-ctx.js",
   "src/views/student/dictation-day-ui.js",
@@ -238,6 +241,7 @@ const FILES = [
   "src/views/student/settings-files.js",
   "src/views/student/settings-words.js",
   "src/views/student/settings.js",
+  "src/views/student/severe-steps.js",
   "src/views/student/share-ask.js",
   "src/views/student/shell.js",
   "src/views/student/solo-profile.js",

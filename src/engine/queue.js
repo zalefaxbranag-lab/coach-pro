@@ -24,7 +24,7 @@ import { arr } from "./ops.js";
 import { freshCheckin, sessionsSaid, decisionTitle, deloadWeek } from "./checkin.js";
 import { bilansReviewMinutes } from "./autopilot.js";
 import { recordsOfDay, recordsWord, recordsSentence, recordsList } from "./records.js";
-import { alertTitle, alertWhat, alertWhy, clearanceWait, stillTitle } from "./alerts.js";
+import { alertTitle, alertWhat, alertWhy, clearanceWait, stillTitle, betterTitle } from "./alerts.js";
 import { HEALTH_SHORT, flaggedAnswers, needsClearance } from "../domain/health.js";
 import { forfaitUsage, forfaitUsedText, forfaitEndFor } from "./forfait.js";
 import { absenceCharge } from "./charges.js";
@@ -36,6 +36,7 @@ import { painsOf, painTitle, painOver } from "./pains.js";
 import { alertsToSee, alertCardId, alertCovers, alertUnseen, healthOf, clearanceOf, lossOf, latePaymentsOf, owedTogether, spentForfaitOf } from "./subjects.js";
 import { unnotedOf, coachNotedSince } from "./presence.js";
 import { todayFor, careZonesOf } from "./session.js";
+import { careWords, checkinCare } from "./health-week.js";
 
 export { proposalExpired } from "./state.js";
 
@@ -104,12 +105,16 @@ function painCard(world, c, now, p) {
   const subs = logs.flatMap(l => arr(l.subs).filter(s => s && /douleur/i.test(s.why || "")).map(s => ({ ...s, logId: l.id })));
   const stopped = logs.some(l => l.stopReason === "douleur");
   const said = [];
-  if (severe) {
+  // Notée un autre jour que le sien (« Hier », dictée) : l'app a montré la conduite à ce moment-là, pas « ce jour-là » (RE-04).
+  const after = dayKeyOf(p.note.at, tz) > date;
+  if (severe && after) {
+    said.push(`Douleur forte notée après coup, ${whenTxt(p.note.at, now, tz)}. L'app lui a montré quoi faire : ${painAdvice(zone).told(dayKeyOf(p.note.at, tz) === today ? "aujourd'hui" : "le jour même")}.`);
+  } else if (severe) {
     said.push(`Douleur forte signalée ${(p.note.during || stopped) && isToday ? "pendant la séance" : `${whenTxt(p.note.at, now, tz)}${p.note.during || stopped ? ", pendant la séance" : ""}`} : ${stopped ? "séance arrêtée, aucun exercice remplacé" : `pas ${logs.some(countsForAgenda) ? "d'autre séance" : "de séance"} ${isToday ? "aujourd'hui" : "ce jour-là"}`}. L'app lui a dit : ${painAdvice(zone).told(isToday ? "aujourd'hui" : "le jour même")}.`);
   } else if (p.note.signal) {
     // Seuil de douleur propre à cet élève (CP-31) : la carte le dit, pour que le coach sache quelle règle a joué.
     const own = R.painThreshold !== rulesOf(world).painThreshold, over = score > R.painThreshold;
-    said.push(`Douleur signalée ${p.note.during && isToday ? "pendant la séance" : `${whenTxt(p.note.at, now, tz)}${p.note.during ? ", pendant la séance" : ""}`}, ${own ? `${over ? "au-dessus du" : "au"} seuil fixé pour ${first} (${R.painThreshold}/10)` : `${over ? "au-dessus de" : "à"} ton seuil (${R.painThreshold}/10)`}.`);
+    said.push(`Douleur ${after ? "notée après coup," : "signalée"} ${p.note.during && isToday ? "pendant la séance" : `${whenTxt(p.note.at, now, tz)}${p.note.during ? ", pendant la séance" : ""}`}, ${own ? `${over ? "au-dessus du" : "au"} seuil fixé pour ${first} (${R.painThreshold}/10)` : `${over ? "au-dessus de" : "à"} ton seuil (${R.painThreshold}/10)`}.`);
     const swaps = subs.filter(s => s.to);
     if (swaps.length) {
       // L'exercice en cours d'abord, sinon le premier hors échauffement.
@@ -181,17 +186,19 @@ function cardsFor(world, c, now, msgsBy) {
   }
   // ---------- 1. Sécurité : alerte signalée par l'élève (K1), quel que soit le consentement « forme », en tête de file,
   // tant que le coach ne l'a pas vue, avec sa date (VE-01) ; des idées noires reviennent une fois, une semaine après
-  for (const { date, alert: al, still, follow } of alertsToSee(world, c, now)) {
+  for (const { date, alert: al, still, better, follow } of alertsToSee(world, c, now)) {
+    const well = !!better && better.how === "oui", since = better ? (better.at ? whenTxt(better.at, now, tz) : dayWord(better.date, today)) : "";
     const logs = logsOf(days[date]);
     const stopped = logs.some(l => l.id === al.logId && l.stopReason === al.kind) || logs.some(l => l.stopReason === al.kind && isNum(l.endedAt) && Math.abs(l.endedAt - al.at) < 60000);
     const again = !still && !!follow && follow.gestures.length > 0;
     // La date dans le titre dès le lendemain : deux signes de la même sorte ne se confondent pas.
     const dated = date === today ? alertTitle(al.kind, first) : `${alertTitle(al.kind, first)} ${dayWord(date, today)}`;
-    const x = card(c, "securite", alertCardId(al), still ? stillTitle(al.kind, first, date, today) : again ? `${first} : reprendre des nouvelles` : dated,
-      still ? `Réponse à « Comment ça va depuis ? », ${whenTxt(still, now, tz)} : « Pas encore bien ». L'app lui a dit d'en parler à un médecin, et de se reposer. Prends des nouvelles maintenant, par téléphone si tu peux.`
+    const x = card(c, "securite", alertCardId(al), still ? (well ? betterTitle : stillTitle)(al.kind, first, date, today) : again ? `${first} : reprendre des nouvelles` : dated,
+      still ? (well ? `« Pas encore bien » ${whenTxt(still, now, tz)}, puis « Je vais mieux » ${since}. Prends des nouvelles : l'avis d'un médecin reste attendu avant les séances normales.`
+        : `Réponse à « Comment ça va depuis ? », ${whenTxt(still, now, tz)} : « Pas encore bien ». L'app lui a dit d'en parler à un médecin, et de se reposer.${better ? ` Depuis, ${since} : « Un peu mieux ».` : ""} Prends des nouvelles maintenant, par téléphone si tu peux.`)
       : again ? `${endDot(dated)} ${gestureWords(world, follow, now, "relance", `Vu avec ${first}`)} : une semaine après, un mot ou un appel compte.` : alertWhy(al.kind, whenTxt(al.at, now, tz), stopped, first, al.note), cap(still || al.at),
       [{ id: "repondre", label: "Écrire", primary: true }, { id: "vu", label: coachWord }, { id: "ouvrir", label: "Ouvrir la fiche" }],
-      { kind: "alerte", alertId: al.id, alertKind: al.kind, date, ...(still ? { still } : {}), ...(again ? { again: true } : {}), ...(al.logId ? { logId: al.logId } : {}), ...(al.note ? { note: al.note } : {}) }, follow);
+      { kind: "alerte", alertId: al.id, alertKind: al.kind, date, ...(still ? { still, ...(well ? { better: true } : {}) } : {}), ...(again ? { again: true } : {}), ...(al.logId ? { logId: al.logId } : {}), ...(al.note ? { note: al.note } : {}) }, follow);
     x.top = true;
     out.push(x);
   }
@@ -354,8 +361,8 @@ function cardsFor(world, c, now, msgsBy) {
   }
   // Régularité : une félicitation par palier, une seule fois (C07 : le vrai compte ne plafonne plus).
   if (program && scheduleOf(program).mode === "fixe") {
-    const { weeks: st, last } = regularWeeks(world, c.id, now);
-    if (last && streakStep(st)) {
+    const { weeks: st, last, broken } = regularWeeks(world, c.id, now);
+    if (last && !broken && streakStep(st)) {
       out.push(card(c, "bravo", `c-bravo-streak-${c.id}-${st}w-${last}`, `${first} : ${st} semaines sans manquer`,
         `${st} semaines d'affilée avec toutes les séances prévues.`, cap(at(shift(last, 7), 6, 0, tz)),
         [{ id: "feliciter", label: "Féliciter", primary: true }, { id: "vu", label: "Vu" }], { kind: "regularite", weeks: st }));
@@ -738,9 +745,10 @@ function sparedIn(world, c, week, zone) {
  * Réponse au bilan en trois phrases : le fait marquant chiffré (avec la victoire citée), la réponse à la difficulté
  * citée, la décision. Deux semaines de suite, jamais la même tournure. Pas de mot sur le poids si l'objectif n'est
  * pas le poids ou si le corps n'est pas partagé ; même arrondi que l'écran (jamais « remonte » face à « stable »).
- * @param {World} world @param {Client} c @param {Checkin} chk
+ * Un signe grave ou une douleur forte dans la semaine passe avant : des nouvelles d'abord, jamais « rien à redire, continue »
+ * (RE-07, RE-13). @param {World} world @param {Client} c @param {Checkin} chk @param {number} now
  */
-function bilanDraft(world, c, chk) {
+function bilanDraft(world, c, chk, now) {
   const first = c.firstName || "";
   const m = chk.metrics || /** @type {any} */ ({});
   const an = chk.answers || null;
@@ -775,6 +783,17 @@ function bilanDraft(world, c, chk) {
   // 2. La réponse à la difficulté citée (ou ce que montrent les chiffres)
   let s2 = "";
   const hard = an && an.hard ? an.hard : "";
+  const care = checkinCare(chk);
+  if (care) {
+    const out = [careWords(care, c, daysOf(world, c.id), todayOf(c, now), Math.abs(wk) % 2 === 1)];
+    // La santé mentale : rien d'autre dans ce message. Sinon la semaine, en une phrase, puis ce que le coach a validé.
+    if (care.kind !== "alerte" || care.alert.kind !== "idees_noires") {
+      if (facts.length || win) out.push(`Pour ta semaine : ${facts.length ? joinFr(facts) : "bravo"}${win ? `${facts.length ? ", et bravo" : ""} pour ${qw}` : ""}.`);
+      if (hard && !HARD_REPLIES[0][0].test(plain(hard))) out.push(`J'ai bien lu ${quote(hard)}, on en parle ensemble.`);
+      out.push(sentenceOf(adjusts));
+    }
+    return out.filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+  }
   if (hard) {
     const ph = plain(hard);
     const hit = HARD_REPLIES.find(([re]) => re.test(ph));
@@ -842,6 +861,10 @@ export function draftFor(world, cardLike, now) {
           `${first}, j'ai bien lu ce que tu m'as écrit, et ça compte pour moi. Dis-moi quand je peux t'appeler. Si c'est trop dur en attendant, appelle le 3114 : il répond jour et nuit, gratuitement.`,
         ]);
         const day = todayOf(c, now), when = isKey(ref.date) && ref.date !== day ? ` ${dayWord(ref.date, day)}` : "";
+        if (ref.still && ref.better) return pick([
+          `Bonne nouvelle, ${first} : je lis que ça va mieux. As-tu pu parler à un médecin ? On attend son avis avant les séances normales. Si ça revient, appelle le 15 tout de suite.`,
+          `Bonjour ${first}, tu me dis que ça va mieux, tant mieux ! Raconte-moi : qu'en dit ton médecin ? D'ici son avis, on garde des séances douces. Si ça recommence, c'est le 15, sans attendre.`,
+        ]);
         if (ref.still) return pick([
           `${first}, j'ai vu que tu ne vas pas encore bien. As-tu pu parler à un médecin ? Si ça empire, appelle le 15 tout de suite. Quand est-ce que je peux t'appeler ?`,
           `Bonjour ${first}, tu me dis que ça ne va pas encore. Repose-toi, et vois un médecin aujourd'hui si tu peux. Si ça empire, c'est le 15, sans attendre. Je peux t'appeler quand ?`,
@@ -1017,7 +1040,7 @@ export function draftFor(world, cardLike, now) {
     case "bilan": {
       const chk = arr(world.checkins).find(x => x && x.id === ref.checkinId);
       if (!chk) return `Merci pour ton bilan, ${first} !`;
-      return bilanDraft(world, c, freshCheckin(world, chk, now));
+      return bilanDraft(world, c, freshCheckin(world, chk, now), now);
     }
     default:
       return `Salut ${first} !`;

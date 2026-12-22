@@ -20,6 +20,7 @@ import { plural } from "../../lib/format.js";
 import { GOALS, LEVELS, programSummary, sessionMinutes } from "../../domain/program.js";
 import { sharedSummary } from "./privacy-scopes.js";
 import { useRestore } from "../shared/backup-ui.js";
+import { SavedSheet } from "../shared/transfer-ui.js";
 import { lastBackup, mediaText, noteBackup } from "../shared/backup-file.js";
 import { WipeSheet, backupLine, ownCounts, useDataFiles } from "./settings-files.js";
 import { InstallSheet, useInstallWay } from "./install-help.js";
@@ -70,6 +71,7 @@ export function StudentSettings({ base, mode }) {
   const [leaving, setLeaving] = useState(false);
   const files = useDataFiles();
   const [wiping, setWiping] = useState(false);
+  const [saved, setSaved] = useState(false);
   const restoring = useRestore();
   if (!w) return null; // espace solo en cours d'effacement : l'écran s'en va
   const me = w.clients.find(c => c.id === w.me.clientId) || null;
@@ -252,6 +254,7 @@ export function StudentSettings({ base, mode }) {
         <${Row} icon="share-2" title="Exporter vers une autre app" sub="Fichier technique (JSON), pour emporter tes données ailleurs." onClick=${() => files.save(w, me, "technique")} />
         ${own.photos > 0 && html`<${Row} icon="image" title="Enregistrer mes photos" sub=${`${own.photos > 1 ? `Tes ${own.photos} photos` : "Ta photo"}, à garder aussi hors de l'app.`} onClick=${() => files.save(w, me, "photos")} />`}
         ${unreached && !presenting && html`<${Row} icon="file-up" title="Créer une sauvegarde" sub=${keptFull ? backupLine(keptFull, own, today, tz).text : `Pour retrouver tout ton suivi${own.photos ? ", photos comprises," : ""} sur un autre téléphone.`} onClick=${() => files.save(w, me, "complet")} />`}
+        ${unreached && !presenting && html`<${Row} icon="upload" title="Restaurer une sauvegarde" sub=${`Remplace ton suivi sur ce téléphone${NB}; tu confirmes avant.`} onClick=${() => { haptic("tap"); setSaved(true); }} />`}
         ${solo && html`<${Row} icon="file-up" title="Créer une sauvegarde" sub=${kept ? backupLine(kept, own, today, tz).text : `Pour retrouver tout ton suivi${own.photos ? ", photos comprises," : ""} sur ce téléphone ou un autre.`} onClick=${() => files.save(w, me, "sauvegarde")} />`}
         ${solo && html`<${Row} icon="upload" title="Restaurer une sauvegarde" sub="Remplace les données de ce téléphone." onClick=${restoring.pick} />`}
         ${solo && html`<${Row} icon="trash-2" tone="danger" title="Effacer mes données" sub="Tout ce qui est sur ce téléphone, définitivement." onClick=${() => { haptic("tap"); setWiping(true); }} />`}
@@ -260,6 +263,7 @@ export function StudentSettings({ base, mode }) {
           onClick=${wipeCoached} />`}
       <//>
       ${solo && restoring.view}
+      ${unreached && !presenting && html`<${SavedSheet} open=${saved} onClose=${() => setSaved(false)} />`}
       <p class="sc-hint">${solo
         ? `Tes données restent sur ce téléphone${NB}: ni compte, ni serveur. Sur un nouveau téléphone, seule une sauvegarde les ramène.`
         : unreached ? `Tes données restent sur ce téléphone${NB}: en démo, ${name} n'en reçoit rien. Sur un nouveau téléphone, seule une sauvegarde les ramène.`

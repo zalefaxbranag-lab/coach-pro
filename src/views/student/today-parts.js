@@ -76,8 +76,8 @@ export function halfWords(r) {
 /* ================= Forme du jour, en trois touches ================= */
 
 /**
- * Trois rangées (sommeil, énergie, douleur). Dès que sommeil et énergie sont choisis et la douleur connue (« Aucune »,
- * ou déjà notée aujourd'hui : suivi de la douleur, « J'ai mal »), c'est enregistré, sans effacer la douleur notée ;
+ * Trois rangées (sommeil, énergie, douleur). Chaque réponse est gardée dès qu'elle est touchée : « Commencer » juste après
+ * n'en perd aucune. La carte a fini quand les trois sont là (« Aucune », ou une douleur déjà notée aujourd'hui, jamais effacée) ;
  * « Oui » à la douleur ouvre l'écran complet (zone, intensité) avec les deux premières réponses. `compact` (jours de
  * repos, EQ-08) : la carte tient sur une ligne et s'ouvre d'un geste.
  * @param {{ base: string, me: Client, plan: TodayPlan, compact?: boolean }} p
@@ -86,7 +86,7 @@ export function ReadinessQuick({ base, me, plan, compact = false }) {
   const nav = useNav();
   const toast = useToast();
   // Forme commencée aujourd'hui, pas en entier : une douleur (ou « plus de douleur ») déjà dite, une nuit dictée.
-  const part = plan.readiness && !E.formGiven(plan.readiness) ? plan.readiness : null;
+  const part = plan.readiness && !E.formDone(plan.readiness) ? plan.readiness : null;
   const told = !!part && part.pain !== undefined;
   const pains = E.painListOf(part), painNow = pains[0] || null;
   const [sleep, setSleep] = useState(/** @type {number|null} */ ((part && part.sleep) || null));
@@ -95,7 +95,7 @@ export function ReadinessQuick({ base, me, plan, compact = false }) {
   // « Aucune » : choisie ici, ou déjà dite aujourd'hui (suivi de la douleur à 0).
   const noPain = picked || (told && !painNow);
   const [open, setOpen] = useState(!compact);
-  const r = E.formGiven(plan.readiness) ? plan.readiness : null;
+  const r = E.formDone(plan.readiness) ? plan.readiness : null;
   if (r) {
     return html`<${Card}>
       <div class="sa-formdone">
@@ -123,10 +123,14 @@ export function ReadinessQuick({ base, me, plan, compact = false }) {
   }
   /** @param {number|null} s @param {number|null} e @param {boolean} none */
   const maybeSave = (s, e, none) => {
-    if (!s || !e || !(none || painNow)) return;
     const at = Date.now();
+    const hours = part && typeof part.sleepH === "number" ? { sleepH: part.sleepH } : {}; // dictées
+    if (!s || !e || !(none || painNow)) {
+      if (s || e) store.update("Forme du jour", x => E.saveReadiness(x, { clientId: me.id, ...(s ? { sleep: s } : {}), ...(e ? { energy: e } : {}), ...hours, ...(none ? { pain: null } : {}) }, at));
+      return;
+    }
     const pain = !none && painNow ? { zone: painNow.zone, score: painNow.score } : null;
-    const token = store.update("Forme du jour", x => E.saveReadiness(x, { clientId: me.id, sleep: s, energy: e, pain }, at)); // null : « Aucune », touchée ici ou déjà dite aujourd'hui
+    const token = store.update("Forme du jour", x => E.saveReadiness(x, { clientId: me.id, sleep: s, energy: e, ...hours, pain }, at)); // null : « Aucune », touchée ici ou déjà dite aujourd'hui
     if (!token) { toast("Forme non enregistrée. Réessaie.", { tone: "danger" }); return; }
     haptic("success");
     const after = plan.kind === "seance" ? E.todayFor(token, me.id, at) : null;

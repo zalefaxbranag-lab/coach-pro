@@ -11,7 +11,7 @@
 import { useState, useRef, useEffect } from "../../lib/html.js";
 import { detectDangerIn, freeTexts, COACH_DANGER_NOTE } from "../../ai/safety.js";
 import { FLAGS, LS_PREFIX } from "../../config.js";
-import { clientOf, daysOf, programFor, todayOf, metrics, agendaFor, dayWord, checkinDecisions, doneOf, freshCheckin, alertCovers, shownName } from "../../engine/index.js";
+import { clientOf, daysOf, programFor, todayOf, metrics, agendaFor, dayWord, checkinDecisions, doneOf, freshCheckin, alertCovers, shownName, checkinCare, isSeverePain } from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
 import { mondayOf, addDays, fmtDM } from "../../lib/dates.js";
 import { kg as fmtKg, num, signed } from "../../lib/format.js";
@@ -173,7 +173,7 @@ export function copilotFacts(w, clientId, now, card) {
   if (consent.forme !== false) {
     if (Number.isFinite(m.readinessAvg)) facts.push(`forme moyenne de la semaine : ${num(/** @type {number} */ (m.readinessAvg), 1)} sur 3`);
     // Une gêne se dit sans sa zone ni sa date : le copilote propose d'en parler, le coach voit le détail dans la fiche.
-    if (m.pains.length) facts.push("gêne signalée cette semaine");
+    if (m.pains.length) facts.push(m.pains.some(p => isSeverePain(p.score, p.note)) ? "douleur forte signalée cette semaine" : "gêne signalée cette semaine");
   }
   if (consent.corps !== false && Number.isFinite(m.weightAvg)) {
     const d = Number.isFinite(m.weightPrevAvg) ? /** @type {number} */ (m.weightAvg) - /** @type {number} */ (m.weightPrevAvg) : null;
@@ -271,7 +271,8 @@ export function aiMetrics(m) {
 /** Prépare en avance le brouillon et le résumé d'un bilan. @param {World} w @param {Checkin} chk @param {number} now */
 export function prefetchBilan(w, chk, now) {
   const c = clientOf(w, chk.clientId);
-  if (!c || !autoBilans() || !copilotOn()) return;
+  // Signe grave ou douleur forte dans la semaine : le coach écrit lui-même (RE-07).
+  if (!c || !autoBilans() || !copilotOn() || checkinCare(freshCheckin(w, chk, now))) return;
   const q = bilanRequests(w, chk, c, now);
   prefetchCopilot("brouillon", q.draft);
   prefetchCopilot("resume_bilan", q.summary);

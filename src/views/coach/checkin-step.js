@@ -10,7 +10,7 @@ import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtLong, fmtDM, dayName, dayShort, weekday, diffDays, mondayOf } from "../../lib/dates.js";
 import { num, kg as fmtKg, signed, cap, pluralWord } from "../../lib/format.js";
-import { approveDecision, refuseDecision, draftFor, zoneAu, checkinDecisions, freshCheckin, dueOf, todayOf, proposalExpired, decisionTitle, coachWhy, shownName } from "../../engine/index.js";
+import { approveDecision, refuseDecision, draftFor, zoneAu, checkinCare, careNotice, checkinDecisions, daysOf, freshCheckin, dueOf, todayOf, proposalExpired, decisionTitle, coachWhy, shownName } from "../../engine/index.js";
 import { Avatar, Badge, AiBadge, Status, Notice, Stat, Button, IconButton, Skeleton } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
@@ -211,6 +211,8 @@ export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, foc
   const blocked = useMemo(() => !!detectDangerIn([answers && answers.win, answers && answers.hard].filter(s => typeof s === "string")), [answers]);
   const decisions = checkinDecisions(w, chk);
   const today = todayOf(client, now);
+  // Signe grave ou douleur forte dans la semaine : dit en premier, et ni résumé ni brouillon du copilote (RE-07).
+  const care = useMemo(() => { const x = blocked ? null : checkinCare(chk); return x && careNotice(x, client, daysOf(w, client.id), today); }, [chk, blocked, client, today]);
   const open = decisions.filter(d => d.status === "proposee" && !proposalExpired(d, today)).length;
   // Décisions validées à cet instant : le brouillon (copilote ou modèle) se réécrit avec, tant que rien n'est tapé. Le
   // modèle du moteur les dit lui-même dans sa 3e phrase (`E.decisionSentence`).
@@ -236,7 +238,7 @@ export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, foc
     return onValidate(reply, !!p.ai && !!reply && reply.kind === "texte", answer);
   };
   const r = useReply({
-    w, clientId: client.id, now, intent: "bilan", draft, card, aiAllowed: true, sendLabel: "Valider et envoyer",
+    w, clientId: client.id, now, intent: "bilan", draft, card, aiAllowed: !care, sendLabel: "Valider et envoyer",
     onSend: validate, placeholder: `Ta réponse à ${first}…`, rows: 4, voice: true,
     label: `Ta réponse à ${first}`, submit: () => validateNow(), hideDangerNote: blocked, auto, follow: true, ctxKey: decKey, draftKey: bilanKey(chk.id),
   });
@@ -360,7 +362,7 @@ export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, foc
   const facts2 = html`
     <section class="ca-ck-sec" aria-labelledby=${`ck-s-${chk.id}`}>
       <h3 class="ca-ck-h" id=${`ck-s-${chk.id}`}>Résumé</h3>
-      <${SummaryBlock} chk=${chk} input=${summaryIn} first=${first} blocked=${blocked} auto=${auto} />
+      <${SummaryBlock} chk=${chk} input=${summaryIn} first=${first} blocked=${blocked || !!care} auto=${auto} />
       ${notes.length > 0 && html`<div class="stack ca-mt12" style="--gap:8px">
         ${notes.map((n, i) => html`<${Notice} key=${i} tone="warn" icon="triangle-alert" title="À vérifier">${n}<//>`)}
       </div>`}
@@ -390,6 +392,7 @@ export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, foc
           <${IconButton} icon="user" label=${`Ouvrir la fiche ${deNom(first)}`} onClick=${onOpenClient} />
         </header>
         ${blocked && html`<div class="ca-mt12"><${Notice} tone="danger" icon="shield-alert" title="Signe grave dans ses réponses">${COACH_DANGER_NOTE}<//></div>`}
+        ${care && html`<div class="ca-mt12"><${Notice} tone="danger" icon="shield-alert" title=${care.title}>${care.text}<//></div>`}
         ${old && html`<div class="ca-mt12"><${Notice} tone="warn" icon="clock" title=${late ? `En retard : semaine du ${fmtDM(chk.week)}` : `Bilan d'il y a ${weeksAgo} semaines`}
           action=${html`<${Button} kind="secondary" icon="inbox" onClick=${() => { if (!(holding && holding())) onArchive(); }}>Archiver sans réponse<//>`}>
           ${`${late ? "" : `Ce bilan porte sur la semaine du ${weekTxt}.`}${ago}${open ? " Vérifie ses propositions avant d'approuver : elles datent de ce bilan." : ""}`.trim()}

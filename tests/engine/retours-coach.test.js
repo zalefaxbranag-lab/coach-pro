@@ -138,12 +138,14 @@ test("régularité : une séance manquée cette semaine, plus de « aucune séan
   for (let wk = 0; wk < 6; wk++) for (const i of [0, 2, 4]) w = session(w, addDays("2026-10-26", 7 * wk + i));
   w = session(w, "2026-12-07"); // lundi fait, mercredi 9 manqué
   const now = T("2026-12-11", 10); // vendredi matin, avant la séance
-  assert.equal(E.regularWeeks(w, "alex", now).weeks, 0);
+  assert.deepEqual(E.regularWeeks(w, "alex", now), { weeks: 6, last: "2026-11-30", now: 6, broken: true }, "six semaines pleines, et une séance qui manque déjà à celle-ci");
   const st = E.clientState(w, "alex", now);
   assert.doesNotMatch(st.sentence, /aucune séance/, st.sentence);
   // Témoin : mercredi fait, la série de semaines tient.
   const ok = session(w, "2026-12-09");
-  assert.equal(E.regularWeeks(ok, "alex", now).weeks, 6);
+  assert.deepEqual(E.regularWeeks(ok, "alex", now), { weeks: 6, last: "2026-11-30", now: 6, broken: false });
+  const full = session(ok, "2026-12-11");
+  assert.equal(E.regularWeeks(full, "alex", T("2026-12-11", 20)).now, 7, "la semaine en cours, déjà complète, compte");
   assert.equal(E.clientState(ok, "alex", now).sentence, "Alex n'a manqué aucune séance depuis 6 semaines.");
 });
 

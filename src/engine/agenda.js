@@ -18,6 +18,7 @@ import { laSeance, SeanceNom } from "./words.js";
 import { activeAlertsOf, alertTodayWhy } from "./alerts.js";
 import { painOf, isSeverePain, severePainWhy } from "./readiness.js";
 import { pausesOf, offIn, pauseWhy, resumePlanned } from "./pause.js";
+import { excusedBy, missedWords } from "./excused.js";
 
 /** @typedef {import("../lib/types.js").Client} Client */
 /** @typedef {import("../lib/types.js").Program} Program */
@@ -31,7 +32,8 @@ import { pausesOf, offIn, pauseWhy, resumePlanned } from "./pause.js";
  * @typedef {{ date:string, kind:'seance'|'repos', status:'faite'|'manquee'|'prevue'|'repos'|'aujourdhui',
  *   sessionId?:string, name?:string, optional?:boolean, catchup?:boolean, express?:boolean, sick?:boolean,
  *   logId?:string, inProgress?:boolean, abandoned?:boolean, unfinished?:boolean, by?:'eleve'|'coach', count?:number,
- *   absent?:boolean, before?:boolean, discovery?:boolean, movedFrom?:string, movedTo?:string, madeUp?:boolean, paused?:boolean, cancelled?:boolean }} AgendaDay
+ *   stop?:string, absent?:boolean, before?:boolean, discovery?:boolean, movedFrom?:string, movedTo?:string, madeUp?:boolean, paused?:boolean, cancelled?:boolean }} AgendaDay
+ * sick : jour excusé (excused.js) : malade, ou arrêté par l'app ; `stop` dit alors pourquoi (« douleur », « alerte ») ;
  * count : nombre de séances comptées ce jour-là (présent seulement s'il y en a plus d'une) ;
  * absent : séance en présentiel prévue et pas faite (jamais décalée, voir K8) ;
  * cancelled : séance qui n'a pas eu lieu, dit par le coach (`day.cancelled`, presence.js) : jour neutre, `name` la nomme ;
@@ -48,7 +50,7 @@ import { pausesOf, offIn, pauseWhy, resumePlanned } from "./pause.js";
 /**
  * @typedef {{ kind:'seance_decalee'|'seance_sautee'|'rattrapage_propose'|'seance_retiree'|'seance_express',
  *   date:string, sessionId?:string, name?:string, nextId?:string, nextName?:string, toDate?:string|null,
- *   sick?:boolean }} AgendaEvent
+ *   sick?:boolean, stop?:string }} AgendaEvent
  */
 /**
  * @typedef {{ kind:'seance'|'repos'|'faite', why:string, session?:Session, sessionId?:string, name?:string,
@@ -143,6 +145,12 @@ function pendingExcept(round, ids, skip) {
   return pending(round, ids);
 }
 
+/** Aujourd'hui excusé : repos, et la séance prévue attend. @param {string} date @param {Day|undefined} day @returns {AgendaDay} */
+function restToday(date, day) {
+  const off = excusedBy(day);
+  return { date, kind: "repos", status: "repos", sick: true, ...(off && off !== "malade" ? { stop: off } : {}) };
+}
+
 /**
  * Séance avancée (jour d'arrivée `to` avant le jour d'origine `from`) qui n'a pas été faite le jour d'arrivée, passé (ou
  * aujourd'hui, malade) : rien n'était en retard, le déplacement tombe et la séance revient à son jour d'origine, les
@@ -153,7 +161,7 @@ function lapsedAdvance(days, from, to, today) {
   if (!today || !(to < from) || to > today) return false;
   const d = days && days[to];
   if (hasCounted(d)) return false;
-  return to < today || !!(d && d.sick);
+  return to < today || !!excusedBy(d);
 }
 /**
  * Déplacement qui compte un jour donné (rythme fixe) : une séance arrive (`in`, venue du jour `from`), ou la séance
@@ -386,7 +394,7 @@ function walk(client, program, days, rules, today, overrides) {
       if (t === todayDn) { const op = logsOf(tDay).find(l => l.status === "en_cours"); if (op && !tLogs.includes(op) && ofProgram(t, op)) tLogs.push(op); }
       let kept, vsid;
       if (tLogs.length) { kept = true; vsid = ids.includes(tLogs[0].sessionId) ? tLogs[0].sessionId : null; }
-      else if (t < todayDn || (t === todayDn && tDay && tDay.sick)) { kept = false; vsid = null; }
+      else if (t < todayDn || (t === todayDn && !!excusedBy(tDay))) { kept = false; vsid = null; }
       else { kept = true; vsid = m.sessionId; }
       /** @type {Pair} */
       const p = { f, t, sid: m.sessionId, kept, vsid };
@@ -503,10 +511,9 @@ function walk(client, program, days, rules, today, overrides) {
       if (past) {
         if (!train) { out.push(mv && mv.kind === "out" ? { date: key, kind: "repos", status: "repos", movedTo: mv.to } : { date: key, kind: "repos", status: "repos" }); prevSession = false; continue; }
         const pid = pick(d), pname = nameOf(pid);
-        const sick = !!(day && day.sick);
+        const off = excusedBy(day), sick = !!off, stop = off && off !== "malade" ? { stop: off } : {};
         /** @type {AgendaDay} */
-        const e = { date: key, kind: "seance", status: "manquee", sessionId: pid, name: pname };
-        if (sick) e.sick = true;
+        const e = { date: key, kind: "seance", status: "manquee", sessionId: pid, name: pname, ...(sick ? { sick, ...stop } : {}) };
         if (mv && mv.kind === "in") e.movedFrom = mv.from;
         // Présentiel (K8) : l'élève n'est pas venu (ou rien n'est noté). Jamais décalée, aucun événement, la rotation
         // ne bouge pas : la même séance attend le prochain rendez-vous. Le coach décide (carte « absence »).
@@ -529,16 +536,16 @@ function walk(client, program, days, rules, today, overrides) {
             lag = 1;
             const nid = nextOf(d);
             events.push({ kind: "seance_retiree", date: key, sessionId: pid, name: pname, nextId: nid, nextName: nameOf(nid), toDate });
-          } else events.push({ kind: "seance_decalee", date: key, sessionId: pid, name: pname, toDate, sick });
+          } else events.push({ kind: "seance_decalee", date: key, sessionId: pid, name: pname, toDate, sick, ...stop });
         } else if (rule === "sauter") {
           round = step(round, pid, ids);
           const nid = nextOf(d);
-          events.push({ kind: "seance_sautee", date: key, sessionId: pid, name: pname, nextId: nid, nextName: nameOf(nid), toDate, sick });
+          events.push({ kind: "seance_sautee", date: key, sessionId: pid, name: pname, nextId: nid, nextName: nameOf(nid), toDate, sick, ...stop });
         } else {
           round = step(round, pid, ids);
           const until = wd >= 6 ? mondayDn(d) + 13 : mondayDn(d) + 6;
           catchup = { sid: pid, until };
-          events.push({ kind: "rattrapage_propose", date: key, sessionId: pid, name: pname, toDate: firstWeekendRest(d + 1, until), sick });
+          events.push({ kind: "rattrapage_propose", date: key, sessionId: pid, name: pname, toDate: firstWeekendRest(d + 1, until), sick, ...stop });
         }
         if (!sick) {
           miss += 1;
@@ -552,7 +559,7 @@ function walk(client, program, days, rules, today, overrides) {
       }
       // Aujourd'hui (rien de commencé) ou jours à venir : projection, chaque séance prévue est supposée faite.
       if (train || catchDay) {
-        if (isToday && day && day.sick) { out.push({ date: key, kind: "repos", status: "repos", sick: true }); prevSession = false; continue; }
+        if (isToday && excusedBy(day)) { out.push(restToday(key, day)); prevSession = false; continue; }
         if (catchDay && catchup) {
           out.push({ date: key, kind: "seance", status: isToday ? "aujourdhui" : "prevue", sessionId: catchup.sid, name: nameOf(catchup.sid), optional: true, catchup: true });
           catchup = null; // proposé une seule fois dans la projection
@@ -575,7 +582,7 @@ function walk(client, program, days, rules, today, overrides) {
     }
     // Rythme souple : « n séances par semaine, quand tu peux ». Rien n'est « raté » au jour le jour.
     if (past) { out.push({ date: key, kind: "repos", status: "repos" }); prevSession = false; continue; }
-    if (isToday && day && day.sick) { out.push({ date: key, kind: "repos", status: "repos", sick: true }); prevSession = false; continue; }
+    if (isToday && excusedBy(day)) { out.push(restToday(key, day)); prevSession = false; continue; }
     const left = mondayDn(d) + 7 - d, r = perWeek - doneWeek;
     if (r > 0 && (r >= left || !prevSession)) {
       const pid = pending(round, ids);
@@ -714,12 +721,12 @@ function compute(client, program, days, R, today, overrides) {
     if (td.optional) {
       const ev = [...w.events].reverse().find(e => e.kind === "rattrapage_propose" && e.sessionId === td.sessionId);
       // Sans jugement (EQ-18) : « Pas faite mercredi », jamais « Tu as raté ».
-      why = ev ? `Pas faite ${dayWord(ev.date, today)} : tu peux rattraper ${laSeance(name)} aujourd'hui, si tu veux.` : `Rattrapage possible aujourd'hui : ${name}, si tu veux.`;
+      why = ev ? `${missedWords(ev, dayWord(ev.date, today))} : tu peux rattraper ${laSeance(name)} aujourd'hui, si tu veux.` : `Rattrapage possible aujourd'hui : ${name}, si tu veux.`;
     } else if (td.express) {
       why = td.discovery ? DISCOVERY_WHY : EXPRESS_WHY;
     } else {
       const ev = [...w.events].reverse().find(e => e.kind === "seance_decalee" && e.sessionId === td.sessionId && e.date >= kn(todayDn - 7));
-      if (ev) why = `Pas faite ${dayWord(ev.date, today)} : ${laSeance(name)} passe à aujourd'hui.`;
+      if (ev) why = `${missedWords(ev, dayWord(ev.date, today))} : ${laSeance(name)} passe à aujourd'hui.`;
     }
     // Séance déplacée ici (rythme fixe) : d'où elle vient.
     if (td.movedFrom && why === `Séance du jour : ${name}.`) why = endDot(`Séance du jour : ${name}, déplacée ${deJour(td.movedFrom, today)}`);

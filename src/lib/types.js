@@ -160,7 +160,7 @@
  *   logId?:string, source?:'texte'|'bouton', msgId?:string, withdrawnAt?:number }} Alert */
 /** @typedef {{ at:number, sleepH?:number, sleep?:1|2|3, energy?:1|2|3,
  *   pain?:{zone:string, score:number, note?:string}|null, pains?:{zone:string, score:number, note?:string}[], noPain?:string[],
- *   afterSick?:'oui'|'unpeu', afterAlert?:'oui'|'non', afterAlertAt?:number, afterAlertId?:string, late?:number }} Readiness
+ *   afterSick?:'oui'|'unpeu', afterSickAt?:number, afterAlert?:'oui'|'non', afterAlertAt?:number, afterAlertId?:string, late?:number }} Readiness
  * pain : la plus forte douleur du jour ; null : « aucune douleur » ; absent : rien de dit (« Tu vas mieux ? » seul, ou une
  *   nuit notée alors qu'une douleur forte d'un jour d'avant attend toujours des nouvelles, VE-01).
  * pains : toutes les douleurs du jour, une par zone, la plus forte d'abord ; seulement s'il y en a au moins deux (VE-04).
@@ -207,9 +207,10 @@
  *   answers?:{energy:number, hunger:number, stress:number, sleep:number, win?:string, hard?:string},
  *   summary?:{text:string, by:'ia'|'auto'}, proposals:string[], reply?:{kind:'texte'|'vocal', text?:string,
  *   blobId?:string, sec?:number}, status:'a_valider'|'valide'|'archive', validatedAt?:number, submittedAt?:number,
- *   archivedAt?:number, notes?:string[], care?:string }} Checkin
+ *   archivedAt?:number, notes?:string[], care?:string, alerts?:{kind:string, date:string}[] }} Checkin
  * notes : observations du moteur pour le coach (déjà reprises à la fin de `summary.text`). care : pourquoi l'app ne propose
  *   aucune baisse de calories (grossesse, feu vert attendu…), pour le coach seulement : jamais envoyé à l'IA.
+ * alerts : signes graves signalés dans la semaine (engine/health-week.js), pour le coach seulement : jamais envoyés à l'IA.
  * archive : rangé par le coach sans réponse (`archivedAt`), ni lu ni validé ; l'élève peut encore l'envoyer, il redevient à
  *   valider. submittedAt : premier envoi (des réponses modifiées le gardent : la promesse de réponse se compte depuis lui). */
 /** Décision du moteur (donnée, annulable) */

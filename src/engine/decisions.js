@@ -14,6 +14,7 @@ import { joinFr } from "../lib/format.js";
 import { num } from "./util.js";
 import { fmtDM, mondayOf } from "../lib/dates.js";
 import { agenda, AGENDA_KINDS } from "./agenda.js";
+import { missedWords } from "./excused.js";
 import { itemHistory, nextTarget, targetHelp } from "./progression.js";
 import { byPercent } from "./max.js";
 import { painOn } from "./readiness.js";
@@ -70,7 +71,7 @@ const aTxt = t => (t.startsWith("le ") ? `au ${t.slice(3)}` : `à ${t}`);
 function agendaTexts0(ev) {
   const jour = jourTxt(ev.date, ev.date);
   const to = ev.toDate ? jourTxt(ev.toDate, ev.date) : null;
-  const missed = ev.sick ? `Tu étais malade ${jour}` : `Pas faite ${jour}`;
+  const missed = missedWords(ev, jour);
   switch (ev.kind) {
     case "seance_decalee":
       return { title: `${SeanceNom(ev.name)} décalée${to ? ` ${aTxt(to)}` : ""}`, why: endDot(`${missed} : ${laSeance(ev.name)} passe ${to ? aTxt(to) : "à ta prochaine séance"}`), rule: RULE_LABELS.decaler };
@@ -110,12 +111,21 @@ export function syncAgendaDecisions(world, clientId, now) {
   for (const ev of ag.events) {
     if (ev.date < minDate || ev.date >= today || (c.since && ev.date < c.since)) continue;
     const kinds = byDate.get(ev.date) || new Set();
-    if (groupOf(ev.kind).some(k => kinds.has(k))) continue;
+    if (groupOf(ev.kind).some(k => kinds.has(k))) {
+      // Une douleur forte dite après coup (« Hier ») : le même décalage, avec sa vraie raison (RE-12).
+      const id = agendaDecisionId(clientId, ev.kind, ev.date), was = arr(w.decisions).find(d => d && d.id === id);
+      if (was && was.data && (!!was.data.sick !== !!ev.sick || (was.data.stop || "") !== (ev.stop || ""))) {
+        const { sick, stop, ...rest } = was.data, why = agendaTexts(ev, own).why;
+        w = { ...w, decisions: w.decisions.map(d => (d === was ? { ...d, why, data: { ...rest, ...(ev.sick ? { sick: true } : {}), ...(ev.stop ? { stop: ev.stop } : {}) } } : d)) };
+      }
+      continue;
+    }
     const t = agendaTexts(ev, own);
     /** @type {any} */
     const data = { date: ev.date, sessionId: ev.sessionId, name: ev.name, toDate: ev.toDate || null };
     if (ev.nextId) { data.nextId = ev.nextId; data.nextName = ev.nextName; }
     if (ev.sick) data.sick = true;
+    if (ev.stop) data.stop = ev.stop;
     w = addDecision(w, {
       id: agendaDecisionId(clientId, ev.kind, ev.date), clientId, at: Math.min(now, at(shift(ev.date, 1), 4, 5, tz)),
       family: "logistique", kind: ev.kind, title: t.title, why: t.why, rule: t.rule, status: "appliquee", data,

@@ -302,6 +302,9 @@ export const usableOf = hist => (Array.isArray(hist) ? hist : []).filter(h => h 
  *   max?: (fixed: boolean) => { ref: import("./max.js").MaxRef|null, recent: HistEntry[], lowOf: (itemId: string) => number|undefined } }} TargetHelp
  */
 
+/** Toutes les séries en haut de la fourchette, au poids du corps : comment aller plus loin. */
+const CORSER = " Ralentis la descente pour corser.";
+
 /**
  * Cible de la prochaine fois pour un exercice.
  * @param {HistEntry[]} hist  séances passées de cet exercice (ordre chronologique)
@@ -369,6 +372,8 @@ export function nextTarget(hist, item, rules, opts = {}) {
   if (t.kind === "calibrage" && help && help.max && byPercent(item, ex) && opts.level !== "essentiel") {
     return { ...t, why: `${t.why} Tes ${num(/** @type {number} */ (item.pct))} % du max seront calculés d'après cette séance.` };
   }
+  // Un jour où l'on n'augmente rien : « corser » n'a pas sa place non plus.
+  if (opts.hold && !opts.ask && t.why.endsWith(CORSER)) return { ...t, why: t.why.slice(0, -CORSER.length) };
   return t;
 }
 
@@ -701,7 +706,7 @@ function rawTarget(hist, item, R, ex, coachName, block, level, set = {}, goalOf,
     }
     // « Ralentis la descente » : un conseil de force, pas de cardio (ni d'exercice inconnu).
     const force = !!ex && (ex.region === "haut" || ex.region === "bas" || ex.region === "tronc");
-    if (minReps >= hi && countOk) return { ...out, reps: hi, kind: "maintien", increase: false, why: `Toutes tes séries à ${n0(hi)} répétitions : bravo !${force ? " Ralentis la descente pour corser." : ""}` };
+    if (minReps >= hi && countOk) return { ...out, reps: hi, kind: "maintien", increase: false, why: `Toutes tes séries à ${n0(hi)} répétitions : bravo !${force ? CORSER : ""}` };
     return { ...out, reps: r, kind: "reps", increase: false, why: `Vise ${n0(r)} répétitions à chaque série.` };
   }
   const low = lo || minReps || 1, high = hi || low;

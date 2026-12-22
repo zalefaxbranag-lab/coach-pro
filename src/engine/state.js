@@ -17,10 +17,11 @@ import { rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, dn, kn, wdn, gap,
 import { seanceNom, doneOf, deNom, low, lateTxt, latesTxt } from "./words.js";
 import { arr } from "./ops.js";
 import { recordsOfDay, recordsWord } from "./records.js";
-import { alertTitle, stillTitle } from "./alerts.js";
+import { alertTitle, stillTitle, betterTitle } from "./alerts.js";
 import { whyShared } from "./shared.js";
 import { flaggedAnswers } from "../domain/health.js";
 import { pausesOf, offIn } from "./pause.js";
+import { excusedBy } from "./excused.js";
 import { sessionsUnseen } from "./reach.js";
 import { shownName } from "./names.js";
 import { gestureWords, hiddenAs } from "./follow.js";
@@ -41,40 +42,43 @@ export { lastActivityAt, answersStudent } from "./silence.js";
  *   sentence:string, detail:string, lastActivityAt:number|null }} ClientState
  */
 
-/** @type {WeakMap<object, { client:Client, program:Program, today:string, weeks:number, last:string|null }>} */
+/** @typedef {{ weeks:number, last:string|null, now:number, broken:boolean }} Regular */
+/** @type {WeakMap<object, { client:Client, program:Program, today:string, value:Regular }>} */
 const REGULAR = new WeakMap();
 /**
- * Semaines d'affilée sans séance manquée, jusqu'à aujourd'hui : le vrai compte, sans plafond (C07). Semaines pleines, au
- * moins 2 séances faites ; une séance manquée cette semaine remet le compte à zéro (en présentiel, une séance pas notée
- * aussi : on ne félicite pas pour ce qu'on ne sait pas). Ni comptées, ni cassées : une semaine de pause du suivi, une
- * semaine dont aucune séance n'a eu lieu à cause du coach (`day.cancelled`).
- * `last` : le lundi de la dernière semaine comptée (la félicitation d'un palier ne se dit qu'une fois).
- * @param {World} world @param {string} clientId @param {number} now @returns {{ weeks:number, last:string|null }}
+ * Semaines d'affilée où tout le prévu a été fait : le vrai compte, sans plafond (C07), le même chez l'élève (Progrès) et chez
+ * son coach (RC-13). Une semaine manque dès qu'une séance prévue n'y est pas faite (en présentiel, une séance pas notée
+ * aussi : on ne félicite pas pour ce qu'on ne sait pas), ou, en rythme libre (« 3 séances par semaine, quand tu peux »),
+ * dès qu'il en manque une. Ni comptées, ni cassées : les semaines où rien n'était prévu (pause du suivi, maladie, aucune
+ * séance n'a eu lieu à cause du coach).
+ * `weeks`, `last` : semaines finies, et le lundi de la dernière comptée (la félicitation d'un palier ne se dit qu'une fois) ;
+ * `now` : avec la semaine en cours si elle est déjà complète ; `broken` : une séance y manque déjà.
+ * @param {World} world @param {string} clientId @param {number} now @returns {Regular}
  */
 export function regularWeeks(world, clientId, now) {
   const c = clientOf(world, clientId), program = c ? programFor(world, c.id) : null;
-  if (!c || !program) return { weeks: 0, last: null };
+  if (!c || !program) return { weeks: 0, last: null, now: 0, broken: false };
   const days = daysOf(world, c.id), today = todayOf(c, now), t = dn(today);
   const memo = REGULAR.get(days);
-  if (memo && memo.client === c && memo.program === program && memo.today === today) return { weeks: memo.weeks, last: memo.last };
+  if (memo && memo.client === c && memo.program === program && memo.today === today) return memo.value;
   const mon = mondayDn(t);
-  /** Séances prévues et pas faites du jour a au jour b. @param {number} a @param {number} b */
-  const missed = (a, b) => b >= a && plannedIn(c, program, days, kn(a), kn(b), today).missed.length > 0;
-  const spans = pausesOf(c, days, today);
+  /** @param {number} a @param {number} b */
+  const due = (a, b) => (b >= a ? plannedIn(c, program, days, kn(a), kn(b), today) : { planned: 0, missed: [] });
   let weeks = 0;
   /** @type {string|null} */
   let last = null;
-  if (!missed(mon, t - 1)) for (let w = mon - 7; isKey(c.since) && w >= dn(c.since); w -= 7) {
-    const keys = [0, 1, 2, 3, 4, 5, 6].map(i => kn(w + i));
-    const done = keys.filter(k => hasCounted(days[k])).length;
-    if (missed(w, w + 6)) break;
-    if (keys.every(k => offIn(spans, k)) || (!done && keys.some(k => days[k] && days[k].cancelled))) continue;
-    if (done < 2) break;
+  for (let w = mon - 7; isKey(c.since) && w + 6 >= dn(c.since); w -= 7) {
+    const all = due(w, w + 6), done = sessionsCounted(days, kn(w), kn(w + 6), today);
+    if (all.missed.length || done < all.planned) break;
+    if (!done) continue; // rien de prévu, rien de fait
     weeks++;
     last = last || kn(w);
   }
-  REGULAR.set(days, { client: c, program, today, weeks, last });
-  return { weeks, last };
+  const ag = agenda(c, program, days, rulesOf(world, c.id), now, { decisions: world.decisions });
+  const goal = weekGoalOf(c, program, days, ag, today);
+  const value = { weeks, last, now: weeks + (goal.of > 0 && goal.done >= goal.of ? 1 : 0), broken: due(mon, t - 1).missed.length > 0 };
+  REGULAR.set(days, { client: c, program, today, value });
+  return value;
 }
 
 /**
@@ -116,7 +120,7 @@ export function clientState(world, clientId, now) {
   // Alerte signalée par l'élève (K1), puis douleur forte : « Sécurité » tant que le coach ne les a pas vues, quels que
   // soient leur date, le consentement et l'état du suivi, comme leur carte en tête de file (VE-01).
   const al = alertsToSee(world, c, now).find(x => !x.seen);
-  if (al) return out("danger", "Sécurité", "shield-alert", endDot(al.still ? stillTitle(al.alert.kind, first, al.date, today) : `${alertTitle(al.alert.kind, first)} ${dayWord(al.date, today)}`));
+  if (al) return out("danger", "Sécurité", "shield-alert", endDot(al.still ? (al.better && al.better.how === "oui" ? betterTitle : stillTitle)(al.alert.kind, first, al.date, today) : `${alertTitle(al.alert.kind, first)} ${dayWord(al.date, today)}`));
   const pains = painsOf(world, c, now);
   const severe = pains.find(p => p.shown && p.note.severe);
   if (severe) return out("danger", "Sécurité", "shield-alert", painSentence(severe, first, today));
@@ -192,8 +196,8 @@ export function clientState(world, clientId, now) {
   if (td.kind === "faite" && !td.abandoned) return out("ok", "Séance faite", "circle-check", `Séance faite aujourd'hui : ${td.name}.`);
   // App sur un autre téléphone (V1) : ses séances sans le coach n'arrivent pas ici. Ni « 0 séance », ni « Tout roule ».
   if (sessionsUnseen(world, c)) return out("info", "Sur son téléphone", "info", `${first} suit son programme sur son téléphone : en démo, rien n'en arrive ici.`);
-  const streak = regularWeeks(world, c.id, now).weeks;
-  if (streak >= 4) return out("ok", "Régulier", "flame", `${first} n'a manqué aucune séance depuis ${streak} semaines.`);
+  const streak = regularWeeks(world, c.id, now);
+  if (streak.now >= 4 && !streak.broken) return out("ok", "Régulier", "flame", `${first} n'a manqué aucune séance depuis ${streak.now} semaines.`);
   // La semaine : le compteur que voit l'élève (`weekGoal`, une seule règle), dit dès qu'une séance compte.
   const goal = program ? weekGoalOf(c, program, days, ag, today) : null;
   const week = goal && goal.done > 0 && goal.text ? `${goal.text} cette semaine` : "";
@@ -369,7 +373,7 @@ function weekGoalOf(c, program, days, ag, today) {
   const start = [isKey(c.since) ? c.since : "", ps || ""].reduce((a, x) => (x > a ? x : a), "");
   const spans = pausesOf(c, days, today);
   if (ag.schedule.mode === "souple") {
-    const live = week.filter(d => d.date >= start && !offIn(spans, d.date) && !(days[d.date] && days[d.date].sick)).length;
+    const live = week.filter(d => d.date >= start && !offIn(spans, d.date) && !excusedBy(days[d.date])).length;
     return weekCount(week, done, first, { perWeek: ag.schedule.perWeek || 3, live });
   }
   let firstEver = "";

@@ -276,7 +276,7 @@ export const EXERCISES = [
     { a: ["rotation externe", "rotateurs", "rotation externe elastique", "coiffe"], load: NONE, cue: "Coude collé au corps, tourne l'avant-bras vers l'extérieur." }),
   E("ytw", "Y-T-W allongé", "haut", "arriere_epaule", ["tapis"], ["haut_dos", "epaule"], ["face-pull", "rotation-externe", "superman"],
     { a: ["y t w", "ytw", "ytw allonge"], load: NONE, cue: "Allongé sur le ventre, dessine Y, T puis W avec les bras." }),
-  E("shrug", "Haussements d'épaules", "haut", "trapezes", ["halteres"], ["nuque", "haut_dos"], ["farmer-walk", "face-pull", "rowing-haltere"],
+  E("shrug", "Haussements d'épaules", "haut", "trapezes", ["halteres"], ["nuque", "haut_dos", "epaule"], ["farmer-walk", "face-pull", "rowing-haltere"],
     { a: ["shrugs", "shrug", "trapezes", "haussement d epaules"], cue: "Monte les épaules vers les oreilles, sans rouler." }),
   E("rowing-menton", "Rowing menton", "haut", "elevations", ["barre"], ["epaule", "poignet", "coude"], ["elevations-laterales", "shrug", "face-pull"],
     { a: ["upright row", "tirage menton", "rowing debout"], cue: "Tire la barre le long du corps, coudes plus hauts que les mains." }),

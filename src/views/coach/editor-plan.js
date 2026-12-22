@@ -4,14 +4,15 @@
  * Chaque rangée est un bouton (sélection = panneau d'édition à droite, ou feuille sur téléphone).
  * Composants mémorisés : une frappe dans un exercice ne redessine que sa séance.
  */
-import { html, useRef, useEffect, useLayoutEffect, useState } from "../../lib/html.js";
+import { html, useRef, useEffect, useLayoutEffect, useMemo, useState } from "../../lib/html.js";
+import { useWorld } from "../../lib/store.js";
 import { Icon } from "../../ui/icons.js";
 import { IconButton } from "../../ui/components.js";
 import { describeItem, describeBlock, sessionMinutes, programSummary, BLOCK_TYPES } from "../../domain/program.js";
 import { getExercise, isPerHand } from "../../domain/exercises.js";
 import { plural } from "../../lib/format.js";
-import { sessionCounts, exercisesWords } from "../../engine/index.js";
-import { letterOf, isChained, setsFromBlock, weekPlan, weekPlanParts, DAY_SHORT, DAY_LONG } from "./editor-model.js";
+import { sessionCounts, exercisesWords, agenda, clientOf, daysOf, programFor, rulesOf } from "../../engine/index.js";
+import { letterOf, isChained, setsFromBlock, realDays, weekPlan, weekPlanParts, DAY_SHORT, DAY_LONG } from "./editor-model.js";
 import { goalLabel, levelFact, audienceLabel, memo, approxMin, useWord, leMot } from "./programs-bits.js";
 
 /** @typedef {import("../../lib/types.js").Program} Program */
@@ -29,6 +30,22 @@ export const BLOCK_ICON = /** @type {Record<string, string>} */ ({
 export const blockLabel = t => (BLOCK_TYPES.find(b => b.type === t) || { label: "Bloc" }).label;
 
 /**
+ * Les vrais jours de la copie d'un élève (`realDays`, RC-14), avec le planning en cours d'édition. undefined : un modèle ou
+ * un cycle pas commencé, posé sur les jours du programme ; null : on ne sait pas dire quel jour tombe chaque séance.
+ * @param {Program} p @returns {Map<string, number>|null|undefined}
+ */
+export function useRealDays(p) {
+  const w = useWorld();
+  const key = p.clientId ? JSON.stringify([p.schedule, p.sessions.map(s => s.id)]) : "";
+  return useMemo(() => {
+    const c = p.clientId ? clientOf(w, p.clientId) : null, live = c ? programFor(w, c.id) : null;
+    if (!c || !live || live.id !== p.id) return undefined;
+    const ag = agenda(c, p, daysOf(w, c.id), rulesOf(w, c.id), Date.now(), { decisions: w.decisions });
+    return realDays(p, ag.days, ag.date);
+  }, [w, p.id, key]);
+}
+
+/**
  * En-tête du programme : nom (modifiable sur place), objectif, niveau, planning ; ouvre les réglages.
  * Rythme fixe : la semaine en une ligne (« Lun : Séance A · Mar : Séance C · … », ou l'ordre de rotation).
  * Notes : deux lignes et « Lire tout » quand elles sont longues ; en entier d'emblée avec `fullNotes` (relecture d'import).
@@ -38,7 +55,7 @@ export function ProgramHead({ p, act, selected, readOnly, nameRef, fullNotes }) 
   const { word } = useWord();
   const notes = (p.notes || "").trim();
   const mine = readOnly ? "" : (p.coachNotes || "").trim();
-  const week = weekPlanParts(p);
+  const week = weekPlanParts(p, useRealDays(p));
   // « Suivi Expert » plutôt qu'« Expert » : le suivi dans l'app, pas un niveau sportif (CP-12) ; « Tout suivi » n'apprend rien.
   const facts = [goalLabel(p.goal), audienceLabel(p.audience), p.level === "tous" ? "" : levelFact(p.level), week ? "" : programSummary(p),
     p.weeks ? plural(p.weeks, "semaine") : ""].filter(Boolean);
@@ -129,7 +146,7 @@ function TitleField({ value, act, nameRef }) {
 export function Plan({ program, act, selId, selSession, open, extKeys, readOnly }) {
   const n = program.sessions.length;
   // Rythme fixe calé sur la semaine : chaque séance montre son jour à la place de sa lettre.
-  const plan = weekPlan(program);
+  const plan = weekPlan(program, useRealDays(program));
   const dayOf = plan && plan.kind === "jours" ? plan.dayOf : null;
   return html`<div class="cb-plan">
     ${program.sessions.map((s, i) => html`<${PlanSession} key=${s.id} s=${s} index=${i} act=${act} day=${dayOf ? dayOf[i] : 0}

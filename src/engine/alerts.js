@@ -103,6 +103,23 @@ export function notBetter(days, date, alert) {
   }
   return at;
 }
+/** @typedef {{ how:'oui'|'unpeu', date:string, at:number|null }} Better */
+/**
+ * Ce que l'élève a dit depuis son « Pas encore bien » (`still`) : « Je vais mieux », ou « Un peu » à « Tu vas mieux ? » ; la
+ * dernière réponse compte. null : rien de mieux depuis (RE-08). @param {Record<string, Day>|null|undefined} days @param {string} from jour de ce « Pas encore bien » @returns {Better|null}
+ */
+export function betterSince(days, from) {
+  /** @type {Better|null} */
+  let last = null;
+  for (const k of Object.keys(days || {}).filter(x => x >= from).sort()) {
+    const d = /** @type {Record<string, Day>} */ (days)[k], r = d && d.readiness;
+    if (d && d.sick) last = null; // encore malade ce jour-là
+    else if (r && (r.afterSick === "oui" || r.afterSick === "unpeu")) last = { how: r.afterSick, date: k, at: isNum(r.afterSickAt) ? r.afterSickAt : null };
+  }
+  return last;
+}
+/** Titre de la même carte quand l'élève va mieux depuis : « Julie : du mieux depuis son malaise de lundi ». @param {AlertKind} kind @param {string} first @param {string} date @param {string} today */
+export const betterTitle = (kind, first, date, today) => `${first} : du mieux depuis ${SINCE[kind] || SINCE.autre} ${deJour(date, today)}`;
 /** Ce qui a été signalé : « un malaise », « une douleur à la poitrine ». @param {AlertKind} kind */
 export const alertWhat = kind => WHAT[kind] || WHAT.autre;
 

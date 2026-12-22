@@ -752,7 +752,7 @@ export function autoSummary(metrics, answers, firstName) {
     const pains = Array.isArray(m.pains) ? m.pains.filter(p => isObj(p) && isNum(p.score) && typeof p.zone === "string") : [];
     if (pains.length) {
       const top = pains.reduce((x, y) => (y.score > x.score ? y : x));
-      p3.push(pains.length === 1 ? `une douleur ${zoneAu(top.zone)} (${top.score}/10)` : `${pains.length} douleurs signalées, jusqu'à ${top.score}/10 ${zoneAu(top.zone)}`);
+      p3.push(pains.length === 1 ? `une douleur ${top.score >= 8 ? "forte " : ""}${zoneAu(top.zone)} (${top.score}/10)` : `${pains.length} douleurs signalées, jusqu'à ${top.score}/10 ${zoneAu(top.zone)}`);
     }
     const scores = /** @type {[string, string][]} */ ([["energy", "énergie"], ["sleep", "sommeil"], ["stress", "stress"], ["hunger", "faim"]])
       .filter(([k]) => isNum(a[k]))

@@ -260,7 +260,7 @@ export const saveReadiness = cmd((w, a, now) => {
   const r = { at: now, ...(hasSleep ? { sleep: a.sleep } : {}), ...(hasEnergy ? { energy: a.energy } : {}) };
   if (hasHours) r.sleepH = snap(a.sleepH, 0.25);
   // Ce que la journée a déjà : les douleurs notées, les réponses à « Tu vas mieux ? » (EQ-31) et « Comment ça va depuis ? ».
-  if (was) for (const k of /** @type {const} */ (["pain", "pains", "noPain", "afterAlert", "afterAlertAt", "afterAlertId"])) if (was[k] !== undefined) /** @type {any} */ (r)[k] = was[k];
+  if (was) for (const k of /** @type {const} */ (["pain", "pains", "noPain", "afterAlert", "afterAlertAt", "afterAlertId", "afterSickAt"])) if (was[k] !== undefined) /** @type {any} */ (r)[k] = was[k];
   if (was && (was.afterSick === "oui" || was.afterSick === "unpeu")) r.afterSick = was.afterSick;
   // La note de l'élève reste avec sa douleur (nouvelle note, sinon celle déjà notée aujourd'hui pour la même zone).
   return hurt(w, c, list.map(p => ({ zone: p.zone, score: Math.round(p.score), note: cleanText(p.note, 500) || undefined })), now, { base: r, silent: a.pain === undefined && a.pains === undefined });
@@ -292,12 +292,12 @@ export const answerRecovery = cmd((w, a, now) => {
       if (d.sick && !(r && r.afterSick)) return d;
       /** @type {Day} */
       const n = { ...d, sick: true };
-      if (r && r.afterSick) { const { afterSick, ...rest } = r; n.readiness = rest; }
+      if (r && r.afterSick) { const { afterSick, afterSickAt, ...rest } = r; n.readiness = rest; }
       return n;
     }
     if (!d.sick && r && r.afterSick === a.answer) return d;
     /** @type {Day} */
-    const n = { ...d, readiness: { ...(r || /** @type {any} */ ({ at: now })), afterSick: a.answer } };
+    const n = { ...d, readiness: { ...(r || /** @type {any} */ ({ at: now })), afterSick: a.answer, afterSickAt: now } };
     delete n.sick;
     return n;
   });
@@ -1294,6 +1294,7 @@ export function prepareCheckin(w, clientId, now, weekArg) {
   const chk = { id, clientId: c.id, week, metrics: wc.metrics, summary: wc.summary, proposals: ids, status: "a_valider" };
   if (wc.notes.length) chk.notes = wc.notes;
   if (wc.care) chk.care = wc.care;
+  if (wc.alerts.length) chk.alerts = wc.alerts;
   return upsertCheckin({ ...n, checkins: arr(n.checkins) }, chk);
 }
 

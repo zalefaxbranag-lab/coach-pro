@@ -25,24 +25,6 @@ import { LossNote } from "./weight-care.js";
 const nameOf = id => getExercise(id)?.name || id;
 
 /**
- * Semaines d'affilée où tout le prévu a été fait. La semaine en cours compte si elle est déjà complète, sinon elle
- * ne casse pas la série (elle n'est pas finie). Les semaines sans séance prévue (pause) sont sautées.
- * @param {{week: string, planned: number, done: number}[]} weeks (de la plus ancienne à la plus récente)
- */
-export function streakOf(weeks) {
-  let n = 0;
-  for (let i = weeks.length - 1; i >= 0; i--) {
-    const x = weeks[i];
-    const full = x.planned > 0 && x.done >= x.planned;
-    if (i === weeks.length - 1 && !full) continue;
-    if (x.planned === 0) continue;
-    if (!full) break;
-    n++;
-  }
-  return n;
-}
-
-/**
  * Une série dite simplement (niveau Essentiel, EQ-28) : « 10 répétitions à 20 kg », « 12 répétitions » ; le reste
  * (durée, distance, « Fait ») comme partout.
  * @param {{reps?:number, kg?:number, sec?:number, m?:number}} s
@@ -130,7 +112,7 @@ function Progress({ base, mode, me, now }) {
           <${Loads} exercises=${exercises} days=${days} level=${level} />
         </div>
         <div class="sa-prog-col">
-          <${Regularity} adherence=${adherence} today=${today} fromArrival=${fromArrival} />
+          <${Regularity} adherence=${adherence} today=${today} streak=${E.regularWeeks(w, me.id, now).now} fromArrival=${fromArrival} />
           ${(level !== "essentiel" || weights.some(x => typeof x.kg === "number") || (me.goal && me.goal.targetKg)) && html`<${Weight} me=${me} w=${w} weights=${weights} today=${today} />`}
           <${PhotosSection} base=${base} me=${me} w=${w} mode=${mode} />
         </div>
@@ -227,12 +209,11 @@ function Loads({ exercises, days, level }) {
 
 /**
  * Régularité sur 12 semaines, ou depuis l'arrivée si elle est plus récente (`fromArrival`, EQ-28) : pas de semaines
- * vides d'avant, et pas de barres avant la 3e semaine.
- * @param {{ adherence: {week: string, planned: number, done: number}[], today: string, fromArrival?: boolean }} p
+ * vides d'avant, et pas de barres avant la 3e semaine. `streak` : semaines d'affilée, le compte du coach (`E.regularWeeks`).
+ * @param {{ adherence: {week: string, planned: number, done: number}[], today: string, streak: number, fromArrival?: boolean }} p
  */
-function Regularity({ adherence, today, fromArrival = false }) {
+function Regularity({ adherence, today, streak, fromArrival = false }) {
   if (!adherence.length || !adherence.some(a => a.planned > 0 || a.done > 0)) return null;
-  const streak = streakOf(adherence);
   const last4 = adherence.slice(-4);
   const done4 = last4.reduce((n, a) => n + a.done, 0), planned4 = last4.reduce((n, a) => n + a.planned, 0);
   // Arrivée il y a moins de 4 semaines : le total depuis l'arrivée, pas « en 4 semaines ».

@@ -14,7 +14,7 @@ import { useWorld } from "../../lib/store.js";
 import { clientOf, percentMaxes, percentKg, byPercent } from "../../engine/index.js";
 import { NumField, DurationField, RepsField, DaysField, TextField, spreadDays } from "./editor-fields.js";
 import { findPath, isChained, setsFromBlock, tempoOf, letterOf, itemMoves, demoLinkOf, weekPlan, weekPlanParts, DAY_LONG } from "./editor-model.js";
-import { blockLabel, WeekText, perHandText } from "./editor-plan.js";
+import { blockLabel, WeekText, perHandText, useRealDays } from "./editor-plan.js";
 import { useWord, leMot, auMot, quote, deNom, LEVEL_OPTS, AUDIENCE_OPTS, levelHelp } from "./programs-bits.js";
 
 /** @typedef {import("../../lib/types.js").Program} Program */
@@ -56,6 +56,7 @@ export function NodePanel({ program, sel, act, wide }) {
   // Copie d'un élève : son prénom, pour dire ce que ses charges et durées veulent dire à sa prochaine séance.
   const w = useWorld();
   const who = program.clientId ? (clientOf(w, program.clientId) || { firstName: "" }).firstName || "" : "";
+  const real = useRealDays(program);
   if (sel.kind === "program") return html`<${Panel} wide=${wide} crumb="Programme" title="Réglages du programme"><${ProgramPanel} p=${program} act=${act} /><//>`;
   const path = findPath(program, sel.id);
   if (!path) return html`<div class="cb-panel"><p class="sub">Cet élément a été retiré.</p></div>`;
@@ -64,7 +65,7 @@ export function NodePanel({ program, sel, act, wide }) {
     const s = path.session;
     const n = program.sessions.length;
     // Rythme fixe calé sur la semaine : le jour de la séance (comme dans le plan) plutôt que sa lettre.
-    const plan = weekPlan(program);
+    const plan = weekPlan(program, real);
     const day = plan && plan.kind === "jours" ? plan.dayOf[path.s] : 0;
     return html`<${Panel} wide=${wide} crumb=${day ? DAY_LONG[day - 1] : `Séance ${letterOf(path.s)}`} title=${sName} issue=${act.issueOf(s.id)}
       actions=${html`<${Actions} wide=${wide} what="la séance" up=${path.s > 0} down=${path.s < n - 1}
@@ -138,7 +139,7 @@ function ProgramPanel({ p, act }) {
   const { word } = useWord();
   const sc = p.schedule;
   const fixe = sc.mode === "fixe";
-  const week = weekPlanParts(p);
+  const week = weekPlanParts(p, useRealDays(p));
   const src = p.source;
   return html`<div class="stack cb-fields" style="--gap:18px">
     <${Field} label="Nom du programme">

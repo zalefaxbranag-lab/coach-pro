@@ -23,6 +23,7 @@ import { dayLabel, frSpace } from "./thread-model.js";
 import { questionCtx, localCtx, answersLocally, answerExtras, alertWorld } from "./assistant-ctx.js";
 import { dangerAlreadyShown } from "./thread-composer.js";
 import { coachUnreached, alertLine, notReceivedLine, reachText, alertReachText } from "./coach-reach.js";
+import { askWho, SOLO_ALERT } from "./danger-ask.js";
 import { ReachSheet } from "./reach-sheet.js";
 import { NB } from "./settings-words.js";
 
@@ -108,6 +109,9 @@ export function AssistantView({ base, mode = "demo" }) {
   }, []);
   if (!me) return null;
 
+  /** Signe grave dans une question : l'écran d'arrêt, qui demande de qui il s'agit (RE-05). @param {any} kind @param {string} q @param {() => void} [after] */
+  const halt = (kind, q, after) => stop(kind, "repos", askWho({ me, kind, text: q, coach: coach ? coachName : null, reach: !!coach && !coachUnreached(store.get()),
+    after: () => { if (after) after(); nav.go(base, { replace: true }); } }));
   /**
    * Pose une question (nouvelle, ou reposée après une réponse interrompue).
    * @param {string} raw @param {AssistantTurn} [again]
@@ -116,7 +120,7 @@ export function AssistantView({ base, mode = "demo" }) {
     const q = cleanText(raw, MAX_Q);
     if (!q || pending) return;
     const d = detectDanger(q);
-    if (d) { setText(q); setBlocked(q); stop(d.kind, "repos"); return; }
+    if (d) { setText(q); setBlocked(q); halt(d.kind, q, () => { setText(""); setBlocked(null); }); return; }
     setBlocked(null);
     const t0 = Date.now();
     const id = again ? again.id : uid("as");
@@ -141,7 +145,7 @@ export function AssistantView({ base, mode = "demo" }) {
     };
     const fallback = () => {
       if (f && f.danger) {
-        stop(f.kind || "autre");
+        halt(f.kind || "autre", q);
         answer({ a: SAFE_REPLY, label: "message de sécurité", ai: false, toCoach: !!coach }, "Message de sécurité");
         return;
       }
@@ -155,7 +159,7 @@ export function AssistantView({ base, mode = "demo" }) {
     const r = await callAI("question", { text: q, ctx }, { signal: ac.signal });
     setPending(null);
     if (r.ok && r.result && r.result.danger) {
-      stop(r.result.kind);
+      halt(r.result.kind || "autre", q);
       answer({ a: SAFE_REPLY, label: "message de sécurité", ai: false, toCoach: !!coach }, "Message de sécurité");
       return;
     }
@@ -196,11 +200,11 @@ export function AssistantView({ base, mode = "demo" }) {
    * @param {AssistantTurn} turn
    */
   const alertCoach = turn => {
-    if (!coach) return;
     const t = Date.now();
-    const token = store.update(`Alerte pour ${coachName}`, x => alertWorld(x, me.id, turn, t));
-    if (!token) { toast(`Impossible de prévenir ${coachName} d'ici. Écris-lui directement.`, { tone: "danger" }); return; }
+    const token = store.update(coach ? `Alerte pour ${coachName}` : "Malaise noté", x => alertWorld(x, me.id, turn, t));
+    if (!token) { toast(coach ? `Impossible de prévenir ${coachName} d'ici. Écris-lui directement.` : "Impossible à noter pour l'instant. Réessaie.", { tone: "danger" }); return; }
     haptic("success");
+    if (!coach) { toast(SOLO_ALERT, { tone: "ok", icon: "shield-alert", undo: () => store.revert(token) }); return; }
     // Jamais « transmise » là où rien ne part : sur le téléphone d'un élève invité, dire de prévenir le coach soi-même.
     // L'élève a demandé à prévenir son coach : sur ce téléphone, la feuille s'ouvre tout de suite avec le message écrit.
     if (coachUnreached(store.get())) {
@@ -273,7 +277,7 @@ export function AssistantView({ base, mode = "demo" }) {
             showDay=${i === 0 || calendarKey(turns[i - 1].at, tz) !== calendarKey(t.at, tz)}
             pending=${!!pending && pending.id === t.id} onCancel=${() => pending && pending.ac.abort()}
             onForward=${forward} onRetry=${() => ask(t.q, t)} onOpenThread=${() => nav.go(`${base}/fil`)} busy=${!!pending}
-            onPain=${notePain} onAlert=${coach ? alertCoach : null} unreached=${unreachedHere}
+            onPain=${notePain} onAlert=${alertCoach} unreached=${unreachedHere}
             onReach=${unreachedHere ? (/** @type {AssistantTurn} */ turn) => reachAlert(String(/** @type {any} */ (turn).alert || "")) : null} />`)}
         </div>
       </div>
@@ -315,7 +319,7 @@ function Turn({ t, tz, todayCal, coachName, showDay, pending, busy, onCancel, on
   const x = /** @type {AssistantTurn & { pain?: { zone: string|null }, alert?: string, alertAt?: number }} */ (t);
   const isToday = day === todayCal;
   const alertAt = typeof x.alertAt === "number" ? x.alertAt : 0;
-  const canAlert = !!onAlert && !!coachName && typeof x.alert === "string" && !alertAt && isToday;
+  const canAlert = !!onAlert && typeof x.alert === "string" && !alertAt && isToday;
   const canPain = !!x.pain && isToday;
   return html`<div class="sb-turn">
     ${showDay && html`<div class="sb-day" role="separator"><span>${dayLabel(day, todayCal)}</span></div>`}
@@ -338,10 +342,10 @@ function Turn({ t, tz, todayCal, coachName, showDay, pending, busy, onCancel, on
             </div>
             <div class="sb-answer-t pre">${frSpace(t.a)}</div>
             ${(canAlert || canPain) && html`<div class="sb-answer-acts mt12">
-              ${canAlert && html`<${Button} kind="danger-soft" icon="shield-alert" onClick=${() => onAlert && onAlert(t)}>Prévenir ${coachName}<//>`}
+              ${canAlert && html`<${Button} kind="danger-soft" icon="shield-alert" onClick=${() => onAlert && onAlert(t)}>${coachName ? `Prévenir ${coachName}` : "Noter ce malaise"}<//>`}
               ${canPain && html`<${Button} kind="secondary" icon="hand" onClick=${() => onPain(t)}>Noter une douleur<//>`}
             </div>`}
-            ${alertAt > 0 && (unreached
+            ${alertAt > 0 && (!coachName ? html`<div class="mt12"><${Status} tone="ok" label=${`Malaise noté · ${fmtTime(alertAt, tz)}`} /></div>` : unreached
               ? html`<div class="mt12 stack" style="--gap:8px">
                   <${Status} tone="warn" icon="smartphone" label=${`Alerte gardée sur ce téléphone · ${fmtTime(alertAt, tz)}`} />
                   <p class="small sub">Elle ne part pas d'ici${NB}: préviens ${coachName} toi-même (SMS ou appel).</p>

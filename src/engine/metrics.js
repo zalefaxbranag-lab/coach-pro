@@ -10,6 +10,7 @@ import { painListOf } from "./readiness.js";
 import { isRecordSet } from "./progression.js";
 import { activeMinutes, setCounts } from "./session.js";
 import { pausesOf, offIn } from "./pause.js";
+import { excusedBy } from "./excused.js";
 import { alertsOf } from "./alerts.js";
 import { coachDays } from "./shared.js";
 import { soundWeighIns } from "./weight.js";
@@ -142,8 +143,8 @@ export function plannedIn(client, program, days, from, to, today) {
         const mv = moveAt(days, kn(d), today);
         const due = mv ? mv.kind === "in" : s.days.includes(wdn(d));
         for (let i = countedOn(day) - (due ? 1 : 0); i > 0; i--) extra.push(d);
-        if (!due || (day && (day.sick || (day.cancelled && !hasCounted(day))))) continue; // malade, ou pas eu lieu (presence.js)
         const done = hasCounted(day);
+        if (!due || (day && !done && (excusedBy(day) || day.cancelled))) continue; // malade, arrêté par l'app, ou pas eu lieu (presence.js)
         if (d === t && !done) continue;
         planned++;
         if (!done && d < t) { missed.push(kn(d)); if (!inPersonOn(client, kn(d), mv && mv.kind === "in" ? mv.from : null)) lost.push(d); }
@@ -158,7 +159,7 @@ export function plannedIn(client, program, days, from, to, today) {
       let len = y - x + 1, did = 0;
       for (let d = x; d <= y; d++) {
         const day = days[kn(d)];
-        if ((day && day.sick) || off(d)) len--;
+        if (excusedBy(day) || off(d)) len--;
         if (hasCounted(day)) did++;
       }
       planned += Math.max(len > 0 ? Math.round((per * len) / 7) : 0, Math.min(per, did));

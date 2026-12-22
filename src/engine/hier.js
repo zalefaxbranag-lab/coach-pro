@@ -452,5 +452,5 @@ export const reportPastPain = safe((w, a, now) => {
 /** Séances prévues et pas faites, qu'on peut encore dire « faites » : d'hier au plus ancien (en présentiel, c'est le coach qui note). @param {World} w @param {string} clientId @param {number} now @param {{ days: any[] }} ag agenda de l'élève */
 export function missedDays(w, clientId, now, ag) {
   const open = new Set(backDays(w, clientId, now));
-  return (ag && Array.isArray(ag.days) ? ag.days : []).filter(d => d && open.has(d.date) && d.kind === "seance" && d.status === "manquee" && !d.sick && !d.absent && !d.before && !d.madeUp).reverse();
+  return (ag && Array.isArray(ag.days) ? ag.days : []).filter(d => d && open.has(d.date) && d.kind === "seance" && d.status === "manquee" && (!d.sick || d.stop) && !d.absent && !d.before && !d.madeUp).reverse();
 }

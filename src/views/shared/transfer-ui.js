@@ -13,6 +13,7 @@ import { deNom } from "../../engine/words.js";
 import { makeTransfer, readPasted, applyTransfer, fileCounts, readFile, transferFile, transferFileName, MAX_PASTE } from "./transfer.js";
 import { BackupError, yourMedia } from "./backup-file.js";
 import { SaveSheet } from "./backup-ui.js";
+import { storedSpaces } from "./spaces.js";
 
 /** @typedef {import("./transfer.js").Pasted} Pasted */
 const NB = "\u00a0";
@@ -148,6 +149,7 @@ export function PasteSheet({ open, onClose, stored = [], saved = false }) {
     }
   };
   const found = res && res.kind !== "rien";
+  const word = saved ? "sauvegarde" : "suivi";
   const media = res && res.kind === "suivi" && res.who.media > 0 ? fileCounts(res.transfer) : null;
   const replaces = !!res && res.kind === "suivi" && stored.some(ns => !!(/** @type {any} */ (res.transfer.worlds))[ns]);
   return html`<${Sheet} open=${open} onClose=${onClose} title="Retrouver mon suivi">
@@ -172,8 +174,8 @@ export function PasteSheet({ open, onClose, stored = [], saved = false }) {
       <${Notice} tone="ok" icon="circle-check" title="Suivi retrouvé">${suiviWords(res.who)}<//>
       ${media && html`<p class="small sub">${files.current ? comesText(files.current, !saved) : staysText(media)}</p>`}
       ${busy && step && step.total > 0 && html`<div class="stack" style="--gap:6px" role="status"><div class="small sub">${`Photos et notes vocales${NB}: ${step.done} sur ${step.total}.`}</div><${ProgressBar} value=${step.done / step.total} label="Rangement" /></div>`}
-      ${replaces && html`<p class="small sub">Il remplace ce qui est déjà ouvert dans cette app.</p>`}
-      <${Button} kind="primary" size="l" block icon="arrow-right" loading=${busy} onClick=${go}>Ouvrir mon suivi<//>
+      ${replaces && html`<${Notice} tone="warn" icon="triangle-alert">${saved ? "Elle" : "Il"} remplace le suivi déjà ouvert sur ce téléphone${NB}: ce que tu y as noté depuis n'est plus là.<//>`}
+      <${Button} kind="primary" size="l" block icon="arrow-right" loading=${busy} onClick=${go}>${replaces ? `Remplacer par ${saved ? "cette" : "ce"} ${word}` : "Ouvrir mon suivi"}<//>
       <${Button} kind="ghost" block disabled=${busy} onClick=${() => setRes(null)}>Ce n'est pas le mien<//>
     </div>`}
     ${res && res.kind === "lien" && html`<div class="stack" style="--gap:12px">
@@ -183,4 +185,20 @@ export function PasteSheet({ open, onClose, stored = [], saved = false }) {
       <${Button} kind="ghost" block onClick=${() => setRes(null)}>Coller autre chose<//>
     </div>`}
   <//>`;
+}
+
+/**
+ * « J'ai une sauvegarde de mon suivi », là où l'élève la cherche (RE-01) : écran d'invitation, Moi. Ce que le fichier
+ * remplacerait se lit à l'ouverture. `fresh` : invitation pas encore commencée, rien à perdre de ce côté.
+ * @param {{ open: boolean, onClose: () => void, fresh?: boolean }} p
+ */
+export function SavedSheet({ open, onClose, fresh = false }) {
+  const [stored, setStored] = useState(/** @type {string[]} */ ([]));
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    storedSpaces().then(k => { if (alive) setStored(k.filter(ns => !(fresh && ns === "demo"))); }).catch(e => logError("sauvegarde-espaces", e));
+    return () => { alive = false; };
+  }, [open]);
+  return html`<${PasteSheet} saved=${true} open=${open} onClose=${onClose} stored=${stored} />`;
 }

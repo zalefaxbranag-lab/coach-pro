@@ -7,7 +7,7 @@ import { easierFor } from "../../domain/beginner.js";
 import { noHarder } from "../../domain/effort.js";
 import { cap, num } from "../../lib/format.js";
 import { fmtDuration } from "../../lib/dates.js";
-import { isRecordSet, doneOf, blockLabel, canFinishSession, zonesTon, zoneLe, painListOf, EFFORT_WORDS, effortWord, replacementItem } from "../../engine/index.js";
+import { isRecordSet, doneOf, blockLabel, canFinishSession, zonesTon, lightSpares, zoneLe, painListOf, EFFORT_WORDS, effortWord, replacementItem } from "../../engine/index.js";
 import * as E from "../../engine/index.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
@@ -100,6 +100,9 @@ export const zoneWord = zone => zoneLe(zone).replace(/^(?:les? |la |l')/, "");
 
 /** « ton genou », « ton genou et ton épaule » : ce que la séance ménage aujourd'hui, douleurs du jour et sans nouvelles. @param {TodayPlan} plan */
 export const sparedWords = plan => zonesTon((plan.pains || painListOf(plan.readiness)).filter(p => p.zone !== "tete"));
+
+/** Ce qu'une séance légère épargne vraiment aujourd'hui (RE-10, moteur : `lightSpares`). @param {TodayPlan} plan */
+export const lightSpared = plan => lightSpares(plan.pains || painListOf(plan.readiness));
 
 /**
  * Séance adaptée, en clair dans la séance (EQ-04) : « Séance prudente aujourd'hui, pour ménager ton genou »,
@@ -199,13 +202,14 @@ export function focusOf(session, plan) {
 
 /**
  * Ce qu'une séance du programme travaille et sa durée, pour les endroits où seul son nom apparaît (ED-26, Essentiel :
- * « Séance B » ne dit rien) : « Corps entier · 40 min ». Vide si on ne sait ni l'un ni l'autre.
- * @param {Session|null|undefined} session @returns {string}
+ * « Séance B » ne dit rien) : « Corps entier · 40 min ». Vide si on ne sait ni l'un ni l'autre. `minutes` : la durée prévue
+ * ce jour-là (séance prudente, semaine allégée), la même qu'Aujourd'hui.
+ * @param {Session|null|undefined} session @param {number} [minutes] @returns {string}
  */
-export function sessionAbout(session) {
+export function sessionAbout(session, minutes) {
   if (!session || !Array.isArray(session.blocks)) return "";
   const items = session.blocks.flatMap(b => (b && Array.isArray(b.items) ? b.items.filter(Boolean).map(it => ({ blockType: b.type, exerciseId: it.exerciseId, name: it.name || "" })) : []));
-  const mins = sessionMinutes(session);
+  const mins = minutes || sessionMinutes(session);
   return [focusOf(session, { items }), mins > 0 ? fmtDuration(mins) : ""].filter(Boolean).join(" · ");
 }
 

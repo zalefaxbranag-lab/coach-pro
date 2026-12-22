@@ -480,7 +480,7 @@ export function LogSessionSheet({ w: live, clientId, date, now, onClose, onDone,
  */
 export function dayStatus(d, mode, known = false) {
   if (d.inProgress) return { word: "En cours", icon: "dumbbell", tone: "info" };
-  if (d.sick) return { word: "Malade", icon: "moon", tone: "neutral" };
+  if (d.sick) return { word: d.stop === "douleur" ? "Douleur forte" : d.stop ? "Signe grave" : "Malade", icon: d.stop ? "shield-alert" : "moon", tone: "neutral" };
   if (d.status === "faite") return { word: d.abandoned ? "Arrêtée" : d.by === "coach" ? "Faite (présentiel)" : "Faite", icon: "circle-check", tone: "ok" };
   // Pause du suivi : rien n'était prévu (src/engine/pause.js).
   if (d.paused) return { word: "En pause", icon: "circle-pause", tone: "neutral" };

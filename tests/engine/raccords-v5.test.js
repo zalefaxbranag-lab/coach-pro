@@ -385,3 +385,27 @@ test("« J'ai dormi 7 h » et rien d'autre : c'est noté, sans inventer ni somme
   const more = E.saveReadiness(w, { clientId: "julie", sleep: 3, energy: 2, sleepH: 7 }, T("2026-12-22", 9));
   assert.ok(E.formGiven(E.daysOf(more, "julie")["2026-12-22"].readiness));
 });
+
+test("« Pas encore bien », puis « Je vais mieux » : la carte de Léa le dit, le jour même et le lendemain ; malade à nouveau, elle redevient inquiète (RE-08)", () => {
+  const tue = "2026-12-22", wed = "2026-12-23";
+  let w = E.reportAlert(simulate({ seed: 7, now: T("2026-12-21", 9, 30) }), { clientId: "julie", kind: "malaise" }, T("2026-12-21", 18));
+  w = E.syncWorld(w, T(tue, 7));
+  w = E.answerAlert(w, { clientId: "julie", answer: "non" }, T(tue, 8));
+  /** @param {World} x @param {number} t */
+  const top = (x, t) => { const c = E.queue(x, t)[0]; return { title: c.title, why: c.why.replace(/ /g, " "), draft: E.draftFor(x, c, t) }; };
+  assert.match(top(w, T(tue, 9)).title, /^Julie ne va pas encore bien depuis son malaise/);
+  const better = E.answerRecovery(w, { clientId: "julie", answer: "oui" }, T(tue, 12));
+  for (const t of [T(tue, 14), T(wed, 9)]) {
+    const x = top(E.syncWorld(better, t), t);
+    assert.match(x.title, /^Julie : du mieux depuis son malaise/);
+    assert.match(x.why, /« Pas encore bien » .*8 h 00, puis « Je vais mieux » .*12 h 00\. Prends des nouvelles : l'avis d'un médecin reste attendu/);
+    assert.doesNotMatch(x.draft, /pas encore bien|ça ne va pas/i);
+    assert.match(x.draft, /médecin/);
+    assert.match(E.clientState(better, "julie", t).sentence, /du mieux depuis son malaise/);
+  }
+  const some = E.answerRecovery(E.syncWorld(w, T(wed, 7)), { clientId: "julie", answer: "unpeu" }, T(wed, 8));
+  assert.match(top(some, T(wed, 9)).title, /ne va pas encore bien/);
+  assert.match(top(some, T(wed, 9)).why, /Depuis, .* : « Un peu mieux »\./);
+  const again = E.setSick(E.syncWorld(better, T(wed, 7)), { clientId: "julie", sick: true }, T(wed, 8));
+  assert.match(top(again, T(wed, 9)).title, /ne va pas encore bien/, "malade à nouveau : le mieux ne compte plus");
+});

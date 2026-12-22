@@ -42,7 +42,7 @@ export function Entry() {
   const [leaving, setLeaving] = useState(false);
   const [check, setCheck] = useState(0);
   const [perso, setPerso] = useState(false);
-  const [paste, setPaste] = useState(false);
+  const [paste, setPaste] = useState(/** @type {''|'coller'|'fichier'} */ (""));
   const [theme, setTheme] = useState(themePref());
   const profile = demoProfile();
   useEffect(() => { applyAccent(profile?.color || DEFAULT_ACCENT); }, []);
@@ -120,7 +120,7 @@ export function Entry() {
             <span class="small sub">${[link.student, link.coach ? `avec ${link.coach}` : ""].filter(Boolean).join(", ") || "Ton suivi, là où tu l'as laissé"}</span></span>
           <${Icon} name="chevron-right" class="chev" />
         </button>`}
-        ${bare && html`<button type="button" class="door primary" onClick=${() => { haptic("tap"); setPaste(true); }}>
+        ${bare && html`<button type="button" class="door primary" onClick=${() => { haptic("tap"); setPaste("coller"); }}>
           <span class="tile ok"><${Icon} name="download" /></span>
           <span class="grow"><span class="h3">Coller mon suivi</span>
             <span class="small sub">Commencé dans Safari, ou lien reçu de ton coach</span></span>
@@ -152,7 +152,7 @@ export function Entry() {
         </button>`}
       </div>
       <${Notice} tone="info" icon="lock">Démo : coach et élèves fictifs. Tes saisies restent sur cet appareil ; seules les demandes faites à l'IA passent par Internet.<//>
-      ${known && !link && !solo && !bare && html`<button type="button" class="btn ghost s" style="align-self:center" onClick=${() => { haptic("tap"); setPaste(true); }}>
+      ${known && html`<button type="button" class="btn ghost s" style="align-self:center" onClick=${() => { haptic("tap"); setPaste("fichier"); }}>
         <${Icon} name="upload" /> J'ai une sauvegarde de mon suivi</button>`}
       ${demo && profile && !link && html`<button type="button" class="btn ghost s" style="align-self:center" onClick=${() => setPerso(true)}>
         <${Icon} name="pencil" /> Changer le nom ou la couleur de la démo</button>`}
@@ -168,6 +168,6 @@ export function Entry() {
       </footer>
     </main>
     <${PersonalizeSheet} open=${perso} onClose=${() => setPerso(false)} onDone=${() => { setPerso(false); nav.go("/coach"); }} />
-    ${(HOME_APP || paste) && html`<${PasteSheet} saved=${!bare} open=${paste} onClose=${() => setPaste(false)} stored=${[demo ? "demo" : "", solo ? "solo" : ""].filter(Boolean)} />`}
+    ${(HOME_APP || paste) && html`<${PasteSheet} saved=${paste === "fichier"} open=${!!paste} onClose=${() => setPaste("")} stored=${[demo ? "demo" : "", solo ? "solo" : ""].filter(Boolean)} />`}
   </div>`;
 }

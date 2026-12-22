@@ -15,7 +15,7 @@ import * as E from "../../engine/index.js";
 import { isZone } from "../../domain/zones.js";
 import { detectDanger } from "../../ai/safety.js";
 import { sleepCheck } from "../../domain/plausible.js";
-import { Button, Empty, LinkButton, Notice, TopBar } from "../../ui/components.js";
+import { Button, Empty, Notice, TopBar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useConfirm, useStopScreen } from "../../ui/screen.js";
 import { NumField, useSettled } from "./session-ui.js";
@@ -25,6 +25,7 @@ import { coachReceives, coachUnreached, awareLine, alertLine } from "./coach-rea
 import { ALERT_BUTTON, CHEST } from "./session-sheets.js";
 import { PainsField, AskRow, startRows, savedRows, saidOf, rowsMissing, rowsWords } from "./pains-field.js";
 import { undoPress, MISTAKE_NOTE, MISTAKE_NOTE_DAY } from "./emergency-mistake.js";
+import { SevereSteps, strongOf } from "./severe-steps.js";
 
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
@@ -129,10 +130,12 @@ function ReadinessForm({ base, mode, me, plan, top }) {
     nav.go(base, { replace: true });
   };
 
-  const save = () => {
-    if (chest) { raise("coeur", "Douleur dans la poitrine."); return; }
-    if (!ready || !sleep || !energy) return;
-    if (sleepAsk) { haptic("warn"); scrollInto(askRef.current, "center", false); return; }
+  /**
+   * Tout ce qui est rempli, même à moitié, prêt à être rangé d'un coup : « Je suis malade » n'en perd rien, pas plus
+   * qu'« Enregistrer » (RE-06). `danger` : le signe grave écrit dans une note, s'il y en a un ; `pains` : les autres douleurs dites.
+   * @param {number} at
+   */
+  const filled = at => {
     const said = saidOf(rows, pain);
     // Mots nouveaux : ceux d'une ligne ajoutée ou réécrite ici. Un signe grave (poitrine, malaise…) : une alerte au coach
     // (K1), pas une douleur de zone.
@@ -140,12 +143,14 @@ function ReadinessForm({ base, mode, me, plan, top }) {
     const bad = fresh.map(p => ({ p, d: detectDanger(p.note || "") })).find(o => o.d) || null;
     const danger = bad && bad.d;
     const keep = bad ? said.filter(p => p !== bad.p) : said;
-    const at = Date.now();
-    const s = sleep, e = energy, h = sleepH, R = E.rulesOf(w, me.id);
+    const s = sleep, e = energy, h = sleepAsk ? null : sleepH, R = E.rulesOf(w, me.id);
     const date = plan.date;
-    const token = store.update("Forme du jour", x => {
+    /** @param {import("../../lib/types.js").World} x */
+    const run = x => {
       // La note reste avec la douleur : elle sert à repérer une blessure (« ça a craqué, ça gonfle ») même hors ligne.
-      let n = E.saveReadiness(x, { clientId: me.id, sleep: s, energy: e, pains: keep, ...(typeof h === "number" ? { sleepH: h } : {}) }, at);
+      let n = s || e || typeof h === "number"
+        ? E.saveReadiness(x, { clientId: me.id, ...(s ? { sleep: s } : {}), ...(e ? { energy: e } : {}), ...(pain !== null || keep.length ? { pains: keep } : {}), ...(typeof h === "number" ? { sleepH: h } : {}) }, at)
+        : keep.reduce((y, p) => E.reportPain(y, { clientId: me.id, ...p }, at), x);
       if (bad && danger) return E.reportAlert(n, { clientId: me.id, kind: danger.kind, note: bad.p.note, source: "texte" }, at);
       // Une seule règle pour la note, ici comme dans « J'ai mal » : à partir du seuil du coach, elle part dans l'événement de
       // la douleur (moteur) ; en dessous, comme un message de l'élève.
@@ -154,7 +159,16 @@ function ReadinessForm({ base, mode, me, plan, top }) {
           ref: { type: "alerte", id: `pain_${date}_${p.zone}`, label: `Douleur ${E.zoneAu(p.zone)}` } }, at);
       }
       return n;
-    }, { undoable: !danger });
+    };
+    return { danger, run };
+  };
+
+  const save = () => {
+    if (chest) { raise("coeur", "Douleur dans la poitrine."); return; }
+    if (!ready || !sleep || !energy) return;
+    if (sleepAsk) { haptic("warn"); scrollInto(askRef.current, "center", false); return; }
+    const at = Date.now(), { danger, run } = filled(at), R = E.rulesOf(w, me.id);
+    const token = store.update("Forme du jour", run, { undoable: !danger });
     if (danger) { stop(danger.kind, E.sessionInProgress(store.get(), me.id, at) ? "seance" : "repos"); nav.go(base, { replace: true }); return; }
     if (!token) { toast("Forme non enregistrée. Réessaie.", { tone: "danger" }); return; }
     haptic("success");
@@ -168,20 +182,34 @@ function ReadinessForm({ base, mode, me, plan, top }) {
     }
     const now = after ? E.painListOf(after.readiness) : [];
     const coachAware = !!coach && now.some(p => E.isSignal(p, R.painThreshold));
-    const strong = after && after.agenda.today.painStop ? now.filter(p => E.isSeverePain(p.score, p.note)) : [];
+    const strong = after && after.agenda.today.painStop ? strongOf(now) : [];
     setResult({ mode: after ? after.mode : plan.mode, modeWhy: after ? after.modeWhy : "", kind: after ? after.kind : plan.kind, changes, coachAware,
       consult: after ? after.consult : undefined, ...(strong.length ? { severe: strong } : {}) });
     // Annuler : le formulaire revient tel qu'il était, questions sans réponse comprises.
     toast("Forme enregistrée.", { icon: "activity", undo: () => { const ok = store.revert(token); if (ok) { setRows(rows); setResult(null); } return ok; } });
   };
 
+  /**
+   * « Je suis malade » : repos, et tout ce qui est rempli au-dessus est gardé (RE-06). Un signe grave passe avant : l'écran
+   * d'arrêt. Une douleur forte : la conduite, comme après « Enregistrer » ; elle reste à suivre une fois guérie.
+   */
   const sick = async () => {
-    const ok = await confirm({ title: "Repos pour aujourd'hui ?", text: "Ta séance t'attendra. Prends soin de toi.", confirmLabel: "Oui, je suis malade", cancelLabel: "Non" });
+    if (chest) { raise("coeur", "Douleur dans la poitrine."); return; }
+    const half = pain && rows.some(x => x.from === "ici" && x.zone && x.score === null);
+    const ok = await confirm({ title: "Repos pour aujourd'hui ?", text: `Ta séance t'attendra. Prends soin de toi.${half ? " Ta douleur n'a pas encore de note de 1 à 10 : pour la garder, touche « Non » et note-la d'abord." : ""}`, confirmLabel: "Oui, je suis malade", cancelLabel: "Non" });
     if (!ok) return;
-    const at = Date.now();
-    const token = store.update("Malade aujourd'hui", x => E.setSick(x, { clientId: me.id, sick: true }, at));
+    const at = Date.now(), { danger, run } = filled(at);
+    const token = store.update("Malade aujourd'hui", x => E.setSick(run(x), { clientId: me.id, sick: true }, at), danger ? { undoable: false } : undefined);
+    if (danger) { stop(danger.kind, E.sessionInProgress(store.get(), me.id, at) ? "seance" : "repos"); nav.go(base, { replace: true }); return; }
     if (!token) { toast("Déjà noté : repos aujourd'hui.", { icon: "heart" }); nav.go(base, { replace: true }); return; }
     haptic("ok");
+    const strong = strongOf(E.painListOf((E.daysOf(token, me.id)[plan.date] || {}).readiness));
+    if (strong.length) {
+      setRows(savedRows(rows, pain));
+      setResult({ mode: "repos", modeWhy: "", kind: "repos", changes: [], coachAware: !!coach, severe: strong });
+      toast("Repos aujourd'hui. Prends soin de toi.", { icon: "heart", undo: () => { const back = store.revert(token); if (back) { setRows(rows); setResult(null); } return back; } });
+      return;
+    }
     nav.go(base, { replace: true });
     toast("Repos aujourd'hui. Prends soin de toi.", { icon: "heart", undo: () => store.revert(token) });
   };
@@ -267,7 +295,6 @@ function ResultView({ base, result, coach, onEdit, top }) {
   // la conduite de chacune, quand elle n'est pas la même (un genou et la tête).
   if (result.severe) {
     const sv = result.severe;
-    const acts = sv.filter((p, i) => sv.findIndex(x => E.painAdvice(x.zone) === E.painAdvice(p.zone)) === i);
     return html`<div class="scroll">
       ${top}
       <div class="page sa-ready">
@@ -278,10 +305,7 @@ function ResultView({ base, result, coach, onEdit, top }) {
         </div>
         <section class="section" aria-labelledby="sa-res-do">
           <div class="section-head"><h2 class="h3" id="sa-res-do">Ce que tu fais maintenant</h2></div>
-          <div class="card pad">${acts.map(p => html`<div key=${p.zone} class="sa-steps-of">
-              ${acts.length > 1 && html`<div class="eyebrow sa-sheet-eyebrow">Pour ${E.zoneTon(p.zone)}</div>`}
-              <ol class="sa-howto-steps">${E.painAdvice(p.zone).steps.map(t => html`<li key=${t}>${t}</li>`)}</ol></div>`)}
-            <div class="mt12"><${LinkButton} href="tel:15" kind="danger-soft" block icon="phone" label="Appeler le 15">Appeler le 15<//></div></div>
+          <${SevereSteps} pains=${sv} />
         </section>
         ${result.coachAware && coach && html`<div class="mt16">${coachUnreached(w)
           ? html`<${Notice} tone="warn" icon="smartphone">${alertLine(w, coach.firstName)}<//>`

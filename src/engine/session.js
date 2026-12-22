@@ -10,7 +10,7 @@ import { CLEARANCE_WAIT, jointWhere, jointWhy, JOINT_RULE, talkPending } from ".
 import { clearanceWait } from "./alerts.js";
 import { isCareZone, zoneLabel } from "../domain/zones.js";
 import { agenda } from "./agenda.js";
-import { readinessMode, painListOf, painSaid, strongPending, zoneAu, zoneLe, zonesTon, longPain, prudentText, mildOf, lightParts, lightText } from "./readiness.js";
+import { readinessMode, painListOf, painSaid, strongPending, zoneAu, zoneLe, zonesTon, longPain, prudentText, mildOf, lightParts, lightSpares, lightText } from "./readiness.js";
 import { isSignal } from "./hurt.js";
 import { equipmentAlternative, zoneSafeAlternative, painAlternative, missingGear } from "./swap.js";
 import { itemHistory, nextTarget, historyHold, targetHelp } from "./progression.js";
@@ -460,8 +460,7 @@ function thinWhy(session, planned, blocks, removed) {
 
 /** Raison d'un mode choisi à la main ; une séance légère dit aussi ce qu'elle ménage (VE-05). @param {Mode} m @param {readonly {zone:string}[]} sore */
 const chosenWhy = (m, sore) => {
-  const zones = m === "legere" ? sore.filter(p => p.zone !== "tete") : [];
-  return `Séance ${m === "prudente" ? "prudente" : m === "legere" ? "légère" : "normale"}, comme tu l'as choisi${zones.length ? `, sans rien qui sollicite ${zonesTon(zones)}` : ""}.`;
+  return `Séance ${m === "prudente" ? "prudente" : m === "legere" ? "légère" : "normale"}, comme tu l'as choisi${m === "legere" ? lightSpares(sore).tail : ""}.`;
 };
 
 /**
@@ -614,7 +613,7 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   const spareZones = zonesIn(spare);
   const painZones = zonesIn(pains);
   // Séance douce en attendant un médecin : ce qui fait mal y est ménagé aussi, et ça se dit (VE-05).
-  if (modeWhy === CLEARANCE_WAIT && spareZones.length) modeWhy = `${CLEARANCE_WAIT} Rien n'y sollicite ${zonesTon(spare.filter(p => p.zone !== "tete"))}.`;
+  if (modeWhy === CLEARANCE_WAIT && spareZones.length) modeWhy = `${CLEARANCE_WAIT}${lightSpares(spare).said}`;
   const deload = isDeloadWeek(opts.decisions, client.id, today);
   // Une séance légère (ou le repos) reste ce qu'elle est : l'express ne s'y ajoute pas.
   const short = express && mode !== "legere" && mode !== "repos";
@@ -816,7 +815,7 @@ function buildPlan(client, program, days, R, now, opts, carried) {
       if (pb.items.length || (b.type === "texte" && b.text)) blocks.push(pb);
     }
     if (short && !warm) blocks.unshift({ id: `express-${today}`, type: "texte", text: expressWarmup(avoid), items: [] });
-    if (mode === "legere") blocks.push({ id: `legere-${today}`, type: "texte", text: lightText(lightParts(avoid)), items: [] });
+    if (mode === "legere") blocks.push({ id: `legere-${today}`, type: "texte", text: lightText(lightParts(avoid), avoid), items: [] });
   }
   const items = blocks.flatMap(b => b.items);
   // Séries de travail : sans l'échauffement ni la mobilité (`planCounts`), ici comme partout.

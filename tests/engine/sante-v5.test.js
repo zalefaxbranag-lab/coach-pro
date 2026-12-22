@@ -296,7 +296,7 @@ test("VE-04, en séance : genou puis épaule, ce qui vient ménage les deux ; un
   l = E.reportPain(l, { clientId: ID, zone: "genou", score: 6 }, T(MON, 18, 5));
   p = plan(l, T(MON, 18, 6));
   assert.equal(p.mode, "legere");
-  assert.match(p.modeWhy, /feu vert d'un médecin.* Rien n'y sollicite ton genou\.$/, "la vraie raison, pas « comme tu l'as choisi »");
+  assert.match(p.modeWhy, /feu vert d'un médecin.* La marche, seulement si ton genou le permet\.$/, "la vraie raison, pas « comme tu l'as choisi »");
   assert.ok(!loads(p).has("genou"));
 });
 
@@ -316,7 +316,7 @@ test("VE-05 : nuit difficile et genou 7/10 → séance légère qui ménage le g
   assert.ok(!loads(o).has("genou"));
   // Une gêne de 2/10 : la séance légère la ménage aussi, et la normale reste possible.
   const small = E.saveReadiness(world(), { clientId: ID, sleep: 1, energy: 1, pain: { zone: "genou", score: 2 } }, T(MON, 8));
-  assert.match(plan(small, T(MON, 9)).modeWhy, /sans rien qui sollicite ton genou\. Tu peux faire la séance normale quand même\.$/);
+  assert.match(plan(small, T(MON, 9)).modeWhy, /\(marche, mobilité\), la marche seulement si ton genou le permet\. Tu peux faire la séance normale quand même\.$/);
   assert.ok(!loads(plan(small, T(MON, 9))).has("genou"));
   assert.equal(plan(small, T(MON, 9), { mode: "normale" }).mode, "normale");
   // Une cheville : pas de marche.

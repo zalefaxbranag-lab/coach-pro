@@ -34,6 +34,7 @@ import { isSignal } from "./hurt.js";
 import { clearanceWait } from "./alerts.js";
 import { repriseOf } from "./reprise.js";
 import { pausesOf, offIn } from "./pause.js";
+import { excusedBy } from "./excused.js";
 
 /** @typedef {import("../lib/types.js").Client} Client */
 /** @typedef {import("../lib/types.js").Program} Program */
@@ -207,7 +208,7 @@ export function trainedWeeks(client, program, days, target, today, max = 52) {
   for (let w = dn(target) - 7; w + 6 >= start && n < max; w -= 7) {
     const live = w + 6 >= t;
     let sick = 0, off = 0;
-    for (let d = w; d <= Math.min(w + 6, t); d++) { const day = days[kn(d)]; if (day && day.sick) sick++; if (offIn(offs, kn(d))) off++; }
+    for (let d = w; d <= Math.min(w + 6, t); d++) { if (excusedBy(days[kn(d)])) sick++; if (offIn(offs, kn(d))) off++; }
     const { planned } = plannedIn(client, program, days, kn(w), kn(live ? Math.max(w, t - 1) : w + 6), today);
     const done = sessionsCounted(days, kn(w), kn(w + 6), today);
     const cut = live ? sick >= 3 || off >= 3 || (planned >= 2 && done === 0) : done < Math.max(1, Math.ceil(planned / 2));
@@ -223,7 +224,7 @@ function rested(c, program, days, today) {
   if (repriseOf(days, today)) return true;
   const t = dn(today);
   let sick = 0;
-  for (let d = t - 7; d < t; d++) if (days[kn(d)] && days[kn(d)].sick) sick++;
+  for (let d = t - 7; d < t; d++) if (excusedBy(days[kn(d)])) sick++;
   if (sick >= 3) return true;
   const done = (/** @type {number} */ a, /** @type {number} */ b) => sessionsCounted(days, kn(a), kn(b), today);
   return done(t - 7, t - 1) === 0 && done(t - 35, t - 8) > 0 && plannedIn(c, program, days, kn(t - 7), kn(t - 1), today).planned >= 2;
@@ -288,7 +289,7 @@ function volumeTrue(w, c, d, today) {
   const yesterday = kn(dn(today) - 1);
   if (from > yesterday) return true;
   if (plannedIn(c, p, days, from, yesterday, today).missed.length) return false;
-  for (let k = dn(from); k <= dn(today); k++) if (days[kn(k)] && days[kn(k)].sick) return false;
+  for (let k = dn(from); k <= dn(today); k++) if (excusedBy(days[kn(k)])) return false;
   return true;
 }
 

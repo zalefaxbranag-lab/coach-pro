@@ -141,7 +141,8 @@ function reachedOut(world, c, anchor, now) {
   /** @type {import("../lib/types.js").Gesture[]} */
   const out = [];
   for (const m of arr(world.messages)) {
-    if (!m || m.clientId !== c.id || !answersStudent(m) || m.at > now) continue;
+    // Un mot envoyé à plusieurs compte aussi (RC-15) : l'élève l'a reçu dans son fil, on ne redemande pas de lui écrire.
+    if (!m || m.clientId !== c.id || !(answersStudent(m) || (m.from === "coach" && m.broadcast)) || m.at > now) continue;
     const day = dayKeyOf(m.at, tz);
     if (gap(anchor, day) < QUIET_DAYS) continue;
     const last = lastActivityAt(world, c, m.at - 1);

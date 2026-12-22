@@ -41,7 +41,7 @@ export function SessionPreviewSheet({ base, me, w, sessionId, now, onClose, asid
   const today = E.todayFor(w, me.id, now);
   const running = !!(today && today.inProgress && today.log);
   const progItem = (/** @type {string} */ id) => findItem(program, id)?.item || null;
-  const mins = sessionMinutes(session);
+  const mins = (plan && plan.sessionId === sessionId && plan.minutes) || sessionMinutes(session);
   // Les exercices sans la mobilité, dite à part (« 5 exercices + mobilité »), comme partout (NE-07).
   const nItems = E.exercisesWords(E.sessionCounts(session));
   const isToday = !!today && today.kind === "seance" && today.sessionId === sessionId;

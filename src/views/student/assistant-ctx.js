@@ -183,13 +183,14 @@ export function answerExtras(r) {
 
 /**
  * Prévenir le coach du malaise décrit dans une question (K1) : l'alerte (séance en cours arrêtée, événement dans le
- * fil, carte Sécurité chez le coach), puis l'heure de l'envoi sur l'échange. Même monde si ce n'est pas possible
- * (pas de coach, rien à signaler, déjà fait).
+ * fil, carte Sécurité chez le coach), puis l'heure de l'envoi sur l'échange. En solo, personne à prévenir, mais l'alerte compte
+ * autant : repos aujourd'hui, séances douces jusqu'à l'avis d'un médecin (RE-05). Même monde si ce n'est pas possible (rien
+ * à signaler, déjà fait).
  * @param {World} w @param {string} clientId @param {any} turn échange de l'assistant (`alert`, `alertAt`) @param {number} now
  * @returns {World}
  */
 export function alertWorld(w, clientId, turn, now) {
-  if (!w.coach || !turn || typeof turn.id !== "string" || typeof turn.alert !== "string" || typeof turn.alertAt === "number") return w;
+  if (!turn || typeof turn.id !== "string" || typeof turn.alert !== "string" || typeof turn.alertAt === "number") return w;
   const n = E.reportAlert(w, { clientId, kind: turn.alert, note: typeof turn.q === "string" ? turn.q : "" }, now);
   return n === w ? w : setAssistant(n, clientId, turn.id, /** @type {any} */ ({ alertAt: now }));
 }

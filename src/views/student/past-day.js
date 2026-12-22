@@ -9,6 +9,7 @@ import { html, useEffect, useRef, useState } from "../../lib/html.js";
 import { store, useNow, useWorld } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
+import { scrollInto } from "../../lib/scroll.js";
 import { cap, kg as fmtKg, plural } from "../../lib/format.js";
 import { dayShort, diffDays, fmtLong, weekday } from "../../lib/dates.js";
 import * as E from "../../engine/index.js";
@@ -18,12 +19,14 @@ import { Icon } from "../../ui/icons.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useStopScreen, useToast } from "../../ui/screen.js";
 import { NumField, PainScale, TWICE_MS } from "./session-ui.js";
-import { painWord } from "./session-plan.js";
+import { noSessionYet, painWord } from "./session-plan.js";
 import { CHEST } from "./session-sheets.js";
 import { HistorySheet } from "./sessions-sheets.js";
 import { ENERGY, MealAsk, NO_GUILT, SLEEP, mealQuestion, mealSubline, readinessWords, weighCheck, weighShown } from "./today-parts.js";
 import { LateSheet, useReveal } from "./past-session.js";
-import { didIt, ofPast, pastTitle, weighNear } from "./past-words.js";
+import { didIt, ofPast, pastTitle, pastWord, weighNear } from "./past-words.js";
+import { awareLine } from "./coach-reach.js";
+import { SevereAdvice, strongOf } from "./severe-steps.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -102,6 +105,10 @@ function DaySheet({ me, w, now, base, mode, days, date, topic, onDate, onLate, o
   const habits = Array.isArray(me.habits) ? me.habits : [];
   const did = (day && day.habits) || {}, nHab = habits.filter(h => did[h]).length;
   const r = day && day.readiness;
+  // Douleur forte notée pour ce jour-là, sans nouvelles depuis : la conduite, ici et maintenant (RE-04).
+  const strong = strongOf(E.painListOf(r)).filter(x => E.painSaid(all[today] && all[today].readiness, x.zone) === null);
+  const seen = useRef(strong.length), advice = useRef(/** @type {HTMLElement|null} */ (null));
+  useEffect(() => { if (strong.length > seen.current) scrollInto(advice.current, "start"); seen.current = strong.length; }, [strong.length]);
   const formText = r && (r.sleep || r.energy || r.sleepH !== undefined || E.painOf(r)) ? readinessWords(r) : "";
   return html`<${Sheet} open=${true} onClose=${onClose} title=${pastTitle(date, today)}
     footer=${html`<${Button} block kind="secondary" onClick=${onClose}>Fermer<//>`}>
@@ -110,6 +117,7 @@ function DaySheet({ me, w, now, base, mode, days, date, topic, onDate, onLate, o
         ${[...days].reverse().map(d => html`<button type="button" key=${d} aria-pressed=${String(d === date)} aria-label=${cap(diffDays(d, today) === 1 ? `Hier, ${fmtLong(d)}` : fmtLong(d))} onClick=${() => d !== date && onDate(d)}>
           <span aria-hidden="true">${diffDays(d, today) === 1 ? "Hier" : dayShort(weekday(d)).slice(0, 3)}</span><b class="tnum" aria-hidden="true">${Number(d.slice(8))}</b></button>`)}
       </div>`}
+      ${strong.length > 0 && html`<${SevereAdvice} pains=${strong} when=${pastWord(date, today)} aware=${mode === "demo" && w.coach ? awareLine(w, w.coach.firstName) : ""} headRef=${advice} />`}
       <div class="list sh-topics">
         <${SessionLine} ...${p} base=${base} onLate=${onLate} onLog=${onLog} onClose=${onClose} />
         ${(weighShown(me, all, today, mode === "solo") || (day && day.weight)) && html`<${Topic} icon="scale" title="Pesée" sub=${day && day.weight ? fmtKg(day.weight.kg) : "Rien de noté"}
@@ -178,6 +186,7 @@ function SessionLine({ me, w, now, date, today, base, onLate, onLog, onClose }) 
         ${stale.log.sets.length > 0 && html`<${Button} kind="secondary" size="s" onClick=${keep}>Garder ce que j'ai fait<//>`}
       </div></div>`}`;
   }
+  // Arrêtée par l'app (douleur forte, alerte) : jamais « Pas faite », et rien n'est proposé à refaire (RE-12).
   const missed = !!d && d.kind === "seance" && d.status === "manquee" && !d.sick && !d.before && !d.paused;
   const name = missed && d ? d.name || "Séance" : "";
   // Refaisable aujourd'hui : la même séance, dans son aperçu (« Commencer »).
@@ -185,7 +194,7 @@ function SessionLine({ me, w, now, date, today, base, onLate, onLog, onClose }) 
   return html`<div class="sh-topic"><div class="sh-topic-head">
       <span class="tile neutral" aria-hidden="true"><${Icon} name=${missed ? "dumbbell" : d && d.sick ? "heart" : "moon"} /></span>
       <div class="grow stack" style="--gap:2px"><div class="strong wrap-any">${missed ? name : "Séance"}</div>
-        <div class="small sub">${missed ? "Pas faite" : d && d.sick ? "Jour malade" : d && d.movedTo ? `Déplacée à ${E.dayWord(d.movedTo, today)}` : d && d.paused ? "Suivi en pause" : "Rien de prévu ce jour-là"}</div></div>
+        <div class="small sub">${missed ? "Pas faite" : d && d.sick ? (d.stop === "douleur" ? "Repos : douleur forte" : d.stop ? "Repos, pour ta santé" : "Jour malade") : d && d.movedTo ? `Déplacée à ${E.dayWord(d.movedTo, today)}` : d && d.paused ? "Suivi en pause" : noSessionYet(E.daysOf(w, me.id)) ? "Pas encore commencé" : "Rien de prévu ce jour-là"}</div></div>
     </div>
     ${can.ok ? html`<div class="sh-topic-acts">
       <${Button} kind=${missed ? "primary" : "secondary"} size="s" icon="check" onClick=${() => onLate(date)}>${missed ? didIt(date, today) : "J'ai fait une séance ce jour-là"}<//>
@@ -290,7 +299,7 @@ function MealsEdit({ me, date, today, meals }) {
 function FormEdit({ me, w, date, today, day, onDone, onClose }) {
   const toast = useToast();
   const stop = useStopScreen();
-  const r = day && day.readiness ? day.readiness : null, had = E.painOf(r);
+  const r = day && day.readiness ? day.readiness : null, noted = E.painListOf(r), had = noted.length > 0;
   const [sleep, setSleep] = useState(/** @type {number|null} */ (r && r.sleep ? r.sleep : null));
   const [energy, setEnergy] = useState(/** @type {number|null} */ (r && r.energy ? r.energy : null));
   const [pain, setPain] = useState(/** @type {boolean|null} */ (null));
@@ -317,10 +326,12 @@ function FormEdit({ me, w, date, today, day, onDone, onClose }) {
       if (some && z && sc !== null) n = E.reportPastPain(n, { clientId: me.id, date, zone: z, score: sc }, at);
       return n;
     });
-    if (!token) { toast(had ? `Déjà noté : douleur ${E.zoneAu(had.zone)}, ${had.score}/10.` : "Rien de nouveau à noter.", { tone: "info" }); return; }
-    haptic("ok");
+    // La douleur dont on vient de parler, pas la plus forte du jour (RE-11).
+    const same = some && z ? noted.find(x => x.zone === z) : null;
+    if (!token) { toast(same ? `Déjà noté : douleur ${E.zoneAu(same.zone)}, ${same.score}/10.` : "Rien de nouveau à noter.", { tone: "info" }); return; }
+    haptic(some && sc !== null && E.isSeverePain(sc) ? "warn" : "ok");
     onDone();
-    // Une douleur se suit : Aujourd'hui demande comment ça va (`painToFollow`).
+    // Une douleur se suit : Aujourd'hui demande comment ça va (`painToFollow`) ; forte, la feuille dit tout de suite quoi faire.
     toast(`Forme ${ofPast(date, today)} notée.`, { icon: "activity", undo: () => store.revert(token) });
   };
   /** @param {{ label: string, opts: { value: number, label: string, icon: string }[], value: number|null, onPick: (v: number) => void }} q */
@@ -331,7 +342,7 @@ function FormEdit({ me, w, date, today, day, onDone, onClose }) {
   return html`<div class="stack" style="--gap:10px">
     ${row({ label: "Sommeil", opts: SLEEP, value: sleep, onPick: setSleep })}
     ${row({ label: "Énergie", opts: ENERGY, value: energy, onPick: setEnergy })}
-    ${had && had.score > 0 && html`<p class="small sub sa-p">Douleur notée ce jour-là : ${E.zoneLe(had.zone)}, ${had.score}/10.</p>`}
+    ${had && html`<p class="small sub sa-p">${noted.length > 1 ? "Douleurs notées" : "Douleur notée"} ce jour-là : ${noted.map(x => `${E.zoneLe(x.zone)}, ${x.score}/10`).join(" ; ")}.</p>`}
     <div class="sa-qrow"><span class="sa-qrow-k">Douleur</span>
       <div class=${cx("sa-qrow-opts", !had && "two")} role="group" aria-label="Douleur">
         ${!had && html`<button type="button" aria-pressed=${String(pain === false)} onClick=${() => { haptic("tick"); setPain(pain === false ? null : false); }}><${Icon} name="circle-check" /><span>Aucune</span></button>`}

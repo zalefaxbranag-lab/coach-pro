@@ -4,9 +4,9 @@
  * signalées, feu vert d'un médecin attendu, poids qui descend vite, paiements en retard, forfait terminé ou dépassé.
  * Chacun dit ce que le coach en a déjà fait (`follow`, voir follow.js) et s'il est dans la file en ce moment (`shown`).
  */
-import { daysOf, todayOf, dn, kn, gap, shift, mondayDn, isNum, isKey, dayKeyOf, coachTzOf } from "./util.js";
+import { daysOf, todayOf, dn, kn, gap, shift, mondayDn, isNum, isKey, dayKeyOf, tzOf, coachTzOf } from "./util.js";
 import { arr } from "./ops.js";
-import { activeAlertsOf, clearanceWait, notBetter } from "./alerts.js";
+import { activeAlertsOf, betterSince, clearanceWait, notBetter } from "./alerts.js";
 import { rapidLoss } from "./weight.js";
 import { coachDays } from "./shared.js";
 import { forfaitUsage } from "./forfait.js";
@@ -48,21 +48,22 @@ const CARE_DAYS = 30;
  * Vues, elles restent là le jour même (« Déjà vus aujourd'hui », « Remettre »), et ne tombent jamais tout droit dans
  * « Tout roule » : le feu vert d'un médecin se suit après un signe physique (`clearanceOf`) ; des idées noires reviennent
  * une fois, une semaine après (`follow`), pour reprendre des nouvelles. L'élève répond « Pas encore bien » à « Comment ça va
- * depuis ? » (`still`, l'instant) : du nouveau, l'alerte redevient à voir, même déjà vue.
+ * depuis ? » (`still`, l'instant) : du nouveau, l'alerte redevient à voir, même déjà vue ; `better` : ce qu'il a dit depuis.
  * @param {World} world @param {Client} c @param {number} now
- * @returns {{ date:string, alert:Alert, seen:boolean, still?:number, follow?:Follow }[]}
+ * @returns {{ date:string, alert:Alert, seen:boolean, still?:number, better?:import("./alerts.js").Better, follow?:Follow }[]}
  */
 export function alertsToSee(world, c, now) {
   const days = daysOf(world, c.id), list = activeAlerts(days);
   if (!list.length) return [];
   const today = todayOf(c, now), tz = coachTzOf(world);
-  /** @type {{ date:string, alert:Alert, seen:boolean, still?:number, follow?:Follow }[]} */
+  /** @type {{ date:string, alert:Alert, seen:boolean, still?:number, better?:import("./alerts.js").Better, follow?:Follow }[]} */
   const out = [];
   for (const { date, alert } of list) {
     if (date > today) continue;
     const id = alertCardId(alert), t = doneAt(world, id), still = notBetter(days, date, alert);
     if (still && still <= now && (t === null || t < still)) {
-      out.push({ date, alert, seen: false, still, ...(t !== null ? { follow: followOf(world, id, { worse: g => g.at < still }) } : {}) });
+      const better = betterSince(days, dayKeyOf(still, tzOf(c)));
+      out.push({ date, alert, seen: false, still, ...(better ? { better } : {}), ...(t !== null ? { follow: followOf(world, id, { worse: g => g.at < still }) } : {}) });
       continue;
     }
     // Un deuxième contact, un autre jour, clôt le suivi.

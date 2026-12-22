@@ -265,8 +265,30 @@ export function lightParts(zones) {
   return { walk, bike, words: walk ? "marche, mobilité" : bike ? "vélo, mobilité" : "mobilité" };
 }
 
-/** La consigne d'une séance légère, avec ce qui reste possible. @param {{ walk:boolean, bike:boolean }} p */
-export function lightText({ walk, bike }) {
+/** Zones que la marche fait travailler un peu : elle reste possible, mais seulement si elles le permettent (RE-10). */
+const WALK_SOFT = ["genou", "hanche", "ischios", "bas_dos"];
+/**
+ * Ce qu'une séance légère épargne vraiment (RE-10) : « sans rien qui sollicite ton épaule » ; pour un genou, la marche fait
+ * partie de la séance, donc « la marche seulement si ton genou le permet ». `tail` : suite d'une phrase ; `said` : phrases à
+ * part (avec leur espace) ; `permits` : « si ton genou le permet ». "" quand il n'y a rien à dire.
+ * @param {readonly {zone:string}[]} list
+ */
+export function lightSpares(list) {
+  const body = list.filter(p => p.zone !== "tete");
+  const soft = lightParts(body.map(p => p.zone)).walk ? body.filter(p => WALK_SOFT.includes(p.zone)) : [];
+  const rest = body.filter(p => !soft.includes(p)), ou = zonesTon(rest).replace(/ et (?=[^,]*$)/, " ou ");
+  const permits = soft.length ? `si ${zonesTon(soft)} le ${new Set(soft.map(p => p.zone)).size > 1 ? "permettent" : "permet"}` : "";
+  return {
+    permits,
+    tail: `${rest.length ? `, sans rien qui sollicite ${ou}` : ""}${permits ? `${rest.length ? ", et" : ","} la marche seulement ${permits}` : ""}`,
+    said: `${rest.length ? ` Rien n'y sollicite ${ou}.` : ""}${permits ? ` La marche, seulement ${permits}.` : ""}`,
+  };
+}
+
+/** La consigne d'une séance légère, avec ce qui reste possible. @param {{ walk:boolean, bike:boolean }} p @param {readonly string[]} [zones] à ménager aujourd'hui */
+export function lightText({ walk, bike }, zones = []) {
+  const ok = lightSpares(zones.map(zone => ({ zone }))).permits;
+  if (walk && ok) return `Marche${bike ? " ou vélo" : ""} tranquille, 20 à 30 min, en pouvant parler, seulement ${ok} : dès que ça fait mal, arrête. Puis quelques minutes de mobilité.`;
   if (walk && bike) return "Marche ou vélo tranquille, 20 à 30 min, en pouvant parler. Puis quelques minutes de mobilité.";
   if (walk) return "Marche tranquille, 20 à 30 min, en pouvant parler. Arrête si ça fait mal. Puis quelques minutes de mobilité.";
   if (bike) return "Si tu as un vélo : 20 à 30 min tranquilles, en pouvant parler. Pas de marche aujourd'hui. Puis quelques minutes de mobilité.";
@@ -297,7 +319,7 @@ export function readinessMode(readiness, rules, opts = {}) {
   const base = { pain, ...(list.length ? { painActive: true } : {}), ...(firm ? { firm: true } : {}) };
   // ---------- Séance légère : elle ménage aussi ce qui fait mal, et le dit. La douleur d'abord.
   const body = [...list, ...ask].filter(p => p.zone !== "tete");
-  const light = () => `séance légère aujourd'hui (${lightParts(body.map(p => p.zone)).words})${body.length ? `, sans rien qui sollicite ${zonesTon(body).replace(/ et (?=[^,]*$)/, " ou ")}` : ""}`;
+  const light = () => `séance légère aujourd'hui (${lightParts(body.map(p => p.zone)).words})${lightSpares(body).tail}`;
   // Lendemain d'un jour malade, « un peu » mieux : séance légère, même avec une bonne nuit (EQ-31).
   if (readiness && readiness.afterSick === "unpeu") return { mode: "legere", why: AFTER_SICK_SOFT.replace("séance légère aujourd'hui (marche, mobilité)", light()), ...base };
   const sleep = readiness && readiness.sleep, energy = readiness && readiness.energy;
@@ -449,6 +471,9 @@ export function painAnswered(r) {
   return !!r && (r.pain !== undefined || (Array.isArray(r.noPain) && r.noPain.length > 0));
 }
 
+/** Les trois questions ont leur réponse : la carte « Ta forme du jour » a fini son travail. @param {Readiness|null|undefined} r */
+export const formDone = r => formGiven(r) && painAnswered(r);
+
 /** Une douleur forte (8/10 ou plus, signe de blessure) attend des nouvelles bien plus longtemps qu'une gêne : quatre semaines. */
 export const STRONG_DAYS = 28;
 
@@ -532,6 +557,6 @@ export function recoveryToFollow(days, today) {
  */
 function said(day) {
   const r = day.readiness;
-  if (r && (r.afterSick || isNum(r.sleep))) return true;
+  if (r && (r.afterSick || formGiven(r))) return true;
   return Array.isArray(day.sessions) && day.sessions.some(l => l && l.by !== "coach");
 }

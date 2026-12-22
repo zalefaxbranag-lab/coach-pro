@@ -17,7 +17,9 @@ import { stopScreenFor } from "../ai/safety.js";
 /** Bouton d'urgence touché par erreur (NE-02) : seulement pour l'écran ouvert par le bouton rouge. `onMistake` retire
  * l'alerte (le même retrait que l'alerte écrite) et dit où l'on revient ; il renvoie faux si rien n'a pu être retiré.
  * `note` : ce qui se passe ensuite, en une phrase.
- * @typedef {{ onMistake?: () => boolean, note?: string }} StopOpts */
+ * `me` : signe grave dicté, ou écrit à l'assistant (RE-05) : l'app ne sait pas de qui il s'agit, elle le demande avant de se
+ * fermer. `onYes` enregistre l'alerte ; « non » ne change rien.
+ * @typedef {{ onMistake?: () => boolean, note?: string, me?: { question: string, yes: string, no: string, note?: string, onYes: () => void } }} StopOpts */
 /** @typedef {{ toast: (text: string, opts?: ToastOpts) => string, dismiss: (id: string) => void, leave: () => void,
  *   confirm: (opts: ConfirmOpts) => Promise<boolean>, stop: (kind?: StopKind, where?: StopWhere, opts?: StopOpts) => void }} ScreenApi */
 
@@ -500,7 +502,16 @@ export function StopScreen({ kind, where = "seance", mistake, onClose }) {
     <ol class="stop-steps">${c.steps.map(st => html`<li key=${st}>${st}</li>`)}</ol>
     <p class="small" style="opacity:.85">${c.footer}</p>
     <div class="spacer"></div>
-    <button type="button" class="btn ghost block" onClick=${onClose}>J'ai compris</button>
+    ${mistake && mistake.me
+      ? html`<div class="stop-mistake" role="group" aria-labelledby="stop-me">
+          <p class="strong" id="stop-me">${mistake.me.question}</p>
+          ${mistake.me.note && html`<p class="small">${mistake.me.note}</p>`}
+          <div class="stop-mistake-row">
+            <button type="button" class="btn stop-yes" onClick=${() => { mistake.me?.onYes(); onClose(); }}>${mistake.me.yes}</button>
+            <button type="button" class="btn ghost" onClick=${onClose}>${mistake.me.no}</button>
+          </div>
+        </div>`
+      : html`<button type="button" class="btn ghost block" onClick=${onClose}>J'ai compris</button>`}
     ${mistake && mistake.onMistake && (step === "none"
       ? html`<button type="button" class="stop-err" onClick=${open}>${MISTAKE_LINK}</button>`
       : html`<div class="stop-mistake" role="group" aria-labelledby="stop-mq">

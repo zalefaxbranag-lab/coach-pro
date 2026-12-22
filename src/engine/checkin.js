@@ -11,7 +11,8 @@ import { fmtLong, fmtDM } from "../lib/dates.js";
 import { fmtKg, num } from "./util.js";
 import { metrics } from "./metrics.js";
 import { nutritionModeOf } from "./nutrition.js";
-import { zoneAu, longPain } from "./readiness.js";
+import { zoneAu, longPain, isSeverePain } from "./readiness.js";
+import { alertsLine, weekAlerts } from "./health-week.js";
 import { normRules, isNum, roundTo, dn, kn, wdn, mondayDn, todayOf, gap, endDot, clientOf, programFor, daysOf, rulesOf, isKey, programStart, logDays, logsOf, countsForAgenda } from "./util.js";
 import { exName, jourTxt, doneOf } from "./words.js";
 import { recordsList, recordsSentence } from "./records.js";
@@ -32,7 +33,7 @@ import { caloriesProposal, volumeProposal, trainedWeeks } from "./proposals.js";
 /** @typedef {import("./proposals.js").Proposal} Proposal */
 /**
  * @typedef {{ week:string, from:string, to:string, due:string, metrics:CheckinMetrics, proposals:Proposal[],
- *   summary:{text:string, by:'auto'}, notes:string[], care:string }} WeeklyCheckin
+ *   summary:{text:string, by:'auto'}, notes:string[], care:string, alerts:import("./health-week.js").WeekAlert[] }} WeeklyCheckin
  */
 
 /** Jour du bilan (1 = lundi … 7 = dimanche ; repli : lundi). @param {Client} c */
@@ -188,7 +189,9 @@ export function autoSummary(client, m, today, long = null) {
   const pains = lasting ? m.pains.filter(p => p.zone !== lasting.zone) : m.pains;
   if (pains.length) {
     const top = pains.reduce((a, b) => (b.score > a.score ? b : a)), n = painDays(pains);
-    out.push(n === 1 ? `Gêne ${zoneAu(top.zone)} signalée ${jourTxt(top.date, today)} (${top.score}/10).` : `Douleurs signalées ${n} jours, jusqu'à ${top.score}/10 ${zoneAu(top.zone)}.`);
+    // À 8/10 ou plus, ou une blessure décrite, ce n'est pas une « gêne » : les mots de l'app ce jour-là (RE-13).
+    const strong = isSeverePain(top.score, top.note);
+    out.push(n === 1 ? `${strong ? "Douleur forte" : top.score >= 4 ? "Douleur" : "Gêne"} ${zoneAu(top.zone)} signalée ${jourTxt(top.date, today)} (${top.score}/10).` : `Douleurs signalées ${n} jours, jusqu'à ${top.score}/10 ${zoneAu(top.zone)}${strong ? " (douleur forte)" : ""}.`);
   }
   // Calories seulement en mode chiffré (calories ou macros) ; sinon, seulement la régularité des repas notés.
   const mode = nutritionModeOf(client), meals = m.mealsDays || 0;
@@ -264,7 +267,8 @@ export function weeklyCheckin(client, program, days, weekStart, rules, now, opts
   if (vol) proposals.push(vol);
   // Observations pour le coach (ex. apport noté bien sous la cible) : à la suite du résumé, et à part dans `notes`.
   // `care` (grossesse, feu vert attendu…) reste à part : il ne part jamais à l'IA avec le résumé ou les notes.
-  return { week, from, to, due, metrics: toCheckinMetrics(m), proposals, summary: { text: [autoSummary(client, m, today, m.pains.length ? longPain(coachDays(client, D), today) : null), ...notes].join(" "), by: "auto" }, notes, care: cal.care };
+  const alerts = weekAlerts(D, from, to);
+  return { week, from, to, due, metrics: toCheckinMetrics(m), proposals, summary: { text: [alertsLine(client, alerts, D, today), autoSummary(client, m, today, m.pains.length ? longPain(coachDays(client, D), today) : null), ...notes].filter(Boolean).join(" "), by: "auto" }, notes, care: cal.care, alerts };
 }
 
 /**
@@ -296,7 +300,7 @@ export function coachCheckin(c, chk, today) {
   if (!cut) return chk;
   const metrics = sharedMetrics({ ...m, pains: m.pains || [], missed: m.missed || [], prs: m.prs || [] }, c);
   /** @type {Checkin} */
-  const out = { ...chk, metrics, summary: { text: [autoSummary(c, metrics, today), ...notes].join(" "), by: "auto" } };
+  const out = { ...chk, metrics, summary: { text: [alertsLine(c, chk.alerts, null, today), autoSummary(c, metrics, today), ...notes].filter(Boolean).join(" "), by: "auto" } };
   if (notes.length) out.notes = notes; else delete out.notes;
   return out;
 }
@@ -359,9 +363,10 @@ export function freshCheckin(w, chk, now) {
   const wc = weeklyCheckin(c, program, daysOf(w, c.id), chk.week, rulesOf(w, c.id), now, { decisions: w.decisions });
   const metrics = withUnsaid(w, c, program, wc.metrics, now), D = coachDays(c, daysOf(w, c.id)), today = todayOf(c, now);
   /** @type {Checkin} */
-  const out = { ...chk, metrics, summary: metrics === wc.metrics ? wc.summary : { text: [autoSummary(c, metrics, today, metrics.pains.length ? longPain(D, today) : null), ...wc.notes].join(" "), by: "auto" } };
+  const out = { ...chk, metrics, summary: metrics === wc.metrics ? wc.summary : { text: [alertsLine(c, wc.alerts, daysOf(w, c.id), today), autoSummary(c, metrics, today, metrics.pains.length ? longPain(D, today) : null), ...wc.notes].filter(Boolean).join(" "), by: "auto" } };
   if (wc.notes.length) out.notes = wc.notes; else delete out.notes;
   if (wc.care) out.care = wc.care; else delete out.care;
+  if (wc.alerts.length) out.alerts = wc.alerts; else delete out.alerts;
   memo.set(key, out);
   return out;
 }

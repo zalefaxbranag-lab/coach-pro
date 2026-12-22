@@ -62,7 +62,7 @@ export function unnotedOf(world, c, now) {
   const program = programFor(world, c.id), today = todayOf(c, now), start = shift(today, -AWAY_MAX);
   if (!program || (c.status && c.status !== "actif") || !withCoachSince(c, start)) return [];
   return agenda(c, program, daysOf(world, c.id), rulesOf(world, c.id), now, { decisions: world.decisions }).days
-    .filter(d => (d.absent || d.cancelled) && !d.sick && d.date < today && d.date >= start && waits(world, d.date, today))
+    .filter(d => (d.absent || d.cancelled) && (!d.sick || d.stop) && d.date < today && d.date >= start && waits(world, d.date, today))
     .map(d => ({ id: unnotedId(c.id, d.date), clientId: c.id, date: d.date, sessionId: d.sessionId || "", name: d.name || "Séance", cancelled: !!d.cancelled }));
 }
 

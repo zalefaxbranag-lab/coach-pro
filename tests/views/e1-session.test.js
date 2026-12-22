@@ -17,7 +17,6 @@ import {
   ivIdle, ivGo, ivAdvance, ivFinishEffort, ivTogglePause, ivClock,
   tonnage, isRecord, countRecords, sessionRecords, minutesSince, clock, snapKg,
 } from "../../src/views/student/session-plan.js";
-import { streakOf } from "../../src/views/student/progress.js";
 
 const TZ = "Europe/Paris";
 const TODAY = "2026-12-21"; // lundi
@@ -339,18 +338,6 @@ test("horloges et arrondis", () => {
   assert.equal(clock(-3), "0:00");
   assert.equal(snapKg(41.13), 41.25);
   assert.equal(snapKg(41.4), 41.5);
-});
-
-/* ================= Progrès ================= */
-
-test("streakOf : semaines complètes d'affilée", () => {
-  const wk = (/** @type {number} */ planned, /** @type {number} */ done) => ({ planned, done });
-  assert.equal(streakOf([]), 0);
-  assert.equal(streakOf([wk(3, 3), wk(3, 3), wk(3, 1)]), 2, "la semaine en cours pas encore finie ne casse pas la série");
-  assert.equal(streakOf([wk(3, 3), wk(3, 3), wk(3, 3)]), 3, "la semaine en cours déjà complète compte");
-  assert.equal(streakOf([wk(3, 3), wk(0, 0), wk(3, 3), wk(3, 0)]), 2, "une semaine sans séance prévue ne casse pas la série");
-  assert.equal(streakOf([wk(3, 3), wk(3, 2), wk(3, 3), wk(3, 0)]), 1, "une semaine incomplète casse la série");
-  assert.equal(streakOf([wk(3, 4), wk(2, 2)]), 2, "les séances en plus comptent comme complètes");
 });
 
 /* ================= Vocabulaire ================= */
