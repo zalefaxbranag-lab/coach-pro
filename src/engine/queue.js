@@ -52,7 +52,7 @@ import { careWords } from "./health-week.js";
 import { careNow, checkinCareNow } from "./care-now.js";
 import { newsFirst, saidAlarm, saidDark, newsReplies, darkNews, fearNews, noCheer } from "./said.js";
 import { healthRead, worstOf, mustCare } from "../ai/health-read.js";
-import { moveAsk, moveReplies, dayHint, citedDay, isSick, sickReplies } from "./move-ask.js";
+import { moveAsk, moveReplies, dayHint, citedDay, isSick, sickReplies, gymShut } from "./move-ask.js";
 import { bilanOpen, bilanPains, leftLine, painAsk, weekFact, weekOver, SAME_PLAN, FRESH_START, PAIN_NEXT, sameHurt } from "./week-said.js";
 
 export { proposalExpired } from "./state.js";
@@ -1031,7 +1031,7 @@ function draftText(world, cardLike, now) {
       // Une peur sans aucun signe (« j'ai peur de mal faire ») : l'écouter, pas « Bonne question ». Le stress du travail et les
       // questions de jours ont leurs réponses plus bas.
       if (afraid && !/decal|deplac|repouss|report|horaire/.test(t)) return pick(fearNews(first));
-      if (/rempla|machine|exercice|materiel|salle/.test(t)) hint = " Tu peux prendre l'alternative prévue dans ta séance, elle travaille les mêmes muscles.";
+      if (/rempla|machine|exercice|materiel|salle/.test(t) && !gymShut(words)) hint = " Tu peux prendre l'alternative prévue dans ta séance, elle travaille les mêmes muscles.";
       // Une question de jours : ce que cet élève peut vraiment faire (son app, ses jours libres, ou son coach).
       else if (/mes seances|decal|deplac|demain|semaine|planning|horaire/.test(t)) hint = dayHint(world, c);
       else if (food) hint = " Côté repas, garde une source de protéines à chaque repas, c'est le plus important.";
