@@ -22,6 +22,9 @@ import { WithdrawAlert, SessionNotices } from "./session-end.js";
 import { ClearanceNotice, TalkNotice } from "./clearance.js";
 import { LossCard, SaidNotice } from "./weight-care.js";
 import { mistakeAgain } from "./emergency-mistake.js";
+import { SaidToday, sessionSaid } from "./health-said.js";
+import { mustCare } from "../../ai/health-read.js";
+import { WhichSign } from "./which-sign.js";
 import { coachReceives, coachUnreached, awareLine, alertLine } from "./coach-reach.js";
 import { NB } from "./settings-words.js";
 import { pendingDictationText, dropDictation } from "./dictation.js";
@@ -103,6 +106,7 @@ export function TodayView({ base, mode }) {
         <div class="sa-today-main stack" style="--gap:16px">
           ${welcome && html`<${WelcomeBack} me=${me} started=${!noSessionYet(days)} />`}
           ${asking && html`<${Card} class="sc-follow sc-ask"><${StrongAsk} key=${`${me.id}:${today}`} me=${me} w=${w} plan=${plan} /><//>`}
+          <${SaidToday} base=${base} me=${me} w=${w} date=${today} />
           <${Hero} base=${base} mode=${mode} me=${me} w=${w} plan=${plan} now=${now} hasCoach=${flow.hasCoach} onMove=${flow.open} />
           <${SessionNotices} me=${me} w=${w} plan=${plan} now=${now} />
           ${plan.clearance && !plan.agenda.today.alert && html`<${ClearanceNotice} me=${me} coach=${coach ? coach.firstName : null} />`}
@@ -204,7 +208,7 @@ function bilanDue(w, me, today) {
 
 /**
  * Après une alerte de sécurité du jour : séance arrêtée, alerte au coach (envoyée, ou à transmettre soi-même depuis le
- * téléphone d'un élève invité : EQ-15), écran d'arrêt à rouvrir.
+ * téléphone d'un élève invité : EQ-15), écran d'arrêt à rouvrir ; après le bouton rouge, lequel des trois signes (ELV-10).
  * @param {{ me: Client, w: World, plan: TodayPlan, coach: string|null }} p
  */
 function AlertHero({ me, w, plan, coach }) {
@@ -223,6 +227,7 @@ function AlertHero({ me, w, plan, coach }) {
       ${v.text && html`<p class="sub sa-p">${v.text}</p>`}
       <${Button} kind="danger-soft" block icon="phone"
         onClick=${() => stop(v.screen, "repos", mistakeAgain({ me, alert, coach, reach: !!coach && coachReceives(store.get()), toast }))}>${v.again}<//>
+      <${WhichSign} key=${alert ? alert.id : ""} me=${me} alert=${alert} coach=${coach} />
       <${WithdrawAlert} me=${me} alert=${alert || null} coach=${coach} />
     </div>
   <//>`;
@@ -439,11 +444,13 @@ function Hero({ base, mode, me, w, plan, now, hasCoach, onMove }) {
     const mins = E.activeMinutes(log);
     const next = plan.agenda.next;
     const ok = log.status === "faite";
+    // Un mot de fin qui parle d'un signe (sa carte est au-dessus) : ni « Bien joué », ni record (ELV-03).
+    const said = sessionSaid(w, me.id, log), care = !!said && mustCare(said.read);
     // Première séance faite : la base est posée (jamais « 0 record », EQ-20).
-    const firstDone = ok && Object.values(E.daysOf(w, me.id) || {}).reduce((n, d) => n + (d && Array.isArray(d.sessions) ? d.sessions.filter(l => l && E.countsForAgenda(l)).length : 0), 0) === 1;
-    const after = ok ? (next ? `Prochaine séance ${fmtDayRel(next.date, plan.date)} : ${nextName(next)}.` : "Bien joué. Récupère bien.") : plan.why;
+    const firstDone = ok && !care && Object.values(E.daysOf(w, me.id) || {}).reduce((n, d) => n + (d && Array.isArray(d.sessions) ? d.sessions.filter(l => l && E.countsForAgenda(l)).length : 0), 0) === 1;
+    const after = ok ? (next ? `Prochaine séance ${fmtDayRel(next.date, plan.date)} : ${nextName(next)}.` : care ? "Repose-toi aujourd'hui." : "Bien joué. Récupère bien.") : plan.why;
     // Jamais de chiffre vide sur la carte du jour (EQ-13, EQ-20) : ni « 0 série », ni « 0 record ».
-    const recap = recapOf(mins, plan.setsDone, prs); // séries de travail, sans l'échauffement (NE-06)
+    const recap = recapOf(mins, plan.setsDone, care ? 0 : prs); // séries de travail, sans l'échauffement (NE-06)
     return html`<${Card} pad="l" class="sa-hero-soft">
       <div class="stack" style="--gap:12px">
         <div class="hstack" style="--gap:12px">

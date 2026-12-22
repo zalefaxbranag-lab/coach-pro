@@ -237,6 +237,7 @@ encore vus, passent avant « Julie est en séance ».
 | Commande | Arguments | Effet |
 |---|---|---|
 | `saveReadiness` | `{clientId, sleep?:1..3, energy?:1..3, pain?:{zone, score, note?}\|null, pains?:[…], sleepH?}` | bilan de forme du jour : au moins `sleep`, `energy` ou `sleepH` (le reste, pas dit, reste à demander). Les douleurs se disent zone par zone (VE-04) : chaque entrée ne change que sa zone (0 = elle n'a plus mal) ; `null` ou rien n'efface ni une douleur déjà notée aujourd'hui, ni une douleur forte d'un jour d'avant sans nouvelles (`readiness.pain` reste alors absent). Au seuil ou au-dessus : les mêmes suites que `reportPain` |
+| `nameAlert` | `{clientId, id, kind:'malaise'\|'coeur'\|'respiration'\|'signe'}` | « C'était quoi ? » après le bouton rouge (ELV-10, K1) : lequel des trois signes, ou « Je ne sais pas » (`signe`). Se corrige ; mêmes effets, seuls les mots changent |
 | `answerAlert` | `{clientId, answer:'oui'\|'non'}` | « Comment ça va depuis ton malaise ? » (VE-01) ; « non » : repos aujourd'hui, et le coach l'apprend. Le feu vert d'un médecin reste demandé |
 | `setSick` | `{clientId, sick:boolean}` | malade aujourd'hui (repos, séance non comptée ratée) |
 | `logWeight` | `{clientId, kg, date?}` | pesée |
@@ -336,8 +337,8 @@ idées noires (une seule fois).
 | Rang | type | Exemple de titre | Actions (ids) | ref |
 |---|---|---|---|---|
 | 1 | `securite` | « Julie a mal au genou (6/10) », « Ana : douleur au genou depuis 42 jours », « Nadia attend toujours le feu vert d'un médecin » | `repondre`*, `vu`, `remplacer`/`ouvrir` | `{kind:'alerte'\|'douleur'\|'douleur_longue'\|'sante'\|'perte'\|'feu_vert', date?, zone?, score?, severe?, since?, days?, note?, logId?, subs?}` |
-| 2 | `question` | « Inès t'a écrit » | `repondre`*, `vu`, `plus_tard` | `{messageIds, excerpt, firstAt}` |
-| 3 | `bilan` | « Bilan d'Antoine à valider » / « 4 bilans à valider » | `ouvrir`*, `plus_tard` | `{checkinId}` ou `{checkinIds}` |
+| 2 | `question` | « Inès t'a écrit » | `repondre`*, `vu`, `plus_tard` | `{messageIds, excerpt, firstAt, care?}` (`care` : ses mots parlent d'un signe, voir « Des nouvelles d'abord ») |
+| 3 | `bilan` | « Bilan d'Antoine à valider » / « 4 bilans à valider » | `ouvrir`*, `plus_tard` | `{checkinId, care?}` ou `{checkinIds, careIds?}` |
 | 4 | `decrochage` | « Thomas n'a rien noté depuis 3 jours », « Julie n'a pas fait ses 3 dernières séances » | `relancer`*, `ouvrir`, `plus_tard` | `{lastActivityAt, missed, days, quiet, again, care?}` (`again` : relances déjà parties ; `care` : signe grave ou douleur forte depuis sa dernière séance, on prend des nouvelles) |
 | 5 | `decision` | « Antoine : −150 kcal par jour ? » | `approuver`*, `refuser`, `ouvrir` | `{decisionId}` ou `{decisionIds}` |
 | 6 | `bravo` | « Karim a battu 2 records » (pourquoi : « 2 records hier : squat barre 147,5 kg × 6 et soulevé de terre 195 kg × 7. ») | `feliciter`*, `vu` | `{kind:'record'\|'regularite', exerciseId?, kg?, reps?, records?, weeks?}` |
@@ -346,6 +347,17 @@ idées noires (une seule fois).
 (* = `primary`). `why` est toujours rempli (« Douleur signalée pendant la séance, au-dessus de ton seuil (4).
 Exercice remplacé : Squat goblet → pont fessier, l'alternative que tu as prévue. » ; avec une note : « … Julie précise :
 « ça tire en descendant les escaliers ». »).
+
+**Des nouvelles d'abord** (`src/engine/said.js`, ELV-02, ELV-03). Le moteur lit les mots de l'élève avec la même lecture que ses
+propres écrans (`healthRead`, `src/ai/health-read.js`), jamais une autre liste de mots. Un message, un mot de fin de séance, la note
+d'une douleur ou un bilan qui parle de cœur, de poitrine, de souffle, de malaise, de tête qui tourne ou de vomissements :
+- `ref.care` : la carte le dit (« Prends d'abord de ses nouvelles », ses mots en tête d'une carte de douleur), le copilote n'écrit pas
+  (`aiForCard`) et `draftFor` prend des nouvelles (`newsReplies`, deux tournures par cas : signe grave, malaise, cœur ou souffle,
+  crainte, un proche, un deuil). Jamais « Bonne question », « Super semaine » ni « Bien reçu pour le genou » seul ;
+- ce jour-là, pas de carte « Bravo » ni « Record » (`noCheer`) ; un silence qui suit prend des nouvelles au lieu de relancer
+  (`Silence.care`) ;
+- bilan : `checkinCare` → `{ kind: "dit", said }` (après un signe signalé, avant une douleur forte) ; la file, le parcours des bilans et
+  le bandeau de l'accueil le mettent devant (« Julie parle de sa santé : à lire d'abord »).
 
 **Traiter une carte** : `resolveCard(world, cardId, actionId, now, payload?) → World` (monde inchangé si la carte
 n'est pas dans la file ou si l'action ne s'applique pas).
@@ -441,14 +453,24 @@ Formes exactes des retours ; un test par contrat dans `tests/engine/contracts.te
 
 ### K1. Alerte malaise
 `E.reportAlert(world, { clientId, kind, note?, logId? }, now)`
-- `kind` : `"coeur" | "malaise" | "respiration" | "idees_noires" | "autre"` (= `DangerKind`). `note` : texte ≤ 500 car.
+- `kind` : `"coeur" | "malaise" | "respiration" | "idees_noires" | "autre"` (= `DangerKind`), et deux signes que seule l'alerte
+  connaît (ELV-10). `note` : texte ≤ 500 car.
+  - `"signe"` : le bouton rouge « Urgence : malaise, douleur dans la poitrine, souffle anormal ». Il ne sait pas lequel des trois : l'élève,
+    le fil et le coach lisent « un signe grave (malaise, poitrine ou souffle) ». L'écran du 15 d'abord, sans aucune question ; ensuite
+    seulement « C'était quoi ? » (`E.nameable(alerte)`), et `nameAlert` range la réponse (`namedAt`), la raison de l'arrêt de la
+    séance, la carte du coach et UNE ligne du fil (« Julie précise : une douleur à la poitrine. », refaite si la réponse change).
+    « Je ne sais pas » : `signe` avec `namedAt`, la carte le dit. Sans réponse, la carte et la réponse type le demandent (`ref.ask`).
+  - `"rythme"` : un texte (`source: "texte"`) qui parle du cœur sans parler de douleur ni de poitrine (« mon cœur s'est emballé ») :
+    « Battements de cœur inhabituels », jamais « une douleur à la poitrine » (`signOf`).
+  Tous les signes physiques ont exactement les mêmes effets (séance arrêtée, repos, séances douces jusqu'au feu vert) : préciser ne
+  change que les mots.
 - Range `{ id, at, kind, note?, logId? }` dans `world.days[clientId][jour].alerts` (`E.alertsOf(day)` les lit).
 - Séance ouverte → `status: "abandonnee"`, `endedAt: now`, `stopReason: kind`. Aucun remplacement, aucune douleur.
 - Avec coach : message `{ from: "app", kind: "evenement", text, ref: { type: "alerte", id: <alert.id>, label: E.ALERT_LABELS[kind] } }`,
   ex. « Malaise signalé pendant la séance : séance arrêtée. Alerte transmise à Léa. Note de Julie : « … » » (idées noires : + 3114).
 - Carte : `type: "securite"`, id `c-sec-alert-<alert.id>`, **`top: true`** (en tête de toute la file), titre « Julie a signalé un malaise »,
   actions `repondre` (« Écrire », principale) · `vu` (« Vu avec Julie ») · `ouvrir` ;
-  `ref: { kind: "alerte", alertId, alertKind, date, logId?, note? }`. Quel que soit le consentement « forme » et l'état du suivi, elle reste en
+  `ref: { kind: "alerte", alertId, alertKind, date, logId?, note?, ask? }`. Quel que soit le consentement « forme » et l'état du suivi, elle reste en
   tête **tant que le coach ne l'a pas vue**, sans limite de temps, avec sa date (« Signalé vendredi à 18 h 12 ») : l'app a dit à l'élève que
   son coach était prévenu (VE-01). Une douleur forte (`isSeverePain`) suit la même règle.
 - « Comment ça va depuis ? » → « Pas encore bien » (`answerAlert`, gardé avec son heure et le signe dont il parle :
@@ -458,8 +480,11 @@ Formes exactes des retours ; un test par contrat dans `tests/engine/contracts.te
   depuis son malaise de lundi » et cite les deux réponses.
 - Signe grave dicté ou écrit à l'assistant : l'écran d'arrêt demande « C'est de toi que tu parles ? » (`views/student/danger-ask.js`).
   « Oui » range la même alerte (solo compris) ; « Non » ne change rien.
+- Un mot d'alerte qui n'est pas un signe grave (« la tête qui tourne ») n'envoie rien tout seul : l'élève lit la conduite et touche
+  « Prévenir Léa » (`views/student/health-said.js`). L'alerte part alors avec ses mots, et la carte dit ce que l'app a montré
+  (`fromCare` : « Son app lui a dit quoi faire, et quand appeler le 15 », jamais « L'écran des secours s'est affiché »).
 - Bilan de cette semaine-là (`health-week.js`) : `checkin.alerts` (jamais envoyé à l'IA) ; `checkinCare(chk)` dit ce qui passe avant le
-  reste (dernier signe grave, sinon la plus forte des douleurs fortes). Le résumé le dit en premier, la réponse type commence par prendre
+  reste (dernier signe grave, sinon ce que ses réponses en disent, sinon la plus forte des douleurs fortes). Le résumé le dit en premier, la réponse type commence par prendre
   des nouvelles (`careWords`), l'écran l'affiche (`careNotice`), et le copilote n'écrit ni résumé ni brouillon.
 - Ce qui attend **maintenant** (`care-now.js`) : `careNow(world, client, now)` → un signe grave pas vu, ou de moins de 7 jours, sans feu vert
   depuis ; sinon une douleur forte qui dure ou pas vue ; `null` sinon. Tant qu'il y en a un : aucune carte « Bravo », et « Assigner » le dit
@@ -474,7 +499,7 @@ Formes exactes des retours ; un test par contrat dans `tests/engine/contracts.te
 - Ce jour-là : `agenda.today = { kind: "repos", alert: true, why }` (physique : « Séance arrêtée : pas d'autre séance aujourd'hui.
   Avant de reprendre, demande l'avis d'un médecin. » ; idées noires : 3114) ; `E.canStartSession` → `{ ok: false }` après une alerte physique.
 - Solo : alerte rangée + séance arrêtée, aucun message.
-- `E.ALERT_LABELS` : `{ coeur: "Douleur à la poitrine", malaise: "Malaise", respiration: "Souffle difficile", idees_noires: "Idées noires", autre: "Signe inquiétant" }` ; `E.ALERT_KINDS`.
+- `E.ALERT_LABELS` : `{ coeur: "Douleur à la poitrine", malaise: "Malaise", respiration: "Souffle difficile", idees_noires: "Idées noires", autre: "Signe inquiétant", signe: "Signe grave", rythme: "Battements de cœur inhabituels" }` ; `E.ALERT_KINDS`.
 
 ### K2. Arrêter le suivi
 - `E.leaveCoach(world, { clientId }, now)` → `client.status = "termine"`, `endedBy: "eleve"`, `endedAt: now`, événement « Julie a arrêté son suivi. ».

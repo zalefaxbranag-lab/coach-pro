@@ -2,12 +2,14 @@
 /**
  * Ce que la santé fait passer avant le reste d'un bilan (RE-07, RE-13) : un signe grave signalé dans la semaine, ou une
  * douleur forte. Le résumé le dit en premier, la réponse toute prête commence par prendre des nouvelles (jamais « rien à
- * redire, continue »), et le copilote ne l'écrit pas. Pur : tout vient des arguments.
+ * redire, continue »), et le copilote ne l'écrit pas. De même quand une réponse du bilan (« J'ai eu la tête qui tourne deux
+ * fois ») parle d'un signe (ELV-03, said.js). Pur : tout vient des arguments.
  */
 import { activeAlertsOf, alertWhat, clearanceWait } from "./alerts.js";
 import { isSeverePain, zoneAu, zoneTon } from "./readiness.js";
 import { dayWord, endDot } from "./util.js";
 import { cap, joinFr } from "../lib/format.js";
+import { newsFirst, saidAlarm, saidDark, bilanNews, bilanNotice } from "./said.js";
 
 /** @typedef {import("../lib/types.js").Client} Client */
 /** @typedef {import("../lib/types.js").Day} Day */
@@ -28,23 +30,28 @@ export function alertsLine(c, alerts, days, today) {
   return endDot(`${c.firstName || "Ton élève"} a signalé ${said}${dark ? " : prends de ses nouvelles avant le reste" : wait ? " : l'avis d'un médecin est attendu avant les séances normales" : ""}`);
 }
 
-/** @typedef {{ kind:'alerte', alert:WeekAlert } | { kind:'douleur', pain:{ zone:string, score:number, date:string, note?:string } }} CheckinCare */
+/** `dit` : une réponse du bilan (« Une victoire », « Ce qui a été dur ») parle d'un signe, ou de quelqu'un qui va mal.
+ * @typedef {{ kind:'alerte', alert:WeekAlert } | { kind:'douleur', pain:{ zone:string, score:number, date:string, note?:string } } | { kind:'dit', said:import("./said.js").Said }} CheckinCare */
 /**
- * Ce qui passe avant le reste dans ce bilan : le dernier signe grave, sinon la plus forte des douleurs fortes ; null : rien.
- * @param {{ alerts?:WeekAlert[], metrics?:any }|null|undefined} chk @returns {CheckinCare|null}
+ * Ce qui passe avant le reste dans ce bilan : des idées noires écrites, le dernier signe grave signalé, sinon un signe dit dans ses
+ * réponses, sinon la plus forte des douleurs fortes, sinon quelqu'un de son entourage qui va mal ; null : rien.
+ * @param {{ alerts?:WeekAlert[], metrics?:any, answers?:any }|null|undefined} chk @returns {CheckinCare|null}
  */
 export function checkinCare(chk) {
-  const alerts = (chk && chk.alerts) || [];
-  if (alerts.length) return { kind: "alerte", alert: alerts[alerts.length - 1] };
+  const alerts = (chk && chk.alerts) || [], a = (chk && chk.answers) || {}, said = newsFirst([a.win, a.hard]);
+  if (alerts.length && !(said && saidDark(said))) return { kind: "alerte", alert: alerts[alerts.length - 1] };
+  if (said && saidAlarm(said)) return { kind: "dit", said };
   const pains = (chk && chk.metrics && Array.isArray(chk.metrics.pains) ? chk.metrics.pains : []).filter((/** @type {any} */ p) => p && isSeverePain(p.score, p.note));
-  return pains.length ? { kind: "douleur", pain: pains.reduce((/** @type {any} */ a, /** @type {any} */ b) => (b.score > a.score ? b : a)) } : null;
+  if (pains.length) return { kind: "douleur", pain: pains.reduce((/** @type {any} */ x, /** @type {any} */ b) => (b.score > x.score ? b : x)) };
+  return said && said.read.kind === "proche" ? { kind: "dit", said } : null;
 }
 
 /**
  * Ce que dit l'écran du bilan avant tout le reste. @param {CheckinCare} care @param {Client} c @param {Record<string, Day>} days @param {string} today
- * @returns {{ title:string, text:string }}
+ * @returns {{ title:string, text:string, tone?:'danger'|'info' }}
  */
 export function careNotice(care, c, days, today) {
+  if (care.kind === "dit") return bilanNotice(care.said);
   const first = "Prends de ses nouvelles avant de parler du reste : la réponse prête commence par là.";
   if (care.kind === "douleur") return { title: `Douleur forte ${zoneAu(care.pain.zone)} (${care.pain.score}/10), ${dayWord(care.pain.date, today)}`, text: first };
   const wait = care.alert.kind !== "idees_noires" && !!clearanceWait(c, days);
@@ -56,6 +63,7 @@ export function careNotice(care, c, days, today) {
  */
 export function careWords(care, c, days, today, odd) {
   const first = c.firstName || "";
+  if (care.kind === "dit") return bilanNews(care.said, first, odd);
   if (care.kind === "douleur") {
     const p = care.pain, when = dayWord(p.date, today), rest = p.zone === "tete" ? "pas d'effort" : "on ne force pas dessus";
     return odd ? `${endDot(`Avant ta semaine, ${first}, je reviens sur ${zoneTon(p.zone)} : tu as noté ${p.score}/10 ${when}`)} As-tu pu te faire examiner ? D'ici là, ${rest}.`

@@ -7,6 +7,8 @@
  * - Une carte traitée dont la cause dure revient au rappel et dit ce qui a déjà été fait (`follow`, follow.js) ; d'ici
  *   là, le sujet est dans « À suivre » (`board`), jamais dans « Tout roule ».
  * - Un signe grave ou une douleur forte reste en tête tant que le coach ne l'a pas vu, sans limite de temps (VE-01).
+ * - Un message, un mot de séance ou un bilan qui parle d'un signe (« la tête qui tourne ») : sa carte le dit, la réponse toute prête
+ *   prend des nouvelles, aucun bravo à côté (ELV-02, ELV-03, said.js).
  * - Les règles vivent dans leurs modules, lus aussi par la liste et la fiche : silence.js, pains.js, subjects.js, presence.js.
  */
 import { fmtDM } from "../lib/dates.js";
@@ -18,13 +20,13 @@ import { zoneAu, zoneLe, limitOf, painAdvice } from "./readiness.js";
 import { openLog } from "./util.js";
 import { rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, coachTzOf, at, shift, gap, dn, kn, logsOf, setsOf, countsForAgenda, isNum, isKey, variant, dayKeyOf, endDot, replyHoursOf, awaitingInvite, dayWord } from "./util.js";
 import { getExercise } from "../domain/exercises.js";
-import { regularWeeks, clientState, openMessages, openProposals } from "./state.js";
+import { regularWeeks, clientState, openMessages, openProposals, isAck } from "./state.js";
 import { deNom, deJour, lateTxt, latesTxt, momentTxt, whenTxt, setTxt, low, exName, doneOf } from "./words.js";
 import { arr } from "./ops.js";
 import { freshCheckin, sessionsSaid, decisionTitle, deloadWeek } from "./checkin.js";
 import { bilansReviewMinutes } from "./autopilot.js";
 import { recordsOfDay, recordsWord, recordsSentence, recordsList } from "./records.js";
-import { alertTitle, alertWhat, alertWhy, clearanceWait, stillTitle, betterTitle } from "./alerts.js";
+import { alertTitle, alertWhat, alertWhy, clearanceWait, stillTitle, betterTitle, unnamed, fromCare } from "./alerts.js";
 import { HEALTH_SHORT, flaggedAnswers, needsClearance } from "../domain/health.js";
 import { forfaitUsage, forfaitUsedText, forfaitEndFor } from "./forfait.js";
 import { absenceCharge, receivedOn } from "./charges.js";
@@ -43,6 +45,8 @@ import { beforeSession } from "./payments.js";
 import { todayFor, careZonesOf } from "./session.js";
 import { careWords } from "./health-week.js";
 import { careNow, checkinCareNow } from "./care-now.js";
+import { newsFirst, saidAlarm, saidDark, newsReplies, darkNews, fearNews, noCheer } from "./said.js";
+import { healthRead, worstOf, mustCare } from "../ai/health-read.js";
 
 export { proposalExpired } from "./state.js";
 
@@ -135,7 +139,8 @@ function painCard(world, c, now, p) {
   }
   if (p.long && !p.past) said.push(`${p.note.signal ? "Cette douleur dure" : "Signalée"} depuis ${p.note.signal ? `${p.days} jours (${fmtDM(p.since)})` : `le ${fmtDM(p.since)}`}, jusqu'à ${p.max}/10. Au-delà de 7 jours, conseille d'en parler à un professionnel de santé.`);
   if (p.latest) said.push(p.latest.score ? endDot(`Depuis : ${p.latest.score}/10 ${dayWord(p.latest.date, today)}`) : endDot(`Depuis, plus de douleur : « aucune » notée ${dayWord(p.latest.date, today)}`));
-  if (note) { const t = cut(note.replace(/\s+/g, " "), 120); said.push(`${first} précise : « ${t} »${/[.!?…]$/.test(t) ? "" : "."}`); }
+  const unwell = note ? newsFirst([note]) : null; // « ça me lance, et j'ai la tête qui tourne » : ses mots d'abord (ELV-02)
+  if (note) { const t = cut(note.replace(/\s+/g, " "), 120); said[unwell ? "unshift" : "push"](`${first} précise : « ${t} »${/[.!?…]$/.test(t) ? "" : "."}`); }
   const done = gestureWords(world, p.follow, now, "relance", `Vu avec ${first}`);
   if (done && p.follow.news) said.push(endDot(done)); else if (done) said.unshift(painOver(p) ? endDot(done) : `${done}, toujours là.`);
   const live = isToday ? openLog(day) : null;
@@ -143,7 +148,7 @@ function painCard(world, c, now, p) {
   return card(c, "securite", p.id, painTitle(p, first, today), said.filter(Boolean).join(" "), Math.min(now, p.note.at),
     live && !severe && p.note.signal ? [reply, { id: "remplacer", label: "Changer l'exercice" }, seen] : [reply, seen, { id: "ouvrir", label: "Ouvrir la fiche" }],
     { kind: p.note.signal ? "douleur" : "douleur_longue", date, zone, score, severe, since: p.since, days: p.days, max: p.max, long: p.long, over: painOver(p),
-      logId: live ? live.id : subs.length ? subs[0].logId : undefined, subs: subs.map(s => ({ itemId: s.itemId, from: s.from, to: s.to })), alertId: `pain_${date}_${zone}`, ...(note ? { note } : {}) }, p.follow);
+      logId: live ? live.id : subs.length ? subs[0].logId : undefined, subs: subs.map(s => ({ itemId: s.itemId, from: s.from, to: s.to })), alertId: `pain_${date}_${zone}`, ...(note ? { note } : {}), ...(unwell ? { care: true } : {}) }, p.follow);
 }
 
 /**
@@ -204,9 +209,9 @@ function cardsFor(world, c, now, msgsBy) {
     const x = card(c, "securite", alertCardId(al), still ? (well ? betterTitle : stillTitle)(al.kind, first, date, today) : again ? `${first} : reprendre des nouvelles` : dated,
       still ? (well ? `${endDot(`« Pas encore bien » ${whenTxt(still, now, tz)}, puis « Je vais mieux » ${since}`)} Prends des nouvelles : l'avis d'un médecin reste attendu avant les séances normales.`
         : `Réponse à « Comment ça va depuis ? », ${whenTxt(still, now, tz)} : « Pas encore bien ». L'app lui a dit d'en parler à un médecin, et de se reposer.${better ? ` Depuis, ${since} : « Un peu mieux ».` : ""} Prends des nouvelles maintenant, par téléphone si tu peux.`)
-      : again ? `${endDot(dated)} ${gestureWords(world, follow, now, "relance", `Vu avec ${first}`)} : une semaine après, un mot ou un appel compte.` : alertWhy(al.kind, whenTxt(al.at, now, tz), stopped, first, al.note), cap(still || al.at),
+      : again ? `${endDot(dated)} ${gestureWords(world, follow, now, "relance", `Vu avec ${first}`)} : une semaine après, un mot ou un appel compte.` : alertWhy(al.kind, whenTxt(al.at, now, tz), stopped, first, al.note, { unsure: isNum(al.namedAt), care: fromCare(al) }), cap(still || al.at),
       [{ id: "repondre", label: "Écrire", primary: true }, { id: "vu", label: coachWord }, { id: "ouvrir", label: "Ouvrir la fiche" }],
-      { kind: "alerte", alertId: al.id, alertKind: al.kind, date, ...(still ? { still, ...(well ? { better: true } : {}) } : {}), ...(again ? { again: true } : {}), ...(al.logId ? { logId: al.logId } : {}), ...(al.note ? { note: al.note } : {}) }, follow);
+      { kind: "alerte", alertId: al.id, alertKind: al.kind, date, ...(still ? { still, ...(well ? { better: true } : {}) } : {}), ...(again ? { again: true } : {}), ...(unnamed(al) ? { ask: true } : {}), ...(al.logId ? { logId: al.logId } : {}), ...(al.note ? { note: al.note } : {}) }, follow);
     x.top = true;
     out.push(x);
   }
@@ -303,21 +308,22 @@ function cardsFor(world, c, now, msgsBy) {
   // alerte encore active est porté par la carte Sécurité (rang 1, sans « Plus tard » ni « Pas besoin de réponse ») : il ne
   // fait pas, en plus, une question ; retirée par l'élève, l'alerte rend le message à la file.
   const pending = openMessages(msgsBy.get(c.id) || [], now, alertCovers(world, c));
+  const said = newsFirst(pending.map(m => m.text)), alarm = saidAlarm(said); // ce qu'ils disent de sa santé (ELV-02)
   if (pending.length) {
     const f = pending[0], l = pending[pending.length - 1];
     const kind = pending.some(m => m.kind === "texte") ? "texte" : f.kind;
     const title = f.toCoach ? `${first} : question transmise par l'assistant` : kind === "vocal" ? `${first} t'a envoyé une note vocale` : kind === "photo" ? `${first} t'a envoyé une photo` : `${first} t'a écrit`;
-    // Extrait : le dernier message, de préférence une question.
+    // Extrait : le dernier message, de préférence une question ; un message qui parle d'un signe passe avant (ELV-02).
     const texts = pending.filter(m => m.text).reverse();
-    const txt = (texts.find(m => /\?/.test(m.text || "")) || texts[0] || {}).text || "";
+    const txt = said && alarm ? said.text : (texts.find(m => /\?/.test(m.text || "")) || texts[0] || {}).text || "";
     const excerpt = txt ? `« ${cut(txt.replace(/\s+/g, " "), 90)} » ` : kind === "vocal" && isNum(f.sec) ? `Note vocale de ${Math.floor(f.sec / 60)}:${String(f.sec % 60).padStart(2, "0")}. ` : "";
     out.push(card(c, "question", `c-q-${l.id}`, pending.length > 1 ? `${title} (${pending.length} messages)` : title,
-      `${excerpt}Sans réponse depuis ${momentTxt(f.at, now, tz)}.`, f.at,
+      `${excerpt}${alarm ? "Prends d'abord de ses nouvelles. " : ""}Sans réponse depuis ${momentTxt(f.at, now, tz)}.`, f.at,
       // « Pas besoin de réponse » (un « Merci ! », une info) : la carte s'en va, et c'est dit tel quel. Pour répondre plus
       // tard, « Plus tard » la fait revenir avant l'échéance promise.
       [{ id: "repondre", label: "Répondre", primary: true }, { id: "vu", label: "Pas besoin de réponse" }, { id: "plus_tard", label: "Plus tard" }],
       { messageIds: pending.map(m => m.id), excerpt: txt ? cut(txt, 200) : "", allText: cut(texts.slice().reverse().map(m => String(m.text).replace(/\s+/g, " ")).join(" / "), 1500),
-        firstAt: f.at, kind, ...replyRef(world, f.at) }));
+        firstAt: f.at, kind, ...(said ? { care: true } : {}), ...replyRef(world, f.at) }));
   }
   // ---------- 3. Bilans à valider (`props` : `openProposals`, ni périmées, ni fondées sur un poids que l'élève ne partage pas)
   const props = openProposals(world, c, today);
@@ -330,11 +336,12 @@ function cardsFor(world, c, now, msgsBy) {
     if (Array.isArray(m.prs) && m.prs.length) bits.push(plural(m.prs.length, "record"));
     const nProp = arr(chk.proposals).filter(id => props.some(d => d.id === id)).length;
     const sub = /** @type {any} */ (chk).submittedAt;
-    const ans = chk.answers ? "Réponses reçues." : "Pas encore de réponses.";
+    const sick = !!chk.answers && saidAlarm(newsFirst([chk.answers.win, chk.answers.hard]));
+    const ans = !chk.answers ? "Pas encore de réponses." : sick ? "Ses réponses parlent de sa santé : à lire d'abord." : "Réponses reçues.";
     out.push(card(c, "bilan", `c-bilan-${chk.id}`, `Bilan ${deNom(first)} à valider`,
       `Semaine du ${fmtDM(chk.week)} : ${bits.join(", ") || "rien de noté"}.${nProp ? ` ${nProp > 1 ? `${nProp} propositions` : "Une proposition"} à valider.` : ""} ${ans}`,
       cap(isNum(sub) ? sub : at(dueFor(c, chk.week), 8, 0, tz)), [{ id: "ouvrir", label: "Ouvrir le bilan", primary: true }, { id: "plus_tard", label: "Plus tard" }],
-      { checkinId: chk.id, week: chk.week, due: dueFor(c, chk.week) }));
+      { checkinId: chk.id, week: chk.week, due: dueFor(c, chk.week), ...(sick ? { care: true } : {}) }));
   }
   // ---------- 4. Décrochage : la règle de la liste et de la fiche (silence.js). Déjà relancé et toujours silencieux : la
   // carte revient et dit ce qui a été fait ; jamais pendant qu'un signe grave ou une douleur forte attend le coach.
@@ -361,13 +368,14 @@ function cardsFor(world, c, now, msgsBy) {
       [{ id: "approuver", label: "Tout approuver", primary: true }, { id: "refuser", label: "Tout refuser" }, { id: "ouvrir", label: "Voir le détail" }], { decisionIds: ids, kind: "hausse_charge" }));
   }
   // ---------- 6. Bravo : les records du jour (ou d'hier), chacun cité, comptés comme la fiche et le fil (records.js, NC-09).
-  // Jamais tant qu'un signe grave ou une douleur forte passe avant (VC-05) : « Ça mérite d'être fêté » après un malaise.
+  // Jamais tant qu'un signe grave ou une douleur forte passe avant (VC-05 : « Ça mérite d'être fêté » après un malaise), ni quand un signe
+  // est écrit (« la tête qui tourne à la fin ») : des nouvelles, pas un bravo à côté (ELV-03).
   /** @type {boolean|undefined} */
-  let held;
+  let held = alarmed || alarm ? true : undefined;
   const calm = () => !(held ??= !!careNow(world, c, now, pains));
   for (const date of [today, shift(today, -1)]) {
     const recs = recordsOfDay(days[date]);
-    if (!recs.length) continue;
+    if (!recs.length || noCheer(world, c, date)) continue;
     if (!calm()) break;
     const r0 = recs[0];
     const recAt = recs.reduce((x, r) => Math.max(x, isNum(r.at) ? r.at : 0), 0) || at(date, 18, 0, tz);
@@ -529,12 +537,12 @@ function awayCard(world, list, now) {
 /** Trois bilans ou plus : une seule carte. @param {World} world @param {Card[]} bilans @returns {Card} */
 function bilansCard(world, bilans) {
   const ids = bilans.map(c => c.ref.checkinId).sort();
-  const oldest = bilans.reduce((a, c) => (c.at < a.at ? c : a), bilans[0]);
+  const oldest = bilans.reduce((a, c) => (c.at < a.at ? c : a), bilans[0]), sick = bilans.filter(c => c.ref.care);
   return {
     id: `c-bilans-${hash(ids.join("|")).toString(36)}`, clientId: oldest.clientId, type: "bilan", rank: RANK.bilan, title: `${bilans.length} bilans à valider`,
-    why: `${whoIn(world, bilans)} : environ ${bilansReviewMinutes(bilans.length)} min avec le parcours des bilans.`,
+    why: `${sick.length ? `Ce qu'${sick.length > 1 ? "ont" : "a"} écrit ${joinFr(sick.map(c => shownName(world, c.clientId) || "ton élève"))} parle de santé : à lire d'abord. ` : ""}${whoIn(world, bilans)} : environ ${bilansReviewMinutes(bilans.length)} min avec le parcours des bilans.`,
     at: Math.max(...bilans.map(c => c.at)), actions: [{ id: "ouvrir", label: "Ouvrir les bilans", primary: true }, { id: "plus_tard", label: "Plus tard" }],
-    ref: { checkinIds: ids, clientIds: bilans.map(c => c.clientId) },
+    ref: { checkinIds: ids, clientIds: bilans.map(c => c.clientId), ...(sick.length ? { careIds: sick.map(c => c.ref.checkinId) } : {}) },
   };
 }
 
@@ -692,12 +700,22 @@ const HARD_REPLIES = /** @type {[RegExp, string[], string[]?][]} */ ([
   [/poids|balance|stagne|plateau|bouge plus/, ["c'est fréquent à ce stade, et on ne change pas tout pour autant", "la balance bouge par paliers, c'est la tendance sur le mois qui compte"], ["c'est fréquent à ce stade, {adj}", "la balance bouge par paliers, et {adj}"]],
   [/temps|charge|boulot|travail|deplacement/, ["la version express de 20 minutes suffit les jours chargés", "les jours chargés, la séance express de 20 minutes fait très bien l'affaire"]],
   [/repas|week|grignot|faim|sucre/, ["garde un repas plaisir et des protéines aux autres repas, sans culpabiliser", "un repas plus copieux ne fait pas la semaine, vise des protéines aux autres repas"]],
-  [/reveil|sommeil|nuit|dors|fatigue/, ["évite la séance tardive et les écrans le soir, et on en reparle si ça dure", "les soirs de mauvaise nuit, la séance légère suffit, et on en reparle si ça continue"]],
-  [/motivation|envie|moral/, ["vise juste la séance du jour, pas la semaine entière", "pense seulement à la prochaine séance, le reste suivra"]],
+  [/reveil|sommeil|nuit|dors|dormi|fatigue|creve/, ["évite la séance tardive et les écrans le soir, et on en reparle si ça dure", "les soirs de mauvaise nuit, la séance légère suffit, et on en reparle si ça continue"]],
+  [/motiv|envie|moral/, ["vise juste la séance du jour, pas la semaine entière", "pense seulement à la prochaine séance, le reste suivra"]],
   [/courbature/, ["marche un peu le lendemain, ça passe plus vite", "c'est normal en début de cycle, et ça diminue vite avec la régularité"]],
 ]);
 /** Une gêne citée sans qu'aucun exercice n'ait changé pour elle (`sparedIn`) : ne pas dire qu'ils la ménagent (VE-14). */
 const HARD_PAIN = ["garde les mouvements sans douleur, et dis-moi tout de suite si la gêne revient", "on ne force pas dessus, préviens-moi si ça tire encore"];
+/** Une crainte (« j'ai eu peur de faire un malaise ») : rien n'est arrivé, mais elle s'écoute, et on dit quoi faire (ELV-03). */
+const HARD_IF = ["dis-moi si ça t'est déjà arrivé. Si ça t'arrive pendant une séance : arrête-toi, assieds-toi, et appelle le 15 si ça ne passe pas en quelques minutes", "on en parle avant ta prochaine séance. Et si ça t'arrive : arrête l'effort, assieds-toi, et appelle le 15 si ça ne passe pas en quelques minutes"];
+/** Une question sur ce que fait l'effort (« c'est normal d'être essoufflée au cardio ? »). */
+const HARD_EFFORT = ["à l'effort, le souffle est plus court et le cœur bat plus vite, puis ça redescend quand tu te poses. Si un jour ça ne redescend pas en quelques minutes, appelle le 15. On en parle avant ta prochaine séance"];
+/** Une peur sans aucun signe (« peur de mal faire les squats ») : jamais « on ne force pas dessus ». */
+const HARD_FEAR = ["on avance à ton rythme, et on regarde ça ensemble avant ta prochaine séance", "dis-moi ce qui t'inquiète le plus, on adapte la séance avec ça en tête"];
+/** Une vraie peur, pas le stress du travail. */
+const FEARS = /\b(?:peur|trouille|flipp\w*|angoiss\w*|honte|decevoir|pas a la hauteur|pas capable)\b/;
+/** « J'ai eu du mal à me motiver », « mal dormi » : pas une douleur. */
+const NOT_PAIN = /\b(?:du mal a|pas mal|mal (?:faire|dormi\w*|mange\w*|organise\w*|gere\w*|recupere\w*|compris|a l'aise))\b/g;
 /** Difficulté sans mot-clé connu. */
 const HARD_OTHER = ["dis-m'en un peu plus, on trouvera une solution ensemble", "raconte-moi ce qui coince, on cherchera une solution ensemble"];
 /** Sans accents, en minuscules (pour les mots-clés). @param {string} s */
@@ -789,8 +807,9 @@ function bilanDraft(world, c, chk, now) {
     const d = Math.round((m.weightAvg - m.weightPrevAvg) * 10) / 10;
     facts.push(d === 0 ? "poids stable" : `poids ${d > 0 ? "+" : "−"}${num(Math.abs(d), 1)} kg`);
   }
+  const fear = an && an.hard ? newsFirst([an.hard]) : null, scared = !!fear && fear.read.kind === "si";
   const open = !an ? pickW([`${first}, je n'ai pas eu tes réponses cette semaine`, `Pas de réponses cette semaine, ${first}`])
-    : good ? pickW([`Belle semaine, ${first}`, `Bravo ${first}`, `Rien à redire, ${first}`, `Super semaine, ${first}`])
+    : good && !scared ? pickW([`Belle semaine, ${first}`, `Bravo ${first}`, `Rien à redire, ${first}`, `Super semaine, ${first}`])
       : pickW([`Merci pour ton bilan, ${first}`, `Bien reçu, ${first}`, `Merci ${first}`]);
   const win = an && an.win ? an.win : "";
   const qw = win ? quote(win) : "";
@@ -807,23 +826,28 @@ function bilanDraft(world, c, chk, now) {
     const days = daysOf(world, c.id), out = [careWords(care, c, days, todayOf(c, now), Math.abs(wk) % 2 === 1)];
     // La santé mentale : rien d'autre dans ce message. Sinon la semaine, en une phrase, puis ce que le coach a validé.
     if (care.kind !== "alerte" || care.alert.kind !== "idees_noires") {
-      // Aucune séance faite : on n'en parle pas à quelqu'un qui n'allait pas bien.
+      // Aucune séance faite : on n'en parle pas à quelqu'un qui n'allait pas bien. Un signe dit dans ses réponses : ni chiffres, ni
+      // bravo, et jamais « bravo pour « j'ai fini malgré la tête qui tourne » » (ELV-03).
       const said = m.done > 0 ? facts : facts.filter(x => !/séance/.test(x));
-      if (said.length) out.push(`Pour ta semaine : ${joinFr(said)}.`);
-      const talk = hard && !HARD_REPLIES[0][0].test(plain(hard)) ? quote(hard) : "", read = [qw, talk].filter(Boolean);
-      if (read.length) out.push(`J'ai bien lu ${joinFr(read)}${talk ? ", on en parle ensemble" : ""}.`);
+      if (care.kind !== "dit") {
+        if (said.length) out.push(`Pour ta semaine : ${joinFr(said)}.`);
+        const talk = hard && !HARD_REPLIES[0][0].test(plain(hard).replace(NOT_PAIN, " ")) ? quote(hard) : "", read = [qw, talk].filter(Boolean);
+        if (read.length) out.push(`J'ai bien lu ${joinFr(read)}${talk || (win && mustCare(healthRead(win))) ? ", on en parle ensemble" : ""}.`);
+      } else if (saidDark(care.said) || !saidAlarm(care.said)) return out[0]; // idées noires, un proche qui va mal, un deuil : rien d'autre
       // L'avis d'un médecin est attendu : ses séances restent douces, une charge qui change n'a pas encore de sens.
       if (care.kind !== "alerte" || !clearanceWait(c, days)) out.push(sentenceOf(adjusts));
+      if (care.kind === "dit") out.push("Le reste de ta semaine, on le regarde ensemble juste après.");
     }
     return out.filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
   }
-  if (hard) {
-    const ph = plain(hard);
-    const hit = HARD_REPLIES.find(([re]) => re.test(ph));
+  if (fear && scared) s2 = `Tu m'as écrit ${quote(hard)} : ${pickW(fear.read.kind === "si" && fear.read.effort ? HARD_EFFORT : HARD_IF)}.`;
+  else if (hard) {
+    const ph = plain(hard), read = healthRead(hard), afraid = !!read && read.kind === "peur" && FEARS.test(ph);
+    const hit = afraid ? undefined : HARD_REPLIES.find(([re], i) => re.test(i ? ph : ph.replace(NOT_PAIN, " "))); // 0 : une gêne
     // Gêne notée dans la semaine : la zone par son nom (« qui ménagent le genou »).
     const pz = Array.isArray(m.pains) && m.pains.length ? m.pains.reduce((/** @type {any} */ a, /** @type {any} */ b) => (b.score > a.score ? b : a)) : null;
     const spared = pz ? sparedIn(world, c, chk.week, pz.zone) : careZonesOf(c).length > 0;
-    const said = hit ? (adjusts.length && hit[2] ? pickW(hit[2]).replace("{adj}", adj) : pickW(hit === HARD_REPLIES[0] && !spared ? HARD_PAIN : hit[1])) : pickW(HARD_OTHER);
+    const said = hit ? (adjusts.length && hit[2] ? pickW(hit[2]).replace("{adj}", adj) : pickW(hit === HARD_REPLIES[0] && !spared ? HARD_PAIN : hit[1])) : pickW(afraid ? HARD_FEAR : HARD_OTHER);
     const reply = said.replace("la zone", pz ? zoneLe(pz.zone) : "la zone");
     // La citation introduite par l'élève lui-même : correct quel que soit le texte cité.
     s2 = `Tu m'as écrit ${quote(hard)} : ${reply}.`;
@@ -879,10 +903,7 @@ export function draftFor(world, cardLike, now) {
         if (ref.alertKind === "idees_noires") return ref.again ? pick([
           `${first}, je pense à toi. Comment ça va depuis notre dernier échange ? Je peux t'appeler quand tu veux. Et le 3114 répond à toute heure, gratuitement.`,
           `Salut ${first}, je prends de tes nouvelles. Comment tu te sens ces jours-ci ? Dis-moi quand t'appeler. Le 3114 reste là aussi, jour et nuit.`,
-        ]) : pick([
-          `${first}, merci de me l'avoir dit. Je suis là. Est-ce que je peux t'appeler maintenant ? Et à tout moment, le 3114 répond, jour et nuit, gratuitement.`,
-          `${first}, j'ai bien lu ce que tu m'as écrit, et ça compte pour moi. Dis-moi quand je peux t'appeler. Si c'est trop dur en attendant, appelle le 3114 : il répond jour et nuit, gratuitement.`,
-        ]);
+        ]) : pick(darkNews(first));
         const day = todayOf(c, now), when = isKey(ref.date) && ref.date !== day ? ` ${dayWord(ref.date, day)}` : "";
         if (ref.still && ref.better) return pick([
           `Bonne nouvelle, ${first} : je lis que ça va mieux. As-tu pu parler à un médecin ? On attend son avis avant les séances normales. Si ça revient, appelle le 15 tout de suite.`,
@@ -892,9 +913,11 @@ export function draftFor(world, cardLike, now) {
           `${first}, j'ai vu que tu ne vas pas encore bien. As-tu pu parler à un médecin ? Si ça empire, appelle le 15 tout de suite. Quand est-ce que je peux t'appeler ?`,
           `Bonjour ${first}, tu me dis que ça ne va pas encore. Repose-toi, et vois un médecin aujourd'hui si tu peux. Si ça empire, c'est le 15, sans attendre. Je peux t'appeler quand ?`,
         ]);
+        // Le bouton rouge a trois signes (ELV-10) : tant que personne n'a dit lequel, on le demande.
+        const which = ref.alertKind !== "signe" ? "" : ref.ask ? " C'était lequel des trois ?" : " Raconte-moi ce que tu as ressenti.";
         return pick([
-          `${endDot(`${first}, j'ai bien vu que tu as signalé ${alertWhat(ref.alertKind)}${when}`)} Comment tu te sens maintenant ? Si ça revient, appelle le 15 tout de suite. Avant de reprendre, demande l'avis d'un médecin. Quand est-ce que je peux t'appeler ?`,
-          `${endDot(`Bonjour ${first}, je prends de tes nouvelles : tu as signalé ${alertWhat(ref.alertKind)}${when}`)} Ça va mieux ? Si ça recommence, c'est le 15, sans attendre. Vois un médecin avant ta prochaine séance, et dis-moi quand t'appeler.`,
+          `${endDot(`${first}, j'ai bien vu que tu as signalé ${alertWhat(ref.alertKind)}${when}`)} Comment tu te sens maintenant ?${which} Si ça revient, appelle le 15 tout de suite. Avant de reprendre, demande l'avis d'un médecin. Quand est-ce que je peux t'appeler ?`,
+          `${endDot(`Bonjour ${first}, je prends de tes nouvelles : tu as signalé ${alertWhat(ref.alertKind)}${when}`)} Ça va mieux ?${which} Si ça recommence, c'est le 15, sans attendre. Vois un médecin avant ta prochaine séance, et dis-moi quand t'appeler.`,
         ]);
       }
       if (ref.kind === "feu_vert") return pick([
@@ -902,6 +925,9 @@ export function draftFor(world, cardLike, now) {
         `Salut ${first}, je fais le point : as-tu l'avis de ton médecin ? Dès que tu l'as, dis-le-moi, et on reprend les séances normales.`,
       ]);
       const z = ref.zone ? zoneLe(ref.zone) : "la zone";
+      // Sa note parle aussi d'un signe : des nouvelles d'abord, le genou ensuite (ELV-02).
+      const unwell = ref.care ? newsFirst([ref.note]) : null;
+      if (unwell) return `${pick(newsReplies(unwell.read, first))}${saidDark(unwell) || !ref.zone || ref.zone === "tete" ? "" : ` Et pour ${z}, rien qui fait mal d'ici là.`}`;
       const sub = Array.isArray(ref.subs) && ref.subs.find((/** @type {any} */ s) => s.to);
       const subTxt = sub ? ` L'exercice de remplacement (${low(exName(sub.to))}) ménage ${z}.` : "";
       if (ref.kind === "douleur_longue" || (ref.long && !ref.severe && !ref.over)) {
@@ -927,6 +953,14 @@ export function draftFor(world, cardLike, now) {
       // Tous les messages en attente (pas seulement l'extrait) : une douleur écrite au 3e message sur 10 compte.
       const t = plain(String(ref.allText || ref.excerpt || ""));
       const many = Array.isArray(ref.messageIds) && ref.messageIds.length > 1;
+      // Un signe, une crainte pour sa santé, quelqu'un qui va mal : des nouvelles d'abord, et rien d'autre (ELV-02). Lus en
+      // entier dans le fil, message par message, avec la même lecture que chez l'élève.
+      const ids = new Set(arr(ref.messageIds)), sent = arr(world.messages).filter(m => m && ids.has(m.id) && typeof m.text === "string").map(m => String(m.text));
+      const words = sent.length ? sent : String(ref.allText || ref.excerpt || "").split(" / "), said = newsFirst(words), worst = said || worstOf(words);
+      if (said) {
+        const rest = !saidDark(said) && words.some(x => x.trim() && x !== said.text && !isAck(x) && !mustCare(healthRead(x)));
+        return `${pick(newsReplies(said.read, first))}${rest ? " J'ai bien lu le reste, on en parle juste après." : ""}`;
+      }
       const waits = /attend\w* (?:ta|votre) reponse|avant de commencer/.test(t);
       const food = /manger|repas|calorie|prot|faim|regime/.test(t);
       // Séance décalée à un jour précis (testé avant les repas : « je décale à dimanche, et pour les repas ? ») :
@@ -941,7 +975,8 @@ export function draftFor(world, cardLike, now) {
         ]).replace(" Bonne fête !", /mariage|anniv|fete|soiree/.test(t) ? " Bonne fête !" : "");
       }
       let hint = "";
-      const hurt = /(?<!pas )\bmal\b|douleur|genou|\bdos\b|epaule|cheville|bless/.test(t);
+      const afraid = !!worst && worst.read.kind === "peur" && FEARS.test(t);
+      const hurt = (!!worst && worst.read.kind === "gene") || (!afraid && /(?<!pas )\bmal\b|douleur|genou|\bdos\b|epaule|cheville|bless/.test(t.replace(NOT_PAIN, " ")));
       if (hurt) {
         // Une gêne : jamais « on en reparle à ta prochaine séance » ; une réponse claire, tout de suite.
         const go = waits ? " Pour ta séance, fais seulement les mouvements sans douleur, et arrête si ça tire." : "";
@@ -950,6 +985,9 @@ export function draftFor(world, cardLike, now) {
           `Merci de me l'avoir dit, ${first}. Pour la gêne : rien qui fait mal, on adapte.${go} Dis-moi comment ça évolue.`,
         ]);
       }
+      // Une peur sans aucun signe (« j'ai peur de mal faire ») : l'écouter, pas « Bonne question ». Le stress du travail et les
+      // questions de jours ont leurs réponses plus bas.
+      if (afraid && !/decal|deplac|repouss|report|horaire/.test(t)) return pick(fearNews(first));
       if (/rempla|machine|exercice|materiel|salle/.test(t)) hint = " Tu peux prendre l'alternative prévue dans ta séance, elle travaille les mêmes muscles.";
       else if (/seance|decal|deplac|demain|semaine/.test(t)) hint = " Pour l'organisation, fais au mieux avec ta semaine : l'app décale la séance si besoin.";
       else if (food) hint = " Côté repas, garde une source de protéines à chaque repas, c'est le plus important.";

@@ -19,6 +19,7 @@ import { Sheet } from "../../ui/sheet.js";
 import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
 import { VoiceRecorder, VoicePlayer, canRecord } from "./client-voice.js";
+import { healthRead } from "../../ai/health-read.js";
 import { useCopilot, brouillonCtx, dangerIn, templateOr, copilotOn, readyCopilot, COACH_DANGER_NOTE, alertAside, asideNote } from "./queue-ai.js";
 import { actionToast, intentOf, deNom, endDot } from "./queue-logic.js";
 import { loadDraft, saveDraft, clearDraft, replyKey } from "./queue-drafts.js";
@@ -35,21 +36,23 @@ import { loadDraft, saveDraft, clearDraft, replyKey } from "./queue-drafts.js";
  *   card?: Card|null, aiAllowed?: boolean, sendLabel?: string, onSend: (p: ReplyPayload) => boolean,
  *   extraFacts?: string[], placeholder?: string, rows?: number, voice?: boolean, label?: string, submit?: () => void,
  *   hideDangerNote?: boolean, templateFacts?: string[], variant?: number, auto?: boolean, follow?: boolean, ctxKey?: string,
- *   draftKey?: string }} o
+ *   draftKey?: string, news?: boolean }} o
  * `submit` remplace l'envoi du raccourci ⌘/Ctrl+Entrée (bilans : « Valider et suivant »). `hideDangerNote` : l'écran
  * affiche déjà l'avertissement de signal grave plus haut (pas de doublon). `templateFacts` et `variant` : faits et
  * tournure du modèle local quand le copilote ne répond pas. `auto` : le copilote part seul (bilans, seulement si le
  * coach l'a demandé dans Moi), repli sur `draft` (modèle du moteur). `follow` : le brouillon suit le contexte (bilans).
  * `ctxKey` : ce qui change le contexte en cours de route (décisions validées d'un bilan) ; tant que le coach n'a rien
  * tapé, le brouillon se réécrit avec : le modèle, ou le copilote s'il part seul ou si le coach l'a déjà demandé. `draftKey` : où garder ce que le coach tape (par défaut, le
- * brouillon de l'élève, partagé par la file et le fil de sa fiche).
+ * brouillon de l'élève, partagé par la file et le fil de sa fiche). `news` : `draft` prend des nouvelles après un signe (sinon lu
+ * sur la carte, `takesNews`) : le modèle reste proposé, même devant un signe grave, et le copilote n'écrit pas (ELV-02).
  */
 export function useReply(o) {
   const ctx = useMemo(() => brouillonCtx(o.w, o.clientId, o.now, o.card || null, o.extraFacts), [o.clientId, o.card && o.card.id, o.ctxKey || ""]);
   // Message grave porté par la carte Sécurité, hors de la question à laquelle le coach répond (N-08) : on dit où il est.
   const aside = useMemo(() => alertAside(o.w, o.clientId, o.now, o.card || null), [o.clientId, o.card && o.card.id, o.ctxKey || ""]);
   const alarm = useMemo(() => !!dangerIn("brouillon", { intent: o.intent, ctx }), [ctx]);
-  const aiOn = FLAGS.ai && o.aiAllowed !== false && !alarm;
+  const news = !!o.news || takesNews(o.card);
+  const aiOn = FLAGS.ai && o.aiAllowed !== false && !alarm && !news;
   const auto = !!o.auto && aiOn;
   const input = { intent: o.intent, ctx };
   const key = o.draftKey || replyKey(o.clientId);
@@ -62,7 +65,7 @@ export function useReply(o) {
     if (kept) return { text: kept.text, origin: /** @type {Origin} */ ("brouillon"), ai: "", own: kept.own || "", at: kept.at };
     const ready = auto ? readyCopilot("brouillon", input) : "";
     const waits = auto && !ready && copilotOn();
-    if (alarm) return { text: "", origin: /** @type {Origin} */ ("libre"), ai: "", own: "", at: 0 };
+    if (alarm && !news) return { text: "", origin: /** @type {Origin} */ ("libre"), ai: "", own: "", at: 0 };
     if (ready) return { text: ready, origin: /** @type {Origin} */ ("ia"), ai: ready, own: "", at: 0 };
     if (waits || !o.draft) return { text: "", origin: /** @type {Origin} */ ("libre"), ai: "", own: "", at: 0 };
     return { text: o.draft, origin: /** @type {Origin} */ ("modele"), ai: "", own: "", at: 0 };
@@ -92,7 +95,7 @@ export function useReply(o) {
   // Le copilote ne repart que s'il part seul (réglage du coach) ou si le coach l'a déjà demandé pour ce bilan ; sinon
   // le modèle du moteur suit les mêmes changements.
   useEffect(() => {
-    if (!(o.follow || o.auto) || alarm || touched.current) return;
+    if (!(o.follow || o.auto) || (alarm && !news) || touched.current) return;
     const ready = auto ? readyCopilot("brouillon", input) : "";
     if (ready) { cop.cancel(); setText(ready); setOrigin("ia"); setAiText(ready); return; }
     const again = aiOn && asked.current === "user" && origin === "ia";
@@ -238,6 +241,9 @@ export function undoSend(w, token, clientId, p) {
  */
 export const aiForCard = card => card.type !== "activite" && card.type !== "securite" && !(card.ref && card.ref.care);
 
+/** Le modèle de cette carte prend-il des nouvelles de l'élève (signe grave signalé, ou écrit : `ref.care`) ? @param {Card|null|undefined} card */
+export const takesNews = card => !!card && !!card.ref && ((card.type === "securite" && card.ref.kind === "alerte") || !!card.ref.care);
+
 /** Titre de la feuille selon l'action. @param {string} actionId @param {string} first */
 const sheetTitle = (actionId, first) => (actionId === "relancer" ? `Relancer ${first}` : actionId === "feliciter" ? `Féliciter ${first}` : `Répondre à ${first}`);
 
@@ -264,8 +270,9 @@ export const sentToast = (w, card, actionId, first, p) => (studentAway(w, client
   ? keptHere(first, !!p.blobId)
   : p.blobId ? endDot(`Note vocale de ${fmtClock(p.sec || 0)} envoyée à ${first}`) : actionToast(card, actionId, first));
 
-/** Message qui parle d'une gêne, d'une inquiétude ou d'une attente (« j'attends ta réponse ») : lu en premier. @param {unknown} text */
+/** Message qui parle de santé (la même lecture que chez l'élève), d'une inquiétude ou d'une attente (« j'attends ta réponse ») : lu en premier. @param {unknown} text */
 export function isWorry(text) {
+  if (healthRead(text)) return true;
   const t = String(text || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   return /(?<!pas )\bmal\b|douleur|bless|genou|\bdos\b|epaule|cheville|peur|inquiet|angoiss|attend\w* (?:ta|votre) reponse|avant de commencer/.test(t);
 }

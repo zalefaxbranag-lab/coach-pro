@@ -66,7 +66,7 @@ export function reachText(coach, first, text = "") {
  * s'écrivent pas pour l'élève : « J'ai besoin de te parler », l'élève dit le reste s'il le veut.
  * @param {string} kind @param {string} coach @param {string} [first] */
 export function alertReachText(kind, coach, first) {
-  const what = { coeur: "une douleur à la poitrine", malaise: "un malaise", respiration: "du mal à respirer", autre: "un signe qui m'inquiète" };
+  const what = { coeur: "une douleur à la poitrine", rythme: "des battements de cœur inhabituels", malaise: "un malaise", respiration: "du mal à respirer", autre: "un signe qui m'inquiète" };
   const k = /** @type {Record<string, string>} */ (what)[kind];
   return k ? `${greet(coach, first)} J'ai eu ${k}. Peux-tu m'appeler ?` : `${greet(coach, first)} J'ai besoin de te parler. Peux-tu m'appeler ?`;
 }

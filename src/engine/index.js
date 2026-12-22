@@ -24,6 +24,8 @@ export { formGiven, formDone, painAnswered, painToFollow, recoveryToFollow, PAIN
 // Plusieurs douleurs le même jour, une par zone (VE-04), et celles qui attendent des nouvelles (VE-01).
 export { weekAlerts, checkinCare, careNotice, careWords } from "./health-week.js";
 export { careNow, checkinCareNow } from "./care-now.js";
+// Ce que l'élève a écrit de sa santé (fil, mot de séance, bilan) : lu comme chez lui, pour les réponses toutes prêtes (ELV-02, ELV-03).
+export { newsFirst, newsReplies, saidAlarm, sessionWords, painWords, noCheer } from "./said.js";
 export { excusedBy } from "./excused.js";
 export { painListOf, painOn, painSaid, painsToFollow, strongPending, STRONG_DAYS, painAdvice, painsAu, zoneTon, zonesTon, askedText, severeText, lightSpares } from "./readiness.js";
 export { withPains, isSignal, alertToFollow } from "./hurt.js";
@@ -39,7 +41,7 @@ export { careOf, careForCoach, pregnancyCare, saysPregnant, noteSaid, clearSaid 
 export { stillTrue, pruneProposals } from "./proposals.js";
 export { coachCheckin, sharedMetrics } from "./checkin.js";
 export { nutritionFor, coachNutrition, baseTargets, nutritionModeOf, coachTargetsOf, targetFor, careLine, weekIntake, NUTRITION_MODES, mealCheck, mealEmpty, mealMoment, MEAL_MOMENTS } from "./nutrition.js";
-export { alertsOf, activeAlertsOf, withdrawable, pressedByMistake, alertWhat, physicalAlertsOf, clearanceWait, ALERT_LABELS, ALERT_KINDS } from "./alerts.js";
+export { alertsOf, activeAlertsOf, withdrawable, pressedByMistake, nameable, unnamed, alertWhat, physicalAlertsOf, clearanceWait, ALERT_LABELS, ALERT_KINDS } from "./alerts.js";
 export { weeklyCheckin, currentCheckin, dueOf, checkinId, checkinOpen, autoSummary, recordsLine, deloadTitle, decisionTitle } from "./checkin.js";
 export { queue, board, allClear, draftFor, decisionSentence, MAX_CARDS, forfaitSoon, FORFAIT_SOON_LEFT, FORFAIT_SOON_DAYS, proposalExpired } from "./queue.js";
 export { REMIND_DAYS } from "./follow.js";
@@ -72,7 +74,7 @@ export {
   markPaid, addPayment, setBilling, renewForfait, syncBilling, DUE_CATCHUP, addNote, removeNote, setClientStatus, updateClient, addClient, logSessionForClient,
   setCoachRules, setCoach, syncWorld, tick, resolveCard, COMMANDS, run, canStartSession, canFinishSession, propagationPreview, templateOf,
   prepareCheckin, inviteCode, clearCycleDays, unreact, logFreeSet, removeFreeSet,
-  reportAlert, withdrawAlert, clearHealth, unclearHealth, clearanceEventText, talkHealth, talkEventText, stoppedToday, leaveCoach, rejoinCoach, soloWorldFrom, broadcast, startNextProgram, cancelNextProgram, startNextProgramNow, backToProgram,
+  reportAlert, withdrawAlert, nameAlert, clearHealth, unclearHealth, clearanceEventText, talkHealth, talkEventText, stoppedToday, leaveCoach, rejoinCoach, soloWorldFrom, broadcast, startNextProgram, cancelNextProgram, startNextProgramNow, backToProgram,
   moveSession, unmoveSession, moveOptions, moveBack, MOVE_DAYS, setMax, removeSession, fixSession,
 } from "./commands.js";
 // Élève dont l'app vit sur un autre téléphone (V1, sans synchronisation) : rien n'y part d'ici, rien n'en arrive.

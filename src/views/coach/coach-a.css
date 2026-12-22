@@ -692,3 +692,7 @@
 /* « Revenir à « Full body débutant » (semaine 6) » : le nom du programme se lit en entier, sur deux lignes s'il le faut. */
 .btn.ca-back { max-width: 100%; padding: 8px 12px; white-space: normal; text-align: left; line-height: 1.25; }
 /* /lot v7-fiche */
+
+/* lot v7-mots */
+/* « Julie parle de sa santé : à lire d'abord », sous « 6 bilans à valider » (ELV-03). */
+.ca-bilans-care { display: block; overflow: hidden; text-overflow: ellipsis; font-size: 13.5px; font-weight: 600; color: var(--danger); }

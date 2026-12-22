@@ -743,18 +743,25 @@ export function bilanLateDays(w, chk, now) {
 /** @param {import("../../lib/types.js").World} w @param {Checkin} chk @param {number} now */
 export const isOldBilan = (w, chk, now) => bilanLateDays(w, chk, now) > 7;
 
+/** Les bilans dont une réponse parle de santé (ELV-03), d'après leurs cartes, seules ou groupées. @param {Card[]} cards @returns {Set<string>} */
+export const careBilans = cards => new Set((Array.isArray(cards) ? cards : []).flatMap(c => (c.type === "bilan" && c.ref ? c.ref.careIds || (c.ref.care ? [c.ref.checkinId] : []) : [])));
+/** Sous « 6 bilans à valider » : qui parle de santé, à lire d'abord. @param {string[]} names */
+export const careLine = names => (names.length ? `${names.length > 1 ? `${names.length} parlent de leur santé` : `${names[0]} parle de sa santé`} : à lire d'abord` : "");
+
 /**
- * Ordre du parcours des bilans : d'abord les élèves avec une carte de sécurité, puis en décrochage, puis l'ordre du
- * moteur. `firstId` (lien direct) passe devant.
+ * Ordre du parcours des bilans : d'abord les élèves avec une carte de sécurité, puis les bilans dont une réponse parle de santé
+ * (`ref.care`, ELV-03), puis en décrochage, puis l'ordre du moteur. `firstId` (lien direct) passe devant.
  * @param {Checkin[]} pending @param {Card[]} cards @param {string|null} [firstId] @returns {string[]}
  */
 export function checkinOrder(pending, cards, firstId) {
   const list = Array.isArray(pending) ? pending : [];
-  const rank = (/** @type {string} */ clientId) => {
-    const types = (Array.isArray(cards) ? cards : []).filter(c => c.clientId === clientId).map(c => c.type);
-    return types.includes("securite") ? 0 : types.includes("decrochage") ? 1 : 2;
+  const all = Array.isArray(cards) ? cards : [];
+  const care = careBilans(all);
+  const rank = (/** @type {Checkin} */ chk) => {
+    const types = all.filter(c => c.clientId === chk.clientId).map(c => c.type);
+    return types.includes("securite") ? 0 : care.has(chk.id) ? 1 : types.includes("decrochage") ? 2 : 3;
   };
-  const ids = list.map((c, i) => ({ id: c.id, r: c.id === firstId ? -1 : rank(c.clientId), i }))
+  const ids = list.map((c, i) => ({ id: c.id, r: c.id === firstId ? -1 : rank(c), i }))
     .sort((a, b) => a.r - b.r || a.i - b.i)
     .map(x => x.id);
   return ids;

@@ -29,6 +29,7 @@ import { arr } from "./ops.js";
 import { followOf, gesturesOf, gestureWords } from "./follow.js";
 import { activeAlerts, alertCardId, alertUnseen } from "./subjects.js";
 import { severeDays, severeUnseen } from "./pains.js";
+import { wroteUnwell } from "./said.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -41,8 +42,8 @@ import { severeDays, severeUnseen } from "./pains.js";
  * `quiet` : plus rien de noté depuis `days` jours (`from`) ; sinon l'élève donne des nouvelles, mais ne s'entraîne plus.
  * `missed` : séances prévues et pas faites (jours, dans l'ordre) ; `waiting` : celles d'entre elles que la fiche dit
  * « Avant la 1re séance » (son programme n'a pas encore commencé) ; `noSession` : jours sans séance. `last` : dernière
- * saisie ou dernier message. `care` : un signe grave ou une douleur forte depuis sa dernière séance (on prend des
- * nouvelles, on ne relance pas). `resumed` : compté depuis la reprise ; `moved` : depuis « le passage à distance », sinon "".
+ * saisie ou dernier message. `care` : un signe grave ou une douleur forte depuis sa dernière séance, signalés ou écrits (« la
+ * tête qui tourne », said.js) : on prend des nouvelles, on ne relance pas. `resumed` : compté depuis la reprise ; `moved` : depuis « le passage à distance », sinon "".
  * @typedef {{ id:string, quiet:boolean, days:number, from:string, resumed:boolean, moved:string, last:number|null, lastDay:string|null,
  *   missed:string[], waiting:string[], noSession:number, free:number, care:boolean, at:number, follow:Follow }} Silence
  */
@@ -221,7 +222,7 @@ export function silenceOf(world, c, now) {
   const legacy = lastDay && lastDay !== anchor && world.cards ? gesturesOf(world.cards[`c-dec-${c.id}-${lastDay}`], "relancer") : [];
   return {
     id, quiet, days: silent, from, resumed, moved, last, lastDay, missed: list, waiting, noSession: gap(anchor, today), free,
-    care: activeAlerts(days).some(x => x.date >= anchor) || severeDays(days).some(d => d >= anchor),
+    care: activeAlerts(days).some(x => x.date >= anchor) || severeDays(days).some(d => d >= anchor) || wroteUnwell(world, c, anchor, now),
     at: quiet ? last || at(from, 20, 0, tz) : at(list.length ? list[list.length - 1] : anchor, 20, 0, tz),
     follow: followOf(world, id, { legacy: "relancer", others: [...legacy, ...reachedOut(world, c, anchor, now)], contacts: safetyContacts(world, c, anchor) }),
   };

@@ -7,12 +7,14 @@
 import { alertsToSee, activeAlerts } from "./subjects.js";
 import { painsOf, painOver } from "./pains.js";
 import { checkinCare } from "./health-week.js";
+import { saidAlarm, saidDark } from "./said.js";
 import { clientOf, daysOf, todayOf, gap, isNum } from "./util.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Client} Client */
 /** @typedef {import("../lib/types.js").Alert} Alert */
 /** @typedef {import("./health-week.js").CheckinCare} CheckinCare */
+/** Un signe signalé ou une douleur notée ; ce que l'élève a écrit se lit avec son bilan ou son message. @typedef {Exclude<CheckinCare, { kind: "dit" }>} CareNow */
 
 /** Jours où un signe grave, même déjà vu par le coach, passe encore avant les félicitations. */
 const RECENT_DAYS = 7;
@@ -20,7 +22,7 @@ const RECENT_DAYS = 7;
 /**
  * @param {World} world @param {Client} c @param {number} now
  * @param {import("./pains.js").PainSubject[]} [pains] déjà lues (`painsOf`), pour ne pas les relire
- * @returns {CheckinCare|null} null : rien n'attend
+ * @returns {CareNow|null} null : rien n'attend
  */
 export function careNow(world, c, now, pains = painsOf(world, c, now)) {
   const today = todayOf(c, now), cleared = c.health && c.health.cleared && isNum(c.health.cleared.at) ? c.health.cleared.at : -Infinity;
@@ -33,15 +35,18 @@ export function careNow(world, c, now, pains = painsOf(world, c, now)) {
   return p ? { kind: "douleur", pain: { zone: p.zone, score: p.note.score, date: p.note.date, ...(p.note.note ? { note: p.note.note } : {}) } } : null;
 }
 
+/** Du plus sérieux au moins : des idées noires écrites, un signe signalé, un signe dit dans ses réponses, une douleur forte, un proche qui va mal. @param {CheckinCare} x */
+const rankOf = x => (x.kind === "dit" ? (saidDark(x.said) ? 0 : saidAlarm(x.said) ? 2 : 4) : x.kind === "alerte" ? 1 : 3);
+
 /**
- * Ce qui passe avant le reste dans la réponse à ce bilan : la semaine du bilan (`checkinCare`), ou ce qui est arrivé depuis,
- * jusqu'à maintenant. Le plus récent des deux ; un signe grave passe toujours avant une douleur.
+ * Ce qui passe avant le reste dans la réponse à ce bilan : la semaine du bilan et ses réponses (`checkinCare`), ou ce qui est arrivé
+ * depuis, jusqu'à maintenant. Le plus sérieux des deux (`rankOf`), puis le plus récent.
  * @param {World} world @param {{ clientId:string, alerts?:any[], metrics?:any }} chk @param {number} now @returns {CheckinCare|null}
  */
 export function checkinCareNow(world, chk, now) {
   const c = clientOf(world, chk.clientId), own = checkinCare(chk), cur = c ? careNow(world, c, now) : null;
   if (!own || !cur) return own || cur;
-  if (own.kind !== cur.kind) return own.kind === "alerte" ? own : cur;
-  const day = (/** @type {CheckinCare} */ x) => (x.kind === "alerte" ? x.alert.date : x.pain.date);
+  if (rankOf(own) !== rankOf(cur)) return rankOf(own) < rankOf(cur) ? own : cur;
+  const day = (/** @type {CheckinCare} */ x) => (x.kind === "alerte" ? x.alert.date : x.kind === "douleur" ? x.pain.date : "");
   return day(own) >= day(cur) ? own : cur;
 }

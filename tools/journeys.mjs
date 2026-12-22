@@ -2885,7 +2885,7 @@ J("E09", "élève", "Dictée sans IA (relais coupé) : analyse sur le téléphon
 });
 
 J("E10", "élève", "Assistant (IA simulée) : « la tête qui tourne » → consignes de sécurité et prévenir Samuel ; « 25 minutes » → transmettre", { needsAI: true }, async t => {
-  t.aiMock({ question: (input, n) => (n === 1 ? "question_1" : "question_2") });
+  t.aiMock({ question: () => "question_2" }); // la question 1 parle d'un signe : consigne fixe, jamais l'IA (ELV-02)
   await t.step("démo au nom de Samuel, app de Julie → fil → « L'assistant de Samuel »", async () => {
     await t.enterCoach("Samuel");
     await t.pickStudent("Julie");
@@ -2896,9 +2896,8 @@ J("E10", "élève", "Assistant (IA simulée) : « la tête qui tourne » → con
   await t.step("question 1 : « J'ai la tête qui tourne après les squats » → arrêter, appeler le 15 si besoin", async () => {
     await t.fill(/^Question pour l'assistant/i, "J'ai la tête qui tourne après les squats, je continue ?");
     await t.tap(/^Envoyer la question$/);
-    await t.see(/Arrête l'effort tout de suite/, { timeout: 12000 });
+    await t.see(/Arrête l'effort maintenant/, { timeout: 12000 });
     await t.see(/appelle le 15/);
-    await t.see(/Rédigé par l'IA/);
     const name = await t.page.getByRole("textbox", { name: /^Question pour l'assistant/i }).first().getAttribute("aria-label");
     if (name && /de [a-zé]/.test(name)) t.note(`Champ de l'assistant étiqueté « ${name} » : prénom du coach en minuscule pour les lecteurs d'écran (src/views/student/assistant.js).`);
   });
@@ -2917,7 +2916,7 @@ J("E10", "élève", "Assistant (IA simulée) : « la tête qui tourne » → con
     await t.toast(/Transmis à Samuel/);
     const m = await t.world(w => w.messages.filter(x => x.clientId === w.me.clientId && /25 minutes/.test(JSON.stringify(x))).length);
     ok(m >= 1, "la question transmise n'est pas dans le fil");
-    ok(t.aiCalls.filter(c => c.fn === "question").length === 2, `appels à l'IA : ${t.aiCalls.map(c => c.fn).join(", ")}`);
+    ok(t.aiCalls.filter(c => c.fn === "question").length === 1, `appels à l'IA : ${t.aiCalls.map(c => c.fn).join(", ")}`);
   });
   await t.step("enregistré : l'historique de l'assistant reste après rechargement", async () => {
     await t.reload();
@@ -3286,12 +3285,12 @@ J("E17", "élève", "Rouvrir son lien d'invitation plus tard : retrouve son app,
   });
 });
 
-J("E18", "élève", "Fausse alerte écrite (« j'ai peur de faire un malaise ») : alerte au premier envoi, puis « Ce n'était pas un signe chez moi » → séance de retour, Léa voit le retrait", {}, async t => {
+J("E18", "élève", "Fausse alerte écrite (« j'ai fait un malaise rien qu'en lisant le programme ») : alerte au premier envoi, puis « Ce n'était pas un signe chez moi » → séance de retour, Léa voit le retrait", {}, async t => {
   t.aiOff();
   await t.enterStudent();
-  await t.step("fil : « J'ai peur de faire un malaise ce soir » → parti, écran « Prends ça au sérieux »", async () => {
+  await t.step("fil : « J'ai fait un malaise rien qu'en lisant le programme » → parti, écran « Prends ça au sérieux »", async () => {
     await t.tap(/^Léa(?:\W|$)/);
-    await t.fill(/^Message à Léa/, "J'ai peur de faire un malaise pendant la séance de ce soir, c'est normal ?");
+    await t.fill(/^Message à Léa/, "J'ai fait un malaise rien qu'en lisant le programme de ce soir, c'est normal ?");
     await t.tap(/^Envoyer à Léa$/);
     const stop = t.page.locator(".stop[role=alertdialog]");
     await stop.waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("pas d'écran pour « malaise »"); });
@@ -3326,7 +3325,7 @@ J("E18", "élève", "Fausse alerte écrite (« j'ai peur de faire un malaise »)
     await t.openClient("Julie");
     await t.ficheTab("Fil");
     await t.see(/Alerte retirée par Julie/);
-    await t.see(/peur de faire un malaise/);
+    await t.see(/un malaise rien qu'en lisant/);
   });
 });
 

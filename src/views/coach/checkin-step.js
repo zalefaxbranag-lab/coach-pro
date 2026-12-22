@@ -216,8 +216,9 @@ export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, foc
   const blocked = useMemo(() => !!detectDangerIn([answers && answers.win, answers && answers.hard].filter(s => typeof s === "string")), [answers]);
   const decisions = checkinDecisions(w, chk);
   const today = todayOf(client, now);
-  // Signe grave ou douleur forte dans la semaine, ou depuis (VC-05) : dit en premier, et ni résumé ni brouillon du copilote (RE-07).
-  const care = useMemo(() => { const x = blocked ? null : checkinCareNow(w, chk, now); return x && careNotice(x, client, daysOf(w, client.id), today); }, [chk, blocked, client, today, w.days, w.cards]);
+  // Signe grave ou douleur forte dans la semaine, ou depuis (VC-05), ou signe dit dans ses réponses : en premier, et ni résumé ni brouillon
+  // du copilote (RE-07, ELV-03). La réponse prête prend des nouvelles (`careWords`) : elle reste, même devant un signe grave.
+  const care = useMemo(() => { const x = checkinCareNow(w, chk, now); return x && careNotice(x, client, daysOf(w, client.id), today); }, [chk, client, today, w.days, w.cards]);
   const open = decisions.filter(d => d.status === "proposee" && !proposalExpired(d, today)).length;
   // Décisions validées à cet instant : le brouillon (copilote ou modèle) se réécrit avec, tant que rien n'est tapé. Le
   // modèle du moteur les dit lui-même dans sa 3e phrase (`E.decisionSentence`).
@@ -245,7 +246,7 @@ export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, foc
   const r = useReply({
     w, clientId: client.id, now, intent: "bilan", draft, card, aiAllowed: !care, sendLabel: "Valider et envoyer",
     onSend: validate, placeholder: `Ta réponse à ${first}…`, rows: 4, voice: true,
-    label: `Ta réponse à ${first}`, submit: () => validateNow(), hideDangerNote: blocked, auto, follow: true, ctxKey: decKey, draftKey: bilanKey(chk.id),
+    label: `Ta réponse à ${first}`, submit: () => validateNow(), hideDangerNote: blocked, auto, follow: true, ctxKey: decKey, draftKey: bilanKey(chk.id), news: !!care,
   });
   // Réponse à la question (même modèle que la carte « Question », brouillon de l'élève repris s'il y en a un).
   const qr = useReply({
@@ -396,8 +397,8 @@ export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, foc
           ${flag && html`<span class="ca-ck-flag-s"><${Status} tone=${flag.tone} icon=${flag.icon} label=${flag.label} /></span>`}
           <${IconButton} icon="user" label=${`Ouvrir la fiche ${deNom(first)}`} onClick=${onOpenClient} />
         </header>
-        ${blocked && html`<div class="ca-mt12"><${Notice} tone="danger" icon="shield-alert" title="Signe grave dans ses réponses">${COACH_DANGER_NOTE}<//></div>`}
-        ${care && html`<div class="ca-mt12"><${Notice} tone="danger" icon="shield-alert" title=${care.title}>${care.text}<//></div>`}
+        ${blocked && !care && html`<div class="ca-mt12"><${Notice} tone="danger" icon="shield-alert" title="Signe grave dans ses réponses">${COACH_DANGER_NOTE}<//></div>`}
+        ${care && html`<div class="ca-mt12"><${Notice} tone=${care.tone || "danger"} icon=${care.tone === "info" ? "heart" : "shield-alert"} title=${care.title}>${care.text}<//></div>`}
         ${old && html`<div class="ca-mt12"><${Notice} tone="warn" icon="clock" title=${late ? `En retard : semaine du ${fmtDM(chk.week)}` : `Bilan d'il y a ${weeksAgo} semaines`}
           action=${html`<${Button} kind="secondary" icon="inbox" onClick=${() => { if (!(holding && holding())) onArchive(); }}>Archiver sans réponse<//>`}>
           ${`${late ? "" : `Ce bilan porte sur la semaine du ${weekTxt}.`}${ago}${open ? " Vérifie ses propositions avant d'approuver : elles datent de ce bilan." : ""}`.trim()}

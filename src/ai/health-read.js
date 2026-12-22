@@ -1,0 +1,220 @@
+// @ts-check
+/**
+ * Ce qu'un texte libre dit de la santé : UNE lecture (`healthRead`) et UNE conduite fixe (`careSaid`), pour tous les endroits où
+ * l'élève écrit ou dicte (fil, dictée, assistant, fin de séance, bilan, notes de douleur, message tout prêt, repas) et pour les
+ * réponses toutes prêtes du coach (NE-08, VE-14, ELV-02, ELV-03). Aucun écran ne lit les mots de son côté.
+ * - les signes (cœur, poitrine, souffle, malaise, tête qui tourne, vomissements, connaissance), de qui l'on parle et quand :
+ *   src/ai/safety.js (`readSigns`), la même lecture que le relais ;
+ * - les gênes, les douleurs d'une zone et les peurs : ici ;
+ * - la conduite : des textes fixes, jamais écrits par l'IA.
+ * Léger et pur : ni catalogue d'exercices, ni réseau, ni monde.
+ */
+import { readSigns, normalize, IDIOMS, CONTEXT } from "./safety.js";
+import { negated, ZONE_WORDS } from "./pains.js";
+
+/** @typedef {import("./safety.js").DangerKind} DangerKind */
+/**
+ * @typedef {{ kind: 'danger', danger: DangerKind, past?: true, before?: true }
+ *   |{ kind: 'alerte', malaise: boolean, of?: DangerKind, past?: true, before?: true }
+ *   |{ kind: 'si', danger: DangerKind, effort?: true }|{ kind: 'gene', zone: string|null }
+ *   |{ kind: 'proche', danger: DangerKind, grief?: true }|{ kind: 'peur' }} HealthRead
+ */
+
+const NB = "\u00a0";
+
+/* ═══════════════════════ Gênes et peurs ═══════════════════════ */
+
+/** Minuscules, sans accents, ponctuation gardée. @param {string} t */
+export const plainText = t => t.toLowerCase().replace(/œ/g, "oe").replace(/æ/g, "ae").replace(/[’`´]/g, "'").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ");
+
+const Q_PAIN = /\b(?:genes?|douleurs?|douloureu\w*|bless\w*|courbatu\w*|tendin\w*|entorse|claquage|elongation|contracture|crampes?|gonfl\w*)\b|\b(?:fait|fais|font) mal\b|\bmal (?:a|au|aux|dans|partout|quand|en|sous|derriere|devant)\b|\bj'?ai mal\b(?! (?:dormi|mange|fait|compris|lu|vu|entendu|choisi|calcule|note|dit|ecrit|regle|joue)\b)/;
+/** Peur de se faire mal, de mal faire, de se blesser : une crainte, pas une douleur (retirée avant de chercher une gêne). */
+const Q_FEAR_HARM = /\b(?:peur|crainte|angoisse|stresse?) (?:de |d'|d )?(?:ne pas |pas )?(?:me |te |se |m'|t'|s'|m |t |s )?(?:faire (?:du )?mal|mal faire|avoir mal|blesser|bless\w*|faire une erreur)\b|\b(?:veux|voudrais|veut) pas (?:me |m'|m |te |t'|t )?(?:faire (?:du )?mal|blesser)\b/g;
+/** « du mal à suivre » (difficulté), « pas mal », « mal dormi », « mal à l'aise », « j'ai craqué (sur une pizza) », « mes douleurs ont disparu » : pas une douleur. */
+const Q_NOT_PAIN = /\b(?:du mal a|fait mal (?:de (?!partout|derriere|tous|chaque)|d'|au (?:portefeuille|porte-?monnaie|budget|moral|compte)|a l'(?:ego|orgueil|ame))|(?:pleine?s?|bondee?s?|bourree?s?) a craquer|bless\w* (?:dans )?(?:(?:mon|a l'|l') ?)?(?:ego|orgueil|amour[- ]propre)|pas mal|mal dans (?:ma|sa) peau|mal dans mes baskets|sen(?:s|tais) (?:\w+ )?mal dans (?:ma tete|ma vie|mon corps)|mal faire|mal fait|mal dormi|mal compris|mal explique|mal au coeur|mal a l'? ?aise|je craque|(?:j'?ai|on a) (?:(?:un peu|trop|encore|carrement|tout|beaucoup) )*craque(?! (?:de|du|au|mon|le|la)\b)|(?:douleurs?|genes?|courbatures?) (?:\w+ ){0,2}(?:s'?est|se sont|a|ont|est|sont) (?:\w+ )?(?:evanoui\w*|disparu\w*|parties?|passees?|envolees?))\b/g;
+/** Autres gênes, sans signe d'alerte : ça saigne, ça enfle, un gros bleu. */
+const Q_GENE_MORE = /\b(?:saign\w*|enfl\w*|bleu enorme|hematome|craquements?)\b/;
+/** « Ça craque », « ça bloque », « ça m'a coincé » : le corps, pas l'appli, le planning, un créneau ni les bouchons. */
+const Q_STUCK = /\bca (?:\w+[ '])?(?:craqu\w*|bloqu\w*|coinc\w*)\b/;
+const Q_STUCK_ELSE = /\b(?:planning|agenda|horaires?|emploi du temps|orga\w*|salle|appli\w*|telephone|ecran|site|boulot|travail|reunion|bouchons?|budget|paiement|carte|semaine|week-?end|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|soir|midi|creneaux?|machine|barre|banc|velo|pantalon|jean|short|legging|t(?:ee)?-?shirt)\b/;
+/** « C'est grave ? » : une question sur soi. Ni « j'ai grave kiffé », ni « c'est grave bien ». */
+const Q_GRAVE = /\bgraves? ?(?:$|[?.,!;)]|(?:docteur|si|ou|que|de|d'|pour|mais|et|a votre avis|tu|vous|je)\b)/;
+/** Les urgences, l'hôpital : ni « je bosse aux urgences », ni « une urgence au boulot ». */
+const Q_ER = /\b(?:aux|des|les) urgences\b|\ba l'hopital\b|\bhospitalisee?s?\b|\ben rea(?:nimation)?\b|\burgence (?:medicale|vitale|absolue)\b|\bc'?est (?:une |l')?urgence\b(?! (?:au|pro|du)\b)/;
+/** Les secours, venus ou appelés pour l'élève. « On s'appelle le 15 » est une date ; leur calendrier, leur concours, un exercice : `Q_RESCUE_ELSE`. */
+const Q_RESCUE = /\b(?:pompiers|samu|ambulance|secours|ambulanciers)\b(?: [\w'-]+){0,4} (?:venus?|venue|m'ont|m'a|emmenee?|transportee?|intervenus?)\b|\bappell?er? (?:les |le |une )?(?:pompiers|samu|secours|ambulance)\b(?! (?:ou|si|quand|c est|ca)\b)|(?<!\b(?:[mtsl]'(?:(?:ai|as|a|ont|avez|avons|avait|avais) )?|(?:me|te|se|nous|vous) ))\bappell?er? (?:le )?(?:15|112)\b(?! (?:ou|si|quand|c est|ca|a \d+|au (?:matin|soir)|vers|entre|janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre)\b)|\b(?:partie?|rentree?|emmenee?|transportee?) en ambulance\b|\ble (?:15|112) m'(?:a|avait) /;
+const Q_RESCUE_ELSE = /\b(?:calendriers?|concours|tests? (?:physiques?|sportifs?)|casernes?|faire un exercice|exercice d'(?:evacuation|incendie)|evacuation|fausses? alertes?|secourisme|pour (?:un|le|mon|notre) chat)\b/;
+const Q_ER_WORK = /\b(?:boss\w*|travaill\w*|boulot|taff?\w*|job|infirmi\w*|soignant\w*|medecin de|interne|externe|stage|garde|pompiers?|ambulanci\w*|collegues?|numeros?|films?|docu\w*|reportages?|emissions?|series? (?:sur|qui))\b/;
+/** Peur, stress, crainte de décevoir (« j'ai peur de mal faire », « je ne veux pas te décevoir »). */
+const Q_FEAR = /\b(?:peur|crainte|angoiss\w*|stress\w*|inquie\w*|anxi\w*|panique\w*|decevoir|decu[es]?|deception|honte|trouille|flipp?\w*|je craque|pas a la hauteur|pas capable)\b/;
+
+/** Le corps, dans une peur (« j'ai peur pour ma poitrine ») : jamais « c'est normal » (ELV-02), même sans signe reconnu. */
+const Q_BODY = /\b(?:coeur|cardiaques?|poitrine|thorax|souffles?|essouffl\w*|respiration|malaises?|vertiges?|nausees?|vomi\w*|evanoui\w*|syncopes?|infarctus|avc)\b/;
+/** Le figuré (« ça me tient à cœur ») et la technique (« bien respirer »), retirés avant de chercher ces mots. */
+let figured = /** @type {RegExp|null} */ (null);
+/** @param {string} text */
+function namesBody(text) {
+  figured = figured || new RegExp(`\\b(?:${IDIOMS.join("|")})(?!\\w)`, "g");
+  const n = normalize(text).replace(figured, " ");
+  return Q_BODY.test(n) && !new RegExp(CONTEXT.technique).test(n);
+}
+
+/** Un deuil dit sans aucun signe (« mon père est décédé », « l'enterrement est jeudi ») : ni « bien joué », ni « bonne question ».
+ * Jamais « morte de rire », « faire le deuil de mes abdos » ni un enterrement de vie de jeune fille. */
+const KIN = String.raw`(?:pere|mere|papa|maman|frere|soeur|fils|fille|mari|femme|conjointe?|compagnon|compagne|copain|copine|potes?|ami|amie|amis|oncle|tante|cousine?|neveu|niece|grands?[ -]?(?:pere|mere|parents?)|papi|papy|mamie|mamy|beau[ -](?:pere|frere)|belle[ -](?:mere|soeur)|parrain|marraine|voisine?|collegue|proche|bebe|enfant|chien|chienne|chat|chatte|cheval)`;
+const Q_KIN = new RegExp(String.raw`\b${KIN}\b`);
+const Q_GRIEF = new RegExp(String.raw`\b${KIN} (?:[\w'-]+ ){0,3}?(?:(?:est|sont|etait) (?:[\w'-]+ ){0,2}?(?:morte?s?\b(?! de (?:rire|fatigue|faim|soif|peur|froid|chaud|honte|trouille|stress|trac|jalousie|inquietude|curiosite)\b)|decede\w*)|vien(?:t|nent) de (?:mourir|deceder|s'eteindre|nous quitter)|s'est eteint\w*|nous (?:a|ont) quitt\w*)`
+  + String.raw`|\bperdu (?:mon|ma|mes|notre|un|une) (?:[\w-]+ )?${KIN}\b(?! (?:de vue|dans|au|a la|en)\b)`
+  + String.raw`|\b(?:enterrement(?! de (?:ma |sa |la )?vie)|obseques|funerailles|deces|fausse couche)\b|(?<!\b(?:faire|fait|fais|faut faire) (?:le|mon|son) )\bdeuil\b`);
+
+/** « Mon fils est aux urgences », « à l'hôpital avec ma fille ». */
+const Q_ER_KIN = new RegExp(String.raw`\b${KIN}\b(?: (?!(?:je|j|moi)\b)[\w'-]+){0,8} (?:urgences|hospitalisee?s?|rea(?:nimation)?|(?:a )?l'hopital)\b|\b(?:urgences|l'hopital) (?:avec|pour|voir) (?:mon|ma|mes) (?:[\w-]+ )?${KIN}\b`);
+
+/** Le premier mot de `re` dans `s`, s'il n'est pas nié juste avant. @param {string} s @param {RegExp} re */
+function saidIn(s, re) {
+  const g = new RegExp(re.source, "g");
+  for (const m of s.matchAll(g)) if (!negated(s, m.index || 0)) return true;
+  return false;
+}
+
+/**
+ * Gêne ou douleur dite (et pas niée), après avoir retiré les peurs de se faire mal et ce qui n'est pas une douleur ;
+ * avec la zone, si elle est nommée. La même lecture pour la réponse de l'assistant et pour le fil.
+ * @param {string} n texte normalisé (`plainText`, ou `normMap` de l'assistant) @returns {{ zone: string|null }|null}
+ */
+export function painIn(n) {
+  const np = n.replace(Q_FEAR_HARM, " ").replace(Q_NOT_PAIN, " ");
+  const zoneHit = ZONE_WORDS.find(([, re]) => new RegExp(`\\b(?:${re})\\b`).test(np));
+  const painHit = np.match(Q_PAIN);
+  if ((painHit && !negated(np, painHit.index || 0)) || (zoneHit && /\b(?:mal|tire|tiraille|craque|coince|bloquee?|lance)\b/.test(np))) {
+    return { zone: zoneHit ? zoneHit[0] : null };
+  }
+  return null;
+}
+
+/* ═══════════════════════ La lecture ═══════════════════════ */
+
+/**
+ * Ce qu'un message dit de la santé, du plus sérieux au moins sérieux :
+ * - `danger` : signe grave de l'élève → écran d'arrêt et alerte. `before` : un autre moment, dit (« hier soir ») ; `past` :
+ *   raconté après coup ;
+ * - `alerte` : mot d'alerte sans signe grave net. `malaise` : tête qui tourne, nausée, « je me sens pas bien » ; sinon, un doute
+ *   (`of` : souffle, cœur, ou autre) → s'arrêter, se poser, et quand appeler le 15 ;
+ * - `si` : rien n'est arrivé (peur, question, précaution : « si je fais un malaise ? ») → quoi faire si ça arrive ; `effort` : une
+ *   question sur ce que fait l'effort (« c'est normal d'être essoufflée au cardio ? ») → ce qu'il fait, et quand s'inquiéter ;
+ * - `gene` : gêne ou douleur d'une zone, ça gonfle, ça saigne, « c'est grave ? »… → la noter (forme du jour, « J'ai mal ») et
+ *   ce qui doit alerter ; jamais le 15 ;
+ * - `proche` : un signe grave chez quelqu'un d'autre → rien d'alarmant ; « c'est de toi que tu parles ? » ; `grief` : un deuil ou
+ *   un proche à l'hôpital, sans question ni conduite ;
+ * - `peur` : peur de se faire mal, stress, crainte de décevoir, sans symptôme → rassurer ;
+ * - null : rien de tout ça.
+ * @param {unknown} text @returns {HealthRead|null}
+ */
+export function healthRead(text) {
+  if (typeof text !== "string" || !text.trim()) return null;
+  const s = readSigns(text);
+  if (s && s.about === "moi") {
+    const when = { ...(s.past ? { past: /** @type {const} */ (true) } : {}), ...(s.before ? { before: /** @type {const} */ (true) } : {}) };
+    if (s.level === "grave") return { kind: "danger", danger: s.kind, ...when };
+    return s.level === "malaise" ? { kind: "alerte", malaise: true, ...when } : { kind: "alerte", malaise: false, of: s.kind, ...when };
+  }
+  const n = plainText(text.slice(0, 4000));
+  const calm = n.replace(/\b(?:pas|rien de) (?:si |trop |tres |bien |vraiment |forcement )?graves?\b/g, " ");
+  const free = calm.replace(Q_FEAR_HARM, " ");
+  const pain = painIn(calm);
+  // « J'ai mal au genou et peur de faire un malaise » : la gêne nommée d'abord.
+  if (s && s.about === "si" && !(pain && pain.zone)) return { kind: "si", danger: s.kind, ...(s.effort ? { effort: /** @type {const} */ (true) } : {}) };
+  if (!s && !(pain && pain.zone) && Q_GRIEF.test(n)) return { kind: "proche", danger: "autre", grief: true };
+  if (pain && !(s && s.about === "proche" && !pain.zone)) return { kind: "gene", zone: pain.zone };
+  if (s && s.about === "proche") return { kind: "proche", danger: s.kind, ...(s.grief ? { grief: /** @type {const} */ (true) } : {}) };
+  const body = free.replace(Q_NOT_PAIN, " ");
+  if (saidIn(body, Q_GENE_MORE) || (saidIn(body, Q_STUCK) && !Q_STUCK_ELSE.test(body)) || Q_GRAVE.test(free)) return { kind: "gene", zone: null };
+  const rescue = saidIn(free, Q_RESCUE) && !Q_RESCUE_ELSE.test(free);
+  if (rescue || (saidIn(free, Q_ER) && !Q_ER_WORK.test(free))) return Q_ER_KIN.test(free) || (rescue && Q_KIN.test(free) && !/\bm(?:e|'ont|'a)\b/.test(free)) ? { kind: "proche", danger: "autre", grief: true } : { kind: "alerte", malaise: false, of: "autre" };
+  if (free !== calm || Q_FEAR.test(calm)) return namesBody(text) ? { kind: "alerte", malaise: false, of: "autre" } : { kind: "peur" };
+  return null;
+}
+
+/** Le cœur qui bat mal, sans douleur ni poitrine : « mon cœur s'est emballé », « des palpitations ». */
+const Q_BEAT = /\b(?:coeur|palpit\w*|tachycard\w*|battements?|pulsations?|pouls|arythmi\w*|extrasystoles?)\b/;
+const Q_CHEST = /\b(?:poitrin\w*|thora\w*|sternum|torse|buste|douleur\w*|douloureu\w*|(?<!\b(?:pas|sens|sent|sentais?|sentie?s?) )mal(?! (?:dormi|mange|bu|compris)\b)|serr\w*|oppress\w*|pinc\w*|pointe?s?|etau|ecras\w*|pression|compress\w*|comprim\w*|brul\w*|piqu\w*|lanc\w*|poignard\w*|infarctus|attaque)\b/;
+/**
+ * Le nom exact d'un signe lu dans un texte (ELV-10 : une alerte dit ce qu'elle sait). La lecture range la poitrine et le cœur
+ * ensemble (`coeur`) ; l'alerte, elle, n'écrit pas « une douleur à la poitrine » pour « mon cœur s'est emballé » (`rythme`).
+ * Mêmes effets : seuls les mots changent. @template {string} K @param {K} kind @param {unknown} text @returns {K|"rythme"}
+ */
+export function signOf(kind, text) {
+  if (kind !== "coeur" || typeof text !== "string") return kind;
+  const n = plainText(text);
+  return Q_BEAT.test(n) && !Q_CHEST.test(n) ? "rythme" : kind;
+}
+
+/** Un signe grave de l'élève, ou un mot d'alerte (tête qui tourne, souffle, cœur) : jamais « bien joué » en réponse. @param {HealthRead|null|undefined} r */
+export const isAlarm = r => !!r && (r.kind === "danger" || r.kind === "alerte");
+
+/** Une conduite à montrer pour cette lecture : ni félicitations, ni « bonne question », et elle passe d'abord. @param {HealthRead|null|undefined} r */
+export const mustCare = r => !!r && r.kind !== "gene" && r.kind !== "peur";
+
+/**
+ * Du plus sérieux au moins sérieux : plusieurs textes d'un même envoi (« Une victoire », « Ce qui a été dur », trois messages de
+ * suite) n'ont qu'une carte, et qu'une réponse.
+ * @type {Record<HealthRead["kind"], number>}
+ */
+const WEIGHT = { danger: 0, alerte: 1, proche: 2, si: 3, gene: 4, peur: 5 };
+/** @param {HealthRead} r */
+const weightOf = r => WEIGHT[r.kind] + (r.kind === "alerte" && !r.malaise ? 0.5 : 0);
+/** Le texte le plus sérieux d'une liste, avec sa lecture, ou null. @param {readonly unknown[]} texts @returns {{ text: string, read: HealthRead }|null} */
+export function worstOf(texts) {
+  /** @type {{ text: string, read: HealthRead }|null} */
+  let best = null;
+  for (const t of texts) {
+    const read = typeof t === "string" ? healthRead(t) : null;
+    if (read && (!best || weightOf(read) < weightOf(best.read))) best = { text: String(t), read };
+  }
+  return best;
+}
+
+/* ═══════════════════════ La conduite : textes fixes ═══════════════════════ */
+
+const CALL_15 = "une douleur dans la poitrine, le cœur qui s'emballe ou du mal à respirer";
+/** La conduite fixe devant la tête qui tourne, une nausée, « je me sens pas bien » (VE-14). */
+export const MALAISE_DO = `Arrête l'effort maintenant. Assieds-toi, ou allonge-toi les jambes un peu surélevées, et bois quelques gorgées d'eau. Si ça ne passe pas en quelques minutes, ou s'il y a ${CALL_15}, appelle le 15.`;
+/** Le même signe, raconté après coup (« hier soir », « à la fin de la séance »). */
+export const MALAISE_PAST = `Même si c'est passé, prends-le au sérieux${NB}: vas-y doucement aujourd'hui. Si ça revient${NB}: arrête l'effort, assieds-toi ou allonge-toi, et bois quelques gorgées d'eau. Si ça ne passe pas en quelques minutes, ou s'il y a ${CALL_15}, appelle le 15. Si ça t'est déjà arrivé, parles-en à un médecin avant ta prochaine séance.`;
+const BREATH_IF = "S'il ne revient pas en quelques minutes, ou s'il y a une douleur dans la poitrine, un malaise ou le cœur qui s'emballe, appelle le 15. Si ça t'arrive pour un petit effort, parles-en à un médecin avant ta prochaine séance.";
+/** Souffle court, essoufflement : ni « c'est normal », ni urgence d'office. */
+export const BREATH_DO = `Fais une pause, assieds-toi, et laisse ton souffle revenir. ${BREATH_IF}`;
+/** Le même, raconté après coup. */
+export const BREATH_PAST = `Si ça revient${NB}: fais une pause, assieds-toi, et laisse ton souffle revenir. ${BREATH_IF}`;
+/** Le cœur dit sans signe grave net. */
+export const HEART_DO = `Si ça te gêne maintenant${NB}: arrête l'effort et assieds-toi. Si ton cœur ne se calme pas en quelques minutes, ou s'il y a une douleur dans la poitrine, un malaise ou du mal à respirer, appelle le 15. Même si c'est passé, parles-en à un médecin avant ta prochaine séance.`;
+/** Un autre mot d'alerte (urgences, choc à la tête, « je vais pas bien »), sans malaise dit. */
+export const DOUBT_DO = `Un doute sur ta santé maintenant${NB}? Appelle ton médecin, ou le 15 en cas d'urgence.`;
+/** Rien n'est arrivé : quoi faire si ça arrive. */
+export const IF_DO = `Si ça t'arrive${NB}: arrête l'effort, assieds-toi ou allonge-toi. Avec une douleur dans la poitrine, le cœur qui s'emballe, du mal à respirer, ou un malaise qui ne passe pas en quelques minutes, appelle le 15.`;
+/** Ce que fait l'effort, pour qui demande si c'est normal : ni « c'est normal », ni alarme, et ce qui doit alerter. */
+export const EFFORT_DO = `À l'effort, le cœur bat plus vite et le souffle est plus court${NB}: ça redescend quand tu te poses. Si ça ne redescend pas en quelques minutes, ou s'il y a une douleur dans la poitrine, un malaise ou du mal à respirer, appelle le 15. Si ça t'arrive pour un petit effort, parles-en à un médecin avant ta prochaine séance.`;
+/** Quelqu'un d'autre. */
+export const OTHER_DO = `Si cette personne ne va pas bien maintenant, appelle le 15.`;
+
+/**
+ * La conduite à montrer pour une lecture, ou null (rien à dire : gêne, peur et deuil ont leurs propres mots, ou aucun).
+ * `tone` : « danger » (D'abord, prends soin de toi) ou « info » ; `tell` : proposer de prévenir le coach (alerte `malaise`).
+ * Un signe grave a l'écran d'arrêt : sa ligne sert après lui (reçu de fin de séance, bilan envoyé).
+ * @param {HealthRead|null|undefined} r @returns {{ title: string, text: string, tone: 'danger'|'info', tell: boolean, call: boolean }|null}
+ */
+export function careSaid(r) {
+  if (!r) return null;
+  if (r.kind === "danger") {
+    return r.danger === "idees_noires"
+      ? { title: "Tu n'as pas à garder ça pour toi", text: "Tu peux en parler maintenant, gratuitement, jour et nuit, au 3114. En danger immédiat, appelle le 15.", tone: "danger", tell: false, call: false }
+      : { title: "D'abord, prends soin de toi", text: `Si ça dure ou si ça revient, appelle le 15. Même si c'est passé, parles-en à un médecin aujourd'hui, avant toute nouvelle séance.`, tone: "danger", tell: false, call: true };
+  }
+  if (r.kind === "alerte") {
+    if (r.malaise) return { title: "D'abord, prends soin de toi", text: r.past ? MALAISE_PAST : MALAISE_DO, tone: "danger", tell: true, call: true };
+    return { title: "D'abord, prends soin de toi", text: r.of === "respiration" ? (r.past ? BREATH_PAST : BREATH_DO) : r.of === "coeur" ? HEART_DO : DOUBT_DO, tone: "info", tell: false, call: true };
+  }
+  if (r.kind === "si") return { title: r.effort ? "Pendant l'effort" : "Si ça t'arrivait", text: r.effort ? EFFORT_DO : IF_DO, tone: "info", tell: false, call: false };
+  if (r.kind === "proche" && !r.grief) return { title: `C'est de toi que tu parles${NB}?`, text: OTHER_DO, tone: "info", tell: false, call: false };
+  return null;
+}

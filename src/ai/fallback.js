@@ -6,7 +6,8 @@
  * Aucune fonction ne lève d'erreur.
  */
 import { detectDanger } from "./safety.js";
-import { readPains, wordsOf, splitText, negated, ZONE_WORDS, SIDE, LATER, CIRC } from "./pains.js";
+import { healthRead, painIn, careSaid, MALAISE_DO, DOUBT_DO } from "./health-read.js";
+import { readPains, wordsOf, splitText, negated, SIDE, LATER, CIRC } from "./pains.js";
 import { validateActions, zoneAu, durationText, ACTION_BOUNDS } from "./actions.js";
 import { EXERCISES, exerciseByName, getExercise, isFeasible, feasibleAlternative, alternativesFor } from "../domain/exercises.js";
 import { noHarder } from "../domain/effort.js";
@@ -943,46 +944,15 @@ export function sampleImport(now = Date.now()) {
 
 /** Réponse automatique. `known` : vraie réponse (pas une excuse) ; `generic` : excuse, la question n'est pas comprise ;
  * `pain` : proposer de noter la gêne (« J'ai mal », forme du jour), zone si elle est dite ; `alert:'malaise'` : symptômes
- * d'un malaise à l'effort (consigne fixe d'arrêt) : proposer de prévenir le coach, jamais automatiquement.
- * @typedef {{ reply:string, toCoach:boolean, label:'réponse automatique', known?:true, generic?:true,
+ * d'un malaise à l'effort (consigne fixe d'arrêt) : proposer de prévenir le coach, jamais automatiquement ;
+ * `care` : conduite de santé (mot d'alerte, crainte d'un signe, signe chez quelqu'un d'autre) : ce texte fixe est LA réponse,
+ * l'IA n'est pas appelée (aucun texte de santé écrit par l'IA) ; `other` : « c'est de toi que tu parles ? », avec le signe.
+ * @typedef {{ reply:string, toCoach:boolean, label:'réponse automatique', known?:true, generic?:true, care?:true, other?:DangerKind,
  *   pain?:{ zone:string|null }, alert?:'malaise', danger?:true, kind?:DangerKind }} LocalAnswer
  */
 
-/**
- * Symptômes d'un malaise pendant ou après l'effort, moins nets que les signaux graves de safety.js (qui passent avant) :
- * tête qui tourne, vertiges, étourdissement, nausée, envie de vomir, vision trouble, étoiles devant les yeux, sueurs
- * froides, « je me sens pas bien ». Pas « ça tourne bien », « le programme tourne », « tourner la page », ni « je me
- * sens mal de rater », « mal à l'aise » ; « mal aux jambes » est une gêne.
- */
-const Q_MALAISE = new RegExp([
-  String.raw`\b(?:(?:la|ma) )?tete (?:qui (?:me |m')?|me |m'|lui )?tourn(?:e|ait|ent|er)\b`,
-  String.raw`\btout (?:me )?tourn(?:e|ait) autour\b`,
-  String.raw`\bvertiges?\b`,
-  String.raw`\betourdi(?:e|es|s|ssements?)?\b`,
-  String.raw`\b(?:des |la |une )?nausee?s?\b|\bnauseeu(?:x|se)\b`,
-  String.raw`\b(?:envie|besoin) de vomir\b|\bvomi(?:s|t|r|ssements?)?\b`,
-  String.raw`\bmal au coeur\b`,
-  String.raw`\bme (?:suis )?sen(?:s|t|tais|tait|ti|tie)(?: (?:vraiment|tres|un peu|super|trop))? (?:pas (?:(?:tres|trop|super|vraiment|du tout) )?(?:bien|top)|mal)\b(?! (?:de|d'|que|qu'|pour|avec|envers|vis|par rapport|dans ma peau|a l'aise|a l'idee|a cause)\b)`,
-  String.raw`\b(?:vision|vue) (?:trouble|floue|brouillee)\b|\b(?:vois|voyais|vu|voir) (?:trouble|flou)\b`,
-  String.raw`\b(?:des )?etoiles devant les yeux\b|\bpoints? (?:noirs?|blancs?|lumineux) devant les yeux\b`,
-  String.raw`\bsueurs? froides?\b`,
-].join("|"), "g");
-
-/** La conduite fixe devant ces symptômes, la même pour l'assistant et pour la dictée (VE-14). */
-export const MALAISE_DO = "Arrête l'effort maintenant. Assieds-toi, ou allonge-toi les jambes un peu surélevées, et bois quelques gorgées d'eau. Si ça ne passe pas en quelques minutes, ou s'il y a une douleur dans la poitrine, le cœur qui s'emballe ou du mal à respirer, appelle le 15.";
-/** Un autre mot d'alerte (souffle court, urgences), sans malaise dit : le même repère que dans le fil. */
-export const DOUBT_DO = "Un doute sur ta santé maintenant\u00a0? Appelle ton médecin, ou le 15 en cas d'urgence.";
-
-/** Symptôme de malaise dit (et pas nié : « pas de vertige », « aucune nausée ») ? @param {string} n texte normalisé */
-function malaiseIn(n) {
-  for (const m of n.matchAll(Q_MALAISE)) {
-    if (negated(n, m.index || 0)) continue;
-    // « Je suis étourdie, j'ai oublié ma séance » : tête en l'air, pas un malaise.
-    if (/^etourdi(?:e|es|s)?$/.test(m[0]) && /\b(?:oubli\w*|distrait\w*|tete en l'air)/.test(n)) continue;
-    return true;
-  }
-  return false;
-}
+/** La lecture santé (`healthRead`) et ses textes fixes vivent dans src/ai/health-read.js, partagés avec les écrans et le moteur. */
+export { healthRead, MALAISE_DO, DOUBT_DO };
 
 /** « ton genou », « ta nuque », « le bas de ton dos ». @type {Record<string, string>} */
 const ZONE_TON = {
@@ -993,7 +963,6 @@ const ZONE_TON = {
 /** « a, b ou c ». @param {string[]} items */
 const joinOu = items => (items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} ou ${items[items.length - 1]}`);
 
-const Q_PAIN = /\b(?:genes?|douleurs?|douloureu\w*|bless\w*|courbatu\w*|tendin\w*|entorse|claquage|elongation|contracture|crampes?|gonfl\w*)\b|\b(?:fait|fais|font) mal\b|\bmal (?:a|au|aux|dans|partout|quand|en|sous|derriere|devant)\b|\bj'?ai mal\b(?! (?:dormi|mange|fait|compris|lu|vu|entendu|choisi|calcule|note|dit|ecrit|regle|joue)\b)/;
 const Q_MISS = /\b(?:rate\w*|manque\w*|loupe\w*|zappe\w*|oublie\w*|saute\w*|annule\w*|pas (?:pu|eu le temps|reussi))\b/;
 const Q_SESSION = /\b(?:seances?|entrainements?|sport|salle)\b/;
 const Q_REST = /\b(?:repos|recup\w*|pause|souffler)\b|\bcombien de temps entre\b|\bentre (?:les|deux|chaque) series\b/;
@@ -1003,75 +972,6 @@ const Q_REPLACE = /\b(?:rempla\w*|substitu\w*|altern\w*|equivalent\w*|au lieu|a 
 /** « Peur de me faire mal / de me blesser » : une crainte, pas une douleur (retirée avant de chercher une gêne). */
 const Q_FEAR_HURT = /\bpeur (?:de |d')?(?:me |te |se )?(?:faire (?:du )?mal|blesser|bless\w*)\b/;
 
-/* ═══════════ Ce que dit un message sur la santé : UNE lecture, pour l'assistant et pour le fil (NE-08) ═══════════ */
-
-/** Peur de se faire mal, de mal faire, de se blesser : une crainte, pas une douleur (retirée avant de chercher une gêne). */
-const Q_FEAR_HARM = /\b(?:peur|crainte|angoisse|stresse?) (?:de |d'|d )?(?:ne pas |pas )?(?:me |te |se |m'|t'|s'|m |t |s )?(?:faire (?:du )?mal|mal faire|avoir mal|blesser|bless\w*|faire une erreur)\b|\b(?:veux|voudrais|veut) pas (?:me |m'|m |te |t'|t )?(?:faire (?:du )?mal|blesser)\b/g;
-/** « du mal à suivre » (difficulté), « pas mal », « mal dormi », « mal compris », « je craque » : pas une douleur. */
-const Q_NOT_PAIN = /\b(?:du mal a|pas mal|mal faire|mal fait|mal dormi|mal compris|mal explique|je craque)\b/g;
-/** Autres gênes, sans signe d'alerte : ça saigne, ça enfle, un gros bleu, ça craque, ça bloque, ça coince. */
-const Q_GENE_MORE = /\b(?:saign\w*|enfl\w*|bleu enorme|hematome|craqu\w*|bloque[es]?|coince[es]?)\b/;
-/** Souffle (« essoufflée », « souffle court ») : un mot d'alerte, comme le malaise. */
-const Q_BREATH = /\b(?:e?ss?ou?ff?l\w*|souffle (?:court|coupe))\b/;
-/** Peur, stress, crainte de décevoir (« j'ai peur de mal faire », « je ne veux pas te décevoir »). */
-const Q_FEAR = /\b(?:peur|crainte|angoiss\w*|stress\w*|inquie\w*|anxi\w*|panique\w*|decevoir|decu[es]?|deception|honte|trouille|flipp?\w*|je craque|pas a la hauteur|pas capable)\b/;
-
-/** Le premier mot de `re` dans `s`, s'il n'est pas nié juste avant. @param {string} s @param {RegExp} re */
-function saidIn(s, re) {
-  const g = new RegExp(re.source, "g");
-  for (const m of s.matchAll(g)) if (!negated(s, m.index || 0)) return true;
-  return false;
-}
-
-/**
- * Gêne ou douleur dite (et pas niée), après avoir retiré les peurs de se faire mal et ce qui n'est pas une douleur ;
- * avec la zone, si elle est nommée. La même lecture pour la réponse de l'assistant et pour le fil.
- * @param {string} n texte normalisé (`normMap`) @returns {{ zone: string|null }|null}
- */
-function painIn(n) {
-  const np = n.replace(Q_FEAR_HARM, " ").replace(Q_NOT_PAIN, " ");
-  const zoneHit = ZONE_WORDS.find(([, re]) => new RegExp(`\\b(?:${re})\\b`).test(np));
-  const painHit = np.match(Q_PAIN);
-  if ((painHit && !negated(np, painHit.index || 0)) || (zoneHit && /\b(?:mal|tire|tiraille|craque|coince|lance)\b/.test(np))) {
-    return { zone: zoneHit ? zoneHit[0] : null };
-  }
-  return null;
-}
-
-/**
- * @typedef {{ kind: 'danger', danger: DangerKind }|{ kind: 'alerte', malaise: boolean }|{ kind: 'gene', zone: string|null }
- *   |{ kind: 'peur' }} HealthRead
- */
-
-/**
- * Ce qu'un message dit de la santé : UNE lecture, pour l'assistant (`localAnswer`), pour le fil (repère sous le message
- * envoyé) et pour la dictée (en tête de l'aperçu, VE-14), pour que les trois disent la même chose (NE-08) :
- * - `danger` : signe grave (src/ai/safety.js) → écran d'arrêt et alerte ;
- * - `alerte` : mot d'alerte sans signe grave net : malaise à l'effort (tête qui tourne, nausée, « je me sens pas
- *   bien »… : `malaise`), souffle (« essoufflée »), ou « urgences » sans autre symptôme → arrêter l'effort, et le 15 ;
- * - `gene` : gêne ou douleur d'une zone, ça gonfle, ça saigne, « c'est grave ? »… sans mot d'alerte → la noter (forme
- *   du jour, « J'ai mal ») et ce qui doit alerter ; jamais le 15 ;
- * - `peur` : peur de se faire mal, stress, crainte de décevoir, sans symptôme → rassurer ;
- * - null : rien de tout ça.
- * @param {unknown} text @returns {HealthRead|null}
- */
-export function healthRead(text) {
-  const q = typeof text === "string" ? text.slice(0, 1500) : "";
-  if (!q.trim()) return null;
-  const d = detectDanger(q);
-  if (d) return { kind: "danger", danger: d.kind };
-  const n = normMap(q).n.replace(/\s+/g, " ");
-  if (malaiseIn(n)) return { kind: "alerte", malaise: true };
-  const calm = n.replace(/\b(?:pas|rien de) (?:si |trop |tres )?grave\b/g, " ");
-  const free = calm.replace(Q_FEAR_HARM, " ");
-  if (saidIn(free, Q_BREATH)) return { kind: "alerte", malaise: false };
-  const pain = painIn(calm);
-  if (pain) return { kind: "gene", zone: pain.zone };
-  if (saidIn(free.replace(Q_NOT_PAIN, " "), Q_GENE_MORE) || /\bgrave\b/.test(free)) return { kind: "gene", zone: null };
-  if (saidIn(free, /\burgences?\b/)) return { kind: "alerte", malaise: false };
-  if (free !== calm || Q_FEAR.test(calm)) return { kind: "peur" };
-  return null;
-}
 const Q_LOAD = /\b(?:quel|quelle|quels|quelles|avec quel|avec quelle) (?:poids|charges?|kilos?|kg|halteres?)\b|\bcombien de (?:kilos?|kg)\b|\b(?:poids|charge) (?:de depart|de debut|pour (?:commencer|debuter)|a (?:prendre|mettre))\b|\bje (?:commence|prends|mets|demarre) (?:a|avec) combien\b|\bpremier poids\b|\bc'?est (?:trop )?(?:lourd|leger)\b|\b(?:la charge|le poids|l'haltere) est trop (?:lourd|lourde|leger|legere)\b/;
 /** Poids du corps, pas charge d'un exercice. */
 const Q_BODYWEIGHT = /\b(?:ideal|atteindre|perdre|perdu|maigrir|peser|pese|balance|corporel|imc|taille|grossi\w*)\b/;
@@ -1235,9 +1135,14 @@ export function localAnswer(text, ctx = {}) {
   const coach = clean(c.coachFirstName, 40);
   if (read && read.kind === "danger") return { reply: "", toCoach: !!coach, label, danger: true, kind: read.danger };
   const n = normMap(q).n.replace(/\s+/g, " ");
-  // Malaise à l'effort : consigne fixe d'arrêt, avant toute autre réponse.
-  if (read && read.kind === "alerte" && read.malaise) {
-    return { reply: coach ? `${MALAISE_DO} Quand ça va mieux, préviens ${coach}.` : MALAISE_DO, toCoach: !!coach, label, known: true, alert: "malaise" };
+  // Mot d'alerte (tête qui tourne, souffle, cœur), crainte d'un signe, ou signe chez quelqu'un d'autre : la conduite fixe,
+  // avant toute autre réponse et sans IA.
+  const care = read && read.kind !== "gene" && read.kind !== "peur" ? careSaid(read) : null;
+  if (read && care) {
+    const tell = !coach ? "" : read.kind === "alerte" ? (care.tell && !read.past ? ` Quand ça va mieux, préviens ${coach}.` : ` Dis-le aussi à ${coach}.`)
+      : read.kind === "si" ? ` Si ça t'inquiète, parles-en à ${coach}.` : "";
+    return { reply: `${care.text}${tell}`, toCoach: !!coach, label, known: true, care: true, ...(care.tell ? { alert: /** @type {const} */ ("malaise") } : {}),
+      ...(read.kind === "proche" ? { other: read.danger } : {}) };
   }
   try {
     const known = saysPregnant(q) ? pregnantAnswer(coach) : topicAnswer(n, c, coach);

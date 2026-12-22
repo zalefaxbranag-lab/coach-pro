@@ -547,8 +547,8 @@ test("dictée : nom français et ancien nom anglais reconnus, noms longs dits en
 
 test("réponse automatique : malaise à l'effort → consigne fixe d'arrêt, `alert` proposé ; jamais pour « ça tourne bien » ni une gêne", () => {
   const STOP = "Arrête l'effort maintenant. Assieds-toi, ou allonge-toi les jambes un peu surélevées, et bois quelques gorgées d'eau. Si ça ne passe pas en quelques minutes, ou s'il y a une douleur dans la poitrine, le cœur qui s'emballe ou du mal à respirer, appelle le 15.";
-  assert.deepEqual(localAnswer("J'ai la tête qui tourne", QCTX), { reply: `${STOP} Quand ça va mieux, préviens Léa.`, toCoach: true, label: "réponse automatique", known: true, alert: "malaise" });
-  assert.deepEqual(localAnswer("J'ai la tête qui tourne", { ...QCTX, coachFirstName: "" }), { reply: STOP, toCoach: false, label: "réponse automatique", known: true, alert: "malaise" });
+  assert.deepEqual(localAnswer("J'ai la tête qui tourne", QCTX), { reply: `${STOP} Quand ça va mieux, préviens Léa.`, toCoach: true, label: "réponse automatique", known: true, care: true, alert: "malaise" });
+  assert.deepEqual(localAnswer("J'ai la tête qui tourne", { ...QCTX, coachFirstName: "" }), { reply: STOP, toCoach: false, label: "réponse automatique", known: true, care: true, alert: "malaise" });
   for (const q of ["la tête me tourne", "j'ai des vertiges", "vertige après le squat", "je suis étourdie", "un étourdissement après les burpees",
     "j'ai la nausée", "des nausées pendant le cardio", "j'ai envie de vomir", "j'ai vomi après la séance", "je me sens pas bien",
     "je ne me sens pas bien après la séance", "Je me sens mal pendant la séance", "je me suis sentie mal après le footing", "j'me sens pas très bien",

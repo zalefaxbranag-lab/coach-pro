@@ -20,7 +20,7 @@ import { useClock, boardOf, splitBoardOf, firstNameOf, pendingOf, minuteOf, useW
 import { activeNowOf, invitePending } from "./activity-data.js";
 import { ToSendBar } from "./invite-bar.js";
 import { absenceBackText } from "./money-words.js";
-import { effortOf, effortLabel, roundMin, withoutLabel, wordPlural, splitQueue, bilansMinutes, savedLine, savedOf, isOldBilan, cardMeta, cardSubjects, sessionsIn, seenWords } from "./queue-logic.js";
+import { effortOf, effortLabel, roundMin, withoutLabel, wordPlural, splitQueue, bilansMinutes, savedLine, savedOf, isOldBilan, cardMeta, cardSubjects, sessionsIn, seenWords, careBilans, careLine } from "./queue-logic.js";
 import { QueueCard, useCardActions, openPath } from "./queue-card.js";
 import { QueuePreview, QueueContext, NothingSelected } from "./queue-detail.js";
 
@@ -139,7 +139,7 @@ export function QueueView({ base }) {
 
         ${cardList(parts.top, "top")}
         <${ToSendBar} w=${w} base=${base} />
-        ${recent.length > 0 && html`<${BilansBar} w=${w} n=${recent.length} ids=${recent.map(p => p.clientId)} onStart=${() => { haptic("tap"); nav.go(`${base}/bilans${late ? "?recents=1" : ""}`); }} />`}
+        ${recent.length > 0 && html`<${BilansBar} w=${w} n=${recent.length} ids=${recent.map(p => p.clientId)} care=${careLine(recent.filter(p => careBilans(cards).has(p.id)).map(p => firstNameOf(w, p.clientId)))} onStart=${() => { haptic("tap"); nav.go(`${base}/bilans${late ? "?recents=1" : ""}`); }} />`}
         ${late && html`<${OldBilans} list=${old} onOpen=${() => { haptic("tap"); nav.go(`${base}/bilans?anciens=1`); }} />`}
         ${cardList(restShown, "rest")}
         ${folded.length > 0 && html`<${MoreSubjects} cards=${folded} word=${word} onShow=${() => { haptic("tap"); setUnfolded(true); }} />`}
@@ -256,17 +256,18 @@ function MoreSubjects({ cards, word, onShow }) {
 }
 
 /**
- * Bandeau des bilans de la semaine, sur une ligne : « 6 bilans à valider · ≈ 9 min › ».
- * @param {{ w: World, n: number, ids: string[], onStart: () => void }} props
+ * Bandeau des bilans de la semaine, sur une ligne : « 6 bilans à valider · ≈ 9 min › ». Une réponse parle de santé (ELV-03) :
+ * une ligne de plus dit de qui (`care`), le parcours commence par là.
+ * @param {{ w: World, n: number, ids: string[], care?: string, onStart: () => void }} props
  */
-function BilansBar({ w, n, ids, onStart }) {
+function BilansBar({ w, n, ids, care = "", onStart }) {
   const people = [...new Set(ids)].slice(0, 3).map(id => clientOf(w, id)).filter(Boolean);
   const min = bilansMinutes(n);
   const label = `${n} ${n > 1 ? "bilans" : "bilan"} à valider`;
   return html`<button type="button" class="card ca-bilans" onClick=${onStart}
-      aria-label=${`${label}, environ ${min} min. Commencer les bilans de la semaine`}>
+      aria-label=${`${label}, environ ${min} min. ${care ? `${care}. ` : ""}Commencer les bilans de la semaine`}>
     <span class="tile" aria-hidden="true"><${Icon} name="clipboard-list" /></span>
-    <span class="ca-bilans-txt" aria-hidden="true"><span class="strong tnum">${label}</span><span class="ca-bilans-min tnum"> · ≈ ${min} min</span></span>
+    <span class="ca-bilans-txt" aria-hidden="true"><span class="strong tnum">${label}</span><span class="ca-bilans-min tnum"> · ≈ ${min} min</span>${care && html`<span class="ca-bilans-care">${care}</span>`}</span>
     <span class="ca-faces" aria-hidden="true">${people.map(c => html`<${Avatar} key=${c && c.id} person=${c} size="s" />`)}</span>
     <span class="ca-bilans-go" aria-hidden="true">Commencer</span>
     <${Icon} name="chevron-right" class="chev" />
