@@ -110,6 +110,14 @@ test("une question sur l'effort : ce qu'il fait et ce qui doit alerter, sans « 
     "c'est normal d'avoir la tête qui tourne pendant les squats ?"]) assert.ok(isAlarm(healthRead(t)), `${t} → ${JSON.stringify(healthRead(t))}`);
 });
 
+test("un même texte ne se lit qu'une fois (la file du coach relit les mêmes bilans) ; la lecture gardée ne change jamais", () => {
+  const t = "j'ai eu la tête qui tourne deux fois", first = healthRead(t);
+  assert.ok(first && first.kind === "alerte" && Object.isFrozen(first));
+  assert.equal(healthRead(t), first);
+  for (let i = 0; i < 400; i++) healthRead(`séance ${i} faite`);
+  assert.deepEqual(healthRead(t), first, "oubliée puis relue : la même");
+});
+
 test("les urgences, l'hôpital, les secours : pour soi, un proche ou au travail, trois lectures ; « on s'appelle le 15 » est une date", () => {
   for (const t of ["je vais aux urgences", "je suis allée aux urgences hier", "ma mère m'a dit que je dois aller aux urgences", "j'ai été hospitalisée la semaine dernière"]) assert.ok(isAlarm(healthRead(t)), `${t} → ${JSON.stringify(healthRead(t))}`);
   for (const t of ["mon fils est aux urgences", "je suis aux urgences avec ma fille", "ma mère est à l'hôpital depuis lundi", "mon père est hospitalisé, je suis à l'hôpital"]) {

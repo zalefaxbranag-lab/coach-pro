@@ -112,6 +112,20 @@ export function painIn(n) {
  */
 export function healthRead(text) {
   if (typeof text !== "string" || !text.trim()) return null;
+  if (text.length > 1000) return readNow(text);
+  const known = RECENT.get(text);
+  if (known !== undefined) return known;
+  const r = readNow(text);
+  if (RECENT.size >= 300) RECENT.delete(/** @type {string} */ (RECENT.keys().next().value));
+  RECENT.set(text, r && Object.freeze(r));
+  return r;
+}
+/** Les derniers textes lus, avec leur lecture : la file du coach relit les mêmes réponses de bilan à chaque carte. En mémoire
+ * seulement, jamais enregistrés. @type {Map<string, HealthRead|null>} */
+const RECENT = new Map();
+
+/** La lecture elle-même. @param {string} text @returns {HealthRead|null} */
+function readNow(text) {
   const s = readSigns(text);
   if (s && s.about === "moi") {
     const when = { ...(s.past ? { past: /** @type {const} */ (true) } : {}), ...(s.before ? { before: /** @type {const} */ (true) } : {}) };
