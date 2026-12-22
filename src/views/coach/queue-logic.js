@@ -165,7 +165,11 @@ export function actionToast(card, actionId, first, decs) {
     case "relancer": return endDot(card.type === "activite" ? `Rappel envoyé à ${first}` : `Relance envoyée à ${first}`);
     case "feliciter": return endDot(`Bravo envoyé à ${first}`);
     case "vu": return card.type === "question" ? "Noté : pas besoin de réponse." : endDot(card.type === "securite" ? `Noté : vu avec ${first}` : `Noté pour ${first}`);
-    case "pas_la": { const n = sessionsIn(card).length; return n > 1 ? `Noté : ${n} séances n'ont pas eu lieu, rien n'est décompté.` : endDot(`Noté : pas de séance ce jour-là, rien n'est décompté pour ${first}`); }
+    case "pas_la": { const n = sessionsIn(card).length;
+      // Commencée par l'élève et pas terminée (V5C-05) : elle a eu lieu, sans le coach.
+      if (n < 2 && card.ref && card.ref.left) return `Noté : c'était sans toi. Rien n'est compté, et ce ${queNom(first)} a noté reste dans son app.`;
+      if (sessionsIn(card).some(x => /** @type {any} */ (x).left)) return `Noté : ${n} séances sans toi, rien n'est compté.`;
+      return n > 1 ? `Noté : ${n} séances n'ont pas eu lieu, rien n'est décompté.` : endDot(`Noté : pas de séance ce jour-là, rien n'est décompté pour ${first}`); }
     case "approuver": return approvedToast(Array.isArray(decs) ? decs : [], first, !!(card.ref && Array.isArray(card.ref.decisionIds)));
     case "refuser": return endDot(card.ref && Array.isArray(card.ref.decisionIds) ? `Hausses refusées : rien ne change pour ${first}` : `Refusé : rien ne change pour ${first}`);
     case "paye": return "Paiement marqué payé, encaissé aujourd'hui.";
@@ -191,7 +195,7 @@ const DID = { relancer: "relance envoyée", rappel: "rappel envoyé", repondre: 
 /**
  * « Déjà vus aujourd'hui » : ce qui a été fait de la carte et à quelle heure (« relance envoyée à 9 h 12 », « pas eu lieu,
  * noté à 9 h 12 »), ou quand elle revient (« revient à 14 h 00 »).
- * @param {Card} card @param {import("../../lib/types.js").CardState|undefined} state @param {string} tz @param {number} now @param {boolean} [held] séance dite « pas eu lieu »
+ * @param {Card} card @param {import("../../lib/types.js").CardState|undefined} state @param {string} tz @param {number} now @param {boolean|string} [held] séance dite « pas eu lieu », ou ce que le coach en a dit
  */
 export function seenWords(card, state, tz, now, held = false) {
   const s = state || {};
@@ -201,7 +205,7 @@ export function seenWords(card, state, tz, now, held = false) {
   }
   if (typeof s.done !== "number") return "";
   const at = `à ${fmtTime(s.done, tz)}`;
-  if (held) return `pas eu lieu, noté ${at}`;
+  if (held) return `${typeof held === "string" ? held : "pas eu lieu"}, noté ${at}`;
   const how = Array.isArray(s.log) && s.log.length ? s.log[s.log.length - 1].how : "vu";
   return `${how === "relancer" && card.type === "activite" ? DID.rappel : DID[how] || DID.vu} ${at}`;
 }
@@ -841,7 +845,7 @@ export function summaryMetrics(m, light = {}) {
   const out = { ...(m || {}) };
   if (light.week) out.deload = true;
   if (light.prev) out.prevDeload = true;
-  if (out.deload === true || out.prevDeload === true) delete out.tonnagePrev;
+  if (out.deload === true || out.prevDeload === true || out.ahead) delete out.tonnagePrev; // `ahead` : semaine pas finie (V5C-07)
   return /** @type {CheckinMetrics} */ (out);
 }
 

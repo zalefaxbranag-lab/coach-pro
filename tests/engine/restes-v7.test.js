@@ -75,7 +75,7 @@ test("Antoine, 9/10 au bas du dos ce matin, bilan prêt depuis hier : la répons
   assert.equal((text.match(/J'ai bien lu/g) || []).length, 1, text);
   // Une gêne légère ne passe pas avant le reste.
   assert.equal(care(hurts(DEMO, "Antoine", 3), "Antoine"), null);
-  assert.match(bilan(hurts(DEMO, "Antoine", 3), "Antoine"), /^Rien à redire, Antoine/);
+  assert.match(bilan(hurts(DEMO, "Antoine", 3), "Antoine"), /^Rien à redire sur la semaine du 14 décembre, Antoine/); // semaine finie : nommée (V5C-08)
 });
 
 test("Un signe grave passe toujours avant une douleur, même plus ancienne", () => {
@@ -122,7 +122,7 @@ test("Sophie, en présentiel : une séance que personne n'a notée n'est ni fait
   // Semaine par semaine, le même compte.
   const weeks = E.weeklyAdherence(c, /** @type {any} */ (p), days, 4, today).map(a => E.withoutUnsaid(DEMO, c, a));
   assert.equal(weeks.reduce((n, a) => n + a.unsaid, 0), u.unsaid);
-  assert.equal(weeks.reduce((n, a) => n + a.planned, 0), u.planned);
+  assert.equal(weeks.reduce((n, a) => n + a.planned - (a.ahead || 0), 0), u.planned, "sans ce qui reste cette semaine (V5C-07)");
 });
 
 test("Le coach dit « elle n'est pas venue » : la séance compte comme manquée ; à distance, rien ne change", () => {

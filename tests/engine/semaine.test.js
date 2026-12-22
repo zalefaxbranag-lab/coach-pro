@@ -21,8 +21,8 @@ function rng(s) {
 const EVENTS = ["", "", "", "", "", "prog", "jours", "libre", "malade", "douleur", "pause", "reprise", "extra", "deplace"];
 const RHYTHMS = [[1, 3, 5], [2, 4, 6], [1, 4], [2, 5, 7], [1, 2, 4, 5]];
 
-/** Une vie de deux ou trois semaines ; la dernière est mouvementée. @param {number} seed */
-function life(seed) {
+/** Une vie de deux ou trois semaines ; la dernière est mouvementée. @param {number} seed @param {(w: any, day: string) => void} [each] chaque soir de la dernière semaine */
+function life(seed, each) {
   const r = rng(seed), pick = (/** @type {any[]} */ l) => l[Math.floor(r() * l.length)];
   const start = pick(["2026-11-23", "2026-11-23", "2026-11-23", addDays(MON, Math.floor(r() * 6))]), t0 = T(start, 7);
   /** @type {any} */
@@ -51,6 +51,7 @@ function life(seed) {
       const today = x !== w ? /** @type {any} */ (E.todayFor(x, ID, T(k, 18, 1))) : null, it = today && today.items[0];
       if (it) { x = E.logSet(x, { clientId: ID, itemId: it.itemId, reps: 8 }, T(k, 18, 5)); w = E.finishSession(x, { clientId: ID, rpe: 6 }, T(k, 18, 40)); if (i >= 0) log.push(`séance ${k.slice(8)}`); }
     }
+    if (each && i >= 0 && !paused) each(w, k);
   }
   if (paused) w = E.setClientStatus(w, { clientId: ID, status: "actif" }, T(SUN, 21));
   return { w, log };
@@ -73,6 +74,28 @@ test("fiche, bilan et Progrès : le même « fait sur prévu », quoi qu'il arri
     if (P.id === p.id && all === begun && goal.done) assert.deepEqual([goal.done, goal.of], [progres.done, progres.planned], `fiche et Progrès, ${story}`);
   }
   assert.ok(bilans > 100 && busy > 100, `${bilans} bilans, ${busy} semaines mouvementées`);
+});
+
+test("chaque soir de la semaine, le même total et le même reste : fiche, bilan, Progrès et Tendances (V5C-07)", () => {
+  let seen = 0, open = 0;
+  for (let seed = 1; seed <= 160; seed++) {
+    life(seed, (w, k) => {
+      const P = E.programFor(w, ID), now = T(k, 23), c = w.clients[0], today = E.todayOf(c, now);
+      if (!P) return;
+      const days = E.daysOf(w, ID), a = E.withoutUnsaid(w, c, E.weeklyAdherence(c, P, days, 1, today)[0]), g = E.weekGoal(w, ID, now), what = `n° ${seed}, ${k}`;
+      if (g.possible) return; // première séance proposée dès l'arrivée : « 0 séance sur 2 possibles », pas encore de bilan
+      assert.deepEqual([g.done, g.of, g.ahead || 0], [a.done, a.planned, a.ahead || 0], `fiche et Progrès, ${what}`);
+      // Le bilan de cette semaine, lu ce soir-là (le coach peut l'ouvrir dès le vendredi).
+      const m = E.freshCheckin(w, /** @type {any} */ ({ id: `chk_${ID}_${MON}`, clientId: ID, week: MON, status: "a_valider", metrics: {}, proposals: [] }), now).metrics;
+      assert.deepEqual([m.done, m.planned, m.ahead || 0], [a.done, a.planned, a.ahead || 0], `bilan et Progrès, ${what}`);
+      // Ce qui reste tient dans le total : jamais « 3 séances sur 3, une encore prévue ».
+      assert.ok(m.done + (m.ahead || 0) <= Math.max(m.planned, m.done), `le compte est rond, ${what} : ${JSON.stringify(m)}`);
+      // Rien de dû et pas fait : l'assiduité est entière, même s'il en reste.
+      if (m.planned - (m.ahead || 0) <= m.done) assert.equal(m.adherence, 1, what);
+      seen++; if (a.ahead) open++;
+    });
+  }
+  assert.ok(seen > 600 && open > 300, `${seen} soirs, dont ${open} avec une séance encore prévue`);
 });
 
 test("rythme libre : une semaine partagée entre deux programmes à « 2 par semaine » demande deux séances, pas trois", () => {

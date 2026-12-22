@@ -315,7 +315,8 @@ test("brouillon de bilan : la difficulté citée est introduite par l'élève (�
   // Deux tournures par difficulté, une semaine sur deux : l'une ou l'autre.
   const oneOf = (/** @type {string} */ got, /** @type {string[]} */ list) => assert.ok(list.includes(got), got);
   oneOf(with2("Courbatures en début de semaine."), ["Tu m'as écrit « Courbatures en début de semaine » : marche un peu le lendemain, ça passe plus vite.", "Tu m'as écrit « Courbatures en début de semaine » : c'est normal en début de cycle, et ça diminue vite avec la régularité."]);
-  oneOf(with2("Le genou a tiré dans les escaliers"), ["Tu m'as écrit « Le genou a tiré dans les escaliers » : garde les mouvements sans douleur, et dis-moi tout de suite si la gêne revient.", "Tu m'as écrit « Le genou a tiré dans les escaliers » : on ne force pas dessus, préviens-moi si ça tire encore."]);
+  // Genou à 6/10 cette semaine-là, « aucune douleur » depuis : ses mots, puis sa note, la même que dans le résumé (V5C-09).
+  assert.equal(with2("Le genou a tiré dans les escaliers"), "Tu m'as écrit « Le genou a tiré dans les escaliers ».");
   const other = ["dis-m'en un peu plus, on trouvera une solution ensemble.", "raconte-moi ce qui coince, on cherchera une solution ensemble."];
   oneOf(with2("Mes horaires :"), other.map(r => `Tu m'as écrit « Mes horaires » : ${r}`));
   oneOf(with2("Je mange trop le soir ?"), other.map(r => `Tu m'as écrit « Je mange trop le soir ? » : ${r}`));

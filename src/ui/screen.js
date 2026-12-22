@@ -6,6 +6,7 @@ import { html, createContext, useContext, useState, useMemo, useRef, useEffect }
 import { Icon } from "./icons.js";
 import { Sheet } from "./sheet.js";
 import { haptic } from "../lib/haptics.js";
+import { oneDot } from "../lib/format.js";
 import { stopScreenFor } from "../ai/safety.js";
 
 /** @typedef {{ tone?: 'ok'|'danger'|'info', icon?: string, duration?: number,
@@ -284,7 +285,7 @@ export function Screen({ class: cls = "", noTabs = false, children }) {
           // Un seul « Annuler » (ou action) à la fois : le plus récent. Au plus deux toasts à l'écran.
           const keep = (actionable(opts) ? list.filter(t => !actionable(t)) : list).slice(-1);
           for (const t of list) if (!keep.includes(t)) { clearTimeout(timers.current.get(t.id)); timers.current.delete(t.id); }
-          return [...keep, { id, text, ...opts, born: Date.now() }];
+          return [...keep, { id, text: oneDot(text), ...opts, born: Date.now() }];
         });
         const ms = opts.duration ?? (actionable(opts) ? 6500 : 3600);
         timers.current.set(id, setTimeout(() => a.dismiss(id), ms));

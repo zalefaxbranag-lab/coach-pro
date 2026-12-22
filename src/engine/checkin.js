@@ -9,16 +9,17 @@
 import { signed, pluralWord, joinFr, cap } from "../lib/format.js";
 import { fmtLong, fmtDM } from "../lib/dates.js";
 import { fmtKg, num } from "./util.js";
-import { metrics, plannedIn } from "./metrics.js";
+import { metrics, plannedIn, weekTally } from "./metrics.js";
 import { nutritionModeOf } from "./nutrition.js";
-import { zoneAu, longPain, isSeverePain } from "./readiness.js";
+import { zoneAu, longPain } from "./readiness.js";
 import { alertsLine, weekAlerts } from "./health-week.js";
-import { normRules, isNum, roundTo, dn, kn, wdn, mondayDn, todayOf, gap, endDot, clientOf, programFor, daysOf, rulesOf, isKey } from "./util.js";
+import { DEFAULT_RULES, normRules, isNum, roundTo, dn, kn, wdn, mondayDn, todayOf, gap, endDot, clientOf, programFor, daysOf, rulesOf, isKey } from "./util.js";
 import { exName, jourTxt, doneOf, formWords } from "./words.js";
 import { recordsList, recordsSentence } from "./records.js";
 import { coachSees, coachDays } from "./shared.js";
 import { unsaidDays } from "./presence.js";
 import { habitsLine } from "./habits.js";
+import { weekDone, stillAhead, unsaidSaid, painWord } from "./week-said.js";
 import { caloriesProposal, volumeProposal, trainedWeeks } from "./proposals.js";
 
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -153,27 +154,32 @@ const painDays = pains => new Set(pains.map(p => p.date)).size;
  * semaine du bilan, souvent lu la semaine d'après.
  * @param {Client} client @param {Metrics|CheckinMetrics} m @param {string} today
  * @param {import("./readiness.js").PainEpisode|null} [long] douleur qui dure depuis plus de 7 jours, aujourd'hui (`longPain`)
+ * @param {number} [threshold] seuil de douleur du coach pour cet élève : « douleur » à partir de là, « gêne » en dessous (`painWord`)
  */
-export function autoSummary(client, m, today, long = null) {
+export function autoSummary(client, m, today, long = null, threshold = DEFAULT_RULES.painThreshold) {
   const first = client.firstName || "Ton élève";
   const out = [];
   // Une séance arrêtée avant la fin compte (VE-13) ; le résumé le dit à côté, jamais « 0 séance ».
   const stopped = ("abandoned" in m ? m.abandoned : /** @type {CheckinMetrics} */ (m).stopped) || 0;
   const cut = !stopped ? "" : stopped === m.done ? (stopped > 1 ? ", toutes arrêtées avant la fin" : ", arrêtée avant la fin") : `, dont ${stopped} ${stopped > 1 ? "arrêtées" : "arrêtée"} avant la fin`;
-  const unnoted = ("unnoted" in m && m.unnoted) || [];
-  if (m.planned > 0) {
+  const unnoted = ("unnoted" in m && m.unnoted) || [], ahead = ("ahead" in m && m.ahead) || 0;
+  const waits = "waiting" in m && m.waiting && !m.done && !unnoted.length ? m.waiting : 0;
+  // Bilan lu avant la fin de sa semaine (V5C-07) : rien n'était encore dû, ou il en reste, et c'est dit.
+  if (m.planned > 0 && !m.done && ahead >= m.planned) out.push(`${waits ? `${first} n'a pas encore commencé son programme` : first} : ${weekDone(m)}.`);
+  else if (m.planned > 0) {
     let s = `${first} : ${doneOf(m.done, m.planned)}${cut}`;
     // Sans jugement (EQ-18) : une séance « pas faite », jamais « ratée ».
     if (m.missed.length === 1) s += `, séance pas faite ${jourTxt(m.missed[0], today)}`;
     else if (m.missed.length > 1) s += `, ${m.missed.length} séances pas faites`;
-    if (unnoted.length) s += `, ${unnoted.length} pas ${unnoted.length > 1 ? "notées" : "notée"}`;
+    if (unnoted.length) s += `, ${unsaidSaid(unnoted.length)}`;
+    if (ahead) s += `, ${stillAhead(ahead)}`;
     out.push(endDot(s));
-  } else if ("waiting" in m && m.waiting && !m.done && !unnoted.length) out.push(`${first} n'a pas encore commencé son programme : ${m.waiting} ${pluralWord(m.waiting, "séance prévue", "séances prévues")}.`);
+  } else if (waits) out.push(`${first} n'a pas encore commencé son programme : ${waits} ${pluralWord(waits, "séance prévue", "séances prévues")}.`);
   else if (unnoted.length) out.push(`${first} : ${m.done > 0 ? `${m.done} ${pluralWord(m.done, "séance faite", "séances faites")}, ` : ""}${unnoted.length} ${pluralWord(unnoted.length, "séance en présentiel pas notée", "séances en présentiel pas notées")}.`);
   else out.push(m.done > 0 ? endDot(`${first} : ${m.done} ${pluralWord(m.done, "séance faite", "séances faites")}${cut}`) : `${first} : aucune séance prévue ni faite.`);
   const prs = "from" in m ? toCheckinMetrics(m).prs : m.prs;
   if (prs.length) out.push(recordsLine(prs));
-  else if (m.tonnagePrev > 0 && m.tonnage > 0) {
+  else if (m.tonnagePrev > 0 && m.tonnage > 0 && !ahead) { // semaine pas finie : pas de « en baisse de 49 % » (V5C-07)
     const d = (m.tonnage - m.tonnagePrev) / m.tonnagePrev;
     // Semaine allégée (celle-ci ou la précédente) : l'écart vient d'abord de là, on le dit.
     const why = m.deload ? " (semaine allégée)" : m.prevDeload ? " (semaine d'avant allégée)" : "";
@@ -193,9 +199,10 @@ export function autoSummary(client, m, today, long = null) {
   const pains = lasting ? m.pains.filter(p => p.zone !== lasting.zone) : m.pains;
   if (pains.length) {
     const top = pains.reduce((a, b) => (b.score > a.score ? b : a)), n = painDays(pains);
-    // À 8/10 ou plus, ou une blessure décrite, ce n'est pas une « gêne » : les mots de l'app ce jour-là (RE-13).
-    const strong = isSeverePain(top.score, top.note);
-    out.push(n === 1 ? `${strong ? "Douleur forte" : top.score >= 4 ? "Douleur" : "Gêne"} ${zoneAu(top.zone)} signalée ${jourTxt(top.date, today)} (${top.score}/10).` : `Douleurs signalées ${n} jours, jusqu'à ${top.score}/10 ${zoneAu(top.zone)}${strong ? " (douleur forte)" : ""}.`);
+    // À 8/10 ou plus, ou une blessure décrite, ce n'est pas une « gêne » : les mots de l'app ce jour-là (RE-13). Le mot de la
+    // réponse aussi (V5C-09).
+    const word = painWord(top, threshold), strong = word === "douleur forte";
+    out.push(n === 1 ? `${cap(word)} ${zoneAu(top.zone)} signalée ${jourTxt(top.date, today)} (${top.score}/10).` : `${word === "gêne" ? "Gênes signalées" : "Douleurs signalées"} ${n} jours, jusqu'à ${top.score}/10 ${zoneAu(top.zone)}${strong ? " (douleur forte)" : ""}.`);
   }
   // Calories seulement en mode chiffré (calories ou macros) ; sinon, seulement la régularité des repas notés.
   const mode = nutritionModeOf(client), meals = m.mealsDays || 0;
@@ -275,7 +282,7 @@ export function weeklyCheckin(client, program, days, weekStart, rules, now, opts
   // Observations pour le coach (ex. apport noté bien sous la cible) : à la suite du résumé, et à part dans `notes`.
   // `care` (grossesse, feu vert attendu…) reste à part : il ne part jamais à l'IA avec le résumé ou les notes.
   const alerts = weekAlerts(D, from, to);
-  return { week, from, to, due, metrics: toCheckinMetrics(m), proposals, summary: { text: [alertsLine(client, alerts, D, today), autoSummary(client, m, today, m.pains.length ? longPain(coachDays(client, D), today) : null), ...notes].filter(Boolean).join(" "), by: "auto" }, notes, care: cal.care, alerts };
+  return { week, from, to, due, metrics: toCheckinMetrics(m), proposals, summary: { text: [alertsLine(client, alerts, D, today), autoSummary(client, m, today, m.pains.length ? longPain(coachDays(client, D), today) : null, R.painThreshold), ...notes].filter(Boolean).join(" "), by: "auto" }, notes, care: cal.care, alerts };
 }
 
 /**
@@ -295,9 +302,9 @@ export function sharedMetrics(m, c) {
 /**
  * Bilan enregistré, tel que le coach peut le lire maintenant (VE-10) : un partage coupé depuis retire aussi les chiffres,
  * les phrases du résumé et les observations qui le citent, même dans un bilan déjà validé. Rien à cacher : le même objet.
- * @param {Client|null|undefined} c @param {Checkin} chk @param {string} today @returns {Checkin}
+ * @param {Client|null|undefined} c @param {Checkin} chk @param {string} today @param {number} [threshold] son seuil de douleur @returns {Checkin}
  */
-export function coachCheckin(c, chk, today) {
+export function coachCheckin(c, chk, today, threshold) {
   const m = chk && chk.metrics;
   if (!c || !m) return chk;
   const body = coachSees(c, "corps"), form = coachSees(c, "forme"), food = coachSees(c, "nutrition");
@@ -307,7 +314,7 @@ export function coachCheckin(c, chk, today) {
   if (!cut) return chk;
   const metrics = sharedMetrics({ ...m, pains: m.pains || [], missed: m.missed || [], prs: m.prs || [] }, c);
   /** @type {Checkin} */
-  const out = { ...chk, metrics, summary: { text: [alertsLine(c, chk.alerts, null, today), autoSummary(c, metrics, today), ...notes].filter(Boolean).join(" "), by: "auto" } };
+  const out = { ...chk, metrics, summary: { text: [alertsLine(c, chk.alerts, null, today), autoSummary(c, metrics, today, null, threshold), ...notes].filter(Boolean).join(" "), by: "auto" } };
   if (notes.length) out.notes = notes; else delete out.notes;
   return out;
 }
@@ -316,25 +323,28 @@ export function coachCheckin(c, chk, today) {
  * Ce qui n'est ni fait, ni « pas fait », et que le bilan dit comme la file et la fiche :
  * - `unnoted` : séances en présentiel que personne n'a notées (coach en vacances, oubli), on ne sait pas ;
  * - `waiting` : séances prévues avant la toute première du programme en cours (« Avant la 1re séance » dans la fiche) :
- *   le programme n'est pas commencé, rien n'est « pas fait ».
+ *   le programme n'est pas commencé, rien n'est « pas fait » ;
+ * - `ahead` : bilan du vendredi, du samedi ou du dimanche, la semaine n'est pas finie : celles qui restent. Le prévu est celui de la
+ *   semaine entière, le total de la fiche, et le reste une fois validé (V5C-07) ; l'assiduité se juge sans elles.
  * @param {World} w @param {Client} c @param {Program} program @param {CheckinMetrics} m @param {{ from:string, to:string }} wk @param {number} now @returns {CheckinMetrics}
  */
 function withUnsaid(w, c, program, m, wk, now) {
   const days = daysOf(w, c.id), missed = m.missed || [], unnoted = unsaidDays(w, c, missed), left = unnoted.length ? missed.filter(d => !unnoted.includes(d)) : missed;
-  const begun = plannedIn(c, program, days, wk.from, wk.to, todayOf(c, now), { begun: true });
+  const today = todayOf(c, now), begun = plannedIn(c, program, days, wk.from, wk.to, today, { begun: true });
   const waiting = Math.max(0, m.planned - begun.planned), rest = waiting ? left.filter(d => begun.missed.includes(d)) : left;
-  if (!unnoted.length && !waiting) return m;
-  const all = m.planned - waiting, planned = unnoted.length ? Math.max(m.done || 0, all - unnoted.length) : all;
-  return { ...m, planned, adherence: planned > 0 ? roundTo(Math.min(1, (m.done || 0) / planned), 3) : 1, missed: rest, ...(unnoted.length ? { unnoted } : {}), ...(waiting ? { waiting } : {}) };
+  const all = weekTally(c, program, days, wk.from, today), ahead = all.ahead || 0;
+  if (!unnoted.length && !waiting && !ahead && all.planned === m.planned) return m;
+  const planned = unnoted.length ? Math.max(m.done || 0, all.planned - unnoted.length) : all.planned, due = planned - ahead;
+  return { ...m, planned, adherence: due > 0 ? roundTo(Math.min(1, (m.done || 0) / due), 3) : 1, missed: rest, ...(unnoted.length ? { unnoted } : {}), ...(waiting ? { waiting } : {}), ...(ahead ? { ahead } : {}) };
 }
 /**
- * Les séances d'un bilan, en mots, les mêmes dans la file et la colonne de droite : « 2 séances sur 3 », « 1 séance »,
- * « 2 séances pas notées », « programme pas commencé ». @param {CheckinMetrics} m
+ * Les séances d'un bilan, en mots, les mêmes dans la file et la colonne de droite : « 2 séances sur 3 », « 2 séances sur 3, une encore
+ * prévue », « 1 séance », « 2 séances pas notées », « programme pas commencé ». @param {CheckinMetrics} m
  */
 export function sessionsSaid(m) {
-  const n = (m.unnoted || []).length, done = m.done || 0;
-  const base = m.planned > 0 ? doneOf(done, m.planned) : done ? `${done} ${pluralWord(done, "séance", "séances")}` : n ? "" : m.waiting ? "programme pas commencé" : "aucune séance";
-  return [base, n ? `${n} ${base ? "" : pluralWord(n, "séance ", "séances ")}pas ${n > 1 ? "notées" : "notée"}` : ""].filter(Boolean).join(", ");
+  const n = (m.unnoted || []).length, done = m.done || 0, idle = m.waiting && !done && !n ? "programme pas commencé" : "";
+  const base = m.planned > 0 ? [(m.ahead || 0) >= m.planned ? idle : "", weekDone(m)].filter(Boolean).join(", ") : done ? `${done} ${pluralWord(done, "séance", "séances")}` : n ? "" : idle || "aucune séance";
+  return [base, unsaidSaid(n, !base)].filter(Boolean).join(", ");
 }
 
 /** Bilans recalculés, par monde (immuable) puis par bilan et jour. @type {WeakMap<object, Map<string, Checkin>>} */
@@ -353,7 +363,7 @@ export function freshCheckin(w, chk, now) {
   const c = clientOf(w, chk.clientId);
   if (!c) return chk;
   const program = programFor(w, c.id);
-  if (chk.status !== "a_valider" || !program) return coachCheckin(c, chk, todayOf(c, now));
+  if (chk.status !== "a_valider" || !program) return coachCheckin(c, chk, todayOf(c, now), rulesOf(w, c.id).painThreshold);
   const key = `${chk.id}|${todayOf(c, now)}`;
   let memo = FRESH.get(w);
   if (!memo) { memo = new Map(); FRESH.set(w, memo); }
@@ -362,7 +372,7 @@ export function freshCheckin(w, chk, now) {
   const wc = weeklyCheckin(c, program, daysOf(w, c.id), chk.week, rulesOf(w, c.id), now, { decisions: w.decisions });
   const metrics = withUnsaid(w, c, program, wc.metrics, wc, now), D = coachDays(c, daysOf(w, c.id)), today = todayOf(c, now);
   /** @type {Checkin} */
-  const out = { ...chk, metrics, summary: metrics === wc.metrics ? wc.summary : { text: [alertsLine(c, wc.alerts, daysOf(w, c.id), today), autoSummary(c, metrics, today, metrics.pains.length ? longPain(D, today) : null), ...wc.notes].filter(Boolean).join(" "), by: "auto" } };
+  const out = { ...chk, metrics, summary: metrics === wc.metrics ? wc.summary : { text: [alertsLine(c, wc.alerts, daysOf(w, c.id), today), autoSummary(c, metrics, today, metrics.pains.length ? longPain(D, today) : null, rulesOf(w, c.id).painThreshold), ...wc.notes].filter(Boolean).join(" "), by: "auto" } };
   if (wc.notes.length) out.notes = wc.notes; else delete out.notes;
   if (wc.care) out.care = wc.care; else delete out.care;
   if (wc.alerts.length) out.alerts = wc.alerts; else delete out.alerts;

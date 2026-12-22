@@ -4,7 +4,8 @@
 import { html, useMemo } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
-import { backToProgram, programsBefore, todayOf } from "../../engine/index.js";
+import { backToProgram, deJour, programFor, programsBefore, todayOf, todayUnnoted, withCoachSince } from "../../engine/index.js";
+import { joinFr } from "../../lib/format.js";
 import { Button } from "../../ui/components.js";
 import { useConfirm, useToast } from "../../ui/screen.js";
 import { awayTail, willRead } from "./away.js";
@@ -22,17 +23,32 @@ export function backLabel(x) {
 
 /**
  * Ce que le retour fait, dit avant de le faire : où le programme reprend, ce que devient celui d'aujourd'hui, le cycle suivant,
- * et si l'élève le lira. @param {World} w @param {Client} client @param {ProgramBefore} x
+ * et si l'élève le lira. Une séance avec le coach pas encore notée (V5C-01) : elle reste à noter ; celle d'aujourd'hui, avec un programme
+ * assigné aujourd'hui, s'en va avec lui : à noter d'abord. @param {World} w @param {Client} client @param {ProgramBefore} x @param {number} [now]
  */
-export function backSaid(w, client, x) {
+export function backSaid(w, client, x, now = Date.now()) {
   const first = nameOf(client), r = x.replaces, nx = x.next;
   return [
     x.over ? `Ses ${x.weeks} semaines étaient faites : il revient tel quel, avec ses réglages.`
       : `Il reprend ${x.week ? `à la semaine ${x.week} sur ${x.weeks}` : "là où il en était"}, avec ses réglages.`,
-    r && (r.kept ? `${quote(r.name)} s'arrête là, son historique reste intact.` : `${quote(r.name)} s'en va : aucune séance n'a été commencée avec.`),
+    r && (r.kept ? `${quote(r.name)} s'arrête là, son historique reste intact.` : x.asked ? `${quote(r.name)} s'en va.` : `${quote(r.name)} s'en va : aucune séance n'a été ${withCoachSince(client, x.leftOn) ? "notée" : "commencée"} avec.`),
     nx && dot(`Ensuite : ${quote(nx.name)}, ${nx.startsOn ? `dès le ${dayLabel(nx.startsOn)}` : "après la reprise du suivi"}`),
     willRead(w, client, `${first} le lira dans votre fil.`, first),
+    x.asked ? askedSaid(x.asked, todayOf(client, now)) : "", todaySaid(w, client, x, now),
   ].filter(Boolean).join(" ");
+}
+
+/** « La séance de lundi n'est pas notée : elle t'attend toujours dans « À traiter ». » @param {string[]} days @param {string} today */
+export const askedSaid = (days, today) => (days.length === 1 ? `La séance ${deJour(days[0], today)} n'est pas notée : elle t'attend toujours dans « À traiter ».`
+  : `Les séances ${joinFr(days.map(d => deJour(d, today)))} ne sont pas notées : elles t'attendent toujours dans « À traiter ».`);
+/** Programme assigné il y a moins d'une demi-heure : aucune séance n'a pu avoir lieu avec lui. */
+const JUST_MS = 30 * 60000;
+/** Celle d'aujourd'hui avec le coach, que le retour retire sans rien garder. @param {World} w @param {Client} client @param {ProgramBefore} x @param {number} now */
+function todaySaid(w, client, x, now) {
+  const at = programFor(w, client.id)?.assignedAt;
+  if (Number.isFinite(at) && now - /** @type {number} */ (at) < JUST_MS) return "";
+  const here = todayUnnoted(w, client, now), after = here && backToProgram(w, { clientId: client.id, programId: x.programId }, now), c = after && after.clients.find(k => k.id === client.id);
+  return here && after && c && !todayUnnoted(after, c, now) ? `Sa séance d'aujourd'hui avec toi part aussi : si elle a eu lieu, note-la d'abord.` : "";
 }
 
 /** @param {{ w: World, client: Client, now: number }} props */

@@ -81,7 +81,7 @@ const dice = s => { let r = s * 7919; return () => { r = (r * 1103515245 + 12345
 test("VC-02 : 30 € lundi, 25 € mardi : la même séance ; notée, rien n'est demandé, ni ce jour-là ni dix jours après", async () => {
   const first = take(DEMO, { key: "avance", amount: 30 }, DAY, "gerard"), rest = cl(first, "gerard").billing.payments.at(-1);
   assert.deepEqual(pays(first, "gerard", DAY), ["2026-12-21 30 paye Séance d'avance", "2026-12-21 25 en_attente Séance d'avance (reste)"]);
-  assert.equal(sp(M.aheadText(cl(first, "gerard"), T(DAY, 20))), "1 séance payée d'avance (30 €) : 25 € restent à payer, demandés avec elle.");
+  assert.equal(sp(M.aheadText(cl(first, "gerard"), T(DAY, 20))), "1 séance payée en partie d'avance (30 €) : 25 € restent à payer, demandés avec elle.");
   // Le lendemain, ce qui lui manque d'abord, sous son nom ; puis la séance d'après.
   assert.deepEqual(sheet(first, NEXT, "gerard", { here: true, withMe: true }), ["Le reste de la séance d'aujourd'hui · 30 € déjà payés d'avance · 25", "La séance d'après · D'avance : elle ne sera pas redemandée · 55"]);
   assert.deepEqual(sheet(first, NEXT, "gerard", { withMe: true })[0], "Le reste de sa prochaine séance · 30 € déjà payés d'avance · 25");
@@ -137,7 +137,7 @@ test("VC-02 : deux séances commencées d'avance, et une demandée : chacune son
   let w = take(take(tom(), { key: "avance", amount: 30 }, DAY), { key: "avance", amount: 20 }, NEXT);
   // « avance » : une séance de plus, jamais la même.
   assert.deepEqual(sheet(w, NEXT), ["Le reste de sa prochaine séance · 30 € déjà payés d'avance · 25", "Le reste de la séance d'après · 20 € déjà payés d'avance · 35", "Une séance de plus · D'avance : elle ne sera pas redemandée · 55"]);
-  assert.equal(sp(M.aheadText(cl(w), T(NEXT))), "2 séances payées d'avance (50 €) : 60 € restent à payer, demandés avec elles.");
+  assert.equal(sp(M.aheadText(cl(w), T(NEXT))), "2 séances payées en partie d'avance (50 €) : 60 € restent à payer, demandés avec elles.");
   // Le surplus finit la première, puis la suivante.
   const id = cl(w).billing.payments[1].id, plan = /** @type {any} */ (E.payPlan(cl(w), { key: id, amount: 60, spill: true }, NEXT));
   assert.deepEqual([sp(M.spillNames(plan.next)), pays(take(w, { key: id, amount: 60, spill: true }, NEXT)).map(x => x.replace(/^\S+ /, ""))],
@@ -184,7 +184,7 @@ test("VC-02 : notée, retirée, déplacée : la séance d'avance se rend telle q
 
 test("VC-02 : au forfait, au mois ou à la fin du suivi, une séance d'avance payée en deux fois reste une séance, écrite une fois", () => {
   const w = take(take(tom(), { key: "avance", amount: 30 }, DAY), { key: "pay_tom_avance_2026-12-21_reste", amount: 10 }, NEXT), t = T(NEXT, 20);
-  assert.equal(sp(E.prepaidText(/** @type {any} */ (E.prepaidOf(cl(w), t)))), "Déjà payé, pas encore fait : 1 séance (40 €).");
+  assert.equal(sp(E.prepaidText(/** @type {any} */ (E.prepaidOf(cl(w), t)))), "Déjà payé, pas encore fait : 1 séance, payée en partie (40 €).");
   assert.deepEqual(E.askedEarly(cl(w), t), { months: 0, sessions: 1500 });
   const month = E.changeFormula(w, { clientId: "tom", formula: "mensuel", price: 150, nextDue: "2027-01-05" }, t), p = cl(month).billing.payments.at(-1);
   assert.deepEqual([M.aheadWhen(cl(month), p), sp(awaitedWords(row(month, NEXT, "tom"), NEXT))], ["pour une séance pas encore faite", "15 € attendus pour une séance pas encore faite"]);

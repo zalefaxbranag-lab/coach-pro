@@ -12,14 +12,14 @@ import { haptic } from "../../lib/haptics.js";
 import { scrollInto } from "../../lib/scroll.js";
 import { dayKey, fmtLong, fmtDM, mondayOf, tsAt } from "../../lib/dates.js";
 import { cap, eur } from "../../lib/format.js";
-import { autopilot, sessionInProgress, clientOf, coachTzOf, archiveCheckins, cardBack, absenceOfCard, daysOf, MAX_CARDS, greeting } from "../../engine/index.js";
+import { autopilot, sessionInProgress, clientOf, coachTzOf, archiveCheckins, cardBack, absenceOfCard, daysOf, leftLog, MAX_CARDS, greeting } from "../../engine/index.js";
 import { PageHead, Avatar, Empty, Collapsible, Button } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
 import { useClock, boardOf, splitBoardOf, firstNameOf, pendingOf, minuteOf, useWide, useHold } from "./queue-data.js";
 import { activeNowOf, invitePending } from "./activity-data.js";
 import { ToSendBar } from "./invite-bar.js";
-import { absenceBackText } from "./money-words.js";
+import { absenceBackText, leftBackText } from "./money-words.js";
 import { effortOf, effortLabel, roundMin, withoutLabel, wordPlural, splitQueue, bilansMinutes, savedLine, savedOf, isOldBilan, cardMeta, cardSubjects, sessionsIn, seenWords, careBilans, careLine } from "./queue-logic.js";
 import { QueueCard, useCardActions, openPath } from "./queue-card.js";
 import { QueuePreview, QueueContext, NothingSelected } from "./queue-detail.js";
@@ -322,7 +322,8 @@ function HandledToday({ w, now, list }) {
   const back = card => {
     // Absence décomptée ou facturée : « Remettre » la rend, et le dit (C01). Lu avant le geste.
     const t = Date.now(), ids = idsOf(card), abs = ids.length === 1 ? absenceOfCard(ids[0]) : null;
-    const said = abs ? absenceBackText(clientOf(store.get(), abs.clientId), abs.date) : "";
+    const left = abs && card.ref && card.ref.left ? leftLog(daysOf(w, abs.clientId)[abs.date]) : null; // commencée par l'élève, pas terminée (V5C-05)
+    const said = !abs ? "" : left ? leftBackText(clientOf(store.get(), abs.clientId), left, abs.date) : absenceBackText(clientOf(store.get(), abs.clientId), abs.date);
     const token = store.update("Carte remise dans la file", x => ids.reduce((y, id) => cardBack(y, { cardId: id }, t), x));
     if (!token) return;
     haptic("tap");
@@ -333,7 +334,7 @@ function HandledToday({ w, now, list }) {
       <ul class="list" aria-label="Cartes vues ou reportées aujourd'hui">
         ${list.map(card => {
           const day = card.ref && typeof card.ref.date === "string" ? card.ref.date : "";
-          const kind = card.ref && card.ref.kind, held = kind === "absences" || (kind === "absence" && !!/** @type {any} */ (daysOf(w, card.clientId)[day] || {}).cancelled);
+          const kind = card.ref && card.ref.kind, held = kind === "absences" || (kind === "absence" && !!/** @type {any} */ (daysOf(w, card.clientId)[day] || {}).cancelled) || (kind === "absence" && ((clientOf(w, card.clientId) || /** @type {any} */ ({})).billing.waived || []).includes(card.ref.left) && "sans toi");
           return html`<li key=${card.id} class="row ca-handled-row">
             <${Avatar} person=${clientOf(w, card.clientId)} size="s" />
             <span class="grow stack" style="--gap:2px"><span class="title wrap-any">${card.title}</span><span class="subline wrap-any">${cardMeta(card).label} · ${seenWords(card, (w.cards || {})[idsOf(card)[0]], tz, now, held)}</span></span>

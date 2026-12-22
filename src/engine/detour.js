@@ -7,7 +7,8 @@
  * - `aside` : l'autre programme a servi. Ses jours restent les siens (`programOn`), et l'assiduité les juge avec son rythme, dès
  *   la première séance faite (`plannedIn`).
  * - `idle` : personne ne l'avait commencé (assigné par erreur). L'entrée est au nom du programme repris : une séance en
- *   présentiel que personne n'a notée attend toujours sa réponse (presence.js), une séance oubliée se note avec ses exercices.
+ *   présentiel que personne n'a notée attend toujours sa réponse (presence.js), une séance oubliée se note avec ses exercices. `rdv` : les
+ *   séances que l'autre programme avait prévues avec le coach sont gardées jour par jour (rdv.js), ces jours-là et aucun autre (V5C-01).
  * Pur : tout vient des arguments.
  */
 import { isKey, programStart } from "./util.js";
@@ -33,7 +34,8 @@ export function detoursOf(client, program) {
   const list = client && Array.isArray(client.pastPrograms) ? client.pastPrograms : NONE;
   if (!program || !list.some(e => !!e && isDetour(e, program.id))) return NONE;
   const start = programStart(client, program).key;
-  return list.filter(e => !!e && isDetour(e, program.id) && isKey(e.from) && isKey(e.to) && e.from <= e.to && (!start || e.from >= start)).sort(byFrom);
+  // Ses rendez-vous gardés ailleurs (`rdv`) : pour l'agenda, des jours comme les autres d'un détour, sans question à lui.
+  return list.filter(e => !!e && isDetour(e, program.id) && isKey(e.from) && isKey(e.to) && e.from <= e.to && (!start || e.from >= start)).map(e => (e.idle && e.rdv ? { ...e, idle: false } : e)).sort(byFrom);
 }
 
 /** Le détour où tombe ce jour, s'il y en a un. @param {PastProgram[]} detours @param {string} key */

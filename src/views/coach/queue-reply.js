@@ -10,9 +10,9 @@
 import { html, useState, useEffect, useMemo, useRef } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
-import { fmtAgo, fmtClock } from "../../lib/dates.js";
+import { fmtAgo, fmtClock, dayKey } from "../../lib/dates.js";
 import { FLAGS } from "../../config.js";
-import { resolveCard, saysPregnant, sendMessage, shownName, studentAway, clientOf, todayOf, toldMother } from "../../engine/index.js";
+import { resolveCard, saysPregnant, sendMessage, shownName, studentAway, clientOf, todayOf, toldMother, tzOf, whenTxt } from "../../engine/index.js";
 import { keptHere } from "./away.js";
 import { Button, IconButton, Badge, AiBadge, Notice, TextArea } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
@@ -23,6 +23,7 @@ import { healthRead } from "../../ai/health-read.js";
 import { useCopilot, brouillonCtx, dangerIn, templateOr, copilotOn, readyCopilot, COACH_DANGER_NOTE, alertAside, asideNote } from "./queue-ai.js";
 import { actionToast, intentOf, deNom, endDot } from "./queue-logic.js";
 import { loadDraft, saveDraft, clearDraft, replyKey } from "./queue-drafts.js";
+import { useAskedDay } from "./reply-move.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Card} Card */
@@ -36,7 +37,7 @@ import { loadDraft, saveDraft, clearDraft, replyKey } from "./queue-drafts.js";
  *   card?: Card|null, aiAllowed?: boolean, sendLabel?: string, onSend: (p: ReplyPayload) => boolean,
  *   extraFacts?: string[], placeholder?: string, rows?: number, voice?: boolean, label?: string, submit?: () => void,
  *   hideDangerNote?: boolean, templateFacts?: string[], variant?: number, auto?: boolean, follow?: boolean, ctxKey?: string,
- *   draftKey?: string, news?: boolean }} o
+ *   draftKey?: string, news?: boolean, low?: any }} o
  * `submit` remplace l'envoi du raccourci ⌘/Ctrl+Entrée (bilans : « Valider et suivant »). `hideDangerNote` : l'écran
  * affiche déjà l'avertissement de signal grave plus haut (pas de doublon). `templateFacts` et `variant` : faits et
  * tournure du modèle local quand le copilote ne répond pas. `auto` : le copilote part seul (bilans, seulement si le
@@ -44,7 +45,8 @@ import { loadDraft, saveDraft, clearDraft, replyKey } from "./queue-drafts.js";
  * `ctxKey` : ce qui change le contexte en cours de route (décisions validées d'un bilan) ; tant que le coach n'a rien
  * tapé, le brouillon se réécrit avec : le modèle, ou le copilote s'il part seul ou si le coach l'a déjà demandé. `draftKey` : où garder ce que le coach tape (par défaut, le
  * brouillon de l'élève, partagé par la file et le fil de sa fiche). `news` : `draft` prend des nouvelles après un signe (sinon lu
- * sur la carte, `takesNews`) : le modèle reste proposé, même devant un signe grave, et le copilote n'écrit pas (ELV-02).
+ * sur la carte, `takesNews`) : le modèle reste proposé, même devant un signe grave, et le copilote n'écrit pas (ELV-02). `low` : écran
+ * bas (iPhone SE), le texte se lit en entier au-dessus de « Envoyer », puis ce contenu (s'il y en a), puis ses outils (V5C-11).
  */
 export function useReply(o) {
   const ctx = useMemo(() => brouillonCtx(o.w, o.clientId, o.now, o.card || null, o.extraFacts), [o.clientId, o.card && o.card.id, o.ctxKey || ""]);
@@ -186,25 +188,27 @@ export function useReply(o) {
   const aiLabel = ownBase.trim() ? (origin === "ia" ? "Réécrire" : "Améliorer") : text.trim() ? "Réécrire" : "Écrire avec ton copilote";
   const aiAria = ownBase.trim() ? "Améliorer mon texte avec ton copilote" : text.trim() ? "Réécrire avec ton copilote" : "Écrire avec ton copilote";
 
+  const tools = (badge || aiOn) && html`<div class="ca-reply-tools">
+      <span class="hstack ca-reply-links" style="--gap:6px">${!loading && badge}
+        ${showOwn && html`<button type="button" class="ca-link" onClick=${backToOwn}>Revenir à mon texte</button>`}
+        ${!loading && !showOwn && origin === "ia" && o.draft && html`<button type="button" class="ca-link" onClick=${backToModel}>Revenir au modèle</button>`}
+        ${!loading && origin === "brouillon" && html`<button type="button" class="ca-link" onClick=${forget}>Effacer le brouillon</button>`}</span>
+      ${aiOn && (loading
+        ? html`<span class="hstack ca-ai-wait" role="status"><${Icon} name="loader-circle" class="spin" /><span class="small">${improving.current ? "Ton copilote relit ton texte…" : "Ton copilote écrit…"}</span>
+            <button type="button" class="btn ghost ca-tap" onClick=${stop}>Annuler</button></span>`
+        : html`<button type="button" class="btn soft ca-tap ca-ai-btn" aria-label=${aiAria} onClick=${rewrite}><${Icon} name="sparkles" />${aiLabel}</button>`)}
+    </div>`;
   const body = recording
     ? html`<${VoiceRecorder} onCancel=${() => setRecording(false)} onDone=${(/** @type {{blobId: string, sec: number}} */ r) => deliver({ blobId: r.blobId, sec: r.sec })}
         sendLabel=${o.sendLabel || "Envoyer"} />`
     : html`<div class="ca-reply stack" style="--gap:8px" ref=${wrapRef}>
       ${showDanger && !o.hideDangerNote && html`<${Notice} tone="danger" icon="shield-alert">${COACH_DANGER_NOTE}<//>`}
       ${!showDanger && aside.kinds.length > 0 && html`<${Notice} tone="info" icon="shield-alert">${asideNote(aside.kinds, aiOn)}<//>`}
-      ${(badge || aiOn) && html`<div class="ca-reply-tools">
-        <span class="hstack ca-reply-links" style="--gap:6px">${!loading && badge}
-          ${showOwn && html`<button type="button" class="ca-link" onClick=${backToOwn}>Revenir à mon texte</button>`}
-          ${!loading && !showOwn && origin === "ia" && o.draft && html`<button type="button" class="ca-link" onClick=${backToModel}>Revenir au modèle</button>`}
-          ${!loading && origin === "brouillon" && html`<button type="button" class="ca-link" onClick=${forget}>Effacer le brouillon</button>`}</span>
-        ${aiOn && (loading
-          ? html`<span class="hstack ca-ai-wait" role="status"><${Icon} name="loader-circle" class="spin" /><span class="small">${improving.current ? "Ton copilote relit ton texte…" : "Ton copilote écrit…"}</span>
-              <button type="button" class="btn ghost ca-tap" onClick=${stop}>Annuler</button></span>`
-          : html`<button type="button" class="btn soft ca-tap ca-ai-btn" aria-label=${aiAria} onClick=${rewrite}><${Icon} name="sparkles" />${aiLabel}</button>`)}
-      </div>`}
+      ${!o.low && tools}
       <${TextArea} value=${text} rows=${o.rows || 5} label=${o.label || "Ton message"}
         placeholder=${waiting ? "Ton copilote prépare ta réponse…" : o.placeholder || "Écris ta réponse…"}
         onInput=${(/** @type {string} */ v) => { touched.current = true; typed.current = true; if (loading) cop.cancel(); setText(v); if (origin !== "libre" && origin !== "brouillon") setOrigin("libre"); saveDraft(o.w, key, v, { own }); }} onSubmit=${o.submit || sendText} />
+      ${o.low}${o.low && tools}
       ${cop.st.status === "fallback" && asked.current !== "auto" && html`<p class="xs muted ca-note" role="status">${cop.st.note} ${cop.st.text ? (improving.current ? "Ton texte reste tel quel." : "Modèle proposé à la place.") : ""}</p>`}
     </div>`;
 
@@ -284,11 +288,11 @@ export function isWorry(text, who) {
 /**
  * Extrait du contexte : messages en attente (question) ou raison de la carte. Tous les messages sans réponse sont là :
  * ceux qui parlent d'une gêne ou d'une attente d'abord (épinglés), puis les 3 derniers ; « Voir les 10 messages »
- * déplie le reste, dans l'ordre.
+ * déplie le reste, dans l'ordre. Un message d'hier ou d'avant dit son jour et son heure : « demain » se lit de là (V5C-11).
  * @param {{ w: World, card: Card, now: number }} props
  */
 export function CardContext({ w, card, now }) {
-  const [all, setAll] = useState(false);
+  const [all, setAll] = useState(false), tz = tzOf(clientOf(w, card.clientId));
   const ids = card.ref && Array.isArray(card.ref.messageIds) ? new Set(card.ref.messageIds) : null;
   const msgs = ids ? (w.messages || []).filter(m => ids.has(m.id)).sort((a, b) => a.at - b.at) : [];
   if (msgs.length) {
@@ -301,7 +305,7 @@ export function CardContext({ w, card, now }) {
     const quote = (m, pin = false) => html`<div key=${m.id} class=${`ca-quote${pin ? " ca-pin" : ""}`}>
       ${m.kind === "vocal" ? html`<${VoicePlayer} blobId=${m.blobId} sec=${m.sec} />` : m.kind === "photo" ? html`<span class="hstack small"><${Icon} name="image" />Photo envoyée</span>` : null}
       ${m.text && html`<p class="pre wrap-any">${m.text}</p>`}
-      <span class="xs muted">${pin ? html`<${Icon} name="triangle-alert" class="ca-inline" />À lire d'abord · ` : ""}${fmtAgo(m.at, now)}</span>
+      <span class="xs muted">${pin ? html`<${Icon} name="triangle-alert" class="ca-inline" />À lire d'abord · ` : ""}${dayKey(m.at, tz) === dayKey(now, tz) ? fmtAgo(m.at, now) : whenTxt(m.at, now, tz)}</span>
     </div>`;
     return html`<div class="ca-ctx stack" style="--gap:8px">
       ${msgs.length > 1 && html`<p class="xs muted ca-ctx-head">${msgs.length} messages sans réponse${pinned.length ? ` · ${pinned.length > 1 ? `${pinned.length} à lire d'abord, en tête` : "1 à lire d'abord, en tête"}` : ""}</p>`}
@@ -320,10 +324,11 @@ export function CardContext({ w, card, now }) {
  */
 export function ReplySheet({ w, card, actionId, now, draft, onClose, onDone }) {
   const first = shownName(w, card.clientId) || "ton élève";
+  const [low] = useState(() => innerHeight < 640);
   const toast = useToast();
-  const aiAllowed = aiForCard(card);
+  const aiAllowed = aiForCard(card), day = useAskedDay({ w, card, now, draft });
   const r = useReply({
-    w, clientId: card.clientId, now, intent: intentOf(actionId), draft, card, aiAllowed,
+    w, clientId: card.clientId, now, intent: intentOf(actionId), draft: day.draft, card, aiAllowed, follow: !!day.key, ctxKey: day.key, low: low && (day.body || true),
     sendLabel: "Envoyer", label: `Message à ${first}`,
     onSend: p => {
       const token = sendForCard(card, actionId, p, first);
@@ -340,7 +345,8 @@ export function ReplySheet({ w, card, actionId, now, draft, onClose, onDone }) {
       dismissable=${!r.recording} footer=${r.footer}>
     <div class="stack" style="--gap:14px">
       <${CardContext} w=${w} card=${card} now=${now} />
+      ${!low && !r.recording && day.body}
       ${r.body}
     </div>
-  <//>`;
+  <//>${day.sheet}`;
 }

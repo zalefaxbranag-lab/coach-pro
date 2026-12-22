@@ -212,7 +212,7 @@ test("bilan, carte et fiche : 2 séances faites pour 1 prévue", () => {
   const card = E.queue(w, now, { all: true }).find(x => x.clientId === "alex" && x.type === "bilan");
   assert.ok(card);
   assert.match(card.why, /Semaine du 7 déc\. : 2 séances faites \(1 prévue\)\./);
-  assert.match(E.draftFor(w, card, now), /^Alex, je n'ai que tes chiffres cette semaine : 2 séances faites \(1 prévue\)\./);
+  assert.match(E.draftFor(w, card, now), /^Alex, je n'ai que tes chiffres pour la semaine du 7 décembre : 2 séances faites \(1 prévue\)\./); // finie : nommée (V5C-08)
   // Aucun texte « N séances sur M » avec N > M, nulle part.
   const texts = [ck.summary.text, card.why, card.title, E.draftFor(w, card, now), E.clientState(w, "alex", now).sentence, E.clientState(w, "alex", now).detail,
     E.clientState(w, "alex", tsAt("2026-12-10", 20, 0, "Europe/Paris")).detail];

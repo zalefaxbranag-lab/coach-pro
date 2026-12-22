@@ -11,10 +11,11 @@
 import { useState, useRef, useEffect } from "../../lib/html.js";
 import { detectDangerIn, freeTexts, COACH_DANGER_NOTE } from "../../ai/safety.js";
 import { FLAGS, LS_PREFIX } from "../../config.js";
-import { clientOf, daysOf, programFor, todayOf, metrics, agendaFor, dayWord, checkinDecisions, doneOf, freshCheckin, alertCovers, shownName, checkinCareNow, isSeverePain, formWords } from "../../engine/index.js";
+import { clientOf, daysOf, programFor, todayOf, metrics, agendaFor, dayWord, checkinDecisions, freshCheckin, alertCovers, shownName, checkinCareNow, formWords, moveAsk, moveFact, writtenOn, rulesOf, weekGoal, weekDone, stillAhead, unsaidSaid, weekOver, painsWord, bilanPains, deloadWeek, sessionsSaid } from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
-import { mondayOf, addDays, fmtDM } from "../../lib/dates.js";
+import { mondayOf, addDays, fmtLong } from "../../lib/dates.js";
 import { kg as fmtKg, num, signed } from "../../lib/format.js";
+import { polite } from "../../lib/greet.js";
 import { trimFacts, cut, answerWord, shareableMetrics, prTxt, decisionFact, lightWeeks, lightOf, summaryMetrics, checkinNotes } from "./queue-logic.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
@@ -151,6 +152,12 @@ export function copilotFacts(w, clientId, now, card) {
     const shown = shownName(w, c), plain = (/** @type {string} */ t) => (shown && shown !== c.firstName ? t.split(shown).join(c.firstName) : t);
     facts.push(plain(card.title));
     if (card.type !== "question") facts.push(plain(card.why));
+    else {
+      // « Je décale à dimanche » : où en est l'agenda, et ce que « demain » voulait dire quand l'élève a écrit (V5C-11).
+      const ask = moveAsk(w, card, now), wrote = writtenOn(w, card, now);
+      if (ask) facts.push(moveFact(ask));
+      if (wrote) facts.push(`message écrit ${fmtLong(wrote)} : « demain » y veut dire ${fmtLong(addDays(wrote, 1))}`);
+    }
   }
   if (c.goal && c.goal.label) facts.push(`objectif : ${c.goal.label}`);
   const ag = agendaFor(w, clientId, now);
@@ -168,13 +175,15 @@ export function copilotFacts(w, clientId, now, card) {
   }
   const program = programFor(w, clientId);
   const m = metrics(c, daysOf(w, clientId), mondayOf(today), today, { program, today, viewer: "coach", names: exName, begun: true });
-  if (m.planned > 0) facts.push(`cette semaine : ${doneOf(m.done, m.planned)}`);
+  // Le compte de la fiche, semaine entière, et ce qui reste (V5C-07).
+  const goal = weekGoal(w, clientId, now);
+  if (goal.of > 0 || goal.unsaid) facts.push(`cette semaine : ${goal.possible ? goal.text : [goal.of > 0 ? weekDone({ done: goal.done, planned: goal.of, ahead: goal.ahead }) : "", unsaidSaid(goal.unsaid || 0)].filter(Boolean).join(", ")}`);
   for (const p of m.prs.slice(-2)) facts.push(`record ${p.name.toLowerCase()} : ${[p.kg ? fmtKg(p.kg) : "", p.reps ? `${p.reps} répétitions` : ""].filter(Boolean).join(", ")}`);
   if (consent.forme !== false) {
     if (Number.isFinite(m.readinessAvg)) facts.push(`forme moyenne de la semaine : ${num(/** @type {number} */ (m.readinessAvg), 1)} sur 3`);
     else if (m.formHalf) facts.push(`cette semaine : ${formWords(m)}`);
     // Une gêne se dit sans sa zone ni sa date : le copilote propose d'en parler, le coach voit le détail dans la fiche.
-    if (m.pains.length) facts.push(m.pains.some(p => isSeverePain(p.score, p.note)) ? "douleur forte signalée cette semaine" : "gêne signalée cette semaine");
+    if (m.pains.length) facts.push(`${painsWord(m.pains, rulesOf(w, clientId).painThreshold)} signalée cette semaine`);
   }
   if (consent.corps !== false && Number.isFinite(m.weightAvg)) {
     const d = Number.isFinite(m.weightPrevAvg) ? /** @type {number} */ (m.weightAvg) - /** @type {number} */ (m.weightPrevAvg) : null;
@@ -201,29 +210,34 @@ export function bilanFacts(w, chk, c, now) {
   const first = c.firstName || "l'élève";
   const m = shareableMetrics(chk.metrics || /** @type {any} */ ({}), c);
   const a = /** @type {any} */ (chk.answers || {});
-  const facts = [];
+  const facts = [], over = weekOver(chk.week, todayOf(c, now)), week = deloadWeek(chk.week);
   // Bilan non rempli : le dire en premier, pour qu'aucun brouillon ne remercie pour des réponses qui n'existent pas.
-  if (!chk.answers) facts.push(`${first} n'a pas rempli son bilan cette semaine : pas de réponses, seulement ses saisies`);
+  if (!chk.answers) facts.push(`${first} n'a pas rempli son bilan ${over ? `de ${week}` : "cette semaine"} : pas de réponses, seulement ses saisies`);
   if (typeof a.win === "string" && a.win.trim()) facts.push(`Victoire écrite par ${first} : « ${cut(a.win, 140)} »`);
   if (typeof a.hard === "string" && a.hard.trim()) facts.push(`Difficulté écrite par ${first} : « ${cut(a.hard, 140)} »`);
   for (const d of checkinDecisions(w, chk)) if (d.status === "approuvee" || d.status === "appliquee") facts.push(decisionFact(d));
+  // La bonne semaine, et une douleur qui demande des nouvelles : les mêmes règles que la réponse prête (V5C-08, V5C-09).
+  facts.push(over ? `Bilan de ${week}, finie : l'appeler par sa date, jamais « cette semaine »` : `Bilan de ${week}, pas encore finie`);
+  const sore = bilanPains(w, c, chk.week, now), hurts = sore.some(p => !p.gone);
+  if (hurts) facts.push("Douleur signalée : demander comment ça va maintenant, sans dire que rien ne change");
   // Observations du moteur pour le coach (`checkin.notes`, ex. apport noté bien sous la cible) : celles sur les repas
   // seulement si l'élève partage sa nutrition.
   const foodShared = !c.consent || c.consent.nutrition !== false;
   for (const n of checkinNotes(chk)) if (foodShared || !/kcal|apport|repas|calorie|protéine/i.test(n)) facts.push(`À vérifier (observation de l'app pour le coach) : ${cut(n, 150)}`);
-  if (isN(m.planned) && m.planned > 0) facts.push(`Séances de la semaine : ${doneOf(isN(m.done) ? m.done : 0, m.planned)}`);
+  if (isN(m.planned) && m.planned > 0) facts.push(`Séances de la semaine : ${sessionsSaid(m)}`);
   else if (isN(m.done) && m.done > 0) facts.push(`Séances de la semaine : ${m.done > 1 ? `${m.done} séances faites` : "1 séance faite"}`);
   for (const p of m.prs.slice(0, 2)) facts.push(`Record de la semaine : ${low(p.name)} ${prTxt(p)}`);
   if (isN(m.weightAvg)) {
     const d = isN(m.weightPrevAvg) ? Math.round((m.weightAvg - m.weightPrevAvg) * 10) / 10 : null;
     facts.push(`Poids moyen de la semaine : ${fmtKg(Math.round(m.weightAvg * 10) / 10)}${d === null ? "" : d === 0 ? " (stable)" : ` (${signed(d)} kg en une semaine)`}`);
   }
-  if (m.pains.length) facts.push("Gêne signalée cette semaine");
+  if (m.pains.length && !hurts) facts.push(sore.length ? "Douleur signalée, passée depuis" : "Gêne signalée dans la semaine");
   const words = ANSWER_KEYS.map(k => answerWord(k, a[k])).filter(Boolean).map(x => `${/** @type {any} */ (x).label.toLowerCase()} ${/** @type {any} */ (x).word}`);
   if (words.length) facts.push(`Réponses au bilan : ${words.join(", ")}`);
   const light = lightWeeks(w.decisions || [], c.id);
   if (light.has(chk.week)) facts.push("Semaine allégée cette semaine-là (prévue)");
-  if (isN(m.tonnage) && m.tonnage > 0 && isN(m.tonnagePrev) && m.tonnagePrev > 0) {
+  // Semaine pas finie : pas de « en baisse de 49 % » face à une semaine entière.
+  if (!m.ahead && isN(m.tonnage) && m.tonnage > 0 && isN(m.tonnagePrev) && m.tonnagePrev > 0) {
     const pct = Math.round(((m.tonnage - m.tonnagePrev) / m.tonnagePrev) * 100);
     const after = light.has(addDays(chk.week, -7)) ? " (la semaine d'avant était allégée)" : "";
     facts.push(pct === 0 ? `Volume soulevé stable${after}` : `Volume soulevé ${pct > 0 ? "en hausse" : "en baisse"} de ${Math.abs(pct)} %${after}`);
@@ -231,7 +245,6 @@ export function bilanFacts(w, chk, c, now) {
   if (c.goal && c.goal.label) facts.push(`Objectif : ${c.goal.label}`);
   const ag = agendaFor(w, c.id, now);
   if (ag && ag.next) facts.push(`Prochaine séance ${dayWord(ag.next.date, todayOf(c, now))} : ${ag.next.name}`);
-  facts.push(`Bilan de la semaine du ${fmtDM(chk.week)}`);
   return trimFacts(facts);
 }
 
@@ -264,10 +277,10 @@ export function bilanRequests(w, stored, c, now) {
 export function aiMetrics(m) {
   const pains = Array.isArray(m.pains) ? m.pains : [];
   // `stopped` (séances arrêtées avant la fin), `unnoted` (présentiel pas noté) et `waiting` (programme pas commencé) restent à
-  // l'écran : le relais ne connaît pas ces champs.
+  // l'écran : le relais ne connaît pas ces champs. `ahead` part en clair (`semaine`) : ce qui reste n'est pas manqué (V5C-07).
   // Une forme dite à moitié part en clair, dans les mots du résumé (`forme`) : le repli sans IA la lit aussi.
-  const { stopped, unnoted, waiting, formHalf, ...rest } = m;
-  return /** @type {import("../../lib/types.js").CheckinMetrics} */ (/** @type {any} */ ({ ...rest, ...(formHalf ? { forme: formWords(m) } : {}), pains: pains.map(p => ({ score: p.score })) }));
+  const { stopped, unnoted, waiting, ahead, formHalf, ...rest } = m;
+  return /** @type {import("../../lib/types.js").CheckinMetrics} */ (/** @type {any} */ ({ ...rest, ...(ahead ? { semaine: `pas encore finie, ${stillAhead(ahead)}` } : {}), ...(formHalf ? { forme: formWords(m) } : {}), pains: pains.map(p => ({ score: p.score })) }));
 }
 
 /** Prépare en avance le brouillon et le résumé d'un bilan. @param {World} w @param {Checkin} chk @param {number} now */
@@ -408,7 +421,7 @@ export function plainText(t) {
  */
 export function templateOr(F, intent, ctx, dflt, variant = 1) {
   if (F && typeof F.templateDraft === "function") {
-    try { const r = F.templateDraft(intent, ctx, variant); if (r && typeof r.text === "string" && r.text.trim()) return plainText(r.text); } catch { /* repli */ }
+    try { const r = F.templateDraft(intent, ctx, variant); if (r && typeof r.text === "string" && r.text.trim()) return polite(plainText(r.text)); } catch { /* repli */ }
   }
   return dflt;
 }

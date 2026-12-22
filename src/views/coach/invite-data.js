@@ -4,6 +4,7 @@
    moteur) ; « {Prénom} a commencé : démarrer le suivi ». Fonctions pures (l'heure arrive en argument). */
 import * as E from "../../engine/index.js";
 import { clean, eur, parseNum, plural } from "../../lib/format.js";
+import { polite } from "../../lib/greet.js";
 import { cleanPhone, ownPhone, worldPhone } from "../../lib/phone.js";
 import { dayKey, tsAt } from "../../lib/dates.js";
 import { GOALS } from "../../domain/program.js";
@@ -294,8 +295,8 @@ export const sentWords = invite => ({ whatsapp: "Envoyée par WhatsApp", sms: "E
  * @param {string} first prénom, ou « » @param {string} link @param {boolean} [hasProgram] programme de départ choisi
  */
 export const inviteMessage = (first, link, hasProgram = true) =>
-  `Salut${first ? ` ${first}` : ""} ! ${hasProgram ? `Je t'ai préparé ton programme sur ${APP_NAME}.` : `Je t'invite sur ${APP_NAME} : je prépare ton programme.`} `
-  + `Ouvre ce lien, ça prend 2 minutes, pas plus : ${link}\nEnsuite, ajoute l'app à ton écran d'accueil pour la retrouver en un geste.`;
+  polite(`Salut${first ? ` ${first}` : ""} ! ${hasProgram ? `Je t'ai préparé ton programme sur ${APP_NAME}.` : `Je t'invite sur ${APP_NAME} : je prépare ton programme.`} `
+  + `Ouvre ce lien, ça prend 2 minutes, pas plus : ${link}\nEnsuite, ajoute l'app à ton écran d'accueil pour la retrouver en un geste.`);
 
 /** Le message envoyé contient toujours le lien, même si le coach l'a effacé en le retouchant. @param {string} text @param {string} link */
 export const withLink = (text, link) => {
@@ -305,8 +306,15 @@ export const withLink = (text, link) => {
 
 /** Ce qui se remplit tout seul dans un message écrit pour tout le monde. */
 export const NAME_SLOT = "[prénom]", LINK_SLOT = "[lien]";
-/** Le message de tout le monde, pour une personne : son prénom et son lien. @param {string} text @param {string} first @param {string} link */
-export const fillMessage = (text, first, link) => withLink(text.replace(/( ?)\[pr[ée]nom\]/gi, (_, gap) => (first ? `${gap}${first}` : "")).split(LINK_SLOT).join(link), link);
+/**
+ * Le message de tout le monde, pour une personne : son prénom et son lien. Le « Salut [prénom] ! » de l'app suit la civilité (« Bonjour
+ * Mme Leroy ! ») ; une autre façon de saluer, écrite par le coach, reste la sienne.
+ * @param {string} text @param {string} first @param {string} link
+ */
+export const fillMessage = (text, first, link) => {
+  const named = text.replace(/( ?)\[pr[ée]nom\]/gi, (_, gap) => (first ? `${gap}${first}` : ""));
+  return withLink((text.startsWith(`Salut ${NAME_SLOT} !`) ? polite(named) : named).split(LINK_SLOT).join(link), link);
+};
 
 /** Code d'invitation lisible (6 caractères sans ambiguïté). @param {unknown} code */
 export const isCode = code => typeof code === "string" && /^[A-Z2-9]{6}$/.test(code);

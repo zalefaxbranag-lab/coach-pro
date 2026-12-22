@@ -117,15 +117,16 @@ test("en présentiel : la séance que personne n'a notée attend toujours sa ré
   const b = E.backToProgram(s, { clientId: "gerard", programId: E.programsBefore(s, "gerard", wed)[0].programId }, wed);
   /** Les questions de Gérard dans la file, seules ou groupées avec d'autres. @param {World} x */
   const asked = x => E.queue(x, wed).flatMap(k => (k.ref?.kind === "absences" ? k.ref.items || [] : k.ref?.kind === "absence" ? [{ clientId: k.clientId, date: k.ref.date }] : [])).filter((/** @type {any} */ i) => i.clientId === "gerard").map((/** @type {any} */ i) => i.date);
-  assert.deepEqual(asked(b), ["2026-12-22"], "la question de mardi reste posée");
+  assert.deepEqual(asked(b), [MON, "2026-12-22"], "les questions de lundi et de mardi restent posées");
   assert.ok(wrong.length > 0 && !wrong.includes("Posture et épaules"));
-  assert.deepEqual(E.unnotedOpen(b, C(b, "gerard"), wed).map(u => u.date), ["2026-12-22"], "lundi n'est pas un de ses jours");
+  // Lundi n'est pas un de ses jours, mais l'app l'annonçait avec le programme de l'erreur : elle a pu avoir lieu (V5C-01).
+  assert.deepEqual(E.unnotedOpen(b, C(b, "gerard"), wed).map(u => [u.date, u.name]), [[MON, "Haut A"], ["2026-12-22", "Posture et épaules"]]);
   assert.equal(P(b, "gerard").id, "prg_gerard");
   const pays = (/** @type {World} */ x) => (C(x, "gerard").billing?.payments || []).filter(p => p.of === "2026-12-22" && p.status !== "annule").map(p => p.amount);
   const n = E.logSessionForClient(b, { clientId: "gerard", date: "2026-12-22" }, wed), log = E.daysOf(n, "gerard")["2026-12-22"].sessions[0];
   assert.equal(log.name, "Posture et épaules");
   assert.deepEqual([pays(b), pays(n), pays(E.syncWorld(n, wed + 60000))], [[], [55], [55]]);
-  assert.deepEqual(asked(n), []);
+  assert.deepEqual(asked(n), [MON]);
   // Un vrai nouveau programme ensuite : la question resterait posée aussi.
   const x = E.assignProgram(b, { templateId: "tpl-fullbody-debutant", clientIds: ["gerard"] }, T("2026-12-23", 10));
   assert.deepEqual(E.unnotedOpen(x, C(x, "gerard"), T("2026-12-24", 9)).filter(u => u.date === "2026-12-22").map(u => u.name), ["Posture et épaules"]);

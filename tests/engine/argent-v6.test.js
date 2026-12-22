@@ -369,8 +369,8 @@ test("RC-10 : deux séances d'un coup, ou une en partie : les mots et le compte 
   const part = take(w, { key: "avance", amount: 30 }), half = /** @type {any} */ (E.payPlan(cl(w), { key: "avance", amount: 30 }, DAY));
   assert.deepEqual([due(part), M.shortText(half, true), sp(M.logCostText(cl(part), DAY))], [0, "Demandé quand sa séance sera notée.", "30 € déjà payés d'avance, 25 € restent à payer."]);
   assert.deepEqual(pays(log(part, "2026-12-23")), ["2026-12-23 30 paye Séance du 23 déc.", "2026-12-23 25 en_attente Séance du 23 déc. (reste)"]);
-  assert.deepEqual([part, two, take(two, { key: "avance", amount: 30 })].map(x => sp(M.aheadText(cl(x), T(DAY, 21)))), ["1 séance payée d'avance (30 €) : 25 € restent à payer, demandés avec elle.",
-    "2 séances payées d'avance (110 €) : elles ne seront pas redemandées.", "3 séances payées d'avance (140 €) : 25 € restent à payer, demandés avec elles."]);
+  assert.deepEqual([part, two, take(two, { key: "avance", amount: 30 })].map(x => sp(M.aheadText(cl(x), T(DAY, 21)))), ["1 séance payée en partie d'avance (30 €) : 25 € restent à payer, demandés avec elle.",
+    "2 séances payées d'avance (110 €) : elles ne seront pas redemandées.", "3 séances d'avance (140 €), dont 1 payée en partie : 25 € restent à payer, demandés avec elle."]);
   assert.deepEqual(bill(drop(log(part, "2026-12-23"), "2026-12-23")), bill(part));
   // Absence facturée : la séance d'avance la règle, la carte le dit avant ; « Remettre » la rend.
   const FRI = "2026-12-18", ABS = `c-act-abs-tom-${FRI}`, t = T(DAY, 21), one = take(w, { key: "avance", amount: 55 });
@@ -579,7 +579,8 @@ test("RC-11 : 13 séances sur 10 : « Forfait dépassé », et ses 135 € sont 
   const t = T(DAY, 10), w = tom(PACK), at = (/** @type {World} */ x) => { const a = activityOf(x, t), r = /** @type {any} */ (a.rows.find(y => y.client.id === "tom")); return [a.expected / 100, a.overTotal / 100, payBadge(r, a.today)?.label]; };
   assert.deepEqual(at(w), [135, 135, "Forfait dépassé"]);
   assert.equal(due(w), 135, "le montant d'« Ajouter un paiement »");
-  assert.deepEqual(at(take(w, { key: "au_dela", amount: 135 })), [0, 0, "À jour"]);
+  // Payées : plus rien n'est dû. Mais ses trois séances de la semaine avec le coach ne sont pas notées : jamais « À jour » (V5C-01, V5C-05).
+  assert.deepEqual(at(take(w, { key: "au_dela", amount: 135 })).map(x => (typeof x === "string" ? sp(x) : x)), [0, 0, "3 séances à noter"]);
   assert.deepEqual(at(E.billOver(w, { clientId: "tom" }, t)), [135, 0, "En attente"], "facturées : demandées une seule fois");
   assert.deepEqual(at(E.billOver(w, { clientId: "tom", offer: true }, t)).slice(0, 2), [0, 0]);
   // En pause : toujours dues, toujours dites.

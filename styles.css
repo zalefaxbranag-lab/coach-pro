@@ -681,3 +681,14 @@ button.demo-ribbon::after { content: ""; position: absolute; inset: -9px -4px -1
 /* Feuille qui arrive (src/ui/sheet.js, NE-03, NE-04) : pendant 0,6 s, ni ses boutons ni ses champs ne répondent au doigt.
    Le second toucher d'un doigt qui insiste tombe alors sur le fond, qui l'ignore aussi : rien ne se passe. */
 .sheet[data-settling], .sheet[data-settling] * { pointer-events: none; }
+/* lot v8-coach */
+/* « Je décale ma séance à dimanche, ok ? » : le geste qui la déplace vraiment, sous la question (V5C-11). */
+.ca-moveask { display: grid; gap: 8px; min-width: 0; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 14px; }
+.ca-moveask p { display: flex; align-items: flex-start; gap: 8px; margin: 0; min-width: 0; }
+.ca-moveask.done p svg { flex: none; margin-top: 1px; color: var(--ok); }
+.ca-moveask .btn { white-space: normal; text-align: center; }
+.ca-moveask-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; }
+.ca-moveask-row .btn { flex: 1 1 200px; padding-inline: 10px; }
+.ca-moveask .ca-link { justify-self: start; margin: 0; }
+.ca-moveask.done .ca-link { margin: -8px 0; }
+.ca-moveask.held button { pointer-events: none; }

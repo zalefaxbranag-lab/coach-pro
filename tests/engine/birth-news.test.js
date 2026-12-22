@@ -133,3 +133,51 @@ test("arrêter son suivi n'efface pas une grossesse écrite dans le fil : en sol
   assert.equal(E.todayFor(solo, me.id, T(1))?.mode === "normale", false);
   assert.equal(E.pregnancyCare(me)?.none, true);
 });
+
+test("écrite dans une note (fin de séance, arrêt, douleur, signe grave, jour passé), elle compte comme dans le fil", () => {
+  const now = T(0, 18), P = "je suis enceinte de deux mois", id = "julie";
+  const care = (/** @type {World} */ w) => /** @type {any} */ (E.pregnancyCare(/** @type {any} */ (E.clientOf(w, id))));
+  assert.equal(care(demo), null);
+  // Une séance ouverte, une série notée.
+  let open = E.startSession(demo, { clientId: id }, T(0, 17));
+  const going = /** @type {any} */ (E.sessionInProgress(open, id, T(0, 17))), it = /** @type {any} */ (E.todayFor(open, id, T(0, 17)).items.find(x => x.blockType !== "mobilite"));
+  open = E.logSet(open, { clientId: id, logId: going.log.id, itemId: it.itemId, set: 1, reps: 8, kg: 10 }, T(0, 17, 10));
+  assert.equal(E.canFinishSession(open, id, now).ok, true);
+  const missed = E.backDays(demo, id, now)[0] || addDays(DAY, -1);
+  /** @type {[string, World][]} */
+  const ways = [
+    ["fin de séance", E.finishSession(open, { clientId: id, rpe: 6, note: P }, now)],
+    ["arrêt en route", E.abandonSession(open, { clientId: id, why: "autre", note: P }, now)],
+    ["« J'ai mal »", E.reportPain(demo, { clientId: id, zone: "bas_dos", score: 3, note: P }, now)],
+    ["forme du jour", E.saveReadiness(demo, { clientId: id, sleep: 2, energy: 2, pain: { zone: "bas_dos", score: 2, note: P } }, now)],
+    ["signe grave", E.reportAlert(demo, { clientId: id, kind: "malaise", note: `${P}, j'ai fait un malaise` }, now)],
+    ["douleur d'un jour passé", E.reportPastPain(demo, { clientId: id, date: addDays(DAY, -1), zone: "genou", score: 2, note: P }, now)],
+    ["séance d'un jour passé", E.logPastSession(demo, { clientId: id, date: missed, rpe: 5, note: P }, now)],
+  ];
+  for (const [what, w] of ways) {
+    const c = care(w);
+    assert.ok(c && c.said, what);
+    assert.ok(!c.priv, `${what} : le coach lit cette note, rien n'est caché`);
+    // Le lendemain, la séance s'adoucit tant qu'elle n'en a pas parlé.
+    const p = E.todayFor(w, id, T(3));
+    assert.ok(p.kind !== "seance" || p.mode === "legere", `${what} : ${p.kind} ${p.mode}`);
+  }
+});
+
+test("la note d'une douleur que le coach ne lit pas reste privée ; un mot anodin ne change rien", () => {
+  const now = T(0, 18), id = "julie", P = "je suis enceinte de deux mois";
+  const care = (/** @type {World} */ w) => /** @type {any} */ (E.pregnancyCare(/** @type {any} */ (E.clientOf(w, id))));
+  const shut = E.setConsent(demo, { clientId: id, scope: "forme", value: false }, now - 60000);
+  // Sous le seuil, sans le partage de la forme : ni l'app ni la carte ne l'apprennent au coach.
+  const low = E.reportPain(shut, { clientId: id, zone: "bas_dos", score: 2, note: P }, now);
+  assert.equal(care(low).priv, true);
+  assert.ok(!E.queue(low, now + 60000).some(c => c.clientId === id && /enceinte|grossesse|sage-femme/i.test(`${c.title} ${c.why} ${E.draftFor(low, c, now + 60000)}`)));
+  // Douleur transmise : la note part avec elle, le coach l'a lue.
+  const high = E.reportPain(shut, { clientId: id, zone: "bas_dos", score: 7, note: P }, now);
+  assert.ok(!care(high).priv);
+  for (const t of ["j'attends mon petit déjeuner", "rien de spécial", "ma sœur est enceinte"]) assert.equal(care(E.reportPain(demo, { clientId: id, zone: "genou", score: 2, note: t }, now)), null, t);
+  // Sans coach, elle reste entre l'élève et l'app.
+  const alone = /** @type {World} */ (E.soloWorldFrom(E.leaveCoach(demo, { clientId: id }, now), id, now + 1000));
+  const solo = E.reportPain(alone, { clientId: id, zone: "genou", score: 2, note: P }, now + 60000);
+  assert.equal(care(solo).priv, true);
+});

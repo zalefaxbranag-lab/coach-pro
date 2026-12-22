@@ -46,7 +46,7 @@ test("NC-05 : arrivée un jour de repos : même objectif de semaine pour la fich
   const ag = E.agendaFor(w, "nadia", t);
   assert.ok(ag && ag.today.first && ag.next, "la première séance est proposée dès aujourd'hui");
   const goal = E.weekGoal(w, "nadia", t);
-  assert.deepEqual(goal, { text: "0 séance sur 2 possibles", of: 2, done: 0, possible: true });
+  assert.deepEqual({ text: goal.text, of: goal.of, done: goal.done, possible: goal.possible }, { text: "0 séance sur 2 possibles", of: 2, done: 0, possible: true });
   // Élève (Séances) : le même compteur.
   const done = E.sessionsCounted(E.daysOf(w, "nadia"), ag.week[0].date, ag.week[6].date, ag.date);
   assert.equal(studentWeekCount(ag.week, done, true).text, goal.text);

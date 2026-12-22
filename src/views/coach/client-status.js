@@ -9,7 +9,7 @@ import { haptic } from "../../lib/haptics.js";
 import { addDays, diffDays, fmtLong, fmtShort, isKey } from "../../lib/dates.js";
 import { cleanText, plural, eur } from "../../lib/format.js";
 import { saveText } from "../../lib/csv.js";
-import { setClientStatus, sendMessage, todayOf, coachTzOf, programProgress, endDot, daysOf, rulesOf, repriseOf, repriseCut, billOver, forfaitUsage, forfaitUnit, studentAway, shownName, uncountedSessions, prepaidOf, prepaidText } from "../../engine/index.js";
+import { setClientStatus, sendMessage, todayOf, coachTzOf, programProgress, endDot, daysOf, rulesOf, repriseOf, repriseCut, billOver, forfaitUsage, forfaitUnit, studentAway, shownName, prepaidOf, prepaidText } from "../../engine/index.js";
 import { askedEarly, askedEarlyText, inviteToSend } from "../../engine/index.js";
 import { alreadyPaid, dropInvite } from "./invite-data.js";
 import { willRead } from "./away.js";
@@ -23,7 +23,7 @@ import { tonMot } from "../../lib/elision.js";
 import { paymentsOf, pauseMoneyText } from "./activity-data.js";
 import { clientDossier, dossierName } from "./settings-backup.js";
 import { MoneyRow, UnnotedFirst } from "./money-parts.js";
-import { unnotedNote, stillUnnoted, uncountedNote } from "./money-words.js";
+import { unnotedNote, stillUnnoted, uncountedNote, uncountedAlone } from "./money-words.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -191,7 +191,7 @@ export function EndSheet({ w, client, now, waiting, onClose, onLog, onGone }) {
   const open = paymentsOf(client).filter(p => p.status !== "paye"), unpaid = open.length;
   // Ce que l'élève a déjà payé et qui n'est pas fait (RC-09), et l'inverse : demandé, et pas encore dû.
   const owes = prepaidText(prepaidOf(client, now)), early = askedEarlyText(askedEarly(client, now));
-  const note = waiting ? null : unnotedNote(w, client, now), free = waiting ? "" : uncountedNote(uncountedSessions(w, client, today).length);
+  const note = waiting ? null : unnotedNote(w, client, now), free = waiting ? "" : uncountedNote(uncountedAlone(w, client, now));
   const todo = [early, free ? `${free} Tu peux aussi le faire après.` : ""].filter(Boolean).join(" ");
   // Séances au-delà du forfait : facturées en partant (coché), jamais oubliées en silence (C02) ; décoché, elles sont offertes.
   const f = forfaitUsage(client.billing), owed = f && f.over ? Math.round(f.over * forfaitUnit(client.billing) * 100) / 100 : 0;

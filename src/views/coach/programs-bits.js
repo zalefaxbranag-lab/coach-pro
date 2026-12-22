@@ -12,7 +12,7 @@ import { Icon } from "../../ui/icons.js";
 import { useToast, useConfirm } from "../../ui/screen.js";
 import { GOALS, LEVELS, AUDIENCES, sessionMinutes, itemsOf } from "../../domain/program.js";
 import { getTemplate } from "../../domain/templates.js";
-import { plural, cap } from "../../lib/format.js";
+import { plural, cap, oneDot } from "../../lib/format.js";
 import { dayName, fmtDM, fmtShort, isKey, weekday } from "../../lib/dates.js";
 import { haptic } from "../../lib/haptics.js";
 import { scrollInto } from "../../lib/scroll.js";
@@ -224,7 +224,7 @@ export function withTake(take, c, on) {
 function conflictWhy(c, first) {
   if (c.kind === "swap") return `Ce n'est plus le même exercice pour ${first} et dans le modèle : l'un ou l'autre, en entier.`;
   if (c.kind === "order") return `Ordre changé pour ${first}, et aussi dans le modèle.`;
-  if (c.kind.endsWith("-gone")) return `Retiré du modèle, mais tu l'avais adapté pour ${first}.`;
+  if (c.kind.endsWith("-gone")) return oneDot(`Retiré du modèle, mais tu l'avais adapté pour ${first}.`);
   return `Changé pour ${first}, et aussi dans le modèle.`;
 }
 

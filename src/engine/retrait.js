@@ -10,11 +10,14 @@
  *   validés, progression : tout se calcule dessus), records battus après elle, hausses de charge qui en venaient, fil,
  *   argent (`releaseSession` : un paiement déjà encaissé reste). Un bilan validé garde ses chiffres : il a été lu tel quel.
  * - Les hausses proposées avant elle, que cette séance avait fermées, reviennent.
+ * - Commencée par l'élève dans son app, puis notée par le coach (`log.was`, left-open.js) : retirée, le journal de l'élève revient tel
+ *   qu'il l'avait laissé ; seul ce que le coach y avait ajouté s'en va.
  */
 import { getExercise } from "../domain/exercises.js";
 import { setDay } from "../lib/store.js";
 import { fmtLong } from "../lib/dates.js";
 import { releaseSession } from "./charges.js";
+import { theirSets } from "./left-open.js";
 import { settle } from "./settle.js";
 import { clientOf, daysOf, logDays, logsOf, setsOf, sessionOfLog, sessionItems, isNum, isKey } from "./util.js";
 import { laSeance } from "./words.js";
@@ -76,17 +79,18 @@ function reopenDay(w, clientId, date) {
 
 /**
  * Le fil après un retrait : l'annonce « Séance en présentiel notée… » s'en va. Si elle vient d'être posée (moins de 30
- * minutes, rien d'autre dans le fil depuis), rien n'est dit ; sinon l'élève lit que le coach a retiré la séance, et laquelle.
+ * minutes, rien d'autre dans le fil depuis), rien n'est dit ; sinon l'élève lit que le coach a retiré la séance, et laquelle. Ce que
+ * l'élève avait dit de sa séance avant (« arrêtée en route », `log.was`) reste.
  * @param {World} w @param {string} clientId @param {SessionLog} log @param {string} date @param {number} now @returns {World}
  */
 function tellRemoved(w, clientId, log, date, now) {
   const mine = arr(w.messages).filter(m => m && m.clientId === clientId);
-  const said = mine.filter(m => m.kind === "evenement" && m.from === "app" && !!m.ref && m.ref.type === "seance" && m.ref.id === log.id);
+  const said = mine.filter(m => m.kind === "evenement" && m.from === "app" && !!m.ref && m.ref.type === "seance" && m.ref.id === log.id && (!log.was || /^Séance en présentiel/.test(String(m.text))));
   const ids = new Set(said.map(m => m.id)), last = mine[mine.length - 1];
   const fresh = said.length > 0 && ids.has(last.id) && said.every(m => now - m.at >= 0 && now - m.at <= QUIET_MS);
   const n = ids.size ? { ...w, messages: w.messages.filter(m => !(m && (ids.has(m.id) || (m.kind === "reaction" && !!m.replyTo && ids.has(m.replyTo))))) } : w;
   if (fresh || !w.coach) return n;
-  return addMessage(n, { clientId, from: "app", at: now, kind: "evenement", text: `${w.coach.firstName || "Ton coach"} a retiré ${laSeance(log.name)} du ${fmtLong(date)} : elle était notée par erreur.` }, now);
+  return addMessage(n, { clientId, from: "app", at: now, kind: "evenement", text: `${w.coach.firstName || "Ton coach"} a retiré ${laSeance(log.name)} du ${fmtLong(date)} : elle était notée par erreur.${log.was && setsOf(log.was).length ? " Ce que tu avais noté dans ton app est gardé." : ""}` }, now);
 }
 
 /**
@@ -98,8 +102,10 @@ export function takeBack(w, a, now) {
   if (!c || !log) return w;
   const id = c.id, date = /** @type {string} */ (a.date);
   let n = releaseSession(w, id, log.id); // l'argent d'abord : il se retrouve par le journal, encore là
-  n = setDay(n, id, date, d => ({ ...d, sessions: logsOf(d).filter(l => l.id !== log.id) }));
-  if (arr(n.decisions).some(d => d && d.clientId === id && d.data && d.data.logId === log.id)) n = { ...n, decisions: n.decisions.filter(d => !(d && d.clientId === id && d.data && d.data.logId === log.id)) };
+  n = setDay(n, id, date, d => ({ ...d, sessions: log.was ? logsOf(d).map(l => (l.id === log.id ? /** @type {SessionLog} */ (log.was) : l)) : logsOf(d).filter(l => l.id !== log.id) }));
+  // Commencée par l'élève : les exercices que l'app lui avait remplacés le restent, seules les hausses s'en vont.
+  const gone = (/** @type {any} */ d) => !!d && d.clientId === id && !!d.data && d.data.logId === log.id && (!log.was || d.family === "progression");
+  if (arr(n.decisions).some(gone)) n = { ...n, decisions: n.decisions.filter(d => !gone(d)) };
   n = resettle(w, n, id, date, setsOf(log), now);
   return tellRemoved(reopenDay(n, id, date), id, log, date, now);
 }
@@ -173,6 +179,7 @@ export function correctSession(w, a, now, read) {
     for (const s of was) if (!used.has(s)) changed.push(s);
     next = next.map((s, i) => ({ s, i })).sort((x, y) => (x.s.at || 0) - (y.s.at || 0) || x.i - y.i).map(x => x.s);
   }
+  if (theirSets(log).some(s => !next.includes(s))) return w; // commencée par l'élève : ses séries à lui restent telles quelles (left-open.js)
   if (!changed.length && rpe === log.rpe) return w;
   const { rpe: _, ...kept } = log;
   const n = setDay(w, id, date, d => ({ ...d, sessions: logsOf(d).map(l => (l.id === log.id ? { ...kept, sets: next, ...(rpe === undefined ? {} : { rpe }) } : l)) }));

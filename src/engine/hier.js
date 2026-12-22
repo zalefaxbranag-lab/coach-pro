@@ -16,7 +16,7 @@ import { isZone } from "../domain/zones.js";
 import { setClient, setDay } from "../lib/store.js";
 import { cleanText } from "../lib/format.js";
 import { fmtLong } from "../lib/dates.js";
-import { startSession, logSet, logSets, updateSet, removeSet, finishSession, logWeight, logMeal, removeMeal, setHabit } from "./commands.js";
+import { startSession, logSet, logSets, updateSet, removeSet, finishSession, logWeight, logMeal, removeMeal, setHabit, heard, heardPain } from "./commands.js";
 import { todayFor, lastActivity, logSetCounts, setsWords, warmWord } from "./session.js";
 import { recordsOfSets, recordsSentence } from "./records.js";
 import { effortWordLow, deNom } from "./words.js";
@@ -274,6 +274,7 @@ export const logPastSession = safe((w, a, now) => {
     g = addMessage(g, { ...rest, at: now, text: own ? lateText(g, c, a.date, log, now) : m.text }, now);
   }
   g = settle(w, g, c.id, a.date, now, { by: "eleve" });
+  g = heard(g, c, cleanText(a.note, 1000), now);
   return said ? tellFixed(g, c, a.date, log, now) : g;
 });
 
@@ -495,7 +496,7 @@ export const reportPastPain = safe((w, a, now) => {
     const text = `${severe ? "Douleur forte" : "Douleur"} ${zoneAu(a.zone)} (${one.score}/10) signalée pour ${fmtLong(a.date)}.${note ? ` Note ${deNom(c.firstName)} : « ${note} »` : ""}`;
     n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text, ref: { type: "alerte", id: `pain_${a.date}_${a.zone}`, label: `Douleur ${zoneAu(a.zone)}` } }, now);
   }
-  return back(w, n, c, a.date, now);
+  return back(w, heardPain(n, c, [{ note }], now), c, a.date, now);
 });
 
 /** Séances prévues et pas faites, qu'on peut encore dire « faites » : d'hier au plus ancien (en présentiel, c'est le coach qui note). @param {World} w @param {string} clientId @param {number} now @param {{ days: any[] }} ag agenda de l'élève */

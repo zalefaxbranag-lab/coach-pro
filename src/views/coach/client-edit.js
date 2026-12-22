@@ -133,11 +133,13 @@ export function ficheEffects(w, c, patch, now, waiting) {
     const days = next.format === "hybride" && next.coachDays ? next.coachDays.map(d => `du ${dayName(d)}`) : [];
     const who = next.format === "presentiel" ? "ses séances se font avec toi" : next.format !== "hybride" ? `${first} s'entraîne sans toi` : days.length ? `ses séances ${joinFr(days)} se font avec toi` : "plus aucun jour fixe avec toi";
     if (!waiting) out.push({ icon: "calendar", text: `Dès aujourd'hui, ${who}. Les semaines passées ne changent pas.` });
+    // Avec le coach ce matin, sans lui dès maintenant : la séance du jour ne serait plus demandée demain (V5C-01, comme la pause, RC-08).
+    if (!waiting && E.todayUnnoted(w, c, now) && !E.todayUnnoted(n, next, now)) out.push({ icon: "clock", text: "Sa séance d'aujourd'hui avec toi n'est pas notée : si elle a eu lieu, note-la d'abord. Ensuite, elle ne te sera plus proposée." });
     const money = moneyRule(w, c, next, first);
     if (money && money !== moneyRule(w, c, c, first)) out.push({ icon: "wallet", text: `Son tarif reste le même. ${money}` });
     const program = E.programFor(w, c.id), sc = program ? E.scheduleOf(program) : null;
     const none = sc && sc.mode === "fixe" && next.format === "hybride" ? (next.coachDays || []).filter(d => !(sc.days || []).includes(d)) : [];
-    if (none.length) out.push({ icon: "info", text: `Pas de séance ${joinFr(none.map(d => `le ${dayName(d)}`))} dans son programme : pense à changer ses jours, onglet « Programme ».` });
+    if (none.length) out.push({ icon: "info", text: `Pas de séance ${joinFr(none.map(d => `le ${dayName(d)}`))} dans son programme : pense à changer ses jours, dans « Programme ».` });
   }
   if (patch.format || patch.level || patch.goal) {
     const kcal = (/** @type {World} */ x) => { const d = E.nutritionFor(x, c.id, now); return d && d.target ? d.target.kcal : null; };

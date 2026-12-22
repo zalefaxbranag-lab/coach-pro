@@ -4,7 +4,7 @@
 import { html, useMemo, useState } from "../../lib/html.js";
 import { fmtDM, fmtShort, addDays, mondayOf } from "../../lib/dates.js";
 import { kg as fmtKg, num, signed, pct } from "../../lib/format.js";
-import { daysOf, coachDaysOf, programFor, todayOf, exerciseSeries, weightSeries, weeklyAdherence, withoutUnsaid, exercisesOf, recordsOf, metrics, studentAway, sessionsUnseen } from "../../engine/index.js";
+import { daysOf, coachDaysOf, programFor, todayOf, exerciseSeries, weightSeries, weeklyAdherence, withoutUnsaid, exercisesOf, recordsOf, metrics, studentAway, sessionsUnseen, stillAhead, unsaidSaid } from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
 import { fmtSec } from "../../domain/program.js"; // une durée se lit comme chez l'élève : « 15 min 31 », jamais « 931 s »
 import { Select, Stat, Empty } from "../../ui/components.js";
@@ -30,7 +30,9 @@ const fmtUnit = (v, unit) => (unit === "kg" ? fmtKg(v) : unit === "reps" ? `${nu
 const fmtDelta = (d, unit) => (unit === "sec" ? `${d > 0 ? "+" : "−"}${fmtSec(Math.abs(d))}` : `${signed(d, unit === "kg" ? 1 : 0)}${unit === "kg" ? " kg" : unit === "reps" ? " rép." : ""}`);
 
 /** « , 1 pas notée » : séances en présentiel dont on ne sait rien, à côté du compte. @param {number} n */
-const unsaidWord = n => (n ? `, ${n} pas ${n > 1 ? "notées" : "notée"}` : "");
+const unsaidWord = n => (n ? `, ${unsaidSaid(n)}` : "");
+/** « , une encore prévue » : la semaine n'est pas finie, à côté du même total que la fiche et le bilan (V5C-07). @param {number|undefined} n */
+const aheadWord = n => (n ? `, ${stillAhead(n)}` : "");
 
 /**
  * La période des chiffres du haut : les 4 dernières semaines finies, comme chez l'élève (Progrès) et l'assiduité de l'aperçu ; celle
@@ -69,7 +71,12 @@ export function TrendsSection({ w, client, now }) {
   const adh = useMemo(() => weeklyAdherence(client, programFor(w, client.id), days, 12, today).map(a => withoutUnsaid(w, client, a)), [w, client.id, k]);
   const recs = useMemo(() => recordsOf(days, names).slice(0, 6), [days]);
   const per4 = trendsPeriod(adh, today);
-  const m4 = useMemo(() => withoutUnsaid(w, client, metrics(client, days, per4.from, per4.to, { program: programFor(w, client.id), today, viewer: "coach", names, begun: true })), [w, client.id, k]);
+  const m4 = useMemo(() => {
+    const m = withoutUnsaid(w, client, metrics(client, days, per4.from, per4.to, { program: programFor(w, client.id), today, viewer: "coach", names, begun: true }));
+    // Semaine en cours comprise : les totaux des barres, semaine entière, et ce qui reste à venir (V5C-07).
+    const since = per4.to === today ? adh.filter(a => a.week >= per4.from) : [], sum = (/** @type {'planned'|'done'|'unsaid'|'ahead'} */ f) => since.reduce((n, a) => n + (a[f] || 0), 0);
+    return since.length ? { ...m, planned: sum("planned"), done: sum("done"), unsaid: sum("unsaid"), ahead: sum("ahead") } : { ...m, ahead: 0 };
+  }, [w, client.id, k]);
   // Un record battu ce matin compte tout de suite : la semaine en cours aussi, et c'est dit.
   const prs = useMemo(() => (per4.to === today ? m4 : metrics(client, days, per4.from, today, { program: programFor(w, client.id), today, viewer: "coach", names, begun: true })).prs.length, [m4]);
   const last = series[series.length - 1], firstP = series[0];
@@ -83,8 +90,8 @@ export function TrendsSection({ w, client, now }) {
     <section class="stack" style="--gap:10px" aria-label=${per4.title}>
     <h3 class="ca-h4">${per4.title}</h3>
     <div class="kpis">
-      <${Stat} k="Séances" v=${`${m4.done}`} sub=${`${unseen ? "notées ici" : m4.planned ? `sur ${m4.planned} prévues` : "faites"}${unseen ? "" : unsaidWord(m4.unsaid)}${stoppedWord(m4.abandoned)}`} />
-      <${Stat} k="Assiduité" v=${m4.planned && !unseen ? pct(Math.min(1, m4.done / m4.planned)) : "—"} sub=${unseen ? "en partie sur son téléphone" : "des séances prévues"} />
+      <${Stat} k="Séances" v=${`${m4.done}`} sub=${`${unseen ? "notées ici" : m4.planned ? `sur ${m4.planned} ${m4.planned > 1 ? "prévues" : "prévue"}` : "faites"}${unseen ? "" : `${aheadWord(m4.ahead)}${unsaidWord(m4.unsaid)}`}${stoppedWord(m4.abandoned)}`} />
+      <${Stat} k="Assiduité" v=${m4.planned - m4.ahead > 0 && !unseen ? pct(Math.min(1, m4.done / (m4.planned - m4.ahead))) : "—"} sub=${unseen ? "en partie sur son téléphone" : m4.ahead ? "des séances déjà passées" : "des séances prévues"} />
       <${Stat} k="Volume soulevé" v=${m4.tonnage ? `${num(Math.round(m4.tonnage / 100) / 10, 1)} t` : "—"} sub=${m4.tonnagePrev ? `${signed(Math.round(((m4.tonnage - m4.tonnagePrev) / m4.tonnagePrev) * 100), 0)} % vs avant` : "au total"} />
       <${Stat} k="Records" v=${`${prs}`} sub=${per4.to === today ? "au total" : "cette semaine comprise"} />
     </div>
@@ -125,8 +132,9 @@ export function TrendsSection({ w, client, now }) {
           bars=${adh.map(a => ({
             label: String(Number(a.week.slice(8, 10))), full: `Semaine du ${fmtShort(a.week)}`,
             value: a.planned ? Math.min(100, Math.round((a.done / a.planned) * 100)) : a.done ? 100 : 0,
-            sub: `${a.planned ? `${a.done} sur ${a.planned}` : `${a.done} faite${a.done > 1 ? "s" : ""}`}${unsaidWord(a.unsaid)}`,
-            tone: !a.planned && !a.done ? "muted" : a.done >= a.planned ? "ok" : a.done === 0 ? "danger" : "warn",
+            sub: `${a.planned ? `${a.done} sur ${a.planned}` : `${a.done} faite${a.done > 1 ? "s" : ""}`}${aheadWord(a.ahead)}${unsaidWord(a.unsaid)}`,
+            // Ce qui reste d'ici dimanche n'est pas manqué : la couleur se juge sur ce qui était dû.
+            tone: a.done ? (a.done >= a.planned - (a.ahead || 0) ? "ok" : "warn") : a.planned - (a.ahead || 0) > 0 ? "danger" : "muted",
           }))} />
       </div>`}
     </section>

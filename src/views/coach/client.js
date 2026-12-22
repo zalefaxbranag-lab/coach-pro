@@ -120,6 +120,8 @@ function Fiche({ w, client, now, base }) {
   // « Modifier la fiche », et une séance ouverte depuis la fiche (C17).
   const [editOpen, setEditOpen] = useState(false);
   const [seen, setSeen] = useState(/** @type {{ date: string, logId: string }|null} */ (null));
+  // « Séance faite avec moi » ouverte sur un jour précis : une séance que l'élève a commencée, ou que l'argent attend (V5C-01, V5C-05).
+  const [logOn, setLogOn] = useState("");
   // Pause (jour de reprise) et fin du suivi (confirmation, dernier message) : une feuille avant d'agir.
   const [statusSheet, setStatusSheet] = useState(/** @type {''|'pause'|'fin'} */ (""));
   // Juste après « Reprendre le suivi » (menu ou encadré, qui disparaissent) : un second toucher involontaire est absorbé.
@@ -218,6 +220,7 @@ function Fiche({ w, client, now, base }) {
   const canLogLate = logOk && withCoachSince(client, addDays(todayOf(client, now), -14)), lateDay = !canLog && canLogLate ? lastUnnoted(w, client, now) : "";
   const logTop = canLog || left.length > 0 || (!!lateDay && (state.label === "Absence" || state.label === "À noter")), logDay = left.length ? left[left.length - 1].date : lateDay;
   const openLog = () => { setMenu(false); haptic("tap"); setLogOpen(true); };
+  const logDayOf = (/** @type {string} */ date) => { setSeen(null); setLogOn(date); setLogOpen(true); };
   const openEdit = () => { setMenu(false); haptic("tap"); setEditOpen(true); };
   const openSession = (/** @type {string} */ date, /** @type {string} */ logId) => setSeen({ date, logId });
   // Nom provisoire (K11, « Nouvel élève ») : jamais repris dans une phrase ni dans un message.
@@ -235,7 +238,7 @@ function Fiche({ w, client, now, base }) {
     sante: () => html`<${HealthSection} w=${w} client=${client} now=${now} />`,
     nutrition: () => html`<${NutritionSection} w=${w} client=${client} now=${now} />`,
     habitudes: () => html`<${HabitsSection} w=${w} client=${client} now=${now} waiting=${waiting} toSend=${toSend} />`,
-    activite: () => html`<${ActivitySection} w=${w} client=${client} now=${now} />`,
+    activite: () => html`<${ActivitySection} w=${w} client=${client} now=${now} onLog=${programFor(w, id) && !waiting ? logDayOf : undefined} />`,
     notes: () => html`<${NotesSection} w=${w} client=${client} now=${now} />`,
   };
   /** @param {string} sid */
@@ -351,8 +354,8 @@ function Fiche({ w, client, now, base }) {
       <p class="xs muted ca-menu-note">WhatsApp s'ouvre sans numéro : choisis ${who} dans tes contacts.</p>`}
     </div>
   <//></div>`,
-  logOpen && html`<div key="log" class="ca-scope"><${LogSessionSheet} w=${w} clientId=${id} date=${logDay || undefined} now=${now} onClose=${() => setLogOpen(false)} onWrite=${() => { setLogOpen(false); write(); }} /></div>`,
-  seen && html`<div key="seance" class="ca-scope"><${SessionSheet} w=${w} clientId=${id} date=${seen.date} logId=${seen.logId} now=${now} onClose=${() => setSeen(null)} onWrite=${write} /></div>`,
+  logOpen && html`<div key="log" class="ca-scope"><${LogSessionSheet} w=${w} clientId=${id} date=${logOn || logDay || undefined} now=${now} onClose=${() => { setLogOpen(false); setLogOn(""); }} onWrite=${() => { setLogOpen(false); setLogOn(""); write(); }} /></div>`,
+  seen && html`<div key="seance" class="ca-scope"><${SessionSheet} w=${w} clientId=${id} date=${seen.date} logId=${seen.logId} now=${now} onClose=${() => setSeen(null)} onWrite=${write} onLog=${logDayOf} /></div>`,
   editOpen && html`<div key="fiche-edit" class="ca-scope"><${EditSheet} w=${w} client=${client} now=${now} waiting=${waiting} onClose=${() => setEditOpen(false)} /></div>`,
   guard > 0 && html`<div key="guard" class="ca-tapguard" aria-hidden="true"></div>`,
   statusSheet === "pause" && html`<div key="pause" class="ca-scope"><${PauseSheet} w=${w} client=${client} now=${now} onLog=${setLogFirst} onClose=${() => setStatusSheet("")} /></div>`,

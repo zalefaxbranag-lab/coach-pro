@@ -33,6 +33,7 @@ import { useWidth } from "./editor-fields.js";
 import { Plan, ProgramHead, IssuesBox } from "./editor-plan.js";
 import { NodePanel } from "./editor-panels.js";
 import { PropagateSheet } from "./editor-sheets.js";
+import { keptText } from "./kept-days.js";
 import { useWorkspace, useLocal } from "./editor-workspace.js";
 import { goalLabel, levelFact, audienceLabel, programFacts, AvatarStack, quote, approxMin, NextCycle, nextCycleOf, useNextCycle, dayLabel, deNom, queNom, dot,
   propagationGroups, propagationNote, ChangeList, appliedText, followersOf, followText, removeCopiesText, removeRowSub, NO_FOLLOW,
@@ -309,7 +310,7 @@ function EditView({ base, saved }) {
 
   // Feuille « Appliquer à… ? » : ouverte après l'enregistrement d'un modèle suivi. Son aperçu est recalculé à chaque
   // changement du monde et des choix (`take`) : annuler l'enregistrement depuis le toast le vide (CP-30).
-  const [prop, setProp] = useState(/** @type {{ then?: (() => void)|null }|null} */ (null));
+  const [prop, setProp] = useState(/** @type {{ then?: (() => void)|null, days?: string }|null} */ (null));
   const [take, setTake] = useState(/** @type {Take} */ ({}));
   const livePreview = useMemo(() => (prop && isTemplate ? E.propagationPreview(w, id, take, Date.now()).map(e => ({ ...e, groups: propagationGroups(w, e) })) : []),
     [prop, w, take, id, isTemplate]);
@@ -343,11 +344,13 @@ function EditView({ base, saved }) {
       : client && E.awaitingInvite(client, E.daysOf(token, client.id)) ? dot(`Enregistré dans le programme ${deNom(client.provisionalName ? tonMot(token) : who)}`)
       : client ? `Enregistré. ${willRead(token, client, `${who} voit ces changements à sa prochaine séance.`, who)}`
       : nIssues ? `Programme enregistré. ${nIssues > 1 ? `${nIssues} points` : "1 point"} à vérifier.` : "Programme enregistré.";
-    toast(msg, { tone: "ok", undo: () => store.revert(token) });
-    if (isTemplate && E.propagationPreview(token, id, undefined, at).length) {
+    // Les jours changés d'un modèle ne changent pas ceux des élèves qui le suivent : c'est dit, une fois (V5C-04).
+    const days = isTemplate ? keptText(token, was, word) : "", apply = isTemplate && E.propagationPreview(token, id, undefined, at).length > 0;
+    toast(apply || !days ? msg : `${msg} ${days}`, { tone: "ok", undo: () => store.revert(token) });
+    if (apply) {
       // Changements par copie touchée ; copie en attente (cycle suivant, K7) : « Prochain programme, dès le … ».
       setTake({});
-      setProp({ then: o.then || null });
+      setProp({ then: o.then || null, days });
       return;
     }
     o.then?.();
@@ -546,7 +549,7 @@ function EditView({ base, saved }) {
       ${saveBar}
     </div>
     ${ws.sheets}
-    <${PropagateSheet} open=${!!prop} onClose=${closeProp} preview=${livePreview} word=${word} onApply=${apply}
+    <${PropagateSheet} open=${!!prop} onClose=${closeProp} preview=${livePreview} word=${word} days=${prop ? prop.days : ""} onApply=${apply}
       take=${take} onTake=${(/** @type {any} */ c, /** @type {boolean} */ on) => setTake(t => withTake(t, c, on))} />
     <${Sheet} open=${menu} onClose=${() => setMenu(false)} title=${current.name || "Programme"}>
       <${List} plain=${true}>

@@ -37,7 +37,8 @@ export const saidDark = said => said.read.kind === "danger" && said.read.danger 
 export function sessionWords(world, clientId, log) {
   const about = arr(world.messages).filter(m => m && m.clientId === clientId && !!m.ref && m.ref.type === "seance" && m.ref.id === log.id);
   const sent = about.filter(m => m.from === "eleve" && !!m.text && about.some(e => e.from === "app" && e.at === m.at));
-  return [...(log.note && log.by !== "coach" ? [{ text: log.note }] : []), ...sent.map(m => ({ text: String(m.text), msgId: m.id }))];
+  const own = log.by !== "coach" ? log.note : log.was && log.was.note; // commencée par l'élève, notée par le coach : son mot d'alors (left-open.js)
+  return [...(own ? [{ text: own }] : []), ...sent.map(m => ({ text: String(m.text), msgId: m.id }))];
 }
 
 /** Les mots laissés avec les douleurs de ce jour (« J'ai mal », forme du jour), et leur zone : « ça me lance, et j'ai la tête qui tourne ». @param {import("../lib/types.js").Day|null|undefined} day @returns {{ text: string, zone: string }[]} */

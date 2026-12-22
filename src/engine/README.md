@@ -88,6 +88,10 @@ Ces signatures sont figées. On peut **ajouter** des champs aux retours, jamais 
 | `agendaFor(world, clientId, now)` | raccourci de `agenda` |
 | `todayPlan(client, program, days, rules, now, opts?)` | `TodayPlan` (ci-dessous) ; `opts: {decisions, sessionId?, mode?, coachName?, solo?}` |
 | `todayFor(world, clientId, now, opts?)` | `TodayPlan \| null` (raccourci, `opts: {sessionId?, mode?}`) |
+| `weekTally(client, program, days, week, today)` | `{week, planned, done, missed, ahead?}` : **le** compte d'une semaine, lu par la fiche, Séances, Progrès, le bilan, sa réponse et Tendances (V5C-07, §6 « La semaine en mots »). `planned` : la semaine entière, même lue avant dimanche ; `ahead` : ce qui reste à faire, jamais « manqué » |
+| `moveAsk(world, card, now)` | `MoveAsk \| null` : l'élève demande-t-il un autre jour, lequel, et où en est son agenda ? (V5C-11, §6) |
+| `monthsAhead(client)` | `{key, left, paid}[]` : les mois qui ont déjà leur paiement, à partir de la prochaine échéance, et ce qui en reste à payer (V5C-02, §6 Argent) |
+| `notedBy(world, log)` / `timeKnown(log)` | « notée par Léa », « notée après coup » ou « » ; son heure et sa durée sont-elles connues ? (V5C-06, §6) |
 | `canStartSession(world, clientId, now, sessionId?)` | `{ok:boolean, second?:true, why:string}` (voir K10, §6) |
 | `canFinishSession(world, clientId, now, logId?)` | `{ok:true, why:""}` ; `{ok:false, reason:'none', why:"Aucune séance en cours."}` ; `{ok:false, reason:'empty', why:"Tu n'as noté aucune série. Reprends la séance pour les noter, ou abandonne-la : elle ne comptera pas."}` (aucune série notée alors que la séance a des exercices à noter : `finishSession` refuse, proposer Reprendre ou `abandonSession`) |
 | `sessionInProgress(world, clientId, now)` | `{log, date, setsDone, setsPlanned, name, startedAt} \| null` : séance ouverte du jour, ou celle d'hier commencée il y a moins de 12 h |
@@ -393,12 +397,17 @@ jamais générique). Pour la réponse à un bilan : `draftFor(world, {type:'bila
 « Je dors mieux » : ça fait plaisir. ») ; (2) la réponse à la difficulté, introduite par l'élève (« Tu m'as écrit « Le
 poids ne bouge plus depuis deux semaines » : c'est fréquent à ce stade, et on ne change pas tout pour autant. »), sinon
 la gêne de la semaine ou ce que disent les chiffres ; (3) `decisionSentence` mot pour mot s'il y a un ajustement validé,
-sinon le cap (« Je garde le cap pour la semaine prochaine. »). Avec un ajustement validé, la phrase (2) ne dit jamais
+sinon le cap (« Je garde le cap pour la suite. » : jamais « la semaine prochaine », le bilan se lit et se valide souvent plus tard).
+Semaine finie, elle s'appelle par sa date ; pas finie, ce qui reste à faire est dit ; une douleur reçue par le coach demande des nouvelles
+(§6 « La semaine en mots »). Avec un ajustement validé, la phrase (2) ne dit jamais
 qu'on ne change rien : « …c'est fréquent à ce stade, on ajuste une seule chose. Je baisse ta cible à 2 350 kcal par
 jour (−150) à partir de demain. » (« on ajuste deux choses » s'il y en a deux), « Tu es exactement sur le bon rythme :
 on ajuste une seule chose. ». Chaque phrase a au moins deux tournures, alternées d'une semaine à l'autre : jamais la
 même phrase deux semaines de suite. Pas de mot sur le poids si l'objectif n'est pas le poids ou si le corps n'est pas
 partagé.
+
+**À quelqu'un que le coach appelle « Mme Leroy » ou « M. Durand »**, `draftFor` et l'invitation disent « Bonjour », jamais « Salut »
+(`polite`, `src/lib/greet.js`) ; ce que le coach écrit lui-même n'est pas retouché.
 
 **En-tête** : `autopilot(world, weekStartMs, now)` → « Ce que l'app a géré pour toi ». **Pied** : `board(world, now)` →
 « Déjà vus aujourd'hui », « À suivre », « Tout roule (12) ».
@@ -648,7 +657,8 @@ ou aucun destinataire actif, ou pas de coach → même monde. Un message `broadc
 
 ### Pas de baisse de calories (engine/care.js, VE-07 et VE-09)
 - `E.careOf(client, days, today, { seen })` → raison ou `null` : `grossesse` (questionnaire « oui » ou « je ne sais pas », ou dit dans un
-  message, un bilan, l'assistant : `health.said`, `noteSaid` / `clearSaid`), `alimentaire` (alerte qui parle d'alimentation), `mineur`,
+  message, un bilan, l'assistant, la dictée, la note d'une séance, d'un arrêt, d'une douleur ou d'un signe grave : `health.said`,
+  `noteSaid` / `clearSaid`, `heard` et `heardPain` dans commands.js ; la note que le coach ne lit pas reste privée), `alimentaire` (alerte qui parle d'alimentation), `mineur`,
   `imc` (sous 18,5), `feu_vert` (`clearanceWait`), `perte` (trop rapide, et personne d'autre ne voit le poids).
 - Effet : aucune baisse proposée, aucune cible calculée en déficit ; `grossesse`, `alimentaire`, `mineur` : pas de cible calculée du
   tout. Une cible du coach sous les besoins d'entretien n'est pas montrée à l'élève (`held`), et le coach le lit ; sans coach
@@ -749,8 +759,8 @@ Une douleur forte baissée le même jour compte toujours (`readiness.eased`, `ke
     d'avant. Événement « Léa te remet ton programme d'avant : Full body débutant (3 séances par semaine). Tu le reprends à ta prochaine
     séance, là où tu en étais (semaine 6 sur 10). ». Aucune journée n'est réécrite.
   - Dans `client.pastPrograms` : `aside: true`, jours faits avec l'autre programme (ils restent les siens : `programOn`, assiduité avec son
-    rythme dès la première séance) ; `idle: true`, jours où l'autre programme n'a jamais été commencé, au nom du programme repris (une séance
-    en présentiel pas notée attend toujours sa réponse, avec ses exercices) ; `next` : le cycle en attente que l'assignation avait remplacé. Il
+    rythme dès la première séance) ; `idle: true`, jours où l'autre programme n'a jamais été commencé, au nom du programme repris ; `rdv: true` : les
+    séances avec le coach que ces jours-là attendaient, d'un programme ou de l'autre, sont gardées jour par jour (`day.rdv`, K8) ; `next` : le cycle en attente que l'assignation avait remplacé. Il
     revient avec le programme : à la fin de celui-ci s'il la suivait (`follows`), sinon à sa date, jamais avant demain.
   - Le programme de l'erreur : ni commencé ni adapté, sa copie s'en va ; sinon il devient un programme d'avant, et on peut y revenir aussi.
 - Démo : programmes dimensionnés pour que la plupart des élèves soient en cours ; Émilie finit dans 6 jours (carte visible au départ).
@@ -769,6 +779,19 @@ Une douleur forte baissée le même jour compte toujours (`readiness.eased`, `ke
 - **Pause, fin du suivi, nouveau programme (RC-08)** : les séances d'avant attendent toujours leur réponse, avec les mêmes gestes
   (`E.unnotedOpen(w, c, now)`) ; les jours de pause, ou d'après la fin, ne comptent pas dans les 7 jours. Les feuilles « Mettre en pause », « Terminer le suivi » et « Formule et
   tarif » les disent avant ; `E.todayUnnoted(w, c, now)` : celle d'aujourd'hui, prévue et pas notée (demain, elle ne serait plus proposée).
+- **Le planning change, la question reste (V5C-01 ; `rdv.js`)** : autre programme « tout de suite », « Revenir à… », autres jours, autre
+  rythme. Le planning d'aujourd'hui ne dit plus rien de lundi : le jour garde donc lui-même ce qui y était prévu,
+  `day.rdv = { programId, sessionId, name, or? }` (`or` : l'autre programme qui l'avait prévu aussi). `keepRdv` (la séance d'aujourd'hui, posée par
+  chaque geste qui change le planning), `askedAside` (les jours passés avec un programme quitté sans l'avoir commencé), `withRdv` (l'agenda la
+  montre « pas notée »). File, fiche, liste, Activité et bilan la demandent comme avant ; la feuille de note propose les séances des deux programmes
+  (`E.programsOn(w, id, jour)`). Un jour où rien n'était prévu ne devient jamais une question ; un programme assigné et repris le jour même n'en laisse aucune.
+- **Commencée par l'élève, finie avec le coach (V5C-05 ; `left-open.js`)** : l'élève ouvre sa séance, coche deux exercices, range son téléphone.
+  - `E.logSessionForClient` la note quand même, tout de suite ou plus tard : c'est la même séance (même `id`, donc un seul compte), ses séries à lui
+    restent telles quelles (`E.theirSets` : elles ne se corrigent pas d'ici), le coach ajoute la suite. `log.was` garde le journal d'avant : retirée, la
+    séance redevient exactement ce qu'elle était. Une autre séance notée ce jour-là : la sienne se ferme, comme arrêtée en route.
+  - Laissée ouverte un jour passé, elle vaut pour l'argent une séance arrêtée en route (`leftCounts`) : `E.uncountedSessions` la montre dès le lendemain.
+  - Un jour prévu avec le coach (`E.metLeft`), la file la demande dès le lendemain, « Gérard : séance de vendredi pas terminée », avec
+    « Faite avec moi : la noter », « Facturer la séance » ou « Décompter du forfait », « Pas avec moi ». Un jour où l'élève s'entraîne seul : jamais.
 - **Noter ce qui a été fait (VC-04 ; `noted-plan.js`)** : le jour d'une douleur forte, d'un signe grave ou d'un « malade », la séance de l'élève
   s'arrête (`todayPlan` : rien à faire), celle donnée par le coach se note quand même. `E.notedPlan(w, clientId, date, now, sessionId?)` : la
   séance telle qu'elle était prévue avant le signalement (`beforeStop`), avec les exercices remplacés en séance s'il y en a.
@@ -819,6 +842,9 @@ Une douleur forte baissée le même jour compte toujours (`readiness.eased`, `ke
   `{ tone: "info", label: "Invitation envoyée", icon: "clock", sentence: "Invitation envoyée, en attente de son arrivée." }` (jamais « pas encore ouverte » : ouverte sur un autre téléphone, l'app ne le sait pas),
   `agenda.today = { kind: "repos", waiting: true, why: "Invitation envoyée : rien n'est prévu avant son arrivée." }`,
   aucun jour « prévu », aucune carte. Le programme commence le jour de l'arrivée.
+- **Le suivi commence à l'arrivée, pas à l'invitation (`arrival.js`)** : `acceptInvite` pose `client.since` au jour de l'arrivée (ou de sa première séance
+  déjà notée par le coach). « Semaine 1 », le premier bilan (six jours de suivi au moins, `E.checkinOpen`) et « Suivi depuis le… » en partent.
+  `billing.start` ne bouge pas (l'argent déjà reçu en dépend) : à l'écran, « depuis le… » se demande à `E.formulaSince(c, days)`, « » avant l'arrivée.
 
 ### K13. Pastille du cycle
 `E.setCycleSettings(world, { clientId, showOnHome: boolean }, now)` → `client.cycle.showOnHome` (absent = faux). Rien ne change ou
@@ -858,7 +884,8 @@ par `cloneForClient` (assignation, démo) et remises à jour à chaque applicati
 - séance : nom, objectif, durée et notes champ par champ ; bloc : type, tours, durée, repos et consigne champ par champ (type
   changé d'un côté, réglage changé de l'autre : tout le bloc) ; programme : nom, durée, consignes, objectif, niveau, notes
   privées et public champ par champ (`templateHead`) ; même règle, conflits `session`, `block`, `head` ; les jours
-  (`schedule`) restent toujours ceux de l'élève ;
+  (`schedule`) restent toujours ceux de l'élève : l'éditeur le dit avant, à l'enregistrement et dans « Appliquer à… »
+  (`views/coach/kept-days.js`, V5C-04) ;
 - place et ordre : ceux du modèle s'il est seul à les avoir changés depuis la base, sinon ceux de la copie ; ordre changé des
   deux côtés → conflit `order`.
 
@@ -921,6 +948,11 @@ Jamais un montant demandé deux fois, jamais un montant dû qui disparaît sans 
   lendemain. Suspendue pour de bon, elle est dite (`E.suspendedDues`, lu par la fiche et par Activité) ; payée en partie d'avance, ce qui en
   manque attend avec elle : ni dû, ni dans l'attendu du mois (`heldRest`, activity-data.js). Jour d'échéance changé : celui d'avant est gardé
   (`billing.dueBefore`), pour relire une pause passée sans perdre une échéance ni en inventer une (`monthlyDues`).
+- **Un versement qui s'arrête au milieu d'un mois (V5C-02, V5C-03 ; `months.js`)** : `E.monthsAhead(c)` donne, mois par mois à partir de `nextDue`, ce
+  qui est payé et ce qui reste (`left`, en centimes) ; `E.monthsText(liste)` : « Il reste 100 € à payer pour février ; décembre et janvier sont déjà
+  payés. ». La carte, « Formule et tarif », le message et Activité ne lisent que cette liste : un mois à moitié payé n'est jamais « déjà payé », et
+  la date dite est celle que le moteur demandera (`nextAskedDue`). `E.prepaidOf` le dit aussi (`months.part`, `sessions.part` : « dont 1 payé en partie »).
+- **Des séances attendent leur réponse** : `E.moneyAsks(w, c, now)` → `{ noted, counted, days }`, à dire à la place de « À jour » (fiche, Activité).
 - **Ce qui est à payer** : `E.dueItems(c, today)` (en attente, séances au-delà du forfait, prochaine échéance ou séance) et `E.payPlan(c, { key, amount, spill },
   today)` : la répartition d'un montant, écrite dans la feuille, puis suivie par `takePayment`. Le reste d'un paiement incomplet est un paiement
   « … (reste) » (`restOf`), même échéance : Activité, fiche, file, relance et export le comptent comme les autres. L'attendu d'Activité compte
@@ -965,8 +997,42 @@ Jamais un montant demandé deux fois, jamais un montant dû qui disparaît sans 
   forfait, ou son paiement en attente et son reste) ; à appeler avant de retirer le journal. Un paiement encaissé n'est jamais effacé : il
   vaut pour la prochaine séance.
 - `E.renewPlan(billing, { total, carry, over, used })` : le renouvellement calculé, avant de valider.
-- `syncBilling` remet au propre (`tidyMoney`) : une séance qui n'existe plus rend ce qu'elle avait coûté ; une absence facturée deux fois dans un ancien
+- `syncBilling` remet au propre (`tidyMoney(w, id, now)`) : une séance qui n'existe plus rend ce qu'elle avait coûté ; une absence facturée deux fois dans un ancien
   monde ne l'est plus qu'une ; une séance d'avance dont ce qui manque y était écrit à deux endroits (88 € pour une séance à 55 €) n'en garde qu'un.
+
+### La semaine en mots (`week-said.js`, V5C-07 à V5C-10)
+- **Un seul total.** Le bilan se remplit dès le vendredi, avant la fin de sa semaine : `metrics.planned` est celui de la semaine entière, comme sur la
+  fiche ; `metrics.ahead`, ce qui reste à faire. `E.weekDone(m)` : « 2 séances sur 3, une encore prévue », et « 1 séance encore prévue » quand rien n'est
+  fait, jamais « 0 sur 1 ». À l'élève : `weekFact` (« déjà 2 séances sur 3 ») et `leftLine` (« Il te reste une séance d'ici dimanche. »).
+  `metrics.adherence` se calcule sur ce qui était dû, sans ce qui reste.
+- **La bonne semaine.** `E.weekOver(week, today)` : finie, elle s'appelle « la semaine du 14 décembre » dans la réponse, et l'accueil de l'élève rappelle
+  de quel bilan il s'agit.
+- **Le même mot pour une douleur.** `E.painWord(p, seuil)` : « douleur forte », « douleur » dès le seuil du coach, « gêne » en dessous ; le résumé, la
+  liste et la réponse lisent cette règle. `E.bilanPains(w, c, week, now)` : les douleurs que la réponse ne peut pas ignorer (celles de la semaine du
+  bilan, celles en cours si le coach le lit plus tard). Dès le seuil : « comment ça va maintenant ? », et jamais « rien ne change ».
+- **« Première semaine notée »** (volume soulevé) : seulement si rien n'a été soulevé avant (`E.liftedBefore`).
+
+### « Je décale ma séance à dimanche, ok ? » (`move-ask.js`, V5C-11)
+- `readMove` lit la demande **à la date du message** (`tzAt`, journée à 4 h) : « demain », écrit mercredi soir, est jeudi, quel que soit le jour de la réponse.
+  Le dernier jour demandé l'emporte ; « je garde ma séance » efface la demande.
+  - Un jour se lit **dans son bout de phrase** (`part`, `next`) : dans « je peux pas la faire demain, dimanche ça irait ? », demain ne va pas (`no`), c'est
+    dimanche qui est demandé. Un simple souhait compte aussi (« je peux faire ma séance samedi ? »), mais pas une question sur autre chose (`CLOSE`, `HOW`).
+  - « J'annule demain », « à 18 h plutôt ? » (`hour`), « on inverse les deux ? » (`swap`), « d'un jour » : chacun a sa réponse. L'agenda n'a pas d'heure.
+- **La suite de la conversation** (`asks-day.js`, sans import) : quand le coach vient d'écrire « Quel jour t'arrange ? » ou « je te propose samedi », « Dimanche »,
+  « Ok samedi » ou « oui » sont des réponses, pas des accusés de réception (`openMessages`, state.js), et la séance dont on parle est celle du message d'avant.
+- `E.moveAsk` la compare à l'agenda : `done` (déjà déplacée), `can` (possible), `there` (déjà ce jour-là), `taken` (jour pris : les jours libres), `late`, `past`,
+  `made`, `clear`, `free` (pas de jour fixe), `hour`, `swap`, `ask` (le reste). Où une séance peut aller se demande à `moveOptions`, la règle de la feuille « Déplacer la séance ».
+- `draftFor` n'écrit « c'est fait » que pour `done` ; le jour est toujours écrit en entier. `views/coach/reply-move.js` propose le geste à côté de la
+  réponse (« Déplacer à dimanche 27 déc. », « Autre jour », « Remettre »), puis la réécrit. Un rendez-vous avec le coach ne se promet pas à sa place.
+- « Je suis malade » (l'élève, pas son enfant : `isSick`) : du repos d'abord (`sickReplies`), jamais un jour à trouver tout de suite. Et « Bonne question » ne
+  répond qu'à une question.
+- Le copilote reçoit les mêmes faits (`E.moveFact`), et le jour où « demain » a été écrit (`E.writtenOn`).
+- `move-ask.js` et `commands.js` s'importent l'un l'autre : `moveOptions` n'est appelée que dans des fonctions, rien au chargement.
+
+### Notée par le coach : ni heure, ni durée (`noted-by.js`, V5C-06)
+La feuille « Séance faite avec moi » ne demande ni l'une ni l'autre : `E.timeKnown(log)` est faux (aussi pour une séance `late`), `activeMinutes` rend `null`,
+et l'élève lit « notée par Léa » (`E.notedBy`). `startedAt` et `endedAt` n'y servent qu'à ranger la journée. Vrai aussi des anciennes séances, où
+« 18 h 00 » et « 1 h » étaient écrits d'office.
 
 ### Une douleur forte notée après coup, un mot à plusieurs, les vrais jours
 - Douleur forte notée un autre jour que le sien (« Hier », dictée) : la conduite s'affiche tout de suite (`views/student/severe-steps.js`),

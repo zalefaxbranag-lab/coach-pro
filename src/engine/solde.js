@@ -12,7 +12,7 @@ import { shownName } from "./names.js";
 import { alertTitle } from "./alerts.js";
 import { alertsToSee } from "./subjects.js";
 import { cents, paymentsOf, payFor, onDueDay } from "./payments.js";
-import { beforeSession, paidIn, waitingSessions } from "./payments.js";
+import { beforeSession, missingIn, paidIn, waitingSessions } from "./payments.js";
 import { forfaitUsage, forfaitUnit } from "./forfait.js";
 import { packRest } from "./formule.js";
 
@@ -22,8 +22,10 @@ import { packRest } from "./formule.js";
 /**
  * `months` : abonnements payés d'avance (échéance pas encore atteinte, ou suspendue par une pause) ; `sessions` : séances
  * payées d'avance, ou retirées après avoir été payées ; `pack` : séances restantes du forfait, en cours ou quitté pour une autre
- * formule (`packRest`, VC-09), `cents` à son prix, `owed` ce qui en reste à payer. Montants en centimes.
- * @typedef {{ months: { n:number, cents:number }, sessions: { n:number, cents:number }, pack: { n:number, cents:number, owed:number } }} Prepaid
+ * formule (`packRest`, VC-09), `cents` à son prix, `owed` ce qui en reste à payer. `part` : de ces mois, de ces séances, combien ne sont
+ * payés qu'en partie (V5C-02) ; absent s'il n'y en a pas. Montants en centimes.
+ * @typedef {{ n:number, cents:number, part?:number }} Ahead
+ * @typedef {{ months: Ahead, sessions: Ahead, pack: { n:number, cents:number, owed:number } }} Prepaid
  */
 
 /**
@@ -37,13 +39,15 @@ export function prepaidOf(c, now) {
   const sum = (/** @type {Payment[]} */ l) => l.reduce((n, p) => n + cents(p.amount), 0);
   // Un mois payé en deux fois est un seul mois ; suspendu par une pause, il n'a plus d'échéance (`paidAhead`).
   const months = paid.map(p => ({ p, f: payFor(c, p) })).filter(({ p, f }) => (f.kind === "abonnement" ? !isKey(f.of) || /** @type {string} */ (f.of) > today : f.kind === "libre" && p.date > today && b.formula === "mensuel" && onDueDay(b, p.date)));
-  const waiting = waitingSessions(c).map(paidIn).filter(n => n > 0); // payée en plusieurs fois, une séance d'avance est UNE séance
+  const groups = waitingSessions(c).filter(g => paidIn(g) > 0), waiting = groups.map(paidIn), short = groups.filter(g => missingIn(g) > 0).length; // payée en plusieurs fois, une séance d'avance est UNE séance
   const u = forfaitUsage(b), left = u ? u.left : 0, kept = u ? null : packRest(c);
   const owed = left ? sum(paymentsOf(c).filter(p => p.status !== "paye" && payFor(c, p).kind === "forfait")) : 0;
+  const keys = [...new Set(months.map(({ p, f }) => f.of || p.restOf || p.id))], open = paymentsOf(c).filter(p => p.status !== "paye" && payFor(c, p).kind === "abonnement");
+  const part = keys.filter(k => open.some(p => payFor(c, p).of === k) || months.some(({ p, f }) => !f.of && p.id === k && cents(p.owing) > 0)).length;
   /** @type {Prepaid} */
   const out = {
-    months: { n: new Set(months.map(({ p, f }) => f.of || p.restOf || p.id)).size, cents: sum(months.map(x => x.p)) },
-    sessions: { n: waiting.length, cents: waiting.reduce((n, x) => n + x, 0) },
+    months: { n: keys.length, cents: sum(months.map(x => x.p)), ...(part ? { part } : {}) },
+    sessions: { n: waiting.length, cents: waiting.reduce((n, x) => n + x, 0), ...(short ? { part: short } : {}) },
     pack: kept || { n: left, cents: Math.round(forfaitUnit(b) * left * 100), owed },
   };
   return out.months.n || out.sessions.n || out.pack.n ? out : null;
@@ -64,13 +68,16 @@ export function strandedOf(c, now) {
 
 /**
  * En une phrase : « Déjà payé, pas encore fait : 3 mois (450 €). », « … : 7 séances de son forfait (315 €). » Forfait pas encore
- * payé, ou pas en entier : « Il reste 7 séances à son forfait, et 480 € à payer. » « » : rien.
+ * payé, ou pas en entier : « Il reste 7 séances à son forfait, et 480 € à payer. » Un versement arrêté au milieu d'un mois : « 3 mois, dont
+ * 1 payé en partie (500 €) » (V5C-02). « » : rien.
  * @param {Prepaid|null} p
  */
 export function prepaidText(p) {
   if (!p) return "";
   const of = (/** @type {number} */ c) => (c > 0 ? ` (${eur(c / 100)})` : ""), { months, sessions, pack } = p;
-  const done = [months.n ? `${months.n} mois${of(months.cents)}` : "", sessions.n ? `${plural(sessions.n, "séance")}${of(sessions.cents)}` : "", pack.n && !pack.owed ? `${plural(pack.n, "séance")} de son forfait${of(pack.cents)}` : ""].filter(Boolean);
+  // Un mois, une séance payés en partie : dits tels quels, jamais comptés comme payés.
+  const part = (/** @type {Ahead} */ x, /** @type {string} */ e) => (!x.part ? "" : x.part === x.n ? `, payé${e}${x.n > 1 ? "s" : ""} en partie` : `, dont ${x.part} payé${e}${x.part > 1 ? "s" : ""} en partie`);
+  const done = [months.n ? `${months.n} mois${part(months, "")}${of(months.cents)}` : "", sessions.n ? `${plural(sessions.n, "séance")}${part(sessions, "e")}${of(sessions.cents)}` : "", pack.n && !pack.owed ? `${plural(pack.n, "séance")} de son forfait${of(pack.cents)}` : ""].filter(Boolean);
   return [done.length ? `Déjà payé, pas encore fait : ${joinFr(done)}.` : "", pack.n && pack.owed ? `Il reste ${plural(pack.n, "séance")} à son forfait, et ${eur(pack.owed / 100)} à payer.` : ""].filter(Boolean).join(" ");
 }
 

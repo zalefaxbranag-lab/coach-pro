@@ -9,7 +9,7 @@ import { store } from "../../lib/store.js";
 import * as E from "../../engine/index.js";
 import { Segmented, Stepper, Button } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
-import { cap, plural } from "../../lib/format.js";
+import { cap, oneDot, plural } from "../../lib/format.js";
 import { nb } from "./activity-data.js";
 import { awayTail } from "./away.js";
 
@@ -65,7 +65,7 @@ export function ClientRulesCard({ w, client }) {
     <div class="between" style="align-items:flex-end">
       <div class="stack" style="--gap:2px">
         <h3 class="ca-h4">Règles pour ${first}</h3>
-        <span class="xs muted">${own ? `Différentes de « Ma façon de coacher » pour ${first}.` : "Celles de « Ma façon de coacher »."}</span>
+        <span class="xs muted">${own ? oneDot(`Différentes de « Ma façon de coacher » pour ${first}.`) : "Celles de « Ma façon de coacher »."}</span>
       </div>
       ${own && html`<${Button} kind="ghost" size="s" icon="rotate-ccw" onClick=${() => change(null, `${first} suit de nouveau tes règles.`, r.painThreshold === base.painThreshold ? "" : `Seuil de douleur : ${base.painThreshold}/10.`)}>Mes règles<//>`}
     </div>

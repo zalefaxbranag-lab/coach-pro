@@ -215,7 +215,8 @@ function Loads({ exercises, days, level }) {
 /**
  * Régularité sur 12 semaines, ou depuis l'arrivée si elle est plus récente (`fromArrival`, EQ-28) : pas de semaines
  * vides d'avant, et pas de barres avant la 3e semaine. `streak` : semaines d'affilée, le compte du coach (`E.regularWeeks`).
- * @param {{ adherence: {week: string, planned: number, done: number, unsaid?: number}[], today: string, streak: number, fromArrival?: boolean }} p
+ * Semaine en cours : le total de Séances, et ce qui reste à côté (V5C-07).
+ * @param {{ adherence: {week: string, planned: number, done: number, unsaid?: number, ahead?: number}[], today: string, streak: number, fromArrival?: boolean }} p
  */
 function Regularity({ adherence, today, streak, fromArrival = false }) {
   if (!adherence.length || !adherence.some(a => a.planned > 0 || a.done > 0)) return null;
@@ -233,7 +234,7 @@ function Regularity({ adherence, today, streak, fromArrival = false }) {
     return {
       label: String(Number(a.week.slice(8))),
       value: a.done,
-      sub: `${!a.planned ? "aucune prévue" : a.done > a.planned ? `${a.planned} ${a.planned > 1 ? "prévues" : "prévue"}` : `sur ${a.planned}`}${a.unsaid ? `, ${a.unsaid} pas ${a.unsaid > 1 ? "notées" : "notée"}` : ""}${cur ? ", semaine en cours" : ""}`,
+      sub: `${!a.planned ? "aucune prévue" : a.done > a.planned ? `${a.planned} ${a.planned > 1 ? "prévues" : "prévue"}` : `sur ${a.planned}`}${a.unsaid ? `, ${E.unsaidSaid(a.unsaid)}` : ""}${a.ahead ? `, ${E.stillAhead(a.ahead)}` : cur ? ", semaine en cours" : ""}`,
       tone: a.planned > 0 && a.done >= a.planned ? "ok" : a.done > 0 ? "accent" : "muted",
       full: `Semaine du ${fmtShort(a.week)}`,
     };
@@ -246,7 +247,7 @@ function Regularity({ adherence, today, streak, fromArrival = false }) {
           ${streak > 0
             ? html`<span class="sa-streak"><${Icon} name="flame" /><span><b class="tnum">${plural(streak, "semaine complète", "semaines complètes")}</b>${streak > 1 ? " d'affilée" : ""}</span></span>`
             : html`<span class="small sub">Chaque semaine où tu fais toutes tes séances prévues compte ici.</span>`}
-          ${planned4 > 0 && html`<span class="small muted tnum">${recent ? `Depuis ton arrivée : ${E.doneOf(done4, planned4)}` : `4 dernières semaines : ${E.doneOf(done4, planned4)}`}</span>`}
+          ${planned4 > 0 && html`<span class="small muted tnum">${recent ? `Depuis ton arrivée : ${E.weekDone({ done: done4, planned: planned4, ahead: last4.reduce((n, a) => n + (a.ahead || 0), 0) })}` : `4 dernières semaines : ${E.doneOf(done4, planned4)}`}</span>`}
         </div>
         ${bars3 ? html`<div class="sa-clip"><${BarChart} bars=${bars} height=${130} fmt=${(/** @type {number} */ v) => plural(v, "séance")}
             label=${fromArrival ? `Séances faites par semaine, depuis ton arrivée (${plural(adherence.length, "semaine")})` : "Séances faites par semaine, sur 12 semaines"} /></div>

@@ -10,6 +10,7 @@ import { useNav } from "../../lib/nav.js";
 import { store, useWorld } from "../../lib/store.js";
 import * as E from "../../engine/index.js";
 import { cap, clean, eur, plural } from "../../lib/format.js";
+import { polite } from "../../lib/greet.js";
 import { ownPhone, phoneOk } from "../../lib/phone.js";
 import { APP_NAME } from "../../config.js";
 import { haptic } from "../../lib/haptics.js";
@@ -245,7 +246,7 @@ function InvitePreview({ coach, first, f, tplName, welcome, word }) {
         <span class="cc-inv-logo">${coach ? (coach.firstName || "?").trim()[0] || "?" : "?"}</span>
         <div class="stack" style="--gap:0"><span class="strong wrap-any">${coachName}</span><span class="xs muted">t'invite sur ${APP_NAME}</span></div>
       </div>
-      <div class="h2 mt16 wrap-any">Salut${first ? ` ${first}` : ""} !</div>
+      <div class="h2 mt16 wrap-any">${polite(`Salut${first ? ` ${first}` : ""} !`)}</div>
       <p class="sub cc-inv-card-text">${tplName ? html`Ton programme t'attend${"\u00a0"}: <b>${tplName}</b>.` : `${coach ? coach.firstName : "Ton coach"} prépare ton programme.`}</p>
       <div class="cc-inv-tags">
         <span class="cc-inv-tag">${goalLabel(f.goal)}</span>

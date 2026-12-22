@@ -165,20 +165,21 @@ export function HistorySheet({ me, w, entry, mode, base, now, onClose, onComplet
     : stale && fix
       ? html`<${Button} kind="secondary" onClick=${keep}>${groups.length ? "Garder ce que j'ai fait" : "Annuler cette séance"}<//>${canAdd && html`<${Button} icon="check" onClick=${onComplete}>${groups.length ? "La compléter" : "Je l'ai faite"}<//>`}`
       : html`<${Button} block kind="secondary" onClick=${onClose}>Fermer<//>`;
-  // L'heure : celle d'alors (en voyage, le fuseau a pu changer) ; notée après coup, elle n'est pas connue.
-  const when = log.late ? " · notée après coup" : typeof log.startedAt === "number" ? ` · ${fmtTime(log.startedAt, E.tzAt(me, log.startedAt))}` : "";
+  // L'heure : celle d'alors (en voyage, le fuseau a pu changer) ; notée après coup, ou par le coach, elle n'est pas connue (V5C-06).
+  const by = E.notedBy(w, log), blank = !!by && !groups.length; // notée sans les chiffres : ni « 0 série », ni « 0 record »
+  const when = by ? ` · ${by}` : typeof log.startedAt === "number" ? ` · ${fmtTime(log.startedAt, E.tzAt(me, log.startedAt))}` : "";
   return html`<${Sheet} open=${true} onClose=${onClose} title=${entry.name || "Séance"} footer=${footer}>
     <div class="stack" style="--gap:14px">
       <div class="small sub">${fmtLong(entry.date)}${when}</div>
       <div class="hstack wrap" style="--gap:6px">${status}${modeBadge(log.mode)}</div>
-      <div class="sa-recap tnum" role="list">
+      ${!blank && html`<div class="sa-recap tnum" role="list">
         ${entry.minutes && html`<span role="listitem"><b>${fmtDuration(entry.minutes)}</b><small>durée</small></span>`}
         ${entry.sets > 0 || !entry.warm
           ? html`<span role="listitem"><b>${entry.sets}</b><small>${entry.sets > 1 ? "séries" : "série"}${entry.warm ? ` + ${E.warmWord(log)}` : ""}</small></span>`
           : html`<span role="listitem"><b>${cap(E.warmWord(log))}</b><small>${E.warmWord(log) === "mobilité" ? "faite" : "fait"}</small></span>`}
         ${recTile && html`<span role="listitem"><b>${prs}</b><small>${prs > 1 ? "records" : "record"}</small></span>`}
         ${level === "expert" && entry.tonnage > 0 && html`<span role="listitem"><b>${num(entry.tonnage, 0)}</b><small>kg soulevés</small></span>`}
-      </div>
+      </div>`}
       ${typeof log.rpe === "number" && html`<div class="small"><span class="muted">Effort ressenti : </span><b>${rpeWord(log.rpe)}</b>${level === "expert" ? html` <span class="muted tnum">(${log.rpe}/10)</span>` : null}</div>`}
       ${log.note && html`<div class="sa-hist-note"><div class="xs muted">${mode === "demo" ? "Ton mot" : "Ta note"}</div><p class="pre wrap-any sa-p">${log.note}</p></div>`}
       ${fix && groups.length > 0 && html`<p class="small sub sa-p">Une erreur ? Touche une série pour la corriger.</p>`}
@@ -201,13 +202,13 @@ export function HistorySheet({ me, w, entry, mode, base, now, onClose, onComplet
               ${fix && html`<button type="button" class="sa-link sh-quiet sh-addset" onClick=${() => addSet(g)}><${Icon} name="plus" size=${16} />Ajouter une série</button>`}
             </div>`)}
           </div>`
-        : html`<p class="small muted">${log.late ? "Notée sans les chiffres." : "Aucune série notée."}</p>`}
+        : html`<p class="small muted">${blank ? "Notée sans les chiffres." : "Aucune série notée."}</p>`}
       ${canAdd && !groups.length && !stale && html`<div><${Button} kind="secondary" size="s" icon="plus" onClick=${onComplete}>Ajouter les chiffres<//></div>`}
       ${missing.length > 0 && groups.length > 0 && !stale && html`<div class="sh-missing">
         <p class="small sub sa-p">Pas noté : ${joinFr(missing.slice(0, 4).map(it => it.name || "Exercice"))}${missing.length > 4 ? "…" : ""}.</p>
         <${Button} kind="secondary" size="s" icon="plus" onClick=${onComplete}>Je l'ai fait aussi<//>
       </div>`}
-      ${log.by === "coach" && entry.date >= E.backFrom(me, now) && html`<p class="small muted sa-p">Notée par ${w.coach ? w.coach.firstName || "ton coach" : "ton coach"}. Un chiffre faux ? Dis-le-lui.</p>`}
+      ${log.by === "coach" && !blank && entry.date >= E.backFrom(me, now) && html`<p class="small muted sa-p">Un chiffre faux ? Dis-le à ${E.coachWord(w)}.</p>`}
       ${moving && otherDays.length > 0 && html`<div class="card pad stack" style="--gap:10px" role="group" aria-labelledby="sh-move-h" ref=${askRef}>
         <div class="strong" id="sh-move-h">C'était quel jour ?</div>
         <div class="hstack wrap" style="--gap:8px">${otherDays.map(k => html`<${Button} key=${k} kind="secondary" size="s" onClick=${() => moveTo(k)}>${cap(E.dayWord(k, today))}<//>`)}</div>

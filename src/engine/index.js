@@ -34,7 +34,7 @@ export { painListOf, painOn, painSaid, painsToFollow, strongPending, STRONG_DAYS
 export { withPains, isSignal, alertToFollow } from "./hurt.js";
 export { thresholdTold } from "./seuil.js"; // seuil de douleur changé : qui le lit dans son fil (VC-08)
 export { strongPains, examPending } from "./exam.js";
-export { metrics, rapidLoss, plannedIn, exerciseSeries, weightSeries, weeklyAdherence, sessionsCounted, exercisesOf, recordsOf, sessionList, freeList, freeOf, PRS_MAX } from "./metrics.js";
+export { metrics, rapidLoss, plannedIn, exerciseSeries, weightSeries, weekTally, liftedBefore, weeklyAdherence, sessionsCounted, exercisesOf, recordsOf, sessionList, freeList, freeOf, PRS_MAX } from "./metrics.js";
 // Ce que le coach voit (partages, périodes privées), poids, prudence sur les calories, propositions encore vraies.
 export { coachDays, coachDaysOf, coachPainDays, coachSees, coachWhy, hiddenCount, hiddenHabits, privateCount, privateHabits, SHARE_SCOPES } from "./shared.js";
 export { formSeen, swapSpares, coachSwap, coachDecision, coachEvent } from "./shared.js";
@@ -48,7 +48,7 @@ export { stillTrue, pruneProposals } from "./proposals.js";
 export { coachCheckin, sharedMetrics } from "./checkin.js";
 export { nutritionFor, coachNutrition, baseTargets, nutritionModeOf, coachTargetsOf, targetFor, careLine, weekIntake, NUTRITION_MODES, mealCheck, mealEmpty, mealMoment, MEAL_MOMENTS } from "./nutrition.js";
 export { alertsOf, activeAlertsOf, withdrawable, pressedByMistake, nameable, unnamed, alertWhat, physicalAlertsOf, clearanceWait, ALERT_LABELS, ALERT_KINDS } from "./alerts.js";
-export { weeklyCheckin, currentCheckin, dueOf, checkinId, checkinOpen, autoSummary, recordsLine, deloadTitle, decisionTitle } from "./checkin.js";
+export { weeklyCheckin, currentCheckin, dueOf, checkinId, checkinOpen, autoSummary, recordsLine, deloadTitle, deloadWeek, decisionTitle } from "./checkin.js";
 export { queue, board, allClear, draftFor, decisionSentence, MAX_CARDS, forfaitSoon, FORFAIT_SOON_LEFT, FORFAIT_SOON_DAYS, proposalExpired } from "./queue.js";
 export { REMIND_DAYS } from "./follow.js";
 export { shownName } from "./names.js";
@@ -68,6 +68,8 @@ export { doneOf, plannedWord, laSeance, EFFORT_WORDS, effortWord, effortWordLow,
 export { recordsOfSets, recordsOfDay, recordsList, recordsSentence, recordsWord } from "./records.js";
 // « Bonjour » ou « Bonsoir » selon l'heure, la même règle pour le coach et l'élève (NC-11).
 export { greeting } from "./words.js";
+// Un moment passé, toujours avec son heure : « hier soir, 20 h 15 », « jeudi à 20 h 15 ».
+export { whenTxt } from "./words.js";
 // Première séance d'un invité pas encore arrivé (version découverte comprise), calculée comme l'agenda.
 export { firstSessionPreview } from "./preview.js";
 // Forfait : compte (absences décomptées comprises) et fin (agenda, sinon estimation), les mêmes partout.
@@ -98,7 +100,10 @@ export { editPayment, removePayment, PAY_METHODS, editNote, cardBack, tomorrow4h
 // Argent (C01 à C05) : ce que règle un paiement, ce qui est à payer et comment un montant reçu s'y répartit, ce que coûte
 // une séance ou une absence (une seule fois), séances au-delà du forfait.
 export { takePayment, billOver, billSession, offerSession, absenceOfCard } from "./commands.js";
-export { payFor, dueCovered, duePaid, paidAhead, dueLeft, dueOnArrival, dueDayOf, lastDue, cents, paymentsOf, moisOf } from "./payments.js";
+export { payFor, dueCovered, duePaid, paidAhead, dueLeft, dueOnArrival, dueDayOf, lastDue, cents, paymentsOf, withRests, moisOf, deMoisOf } from "./payments.js";
+export { monthsAhead, monthsText } from "./months.js";
+export { coachWord, notedBy, timeKnown } from "./noted-by.js";
+export { formulaSince } from "./arrival.js";
 export { dueItems, payPlan, absenceCharge, sessionCharge, countsAlone, uncountedSessions, countSession, releaseSession, releaseAbsence } from "./charges.js";
 export { forfaitBought, forfaitUnit, renewPlan } from "./forfait.js";
 // Corriger ou supprimer un paiement : ce que devient la dette, dit avant de valider (RC-01, RC-02) ; à la séance, l'argent déjà
@@ -115,11 +120,21 @@ export { changeFormula, closePack } from "./commands.js";
 export { alertUnseen } from "./subjects.js";
 // Séances en présentiel pas encore notées, avant une pause, la fin du suivi ou une autre formule (RC-08).
 export { unnotedOpen, todayUnnoted, withoutUnsaid } from "./presence.js";
+// Séance commencée par l'élève dans son app et pas terminée : le coach la note faite avec lui, l'argent ne s'oublie pas (V5C-05).
+export { leftLog, leftCounts, leftDid, metLeft, theirSets } from "./left-open.js";
+export { moneyAsks } from "./presence.js";
+// « Je décale ma séance à dimanche, ok ? » : la demande, lue à la date du message, et où en est l'agenda (V5C-11).
+export { moveAsk, moveFact, writtenOn } from "./move-ask.js";
+// Une semaine en mots, le même compte partout, et le même mot pour une douleur (V5C-07 à V5C-09).
+export { weekDone, stillAhead, unsaidSaid, weekOver, painWord, painsWord, bilanPains } from "./week-said.js";
 // La séance que le coach note pour un jour : ses exercices d'avant ce qui l'a arrêté (VC-04).
 export { notedPlan, notedLines } from "./noted-plan.js";
 export { programsBefore, canComeBack, RETURN_DAYS } from "./program-back.js";
 // L'espace solo d'avant et celui qui sort d'un suivi, réunis (E5-04).
 export { joinSolo, soloSessions } from "./solo-merge.js";
+// La séance avec le coach d'un jour, gardée quand le planning change (V5C-01).
+import { withRdv } from "./rdv.js";
+export { programsOn } from "./util.js";
 // Noter ou corriger après coup, sept jours en arrière (VE-12) ; séance oubliée ouverte ; fuseau du téléphone de l'élève.
 export { BACK_DAYS, backDays, backFrom, pastSessions, pastPlan, logPastSession, fixableLog, fixPastSet, addPastSet, dropPastSession, moveLogDays, movePastSession, setPastWeight, logPastMeal, dropPastMeal, setPastHabit, setPastForm, reportPastPain, missedDays } from "./hier.js";
 export { settle, closeForgotten, FORGOTTEN_DAYS } from "./settle.js";
@@ -139,7 +154,7 @@ export function agendaFor(world, clientId, now) {
   const c = clientOf(world, clientId);
   if (!c) return null;
   const opts = { decisions: world.decisions, coachName: world.coach ? world.coach.firstName : undefined, solo: !world.coach };
-  const ag = agenda(c, programFor(world, clientId), daysOf(world, clientId), rulesOf(world, clientId), now, opts);
+  const ag = withRdv(world, c, agenda(c, programFor(world, clientId), daysOf(world, clientId), rulesOf(world, clientId), now, opts), now);
   if (!sessionsUnseen(world, c)) return ag;
   const blind = (/** @type {import("./agenda.js").AgendaDay} */ d) => (d.status === "manquee" && !d.absent ? { ...d, absent: true } : d);
   return { ...ag, days: ag.days.map(blind), week: ag.week.map(blind) };

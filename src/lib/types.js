@@ -56,10 +56,11 @@
  * formats : fiches d'avant (« Modifier la fiche », 12 au plus, la plus ancienne d'abord) : format, jours avec le coach et
  *   niveau qui valaient jusqu'au jour `to` inclus ; chaque jour passé se juge avec la sienne (`ficheAt`, engine/util.js). */
 /** Programme d'avant. aside : jours passés avec lui avant de revenir à un autre (« Revenir à … », engine/detour.js) ; idle :
- *   jours où ce programme-ci était remplacé par un autre que personne n'a commencé (assigné par erreur) ; next : cycle suivant
+ *   jours où ce programme-ci était remplacé par un autre que personne n'a commencé (assigné par erreur) ; rdv : ses séances avec le
+ *   coach, pas notées, sont gardées jour par jour (`day.rdv`), aucune autre question ne se pose ces jours-là ; next : cycle suivant
  *   prévu quand le coach l'a remplacé, gardé pour le retour (`follows` : à la fin de ce programme). `to` avant `from` : quitté
  *   le jour même, aucun jour suivi.
- * @typedef {{ programId:string, from:string, to:string, schedule:Schedule, aside?:boolean, idle?:boolean,
+ * @typedef {{ programId:string, from:string, to:string, schedule:Schedule, aside?:boolean, idle?:boolean, rdv?:boolean,
  *   next?:{ programId:string, startsOn:string, wait?:number, follows?:boolean } }} PastProgram */
 /** @typedef {{ seances:true, forme:boolean, corps:boolean, nutrition:boolean, photos:boolean, cycle:'rien'|'phase',
  *   grantedAt:number, lastCoachView?:Record<string,number>, off?:Partial<Record<ShareScope, number>>,
@@ -174,9 +175,12 @@
  * @typedef {{ date:string, readiness?:Readiness, sessions:SessionLog[], weight?:{kg:number, at:number, late?:number},
  *   photos?:{id:string, blobId?:string, at:number, pose:'face'|'profil'|'dos'}[], sick?:boolean,
  *   meals?:Meal[], habits?:Record<string,boolean>, cycle?:{flow:'aucun'|'leger'|'moyen'|'abondant', feel?:1|2|3},
- *   steps?:number, free?:FreeEntry[], alerts?:Alert[], moveOut?:MoveOut, moveIn?:MoveIn, backAt?:number, cancelled?:{by:'coach', at:number} }} Day
+ *   steps?:number, free?:FreeEntry[], alerts?:Alert[], moveOut?:MoveOut, moveIn?:MoveIn, backAt?:number, cancelled?:{by:'coach', at:number},
+ *   rdv?:{ programId:string, sessionId:string, name:string, or?:string } }} Day
  * cancelled : séance en présentiel de ce jour qui n'a pas eu lieu, dit par le coach (« Je n'étais pas là ») : rien n'est
- *   décompté, rien ne compte comme manqué (engine/presence.js). */
+ *   décompté, rien ne compte comme manqué (engine/presence.js).
+ * rdv : séance avec le coach prévue ce jour-là par un planning changé depuis (autre programme, autres jours), gardée tant
+ *   qu'elle attend sa réponse ; `or` : l'autre programme qui l'avait prévue aussi (engine/rdv.js). */
 /** Séance déplacée (rythme fixe) : celle prévue ce jour-là part au jour `to`. @typedef {{ to:string, by:'eleve'|'coach', at:number }} MoveOut */
 /** Séance déplacée (rythme fixe) : une séance arrive ce jour-là, venue du jour `from` (`sessionId` : la séance qui y
  * était prévue, gardée tant qu'elle reste à faire). @typedef {{ from:string, sessionId?:string, by:'eleve'|'coach', at:number }} MoveIn */
@@ -212,7 +216,8 @@
  *   status:'en_cours'|'faite'|'abandonnee', startedAt:number, endedAt?:number, sets:SetLog[], rpe?:number,
  *   note?:string, by:'eleve'|'coach', subs:{itemId:string, from:string, to:string, why:string}[],
  *   stopReason?:string, deload?:boolean, express?:boolean, discovery?:boolean, endReason?:string, warm?:string[],
- *   reprise?:{days:number, soft?:boolean}, session?:Session, late?:number }} SessionLog
+ *   reprise?:{days:number, soft?:boolean}, session?:Session, late?:number, was?:SessionLog }} SessionLog
+ * was : séance commencée par l'élève et notée ensuite par le coach (engine/left-open.js) : son journal tel qu'il l'avait laissé ;
  * session : contenu de la séance quand son programme a changé pendant qu'elle était en cours (`keepOpen`) : elle va
  * jusqu'au bout telle qu'elle a commencé ;
  * reprise : séance de reprise après une coupure (`days` jours sans séance d'entraînement, engine/reprise.js), notée au
@@ -290,9 +295,11 @@
  * n'y est alors pas. @typedef {{ sleep?:number, sleepDays?:number, energy?:number, energyDays?:number }} FormHalf */
 /** @typedef {{ planned:number, done:number, adherence:number, missed:string[], tonnage:number, tonnagePrev:number,
  *   prs:{exerciseId:string, name:string, kg?:number, reps?:number}[], weightAvg?:number, weightPrevAvg?:number,
- *   weightSlope?:number, readinessAvg?:number, formHalf?:FormHalf, pains:{zone:string, score:number, date:string, note?:string}[],
+ *   weightSlope?:number, readinessAvg?:number, formHalf?:FormHalf, pains:{zone:string, score:number, date:string, note?:string, seuil?:number}[],
  *   loggedDays:number, mealsDays?:number, kcalAvg?:number, proteinAvg?:number, habits?:{ habit:string, days:number }[], deload?:boolean, prevDeload?:boolean,
- *   stopped?:number, unnoted?:string[], waiting?:number }} CheckinMetrics
+ *   stopped?:number, unnoted?:string[], waiting?:number, ahead?:number }} CheckinMetrics
+ * planned : séances prévues de la semaine entière, comme sur la fiche ; ahead : parmi elles, celles encore à venir (bilan lu avant la
+ * fin de sa semaine). adherence : sur ce qui était dû, sans elles.
  * waiting : séances prévues avant la première du programme en cours (pas commencé) : ni prévues ni manquées dans le bilan.
  * unnoted : séances en présentiel que personne n'a notées (jours) : ni prévues ni manquées dans le bilan, on ne sait pas.
  * stopped : parmi les séances faites (`done`), celles arrêtées avant la fin (elles comptent : `countsForAgenda`).

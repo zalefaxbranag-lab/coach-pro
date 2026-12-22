@@ -6,7 +6,7 @@ import { store } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtTime, fmtDM, dayKey } from "../../lib/dates.js";
-import { clientOf, resolveCard, draftFor, todayFor, guardFor, programFor, coachTzOf, cardDone, tomorrow4h, absenceCharge } from "../../engine/index.js";
+import { clientOf, resolveCard, draftFor, todayFor, guardFor, programFor, coachTzOf, cardDone, tomorrow4h, absenceCharge, sessionCharge, leftLog, daysOf } from "../../engine/index.js";
 import { alternativesFor } from "../../domain/exercises.js";
 import { zoneLabel } from "../../domain/zones.js";
 import { Avatar, Badge, Status, Notice, Empty } from "../../ui/components.js";
@@ -127,8 +127,9 @@ export function useCardActions({ w, now, base, onSplit }) {
     if (a.id === "paye" && card.ref && card.ref.paymentId) { setPaying(card); return; }
     if (a.id === "plus_tard") { setLater(card); return; }
     // « Pas eu lieu », séance déjà payée : l'argent reste noté, et c'est dit (RC-02).
-    const got = a.id === "pas_la" && card.ref && card.ref.kind === "absence" ? absenceCharge(clientOf(w, card.clientId), card.ref.date) : null;
-    leaveThen(card, () => { resolveNow(card, a.id, undefined, got && got.cashed > 0 ? `Noté : pas de séance ce jour-là. ${keptText(/** @type {any} */ (clientOf(w, card.clientId)), got.cashed, 0, "depuis sa fiche")}` : undefined); });
+    const who = clientOf(w, card.clientId), left = card.ref && typeof card.ref.left === "string" ? leftLog(daysOf(w, card.clientId)[card.ref.date]) : null;
+    const got = a.id !== "pas_la" || !card.ref || card.ref.kind !== "absence" ? null : left ? sessionCharge(who, left, card.ref.date) : absenceCharge(who, card.ref.date);
+    leaveThen(card, () => { resolveNow(card, a.id, undefined, got && got.cashed > 0 ? `Noté : ${left ? "c'était sans toi" : "pas de séance ce jour-là"}. ${keptText(/** @type {any} */ (who), got.cashed, 0, "depuis sa fiche")}` : undefined); });
   };
   /** @param {Card} card @param {number} until */
   const snooze = (card, until) => {

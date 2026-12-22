@@ -4,6 +4,7 @@
    ce qui n'est pas compris se voit et part en note privée (« En note : mardi 18 h »), une personne déjà suivie ou écrite deux
    fois est décochée. Fonctions pures. */
 import { cleanPhone, phoneIn, phoneOf, showPhone, worldPhone } from "../../lib/phone.js";
+import { COUNTED, goesOn, idle, says } from "./invite-words.js";
 
 /** @typedef {import("../../lib/types.js").GoalType} GoalType */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -70,9 +71,7 @@ const CHAT = /^\s*(?:\[[^\]]*\d{1,2}:\d{2}[^\]]*\]|\d{1,2}\/\d{1,2}\/\d{2,4},?\s
 /** Une ligne qui annonce les suivantes, sans nommer personne : « Mes élèves », « Liste clients 2026 ». */
 const TITLE = /^(?:(?:mes|les|nos|nouveaux|nouvelles|anciens|liste|planning|suivi|total)\b.*\b)?(?:eleves?|clients?|clientes?|athletes?|adherents?|coaches|coachings?|liste|planning|total)\b/;
 /** Un mot qui n'est jamais un prénom ni un nom : le nom s'arrête avant (« Nadia veut reprendre »). En tête de ligne : une note. */
-const STOP = /^(?:veu[tx]|voudrait|cherche|souhaite|dispo(?:nible)?|pour|avec|sans|dans|chez|sur|est|pas|qui|que|depuis|doit|prend|vient|revient|reprend|bless[ée]e?|enceinte|ancien(?:ne)?|nouve(?:au|l|lle)|amie?|copine|copain|s[œo]e?ur|fr[èe]re|mari|femme|fille|fils|maman|papa|m[èe]re|p[èe]re|duo|couple|groupe|solo|cours|suivie?|coaching|programme|bilan|essai|pay[ée]e?s?|impay[ée]e?s?|r[ée]gl[ée]e?s?|ok|ch[èe]que|virement|esp[èe]ces|liquide|cb|rappeler|rappel|appeler|envoyer|relancer|voir|demander|penser|noter|attention|matin|midi|soir|apr[èe]s-midi|aprem|les|par|chaque|tou(?:s|te|tes)|n[ée]e?|ttc|ht|nutrition|di[èe]te|r[ée]gime|repas|s[ée]ances?|reste|pause|vacances|arr[êe]t(?:[ée]e?)?|contact|whatsapp|insta(?:gram)?|facebook|rdv|anniv(?:ersaire)?|deux|trois|quatre|fois)$/iu;
-/** Mots de liaison sans rien dedans : pas la peine de dire qu'ils ne sont pas gardés. */
-const IDLE = /^(?:veu[tx]|voudrait|cherche|souhaite|pour|avec|est|qui|que|doit|ok|les|par|chaque)$/i;
+const STOP = /^(?:veu[tx]|voudrait|cherche|souhaite|dispo(?:nible)?|pour|avec|sans|dans|chez|sur|est|pas|qui|que|depuis|doit|prend|vient|revient|reprend|bless[ée]e?|enceinte|ancien(?:ne)?|nouve(?:au|l|lle)|amie?|copine|copain|s[œo]e?ur|fr[èe]re|mari|femme|fille|fils|maman|papa|m[èe]re|p[èe]re|duo|couple|groupe|solo|cours|suivie?|coaching|programme|bilan|essai|d[ée]j[àa]|pay[ée]e?s?|impay[ée]e?s?|r[ée]gl[ée]e?s?|ok|ch[èe]que|virement|esp[èe]ces|liquide|cb|rappeler|rappel|appeler|envoyer|relancer|voir|demander|penser|noter|attention|matin|midi|soir|apr[èe]s-midi|aprem|les|par|chaque|tou(?:s|te|tes)|n[ée]e?|ttc|ht|nutrition|di[èe]te|r[ée]gime|repas|s[ée]ances?|reste|pause|vacances|arr[êe]t(?:[ée]e?)?|contact|whatsapp|insta(?:gram)?|facebook|rdv|anniv(?:ersaire)?|deux|trois|quatre|fois)$/iu;
 /** « Tél : 06… », « Tarif : 90 € » : l'étiquette ne dit rien de plus que ce qui suit. */
 const LABEL = /(?<![\p{L}\d])(?:t[ée]l(?:[ée]phone)?|portable|mobile|gsm|num[ée]ro|tarif|prix|objectif|formule|pr[ée]nom|nom|e-?mail|courriel)\s*[.:]+/giu;
 /** Début d'un nom de famille en plusieurs mots : « Dos Santos Maria », « Le Goff Yann ». */
@@ -132,9 +131,10 @@ export function splitName(cell, flip = false) {
     if (words.length > 2) words = words.slice(1);
   }
   if (!words.length || !/\p{L}/u.test(words.join(""))) return { firstName: "", lastName: "" };
-  const up = words.filter(caps), rest = words.filter(w => !caps(w));
+  // « SAMIRA B. » : une initiale n'est pas un prénom, l'ordre reste celui de la ligne.
+  const up = words.filter(caps), rest = words.filter(w => !caps(w)), mixed = up.length > 0 && rest.some(w => /\p{L}.*\p{L}/u.test(w));
   const cut = words.length >= 3 && PARTICLE.test(words[0]) ? 2 : flip && words.length > 1 ? words.length - 1 : 0;
-  const [first, last] = up.length && rest.length ? [rest, up] : cut ? [words.slice(cut), words.slice(0, cut)] : [words.slice(0, 1), words.slice(1)];
+  const [first, last] = mixed ? [rest, up] : cut ? [words.slice(cut), words.slice(0, cut)] : [words.slice(0, 1), words.slice(1)];
   // Deux capitales seules (« JB ») : un surnom, laissé tel quel.
   return { firstName: first.map(w => (/^\p{Lu}{2}$/u.test(w) && !last.length ? w : nice(w))).join(" "), lastName: niceLast(last) };
 }
@@ -168,7 +168,7 @@ function namesOf(raw, alone) {
   const cells = body.replace(BULLET, "").replace(/[\s,;]+$/, "").split(alone || grouped ? /[,;]|\s[-–/]\s|\s(?:et|&|\+)\s/i : /,\s|\s[-–/]\s|\s(?:et|&|\+)\s/i).map(c => c.replace(/\s+/g, " ").trim()).filter(Boolean);
   if (cells.length < few || (!grouped && !(alone ? /[,;]|\s[-–/]\s/ : /,\s|\s[-–/]\s/).test(body))) return null;
   const upper = /^\p{Lu}/u.test(cells[0]);
-  return cells.every(c => ONE_NAME.test(c) && (!upper || /^\p{Lu}/u.test(c)) && (alone || grouped || !/ /.test(c) || / \p{L}\.?$/u.test(c)) && !c.split(" ").some(x => STOP.test(x))
+  return cells.every(c => ONE_NAME.test(c) && (!upper || /^\p{Lu}/u.test(c)) && (alone || grouped || !/ /.test(c) || / \p{L}\.?$/u.test(c)) && !c.split(" ").some((x, i, l) => STOP.test(x) || says(l, i, STOP))
     && ![...GOALS_CLEAR, ...FORMATS].some(([re]) => re.test(c)) && !GOALS_ALONE.some(([re]) => re.test(fold(c)))) ? cells : null;
 }
 
@@ -214,6 +214,7 @@ function readLine(raw, { code, head, flip }) {
   /** @type {number|null} */
   let sessions = null;
   drop(FOREIGN);
+  drop(COUNTED);
   // « 450 € pour 10 », « 450 €/10 séances » : un forfait. « 10 x 45 € » : le prix d'une séance.
   s = s.replace(/((?:€|euros?)\s*)(?:pour|les|\/)\s*(\d{1,3})(?!\d|\s*(?:mois|sem|ans?(?!\p{L})|jours?|pers|x(?!\p{L})|fois|h(?!\p{L})|min))(?:\s*(?:s[ée]ances?|cours)(?!\p{L}))?/iu, (x, eur, n) => {
     if (Number(n) > 1) sessions = Number(n);
@@ -286,8 +287,8 @@ function readLine(raw, { code, head, flip }) {
   // Le nom s'arrête au premier mot qui n'en est pas un : « Nadia veut reprendre en douceur », « Nadia 3 mois ».
   let note = false;
   if (!head) {
-    const words = name.split(/\s+/), stop = words.findIndex((w, i) => STOP.test(w.replace(/[^\p{L}-]/gu, "")) || (i > 0 && /\d/.test(w) && (/\d{2}/.test(w) || i < words.length - 1)));
-    if (stop > 0) { const rest = words.slice(stop).join(" "); if (!IDLE.test(rest)) left.push(rest); name = words.slice(0, stop).join(" "); }
+    const words = name.split(/\s+/), stop = words.findIndex((w, i) => STOP.test(w.replace(/[^\p{L}-]/gu, "")) || says(words, i, STOP) || (i > 0 && /\d/.test(w) && (/\d{2}/.test(w) || i < words.length - 1)));
+    if (stop > 0) { const rest = words.slice(stop).join(" "); if (!idle(rest)) left.push(rest); name = words.slice(0, stop).join(" "); }
     note = stop === 0 || (words.length >= 6 && !phone && price === null);
     if (!note) name = name.replace(/(?:\s+(?:et|&|\+|[-–/,]|de|du|la|le|à|en|au))+\s*$/iu, "");
   }
@@ -296,14 +297,14 @@ function readLine(raw, { code, head, flip }) {
   let who = note || two ? { firstName: name, lastName: "" } : splitName(name, flip && !head);
   // « Nadia;Bernard » : la cellule d'à côté est son nom.
   const alone = !/\s/.test(name.trim()) && !note && !two;
-  if (last < 0 && !head && alone && letters(at + 1) && (/^\p{Lu}/u.test(cells[at + 1]) || !/^\p{Lu}/u.test(name)) && /^\p{L}[\p{L}'’. -]*$/u.test(cells[at + 1]) && cells[at + 1].split(/\s+/).length <= 3 && !cells[at + 1].split(/\s+/).some(x => STOP.test(x) || /^(?:et|&)$/i.test(x))) last = at + 1;
+  if (last < 0 && !head && alone && letters(at + 1) && (/^\p{Lu}/u.test(cells[at + 1]) || !/^\p{Lu}/u.test(name)) && /^\p{L}[\p{L}'’. -]*$/u.test(cells[at + 1]) && cells[at + 1].split(/\s+/).length <= 3 && !cells[at + 1].split(/\s+/).some((x, i, l) => STOP.test(x) || says(l, i, STOP, true) || /^(?:et|&)$/i.test(x))) last = at + 1;
   if (last >= 0 && letters(last)) {
     const other = cells[last].split(/\s+/), here = name.split(/\s+/);
     // Sans titres : « BERNARD;Nadia », ou une liste écrite nom d'abord.
     const turned = !head && ((caps(name) && !caps(cells[last])) || (flip && !(caps(cells[last]) && !caps(name))));
     who = turned ? { firstName: other.map(nice).join(" "), lastName: niceLast(here) } : { firstName: here.map(nice).join(" "), lastName: niceLast(other) };
   }
-  cells.forEach((c, i) => { if (i !== at && i !== last && !IDLE.test(c) && !LABEL_ALONE.test(fold(c)) && /[\p{L}\d]/u.test(c)) left.push(c); });
+  cells.forEach((c, i) => { if (i !== at && i !== last && !idle(c) && !LABEL_ALONE.test(fold(c)) && /[\p{L}\d]/u.test(c)) left.push(c); });
   // Dans l'ordre de la ligne : la note se relit comme elle a été écrite.
   const place = (/** @type {string} */ x) => (whole.includes(x) ? whole.indexOf(x) : whole.length);
   left.sort((a, b) => place(a) - place(b));
@@ -362,8 +363,12 @@ export function readList(text, { clients = [], code = "33", flip = false, fixes 
     if (next && !next.firstName && (next.phone || next.price !== null)) { const named = readLine(raw.replace(/\s*:\s*$/, ""), { code, head: null, flip: turned }); if (named && named.firstName && !named.issue) r = named; }
     if (!r) { if (people.length) people[people.length - 1].gap = true; continue; }
     const last = people[people.length - 1];
+    // « Samira », puis « a déjà payé 80 € » à la ligne, sans majuscule : la suite de la sienne. Un deuxième prix : tel quel, en note.
+    const suite = !head && last && !last.gap && !last.issue && /^\P{L}*\p{Lu}/u.test(last.text) && goesOn(raw) ? readLine(`X ${raw.trim()}`, { code, head: null, flip: false }) : null;
+    if (suite && last) r = { ...suite, firstName: "", lastName: "", issue: null, ...(suite.price !== null && last.price !== null ? { price: null, formula: null, sessions: null, left: [raw] } : {}) };
     // Un titre de paquet : pas de nom, mais une formule, un prix, un objectif ou un format ; en tête, suivi de « : », ou après une ligne vide.
-    if (!r.phone && (!r.firstName || r.issue === "note") && (r.price !== null || r.formula || r.goal || r.format)
+    // Quelqu'un y est nommé (« A payé : Samira 80 € ») : une note à relire, jamais un prix pour tous ceux d'après.
+    if (!r.phone && (!r.firstName || (r.issue === "note" && !/\s\p{Lu}\p{Ll}/u.test(r.firstName))) && (r.price !== null || r.formula || r.goal || r.format)
       && (!last || /:\s*$/.test(raw) || (!airy && line > parts[i - 1].line + 1 && (under || r.formula || r.goal || r.format)))) {
       under = { price: r.price, formula: r.formula, sessions: r.sessions, goal: r.goal, format: r.format };
       over = `${raw}\n`;

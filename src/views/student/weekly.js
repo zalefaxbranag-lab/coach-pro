@@ -93,7 +93,9 @@ export function WeeklyView({ base, mode = "demo" }) {
     const records = m ? new Set(m.prs.map(p => p.exerciseId)).size : 0;
     // Séances qui comptent : la règle de Séances et de Progrès (arrêtée ou laissée ouverte : comptée dès sa première
     // série), P2-4.
-    const done = E.sessionsCounted(days, cur.week, to, today);
+    // Le prévu est celui de la semaine entière, comme dans Séances et sur la fiche du coach ; ce qui reste se dit (V5C-07).
+    const tally = program ? E.withoutUnsaid(w, c, E.weekTally(c, program, days, cur.week, today)) : null;
+    const done = tally ? tally.done : E.sessionsCounted(days, cur.week, to, today), planned = tally ? tally.planned : 0, ahead = tally ? tally.ahead || 0 : 0;
     // Règle du moteur : pas de bilan pour une semaine d'avant l'arrivée, et le premier bilan vient après au moins
     // 6 jours de suivi.
     const ready = (/** @type {string} */ wk) => E.checkinOpen(c, wk);
@@ -101,12 +103,12 @@ export function WeeklyView({ base, mode = "demo" }) {
     let first = addDays(cur.week, 7);
     for (let i = 0; i < 4 && !ready(first); i++) first = addDays(first, 7);
     const nextDue = E.dueOf(c, tooNew ? first : addDays(cur.week, 7));
-    return { c, program, today, cur, chk, m, records, tooNew, nextDue, done };
+    return { c, program, today, cur, chk, m, records, tooNew, nextDue, done, planned, ahead };
   }, [w, me, minute]);
 
   const top = html`<${TopBar} title="Bilan de la semaine" fallback=${base} />`;
   if (!info) return html`<div class="scroll">${top}<div class="page"><${Empty} icon="user" title="Profil introuvable" /></div></div>`;
-  const { c, program, today, cur, chk, m, records, tooNew, nextDue, done } = info;
+  const { c, program, today, cur, chk, m, records, tooNew, nextDue, done, planned, ahead } = info;
   const coachName = coach ? coach.firstName : "";
 
   if (!program || (c.status && c.status !== "actif")) {
@@ -123,15 +125,15 @@ export function WeeklyView({ base, mode = "demo" }) {
   }
   return html`<div class="scroll">${top}<div class="page sb-weekly">
     <${Weekly} key=${cur.week} base=${base} coach=${coach} c=${c} today=${today} now=${now} week=${cur.week} chk=${chk} m=${m}
-      records=${records} nextDue=${nextDue} done=${done} />
+      records=${records} nextDue=${nextDue} done=${done} planned=${planned} ahead=${ahead} />
   </div></div>`;
 }
 
 /**
  * @param {{ base: string, coach: import("../../lib/types.js").Coach|null, c: import("../../lib/types.js").Client,
- *   today: string, now: number, week: string, chk: Checkin|null, m: any, records: number, nextDue: string, done: number }} p
+ *   today: string, now: number, week: string, chk: Checkin|null, m: any, records: number, nextDue: string, done: number, planned: number, ahead: number }} p
  */
-function Weekly({ base, coach, c, today, now, week, chk, m, records, nextDue, done }) {
+function Weekly({ base, coach, c, today, now, week, chk, m, records, nextDue, done, planned, ahead }) {
   const nav = useNav();
   const toast = useToast();
   const stop = useStopScreen();
@@ -163,7 +165,7 @@ function Weekly({ base, coach, c, today, now, week, chk, m, records, nextDue, do
     <div class="eyebrow">Semaine ${weekRange(week)}</div>
     <h2 class="h2">Ton bilan de la semaine${toFill ? html` <span class="muted sb-wk-min">· 2 min</span>` : null}</h2>
     ${m && html`<div class="sb-wk-facts">
-      <span class="sb-fact"><${Icon} name="dumbbell" /><span class="tnum">${sessionsDoneText(done, m.planned)}</span></span>
+      <span class="sb-fact"><${Icon} name="dumbbell" /><span class="tnum">${sessionsDoneText(done, planned, ahead)}</span></span>
       ${records > 0 && html`<span class="sb-fact"><${Icon} name="trophy" /><span class="tnum">${plural(records, "record")}</span></span>`}
     </div>`}
   </div>`;
@@ -214,7 +216,7 @@ function Weekly({ base, coach, c, today, now, week, chk, m, records, nextDue, do
         </div>
       </div>
       ${coach && html`<${TellCoach} kind="primary" class="sb-wk-tell" coach=${coachName} label=${`Envoyer mon bilan à ${coachName}`} text=${bilanReachText(coachName, c.firstName,
-        { range: weekRange(week), lines: [...(m && m.planned > 0 ? [`Séances : ${sessionsDoneText(done, m.planned)}`] : []), ...SCALES.map(s => scaleLine(s, a[s.key])).filter(Boolean)], win: a.win, hard: a.hard })} />`}
+        { range: weekRange(week), lines: [...(m && planned > 0 ? [`Séances : ${sessionsDoneText(done, planned, ahead)}`] : []), ...SCALES.map(s => scaleLine(s, a[s.key])).filter(Boolean)], win: a.win, hard: a.hard })} />`}
       <${Answers} a=${a} />
       <div class="sb-wk-actions">
         <${Button} kind="secondary" icon="pencil" onClick=${() => setEditing(true)}>${chk && chk.status === "archive" ? "Compléter et renvoyer" : "Modifier mes réponses"}<//>
@@ -311,6 +313,6 @@ function Done({ coach, chk, c, today, nextDue, onThread }) {
       ${reply && reply.kind === "vocal" && html`<div class="mt12"><${VoicePlayer} blobId=${reply.blobId} sec=${reply.sec} who=${coachName} /></div>`}
       ${coach && html`<div class="mt12"><${Button} kind="secondary" icon="message-circle" onClick=${onThread}>Répondre à ${coachName}<//></div>`}
     </div>
-    ${chk.answers ? html`<${Answers} a=${chk.answers} />` : html`<p class="small muted mt12">${coachName} a fait le point sans attendre tes réponses cette semaine.</p>`}
+    ${chk.answers ? html`<${Answers} a=${chk.answers} />` : html`<p class="small muted mt12">${coachName} a fait le point sans attendre tes réponses.</p>`}
     <p class="xs muted sb-wk-next">Prochain bilan : ${fmtLong(nextDue)}.</p>`;
 }
