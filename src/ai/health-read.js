@@ -112,6 +112,22 @@ export function painIn(n) {
  */
 export function healthRead(text) {
   if (typeof text !== "string" || !text.trim()) return null;
+  const seen = READ.get(text);
+  if (seen !== undefined) return seen;
+  const read = readHealth(text);
+  if (READ.size >= READ_MAX) READ.clear();
+  READ.set(text, read && Object.freeze(read));
+  return read;
+}
+/**
+ * Lectures déjà faites, en mémoire seulement : la file, la fiche et le bilan relisent les mêmes phrases à chaque rendu, et des
+ * centaines de motifs passent sur chacune. Même texte, même lecture.
+ * @type {Map<string, HealthRead|null>}
+ */
+const READ = new Map(), READ_MAX = 600;
+
+/** @param {string} text @returns {HealthRead|null} */
+function readHealth(text) {
   const s = readSigns(text);
   if (s && s.about === "moi") {
     const when = { ...(s.past ? { past: /** @type {const} */ (true) } : {}), ...(s.before ? { before: /** @type {const} */ (true) } : {}) };
