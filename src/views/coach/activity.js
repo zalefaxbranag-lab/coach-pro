@@ -16,7 +16,7 @@ import { PageHead, SectionHead, Card, Stat, Button, Avatar, Status, Chip, Chips,
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
-import { activityOf, paymentRows, paymentYears, monthLabel, monthShort, monthName, slug, nb, aroundText, followWords, awaitedWords, nextAfterOwed, invitesText, heldText, asksWords } from "./activity-data.js";
+import { activityOf, paymentRows, paymentYears, monthLabel, monthShort, monthName, slug, nb, aroundText, followWords, arrivalOf, awaitedWords, soonWords, nextAfterOwed, invitesText, heldText, asksWords } from "./activity-data.js";
 import { nameOf } from "./programs-bits.js";
 import { RevenueChart } from "./activity-chart.js";
 import { RemindSheet, remindersSent } from "./activity-remind.js";
@@ -84,10 +84,11 @@ function pauseDue(r, today) {
 export function dueText(r, today) {
   if (r.late.length) return keep(`Impayé depuis le ${dm(r.late[0].payment.date)}`);
   // Invitation pas encore ouverte : rien n'est dû avant l'arrivée.
-  if (r.waiting) return r.formula === "seance" ? "À chaque séance" : r.formula ? "À son arrivée" : "Non prévue";
+  const due = arrivalOf(r.client);
+  if (r.waiting) return r.formula === "seance" ? "À chaque séance" : !r.formula ? "Non prévue" : keep(due.left || (!due.paid ? "À son arrivée" : r.formula === "forfait" ? "Déjà payé" : "Déjà payée"));
   const follow = followText(r.client, today);
   if (follow) { const p = pauseDue(r, today); return keep(p ? `${follow} · ${p}` : follow); }
-  const awaited = awaitedWords(r, today);
+  const awaited = awaitedWords(r, today) || soonWords(r, today);
   if (awaited) { const next = nextAfterOwed(r, today); return keep(`${awaited}${next ? ` · puis ${next}` : ""}`); }
   if (r.nextDue) return keep(cap(rel(r.nextDue, today)));
   return r.formula === "seance" ? "À chaque séance" : r.formula === "forfait" ? "Au renouvellement" : "Non prévue";
@@ -95,21 +96,22 @@ export function dueText(r, today) {
 /**
  * Ligne courte pour le téléphone : « 150 €/mois · échéance dim. 27 déc. » ; un paiement attendu passe devant :
  * « 130 € attendus depuis hier (5 janv.) · puis échéance ven. 5 févr. » (jamais une échéance future à côté d'un
- * badge « en attente ») ; invitation pas encore ouverte : « 150 €/mois · première échéance à son arrivée ».
+ * badge « en attente »), comme ce qui manque à un mois payé en partie (« 100 € à payer dim. 28 févr. · puis… », V5C-02) ; invitation pas encore ouverte : « 150 €/mois · première échéance à son arrivée ».
  * @param {ClientRow} r @param {string} today
  */
 export function rowSub(r, today) {
   const price = r.price == null ? "prix non renseigné" : eur(r.price);
   if (r.waiting && !r.late.length) {
-    if (r.formula === "mensuel") return keep(`${r.price == null ? price : `${price}/mois`} · première échéance à son arrivée`);
-    if (r.formula === "forfait") return keep(`Forfait · ${price} · à payer à son arrivée`);
+    const due = arrivalOf(r.client);
+    if (r.formula === "mensuel") return keep(`${r.price == null ? price : `${price}/mois`} · ${due.left || `première échéance ${due.paid ? "déjà payée" : "à son arrivée"}`}`);
+    if (r.formula === "forfait") return keep(`Forfait · ${price} · ${due.left || (due.paid ? "déjà payé" : "à payer à son arrivée")}`);
   }
   const follow = followText(r.client, today);
   const tail = follow ? ` · ${follow[0].toLowerCase()}${follow.slice(1)}` : "";
   if (r.formula === "forfait") return keep(`Forfait · ${price}${r.forfait ? ` · ${r.forfait.used}/${r.forfait.total} séances` : ""}${tail}`);
   if (r.formula === "seance") return keep(`À la séance · ${price}${tail}`);
   if (r.formula !== "mensuel") return keep(`Formule non renseignée${tail}`);
-  const awaited = !r.late.length && !follow ? awaitedWords(r, today) : "";
+  const awaited = !r.late.length && !follow ? awaitedWords(r, today) || soonWords(r, today) : "";
   if (awaited) { const next = nextAfterOwed(r, today); return keep(`${awaited}${next ? ` · puis échéance ${whole(next)}` : ""}`); }
   const held = follow ? pauseDue(r, today) : "";
   const due = r.late.length ? `impayé depuis le ${dm(r.late[0].payment.date)}` : follow ? `${tail.slice(3)}${held ? ` · ${held}` : ""}` : r.nextDue ? `échéance ${whole(rel(r.nextDue, today))}` : "";
@@ -134,8 +136,9 @@ function PayStatus({ r, today }) {
 /** Badge de la ligne (voir `PayStatus`), ou null sans paiement. @param {ClientRow} r @param {string} today */
 export function payBadge(r, today) {
   if (r.late.length) return { tone: /** @type {const} */ ("danger"), icon: "triangle-alert", label: keep(`${eur(r.lateSum / 100)} en retard`) };
-  if (r.owed && (E.beforeSession(r.owed) || r.owed.date <= today)) return { tone: /** @type {const} */ ("neutral"), icon: "clock", label: "En attente" };
-  if (r.owed) return { tone: /** @type {const} */ ("neutral"), icon: "clock", label: keep(`Échéance ${rel(r.owed.date, today)}`) };
+  if (r.owed && (r.waiting || E.beforeSession(r.owed) || r.owed.date <= today)) return { tone: /** @type {const} */ ("neutral"), icon: "clock", label: "En attente" };
+  // La première des deux : un reste demandé d'avance peut attendre plus loin que la prochaine échéance (V5C-02).
+  if (r.owed) return { tone: /** @type {const} */ ("neutral"), icon: "clock", label: keep(`Échéance ${rel(r.nextDue && r.nextDue < r.owed.date ? r.nextDue : r.owed.date, today)}`) };
   if (r.forfait && r.forfait.over > 0) return { tone: /** @type {const} */ ("warn"), icon: "triangle-alert", label: "Forfait dépassé" };
   if (r.prepaid) return { tone: /** @type {const} */ ("warn"), icon: "wallet", label: "Payé d'avance" };
   if (r.asks && asksWords(r.asks)) return { tone: /** @type {const} */ ("warn"), icon: "circle-help", label: keep(asksWords(r.asks)) };

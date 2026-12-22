@@ -369,8 +369,8 @@ test("RC-10 : deux séances d'un coup, ou une en partie : les mots et le compte 
   const part = take(w, { key: "avance", amount: 30 }), half = /** @type {any} */ (E.payPlan(cl(w), { key: "avance", amount: 30 }, DAY));
   assert.deepEqual([due(part), M.shortText(half, true), sp(M.logCostText(cl(part), DAY))], [0, "Demandé quand sa séance sera notée.", "30 € déjà payés d'avance, 25 € restent à payer."]);
   assert.deepEqual(pays(log(part, "2026-12-23")), ["2026-12-23 30 paye Séance du 23 déc.", "2026-12-23 25 en_attente Séance du 23 déc. (reste)"]);
-  assert.deepEqual([part, two, take(two, { key: "avance", amount: 30 })].map(x => sp(M.aheadText(cl(x), T(DAY, 21)))), ["1 séance payée d'avance (30 €) : 25 € restent à payer, demandés avec elle.",
-    "2 séances payées d'avance (110 €) : elles ne seront pas redemandées.", "3 séances payées d'avance (140 €) : 25 € restent à payer, demandés avec elles."]);
+  assert.deepEqual([part, two, take(two, { key: "avance", amount: 30 })].map(x => sp(M.aheadText(cl(x), T(DAY, 21)))), ["1 séance payée en partie d'avance (30 €) : 25 € restent à payer, demandés avec elle.",
+    "2 séances payées d'avance (110 €) : elles ne seront pas redemandées.", "3 séances d'avance (140 €), dont 1 payée en partie : 25 € restent à payer, demandés avec elle."]);
   assert.deepEqual(bill(drop(log(part, "2026-12-23"), "2026-12-23")), bill(part));
   // Absence facturée : la séance d'avance la règle, la carte le dit avant ; « Remettre » la rend.
   const FRI = "2026-12-18", ABS = `c-act-abs-tom-${FRI}`, t = T(DAY, 21), one = take(w, { key: "avance", amount: 55 });

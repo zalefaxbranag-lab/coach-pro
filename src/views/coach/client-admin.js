@@ -8,7 +8,7 @@ import { haptic } from "../../lib/haptics.js";
 import { fmtShort, fmtDM, fmtLong, dayKey, diffDays, fmtAgo, isKey } from "../../lib/dates.js";
 import { eur, parseEuros, num, joinFr, plural } from "../../lib/format.js";
 import { cap } from "../../lib/format.js";
-import { editPayment, removePayment, addPayment, takePayment, billOver, renewForfait, syncBilling, awaitingInvite, daysOf, addNote, removeNote, editNote, todayOf, tzOf, coachTzOf, updateClient, nutritionModeOf, coachTargetsOf, nutritionFor, PAY_METHODS, forfaitUsedText, dueItems, payPlan, duePaid, dueOnArrival, renewPlan, forfaitUnit, forfaitBought, moisOf, shownName, prepaidOf, strandedOf, prepaidText, agendaFor, countsAlone } from "../../engine/index.js";
+import { editPayment, removePayment, addPayment, takePayment, billOver, renewForfait, syncBilling, awaitingInvite, daysOf, addNote, removeNote, editNote, todayOf, tzOf, coachTzOf, updateClient, nutritionModeOf, coachTargetsOf, nutritionFor, PAY_METHODS, forfaitUsedText, dueItems, payPlan, dueOnArrival, renewPlan, forfaitUnit, forfaitBought, shownName, prepaidOf, strandedOf, prepaidText, agendaFor, countsAlone } from "../../engine/index.js";
 import { Button, IconButton, Status, ProgressBar, Field, Input, TextArea, Segmented, Choices, Stepper, Notice, List, ToggleRow, Chip, Chips } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
@@ -18,7 +18,7 @@ import { forfaitCount, FORFAIT_SOON_LEFT, statusOf, isLate, payStatusText, PAY_M
 import { heldRest, asksWords } from "./activity-data.js";
 import { aboveText, aheadName, aheadWhen, unpaidText } from "./money-words.js";
 import { freshText, moneyMoves, packText, resumeText, unsaidNote, uncountedAlone } from "./money-words.js";
-import { countRule, invitedHere, everyMonth, nextDueText, dueSub, takenText, movedText, correctionText, deleteText, deletedText, keepDebtText, aheadText, times, overOptions, renewText, unnotedNote, uncountedNote } from "./money-words.js";
+import { countRule, invitedHere, nextDueText, dueHint, dueSaid, dueSub, takenText, movedText, correctionText, deleteText, deletedText, keepDebtText, aheadText, times, overOptions, renewText, unnotedNote, uncountedNote } from "./money-words.js";
 import { UnnotedFirst, DropSheet } from "./money-parts.js";
 import { usualPrice } from "./invite-data.js";
 import { useHold } from "./queue-data.js";
@@ -210,7 +210,7 @@ export function ActivitySection({ w, client, now, onLog }) {
   const payLine = p => {
     // Une date ne se coupe jamais entre deux lignes (« 9 » / « déc. », iPhone SE).
     const one = (/** @type {string} */ s) => s.replace(/ /g, "\u00a0");
-    if (p.status !== "paye") return `${eur(p.amount)} · ${beforeSession(p) ? aheadWhen(client, p) : waiting && dueOnArrival(client, p) ? "à son arrivée" : off(p) ? "après la pause" : `échéance ${one(fmtShort(p.date))}`}`;
+    if (p.status !== "paye") return `${eur(p.amount)} · ${beforeSession(p) ? aheadWhen(client, p) : waiting && dueOnArrival(client, p) ? "à son arrivée" : waiting && p.restOf ? "après son arrivée" : off(p) ? "après la pause" : `échéance ${one(fmtShort(p.date))}`}`;
     const how = PAY_METHOD_LABEL[String(p.method)] || "";
     const on = isKey(p.paidOn) && p.paidOn !== p.date ? `échéance ${one(fmtDM(p.date))} · encaissé le ${one(fmtDM(/** @type {string} */ (p.paidOn)))}` : one(fmtShort(p.date));
     return `${eur(p.amount)} · ${on}${how ? ` · ${how.toLowerCase()}` : ""}`;
@@ -632,9 +632,8 @@ export function BillingSheet({ w: w0, client: client0, now, onClose, to }) {
   // Forfait quitté : ses séances au-delà (facturées à part, au prix de sa séance).
   const owed = leaving && !undo && f0.over > 0 ? Math.round(unit * f0.over * 100) / 100 : 0;
   const rule = countRule(formula, client.format, { who: first, days: client.coachDays, demo: invitedHere(w, client) ? "fiche" : false });
-  const ahead = cur === "mensuel" && isKey(b.nextDue) && duePaid(client, b.nextDue);
   // Suivi en pause : une échéance d'avant la reprise prévue n'est pas demandée, même posée maintenant (VC-10).
-  const held = client.status === "en_pause" && isKey(due) && dueSuspended(client, due);
+  const held = client.status === "en_pause" && isKey(due) && dueSuspended(client, due), waiting = awaitingInvite(client, daysOf(w, client.id));
   /** @type {any} */
   const args = { clientId: client.id, undo, ...(resume ? { resume } : { formula, price: n }) };
   if (resume) delete args.nextDue;
@@ -654,7 +653,10 @@ export function BillingSheet({ w: w0, client: client0, now, onClose, to }) {
     if (pays) { const z = addPayment(y, pay, t); if (z === y) return x; y = z; }
     return syncBilling(y, client.id, t); // échéance d'aujourd'hui : son paiement « en attente » tout de suite
   };
-  const after = other && ok ? clientOf(apply(w, now), client.id) : null, plan = resume ? resumePlan(w, client, now, { undo }) : null, moves = moneyMoves(client, after);
+  const after = other && ok ? clientOf(apply(w, now), client.id) : null;
+  // Ce que sera l'échéance une fois enregistrée, mois déjà payés compris (V5C-03) ; prix pas encore lisible : la date seule.
+  const dated = formula !== "mensuel" || !dueOk ? null : after || (ok && clientOf(apply(w, now), client.id)) || { ...client, billing: { ...b, formula, price: n || 1, nextDue: due, dueDay: domOf(due) } };
+  const plan = resume ? resumePlan(w, client, now, { undo }) : null, moves = moneyMoves(client, after);
   // Toute formule quittée : ce qui est déjà payé et pas encore fait, que la nouvelle ne déduira pas (RC-09) ; ce qui est demandé trop tôt.
   const owes = !other ? "" : prepaidText(after ? strandedOf(after, now) : prepaidOf(client, now)), soon = askedEarly(after || client, now);
   const early = other ? askedEarlyText({ months: formula === "mensuel" ? 0 : soon.months, sessions: formula === "seance" ? 0 : soon.sessions }) : "";
@@ -668,7 +670,7 @@ export function BillingSheet({ w: w0, client: client0, now, onClose, to }) {
     if (n === null) return;
     const what = formula === "mensuel" ? `${eur(n)} par mois` : formula === "forfait" ? `forfait de ${plural(total, "séance")} à ${eur(n)}` : `${eur(n)} la séance`;
     const then = pays ? (status === "paye" ? ", encaissé aujourd'hui" : ", paiement en attente")
-      : args.nextDue ? `, échéance ${due === today ? "aujourd'hui" : `le ${fmtDM(due)}`}${held ? ", pas demandée tant que le suivi est en pause" : ""}` : "";
+      : args.nextDue ? `, ${held ? `échéance le ${fmtDM(due)}, pas demandée tant que le suivi est en pause` : dueSaid(clientOf(store.get(), client.id) || client, due, today, waiting)}` : "";
     const extra = owed > 0 && charge ? ` ${eur(owed)} en attente pour ${f0.over > 1 ? `les ${f0.over} séances` : "la séance"} au-delà du forfait.` : "";
     finish(() => toast(`${dot(`Formule ${deNom(first)} : ${what}${more ? ` + ${plural(more, "reportée", "reportées")}` : ""}${then}`)}${extra}${gone}${asks}`, { tone: "ok", undo: () => store.revert(token) }));
   };
@@ -708,8 +710,7 @@ export function BillingSheet({ w: w0, client: client0, now, onClose, to }) {
         ${pays && html`<${Segmented} label="Paiement du forfait" value=${status} onChange=${(/** @type {'en_attente'|'paye'} */ v) => setStatus(v)}
           options=${[{ value: "en_attente", label: "En attente", icon: "clock" }, { value: "paye", label: "Déjà payé", icon: "circle-check" }]} />`}`}
       ${formula === "mensuel" && html`<${Field} label="Prochaine échéance" error=${dueOk ? null : "Choisis aujourd'hui ou un jour à venir."}
-          hint=${ahead && due === b.nextDue ? `Le ${fmtLong(due)}, déjà payé d'avance, puis ${everyMonth(domOf(due))} : le paiement s'ajoute alors « en attente ».`
-            : `${due === today ? "Aujourd'hui" : `Le ${fmtLong(due)}`}, puis ${everyMonth(domOf(due))} : à chaque échéance, le paiement s'ajoute « en attente ».${held ? " Suivi en pause : celle-là n'est pas demandée, sauf si tu le reprends avant." : ""}${noted && due === noted.next ? (noted.last ? ` L'abonnement de ${moisOf(noted.last)} est déjà noté.` : " C'est son échéance d'avant.") : ""}`}>
+          hint=${dated && dueHint(dated, due, today, { held, waiting, last: noted && due === noted.next ? noted.last : null })}>
         <${DateInput} value=${due} onInput=${setDue} min=${today} label="Prochaine échéance" />
       <//>`}
       ${leaving && f0.over > 0 && (owed > 0 ? html`<${MoneyRow} icon="clock" tone="warn" title=${`Facturer ${eur(owed)}`} checked=${charge} onChange=${setCharge}

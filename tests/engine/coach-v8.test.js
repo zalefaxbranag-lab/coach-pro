@@ -463,3 +463,51 @@ test("V5C-01 : assigné et repris le jour même, un essai ne pose aucune questio
   y = E.syncWorld(E.finishSession(y, { clientId: "gerard", rpe: 5 }, at + 60000), at + 120000);
   assert.deepEqual([money(y, "gerard").due.length - money(d, "gerard").due.length, open(E.syncWorld(y, T(WED, 8)), "gerard", T(WED, 8))], [1, []]);
 });
+
+/* ================= V5C-02, V5C-03 : plusieurs mois payés d'un coup, au centime ================= */
+
+/** Un versement sur la prochaine échéance, le surplus sur les mois d'après. @param {World} w @param {string} id @param {number} amount @param {number} [now] */
+const pour = (w, id, amount, now = T(MON, 10)) => E.syncBilling(E.takePayment(w, { clientId: id, key: `ech:${C(w, id).billing.nextDue}`, amount, keep: true, spill: true, paidOn: E.todayOf(C(w, id), now) }, now), id, now);
+/** @param {World} w @param {string} id */
+const months = (w, id) => E.monthsAhead(C(w, id)).map(m => `${E.moisOf(m.key)}${m.left ? ` −${m.left / 100}` : ""}`);
+
+test("V5C-02 : 500 € d'Hugo, 400 € de Julie : le mois à moitié payé garde son reste, au centime, et la suite est celle que le moteur demandera", () => {
+  assert.deepEqual([months(START, "hugo"), months(pour(START, "hugo", 500), "hugo"), months(pour(START, "julie", 400), "julie")], [[], ["décembre", "janvier", "février −100"], ["décembre", "janvier", "février −50"]]);
+  assert.equal(sp(E.monthsText(E.monthsAhead(C(pour(START, "hugo", 500), "hugo")))), "Il reste 100 € à payer pour février ; décembre et janvier sont déjà payés.");
+  for (const [id, price] of /** @type {const} */ ([["hugo", 200], ["julie", 150], ["karim", 200]])) for (const k of [0.5, 0.995, 1, 1.01, 2, 2.5, 3, 4.25, 6]) {
+    const amount = Math.round(price * k * 100) / 100, w = pour(START, id, amount), c = C(w, id), list = E.monthsAhead(c), text = sp(E.monthsText(list)), asked = /** @type {string} */ (E.nextAskedDue(c));
+    const open = c.billing.payments.filter(p => p.status !== "paye" && (p.of || "") > MON).reduce((n, p) => n + Math.round(p.amount * 100), 0);
+    assert.equal(list.reduce((n, m) => n + m.left, 0), open, `${id} ${amount} € : ce qui reste`);
+    for (const m of list) assert.equal(new RegExp(`${E.moisOf(m.key)}[^.;]* (est|sont) déjà payé`, "i").test(text) && m.left > 0, false, `${id} ${amount} € : ${text}`);
+    // Au jour dit, le moteur demande un mois entier ; avant, rien de plus.
+    const y = E.syncBilling(w, id, T(asked, 12)), had = new Set(c.billing.payments.map(p => p.id));
+    assert.deepEqual(C(y, id).billing.payments.filter(p => !had.has(p.id)).map(p => [p.date, p.amount]), [[asked, price]], `${id} ${amount} €`);
+  }
+});
+
+test("V5C-02 : en pause, chaque mois payé d'avance passe à la première échéance libre d'après, et son reste avec lui", () => {
+  for (const [amount, want] of /** @type {const} */ ([[300, ["janvier −100", "février"]], [500, ["janvier", "février −100", "mars"]]])) {
+    const w = E.setClientStatus(pour(START, "hugo", amount), { clientId: "hugo", status: "en_pause", until: "2027-01-05" }, T(MON, 11)), c = C(w, "hugo");
+    assert.deepEqual(months(w, "hugo"), want);
+    const back = E.syncWorld(E.setClientStatus(E.syncWorld(w, T("2026-12-29")), { clientId: "hugo", status: "actif" }, T("2027-01-05")), T("2027-01-05"));
+    for (const m of E.monthsAhead(c)) { const y = C(E.syncBilling(back, "hugo", T(m.key, 12)), "hugo"); assert.deepEqual([E.duePaid(y, m.key), E.dueLeft(y, m.key)], [true, m.left], `${amount} €, ${m.key}`); }
+  }
+});
+
+test("V5C-03 : forfait par erreur, puis retour au mois : les mêmes mois payés, la même prochaine échéance", () => {
+  for (const [id, amount, day] of /** @type {const} */ ([["hugo", 500, MON], ["julie", 400, MON], ["julie", 400, "2027-01-19"], ["karim", 200, MON]])) {
+    const now = T(day, 9, 30), w = E.syncWorld(pour(START, id, amount), now), today = E.todayOf(C(w, id), now), b = C(w, id).billing;
+    const x = E.changeFormula(w, { clientId: id, formula: "forfait", price: 465, sessionsTotal: 10, sessionsUsed: 0, start: today, nextDue: null, carry: 0 }, now), back = /** @type {any} */ (E.dueBack(C(x, id), today));
+    const y = E.syncBilling(E.changeFormula(x, { clientId: id, undo: true, formula: "mensuel", price: b.price, nextDue: back.next, start: today }, now + 60000), id, now + 60000);
+    assert.deepEqual([E.monthsAhead(C(y, id)), E.nextAskedDue(C(y, id)), C(y, id).billing.payments], [E.monthsAhead(C(w, id)), E.nextAskedDue(C(w, id)), b.payments], `${id} ${day}`);
+  }
+});
+
+test("V5C-02 : payé d'avance et pas encore fait : un mois, une séance payés en partie sont dits tels quels", () => {
+  const off = E.changeFormula(pour(START, "hugo", 500), { clientId: "hugo", formula: "forfait", price: 465, sessionsTotal: 10, sessionsUsed: 0, start: MON, nextDue: null, carry: 0 }, T(MON, 11));
+  assert.equal(sp(E.prepaidText(E.strandedOf(C(off, "hugo"), T(MON, 11)))), "Déjà payé, pas encore fait : 3 mois, dont 1 payé en partie (500 €).");
+  assert.equal(sp(E.prepaidText(E.prepaidOf(C(pour(START, "hugo", 400), "hugo"), T(MON, 11)))), "Déjà payé, pas encore fait : 2 mois (400 €).");
+  assert.equal(sp(E.prepaidText(E.prepaidOf(C(pour(START, "hugo", 100), "hugo"), T(MON, 11)))), "Déjà payé, pas encore fait : 1 mois, payé en partie (100 €).");
+  const half = E.takePayment(START, { clientId: "gerard", key: "avance", amount: 82.5, keep: true, spill: true, paidOn: MON }, T(MON, 10));
+  assert.equal(sp(E.prepaidText(E.prepaidOf(C(half, "gerard"), T(MON, 11)))), "Déjà payé, pas encore fait : 2 séances, dont 1 payée en partie (82,50 €).");
+});

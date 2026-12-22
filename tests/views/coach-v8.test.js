@@ -9,7 +9,11 @@ import { html } from "../../src/lib/html.js";
 import { store } from "../../src/lib/store.js";
 import { Screen } from "../../src/ui/screen.js";
 import { LogSessionSheet } from "../../src/views/coach/client-today.js";
+import { payBadge, rowSub, dueText } from "../../src/views/coach/activity.js";
+import { activityOf, pauseMoneyText } from "../../src/views/coach/activity-data.js";
 import { ficheEffects } from "../../src/views/coach/client-edit.js";
+import { createInvite, initialForm } from "../../src/views/coach/invite-data.js";
+import { aheadText, dueHint, dueSaid, nextDueText } from "../../src/views/coach/money-words.js";
 import { backSaid } from "../../src/views/coach/program-back.js";
 import { rendu } from "../rendu.js";
 
@@ -62,4 +66,63 @@ test("V5C-01 : « Modifier la fiche », le jour d'une séance avec lui pas noté
   assert.doesNotMatch(say(w, { format: "hybride", coachDays: [2, 5] }), /note-la d'abord/, "le mardi reste avec lui : elle sera demandée demain");
   assert.doesNotMatch(say(w, { level: "complet" }), /note-la d'abord/);
   assert.doesNotMatch(say(E.logSessionForClient(w, { clientId: "gerard", date: TUE }, T(TUE, 17)), { format: "distance" }), /note-la d'abord/, "déjà notée");
+});
+
+/* ================= V5C-02, V5C-03 : plusieurs mois payés d'un coup ================= */
+
+/** @param {World} w @param {string} id @param {number} amount @param {number} [now] @param {string} [key] */
+const pour = (w, id, amount, now = T(MON, 10), key = `ech:${C(w, id).billing.nextDue}`) => E.syncBilling(E.takePayment(w, { clientId: id, key, amount, keep: true, spill: true, paidOn: E.todayOf(C(w, id), now) }, now), id, now);
+/** La ligne d'Activité : téléphone, tableau, pastille. @param {World} w @param {string} id @param {number} now */
+const line = (w, id, now) => { const r = /** @type {any} */ (activityOf(w, now).rows.find(x => x.client.id === id)), day = E.todayOf(C(w, id), now); return [rowSub(r, day), dueText(r, day), payBadge(r, day)?.label].map(sp); };
+
+test("V5C-02 : la carte et Activité disent le mois à moitié payé, jamais « déjà payé »", () => {
+  const now = T(MON, 10), hugo = pour(START, "hugo", 500), julie = pour(START, "julie", 400);
+  assert.equal(sp(nextDueText(C(hugo, "hugo"), MON)), "Prochaine échéance : dim. 28 mars, puis le 28 de chaque mois. Il reste 100 € à payer pour février ; décembre et janvier sont déjà payés.");
+  assert.equal(sp(nextDueText(C(julie, "julie"), MON)), "Prochaine échéance : dim. 28 mars, puis le 28 de chaque mois. Il reste 50 € à payer pour février ; décembre et janvier sont déjà payés.");
+  assert.equal(sp(nextDueText(C(pour(START, "hugo", 600), "hugo"), MON)), "Prochaine échéance : dim. 28 mars, puis le 28 de chaque mois. Décembre, janvier et février sont déjà payés.");
+  assert.equal(sp(nextDueText(C(pour(START, "hugo", 1100), "hugo"), MON)), "Prochaine échéance : lun. 28 juin, puis le 28 de chaque mois. Il reste 100 € à payer pour mai ; les 5 autres mois d'avance sont payés.");
+  assert.equal(sp(nextDueText(C(pour(START, "hugo", 1000), "hugo"), MON)), "Prochaine échéance : ven. 28 mai, puis le 28 de chaque mois. De décembre à avril, tout est déjà payé.");
+  assert.deepEqual(line(hugo, "hugo", now), ["100 € à payer dim. 28 févr. · puis échéance dim. 28 mars", "100 € à payer dim. 28 févr. · puis dim. 28 mars", "Échéance dim. 28 févr."]);
+  assert.deepEqual(line(START, "hugo", now), ["200 €/mois · échéance lun. 28 déc.", "Lun. 28 déc.", "À jour"]);
+  // Décembre supprimé après coup : la prochaine échéance est la sienne, janvier reste payé.
+  const gone = E.removePayment(julie, { clientId: "julie", paymentId: /** @type {any} */ (C(julie, "julie").billing.payments.find(p => p.of === "2026-12-28")).id }, now);
+  assert.equal(sp(nextDueText(C(gone, "julie"), MON)), "Prochaine échéance : lun. 28 déc., puis le 28 de chaque mois. Il reste 50 € à payer pour février ; janvier est déjà payé.");
+  assert.deepEqual(line(gone, "julie", now), ["150 €/mois · échéance lun. 28 déc.", "Lun. 28 déc.", "Échéance lun. 28 déc."]);
+  // En retard, et des mois payés d'avance : le mois en retard n'est pas dit payé.
+  assert.doesNotMatch(sp(nextDueText(C(pour(START, "thomas", 300), "thomas"), MON)), /Celles d'avant/);
+});
+
+test("V5C-02 : à la séance, au forfait, en pause et avant l'arrivée : payé en partie, c'est dit", () => {
+  const now = T(MON, 10), take = (/** @type {number} */ n) => sp(aheadText(C(pour(START, "gerard", n, now, "avance"), "gerard"), now));
+  assert.deepEqual([27.5, 55, 82.5].map(take), ["1 séance payée en partie d'avance (27,50 €) : 27,50 € restent à payer, demandés avec elle.", "1 séance payée d'avance (55 €) : elle ne sera pas redemandée.",
+    "2 séances d'avance (82,50 €), dont 1 payée en partie : 27,50 € restent à payer, demandés avec elle."]);
+  const off = (/** @type {number} */ n, /** @type {string} */ until) => sp(pauseMoneyText(C(E.setClientStatus(pour(START, "hugo", n), { clientId: "hugo", status: "en_pause", ...(until ? { until } : {}) }, T(MON, 11)), "hugo"), MON, { pending: false }));
+  assert.equal(off(500, ""), "Son abonnement est suspendu : aucune échéance n'est demandée tant que le suivi est en pause. Les échéances du lun. 28 déc. et du jeu. 28 janv., déjà payées, et celle du dim. 28 févr., payée en partie, compteront pour les premières échéances après la pause. 100 € seront alors demandés.");
+  assert.equal(off(500, "2027-01-05"), "Son abonnement est suspendu pendant la pause. L'échéance du lun. 28 déc., déjà payée, comptera pour la première pas encore payée après la pause. Il reste 100 € à payer pour février ; janvier et mars sont déjà payés. Prochaine échéance demandée : mer. 28 avr. (200 €).");
+  assert.equal(off(300, "2026-12-26"), "Aucune échéance ne tombe pendant la pause. Il reste 100 € à payer pour janvier ; décembre est déjà payé. Prochaine échéance : dim. 28 févr. (200 €).");
+  // Invitation pas encore ouverte : la fiche, la feuille et Activité disent la même chose.
+  const said = (/** @type {any} */ f, /** @type {number} */ n) => { const w = createInvite(START, { ...initialForm(START), firstName: "Tom", ...f }, "tom", now), x = n ? pour(w, "tom", n) : w; return [sp(nextDueText(C(x, "tom"), MON, true)), line(x, "tom", now)[0]]; };
+  assert.deepEqual([said({ formula: "mensuel", price: 60 }, 0), said({ formula: "mensuel", price: 60 }, 30), said({ formula: "mensuel", price: 60 }, 60), said({ formula: "mensuel", price: 60 }, 150), said({ formula: "forfait", price: 450, sessions: 10 }, 450)], [
+    ["Première échéance : le jour où Tom commence. Puis chaque mois.", "60 €/mois · première échéance à son arrivée"],
+    ["Première échéance payée en partie : 30 € à payer le jour où Tom commence. Puis chaque mois.", "60 €/mois · 30 € à payer à son arrivée"],
+    ["Première échéance déjà payée : rien ne sera demandé le jour où Tom commence. Puis chaque mois.", "60 €/mois · première échéance déjà payée"],
+    ["Ses 2 premiers mois sont déjà payés, le 3e en partie : il reste 30 € à payer.", "60 €/mois · première échéance déjà payée"],
+    ["Forfait déjà payé : rien ne sera demandé le jour où Tom commence.", "Forfait · 450 € · déjà payé"]]);
+});
+
+test("V5C-03 : « Formule et tarif » annonce ce que la fiche dira, avant et après une formule prise par erreur", () => {
+  const now = T(MON, 10), w = pour(START, "hugo", 500), c = C(w, "hugo"), due = /** @type {string} */ (c.billing.nextDue);
+  const hint = "Le lundi 28 décembre, déjà payé d'avance. Il reste 100 € à payer pour février ; janvier est déjà payé. Ensuite, un paiement est demandé le dimanche 28 mars, puis le 28 de chaque mois.";
+  const x = E.changeFormula(w, { clientId: "hugo", formula: "forfait", price: 465, sessionsTotal: 10, sessionsUsed: 0, start: MON, nextDue: null, carry: 0 }, now), back = /** @type {any} */ (E.dueBack(C(x, "hugo"), MON));
+  const y = C(E.syncBilling(E.changeFormula(x, { clientId: "hugo", undo: true, formula: "mensuel", price: 200, nextDue: back.next, start: MON }, now), "hugo", now), "hugo");
+  assert.deepEqual([sp(dueHint(c, due, MON)), sp(dueHint(y, back.next, MON, { last: back.last })), sp(dueSaid(y, back.next, MON)), sp(nextDueText(y, MON))], [hint, hint, "prochaine échéance le 28 mars", sp(nextDueText(c, MON))]);
+  // Rien de payé d'avance : comme avant.
+  const h = C(START, "hugo");
+  assert.deepEqual([sp(dueHint(h, "2026-12-28", MON)), sp(dueHint(h, "2026-12-28", MON, { last: "2026-11-28" })), sp(dueHint(h, "2026-12-28", MON, { last: "" })), sp(dueSaid(h, "2026-12-28", MON))], [
+    "Le lundi 28 décembre, puis le 28 de chaque mois : à chaque échéance, le paiement s'ajoute « en attente ».",
+    "Le lundi 28 décembre, puis le 28 de chaque mois : à chaque échéance, le paiement s'ajoute « en attente ». L'abonnement de novembre est déjà noté.",
+    "Le lundi 28 décembre, puis le 28 de chaque mois : à chaque échéance, le paiement s'ajoute « en attente ». C'est son échéance d'avant.", "échéance le 28 déc."]);
+  // Un seul mois, payé ou à moitié payé.
+  assert.equal(sp(dueHint(C(pour(START, "hugo", 200), "hugo"), due, MON)), "Le lundi 28 décembre, déjà payé d'avance. Ensuite, un paiement est demandé le jeudi 28 janvier, puis le 28 de chaque mois.");
+  assert.equal(sp(dueHint(C(pour(START, "hugo", 150), "hugo"), due, MON)), "Le lundi 28 décembre, payé en partie d'avance : il reste 50 € à payer. Ensuite, un paiement est demandé le jeudi 28 janvier, puis le 28 de chaque mois.");
 });
