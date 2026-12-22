@@ -436,13 +436,12 @@ partagé.
   encore commencée, sans douleur.
 - « Ce que Léa voit » : chaque élève actif a un `coachViewed` (seulement les périmètres qu'il partage), la veille au
   soir entre 18 h et 21 h 30 dans son fuseau ; plus tôt pour Thomas (il y a 4 jours), Gérard (3) et Mehdi (5).
-- Rapide : ≈ 170 à 200 ms de calcul par appel dans Node une fois le code chaud, 0,4 à 0,5 s au tout premier appel
+- Rapide : ≈ 200 à 280 ms de calcul par appel dans Node une fois le code chaud, 0,5 à 1 s au tout premier appel
   (compilation). Ne pas l'appeler à chaque rendu : une fois au chargement de la
   démo. Les mémos du moteur (copie de modèle par `cloneForClient`, index de jours, records) sont des caches de
-  fonctions pures : ils ne changent jamais le résultat. `tests/demo/perf.test.js` mesure
-  le temps CPU du fil principal (`process.threadCpuUsage`, insensible aux autres fichiers de test lancés en
-  parallèle) sur 9 essais (jusqu'à 3 lots) : le meilleur essai doit tenir dans le budget de 240 ms (c'est lui qui
-  attrape une vraie régression) et la médiane sous 340 ms (marge pour la charge de la suite complète).
+  fonctions pures : ils ne changent jamais le résultat. `tests/demo/perf.test.js` compare
+  le temps CPU du fil principal à celui d'un travail étalon mesuré juste avant (au plus 3,6 fois au meilleur essai) :
+  une machine lente ou chargée ralentit les deux, une vraie régression un seul.
 
 ### Direct (`live.js`) — Julie, 10 étapes
 ```js

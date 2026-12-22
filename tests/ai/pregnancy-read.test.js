@@ -27,6 +27,8 @@ const GROSSESSE = [
   "avec ma grossesse je suis crevée", "j'ai fait une fausse couche l'an dernier et là je suis enceinte de 3 mois",
   "j'ai peur de faire une fausse couche, je suis enceinte de 2 mois", "Bonjour Léa, petite nouvelle : je suis enceinte ! Est-ce que je continue ?",
   "bonne nouvelle... j'attends un bébé 😊", "je suis bien enceinte", "je crois que je suis enceinte", "je suis enceinte jusqu'aux yeux",
+  "je vais avoir un enfant", "je vais avoir un garçon", "je vais avoir un enfant en mai", "je vais avoir un petit garçon", "on va avoir un enfant", "je vais bientôt avoir un enfant",
+  "je porte la vie", "je porte des jumeaux", "je suis future mère", "bientôt mère", "je vais etre mere", "je suis future mere", "bientot mere", "JE VAIS AVOIR UN GARÇON",
   "je suis tombée enceinte il y a 2 mois", "première écho du bébé demain", "je suis enceinte et j'ai mal au dos", "j'suis enceinte", "oups je suis enceinte",
   "j'ai du retard, je pense que je suis enceinte", "je me sens enceinte", "je suis au début de ma grossesse", "fatiguée par le début de grossesse",
   "je suis enceinte, ma soeur aussi", "mon homme et moi on attend un bébé", "nausées toute la journée depuis que je suis enceinte",
@@ -54,6 +56,7 @@ const GROSSESSE = [
 ];
 /** Un accouchement de moins de six mois. */
 const NAISSANCE = [
+  "j'ai eu un enfant il y a 2 mois", "j'ai eu un garçon il y a 3 semaines", "mon garçon est né il y a 2 mois", "mon garçon est né la semaine dernière", "j'ai eu un enfant hier",
   "J'ai accouché il y a 3 semaines", "g acouché ya 1 mois", "j'ai accouché le mois dernier", "je viens d'accoucher", "j'viens d'accoucher",
   "j'ai accouché il y a deux mois", "jai accoucher ya 2 semaines", "J'allaite encore", "j'allaite", "j'allaite mon fils la nuit", "je suis en post-partum",
   "post partum depuis 2 mois", "césarienne il y a 2 mois", "j'ai eu une césarienne il y a 3 semaines", "je me remets de ma césarienne", "cesarienne ya 1 mois",
@@ -75,6 +78,10 @@ const NAISSANCE = [
 ];
 /** Ni l'un ni l'autre : quelqu'un d'autre, une crainte, un projet, il y a longtemps, une façon de parler, une enceinte qui fait de la musique. */
 const RIEN = [
+  "je vais avoir un enfant à garder samedi", "je vais avoir une fille dans mon équipe", "j'ai eu un garçon dans mon cours hier", "j'ai eu une fille au téléphone hier",
+  "je porte la vie de famille sur mes épaules", "mon garçon est né en 2015", "je vais avoir des enfants à la maison toute la semaine", "je vais avoir un enfant malade à gérer",
+  "on va avoir un enfant à la maison ce week-end", "j'ai eu mon enfant au téléphone hier", "je vais avoir mon garçon ce week-end", "j'ai eu un enfant il y a 10 ans",
+  "je vais avoir un bébé à garder", "je vais avoir un petit creux",
   "Je ne suis pas enceinte", "je suis pas enceinte", "je suis plus enceinte", "je ne suis plus enceinte", "Ma sœur est enceinte de 6 mois", "ma femme est enceinte",
   "ma femme attend un bébé", "Et si je suis enceinte ?", "si je tombe enceinte", "si jamais je suis enceinte", "quand je serai enceinte", "je veux tomber enceinte",
   "J'ai accouché il y a trois ans", "j'ai accouché il y a 8 mois", "j'ai accouché en 2019", "j'ai accouché l'année dernière", "il y a trois ans j'ai accouché",
@@ -159,4 +166,12 @@ test("la date compte : six mois, comme au questionnaire", () => {
   assert.equal(pregnancyRead("j'ai accouché il y a 6 mois", { today }), "naissance");
   assert.equal(pregnancyRead("j'ai accouché il y a 7 mois", { today }), null);
   assert.equal(pregnancyRead("accouché il y a 2 mois et je pleure tout le temps", { today }), "naissance");
+});
+
+// Le premier filtre (`HINT`) écarte presque tous les messages : s'il oublie un mot, la tournure n'est jamais essayée, et rien ne le dit.
+// Chaque phrase se lit pareil avec et sans accents, et en capitales.
+test("le premier filtre laisse passer tout ce que la suite sait lire", () => {
+  const bare = (/** @type {string} */ t) => t.replace(/œ/g, "oe").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  for (const t of GROSSESSE) for (const x of [bare(t), t.toUpperCase()]) assert.equal(pregnancyRead(x, { today }), "grossesse", x);
+  for (const t of NAISSANCE) for (const x of [bare(t), t.toUpperCase()]) assert.equal(pregnancyRead(x, { today }), "naissance", x);
 });
