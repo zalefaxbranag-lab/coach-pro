@@ -228,7 +228,7 @@ depuis 3 jours. », « Tout roule : 4 séances sur 4 cette semaine. ». `detail`
 Élève — journée, corps, fil, bilan, vie privée
 | Commande | Arguments | Effet |
 |---|---|---|
-| `saveReadiness` | `{clientId, sleep:1..3, energy:1..3, pain?:{zone, score, note?}\|null, pains?:[…], sleepH?}` | bilan de forme du jour. Les douleurs se disent zone par zone (VE-04) : chaque entrée ne change que sa zone (0 = elle n'a plus mal) ; `null` ou rien n'efface ni une douleur déjà notée aujourd'hui, ni une douleur forte d'un jour d'avant sans nouvelles (`readiness.pain` reste alors absent). Au seuil ou au-dessus : les mêmes suites que `reportPain` |
+| `saveReadiness` | `{clientId, sleep?:1..3, energy?:1..3, pain?:{zone, score, note?}\|null, pains?:[…], sleepH?}` | bilan de forme du jour : au moins `sleep`, `energy` ou `sleepH` (le reste, pas dit, reste à demander). Les douleurs se disent zone par zone (VE-04) : chaque entrée ne change que sa zone (0 = elle n'a plus mal) ; `null` ou rien n'efface ni une douleur déjà notée aujourd'hui, ni une douleur forte d'un jour d'avant sans nouvelles (`readiness.pain` reste alors absent). Au seuil ou au-dessus : les mêmes suites que `reportPain` |
 | `answerAlert` | `{clientId, answer:'oui'\|'non'}` | « Comment ça va depuis ton malaise ? » (VE-01) ; « non » : repos aujourd'hui, et le coach l'apprend. Le feu vert d'un médecin reste demandé |
 | `setSick` | `{clientId, sick:boolean}` | malade aujourd'hui (repos, séance non comptée ratée) |
 | `logWeight` | `{clientId, kg, date?}` | pesée |
@@ -466,6 +466,8 @@ Formes exactes des retours ; un test par contrat dans `tests/engine/contracts.te
   `notes: []`, `tags: []`, facturation remise à zéro ; **retirés** : `invite` (donc `invite.welcome`, K12), `endedBy`, `endedAt`,
   `provisionalName`, `coachDays`. Programme : `clientId` gardé, sans `templateId` / `templateVersion` / `templateItems` / `templateHead` / `templateSessions`.
   Journées : tout (séances, séries, repas, poids, forme, cycle, alertes) sauf la `note` écrite par le coach sur une séance qu'il a notée.
+  Jours en pause, ou depuis la fin du suivi : gardés dans `breaks`, comme à une reprise par le coach ; aucune séance n'y est manquée, et
+  le programme reprend à la même semaine. `leaveCoach` pendant une pause range aussi cette pause dans `breaks`.
 
 ### K3. Envoi groupé
 `E.broadcast(world, { clientIds, text }, now)` : un message `{ from: "coach", kind: "texte", text, broadcast: true }` par élève **actif**
