@@ -4,6 +4,7 @@
    prime sur « Tout roule ». « Message à plusieurs » : un même message à tous, à la liste affichée ou aux élèves
    cochés (un message par fil, annulable). */
 import { html, useState, useMemo, useRef } from "../../lib/html.js";
+import { deNom } from "../../lib/elision.js";
 import { store, useWorld } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
@@ -204,9 +205,6 @@ export function sortRows(rows, sort) {
   return list.sort((a, b) => a.order - b.order || recent(a, b) || name(a, b));
 }
 
-/** « d'élèves », « de clients », « d'athlètes ». @param {string} words */
-const deMot = words => (/^[aeiouyhàâéèêîôû]/i.test(words) ? `d'${words}` : `de ${words}`);
-
 /** @param {{ base: string }} props */
 export function ClientsView({ base }) {
   const w = useWorld();
@@ -298,7 +296,7 @@ export function ClientsView({ base }) {
             : filter === "pause" ? html`<${Empty} icon="moon" title="Aucun suivi en pause." />`
             : filter === "retard" ? html`<${Empty} icon="circle-check" title="Aucun paiement en retard." text="Tout est à jour." />`
             : filter === "termines" ? html`<${Empty} icon="flag" title="Aucun suivi terminé." />`
-            : html`<${Empty} icon="users" title=${`Pas encore ${deMot(words)}`} text=${`Invite ton premier ${word} : il reçoit un lien et son programme.`}
+            : html`<${Empty} icon="users" title=${`Pas encore ${deNom(words)}`} text=${`Invite ton premier ${word} : il reçoit un lien et son programme.`}
                 action=${html`<${Button} kind="primary" icon="user-plus" onClick=${() => nav.go(`${base}/inviter`)}>Inviter<//>`} />`}
         </div>`
       : wide ? html`<div class="card ca-table-wrap">

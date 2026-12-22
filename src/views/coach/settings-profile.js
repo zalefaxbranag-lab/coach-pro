@@ -2,6 +2,7 @@
 /* Profil du coach : prénom, nom et carte professionnelle (facultative, non vérifiée en démo). Le nom et la couleur sont
    aussi gardés pour la démo (régénérée chaque jour à ce nom). */
 import { html, useSeeded } from "../../lib/html.js";
+import { mots } from "../../lib/elision.js";
 import { store } from "../../lib/store.js";
 import * as E from "../../engine/index.js";
 import { clean } from "../../lib/format.js";
@@ -51,7 +52,7 @@ export function ProfileSheet({ open, onClose, coach }) {
   const [error, setError] = useSeeded(open, () => "");
   const save = () => {
     const f = clean(first, 40);
-    if (!f) { setError(nb("Ton prénom est nécessaire : tes élèves le voient partout.")); return; }
+    if (!f) { setError(nb(`Ton prénom est nécessaire : tes ${mots(coach.word)} le voient partout.`)); return; }
     const undo = updateCoach("Profil", { firstName: f, lastName: clean(last, 60), proCard: clean(card, 40) });
     onClose();
     if (!undo) return;

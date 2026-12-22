@@ -459,10 +459,10 @@ function ShownName({ value, source, leak, word, onChange }) {
   return html`<section class="card cb-as-name" aria-labelledby="cb-as-name-t">
     <div class="cb-as-name-head">
       <h2 class="small strong grow" id="cb-as-name-t">Nom que verront tes ${wordPlural(word)}</h2>
-      ${!edit && html`<${Button} kind="ghost" size="s" icon="pencil" label="Modifier le nom que verront tes élèves" onClick=${() => { haptic("tap"); setEdit(true); }}>Modifier<//>`}
+      ${!edit && html`<${Button} kind="ghost" size="s" icon="pencil" label=${`Modifier le nom que verront tes ${wordPlural(word)}`} onClick=${() => { haptic("tap"); setEdit(true); }}>Modifier<//>`}
     </div>
     ${edit
-      ? html`<${TextField} value=${value} onChange=${onChange} label="Nom que verront tes élèves" placeholder=${source} maxLength=${120} class="cb-as-name-in" />`
+      ? html`<${TextField} value=${value} onChange=${onChange} label=${`Nom que verront tes ${wordPlural(word)}`} placeholder=${source} maxLength=${120} class="cb-as-name-in" />`
       : html`<p class="cb-as-name-v wrap-any">${value.trim() || source}</p>`}
     ${!same && html`<p class="xs muted cb-as-name-src wrap-any">Ton modèle garde son nom : ${quote(source)}.</p>`}
     ${leak.length > 0 && html`<${Notice} tone="warn" icon="triangle-alert">

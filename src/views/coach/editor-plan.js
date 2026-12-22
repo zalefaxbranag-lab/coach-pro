@@ -290,7 +290,7 @@ function PlanItem({ it, act, selected, readOnly, free, fromBlock, issue, mark, h
     // Bibliothèque en lecture seule : toucher un exercice relié ouvre la fiche que lit l'élève (CP-22).
     return linked
       ? html`<button type="button" class="cb-item is-ro is-tap" data-node=${it.id} onClick=${() => act.howto(it)}
-          aria-label=${`${it.name}${desc ? ` : ${desc}` : ""}. Voir la fiche de l'élève`}>${body}<${Icon} name="eye" class="chev" /></button>`
+          aria-label=${`${it.name}${desc ? ` : ${desc}` : ""}. Voir sa fiche`}>${body}<${Icon} name="eye" class="chev" /></button>`
       : html`<div class="cb-item is-ro" data-node=${it.id}>${body}</div>`;
   }
   return html`<button type="button" class=${`cb-item${hl ? " is-hl" : ""}`} aria-current=${selected ? "true" : undefined} data-node=${it.id} data-nav="1"

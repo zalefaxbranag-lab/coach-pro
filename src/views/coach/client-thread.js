@@ -43,7 +43,7 @@ function PhotoThumb({ blobId, alt }) {
     return () => { alive = false; release(u); };
   }, [blobId]);
   if (url) return html`<img class="ca-photo" src=${url} alt=${alt} loading="lazy" />`;
-  return html`<span class="ca-photo ph" role="img" aria-label=${alt}><${Icon} name="image" />${missing ? html`<span class="xs">Photo sur l'appareil de l'élève</span>` : null}</span>`;
+  return html`<span class="ca-photo ph" role="img" aria-label=${alt}><${Icon} name="image" />${missing ? html`<span class="xs">Photo absente de cet appareil</span>` : null}</span>`;
 }
 
 /**

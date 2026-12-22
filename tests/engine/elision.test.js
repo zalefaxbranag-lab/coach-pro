@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { deNom, queNom } from "../../src/lib/elision.js";
+import { deNom, queNom, leMot, duMot, auMot, mots, motOf } from "../../src/lib/elision.js";
 
 test("élision : voyelle, h muet, y devant une consonne ; jamais devant Yanis, Hamza ou Thomas", () => {
   for (const n of ["Antoine", "Inès", "Émilie", "Élodie", "Océane", "Œdipe", "Ulysse", "Hugo", "Hugues", "Hélène", "Helena", "Héloïse", "Henri", "Hervé", "Hubert", "Honoré", "Hortense", "Hadrien", "Hippolyte", "Hyacinthe", "Yves", "Yvonne", "Yvan", "Ysée"]) {
@@ -22,6 +22,14 @@ test("élision : voyelle, h muet, y devant une consonne ; jamais devant Yanis, H
   assert.equal(queNom(undefined), "que ");
 });
 
+test("mot du coach : l'élève, le client, l'athlète, avec leur article", () => {
+  assert.deepEqual(["élève", "client", "athlète"].map(leMot), ["l'élève", "le client", "l'athlète"]);
+  assert.deepEqual(["élève", "client", "athlète"].map(duMot), ["de l'élève", "du client", "de l'athlète"]);
+  assert.deepEqual(["élève", "client", "athlète"].map(auMot), ["à l'élève", "au client", "à l'athlète"]);
+  assert.deepEqual([motOf({ coach: { word: "client" } }), motOf({ coach: {} }), motOf(null)], ["client", "élève", "élève"]);
+  assert.deepEqual([mots("client"), mots("athlète"), mots()], ["clients", "athlètes", "élèves"]);
+});
+
 test("aucun « de » ou « que » suivi d'un prénom sans passer par deNom ou queNom", () => {
   const root = fileURLToPath(new URL("../../src/", import.meta.url));
   /** @type {string[]} */
@@ -33,4 +41,8 @@ test("aucun « de » ou « que » suivi d'un prénom sans passer par deNom ou qu
   const hits = [];
   for (const p of files) readFileSync(p, "utf8").split("\n").forEach((l, i) => { if (bad.test(l)) hits.push(`${p.slice(root.length)}:${i + 1} ${l.trim().slice(0, 120)}`); });
   assert.deepEqual(hits, []);
+  // « de le client », « à le client » : du et au passent par duMot et auMot.
+  const art = /\b(?:de|à) \$\{(?:leMot|theWord)\(/i, contracted = [];
+  for (const p of files) readFileSync(p, "utf8").split("\n").forEach((l, i) => { if (art.test(l)) contracted.push(`${p.slice(root.length)}:${i + 1}`); });
+  assert.deepEqual(contracted, []);
 });

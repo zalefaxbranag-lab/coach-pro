@@ -153,10 +153,10 @@ test("sauvegarde complète : relue avant restauration, aperçu chiffré ; un anc
   // Refusés, avec une raison lisible : rien n'est remplacé.
   for (const [raw, why] of /** @type {[any, RegExp][]} */ ([
     [{ format: "elan1-solo", world: {} }, /Je m'entraîne sans coach/],
-    [{ format: "elan1-mes-donnees" }, /export des données d'un élève/],
+    [{ format: "elan1-mes-donnees" }, /export « Mes données »/],
     [{ hello: 1 }, /n'est pas une sauvegarde/],
     [{ ...b, world: { ...b.world, v: 2 } }, /autre version/],
-    [{ ...b, world: { ...b.world, clients: [{ id: "a b c ;", firstName: "X" }] } }, /élève est illisible/],
+    [{ ...b, world: { ...b.world, clients: [{ id: "a b c ;", firstName: "X" }] } }, /fiche est illisible/],
     [{ ...b, world: { ...b.world, clients: [{ ...WORLD.clients[0], billing: { payments: "non" } }] } }, /paiements sont illisibles/],
     [{ ...b, world: { ...b.world, coach: null } }, /profil de coach/],
   ])) {
@@ -169,7 +169,7 @@ test("dossier d'un élève : lisible, sans les notes privées, et seulement ce q
   const c = /** @type {any} */ (WORLD.clients.find(x => x.notes && x.notes.length) || WORLD.clients[0]);
   const w = E.addNote(WORLD, { clientId: c.id, text: "Note privée très secrète" }, NOW);
   const txt = clientDossier(w, c.id, NOW);
-  assert.match(txt, new RegExp(`^Dossier de ${c.firstName}`));
+  assert.match(txt, new RegExp(`^Dossier (?:de |d')${c.firstName}`));
   assert.match(txt, /SÉANCES FAITES \(\d+\)/);
   assert.match(txt, /MESSAGES \(\d+\)/);
   assert.doesNotMatch(txt, /Note privée très secrète/);

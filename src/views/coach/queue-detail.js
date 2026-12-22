@@ -2,10 +2,12 @@
 /* « À traiter » sur grand écran : aperçu de l'élève de la carte choisie (état, séance en direct, semaine, deux
    tendances) et contexte de la carte (fil + réponse, détail d'une décision, d'un bilan ou d'un paiement). */
 import { html, useMemo } from "../../lib/html.js";
+import { motOf, leMot } from "../../lib/elision.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtDM, fmtShort } from "../../lib/dates.js";
 import { signed, eur } from "../../lib/format.js";
+import { useWorld } from "../../lib/store.js";
 import { clientOf, agendaFor, draftFor, todayFor, doneOf, programProgress, todayOf, decisionTitle, todayTitle, planWords, shownName, absenceKnown, freshCheckin, sessionsSaid, coachDecision } from "../../engine/index.js";
 import { Avatar, Button, Status } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
@@ -32,7 +34,7 @@ export function QueuePreview({ w, card, now, base }) {
   const ag = useMemo(() => (c ? agendaFor(w, c.id, now) : null), [w, card.clientId, Math.floor(now / 60000)]);
   const plan = useMemo(() => (c ? todayFor(w, c.id, now) : null), [w, card.clientId, Math.floor(now / 60000)]);
   if (!c) return null;
-  if (sessionsIn(card).length) return html`<div class="ca-nosel"><${Icon} name="calendar-x" /><span class="small sub">${card.title}. Règle-les d'un geste à droite, ou vois-les une par une pour ouvrir chaque élève.</span></div>`;
+  if (sessionsIn(card).length) return html`<div class="ca-nosel"><${Icon} name="calendar-x" /><span class="small sub">${card.title}. Règle-les d'un geste à droite, ou vois-les une par une pour ouvrir chaque ${motOf(w)}.</span></div>`;
   const st = stateOf(w, c.id, now);
   const live = st.label === "En séance";
   // Avancement du programme (« Semaine 1 sur 6 ») à la place du compteur du moteur, comme dans la fiche.
@@ -188,7 +190,8 @@ function InlineReply({ w, card, actionId, now, first }) {
  * @param {{ empty?: boolean, bilans?: number }} props
  */
 export function NothingSelected({ empty = false, bilans = 0 }) {
-  if (!empty) return html`<div class="ca-nosel"><${Icon} name="inbox" /><span class="small sub">Choisis un sujet à gauche pour voir l'élève et répondre sans quitter la file.</span></div>`;
+  const w = useWorld();
+  if (!empty) return html`<div class="ca-nosel"><${Icon} name="inbox" /><span class="small sub">${`Choisis un sujet à gauche pour voir ${leMot(motOf(w))} et répondre sans quitter la file.`}</span></div>`;
   return html`<div class="ca-nosel"><${Icon} name="circle-check" />
     <span class="strong">${bilans ? "Plus aucun sujet en attente." : "Rien à ouvrir pour l'instant."}</span>
     <span class="small sub">${bilans ? `Il reste ${bilans > 1 ? `${bilans} bilans` : "un bilan"} à valider : ouvre le bandeau des bilans, à gauche.` : "Les nouveaux sujets arriveront ici, au fil de la journée."}</span></div>`;

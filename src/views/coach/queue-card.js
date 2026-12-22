@@ -13,7 +13,7 @@ import { Avatar, Badge, Status, Notice, Empty } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
-import { cardMeta, visibleActions, isWriting, actionToast, cut, questionDue, questionDeadline, laterChoices, ageText, keepUnits, deNom, sessionsIn } from "./queue-logic.js";
+import { cardMeta, visibleActions, isWriting, actionToast, cut, questionDue, questionDeadline, laterChoices, ageText, keepUnits, deNom, sessionsIn, endDot } from "./queue-logic.js";
 import { firstNameOf } from "./queue-data.js";
 import { reducedMotion } from "../../lib/scroll.js";
 import { ReplySheet } from "./queue-reply.js";
@@ -256,7 +256,7 @@ export function QueueCard({ w, card, now, live, selected, fresh, leaving, enter,
             </div>
             <h2 class="ca-qtitle" id=${titleId}>
               <button type="button" class="ca-hit" onClick=${() => onOpen(card)} aria-current=${selected ? "true" : undefined}
-                aria-label=${`${card.title}. ${compact ? "Afficher le détail" : group ? "Les voir une par une" : `Ouvrir la fiche ${deNom(subject)}`}`}>${card.title}</button>
+                aria-label=${`${endDot(card.title)} ${compact ? "Afficher le détail" : group ? "Les voir une par une" : `Ouvrir la fiche ${deNom(subject)}`}`}>${card.title}</button>
             </h2>
             <p ref=${whyRef} class=${`ca-qwhy wrap-any${more ? "" : " clamp2"}`}>${card.why}</p>
             ${(clipped || more) && html`<button type="button" class="ca-link ca-more" aria-expanded=${String(more)}

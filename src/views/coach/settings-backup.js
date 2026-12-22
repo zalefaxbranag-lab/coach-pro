@@ -45,16 +45,16 @@ export function validateCoachBackup(raw) {
   if (!isObj(raw)) return no(`Ce fichier n'est pas une sauvegarde ${APP_NAME}.`);
   const r = /** @type {any} */ (raw);
   if (r.format === "elan1-solo") return no("Ce fichier est une sauvegarde du mode « Je m'entraîne sans coach » : elle se restaure depuis l'espace élève.");
-  if (r.format === "elan1-mes-donnees") return no("Ce fichier est l'export des données d'un élève : il ne peut pas être restauré ici.");
+  if (r.format === "elan1-mes-donnees") return no("Ce fichier est l'export « Mes données » d'une seule personne : il ne peut pas être restauré ici.");
   const legacy = r.format === undefined && r.v === 1 && isObj(r.coach);
   if (!legacy && (r.format !== COACH_BACKUP_FORMAT || !isObj(r.world))) return no(`Ce fichier n'est pas une sauvegarde ${APP_NAME}.`);
   const w = legacy ? r : r.world;
   if (w.v !== 1) return no("Cette sauvegarde vient d'une autre version de l'app : elle ne peut pas être restaurée.");
   if (w.ns !== "demo") return no("Cette sauvegarde ne vient pas de l'espace coach.");
   if (!isObj(w.coach) || typeof w.coach.firstName !== "string") return no("Sauvegarde abîmée : ton profil de coach manque.");
-  if (!Array.isArray(w.clients) || w.clients.length > 1000) return no("Sauvegarde abîmée : la liste des élèves est illisible.");
+  if (!Array.isArray(w.clients) || w.clients.length > 1000) return no("Sauvegarde abîmée : la liste des suivis est illisible.");
   for (const c of w.clients) {
-    if (!isObj(c) || typeof c.id !== "string" || !ID_RE.test(c.id) || typeof c.firstName !== "string" || c.firstName.length > 80) return no("Sauvegarde abîmée : un élève est illisible.");
+    if (!isObj(c) || typeof c.id !== "string" || !ID_RE.test(c.id) || typeof c.firstName !== "string" || c.firstName.length > 80) return no("Sauvegarde abîmée : une fiche est illisible.");
     if (c.billing !== undefined && c.billing !== null && (!isObj(c.billing) || (c.billing.payments !== undefined && !Array.isArray(c.billing.payments)))) return no("Sauvegarde abîmée : des paiements sont illisibles.");
   }
   if (!Array.isArray(w.programs) || w.programs.length > 5000) return no("Sauvegarde abîmée : les programmes sont illisibles.");
@@ -100,7 +100,7 @@ export function clientDossier(w, clientId, now) {
   const head = (/** @type {string} */ t) => { out.push("", t.toUpperCase(), "-".repeat(t.length)); };
   out.push(`Dossier ${deNom(name)}`);
   out.push(`Préparé le ${frDate(dayKey(now, tz))}${coach ? ` par ${coach}` : ""}, avec ${APP_NAME}.`);
-  out.push("Ce dossier reprend ce que l'élève partage avec son coach. Les notes privées du coach n'y sont pas.");
+  out.push("Ce dossier reprend ce qui est partagé avec le coach. Les notes privées du coach n'y sont pas.");
 
   head("Profil");
   out.push(`Prénom et nom : ${name}`);

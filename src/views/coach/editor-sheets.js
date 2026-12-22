@@ -12,7 +12,7 @@ import { searchExercises, suggestExercise, GEAR_FILTERS, SPARE_FILTERS, REGIONS,
 import { BLOCK_TYPES } from "../../domain/program.js";
 import { plural, cap } from "../../lib/format.js";
 import { BLOCK_ICON } from "./editor-plan.js";
-import { studentsLabel, quote, propagationNote, leMot, ChangeList, ConflictChoices } from "./programs-bits.js";
+import { studentsLabel, quote, propagationNote, useWord, leMot, ChangeList, ConflictChoices } from "./programs-bits.js";
 import { wordPlural } from "./shell.js";
 
 /** @typedef {import("../../domain/exercises.js").Exercise} Exercise */
@@ -168,12 +168,13 @@ export function BlockTypePicker({ open, onClose, onPick, canTop = false }) {
  * @param {{ open: boolean, onClose: () => void, names: string[], onAbove: () => void, onReplace: () => void }} props
  */
 export function TextBlockSheet({ open, onClose, names, onAbove, onReplace }) {
+  const { word } = useWord();
   const n = names.length;
   const listed = n > 3 ? `${names.slice(0, 3).join(", ")}… (${n})` : names.join(", ");
   return html`<${Sheet} open=${open} onClose=${onClose} title=${`Ce bloc a ${plural(n, "exercice")}`} size="auto"
     footer=${html`<${Button} kind="secondary" block onClick=${onClose}>Annuler<//>`}>
     <div class="stack" style="--gap:10px">
-      <p class="sub small" style="margin:0">Une consigne ne montre que du texte : l'élève ne verrait plus ${n > 1 ? "ces exercices" : "cet exercice"}.</p>
+      <p class="sub small" style="margin:0">${`Une consigne ne montre que du texte : ${leMot(word)} ne verrait plus ${n > 1 ? "ces exercices" : "cet exercice"}.`}</p>
       <div class="list cb-totext" role="list" aria-label="Que faire des exercices ?">
         <div role="listitem"><button type="button" class="row cb-totext-row" onClick=${() => { haptic("tap"); onAbove(); }}>
           <span class="tile" aria-hidden="true"><${Icon} name="file-text" /></span>

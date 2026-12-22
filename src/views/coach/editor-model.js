@@ -634,7 +634,7 @@ export function reviewDraft(p) {
     for (const b of s.blocks) {
       if (b.type === "texte") {
         // Consigne qui garde des exercices (programme plus ancien) : l'élève ne les voit pas (CP-03).
-        if (b.items.length) push({ id: `b:${b.id}:cache`, level: "warn", sessionId: s.id, blockId: b.id, text: `${sn} : cette consigne cache ${plural(b.items.length, "exercice")} que l'élève ne voit pas. Change le type du bloc pour ${b.items.length > 1 ? "les" : "le"} retrouver.` });
+        if (b.items.length) push({ id: `b:${b.id}:cache`, level: "warn", sessionId: s.id, blockId: b.id, text: `${sn} : cette consigne cache ${plural(b.items.length, "exercice")}. Change le type du bloc pour ${b.items.length > 1 ? "les" : "le"} retrouver.` });
         else if (!(b.text || "").trim()) push({ id: `b:${b.id}:texte`, level: "warn", sessionId: s.id, blockId: b.id, text: `${sn} : consigne vide.` });
         continue;
       }

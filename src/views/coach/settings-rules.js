@@ -8,20 +8,21 @@ import { clean } from "../../lib/format.js";
 import { haptic } from "../../lib/haptics.js";
 import { Segmented, Stepper, Chip, Chips } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
+import { leMot, duMot } from "../../lib/elision.js";
 import { nb } from "./activity-data.js";
 
 /** @typedef {import("../../lib/types.js").CoachRules} CoachRules */
 /** @typedef {import("../../lib/types.js").World} World */
 
-/** « l'élève », « le client », « l'athlète ». @param {string} word */
-export const theWord = word => (/^[aeiouyéèêàâh]/i.test(word) ? `l'${word}` : `le ${word}`);
+/** « l'élève », « le client », « l'athlète ». */
+export { leMot as theWord };
 
 /**
  * Phrases d'explication (exportées pour les tests de vocabulaire).
  * @param {CoachRules} r @param {string} word
  */
 export function ruleTexts(r, word) {
-  const the = theWord(word);
+  const the = leMot(word);
   /** @type {Record<'missed'|'progression'|'auto'|'deload'|'reprise'|'pain'|'assistant', string>} */
   const t = {
     missed: {
@@ -65,7 +66,7 @@ export const customHours = v => { const m = /^sous (\d{1,3}) h$/.exec(String(v |
  * @param {string} word
  */
 export function replyText(delay, hours, word) {
-  const the = theWord(word);
+  const the = leMot(word);
   const d = clean(delay, 60);
   if (!d) return nb(`Rien n'est annoncé : ${the} ne sait pas quand attendre ta réponse.`);
   const shown = d[0].toLowerCase() + d.slice(1);
@@ -130,8 +131,8 @@ export function RulesCard({ world }) {
           onChange=${(/** @type {number|null} */ v) => { if (v != null && Math.round(v) !== r.painThreshold) change({ painThreshold: Math.round(v) }, `Seuil de douleur : ${Math.round(v)}/10.`); }} />
       </div>
     <//>
-    <${Rule} title=${`Assistant de ${theWord(word)}`} text=${t.assistant}>
-      <${Segmented} label=${`Assistant de ${theWord(word)}`} value=${r.assistant}
+    <${Rule} title=${`Assistant ${duMot(word)}`} text=${t.assistant}>
+      <${Segmented} label=${`Assistant ${duMot(word)}`} value=${r.assistant}
         options=${[{ value: "saisies", label: "Saisies seulement" }, { value: "saisies_questions", label: "Saisies et questions" }]}
         onChange=${(/** @type {CoachRules['assistant']} */ v) => change({ assistant: v }, v === "saisies" ? "L'assistant s'en tient aux saisies." : "L'assistant répond aussi aux questions pratiques.")} />
     <//>

@@ -7,7 +7,8 @@
 // Usage : NODE_PATH=/usr/local/lib/node_modules_global node tools/crawl.mjs [--quick] [--no-click] [--out dossier] [--only coach|eleve|...]
 //   [--textes] : toutes les phrases lues à l'écran, dans <out>/textes.tsv (écran, phrase) ;
 //   [--clicks se-clair] : clique les boutons dans ce contexte-là (défaut : iphone-clair) ; [--ctx se-clair] : ce contexte seulement.
-//   [--at 2027-01-03T22:00:00+01:00] : l'app comme si on l'ouvrait à cet instant (la démo se cale sur le jour).
+//   [--at 2027-01-03T22:00:00+01:00] : l'app comme si on l'ouvrait à cet instant (la démo se cale sur le jour) ;
+//   [--mot client] : le coach dit « client » (ou « athlète ») dans Réglages : « élève » ne doit plus paraître chez lui.
 import { createRequire } from "node:module";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -26,6 +27,7 @@ const CLICK = !flag("--no-click");
 const CLICKS_IN = opt("--clicks", "iphone-clair");
 const TEXTS = flag("--textes");
 const AT = opt("--at", "");
+const MOT = opt("--mot", "");
 if (AT && !Number.isFinite(Date.parse(AT))) { console.error(`--at : date illisible (${AT})`); process.exit(2); }
 mkdirSync(join(OUT, "shots"), { recursive: true });
 
@@ -181,6 +183,13 @@ async function snapshot(page) {
     window.__elan0 = structuredClone(store.get());
   }, BASE);
 }
+/** Le mot du coach pour ses élèves, comme dans Réglages (--mot). @param {any} page @param {string} word */
+async function sayWord(page, word) {
+  await page.evaluate(async ([base, v]) => {
+    const { store } = await import(`${base}src/lib/store.js`);
+    store.update("Mot", w => ({ ...w, coach: { ...w.coach, word: v } }));
+  }, [BASE, word]);
+}
 async function restore(page) {
   await page.evaluate(async base => {
     const { store } = await import(`${base}src/lib/store.js`);
@@ -275,6 +284,7 @@ for (const ctxDef of CONTEXTS.filter(c => !CTX || c.name === CTX)) {
   const id = await ids(page);
   if (!id) rec.errors.push({ where: "/coach", text: "la démo ne s'est pas chargée" });
   else {
+    if (MOT) await sayWord(page, MOT);
     await snapshot(page);
     for (const space of ["coach", "eleve"]) {
       if (ONLY && ONLY !== space) continue;
@@ -296,6 +306,7 @@ for (const ctxDef of CONTEXTS.filter(c => !CTX || c.name === CTX)) {
     if (CLICK && name === CLICKS_IN) {
       await page.goto(BASE + "index.html#/coach");
       await settle(page, 800);
+      if (MOT) await sayWord(page, MOT);
       await snapshot(page);
       const id2 = await ids(page);
       for (const space of ["coach", "eleve"]) {

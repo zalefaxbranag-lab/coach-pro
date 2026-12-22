@@ -3,6 +3,7 @@
    rendu au coach (estimation, toujours dite : toucher « estimation » ouvre le détail du calcul, barème unique du
    moteur), le détail par jour avec « Annuler », et ce qui attend son accord. */
 import { html, useState, useMemo, useRef } from "../../lib/html.js";
+import { motOf, mots } from "../../lib/elision.js";
 import { store, useWorld } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
@@ -239,7 +240,7 @@ export function AutopilotView({ base }) {
 
   const detail = html`<section class="ca-sec2" aria-labelledby="ca-gere-d">
     <h2 class="ca-sec2-h" id="ca-gere-d">Le détail</h2>
-    ${!list.length ? html`<div class="card"><${Empty} icon="circle-check" title="Aucun ajustement sur la période." text="Tes élèves ont suivi leur plan sans accroc." /></div>`
+    ${!list.length ? html`<div class="card"><${Empty} icon="circle-check" title="Aucun ajustement sur la période." text=${`Tes ${mots(motOf(w))} ont suivi leur plan sans accroc.`} /></div>`
       : html`<div class="stack" style="--gap:18px">
         ${days.map(g => html`<div key=${g.key} class="ca-dayblock">
           <h3 class="ca-dayh">${dayTitle(g.key, today)}</h3>

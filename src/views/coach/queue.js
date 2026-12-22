@@ -143,8 +143,8 @@ export function QueueView({ base }) {
         ${folded.length > 0 && html`<${MoreSubjects} cards=${folded} word=${word} onShow=${() => { haptic("tap"); setUnfolded(true); }} />`}
         ${!list.length && !hero && html`<div class="card pad-l ca-done-all">
           <${Empty} icon="circle-check" title="Tout est à jour."
-            text=${active ? `${active} ${active > 1 ? wordPlural(word) : word} ${active > 1 ? "suivent" : "suit"} leur plan.`
-              : invited ? `${invited > 1 ? `${invited} invitations attendent` : "Ton invitation attend"} : le suivi commence à l'arrivée.` : "Invite ton premier élève pour commencer."}
+            text=${active ? `${active} ${active > 1 ? wordPlural(word) : word} ${active > 1 ? "suivent leur" : "suit son"} plan.`
+              : invited ? `${invited > 1 ? `${invited} invitations attendent` : "Ton invitation attend"} : le suivi commence à l'arrivée.` : `Invite ton premier ${word} pour commencer.`}
             action=${html`<button type="button" class="ca-link" onClick=${() => nav.go(`${base}/gere`)}>Voir ce que l'app a géré</button>`} />
         </div>`}
 

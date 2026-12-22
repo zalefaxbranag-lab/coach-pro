@@ -15,7 +15,7 @@ import { clientOf, percentMaxes, percentKg, byPercent } from "../../engine/index
 import { NumField, DurationField, RepsField, DaysField, TextField, spreadDays } from "./editor-fields.js";
 import { findPath, isChained, setsFromBlock, tempoOf, letterOf, itemMoves, demoLinkOf, weekPlan, weekPlanParts, DAY_LONG } from "./editor-model.js";
 import { blockLabel, WeekText, perHandText, useRealDays } from "./editor-plan.js";
-import { useWord, leMot, auMot, quote, deNom, queNom, LEVEL_OPTS, AUDIENCE_OPTS, levelHelp } from "./programs-bits.js";
+import { useWord, leMot, duMot, auMot, quote, deNom, queNom, LEVEL_OPTS, AUDIENCE_OPTS, levelHelp } from "./programs-bits.js";
 
 /** @typedef {import("../../lib/types.js").Program} Program */
 /** @typedef {import("../../lib/types.js").Session} Session */
@@ -437,7 +437,7 @@ function ItemPanel({ it, b, act, who = "", max = null }) {
               </span>`}
               ${ex.name !== it.name && html`<button type="button" class="link xs cb-link-act" onClick=${() => patch({ name: ex.name })}>Reprendre le nom ${quote(ex.name)}</button>`}
               <button type="button" class="link xs cb-link-act" onClick=${() => act.howto(it)}>
-                <${Icon} name="eye" size=${14} />Voir la fiche de ${leMot(word)}</button>
+                <${Icon} name="eye" size=${14} />Voir la fiche ${duMot(word)}</button>
             </div>
             <${Button} kind="ghost" size="s" onClick=${() => act.pickExercise("replace", it.id)}>Changer<//>
           </div>`
