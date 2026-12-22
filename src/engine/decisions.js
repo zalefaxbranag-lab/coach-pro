@@ -25,6 +25,7 @@ import { SeanceNom, laSeance, jourTxt, kgTxt, low } from "./words.js";
 import { arr, addDecision, addMessage, decisionOf, patchDecision } from "./ops.js";
 import { coachTargetsOf } from "./nutrition.js";
 import { coachDecision, coachSees } from "./shared.js";
+import { noRaise } from "./care.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Decision} Decision */
@@ -183,12 +184,14 @@ export function pruneRaises(world, now) {
 
 /**
  * Le coach laisse maintenant monter les charges seules (« Automatique ») : les hausses qui attendaient son accord
- * s'appliquent (leur règle était remplie), au lieu de rester bloquées (C09).
+ * s'appliquent (leur règle était remplie), au lieu de rester bloquées (C09). Sauf quand ses séances n'ajoutent aucun poids
+ * (`noRaise`) : rien n'a monté, et plus rien n'est à valider.
  * @param {World} world @returns {World}
  */
 export function applyOpenRaises(world) {
   const go = (/** @type {Decision} */ d) => isOpenRaise(d) && rulesOf(world, d.clientId).autoProgression;
-  return arr(world.decisions).some(go) ? { ...world, decisions: world.decisions.map(d => (go(d) ? { ...d, status: "appliquee" } : d)) } : world;
+  const held = (/** @type {Decision} */ d) => noRaise(clientOf(world, d.clientId), daysOf(world, d.clientId));
+  return arr(world.decisions).some(go) ? { ...world, decisions: world.decisions.flatMap(d => (!go(d) ? [d] : held(d) ? [] : [{ ...d, status: "appliquee" }])) } : world;
 }
 
 /**
@@ -218,6 +221,7 @@ export function progressionDecisions(world, clientId, date, logId, now) {
   const sets = setsOf(log);
   // Le même exercice dans plusieurs séances (squat en A et en B) : la hausse dit laquelle, sinon le coach en lit deux pareilles.
   const elsewhere = new Set(arr((program || { sessions: [] }).sessions).filter(s => s.id !== session.id).flatMap(s => sessionItems(s).map(it => it.name)));
+  const still = noRaise(client, days);
   let w = world;
   for (const it of sessionItems(session)) {
     if (subbed.has(it.id) || !sets.some(s => s.itemId === it.id && !otherExercise(log, s, it.exerciseId)) || (kept && !kept.has(it.id))) continue;
@@ -229,11 +233,12 @@ export function progressionDecisions(world, clientId, date, logId, now) {
     const all = client ? targetHelp(client, days, it, it.id, it.exerciseId || null, before, before, program) : {};
     const t = nextTarget(hist, it, R, { exercise: ex || null, coachName: byPercent(it, ex) ? coachFirst(world) || undefined : undefined, level: client ? client.level : undefined, help: { ...all, elsewhere: undefined, back: undefined } });
     if ((t.kind !== "hausse" && t.kind !== "baisse" && !t.of) || !isNum(t.kg) || !isNum(t.lastKg) || t.kg === t.lastKg) continue;
-    const up = t.kg > t.lastKg;
+    const up = t.kg > t.lastKg, ask = up && !R.autoProgression && !t.of;
+    if (up && !ask && still) continue; // sa prochaine séance n'ajoute aucun poids : jamais « appliquée ». Proposée, elle attend (`openProposals`).
     w = addDecision(w, {
       id: `dec_${clientId}_prog_${log.id}_${it.id}`, clientId, at: now, family: "progression", kind: up ? "hausse_charge" : "baisse_charge",
       title: `${it.name}${elsewhere.has(it.name) ? ` (${session.name})` : ""} : ${t.lastKg > 0 ? kgTxt(t.lastKg) : "sans poids"} → ${kgTxt(t.kg)}`, why: t.why, rule: t.of ? RULE_LABELS.pourcent : RULE_LABELS[R.progression] || RULE_LABELS.double,
-      status: up && !R.autoProgression && !t.of ? "proposee" : "appliquee",
+      status: ask ? "proposee" : "appliquee",
       data: { itemId: it.id, logId: log.id, sessionId: log.sessionId, exerciseId: it.exerciseId || null, fromKg: t.lastKg, toKg: t.kg, date },
     });
   }

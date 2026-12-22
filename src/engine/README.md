@@ -111,7 +111,7 @@ Ces signatures sont figées. On peut **ajouter** des champs aux retours, jamais 
 | `painsNow(days, today)` / `longPain(days, today)` | `{zone, since, last, days, score, max}` : douleurs en cours et leur **vraie** durée (`days` : aujourd'hui compris), le même nombre sur la carte, la fiche, chez l'élève et dans le bilan. Finie après 7 jours pleins sans être notée, ou 3 réponses « aucune » de suite ; une bonne journée au milieu ne remet pas à zéro. `longPain` : plus de 7 jours |
 | `painsOf(world, client, now)` | les douleurs d'un élève vues par son coach (`src/engine/pains.js`) : une par épisode, avec ce qu'il en a déjà vu |
 | `silenceOf(world, client, now)` | `Silence \| null` : l'élève décroche-t-il ? **La seule règle** de la carte « Décrochage », de la liste, de la fiche et de « Tout roule » (`src/engine/silence.js`) |
-| `openProposals(world, client, today)` | `Decision[]` à trancher : ni périmées (`proposalExpired`), ni fondées sur un poids que l'élève ne partage pas (plus) |
+| `openProposals(world, client, today)` | `Decision[]` à trancher : ni périmées (`proposalExpired`), ni fondées sur un poids que l'élève ne partage pas (plus), ni une hausse de charge que ses séances ne feraient pas (`noRaise`, §6) |
 | `shownName(world, clientOuId)` | le nom que lit le **coach** : « Julie », ou « Julie M. » quand un autre élève a le même prénom (« Julie Mo. » si l'initiale ne suffit pas). Jamais dans un texte que l'élève lit, ni dans ce qui part au copilote |
 | `recordable(exerciseId)` / `isRecordSet(set)` | un record n'a de sens que pour un exercice de la bibliothèque chargé ou compté en répétitions (pas mobilité, étirement, respiration, cardio, gainage tenu) ; `isRecordSet` = `set.pr` sur un tel exercice (filtre aussi les marques anciennes) |
 | `recordsOfSets(sets)` / `recordsOfDay(day)` | `{exerciseId, name, kg?, reps?, sec?, at?}[]` : records d'une séance ou d'une journée (séances de l'élève qui comptent, pas celles notées par le coach), un par exercice (sa meilleure série), dans l'ordre où ils ont été battus. **Seule source** de la carte « Bravo », de la phrase d'état de la fiche, du message « Séance faite » du fil et du mot « Féliciter » (NC-09) ; `recordsList` / `recordsSentence(list, when?)` / `recordsWord(n)` les disent, chacun cité (« 2 records hier : squat barre 147,5 kg × 6 et soulevé de terre 195 kg × 7. ») |
@@ -604,6 +604,9 @@ L'app ne donne pas d'avis médical : elle s'abstient, et renvoie vers la sage-fe
 - **Le coach** le lit comme le reste du questionnaire (file, fiche, éditeur : `CareCard`), avec ce que l'app change (`careSwaps`). Il garde
   la main : « Je choisis ses exercices » (`leadPlan`) ; l'app ne remplace plus rien d'office, n'ajoute jamais de poids d'elle-même, et le dit
   à l'élève. Ce geste ne lève pas l'étape 1.
+- **Les charges** : l'app n'en monte aucune, dans les deux cas (`careHold`, le même mot dans la séance et dans l'éditeur). Une charge ou un
+  « % du max » que le coach règle en le sachant (`careSince`) est suivi une fois ; réglé avant, il n'ajoute rien. Une hausse « Avec mon
+  accord » n'est ni montrée ni approuvable pendant ce temps, ni pendant l'attente d'un feu vert (`noRaise`) : gardée, elle revient ensuite.
 - **Dite dans un échange privé** (`said.priv`) : la séance s'adapte, et rien ne l'apprend au coach (`careHushed`, `pregnancyHushed`) : ni carte,
   ni raison, ni bouton.
 - **« En douceur »** ne s'écrit qu'au-dessus d'une séance vraiment adoucie (`plan.mode === "legere"`).

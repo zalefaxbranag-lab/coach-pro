@@ -66,7 +66,7 @@ const head = care => (care.said ? "Grossesse ou accouchement récent, d'après c
  * Pourquoi la séance est prudente. `short` : séance courte, ses deux séries restent.
  * @param {CareSaid} care @param {boolean} [short]
  */
-export const pregnancyWhy = (care, short = false) => `${head(care)}\u00a0: séance prudente${short ? "" : ", une série de moins"}, sans ajouter de poids\u00a0; ${PREGNANCY_WITHOUT}.`;
+export const pregnancyWhy = (care, short = false) => `${head(care)}\u00a0: séance prudente${short ? "" : ", une série de moins"}, et l'app n'ajoute pas de poids\u00a0; ${PREGNANCY_WITHOUT}.`;
 
 /** @type {Record<'saut'|'ventre'|'abdos'|'effort', string>} */
 const SWAP = { saut: "sans saut", ventre: "sans te mettre à plat ventre", abdos: "sans forcer sur les abdos", effort: "plus doux" };

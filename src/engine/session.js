@@ -16,7 +16,7 @@ import { readinessMode, painListOf, painSaid, strongPending, zoneAu, zoneLe, zon
 import { isSignal } from "./hurt.js";
 import { examsOf, strongPains } from "./exam.js";
 import { equipmentAlternative, zoneSafeAlternative, painAlternative, missingGear, guardOf, isLoaded, notCalm } from "./swap.js";
-import { itemHistory, nextTarget, historyHold, afterStrong, targetHelp } from "./progression.js";
+import { itemHistory, nextTarget, historyHold, afterStrong, careHold, PRUDENT_HOLD, targetHelp } from "./progression.js";
 import { doseFor, shortItem, calmBlock, builtMinutes } from "./dose.js";
 import { repriseOf, repriseWhy } from "./reprise.js";
 import { nutritionFor, nutritionModeOf } from "./nutrition.js";
@@ -617,6 +617,8 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   if (!log && jointNsp && mode === "normale") { mode = "prudente"; modeWhy = jointWhy(); byPain = false; } // même choisie
   if (!log && pregnant && mode === "normale") { mode = "prudente"; modeWhy = pregnancyWhy(preg); byPain = false; }
   const guard = guardOf({ pregnant: !!preg, mode, lead }); // ce qu'aucun remplacement ne choisit aujourd'hui
+  // Prudente pour sa santé seulement, tant que ça dure : une charge que le coach a réglée en le sachant vaut (`careHold`).
+  const careOnly = (pregnant && modeWhy === pregnancyWhy(preg)) || (jointNsp && modeWhy === jointWhy());
   // Reprise après une coupure (deux semaines ou plus sans séance d'entraînement) : la première semaine est prudente, une
   // série de moins et des objectifs plus légers (engine/reprise.js). Une séance commencée garde la sienne.
   const reprise = log ? log.reprise || null : session && R.reprise !== "meme" ? repriseOf(D, today) : null;
@@ -777,12 +779,13 @@ function buildPlan(client, program, days, R, now, opts, carried) {
         // Raisons qui interdisent une hausse aujourd'hui
         let hold = "", ask = false;
         const hurt = painZones.find(z => (ex ? ex.zones : []).includes(z));
-        const since = strong.length ? afterStrong(strong, it, ex || null, hist, tzOf(client), today) : ""; // première fois après une douleur forte (ELV-08)
+        const mine = sub ? { ...it, kgAt: undefined, pctAt: undefined } : it; // une charge choisie par le coach l'est pour cet exercice, pas pour son remplaçant
+        const since = strong.length ? afterStrong(strong, mine, ex || null, hist, tzOf(client), today) : ""; // première fois après une douleur forte (ELV-08)
         if (hurt) hold = `Douleur ${zoneAu(hurt)} aujourd'hui : pas de hausse de charge sur cet exercice.`;
         else if (since) hold = since;
-        else if (mode === "prudente") hold = "Séance prudente : on garde la même charge.";
+        else if (mode === "prudente" && !careOnly) hold = PRUDENT_HOLD;
         else if (deload) hold = "Semaine allégée : pas de hausse de charge.";
-        else if (lead) hold = `On garde la même charge : c'est ${coach} qui choisit la suite.`;
+        else if (careOnly || lead) hold = careHold(client, mine, hist, coach);
         else if (!sub) { const h = historyHold(D, client.id, it, ex || null, hist, opts.decisions, R, coach); hold = h.why; ask = !!h.ask; }
         // Prescription de base, ou celle de l'exercice de remplacement (la sienne s'il se mesure autrement, S-P2-9)
         /** @type {Item} */

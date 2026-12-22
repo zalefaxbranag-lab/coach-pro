@@ -19,6 +19,7 @@ import { arr } from "./ops.js";
 import { recordsOfDay, recordsWord } from "./records.js";
 import { alertTitle, stillTitle, betterTitle } from "./alerts.js";
 import { whyShared } from "./shared.js";
+import { noRaise } from "./care.js";
 import { flaggedAnswers } from "../domain/health.js";
 import { sessionsUnseen } from "./reach.js";
 import { shownName } from "./names.js";
@@ -91,11 +92,13 @@ export function proposalExpired(d, today) {
 
 /**
  * Propositions d'un élève à trancher, les mêmes dans la file, la liste et la fiche : pas périmées, et rien qui cite ce que
- * l'élève ne partage pas, ou plus (`whyShared`, VE-10).
+ * l'élève ne partage pas, ou plus (`whyShared`, VE-10). Une hausse de charge attend, gardée telle quelle, tant que ses séances
+ * n'ajoutent aucun poids (`noRaise`, ELV-06) : la retirer la ferait partir ensuite sans l'accord du coach.
  * @param {World} world @param {Client} c @param {string} today @returns {import("../lib/types.js").Decision[]}
  */
 export function openProposals(world, c, today) {
-  return arr(world.decisions).filter(d => d && d.clientId === c.id && d.status === "proposee" && !proposalExpired(d, today) && whyShared(c, d));
+  const open = arr(world.decisions).filter(d => d && d.clientId === c.id && d.status === "proposee" && !proposalExpired(d, today) && whyShared(c, d));
+  return open.some(d => d.kind === "hausse_charge") && noRaise(c, daysOf(world, c.id)) ? open.filter(d => d.kind !== "hausse_charge") : open;
 }
 
 /**

@@ -21,13 +21,13 @@
  * (`HOLDS` ; sans coach, quelle que soit la raison) : elle date souvent d'avant, et le coach lit pourquoi.
  * Pur (`clearSaid`, `noteSaid` et `leadPlan` sont des commandes).
  */
-import { isNum, dn, ageOfYear, num, clientOf } from "./util.js";
+import { isKey, isNum, dn, ageOfYear, num, clientOf, tzOf } from "./util.js";
 import { alertsOf, clearanceWait } from "./alerts.js";
 import { lowWeight, rapidLoss } from "./weight.js";
 import { coachSees, coachDays } from "./shared.js";
-import { fmtDM } from "../lib/dates.js";
+import { fmtDM, tsAt } from "../lib/dates.js";
 import { setClient } from "../lib/store.js";
-import { needsClearance, talkIds, talkPending } from "../domain/health.js";
+import { jointWhere, needsClearance, talkIds, talkPending } from "../domain/health.js";
 
 /** @typedef {import("../lib/types.js").Client} Client */
 /** @typedef {import("../lib/types.js").Day} Day */
@@ -224,6 +224,25 @@ export function clearSaid(w, a) {
 }
 
 /* ================= Ses séances (ELV-06) ================= */
+
+/**
+ * L'app n'ajoute aucun poids tant que dure la raison : grossesse ou accouchement récent, os ou articulation « je ne sais pas où ». Depuis
+ * quand le coach le sait : une charge qu'il règle ensuite est la sienne (`careHold`, progression.js) ; Infinity : il n'en sait rien ;
+ * null : rien de tel. Une réponse d'avant `careAt`, sans l'heure : dès le lendemain. @param {Client} c @returns {number|null}
+ */
+export function careSince(c) {
+  const care = pregnancyCare(c), h = c.health;
+  if (!h || (!care && jointWhere(h) !== "nsp")) return null;
+  if (care && care.priv) return Infinity;
+  const at = care && care.said ? h.said && h.said.at : h.careAt;
+  return isNum(at) ? /** @type {number} */ (at) : isKey(h.date) ? tsAt(h.date, 23, 59, tzOf(c)) : Infinity;
+}
+/**
+ * Pas une hausse de charge, ni appliquée d'office, ni proposée au coach : une raison qui dure (`careSince`), un avis d'un professionnel de
+ * santé ou un feu vert d'un médecin attendu. La même règle pour les hausses et pour « +1 série » (proposals.js).
+ * @param {Client|null|undefined} c @param {Record<string, Day>} days
+ */
+export const noRaise = (c, days) => !!c && (careSince(c) !== null || talkPending(c.health).length > 0 || !!clearanceWait(c, days));
 
 /**
  * Ce qui reste à dire à un professionnel de santé n'est-il qu'une grossesse dite dans un échange privé ? Le coach n'en sait

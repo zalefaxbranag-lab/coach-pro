@@ -20,6 +20,7 @@ import { fmtKg, num, secTxt, roundSec } from "./util.js";
 import { normRules, isNum, isKey, round05, dn, logsOf, setsOf, countsForAgenda, logDays, clientOf, daysOf, rulesOf, todayOf, tzOf, shift, programStart, dayKeyOf, dayWord } from "./util.js";
 import { painOn, zoneAu } from "./readiness.js";
 import { strongPains } from "./exam.js";
+import { careSince } from "./care.js";
 import { MINUTE_MAX } from "./dose.js";
 import { deNom } from "./words.js";
 import { pausesOf } from "./pause.js";
@@ -836,8 +837,25 @@ export function historyHold(D, clientId, it, ex, hist, decisions, R, coach) {
 export function afterStrong(strong, it, ex, hist, tz, today) {
   const last = strong.length && ex ? usableOf(hist).pop() : null;
   const p = ex ? strong.find(s => ex.zones.includes(s.zone) && !(last && last.date > s.date)) : null;
-  if (!p || (isNum(it.kg) && isNum(it.kgAt) && dayKeyOf(it.kgAt, tz) > p.date)) return "";
+  const at = isNum(it.kg) ? it.kgAt : it.pctAt;
+  if (!p || (isNum(at) && dayKeyOf(at, tz) > p.date)) return "";
   return `Douleur forte ${zoneAu(p.zone)} ${p.date === today ? "aujourd'hui" : dayWord(p.date, today)} (${p.score}/10) : même charge pour reprendre.`;
+}
+
+/** Une séance prudente n'ajoute rien, quelle qu'en soit la raison. */
+export const PRUDENT_HOLD = "Séance prudente : on garde la même charge.";
+/**
+ * Grossesse ou accouchement récent (ELV-06), « je ne sais pas où » (NC-02) : tant que ça dure, l'app n'ajoute jamais de poids d'elle-même,
+ * qu'elle adapte les séances ou que le coach choisisse les exercices. La raison, ou "" : rien à retenir, ou une charge que le coach a
+ * réglée en le sachant (`careSince`), en kilos ou en « % du max » : celle-là est la sienne. Faite une fois, elle ne monte plus toute seule.
+ * @param {import("../lib/types.js").Client} c @param {Item} it @param {HistEntry[]} hist @param {string|null} coach
+ */
+export function careHold(c, it, hist, coach) {
+  const since = careSince(c);
+  if (since === null) return "";
+  if (isNum(it.kgAt) && it.kgAt > since && isNum(coachSetting(it, hist).kg)) return "";
+  if (isNum(it.pctAt) && it.pctAt > since && !setsSince(hist, it.pctAt).length) return "";
+  return coach && c.health && isNum(c.health.coachPlan) ? `On garde la même charge : c'est ${coach} qui choisit la suite.` : PRUDENT_HOLD;
 }
 
 /**
@@ -860,15 +878,15 @@ export function nextTargets(world, clientId, program, now) {
   const next = c.status === "en_pause" && isKey(c.pausedUntil) && /** @type {string} */ (c.pausedUntil) > today ? /** @type {string} */ (c.pausedUntil) : today;
   // Comme la séance du jour : le prénom du coach, « ton coach » s'il est inconnu, aucun en solo.
   const coach = world.coach ? world.coach.firstName || "ton coach" : null;
-  const strong = strongPains(D, today);
+  const strong = strongPains(D, today), known = Number.isFinite(careSince(c)); // grossesse dite en privé : rien ne la laisse deviner au coach
   for (const s of program.sessions) {
     for (const b of s && Array.isArray(s.blocks) ? s.blocks : []) {
       for (const it of b && Array.isArray(b.items) ? b.items : []) {
         if (!it || typeof it.id !== "string") continue;
         const ex = getExercise(it.exerciseId);
         const hist = itemHistory(D, it.id, it.exerciseId || null, before, 3, it.exerciseId);
-        const since = afterStrong(strong, it, ex, hist, tzOf(c), today);
-        const { why: hold, ask } = since ? { why: since, ask: false } : historyHold(D, c.id, it, ex, hist, world.decisions, R, coach);
+        const since = afterStrong(strong, it, ex, hist, tzOf(c), today), kept = since || (known ? careHold(c, it, hist, coach) : "");
+        const { why: hold, ask } = kept ? { why: kept, ask: false } : historyHold(D, c.id, it, ex, hist, world.decisions, R, coach);
         const help = targetHelp(c, D, it, it.id, it.exerciseId || null, next, before, program);
         out.set(it.id, nextTarget(hist, it, R, { exercise: ex || null, hold, ask, same: !!since, coachName: coach || undefined, block: b.type, level: c.level, help }));
       }
@@ -960,12 +978,14 @@ export function settleLoads(program, saved, now) {
     if (!o || (o.exerciseId || "") !== (it.exerciseId || "")) {
       delete out.kgAt;
       delete out.secAt;
+      delete out.pctAt;
       return out;
     }
     if ("kg" in cur) {
-      if (nOrNull(it.kg) === cur.kg && nOrNull(it.pct) === (cur.pct ?? null)) takeFields(out, o, ["kg", "pct", "kgAt"]);
+      delete out.pctAt;
+      if (nOrNull(it.kg) === cur.kg && nOrNull(it.pct) === (cur.pct ?? null)) takeFields(out, o, ["kg", "pct", "kgAt", "pctAt"]);
       else if (isNum(it.kg)) { out.kgAt = now; delete out.pct; }
-      else if (isNum(it.pct)) delete out.kgAt;
+      else if (isNum(it.pct)) { delete out.kgAt; out.pctAt = now; }
       else { out.kg = 0; out.kgAt = now; }
     }
     if ("sec" in cur) {
@@ -1015,6 +1035,7 @@ export function showLoads(world, clientId, program, saved, now) {
     const out = { ...it };
     delete out.kgAt;
     delete out.secAt;
+    delete out.pctAt;
     /** @type {Shown} */
     const cur = {};
     if (load && byPercent(it, ex) && (t.of || !isNum(t.kg))) {

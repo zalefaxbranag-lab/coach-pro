@@ -187,11 +187,12 @@ test("une charge que le coach écrit après la douleur est la sienne ; un pource
   assert.equal(chosen.sets[0].kg, 42.5);
   assert.ok(!/Douleur forte/.test(chosen.target.why));
   // 75 % d'un max de 40 kg : 30 kg, mais pas cette fois.
-  const max = (/** @type {World} */ x) => E.setMax(edit(x, { pct: 75 }), { clientId: ID, exerciseId: knee.exerciseId, kg: 40 }, T(WED, 10));
+  const max = (/** @type {World} */ x, /** @type {any} */ more = {}) => E.setMax(edit(x, { pct: 75, ...more }), { clientId: ID, exerciseId: knee.exerciseId, kg: 40 }, T(WED, 10));
   assert.equal(find(max(world())).sets[0].kg, 30);
   const held = find(max(w));
   assert.equal(held.sets[0].kg, 24);
   assert.match(held.target.why.replace(/\u00a0/g, " "), /^Douleur forte au genou lundi \(9\/10\) : même charge pour reprendre\./);
+  assert.equal(find(max(w, { pctAt: T(WED, 10) })).sets[0].kg, 30, "pourcentage écrit par le coach après la douleur : le sien aussi");
 });
 
 test("la question à l'écran : ses réponses en clair, ce que chacune change, et le geste pour plus tard", () => {

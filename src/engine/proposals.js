@@ -26,10 +26,9 @@ import { arr } from "./ops.js";
 import { metrics, plannedIn, sessionsCounted } from "./metrics.js";
 import { baseTargets, coachTargetsOf, nutritionModeOf } from "./nutrition.js";
 import { coachDays, coachSees, whyShared } from "./shared.js";
-import { careOf, careForCoach, pregnancyCare } from "./care.js";
+import { careOf, careForCoach, noRaise } from "./care.js";
 import { weightTrend, rapidLoss, lastWeighIn, STABLE, STABLE_KEEP } from "./weight.js";
 import { mealNums } from "../domain/plausible.js";
-import { talkPending } from "../domain/health.js";
 import { painListOf, longPain } from "./readiness.js";
 import { isSignal } from "./hurt.js";
 import { clearanceWait } from "./alerts.js";
@@ -252,7 +251,7 @@ function hurts(days, from, today, R) {
 /** Séances douces en ce moment, ou depuis `from` (marche et mobilité) : « facile » ne dit alors rien d'une série de plus (ELV-06).
  * @param {Client} c @param {Record<string, Day>} days @param {string} from @param {string} to */
 function gentle(c, days, from, to) {
-  if (clearanceWait(c, days) || pregnancyCare(c) || talkPending(c.health).length) return true;
+  if (noRaise(c, days)) return true;
   for (let d = dn(from); d <= dn(to); d++) if (logsOf(days[kn(d)]).some(l => l.mode === "legere")) return true;
   return false;
 }
@@ -314,6 +313,7 @@ const isOpen = d => !!d && d.status === "proposee" && d.family === "strategie";
  */
 export function stillTrue(w, d, now) {
   const c = clientOf(w, d.clientId);
+  if (c && d.kind === "hausse_charge") return !noRaise(c, daysOf(w, c.id)); // sa séance ne monterait pas la charge
   if (!c || (c.status && c.status !== "actif") || !whyShared(c, d)) return false;
   const today = todayOf(c, now);
   if (d.kind === "calories") return caloriesTrue(w, c, d, today);

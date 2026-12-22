@@ -245,7 +245,7 @@ export const WHERE_UNSURE = UNSURE;
 /**
  * « Où ? » sous un « oui » (ou un « je ne sais pas ») aux os et articulations, d'après la santé enregistrée :
  * - `zones` : une zone à ménager au moins ; les séances l'épargnent (exercices remplacés) ;
- * - `nsp` : « je ne sais pas où » ; séance prudente, sans ajouter de poids ni exercice exigeant, tant qu'aucune zone
+ * - `nsp` : « je ne sais pas où » ; séance prudente, sans exercice exigeant, sans poids ajouté par l'app, tant qu'aucune zone
  *   n'est choisie (engine/session.js) ;
  * - `sans-zone` : rien de choisi ; la séance ne change pas, et l'app le dit franchement ;
  * - null : pas de « oui » à cette question.
@@ -267,7 +267,7 @@ export const JOINT_RULE = "Os ou articulation sans zone choisie (questionnaire s
  * @param {boolean} [short] séance courte
  */
 export const jointWhy = (short = false) =>
-  `Os ou articulation, sans savoir où\u00a0: séance prudente${short ? "" : ", une série de moins"}, sans ajouter de poids ni exercice exigeant (sauts, tractions…), jusqu'à ce que tu choisisses où (Moi › Santé).`;
+  `Os ou articulation, sans savoir où\u00a0: séance prudente${short ? "" : ", une série de moins"}, sans exercice exigeant (sauts, tractions…), et l'app n'ajoute pas de poids, jusqu'à ce que tu choisisses où (Moi › Santé).`;
 
 /**
  * La ligne « os ou articulation » des conseils, selon « Où ? » : zones choisies (« Zones à ménager : genou. »), « je
@@ -278,7 +278,7 @@ export const jointWhy = (short = false) =>
  */
 export function jointLine(where, coach, zones = []) {
   if (where === "zones") return zones.length ? `Zones à ménager\u00a0: ${zones.join(", ")}. Tes séances évitent de forcer dessus.` : null;
-  if (where === "nsp") return "Os ou articulation, sans savoir où\u00a0: tes séances restent prudentes, sans ajouter de poids ni exercice exigeant, jusqu'à ce que tu choisisses où (Moi › Santé).";
+  if (where === "nsp") return "Os ou articulation, sans savoir où\u00a0: tes séances restent prudentes, sans exercice exigeant, et l'app n'ajoute pas de poids, jusqu'à ce que tu choisisses où (Moi › Santé).";
   return `Os ou articulation, sans zone choisie\u00a0: ta séance ne change pas. Choisis où (ou «\u00a0Je ne sais pas où\u00a0»)${coach ? `, ou préviens ${coach} avant ta séance` : " pour qu'elle te ménage"}.`;
 }
 

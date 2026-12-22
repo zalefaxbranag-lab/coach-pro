@@ -5,6 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as E from "../../src/engine/index.js";
+import { careSince } from "../../src/engine/care.js";
 import { demoCoach } from "../../src/demo/simulate.js";
 import { tsAt } from "../../src/lib/dates.js";
 import { EXERCISES, getExercise } from "../../src/domain/exercises.js";
@@ -93,7 +94,7 @@ test("« J'en ai parlé » : la séance reprend, adaptée ; ni saut, ni plat ven
   for (const s of sessions(w)) {
     const p = plan(w, T1, { sessionId: s.id });
     assert.equal(p.mode, "prudente", s.name);
-    assert.match(sp(p.modeWhy), /^Grossesse ou accouchement récent : séance prudente, une série de moins, sans ajouter de poids ; pas de saut, rien à plat ventre/);
+    assert.match(sp(p.modeWhy), /^Grossesse ou accouchement récent : séance prudente, une série de moins, et l'app n'ajoute pas de poids ; pas de saut, rien à plat ventre/);
     assert.ok(p.modeWhy.includes(PREGNANCY_WITHOUT));
     assert.deepEqual(barred(p), [], s.name);
     assert.ok(!p.blocks.some(b => b.type === "amrap"), s.name);
@@ -237,4 +238,116 @@ test("chaque remplaçant se justifie en mots simples, et vaut l'exercice d'avant
     assert.ok(getExercise(x.to), x.why);
     assert.ok(!/undefined|null|NaN/.test(x.why) && /\.$/.test(x.why), x.why);
   }
+});
+
+/** Une séance de force notée par Léa, la même charge partout, au bout de chaque fourchette. @param {World} w @param {number} at @param {number} [kg] */
+function strong(w, at, kg = 40) {
+  const s = sessions(w)[0], sets = s.blocks.filter((/** @type {any} */ b) => b.type === "series").flatMap((/** @type {any} */ b) => b.items.flatMap((/** @type {any} */ it) =>
+    Array.from({ length: it.sets || 3 }, (_, i) => ({ itemId: it.id, set: i + 1, reps: (it.reps || [5, 5])[1], kg }))));
+  return E.logSessionForClient(w, { clientId: "nina", date: E.todayOf(C(w), at), sessionId: s.id, sets, rpe: 6 }, at);
+}
+/** Les hausses à valider chez le coach. @param {World} w @param {number} at */
+const raises = (w, at) => E.openProposals(w, C(w), E.todayOf(C(w), at)).filter(d => d.kind === "hausse_charge");
+/** @param {World} w @param {boolean} autoProgression */
+const rule = (w, autoProgression) => E.setCoachRules(w, { rules: { autoProgression } }, T0);
+/** Le questionnaire ; sous un « oui » aux os et articulations : « Je ne sais pas où ». @param {World} w @param {any} answers @param {number} at */
+const says = (w, answers, at) => E.answerHealth(w, /** @type {any} */ ({ clientId: "nina", answers, whereUnsure: true }), at);
+const NSP = { ...NON, os_articulations: true };
+
+test("aucune hausse de charge, ni annoncée ni à valider, tant que ses séances n'ajoutent aucun poids ; et jamais sans l'accord du coach ensuite", () => {
+  const base = nina({ t: "tpl-force-5x5", place: "salle", answers: NON }), D1 = T0 + DAY;
+  /** Comment l'attente finit, pour chaque raison. @type {[string, any, (w: World, at: number) => World][]} */
+  const WAITS = [
+    ["grossesse", OUI, (w, at) => says(w, NON, at)],
+    ["autre raison", { ...NON, autre: true }, (w, at) => E.talkHealth(w, { clientId: "nina" }, at)],
+    ["feu vert", { ...NON, [HEALTH_IDS[0]]: true }, (w, at) => E.clearHealth(w, { clientId: "nina", by: "eleve" }, at)],
+    ["je ne sais pas où", NSP, (w, at) => says(w, NON, at)],
+  ];
+  for (const [why, answers, end] of WAITS) for (const before of [true, false]) {
+    let w = rule(base, false);
+    w = before ? strong(says(w, answers, D1), D1 + H) : says(strong(w, D1), answers, D1 + H);
+    const kept = w.decisions.filter(d => d.kind === "hausse_charge");
+    assert.ok(kept.length >= 3, why);
+    assert.deepEqual(raises(w, D1 + 2 * H), [], `${why} : rien à valider`);
+    assert.equal(E.queue(w, D1 + 2 * H).some(c => /[Hh]ausses? de charge/.test(c.title)), false, why);
+    assert.equal(E.approveDecision(w, { decisionId: kept[0].id }, D1 + 2 * H), w, "un écran resté ouvert n'approuve rien");
+    // Passer en « Automatique » pendant ce temps : aucune n'est dite « appliquée ».
+    assert.equal(rule(w, true).decisions.some(d => d.kind === "hausse_charge" && d.status === "appliquee"), false, why);
+    // L'attente finie : le coach les retrouve, et la charge n'a pas bougé sans lui.
+    const after = end(E.syncWorld(w, D1 + 3 * H), D1 + 4 * H), p = plan(after, D1 + 2 * DAY, { sessionId: sessions(after)[0].id });
+    assert.equal(p.mode, "normale", why);
+    assert.equal(raises(after, D1 + 5 * H).length, kept.length, `${why} : à valider de nouveau`);
+    assert.ok(p.items.every(it => !it.target || !it.target.kg || it.target.kg <= 40), why);
+  }
+  // En automatique, « Je choisis ses exercices » : ses séances restent entières, et l'app n'annonce aucune hausse qu'elle ne fait pas.
+  let w = E.leadPlan(E.talkHealth(says(rule(base, true), OUI, T0), { clientId: "nina" }, T0 + 1000), { clientId: "nina", on: true }, T0 + 2000);
+  for (let d = 1; d <= 3; d += 2) {
+    const at = T0 + d * DAY, s = sessions(w)[0], date = E.todayOf(C(w), at);
+    w = E.startSession(w, { clientId: "nina", sessionId: s.id, date }, at);
+    const log = w.days.nina[date].sessions[0];
+    for (const it of plan(w, at, { sessionId: s.id }).items) for (const x of it.sets) w = E.logSet(w, { clientId: "nina", date, logId: log.id, itemId: it.itemId, set: x.set, kg: 40, reps: 5, feel: "facile" }, at + 60000);
+    w = E.finishSession(w, { clientId: "nina", date, logId: log.id, rpe: 6 }, at + H);
+    assert.equal(w.days.nina[date].sessions[0].mode, "normale");
+  }
+  assert.deepEqual(w.decisions.filter(d => d.kind === "hausse_charge"), []);
+});
+
+test("une charge réglée par le coach en le sachant est suivie, même avant « J'en ai parlé » ; d'avant, elle n'ajoute rien ; l'éditeur dit la même que la séance", () => {
+  /** L'éditeur, comme le coach : ce qu'il montre, puis une charge ou un « % du max » écrit partout. @param {World} w @param {{ kg?: number, pct?: number }} load @param {number} at */
+  const set = (w, load, at) => {
+    const own = /** @type {any} */ (E.programFor(w, "nina")), shown = E.showLoads(w, "nina", own, own, at);
+    return E.updateProgram(w, { program: { ...shown, sessions: shown.sessions.map(s => ({ ...s, blocks: s.blocks.map(b => ({ ...b, items: b.items.map((/** @type {any} */ it) => (it.cur && "kg" in it.cur ? { ...it, kg: undefined, pct: undefined, ...load } : it)) })) })) } }, at);
+  };
+  let seen = 0;
+  for (const t of ["tpl-force-5x5", "tpl-haut-bas", "tpl-fullbody-debutant"]) for (const how of ["adaptée", "le coach choisit", "je ne sais pas où"]) for (const kg of [45, 35]) for (const when of ["avant", "attente", "après"]) {
+    let w = strong(nina({ t, place: "salle", answers: NON }), T0 + DAY), at = T0 + DAY;
+    if (when === "avant") w = set(w, { kg }, at += H);
+    w = says(w, how === "je ne sais pas où" ? NSP : OUI, at += H);
+    if (when === "attente") w = set(w, { kg }, at += H);
+    w = E.talkHealth(w, { clientId: "nina" }, at += H);
+    if (how === "le coach choisit") w = E.leadPlan(w, { clientId: "nina", on: true }, at += H);
+    if (when === "après") w = set(w, { kg }, at += H);
+    const now = T0 + 4 * DAY, p = plan(w, now, { sessionId: sessions(w)[0].id }), shown = E.nextTargets(w, "nina", E.programFor(w, "nina"), now);
+    const own = new Map(sessions(w)[0].blocks.flatMap((/** @type {any} */ b) => b.items.map((/** @type {any} */ i) => [i.id, i])));
+    for (const it of p.items) {
+      const item = own.get(it.itemId), ed = shown.get(it.itemId);
+      if (it.sub || !it.target || !item || !item.kgAt) continue;
+      const k = `${t} ${it.name} · ${how} · ${kg} kg, ${when}`;
+      seen++;
+      // Jamais fait : la charge du coach est un premier poids, pas une hausse.
+      assert.equal(it.target.kg, kg === 45 && when === "avant" && it.target.last ? 40 : kg, k);
+      assert.equal(ed && ed.kg, it.target.kg, `${k} : l'éditeur`);
+      assert.equal(ed && ed.why, it.target.why, `${k} : l'éditeur`);
+    }
+  }
+  assert.ok(seen >= 90, String(seen));
+  // En « % du max » aussi : suivi une fois, puis la charge ne monte plus toute seule, même si son max estimé grimpe.
+  const squat = (/** @type {World} */ w, /** @type {number} */ now) => /** @type {any} */ (plan(w, now, { sessionId: sessions(w)[0].id }).items.find(it => it.exerciseId === "squat")).target;
+  for (const when of ["avant", "après"]) {
+    let w = strong(nina({ t: "tpl-force-5x5", place: "salle", answers: NON }), T0 + DAY), at = T0 + DAY;
+    if (when === "avant") w = set(w, { pct: 90 }, at += H);
+    w = E.leadPlan(E.talkHealth(says(w, OUI, at += H), { clientId: "nina" }, at += H), { clientId: "nina", on: true }, at += H);
+    if (when === "après") w = set(w, { pct: 90 }, at += H);
+    assert.equal(squat(w, T0 + 3 * DAY).kg, when === "après" ? 42.5 : 40, when);
+    if (when === "avant") continue;
+    const done = strong(w, T0 + 4 * DAY, 42.5);
+    assert.deepEqual([squat(done, T0 + 6 * DAY).kg, squat(done, T0 + 6 * DAY).why], [42.5, "On garde la même charge : c'est Léa qui choisit la suite."]);
+  }
+  // Une réponse changée ailleurs garde la date, une nouvelle raison repart d'elle ; dite en privé, le coach n'en sait rien : sa hausse attend.
+  const w = says(nina(), { ...OUI, autre: true }, T0 + 5 * H);
+  assert.equal(careSince(C(w)), T0);
+  assert.equal(careSince(C(says(w, { ...OUI, ...NSP, grossesse: true }, T0 + 6 * H))), T0 + 6 * H);
+  assert.equal(careSince(C(says(w, NON, T0 + 6 * H))), null);
+  assert.equal(careSince(C(E.noteSaid(nina({ answers: NON }), { clientId: "nina", text: "je suis enceinte", priv: true }, T0 + H))), Infinity);
+});
+
+test("dans l'éditeur, le coach lit que ses séances n'ont pas de charge pour l'instant : en parler d'abord, ou feu vert d'un médecin", () => {
+  const card = (/** @type {World} */ w, /** @type {any} */ program) => rendu(() => html`<${MemoryNav} start="/coach"><${Screen}><${CareCard} w=${w} client=${C(w)} now=${T1} program=${program} /><//><//>`).text();
+  const later = /marche et mobilité, sans charge\. Les charges que tu règles ici vaudront quand elles reprendront\./;
+  const w = nina(), heart = nina({ answers: { ...NON, [HEALTH_IDS[0]]: true } });
+  assert.match(sp(card(w, E.programFor(w, "nina"))), later);
+  assert.doesNotMatch(sp(card(w, null)), /Les charges/, "dans la fiche, aucune charge n'est montrée");
+  assert.match(sp(card(heart, E.programFor(heart, "nina"))), /Feu vert médical attendu/);
+  assert.match(sp(card(heart, E.programFor(heart, "nina"))), later);
+  assert.equal(card(heart, null).trim(), "", "la fiche a déjà sa carte");
 });

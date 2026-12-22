@@ -7,7 +7,7 @@
  */
 import { getExercise, EQUIPMENT } from "../domain/exercises.js";
 import { isZone, isCareZone } from "../domain/zones.js";
-import { HEALTH_IDS, isFlagged, clearanceIds, talkIds, talkPending } from "../domain/health.js";
+import { HEALTH_IDS, isFlagged, clearanceIds, jointWhere, talkIds, talkPending } from "../domain/health.js";
 import { PREGNANCY_RULE } from "../domain/pregnancy.js";
 import { parseMeal } from "../domain/nutrition.js";
 import { cloneForClient, repairProgram, diffPrograms, findItem, mergeCopyDetail, GOALS as GOAL_LIST } from "../domain/program.js";
@@ -50,7 +50,7 @@ import { AWAY_MAX } from "./presence.js";
 import { closedState, followById, reopenedState } from "./follow.js";
 import { MEAL_MAX } from "../domain/plausible.js";
 import { SHARE_SCOPES, shareScope, privateCount } from "./shared.js";
-import { noteSaid, pregnancyCare, careHushed, talkCovered, talkNotedText } from "./care.js";
+import { noteSaid, pregnancyCare, careHushed, careSince, talkCovered, talkNotedText } from "./care.js";
 import { pruneProposals, supersede, stillTrue } from "./proposals.js";
 import { repairDoses } from "./dose.js";
 
@@ -1458,6 +1458,9 @@ export const answerHealth = cmd((w, a, now) => {
     // « Je ne sais pas où » : seulement sous un « oui » aux os et articulations.
     const where = a.whereUnsure === undefined ? !!(x.health && x.health.whereUnsure) : a.whereUnsure;
     if (where && answers.os_articulations === true) h.whereUnsure = true;
+    // Grossesse, « je ne sais pas où » : depuis quand c'est dit (une charge que le coach règle ensuite est la sienne, `careSince`).
+    const care = pregnancyCare(x), nsp = jointWhere(h) === "nsp", more = (answers.grossesse === true && !(care && !care.priv)) || (nsp && jointWhere(x.health) !== "nsp");
+    if (answers.grossesse === true || nsp) h.careAt = more ? now : Math.min(now, careSince(x) ?? now);
     // Feu vert et « J'en ai parlé » déjà donnés : leur date reste ; ils couvrent encore les « oui » d'avant qui restent.
     const still = new Set([...clearanceIds(h), ...talkIds(h)]);
     const was = x.health && x.health.cleared;
@@ -1591,8 +1594,8 @@ export const approveDecision = cmd((w, a, now) => {
   // depuis un écran resté ouvert ou une carte groupée : on l'ignore, elle reste « proposée » et n'est plus montrée.
   const c = clientOf(w, d.clientId);
   if (c && proposalExpired(d, todayOf(c, now))) return w;
-  // Calories, volume, semaine allégée : encore vraie à cet instant ? (C09) Sinon rien ne s'applique ni ne s'écrit à l'élève.
-  if (d.family === "strategie" && !stillTrue(w, d, now)) return w;
+  // Calories, volume, semaine allégée, hausse : encore vraie à cet instant ? (C09) Sinon rien ne s'applique ni ne s'écrit à l'élève.
+  if ((d.family === "strategie" || d.kind === "hausse_charge") && !stillTrue(w, d, now)) return w;
   const n = patchDecision(w, d.id, { status: "approuvee" });
   return applyEffects(n, /** @type {Decision} */ (decisionOf(n, d.id)), now);
 });

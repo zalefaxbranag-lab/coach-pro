@@ -146,7 +146,7 @@ export function HealthView({ base }) {
           : where === "nsp"
           ? html`<div class="card pad sc-zones-empty">
               <div class="sc-fact-t">Os ou articulation, sans savoir où</div>
-              <div class="sc-fact-s">Tes séances restent prudentes, sans ajouter de poids ni exercice exigeant. Dès que tu sais où, ajoute la zone${NB}: seuls les exercices qui la sollicitent seront alors remplacés.</div>
+              <div class="sc-fact-s">Tes séances restent prudentes, sans exercice exigeant, et l'app n'ajoute pas de poids. Dès que tu sais où, ajoute la zone${NB}: seuls les exercices qui la sollicitent seront alors remplacés.</div>
             </div>`
           : html`<div class="card pad sc-zones-empty">
               <div class="sc-fact-t">Aucune zone à ménager</div>

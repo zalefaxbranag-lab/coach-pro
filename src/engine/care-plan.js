@@ -83,7 +83,7 @@ export function careSessions(c) {
   if (!c || careHushed(c)) return "";
   if (talkPending(c.health).length) return "En attendant d'en avoir parlé à un professionnel de santé, ses séances restent douces (marche et mobilité, sans charge)";
   if (!pregnancyCare(c)) return "";
-  return leads(c) ? "Tu choisis ses exercices : l'app ne les remplace plus d'office, et n'ajoute jamais de poids toute seule" : `Ses séances s'adaptent : une série de moins, sans ajouter de poids, ${PREGNANCY_WITHOUT}`;
+  return leads(c) ? "Tu choisis ses exercices : l'app ne les remplace plus d'office, et n'ajoute jamais de poids toute seule" : `Ses séances s'adaptent : une série de moins, aucun poids ajouté par l'app, ${PREGNANCY_WITHOUT}`;
 }
 
 /**

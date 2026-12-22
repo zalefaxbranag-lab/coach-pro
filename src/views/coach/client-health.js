@@ -97,7 +97,7 @@ export function HealthSection({ w, client, now }) {
   // Os ou articulation : ce que ses séances font vraiment, selon « Où ? » (NC-02).
   const where = jointWhere(h);
   const jointNote = where === "nsp"
-    ? `Ne sait pas où : séances prudentes (une série de moins, sans ajouter de poids ni exercice exigeant) jusqu'à ce que ${first} choisisse une zone.`
+    ? `Ne sait pas où : séances prudentes (une série de moins, sans exercice exigeant, aucun poids ajouté par l'app) jusqu'à ce que ${first} choisisse une zone.`
     : where === "sans-zone" ? `Aucune zone choisie : ses séances ne changent pas pour ça. ${first} peut choisir la zone dans Moi › Santé.` : "";
   // En parler d'abord (grossesse, autre raison) : fait, et quand (EN-09) ; tant que ça attend, la carte le dit (`CareCard`).
   const talk = talkPending(h);

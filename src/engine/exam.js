@@ -40,7 +40,7 @@ export function strongPains(days, today) {
   /** @type {Map<string, Strong>|null} */
   let all = null;
   for (let d = t - STRONG_DAYS; d <= t; d++) {
-    const key = kn(d), r = D[key] && D[key].readiness;
+    const key = kn(d), day = D[key], r = day && day.readiness;
     if (!r || !(all || r.pain || r.eased)) continue;
     const now = painListOf(r).filter(strong);
     for (const [z, s] of all || []) {

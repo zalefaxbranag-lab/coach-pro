@@ -18,6 +18,7 @@ import { PreBlock } from "../../src/views/student/session.js";
 import { SessionPreviewSheet } from "../../src/views/student/sessions-sheets.js";
 import { sessionEyebrow } from "../../src/views/student/session-plan.js";
 import { planOn } from "../../src/views/student/first-offer.js";
+import { planSentence } from "../../src/views/student/assistant-ctx.js";
 import { rendu } from "../rendu.js";
 
 /** @typedef {import("../../src/lib/types.js").World} World */
@@ -104,5 +105,14 @@ test("« en douceur » au-dessus d'une séance seulement quand elle est douce, q
     if (/douceur/.test(said)) assert.equal(p.mode, "legere", `${JSON.stringify(a)} : ${said}`);
     if (p.mode === "legere") assert.match(said, /en douceur$/, JSON.stringify(a));
     if (/en douceur/i.test(p.modeWhy)) assert.notEqual(p.mode, "normale", p.modeWhy);
+  }
+});
+
+test("l'assistant reçoit la vraie durée d'une version courte, pas « 20 min » écrit d'avance", () => {
+  const solo = (/** @type {string[]} */ zones) => /** @type {World} */ (buildSoloWorld(/** @type {any} */ ({ firstName: "Nora", goal: "prise_de_muscle", level: "essentiel", days: 4, answers: zones.length ? { ...NON, os_articulations: true } : NON, zones, templateId: "tpl-haut-bas", timezone: TZ, equipment: equipmentOf("corps") }), T0));
+  for (const [zones, min] of /** @type {[string[], number][]} */ ([[[], 20], [["bas_dos", "epaule"], 10]])) {
+    const p = plan(solo(zones));
+    assert.ok(p.discovery && p.minutes === min, `${zones} : ${p.minutes} min`);
+    assert.match(planSentence(p), new RegExp(`\\(version découverte de ${min} min : `));
   }
 });

@@ -62,13 +62,14 @@
  *   un nouveau « oui » le redemande. Sans feu vert attendu, séances douces (`needsClearance`, domain/health.js).
  * talked : « J'en ai parlé » (grossesse, autre raison : en parler d'abord, EN-09), dit par l'élève ou noté par le coach,
  *   daté, questions couvertes ; d'ici là, séances douces. coachPlan : depuis quand le coach choisit lui-même les exercices
- *   d'une grossesse (l'app n'en remplace plus d'office, engine/session.js, ELV-06).
+ *   d'une grossesse (l'app n'en remplace plus d'office, engine/session.js, ELV-06). careAt : depuis quand une grossesse, ou « je ne
+ *   sais pas où », est au questionnaire (une charge que le coach règle ensuite est la sienne, `careSince`, engine/care.js).
  *   whereUnsure : « je ne sais pas où » sous les os et articulations (séance prudente tant qu'aucune zone n'est choisie,
  *   `jointWhere`). Le feu vert garde sa date : il couvre les signes graves signalés avant lui (`clearanceWait`).
  * said : grossesse ou accouchement récent dit ailleurs qu'au questionnaire (message, bilan, assistant) : la même prudence
  *   sur les calories et les séances, jusqu'à la réponse au questionnaire ou « Ce n'est pas ça ». priv : dit dans un échange privé (le
  *   coach n'en sait rien) (engine/care.js).
- * @typedef {{ answers:Record<string,boolean>, date:string, flagged:boolean, coachAck?:number, coachPlan?:number, unsure?:string[],
+ * @typedef {{ answers:Record<string,boolean>, date:string, flagged:boolean, coachAck?:number, coachPlan?:number, careAt?:number, unsure?:string[],
  *   said?:{ at:number, priv?:boolean },
  *   cleared?:{ at:number, by:'eleve'|'coach', ids:string[] }, talked?:{ at:number, ids:string[] }, whereUnsure?:boolean,
  *   zones:{zone:string, since:string, note?:string}[] }} Health */
@@ -141,10 +142,11 @@
  *   rounds?:number, minutes?:number, restSec?:number, items:Item[], text?:string, sourceText?:string }} Block */
 /** @typedef {{ id:string, exerciseId?:string, name:string, sets?:number, reps?:[number,number], sec?:number, m?:number,
  *   kg?:number, pct?:number, rir?:number, rpe?:number, tempo?:string, restSec?:number, note?:string,
- *   alternatives?:string[], sourceText?:string, videoUrl?:string, kgAt?:number, secAt?:number }} Item
+ *   alternatives?:string[], sourceText?:string, videoUrl?:string, kgAt?:number, secAt?:number, pctAt?:number }} Item
  * videoUrl : lien vers la démo du coach (https://, 300 caractères au plus).
  * kgAt, secAt (copie d'un élève) : quand le coach a choisi à la main cette charge, cette durée pour l'élève ; elle est la
- * cible de sa prochaine séance, même avec un historique (engine/progression.js, `coachSetting`). */
+ * cible de sa prochaine séance, même avec un historique (engine/progression.js, `coachSetting`). pctAt : pareil pour un « % du max »,
+ * qui se suit de toute façon ; sa date ne sert qu'à une grossesse (`careHold`). */
 
 /** Journal d'un élève, un document par jour (la journée commence à 4 h, fuseau de l'élève) */
 /** `late` (pesée, repas, forme, séance) : noté après coup, à cet instant (engine/hier.js) ; son heure n'est pas connue, on
