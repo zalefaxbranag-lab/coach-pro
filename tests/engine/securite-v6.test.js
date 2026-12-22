@@ -212,8 +212,11 @@ test("RC-13 : la série d'affilée est la même chez l'élève et chez son coach
     const said = /depuis (\d+) semaines/.exec(E.clientState(w, c.id, now).sentence);
     if (said && /aucune séance/.test(E.clientState(w, c.id, now).sentence)) assert.equal(Number(said[1]), r.now, c.firstName);
   }
-  const chloe = E.regularWeeks(w, "chloe", now).now;
-  assert.ok(chloe < 4, `Chloé (rythme libre, 6 séances sur 7) : ${chloe}`);
+  // Rythme libre : une semaine à 2 sur 3 casse la série ; une semaine partagée entre deux programmes à « 2 par semaine » demande
+  // toujours deux séances, jamais trois.
+  assert.equal(E.regularWeeks(w, "ines", now).now, 3);
+  const c = /** @type {any} */ (E.clientOf(w, "chloe")), wk = E.weeklyAdherence(c, E.programFor(w, "chloe"), E.daysOf(w, "chloe"), 3, "2026-12-21")[0];
+  assert.deepEqual([wk.week, wk.done, wk.planned], ["2026-12-07", 2, 2], "programme changé le 10 décembre");
   // Une semaine entière malade au milieu : sautée, pas cassée.
   let x = world({ weeks: 4 });
   for (let i = 0; i < 7; i++) x = E.setSick(x, { clientId: ID, sick: true }, T(addDays(MON, i), 9));

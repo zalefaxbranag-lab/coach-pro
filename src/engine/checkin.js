@@ -9,16 +9,15 @@
 import { signed, pluralWord, joinFr } from "../lib/format.js";
 import { fmtLong, fmtDM } from "../lib/dates.js";
 import { fmtKg, num } from "./util.js";
-import { metrics } from "./metrics.js";
+import { metrics, plannedIn } from "./metrics.js";
 import { nutritionModeOf } from "./nutrition.js";
 import { zoneAu, longPain, isSeverePain } from "./readiness.js";
 import { alertsLine, weekAlerts } from "./health-week.js";
-import { normRules, isNum, roundTo, dn, kn, wdn, mondayDn, todayOf, gap, endDot, clientOf, programFor, daysOf, rulesOf, isKey, programStart, logDays, logsOf, countsForAgenda } from "./util.js";
+import { normRules, isNum, roundTo, dn, kn, wdn, mondayDn, todayOf, gap, endDot, clientOf, programFor, daysOf, rulesOf, isKey } from "./util.js";
 import { exName, jourTxt, doneOf } from "./words.js";
 import { recordsList, recordsSentence } from "./records.js";
 import { coachSees, coachDays } from "./shared.js";
 import { unsaidDays } from "./presence.js";
-import { agenda, scheduleOf } from "./agenda.js";
 import { caloriesProposal, volumeProposal, trainedWeeks } from "./proposals.js";
 
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -310,23 +309,15 @@ export function coachCheckin(c, chk, today) {
  * - `unnoted` : séances en présentiel que personne n'a notées (coach en vacances, oubli), on ne sait pas ;
  * - `waiting` : séances prévues avant la toute première du programme en cours (« Avant la 1re séance » dans la fiche) :
  *   le programme n'est pas commencé, rien n'est « pas fait ».
- * @param {World} w @param {Client} c @param {Program} program @param {CheckinMetrics} m @param {number} now @returns {CheckinMetrics}
+ * @param {World} w @param {Client} c @param {Program} program @param {CheckinMetrics} m @param {{ from:string, to:string }} wk @param {number} now @returns {CheckinMetrics}
  */
-function withUnsaid(w, c, program, m, now) {
-  const missed = m.missed || [], unnoted = unsaidDays(w, c, missed), left = unnoted.length ? missed.filter(d => !unnoted.includes(d)) : missed;
-  let waiting = 0, rest = left;
-  if (left.length) {
-    const ag = agenda(c, program, daysOf(w, c.id), rulesOf(w, c.id), now, { decisions: w.decisions }), before = new Set(ag.days.filter(d => d.before).map(d => d.date));
-    rest = left.filter(d => !before.has(d));
-    waiting = left.length - rest.length;
-  } else if (!m.done && !unnoted.length && m.planned > 0 && scheduleOf(program).mode === "souple" && !started(c, program, daysOf(w, c.id))) waiting = m.planned;
+function withUnsaid(w, c, program, m, wk, now) {
+  const days = daysOf(w, c.id), missed = m.missed || [], unnoted = unsaidDays(w, c, missed), left = unnoted.length ? missed.filter(d => !unnoted.includes(d)) : missed;
+  const begun = plannedIn(c, program, days, wk.from, wk.to, todayOf(c, now), { begun: true });
+  const waiting = Math.max(0, m.planned - begun.planned), rest = waiting ? left.filter(d => begun.missed.includes(d)) : left;
   if (!unnoted.length && !waiting) return m;
-  return { ...m, planned: Math.max(m.done || 0, m.planned - unnoted.length - waiting), missed: rest, ...(unnoted.length ? { unnoted } : {}), ...(waiting ? { waiting } : {}) };
-}
-/** Une séance a-t-elle été faite avec ce programme, depuis son premier jour ? @param {Client} c @param {Program} program @param {Record<string, Day>} days */
-function started(c, program, days) {
-  const s = programStart(c, program);
-  return !!s.key && logDays(days).some(e => e.key >= /** @type {string} */ (s.key) && logsOf(e.day).some(l => countsForAgenda(l) && (s.at === null || !isNum(l.startedAt) || l.startedAt >= s.at)));
+  const planned = m.planned - waiting;
+  return { ...m, planned: unnoted.length ? Math.max(m.done || 0, planned - unnoted.length) : planned, missed: rest, ...(unnoted.length ? { unnoted } : {}), ...(waiting ? { waiting } : {}) };
 }
 /**
  * Les séances d'un bilan, en mots, les mêmes dans la file et la colonne de droite : « 2 séances sur 3 », « 1 séance »,
@@ -361,7 +352,7 @@ export function freshCheckin(w, chk, now) {
   const hit = memo.get(key);
   if (hit) return hit;
   const wc = weeklyCheckin(c, program, daysOf(w, c.id), chk.week, rulesOf(w, c.id), now, { decisions: w.decisions });
-  const metrics = withUnsaid(w, c, program, wc.metrics, now), D = coachDays(c, daysOf(w, c.id)), today = todayOf(c, now);
+  const metrics = withUnsaid(w, c, program, wc.metrics, wc, now), D = coachDays(c, daysOf(w, c.id)), today = todayOf(c, now);
   /** @type {Checkin} */
   const out = { ...chk, metrics, summary: metrics === wc.metrics ? wc.summary : { text: [alertsLine(c, wc.alerts, daysOf(w, c.id), today), autoSummary(c, metrics, today, metrics.pains.length ? longPain(D, today) : null), ...wc.notes].filter(Boolean).join(" "), by: "auto" } };
   if (wc.notes.length) out.notes = wc.notes; else delete out.notes;

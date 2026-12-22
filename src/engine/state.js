@@ -10,18 +10,16 @@ import { signed, plural } from "../lib/format.js";
 import { fmtLong } from "../lib/dates.js";
 import { fmtKg } from "./util.js";
 import { zoneLabel } from "../domain/zones.js";
-import { agenda, progressOf, moveAt, scheduleAt, deJour } from "./agenda.js";
+import { agenda, progressOf, deJour } from "./agenda.js";
 import { metrics, plannedIn, sessionsCounted } from "./metrics.js";
 import { sessionInProgress, liveWords } from "./session.js";
-import { rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, dn, kn, wdn, gap, shift, mondayDn, isNum, isKey, roundTo, dayWord, dayKeyOf, awaitingInvite, endDot, programStart, hasCounted } from "./util.js";
+import { rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, dn, kn, gap, shift, mondayDn, isNum, isKey, roundTo, dayWord, dayKeyOf, awaitingInvite, endDot } from "./util.js";
 import { seanceNom, doneOf, deNom, low, lateTxt, latesTxt } from "./words.js";
 import { arr } from "./ops.js";
 import { recordsOfDay, recordsWord } from "./records.js";
 import { alertTitle, stillTitle, betterTitle } from "./alerts.js";
 import { whyShared } from "./shared.js";
 import { flaggedAnswers } from "../domain/health.js";
-import { pausesOf, offIn } from "./pause.js";
-import { excusedBy } from "./excused.js";
 import { sessionsUnseen } from "./reach.js";
 import { shownName } from "./names.js";
 import { gestureWords, hiddenAs } from "./follow.js";
@@ -63,7 +61,7 @@ export function regularWeeks(world, clientId, now) {
   if (memo && memo.client === c && memo.program === program && memo.today === today) return memo.value;
   const mon = mondayDn(t);
   /** @param {number} a @param {number} b */
-  const due = (a, b) => (b >= a ? plannedIn(c, program, days, kn(a), kn(b), today) : { planned: 0, missed: [] });
+  const due = (a, b) => (b >= a ? plannedIn(c, program, days, kn(a), kn(b), today, { begun: true }) : { planned: 0, missed: [] });
   let weeks = 0;
   /** @type {string|null} */
   let last = null;
@@ -326,7 +324,8 @@ export function todayTitle(t, today, next) {
  * `of` : le total de la barre de progression.
  * @param {{ kind:string, status?:string, optional?:boolean, catchup?:boolean, sick?:boolean, before?:boolean, date?:string }[]} week
  * @param {number} done séances qui comptent (`sessionsCounted`) @param {boolean} firstToday
- * @param {{ planned?: (d: any) => boolean, perWeek?: number, live?: number }} [o]
+ * @param {{ planned?: (d: any) => boolean, perWeek?: number, live?: number, of?: number }} [o] `of` : le prévu de la semaine, déjà
+ *   compté (`weekGoal`) ; sinon les jours de `week`
  * @returns {{ text:string, of:number, done:number, possible:boolean }}
  */
 export function weekCount(week, done, firstToday, o = {}) {
@@ -335,7 +334,7 @@ export function weekCount(week, done, firstToday, o = {}) {
   const counts = d => d.kind === "seance" && !d.optional && !d.catchup && !d.sick && (d.status !== "faite" || !pl || pl(d));
   const before = week.filter(d => counts(d) && d.before).length;
   const possible = before > 0 || firstToday;
-  const of = isNum(o.perWeek) ? Math.max(0, Math.min(/** @type {number} */ (o.perWeek), isNum(o.live) ? /** @type {number} */ (o.live) : 7))
+  const of = isNum(o.of) ? /** @type {number} */ (o.of) + (firstToday ? 1 : 0) : isNum(o.perWeek) ? Math.max(0, Math.min(/** @type {number} */ (o.perWeek), isNum(o.live) ? /** @type {number} */ (o.live) : 7))
     : Math.max(0, week.filter(counts).length - before) + (firstToday ? 1 : 0);
   const n = Math.max(0, Math.round(isNum(done) ? done : 0));
   const made = n > 1 ? `${n} séances faites` : n === 1 ? "1 séance faite" : "";
@@ -367,24 +366,9 @@ export function weekGoal(world, clientId, now) {
 function weekGoalOf(c, program, days, ag, today) {
   const week = ag.week;
   if (!week.length) return { text: "", of: 0, done: 0, possible: false };
-  const done = sessionsCounted(days, week[0].date, week[week.length - 1].date, today);
-  const first = !!(ag.today.first && ag.next);
-  const ps = programStart(c, program).key;
-  const start = [isKey(c.since) ? c.since : "", ps || ""].reduce((a, x) => (x > a ? x : a), "");
-  const spans = pausesOf(c, days, today);
-  if (ag.schedule.mode === "souple") {
-    const live = week.filter(d => d.date >= start && !offIn(spans, d.date) && !excusedBy(days[d.date])).length;
-    return weekCount(week, done, first, { perWeek: ag.schedule.perWeek || 3, live });
-  }
-  let firstEver = "";
-  for (const k in days) if (isKey(k) && (!firstEver || k < firstEver) && hasCounted(days[k])) firstEver = k;
-  /** Séance faite ce jour-là : était-elle prévue ? Jours neutres (pause, avant le programme) : oui, comme au Bilan. @param {{ date: string, movedFrom?: string }} d */
-  const planned = d => {
-    if (offIn(spans, d.date) || (start && d.date < start) || d.movedFrom) return true; // movedFrom : faite ici au lieu d'un autre jour
-    const mv = moveAt(days, d.date, today);
-    const sc = scheduleAt(program, d.date); // le planning de ce jour-là (C06)
-    if (mv ? mv.kind === "in" : sc.mode === "fixe" && sc.days.includes(wdn(dn(d.date)))) return true;
-    return d.date === firstEver;
-  };
-  return weekCount(week, done, first, { planned });
+  const from = week[0].date, to = week[week.length - 1].date;
+  // Le prévu : la règle du bilan et de Progrès (`plannedIn`), semaine entière. Programme ou jours changés en route, maladie,
+  // pause, arrivée un jeudi : la fiche, Séances, Progrès et le bilan donnent le même total.
+  const { planned } = plannedIn(c, program, days, from, to, today, { begun: true, ahead: true });
+  return weekCount(week, sessionsCounted(days, from, to, today), !!(ag.today.first && ag.next), { of: planned });
 }

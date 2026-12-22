@@ -110,17 +110,22 @@ export function lastEntryAt(d) {
  * Séances prévues sur une période (jours ≤ `today` ; aujourd'hui compte seulement si une séance y est faite). Les jours
  * d'avant le programme en cours se jugent avec le rythme du programme d'avant (`client.pastPrograms`) ; sans lui, ils
  * sont neutres (une séance faite compte comme prévue, rien n'est manqué).
+ * La toute première séance de l'élève, proposée dès l'arrivée un jour sans séance prévue, compte comme prévue une fois faite.
+ *
+ * `o.begun` : sans les séances prévues avant la toute première du programme en cours (« Avant la 1re séance » dans la fiche,
+ * `waiting` au bilan) : rien n'y est « pas fait ». `o.ahead` : jusqu'à `to`, jours à venir compris (l'objectif d'une semaine
+ * en cours, `weekGoal`) : le même total que donnera le bilan si rien ne change d'ici là.
  * @param {Client} client @param {Program|null|undefined} program @param {Record<string, Day>} days
- * @param {string} from @param {string} to @param {string} [today]
+ * @param {string} from @param {string} to @param {string} [today] @param {{ begun?:boolean, ahead?:boolean }} [o]
  * @returns {{planned:number, missed:string[]}}
  */
-export function plannedIn(client, program, days, from, to, today) {
+export function plannedIn(client, program, days, from, to, today, o = {}) {
   const sc = scheduleOf(program);
   const since = isKey(client.since) ? client.since : from;
   const a0 = Math.max(dn(from), dn(since));
   let b = dn(to);
   const t = today ? dn(today) : b + 1;
-  if (b > t) b = t;
+  if (b > t && !o.ahead) b = t;
   const active = (!client.status || client.status === "actif") && !awaitingInvite(client, days);
   if (!active || !program || !Array.isArray(program.sessions) || !program.sessions.length || b < a0) return { planned: 0, missed: [] };
   let planned = 0;
@@ -129,46 +134,56 @@ export function plannedIn(client, program, days, from, to, today) {
   // Séances en plus du planning, et jours manqués qu'elles rattrapent dans la même semaine (`pairMadeUp`, C15).
   /** @type {number[]} */
   const extra = [], lost = /** @type {number[]} */ ([]);
+  /** Séances prévues avant la toute première du programme en cours (`o.begun`). @type {Set<number>} */
+  const early = new Set();
+  /** Rythme libre, semaine par semaine (son lundi). @type {Map<number, { raw:number, per:number, did:number }>} */
+  const free = new Map();
   // Pauses du suivi, passées et en cours (src/engine/pause.js) : jours neutres, comme dans l'agenda.
   const offs = pausesOf(client, days, today);
   /** @param {number} d */
   const off = d => offs.length > 0 && offIn(offs, kn(d));
-  /** Jours [lo, hi] jugés avec un rythme. @param {ReturnType<typeof scheduleOf>} s @param {number} lo @param {number} hi */
-  const judge = (s, lo, hi) => {
+  const ps = programStart(client, program);
+  const firsts = firstDays(days, ps), begun = o.begun ? firsts.program : -Infinity;
+  /** Jours [lo, hi] jugés avec un rythme ; `own` : celui du programme en cours. @param {ReturnType<typeof scheduleOf>} s @param {number} lo @param {number} hi @param {boolean} [own] */
+  const judge = (s, lo, hi, own) => {
     if (s.mode === "fixe") {
       for (let d = lo; d <= hi; d++) {
         if (off(d)) { if (hasCounted(days[kn(d)])) planned++; continue; }
         const day = days[kn(d)];
         // Séance déplacée (voir `moveAt`) : prévue le jour d'arrivée, pas le jour de départ.
         const mv = moveAt(days, kn(d), today);
-        const due = mv ? mv.kind === "in" : s.days.includes(wdn(d));
+        const due = mv ? mv.kind === "in" : s.days.includes(wdn(d)) || d === firsts.ever;
         for (let i = countedOn(day) - (due ? 1 : 0); i > 0; i--) extra.push(d);
         const done = hasCounted(day);
         if (!due || (day && !done && (excusedBy(day) || day.cancelled))) continue; // malade, arrêté par l'app, ou pas eu lieu (presence.js)
-        if (d === t && !done) continue;
+        if (d === t && !done && !o.ahead) continue;
+        const inPerson = !done && d < t && inPersonOn(client, kn(d), mv && mv.kind === "in" ? mv.from : null);
+        if (own && !done && d < t && d < begun && !inPerson) early.add(d); // pas encore commencé
         planned++;
-        if (!done && d < t) { missed.push(kn(d)); if (!inPersonOn(client, kn(d), mv && mv.kind === "in" ? mv.from : null)) lost.push(d); }
+        if (!done && d < t) { missed.push(kn(d)); if (!inPerson) lost.push(d); }
       }
       return;
     }
     // souple : n séances par semaine, au prorata des jours de la période dans chaque semaine ; les séances faites
-    // comptent comme prévues (jusqu'à n) : jamais « 1 faite sur 0 prévue » le jour d'arrivée.
+    // comptent comme prévues (jusqu'à n) : jamais « 1 faite sur 0 prévue » le jour d'arrivée. Une semaine partagée entre deux
+    // programmes se compte d'un bloc : deux fois « 2 par semaine » font 2, jamais 3.
     const per = s.perWeek || 3;
     for (let w = mondayDn(lo); w <= hi; w += 7) {
       const x = Math.max(w, lo), y = Math.min(w + 6, hi);
-      let len = y - x + 1, did = 0;
+      if (own && y < t && y < begun) continue; // pas encore commencé
+      const e = free.get(w) || { raw: 0, per: 0, did: 0 };
+      e.per = Math.max(e.per, per);
       for (let d = x; d <= y; d++) {
         const day = days[kn(d)];
-        if (excusedBy(day) || off(d)) len--;
-        if (hasCounted(day)) did++;
+        if (!excusedBy(day) && !off(d)) e.raw += per / 7;
+        if (hasCounted(day)) e.did++;
       }
-      planned += Math.max(len > 0 ? Math.round((per * len) / 7) : 0, Math.min(per, did));
+      free.set(w, e);
     }
   };
   /** Jours neutres (une séance faite compte comme prévue, rien n'est manqué). @param {number} lo @param {number} hi */
   const neutral = (lo, hi) => { for (let d = lo; d <= hi; d++) if (hasCounted(days[kn(d)])) planned++; };
   // Avant le programme en cours : le rythme des programmes d'avant (`client.pastPrograms`, K7), sinon jours neutres.
-  const ps = programStart(client, program);
   const a = ps.key ? Math.max(a0, dn(ps.key)) : a0;
   let d = a0;
   for (const e of pastProgramsOf(client)) {
@@ -184,12 +199,32 @@ export function plannedIn(client, program, days, from, to, today) {
   for (const r of a <= b ? pastRhythms(program) : []) {
     if (r.to < lo) continue;
     if (lo > b) break;
-    judge(r.sc, lo, Math.min(b, r.to));
+    judge(r.sc, lo, Math.min(b, r.to), true);
     lo = r.to + 1;
   }
-  if (lo <= b) judge(sc, lo, b);
+  if (lo <= b) judge(sc, lo, b, true);
+  for (const e of free.values()) planned += Math.max(Math.round(e.raw), Math.min(e.per, e.did));
   const made = extra.length ? pairMadeUp(lost, extra) : null;
-  return { planned, missed: made && made.size ? missed.filter(k => !made.has(dn(k))) : missed };
+  const rest = made && made.size ? missed.filter(k => !made.has(dn(k))) : missed;
+  if (!early.size) return { planned, missed: rest };
+  // Pas encore commencé : ni prévu, ni manqué, sauf rattrapé un autre jour de la semaine (c'est sa première séance).
+  const left = rest.filter(k => !early.has(dn(k)));
+  return { planned: planned - (rest.length - left.length), missed: left };
+}
+/**
+ * Premier jour où une séance compte : de toute l'histoire de l'élève (`ever`), et avec le programme en cours (`program`, à
+ * partir de l'heure où il a été assigné). Infinity : aucun. @param {Record<string, Day>} days @param {ReturnType<typeof programStart>} ps
+ */
+function firstDays(days, ps) {
+  let ever = Infinity, program = Infinity;
+  const start = ps.key ? dn(ps.key) : -Infinity;
+  for (const k in days) {
+    if (!isKey(k) || !hasCounted(days[k])) continue;
+    const d = dn(k);
+    if (d < ever) ever = d;
+    if (d < program && (d > start || (d === start && logsOf(days[k]).some(l => countsForAgenda(l) && (ps.at === null || !isNum(l.startedAt) || l.startedAt >= ps.at))))) program = d;
+  }
+  return { ever, program };
 }
 /** Séances comptées un jour (0 sans journée). @param {Day|undefined} day */
 const countedOn = day => logsOf(day).filter(countsForAgenda).length;
@@ -428,7 +463,7 @@ export function weeklyAdherence(client, program, days, weeks, today) {
   const mon = mondayDn(dn(today));
   for (let i = Math.max(1, Math.min(52, weeks)) - 1; i >= 0; i--) {
     const a = mon - 7 * i;
-    const p = plannedIn(client, program, days || {}, kn(a), kn(a + 6), today);
+    const p = plannedIn(client, program, days || {}, kn(a), kn(a + 6), today, { begun: true });
     out.push({ week: kn(a), planned: p.planned, done: sessionsCounted(days, kn(a), kn(a + 6), today) });
   }
   return out;

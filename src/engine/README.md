@@ -144,7 +144,9 @@ Ces signatures sont figées. On peut **ajouter** des champs aux retours, jamais 
 
 Séries pour les graphiques (`metrics.js`) : `exerciseSeries(days, exerciseId)` → `{date, kg, reps, sec, pr}[]`
 (meilleure série du jour ; `pr` seulement si `recordable`), `weightSeries(days, from, to)` → `{date, kg?, avg7?}[]`,
-`weeklyAdherence(client, program, days, weeks, today)` → `{week, planned, done}[]` (`done` : `sessionsCounted`), `exercisesOf(days)` →
+`weeklyAdherence(client, program, days, weeks, today)` → `{week, planned, done}[]` (`done` : `sessionsCounted` ; `planned` : **un seul
+compte**, `plannedIn`, lu aussi par le bilan, la série d'affilée et `weekGoal`, donc par la fiche et Séances : programme ou jours changés en
+pleine semaine, maladie, pause, arrivée un jeudi, tous donnent le même total ; `tests/engine/semaine.test.js` le vérifie sur 220 semaines), `exercisesOf(days)` →
 `{exerciseId, name, sessions, lastDate}[]`, `recordsOf(days)` → `{exerciseId, name, kg?, reps?, sec?, date}[]`,
 `sessionList(days, limit?)` → `{date, log, name, sets, tonnage, prs, minutes}[]` (plus récente d'abord).
 `metrics(…).pains` → `{date, zone, score, note?}[]` : la note de « J'ai mal » est gardée quel que soit le score et
