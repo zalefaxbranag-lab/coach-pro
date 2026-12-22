@@ -107,6 +107,9 @@ const AI_ERR = {
   hang: { hang: true },
 };
 
+/** Texte d'un champ avec des espaces ordinaires : l'app met les insécables du français (« 60 kg », « Ça va ? »). @param {Promise<string>} v */
+const plain = async v => String((await v) ?? "").replace(/[\u00a0\u202f]/g, " ");
+
 /* ============================== Contrôles dans la page ============================== */
 
 /** Débordements horizontaux, textes suspects, écran d'erreur (exécuté dans la page). */
@@ -629,7 +632,7 @@ J("C04", "coach", "Brouillon de réponse au bilan : IA simulée, puis IA coupée
     await t.see(/Revenir à mon texte/);
     await t.shot("ameliorer-mon-texte");
     await t.tap(/Revenir à mon texte/);
-    ok((await area.inputValue()).trim() === mine, "« Revenir à mon texte » ne rend pas le texte du coach tel quel");
+    ok((await plain(area.inputValue())).trim() === mine, "« Revenir à mon texte » ne rend pas le texte du coach tel quel");
     await t.see(/Améliorer/);
     await t.tap("Valider et suivant");
     await t.toast(/réponse envoyée/);
@@ -695,7 +698,7 @@ J("C06", "coach", "File « À traiter » : relancer un élève qui décroche", {
     first = ((await textOf(c)).match(/(\S+) n'a rien noté/) || [])[1] || "";
     await t.tap("Relancer", c);
     const s = await t.sheetOpen(new RegExp(`Relancer ${first}`));
-    const v = await s.getByRole("textbox").first().inputValue();
+    const v = await plain(s.getByRole("textbox").first().inputValue());
     ok(v.trim().length > 10, "aucun message proposé pour la relance");
     ok(!/undefined|NaN/.test(v), `message proposé suspect : ${v}`);
     await t.tap(/^Envoyer$/, s);
@@ -776,7 +779,7 @@ J("C08", "coach", "File « À traiter » : féliciter un record", {}, async t =>
     first = ((await textOf(c)).match(/(\S+) a battu/) || [])[1] || "";
     await t.tap("Féliciter", c);
     const s = await t.sheetOpen(new RegExp(`Féliciter ${first}`));
-    const v = await s.getByRole("textbox").first().inputValue();
+    const v = await plain(s.getByRole("textbox").first().inputValue());
     ok(v.trim().length > 5, "aucun message de félicitations proposé");
     await t.tap(/^Envoyer$/, s);
     await t.sheetClosed();
@@ -913,7 +916,7 @@ J("C13", "coach", "Fil d'un élève : le coach écrit depuis la fiche, l'élève
     await t.fill("Message à Julie", msg);
     await t.tap(/^Envoyer$/);
     await t.see(msg);
-    const v = await t.page.getByRole("textbox", { name: "Message à Julie" }).first().inputValue();
+    const v = await plain(t.page.getByRole("textbox", { name: "Message à Julie" }).first().inputValue());
     ok(!v.trim(), "le champ garde le message après l'envoi");
   });
   await t.step("côté élève (Julie) : le message est dans le fil", async () => {
@@ -1230,7 +1233,7 @@ async function saveImported(t, res) {
   await t.step("« Enregistrer comme modèle » : programme enregistré, ouvert dans l'éditeur", async () => {
     await t.tap(/^Enregistrer comme modèle$/);
     const s = await t.sheetOpen(/^Enregistrer comme modèle$/);
-    name = await s.getByRole("textbox", { name: "Nom du programme" }).first().inputValue();
+    name = await plain(s.getByRole("textbox", { name: "Nom du programme" }).first().inputValue());
     ok(name.trim().length > 2, "aucun nom proposé pour le programme importé");
     await t.tap(/^Enregistrer$/, s);
     await t.see(/Programme enregistré/);
@@ -1415,12 +1418,12 @@ J("C22", "coach", "Inviter par lien : formulaire, mot de bienvenue, QR, copier l
     await t.fill(/^Prénom/, "Zoé");
     await t.chip("Force");
     const sel = t.page.getByRole("combobox", { name: "Programme de départ" }).first();
-    const v = await sel.inputValue();
+    const v = await plain(sel.inputValue());
     ok(v && v !== "", "aucun programme de départ suggéré pour l'objectif « Force »");
     await t.tap(/^Plus d'options/);
     const area = t.page.getByRole("textbox", { name: "Mot de bienvenue" }).first();
     await area.waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("pas de champ « Mot de bienvenue » dans « Plus d'options »"); });
-    ok((await area.inputValue()).trim().length > 10, "aucun mot de bienvenue proposé par défaut");
+    ok((await plain(area.inputValue())).trim().length > 10, "aucun mot de bienvenue proposé par défaut");
     await area.fill(hello);
     await t.see(new RegExp(`${hello.length} / 280`), { msg: "le compteur du mot de bienvenue ne suit pas" });
     if (t.wide) await t.see(hello.slice(0, 30), { msg: "l'aperçu ne reprend pas le mot de bienvenue" });
@@ -1441,7 +1444,7 @@ J("C22", "coach", "Inviter par lien : formulaire, mot de bienvenue, QR, copier l
     await t.tap(/^Copier le lien$/);
     await t.toast(/Lien copié|le lien est sélectionné/);
     link = await t.page.evaluate(() => navigator.clipboard.readText()).catch(() => "");
-    if (!link) link = await t.page.getByRole("textbox", { name: "Lien d'invitation" }).inputValue().catch(() => "");
+    if (!link) link = await plain(t.page.getByRole("textbox", { name: "Lien d'invitation" }).inputValue().catch(() => ""));
     ok(/#\/rejoindre\?/.test(link), `lien copié inattendu : « ${link.slice(0, 80)} »`);
     ok(/[?&]p=Zo/.test(link), "le prénom de l'élève n'est pas dans le lien");
     const wa = await t.page.getByRole("link", { name: /Envoyer par WhatsApp/ }).getAttribute("href");
@@ -1487,7 +1490,7 @@ J("C23", "coach", "Activité : chiffres du mois, relancer un retard, filtres, ex
     late = ((await card.getAttribute("aria-label")) || "").replace(/^Fiche de /, "").split(" ")[0];
     await t.tap(/^Relancer$/);
     const s = await t.sheetOpen(/./);
-    const v = await s.getByRole("textbox", { name: "Message" }).inputValue();
+    const v = await plain(s.getByRole("textbox", { name: "Message" }).inputValue());
     ok(v.trim().length > 20 && !/undefined|NaN/.test(v), `message de relance proposé : « ${v.slice(0, 60)} »`);
     await t.tap(/^Envoyer$/, s);
     await t.sheetClosed();
@@ -1542,7 +1545,7 @@ J("C23", "coach", "Activité : chiffres du mois, relancer un retard, filtres, ex
     const s = await t.sheetOpen(/Renouveler le forfait de Sophie/);
     const txt = await textOf(s);
     ok(/Forfait actuel : 8 séances décomptées sur 10/.test(txt) && /Le nouveau commence aujourd'hui/.test(txt), `feuille : « ${txt.slice(0, 120)} »`);
-    const price = await s.getByRole("textbox", { name: "Prix du forfait en euros" }).inputValue();
+    const price = await plain(s.getByRole("textbox", { name: "Prix du forfait en euros" }).inputValue());
     ok(price === "480", `prix proposé : ${price} (attendu : celui du forfait actuel, 480)`);
     ok(/Reporter les 2 séances/.test(txt) && /Le nouveau forfait compte 12 séances : 10 \+ 2/.test(txt), `report des 2 séances restantes non proposé : « ${txt.slice(0, 400)} »`);
     await t.tap(/^Renouveler$/, s);
@@ -1783,14 +1786,14 @@ J("C29", "coach", "Inviter une novice : Essentiel et repas « Aucun » par défa
   await t.step("objectif « Perte de poids », puis « Force » : le programme suggéré suit l'objectif (CB-13, CP-13)", async () => {
     await t.chip("Perte de poids");
     await t.see(/Suggéré pour Perte de poids/, { msg: "aucun programme suggéré pour « Perte de poids »" });
-    const lose = await sel.inputValue();
+    const lose = await plain(sel.inputValue());
     ok(lose, "aucun programme de départ choisi pour « Perte de poids »");
     await t.chip("Force");
     await t.see(/Suggéré pour Force/, { msg: "le programme suggéré ne suit pas l'objectif « Force »" });
-    const force = await sel.inputValue();
+    const force = await plain(sel.inputValue());
     ok(force && force !== lose, `même programme pour « Perte de poids » et « Force » (${force})`);
     await t.chip("Perte de poids");
-    ok((await sel.inputValue()) === lose, "revenir à « Perte de poids » ne redonne pas son programme");
+    ok((await plain(sel.inputValue())) === lose, "revenir à « Perte de poids » ne redonne pas son programme");
   });
   await t.step("« Plus d'options » : Essentiel décrit comme l'élève le verra ; repas « Aucun » coché", async () => {
     await t.tap(/^Plus d'options/);
@@ -1805,13 +1808,13 @@ J("C29", "coach", "Inviter une novice : Essentiel et repas « Aucun » par défa
     const area = t.page.getByRole("textbox", { name: "Mot de bienvenue" }).first();
     await t.page.waitForFunction(() => /Je prépare ton programme/.test(document.querySelector("textarea")?.value || ""), null, { timeout: 4000 })
       .catch(() => { throw new Check("le mot de bienvenue promet encore un programme prêt"); });
-    ok(!/programme est prêt/.test(await area.inputValue()), "le mot de bienvenue dit « Ton programme est prêt » sans programme");
+    ok(!/programme est prêt/.test(await plain(area.inputValue())), "le mot de bienvenue dit « Ton programme est prêt » sans programme");
     await t.tap(/^Créer l'invitation$/);
     await t.page.waitForFunction(() => /inviter\?eleve=/.test(location.hash), null, { timeout: 8000 }).catch(() => { throw new Check("l'écran de partage ne s'ouvre pas"); });
     await t.tap(/^Copier le lien$/);
     await t.toast(/Lien copié|le lien est sélectionné/);
     link = await t.page.evaluate(() => navigator.clipboard.readText()).catch(() => "");
-    if (!link) link = await t.page.getByRole("textbox", { name: "Lien d'invitation" }).inputValue().catch(() => "");
+    if (!link) link = await plain(t.page.getByRole("textbox", { name: "Lien d'invitation" }).inputValue().catch(() => ""));
     ok(/[?&]t=-(?:&|$)/.test(link), `le lien ne dit pas « aucun programme » : ${link.slice(0, 160)}`);
   });
   const s = await t.spawn("élève : ");
@@ -1864,7 +1867,7 @@ async function makeInvite(t, first, { goal = "Remise en forme", welcome = "", pr
   await t.tap(/^Copier le lien$/);
   await t.toast(/Lien copié|le lien est sélectionné/);
   let link = await t.page.evaluate(() => navigator.clipboard.readText()).catch(() => "");
-  if (!link) link = await t.page.getByRole("textbox", { name: "Lien d'invitation" }).inputValue().catch(() => "");
+  if (!link) link = await plain(t.page.getByRole("textbox", { name: "Lien d'invitation" }).inputValue().catch(() => ""));
   ok(/#\/rejoindre\?/.test(link), `lien d'invitation inattendu : « ${link.slice(0, 80)} »`);
   return { link, cid };
 }
@@ -1881,7 +1884,7 @@ async function joinFlow(t, { coach, first, yesAt = -1, answers = null, zones = [
   await t.tap(/^Commencer$/);
   await t.see(/Comment veux-tu qu'on t'appelle/);
   const f = t.page.getByRole("textbox", { name: "Ton prénom" }).first();
-  const pre = await f.inputValue().catch(() => "");
+  const pre = await plain(f.inputValue().catch(() => ""));
   ok(pre === first, `prénom proposé : « ${pre} » au lieu de « ${first} »`);
   await t.tap(/^Continuer$/);
   await t.see(/Ta santé, en 7 questions/);
@@ -2844,7 +2847,7 @@ J("E09", "élève", "Dictée sans IA (relais coupé) : analyse sur le téléphon
     await t.tap(/^Retour$/);
     await t.tap(/^Dis-moi ce que tu as fait/);
     await t.see(/Ton texte d'avant est gardé : rien n'a encore été noté/);
-    const kept = await t.page.getByRole("textbox", { name: /^Ce que tu as fait/ }).first().inputValue();
+    const kept = await plain(t.page.getByRole("textbox", { name: /^Ce que tu as fait/ }).first().inputValue());
     ok(/mal au poignet/.test(kept), `texte retrouvé : « ${kept} »`);
     await t.shot("brouillon-garde");
   });
@@ -2871,7 +2874,7 @@ J("E09", "élève", "Dictée sans IA (relais coupé) : analyse sur le téléphon
     await t.tap(/^Dis-moi ce que tu as fait/);
     const txt = await t.text();
     ok(!/Ton texte d'avant est gardé/.test(txt), "le brouillon revient alors que tout est noté");
-    const v = await t.page.getByRole("textbox", { name: /^Ce que tu as fait/ }).first().inputValue();
+    const v = await plain(t.page.getByRole("textbox", { name: /^Ce que tu as fait/ }).first().inputValue());
     ok(v === "", `champ non vide : « ${v} »`);
   });
 });
@@ -2934,7 +2937,7 @@ J("E11", "élève", "Fil avec Léa : écrire, réagir à un message, retirer sa 
     await t.fill(/^Message à Léa/, msg);
     await t.tap(/^Envoyer à Léa$/);
     await t.see(msg);
-    const v = await t.page.getByRole("textbox", { name: /^Message à Léa/ }).first().inputValue();
+    const v = await plain(t.page.getByRole("textbox", { name: /^Message à Léa/ }).first().inputValue());
     ok(v === "", "le champ garde le texte après l'envoi");
   });
   await t.step("réagir au dernier message de Léa, puis retirer la réaction", async () => {
@@ -3771,7 +3774,7 @@ J("E24", "élève", "Novice qui tape deux fois et revient en arrière : aucune �
     await s.tap(/^Retour$/);
     await s.see(/Comment veux-tu qu'on t'appelle/);
     const f = s.page.getByRole("textbox", { name: "Ton prénom" }).first();
-    ok((await f.inputValue()) === "Nadia", "le prénom est perdu au retour");
+    ok((await plain(f.inputValue())) === "Nadia", "le prénom est perdu au retour");
     await s.tap(/^Continuer$/);
     await s.see(/Encore 4 réponses pour continuer/);
     await s.page.goBack();
@@ -3848,7 +3851,7 @@ J("E24", "élève", "Novice qui tape deux fois et revient en arrière : aucune �
     ok(v.id === id && v.first === "Nadia" && !v.joined, `après « Effacer et recommencer » : ${JSON.stringify(v)} (avant : ${id})`);
     await s.tap(/^Commencer$/);
     const f = s.page.getByRole("textbox", { name: "Ton prénom" }).first();
-    ok((await f.inputValue()) === "Nadia", "le prénom proposé n'est plus celui de l'invitation");
+    ok((await plain(f.inputValue())) === "Nadia", "le prénom proposé n'est plus celui de l'invitation");
   });
 });
 
@@ -4533,7 +4536,7 @@ J("E48", "élève", "Essentiel : une charge tapée trop haute est ramenée au pl
     const note = t.page.getByRole("status").filter({ hasText: /Ramené à 500/ }).first();
     await note.waitFor({ state: "visible", timeout: 4000 }).catch(() => { throw new Check("charge ramenée au plafond en silence"); });
     ok(/Ramené à 500\skg\s:\sc'est le maximum ici\./.test(await textOf(note)), `ligne d'aide : « ${await textOf(note)} »`);
-    ok((await kg.inputValue()) === "500", `valeur du champ : ${await kg.inputValue()}`);
+    ok((await plain(kg.inputValue())) === "500", `valeur du champ : ${await plain(kg.inputValue())}`);
     await t.shot("plafond-dit");
     await kg.fill("20");
     await kg.press("Enter");
@@ -4588,7 +4591,7 @@ J("E49", "élève", "Dictée pas encore notée : Aujourd'hui la rappelle (« Rep
   await t.step("« Reprendre » : la dictée rouvre sur ce texte, rien n'est noté", async () => {
     await t.tap(/^Reprendre$/, card());
     await t.see(/Ton texte d'avant est gardé : rien n'a encore été noté/);
-    const v = await t.page.getByRole("textbox", { name: /^Ce que tu as fait/ }).first().inputValue();
+    const v = await plain(t.page.getByRole("textbox", { name: /^Ce que tu as fait/ }).first().inputValue());
     ok(/pompes 2 séries de 10/.test(v), `texte rouvert : « ${v} »`);
   });
   await t.step("analysée mais pas notée : « Reprendre » rouvre l'aperçu, sans nouvelle analyse", async () => {
@@ -4612,7 +4615,7 @@ J("E49", "élève", "Dictée pas encore notée : Aujourd'hui la rappelle (« Rep
     await t.reload();
     await t.notSee(/Ta dictée n'est pas encore notée/, "la dictée écartée revient au rechargement");
     await t.tap(/^Dis-moi ce que tu as fait/);
-    const v = await t.page.getByRole("textbox", { name: /^Ce que tu as fait/ }).first().inputValue();
+    const v = await plain(t.page.getByRole("textbox", { name: /^Ce que tu as fait/ }).first().inputValue());
     ok(v === "", `champ non vide : « ${v} »`);
     const sets = await t.world(w => { const id = w.me.clientId; const days = w.days[id] || {}; const k = Object.keys(days).sort().pop(); const d = days[k] || {}; return (d.sessions || []).reduce((n, l) => n + (l.sets || []).filter(x => /pompe/.test(x.exerciseId || "")).length, 0); });
     ok(sets === 0, `${sets} séries de pompes notées alors que rien n'a été validé`);
@@ -5146,7 +5149,7 @@ J("E55", "élève", "« Pas possible aujourd'hui ? » : Julie déplace sa séanc
     await t.toast(/Rendez-vous en présentiel : c'est Léa qui le déplace\. Ton message est prêt\./);
     const f = t.page.getByRole("textbox", { name: "Message à Léa" }).locator("visible=true").last();
     await f.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("pas de champ « Message à Léa » dans le fil"); });
-    const draft = ((await f.inputValue()) || "").replace(/[\u00a0\u202f]/g, " ");
+    const draft = ((await plain(f.inputValue())) || "").replace(/[\u00a0\u202f]/g, " ");
     ok(/^Je ne pourrai pas être là pour notre séance .+\. Peut-on la déplacer \?$/.test(draft), `brouillon : « ${draft} »`);
     await t.shot("4-presentiel");
   });
@@ -5196,7 +5199,7 @@ J("E56", "élève", "Téléphone d'élève invitée : « Pas possible aujourd'hu
     const r = await s.sheetOpen(/Prévenir Léa/);
     const box = r.getByRole("textbox", { name: "Message pour Léa" });
     let msg = "";
-    for (let i = 0; i < 20 && !msg; i++) { msg = ((await box.inputValue().catch(() => "")) || "").replace(/[\u00a0\u202f]/g, " "); if (!msg) await s.page.waitForTimeout(150); }
+    for (let i = 0; i < 20 && !msg; i++) { msg = ((await plain(box.inputValue().catch(() => ""))) || "").replace(/[\u00a0\u202f]/g, " "); if (!msg) await s.page.waitForTimeout(150); }
     // Dates en clair (EN-19) : le message reste vrai s'il part plus tard (« mardi 22 décembre au lieu de lundi 21 décembre »).
     ok(/^Bonjour Léa, c'est Nadia\. J'ai changé le jour de ma séance \(Séance [A-Z]\) : je la ferai [a-z]+ \d{1,2}(?:er)? [a-zéû]+ au lieu de [a-z]+ \d{1,2}(?:er)? [a-zéû]+\.$/.test(msg), `message : « ${msg} »`);
     const hrefs = await r.locator("a").evaluateAll(as => as.map(a => a.getAttribute("href") || ""));
@@ -5761,7 +5764,7 @@ J("E60", "élève", "Novice invitée qui ne peut pas lundi : « Demain » → me
     const sh = await prevenir();
     // La feuille apparaît en fondu : son message est écrit à l'image suivante.
     let msg = "";
-    for (let i = 0; i < 20 && !msg; i++) { msg = await sh.getByRole("textbox").first().inputValue().catch(() => ""); if (!msg) await new Promise(r => setTimeout(r, 100)); }
+    for (let i = 0; i < 20 && !msg; i++) { msg = await plain(sh.getByRole("textbox").first().inputValue().catch(() => "")); if (!msg) await new Promise(r => setTimeout(r, 100)); }
     ok(/^Bonjour Léa, c'est Emma\. J'ai changé le jour de ma séance \(Séance A\) : je la ferai mardi 22 décembre au lieu de lundi 21 décembre\.$/.test(msg.replace(/[\u00a0\u202f]/g, " ")), `message pour Léa : « ${msg} »`);
     ok(/Léa ne reçoit rien d'ici/.test(await flatOf(sh)), "la feuille ne dit pas que Léa ne reçoit rien");
     await s.shot("prevenir-lea");
@@ -5926,7 +5929,7 @@ J("C35", "coach", "Bilans au pouce : le message « Bilan validé » ne couvre ni
     const area = scope.getByRole("textbox").first();
     await area.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("pas de mot préparé pour féliciter Karim"); });
     await P.waitForFunction(el => !!el && /** @type {HTMLTextAreaElement} */ (el).value.trim().length > 10, await area.elementHandle(), { timeout: 6000 }).catch(() => {});
-    const draft = await area.inputValue();
+    const draft = await plain(area.inputValue());
     ok(/squat barre 147,5 kg × 6/i.test(draft) && /soulevé de terre 195 kg × 7/i.test(draft), `mot « Féliciter » : ${draft.slice(0, 220)}`);
     await t.tap(t.wide ? /^Envoyer le bravo$/ : /^Envoyer$/, scope);
     await t.toast(/Karim/);
@@ -6500,7 +6503,7 @@ J("C36", "coach", "Charges « Modifier pour Julie » : la fiche et l'éditeur mo
     const s = await panel(new RegExp(`^${reEsc(name)}`));
     const f = s.getByRole("textbox", { name: field, exact: true }).locator("visible=true").first();
     await f.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check(`champ « ${field} » introuvable pour ${name}`); });
-    const was = await f.inputValue();
+    const was = await plain(f.inputValue());
     if (value !== null) await f.fill(value);
     return { s, was };
   };
@@ -7503,7 +7506,7 @@ J("E69", "élève", "Saisies d'une débutante : « pizza 900 kcal », « 10 pizz
     const f = t.page.getByRole("textbox", { name: /poids/i }).locator("visible=true").first();
     await f.fill("66 kg");
     await f.blur();
-    ok(/^66/.test(await f.inputValue()), `champ : « ${await f.inputValue()} »`);
+    ok(/^66/.test(await plain(f.inputValue())), `champ : « ${await plain(f.inputValue())} »`);
     await t.page.locator(".sa-weigh").locator("visible=true").first().getByRole("button", { name: /^Noter$/ }).click();
     await t.toast(/Pesée notée|66 kg/);
     ok((await t.saved("demo", (/** @type {any} */ w) => w.days.nadia["2026-12-28"].weight.kg)) === 66, "la pesée n'est pas enregistrée à 66 kg");
@@ -8207,7 +8210,7 @@ J("C70", "coach", "Malaise mercredi, bilan rempli avec « J'ai tenu mes séances
     await t.notSee(/Résumer avec ton copilote/, "le copilote est proposé sur un bilan où il y a un malaise");
   });
   await t.step("la réponse prête commence par prendre des nouvelles", async () => {
-    const v = await t.page.locator(".ca-ck-step textarea").last().inputValue();
+    const v = await plain(t.page.locator(".ca-ck-step textarea").last().inputValue());
     ok(/tu as signalé un malaise mercredi/.test(v) && /médecin/.test(v), `réponse : ${v}`);
     ok(!/rien à redire|continue|rien ne change|belle semaine/i.test(v), `des félicitations après un malaise : ${v}`);
     await t.page.locator(".ca-ck-step textarea").last().scrollIntoViewIfNeeded();
@@ -8819,7 +8822,7 @@ J("C87", "coach", "Karim bat deux records puis signale un malaise : plus de « B
     await t.go("#/coach/bilans");
     for (let i = 0; i < 20 && !(await t.page.locator(".ca-ck-name").filter({ hasText: /Karim/ }).count()); i++) { await t.tap(/^Passer$/); await t.page.waitForTimeout(250); }
     await t.see(/Un malaise, aujourd'hui/);
-    const v = await t.page.locator(".ca-ck-step textarea").last().inputValue();
+    const v = await plain(t.page.locator(".ca-ck-step textarea").last().inputValue());
     ok(/^Karim, d'abord toi : tu as signalé un malaise aujourd'hui\. Comment tu te sens maintenant/.test(v.replace(/[\u00a0\u202f]/g, " ")), `réponse : ${v}`);
     ok(!/bravo|record|rien à redire/i.test(v), `des félicitations après un malaise : ${v}`);
     const cut = await t.page.locator(".ca-ck-step textarea").last().evaluate((/** @type {any} */ el) => el.scrollHeight - el.clientHeight);

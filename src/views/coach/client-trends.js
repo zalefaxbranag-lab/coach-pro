@@ -121,6 +121,22 @@ export function TrendsSection({ w, client, now }) {
 }
 
 /**
+ * Mini-tendance d'assiduité : les semaines finies seulement, depuis la première qui prévoyait une séance. Celle qui court
+ * n'a encore rien de raté (sinon la courbe plonge chaque lundi : « 1 sur 1 », et un trait qui s'effondre). Le chiffre et la
+ * courbe disent les mêmes semaines ; une seule semaine : pas de courbe.
+ * @param {{ planned: number, done: number }[]} adh `weeklyAdherence`, la semaine en cours en dernier
+ */
+export function adherenceMini(adh) {
+  const past = adh.slice(0, -1), first = past.findIndex(a => a.planned > 0), seen = first < 0 ? [] : past.slice(first), full = seen.filter(a => a.planned > 0);
+  const done = full.reduce((a, x) => a + Math.min(x.done, x.planned), 0), planned = full.reduce((a, x) => a + x.planned, 0);
+  return {
+    label: seen.length > 1 ? `Assiduité (${seen.length} sem.)` : full.length ? "Assiduité, semaine passée" : "Assiduité",
+    values: full.length > 1 ? seen.map(x => (x.planned ? Math.min(1, x.done / x.planned) : null)) : [],
+    value: planned ? `${done} sur ${planned}` : "—",
+  };
+}
+
+/**
  * Deux mini-tendances pour l'aperçu de la file : exercice principal et poids (ou assiduité si le poids n'est pas partagé).
  * @param {{ w: World, client: Client, now: number }} props
  */
@@ -147,10 +163,8 @@ export function MiniTrends({ w, client, now }) {
       }
     }
     if (out.length < 2 && !sessionsUnseen(w, client)) {
-      const adh = weeklyAdherence(client, programFor(w, client.id), days, 8, today).map(a => withoutUnsaid(w, client, a));
-      const vals = adh.map(x => (x.planned ? Math.min(1, x.done / x.planned) : null));
-      const lastFull = adh[adh.length - 2] || adh[adh.length - 1];
-      out.push({ key: "adh", label: "Assiduité (8 sem.)", values: vals, value: lastFull && lastFull.planned ? `${lastFull.done} sur ${lastFull.planned}` : "—", delta: null, unit: "", good: null });
+      const adh = weeklyAdherence(client, programFor(w, client.id), days, 9, today).map(a => withoutUnsaid(w, client, a));
+      out.push({ key: "adh", ...adherenceMini(adh), delta: null, unit: "", good: null });
     }
     return out.slice(0, 2);
   }, [w, client.id, Math.floor(now / 60000)]);
@@ -162,7 +176,7 @@ export function MiniTrends({ w, client, now }) {
         ? html`<span class="small sub">Pas encore de semaine complète.</span>`
         : html`<div class="between" style="align-items:flex-end">
           <span class="strong tnum">${d.value}</span>
-          <${Sparkline} values=${d.values} width=${96} height=${30} label=${`Tendance : ${d.label}`} />
+          ${d.values.length > 1 && html`<${Sparkline} values=${d.values} width=${96} height=${30} label=${`Tendance : ${d.label}`} />`}
         </div>`}
       ${d.delta !== null && d.delta !== 0 && html`<span class="xs tnum muted">${signed(d.delta, d.unit === "kg" ? 1 : 0)}${d.unit === "kg" ? " kg" : d.unit === "reps" ? " rép." : d.unit === "sec" ? " s" : ""} sur la période</span>`}
     </div>`)}

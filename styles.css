@@ -280,6 +280,8 @@ button.row:active, a.row:active { background: var(--surface-3); }
 .chip .n { font-variant-numeric: tabular-nums; opacity: .7; }
 .chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 5px 2px; margin: -5px -2px; } /* place pour la zone de tap des puces */
 .chips::-webkit-scrollbar { display: none; }
+/* Rangées qui passent à la ligne : une puce plus longue que l'écran se met sur deux lignes, jamais coupée au bord. */
+:where(.cb-sugg, .sa-reasons, .sa-zones, .ca-chips, .ca-methods .chips, .ca-wrapchips .chips, .ca-tools .chips, .cc-rule .chips, .cc-wrap-chips, .cc-act .chips, .cb-filter-rows .chips, .sa-chiprow, .sb-suggest-box .chips, .sb-examples .chips, .sc-chip-wrap, .sp-goals .chips) > .chip { flex: 0 1 auto; max-width: 100%; height: auto; min-height: 36px; padding-top: 6px; padding-bottom: 6px; white-space: normal; text-align: left; line-height: 1.3; }
 
 /* ---------- Contrôles ---------- */
 .seg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px; padding: 3px; background: var(--surface-3); border-radius: 13px; }

@@ -11,6 +11,7 @@ import { tsAt } from "../../src/lib/dates.js";
 import { repair } from "../../src/lib/store.js";
 import { assignChecks } from "../../src/views/coach/assign.js";
 import { dayStatus as coachStatus } from "../../src/views/coach/client-today.js";
+import { adherenceMini } from "../../src/views/coach/client-trends.js";
 import { nextValues, isCareful } from "../../src/views/student/session-plan.js";
 import { formMissing, optionalLeft } from "../../src/views/student/pains-field.js";
 import { uncovered } from "../../src/views/student/clearance.js";
@@ -154,4 +155,15 @@ test("ELV-09 : une séance quittée ou arrêtée ne se lit jamais « Faite » ch
   assert.equal(coachStatus({ ...d, abandoned: true }).word, "Arrêtée");
   assert.equal(coachStatus(d).word, "Faite");
   assert.equal(coachStatus({ ...d, unfinished: true }).tone, "neutral");
+});
+
+test("aperçu de la file : l'assiduité ne plonge pas parce que la semaine commence", () => {
+  const wk = (/** @type {number} */ done, /** @type {number} */ planned) => ({ done, planned });
+  // Nina : arrivée dimanche, une séance faite ; mardi, la semaine en cours est à 0 sur 2. Avant : « 1 sur 1 » et une chute à zéro.
+  assert.deepEqual(adherenceMini([wk(0, 0), wk(0, 0), wk(1, 1), wk(0, 2)]), { label: "Assiduité, semaine passée", values: [], value: "1 sur 1" });
+  // Le chiffre dit les mêmes semaines que la courbe ; une séance en plus ne dépasse pas le prévu.
+  assert.deepEqual(adherenceMini([wk(0, 0), wk(2, 3), wk(4, 3), wk(0, 0), wk(3, 3), wk(1, 3)]), { label: "Assiduité (4 sem.)", values: [2 / 3, 1, null, 1], value: "8 sur 9" });
+  // Arrivée cette semaine : rien à juger.
+  assert.deepEqual(adherenceMini([wk(0, 0), wk(1, 2)]), { label: "Assiduité", values: [], value: "—" });
+  assert.equal(adherenceMini([]).value, "—");
 });
