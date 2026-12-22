@@ -159,10 +159,10 @@ function endStateInPage() {
 /* ============================== Contexte d'un parcours ============================== */
 
 /**
- * Double toucher (NE-05) : pendant une séance, l'app ignore un second toucher au même endroit moins de 0,6 s après le
- * premier (le doigt qui insiste). Les parcours enchaînent des gestes voulus (« Fait comme prévu » série après série,
- * « Tout cocher » puis « Suivant ») : 0,65 s au moins entre deux touchers au même endroit d'une séance. Les doubles
- * touchers voulus (`doubleTap`) passent par la souris, sans ce délai.
+ * Double toucher (NE-05) : pendant une séance, ou après un toucher dans une feuille, l'app ignore un second toucher au même
+ * endroit moins de 0,6 s après le premier (le doigt qui insiste). Les parcours enchaînent des gestes voulus (« Fait comme
+ * prévu » série après série ; « Entrer avec Léa », puis « Programmes » au même endroit) : 0,65 s au moins entre deux touchers
+ * au même endroit. Les doubles touchers voulus (`doubleTap`) passent par la souris, sans ce délai.
  * @param {any} page
  */
 function paceTaps(page) {
@@ -171,9 +171,8 @@ function paceTaps(page) {
   L.__paced = true;
   const click = L.click;
   L.click = async function (/** @type {any} */ opts = {}) {
-    const pg = this.page();
-    if (!/\/seance\//.test(pg.url())) return click.call(this, opts);
-    const box = await this.scrollIntoViewIfNeeded({ timeout: opts.timeout ?? 8000 }).then(() => this.boundingBox({ timeout: 2000 })).catch(() => null);
+    const pg = this.page(), inSession = /\/seance\//.test(pg.url());
+    const box = await (inSession ? this.scrollIntoViewIfNeeded({ timeout: opts.timeout ?? 8000 }).then(() => this.boundingBox({ timeout: 2000 })) : this.boundingBox({ timeout: 1000 })).catch(() => null);
     const at = box ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : null;
     const last = pg.__lastTap;
     const wait = last ? 650 - (Date.now() - last.at) : 0;
