@@ -115,12 +115,12 @@ export function healthOf(world, c, now) {
 
 /**
  * Feu vert d'un médecin attendu, une fois la carte d'origine vue (questionnaire, ou alerte) : ses séances restent douces
- * sans limite de temps, le coach ne doit pas l'oublier. null : rien n'attend, ou la carte d'origine est encore là.
+ * sans limite de temps, le coach ne doit pas l'oublier. null : rien n'attend, ou la carte d'origine est encore là (ou revenue).
  * @param {World} world @param {Client} c @param {number} now
  * @returns {{ id:string, since:string, follow:Follow, shown:boolean }|null}
  */
 export function clearanceOf(world, c, now) {
-  const wait = clearanceWait(c, daysOf(world, c.id));
+  const days = daysOf(world, c.id), wait = clearanceWait(c, days);
   if (!wait) return null;
   const seen = [];
   if (wait.ids.length) {
@@ -128,8 +128,8 @@ export function clearanceOf(world, c, now) {
     seen.push(/** @type {number} */ (c.health.coachAck));
   }
   if (wait.alert) {
-    const t = doneAt(world, alertCardId(/** @type {any} */ (wait.alert)));
-    if (t === null) return null;
+    const t = doneAt(world, alertCardId(/** @type {any} */ (wait.alert))), still = notBetter(days, wait.alert.date, /** @type {any} */ (wait.alert));
+    if (t === null || (still && still <= now && t < still)) return null; // « Pas encore bien » : la carte d'origine est revenue
     seen.push(t);
   }
   const since = wait.ids.length && isKey(c.health.date) ? c.health.date : wait.alert ? wait.alert.date : todayOf(c, now);

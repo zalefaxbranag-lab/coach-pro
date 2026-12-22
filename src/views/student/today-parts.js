@@ -58,6 +58,17 @@ export function readinessWords(r) {
   return [s ? (s.value === 2 ? "Sommeil moyen" : s.label) : "", e ? `énergie ${e.label.toLowerCase()}` : "", pain].filter(Boolean).join(" · ");
 }
 
+/**
+ * La forme du jour repliée : ce qui est déjà noté (une nuit dictée, une douleur dite), et ce qu'il reste à dire. Jamais
+ * « Une mauvaise nuit ? » à qui vient de le dicter. @param {import("../../lib/types.js").Readiness|null} r
+ */
+export function halfWords(r) {
+  const p = E.painListOf(r)[0], s = r && SLEEP.find(x => x.value === r.sleep), e = r && ENERGY.find(x => x.value === r.energy);
+  const said = [s ? s.label.toLowerCase().replace(/^moyen$/, "nuit moyenne") : "", e ? `énergie ${e.label.toLowerCase()}` : "", p ? `douleur ${E.zoneAu(p.zone)} ${p.score}/10` : ""].filter(Boolean);
+  if (!said.length) return "Une mauvaise nuit, une douleur ? Note-le ici.";
+  return `${cap(said.join(", "))} : c'est noté. ${s ? (e ? "Et une douleur ?" : "Et ton énergie ?") : "Et ta nuit ?"}`;
+}
+
 /* ================= Forme du jour, en trois touches ================= */
 
 /**
@@ -100,7 +111,7 @@ export function ReadinessQuick({ base, me, plan, compact = false }) {
         <span class="tile" aria-hidden="true"><${Icon} name="activity" /></span>
         <div class="grow stack" style="--gap:2px">
           <div class="strong">Ta forme du jour</div>
-          <div class="small sub">${painNow ? `Douleur notée : ${E.zoneLe(painNow.zone)}, ${painNow.score}/10. Et ta nuit ?` : "Une mauvaise nuit, une douleur ? Note-le ici."}</div>
+          <div class="small sub">${halfWords(part)}</div>
         </div>
         <${Button} kind="secondary" size="s" onClick=${() => { haptic("tick"); setOpen(true); }}>Noter<//>
       </div>

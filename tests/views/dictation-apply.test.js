@@ -450,3 +450,13 @@ test("durée d'une série : saisie en secondes pour un effort court, en minutes 
   assert.deepEqual(switchScale(switchScale(9000, "min").sec, "s"), { scale: "min", sec: 9000 });
   assert.deepEqual(switchScale(21600, "s"), { scale: "min", sec: DUR_MAX }, "borné à 6 h");
 });
+
+test("forme repliée : ce qui est déjà noté se relit, jamais « Une mauvaise nuit ? » à qui vient de le dicter", async () => {
+  const { halfWords } = await import("../../src/views/student/today-parts.js");
+  const w = (/** @type {any} */ r) => halfWords(r).replace(/\u00a0/g, " ");
+  assert.equal(w(null), "Une mauvaise nuit, une douleur ? Note-le ici.");
+  assert.equal(w({ at: 1, sleep: 1 }), "Mal dormi : c'est noté. Et ton énergie ?");
+  assert.equal(w({ at: 1, energy: 1 }), "Énergie basse : c'est noté. Et ta nuit ?");
+  assert.equal(w({ at: 1, sleep: 2, pain: { zone: "genou", score: 6 } }), "Nuit moyenne, douleur au genou 6/10 : c'est noté. Et ton énergie ?");
+  assert.equal(w({ at: 1, pain: { zone: "genou", score: 6 } }), "Douleur au genou 6/10 : c'est noté. Et ta nuit ?");
+});
