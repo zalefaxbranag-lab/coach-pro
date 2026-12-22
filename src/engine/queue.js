@@ -194,7 +194,7 @@ function cardsFor(world, c, now, msgsBy) {
     // La date dans le titre dès le lendemain : deux signes de la même sorte ne se confondent pas.
     const dated = date === today ? alertTitle(al.kind, first) : `${alertTitle(al.kind, first)} ${dayWord(date, today)}`;
     const x = card(c, "securite", alertCardId(al), still ? (well ? betterTitle : stillTitle)(al.kind, first, date, today) : again ? `${first} : reprendre des nouvelles` : dated,
-      still ? (well ? `« Pas encore bien » ${whenTxt(still, now, tz)}, puis « Je vais mieux » ${since}. Prends des nouvelles : l'avis d'un médecin reste attendu avant les séances normales.`
+      still ? (well ? `${endDot(`« Pas encore bien » ${whenTxt(still, now, tz)}, puis « Je vais mieux » ${since}`)} Prends des nouvelles : l'avis d'un médecin reste attendu avant les séances normales.`
         : `Réponse à « Comment ça va depuis ? », ${whenTxt(still, now, tz)} : « Pas encore bien ». L'app lui a dit d'en parler à un médecin, et de se reposer.${better ? ` Depuis, ${since} : « Un peu mieux ».` : ""} Prends des nouvelles maintenant, par téléphone si tu peux.`)
       : again ? `${endDot(dated)} ${gestureWords(world, follow, now, "relance", `Vu avec ${first}`)} : une semaine après, un mot ou un appel compte.` : alertWhy(al.kind, whenTxt(al.at, now, tz), stopped, first, al.note), cap(still || al.at),
       [{ id: "repondre", label: "Écrire", primary: true }, { id: "vu", label: coachWord }, { id: "ouvrir", label: "Ouvrir la fiche" }],

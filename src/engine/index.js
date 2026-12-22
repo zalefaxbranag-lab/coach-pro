@@ -22,7 +22,7 @@ export { byPercent } from "./max.js";
 export { readinessMode, painOf, painsNow, longPain, zoneAu, zoneLe, zoneDu, isSeverePain, severePainWhy, SEVERE_PAIN, PAIN_WATCH } from "./readiness.js";
 export { formGiven, formDone, painAnswered, painToFollow, recoveryToFollow, PAIN_FOLLOW, PAIN_WORSE, AFTER_SICK_SOFT } from "./readiness.js";
 // Plusieurs douleurs le même jour, une par zone (VE-04), et celles qui attendent des nouvelles (VE-01).
-export { weekAlerts, checkinCare, careNotice } from "./health-week.js";
+export { weekAlerts, checkinCare, careNotice, careWords } from "./health-week.js";
 export { painListOf, painOn, painSaid, painsToFollow, strongPending, STRONG_DAYS, painAdvice, painsAu, zoneTon, zonesTon, askedText, severeText, lightSpares } from "./readiness.js";
 export { withPains, isSignal, alertToFollow } from "./hurt.js";
 export { metrics, rapidLoss, plannedIn, exerciseSeries, weightSeries, weeklyAdherence, sessionsCounted, exercisesOf, recordsOf, sessionList, freeList, freeOf, PRS_MAX } from "./metrics.js";

@@ -8,6 +8,7 @@ import * as E from "../../src/engine/index.js";
 import { demoCoach, simulate } from "../../src/demo/simulate.js";
 import { addDays, tsAt } from "../../src/lib/dates.js";
 import { TEMPLATES } from "../../src/domain/templates.js";
+import { ZONES } from "../../src/domain/zones.js";
 import { KIT_CHOICES } from "../../src/views/student/session-plan.js";
 import { dayStatus } from "../../src/views/student/sessions.js";
 import { dayStatus as coachStatus } from "../../src/views/coach/client-today.js";
@@ -145,6 +146,19 @@ test("RE-13 : genou 9/10 dans la semaine : « Douleur forte », jamais « Gêne 
   assert.match(soft(2), /Gêne au genou signalée/);
   assert.match(soft(6), /Douleur au genou signalée/);
   assert.equal(E.checkinCare(/** @type {any} */ ({ metrics: { pains: [{ zone: "genou", score: 6, date: WED }] } })), null);
+});
+
+test("RE-07 : les phrases du bilan tiennent pour chaque zone et une date lointaine : jamais « de le », ni deux points à la suite", () => {
+  const c = /** @type {any} */ (world().clients[0]), far = "2026-11-03";
+  for (const { id } of ZONES) for (const odd of [false, true]) {
+    const t = E.careWords({ kind: "douleur", pain: { zone: id, score: 9, date: far } }, c, {}, MON, odd);
+    assert.doesNotMatch(t, /\.\.|\bde le\b|\bde les\b|undefined/, t);
+    if (id === "tete") assert.doesNotMatch(t, /dessus/, t);
+  }
+  for (const kind of ["coeur", "malaise", "respiration", "autre", "idees_noires"]) for (const odd of [false, true]) {
+    const t = E.careWords({ kind: "alerte", alert: { kind, date: far } }, c, {}, MON, odd);
+    assert.doesNotMatch(t, /\.\.|undefined/, t);
+  }
 });
 
 /* ═════════════ RE-10 : la marche, seulement si le genou le permet ═════════════ */

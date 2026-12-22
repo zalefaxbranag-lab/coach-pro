@@ -6,7 +6,7 @@
  */
 import { activeAlertsOf, alertWhat, clearanceWait } from "./alerts.js";
 import { isSeverePain, zoneAu, zoneTon } from "./readiness.js";
-import { dayWord } from "./util.js";
+import { dayWord, endDot } from "./util.js";
 import { cap, joinFr } from "../lib/format.js";
 
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -25,7 +25,7 @@ export function alertsLine(c, alerts, days, today) {
   if (!alerts || !alerts.length) return "";
   const said = joinFr([...new Set(alerts.map(a => `${alertWhat(/** @type {any} */ (a.kind))} ${dayWord(a.date, today)}`))]);
   const dark = alerts.some(a => a.kind === "idees_noires"), wait = !!days && !!clearanceWait(c, days);
-  return `${c.firstName || "Ton élève"} a signalé ${said}${dark ? " : prends de ses nouvelles avant le reste" : wait ? " : l'avis d'un médecin est attendu avant les séances normales" : ""}.`;
+  return endDot(`${c.firstName || "Ton élève"} a signalé ${said}${dark ? " : prends de ses nouvelles avant le reste" : wait ? " : l'avis d'un médecin est attendu avant les séances normales" : ""}`);
 }
 
 /** @typedef {{ kind:'alerte', alert:WeekAlert } | { kind:'douleur', pain:{ zone:string, score:number, date:string, note?:string } }} CheckinCare */
@@ -57,13 +57,13 @@ export function careNotice(care, c, days, today) {
 export function careWords(care, c, days, today, odd) {
   const first = c.firstName || "";
   if (care.kind === "douleur") {
-    const p = care.pain, when = dayWord(p.date, today);
-    return odd ? `Avant ta semaine, ${first}, je prends des nouvelles de ${zoneTon(p.zone)} : tu as noté ${p.score}/10 ${when}. As-tu pu te faire examiner ? D'ici là, on ne force pas dessus.`
-      : `${first}, d'abord ${zoneTon(p.zone)} : ${p.score}/10 ${when}${p.score >= 8 ? ", c'est beaucoup" : ""}. Comment ça va maintenant ? Si ce n'est pas nettement mieux, fais-toi examiner sans attendre. On ne force pas dessus.`;
+    const p = care.pain, when = dayWord(p.date, today), rest = p.zone === "tete" ? "pas d'effort" : "on ne force pas dessus";
+    return odd ? `${endDot(`Avant ta semaine, ${first}, je reviens sur ${zoneTon(p.zone)} : tu as noté ${p.score}/10 ${when}`)} As-tu pu te faire examiner ? D'ici là, ${rest}.`
+      : `${endDot(`${first}, d'abord ${zoneTon(p.zone)} : ${p.score}/10 ${when}${p.score >= 8 ? ", c'est beaucoup" : ""}`)} Comment ça va maintenant ? Si ce n'est pas nettement mieux, fais-toi examiner sans attendre. D'ici là, ${rest}.`;
   }
   const kind = care.alert.kind, when = dayWord(care.alert.date, today);
   if (kind === "idees_noires") return `${first}, avant tout : comment tu vas ? Ce que tu m'as dit ${when} compte pour moi. Dis-moi quand je peux t'appeler. Et à tout moment, le 3114 répond, jour et nuit, gratuitement.`;
   const what = alertWhat(/** @type {any} */ (kind)), wait = !!clearanceWait(c, days);
-  return odd ? `Avant ta semaine, ${first} : tu as signalé ${what} ${when}. Ça va mieux ?${wait ? " Qu'en dit ton médecin ? D'ici son avis, les séances restent douces." : ""} Si ça recommence, c'est le 15, sans attendre.`
-    : `${first}, d'abord toi : tu as signalé ${what} ${when}. Comment tu te sens aujourd'hui ?${wait ? " As-tu pu voir un médecin ? D'ici son avis, on garde des séances douces." : ""} Si ça revient, appelle le 15 tout de suite.`;
+  return odd ? `${endDot(`Avant ta semaine, ${first} : tu as signalé ${what} ${when}`)} Ça va mieux ?${wait ? " Qu'en dit ton médecin ? D'ici son avis, les séances restent douces." : ""} Si ça recommence, c'est le 15, sans attendre.`
+    : `${endDot(`${first}, d'abord toi : tu as signalé ${what} ${when}`)} Comment tu te sens aujourd'hui ?${wait ? " As-tu pu voir un médecin ? D'ici son avis, on garde des séances douces." : ""} Si ça revient, appelle le 15 tout de suite.`;
 }
