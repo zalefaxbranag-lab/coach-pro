@@ -5,7 +5,7 @@
    coach. Les phrases qui promettent un compte « tout seul » le disent (`countRule`, `demo`). */
 import { cap, eur, plural, joinFr } from "../../lib/format.js";
 import { fmtDM, fmtShort, isKey } from "../../lib/dates.js";
-import { absenceCharge, sessionCharge, forfaitUsage, forfaitUsedText, payFor, cents, duePaid, dueLeft, dueDayOf, nextAskedDue, moisOf, endDot, correctionOf, onHold, removalOf, receivedFor, receivedOn, prepaidOf, unnotedOpen, todayUnnoted, todayOf, deJour } from "../../engine/index.js";
+import { absenceCharge, sessionCharge, forfaitUsage, forfaitUsedText, payFor, cents, duePaid, dueLeft, dueDayOf, nextAskedDue, moisOf, endDot, correctionOf, onHold, removalOf, receivedFor, receivedOn, prepaidOf, aheadSessions, keptDays, unnotedOpen, todayUnnoted, todayOf, deJour } from "../../engine/index.js";
 import { isLate, daysLate } from "./activity-data.js";
 
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -337,11 +337,13 @@ export function keptText(client, cashed, left, where) {
 }
 /**
  * À la séance, sur la fiche : « 2 séances payées d'avance (110 €) : elles ne seront pas redemandées. », celles retirées après avoir
- * été payées comprises. « » : aucune. @param {Client} client @param {number} now
+ * été payées comprises ; payées en partie, ce qui manque se dit. « » : aucune. @param {Client} client @param {number} now
  */
 export function aheadText(client, now) {
-  const p = prepaidOf(client, now), { n, cents: sum } = p ? p.sessions : { n: 0, cents: 0 };
-  return n ? `${plural(n, "séance payée", "séances payées")} d'avance (${eur(sum / 100)}) : ${n > 1 ? "elles ne seront pas redemandées" : "elle ne sera pas redemandée"}.` : "";
+  const p = prepaidOf(client, now), { n, cents: sum } = p ? p.sessions : { n: 0, cents: 0 }, many = n > 1;
+  const miss = [...aheadSessions(client).filter(x => x.status === "paye"), ...keptDays(client).flat()].reduce((t, x) => t + cents(x.owing), 0);
+  if (!n) return "";
+  return `${plural(n, "séance payée", "séances payées")} d'avance (${eur(sum / 100)}) : ${miss ? `${remain(miss)} à payer, ${miss < 200 ? "demandé" : "demandés"} avec ${many ? "elles" : "elle"}` : many ? "elles ne seront pas redemandées" : "elle ne sera pas redemandée"}.`;
 }
 
 /* ---------------- Séances pas encore notées, avant une pause, la fin ou une autre formule (RC-08) ---------------- */
