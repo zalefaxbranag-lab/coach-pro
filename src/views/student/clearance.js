@@ -5,8 +5,9 @@
    coach : la règle est UNE fonction du moteur (`E.clearanceWait`), lue ici, avant la séance, dans Moi → Santé et sur
    la fiche du coach. Carte calme, jamais alarmante : sur Aujourd'hui, avant la séance et dans Moi → Santé ; « J'ai eu le
    feu vert » demande une confirmation, puis la séance redevient normale (annulable).
-   « En parler avant » (EN-09) : grossesse ou « autre raison » ; rappel non bloquant, le même sur Aujourd'hui, avant la
-   séance et dans Moi → Santé, jusqu'à « J'en ai parlé » (ou au feu vert d'un médecin). */
+   « En parler d'abord » (EN-09, ELV-06) : grossesse ou « autre raison » ; les mêmes séances douces, et le même rappel sur
+   Aujourd'hui, avant la séance et dans Moi → Santé, jusqu'à « J'en ai parlé » (ou au feu vert d'un médecin). Ce que les
+   séances deviennent ensuite : talk-words.js. */
 import { html } from "../../lib/html.js";
 import { store, useWorld } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
@@ -18,6 +19,7 @@ import { Icon } from "../../ui/icons.js";
 import { useConfirm, useToast } from "../../ui/screen.js";
 import { coachReceives, notReceivedLine } from "./coach-reach.js";
 import { noSessionYet } from "./session-plan.js";
+import { backShort, backWords, nowWords, saidElsewhere, talkConfirm } from "./talk-words.js";
 
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../lib/types.js").World} World */
@@ -97,7 +99,7 @@ export function useDeclareClearance({ me, coach }) {
     const when = later ? " dès demain" : "";
     const ok = await confirm({
       title: `Un médecin t'a donné son feu vert${NB}?`,
-      text: `Tes séances redeviennent normales${when}${told ? ` et ${coach} est au courant` : ""}. Si tu n'as pas encore vu de médecin, garde les séances douces.${demo ? ` ${demo}` : ""}`,
+      text: `${backWords(me, coach, when)}.${told ? ` ${coach} est au courant.` : ""} Si tu n'as pas encore vu de médecin, garde les séances douces.${demo ? ` ${demo}` : ""}`,
       confirmLabel: "Oui, j'ai le feu vert", cancelLabel: "Pas encore",
     });
     if (!ok) return;
@@ -105,7 +107,7 @@ export function useDeclareClearance({ me, coach }) {
     const token = store.update("Feu vert médical", x => E.clearHealth(x, { clientId: me.id, by: "eleve" }, at));
     if (!token) { toast("Impossible de l'enregistrer. Réessaie.", { tone: "danger" }); return; }
     haptic("ok");
-    toast(`Feu vert noté${NB}: tes séances redeviennent normales${when}.`, { icon: "badge-check", tone: "ok", undo: () => store.revert(token) });
+    toast(`Feu vert noté${NB}: ${backShort(me, coach, when)}.`, { icon: "badge-check", tone: "ok", undo: () => store.revert(token) });
   };
 }
 
@@ -149,7 +151,7 @@ export function ClearanceStatus({ me, coach, tz }) {
     toast(`C'est noté${NB}: tes séances sont douces en attendant.`, { icon: "shield-alert", undo: () => store.revert(token) });
   };
   return html`<div class="stack" style="--gap:2px"><p class="sc-ack ok"><${Icon} name="badge-check" />
-      <span>${E.endDot(c.by === "coach" && coach ? `Feu vert médical noté par ${coach} le ${when}` : `Feu vert médical déclaré le ${when}`)} Tes séances sont normales.</span></p>
+      <span>${E.endDot(c.by === "coach" && coach ? `Feu vert médical noté par ${coach} le ${when}` : `Feu vert médical déclaré le ${when}`)} ${nowWords(me, coach)}.</span></p>
     <div><button type="button" class="sa-link sc-unclear" onClick=${back}><${Icon} name="undo-2" size=${16} />Je n'ai pas encore vu de médecin</button></div></div>`;
 }
 /**
@@ -161,24 +163,26 @@ export function uncovered(form, me) {
   return ids.length ? Object.fromEntries(Object.entries(form).map(([id, v]) => [id, CLEARANCE_IDS.includes(id) && ids.includes(id) ? false : v])) : form;
 }
 
-/* ================= En parler avant de commencer (EN-09) ================= */
+/* ================= En parler d'abord (EN-09, ELV-06) ================= */
 
 /**
- * Le texte du rappel « en parler avant » : la réponse donnée, puis à qui en parler et quand ; vide si rien n'attend.
- * `compact` : avant la séance, sans la réponse donnée.
+ * Le texte du rappel « en parler d'abord » : la réponse donnée (ou ce qui a été écrit ailleurs dans l'app), puis à qui en parler
+ * et ce que sont les séances d'ici là ; vide si rien n'attend. `compact` : avant la séance, sans la réponse donnée.
  * @param {Client} me @param {string|null} coach @param {boolean} first aucune séance encore faite @param {boolean} [compact]
  */
 export function talkText(me, coach, first, compact = false) {
   const ids = talkPending(me.health);
   if (!ids.length) return "";
   const line = talkLine(ids, coach, first);
-  return compact ? line : `${clearanceWhy(me, ids)} ${line}`;
+  if (compact) return line;
+  const said = saidElsewhere(me) && ids.includes("grossesse"), asked = ids.filter(id => !(said && id === "grossesse"));
+  return [said ? "Tu as parlé dans l'app d'une grossesse ou d'un accouchement récent." : "", asked.length ? clearanceWhy(me, asked) : "", line].filter(Boolean).join(" ");
 }
 
 /**
  * Carte « À voir avec un professionnel de santé » (grossesse, autre raison) : la même réponse sur Aujourd'hui, avant la
- * séance et dans Moi → Santé, jusqu'à « J'en ai parlé ». Rien sinon, ni tant qu'un feu vert est attendu (sa carte passe
- * d'abord, et le feu vert couvre aussi ce rappel).
+ * séance et dans Moi → Santé, jusqu'à « J'en ai parlé » : les séances ne sont alors plus seulement marche et mobilité. Rien
+ * sinon, ni tant qu'un feu vert est attendu (sa carte passe d'abord, et le feu vert couvre aussi ce rappel).
  * @param {{ me: Client, coach: string|null, compact?: boolean }} props
  */
 export function TalkNotice({ me, coach, compact = false }) {
@@ -190,7 +194,7 @@ export function TalkNotice({ me, coach, compact = false }) {
   const done = async () => {
     const ok = await confirm({
       title: `Tu en as parlé à un professionnel de santé${NB}?`,
-      text: `Ce rappel disparaît. ${first ? "Commence" : "Reprends"} en douceur, et arrête-toi si quelque chose ne va pas.${coach ? (coachReceives(store.get()) ? ` ${coach} le verra dans ton fil.` : ` ${notReceivedLine(store.get(), coach)}`) : ""}`,
+      text: talkConfirm(store.get(), me, coach),
       confirmLabel: "Oui, j'en ai parlé", cancelLabel: "Pas encore",
     });
     if (!ok) return;
@@ -198,7 +202,7 @@ export function TalkNotice({ me, coach, compact = false }) {
     const token = store.update("J'en ai parlé", x => E.talkHealth(x, { clientId: me.id }, at));
     if (!token) { toast("Impossible de l'enregistrer. Réessaie.", { tone: "danger" }); return; }
     haptic("ok");
-    toast("C'est noté.", { icon: "badge-check", tone: "ok", undo: () => store.revert(token) });
+    toast(`C'est noté${NB}: ${backShort(me, coach)}.`, { icon: "badge-check", tone: "ok", undo: () => store.revert(token) });
   };
   return html`<${Notice} tone="info" icon="heart" title="À voir avec un professionnel de santé"
       action=${html`<${Button} kind="soft" size="s" icon="badge-check" onClick=${done}>J'en ai parlé<//>`}>

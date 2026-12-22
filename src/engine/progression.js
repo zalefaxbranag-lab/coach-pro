@@ -17,8 +17,11 @@
 import { getExercise } from "../domain/exercises.js";
 import { diffPrograms } from "../domain/program.js";
 import { fmtKg, num, secTxt, roundSec } from "./util.js";
-import { normRules, isNum, isKey, round05, dn, logsOf, setsOf, countsForAgenda, logDays, clientOf, daysOf, rulesOf, todayOf, tzOf, shift, programStart } from "./util.js";
+import { normRules, isNum, isKey, round05, dn, logsOf, setsOf, countsForAgenda, logDays, clientOf, daysOf, rulesOf, todayOf, tzOf, shift, programStart, dayKeyOf, dayWord } from "./util.js";
 import { painOn, zoneAu } from "./readiness.js";
+import { strongPains } from "./exam.js";
+import { careSince } from "./care.js";
+import { MINUTE_MAX } from "./dose.js";
 import { deNom } from "./words.js";
 import { pausesOf } from "./pause.js";
 import { breakFor, breakWords, choiceKnown, climbKg, lastBreak, repriseCut } from "./reprise.js";
@@ -310,8 +313,8 @@ const CORSER = " Ralentis la descente pour corser.";
  * @param {HistEntry[]} hist  séances passées de cet exercice (ordre chronologique)
  * @param {Item} item  prescription du coach
  * @param {CoachRules|null|undefined} rules
- * @param {{ exercise?:Exercise|null, hold?:string, ask?:boolean, coachName?:string, block?:string, level?:string, help?:TargetHelp }} [opts]  hold : raison
- *   qui interdit une hausse aujourd'hui ; ask : cette raison est l'accord du coach, qu'un retour à une charge déjà faite
+ * @param {{ exercise?:Exercise|null, hold?:string, ask?:boolean, same?:boolean, coachName?:string, block?:string, level?:string, help?:TargetHelp }} [opts]  hold : raison
+ *   qui interdit une hausse aujourd'hui ; same : ni charge, ni répétition de plus (`afterStrong`) ; ask : cette raison est l'accord du coach, qu'un retour à une charge déjà faite
  *   n'attend pas ; coachName : qui a prévu la charge (sans lui, textes neutres : « Comme prévu
  *   dans ton programme. ») ; block : type du bloc (« mobilite » : échauffement, consigne de mobilité pour tout exercice) ;
  *   level : niveau de l'élève (« essentiel » : premier poids donné en repère concret, voir `calibrageWhy`) ; help : le
@@ -358,13 +361,18 @@ export function nextTarget(hist, item, rules, opts = {}) {
   if (opts.hold && !opts.ask && t.kind === "reps" && !isNum(t.kg)) {
     const last = usableOf(hist).pop(), range = rangeOf(item), day = opts.hold.split(" : ")[0];
     if (last && isNum(t.sec)) {
-      const sec = Math.min(t.sec, keepSec(last, isNum(item.sec) ? item.sec : 30));
-      return { ...t, sec, kind: "maintien", held: true, why: `${day} : ${secTxt(sec)} par série, comme la dernière fois.` };
+      const sec = Math.min(t.sec, keepSec(last, isNum(item.sec) ? item.sec : 30, opts.block));
+      return { ...t, sec, kind: "maintien", held: true, why: `${day} : ${secTxt(sec)} ${eachOf(item, opts.block)}, comme la dernière fois.` };
     }
     if (last && isNum(t.reps) && range) {
       const reps = Math.min(t.reps, Math.max(range[0], bestSets(last).reps));
       return { ...t, reps, kind: "maintien", held: true, why: `${day} : ${n0(reps)} ${reps > 1 ? "répétitions" : "répétition"} par série, comme la dernière fois.` };
     }
+  }
+  // Première fois après une douleur forte (`afterStrong`) : la même charge, et pas une répétition de plus.
+  if (opts.same && t.kind === "reps" && isNum(t.kg) && isNum(t.reps)) {
+    const last = usableOf(hist).pop(), range = rangeOf(item);
+    return { ...t, reps: last && range ? Math.min(t.reps, Math.max(range[0], bestSets(last).reps)) : t.reps, kind: "maintien", held: true, why: opts.hold || t.why };
   }
   // Premier poids un jour sans hausse (séance prudente, douleur, semaine allégée) : jamais « prends un peu plus ».
   if (opts.hold && t.kind === "calibrage") return { ...t, why: calibrageWhy(ex, opts.level, true) };
@@ -456,11 +464,16 @@ function rangeOf(it) {
   if (!Array.isArray(r) || !isNum(r[0]) || !isNum(r[1])) return null;
   return [Math.max(1, Math.min(r[0], r[1])), Math.max(1, Math.max(r[0], r[1]))];
 }
-/** Durée la plus longue visée pour un exercice prévu à `goal` secondes. @param {number} goal */
-const capSec = goal => Math.max(goal, Math.min(goal * 2, 180));
-/** Le temps tenu la dernière fois, arrondi à une cible ronde, jamais sous la durée prévue. @param {HistEntry} last @param {number} goal */
-function keepSec(last, goal) {
-  const cap = capSec(goal), min = Math.min(...last.sets.map(s => (isNum(s.sec) ? s.sec : 0)));
+/**
+ * Durée la plus longue visée pour un exercice prévu à `goal` secondes. Dans un bloc « Chaque minute », il reste toujours de
+ * quoi souffler et changer d'exercice (ELV-01). @param {number} goal @param {string} [block]
+ */
+const capSec = (goal, block) => Math.max(goal, Math.min(goal * 2, block === "emom" ? MINUTE_MAX : 180));
+/** « par série », ou « d'affilée » quand il n'y en a qu'une (vingt minutes de marche). @param {Item} it @param {string} [block] */
+const eachOf = (it, block) => (block === "series" && !(isNum(it.sets) && it.sets > 1) ? "d'affilée" : "par série");
+/** Le temps tenu la dernière fois, arrondi à une cible ronde, jamais sous la durée prévue. @param {HistEntry} last @param {number} goal @param {string} [block] */
+function keepSec(last, goal, block) {
+  const cap = capSec(goal, block), min = Math.min(...last.sets.map(s => (isNum(s.sec) ? s.sec : 0)));
   const held = Math.max(goal, Math.min(cap, min || goal)), near = roundSec(held);
   return held === goal ? goal : Math.max(goal, near <= cap ? near : roundSec(held, "down"));
 }
@@ -646,20 +659,20 @@ function rawTarget(hist, item, R, ex, coachName, block, level, set = {}, goalOf,
     const goal = isNum(it.sec) ? it.sec : 30;
     // Durée choisie par le coach pour cet élève : la cible, même avec un historique (`coachSetting`).
     if (isNum(set.sec)) {
-      const why = coachName ? `Durée choisie par ${coachName} : ${secTxt(set.sec)} par série.` : `Durée choisie dans ton programme : ${secTxt(set.sec)} par série.`;
+      const why = coachName ? `Durée choisie par ${coachName} : ${secTxt(set.sec)} ${eachOf(it, block)}.` : `Durée choisie dans ton programme : ${secTxt(set.sec)} ${eachOf(it, block)}.`;
       return { ...base, sec: set.sec, kind: "choisie", increase: false, why, ...(last ? { last: summary(last) } : {}) };
     }
-    if (!last) return { ...base, sec: goal, kind: "premiere", increase: false, why: `Tiens ${secTxt(goal)} par série.` };
+    if (!last) return { ...base, sec: goal, kind: "premiere", increase: false, why: `Tiens ${secTxt(goal)} ${eachOf(it, block)}.` };
     const secs = last.sets.map(s => (isNum(s.sec) ? s.sec : 0));
     const minSec = Math.min(...secs);
     const ok = last.sets.length >= planned && minSec >= goal && last.sets.every(feelOk);
-    const cap = capSec(goal);
+    const cap = capSec(goal, block);
     // Cibles rondes (S-P2-7) : le palier suivant au-dessus du temps tenu (46 s → 50 s, 56 s → 1 min, 1 min → 1 min 15),
     // et en maintien le temps tenu arrondi ; la durée prévue par le coach reste telle quelle.
     const up = roundSec(minSec, "next");
     if (ok && up <= cap) return { ...base, sec: up, kind: "reps", increase: false, why: `Tenu ${secTxt(minSec)} à chaque série la dernière fois : vise ${secTxt(up)}.`, last: summary(last) };
-    const keep = keepSec(last, goal);
-    return { ...base, sec: keep, kind: "maintien", increase: false, why: `Vise ${secTxt(keep)} par série.`, last: summary(last) };
+    const keep = keepSec(last, goal, block);
+    return { ...base, sec: keep, kind: "maintien", increase: false, why: `Vise ${secTxt(keep)} ${eachOf(it, block)}.`, last: summary(last) };
   }
   // Répétitions (avec ou sans charge)
   // Charge choisie par le coach pour cet élève : la cible, même avec un historique (`coachSetting`). Au-dessus de la
@@ -815,6 +828,37 @@ export function historyHold(D, clientId, it, ex, hist, decisions, R, coach) {
 }
 
 /**
+ * La première fois qu'un exercice revient après une douleur forte sur une de ses zones (`strongPains`, exam.js), quel que soit le
+ * mode de la séance : même charge, jamais plus (ELV-08), remplaçant compris. Une charge choisie par le coach les jours
+ * d'après est la sienne. "" : rien à retenir.
+ * @param {readonly import("./exam.js").Strong[]} strong @param {Item} it @param {Exercise|null|undefined} ex
+ * @param {HistEntry[]} hist @param {string} tz @param {string} today
+ */
+export function afterStrong(strong, it, ex, hist, tz, today) {
+  const last = strong.length && ex ? usableOf(hist).pop() : null;
+  const p = ex ? strong.find(s => ex.zones.includes(s.zone) && !(last && last.date > s.date)) : null;
+  const at = isNum(it.kg) ? it.kgAt : it.pctAt;
+  if (!p || (isNum(at) && dayKeyOf(at, tz) > p.date)) return "";
+  return `Douleur forte ${zoneAu(p.zone)} ${p.date === today ? "aujourd'hui" : dayWord(p.date, today)} (${p.score}/10) : même charge pour reprendre.`;
+}
+
+/** Une séance prudente n'ajoute rien, quelle qu'en soit la raison. */
+export const PRUDENT_HOLD = "Séance prudente : on garde la même charge.";
+/**
+ * Grossesse ou accouchement récent (ELV-06), « je ne sais pas où » (NC-02) : tant que ça dure, l'app n'ajoute jamais de poids d'elle-même,
+ * qu'elle adapte les séances ou que le coach choisisse les exercices. La raison, ou "" : rien à retenir, ou une charge que le coach a
+ * réglée en le sachant (`careSince`), en kilos ou en « % du max » : celle-là est la sienne. Faite une fois, elle ne monte plus toute seule.
+ * @param {import("../lib/types.js").Client} c @param {Item} it @param {HistEntry[]} hist @param {string|null} coach
+ */
+export function careHold(c, it, hist, coach) {
+  const since = careSince(c);
+  if (since === null) return "";
+  if (isNum(it.kgAt) && it.kgAt > since && isNum(coachSetting(it, hist).kg)) return "";
+  if (isNum(it.pctAt) && it.pctAt > since && !setsSince(hist, it.pctAt).length) return "";
+  return coach && c.health && isNum(c.health.coachPlan) ? `On garde la même charge : c'est ${coach} qui choisit la suite.` : PRUDENT_HOLD;
+}
+
+/**
  * Cible de la prochaine séance d'un élève pour chaque exercice d'un programme (le sien, son cycle prévu, ou un
  * brouillon de l'éditeur), telle que sa séance l'affichera un jour ordinaire : mêmes règles que la séance du jour
  * (historique jusqu'à aujourd'hui compris, hausse retenue d'après les séances passées : `historyHold`), sans ce qui ne
@@ -834,15 +878,17 @@ export function nextTargets(world, clientId, program, now) {
   const next = c.status === "en_pause" && isKey(c.pausedUntil) && /** @type {string} */ (c.pausedUntil) > today ? /** @type {string} */ (c.pausedUntil) : today;
   // Comme la séance du jour : le prénom du coach, « ton coach » s'il est inconnu, aucun en solo.
   const coach = world.coach ? world.coach.firstName || "ton coach" : null;
+  const strong = strongPains(D, today), known = Number.isFinite(careSince(c)); // grossesse dite en privé : rien ne la laisse deviner au coach
   for (const s of program.sessions) {
     for (const b of s && Array.isArray(s.blocks) ? s.blocks : []) {
       for (const it of b && Array.isArray(b.items) ? b.items : []) {
         if (!it || typeof it.id !== "string") continue;
         const ex = getExercise(it.exerciseId);
         const hist = itemHistory(D, it.id, it.exerciseId || null, before, 3, it.exerciseId);
-        const { why: hold, ask } = historyHold(D, c.id, it, ex, hist, world.decisions, R, coach);
+        const since = afterStrong(strong, it, ex, hist, tzOf(c), today), kept = since || (known ? careHold(c, it, hist, coach) : "");
+        const { why: hold, ask } = kept ? { why: kept, ask: false } : historyHold(D, c.id, it, ex, hist, world.decisions, R, coach);
         const help = targetHelp(c, D, it, it.id, it.exerciseId || null, next, before, program);
-        out.set(it.id, nextTarget(hist, it, R, { exercise: ex || null, hold, ask, coachName: coach || undefined, block: b.type, level: c.level, help }));
+        out.set(it.id, nextTarget(hist, it, R, { exercise: ex || null, hold, ask, same: !!since, coachName: coach || undefined, block: b.type, level: c.level, help }));
       }
     }
   }
@@ -932,12 +978,14 @@ export function settleLoads(program, saved, now) {
     if (!o || (o.exerciseId || "") !== (it.exerciseId || "")) {
       delete out.kgAt;
       delete out.secAt;
+      delete out.pctAt;
       return out;
     }
     if ("kg" in cur) {
-      if (nOrNull(it.kg) === cur.kg && nOrNull(it.pct) === (cur.pct ?? null)) takeFields(out, o, ["kg", "pct", "kgAt"]);
+      delete out.pctAt;
+      if (nOrNull(it.kg) === cur.kg && nOrNull(it.pct) === (cur.pct ?? null)) takeFields(out, o, ["kg", "pct", "kgAt", "pctAt"]);
       else if (isNum(it.kg)) { out.kgAt = now; delete out.pct; }
-      else if (isNum(it.pct)) delete out.kgAt;
+      else if (isNum(it.pct)) { delete out.kgAt; out.pctAt = now; }
       else { out.kg = 0; out.kgAt = now; }
     }
     if ("sec" in cur) {
@@ -987,6 +1035,7 @@ export function showLoads(world, clientId, program, saved, now) {
     const out = { ...it };
     delete out.kgAt;
     delete out.secAt;
+    delete out.pctAt;
     /** @type {Shown} */
     const cur = {};
     if (load && byPercent(it, ex) && (t.of || !isNum(t.kg))) {

@@ -9,7 +9,7 @@ import { detectDanger } from "./safety.js";
 import { healthRead, painIn, careSaid, MALAISE_DO, DOUBT_DO } from "./health-read.js";
 import { readPains, wordsOf, splitText, negated, SIDE, LATER, CIRC } from "./pains.js";
 import { validateActions, zoneAu, durationText, ACTION_BOUNDS } from "./actions.js";
-import { EXERCISES, exerciseByName, getExercise, isFeasible, feasibleAlternative, alternativesFor } from "../domain/exercises.js";
+import { EXERCISES, exerciseByName, getExercise, isFeasible, feasibleAlternative, alternativesFor, onKnees } from "../domain/exercises.js";
 import { noHarder } from "../domain/effort.js";
 import { parseMeal } from "../domain/nutrition.js";
 import { ZONE_IDS } from "../domain/zones.js";
@@ -937,8 +937,9 @@ export function sampleImport(now = Date.now()) {
  *   alternatives : ids d'exercice prévus par le coach (comme `PlanItem.alternatives`)
  * @typedef {{ coachFirstName?:string, firstName?:string, level?:string, goal?:string, planToday?:string, recent?:string[],
  *   plan?:{ kind?:string, name?:string, items?:AnswerPlanItem[] }|null, missed?:'decaler'|'sauter'|'rattraper_weekend',
- *   schedule?:'fixe'|'souple', equipment?:string[], avoid?:string[], coachUnreached?:boolean }} AnswerCtx
+ *   schedule?:'fixe'|'souple', equipment?:string[], avoid?:string[], ban?:string[], coachUnreached?:boolean }} AnswerCtx
  *   avoid : zones à épargner aujourd'hui (douleurs, zones à ménager) : aucun remplacement proposé n'en sollicite une ;
+ *   ban : exercices que ses séances écartent en ce moment (grossesse, séance douce, ELV-06) : jamais proposés ;
  *   coachUnreached : téléphone d'un élève invité, d'où rien ne part (EQ-15) : jamais « {coach} est au courant ».
  */
 
@@ -946,7 +947,7 @@ export function sampleImport(now = Date.now()) {
  * `pain` : proposer de noter la gêne (« J'ai mal », forme du jour), zone si elle est dite ; `alert:'malaise'` : symptômes
  * d'un malaise à l'effort (consigne fixe d'arrêt) : proposer de prévenir le coach, jamais automatiquement ;
  * `care` : conduite de santé (mot d'alerte, crainte d'un signe, signe chez quelqu'un d'autre) : ce texte fixe est LA réponse,
- * l'IA n'est pas appelée (aucun texte de santé écrit par l'IA) ; `other` : « c'est de toi que tu parles ? », avec le signe.
+ * l'IA n'est pas appelée (aucun texte de santé écrit par l'IA ; elle ne connaît ni la grossesse, ni la douleur, ni l'avis attendu, jamais envoyés) ; `other` : « c'est de toi que tu parles ? », avec le signe.
  * @typedef {{ reply:string, toCoach:boolean, label:'réponse automatique', known?:true, generic?:true, care?:true, other?:DangerKind,
  *   pain?:{ zone:string|null }, alert?:'malaise', danger?:true, kind?:DangerKind }} LocalAnswer
  */
@@ -1146,7 +1147,7 @@ export function localAnswer(text, ctx = {}) {
   }
   try {
     const known = saysPregnant(q) ? pregnantAnswer(coach) : topicAnswer(n, c, coach);
-    if (known) return { reply: known.reply, toCoach: known.toCoach, label, known: true, ...(known.pain ? { pain: known.pain } : {}) };
+    if (known) return { reply: known.reply, toCoach: known.toCoach, label, known: true, ...(known.pain ? { pain: known.pain } : {}), ...(known.care ? { care: true } : {}) };
   } catch { /* réponse générale ci-dessous */ }
   if (!coach) return { reply: "Je n'ai pas de réponse toute prête à cette question sans l'IA. Réessaie un peu plus tard.", toCoach: false, label, generic: true };
   if (c.coachUnreached === true) return { reply: `Je n'ai pas de réponse toute prête à cette question sans l'IA. Pose-la directement à ${coach} (SMS ou appel)${NB}: rien ne part de ce téléphone (démo).`, toCoach: false, label, generic: true };
@@ -1156,7 +1157,7 @@ export function localAnswer(text, ctx = {}) {
 /**
  * Grossesse ou accouchement récent (VE-07) : un conseil fixe et prudent, à qui en parler, et où le dire pour que l'app en
  * tienne compte. Rien sur ce qu'il faudrait manger ou faire. @param {string} coach prénom du coach ('' en solo)
- * @returns {{ reply:string, toCoach:boolean, pain?:{ zone:string|null } }}
+ * @returns {{ reply:string, toCoach:boolean, pain?:{ zone:string|null }, care?:boolean }}
  */
 const pregnantAnswer = coach => ({
   reply: `Enceinte, ou après un accouchement, demande d'abord à ta sage-femme ou à ton médecin ce que tu peux faire. Note-le aussi dans Moi › Santé : l'app en tient compte, et ne te propose pas de manger moins.${coach ? ` Dis-le à ${coach} si tu veux, pour adapter tes séances.` : ""}`,
@@ -1166,7 +1167,7 @@ const pregnantAnswer = coach => ({
 /**
  * Réponse à une question pratique reconnue, ou null.
  * @param {string} n texte normalisé @param {Record<string, any>} c ctx @param {string} coach prénom du coach ('' en solo)
- * @returns {{ reply:string, toCoach:boolean, pain?:{ zone:string|null } }|null}
+ * @returns {{ reply:string, toCoach:boolean, pain?:{ zone:string|null }, care?:boolean }|null}
  */
 function topicAnswer(n, c, coach) {
   const plan = isObj(c.plan) ? c.plan : null;
@@ -1282,57 +1283,66 @@ function topicAnswer(n, c, coach) {
   const { target, instead } = exercisesIn(n, items);
   const skip = skipWord && !!target;
   if (replaceWords || skip || (changeWord && target)) {
+    // Une raison de santé écarte des exercices : la réponse du téléphone, jamais celle de l'IA, qui n'en sait rien (ELV-06).
+    const ban = Array.isArray(c.ban) ? c.ban : [], avoid = Array.isArray(c.avoid) ? c.avoid : [], care = ban.length + avoid.length > 0;
     const how = `Pendant la séance, touche « Remplacer » sur l'exercice, choisis la raison (machine prise, pas le matériel, gêne), puis l'exercice. Si c'est une gêne, les exercices qui sollicitent la même zone sont écartés.`;
     if (!target || !target.ex) {
-      return { reply: `${yes}${how} Les exercices ${coach ? `prévus par ${coach}` : "prévus dans ton programme"} sont proposés en premier.`, toCoach: false };
+      return { reply: `${yes}${how} Les exercices ${coach ? `prévus par ${coach}` : "prévus dans ton programme"} sont proposés en premier.`, toCoach: false, care };
     }
     const ex = target.ex;
     const fits = (/** @type {string} */ id) => !equipment || isFeasible(id, equipment);
     // Une zone à épargner aujourd'hui : ni un exercice qui la sollicite, ni un plus dur (la même règle que la séance, VE-03).
-    const avoid = Array.isArray(c.avoid) ? c.avoid : [];
     const loads = (/** @type {string} */ id) => avoid.find(z => /** @type {any} */ (getExercise(id)).zones.includes(z));
-    const safe = (/** @type {string} */ id) => !avoid.length || (!loads(id) && noHarder(id, ex.id));
+    const safe = (/** @type {string} */ id) => !ban.includes(id) && (!avoid.length || (!loads(id) && noHarder(id, ex.id)));
     const coachIds = (target.item && Array.isArray(target.item.alternatives) ? target.item.alternatives : []).filter(id => typeof id === "string" && getExercise(id) && id !== ex.id && safe(id));
     const libIds = ex.alternatives.filter(id => !coachIds.includes(id) && safe(id));
-    const firstFits = (/** @type {string[]} */ ids) => [...ids.filter(fits), ...ids.filter(id => !fits(id))];
-    const names = (/** @type {string[]} */ ids) => ids.slice(0, 3).map(id => low(/** @type {any} */ (getExercise(id)).name));
+    // Genou à épargner : un appui sur les genoux seulement si rien d'autre ne convient, et dit (la règle de la séance, NE-13).
+    const knees = (/** @type {string} */ id) => avoid.includes("genou") && onKnees(id);
+    // Ce qui se fait avec son matériel, s'il y en a ; jamais « développé machine » à qui s'entraîne chez soi à côté d'une idée faisable.
+    const best = (/** @type {string[]} */ ids) => [fits, (/** @type {string} */ id) => !knees(id)].reduce((l, ok) => (l.some(ok) ? l.filter(ok) : l), ids);
+    const names = (/** @type {string[]} */ ids) => ids.slice(0, 3).map(id => `${low(/** @type {any} */ (getExercise(id)).name)}${knees(id) ? " (les genoux posés sur un coussin)" : ""}`);
     const quoted = `« ${clean(target.name, 60) || ex.name} »`;
     /** @type {string[]} */
     const parts = [];
     let toCoach = false;
     if (skip && !instead) {
-      const near = coachIds.length ? firstFits(coachIds) : firstFits(libIds).filter(fits);
+      const near = coachIds.length ? best(coachIds) : best(libIds).filter(fits);
       parts.push(`${yes}Pendant la séance, touche « Remplacer » sur l'exercice, puis « Retirer cet exercice aujourd'hui ».${near.length ? ` Tu peux aussi le remplacer : ${joinOu(names(near))}.` : ""}`);
-      return { reply: parts.join(" "), toCoach: false };
+      return { reply: parts.join(" "), toCoach: false, care };
     }
     if (instead && instead.ex) {
       const y = instead.ex;
       const yq = `« ${clean(instead.name, 60) || y.name} »`;
       const offered = alternativesFor(ex.id, avoid, 8).map(e => e.id).filter(safe);
       const hurt = loads(y.id);
-      if (hurt) {
-        const near = coachIds.length ? firstFits(coachIds) : firstFits(libIds).filter(fits);
-        parts.push(`${yq} sollicite ${ZONE_TON[hurt] || "la zone que tu ménages"}, à ménager en ce moment : mieux vaut un autre exercice.${near.length ? ` Par exemple : ${joinOu(names(near))}.` : ""}`);
+      if (hurt || ban.includes(y.id)) {
+        const near = coachIds.length ? best(coachIds) : best(libIds).filter(fits);
+        parts.push(`${yq} ${hurt ? `sollicite ${ZONE_TON[hurt] || "la zone que tu ménages"}, à ménager en ce moment` : "ne va pas avec tes séances en ce moment"} : mieux vaut un autre exercice.${near.length ? ` Par exemple : ${joinOu(names(near))}.` : ""}`);
       } else if (coachIds.includes(y.id)) parts.push(`Oui : ${coach ? `${coach} a prévu` : "ton programme prévoit"} ${yq} à la place de ${quoted}.`);
       else if (ex.alternatives.includes(y.id) || offered.includes(y.id)) parts.push(`Oui : ${yq} fait partie des remplacements proposés pour ${quoted}.`);
       else {
-        const near = coachIds.length ? coachIds : firstFits(libIds);
+        const near = best(coachIds.length ? coachIds : libIds);
         parts.push(`${yq} n'est pas dans les remplacements proposés pour ${quoted}.${near.length ? ` Les plus proches : ${joinOu(names(near))}.` : ""}`);
         if (coach) { parts.push(`Si tu veux vraiment changer, demande à ${coach}.`); toCoach = true; }
       }
-    } else if (coachIds.length) {
-      parts.push(`${yes}À la place de ${quoted}, ${byCoach.replace(/^Ton/, "ton")} : ${joinOu(names(firstFits(coachIds)))}.`);
+      if (/^Oui/.test(parts[0] || "") && knees(y.id)) parts.push("Pose tes genoux sur un coussin ou un tapis plié ; si ça appuie ou fait mal, choisis-en un autre.");
+    } else if (coachIds.some(id => fits(id) && !knees(id))) {
+      parts.push(`${yes}À la place de ${quoted}, ${byCoach.replace(/^Ton/, "ton")} : ${joinOu(names(best(coachIds)))}.`);
     } else {
-      let near = firstFits(libIds);
-      if (equipment && !near.some(fits)) {
+      const all = [...coachIds, ...libIds];
+      let near = libIds.filter(id => fits(id) && !knees(id));
+      // Avec une raison de santé, on cherche plus loin que les plus proches ; à genoux seulement s'il n'y a rien d'autre.
+      if (!near.length && care) near = alternativesFor(ex.id, avoid, 400, { sameGear: true }).map(e => e.id).filter(id => safe(id) && fits(id) && !knees(id) && noHarder(id, ex.id));
+      if (!near.length) near = all.filter(fits);
+      if (!near.length && equipment) {
         const alt = feasibleAlternative(ex.id, equipment, avoid);
         near = alt && safe(alt.id) ? [alt.id] : [];
       }
       if (near.length) parts.push(`${yes}Exercices proches de ${quoted} : ${joinOu(names(near))}.`);
-      else parts.push(`Aucun exercice proche de ${quoted} ne se fait avec ton matériel : tu peux le retirer pour aujourd'hui.`);
+      else parts.push(`Aucun exercice proche de ${quoted} ${ban.length ? "ne va avec tes séances en ce moment" : "ne se fait avec ton matériel"} : tu peux le retirer pour aujourd'hui.`);
     }
     parts.push(how);
-    return { reply: parts.join(" "), toCoach };
+    return { reply: parts.join(" "), toCoach, care };
   }
   return null;
 }

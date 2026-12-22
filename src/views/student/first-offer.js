@@ -9,6 +9,7 @@ import * as E from "../../engine/index.js";
 import { shortCount } from "./session.js";
 import { lightSpared, lightWords, lowerFirst } from "./session-plan.js";
 import { NB } from "./settings-words.js";
+import { talkPending, talkWho } from "../../domain/health.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
 /** @typedef {import("../../lib/types.js").World} World */
@@ -78,19 +79,22 @@ export function shortWords(plan) {
 
 /**
  * Séance douce en attendant le feu vert d'un médecin : « Marche et mobilité, 30 min : tes séances restent douces
- * jusqu'au feu vert d'un médecin. » (EN-08). "" sinon.
- * @param {TodayPlan} plan
+ * jusqu'au feu vert d'un médecin. » (EN-08), ou d'en avoir parlé à un professionnel de santé (grossesse, autre raison de `me`,
+ * ELV-06). "" sinon.
+ * @param {TodayPlan} plan @param {Client} [me]
  */
-export function clearanceLine(plan) {
-  if (!plan.clearance || plan.mode !== "legere") return "";
-  return `${lightWords(plan)}${plan.minutes ? `, ${plan.minutes} min` : ""}${NB}: tes séances restent douces jusqu'au feu vert d'un médecin.${lightSpared(plan).said}`;
+export function clearanceLine(plan, me) {
+  if (!(plan.clearance || (plan.talk && me)) || plan.mode !== "legere") return "";
+  const until = plan.clearance ? "jusqu'au feu vert d'un médecin" : `tant que tu n'en as pas parlé ${talkWho(talkPending(me && me.health))}`;
+  return `${lightWords(plan)}${plan.minutes ? `, ${plan.minutes} min` : ""}${NB}: tes séances restent douces ${until}.${lightSpared(plan).said}`;
 }
 
 /**
  * La séance prévue le jour `entry.date`, telle que le moteur la construira ce jour-là : celle d'aujourd'hui (séance du
  * jour, ou première séance proposée dès aujourd'hui pour la prochaine), sinon la journée vue depuis ce jour-là. Seulement
  * si c'est bien la même séance, dans la même version (découverte, express) ; sinon null (la vue dit alors la séance du
- * programme).
+ * programme). Une séance d'avant reste à faire : celle-ci quand même, vue de ce jour-là (matériel, zones à ménager, avis
+ * médical attendu, ELV-01).
  * @param {World} w @param {Client} me @param {{ date: string, sessionId?: string, express?: boolean }} entry @param {number} now
  * @returns {TodayPlan|null}
  */
@@ -105,7 +109,8 @@ export function planOn(w, me, entry, now) {
     if (cur.agenda.today.first && nx && nx.date === entry.date) return cur;
   }
   if (entry.date === today) return null;
-  const p = E.todayFor(w, me.id, tsAt(entry.date, 12, 0, E.tzOf(me)));
-  if (!p || p.date !== entry.date || p.kind !== "seance" || p.log || p.sessionId !== entry.sessionId) return null;
-  return !!p.agenda.today.express === !!entry.express ? p : null;
+  const at = tsAt(entry.date, 12, 0, E.tzOf(me)), p = E.todayFor(w, me.id, at);
+  if (!p || p.date !== entry.date || p.kind !== "seance" || p.log) return null;
+  if (p.sessionId === entry.sessionId && !!p.agenda.today.express === !!entry.express) return p;
+  return entry.express ? null : E.todayFor(w, me.id, at, { sessionId: entry.sessionId });
 }

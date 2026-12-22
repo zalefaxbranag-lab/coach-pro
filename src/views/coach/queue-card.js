@@ -6,7 +6,7 @@ import { store } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtTime, fmtDM, dayKey } from "../../lib/dates.js";
-import { clientOf, resolveCard, draftFor, todayFor, programFor, coachTzOf, cardDone, tomorrow4h, absenceCharge } from "../../engine/index.js";
+import { clientOf, resolveCard, draftFor, todayFor, guardFor, programFor, coachTzOf, cardDone, tomorrow4h, absenceCharge } from "../../engine/index.js";
 import { alternativesFor } from "../../domain/exercises.js";
 import { zoneLabel } from "../../domain/zones.js";
 import { Avatar, Badge, Status, Notice, Empty } from "../../ui/components.js";
@@ -192,13 +192,13 @@ function SwapSheet({ w, card, now, onClose, onPick }) {
   const plan = todayFor(w, card.clientId, now);
   const items = plan ? plan.items.filter(it => it.exerciseId && it.done < it.sets.length) : [];
   const hit = zone ? items.filter(it => Array.isArray(it.zones) && it.zones.includes(zone)) : [];
-  const list = (hit.length ? hit : items).slice(0, 4);
+  const list = (hit.length ? hit : items).slice(0, 4), { ban } = guardFor(clientOf(w, card.clientId), plan); // grossesse, séance douce (ELV-06)
   return html`<${Sheet} open=${true} onClose=${onClose} title=${`Changer l'exercice ${deNom(first)}`}>
     <div class="stack ca-scope" style="--gap:14px">
       ${zone && html`<p class="small sub" style="margin:0">Alternatives qui ménagent ${zoneLabel(zone).toLowerCase()}. ${first} voit le changement tout de suite dans sa séance.</p>`}
       ${!list.length && html`<${Empty} icon="dumbbell" title="Plus d'exercice à changer" text="La séance est presque finie : écris-lui plutôt un mot." />`}
       ${list.map(it => {
-        const alts = alternativesFor(it.exerciseId, zone ? [zone] : [], 4);
+        const alts = alternativesFor(it.exerciseId, zone ? [zone] : [], ban ? 400 : 4).filter(e => !ban || !ban(e)).slice(0, 4);
         return html`<section key=${it.itemId} class="stack" style="--gap:8px">
           <div class="between"><span class="strong clamp1">${it.sub ? it.sub.toName : it.name}</span><span class="xs muted">${it.done} ${it.done > 1 ? "séries faites" : "série faite"} sur ${it.sets.length}</span></div>
           ${alts.length ? html`<div class="list">

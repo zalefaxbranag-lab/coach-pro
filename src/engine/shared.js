@@ -15,11 +15,14 @@
  * - Une gêne sous le seuil d'une forme pas partagée ne se devine pas non plus par ce qu'elle a changé (RE-02) : les
  *   séances sont toujours partagées, donc l'échange d'exercices se lit, jamais la douleur, sa zone ni la raison
  *   (`coachSwap`, `coachDecision`), et le fil dit « en baisse », sans la note (`coachEvent`).
+ * - Une grossesse dite dans un échange privé (assistant, dictée) non plus : même règle, `pregnancyHushed` (domain/pregnancy.js).
  * Pur.
  */
 import { isNum, isKey, at, tzOf, num, daysOf, clientOf, dayKeyOf, rulesOf } from "./util.js";
 import { painListOf, isSeverePain, limitOf, strongPending, zoneAu, zoneLe } from "./readiness.js";
+import { examPending } from "./exam.js";
 import { zoneLabel } from "../domain/zones.js";
+import { pregnancyHushed } from "../domain/pregnancy.js";
 import { exName, queNom } from "./words.js";
 
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -248,6 +251,7 @@ function offThatDay(client, d) {
  */
 export function coachWhy(client, d) {
   if (!d) return "";
+  if (isSwap(d) && pregnancyHushed(client, String(d.why || ""), d.rule)) return swapAlone(d);
   if (whyShared(client, d)) return d.why;
   if (isSwap(d)) return swapAlone(d);
   const data = d.data || {};
@@ -265,7 +269,7 @@ const swapAlone = d => `Exercice ${d.data && d.data.to ? "adapté" : "retiré"} 
 /** Règle d'un changement fait pour une gêne sous le seuil du coach (`LIGHT_RULE`, session.js), et celle d'une douleur transmise (`painRule`, commands.js). */
 const MILD = /^Séance légère\b/, TOLD = /^Douleur au-dessus\b/;
 /** Raisons qui parlent d'une douleur : « Douleur au genou (5/10) : … », « Retiré aujourd'hui : … », « Genou à ménager en attendant de tes nouvelles : … » (session.js, commands.js) ; « Gêne ou douleur : … » (anciens mondes). */
-const PAIN_WHY = /^Douleur |^Gêne ou douleur\b|^Retiré aujourd'hui : | à ménager en attendant de tes nouvelles\b/;
+const PAIN_WHY = /^Douleur |^Gêne ou douleur\b|^Retiré aujourd'hui : | à ménager en attendant (?:de tes nouvelles|un avis médical)\b/;
 /** Cette raison peut-elle parler d'une gêne que le coach n'a pas reçue ? @param {string} why @param {string} rule */
 const mayHide = (why, rule) => MILD.test(rule) || (PAIN_WHY.test(why) && !TOLD.test(rule));
 
@@ -288,6 +292,7 @@ export function swapSpares(s, zone) {
  */
 function privateSwap(w, c, date, s) {
   const why = String(s.why || ""), rule = s.rule || "";
+  if (pregnancyHushed(c, why, rule)) return true; // grossesse dite dans un échange privé
   if (!mayHide(why, rule)) return false;
   const days = daysOf(w, c.id);
   if (formSeen(c, days, date)) return false;
@@ -295,7 +300,7 @@ function privateSwap(w, c, date, s) {
   const threshold = rulesOf(w, c.id).painThreshold, said = /\((\d+)\/10\)/.exec(why);
   const cited = painListOf((days[date] || {}).readiness).find(p => swapSpares(s, p.zone));
   if (said && Number(said[1]) >= limitOf(cited || {}, threshold)) return false;
-  const told = [...painListOf((coachPainDays(c, days, threshold)[date] || {}).readiness), ...strongPending(days, date)];
+  const told = [...painListOf((coachPainDays(c, days, threshold)[date] || {}).readiness), ...strongPending(days, date), ...examPending(days, date)];
   return !told.some(p => swapSpares(s, p.zone));
 }
 

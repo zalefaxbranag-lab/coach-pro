@@ -345,7 +345,7 @@ test("K16 remplacer : alternatives prévues par le coach dans le plan, sinon exe
   assert.equal(withPlan.toCoach, false);
   const lib = localAnswer("Je peux remplacer le squat ?", QCTX);
   assert.match(lib.reply, /^Oui\. Exercices proches de « Squat barre » : presse à cuisses, squat goblet ou hip thrust\./);
-  assert.match(localAnswer("Je peux remplacer le squat ?", { ...QCTX, equipment: ["halteres"] }).reply, /« Squat barre » : squat goblet, /, "faisable avec le matériel d'abord");
+  assert.match(localAnswer("Je peux remplacer le squat ?", { ...QCTX, equipment: ["halteres"] }).reply, /« Squat barre » : squat goblet\. /, "seulement ce qui se fait avec le matériel noté");
   assert.match(localAnswer("Je peux remplacer le squat ?", { ...QCTX, equipment: [] }).reply, /« Squat barre » : squat poids du corps\./);
   assert.match(localAnswer("Je peux remplacer le rameur par du vélo ?", QCTX).reply, /^Oui : « Vélo » fait partie des remplacements proposés pour « Rameur »\./);
   const far = localAnswer("Je peux remplacer le squat par des pompes ?", QCTX);

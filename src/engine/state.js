@@ -20,6 +20,7 @@ import { noCheer } from "./said.js";
 import { recordsOfDay, recordsWord } from "./records.js";
 import { alertTitle, stillTitle, betterTitle } from "./alerts.js";
 import { whyShared } from "./shared.js";
+import { noRaise } from "./care.js";
 import { flaggedAnswers } from "../domain/health.js";
 import { sessionsUnseen } from "./reach.js";
 import { shownName } from "./names.js";
@@ -92,11 +93,13 @@ export function proposalExpired(d, today) {
 
 /**
  * Propositions d'un élève à trancher, les mêmes dans la file, la liste et la fiche : pas périmées, et rien qui cite ce que
- * l'élève ne partage pas, ou plus (`whyShared`, VE-10).
+ * l'élève ne partage pas, ou plus (`whyShared`, VE-10). Une hausse de charge attend, gardée telle quelle, tant que ses séances
+ * n'ajoutent aucun poids (`noRaise`, ELV-06) : la retirer la ferait partir ensuite sans l'accord du coach.
  * @param {World} world @param {Client} c @param {string} today @returns {import("../lib/types.js").Decision[]}
  */
 export function openProposals(world, c, today) {
-  return arr(world.decisions).filter(d => d && d.clientId === c.id && d.status === "proposee" && !proposalExpired(d, today) && whyShared(c, d));
+  const open = arr(world.decisions).filter(d => d && d.clientId === c.id && d.status === "proposee" && !proposalExpired(d, today) && whyShared(c, d));
+  return open.some(d => d.kind === "hausse_charge") && noRaise(c, daysOf(world, c.id)) ? open.filter(d => d.kind !== "hausse_charge") : open;
 }
 
 /**
@@ -143,8 +146,9 @@ export function clientState(world, clientId, now) {
   if (loss && loss.shown) return out("danger", "Sécurité", "shield-alert", losing);
   const dull = pains.find(p => p.shown);
   if (dull) return out("warn", "À surveiller", "triangle-alert", painSentence(dull, first, today));
-  const needsGo = `${first} attend le feu vert d'un médecin : ses séances restent douces.`;
-  if (clearance && clearance.shown) return out("warn", "Feu vert attendu", "triangle-alert", needsGo);
+  const needsGo = clearance && clearance.talk ? `${first} doit en parler à un professionnel de santé : ses séances restent douces.` : `${first} attend le feu vert d'un médecin : ses séances restent douces.`;
+  const goLabel = clearance && clearance.talk ? "Avis attendu" : "Feu vert attendu";
+  if (clearance && clearance.shown) return out("warn", goLabel, "triangle-alert", needsGo);
   // Nouvel élève : arrivé (invitation ouverte) il y a moins de 3 jours
   const joined = c.invite && isNum(c.invite.joinedAt) ? dayKeyOf(c.invite.joinedAt, tzOf(c)) : c.since;
   if (joined && gap(joined, today) < 3 && gap(joined, today) >= 0) return out("info", "Nouveau", "info", endDot(`${first} a rejoint ton suivi ${dayWord(joined, today)}`));
@@ -176,7 +180,7 @@ export function clientState(world, clientId, now) {
   if (care) return out("warn", "À surveiller", "triangle-alert", endDot(`${alertTitle(care.alert.kind, first)} ${dayWord(care.date, today)}`));
   if (pains.length) return out("warn", "À surveiller", "triangle-alert", painSentence(pains[0], first, today));
   if (asked) return out("warn", "Message envoyé", "clock", `${said}${did(gestureWords(world, asked.follow, now, "relance"))}`);
-  if (clearance) return out("warn", "Feu vert attendu", "clock", needsGo);
+  if (clearance) return out("warn", goLabel, "clock", needsGo);
   if (loss) return out("warn", "À surveiller", "triangle-alert", losing);
   if (contact) return out("warn", contact.how === "relancer" ? "Relance envoyée" : contact.how === "vu" ? "À suivre" : "Message envoyé", "clock", silent);
   if (lates.length) return owes();

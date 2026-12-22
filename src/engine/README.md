@@ -103,12 +103,15 @@ Ces signatures sont figées. On peut **ajouter** des champs aux retours, jamais 
 | `excusedBy(day)` (`excused.js`) | `'malade' \| 'alerte' \| 'douleur' \| ''` : jour **excusé**, l'élève était malade ou l'app lui a dit de ne pas s'entraîner (signe grave, douleur forte). Une seule règle pour l'agenda (`AgendaDay.sick`, et `stop` qui dit pourquoi), les chiffres et les propositions : jamais « pas faite », jamais « manquée », aucune série cassée |
 | `lightSpares(zones)` | ce qu'une séance légère épargne vraiment : « sans rien qui sollicite ton épaule » ; pour un genou, une hanche, le bas du dos ou l'arrière de la cuisse, « la marche seulement si ton genou le permet » (elle est dans la séance) |
 | `painsToFollow(days, today, rules?)` / `strongPending(days, today)` | douleurs des jours d'avant à suivre, une par zone ; celles qui sont fortes et sans nouvelles (`STRONG_DAYS`, 28 jours) : la question passe avant « Commencer », et la zone reste ménagée d'office |
+| `examPending(days, today, busy?)` / `strongPains(days, today)` | douleurs fortes récentes qui ont eu des nouvelles mais que personne n'a examinées : « As-tu pu faire examiner ton genou ? » (§6) ; toutes les douleurs fortes récentes, et ce qui s'est dit depuis |
+| `usualPlan(world, clientId, sessionId, now, program?)` / `usualMinutes(…)` / `programMinutes(world, clientId, program, now)` | la séance telle qu'elle se fera un jour ordinaire (son matériel, ses zones, une fois que plus rien n'attend), sa durée, et celles de tout un programme (ELV-01) |
+| `careSessions(client)` / `careSwaps(world, clientId, now)` | grossesse ou « en parler d'abord » : ce que deviennent ses séances, et les exercices de son programme que l'app change (« Superman → Bird-dog »), pour le coach ; vides s'il n'a pas à le savoir (§6) |
 | `alertToFollow(client, days, today)` | le signe grave physique d'un jour d'avant sans nouvelles (« Comment ça va depuis ? »), ou `null` ; jamais les idées noires, ni après un feu vert |
 | `painAdvice(zone)` | `{do, steps, watch}` : la conduite fixe après une douleur, selon l'endroit (jambe, bras, dos, ventre, tête) |
 | `painsNow(days, today)` / `longPain(days, today)` | `{zone, since, last, days, score, max}` : douleurs en cours et leur **vraie** durée (`days` : aujourd'hui compris), le même nombre sur la carte, la fiche, chez l'élève et dans le bilan. Finie après 7 jours pleins sans être notée, ou 3 réponses « aucune » de suite ; une bonne journée au milieu ne remet pas à zéro. `longPain` : plus de 7 jours |
 | `painsOf(world, client, now)` | les douleurs d'un élève vues par son coach (`src/engine/pains.js`) : une par épisode, avec ce qu'il en a déjà vu |
 | `silenceOf(world, client, now)` | `Silence \| null` : l'élève décroche-t-il ? **La seule règle** de la carte « Décrochage », de la liste, de la fiche et de « Tout roule » (`src/engine/silence.js`) |
-| `openProposals(world, client, today)` | `Decision[]` à trancher : ni périmées (`proposalExpired`), ni fondées sur un poids que l'élève ne partage pas (plus) |
+| `openProposals(world, client, today)` | `Decision[]` à trancher : ni périmées (`proposalExpired`), ni fondées sur un poids que l'élève ne partage pas (plus), ni une hausse de charge que ses séances ne feraient pas (`noRaise`, §6) |
 | `shownName(world, clientOuId)` | le nom que lit le **coach** : « Julie », ou « Julie M. » quand un autre élève a le même prénom (« Julie Mo. » si l'initiale ne suffit pas). Jamais dans un texte que l'élève lit, ni dans ce qui part au copilote |
 | `recordable(exerciseId)` / `isRecordSet(set)` | un record n'a de sens que pour un exercice de la bibliothèque chargé ou compté en répétitions (pas mobilité, étirement, respiration, cardio, gainage tenu) ; `isRecordSet` = `set.pr` sur un tel exercice (filtre aussi les marques anciennes) |
 | `recordsOfSets(sets)` / `recordsOfDay(day)` | `{exerciseId, name, kg?, reps?, sec?, at?}[]` : records d'une séance ou d'une journée (séances de l'élève qui comptent, pas celles notées par le coach), un par exercice (sa meilleure série), dans l'ordre où ils ont été battus. **Seule source** de la carte « Bravo », de la phrase d'état de la fiche, du message « Séance faite » du fil et du mot « Féliciter » (NC-09) ; `recordsList` / `recordsSentence(list, when?)` / `recordsWord(n)` les disent, chacun cité (« 2 records hier : squat barre 147,5 kg × 6 et soulevé de terre 195 kg × 7. ») |
@@ -186,6 +189,8 @@ bibliothèque, ses séries entrent dans `exerciseSeries` et `exercisesOf`.
   substitutions: [{ itemId, from, to, toName, why }], removed: [{ itemId, name, why }],
   setsPlanned, setsDone, nutrition?: DayNutrition /* Complet et Expert */, agenda,
   pains?, ask?,        // ce qui fait mal ; les douleurs fortes d'un jour d'avant sans nouvelles
+  exam?,               // celles qui ont eu des nouvelles, mais que personne n'a examinées (jamais avec `ask` pour la même zone)
+  talk?, clearance?,   // ce dont il faut d'abord parler (grossesse, autre raison) ; feu vert d'un médecin attendu
   firm?, light?,       // pas de séance normale aujourd'hui ; ce que contient la séance légère (« vélo, mobilité »)
   thin?: { left, of, why }, unsure? }   // séance réduite de moitié ou plus ; exercices écrits à la main, zones inconnues
 ```
@@ -195,17 +200,24 @@ douleurs fortes sans nouvelles, zones à ménager ; en séance légère, toute g
 de chocs que l'exercice prévu (`src/domain/effort.js`), même s'il vient des alternatives du coach ; pour ménager, il ne saute
 pas ; il se fait avec le matériel noté ; à choix égal, il laisse aussi tranquille une gêne sous le seuil. Rien ne convient :
 l'exercice est retiré, `removed[].why` dit pourquoi, et la durée de la séance suit. Balayage complet dans
-`tests/engine/sante-v5.test.js`.
+`tests/engine/sante-v5.test.js`. Les zones de chaque exercice (`src/domain/exercises.js`) : un saut ou une course compte pour le genou,
+la cheville, le pied et le bas du dos ; une charge au-dessus de la tête pour l'épaule, la nuque et le bas du dos (ELV-08).
 
 **Exercice remplacé** (douleur, ou choix de l'élève avec `substituteItem`) : `sets`, `target`, `restSec`, `rir` sont ceux
 du **nouvel** exercice (S-P2-9, `replacementItem(item, exercise, block)` dans `session.js`). Même unité et même famille
-(mobilité ou non) : la prescription du coach, sans charge ni consigne écrite (`note`). Sinon, la prescription par défaut
-du nouvel exercice (`defaultPrescription`) : un étirement tenu → « 1 × 30 s » (plus les « 8 répétitions · Par côté » de
-l'exercice remplacé), un gainage dynamique → répétitions ; d'un cardio à l'autre, le même temps d'effort, en valeurs
-rondes (6 × 200 m de rameur → 6 × 55 s de vélo, 8 × 30 s de vélo → 8 × 100 m de rameur). Le nombre de séries du coach
-est gardé ; une mobilité qui remplace un exercice d'une autre famille : 2 séries et 30 s de repos au plus, hors bloc
-enchaîné (superset, circuit, EMOM, AMRAP : tours et repos du bloc). Pas de vidéo du coach sur un exercice remplacé
-(`sub` présent).
+(mobilité ou non) : la prescription du coach, sans charge ni consigne écrite (`note`). Sinon, la **dose** (`dose.js`, `doseFor`,
+ELV-01) : le même temps d'effort que l'exercice prévu, en valeurs rondes (6 × 200 m de rameur → 6 × 55 s de vélo ou de marche
+rapide, huit burpees → 30 s de marche). Elle tient dans son bloc (« Chaque minute » : 45 s au plus, `MINUTE_MAX`) ; seul un cardio
+tranquille dure (`LASTS`) : dix minutes de vélo ne deviennent pas dix minutes de planche, mais des séries courtes ; une mobilité
+garde sa dose à elle. La même règle vaut pour « Changer d'exercice » dans l'éditeur (`dosePatch`) et pour un programme adapté au
+matériel à l'accueil. `repairDoses` (à la synchronisation) répare les programmes enregistrés avant : leurs intervalles de vingt
+minutes, et rien d'autre. Le nombre de séries du coach est gardé ; une mobilité qui remplace un exercice d'une autre famille :
+2 séries et 30 s de repos au plus, hors bloc enchaîné (superset, circuit, EMOM, AMRAP : tours et repos du bloc). Pas de vidéo du
+coach sur un exercice remplacé (`sub` présent).
+
+**Durée et tours** : `plan.minutes`, `blocks[].rounds` et `blocks[].minutes` sont ceux de la séance vraiment construite
+(`builtMinutes`, `realCounts`), pas ceux du programme ; hors du jour même, `usualMinutes`. Une vue n'affiche jamais
+`sessionMinutes` à un élève. Balayage : `tests/engine/effort-v7.test.js`.
 
 ### clientState
 `tone: 'ok'|'info'|'warn'|'danger'`, `icon` parmi `circle-check, info, triangle-alert, shield-alert, flame, trophy,
@@ -239,6 +251,7 @@ encore vus, passent avant « Julie est en séance ».
 | `saveReadiness` | `{clientId, sleep?:1..3, energy?:1..3, pain?:{zone, score, note?}\|null, pains?:[…], sleepH?}` | bilan de forme du jour : au moins `sleep`, `energy` ou `sleepH` (le reste, pas dit, reste à demander). Les douleurs se disent zone par zone (VE-04) : chaque entrée ne change que sa zone (0 = elle n'a plus mal) ; `null` ou rien n'efface ni une douleur déjà notée aujourd'hui, ni une douleur forte d'un jour d'avant sans nouvelles (`readiness.pain` reste alors absent). Au seuil ou au-dessus : les mêmes suites que `reportPain` |
 | `nameAlert` | `{clientId, id, kind:'malaise'\|'coeur'\|'respiration'\|'signe'}` | « C'était quoi ? » après le bouton rouge (ELV-10, K1) : lequel des trois signes, ou « Je ne sais pas » (`signe`). Se corrige ; mêmes effets, seuls les mots changent |
 | `answerAlert` | `{clientId, answer:'oui'\|'non'}` | « Comment ça va depuis ton malaise ? » (VE-01) ; « non » : repos aujourd'hui, et le coach l'apprend. Le feu vert d'un médecin reste demandé |
+| `answerExam` | `{clientId, zone, answer:'oui'\|'zone'\|'non'\|'erreur'}` | « As-tu pu faire examiner ton genou ? » après une douleur forte (§6) : reprise possible ; à ménager encore (la zone rejoint le profil) ; pas encore ; note fausse. Le coach l'apprend, sauf « non » |
 | `setSick` | `{clientId, sick:boolean}` | malade aujourd'hui (repos, séance non comptée ratée) |
 | `logWeight` | `{clientId, kg, date?}` | pesée |
 | `logMeal` | `{clientId, text?, label?, kcal?, protein?, by?:'eleve'\|'ia', id?, date?}` | repas (texte seul → analyse locale, au plus 10 000 kcal : au-delà, le repas est gardé sans énergie) ; niveaux ≥ Complet : journée recalculée |
@@ -254,6 +267,7 @@ encore vus, passent avant « Julie est en séance ».
 | `submitCheckin` | `{clientId, answers:{energy, hunger, stress, sleep (1..5), win?, hard?}, week?}` | réponses au bilan de la semaine (crée le bilan s'il n'existe pas encore) |
 | `setConsent` | `{clientId, scope:'forme'\|'corps'\|'nutrition'\|'photos'\|'cycle', value, past?}` | périmètre partagé (`cycle` : `'rien'\|'phase'`) ; redonné, seulement la suite, sauf `past: 'tout'` (§6 « Ce que le coach voit ») |
 | `answerHealth` | `{clientId, answers:Record<id, boolean>}` | questionnaire santé (7 réponses) ; un « oui » → `flagged` + carte Sécurité |
+| `talkHealth` | `{clientId, by?:'coach'}` | « J'en ai parlé » (grossesse, autre raison), ou « En a parlé » par le coach : les séances reprennent (§6) |
 | `addZone` / `removeZone` | `{clientId, zone, note?}` / `{clientId, zone}` | zones à ménager |
 | `acceptInvite` | `{code}` | invitation acceptée (`invite.joinedAt`), `world.me.clientId` = cet élève |
 | `undoDecision` | `{decisionId, by?:'eleve'\|'coach'}` | « Annuler » d'un reçu (voir décisions) |
@@ -265,6 +279,7 @@ Coach
 | `undoDecision` | `{decisionId, by?}` | décision appliquée ou approuvée → `annulee`, état d'avant restauré |
 | `validateCheckin` | `{checkinId, reply?:{kind:'texte'\|'vocal', text?, blobId?, sec?}, ai?}` | bilan `valide` + message du coach dans le fil |
 | `ackHealth` | `{clientId}` | « Vu avec l'élève » sur le questionnaire santé (`health.coachAck`) |
+| `leadPlan` | `{clientId, on:boolean}` | grossesse ou accouchement récent : le coach choisit lui-même les exercices (`health.coachPlan`), ou laisse de nouveau l'app adapter (§6) |
 | `cardDone` / `cardLater` | `{cardId, how?, level?}` / `{cardId, until?}` | carte faite (`how` : `'relancer'`, `'rappel'` hors de l'app, `'vu'`, `'repondre'` ; gardé dans `log` pour une carte qui revient, §4) / repoussée à demain 4 h (fuseau du coach) |
 | `cardBack` | `{cardId}` | « Remettre » : l'état d'avant le geste. Un message parti reste dit (« Relance envoyée aujourd'hui ») ; une séance « pas eu lieu » redevient à noter |
 | `assignProgram` | `{templateId, clientIds, id?, start?:'maintenant'\|'apres_actuel'\|'AAAA-MM-JJ', name?}` | `name` (CP-17) : nom vu par ces élèves (texte court, 120 caractères au plus ; vide : celui du modèle), porté par la copie et gardé comme un réglage de l'élève quand le modèle change ; copie liée par élève (`assignedAt` = `now`, voir « Début de programme » §1), remplace le programme à partir de la prochaine séance, message `app` à l'élève ; `start` différé : voir K7 (§6). L'ancien programme passe dans `client.pastPrograms` (`{programId, from, to, schedule}`, 8 au plus : ses jours restent jugés avec son rythme, `metrics().planned` compris) |
@@ -609,8 +624,8 @@ ou aucun destinataire actif, ou pas de coach → même monde. Un message `broadc
 - `E.formOfDay(world, client, now)` → `{ lines, said }` : la forme telle qu'elle a été donnée, même à moitié (nuit, énergie, heures
   seules), une ligne par douleur, puis « Pas dit : … ». Une douleur forte d'un jour d'avant sans nouvelles (`strongPending`, comme la
   séance) passe en tête ; « Aucune douleur » seulement si l'élève l'a dit pour toutes (`pain: null`).
-- `E.modeSaid(world, client, plan)` : pourquoi la séance est adaptée, dans l'ordre où elle se décide (feu vert d'un médecin d'abord) ;
-  sans la raison quand elle n'est pas partagée.
+- `E.modeSaid(world, client, plan)` : pourquoi la séance est adaptée, dans l'ordre où elle se décide (feu vert d'un médecin, puis « en
+  parler d'abord », puis la grossesse) ; sans la raison quand elle n'est pas partagée.
 - `E.hiddenToday(world, client, jour)` : ce qui a été noté ce jour-là pendant une période restée privée : ni « noté », ni « rien noté ».
 - **Le bilan aussi (RC-04)** : une semaine dite surtout à moitié (nuits sans l'énergie, ou l'inverse) a `metrics.formHalf` (moyennes de 1 à 3 et
   jours notés) à la place de `readinessAvg` ; `E.formWords(metrics)` l'écrit partout pareil (« nuits plutôt mauvaises (5 notées), énergie
@@ -633,6 +648,41 @@ ou aucun destinataire actif, ou pas de coach → même monde. Un message `broadc
 `clearHealth({ clientId, by })` garde celui d'avant dans `health.cleared.before`. `unclearHealth({ clientId, by: "eleve"|"coach" })` : déclaré
 par erreur, ou sans avoir vu de médecin ; les séances redeviennent douces, le feu vert d'avant reprend ce qu'il couvrait, et le fil le dit.
 Si rien n'attendrait de feu vert sans lui (alerte retirée, réponses changées) : même monde.
+
+### Grossesse, accouchement récent, « autre raison » (domain/pregnancy.js, engine/care-plan.js, ELV-06)
+L'app ne donne pas d'avis médical : elle s'abstient, et renvoie vers la sage-femme ou le médecin. Deux temps, sans limite de durée :
+1. **En parler d'abord** (`talkPending(health)`, `plan.talk`) : un « oui » ou « je ne sais pas » à `grossesse` ou `autre`, ou une grossesse
+   écrite dans un message (`health.said`). Séances légères seulement (marche et mobilité, sans charge), comme pour un feu vert attendu,
+   jamais « normale quand même ». Fin : « J'en ai parlé » (`talkHealth`), ou « En a parlé » par le coach. Répondre au questionnaire
+   avec un nouveau « oui » attend de nouveau. Le coach qui a vu le questionnaire en reçoit le rappel (`talkSince`).
+2. **Ensuite, pour une grossesse** : séance prudente (une série de moins, aucune hausse), sans saut, ni plat ventre, ni abdos forcés, ni
+   effort soutenu (`pregnancyBar`), sans « max de tours » (`calmBlock` : les mêmes minutes, à son rythme). « Autre raison » : la séance du
+   programme.
+- **Le programme proposé en solo** : seulement ceux qui restent eux-mêmes (`pregnancyFit`, un exercice sur cinq remplacé au plus).
+- **Le coach** le lit comme le reste du questionnaire (file, fiche, éditeur : `CareCard`), avec ce que l'app change (`careSwaps`). Il garde
+  la main : « Je choisis ses exercices » (`leadPlan`) ; l'app ne remplace plus rien d'office, n'ajoute jamais de poids d'elle-même, et le dit
+  à l'élève. Ce geste ne lève pas l'étape 1.
+- **Les charges** : l'app n'en monte aucune, dans les deux cas (`careHold`, le même mot dans la séance et dans l'éditeur). Une charge ou un
+  « % du max » que le coach règle en le sachant (`careSince`) est suivi une fois ; réglé avant, il n'ajoute rien. Une hausse « Avec mon
+  accord » n'est ni montrée ni approuvable pendant ce temps, ni pendant l'attente d'un feu vert (`noRaise`) : gardée, elle revient ensuite.
+- **Dite dans un échange privé** (`said.priv`) : la séance s'adapte, et rien ne l'apprend au coach (`careHushed`, `pregnancyHushed`) : ni carte,
+  ni raison, ni bouton.
+- **« En douceur »** ne s'écrit qu'au-dessus d'une séance vraiment adoucie (`plan.mode === "legere"`).
+- **Ce que l'app ne choisit ni ne propose** (`guardOf`, swap.js ; `guardFor(client, plan)`) : la même règle pour les remplacements d'office,
+  « Remplacer », la réponse automatique de l'assistant (`ctx.ban`, jamais envoyé à l'IA) et « Changer l'exercice » chez le coach. Grossesse :
+  ce que ses séances écartent. Séance légère, quelle qu'en soit la raison : ni saut, ni poids, ni effort (`isCalm`) ; un poids écrit dans
+  l'échauffement laisse aussi sa place. Séance prudente : une idée de l'app n'est jamais plus dure que l'exercice à remplacer.
+
+### Après une douleur forte (engine/exam.js, ELV-08)
+« Aucune douleur » le lendemain d'un « ça a craqué » ne dit pas que tout est réglé. Dans l'ordre :
+1. sans nouvelles : « Ton genou aujourd'hui ? » (`strongPending`, `plan.ask`), séance prudente ;
+2. des nouvelles, mais pas d'examen : « As-tu pu faire examiner ton genou ? » (`examPending`, `plan.exam`), séance prudente, zone ménagée. Sans
+   réponse, ou « Pas encore », la prudence reste et rien n'est bloqué. Jamais les deux questions ensemble ; aucune si la zone est déjà
+   à ménager, ou si un feu vert est attendu ;
+3. « Oui, et je peux reprendre » : séance normale, mais la première fois que l'exercice revient, la même charge et pas une répétition de
+   plus sur cette zone (`afterStrong`). Une charge écrite par le coach depuis passe telle quelle.
+Une douleur forte baissée le même jour compte toujours (`readiness.eased`, `keepStrong`). Sans réponse, la question se tait après trois
+« aucune douleur » de suite (`PAIN_CLEARS`), sauf si une blessure était décrite, et au bout de 28 jours dans tous les cas.
 
 ### Une proposition ne survit pas à ses raisons (engine/proposals.js, C09)
 - `E.stillTrue(world, decision, now)` : encore vraie à cet instant ? Calories : poids qui bouge, perte rapide, raison santé, partage coupé,
@@ -957,7 +1007,8 @@ ressenti) depuis la dernière séance de référence (ni légère, ni de semaine
 que la ligne seule ne dit pas ; sans lui, `nextTarget` ne regarde que la ligne. Une hausse est retenue par la douleur, une
 séance prudente ou une semaine allégée (`hold`), ou par l'accord du coach (`hold` + `ask`, `historyHold` : la même règle
 pour la séance et la fiche). Retenue ce jour-là, elle l'est aussi sans charge : ni secondes de gainage, ni répétitions en
-plus ; l'accord du coach, lui, ne porte que sur les charges. `Target.say` : la raison se dit même en Essentiel.
+plus ; l'accord du coach, lui, ne porte que sur les charges. `Target.say` : la raison se dit même en Essentiel. Dans un bloc
+« Chaque minute », une tenue ne dépasse jamais 45 s (sauf durée écrite par le coach) : il faut le temps de souffler.
 
 - **« % du max »** (`max.js`, `pctTarget`) : pourcentage × max, au cran de l'exercice. Max noté par le coach
   (`client.maxes`, `setMax`) ou estimé d'après les séries des six derniers mois (Epley, réserve comprise, 12 répétitions

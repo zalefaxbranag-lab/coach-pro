@@ -163,17 +163,18 @@ test("EN-09 fin de l'accueil : une phrase de décision, cohérente avec les règ
     assert.match(d?.text || "", /feu vert d'un médecin/);
     assert.match(d?.text || "", /marche et mobilité, sans charge/);
   }
-  // « Autre raison » (Q7) : le questionnaire dit d'en parler « avant de commencer » ; la décision dit pareil.
+  // « Autre raison » (Q7) : en parler d'abord, et des séances douces d'ici là (ELV-06) ; la décision dit pareil que le questionnaire.
   const q7 = startDecision(form({ autre: UNSURE, os_articulations: UNSURE }), "Léa");
   assert.equal(q7?.kind, "avant");
-  assert.equal(q7?.text, "Avant ta première séance, parles-en à un professionnel de santé, et dis-le à Léa. Ensuite, commence en douceur.");
-  assert.ok(healthAdvice(form({ autre: UNSURE }), null).lines.some(l => /avant de commencer/.test(l)), "la règle détaillée dit « avant de commencer »");
-  assert.equal(startDecision(form({ grossesse: true }), "ton coach")?.text, "Avant ta première séance, parles-en à ta sage-femme ou à ton médecin, et dis-le à ton coach. Ensuite, commence en douceur.");
-  // Os, articulations ou tension seulement : la première séance se fait, en douceur.
+  assert.equal(q7?.text, "Avant ta première vraie séance, parles-en à un professionnel de santé, et dis-le à Léa. D'ici là, tes séances restent douces\u00a0: marche et mobilité, sans charge.");
+  assert.ok(healthAdvice(form({ autre: UNSURE }), null).lines.some(l => /avant les vraies séances\. D'ici là, tes séances restent douces/.test(l)), "la règle détaillée dit pareil");
+  assert.equal(startDecision(form({ grossesse: true }), "ton coach")?.text, "Avant ta première vraie séance, parles-en à ta sage-femme ou à ton médecin, et dis-le à ton coach. D'ici là, tes séances restent douces\u00a0: marche et mobilité, sans charge.");
+  // Os, articulations ou tension seulement : la première séance se fait ; rien n'y est adouci, l'app ne dit pas « en douceur » (ELV-06).
   const soft = startDecision(form({ os_articulations: true }), "Léa");
   assert.equal(soft?.kind, "douceur");
-  assert.match(soft?.text || "", /^Tu peux faire ta première séance, en douceur\./);
-  assert.ok(!healthAdvice(form({ os_articulations: true, coeur_tension: UNSURE }), null).lines.some(l => /avant de commencer/.test(l)), "rien qui dise d'attendre");
+  assert.match(soft?.text || "", /^Tu peux faire ta première séance, à ton rythme\./);
+  assert.doesNotMatch(soft?.text || "", /douceur/);
+  assert.ok(!healthAdvice(form({ os_articulations: true, coeur_tension: UNSURE }), null).lines.some(l => /avant les vraies séances|séances restent douces/.test(l)), "rien qui dise d'attendre");
   for (const d of [q7, soft]) assert.doesNotMatch(d?.text || "", /quand tu veux/);
 });
 

@@ -70,13 +70,16 @@
 /** Santé. unsure : questions répondues « je ne sais pas » (enregistrées « oui », par prudence). cleared : feu vert d'un
  *   médecin, déclaré par l'élève ou noté par le coach, pour les questions du feu vert à « oui » à ce moment-là (`ids`) ;
  *   un nouveau « oui » le redemande. Sans feu vert attendu, séances douces (`needsClearance`, domain/health.js).
- * talked : « J'en ai parlé » (grossesse, autre raison : en parler avant de commencer, EN-09), daté, questions couvertes.
+ * talked : « J'en ai parlé » (grossesse, autre raison : en parler d'abord, EN-09), dit par l'élève ou noté par le coach,
+ *   daté, questions couvertes ; d'ici là, séances douces. coachPlan : depuis quand le coach choisit lui-même les exercices
+ *   d'une grossesse (l'app n'en remplace plus d'office, engine/session.js, ELV-06). careAt : depuis quand une grossesse, ou « je ne
+ *   sais pas où », est au questionnaire (une charge que le coach règle ensuite est la sienne, `careSince`, engine/care.js).
  *   whereUnsure : « je ne sais pas où » sous les os et articulations (séance prudente tant qu'aucune zone n'est choisie,
  *   `jointWhere`). Le feu vert garde sa date : il couvre les signes graves signalés avant lui (`clearanceWait`).
  * said : grossesse ou accouchement récent dit ailleurs qu'au questionnaire (message, bilan, assistant) : la même prudence
- *   sur les calories, jusqu'à la réponse au questionnaire ou « Ce n'est pas ça ». priv : dit dans un échange privé (le
+ *   sur les calories et les séances, jusqu'à la réponse au questionnaire ou « Ce n'est pas ça ». priv : dit dans un échange privé (le
  *   coach n'en sait rien) (engine/care.js).
- * @typedef {{ answers:Record<string,boolean>, date:string, flagged:boolean, coachAck?:number, unsure?:string[],
+ * @typedef {{ answers:Record<string,boolean>, date:string, flagged:boolean, coachAck?:number, coachPlan?:number, careAt?:number, unsure?:string[],
  *   said?:{ at:number, priv?:boolean },
  *   cleared?:{ at:number, by:'eleve'|'coach', ids:string[], before?:{ at:number, by:'eleve'|'coach', ids:string[] } }, talked?:{ at:number, ids:string[] }, whereUnsure?:boolean,
  *   zones:{zone:string, since:string, note?:string}[] }} Health */
@@ -159,10 +162,11 @@
  *   rounds?:number, minutes?:number, restSec?:number, items:Item[], text?:string, sourceText?:string }} Block */
 /** @typedef {{ id:string, exerciseId?:string, name:string, sets?:number, reps?:[number,number], sec?:number, m?:number,
  *   kg?:number, pct?:number, rir?:number, rpe?:number, tempo?:string, restSec?:number, note?:string,
- *   alternatives?:string[], sourceText?:string, videoUrl?:string, kgAt?:number, secAt?:number }} Item
+ *   alternatives?:string[], sourceText?:string, videoUrl?:string, kgAt?:number, secAt?:number, pctAt?:number }} Item
  * videoUrl : lien vers la démo du coach (https://, 300 caractères au plus).
  * kgAt, secAt (copie d'un élève) : quand le coach a choisi à la main cette charge, cette durée pour l'élève ; elle est la
- * cible de sa prochaine séance, même avec un historique (engine/progression.js, `coachSetting`). */
+ * cible de sa prochaine séance, même avec un historique (engine/progression.js, `coachSetting`). pctAt : pareil pour un « % du max »,
+ * qui se suit de toute façon ; sa date ne sert qu'à une grossesse (`careHold`). */
 
 /** Journal d'un élève, un document par jour (la journée commence à 4 h, fuseau de l'élève) */
 /** `late` (pesée, repas, forme, séance) : noté après coup, à cet instant (engine/hier.js) ; son heure n'est pas connue, on
@@ -189,7 +193,8 @@
  *   logId?:string, source?:'texte'|'bouton', msgId?:string, withdrawnAt?:number, namedAt?:number }} Alert */
 /** @typedef {{ at:number, sleepH?:number, sleep?:1|2|3, energy?:1|2|3,
  *   pain?:{zone:string, score:number, note?:string, seuil?:number}|null, pains?:{zone:string, score:number, note?:string, seuil?:number}[], noPain?:string[],
- *   afterSick?:'oui'|'unpeu', afterSickAt?:number, afterAlert?:'oui'|'non', afterAlertAt?:number, afterAlertId?:string, late?:number }} Readiness
+ *   afterSick?:'oui'|'unpeu', afterSickAt?:number, afterAlert?:'oui'|'non', afterAlertAt?:number, afterAlertId?:string, late?:number,
+ *   eased?:{zone:string, score:number, note?:string, seuil?:number}[], exams?:{zone:string, answer:'oui'|'zone'|'non'|'erreur', at:number}[] }} Readiness
  * pain : la plus forte douleur du jour ; null : « aucune douleur » ; absent : rien de dit (« Tu vas mieux ? » seul, ou une
  *   nuit notée alors qu'une douleur forte d'un jour d'avant attend toujours des nouvelles, VE-01).
  * pains : toutes les douleurs du jour, une par zone, la plus forte d'abord ; seulement s'il y en a au moins deux (VE-04).
@@ -200,7 +205,9 @@
  * late : noté après coup, à cet instant (engine/hier.js).
  * afterSick : réponse à « Tu vas mieux ? » le lendemain d'un jour malade (« un peu » : séance légère ce jour-là).
  * afterAlert : réponse à « Comment ça va depuis ? » après un signe grave d'un jour d'avant (« non » : repos ce jour-là, et la
- *   carte Sécurité du coach revient) ; afterAlertAt, afterAlertId : quand, et de quelle alerte. */
+ *   carte Sécurité du coach revient) ; afterAlertAt, afterAlertId : quand, et de quelle alerte.
+ * eased : douleurs fortes de ce jour, baissées ou retirées le même jour ; exams : réponses à « As-tu pu faire examiner ton
+ *   genou ? », une par zone (engine/exam.js). */
 /** @typedef {{ id:string, sessionId:string, name:string, mode:'normale'|'prudente'|'legere',
  *   status:'en_cours'|'faite'|'abandonnee', startedAt:number, endedAt?:number, sets:SetLog[], rpe?:number,
  *   note?:string, by:'eleve'|'coach', subs:{itemId:string, from:string, to:string, why:string}[],

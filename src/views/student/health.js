@@ -17,6 +17,7 @@ import { cleanText } from "../../lib/format.js";
 import { HealthQuestions, HealthAdvice, allAnswered, zonesAsked } from "./health-questions.js";
 import { coachReceives } from "./coach-reach.js";
 import { ClearanceNotice, ClearanceStatus, TalkNotice, uncovered, waitOf } from "./clearance.js";
+import { talkedDone } from "./talk-words.js";
 import { NB } from "./settings-words.js";
 import { HealthSaid } from "./health-said.js";
 
@@ -116,14 +117,14 @@ export function HealthView({ base }) {
           </div>
           ${filled
             ? (h.flagged
-              ? html`<${HealthAdvice} form=${uncovered(form, me)} coach=${coach ? name : null} zones=${shownZones} title="Tes réponses" />`
+              ? html`<${HealthAdvice} form=${uncovered(form, me)} coach=${coach ? name : null} zones=${shownZones} title="Tes réponses" done=${talkedDone(me)} />`
               // Un signe grave signalé depuis : « Rien à signaler » ne vaut plus que pour le questionnaire (ELV-07).
               : waitOf(w, me) ? html`<${Notice} tone="neutral">Questionnaire${NB}: tu as répondu «${NB}Non${NB}» partout. Depuis, tu as signalé un signe grave.<//>`
               : html`<${Notice} tone="ok">${HEALTH_OK}<//>`)
             : html`<${Notice} tone="neutral">Quelques secondes, pour commencer en confiance. Ce n'est pas un avis médical.<//>`}
           ${filled && html`<${ClearanceNotice} me=${me} coach=${coach ? name : null} compact=${true} />`}
           ${filled && html`<${ClearanceStatus} me=${me} coach=${coach ? name : null} tz=${tz} />`}
-          ${filled && html`<${TalkNotice} me=${me} coach=${coach ? name : null} />`}
+          <${TalkNotice} me=${me} coach=${coach ? name : null} />
           ${filled && h.flagged && coach && html`<p class=${`sc-ack${h.coachAck ? " ok" : ""}`}>
             <${Icon} name=${h.coachAck ? "badge-check" : "clock"} />
             <span>${h.coachAck ? E.endDot(`${name} a vu tes réponses le ${fmtDM(dayKey(h.coachAck, tz))}`) : `${name} ne les a pas encore vues.`}</span>
@@ -150,7 +151,7 @@ export function HealthView({ base }) {
           : where === "nsp"
           ? html`<div class="card pad sc-zones-empty">
               <div class="sc-fact-t">Os ou articulation, sans savoir où</div>
-              <div class="sc-fact-s">Tes séances restent prudentes, sans ajouter de poids ni exercice exigeant. Dès que tu sais où, ajoute la zone${NB}: seuls les exercices qui la sollicitent seront alors remplacés.</div>
+              <div class="sc-fact-s">Tes séances restent prudentes, sans exercice exigeant, et l'app n'ajoute pas de poids. Dès que tu sais où, ajoute la zone${NB}: seuls les exercices qui la sollicitent seront alors remplacés.</div>
             </div>`
           : html`<div class="card pad sc-zones-empty">
               <div class="sc-fact-t">Aucune zone à ménager</div>

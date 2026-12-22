@@ -24,6 +24,7 @@ import { coachReceives, notReceivedLine, awareLine, alertLine } from "./coach-re
 import { mistakeAgain } from "./emergency-mistake.js";
 import { SessionSaid, sessionSaid } from "./health-said.js";
 import { WhichSign } from "./which-sign.js";
+import { planOn, shortWords } from "./first-offer.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -214,8 +215,9 @@ export function Congrats({ base, mode, me, w, logId, date }) {
   const next = ag && ag.next;
   // Essentiel : ce que la prochaine séance travaille et sa durée, sous son nom (ED-26).
   const program = E.programFor(w, me.id);
+  const nextPlan = next && ag ? planOn(w, me, { date: next.date, sessionId: next.sessionId, express: ag.days.some(d => d.date === next.date && d.express) }, now) : null;
   const nextAbout = next && (me.level || "essentiel") === "essentiel" && program && Array.isArray(program.sessions)
-    ? sessionAbout(program.sessions.find(x => x && x.id === next.sessionId)) : "";
+    ? shortWords(nextPlan) || sessionAbout(program.sessions.find(x => x && x.id === next.sessionId), (nextPlan && nextPlan.minutes) || E.usualMinutes(w, me.id, next.sessionId, now)) : "";
   const mins = log ? E.activeMinutes(log) : null;
   // Les séries de travail, l'échauffement à part : « 6 séries + échauffement », comme la fin de séance (NE-06).
   const did = log ? E.setsWords(E.logSetCounts(w, me.id, log), E.warmWord(log)) : "";

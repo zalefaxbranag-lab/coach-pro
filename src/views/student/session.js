@@ -19,9 +19,11 @@ import { plainOf } from "../../domain/beginner.js";
 import { Button, Card, Badge, Notice, Empty, TopBar, Status } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useConfirm } from "../../ui/screen.js";
-import { targetText, prescText, kitWords, focusOf, noSessionYet, sessionEyebrow, exerciseCount, lightWords, lightSpared, formLeft } from "./session-plan.js";
+import { targetText, prescText, progFor, kitWords, focusOf, noSessionYet, sessionEyebrow, exerciseCount, lightWords, lightSpared, formLeft } from "./session-plan.js";
 import { Sheet } from "../../ui/sheet.js";
 import { StrongAsk, askPending } from "./today-follow.js";
+import { ExamNotice } from "./exam-ask.js";
+import { leadLine } from "./talk-words.js";
 import { Running } from "./session-run.js";
 import { HowToSheet, WordsSheet, KitSheet } from "./session-sheets.js";
 import { Congrats, DoneToday, StoppedToday } from "./session-end.js";
@@ -216,10 +218,11 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
     && noSessionYet(days, true) ? program.notes.trim() : "";
   const video = (/** @type {import("../../engine/session.js").PlanItem} */ it) => (it.sub ? "" : videoUrlOf(progItem(it.itemId)?.videoUrl));
   const readinessDone = E.formDone(plan.readiness);
-  // Feu vert médical attendu : la séance reste douce, sans « séance normale quand même » (ED-01). Une douleur au seuil du
+  // Feu vert médical attendu, ou « en parler d'abord » (ELV-06) : la séance reste douce, sans « séance normale quand même » (ED-01). Une douleur au seuil du
   // coach ou au-dessus (ou sans nouvelles) non plus : la douleur passe avant (VE-05).
-  const canOverride = plan.mode === "legere" && !override && !plan.clearance && !plan.firm;
-  const spared = E.zonesTon((plan.ask || []).filter(p => p.zone !== "tete"));
+  const canOverride = plan.mode === "legere" && !override && !plan.clearance && !plan.talk && !plan.firm;
+  const spared = E.zonesTon([...(plan.ask || []), ...(plan.exam || [])].filter(p => p.zone !== "tete"));
+  const led = leadLine(me, coach && mode === "demo" ? coach.firstName : null, plan.mode);
   /** @param {string} itemId */
   const progItem = itemId => (program ? findItem(program, itemId)?.item || null : null);
   return html`<div class="sa-run">
@@ -239,16 +242,18 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
           </div>
         <//>
         <div class="stack mt16" style="--gap:10px">
-          ${plan.mode !== "normale" && html`<div class="sa-mode">${modeBadge(plan.mode, plan.modeBy)}<span class="small">${plan.clearance ? `${lightWords(plan)}, sans charge${lightSpared(plan).tail}.` : plan.modeWhy}</span></div>`}
+          ${plan.mode !== "normale" && html`<div class="sa-mode">${modeBadge(plan.mode, plan.modeBy)}<span class="small">${plan.clearance || (plan.talk && plan.mode === "legere") ? `${lightWords(plan)}, sans charge${lightSpared(plan).tail}.` : plan.modeWhy}</span></div>`}
           ${plan.mode === "normale" && readinessDone && html`<div class="sa-mode ok"><${Status} tone="ok" label="Séance normale" /><span class="small">${plan.modeWhy}</span></div>`}
           ${canOverride && html`<${Button} kind="secondary" size="s" icon="zap" onClick=${() => setOverride("normale")}>Faire la séance normale quand même<//>`}
           ${plan.clearance && html`<${ClearanceNotice} me=${me} coach=${coach && mode === "demo" ? coach.firstName : null} compact=${true} />`}
           ${plan.talk && html`<${TalkNotice} me=${me} coach=${coach && mode === "demo" ? coach.firstName : null} compact=${true} />`}
+          <${ExamNotice} me=${me} plan=${plan} />
+          ${led && html`<${Notice} tone="info" icon="heart" title=${`${coach ? coach.firstName : "Ton coach"} choisit tes exercices`}>${led}<//>`}
           ${override && plan.mode === "normale" && html`<${Notice} tone="info" title="Séance normale, comme tu l'as choisi">Écoute tes sensations : tu peux alléger à tout moment.<//>`}
           ${!readinessDone && !plan.sick && html`<${Notice} tone="info" icon="activity" title="Ta forme du jour adapte la séance"
               action=${html`<${Button} kind="soft" size="s" icon="activity" onClick=${() => nav.go(`${base}/forme`)}>Remplir ma forme (20 s)<//>`}>
             ${`${cap(formLeft(plan.readiness).what)} : ${formLeft(plan.readiness).touches}.`}<//>`}
-          ${plan.discovery && !chosen && plan.sessionId && html`<${Notice} tone="info" icon="sparkles" title="Version découverte : 20 min"
+          ${plan.discovery && !chosen && plan.sessionId && html`<${Notice} tone="info" icon="sparkles" title=${`Version découverte : ${plan.minutes || 20} min`}
               action=${html`<${Button} kind="soft" size="s" icon="play" onClick=${() => nav.go(`${base}/seance/${encodeURIComponent(/** @type {string} */ (plan.sessionId))}`, { replace: true })}>Faire la séance entière<//>`}>
             L'échauffement, puis ${plural(plan.items.filter(it => it.blockType !== "mobilite").length, "exercice")} de deux séries : de quoi apprendre les mouvements sans te presser. La séance entière viendra la fois suivante.<//>`}
           ${plan.deload && html`<${Notice} tone="info" icon="waves" title="Semaine allégée">Charges et volume un peu plus bas cette semaine : c'est voulu.<//>`}
@@ -297,7 +302,7 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
     ${sheet?.kind === "words" && html`<${WordsSheet} onClose=${() => setSheet(null)} />`}
     ${sheet?.kind === "kit" && html`<${KitSheet} onClose=${() => setSheet(null)} me=${me} />`}
     ${sheet?.kind === "ask" && asking && html`<${Sheet} open=${true} onClose=${() => setSheet(null)} title="Avant de commencer"
-        footer=${html`<${Button} kind="secondary" block icon="play" class="sa-wrapbtn" onClick=${() => { setSheet(null); start(true); }}>${plan.clearance ? "Commencer en douceur" : spared ? `Commencer en ménageant ${spared}` : "Commencer en douceur"}<//>`}>
+        footer=${html`<${Button} kind="secondary" block icon="play" class="sa-wrapbtn" onClick=${() => { setSheet(null); start(true); }}>${plan.clearance || plan.talk ? "Commencer en douceur" : spared ? `Commencer en ménageant ${spared}` : plan.mode === "normale" ? "Commencer la séance" : "Commencer en douceur"}<//>`}>
       <${StrongAsk} me=${me} w=${w} plan=${plan} />
     <//>`}
   </div>`;
@@ -316,7 +321,7 @@ export function PreBlock({ block, level, progItem, cues, onHowTo }) {
   }
   const words = level === "essentiel";
   // En-tête selon le niveau de l'élève : « Circuit · 3 tours », « Chaque minute · 10 min » (« EMOM 10 min » en Expert).
-  const head = block.type === "series" ? "" : describeBlock(/** @type {any} */ ({ ...block, items: block.items.map(i => progItem(i.itemId) || {}) }), level);
+  const head = block.type === "series" ? "" : describeBlock(/** @type {any} */ ({ ...block, items: block.items.map(i => progFor(i, progItem(i.itemId)) || {}) }), level);
   return html`<div class="list sa-pre-block">
     ${head && html`<div class="sa-pre-head"><${Icon} name=${block.type === "mobilite" ? "person-standing" : block.type === "intervalles" ? "timer" : "layers"} size=${16} />${head}</div>`}
     ${block.items.map(it => {

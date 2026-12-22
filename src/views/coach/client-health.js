@@ -3,21 +3,22 @@
    Jamais envoyé à l'IA. Feu vert (ED-01, NE-01) : après un « oui » à l'avis du médecin, à la poitrine ou au malaise, ou
    après un signe grave signalé (séance, forme du jour, fil), les séances de l'élève restent douces jusqu'au feu vert
    d'un médecin, déclaré par l'élève ou noté ici par le coach : la règle du moteur (`clearanceWait`), la même que l'élève.
-   Os ou articulation (NC-02) : ce que ses séances font vraiment selon « Où ? ». En parler avant (EN-09) : le rappel de
-   l'élève, jusqu'à « J'en ai parlé ». */
+   Os ou articulation (NC-02) : ce que ses séances font vraiment selon « Où ? ». En parler d'abord, grossesse (EN-09, ELV-06) :
+   ses séances douces, puis adaptées, et qui choisit ses exercices (client-care.js). */
 import { html, useMemo } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtShort, fmtLong, fmtDM, dayKey, addDays } from "../../lib/dates.js";
 import { cap } from "../../lib/format.js";
-import { ackHealth, clearHealth, unclearHealth, daysOf, coachPainDays, todayOf, tzOf, painListOf, painOn, painsNow, isSignal, rulesOf, clearanceWait, physicalAlertsOf, alertWhat, stoppedToday, deNom, studentAway, queNom } from "../../engine/index.js";
-import { HEALTH_QUESTIONS, HEALTH_SHORT, clearanceIds, jointWhere, talkPending, JOINT_ID } from "../../domain/health.js";
+import { ackHealth, clearHealth, unclearHealth, daysOf, coachPainDays, todayOf, tzOf, painListOf, painOn, painsNow, isSignal, rulesOf, clearanceWait, physicalAlertsOf, alertWhat, stoppedToday, deNom, studentAway, queNom, careSessions } from "../../engine/index.js";
+import { HEALTH_QUESTIONS, clearanceIds, jointWhere, talkPending, JOINT_ID } from "../../domain/health.js";
 import { zoneLabel } from "../../domain/zones.js";
 import { Button, Notice, Check, Status } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useConfirm, useToast } from "../../ui/screen.js";
 import { NotShared } from "./client-today.js";
 import { willRead } from "./away.js";
+import { CareCard, backSaid } from "./client-care.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -86,13 +87,13 @@ export function HealthSection({ w, client, now }) {
   const clear = async () => {
     const soon = stoppedToday(store.get(), client, Date.now()) ? " dès demain" : "";
     const ok = await confirm({ title: `Feu vert médical ${deNom(first)} reçu\u00a0?`,
-      text: `Ses séances redeviennent normales${soon}. ${willRead(w, client, `${cap(first)} le voit dans son fil.`, first)}`, confirmLabel: "Feu vert reçu", cancelLabel: "Pas encore" });
+      text: `${backSaid(client, { soon })}. ${willRead(w, client, `${cap(first)} le voit dans son fil.`, first)}`, confirmLabel: "Feu vert reçu", cancelLabel: "Pas encore" });
     if (!ok) return;
     const t = Date.now();
     const token = store.update(`Feu vert médical ${deNom(first)}`, x => clearHealth(x, { clientId: client.id, by: "coach" }, t));
     if (!token) return;
     haptic("success");
-    toast(`Feu vert noté\u00a0: séances normales${soon} pour ${first}.`, { tone: "ok", undo: () => store.revert(token) });
+    toast(`Feu vert noté\u00a0: ${backSaid(client, { soon }).replace(/^S/, "s")}.`, { tone: "ok", undo: () => store.revert(token) });
   };
   /** Feu vert noté ou déclaré par erreur : il se reprend, d'ici aussi (ELV-07). */
   const unclear = async () => {
@@ -109,9 +110,9 @@ export function HealthSection({ w, client, now }) {
   // Os ou articulation : ce que ses séances font vraiment, selon « Où ? » (NC-02).
   const where = jointWhere(h);
   const jointNote = where === "nsp"
-    ? `Ne sait pas où : séances prudentes (une série de moins, sans ajouter de poids ni exercice exigeant) jusqu'à ce ${queNom(first)} choisisse une zone.`
+    ? `Ne sait pas où : séances prudentes (une série de moins, sans exercice exigeant, aucun poids ajouté par l'app) jusqu'à ce ${queNom(first)} choisisse une zone.`
     : where === "sans-zone" ? `Aucune zone choisie : ses séances ne changent pas pour ça. ${first} peut choisir la zone dans Moi › Santé.` : "";
-  // En parler avant (grossesse, autre raison) : le rappel que voit l'élève, jusqu'à « J'en ai parlé » (EN-09).
+  // En parler d'abord (grossesse, autre raison) : fait, et quand (EN-09) ; tant que ça attend, la carte le dit (`CareCard`).
   const talk = talkPending(h);
   const talked = !talk.length && h.talked && typeof h.talked.at === "number" ? h.talked : null;
   const zones = Array.isArray(h.zones) ? h.zones : [];
@@ -127,8 +128,9 @@ export function HealthSection({ w, client, now }) {
           ${waitText}
         <//>`}
       ${cleared && clearanceIds(h).length === 0 && html`<${Notice} tone="ok" icon="badge-check" title=${clearedTitle} action=${unclearBtn}>
-          ${sign} Ses séances sont redevenues normales.
+          ${sign} ${backSaid(client, { done: true })}.
         <//>`}
+      <${CareCard} w=${w} client=${client} now=${now} />
       ${!h.date ? away
           ? html`<${Notice} icon="smartphone" title="Sur son téléphone, pas ici">
               ${cap(first)} répond au questionnaire en arrivant dans l'app. Ses réponses, ses zones à ménager et ses douleurs restent sur son téléphone : en démo, rien n'en arrive ici. Demande-les à ${first}.
@@ -138,14 +140,13 @@ export function HealthSection({ w, client, now }) {
           ${wait ? null
             : cleared
               ? html`<${Notice} tone="ok" icon="badge-check" title=${clearedTitle} action=${unclearBtn}>
-                  ${answered}${sign ? ` ${sign}` : ""} Ses séances sont redevenues normales.
+                  ${answered}${sign ? ` ${sign}` : ""} ${backSaid(client, { done: true })}.
                 <//>`
               : html`<${Notice} tone="warn" title="À prendre en compte dans son programme">
-                  ${answered} Ses séances ne sont pas bloquées : son app lui a donné un conseil pour ${each}. Adapte son programme si besoin.
+                  ${answered} ${careSessions(client) ? "Son" : "Ses séances ne sont pas bloquées : son"} app lui a donné un conseil pour ${each}. Adapte son programme si besoin.
                 <//>`}
           <ul class="ca-yes">${yes.map(q => html`<li key=${q.id}><${Icon} name="circle-dot" /><span>« ${q.text} »${unsure.has(q.id) ? html` <b class="ca-nsp">Ne sait pas</b>` : null}${q.id === JOINT_ID && jointNote ? html`<span class="ca-yes-note">${jointNote}</span>` : null}</span></li>`)}</ul>
-          ${talk.length > 0 && html`<p class="small">${`À voir avec un professionnel de santé (${talk.map(id => HEALTH_SHORT[id]).join(", ")}) : son app le lui rappelle jusqu'à ce ${queNom(first)} dise en avoir parlé.`}</p>`}
-          ${talked && html`<${Status} tone="ok" icon="circle-check" label=${`${first} dit en avoir parlé à un professionnel de santé le ${fmtLong(dayKey(talked.at, tzOf(client)))}`} />`}
+          ${talked && html`<${Status} tone="ok" icon="circle-check" label=${`${first} en a parlé à un professionnel de santé : noté le ${fmtLong(dayKey(talked.at, tzOf(client)))}`} />`}
           ${h.coachAck
             ? html`<${Status} tone="ok" icon="circle-check" label=${`Réponses vues avec ${first} le ${fmtLong(dayKey(h.coachAck, tzOf(client)))}`} />`
             : html`<label class="ca-check"><${Check} checked=${false} onChange=${(/** @type {boolean} */ v) => { if (v) ack(); }} label=${`Réponses vues avec ${first}`} />

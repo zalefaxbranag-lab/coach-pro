@@ -5,8 +5,8 @@
  * d'un élève Essentiel (CB-13) en sort telle quelle : durée et exercices viennent du moteur, jamais d'un chiffre écrit
  * à la main. Pur : rien n'est écrit dans le monde.
  */
-import { sessionMinutes } from "../domain/program.js";
 import { todayPlan } from "./session.js";
+import { usualMinutes } from "./care-plan.js";
 import { clientOf, daysOf, programFor, rulesOf, awaitingInvite, sessionOf, isNum } from "./util.js";
 
 /** @typedef {import("../lib/types.js").World} World */
@@ -15,7 +15,7 @@ import { clientOf, daysOf, programFor, rulesOf, awaitingInvite, sessionOf, isNum
  * @typedef {{ sessionId:string, name:string, minutes:number|null, fullMinutes:number|null, exercises:number,
  *   discovery:boolean, express:boolean }} FirstSession
  * minutes : durée annoncée de cette première séance (version courte comprise) ; fullMinutes : durée de la séance
- * entière, comme l'affiche le programme ; exercises : exercices principaux d'une version courte (l'échauffement en
+ * entière, un jour ordinaire ; exercises : exercices principaux d'une version courte (l'échauffement en
  * plus), sinon tous les exercices.
  */
 
@@ -38,7 +38,7 @@ export function firstSessionPreview(world, clientId, now) {
   if (!plan.sessionId) return null;
   const session = sessionOf(program, plan.sessionId);
   const short = !!plan.express;
-  const full = session ? sessionMinutes(session) : 0;
+  const full = usualMinutes(world, c.id, plan.sessionId, now); // telle qu'elle se fera, avec son matériel (ELV-01)
   return {
     sessionId: plan.sessionId,
     name: plan.name || (session && session.name) || "Séance",

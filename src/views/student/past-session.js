@@ -58,7 +58,7 @@ export function LateSheet({ me, w, now, date, logId, sessionId, onClose, onDone 
   const [rpe, setRpe] = useState(/** @type {number|null} */ (null));
   const asked = { clientId: me.id, date, ...(sid ? { sessionId: sid } : {}), ...(logId ? { logId } : {}) };
   const soft = useMemo(() => (can.ok ? E.pastPlan(w, asked, at0) : null), [w, sid, date, logId]);
-  const light = !!soft && soft.plan.mode === "legere" && !soft.plan.clearance && !soft.resumed;
+  const light = !!soft && soft.plan.mode === "legere" && !soft.plan.clearance && !soft.plan.talk && !soft.resumed;
   const pp = useMemo(() => (light && full ? E.pastPlan(w, { ...asked, mode: "normale" }, at0) : soft), [soft, full]);
   const title = `Séance ${ofPast(date, today)}`;
   if (!can.ok || !pp) {

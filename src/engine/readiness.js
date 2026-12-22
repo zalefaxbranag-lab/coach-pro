@@ -12,7 +12,7 @@
  * jamais « la séance normale quand même » (`firm`). Le cycle ne change jamais le mode tout seul.
  */
 import { zoneLabel } from "../domain/zones.js";
-import { getExercise } from "../domain/exercises.js";
+import { getExercise, onKnees } from "../domain/exercises.js";
 import { cap, joinFr } from "../lib/format.js";
 import { normRules, isNum, dn, kn, dayWord } from "./util.js";
 
@@ -20,7 +20,7 @@ import { normRules, isNum, dn, kn, dayWord } from "./util.js";
 /** @typedef {import("../lib/types.js").CoachRules} CoachRules */
 /** @typedef {'normale'|'prudente'|'legere'|'repos'} Mode */
 /** `seuil` : celui qui valait quand elle a été notée, si le coach l'a changé depuis (`limitOf`). @typedef {{ zone:string, score:number, note?:string, seuil?:number }} Pain */
-/** Douleur forte d'un jour d'avant (`date`), sans nouvelles aujourd'hui. @typedef {Pain & { date:string }} Asked */
+/** Douleur forte d'un jour d'avant (`date`), sans nouvelles aujourd'hui ; `exam` : des nouvelles, mais pas encore examinée (exam.js). @typedef {Pain & { date:string, exam?:boolean }} Asked */
 /**
  * pain : la plus forte douleur du jour ; firm : jamais « la séance normale quand même » ; byPain : le mode vient d'une
  * douleur (texte refait pour une séance courte, `prudentText`).
@@ -233,7 +233,8 @@ export const AVERAGE_FORM = "Forme moyenne : séance normale. Arrête chaque sé
 /**
  * Séance prudente pour une ou plusieurs douleurs, en disant ce qui est vraiment fait (EN-04). `kept` : une séance courte
  * (express, version découverte) garde ses séries, déjà 2 au plus : leur nombre s'il est le même pour chaque exercice, sinon
- * 0 ; absent : une séance complète, une série de moins. `ask` : douleurs fortes d'un jour d'avant, sans nouvelles ; `small` :
+ * 0 ; absent : une séance complète, une série de moins. `ask` : douleurs fortes d'un jour d'avant, sans nouvelles ou pas encore
+ * examinées (`exam`) ; `small` :
  * gênes sous le seuil, sollicitées aussi : elles se disent (VE-04), sans exercice remplacé.
  * @param {readonly Pain[]} list @param {readonly Asked[]} ask @param {string} today @param {number} [kept] @param {readonly Pain[]} [small]
  */
@@ -243,16 +244,22 @@ export function prudentText(list, ask, today, kept, small = []) {
   const swap = zones.length ? `, et les exercices qui sollicitent ${zonesOu(zones)} sont remplacés` : kept === undefined ? ", sans ajouter de poids" : "";
   const head = list.some(p => p.zone === "tete") ? " Si ta tête te fait plus mal, arrête-toi." : ask.some(p => p.zone === "tete") ? " Si ta tête te fait mal, arrête-toi." : "";
   const mild = small.length ? ` ${small.length > 1 ? "Gênes légères" : "Gêne légère"} ${painsAu(small)} : pas de poids en plus.` : "";
-  const also = ask.length ? ` Et ${zonesTon(ask)}, comment ça va depuis ${dayWord(ask[0].date, today)} ?` : "";
+  const wait = ask.filter(p => !p.exam), seen = ask.filter(p => p.exam);
+  const also = (wait.length ? ` Et ${zonesTon(wait)}, comment ça va depuis ${dayWord(wait[0].date, today)} ?` : "")
+    + (seen.length ? ` On ménage aussi ${zonesTon(seen)}, en attendant ${EXAM_WAIT}.` : "");
   if (list.length) return `${painsHead(list)} : séance prudente. ${cap(sets)}${swap}.${head}${mild}${also}`;
-  return `${askedText(ask, today)} : en attendant de tes nouvelles, séance prudente, ${sets}${swap}.${head}${mild}`;
+  return `${askedText(ask, today)} : en attendant ${askWait(ask)}, séance prudente, ${sets}${swap}.${head}${mild}`;
 }
+/** Ce qu'attend une douleur forte dont la personne a donné des nouvelles : `examPending` (exam.js). */
+const EXAM_WAIT = "l'avis d'un professionnel de santé";
+/** « de tes nouvelles », « l'avis d'un professionnel de santé », ou les deux. @param {readonly Asked[]} ask */
+const askWait = ask => [ask.some(p => !p.exam) ? "de tes nouvelles" : "", ask.some(p => p.exam) ? EXAM_WAIT : ""].filter(Boolean).join(" et ");
 /** Les gênes sous le seuil sur une zone que la séance sollicite. @param {readonly Pain[]} list @param {number} threshold @param {readonly string[]} [zones] */
 export const mildOf = (list, threshold, zones) => list.filter(p => p.score < limitOf(p, threshold) && p.zone !== "tete" && !isSeverePain(p.score, p.note) && (!zones || zones.includes(p.zone)));
 /** « Douleur au genou (7/10) », « Douleurs au genou (7/10) et à l'épaule (5/10) ». @param {readonly Pain[]} list */
 const painsHead = list => `${list.length > 1 ? "Douleurs" : "Douleur"} ${painsAu(list)}`;
 /** « Tu avais très mal au genou lundi (9/10) et à l'épaule le 3 févr. (8/10) ». @param {readonly Asked[]} ask @param {string} today */
-export const askedText = (ask, today) => `Tu avais ${ask.every(p => p.score >= 7) ? "très mal" : "mal"} ${joinFr(ask.map(p => `${zoneAu(p.zone)} ${dayWord(p.date, today)} (${p.score}/10)`))}`;
+export const askedText = (ask, today) => `Tu avais ${ask.every(p => p.score >= 7) ? "très mal" : "mal"} ${joinFr(ask.map(p => `${zoneAu(p.zone)} ${p.date === today ? "plus tôt aujourd'hui" : dayWord(p.date, today)} (${p.score}/10)`))}`;
 /** Pour une seule douleur du jour (textes, tests). @param {string} zone @param {number} score @param {number} [kept] */
 export const prudentWhy = (zone, score, kept) => prudentText([{ zone, score }], [], "", kept);
 
@@ -293,14 +300,29 @@ export function lightSpares(list) {
   };
 }
 
-/** La consigne d'une séance légère, avec ce qui reste possible. @param {{ walk:boolean, bike:boolean }} p @param {readonly string[]} [zones] à ménager aujourd'hui */
-export function lightText({ walk, bike }, zones = []) {
+/** Durée annoncée d'une séance légère : sans marche ni vélo, il n'en reste que quelques minutes (ELV-01). @param {{ walk:boolean, bike:boolean }} p */
+export const lightMinutes = ({ walk, bike }) => (walk || bike ? 30 : 10);
+
+/** « Quelques minutes de mobilité », en mots simples, quand la séance n'a pas ses mouvements à elle : jamais une zone à ménager, ni un
+ * genou à ménager posé au sol. */
+const MOVES = Object.freeze([["cercles-epaules", "de grands cercles avec les bras"], ["chat-vache", "le dos rond puis creux à quatre pattes"],
+  ["mobilite-chevilles", "le genou avancé vers un mur sans décoller le talon"], ["etirement-nuque", "de petits mouvements lents de la tête"], ["respiration", "quelques respirations lentes"]]);
+
+/**
+ * La consigne d'une séance légère, avec ce qui reste possible.
+ * @param {{ walk:boolean, bike:boolean }} p @param {readonly string[]} [zones] à ménager aujourd'hui
+ * @param {boolean} [bare] la séance n'a aucun mouvement de mobilité à elle : la consigne en donne
+ */
+export function lightText({ walk, bike }, zones = [], bare = false) {
   const ok = lightSpares(zones.map(zone => ({ zone }))).permits;
-  if (walk && ok) return `Marche${bike ? " ou vélo" : ""} tranquille, 20 à 30 min, en pouvant parler, seulement ${ok} : dès que ça fait mal, arrête. Puis quelques minutes de mobilité.`;
-  if (walk && bike) return "Marche ou vélo tranquille, 20 à 30 min, en pouvant parler. Puis quelques minutes de mobilité.";
-  if (walk) return "Marche tranquille, 20 à 30 min, en pouvant parler. Arrête si ça fait mal. Puis quelques minutes de mobilité.";
-  if (bike) return "Si tu as un vélo : 20 à 30 min tranquilles, en pouvant parler. Pas de marche aujourd'hui. Puis quelques minutes de mobilité.";
-  return "Pas de marche ni de vélo aujourd'hui : quelques minutes de mobilité suffisent.";
+  const free = bare ? MOVES.filter(([id]) => !(getExercise(id) || { zones: [] }).zones.some(z => zones.includes(z)) && !(zones.includes("genou") && onKnees(id))) : [];
+  const moves = free.length ? ` : ${joinFr([...free.filter(([id]) => id !== "respiration").slice(0, 2), free[free.length - 1]].map(m => m[1]))}` : "";
+  const end = `Puis quelques minutes de mobilité${moves}.`;
+  if (walk && ok) return `Marche${bike ? " ou vélo" : ""} tranquille, 20 à 30 min, en pouvant parler, seulement ${ok} : dès que ça fait mal, arrête. ${end}`;
+  if (walk && bike) return `Marche ou vélo tranquille, 20 à 30 min, en pouvant parler. ${end}`;
+  if (walk) return `Marche tranquille, 20 à 30 min, en pouvant parler. Arrête si ça fait mal. ${end}`;
+  if (bike) return `Si tu as un vélo : 20 à 30 min tranquilles, en pouvant parler. Pas de marche aujourd'hui. ${end}`;
+  return moves ? `Pas de marche ni de vélo aujourd'hui. Quelques minutes de mobilité suffisent${moves}.` : "Pas de marche ni de vélo aujourd'hui : quelques minutes de mobilité suffisent.";
 }
 
 /**
@@ -308,7 +330,7 @@ export function lightText({ walk, bike }, zones = []) {
  * @param {Readiness|null|undefined} readiness
  * @param {CoachRules|null|undefined} rules
  * @param {{ sick?:boolean, zones?:string[], ask?:Asked[], today?:string }} [opts]  zones : zones sollicitées par la séance
- *   prévue (si connues) ; ask : douleurs fortes d'un jour d'avant, sans nouvelles aujourd'hui (`today`)
+ *   prévue (si connues) ; ask : douleurs fortes d'un jour d'avant, sans nouvelles aujourd'hui (`today`), ou pas encore examinées
  * @returns {ModeResult}
  */
 export function readinessMode(readiness, rules, opts = {}) {
@@ -327,24 +349,26 @@ export function readinessMode(readiness, rules, opts = {}) {
   const base = { pain, ...(list.length ? { painActive: true } : {}), ...(firm ? { firm: true } : {}) };
   // ---------- Séance légère : elle ménage aussi ce qui fait mal, et le dit. La douleur d'abord.
   const body = [...list, ...ask].filter(p => p.zone !== "tete");
+  // Une gêne d'aujourd'hui là où une douleur forte attend déjà quelque chose : elle est ménagée, rien de plus à dire.
+  const mild = () => mildOf(list, R.painThreshold, opts.zones).filter(p => !ask.some(a => a.zone === p.zone));
   const light = () => `séance légère aujourd'hui (${lightParts(body.map(p => p.zone)).words})${lightSpares(body).tail}`;
   // Lendemain d'un jour malade, « un peu » mieux : séance légère, même avec une bonne nuit (EQ-31).
   if (readiness && readiness.afterSick === "unpeu") return { mode: "legere", why: AFTER_SICK_SOFT.replace("séance légère aujourd'hui (marche, mobilité)", light()), ...base };
   const sleep = readiness && readiness.sleep, energy = readiness && readiness.energy;
   if (sleep === 1 && energy === 1) {
     const why = over.length ? `${painsHead(over)}, nuit difficile et peu d'énergie : ${light()}.`
-      : ask.length ? `${askedText(ask, today)}. En attendant de tes nouvelles, et après une nuit difficile : ${light()}.`
+      : ask.length ? `${askedText(ask, today)}. En attendant ${askWait(ask)}, et après une nuit difficile : ${light()}.`
       : `Nuit difficile et peu d'énergie : ${light()}. Tu peux faire la séance normale quand même.`;
     return { mode: "legere", why, ...base };
   }
   if (head && head.score >= HEAD_SOFT) return { mode: "legere", why: `Mal de tête (${head.score}/10) : ${light()}. S'il augmente, arrête-toi.`, ...base };
   // ---------- Séance prudente : une douleur au seuil ou au-dessus sur une zone sollicitée, ou un mal de tête.
   const now = (/** @type {Pain} */ p) => hits(p) || p.zone === "tete";
-  if (over.some(now) || ask.some(now)) return { mode: "prudente", why: prudentText(over, ask, today, undefined, mildOf(list, R.painThreshold, opts.zones)), ...base, byPain: true };
+  if (over.some(now) || ask.some(now)) return { mode: "prudente", why: prudentText(over, ask, today, undefined, mild()), ...base, byPain: true };
   if (list.length || ask.length) {
     // Rien ne sollicite ce qui fait vraiment mal ; les gênes sollicitées gardent leur charge.
     const calm = [...over, ...ask];
-    const held = mildOf(list, R.painThreshold, opts.zones);
+    const held = mild();
     const small = list.filter(p => p.score < limitOf(p, R.painThreshold) && !held.includes(p));
     const untouched = (/** @type {readonly Pain[]} */ l) => `aucun exercice ne ${l.length > 1 ? "les" : zoneIt(l[0].zone)} sollicite aujourd'hui`;
     const parts2 = [];

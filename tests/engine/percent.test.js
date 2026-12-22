@@ -158,7 +158,7 @@ test("douleur, séance prudente, semaine allégée, reprise : les protections pa
   let w = E.setMax(base(), { clientId: "karim", exerciseId: "squat", kg: 140 }, T(D0, 9));
   w = train(w, D0, { kg: 80, reps: 5 });
   assert.equal(target(w, "2026-10-07").kg, 105);
-  const slow = E.saveReadiness(w, { clientId: "karim", sleep: 2, energy: 2, pain: { zone: "epaule", score: 6 } }, T("2026-10-07", 9));
+  const slow = E.saveReadiness(w, { clientId: "karim", sleep: 2, energy: 2, pain: { zone: "coude", score: 6 } }, T("2026-10-07", 9));
   const p = /** @type {any} */ (E.todayFor(slow, "karim", T("2026-10-07", 17)));
   const knee = E.saveReadiness(w, { clientId: "karim", sleep: 2, energy: 2, pain: { zone: "genou", score: 2 } }, T("2026-10-07", 9));
   const hurt = target(knee, "2026-10-07");

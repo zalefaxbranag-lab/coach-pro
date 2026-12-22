@@ -27,7 +27,8 @@ import { freshCheckin, sessionsSaid, decisionTitle, deloadWeek } from "./checkin
 import { bilansReviewMinutes } from "./autopilot.js";
 import { recordsOfDay, recordsWord, recordsSentence, recordsList } from "./records.js";
 import { alertTitle, alertWhat, alertWhy, clearanceWait, stillTitle, betterTitle, unnamed, fromCare } from "./alerts.js";
-import { HEALTH_SHORT, flaggedAnswers, needsClearance } from "../domain/health.js";
+import { HEALTH_SHORT, flaggedAnswers, needsClearance, talkPending } from "../domain/health.js";
+import { careSessions } from "./care-plan.js";
 import { forfaitUsage, forfaitUsedText, forfaitEndFor } from "./forfait.js";
 import { absenceCharge, receivedOn } from "./charges.js";
 import { fmtShort } from "../lib/dates.js";
@@ -98,7 +99,7 @@ function sessionSays(world, c, now) {
   const plan = todayFor(world, c.id, now);
   if (!plan || !plan.sessionId || plan.kind !== "seance" || plan.optional) return "";
   if (plan.mode === "prudente") return "Sa séance du jour passe en mode prudent.";
-  if (plan.mode === "legere") return "Sa séance du jour est légère : marche et mobilité.";
+  if (plan.mode === "legere") return `Sa séance du jour est légère : ${(plan.light || "marche, mobilité").replace(", ", " et ")}.`;
   return plan.mode === "repos" ? "Pas de séance aujourd'hui : repos." : "Sa séance du jour reste normale.";
 }
 
@@ -280,6 +281,7 @@ function cardsFor(world, c, now, msgsBy) {
     // Feu vert attendu : la règle unique du moteur (questionnaire et signe grave signalé, NE-01).
     const wait = clearanceWait(c, days)
       ? "En attendant le feu vert d'un médecin, ses séances restent douces (marche et mobilité, sans charge) ; note-le dans sa fiche quand il arrive."
+      : careSessions(c) ? `${careSessions(c)}.${talkPending(c.health).length ? " Quand c'est fait, note-le dans sa fiche." : ""}`
       : `Ses séances ne sont pas bloquées : son app lui a donné un conseil pour ${said.unsure.length ? "chaque réponse" : "chaque « oui »"}.`;
     const done = gestureWords(world, asked.follow, now, "relance");
     out.push(card(c, "securite", asked.id, `${first} a répondu « ${said.word} » au questionnaire santé`,
@@ -291,10 +293,10 @@ function cardsFor(world, c, now, msgsBy) {
   const go = clearanceOf(world, c, now);
   if (go) {
     const done = gestureWords(world, go.follow, now, "relance", `Vu avec ${first}`);
-    out.push(card(c, "securite", go.id, `${first} attend toujours le feu vert d'un médecin`,
-      `${done ? `${endDot(done)} ` : ""}${endDot(`Ses séances restent douces (marche et mobilité, sans charge) depuis le ${fmtDM(go.since)}`)} Quand le feu vert arrive, note-le dans sa fiche.`,
+    out.push(card(c, "securite", go.id, go.talk ? `${first} : avis d'un professionnel de santé attendu` : `${first} attend toujours le feu vert d'un médecin`,
+      `${done ? `${endDot(done)} ` : ""}${go.told ? `${first} t'a parlé d'une grossesse ou d'un accouchement récent. ` : ""}${endDot(`Ses séances restent douces (marche et mobilité, sans charge) depuis le ${fmtDM(go.since)}`)} ${go.talk ? `Quand ${first} en a parlé, note-le dans sa fiche.` : "Quand le feu vert arrive, note-le dans sa fiche."}`,
       cap(at(go.since, 9, 0, tz)), [{ id: "repondre", label: "Écrire", primary: true }, { id: "vu", label: coachWord }, { id: "ouvrir", label: "Ouvrir la fiche" }],
-      { kind: "feu_vert", since: go.since }, go.follow));
+      { kind: "feu_vert", since: go.since, ...(go.talk ? { talk: true } : {}) }, go.follow));
   }
   const lose = lossOf(world, c, now);
   if (lose) {
@@ -887,6 +889,10 @@ export function draftFor(world, cardLike, now) {
   switch (cardLike.type) {
     case "securite": {
       // Feu vert à demander, ou simple précision : le message suit ce que l'app fait vraiment de ses séances.
+      if (ref.kind === "sante" && !needsClearance(c.health) && careSessions(c) && talkPending(c.health).length) return pick([
+        `Bonjour ${first}, j'ai bien vu tes réponses au questionnaire santé. Parles-en à un professionnel de santé, et dis-moi quand c'est fait : d'ici là, tes séances restent douces, et on construira la suite ensemble.`,
+        `Merci pour tes réponses au questionnaire santé, ${first}. Prends l'avis d'un professionnel de santé avant les vraies séances, et tiens-moi au courant. D'ici là, on reste sur la marche et la mobilité.`,
+      ]);
       if (ref.kind === "sante") return needsClearance(c.health) ? pick([
         `Bonjour ${first}, j'ai bien vu tes réponses au questionnaire santé. Avant les séances normales, parles-en à ton médecin et dis-moi son avis : j'adapterai le programme en conséquence.`,
         `Merci pour tes réponses au questionnaire santé, ${first}. Prends l'avis d'un médecin avant les séances normales, et tiens-moi au courant. On construira la suite ensemble.`,
@@ -920,6 +926,10 @@ export function draftFor(world, cardLike, now) {
           `${endDot(`Bonjour ${first}, je prends de tes nouvelles : tu as signalé ${alertWhat(ref.alertKind)}${when}`)} Ça va mieux ?${which} Si ça recommence, c'est le 15, sans attendre. Vois un médecin avant ta prochaine séance, et dis-moi quand t'appeler.`,
         ]);
       }
+      if (ref.kind === "feu_vert" && ref.talk) return pick([
+        `Bonjour ${first}, as-tu pu en parler à un professionnel de santé ? D'ici là, on garde des séances douces. Dis-moi où tu en es.`,
+        `Salut ${first}, je fais le point : as-tu pu en parler à un professionnel de santé ? Dès que c'est fait, dis-le-moi, et on reprend ensemble.`,
+      ]);
       if (ref.kind === "feu_vert") return pick([
         `Bonjour ${first}, as-tu pu voir un médecin ? D'ici son feu vert, on garde des séances douces. Dis-moi où tu en es.`,
         `Salut ${first}, je fais le point : as-tu l'avis de ton médecin ? Dès que tu l'as, dis-le-moi, et on reprend les séances normales.`,
