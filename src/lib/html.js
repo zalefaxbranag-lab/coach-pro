@@ -23,7 +23,8 @@ export function frTypo(s) {
   return s.replace(/ (?=[!?;:»])/g, "\u00a0").replace(/« /g, "«\u00a0")
     .replace(UNIT_GAP, "$1\u00a0").replace(/(\d\u00a0h) (?=\d\d(?!\d))/g, "$1\u00a0");
 }
-// Appliquée à tout texte affiché (textes du moteur, messages tapés, modèles), jamais aux valeurs des champs.
+// Appliquée à tout texte affiché (textes du moteur, messages tapés, modèles). Dans un champ : `TextArea` s'en charge, sans
+// toucher à ce qui se tape.
 const prevVnode = options.vnode;
 options.vnode = (/** @type {any} */ vnode) => {
   if (vnode.type === null && typeof vnode.props === "string") vnode.props = frTypo(vnode.props);

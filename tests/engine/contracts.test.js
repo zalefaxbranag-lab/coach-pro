@@ -498,7 +498,8 @@ test("K7 programmes d'avant : les semaines d'avant le nouveau programme se jugen
   assert.deepEqual(c.pastPrograms, [{ programId: cur.id, from: MON, to: addDays(MON, 13), schedule: { mode: "fixe", days: [1, 3, 5] } }]);
   const days = E.daysOf(n, "julie");
   const adh = E.weeklyAdherence(c, E.programFor(n, "julie"), days, 3, mon3);
-  assert.deepEqual(adh, [{ week: MON, planned: 3, done: 2 }, { week: addDays(MON, 7), planned: 3, done: 1 }, { week: mon3, planned: 0, done: 0 }]);
+  assert.deepEqual(adh, [{ week: MON, planned: 3, done: 2, missed: [addDays(MON, 4)] }, { week: addDays(MON, 7), planned: 3, done: 1, missed: [addDays(MON, 9), addDays(MON, 11)] },
+    { week: mon3, planned: 0, done: 0, missed: [] }]);
   assert.deepEqual(E.plannedIn(c, E.programFor(n, "julie"), days, MON, addDays(MON, 13), mon3).missed, [addDays(MON, 4), addDays(MON, 9), addDays(MON, 11)]);
   // Sans cette mémoire (monde d'avant), les jours d'avant restent neutres : une séance faite compte comme prévue.
   const { pastPrograms, ...bare } = c;
@@ -529,11 +530,11 @@ test("rythme souple : une séance faite compte comme prévue (jamais « 1 faite 
   w = E.updateProgram(w, { program: { ...p, schedule: { mode: "souple", perWeek: 2 } } }, T(SUN, 9));
   w = train(w, SUN);
   const c = /** @type {any} */ (E.clientOf(w, "julie"));
-  assert.deepEqual(E.weeklyAdherence(c, E.programFor(w, "julie"), E.daysOf(w, "julie"), 1, SUN), [{ week: MON, planned: 1, done: 1 }]);
+  assert.deepEqual(E.weeklyAdherence(c, E.programFor(w, "julie"), E.daysOf(w, "julie"), 1, SUN), [{ week: MON, planned: 1, done: 1, missed: [] }]);
   // Semaine pleine : toujours « 2 prévues », même avec trois séances faites.
   for (const d of [addDays(SUN, 1), addDays(SUN, 3), addDays(SUN, 5)]) w = train(w, d);
   const wk = E.weeklyAdherence(c, E.programFor(w, "julie"), E.daysOf(w, "julie"), 1, addDays(SUN, 7));
-  assert.deepEqual(wk, [{ week: addDays(SUN, 1), planned: 2, done: 3 }]);
+  assert.deepEqual(wk, [{ week: addDays(SUN, 1), planned: 2, done: 3, missed: [] }]);
 });
 
 /* ================= K8 ================= */

@@ -300,6 +300,8 @@ button.row:active, a.row:active { background: var(--surface-3); }
 .field > .error { font-size: 12.5px; color: var(--danger); font-weight: 600; }
 .input, .textarea, .select { width: 100%; min-height: 46px; padding: 11px 13px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--surface); color: var(--text); font-size: 16px; outline: none; transition: border-color var(--dur), box-shadow var(--dur); appearance: none; -webkit-appearance: none; }
 .textarea { min-height: 96px; resize: vertical; line-height: 1.45; }
+/* Elle suit son texte (TextArea) : pas de coin à tirer. */
+.textarea.grow-text { resize: none; }
 .select { background-image: linear-gradient(45deg, transparent 50%, var(--text-3) 50%), linear-gradient(135deg, var(--text-3) 50%, transparent 50%); background-position: calc(100% - 18px) 50%, calc(100% - 13px) 50%; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 34px; }
 .input:focus, .textarea:focus, .select:focus { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
 .input::placeholder, .textarea::placeholder { color: var(--text-3); }

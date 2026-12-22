@@ -1,11 +1,12 @@
 // @ts-check
 /* Composants d'interface. Tout texte passé en enfant est échappé par Preact : ne jamais construire de HTML. */
-import { html, Component, useState, useEffect, useRef } from "../lib/html.js";
+import { html, frTypo, Component, useState, useEffect, useLayoutEffect, useRef } from "../lib/html.js";
 import { Icon } from "./icons.js";
 import { useNav } from "../lib/nav.js";
 import { initials, parseTyped, parseEuros, num } from "../lib/format.js";
 import { haptic } from "../lib/haptics.js";
 import { logError } from "../lib/store.js";
+import { scrollerOf } from "../lib/scroll.js";
 
 const cx = (/** @type {any[]} */ ...a) => a.filter(Boolean).join(" ");
 
@@ -192,13 +193,45 @@ export function Input({ value, onInput, placeholder, type = "text", inputMode, m
     onInput=${(/** @type {any} */ e) => onInput(e.currentTarget.value)}
     onKeyDown=${(/** @type {KeyboardEvent} */ e) => { if (e.key === "Enter" && onEnter && !e.isComposing) { e.preventDefault(); onEnter(); } }} />`;
 }
-/** @param {{ value: string, onInput: (v: string) => void, placeholder?: string, rows?: number, maxLength?: number,
- *   autoFocus?: boolean, label?: string, class?: string, onSubmit?: () => void }} p */
+/**
+ * Ajuste une zone de texte à son contenu, jusqu'à 40 % de l'écran (au-delà, elle défile en elle-même : le bouton d'envoi
+ * reste à portée). Pas encore affichée : rien à mesurer. @param {HTMLTextAreaElement} el
+ */
+function fitText(el) {
+  if (!el.scrollHeight) return;
+  // Mesurer demande de la replier : la page garde sa place pendant ce temps.
+  const sc = scrollerOf(el), top = sc ? sc.scrollTop : 0;
+  el.style.height = "auto";
+  const want = el.scrollHeight + el.offsetHeight - el.clientHeight, max = Math.max(140, Math.round(innerHeight * 0.4));
+  el.style.height = `${Math.min(want, max)}px`;
+  if (sc && sc.scrollTop !== top) sc.scrollTop = top;
+}
+/** Le texte tel qu'on le tape : l'espace insécable d'affichage redevient une espace. @param {string} s */
+const typed = s => s.replace(/\u00a0/g, " ");
+/**
+ * Zone de texte de plusieurs lignes : elle grandit avec ce qu'on écrit, et un texte déjà prêt se lit en entier avant de
+ * partir. `rows` : sa hauteur de départ ; avec une seule ligne (un fil), l'écran règle lui-même sa hauteur.
+ * Un texte prérempli suit la typographie de l'app (un « ? » ne commence jamais une ligne) ; ce qu'on tape n'est jamais
+ * réécrit sous le curseur, et `onInput` rend toujours des espaces ordinaires.
+ * @param {{ value: string, onInput: (v: string) => void, placeholder?: string, rows?: number, maxLength?: number,
+ *   autoFocus?: boolean, label?: string, class?: string, onSubmit?: () => void }} p
+ */
 export function TextArea({ value, onInput, placeholder, rows = 4, maxLength = 4000, autoFocus, label, class: extra, onSubmit }) {
-  const ref = useRef(/** @type {HTMLTextAreaElement|null} */ (null));
+  const ref = useRef(/** @type {HTMLTextAreaElement|null} */ (null)), grow = rows > 1;
   useEffect(() => { if (autoFocus) ref.current?.focus(); }, []);
-  return html`<textarea ref=${ref} class=${cx("textarea", extra)} rows=${rows} value=${value ?? ""} placeholder=${placeholder}
-    maxlength=${maxLength} aria-label=${label} onInput=${(/** @type {any} */ e) => onInput(e.currentTarget.value)}
+  useLayoutEffect(() => { if (grow && ref.current) fitText(ref.current); }, [value, grow]);
+  // Section dépliée, téléphone tourné : une autre largeur, un autre nombre de lignes.
+  useEffect(() => {
+    const el = ref.current;
+    if (!grow || !el || typeof ResizeObserver !== "function") return;
+    let wide = el.clientWidth;
+    const ro = new ResizeObserver(() => { if (el.clientWidth !== wide) { wide = el.clientWidth; fitText(el); } });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [grow]);
+  const el = ref.current, text = value ?? "", shown = el && typed(el.value) === typed(text) ? el.value : frTypo(text);
+  return html`<textarea ref=${ref} class=${cx("textarea", grow && "grow-text", extra)} rows=${rows} value=${shown} placeholder=${placeholder}
+    maxlength=${maxLength} aria-label=${label} onInput=${(/** @type {any} */ e) => onInput(typed(e.currentTarget.value))}
     onKeyDown=${(/** @type {KeyboardEvent} */ e) => { if (onSubmit && e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); onSubmit(); } }}></textarea>`;
 }
 /** @template T @param {{ value: T, options: {value: T, label: string}[], onChange: (v: T) => void, label?: string }} p */

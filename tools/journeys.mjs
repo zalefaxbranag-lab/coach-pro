@@ -8773,6 +8773,194 @@ J("E88", "élève", "Forme du jour : genou 9/10 « ça a craqué », sans le som
   });
 });
 
+J("C86", "coach", "Paiement de Thomas supprimé lundi : mardi, la démo ne se refait pas, la dette ne revient pas, et l'app propose de repartir d'une démo du jour (VC-01)", { key: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  const dec = async () => (await moneyOf(t, "thomas")).pays.filter((/** @type {any} */ p) => /décembre/.test(p.label)).length;
+  await t.step("Dossier de Thomas : « Supprimer ce paiement »", async () => {
+    await t.openClient("Thomas");
+    await t.ficheTab("Dossier");
+    await t.tap(/Abonnement de décembre.*150 €.*corriger ou supprimer/);
+    await t.tap(/^Supprimer ce paiement$/, await t.sheetOpen(/Paiement du/));
+    await t.tap(/^Supprimer/, await t.sheetOpen(/Supprimer ce paiement de 150 €/));
+    await t.page.waitForTimeout(900);
+    ok((await dec()) === 0, "le paiement de décembre est encore là");
+  });
+  await t.step("mardi, l'app rouverte : rien n'est revenu, et le bandeau propose de repartir", async () => {
+    await t.idle();
+    await later(t, "2026-12-22T09:30:00+01:00");
+    ok((await dec()) === 0, "le paiement supprimé est revenu avec une démo neuve");
+    await t.go("#/coach");
+    await t.see(/Ta démo date du lundi 21 décembre\./);
+    await t.notSee(/Thomas : 150 € en retard/, "la dette supprimée est de nouveau réclamée");
+  });
+});
+
+J("C87", "coach", "Karim bat deux records puis signale un malaise : plus de « Bravo », la réponse à son bilan commence par ses nouvelles, « Assigner » le dit avant tout (VC-05, VC-06)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  await t.see(/Karim a battu 2 records/);
+  await engineDo(t, "Malaise", `return E.reportAlert(w, { clientId: "karim", kind: "malaise", source: "bouton" }, now);`);
+  await t.step("« À traiter » : le malaise, et plus de félicitations", async () => {
+    await t.see(/Karim a signalé un malaise/);
+    await t.notSee(/Karim a battu 2 records|Féliciter Karim/, "« Bravo » à quelqu'un qui vient de faire un malaise");
+  });
+  await t.step("son bilan de la semaine : d'abord le malaise de ce matin, et ni record ni hausse de charge dans la réponse", async () => {
+    await t.go("#/coach/bilans");
+    for (let i = 0; i < 20 && !(await t.page.locator(".ca-ck-name").filter({ hasText: /Karim/ }).count()); i++) { await t.tap(/^Passer$/); await t.page.waitForTimeout(250); }
+    await t.see(/Un malaise, aujourd'hui/);
+    const v = await t.page.locator(".ca-ck-step textarea").last().inputValue();
+    ok(/^Karim, d'abord toi : tu as signalé un malaise aujourd'hui\. Comment tu te sens maintenant/.test(v.replace(/[\u00a0\u202f]/g, " ")), `réponse : ${v}`);
+    ok(!/bravo|record|rien à redire/i.test(v), `des félicitations après un malaise : ${v}`);
+    const cut = await t.page.locator(".ca-ck-step textarea").last().evaluate((/** @type {any} */ el) => el.scrollHeight - el.clientHeight);
+    ok(cut <= 2 || t.ctxName.startsWith("se"), `le message qui part n'est pas visible en entier (${cut} px cachés)`);
+    await t.page.locator(".ca-ck-step textarea").last().scrollIntoViewIfNeeded();
+    await t.shot("ses-nouvelles-d-abord");
+  });
+  await t.step("« Assigner » : une ligne pour Karim, avant toutes les autres", async () => {
+    await t.go("#/coach/assigner/tpl-force-5x5?eleve=karim");
+    await t.see(/Karim a signalé un malaise aujourd'hui/);
+    await t.see(/Prends d'abord de ses nouvelles\. L'avis d'un médecin est attendu/);
+    await t.page.getByText(/Karim a signalé un malaise aujourd'hui/).locator("visible=true").first().scrollIntoViewIfNeeded();
+    await t.shot("assigner-malaise");
+  });
+});
+
+J("C88", "coach", "Sophie, séance de samedi pas notée : Tendances ne la compte ni faite ni manquée, et le dit, comme le bilan (VC-12)", { key: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  await t.openClient("Sophie");
+  await t.ficheTab("Programme");
+  await t.see(/sur \d+ prévues, 1 pas notée/);
+  const k = (await textOf(t.page.locator(".kpis").filter({ hasText: /Assiduité/ }).first())).replace(/[\u00a0\u202f]/g, " ");
+  const m = k.match(/(\d+)\s+sur (\d+) prévues, 1 pas notée/);
+  ok(m && m[1] === m[2] && /100 %/.test(k), `la séance pas notée compte comme manquée : ${k}`);
+  await t.page.getByText(/1 pas notée/).locator("visible=true").first().scrollIntoViewIfNeeded();
+  await t.shot("pas-notee");
+});
+
+J("C89", "coach", "Julie a quitté sa séance de lundi après deux séries : mardi, sa fiche dit « Pas finie », jamais « Faite » (ELV-09)", { key: true, se: true }, async t => {
+  await liveWorld(t, "2026-12-22T09:30:00+01:00", "#/coach/eleve/julie", ({ E, T, demo }) => {
+    let w = E.startSession(demo(), { clientId: "julie" }, T("2026-12-21", 18));
+    const it = E.todayFor(w, "julie", T("2026-12-21", 18, 1)).items.find((/** @type {any} */ i) => i.unit === "reps" && i.sets.some((/** @type {any} */ x) => x.kg > 0));
+    for (const n of [0, 1]) w = E.logSet(w, { clientId: "julie", itemId: it.itemId, reps: it.sets[n].reps, kg: it.sets[n].kg }, T("2026-12-21", 18, 6 + 3 * n));
+    return E.syncWorld(w, T("2026-12-22", 8));
+  });
+  await t.step("sa semaine : « Pas finie » lundi", async () => {
+    await t.see(/Pas finie/);
+    await t.shot("pas-finie");
+  });
+  await t.step("« Séances passées » : la même, avec ce qui a été fait", async () => {
+    await t.tap(/^Séances passées/);
+    await t.see(/Lun\. 21 déc\. · pas finie · 2 séries/);
+  });
+});
+
+J("E89", "élève", "Feu vert déclaré trop vite : Moi → « Je n'ai pas encore vu de médecin » rend les séances douces, tout de suite, et « Annuler » le remet (ELV-07)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  await engineDo(t, "Hier", `return E.clearHealth(E.reportAlert(w, { clientId: "julie", kind: "malaise" }, now - 86400000), { clientId: "julie", by: "eleve" }, now - 3600000);`);
+  const cleared = () => t.saved("demo", (/** @type {any} */ w) => !!((w.clients.find((/** @type {any} */ c) => c.id === "julie").health || {}).cleared));
+  await t.step("Santé : déclaré, et rien ne promet plus de séances douces", async () => {
+    await t.tap(/^Moi$/);
+    await t.tap(/^Santé/);
+    await t.see(/Feu vert médical déclaré le 21 déc\. Tes séances sont normales\./);
+    await t.notSee(/séances restent douces/, "deux phrases contraires sur le même écran");
+    await t.shot("feu-vert-declare");
+  });
+  await t.step("« Je n'ai pas encore vu de médecin » : confirmé, les séances redeviennent douces", async () => {
+    await t.tap(/^Je n'ai pas encore vu de médecin$/);
+    await t.tap(/^Séances douces$/, await t.sheetOpen(/Tu n'as pas encore vu de médecin/));
+    await t.toast(/tes séances sont douces en attendant/);
+    ok(!(await cleared()), "le feu vert est encore enregistré");
+    await t.go("#/eleve");
+    await t.see(/Feu vert médical en attente/);
+  });
+});
+
+J("E90", "élève", "Suivi arrêté par erreur : « C'était une erreur » ramène Julie chez Léa, comme avant, et le fil le dit une seule fois (ELV-11)", { key: true, se: true }, async t => {
+  await t.enterStudent("Julie");
+  const st = () => t.saved("demo", (/** @type {any} */ w) => ({ status: w.clients.find((/** @type {any} */ c) => c.id === "julie").status, said: w.messages.filter((/** @type {any} */ m) => m.clientId === "julie" && /arrêté son suivi|reprend son suivi/.test(m.text || "")).length }));
+  await t.step("Moi → « Arrêter mon suivi avec Léa », touché trop vite", async () => {
+    await t.tap(/^Moi$/);
+    await t.tap(/^Arrêter mon suivi avec Léa/);
+    await t.tap(/^Arrêter mon suivi$/, await t.sheetOpen(/Arrêter ton suivi avec Léa/));
+    await t.page.waitForFunction(() => location.hash.startsWith("#/solo"), null, { timeout: 12000 }).catch(() => { throw new Check("pas de bascule vers l'espace solo"); });
+    ok((await st()).status === "termine", "le suivi n'est pas arrêté");
+  });
+  await t.step("« C'était une erreur » : « Reprendre avec Léa », et tout est là", async () => {
+    await t.toast(/Suivi avec Léa arrêté/);
+    await t.tap(/^C'était une erreur$/);
+    await t.see(/Ton suivi est terminé|C'était une erreur : reprendre avec Léa/);
+    await t.shot("c-etait-une-erreur");
+    await t.tap(/^C'était une erreur : reprendre avec Léa$/);
+    await t.tap(/^Reprendre mon suivi$/, await t.sheetOpen(/Reprendre avec Léa/));
+    await t.toast(/Te revoilà avec Léa/);
+    await t.see(/Bon(?:jour|soir) Julie/);
+    const s = await st();
+    ok(s.status === "actif" && s.said === 2, `suivi : ${JSON.stringify(s)} (attendu : actif, un mot pour l'arrêt, un pour la reprise)`);
+  });
+});
+
+J("E91", "élève", "Poids gardé pour soi, jamais pesée : Progrès propose de noter sa première pesée, elle reste privée, et n'envoie plus vers une carte qui n'existe pas (ELV-12)", { key: true, se: true }, async t => {
+  await liveWorld(t, "2026-12-22T09:00:00+01:00", "#/eleve", ({ coached }) => coached({ start: "2026-12-15", consent: { corps: false } }));
+  await t.tap(/^Progrès$/);
+  const box = t.page.locator("section[aria-labelledby=sa-wt-h]");
+  await t.step("la pesée est là, et dit qui la voit", async () => {
+    await box.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("pas de section « Poids » dans Progrès"); });
+    await box.scrollIntoViewIfNeeded();
+    await t.see(/Rien que pour toi : Léa ne voit pas ton poids\./);
+    await t.notSee(/Note ton poids depuis Aujourd'hui/, "Progrès envoie vers une carte qui n'est pas sur Aujourd'hui");
+    await t.shot("pesee-dans-progres");
+  });
+  await t.step("64,5 kg notés ici : enregistrés, et toujours pas partagés", async () => {
+    await box.getByRole("textbox").first().fill("64,5");
+    await box.getByRole("button", { name: /^(?:Noter|Enregistrer)/ }).first().click();
+    await t.toast(/Pesée notée : 64,5 kg/);
+    const r = await t.saved("demo", (/** @type {any} */ w) => ({ kg: ((w.days.nadia["2026-12-22"] || {}).weight || {}).kg, corps: w.clients[0].consent.corps }));
+    ok(r.kg === 64.5 && r.corps === false, `enregistré : ${JSON.stringify(r)}`);
+  });
+});
+
+J("C90", "coach", "Un message prêt se lit en entier avant de partir ; corrigé au milieu, le curseur reste où il est, et ce qui part est ce qui est écrit", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  await engineDo(t, "Malaise", `return E.reportAlert(w, { clientId: "karim", kind: "malaise", source: "bouton" }, now);`);
+  await t.go("#/coach/bilans");
+  for (let i = 0; i < 20 && !(await t.page.locator(".ca-ck-name").filter({ hasText: /Karim/ }).count()); i++) { await t.tap(/^Passer$/); await t.page.waitForTimeout(250); }
+  const box = t.page.locator(".ca-ck-step textarea").last();
+  const look = () => box.evaluate((/** @type {any} */ el) => ({ v: el.value, at: el.selectionStart, cut: el.scrollHeight - el.clientHeight, h: el.offsetHeight }));
+  /** Sa plus grande hauteur : 40 % de l'écran, le bouton reste à portée. */
+  const most = () => t.page.evaluate(() => Math.max(140, Math.round(innerHeight * 0.4)));
+  await t.step("prêt : visible en entier, et aucune ligne ne commence par un « ? »", async () => {
+    const r = await look(), max = await most();
+    ok(r.cut <= 2 || r.h >= max - 1, `${r.cut} px du message sont cachés`);
+    ok(/\u00a0\?/.test(r.v) && !/ [?!:;»]|« /.test(r.v), `une espace ordinaire avant un signe : ${r.v}`);
+  });
+  await t.step("« Ça va ? » tapé au milieu : le curseur suit, rien ne saute à la fin", async () => {
+    const at = await box.evaluate((/** @type {any} */ el) => { const i = el.value.indexOf("Comment"); el.focus(); el.setSelectionRange(i, i); return i; });
+    await box.pressSequentially("Ça va ? Dis-moi. ", { delay: 15 });
+    const r = await look();
+    ok(r.at === at + 17, `curseur à ${r.at}, attendu ${at + 17}`);
+    ok(r.v.replace(/\u00a0/g, " ").includes("aujourd'hui. Ça va ? Dis-moi. Comment tu te sens maintenant ?"), `texte : ${r.v}`);
+  });
+  await t.step("dix lignes de plus : la zone grandit, puis défile en elle-même ; l'écran garde « Valider »", async () => {
+    const h0 = (await look()).h;
+    await box.evaluate((/** @type {any} */ el) => { el.setSelectionRange(el.value.length, el.value.length); });
+    for (let i = 0; i < 10; i++) await box.pressSequentially("\nUne ligne.", { delay: 2 });
+    const r = await look(), max = await most();
+    ok(r.h >= h0 && r.h <= max + 1, `hauteur : ${h0} puis ${r.h} px (au plus ${max})`);
+    ok(await t.page.getByRole("button", { name: /^Valider/ }).last().isVisible(), "« Valider » n'est plus à l'écran");
+    await t.shot("message-en-entier");
+  });
+  await t.step("ce qui part : le texte tapé, en espaces ordinaires", async () => {
+    await t.tap(/^Valider/);
+    await t.page.waitForTimeout(600);
+    const m = await t.saved("demo", (/** @type {any} */ w) => (w.messages.filter((/** @type {any} */ x) => x.clientId === "karim" && x.from === "coach").pop() || {}).text || "");
+    ok(/Ça va \? Dis-moi\. Comment/.test(m) && !/\u00a0/.test(m), `envoyé : ${m}`);
+  });
+});
+
 /* ============================== Exécution ============================== */
 
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type", "cache-control": "no-store" };

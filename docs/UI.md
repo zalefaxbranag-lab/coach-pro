@@ -82,7 +82,7 @@ icon ; loading), `LinkButton` (liens externes : WhatsApp, tel:), `IconButton` (l
 tint, hero, onClick = carte cliquable), `List` + `Row` (icon+tone, avatar, title, sub, meta, right, chevron, onClick),
 `Avatar` (person, size s|m|l|xl, presence 'on'|'live'), `Badge`, `Status`, `AiBadge`, `Chip`/`Chips`, `Segmented`,
 `Choices` (grandes options avec sous-texte), `Toggle`, `Check`, `ToggleRow`, `Field`, `Input` (onInput reçoit la
-valeur), `TextArea`, `Select`, `SearchInput`, `Stepper` (accepte « 72,5 »), `ProgressBar`, `Stat`, `Empty`,
+valeur), `TextArea` (grandit avec son texte, jusqu'à 40 % de l'écran), `Select`, `SearchInput`, `Stepper` (accepte « 72,5 »), `ProgressBar`, `Stat`, `Empty`,
 `Skeleton`, `Notice` (tone info|warn|danger|ok|ai), `SectionHead`, `PageHead`, `TopBar`, `TabBar`,
 `SideNav`, `Collapsible`, `Tabs`, `ErrorBoundary`.
 `sheet.js` : `Sheet({open, onClose, title, footer, size:'auto'|'full'|'wide'})` (feuille du bas, boîte centrée sur
