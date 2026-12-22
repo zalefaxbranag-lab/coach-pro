@@ -23,6 +23,7 @@ import {
 import { WELCOME_MAX, defaultWelcome } from "../shared/invite-link.js";
 import { InviteShare } from "./invite-share.js";
 import { nb } from "./activity-data.js";
+import { countRule } from "./money-words.js";
 
 /** @typedef {import("./invite-data.js").InviteForm} InviteForm */
 /** @typedef {import("../../lib/types.js").Coach} Coach */
@@ -92,7 +93,7 @@ function InviteForm({ base }) {
     const created = token.clients.find(c => c.id === id) || token.clients[token.clients.length - 1];
     haptic("success");
     nav.go(`${base}/inviter?eleve=${encodeURIComponent(created.id)}`, { replace: true });
-    toast(first ? `Invitation de ${first} prête.` : "Invitation prête.", { tone: "ok", undo: () => store.revert(token) });
+    toast(first ? `Invitation ${E.deNom(first)} prête.` : "Invitation prête.", { tone: "ok", undo: () => store.revert(token) });
   };
 
   const priceLabel = f.formula === "mensuel" ? "Prix par mois" : f.formula === "forfait" ? "Prix du forfait" : "Prix par séance";
@@ -178,7 +179,8 @@ function InviteForm({ base }) {
                     <${Input} value=${priceRaw} onInput=${onPrice} inputMode="decimal" placeholder="120" label=${`${priceLabel} en euros`} enterKeyHint="done" />
                   <//>
                 </div>
-                <span class="small muted">${f.formula === "mensuel" ? `Première échéance le jour où ${who} commence, puis chaque mois. Rien n'est dû avant.` : f.formula === "forfait" ? `${plural(f.sessions, "séance")} pour ${eur(f.price)}, à payer le jour où ${who} commence. Tu le suis dans Activité.` : "Chaque séance faite est à payer. Tu le suis dans Activité."}</span>
+                <span class="small muted">${nb(f.formula === "mensuel" ? `Première échéance le jour où ${who} commence, puis chaque mois. Rien n'est dû avant.`
+                  : `${f.formula === "forfait" ? `${plural(f.sessions, "séance")} pour ${eur(f.price)}, à payer le jour où ${who} commence. ` : ""}${countRule(f.formula, f.format, { who, demo: true })}`)}</span>
               </div>
               <div class="field">
                 <span class="label" id="cc-inv-food">Suivi des repas</span>
@@ -236,7 +238,7 @@ function InvitePreview({ coach, first, f, tplName, welcome, word }) {
       <span class="btn inverse block mt16">Rejoindre ${coach ? coach.firstName : ""}</span>
     </div>
     ${welcome && html`<div class="cc-inv-hello" aria-label="Premier message">
-      <span class="xs muted">Son premier message${coach ? `, de ${coach.firstName}` : ""}</span>
+      <span class="xs muted">Son premier message${coach ? `, ${E.deNom(coach.firstName)}` : ""}</span>
       <p class="cc-inv-bubble small">${welcome}</p>
     </div>`}
     <p class="xs muted cc-inv-preview-note">Le lien contient seulement son prénom, son niveau, son objectif, son programme de départ, son lieu d'entraînement, le suivi des repas, ton mot de bienvenue, ton nom et tes couleurs. Pas de prix, rien de santé.</p>

@@ -9,12 +9,14 @@ import { Sheet } from "../../ui/sheet.js";
 import { Button } from "../../ui/components.js";
 import { useToast, useConfirm } from "../../ui/screen.js";
 import { haptic } from "../../lib/haptics.js";
+import { scrollInto } from "../../lib/scroll.js";
 import { plural } from "../../lib/format.js";
 import { getExercise } from "../../domain/exercises.js";
 import { itemsOf } from "../../domain/program.js";
 import * as M from "./editor-model.js";
 import { NodePanel, panelTitle } from "./editor-panels.js";
 import { ExercisePicker, BlockTypePicker, TextBlockSheet } from "./editor-sheets.js";
+import { MaxSheet } from "./client-maxes.js";
 import { HowToPreview } from "./editor-fiche.js";
 
 /** @typedef {import("../../lib/types.js").Program} Program */
@@ -36,7 +38,7 @@ import { HowToPreview } from "./editor-fiche.js";
  *   pickExercise: (mode: 'replace'|'link'|'alt', itemId: string) => void,
  *   issueOf: (id: string) => string, markOf: (id: string) => string, isHl: (id: string) => boolean,
  *   doubtOf: (id: string) => string, confirmLink: (id: string) => void,
- *   howto: (item: import("../../lib/types.js").Item) => void,
+ *   howto: (item: import("../../lib/types.js").Item) => void, maxes: () => void,
  * }} Act
  */
 /** @typedef {{ get: () => Program, set: (p: Program) => void, edit: (fn: (p: Program) => Program) => Program }} DraftApi */
@@ -75,6 +77,8 @@ export function useWorkspace({ program, draft, wide, marks = null, hl = null, ro
   const [toText, setToText] = useState(/** @type {{ id: string, names: string[] }|null} */ (null));
   // Fiche « Comment faire ? » de l'élève, vue par le coach (CP-22).
   const [howto, setHowto] = useState(/** @type {import("../../lib/types.js").Item|null} */ (null));
+  const [maxes, setMaxes] = useState(false); // copie d'un élève : ses max, pour les charges en « % du max »
+  const maxPrograms = useMemo(() => [program], [program]);
   // Après « Ajouter une séance », la page bouge : un 2e tap rapide ne doit rien ouvrir d'autre (CP-24).
   const calmUntil = useRef(0);
   const [collapsed, setCollapsed] = useState(() => {
@@ -257,6 +261,7 @@ export function useWorkspace({ program, draft, wide, marks = null, hl = null, ro
       doubtOf: id => (live.current.doubts && live.current.doubts.get(id)) || "",
       confirmLink: id => { if (live.current.onConfirm) live.current.onConfirm(id); },
       howto: item => { haptic("tap"); setHowto(item); },
+      maxes: () => { haptic("tap"); setMaxes(true); },
     };
   }, []);
 
@@ -365,6 +370,7 @@ export function useWorkspace({ program, draft, wide, marks = null, hl = null, ro
     <${BlockTypePicker} open=${!!typeFor} onClose=${() => setTypeFor(null)} onPick=${onType} canTop=${!!typeFor && !!typeFor.afterId} />
     <${TextBlockSheet} open=${!!toText} onClose=${() => setToText(null)} names=${toText ? toText.names : EMPTY}
       onAbove=${textAbove} onReplace=${textReplace} />
+    ${maxes && program.clientId && html`<${MaxSheet} onClose=${() => setMaxes(false)} clientId=${program.clientId} programs=${maxPrograms} />`}
     <${HowToPreview} item=${howto} onClose=${() => setHowto(null)} />`;
 
   /** Flèches haut / bas pour passer d'une rangée du plan à l'autre (clavier). @param {KeyboardEvent} e */
@@ -397,26 +403,4 @@ const NO_ISSUES = [];
 /** @param {string} s */
 function cssEscape(s) {
   try { return CSS.escape(s); } catch { return s.replace(/["\\]/g, "\\$&"); }
-}
-
-/**
- * Amène un élément à l'écran en ne faisant défiler que sa zone qui défile (`.scroll`), jamais l'écran entier :
- * `scrollIntoView` décale aussi les parents qui coupent ce qui dépasse, et l'écran se retrouverait à moitié vide.
- * @param {HTMLElement} el @param {ScrollLogicalPosition} block
- */
-export function scrollInto(el, block = "nearest") {
-  const sc = /** @type {HTMLElement|null} */ (el.closest(".scroll"));
-  if (!sc) return;
-  const r = el.getBoundingClientRect(), box = sc.getBoundingClientRect();
-  // Marges de l'élément (`scroll-margin`) : la barre du haut et la barre « Enregistrer » ne le cachent pas.
-  const cs = getComputedStyle(el);
-  const top = box.top + (parseFloat(cs.scrollMarginTop) || 8);
-  const bottom = box.bottom - (parseFloat(cs.scrollMarginBottom) || 8);
-  let d = 0;
-  if (block === "center") d = r.top + r.height / 2 - (top + bottom) / 2;
-  else if (block === "start" || r.top < top) d = r.top - top;
-  else if (r.bottom > bottom) d = Math.min(r.bottom - bottom, r.top - top);
-  if (Math.abs(d) < 2) return;
-  const reduce = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-  try { sc.scrollBy({ top: d, behavior: reduce ? "auto" : "smooth" }); } catch { sc.scrollTop += d; }
 }

@@ -11,6 +11,7 @@ import { fmtClock } from "../../lib/dates.js";
 import { Icon } from "../../ui/icons.js";
 import { haptic } from "../../lib/haptics.js";
 import { waveBars } from "./thread-model.js";
+import { deNom } from "../../engine/words.js";
 
 /** Un seul son à la fois dans l'app. @type {HTMLAudioElement|null} */
 let playing = null;
@@ -89,7 +90,7 @@ export function VoicePlayer({ blobId, sec, mine = false, who = "" }) {
     setPos(t);
   };
   const shown = on || (pos > 0 && pos < total) ? pos : total;
-  const label = `Note vocale${who ? ` de ${who}` : ""}, ${fmtClock(total)}`;
+  const label = `Note vocale${who ? ` ${deNom(who)}` : ""}, ${fmtClock(total)}`;
   return html`<div class=${`sb-voice${mine ? " mine" : ""}${missing ? " missing" : ""}`} role="group" aria-label=${label}>
     <button type="button" class="sb-voice-play" onClick=${toggle} disabled=${!url}
       aria-label=${missing ? "Son indisponible" : on ? "Pause" : "Écouter"}>

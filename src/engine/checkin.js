@@ -3,17 +3,22 @@
  * Bilan de la semaine : chiffres de la semaine revue (vue du coach, consentements respectés), résumé automatique
  * en quelques phrases, et propositions de stratégie (calories, semaine allégée, volume) qui attendent l'accord du coach.
  * Planchers : jamais de proposition de calories sous le métabolisme de base estimé ; perte de plus de 1 % par semaine
- * sur 3 semaines → proposition de remonter les calories (et carte Sécurité dans la file).
+ * sur 3 semaines → proposition de remonter les calories (et carte Sécurité dans la file). Quand proposer, et jusqu'à quand
+ * une proposition reste vraie : proposals.js.
  */
-import { signed, plural, joinFr } from "../lib/format.js";
-import { fmtLong } from "../lib/dates.js";
+import { signed, pluralWord, joinFr, cap } from "../lib/format.js";
+import { fmtLong, fmtDM } from "../lib/dates.js";
 import { fmtKg, num } from "./util.js";
-import { metrics, rapidLoss, weighIns } from "./metrics.js";
-import { baseTargets, coachTargetsOf, nutritionModeOf } from "./nutrition.js";
-import { zoneAu } from "./readiness.js";
-import { normRules, isNum, mean, roundTo, dn, kn, wdn, mondayDn, todayOf, gap, endDot, clientOf, programFor, daysOf, rulesOf, isKey } from "./util.js";
-import { exName, low, jourTxt, doneOf } from "./words.js";
+import { metrics, plannedIn } from "./metrics.js";
+import { nutritionModeOf } from "./nutrition.js";
+import { zoneAu, longPain, isSeverePain } from "./readiness.js";
+import { alertsLine, weekAlerts } from "./health-week.js";
+import { normRules, isNum, roundTo, dn, kn, wdn, mondayDn, todayOf, gap, endDot, clientOf, programFor, daysOf, rulesOf, isKey } from "./util.js";
+import { exName, jourTxt, doneOf, formWords } from "./words.js";
 import { recordsList, recordsSentence } from "./records.js";
+import { coachSees, coachDays } from "./shared.js";
+import { unsaidDays } from "./presence.js";
+import { caloriesProposal, volumeProposal, trainedWeeks } from "./proposals.js";
 
 /** @typedef {import("../lib/types.js").Client} Client */
 /** @typedef {import("../lib/types.js").Program} Program */
@@ -24,13 +29,11 @@ import { recordsList, recordsSentence } from "./records.js";
 /** @typedef {import("../lib/types.js").Checkin} Checkin */
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("./metrics.js").Metrics} Metrics */
-/** @typedef {{ kind:'calories'|'semaine_allegee'|'volume', title:string, why:string, rule:string, data:any }} Proposal */
+/** @typedef {import("./proposals.js").Proposal} Proposal */
 /**
  * @typedef {{ week:string, from:string, to:string, due:string, metrics:CheckinMetrics, proposals:Proposal[],
- *   summary:{text:string, by:'auto'}, notes:string[] }} WeeklyCheckin
+ *   summary:{text:string, by:'auto'}, notes:string[], care:string, alerts:import("./health-week.js").WeekAlert[] }} WeeklyCheckin
  */
-
-const MS_DAY = 86400000;
 
 /** Jour du bilan (1 = lundi … 7 = dimanche ; repli : lundi). @param {Client} c */
 export const weeklyDay = c => (c && c.weekly && Number.isInteger(c.weekly.day) && c.weekly.day >= 1 && c.weekly.day <= 7 ? c.weekly.day : 1);
@@ -94,11 +97,13 @@ export function toCheckinMetrics(m) {
   if (isNum(m.weightPrevAvg)) out.weightPrevAvg = m.weightPrevAvg;
   if (isNum(m.weightSlope)) out.weightSlope = m.weightSlope;
   if (isNum(m.readinessAvg)) out.readinessAvg = m.readinessAvg;
+  if (m.formHalf) out.formHalf = m.formHalf;
   if (m.mealsDays) out.mealsDays = m.mealsDays;
   if (isNum(m.kcalAvg)) out.kcalAvg = m.kcalAvg;
   if (isNum(m.proteinAvg)) out.proteinAvg = m.proteinAvg;
   if (m.deload) out.deload = true;
   if (m.prevDeload) out.prevDeload = true;
+  if (m.abandoned) out.stopped = m.abandoned;
   return out;
 }
 
@@ -138,21 +143,32 @@ export function decisionTitle(d) {
   return typeof d.title === "string" ? d.title : "";
 }
 
+/** Jours différents où une douleur est notée. @param {{ date:string }[]} pains */
+const painDays = pains => new Set(pains.map(p => p.date)).size;
+
 /**
  * Résumé automatique (quelques phrases courtes, à partir des chiffres seulement).
- * @param {Client} client @param {Metrics} m @param {string} today
+ * @param {Client} client @param {Metrics|CheckinMetrics} m @param {string} today
+ * @param {import("./readiness.js").PainEpisode|null} [long] douleur qui dure depuis plus de 7 jours, aujourd'hui (`longPain`)
  */
-export function autoSummary(client, m, today) {
+export function autoSummary(client, m, today, long = null) {
   const first = client.firstName || "Ton élève";
   const out = [];
+  // Une séance arrêtée avant la fin compte (VE-13) ; le résumé le dit à côté, jamais « 0 séance ».
+  const stopped = ("abandoned" in m ? m.abandoned : /** @type {CheckinMetrics} */ (m).stopped) || 0;
+  const cut = !stopped ? "" : stopped === m.done ? (stopped > 1 ? ", toutes arrêtées avant la fin" : ", arrêtée avant la fin") : `, dont ${stopped} ${stopped > 1 ? "arrêtées" : "arrêtée"} avant la fin`;
+  const unnoted = ("unnoted" in m && m.unnoted) || [];
   if (m.planned > 0) {
-    let s = `${first} : ${doneOf(m.done, m.planned)} cette semaine`;
+    let s = `${first} : ${doneOf(m.done, m.planned)} cette semaine${cut}`;
     // Sans jugement (EQ-18) : une séance « pas faite », jamais « ratée ».
     if (m.missed.length === 1) s += `, séance pas faite ${jourTxt(m.missed[0], today)}`;
     else if (m.missed.length > 1) s += `, ${m.missed.length} séances pas faites`;
+    if (unnoted.length) s += `, ${unnoted.length} pas ${unnoted.length > 1 ? "notées" : "notée"}`;
     out.push(endDot(s));
-  } else out.push(`${first} : ${plural(m.done, "séance")} cette semaine.`);
-  const prs = toCheckinMetrics(m).prs;
+  } else if ("waiting" in m && m.waiting && !m.done && !unnoted.length) out.push(`${first} n'a pas encore commencé son programme : ${m.waiting} ${pluralWord(m.waiting, "séance prévue", "séances prévues")} cette semaine.`);
+  else if (unnoted.length) out.push(`${first} : ${m.done > 0 ? `${m.done} ${pluralWord(m.done, "séance faite", "séances faites")}, ` : ""}${unnoted.length} ${pluralWord(unnoted.length, "séance en présentiel pas notée", "séances en présentiel pas notées")} cette semaine.`);
+  else out.push(m.done > 0 ? endDot(`${first} : ${m.done} ${pluralWord(m.done, "séance faite", "séances faites")} cette semaine${cut}`) : `${first} : aucune séance prévue ni faite cette semaine.`);
+  const prs = "from" in m ? toCheckinMetrics(m).prs : m.prs;
   if (prs.length) out.push(recordsLine(prs));
   else if (m.tonnagePrev > 0 && m.tonnage > 0) {
     const d = (m.tonnage - m.tonnagePrev) / m.tonnagePrev;
@@ -166,39 +182,23 @@ export function autoSummary(client, m, today) {
   }
   // Une seule échelle chiffrée dans le résumé (la douleur sur 10) : la forme du jour en mots, jamais « 2,2/3 » à côté
   // des réponses du bilan notées sur 5.
-  if (isNum(m.readinessAvg)) out.push(`Forme du jour ${m.readinessAvg >= 2.5 ? "plutôt bonne" : m.readinessAvg >= 1.8 ? "correcte" : "plutôt basse"} en moyenne.`);
-  if (m.pains.length) {
-    const top = m.pains.reduce((a, b) => (b.score > a.score ? b : a));
-    out.push(m.pains.length === 1 ? `Gêne ${zoneAu(top.zone)} signalée ${jourTxt(top.date, today)} (${top.score}/10).` : `Douleurs signalées ${m.pains.length} jours, jusqu'à ${top.score}/10 ${zoneAu(top.zone)}.`);
+  const form = formWords(m);
+  if (form) out.push(`${cap(form)}.`);
+  // Douleur qui dure : sa vraie durée, le même nombre de jours que la carte et la fiche (C07) ; les autres, de la semaine.
+  const lasting = long && m.pains.some(p => p.zone === long.zone) ? long : null;
+  if (lasting) out.push(`Douleur ${zoneAu(lasting.zone)} depuis ${lasting.days} jours (${fmtDM(lasting.since)}), jusqu'à ${lasting.max}/10.`);
+  const pains = lasting ? m.pains.filter(p => p.zone !== lasting.zone) : m.pains;
+  if (pains.length) {
+    const top = pains.reduce((a, b) => (b.score > a.score ? b : a)), n = painDays(pains);
+    // À 8/10 ou plus, ou une blessure décrite, ce n'est pas une « gêne » : les mots de l'app ce jour-là (RE-13).
+    const strong = isSeverePain(top.score, top.note);
+    out.push(n === 1 ? `${strong ? "Douleur forte" : top.score >= 4 ? "Douleur" : "Gêne"} ${zoneAu(top.zone)} signalée ${jourTxt(top.date, today)} (${top.score}/10).` : `Douleurs signalées ${n} jours, jusqu'à ${top.score}/10 ${zoneAu(top.zone)}${strong ? " (douleur forte)" : ""}.`);
   }
   // Calories seulement en mode chiffré (calories ou macros) ; sinon, seulement la régularité des repas notés.
-  const mode = nutritionModeOf(client);
-  if (m.mealsDays >= 3) out.push(isNum(m.kcalAvg) && (mode === "calories" || mode === "macros") ? `Repas notés ${m.mealsDays} jours sur 7, ${num(m.kcalAvg, 0)} kcal en moyenne.` : mode === "aucune" ? "" : `Repas notés ${m.mealsDays} jours sur 7.`);
+  const mode = nutritionModeOf(client), meals = m.mealsDays || 0;
+  if (meals >= 3) out.push(isNum(m.kcalAvg) && (mode === "calories" || mode === "macros") ? `Repas notés ${meals} jours sur 7, ${num(m.kcalAvg, 0)} kcal en moyenne.` : mode === "aucune" ? "" : `Repas notés ${meals} jours sur 7.`);
   return out.filter(Boolean).join(" ");
 }
-
-/** Moyenne des pesées de 7 jours finissant au jour `end` (au moins 2 pesées). @param {Record<string, Day>} days @param {number} end */
-function avg7(days, end) {
-  const w = weighIns(days, kn(end - 6), kn(end));
-  return w.length >= 2 ? mean(w.map(p => p.kg)) : undefined;
-}
-
-/**
- * Apport noté sur une période : jours avec des repas chiffrés et moyenne de ces jours.
- * @param {Record<string, Day>} days @param {string} from @param {string} to
- */
-function intakeOf(days, from, to) {
-  let n = 0, sum = 0;
-  for (let d = dn(from); d <= dn(to); d++) {
-    const meals = days[kn(d)] && Array.isArray(days[kn(d)].meals) ? /** @type {any[]} */ (days[kn(d)].meals) : [];
-    const k = meals.reduce((t, m) => t + (m && isNum(m.kcal) && m.kcal > 0 ? m.kcal : 0), 0);
-    if (k > 0) { n++; sum += k; }
-  }
-  return { days: n, kcalAvg: n ? Math.round(sum / n) : 0 };
-}
-
-/** Jour (clé) d'un instant, à la grosse (pour des écarts en jours). @param {number} at */
-const dayOfTs = at => kn(Math.floor(at / MS_DAY));
 
 /**
  * Bilan d'une semaine : chiffres, résumé, propositions. Calcul pur, n'écrit rien.
@@ -216,129 +216,152 @@ export function weeklyCheckin(client, program, days, weekStart, rules, now, opts
   const from = week, to = kn(Math.max(dn(week), end));
   const m = metrics(client, D, from, to, { program, today, viewer: "coach", names: exName });
   const decisions = (Array.isArray(opts.decisions) ? opts.decisions : []).filter(d => d && d.clientId === client.id);
-  const consent = client.consent || /** @type {any} */ ({});
   /** @type {Proposal[]} */
   const proposals = [];
-  /** @type {string[]} */
-  const notes = [];
   const due = dueOf(client, week);
   const lvl = client.level || "essentiel";
   // ---- Calories (mode nutrition chiffré choisi par le coach, cible connue, poids partagé avec le coach)
-  const goal = client.goal && client.goal.type;
-  const nmode = nutritionModeOf(client);
-  const base = (nmode === "calories" || nmode === "macros") && consent.corps !== false && (goal === "perte_de_poids" || goal === "prise_de_muscle") ? baseTargets(client, D, to, { program }) : null;
-  if (base) {
-    const recent = decisions.some(d => d.kind === "calories" && (d.status === "proposee" || ((d.status === "approuvee" || d.status === "appliquee") && gap(dayOfTs(d.at), to) < 13)));
-    const e = dn(to);
-    const a0 = avg7(D, e), a1 = avg7(D, e - 7), a2 = avg7(D, e - 14);
-    const cur = base.kcal, floor = base.floorKcal;
-    // Repas notés au moins 5 jours sur la semaine, et bien sous la cible : baisser n'aurait pas de sens.
-    const intake = consent.nutrition !== false ? intakeOf(D, from, to) : null;
-    const under = !!intake && intake.days >= 5 && intake.kcalAvg < 0.85 * cur;
-    const fast = goal === "perte_de_poids" ? rapidLoss(D, to) : null;
-    /** @param {number} next @param {string} title @param {string} why */
-    const add = (next, title, why) => proposals.push({
-      kind: "calories", title, why, rule: "Stratégie : calories, avec ton accord.",
-      data: { from: cur, to: next, protein: base.protein, floorKcal: floor, week, before: coachTargetsOf(client) },
-    });
-    if (!recent && fast) {
-      const next = cur + 150;
-      add(next, "+150 kcal par jour", `Perte rapide : −${num(fast.rate * 100, 1)} % par semaine sur 3 semaines (${fmtKg(fast.from)} → ${fmtKg(fast.to)}). Au-delà de 1 %, on ralentit : ${num(cur, 0)} → ${num(next, 0)} kcal par jour.`);
-    } else if (!recent && isNum(a0) && isNum(a1) && isNum(a2)) {
-      const r1 = (a1 - a0) / a1, r2 = (a2 - a1) / a2; // > 0 : perte
-      const ok = m.planned === 0 || m.adherence >= 0.75;
-      if (goal === "perte_de_poids" && r1 < 0.002 && r2 < 0.002 && ok) {
-        const next = Math.max(floor, cur - 150);
-        if (under && intake) notes.push(`Apport noté bien sous la cible (${num(intake.kcalAvg, 0)} / ${num(cur, 0)} kcal) : vérifier avec ${client.firstName || "ton élève"} avant de baisser.`);
-        else if (cur - next >= 50) add(next, `−${num(cur - next, 0)} kcal par jour`, `Poids stable depuis 2 semaines (${fmtKg(roundTo(a2, 1))} → ${fmtKg(roundTo(a0, 1))}) avec une bonne assiduité${intake && intake.days >= 5 ? ` et des repas notés ${intake.days} jours sur 7 (${num(intake.kcalAvg, 0)} kcal en moyenne)` : ""}. Proposition : ${num(cur, 0)} → ${num(next, 0)} kcal par jour, jamais sous ${num(floor, 0)} kcal (métabolisme de base estimé).`);
-        else notes.push(`Poids stable, mais la cible est déjà au plancher (${num(floor, 0)} kcal) : pas de baisse proposée.`);
-      } else if (goal === "prise_de_muscle" && r1 > -0.001 && r2 > -0.001 && ok) {
-        const next = cur + 150;
-        add(next, "+150 kcal par jour", `Poids stable depuis 2 semaines (${fmtKg(roundTo(a2, 1))} → ${fmtKg(roundTo(a0, 1))}) : un peu plus d'énergie pour la prise de muscle, ${num(cur, 0)} → ${num(next, 0)} kcal par jour.`);
-      } else if (goal === "prise_de_muscle" && -r1 > 0.005 && -r2 > 0.005) {
-        const next = Math.max(floor, cur - 100);
-        if (cur - next >= 50) add(next, `−${num(cur - next, 0)} kcal par jour`, `Prise rapide (+${num(-r1 * 100, 1)} % la dernière semaine) : on ralentit un peu, ${num(cur, 0)} → ${num(next, 0)} kcal par jour.`);
-      }
-    }
-  }
+  const cal = caloriesProposal(client, program, D, to, { week, from, trained: m.planned === 0 || m.adherence >= 0.75, decisions });
+  if (cal.proposal) proposals.push(cal.proposal);
+  const notes = cal.notes;
   // ---- Semaine allégée (règle du coach)
   const dueDn = dn(due);
   const target = wdn(dueDn) === 1 ? due : kn(mondayDn(dueDn) + 7);
-  const weeksIn = client.since ? Math.floor(gap(kn(mondayDn(dn(client.since))), target) / 7) : 0;
   const hasDeload = decisions.some(d => d.kind === "semaine_allegee" && d.data && d.data.week === target);
-  const lastDeload = decisions.filter(d => d.kind === "semaine_allegee" && (d.status === "approuvee" || d.status === "proposee") && d.data && typeof d.data.week === "string").map(d => /** @type {string} */ (d.data.week)).sort().pop();
-  const sinceDeload = lastDeload ? Math.floor(gap(lastDeload, target) / 7) : weeksIn;
-  if (!hasDeload && R.deload.mode !== "jamais" && weeksIn >= 3) {
-    if (R.deload.mode === "toutes" && sinceDeload >= R.deload.every) {
+  // Dernière semaine allégée qui a eu lieu, ou qui attend encore sa réponse (une proposition restée sans réponse et dont la
+  // semaine est passée n'a rien allégé).
+  const lastDeload = decisions.filter(d => d.kind === "semaine_allegee" && d.data && typeof d.data.week === "string" && (d.status === "approuvee" || (d.status === "proposee" && gap(d.data.week, today) <= 6)))
+    .map(d => /** @type {string} */ (d.data.week)).sort().pop();
+  // Semaines vraiment entraînées d'affilée, pas celles du calendrier (VE-13) : une absence ou une maladie a déjà reposé.
+  // `every` semaines suffisent pour décider ; depuis la dernière semaine allégée au plus.
+  const span = lastDeload ? Math.floor(gap(lastDeload, target) / 7) : 52;
+  const inRow = (/** @type {number} */ need, max = need) => (hasDeload || span < need ? 0 : trainedWeeks(client, program, D, target, today, Math.min(span, max)));
+  const weeksIn = client.since ? Math.floor(gap(kn(mondayDn(dn(client.since))), target) / 7) : 0;
+  if (R.deload.mode === "toutes" && weeksIn >= 3) {
+    if (inRow(R.deload.every) >= R.deload.every) {
+      const n = inRow(R.deload.every, 52);
       proposals.push({
         kind: "semaine_allegee", title: deloadTitle(target),
-        why: `${sinceDeload} semaines d'entraînement sans coupure : une semaine plus légère (une série de moins, charges −10 %) pour récupérer.`,
-        rule: `Semaine allégée toutes les ${R.deload.every} semaines (ta règle).`, data: { week: target },
+        why: `${n} semaines d'entraînement sans coupure : une semaine plus légère (une série de moins, charges −10 %) pour récupérer.`,
+        rule: `Semaine allégée toutes les ${R.deload.every} semaines (ta règle).`, data: { week: target, cites: [] },
       });
-    } else if (R.deload.mode === "signaux" && lvl !== "essentiel" && sinceDeload >= 4) {
-      const signs = [];
-      if (isNum(m.readinessAvg) && m.readinessDays >= 3 && m.readinessAvg <= 1.75) signs.push("forme du jour basse");
-      if (isNum(m.rpeAvg) && m.done >= 2 && m.rpeAvg >= 8.5) signs.push(`séances très dures (RPE ${num(m.rpeAvg, 1)})`);
-      if (m.pains.length >= 2) signs.push(`douleurs ${m.pains.length} jours`);
-      if (signs.length >= 2 || (signs.length === 1 && sinceDeload >= R.deload.every)) {
-        const txt = joinFr(signs);
-        proposals.push({
-          kind: "semaine_allegee", title: deloadTitle(target),
-          why: `${txt[0].toUpperCase()}${txt.slice(1)} : une semaine plus légère (une série de moins, charges −10 %) aide à récupérer.`,
-          rule: "Semaine allégée sur signaux (ta règle).", data: { week: target },
-        });
-      }
+    }
+  } else if (R.deload.mode === "signaux" && lvl !== "essentiel") {
+    const signs = [];
+    /** @type {string[]} */
+    const cites = [];
+    const half = m.formHalf || {}, low = (/** @type {number|undefined} */ v, /** @type {number|undefined} */ n) => isNum(v) && (n || 0) >= 3 && v <= 1.75;
+    const tired = low(m.readinessAvg, m.readinessDays) ? "forme du jour basse" : low(half.sleep, half.sleepDays) ? "nuits mauvaises" : low(half.energy, half.energyDays) ? "énergie basse" : "";
+    if (tired) { signs.push(tired); cites.push("forme"); }
+    if (isNum(m.rpeAvg) && m.done >= 2 && m.rpeAvg >= 8.5) signs.push(`séances très dures (RPE ${num(m.rpeAvg, 1)})`);
+    if (painDays(m.pains) >= 2) { signs.push(`douleur notée ${painDays(m.pains)} jours dans la semaine`); if (!cites.length) cites.push("forme"); }
+    const n = signs.length ? inRow(4, Math.max(4, R.deload.every)) : 0;
+    if (n >= 4 && (signs.length >= 2 || n >= R.deload.every)) {
+      const txt = joinFr(signs);
+      proposals.push({
+        kind: "semaine_allegee", title: deloadTitle(target),
+        why: `${txt[0].toUpperCase()}${txt.slice(1)} : une semaine plus légère (une série de moins, charges −10 %) aide à récupérer.`,
+        rule: "Semaine allégée sur signaux (ta règle).", data: { week: target, cites },
+      });
     }
   }
   // ---- Volume (Complet et Expert) : trois semaines complètes, séances faciles, bonne forme
-  if ((lvl === "complet" || lvl === "expert") && program && m.planned >= 2 && m.adherence >= 1 && isNum(m.rpeAvg) && m.rpeAvg <= 7 && isNum(m.readinessAvg) && m.readinessAvg >= 2.3) {
-    const recentVol = decisions.some(d => d.kind === "volume" && gap(dayOfTs(d.at), to) < 28);
-    const p1 = metrics(client, D, kn(dn(week) - 7), kn(dn(week) - 1), { program, today, viewer: "coach" });
-    const p2 = metrics(client, D, kn(dn(week) - 14), kn(dn(week) - 8), { program, today, viewer: "coach" });
-    if (!recentVol && p1.planned >= 2 && p1.adherence >= 1 && p2.planned >= 2 && p2.adherence >= 1) {
-      const items = [];
-      for (const s of program.sessions || []) {
-        const b = (s.blocks || []).find(x => x && x.type === "series" && Array.isArray(x.items) && x.items.length);
-        const it = b && b.items[0];
-        if (it && isNum(it.sets) && it.sets < 5) items.push({ sessionId: s.id, itemId: it.id, name: it.name, from: it.sets, to: it.sets + 1 });
-      }
-      if (items.length) {
-        proposals.push({
-          kind: "volume", title: `+1 série sur ${items.length > 1 ? `${items.length} exercices principaux` : "l'exercice principal"}`,
-          why: `Trois semaines complètes, séances jugées faciles (RPE ${num(/** @type {number} */ (m.rpeAvg), 1)}) et bonne forme : on peut ajouter un peu de volume (${joinFr(items.slice(0, 3).map(i => low(i.name)))}).`,
-          rule: "Stratégie : volume, avec ton accord.", data: { programId: program.id, items, week },
-        });
-      }
-    }
-  }
+  const vol = volumeProposal(client, program, D, m, { week, to, today, rules: R, decisions });
+  if (vol) proposals.push(vol);
   // Observations pour le coach (ex. apport noté bien sous la cible) : à la suite du résumé, et à part dans `notes`.
-  return { week, from, to, due, metrics: toCheckinMetrics(m), proposals, summary: { text: [autoSummary(client, m, today), ...notes].join(" "), by: "auto" }, notes };
+  // `care` (grossesse, feu vert attendu…) reste à part : il ne part jamais à l'IA avec le résumé ou les notes.
+  const alerts = weekAlerts(D, from, to);
+  return { week, from, to, due, metrics: toCheckinMetrics(m), proposals, summary: { text: [alertsLine(client, alerts, D, today), autoSummary(client, m, today, m.pains.length ? longPain(coachDays(client, D), today) : null), ...notes].filter(Boolean).join(" "), by: "auto" }, notes, care: cal.care, alerts };
+}
+
+/**
+ * Chiffres d'un bilan sans ce que l'élève ne partage pas (plus) : poids, forme, douleurs, repas.
+ * @param {CheckinMetrics} m @param {Client|null|undefined} c @returns {CheckinMetrics}
+ */
+export function sharedMetrics(m, c) {
+  const body = coachSees(c, "corps"), form = coachSees(c, "forme"), food = coachSees(c, "nutrition");
+  if (body && form && food) return m;
+  const out = { ...m };
+  if (!body) { delete out.weightAvg; delete out.weightPrevAvg; delete out.weightSlope; }
+  if (!form) { delete out.readinessAvg; delete out.formHalf; out.pains = []; }
+  if (!food) { delete out.mealsDays; delete out.kcalAvg; delete out.proteinAvg; }
+  return out;
+}
+
+/**
+ * Bilan enregistré, tel que le coach peut le lire maintenant (VE-10) : un partage coupé depuis retire aussi les chiffres,
+ * les phrases du résumé et les observations qui le citent, même dans un bilan déjà validé. Rien à cacher : le même objet.
+ * @param {Client|null|undefined} c @param {Checkin} chk @param {string} today @returns {Checkin}
+ */
+export function coachCheckin(c, chk, today) {
+  const m = chk && chk.metrics;
+  if (!c || !m) return chk;
+  const body = coachSees(c, "corps"), form = coachSees(c, "forme"), food = coachSees(c, "nutrition");
+  const notes = (Array.isArray(chk.notes) ? chk.notes : []).filter(n => (body || !/poids|prise rapide/i.test(n)) && (food || !/apport|repas/i.test(n)));
+  const cut = (!body && (isNum(m.weightAvg) || isNum(m.weightPrevAvg) || isNum(m.weightSlope))) || (!form && (isNum(m.readinessAvg) || !!m.formHalf || (m.pains || []).length > 0)) || (!food && !!m.mealsDays)
+    || notes.length !== (chk.notes || []).length;
+  if (!cut) return chk;
+  const metrics = sharedMetrics({ ...m, pains: m.pains || [], missed: m.missed || [], prs: m.prs || [] }, c);
+  /** @type {Checkin} */
+  const out = { ...chk, metrics, summary: { text: [alertsLine(c, chk.alerts, null, today), autoSummary(c, metrics, today), ...notes].filter(Boolean).join(" "), by: "auto" } };
+  if (notes.length) out.notes = notes; else delete out.notes;
+  return out;
+}
+
+/**
+ * Ce qui n'est ni fait, ni « pas fait », et que le bilan dit comme la file et la fiche :
+ * - `unnoted` : séances en présentiel que personne n'a notées (coach en vacances, oubli), on ne sait pas ;
+ * - `waiting` : séances prévues avant la toute première du programme en cours (« Avant la 1re séance » dans la fiche) :
+ *   le programme n'est pas commencé, rien n'est « pas fait ».
+ * @param {World} w @param {Client} c @param {Program} program @param {CheckinMetrics} m @param {{ from:string, to:string }} wk @param {number} now @returns {CheckinMetrics}
+ */
+function withUnsaid(w, c, program, m, wk, now) {
+  const days = daysOf(w, c.id), missed = m.missed || [], unnoted = unsaidDays(w, c, missed), left = unnoted.length ? missed.filter(d => !unnoted.includes(d)) : missed;
+  const begun = plannedIn(c, program, days, wk.from, wk.to, todayOf(c, now), { begun: true });
+  const waiting = Math.max(0, m.planned - begun.planned), rest = waiting ? left.filter(d => begun.missed.includes(d)) : left;
+  if (!unnoted.length && !waiting) return m;
+  const planned = m.planned - waiting;
+  return { ...m, planned: unnoted.length ? Math.max(m.done || 0, planned - unnoted.length) : planned, missed: rest, ...(unnoted.length ? { unnoted } : {}), ...(waiting ? { waiting } : {}) };
+}
+/**
+ * Les séances d'un bilan, en mots, les mêmes dans la file et la colonne de droite : « 2 séances sur 3 », « 1 séance »,
+ * « 2 séances pas notées », « programme pas commencé ». @param {CheckinMetrics} m
+ */
+export function sessionsSaid(m) {
+  const n = (m.unnoted || []).length, done = m.done || 0;
+  const base = m.planned > 0 ? doneOf(done, m.planned) : done ? `${done} ${pluralWord(done, "séance", "séances")}` : n ? "" : m.waiting ? "programme pas commencé" : "aucune séance";
+  return [base, n ? `${n} ${base ? "" : pluralWord(n, "séance ", "séances ")}pas ${n > 1 ? "notées" : "notée"}` : ""].filter(Boolean).join(", ");
 }
 
 /** Bilans recalculés, par monde (immuable) puis par bilan et jour. @type {WeakMap<object, Map<string, Checkin>>} */
 const FRESH = new WeakMap();
 
 /**
- * Bilan pas encore validé, avec ses chiffres recalculés sur les saisies du moment (séance manquée ou rattrapée après la
- * date du bilan, pesée tardive…) : le bilan, la fiche (Tendances), la carte de la file, le modèle de réponse et le
- * copilote disent la même chose. Calcul pur, rien n'est écrit : les chiffres sont figés à la validation
- * (`validateCheckin`). Les propositions ne bougent pas. Bilan validé (ou sans programme) : tel quel.
+ * Un bilan tel que le coach le lit. Pas encore validé : ses chiffres recalculés sur les saisies du moment (séance manquée
+ * ou rattrapée après la date du bilan, pesée tardive…) : le bilan, la fiche (Tendances), la carte de la file, le modèle de
+ * réponse et le copilote disent la même chose. Calcul pur, rien n'est écrit : les chiffres sont figés à la validation
+ * (`validateCheckin`). Les propositions ne bougent pas. Bilan validé (ou sans programme) : tel quel, sans ce que l'élève ne
+ * partage plus (`coachCheckin`). Tous les écrans du coach passent par ici.
  * @param {World} w @param {Checkin} chk @param {number} now @returns {Checkin}
  */
 export function freshCheckin(w, chk, now) {
-  if (!w || !chk || chk.status !== "a_valider" || !isKey(chk.week) || !isNum(now)) return chk;
+  if (!w || !chk || !isKey(chk.week) || !isNum(now)) return chk;
   const c = clientOf(w, chk.clientId);
-  const program = c ? programFor(w, c.id) : null;
-  if (!c || !program) return chk;
+  if (!c) return chk;
+  const program = programFor(w, c.id);
+  if (chk.status !== "a_valider" || !program) return coachCheckin(c, chk, todayOf(c, now));
   const key = `${chk.id}|${todayOf(c, now)}`;
   let memo = FRESH.get(w);
   if (!memo) { memo = new Map(); FRESH.set(w, memo); }
   const hit = memo.get(key);
   if (hit) return hit;
   const wc = weeklyCheckin(c, program, daysOf(w, c.id), chk.week, rulesOf(w, c.id), now, { decisions: w.decisions });
+  const metrics = withUnsaid(w, c, program, wc.metrics, wc, now), D = coachDays(c, daysOf(w, c.id)), today = todayOf(c, now);
   /** @type {Checkin} */
-  const out = { ...chk, metrics: wc.metrics, summary: wc.summary };
+  const out = { ...chk, metrics, summary: metrics === wc.metrics ? wc.summary : { text: [alertsLine(c, wc.alerts, daysOf(w, c.id), today), autoSummary(c, metrics, today, metrics.pains.length ? longPain(D, today) : null), ...wc.notes].filter(Boolean).join(" "), by: "auto" } };
   if (wc.notes.length) out.notes = wc.notes; else delete out.notes;
+  if (wc.care) out.care = wc.care; else delete out.care;
+  if (wc.alerts.length) out.alerts = wc.alerts; else delete out.alerts;
   memo.set(key, out);
   return out;
 }

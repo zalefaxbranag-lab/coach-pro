@@ -22,7 +22,7 @@ export const theWord = word => (/^[aeiouyéèêàâh]/i.test(word) ? `l'${word}`
  */
 export function ruleTexts(r, word) {
   const the = theWord(word);
-  /** @type {Record<'missed'|'progression'|'auto'|'deload'|'pain'|'assistant', string>} */
+  /** @type {Record<'missed'|'progression'|'auto'|'deload'|'reprise'|'pain'|'assistant', string>} */
   const t = {
     missed: {
       decaler: "La séance ratée passe au prochain jour d'entraînement et tout le programme suit (en Essentiel, jamais plus d'une séance de retard).",
@@ -42,6 +42,9 @@ export function ruleTexts(r, word) {
       : r.deload.mode === "signaux"
         ? `Proposée quand deux signaux se cumulent (forme en baisse, séances très dures, douleurs), ou un seul après ${r.deload.every} semaines ; pas en Essentiel.`
         : "Aucune semaine allégée proposée : tu la programmes toi-même si besoin.",
+    reprise: r.reprise === "meme"
+      ? "Après deux semaines ou plus sans séance, la première séance reprend les charges d'avant, sans les monter."
+      : "Après deux semaines ou plus sans séance, la première semaine est allégée : une série de moins, charges −10 % (−20 % après quatre semaines, −30 % après huit). Elles remontent ensuite de séance en séance. Une charge que tu choisis passe toujours telle quelle.",
     pain: `À partir de ${r.painThreshold}/10, la séance passe en mode prudent et l'exercice qui sollicite la zone est remplacé par ton alternative (sinon retiré). Tu reçois une carte Sécurité.`,
     assistant: r.assistant === "saisies"
       ? `L'assistant aide ${the} à noter séance, forme et repas ; toute question t'est transmise directement.`
@@ -66,7 +69,9 @@ export function replyText(delay, hours, word) {
   const d = clean(delay, 60);
   if (!d) return nb(`Rien n'est annoncé : ${the} ne sait pas quand attendre ta réponse.`);
   const shown = d[0].toLowerCase() + d.slice(1);
-  return nb(`Dans votre fil, sous ton nom, ${the} lit « Répond ${shown} ». ${hours ? "Chaque question en attente te montre le temps qui reste." : "Chaque question en attente te rappelle ta promesse."}`);
+  // Le bilan envoyé dit la même chose que le fil (engine/reply.js) : le jour promis, compté depuis l'envoi, ou ton texte.
+  return nb(hours ? `Dans votre fil, sous ton nom, ${the} lit « Répond ${shown} » ; après l'envoi de son bilan, le jour promis. Chaque question en attente te montre le temps qui reste.`
+    : `Dans votre fil, sous ton nom, et après l'envoi de son bilan, ${the} lit « Répond ${shown} ». Chaque question en attente te rappelle ta promesse.`);
 }
 
 /** @param {{ world: World }} props */
@@ -113,6 +118,11 @@ export function RulesCard({ world }) {
             onChange=${(/** @type {number|null} */ v) => { if (v != null && Math.round(v) !== r.deload.every) change({ deload: { mode: r.deload.mode, every: Math.round(v) } }, `Semaine allégée : ${Math.round(v)} semaines.`); }} />
         </div>
       </div>`}
+    <//>
+    <${Rule} title="Reprise après une coupure" text=${t.reprise}>
+      <${Segmented} label="Reprise après une coupure" value=${r.reprise}
+        options=${[{ value: "douceur", label: "En douceur" }, { value: "meme", label: "Comme avant" }]}
+        onChange=${(/** @type {CoachRules['reprise']} */ v) => change({ reprise: v }, v === "meme" ? "Reprise : les charges d'avant." : "Reprise en douceur après une coupure.")} />
     <//>
     <${Rule} title="Seuil de douleur" text=${t.pain}>
       <div class="cc-rule-step">

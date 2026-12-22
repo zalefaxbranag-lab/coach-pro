@@ -3,7 +3,7 @@
    forfaits à renouveler), les revenus des derniers mois, les seuils (franchise de TVA, plafond micro), le détail par
    élève et l'export CSV. Tout est calculé depuis le monde (activity-data.js) : rien n'est écrit en dur. Une invitation
    pas encore ouverte ne compte nulle part (ni attendu, ni élève actif, ni projection) : elle est dite à part. */
-import { html, useState, useMemo, useSeeded } from "../../lib/html.js";
+import { html, useEffect, useState, useMemo, useSeeded } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { store, useWorld, useNow, logError } from "../../lib/store.js";
 import * as E from "../../engine/index.js";
@@ -17,9 +17,11 @@ import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { activityOf, paymentRows, paymentYears, monthLabel, monthShort, monthName, slug, nb, aroundText, followWords, awaitedWords, nextAfterOwed, invitesText, heldText } from "./activity-data.js";
+import { nameOf } from "./programs-bits.js";
 import { RevenueChart } from "./activity-chart.js";
 import { RemindSheet, remindersSent } from "./activity-remind.js";
 import { RenewSheet, PaySheet } from "./client-admin.js";
+import { TAP_GUARD_MS } from "./client-status.js";
 
 /** « 8 déc. », « 1er déc. » @param {string} key */
 const dm = key => fmtDM(key).replace(/^1 /, "1er ");
@@ -120,8 +122,9 @@ function sessionsText(r) {
 }
 /**
  * Où en sont ses paiements (icône + mot) : « 150 € en retard » (rouge) ; « Échéance sam. 26 » (neutre) pour un
- * paiement à venir, « En attente » une fois son échéance arrivée (la ligne dit depuis quand) ; sinon « À jour » (vert) ;
- * invitation pas encore ouverte : « Invitation envoyée ».
+ * paiement à venir, « En attente » une fois son échéance arrivée (la ligne dit depuis quand) ; séances au-delà du forfait :
+ * « Forfait dépassé », la pastille de sa fiche (RC-11) ; suivi terminé, payé et pas fait : « Payé d'avance » (RC-09) ; sinon
+ * « À jour » (vert) ; invitation pas encore ouverte : « Invitation envoyée ».
  * @param {{ r: ClientRow, today: string }} p
  */
 function PayStatus({ r, today }) {
@@ -133,6 +136,8 @@ export function payBadge(r, today) {
   if (r.late.length) return { tone: /** @type {const} */ ("danger"), icon: "triangle-alert", label: keep(`${eur(r.lateSum / 100)} en retard`) };
   if (r.owed && r.owed.date <= today) return { tone: /** @type {const} */ ("neutral"), icon: "clock", label: "En attente" };
   if (r.owed) return { tone: /** @type {const} */ ("neutral"), icon: "clock", label: keep(`Échéance ${rel(r.owed.date, today)}`) };
+  if (r.forfait && r.forfait.over > 0) return { tone: /** @type {const} */ ("warn"), icon: "triangle-alert", label: "Forfait dépassé" };
+  if (r.prepaid) return { tone: /** @type {const} */ ("warn"), icon: "wallet", label: "Payé d'avance" };
   if (r.status === "paye") return { tone: /** @type {const} */ ("ok"), icon: undefined, label: "À jour" };
   if (r.waiting) return { tone: /** @type {const} */ ("info"), icon: "send", label: "Invitation envoyée" };
   return null;
@@ -156,6 +161,8 @@ export function ActivityView({ base }) {
   const words = `${word}s`;
   /** @param {Client} c */
   const open = c => nav.go(`${base}/eleve/${encodeURIComponent(c.id)}`);
+  // Un signe grave attend le coach : pas de rappel d'argent à cet élève, comme dans la file ; le lien mène à sa carte (RC-07).
+  const care = { of: (/** @type {Client} */ c) => E.careFirst(w, c, now), go: () => nav.go(base) };
 
   /** « Marquer payé » : jour de l'encaissement et mode de règlement d'abord (feuille). @param {LateItem} item */
   const markPaid = item => { haptic("tap"); setPaying({ clientId: item.client.id, paymentId: item.payment.id }); };
@@ -178,9 +185,9 @@ export function ActivityView({ base }) {
         ${todoCount === 0
           ? html`<${Notice} tone="ok" title="Tout est à jour">Aucun paiement en retard, aucun forfait à renouveler.<//>`
           : html`<div class="stack" style="--gap:10px">
-              ${a.late.map(item => html`<${LateCard} key=${`p-${item.payment.id}`} item=${item} sentAt=${sent[item.payment.id] || null} now=${now} onOpen=${open} onPaid=${markPaid}
+              ${a.late.map(item => html`<${LateCard} key=${`p-${item.payment.id}`} item=${item} care=${care.of(item.client)} onCare=${care.go} sentAt=${sent[item.payment.id] || null} now=${now} onOpen=${open} onPaid=${markPaid}
                 onRemind=${() => setRemind({ kind: "paiement", client: item.client, payment: item.payment, daysLate: item.daysLate })} />`)}
-              ${a.forfaits.map(item => html`<${ForfaitCard} key=${`f-${item.client.id}`} item=${item} onOpen=${open}
+              ${a.forfaits.map(item => html`<${ForfaitCard} key=${`f-${item.client.id}`} item=${item} care=${care.of(item.client)} onCare=${care.go} onOpen=${open}
                 onRenew=${() => { haptic("tap"); setRenew(item.client.id); }}
                 onRemind=${() => setRemind({ kind: "forfait", client: item.client, forfait: item.forfait })} />`)}
             </div>`}
@@ -202,7 +209,7 @@ export function ActivityView({ base }) {
       ${a.rows.length > 0 && html`<${Chips} label=${`Filtrer les ${words}`}>
         <${Chip} pressed=${filter === "tous"} count=${a.rows.length} onClick=${() => setFilter("tous")}>Tous<//>
         <${Chip} pressed=${filter === "retard"} count=${a.rows.filter(r => r.late.length).length} onClick=${() => setFilter("retard")}>En retard<//>
-        <${Chip} pressed=${filter === "forfaits"} count=${a.rows.filter(r => r.forfaitSoon).length} onClick=${() => setFilter("forfaits")}>Forfaits bientôt finis<//>
+        <${Chip} pressed=${filter === "forfaits"} count=${a.rows.filter(r => r.forfaitSoon).length} onClick=${() => setFilter("forfaits")}>Forfaits à renouveler<//>
       <//>`}
       <div class="mt12">
         ${a.rows.length === 0
@@ -218,7 +225,7 @@ export function ActivityView({ base }) {
       <${Notice} icon="info">${nb("Encaissement en ligne (carte, prélèvement), relances automatiques et factures conformes : dans la prochaine version.")}<//>
     </section>
     <${RemindSheet} target=${remind} onClose=${() => setRemind(null)} />
-    ${renewing && html`<${RenewSheet} client=${renewing} now=${now} onClose=${() => setRenew(null)} />`}
+    ${renewing && html`<${RenewSheet} w=${w} client=${renewing} now=${now} onClose=${() => setRenew(null)} />`}
     ${payClient && payment && html`<${PaySheet} key=${payment.id} w=${w} client=${payClient} payment=${payment} mode="encaisser" now=${now} onClose=${() => setPaying(null)} />`}
     <${BeforeSheet} open=${beforeOpen} year=${a.year} before=${a.before} onClose=${() => setBeforeOpen(false)} />
     <${ExportSheet} open=${exportOpen} year=${a.year} word=${word} onClose=${() => setExportOpen(false)} />
@@ -326,7 +333,8 @@ function Kpis({ a, words }) {
   // Suivis en pause : pas comptés parmi les actifs, le chiffre le dit (NC-08).
   const pausedSub = a.paused > 0 ? `${plural(a.paused, "suivi en pause", "suivis en pause")}, non ${a.paused > 1 ? "comptés" : "compté"}` : null;
   const ses = a.sessions || a.sessionsPrev ? cmp(a.sessions - a.sessionsPrev, d => `${d > 0 ? "+" : "−"}${num(Math.abs(d), 0)}`) : { delta: null, dir: /** @type {const} */ ("flat") };
-  const expectedSub = a.lateTotal > 0 ? html`<span class="cc-late-sub">dont ${money(a.lateTotal)} en retard</span>` : a.expected > 0 ? "Reste à encaisser" : "Rien en attente";
+  const over = a.overTotal > 0 ? `${money(a.overTotal)} au-delà ${a.rows.filter(r => r.forfait && r.forfait.over > 0).length > 1 ? "des forfaits" : "d'un forfait"}` : "";
+  const expectedSub = a.lateTotal > 0 ? html`<span class="cc-late-sub">dont ${money(a.lateTotal)} en retard</span>${over && html`<br />et ${over}`}` : over ? `dont ${over}` : a.expected > 0 ? "Reste à encaisser" : "Rien en attente";
   return html`<div>
     <div class="kpis">
       <${Card} class="cc-kpi"><${Stat} k="Encaissé ce mois" v=${money(a.paidMonth)} delta=${paid.delta} dir=${paid.dir} /><//>
@@ -335,17 +343,29 @@ function Kpis({ a, words }) {
       <${Card} class="cc-kpi"><${Stat} k=${`Séances faites par tes ${words}`} v=${num(a.sessions, 0)} delta=${ses.delta} dir=${ses.dir}
         sub=${a.sessionsWithMe > 0 ? `dont ${a.sessionsWithMe} avec toi, en présentiel` : null} /><//>
     </div>
-    ${a.invites.length > 0 && html`<p class="small cc-invites"><${Icon} name="send" size=${16} /><span>${nb(`${cap(invitesText(a.invites))}.`)}</span></p>`}
-    ${a.held.length > 0 && html`<p class="small cc-invites cc-held"><${Icon} name="circle-pause" size=${16} /><span>${nb(heldText(a.held, a.today))}</span></p>`}
+    ${a.invites.length > 0 && html`<p class="small cc-invites"><${Icon} name="send" size=${16} /><span>${nb(`${cap(invitesText(a.invites, nameOf))}.`)}</span></p>`}
+    ${a.held.length > 0 && html`<p class="small cc-invites cc-held"><${Icon} name="circle-pause" size=${16} /><span>${nb(heldText(a.held, a.today, nameOf))}</span></p>`}
     <p class="xs muted cc-foot">Comparaisons avec ${periodText(a.prevTo)}.</p>
   </div>`;
 }
 
 /**
- * Paiement en retard : marquer payé, ou relancer.
- * @param {{ item: LateItem, sentAt: number|null, now: number, onOpen: (c: Client) => void, onPaid: (i: LateItem) => void, onRemind: () => void }} p
+ * Pourquoi aucun rappel ne part pour l'instant, et le chemin vers l'alerte (RC-07). L'écran change un instant après : le second
+ * toucher d'un doigt qui insiste (60 à 300 ms) tombe ici, jamais sur un bouton de la file.
+ * @param {{ text: string, onCare: () => void }} p
  */
-function LateCard({ item, sentAt, now, onOpen, onPaid, onRemind }) {
+function CareFirst({ text, onCare }) {
+  const [going, setGoing] = useState(false);
+  useEffect(() => { if (!going) return undefined; const id = setTimeout(() => { setGoing(false); onCare(); }, TAP_GUARD_MS); return () => clearTimeout(id); }, [going]);
+  return html`<button type="button" class="cc-care" onClick=${() => { haptic("tap"); setGoing(true); }}><${Icon} name="shield-alert" size=${18} /><span class="grow">${nb(text)}</span><${Icon} name="chevron-right" class="chev" /></button>
+    ${going && html`<div class="ca-tapguard" aria-hidden="true"></div>`}`;
+}
+
+/**
+ * Paiement en retard : marquer payé, ou relancer. `care` : un signe grave attend le coach, prendre des nouvelles d'abord.
+ * @param {{ item: LateItem, care: string, onCare: () => void, sentAt: number|null, now: number, onOpen: (c: Client) => void, onPaid: (i: LateItem) => void, onRemind: () => void }} p
+ */
+function LateCard({ item, care, onCare, sentAt, now, onOpen, onPaid, onRemind }) {
   const c = item.client, p = item.payment;
   const name = `${c.firstName} ${c.lastName}`.trim();
   return html`<${Card} class="cc-todo">
@@ -355,25 +375,26 @@ function LateCard({ item, sentAt, now, onOpen, onPaid, onRemind }) {
         <span class="grow stack" style="--gap:4px">
           <span class="strong clamp1">${name}</span>
           <span class="cc-todo-line"><${Status} tone="danger" icon="triangle-alert" label=${`En retard de ${plural(item.daysLate, "jour")}`} />
-            <span class="small muted">échéance du ${dm(p.date)}</span></span>
+            <span class="small muted">${p.restOf ? "reste d'un paiement, " : ""}échéance du ${whole(dm(p.date))}</span></span>
           ${sentAt && html`<span class="small muted cc-sent"><${Icon} name="send" size=${14} /> Rappel envoyé ${fmtAgo(sentAt, now)}</span>`}
         </span>
       </button>
       <span class="cc-amount tnum">${eur(p.amount)}</span>
     </div>
-    <div class="cc-todo-actions">
+    ${care && html`<${CareFirst} text=${care} onCare=${onCare} />`}
+    <div class=${`cc-todo-actions${care ? " one" : ""}`}>
       <${Button} kind="ok-soft" icon="check" onClick=${() => onPaid(item)}>Marquer payé<//>
-      <${Button} kind="secondary" icon="send" onClick=${onRemind}>Relancer<//>
+      ${!care && html`<${Button} kind="secondary" icon="send" onClick=${onRemind}>Relancer<//>`}
     </div>
   <//>`;
 }
 
 /**
  * Forfait bientôt fini, terminé ou dépassé : « Renouveler le forfait » (action principale), ou préparer un rappel.
- * Les séances décomptées au-delà du forfait sont dites telles quelles : elles sont dues.
- * @param {{ item: ForfaitItem, onOpen: (c: Client) => void, onRenew: () => void, onRemind: () => void }} p
+ * Les séances décomptées au-delà du forfait sont dites telles quelles : elles sont dues. `care` : comme `LateCard`.
+ * @param {{ item: ForfaitItem, care: string, onCare: () => void, onOpen: (c: Client) => void, onRenew: () => void, onRemind: () => void }} p
  */
-function ForfaitCard({ item, onOpen, onRenew, onRemind }) {
+function ForfaitCard({ item, care, onCare, onOpen, onRenew, onRemind }) {
   const c = item.client, f = item.forfait;
   const name = `${c.firstName} ${c.lastName}`.trim();
   // Fin : la dernière séance prévue par l'agenda quand il la place (la même que la file), sinon une estimation.
@@ -396,9 +417,10 @@ function ForfaitCard({ item, onOpen, onRenew, onRemind }) {
       <span class="cc-amount tnum" aria-label=${done}>${f.used}/${f.total}</span>
     </div>
     <${ProgressBar} value=${f.total ? f.used / f.total : 0} tone="warn" label=${`Forfait : ${done}`} height=${6} />
+    ${care && html`<${CareFirst} text=${care} onCare=${onCare} />`}
     <div class="cc-todo-actions fit">
       <${Button} kind="primary" icon="repeat" onClick=${onRenew}>Renouveler le forfait<//>
-      <${Button} kind="secondary" icon="send" onClick=${onRemind}>Préparer un rappel<//>
+      ${!care && html`<${Button} kind="secondary" icon="send" onClick=${onRemind}>Préparer un rappel<//>`}
     </div>
   <//>`;
 }
@@ -458,13 +480,13 @@ function Thresholds({ a, onBefore }) {
         <span class="mid-num">${money(a.total)}</span>
       </div>
     </div>
-    <div class="cc-before">
+    ${(a.before > 0 || !a.covered) && html`<div class="cc-before">
       ${a.before > 0
         ? html`<span class="small sub">${nb(`dont ${money(a.before)} avant ${APP_NAME} et ${money(a.ytd)} notés dans ${APP_NAME}`)}</span>
           <${Button} kind="ghost" size="s" icon="pencil" class="cc-before-edit" onClick=${onBefore} label=${`Modifier le montant encaissé en ${a.year} avant ${APP_NAME}`}>Modifier<//>`
         : html`<span class="small sub">${nb(`Déjà encaissé en ${a.year} avant ${APP_NAME} ?`)}</span>
           <${Button} kind="secondary" size="s" icon="plus" class="cc-before-edit" onClick=${onBefore}>Indiquer<//>`}
-    </div>
+    </div>`}
     <div class="cc-gauge mt16" role="img" aria-label=${`${money(a.total)} encaissés en ${a.year}${a.before > 0 ? `, dont ${money(a.before)} avant ${APP_NAME}` : ""}. ${ts.map(t => `${t.label} : ${eur(t.amount)}, atteinte à ${Math.round(t.ratio * 100)} %`).join(". ")}.`}>
       <div class=${`cc-gauge-track${alert ? " warn" : ""}`}>
         <i style=${`width:${(fill * 100).toFixed(2)}%`}></i>

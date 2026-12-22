@@ -16,7 +16,7 @@ import { useToast, useStopScreen, useConfirm } from "../../ui/screen.js";
 import { drawingOf } from "../../domain/beginner.js";
 import {
   stepState, stepTitle, planRowSub, painWord, setText, isRecord, planChanges, replaceChoices, noReplaceText, defaultReason, KNEE_PAD,
-  KIT_CHOICES, kitWords, SPORT_WORDS, oddValues, prudentWords,
+  KIT_CHOICES, kitWords, SPORT_WORDS, oddValues, prudentWords, zoneWord,
 } from "./session-plan.js";
 import { NumField, FeelPicker, PainScale } from "./session-ui.js";
 import { coachReceives, notReceivedLine, painReachText } from "./coach-reach.js";
@@ -105,12 +105,12 @@ export function ReplaceSheet({ onClose, onPain, item, me, w, plan, logId }) {
   /** @param {import("../../domain/exercises.js").Exercise|null} to */
   const choose = to => {
     const at = Date.now();
-    const text = to ? `${reason} : ${to.name} à la place de ${item.name}.` : `${reason} : ${item.name} retiré pour aujourd'hui.`;
+    const text = to ? `${reason} : ${to.name} à la place ${E.deEx(item.name)}.` : `${reason} : ${item.name} retiré pour aujourd'hui.`;
     const token = store.update(to ? "Exercice remplacé" : "Exercice retiré", x => E.substituteItem(x, { clientId: me.id, logId, itemId: item.itemId, toExerciseId: to ? to.id : null, why: text }, at));
     if (!token) { toast("Impossible de remplacer cet exercice.", { tone: "danger" }); return; }
     haptic("ok");
     onClose();
-    toast(to ? `${to.name} à la place de ${item.name}.` : `${item.name} retiré pour aujourd'hui.`, { icon: "repeat", undo: () => store.revert(token) });
+    toast(to ? `${to.name} à la place ${E.deEx(item.name)}.` : `${item.name} retiré pour aujourd'hui.`, { icon: "repeat", undo: () => store.revert(token) });
   };
   /** @param {import("../../domain/exercises.js").Exercise} e @param {boolean} byCoach */
   const row = (e, byCoach) => html`<button type="button" class="row" key=${e.id} onClick=${() => choose(e)}>
@@ -343,9 +343,12 @@ export function PainSheet({ onClose, item, me, w, plan, mode, onStop, onEnd, wit
   const rank = (/** @type {string} */ id) => { const i = likely.indexOf(id); return i < 0 ? likely.length : i; };
   const zones = [...ZONES].sort((a, b) => rank(a.id) - rank(b.id));
   const typed = note.trim();
+  // Déjà noté aujourd'hui : une autre zone s'ajoute, la même zone change de note ; rien d'autre ne bouge (VE-04).
+  const known = E.painListOf(plan.readiness);
+  const same = zone ? known.find(p => p.zone === zone) || null : null;
   const chest = zone === CHEST;
   const danger = chest ? { kind: /** @type {import("../../ui/screen.js").StopKind} */ ("coeur") } : typed ? detectDanger(typed) : null;
-  const severe = !danger && !!zone && score !== null && E.isSeverePain(score, typed);
+  const severe = !danger && !!zone && score !== null && E.isSeverePain(score, typed || (same ? same.note : ""));
   /**
    * Écran d'arrêt d'abord, puis l'alerte (séance arrêtée). La feuille se ferme : l'écran de séance montre ensuite
    * « Séance arrêtée ». @param {import("../../ui/screen.js").StopKind} kind @param {import("../../ui/screen.js").StopKind} screen @param {string} [text]
@@ -383,6 +386,7 @@ export function PainSheet({ onClose, item, me, w, plan, mode, onStop, onEnd, wit
     const changes = planChanges(before, after);
     haptic("ok");
     const prudent = !!after && after.mode === "prudente" && before.mode !== "prudente";
+    if (sc === 0) { onClose(); toast("Tant mieux ! C'est noté.", { icon: "activity", undo: () => store.revert(token) }); return; }
     setResult({ above: sc >= R.painThreshold, changes, prudent, prudentText: prudent ? prudentWords(before, after) : undefined, consult: after ? after.consult : undefined, zone: z, score: sc });
   };
   if (result) return html`<${PainResultSheet} onClose=${onClose} result=${result} coach=${coach} w=${w} note=${note} onStop=${onStop} onEnd=${onEnd} setsDone=${plan.log && Array.isArray(plan.log.sets) ? plan.log.sets.length : 0} session=${plan.name} />`;
@@ -394,16 +398,17 @@ export function PainSheet({ onClose, item, me, w, plan, mode, onStop, onEnd, wit
       <button type="button" class="btn danger block sa-alert-btn" onClick=${() => raise("malaise", "autre", undefined, true)}>
         <${Icon} name="shield-alert" /><span>${ALERT_BUTTON}</span>
       </button>
+      ${known.length > 0 && html`<p class="small sub sa-p">Déjà noté aujourd'hui : ${known.map(p => `${zoneWord(p.zone)}\u00a0${p.score}/10`).join(", ")}. Tu as mal ailleurs ? Choisis l'endroit : ce qui est noté reste noté.</p>`}
       <div>
         <div class="sa-q">Où ?</div>
         <div class="sa-zones" role="group" aria-label="Zone">
           <${Chip} key=${CHEST} pressed=${chest} onClick=${() => setZone(CHEST)}>Poitrine<//>
-          ${zones.map(z => html`<${Chip} key=${z.id} pressed=${zone === z.id} onClick=${() => setZone(z.id)}>${z.label}<//>`)}
+          ${zones.map(z => html`<${Chip} key=${z.id} pressed=${zone === z.id} onClick=${() => { setZone(z.id); if (score === 0) setScore(null); }}>${z.label}<//>`)}
         </div>
       </div>
       ${!chest && html`<div>
-        <div class="sa-q">À quel point ? <span class="sa-q-word">${score === null ? "De 1 (gêne légère) à 10 (très forte)" : `${score}/10 · ${painWord(score)}`}</span></div>
-        <${PainScale} score=${score} onPick=${setScore} />
+        <div class="sa-q">À quel point ? <span class="sa-q-word">${score === null ? (same ? `${same.score}/10 tout à l'heure. Et maintenant ?` : "De 1 (gêne légère) à 10 (très forte)") : score === 0 ? "Aucune douleur" : `${score}/10 · ${painWord(score)}`}</span></div>
+        <${PainScale} score=${score} onPick=${setScore} none=${!!same} />
       </div>`}
       <div>
         <div class="sa-q">${reach && coach ? `Un mot pour ${coach.firstName} ?` : "Un mot ?"} <span class="sa-q-word">${reach && coach ? `Facultatif, envoyé à ${coach.firstName}` : "Facultatif, gardé avec ta douleur"}</span></div>
@@ -466,7 +471,7 @@ export function PainResultSheet({ onClose, result, coach, w, note, onStop, onEnd
       ${onStop && reach && coach && html`<p class="small muted">Si tu arrêtes, ${coach.firstName} verra que c'est à cause d'une douleur.</p>`}
       ${unreached && html`<div class="stack" style="--gap:8px"><${Notice} tone="warn" icon="smartphone">${unreached}<//>
         ${coach && html`<${ReachButtons} coach=${coach.firstName} text=${toSend} />`}</div>`}
-      ${warn && html`<div class="sa-howto-box warn"><div class="sa-howto-k"><${Icon} name="triangle-alert" size=${16} />Ce qui doit t'alerter</div><p>${E.PAIN_WATCH}</p></div>`}
+      ${warn && html`<div class="sa-howto-box warn"><div class="sa-howto-k"><${Icon} name="triangle-alert" size=${16} />Ce qui doit t'alerter</div><p>${E.painAdvice(result.zone).watch}</p></div>`}
       ${result.consult && html`<${Notice} tone="warn">${result.consult}<//>`}
       ${end && html`<p class="small sub sa-painres-end"><${Icon} name="circle-pause" size=${16} /><span>${setsDone > 0
         ? "Tu préfères t'arrêter là ? « Arrêter la séance » : ce que tu as fait reste noté."
@@ -478,7 +483,7 @@ export function PainResultSheet({ onClose, result, coach, w, note, onStop, onEnd
 /* ================= Comment faire ? ================= */
 
 /** Libellé du lien vers la démo vidéo du coach (K4) : « Voir la démo de Léa », « Voir la démo » sans coach. @param {string|null|undefined} coach */
-export const videoLabel = coach => (coach ? `Voir la démo de ${coach}` : "Voir la démo");
+export const videoLabel = coach => (coach ? `Voir la démo ${E.deNom(coach)}` : "Voir la démo");
 
 /**
  * Dessin du geste (EQ-27, ED-31) : position de départ et d'arrivée côte à côte, avec leur légende. Le trait suit la
@@ -488,7 +493,7 @@ export const videoLabel = coach => (coach ? `Voir la démo de ${coach}` : "Voir 
  */
 export function Figure({ drawing, name, small }) {
   const caps = drawing.caps;
-  return html`<div class=${cx("sa-fig", small && "small")} role="img" aria-label=${`Dessin de ${name} : ${caps.join(", puis ")}.`}>
+  return html`<div class=${cx("sa-fig", small && "small")} role="img" aria-label=${`Dessin ${E.deEx(name)} : ${caps.join(", puis ")}.`}>
     ${drawing.poses.map((pose, i) => html`${i > 0 && html`<span class="sa-fig-arrow" aria-hidden="true"><${Icon} name="arrow-right" size=${small ? 14 : 18} /></span>`}
       <div class="sa-fig-one" key=${i} aria-hidden="true">
         <svg viewBox="0 0 120 100" class="sa-fig-svg" focusable="false">

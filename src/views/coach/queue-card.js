@@ -6,19 +6,21 @@ import { store } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtTime, fmtDM, dayKey } from "../../lib/dates.js";
-import { clientOf, resolveCard, draftFor, todayFor, programFor, coachTzOf, cardDone, tomorrow4h } from "../../engine/index.js";
-import { alternativesFor, getExercise } from "../../domain/exercises.js";
+import { clientOf, resolveCard, draftFor, todayFor, programFor, coachTzOf, cardDone, tomorrow4h, absenceCharge } from "../../engine/index.js";
+import { alternativesFor } from "../../domain/exercises.js";
 import { zoneLabel } from "../../domain/zones.js";
 import { Avatar, Badge, Status, Notice, Empty } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
-import { cardMeta, visibleActions, isWriting, actionToast, cut, questionDue, questionDeadline, laterChoices, ageText, keepUnits, deNom } from "./queue-logic.js";
-import { firstNameOf, reducedMotion } from "./queue-data.js";
+import { cardMeta, visibleActions, isWriting, actionToast, cut, questionDue, questionDeadline, laterChoices, ageText, keepUnits, deNom, sessionsIn } from "./queue-logic.js";
+import { firstNameOf } from "./queue-data.js";
+import { reducedMotion } from "../../lib/scroll.js";
 import { ReplySheet } from "./queue-reply.js";
 import { LogSessionSheet } from "./client-today.js";
 import { RenewSheet, PaySheet } from "./client-admin.js";
 import { RemindSheet, targetOfCard } from "./activity-remind.js";
+import { keptText } from "./money-words.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Card} Card */
@@ -72,9 +74,10 @@ export function openPath(card, base) {
 
 /**
  * Actions des cartes : feuilles (répondre, changer l'exercice), sortie animée (≤ 180 ms), toast « Annuler ».
- * @param {{ w: World, now: number, base: string }} o
+ * @param {{ w: World, now: number, base: string, onSplit?: (card: Card) => void }} o  onSplit : « Une par une » (séances en
+ *   présentiel pas notées)
  */
-export function useCardActions({ w, now, base }) {
+export function useCardActions({ w, now, base, onSplit }) {
   const nav = useNav();
   const toast = useToast();
   const [reply, setReply] = useState(/** @type {{card: Card, actionId: string, draft: string}|null} */ (null));
@@ -114,13 +117,16 @@ export function useCardActions({ w, now, base }) {
     if (isWriting(a.id)) { setReply({ card, actionId: a.id, draft: draftFor(w, card, Date.now()) }); return; }
     if (a.id === "remplacer") { setSwap(card); return; }
     if (a.id === "ouvrir") { nav.go(openPath(card, base)); return; }
+    if (a.id === "une_par_une") { if (onSplit) onSplit(card); return; }
     if (a.id === "nouveau_cycle") { const to = newCyclePath(w, card, base); if (to) nav.go(to); else nav.go(`${base}/programmes`); return; }
     if (a.id === "noter") { setLogFor({ card, date: card.ref && typeof card.ref.date === "string" ? card.ref.date : "" }); return; }
     if (a.id === "renouveler") { setRenew(card); return; }
     // « Marquer payé » : le jour de l'encaissement et le mode de règlement d'abord (aujourd'hui par défaut).
     if (a.id === "paye" && card.ref && card.ref.paymentId) { setPaying(card); return; }
     if (a.id === "plus_tard") { setLater(card); return; }
-    leaveThen(card, () => { resolveNow(card, a.id); });
+    // « Pas eu lieu », séance déjà payée : l'argent reste noté, et c'est dit (RC-02).
+    const got = a.id === "pas_la" && card.ref && card.ref.kind === "absence" ? absenceCharge(clientOf(w, card.clientId), card.ref.date) : null;
+    leaveThen(card, () => { resolveNow(card, a.id, undefined, got && got.cashed > 0 ? `Noté : pas de séance ce jour-là. ${keptText(/** @type {any} */ (clientOf(w, card.clientId)), got.cashed, 0, "depuis sa fiche")}` : undefined); });
   };
   /** @param {Card} card @param {number} until */
   const snooze = (card, until) => {
@@ -141,9 +147,9 @@ export function useCardActions({ w, now, base }) {
       onPick=${(/** @type {{itemId: string, toExerciseId: string}} */ p) => { const c = swap; setSwap(null); leaveThen(c, () => { resolveNow(c, "remplacer", p); }); }} />`}
     ${logFor && html`<${LogSessionSheet} w=${w} clientId=${logFor.card.clientId} date=${logFor.date} now=${now} onClose=${() => setLogFor(null)}
       onDone=${() => setLogFor(null)} />`}
-    ${renewing && html`<${RenewSheet} key=${renewing.id} client=${renewing} now=${now} onClose=${() => setRenew(null)} />`}
+    ${renewing && html`<${RenewSheet} key=${renewing.id} w=${w} client=${renewing} now=${now} onClose=${() => setRenew(null)} />`}
     ${paying && payClient && payment && html`<${PaySheet} key=${paying.id} w=${w} client=${payClient} payment=${payment} mode="encaisser" now=${now}
-      onClose=${() => setPaying(null)} andThen=${(/** @type {World} */ x, /** @type {number} */ t) => cardDone(x, { cardId: paying.id }, t)} />`}
+      onClose=${() => setPaying(null)} andThen=${(/** @type {World} */ x, /** @type {number} */ t) => cardDone(x, { cardId: paying.ref.cardIds ? paying.ref.cardIds[0] : paying.id, how: "paye" }, t)} />`}
     ${remind && html`<${RemindSheet} target=${remind} onClose=${() => setRemind(null)} />`}
     ${later && html`<${LaterSheet} w=${w} card=${later} onClose=${() => setLater(null)} onPick=${(/** @type {number} */ u) => snooze(later, u)}
       onReply=${() => { const c = later; setLater(null); setReply({ card: c, actionId: "repondre", draft: draftFor(w, c, Date.now()) }); }} />`}`;
@@ -231,12 +237,15 @@ export function QueueCard({ w, card, now, live, selected, fresh, leaving, enter,
   const due = card.type === "question" ? questionDue(card, w.coach && /** @type {any} */ (w.coach).replyDelay, now, coachTzOf(w)) : null;
   const titleId = `ca-q-${card.id}`;
   const cls = ["ca-qwrap", enter && "ca-enter", leaving && "ca-leave"].filter(Boolean).join(" ");
-  const subject = (c && c.firstName) || "l'élève";
+  const subject = c ? firstNameOf(w, c.id) : "l'élève";
+  // Plusieurs élèves dans une carte (séances en présentiel pas notées) : pas l'avatar d'un seul, et toucher la déplie.
+  const group = sessionsIn(card).length > 0;
   return html`<div class=${cls} data-card=${card.id}>
     <div class="ca-qclip">
       <article class=${`card ca-qcard t-${card.type}${selected ? " selected" : ""}${compact ? " compact" : ""}`} aria-labelledby=${titleId}>
         <div class="ca-qgrid">
-          <${Avatar} person=${c} size=${compact ? "s" : "m"} presence=${live ? "live" : null} />
+          ${group ? html`<span class=${`tile neutral ca-qtile${compact ? " s" : ""}`} aria-hidden="true"><${Icon} name=${meta.icon} /></span>`
+            : html`<${Avatar} person=${c} size=${compact ? "s" : "m"} presence=${live ? "live" : null} />`}
           <div class="ca-qmain">
             <div class="ca-qtop">
               <${Status} tone=${meta.tone} icon=${meta.icon} label=${meta.label} />
@@ -247,7 +256,7 @@ export function QueueCard({ w, card, now, live, selected, fresh, leaving, enter,
             </div>
             <h2 class="ca-qtitle" id=${titleId}>
               <button type="button" class="ca-hit" onClick=${() => onOpen(card)} aria-current=${selected ? "true" : undefined}
-                aria-label=${`${card.title}. ${compact ? "Afficher le détail" : `Ouvrir la fiche ${deNom(subject)}`}`}>${card.title}</button>
+                aria-label=${`${card.title}. ${compact ? "Afficher le détail" : group ? "Les voir une par une" : `Ouvrir la fiche ${deNom(subject)}`}`}>${card.title}</button>
             </h2>
             <p ref=${whyRef} class=${`ca-qwhy wrap-any${more ? "" : " clamp2"}`}>${card.why}</p>
             ${(clipped || more) && html`<button type="button" class="ca-link ca-more" aria-expanded=${String(more)}
@@ -265,6 +274,3 @@ export function QueueCard({ w, card, now, live, selected, fresh, leaving, enter,
     </div>
   </div>`;
 }
-
-/** Nom d'un exercice (repli « Exercice »). @param {string|undefined} id */
-export const exLabel = id => (getExercise(id) || { name: "Exercice" }).name;

@@ -9,13 +9,13 @@ import { Icon } from "../../ui/icons.js";
 import { Button, IconButton, Field, Select, Segmented, TextArea, Chip, Notice } from "../../ui/components.js";
 import { GOALS, BLOCK_TYPES, describeItem, estimateMinutes, fmtSec } from "../../domain/program.js";
 import { getExercise, searchExercises, alternativesFor, isPerHand, REGIONS, EQUIPMENT } from "../../domain/exercises.js";
-import { plural, cap, kg as kgText } from "../../lib/format.js";
+import { plural, cap, num, kg as kgText } from "../../lib/format.js";
 import { useWorld } from "../../lib/store.js";
-import { clientOf } from "../../engine/index.js";
+import { clientOf, percentMaxes, percentKg, byPercent } from "../../engine/index.js";
 import { NumField, DurationField, RepsField, DaysField, TextField, spreadDays } from "./editor-fields.js";
 import { findPath, isChained, setsFromBlock, tempoOf, letterOf, itemMoves, demoLinkOf, weekPlan, weekPlanParts, DAY_LONG } from "./editor-model.js";
-import { blockLabel, WeekText, perHandText } from "./editor-plan.js";
-import { useWord, leMot, auMot, quote, LEVEL_OPTS, AUDIENCE_OPTS, levelHelp } from "./programs-bits.js";
+import { blockLabel, WeekText, perHandText, useRealDays } from "./editor-plan.js";
+import { useWord, leMot, auMot, quote, deNom, LEVEL_OPTS, AUDIENCE_OPTS, levelHelp } from "./programs-bits.js";
 
 /** @typedef {import("../../lib/types.js").Program} Program */
 /** @typedef {import("../../lib/types.js").Session} Session */
@@ -56,6 +56,7 @@ export function NodePanel({ program, sel, act, wide }) {
   // Copie d'un élève : son prénom, pour dire ce que ses charges et durées veulent dire à sa prochaine séance.
   const w = useWorld();
   const who = program.clientId ? (clientOf(w, program.clientId) || { firstName: "" }).firstName || "" : "";
+  const real = useRealDays(program);
   if (sel.kind === "program") return html`<${Panel} wide=${wide} crumb="Programme" title="Réglages du programme"><${ProgramPanel} p=${program} act=${act} /><//>`;
   const path = findPath(program, sel.id);
   if (!path) return html`<div class="cb-panel"><p class="sub">Cet élément a été retiré.</p></div>`;
@@ -64,7 +65,7 @@ export function NodePanel({ program, sel, act, wide }) {
     const s = path.session;
     const n = program.sessions.length;
     // Rythme fixe calé sur la semaine : le jour de la séance (comme dans le plan) plutôt que sa lettre.
-    const plan = weekPlan(program);
+    const plan = weekPlan(program, real);
     const day = plan && plan.kind === "jours" ? plan.dayOf[path.s] : 0;
     return html`<${Panel} wide=${wide} crumb=${day ? DAY_LONG[day - 1] : `Séance ${letterOf(path.s)}`} title=${sName} issue=${act.issueOf(s.id)}
       actions=${html`<${Actions} wide=${wide} what="la séance" up=${path.s > 0} down=${path.s < n - 1}
@@ -86,11 +87,13 @@ export function NodePanel({ program, sel, act, wide }) {
   if (sel.kind === "item" && path.item && path.block) {
     const it = path.item, b = path.block;
     const mv = itemMoves(program, it.id);
+    // Copie d'un élève, charge en « % du max » : son max sur cet exercice, pour dire les kilos.
+    const line = program.clientId && typeof it.pct === "number" ? percentMaxes(w, program.clientId, Date.now(), [program]).find(m => m.exerciseId === it.exerciseId) : null;
     return html`<${Panel} wide=${wide} crumb=${`${sName} · ${b.type === "series" ? "Séries" : blockLabel(b.type)}`} title=${it.name} issue=${act.issueOf(it.id)}
       actions=${html`<${Actions} wide=${wide} what="l'exercice" up=${mv.up} down=${mv.down}
         onUp=${() => act.moveItem(it.id, -1)} onDown=${() => act.moveItem(it.id, 1)}
         onCopy=${() => act.duplicateItem(it.id)} onDelete=${() => act.removeItem(it.id)} />`}>
-      <${ItemPanel} it=${it} b=${b} act=${act} who=${who} />
+      <${ItemPanel} it=${it} b=${b} act=${act} who=${who} max=${line ? line.ref : null} />
     <//>`;
   }
   return null;
@@ -136,7 +139,7 @@ function ProgramPanel({ p, act }) {
   const { word } = useWord();
   const sc = p.schedule;
   const fixe = sc.mode === "fixe";
-  const week = weekPlanParts(p);
+  const week = weekPlanParts(p, useRealDays(p));
   const src = p.source;
   return html`<div class="stack cb-fields" style="--gap:18px">
     <${Field} label="Nom du programme">
@@ -347,14 +350,34 @@ export function nextLoadHint(it, who, hand) {
   const txt = (/** @type {unknown} */ v) => (typeof v === "number" && v > 0 ? `${kgText(v)}${hand ? " par haltère" : ""}` : "sans charge");
   const kg = typeof it.kg === "number" ? it.kg : null, pct = typeof it.pct === "number" ? it.pct : null;
   if (kg === (cur.kg ?? null) && pct === (cur.pct ?? null)) {
-    if (cur.kg === null || cur.kg === undefined) return cur.chosen ? `Sans charge à la prochaine séance de ${who}, comme tu l'as choisi. Ensuite, sa progression repartira de ce que ${who} aura fait.` : "";
-    return cur.chosen ? `Charge que tu as choisie pour la prochaine séance de ${who}. Ensuite, sa progression repartira de ce que ${who} aura fait.`
-      : `Charge de la prochaine séance de ${who}, d'après sa progression.`;
+    if (pct !== null) return "";
+    if (cur.kg === null || cur.kg === undefined) return cur.chosen ? `Sans charge à la prochaine séance ${deNom(who)}, comme tu l'as choisi. Ensuite, sa progression repartira de ce que ${who} aura fait.` : "";
+    return cur.chosen ? `Charge que tu as choisie pour la prochaine séance ${deNom(who)}. Ensuite, sa progression repartira de ce que ${who} aura fait.`
+      : `Charge de la prochaine séance ${deNom(who)}, d'après sa progression.`;
   }
-  if (pct !== null && kg === null) return `Le % du max ne se voit pas dans la séance de ${who} : sa charge suit sa progression.`;
-  const was = typeof cur.kg === "number" && cur.kg > 0 ? `, au lieu de ${txt(cur.kg)}` : "";
+  if (pct !== null && kg === null) return ""; // les kilos d'un « % du max » : `pctHint`
+  const from = typeof cur.kg === "number" && cur.kg > 0 ? cur.kg : cur.of ? cur.of.kg : 0;
+  const was = from > 0 ? `, au lieu de ${txt(from)}` : "";
   const then = `Ensuite, sa progression repartira de ce que ${who} aura fait.`;
   return kg !== null && kg > 0 ? `${who} fera ${txt(kg)} à sa prochaine séance${was}. ${then}` : `${who} le fera sans charge à sa prochaine séance${was}. ${then}`;
+}
+/**
+ * Ce que devient un « % du max » : la charge en kilos de la prochaine séance de l'élève, et sur quel max ; pour un modèle,
+ * que chaque élève aura la sienne ; ou pourquoi il ne peut pas en donner une (NC-01, jamais un réglage sans effet).
+ * @param {Item & { cur?: any }} it @param {string} who  prénom de l'élève ; "" : un modèle
+ * @param {import("../../engine/max.js").MaxRef|null} max @param {string} word
+ */
+export function pctHint(it, who, max, word) {
+  if (typeof it.pct !== "number") return "";
+  const ex = getExercise(it.exerciseId);
+  if (!ex) return "Relie cet exercice à la bibliothèque : sans ça, ce pourcentage ne donne pas de charge en kilos.";
+  if (!byPercent(it, ex)) return "Cet exercice se fait sans charge en kilos : ce pourcentage reste une indication.";
+  if (!who) return `${cap(leMot(word))} aura sa charge en kilos, calculée sur son max : estimé d'après ses séries, ou noté par toi dans sa fiche.`;
+  if (!max) return `Le max ${deNom(who)} n'est pas encore connu : sa première séance servira à l'estimer. Tu le connais ? Note-le.`;
+  const cur = it.cur;
+  const next = cur && cur.of && cur.pct === it.pct ? cur.of.kg : percentKg(max.kg, it.pct, ex);
+  const src = max.tired ? "abaissé après deux séances ratées" : max.by === "coach" ? "noté par toi" : "estimé";
+  return `${num(it.pct)} % de son max (${kgText(Math.round(max.kg * 2) / 2)}, ${src}) : ${kgText(next)}${isPerHand(it.exerciseId) ? " par haltère" : ""} à la prochaine séance ${deNom(who)}.`;
 }
 /**
  * Même chose pour une durée tenue (gainage…). "" : rien à dire.
@@ -364,15 +387,16 @@ export function nextSecHint(it, who) {
   const cur = it.cur;
   if (!who || !cur || !("sec" in cur) || typeof cur.sec !== "number") return "";
   if (it.sec === cur.sec) {
-    return cur.chosen ? `Durée que tu as choisie pour la prochaine séance de ${who}. Ensuite, sa progression repartira du temps tenu.`
-      : `Durée de la prochaine séance de ${who}, d'après sa progression.`;
+    return cur.chosen ? `Durée que tu as choisie pour la prochaine séance ${deNom(who)}. Ensuite, sa progression repartira du temps tenu.`
+      : `Durée de la prochaine séance ${deNom(who)}, d'après sa progression.`;
   }
   if (typeof it.sec !== "number") return "";
   return `${who} tiendra ${fmtSec(it.sec)} à sa prochaine séance, au lieu de ${fmtSec(cur.sec)}. Ensuite, sa progression repartira du temps tenu.`;
 }
 
-/** @param {{ it: Item, b: Block, act: Act, who?: string }} props  who : prénom de l'élève (copie d'un élève) */
-function ItemPanel({ it, b, act, who = "" }) {
+/** @param {{ it: Item, b: Block, act: Act, who?: string, max?: import("../../engine/max.js").MaxRef|null }} props
+ *   who : prénom de l'élève (copie d'un élève) ; max : son max sur cet exercice (charge en « % du max ») */
+function ItemPanel({ it, b, act, who = "", max = null }) {
   const { word } = useWord();
   const ex = getExercise(it.exerciseId);
   const doubt = ex ? act.doubtOf(it.id) : "";
@@ -392,6 +416,7 @@ function ItemPanel({ it, b, act, who = "" }) {
   const summary = perHandText(describeItem(fromBlock ? { ...it, sets: undefined } : it), it.exerciseId);
   const hand = isPerHand(it.exerciseId);
   const loadHint = [lm === "kg" && hand ? "Par haltère : le poids de chaque haltère, pas des deux ensemble." : "", nextLoadHint(it, who, hand)].filter(Boolean).join(" ");
+  const pctSays = lm === "pct" ? pctHint(it, who, max, word) : "";
   const secHint = vm === "sec" ? nextSecHint(it, who) : "";
   /** @param {Record<string, any>} patch */
   const patch = patch => act.patchItem(it.id, patch);
@@ -467,13 +492,16 @@ function ItemPanel({ it, b, act, who = "" }) {
         onChange=${v => {
           const m = remember(it, ["kg", "pct"]);
           patch(v === "none" ? { kg: undefined, pct: undefined }
-            : v === "kg" ? { kg: it.kg ?? m.kg ?? (ex && ex.load !== "charge" ? 5 : 20), pct: undefined }
+            : v === "kg" ? { kg: it.kg ?? m.kg ?? /** @type {any} */ (it).cur?.of?.kg ?? (ex && ex.load !== "charge" ? 5 : 20), pct: undefined }
             : { pct: it.pct ?? m.pct ?? 70, kg: undefined });
         }} />
       ${lm === "kg" && html`<${NumField} label=${hand ? "Charge en kilos, par haltère" : "Charge en kilos"} unit=${hand ? "kg par haltère" : "kg"} value=${it.kg} min=${0} max=${1000} step=${kgStep} decimals=${2}
         onChange=${v => patch({ kg: v ?? 0 })} />`}
       ${lm === "pct" && html`<${NumField} label="Pourcentage du maximum" unit="%" value=${it.pct} min=${1} max=${150} step=${2.5} decimals=${1}
         onChange=${v => patch({ pct: v ?? 70 })} />`}
+      ${pctSays && html`<p class="xs muted cb-next-hint">${pctSays}</p>`}
+      ${lm === "pct" && who && ex && byPercent(it, ex) && html`<button type="button" class="link xs cb-link-act" onClick=${() => act.maxes()}>
+        <${Icon} name="trending-up" size=${14} />${max ? `Voir les max ${deNom(who)}` : `Noter les max ${deNom(who)}`}</button>`}
     <//>
 
     <${Group} label="Effort" id="cb-g-eff" hint=${em === "rir" ? "RIR : répétitions gardées en réserve à la fin de la série." : em === "rpe" ? "RPE : effort ressenti, de 1 (très facile) à 10 (maximal)." : null}>

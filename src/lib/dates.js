@@ -128,12 +128,15 @@ export function fmtTime(ts, tz) {
   const p = partsIn(ts, tz);
   return `${p.h} h ${pad(p.mi)}`;
 }
-/** @type {string|undefined} */
+/** Fuseau du téléphone à cet instant (il change en voyage), ou undefined s'il est illisible. @returns {string|undefined} */
+export function phoneTz() { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined; } catch { return undefined; } }
+/** @type {{ tz: string, at: number }|undefined} */
 let devTz;
-/** Fuseau de l'appareil (repli : Paris). */
+/** Fuseau de l'appareil (repli : Paris), relu au plus une fois par minute : en voyage, il change sans recharger l'app. */
 function deviceTz() {
-  if (!devTz) try { devTz = Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Paris"; } catch { devTz = "Europe/Paris"; }
-  return devTz;
+  const t = Date.now();
+  if (!devTz || Math.abs(t - devTz.at) > 60000) devTz = { tz: phoneTz() || "Europe/Paris", at: t };
+  return devTz.tz;
 }
 /**
  * Ancienneté : « à l'instant », « il y a 12 min », « il y a 3 h », « hier », « il y a 4 j ». Les jours se comptent au

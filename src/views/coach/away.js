@@ -1,0 +1,94 @@
+// @ts-check
+/* Élève invité dont l'app vit sur un AUTRE téléphone (`studentAway`, engine/reach.js). En V1, rien ne passe d'un appareil à
+   l'autre : ce que le coach écrit ici n'arrive pas chez l'élève, ce que l'élève note n'arrive pas ici. Le pendant, côté
+   coach, de src/views/student/coach-reach.js : jamais « envoyé » là où rien ne part ; le message se transmet par WhatsApp
+   ou SMS, déjà écrit. */
+import { html } from "../../lib/html.js";
+import { haptic } from "../../lib/haptics.js";
+import { cap, joinFr } from "../../lib/format.js";
+import { clientOf, daysOf, deNom, sessionsUnseen, shownName, studentAway } from "../../engine/index.js";
+import { Button } from "../../ui/components.js";
+import { Icon } from "../../ui/icons.js";
+import { useToast } from "../../ui/screen.js";
+import { outsideLinks } from "../shared/outside-links.js";
+
+/** @typedef {import("../../lib/types.js").World} World */
+/** @typedef {import("../../lib/types.js").Client} Client */
+
+/**
+ * « Lucas le lira dans votre fil. », ou, si son app est sur un autre téléphone, ce qu'il en est vraiment.
+ * @param {World} w @param {Client|null|undefined} c @param {string} said phrase quand le fil arrive chez l'élève @param {string} first
+ */
+export const willRead = (w, c, said, first) => (studentAway(w, c) ? `En démo, rien ne part d'ici vers son téléphone : préviens ${first} toi-même.` : said);
+
+/**
+ * Suivi à distance d'un élève dont l'app est sur un autre téléphone, sans une séance notée ici : le coach ne voit rien de
+ * ce qui s'y passe. Sa fiche et la liste ne montrent donc ni « Première séance demain », ni semaine, ni tendances.
+ * @param {World} w @param {Client} c
+ */
+export const farAway = (w, c) => sessionsUnseen(w, c) && c.format === "distance"
+  && !Object.values(daysOf(w, c.id)).some(d => !!d && Array.isArray(d.sessions) && d.sessions.length > 0);
+
+/**
+ * Ce qu'une fiche ne sait pas du jour (suivi en présentiel ou hybride) : « Forme, poids et repas : sur son téléphone. En démo,
+ * rien n'en arrive ici. » Jamais « rien noté ». @param {string[]} parts
+ */
+export const phoneLine = parts => (parts.length ? `${cap(joinFr(parts))} : sur son téléphone. En démo, rien n'en arrive ici.` : "");
+
+/** « le téléphone de Lucas », « les téléphones de Lucas et Zoé ». @param {string[]} names */
+const phonesOf = names => (names.length === 1 ? `le téléphone ${deNom(names[0])}` : `les téléphones de ${joinFr(names)}`);
+
+/** Après « Envoyer » dans le fil, la file ou Activité : rien n'est parti, le message est gardé. @param {string} first @param {boolean} [vocal] */
+export const keptHere = (first, vocal = false) => `${vocal ? "Note vocale gardée" : "Message gardé"} ici : rien ne part vers ${phonesOf([first])}.`;
+
+/** Prénoms, parmi ces élèves, de ceux dont l'app est sur un autre téléphone. @param {World} w @param {string[]} ids */
+export const awayNames = (w, ids) => ids.map(id => clientOf(w, id)).filter(c => studentAway(w, c)).map(c => shownName(w, /** @type {Client} */ (c)) || "ton élève");
+
+/**
+ * À la suite d'un message qui parle de plusieurs élèves (programme assigné, modèle appliqué) : « En démo, rien ne part vers le
+ * téléphone de Lucas : préviens Lucas toi-même. » "" quand personne n'est dans ce cas. @param {World} w @param {string[]} ids
+ */
+export function awayTail(w, ids) {
+  const far = awayNames(w, ids);
+  return far.length ? `En démo, rien ne part vers ${phonesOf(far)} : préviens${far.length > 1 ? "-les" : ` ${far[0]}`} toi-même.` : "";
+}
+
+/**
+ * Message à plusieurs : ce qui part vraiment. `done` : après l'envoi ; `hint` : avant, sous le texte ("" : tout part).
+ * @param {World} w @param {string[]} ids destinataires @param {string} word « élève » @param {string} words « élèves »
+ */
+export function groupWords(w, ids, word, words) {
+  const far = awayNames(w, ids), n = ids.length - far.length, who = `${n} ${n > 1 ? words : word}`;
+  const sent = `Message envoyé à ${who}, ${n > 1 ? "chacun " : ""}dans son fil.`;
+  return {
+    who, far: far.length,
+    done: !far.length ? sent : !n ? `Message gardé ici : rien ne part vers ${phonesOf(far)}.` : `${sent} Rien ne part vers ${phonesOf(far)}.`,
+    hint: !far.length ? "" : `En démo, ce message n'arrive pas sur ${phonesOf(far)}. Envoie-le aussi par WhatsApp ou SMS, depuis ${far.length > 1 ? "leur" : "son"} fil.`,
+  };
+}
+
+/**
+ * Sous le fil d'un élève dont l'app est sur un autre téléphone : rien ne part d'ici, et le dernier message du coach se
+ * transmet d'un geste. @param {{ first: string, text: string }} props `text` : dernier message écrit, "" sinon
+ */
+export function AwayBox({ first, text }) {
+  const toast = useToast();
+  const clean = text.trim(), links = outsideLinks(clean);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(clean);
+      haptic("success");
+      toast(`Message copié : colle-le dans ta conversation avec ${first}.`, { tone: "ok" });
+    } catch { toast("Copie impossible ici : appuie longuement sur le message pour le copier.", { tone: "danger" }); }
+  };
+  return html`<div class="card pad flat stack ca-away" style="--gap:10px">
+    <p class="small"><${Icon} name="smartphone" class="ca-inline" /><span class="strong">En démo, rien ne part d'ici vers ${phonesOf([first])}.</span>
+      ${" "}${clean ? "Envoie-lui ton dernier message toi-même :" : "Écris ton message : tu pourras l'envoyer par WhatsApp ou SMS."}</p>
+    ${clean && html`<p class="small sub clamp2 ca-away-msg">« ${clean} »</p>
+      <div class="ca-row-acts">
+        <a class="btn secondary ca-tap" href=${links.whatsapp} target="_blank" rel="noopener noreferrer" onClick=${() => haptic("tap")} aria-label=${`Envoyer à ${first} par WhatsApp`}><${Icon} name="message-circle" />WhatsApp</a>
+        <a class="btn secondary ca-tap" href=${links.sms} onClick=${() => haptic("tap")} aria-label=${`Envoyer à ${first} par SMS`}><${Icon} name="message-square-text" />SMS</a>
+        <${Button} kind="ghost" icon="copy" class="ca-tap" onClick=${copy}>Copier<//>
+      </div>`}
+  </div>`;
+}

@@ -9,6 +9,10 @@ import { dayKey, fmtTime, fmtClock, isKey } from "../../lib/dates.js";
 import { eur, kg, plural, cleanText } from "../../lib/format.js";
 import { slug, frDate, paymentsOf, statusOf, paidDayOf, PAY_METHOD_LABEL } from "./activity-data.js";
 import { activeMinutes } from "../../engine/session.js";
+import { coachDays } from "../../engine/shared.js";
+import { countsForAgenda } from "../../engine/util.js";
+import { painListOf } from "../../engine/readiness.js";
+import { zoneLabel } from "../../domain/zones.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -118,16 +122,18 @@ export function clientDossier(w, clientId, now) {
     }
   }
 
-  const days = (w.days && w.days[c.id]) || {};
+  // Seulement ce que l'élève partage : ni un domaine coupé, ni une période restée privée (engine/shared.js).
+  const days = coachDays(c, (w.days && w.days[c.id]) || {});
   const keys = Object.keys(days).filter(isKey).sort();
   /** @type {string[]} */
   const done = [];
   for (const k of keys) {
     for (const l of days[k].sessions || []) {
-      if (!l || l.status !== "faite") continue;
+      // Le même compte que partout (VE-13) : une séance arrêtée avec des séries a été faite, et c'est dit.
+      if (!l || !countsForAgenda(l) || (l.status === "en_cours" && k === dayKey(now, tz))) continue;
       // Temps actif (pauses de plus de 20 min exclues) : une séance laissée ouverte la nuit ne dure pas « 9 h ».
       const min = Number.isFinite(l.endedAt) && Number.isFinite(l.startedAt) ? activeMinutes(l) || 0 : 0;
-      const bits = [min ? `${min} min` : "", Number.isFinite(l.rpe) ? `effort ${l.rpe}/10` : "", l.by === "coach" ? "avec le coach" : ""].filter(Boolean);
+      const bits = [min ? `${min} min` : "", Number.isFinite(l.rpe) ? `effort ${l.rpe}/10` : "", l.by === "coach" ? "avec le coach" : "", l.status !== "faite" ? "arrêtée avant la fin" : ""].filter(Boolean);
       done.push(`${frDate(k)} : ${l.name || "Séance"}${bits.length ? ` (${bits.join(", ")})` : ""}`);
     }
   }
@@ -141,8 +147,8 @@ export function clientDossier(w, clientId, now) {
   if (consent.forme !== false) {
     const forms = keys.filter(k => days[k].readiness).map(k => {
       const r = /** @type {any} */ (days[k].readiness);
-      const bits = [Number.isFinite(r.sleepH) ? `sommeil ${String(r.sleepH).replace(".", ",")} h` : "", r.energy ? `énergie ${["", "basse", "moyenne", "bonne"][r.energy] || ""}` : "",
-        r.pain && Number.isFinite(r.pain.score) ? `gêne ${r.pain.score}/10${r.pain.zone ? ` (${r.pain.zone})` : ""}` : ""].filter(Boolean);
+      const bits = [r.sleep ? `nuit ${["", "mauvaise", "correcte", "bonne"][r.sleep] || ""}` : "", Number.isFinite(r.sleepH) ? `sommeil ${String(r.sleepH).replace(".", ",")} h` : "", r.energy ? `énergie ${["", "basse", "moyenne", "bonne"][r.energy] || ""}` : "",
+        ...painListOf(r).map(p => `gêne ${p.score}/10 (${zoneLabel(p.zone).toLowerCase()})`)].filter(Boolean); // une par zone (VE-04)
       return bits.length ? `${frDate(k)} : ${bits.join(", ")}` : "";
     }).filter(Boolean);
     if (forms.length) { head("Forme du jour"); out.push(...forms); }
@@ -153,7 +159,7 @@ export function clientDossier(w, clientId, now) {
     head(`Bilans (${checkins.length})`);
     for (const k of checkins) {
       const a = k.answers;
-      out.push(`Semaine du ${frDate(k.week)} : ${a ? "rempli" : "pas rempli"}${k.status === "valide" ? ", relu par le coach" : ""}`);
+      out.push(`Semaine du ${frDate(k.week)} : ${a ? "rempli" : "pas rempli"}${k.status === "valide" ? ", relu par le coach" : k.status === "archive" ? ", archivé sans réponse" : ""}`);
       if (a && a.win) out.push(`  Réussite : ${cleanText(a.win, 600).replace(/\n+/g, " ")}`);
       if (a && a.hard) out.push(`  Difficulté : ${cleanText(a.hard, 600).replace(/\n+/g, " ")}`);
       if (k.reply && k.reply.text) out.push(`  Réponse du coach : ${cleanText(k.reply.text, 1200).replace(/\n+/g, " ")}`);

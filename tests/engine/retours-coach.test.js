@@ -138,16 +138,14 @@ test("régularité : une séance manquée cette semaine, plus de « aucune séan
   for (let wk = 0; wk < 6; wk++) for (const i of [0, 2, 4]) w = session(w, addDays("2026-10-26", 7 * wk + i));
   w = session(w, "2026-12-07"); // lundi fait, mercredi 9 manqué
   const now = T("2026-12-11", 10); // vendredi matin, avant la séance
-  const ag = E.agendaFor(w, "alex", now);
-  assert.ok(ag);
-  assert.equal(E.streakWeeks(ag), 0);
+  assert.deepEqual(E.regularWeeks(w, "alex", now), { weeks: 6, last: "2026-11-30", now: 6, broken: true }, "six semaines pleines, et une séance qui manque déjà à celle-ci");
   const st = E.clientState(w, "alex", now);
   assert.doesNotMatch(st.sentence, /aucune séance/, st.sentence);
   // Témoin : mercredi fait, la série de semaines tient.
   const ok = session(w, "2026-12-09");
-  const ag2 = E.agendaFor(ok, "alex", now);
-  assert.ok(ag2);
-  assert.equal(E.streakWeeks(ag2), 6);
+  assert.deepEqual(E.regularWeeks(ok, "alex", now), { weeks: 6, last: "2026-11-30", now: 6, broken: false });
+  const full = session(ok, "2026-12-11");
+  assert.equal(E.regularWeeks(full, "alex", T("2026-12-11", 20)).now, 7, "la semaine en cours, déjà complète, compte");
   assert.equal(E.clientState(ok, "alex", now).sentence, "Alex n'a manqué aucune séance depuis 6 semaines.");
 });
 
@@ -190,10 +188,15 @@ test("semaine allégée sur signaux : « forme du jour basse », un niveau en mo
   for (const [day, pain] of /** @type {[string, boolean][]} */ ([["2026-12-07", true], ["2026-12-08", false], ["2026-12-09", true], ["2026-12-10", false]])) {
     D[day] = { readiness: { sleep: 1, energy: 2, ...(pain ? { pain: { zone: "genou", score: 3 } } : {}), at: T(day, 8) } };
   }
+  // Des semaines vraiment entraînées (VE-13) : sans séance, il n'y a rien à alléger.
+  for (let i = 0; i < 42; i++) {
+    const day = addDays("2026-11-02", i), wd = i % 7;
+    if (wd === 0 || wd === 2 || wd === 4) D[day] = { ...(D[day] || {}), sessions: [{ id: `log_${day}`, sessionId: p.sessions[0].id, name: "Séance", status: "faite", startedAt: T(day, 18), endedAt: T(day, 19), sets: [], by: "eleve", subs: [] }] };
+  }
   const k = E.weeklyCheckin({ ...c, level: "complet" }, p, D, "2026-12-07", { deload: { mode: "signaux", every: 6 } }, T("2026-12-14", 9), { decisions: [] });
   const del = k.proposals.find(x => x.kind === "semaine_allegee");
   assert.ok(del, JSON.stringify(k.proposals.map(x => x.kind)));
-  assert.match(del.why, /^Forme du jour basse et douleurs 2 jours : /, del.why);
+  assert.match(del.why, /^Forme du jour basse et douleur notée 2 jours dans la semaine : /, del.why);
   assert.doesNotMatch(del.why, /en baisse|\/3/);
 });
 
@@ -310,7 +313,7 @@ test("brouillon de bilan : la difficulté citée est introduite par l'élève (�
   // Deux tournures par difficulté, une semaine sur deux : l'une ou l'autre.
   const oneOf = (/** @type {string} */ got, /** @type {string[]} */ list) => assert.ok(list.includes(got), got);
   oneOf(with2("Courbatures en début de semaine."), ["Tu m'as écrit « Courbatures en début de semaine » : marche un peu le lendemain, ça passe plus vite.", "Tu m'as écrit « Courbatures en début de semaine » : c'est normal en début de cycle, et ça diminue vite avec la régularité."]);
-  oneOf(with2("Le genou a tiré dans les escaliers"), ["Tu m'as écrit « Le genou a tiré dans les escaliers » : on garde des exercices qui ménagent le genou, et dis-moi tout de suite si la gêne revient.", "Tu m'as écrit « Le genou a tiré dans les escaliers » : j'ai gardé des exercices qui ménagent le genou, préviens-moi si ça tire encore."]);
+  oneOf(with2("Le genou a tiré dans les escaliers"), ["Tu m'as écrit « Le genou a tiré dans les escaliers » : garde les mouvements sans douleur, et dis-moi tout de suite si la gêne revient.", "Tu m'as écrit « Le genou a tiré dans les escaliers » : on ne force pas dessus, préviens-moi si ça tire encore."]);
   const other = ["dis-m'en un peu plus, on trouvera une solution ensemble.", "raconte-moi ce qui coince, on cherchera une solution ensemble."];
   oneOf(with2("Mes horaires :"), other.map(r => `Tu m'as écrit « Mes horaires » : ${r}`));
   oneOf(with2("Je mange trop le soir ?"), other.map(r => `Tu m'as écrit « Je mange trop le soir ? » : ${r}`));
@@ -349,7 +352,7 @@ test("démo : réponses aux bilans variées, jamais la même phrase deux semaine
 
 /* ---------------- 2. Mehdi (hybride) : jours en présentiel, carte d'absence ---------------- */
 
-test("démo : Mehdi (hybride) a un jour en présentiel ; s'il ne vient pas, la carte d'absence apparaît", () => {
+test("démo : Mehdi (hybride) a un jour en présentiel ; rien de noté ce jour-là, la carte le demande", () => {
   const now = Date.parse("2026-12-20T09:30:00Z");
   const w = simulate({ now });
   const c = E.clientOf(w, "mehdi");
@@ -362,14 +365,15 @@ test("démo : Mehdi (hybride) a un jour en présentiel ; s'il ne vient pas, la c
   const day = ag.days.filter(d => d.date < ag.date && d.date >= addDays(ag.date, -7) && d.status === "faite" && coachDays.includes(wdn(dn(d.date)))).pop();
   assert.ok(day, "une séance en présentiel la semaine passée");
   assert.ok(!E.queue(w, now).some(k => k.id.startsWith("c-act-abs-mehdi-")), "il est venu : pas de carte");
-  // Il n'est pas venu : rien de noté ce jour-là.
+  // Rien de noté ce jour-là. Sophie a aussi une séance pas notée : une seule carte dans la file, dépliée ici.
   const D = E.daysOf(w, "mehdi");
   const gone = { ...w, days: { ...w.days, mehdi: { ...D, [day.date]: { ...D[day.date], sessions: [] } } } };
-  const card = E.queue(gone, now).find(k => k.id === `c-act-abs-mehdi-${day.date}`);
+  assert.deepEqual(E.queue(gone, now).filter(k => k.id.startsWith("c-act-abs-")).map(k => k.title), ["2 séances en présentiel pas notées"]);
+  const card = E.queue(gone, now, { split: true }).find(k => k.id === `c-act-abs-mehdi-${day.date}`);
   assert.ok(card, "carte d'absence");
   assert.equal(card.type, "activite");
-  assert.match(card.title, /^Mehdi n'est pas venu /);
-  assert.deepEqual(card.actions.map(a => a.id), ["noter", "decompter", "vu"]);
+  assert.match(card.title, /^Mehdi : séance (de \S+|du \d+ \S+) pas notée$/);
+  assert.deepEqual(card.actions.map(a => a.id), ["noter", "decompter", "pas_la"]);
   assert.equal(card.actions[1].label, "Décompter du forfait");
 });
 

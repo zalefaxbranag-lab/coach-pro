@@ -5,11 +5,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { checkVocabulary } from "../../src/ai/safety.js";
-import { HEALTH_IDS, HEALTH_NOTICE, HEALTH_INTRO } from "../../src/domain/health.js";
+import { HEALTH_IDS, HEALTH_INTRO } from "../../src/domain/health.js";
 import { tsAt, addDays } from "../../src/lib/dates.js";
 import { SCOPES, consentReceipt, seenText, sharedSummary, privateSummary } from "../../src/views/student/privacy-scopes.js";
 import { cycleObservation, FLOWS, FEELS } from "../../src/views/student/cycle-insight.js";
-import { recommendTemplates, equipmentOf, EXPERIENCE, EQUIP_CHOICES, SOLO_HEALTH_NOTICE } from "../../src/views/student/onboarding-solo.js";
+import { recommendTemplates, equipmentOf, EXPERIENCE, EQUIP_CHOICES } from "../../src/views/student/onboarding-solo.js";
 import { validateSoloBackup } from "../../src/views/student/settings-data.js";
 import { LEVEL_TEXT, fmtChrono } from "../../src/views/student/settings-words.js";
 
@@ -103,7 +103,7 @@ function texts() {
   }
   for (const x of [...EXPERIENCE, ...EQUIP_CHOICES]) all.push(x.label, x.sub);
   for (const x of [...FLOWS, ...FEELS]) all.push(x.label);
-  all.push(...Object.values(LEVEL_TEXT), SOLO_HEALTH_NOTICE, HEALTH_NOTICE.replace("Ton coach", "Léa"), HEALTH_INTRO.replace("ton coach", "Léa"), fmtChrono(23), fmtChrono(75));
+  all.push(...Object.values(LEVEL_TEXT), HEALTH_INTRO.replace("ton coach", "Léa"), fmtChrono(23), fmtChrono(75));
   for (const raw of [null, { format: "elan1-mes-donnees" }, { format: "elan1-solo", world: { v: 1, ns: "demo" } }]) {
     const r = /** @type {any} */ (validateSoloBackup(raw));
     all.push(r.why);

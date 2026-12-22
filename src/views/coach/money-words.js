@@ -1,0 +1,378 @@
+// @ts-check
+/* Les mots de l'argent, côté coach : une phrase par geste, la même dans la fiche, Activité, la file et l'invitation, écrite
+   d'après le calcul du moteur (payments.js, charges.js, forfait.js), jamais à côté. Pur : testé par node.
+   En V1, rien ne passe d'un téléphone à l'autre : une séance faite sur le téléphone d'un élève invité n'arrive pas jusqu'au
+   coach. Les phrases qui promettent un compte « tout seul » le disent (`countRule`, `demo`). */
+import { cap, eur, plural, joinFr } from "../../lib/format.js";
+import { fmtDM, fmtShort, isKey } from "../../lib/dates.js";
+import { absenceCharge, sessionCharge, forfaitUsage, forfaitUsedText, payFor, cents, duePaid, dueLeft, dueDayOf, nextAskedDue, moisOf, endDot, correctionOf, onHold, removalOf, receivedFor, receivedOn, prepaidOf, aheadSessions, keptDays, unnotedOpen, todayUnnoted, todayOf, deJour } from "../../engine/index.js";
+import { isLate, daysLate } from "./activity-data.js";
+
+/** @typedef {import("../../lib/types.js").Client} Client */
+/** @typedef {import("../../lib/types.js").Payment} Payment */
+/** @typedef {import("../../engine/charges.js").DueItem} DueItem */
+/** @typedef {NonNullable<ReturnType<typeof import("../../engine/charges.js").payPlan>>} PayPlan */
+/** @typedef {ReturnType<typeof import("../../engine/forfait.js").renewPlan>} RenewPlan */
+
+/** « lun. 28 déc. » sans coupure au milieu. @param {string} key */
+const day = key => fmtShort(key).replace(/ /g, "\u00a0");
+/** « 1 € reste », « 30 € restent ». @param {number} c centimes */
+const remain = c => `${eur(c / 100)} ${c < 200 ? "reste" : "restent"}`;
+
+/* ---------------- Formule : ce qui se compte tout seul (C04) ---------------- */
+
+/**
+ * Ce que devient une séance avec cette formule, d'après la règle du moteur (`countsAlone`) : à la séance, elle s'ajoute
+ * « en attente » ; au forfait, elle se décompte. « » pour un abonnement. `days` : jours avec le coach d'un hybride, s'il en a
+ * choisi ; `demo` : élève invité, dire qu'une séance faite sur un autre téléphone n'arrive pas ici, et quoi faire (« fiche » :
+ * on y est déjà). @param {string|undefined} formula mensuel, forfait ou seance
+ * @param {string|undefined} format distance, presentiel ou hybride @param {{ who?: string, days?: number[]|null, demo?: boolean|'fiche' }} [o]
+ */
+export function countRule(formula, format, o = {}) {
+  if (formula !== "seance" && formula !== "forfait") return "";
+  const unit = formula === "seance", does = unit ? "s'ajoute « en attente » dans Activité" : "se décompte du forfait";
+  const who = o.who || "ton élève", here = o.demo === "fiche";
+  const far = (/** @type {string} */ what) => (o.demo ? ` En démo, une séance faite sur un autre téléphone n'arrive pas ici : ${what}.` : "");
+  const both = `quand tu la notes ou quand ${who} la termine dans son app`;
+  if (format === "presentiel") return `Chaque séance avec toi ${does}, ${both}.${far("note-la toi-même")}`;
+  if (format === "hybride") {
+    const rule = Array.isArray(o.days) && o.days.length ? `Chaque séance d'un jour avec toi ${does}, ${both}. Les séances faites sans toi ne comptent pas.`
+      : `Chaque séance faite ${does}. Une fois les jours avec toi choisis dans sa fiche, seulement celles de ces jours-là.`;
+    return `${rule}${far("note-la toi-même")}`;
+  }
+  return `Chaque séance que ${who} termine dans son app ${does}.${far(unit ? `ajoute alors son paiement ${here ? "à la main" : "depuis sa fiche"}` : `corrige alors le compte ${here ? "à la main" : "dans sa fiche"}, « Formule et tarif »`)}`;
+}
+
+/**
+ * Élève invité depuis cet espace (pas un élève de la démo, arrivé avant elle) : son app est sans doute sur un autre
+ * téléphone, ses séances n'arrivent pas ici. @param {import("../../lib/types.js").World} w @param {Client} c
+ */
+export const invitedHere = (w, c) => !!c.invite && c.invite.sentAt >= w.createdAt;
+
+/* ---------------- Prochaine échéance ---------------- */
+
+/** « le 20 de chaque mois », « le 1er de chaque mois », « le 31 de chaque mois (ou son dernier jour) ». @param {number} d */
+export const everyMonth = d => `le ${d === 1 ? "1er" : d} de chaque mois${d >= 29 ? " (ou son dernier jour)" : ""}`;
+/** Mois entre deux échéances. @param {string} a @param {string} b */
+const monthsApart = (a, b) => (Number(b.slice(0, 4)) - Number(a.slice(0, 4))) * 12 + Number(b.slice(5, 7)) - Number(a.slice(5, 7));
+/**
+ * Prochaine échéance d'un élève, sur sa fiche (la même qu'Activité) : « Prochaine échéance : lun. 28 déc., puis le 28 de
+ * chaque mois. » Payée d'avance, rien ne sera demandé ce jour-là : la suivante est annoncée (« Celle du 28 déc. est déjà
+ * payée. »), et ce qui en reste dû aussi. `waiting` : invitation pas encore ouverte, l'échéance tombe le jour où l'élève
+ * commence (ou à la date prévue, si elle est plus tard). « » sans échéance (à la séance, sans tarif).
+ * @param {Client} client @param {string} today @param {boolean} [waiting]
+ */
+export function nextDueText(client, today, waiting = false) {
+  const b = client.billing;
+  const next = b && b.price > 0 && isKey(b.nextDue) ? /** @type {string} */ (b.nextDue) : "";
+  if (!next || (b.formula !== "mensuel" && b.formula !== "forfait")) return "";
+  const arrival = `le jour où ${client.firstName || "ton élève"} commence`, one = b.formula === "forfait";
+  const paid = duePaid(client, next), left = paid ? dueLeft(client, next) / 100 : 0;
+  if (one || waiting) {
+    const name = one ? "Forfait" : "Première échéance", agree = one ? "payé" : "payée";
+    const on = waiting ? arrival : `le ${day(next)}`;
+    const text = left ? `${name} ${agree} en partie : ${eur(left)} à payer ${on}` : paid ? `${name} déjà ${agree} : rien ne sera demandé ${on}`
+      : `${one ? "Paiement du forfait" : name} : ${!waiting ? day(next) : next > today ? `${day(next)}, ou ${arrival} si c'est plus tard` : arrival}`;
+    return `${endDot(text)}${!one ? " Puis chaque mois." : paid ? "" : " Il s'ajoute « en attente » ce jour-là."}`;
+  }
+  const asked = nextAskedDue(client) || next, before = monthsApart(next, asked);
+  const head = `Prochaine échéance : ${day(asked)}, puis ${everyMonth(dueDayOf(b))}.`;
+  if (asked === next) return head;
+  return `${head} ${left ? `Celle du ${fmtDM(next)} est payée en partie : il reste ${eur(left)} à payer.` : before > 1 ? "Celles d'avant sont déjà payées." : `Celle du ${fmtDM(next)} est déjà payée.`}`;
+}
+
+/* ---------------- Choisir ce qu'on paie (C05) ---------------- */
+
+/**
+ * Une chose à payer, sous son nom, en une ligne : « En retard de 12 jours (9 déc.) », « En attente, échéance du 5 janv. »,
+ * « D'avance, échéance du 28 déc. ». `waiting` : invitation pas encore ouverte (l'échéance tombe à l'arrivée) ; `unit` : prix
+ * d'une séance du forfait. @param {DueItem} it @param {string} today @param {{ waiting?: boolean, unit?: number }} [o]
+ */
+export function dueSub(it, today, o = {}) {
+  if (it.payment && o.waiting && it.payment.restOf && it.of) return "À payer à son arrivée";
+  if (it.payment) return isLate(it.payment, today) ? `En retard de ${plural(daysLate(it.payment, today), "jour")} (${fmtDM(it.date)})` : `En attente, échéance du ${fmtDM(it.date)}`;
+  if (it.kind === "au_dela") return `${o.unit ? `${eur(o.unit)} la séance, ` : ""}au prix du forfait`;
+  if (it.kind === "seance") return "D'avance : elle ne sera pas redemandée";
+  return o.waiting ? "D'avance : rien de plus à son arrivée" : `D'avance, échéance du ${fmtDM(it.date)}`;
+}
+/**
+ * Séances payées d'avance, regroupées à la fin : « Séance du 18 déc. et 2 séances d'avance ».
+ * @param {DueItem[]} items @param {(x: DueItem) => string} name @returns {string[]}
+ */
+function named(items, name) {
+  const early = items.filter(x => x.ahead && x.kind === "seance");
+  return [...items.filter(x => !early.includes(x)).map(name), ...(early.length ? [`${plural(early.length, "séance")} d'avance`] : [])];
+}
+/** Que des abonnements, chacun de son mois ? @param {DueItem[]} items */
+const monthsOnly = items => items.length > 1 && items.length <= 6 && items.every(x => x.kind === "abonnement" && isKey(x.of));
+/** @param {DueItem[]} items */
+const months = items => joinFr([...new Set(items.map(x => moisOf(/** @type {string} */ (x.of))))]);
+/** Les noms de plusieurs choses à payer : « Abonnements de janvier et février », « Séance du 23 déc. et Abonnement de janvier ». @param {DueItem[]} items */
+export function dueNames(items) {
+  if (monthsOnly(items)) return `Abonnements de ${months(items)}`;
+  const l = named(items, x => x.label);
+  return l.length <= 3 ? joinFr(l) : `${l.slice(0, 2).join(", ")} et ${l.length - 2} autres`;
+}
+/** Après « pour » : « les abonnements de janvier et février », « « Séance du 23 déc. » et « Abonnement de janvier » ». @param {DueItem[]} items */
+const forNames = items => { const l = named(items, x => `« ${x.label} »`); return monthsOnly(items) ? `les abonnements de ${months(items)}` : l.length <= 3 ? joinFr(l) : `${items.length} paiements`; };
+/** Ce que paie le surplus : « Abonnement de février, d'avance » ; `waiting` (pas encore de mois à nommer) : « 2 mois de plus, d'avance ». @param {DueItem[]} next @param {boolean} [waiting] */
+export const spillNames = (next, waiting) => (next.every(x => x.kind === "seance") ? dueNames(next) : waiting && next.every(x => x.ahead) ? `${next.length} mois de plus, d'avance` : `${dueNames(next)}${next.every(x => x.ahead) ? ", d'avance" : ""}`);
+/** Le surplus paie-t-il exactement ce qui suit (deux mois d'un coup) ? Alors on le propose coché. @param {PayPlan} plan */
+export const spillsExactly = plan => plan.next.length > 0 && plan.next.reduce((n, x) => n + x.cents, 0) === plan.over;
+
+/**
+ * Montant plus petit que ce qui est dû : ce que devient ce qui manque, avant de valider. Gardé (par défaut) : « En attente,
+ * échéance du 9 déc. » ; sinon : « Soldé : les 50 € ne seront plus demandés. » Court : une rangée de la feuille.
+ * @param {PayPlan} plan @param {boolean} keep @param {boolean} [waiting] invitation pas encore ouverte
+ */
+export function shortText(plan, keep, waiting = false) {
+  const sum = eur(plan.short / 100), last = plan.lines[plan.lines.length - 1].item;
+  if (plan.picked > 1) return `Du plus ancien au plus récent : il restera ${sum} à payer.`;
+  if (!keep) return `Soldé : les ${sum} ne seront plus demandés.`;
+  if (last.ahead) return last.kind === "seance" ? "Demandé quand sa séance sera notée." : waiting ? "Demandé à son arrivée." : endDot(`Demandé à l'échéance du ${fmtDM(last.date)}`);
+  return last.payment ? endDot(`En attente, échéance du ${fmtDM(last.date)}`) : "En attente, et le forfait est complété.";
+}
+
+/**
+ * Message après un encaissement : le montant, le jour et le mode, puis ce qu'il reste à payer ou ce qui est réglé d'avance.
+ * « 100 € de Tom : payé aujourd'hui en espèces. 50 € restent à payer. »
+ * @param {{ who: string, amount: number, when: string, how?: string, plan: PayPlan, keep: boolean, first?: string, waiting?: boolean }} o
+ *   `who` : « de Tom » ; `waiting` : `first` n'a pas encore commencé (sa première échéance tombe à son arrivée)
+ */
+export function takenText({ who, amount, when, how = "", plan, keep, first = "ton élève", waiting }) {
+  const head = `${eur(amount)} ${who} : payé ${when}${how ? ` ${how}` : ""}`;
+  const last = plan.lines[plan.lines.length - 1].item;
+  const left = plan.picked > 1 ? plan.short : keep ? plan.lines.reduce((n, l) => n + l.rest, 0) : 0;
+  const remains = left ? ` ${eur(left / 100)} ${left < 200 ? "reste" : "restent"} à payer` : "";
+  if (plan.lines.length > 1) return `${endDot(`${head}, ${waiting ? `d'avance, pour ${plan.lines.length} mois` : `pour ${forNames(plan.lines.map(l => l.item))}`}`)}${remains ? `${remains}.` : ""}`;
+  if (last.ahead && last.kind === "seance") return `${endDot(`${head}, pour sa prochaine séance`)}${remains ? `${remains} quand elle sera notée.` : " Elle ne sera pas redemandée."}`;
+  if (last.ahead) {
+    const day = waiting ? `le jour où ${first} commence` : "ce jour-là";
+    const what = waiting ? `${head}, d'avance` : `${head}, pour l'échéance du ${fmtDM(last.date)}`;
+    return `${endDot(what)}${remains ? `${remains} ${day}.` : ` Rien de plus ne sera demandé ${day}.`}`;
+  }
+  if (remains) return `${endDot(head)}${remains}.`;
+  if (last.kind === "au_dela") return `${endDot(head)} Plus aucune séance au-delà du forfait n'est due.`;
+  return endDot(head);
+}
+
+/* ---------------- Déplacer ou supprimer un paiement (C03) ---------------- */
+
+/**
+ * Échéance déplacée : le paiement règle toujours la même chose, et les suivantes seront demandées aussi. « » pour un paiement
+ * à part. @param {Client} client @param {Payment} p
+ */
+export function movedText(client, p) {
+  const f = payFor(client, p);
+  return f.kind === "abonnement" && f.of ? ` C'est toujours l'abonnement de ${moisOf(f.of)} : les mois suivants seront demandés aussi.` : "";
+}
+/**
+ * Un paiement dont le coach corrige le montant (`n` centimes, payé) : ce que devient ce qui en restait à payer (RC-01), avant de
+ * valider, d'après le calcul que suivra `editPayment`. `left` : ce qu'il restera à payer (centimes), avec la phrase de la rangée
+ * « Garder 50 € à payer », gardé (`keep`) ou non (`drop`) ; `usual` : gardé d'office, sauf un paiement à part ; `note` : rien à
+ * choisir, mais quelque chose à dire (« Tout est payé : les 30 € qui restaient ne sont plus demandés. »).
+ * @param {Client} client @param {Payment} p @param {number} n @returns {{ left: number, usual: boolean, keep: string, drop: string, note: string }}
+ */
+export function correctionText(client, p, n) {
+  const { was, left, cashed, keep, rests } = correctionOf(client, p, n), sum = eur(left / 100), open = p.status !== "paye";
+  const when = !onHold(p) ? endDot(`En attente, échéance du ${fmtDM(rests[0] ? rests[0].date : p.date)}`) : p.kind === "abonnement" ? "Demandé avec la première échéance après la pause."
+    : p.kept && client.billing.formula !== "seance" ? "Demandé seulement si la séance de ce jour-là est notée." : "Demandé quand sa prochaine séance sera notée.";
+  // Le reste déjà encaissé à part : corriger le premier au montant entier le compterait deux fois.
+  const twice = cashed && n > cents(p.amount) ? `Avec les ${eur(cashed / 100)} du reste, déjà payés à part, ça fera ${eur((n + cashed) / 100)}.` : "";
+  return {
+    left, usual: keep,
+    keep: `${was && left !== was ? `Il en restait ${eur(was / 100)}. ` : ""}${when}`,
+    drop: was || open ? `Soldé : les ${sum} ne seront plus demandés.` : "Sinon, seul le montant est corrigé.",
+    note: [!left && was ? `Tout est payé : les ${eur(was / 100)} qui restaient ne sont plus demandés.` : "", twice].filter(Boolean).join(" "),
+  };
+}
+
+/** Compte du forfait, `n` séances du total en moins : « (13 sur 10) ». @param {Client} client @param {number} n */
+const countWithout = (client, n) => { const u = forfaitUsage(client.billing); return u ? ` (${u.used} sur ${u.total - n})` : ""; };
+/**
+ * Ce que fait « Supprimer », avant de le faire (RC-02) : ce qui sort des revenus, et ce que devient la dette, d'après le calcul du
+ * moteur (`removalOf`) que suivra `removePayment`. @param {Client} client @param {Payment} p
+ */
+export function deleteText(client, p) {
+  const r = removalOf(client, p), undo = "Tu pourras annuler juste après.", out = "Il sort de tes revenus et de l'export";
+  const whole = r.rest ? " en entier" : "";
+  if (p.status !== "paye") return `Les ${eur(p.amount)} ne seront plus demandés. ${undo}`;
+  const debt = r.fate === "perdu" ? `, et les ${eur(p.amount)} ne seront plus demandés.${r.rest ? ` Les ${eur(r.rest)} encore à payer le restent.` : ""}`
+    : r.fate === "au_dela" ? `. ${r.due > 1 ? `Ses ${r.due} séances` : "Sa séance"} au-delà du forfait ${r.due > 1 ? "redeviennent dues" : "redevient due"}${whole}${countWithout(client, r.count)}.`
+    : r.fate === "plus_tard" ? `. ${p.kind === "seance" || p.kept ? "Sa prochaine séance" : r.on ? `L'échéance du ${fmtDM(r.on)}` : "La première échéance après la pause"} sera demandée${whole}.`
+    : p.kept ? ". Rien n'est compté ce jour-là : rien d'autre ne sera demandé." : r.count ? `. Le forfait repasse à${countWithout(client, r.count).replace(/[()]/g, "")} : rien d'autre ne sera demandé.` : ".";
+  return `${out}${debt} ${undo}`;
+}
+/**
+ * « Pas encore payé », proposé avant « Supprimer » quand la dette partirait avec le paiement (RC-02). « » : rien à garder
+ * (paiement à part, payé d'avance, déjà en attente). @param {Client} client @param {Payment} p @param {string} who prénom tel que le coach le lit
+ */
+export function keepDebtText(client, p, who) {
+  const r = removalOf(client, p);
+  if (p.status !== "paye" || (r.fate !== "perdu" && r.fate !== "au_dela")) return "";
+  return endDot(r.rest ? `Les ${eur((cents(p.amount) + cents(r.rest)) / 100)} redeviennent un seul paiement à recevoir ${who}` : `Les ${eur(p.amount)} restent à recevoir ${who}`);
+}
+/** Message après « Supprimer » : ce qu'est devenue la dette. À lire AVANT le geste. @param {Client} client @param {Payment} p */
+export function deletedText(client, p) {
+  const r = removalOf(client, p), head = `Paiement de ${eur(p.amount)} supprimé`;
+  return r.fate === "perdu" ? `${head} : il n'est plus demandé.` : r.fate === "au_dela" ? `${head} : ${plural(r.due, "séance")} au-delà du forfait, encore ${r.due > 1 ? "dues" : "due"}.`
+    : r.fate === "plus_tard" ? `${head} : ${p.kind === "seance" || p.kept ? "sa prochaine séance" : "l'échéance"} sera demandée.` : `${head}.`;
+}
+
+/* ---------------- Renouveler (C02) ---------------- */
+
+/** « 3 × 48 € », jamais coupé. @param {number} n @param {number} unit */
+export const times = (n, unit) => `${n}\u00a0×\u00a0${eur(unit)}`;
+
+/** Les séances au-delà du forfait, au renouvellement : trois choix, chacun avec ce qu'il donne. @param {(choice: 'deduire'|'facturer'|'offrir') => RenewPlan} planOf */
+export function overOptions(planOf) {
+  const d = planOf("deduire"), f = planOf("facturer"), many = d.over > 1;
+  const them = many ? "Les" : "La";
+  return [
+    { value: /** @type {const} */ ("deduire"), label: `${them} déduire du nouveau forfait`,
+      sub: d.beyond ? `Il démarre à ${d.used} sur ${d.total} : ${plural(d.beyond, "séance")} déjà au-delà. Rien de plus à payer.`
+        : `Il démarre à ${d.used} sur ${d.total}, il en restera ${d.left}. Rien de plus à payer.` },
+    ...(f.extra > 0 ? [{ value: /** @type {const} */ ("facturer"), label: `${them} facturer à part`,
+      sub: `${eur(f.extra)} « en attente » en plus du forfait${many ? ` : ${times(f.over, f.unit)}, le prix d'une séance du forfait` : ", le prix d'une séance du forfait"}.` }] : []),
+    { value: /** @type {const} */ ("offrir"), label: `${them} offrir`, sub: `${many ? "Elles ne sont" : "Elle n'est"} plus ${many ? "comptées ni demandées" : "comptée ni demandée"}.` },
+  ];
+}
+/**
+ * Ce que donnera le renouvellement, avant de valider : « Ça donnera : 3 séances décomptées sur 10, il en restera 7.
+ * 450 € en attente. » Le même calcul que le moteur (`renewPlan`).
+ * @param {RenewPlan} plan @param {{ price: number, pays: boolean, paid: boolean }} m
+ */
+export function renewText(plan, m) {
+  const count = plan.used ? `${forfaitUsedText({ used: plan.used, total: plan.total })}${plan.beyond ? `, ${plural(plan.beyond, "séance")} déjà au-delà` : `, il en restera ${plan.left}`}` : `${plural(plan.total, "séance")} à faire`;
+  const pay = m.pays ? `${eur(m.price)} ${m.paid ? "encaissés aujourd'hui" : "en attente"}` : "";
+  const extra = plan.extra ? `${eur(plan.extra)} en attente pour ${plan.billed > 1 ? `les ${plan.billed} séances` : "la séance"} en plus` : "";
+  const money = [pay, extra].filter(Boolean).join(", et ");
+  return `Ça donnera : ${count}. ${money ? `${money[0].toUpperCase()}${money.slice(1)}.` : "Aucun paiement noté."}`;
+}
+
+/* ---------------- Absence remise dans la file (C01) ---------------- */
+
+/**
+ * Message après « Remettre » une absence : ce qui est rendu, ou ce qui reste noté parce que c'est déjà encaissé. À lire AVANT
+ * le geste (`client` tel qu'il est encore). « » : rien n'était compté.
+ * @param {Client|null|undefined} client @param {string} date
+ */
+export function absenceBackText(client, date) {
+  const ch = absenceCharge(client, date);
+  if (!client || !ch) return "";
+  if (ch.by === "paiement") {
+    if (ch.payments.some(p => p.ahead)) return `Remise dans la file : ses ${eur(ch.cashed)} payés d'avance comptent de nouveau pour sa prochaine séance.`;
+    if (ch.cashed > 0) return `Remise dans la file. ${keptText(client, ch.cashed, ch.payments.some(p => p.kept) ? 0 : ch.left, "depuis sa fiche")}`;
+    return `Remise dans la file : les ${eur(ch.amount)} de la séance du ${fmtDM(date)} ne sont plus demandés.`;
+  }
+  const u = forfaitUsage(client.billing);
+  if (ch.by === "avant") return u ? `Remise dans la file : la séance du ${fmtDM(date)} est rendue, le forfait en cours passe à ${plural(u.total + 1, "séance")}.` : "Remise dans la file.";
+  return u ? `Remise dans la file : la séance du ${fmtDM(date)} est rendue au forfait (${Math.max(0, u.used - 1)} sur ${u.total}).` : "Remise dans la file.";
+}
+
+/* ---------------- Séance notée par le coach ---------------- */
+
+/**
+ * Ce que coûtera « Séance faite avec moi » ce jour-là, avant de valider : une séance de moins au forfait, un paiement à la
+ * séance, ou rien de plus quand l'absence du même jour est déjà comptée (C01), la séance payée d'avance ou le jour même (RC-10).
+ * Payée en partie : ce qu'il en reste à payer (RC-03). « » pour un abonnement.
+ * @param {Client} client @param {string} date
+ */
+export function logCostText(client, date) {
+  const b = client.billing || /** @type {any} */ ({});
+  const ch = absenceCharge(client, date), u = forfaitUsage(b);
+  if (ch && ch.by === "paiement") {
+    return ch.paid ? (ch.left > 0 ? `${eur(ch.cashed)} déjà payés pour ce jour-là, ${remain(cents(ch.left))} à payer.` : `Déjà payée pour ce jour-là (${eur(ch.cashed)}) : rien de plus n'est demandé.`)
+      : `Le paiement de ${eur(ch.amount)} de l'absence devient celui de la séance : rien de plus n'est demandé.`;
+  }
+  if (ch) return `Déjà décomptée du forfait avec l'absence de ce jour-là : rien de plus${u ? ` (${u.used} sur ${u.total})` : ""}.`;
+  if (u) return `1 séance décomptée du forfait (${u.used + 1} sur ${u.total} après celle-ci)${u.used + 1 > u.total ? ` : ${plural(u.used + 1 - u.total, "séance")} au-delà, à régler` : ""}.`;
+  const got = receivedText(client, date), wait = got ? null : receivedFor(client, date);
+  if (got) return got;
+  if (wait) return `Ses ${eur(wait.amount)} d'avance, encore à payer, deviennent ceux de cette séance.`;
+  return b.formula === "seance" && b.price > 0 ? `Un paiement de ${eur(b.price)} est créé (séance à l'unité).` : "";
+}
+
+/**
+ * Où en est l'argent d'une séance déjà notée, et le geste possible : « Son paiement de 50 € est en attente. » ; « Elle
+ * n'est pas décomptée du forfait. » avec `act`, le bouton qui la compte. null : rien à dire (abonnement, pas de tarif).
+ * @param {Client} client @param {import("../../lib/types.js").SessionLog} log @param {string} date
+ * @returns {{ text: string, act: string }|null}
+ */
+export function sessionMoneyText(client, log, date) {
+  const b = client.billing || /** @type {any} */ ({}), u = forfaitUsage(b);
+  const ch = sessionCharge(client, log, date);
+  if (ch && ch.by === "paiement") {
+    const left = Math.round((ch.amount - ch.cashed) * 100) / 100;
+    return { text: !ch.cashed ? `Son paiement de ${eur(ch.amount)} est en attente.` : left > 0 ? `${eur(ch.cashed)} payés, ${eur(left)} en attente.` : `Elle est payée (${eur(ch.cashed)}).`, act: "" };
+  }
+  if (ch) return { text: ch.by === "avant" ? "Elle est décomptée du forfait d'avant." : `Elle est décomptée du forfait${u ? ` (${u.used} sur ${u.total})` : ""}.`, act: "" };
+  if (u) return { text: "Elle n'est pas décomptée du forfait.", act: `La décompter (${u.used + 1} sur ${u.total})` };
+  const got = receivedText(client, date);
+  if (got) return { text: `Elle n'est pas comptée. ${got}`, act: "La compter" };
+  return b.formula === "seance" && b.price > 0 ? { text: "Elle n'est pas facturée.", act: `La facturer (${eur(b.price)})` } : null;
+}
+/**
+ * À la séance : l'argent déjà reçu qui réglera la séance de ce jour-là, si le coach la compte (`receivedOn`, RC-10) : « 55 € déjà
+ * payés d'avance : rien de plus n'est demandé. », « 30 € déjà reçus ce jour-là, 25 € restent à payer. » « » : rien de reçu.
+ * @param {Client} client @param {string} date
+ */
+export function receivedText(client, date) {
+  const got = receivedOn(client, date);
+  return !got ? "" : `${eur(got.sum)} ${got.how}${got.left > 0 ? `, ${remain(cents(got.left))} à payer` : " : rien de plus n'est demandé"}.`;
+}
+/**
+ * Plusieurs séances à compter, et de l'argent déjà reçu : il ne règle que la première que le coach compte.
+ * @param {NonNullable<ReturnType<typeof receivedOn>>} got
+ */
+export const firstPaidText = got => `${eur(got.sum)} ${got.how} : ils régleront la première que tu comptes${got.left > 0 ? `, avec ${eur(got.left)} à payer` : ""}.`;
+/**
+ * Argent déjà encaissé pour une séance qui ne compte plus (retirée, absence remise dans la file, « Pas eu lieu ») : à la séance, il
+ * règle la prochaine, avec ce qui manquait ; rendu, le coach le supprime lui-même.
+ * @param {Client} client @param {number} cashed € encaissés @param {number} left € encore à payer @param {string} where « depuis sa fiche »
+ */
+export function keptText(client, cashed, left, where) {
+  const unit = client.billing && client.billing.formula === "seance", rest = left > 0 ? (unit ? `, et les ${eur(left)} encore à payer seront demandés avec elle` : `. Les ${eur(left)} encore à payer ne sont plus demandés`) : "";
+  return `Les ${eur(cashed)} déjà encaissés restent notés : ${unit ? `ils régleront sa prochaine séance${rest}. Si tu les rends` : "si tu les rends"}, supprime ce paiement ${where}${unit ? "" : rest}.`;
+}
+/**
+ * À la séance, sur la fiche : « 2 séances payées d'avance (110 €) : elles ne seront pas redemandées. », celles retirées après avoir
+ * été payées comprises ; payées en partie, ce qui manque se dit. « » : aucune. @param {Client} client @param {number} now
+ */
+export function aheadText(client, now) {
+  const p = prepaidOf(client, now), { n, cents: sum } = p ? p.sessions : { n: 0, cents: 0 }, many = n > 1;
+  const miss = [...aheadSessions(client).filter(x => x.status === "paye"), ...keptDays(client).flat()].reduce((t, x) => t + cents(x.owing), 0);
+  if (!n) return "";
+  return `${plural(n, "séance payée", "séances payées")} d'avance (${eur(sum / 100)}) : ${miss ? `${remain(miss)} à payer, ${miss < 200 ? "demandé" : "demandés"} avec ${many ? "elles" : "elle"}` : many ? "elles ne seront pas redemandées" : "elle ne sera pas redemandée"}.`;
+}
+
+/* ---------------- Séances pas encore notées, avant une pause, la fin ou une autre formule (RC-08) ---------------- */
+
+/**
+ * Séances en présentiel pas encore notées : le titre, ce que ça change pour l'argent, et le premier jour à noter. Celle
+ * d'aujourd'hui n'est demandée que si elle a eu lieu : la pause ou la fin commence aujourd'hui, demain elle ne serait plus
+ * proposée. `change` : le coach change la formule ; la nouvelle vaudra pour ces séances-là aussi. null : rien n'attend.
+ * @param {import("../../lib/types.js").World} w @param {Client} client @param {number} now @param {boolean} [change]
+ * @returns {{ title: string, text: string, date: string, n: number }|null}
+ */
+export function unnotedNote(w, client, now, change = false) {
+  const past = unnotedOpen(w, client, now), here = todayUnnoted(w, client, now), n = past.length, today = todayOf(client, now), b = client.billing;
+  if (!n && !here) return null;
+  const then = change ? "ensuite, elle suivra la nouvelle formule." : "ensuite, elle ne te sera plus proposée.";
+  if (!n) return { title: "La séance d'aujourd'hui n'est pas notée", text: `Si elle a eu lieu, note-la d'abord : ${then}`, date: today, n };
+  const open = past.filter(u => !absenceCharge(client, u.date)).length, many = open > 1;
+  const money = !open || !b ? "" : b.formula === "forfait" ? `${many ? "Elles ne sont pas décomptées" : "Elle n'est pas décomptée"} du forfait. ` : b.formula === "seance" && b.price > 0 ? `${many ? "Elles ne sont pas facturées" : "Elle n'est pas facturée"} (${eur(b.price * open)}). ` : "";
+  const wait = change ? `Note-${n > 1 ? "les" : "la"} d'abord : ${n > 1 ? "ensuite, elles suivront la nouvelle formule." : then}` : `Sans réponse, ${n > 1 ? "elles restent" : "elle reste"} à noter dans « À traiter ».`;
+  return {
+    title: n > 1 ? `${n} séances pas encore notées` : `Séance ${deJour(past[0].date, today)} pas encore notée`,
+    text: `${n > 1 ? `${endDot(cap(joinFr(past.map(u => day(u.date)))))} ` : ""}${money}${wait}${here ? " Celle d'aujourd'hui n'est pas notée non plus : si elle a eu lieu, note-la aussi." : ""}`,
+    date: past[0].date, n,
+  };
+}
+/** Après la pause ou la fin : ce qui attend toujours, à la suite du message. @param {ReturnType<typeof unnotedNote>} note */
+export const stillUnnoted = note => (note && note.n ? ` ${note.n > 1 ? `${note.n} séances restent` : "Une séance reste"} à noter dans « À traiter ».` : "");
+/** Séances faites que rien n'a comptées, avant un geste qui les ferait oublier. @param {number} n */
+export const uncountedNote = n => (n ? `${plural(n, "séance pas comptée", "séances pas comptées")} : à toi de voir d'abord, dans « Activité et paiements » de sa fiche.` : "");
+
+/** « Séance A, arrêtée en route (mer. 23 déc.) ». @param {{ date: string, log: import("../../lib/types.js").SessionLog }} x */
+export const uncountedName = x => `${x.log.name || "Séance"}${x.log.status === "abandonnee" ? ", arrêtée en route" : ""} (${day(x.date)})`;

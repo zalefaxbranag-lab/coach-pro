@@ -14,31 +14,15 @@ import { Card, Chip, Empty, PageHead, Button, Select } from "../../ui/components
 import { BarChart, LineChart } from "../../ui/charts.js";
 import { Icon } from "../../ui/icons.js";
 import { LoadChart } from "./progress-chart.js";
+import { WeighFix } from "./past-day.js";
 import { PhotosSection } from "./progress-photos.js";
 import { setText } from "./session-plan.js";
+import { LossNote } from "./weight-care.js";
 
 /** @typedef {import("../../lib/types.js").Client} Client */
 
 /** Nom lisible d'un exercice. @param {string} id */
 const nameOf = id => getExercise(id)?.name || id;
-
-/**
- * Semaines d'affilée où tout le prévu a été fait. La semaine en cours compte si elle est déjà complète, sinon elle
- * ne casse pas la série (elle n'est pas finie). Les semaines sans séance prévue (pause) sont sautées.
- * @param {{week: string, planned: number, done: number}[]} weeks (de la plus ancienne à la plus récente)
- */
-export function streakOf(weeks) {
-  let n = 0;
-  for (let i = weeks.length - 1; i >= 0; i--) {
-    const x = weeks[i];
-    const full = x.planned > 0 && x.done >= x.planned;
-    if (i === weeks.length - 1 && !full) continue;
-    if (x.planned === 0) continue;
-    if (!full) break;
-    n++;
-  }
-  return n;
-}
 
 /**
  * Une série dite simplement (niveau Essentiel, EQ-28) : « 10 répétitions à 20 kg », « 12 répétitions » ; le reste
@@ -108,8 +92,7 @@ function Progress({ base, mode, me, now }) {
     const weeks = regularityWeeks(arrivalOf(me, days), today);
     // Séances faites par semaine : la règle de Séances et du Bilan (arrêtée ou laissée ouverte : comptée dès sa première
     // série ; en cours aujourd'hui : pas encore), P2-4.
-    const adherence = program ? E.weeklyAdherence(me, program, days, weeks, today)
-      .map(a => ({ ...a, done: E.sessionsCounted(days, a.week, addDays(a.week, 6), today) })) : [];
+    const adherence = program ? E.weeklyAdherence(me, program, days, weeks, today) : [];
     const weights = E.weightSeries(days, addDays(today, -89), today);
     return { records, exercises, adherence, weights, fromArrival: weeks < 12 };
   }, [days, program, me, today]);
@@ -129,8 +112,8 @@ function Progress({ base, mode, me, now }) {
           <${Loads} exercises=${exercises} days=${days} level=${level} />
         </div>
         <div class="sa-prog-col">
-          <${Regularity} adherence=${adherence} today=${today} fromArrival=${fromArrival} />
-          ${(level !== "essentiel" || weights.some(x => typeof x.kg === "number") || (me.goal && me.goal.targetKg)) && html`<${Weight} me=${me} weights=${weights} today=${today} />`}
+          <${Regularity} adherence=${adherence} today=${today} streak=${E.regularWeeks(w, me.id, now).now} fromArrival=${fromArrival} />
+          ${(level !== "essentiel" || weights.some(x => typeof x.kg === "number") || (me.goal && me.goal.targetKg)) && html`<${Weight} me=${me} w=${w} weights=${weights} today=${today} />`}
           <${PhotosSection} base=${base} me=${me} w=${w} mode=${mode} />
         </div>
       </div>
@@ -226,12 +209,11 @@ function Loads({ exercises, days, level }) {
 
 /**
  * Régularité sur 12 semaines, ou depuis l'arrivée si elle est plus récente (`fromArrival`, EQ-28) : pas de semaines
- * vides d'avant, et pas de barres avant la 3e semaine.
- * @param {{ adherence: {week: string, planned: number, done: number}[], today: string, fromArrival?: boolean }} p
+ * vides d'avant, et pas de barres avant la 3e semaine. `streak` : semaines d'affilée, le compte du coach (`E.regularWeeks`).
+ * @param {{ adherence: {week: string, planned: number, done: number}[], today: string, streak: number, fromArrival?: boolean }} p
  */
-function Regularity({ adherence, today, fromArrival = false }) {
+function Regularity({ adherence, today, streak, fromArrival = false }) {
   if (!adherence.length || !adherence.some(a => a.planned > 0 || a.done > 0)) return null;
-  const streak = streakOf(adherence);
   const last4 = adherence.slice(-4);
   const done4 = last4.reduce((n, a) => n + a.done, 0), planned4 = last4.reduce((n, a) => n + a.planned, 0);
   // Arrivée il y a moins de 4 semaines : le total depuis l'arrivée, pas « en 4 semaines ».
@@ -272,8 +254,9 @@ function Regularity({ adherence, today, fromArrival = false }) {
   </section>`;
 }
 
-/** Poids : pesées et tendance sur 7 jours, sans jugement. @param {{ me: Client, weights: {date: string, kg?: number, avg7?: number}[], today: string }} p */
-function Weight({ me, weights, today }) {
+/** Poids : pesées et tendance sur 7 jours, sans jugement ; une perte trop rapide est dite ici aussi (weight-care.js).
+ * @param {{ me: Client, w: import("../../lib/types.js").World, weights: {date: string, kg?: number, avg7?: number}[], today: string }} p */
+function Weight({ me, w, weights, today }) {
   const has = weights.filter(x => typeof x.kg === "number");
   if (!has.length) {
     return html`<section class="section" aria-labelledby="sa-wt-h">
@@ -289,6 +272,7 @@ function Weight({ me, weights, today }) {
   const change = trend && past && trend !== past && typeof trend.avg7 === "number" && typeof past.avg7 === "number" ? trend.avg7 - past.avg7 : null;
   return html`<section class="section" aria-labelledby="sa-wt-h">
     <div class="section-head"><h2 class="h3" id="sa-wt-h">Poids</h2><span class="small muted">${plural(has.length, "pesée")} en 90 jours</span></div>
+    <div class="sc-losswrap"><${LossNote} me=${me} w=${w} today=${today} /></div>
     <${Card}>
       <div class="stack" style="--gap:12px">
         <div class="sa-load-head">
@@ -303,6 +287,7 @@ function Weight({ me, weights, today }) {
           fmt=${(/** @type {number} */ v) => num(v, 1)} fmtX=${(/** @type {string} */ x) => fmtDM(x)} label="Poids sur 90 jours, pesées et tendance sur 7 jours"
           seriesLabel="Pesée" avgLabel="Tendance 7 jours" /></div>
         <p class="xs muted sa-p">Ta tendance, plus fiable que la pesée du jour : le poids varie d'un matin à l'autre (eau, repas, sommeil).</p>
+        <${WeighFix} />
       </div>
     <//>
   </section>`;

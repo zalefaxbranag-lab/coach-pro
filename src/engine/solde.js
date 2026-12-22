@@ -1,0 +1,85 @@
+// @ts-check
+/**
+ * Argent : ce qui se dit au coach avant un geste. Pur : l'heure arrive en argument.
+ * - Ce qu'il doit encore à un élève (RC-09) : déjà payé, pas encore fait. L'app ne rembourse rien et ne déduit rien d'une autre
+ *   formule : elle le dit, avant de terminer le suivi, de changer de formule ou de retirer une invitation, et sur la carte d'un
+ *   élève qui arrête de lui-même. Le même calcul et les mêmes mots partout.
+ * - Pourquoi aucun rappel d'argent ne part pour l'instant (RC-07) : un signe grave que le coach n'a pas encore vu.
+ */
+import { eur, plural, joinFr } from "../lib/format.js";
+import { todayOf, isKey, dayWord } from "./util.js";
+import { shownName } from "./names.js";
+import { alertTitle } from "./alerts.js";
+import { alertsToSee } from "./subjects.js";
+import { cents, paymentsOf, payFor, aheadSessions, keptDays, withRests, onDueDay } from "./payments.js";
+import { forfaitUsage, forfaitUnit } from "./forfait.js";
+
+/** @typedef {import("../lib/types.js").World} World */
+/** @typedef {import("../lib/types.js").Client} Client */
+/** @typedef {import("../lib/types.js").Payment} Payment */
+/**
+ * `months` : abonnements payés d'avance (échéance pas encore atteinte, ou suspendue par une pause) ; `sessions` : séances
+ * payées d'avance, ou retirées après avoir été payées ; `pack` : séances restantes du forfait, `cents` à son prix, `owed` ce
+ * qui en reste à payer. Montants en centimes.
+ * @typedef {{ months: { n:number, cents:number }, sessions: { n:number, cents:number }, pack: { n:number, cents:number, owed:number } }} Prepaid
+ */
+
+/**
+ * Ce qu'un élève a déjà payé et qui n'est pas encore fait ; null : rien.
+ * @param {Client|null|undefined} c @param {number} now @returns {Prepaid|null}
+ */
+export function prepaidOf(c, now) {
+  const b = c && c.billing;
+  if (!c || !b) return null;
+  const today = todayOf(c, now), paid = paymentsOf(c).filter(p => p.status === "paye");
+  const sum = (/** @type {Payment[]} */ l) => l.reduce((n, p) => n + cents(p.amount), 0);
+  // Un mois payé en deux fois est un seul mois ; suspendu par une pause, il n'a plus d'échéance (`paidAhead`).
+  const months = paid.map(p => ({ p, f: payFor(c, p) })).filter(({ p, f }) => (f.kind === "abonnement" ? !isKey(f.of) || /** @type {string} */ (f.of) > today : f.kind === "libre" && p.date > today && b.formula === "mensuel" && onDueDay(b, p.date)));
+  const ahead = aheadSessions(c).filter(p => p.status === "paye"), kept = keptDays(c);
+  const u = forfaitUsage(b), left = u ? u.left : 0;
+  const owed = left ? sum(paymentsOf(c).filter(p => p.status !== "paye" && payFor(c, p).kind === "forfait")) : 0;
+  /** @type {Prepaid} */
+  const out = {
+    months: { n: new Set(months.map(({ p, f }) => f.of || p.restOf || p.id)).size, cents: sum(months.map(x => x.p)) },
+    sessions: { n: ahead.length + kept.length, cents: sum(ahead.flatMap(p => withRests(paid, p.id))) + sum(kept.flat()) },
+    pack: { n: left, cents: Math.round(forfaitUnit(b) * left * 100), owed },
+  };
+  return out.months.n || out.sessions.n || out.pack.n ? out : null;
+}
+
+/**
+ * De ce qui est payé d'avance, ce que plus rien ne va faire : tout, une fois le suivi terminé ; sinon les mois d'avance d'un
+ * élève passé à une autre formule, ou les séances d'avance d'un élève passé au mois. La fiche le garde écrit tant que le coach
+ * n'a rien réglé (paiement supprimé ou corrigé). null : rien.
+ * @param {Client|null|undefined} c @param {number} now @returns {Prepaid|null}
+ */
+export function strandedOf(c, now) {
+  const p = prepaidOf(c, now), none = { n: 0, cents: 0 };
+  if (!c || !p || c.status === "termine") return p;
+  const f = c.billing.formula, out = { months: f === "mensuel" ? none : p.months, sessions: f === "seance" ? none : p.sessions, pack: { ...none, owed: 0 } };
+  return out.months.n || out.sessions.n ? out : null;
+}
+
+/**
+ * En une phrase : « Déjà payé, pas encore fait : 3 mois (450 €). », « … : 7 séances de son forfait (315 €). » Forfait pas encore
+ * payé, ou pas en entier : « Il reste 7 séances à son forfait, et 480 € à payer. » « » : rien.
+ * @param {Prepaid|null} p
+ */
+export function prepaidText(p) {
+  if (!p) return "";
+  const of = (/** @type {number} */ c) => (c > 0 ? ` (${eur(c / 100)})` : ""), { months, sessions, pack } = p;
+  const done = [months.n ? `${months.n} mois${of(months.cents)}` : "", sessions.n ? `${plural(sessions.n, "séance")}${of(sessions.cents)}` : "", pack.n && !pack.owed ? `${plural(pack.n, "séance")} de son forfait${of(pack.cents)}` : ""].filter(Boolean);
+  return [done.length ? `Déjà payé, pas encore fait : ${joinFr(done)}.` : "", pack.n && pack.owed ? `Il reste ${plural(pack.n, "séance")} à son forfait, et ${eur(pack.owed / 100)} à payer.` : ""].filter(Boolean).join(" ");
+}
+
+/**
+ * Pourquoi aucune relance d'argent ne part à cet élève pour l'instant (RC-07) : « Thomas a signalé un malaise : prends d'abord
+ * des nouvelles. » « » : rien ne l'empêche. La règle est celle de la file (`alertUnseen`), partout où un rappel peut partir.
+ * @param {World} world @param {Client} c @param {number} now
+ */
+export function careFirst(world, c, now) {
+  const x = alertsToSee(world, c, now).find(a => !a.seen);
+  if (!x) return "";
+  const today = todayOf(c, now);
+  return `${alertTitle(x.alert.kind, shownName(world, c) || "Ton élève")}${x.date === today ? "" : ` ${dayWord(x.date, today)}`} : prends d'abord des nouvelles.`;
+}

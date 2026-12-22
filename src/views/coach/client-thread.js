@@ -4,9 +4,10 @@
 import { html, useState, useEffect, useLayoutEffect, useMemo, useRef } from "../../lib/html.js";
 import { store, getBlob } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
+import { scrollInto } from "../../lib/scroll.js";
 import { fmtTime, fmtDayRel, fmtClock, dayKey } from "../../lib/dates.js";
 import { urlFor, release } from "../../lib/audio.js";
-import { sendMessage, resolveCard, tzOf, todayOf, draftFor } from "../../engine/index.js";
+import { sendMessage, resolveCard, tzOf, todayOf, draftFor, studentAway, coachEvent } from "../../engine/index.js";
 import { AiBadge, Empty } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
@@ -14,6 +15,7 @@ import { VoicePlayer } from "./client-voice.js";
 import { useReply, undoSend } from "./queue-reply.js";
 import { groupBy, openQuestion } from "./queue-logic.js";
 import { useWide } from "./queue-data.js";
+import { AwayBox, keptHere } from "./away.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -56,12 +58,12 @@ export function ThreadList({ w, client, now, limit = 14 }) {
   const shown = all.slice(-n);
   const groups = groupBy(shown, m => dayKey(m.at, tz));
   const first = client.firstName || "Élève";
-  if (!all.length) return html`<${Empty} icon="message-circle" title="Aucun message pour l'instant" text=${`Écris le premier mot à ${first} : il le verra dans son app.`} />`;
+  if (!all.length) return html`<${Empty} icon="message-circle" title="Aucun message pour l'instant" text=${studentAway(w, client) ? "Ce que vous vous écrivez par WhatsApp ou SMS n'apparaît pas ici." : `Écris le premier mot à ${first} : ton message s'affichera dans son app.`} />`;
   return html`<div class="ca-thread">
     ${all.length > shown.length && html`<button type="button" class="btn ghost ca-tap ca-older" onClick=${() => setN(x => x + 30)}>Voir les messages précédents</button>`}
     ${groups.map(g => html`<div key=${g.key} class="ca-tday">
       <div class="ca-tsep"><span>${cap(fmtDayRel(g.key, today))}</span></div>
-      ${g.items.map(m => html`<${Bubble} key=${m.id} m=${m} tz=${tz} first=${first} />`)}
+      ${g.items.map(m => html`<${Bubble} key=${m.id} m=${m} text=${coachEvent(client, m)} tz=${tz} first=${first} />`)}
     </div>`)}
   </div>`;
 }
@@ -69,11 +71,11 @@ export function ThreadList({ w, client, now, limit = 14 }) {
 /** @param {string} s */
 const cap = s => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
-/** Une bulle du fil. @param {{ m: Message, tz: string, first: string }} props */
-function Bubble({ m, tz, first }) {
+/** Une bulle du fil. `text` : ce que le coach peut en lire (`coachEvent`). @param {{ m: Message, text: string, tz: string, first: string }} props */
+function Bubble({ m, text, tz, first }) {
   const time = fmtTime(m.at, tz);
   if (m.from === "app" || m.kind === "evenement") {
-    return html`<div class="ca-event"><${Icon} name="info" /><span class="wrap-any">${m.text || "Mise à jour de l'app"}</span><span class="tnum">${time}</span></div>`;
+    return html`<div class="ca-event"><${Icon} name="info" /><span class="wrap-any">${text || "Mise à jour de l'app"}</span><span class="tnum">${time}</span></div>`;
   }
   if (m.kind === "reaction") {
     return html`<div class=${`ca-react ${m.from === "coach" ? "mine" : ""}`}><span>${m.from === "coach" ? "Tu as réagi" : `${first} a réagi`}</span><span class="ca-emo">${m.text || ""}</span><span class="tnum">${time}</span></div>`;
@@ -118,6 +120,9 @@ export function ThreadSection({ w, client, now, focusKey = 0 }) {
     for (const m of w.messages || []) if (m && m.clientId === client.id && m.at <= now && (!last || m.at >= last.at)) last = m;
     return last ? last.id : "";
   }, [w.messages, client.id, now]);
+  // App sur un autre téléphone (V1) : rien ne part d'ici ; le dernier message écrit se transmet par WhatsApp ou SMS.
+  const away = studentAway(w, client);
+  const mine = useMemo(() => (away ? (w.messages || []).filter(m => m && m.clientId === client.id && m.from === "coach" && m.kind === "texte" && m.text && m.at <= now).pop() : null), [away, w.messages, client.id, now]);
   const r = useReply({
     w, clientId: client.id, now, intent: "repondre", draft, card: pending, label: `Message à ${first}`,
     placeholder: `Écris à ${first}…`, rows: 3, sendLabel: "Envoyer",
@@ -130,17 +135,17 @@ export function ThreadSection({ w, client, now, focusKey = 0 }) {
       });
       if (!token) { toast("Rien n'a été envoyé.", { tone: "danger" }); return false; }
       haptic("success");
-      toast(p.blobId ? `Note vocale de ${fmtClock(p.sec || 0)} envoyée.` : `Message envoyé à ${first}.`, { tone: "ok", undo: () => undoSend(w, token, client.id, p) });
+      toast(away ? keptHere(first, !!p.blobId) : p.blobId ? `Note vocale de ${fmtClock(p.sec || 0)} envoyée.` : `Message envoyé à ${first}.`, { tone: "ok", undo: () => undoSend(w, token, client.id, p) });
       return true;
     },
   });
+  // « Écrire à … », ou la fiche ouverte sur le fil : la réponse au centre, prête à écrire. Un instant après l'affichage :
+  // sur grand écran, le fil devient une colonne bornée juste après le premier rendu, et la place calculée avant serait fausse.
   useEffect(() => {
-    if (!focusKey) return;
-    const el = boxRef.current;
-    if (!el) return;
-    try { el.scrollIntoView({ block: "center", behavior: "smooth" }); } catch { /* rien */ }
-    const ta = /** @type {HTMLTextAreaElement|null} */ (el.querySelector("textarea"));
-    if (ta) setTimeout(() => ta.focus({ preventScroll: true }), 250);
+    if (!focusKey) return undefined;
+    const go = setTimeout(() => scrollInto(boxRef.current, "center"), 120);
+    const write = setTimeout(() => { const ta = boxRef.current && boxRef.current.querySelector("textarea"); if (ta) ta.focus({ preventScroll: true }); }, 250);
+    return () => { clearTimeout(go); clearTimeout(write); };
   }, [focusKey]);
   // À l'ouverture et à chaque nouveau message (déplacement de séance compris) : le fil descend au dernier message.
   // « Voir les messages précédents » ne change pas le dernier : la lecture reste où elle est.
@@ -155,13 +160,14 @@ export function ThreadSection({ w, client, now, focusKey = 0 }) {
     const box = boxRef.current;
     const screen = box && box.closest(".screen");
     if (!box || !screen || screen.clientWidth >= 900 || focusKey) return;
-    try { box.scrollIntoView({ block: "end" }); } catch { /* rien */ }
+    scrollInto(box, "end", false);
   }, []);
   return html`<div class="stack" style="--gap:14px" ref=${rootRef}>
     <div class=${`ca-thread-box${wide ? " wide" : ""}`} ref=${listRef} role=${wide ? "region" : undefined} tabindex=${wide ? "0" : undefined}
         aria-label=${wide ? `Messages avec ${first}` : undefined}>
       <${ThreadList} w=${w} client=${client} now=${now} />
     </div>
+    ${away && html`<${AwayBox} first=${first} text=${(mine && mine.text) || ""} />`}
     <div class="card pad ca-composer" ref=${boxRef}>
       ${pending && html`<p class="xs muted ca-mb8"><${Icon} name="clock" class="ca-inline" />${first} attend ta réponse : un modèle est prêt.</p>`}
       ${r.body}

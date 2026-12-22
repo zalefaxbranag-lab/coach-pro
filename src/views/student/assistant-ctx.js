@@ -10,6 +10,7 @@ import { setAssistant } from "../../lib/store.js";
 import { addDays, diffDays, weekday, dayName } from "../../lib/dates.js";
 import { num } from "../../lib/format.js";
 import { coachUnreached } from "./coach-reach.js";
+import { avoidZones } from "./session-plan.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {{ firstName:string, coachFirstName:string, level:'essentiel'|'complet'|'expert', goal:string, planToday:string, recent:string[] }} QuestionCtx */
@@ -53,7 +54,8 @@ export function planSentence(plan) {
   }
   // Version courte du jour (CB-13, EQ-07) : l'assistant sait pourquoi la séance dure 20 min.
   const tag = plan.discovery ? " (version découverte de 20 min : sa toute première séance ; la séance entière viendra la fois suivante)"
-    : plan.express ? " (version express de 20 min : reprise en douceur après une pause)" : "";
+    : plan.express ? " (version express de 20 min : reprise en douceur après une pause)"
+    : plan.reprise ? ` (séance de reprise après ${E.breakSaid(plan.reprise)} : une série de moins et des objectifs plus légers cette semaine)` : "";
   const s = `${name}${tag} : ${parts.filter(Boolean).join(", ")}`;
   return s.length > 580 ? `${s.slice(0, 577)}…` : s;
 }
@@ -73,15 +75,16 @@ export function questionCtx(w, clientId, now) {
   for (const s of E.sessionList(days, 40)) {
     if (!s || s.date < from || s.date > today || !s.log) continue;
     const st = s.log.status;
-    if (st !== "faite" && st !== "en_cours") continue;
+    // Arrêtée avant la fin avec des séries : elle a été faite (VE-13), et l'assistant sait qu'elle s'est arrêtée.
+    if (st !== "faite" && st !== "en_cours" && !E.countsForAgenda(s.log)) continue;
     // L'effort tel que l'élève l'a dit (EN-05) : le mot en Essentiel, le chiffre ailleurs.
     const effort = st !== "faite" || !isNum(s.log.rpe) ? "" : c.level === "essentiel" ? `, effort ressenti : ${E.effortWordLow(s.log.rpe)}` : `, effort ${s.log.rpe}/10`;
     const what = /^séance\b/i.test(String(s.name || "")) ? s.name : `séance ${s.name}`;
-    facts.push({ date: s.date, text: `${recentDay(s.date, today)} : ${what} ${st === "faite" ? "faite" : "commencée"}${effort}` });
+    facts.push({ date: s.date, text: `${recentDay(s.date, today)} : ${what} ${st === "faite" ? "faite" : st === "en_cours" ? "commencée" : "faite en partie, arrêtée avant la fin"}${effort}` });
   }
   const program = E.programFor(w, clientId);
   if (program) {
-    const m = E.metrics(c, days, from, addDays(today, -1), { program, today, viewer: "eleve" });
+    const m = E.metrics(c, days, from, addDays(today, -1), { program, today, viewer: "eleve", begun: true });
     for (const d of Array.isArray(m.missed) ? m.missed : []) facts.push({ date: d, text: `${recentDay(d, today)} : séance prévue, pas faite` });
   }
   facts.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
@@ -98,7 +101,7 @@ export function questionCtx(w, clientId, now) {
 /**
  * @typedef {{ name: string, exerciseId?: string, restSec?: number, alternatives?: string[] }} LocalPlanItem
  * @typedef {QuestionCtx & { plan: { kind: string, name: string, items: LocalPlanItem[] }|null,
- *   missed: 'decaler'|'sauter'|'rattraper_weekend', schedule?: 'fixe'|'souple', equipment?: string[],
+ *   missed: 'decaler'|'sauter'|'rattraper_weekend', schedule?: 'fixe'|'souple', equipment?: string[], avoid?: string[],
  *   coachUnreached?: boolean }} LocalCtx
  */
 
@@ -134,6 +137,9 @@ export function localCtx(w, clientId, now) {
   };
   if (mode === "fixe" || mode === "souple") ctx.schedule = mode;
   if (Array.isArray(c.equipment)) ctx.equipment = c.equipment.filter(x => typeof x === "string");
+  // Zones à épargner aujourd'hui : aucun remplacement proposé n'en sollicite une (VE-03).
+  const avoid = plan ? avoidZones(c, plan) : [];
+  if (avoid.length) ctx.avoid = avoid;
   // Téléphone d'un élève invité (EQ-15) : la réponse automatique ne dit jamais que le coach est au courant.
   if (coachUnreached(w)) ctx.coachUnreached = true;
   return ctx;
@@ -177,13 +183,14 @@ export function answerExtras(r) {
 
 /**
  * Prévenir le coach du malaise décrit dans une question (K1) : l'alerte (séance en cours arrêtée, événement dans le
- * fil, carte Sécurité chez le coach), puis l'heure de l'envoi sur l'échange. Même monde si ce n'est pas possible
- * (pas de coach, rien à signaler, déjà fait).
+ * fil, carte Sécurité chez le coach), puis l'heure de l'envoi sur l'échange. En solo, personne à prévenir, mais l'alerte compte
+ * autant : repos aujourd'hui, séances douces jusqu'à l'avis d'un médecin (RE-05). Même monde si ce n'est pas possible (rien
+ * à signaler, déjà fait).
  * @param {World} w @param {string} clientId @param {any} turn échange de l'assistant (`alert`, `alertAt`) @param {number} now
  * @returns {World}
  */
 export function alertWorld(w, clientId, turn, now) {
-  if (!w.coach || !turn || typeof turn.id !== "string" || typeof turn.alert !== "string" || typeof turn.alertAt === "number") return w;
+  if (!turn || typeof turn.id !== "string" || typeof turn.alert !== "string" || typeof turn.alertAt === "number") return w;
   const n = E.reportAlert(w, { clientId, kind: turn.alert, note: typeof turn.q === "string" ? turn.q : "" }, now);
   return n === w ? w : setAssistant(n, clientId, turn.id, /** @type {any} */ ({ alertAt: now }));
 }

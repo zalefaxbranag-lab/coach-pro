@@ -100,18 +100,18 @@ test("NC-07 : pause avec date : un mot dans le fil, carte de l'élève claire (q
   assert.equal(m.kind, "evenement");
   assert.equal(m.text, "Léa a mis le suivi en pause. Reprise prévue le lundi 4 janvier.");
   const why = E.agendaFor(w, "julie", T0)?.today.why || "";
-  assert.equal(why, "Léa a mis ton suivi en pause. Reprise prévue le lundi 4 janvier : d'ici là, rien n'est prévu et rien ne compte comme manqué.");
+  assert.equal(why, "Léa a mis ton suivi en pause. Reprise prévue le lundi 4 janvier : d'ici là, rien n'est prévu et rien ne compte comme manqué. Ton programme reprendra là où tu l'as laissé.");
   assert.doesNotMatch(why, /Suivi en pause/, "le titre de la carte n'est pas répété");
   // Le coach : la même date.
   assert.equal(E.clientState(w, "julie", T0).sentence, "Suivi en pause jusqu'au lundi 4 janvier : rien de prévu pour Julie.");
   // Sans coach (app seule) : pas de prénom inventé.
-  assert.equal(E.pauseWhy("2027-01-04", "2026-12-21"), "Ton suivi est en pause. Reprise prévue le lundi 4 janvier : d'ici là, rien n'est prévu et rien ne compte comme manqué.");
+  assert.equal(E.pauseWhy("2027-01-04", "2026-12-21"), "Ton suivi est en pause. Reprise prévue le lundi 4 janvier : d'ici là, rien n'est prévu et rien ne compte comme manqué. Ton programme reprendra là où tu l'as laissé.");
 });
 
 test("NC-07 : pause sans date, date atteinte sans reprise : la carte le dit honnêtement", () => {
   let w = E.setClientStatus(demo(), { clientId: "julie", status: "en_pause" }, T0);
   assert.equal(thread(w, "julie").pop()?.text, "Léa a mis le suivi en pause, sans date de reprise pour l'instant.");
-  assert.equal(E.agendaFor(w, "julie", T0)?.today.why, "Léa a mis ton suivi en pause, sans date de reprise pour l'instant. D'ici là, rien n'est prévu et rien ne compte comme manqué.");
+  assert.equal(E.agendaFor(w, "julie", T0)?.today.why, "Léa a mis ton suivi en pause, sans date de reprise pour l'instant. D'ici là, rien n'est prévu et rien ne compte comme manqué. Ton programme reprendra là où tu l'as laissé.");
   w = E.setClientStatus(demo(), { clientId: "julie", status: "en_pause", until: "2027-01-04" }, T0);
   const t = T("2027-01-04", 9);
   w = E.syncWorld(w, t);
@@ -174,7 +174,7 @@ test("NC-07 : reprise : un mot avec la séance qui vient ; les jours de pause re
   assert.ok(ag);
   const next = ag.today.kind === "seance" ? { date: ag.date, name: ag.today.name } : ag.next;
   assert.ok(next);
-  assert.equal(thread(w, "julie").pop()?.text, `Léa a repris le suivi. Prochaine séance : ${next.name}, ${next.date === "2027-01-04" ? "lundi 4 janvier" : next.date}.`);
+  assert.equal(thread(w, "julie").pop()?.text, `Léa a repris le suivi. Prochaine séance : ${next.name}, ${next.date === "2027-01-04" ? "lundi 4 janvier" : next.date}. On reprend en douceur : la première semaine est plus légère.`);
   const off = ag.days.filter(d => d.date >= "2026-12-21" && d.date < "2027-01-04");
   assert.equal(off.length, 14);
   for (const d of off) assert.ok(d.paused && d.status === "repos", `${d.date} : jour de pause neutre`);
@@ -291,23 +291,26 @@ test("NC-08 : la feuille de pause dit ce qui arrive à l'argent, avec la règle 
   const sophie = E.clientOf(w, "sophie");
   assert.ok(sophie);
   assert.match(pauseSheetText(sophie, "2027-01-04", "2026-12-21").money, /^Son forfait ne bouge pas : rien n'est prévu, donc aucune séance n'est décomptée\./);
-  // Le programme garde ses dates (« Semaine 6 sur 10 » avant, « Semaine 8 sur 10 » à la reprise) : la feuille le dit.
+  // Le programme attend l'élève (« Semaine 6 sur 10 » avant et à la reprise), sa fin recule d'autant : la feuille le dit.
   const prog = E.programProgress(w, "julie", T0);
   assert.ok(prog);
   assert.equal(`${prog.week}/${prog.weeks} ${prog.endsOn}`, "6/10 2027-01-19");
-  assert.equal(sp(pauseSheetText(julie, "2027-01-04", "2026-12-21", prog).program), "La pause ne rallonge pas son programme : il se termine toujours le mar. 19 janv.");
-  assert.equal(sp(pauseSheetText(julie, null, "2026-12-21", prog).program), "La pause ne rallonge pas son programme : il se termine toujours le mar. 19 janv.");
-  assert.equal(sp(pauseSheetText(julie, "2027-01-25", "2026-12-21", prog).program), "Son programme se termine le mar. 19 janv., pendant la pause : à la reprise, tu choisiras la suite.");
+  assert.equal(sp(pauseSheetText(julie, "2027-01-04", "2026-12-21", prog).program), "Son programme attend : semaine 6 sur 10 à la reprise, fin le mar. 2 févr. au lieu du mar. 19 janv.");
+  assert.equal(sp(pauseSheetText(julie, null, "2026-12-21", prog).program), "Son programme attend : semaine 6 sur 10 à la reprise, sa fin recule d'autant.");
   assert.equal(pauseSheetText(julie, "2027-01-04", "2026-12-21").program, "", "sans programme daté : rien à dire");
+  // Retour après deux semaines ou plus sans séance : la feuille annonce la semaine allégée ; rien si la règle ne l'allège pas.
+  assert.equal(sp(pauseSheetText(julie, "2027-01-18", "2026-12-21", prog, { days: 28 }).back), "À la reprise, la première semaine est allégée : une série de moins, charges −20 %. Elles remontent ensuite de séance en séance.");
+  assert.match(pauseSheetText(julie, null, "2026-12-21", prog, { days: 14 }).back, /^Après deux semaines ou plus sans séance, sa première semaine sera allégée/);
+  assert.equal(pauseSheetText(julie, "2027-01-04", "2026-12-21", prog, null).back, "");
   // Un mois sans abréviation (« mai ») : la phrase garde son point, sans jamais le doubler.
-  assert.equal(sp(pauseSheetText(julie, null, "2026-12-21", { endsOn: "2027-05-28", over: false }).program), "La pause ne rallonge pas son programme : il se termine toujours le ven. 28 mai.");
+  assert.equal(sp(pauseSheetText(julie, "2027-05-24", "2027-05-10", { week: 8, weeks: 8, endsOn: "2027-05-14", daysLeft: 4, over: false }).program), "Son programme attend : semaine 8 sur 8 à la reprise, fin le ven. 28 mai au lieu du ven. 14 mai.");
   const may = { ...julie, status: /** @type {const} */ ("en_pause"), pausedOn: "2027-05-03", billing: { ...julie.billing, nextDue: "2027-05-28", payments: [] } };
   delete may.pausedUntil;
   assert.equal(sp(pauseMoneyText(may, "2027-05-03")), "Son abonnement est suspendu : aucune échéance n'est demandée tant que le suivi est en pause, à commencer par celle du ven. 28 mai.");
   const back = E.syncWorld(E.setClientStatus(E.setClientStatus(w, { clientId: "julie", status: "en_pause", until: "2027-01-04" }, T("2026-12-21", 9, 40)), { clientId: "julie", status: "actif" }, T("2027-01-04", 9)), T("2027-01-04", 9, 5));
   const again = E.programProgress(back, "julie", T("2027-01-04", 9, 10));
   assert.ok(again);
-  assert.equal(`${again.week}/${again.weeks} ${again.endsOn}`, "8/10 2027-01-19", "ce que la feuille a annoncé");
+  assert.equal(`${again.week}/${again.weeks} ${again.endsOn}`, "6/10 2027-02-02", "ce que la feuille a annoncé");
 });
 
 test("NC-08 : pause posée avant l'historique (sans premier jour) : repli sur la dernière saisie pour « vs nov. »", () => {

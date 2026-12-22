@@ -121,7 +121,7 @@ export function HealthView({ base }) {
           ${filled && html`<${TalkNotice} me=${me} coach=${coach ? name : null} />`}
           ${filled && h.flagged && coach && html`<p class=${`sc-ack${h.coachAck ? " ok" : ""}`}>
             <${Icon} name=${h.coachAck ? "badge-check" : "clock"} />
-            <span>${h.coachAck ? `${name} a vu tes réponses le ${fmtDM(dayKey(h.coachAck, tz))}.` : `${name} ne les a pas encore vues.`}</span>
+            <span>${h.coachAck ? E.endDot(`${name} a vu tes réponses le ${fmtDM(dayKey(h.coachAck, tz))}`) : `${name} ne les a pas encore vues.`}</span>
           </p>`}
           <div><${Button} kind=${filled ? "secondary" : "primary"} icon=${filled ? "pencil" : "clipboard-list"} onClick=${openQuiz}>
             ${filled ? "Mettre à jour" : "Remplir le questionnaire"}<//></div>

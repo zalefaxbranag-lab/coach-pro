@@ -171,7 +171,7 @@ export function LiveControls({ onLaunched } = {}) {
     </div>
     <${ProgressBar} value=${s.done ? 1 : s.step / Math.max(1, s.total)} tone=${s.done ? "ok" : "accent"} label="Avancement du direct" />
     ${s.done
-      ? html`<${Notice} tone="ok" icon="circle-check">La carte Sécurité de ${name} et son message t'attendent dans « À traiter ».<//>`
+      ? html`<${Notice} tone="ok" icon="circle-check">La carte Sécurité ${E.deNom(name)} et son message t'attendent dans « À traiter ».<//>`
       : html`<div class="small muted">${s.paused ? "En pause." : s.next ? `Ensuite : ${s.next.label}, dans ${inText(s.next.inMs)}.` : ""}</div>`}
     ${!s.done && html`<div class="hstack" style="--gap:8px">
       <${Button} kind="secondary" icon=${s.paused ? "play" : "pause"} block

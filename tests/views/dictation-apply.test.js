@@ -140,15 +140,16 @@ test("séance faite : termine la séance en cours (effort et note), sinon la not
   const mine = r.world.messages.filter(m => m.from === "eleve");
   assert.equal(mine.length, 1);
   assert.equal(mine[0].text, "Dure mais bien.");
-  // Sans aucune série (rien en cours) : rien n'est noté, on dit ce qui manque (une séance vide ne compte pas).
-  const empty = applyActionsReport(w, CTX, [{ type: "seance_faite", rpe: 6 }], NOW);
-  assert.equal(empty.world, w);
-  assert.equal(empty.finished, false);
-  assert.equal(empty.skipped[0].why, NO_SETS);
-  // Séance ouverte sans série : jamais « Séance arrêtée » quand l'élève dit l'avoir faite.
+  // Sans aucune série et rien en cours, « j'ai fait ma séance » : elle est notée faite, sans ses chiffres (VE-12).
+  const blank = applyActionsReport(w, CTX, [{ type: "seance_faite", rpe: 6 }], NOW);
+  assert.deepEqual(logs(blank.world).map(l => [l.status, l.sets.length, l.rpe]), [["faite", 0, 6]]);
+  assert.deepEqual(blank.past, [{ date: TODAY, name: logs(blank.world)[0].name, blank: true }]);
+  assert.equal(blank.applied[0].link, "seances");
+  // Séance ouverte sans série : jamais « Séance arrêtée » quand l'élève dit l'avoir faite ; on dit ce qui manque.
   const opened = E.startSession(w, { clientId: "julie" }, NOW);
   const stillOpen = applyActionsReport(opened, CTX, [{ type: "seance_faite", rpe: 6 }], NOW + 60000);
   assert.equal(stillOpen.world, opened);
+  assert.equal(stillOpen.skipped[0].why, NO_SETS);
   assert.equal(logs(stillOpen.world)[0].status, "en_cours");
   // Deuxième fois : déjà notée
   const again = applyActionsReport(r.world, CTX, [{ type: "seance_faite", rpe: 6 }], NOW + 60000);
@@ -171,9 +172,10 @@ test("forme : fusion avec la saisie du jour ; une douleur passe par reportPain",
   assert.equal(rd.sleep, 3);
   assert.equal(rd.energy, 3, "énergie gardée");
   assert.equal(rd.sleepH, 6, "heures gardées");
-  // Rien de connu : 2 par défaut
+  // Rien de connu : l'app n'invente pas la nuit, elle la demandera encore (forme pas complète).
   const fresh = applyActionsReport(world(), CTX, [{ type: "forme", energy: 1 }], NOW);
-  assert.deepEqual([today(fresh.world).readiness.sleep, today(fresh.world).readiness.energy], [2, 1]);
+  assert.deepEqual([today(fresh.world).readiness.sleep, today(fresh.world).readiness.energy], [undefined, 1]);
+  assert.ok(!E.formGiven(today(fresh.world).readiness) && E.formGiven(rd));
   // Douleur au-dessus du seuil : message de l'app au coach
   const hurt = applyActionsReport(world(), CTX, [{ type: "forme", sleep: 2, energy: 2, pain: { zone: "genou", score: 6 } }], NOW);
   assert.deepEqual(today(hurt.world).readiness.pain, { zone: "genou", score: 6 });
@@ -447,4 +449,27 @@ test("durée d'une série : saisie en secondes pour un effort court, en minutes 
   assert.deepEqual(switchScale(600, "min"), { scale: "s", sec: 10 });
   assert.deepEqual(switchScale(switchScale(9000, "min").sec, "s"), { scale: "min", sec: 9000 });
   assert.deepEqual(switchScale(21600, "s"), { scale: "min", sec: DUR_MAX }, "borné à 6 h");
+});
+
+test("forme repliée : ce qui est déjà noté se relit, jamais « Une mauvaise nuit ? » à qui vient de le dicter", async () => {
+  const { halfWords } = await import("../../src/views/student/today-parts.js"), { formLeft } = await import("../../src/views/student/session-plan.js");
+  const w = (/** @type {any} */ r) => halfWords(r).replace(/\u00a0/g, " ");
+  assert.equal(w(null), "Une mauvaise nuit, une douleur ? Note-le ici.");
+  assert.equal(w({ at: 1, sleep: 1 }), "Mal dormi : c'est noté. Et ton énergie ?");
+  assert.equal(w({ at: 1, energy: 1 }), "Énergie basse : c'est noté. Et ta nuit ?");
+  assert.equal(w({ at: 1, sleepH: 7.5 }), "7,5 h de sommeil : c'est noté. Bien ou mal dormi ?");
+  assert.equal(w({ at: 1, sleep: 2, pain: { zone: "genou", score: 6 } }), "Nuit moyenne, douleur au genou 6/10 : c'est noté. Et ton énergie ?");
+  assert.equal(w({ at: 1, pain: { zone: "genou", score: 6 } }), "Douleur au genou 6/10 : c'est noté. Et ta nuit ?");
+  // Et ce qu'il reste à toucher, compté juste.
+  assert.deepEqual(formLeft(null), { what: "sommeil, énergie, douleur", touches: "trois touches" });
+  assert.deepEqual(formLeft(/** @type {any} */ ({ at: 1, sleep: 1 })), { what: "énergie, douleur", touches: "deux touches" });
+  assert.deepEqual(formLeft(/** @type {any} */ ({ at: 1, sleep: 1, pain: null })), { what: "énergie", touches: "une touche" });
+});
+
+test("« J'ai dormi 7 h » dicté tout seul : noté, avec un reçu, et rien d'inventé (RB-02)", () => {
+  const r = applyActionsReport(world(), CTX, [{ type: "forme", sleepH: 7 }], NOW);
+  assert.equal(r.applied.length, 1);
+  assert.equal(r.skipped.length, 0);
+  const rd = today(r.world).readiness;
+  assert.deepEqual([rd.sleepH, rd.sleep, rd.energy, rd.pain], [7, undefined, undefined, undefined]);
 });

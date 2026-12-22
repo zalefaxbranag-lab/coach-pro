@@ -258,3 +258,46 @@
 .ca-pause-money svg { flex: none; margin-top: 2px; }
 /* Activité : les échéances suspendues par une pause, dites sous les chiffres du mois (NC-08). */
 .cc-held svg { color: var(--text-2); }
+
+/* lot v4-argent */
+/* « C'est pour quoi ? » (Ajouter un paiement) : le montant à droite du nom, jamais coupé (C05). */
+.ca-mopt-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.ca-mopt-top > .tnum { flex: none; white-space: nowrap; }
+.ca-mopt .ca-late { color: var(--danger); }
+/* « Garder 50 € à payer », « Compter 150 € pour la suite », « Facturer 144 € » : titre et phrase entiers, même à 320 px. */
+.ca-mrow .title { white-space: normal; }
+.ca-mrow .clamp2 { -webkit-line-clamp: 5; }
+/* Paiement pas encore payé, sur la fiche : son nom entier, puis le statut et « Marquer payé » sur leur ligne. */
+.ca-pay-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 10px; flex: 1 1 auto; padding: 0 14px 11px; }
+.ca-pay-foot .ca-pay-act { margin: 0; }
+/* Séances pas comptées : le nom, puis le geste ; sur un petit écran, le bouton passe dessous (C04). */
+.ca-uncounted-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.ca-uncounted-row > span { flex: 1 1 180px; min-width: 0; }
+.ca-uncounted.held button { pointer-events: none; }
+.ca-smoney { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.ca-smoney > p { flex: 1 1 180px; min-width: 0; margin: 0; }
+/* Élève dont l'app est sur un autre téléphone : le dernier message, à envoyer soi-même (away.js). */
+.ca-away p { margin: 0; }
+.ca-away-msg { padding-left: 10px; border-left: 3px solid var(--line-2); }
+
+/* lot v6-argent */
+/* « Supprimer ce paiement » : les deux gestes, chacun avec ce qu'il donne (RC-02). */
+.ca-drop { margin: 0; display: grid; gap: 14px; }
+.ca-drop dt { font-weight: 640; }
+.ca-drop dd { margin: 2px 0 0; color: var(--text-2); }
+.ca-drop div { min-width: 0; }
+.ca-drop-acts { flex-wrap: wrap-reverse; } /* à l'étroit, « Pas encore payé » d'abord, comme dans la phrase */
+/* Une feuille ouverte par une autre : celle du dessous s'assombrit, on sait laquelle on lit (le même rang que `.sheet` : une
+   question posée ensuite, « Charge étonnante ? », passe encore au-dessus). */
+.ca-over > .backdrop { z-index: 81; }
+/* Petit écran : « Pas encore payé » et « À la séance » en entier (l'icône ne fait que répéter le mot). */
+@media (max-width: 359px) {
+  .ca-money .seg button { padding: 0 4px; }
+  .ca-money .seg button svg { display: none; }
+}
+/* Séance pas comptée, déjà payée d'avance : dit sous son nom (RC-10). */
+.ca-got { display: block; margin-top: 2px; }
+/* Activité : un signe grave attend le coach, prendre des nouvelles avant de parler d'argent (RC-07). */
+.cc-care { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 10px 12px; border: 0; border-radius: 14px; background: var(--danger-bg); color: var(--danger); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+.cc-care svg { flex: none; }
+.cc-care .grow { min-width: 0; }

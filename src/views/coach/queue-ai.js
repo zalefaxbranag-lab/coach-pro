@@ -11,7 +11,7 @@
 import { useState, useRef, useEffect } from "../../lib/html.js";
 import { detectDangerIn, freeTexts, COACH_DANGER_NOTE } from "../../ai/safety.js";
 import { FLAGS, LS_PREFIX } from "../../config.js";
-import { clientOf, daysOf, programFor, todayOf, metrics, agendaFor, dayWord, checkinDecisions, doneOf, freshCheckin, activeAlertsOf } from "../../engine/index.js";
+import { clientOf, daysOf, programFor, todayOf, metrics, agendaFor, dayWord, checkinDecisions, doneOf, freshCheckin, alertCovers, shownName, checkinCare, isSeverePain, formWords } from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
 import { mondayOf, addDays, fmtDM } from "../../lib/dates.js";
 import { kg as fmtKg, num, signed } from "../../lib/format.js";
@@ -147,8 +147,10 @@ export function copilotFacts(w, clientId, now, card) {
   const facts = [];
   // Titre et détail d'une carte, sauf argent et sécurité (zone d'une douleur, alerte, santé : rien de cela ne part).
   if (card && card.type !== "activite" && card.type !== "securite") {
-    facts.push(card.title);
-    if (card.type !== "question") facts.push(card.why);
+    // Le prénom seul : l'initiale du nom (deux élèves du même prénom) est pour le coach, elle ne part pas.
+    const shown = shownName(w, c), plain = (/** @type {string} */ t) => (shown && shown !== c.firstName ? t.split(shown).join(c.firstName) : t);
+    facts.push(plain(card.title));
+    if (card.type !== "question") facts.push(plain(card.why));
   }
   if (c.goal && c.goal.label) facts.push(`objectif : ${c.goal.label}`);
   const ag = agendaFor(w, clientId, now);
@@ -165,13 +167,14 @@ export function copilotFacts(w, clientId, now, card) {
     if (ag.next) facts.push(`prochaine séance ${dayWord(ag.next.date, today)} : ${ag.next.name}`);
   }
   const program = programFor(w, clientId);
-  const m = metrics(c, daysOf(w, clientId), mondayOf(today), today, { program, today, viewer: "coach", names: exName });
+  const m = metrics(c, daysOf(w, clientId), mondayOf(today), today, { program, today, viewer: "coach", names: exName, begun: true });
   if (m.planned > 0) facts.push(`cette semaine : ${doneOf(m.done, m.planned)}`);
   for (const p of m.prs.slice(-2)) facts.push(`record ${p.name.toLowerCase()} : ${[p.kg ? fmtKg(p.kg) : "", p.reps ? `${p.reps} répétitions` : ""].filter(Boolean).join(", ")}`);
   if (consent.forme !== false) {
     if (Number.isFinite(m.readinessAvg)) facts.push(`forme moyenne de la semaine : ${num(/** @type {number} */ (m.readinessAvg), 1)} sur 3`);
+    else if (m.formHalf) facts.push(`cette semaine : ${formWords(m)}`);
     // Une gêne se dit sans sa zone ni sa date : le copilote propose d'en parler, le coach voit le détail dans la fiche.
-    if (m.pains.length) facts.push("gêne signalée cette semaine");
+    if (m.pains.length) facts.push(m.pains.some(p => isSeverePain(p.score, p.note)) ? "douleur forte signalée cette semaine" : "gêne signalée cette semaine");
   }
   if (consent.corps !== false && Number.isFinite(m.weightAvg)) {
     const d = Number.isFinite(m.weightPrevAvg) ? /** @type {number} */ (m.weightAvg) - /** @type {number} */ (m.weightPrevAvg) : null;
@@ -260,13 +263,18 @@ export function bilanRequests(w, stored, c, now) {
  */
 export function aiMetrics(m) {
   const pains = Array.isArray(m.pains) ? m.pains : [];
-  return /** @type {import("../../lib/types.js").CheckinMetrics} */ (/** @type {any} */ ({ ...m, pains: pains.map(p => ({ score: p.score })) }));
+  // `stopped` (séances arrêtées avant la fin), `unnoted` (présentiel pas noté) et `waiting` (programme pas commencé) restent à
+  // l'écran : le relais ne connaît pas ces champs.
+  // Une forme dite à moitié part en clair, dans les mots du résumé (`forme`) : le repli sans IA la lit aussi.
+  const { stopped, unnoted, waiting, formHalf, ...rest } = m;
+  return /** @type {import("../../lib/types.js").CheckinMetrics} */ (/** @type {any} */ ({ ...rest, ...(formHalf ? { forme: formWords(m) } : {}), pains: pains.map(p => ({ score: p.score })) }));
 }
 
 /** Prépare en avance le brouillon et le résumé d'un bilan. @param {World} w @param {Checkin} chk @param {number} now */
 export function prefetchBilan(w, chk, now) {
   const c = clientOf(w, chk.clientId);
-  if (!c || !autoBilans() || !copilotOn()) return;
+  // Signe grave ou douleur forte dans la semaine : le coach écrit lui-même (RE-07).
+  if (!c || !autoBilans() || !copilotOn() || checkinCare(freshCheckin(w, chk, now))) return;
   const q = bilanRequests(w, chk, c, now);
   prefetchCopilot("brouillon", q.draft);
   prefetchCopilot("resume_bilan", q.summary);
@@ -274,7 +282,7 @@ export function prefetchBilan(w, chk, now) {
 
 /**
  * Message grave mis de côté pour une réponse à une question (N-08) : le message de l'élève qui a levé une alerte encore
- * active (aujourd'hui ou hier) est porté par la carte Sécurité, pas par la carte Question. Quand le coach répond aux
+ * active (`alertCovers`, la règle de la file) est porté par la carte Sécurité, pas par la carte Question. Quand le coach répond aux
  * autres messages, le copilote ne le reçoit pas (il aide pour le reste) et la feuille dit où il est. Rien n'est mis
  * de côté hors d'une carte Question, ni quand le message grave fait partie de ceux auxquels le coach répond : le
  * copilote reste alors coupé.
@@ -287,15 +295,10 @@ export function alertAside(w, clientId, now, card) {
   const c = clientOf(w, clientId);
   if (!c || !card || card.type !== "question" || card.clientId !== clientId) return out;
   const answered = new Set(card.ref && Array.isArray(card.ref.messageIds) ? card.ref.messageIds : []);
-  const days = daysOf(w, clientId);
-  const today = todayOf(c, now);
-  for (const d of [addDays(today, -1), today]) {
-    for (const al of activeAlertsOf(days[d])) {
-      const id = /** @type {any} */ (al).msgId;
-      if (typeof id !== "string" || !id || answered.has(id)) continue;
-      out.ids.add(id);
-      if (!out.kinds.includes(al.kind)) out.kinds.push(al.kind);
-    }
+  for (const [id, kind] of alertCovers(w, c)) {
+    if (answered.has(id)) continue;
+    out.ids.add(id);
+    if (!out.kinds.includes(kind)) out.kinds.push(kind);
   }
   return out;
 }

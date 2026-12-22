@@ -14,8 +14,10 @@ import { getTemplate } from "../../domain/templates.js";
 import { plural, cap } from "../../lib/format.js";
 import { dayName, fmtDM, fmtShort, isKey, weekday } from "../../lib/dates.js";
 import { haptic } from "../../lib/haptics.js";
+import { scrollInto } from "../../lib/scroll.js";
 import { store, useWorld } from "../../lib/store.js";
 import * as E from "../../engine/index.js";
+import { awayTail } from "./away.js";
 import { wordPlural } from "./shell.js";
 
 /** @typedef {import("../../lib/types.js").Program} Program */
@@ -88,6 +90,9 @@ export function deNom(first) {
   return /^[aeiouyhàâäéèêëîïôöùûüœæ]/i.test(f) ? `d'${f}` : `de ${f}`;
 }
 
+/** Prénom d'un élève tel que le coach le lit : « Julie Mo. » s'il y a deux Julie. @param {Client} c */
+export const nameOf = c => (store.has() && E.shownName(store.get(), c)) || c.firstName;
+
 /** Chiffres d'un programme : séances, exercices, durée moyenne d'une séance (min, 0 si inconnue). @param {Program} p */
 export function programFacts(p) {
   const sessions = Array.isArray(p.sessions) ? p.sessions : [];
@@ -131,16 +136,18 @@ export const dot = s => (/[.!?…]$/.test(s) ? s : `${s}.`);
 
 /**
  * Cycle suivant déjà prévu pour un élève (K7, `client.nextProgram`) : l'élève, la copie en attente, son jour de début
- * et le programme en cours ; null s'il n'y en a pas.
- * @param {World} w @param {string} clientId
- * @returns {{ client: Client, program: Program, startsOn: string, current: Program|null }|null}
+ * et le programme en cours ; null s'il n'y en a pas. Suivi en pause sans date de reprise : `startsOn` vide (il commencera
+ * après la reprise), et `when` le dit : « dès le lundi 28 déc. », sinon « après la reprise du suivi ».
+ * @param {World} w @param {string} clientId @param {number} [now]
+ * @returns {{ client: Client, program: Program, startsOn: string, when: string, current: Program|null }|null}
  */
-export function nextCycleOf(w, clientId) {
+export function nextCycleOf(w, clientId, now = Date.now()) {
   const client = E.clientOf(w, clientId);
   const nx = client && client.nextProgram;
   if (!client || !nx || typeof nx.programId !== "string" || !isKey(nx.startsOn)) return null;
   const program = (w.programs || []).find(p => !!p && p.id === nx.programId) || null;
-  return program ? { client, program, startsOn: nx.startsOn, current: E.programFor(w, client.id) } : null;
+  const startsOn = E.nextStartOf(client, E.todayOf(client, now)) || "";
+  return program ? { client, program, startsOn, when: startsOn ? `dès le ${dayLabel(startsOn)}` : "après la reprise du suivi", current: E.programFor(w, client.id) } : null;
 }
 
 /* ---------- Modèle modifié, appliqué aux élèves (aperçu `E.propagationPreview`, K7) ---------- */
@@ -165,7 +172,7 @@ export function nextCycleOf(w, clientId) {
 export function propagationWhere(w, entry) {
   const nx = entry ? nextCycleOf(w, entry.clientId) : null;
   // « dès le dimanche 27 déc. » d'un seul tenant : la ligne se coupe avant, jamais entre le jour et la date.
-  const when = nx ? `dès le ${dayLabel(nx.startsOn)}`.replace(/ /g, "\u00a0") : "";
+  const when = nx ? (nx.startsOn ? nx.when.replace(/ /g, "\u00a0") : nx.when) : "";
   if (entry && entry.pending) return when ? `Prochain programme, ${when}` : "Prochain programme";
   if (entry && Array.isArray(entry.programIds) && entry.programIds.length > 1) return when ? `Programme en cours, et le prochain ${when}` : "Programme en cours et le prochain";
   return "";
@@ -309,7 +316,7 @@ export function appliedText(preview, ids, word) {
     return later ? `Appliqué au prochain programme ${who}.` : `Appliqué au programme ${who}. Effet à sa prochaine séance.`;
   }
   const who = studentsLabel(chosen.length, word);
-  if (later === chosen.length) return `Appliqué au prochain programme de ${who}.`;
+  if (later === chosen.length) return `Appliqué au prochain programme ${deNom(who)}.`;
   return `Appliqué à ${who}. Effet à leur prochaine séance${later ? ", ou au début de leur prochain programme" : ""}.`;
 }
 
@@ -345,7 +352,7 @@ export function followersByTemplate(w) {
     if (!nx || !nxT || nxT === curT) continue;
     const f = of(nxT);
     f.upcoming.push(c);
-    if (!f.startsOn || nx.startsOn < f.startsOn) f.startsOn = nx.startsOn;
+    if (nx.startsOn && (!f.startsOn || nx.startsOn < f.startsOn)) f.startsOn = nx.startsOn;
   }
   return out;
 }
@@ -410,15 +417,16 @@ export function useNextCycle(clientId, o = {}) {
     const token = store.update(`Cycle démarré : ${x.program.name}`, v => E.startNextProgramNow(v, { clientId }, now));
     if (!token) { toast("Rien n'a changé : réessaie dans un instant.", { tone: "info" }); return; }
     haptic("success");
-    toast(`${quote(x.program.name)} commence aujourd'hui pour ${x.client.firstName}.`, { tone: "ok", undo: () => store.revert(token) });
+    toast(dot(`${quote(x.program.name)} commence aujourd'hui pour ${nameOf(x.client)}`), { tone: "ok", undo: () => store.revert(token) });
   };
   const cancel = async () => {
     const x = nextCycleOf(store.get(), clientId);
     if (!x) return;
-    const keep = x.current ? `${x.client.firstName} garde ${quote(x.current.name)} et reçoit un message.` : `${x.client.firstName} reçoit un message.`;
+    const who = nameOf(x.client), far = awayTail(store.get(), [clientId]);
+    const keep = x.current ? `${who} garde ${quote(x.current.name)}${far ? "." : " et reçoit un message."}${far ? ` ${far}` : ""}` : far || `${who} reçoit un message.`;
     const ok = await confirm({
       title: "Annuler le cycle prévu ?",
-      text: `${dot(`${quote(x.program.name)} ne commencera pas le ${dayLabel(x.startsOn)}`)} ${keep}${o.warn ? ` ${o.warn}` : ""}`,
+      text: `${dot(`${quote(x.program.name)} ne commencera pas ${x.startsOn ? `le ${dayLabel(x.startsOn)}` : "après la reprise"}`)} ${keep}${o.warn ? ` ${o.warn}` : ""}`,
       confirmLabel: "Annuler ce cycle", cancelLabel: "Garder", danger: true,
     });
     if (!ok) return;
@@ -426,7 +434,7 @@ export function useNextCycle(clientId, o = {}) {
     const token = store.update(`Cycle annulé : ${x.program.name}`, v => E.cancelNextProgram(v, { clientId }, now));
     if (!token) { toast("Rien n'a changé : réessaie dans un instant.", { tone: "info" }); return; }
     haptic("warn");
-    toast(x.current ? `Cycle annulé. ${x.client.firstName} garde ${quote(x.current.name)}.` : "Cycle annulé.", { undo: () => store.revert(token) });
+    toast(x.current ? `Cycle annulé. ${nameOf(x.client)} garde ${quote(x.current.name)}.` : "Cycle annulé.", { undo: () => store.revert(token) });
     o.onCancelled?.();
   };
   return { next, start, cancel };
@@ -459,20 +467,18 @@ export function NextCycle({ clientId, base }) {
       const box = (el.closest(".scroll") || document.documentElement).getBoundingClientRect();
       const bottom = Math.min(box.bottom, document.documentElement.clientHeight) - 120; // place du toast
       if (r.top >= Math.max(0, box.top) && r.bottom <= bottom) return;
-      let smooth = true;
-      try { smooth = !matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { /* rien */ }
-      try { el.scrollIntoView({ block: "center", behavior: smooth ? "smooth" : "auto" }); } catch { /* rien */ }
+      scrollInto(el, "center");
     }, 160);
     return () => clearTimeout(t);
   }, [show]);
   if (!next) return null;
-  const { client, program, startsOn, current } = next;
-  return html`<section ref=${ref} class="card cb-next" aria-label=${`Cycle suivant ${deNom(client.firstName)}`}>
+  const { client, program, when, current } = next;
+  return html`<section ref=${ref} class="card cb-next" aria-label=${`Cycle suivant ${deNom(nameOf(client))}`}>
     <div class="cb-next-head">
       <span class="tile" aria-hidden="true"><${Icon} name="calendar-clock" /></span>
       <div class="grow stack cb-next-text" style="--gap:2px">
-        <span class="strong wrap-any">Ensuite : ${program.name}, dès le ${dayLabel(startsOn)}</span>
-        ${current && html`<span class="small sub wrap-any">${client.firstName} termine d'abord ${quote(current.name)}.</span>`}
+        <span class="strong wrap-any">Ensuite : ${program.name}, ${when}</span>
+        ${current && html`<span class="small sub wrap-any">${nameOf(client)} termine d'abord ${quote(current.name)}.</span>`}
       </div>
       <${Button} kind="ghost" size="s" iconRight="chevron-right" label=${`Voir le programme ${program.name}`}
         onClick=${() => nav.go(`${base}/programme/${encodeURIComponent(program.id)}`)}>Voir<//>

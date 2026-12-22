@@ -7,6 +7,7 @@
 import { tsAt } from "../../lib/dates.js";
 import * as E from "../../engine/index.js";
 import { shortCount } from "./session.js";
+import { lightSpared, lightWords, lowerFirst } from "./session-plan.js";
 import { NB } from "./settings-words.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
@@ -20,6 +21,19 @@ import { NB } from "./settings-words.js";
  */
 export function firstOfferLine(date, today) {
   return `Ta première séance est prévue ${E.dayWord(date, today)}${NB}; tu peux aussi la faire maintenant.`;
+}
+
+/**
+ * Arrivée en milieu de semaine : chaque jour a sa séance (« lundi A, mercredi B »), la toute première n'est donc pas toujours la
+ * première du programme. Pour qui débute, « Séance B » se lirait « j'ai raté la A » : « Rien de manqué : la séance A, c'est lundi. »
+ * "" quand la première séance est bien la première du programme, ou après une séance.
+ * @param {World} w @param {Client} me @param {{ date: string, sessionId?: string|null, agenda: { days: { date: string, sessionId?: string }[] } }} plan
+ */
+export function midWeekLine(w, me, plan) {
+  const p = E.programFor(w, me.id), a = p && p.sessions[0];
+  if (!a || !plan.sessionId || plan.sessionId === a.id || !p.sessions.some(s => s.id === plan.sessionId)) return "";
+  const day = plan.agenda.days.find(d => d.date > plan.date && d.sessionId === a.id);
+  return day ? `Rien de manqué${NB}: ${E.laSeance(a.name)}, c'est ${E.dayWord(day.date, plan.date)}.` : "";
 }
 
 /** Titre de la carte du jour quand la première séance est proposée un jour de repos. */
@@ -45,7 +59,7 @@ export function planCount(plan) {
  * @param {TodayPlan} plan
  */
 export function versionOf(plan) {
-  if (plan.mode === "legere") return "Marche et mobilité, sans charge";
+  if (plan.mode === "legere") return `${lightWords(plan)}, sans charge`;
   if (plan.discovery) return "Version découverte";
   if (plan.express) return "Version express";
   return "";
@@ -58,7 +72,7 @@ export function versionOf(plan) {
  */
 export function shortWords(plan) {
   if (!plan) return "";
-  const v = plan.mode === "legere" ? "marche et mobilité" : plan.discovery ? "version découverte" : plan.express ? "version express" : "";
+  const v = plan.mode === "legere" ? lowerFirst(lightWords(plan)) : plan.discovery ? "version découverte" : plan.express ? "version express" : "";
   return v && plan.minutes ? `${v}, ${plan.minutes} min` : v;
 }
 
@@ -69,7 +83,7 @@ export function shortWords(plan) {
  */
 export function clearanceLine(plan) {
   if (!plan.clearance || plan.mode !== "legere") return "";
-  return `Marche et mobilité${plan.minutes ? `, ${plan.minutes} min` : ""}${NB}: tes séances restent douces jusqu'au feu vert d'un médecin.`;
+  return `${lightWords(plan)}${plan.minutes ? `, ${plan.minutes} min` : ""}${NB}: tes séances restent douces jusqu'au feu vert d'un médecin.${lightSpared(plan).said}`;
 }
 
 /**

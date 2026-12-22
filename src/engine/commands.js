@@ -7,33 +7,48 @@
  */
 import { getExercise, EQUIPMENT } from "../domain/exercises.js";
 import { isZone, isCareZone } from "../domain/zones.js";
-import { HEALTH_IDS, isFlagged, clearanceIds, needsClearance, talkIds, talkPending } from "../domain/health.js";
+import { HEALTH_IDS, isFlagged, clearanceIds, talkIds, talkPending } from "../domain/health.js";
 import { parseMeal } from "../domain/nutrition.js";
-import { cloneForClient, repairProgram, diffPrograms, findItem, mergeCopyDetail } from "../domain/program.js";
+import { cloneForClient, repairProgram, diffPrograms, findItem, mergeCopyDetail, GOALS as GOAL_LIST } from "../domain/program.js";
 import { getTemplate } from "../domain/templates.js";
 import { setClient, setDay, upsertProgram, setCardState, upsertCheckin, setCoach as storeSetCoach } from "../lib/store.js";
 import { clean, cleanText, plural } from "../lib/format.js";
 import { fmtDM, fmtLong } from "../lib/dates.js";
 import { hash } from "../lib/rng.js";
-import { sharedPlan, painAlternative, zonesOf, isDeloadWeek, activityEnd, activeMinutes, careZonesOf, HEALTH_RULE, equipmentOf, warmItemIds, logSetCounts, setsWords, warmWord } from "./session.js";
+import { sharedPlan, painAlternative, zonesOf, LIGHT_RULE, isDeloadWeek, activityEnd, activeMinutes, careZonesOf, HEALTH_RULE, equipmentOf, warmItemIds, logSetCounts, setsWords, warmWord } from "./session.js";
 import { bestsBeforeSet, beatsRecord, mainItemsOf, addBestLog, settleLoads, studentChanges } from "./progression.js";
-import { nutritionFor, nutritionModeOf, isNutritionMode, NUTRITION_MODES, mealEmpty } from "./nutrition.js";
+import { nutritionFor, nutritionModeOf, isNutritionMode, mealEmpty } from "./nutrition.js";
 import { weeklyCheckin, currentCheckin, checkinId, checkinOpen, freshCheckin } from "./checkin.js";
-import { zoneAu, painOf, isSeverePain } from "./readiness.js";
-import { syncAgendaDecisions, progressionDecisions, substitutionDecision, dayRecalcDecision, proposalDecision, applyEffects, revertEffects, isSafetyAdaptation, doneOnReplacement, isSupersededReplacement } from "./decisions.js";
+import { zoneAu, zoneLe, painListOf, isSeverePain, strongPending } from "./readiness.js";
+import { withPains, isSignal, alertToFollow } from "./hurt.js";
+import { syncAgendaDecisions, progressionDecisions, pruneRaises, applyOpenRaises, substitutionDecision, dayRecalcDecision, proposalDecision, applyEffects, revertEffects, undoNotice, isSafetyAdaptation, doneOnReplacement, isSupersededReplacement } from "./decisions.js";
 import { queue, draftFor, proposalExpired } from "./queue.js";
 import { agenda, progressOf, scheduleOf, moveAt } from "./agenda.js";
 import {
   normRules, rulesOf, cleanClientRules, isNum, clientOf, daysOf, programFor, todayOf, tzOf, coachTzOf, at, shift, gap, dn, wdn, isKey,
-  cleanId, findSessionAny, sessionItems, logsOf, setsOf, openLog, countsForAgenda, validTz, dayKeyOf, logDays, num, LIVE_MS, endDot,
-  programStart, awaitingInvite, hasCounted, inPersonOn,
+  cleanId, findSessionAny, sessionOf, sessionOfLog, sessionItems, logsOf, setsOf, openLog, countsForAgenda, validTz, dayKeyOf, logDays, num, LIVE_MS, endDot,
+  programStart, awaitingInvite, hasCounted, inPersonOn, programOn,
 } from "./util.js";
-import { laSeance, effortWordLow } from "./words.js";
+import { laSeance, effortWordLow, deNom } from "./words.js";
 import { arr, newId, addMessage, decisionOf, patchDecision } from "./ops.js";
 import { ALERT_LABELS, alertsOf, activeAlertsOf, alertEventText, isAlertKind, physicalAlert, withdrawable, withdrawEventText, pressedByMistake, mistakeEventText, clearanceWait } from "./alerts.js";
-import { invitedPhone } from "./reach.js";
+import { invitedPhone, studentAway } from "./reach.js";
+import { cents, payFor, dueCovered, paymentsOfDue, duePaid, paidAhead, dueOnArrival, nextDueAfter, dueDayOf, onDueDay, deMoisOf, onDue, shiftDues, withRests, restPayment, correctionOf, onHold, PAY_KINDS } from "./payments.js";
+import { forfaitCounted, renewPlan } from "./forfait.js";
+import { pushPayment, withCount, forfaitMemory, forfaitUses, chargeAbsence, releaseAbsence, countSession, waiveSession, tidyMoney, dueItems, payPlan, overLabel, forfaitLabel, billingWithout, settleAbsence } from "./charges.js";
 import { recordsOfSets, recordsSentence } from "./records.js";
-import { pauseStart, pausesOf, offIn, breaksOf, MAX_BREAKS, dueSuspended, pauseEventText, pauseDateText, resumeEventText } from "./pause.js";
+import { pauseStart, pausesOf, offIn, breaksOf, MAX_BREAKS, dueSuspended, resumePlanned, nextStartOf, pauseEventText, pauseDateText, resumeEventText } from "./pause.js";
+import { repriseOf } from "./reprise.js";
+import { closeForgotten } from "./settle.js";
+import { keepFiche, renameTexts, dropGoalProposals, tagsAfterFormat, tellFiche } from "./fiche.js";
+import { takeBack, correctSession, settleAfter } from "./retrait.js";
+import { shownName } from "./names.js";
+import { AWAY_MAX } from "./presence.js";
+import { closedState, followById, reopenedState } from "./follow.js";
+import { MEAL_MAX } from "../domain/plausible.js";
+import { SHARE_SCOPES, shareScope, privateCount } from "./shared.js";
+import { noteSaid } from "./care.js";
+import { pruneProposals, supersede, stillTrue } from "./proposals.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -57,11 +72,34 @@ const cmd = fn => (w, a, now) => {
   if (!w || typeof w !== "object" || !isNum(now) || now < 0) return w;
   try {
     const r = fn(w, a && typeof a === "object" ? a : {}, now);
-    return r && typeof r === "object" ? r : w;
+    if (!r || typeof r !== "object") return w;
+    return r.programs !== w.programs || r.clients !== w.clients ? keepOpen(w, r, now) : r;
   } catch {
     return w;
   }
 };
+/**
+ * Séance en cours pendant que le programme de l'élève change (modifié, remplacé, cycle suivant démarré, décision validée) :
+ * elle garde son contenu jusqu'au bout (`log.session`, la séance d'avant). « Effet à ta prochaine séance » est donc vrai :
+ * jamais un exercice qui disparaît sous les doigts, ni une série refusée.
+ * @param {World} w  monde d'avant @param {World} n  monde d'après @param {number} now @returns {World}
+ */
+function keepOpen(w, n, now) {
+  let out = n;
+  for (const c of arr(n.clients)) {
+    const was = clientOf(w, c.id);
+    if (!was || (n.programs === w.programs && was.programId === c.programId)) continue;
+    const p0 = programFor(w, c.id);
+    if (!p0 || p0 === programFor(n, c.id)) continue;
+    const open = findOpen(n, c, now);
+    if (!open || open.log.session) continue;
+    const s0 = sessionOf(p0, open.log.sessionId);
+    const s1 = sessionOf(programFor(n, c.id), open.log.sessionId);
+    if (!s0 || s0 === s1 || (s1 && JSON.stringify(s0) === JSON.stringify(s1))) continue;
+    out = setLog(out, c.id, open.date, open.log.id, l => ({ ...l, session: s0 }));
+  }
+  return out;
+}
 /** @param {unknown} v @param {number} lo @param {number} hi @returns {v is number} */
 const inRange = (v, lo, hi) => isNum(v) && v >= lo && v <= hi;
 /** @param {unknown} v @param {number} lo @param {number} hi @returns {v is number} */
@@ -152,7 +190,7 @@ function setFields(s, now) {
  */
 function appendSets(w, c, open, list, now) {
   const { date, log } = open;
-  const session = findSessionAny(w, c.id, log.sessionId);
+  const session = sessionOfLog(w, c.id, log);
   if (!session) return w;
   const items = new Map(sessionItems(session).map(it => [it.id, it]));
   const mains = mainItemsOf(session); // records : exercices principaux seulement
@@ -203,28 +241,29 @@ function appendSets(w, c, open, list, now) {
 
 /* ================= Élève : forme du jour ================= */
 
+/**
+ * Forme du jour : `{ clientId, sleep, energy, sleepH?, pain?, pains? }`. Les douleurs se disent zone par zone (`pain`, ou
+ * `pains` pour plusieurs : `{ zone, score, note? }`, 0 : elle n'a plus mal) ; une zone dont rien n'est dit garde sa douleur du
+ * jour, même avec `pain: null` (VE-04 : la retirer demande un geste sur elle), et une douleur forte d'un jour d'avant garde
+ * sa question (VE-01). Ni `pain` ni `pains` : rien n'est dit de la douleur (une nuit dictée), et la forme n'en dit rien non
+ * plus ; « aucune douleur » se dit (`pain: null`, ou `pains: []`). Au seuil du coach ou au-dessus : transmise et suivie d'effet, comme « J'ai mal » (`hurt`).
+ */
 export const saveReadiness = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
-  if (!c || !intIn(a.sleep, 1, 3) || !intIn(a.energy, 1, 3)) return w;
-  /** @type {any} */
-  let pain = null;
-  if (a.pain) {
-    if (!isZone(a.pain.zone) || !inRange(a.pain.score, 0, 10)) return w;
-    if (a.pain.score > 0) {
-      pain = { zone: a.pain.zone, score: Math.round(a.pain.score) };
-      // La note de l'élève reste avec sa douleur (nouvelle note, sinon celle déjà notée aujourd'hui pour la même zone).
-      const prev = painOf((daysOf(w, c.id)[todayOf(c, now)] || {}).readiness);
-      const note = cleanText(a.pain.note, 500) || (prev && prev.zone === pain.zone ? prev.note : "");
-      if (note) pain.note = note;
-    }
-  }
-  /** @type {import("../lib/types.js").Readiness} */
-  const r = { at: now, sleep: a.sleep, energy: a.energy, pain };
-  if (a.sleepH !== undefined && inRange(a.sleepH, 0, 16)) r.sleepH = snap(a.sleepH, 0.25);
-  // La réponse à « Tu vas mieux ? » du jour reste avec la forme (EQ-31, voir answerRecovery).
+  // Au moins l'un des trois ; le reste, jamais dit, reste à demander (dictée « j'ai mal dormi », « j'ai dormi 7 h », `formGiven`).
+  const hasSleep = a.sleep !== undefined, hasEnergy = a.energy !== undefined, hasHours = inRange(a.sleepH, 0, 16);
+  if (!c || (!hasSleep && !hasEnergy && !hasHours) || (hasSleep && !intIn(a.sleep, 1, 3)) || (hasEnergy && !intIn(a.energy, 1, 3))) return w;
+  const list = [...(a.pain ? [a.pain] : []), ...arr(a.pains)];
+  if (!list.every(p => p && isZone(p.zone) && inRange(p.score, 0, 10))) return w;
   const was = (daysOf(w, c.id)[todayOf(c, now)] || {}).readiness;
+  /** @type {import("../lib/types.js").Readiness} */
+  const r = { at: now, ...(hasSleep ? { sleep: a.sleep } : {}), ...(hasEnergy ? { energy: a.energy } : {}) };
+  if (hasHours) r.sleepH = snap(a.sleepH, 0.25);
+  // Ce que la journée a déjà : les douleurs notées, les réponses à « Tu vas mieux ? » (EQ-31) et « Comment ça va depuis ? ».
+  if (was) for (const k of /** @type {const} */ (["pain", "pains", "noPain", "afterAlert", "afterAlertAt", "afterAlertId", "afterSickAt"])) if (was[k] !== undefined) /** @type {any} */ (r)[k] = was[k];
   if (was && (was.afterSick === "oui" || was.afterSick === "unpeu")) r.afterSick = was.afterSick;
-  return setDay(w, c.id, todayOf(c, now), d => ({ ...d, readiness: r }));
+  // La note de l'élève reste avec sa douleur (nouvelle note, sinon celle déjà notée aujourd'hui pour la même zone).
+  return hurt(w, c, list.map(p => ({ zone: p.zone, score: Math.round(p.score), note: cleanText(p.note, 500) || undefined })), now, { base: r, silent: a.pain === undefined && a.pains === undefined });
 });
 
 export const setSick = cmd((w, a, now) => {
@@ -253,12 +292,12 @@ export const answerRecovery = cmd((w, a, now) => {
       if (d.sick && !(r && r.afterSick)) return d;
       /** @type {Day} */
       const n = { ...d, sick: true };
-      if (r && r.afterSick) { const { afterSick, ...rest } = r; n.readiness = rest; }
+      if (r && r.afterSick) { const { afterSick, afterSickAt, ...rest } = r; n.readiness = rest; }
       return n;
     }
     if (!d.sick && r && r.afterSick === a.answer) return d;
     /** @type {Day} */
-    const n = { ...d, readiness: { ...(r || /** @type {any} */ ({ at: now })), afterSick: a.answer } };
+    const n = { ...d, readiness: { ...(r || /** @type {any} */ ({ at: now })), afterSick: a.answer, afterSickAt: now } };
     delete n.sick;
     return n;
   });
@@ -420,8 +459,8 @@ export function canStartSession(w, clientId, now, sessionId) {
   if (findOpen(w, c, now)) return { ok: false, why: "Une séance est déjà en cours." };
   const day = daysOf(w, clientId)[todayOf(c, now)];
   if (activeAlertsOf(day).some(x => physicalAlert(x.kind))) return { ok: false, why: "Séance arrêtée après ton signalement : pas d'autre séance aujourd'hui." };
-  const pain = painOf(day && day.readiness);
-  if (pain && isSeverePain(pain.score, pain.note)) return { ok: false, why: "Douleur forte aujourd'hui : pas de séance. Mets la zone au repos ; si ça ne passe pas, fais-toi examiner." };
+  // N'importe laquelle des douleurs du jour, si elle est forte (VE-04) : noter autre chose ne lève pas l'arrêt.
+  if (painListOf(day && day.readiness).some(p => isSeverePain(p.score, p.note))) return { ok: false, why: "Douleur forte aujourd'hui : pas de séance. Repose-toi ; si ça ne passe pas, fais-toi examiner." };
   const done = logsOf(day).filter(countsForAgenda).length;
   if (done) {
     const nth = done === 1 ? "Deuxième" : done === 2 ? "Troisième" : `${done + 1}e`;
@@ -464,18 +503,20 @@ export const startSession = cmd((w, a, now) => {
   if (plan.deload) log.deload = true; // semaine allégée : jamais une référence pour la suite
   if (plan.express) log.express = true; // séance express : elle le reste une fois commencée (EQ-07)
   if (plan.discovery) log.discovery = true; // version découverte de la première séance (CB-13)
+  if (plan.reprise) log.reprise = { days: plan.reprise.days, ...(plan.reprise.soft ? { soft: true } : {}) }; // reprise après une coupure : la charge remontera
   const ruleOf = new Map([...plan.substitutions, ...plan.removed].map(s => [s.itemId, s.rule]));
   let n = setDay(w, c.id, today, d => ({ ...d, sessions: [...logsOf(d), log] }));
   const coach = coachName(w);
   for (const s of subs) {
     const it = items.get(s.itemId);
-    // Sans règle à lui, un remplacement d'avant la séance vient de la douleur du jour : comme la zone à ménager, une
-    // adaptation de sécurité (jamais annulée d'un toucher, voir `isSafetyAdaptation`). Le matériel, lui, reste annulable.
+    // Sans règle à lui (ou `LIGHT_RULE`, séance légère), un remplacement d'avant la séance vient de la douleur du jour :
+    // comme la zone à ménager, une adaptation de sécurité (jamais annulée d'un toucher, voir `isSafetyAdaptation`). Le
+    // matériel, lui, reste annulable.
     const rule = ruleOf.get(s.itemId);
     n = substitutionDecision(n, {
       clientId: c.id, logId: id, date: today, itemId: s.itemId, from: s.from, fromName: it ? it.name : s.from, to: s.to || null,
       toName: s.to ? (getExercise(s.to) || { name: s.to }).name : undefined, why: s.why, rule: rule || painRule(R.painThreshold, coach, ownPain(w, c)),
-      safety: rule === HEALTH_RULE ? "zone" : rule ? undefined : "douleur",
+      safety: rule === HEALTH_RULE ? "zone" : rule && rule !== LIGHT_RULE ? undefined : "douleur",
     }, now);
   }
   return n;
@@ -523,7 +564,7 @@ export const updateSet = cmd((w, a, now) => {
   /** @type {SetLog} */
   const s = { itemId: cur.itemId, set: cur.set, at: cur.at, ...fields };
   if (cur.exerciseId) s.exerciseId = cur.exerciseId;
-  if (s.exerciseId && mainItemsOf(findSessionAny(w, c.id, f.log.sessionId)).has(s.itemId)) {
+  if (s.exerciseId && mainItemsOf(sessionOfLog(w, c.id, f.log)).has(s.itemId)) {
     const b = bestsBeforeSet(daysOf(w, c.id), f.date, s.exerciseId, s.at, cur);
     if (beatsRecord(s, b)) s.pr = true;
   }
@@ -549,7 +590,7 @@ export const substituteItem = cmd((w, a, now) => {
   if (!c || typeof a.itemId !== "string") return w;
   const open = findOpen(w, c, now, a.logId);
   if (!open) return w;
-  const it = sessionItems(findSessionAny(w, c.id, open.log.sessionId)).find(x => x.id === a.itemId);
+  const it = sessionItems(sessionOfLog(w, c.id, open.log)).find(x => x.id === a.itemId);
   if (!it) return w;
   const to = a.toExerciseId === null ? null : getExercise(a.toExerciseId);
   if (a.toExerciseId !== null && (!to || to.id === it.exerciseId)) return w;
@@ -570,83 +611,164 @@ export const substituteItem = cmd((w, a, now) => {
 
 /**
  * Douleur signalée : `{ clientId, zone, score 0–10, note?, at? }` (`at` : l'exercice en cours, pour n'adapter que ce qui
- * vient). Douleur forte (`isSeverePain` : 8/10 ou plus, blessure aiguë décrite dans la note) : la séance ouverte s'arrête
- * (`stopReason: "douleur"`), sans remplacement, et le coach est prévenu quel que soit son seuil ; la journée passe en repos.
- * Sinon, au-dessus du seuil du coach : séance prudente, exercices à venir qui sollicitent la zone remplacés.
+ * vient). Elle ne change que cette zone ; les autres douleurs du jour restent (VE-04). 0 : elle n'a plus mal. Suites : `hurt`.
  */
 export const reportPain = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
   if (!c || !isZone(a.zone) || !inRange(a.score, 0, 10)) return w;
-  const score = Math.round(a.score);
-  const R = rulesOf(w, c.id);
-  const today = todayOf(c, now);
-  const note = cleanText(a.note, 500);
-  // L'entrée douleur garde la note de l'élève, quel que soit le seuil (sans nouvelle note : celle déjà notée pour cette
-  // zone aujourd'hui). Le coach la voit selon les consentements (forme) : `metrics().pains`, carte Sécurité.
-  const prev = painOf((daysOf(w, c.id)[today] || {}).readiness);
-  const keep = note || (prev && prev.zone === a.zone ? prev.note || "" : "");
-  /** @type {any} */
-  const entry = score > 0 ? { zone: a.zone, score, ...(keep ? { note: keep } : {}) } : null;
-  let n = setDay(w, c.id, today, d => ({ ...d, readiness: d.readiness ? { ...d.readiness, pain: entry } : /** @type {any} */ ({ at: now, pain: entry }) }));
-  const severe = isSeverePain(score, keep);
-  if (score < R.painThreshold && !severe) return n;
-  const coach = coachName(n);
-  const changes = [];
+  return hurt(w, c, [{ zone: a.zone, score: Math.round(a.score), note: cleanText(a.note, 500) || undefined }], now, { at: a.at, live: true });
+});
+
+/**
+ * Ce que l'élève dit de ses douleurs, zone par zone, par n'importe quel chemin (forme du jour, « J'ai mal », dictée, suivi
+ * du lendemain) : la même chose se passe partout.
+ * - Notées dans la forme du jour (`withPains`), avec les mots de l'élève, quel que soit le seuil : le coach les voit selon
+ *   les consentements (`metrics().pains`).
+ * - Une douleur forte (`isSeverePain` : 8/10 ou plus, blessure aiguë décrite) arrête la séance ouverte (`stopReason:
+ *   "douleur"`), sans remplacement ; la journée passe en repos.
+ * - Sinon, au seuil du coach ou au-dessus : la séance ouverte devient prudente (une séance légère reste légère), et ses
+ *   exercices à venir qui sollicitent la zone sont remplacés ou retirés.
+ * - Le coach reçoit un événement par zone : une douleur à son seuil ou au-dessus (ou forte), et sa baisse le même jour.
+ * @param {World} w @param {Client} c @param {import("./hurt.js").Said[]} said @param {number} now
+ * @param {{ base?: import("../lib/types.js").Readiness, silent?: boolean, at?: unknown, live?: boolean }} o  base : la forme du
+ *   jour à garder ; silent : rien n'a été dit de la douleur, pas même « aucune » ;
+ *   live : « J'ai mal » dit à l'instant (toujours transmis), sinon une forme validée deux fois ne le redit pas
+ * @returns {World}
+ */
+function hurt(w, c, said, now, o) {
+  const R = rulesOf(w, c.id), today = todayOf(c, now), days = daysOf(w, c.id);
+  const old = (days[today] || {}).readiness;
+  const r = o.base && o.silent ? o.base : withPains(o.base || old || { at: now }, said, days, today);
+  let n = setDay(w, c.id, today, d => ({ ...d, readiness: r }));
+  if (!said.length) return n; // rien de dit sur une douleur
+  const before = painListOf(old), after = painListOf(r);
+  const signal = (/** @type {import("./hurt.js").Pain|null} */ p) => !!p && isSignal(p, R.painThreshold);
+  const told = said.map(s => {
+    const is = after.find(p => p.zone === s.zone) || null, was = before.find(p => p.zone === s.zone) || null, note = s.note || "";
+    // Du nouveau : une douleur de plus, plus forte, ou d'autres mots. Une forme validée deux fois n'en est pas.
+    const news = !!o.live || !was || (!!is && (is.score > was.score || (isSeverePain(is.score, is.note) && !isSeverePain(was.score, was.note)))) || (!!note && note !== was.note);
+    return { zone: s.zone, note, is, was, news };
+  });
   const open = findOpen(n, c, now);
+  const light = !!open && open.log.mode === "legere";
+  const severe = told.some(t => t.is && isSeverePain(t.is.score, t.is.note));
+  const hit = told.filter(t => t.is && t.news && (signal(t.is) || light)).map(t => /** @type {import("./hurt.js").Pain} */ (t.is));
+  /** @type {string[]} */
+  let changes = [];
   if (open && severe) {
     // Douleur forte : la séance s'arrête là, sans remplacement d'exercice (signal d'arrêt, voir isSeverePain).
     n = setLog(n, c.id, open.date, open.log.id, l => ({ ...l, status: "abandonnee", endedAt: Math.max(now, l.startedAt || now), stopReason: "douleur" }));
-  } else if (open) {
-    n = setLog(n, c.id, open.date, open.log.id, l => ({ ...l, mode: "prudente" }));
-    const plan = sharedPlan(c, programFor(n, c.id), daysOf(n, c.id), R, now, { decisions: n.decisions, coachName: n.coach ? n.coach.firstName : undefined, solo: !n.coach, sessionId: open.log.sessionId });
-    const sess = findSessionAny(n, c.id, open.log.sessionId);
-    const items = new Map(sessionItems(sess).map(it => [it.id, it]));
-    // Exercices des blocs de mobilité (échauffement) : un remplaçant doux, jamais un renforcement plus dur.
-    const mobility = new Set(arr(sess && sess.blocks).filter(b => b && b.type === "mobilite").flatMap(b => arr(b.items).map(it => it && it.id)));
-    const kit = equipmentOf(c);
-    const logNow = logsOf(daysOf(n, c.id)[open.date]).find(l => l.id === open.log.id);
-    const subs = new Map(arr(logNow && logNow.subs).map(s => [s.itemId, s]));
-    // Exercices de la séance tels qu'ils sont maintenant : un remplacement évite de les doubler.
-    const taken = new Set([...items.values()].map(it => { const s = subs.get(it.id); return s ? s.to : it.exerciseId; }).filter(Boolean));
-    // Seulement ce qui vient : à partir de l'exercice en cours (`a.at`), sinon après le dernier exercice déjà noté.
-    // Les étapes passées (échauffement, exercices faits) ne sont jamais réécrites.
-    const order = plan.items.map(pi => pi.itemId);
-    const fromAt = typeof a.at === "string" ? order.indexOf(a.at) : -1;
-    let lastDone = -1;
-    plan.items.forEach((pi, i) => { if (pi.done > 0) lastDone = i; });
-    // Sans exercice désigné : l'exercice en cours s'il n'est pas fini (ses séries restantes changent), sinon le suivant.
-    const cur = lastDone >= 0 ? plan.items[lastDone] : null;
-    const startAt = fromAt >= 0 ? fromAt : cur && cur.done < cur.sets.length ? lastDone : lastDone + 1;
-    for (const [idx, pi] of plan.items.entries()) {
-      if (idx < startAt) continue;
-      const it = items.get(pi.itemId);
-      if (!it) continue;
-      const cur = subs.get(it.id);
-      const curEx = cur ? cur.to : it.exerciseId;
-      if (!curEx || !zonesOf(curEx).includes(a.zone)) continue;
-      if (pi.done >= pi.sets.length && pi.sets.length > 0) continue; // déjà terminé
-      // Jamais un remplaçant qui sollicite une zone à ménager du profil santé ; sans matériel d'abord pour un débutant
-      // dont le matériel n'est pas connu (EN-11).
-      const alt = painAlternative(it, [a.zone, ...careZonesOf(c)], taken, { kit, bare: c.level === "essentiel" && !kit, gentle: mobility.has(it.id) });
-      if (alt) taken.add(alt.ex.id);
-      const fromName = cur && cur.to ? (getExercise(cur.to) || { name: it.name }).name : it.name;
-      const why = alt
-        ? `Douleur ${zoneAu(a.zone)} (${score}/10) : exercice remplacé, ${fromName} → ${alt.ex.name}${alt.soft ? " (mobilité douce)" : alt.byCoach ? `, l'${altBy(coach)}` : ""}.`
-        : `Douleur ${zoneAu(a.zone)} (${score}/10) : exercice retiré pour aujourd'hui (${fromName}), aucune alternative prévue.`;
-      const sub = { itemId: it.id, from: it.exerciseId || "", to: alt ? alt.ex.id : "", why };
-      n = setLog(n, c.id, open.date, open.log.id, l => ({ ...l, subs: [...arr(l.subs).filter(s => s && s.itemId !== it.id), sub] }));
-      n = substitutionDecision(n, {
-        clientId: c.id, logId: open.log.id, date: open.date, itemId: it.id, from: sub.from, fromName, to: alt ? alt.ex.id : null,
-        toName: alt ? alt.ex.name : undefined, why, zone: a.zone, rule: painRule(R.painThreshold, coach, ownPain(w, c)), safety: "douleur",
-      }, now);
-      changes.push(alt ? `${fromName} → ${alt.ex.name}` : `${fromName} retiré`);
-    }
+  } else if (open && hit.length) ({ world: n, changes } = spareOpen(n, w, c, open, hit, after, now, o.at));
+  if (!told.some(t => signal(t.is) || signal(t.was))) return n; // rien que le coach doive savoir
+  // Le fil : une zone, un événement. Ce que ça change à la séance ne se dit qu'une fois, avec la première.
+  let what = severe ? (open ? " Séance arrêtée : douleur forte, aucun exercice remplacé." : " Pas de séance aujourd'hui : douleur forte.")
+    : open ? (changes.length ? ` ${changes.join(", ")}.` : light ? " La séance légère continue." : " Séance passée en mode prudent.")
+    : adaptsToday(n, c, now) ? " La séance du jour sera adaptée." : "";
+  for (const t of told) {
+    const forte = !!t.is && isSeverePain(t.is.score, t.is.note);
+    const lower = !!t.was && signal(t.was) && (!t.is || t.is.score < t.was.score);
+    if (signal(t.is) ? !(t.news || lower || !signal(t.was)) : !lower) continue;
+    const mot = t.note ? ` Note ${deNom(c.firstName)} : « ${t.note} »` : "";
+    const then = t.was && lower ? ` (${t.was.score}/10 plus tôt aujourd'hui)` : "";
+    const p = t.is;
+    const text = p && signal(p) ? `${forte ? "Douleur forte" : "Douleur"} ${zoneAu(t.zone)} (${p.score}/10) signalée${open ? " pendant la séance" : ""}${then}.${what}${mot}`
+      : p ? `Douleur ${zoneAu(t.zone)} : ${p.score}/10 maintenant${then}.${mot}` : `${c.firstName || "Ton élève"} n'a plus mal ${zoneAu(t.zone)}${then}.${mot}`;
+    if (signal(p)) what = "";
+    n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text, ...(signal(p) ? { ref: { type: "alerte", id: `pain_${today}_${t.zone}`, label: `Douleur ${zoneAu(t.zone)}` } } : {}) }, now);
   }
-  const what = severe
-    ? (open ? " Séance arrêtée : douleur forte, aucun exercice remplacé." : " Pas de séance aujourd'hui : douleur forte.")
-    : open ? (changes.length ? ` ${changes.join(", ")}.` : " Séance passée en mode prudent.") : " La séance du jour sera adaptée.";
-  const text = `${severe ? "Douleur forte" : "Douleur"} ${zoneAu(a.zone)} (${score}/10) signalée${open ? " pendant la séance" : ""}.${what}${note ? ` Note de ${c.firstName} : « ${note} »` : ""}`;
-  return addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text, ref: { type: "alerte", id: `pain_${today}_${a.zone}`, label: `Douleur ${zoneAu(a.zone)}` } }, now);
+  return n;
+}
+
+/** La séance d'aujourd'hui, pas encore commencée, change-t-elle avec ce qui est noté ? @param {World} w @param {Client} c @param {number} now */
+function adaptsToday(w, c, now) {
+  const p = sharedPlan(c, programFor(w, c.id), daysOf(w, c.id), rulesOf(w, c.id), now, { decisions: w.decisions, coachName: w.coach ? w.coach.firstName : undefined, solo: !w.coach });
+  return p.kind === "seance" && !p.log && p.mode !== "normale";
+}
+
+/**
+ * Séance ouverte et douleur sans arrêt : ce qui vient est ménagé, ce qui est fait reste. `hit` : douleurs à ménager
+ * maintenant ; `all` : toutes celles du jour (un remplaçant n'en charge aucune à partir du seuil, et laisse aussi les gênes
+ * tranquilles quand il a le choix) ; `was` : le monde d'avant cette douleur, pour ce que l'élève avait à l'écran.
+ * @param {World} w @param {World} was @param {Client} c @param {{ date:string, log:SessionLog }} open @param {import("./hurt.js").Pain[]} hit
+ * @param {import("./hurt.js").Pain[]} all @param {number} now @param {unknown} itemAt
+ * @returns {{ world:World, changes:string[] }}
+ */
+function spareOpen(w, was, c, open, hit, all, now, itemAt) {
+  const R = rulesOf(w, c.id), coach = coachName(w), light = open.log.mode === "legere";
+  /** @type {string[]} */
+  const changes = [];
+  // Une séance légère reste légère (feu vert attendu, nuit difficile) : jamais une séance prudente complète à la place.
+  let n = light ? w : setLog(w, c.id, open.date, open.log.id, l => ({ ...l, mode: "prudente" }));
+  const planOf = (/** @type {World} */ x) => sharedPlan(c, programFor(x, c.id), daysOf(x, c.id), R, now, { decisions: x.decisions, coachName: x.coach ? x.coach.firstName : undefined, solo: !x.coach, sessionId: open.log.sessionId });
+  // Les lignes à l'écran, avec leurs séries d'après : une série de moins peut suffire à finir l'exercice en cours.
+  const left = new Map(planOf(n).items.map(pi => [pi.itemId, pi]));
+  const lines = planOf(was).items.map(pi => left.get(pi.itemId) || pi);
+  const sess = sessionOfLog(n, c.id, open.log);
+  const items = new Map(sessionItems(sess).map(it => [it.id, it]));
+  // Exercices des blocs de mobilité (échauffement) : un remplaçant doux, jamais un renforcement plus dur.
+  const mobility = new Set(arr(sess && sess.blocks).filter(b => b && b.type === "mobilite").flatMap(b => arr(b.items).map(it => it && it.id)));
+  const kit = equipmentOf(c);
+  const subs = new Map(arr(open.log.subs).map(s => [s.itemId, s]));
+  // Exercices de la séance tels qu'ils sont maintenant : un remplacement évite de les doubler.
+  const taken = new Set([...items.values()].map(it => { const s = subs.get(it.id); return s ? s.to : it.exerciseId; }).filter(Boolean));
+  // À épargner : ce qui fait mal aujourd'hui, les douleurs fortes sans nouvelles (VE-01), les zones à ménager.
+  const avoid = [...new Set([...[...hit, ...all.filter(p => light || isSignal(p, R.painThreshold)), ...strongPending(daysOf(w, c.id), todayOf(c, now))].map(p => p.zone), ...careZonesOf(c)])];
+  const sore = all.map(p => p.zone).filter(z => !avoid.includes(z));
+  // Seulement ce qui vient : à partir de l'exercice en cours (`itemAt`), sinon après le dernier exercice déjà noté.
+  // Les étapes passées (échauffement, exercices faits) ne sont jamais réécrites.
+  const order = lines.map(pi => pi.itemId);
+  const fromAt = typeof itemAt === "string" ? order.indexOf(itemAt) : -1;
+  let lastDone = -1;
+  lines.forEach((pi, i) => { if (pi.done > 0) lastDone = i; });
+  // Sans exercice désigné : l'exercice en cours s'il n'est pas fini (ses séries restantes changent), sinon le suivant.
+  const last = lastDone >= 0 ? lines[lastDone] : null;
+  const startAt = fromAt >= 0 ? fromAt : last && last.done < last.sets.length ? lastDone : lastDone + 1;
+  for (const [idx, pi] of lines.entries()) {
+    if (idx < startAt) continue;
+    const it = items.get(pi.itemId);
+    if (!it) continue;
+    const cur = subs.get(it.id);
+    const curEx = cur ? cur.to : it.exerciseId;
+    const p = curEx ? hit.find(x => zonesOf(curEx).includes(x.zone)) : undefined;
+    if (!curEx || !p) continue;
+    if (pi.done >= pi.sets.length && pi.sets.length > 0) continue; // déjà terminé
+    // Jamais un remplaçant qui sollicite une zone à ménager du profil santé ou une autre douleur du jour ; sans matériel
+    // d'abord pour un débutant dont le matériel n'est pas connu (EN-11).
+    const alt = painAlternative(it, avoid, taken, { kit, bare: c.level === "essentiel" && !kit, gentle: mobility.has(it.id), sore });
+    if (alt) taken.add(alt.ex.id);
+    const fromName = cur && cur.to ? (getExercise(cur.to) || { name: it.name }).name : it.name;
+    const why = alt
+      ? `Douleur ${zoneAu(p.zone)} (${p.score}/10) : exercice remplacé, ${fromName} → ${alt.ex.name}${alt.soft ? " (mobilité douce)" : alt.byCoach ? `, l'${altBy(coach)}` : ""}.`
+      : `Douleur ${zoneAu(p.zone)} (${p.score}/10) : exercice retiré pour aujourd'hui (${fromName} sollicite ${zoneLe(p.zone)}, et rien d'assez doux ne le remplace).`;
+    const sub = { itemId: it.id, from: it.exerciseId || "", to: alt ? alt.ex.id : "", why };
+    n = setLog(n, c.id, open.date, open.log.id, l => ({ ...l, subs: [...arr(l.subs).filter(s => s && s.itemId !== it.id), sub] }));
+    n = substitutionDecision(n, {
+      clientId: c.id, logId: open.log.id, date: open.date, itemId: it.id, from: sub.from, fromName, to: alt ? alt.ex.id : null,
+      toName: alt ? alt.ex.name : undefined, why, zone: p.zone, rule: isSignal(p, R.painThreshold) ? painRule(R.painThreshold, coach, ownPain(w, c)) : LIGHT_RULE, safety: "douleur",
+    }, now);
+    changes.push(alt ? `${fromName} → ${alt.ex.name}` : `${fromName} retiré`);
+  }
+  return { world: n, changes };
+}
+
+/**
+ * « Comment ça va depuis ton malaise de vendredi ? » (VE-01, `alertToFollow`) : `{ clientId, answer: "oui"|"non" }`, gardé
+ * avec la forme du jour (`readiness.afterAlert`) : la question n'est posée qu'une fois. « non » : repos aujourd'hui (la
+ * journée passe en « malade », « Tu vas mieux ? » prend la suite demain), et le coach l'apprend : sa carte Sécurité revient
+ * en tête, même s'il avait déjà vu l'alerte (`notBetter`). Le feu vert d'un médecin reste demandé dans tous les cas
+ * (`clearanceWait`).
+ */
+export const answerAlert = cmd((w, a, now) => {
+  const c = clientOf(w, a.clientId);
+  if (!c || (a.answer !== "oui" && a.answer !== "non")) return w;
+  const today = todayOf(c, now), days = daysOf(w, c.id);
+  const al = alertToFollow(c, days, today);
+  if (!al) return w;
+  const n = setDay(w, c.id, today, d => ({ ...d, ...(a.answer === "non" ? { sick: true } : {}), readiness: { ...(d.readiness || { at: now }), afterAlert: a.answer, afterAlertAt: now, afterAlertId: al.id } }));
+  const coach = coachName(n);
+  if (a.answer === "oui" || !coach) return n;
+  const first = c.firstName || "Ton élève";
+  return addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: `${first} ne va pas encore bien depuis son signalement (${ALERT_LABELS[al.kind].toLowerCase()}). Pas de séance aujourd'hui.`, ref: { type: "alerte", id: al.id, label: ALERT_LABELS[al.kind] } }, now);
 });
 
 /**
@@ -674,8 +796,9 @@ export const finishSession = cmd((w, a, now) => {
   const open = findOpen(w, c, now, a.logId);
   if (!open) return w;
   if (a.rpe !== undefined && a.rpe !== null && !inRange(a.rpe, 1, 10)) return w;
-  // Rien de noté alors qu'il y avait des exercices à noter : refus (même monde), voir `canFinishSession`.
-  if (!canFinishSession(w, c.id, now, open.log.id).ok) return w;
+  // Rien de noté alors qu'il y avait des exercices à noter : refus (même monde), voir `canFinishSession` ; sauf une séance
+  // d'un jour passé dite faite, sans ses chiffres (`blank`, engine/hier.js).
+  if (a.blank !== true && !canFinishSession(w, c.id, now, open.log.id).ok) return w;
   const note = cleanText(a.note, 1000);
   const sets = setsOf(open.log);
   let n = setLog(w, c.id, open.date, open.log.id, l => {
@@ -685,6 +808,7 @@ export const finishSession = cmd((w, a, now) => {
     if (note) x.note = note;
     return x;
   });
+  n = countSession(n, c.id, open.date, open.log.id, now); // argent : forfait décompté, ou paiement à la séance (C04)
   n = progressionDecisions(n, c.id, open.date, open.log.id, now);
   const min = activeMinutes(open.log, now) || 1; // temps actif : les pauses (plus de 20 min sans rien noter) exclues
   const recs = recordsOfSets(sets); // un par exercice, chacun cité : même source que la carte « Bravo » et la fiche (NC-09)
@@ -706,7 +830,7 @@ export const finishSession = cmd((w, a, now) => {
  * @param {World} w @param {string} clientId @param {SessionLog} log
  */
 function loggable(w, clientId, log) {
-  const session = findSessionAny(w, clientId, log.sessionId);
+  const session = sessionOfLog(w, clientId, log);
   if (!session) return true;
   const removed = new Set(arr(log.subs).filter(s => s && !s.to).map(s => s.itemId));
   return arr(session.blocks).some(b => b && (log.mode !== "legere" || b.type === "mobilite") && arr(b.items).some(it => it && !removed.has(it.id)));
@@ -753,6 +877,7 @@ export const abandonSession = cmd((w, a, now) => {
     if (why) x.endReason = why;
     return x;
   });
+  n = progressionDecisions(n, c.id, open.date, open.log.id, now); // ce qui a été fait compte pour la suite, et la hausse se dit
   // Séries de travail, l'échauffement à part, comme partout (NE-06).
   const sc = logSetCounts(w, c.id, open.log);
   if (!coachName(n) || (!why && !note)) return n;
@@ -934,8 +1059,9 @@ export const logMeal = cmd((w, a, now) => {
   if (protein !== undefined && !inRange(protein, 0, 1000)) return w;
   if (kcal === undefined && text) {
     // Chiffres estimés depuis le texte ; le libellé reste les mots de l'élève (« pizza entière », pas « 1 pizza », EQ-24).
+    // Aucun repas ne dépasse `MEAL_MAX` : des mots mal lus gardent leur texte, jamais une énergie absurde (VE-11).
     const p = parseMeal(text);
-    if (p) { kcal = p.kcal; protein = p.protein; }
+    if (p && p.kcal <= MEAL_MAX) { kcal = p.kcal; protein = Math.min(1000, p.protein); }
   }
   if (!label) label = clean(text, 160);
   // Rien qui ressemble à un repas (« 1 », « zzzzzz ») : refusé (même verdict que mealCheck, sans chercher d'aliment).
@@ -950,7 +1076,7 @@ export const logMeal = cmd((w, a, now) => {
   let n = setDay(w, c.id, date, d => ({ ...d, meals: [...arr(d.meals), meal] }));
   // Reste du jour recalculé seulement en mode « macros » avec une cible (K6) : ailleurs, aucun verdict quotidien.
   if (nutritionModeOf(c) === "macros" && date === todayOf(c, now) && isNum(meal.kcal)) {
-    const nu = /** @type {import("./nutrition.js").DayNutrition} */ (nutritionFor(c, daysOf(n, c.id), date, { program: programFor(n, c.id) }));
+    const nu = /** @type {import("./nutrition.js").DayNutrition} */ (nutritionFor(n, c.id, now, date)); // la cible de l'écran
     if (nu.target && (nu.meals >= 2 || nu.over > 0)) n = dayRecalcDecision(n, c.id, date, nu, now);
   }
   return n;
@@ -1063,8 +1189,12 @@ export const sendMessage = cmd((w, a, now) => {
   if (a.toCoach === true && a.from === "eleve") m.toCoach = true;
   // Relance, félicitations proposées par la file : le message part, mais une question de l'élève reste ouverte.
   if (a.from === "coach" && (a.card === "relance" || a.card === "felicitations")) m.card = a.card;
-  return addMessage(w, m, now);
+  const n = addMessage(w, m, now);
+  // Grossesse ou accouchement récent dit dans un message : prudence sur les calories tout de suite (care.js, VE-07).
+  return a.from === "eleve" && text ? careChanged(noteSaid(n, { clientId: c.id, text }, now), n, c.id, now) : n;
 });
+/** Une raison santé vient d'apparaître : les propositions qui n'ont plus de sens tombent. @param {World} n @param {World} was @param {string} id @param {number} now */
+const careChanged = (n, was, id, now) => (n === was ? n : pruneProposals(n, now, id));
 
 /**
  * Envoi groupé du coach (K3) : un message texte par élève actif, marqué `broadcast: true` (il ne vaut pas réponse à
@@ -1150,16 +1280,21 @@ export function prepareCheckin(w, clientId, now, weekArg) {
   const id = checkinId(c.id, week);
   if (arr(w.checkins).some(x => x && x.id === id)) return w;
   if (!weekArg && gap(cur.due, today) > 6) return w;
-  const wc = weeklyCheckin(c, program, daysOf(w, c.id), week, rulesOf(w, c.id), now, { decisions: w.decisions });
-  let n = w;
+  // Les propositions encore ouvertes laissent la place au calcul de cette semaine (C09) : jamais une vieille qui bloque la
+  // bonne. Un bilan rempli en retard (semaine d'avant) ne refait pas la proposition d'aujourd'hui.
+  const latest = week >= cur.week;
+  let n = latest ? supersede(w, c.id) : w;
+  const wc = weeklyCheckin(c, program, daysOf(w, c.id), week, rulesOf(w, c.id), now, { decisions: n.decisions });
   const ids = [];
-  for (const p of wc.proposals) {
+  for (const p of latest ? wc.proposals : []) {
     n = proposalDecision(n, c.id, p, week, now);
     ids.push(`dec_${c.id}_${p.kind}_${week}`);
   }
   /** @type {Checkin} */
   const chk = { id, clientId: c.id, week, metrics: wc.metrics, summary: wc.summary, proposals: ids, status: "a_valider" };
   if (wc.notes.length) chk.notes = wc.notes;
+  if (wc.care) chk.care = wc.care;
+  if (wc.alerts.length) chk.alerts = wc.alerts;
   return upsertCheckin({ ...n, checkins: arr(n.checkins) }, chk);
 }
 
@@ -1178,12 +1313,18 @@ export const submitCheckin = cmd((w, a, now) => {
   const id = checkinId(c.id, week);
   const existed = arr(w.checkins).some(x => x && x.id === id);
   let n = prepareCheckin(w, c.id, now, week);
-  const chk = arr(n.checkins).find(x => x && x.id === id);
-  if (!chk || chk.status === "valide") return w;
+  const was = arr(n.checkins).find(x => x && x.id === id);
+  if (!was || was.status === "valide") return w;
+  // Bilan archivé sans réponse, puis envoyé (ou complété) par l'élève : il redevient à valider.
+  const { archivedAt, ...chk } = was;
+  chk.status = "a_valider";
+  if (win || hard) n = careChanged(noteSaid(n, { clientId: c.id, text: `${win} . ${hard}` }, now), n, c.id, now);
   if (!existed) return upsertCheckin(n, /** @type {Checkin} */ ({ ...chk, answers, submittedAt: now })); // chiffres de l'instant
   const program = programFor(n, c.id);
   const wc = weeklyCheckin(c, program, daysOf(n, c.id), week, rulesOf(n, c.id), now, { decisions: n.decisions });
-  return upsertCheckin(n, /** @type {Checkin} */ ({ ...chk, answers, metrics: wc.metrics, summary: wc.summary, ...(wc.notes.length ? { notes: wc.notes } : {}), submittedAt: now }));
+  // Réponses modifiées : l'heure du premier envoi reste, la promesse de réponse se compte depuis elle (engine/reply.js, C16).
+  const sentAt = was.status === "a_valider" && was.answers && isNum(was.submittedAt) ? was.submittedAt : now;
+  return upsertCheckin(n, /** @type {Checkin} */ ({ ...chk, answers, metrics: wc.metrics, summary: wc.summary, ...(wc.notes.length ? { notes: wc.notes } : {}), submittedAt: sentAt }));
 });
 
 export const validateCheckin = cmd((w, a, now) => {
@@ -1213,8 +1354,26 @@ export const validateCheckin = cmd((w, a, now) => {
   return n;
 });
 
+/**
+ * Bilans rangés sans réponse : `{ checkinIds }`. Archiver n'est ni lire, ni valider (C16) : `status: "archive"`, daté
+ * (`archivedAt`), chiffres figés comme à la validation. L'élève ne lit jamais « a validé ton bilan », et aucune minute n'est
+ * comptée comme gagnée (autopilot.js). Un bilan déjà validé, archivé ou inconnu ne bouge pas.
+ */
+export const archiveCheckins = cmd((w, a, now) => {
+  const ids = new Set(Array.isArray(a.checkinIds) ? a.checkinIds : []);
+  const pick = (/** @type {Checkin} */ k) => !!k && ids.has(k.id) && k.status === "a_valider";
+  if (!arr(w.checkins).some(pick)) return w;
+  return { ...w, checkins: w.checkins.map(k => (pick(k) ? { ...freshCheckin(w, k, now), status: /** @type {const} */ ("archive"), archivedAt: now } : k)) };
+});
+
 /* ================= Consentement, santé ================= */
 
+/**
+ * Partage d'un domaine : `{ clientId, scope: 'forme'|'corps'|'nutrition'|'photos', value: bool, past?: 'tout' }` ; cycle :
+ * `value` « rien » ou « phase ». Couper retire tout de suite ce que le coach en voyait, propositions comprises (VE-10).
+ * Redonner ne montre que la suite ; `past: "tout"` montre aussi ce qui a été noté sans partage (l'écran le demande, avec
+ * le nombre de saisies : `privateCount`). Voir engine/shared.js.
+ */
 export const setConsent = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
   if (!c) return w;
@@ -1222,9 +1381,12 @@ export const setConsent = cmd((w, a, now) => {
     if (a.value !== "rien" && a.value !== "phase") return w;
     return setClient(w, c.id, x => ({ ...x, consent: { ...x.consent, cycle: a.value, grantedAt: now }, cycle: x.cycle ? { ...x.cycle, share: a.value } : x.cycle }));
   }
-  if (!["forme", "corps", "nutrition", "photos"].includes(a.scope) || typeof a.value !== "boolean") return w;
-  if (c.consent && c.consent[a.scope] === a.value) return w;
-  return setClient(w, c.id, x => ({ ...x, consent: { ...x.consent, [a.scope]: a.value, grantedAt: now } }));
+  if (!SHARE_SCOPES.includes(a.scope) || typeof a.value !== "boolean") return w;
+  const same = !!c.consent && /** @type {any} */ (c.consent)[a.scope] === a.value;
+  const hidden = a.value ? privateCount(c, daysOf(w, c.id), a.scope, now) : 0;
+  // Déjà partagé : seulement pour montrer aussi une période restée privée.
+  if (same && !(hidden && a.past === "tout")) return w;
+  return pruneProposals(setClient(w, c.id, x => ({ ...x, consent: shareScope(x.consent, a.scope, a.value, now, { past: a.past, hidden }) })), now, c.id);
 });
 
 export const coachViewed = cmd((w, a, now) => {
@@ -1256,7 +1418,9 @@ export const answerHealth = cmd((w, a, now) => {
   for (const id of HEALTH_IDS) { if (typeof a.answers[id] !== "boolean") return w; answers[id] = a.answers[id]; }
   const unsure = HEALTH_IDS.filter(id => answers[id] === true && (a.unsure || []).includes(id));
   const flagged = isFlagged(answers);
-  return setClient(w, c.id, x => {
+  // Le questionnaire fait foi : un mot écrit avant (`health.said`) n'est pas repris. Les propositions qu'une réponse rend
+  // fausses (grossesse, feu vert attendu) tombent tout de suite.
+  return pruneProposals(setClient(w, c.id, x => {
     const zones = x.health && Array.isArray(x.health.zones) ? x.health.zones : [];
     /** @type {import("../lib/types.js").Health} */
     const h = { answers, date: todayOf(x, now), flagged, zones };
@@ -1274,7 +1438,7 @@ export const answerHealth = cmd((w, a, now) => {
     const said = x.health && x.health.talked;
     if (said && isNum(said.at)) { const ids = arr(said.ids).filter(id => still.has(id)); if (ids.length) h.talked = { at: said.at, ids }; }
     return { ...x, health: h };
-  });
+  }), now, c.id);
 });
 
 export const ackHealth = cmd((w, a, now) => {
@@ -1291,7 +1455,7 @@ export const ackHealth = cmd((w, a, now) => {
 export const clearanceEventText = (by, first, coach, tomorrow = false) => {
   const when = tomorrow ? "demain" : "maintenant";
   return by === "coach"
-    ? `Feu vert médical de ${first} noté par ${coach} : séances normales à partir de ${when}.`
+    ? `Feu vert médical ${deNom(first)} noté par ${coach} : séances normales à partir de ${when}.`
     : `${first} a eu le feu vert d'un médecin : séances normales à partir de ${when}.`;
 };
 
@@ -1380,7 +1544,7 @@ export const acceptInvite = cmd((w, a, now) => {
   }
   if (fresh && n.coach) {
     const name = rename ? first : c.firstName;
-    n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: `${name} a rejoint le suivi de ${coachName(n)}.` }, now);
+    n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: `${name} a rejoint le suivi ${deNom(coachName(n))}.` }, now);
   }
   return n.me && n.me.clientId === c.id ? n : { ...n, me: { clientId: c.id } };
 });
@@ -1394,6 +1558,8 @@ export const approveDecision = cmd((w, a, now) => {
   // depuis un écran resté ouvert ou une carte groupée : on l'ignore, elle reste « proposée » et n'est plus montrée.
   const c = clientOf(w, d.clientId);
   if (c && proposalExpired(d, todayOf(c, now))) return w;
+  // Calories, volume, semaine allégée : encore vraie à cet instant ? (C09) Sinon rien ne s'applique ni ne s'écrit à l'élève.
+  if (d.family === "strategie" && !stillTrue(w, d, now)) return w;
   const n = patchDecision(w, d.id, { status: "approuvee" });
   return applyEffects(n, /** @type {Decision} */ (decisionOf(n, d.id)), now);
 });
@@ -1404,7 +1570,7 @@ export const refuseDecision = cmd((w, a) => {
   return patchDecision(w, d.id, { status: "refusee" });
 });
 
-export const undoDecision = cmd((w, a) => {
+export const undoDecision = cmd((w, a, now) => {
   const d = decisionOf(w, a.decisionId);
   if (!d || (d.status !== "appliquee" && d.status !== "approuvee")) return w;
   if (a.by === "eleve" && d.family !== "logistique") return w;
@@ -1412,15 +1578,25 @@ export const undoDecision = cmd((w, a) => {
   // séries déjà faites sur un exercice de remplacement (voir `canUndo`).
   // Seul le remplacement en vigueur d'un exercice s'annule (`isSupersededReplacement`).
   if (isSafetyAdaptation(d) || doneOnReplacement(w, d) > 0 || isSupersededReplacement(w, d)) return w;
-  const n = patchDecision(w, d.id, { status: "annulee" });
-  return revertEffects(n, d);
+  const n = patchDecision(w, d.id, { status: "annulee" }), back = revertEffects(n, d);
+  if (d.kind === "calories" && back === n) return w; // cible changée à la main depuis : rien à défaire, et rien à annoncer
+  return undoNotice(back, d, now);
 });
 
 /* ================= Cartes ================= */
 
+/** Remplace l'état d'une carte. @param {World} w @param {string} id @param {import("../lib/types.js").CardState} state @returns {World} */
+const putCard = (w, id, state) => ({ ...w, cards: { ...(w.cards || {}), [id]: state } });
+
+/**
+ * Carte faite. `how` : le geste, pour une carte qui revient tant que sa cause dure (follow.js) : « relancer »,
+ * « rappel » (relance partie hors de l'app), « vu », « paye » ; `level` : le cran vu (`card.follow.level`).
+ */
 export const cardDone = cmd((w, a, now) => {
   if (typeof a.cardId !== "string" || !a.cardId || a.cardId.length > 200) return w;
-  return setCardState({ ...w, cards: w.cards || {} }, a.cardId, { done: now });
+  const follow = followById(a.cardId, a.level);
+  const how = ["relancer", "rappel", "vu", "repondre", "paye"].includes(a.how) ? a.how : (follow && follow.legacy) || "vu";
+  return putCard(w, a.cardId, closedState(w.cards && w.cards[a.cardId], now, how, follow));
 });
 
 /** Demain 4 h, fuseau du coach. @param {World} w @param {number} now */
@@ -1432,13 +1608,38 @@ export const cardLater = cmd((w, a, now) => {
   return setCardState({ ...w, cards: w.cards || {} }, a.cardId, { snoozedUntil: until });
 });
 
-/** Remet dans la file une carte traitée ou reportée (« Traités aujourd'hui › Remettre »). Même monde si rien à remettre. */
-export const cardBack = cmd((w, a) => {
+/** Élève et jour d'une carte d'absence (« c-act-abs-<élève>-<AAAA-MM-JJ> »), ou null. @param {unknown} cardId @returns {{ clientId: string, date: string }|null} */
+export function absenceOfCard(cardId) {
+  const m = typeof cardId === "string" ? /^c-act-abs-(.+)-(\d{4}-\d{2}-\d{2})$/.exec(cardId) : null;
+  return m && isKey(m[2]) ? { clientId: m[1], date: m[2] } : null;
+}
+
+/**
+ * Remet dans la file une carte traitée ou reportée (« Traités aujourd'hui › Remettre »). Même monde si rien à remettre.
+ * Une absence décomptée ou facturée est rendue du même geste (`releaseAbsence`, C01) : la carte revient avec ses choix, et
+ * rien n'est compté deux fois. Une carte qui revient garde ce qui est vraiment parti (une relance envoyée reste dite,
+ * `reopenedState`) ; une séance « pas eu lieu » redevient à noter.
+ */
+export const cardBack = cmd((w, a, now) => {
   if (typeof a.cardId !== "string" || !w.cards || !w.cards[a.cardId]) return w;
+  const back = reopenedState(w.cards[a.cardId], now);
   const cards = { ...w.cards };
   delete cards[a.cardId];
-  return { ...w, cards };
+  const abs = absenceOfCard(a.cardId), n = abs ? releaseAbsence(w, abs.clientId, abs.date) : w;
+  return heldAgain({ ...n, cards: back ? { ...cards, [a.cardId]: back } : cards }, abs);
 });
+/**
+ * « Remettre » une séance en présentiel dite « pas eu lieu » : elle n'est plus neutre, et une journée qui ne portait que
+ * cela disparaît (l'état d'avant, exactement). @param {World} w @param {ReturnType<typeof absenceOfCard>} x
+ */
+function heldAgain(w, x) {
+  const day = x && daysOf(w, x.clientId)[x.date];
+  if (!x || !day || !day.cancelled) return w;
+  const { cancelled, ...rest } = day;
+  const { [x.date]: gone, ...others } = w.days[x.clientId];
+  const empty = Object.keys(rest).every(k => k === "date" || (k === "sessions" && !logsOf(rest).length));
+  return { ...w, days: { ...w.days, [x.clientId]: empty ? others : { ...others, [x.date]: rest } } };
+}
 
 /* ================= Programmes ================= */
 
@@ -1468,7 +1669,7 @@ function startKeyOf(w, c, start, now) {
   if (start === undefined || start === null || start === "maintenant") return null;
   const today = todayOf(c, now);
   if (start === "apres_actuel") {
-    const pp = progressOf(c, programFor(w, c.id), today);
+    const pp = progressOf(c, programFor(w, c.id), today, daysOf(w, c.id));
     return pp && !pp.over ? shift(pp.endsOn, 1) : null;
   }
   if (typeof start === "string" && isKey(start)) return start > today ? start : null;
@@ -1500,19 +1701,24 @@ export const assignProgram = cmd((w, a, now) => {
     const from = startKey ? at(startKey, 4, 0, tzOf(c)) : now;
     /** @type {Program} */
     const copy = /** @type {any} */ ({ ...cloneForClient(t, { clientId: cid, id, now }), assignedAt: from });
+    delete copy.rhythms; // plannings d'avant : ceux d'une autre copie
     if (shown) copy.name = shown;
     // Un cycle déjà en attente est remplacé (sa copie, jamais commencée, est retirée).
     const queued = c.nextProgram && typeof c.nextProgram.programId === "string" ? c.nextProgram.programId : null;
     const programs = arr(n.programs).filter(p => !(queued && p && p.id === queued && p.id !== c.programId));
     n = upsertProgram({ ...n, programs }, copy);
     const old = programFor(n, cid);
+    // Suivi en pause : le cycle garde ses jours de suivi d'avance, la reprise fixera son jour (`moveNextCycle`).
+    const today = todayOf(c, now);
+    const wait = startKey && isOff(c) ? { wait: Math.max(0, gap(resumePlanned(c, today) || shift(today, 1), startKey)) } : {};
     n = setClient(n, cid, x => {
       const { nextProgram, ...rest } = x;
-      return startKey ? { ...x, nextProgram: { programId: id, startsOn: startKey } } : { ...withPast(rest, old, shift(todayOf(x, now), -1)), programId: id };
+      return startKey ? { ...x, nextProgram: { programId: id, startsOn: startKey, ...wait } } : { ...withPast(rest, old, shift(today, -1)), programId: id };
     });
-    const when = !startKey ? "Il commence à ta prochaine séance."
-      : endDot(a.start === "apres_actuel" ? `Il prend la suite de ton programme actuel le ${fmtDM(startKey)}` : `Il commence le ${fmtDM(startKey)}`);
-    const text = coach ? `Nouveau programme de ${coach} : ${copy.name} (${rythme(copy)}). ${when}` : `Ton programme : ${copy.name} (${rythme(copy)}). ${when}`;
+    const known = nextStartOf(clientOf(n, cid), today);
+    const on = known ? ` le ${fmtDM(known)}` : ", après la reprise du suivi";
+    const when = !startKey ? "Il commence à ta prochaine séance." : endDot(`${a.start === "apres_actuel" ? "Il prend la suite de ton programme actuel" : "Il commence"}${on}`);
+    const text = coach ? `Nouveau programme ${deNom(coach)} : ${copy.name} (${rythme(copy)}). ${when}` : `Ton programme : ${copy.name} (${rythme(copy)}). ${when}`;
     n = addMessage(n, { clientId: cid, from: "app", at: now, kind: "evenement", text }, now);
   }
   return n;
@@ -1533,18 +1739,44 @@ function withPast(c, old, lastDay) {
 
 /**
  * Cycle suivant (K7) : le jour venu, le programme en attente (`client.nextProgram`) devient le programme de l'élève.
- * Appelé par `syncWorld` ; sans effet avant le jour prévu.
+ * Appelé par `syncWorld` ; sans effet avant le jour prévu, ni tant que le suivi est arrêté (le programme attend l'élève).
  * @param {World} w @param {string} clientId @param {number} now
  */
 export function startNextProgram(w, clientId, now) {
   const c = clientOf(w, clientId);
   const nx = c && c.nextProgram;
-  if (!c || !nx || typeof nx.programId !== "string" || !isKey(nx.startsOn) || !isNum(now) || todayOf(c, now) < nx.startsOn) return w;
+  if (!c || isOff(c) || !nx || typeof nx.programId !== "string" || !isKey(nx.startsOn) || !isNum(now) || todayOf(c, now) < nx.startsOn) return w;
   const prog = arr(w.programs).find(p => p && p.id === nx.programId);
   const old = programFor(w, c.id);
-  let n = setClient(w, c.id, x => { const { nextProgram, ...rest } = x; return prog ? { ...withPast(rest, old, shift(nx.startsOn, -1)), programId: prog.id } : rest; });
-  if (prog) n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: `${prog.name} commence aujourd'hui.` }, now);
+  let n = keepOpen(w, setClient(w, c.id, x => { const { nextProgram, ...rest } = x; return prog ? { ...withPast(rest, old, shift(nx.startsOn, -1)), programId: prog.id } : rest; }), now);
+  // Écrit quand l'app est ouverte, parfois des jours après : on dit alors quand il a commencé (jamais « aujourd'hui »).
+  const when = todayOf(c, now) === nx.startsOn ? "commence aujourd'hui" : `a commencé le ${fmtLong(nx.startsOn)}`;
+  if (prog) n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: `${prog.name} ${when}.` }, now);
   return n;
+}
+
+/** Suivi arrêté (pause ou fin) ? @param {Client} c */
+const isOff = c => !!c.status && c.status !== "actif";
+
+/**
+ * Cycle suivant déjà prévu, quand le suivi s'arrête ou repart : il garde ses jours de suivi d'avance (`wait`, posé à
+ * l'arrêt) et son premier jour suit la reprise prévue, puis la vraie reprise ; sa copie est datée du même jour. Sans
+ * reprise prévue, le jour reste à fixer (`nextStartOf` : null). Rien de prévu : même monde.
+ * @param {World} w  monde où le statut a déjà changé @param {Client} was  l'élève juste avant @param {string} today
+ * @param {string|null} since  premier jour de l'arrêt en cours, avant ce changement (données d'avant `wait`)
+ */
+function moveNextCycle(w, was, today, since) {
+  const c = clientOf(w, was.id), nx = c && c.nextProgram;
+  if (!c || !nx || !isKey(nx.startsOn)) return w;
+  const wait = isNum(nx.wait) ? nx.wait : !isOff(was) ? Math.max(0, gap(today, nx.startsOn))
+    : since && since <= nx.startsOn ? gap(since, nx.startsOn) : null;
+  if (wait === null) return w;
+  const from = isOff(c) ? resumePlanned(c, today) : today;
+  const startsOn = from ? shift(from, wait) : nx.startsOn;
+  const n = setClient(w, c.id, x => ({ ...x, nextProgram: { programId: nx.programId, startsOn, ...(isOff(c) ? { wait } : {}) } }));
+  if (startsOn === nx.startsOn) return n;
+  const day = at(startsOn, 4, 0, tzOf(c));
+  return { ...n, programs: arr(n.programs).map(p => (p && p.id === nx.programId ? { ...p, assignedAt: day } : p)) };
 }
 
 /** Cycle en attente d'un élève (K7) : l'élève et la copie, ou null. @param {World} w @param {unknown} clientId */
@@ -1563,10 +1795,11 @@ function queuedOf(w, clientId) {
 export const cancelNextProgram = cmd((w, a, now) => {
   const q = queuedOf(w, a.clientId);
   if (!q) return w;
-  const { c, nx, prog } = q;
+  const { c, prog } = q;
   let n = setClient(w, c.id, x => { const { nextProgram, ...rest } = x; return rest; });
   if (prog && prog.id !== c.programId) n = { ...n, programs: arr(n.programs).filter(p => !(p && p.id === prog.id)) };
-  if (prog) n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: `Le programme ${prog.name} prévu le ${fmtDM(nx.startsOn)} est annulé.` }, now);
+  const on = nextStartOf(c, todayOf(c, now));
+  if (prog) n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: `Le programme ${prog.name} prévu ${on ? `le ${fmtDM(on)}` : "après la reprise du suivi"} est annulé.` }, now);
   return n;
 });
 
@@ -1621,7 +1854,7 @@ export function propagationPreview(w, templateId, take, now) {
       .filter(x => x.changes.length || x.conflicts.length);
     if (!touched.length) continue;
     /** @type {(typeof out)[number]} */
-    const e = { clientId: c.id, firstName: c.firstName, changes: touched[0].changes, conflicts: touched.flatMap(x => x.conflicts),
+    const e = { clientId: c.id, firstName: shownName(w, c) || c.firstName, changes: touched[0].changes, conflicts: touched.flatMap(x => x.conflicts),
       programIds: touched.map(x => x.programId), copies: touched };
     if (touched.every(x => x.pending)) e.pending = true;
     out.push(e);
@@ -1653,8 +1886,11 @@ function pendingOf(w, c) {
   const id = c && c.nextProgram && c.nextProgram.programId;
   return (id && arr(w.programs).find(p => p && p.id === id && p.clientId === c.id)) || null;
 }
-/** « Ton prochain programme (« Force », dès le 27 déc.) a été modifié. » @param {Client} c @param {Program} p */
-const nextChanged = (c, p) => `Ton prochain programme (« ${p.name} »${c.nextProgram ? `, dès le ${fmtDM(c.nextProgram.startsOn)}` : ""}) a été modifié.`;
+/** « Ton prochain programme (« Force », dès le 27 déc.) a été modifié. » @param {Client} c @param {Program} p @param {number} now */
+const nextChanged = (c, p, now) => {
+  const on = nextStartOf(c, todayOf(c, now));
+  return `Ton prochain programme (« ${p.name} »${on ? `, dès le ${fmtDM(on)}` : ""}) a été modifié.`;
+};
 
 /**
  * Nouvelle version d'une copie élève à partir du modèle : fusion à trois voies (`mergeCopyDetail`, domain/program.js).
@@ -1682,6 +1918,55 @@ function keepAssigned(old, next) {
 }
 
 /**
+ * Planning d'une copie changé par le coach (C06) : l'ancien reste celui des jours passés (`program.rhythms`), jusqu'à
+ * hier, ou aujourd'hui si une séance y est déjà faite ou commencée. Deux changements le même jour : seul le premier
+ * planning a servi ; un retour en arrière le même jour ne laisse rien.
+ * @param {Program|null|undefined} old @param {Program} next @param {Client|null} c @param {Record<string, Day>} days @param {number} now
+ * @returns {Program}
+ */
+function keepRhythm(old, next, c, days, now) {
+  const list = arr(old && old.rhythms).filter(r => r && isKey(r.to) && r.schedule);
+  if (old && c && JSON.stringify(scheduleOf(old)) !== JSON.stringify(scheduleOf(next))) {
+    const today = todayOf(c, now), start = programStart(c, old).key;
+    const to = logsOf(days[today]).some(l => countsForAgenda(l) || l.status === "en_cours") ? today : shift(today, -1);
+    const last = list[list.length - 1];
+    if (last && last.to >= to) { if (JSON.stringify(scheduleOf(/** @type {any} */ (last))) === JSON.stringify(scheduleOf(next))) list.pop(); }
+    else if (!start || to >= start) list.push({ to, schedule: /** @type {any} */ (scheduleOf(old)) });
+  }
+  const { rhythms, ...rest } = next;
+  return list.length ? { ...rest, rhythms: list.slice(-12) } : rest;
+}
+
+/**
+ * Cycle suivant prévu à la fin du programme en cours : il la suit encore quand cette fin bouge (durée du cycle changée par
+ * le coach ou son modèle, C11) ; jamais avant demain. Placé à une autre date, ou programme sans fin : il ne bouge pas.
+ * @param {World} w  monde d'avant @param {World} n  monde d'après @param {string} cid @param {number} now
+ * @returns {{ world: World, on: string|null }}  `on` : son nouveau premier jour, s'il a bougé
+ */
+function followEnd(w, n, cid, now) {
+  const c = clientOf(n, cid), nx = c && c.nextProgram;
+  const none = { world: n, on: null };
+  if (!c || !nx || !isKey(nx.startsOn)) return none;
+  const today = todayOf(c, now), days = daysOf(n, cid);
+  const a = progressOf(c, programFor(w, cid), today, days), b = progressOf(c, programFor(n, cid), today, days);
+  if (!a || !b) return none;
+  const follows = isNum(nx.wait) ? nx.wait === a.daysLeft : nx.startsOn === shift(a.endsOn, 1);
+  if (!follows) return none;
+  const wait = isOff(c) ? b.daysLeft : null;
+  const startsOn = b.over || b.endsOn < today ? shift(today, 1) : shift(b.endsOn, 1);
+  if (startsOn === nx.startsOn) return none;
+  const day = at(startsOn, 4, 0, tzOf(c));
+  const m = setClient(n, cid, x => ({ ...x, nextProgram: { programId: nx.programId, startsOn, ...(wait !== null ? { wait } : {}) } }));
+  return { world: { ...m, programs: arr(m.programs).map(p => (p && p.id === nx.programId ? { ...p, assignedAt: day } : p)) }, on: nextStartOf(clientOf(m, cid), today) };
+}
+/** « Le programme suivant, Haut / Bas, commencera le lundi 25 janvier. » @param {World} w @param {string} cid @param {string|null} on */
+function followText(w, cid, on) {
+  const nx = (clientOf(w, cid) || /** @type {any} */ ({})).nextProgram;
+  const p = nx && on ? arr(w.programs).find(x => x && x.id === nx.programId) : null;
+  return p && on ? ` Le programme suivant, ${p.name}, commencera le ${fmtLong(on)}.` : "";
+}
+
+/**
  * Applique la nouvelle version d'un modèle à ses copies (fusion à trois voies, `mergeTemplateDetail`) : élèves
  * `clientIds` (tous si absent), et seulement les copies `programIds` si fourni (la copie ouverte dans l'éditeur, le
  * programme en cours de la fiche). `take[programId]` : conflits tranchés pour le modèle (sinon la version de l'élève
@@ -1703,7 +1988,7 @@ export const propagateTemplate = cmd((w, a, now) => {
     for (const { program: p, pending } of copiesOf(n, c)) {
       if (p.templateId !== t.id || !behind(t, p) || (onlyP && !onlyP.has(p.id))) continue;
       const r = mergeTemplateDetail(t, p, now, takeOf(a.take, p.id));
-      const next = r.program;
+      const next = keepRhythm(p, r.program, c, daysOf(w, c.id), now);
       const changes = diffPrograms(p, next);
       if (!changes.length) {
         // Rien ne change pour l'élève. Conflits tranchés pour lui, ou notes privées du coach changées : la nouvelle
@@ -1716,9 +2001,11 @@ export const propagateTemplate = cmd((w, a, now) => {
       // Les changements réels de sa copie (fusion à trois voies), pas ceux du modèle, en valeurs de sa prochaine séance :
       // une charge du modèle qui ne change rien pour lui (sa progression la remplace) n'est pas annoncée.
       const seen = studentChanges(prev, n, c.id, p, next, now);
+      const follow = pending ? { world: n, on: null } : followEnd(prev, n, c.id, now);
+      n = follow.world;
       if (!seen.length) continue;
-      const what = `${plural(seen.length, "changement")} (${seen[0].label}). Effet à ta prochaine séance.`;
-      const text = pending ? nextChanged(c, next) : coach ? `Programme mis à jour par ${coach} : ${what}` : `Ton programme a été mis à jour : ${what}`;
+      const what = `${plural(seen.length, "changement")} (${seen[0].label}). Effet à ta prochaine séance.${followText(n, c.id, follow.on)}`;
+      const text = pending ? nextChanged(c, next, now) : coach ? `Programme mis à jour par ${coach} : ${what}` : `Ton programme a été mis à jour : ${what}`;
       n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text }, now);
     }
   }
@@ -1741,8 +2028,9 @@ export const updateProgram = cmd((w, a, now) => {
   const p = repairProgram(settleLoads(shown, before, now));
   const old = arr(w.programs).find(x => x && x.id === p.id);
   if (old && old.clientId && p.clientId && old.clientId !== p.clientId) return w;
+  const owner = old && old.clientId ? clientOf(w, old.clientId) : null;
   /** @type {Program} */
-  const next = keepAssigned(old, { ...p, version: old ? (old.version || 1) + 1 : Math.max(1, p.version || 1), updatedAt: now });
+  const next = keepRhythm(old, keepAssigned(old, { ...p, version: old ? (old.version || 1) + 1 : Math.max(1, p.version || 1), updatedAt: now }), owner, owner ? daysOf(w, owner.id) : {}, now);
   if (old && old.clientId && !next.clientId) next.clientId = old.clientId;
   let n = upsertProgram({ ...w, programs: arr(w.programs) }, next);
   const c = old && next.clientId ? clientOf(n, next.clientId) : null;
@@ -1757,11 +2045,13 @@ export const updateProgram = cmd((w, a, now) => {
       if (d && d.clientId === c.id && d.family === "progression" && d.status === "proposee" && d.data && chosen.has(d.data.itemId)) n = patchDecision(n, d.id, { status: "refusee" });
     }
     const ch = studentChanges(w, n, c.id, old, next, now);
+    const follow = pending ? { world: n, on: null } : followEnd(w, n, c.id, now);
+    n = follow.world;
     const coach = coachName(w);
     // Jusqu'à trois changements dits un à un ; au-delà, leur nombre et les deux premiers.
     const what = ch.length <= 3 ? ch.map(x => x.label).join(" ; ") : `${ch.length} changements, dont ${ch[0].label} ; ${ch[1].label}`;
-    const text = pending ? nextChanged(c, next)
-      : coach ? `Ton programme a été modifié par ${coach} : ${what}. Effet à ta prochaine séance.` : "Ton programme a été mis à jour.";
+    const text = pending ? nextChanged(c, next, now)
+      : coach ? `Ton programme a été modifié par ${coach} : ${what}. Effet à ta prochaine séance.${followText(n, c.id, follow.on)}` : "Ton programme a été mis à jour.";
     if (ch.length) n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text }, now);
   }
   return n;
@@ -1769,10 +2059,6 @@ export const updateProgram = cmd((w, a, now) => {
 
 /* ================= Activité ================= */
 
-/** Mois des libellés « Abonnement de janvier » (comme la démo). */
-const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
-/** « de janvier », « d'avril », « d'août ». @param {string} key */
-const deMoisOf = key => { const m = MOIS[Number(key.slice(5, 7)) - 1] || ""; return /^[aeiouyéèêh]/i.test(m) ? `d'${m}` : `de ${m}`; };
 /** Échéances mensuelles rattrapées en une fois, au plus (app restée fermée longtemps) : les plus récentes. */
 export const DUE_CATCHUP = 12;
 
@@ -1787,17 +2073,6 @@ function paidOnArg(w, v, now) {
   if (v === undefined || v === null || v === "") return today;
   return typeof v === "string" && isKey(v) && v <= today ? v : null;
 }
-/**
- * Échéance suivante : même jour `day` (1 à 31) le mois d'après, borné à la fin du mois (31 janv. → 28 févr. → 31 mars).
- * @param {string} key @param {number} day
- */
-function nextDueAfter(key, day) {
-  const y = Number(key.slice(0, 4)), m = Number(key.slice(5, 7));
-  const ny = m === 12 ? y + 1 : y, nm = m === 12 ? 1 : m + 1;
-  const last = new Date(Date.UTC(ny, nm, 0)).getUTCDate();
-  return `${ny}-${String(nm).padStart(2, "0")}-${String(Math.min(day, last)).padStart(2, "0")}`;
-}
-
 /** Modes de règlement d'un paiement encaissé (`Payment.method`). */
 export const PAY_METHODS = /** @type {const} */ (["virement", "especes", "cheque", "carte", "autre"]);
 /**
@@ -1831,7 +2106,9 @@ export const markPaid = cmd((w, a, now) => {
 /**
  * Nouveau paiement : `date` (échéance ; aujourd'hui pour l'élève si absente), `amount` (0 à 100 000 €), `status`
  * (« en_attente » par défaut), `label`, `id`. Déjà payé (`status: "paye"`) : `paidOn` et `method`, comme pour markPaid
- * (le mode n'est gardé que pour un paiement payé).
+ * (le mode n'est gardé que pour un paiement payé). `kind` et `of` : ce qu'il règle (payments.js) ; `kind: "autre"` : un
+ * paiement à part, qui ne tient lieu d'aucune échéance même daté du même jour (C03). Pour payer ce qui est dû, voir
+ * `takePayment`.
  */
 export const addPayment = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
@@ -1841,13 +2118,75 @@ export const addPayment = cmd((w, a, now) => {
   const paidOn = a.status === "paye" ? paidOnArg(w, a.paidOn, now) : null;
   const method = methodArg(a.method);
   if ((a.status === "paye" && !paidOn) || method === false) return w;
-  const pays = c.billing ? arr(c.billing.payments) : [];
-  const id = newId(a.id, "pay", c.id, now, x => pays.some(p => p && p.id === x));
-  /** @type {Payment} */
-  const p = { id, date, amount: Math.round(a.amount * 100) / 100, status: a.status || "en_attente", label: clean(a.label, 80) || `Paiement du ${fmtDM(date)}` };
+  if ((a.kind !== undefined && !PAY_KINDS.includes(a.kind)) || (a.of !== undefined && a.of !== null && !isKey(a.of))) return w;
+  /** @type {Omit<Payment, "id"> & { id?: string }} */
+  const p = { id: a.id, date, amount: Math.round(a.amount * 100) / 100, status: a.status || "en_attente", label: clean(a.label, 80) || `Paiement du ${fmtDM(date)}` };
   if (paidOn) p.paidOn = paidOn;
   if (paidOn && method) p.method = method;
-  return setClient(w, c.id, x => ({ ...x, billing: { ...(x.billing || { formula: "mensuel", price: 0, start: date, payments: [] }), payments: [...pays, p] } }));
+  if (a.kind) p.kind = a.kind;
+  if (a.kind && a.of) p.of = a.of;
+  return pushPayment(w, c.id, p, now);
+});
+
+/**
+ * Encaisse un montant pour ce qui est dû (C05, paiement partiel) : `{ clientId, key, amount, paidOn?, method?, rest?, spill? }`.
+ * - `key` : ce que le coach a choisi (`dueItems`) : l'identifiant d'un paiement en attente, `ech:<date>` pour une échéance
+ *   à venir payée d'avance (ce jour-là, rien de plus ne sera demandé), `avance` pour la prochaine séance (à la séance : elle ne
+ *   sera pas redemandée, RC-10), `au_dela` pour les séances faites au-delà du forfait (elles s'ajoutent au forfait, plus rien
+ *   n'est dû), « tout » pour tout ce qui est dû, du plus ancien au plus récent.
+ * - Montant plus petit : ce qui manque reste dû (« Abonnement de décembre (reste) », même échéance ; séance d'avance : demandé
+ *   quand elle est notée), sauf `rest: false`.
+ * - Montant plus grand : avec `spill`, le surplus paie ce qui suit (autres paiements en attente, puis échéances à venir) ;
+ *   sinon il compte sur ce paiement.
+ * La répartition est celle de `payPlan`, que la feuille écrit avant de valider. Rien à payer à cette clé : même monde.
+ */
+export const takePayment = cmd((w, a, now) => {
+  const c = clientOf(w, a.clientId);
+  const paidOn = paidOnArg(w, a.paidOn, now);
+  const method = methodArg(a.method);
+  if (!c || !paidOn || method === false || typeof a.key !== "string" || !inRange(a.amount, 0, 100000)) return w;
+  const today = todayOf(c, now);
+  const plan = payPlan(c, { key: a.key, amount: a.amount, spill: a.spill === true }, today);
+  if (!plan) return w;
+  const keep = a.rest !== false || a.key === "tout";
+  const how = { status: /** @type {const} */ ("paye"), paidOn, ...(method ? { method } : {}) };
+  let n = w;
+  for (const { item, paid, rest } of plan.lines) {
+    if (item.payment) {
+      const p = item.payment;
+      n = setClient(n, c.id, x => ({ ...x, billing: { ...x.billing, payments: arr(x.billing.payments).map(q => {
+        if (!q || q.id !== p.id) return q;
+        const { method: old, ...same } = q;
+        return { ...same, amount: paid / 100, ...how };
+      }) } }));
+      if (rest > 0 && keep) n = pushPayment(n, c.id, restPayment(c, p, rest), now);
+      continue;
+    }
+    const over = item.kind === "au_dela", ahead = item.kind === "seance";
+    n = pushPayment(n, c.id, { id: over ? `pay_${c.id}_audela_${today}` : `pay_${c.id}_${ahead ? "avance_" : ""}${item.date}`, date: ahead ? paidOn : item.date, amount: paid / 100, ...how, label: item.label, kind: /** @type {any} */ (item.kind),
+      ...(ahead ? { ahead: true, ...(rest > 0 && keep ? { owing: rest / 100 } : {}) } : { of: item.of || item.date }), ...(over ? { over: { n: item.count || 0, start: c.billing.start } } : {}) }, now);
+    if (ahead) continue;
+    const p = arr(/** @type {Client} */ (clientOf(n, c.id)).billing.payments).slice(-1)[0]; // tel qu'il est écrit : son identifiant a pu changer
+    if (over) n = topUp(n, c.id, item.count || 0);
+    if (rest > 0 && keep) n = pushPayment(n, c.id, restPayment(c, p, rest), now);
+  }
+  return n;
+});
+
+/** Séances en plus ajoutées au forfait, une fois réglées à part : 13 sur 10 devient 13 sur 13, plus rien n'est dû. @param {World} w @param {string} clientId @param {number} count */
+const topUp = (w, clientId, count) => setClient(w, clientId, x => ({ ...x, billing: withCount(x.billing, k => { k.total += count; k.carried += count; }) }));
+
+/**
+ * Facture à part les séances faites au-delà du forfait (changement de formule, fin du suivi) : un paiement « en attente »
+ * au prix de la séance du forfait, et le forfait complété d'autant (elles ne sont plus dues deux fois). `offer` : le coach les
+ * offre, rien n'est demandé, et plus aucun écran ne les dit dues. Rien au-delà, ou forfait sans tarif : même monde.
+ */
+export const billOver = cmd((w, a, now) => {
+  const c = clientOf(w, a.clientId);
+  const it = c ? dueItems(c, todayOf(c, now)).find(x => x.kind === "au_dela" && !x.payment) : null;
+  if (!c || !it) return w;
+  const n = it.count || 0;
+  return topUp(a.offer === true ? w : pushPayment(w, c.id, { id: `pay_${c.id}_audela_${it.date}`, date: it.date, amount: it.cents / 100, status: "en_attente", label: it.label, kind: "au_dela", of: it.date, over: { n, start: c.billing.start } }, now), c.id, n);
 });
 
 /**
@@ -1855,7 +2194,13 @@ export const addPayment = cmd((w, a, now) => {
  * `paidOn` (jour de l'encaissement, jamais dans le futur), `method` (mode de règlement ; null le retire), `label`
  * (vide : gardé). Passé à « payé » sans jour : aujourd'hui ; déjà payé : son jour reste (un vieux paiement sans
  * `paidOn` reste compté à son échéance). Repassé « en attente » ou « en retard » : jour et mode d'encaissement
- * retirés. Paiement inconnu, valeur invalide ou rien qui change : même monde.
+ * retirés, et le reste encore en attente d'un paiement incomplet le rejoint (un seul paiement, comme avant).
+ * Payé avec un montant plus petit que ce qui était en attente : la différence reste due, « (reste) », même échéance
+ * (paiement partiel), sauf `rest: false` (soldé). Déjà payé, puis corrigé (RC-01) : le tout ne change pas, le reste suit (100 €
+ * sur 130 € corrigés à 130 €, les 30 € s'en vont ; à 80 €, il en reste 50) ; paiement à part : il n'en reste rien, sauf
+ * `rest: true`. La feuille écrit ce calcul (`correctionOf`) avant de valider.
+ * Échéance repoussée : il règle toujours la même chose (`of`), les échéances suivantes seront demandées aussi (C03).
+ * Paiement inconnu, valeur invalide ou rien qui change : même monde.
  */
 export const editPayment = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
@@ -1866,7 +2211,11 @@ export const editPayment = cmd((w, a, now) => {
   /** @type {Payment} */
   const p = { ...old };
   if (a.amount !== undefined) { if (!inRange(a.amount, 0, 100000)) return w; p.amount = Math.round(a.amount * 100) / 100; }
-  if (a.date !== undefined) { if (!isKey(a.date)) return w; p.date = a.date; }
+  if (a.date !== undefined) {
+    if (!isKey(a.date)) return w;
+    if (a.date !== old.date) Object.assign(p, fixedFor(c, old));
+    p.date = a.date;
+  }
   if (a.status !== undefined) { if (!["paye", "en_attente", "en_retard"].includes(a.status)) return w; p.status = a.status; }
   if (a.label !== undefined) { if (typeof a.label !== "string") return w; const l = clean(a.label, 80); if (l) p.label = l; }
   if (p.status === "paye") {
@@ -1875,19 +2224,47 @@ export const editPayment = cmd((w, a, now) => {
     if (method) p.method = method;
     else if (method === null) delete p.method;
   } else { delete p.paidOn; delete p.method; }
-  if (JSON.stringify(p) === JSON.stringify(old)) return w;
-  return setClient(w, c.id, x => ({ ...x, billing: { ...x.billing, payments: pays.map(q => (q === old ? p : q)) } }));
+  const wasPaid = old.status === "paye", fix = correctionOf(c, old, cents(p.amount));
+  let left = fix.was; // ce qu'il en restera à payer
+  if (p.status === "paye") left = (typeof a.rest === "boolean" ? a.rest : fix.keep) ? fix.left : 0;
+  // Remis « en attente » : ce qui en restait dû le rejoint, au lieu de deux paiements pour la même échéance. Un autre
+  // montant écrit en même temps : les deux restent, rien ne se perd.
+  else if (wasPaid && (cents(p.amount) === cents(old.amount) || cents(p.amount) === fix.whole)) { p.amount = fix.whole / 100; left = 0; }
+  let rests = fix.rests;
+  if (onHold(p)) { if (left > 0) p.owing = left / 100; else delete p.owing; }
+  else {
+    delete p.owing;
+    if (left !== rests.reduce((n, q) => n + cents(q.amount), 0)) rests = left > 0 && rests.length ? [{ ...rests[0], amount: left / 100 }] : [];
+  }
+  if (rests === fix.rests && JSON.stringify(p) === JSON.stringify(old)) return w;
+  const n = setClient(w, c.id, x => ({ ...x, billing: { ...x.billing, payments: pays.flatMap(q => (q === old ? [p] : fix.rests.includes(q) ? rests.filter(r => r.id === q.id) : [q])) } }));
+  return left > 0 && !onHold(p) && !rests.length ? pushPayment(n, c.id, restPayment(c, p, left), now) : n;
 });
 
 /**
- * Supprime un paiement (saisi par erreur, en double) : il sort des revenus et de l'export. Une échéance mensuelle déjà
- * passée n'est pas recréée (`syncBilling` ne regarde que les échéances à venir). Inconnu : même monde.
+ * Ce que règle un paiement, écrit dans le paiement avant de déplacer son échéance : sans ça, un paiement d'avant `kind`
+ * vaudrait l'échéance de sa nouvelle date (C03). Saisi à la main et daté d'une échéance : il réglait celle-là ; sinon,
+ * c'est un paiement à part. @param {Client} c @param {Payment} p @returns {{ kind?: any, of?: string }}
+ */
+function fixedFor(c, p) {
+  if (p.kind) return {};
+  const f = payFor(c, p), b = c.billing;
+  if (f.kind !== "libre") return f.of ? { kind: f.kind, of: f.of } : { kind: f.kind };
+  return onDueDay(b, p.date) ? { kind: b.formula === "forfait" ? "forfait" : "abonnement", of: p.date } : { kind: "autre" };
+}
+
+/**
+ * Supprime un paiement (saisi par erreur, en double) : il sort des revenus et de l'export. Ce que devient ce qu'il réglait est
+ * dit avant (`removalOf`, charges.js, RC-02) : une échéance mensuelle déjà passée n'est pas recréée ; payée d'avance, elle sera
+ * demandée le moment venu ; des séances au-delà du forfait redeviennent dues. Paiement d'une séance : elle est offerte, l'app
+ * ne la refacture pas toute seule. Inconnu : même monde.
  */
 export const removePayment = cmd((w, a) => {
   const c = clientOf(w, a.clientId);
-  const pays = c && c.billing ? arr(c.billing.payments) : [];
-  if (!c || typeof a.paymentId !== "string" || !pays.some(p => p && p.id === a.paymentId)) return w;
-  return setClient(w, c.id, x => ({ ...x, billing: { ...x.billing, payments: pays.filter(p => !(p && p.id === a.paymentId)) } }));
+  const gone = c && c.billing && typeof a.paymentId === "string" ? arr(c.billing.payments).find(p => p && p.id === a.paymentId) : null;
+  if (!c || !gone) return w;
+  const n = setClient(w, c.id, x => ({ ...x, billing: billingWithout(c, gone) }));
+  return gone.logId && !gone.restOf ? waiveSession(n, c.id, gone.logId) : n;
 });
 
 /**
@@ -1898,7 +2275,9 @@ export const removePayment = cmd((w, a) => {
 export const setBilling = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
   if (!c) return w;
-  const b = { ...(c.billing || { formula: "mensuel", price: 0, start: todayOf(c, now), payments: [] }) };
+  const today = todayOf(c, now);
+  /** @type {import("../lib/types.js").Billing} */
+  const b = { ...(c.billing || { formula: "mensuel", price: 0, start: today, payments: [] }) };
   if (a.formula !== undefined) { if (!["mensuel", "forfait", "seance"].includes(a.formula)) return w; b.formula = a.formula; }
   if (a.price !== undefined) { if (!inRange(a.price, 0, 100000)) return w; b.price = a.price; }
   if (a.sessionsTotal !== undefined) {
@@ -1910,30 +2289,62 @@ export const setBilling = cmd((w, a, now) => {
   if (a.start !== undefined) { if (!isKey(a.start)) return w; b.start = a.start; }
   if (a.nextDue !== undefined) {
     if (a.nextDue !== null && !isKey(a.nextDue)) return w;
-    if (a.nextDue) { b.nextDue = a.nextDue; b.dueDay = Number(a.nextDue.slice(8, 10)); } else { delete b.nextDue; delete b.dueDay; }
+    if (a.nextDue) {
+      b.payments = movedDue(c, b, a.nextDue);
+      b.nextDue = a.nextDue; b.dueDay = Number(a.nextDue.slice(8, 10));
+    } else { delete b.nextDue; delete b.dueDay; }
   }
   if (b.formula === "forfait" && !isNum(b.sessionsTotal)) b.sessionsTotal = 10;
   if (b.formula === "forfait" && !isNum(b.sessionsUsed)) b.sessionsUsed = 0;
-  if (b.formula !== "forfait") { delete b.carried; delete b.absences; }
-  else if (b.absences !== undefined) {
+  // Absences décomptées, chacune une fois (C01) : le compte écrit à la main vaut tel quel ; sinon, celui du forfait, doublons
+  // en moins. Celles qui sortent du forfait (autre formule, début déplacé) restent en mémoire : jamais décomptées deux fois.
+  const n = forfaitCounted(b);
+  if (a.sessionsUsed === undefined && isNum(b.sessionsUsed) && arr(b.absences).length) b.sessionsUsed = n.used;
+  /** @type {string[]} */
+  let out = [], logs = [];
+  if (b.formula !== "forfait") { out = n.absences; logs = arr(b.counted); delete b.carried; delete b.absences; delete b.counted; }
+  else {
     // Compte corrigé à la main : les absences gardées sont celles du forfait en cours (depuis son début) et jamais plus
     // que les séances décomptées. Sinon « (dont 1 absence) » survit à une remise à zéro et revient à la séance suivante.
-    const used = Math.max(0, Math.round(b.sessionsUsed));
-    const kept = arr(b.absences).filter(d => isKey(d) && !(isKey(b.start) && d < b.start)).sort();
-    const keep = used > 0 ? kept.slice(-used) : [];
+    const used = Math.max(0, Math.round(/** @type {number} */ (b.sessionsUsed)));
+    const past = (/** @type {string} */ d) => isKey(b.start) && d < b.start;
+    const keep = used > 0 ? n.absences.filter(d => !past(d)).sort().slice(-used) : [];
+    out = used > 0 ? n.absences.filter(past) : [];
     if (keep.length) b.absences = keep; else delete b.absences;
+    // Compte baissé à la main : les séances qui en sortent ne sont plus proposées ni recomptées (le coach l'a décidé).
+    const room = used - keep.length, counted = room > 0 ? arr(b.counted).slice(-room) : [];
+    const less = arr(b.counted).filter(id => !counted.includes(id));
+    if (counted.length) b.counted = counted; else delete b.counted;
+    if (less.length) b.waived = [...arr(b.waived), ...less].slice(-40);
   }
-  return setClient(w, c.id, { billing: b });
+  const memory = forfaitMemory(b, out, logs, today);
+  delete b.absencesBefore;
+  delete b.countedBefore;
+  return setClient(w, c.id, { billing: { ...b, ...memory } });
 });
 
 /**
- * Renouvelle le forfait (ou en démarre un) : début aujourd'hui pour l'élève, séances faites remises à 0 (ou
- * `sessionsUsed`, par exemple les séances faites au-delà du forfait précédent), même nombre de séances et même prix
- * par défaut (`sessionsTotal`, `price` pour changer). `carry` : séances restantes de l'ancien forfait reportées dans le
- * nouveau (comptées en plus, pas facturées : le paiement reste « Forfait N séances »). `payment` : « en_attente » ou « paye » enregistre le paiement du
- * forfait, daté du début (payé : `paidOn`, comme markPaid) ; absent ou null : aucun paiement. L'échéance (`nextDue`)
- * est retirée : le forfait suivant se prend au renouvellement. Les séances reportées sont notées à part (`carried`) :
- * le renouvellement suivant repart du forfait acheté (10), pas du total gonflé par le report (12).
+ * Échéance mensuelle déplacée au `to` : payée d'avance, son paiement la suit, ceux des mois suivants aussi (sinon ils
+ * seraient demandés une deuxième fois). Repoussée d'un mois ou plus, c'est l'échéance suivante : chacun reste à la sienne.
+ * @param {Client} c @param {import("../lib/types.js").Billing} b @param {string} to @returns {Payment[]}
+ */
+function movedDue(c, b, to) {
+  const from = b.nextDue, was = c.billing && c.billing.formula === "mensuel" && b.formula === "mensuel";
+  return was && isKey(from) && to !== from && to < nextDueAfter(/** @type {string} */ (from), dueDayOf(c.billing)) ? shiftDues(c, /** @type {string} */ (from), to) : arr(b.payments);
+}
+
+/**
+ * Renouvelle le forfait (ou en démarre un) : début aujourd'hui pour l'élève, même nombre de séances et même prix par
+ * défaut (`sessionsTotal`, `price` pour changer). Les séances faites au-delà du forfait précédent ne disparaissent jamais
+ * (C02) : `over` dit ce qu'elles deviennent, `deduire` (par défaut : le nouveau forfait démarre avec elles), `facturer` (un
+ * paiement « en attente » de plus, au prix de la séance de l'ancien forfait) ou `offrir` ; le calcul est celui de
+ * `renewPlan`, que la feuille écrit avant de valider. `sessionsUsed` : séances décomptées au départ, fixées à la main ; ce
+ * qu'elles ne reprennent pas des séances au-delà est facturé à part. `carry` : séances restantes de l'ancien forfait
+ * reportées dans le nouveau (comptées en plus, pas facturées : le paiement reste « Forfait N séances »). `payment` :
+ * « en_attente » ou « paye » enregistre le paiement du forfait, daté du début (payé : `paidOn`, comme markPaid) ; absent ou
+ * null : aucun paiement. L'échéance (`nextDue`) est retirée : le forfait suivant se prend au renouvellement. Les séances reportées sont notées à part (`carried`) :
+ * le renouvellement suivant repart du forfait acheté (10), pas du total gonflé par le report (12). Les absences décomptées
+ * de l'ancien forfait restent en mémoire (`absencesBefore`) : remises dans la file, elles ne se décomptent pas deux fois.
  * Forfait déjà commencé ou renouvelé aujourd'hui : refusé (même monde), pour qu'un deuxième geste ne double jamais les
  * séances ; une correction passe par `setBilling`. Suivi terminé ou valeur invalide : même monde.
  */
@@ -1942,30 +2353,42 @@ export const renewForfait = cmd((w, a, now) => {
   if (!c || c.status === "termine") return w;
   const b = c.billing;
   const was = !!b && b.formula === "forfait";
-  if (was && b.start === todayOf(c, now)) return w;
+  const start = todayOf(c, now);
+  if (was && b.start === start) return w;
   const base = was && isNum(b.sessionsTotal) ? b.sessionsTotal - (intIn(b.carried, 1, 500) ? /** @type {number} */ (b.carried) : 0) : 0;
   const total = a.sessionsTotal !== undefined ? a.sessionsTotal : intIn(base, 1, 500) ? base : 10;
   const price = a.price !== undefined ? a.price : b && inRange(b.price, 0, 100000) ? b.price : 0;
-  const used = a.sessionsUsed !== undefined ? a.sessionsUsed : 0;
   const carry = a.carry !== undefined ? a.carry : 0;
-  if (!intIn(total, 1, 500) || !inRange(price, 0, 100000) || !intIn(used, 0, 500) || !intIn(carry, 0, 500) || total + carry > 500) return w;
+  if (a.over !== undefined && !["deduire", "facturer", "offrir"].includes(a.over)) return w;
+  if (!intIn(total, 1, 500) || !inRange(price, 0, 100000) || !intIn(carry, 0, 500) || total + carry > 500) return w;
+  const plan = renewPlan(b, { total, carry, over: a.over, used: a.sessionsUsed });
+  const used = plan.used;
+  if (!intIn(used, 0, 500)) return w;
   const pay = a.payment === undefined || a.payment === null ? null : a.payment;
   if (pay !== null && pay !== "en_attente" && pay !== "paye") return w;
-  const start = todayOf(c, now);
+  const uses = was ? forfaitUses(w, c, plan.choice === "offrir" ? plan.over : 0) : { absences: [], logs: [] };
+  const memory = forfaitMemory(b, uses.absences, uses.logs, start);
   let n = setClient(w, c.id, x => {
     /** @type {import("../lib/types.js").Billing} */
     const nb = { ...(x.billing || { payments: [] }), formula: "forfait", price, sessionsTotal: total + carry, sessionsUsed: used, start };
     delete nb.nextDue;
     delete nb.dueDay;
     delete nb.absences; // absences décomptées : celles de l'ancien forfait
+    delete nb.counted;
+    delete nb.absencesBefore;
+    delete nb.countedBefore;
     if (carry > 0) nb.carried = carry;
     else delete nb.carried;
-    return { ...x, billing: nb };
+    return { ...x, billing: { ...nb, ...memory } };
   });
   if (pay && price > 0) {
-    const m = addPayment(n, { clientId: c.id, amount: price, date: start, status: pay, paidOn: a.paidOn, label: `Forfait ${plural(total, "séance")}`, id: `pay_${c.id}_forfait_${start}` }, now);
+    const m = addPayment(n, { clientId: c.id, amount: price, date: start, status: pay, paidOn: a.paidOn, label: `Forfait ${plural(total, "séance")}`, id: `pay_${c.id}_forfait_${start}`, kind: "forfait", of: start }, now);
     if (m === n) return w;
     n = m;
+  }
+  // Séances de l'ancien forfait facturées à part : leur paiement, au prix de sa séance.
+  if (plan.extra > 0) {
+    n = pushPayment(n, c.id, { id: `pay_${c.id}_audela_${start}`, date: start, amount: plan.extra, status: "en_attente", label: overLabel(plan.billed), kind: "au_dela", of: start }, now);
   }
   return n;
 });
@@ -1977,30 +2400,45 @@ export const renewForfait = cmd((w, a, now) => {
  *   suivant, même jour (`dueDay`). App fermée longtemps : 12 échéances rattrapées au plus (DUE_CATCHUP), les plus récentes.
  * - forfait : l'échéance posée à l'invitation devient le paiement du forfait, puis `nextDue` est retiré (le forfait
  *   suivant se prend au renouvellement, `renewForfait`).
- * - Jamais de doublon : un paiement déjà daté du jour de l'échéance (saisi à la main, payé d'avance, ou de la démo) en
- *   tient lieu. Prix à 0 : l'échéance avance, sans paiement.
+ * - Jamais de doublon, jamais d'oubli : une échéance déjà réglée d'avance, ou déjà demandée, l'est par SON paiement
+ *   (`dueCovered`, payments.js) ; celui d'une autre échéance, repoussé au même jour, n'en tient pas lieu (C03). Prix à 0 :
+ *   l'échéance avance, sans paiement.
  * - En pause (pause.js) : une échéance mensuelle qui tombe pendant la pause, avant la reprise prévue (sans date :
  *   toutes), avance sans paiement (abonnement suspendu), même rattrapée après la reprise ; celles d'après la reprise
- *   prévue sont demandées. Le forfait attend la reprise. Suivi terminé, invitation pas encore ouverte : rien.
- * - Invité arrivé après sa première échéance (aucun paiement encore) : elle passe au jour de son arrivée.
+ *   prévue sont demandées. Payée d'avance, l'échéance suspendue compte pour la première demandée ensuite. Le forfait
+ *   attend la reprise. Suivi terminé, invitation pas encore ouverte : rien.
+ * - Invité arrivé après sa première échéance (aucune autre échéance encore) : elle passe au jour de son arrivée, avec son
+ *   paiement si elle est déjà réglée d'avance.
+ * - Séances retirées ou rouvertes, doublons d'un ancien monde : remis au propre d'abord (`tidyMoney`, charges.js).
  * Idempotent : même monde s'il n'y a rien à faire.
  * @param {World} world @param {string} clientId @param {number} now @returns {World}
  */
-export function syncBilling(world, clientId, now) {
+export const syncBilling = (world, clientId, now) => advanceDues(tidyMoney(world, clientId), clientId, now);
+
+/** Échéances atteintes (voir `syncBilling`). @param {World} world @param {string} clientId @param {number} now @returns {World} */
+function advanceDues(world, clientId, now) {
   const c = clientOf(world, clientId);
   const b = c && c.billing;
   if (!c || !b || !isKey(b.nextDue) || c.status === "termine" || (b.formula !== "mensuel" && b.formula !== "forfait")) return world;
   const today = coachDay(world, now);
   let due = /** @type {string} */ (b.nextDue);
-  if (due > today || awaitingInvite(c, daysOf(world, c.id))) return world;
+  if (due > today) return world;
+  if (awaitingInvite(c, daysOf(world, c.id))) return holdRest(world, c, due, today);
   const paused = c.status === "en_pause";
   if (paused && b.formula === "forfait") return world;
-  const pays = arr(b.payments);
-  let day = intIn(b.dueDay, 1, 31) ? /** @type {number} */ (b.dueDay) : Number(due.slice(8, 10));
+  let w = world;
+  let day = dueDayOf(b);
   const jAt = c.invite && isNum(c.invite.joinedAt) ? c.invite.joinedAt : null;
-  if (jAt !== null && !pays.length) {
+  // Première échéance d'un invité : le jour de son arrivée. Un paiement noté avant pour autre chose n'y change rien ; ceux
+  // notés d'avance pour elle, et pour les mois suivants, la suivent (le premier au jour de l'arrivée, le suivant un mois après…).
+  const past = jAt !== null && arr(b.payments).some(p => { const f = payFor(c, p); return ["abonnement", "forfait", "libre"].includes(f.kind) && !(f.of && f.of >= due); });
+  if (jAt !== null && !past) {
     const jk = dayKeyOf(jAt, coachTzOf(world));
-    if (jk > due && jk <= today) { due = jk; day = Number(jk.slice(8, 10)); }
+    if (jk > due && jk <= today) {
+      if (arr(b.payments).length) { const list = shiftDues(c, due, jk); w = setClient(w, c.id, x => ({ ...x, billing: { ...x.billing, payments: list } })); }
+      due = jk;
+      day = Number(jk.slice(8, 10));
+    }
   }
   /** @type {string[]} */
   const dues = [];
@@ -2008,21 +2446,61 @@ export function syncBilling(world, clientId, now) {
   if (b.formula === "forfait") dues.push(due);
   else for (let i = 0; next <= today && i < 2400; i++) { dues.push(next); next = nextDueAfter(next, day); }
   const amount = inRange(b.price, 0, 100000) ? b.price : 0;
-  let w = world;
-  if (amount > 0) {
-    for (const k of dues.slice(-DUE_CATCHUP)) {
-      if (b.formula === "mensuel" && dueSuspended(c, k)) continue;
-      const id = `pay_${c.id}_${k}`;
-      if (pays.some(p => p && (p.id === id || p.date === k))) continue;
-      const label = b.formula === "forfait" ? (intIn(b.sessionsTotal, 1, 500) ? `Forfait ${plural(/** @type {number} */ (b.sessionsTotal), "séance")}` : "Forfait") : `Abonnement ${deMoisOf(k)}`;
-      w = addPayment(w, { clientId: c.id, amount, date: k, status: "en_attente", label, id }, now);
+  for (const k of dues.slice(-DUE_CATCHUP)) {
+    const cur = /** @type {Client} */ (clientOf(w, c.id));
+    if (b.formula === "mensuel" && dueSuspended(c, k)) {
+      // Payée d'avance, et le suivi est en pause ce jour-là : son paiement attend la première échéance demandée ensuite.
+      if (duePaid(cur, k)) w = parkDue(w, c.id, paymentsOfDue(cur, k));
+      continue;
     }
+    if (dueCovered(cur, k)) continue;
+    const [kept] = b.formula === "mensuel" ? paidAhead(cur) : [];
+    if (kept) { w = unparkDue(w, c.id, kept, k, now); continue; }
+    if (!(amount > 0)) continue;
+    const label = b.formula === "forfait" ? forfaitLabel(b) : `Abonnement ${deMoisOf(k)}`;
+    w = addPayment(w, { clientId: c.id, amount, date: k, status: "en_attente", label, id: `pay_${c.id}_${k}`, kind: b.formula === "forfait" ? "forfait" : "abonnement", of: k }, now);
   }
   return setClient(w, c.id, x => {
     const nb = { ...x.billing };
     if (b.formula === "forfait") { delete nb.nextDue; delete nb.dueDay; } else { nb.nextDue = next; nb.dueDay = day; }
     return { ...x, billing: nb };
   });
+}
+
+/**
+ * Invitation pas encore ouverte : rien n'est dû avant l'arrivée. Ce qui reste de la première échéance, payée en partie
+ * d'avance (un acompte), attend donc sans jamais être en retard. @param {World} w @param {Client} c @param {string} due @param {string} today @returns {World}
+ */
+function holdRest(w, c, due, today) {
+  const ids = new Set(paymentsOfDue(c, due).filter(p => dueOnArrival(c, p) && p.date < today).map(p => p.id));
+  if (!ids.size) return w;
+  return setClient(w, c.id, x => ({ ...x, billing: { ...x.billing, payments: arr(x.billing.payments).map(p => (p && ids.has(p.id) ? { ...p, date: today } : p)) } }));
+}
+
+/**
+ * Échéance suspendue par la pause et déjà payée d'avance : ses encaissements attendent la première demandée ensuite. Payée en
+ * partie : ce qui en restait n'est pas demandé pendant la pause, son montant est gardé avec elle (`owing`).
+ * @param {World} w @param {string} clientId @param {Payment[]} list ses paiements @returns {World}
+ */
+function parkDue(w, clientId, list) {
+  const paid = list.filter(p => p.status === "paye"), open = new Set(list.filter(p => p.status !== "paye").map(p => p.id));
+  const owing = list.reduce((n, p) => n + (open.has(p.id) ? cents(p.amount) : 0), 0) / 100, first = paid.find(p => !p.restOf) || paid[0];
+  const n = moveDuePayments(w, clientId, paid, null);
+  return !owing ? n : setClient(n, clientId, x => ({ ...x, billing: { ...x.billing, payments: arr(x.billing.payments).filter(p => !(p && open.has(p.id))).map(p => (p && p.id === first.id ? { ...p, owing } : p)) } }));
+}
+/** La première échéance demandée après la pause (`to`) prend le paiement d'avance `kept` ; ce qui en restait dû est demandé avec elle. @param {World} w @param {string} clientId @param {Payment} kept @param {string} to @param {number} now @returns {World} */
+function unparkDue(w, clientId, kept, to, now) {
+  const n = moveDuePayments(w, clientId, withRests(arr(/** @type {Client} */ (clientOf(w, clientId)).billing.payments), kept.id), to);
+  if (!kept.owing) return n;
+  const m = setClient(n, clientId, x => ({ ...x, billing: { ...x.billing, payments: arr(x.billing.payments).map(p => { if (!p || p.id !== kept.id) return p; const { owing, ...q } = p; return q; }) } }));
+  const c = /** @type {Client} */ (clientOf(m, clientId));
+  return pushPayment(m, clientId, restPayment(c, /** @type {Payment} */ (arr(c.billing.payments).find(p => p && p.id === kept.id)), cents(kept.owing)), now);
+}
+
+/** Ces paiements règlent désormais l'échéance du `to` (null : ils attendent la première demandée après la pause), voir `onDue`. @param {World} w @param {string} clientId @param {Payment[]} list @param {string|null} to @returns {World} */
+function moveDuePayments(w, clientId, list, to) {
+  const mine = new Set(list.map(p => p.id));
+  return mine.size ? setClient(w, clientId, x => ({ ...x, billing: { ...x.billing, payments: arr(x.billing.payments).map(p => (p && mine.has(p.id) ? onDue(x.billing, p, to) : p)) } })) : w;
 }
 
 /* ================= Élèves, notes, coach ================= */
@@ -2057,8 +2535,9 @@ export const editNote = cmd((w, a, now) => {
  * nouveau jour de reprise) ou valeur invalide : même monde.
  * Pause (pause.js, NC-07) : `pausedOn` est son premier jour ; une pause ou une fin qui se termine est gardée dans
  * `breaks` (`[premier jour, jour de la reprise)`) : jours neutres dans l'agenda et les bilans, échéances suspendues,
- * élèves actifs d'un mois passé. Avec un coach, le fil le dit (l'élève et le coach le voient) : la pause et sa reprise
- * prévue, une date de reprise changée, la reprise et la séance qui vient. Juste après la pause (rien d'autre dans le
+ * élèves actifs d'un mois passé. Le programme attend l'élève : ses semaines et le cycle suivant déjà prévu reculent
+ * d'autant (`progressOf`, `moveNextCycle`). Avec un coach, le fil le dit (l'élève et le coach le voient) : la pause et sa
+ * reprise prévue, une date de reprise changée, la reprise et la séance qui vient. Juste après la pause (rien d'autre dans le
  * fil, moins de 30 min), une date changée corrige ce message, une reprise le retire (une hésitation n'envoie pas trois
  * messages).
  */
@@ -2073,7 +2552,8 @@ export const setClientStatus = cmd((w, a, now) => {
   // Période sans suivi qui se termine : une pause (reprise, ou fin du suivi), ou une fin (reprise).
   const offFrom = was === "en_pause" && a.status !== "en_pause" ? pauseStart(c, daysOf(w, c.id), today)
     : was === "termine" && a.status !== "termine" && isNum(c.endedAt) ? dayKeyOf(/** @type {number} */ (c.endedAt), tzOf(c)) : null;
-  const n = setClient(w, c.id, x => {
+  const since = was === "en_pause" ? pauseStart(c, daysOf(w, c.id), today) : offFrom;
+  const n = moveNextCycle(setClient(w, c.id, x => {
     /** @type {Client} */
     const n = { ...x, status: a.status };
     if (until) n.pausedUntil = until;
@@ -2084,7 +2564,7 @@ export const setClientStatus = cmd((w, a, now) => {
     if (a.status === "termine") { n.endedBy = "coach"; n.endedAt = now; }
     else { delete n.endedBy; delete n.endedAt; }
     return n;
-  });
+  }), c, today, since);
   const coach = coachName(n);
   if (!coach || a.status === "termine") return n;
   const thread = arr(n.messages).filter(m => m && m.clientId === c.id);
@@ -2112,7 +2592,13 @@ export const setClientStatus = cmd((w, a, now) => {
   const ag = program ? agenda(/** @type {Client} */ (clientOf(back, c.id)), program, daysOf(back, c.id), rulesOf(back, c.id), now, { decisions: back.decisions }) : null;
   const td = ag ? ag.today : null;
   const next = !ag || !td ? null : td.kind === "seance" && !td.optional && !td.inProgress && td.name ? { date: today, name: td.name } : ag.next;
-  return addMessage(back, { clientId: c.id, from: "app", at: now, kind: "evenement", text: resumeEventText(coach, next) }, now);
+  // Deux semaines ou plus sans séance : les premières sont allégées (engine/reprise.js), on le dit aux deux.
+  const rep = next && rulesOf(back, c.id).reprise !== "meme" ? repriseOf(daysOf(back, c.id), next.date) : null;
+  const soft = !!rep && !!next && rep.back === next.date;
+  const nx = /** @type {Client} */ (clientOf(back, c.id)).nextProgram;
+  const np = nx && nx.startsOn > today ? arr(back.programs).find(p => p && p.id === nx.programId) : null;
+  const cycle = nx && np ? { name: np.name, startsOn: nx.startsOn } : null;
+  return addMessage(back, { clientId: c.id, from: "app", at: now, kind: "evenement", text: resumeEventText(coach, next, { soft, cycle }) }, now);
 });
 
 /**
@@ -2123,7 +2609,15 @@ export const setClientStatus = cmd((w, a, now) => {
 export const leaveCoach = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
   if (!c || !w.coach || c.status === "termine") return w;
-  const n = setClient(w, c.id, x => ({ ...x, status: /** @type {const} */ ("termine"), endedBy: /** @type {const} */ ("eleve"), endedAt: now }));
+  // Partie pendant une pause : la pause finit là, et reste une période sans suivi (`breaks`, comme `setClientStatus`).
+  const today = todayOf(c, now), off = pauseStart(c, daysOf(w, c.id), today);
+  const n = setClient(w, c.id, x => {
+    const { pausedOn, pausedUntil, ...rest } = x;
+    /** @type {Client} */
+    const y = { ...rest, status: /** @type {const} */ ("termine"), endedBy: /** @type {const} */ ("eleve"), endedAt: now };
+    if (off && off < today) y.breaks = [...breaksOf(x), { from: off, to: today }].slice(-MAX_BREAKS);
+    return y;
+  });
   return addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: `${c.firstName || "L'élève"} a arrêté son suivi.` }, now);
 });
 
@@ -2145,7 +2639,7 @@ export function soloWorldFrom(world, clientId, now) {
     const { templateId, templateVersion, templateItems, templateHead, templateSessions, ...own } = /** @type {any} */ (p);
     program = { ...own, clientId: c.id };
   }
-  const { invite, notes, billing, tags, endedBy, endedAt, provisionalName, coachDays, format, targets, ...rest } = /** @type {any} */ (c);
+  const { invite, notes, billing, tags, endedBy, endedAt, provisionalName, coachDays, format, formats, targets, ...rest } = /** @type {any} */ (c);
   const h = c.health || { answers: {}, date: "", flagged: false, zones: [] };
   /** @type {any} */
   const health = { answers: { ...(h.answers || {}) }, date: h.date || "", flagged: !!h.flagged, zones: arr(h.zones).map(z => ({ ...z })) };
@@ -2157,13 +2651,27 @@ export function soloWorldFrom(world, clientId, now) {
     ...rest, status: "actif", format: "distance", programId: program ? program.id : "", health, consent: { ...consent, grantedAt: now },
     billing: { formula: "mensuel", price: 0, start: today, payments: [] }, notes: [], tags: [],
   };
+  // Les jours en pause, ou depuis la fin du suivi, restent des jours sans suivi, comme à une reprise par le coach
+  // (`setClientStatus`) : rien n'y est manqué, et le programme reprend là où l'élève l'a laissé (l'app le lui a dit).
+  const offFrom = c.status === "en_pause" ? pauseStart(c, daysOf(world, c.id), today)
+    : c.status === "termine" && isNum(c.endedAt) ? dayKeyOf(/** @type {number} */ (c.endedAt), tzOf(c)) : null;
+  delete me.pausedOn;
+  delete me.pausedUntil;
+  if (offFrom && offFrom < today) me.breaks = [...breaksOf(c), { from: offFrom, to: today }].slice(-MAX_BREAKS);
   // Cible chiffrée fixée par le coach : elle reste à l'élève, qui la voit déjà.
   if (targets) me.targets = { ...targets };
+  // Les réglages prudents du coach restent (seuil de douleur plus bas, séance manquée). La montée des charges redevient
+  // automatique : plus personne pour donner un accord ; les hausses qu'il a écartées le restent jusqu'à la prochaine fois
+  // que l'exercice est fait (VE-15).
+  const R = rulesOf(world, c.id), std = normRules(null);
+  const rules = cleanClientRules({ ...(R.painThreshold < std.painThreshold ? { painThreshold: R.painThreshold } : {}), ...(R.missed !== std.missed ? { missed: R.missed } : {}) });
+  if (rules) me.rules = rules; else delete me.rules;
+  const refused = arr(world.decisions).filter(d => d && d.clientId === c.id && d.family === "progression" && (d.status === "refusee" || d.status === "annulee")).map(d => ({ ...d }));
   const mine = world.assistant && Array.isArray(world.assistant[c.id]) ? world.assistant[c.id].filter(t => t && typeof t.id === "string").map(t => ({ ...t })) : [];
   /** @type {World} */
   const out = {
     v: 1, ns: "solo", createdAt: now, coach: null, clients: [me], programs: program ? [program] : [],
-    days: { [c.id]: ownDays(daysOf(world, c.id)) }, messages: [], checkins: [], decisions: [], cards: {}, me: { clientId: c.id },
+    days: { [c.id]: ownDays(daysOf(world, c.id)) }, messages: [], checkins: [], decisions: refused, cards: {}, me: { clientId: c.id },
   };
   if (mine.length) out.assistant = { [c.id]: mine };
   if (world.appVersion) out.appVersion = world.appVersion;
@@ -2186,6 +2694,8 @@ function ownDays(days) {
 }
 
 const GOALS = ["remise_en_forme", "perte_de_poids", "prise_de_muscle", "force", "course", "sante_bien_etre", "performance"];
+/** Nom d'un objectif (« Prise de muscle »). @param {string} type */
+const goalName = type => (GOAL_LIST.find(g => g.id === type) || { label: "Remise en forme" }).label;
 
 /**
  * Fiche de l'élève, par le coach : `{ clientId, patch: { … } }`, ou les mêmes champs directement à côté de `clientId`
@@ -2193,8 +2703,13 @@ const GOALS = ["remise_en_forme", "perte_de_poids", "prise_de_muscle", "force", 
  * heightCm, format, birthYear, sex, `equipment` (matériel : ids de EQUIPMENT, null l'efface), `nutrition` (mode K6 : « aucune » | « habitudes » | « calories » | « macros » ;
  * null : défaut du niveau), `targets` (cible fixée par le coach : `{ kcal 800–8000, protein 0–500 }`, null l'efface),
  * `coachDays` (hybride : jours 1–7 des séances en présentiel, K8 ; null l'efface). Une valeur invalide : même monde.
+ * Ce qui change en route ne réécrit pas le passé (engine/fiche.js) : format, jours avec le coach et niveau valent dès
+ * aujourd'hui, les jours d'avant gardent les leurs ; un nouveau prénom passe dans tout ce que l'app a écrit ; un niveau
+ * changé garde le suivi des repas tel qu'il était. `goal` : `{ type, label?, targetKg? }`, `targetKg: null` retire le poids
+ * visé (absent : gardé si le type ne change pas). `tell: true`, à côté de `patch` : l'élève lit dans le fil ce qui change
+ * pour lui (format, niveau, objectif).
  */
-export const updateClient = cmd((w, a) => {
+export const updateClient = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
   const p = a.patch && typeof a.patch === "object" ? a.patch : a;
   if (!c || !p || typeof p !== "object") return w;
@@ -2207,8 +2722,10 @@ export const updateClient = cmd((w, a) => {
   if (p.level !== undefined) { if (!["essentiel", "complet", "expert"].includes(p.level)) return w; o.level = p.level; }
   if (p.goal !== undefined) {
     if (!p.goal || !GOALS.includes(p.goal.type)) return w;
-    o.goal = { type: p.goal.type, label: clean(p.goal.label, 120) || c.goal.label };
-    if (p.goal.targetKg !== undefined && inRange(p.goal.targetKg, 30, 300)) o.goal.targetKg = p.goal.targetKg;
+    const was = c.goal || /** @type {any} */ ({}), kept = p.goal.type === was.type, kg = p.goal.targetKg;
+    o.goal = { type: p.goal.type, label: clean(p.goal.label, 120) || (kept && was.label) || goalName(p.goal.type) };
+    if (inRange(kg, 30, 300)) o.goal.targetKg = kg;
+    else if (kg === undefined && kept && isNum(was.targetKg)) o.goal.targetKg = was.targetKg;
   }
   if (p.weekly !== undefined) { if (!p.weekly || !intIn(p.weekly.day, 1, 7)) return w; o.weekly = { day: p.weekly.day }; }
   if (p.habits !== undefined) { if (!Array.isArray(p.habits)) return w; o.habits = p.habits.map((/** @type {unknown} */ h) => clean(h, 60)).filter(Boolean).slice(0, 8); }
@@ -2274,7 +2791,39 @@ export const updateClient = cmd((w, a) => {
   const cur = /** @type {any} */ (c);
   const changed = Object.keys(o).some(k => JSON.stringify(cur[k]) !== JSON.stringify(o[k])) || drop.some(k => k in cur);
   if (!changed) return w;
-  return setClient(w, c.id, x => { const n = /** @type {any} */ ({ ...x, ...o }); for (const k of drop) delete n[k]; return n; });
+  // Le suivi des repas ne dépend pas du niveau : celui d'avant reste, même s'il venait du niveau par défaut.
+  if (o.level && o.level !== c.level && p.nutrition === undefined && cur.nutrition === undefined) o.nutrition = nutritionModeOf(c);
+  if (o.format && o.format !== c.format && p.tags === undefined && arr(c.tags).length) o.tags = tagsAfterFormat(c.tags);
+  let n = setClient(w, c.id, x => {
+    const n = /** @type {any} */ ({ ...x, ...o });
+    for (const k of drop) delete n[k];
+    return keepFiche(x, n, todayOf(x, now), awaitingInvite(x, daysOf(w, x.id)));
+  });
+  if (o.firstName && o.firstName !== c.firstName) n = renameTexts(n, c.id, c.firstName, o.firstName);
+  if (o.goal && c.goal && o.goal.type !== c.goal.type) n = dropGoalProposals(n, c.id);
+  // Objectif, suivi des repas ou cible changés : une proposition de calories faite avec les anciens tombe (C09).
+  if (isNum(now) && (p.goal !== undefined || p.nutrition !== undefined || p.targets !== undefined || p.birthYear !== undefined)) n = pruneProposals(n, now, c.id);
+  if (a.tell === true && !awaitingInvite(c, daysOf(w, c.id))) n = tellFiche(n, c, now);
+  return p.rules !== undefined ? applyOpenRaises(n) : n;
+});
+
+/**
+ * Max (une répétition) d'un élève sur un exercice, noté par son coach : `{ clientId, exerciseId, kg }` ; `kg: null`
+ * l'oublie (le max redevient une estimation d'après ses séries). Ses charges en « % du max » le suivent (engine/max.js).
+ */
+export const setMax = cmd((w, a, now) => {
+  const c = clientOf(w, a.clientId);
+  const ex = getExercise(a.exerciseId);
+  if (!c || !ex || ex.load !== "charge") return w;
+  const maxes = { ...(c.maxes && typeof c.maxes === "object" ? c.maxes : {}) };
+  if (a.kg === null) {
+    if (!maxes[ex.id]) return w;
+    delete maxes[ex.id];
+  } else {
+    if (!inRange(a.kg, 1, 1000)) return w;
+    maxes[ex.id] = { kg: snap(a.kg, 0.5), at: now };
+  }
+  return setClient(w, c.id, x => { const n = { ...x, maxes }; if (!Object.keys(maxes).length) delete n.maxes; return n; });
 });
 
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -2335,10 +2884,15 @@ export const addClient = cmd((w, a, now) => {
   return n;
 });
 
+/**
+ * « Séance faite avec moi » : `{ clientId, date?, sessionId?, sets?, rpe?, minutes?, note?, startedAt? }`. `date` : aujourd'hui,
+ * ou un jour passé (30 jours au plus) ; une séance par jour. Sans `sessionId`, celle prévue ce jour-là. Une séance oubliée
+ * compte comme si elle avait été notée le jour même : records et hausses des séances faites depuis suivent (retrait.js).
+ */
 export const logSessionForClient = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
-  const date = c && dateArg(c, now, a.date, 30);
-  const program = c && programFor(w, c.id);
+  const date = c && dateArg(c, now, a.date, AWAY_MAX);
+  const program = c && date ? programOn(w, c.id, date) : null; // un jour d'avant le cycle en cours : le programme d'alors
   if (!c || !date || !program || !arr(program.sessions).length) return w;
   const days = daysOf(w, c.id);
   if (logsOf(days[date]).some(l => countsForAgenda(l) || l.status === "en_cours")) return w;
@@ -2357,6 +2911,9 @@ export const logSessionForClient = cmd((w, a, now) => {
   /** @type {SessionLog} */
   const log = { id, sessionId: session.id, name: session.name, mode: "normale", status: "en_cours", startedAt: start, sets: [], by: "coach", subs: [] };
   if (isDeloadWeek(w.decisions, c.id, date)) log.deload = true;
+  // Reprise après une coupure, même notée par le coach : sans elle, la charge plus légère passerait pour une baisse.
+  const back = rulesOf(w, c.id).reprise !== "meme" ? repriseOf(days, date) : null;
+  if (back) log.reprise = { days: back.days, ...(back.soft ? { soft: true } : {}) };
   if (isNum(a.rpe)) log.rpe = Math.round(a.rpe);
   const note = cleanText(a.note, 1000);
   if (note) log.note = note;
@@ -2369,11 +2926,34 @@ export const logSessionForClient = cmd((w, a, now) => {
     n = m;
   }
   n = setLog(n, c.id, date, id, l => ({ ...l, status: "faite", endedAt: Math.min(now, start + minutes * 60000) }));
-  const b = c.billing;
-  if (b && b.formula === "forfait") n = setClient(n, c.id, x => ({ ...x, billing: { ...x.billing, sessionsUsed: (x.billing.sessionsUsed || 0) + 1 } }));
-  if (b && b.formula === "seance" && b.price > 0) n = addPayment(n, { clientId: c.id, amount: b.price, date, label: `Séance du ${fmtDM(date)}`, id: `pay_${id}` }, now);
-  return addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: w.coach ? `Séance en présentiel notée par ${coachName(w)} : ${session.name}.` : `Séance notée : ${session.name}.`, ref: { type: "seance", id, label: session.name } }, now);
+  n = progressionDecisions(n, c.id, date, id, now); // « Avec mon accord » : ses hausses aussi sont proposées (C10)
+  const past = date !== todayOf(c, now); // séance oubliée : le fil dit de quel jour, ce qui a suivi la prend en compte (C17)
+  if (past) n = settleAfter(w, n, c.id, date, id, now);
+  n = countSession(n, c.id, date, id, now, { force: true }); // argent : une séance, un seul décompte (C01, C04)
+  return addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: w.coach ? `Séance en présentiel${past ? ` du ${fmtLong(date)}` : ""} notée par ${coachName(w)} : ${session.name}.` : `Séance notée : ${session.name}.`, ref: { type: "seance", id, label: session.name } }, now);
 });
+
+/** Le coach ne compte pas une séance (`{ clientId, logId }`) : offerte, elle n'est plus proposée. Déjà fait : même monde. */
+export const offerSession = cmd((w, a) => (typeof a.clientId === "string" && typeof a.logId === "string" ? waiveSession(w, a.clientId, a.logId) : w));
+
+/**
+ * Le coach compte lui-même une séance que l'élève a notée dans son app (arrêtée en route, faite un autre jour que ceux
+ * prévus avec lui…) : `{ clientId, date, logId }`. Une séance de moins au forfait, ou un paiement « en attente » à la
+ * séance. Déjà comptée, ou rien à compter dans cette formule : même monde (`countSession`).
+ */
+export const billSession = cmd((w, a, now) => (typeof a.clientId === "string" && isKey(a.date) && typeof a.logId === "string" ? countSession(w, a.clientId, a.date, a.logId, now, { force: true }) : w));
+
+/**
+ * Séance notée par le coach, retirée (C17) : `{ clientId, date, logId }`. Elle disparaît du journal, du fil, des records, de
+ * la rotation, des hausses de charge ; l'argent est rendu, un paiement déjà encaissé reste (retrait.js). Une séance faite
+ * par l'élève ne se retire pas : même monde.
+ */
+export const removeSession = cmd((w, a, now) => takeBack(w, a, now));
+/**
+ * Séance notée par le coach, corrigée (C17) : `{ clientId, date, logId, sets, rpe? }`, `sets` : la liste entière des séries,
+ * telle qu'elle doit être (`{ itemId, set?, reps?, kg?, sec?, m? }`, voir `correctSession`).
+ */
+export const fixSession = cmd((w, a, now) => correctSession(w, a, now, setFields));
 
 export const setCoachRules = cmd((w, a) => {
   if (!w.coach || !a.rules || typeof a.rules !== "object") return w;
@@ -2381,7 +2961,7 @@ export const setCoachRules = cmd((w, a) => {
   const r = { ...cur, ...a.rules, deload: { ...cur.deload, ...(a.rules.deload || {}) } };
   const next = normRules(r);
   if (JSON.stringify(next) === JSON.stringify(w.coach.rules)) return w;
-  return storeSetCoach(w, { rules: next });
+  return applyOpenRaises(storeSetCoach(w, { rules: next }));
 });
 
 /**
@@ -2431,8 +3011,8 @@ export const setCoach = cmd((w, a) => {
 /* ================= Synchronisation ================= */
 
 /**
- * Met le monde à jour pour `now` : échéances de paiement atteintes (syncBilling, même en pause), décisions logistiques
- * de l'agenda, bilans hebdomadaires dus (et leurs propositions).
+ * Met le monde à jour pour `now` : échéances de paiement atteintes (syncBilling, même en pause), séances oubliées ouvertes
+ * (`closeForgotten`), décisions logistiques de l'agenda, bilans hebdomadaires dus (et leurs propositions).
  * Idempotent : renvoie le même monde s'il n'y a rien à faire.
  * @param {World} world @param {number} now @returns {World}
  */
@@ -2442,12 +3022,14 @@ export function syncWorld(world, now) {
     let w = world;
     for (const c of arr(world.clients)) {
       if (c) w = syncBilling(w, c.id, now);
+      if (c) w = closeForgotten(w, c.id, now); // laissée ouverte plus de sept jours : close à son jour (settle.js)
       if (!c || (c.status && c.status !== "actif")) continue;
       w = startNextProgram(w, c.id, now);
+      if (studentAway(w, clientOf(w, c.id))) continue; // app sur un autre téléphone : rien n'en arrive, ni reçu ni bilan à inventer
       w = syncAgendaDecisions(w, c.id, now);
       w = prepareCheckin(w, c.id, now);
     }
-    return w;
+    return pruneProposals(pruneRaises(w, now), now);
   } catch {
     return world;
   }
@@ -2464,11 +3046,14 @@ export const tick = syncWorld;
 export function resolveCard(world, cardId, actionId, now, payload) {
   if (!world || !isNum(now)) return world;
   try {
-    const card = queue(world, now, { all: true }).find(c => c.id === cardId);
+    const card = queue(world, now, { all: true }).find(c => c.id === cardId) || queue(world, now).find(c => c.id === cardId); // la 2e : paiements regroupés
     if (!card) return world;
     const p = payload && typeof payload === "object" ? payload : {};
-    const done = (/** @type {World} */ w) => setCardState({ ...w, cards: w.cards || {} }, card.id, { done: now });
     const ref = card.ref || {};
+    // Carte de plusieurs paiements : elle n'a pas d'état à elle, le geste s'écrit sur chacun (« Marquer payé » : le plus
+    // ancien, celui qu'il encaisse).
+    const owed = ref.kind === "paiement" && Array.isArray(ref.cardIds) ? /** @type {string[]} */ (ref.cardIds).slice(0, actionId === "paye" ? 1 : undefined) : null;
+    const done = (/** @type {World} */ w) => (owed ? owed.reduce((x, id) => cardDone(x, { cardId: id, how: actionId }, now), w) : putCard(w, card.id, closedState(w.cards && w.cards[card.id], now, actionId, card.follow)));
     /**
      * Message du coach (texte ou vocal) ; brouillon si demandé. `card` : relance ou félicitations proposées par la carte
      * (ne vaut pas réponse à une question de l'élève, comme une réponse de bilan).
@@ -2480,16 +3065,22 @@ export function resolveCard(world, cardId, actionId, now, payload) {
       const args = { clientId: card.clientId, from: "coach", ai: p.ai === true };
       if (typeof p.blobId === "string" && p.blobId) Object.assign(args, { kind: "vocal", blobId: p.blobId, sec: p.sec, text: p.text });
       else Object.assign(args, { kind: "texte", text });
-      if (card.type === "securite") args.ref = { type: "alerte", id: ref.alertId || card.id.slice(0, 80), label: card.title.slice(0, 80) };
+      // L'étiquette se lit aussi côté élève : son prénom, jamais l'initiale que le coach voit (homonymes, names.js).
+      if (card.type === "securite") args.ref = { type: "alerte", id: ref.alertId || card.id.slice(0, 80), label: card.title.replace(shownName(world, card.clientId), (clientOf(world, card.clientId) || { firstName: "" }).firstName).slice(0, 80) };
       if (card.type === "bilan" && ref.checkinId) args.ref = { type: "bilan", id: ref.checkinId, label: "Bilan" };
       if (cardKind) args.card = cardKind;
       return sendMessage(w, args, now);
     };
     switch (actionId) {
       case "ouvrir":
+      case "une_par_une": // la vue déplie les séances du groupe
         return world;
       case "plus_tard":
-        return cardLater(world, { cardId: card.id, until: p.until }, now);
+        return (Array.isArray(ref.cardIds) ? /** @type {string[]} */ (ref.cardIds) : [card.id]).reduce((w, id) => cardLater(w, { cardId: id, until: p.until }, now), world);
+      case "pas_la":
+        // Séances en présentiel qui n'ont pas eu lieu (« Je n'étais pas là ») : jours neutres, rien n'est décompté.
+        return (ref.kind === "absences" ? /** @type {{id:string, clientId:string, date:string}[]} */ (ref.items) : ref.kind === "absence" ? [{ id: card.id, clientId: card.clientId, date: ref.date }] : [])
+          .reduce((w, x) => notHeld(w, x, now), world);
       case "repondre": {
         const w = say(world, false);
         if (w === world) return world;
@@ -2497,6 +3088,8 @@ export function resolveCard(world, cardId, actionId, now, payload) {
       }
       case "relancer":
       case "feliciter": {
+        // Rappel d'argent pendant qu'un signe grave attend le coach : la carte ne le propose pas, il ne part pas non plus (RC-07).
+        if (card.type === "activite" && !card.actions.some(x => x.id === actionId)) return world;
         const w = say(world, true, actionId === "relancer" ? "relance" : "felicitations");
         return w === world ? world : done(w);
       }
@@ -2504,6 +3097,8 @@ export function resolveCard(world, cardId, actionId, now, payload) {
         let w = world;
         if (card.type === "securite" && ref.kind === "sante") w = ackHealth(w, { clientId: card.clientId }, now);
         if (card.type === "question") w = markSeen(w, { clientId: card.clientId, by: "coach" }, now);
+        // Absence déjà payée : « Vu », l'argent la règle, il ne vaut plus pour la séance suivante (RC-10).
+        if (ref.kind === "absence" && typeof ref.date === "string") w = settleAbsence(w, card.clientId, ref.date, now);
         return done(w);
       }
       case "approuver":
@@ -2522,7 +3117,7 @@ export function resolveCard(world, cardId, actionId, now, payload) {
         if (weeks === prog.weeks) return world;
         let w = upsertProgram(world, { ...prog, weeks, version: (prog.version || 1) + 1, updatedAt: now });
         const c = clientOf(w, card.clientId);
-        const pp = c ? progressOf(c, programFor(w, card.clientId), todayOf(c, now)) : null;
+        const pp = c ? progressOf(c, programFor(w, card.clientId), todayOf(c, now), daysOf(w, c.id)) : null;
         const coach = coachName(world);
         const end = pp ? ` : fin le ${fmtDM(pp.endsOn)}` : "";
         w = addMessage(w, { clientId: card.clientId, from: "app", at: now, kind: "evenement", text: endDot(coach ? `${prog.name} prolongé de 4 semaines par ${coach}${end}` : `${prog.name} prolongé de 4 semaines${end}`) }, now);
@@ -2533,17 +3128,11 @@ export function resolveCard(world, cardId, actionId, now, payload) {
         // La vue ouvre l'écran voulu (nouveau cycle à assigner, « Séance faite avec moi ») : rien ne change ici.
         return world;
       case "decompter": {
-        // Absence en présentiel (K8) : séance décomptée du forfait, ou facturée à la séance.
+        // Absence en présentiel (K8) : séance décomptée du forfait, ou facturée à la séance ; une date, une fois (C01).
         if (ref.kind !== "absence" || typeof ref.date !== "string") return world;
         const st = world.cards && world.cards[card.id];
-        if (st && isNum(st.done)) return world; // déjà décomptée : jamais deux fois
-        const c = clientOf(world, card.clientId);
-        const b = c && c.billing;
-        if (!c || !b) return world;
-        let w = world;
-        // Forfait : le jour de l'absence est gardé (`absences`), pour dire « 9 séances décomptées sur 10 (dont 1 absence) ».
-        if (b.formula === "forfait") w = setClient(world, c.id, x => ({ ...x, billing: { ...x.billing, sessionsUsed: Math.min(500, (x.billing.sessionsUsed || 0) + 1), absences: [...arr(x.billing.absences).filter(isKey), ref.date].slice(-500) } }));
-        else if (b.formula === "seance" && b.price > 0) w = addPayment(world, { clientId: c.id, amount: b.price, date: ref.date, label: `Séance du ${fmtDM(ref.date)} (absence)`, id: `pay_abs_${c.id}_${ref.date}` }, now);
+        if (st && isNum(st.done)) return world;
+        const w = chargeAbsence(world, card.clientId, ref.date, now);
         return w === world ? world : done(w);
       }
       case "reprendre": {
@@ -2590,19 +3179,30 @@ export function resolveCard(world, cardId, actionId, now, payload) {
   }
 }
 
+/**
+ * La séance en présentiel de ce jour-là n'a pas eu lieu (`day.cancelled`, presence.js). Même monde si elle est déjà
+ * tranchée (décomptée, vue) ou si une séance y est notée.
+ * @param {World} w @param {{ id:string, clientId:string, date:string }} x @param {number} now
+ */
+function notHeld(w, x, now) {
+  const st = w.cards && w.cards[x.id];
+  if ((st && isNum(st.done)) || hasCounted(daysOf(w, x.clientId)[x.date])) return w;
+  return putCard(setDay(releaseAbsence(w, x.clientId, x.date), x.clientId, x.date, d => ({ ...d, cancelled: { by: "coach", at: now } })), x.id, { done: now });
+}
+
 /* ================= Dispatcher (actions de l'IA) ================= */
 
 /** Toutes les commandes `(world, args, now) → World`, par nom. */
 export const COMMANDS = Object.freeze({
-  saveReadiness, setSick, answerRecovery, startSession, logSet, logSets, updateSet, removeSet, substituteItem, reportPain, finishSession,
+  saveReadiness, setSick, answerRecovery, answerAlert, startSession, logSet, logSets, updateSet, removeSet, substituteItem, reportPain, finishSession,
   abandonSession, logWeight, logMeal, removeMeal, setHabit, logCycle, setCycleSettings, sendMessage, react, unreact, markSeen,
-  submitCheckin, validateCheckin, setConsent, coachViewed, answerHealth, ackHealth, clearHealth, talkHealth, addZone, removeZone, acceptInvite, clearCycleDays,
+  submitCheckin, validateCheckin, archiveCheckins, setConsent, coachViewed, answerHealth, ackHealth, clearHealth, talkHealth, addZone, removeZone, acceptInvite, clearCycleDays,
   logFreeSet, removeFreeSet,
   approveDecision, refuseDecision, undoDecision, cardDone, cardLater, assignProgram, propagateTemplate, updateProgram,
   markPaid, addPayment, setBilling, renewForfait, addNote, removeNote, setClientStatus, updateClient, addClient, logSessionForClient,
-  editPayment, removePayment, editNote, cardBack,
+  editPayment, removePayment, takePayment, billOver, billSession, offerSession, editNote, cardBack,
   setCoachRules, setCoach, reportAlert, withdrawAlert, leaveCoach, broadcast, cancelNextProgram, startNextProgramNow,
-  moveSession, unmoveSession,
+  moveSession, unmoveSession, setMax, removeSession, fixSession,
 });
 
 /**

@@ -4,9 +4,10 @@
 import { fmtSec, fmtDist, sessionMinutes } from "../../domain/program.js";
 import { isPerHand, getExercise, alternativesFor, isFeasible, EQUIPMENT, onKnees } from "../../domain/exercises.js";
 import { easierFor } from "../../domain/beginner.js";
-import { num } from "../../lib/format.js";
+import { noHarder } from "../../domain/effort.js";
+import { cap, num } from "../../lib/format.js";
 import { fmtDuration } from "../../lib/dates.js";
-import { isRecordSet, doneOf, blockLabel, canFinishSession, zoneLe, EFFORT_WORDS, effortWord, replacementItem } from "../../engine/index.js";
+import { isRecordSet, doneOf, blockLabel, canFinishSession, zonesTon, lightSpares, zoneLe, painListOf, EFFORT_WORDS, effortWord, replacementItem } from "../../engine/index.js";
 import * as E from "../../engine/index.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
@@ -72,6 +73,7 @@ export const SPORT_WORDS = Object.freeze([
   { word: "Banc", text: "Un banc de salle de sport, plat et solide, pour t'allonger ou t'appuyer." },
   { word: "Machine", text: "Un appareil de salle de sport qui guide le mouvement : tu t'assois, tu règles le siège à ta taille, et tu choisis le poids avec une broche glissée dans une pile de plaques." },
   { word: "Poulie", text: "Une machine avec un câble et une poignée, reliés à une pile de poids : tu choisis le poids avec la broche, puis tu tires la poignée." },
+  { word: "Séance de reprise", text: "Une séance un peu plus légère après deux semaines ou plus sans séance : moins de poids, une série de moins. Ça remonte ensuite, de séance en séance." },
   { word: "Séance prudente", text: "Une séance plus douce quand quelque chose fait mal : pas de poids en plus, et les exercices qui sollicitent la zone sont remplacés. Une séance complète perd aussi une série par exercice." },
 ]);
 
@@ -87,8 +89,20 @@ export function kgPicks(ex) {
   return null;
 }
 
-/** « le genou » → « ton genou », « la hanche » → « ta hanche », « l'épaule » → « ton épaule ». @param {string} z */
-const yours = z => z.replace(/^les /, "tes ").replace(/^le /, "ton ").replace(/^la /, "ta ").replace(/^l'/, "ton ");
+/**
+ * Ce que contient une séance légère, sans ce qui sollicite une zone douloureuse (VE-05, moteur : `plan.light`) : « Marche
+ * et mobilité », « Vélo et mobilité » (une cheville qui fait mal), « Mobilité ». @param {TodayPlan} plan
+ */
+export const lightWords = plan => cap((plan.light || "marche, mobilité").replace(", ", " et "));
+
+/** « genou », « bas du dos », « arrière de la cuisse » : la zone sans son article. @param {string} zone */
+export const zoneWord = zone => zoneLe(zone).replace(/^(?:les? |la |l')/, "");
+
+/** « ton genou », « ton genou et ton épaule » : ce que la séance ménage aujourd'hui, douleurs du jour et sans nouvelles. @param {TodayPlan} plan */
+export const sparedWords = plan => zonesTon((plan.pains || painListOf(plan.readiness)).filter(p => p.zone !== "tete"));
+
+/** Ce qu'une séance légère épargne vraiment aujourd'hui (RE-10, moteur : `lightSpares`). @param {TodayPlan} plan */
+export const lightSpared = plan => lightSpares(plan.pains || painListOf(plan.readiness));
 
 /**
  * Séance adaptée, en clair dans la séance (EQ-04) : « Séance prudente aujourd'hui, pour ménager ton genou »,
@@ -96,10 +110,8 @@ const yours = z => z.replace(/^les /, "tes ").replace(/^le /, "ton ").replace(/^
  * @param {TodayPlan} plan
  */
 export function modeWords(plan) {
-  if (plan.mode === "prudente") {
-    const p = plan.readiness && plan.readiness.pain;
-    return `Séance prudente aujourd'hui${p && p.score > 0 && p.zone ? `, pour ménager ${yours(zoneLe(p.zone))}` : ""}`;
-  }
+  if (plan.modeBy === "reprise") return "Séance de reprise : un peu plus légère que d'habitude";
+  if (plan.mode === "prudente") return `Séance prudente aujourd'hui${sparedWords(plan) ? `, pour ménager ${sparedWords(plan)}` : ""}`;
   return plan.mode === "legere" ? "Séance légère aujourd'hui" : "";
 }
 
@@ -111,8 +123,8 @@ export function modeWords(plan) {
  */
 export function endModeLine(plan) {
   if (plan.mode !== "prudente" && plan.mode !== "legere") return "";
-  const p = plan.readiness && plan.readiness.pain;
-  if (plan.mode === "prudente" && p && p.score > 0 && p.zone) return `Tu as écouté ${yours(zoneLe(p.zone))} : bravo.`;
+  if (plan.modeBy === "reprise") return "Séance de reprise faite : c'est reparti, bravo.";
+  if (plan.mode === "prudente" && sparedWords(plan)) return `Tu as écouté ${sparedWords(plan)} : bravo.`;
   return `Séance ${plan.mode === "prudente" ? "prudente" : "légère"} : bravo d'avoir écouté ton corps.`;
 }
 
@@ -190,13 +202,14 @@ export function focusOf(session, plan) {
 
 /**
  * Ce qu'une séance du programme travaille et sa durée, pour les endroits où seul son nom apparaît (ED-26, Essentiel :
- * « Séance B » ne dit rien) : « Corps entier · 40 min ». Vide si on ne sait ni l'un ni l'autre.
- * @param {Session|null|undefined} session @returns {string}
+ * « Séance B » ne dit rien) : « Corps entier · 40 min ». Vide si on ne sait ni l'un ni l'autre. `minutes` : la durée prévue
+ * ce jour-là (séance prudente, semaine allégée), la même qu'Aujourd'hui.
+ * @param {Session|null|undefined} session @param {number} [minutes] @returns {string}
  */
-export function sessionAbout(session) {
+export function sessionAbout(session, minutes) {
   if (!session || !Array.isArray(session.blocks)) return "";
   const items = session.blocks.flatMap(b => (b && Array.isArray(b.items) ? b.items.filter(Boolean).map(it => ({ blockType: b.type, exerciseId: it.exerciseId, name: it.name || "" })) : []));
-  const mins = sessionMinutes(session);
+  const mins = minutes || sessionMinutes(session);
   return [focusOf(session, { items }), mins > 0 ? fmtDuration(mins) : ""].filter(Boolean).join(" · ");
 }
 
@@ -566,7 +579,8 @@ export function buildSteps(plan) {
     else if (b.type === "intervalles" && items.length === 1) steps.push({ key: `b:${b.id}`, kind: "intervalles", block: b, items });
     else if (b.type === "intervalles" || b.type === "emom") steps.push({ key: `b:${b.id}`, kind: "groupe", block: b, items });
     else if (b.type === "mobilite") steps.push({ key: `b:${b.id}`, kind: "mobilite", block: b, items });
-    else for (const it of items) steps.push({ key: `i:${it.itemId}`, kind: "series", block: b, items: [it] });
+    // Superset réduit à un exercice en pleine séance (douleur) : la même étape, l'écran ne saute pas ailleurs.
+    else for (const it of items) steps.push({ key: b.alone ? `b:${b.id}` : `i:${it.itemId}`, kind: "series", block: b, items: [it] });
   }
   return steps;
 }
@@ -601,7 +615,7 @@ export function planRowSub(step, state) {
   const before = it0 && it0.sub && isNum(it0.before) && it0.before > 0 && c.planned ? Math.min(it0.before, it0.sets.length) : 0;
   if (before) {
     const left = Math.max(0, c.planned - before), mine = Math.max(0, Math.min(it0.done, it0.sets.length) - before);
-    const after = `après ${before} ${before > 1 ? "séries" : "série"} de ${it0.sub.fromName}`;
+    const after = `après ${before} ${before > 1 ? "séries" : "série"} ${E.deEx(it0.sub.fromName)}`;
     return left ? `${doneOf(mine, left, "série")} · ${after}` : after;
   }
   return c.planned ? doneOf(c.done, c.planned, "série") : `${c.logged} ${c.logged > 1 ? "séries notées" : "série notée"}`;
@@ -986,11 +1000,13 @@ export function replaceChoices(item, me, plan, why) {
   const avoid = avoidZones(me, plan);
   const kit = Array.isArray(me.equipment) ? me.equipment.filter(q => typeof q === "string") : null;
   const okBase = (/** @type {Exercise} */ e) => e.id !== cur && e.id !== orig && !e.zones.some(z => avoid.includes(z));
+  // Une zone à épargner : jamais une idée plus dure, ni avec plus de chocs, que l'exercice à remplacer (VE-02).
+  const calm = (/** @type {Exercise} */ e) => !avoid.length || !getExercise(orig || cur) || noHarder(e.id, orig || cur);
   const fits = (/** @type {Exercise} */ e) => !kit || isFeasible(e.id, kit);
-  const planned = /** @type {Exercise[]} */ ((Array.isArray(item.alternatives) ? item.alternatives : []).map(getExercise).filter(e => e && okBase(e)));
+  const planned = /** @type {Exercise[]} */ ((Array.isArray(item.alternatives) ? item.alternatives : []).map(getExercise).filter(e => e && okBase(e) && calm(e)));
   const coachAlts = planned.filter(fits);
   // Avec un matériel, toute la liste du même mouvement ou de la même région : le filtre peut en écarter beaucoup.
-  const pool = alternativesFor(orig || cur, avoid, kit ? Infinity : 14).filter(e => okBase(e) && !planned.some(c => c.id === e.id));
+  const pool = alternativesFor(orig || cur, avoid, kit ? Infinity : 14).filter(e => okBase(e) && calm(e) && !planned.some(c => c.id === e.id));
   let others = pool.filter(fits);
   // Pas le matériel : ce qui en demande le moins d'abord (le tapis et la chaise sont toujours là), dans l'ordre sinon.
   if (why === "materiel") others = others.map((e, i) => ({ e, i, g: gearNeeded(e) })).sort((a, b) => a.g - b.g || a.i - b.i).map(x => x.e);
@@ -1009,12 +1025,11 @@ export function replaceChoices(item, me, plan, why) {
 }
 
 /**
- * Zones à épargner aujourd'hui : celles du profil santé (zones à ménager) et la douleur du jour.
- * @param {Client} me @param {TodayPlan} plan @returns {string[]}
+ * Zones à épargner aujourd'hui : celles du profil santé (zones à ménager), toutes les douleurs du jour (VE-04), et les
+ * douleurs fortes d'un jour d'avant sans nouvelles (VE-01). @param {Client} me @param {TodayPlan} plan @returns {string[]}
  */
 export function avoidZones(me, plan) {
-  const r = plan ? plan.readiness : null;
-  const pain = r && r.pain && r.pain.score > 0 ? [r.pain.zone] : [];
+  const pain = [...painListOf(plan ? plan.readiness : null), ...((plan && plan.ask) || [])].map(p => p.zone).filter(z => z !== "tete");
   const health = (me && me.health && Array.isArray(me.health.zones) ? me.health.zones : []).map(z => z && z.zone).filter(Boolean);
   return [...new Set([...health, ...pain])];
 }
@@ -1103,4 +1118,13 @@ export function finishGate(w, clientId, now, logId) {
   const can = canFinishSession(w, clientId, now, logId);
   if (can.ok) return { kind: "ok", title: "", text: "" };
   return { kind: "reason" in can && can.reason === "empty" ? "empty" : "none", ...splitWhy(can.why) };
+}
+
+/**
+ * Ce qu'il reste à dire de la forme du jour : `what` (« énergie, douleur ») et `touches` (« deux touches »). Une nuit dictée, une
+ * douleur déjà dite ne se redemandent pas. @param {import("../../lib/types.js").Readiness|null|undefined} r
+ */
+export function formLeft(r) {
+  const what = [r && r.sleep ? "" : "sommeil", r && r.energy ? "" : "énergie", E.painAnswered(r) ? "" : "douleur"].filter(Boolean);
+  return { what: what.join(", "), touches: ["", "une touche", "deux touches", "trois touches"][what.length] };
 }

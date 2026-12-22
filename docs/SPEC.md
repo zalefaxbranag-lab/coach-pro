@@ -228,7 +228,9 @@ Cartes triées : 1 Sécurité, 2 Question/message sans réponse, 3 Bilan à vali
 6 Bravo (record, régularité), 7 Activité (forfait, paiement). Chaque carte : avatar, titre, **pourquoi**, ancienneté,
 1 à 3 actions en un geste (répondre texte/vocal avec brouillon IA, remplacer l'exercice, marquer « vu », approuver/
 refuser, relancer avec message proposé, féliciter, marquer payé). « Plus tard » → demain. En-tête : « Bonjour Léa ·
-4 sujets » + carte « Ce que l'app a géré pour toi cette semaine ». En bas : « Tout roule (12) » replié. File vide :
+4 sujets » + carte « Ce que l'app a géré pour toi cette semaine ». En bas, repliés : « Déjà vus aujourd'hui » (chaque
+carte se remet dans la file), « À suivre » (sujets déjà vus ou relancés dont la cause dure, avec le jour où leur carte
+revient) et « Tout roule (12) » (jamais un élève à relancer, un paiement en retard ni une alerte de santé). File vide :
 « Tout est traité. 17 élèves suivent leur plan. »
 
 ### 6.2 Élèves et fiche élève
@@ -318,7 +320,7 @@ locale des signaux graves → écran d'arrêt, pas d'appel.
   `--ok`, `--info`, rayons 12/16/22, espacements 4/8/12/16/20/24/32).
 - Couleur d'accent par défaut `#6D5BFF` ; statuts réservés (rouge, ambre, vert) toujours avec icône + mot.
 - Composants (`src/ui/components.js`) : Button, IconButton, Card, Row, Avatar, Badge, Pill, Segmented, Toggle,
-  Field, Stepper, Ring, ProgressBar, Stat, Empty, Sheet (feuille du bas), Toast avec Annuler, Tabs, Skeleton.
+  Field, Stepper, ProgressBar, Stat, Empty, Sheet (feuille du bas), Toast avec Annuler, Tabs, Skeleton.
 - Graphiques SVG (`src/ui/charts.js`) : sparkline, barres d'assiduité, courbe de poids (moyenne 7 j + points),
   une seule échelle, survol/tap avec infobulle, tableau accessible.
 - Mouvement discret (≤ 200 ms), `prefers-reduced-motion` respecté, retours haptiques si disponibles.

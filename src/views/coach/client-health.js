@@ -8,14 +8,16 @@
 import { html, useMemo } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
-import { fmtShort, fmtLong, dayKey, addDays } from "../../lib/dates.js";
-import { ackHealth, clearHealth, daysOf, todayOf, tzOf, painOf, rulesOf, clearanceWait, physicalAlertsOf, alertWhat, stoppedToday } from "../../engine/index.js";
+import { fmtShort, fmtLong, fmtDM, dayKey, addDays } from "../../lib/dates.js";
+import { cap } from "../../lib/format.js";
+import { ackHealth, clearHealth, daysOf, coachPainDays, todayOf, tzOf, painListOf, painsNow, rulesOf, clearanceWait, physicalAlertsOf, alertWhat, stoppedToday, deNom, studentAway } from "../../engine/index.js";
 import { HEALTH_QUESTIONS, HEALTH_SHORT, clearanceIds, jointWhere, talkPending, JOINT_ID } from "../../domain/health.js";
 import { zoneLabel } from "../../domain/zones.js";
 import { Button, Notice, Check, Status } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useConfirm, useToast } from "../../ui/screen.js";
 import { NotShared } from "./client-today.js";
+import { willRead } from "./away.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -34,17 +36,18 @@ export function HealthSection({ w, client, now }) {
   const yes = HEALTH_QUESTIONS.filter(q => h.answers && h.answers[q.id] === true);
   const threshold = rulesOf(w, client.id).painThreshold;
   const shared = consent.forme !== false;
-  // Forme non partagée : seules les douleurs à partir du seuil, transmises pour sa sécurité (carte Sécurité).
-  const pains = useMemo(() => {
-    const days = daysOf(w, client.id);
+  // Ce que le coach voit (`coachPainDays`) : forme partagée, tout ; sinon, ou pour une période restée privée, seulement les
+  // douleurs à partir du seuil ou fortes, transmises pour sa sécurité (carte Sécurité).
+  const { pains, ongoing } = useMemo(() => {
+    const days = coachPainDays(client, daysOf(w, client.id), threshold);
     const out = [];
     for (let i = 0; i < 21; i++) {
       const key = addDays(today, -i);
-      const p = painOf(days[key] && days[key].readiness);
-      if (p && p.score > 0 && (shared || p.score >= threshold)) out.push({ date: key, zone: p.zone, score: p.score });
+      for (const p of painListOf(days[key] && days[key].readiness)) out.push({ date: key, zone: p.zone, score: p.score });
     }
-    return out.slice(0, 8);
-  }, [w, client.id, today, shared, threshold]);
+    // En cours, avec leur vraie durée : le même nombre de jours que la carte de la file et que chez l'élève (C07).
+    return { pains: out.slice(0, 8), ongoing: painsNow(days, today).filter(e => e.days > 1) };
+  }, [w, client, today, threshold]);
   const ack = () => {
     const t = Date.now();
     const token = store.update(`Réponses santé vues avec ${first}`, x => ackHealth(x, { clientId: client.id }, t));
@@ -81,8 +84,8 @@ export function HealthSection({ w, client, now }) {
   ].filter(Boolean).join(" ") : "";
   const clear = async () => {
     const soon = stoppedToday(store.get(), client, Date.now()) ? " dès demain" : "";
-    const ok = await confirm({ title: `Feu vert médical de ${first} reçu\u00a0?`,
-      text: `Ses séances redeviennent normales${soon} et ${first} le voit dans son fil.`, confirmLabel: "Feu vert reçu", cancelLabel: "Pas encore" });
+    const ok = await confirm({ title: `Feu vert médical ${deNom(first)} reçu\u00a0?`,
+      text: `Ses séances redeviennent normales${soon}. ${willRead(w, client, `${cap(first)} le voit dans son fil.`, first)}`, confirmLabel: "Feu vert reçu", cancelLabel: "Pas encore" });
     if (!ok) return;
     const t = Date.now();
     const token = store.update(`Feu vert médical de ${first}`, x => clearHealth(x, { clientId: client.id, by: "coach" }, t));
@@ -99,6 +102,9 @@ export function HealthSection({ w, client, now }) {
   const talk = talkPending(h);
   const talked = !talk.length && h.talked && typeof h.talked.at === "number" ? h.talked : null;
   const zones = Array.isArray(h.zones) ? h.zones : [];
+  // App sur un autre téléphone (RC-06) : ses réponses, ses zones et ses douleurs n'arrivent pas ici. Rien ne se dit absent, ce
+  // qui manque est dit une fois, avec quoi faire.
+  const away = studentAway(w, client);
   return html`<div class="stack" style="--gap:16px">
     <div class="card pad flat stack" style="--gap:10px">
       <div class="between"><span class="strong">Questionnaire santé</span>
@@ -110,7 +116,11 @@ export function HealthSection({ w, client, now }) {
       ${cleared && clearanceIds(h).length === 0 && html`<${Notice} tone="ok" icon="badge-check" title=${clearedTitle}>
           ${sign} Ses séances sont redevenues normales.
         <//>`}
-      ${!h.date ? html`<p class="small muted">${first} n'a pas encore rempli le questionnaire.</p>`
+      ${!h.date ? away
+          ? html`<${Notice} icon="smartphone" title="Sur son téléphone, pas ici">
+              ${cap(first)} répond au questionnaire en arrivant dans l'app. Ses réponses, ses zones à ménager et ses douleurs restent sur son téléphone : en démo, rien n'en arrive ici. Demande-les à ${first}.
+            <//>`
+          : html`<p class="small muted">${first} n'a pas encore rempli le questionnaire.</p>`
         : h.flagged ? html`
           ${wait ? null
             : cleared
@@ -131,7 +141,7 @@ export function HealthSection({ w, client, now }) {
         : html`<${Status} tone="ok" icon="circle-check" label=${wait || cleared ? "Questionnaire : « non » à toutes les questions" : "Aucun signal : « non » à toutes les questions"} />`}
     </div>
 
-    <div class="stack" style="--gap:8px">
+    ${(zones.length > 0 || !away) && html`<div class="stack" style="--gap:8px">
       <h3 class="ca-h4">Zones à ménager</h3>
       ${zones.length ? html`<ul class="list plain">
         ${zones.map(z => html`<li key=${z.zone} class="row">
@@ -140,18 +150,30 @@ export function HealthSection({ w, client, now }) {
             <span class="subline wrap-any">Depuis le ${fmtShort(z.since)}${z.note ? ` · ${z.note}` : ""}</span></span>
         </li>`)}
       </ul>` : html`<p class="small muted">Aucune zone à ménager.</p>`}
-    </div>
+    </div>`}
 
-    <div class="stack" style="--gap:8px">
+    ${ongoing.length > 0 && html`<div class="stack" style="--gap:8px">
+      <h3 class="ca-h4">${ongoing.length > 1 ? "Douleurs" : "Douleur"} en cours</h3>
+      <ul class="list plain">
+        ${ongoing.map(e => html`<li key=${e.zone} class="row">
+          <span class=${`tile ${e.score >= threshold ? "danger" : "warn"}`} aria-hidden="true"><${Icon} name="activity" /></span>
+          <span class="grow stack" style="--gap:2px"><span class="title clamp1">${zoneLabel(e.zone)}</span>
+            <span class="subline">${`Depuis ${e.days} jours (${fmtDM(e.since)}), jusqu'à ${e.max}/10`}</span></span>
+          <span class="ca-score tnum">${e.score}/10</span>
+        </li>`)}
+      </ul>
+    </div>`}
+
+    ${(pains.length > 0 || !away) && html`<div class="stack" style="--gap:8px">
       <h3 class="ca-h4">Douleurs des 3 dernières semaines</h3>
       ${!shared && html`<${NotShared} text=${`${first} ne partage pas sa forme du jour : tu ne reçois que ses douleurs à partir ${threshold !== rulesOf(w).painThreshold ? `du seuil fixé pour ${first}` : "de ton seuil"} (${threshold}/10), pour sa sécurité.`} />`}
       ${pains.length ? html`<ul class="list plain">
-          ${pains.map(p => html`<li key=${p.date} class="row">
+          ${pains.map(p => html`<li key=${`${p.date}-${p.zone}`} class="row">
             <span class=${`tile ${p.score >= threshold ? "danger" : "warn"}`} aria-hidden="true"><${Icon} name="activity" /></span>
             <span class="grow stack" style="--gap:2px"><span class="title clamp1">${zoneLabel(p.zone)}</span><span class="subline">${fmtShort(p.date)}</span></span>
             <span class="ca-score tnum">${p.score}/10</span>
           </li>`)}
         </ul>` : shared ? html`<p class="small muted">Aucune douleur signalée.</p>` : null}
-    </div>
+    </div>`}
   </div>`;
 }

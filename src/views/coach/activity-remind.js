@@ -2,7 +2,8 @@
 /* Feuille « Relancer » (paiement en retard) et « Proposer le renouvellement » (forfait presque fini) : un message poli,
    prérempli par un modèle (jamais par l'IA : rien d'argent ne part vers l'IA), modifiable, envoyé dans le fil de
    discussion de l'élève, ou par WhatsApp / SMS s'il n'ouvre plus l'app. La carte « À traiter » qui correspond est
-   marquée faite, pour ne pas relancer deux fois. */
+   marquée faite, pour ne pas relancer deux fois. Un signe grave que le coach n'a pas encore vu : aucun rappel ne part d'ici, comme
+   dans la file (`careFirst`, RC-07). */
 import { html, useSeeded } from "../../lib/html.js";
 import { store, useWorld, logError } from "../../lib/store.js";
 import * as E from "../../engine/index.js";
@@ -10,10 +11,12 @@ import { eur, plural, cleanText } from "../../lib/format.js";
 import { fmtDM } from "../../lib/dates.js";
 import { haptic } from "../../lib/haptics.js";
 import { Sheet } from "../../ui/sheet.js";
-import { Button, Badge, TextArea, Avatar } from "../../ui/components.js";
+import { Button, Badge, TextArea, Avatar, Notice } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { nb, daysLate, forfaitOf } from "./activity-data.js";
+import { endDot } from "./queue-logic.js";
+import { keptHere, willRead } from "./away.js";
 import { outsideLinks } from "../shared/outside-links.js";
 
 /** « 8 déc. », « 1er déc. » @param {string} key */
@@ -23,7 +26,11 @@ const dm = key => fmtDM(key).replace(/^1 /, "1er ");
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../lib/types.js").Payment} Payment */
 /** @typedef {import("./activity-data.js").ForfaitInfo} ForfaitInfo */
-/** @typedef {{ kind: 'paiement', client: Client, payment: Payment, daysLate: number } | { kind: 'forfait', client: Client, forfait: ForfaitInfo }} RemindTarget */
+/**
+ * `many` : la carte de la file porte plusieurs paiements de cet élève, un seul rappel pour leur total (`payment` : le plus ancien).
+ * @typedef {{ kind: 'paiement', client: Client, payment: Payment, daysLate: number, many?: { cardId: string, n: number, amount: number } }
+ *   | { kind: 'forfait', client: Client, forfait: ForfaitInfo }} RemindTarget
+ */
 
 /**
  * Carte de la file qui parle de la même chose (masquée ou non), ou null.
@@ -31,8 +38,8 @@ const dm = key => fmtDM(key).replace(/^1 /, "1er ");
  */
 export function cardFor(w, t, now) {
   try {
-    return E.queue(w, now, { all: true }).find(c => c.type === "activite" && c.clientId === t.client.id && c.ref
-      && (t.kind === "paiement" ? c.ref.kind === "paiement" && c.ref.paymentId === t.payment.id : c.ref.kind === "forfait")) || null;
+    return E.queue(w, now, { all: !(t.kind === "paiement" && t.many) }).find(c => c.type === "activite" && c.clientId === t.client.id && c.ref
+      && (t.kind === "forfait" ? c.ref.kind === "forfait" : t.many ? c.id === t.many.cardId : c.ref.kind === "paiement" && !c.ref.cardIds && c.ref.paymentId === t.payment.id)) || null;
   } catch { return null; }
 }
 
@@ -47,7 +54,8 @@ export function targetOfCard(w, card, now) {
   const today = E.todayOf(c, now);
   if (card.ref.kind === "paiement") {
     const p = (c.billing && Array.isArray(c.billing.payments) ? c.billing.payments : []).find(x => x && x.id === card.ref.paymentId);
-    return p && p.status !== "paye" ? { kind: "paiement", client: c, payment: p, daysLate: daysLate(p, today) } : null;
+    const many = Array.isArray(card.ref.cardIds) ? { many: { cardId: card.id, n: card.ref.cardIds.length, amount: card.ref.amount } } : {};
+    return p && p.status !== "paye" ? { kind: "paiement", client: c, payment: p, daysLate: daysLate(p, today), ...many } : null;
   }
   if (card.ref.kind === "forfait") {
     const f = forfaitOf(w, c, today, now);
@@ -66,7 +74,7 @@ export function remindersSent(w, now) {
   const out = {};
   try {
     for (const c of E.queue(w, now, { all: true })) {
-      const s = c.type === "activite" && c.ref && c.ref.kind === "paiement" && w.cards ? w.cards[c.id] : null;
+      const s = c.type === "activite" && c.ref && c.ref.kind === "paiement" && !c.ref.cardIds && w.cards ? w.cards[c.id] : null;
       if (s && typeof s.done === "number" && Number.isFinite(s.done)) out[c.ref.paymentId] = s.done;
     }
   } catch (e) { logError("activite", e); }
@@ -82,7 +90,7 @@ export function draftOf(w, t, now) {
   if (t.kind === "paiement") {
     const p = t.payment;
     const card = cardFor(w, t, now);
-    const text = E.draftFor(w, card || { id: `c-act-pay-${p.id}`, type: "activite", clientId: t.client.id, ref: { kind: "paiement", paymentId: p.id, amount: p.amount, date: p.date } }, now);
+    const text = E.draftFor(w, card || { id: `c-act-pay-${p.id}`, type: "activite", clientId: t.client.id, ref: { kind: "paiement", paymentId: p.id, amount: p.amount, date: p.date, ...(p.restOf ? { rest: true } : {}) } }, now);
     return text || `Bonjour ${first}, petit rappel : le paiement de ${eur(p.amount)} du ${dm(p.date)} est toujours en attente. Dis-moi si tu as besoin d'un autre moyen de paiement.`;
   }
   // Forfait : le brouillon du moteur dit aussi la fin, et les séances décomptées au-delà (« 12 séances de plus ont été
@@ -100,10 +108,12 @@ export function draftOf(w, t, now) {
 }
 
 /**
- * Envoie le message (commande pure, rejouable) : via la carte de la file si elle existe, sinon message simple.
+ * Envoie le message (commande pure, rejouable) : via la carte de la file si elle existe, sinon message simple. Un signe grave
+ * attend le coach : rien ne part, même monde.
  * @param {World} w @param {RemindTarget} t @param {string} text @param {number} now @returns {World}
  */
 export function sendRemind(w, t, text, now) {
+  if (E.alertUnseen(w, t.client, now)) return w;
   const card = cardFor(w, t, now);
   if (card) {
     const n = E.resolveCard(w, card.id, "relancer", now, { text });
@@ -119,7 +129,9 @@ export function sendRemind(w, t, text, now) {
  */
 export function markRemindedOutside(w, t, now) {
   const card = cardFor(w, t, now);
-  return card ? E.cardDone(w, { cardId: card.id }, now) : w;
+  if (!card) return w;
+  const ids = card.ref && Array.isArray(card.ref.cardIds) ? card.ref.cardIds : [card.id];
+  return ids.reduce((/** @type {World} */ x, /** @type {string} */ id) => E.cardDone(x, { cardId: id, how: "rappel", level: card.follow && card.follow.level }, now), w);
 }
 
 /** Liens WhatsApp et SMS avec le message (le coach choisit le contact) : partagés avec l'élève (« Prévenir {coach} »). */
@@ -129,44 +141,47 @@ export { outsideLinks };
 export function RemindSheet({ target, onClose }) {
   const w = useWorld();
   const toast = useToast();
-  const key = target ? `${target.kind}:${target.client.id}:${target.kind === "paiement" ? target.payment.id : ""}` : "";
+  const key = target ? `${target.kind}:${target.client.id}:${target.kind === "paiement" ? (target.many ? target.many.cardId : target.payment.id) : ""}` : "";
   const [text, setText] = useSeeded(key, () => (target ? draftOf(store.get(), target, Date.now()) : ""));
   if (!target) return html`<${Sheet} open=${false} onClose=${onClose} />`;
   const c = target.client;
   const name = `${c.firstName} ${c.lastName}`.trim();
-  const title = target.kind === "paiement" ? `Relancer ${c.firstName}` : nb(`Renouvellement : ${c.firstName}`);
+  const who = E.shownName(w, c); // avec l'initiale du nom si deux élèves ont le même prénom
+  const title = target.kind === "paiement" ? `Relancer ${who}` : nb(`Renouvellement : ${who}`);
   const ctx = target.kind === "paiement"
-    ? `Paiement de ${eur(target.payment.amount)} du ${dm(target.payment.date)}, en retard de ${plural(target.daysLate, "jour")}.`
+    ? target.many ? `${target.many.n} paiements en retard, ${eur(target.many.amount)} au total.` : `Paiement de ${eur(target.payment.amount)} du ${dm(target.payment.date)}, en retard de ${plural(target.daysLate, "jour")}.`
     : target.forfait.left <= 0
       ? `Forfait de ${target.forfait.total} séances terminé.`
       : `Forfait de ${target.forfait.total} séances : ${plural(target.forfait.left, "séance restante", "séances restantes")}.`;
-  const clean = cleanText(text, 1000);
+  const clean = cleanText(text, 1000), care = E.careFirst(w, c, Date.now()); // l'alerte peut arriver pendant que la feuille est ouverte
   const send = () => {
-    if (!clean) return;
+    if (!clean || care) return;
     const now = Date.now();
     const t = target;
-    const token = store.update(t.kind === "paiement" ? `Relance de ${c.firstName}` : `Renouvellement proposé à ${c.firstName}`, x => sendRemind(x, t, clean, now));
+    const token = store.update(t.kind === "paiement" ? `Relance de ${who}` : `Renouvellement proposé à ${who}`, x => sendRemind(x, t, clean, now));
     if (!token) { toast("Le message n'est pas parti. Réessaie.", { tone: "danger" }); return; }
     haptic("success");
     onClose();
-    toast(`Message envoyé à ${c.firstName}.`, { tone: "ok", undo: () => store.revert(token) });
+    // App sur un autre téléphone (V1) : rien ne part d'ici, on ne dit pas « envoyé ».
+    toast(E.studentAway(w, c) ? keptHere(who) : endDot(`Message envoyé à ${who}`), { tone: "ok", undo: () => store.revert(token) });
   };
   /** Le message part par WhatsApp ou SMS : la relance est notée (annulable). @param {string} via */
   const outside = via => {
     const now = Date.now();
     const t = target;
-    const token = store.update(`Relance de ${c.firstName} par ${via}`, x => markRemindedOutside(x, t, now));
+    const token = store.update(`Relance de ${who} par ${via}`, x => markRemindedOutside(x, t, now));
     haptic("tap");
     onClose();
-    if (token) toast(`Relance de ${c.firstName} notée (${via}).`, { tone: "ok", undo: () => store.revert(token) });
+    if (token) toast(`Relance ${E.deNom(who)} notée (${via}).`, { tone: "ok", undo: () => store.revert(token) });
   };
   const links = outsideLinks(clean);
   // Le monde peut changer pendant que la feuille est ouverte (direct de la démo) : l'élève doit toujours exister.
   const exists = w.clients.some(x => x.id === c.id);
   return html`<${Sheet} open=${true} onClose=${onClose} title=${title}
     footer=${html`<${Button} kind="secondary" onClick=${onClose}>Annuler<//>
-      <${Button} kind="primary" icon="send" disabled=${!clean || !exists} onClick=${send}>Envoyer<//>`}>
+      <${Button} kind="primary" icon="send" disabled=${!clean || !exists || !!care} onClick=${send}>Envoyer<//>`}>
     <div class="stack" style="--gap:14px">
+      ${care && html`<${Notice} tone="danger">${nb(care)}<//>`}
       <div class="hstack cc-remind-who">
         <${Avatar} person=${c} />
         <div class="grow stack" style="--gap:2px">
@@ -180,11 +195,11 @@ export function RemindSheet({ target, onClose }) {
           <${Badge} icon="file-text" title="Texte type, à adapter si besoin">modèle<//>
         </div>
         <${TextArea} value=${text} onInput=${setText} rows=${6} maxLength=${1000} label="Message" onSubmit=${send} />
-        <span class="hint">Il arrive dans votre fil de discussion, dans l'app de ${c.firstName}. Modifie-le à ta façon.</span>
+        <span class="hint">${willRead(w, c, `Il arrive dans votre fil de discussion, dans l'app ${E.deNom(c.firstName)}.`, c.firstName)} Modifie-le à ta façon.</span>
       </div>
       <div class="stack cc-remind-out" style="--gap:8px">
         <span class="small muted">${nb("Ou envoie le même message hors de l'app :")}</span>
-        ${clean && exists
+        ${clean && exists && !care
           ? html`<div class="grid2">
               <a class="btn secondary" href=${links.whatsapp} target="_blank" rel="noopener noreferrer" onClick=${() => outside("WhatsApp")}><${Icon} name="message-circle" />WhatsApp</a>
               <a class="btn secondary" href=${links.sms} onClick=${() => outside("SMS")}><${Icon} name="message-square-text" />SMS</a>

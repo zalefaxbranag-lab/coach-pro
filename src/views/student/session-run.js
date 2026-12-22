@@ -16,7 +16,7 @@ import { Button, Chip, Notice } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useConfirm } from "../../ui/screen.js";
 import {
-  buildSteps, firstOpenStep, isStepDone, stepCounts, stepState, stepTitle, groupPosition, restAfter, restLeft, lastSet,
+  buildSteps, firstOpenStep, isStepDone, stepCounts, stepTitle, groupPosition, restAfter, restLeft, lastSet,
   targetText, prescText, nextValues, plannedValues, setText, clock, lastText, isRecord, countRecords,
   itemSets, setRank, beforeText, planChanges, followSet, feelLabel, blockName, blockDoneTitle, finishGate,
   oddValues, setWords, kgText, kgPicks, modeWords, progressWords, prudentWords, avoidZones, KNEE_PAD,
@@ -109,7 +109,7 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
   useWakeLock();
   const log = /** @type {SessionLog} */ (plan.log);
   const level = me.level || "essentiel";
-  const program = E.programFor(w, me.id);
+  const program = E.programOfLog(w, me.id, log);
   /** @param {string} id */
   const progItem = id => (program ? findItem(program, id)?.item || null : null);
   /** Démo vidéo du coach (K4) : celle de l'exercice prévu, jamais après un remplacement. @param {PlanItem} it */
@@ -216,11 +216,11 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
   useEffect(() => {
     const before = prevPlan.current;
     prevPlan.current = plan;
-    const pain = plan.readiness && plan.readiness.pain;
-    const was = before.readiness && before.readiness.pain;
-    if (!pain || (was && was.zone === pain.zone && was.score === pain.score) || sheet?.kind === "pain") return;
+    const was = E.painListOf(before.readiness);
+    const pain = E.painListOf(plan.readiness).find(p => !was.some(x => x.zone === p.zone && x.score === p.score));
+    if (!pain || sheet?.kind === "pain") return;
     const R = E.rulesOf(w, me.id);
-    const note = /** @type {{note?: string}} */ (pain).note;
+    const note = pain.note;
     // Douleur forte : la séance s'arrête (écran « Séance arrêtée »), rien à adapter ni à continuer.
     if (E.isSeverePain(pain.score, note)) return;
     const prudent = plan.mode === "prudente" && before.mode !== "prudente";
@@ -469,7 +469,7 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
     <div class="scroll" ref=${scrollRef}>
       <div class="sa-body">
         <div class="sa-main">
-          ${modeText && html`<div class="sa-modeline"><${Icon} name=${plan.mode === "prudente" ? "shield-alert" : "footprints"} size=${16} /><span>${modeText}</span></div>`}
+          ${modeText && html`<div class=${`sa-modeline${plan.modeBy === "reprise" ? " info" : ""}`}><${Icon} name=${plan.modeBy === "reprise" ? "circle-play" : plan.mode === "prudente" ? "shield-alert" : "footprints"} size=${16} /><span>${modeText}</span></div>`}
           ${!steps.length && html`<${Notice} tone="warn" title="Plus rien à faire dans cette séance"
               action=${html`<${Button} icon="flag" onClick=${askFinish}>Terminer la séance<//>`}>
             Les exercices ont été retirés ou la séance n'existe plus dans ton programme. Ce que tu as fait est noté.<//>`}
@@ -645,7 +645,7 @@ export function ExerciseHead({ item, level, eyebrow, onReplace, prog, today, let
       ${item.tempo && html`<span class="sa-chip">Tempo ${item.tempo}</span>`}
       ${rest && !words && html`<span class="sa-chip"><${Icon} name="timer" size=${14} />${rest}</span>`}
     </div>
-    ${item.target.why && (!words || item.target.kind === "calibrage") && html`<p class="sa-why">${item.target.why}</p>`}
+    ${item.target.why && (!words || item.target.kind === "calibrage" || item.target.say) && html`<p class="sa-why">${item.target.why}</p>`}
     ${last && !words && item.target.last && html`<p class="sa-last">La dernière fois (${fmtDayRel(item.target.last.date, today)}) : <span class="tnum">${last}</span></p>`}
   </div>`;
 }

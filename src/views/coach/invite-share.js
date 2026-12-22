@@ -106,7 +106,7 @@ export function InviteShare({ base, id }) {
                 <span class="small cc-share-sub clamp2">${[level?.label, goalLabel(c.goal?.type || "remise_en_forme"), program?.name].filter(Boolean).join(" · ")}</span>
               </div>
             </div>
-            <div class="cc-qr"><${QrCode} text=${link} size=${208} label=${`Code QR de l'invitation${first ? ` de ${first}` : ""}`} /></div>
+            <div class="cc-qr"><${QrCode} text=${link} size=${208} label=${`Code QR de l'invitation${first ? ` ${deNom(first)}` : ""}`} /></div>
             <p class="small cc-share-scan">${nb(`Scanne avec un autre téléphone : tu vois ce que reçoit ${who}.`)}</p>
           </div>
           <div class=${`cc-arrival${joined ? " ok" : ""}`} role="status" data-toast-clear>
@@ -116,8 +116,8 @@ export function InviteShare({ base, id }) {
                   <span class="small">${nb(`${c.firstName} est dans l'app. Ses premières saisies arriveront dans À traiter.`)}</span>
                 </div>`
               : html`<div class="cc-arrival-line">
-                  <${Status} tone="neutral" icon="clock" label="Pas encore ouverte" />
-                  <span class="small">${first ? `${first} n'a pas encore ouvert le lien.` : `Ton ${word} n'a pas encore ouvert le lien.`}</span>
+                  <${Status} tone="neutral" icon="clock" label="En attente" />
+                  <span class="small">${nb(`En démo, rien ne passe entre ton app et son téléphone : tu ne vois pas d'ici quand ${first || `ton ${word}`} ouvre le lien.`)}</span>
                 </div>
                 ${demo && html`<${Button} kind="secondary" size="s" icon="play" class="cc-arrival-sim" onClick=${arrive}>Simuler son arrivée (démo)<//>`}`}
           </div>

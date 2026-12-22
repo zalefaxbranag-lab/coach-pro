@@ -144,6 +144,7 @@
 
 /* Aperçu et fiche : phrase d'état */
 .ca-state { display: flex; flex-direction: column; gap: 6px; }
+.ca-state > p { margin: 0; }
 .ca-state-s { margin: 0; font-family: var(--font-display); font-size: 17px; font-weight: 650; letter-spacing: -.01em; line-height: 1.35; }
 .ca-state.t-danger { background: var(--danger-bg); border-color: transparent; box-shadow: none; }
 .ca-state.t-warn { background: var(--warn-bg); border-color: transparent; box-shadow: none; }
@@ -621,3 +622,48 @@
    la ligne passe à la ligne entre deux morceaux, jamais au milieu d'un morceau, et rien n'est coupé à 320 px. */
 .ca-crow-meta { display: block; min-width: 0; }
 .ca-nw { white-space: nowrap; }
+/* lot v5-fiche */
+/* « Modifier la fiche » (C17) : le crayon à côté du nom, sur la première ligne d'un nom long. */
+.ca-fname-row { display: flex; align-items: flex-start; gap: 2px; min-width: 0; }
+.ca-fname-row > .ca-fname { flex: 0 1 auto; min-width: 0; padding-top: 6px; }
+.ca-fname-row > .icon-btn { flex: none; color: var(--text-2); }
+.ca-edit-names { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.ca-edit .field > .ca-days { margin-top: 8px; }
+.ca-edit-fx { margin: 0; padding: 12px 14px; list-style: none; display: flex; flex-direction: column; gap: 8px; border-radius: var(--r); background: var(--surface-2); }
+.ca-edit-fx > li { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.ca-edit-fx svg { flex: none; margin-top: 2px; color: var(--text-2); }
+@media (max-width: 359px) {
+  .ca-edit-names { gap: 8px; }
+  .ca-edit .seg button, .ca-log-day .seg button { padding: 0 4px; } /* « À distance », « Aujourd'hui » en entier */
+  /* En-tête de la fiche à 320 px : « Séance faite avec moi » tient dans l'écran au lieu de dépasser à droite. */
+  .ca-fhead { gap: 12px; }
+  .ca-fhead > .avatar { width: 56px; height: 56px; font-size: 19px; }
+  .ca-fhead-acts > .btn { padding: 0 12px; }
+}
+/* Séries d'une séance notée par le coach : réglées toutes ensemble, ou une par une. */
+.ca-log-more { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 0 18px; }
+.ca-each { padding: 0 0 8px 38px; display: flex; flex-direction: column; gap: 6px; }
+.ca-each-row { display: flex; align-items: center; gap: 8px; min-height: 44px; min-width: 0; }
+.ca-each-n { flex: 1 1 52px; min-width: 52px; white-space: nowrap; }
+.ca-each-row > .icon-btn { flex: none; margin-right: -8px; color: var(--text-3); }
+.ca-cell { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.ca-cell .input { width: 58px; min-height: 44px; padding: 8px 4px; }
+@media (max-width: 359px) { .ca-log-edit, .ca-each { padding-left: 0; } .ca-each-row { gap: 6px; } .ca-cell .input { width: 54px; } }
+/* Séances passées : une ligne par séance, ouvrable. */
+.ca-past > li { list-style: none; position: relative; }
+.ca-past > li + li::before { content: ""; position: absolute; left: 14px; right: 0; top: 0; height: 1px; background: var(--line); }
+
+/* lot v4-file : « À suivre », carte de plusieurs séances en présentiel pas notées */
+.ca-follow-note { margin: 0 4px 10px; }
+.ca-qtile { width: 40px; height: 40px; border-radius: 50%; }
+.ca-qtile.s { width: 30px; height: 30px; }
+.ca-qtile.s svg { width: 16px; height: 16px; }
+/* iPhone SE : l'étiquette, « Nouveau », l'âge et « Plus tard » ne tiennent pas sur une ligne ; « Nouveau » suffit. */
+@container screen (max-width: 359px) { .ca-qtop:has(.badge.solid) .ca-qage { display: none; } .ca-qtop:has(.badge.solid) .ca-later { margin-left: auto; } }
+/* /lot v4-file */
+
+/* lot v6-fiche : forme du jour, ce qui n'est pas dit, et des lignes longues (« Nuque : pas de nouvelles depuis hier ») */
+.ca-form.off { color: var(--text-3); }
+.ca-tile .ca-form { align-items: flex-start; line-height: 1.35; }
+.ca-tile .ca-form svg { margin-top: 1px; }
+/* /lot v6-fiche */

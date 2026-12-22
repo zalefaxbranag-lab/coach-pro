@@ -9,13 +9,14 @@ import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtAgo, dayShort, weekday } from "../../lib/dates.js";
 import { cap, eur, plural } from "../../lib/format.js";
-import { lastActivityAt, agendaFor, doneOf, broadcast, todayOf, awaitingInvite, daysOf, weekGoal } from "../../engine/index.js";
+import { lastActivityAt, agendaFor, doneOf, broadcast, todayOf, awaitingInvite, daysOf, weekGoal, absenceKnown, nextAskedDue, studentAway, sessionsUnseen } from "../../engine/index.js";
+import { farAway, groupWords } from "./away.js";
 import { PageHead, Avatar, Status, SearchInput, Chips, Chip, Empty, Button, IconButton, Segmented, TextArea, Check, Notice, Select } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
-import { useClock, queueOf, stateOf, minuteOf, useWide, fullName } from "./queue-data.js";
-import { matchesQuery, searchFields, LEVEL_LABEL, FORMULA_LABEL, withoutLabel, wordPlural, topicState, cardSubjects } from "./queue-logic.js";
+import { useClock, queueOf, stateOf, minuteOf, useWide, fullName, firstNameOf } from "./queue-data.js";
+import { matchesQuery, searchFields, LEVEL_LABEL, FORMULA_LABEL, withoutLabel, wordPlural, topicState, cardSubjects, endDot } from "./queue-logic.js";
 import { paymentsOf, isLate, cents } from "./activity-data.js";
 import { loadDraft, saveDraft, clearDraft, GROUP_KEY } from "./queue-drafts.js";
 
@@ -89,19 +90,20 @@ function BroadcastSheet({ w, listed, word, words, onClose }) {
   const n = ids.length;
   const left = 2000 - text.trim().length;
   const off = (w.clients || []).filter(c => c && !reachable(c)).length;
-  const toWho = `${n} ${n > 1 ? words : word}`;
+  // Élèves dont l'app est sur un autre téléphone (V1) : leur message reste ici, l'app le dit avant et après.
+  const g = groupWords(w, ids, word, words), toWho = g.who, allFar = n > 0 && g.far === n;
   const can = n > 0 && n <= 200 && text.trim().length > 0 && left >= 0;
 
   const send = () => {
     if (!can) return;
     const t = Date.now();
     const body = text.trim();
-    const token = store.update(`Message à ${toWho}`, x => broadcast(x, { clientIds: ids, text: body }, t));
+    const token = store.update(`Message à ${allFar ? "plusieurs" : toWho}`, x => broadcast(x, { clientIds: ids, text: body }, t));
     if (!token) { toast("Rien n'a été envoyé : vérifie le message et les destinataires.", { tone: "danger", icon: "triangle-alert" }); return; }
     haptic("success");
     sent.current = true;
     clearDraft(w, GROUP_KEY);
-    toast(`Message envoyé à ${toWho}, chacun dans son fil.`, { tone: "ok", icon: "send", undo: () => { const ok = store.revert(token); if (ok) saveDraft(w, GROUP_KEY, body); return ok; } });
+    toast(g.done, { tone: "ok", icon: "send", undo: () => { const ok = store.revert(token); if (ok) saveDraft(w, GROUP_KEY, body); return ok; } });
     onClose();
   };
   /** @param {string} id @param {boolean} on */
@@ -113,7 +115,7 @@ function BroadcastSheet({ w, listed, word, words, onClose }) {
 
   const footer = html`<div class="ca-bc-foot">
     <button type="button" class="btn ghost ca-tap" onClick=${close}>Fermer</button>
-    <${Button} kind="primary" icon="send" disabled=${!can} onClick=${send}>${n > 0 ? `Envoyer à ${toWho}` : "Envoyer"}<//>
+    <${Button} kind="primary" icon="send" disabled=${!can} onClick=${send}>${allFar ? "Garder ce message" : n > 0 ? `Envoyer à ${toWho}` : "Envoyer"}<//>
   </div>`;
   return html`<${Sheet} open=${true} onClose=${close} title="Message à plusieurs" footer=${footer}>
     <div class="stack ca-scope ca-bc" style="--gap:14px">
@@ -132,7 +134,7 @@ function BroadcastSheet({ w, listed, word, words, onClose }) {
             </li>`)}
           </ul>
         </div>`}
-        ${who === "liste" && html`<p class="xs muted clamp2">${shownActive.slice(0, 6).map(c => c.firstName).join(", ")}${shownActive.length > 6 ? ` et ${shownActive.length - 6} autres` : ""}.</p>`}
+        ${who === "liste" && html`<p class="xs muted clamp2">${endDot(`${shownActive.slice(0, 6).map(c => firstNameOf(w, c.id)).join(", ")}${shownActive.length > 6 ? ` et ${shownActive.length - 6} autres` : ""}`)}</p>`}
       </div>
       <div class="stack" style="--gap:6px">
         ${restored && kept && html`<div class="between ca-draft-line" role="status"><span class="hstack xs"><${Icon} name="file-text" />Brouillon gardé · ${fmtAgo(kept.at, Date.now())}</span>
@@ -141,6 +143,7 @@ function BroadcastSheet({ w, listed, word, words, onClose }) {
           placeholder="Ex. : planning des fêtes. Pas de séance le 25 décembre, reprise le 27. Bonnes fêtes !" onSubmit=${send} />
         <div class="between xs muted"><span>Chacun le reçoit dans son fil ; les réponses arrivent une par une.</span><span class="tnum">${left < 200 ? `${Math.max(0, left)} caractères restants` : ""}</span></div>
       </div>
+      ${g.hint && html`<${Notice} icon="smartphone">${g.hint}<//>`}
       ${off > 0 && html`<${Notice} icon="info">Les suivis en pause ou terminés ne le reçoivent pas.<//>`}
     </div>
   <//>`;
@@ -148,18 +151,20 @@ function BroadcastSheet({ w, listed, word, words, onClose }) {
 
 /**
  * Pastilles de semaine compactes pour le tableau. `goal` : l'objectif de la semaine, celui de la fiche et de l'élève
- * (`weekGoal`, NC-05). @param {{ ag: import("../../engine/agenda.js").Agenda|null, goal?: { text: string }|null }} props
+ * (`weekGoal`, NC-05). `known` : absences dites par le coach ; une autre séance en présentiel sans rien de noté n'est pas
+ * « manquée ». @param {{ ag: import("../../engine/agenda.js").Agenda|null, goal?: { text: string }|null, known: (date: string) => boolean }} props
  */
-function MiniWeek({ ag, goal }) {
+function MiniWeek({ ag, goal, known }) {
   if (!ag) return html`<span class="xs muted">Sans programme</span>`;
   const planned = ag.week.filter(d => d.kind === "seance" && !d.optional).length;
   const done = ag.week.filter(d => d.status === "faite").length;
-  const missed = ag.week.filter(d => d.status === "manquee" && !d.sick && !d.before).length;
+  const isMissed = (/** @type {import("../../engine/agenda.js").AgendaDay} */ d) => d.status === "manquee" && !d.sick && !d.before && !(d.absent && !known(d.date));
+  const missed = ag.week.filter(isMissed).length;
   const label = `Cette semaine : ${goal && goal.text ? goal.text : doneOf(done, planned)}${missed ? `, ${missed} manquée${missed > 1 ? "s" : ""}` : ""}`;
   return html`<span class="ca-mweek" role="img" aria-label=${label} title=${label}>
     ${ag.week.map(d => {
       // Rythme libre : jour suggéré (contour en tirets), pas un rendez-vous ; comme les pastilles de la fiche.
-      const st = d.status === "faite" ? "ok" : d.status === "manquee" && !d.sick && !d.before ? "ko" : d.status === "manquee" ? "rest" : d.kind === "seance" ? (ag.schedule.mode === "souple" && !d.optional ? "plan sugg" : "plan") : "rest";
+      const st = d.status === "faite" ? "ok" : isMissed(d) ? "ko" : d.status === "manquee" ? "rest" : d.kind === "seance" ? (ag.schedule.mode === "souple" && !d.optional ? "plan sugg" : "plan") : "rest";
       return html`<i key=${d.date} class=${`${st}${d.date === ag.date ? " today" : ""}`}><b>${dayShort(weekday(d.date)).slice(0, 1).toUpperCase()}</b></i>`;
     })}
   </span>`;
@@ -177,8 +182,9 @@ export function moneyOf(c, now) {
     if (isLate(p, today)) late += cents(p.amount);
     if (!due || p.date < due) due = p.date;
   }
-  const next = c.billing && typeof c.billing.nextDue === "string" ? c.billing.nextDue : "";
-  return { late, due: due || next };
+  // Mensuel : la prochaine échéance vraiment demandée (ni payée d'avance, ni suspendue), la même qu'Activité.
+  const next = c.billing && c.billing.formula === "mensuel" ? nextAskedDue(c) : c.billing && c.billing.nextDue;
+  return { late, due: due || next || "" };
 }
 
 /**
@@ -308,8 +314,8 @@ export function ClientsView({ base }) {
                   <span class="stack" style="--gap:1px;min-width:0"><span class="strong clamp1">${fullName(c)}</span><span class="xs sub clamp2">${withoutLabel(st.sentence, st.label)}</span></span>
                 </button></td>
                 <td><span class="ca-pill">${LEVEL_LABEL[c.level] || "Essentiel"}</span></td>
-                <td><${MiniWeek} ag=${agendas.get(c.id) || null} goal=${goals.get(c.id) || null} /></td>
-                <td class="tnum small">${last ? fmtAgo(last, now) : html`<span class="muted">Jamais</span>`}</td>
+                <td>${farAway(w, c) ? html`<span class="xs muted">Sur son téléphone</span>` : html`<${MiniWeek} ag=${agendas.get(c.id) || null} goal=${sessionsUnseen(w, c) ? { text: "en partie sur son téléphone" } : goals.get(c.id) || null} known=${(/** @type {string} */ d) => absenceKnown(w, c.id, d)} />`}</td>
+                <td class="tnum small">${last ? fmtAgo(last, now) : html`<span class="muted">${studentAway(w, c) ? "Sur son téléphone" : "Jamais"}</span>`}</td>
                 <td class="small"><span class="stack" style="--gap:4px;align-items:flex-start"><span class="clamp1">${c.billing ? `${FORMULA_LABEL[c.billing.formula] || "—"}${c.billing.price > 0 ? ` · ${eur(c.billing.price)}` : ""}` : "—"}</span>
                   ${latePill(late)}</span></td>
                 <td><span class="stack" style="--gap:4px;align-items:flex-start"><${Status} tone=${st.tone} icon=${st.icon} label=${st.label} />
@@ -326,7 +332,7 @@ export function ClientsView({ base }) {
                 <span class="ca-crow-top"><span class="title clamp1">${fullName(c)}</span><${Status} tone=${st.tone} icon=${st.icon} label=${st.label} /></span>
                 <span class="subline clamp2">${withoutLabel(st.sentence, st.label)}</span>
                 ${latePill(late)}
-                <span class="xs muted ca-crow-meta">${topics > 0 && html`<span class="ca-see-n ca-nw">${topics} ${topics > 1 ? "sujets" : "sujet"} à voir</span>${NB}· `}<span class="ca-lvl ca-nw">${LEVEL_LABEL[c.level] || "Essentiel"}</span>${NB}· <span class="ca-nw">${last ? fmtAgo(last, now) : "aucune saisie"}</span></span>
+                <span class="xs muted ca-crow-meta">${topics > 0 && html`<span class="ca-see-n ca-nw">${topics} ${topics > 1 ? "sujets" : "sujet"} à voir</span>${NB}· `}<span class="ca-lvl ca-nw">${LEVEL_LABEL[c.level] || "Essentiel"}</span>${NB}· <span class="ca-nw">${last ? fmtAgo(last, now) : studentAway(w, c) ? "saisies sur son téléphone" : "aucune saisie"}</span></span>
               </span>
               <${Icon} name="chevron-right" class="chev" />
             </button>

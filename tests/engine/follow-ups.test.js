@@ -51,9 +51,12 @@ test("painToFollow : la douleur de lundi est suivie les jours d'après, jusqu'à
   // Mardi, « Mieux · 2/10 » : la dernière réponse décide (sous 4/10, plus de question).
   const better = E.reportPain(w, { clientId: "nadia", zone: "genou", score: 2 }, T(TUE, 8));
   assert.equal(E.painToFollow(days(better), WED), null);
-  // Mardi, forme complète sans douleur : plus de suivi.
-  const none = E.saveReadiness(w, { clientId: "nadia", sleep: 3, energy: 3 }, T(TUE, 8));
+  // Mardi, forme complète, « Aucune » douleur : plus de suivi.
+  const none = E.saveReadiness(w, { clientId: "nadia", sleep: 3, energy: 3, pain: null }, T(TUE, 8));
   assert.equal(E.painToFollow(days(none), WED), null);
+  // Mardi, une nuit notée sans rien dire de la douleur (dictée) : la douleur de lundi reste suivie.
+  const night = E.saveReadiness(w, { clientId: "nadia", sleep: 1, energy: 2 }, T(TUE, 8));
+  assert.deepEqual(E.painToFollow(days(night), WED), { zone: "genou", score: 5, date: MON, severe: false });
   // Mardi, seulement « Tu vas mieux ? » : la douleur de lundi reste suivie.
   const rec = E.answerRecovery(w, { clientId: "nadia", answer: "oui" }, T(TUE, 8));
   assert.deepEqual(E.painToFollow(days(rec), WED), { zone: "genou", score: 5, date: MON, severe: false });

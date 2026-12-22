@@ -33,6 +33,24 @@ export function doneOf(done, planned, unit = "séance") {
  * @param {string|null|undefined} mode  rythme de l'agenda (`agenda.schedule.mode`)
  */
 export const plannedWord = mode => (mode === "souple" ? "Suggérée" : "Prévue");
+/** Une moyenne de 1 à 3 en un mot, partout aux mêmes seuils. @param {number} v @param {string} low @param {string} mid @param {string} high */
+export const third = (v, low, mid, high) => (v >= 2.5 ? high : v >= 1.8 ? mid : low);
+/**
+ * La forme de la semaine en mots, les mêmes dans le résumé du bilan, le dossier du copilote et le repli sans IA : « forme du jour
+ * correcte en moyenne ». Dite surtout à moitié (« j'ai mal dormi », dicté chaque matin) : ce qui l'est, puis ce qui ne l'est pas,
+ * « nuits plutôt mauvaises (5 notées), énergie pas dite » (RC-04). "" : rien de dit.
+ * @param {{ readinessAvg?:number, formHalf?:import("../lib/types.js").FormHalf }} m
+ */
+export function formWords(m) {
+  if (isNum(m.readinessAvg)) return `forme du jour ${third(m.readinessAvg, "plutôt basse", "correcte", "plutôt bonne")} en moyenne`;
+  const h = m.formHalf;
+  if (!h) return "";
+  const { sleep, energy, sleepDays = 0, energyDays = 0 } = h;
+  const nights = !isNum(sleep) ? "nuits pas dites" : sleepDays === 1 ? `une nuit notée (${third(sleep, "mauvaise", "correcte", "bonne")})`
+    : `nuits ${third(sleep, "plutôt mauvaises", "correctes", "plutôt bonnes")} (${sleepDays} notées)`;
+  const force = !isNum(energy) ? "énergie pas dite" : `énergie ${third(energy, "basse", "moyenne", "haute")} (${plural(energyDays, "jour")})`;
+  return isNum(sleep) ? `${nights}, ${force}` : `${force}, ${nights}`;
+}
 /** « la séance A ». @param {string|undefined} name */
 export const laSeance = name => `la ${seanceNom(name)}`;
 /** « Séance A ». @param {string|undefined} name */
@@ -49,6 +67,8 @@ export function jourTxt(key, ref) {
 
 /** « 150 € en retard de 12 jours » : la seule formule d'un paiement en retard. @param {number} amount @param {number} days */
 export const lateTxt = (amount, days) => `${eur(amount)} en retard de ${plural(Math.max(1, Math.round(days)), "jour")}`;
+/** Plusieurs paiements en retard d'un même élève : leur total, « 715 € en retard (13 paiements) ». @param {number} total @param {number} n */
+export const latesTxt = (total, n) => `${eur(total)} en retard (${plural(n, "paiement")})`;
 
 /** « de mardi » (moins d'une semaine d'écart), sinon « du 8 déc. ». @param {string} key @param {string} ref */
 export function deJour(key, ref) {
@@ -61,8 +81,11 @@ export function deNom(first) {
   const f = (first || "").trim();
   return /^[aeiouyhàâäéèêëîïôöùûüœæ]/i.test(f) ? `d'${f}` : `de ${f}`;
 }
-/** « à Antoine ». @param {string} first */
-export const aNom = first => `à ${(first || "").trim()}`;
+/**
+ * « d'Extension thoracique », « de Hip thrust », « de Y-T-W » : un nom d'exercice après « à la place », « au lieu ». Le h des
+ * noms de la bibliothèque (haussements, hip thrust) ne s'élide pas, ni le y. @param {string} name
+ */
+export const deEx = name => (/^[aeiouàâäéèêëîïôöùûüœæ]/i.test((name || "").trim()) ? `d'${name.trim()}` : `de ${(name || "").trim()}`);
 
 /** Nom d'un exercice de la bibliothèque (repli : l'id). @param {string|undefined} id */
 export function exName(id) {
@@ -100,12 +123,15 @@ export function momentTxt(ts, now, tz) {
   return `${n} jours`;
 }
 
-/** « il y a 3 jours », « hier », « aujourd'hui » pour une clé de jour. @param {string} key @param {string} today */
-export function agoDays(key, today) {
-  const n = gap(key, today);
-  if (n <= 0) return "aujourd'hui";
-  if (n === 1) return "hier";
-  return `il y a ${n} jours`;
+/**
+ * Moment passé d'un signal, toujours avec son heure : « ce matin, 8 h 40 », « hier soir, 21 h 30 », « vendredi à 18 h 12 »,
+ * « le 1er janv. à 18 h 12 » (une alerte lue trois jours après dit encore quand).
+ * @param {number} ts @param {number} now @param {string} tz
+ */
+export function whenTxt(ts, now, tz) {
+  const a = dayKeyOf(ts, tz), n = gap(a, dayKeyOf(now, tz));
+  if (n <= 1) return momentTxt(ts, now, tz);
+  return `${n < 7 ? dayName(wdn(dn(a))) : `le ${fmtDM(a)}`} à ${fmtTime(ts, tz)}`;
 }
 
 /* ---------- Effort ressenti de la séance (EN-05) ---------- */

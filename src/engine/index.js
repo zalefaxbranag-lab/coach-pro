@@ -5,9 +5,10 @@
 import { TEMPLATES } from "../domain/templates.js";
 import { agenda, progressOf } from "./agenda.js";
 import { clientOf, daysOf, programFor, rulesOf, todayOf, isNum, awaitingInvite } from "./util.js";
+import { nextStartOf } from "./pause.js";
 import { arr } from "./ops.js";
 
-export { ENGINE_VERSION, DEFAULT_RULES, DEFAULT_TZ, normRules, rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, coachTzOf, dayWord, secTxt, roundSec, replyHoursOf, awaitingInvite, countsForAgenda, inPersonOn, endDot } from "./util.js";
+export { ENGINE_VERSION, DEFAULT_RULES, DEFAULT_TZ, normRules, rulesOf, clientOf, daysOf, programFor, programOfLog, todayOf, tzOf, coachTzOf, dayWord, secTxt, roundSec, replyHoursOf, awaitingInvite, countsForAgenda, inPersonOn, endDot } from "./util.js";
 export { agenda, scheduleOf, AGENDA_KINDS, weekdayName, progressOf, moveAt, aJour, deJour } from "./agenda.js";
 export { todayPlan, todayFor, sessionInProgress, alternativeFor, replacementItem, zonesOf, activeMs, activeMinutes, activityEnd, lastActivity, PAUSE_MS, TAIL_MS, equipmentOf, unfinishedSessions } from "./session.js";
 // Ce qui compte dans une séance (NE-06, NE-07) : une seule règle, l'échauffement et la mobilité à part.
@@ -15,20 +16,44 @@ export { isWarmBlock, warmItemIds, warmWord, setCounts, logSetCounts, planCounts
 // Libellés de blocs par niveau (S-P2-3) : EMOM et AMRAP en mots hors Expert. Définis avec les programmes.
 export { blockLabel, describeBlock } from "../domain/program.js";
 export { nextTarget, itemHistory, incrementFor, recordable, isRecordSet, mainItemsOf, coachSetting, nextTargets, showLoads, settleLoads, studentChanges } from "./progression.js";
-export { readinessMode, painOf, longPain, zoneAu, zoneLe, zoneDu, isSeverePain, severePainWhy, SEVERE_PAIN, SEVERE_PAIN_DO, SEVERE_PAIN_STEPS, PAIN_WATCH } from "./readiness.js";
-export { painAnswered, painToFollow, recoveryToFollow, PAIN_FOLLOW, PAIN_WORSE, AFTER_SICK_SOFT } from "./readiness.js";
+// Charges en « % du max » : le max de l'élève (noté par le coach ou estimé) et les kilos du plan.
+export { percentMaxes, percentKg } from "./progression.js";
+export { byPercent } from "./max.js";
+export { readinessMode, painOf, painsNow, longPain, zoneAu, zoneLe, zoneDu, isSeverePain, severePainWhy, SEVERE_PAIN, PAIN_WATCH } from "./readiness.js";
+export { formGiven, formDone, painAnswered, painToFollow, recoveryToFollow, PAIN_FOLLOW, PAIN_WORSE, AFTER_SICK_SOFT } from "./readiness.js";
+// Plusieurs douleurs le même jour, une par zone (VE-04), et celles qui attendent des nouvelles (VE-01).
+export { weekAlerts, checkinCare, careNotice, careWords } from "./health-week.js";
+export { excusedBy } from "./excused.js";
+export { painListOf, painOn, painSaid, painsToFollow, strongPending, STRONG_DAYS, painAdvice, painsAu, zoneTon, zonesTon, askedText, severeText, lightSpares } from "./readiness.js";
+export { withPains, isSignal, alertToFollow } from "./hurt.js";
 export { metrics, rapidLoss, plannedIn, exerciseSeries, weightSeries, weeklyAdherence, sessionsCounted, exercisesOf, recordsOf, sessionList, freeList, freeOf, PRS_MAX } from "./metrics.js";
-export { nutritionFor, baseTargets, nutritionModeOf, coachTargetsOf, targetFor, weekIntake, NUTRITION_MODES, mealCheck, mealEmpty, mealMoment, MEAL_MOMENTS } from "./nutrition.js";
+// Ce que le coach voit (partages, périodes privées), poids, prudence sur les calories, propositions encore vraies.
+export { coachDays, coachDaysOf, coachPainDays, coachSees, coachWhy, hiddenCount, privateCount, SHARE_SCOPES } from "./shared.js";
+export { formSeen, swapSpares, coachSwap, coachDecision, coachEvent } from "./shared.js";
+// Sa journée, telle que la fiche du coach la dit : forme donnée à moitié, plusieurs douleurs, vraie raison d'une séance adaptée.
+export { formOfDay, modeSaid, hiddenToday, nightSaid, energySaid } from "./coach-day.js";
+export { weightTrend, lastWeighIn, lowWeight, lossNotice, ackLoss } from "./weight.js";
+export { careOf, careForCoach, pregnancyCare, saysPregnant, noteSaid, clearSaid } from "./care.js";
+export { stillTrue, pruneProposals } from "./proposals.js";
+export { coachCheckin, sharedMetrics } from "./checkin.js";
+export { nutritionFor, coachNutrition, baseTargets, nutritionModeOf, coachTargetsOf, targetFor, careLine, weekIntake, NUTRITION_MODES, mealCheck, mealEmpty, mealMoment, MEAL_MOMENTS } from "./nutrition.js";
 export { alertsOf, activeAlertsOf, withdrawable, pressedByMistake, alertWhat, physicalAlertsOf, clearanceWait, ALERT_LABELS, ALERT_KINDS } from "./alerts.js";
 export { weeklyCheckin, currentCheckin, dueOf, checkinId, checkinOpen, autoSummary, recordsLine, deloadTitle, decisionTitle } from "./checkin.js";
-export { queue, allClear, draftFor, decisionSentence, MAX_CARDS, forfaitSoon, FORFAIT_SOON_LEFT, FORFAIT_SOON_DAYS, proposalExpired } from "./queue.js";
-export { clientState, lastActivityAt, streakWeeks, unansweredOf, answersStudent, weekGoal, weekCount, todayTitle } from "./state.js";
+export { queue, board, allClear, draftFor, decisionSentence, MAX_CARDS, forfaitSoon, FORFAIT_SOON_LEFT, FORFAIT_SOON_DAYS, proposalExpired } from "./queue.js";
+export { REMIND_DAYS } from "./follow.js";
+export { shownName } from "./names.js";
+export { silenceOf } from "./silence.js";
+export { painsOf } from "./pains.js";
+export { alertCovers } from "./subjects.js";
+export { absenceKnown } from "./presence.js";
+export { clientState, lastActivityAt, regularWeeks, openProposals, unansweredOf, answersStudent, weekGoal, weekCount, todayTitle } from "./state.js";
 // Pause du suivi (NC-07, NC-08) : jours neutres, échéances suspendues, historique des pauses, mots de la pause.
-export { pauseStart, pausesOf, offIn, breaksOf, resumedOn, dueSuspended, monthlyDues, suspendedDues, nextAskedDue, pauseWhy } from "./pause.js";
+export { pauseStart, pausesOf, offIn, breaksOf, resumedOn, resumePlanned, nextStartOf, dueSuspended, monthlyDues, suspendedDues, nextAskedDue, paidWhileOff, pauseWhy } from "./pause.js";
+export { BREAK_DAYS, REPRISE_DAYS, repriseOf, repriseCut, repriseWhy, breakWords, breakSaid } from "./reprise.js";
 export { receiptsFor, canUndo, agendaTexts, isSafetyAdaptation, doneOnReplacement, isSupersededReplacement } from "./decisions.js";
 export { autopilot, SAVED_MINUTES, BILAN_REVIEW_MINUTES, bilansReviewMinutes } from "./autopilot.js";
 export { cycleInfo, coachCycleView } from "./cycle.js";
-export { doneOf, plannedWord, laSeance, EFFORT_WORDS, effortWord, effortWordLow } from "./words.js";
+export { doneOf, plannedWord, laSeance, EFFORT_WORDS, effortWord, effortWordLow, deEx, deNom, formWords, third } from "./words.js";
 // Records d'une séance ou d'une journée, chacun cité : carte « Bravo », fiche et fil disent la même chose (NC-09).
 export { recordsOfSets, recordsOfDay, recordsList, recordsSentence, recordsWord } from "./records.js";
 // « Bonjour » ou « Bonsoir » selon l'heure, la même règle pour le coach et l'élève (NC-11).
@@ -38,46 +63,83 @@ export { firstSessionPreview } from "./preview.js";
 // Forfait : compte (absences décomptées comprises) et fin (agenda, sinon estimation), les mêmes partout.
 export { forfaitUsage, forfaitUsedText, forfaitEndFor } from "./forfait.js";
 export {
-  saveReadiness, setSick, answerRecovery, startSession, logSet, logSets, updateSet, removeSet, substituteItem, reportPain, finishSession,
+  saveReadiness, setSick, answerRecovery, answerAlert, startSession, logSet, logSets, updateSet, removeSet, substituteItem, reportPain, finishSession,
   abandonSession, END_REASONS, logWeight, logMeal, removeMeal, setHabit, logCycle, setCycleSettings, sendMessage, react, markSeen,
-  submitCheckin, validateCheckin, setConsent, coachViewed, answerHealth, ackHealth, addZone, removeZone, acceptInvite,
+  submitCheckin, validateCheckin, archiveCheckins, setConsent, coachViewed, answerHealth, ackHealth, addZone, removeZone, acceptInvite,
   approveDecision, refuseDecision, undoDecision, cardDone, cardLater, assignProgram, propagateTemplate, updateProgram,
   markPaid, addPayment, setBilling, renewForfait, syncBilling, DUE_CATCHUP, addNote, removeNote, setClientStatus, updateClient, addClient, logSessionForClient,
   setCoachRules, setCoach, syncWorld, tick, resolveCard, COMMANDS, run, canStartSession, canFinishSession, propagationPreview, templateOf,
   prepareCheckin, inviteCode, clearCycleDays, unreact, logFreeSet, removeFreeSet,
   reportAlert, withdrawAlert, clearHealth, clearanceEventText, talkHealth, talkEventText, stoppedToday, leaveCoach, soloWorldFrom, broadcast, startNextProgram, cancelNextProgram, startNextProgramNow,
-  moveSession, unmoveSession, moveOptions, moveBack, MOVE_DAYS,
+  moveSession, unmoveSession, moveOptions, moveBack, MOVE_DAYS, setMax, removeSession, fixSession,
 } from "./commands.js";
+// Élève dont l'app vit sur un autre téléphone (V1, sans synchronisation) : rien n'y part d'ici, rien n'en arrive.
+import { sessionsUnseen } from "./reach.js";
+export { studentAway, sessionsUnseen } from "./reach.js";
+// Fiche corrigée en route (C17) : format et niveau de chaque jour, silence compté depuis le changement, poids visé le plus bas.
+export { aloneSince, withCoachSince, minTargetKg, renameIn } from "./fiche.js";
+export { ficheAt, sessionOfLog, programOn } from "./util.js";
+// Séance notée par le coach, retirée ou corrigée (C17) : `removeSession`, `fixSession` ; son argent : charges.js.
+export { coachSession } from "./retrait.js";
+// Délai de réponse annoncé par le coach (C16) : le même dans le fil, le bilan envoyé et la carte « Question ».
+export { replyWords, replyPromise, replyHours, replyDeadline, sameDayReply, REPLY_ASAP } from "./reply.js";
 // Paiements corrigés ou supprimés, modes de règlement, notes privées modifiées (fiche élève, Activité).
 export { editPayment, removePayment, PAY_METHODS, editNote, cardBack, tomorrow4h } from "./commands.js";
+// Argent (C01 à C05) : ce que règle un paiement, ce qui est à payer et comment un montant reçu s'y répartit, ce que coûte
+// une séance ou une absence (une seule fois), séances au-delà du forfait.
+export { takePayment, billOver, billSession, offerSession, absenceOfCard } from "./commands.js";
+export { payFor, dueCovered, duePaid, paidAhead, dueLeft, dueOnArrival, dueDayOf, lastDue, cents, paymentsOf, moisOf } from "./payments.js";
+export { dueItems, payPlan, absenceCharge, sessionCharge, countsAlone, uncountedSessions, countSession, releaseSession, releaseAbsence } from "./charges.js";
+export { forfaitBought, forfaitUnit, renewPlan } from "./forfait.js";
+// Corriger ou supprimer un paiement : ce que devient la dette, dit avant de valider (RC-01, RC-02) ; à la séance, l'argent déjà
+// reçu (RC-10) ; ce que le coach doit encore à l'élève (RC-09).
+export { correctionOf, onHold, aheadSessions, beforeSession, keptDays } from "./payments.js";
+export { removalOf, receivedFor, receivedOn } from "./charges.js";
+export { prepaidOf, strandedOf, prepaidText, careFirst } from "./solde.js";
+export { alertUnseen } from "./subjects.js";
+// Séances en présentiel pas encore notées, avant une pause, la fin du suivi ou une autre formule (RC-08).
+export { unnotedOpen, todayUnnoted } from "./presence.js";
+// Noter ou corriger après coup, sept jours en arrière (VE-12) ; séance oubliée ouverte ; fuseau du téléphone de l'élève.
+export { BACK_DAYS, backDays, backFrom, pastSessions, pastPlan, logPastSession, fixableLog, fixPastSet, addPastSet, dropPastSession, moveLogDays, movePastSession, setPastWeight, logPastMeal, dropPastMeal, setPastHabit, setPastForm, reportPastPain, missedDays } from "./hier.js";
+export { settle, closeForgotten, FORGOTTEN_DAYS } from "./settle.js";
+export { moveZone } from "./fuseau.js";
+export { tzAt } from "./util.js";
 // Bilan pas encore validé, chiffres recalculés sur les saisies du moment (écran du bilan, copilote).
-export { freshCheckin } from "./checkin.js";
+export { freshCheckin, sessionsSaid } from "./checkin.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Checkin} Checkin */
 
-/** Agenda d'un élève du monde (null si inconnu). @param {World} world @param {string} clientId @param {number} now */
+/**
+ * Agenda d'un élève du monde (null si inconnu). App sur un autre téléphone (`sessionsUnseen`) : une séance passée est
+ * « pas notée » ici, jamais « manquée ». @param {World} world @param {string} clientId @param {number} now
+ */
 export function agendaFor(world, clientId, now) {
   const c = clientOf(world, clientId);
   if (!c) return null;
   const opts = { decisions: world.decisions, coachName: world.coach ? world.coach.firstName : undefined, solo: !world.coach };
-  return agenda(c, programFor(world, clientId), daysOf(world, clientId), rulesOf(world, clientId), now, opts);
+  const ag = agenda(c, programFor(world, clientId), daysOf(world, clientId), rulesOf(world, clientId), now, opts);
+  if (!sessionsUnseen(world, c)) return ag;
+  const blind = (/** @type {import("./agenda.js").AgendaDay} */ d) => (d.status === "manquee" && !d.absent ? { ...d, absent: true } : d);
+  return { ...ag, days: ag.days.map(blind), week: ag.week.map(blind) };
 }
 
 /**
  * Avancement du programme en cours d'un élève (K7) : `{ week, weeks, startedOn, endsOn, daysLeft, over, next? }`, ou
  * null (élève inconnu, pas de programme, programme sans durée, invitation pas encore ouverte). `next` : cycle suivant
- * déjà assigné avec un début différé, `{ programId, name, startsOn }`.
+ * déjà assigné avec un début différé, `{ programId, name, startsOn }` (`startsOn` vide : suivi en pause sans date de
+ * reprise, il commencera après). `paused`, `open` : voir `progressOf`.
  * @param {World} world @param {string} clientId @param {number} now
  */
 export function programProgress(world, clientId, now) {
   const c = clientOf(world, clientId);
   if (!c || !isNum(now) || awaitingInvite(c, daysOf(world, clientId))) return null;
-  const pp = progressOf(c, programFor(world, clientId), todayOf(c, now));
-  // Cycle suivant déjà assigné, en attente de son jour (K7) : son nom et sa date de début.
+  const today = todayOf(c, now);
+  const pp = progressOf(c, programFor(world, clientId), today, daysOf(world, clientId));
+  // Cycle suivant déjà assigné, en attente de son jour (K7) : son nom et sa date de début ("" : après la reprise du suivi).
   const nx = c.nextProgram;
   const np = nx ? arr(world.programs).find(p => p && p.id === nx.programId) : null;
-  return pp && nx && np ? { ...pp, next: { programId: np.id, name: np.name, startsOn: nx.startsOn } } : pp;
+  return pp && nx && np ? { ...pp, next: { programId: np.id, name: np.name, startsOn: nextStartOf(c, today) || "" } } : pp;
 }
 
 /** Bilans à valider, du plus ancien au plus récent. @param {World} world @param {number} [now] @returns {Checkin[]} */

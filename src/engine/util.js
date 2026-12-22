@@ -29,6 +29,7 @@ export const DEFAULT_RULES = Object.freeze({
   painThreshold: 4,
   assistant: "saisies_questions",
   autoProgression: true,
+  reprise: "douceur",
 });
 
 /* ---------------- Nombres ---------------- */
@@ -50,6 +51,7 @@ const MISSED = ["decaler", "sauter", "rattraper_weekend"];
 const PROG = ["double", "lineaire", "ressenti"];
 const DELOAD = ["toutes", "signaux", "jamais"];
 const ASSIST = ["saisies", "saisies_questions"];
+const REPRISE = ["douceur", "meme"];
 /**
  * Règles validées et complétées (une valeur abîmée reprend sa valeur par défaut).
  * @param {any} r @returns {CoachRules}
@@ -76,6 +78,7 @@ function normalize(r, d) {
     painThreshold: isNum(r.painThreshold) && r.painThreshold >= 1 && r.painThreshold <= 10 ? Math.round(r.painThreshold) : d.painThreshold,
     assistant: ASSIST.includes(r.assistant) ? r.assistant : d.assistant,
     autoProgression: typeof r.autoProgression === "boolean" ? r.autoProgression : d.autoProgression,
+    reprise: REPRISE.includes(r.reprise) ? r.reprise : d.reprise,
   };
 }
 /** Clé texte des règles (mémo). @type {WeakMap<object, string>} */
@@ -190,6 +193,16 @@ export function validTz(tz) {
 }
 /** Fuseau d'un élève (repli : Europe/Paris). @param {Client|null|undefined} c */
 export const tzOf = c => (c && validTz(c.timezone) ? c.timezone : DEFAULT_TZ);
+/**
+ * Fuseau d'un élève à l'instant `ts`. En voyage, son heure change (`moveZone`, fuseau.js) ; ce qui a été noté avant garde
+ * l'heure et le jour d'alors : une séance faite à 18 h à Paris ne devient pas une séance de 2 h du matin à Tokyo.
+ * @param {Client|null|undefined} c @param {unknown} ts
+ */
+export function tzAt(c, ts) {
+  const list = c && Array.isArray(c.tzBefore) ? c.tzBefore : null;
+  if (list && isNum(ts)) for (const z of list) if (z && isNum(z.to) && ts < z.to && validTz(z.tz)) return z.tz;
+  return tzOf(c);
+}
 const MS_DAY = 86400000;
 /** Décalage du fuseau (minutes) par jour UTC ; null : changement d'heure ce jour-là. @type {Map<string, Map<number, number|null>>} */
 const OFFSETS = new Map();
@@ -254,17 +267,29 @@ export const wdn = n => ((((n % 7) + 7 + 3) % 7) + 1);
 /** Lundi (numéro) de la semaine d'un numéro de jour. @param {number} n */
 export const mondayDn = n => n - (wdn(n) - 1);
 /**
- * Séance en présentiel ce jour-là (K8) : élève en présentiel, ou jour `coachDays` d'un hybride. Une séance déplacée
- * garde le présentiel de son jour d'origine (`from`). Une seule règle pour l'agenda, les déplacements, la fiche du
- * coach et l'élève.
+ * Format, jours avec le coach et niveau d'un élève un jour donné : ceux d'aujourd'hui, ou ceux d'alors si le coach les a
+ * changés depuis (`client.formats`, engine/fiche.js). Chaque jour passé se juge avec la fiche de ce jour-là : passer à
+ * distance n'invente ni absence ni séance manquée la semaine d'avant (C17).
+ * @param {Client} c @param {string} key @returns {{ format?:Client["format"], coachDays?:number[], level?:Client["level"] }}
+ */
+export function ficheAt(c, key) {
+  const list = c.formats;
+  if (Array.isArray(list)) for (let i = 0; i < list.length; i++) { const r = list[i]; if (r && typeof r.to === "string" && key <= r.to) return r; }
+  return c;
+}
+/**
+ * Séance en présentiel ce jour-là (K8) : élève en présentiel, ou jour `coachDays` d'un hybride, avec le format de ce
+ * jour-là (`ficheAt`). Une séance déplacée garde le présentiel de son jour d'origine (`from`). Une seule règle pour
+ * l'agenda, les déplacements, la fiche du coach et l'élève.
  * @param {Client|null|undefined} c @param {string} key jour de la séance @param {string|null} [from] son jour d'origine, si elle a été déplacée
  */
 export function inPersonOn(c, key, from = null) {
   if (!c) return false;
-  if (c.format === "presentiel") return true;
-  if (c.format !== "hybride" || !Array.isArray(c.coachDays)) return false;
+  const f = ficheAt(c, key);
+  if (f.format === "presentiel") return true;
+  if (f.format !== "hybride" || !Array.isArray(f.coachDays)) return false;
   const k = isKey(from) ? from : key;
-  return isKey(k) && c.coachDays.includes(wdn(dn(k)));
+  return isKey(k) && f.coachDays.includes(wdn(dn(k)));
 }
 /** Clé décalée de n jours (rapide). @param {string} key @param {number} n */
 export const shift = (key, n) => kn(dn(key) + n);
@@ -297,10 +322,10 @@ export function programStart(client, program) {
   let since = client && isKey(client.since) ? client.since : null;
   // Invité arrivé un autre jour que l'invitation : rien n'est jugé avant son arrivée (K11).
   const inv = client && client.invite;
-  const jk = inv && isNum(inv.joinedAt) ? dayKeyOf(inv.joinedAt, tzOf(client)) : null;
+  const jk = inv && isNum(inv.joinedAt) ? dayKeyOf(inv.joinedAt, tzAt(client, inv.joinedAt)) : null;
   if (jk && (!since || jk > since)) since = jk;
   if (at === null) return { key: since, at: null };
-  const k = dayKeyOf(at, tzOf(client));
+  const k = dayKeyOf(at, tzAt(client, at)); // l'heure d'alors : un voyage ne change pas le premier jour
   return since && since > k ? { key: since, at: null } : { key: k, at };
 }
 
@@ -400,8 +425,35 @@ export function programFor(w, clientId) {
   if (!c || !Array.isArray(w.programs)) return null;
   return w.programs.find(p => p && p.id === c.programId) || null;
 }
+/**
+ * Programme d'un élève un jour donné : celui d'aujourd'hui, ou celui d'avant (`client.pastPrograms`) pour un jour d'avant son
+ * début. Une séance oubliée de vendredi se note avec le programme de vendredi, même si le cycle suivant a commencé lundi.
+ * @param {World} w @param {string} clientId @param {string} key @returns {Program|null}
+ */
+export function programOn(w, clientId, key) {
+  const c = clientOf(w, clientId), cur = programFor(w, clientId), start = c && cur ? programStart(c, cur).key : null;
+  if (!c || !start || key >= start || !Array.isArray(c.pastPrograms)) return cur;
+  const e = c.pastPrograms.find(x => x && x.from <= key && key <= x.to);
+  return (e && w.programs.find(p => p && p.id === e.programId && Array.isArray(p.sessions) && p.sessions.length > 0)) || cur;
+}
 /** Séance d'un programme. @param {Program|null|undefined} p @param {string} id @returns {Session|null} */
 export const sessionOf = (p, id) => (p && Array.isArray(p.sessions) ? p.sessions.find(s => s && s.id === id) || null : null);
+/**
+ * Séance d'un journal : son contenu gardé quand le programme a changé pendant qu'elle était en cours (`log.session`),
+ * sinon celle du programme (`findSessionAny`).
+ * @param {World} w @param {string} clientId @param {SessionLog} log @returns {Session|null}
+ */
+export const sessionOfLog = (w, clientId, log) => log.session || findSessionAny(w, clientId, log.sessionId);
+/**
+ * Programme d'un élève tel que la séance d'un journal l'a commencé : celui d'aujourd'hui, avec le contenu gardé de cette
+ * séance s'il a changé depuis. Pour les écrans de la séance (notes, vidéo, fourchette de chaque exercice).
+ * @param {World} w @param {string} clientId @param {SessionLog|null|undefined} log @returns {Program|null}
+ */
+export function programOfLog(w, clientId, log) {
+  const p = programFor(w, clientId), s = log && log.session;
+  if (!p || !s) return p;
+  return { ...p, sessions: p.sessions.some(x => x && x.id === s.id) ? p.sessions.map(x => (x && x.id === s.id ? s : x)) : [...p.sessions, s] };
+}
 /**
  * Séance retrouvée dans le programme courant, sinon dans les anciens programmes de l'élève.
  * @param {World} w @param {string} clientId @param {string} sessionId @returns {Session|null}

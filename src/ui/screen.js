@@ -17,7 +17,9 @@ import { stopScreenFor } from "../ai/safety.js";
 /** Bouton d'urgence touché par erreur (NE-02) : seulement pour l'écran ouvert par le bouton rouge. `onMistake` retire
  * l'alerte (le même retrait que l'alerte écrite) et dit où l'on revient ; il renvoie faux si rien n'a pu être retiré.
  * `note` : ce qui se passe ensuite, en une phrase.
- * @typedef {{ onMistake?: () => boolean, note?: string }} StopOpts */
+ * `me` : signe grave dicté, ou écrit à l'assistant (RE-05) : l'app ne sait pas de qui il s'agit, elle le demande avant de se
+ * fermer. `onYes` enregistre l'alerte ; « non » ne change rien.
+ * @typedef {{ onMistake?: () => boolean, note?: string, me?: { question: string, yes: string, no: string, note?: string, onYes: () => void } }} StopOpts */
 /** @typedef {{ toast: (text: string, opts?: ToastOpts) => string, dismiss: (id: string) => void, leave: () => void,
  *   confirm: (opts: ConfirmOpts) => Promise<boolean>, stop: (kind?: StopKind, where?: StopWhere, opts?: StopOpts) => void }} ScreenApi */
 
@@ -489,7 +491,7 @@ export function StopScreen({ kind, where = "seance", mistake, onClose }) {
     if (ok) onClose(); else setStep("failed");
   };
   return html`<div class="stop" role="alertdialog" aria-modal="true" aria-labelledby="stop-t" aria-describedby="stop-d" tabindex="-1" ref=${ref} onClickCapture=${guard}>
-    <${Icon} name="shield-alert" size=${44} />
+    ${!(mistake && mistake.me) && html`<${Icon} name="shield-alert" size=${44} />`}
     <h1 class="h1" id="stop-t">${c.title}</h1>
     <p id="stop-d">${c.lead}</p>
     <p class="strong">${c.line}</p>
@@ -498,9 +500,19 @@ export function StopScreen({ kind, where = "seance", mistake, onClose }) {
       <span class="call-t"><b>${n.href.startsWith("sms:") ? `Écrire au ${n.number}` : `Appeler le ${n.number}`}</b><small>${n.label}</small></span>
     </a>`)}
     <ol class="stop-steps">${c.steps.map(st => html`<li key=${st}>${st}</li>`)}</ol>
-    <p class="small" style="opacity:.85">${c.footer}</p>
+    ${!(mistake && mistake.me) && html`<p class="small" style="opacity:.85">${c.footer}</p>`}
     <div class="spacer"></div>
-    <button type="button" class="btn ghost block" onClick=${onClose}>J'ai compris</button>
+    ${mistake && mistake.me
+      ? html`<div class="stop-mistake" role="group" aria-labelledby="stop-me">
+          <p class="strong" id="stop-me">${mistake.me.question}</p>
+          ${mistake.me.note && html`<p class="small">${mistake.me.note}</p>`}
+          <div class="stop-mistake-row me">
+            <button type="button" class="btn stop-yes" onClick=${() => { mistake.me?.onYes(); onClose(); }}>${mistake.me.yes}</button>
+            <button type="button" class="btn ghost" onClick=${onClose}>${mistake.me.no}</button>
+          </div>
+        </div>
+        <p class="small" style="opacity:.85">${c.footer}</p>`
+      : html`<button type="button" class="btn ghost block" onClick=${onClose}>J'ai compris</button>`}
     ${mistake && mistake.onMistake && (step === "none"
       ? html`<button type="button" class="stop-err" onClick=${open}>${MISTAKE_LINK}</button>`
       : html`<div class="stop-mistake" role="group" aria-labelledby="stop-mq">
@@ -516,7 +528,7 @@ export function StopScreen({ kind, where = "seance", mistake, onClose }) {
   </div>`;
 }
 
-/** Affiche un toast ; renvoie son identifiant (pour le fermer avec useDismissToast). @returns {(text: string, opts?: ToastOpts) => string} */
+/** Affiche un toast ; renvoie son identifiant. @returns {(text: string, opts?: ToastOpts) => string} */
 export function useToast() { const a = /** @type {ScreenApi|null} */ (useContext(Ctx)) || fallback; return a.toast; }
 /**
  * À appeler par une coquille d'espace avec le chemin courant : en changeant d'écran, les toasts de l'écran d'avant se
@@ -527,8 +539,6 @@ export function useLeaveToasts(key) {
   const last = useRef(key);
   useEffect(() => { if (last.current !== key) { last.current = key; a.leave(); } }, [key]);
 }
-/** @returns {(id: string) => void} */
-export function useDismissToast() { const a = /** @type {ScreenApi|null} */ (useContext(Ctx)) || fallback; return a.dismiss; }
 /** @returns {(opts: ConfirmOpts) => Promise<boolean>} */
 export function useConfirm() { const a = /** @type {ScreenApi|null} */ (useContext(Ctx)) || fallback; return a.confirm; }
 /** @returns {(kind?: StopKind, where?: StopWhere, opts?: StopOpts) => void} */

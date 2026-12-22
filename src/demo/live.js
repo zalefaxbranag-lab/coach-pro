@@ -88,7 +88,7 @@ const forJulie = f => (w, now) => { const id = julieId(w); return id ? f(w, id, 
 export const LIVE_STEPS = Object.freeze([
   {
     id: "forme", label: "Julie remplit sa forme du jour", result: "Forme du jour notée : bonne nuit, énergie moyenne.", delayMs: 5000,
-    apply: forJulie((w, id, now) => C.saveReadiness(w, { clientId: id, sleep: 3, energy: 2, sleepH: 7.5 }, now)),
+    apply: forJulie((w, id, now) => C.saveReadiness(w, { clientId: id, sleep: 3, energy: 2, sleepH: 7.5, pain: null }, now)),
   },
   {
     id: "debut", label: "Julie commence sa séance", result: "En séance.", delayMs: 10000,

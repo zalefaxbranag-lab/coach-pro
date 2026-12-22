@@ -16,7 +16,7 @@ import { List, Row, Avatar, Badge, SectionHead, Notice } from "../../ui/componen
 import { useConfirm, useToast } from "../../ui/screen.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtDM } from "../../lib/dates.js";
-import { todayOf } from "../../engine/index.js";
+import { todayOf, deNom } from "../../engine/index.js";
 import { makeDemo } from "./spaces.js";
 import { inviteOf, isLinkApp, openInvite } from "./invite-link.js";
 import { PersonalizeSheet } from "./personalize.js";
@@ -76,7 +76,7 @@ export function DemoMenu({ open, onClose, where }) {
   const linkInvite = linkApp ? inviteOf(w) : null;
   const reset = async () => {
     const ok = await confirm(linkInvite
-      ? { title: "Repartir de zéro ?", text: `Tout repart de zéro sur ce téléphone : l'inscription de ${me && !me.provisionalName ? me.firstName : "l'élève"} recommence et l'espace de ${coach ? coach.firstName : "ton coach"} revient à son état de départ.`, confirmLabel: "Repartir de zéro", danger: true }
+      ? { title: "Repartir de zéro ?", text: `Tout repart de zéro sur ce téléphone : l'inscription ${deNom(me && !me.provisionalName ? me.firstName : "l'élève")} recommence et l'espace ${deNom(coach ? coach.firstName : "ton coach")} revient à son état de départ.`, confirmLabel: "Repartir de zéro", danger: true }
       : { title: "Repartir de zéro ?", text: "La démo revient à son état de départ : tes changements sont effacés. Le nom et la couleur restent.", confirmLabel: "Repartir de zéro", danger: true });
     if (!ok) return;
     onClose();
@@ -94,7 +94,7 @@ export function DemoMenu({ open, onClose, where }) {
     <div class="stack" style="--gap:18px">
       <div class="who">
         <div class="app-logo s" aria-hidden="true">é</div>
-        <div class="grow"><div class="strong clamp1">${where === "coach" ? `Espace coach de ${coach ? `${coach.firstName} ${coach.lastName}`.trim() : "Léa"}` : `App de ${me?.firstName || "l'élève"}`}</div>
+        <div class="grow"><div class="strong clamp1">${where === "coach" ? `Espace coach ${deNom(coach ? `${coach.firstName} ${coach.lastName}` : "Léa")}` : `App ${deNom(me?.firstName || "l'élève")}`}</div>
           <div class="small muted">Données fictives, sur cet appareil. ${w.clients.length} élèves, 12 semaines d'historique.</div></div>
       </div>
       <div>
@@ -102,8 +102,8 @@ export function DemoMenu({ open, onClose, where }) {
         <${List}>
           <${Row} icon="clipboard-list" title="Espace coach" sub=${coach ? `${coach.firstName} · ${w.clients.length} élèves` : ""} chevron selected=${where === "coach"} onClick=${() => go("/coach")} />
           ${linkApp
-            ? html`<${Row} icon="smartphone" tone="ok" title="App élève" sub=${me ? `Revenir à l'app de ${me.firstName}` : "Revenir à l'app"} chevron selected=${where === "eleve"} onClick=${() => go("/eleve")} />`
-            : html`<${Row} icon="smartphone" tone="ok" title="App élève" sub=${me ? `Vue de ${me.firstName} ${me.lastName} · changer d'élève` : "Choisir un élève"} chevron selected=${where === "eleve"} onClick=${() => setPick(true)} />`}
+            ? html`<${Row} icon="smartphone" tone="ok" title="App élève" sub=${me ? `Revenir à l'app ${deNom(me.firstName)}` : "Revenir à l'app"} chevron selected=${where === "eleve"} onClick=${() => go("/eleve")} />`
+            : html`<${Row} icon="smartphone" tone="ok" title="App élève" sub=${me ? `Vue ${deNom(me.firstName)} ${me.lastName} · changer d'élève` : "Choisir un élève"} chevron selected=${where === "eleve"} onClick=${() => setPick(true)} />`}
           ${FLAGS.presentation && width >= 1100 && html`<${Row} icon="monitor" tone="neutral" title="Mode présentation" sub="Coach et élève côte à côte" chevron onClick=${() => go("/presentation")} />`}
           <${Row} icon="dumbbell" tone="info" title="Je m'entraîne sans coach" sub="Quitter la démo : tes vraies données" chevron onClick=${() => go("/solo")} />
         <//>
@@ -160,7 +160,7 @@ function LinkMenu({ open, onClose }) {
   const coachSpace = async () => {
     const ok = await confirm({
       title: "Ouvrir l'espace coach ?",
-      text: `C'est l'espace de démo de ${coach}, avec des élèves fictifs. Ton app reste telle quelle : tu y reviens par ce menu.`,
+      text: `C'est l'espace de démo ${deNom(coach)}, avec des élèves fictifs. Ton app reste telle quelle : tu y reviens par ce menu.`,
       confirmLabel: "Ouvrir", // court : tient à côté d'« Annuler » sur un écran de 320 px
     });
     if (!ok) return;
@@ -171,7 +171,7 @@ function LinkMenu({ open, onClose }) {
     <div class="stack wrap-rows" style="--gap:18px">
       <div class="who">
         <div class="app-logo s" aria-hidden="true">é</div>
-        <div class="grow"><div class="strong clamp1">${first ? `App de ${first}` : `Ton app avec ${coach}`}</div>
+        <div class="grow"><div class="strong clamp1">${first ? `App ${deNom(first)}` : `Ton app avec ${coach}`}</div>
           <div class="small muted">${`C'est une démo d'${APP_NAME} : ce que tu notes reste sur ce téléphone, rien n'est envoyé à ${coach}.`}</div></div>
       </div>
       <${List}>

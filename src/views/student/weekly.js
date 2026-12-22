@@ -10,9 +10,9 @@ import { store, useWorld, useNow } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { plural, cleanText } from "../../lib/format.js";
-import { addDays, diffDays, weekday, fmtDM, fmtDayRel, fmtLong, fmtTime } from "../../lib/dates.js";
+import { addDays, dayKey, diffDays, fmtDM, fmtDayRel, fmtLong, fmtTime } from "../../lib/dates.js";
 import { detectDangerIn } from "../../ai/safety.js";
-import { TopBar, Button, TextArea, Field, Notice, Empty, Status, Avatar } from "../../ui/components.js";
+import { TopBar, Button, TextArea, Field, Empty, Status, Avatar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useStopScreen } from "../../ui/screen.js";
 import { VoicePlayer } from "./thread-voice.js";
@@ -47,6 +47,24 @@ function whenDay(key, today) {
   return n >= 0 && n < 7 ? fmtDayRel(key, today) : `le ${fmtLong(key)}`;
 }
 
+/**
+ * Le bilan envoyé, côté élève : quand attendre la réponse. Le délai est celui que le coach annonce, lu comme dans le fil
+ * (`replyPromise`), compté depuis l'envoi : il ne glisse pas d'un jour à l'autre (C16). Jour promis passé : on le dit
+ * simplement, avec le moyen d'écrire. Bilan rangé par le coach sans réponse (`archive`) : ni « lu », ni « validé ».
+ * @param {import("../../lib/types.js").Coach} coach @param {Checkin} chk @param {number} now @param {string} tz @param {string} today
+ * @returns {{ text: string, when: string, waiting: boolean, write: boolean }}
+ */
+export function sentLine(coach, chk, now, tz, today) {
+  const at = typeof chk.submittedAt === "number" ? chk.submittedAt : undefined;
+  const day = at === undefined ? "" : dayKey(at, tz);
+  const when = at === undefined ? "" : `Envoyé ${diffDays(day, today) < 7 ? fmtDayRel(day, today) : `le ${fmtLong(day)}`} à ${fmtTime(at, tz)}`;
+  if (chk.status === "archive") return { text: `${coach.firstName} n'a pas pu répondre à ce bilan. Si tu veux en parler, écris dans votre fil.`, when, waiting: false, write: true };
+  const p = E.replyPromise(coach, at, now, tz), said = E.replyWords(coach);
+  if (p.late) return { text: `${coach.firstName} n'a pas encore pu te répondre. Un petit mot dans votre fil peut aider.`, when, waiting: true, write: true };
+  // Le délai annoncé reste écrit à côté du jour promis : les mêmes mots que dans le fil.
+  return { text: `${coach.firstName} te répond ${p.text}.`, when: [when, p.by && said ? `répond ${said}` : ""].filter(Boolean).join(" · "), waiting: true, write: false };
+}
+
 /** @param {{ base: string, mode?: 'demo'|'solo' }} props */
 export function WeeklyView({ base, mode = "demo" }) {
   const w = useWorld();
@@ -64,7 +82,7 @@ export function WeeklyView({ base, mode = "demo" }) {
     const chk = (w.checkins || []).find(x => x && x.id === E.checkinId(c.id, cur.week)) || null;
     const days = E.daysOf(w, c.id) || {};
     const to = addDays(cur.week, 6) < today ? addDays(cur.week, 6) : today;
-    const m = program ? E.metrics(c, days, cur.week, to, { program, today, viewer: "eleve" }) : null;
+    const m = program ? E.metrics(c, days, cur.week, to, { program, today, viewer: "eleve", begun: true }) : null;
     const records = m ? new Set(m.prs.map(p => p.exerciseId)).size : 0;
     // Séances qui comptent : la règle de Séances et de Progrès (arrêtée ou laissée ouverte : comptée dès sa première
     // série), P2-4.
@@ -97,16 +115,16 @@ export function WeeklyView({ base, mode = "demo" }) {
     </div></div>`;
   }
   return html`<div class="scroll">${top}<div class="page sb-weekly">
-    <${Weekly} key=${cur.week} base=${base} coach=${coach} c=${c} today=${today} week=${cur.week} chk=${chk} m=${m}
+    <${Weekly} key=${cur.week} base=${base} coach=${coach} c=${c} today=${today} now=${now} week=${cur.week} chk=${chk} m=${m}
       records=${records} nextDue=${nextDue} done=${done} />
   </div></div>`;
 }
 
 /**
  * @param {{ base: string, coach: import("../../lib/types.js").Coach|null, c: import("../../lib/types.js").Client,
- *   today: string, week: string, chk: Checkin|null, m: any, records: number, nextDue: string, done: number }} p
+ *   today: string, now: number, week: string, chk: Checkin|null, m: any, records: number, nextDue: string, done: number }} p
  */
-function Weekly({ base, coach, c, today, week, chk, m, records, nextDue, done }) {
+function Weekly({ base, coach, c, today, now, week, chk, m, records, nextDue, done }) {
   const nav = useNav();
   const toast = useToast();
   const stop = useStopScreen();
@@ -172,19 +190,21 @@ function Weekly({ base, coach, c, today, week, chk, m, records, nextDue, done })
       <${Done} coach=${coach} chk=${/** @type {Checkin} */ (chk)} c=${c} today=${today} nextDue=${nextDue} onThread=${() => nav.go(`${base}/fil`)} />`;
   }
   if (sent && !editing) {
-    const replyBy = (() => { const n = addDays(today, 1); return weekday(n) === 7 ? addDays(n, 1) : n; })();
+    const line = reach && coach && chk ? sentLine(coach, chk, now, E.tzOf(c), today) : null;
     return html`${recap}
       <div class="sb-sent card pad-l">
         <span class="sb-sent-ico" aria-hidden="true"><${Icon} name="circle-check" /></span>
         <div class="grow stack" style="--gap:4px">
           <div class="h3">${reach ? "Envoyé." : "C'est gardé."}</div>
-          <div class="sub">${reach ? `${coachName} te répond d'ici ${fmtDayRel(replyBy, today)}.` : coach ? notReceivedLine(store.get(), coachName) : "Ton bilan est gardé dans tes progrès."}</div>
-          ${reach && html`<div class="mt4"><${Status} tone="info" icon="clock" label=${`En attente de ${coachName}`} /></div>`}
+          <div class="sub">${line ? line.text : coach ? notReceivedLine(store.get(), coachName) : "Ton bilan est gardé dans tes progrès."}</div>
+          ${line && line.when && html`<div class="xs muted">${line.when}</div>`}
+          ${reach && line && line.waiting && html`<div class="mt4"><${Status} tone="info" icon="clock" label=${`En attente ${E.deNom(coachName)}`} /></div>`}
+          ${line && line.write && html`<div class="mt8"><${Button} kind="secondary" icon="message-circle" onClick=${() => nav.go(`${base}/fil`)}>Écrire à ${coachName}<//></div>`}
         </div>
       </div>
       <${Answers} a=${a} />
       <div class="sb-wk-actions">
-        <${Button} kind="secondary" icon="pencil" onClick=${() => setEditing(true)}>Modifier mes réponses<//>
+        <${Button} kind="secondary" icon="pencil" onClick=${() => setEditing(true)}>${chk && chk.status === "archive" ? "Compléter et renvoyer" : "Modifier mes réponses"}<//>
       </div>
       <p class="xs muted sb-wk-next">Prochain bilan : ${fmtLong(nextDue)}.</p>`;
   }
@@ -209,7 +229,7 @@ function Weekly({ base, coach, c, today, week, chk, m, records, nextDue, done })
       <//>
       <p class="xs muted text-center">${missing > 0
         ? `Encore ${plural(missing, "réglage")} à choisir.`
-        : reach ? `${coachName} le lit et te répond.` : coach ? notReceivedLine(store.get(), coachName) : "Ton bilan est gardé dans tes progrès."}</p>
+        : reach ? `${coachName} te répond ${E.replyPromise(coach, now, now, E.tzOf(c)).text}.` : coach ? notReceivedLine(store.get(), coachName) : "Ton bilan est gardé dans tes progrès."}</p>
       ${editing && html`<${Button} kind="ghost" block onClick=${() => setEditing(false)}>Annuler les changements<//>`}
     </div>`;
 }
@@ -269,7 +289,7 @@ function Done({ coach, chk, c, today, nextDue, onThread }) {
       <div class="hstack" style="--gap:12px">
         ${coach ? html`<${Avatar} person=${coach} size="m" />` : html`<span class="tile ok" aria-hidden="true"><${Icon} name="circle-check" /></span>`}
         <div class="grow stack" style="--gap:2px">
-          <div class="h3">${coach ? (reply ? `La réponse de ${coachName}` : `${coachName} a validé ton bilan`) : "Bilan gardé"}</div>
+          <div class="h3">${coach ? (reply ? `La réponse ${E.deNom(coachName)}` : `${coachName} a validé ton bilan`) : "Bilan gardé"}</div>
           ${when && html`<div class="xs muted">${`${fmtDayRel(when, today)}${Number.isFinite(chk.validatedAt) ? ` à ${fmtTime(/** @type {number} */ (chk.validatedAt), tz)}` : ""}`}</div>`}
         </div>
         <${Status} tone="ok" label="Validé" />

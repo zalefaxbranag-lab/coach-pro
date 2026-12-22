@@ -1,6 +1,7 @@
 // Assistant hors IA (K16) : une suggestion n'est montrée que si la réponse automatique y répond vraiment.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import * as E from "../../src/engine/index.js";
 import { answersLocally } from "../../src/views/student/assistant-ctx.js";
 import { localAnswer } from "../../src/ai/fallback.js";
 
@@ -81,8 +82,8 @@ test("gestes sous la réponse : douleur à noter, malaise à signaler ; rien pou
   // Avec la vraie réponse automatique : une gêne au genou propose de la noter.
   assert.deepEqual(answerExtras(localAnswer("Je ressens une gêne au genou", CTX)), { pain: { zone: "genou" } });
   assert.deepEqual(answerExtras(localAnswer("Combien de repos entre les séries ?", CTX)), {});
-  // Tête qui tourne, vertiges, nausée : réponse connue + bouton « Prévenir Léa » (jamais automatique) ; en solo, le
-  // geste est le même côté réponse, mais l'écran ne montre aucun bouton coach (`onAlert` nul) et `alertWorld` ne fait rien.
+  // Tête qui tourne, vertiges, nausée : réponse connue + bouton « Prévenir Léa » (jamais automatique) ; en solo, « Noter ce
+  // malaise » : personne à prévenir, mais les séances deviennent douces, comme avec un coach (RE-05).
   for (const q of ["J'ai la tête qui tourne", "j'ai des vertiges depuis ce matin", "Nausée après la séance"]) {
     const r = localAnswer(q, CTX);
     assert.equal(r.known, true, q);
@@ -117,6 +118,8 @@ test("« Prévenir Léa » (K1) : alerte rangée, séance en cours arrêtée, é
   assert.equal(alertWorld(n, id, turn, now + 1000), n, "déjà prévenu : rien de plus");
   assert.equal(alertWorld(w, id, { id: "as-1", q, alert: "panique" }, now), w, "type inconnu");
   assert.equal(alertWorld(w, id, { id: "as-1", q }, now), w, "rien à signaler");
-  const solo = { ...w, coach: null };
-  assert.equal(alertWorld(solo, id, { id: "as-1", q, alert: "malaise" }, now), solo, "solo : pas de coach à prévenir");
+  const solo = /** @type {any} */ ({ ...w, coach: null }), noted = alertWorld(solo, id, { id: "as-1", q, alert: "malaise" }, now);
+  assert.equal(noted.messages.length, solo.messages.length, "solo : personne à prévenir, rien dans le fil");
+  assert.ok(E.agendaFor(noted, id, now).today.alert, "mais le malaise compte : repos aujourd'hui");
+  assert.ok(E.todayFor(noted, id, now + 86400000).clearance, "et des séances douces jusqu'à l'avis d'un médecin");
 });

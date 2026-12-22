@@ -6,7 +6,8 @@ import { store } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtShort, dayKey, fmtDuration } from "../../lib/dates.js";
-import { programFor, templateOf, propagateTemplate, propagationPreview, tzOf, todayOf, programProgress, showLoads, sessionCounts, exercisesWords } from "../../engine/index.js";
+import { programFor, templateOf, propagateTemplate, propagationPreview, tzOf, todayOf, daysOf, rulesOf, programProgress, showLoads, sessionCounts, exercisesWords,
+  repriseOf, repriseCut, breakSaid, resumePlanned, sessionsUnseen } from "../../engine/index.js";
 import { describeItem, describeBlock, programSummary, sessionMinutes } from "../../domain/program.js";
 import { Button, Notice, Empty, ProgressBar, Badge } from "../../ui/components.js";
 import { progressText, cycleEnding, deNom } from "./queue-logic.js";
@@ -15,7 +16,9 @@ import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { useDrafts } from "./editor-drafts.js";
 import { ClientRulesCard } from "./client-rules.js";
+import { awayTail } from "./away.js";
 import { perHandText } from "./editor-plan.js";
+import { MaxRow } from "./client-maxes.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -65,6 +68,25 @@ export function programEnd(w, client, now) {
 }
 
 /**
+ * Reprise après une coupure, dite au coach à côté de ses charges (engine/reprise.js) : les premières séances sont
+ * allégées, il peut choisir d'autres charges. Suivi en pause avec un jour de reprise : la coupure se compte jusque-là.
+ * "" : pas de coupure, règle « même charge », ou séances faites sur un autre téléphone (l'app ne sait pas s'il y a eu coupure).
+ * @param {World} w @param {Client} client @param {number} now
+ */
+export function comebackNote(w, client, now) {
+  if (client.status === "termine" || rulesOf(w, client.id).reprise === "meme" || sessionsUnseen(w, client)) return "";
+  const today = todayOf(client, now);
+  const on = resumePlanned(client, today);
+  const r = repriseOf(daysOf(w, client.id), on || today);
+  if (!r) return "";
+  const first = client.firstName || "ton élève";
+  const cut = Math.round(repriseCut(r.days) * 100);
+  const head = r.back < today ? `${first} a repris après ${breakSaid(r)} : cette première semaine est allégée`
+    : `Au retour ${deNom(first)}, après ${breakSaid(r)}, la première semaine est allégée`;
+  return `${head} (une série de moins, des charges environ ${cut} % plus basses). Elles remontent ensuite de séance en séance. Pour en choisir d'autres, touche « Modifier pour ${first} ».`;
+}
+
+/**
  * Section « Programme ».
  * @param {{ w: World, client: Client, base: string, now: number }} props
  */
@@ -94,6 +116,7 @@ export function ProgramSection({ w, client, base, now }) {
   const { prog, newCycle: ending, tone, card } = programEnd(w, client, now);
   // La suite prévue n'est pas redite ici : la carte du cycle suivant est juste dessous.
   const progTxt = progressText(prog, today, false);
+  const comeback = comebackNote(w, client, now);
   if (!p) {
     // Pas encore de programme, mais un cycle prévu (début à une date choisie) : sa carte, pas « Choisir un programme ».
     if (card) return html`<${NextCycle} clientId=${client.id} base=${base} />`;
@@ -108,7 +131,7 @@ export function ProgramSection({ w, client, base, now }) {
     setTake({});
     if (!token) { toast("Le programme est déjà à jour.", { tone: "ok" }); return; }
     haptic("success");
-    toast(`Programme ${deNom(first)} mis à jour.`, { tone: "ok", undo: () => store.revert(token) });
+    toast([`Programme ${deNom(first)} mis à jour.`, awayTail(token, [client.id])].filter(Boolean).join(" "), { tone: "ok", undo: () => store.revert(token) });
   };
   return html`<div class="stack" style="--gap:14px">
     <div class="card pad flat">
@@ -129,6 +152,8 @@ export function ProgramSection({ w, client, base, now }) {
         <${Button} kind="secondary" icon="pencil" onClick=${() => nav.go(`${base}/programme/${encodeURIComponent(p.id)}`)}>Modifier pour ${first}<//>
       </div>
     </div>
+    ${comeback && html`<${Notice} tone="info" icon="circle-play" title="Reprise en douceur">${comeback}<//>`}
+    <${MaxRow} w=${w} client=${client} now=${now} />
     <${NextCycle} clientId=${client.id} base=${base} />
     ${t && (changes.length > 0 || conflicts.length > 0) && html`<${Notice} tone="info" icon="layers" title="Nouvelle version du modèle"
         action=${html`<${Button} kind="primary" icon="repeat" onClick=${update}>${changes.length ? "Mettre à jour" : "Valider mes choix"}<//>`}>

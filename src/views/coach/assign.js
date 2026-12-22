@@ -20,17 +20,18 @@ import { addDays, fmtDM, tsAt } from "../../lib/dates.js";
 import { joinFr } from "../../lib/format.js";
 import { APP_NAME } from "../../config.js";
 import * as E from "../../engine/index.js";
+import { awayTail } from "./away.js";
 import { programSummary, cleanProgramName, firstNamesIn } from "../../domain/program.js";
 import { normText } from "../../domain/exercises.js";
 import { isFlagged } from "../../domain/health.js";
 import { zoneLabel } from "../../domain/zones.js";
 import { TEMPLATES } from "../../domain/templates.js";
-import { Avatar, Button, Empty, Notice, SearchInput, TopBar, Field } from "../../ui/components.js";
+import { Avatar, Button, Empty, Notice, SearchInput, TopBar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useToast } from "../../ui/screen.js";
 import { uid } from "../../lib/ids.js";
-import { goalIcon, goalLabel, levelFact, audienceLabel, isLibrary, programFacts, studentsLabel, quote, approxMin, dayLabel, deNom, dot } from "./programs-bits.js";
+import { goalIcon, goalLabel, levelFact, audienceLabel, isLibrary, programFacts, studentsLabel, quote, approxMin, dayLabel, deNom, dot, nameOf } from "./programs-bits.js";
 import { useWidth, TextField } from "./editor-fields.js";
 import { wordPlural } from "./shell.js";
 import { duplicateProgram } from "./editor-model.js";
@@ -41,7 +42,10 @@ import { duplicateProgram } from "./editor-model.js";
 /** @typedef {{ date: string, name: string, today: boolean }} Upcoming */
 /** @typedef {{ upcoming: Upcoming[], souple: boolean, startsOn: string|null }} Preview */
 /** Quand commence le programme assigné (K7) : à la fin du programme actuel, ou tout de suite. @typedef {'apres'|'maintenant'} StartPick */
-/** Élève dont le programme actuel a une fin à venir : il peut commencer le lendemain. @typedef {{ id: string, startsOn: string, endsOn: string, week: number, weeks: number }} Later */
+/** Élève dont le programme actuel a une fin à venir : il peut commencer le lendemain (`startsOn` ; vide : suivi en pause sans date
+ * de reprise, le jour n'est pas connu). @typedef {{ id: string, startsOn: string, endsOn: string, week: number, weeks: number }} Later */
+/** « le lundi 28 déc. », « après la reprise du suivi ». @param {string} on */
+const startWords = on => (on ? `le ${dayLabel(on)}` : "après la reprise du suivi");
 /** Point à vérifier avant d'assigner (CP-15) : un groupe d'élèves, à décocher pour ne pas leur assigner. @typedef {{ id: string, icon: string, title: string, sub: string, ids: string[] }} Check */
 
 /** Largeur (px) de la vue à partir de laquelle la liste et le résumé sont côte à côte. */
@@ -77,7 +81,7 @@ export function laterOf(w, ids, now) {
   const out = [];
   for (const id of ids) {
     const pp = E.programProgress(w, id, now);
-    if (pp && !pp.over) out.push({ id, startsOn: addDays(pp.endsOn, 1), endsOn: pp.endsOn, week: pp.week, weeks: pp.weeks });
+    if (pp && !pp.over) out.push({ id, startsOn: pp.open ? "" : addDays(pp.endsOn, 1), endsOn: pp.endsOn, week: pp.week, weeks: pp.weeks });
   }
   return out;
 }
@@ -126,8 +130,11 @@ export function shownNameOf(src, firstNames) {
 const RANK = /** @type {Record<string, number>} */ ({ essentiel: 1, complet: 2, expert: 3 });
 /** Élève à ménager : suivi Essentiel, ou en reprise (remise en forme, santé et bien-être). @param {Client} c */
 const gentle = c => c.level === "essentiel" || (!!c.goal && (c.goal.type === "remise_en_forme" || c.goal.type === "sante_bien_etre"));
-/** « Nina », « Nina et Paul », « Nina, Paul et 3 autres ». @param {Client[]} list */
-export const someNames = list => (list.length > 3 ? joinFr([...list.slice(0, 2).map(c => c.firstName), `${list.length - 2} autres`]) : joinFr(list.map(c => c.firstName)));
+/** « Nina », « Nina et Paul », « Nina, Paul et 3 autres » ; deux Julie : « Julie Mo. et Julie Ma. ». @param {Client[]} list @param {World} [w] */
+export const someNames = (list, w) => {
+  const name = (/** @type {Client} */ c) => (w && E.shownName(w, c)) || c.firstName;
+  return list.length > 3 ? joinFr([...list.slice(0, 2).map(name), `${list.length - 2} autres`]) : joinFr(list.map(name));
+};
 
 /**
  * Ce qui mérite un regard avant d'assigner `t` à ces élèves (CP-15), par groupes : questionnaire santé « oui » pas
@@ -152,17 +159,17 @@ export function assignChecks(w, t, chosen) {
     out.push({ id, icon, title: title(fresh), sub: typeof sub === "function" ? sub(fresh.length > 1) : sub, ids: fresh.map(c => c.id) });
   };
   const flagged = chosen.filter(c => !!c.health && (c.health.flagged || isFlagged(c.health.answers)) && !c.health.coachAck);
-  add("sante", "shield-alert", flagged, l => `${someNames(l)} : questionnaire santé « oui »`,
+  add("sante", "shield-alert", flagged, l => `${someNames(l, w)} : questionnaire santé « oui »`,
     many => `Tu n'as pas encore confirmé avoir vu ${many ? "leurs" : "ses"} réponses (dans « À traiter »).`);
   const zoned = chosen.filter(c => !!c.health && Array.isArray(c.health.zones) && c.health.zones.length > 0);
-  add("zones", "triangle-alert", zoned, l => `Zones à ménager : ${joinFr(l.slice(0, 3).map(c => `${c.firstName} (${joinFr(c.health.zones.slice(0, 2).map(z => zoneLabel(z.zone).toLowerCase()))})`))}${l.length > 3 ? ` et ${l.length - 3} autres` : ""}`,
+  add("zones", "triangle-alert", zoned, l => `Zones à ménager : ${joinFr(l.slice(0, 3).map(c => `${E.shownName(w, c) || c.firstName} (${joinFr(c.health.zones.slice(0, 2).map(z => zoneLabel(z.zone).toLowerCase()))})`))}${l.length > 3 ? ` et ${l.length - 3} autres` : ""}`,
     "Vérifie les exercices qui les sollicitent.");
   const demanding = t.level === "expert" || t.audience === "confirme";
   const below = demanding ? chosen.filter(c => gentle(c) || (RANK[c.level] || 0) < (RANK[t.level] || 0)) : [];
-  add("niveau", "triangle-alert", below, l => `${someNames(l)} : en reprise ou en suivi Essentiel`,
+  add("niveau", "triangle-alert", below, l => `${someNames(l, w)} : en reprise ou en suivi Essentiel`,
     `Ce programme est pensé pour ${t.level === "expert" ? "le suivi Expert" : "un public confirmé"}.`);
   const again = chosen.filter(c => { const p = E.programFor(w, c.id); return !!p && (p.templateId === t.id || p.id === t.id); });
-  add("deja", "repeat", again, l => `${someNames(l)} ${l.length > 1 ? "suivent" : "suit"} déjà ce programme`,
+  add("deja", "repeat", again, l => `${someNames(l, w)} ${l.length > 1 ? "suivent" : "suit"} déjà ce programme`,
     many => many ? "Une copie neuve remplace la leur : leurs réglages propres (charges, alternatives, jours) repartent du modèle."
       : "Une copie neuve remplace la sienne : ses réglages propres (charges, alternatives, jours) repartent du modèle.");
   return out;
@@ -194,8 +201,15 @@ export function afterAssign(base, isCycle, ids, targetId, planned = false) {
  * @returns {Preview|null}
  */
 function previewFor(w, t, c, now, late) {
-  const sim = assignFrom(w, t, [c.id], "prg_apercu", now, late ? [c.id] : []);
+  let sim = assignFrom(w, t, [c.id], "prg_apercu", now, late ? [c.id] : []);
   if (sim === w) return null;
+  // Suivi en pause : l'agenda d'après la reprise prévue ; sans date, aucun jour à montrer.
+  if (c.status === "en_pause") {
+    const on = E.resumePlanned(c, E.todayOf(c, now));
+    if (!on) return { upcoming: [], souple: false, startsOn: late ? "" : null };
+    now = tsAt(on, 12, 0, E.tzOf(c));
+    sim = E.setClientStatus(sim, { clientId: c.id, status: "actif" }, now);
+  }
   const sc = E.clientOf(sim, c.id);
   const nx = sc && sc.nextProgram;
   const at = nx ? tsAt(nx.startsOn, 12, 0, E.tzOf(c)) : now;
@@ -252,7 +266,8 @@ function Assign({ base, t, eleve, cycle }) {
   const shownName = (typed ?? proposed).trim() || proposed;
 
   const clients = useMemo(() => {
-    const list = (w.clients || []).filter(isActive);
+    // Venu de la fiche d'un élève en pause (préparer son prochain cycle) : lui aussi, son programme l'attend.
+    const list = (w.clients || []).filter(c => isActive(c) || (!!c && c.id === eleve && c.status === "en_pause"));
     /** @param {Client} c */
     const has = c => (E.programFor(w, c.id) ? 1 : 0);
     // Nouveau cycle : l'élève concerné en tête de liste, déjà coché.
@@ -319,35 +334,35 @@ function Assign({ base, t, eleve, cycle }) {
     haptic("success");
     const one = ids.length === 1;
     const one1 = one ? E.clientOf(token, ids[0]) : null;
-    const who = one1 ? one1.firstName : studentsLabel(ids.length, word);
+    const who = one1 ? nameOf(one1) : studentsLabel(ids.length, word);
     // Jours réels relus dans le monde écrit : qui attend la fin de son programme actuel, et jusqu'à quand.
-    const waits = ids.map(id => { const c = E.clientOf(token, id); return c && c.nextProgram ? c.nextProgram.startsOn : ""; }).filter(Boolean);
+    const waits = ids.map(id => E.clientOf(token, id)).filter(c => !!c && !!c.nextProgram).map(c => E.nextStartOf(c, E.todayOf(c, now)) || "");
     const rest = ids.length - waits.length;
     const text = !waits.length
       ? `${isCycle && one ? "Nouveau cycle assigné" : "Programme assigné"} à ${who}. Il démarre à ${one ? "sa" : "leur"} prochaine séance.`
-      : one ? dot(`${isCycle ? "Nouveau cycle prévu" : "Programme prévu"} pour ${who} : il commence le ${dayLabel(waits[0])}`)
+      : one ? dot(`${isCycle ? "Nouveau cycle prévu" : "Programme prévu"} pour ${who} : il commence ${startWords(waits[0])}`)
       : !rest ? `Programme assigné à ${who}. Chacun le commence à la fin de son programme actuel.`
       : `Programme assigné à ${who} : ${waits.length > 1 ? `${waits.length} le commencent à la fin de leur programme actuel` : "1 le commence à la fin de son programme actuel"}, ${rest > 1 ? "les autres dès leur prochaine séance" : "l'autre dès sa prochaine séance"}.`;
-    toast(text, { tone: "ok", undo: () => store.revert(token) });
+    toast([text, awayTail(token, ids)].filter(Boolean).join(" "), { tone: "ok", undo: () => store.revert(token) });
     nav.go(afterAssign(base, isCycle, ids, target ? target.id : "", waits.length > 0), { replace: true });
   };
 
   const n = chosen.length;
   const forTarget = n === 1 && !!first && !!target && first.id === target.id;
-  const cta = n ? (isCycle && forTarget && first ? `${firstLate ? "Prévoir" : "Lancer"} le nouveau cycle ${deNom(first.firstName)}`
-    : forTarget && first ? `Assigner à ${first.firstName}` : `Assigner à ${studentsLabel(n, word)}`) : "Assigner";
+  const cta = n ? (isCycle && forTarget && first ? `${firstLate ? "Prévoir" : "Lancer"} le nouveau cycle ${deNom(nameOf(first))}`
+    : forTarget && first ? `Assigner à ${nameOf(first)}` : `Assigner à ${studentsLabel(n, word)}`) : "Assigner";
   // « Nouveau cycle pour Julie » quand il tient dans la barre (côtés de 104 px, ~9 px par caractère) ; sinon
   // « Nouveau cycle », et le prénom passe dans la première ligne de la page.
-  const fullTitle = isCycle && target ? `Nouveau cycle pour ${target.firstName}` : "";
+  const fullTitle = isCycle && target ? `Nouveau cycle pour ${nameOf(target)}` : "";
   const fits = !!fullTitle && width - 224 >= fullTitle.length * 9;
   const title = !isCycle ? "Assigner" : fits ? fullTitle : "Nouveau cycle";
-  const lead = isCycle && target && !fits && html`<p class="cb-as-lead">Pour <strong>${target.firstName}</strong>${current.get(target.id)
+  const lead = isCycle && target && !fits && html`<p class="cb-as-lead">Pour <strong>${nameOf(target)}</strong>${current.get(target.id)
     ? html`, à la suite de <span class="wrap-any">${quote(/** @type {Program} */ (current.get(target.id)).name)}</span>` : ""}.</p>`;
 
   const head = html`<section class="card cb-as-tpl" aria-labelledby="cb-as-name">
     <span class="tile cb-as-ico" aria-hidden="true"><${Icon} name=${goalIcon(t.goal)} /></span>
     <div class="grow stack cb-as-tpl-text" style="--gap:4px">
-      <span class="eyebrow">${lib ? `Modèle ${APP_NAME}` : t.clientId ? `Programme ${owner ? deNom(owner.firstName) : `de ton ${word}`}` : "Mon programme"}</span>
+      <span class="eyebrow">${lib ? `Modèle ${APP_NAME}` : t.clientId ? `Programme ${owner ? deNom(nameOf(owner)) : `de ton ${word}`}` : "Mon programme"}</span>
       <h2 class="h3 clamp2 wrap-any" id="cb-as-name">${t.name}</h2>
       <span class="subline">${[programSummary(t), facts.minutes ? approxMin(facts.minutes) : "", goalLabel(t.goal), audienceLabel(t.audience), t.level === "tous" ? "" : levelFact(t.level)].filter(Boolean).join(" · ")}</span>
       ${target && html`<div class="cb-as-change">
@@ -368,7 +383,7 @@ function Assign({ base, t, eleve, cycle }) {
         ${shown.length
           ? html`<div class="list cb-as-list" role="group" aria-labelledby="cb-as-who-t">
               ${shown.map(c => { const e = late ? ends.get(c.id) : null; return html`<${ClientCheck} key=${c.id} c=${c} on=${sel.includes(c.id)} prog=${current.get(c.id) || null} t=${t}
-                onToggle=${toggle} cycle=${isCycle && !!target && c.id === target.id} after=${e ? e.startsOn : ""} />`; })}
+                onToggle=${toggle} cycle=${isCycle && !!target && c.id === target.id} after=${e ? (e.startsOn ? `dès le ${fmtDM(e.startsOn)}` : "après la reprise") : ""} />`; })}
             </div>`
           : html`<p class="cb-none">Aucun ${word} ne correspond à ${quote(q.trim())}.</p>`}
         ${single && clients.length > 1 && html`<button type="button" class="link small cb-as-more" onClick=${() => { haptic("tick"); setEveryone(true); }}>
@@ -383,17 +398,20 @@ function Assign({ base, t, eleve, cycle }) {
   const others = chosen.slice(1);
   const othersLate = late ? others.filter(c => ends.has(c.id)).length : 0;
   const pending = first ? nextOf(w, first) : null;
+  // Élèves dont l'app est sur un autre téléphone (RC-06) : le dire avant d'assigner, pas seulement après.
+  const far = awayTail(w, chosen.map(c => c.id));
   const summary = clients.length > 0 && html`<${Summary} t=${t} first=${first} n=${n} preview=${preview} prog=${first ? current.get(first.id) || null : null}
     again=${again} word=${word} cycle=${isCycle && !!first && !!target && first.id === target.id} progress=${progress}
     startsOn=${firstLate && preview ? preview.startsOn : null} othersLate=${othersLate} pending=${pending}
-    checks=${checks.filter(c => c.id !== "deja")} name=${shownName} />`;
+    checks=${checks.filter(c => c.id !== "deja")} name=${shownName} far=${far} unseen=${E.studentAway(w, first)}
+    resend=${!!first && E.awaitingInvite(first, E.daysOf(w, first.id))} />`;
   const nameCard = html`<${ShownName} value=${typed ?? proposed} source=${t.name} leak=${leak} word=${word}
     onChange=${(/** @type {string} */ v) => setTyped(v)} />`;
 
   const button = html`<${Button} kind="primary" size="l" block icon="users" disabled=${!n} onClick=${assign}>${cta}<//>`;
   const sheets = html`
     <${ConfirmSheet} open=${ask} onClose=${() => setAsk(false)} onConfirm=${doAssign} chosen=${chosen} checks=${checks}
-      replacing=${replacing} late=${late} nLate=${late ? later.length : 0} name=${shownName} word=${word} />
+      replacing=${replacing} late=${late} nLate=${late ? later.length : 0} name=${shownName} word=${word} far=${far} />
     <${ProgramPicker} open=${picker} onClose=${() => setPicker(false)} w=${w} t=${t} goal=${target && target.goal ? target.goal.type : t.goal}
       who=${target ? target.firstName : ""}
       onPick=${(/** @type {Program} */ p) => {
@@ -447,9 +465,9 @@ function ShownName({ value, source, leak, word, onChange }) {
  * Confirmation avant d'assigner à plusieurs (CP-15) : ce qui se passe pour leur programme en cours, puis chaque point
  * à vérifier, en groupe coché d'office : le décocher retire ces élèves de l'assignation.
  * @param {{ open: boolean, onClose: () => void, onConfirm: (ids: string[]) => void, chosen: Client[], checks: Check[],
- *   replacing: Client[], late: boolean, nLate: number, name: string, word: string }} props
+ *   replacing: Client[], late: boolean, nLate: number, name: string, word: string, far?: string }} props
  */
-function ConfirmSheet({ open, onClose, onConfirm, chosen, checks, replacing, late, nLate, name, word }) {
+function ConfirmSheet({ open, onClose, onConfirm, chosen, checks, replacing, late, nLate, name, word, far }) {
   const [off, setOff] = useSeeded(open, () => /** @type {string[]} */ ([]));
   const out = new Set(checks.filter(c => off.includes(c.id)).flatMap(c => c.ids));
   const ids = chosen.map(c => c.id).filter(id => !out.has(id));
@@ -460,7 +478,7 @@ function ConfirmSheet({ open, onClose, onConfirm, chosen, checks, replacing, lat
   const what = late
     ? (nLate === n ? "Chacun le commence à la fin de son programme actuel." : `${nLate > 1 ? `${nLate} le commencent` : "1 le commence"} à la fin de leur programme actuel, les autres dès leur prochaine séance.`)
     : replacing.length
-      ? `${replacing.length === n ? "Leur programme en cours s'arrête" : `Le programme en cours de ${someNames(replacing)} s'arrête`} à leur prochaine séance. L'historique de chacun reste intact.`
+      ? `${replacing.length === n ? "Leur programme en cours s'arrête" : `Le programme en cours de ${someNames(replacing, store.get())} s'arrête`} à leur prochaine séance. L'historique de chacun reste intact.`
       : "Chacun le commence à sa prochaine séance.";
   return html`<${Sheet} open=${open} onClose=${onClose} title=${title}
     footer=${html`<${Button} kind="secondary" onClick=${onClose}>Annuler<//>
@@ -468,6 +486,7 @@ function ConfirmSheet({ open, onClose, onConfirm, chosen, checks, replacing, lat
         ${ids.length ? `Assigner à ${studentsLabel(ids.length, word)}` : `Aucun ${word} choisi`}<//>`}>
     <div class="stack cb-as-confirm" style="--gap:14px">
       <p class="sub"><span class="strong wrap-any">${quote(name)}</span> pour ${studentsLabel(n, word)}. ${what}</p>
+      ${far && html`<p class="small sub"><${Icon} name="smartphone" class="ca-inline" />${far}</p>`}
       ${checks.length > 0 && html`<div class="stack" style="--gap:8px">
         <h3 class="h3">À vérifier</h3>
         <p class="xs muted">Décoche un groupe pour ne pas lui assigner ce programme.</p>
@@ -536,7 +555,7 @@ function ProgramPicker({ open, onClose, w, t, goal, who, onPick }) {
 function nextOf(w, c) {
   const nx = c.nextProgram;
   const p = nx ? (w.programs || []).find(x => !!x && x.id === nx.programId) : null;
-  return nx && p ? { name: p.name, startsOn: nx.startsOn } : null;
+  return nx && p ? { name: p.name, startsOn: E.nextStartOf(c, E.todayOf(c, Date.now())) || "" } : null;
 }
 
 /**
@@ -549,16 +568,16 @@ function WhenChoice({ value, onChange, chosen, later, current }) {
   const c0 = chosen[0];
   const p0 = current.get(c0.id) || null;
   /** @param {string} id */
-  const nameOf = id => (chosen.find(c => c.id === id) || { firstName: "" }).firstName;
+  const whoIs = id => { const c = chosen.find(x => x.id === id); return c ? nameOf(c) : ""; };
   let lateSub = "";
-  if (one && p0) lateSub = `${dot(`Le ${dayLabel(later[0].startsOn)}`)} ${c0.firstName} termine d'abord ${quote(p0.name)}.`;
+  if (one && p0) lateSub = `${later[0].startsOn ? dot(`Le ${dayLabel(later[0].startsOn)}`) : "Après la reprise du suivi."} ${nameOf(c0)} termine d'abord ${quote(p0.name)}.`;
   else {
     const shown = later.length > 3 ? later.slice(0, 2) : later;
     const more = later.length - shown.length;
-    const dates = shown.map(l => `${nameOf(l.id)} le ${fmtDM(l.startsOn)}`);
+    const dates = shown.map(l => `${whoIs(l.id)} ${l.startsOn ? `le ${fmtDM(l.startsOn)}` : "après la reprise du suivi"}`);
     const rest = chosen.filter(c => !later.some(l => l.id === c.id));
     lateSub = dot(joinFr(more ? [...dates, `${more} autres, chacun à sa date`] : dates))
-      + (rest.length === 1 ? ` ${rest[0].firstName} : dès sa prochaine séance.` : rest.length > 1 ? ` Les ${rest.length} autres : dès leur prochaine séance.` : "");
+      + (rest.length === 1 ? ` ${nameOf(rest[0])} : dès sa prochaine séance.` : rest.length > 1 ? ` Les ${rest.length} autres : dès leur prochaine séance.` : "");
   }
   const opts = /** @type {{ v: StartPick, title: string, sub: string }[]} */ ([
     { v: "apres", title: `Commencer à la fin de ${one ? "son" : "leur"} programme actuel`, sub: lateSub },
@@ -604,9 +623,9 @@ function ClientCheck({ c, on, prog, t, onToggle, cycle, after }) {
   const name = `${c.firstName} ${c.lastName || ""}`.trim();
   const same = !!prog && (prog.templateId === t.id || prog.id === t.id);
   const sub = cycle
-    ? (prog ? (after ? `Nouveau cycle après ${quote(prog.name)}, dès le ${fmtDM(after)}` : `Nouveau cycle, remplace ${quote(prog.name)}`) : "Nouveau cycle")
+    ? (prog ? (after ? `Nouveau cycle après ${quote(prog.name)}, ${after}` : `Nouveau cycle, remplace ${quote(prog.name)}`) : "Nouveau cycle")
     : same ? "Suit déjà ce programme"
-    : prog ? (after ? `Après ${quote(prog.name)}, dès le ${fmtDM(after)}` : `Remplace ${quote(prog.name)}`) : "Aucun programme";
+    : prog ? (after ? `Après ${quote(prog.name)}, ${after}` : `Remplace ${quote(prog.name)}`) : "Aucun programme";
   return html`<button type="button" class=${`row cb-check-row cb-as-row${on ? " is-on" : ""}`} role="checkbox" aria-checked=${String(on)}
       aria-label=${`${name}, ${sub}`} onClick=${() => onToggle(c.id)}>
     <span class="check" data-on=${String(on)} aria-hidden="true"><${Icon} name="check" stroke=${3} /></span>
@@ -622,15 +641,18 @@ function ClientCheck({ c, on, prog, t, onToggle, cycle, after }) {
 
 /**
  * Ce que verra le premier élève coché, ce que ça remplace (ou après quoi ça vient), et ce qui se passe pour les autres.
- * `startsOn` : jour où il commence quand il attend la fin de son programme actuel ; `othersLate` : combien des autres
+ * `startsOn` : jour où il commence quand il attend la fin de son programme actuel ("" : après la reprise du suivi, sans
+ * date ; null : tout de suite) ; `othersLate` : combien des autres
  * attendent aussi la fin du leur ; `pending` : cycle déjà prévu pour lui, que celui-ci remplace.
  * `checks` : ce qui mérite un regard (santé, reprise face à un programme exigeant), sous l'aperçu (CP-15) ;
- * `name` : le nom que verront les élèves (CP-17).
+ * `name` : le nom que verront les élèves (CP-17) ; `far` : ce qui n'arrive pas chez ceux dont l'app est sur un autre téléphone
+ * ("" : tout arrive), `unseen` : c'est le cas du premier, `resend` : il n'a pas encore ouvert son lien, à renvoyer.
  * @param {{ t: Program, first: Client|null, n: number, preview: Preview|null, prog: Program|null,
- *   again: Client[], word: string, cycle?: boolean, progress?: { week: number, weeks: number, endsOn: string, daysLeft: number, over: boolean }|null,
- *   startsOn?: string|null, othersLate?: number, pending?: { name: string, startsOn: string }|null, checks?: Check[], name?: string }} props
+ *   again: Client[], word: string, cycle?: boolean, progress?: { week: number, weeks: number, endsOn: string, daysLeft: number, over: boolean, open?: boolean }|null,
+ *   startsOn?: string|null, othersLate?: number, pending?: { name: string, startsOn: string }|null, checks?: Check[], name?: string,
+ *   far?: string, unseen?: boolean, resend?: boolean }} props
  */
-function Summary({ t, first, n, preview, prog, again, word, cycle, progress, startsOn, othersLate = 0, pending, checks = [], name }) {
+function Summary({ t, first, n, preview, prog, again, word, cycle, progress, startsOn, othersLate = 0, pending, checks = [], name, far = "", unseen = false, resend = false }) {
   if (!first) {
     return html`<section class="card cb-as-sum is-empty" aria-labelledby="cb-as-sum-t">
       <h2 class="h3" id="cb-as-sum-t">Aperçu</h2>
@@ -638,6 +660,7 @@ function Summary({ t, first, n, preview, prog, again, word, cycle, progress, sta
     </section>`;
   }
   const up = preview ? preview.upcoming : [];
+  const waits = typeof startsOn === "string"; // début différé ("" : après la reprise du suivi)
   const others = n - 1;
   const othersSoon = others - othersLate;
   const othersText = !othersLate ? `Et ${studentsLabel(others, word)} de plus, chacun à partir de sa prochaine séance.`
@@ -646,7 +669,7 @@ function Summary({ t, first, n, preview, prog, again, word, cycle, progress, sta
   return html`<section class="card cb-as-sum" aria-labelledby="cb-as-sum-t" aria-live="polite">
     <div class="cb-as-sum-head">
       <${Avatar} person=${first} size="s" />
-      <h2 class="h3 clamp1 wrap-any" id="cb-as-sum-t">${first.firstName} verra</h2>
+      <h2 class="h3 clamp1 wrap-any" id="cb-as-sum-t">${unseen ? `Aperçu pour ${nameOf(first)}` : `${nameOf(first)} verra`}</h2>
     </div>
     ${up.length
       ? html`<ol class="cb-as-days">
@@ -656,28 +679,29 @@ function Summary({ t, first, n, preview, prog, again, word, cycle, progress, sta
           </li>`)}
         </ol>
         ${preview && preview.souple && html`<p class="xs muted cb-as-note">Jours libres : ${programSummary(t).replace(/, jours libres$/, "")}, les dates sont des propositions.</p>`}`
-      : html`<p class="sub small">${programSummary(t)}, ${dot(startsOn ? `à partir du ${dayLabel(startsOn)}` : "à partir de sa prochaine séance")}</p>`}
+      : html`<p class="sub small">${programSummary(t)}, ${dot(startsOn ? `à partir du ${dayLabel(startsOn)}` : waits ? "après la reprise du suivi" : "à partir de sa prochaine séance")}</p>`}
     <ul class="cb-as-facts">
       ${cycle && progress && html`<li><${Icon} name="calendar-clock" size=${16} />
         <span>${progress.over
           ? `Son programme actuel est terminé depuis ${dayLabel(progress.endsOn)} (${progress.weeks} semaines).`
-          : dot(`Son programme actuel en est à la semaine ${progress.week} sur ${progress.weeks} et se termine ${dayLabel(progress.endsOn)}`)}</span></li>`}
+          : dot(`Son programme actuel en est à la semaine ${progress.week} sur ${progress.weeks} et ${progress.open ? "attend la reprise du suivi" : `se termine ${dayLabel(progress.endsOn)}`}`)}</span></li>`}
       <li><${Icon} name="repeat" size=${16} />
         <span>${prog
-          ? startsOn
-            ? html`Commence le ${dayLabel(startsOn)}, à la fin de <span class="wrap-any">${quote(prog.name)}</span>.`
+          ? waits
+            ? html`Commence ${startWords(startsOn || "")}, à la fin de <span class="wrap-any">${quote(prog.name)}</span>.`
             : html`Remplace <span class="wrap-any">${quote(prog.name)}</span> dès sa prochaine séance. Son historique reste intact.`
           : "Aucun programme en cours pour l'instant."}</span></li>
       ${pending && html`<li><${Icon} name="calendar-x" size=${16} />
-        <span>Le cycle déjà prévu, <span class="wrap-any">${quote(pending.name)}</span> (${dayLabel(pending.startsOn)}), est remplacé.</span></li>`}
-      <li><${Icon} name="message-circle" size=${16} /><span>Un message dans l'app lui annonce ${name ? html`<span class="wrap-any">${quote(name)}</span>` : "le changement"}.</span></li>
+        <span>Le cycle déjà prévu, <span class="wrap-any">${quote(pending.name)}</span>${pending.startsOn ? ` (${dayLabel(pending.startsOn)})` : ""}, est remplacé.</span></li>`}
+      ${!unseen && html`<li><${Icon} name="message-circle" size=${16} /><span>Un message dans l'app lui annonce ${name ? html`<span class="wrap-any">${quote(name)}</span>` : "le changement"}.</span></li>`}
+      ${far && html`<li><${Icon} name="smartphone" size=${16} /><span>${far}${resend ? " Le lien déjà envoyé garde l'ancien programme : renvoie-le ensuite." : ""}</span></li>`}
       ${others > 0 && html`<li><${Icon} name="users" size=${16} /><span>${othersText}</span></li>`}
     </ul>
     ${checks.length > 0 && html`<${Notice} tone="warn" icon="triangle-alert" title="À vérifier">
       <ul class="cb-as-warn">${checks.map(c => html`<li key=${c.id}><span class="strong">${c.title}.</span> ${c.sub}</li>`)}</ul>
     <//>`}
     ${again.length > 0 && !(cycle && again.length === 1 && first && again[0].id === first.id) && html`<${Notice} tone="warn" icon="triangle-alert">
-      ${joinFr(again.map(c => c.firstName))} ${again.length > 1 ? "suivent" : "suit"} déjà ce programme : une copie neuve remplacera la ${again.length > 1 ? "leur" : "sienne"}, réglages propres compris (charges, alternatives, jours).
+      ${joinFr(again.map(nameOf))} ${again.length > 1 ? "suivent" : "suit"} déjà ce programme : une copie neuve remplacera la ${again.length > 1 ? "leur" : "sienne"}, réglages propres compris (charges, alternatives, jours).
     <//>`}
   </section>`;
 }

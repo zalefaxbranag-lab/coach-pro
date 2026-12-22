@@ -3,7 +3,7 @@
    calculés une fois par monde et par minute (partagés entre la pastille des onglets et les écrans). */
 import { useMemo, useState, useLayoutEffect, useEffect, useRef } from "../../lib/html.js";
 import { useNow } from "../../lib/store.js";
-import { queue, clientState, pendingCheckins, clientOf } from "../../engine/index.js";
+import { queue, board, clientState, pendingCheckins, shownName } from "../../engine/index.js";
 import { HOLD_MS } from "../student/onboarding-flow.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
@@ -42,8 +42,12 @@ function perMinute(fn) {
   };
 }
 
-/** File « À traiter » (12 cartes au plus). */
+/** File « À traiter », entière. */
 export const queueOf = perMinute((w, now) => queue(w, now));
+/** L'écran « À traiter » : la file, « Déjà vus aujourd'hui », « À suivre » et « Tout roule » (`board`). */
+export const boardOf = perMinute((w, now) => board(w, now));
+/** Le même, les séances en présentiel pas notées dépliées une par une. */
+export const splitBoardOf = perMinute((w, now) => board(w, now, { split: true }));
 /** Bilans à valider (élèves actifs). */
 export const pendingOf = perMinute((w, now) => pendingCheckins(w, now));
 
@@ -59,8 +63,8 @@ export function stateOf(w, id, now) {
   return s;
 }
 
-/** Prénom d'un élève (repli « Ton élève »). @param {World} w @param {string} id */
-export const firstNameOf = (w, id) => (clientOf(w, id) || { firstName: "" }).firstName || "Ton élève";
+/** Prénom d'un élève pour le coach, avec l'initiale du nom si un autre élève a le même (`shownName` ; repli « Ton élève »). @param {World} w @param {string} id */
+export const firstNameOf = (w, id) => shownName(w, id) || "Ton élève";
 
 /** Prénom puis nom. @param {Client|null|undefined} c */
 export const fullName = c => (c ? `${c.firstName || ""} ${c.lastName || ""}`.trim() || "Élève" : "Élève");
@@ -82,11 +86,6 @@ export function useWide(ref, min = 900) {
     return () => ro.disconnect();
   }, [min]);
   return wide;
-}
-
-/** Préfère-t-on moins d'animations ? */
-export function reducedMotion() {
-  try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { return false; }
 }
 
 /**

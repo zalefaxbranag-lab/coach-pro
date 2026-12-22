@@ -4,24 +4,30 @@
 import { html, useMemo, useState } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
-import { fmtTime, fmtAgo, fmtDuration, dayShort, weekday, fmtShort, fmtDayRel, tsAt } from "../../lib/dates.js";
-import { kg as fmtKg, num, plural, eur } from "../../lib/format.js";
+import { fmtTime, fmtAgo, fmtDuration, dayShort, weekday, fmtShort, addDays, diffDays } from "../../lib/dates.js";
+import { kg as fmtKg, num, plural } from "../../lib/format.js";
 import {
-  todayFor, sessionInProgress, daysOf, tzOf, agendaFor, receiptsFor, undoDecision, dayWord, weightSeries, clientOf, nutritionModeOf,
-  programFor, todayOf, logSessionForClient, painAnswered, activeMinutes, moveOptions, aJour, deJour, firstSessionPreview, plannedWord, decisionTitle, effortWordLow, inPersonOn,
+  todayFor, sessionInProgress, coachDaysOf, coachNutrition, tzOf, agendaFor, receiptsFor, undoDecision, dayWord, weightSeries, clientOf, nutritionModeOf,
+  programOn, todayOf, absenceKnown, shownName, logSessionForClient, activeMinutes, moveOptions, aJour, deJour, firstSessionPreview, plannedWord, decisionTitle, effortWordLow, inPersonOn,
   todayTitle,
   logSetCounts, setsWords, warmWord, planWords, liveWords, // comptes d'une séance, les mêmes que chez l'élève (NE-06, NC-06)
 } from "../../engine/index.js";
-import { getExercise } from "../../domain/exercises.js";
-import { zoneLabel } from "../../domain/zones.js";
-import { Badge, Status, ProgressBar, Notice, Empty, Button, Stepper, Check, Chips, Chip, Segmented } from "../../ui/components.js";
+import { Badge, Status, ProgressBar, Notice, Empty, Button, Stepper, Chips, Chip, Segmented, Select } from "../../ui/components.js";
 import { WeekDots } from "../../ui/charts.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
-import { useToast } from "../../ui/screen.js";
-import { asSeenBy, nothingLine, keepUnits, deNom, LEVEL_LABEL } from "./queue-logic.js";
+import { useToast, useConfirm } from "../../ui/screen.js";
+import { SessionSheet, PastSessions, dayWords, notedOn, planOn, setName } from "./client-sessions.js";
+import { SetRows, draftOf, oddRow, setsDone } from "./sets-rows.js";
+import { keptWords, rowsOf, sessionShown, withEdit } from "./log-edits.js";
+import { TAP_GUARD_MS } from "./client-status.js";
+import { asSeenBy, nothingLine, keepUnits, deNom, endDot, LEVEL_LABEL } from "./queue-logic.js";
+import { logCostText } from "./money-words.js";
+import { daysOf, pausesOf, programFor, unnotedOpen } from "../../engine/index.js"; // séances d'avant une pause ou la fin (RC-08)
+import { SessionMoney } from "./money-parts.js";
+import { farAway, phoneLine } from "./away.js";
 import { MoveSheet } from "../shared/move-sheet.js";
-import { recordsOfSets, recordsList } from "../../engine/index.js";
+import { recordsOfSets, recordsList, breakWords, coachSwap, formOfDay, modeSaid, hiddenToday, studentAway } from "../../engine/index.js";
 import { cap } from "../../lib/format.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
@@ -39,8 +45,6 @@ export function setText(s) {
   return parts.join(" · ") || "Série notée";
 }
 const FEEL = { facile: { word: "facile", icon: "smile" }, correct: { word: "correct", icon: "meh" }, dur: { word: "dur", icon: "frown" } };
-/** @param {string|undefined} id */
-const exName = id => (getExercise(id) || { name: "" }).name;
 
 /**
  * Séance en cours, en direct : progression et séries qui arrivent (la plus récente en haut).
@@ -50,7 +54,7 @@ export function LiveSession({ w, client, now, limit = 6 }) {
   const live = sessionInProgress(w, client.id, now);
   const plan = useMemo(() => (live ? todayFor(w, client.id, now) : null), [w, client.id, live && live.setsDone]);
   if (!live) return null;
-  const names = new Map((plan ? plan.items : []).map(it => [it.itemId, it.name]));
+  const items = new Map((plan ? plan.items : []).map(it => [it.itemId, it]));
   const sets = [...(live.log.sets || [])].sort((a, b) => b.at - a.at).slice(0, limit);
   const subs = (plan ? plan.substitutions : []).slice(-2);
   const lw = liveWords(live); // séries de travail, comme l'en-tête de l'élève (NE-06)
@@ -68,7 +72,7 @@ export function LiveSession({ w, client, now, limit = 6 }) {
         const f = s.feel ? FEEL[s.feel] : null;
         return html`<li key=${`${s.itemId}-${s.set}-${s.at}`} class="ca-set">
           <span class="grow stack" style="--gap:1px">
-            <span class="small strong clamp1">${names.get(s.itemId) || exName(s.exerciseId) || "Exercice"}</span>
+            <span class="small strong clamp1">${setName(s, items.get(s.itemId))}</span>
             <span class="xs sub tnum">Série ${s.set} · ${setText(s)}</span>
           </span>
           ${s.pr && html`<${Badge} tone="ok" icon="trophy">Record<//>`}
@@ -77,15 +81,15 @@ export function LiveSession({ w, client, now, limit = 6 }) {
       })}
     </ol>`}
     ${!sets.length && html`<p class="small sub mt8">Pas encore de série notée.</p>`}
-    ${subs.map(s => html`<p key=${s.itemId} class="ca-sub xs"><${Icon} name="repeat" /><span>${asSeenBy(s.why, client.firstName)}</span></p>`)}
+    ${subs.map(s => html`<p key=${s.itemId} class="ca-sub xs"><${Icon} name="repeat" /><span>${asSeenBy(coachSwap(w, client, live.date, s), client.firstName)}</span></p>`)}
   </div>`;
 }
 
 /**
- * Séance faite aujourd'hui : récapitulatif.
- * @param {{ w: World, log: SessionLog, client: Client }} props
+ * Séance faite aujourd'hui : récapitulatif, et de quoi l'ouvrir (lire les séries ; notée par le coach : corriger, retirer).
+ * @param {{ w: World, log: SessionLog, client: Client, onOpen?: () => void }} props
  */
-function DoneRecap({ w, log, client }) {
+function DoneRecap({ w, log, client, onOpen }) {
   const sets = log.sets || [];
   const tonnage = sets.reduce((s, x) => s + (Number.isFinite(x.kg) && Number.isFinite(x.reps) ? /** @type {number} */ (x.kg) * /** @type {number} */ (x.reps) : 0), 0);
   const min = log.endedAt && log.startedAt ? activeMinutes(log) : null; // temps actif : une séance oubliée ouverte ne dure pas des heures
@@ -93,7 +97,7 @@ function DoneRecap({ w, log, client }) {
   return html`<div class="ca-done">
     <div class="between">
       <span class="hstack" style="--gap:8px"><${Icon} name="circle-check" class="ca-ok" /><span class="strong clamp1">${log.status === "abandonnee" ? "Séance arrêtée" : "Séance faite"} · ${log.name}</span></span>
-      <span class="xs muted tnum">${fmtTime(log.startedAt, tzOf(client))}</span>
+      <span class="xs muted tnum">${log.late ? "notée après coup" : fmtTime(log.startedAt, tzOf(client))}</span>
     </div>
     <div class="ca-chips mt8">
       ${min && html`<span class="ca-pill tnum"><${Icon} name="clock" />${fmtDuration(min)}</span>`}
@@ -101,9 +105,11 @@ function DoneRecap({ w, log, client }) {
       ${tonnage > 0 && html`<span class="ca-pill tnum"><${Icon} name="dumbbell" />${num(Math.round(tonnage), 0)} kg soulevés</span>`}
       ${Number.isFinite(log.rpe) && html`<span class="ca-pill tnum"><${Icon} name="activity" />Effort ${log.rpe}/10 · ${effortWord(log.rpe)}</span>`}
       ${log.by === "coach" && html`<span class="ca-pill"><${Icon} name="users" />En présentiel</span>`}
+      ${log.reprise && html`<span class="ca-pill"><${Icon} name="circle-play" />Reprise après ${breakWords(log.reprise.days)}</span>`}
     </div>
     ${prs.length > 0 && html`<p class="small mt8"><${Badge} tone="ok" icon="trophy">${prs.length > 1 ? `${prs.length} records` : "Record"}<//> ${cap(recordsList(prs))}</p>`}
     ${log.note && html`<blockquote class="ca-quote mt8"><p class="pre wrap-any">${log.note}</p></blockquote>`}
+    ${onOpen && html`<button type="button" class="ca-link" onClick=${() => { haptic("tap"); onOpen(); }}>${log.by === "coach" ? "Corriger ou retirer" : "Voir les séries"}</button>`}
   </div>`;
 }
 
@@ -142,12 +148,16 @@ export function waitingLine(f, pv, level = "Essentiel") {
 
 /**
  * Section « Aujourd'hui ». `waiting` : invitation pas encore ouverte, rien n'est prévu avant son arrivée ; on dit ce qui
- * l'attendra (sa première séance, en version découverte pour un élève Essentiel).
- * @param {{ w: World, client: Client, now: number, waiting?: boolean }} props
+ * l'attendra (sa première séance, en version découverte pour un élève Essentiel). `onOpen(date, logId)` : ouvrir une séance.
+ * @param {{ w: World, client: Client, now: number, waiting?: boolean, onOpen?: (date: string, logId: string) => void }} props
  */
-export function TodaySection({ w, client, now, waiting = false }) {
-  if (!waiting) return html`<${TodayBody} w=${w} client=${client} now=${now} />`;
+export function TodaySection({ w, client, now, waiting = false, onOpen }) {
   const f = (!client.provisionalName && client.firstName) || "ton élève";
+  if (!waiting) return !farAway(w, client) ? html`<${TodayBody} w=${w} client=${client} now=${now} onOpen=${onOpen} />` : html`<div class="ca-plan">
+    <span class="tile neutral" aria-hidden="true"><${Icon} name="smartphone" /></span>
+    <div class="grow stack" style="--gap:2px"><span class="strong">Tout se note sur son téléphone</span>
+      <span class="small sub">En démo, rien n'en arrive ici : ni séances, ni poids, ni bilans. Demande des nouvelles à ${f} par WhatsApp ou SMS, depuis son fil.</span></div>
+  </div>`;
   const pv = firstSessionPreview(w, client.id, now);
   return html`<div class="ca-plan">
     <span class="tile neutral" aria-hidden="true"><${Icon} name="send" /></span>
@@ -156,33 +166,29 @@ export function TodaySection({ w, client, now, waiting = false }) {
   </div>`;
 }
 
-/** @param {{ w: World, client: Client, now: number }} props */
-function TodayBody({ w, client, now }) {
+/** @param {{ w: World, client: Client, now: number, onOpen?: (date: string, logId: string) => void }} props */
+function TodayBody({ w, client, now, onOpen }) {
   const plan = useMemo(() => todayFor(w, client.id, now), [w, client.id, Math.floor(now / 60000)]);
   const live = sessionInProgress(w, client.id, now);
-  const days = daysOf(w, client.id);
+  const days = coachDaysOf(w, client.id); // seulement ce que l'élève partage (VE-10)
   const date = plan ? plan.date : "";
   const day = days[date] || null;
   const consent = client.consent || /** @type {any} */ ({});
   const first = client.firstName || "Ton élève";
   const logs = day && Array.isArray(day.sessions) ? day.sessions.filter(l => l && l.status !== "en_cours") : [];
   const done = logs.filter(l => (l.sets || []).length || l.status === "faite");
-  const r = day && day.readiness;
   const series = useMemo(() => (consent.corps !== false && date ? weightSeries(days, date, date) : []), [w, client.id, date]);
   const avg7 = series.length ? series[series.length - 1].avg7 : undefined;
-  const nut = plan && plan.nutrition;
+  const nut = plan && plan.nutrition ? coachNutrition(w, client.id, now) : null;
   const habits = Array.isArray(client.habits) ? client.habits : [];
   const showFood = consent.nutrition !== false;
 
   /** @type {any} */
   let session = null;
   if (live) session = html`<${LiveSession} w=${w} client=${client} now=${now} />`;
-  else if (done.length) session = html`<div class="stack" style="--gap:10px">${done.map(l => html`<${DoneRecap} key=${l.id} w=${w} log=${l} client=${client} />`)}</div>`;
+  else if (done.length) session = html`<div class="stack" style="--gap:10px">${done.map(l => html`<${DoneRecap} key=${l.id} w=${w} log=${l} client=${client} onOpen=${onOpen && (() => onOpen(date, l.id))} />`)}</div>`;
   else if (plan && plan.kind === "seance") {
-    // Forme du jour non partagée : la séance adaptée se dit sans sa cause (ni « forme basse », ni « douleur »).
-    const formShared = consent.forme !== false;
-    const mode = plan.mode === "prudente" ? (formShared ? "mode prudent (douleur signalée)" : "version adaptée aujourd'hui")
-      : plan.mode === "legere" ? (formShared ? "version légère (forme basse)" : "version légère (adaptée aujourd'hui)") : "";
+    const mode = modeSaid(w, client, plan); // la vraie raison, sans ce que l'élève ne partage pas
     // Ce que voit l'élève, d'après l'agenda (NC-05) : « Première séance prévue demain (Séance C), possible dès
     // aujourd'hui » un jour de repos, « Rattrapage possible aujourd'hui : … », sinon « Prévu aujourd'hui : … ».
     const head = plan.agenda.today.kind === "seance" ? todayTitle(plan.agenda.today, plan.date, plan.agenda.next) : `Prévu aujourd'hui : ${plan.name || "séance"}`;
@@ -208,20 +214,19 @@ function TodayBody({ w, client, now }) {
   // Ce qui n'est pas partagé est dit une fois, en haut de la fiche ; ce qui n'est pas noté tient sur une ligne.
   const formOn = consent.forme !== false, bodyOn = consent.corps !== false, foodOn = showFood && nutritionModeOf(client) !== "aucune";
   const habitsOn = habits.length > 0 && showFood;
-  // Une réponse seule à « Tu vas mieux ? » n'est pas une forme du jour : pas de tuile qui dirait « Aucune douleur ».
-  const hasForm = formOn && !!r && painAnswered(r);
+  // Ce qui est dit de sa forme, même à moitié, et ce qui ne l'est pas (engine/coach-day.js).
+  const form = formOfDay(w, client, now);
   const hasWeight = bodyOn && !!(day && day.weight);
   const hasMeals = foodOn && !!nut && (mealCount(nut) > 0 || (nut.mode === "calories" && !!nut.week && nut.week.days > 0));
   const habitsNoted = habitsOn && !!day && !!day.habits && habits.some(h => /** @type {any} */ (day.habits)[h] !== undefined);
-  const empty = nothingLine([formOn && !hasForm ? "forme" : "", bodyOn && !hasWeight ? "poids" : "", foodOn && !hasMeals ? "repas" : "", habitsOn && !habitsNoted ? "habitudes" : ""]);
+  // Noté pendant une période restée privée : ni « noté », ni « rien noté ». App sur un autre téléphone : on ne sait pas.
+  const hid = hiddenToday(w, client, date), away = studentAway(w, client);
+  const none = [formOn && !form.said ? "forme" : "", bodyOn && !hasWeight ? "poids" : "", foodOn && !hasMeals ? "repas" : "", habitsOn && !habitsNoted ? "habitudes" : ""].filter(x => x && !hid.has(x));
+  const empty = away ? phoneLine(none) : nothingLine(none);
 
-  const formTile = hasForm && r && html`<div class="card pad flat ca-tile">
+  const formTile = form.lines.length > 0 && html`<div class="card pad flat ca-tile">
     <div class="ca-tile-h"><${Icon} name="battery-medium" /><span>Forme du jour</span></div>
-    <div class="stack" style="--gap:6px">
-      <${FormLine} icon="moon" label=${`${["Mauvaise nuit", "Nuit correcte", "Bonne nuit"][r.sleep - 1] || "Nuit"}${Number.isFinite(r.sleepH) ? ` (${num(/** @type {number} */ (r.sleepH), 1)}\u00a0h)` : ""}`} tone=${r.sleep === 1 ? "warn" : ""} />
-      <${FormLine} icon="zap" label=${["Énergie basse", "Énergie moyenne", "Énergie haute"][r.energy - 1] || "Énergie"} tone=${r.energy === 1 ? "warn" : ""} />
-      <${FormLine} icon=${r.pain && r.pain.score > 0 ? "triangle-alert" : "circle-check"} label=${r.pain && r.pain.score > 0 ? `Douleur : ${zoneLabel(r.pain.zone).toLowerCase()}, ${r.pain.score}/10` : "Aucune douleur"} tone=${r.pain && r.pain.score > 0 ? "danger" : "ok"} />
-    </div>
+    <div class="stack" style="--gap:6px">${form.lines.map(l => html`<${FormLine} key=${l.key} icon=${l.icon} label=${l.text} tone=${l.tone} />`)}</div>
   </div>`;
   const weightTile = hasWeight && day && day.weight && html`<div class="card pad flat ca-tile">
     <div class="ca-tile-h"><${Icon} name="scale" /><span>Poids</span></div>
@@ -232,9 +237,9 @@ function TodayBody({ w, client, now }) {
   return html`<div class="stack" style="--gap:12px">
     ${session}
     ${plan && plan.substitutions.length > 0 && !live && html`<div class="stack" style="--gap:4px">
-      ${plan.substitutions.map(s => html`<p key=${s.itemId} class="ca-sub xs"><${Icon} name="repeat" /><span>${asSeenBy(s.why, client.firstName)}</span></p>`)}
+      ${plan.substitutions.map(s => html`<p key=${s.itemId} class="ca-sub xs"><${Icon} name="repeat" /><span>${asSeenBy(coachSwap(w, client, date, s), client.firstName)}</span></p>`)}
     </div>`}
-    ${empty && html`<p class="small muted ca-empty-line"><${Icon} name="clock" />${empty}</p>`}
+    ${empty && html`<p class="small muted ca-empty-line"><${Icon} name=${away ? "smartphone" : "clock"} />${empty}</p>`}
     ${formTile && weightTile ? html`<div class="ca-grid2">${formTile}${weightTile}</div>` : formTile || weightTile}
     ${hasMeals && nut && html`<div class="card pad flat ca-tile">
       <div class="ca-tile-h"><${Icon} name="utensils" /><span>Repas</span></div>
@@ -299,113 +304,181 @@ function MealsBody({ nut }) {
 /** Mot de l'effort ressenti (échelle 1 à 10) : l'échelle unique du moteur, celle que l'élève touche (EN-05). @param {number} v */
 export const effortWord = v => effortWordLow(v);
 
+/** Jours passés proposés dans « Séance faite avec moi » (« Autre jour »). */
+const LOG_BACK = 14;
+
 /**
- * Séances notables pour une date : celle prévue par l'agenda, sinon la première du programme.
+ * Séance proposée pour un jour : celle prévue ce jour-là, sinon la suivante du programme à cette date (la même règle que
+ * `logSessionForClient` sans séance choisie).
  * @param {World} w @param {string} clientId @param {string} date @param {number} now @returns {string}
  */
 function plannedSessionId(w, clientId, date, now) {
-  const p = programFor(w, clientId);
+  const p = programOn(w, clientId, date);
   if (!p || !Array.isArray(p.sessions) || !p.sessions.length) return "";
+  // Pas encore notée, même si le suivi s'est arrêté depuis : celle qui était prévue ce jour-là (RC-08).
+  const c = clientOf(w, clientId), miss = c && unnotedOpen(w, c, now).find(u => u.date === date);
+  if (miss && p.sessions.some(s => s.id === miss.sessionId)) return miss.sessionId;
   const ag = agendaFor(w, clientId, now);
-  const d = ag ? ag.days.find(x => x.date === date && x.sessionId) : null;
-  return (d && d.sessionId) || p.sessions[0].id;
+  const d = ag ? ag.days.find(x => x.date === date && x.sessionId && x.status !== "faite") : null;
+  if (d && d.sessionId && p.sessions.some(s => s.id === d.sessionId)) return d.sessionId;
+  const plan = planOn(w, clientId, date, now);
+  const id = plan && (plan.log ? "" : plan.sessionId) || (plan && plan.agenda.next && plan.agenda.next.sessionId) || "";
+  return p.sessions.some(s => s.id === id) ? id : p.sessions[0].id;
 }
 
 /**
- * Feuille « Séance faite avec moi » : la séance prévue ce jour-là, cochée telle quelle ; le coach ajuste séries,
- * répétitions, charges et effort, puis note (forfait décompté ou paiement à la séance, comme le dit la feuille).
- * @param {{ w: World, clientId: string, date?: string, now: number, onClose: () => void, onDone?: () => void }} props
+ * Les jours où une séance avec le coach peut encore se noter : aujourd'hui et les deux semaines d'avant, jamais avant
+ * l'arrivée de l'élève ; plus loin, celles d'avant une pause, la fin du suivi ou un nouveau programme qui attendent encore une
+ * réponse (RC-08) ;
+ * `extra` : le jour d'une carte de la file, même plus ancien. Chacun dit où il en est (`absent` : prévue avec le coach, rien de
+ * noté).
+ * @param {World} w @param {Client} client @param {number} now @param {string} [extra]
+ * @returns {{ date: string, logs: SessionLog[], planned: string, absent: boolean }[]} du plus récent au plus ancien
  */
-export function LogSessionSheet({ w, clientId, date, now, onClose, onDone }) {
+export function loggableDays(w, client, now, extra) {
+  const today = todayOf(client, now), ag = agendaFor(w, client.id, now);
+  const joined = client.invite && Number.isFinite(client.invite.joinedAt) ? todayOf(client, /** @type {number} */ (client.invite.joinedAt)) : "";
+  const from = [addDays(today, -LOG_BACK), client.since || "", joined].sort().pop() || today;
+  const keys = [];
+  for (let d = today; d >= from; d = addDays(d, -1)) keys.push(d);
+  if (!keys.length) keys.push(today);
+  const end = keys[keys.length - 1], off = pausesOf(client, daysOf(w, client.id), today), prog = programFor(w, client.id);
+  const miss = new Map(unnotedOpen(w, client, now).filter(u => client.status === "termine" || off.some(p => p.to === null || p.to > u.date) || programOn(w, client.id, u.date) !== prog).map(u => [u.date, u.name]));
+  keys.push(...[...new Set([...miss.keys(), ...(extra ? [extra] : [])])].filter(k => k < end).sort().reverse());
+  return keys.map(date => {
+    const d = ag ? ag.days.find(x => x.date === date) : null;
+    return { date, logs: notedOn(w, client.id, date), planned: miss.get(date) || (d && d.kind === "seance" && d.status !== "faite" ? d.name || "Séance" : ""), absent: miss.has(date) || !!(d && d.absent && date < today) };
+  });
+}
+/**
+ * Jour de la dernière séance prévue avec le coach et restée sans rien de noté (« » : aucune). Après un passage à distance, la
+ * feuille s'ouvre sur elle : aujourd'hui, l'élève s'entraîne seul. @param {World} w @param {Client} client @param {number} now
+ */
+export const lastUnnoted = (w, client, now) => (loggableDays(w, client, now).find(d => d.absent && !d.logs.length) || { date: "" }).date;
+
+/**
+ * Feuille « Séance faite avec moi » : le jour (aujourd'hui, hier, ou un autre des deux dernières semaines : une séance
+ * oubliée se note pour son jour), la séance prévue ce jour-là, cochée telle quelle ; le coach ajuste séries, répétitions,
+ * charges et effort, puis note (forfait décompté ou paiement à la séance, comme le dit la feuille). Jour déjà noté : la
+ * feuille le dit tout de suite et ouvre la séance, au lieu de proposer une séance neuve pour la refuser ensuite (C17).
+ * Changer de jour garde la séance choisie et ses réglages (RC-05, log-edits.js) ; ce qui ne peut pas suivre est dit, et gardé.
+ * @param {{ w: World, clientId: string, date?: string, now: number, onClose: () => void, onDone?: () => void, onWrite?: () => void }} props
+ */
+export function LogSessionSheet({ w: live, clientId, date, now, onClose, onDone, onWrite }) {
   const toast = useToast();
+  const confirm = useConfirm();
+  // Une fois la séance notée, la feuille garde ce qu'elle montrait le temps d'absorber un second toucher.
+  const [kept, setKept] = useState(/** @type {World|null} */ (null));
+  const w = kept || live, closing = !!kept;
   const client = clientOf(w, clientId);
-  const program = programFor(w, clientId);
   const tz = client ? tzOf(client) : "Europe/Paris";
   const today = client ? todayOf(client, now) : "";
-  const day = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : today;
-  const [sid, setSid] = useState(() => plannedSessionId(w, clientId, day, now));
-  const at = day === today ? now : tsAt(day, 12, 0, tz);
-  const plan = useMemo(() => (sid ? todayFor(w, clientId, at, { sessionId: sid }) : null), [sid, clientId, day]);
-  const items = plan ? plan.items.filter(it => it.sets.length > 0) : [];
-  /** @typedef {{ on: boolean, sets: number, reps: number|null, kg: number|null, sec: number|null }} Row */
-  const init = () => /** @type {Record<string, Row>} */ (Object.fromEntries(items.map(it => {
-    const s0 = it.sets[0] || /** @type {any} */ ({});
-    return [it.itemId, { on: true, sets: it.sets.length, reps: Number.isFinite(s0.reps) ? s0.reps : null, kg: Number.isFinite(s0.kg) && s0.kg > 0 ? s0.kg : null, sec: Number.isFinite(s0.sec) ? s0.sec : null }];
-  })));
-  const [rows, setRows] = useState(init);
-  const [rowsFor, setRowsFor] = useState(sid);
+  const asked = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : today;
+  const days = useMemo(() => (client ? loggableDays(w, client, now, asked) : []), [w, clientId, today]);
+  const [day, setDay] = useState(asked);
+  const [wanted, setWanted] = useState(/** @type {import("./log-edits.js").Wanted|null} */ (null));
+  const [edits, setEdits] = useState(/** @type {import("./log-edits.js").LogEdits} */ ({}));
+  const [seen, setSeen] = useState(false);
+  const program = programOn(w, clientId, day); // celui de ce jour-là
+  const plannedId = useMemo(() => plannedSessionId(w, clientId, day, now), [clientId, day]);
+  const sid = sessionShown(program ? program.sessions.map(s => s.id) : [], wanted, plannedId);
+  const plan = useMemo(() => (sid ? planOn(w, clientId, day, now, sid) : null), [sid, clientId, day]);
+  const items = (plan ? plan.items : []).filter(it => it.sets.length > 0).map(it => ({ itemId: it.itemId, name: it.name, exerciseId: it.exerciseId, ref: it.sets[0], sets: it.sets }));
+  const asPlanned = /** @type {Record<string, import("./sets-rows.js").RowDraft>} */ (Object.fromEntries(items.map(it => [it.itemId, { on: true, sets: it.sets.map(s => draftOf(s)) }])));
+  const rows = rowsOf(items, asPlanned, edits, sid);
   const [open, setOpen] = useState(/** @type {string|null} */ (null));
   const [rpe, setRpe] = useState(7);
-  if (rowsFor !== sid) { setRowsFor(sid); setRows(init()); setOpen(null); }
   if (!client || !program) return null;
-  const first = client.firstName || "ton élève";
-  const b = client.billing || /** @type {any} */ ({});
-  const total = Number.isFinite(b.sessionsTotal) ? b.sessionsTotal : 0;
-  const used = Number.isFinite(b.sessionsUsed) ? b.sessionsUsed : 0;
-  // Au-delà du forfait, on le dit (la séance est due), sans plafonner le compte.
-  const effect = b.formula === "forfait" && total > 0
-    ? `1 séance décomptée du forfait (${used + 1} sur ${total} après celle-ci)${used + 1 > total ? ` : ${plural(used + 1 - total, "séance")} au-delà, à régler` : ""}.`
-    : b.formula === "seance" && b.price > 0 ? `Un paiement de ${eur(b.price)} est créé (séance à l'unité).` : "";
-  /** @param {string} id @param {Partial<Row>} patch */
-  const edit = (id, patch) => setRows(x => ({ ...x, [id]: { ...x[id], ...patch } }));
-  const chosen = items.filter(it => rows[it.itemId] && rows[it.itemId].on);
-  const when = day === today ? "aujourd'hui" : fmtDayRel(day, today);
+  /** Une ligne réglée par le coach : cette séance est la sienne, même s'il change de jour. @param {string} id @param {import("./sets-rows.js").RowDraft} r */
+  const setRow = (id, r) => {
+    const it = items.find(x => x.itemId === id);
+    if (!it || closing) return;
+    setEdits(e => withEdit(e, sid, it, asPlanned[id], r));
+    setWanted({ sid, day });
+  };
+  const effect = logCostText(client, day); // ce que coûte cette séance, absence déjà comptée comprise
+  const first = shownName(w, client) || "ton élève"; // deux élèves au même prénom : l'initiale du nom
+  const here = days.find(d => d.date === day) || { logs: notedOn(w, clientId, day), planned: "" };
+  const noted = here.logs[0] || null;
+  const own = Object.keys(edits).length > 0; // des réglages pas encore notés
+  // S'il en attend pour un autre jour, la séance relue (ou retirée) rend la feuille, sans rien perdre.
+  if (seen && noted) return html`<${SessionSheet} w=${w} clientId=${clientId} date=${day} logId=${noted.id} now=${now} onClose=${own ? () => setSeen(false) : onDone || onClose} onWrite=${onWrite} />`;
+  /** @param {string} d */
+  const pickDay = d => { if (!closing) setDay(d); };
+  const yesterday = days[1] && days[1].date === addDays(today, -1) ? days[1] : null;
+  const older = days.filter(d => d.date !== today && d !== yesterday);
+  // « Autre jour » commence par la dernière séance prévue et pas notée.
+  const firstOlder = older.find(d => d.planned && !d.logs.length) || older[0];
+  const chosen = items.filter(it => rows[it.itemId] && rows[it.itemId].on && rows[it.itemId].sets.length);
+  const when = dayWords(day, today);
+  const followed = keptWords({ day, sid, planned: here.planned && sid !== plannedId ? here.planned : "", wanted, edits, items, name: (program.sessions.find(s => s.id === sid) || { name: "" }).name });
+  /** Croix, fond, retour : ces réglages ne se perdent pas d'un geste de travers. « Annuler » ferme tout de suite. */
+  const leave = async () => {
+    if (closing) return;
+    if (own && !(await confirm({ title: "Fermer sans noter la séance ?", text: "Ce que tu viens de régler sera perdu.", confirmLabel: "Fermer", cancelLabel: "Continuer" }))) return;
+    onClose();
+  };
 
-  const save = () => {
-    /** @type {any[]} */
-    const sets = [];
-    for (const it of chosen) {
-      const r = rows[it.itemId];
-      for (let i = 0; i < Math.max(1, r.sets); i++) {
-        /** @type {any} */
-        const s = { itemId: it.itemId };
-        if (r.reps !== null) s.reps = r.reps;
-        if (r.kg !== null) s.kg = r.kg;
-        if (r.sec !== null) s.sec = r.sec;
-        if (s.reps === undefined && s.sec === undefined) s.reps = 1;
-        sets.push(s);
-      }
+  const save = async () => {
+    if (closing) return;
+    // Un chiffre étonnant (140 kg au lieu de 14) : la même question que dans la séance de l'élève, avant qu'il devienne un
+    // record et la charge de la prochaine fois.
+    /** @type {Set<string>} */
+    const said = new Set();
+    for (let odd = oddRow(items, rows, said); odd; odd = oddRow(items, rows, said)) {
+      if (!(await confirm({ title: odd.title, text: odd.text, confirmLabel: "Oui, c'est bien ça", cancelLabel: "Corriger" }))) { setOpen(odd.item.itemId); return; }
+      said.add(odd.key);
     }
     const t = Date.now();
     /** @type {any} */
-    const args = { clientId, sessionId: sid, rpe, sets };
+    const args = { clientId, sessionId: sid, rpe, sets: setsDone(items, rows) };
     if (day !== today) args.date = day;
     const token = store.update(`Séance en présentiel ${deNom(first)}`, x => logSessionForClient(x, args, t));
-    if (!token) { toast(`Rien n'a été noté : une séance est déjà notée ${when} pour ${first}.`, { tone: "danger" }); return; }
+    if (!token) { toast(endDot(`Rien n'a été noté : une séance est déjà notée ${when} pour ${first}`), { tone: "danger" }); return; }
     haptic("success");
-    toast(`Séance notée pour ${first}${effect ? ` · ${effect.replace(/\.$/, "")}` : ""}.`, { tone: "ok", undo: () => store.revert(token) });
-    if (onDone) onDone(); else onClose();
+    setKept(live);
+    setTimeout(() => {
+      if (onDone) onDone(); else onClose();
+      toast(endDot(`Séance notée pour ${first}${day === today ? "" : `, ${when}`}${effect ? ` · ${effect.replace(/\.$/, "")}` : ""}`), { tone: "ok", undo: () => store.revert(token) });
+    }, TAP_GUARD_MS);
   };
 
-  return html`<${Sheet} open=${true} onClose=${onClose} title="Séance faite avec moi"
-      footer=${html`<${Button} kind="secondary" onClick=${onClose}>Annuler<//><${Button} kind="primary" icon="check" disabled=${!chosen.length} onClick=${save}>Noter la séance<//>`}>
+  const which = day === today ? "auj" : yesterday && day === yesterday.date ? "hier" : "autre";
+  const dayPicker = days.length > 1 && html`<div class="stack ca-log-day" style="--gap:8px">
+    <${Segmented} label="Jour de la séance" value=${which} onChange=${(/** @type {string} */ v) => pickDay(v === "auj" ? today : v === "hier" && yesterday ? yesterday.date : firstOlder.date)}
+      options=${[{ value: "auj", label: "Aujourd'hui" }, ...(yesterday ? [{ value: "hier", label: "Hier" }] : []), ...(older.length ? [{ value: "autre", label: "Autre jour" }] : [])]} />
+    ${which === "autre" && html`<${Select} label="Autre jour" value=${day} onChange=${pickDay}
+      options=${older.map(d => ({ value: d.date, label: `${cap(fmtShort(d.date))}${d.logs.length ? " · déjà notée" : d.planned ? " · à noter" : ""}` }))} />`}
+  </div>`;
+
+  if (noted) {
+    const busy = noted.status === "en_cours", mine = noted.by === "coach";
+    /** @param {() => void} say */
+    const finish = say => { setKept(live); setTimeout(() => { (onDone || onClose)(); say(); }, TAP_GUARD_MS); };
+    return html`<${Sheet} open=${true} onClose=${leave} title="Séance faite avec moi"
+        footer=${html`<${Button} kind="secondary" onClick=${leave}>Fermer<//><${Button} kind="primary" icon="eye" onClick=${() => { haptic("tap"); setSeen(true); }}>Voir la séance<//>`}>
+      <div class="stack ca-scope ca-log" style="--gap:14px">
+        ${dayPicker}
+        <${Notice} tone=${busy ? "info" : "ok"} icon=${busy ? "dumbbell" : "circle-check"} title=${busy ? `${first} est en séance` : `${noted.name || "Séance"}, déjà notée ${when}`}>
+          ${busy ? "La séance en cours se note toute seule, dans son app."
+            : `${mine ? "Tu l'as notée" : `${first} l'a faite dans son app`}${noted.endedAt && day === today ? ` (fin à ${fmtTime(noted.endedAt, tz)})` : ""}. Une seule séance par jour : ouvre-la pour la ${mine ? "corriger ou la retirer" : "revoir"}, ou choisis un autre jour${own ? " : tes réglages y sont gardés" : ""}.`}
+        <//>
+        <${SessionMoney} client=${client} date=${day} log=${noted} done=${closing} finish=${finish} />
+      </div>
+    <//>`;
+  }
+
+  return html`<${Sheet} open=${true} onClose=${leave} title="Séance faite avec moi"
+      footer=${html`<${Button} kind="secondary" disabled=${closing} onClick=${onClose}>Annuler<//><${Button} kind="primary" icon="check" disabled=${closing || !chosen.length} onClick=${save}>Noter la séance<//>`}>
     <div class="stack ca-scope ca-log" style="--gap:14px">
-      <p class="small sub" style="margin:0">${first}, ${when}${day !== today ? ` (${fmtShort(day)})` : ""}. Coche ce qui a été fait, ajuste si besoin.</p>
+      <p class="small sub" style="margin:0">${first}, ${when}${day !== today && diffDays(day, today) < 7 ? ` (${fmtShort(day)})` : ""}. Coche ce qui a été fait, ajuste si besoin.</p>
+      ${dayPicker}
       ${program.sessions.length > 1 && html`<${Chips} label="Séance">
-        ${program.sessions.map(se => html`<${Chip} key=${se.id} pressed=${se.id === sid} onClick=${() => setSid(se.id)}>${se.name}<//>`)}
+        ${program.sessions.map(se => html`<${Chip} key=${se.id} pressed=${se.id === sid} onClick=${() => { if (!closing) setWanted({ sid: se.id, day }); }}>${se.name}<//>`)}
       <//>`}
+      ${followed && html`<p class="small sub" style="margin:0" role="status"><${Icon} name="info" class="ca-inline" />${followed}</p>`}
       ${!items.length ? html`<${Notice} icon="dumbbell">Cette séance n'a pas d'exercice à noter.<//>`
-        : html`<ul class="ca-log-list">
-          ${items.map(it => {
-            const r = rows[it.itemId];
-            if (!r) return null;
-            const sum = [`${r.sets} × ${r.sec !== null && r.reps === null ? `${r.sec} s` : r.reps ?? "—"}`, r.kg !== null ? fmtKg(r.kg) : ""].filter(Boolean).join(" · ");
-            const isOpen = open === it.itemId;
-            return html`<li key=${it.itemId} class=${`ca-log-item${r.on ? "" : " off"}`}>
-              <div class="ca-log-row">
-                <${Check} checked=${r.on} onChange=${(/** @type {boolean} */ v) => edit(it.itemId, { on: v })} label=${`${it.name} : fait`} />
-                <span class="grow stack" style="--gap:1px;min-width:0"><span class="small strong clamp1">${it.name}</span><span class="xs sub tnum">${sum}</span></span>
-                ${r.on && html`<button type="button" class="btn ghost ca-tap" aria-expanded=${String(isOpen)} onClick=${() => { haptic("tick"); setOpen(isOpen ? null : it.itemId); }}>${isOpen ? "OK" : "Ajuster"}</button>`}
-              </div>
-              ${r.on && isOpen && html`<div class="ca-log-edit">
-                <label class="ca-log-f"><span class="xs muted">Séries</span><${Stepper} value=${r.sets} min=${1} max=${10} step=${1} decimals=${0} label=${`${it.name} : séries`} onChange=${(/** @type {number} */ v) => edit(it.itemId, { sets: v })} /></label>
-                ${r.reps !== null && html`<label class="ca-log-f"><span class="xs muted">Répétitions</span><${Stepper} value=${r.reps} min=${1} max=${100} step=${1} decimals=${0} label=${`${it.name} : répétitions`} onChange=${(/** @type {number} */ v) => edit(it.itemId, { reps: v })} /></label>`}
-                ${r.sec !== null && r.reps === null && html`<label class="ca-log-f"><span class="xs muted">Durée</span><${Stepper} value=${r.sec} min=${5} max=${3600} step=${5} decimals=${0} unit="s" label=${`${it.name} : durée en secondes`} onChange=${(/** @type {number} */ v) => edit(it.itemId, { sec: v })} /></label>`}
-                ${r.kg !== null && html`<label class="ca-log-f"><span class="xs muted">Charge</span><${Stepper} value=${r.kg} min=${0} max=${500} step=${2.5} decimals=${2} unit="kg" label=${`${it.name} : charge en kilos`} onChange=${(/** @type {number} */ v) => edit(it.itemId, { kg: v })} /></label>`}
-              </div>`}
-            </li>`;
-          })}
-        </ul>`}
+        : html`<${SetRows} key=${sid} items=${items} rows=${rows} disabled=${closing} open=${open} onOpen=${setOpen} onRow=${setRow} />`}
       <div class="ca-log-effort">
         <span class="stack" style="--gap:1px"><span class="small strong">Effort ressenti</span><span class="xs muted">${rpe}/10 : ${effortWord(rpe)}</span></span>
         <${Stepper} value=${rpe} min=${1} max=${10} step=${1} decimals=${0} label="Effort ressenti sur 10" onChange=${(/** @type {number} */ v) => setRpe(v)} />
@@ -420,18 +493,23 @@ export function LogSessionSheet({ w, clientId, date, now, onClose, onDone }) {
  * « Suggérée », pas « Prévue » (l'élève choisit ses jours ; même mot que chez l'élève, `plannedWord`). La version
  * courte (découverte, express) se lit sous le nom de la séance (`shortWords`), pas dans le statut.
  * @param {import("../../engine/agenda.js").AgendaDay} d @param {string} [mode] rythme de l'agenda
+ * @param {boolean} [known] séance en présentiel : le coach a dit que l'élève manquait (`absenceKnown`) ; sinon « Pas notée »
  */
-export function dayStatus(d, mode) {
+export function dayStatus(d, mode, known = false) {
   if (d.inProgress) return { word: "En cours", icon: "dumbbell", tone: "info" };
-  if (d.sick) return { word: "Malade", icon: "moon", tone: "neutral" };
+  if (d.sick) return { word: d.stop === "douleur" ? "Douleur forte" : d.stop ? "Signe grave" : "Malade", icon: d.stop ? "shield-alert" : "moon", tone: "neutral" };
   if (d.status === "faite") return { word: d.abandoned ? "Arrêtée" : d.by === "coach" ? "Faite (présentiel)" : "Faite", icon: "circle-check", tone: "ok" };
   // Pause du suivi : rien n'était prévu (src/engine/pause.js).
   if (d.paused) return { word: "En pause", icon: "circle-pause", tone: "neutral" };
   // Avant la toute première séance : rien n'était commencé, rien de manqué (l'élève y voit « Repos », EN-14).
   if (d.before && d.status === "manquee") return { word: "Avant la 1re séance", icon: "circle-dot", tone: "neutral" };
+  if (d.cancelled) return { word: "Pas eu lieu", icon: "calendar-x", tone: "neutral" };
+  if (d.absent && !known) return { word: "Pas notée", icon: "circle-help", tone: "neutral" };
   if (d.status === "manquee") return { word: "Manquée", icon: "circle-x", tone: "danger" };
   if (d.status === "aujourdhui") return { word: "Aujourd'hui", icon: "circle-dot", tone: "accent" };
   if (d.status === "prevue") return { word: d.optional ? "Rattrapage possible" : plannedWord(mode), icon: "calendar", tone: "neutral" };
+  // Personne ne l'avait déplacée : l'élève l'a faite un autre jour de la même semaine (C15).
+  if (d.movedTo && d.madeUp) return { word: d.movedTo > d.date ? "Faite plus tard" : "Faite en avance", icon: "circle-check", tone: "ok" };
   if (d.movedTo) return { word: "Déplacée", icon: "calendar-clock", tone: "neutral" };
   return { word: "Repos", icon: "moon", tone: "neutral" };
 }
@@ -450,15 +528,18 @@ export function inPersonOf(client, d) {
 /**
  * Pastilles de la semaine (lundi → dimanche) : celles des jours affichés (`days`, la semaine en cours par défaut ; « La
  * suivante » : la semaine prochaine, sans « aujourd'hui »). Rythme libre : contour en tirets, « suggérée ».
- * @param {{ ag: import("../../engine/agenda.js").Agenda, days?: import("../../engine/agenda.js").AgendaDay[], label?: string }} p
+ * `known` : jours dont le coach a dit que l'élève manquait (`absenceKnown`) ; les autres séances en présentiel sans rien
+ * de noté sont « pas notées », jamais « manquées ».
+ * @param {{ ag: import("../../engine/agenda.js").Agenda, days?: import("../../engine/agenda.js").AgendaDay[], label?: string, known?: (date: string) => boolean }} p
  */
-export function WeekStrip({ ag, days, label }) {
+export function WeekStrip({ ag, days, label, known }) {
   const souple = !!ag.schedule && ag.schedule.mode === "souple";
   const dots = (days || ag.week).map(d => {
-    /** @type {'faite'|'manquee'|'prevue'|'suggeree'|'repos'|'aujourdhui'} */
+    /** @type {'faite'|'manquee'|'pasnotee'|'prevue'|'suggeree'|'repos'|'aujourdhui'} */
     let status = d.date === ag.date && d.status !== "faite" && d.status !== "manquee" ? "aujourdhui" : d.status === "faite" || d.status === "manquee" || d.status === "prevue" ? d.status : d.kind === "seance" ? "prevue" : "repos";
     // Avant la toute première séance : rien de manqué (comme chez l'élève).
     if (status === "manquee" && d.before) status = "repos";
+    if (status === "manquee" && d.absent && !(known && known(d.date))) status = "pasnotee";
     if (status === "prevue" && souple && !d.optional) status = "suggeree";
     return { date: d.date, label: dayShort(weekday(d.date)).slice(0, 1).toUpperCase(), title: fmtShort(d.date), status };
   });
@@ -491,16 +572,18 @@ const DEC_ICON = { seance_decalee: "calendar-clock", seance_sautee: "calendar-x"
 export const decIcon = kind => /** @type {any} */ (DEC_ICON)[kind] || "sliders-horizontal";
 
 /**
- * Section « Semaine » : agenda lundi → dimanche et reçus des décisions (annulables).
- * @param {{ w: World, client: Client, now: number }} props
+ * Section « Semaine » : agenda lundi → dimanche, reçus des décisions (annulables), et toutes les séances passées. Une séance
+ * faite s'ouvre (`onOpen(date, logId)`) : lire ses séries, corriger ou retirer celle que le coach a notée (C17).
+ * @param {{ w: World, client: Client, now: number, onOpen?: (date: string, logId: string) => void }} props
  */
-export function WeekSection({ w, client, now }) {
+export function WeekSection({ w, client, now, onOpen }) {
   const toast = useToast();
   const [later, setLater] = useState(false);
   const [moving, setMoving] = useState(/** @type {string|null} */ (null));
   const ag = useMemo(() => agendaFor(w, client.id, now), [w, client.id, Math.floor(now / 60000)]);
   const receipts = useMemo(() => receiptsFor(w, client.id, now, { by: "coach" }), [w, client.id, Math.floor(now / 60000)]);
-  if (!ag) return html`<${Empty} icon="calendar" title="Pas de semaine prévue" text="Assigne un programme pour voir son agenda." />`;
+  const past = onOpen && html`<${PastSessions} w=${w} client=${client} now=${now} onOpen=${onOpen} />`;
+  if (!ag) return html`<div class="stack" style="--gap:14px"><${Empty} icon="calendar" title="Pas de semaine prévue" text="Assigne un programme pour voir son agenda." />${past}</div>`;
   /** @param {import("../../lib/types.js").Decision} d */
   const undo = d => {
     const t = Date.now();
@@ -520,27 +603,28 @@ export function WeekSection({ w, client, now }) {
   // La phrase sous la semaine n'apparaît que si elle a un objet (une séance à déplacer, un rythme libre, une pause).
   const note = weekNote(client, ag, rows.some(r => r.canMove));
   return html`<div class="stack" style="--gap:14px">
-    <${WeekStrip} ag=${ag} days=${shown} label=${isLater ? "Semaine prochaine" : "Semaine"} />
+    <${WeekStrip} ag=${ag} days=${shown} label=${isLater ? "Semaine prochaine" : "Semaine"} known=${(/** @type {string} */ k) => absenceKnown(w, client.id, k)} />
     ${fixed && nextWeek.length > 0 && html`<${Segmented} label="Semaine affichée" value=${isLater} onChange=${(/** @type {boolean} */ v) => { haptic("tick"); setLater(v); }}
       options=${[{ value: false, label: "Cette semaine" }, { value: true, label: "La suivante" }]} />`}
     <ul class="list ca-agenda" aria-label=${isLater ? "Agenda de la semaine prochaine" : "Agenda de la semaine"}>
       ${rows.map(({ d, canMove }) => {
         // Aujourd'hui, jour de repos où la toute première séance est possible (NC-05) : comme chez l'élève.
         const st = d.date === ag.date && ag.today.first && d.kind !== "seance" ? { word: "1re séance possible", icon: "calendar", tone: "neutral" }
-          : dayStatus(d.date === ag.date && d.status === "prevue" ? { ...d, status: "aujourdhui" } : d, ag.schedule.mode);
+          : dayStatus(d.date === ag.date && d.status === "prevue" ? { ...d, status: "aujourdhui" } : d, ag.schedule.mode, absenceKnown(w, client.id, d.date));
         // Jour quitté : le nom de la séance partie (en gris) et « à jeudi » ; jour d'arrivée : « de lundi ».
         const gone = d.kind !== "seance" && d.movedTo ? ag.days.find(x => x.date === d.movedTo) : null;
-        const what = d.kind === "seance" ? d.name || "Séance" : d.movedTo ? (gone && gone.name) || "Séance" : "";
+        const what = d.kind === "seance" || d.cancelled ? d.name || "Séance" : d.movedTo ? (gone && gone.name) || "Séance" : "";
         const moved = d.movedFrom ? deJour(d.movedFrom, ag.date) : d.movedTo ? aJour(d.movedTo, ag.date) : "";
         const short = d.kind === "seance" && d.status !== "faite" ? shortWords(d) : "";
         // Hybride : le samedi au club se voit dans la semaine (même règle que la feuille de déplacement).
         const inPerson = client.format === "hybride" && d.kind === "seance" && (d.status === "prevue" || d.status === "aujourdhui") && inPersonOf(client, d);
+        const view = onOpen && d.logId && !d.inProgress ? () => { haptic("tap"); onOpen(d.date, /** @type {string} */ (d.logId)); } : null;
         // Le nom ne se coupe jamais : sur un écran étroit, les étiquettes passent à la ligne sous le nom.
-        return html`<li key=${d.date} class=${`row ca-day${d.date === ag.date ? " today" : ""}`}>
+        return html`<li key=${d.date} class=${`row ca-day${d.date === ag.date ? " today" : ""}${view ? " tap" : ""}`} onClick=${view || undefined}>
           <span class="ca-dayname"><span class="strong">${dayShort(weekday(d.date))}</span><span class="xs muted tnum">${fmtShort(d.date).split(" ").slice(1).join(" ")}</span></span>
           <span class="ca-day-main">
             <span class="stack ca-day-what" style="--gap:0">
-              ${what && html`<span class=${`small ca-day-name${d.movedTo ? " muted" : ""}`}>${what}${d.catchup ? " · rattrapage" : ""}</span>`}
+              ${what && html`<span class=${`small ca-day-name${d.movedTo || d.cancelled ? " muted" : ""}`}>${what}${d.catchup ? " · rattrapage" : ""}</span>`}
               ${moved && html`<span class="xs muted ca-moved"><${Icon} name="calendar-clock" /><span><span class="sr-only">Déplacée </span>${moved}</span></span>`}
               ${short && html`<span class="xs muted ca-short">${short}</span>`}
             </span>
@@ -552,6 +636,8 @@ export function WeekSection({ w, client, now }) {
           ${canMove && html`<button type="button" class="btn ghost ca-tap ca-move" title="Déplacer"
               aria-label=${`Déplacer ${d.name || "la séance"} ${deJour(d.date, ag.date)}`}
               onClick=${() => { haptic("tick"); setMoving(d.date); }}><${Icon} name="calendar-clock" /></button>`}
+          ${view && html`<button type="button" class="btn ghost ca-tap ca-move" title="Ouvrir la séance" aria-label=${`Ouvrir ${d.name || "la séance"} ${deJour(d.date, ag.date)}`}
+              onClick=${(/** @type {Event} */ e) => { e.stopPropagation(); view(); }}><${Icon} name="chevron-right" /></button>`}
         </li>`;
       })}
     </ul>
@@ -576,6 +662,7 @@ export function WeekSection({ w, client, now }) {
         </li>`)}
       </ul>
     </div>`}
+    ${past}
     ${moving && html`<${MoveSheet} w=${w} clientId=${client.id} from=${moving} now=${now} by="coach" onClose=${() => setMoving(null)} />`}
   </div>`;
 }

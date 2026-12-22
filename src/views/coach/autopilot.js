@@ -8,13 +8,13 @@ import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { dayKey, mondayOf, addDays, tsAt, fmtDayRel, fmtLong, fmtDuration, fmtTime } from "../../lib/dates.js";
 import { cap, pluralWord, joinFr } from "../../lib/format.js";
-import { autopilot, clientOf, coachTzOf, undoDecision, approveDecision, refuseDecision, canUndo, todayOf, proposalExpired, decisionTitle } from "../../engine/index.js";
+import { autopilot, clientOf, coachDecision, coachTzOf, undoDecision, approveDecision, refuseDecision, canUndo, todayOf, openProposals, decisionTitle } from "../../engine/index.js";
 import { TopBar, Segmented, Avatar, Status, Empty, Button } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
 import { useClock, minuteOf, useWide, firstNameOf } from "./queue-data.js";
-import { groupBy, splitCount, roundMin, asSeenBy, savedOf, approvedToast } from "./queue-logic.js";
+import { groupBy, splitCount, roundMin, asSeenBy, savedOf, approvedToast, endDot } from "./queue-logic.js";
 import { decIcon } from "./client-today.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
@@ -159,8 +159,8 @@ export function AutopilotView({ base }) {
   const minutes = roundMin(savedOf(auto));
   const lines = /** @type {SavedLine[]} */ (Array.isArray(/** @type {any} */ (auto).breakdown) ? /** @type {any} */ (auto).breakdown : []);
   const list = useMemo(() => detailList(w.decisions, from, now), [w, k, period]);
-  const toApprove = useMemo(() => (Array.isArray(w.decisions) ? w.decisions : [])
-    .filter(d => { const c = d && d.status === "proposee" && d.at <= now ? clientOf(w, d.clientId) : null; return !!c && !proposalExpired(d, todayOf(c, now)); })
+  // Les mêmes propositions que la file, la liste et la fiche (`openProposals`).
+  const toApprove = useMemo(() => (w.clients || []).filter(Boolean).flatMap(c => openProposals(w, c, todayOf(c, now))).filter(d => d.at <= now)
     .sort((a, b) => b.at - a.at), [w, k]);
   const entries = useMemo(() => detailEntries(list, d => dayKey(d.at, tz)), [list, tz]);
   const shown = entries.slice(0, limit);
@@ -183,7 +183,7 @@ export function AutopilotView({ base }) {
     const token = store.update(ok ? `Approuvé pour ${first}` : `Refusé pour ${first}`, x => (ok ? approveDecision : refuseDecision)(x, { decisionId: d.id }, t));
     if (!token) { toast("Cette proposition vient de changer.", { tone: "danger", icon: "triangle-alert" }); return; }
     haptic(ok ? "success" : "tap");
-    toast(ok ? approvedToast([d], first) : `Refusé : rien ne change pour ${first}.`, { icon: ok ? "circle-check" : "circle-x", tone: ok ? "ok" : undefined, undo: () => store.revert(token) });
+    toast(ok ? approvedToast([d], first) : endDot(`Refusé : rien ne change pour ${first}`), { icon: ok ? "circle-check" : "circle-x", tone: ok ? "ok" : undefined, undo: () => store.revert(token) });
   };
   /** @param {Period} p */
   const pick = p => { setPeriod(p); setLimit(PAGE); };
@@ -218,16 +218,16 @@ export function AutopilotView({ base }) {
   const pendingSec = toApprove.length > 0 && html`<section class="ca-sec2" aria-labelledby="ca-gere-a">
     <h2 class="ca-sec2-h" id="ca-gere-a">À approuver <span class="muted tnum">(${toApprove.length})</span></h2>
     <div class="stack" style="--gap:10px">
-      ${toApprove.map(d => { const c = clientOf(w, d.clientId); return html`<article key=${d.id} class="card pad ca-dec">
+      ${toApprove.map(x => { const c = clientOf(w, x.clientId), d = coachDecision(w, x); return html`<article key=${d.id} class="card pad ca-dec">
         <div class="ca-dec-head">
           <${Avatar} person=${c} size="s" />
           <span class="grow stack" style="--gap:0">
-            <span class="xs muted clamp1">${(c && c.firstName) || "Élève"} · ${fmtDayRel(dayKey(d.at, tz), today)}</span>
+            <span class="xs muted clamp1">${firstNameOf(w, d.clientId)} · ${fmtDayRel(dayKey(d.at, tz), today)}</span>
             <h3 class="ca-h4">${decisionTitle(d)}</h3>
           </span>
           <span class="tile" aria-hidden="true"><${Icon} name=${decIcon(d.kind)} /></span>
         </div>
-        <p class="small sub wrap-any">${asSeenBy(d.why, (c && c.firstName) || "")}</p>
+        <p class="small sub wrap-any">${asSeenBy(d.why, firstNameOf(w, d.clientId))}</p>
         ${d.rule && html`<p class="ca-rule"><${Icon} name="sliders-horizontal" /><span>${d.rule}</span></p>`}
         <div class="ca-prop-acts">
           <button type="button" class="btn primary ca-act" onClick=${() => decide(d, true)}><${Icon} name="check" />Approuver</button>
@@ -263,24 +263,24 @@ export function AutopilotView({ base }) {
                   </div>
                 </li>`;
               }
-              const d = e.d;
-              if (!d) return null;
+              if (!e.d) return null;
+              const d = coachDecision(w, e.d); // seulement ce que l'élève partage (VE-10, RE-02)
               const c = clientOf(w, d.clientId);
               const st = /** @type {any} */ (STATUS)[d.status] || STATUS.appliquee;
               return html`<li key=${d.id} class=${`ca-decrow${d.status === "annulee" ? " off" : ""}`}>
                 <${Avatar} person=${c} size="s" />
                 <div class="grow stack" style="--gap:3px">
                   <div class="ca-decrow-top">
-                    <span class="strong clamp1">${(c && c.firstName) || "Élève"}</span>
+                    <span class="strong clamp1">${firstNameOf(w, d.clientId)}</span>
                     <span class="xs muted tnum">${fmtTime(d.at, tz)}</span>
                   </div>
                   <span class="ca-dec-title">${decisionTitle(d)}</span>
-                  <span class="small sub clamp2 wrap-any">${asSeenBy(d.why, (c && c.firstName) || "")}</span>
+                  <span class="small sub clamp2 wrap-any">${asSeenBy(d.why, firstNameOf(w, d.clientId))}</span>
                   ${d.rule && html`<span class="ca-rule"><${Icon} name="sliders-horizontal" /><span>${d.rule}</span></span>`}
                   <div class="ca-decrow-foot">
                     <${Status} tone=${st.tone} icon=${st.icon} label=${st.label} />
                     ${cancellable.has(d.id) && html`<button type="button" class="btn ghost ca-tap ca-undo" onClick=${() => cancel(d)}
-                        aria-label=${`Annuler pour ${(c && c.firstName) || "l'élève"} : ${decisionTitle(d)}`}><${Icon} name="undo-2" />Annuler</button>`}
+                        aria-label=${`Annuler pour ${firstNameOf(w, d.clientId)} : ${decisionTitle(d)}`}><${Icon} name="undo-2" />Annuler</button>`}
                   </div>
                 </div>
               </li>`;

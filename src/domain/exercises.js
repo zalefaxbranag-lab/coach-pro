@@ -5,8 +5,13 @@
  * Les ids sont stables (ascii, kebab-case) : ils sont stockés dans les programmes et les journaux.
  */
 
+import { effortOf, impactOf, noHarder } from "./effort.js";
+
 /** @typedef {'haut'|'bas'|'tronc'|'cardio'|'mobilite'} Region */
 /**
+ * zones : ce qui force, porte le corps ou encaisse les chocs, la principale d'abord. Un exercice n'est jamais proposé
+ * pour ménager une zone de sa liste : une zone oubliée ici, c'est un genou douloureux qui court (VE-02). Un coach prudent
+ * retirerait-il cet exercice si la zone fait mal ? Alors elle y est.
  * perHand : la charge se lit par haltère (un haltère dans chaque main, ou un seul pour un bras) : « 12 kg » veut dire
  * 12 kg dans chaque main. Absent quand une seule charge est tenue à deux mains (squat goblet, swing, pull-over).
  * @typedef {{ id:string, name:string, aliases:string[], region:Region,
@@ -110,7 +115,7 @@ export const EXERCISES = [
     { a: ["air squat", "squat sans charge", "squat au poids du corps", "squat libre"], load: PDC, cue: "Bras devant toi, talons au sol, descends sans te presser." }),
   E("presse-cuisses", "Presse à cuisses", "bas", "squat", ["machine"], ["genou", "hanche"], ["squat-goblet", "hack-squat", "hip-thrust"],
     { a: ["presse", "leg press", "presse inclinee", "presse a jambes"], cue: "Bas du dos collé au dossier, ne verrouille pas les genoux en haut." }),
-  E("squat-avant", "Squat avant", "bas", "squat", ["barre", "rack"], ["genou", "bas_dos", "poignet"], ["squat-goblet", "squat", "presse-cuisses", "hip-thrust"],
+  E("squat-avant", "Squat avant", "bas", "squat", ["barre", "rack"], ["genou", "hanche", "bas_dos", "poignet"], ["squat-goblet", "squat", "presse-cuisses", "hip-thrust"],
     { a: ["front squat", "squat avant barre"], cue: "Coudes hauts, buste droit, descends entre tes talons." }),
   E("hack-squat", "Hack squat", "bas", "squat", ["machine"], ["genou", "hanche"], ["presse-cuisses", "squat", "hip-thrust"],
     { a: ["hack squat machine", "squat hack"], cue: "Dos plaqué, descends contrôlé, pousse dans tout le pied." }),
@@ -134,15 +139,15 @@ export const EXERCISES = [
     { a: ["rdl halteres", "sdt roumain halteres", "souleve de terre halteres"], inc: 2, cue: "Haltères le long des cuisses, recule les hanches." }),
   E("sdt-sumo", "Soulevé de terre sumo", "bas", "charniere", ["barre"], ["hanche", "bas_dos", "genou"], ["souleve-de-terre", "sdt-trap-bar", "leg-curl"],
     { a: ["sumo deadlift", "sdt sumo"], cue: "Pieds larges, mains entre les jambes, buste fier." }),
-  E("sdt-trap-bar", "Soulevé de terre barre hexagonale (trap bar)", "bas", "charniere", ["barre"], ["genou", "hanche", "bas_dos"], ["souleve-de-terre", "presse-cuisses", "hip-thrust"],
+  E("sdt-trap-bar", "Soulevé de terre barre hexagonale (trap bar)", "bas", "charniere", ["barre"], ["genou", "hanche", "bas_dos", "ischios"], ["souleve-de-terre", "presse-cuisses", "hip-thrust"],
     { a: ["trap bar", "hex bar", "deadlift trap bar", "sdt hexagonal", "souleve de terre trap bar", "souleve de terre barre hexagonale"], cue: "Au centre de la barre, pousse le sol, épaules basses." }),
-  E("sdt-une-jambe", "Soulevé de terre une jambe", "bas", "charniere", ["halteres"], ["ischios", "hanche", "cheville"], ["sdt-roumain-halteres", "pont-fessier-une-jambe", "hip-thrust"],
+  E("sdt-une-jambe", "Soulevé de terre une jambe", "bas", "charniere", ["halteres"], ["ischios", "hanche", "cheville", "bas_dos"], ["sdt-roumain-halteres", "pont-fessier-une-jambe", "hip-thrust"],
     { a: ["sdt unijambiste", "rdl une jambe", "single leg deadlift", "souleve de terre unilateral"], inc: 2, cue: "Bassin face au sol, jambe arrière dans l'axe du dos." }),
   E("souleve-de-terre-kettlebell", "Soulevé de terre kettlebell", "bas", "charniere", ["kettlebell"], ["bas_dos", "hanche", "ischios"], ["sdt-roumain-halteres", "kettlebell-swing", "pont-fessier"],
     { a: ["sdt kettlebell", "sdt kb", "souleve de terre kb", "kettlebell deadlift"], inc: 2, cue: "Kettlebell entre les pieds, recule les fesses, dos plat, pousse le sol." }),
   E("good-morning", "Bascule du buste à la barre (good morning)", "bas", "charniere", ["barre"], ["bas_dos", "ischios", "hanche"], ["sdt-roumain", "hip-thrust", "extension-lombaires"],
     { a: ["goodmorning", "bonjour barre", "good morning", "bascule du buste"], cue: "Genoux légèrement fléchis, bascule depuis les hanches." }),
-  E("kettlebell-swing", "Kettlebell swing", "bas", "charniere", ["kettlebell"], ["bas_dos", "hanche", "epaule"], ["hip-thrust", "sdt-roumain-halteres", "pont-fessier"],
+  E("kettlebell-swing", "Kettlebell swing", "bas", "charniere", ["kettlebell"], ["bas_dos", "hanche", "ischios", "epaule"], ["hip-thrust", "sdt-roumain-halteres", "pont-fessier"],
     { a: ["swing", "swing kettlebell", "kb swing", "russian swing"], inc: 2, cue: "Le mouvement vient des hanches, pas des bras." }),
   E("extension-lombaires", "Extension lombaire au banc", "bas", "charniere", ["banc"], ["bas_dos", "ischios", "hanche"], ["hip-thrust", "good-morning", "superman"],
     { a: ["lombaires", "hyperextension", "banc a lombaires", "extension dos banc", "banc romain"], load: PDC, cue: "Monte jusqu'à l'alignement, pas au-delà." }),
@@ -160,29 +165,29 @@ export const EXERCISES = [
     { a: ["abduction", "abducteurs", "machine abducteurs", "ecartement des jambes"], inc: 2.5, cue: "Écarte en contrôlant, reviens lentement." }),
   E("abduction-allongee", "Abduction allongé sur le côté", "bas", "hanche_laterale", ["tapis"], ["hanche"], ["marche-laterale-elastique", "abduction-machine", "pont-fessier"],
     { a: ["releve de jambe lateral", "abduction au sol", "leve de jambe sur le cote"], load: PDC, cue: "Jambe tendue, pointe du pied vers l'avant." }),
-  E("marche-laterale-elastique", "Marche latérale avec élastique", "bas", "hanche_laterale", ["elastique"], ["hanche", "genou"], ["abduction-machine", "abduction-allongee", "pont-fessier"],
+  E("marche-laterale-elastique", "Marche latérale avec élastique", "bas", "hanche_laterale", ["elastique"], ["hanche", "genou", "cheville", "pied"], ["abduction-machine", "abduction-allongee", "pont-fessier"],
     { a: ["monster walk", "pas chasses elastique", "marche laterale"], load: NONE, cue: "Genoux légèrement fléchis, garde la tension dans l'élastique." }),
   E("adduction-machine", "Adduction à la machine", "bas", "hanche_laterale", ["machine"], ["hanche"], ["copenhague", "squat-sumo", "fentes-laterales"],
     { a: ["adduction", "adducteurs", "machine adducteurs"], inc: 2.5, cue: "Serre en contrôlant, sans élan." }),
-  E("copenhague", "Gainage Copenhague", "bas", "hanche_laterale", ["chaise"], ["hanche", "genou"], ["adduction-machine", "gainage-lateral", "pont-fessier"],
+  E("copenhague", "Gainage Copenhague", "bas", "hanche_laterale", ["chaise"], ["hanche", "genou", "abdos", "epaule"], ["adduction-machine", "gainage-lateral", "pont-fessier"],
     { a: ["copenhagen", "copenhagen plank", "gainage adducteurs"], unit: "sec", load: PDC, cue: "Version facile : genou sur le banc ou une chaise. Corps aligné." }),
 
   // ——— Bas du corps : fentes et unilatéral ———
-  E("fentes-marchees", "Fentes marchées", "bas", "fente", ["halteres"], ["genou", "hanche", "cheville"], ["fentes-arriere", "split-squat", "pont-fessier"],
+  E("fentes-marchees", "Fentes marchées", "bas", "fente", ["halteres"], ["genou", "hanche", "cheville", "pied"], ["fentes-arriere", "split-squat", "pont-fessier"],
     { a: ["walking lunges", "fentes en marchant", "fentes", "fente marchee"], inc: 2, cue: "Grand pas, genou arrière vers le sol, buste droit." }),
-  E("fentes-arriere", "Fentes arrière", "bas", "fente", ["halteres"], ["genou", "hanche"], ["fentes-marchees", "split-squat", "step-up", "hip-thrust"],
+  E("fentes-arriere", "Fentes arrière", "bas", "fente", ["halteres"], ["genou", "hanche", "cheville", "pied"], ["fentes-marchees", "split-squat", "step-up", "hip-thrust"],
     { a: ["reverse lunges", "fentes en arriere", "fente arriere"], inc: 2, cue: "Recule d'un grand pas, poids sur la jambe avant." }),
-  E("fentes-avant", "Fentes avant", "bas", "fente", ["halteres"], ["genou", "hanche", "cheville"], ["fentes-arriere", "split-squat", "pont-fessier"],
+  E("fentes-avant", "Fentes avant", "bas", "fente", ["halteres"], ["genou", "hanche", "cheville", "pied"], ["fentes-arriere", "split-squat", "pont-fessier"],
     { a: ["lunges", "fentes avant", "fente avant", "forward lunges"], inc: 2, cue: "Pose le talon d'abord, reviens en poussant." }),
-  E("fentes-bulgares", "Fentes bulgares", "bas", "fente", ["halteres", "chaise"], ["genou", "hanche"], ["split-squat", "fentes-arriere", "step-up", "hip-thrust"],
+  E("fentes-bulgares", "Fentes bulgares", "bas", "fente", ["halteres", "chaise"], ["genou", "hanche", "cheville", "pied"], ["split-squat", "fentes-arriere", "step-up", "hip-thrust"],
     { a: ["bulgarian split squat", "squat bulgare", "fente bulgare", "split squat bulgare"], inc: 2, cue: "Pied arrière sur un banc ou une chaise, descends à la verticale." }),
-  E("split-squat", "Fente statique", "bas", "fente", ["halteres"], ["genou", "hanche"], ["fentes-arriere", "fentes-bulgares", "pont-fessier-une-jambe"],
+  E("split-squat", "Fente statique", "bas", "fente", ["halteres"], ["genou", "hanche", "cheville", "pied"], ["fentes-arriere", "fentes-bulgares", "pont-fessier-une-jambe"],
     { a: ["split squat", "fentes statiques", "fente sur place"], inc: 2, cue: "Pieds fixes, monte et descends sans avancer." }),
-  E("step-up", "Montée sur banc", "bas", "fente", ["box"], ["genou", "hanche"], ["fentes-arriere", "split-squat", "pont-fessier-une-jambe"],
+  E("step-up", "Montée sur banc", "bas", "fente", ["box"], ["genou", "hanche", "cheville", "pied"], ["fentes-arriere", "split-squat", "pont-fessier-une-jambe"],
     { a: ["step up", "step-up", "montees sur banc", "montee de marche", "montee sur box"], inc: 2, cue: "Pousse avec la jambe du haut, pas avec celle du bas." }),
-  E("squat-une-jambe", "Squat sur une jambe", "bas", "fente", ["chaise"], ["genou", "hanche", "cheville"], ["fentes-bulgares", "split-squat", "pont-fessier-une-jambe"],
+  E("squat-une-jambe", "Squat sur une jambe", "bas", "fente", ["chaise"], ["genou", "hanche", "cheville", "pied"], ["fentes-bulgares", "split-squat", "pont-fessier-une-jambe"],
     { a: ["pistol squat", "pistol", "squat unijambiste", "squat une jambe", "squat sur banc une jambe"], load: PDC, cue: "Commence assis sur une chaise, une jambe tendue devant." }),
-  E("fentes-laterales", "Fentes latérales", "bas", "fente", ["halteres"], ["hanche", "genou"], ["fentes-arriere", "squat-sumo", "marche-laterale-elastique"],
+  E("fentes-laterales", "Fentes latérales", "bas", "fente", ["halteres"], ["hanche", "genou", "cheville", "pied"], ["fentes-arriere", "squat-sumo", "marche-laterale-elastique"],
     { a: ["side lunges", "fente laterale", "lateral lunge"], inc: 2, cue: "Fesses en arrière, jambe tendue de l'autre côté." }),
 
   // ——— Bas du corps : isolation ———
@@ -190,13 +195,13 @@ export const EXERCISES = [
     { a: ["extension des jambes", "extension quadriceps", "leg extension machine", "quadriceps machine", "leg extension"], cue: "Monte en contrôlant, marque une pause en haut." }),
   E("leg-curl", "Flexion des jambes (leg curl)", "bas", "ischios", ["machine"], ["ischios", "genou"], ["leg-curl-ballon", "sdt-roumain", "hip-thrust"],
     { a: ["leg curl allonge", "leg curl assis", "curl ischios", "curl jambes", "ischios machine", "leg curl", "flexion des jambes"], cue: "Hanches collées au banc, redescends lentement." }),
-  E("leg-curl-ballon", "Flexion des jambes au ballon (leg curl)", "bas", "ischios", ["swiss_ball"], ["ischios", "genou"], ["leg-curl", "pont-fessier", "sdt-roumain-halteres"],
+  E("leg-curl-ballon", "Flexion des jambes au ballon (leg curl)", "bas", "ischios", ["swiss_ball"], ["ischios", "genou", "hanche"], ["leg-curl", "pont-fessier", "sdt-roumain-halteres"],
     { a: ["curl ischios ballon", "leg curl swiss ball", "curl jambes ballon", "leg curl au ballon", "flexion des jambes au ballon"], load: PDC, cue: "Bassin haut, ramène le ballon vers les fesses." }),
   E("nordic", "Flexion nordique (nordic curl)", "bas", "ischios", ["tapis"], ["ischios", "genou"], ["leg-curl", "leg-curl-ballon", "sdt-roumain"],
     { a: ["nordic hamstring", "nordique", "nordic ischios", "nordic curl", "flexion nordique"], load: PDC, cue: "Descends le plus lentement possible, rattrape-toi avec les mains." }),
-  E("mollets-debout", "Mollets debout", "bas", "mollets", ["machine"], ["mollet", "cheville"], ["mollets-assis", "mollets-une-jambe"],
+  E("mollets-debout", "Mollets debout", "bas", "mollets", ["machine"], ["mollet", "cheville", "pied"], ["mollets-assis", "mollets-une-jambe"],
     { a: ["mollets", "calf raise", "extension mollets", "elevation mollets", "mollets machine"], cue: "Amplitude complète, pause en haut et en bas." }),
-  E("mollets-assis", "Mollets assis", "bas", "mollets", ["machine"], ["mollet", "cheville"], ["mollets-debout", "mollets-une-jambe"],
+  E("mollets-assis", "Mollets assis", "bas", "mollets", ["machine"], ["mollet", "cheville", "pied"], ["mollets-debout", "mollets-une-jambe"],
     { a: ["seated calf raise", "mollets machine assise"], cue: "Monte haut sur la pointe, redescends lentement." }),
   E("mollets-une-jambe", "Mollets sur une jambe", "bas", "mollets", ["box"], ["mollet", "cheville", "pied"], ["mollets-debout", "mollets-assis"],
     { a: ["extension mollet unilaterale", "mollet une jambe", "single leg calf raise", "mollets sur marche"], load: PDC, cue: "Talon dans le vide, monte sur la pointe, contrôle la descente." }),
@@ -241,7 +246,7 @@ export const EXERCISES = [
     { a: ["cable crossover", "ecarte vis a vis", "croise poulie", "poulie vis a vis", "crossover"], inc: 2, cue: "Buste légèrement penché, ramène les mains ensemble." }),
 
   // ——— Haut du corps : poussée verticale et épaules ———
-  E("developpe-militaire", "Développé militaire", "haut", "poussee_verticale", ["barre"], ["epaule", "bas_dos", "coude"], ["developpe-epaules-halteres", "developpe-landmine", "developpe-epaules-machine"],
+  E("developpe-militaire", "Développé militaire", "haut", "poussee_verticale", ["barre"], ["epaule", "bas_dos", "coude", "poignet"], ["developpe-epaules-halteres", "developpe-landmine", "developpe-epaules-machine"],
     { a: ["overhead press", "ohp", "press debout", "developpe militaire barre", "developpe epaules barre", "militaire", "presse militaire", "military press"], inc: 1, cue: "Fessiers serrés, barre au-dessus de la tête, tête passe devant." }),
   E("developpe-epaules-halteres", "Développé épaules haltères", "haut", "poussee_verticale", ["halteres"], ["epaule", "coude"], ["developpe-militaire", "developpe-epaules-machine", "developpe-landmine"],
     { a: ["developpe militaire halteres", "shoulder press halteres", "developpe assis halteres", "developpe epaules"], cue: "Assis dos calé ou debout, pousse vers le haut sans cambrer." }),
@@ -251,7 +256,7 @@ export const EXERCISES = [
     { a: ["arnold press", "arnold"], cue: "Tourne les paumes pendant la montée, sans élan." }),
   E("developpe-landmine", "Développé landmine", "haut", "poussee_verticale", ["barre", "landmine"], ["epaule", "coude", "abdos"], ["developpe-epaules-halteres", "pompes-inclinees", "developpe-epaules-machine"],
     { a: ["landmine press", "developpe a une main landmine"], cue: "Pousse en avant et vers le haut, gaine le tronc." }),
-  E("pompes-pike", "Pompes piquées", "haut", "poussee_verticale", [], ["epaule", "poignet"], ["developpe-epaules-halteres", "pompes", "developpe-landmine"],
+  E("pompes-pike", "Pompes piquées", "haut", "poussee_verticale", [], ["epaule", "poignet", "coude"], ["developpe-epaules-halteres", "pompes", "developpe-landmine"],
     { a: ["pike push up", "pompes epaules", "pompes en v"], load: PDC, cue: "Hanches hautes, tête vers le sol entre les mains." }),
   E("elevations-laterales", "Élévations latérales", "haut", "elevations", ["halteres"], ["epaule"], ["elevations-laterales-poulie", "face-pull", "developpe-epaules-machine"],
     { a: ["lateral raise", "elevation laterale", "oiseau lateral", "elevations laterales halteres"], cue: "Monte jusqu'à l'horizontale, coudes légèrement fléchis." }),
@@ -271,9 +276,9 @@ export const EXERCISES = [
     { a: ["rotation externe", "rotateurs", "rotation externe elastique", "coiffe"], load: NONE, cue: "Coude collé au corps, tourne l'avant-bras vers l'extérieur." }),
   E("ytw", "Y-T-W allongé", "haut", "arriere_epaule", ["tapis"], ["haut_dos", "epaule"], ["face-pull", "rotation-externe", "superman"],
     { a: ["y t w", "ytw", "ytw allonge"], load: NONE, cue: "Allongé sur le ventre, dessine Y, T puis W avec les bras." }),
-  E("shrug", "Haussements d'épaules", "haut", "trapezes", ["halteres"], ["nuque", "haut_dos"], ["farmer-walk", "face-pull", "rowing-haltere"],
+  E("shrug", "Haussements d'épaules", "haut", "trapezes", ["halteres"], ["nuque", "haut_dos", "epaule"], ["farmer-walk", "face-pull", "rowing-haltere"],
     { a: ["shrugs", "shrug", "trapezes", "haussement d epaules"], cue: "Monte les épaules vers les oreilles, sans rouler." }),
-  E("rowing-menton", "Rowing menton", "haut", "elevations", ["barre"], ["epaule", "poignet"], ["elevations-laterales", "shrug", "face-pull"],
+  E("rowing-menton", "Rowing menton", "haut", "elevations", ["barre"], ["epaule", "poignet", "coude"], ["elevations-laterales", "shrug", "face-pull"],
     { a: ["upright row", "tirage menton", "rowing debout"], cue: "Tire la barre le long du corps, coudes plus hauts que les mains." }),
 
   // ——— Haut du corps : tirage horizontal ———
@@ -357,13 +362,13 @@ export const EXERCISES = [
     { a: ["ab wheel", "roulette abdos", "roue abdos", "rollout"], load: PDC, cue: "Avance seulement tant que le dos reste neutre." }),
   E("hollow", "Position creuse", "tronc", "gainage", ["tapis"], ["abdos", "bas_dos"], ["dead-bug", "gainage-planche", "crunch"],
     { a: ["hollow hold", "hollow body", "banane", "hollow rock"], unit: "sec", load: PDC, cue: "Bas du dos plaqué au sol, bras et jambes tendus." }),
-  E("shoulder-taps", "Planche avec touches d'épaules", "tronc", "gainage", ["tapis"], ["abdos", "poignet", "epaule"], ["gainage-planche", "dead-bug", "bird-dog"],
+  E("shoulder-taps", "Planche avec touches d'épaules", "tronc", "gainage", ["tapis"], ["abdos", "poignet", "epaule", "bas_dos"], ["gainage-planche", "dead-bug", "bird-dog"],
     { a: ["shoulder taps", "planche touche epaule", "taps epaules"], load: PDC, cue: "Pieds écartés, touche l'épaule opposée sans bouger le bassin." }),
-  E("crunch", "Crunch", "tronc", "flexion_tronc", ["tapis"], ["abdos", "nuque"], ["dead-bug", "crunch-velo", "releve-jambes"],
+  E("crunch", "Crunch", "tronc", "flexion_tronc", ["tapis"], ["abdos", "nuque", "bas_dos"], ["dead-bug", "crunch-velo", "releve-jambes"],
     { a: ["crunchs", "abdos crunch", "crunch au sol", "abdos"], load: PDC, cue: "Enroule le haut du dos, regard vers le plafond." }),
-  E("crunch-velo", "Crunch vélo", "tronc", "flexion_tronc", ["tapis"], ["abdos", "nuque"], ["crunch", "dead-bug", "russian-twist"],
+  E("crunch-velo", "Crunch vélo", "tronc", "flexion_tronc", ["tapis"], ["abdos", "nuque", "bas_dos"], ["crunch", "dead-bug", "russian-twist"],
     { a: ["bicycle crunch", "pedalage abdos", "crunch bicyclette"], load: PDC, cue: "Coude vers le genou opposé, sans tirer sur la nuque." }),
-  E("crunch-oblique", "Crunch oblique", "tronc", "rotation", ["tapis"], ["abdos", "nuque"], ["crunch-velo", "gainage-lateral", "russian-twist"],
+  E("crunch-oblique", "Crunch oblique", "tronc", "rotation", ["tapis"], ["abdos", "nuque", "bas_dos"], ["crunch-velo", "gainage-lateral", "russian-twist"],
     { a: ["obliques", "abdos obliques", "oblique crunch"], load: PDC, cue: "Amène une épaule vers le genou opposé, sans tirer sur la nuque." }),
   E("releve-jambes", "Relevé de jambes", "tronc", "flexion_tronc", ["tapis"], ["abdos", "bas_dos", "hanche"], ["dead-bug", "crunch", "releve-genoux-suspendu"],
     { a: ["leg raise", "releves de jambes", "releve de jambes allonge"], load: PDC, cue: "Bas du dos collé, descends lentement." }),
@@ -385,81 +390,81 @@ export const EXERCISES = [
     { a: ["perinee", "exercices du perinee", "plancher pelvien", "kegel", "contraction perineale"], load: NONE, cue: "Serre comme pour retenir une envie, tiens 5 secondes, puis relâche tout." }),
 
   // ——— Portés et mouvements complets ———
-  E("farmer-walk", "Marche du fermier", "tronc", "porte", ["halteres"], ["poignet", "haut_dos"], ["suitcase-carry", "gainage-planche", "shrug"],
+  E("farmer-walk", "Marche du fermier", "tronc", "porte", ["halteres"], ["poignet", "haut_dos", "bas_dos", "cheville", "pied"], ["suitcase-carry", "gainage-planche", "shrug"],
     { a: ["farmer walk", "farmer carry", "porte du fermier", "marche fermier"], unit: "m", inc: 2, cue: "Épaules basses, petits pas rapides, regard devant." }),
-  E("suitcase-carry", "Marche valise", "tronc", "porte", ["halteres"], ["abdos", "poignet"], ["farmer-walk", "gainage-lateral", "pallof"],
+  E("suitcase-carry", "Marche valise", "tronc", "porte", ["halteres"], ["abdos", "poignet", "bas_dos", "cheville", "pied"], ["farmer-walk", "gainage-lateral", "pallof"],
     { a: ["suitcase carry", "porte valise", "marche a une main"], unit: "m", inc: 2, cue: "Une charge d'un côté, reste droit." }),
   // Traîneau (sled, prowler) : en mètres, la charge ajoutée sur le traîneau.
-  E("poussee-traineau", "Poussée de traîneau", "bas", "porte", ["traineau"], ["genou", "mollet", "cheville", "hanche"], ["fentes-marchees", "farmer-walk", "step-up", "sprint"],
+  E("poussee-traineau", "Poussée de traîneau", "bas", "porte", ["traineau"], ["genou", "mollet", "cheville", "hanche", "pied"], ["fentes-marchees", "farmer-walk", "step-up", "sprint"],
     { a: ["sled push", "prowler", "prowler push", "pousser le traineau", "pousse traineau"], unit: "m", inc: 2.5, cue: "Bras tendus, buste penché, pousse le sol à chaque pas." }),
-  E("tirage-traineau", "Tirage de traîneau", "bas", "porte", ["traineau"], ["genou", "hanche", "bas_dos"], ["poussee-traineau", "farmer-walk", "fentes-marchees"],
+  E("tirage-traineau", "Tirage de traîneau", "bas", "porte", ["traineau"], ["genou", "hanche", "bas_dos", "cheville", "pied"], ["poussee-traineau", "farmer-walk", "fentes-marchees"],
     { a: ["sled pull", "sled drag", "tirer le traineau", "marche arriere au traineau"], unit: "m", inc: 2.5, cue: "Sangles tendues, recule à petits pas, genoux fléchis." }),
-  E("thruster", "Squat développé (thruster)", "bas", "complet", ["halteres"], ["genou", "epaule", "hanche"], ["squat-goblet", "developpe-epaules-halteres", "wall-ball"],
+  E("thruster", "Squat développé (thruster)", "bas", "complet", ["halteres"], ["genou", "epaule", "hanche", "coude"], ["squat-goblet", "developpe-epaules-halteres", "wall-ball"],
     { a: ["thrusters", "squat developpe", "thruster"], inc: 2, cue: "Remonte du squat et pousse au-dessus de la tête d'un seul élan." }),
   E("wall-ball", "Lancer de ballon au mur (wall ball)", "bas", "complet", ["medecine_ball"], ["genou", "epaule", "hanche"], ["thruster", "squat-goblet", "kettlebell-swing"],
     { a: ["wallball", "lancer de medecine ball au mur", "wall balls", "wall ball", "lancer de ballon au mur"], inc: 1, cue: "Squat complet, lance la balle en te relevant." }),
-  E("power-clean", "Épaulé (power clean)", "bas", "complet", ["barre"], ["bas_dos", "hanche", "poignet", "genou"], ["kettlebell-swing", "souleve-de-terre", "thruster"],
+  E("power-clean", "Épaulé (power clean)", "bas", "complet", ["barre"], ["bas_dos", "hanche", "poignet", "genou", "epaule"], ["kettlebell-swing", "souleve-de-terre", "thruster"],
     { a: ["power clean", "clean", "epaule barre"], cue: "Tire la barre d'un élan des jambes et rattrape-la sur l'avant des épaules." }),
-  E("arrache", "Arraché (snatch)", "bas", "complet", ["barre"], ["epaule", "bas_dos", "poignet", "hanche"], ["power-clean", "kettlebell-swing", "souleve-de-terre"],
+  E("arrache", "Arraché (snatch)", "bas", "complet", ["barre"], ["epaule", "bas_dos", "poignet", "hanche", "genou"], ["power-clean", "kettlebell-swing", "souleve-de-terre"],
     { a: ["snatch", "power snatch", "arrache barre"], cue: "Prise large, monte la barre d'un seul élan et reçois-la bras tendus." }),
-  E("burpees", "Burpees", "cardio", "metabolique", [], ["poignet", "epaule", "genou"], ["burpees-sans-saut", "mountain-climbers", "jumping-jacks"],
+  E("burpees", "Burpees", "cardio", "metabolique", [], ["poignet", "epaule", "genou", "hanche", "bas_dos", "cheville", "mollet", "pied"], ["burpees-sans-saut", "mountain-climbers", "jumping-jacks"],
     { a: ["burpee", "burpies"], load: PDC, cue: "Pose les mains, saute les pieds en arrière, reviens, saute." }),
-  E("burpees-sans-saut", "Burpees sans saut", "cardio", "metabolique", [], ["poignet", "epaule"], ["burpees", "mountain-climbers", "squat-pdc"],
+  E("burpees-sans-saut", "Burpees sans saut", "cardio", "metabolique", [], ["poignet", "epaule", "genou", "hanche", "bas_dos", "cheville", "pied", "mollet"], ["burpees", "mountain-climbers", "squat-pdc"],
     { a: ["burpee sans saut", "burpees doux", "burpees marches"], load: PDC, cue: "Recule un pied après l'autre, sans sauter." }),
-  E("mountain-climbers", "Grimpeur (mountain climbers)", "cardio", "metabolique", [], ["poignet", "epaule", "hanche"], ["jumping-jacks", "gainage-planche", "burpees-sans-saut"],
+  E("mountain-climbers", "Grimpeur (mountain climbers)", "cardio", "metabolique", [], ["poignet", "epaule", "hanche", "genou", "abdos", "cheville", "pied"], ["jumping-jacks", "gainage-planche", "burpees-sans-saut"],
     { a: ["mountain climber", "grimpeur", "montees de genoux au sol", "mountain climbers"], unit: "sec", load: PDC, cue: "Épaules au-dessus des mains, ramène les genoux vite." }),
-  E("jumping-jacks", "Sauts écartés (jumping jacks)", "cardio", "metabolique", [], ["cheville", "genou", "pied"], ["jacks-sans-saut", "corde-a-sauter", "velo"],
+  E("jumping-jacks", "Sauts écartés (jumping jacks)", "cardio", "metabolique", [], ["cheville", "genou", "pied", "mollet", "hanche", "epaule"], ["jacks-sans-saut", "corde-a-sauter", "velo"],
     { a: ["jumping jack", "sauts ecartes", "sauts en etoile", "jumping jacks"], unit: "sec", load: PDC, cue: "Atterris sur l'avant du pied, bras au-dessus de la tête." }),
-  E("jacks-sans-saut", "Pas écartés (jumping jacks sans saut)", "cardio", "metabolique", [], ["hanche"], ["jumping-jacks", "marche-rapide", "velo"],
+  E("jacks-sans-saut", "Pas écartés (jumping jacks sans saut)", "cardio", "metabolique", [], ["hanche", "cheville", "pied", "epaule", "genou", "mollet"], ["jumping-jacks", "marche-rapide", "velo"],
     { a: ["step jacks", "jacks sans saut", "jumping jacks marches", "jumping jacks sans saut", "pas ecartes"], unit: "sec", load: PDC, cue: "Écarte un pied après l'autre, bras en rythme." }),
-  E("high-knees", "Montées de genoux", "cardio", "metabolique", [], ["cheville", "hanche", "pied"], ["jumping-jacks", "mountain-climbers", "velo"],
+  E("high-knees", "Montées de genoux", "cardio", "metabolique", [], ["cheville", "hanche", "pied", "mollet", "genou"], ["jumping-jacks", "mountain-climbers", "velo"],
     { a: ["high knees", "skipping", "montee de genoux"], unit: "sec", load: PDC, cue: "Genoux à hauteur de hanches, reste sur l'avant du pied." }),
-  E("medecine-ball-slam", "Lancer de ballon au sol (slam ball)", "cardio", "metabolique", ["medecine_ball"], ["epaule", "bas_dos"], ["kettlebell-swing", "burpees-sans-saut", "high-knees"],
+  E("medecine-ball-slam", "Lancer de ballon au sol (slam ball)", "cardio", "metabolique", ["medecine_ball"], ["epaule", "bas_dos", "hanche", "genou"], ["kettlebell-swing", "burpees-sans-saut", "high-knees"],
     { a: ["ball slam", "slam", "lancer de medecine ball au sol", "slam ball", "lancer de ballon au sol"], load: NONE, cue: "Monte la balle bras tendus, frappe le sol de tout le corps." }),
-  E("battle-rope", "Cordes ondulatoires", "cardio", "metabolique", ["battle_rope"], ["epaule", "coude"], ["medecine-ball-slam", "rameur", "velo"],
+  E("battle-rope", "Cordes ondulatoires", "cardio", "metabolique", ["battle_rope"], ["epaule", "coude", "poignet"], ["medecine-ball-slam", "rameur", "velo"],
     { a: ["battle rope", "battle ropes", "corde ondulatoire"], unit: "sec", cue: "Genoux fléchis, vagues rapides et régulières." }),
 
   // ——— Pliométrie ———
-  E("squat-saute", "Squat sauté", "bas", "pliometrie", [], ["genou", "cheville", "hanche"], ["squat-pdc", "kettlebell-swing", "box-jump"],
+  E("squat-saute", "Squat sauté", "bas", "pliometrie", [], ["genou", "cheville", "hanche", "mollet", "pied"], ["squat-pdc", "kettlebell-swing", "box-jump"],
     { a: ["jump squat", "squat jump", "squats sautes"], load: PDC, cue: "Atterris en douceur, genoux souples." }),
-  E("fentes-sautees", "Fentes sautées", "bas", "pliometrie", [], ["genou", "cheville", "hanche"], ["fentes-arriere", "squat-saute", "pogo"],
+  E("fentes-sautees", "Fentes sautées", "bas", "pliometrie", [], ["genou", "cheville", "hanche", "mollet", "pied"], ["fentes-arriere", "squat-saute", "pogo"],
     { a: ["jump lunges", "fentes sautees alternees", "split jump"], load: PDC, cue: "Change de jambe en l'air, atterris sans bruit." }),
-  E("box-jump", "Saut sur box", "bas", "pliometrie", ["box"], ["genou", "cheville"], ["squat-saute", "step-up", "kettlebell-swing"],
+  E("box-jump", "Saut sur box", "bas", "pliometrie", ["box"], ["genou", "cheville", "hanche", "mollet", "pied"], ["squat-saute", "step-up", "kettlebell-swing"],
     { a: ["box jump", "sauts sur caisse", "saut sur caisse"], load: PDC, cue: "Atterris en douceur sur le box, redescends en marchant." }),
-  E("pogo", "Sautillements chevilles", "bas", "pliometrie", [], ["cheville", "mollet", "pied"], ["corde-a-sauter", "mollets-une-jambe", "jumping-jacks"],
+  E("pogo", "Sautillements chevilles", "bas", "pliometrie", [], ["cheville", "mollet", "pied", "genou"], ["corde-a-sauter", "mollets-une-jambe", "jumping-jacks"],
     { a: ["pogo jumps", "pogos", "rebonds chevilles", "sautillements"], unit: "sec", load: PDC, cue: "Petits rebonds rapides, genoux presque tendus." }),
-  E("sauts-lateraux", "Sauts latéraux", "bas", "pliometrie", [], ["cheville", "genou", "hanche"], ["fentes-laterales", "pogo", "jumping-jacks"],
+  E("sauts-lateraux", "Sauts latéraux", "bas", "pliometrie", [], ["cheville", "genou", "hanche", "mollet", "pied"], ["fentes-laterales", "pogo", "jumping-jacks"],
     { a: ["skater", "patineur", "bonds lateraux", "skater jumps"], load: PDC, cue: "Bondis de côté, stabilise-toi une seconde sur une jambe." }),
 
   // ——— Cardio ———
-  E("course", "Course à pied", "cardio", "cardio", [], ["genou", "cheville", "mollet", "pied", "hanche"], ["velo", "elliptique", "ski-erg"],
+  E("course", "Course à pied", "cardio", "cardio", [], ["genou", "cheville", "mollet", "pied", "hanche"], ["velo", "elliptique", "ski-erg", "marche-rapide"],
     { a: ["footing", "jogging", "courir", "run", "running", "endurance fondamentale", "sortie longue", "course"], unit: "sec", cue: "Allure où tu peux parler en phrases courtes." }),
-  E("course-fractionnee", "Course fractionnée", "cardio", "cardio", [], ["ischios", "mollet", "cheville", "genou"], ["velo", "rameur", "ski-erg"],
+  E("course-fractionnee", "Course fractionnée", "cardio", "cardio", [], ["ischios", "mollet", "cheville", "genou", "pied", "hanche"], ["velo", "rameur", "ski-erg", "marche-rapide"],
     { a: ["fractionne", "intervalles course", "30 30", "vma", "fractionne course", "interval training"], unit: "sec", cue: "Effort soutenu mais régulier sur chaque répétition." }),
-  E("sprint", "Sprint", "cardio", "cardio", [], ["ischios", "mollet", "cheville"], ["course-fractionnee", "velo", "rameur"],
+  E("sprint", "Sprint", "cardio", "cardio", [], ["ischios", "mollet", "cheville", "genou", "pied", "hanche"], ["course-fractionnee", "velo", "rameur", "marche-rapide"],
     { a: ["sprints", "acceleration", "course en cote"], unit: "m", cue: "Échauffe-toi bien avant. Relâche les épaules." }),
   // « J'ai marché 20 minutes » : une marche, pas une « marche rapide » (EQ-25).
-  E("marche", "Marche", "cardio", "cardio", [], ["pied", "cheville"], ["marche-rapide", "velo", "elliptique"],
+  E("marche", "Marche", "cardio", "cardio", [], ["pied", "cheville", "mollet"], ["marche-rapide", "velo", "elliptique"],
     { a: ["marcher", "balade", "promenade", "marche tranquille", "walking", "walk", "marche a pied"], unit: "sec", cue: "À ton rythme : tu dois pouvoir parler en marchant." }),
-  E("marche-rapide", "Marche rapide", "cardio", "cardio", [], ["pied", "cheville"], ["marche", "marche-inclinee", "velo"],
+  E("marche-rapide", "Marche rapide", "cardio", "cardio", [], ["pied", "cheville", "mollet"], ["marche", "marche-inclinee", "velo"],
     { a: ["marche active", "balade rapide", "marche nordique", "marche soutenue"], unit: "sec", cue: "Pas rapides, bras qui accompagnent." }),
   E("marche-inclinee", "Marche inclinée sur tapis", "cardio", "cardio", ["tapis_course"], ["mollet", "cheville", "pied"], ["marche-rapide", "elliptique", "velo"],
     { a: ["incline walk", "tapis incline", "marche tapis incline", "marche en pente"], unit: "sec", cue: "Ne te tiens pas aux poignées." }),
   E("velo", "Vélo", "cardio", "cardio", ["velo"], ["genou", "hanche"], ["elliptique", "rameur", "marche-rapide"],
     { a: ["velo d appartement", "velo stationnaire", "bike", "home trainer", "spinning", "cycling", "biking"], unit: "sec", cue: "Selle à hauteur de hanche, genou presque tendu en bas." }),
-  E("velo-air", "Vélo à air", "cardio", "cardio", ["velo"], ["genou", "epaule"], ["velo", "rameur", "ski-erg"],
+  E("velo-air", "Vélo à air", "cardio", "cardio", ["velo"], ["genou", "epaule", "hanche"], ["velo", "rameur", "ski-erg", "marche-rapide"],
     { a: ["assault bike", "air bike", "airbike", "echo bike"], unit: "sec", cue: "Pousse et tire avec bras et jambes ensemble." }),
-  E("rameur", "Rameur", "cardio", "cardio", ["rameur"], ["bas_dos", "genou", "haut_dos"], ["velo", "ski-erg", "elliptique"],
+  E("rameur", "Rameur", "cardio", "cardio", ["rameur"], ["bas_dos", "genou", "haut_dos", "hanche", "coude"], ["velo", "ski-erg", "elliptique", "marche-rapide"],
     { a: ["rowing machine", "aviron", "ergometre", "concept2", "rameur indoor"], unit: "m", cue: "Jambes, puis buste, puis bras. Retour dans l'ordre inverse." }),
-  E("elliptique", "Elliptique", "cardio", "cardio", ["elliptique"], ["genou", "hanche"], ["velo", "marche-inclinee", "rameur"],
+  E("elliptique", "Elliptique", "cardio", "cardio", ["elliptique"], ["genou", "hanche"], ["velo", "marche-inclinee", "rameur", "marche-rapide"],
     { a: ["velo elliptique", "cross trainer", "elliptical"], unit: "sec", cue: "Pousse dans les talons, garde le buste droit." }),
-  E("ski-erg", "Ski-erg", "cardio", "cardio", ["ski_erg"], ["epaule", "bas_dos", "haut_dos"], ["rameur", "battle-rope", "velo"],
+  E("ski-erg", "Ski-erg", "cardio", "cardio", ["ski_erg"], ["epaule", "bas_dos", "haut_dos", "coude", "abdos"], ["rameur", "battle-rope", "velo", "marche-rapide"],
     { a: ["skierg", "ski erg", "ergometre ski"], unit: "m", cue: "Tire avec le dos et les abdos, pas seulement les bras." }),
-  E("corde-a-sauter", "Corde à sauter", "cardio", "cardio", ["corde_sauter"], ["mollet", "cheville", "pied"], ["jumping-jacks", "velo", "rameur"],
+  E("corde-a-sauter", "Corde à sauter", "cardio", "cardio", ["corde_sauter"], ["mollet", "cheville", "pied", "genou"], ["jumping-jacks", "velo", "rameur"],
     { a: ["corde", "sauts a la corde", "saut a la corde", "jump rope"], unit: "sec", cue: "Petits sauts, poignets qui tournent, coudes près du corps." }),
-  E("double-unders", "Double saut à la corde (double-unders)", "cardio", "cardio", ["corde_sauter"], ["mollet", "cheville", "pied"], ["corde-a-sauter", "jumping-jacks", "pogo"],
+  E("double-unders", "Double saut à la corde (double-unders)", "cardio", "cardio", ["corde_sauter"], ["mollet", "cheville", "pied", "genou"], ["corde-a-sauter", "jumping-jacks", "pogo", "velo"],
     { a: ["double unders", "double under", "du", "doubles sauts a la corde", "double saut a la corde"], cue: "Saute un peu plus haut, poignets rapides : la corde passe deux fois." }),
-  E("stepper", "Montée d'escaliers", "cardio", "cardio", [], ["genou", "hanche"], ["marche-inclinee", "velo", "elliptique"],
+  E("stepper", "Montée d'escaliers", "cardio", "cardio", [], ["genou", "hanche", "mollet", "cheville", "pied"], ["marche-inclinee", "velo", "elliptique"],
     { a: ["escaliers", "stepper", "escalier", "stairmaster"], unit: "sec", cue: "Pose tout le pied sur la marche." }),
   E("natation", "Natation", "cardio", "cardio", ["piscine"], ["epaule", "nuque"], ["velo", "elliptique", "marche-rapide"],
     { a: ["nage", "piscine", "crawl", "brasse", "nager"], unit: "m", cue: "Allure régulière, souffle calé sur les mouvements." }),
@@ -473,7 +478,7 @@ export const EXERCISES = [
     { a: ["extension thoracique rouleau", "rouleau thoracique", "foam roller dos"], cue: "Mains derrière la tête, bascule doucement en arrière." }),
   E("mobilite-hanches", "Mobilité des hanches 90/90", "mobilite", "mobilite", ["tapis"], ["hanche", "genou"], ["fente-basse", "etirement-fessiers", "chat-vache"],
     { a: ["90 90", "mobilite hanche", "cercles de hanches", "ouverture de hanches", "hip 90 90"], cue: "Assis, genoux à 90°, bascule d'un côté à l'autre." }),
-  E("fente-basse", "Étirement en fente basse", "mobilite", "etirement", ["tapis"], ["hanche", "genou"], ["mobilite-hanches", "etirement-quadriceps", "etirement-ischios"],
+  E("fente-basse", "Étirement en fente basse", "mobilite", "etirement", ["tapis"], ["hanche", "genou", "cheville"], ["mobilite-hanches", "etirement-quadriceps", "etirement-ischios"],
     { a: ["etirement psoas", "psoas", "etirement hip flexor", "fente basse", "etirement flechisseurs de hanche"], unit: "sec", cue: "Genou arrière au sol, avance le bassin sans cambrer." }),
   E("etirement-ischios", "Étirement arrière de cuisse", "mobilite", "etirement", ["tapis"], ["ischios", "bas_dos"], ["etirement-fessiers", "mobilite-hanches", "etirement-mollets"],
     { a: ["etirement ischios", "etirement ischio jambiers", "etirement arriere cuisse"], unit: "sec", cue: "Dos long, penche-toi depuis les hanches." }),
@@ -483,7 +488,7 @@ export const EXERCISES = [
     { a: ["etirement quadri", "etirement avant de cuisse"], unit: "sec", cue: "Talon vers la fesse, genoux côte à côte." }),
   E("etirement-mollets", "Étirement des mollets", "mobilite", "etirement", [], ["mollet", "cheville"], ["mobilite-chevilles", "etirement-ischios", "posture-enfant"],
     { a: ["etirement mollet", "etirement mollet au mur"], unit: "sec", cue: "Mains au mur, talon arrière au sol." }),
-  E("mobilite-chevilles", "Mobilité des chevilles", "mobilite", "mobilite", [], ["cheville", "genou"], ["etirement-mollets", "mobilite-hanches", "equilibre-une-jambe"],
+  E("mobilite-chevilles", "Mobilité des chevilles", "mobilite", "mobilite", [], ["cheville", "genou", "mollet"], ["etirement-mollets", "mobilite-hanches", "equilibre-une-jambe"],
     { a: ["knee to wall", "genou au mur", "mobilite cheville", "flexion cheville"], cue: "Avance le genou vers le mur, talon au sol." }),
   E("cercles-epaules", "Cercles d'épaules", "mobilite", "mobilite", [], ["epaule"], ["passage-baton", "extension-thoracique", "etirement-nuque"],
     { a: ["rotations epaules", "moulinets", "cercles bras", "rotation des epaules"], cue: "Grands cercles lents, dans les deux sens." }),
@@ -497,15 +502,15 @@ export const EXERCISES = [
     { a: ["etirement cou", "mobilite cou", "etirement nuque", "rotations de la tete"], cue: "Mouvements lents et petits, jamais en force." }),
   E("posture-enfant", "Posture de l'enfant", "mobilite", "etirement", ["tapis"], ["bas_dos", "genou"], ["chat-vache", "respiration", "rotation-thoracique"],
     { a: ["child pose", "posture enfant", "etirement dos", "position de l enfant"], unit: "sec", cue: "Fesses vers les talons, bras allongés, respire dans le dos." }),
-  E("genoux-poitrine", "Genoux à la poitrine", "mobilite", "etirement", ["tapis"], ["bas_dos", "hanche"], ["posture-enfant", "respiration", "rotation-thoracique"],
+  E("genoux-poitrine", "Genoux à la poitrine", "mobilite", "etirement", ["tapis"], ["bas_dos", "hanche", "genou"], ["posture-enfant", "respiration", "rotation-thoracique"],
     { a: ["genoux poitrine", "enroulement lombaire", "genoux contre la poitrine"], unit: "sec", cue: "Allongé, ramène les genoux et berce-toi doucement." }),
   E("squat-profond-tenu", "Squat profond tenu", "mobilite", "mobilite", [], ["hanche", "genou", "cheville"], ["mobilite-hanches", "mobilite-chevilles", "posture-enfant"],
     { a: ["deep squat hold", "squat assis", "squat profond"], unit: "sec", cue: "Talons au sol, coudes poussent les genoux vers l'extérieur." }),
   E("respiration", "Respiration lente", "mobilite", "respiration", ["tapis"], [], ["posture-enfant", "genoux-poitrine"],
     { a: ["respiration abdominale", "respiration ventrale", "retour au calme", "coherence cardiaque", "respirer"], unit: "sec", cue: "Inspire 4 secondes par le nez, expire 6 secondes." }),
-  E("equilibre-une-jambe", "Équilibre sur une jambe", "mobilite", "equilibre", [], ["cheville", "genou", "pied"], ["marche-talon-pointe", "pont-fessier", "mollets-une-jambe"],
+  E("equilibre-une-jambe", "Équilibre sur une jambe", "mobilite", "equilibre", [], ["cheville", "genou", "pied", "mollet"], ["marche-talon-pointe", "pont-fessier", "mollets-une-jambe"],
     { a: ["equilibre", "appui unipodal", "tenir sur une jambe", "station unipodale"], unit: "sec", cue: "Près d'un appui au début. Regard fixe devant toi." }),
-  E("marche-talon-pointe", "Marche talon-pointe", "mobilite", "equilibre", [], ["cheville", "pied"], ["equilibre-une-jambe", "marche-rapide", "pont-fessier"],
+  E("marche-talon-pointe", "Marche talon-pointe", "mobilite", "equilibre", [], ["cheville", "pied", "mollet"], ["equilibre-une-jambe", "marche-rapide", "pont-fessier"],
     { a: ["marche en ligne", "marche funambule", "talon pointe"], unit: "m", cue: "Le talon touche la pointe de l'autre pied, à chaque pas." }),
 ];
 
@@ -1102,11 +1107,13 @@ export function linkDoubt(name, id) {
 /** Matériel qu'on a chez soi ou qu'on emporte : un exercice qui n'utilise que lui se fait hors de la salle. */
 const LIGHT_GEAR = new Set(["tapis", "chaise", "elastique", "halteres", "kettlebell", "swiss_ball", "medecine_ball", "corde_sauter", "box", "rouleau", "baton", "trx"]);
 
-/** Exercices exigeants (force, équilibre ou impacts) : proposés après les autres pour remplacer un exercice simple. */
-const DEMANDING = new Set(["copenhague", "squat-une-jambe", "nordic", "pompes-diamant", "pompes-pike", "pompes-pieds-sureleves", "dips",
-  "tractions", "tractions-supination", "toes-to-bar", "releve-jambes-suspendu", "roue-abdos", "burpees", "double-unders", "sprint"]);
-const demanding = (/** @type {Exercise} */ e) => DEMANDING.has(e.id) || e.pattern === "pliometrie";
-/** Exercice exigeant (force, équilibre ou impacts) : jamais proposé d'office pour épargner une zone. */
+/**
+ * Exercice exigeant : force ou équilibre (tractions, squat sur une jambe), chocs (sauts, course), ou souffle (escaliers,
+ * course fractionnée). D'après une seule table (`effort.js`) : proposé après les autres, et jamais à la place d'un exercice
+ * plus simple.
+ * @param {Exercise} e
+ */
+const demanding = e => effortOf(e.id) >= 5 || impactOf(e.id) > 0 || (e.region === "cardio" && effortOf(e.id) >= 4);
 export const isDemanding = demanding;
 
 /**
@@ -1186,7 +1193,8 @@ export function isFeasible(id, equipment) {
 /**
  * Premier exercice faisable avec ce matériel pour remplacer `id` : d'abord ses alternatives (dans l'ordre), puis un
  * exercice du même mouvement (même type de charge d'abord). Jamais l'exercice lui-même ; aucune zone de `avoidZones`.
- * null : rien ne convient, ou exercice inconnu.
+ * Jamais plus dur ni avec plus de chocs (`noHarder`) : un rameur ne devient pas une course. null : rien ne convient, ou
+ * exercice inconnu.
  * @param {unknown} id
  * @param {string[]} equipment  matériel disponible (ids de EQUIPMENT)
  * @param {string[]} [avoidZones]
@@ -1196,7 +1204,7 @@ export function feasibleAlternative(id, equipment, avoidZones = []) {
   const ex = getExercise(id);
   if (!ex) return null;
   const avoid = new Set(Array.isArray(avoidZones) ? avoidZones : []);
-  const ok = (/** @type {Exercise|undefined} */ e) => !!e && e.id !== ex.id && isFeasible(e.id, equipment) && !e.zones.some(z => avoid.has(z));
+  const ok = (/** @type {Exercise|undefined} */ e) => !!e && e.id !== ex.id && isFeasible(e.id, equipment) && !e.zones.some(z => avoid.has(z)) && noHarder(e.id, ex.id);
   for (const aid of ex.alternatives) {
     const a = BY_ID.get(aid);
     if (a && ok(a)) return a;

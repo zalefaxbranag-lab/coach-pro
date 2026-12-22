@@ -1,0 +1,59 @@
+// @ts-check
+// Une vue de l'app rendue en Node, sans navigateur : ce qu'on y lit (`text`), et ce qu'on y touche (`tap`, `set`). Les vrais
+// composants et leurs états (hooks), sans leurs effets (`useEffect` : écran, défilement) ni leur style.
+import { options } from "../vendor/preact.mjs";
+
+/** Un élément rendu ; `own` : il a du texte à lui (pas seulement celui de ses enfants). @typedef {{ type: string, props: any, text: string, own: boolean }} Node_ */
+
+/**
+ * @param {() => any} view la vue à rendre (rejouée après chaque geste)
+ * @returns {{ text: () => string, nodes: (pred?: (n: Node_) => boolean) => Node_[], tap: (label: string|RegExp) => Promise<void>, act: (fn: () => any) => Promise<void> }}
+ */
+export function rendu(view) {
+  const o = /** @type {any} */ (options);
+  /** Un composant garde ses états d'un rendu à l'autre, à sa place dans l'arbre. @type {Map<string, any>} */
+  const kept = new Map();
+  /** @type {Node_[]} */
+  let list = [];
+  /** @param {any} v @param {any} ctx @param {string} path @returns {string} */
+  const walk = (v, ctx, path) => {
+    if (v === null || v === undefined || typeof v === "boolean") return "";
+    if (Array.isArray(v)) return v.map((x, i) => walk(x, ctx, `${path}/${(x && x.key) ?? i}`)).join("");
+    if (typeof v !== "object") return String(v);
+    const { type, props } = v;
+    if (type === null) return String(props);
+    if (typeof type === "function") {
+      const id = `${path}<${type.name}`;
+      const c = kept.get(id) || { state: {}, setState() {}, forceUpdate() {} };
+      kept.set(id, c);
+      c.props = props; c.context = ctx; c.__h = [];
+      if (c.__H) c.__H.__h = [];
+      const node = { ...v, __c: c };
+      if (o.__b) o.__b(node);
+      if (o.__r) o.__r(node);
+      const out = type.call(c, props, ctx);
+      return walk(out, c.getChildContext ? { ...ctx, ...c.getChildContext() } : ctx, id);
+    }
+    const n = { type, props: props || {}, text: "", own: [(props || {}).children].flat(3).some(x => (typeof x === "string" && !!x.trim()) || typeof x === "number") };
+    list.push(n);
+    n.text = walk(n.props.children, ctx, `${path}/${type}`);
+    // Les blocs se lisent l'un après l'autre ; ce qu'un lecteur d'écran dit en plus se lit aussi.
+    return ` ${[n.props["aria-label"], n.props.title, n.props.placeholder].filter(x => typeof x === "string").join(" ")} ${n.text} `;
+  };
+  const clean = (/** @type {string} */ s) => s.replace(/[\s\u00a0\u202f]+/g, " ").trim();
+  const draw = () => { list = []; return clean(walk(view(), {}, "")); };
+  let shown = draw();
+  /** Un geste, puis l'écran d'après (promesses comprises : une confirmation). @param {() => any} fn */
+  const act = async fn => { await fn(); await new Promise(r => setTimeout(r, 0)); shown = draw(); };
+  /** @param {(n: Node_) => boolean} [pred] */
+  const nodes = pred => (pred ? list.filter(pred) : list);
+  return {
+    text: () => shown, nodes, act,
+    tap: label => {
+      const said = (/** @type {Node_} */ n) => clean(`${n.props["aria-label"] || n.text}`);
+      const hit = nodes(n => n.type === "button" && (typeof label === "string" ? said(n) === label : label.test(said(n))));
+      if (hit.length !== 1) throw new Error(`${hit.length} boutons « ${label} » : ${nodes(n => n.type === "button").map(said).join(" | ")}`);
+      return act(() => hit[0].props.onClick({ preventDefault() {}, stopPropagation() {}, currentTarget: {} }));
+    },
+  };
+}

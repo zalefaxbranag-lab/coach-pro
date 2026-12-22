@@ -163,7 +163,17 @@ test("carte Sécurité du coach : sujets en clair, « ne sait pas », séances d
   const c = cards.find(k => k.clientId === "alex" && k.type === "securite" && /questionnaire santé/.test(k.title));
   assert.ok(c, "carte santé");
   assert.match(c.why, /douleur ou gêne dans la poitrine à l'effort/);
-  assert.match(c.why, /os ou articulation qui empire en bougeant \(ne sait pas\)/);
+  assert.match(c.why, /Ne sait pas pour : os ou articulation qui empire en bougeant\./);
+  assert.match(c.title, /a répondu « oui » au questionnaire santé/, "au moins un vrai « oui »");
+  // Seulement des « je ne sais pas » : jamais annoncés « oui » (titre, fiche), ni dans le message proposé.
+  const only = answer(world(), { os_articulations: true }, ["os_articulations"]);
+  const c3 = E.queue(only, T(MON, 9)).find(k => k.clientId === "alex" && k.type === "securite");
+  assert.ok(c3);
+  assert.match(c3.title, /a répondu « je ne sais pas » au questionnaire santé/);
+  assert.doesNotMatch(c3.why, /Oui à/);
+  assert.match(E.clientState(only, "alex", T(MON, 9)).sentence, /a répondu « je ne sais pas » au questionnaire santé/);
+  assert.doesNotMatch(E.draftFor(only, c3, T(MON, 9)), /« oui »|avis d'un médecin|parles-en à ton médecin/, "ses séances ne sont pas bloquées : pas d'avis médical exigé");
+  assert.match(E.draftFor(w, c, T(MON, 9)), /médecin/, "feu vert attendu : le message le demande");
   assert.match(c.why, /séances restent douces/);
   const cleared = E.clearHealth(w, { clientId: "alex", by: "coach" }, T(MON, 9));
   const c2 = E.queue(cleared, T(MON, 9)).find(k => k.clientId === "alex" && k.type === "securite" && /questionnaire santé/.test(k.title));

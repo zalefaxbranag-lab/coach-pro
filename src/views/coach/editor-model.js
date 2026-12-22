@@ -12,6 +12,7 @@ import { plural } from "../../lib/format.js";
 import { validateProgram, newSession, newBlock, newItem, itemsOf, sessionMinutes, videoUrlOf } from "../../domain/program.js";
 import { getExercise, defaultPrescription, normText } from "../../domain/exercises.js";
 import { scheduleOf } from "../../engine/index.js";
+import { weekday } from "../../lib/dates.js";
 
 /** @typedef {import("../../lib/types.js").Program} Program */
 /** @typedef {import("../../lib/types.js").Session} Session */
@@ -90,15 +91,37 @@ const ONE_IN = ["", "", "une semaine sur deux", "une semaine sur trois", "une se
  * autant de séances que de jours (ou un multiple), la séance i tombe le jour `days[i % days.length]`, quel que soit le
  * jour de départ (`kind: 'jours'`, `dayOf[i]`) ; sinon les séances tournent dans l'ordre de la liste et changent de
  * jour d'une semaine à l'autre (`kind: 'ordre'`). null en rythme souple ou sans séance.
- * @param {Program} p
- * @returns {{ kind: 'jours', days: number[], dayOf: number[] } | { kind: 'ordre', days: number[] } | null}
+ * `real` : la copie d'un élève, ses vrais jours (`realDays`, RC-14) ; null : on ne les sait pas, donc l'ordre sans jour.
+ * @param {Program} p @param {Map<string, number>|null} [real]
+ * @returns {{ kind: 'jours', days: number[], dayOf: number[], real?: boolean } | { kind: 'ordre', days: number[] } | null}
  */
-export function weekPlan(p) {
+export function weekPlan(p, real) {
   const sc = scheduleOf(p);
   if (sc.mode !== "fixe" || !p.sessions.length) return null;
   const days = sc.days;
-  if (p.sessions.length % days.length) return { kind: "ordre", days };
+  if (real === null || p.sessions.length % days.length) return { kind: "ordre", days };
+  if (real) return { kind: "jours", days, dayOf: p.sessions.map(s => real.get(s.id) || 0), real: true };
   return { kind: "jours", days, dayOf: p.sessions.map((_, i) => days[i % days.length]) };
+}
+
+/**
+ * Les jours où un élève fera vraiment chaque séance, lus dans son agenda (RC-14) : il a pu commencer un mercredi, décaler ou
+ * rattraper une séance, et « la séance de lundi » du modèle est peut-être la sienne du vendredi. Une séance déplacée une
+ * fois garde son jour habituel. null : une séance n'y est pas, ou y est deux fois (on ne devine pas).
+ * @param {Program} p @param {readonly import("../../engine/agenda.js").AgendaDay[]} days @param {string} today @returns {Map<string, number>|null}
+ */
+export function realDays(p, days, today) {
+  /** @type {Map<string, number>} */
+  const out = new Map();
+  const train = new Set(scheduleOf(p).days || []);
+  for (const d of days) {
+    if (d.date < today || d.kind !== "seance" || d.optional || !d.sessionId || d.status === "faite") continue;
+    const wd = weekday(d.movedFrom || d.date);
+    if (out.has(d.sessionId) || !train.has(wd)) return null;
+    out.set(d.sessionId, wd);
+    if (out.size === p.sessions.length) return p.sessions.every(s => out.has(s.id)) ? out : null;
+  }
+  return null;
 }
 
 /**
@@ -131,23 +154,23 @@ function weekRun(names) {
  * La semaine en une ligne, morceau par morceau : « Lun : Séance A », « Mar : Séance C »… (un multiple :
  * « Lun : Séance A / Séance E », avec `note` « une semaine sur deux ») ; sinon l'ordre de rotation sans jours :
  * « Séances enchaînées dans l'ordre : Séance A, Séance B, Séance C », `note` « 4 jours par semaine (lun · mer · ven · sam) ».
- * null en rythme souple.
- * @param {Program} p @returns {{ parts: string[], note: string, byDay: boolean }|null}
+ * null en rythme souple. `real` : voir `weekPlan`.
+ * @param {Program} p @param {Map<string, number>|null} [real] @returns {{ parts: string[], note: string, byDay: boolean }|null}
  */
-export function weekPlanParts(p) {
-  const plan = weekPlan(p);
+export function weekPlanParts(p, real) {
+  const plan = weekPlan(p, real);
   if (!plan) return null;
   /** @param {Session} s @param {number} i */
   const name = (s, i) => (s.name || "").trim() || `Séance ${letterOf(i)}`;
   const n = plan.days.length;
   if (plan.kind === "jours") {
-    const names = plan.days.map((d, k) => p.sessions.map(name).filter((_, i) => i % n === k).map(x => withoutDay(x, d)));
+    const names = plan.days.map(d => p.sessions.map(name).filter((_, i) => plan.dayOf[i] === d).map(x => withoutDay(x, d)));
     const runs = names.map(weekRun);
     const parts = plan.days.map((d, k) => `${DAY_SHORT[d - 1]} : ${runs[k] || names[k].join(" / ")}`);
     const every = p.sessions.length / n;
     // « semaines 1 à 4 » dit déjà qu'une version revient chaque semaine : pas de « une semaine sur quatre ».
     const note = every > 1 && !runs.every(Boolean) ? ONE_IN[every] || `en alternance sur ${every} semaines` : "";
-    return { parts, note, byDay: true };
+    return { parts, note: [plan.real ? "d'après ses prochaines séances" : "", note].filter(Boolean).join(", "), byDay: true };
   }
   return {
     parts: [p.sessions.length > 1 ? `Séances enchaînées dans l'ordre : ${p.sessions.map(name).join(", ")}` : `Toujours la même séance : ${name(p.sessions[0], 0)}`],

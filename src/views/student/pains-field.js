@@ -1,0 +1,169 @@
+// @ts-check
+/* La question « Une douleur ? » de la forme du jour (VE-04). Une ligne par zone, et chaque geste ne change que sa ligne :
+   - une douleur déjà notée aujourd'hui reste affichée ; « Modifier » change sa note, « Aucune douleur » la retire ;
+   - une douleur forte d'un jour d'avant, sans nouvelles, a sa propre question (VE-01) ;
+   - « Une autre douleur » ajoute une zone, sans toucher aux autres.
+   Les règles (lignes, ce qui manque, ce qui part au moteur) sont pures, testables sans navigateur. */
+import { html, useEffect, useRef, useState } from "../../lib/html.js";
+import { cap } from "../../lib/format.js";
+import { haptic } from "../../lib/haptics.js";
+import { scrollInto } from "../../lib/scroll.js";
+import * as E from "../../engine/index.js";
+import { ZONES } from "../../domain/zones.js";
+import { Button, Chip, TextArea } from "../../ui/components.js";
+import { Icon } from "../../ui/icons.js";
+import { PainScale, TWICE_MS } from "./session-ui.js";
+import { painWord, zoneWord } from "./session-plan.js";
+import { dayRef, yourZone } from "./today-follow.js";
+import { NB } from "./settings-words.js";
+import { CHEST } from "./session-sheets.js";
+
+/** @typedef {import("../../lib/types.js").Client} Client */
+/** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
+
+/**
+ * Une ligne. from : déjà notée aujourd'hui (`jour`), douleur forte d'un jour d'avant sans nouvelles (`avant`), ajoutée ici
+ * (`ici`). was : la note connue avant ce formulaire (`told` : le mot déjà dit avec elle) ; when : son jour (« lundi »).
+ * score null : pas encore de réponse.
+ * @typedef {{ zone:string|null, from:'jour'|'avant'|'ici', score:number|null, note:string, was?:number, told?:string, when?:string }} PainRow
+ */
+
+/**
+ * Lignes au départ : les douleurs fortes sans nouvelles d'abord, puis celles d'aujourd'hui. `asked` : la zone venue de
+ * l'assistant ou d'Aujourd'hui (« Noter une douleur »), prête à noter si elle n'a pas déjà sa ligne ; `open` : « Oui » déjà
+ * touché ailleurs, une ligne vide attend.
+ * @param {TodayPlan} plan @param {string|null} asked @param {boolean} open @returns {PainRow[]}
+ */
+export function startRows(plan, asked, open) {
+  /** @type {PainRow[]} */
+  const rows = [
+    ...(plan.ask || []).map(p => /** @type {PainRow} */ ({ zone: p.zone, from: "avant", score: null, note: "", was: p.score, when: dayRef(p.date, plan.date) })),
+    ...E.painListOf(plan.readiness).map(p => /** @type {PainRow} */ ({ zone: p.zone, from: "jour", score: p.score, note: p.note || "", was: p.score, told: p.note || "" })),
+  ];
+  if (open && !(asked ? rows.some(r => r.zone === asked) : rows.length)) rows.push({ zone: asked, from: "ici", score: null, note: "" });
+  return rows;
+}
+
+/** Ce qui manque encore, en quelques mots ; "" si tout est dit. `pain` : la réponse à « Une douleur ? ». @param {readonly PainRow[]} rows @param {boolean|null} pain @returns {string} */
+export function rowsMissing(rows, pain) {
+  const wait = rows.find(r => r.from === "avant" && r.score === null);
+  if (wait) return `Et ${yourZone(/** @type {string} */ (wait.zone)).replace(/^T/, "t")}, aujourd'hui ?`;
+  if (pain === null) return rows.some(r => r.from === "avant") ? "Une autre douleur aujourd'hui ?" : "Une douleur aujourd'hui ?";
+  const half = pain ? rows.find(r => r.from === "ici" && (!r.zone || r.score === null)) : undefined;
+  return half ? (half.zone ? "À quel point ?" : "Où as-tu mal ?") : "";
+}
+
+/**
+ * Ce que l'élève dit, zone par zone, pour `saveReadiness` (`pains`). Une ligne d'aujourd'hui pas touchée se redit telle
+ * quelle : rien ne change. « Aucune » (`pain` faux) écarte ce qui n'était qu'ébauché ici.
+ * @param {readonly PainRow[]} rows @param {boolean|null} pain @returns {{ zone:string, score:number, note?:string }[]}
+ */
+export function saidOf(rows, pain) {
+  return rows.filter(r => r.zone && r.zone !== CHEST && r.score !== null && (pain || r.from !== "ici"))
+    .map(r => ({ zone: /** @type {string} */ (r.zone), score: /** @type {number} */ (r.score), ...(r.note.trim() ? { note: r.note.trim() } : {}) }));
+}
+
+/** Les lignes une fois enregistrées : tout ce qui fait mal est « noté aujourd'hui », et se modifie sur sa ligne. @param {readonly PainRow[]} rows @param {boolean|null} pain @returns {PainRow[]} */
+export const savedRows = (rows, pain) => saidOf(rows, pain).filter(r => r.score > 0).map(r => ({ zone: r.zone, from: "jour", score: r.score, note: r.note || "", was: r.score, told: r.note || "" }));
+
+/** Les douleurs du jour, en mots, pour une question : « genou 9/10, épaule 3/10 ». @param {readonly PainRow[]} rows */
+export const rowsWords = rows => rows.filter(r => r.zone && r.score).map(r => `${zoneWord(/** @type {string} */ (r.zone))}${NB}${r.score}/10`).join(", ");
+
+/**
+ * Ton genou aujourd'hui ? (douleur forte d'un jour d'avant) : l'échelle est ouverte, « Aucune douleur » en premier.
+ * @param {{ row: PainRow, onChange: (patch: Partial<PainRow>) => void }} p
+ */
+export function AskRow({ row, onChange }) {
+  const zone = /** @type {string} */ (row.zone);
+  return html`<section class="sa-rq" aria-label=${`${yourZone(zone)} aujourd'hui ?`}>
+    <h2 class="sa-rq-t">${yourZone(zone)} aujourd'hui ?</h2>
+    <div class="sa-paindetail first">
+      <div class="sa-q">${cap(row.when || "")} : ${row.was}/10 <span class="sa-q-word">${row.score === null ? "Et maintenant ?" : `Maintenant : ${row.score ? `${row.score}/10 · ${painWord(row.score)}` : "aucune douleur"}`}</span></div>
+      <${PainScale} score=${row.score} onPick=${(/** @type {number} */ n) => onChange({ score: n })} none=${true} label=${`${yourZone(zone)}, intensité de 1 à 10`} />
+    </div>
+  </section>`;
+}
+
+/**
+ * Une douleur notée aujourd'hui : repliée, sa note et « Modifier » ; ouverte, l'échelle et le mot, pour CETTE zone.
+ * @param {{ row: PainRow, open: boolean, onOpen: () => void, onChange: (patch: Partial<PainRow>) => void, noteLabel: () => any }} p
+ */
+function NotedRow({ row, open, onOpen, onChange, noteLabel }) {
+  const zone = /** @type {string} */ (row.zone);
+  const name = cap(zoneWord(zone));
+  const changed = row.was !== undefined && row.score !== row.was;
+  return html`<div class="sa-painrow">
+    <div class="sa-painrow-h">
+      <span class="grow stack" style="--gap:2px">
+        <span class="strong">${name} · ${row.score ? `${row.score}/10` : "aucune douleur"}</span>
+        <span class="xs sub">${row.score ? painWord(row.score) : "C'est passé"}${changed ? ` (${row.was}/10 plus tôt aujourd'hui)` : ""}</span>
+      </span>
+      ${!open && html`<button type="button" class="sa-link" aria-label=${`Modifier : ${name}`} onClick=${() => { haptic("tick"); onOpen(); }}>Modifier</button>`}
+    </div>
+    ${open && html`<div class="stack mt12" style="--gap:14px">
+      <${PainScale} score=${row.score} onPick=${(/** @type {number} */ n) => onChange({ score: n })} none=${true} label=${`${name}, intensité de 1 à 10`} />
+      ${!!row.score && html`<div>${noteLabel()}
+        <${TextArea} value=${row.note} onInput=${(/** @type {string} */ v) => onChange({ note: v })} rows=${2} maxLength=${500} label=${`Note sur la douleur : ${name}`} placeholder="Depuis quand, quel mouvement…" /></div>`}
+    </div>`}
+  </div>`;
+}
+
+/**
+ * La question « Une douleur ? » : « Aucune » ou « Oui », puis une ligne par zone. « Aucune » avec des douleurs déjà notées
+ * aujourd'hui demande confirmation en les nommant (`onNone`) : jamais effacées d'un toucher.
+ * @param {{ rows: PainRow[], setRows: (rows: PainRow[]) => void, pain: boolean|null, onNone: () => void, onYes: () => void,
+ *   me: Client, alertButton: any, chestHint: any, noteLabel: () => any, noteName: string, sectionRef: any }} p
+ */
+export function PainsField({ rows, setRows, pain, onNone, onYes, me, alertButton, chestHint, noteLabel, noteName, sectionRef }) {
+  const [open, setOpen] = useState(/** @type {string|null} */ (null));
+  const health = (me.health && Array.isArray(me.health.zones) ? me.health.zones : []).map(z => z.zone);
+  const zones = [...ZONES].sort((a, b) => (health.includes(b.id) ? 1 : 0) - (health.includes(a.id) ? 1 : 0));
+  /** @param {number} i @param {Partial<PainRow>} patch */
+  const change = (i, patch) => setRows(rows.map((r, k) => (k === i ? { ...r, ...patch } : r)));
+  const shown = rows.map((r, i) => ({ r, i })).filter(x => x.r.from !== "avant");
+  const last = rows.length - 1;
+  const cur = rows[last] && rows[last].from === "ici" ? rows[last] : null; // la ligne ajoutée en dernier, encore ouverte
+  const others = rows.some(r => r.from === "avant");
+  const full = !cur || (!!cur.zone && cur.zone !== CHEST && cur.score !== null);
+  // « Une autre douleur » touché deux fois : les zones apparaissent sous le doigt, le second toucher n'en choisit pas une.
+  const added = useRef(-Infinity);
+  // La nouvelle question arrive à l'écran : sur un petit téléphone, elle serait au-dessus de ce qu'on voit.
+  const fresh = useRef(/** @type {HTMLElement|null} */ (null));
+  useEffect(() => { if (performance.now() - added.current < TWICE_MS) scrollInto(fresh.current, "start", false); }, [rows.length]);
+  /** @param {string} id */
+  const pickZone = id => { if (performance.now() - added.current >= TWICE_MS) change(last, { zone: id }); };
+  const add = () => { haptic("tick"); added.current = performance.now(); setOpen(null); setRows([...rows, { zone: null, from: "ici", score: null, note: "" }]); };
+  const title = others ? "Une autre douleur ?" : "Une douleur ?";
+  return html`<section class="sa-rq" aria-labelledby="sa-rq-pain" ref=${sectionRef}>
+    <h2 class="sa-rq-t" id="sa-rq-pain">${title}</h2>
+    <div class="sa-rq-opts two" role="group" aria-labelledby="sa-rq-pain">
+      <button type="button" class="choice" aria-pressed=${String(pain === false)} onClick=${() => { haptic("tick"); onNone(); }}><${Icon} name="circle-check" /><span>Aucune</span></button>
+      <button type="button" class="choice" aria-pressed=${String(pain === true)} onClick=${() => { haptic("tick"); onYes(); }}><${Icon} name="hand" /><span>Oui</span></button>
+    </div>
+    ${pain && html`<div class="sa-paindetail stack" style="--gap:16px">
+      ${alertButton}
+      ${shown.filter(x => x.r !== cur).map(({ r, i }) => html`<${NotedRow} key=${r.zone} row=${r} open=${open === r.zone}
+        onOpen=${() => setOpen(r.zone)} onChange=${(/** @type {any} */ p) => change(i, p)} noteLabel=${noteLabel} />`)}
+      ${cur && html`<div class="stack sa-painnew" style="--gap:16px" key="ici" ref=${fresh}>
+        <div>
+          <div class="sa-q">${shown.length > 1 ? "Où encore ?" : "Où ?"}</div>
+          <div class="sa-zones" role="group" aria-label="Zone de la douleur">
+            <${Chip} key=${CHEST} pressed=${cur.zone === CHEST} onClick=${() => pickZone(CHEST)}>Poitrine<//>
+            ${zones.filter(z => !rows.some((r, k) => k !== last && r.zone === z.id)).map(z => html`<${Chip} key=${z.id} pressed=${cur.zone === z.id} onClick=${() => pickZone(z.id)}>${z.label}<//>`)}
+          </div>
+        </div>
+        ${cur.zone === CHEST ? chestHint : html`<div>
+          <div class="sa-q">À quel point ? <span class="sa-q-word">${cur.score === null ? "De 1 (gêne légère) à 10 (très forte)" : `${cur.score}/10 · ${painWord(cur.score)}`}</span></div>
+          <${PainScale} score=${cur.score} onPick=${(/** @type {number} */ n) => change(last, { score: n })} />
+        </div>`}
+        <div>${noteLabel()}
+          <${TextArea} value=${cur.note} onInput=${(/** @type {string} */ v) => change(last, { note: v })} rows=${2} maxLength=${500} label=${noteName} placeholder="Depuis quand, quel mouvement…" />
+        </div>
+      </div>`}
+      <div class="sa-painadd">
+        ${full && html`<${Button} kind="secondary" size="s" icon="plus" onClick=${add}>Une autre douleur<//>`}
+        ${cur && shown.length > 1 && !full && html`<${Button} kind="ghost" size="s" icon="x" onClick=${() => { haptic("tick"); setRows(rows.slice(0, last)); }}>Pas d'autre douleur<//>`}
+      </div>
+    </div>`}
+  </section>`;
+}

@@ -5,6 +5,7 @@
 // puis (iPhone clair) clique chaque bouton sûr de chaque écran en repartant de la démo de départ.
 // L'IA est coupée (le relais est bloqué) : ce sont les replis locaux qui tournent.
 // Usage : NODE_PATH=/usr/local/lib/node_modules_global node tools/crawl.mjs [--quick] [--no-click] [--out dossier] [--only coach|eleve|...]
+//   [--at 2027-01-03T22:00:00+01:00] : l'app comme si on l'ouvrait à cet instant (la démo se cale sur le jour).
 import { createRequire } from "node:module";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -20,6 +21,8 @@ const OUT = opt("--out", "/tmp/elan-crawl");
 const ONLY = opt("--only", "");
 const QUICK = flag("--quick");
 const CLICK = !flag("--no-click");
+const AT = opt("--at", "");
+if (AT && !Number.isFinite(Date.parse(AT))) { console.error(`--at : date illisible (${AT})`); process.exit(2); }
 mkdirSync(join(OUT, "shots"), { recursive: true });
 
 const IPHONE = {
@@ -211,6 +214,7 @@ for (const ctxDef of CONTEXTS) {
   const { name, ...ctxOpts } = ctxDef;
   const ctx = await browser.newContext({ ...ctxOpts, locale: "fr-FR", timezoneId: "Europe/Paris", permissions: ["microphone"] });
   await ctx.route(/supabase\.co|anthropic\.com/, r => r.abort());
+  if (AT) await ctx.clock.install({ time: new Date(AT) });
   const page = await ctx.newPage();
   const rec = { screens: [], errors: [], clickIssues: [], clicks: 0 };
   let current = "";

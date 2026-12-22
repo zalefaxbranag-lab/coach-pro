@@ -237,7 +237,7 @@ export const STOP_SCREEN = Object.freeze({
   }),
   /** Numéro d'écoute pour les idées noires. */
   prevention: Object.freeze({ number: "3114", label: "Prévention du suicide, 24 h/24, gratuit", href: "tel:3114" }),
-  footer: "Cet écran s'affiche quand tu signales ou décris un signe grave. Ton coach ne remplace pas les secours.",
+  footer: "Cet écran s'affiche quand tu signales ou décris un signe grave. Ni l'app ni un coach ne remplacent les secours.",
   /** Écran propre aux idées noires : l'écoute d'abord (3114), puis les secours ; aucune mention de séance. */
   distress: Object.freeze({
     title: "Tu n'as pas à garder ça pour toi",

@@ -1,7 +1,7 @@
 // Tests du questionnaire santé (node:test).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { HEALTH_QUESTIONS, HEALTH_IDS, HEALTH_NOTICE, HEALTH_INTRO, HEALTH_OK, isFlagged, missingAnswers } from "../../src/domain/health.js";
+import { HEALTH_QUESTIONS, HEALTH_IDS, HEALTH_INTRO, HEALTH_OK, isFlagged, missingAnswers } from "../../src/domain/health.js";
 
 test("7 questions oui/non, maison, au tutoiement", () => {
   assert.equal(HEALTH_QUESTIONS.length, 7);
@@ -29,8 +29,6 @@ test("isFlagged : un seul oui suffit, entrées abîmées → faux", () => {
 });
 
 test("textes d'accompagnement", () => {
-  assert.match(HEALTH_NOTICE, /professionnel de santé/);
-  assert.match(HEALTH_NOTICE, /Ton coach adaptera/);
-  assert.match(HEALTH_NOTICE, /n'est pas un avis médical/);
-  assert.ok(HEALTH_INTRO.length > 20 && HEALTH_OK.length > 20);
+  assert.match(HEALTH_INTRO, /adapter ton programme/);
+  assert.match(HEALTH_OK, /n'est pas un avis médical/);
 });

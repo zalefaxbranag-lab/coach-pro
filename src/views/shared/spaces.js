@@ -2,7 +2,7 @@
 /* Les deux espaces de données : la démo (coach et élèves fictifs, au nom choisi ; neuve chaque jour tant qu'on n'y a
    rien changé, gardée sinon, avec le choix d'en repartir) et le mode solo (données réelles de l'utilisateur, sur son
    appareil). Un seul monde est chargé à la fois dans le store. */
-import { html, useEffect, useState } from "../../lib/html.js";
+import { html, useEffect, useRef, useState } from "../../lib/html.js";
 import { store, logError, useWorld, clearBlobs, repair } from "../../lib/store.js";
 import { idbGet, idbKeys, idbSet, idbReadWorld, isUnavailable } from "../../lib/idb.js";
 import { DEMO_SEED, DEFAULT_TZ, LS_PREFIX, VERSION } from "../../config.js";
@@ -218,19 +218,21 @@ function hash53(s) {
 
 /**
  * Empreinte de ce qu'une personne a pu changer dans la démo : coach, élèves (invitations, arrivées, profils), programmes,
- * journées (séances notées, forme, repas, alertes), messages, file du coach, assistant, bilans remplis ou validés,
+ * journées (séances notées, forme, repas, alertes), messages, file du coach, assistant, bilans remplis, validés ou archivés,
  * décisions d'origine. Sans ce qui bouge tout seul : élève affiché (`me`), état du direct (`live` ; ses séances et
  * messages, eux, comptent), messages lus (`seenAt`), fiche ouverte par le coach (`lastCoachView`), bilans préparés et
  * décisions prises par le moteur après la création (le lendemain, par exemple), facturation qui avance avec le temps
- * (`syncBilling` : prochaine échéance, mensualités « en attente » qu'il crée). Pur.
- * @param {World} w @returns {string}
+ * (`syncBilling` : prochaine échéance, mensualités « en attente » qu'il crée), propositions encore sans réponse, que le
+ * moteur retire ou refait quand elles ne sont plus vraies (`pruneProposals`, C09) ; approuvée ou refusée, elle compte. Pur.
+ * @param {World} w @param {boolean} [pending] avec les propositions sans réponse (empreinte des versions d'avant)
+ * @returns {string}
  */
-export function demoPrint(w) {
+export function demoPrint(w, pending = false) {
   const t0 = w.createdAt;
   const clients = (w.clients || []).map(c => billingPrint(c && c.consent && c.consent.lastCoachView ? { ...c, consent: { ...c.consent, lastCoachView: null } } : c));
   const messages = (w.messages || []).map(m => (m && m.seenAt ? { ...m, seenAt: null } : m));
-  const checkins = (w.checkins || []).filter(c => c && (c.submittedAt || c.validatedAt || c.reply || c.answers));
-  const decisions = (w.decisions || []).filter(d => d && !(d.at > t0)).map(d => [d.id, d.status]);
+  const checkins = (w.checkins || []).filter(c => c && (c.submittedAt || c.validatedAt || c.archivedAt || c.reply || c.answers));
+  const decisions = (w.decisions || []).filter(d => d && !(d.at > t0) && (pending || d.status !== "proposee")).map(d => [d.id, d.status]);
   return hash53(JSON.stringify([w.coach, clients, w.programs, w.days, messages, w.cards, w.assistant || {}, checkins, decisions]));
 }
 
@@ -264,7 +266,7 @@ function linkWorld(w) {
  */
 export function demoTouched(w, base) {
   if (!base || base.createdAt !== w.createdAt || typeof base.print !== "string") return true;
-  return demoPrint(w) !== base.print;
+  return demoPrint(w) !== base.print && demoPrint(w, true) !== base.print;
 }
 
 /**
@@ -310,7 +312,7 @@ export function DemoAge({ where }) {
   const [open, setOpen] = useState(!!age);
   const [busy, setBusy] = useState(false);
   useEffect(() => { if (age) markAsked(Date.now()); }, []);
-  if (!open || !age) return null;
+  if (!open || !age || dayKey(w.createdAt, DEFAULT_TZ) !== age.day) return null; // refaite entre-temps : plus rien à proposer
   const restart = async () => {
     const ok = await confirm({
       title: "Repartir d'une démo du jour ?",
@@ -406,17 +408,22 @@ export function Space({ ns, fallback = null, children }) {
   const [state, setState] = useState(/** @type {'loading'|'ready'|'empty'|'error'} */ (ready0 ? "ready" : "loading"));
   const [failure, setFailure] = useState(/** @type {unknown} */ (null));
   const [attempt, setAttempt] = useState(0);
+  // Ouverture en cours : le monde rangé est déjà là, mais la démo d'hier va peut-être céder la place à celle du jour. On
+  // attend la fin, sinon elle s'affiche un instant, et « Ta démo date du … » reste sur une démo du jour.
+  const opening = useRef(false);
   useEffect(() => {
     let alive = true;
     if (store.has() && store.ns === ns) { setState("ready"); return undefined; }
     setState("loading");
+    opening.current = true;
+    const done = (/** @type {() => void} */ then) => { if (alive) { opening.current = false; then(); } };
     (ns === "demo" ? openDemo() : openSolo())
-      .then(ok => { if (alive) setState(ok ? "ready" : "empty"); })
-      .catch(e => { logError(`espace:${ns}`, e); if (alive) { setFailure(e); setState("error"); } });
-    return () => { alive = false; };
+      .then(ok => done(() => setState(ok ? "ready" : "empty")))
+      .catch(e => { logError(`espace:${ns}`, e); done(() => { setFailure(e); setState("error"); }); });
+    return () => { alive = false; opening.current = false; };
   }, [ns, attempt]);
   // Un monde installé ailleurs (fin de l'accueil solo, démo régénérée) rend l'espace prêt.
-  useEffect(() => store.subscribe(w => { if (w.ns === ns) setState("ready"); }), [ns]);
+  useEffect(() => store.subscribe(w => { if (w.ns === ns && !opening.current) setState("ready"); }), [ns]);
   if (state === "loading") return html`<${Boot} />`;
   if (state === "empty") return fallback;
   if (state === "error") {
