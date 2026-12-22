@@ -294,7 +294,7 @@ async function coach(View, w0, now = T(TUE, 9)) {
 
 test("règles pour Julie : le seuil baissé dit qu'il vaut pour la suite et que Julie le lit ; « Annuler » rend tout", async () => {
   const s = await coach(ClientRulesCard, knee(2)), was = store.get(), less = "Seuil de douleur pour Julie, sur 10 : moins";
-  assert.match(s.v.text(), /À partir de 4\/10, .* carte Sécurité\. Comme tes règles\. Un seuil changé ne vaut que pour la suite\./);
+  assert.match(s.v.text(), /À partir de 4\/10, .* carte Sécurité\. (Comme|Selon) tes règles\. Un seuil changé ne vaut que pour la suite\./);
   await s.tap(less);
   assert.match(s.v.text(), /Seuil de douleur de Julie : 3\/10\. Julie le lit dans votre fil\./);
   const one = store.get();

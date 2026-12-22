@@ -171,6 +171,14 @@ test("jour allégé (nuit difficile, mal de tête, lendemain de maladie) : la s�
   }
 });
 
+test("une douleur forte redite plus légère, ou partie, le soir : la séance du matin se note telle qu'elle était, sans exercice remplacé", () => {
+  const start = E.syncWorld(START, T(TUE, 8)), hurt = E.reportPain(start, { clientId: "gerard", zone: "genou", score: 9 }, T(TUE, 10, 50));
+  for (const sid of ["tpl-mobilite-sante-s1", undefined]) for (const score of [2, 0]) {
+    const lines = (/** @type {World} */ w) => E.notedLines(E.syncWorld(w, T(WED, 9)), "gerard", TUE, T(WED, 9), sid).lines;
+    assert.deepEqual(lines(E.reportPain(hurt, { clientId: "gerard", zone: "genou", score }, T(TUE, 19))), lines(start), `${sid} ${score}`);
+  }
+});
+
 test("une douleur forte de la veille, sans nouvelles, ménageait déjà la séance : on la retrouve telle quelle, avec l'exercice du programme à côté", () => {
   const eve = E.syncWorld(E.reportPain(START, { clientId: "gerard", zone: "genou", score: 9 }, T("2026-12-21", 20)), T(TUE, 8)), now = T(TUE, 11), sid = "tpl-mobilite-sante-s1";
   const was = E.notedLines(eve, "gerard", TUE, now, sid).lines, own = E.notedLines(E.syncWorld(START, T(TUE, 8)), "gerard", TUE, now, sid).lines;

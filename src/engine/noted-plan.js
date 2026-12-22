@@ -32,12 +32,15 @@ import { at, clientOf, daysOf, isKey, logsOf, programOn, rulesOf, sessionItems, 
  * @typedef {{ plan:TodayPlan|null, lines:NotedLine[], stop:import("./excused.js").Excuse|"", wait:boolean }} NotedSession
  */
 
-/** La forme du jour sans ce qui arrête ou allège toute la séance ; ce qui ne fait que ménager une zone reste. @param {Readiness} r @returns {Readiness} */
+/**
+ * La forme du jour sans ce qui arrête ou allège toute la séance ; ce qui ne fait que ménager une zone reste. Une douleur forte
+ * redite plus légère le même jour (`eased`) l'arrêtait aussi : elle s'en va pareil. @param {Readiness & { eased?: unknown }} r @returns {Readiness}
+ */
 function calmed(r) {
   const list = painListOf(r), kept = list.filter(p => !isSeverePain(p.score, p.note) && !(p.zone === "tete" && p.score >= HEAD_SOFT));
-  if (kept.length === list.length && !(r.sleep === 1 && r.energy === 1) && r.afterSick !== "unpeu") return r;
+  if (kept.length === list.length && !r.eased && !(r.sleep === 1 && r.energy === 1) && r.afterSick !== "unpeu") return r;
   // Une douleur forte retirée laisse la question ouverte (`pain` absent), jamais « aucune douleur ».
-  const { sleep, energy, afterSick, pain, pains, ...rest } = r;
+  const { sleep, energy, afterSick, pain, pains, eased, ...rest } = r;
   return { ...rest, ...(kept.length ? { pain: kept[0] } : pain === null ? { pain } : {}), ...(kept.length > 1 ? { pains: kept } : {}) };
 }
 
@@ -100,8 +103,8 @@ function writtenPlan(w, c, date, now, sessionId) {
   const { equipment, ...rest } = c, days = daysOf(w, c.id);
   /** @type {Record<string, Day>} */
   const bare = {};
-  // Aucun signe grave (feu vert attendu), aucune douleur ce jour-là : `null` vaut aussi pour une douleur forte d'avant sans nouvelles.
-  for (const k in days) if (days[k] && days[k].alerts) { const { alerts, ...d } = days[k]; bare[k] = d; } else bare[k] = days[k];
+  // Aucun signe grave (feu vert attendu), aucune douleur : ni ce jour-là, ni avant (forte, sans nouvelles ou pas encore examinée).
+  for (const k in days) if (days[k] && (days[k].alerts || days[k].readiness)) { const { alerts, readiness, ...d } = days[k]; bare[k] = d; } else bare[k] = days[k];
   bare[date] = { date, sessions: [], readiness: { at: now, pain: null } };
   return planFor(w, { ...rest, health: { answers: {}, date: "", flagged: false, zones: [] } }, bare, date, now, sessionId);
 }
