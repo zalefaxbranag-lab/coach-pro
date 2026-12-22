@@ -263,7 +263,7 @@ function Fiche({ w, client, now, base }) {
 
       ${waiting ? html`<div class="card pad ca-state t-info ca-invite-wait">
           <div class="between" style="align-items:flex-start">
-            <p class="ca-state-s wrap-any">Invitation envoyée, en attente de son arrivée.</p>
+            <p class="ca-state-s wrap-any">Invitation envoyée.</p>
             <${Status} tone="info" icon="send" label="En attente" />
           </div>
           <p class="small sub wrap-any">${client.invite && Number.isFinite(client.invite.sentAt) ? `Envoyée ${fmtAgo(client.invite.sentAt, now)}. ` : ""}Rien n'est prévu avant son arrivée : son programme démarre quand ${who} ouvre le lien.${away ? ` Tu ne le vois pas d'ici : dès que ${who} te le dit, démarre le suivi.` : ""}${provisional ? " Nom provisoire : son prénom s'affichera dès son arrivée." : ""}</p>
