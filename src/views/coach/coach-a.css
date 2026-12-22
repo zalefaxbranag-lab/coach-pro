@@ -661,3 +661,9 @@
 /* iPhone SE : l'étiquette, « Nouveau », l'âge et « Plus tard » ne tiennent pas sur une ligne ; « Nouveau » suffit. */
 @container screen (max-width: 359px) { .ca-qtop:has(.badge.solid) .ca-qage { display: none; } .ca-qtop:has(.badge.solid) .ca-later { margin-left: auto; } }
 /* /lot v4-file */
+
+/* lot v6-fiche : forme du jour, ce qui n'est pas dit, et des lignes longues (« Nuque : pas de nouvelles depuis hier ») */
+.ca-form.off { color: var(--text-3); }
+.ca-tile .ca-form { align-items: flex-start; line-height: 1.35; }
+.ca-tile .ca-form svg { margin-top: 1px; }
+/* /lot v6-fiche */

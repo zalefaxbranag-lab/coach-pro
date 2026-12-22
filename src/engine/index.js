@@ -27,6 +27,9 @@ export { withPains, isSignal, alertToFollow } from "./hurt.js";
 export { metrics, rapidLoss, plannedIn, exerciseSeries, weightSeries, weeklyAdherence, sessionsCounted, exercisesOf, recordsOf, sessionList, freeList, freeOf, PRS_MAX } from "./metrics.js";
 // Ce que le coach voit (partages, périodes privées), poids, prudence sur les calories, propositions encore vraies.
 export { coachDays, coachDaysOf, coachPainDays, coachSees, coachWhy, hiddenCount, privateCount, SHARE_SCOPES } from "./shared.js";
+export { formSeen, swapSpares, coachSwap, coachDecision, coachEvent } from "./shared.js";
+// Sa journée, telle que la fiche du coach la dit : forme donnée à moitié, plusieurs douleurs, vraie raison d'une séance adaptée.
+export { formOfDay, modeSaid, hiddenToday, nightSaid, energySaid } from "./coach-day.js";
 export { weightTrend, lastWeighIn, lowWeight, lossNotice, ackLoss } from "./weight.js";
 export { careOf, careForCoach, pregnancyCare, saysPregnant, noteSaid, clearSaid } from "./care.js";
 export { stillTrue, pruneProposals } from "./proposals.js";

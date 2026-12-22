@@ -18,7 +18,7 @@ import { Badge, Button, Collapsible, Notice, Stepper } from "../../ui/components
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useConfirm, useToast } from "../../ui/screen.js";
-import { deNom } from "./queue-logic.js";
+import { deNom, groupBy } from "./queue-logic.js";
 import { TAP_GUARD_MS } from "./client-status.js";
 import { SessionMoney } from "./money-parts.js";
 import { willRead } from "./away.js";
@@ -204,25 +204,34 @@ function MineSheet({ w, client, date, log, now, onClose, finish, done }) {
   <//>`;
 }
 
+/**
+ * L'exercice vraiment fait dans cette série (RE-15). `line` : sa ligne dans la séance ; remplacée depuis (« J'ai mal »), une
+ * série notée avant garde le sien. @param {import("../../lib/types.js").SetLog} s @param {{ name?: string, exerciseId?: string }|undefined} line
+ */
+export function setName(s, line) {
+  const ex = getExercise(s.exerciseId || "");
+  return (ex && line && line.exerciseId !== ex.id ? ex.name : "") || (line && line.name) || (ex && ex.name) || "Exercice";
+}
+
 /** Séance faite par l'élève dans son app : elle se lit. @param {SheetProps & { onWrite?: () => void }} props */
 function TheirsSheet({ w, client, date, log, now, onClose, finish, done, onWrite }) {
   const first = client.firstName || "ton élève";
   const session = useMemo(() => sessionOfLog(w, client.id, log), [log.id]);
   const names = new Map((session ? session.blocks || [] : []).flatMap(b => b.items || []).map(it => [it.id, it]));
-  const sets = log.sets || [], ids = [...new Set(sets.map(s => s.itemId))], live = log.status === "en_cours";
+  const sets = log.sets || [], live = log.status === "en_cours";
+  // Une ligne par exercice fait : remplacé en route, ses séries d'avant et d'après ne se mêlent pas.
+  const keyOf = (/** @type {import("../../lib/types.js").SetLog} */ s) => `${s.itemId}|${s.exerciseId || ""}`, lines = groupBy(sets, keyOf);
   const canFix = diffDays(date, todayOf(client, now)) <= BACK_DAYS; // l'élève peut encore corriger ce jour-là (hier.js)
-  /** @param {string} id */
-  const nameOf = id => { const s = sets.find(x => x.itemId === id), line = names.get(id), ex = getExercise((s && s.exerciseId) || ""); return (ex && line && line.exerciseId !== ex.id ? ex.name : "") || (line && line.name) || (ex && ex.name) || "Exercice"; };
   return html`<${Sheet} open=${true} onClose=${onClose} title=${log.name || "Séance"}
       footer=${html`<${Button} kind="secondary" onClick=${onClose}>Fermer<//>${onWrite && html`<${Button} kind="primary" icon="message-circle" onClick=${() => { onClose(); onWrite(); }}>Écrire à ${first}<//>`}`}>
     <div class="stack ca-scope ca-log" style="--gap:14px">
       <div class="stack" style="--gap:4px"><${Facts} client=${client} date=${date} log=${log} now=${now} />
         <p class="small" style="margin:0">${live ? `${cap(first)} est en séance en ce moment.` : `Notée par ${first} dans son app : c'est son journal, cette séance ne se corrige pas d'ici. Un chiffre te paraît faux ? ${canFix ? `Écris-lui : ${first} peut le corriger dans son app.` : "Parlez-en dans votre fil."}`}</p></div>
-      ${ids.length ? html`<ul class="ca-log-list">
-        ${ids.map(id => html`<li key=${id} class="ca-log-item"><div class="ca-log-row">
-          <span class="grow stack" style="--gap:1px;min-width:0"><span class="small strong clamp2">${nameOf(id)}</span>
-            <span class="xs sub tnum">${setsSummary(sets.filter(s => s.itemId === id).map(s => draftOf(s)))}</span></span>
-          ${sets.some(s => s.itemId === id && s.pr) && html`<${Badge} tone="ok" icon="trophy">Record<//>`}
+      ${lines.length ? html`<ul class="ca-log-list">
+        ${lines.map(l => html`<li key=${l.key} class="ca-log-item"><div class="ca-log-row">
+          <span class="grow stack" style="--gap:1px;min-width:0"><span class="small strong clamp2">${setName(l.items[0], names.get(l.items[0].itemId))}</span>
+            <span class="xs sub tnum">${setsSummary(l.items.map(s => draftOf(s)))}</span></span>
+          ${l.items.some(s => s.pr) && html`<${Badge} tone="ok" icon="trophy">Record<//>`}
         </div></li>`)}
       </ul>` : html`<${Notice} icon="dumbbell">Aucune série notée pour cette séance.<//>`}
       ${typeof log.rpe === "number" && html`<p class="small" style="margin:0">Effort ressenti : ${log.rpe}/10, ${effortWordLow(log.rpe)}.</p>`}

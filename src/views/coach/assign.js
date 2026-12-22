@@ -398,17 +398,20 @@ function Assign({ base, t, eleve, cycle }) {
   const others = chosen.slice(1);
   const othersLate = late ? others.filter(c => ends.has(c.id)).length : 0;
   const pending = first ? nextOf(w, first) : null;
+  // Élèves dont l'app est sur un autre téléphone (RC-06) : le dire avant d'assigner, pas seulement après.
+  const far = awayTail(w, chosen.map(c => c.id));
   const summary = clients.length > 0 && html`<${Summary} t=${t} first=${first} n=${n} preview=${preview} prog=${first ? current.get(first.id) || null : null}
     again=${again} word=${word} cycle=${isCycle && !!first && !!target && first.id === target.id} progress=${progress}
     startsOn=${firstLate && preview ? preview.startsOn : null} othersLate=${othersLate} pending=${pending}
-    checks=${checks.filter(c => c.id !== "deja")} name=${shownName} />`;
+    checks=${checks.filter(c => c.id !== "deja")} name=${shownName} far=${far} unseen=${E.studentAway(w, first)}
+    resend=${!!first && E.awaitingInvite(first, E.daysOf(w, first.id))} />`;
   const nameCard = html`<${ShownName} value=${typed ?? proposed} source=${t.name} leak=${leak} word=${word}
     onChange=${(/** @type {string} */ v) => setTyped(v)} />`;
 
   const button = html`<${Button} kind="primary" size="l" block icon="users" disabled=${!n} onClick=${assign}>${cta}<//>`;
   const sheets = html`
     <${ConfirmSheet} open=${ask} onClose=${() => setAsk(false)} onConfirm=${doAssign} chosen=${chosen} checks=${checks}
-      replacing=${replacing} late=${late} nLate=${late ? later.length : 0} name=${shownName} word=${word} />
+      replacing=${replacing} late=${late} nLate=${late ? later.length : 0} name=${shownName} word=${word} far=${far} />
     <${ProgramPicker} open=${picker} onClose=${() => setPicker(false)} w=${w} t=${t} goal=${target && target.goal ? target.goal.type : t.goal}
       who=${target ? target.firstName : ""}
       onPick=${(/** @type {Program} */ p) => {
@@ -462,9 +465,9 @@ function ShownName({ value, source, leak, word, onChange }) {
  * Confirmation avant d'assigner à plusieurs (CP-15) : ce qui se passe pour leur programme en cours, puis chaque point
  * à vérifier, en groupe coché d'office : le décocher retire ces élèves de l'assignation.
  * @param {{ open: boolean, onClose: () => void, onConfirm: (ids: string[]) => void, chosen: Client[], checks: Check[],
- *   replacing: Client[], late: boolean, nLate: number, name: string, word: string }} props
+ *   replacing: Client[], late: boolean, nLate: number, name: string, word: string, far?: string }} props
  */
-function ConfirmSheet({ open, onClose, onConfirm, chosen, checks, replacing, late, nLate, name, word }) {
+function ConfirmSheet({ open, onClose, onConfirm, chosen, checks, replacing, late, nLate, name, word, far }) {
   const [off, setOff] = useSeeded(open, () => /** @type {string[]} */ ([]));
   const out = new Set(checks.filter(c => off.includes(c.id)).flatMap(c => c.ids));
   const ids = chosen.map(c => c.id).filter(id => !out.has(id));
@@ -483,6 +486,7 @@ function ConfirmSheet({ open, onClose, onConfirm, chosen, checks, replacing, lat
         ${ids.length ? `Assigner à ${studentsLabel(ids.length, word)}` : `Aucun ${word} choisi`}<//>`}>
     <div class="stack cb-as-confirm" style="--gap:14px">
       <p class="sub"><span class="strong wrap-any">${quote(name)}</span> pour ${studentsLabel(n, word)}. ${what}</p>
+      ${far && html`<p class="small sub"><${Icon} name="smartphone" class="ca-inline" />${far}</p>`}
       ${checks.length > 0 && html`<div class="stack" style="--gap:8px">
         <h3 class="h3">À vérifier</h3>
         <p class="xs muted">Décoche un groupe pour ne pas lui assigner ce programme.</p>
@@ -641,12 +645,14 @@ function ClientCheck({ c, on, prog, t, onToggle, cycle, after }) {
  * date ; null : tout de suite) ; `othersLate` : combien des autres
  * attendent aussi la fin du leur ; `pending` : cycle déjà prévu pour lui, que celui-ci remplace.
  * `checks` : ce qui mérite un regard (santé, reprise face à un programme exigeant), sous l'aperçu (CP-15) ;
- * `name` : le nom que verront les élèves (CP-17).
+ * `name` : le nom que verront les élèves (CP-17) ; `far` : ce qui n'arrive pas chez ceux dont l'app est sur un autre téléphone
+ * ("" : tout arrive), `unseen` : c'est le cas du premier, `resend` : il n'a pas encore ouvert son lien, à renvoyer.
  * @param {{ t: Program, first: Client|null, n: number, preview: Preview|null, prog: Program|null,
  *   again: Client[], word: string, cycle?: boolean, progress?: { week: number, weeks: number, endsOn: string, daysLeft: number, over: boolean, open?: boolean }|null,
- *   startsOn?: string|null, othersLate?: number, pending?: { name: string, startsOn: string }|null, checks?: Check[], name?: string }} props
+ *   startsOn?: string|null, othersLate?: number, pending?: { name: string, startsOn: string }|null, checks?: Check[], name?: string,
+ *   far?: string, unseen?: boolean, resend?: boolean }} props
  */
-function Summary({ t, first, n, preview, prog, again, word, cycle, progress, startsOn, othersLate = 0, pending, checks = [], name }) {
+function Summary({ t, first, n, preview, prog, again, word, cycle, progress, startsOn, othersLate = 0, pending, checks = [], name, far = "", unseen = false, resend = false }) {
   if (!first) {
     return html`<section class="card cb-as-sum is-empty" aria-labelledby="cb-as-sum-t">
       <h2 class="h3" id="cb-as-sum-t">Aperçu</h2>
@@ -663,7 +669,7 @@ function Summary({ t, first, n, preview, prog, again, word, cycle, progress, sta
   return html`<section class="card cb-as-sum" aria-labelledby="cb-as-sum-t" aria-live="polite">
     <div class="cb-as-sum-head">
       <${Avatar} person=${first} size="s" />
-      <h2 class="h3 clamp1 wrap-any" id="cb-as-sum-t">${nameOf(first)} verra</h2>
+      <h2 class="h3 clamp1 wrap-any" id="cb-as-sum-t">${unseen ? `Aperçu pour ${nameOf(first)}` : `${nameOf(first)} verra`}</h2>
     </div>
     ${up.length
       ? html`<ol class="cb-as-days">
@@ -687,7 +693,8 @@ function Summary({ t, first, n, preview, prog, again, word, cycle, progress, sta
           : "Aucun programme en cours pour l'instant."}</span></li>
       ${pending && html`<li><${Icon} name="calendar-x" size=${16} />
         <span>Le cycle déjà prévu, <span class="wrap-any">${quote(pending.name)}</span>${pending.startsOn ? ` (${dayLabel(pending.startsOn)})` : ""}, est remplacé.</span></li>`}
-      <li><${Icon} name="message-circle" size=${16} /><span>Un message dans l'app lui annonce ${name ? html`<span class="wrap-any">${quote(name)}</span>` : "le changement"}.</span></li>
+      ${!unseen && html`<li><${Icon} name="message-circle" size=${16} /><span>Un message dans l'app lui annonce ${name ? html`<span class="wrap-any">${quote(name)}</span>` : "le changement"}.</span></li>`}
+      ${far && html`<li><${Icon} name="smartphone" size=${16} /><span>${far}${resend ? " Le lien déjà envoyé garde l'ancien programme : renvoie-le ensuite." : ""}</span></li>`}
       ${others > 0 && html`<li><${Icon} name="users" size=${16} /><span>${othersText}</span></li>`}
     </ul>
     ${checks.length > 0 && html`<${Notice} tone="warn" icon="triangle-alert" title="À vérifier">

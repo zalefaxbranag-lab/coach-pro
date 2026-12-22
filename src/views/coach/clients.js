@@ -9,7 +9,7 @@ import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtAgo, dayShort, weekday } from "../../lib/dates.js";
 import { cap, eur, plural } from "../../lib/format.js";
-import { lastActivityAt, agendaFor, doneOf, broadcast, todayOf, awaitingInvite, daysOf, weekGoal, absenceKnown, nextAskedDue } from "../../engine/index.js";
+import { lastActivityAt, agendaFor, doneOf, broadcast, todayOf, awaitingInvite, daysOf, weekGoal, absenceKnown, nextAskedDue, studentAway, sessionsUnseen } from "../../engine/index.js";
 import { farAway, groupWords } from "./away.js";
 import { PageHead, Avatar, Status, SearchInput, Chips, Chip, Empty, Button, IconButton, Segmented, TextArea, Check, Notice, Select } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
@@ -314,8 +314,8 @@ export function ClientsView({ base }) {
                   <span class="stack" style="--gap:1px;min-width:0"><span class="strong clamp1">${fullName(c)}</span><span class="xs sub clamp2">${withoutLabel(st.sentence, st.label)}</span></span>
                 </button></td>
                 <td><span class="ca-pill">${LEVEL_LABEL[c.level] || "Essentiel"}</span></td>
-                <td>${farAway(w, c) ? html`<span class="xs muted">Sur son téléphone</span>` : html`<${MiniWeek} ag=${agendas.get(c.id) || null} goal=${goals.get(c.id) || null} known=${(/** @type {string} */ d) => absenceKnown(w, c.id, d)} />`}</td>
-                <td class="tnum small">${last ? fmtAgo(last, now) : html`<span class="muted">Jamais</span>`}</td>
+                <td>${farAway(w, c) ? html`<span class="xs muted">Sur son téléphone</span>` : html`<${MiniWeek} ag=${agendas.get(c.id) || null} goal=${sessionsUnseen(w, c) ? { text: "en partie sur son téléphone" } : goals.get(c.id) || null} known=${(/** @type {string} */ d) => absenceKnown(w, c.id, d)} />`}</td>
+                <td class="tnum small">${last ? fmtAgo(last, now) : html`<span class="muted">${studentAway(w, c) ? "Sur son téléphone" : "Jamais"}</span>`}</td>
                 <td class="small"><span class="stack" style="--gap:4px;align-items:flex-start"><span class="clamp1">${c.billing ? `${FORMULA_LABEL[c.billing.formula] || "—"}${c.billing.price > 0 ? ` · ${eur(c.billing.price)}` : ""}` : "—"}</span>
                   ${latePill(late)}</span></td>
                 <td><span class="stack" style="--gap:4px;align-items:flex-start"><${Status} tone=${st.tone} icon=${st.icon} label=${st.label} />
@@ -332,7 +332,7 @@ export function ClientsView({ base }) {
                 <span class="ca-crow-top"><span class="title clamp1">${fullName(c)}</span><${Status} tone=${st.tone} icon=${st.icon} label=${st.label} /></span>
                 <span class="subline clamp2">${withoutLabel(st.sentence, st.label)}</span>
                 ${latePill(late)}
-                <span class="xs muted ca-crow-meta">${topics > 0 && html`<span class="ca-see-n ca-nw">${topics} ${topics > 1 ? "sujets" : "sujet"} à voir</span>${NB}· `}<span class="ca-lvl ca-nw">${LEVEL_LABEL[c.level] || "Essentiel"}</span>${NB}· <span class="ca-nw">${last ? fmtAgo(last, now) : "aucune saisie"}</span></span>
+                <span class="xs muted ca-crow-meta">${topics > 0 && html`<span class="ca-see-n ca-nw">${topics} ${topics > 1 ? "sujets" : "sujet"} à voir</span>${NB}· `}<span class="ca-lvl ca-nw">${LEVEL_LABEL[c.level] || "Essentiel"}</span>${NB}· <span class="ca-nw">${last ? fmtAgo(last, now) : studentAway(w, c) ? "saisies sur son téléphone" : "aucune saisie"}</span></span>
               </span>
               <${Icon} name="chevron-right" class="chev" />
             </button>

@@ -68,7 +68,8 @@ function noteOf(world, c, day, e, threshold) {
 }
 
 /**
- * Douleurs d'un élève à montrer au coach, ou déjà vues mais toujours là ; la plus forte d'abord.
+ * Douleurs d'un élève à montrer au coach, ou déjà vues mais toujours là ; la plus forte d'abord, celles qui sont finies
+ * après celles qui durent ou attendent des nouvelles (RE-03 : la fiche cite la première).
  * @param {World} world @param {Client} c @param {number} now @returns {PainSubject[]}
  */
 export function painsOf(world, c, now) {
@@ -117,7 +118,7 @@ export function painsOf(world, c, now) {
       shown: !hiddenAs(world, /** @type {any} */ ({ id, follow }), now),
     });
   }
-  return out.sort((a, b) => levelOf(b.note) - levelOf(a.note) || b.note.at - a.note.at);
+  return out.sort((a, b) => Number(painOver(a)) - Number(painOver(b)) || levelOf(b.note) - levelOf(a.note) || b.note.at - a.note.at);
 }
 
 /** Une douleur forte que le coach n'a pas encore vue passe avant toute relance (VE-01). @param {World} world @param {Client} c @param {number} now */

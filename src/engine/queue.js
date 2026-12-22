@@ -33,6 +33,7 @@ import { shownName } from "./names.js";
 import { gestureWords, hiddenAs } from "./follow.js";
 import { silenceOf, silenceTitle, silenceWhy } from "./silence.js";
 import { painsOf, painTitle, painOver } from "./pains.js";
+import { swapSpares } from "./shared.js";
 import { alertsToSee, alertCardId, alertCovers, alertUnseen, healthOf, clearanceOf, lossOf, latePaymentsOf, owedTogether, spentForfaitOf } from "./subjects.js";
 import { unnotedOf, coachNotedSince } from "./presence.js";
 import { todayFor, careZonesOf } from "./session.js";
@@ -101,7 +102,7 @@ function painCard(world, c, now, p) {
   const first = shownName(world, c) || "Ton élève", tz = tzOf(c), today = todayOf(c, now), R = rulesOf(world, c.id);
   const { date, zone, score, note, severe } = p.note;
   const day = daysOf(world, c.id)[date], logs = logsOf(day), isToday = date === today;
-  const subs = logs.flatMap(l => arr(l.subs).filter(s => s && /douleur/i.test(s.why || "")).map(s => ({ ...s, logId: l.id })));
+  const subs = logs.flatMap(l => arr(l.subs).filter(s => swapSpares(s, zone)).map(s => ({ ...s, logId: l.id }))); // ceux de CETTE douleur (RE-11)
   const stopped = logs.some(l => l.stopReason === "douleur");
   const said = [];
   if (severe) {
@@ -731,7 +732,7 @@ function decisionParts(world, chk) {
 function sparedIn(world, c, week, zone) {
   if (careZonesOf(c).includes(zone)) return true;
   const days = daysOf(world, c.id);
-  return [0, 1, 2, 3, 4, 5, 6].some(i => logsOf(days[shift(week, i)]).some(l => arr(l.subs).some(s => s && s.to && (s.why || "").includes(`Douleur ${zoneAu(zone)}`))));
+  return [0, 1, 2, 3, 4, 5, 6].some(i => logsOf(days[shift(week, i)]).some(l => arr(l.subs).some(s => s && s.to && swapSpares(s, zone))));
 }
 
 /**

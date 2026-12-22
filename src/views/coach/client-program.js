@@ -16,6 +16,7 @@ import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { useDrafts } from "./editor-drafts.js";
 import { ClientRulesCard } from "./client-rules.js";
+import { awayTail } from "./away.js";
 import { perHandText } from "./editor-plan.js";
 import { MaxRow } from "./client-maxes.js";
 
@@ -130,7 +131,7 @@ export function ProgramSection({ w, client, base, now }) {
     setTake({});
     if (!token) { toast("Le programme est déjà à jour.", { tone: "ok" }); return; }
     haptic("success");
-    toast(`Programme ${deNom(first)} mis à jour.`, { tone: "ok", undo: () => store.revert(token) });
+    toast([`Programme ${deNom(first)} mis à jour.`, awayTail(token, [client.id])].filter(Boolean).join(" "), { tone: "ok", undo: () => store.revert(token) });
   };
   return html`<div class="stack" style="--gap:14px">
     <div class="card pad flat">

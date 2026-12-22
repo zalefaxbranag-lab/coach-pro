@@ -7,7 +7,7 @@ import { haptic } from "../../lib/haptics.js";
 import { scrollInto } from "../../lib/scroll.js";
 import { fmtTime, fmtDayRel, fmtClock, dayKey } from "../../lib/dates.js";
 import { urlFor, release } from "../../lib/audio.js";
-import { sendMessage, resolveCard, tzOf, todayOf, draftFor, studentAway } from "../../engine/index.js";
+import { sendMessage, resolveCard, tzOf, todayOf, draftFor, studentAway, coachEvent } from "../../engine/index.js";
 import { AiBadge, Empty } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
@@ -63,7 +63,7 @@ export function ThreadList({ w, client, now, limit = 14 }) {
     ${all.length > shown.length && html`<button type="button" class="btn ghost ca-tap ca-older" onClick=${() => setN(x => x + 30)}>Voir les messages précédents</button>`}
     ${groups.map(g => html`<div key=${g.key} class="ca-tday">
       <div class="ca-tsep"><span>${cap(fmtDayRel(g.key, today))}</span></div>
-      ${g.items.map(m => html`<${Bubble} key=${m.id} m=${m} tz=${tz} first=${first} />`)}
+      ${g.items.map(m => html`<${Bubble} key=${m.id} m=${m} text=${coachEvent(client, m)} tz=${tz} first=${first} />`)}
     </div>`)}
   </div>`;
 }
@@ -71,11 +71,11 @@ export function ThreadList({ w, client, now, limit = 14 }) {
 /** @param {string} s */
 const cap = s => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
-/** Une bulle du fil. @param {{ m: Message, tz: string, first: string }} props */
-function Bubble({ m, tz, first }) {
+/** Une bulle du fil. `text` : ce que le coach peut en lire (`coachEvent`). @param {{ m: Message, text: string, tz: string, first: string }} props */
+function Bubble({ m, text, tz, first }) {
   const time = fmtTime(m.at, tz);
   if (m.from === "app" || m.kind === "evenement") {
-    return html`<div class="ca-event"><${Icon} name="info" /><span class="wrap-any">${m.text || "Mise à jour de l'app"}</span><span class="tnum">${time}</span></div>`;
+    return html`<div class="ca-event"><${Icon} name="info" /><span class="wrap-any">${text || "Mise à jour de l'app"}</span><span class="tnum">${time}</span></div>`;
   }
   if (m.kind === "reaction") {
     return html`<div class=${`ca-react ${m.from === "coach" ? "mine" : ""}`}><span>${m.from === "coach" ? "Tu as réagi" : `${first} a réagi`}</span><span class="ca-emo">${m.text || ""}</span><span class="tnum">${time}</span></div>`;

@@ -6,7 +6,7 @@ import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtDM, fmtShort } from "../../lib/dates.js";
 import { signed, eur } from "../../lib/format.js";
-import { clientOf, agendaFor, draftFor, todayFor, doneOf, programProgress, todayOf, decisionTitle, todayTitle, planWords, shownName, absenceKnown, freshCheckin, sessionsSaid, coachWhy } from "../../engine/index.js";
+import { clientOf, agendaFor, draftFor, todayFor, doneOf, programProgress, todayOf, decisionTitle, todayTitle, planWords, shownName, absenceKnown, freshCheckin, sessionsSaid, coachDecision } from "../../engine/index.js";
 import { Avatar, Button, Status } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
@@ -77,13 +77,13 @@ export function QueuePreview({ w, card, now, base }) {
  */
 function DecisionDetail({ w, card }) {
   const ids = card.ref && Array.isArray(card.ref.decisionIds) ? card.ref.decisionIds : card.ref && card.ref.decisionId ? [card.ref.decisionId] : [];
-  const list = (w.decisions || []).filter(d => d && ids.includes(d.id));
+  const list = (w.decisions || []).filter(d => d && ids.includes(d.id)).map(d => coachDecision(w, d));
   if (!list.length) return null;
   return html`<ul class="list plain">
     ${list.map(d => html`<li key=${d.id} class="row ca-receipt">
       <span class="tile" aria-hidden="true"><${Icon} name=${decIcon(d.kind)} /></span>
       <span class="grow stack" style="--gap:3px"><span class="title wrap-any">${decisionTitle(d)}</span>
-        <span class="subline wrap-any">${asSeenBy(coachWhy(clientOf(w, d.clientId), d), firstNameOf(w, d.clientId))}</span>
+        <span class="subline wrap-any">${asSeenBy(d.why, firstNameOf(w, d.clientId))}</span>
         ${d.rule && html`<span class="ca-rule"><${Icon} name="sliders-horizontal" /><span>${d.rule}</span></span>`}</span>
     </li>`)}
   </ul>`;
