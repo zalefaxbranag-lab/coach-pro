@@ -498,7 +498,9 @@ export function LogSessionSheet({ w: live, clientId, date, now, onClose, onDone,
 export function dayStatus(d, mode, known = false) {
   if (d.inProgress) return { word: "En cours", icon: "dumbbell", tone: "info" };
   if (d.sick) return { word: d.stop === "douleur" ? "Douleur forte" : d.stop ? "Signe grave" : "Malade", icon: d.stop ? "shield-alert" : "moon", tone: "neutral" };
-  if (d.status === "faite") return { word: d.abandoned ? "Arrêtée" : d.by === "coach" ? "Faite (présentiel)" : "Faite", icon: "circle-check", tone: "ok" };
+  // Les mêmes mots que chez l'élève : quittée sans être terminée, « Pas finie » ; arrêtée en route, « Arrêtée ». Jamais « Faite » (ELV-09).
+  if (d.status === "faite" && (d.unfinished || d.abandoned)) return { word: d.unfinished ? "Pas finie" : "Arrêtée", icon: "circle-pause", tone: "neutral" };
+  if (d.status === "faite") return { word: d.by === "coach" ? "Faite (présentiel)" : "Faite", icon: "circle-check", tone: "ok" };
   // Pause du suivi : rien n'était prévu (src/engine/pause.js).
   if (d.paused) return { word: "En pause", icon: "circle-pause", tone: "neutral" };
   // Avant la toute première séance : rien n'était commencé, rien de manqué (l'élève y voit « Repos », EN-14).
@@ -535,8 +537,9 @@ export function inPersonOf(client, d) {
 export function WeekStrip({ ag, days, label, known }) {
   const souple = !!ag.schedule && ag.schedule.mode === "souple";
   const dots = (days || ag.week).map(d => {
-    /** @type {'faite'|'manquee'|'pasnotee'|'prevue'|'suggeree'|'repos'|'aujourdhui'} */
+    /** @type {'faite'|'pasfinie'|'arretee'|'manquee'|'pasnotee'|'prevue'|'suggeree'|'repos'|'aujourdhui'} */
     let status = d.date === ag.date && d.status !== "faite" && d.status !== "manquee" ? "aujourdhui" : d.status === "faite" || d.status === "manquee" || d.status === "prevue" ? d.status : d.kind === "seance" ? "prevue" : "repos";
+    if (status === "faite" && !d.inProgress && (d.unfinished || d.abandoned)) status = d.unfinished ? "pasfinie" : "arretee";
     // Avant la toute première séance : rien de manqué (comme chez l'élève).
     if (status === "manquee" && d.before) status = "repos";
     if (status === "manquee" && d.absent && !(known && known(d.date))) status = "pasnotee";

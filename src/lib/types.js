@@ -68,7 +68,7 @@
  *   coach n'en sait rien) (engine/care.js).
  * @typedef {{ answers:Record<string,boolean>, date:string, flagged:boolean, coachAck?:number, unsure?:string[],
  *   said?:{ at:number, priv?:boolean },
- *   cleared?:{ at:number, by:'eleve'|'coach', ids:string[] }, talked?:{ at:number, ids:string[] }, whereUnsure?:boolean,
+ *   cleared?:{ at:number, by:'eleve'|'coach', ids:string[], before?:{ at:number, by:'eleve'|'coach', ids:string[] } }, talked?:{ at:number, ids:string[] }, whereUnsure?:boolean,
  *   zones:{zone:string, since:string, note?:string}[] }} Health */
 /** Facturation. nextDue : prochaine échéance (mensuel ; forfait : paiement du forfait d'une invitation) ; dueDay : son
  *   jour du mois (1–31), gardé d'un mois à l'autre, borné à la fin du mois. sessionsUsed peut dépasser sessionsTotal :

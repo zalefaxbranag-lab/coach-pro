@@ -27,6 +27,7 @@ import { LateSheet, useReveal } from "./past-session.js";
 import { didIt, ofPast, pastTitle, pastWord, weighNear } from "./past-words.js";
 import { awareLine } from "./coach-reach.js";
 import { SevereAdvice, strongOf } from "./severe-steps.js";
+import { useKeepSaid } from "./keep-said.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -309,8 +310,16 @@ function FormEdit({ me, w, date, today, day, onDone, onClose }) {
   const newSleep = sleep && (!r || r.sleep !== sleep) ? sleep : null, newEnergy = energy && (!r || r.energy !== energy) ? energy : null;
   const painReady = pain === false || (pain === true && !!zone && score !== null);
   const ready = chest || (pain === true ? painReady : !!(newSleep || newEnergy || pain === false));
+  const kept = useRef(false);
+  // Feuille fermée, autre jour ou autre ligne ouverte avant « Noter » : ce qui est dit se garde (ELV-05).
+  useKeepSaid(() => {
+    if (kept.current || !ready) return;
+    if (chest) { toast("Douleur dans la poitrine : rien n'est signalé.", { tone: "danger", duration: 12000, action: { label: "Signaler", onClick: () => save() } }); return; }
+    save();
+  });
   const save = () => {
     const at = Date.now();
+    kept.current = true;
     if (chest) {
       const running = E.sessionInProgress(store.get(), me.id, at);
       stop("coeur", running ? "seance" : "repos");
@@ -318,7 +327,7 @@ function FormEdit({ me, w, date, today, day, onDone, onClose }) {
       onClose();
       return;
     }
-    if (!ready) return;
+    if (!ready) { kept.current = false; return; }
     const z = zone, sc = score, none = pain === false, some = pain === true;
     const token = store.update("Forme notée", x => {
       let n = newSleep || newEnergy ? E.setPastForm(x, { clientId: me.id, date, ...(newSleep ? { sleep: newSleep } : {}), ...(newEnergy ? { energy: newEnergy } : {}) }, at) : x;

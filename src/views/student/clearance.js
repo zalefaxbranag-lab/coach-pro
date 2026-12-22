@@ -12,7 +12,7 @@ import { store, useWorld } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtDM, fmtLong, dayKey } from "../../lib/dates.js";
 import * as E from "../../engine/index.js";
-import { HEALTH_SHORT, clearanceIds, talkPending, talkLine } from "../../domain/health.js";
+import { CLEARANCE_IDS, HEALTH_SHORT, clearanceIds, talkPending, talkLine } from "../../domain/health.js";
 import { Button, Notice } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useConfirm, useToast } from "../../ui/screen.js";
@@ -132,14 +132,33 @@ export function ClearanceNotice({ me, coach, compact = false }) {
  * @param {{ me: Client, coach: string|null, tz: string }} props
  */
 export function ClearanceStatus({ me, coach, tz }) {
-  const w = useWorld();
+  const w = useWorld(), confirm = useConfirm(), toast = useToast();
   const c = me.health && me.health.cleared;
   if (!c || waitOf(w, me)) return null;
   const covered = clearanceIds(me.health).length > 0 || E.physicalAlertsOf(E.daysOf(w, me.id)).some(a => a.at <= c.at);
   if (!covered) return null;
   const when = fmtDM(dayKey(c.at, tz));
-  return html`<p class="sc-ack ok"><${Icon} name="badge-check" />
-    <span>${c.by === "coach" && coach ? `Feu vert médical noté par ${coach} le ${when}.` : `Feu vert médical déclaré le ${when}.`}</span></p>`;
+  // Déclaré par erreur, ou trop vite : il se reprend ici, à tout moment (ELV-07). Le message « Annuler » ne dure que quelques secondes.
+  const back = async () => {
+    const ok = await confirm({ title: `Tu n'as pas encore vu de médecin${NB}?`, text: `Tes séances redeviennent douces${NB}: marche et mobilité, sans charge, jusqu'à son feu vert.`,
+      confirmLabel: "Séances douces", cancelLabel: "Garder le feu vert" });
+    if (!ok) return;
+    const at = Date.now(), token = store.update("Feu vert repris", x => E.unclearHealth(x, { clientId: me.id, by: "eleve" }, at));
+    if (!token) { toast("Impossible de l'enregistrer. Réessaie.", { tone: "danger" }); return; }
+    haptic("ok");
+    toast(`C'est noté${NB}: tes séances sont douces en attendant.`, { icon: "shield-alert", undo: () => store.revert(token) });
+  };
+  return html`<div class="stack" style="--gap:2px"><p class="sc-ack ok"><${Icon} name="badge-check" />
+      <span>${E.endDot(c.by === "coach" && coach ? `Feu vert médical noté par ${coach} le ${when}` : `Feu vert médical déclaré le ${when}`)} Tes séances sont normales.</span></p>
+    <div><button type="button" class="sa-link sc-unclear" onClick=${back}><${Icon} name="undo-2" size=${16} />Je n'ai pas encore vu de médecin</button></div></div>`;
+}
+/**
+ * Les réponses que le feu vert d'un médecin ne couvre pas encore : une fois donné, « tes séances restent douces » n'est plus vrai (ELV-07).
+ * @param {import("../../domain/health.js").HealthForm} form @param {Client} me @returns {import("../../domain/health.js").HealthForm}
+ */
+export function uncovered(form, me) {
+  const ids = (me.health && me.health.cleared && me.health.cleared.ids) || [];
+  return ids.length ? Object.fromEntries(Object.entries(form).map(([id, v]) => [id, CLEARANCE_IDS.includes(id) && ids.includes(id) ? false : v])) : form;
 }
 
 /* ================= En parler avant de commencer (EN-09) ================= */

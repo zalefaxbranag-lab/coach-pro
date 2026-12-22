@@ -11,7 +11,7 @@ import { cap, eur, plural } from "../../lib/format.js";
 import { fmtDayRel, fmtDuration, fmtLong, fmtShort, tsAt, diffDays } from "../../lib/dates.js";
 import {
   activeMinutes, clientOf, coachSession, countsForAgenda, daysOf, effortWordLow, fixSession, forfaitUsage, programFor, programOn, removeSession, rulesOf,
-  sessionCharge, sessionList, sessionOfLog, shownName, todayOf, todayPlan, tzOf, laSeance, BACK_DAYS,
+  sessionCharge, sessionList, sessionOfLog, shownName, todayOf, todayPlan, tzOf, laSeance, BACK_DAYS, sessionInProgress,
 } from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
 import { Badge, Button, Collapsible, Notice, Stepper } from "../../ui/components.js";
@@ -230,7 +230,8 @@ function TheirsSheet({ w, client, date, log, now, onClose, finish, done, onWrite
   const first = client.firstName || "ton élève";
   const session = useMemo(() => sessionOfLog(w, client.id, log), [log.id]);
   const names = new Map((session ? session.blocks || [] : []).flatMap(b => b.items || []).map(it => [it.id, it]));
-  const sets = log.sets || [], live = log.status === "en_cours";
+  const going = sessionInProgress(w, client.id, now), live = !!going && going.log.id === log.id, left = log.status === "en_cours" && !live;
+  const sets = log.sets || [];
   // Une ligne par exercice fait : remplacé en route, ses séries d'avant et d'après ne se mêlent pas.
   const keyOf = (/** @type {import("../../lib/types.js").SetLog} */ s) => `${s.itemId}|${s.exerciseId || ""}`, lines = groupBy(sets, keyOf);
   const canFix = diffDays(date, todayOf(client, now)) <= BACK_DAYS; // l'élève peut encore corriger ce jour-là (hier.js)
@@ -238,7 +239,7 @@ function TheirsSheet({ w, client, date, log, now, onClose, finish, done, onWrite
       footer=${html`<${Button} kind="secondary" onClick=${onClose}>Fermer<//>${onWrite && html`<${Button} kind="primary" icon="message-circle" onClick=${() => { onClose(); onWrite(); }}>Écrire à ${first}<//>`}`}>
     <div class="stack ca-scope ca-log" style="--gap:14px">
       <div class="stack" style="--gap:4px"><${Facts} client=${client} date=${date} log=${log} now=${now} />
-        <p class="small" style="margin:0">${live ? `${cap(first)} est en séance en ce moment.` : `Notée par ${first} dans son app : c'est son journal, cette séance ne se corrige pas d'ici. Un chiffre te paraît faux ? ${canFix ? `Écris-lui : ${first} peut le corriger dans son app.` : "Parlez-en dans votre fil."}`}</p></div>
+        <p class="small" style="margin:0">${live ? `${cap(first)} est en séance en ce moment.` : left ? `Quittée avant la fin, jamais terminée. ${first} peut encore garder ce qui est fait, ou la compléter, dans son app.` : `Notée par ${first} dans son app : c'est son journal, cette séance ne se corrige pas d'ici. Un chiffre te paraît faux ? ${canFix ? `Écris-lui : ${first} peut le corriger dans son app.` : "Parlez-en dans votre fil."}`}</p></div>
       ${lines.length ? html`<ul class="ca-log-list">
         ${lines.map(l => html`<li key=${l.key} class="ca-log-item"><div class="ca-log-row">
           <span class="grow stack" style="--gap:1px;min-width:0"><span class="small strong clamp2">${setName(l.items[0], names.get(l.items[0].itemId))}</span>
@@ -264,12 +265,14 @@ const PAGE = 10;
 export function PastSessions({ w, client, now, onOpen }) {
   const [show, setShow] = useState(PAGE);
   const days = daysOf(w, client.id), program = programFor(w, client.id), today = todayOf(client, now);
-  const list = useMemo(() => sessionList(days, 500, program).filter(s => s.log.status !== "en_cours"), [days, program]);
+  // Quittée sans être terminée (ELV-09) : elle est là, et dite pour ce qu'elle est ; seule celle d'en ce moment attend.
+  const going = sessionInProgress(w, client.id, now), liveId = going ? going.log.id : "";
+  const list = useMemo(() => sessionList(days, 500, program).filter(s => s.log.id !== liveId), [days, program, liveId]);
   if (!list.length) return null;
   return html`<${Collapsible} title="Séances passées" count=${list.length}>
     <ul class="list plain ca-past">
       ${list.slice(0, show).map(s => {
-        const mine = s.log.by === "coach", what = [s.sets ? plural(s.sets, "série") : "", typeof s.log.rpe === "number" ? `effort ${s.log.rpe}/10` : "", mine ? "avec toi" : ""].filter(Boolean).join(" · ");
+        const mine = s.log.by === "coach", what = [s.log.status === "en_cours" ? "pas finie" : s.log.status === "abandonnee" ? "arrêtée en route" : "", s.sets ? plural(s.sets, "série") : "", typeof s.log.rpe === "number" ? `effort ${s.log.rpe}/10` : "", mine ? "avec toi" : ""].filter(Boolean).join(" · ");
         return html`<li key=${s.log.id}><button type="button" class="row" onClick=${() => { haptic("tap"); onOpen(s.date, s.log.id); }}
             aria-label=${`${s.name || "Séance"}, ${dayWords(s.date, today)}${mine ? ", avec toi" : ""} : ouvrir`}>
           <span class=${`tile${mine ? "" : " neutral"}`} aria-hidden="true"><${Icon} name=${mine ? "users" : "dumbbell"} /></span>

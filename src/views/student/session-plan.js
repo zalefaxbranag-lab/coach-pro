@@ -469,18 +469,23 @@ export function plannedValues(item, idx) {
   return v;
 }
 
+/** Séance ménagée (douleur, reprise, forme basse, feu vert attendu) : ses charges sont un plafond. @param {string|null|undefined} mode */
+export const isCareful = mode => mode === "prudente" || mode === "legere";
 /**
  * Valeurs proposées pour la prochaine série : celles du moteur, avec la charge réellement utilisée à la série
  * précédente du MÊME exercice (on ne change pas de barre entre deux séries sans le vouloir). Après un remplacement,
  * la charge de l'ancien exercice n'est jamais reprise : cible du nouvel exercice, ou rien en première fois.
  * @param {PlanItem} item @param {SetLog[]} logged  séries déjà notées pour l'exercice du jour (voir itemSets)
  * @param {number} [offset]  séries de la ligne faites avant un remplacement (rang dans le plan du moteur)
+ * @param {string} [mode]  mode de la séance : ménagée, ses charges sont un plafond (`isCareful`)
  */
-export function nextValues(item, logged, offset = 0) {
+export function nextValues(item, logged, offset = 0, mode = "") {
   const v = plannedValues(item, offset + logged.length);
   const prev = logged[logged.length - 1];
   const carry = !!prev && isNum(prev.kg) && sameExercise(prev, item);
-  if (carry && isNum(v.kg)) v.kg = prev.kg;
+  // Séance prudente ou légère (« J'ai mal » entre deux séries) : jamais plus que ce qu'elle prévoit, même si la série d'avant,
+  // faite avant la douleur, était plus lourde (ELV-04).
+  if (carry && isNum(v.kg)) v.kg = isCareful(mode) ? Math.min(/** @type {number} */ (prev.kg), /** @type {number} */ (v.kg)) : prev.kg;
   else if (carry && v.kg === undefined && item.unit === "reps" && /** @type {number} */ (prev.kg) > 0) v.kg = prev.kg;
   return v;
 }

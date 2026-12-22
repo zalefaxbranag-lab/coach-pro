@@ -1434,7 +1434,7 @@ export const answerHealth = cmd((w, a, now) => {
     // Feu vert et « J'en ai parlé » déjà donnés : leur date reste ; ils couvrent encore les « oui » d'avant qui restent.
     const still = new Set([...clearanceIds(h), ...talkIds(h)]);
     const was = x.health && x.health.cleared;
-    if (was && isNum(was.at)) h.cleared = { at: was.at, by: was.by, ids: arr(was.ids).filter(id => still.has(id)) };
+    if (was && isNum(was.at)) h.cleared = { at: was.at, by: was.by, ids: arr(was.ids).filter(id => still.has(id)), ...(was.before ? { before: was.before } : {}) };
     const said = x.health && x.health.talked;
     if (said && isNum(said.at)) { const ids = arr(said.ids).filter(id => still.has(id)); if (ids.length) h.talked = { at: said.at, ids }; }
     return { ...x, health: h };
@@ -1476,10 +1476,29 @@ export const clearHealth = cmd((w, a, now) => {
   const ids = [...clearanceIds(c.health), ...talkIds(c.health)];
   /** @type {import("../lib/types.js").Health} */
   const base = c.health || { answers: {}, date: "", flagged: false, zones: [] };
-  const n = setClient(w, c.id, x => ({ ...x, health: { ...(x.health || base), cleared: { at: now, by: a.by, ids } } }));
+  // Celui d'avant est gardé : repris, le nouveau lui rend la main (`unclearHealth`).
+  const last = c.health && c.health.cleared, before = last && isNum(last.at) ? { at: last.at, by: last.by, ids: arr(last.ids) } : null;
+  const n = setClient(w, c.id, x => ({ ...x, health: { ...(x.health || base), cleared: { at: now, by: a.by, ids, ...(before ? { before } : {}) } } }));
   const coach = coachName(n);
   if (!coach) return n;
   return addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: clearanceEventText(a.by, c.firstName || "Ton élève", coach, stoppedToday(n, c, now)) }, now);
+});
+
+/**
+ * Feu vert repris (ELV-07) : déclaré par erreur, ou sans avoir vu de médecin. `{ clientId, by: 'eleve'|'coach' }`. Les séances redeviennent
+ * douces, comme avant lui ; un feu vert plus ancien garde ce qu'il couvrait. Avec un coach : événement dans le fil. Rien n'attendrait de
+ * feu vert sans lui (alerte retirée, réponses changées) : même monde.
+ */
+export const unclearHealth = cmd((w, a, now) => {
+  const c = clientOf(w, a.clientId), was = c && c.health && c.health.cleared;
+  if (!c || !was || (a.by !== "eleve" && a.by !== "coach") || (a.by === "coach" && !w.coach)) return w;
+  const n = setClient(w, c.id, x => { const { cleared, ...h } = /** @type {import("../lib/types.js").Health} */ (x.health); return { ...x, health: { ...h, ...(was.before ? { cleared: was.before } : {}) } }; });
+  if (!clearanceWait(/** @type {Client} */ (clientOf(n, c.id)), daysOf(n, c.id))) return w;
+  const coach = coachName(n), first = c.firstName || "Ton élève";
+  if (!coach) return n;
+  const text = a.by === "coach" ? `Feu vert médical ${deNom(first)} retiré par ${coach} : séances douces en attendant l'avis d'un médecin.`
+    : `${first} n'a pas encore vu de médecin : séances douces en attendant.`;
+  return addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text }, now);
 });
 
 /** Événement du fil : l'élève dit en avoir parlé à un professionnel de santé. @param {string} first */
@@ -3196,7 +3215,7 @@ function notHeld(w, x, now) {
 export const COMMANDS = Object.freeze({
   saveReadiness, setSick, answerRecovery, answerAlert, startSession, logSet, logSets, updateSet, removeSet, substituteItem, reportPain, finishSession,
   abandonSession, logWeight, logMeal, removeMeal, setHabit, logCycle, setCycleSettings, sendMessage, react, unreact, markSeen,
-  submitCheckin, validateCheckin, archiveCheckins, setConsent, coachViewed, answerHealth, ackHealth, clearHealth, talkHealth, addZone, removeZone, acceptInvite, clearCycleDays,
+  submitCheckin, validateCheckin, archiveCheckins, setConsent, coachViewed, answerHealth, ackHealth, clearHealth, unclearHealth, talkHealth, addZone, removeZone, acceptInvite, clearCycleDays,
   logFreeSet, removeFreeSet,
   approveDecision, refuseDecision, undoDecision, cardDone, cardLater, assignProgram, propagateTemplate, updateProgram,
   markPaid, addPayment, setBilling, renewForfait, addNote, removeNote, setClientStatus, updateClient, addClient, logSessionForClient,

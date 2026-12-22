@@ -3,6 +3,7 @@
    « Trop difficile »), arrêter là (pourquoi), quitter sans rien noter, « J'ai mal » (zone, intensité, note), « Comment
    faire ? » (dessin et consignes), les mots du sport, corriger une série. */
 import { html, useEffect, useState } from "../../lib/html.js";
+import { cap } from "../../lib/format.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import * as E from "../../engine/index.js";
@@ -328,7 +329,7 @@ export const CHEST = "poitrine";
  * @param {{ onClose: () => void, item: PlanItem|null, me: Client, w: World, plan: TodayPlan, mode: 'demo'|'solo', onStop?: () => void, onEnd?: () => void, withdrawn?: string }} p
  */
 export function PainSheet({ onClose, item, me, w, plan, mode, onStop, onEnd, withdrawn }) {
-  const toast = useToast();
+  const toast = useToast(), confirm = useConfirm();
   const stop = useStopScreen();
   const coach = mode === "demo" ? w.coach : null;
   // Le coach reçoit-il ce qui est noté ici ? Sinon (élève invité, EQ-15), rien ne dit qu'il est prévenu.
@@ -389,10 +390,19 @@ export function PainSheet({ onClose, item, me, w, plan, mode, onStop, onEnd, wit
     if (sc === 0) { onClose(); toast("Tant mieux ! C'est noté.", { icon: "activity", undo: () => store.revert(token) }); return; }
     setResult({ above: sc >= R.painThreshold, changes, prudent, prudentText: prudent ? prudentWords(before, after) : undefined, consult: after ? after.consult : undefined, zone: z, score: sc });
   };
+  /**
+   * Fermer (croix, fond, « Annuler ») avec une douleur déjà posée : l'app demande, elle ne la perd pas sans un mot (ELV-05).
+   */
+  const leave = async () => {
+    if (!danger && !(zone && score)) { onClose(); return; }
+    const ok = await confirm({ title: danger ? "Rien n'est encore signalé" : "Noter cette douleur ?", confirmLabel: danger ? "Arrêter et signaler" : "La noter", cancelLabel: "Ne rien noter",
+      text: danger ? "Ce que tu décris peut être sérieux : « Arrêter et signaler » affiche les numéros d'urgence." : `${cap(E.zoneTon(/** @type {string} */ (zone)))}, ${score}/10 : rien n'est encore noté.` });
+    if (ok) send(); else onClose();
+  };
   if (result) return html`<${PainResultSheet} onClose=${onClose} result=${result} coach=${coach} w=${w} note=${note} onStop=${onStop} onEnd=${onEnd} setsDone=${plan.log && Array.isArray(plan.log.sets) ? plan.log.sets.length : 0} session=${plan.name} />`;
   const stopBtn = !!danger || severe;
-  return html`<${Sheet} open=${true} onClose=${onClose} title="J'ai mal"
-    footer=${html`<${Button} kind="secondary" onClick=${onClose}>Annuler<//><${Button} icon=${stopBtn ? "shield-alert" : "check"} kind=${stopBtn ? "danger" : "primary"} class=${stopBtn ? "sa-alert-go" : undefined} disabled=${!stopBtn && (!zone || score === null)} onClick=${send}>${danger ? "Arrêter et signaler" : severe ? "Arrêter la séance" : "Signaler"}<//>`}>
+  return html`<${Sheet} open=${true} onClose=${leave} title="J'ai mal"
+    footer=${html`<${Button} kind="secondary" onClick=${leave}>Annuler<//><${Button} icon=${stopBtn ? "shield-alert" : "check"} kind=${stopBtn ? "danger" : "primary"} class=${stopBtn ? "sa-alert-go" : undefined} disabled=${!stopBtn && (!zone || score === null)} onClick=${send}>${danger ? "Arrêter et signaler" : severe ? "Arrêter la séance" : "Signaler"}<//>`}>
     <div class="stack" style="--gap:16px">
       ${withdrawn && html`<${Notice} tone="info" icon="undo-2">${withdrawn} Si tu as mal quelque part, dis-le ici.<//>`}
       <button type="button" class="btn danger block sa-alert-btn" onClick=${() => raise("malaise", "autre", undefined, true)}>

@@ -175,6 +175,8 @@ export function BarChart({ bars, max, height = 140, fmt = v => String(v), label,
 export function WeekDots({ days, label = "Semaine" }) {
   const style = {
     faite: "background:var(--ok);border-color:var(--ok);color:var(--ok-ink)",
+    pasfinie: "background:transparent;border-color:var(--ok);color:var(--text-2)",
+    arretee: "background:transparent;border-color:var(--ok);color:var(--text-2)",
     manquee: "background:transparent;border-color:var(--danger);color:var(--danger)",
     pasnotee: "background:transparent;border-color:var(--line-2);color:var(--text-2)",
     prevue: "background:transparent;border-color:var(--line-2);color:var(--text-2)",
@@ -182,8 +184,8 @@ export function WeekDots({ days, label = "Semaine" }) {
     repos: "background:var(--surface-3);border-color:transparent;color:var(--text-3)",
     aujourdhui: "background:var(--accent-soft);border-color:var(--accent);color:var(--accent-text)",
   };
-  const word = { faite: "faite", manquee: "manquée", pasnotee: "pas notée", prevue: "prévue", suggeree: "suggérée", repos: "repos", aujourdhui: "aujourd'hui" };
-  const mark = { faite: "✓", manquee: "×", pasnotee: "?", prevue: "", suggeree: "", repos: "", aujourdhui: "•" };
+  const word = { faite: "faite", pasfinie: "pas finie", arretee: "arrêtée en route", manquee: "manquée", pasnotee: "pas notée", prevue: "prévue", suggeree: "suggérée", repos: "repos", aujourdhui: "aujourd'hui" };
+  const mark = { faite: "✓", pasfinie: "–", arretee: "–", manquee: "×", pasnotee: "?", prevue: "", suggeree: "", repos: "", aujourdhui: "•" };
   return html`<div class="hstack" style="--gap:6px;justify-content:space-between" role="list" aria-label=${label}>
     ${days.map(d => html`<div key=${d.date} role="listitem" class="stack" style="--gap:4px;align-items:center;flex:1"
         aria-label=${`${d.title || d.label} : ${word[d.status] || d.status}`}>

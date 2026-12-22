@@ -10,7 +10,7 @@ import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtShort, fmtLong, fmtDM, dayKey, addDays } from "../../lib/dates.js";
 import { cap } from "../../lib/format.js";
-import { ackHealth, clearHealth, daysOf, coachPainDays, todayOf, tzOf, painListOf, painsNow, rulesOf, clearanceWait, physicalAlertsOf, alertWhat, stoppedToday, deNom, studentAway } from "../../engine/index.js";
+import { ackHealth, clearHealth, unclearHealth, daysOf, coachPainDays, todayOf, tzOf, painListOf, painsNow, rulesOf, clearanceWait, physicalAlertsOf, alertWhat, stoppedToday, deNom, studentAway } from "../../engine/index.js";
 import { HEALTH_QUESTIONS, HEALTH_SHORT, clearanceIds, jointWhere, talkPending, JOINT_ID } from "../../domain/health.js";
 import { zoneLabel } from "../../domain/zones.js";
 import { Button, Notice, Check, Status } from "../../ui/components.js";
@@ -93,6 +93,18 @@ export function HealthSection({ w, client, now }) {
     haptic("success");
     toast(`Feu vert noté\u00a0: séances normales${soon} pour ${first}.`, { tone: "ok", undo: () => store.revert(token) });
   };
+  /** Feu vert noté ou déclaré par erreur : il se reprend, d'ici aussi (ELV-07). */
+  const unclear = async () => {
+    const ok = await confirm({ title: `Retirer le feu vert ${deNom(first)}\u00a0?`,
+      text: `Ses séances redeviennent douces (marche et mobilité, sans charge) jusqu'à l'avis d'un médecin. ${willRead(w, client, `${cap(first)} le voit dans son fil.`, first)}`, confirmLabel: "Retirer le feu vert", cancelLabel: "Le garder" });
+    if (!ok) return;
+    const t = Date.now();
+    const token = store.update(`Feu vert ${deNom(first)} retiré`, x => unclearHealth(x, { clientId: client.id, by: "coach" }, t));
+    if (!token) return;
+    haptic("ok");
+    toast(`Feu vert retiré\u00a0: séances douces pour ${first} en attendant.`, { undo: () => store.revert(token) });
+  };
+  const unclearBtn = html`<${Button} kind="ghost" size="s" icon="undo-2" onClick=${unclear}>Retirer ce feu vert<//>`;
   // Os ou articulation : ce que ses séances font vraiment, selon « Où ? » (NC-02).
   const where = jointWhere(h);
   const jointNote = where === "nsp"
@@ -113,7 +125,7 @@ export function HealthSection({ w, client, now }) {
           action=${html`<${Button} kind="soft" size="s" icon="badge-check" onClick=${clear}>Feu vert reçu<//>`}>
           ${waitText}
         <//>`}
-      ${cleared && clearanceIds(h).length === 0 && html`<${Notice} tone="ok" icon="badge-check" title=${clearedTitle}>
+      ${cleared && clearanceIds(h).length === 0 && html`<${Notice} tone="ok" icon="badge-check" title=${clearedTitle} action=${unclearBtn}>
           ${sign} Ses séances sont redevenues normales.
         <//>`}
       ${!h.date ? away
@@ -124,7 +136,7 @@ export function HealthSection({ w, client, now }) {
         : h.flagged ? html`
           ${wait ? null
             : cleared
-              ? html`<${Notice} tone="ok" icon="badge-check" title=${clearedTitle}>
+              ? html`<${Notice} tone="ok" icon="badge-check" title=${clearedTitle} action=${unclearBtn}>
                   ${answered}${sign ? ` ${sign}` : ""} Ses séances sont redevenues normales.
                 <//>`
               : html`<${Notice} tone="warn" title="À prendre en compte dans son programme">

@@ -17,7 +17,7 @@ import { Icon } from "../../ui/icons.js";
 import { useToast, useConfirm } from "../../ui/screen.js";
 import {
   buildSteps, firstOpenStep, isStepDone, stepCounts, stepTitle, groupPosition, restAfter, restLeft, lastSet,
-  targetText, prescText, nextValues, plannedValues, setText, clock, lastText, isRecord, countRecords,
+  targetText, prescText, isCareful, nextValues, plannedValues, setText, clock, lastText, isRecord, countRecords,
   itemSets, setRank, beforeText, planChanges, followSet, feelLabel, blockName, blockDoneTitle, finishGate,
   oddValues, setWords, kgText, kgPicks, modeWords, progressWords, prudentWords, avoidZones, KNEE_PAD,
 } from "./session-plan.js";
@@ -404,7 +404,7 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
       const { cur: logged, before, planned } = itemSets(log, it);
       // Essentiel : en mots (« 10 répétitions à 4 kg »), comme les séries notées.
       const said = level === "essentiel" ? setWords : setText;
-      if (logged.length < planned) return `Série ${logged.length + 1} : ${said(nextValues(it, logged, before.length), isPerHand(it.exerciseId || ""))}.`;
+      if (logged.length < planned) return `Série ${logged.length + 1} : ${said(nextValues(it, logged, before.length, plan.mode), isPerHand(it.exerciseId || ""))}.`;
       return nextIdx >= 0 ? `Ensuite : ${stepTitle(steps[nextIdx], level)}.` : "";
     }
     if (step.kind === "groupe") {
@@ -663,6 +663,10 @@ export function ExerciseHead({ item, level, eyebrow, onReplace, prog, today, let
 export function SetEntry({ item, values, level, title, onLog, compact, setDo }) {
   const confirm = useConfirm();
   const [v, setV] = useState(values);
+  // La cible change pendant la saisie (« J'ai mal », série d'avant corrigée) : les valeurs proposées suivent, sauf celles que
+  // l'élève a tapées. Le gros bouton valide toujours ce que la carte dit (ELV-04).
+  const typed = useRef(false), target = JSON.stringify(values);
+  useLayoutEffect(() => { if (!typed.current) setV(values); }, [target]);
   const ex = getExercise(item.exerciseId);
   const words = level === "essentiel";
   const loadable = !!ex && ex.load === "charge";
@@ -682,7 +686,7 @@ export function SetEntry({ item, values, level, title, onLog, compact, setDo }) 
   const label = picks ? (hasKg ? `Valider avec ${kgText(/** @type {number} */ (v.kg), hand)}` : "Valider sans poids")
     : changed || missingKg ? `Valider ${words ? setWords(v, hand) : setText(v, hand)}` : "Fait comme prévu";
   /** @param {any} patch */
-  const set = patch => setV(x => ({ ...x, ...patch }));
+  const set = patch => { typed.current = true; setV(x => ({ ...x, ...patch })); };
   const go = async () => {
     const odd = oddValues(v, values, hand);
     if (odd && !(await confirm({ title: odd.title, text: odd.text, confirmLabel: "Oui, c'est bien ça", cancelLabel: "Corriger" }))) { setOpen(true); return; }
@@ -755,7 +759,7 @@ function StepSeries(p) {
   const [extra, setExtra] = useState(false);
   const doneAll = logged.length >= planned;
   const entryIdx = logged.length;
-  const values = nextValues(item, logged, before.length);
+  const values = nextValues(item, logged, before.length, p.planMode);
   const pending = [];
   for (let i = entryIdx + 1; i < planned; i++) pending.push(i);
   /** Série à venir : la prescription du moteur, avec la charge réellement utilisée jusque-là. @param {number} i */
@@ -768,13 +772,13 @@ function StepSeries(p) {
     ${before.length > 0 && html`<${BeforeSets} item=${item} before=${before} log=${log} level=${level} fresh=${fresh} onEdit=${onEdit} />`}
     <div class="sa-sets" role="list" aria-label="Séries">
       ${logged.map((s, i) => html`<div role="listitem" key=${`${s.itemId}:${s.set}`}><${DoneRow} s=${s} n=${i + 1} level=${level} fresh=${fresh === `${s.itemId}:${s.set}`} onEdit=${() => onEdit(s, item)} /></div>`)}
-      ${(!doneAll || extra) && html`<div role="listitem"><${SetEntry} key=${`${item.itemId}:${item.exerciseId}:${entryIdx}`} item=${item} values=${values} level=${level}
+      ${(!doneAll || extra) && html`<div role="listitem"><${SetEntry} key=${`${item.itemId}:${item.exerciseId}:${entryIdx}:${p.planMode}`} item=${item} values=${values} level=${level}
         title=${entryIdx < planned ? `Série ${entryIdx + 1} sur ${planned}` : `Série ${entryIdx + 1} (en plus)`} setDo=${p.setDo}
         onLog=${(/** @type {any} */ v) => { if (logOne(item, v)) setExtra(false); }} /></div>`}
       ${pending.map(i => html`<div role="listitem" key=${i}><${TodoRow} n=${i + 1} text=${pendingText(i)} words=${level === "essentiel"} /></div>`)}
     </div>
     ${doneAll && !extra && html`<${StepDone} level=${level} next=${next} goNext=${goNext} text=${`${doneName} : fait.`} />`}
-    ${doneAll && !extra && p.planMode !== "prudente" && p.planMode !== "legere" && html`<button type="button" class="sa-add" onClick=${() => setExtra(true)}><${Icon} name="plus" />Ajouter une série</button>`}
+    ${doneAll && !extra && !isCareful(p.planMode) && html`<button type="button" class="sa-add" onClick=${() => setExtra(true)}><${Icon} name="plus" />Ajouter une série</button>`}
   </div>`;
 }
 
@@ -805,7 +809,7 @@ function StepGroup(p) {
           ${isCur
             ? html`<${ExerciseHead} item=${it} level=${level} eyebrow="" letter=${letter} onReplace=${() => onReplace(it)} prog=${progItem(it.itemId)} today=${today}
                   onHowTo=${it.exerciseId ? () => p.onHowTo(it) : undefined} onWords=${p.onWords} video=${p.video(it)} coach=${p.coach} knee=${p.knee} />
-                <${SetEntry} key=${`${it.itemId}:${it.exerciseId}:${logged.length}`} item=${it} values=${nextValues(it, logged, before.length)} level=${level} compact
+                <${SetEntry} key=${`${it.itemId}:${it.exerciseId}:${logged.length}:${p.planMode}`} item=${it} values=${nextValues(it, logged, before.length, p.planMode)} level=${level} compact
                   title=${`Tour ${pos.round + 1} sur ${pos.rounds}`} setDo=${p.setDo} onLog=${(/** @type {any} */ v) => logOne(it, v)} />`
             : html`<div class="sa-gline">
                 <span class="sa-letter" aria-hidden="true">${letter}</span>

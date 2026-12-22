@@ -8704,6 +8704,75 @@ J("E86", "élève", "Nadia arrive un mardi : sa toute première séance est la B
   });
 });
 
+J("E87", "élève", "Séance B, développé couché à 16 kg : « J'ai mal », genou 6 : la carte et le gros bouton disent la même charge allégée, celle d'avant la douleur ne revient pas (ELV-04)", { key: true, se: true }, async t => {
+  await liveWorld(t, "2026-12-21T18:00:00+01:00", "#/eleve/seance/aujourdhui", ({ E, T, demo }) => E.startSession(demo(), { clientId: "julie" }, T("2026-12-21", 17, 55)));
+  const go = () => t.page.locator(".sa-dock .btn, .sa-do").locator("visible=true").filter({ hasText: /Valider|Fait comme prévu/ }).first();
+  let planned = 0;
+  await t.step("jusqu'au développé couché haltères ; une série à la charge prévue", async () => {
+    await t.tap(/^Tout cocher$/);
+    for (let i = 0; i < 6 && !/Développé couché/.test(await t.page.locator(".sa-ex-name").first().innerText().catch(() => "")); i++) { await t.tap(/^(Exercice suivant|Étape suivante|Suivant)/); await t.page.waitForTimeout(900); }
+    await t.see(/Développé couché/);
+    planned = await t.page.evaluate(`(async () => { const E = await import(${JSON.stringify(`${t.base}src/engine/index.js`)}), { store } = await import(${JSON.stringify(`${t.base}src/lib/store.js`)}); return E.todayFor(store.get(), "julie", Date.now()).items.find(i => /Développé couché/.test(i.name)).sets[0].kg; })()`);
+    ok(planned >= 10, `charge prévue : ${planned}`);
+  });
+  await t.step("« J'ai mal », genou 6, « Continuer » : la séance prudente et le bouton disent la même charge, plus légère", async () => {
+    await t.tap(/^J'ai mal$/);
+    const s = await t.sheetOpen(/^J'ai mal$/);
+    await t.chip("Genou", s);
+    await t.tap(/^6 sur 10/, s);
+    await t.tap(/^Signaler$/, s);
+    await t.tap(/^Continuer la séance$/, await t.sheetOpen(/^C'est noté$/));
+    await t.sheetClosed();
+    const kg = await t.page.evaluate(`(async () => { const E = await import(${JSON.stringify(`${t.base}src/engine/index.js`)}), { store } = await import(${JSON.stringify(`${t.base}src/lib/store.js`)}); return E.todayFor(store.get(), "julie", Date.now()).items.find(i => /Développé couché/.test(i.name)).sets[0].kg; })()`);
+    ok(kg < planned, `la séance prudente garde ${kg} kg (prévu : ${planned})`);
+    await t.shot("meme-charge");
+    const card = (await t.page.locator(".sa-entry").first().innerText()).replace(/[\u00a0\u202f]/g, " ");
+    const inputs = await t.page.locator(".sa-entry input").evaluateAll((/** @type {any[]} */ l) => l.map(e => e.value));
+    ok(inputs.includes(String(kg).replace(".", ",")) || inputs.includes(String(kg)) || card.includes(`${kg} kg`), `la carte : « ${card} » (${inputs.join(", ")}), la cible : ${kg} kg`);
+    ok(!new RegExp(`\\b${planned}\\b`).test((await go().innerText()).replace(/[\u00a0\u202f]/g, " ")), `le gros bouton : « ${await go().innerText()} »`);
+    await go().click();
+    await t.page.waitForTimeout(900);
+    const done = await t.saved("demo", (/** @type {any} */ w) => w.days.julie["2026-12-21"].sessions[0].sets.map((/** @type {any} */ x) => x.kg).filter(Boolean));
+    ok(done.length === 1 && done[0] === kg, `noté : ${done.join(", ")} kg, la cible était ${kg} kg`);
+  });
+});
+
+J("E88", "élève", "Forme du jour : genou 9/10 « ça a craqué », sans le sommeil : on peut l'enregistrer seule ; partir sans enregistrer ne la perd pas, et l'app dit quoi faire (ELV-05)", { key: true, se: true }, async t => {
+  await t.enterStudent();
+  const pains = () => t.saved("demo", (/** @type {any} */ w) => { const r = (w.days.julie["2026-12-21"] || {}).readiness; return r && r.pain ? `${r.pain.zone} ${r.pain.score} ${r.pain.note || ""}`.trim() : ""; });
+  const say = async () => {
+    await t.go("#/eleve/forme");
+    await t.see(/Ta forme du jour/);
+    await t.tap(/^Oui$/);
+    await t.chip("Genou");
+    await t.tap(/^9 sur 10/);
+    await t.page.getByRole("textbox", { name: /^Note/ }).last().fill("ça a craqué");
+    await t.see(/Une douleur aussi forte est un signal d'arrêt/);
+  };
+  await t.step("9/10 posé, puis l'onglet « Aujourd'hui » : la douleur est notée, et plus de séance proposée", async () => {
+    await say();
+    await t.page.waitForTimeout(700);
+    await t.shot("sans-le-sommeil");
+    await t.tap(/^Aujourd'hui$/);
+    await t.toast(/Douleur notée : genou 9\/10/);
+    ok((await pains()) === "genou 9 ça a craqué", `enregistré : « ${await pains()} »`);
+    ok(!(await t.page.getByRole("button", { name: /^Commencer$/ }).locator("visible=true").count()), "la séance entière est encore proposée sur un genou à 9/10");
+    await t.shot("rien-de-perdu");
+  });
+  await t.step("« Annuler » la retire ; dite de nouveau, « Enregistrer » suffit, sans le sommeil : quoi faire, tout de suite", async () => {
+    await t.undoToast(/Douleur notée/);
+    ok((await pains()) === "", `après « Annuler » : « ${await pains()} »`);
+    await say();
+    await t.see(/Sommeil et énergie : facultatifs/);
+    await t.tap(/^Enregistrer$/);
+    await t.see(/Pas de séance aujourd'hui/);
+    await t.see(/Ce que tu fais maintenant/);
+    await t.page.waitForTimeout(800);
+    await t.tap(/^Retour à Aujourd'hui$/);
+    ok((await pains()) === "genou 9 ça a craqué", `enregistré : « ${await pains()} »`);
+  });
+});
+
 /* ============================== Exécution ============================== */
 
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type", "cache-control": "no-store" };

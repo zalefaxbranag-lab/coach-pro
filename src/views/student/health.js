@@ -16,7 +16,7 @@ import { dayKey, fmtDM, fmtLong } from "../../lib/dates.js";
 import { cleanText } from "../../lib/format.js";
 import { HealthQuestions, HealthAdvice, allAnswered, zonesAsked } from "./health-questions.js";
 import { coachReceives } from "./coach-reach.js";
-import { ClearanceNotice, ClearanceStatus, TalkNotice } from "./clearance.js";
+import { ClearanceNotice, ClearanceStatus, TalkNotice, uncovered, waitOf } from "./clearance.js";
 import { NB } from "./settings-words.js";
 
 /** @param {{ base: string, mode?: 'demo'|'solo' }} props */
@@ -113,7 +113,9 @@ export function HealthView({ base }) {
           </div>
           ${filled
             ? (h.flagged
-              ? html`<${HealthAdvice} form=${form} coach=${coach ? name : null} zones=${shownZones} title="Tes réponses" />`
+              ? html`<${HealthAdvice} form=${uncovered(form, me)} coach=${coach ? name : null} zones=${shownZones} title="Tes réponses" />`
+              // Un signe grave signalé depuis : « Rien à signaler » ne vaut plus que pour le questionnaire (ELV-07).
+              : waitOf(w, me) ? html`<${Notice} tone="neutral">Questionnaire${NB}: tu as répondu «${NB}Non${NB}» partout. Depuis, tu as signalé un signe grave.<//>`
               : html`<${Notice} tone="ok">${HEALTH_OK}<//>`)
             : html`<${Notice} tone="neutral">Quelques secondes, pour commencer en confiance. Ce n'est pas un avis médical.<//>`}
           ${filled && html`<${ClearanceNotice} me=${me} coach=${coach ? name : null} compact=${true} />`}

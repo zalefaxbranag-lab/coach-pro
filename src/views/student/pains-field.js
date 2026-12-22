@@ -54,6 +54,22 @@ export function rowsMissing(rows, pain) {
 }
 
 /**
+ * Ce qui bloque encore « Enregistrer » ; "" : on peut. Une douleur dite en entier s'enregistre seule, sans attendre le sommeil ni
+ * l'énergie (ELV-05) ; sans douleur, les trois réponses.
+ * @param {{ rows: readonly PainRow[], pain: boolean|null, sleep: number|null, energy: number|null }} f @returns {string}
+ */
+export function formMissing({ rows, pain, sleep, energy }) {
+  const ask = rowsMissing(rows, pain);
+  if (rows.some(r => r.from === "avant" && r.score === null)) return ask;
+  if (pain && !ask && saidOf(rows, pain).some(p => p.score > 0)) return "";
+  return !sleep ? "Dis-moi comment tu as dormi." : !energy ? "Dis-moi ton énergie." : ask;
+}
+/** Ce qu'on peut enregistrer sans l'avoir dit : « Sommeil et énergie : facultatifs. » @param {number|null} sleep @param {number|null} energy */
+export const optionalLeft = (sleep, energy) => (!sleep && !energy ? "Sommeil et énergie : facultatifs." : !sleep ? "Sommeil : facultatif." : !energy ? "Énergie : facultatif." : "");
+/** Une ligne choisie sans sa note : la zone, sinon null. @param {readonly PainRow[]} rows @param {boolean|null} pain */
+export const halfRow = (rows, pain) => (pain && (rows.find(r => r.from === "ici" && r.zone && r.zone !== CHEST && r.score === null) || {}).zone) || null;
+
+/**
  * Ce que l'élève dit, zone par zone, pour `saveReadiness` (`pains`). Une ligne d'aujourd'hui pas touchée se redit telle
  * quelle : rien ne change. « Aucune » (`pain` faux) écarte ce qui n'était qu'ébauché ici.
  * @param {readonly PainRow[]} rows @param {boolean|null} pain @returns {{ zone:string, score:number, note?:string }[]}
