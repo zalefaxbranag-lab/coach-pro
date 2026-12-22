@@ -210,7 +210,7 @@ img, svg { display: block; }
 .btn.s { min-height: 36px; padding: 0 13px; font-size: 14px; border-radius: 11px; gap: 6px; }
 .btn.s svg { width: 16px; height: 16px; }
 .btn.l { min-height: 54px; font-size: 16.5px; border-radius: 16px; padding: 0 24px; }
-.btn.block { display: flex; width: 100%; }
+.btn.block { display: flex; width: 100%; white-space: normal; text-align: center; text-wrap: balance; padding: 6px 12px; } /* trop long pour l'écran (texte agrandi) : deux lignes, jamais collé aux bords */
 .btn[disabled], .btn[aria-disabled="true"] { opacity: .45; pointer-events: none; }
 .btn .spin-ico { animation: spin .8s linear infinite; }
 .icon-btn { display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; border: 0; background: transparent; color: var(--text-2); flex: none; transition: background var(--dur), transform 120ms var(--ease); position: relative; padding: 0; }

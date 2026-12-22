@@ -282,7 +282,8 @@ for (const ctxDef of CONTEXTS.filter(c => !CTX || c.name === CTX)) {
   const rec = { screens: [], errors: [], clickIssues: [], clicks: 0 };
   let current = "";
   page.on("pageerror", e => rec.errors.push({ where: current, text: String(e.stack || e).slice(0, 600) }));
-  page.on("console", m => { if (m.type() === "error") rec.errors.push({ where: current, text: m.text().slice(0, 400) }); });
+  // L'IA est coupée exprès pendant la visite (route bloquée plus haut) : son échec n'est pas une erreur de l'app, sa réponse de secours se lit à l'écran.
+  page.on("console", m => { if (m.type() === "error" && !/supabase\.co|anthropic\.com/.test(m.location()?.url || "")) rec.errors.push({ where: current, text: m.text().slice(0, 400) }); });
   const shoot = async (tag) => {
     const file = `${name}__${tag.replace(/[^a-z0-9]+/gi, "_").replace(/^_|_$/g, "") || "accueil"}.png`;
     await page.screenshot({ path: join(OUT, "shots", file) }).catch(() => {});
