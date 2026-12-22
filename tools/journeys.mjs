@@ -11500,7 +11500,7 @@ J("E110", "élève", "Bas du dos 5/10 et « j'ai plus de force dans la jambe » 
     await t.toCoach();
     const first = await textOf(t.page.locator(".ca-qwrap").first());
     ok(/Julie/.test(first) && /Douleur au bas du dos, 5\/10\. J'ai plus de force dans la jambe/.test(first), `première carte : ${first.slice(0, 320)}`);
-    takesNews(await readyReply(t, /Julie.*bas du dos/i, /^Écrire$/));
+    takesNews(await readyReply(t, /Julie a signalé un signe inquiétant/, /^Écrire$/));
     await t.shot("dos-jambe-lea");
   });
 });
